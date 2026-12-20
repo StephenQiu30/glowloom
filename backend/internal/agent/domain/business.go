@@ -20,6 +20,7 @@ var (
 	ErrTerminal                    = errors.New("agent_run_terminal")
 	ErrGrant                       = errors.New("agent_grant_invalid")
 	ErrBudget                      = errors.New("agent_budget_exceeded")
+	ErrConfirmationNotAdmitted     = errors.New("operation_not_admitted")
 	ErrUnavailable                 = errors.New("agent_capability_unavailable")
 	ErrPrivateCanvasTargetRequired = errors.New("agent_private_canvas_target_required")
 )

@@ -24,6 +24,9 @@ type Store struct {
 	verifyReceipt func(*gorm.DB, domain.Authority, domain.CallReceipt) error
 	canvasGrants  bool
 	goalSource    GoalSource
+	flowSource    FlowSourceValidator
+	turnaround    TurnaroundValidator
+	brief         BriefValidator
 	costSource    CostProjection
 }
 
@@ -181,6 +184,15 @@ func (s *Store) AdmitRun(ctx context.Context, in domain.Admission) error {
 		if existing == 0 {
 			// Source availability gates new intent, not recovery of an already
 			// accepted request. Replays still compare all frozen input below.
+			if err := s.validateCreativeBrief(tx, in); err != nil {
+				return err
+			}
+			if err := s.checkTurnaround(tx, in); err != nil {
+				return err
+			}
+			if err := s.validateFlowSource(tx, in); err != nil {
+				return err
+			}
 			if err := s.validateGoalSource(tx, in); err != nil {
 				return err
 			}
@@ -192,14 +204,11 @@ func (s *Store) AdmitRun(ctx context.Context, in domain.Admission) error {
 				return domain.ErrBlocked
 			}
 		}
-		for _, pin := range in.SkillPins {
-			var count int64
-			if err := privateSkillVersions(tx, in.Scope.ActorID, in.Scope.OrgID, in.Scope.ScopeID).Where("skill_id = ? AND version = ? AND resource_hash = ? AND enabled", pin.SkillID, pin.Version, pin.ResourceHash).Count(&count).Error; err != nil {
-				return err
-			}
-			if count != 1 {
+		if err := validatePins(tx, in.Scope, in.SkillPins, existing == 0); err != nil {
+			if errors.Is(err, domain.ErrBlocked) {
 				return domain.ErrNotFound
 			}
+			return err
 		}
 		pins, err := json.Marshal(in.SkillPins)
 		if err != nil {
@@ -388,7 +397,10 @@ func (s *Store) validate(tx *gorm.DB, a domain.Authority, in domain.Grant) (doma
 	if err := s.worker(tx, a); err != nil {
 		return domain.Grant{}, err
 	}
-	if err := validatePins(tx, a.Scope, a.SkillPins); err != nil {
+	if err := validatePins(tx, a.Scope, a.SkillPins, false); err != nil {
+		return domain.Grant{}, err
+	}
+	if err := s.validateCreativeBrief(tx, a.Admission); err != nil {
 		return domain.Grant{}, err
 	}
 	in.AvailableMicros = spendableMicros(a)
@@ -404,6 +416,26 @@ func (s *Store) ValidateGrantInTransaction(tx *gorm.DB, in domain.Grant) (domain
 		return domain.Grant{}, err
 	}
 	return s.validate(tx, a, in)
+}
+
+// ValidateReferenceGrant reads the authorized selection at the same revision
+// as the grant. Caller-supplied tool arguments never choose a different clip.
+func (s *Store) ValidateReferenceGrant(ctx context.Context, in domain.Grant) (domain.Grant, *app.VideoSegment, error) {
+	var g domain.Grant
+	var segment *app.VideoSegment
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		a, err := s.load(tx, in.RootRunID)
+		if err != nil {
+			return err
+		}
+		g, err = s.validate(tx, a, in)
+		if err != nil {
+			return err
+		}
+		segment, err = app.SelectedVideoSegment(a.ModelSelection)
+		return err
+	})
+	return g, segment, err
 }
 
 // ValidateGrant checks the capability against current durable business authority.
@@ -735,6 +767,13 @@ func (s *Store) Propose(ctx context.Context, in domain.ProposalInput) (domain.Pr
 		}
 		if _, err = s.validate(tx, a, in.Grant); err != nil {
 			return err
+		}
+		segment, err := app.SelectedVideoSegment(a.ModelSelection)
+		if err != nil {
+			return err
+		}
+		if segment != nil {
+			return domain.ErrBlocked
 		}
 		if in.BudgetMicros > spendableMicros(a) {
 			return domain.ErrBudget

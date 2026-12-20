@@ -71,6 +71,7 @@ function aliases(draft: unknown) {
 export function conversationReferences(
   input: Record<string, unknown> | undefined,
   toolNames: readonly string[],
+  segmentFrames = false,
 ) {
   if (!input) return '';
   const invalid = () =>
@@ -108,9 +109,11 @@ export function conversationReferences(
     parts.push(
       '本轮素材索引。按标签定位对应版本，不按数组下标猜测。引用角色只说明原输入，生成时再核对本轮要求与目标模型支持的角色。不要向用户显示内部编号。',
       JSON.stringify(entries),
-      canInspect
-        ? '判断内容前须用 media_reference_inspect 按 asset_id、revision、media_kind 读取，视频抽帧不证明连续运动或声音。'
-        : '当前只有素材索引。无法核实具体内容时说明限制，不声称已看过素材。',
+      segmentFrames
+        ? '仅使用本次随原片段时间码提供的取样。未核对声音、动作连续性和选段之外的画面。'
+        : canInspect
+          ? '判断内容前须用 media_reference_inspect 按 asset_id、revision、media_kind 读取，需要审片时可传三个递增的 frame_times_ms，检查音量用 inspect_audio=true。区分视频无音轨、未能量测和已测低电平，引用原片时间段。视频抽帧不证明连续运动或声音。音量不能证明台词内容，局部问题需作者确认。'
+          : '当前只有素材索引。无法核实具体内容时说明限制，不声称已看过素材。',
     );
   }
   return parts.join('\n');

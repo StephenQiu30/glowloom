@@ -43,7 +43,7 @@ func TestConversationAdmissionBoundsSourcesAndCountsVideoFrameProjection(t *test
 		t.Fatal(err)
 	}
 	service := app.NewConversationInputService(draftInputFixture{}, multimediaCatalog{maxImages: 120}, nil)
-	if _, _, err := service.Prepare(t.Context(), actor, uuid.New(), uuid.New(), raw, nil, "planner"); err != nil {
+	if _, selected, err := service.Prepare(t.Context(), actor, uuid.New(), uuid.New(), raw, nil, "planner"); err != nil || selected.ReferenceImages != 120 {
 		t.Fatal("30 images + 30 videos + 30 documents rejected", err)
 	}
 	service = app.NewConversationInputService(draftInputFixture{}, multimediaCatalog{maxImages: 119}, nil)

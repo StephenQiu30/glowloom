@@ -21,6 +21,12 @@ it('keeps receipt owners separate and never restores private step output', () =>
         operations: {
           one: {owner: 'canvas', callId: 'same', receiptId: 'confirmed'},
           two: {callId: 'same'},
+          single: {name: 'operation_quote', callId: 'quote'},
+          batch: {
+            name: 'operation_batch_quote',
+            callId: 'group',
+            receiptId: 'price',
+          },
         },
       },
     ],

@@ -12,6 +12,7 @@ import {
 import type {PinnedSkill} from '../skill/skill-definition.loader.js';
 import type {DeliveryRegistryService} from './delivery-registry.service.js';
 import {
+  type recoverDraft,
   type ScriptExcerptPin,
   type ShotChange,
   draftInstructions,
@@ -19,6 +20,8 @@ import {
   selectedDraftKinds,
   runEpisodeStoryboards,
   proposeShotField,
+  orderedShotChanges,
+  validShotList,
   writeCanvasDrafts,
 } from './canvas-drafts.helper.js';
 
@@ -31,6 +34,7 @@ export async function prepareDelivery(
   domain: DomainSnapshot | undefined,
   loadTarget: () => Promise<CanvasTarget | undefined>,
   limit?: TurnLimit,
+  flowOutput?: DomainSnapshot['contract']['output'],
 ) {
   const selectionRequired = domain?.contract.scope === 'canvas-selection';
   if (!!manifest.canvas_selection !== selectionRequired)
@@ -38,7 +42,33 @@ export async function prepareDelivery(
       'domain_contract_mismatch',
       '选区审阅需要明确的节点与画布修订。',
     );
-  const output = domain?.contract.output;
+  let output = flowOutput ?? domain?.contract.output;
+  const count = manifest.card_count;
+  if (
+    count !== undefined ||
+    (output?.type === 'canvas-cards' && output.shape === 'shot-list')
+  ) {
+    if (
+      !domain ||
+      flowOutput ||
+      !manifest.script_excerpt ||
+      manifest.script_episode ||
+      output?.type !== 'canvas-cards' ||
+      output.shape !== 'shot-list' ||
+      output.count !== undefined ||
+      output.kinds.length !== 1 ||
+      output.kinds[0] !== 'shot' ||
+      typeof count !== 'number' ||
+      !Number.isInteger(count) ||
+      count < 1 ||
+      count > 100
+    )
+      throw new DomainError(
+        'domain_contract_mismatch',
+        '请为选定的剧本范围填写 1 到 100 的分镜数。',
+      );
+    output = {...output, count};
+  }
   if (!permitsCanvasWrite(limit))
     return {
       output: output?.type === 'evidence-review' ? output : undefined,
@@ -48,9 +78,10 @@ export async function prepareDelivery(
       storyboard: undefined,
     };
   const cardOutput = output?.type === 'canvas-cards' ? output : undefined;
-  const draftKinds = domain
-    ? new Set(cardOutput?.kinds ?? [])
-    : selectedDraftKinds(manifest, packages);
+  const draftKinds =
+    domain || flowOutput
+      ? new Set(cardOutput?.kinds ?? [])
+      : selectedDraftKinds(manifest, packages);
   const draftTarget =
     !manifest.workflow && draftKinds.size ? await loadTarget() : undefined;
   if (cardOutput && !draftTarget)
@@ -75,13 +106,20 @@ export async function prepareDelivery(
     output,
     draftTarget,
     draftKinds,
-    instructions: draftTarget ? draftInstructions(draftKinds) : undefined,
+    instructions: draftTarget
+      ? draftInstructions(draftKinds) +
+        (count !== undefined
+          ? `\n只交付 ${String(count)} 张分镜，按原文顺序排列。`
+          : '')
+      : undefined,
     storyboard:
       episode !== undefined && draftTarget ? {episode, draftTarget} : undefined,
   };
 }
 
-type Delivery = Awaited<ReturnType<typeof prepareDelivery>>;
+type Delivery = Awaited<ReturnType<typeof prepareDelivery>> & {
+  confirmed?: Awaited<ReturnType<typeof recoverDraft>>;
+};
 interface DeliveryOptions {
   runId: string;
   signal: AbortSignal;
@@ -140,14 +178,14 @@ interface ReplyOptions extends DeliveryOptions {
   tools: DeliveryOptions['tools'] &
     Pick<RunTools, 'evidence' | 'missing' | 'scene'>;
   source: ScriptExcerptPin | undefined;
-  shotChange: ShotChange | undefined;
+  shotChange: ShotChange | ShotChange[] | undefined;
   loadCanvasId: () => Promise<string | undefined>;
   registry: DeliveryRegistryService;
 }
 
 export async function deliverReply(
   assistantText: string,
-  {output, draftKinds, draftTarget}: Delivery,
+  {output, draftKinds, draftTarget, confirmed}: Delivery,
   {
     runId,
     tools,
@@ -162,6 +200,7 @@ export async function deliverReply(
   const {discoveredTools, evidence, missing} = tools;
   signal.throwIfAborted();
   let checkedDraft: ReturnType<typeof parseDraftResult>;
+  let checkedChanges: ReturnType<typeof orderedShotChanges> | undefined;
   if (output) {
     await tools.authorize();
     if (output.type === 'canvas-scene' && !tools.scene)
@@ -178,6 +217,28 @@ export async function deliverReply(
           error instanceof Error ? error.message : '审稿证据不完整。',
         );
       }
+    } else if (output.type === 'shot-field' && Array.isArray(shotChange)) {
+      try {
+        checkedChanges = orderedShotChanges(shotChange, assistantText);
+      } catch {
+        throw new DomainError(
+          'domain_contract_mismatch',
+          '请为每个所选分镜返回一项有效修改。',
+        );
+      }
+      if (
+        checkedChanges.some(
+          ({after}) =>
+            !registry.validate(after, {
+              deliveryKind: output.type,
+              deliveryKinds: [...draftKinds],
+            }).valid,
+        )
+      )
+        throw new DomainError(
+          'domain_contract_mismatch',
+          '每项分镜建议只能包含一个单行字段。',
+        );
     } else {
       const check = registry.validate(assistantText, {
         deliveryKind: output.type,
@@ -192,6 +253,16 @@ export async function deliverReply(
           check.reason ?? 'Delivery contract validation failed',
         );
       checkedDraft = check.draft;
+      if (
+        output.type === 'canvas-cards' &&
+        output.shape === 'shot-list' &&
+        !validShotList(checkedDraft?.cards)
+      ) {
+        throw new DomainError(
+          'domain_contract_mismatch',
+          '分镜需要各一行画面描述、景别、对白、首帧提示词和视频提示词。',
+        );
+      }
     }
   }
   if (shotChange) {
@@ -203,6 +274,35 @@ export async function deliverReply(
       );
     await tools.authorize();
     signal.throwIfAborted();
+    if (Array.isArray(shotChange)) {
+      if (!checkedChanges)
+        throw new DomainError('domain_contract_mismatch', '缺少分镜交付约定。');
+      const proposals = [];
+      for (const change of checkedChanges) {
+        signal.throwIfAborted();
+        await tools.authorize();
+        const proposal = await proposeShotField(
+          discoveredTools,
+          runId,
+          {...change, canvas_id: target},
+          signal,
+          true,
+        ).catch(() => {
+          signal.throwIfAborted();
+          throw new DomainError(
+            'domain_dependency_unavailable',
+            '镜头内容已变化或建议回执不可用，请重新核对。',
+          );
+        });
+        proposals.push(proposal);
+      }
+      return {
+        assistantText:
+          '已准备 ' + proposals.length + ' 项分镜修改建议，等待你逐项采用。',
+        details: {shot_field_proposals: proposals},
+        fabricatedCitationCount: 0,
+      };
+    }
     const proposal = await proposeShotField(
       discoveredTools,
       runId,
@@ -228,15 +328,17 @@ export async function deliverReply(
       if (result.cards.length) {
         if (!output) await tools.authorize();
         signal.throwIfAborted();
-        const write = await writeCanvasDrafts(
-          discoveredTools,
-          runId,
-          draftTarget.source_run_id,
-          result.cards,
-          signal,
-          draftTarget.canvas_id,
-          source,
-        );
+        const write =
+          confirmed ??
+          (await writeCanvasDrafts(
+            discoveredTools,
+            runId,
+            draftTarget.source_run_id,
+            result.cards,
+            signal,
+            draftTarget.canvas_id,
+            source,
+          ));
         if (
           output?.type === 'canvas-cards' &&
           (write.status === 'pending' ||

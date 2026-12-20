@@ -976,3 +976,118 @@ it("remembers only a confirmed skip-reminder choice and reuses it on the next na
   await waitFor(() => expect(api.createMediaExport).toHaveBeenCalledTimes(2));
   expect(screen.queryByRole("dialog", { name: "打开剪映专业版" })).toBeNull();
 });
+
+const recoveredVideo = (): API.ExportJobResponse => ({
+  ...job(),
+  status: "succeeded",
+  attempt: 1,
+  settings: { destination: "local", file_name: "初剪" },
+});
+const failedProject = (): API.ExportJobResponse => ({
+  ...job(),
+  id: "10000000-0000-4000-8000-000000000011",
+  status: "failed",
+  output_kind: "fcpxml",
+  asset_id: null,
+  sha256: null,
+  attempt: 1,
+});
+function restoreCut(disabled = false) {
+  const prepareTimeline = mockFn();
+  render(
+    <TimelineExport
+      client={{ prepareTimeline }}
+      projectID={projectID}
+      canvasID={canvasID}
+      nodeID={nodeID}
+      disabled={disabled}
+      hasVisual
+      nodeTitle="回程"
+      localDeliveryOnly
+      aspectRatio="16:9"
+    />,
+  );
+  return prepareTimeline;
+}
+
+it("recovers the original playable cut separately from a later failed project and retries only the project", async () => {
+  const video = recoveredVideo(),
+    project = failedProject();
+  api.listMediaExports.mockResolvedValue({ items: [project, video] });
+  api.getMediaExport
+    .mockResolvedValueOnce(video)
+    .mockResolvedValueOnce(project)
+    .mockResolvedValueOnce({
+      ...project,
+      revision: 4,
+      status: "queued",
+      attempt: 2,
+    });
+  api.retryMediaExport.mockResolvedValueOnce({
+    ...project,
+    revision: 4,
+    status: "queued",
+    attempt: 2,
+  });
+  const prepare = restoreCut();
+  await screen.findByText("导出失败");
+  fireEvent.click(screen.getByRole("button", { name: "导出记录" }));
+  fireEvent.click(await screen.findByRole("button", { name: /视频.*初剪/ }));
+  await screen.findByRole("button", { name: "下载到本地" });
+  expect(api.downloadMediaExport).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "导出记录" }));
+  fireEvent.click(
+    await screen.findByRole("button", { name: /Final Cut Pro.*失败/ }),
+  );
+  fireEvent.click(await screen.findByRole("button", { name: "重试导出" }));
+  await waitFor(() => expect(api.retryMediaExport).toHaveBeenCalledTimes(1));
+  expect(api.retryMediaExport.mock.calls[0][0]).toEqual({ job_id: project.id });
+  expect(api.retryMediaExport.mock.calls[0][1]).toEqual({
+    project_id: projectID,
+    revision: 3,
+  });
+  expect(api.createMediaExport).not.toHaveBeenCalled();
+  expect(prepare).not.toHaveBeenCalled();
+});
+
+it("checks old job identities before restoring and keeps controls read only after write permission is lost", async () => {
+  const project = failedProject();
+  api.listMediaExports.mockResolvedValue({
+    items: [project, recoveredVideo()],
+  });
+  api.getMediaExport.mockResolvedValueOnce({
+    ...recoveredVideo(),
+    source: { ...job().source, revision: 10 },
+  });
+  restoreCut(true);
+  await screen.findByText("导出失败");
+  expect(screen.queryByRole("button", { name: "重试导出" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "导出记录" }));
+  fireEvent.click(await screen.findByRole("button", { name: /视频.*初剪/ }));
+  await screen.findByText("导出任务身份不匹配");
+  expect(screen.queryByRole("button", { name: "下载到本地" })).toBeNull();
+  expect(api.retryMediaExport).not.toHaveBeenCalled();
+});
+
+it("reconciles a lost retry acknowledgement by reading the same export without an extra command", async () => {
+  const project = failedProject();
+  api.listMediaExports.mockResolvedValue({ items: [project] });
+  api.retryMediaExport.mockRejectedValueOnce(
+    new RequestError("dependency_unavailable", 503),
+  );
+  api.getMediaExport.mockResolvedValueOnce({
+    ...project,
+    revision: 5,
+    status: "running",
+    attempt: 2,
+  });
+  restoreCut();
+  fireEvent.click(await screen.findByRole("button", { name: "重试导出" }));
+  await screen.findByRole("button", { name: "取消导出" });
+  expect(api.getMediaExport.mock.calls[0][0]).toEqual({
+    job_id: project.id,
+    project_id: projectID,
+  });
+  expect(api.retryMediaExport).toHaveBeenCalledTimes(1);
+  expect(api.createMediaExport).not.toHaveBeenCalled();
+});

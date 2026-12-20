@@ -247,6 +247,14 @@ func testShotDeliveryGoalLifecycle(t *testing.T, planned bool) {
 	goal = shotGoalCompletion(t, b, g)
 	require.Equal(t, domain.DeliveryCompleted, goal.Status)
 	require.Equal(t, 1, goal.CompletedDeliveries, "replayed tool receipts count one stable delivery")
+	for _, check := range []struct {
+		job    uuid.UUID
+		digest string
+	}{{result.VideoExportID, "b"}, {result.ProjectExportID, "c"}} {
+		require.NoError(t, db.Exec("UPDATE mediatool.export_job SET sha256=repeat('a',64) WHERE id=?", check.job).Error)
+		require.Equal(t, domain.DeliveryIncomplete, shotGoalCompletion(t, b, g).Status, "a mismatched output digest cannot prove delivery")
+		require.NoError(t, db.Exec("UPDATE mediatool.export_job SET sha256=repeat(?,64) WHERE id=?", check.digest, check.job).Error)
+	}
 	require.Empty(t, goal.Missing)
 	require.NotEmpty(t, goal.ContractHash)
 	require.Equal(t, initialHash, goal.ContractHash, "planning through an approved candidate does not change the frozen goal")

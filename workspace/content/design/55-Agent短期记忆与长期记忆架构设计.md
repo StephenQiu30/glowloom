@@ -235,14 +235,16 @@ $$\text{FinalScore}(q, m) = 0.65 \cdot \text{Sim}(q, m) + 0.25 \cdot \exp\left(-
 <a id="api-contracts"></a>
 
 - **前端 ↔ Go HTTP API（鉴权由 Go 统一完成）**：
-  - `GET /api/projects/:pid/agent/memory/preferences`：返回当前登录用户的 `{ actorPreferences, projectPreferences }`，附每条记录的 `id`、`scope`、`pref_key`、`pref_value`、`updated_at`、`source_run_id`。
-  - `PUT /api/projects/:pid/agent/memory/preferences`：幂等创建或更新单条偏好（入参 `{ scope: 'actor' | 'project', pref_key, pref_value }`；当 `scope = 'project'` 时自动绑定路径 `:pid`）。
-  - `DELETE /api/projects/:pid/agent/memory/preferences/:id`：软删除指定偏好。
+  - `GET /api/projects/:pid/agent/memory/preferences` 返回当前用户的 `actor_preferences` 与 `project_preferences`。每条包含 `id`、`scope`、`pref_key`、`pref_value` 和 `updated_at`，项目和来源存在时附 `project_id`、`source_run_id`。
+  - `PUT /api/projects/:pid/agent/memory/preferences` 接收 `scope`（`actor` 或 `project`）、`pref_key` 和 `pref_value`，项目取自路径。面板新建传 `create_only: true`，编辑成对传回 `expected_id` 与 `expected_updated_at`。成功返回 `preference`。
+  - `DELETE /api/projects/:pid/agent/memory/preferences/:prefId` 软删除本人可访问的记录。面板删除与消息撤销通过查询参数 `expected_updated_at` 核对原回执。旧版本冲突返回 409，刷新后再决定。删除项目值后，下一轮可恢复同键个人值。
 - **Go ↔ Agent gRPC（扩展 `runtime.proto` 的 `AgentRuntime` 服务）**：
   - `ListUserPreferences(ListUserPreferencesRequest) returns (ListUserPreferencesResponse)`
   - `UpsertUserPreference(UpsertUserPreferenceRequest) returns (UserPreferenceRecord)`
   - `DeleteUserPreference(DeleteUserPreferenceRequest) returns (DeleteUserPreferenceResponse)`
   - 每次 RPC 均携带经 Go 核验的 `actor_id`、`org_id`、`project_id` 与 W3C `traceparent`，Agent 不信任客户端透传的未校验身份。
+
+个人偏好按本人和作用范围维护。会话摘要另按组织、创作空间、用户、项目及来源限定，`sourceRevision` 由项目记忆版本和证据版本共同派生。项目资料更新会使不匹配的摘要退出召回，不能据此删除本人显式保存的习惯。
 
 ### 4.6 上下文装配清单审计与可观测性（覆盖 `FR-MEM-08`、`NFR-MEM-02`）
 

@@ -16,7 +16,14 @@ import (
 // ReadConversationQuote reads and verifies an authorized public message for quoting.
 func (c *RuntimeClient) ReadConversationQuote(ctx context.Context, a identity.Principal, pid, sid uuid.UUID, ref app.QuoteRef) (app.ConversationQuote, error) {
 	var out app.ConversationQuote
-	query := url.Values{"actor_id": {a.ID.String()}, "project_id": {pid.String()}}
+	scope := domain.Scope{ActorID: a.ID, OrgID: a.OrgID, ScopeID: a.ScopeID, ProjectID: pid}
+	if !scope.Valid() || sid == uuid.Nil || ref.RunID == uuid.Nil || ref.MessageID == "" {
+		return out, domain.ErrNotFound
+	}
+	query := url.Values{
+		"actor_id": {a.ID.String()}, "org_id": {a.OrgID.String()},
+		"scope_id": {a.ScopeID.String()}, "project_id": {pid.String()},
+	}
 	response, err := c.Request(ctx, "getAgentRun", map[string]string{"rid": ref.RunID.String()}, query, nil, "")
 	if err != nil {
 		return out, err
@@ -24,7 +31,7 @@ func (c *RuntimeClient) ReadConversationQuote(ctx context.Context, a identity.Pr
 	raw, readErr := io.ReadAll(io.LimitReader(response.Body, 8<<20))
 	_ = response.Body.Close()
 	var run RunSnapshot
-	if readErr != nil || response.StatusCode != 200 || json.Unmarshal(raw, &run) != nil || run.SessionId != sid.String() {
+	if readErr != nil || response.StatusCode != 200 || json.Unmarshal(raw, &run) != nil || run.RootRunId != ref.RunID.String() || run.SessionId != sid.String() {
 		return out, domain.ErrNotFound
 	}
 	response, err = c.Request(ctx, "getAgentMessage", map[string]string{"rid": ref.RunID.String(), "messageId": ref.MessageID}, query, nil, "")

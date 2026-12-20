@@ -154,7 +154,10 @@ func VerifyModelReceipts(tx *gorm.DB, actor, org, scope, project, session uuid.U
 	    AND a.session_id=? AND a.scope->>'actor_id'=? AND a.scope->>'org_id'=? AND a.scope->>'scope_id'=? AND a.scope->>'project_id'=?
 	)
 	SELECT count(*) FROM authorized r
-	WHERE jsonb_typeof(r.result->'items')='array' AND jsonb_array_length(r.result->'items')>0
+	WHERE jsonb_typeof(r.result->'items')='array' AND (jsonb_array_length(r.result->'items')>0 OR jsonb_exists(r.result,'occurrence_revision'))
+      AND (NOT jsonb_exists(r.result,'occurrence_revision') OR EXISTS (
+        SELECT 1 FROM script.occurrence_revision rev WHERE rev.project_id=?
+          AND rev.signature=r.result->>'occurrence_revision'))
 	  AND NOT EXISTS (
 	    SELECT 1 FROM jsonb_array_elements(r.result->'items') AS item
 	    WHERE NOT EXISTS (
@@ -162,7 +165,7 @@ func VerifyModelReceipts(tx *gorm.DB, actor, org, scope, project, session uuid.U
 	      WHERE e.project_id=? AND e.kind=item->>'kind' AND e.id::text=item->>'id'
 	        AND e.part::text=item->>'part' AND e.version=item->>'version'
 	    )
-	  )`, ids, []string{evidence.SearchTool, evidence.ReadTool}, session, actor.String(), org.String(), scope.String(), project.String(), project).Scan(&valid).Error
+	  )`, ids, []string{evidence.SearchTool, evidence.ReadTool}, session, actor.String(), org.String(), scope.String(), project.String(), project, project).Scan(&valid).Error
 	if err != nil {
 		return err
 	}

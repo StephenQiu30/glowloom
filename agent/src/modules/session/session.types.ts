@@ -114,7 +114,16 @@ export interface ApplyDecisionInput {
   payload: Record<string, unknown>;
 }
 
+import type {
+  InteractionScope,
+  InteractionResponse,
+  InteractionView,
+} from '../hitl/interaction.helper.js';
 export interface AgentApplication {
+  runInteraction?(
+    scope: InteractionScope,
+    response?: InteractionResponse,
+  ): Promise<InteractionView>;
   ready(): Promise<boolean>;
   listBuiltinSkills(projectId?: string): Promise<BuiltinSkill[]>;
   createSession(input: CreateSessionInput): Promise<SessionView>;
@@ -179,6 +188,7 @@ export interface AgentApplication {
   deleteUserPreference(
     identity: Identity,
     preferenceId: string,
+    expectedUpdatedAt?: string,
   ): Promise<{deleted: boolean; id: string}>;
   startRecovery(): void;
   stopRecovery(): Promise<void>;

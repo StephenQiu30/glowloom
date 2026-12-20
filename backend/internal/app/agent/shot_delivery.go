@@ -346,6 +346,9 @@ func (b *Boundary) executeShotDelivery(ctx context.Context, in domain.CallInput)
 		if e != nil {
 			return domain.CallResult{}, businessError(e)
 		}
+		if committed.Status != canvas.YjsReceiptStatusAccepted || committed.UpdateID != prepared.input.CommandID || int64(committed.ContentRevision) <= requested.ExpectedRevision {
+			return domain.CallResult{}, domain.ErrConflict
+		}
 		record.CanvasRevision = committed.ContentRevision
 		for _, kind := range []tooldomain.OutputKind{tooldomain.OutputVideo, requested.ProjectFormat} {
 			job, e := b.exportStore(tx).Create(ctx, agentapp.Principal(s), s.ProjectID, uuid.NewSHA1(id, []byte("export:"+string(kind))), mediatool.CreateInput{CanvasID: requested.CanvasID, NodeID: record.TimelineNodeID, Revision: int64(record.CanvasRevision), OutputKind: kind})

@@ -124,6 +124,12 @@ func TestMediaReferenceBusinessReadsActualDocumentsAndVideo(t *testing.T) {
 			if entries, err := os.ReadDir(temporary); err != nil || len(entries) != 0 {
 				t.Fatal("source or frame temporary files remain", entries, err)
 			}
+			if err := db.Exec("UPDATE media.media_asset SET is_delete=true WHERE id=?", id).Error; err != nil {
+				t.Fatal(err)
+			}
+			if old, err := boundary.Store.ReadCall(t.Context(), grant.RootRunID, grant.SubmissionID, receipt.Call); err == nil || len(old.Result) != 0 || reads != 1 {
+				t.Fatal("private material returned on restart", tc.kind)
+			}
 		})
 	}
 }
@@ -313,4 +319,82 @@ func referenceAssetFixture(t *testing.T, db *gorm.DB, grant agentdomain.Grant, e
 		t.Fatal(err)
 	}
 	return id, ref
+}
+
+func TestTimedReviewPinsRevisionAndRechecksReadAccess(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "source.mp4")
+	if out, err := exec.CommandContext(t.Context(), "ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi", "-i", "color=red:size=64x64:rate=10", "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-t", "2", "-c:a", "aac", "-y", path).CombinedOutput(); err != nil {
+		t.Fatal(err, string(out))
+	}
+	video, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, b, _, _, grant := realCanvasBoundary(t)
+	id, ref := referenceAssetFixture(t, db, grant, "video", "video", "video/mp4", video)
+	reads := 0
+	b.WithMediaObjects(imageObjects(func(_ context.Context, key mediadomain.ObjectRef) (io.ReadCloser, error) {
+		if key != ref {
+			t.Fatal("wrong source")
+		}
+		reads++
+		return io.NopCloser(bytes.NewReader(video)), nil
+	}))
+	router := gin.New()
+	b.BusinessHandler(businessToken).Register(router)
+	input := map[string]any{"asset_id": id, "media_kind": "video", "revision": 1, "inspect_audio": true, "frame_times_ms": []int{600, 1150, 1650}}
+	request := func(key string) (int, agentdomain.CallReceipt, string) {
+		return businessToolRequest(t, router, grant, "media_reference_inspect", key, input)
+	}
+	status, receipt, message := request("review")
+	if status != 200 {
+		t.Fatal(status, message)
+	}
+	var result struct {
+		SHA   string `json:"sha256"`
+		Audio struct {
+			Status   string
+			Measured int `json:"measured_ms"`
+			Quiet    []struct {
+				End int `json:"end_ms"`
+			}
+		}
+		Content []struct{ Type, Text string }
+	}
+	hash := sha256.Sum256(video)
+	if json.Unmarshal(receipt.Result, &result) != nil || result.SHA != hex.EncodeToString(hash[:]) || result.Audio.Status != "measured" || result.Audio.Measured != 2000 || len(result.Audio.Quiet) != 1 || result.Audio.Quiet[0].End != 2000 || len(result.Content) != 7 || !strings.Contains(result.Content[0].Text, "quiet") || !strings.Contains(result.Content[3].Text, "1150 ms") || !strings.Contains(result.Content[5].Text, "speech have not been reviewed") {
+		t.Fatal("missing timed evidence", result)
+	}
+	status, replay, _ := request("review")
+	if status != 200 || replay.ReceiptID != receipt.ReceiptID || reads != 1 {
+		t.Fatal(status, reads)
+	}
+	input["frame_times_ms"] = []int{0, 1, 2}
+	if status, _, _ := request("review"); status != 409 || reads != 1 {
+		t.Fatal("reused receipt with different targets", status, reads)
+	}
+	input["media_kind"] = "image"
+	if status, _, _ := request("bad-media"); status < 400 || reads != 1 {
+		t.Fatal(status, reads)
+	}
+	input["media_kind"] = "video"
+	input["frame_times_ms"] = []int{600, 1150, 1650}
+	if err := db.Exec("UPDATE media.media_asset SET revision=2 WHERE id=?", id).Error; err != nil {
+		t.Fatal(err)
+	}
+	if status, _, _ := request("review"); status != 409 || reads != 1 {
+		t.Fatal("replayed stale reference", status, reads)
+	}
+	if old, err := b.Store.ReadCall(t.Context(), grant.RootRunID, grant.SubmissionID, receipt.Call); err == nil || len(old.Result) != 0 {
+		t.Fatal("generic recovery returned stale private video")
+	}
+	if err := db.Exec("UPDATE media.media_asset SET is_delete=true WHERE id=?", id).Error; err != nil {
+		t.Fatal(err)
+	}
+	if status, _, _ := request("review"); status == 200 || reads != 1 {
+		t.Fatal("replayed revoked reference", status, reads)
+	}
+	if old, err := b.Store.ReadCall(t.Context(), grant.RootRunID, grant.SubmissionID, receipt.Call); err == nil || len(old.Result) != 0 {
+		t.Fatal("generic recovery returned a withdrawn asset")
+	}
 }

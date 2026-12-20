@@ -117,13 +117,13 @@ func TestSavedEditorQuoteFreezesMediaInCompilerOrder(t *testing.T) {
 		sha := strings.Repeat(strconv.Itoa(index+1), 64)
 		require.NoError(t, db.Exec(`INSERT INTO media.object_location(id,profile_id,bucket,object_key,state,byte_size,sha256,mime_type)
 			VALUES(?,'ai-delivery-fixture','ai-delivery-fixture-1250000000',?,'accepted',50,?,'image/png')`, location, key, sha).Error)
-		require.NoError(t, db.Exec(`INSERT INTO media.media_asset(id,project_id,kind,origin,status,object_key,file_name,mime_type,byte_size,sha256,moderation_status,object_location_id)
-			VALUES(?,?,'image','upload','ready',?,'editor.png','image/png',50,?,'passed',?)`, asset, project, key, sha, location).Error)
+		require.NoError(t, db.Exec(`INSERT INTO media.media_asset(id,project_id,kind,origin,status,object_key,file_name,mime_type,byte_size,sha256,moderation_status,object_location_id,revision)
+			VALUES(?,?,'image','upload','ready',?,'editor.png','image/png',50,?,'passed',?,?)`, asset, project, key, sha, location, index+1).Error)
 		draft.References = append(draft.References, prompt.Reference{
 			ID: id, BindingGeneration: 1, MediaKind: "image", Role: "reference", Order: index,
-			Source: prompt.ReferenceSource{Kind: "media", SourceID: asset.String(), SourceVersion: "1"},
+			Source: prompt.ReferenceSource{Kind: "media", SourceID: asset.String(), SourceVersion: strconv.Itoa(index + 1)},
 		})
-		refs = append(refs, domain.Reference{ID: asset, Role: "reference", Version: sha})
+		refs = append(refs, domain.Reference{ID: asset, Role: "reference", Version: sha, AssetRevision: int64(index + 1)})
 	}
 	drafts := promptwire.ProvideDraftStore(db, subjectwire.NewPromptSources)
 	saved, err := drafts.SaveDraft(t.Context(), promptwire.ActorFromPrincipal(actor), promptapp.DraftWrite{ProjectID: project, Key: uuid.New(), Draft: draft})

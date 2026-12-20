@@ -1,3 +1,4 @@
+import type {InteractionResume} from '../hitl/interaction.helper.js';
 import type {Logger} from 'pino';
 import {
   createCanvasMcpClient,
@@ -12,7 +13,10 @@ import type {SessionStore} from './session.repository.js';
 import type {RunEvent, StartRunInput} from './session.types.js';
 
 interface RecoveryOptions {
-  store: Pick<SessionStore, 'runtime' | 'transitionRun' | 'checkpoints'>;
+  store: Pick<
+    SessionStore,
+    'runtime' | 'transitionRun' | 'checkpoints' | 'interactions'
+  >;
   owner: string;
   leaseMs: number;
   pollMs: number;
@@ -20,6 +24,11 @@ interface RecoveryOptions {
   logger: Logger;
   retryPending: (signal: AbortSignal) => Promise<void>;
   isActive: (runId: string) => boolean;
+  resumeInteraction: (
+    runId: string,
+    input: StartRunInput,
+    resume: InteractionResume,
+  ) => void;
   resume:
     | ((runId: string, input: StartRunInput, plan: TaskPlanSnapshot) => void)
     | undefined;
@@ -104,6 +113,20 @@ export class SessionRecoveryService {
       for (const run of expired) {
         if (this.stopped) return;
         try {
+          if (run.lease_owner && store.interactions.owns(run.lease_owner)) {
+            if (this.options.isActive(run.id)) continue;
+            const ready = await store.interactions.claim(
+              run.id,
+              run.lease_owner,
+              this.options.owner,
+              this.options.leaseMs,
+            );
+            if (!ready || this.stopped) continue;
+            if ('events' in ready) await this.options.publish(ready.events);
+            else
+              this.options.resumeInteraction(run.id, ready.input, ready.resume);
+            continue;
+          }
           await this.recover(run.id);
         } catch (err) {
           logger.warn({err, runId: run.id}, 'Run recovery failed');

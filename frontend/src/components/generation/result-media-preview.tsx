@@ -34,11 +34,13 @@ export function ResultMediaPreview({
   kind,
   projectID,
   assetID,
+  revision,
   inlineVideo = false,
 }: {
   kind: "image" | "video";
   projectID: string;
   assetID: string;
+  revision?: number;
   inlineVideo?: boolean;
 }) {
   const [play, setPlay] = useState(false);
@@ -60,6 +62,7 @@ export function ResultMediaPreview({
     <ProjectMediaPreview
       projectID={projectID}
       id={assetID}
+      revision={revision}
       kind={kind}
       large
       playOnOpen={play}

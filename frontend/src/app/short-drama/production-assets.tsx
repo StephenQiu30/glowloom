@@ -80,6 +80,11 @@ import {
   HoverCardTrigger,
 } from "@/components/ui/hover-card";
 import { Badge } from "@/components/ui/badge";
+import {
+  BatchTurnaround,
+  CharacterTurnaround,
+  type SheetIntent,
+} from "./character-turnaround";
 import { useScriptWrite } from "./use-script-write";
 import { Button } from "@/components/ui/button";
 import { PageBar } from "@/components/layout/page-toolbar";
@@ -121,7 +126,7 @@ export function ProductionAssets({
   actorID: string;
   scopeID: string;
   episodes: API.Episode[];
-  onGenerate: (text: string) => void;
+  onGenerate: (text: string, sheet?: SheetIntent) => void;
   onCanvas: (
     id?: string,
     request?: LibraryCreation,
@@ -136,6 +141,7 @@ export function ProductionAssets({
   onLock: (locked: boolean) => void;
 }) {
   const [inspect, setInspect] = useState<API.Summary>();
+  const [sheet, setSheet] = useState<{ entry: API.Summary; look?: string }>();
   const [episode, setEpisode] = useState("all");
   const [layout, setLayout] = useState("grid");
   const [pageSize, setPageSize] = useState<PageSize>(DEFAULT_PAGE_SIZE);
@@ -469,7 +475,11 @@ export function ProductionAssets({
           owner,
           projectID,
           "library-looks",
-          chars.map((c) => c.head?.current_version_id),
+          chars.map((c) => [
+            c.head?.id,
+            c.head?.current_version_id,
+            c.head?.revision,
+          ]),
         ]
       : null,
     async () => {
@@ -484,7 +494,13 @@ export function ProductionAssets({
               id,
               kind: "character",
             });
-            if (detail.current?.character)
+            if (
+              detail.head?.id === id &&
+              detail.head.project_id === projectID &&
+              detail.current?.id === c.head?.current_version_id &&
+              detail.head.revision === c.head?.revision &&
+              detail.current?.character
+            )
               result.set(id, detail.current.character);
           }),
         );
@@ -522,8 +538,10 @@ export function ProductionAssets({
         entry,
         looks,
         related,
+        current: !!character,
         display: entry.name,
         cardID: key,
+        lookID: undefined as string | undefined,
         image,
         count,
         role: character?.definition?.role,
@@ -555,6 +573,7 @@ export function ProductionAssets({
             image,
             display: [c.entry.name, look.name].filter(Boolean).join(" · "),
             count: image ? 0 : 1,
+            lookID: look.id,
             cardID: c.cardID + "-" + (look.id ?? i),
           };
         });
@@ -1088,19 +1107,30 @@ export function ProductionAssets({
                           : "个子场景尚无设定图"}
                         ，你可以手动上传或者 AI 批量生成
                       </span>
-                      <Button
-                        onClick={() =>
-                          onGenerate(
-                            "请为以下" +
-                              label +
-                              "生成缺少的设定图：" +
-                              incomplete.map((c) => c.entry.name).join("、") +
-                              "。",
-                          )
-                        }
-                      >
-                        批量生成
-                      </Button>
+                      {id === "character" ? (
+                        <BatchTurnaround
+                          choices={incomplete}
+                          key={[owner, projectID, episode, query].join("/")}
+                          episodeID={selected?.id}
+                          projectID={projectID}
+                          generate={onGenerate}
+                          disabled={write.locked}
+                        />
+                      ) : (
+                        <Button
+                          onClick={() =>
+                            onGenerate(
+                              "请为以下" +
+                                label +
+                                "生成缺少的设定图：" +
+                                incomplete.map((c) => c.entry.name).join("、") +
+                                "。",
+                            )
+                          }
+                        >
+                          批量生成
+                        </Button>
+                      )}
                     </div>
                   )}
                 <div className={grid} aria-label={label}>
@@ -1110,7 +1140,16 @@ export function ProductionAssets({
                       <span className={styles.libraryEmpty}>暂无素材</span>
                     )}
                   {cards.map(
-                    ({ entry, image, count, role, display, cardID, looks }) => (
+                    ({
+                      entry,
+                      image,
+                      count,
+                      role,
+                      display,
+                      cardID,
+                      looks,
+                      lookID,
+                    }) => (
                       <div className={styles.assetSlot} key={cardID}>
                         <Button
                           className={styles.assetCard}
@@ -1168,8 +1207,20 @@ export function ProductionAssets({
                               sideOffset={6}
                               className="w-44 p-1.5"
                             >
-                              {id !== "character" &&
-                                writable &&
+                              {id === "character" &&
+                                entry.head.current_version_id &&
+                                entry.head.confirmed_version_id ===
+                                  entry.head.current_version_id && (
+                                  <DropdownMenuItem
+                                    disabled={write.locked}
+                                    onSelect={() =>
+                                      setSheet({ entry, look: lookID })
+                                    }
+                                  >
+                                    角色三视图
+                                  </DropdownMenuItem>
+                                )}
+                              {writable &&
                                 entry.head?.id &&
                                 entry.head.confirmed_version_id !==
                                   entry.head.current_version_id && (
@@ -1248,6 +1299,19 @@ export function ProductionAssets({
           </TabsContent>
         ))}
       </Tabs>
+      {active && tab === "character" && sheet && writable && (
+        <CharacterTurnaround
+          key={sheet.entry.head?.id}
+          owner={owner}
+          projectID={projectID}
+          entry={sheet.entry}
+          initialLook={sheet.look}
+          images={media.data ?? []}
+          close={() => setSheet(undefined)}
+          generate={onGenerate}
+          refresh={() => entities.mutate()}
+        />
+      )}
       {inspect && tab !== "media" && (
         <AssetDetail
           entry={inspect}
@@ -1425,7 +1489,7 @@ function AssetDetail({
               (r) =>
                 r.media?.asset_id && (
                   <div
-                    key={r.media.asset_id}
+                    key={r.role + ":" + r.media.asset_id}
                     className="relative h-[min(55dvh,28rem)] overflow-hidden rounded-lg bg-muted"
                   >
                     <ProjectMediaPreview

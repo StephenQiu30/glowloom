@@ -93,35 +93,18 @@ func (b *Boundary) executeMediaImage(ctx context.Context, in domain.CallInput) (
 	if err := decode(in.Input, &requested); err != nil || requested.AssetID == uuid.Nil {
 		return domain.CallReceipt{}, domain.ErrInvalid
 	}
+	grant, err := b.Store.ValidateGrant(ctx, in.Grant)
+	if err != nil {
+		return domain.CallReceipt{}, err
+	}
 	old, err := b.Store.ReadCall(ctx, in.Grant.RootRunID, in.Grant.SubmissionID, in.Call)
 	if err == nil {
 		if old.Kind != "tool" || old.Name != "media_image_inspect" || old.Call.InputHash != in.Call.InputHash || old.MaxMicros != in.MaxMicros {
 			return old, domain.ErrConflict
 		}
-		// An old receipt is still a private image response. Reauthorize its exact
-		// asset before replay, including catalog visibility and actual current scope.
-		var prior inspectedImage
-		if json.Unmarshal(old.Result, &prior) != nil {
-			return old, domain.ErrConflict
-		}
-		authority, readErr := b.Store.CurrentAuthority(ctx, in.Grant.RootRunID)
-		if readErr != nil {
-			return old, readErr
-		}
-		fact, readErr := imageFact(ctx, b.db, authority.Scope, requested.AssetID)
-		if readErr != nil {
-			return domain.CallReceipt{}, readErr
-		}
-		if prior.AssetID != fact.ID || prior.Revision != fact.Revision || prior.SHA256 != *fact.SHA256 || requested.Revision != nil && *requested.Revision != fact.Revision {
-			return domain.CallReceipt{}, domain.ErrConflict
-		}
 		return old, nil
 	}
 	if !errors.Is(err, domain.ErrNotFound) {
-		return domain.CallReceipt{}, err
-	}
-	grant, err := b.Store.ValidateGrant(ctx, in.Grant)
-	if err != nil {
 		return domain.CallReceipt{}, err
 	}
 	fact, err := imageFact(ctx, b.db, grant.Scope, requested.AssetID)

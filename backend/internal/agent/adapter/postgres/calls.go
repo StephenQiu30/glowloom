@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"time"
 
 	"github.com/google/uuid"
@@ -11,6 +12,17 @@ import (
 	app "github.com/StephenQiu30/glowloom-server/backend/internal/agent/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
 )
+
+func restrictSelectedTools(tx *gorm.DB, a domain.Authority, name string) error {
+	segment, err := app.SelectedVideoSegment(a.ModelSelection)
+	if err != nil {
+		return err
+	}
+	if segment != nil && name != "media_reference_inspect" {
+		return domain.ErrBlocked
+	}
+	return restrictTurnaround(tx, a, name)
+}
 
 type callRow struct {
 	ReceiptID, RootRunID, SubmissionID                             uuid.UUID
@@ -90,6 +102,11 @@ func (s *Store) executeCall(ctx context.Context, kind, name string, in domain.Ca
 			}
 			result, err = s.replay(tx, a, old)
 			return err
+		}
+		if kind == domain.CallKindTool {
+			if err := restrictSelectedTools(tx, a, name); err != nil {
+				return err
+			}
 		}
 		g, err := s.validate(tx, a, in.Grant)
 		if err != nil {
@@ -230,11 +247,45 @@ func (s *Store) ExecuteAtomicTool(ctx context.Context, name string, in domain.Ca
 			return err
 		}
 		id := uuid.New()
-		out, err := execute(tx, g.Scope, id)
-		if err != nil {
+		if err := restrictSelectedTools(tx, a, name); err != nil {
 			return err
 		}
-		if out.Status != domain.CallStatusCompleted || out.CostMicros < 0 || out.CostMicros > in.MaxMicros || !json.Valid(out.Result) {
+		confirmation := name == "operation_confirm" || name == "operation_batch_confirm"
+		if confirmation {
+			// The locked run serializes callers. A different call ID must not turn
+			// the same declined continuation into a later background purchase.
+			var declined bool
+			if err := tx.Raw(`SELECT EXISTS(SELECT 1 FROM agent_business.call_receipt WHERE root_run_id=? AND submission_id=? AND kind='tool' AND name=? AND status='failed' AND result->>'code'=?)`, a.RootRunID, g.SubmissionID, name, domain.ErrConfirmationNotAdmitted.Error()).Scan(&declined).Error; err != nil {
+				return err
+			}
+			if declined {
+				return domain.ErrBlocked
+			}
+			if err := tx.SavePoint("before_confirmation").Error; err != nil {
+				return err
+			}
+		}
+		out, err := execute(tx, g.Scope, id)
+		switch {
+		case confirmation && errors.Is(err, domain.ErrConfirmationNotAdmitted):
+			if err := tx.RollbackTo("before_confirmation").Error; err != nil {
+				return err
+			}
+			failure := map[string]string{"code": domain.ErrConfirmationNotAdmitted.Error()}
+			switch {
+			case errors.Is(err, domain.ErrConflict):
+				failure["reason"] = domain.ErrConflict.Error()
+			case errors.Is(err, domain.ErrBudget):
+				failure["reason"] = domain.ErrBudget.Error()
+			}
+			raw, e := json.Marshal(failure)
+			if e != nil {
+				return e
+			}
+			out = domain.CallResult{Status: domain.CallStatusFailed, Result: raw}
+		case err != nil:
+			return err
+		case out.Status != domain.CallStatusCompleted || out.CostMicros < 0 || out.CostMicros > in.MaxMicros || !json.Valid(out.Result):
 			return domain.ErrInvalid
 		}
 		// A formal media confirmation commits the original reservation upper
@@ -267,7 +318,7 @@ func (s *Store) ExecuteAtomicTool(ctx context.Context, name string, in domain.Ca
 		if err := tx.Exec(`UPDATE agent_business.run_authorization SET reserved_micros=reserved_micros+? WHERE root_run_id=?`, commitment, a.RootRunID).Error; err != nil {
 			return err
 		}
-		return tx.Exec(`INSERT INTO agent_business.call_receipt(receipt_id,root_run_id,submission_id,task_id,call_id,checkpoint_id,attempt,contract_version,input_hash,kind,name,max_micros,status,result,cost_micros) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?::jsonb,?)`, id, a.RootRunID, g.SubmissionID, in.Call.TaskID, in.Call.CallID, in.Call.CheckpointID, in.Call.Attempt, in.Call.ContractVersion, in.Call.InputHash, domain.CallKindTool, name, in.MaxMicros, domain.CallStatusCompleted, string(out.Result), out.CostMicros).Error
+		return tx.Exec(`INSERT INTO agent_business.call_receipt(receipt_id,root_run_id,submission_id,task_id,call_id,checkpoint_id,attempt,contract_version,input_hash,kind,name,max_micros,status,result,cost_micros) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?::jsonb,?)`, id, a.RootRunID, g.SubmissionID, in.Call.TaskID, in.Call.CallID, in.Call.CheckpointID, in.Call.Attempt, in.Call.ContractVersion, in.Call.InputHash, domain.CallKindTool, name, in.MaxMicros, out.Status, string(out.Result), out.CostMicros).Error
 	})
 	return result, err
 }

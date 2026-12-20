@@ -11,6 +11,7 @@ import {
   domainSelectionSchema,
   DomainError,
   validateDomainValue,
+  studioContext,
   type DomainSnapshot,
 } from './skill-domains.loader.js';
 import {resolveBuiltinSkills} from './skill-catalog.service.js';
@@ -32,7 +33,76 @@ export async function resolveAdmissionSkills(input: {
   // This snapshot lives only for admission. Execution must still reauthorize each action.
   let catalog: Promise<DynamicSkillPackage[]> | undefined;
   const discover = () => (catalog ??= registry.discover(projectId));
+  const studio = studioContext.optional().safeParse(manifest.studio_context);
+  if (!studio.success)
+    throw new AgentError('invalid_request', '无效的工作室上下文。');
   checkDomainSelection(manifest);
+  if (
+    studio.data?.source_segment &&
+    (manifest.shot_production !== undefined ||
+      manifest.character_turnaround !== undefined)
+  )
+    throw new AgentError('invalid_request', '请单独核对原片段。');
+  const sheet = manifest.character_turnaround;
+  if (sheet !== undefined) {
+    const target = z
+      .object({
+        entry_id: z.string().uuid(),
+        version_id: z.string().uuid(),
+        expected_revision: z.number().int().positive().max(2147483647),
+        look_id: z.string().uuid().optional(),
+      })
+      .strict();
+    if (
+      !z
+        .union([
+          target,
+          z
+            .array(target)
+            .min(2)
+            .max(20)
+            .refine(
+              items =>
+                new Set(items.map(t => t.entry_id)).size === items.length,
+            ),
+        ])
+        .safeParse(sheet).success ||
+      [
+        'creation_flow',
+        'shot_production',
+        'creative_brief_id',
+        'canvas_selection',
+        'canvas_references',
+        'shot_field',
+        'script_episode',
+        'script_excerpt',
+        'workflow',
+        'approval_operation_id',
+        'approval_batch_id',
+        'requires_approval',
+        'project_evidence',
+        'pipeline_id',
+      ].some(key => manifest[key] !== undefined)
+    )
+      throw new AgentError('invalid_request', '请单独选择已确认的角色和造型。');
+  }
+  if (manifest.shot_production !== undefined || sheet !== undefined) {
+    if (
+      workflowSkills ||
+      manifest.domain_package !== undefined ||
+      manifest.builtin_skills !== undefined ||
+      manifest.skill_names !== undefined ||
+      (manifest.skills !== undefined &&
+        (!Array.isArray(manifest.skills) || manifest.skills.length))
+    )
+      throw new AgentError(
+        'invalid_request',
+        sheet !== undefined
+          ? '三视图任务不能同时启用其他技能。'
+          : '请单独为所选分镜发起制作。',
+      );
+    return {skills: []};
+  }
   const allowStudioMatch = Boolean(
     manifest.studio_context &&
     !workflowSkills &&
@@ -59,9 +129,61 @@ export async function resolveAdmissionSkills(input: {
     allowStudioMatch,
   );
 
+  if (studio.data?.source_segment) {
+    const contract = selectedDomain?.domain.contract;
+    const tool = contract?.tools[0];
+    if (
+      !selectedDomain?.domain.catalogDigest ||
+      contract?.output.type !== 'text' ||
+      contract.scope !== 'current-project' ||
+      contract.tools.length !== 1 ||
+      tool?.name !== 'media_reference_inspect' ||
+      tool.effect !== 'read' ||
+      (tool.server && tool.server !== 'glowloom') ||
+      typeof manifest.reference_images !== 'number' ||
+      manifest.reference_images < 3 ||
+      workflowSkills
+    )
+      throw new AgentError(
+        'invalid_request',
+        '请为原片段选择只读核对方法和支持三帧参考的模型。',
+      );
+  }
   if (selectedDomain) {
     checkDomainSelection(manifest, selectedDomain.domain);
-    return selectedDomain;
+    const metadata = selectedDomain.skills[0].runtime;
+    if (metadata?.requiredInput === 'single_image_flow')
+      throw new AgentError(
+        'invalid_request',
+        '请在创作流程的最后一步使用单张画面报价。',
+      );
+    if (
+      (metadata?.requiredInput === 'source_segment' &&
+        !studio.data?.source_segment) ||
+      (metadata?.requiredInput === 'creative_brief' &&
+        !z.uuid().safeParse(manifest.creative_brief_id).success) ||
+      (metadata?.requiredInput === 'script_excerpt' && !manifest.script_excerpt)
+    ) {
+      throw new AgentError(
+        'invalid_request',
+        '请先在工作室选择这项方法需要的原片段、商品版本或剧本选段。',
+      );
+    }
+    if (
+      metadata?.deliveryShape === 'shot-list' &&
+      !z.number().int().min(1).max(100).safeParse(manifest.card_count).success
+    ) {
+      throw new AgentError(
+        'invalid_request',
+        '请先为剧本选段指定 1 到 100 的分镜数。',
+      );
+    }
+    return studio.data
+      ? {
+          ...selectedDomain,
+          domain: {...selectedDomain.domain, studioContext: studio.data},
+        }
+      : selectedDomain;
   }
   const names =
     workflowSkills ??
@@ -84,8 +206,22 @@ export async function resolveAdmissionSkills(input: {
             throw new AgentError('invalid_request', `Unknown Skill: ${name}`);
           return skill;
         });
+  const allowsInput = (pkg: PinnedSkill) =>
+    !pkg.runtime?.requiredInput ||
+    (pkg.runtime.requiredInput === 'single_image_flow' &&
+      !!workflowSkills &&
+      manifest.creation_flow !== undefined &&
+      !pkg.imported);
+  if (
+    (names || manifest.builtin_skills !== undefined) &&
+    selected.some(skill => !allowsInput(skill))
+  )
+    throw new AgentError(
+      'invalid_request',
+      '请单独使用已绑定工作室材料的方法。',
+    );
   const packages = [
-    ...selected,
+    ...selected.filter(allowsInput),
     ...privateSkills.filter(pkg => !selected.includes(pkg)),
   ];
   if (new Set(packages.map(pkg => pkg.name)).size !== packages.length)

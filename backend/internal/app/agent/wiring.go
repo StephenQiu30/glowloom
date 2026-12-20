@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"time"
 
+	bible "github.com/StephenQiu30/glowloom-server/backend/internal/creation/bible/application"
+
 	canvas "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
 	script "github.com/StephenQiu30/glowloom-server/backend/internal/creation/script/application"
 	media "github.com/StephenQiu30/glowloom-server/backend/internal/media/application"
@@ -23,6 +25,7 @@ import (
 
 // Boundary owns the business services and formal command adapters.
 type Boundary struct {
+	definitions                *bible.Service
 	gateway                    *aigateway.Runtime
 	Store                      *pg.Store
 	Capabilities               app.Capabilities
@@ -94,7 +97,21 @@ func (b *Boundary) WithCreditOperationSaga(enabled bool) *Boundary {
 func NewBoundary(database *gorm.DB, model app.ModelCapability) *Boundary {
 	b := &Boundary{Store: NewBusinessStore(database, ProvideControlAccess, time.Now), db: database}
 	b.bindings = append(append(b.businessTools(), creationTools()...), b.exportTools()...)
-	b.Store.WithReceiptValidator(verifyToolReplay)
+	b.Store.WithTurnaroundValidator(checkTurnaround)
+	b.Store.WithReceiptValidator(b.verifyToolReplay)
+	b.Store.WithFlowSource(func(ctx context.Context, tx *gorm.DB, scope domain.Scope, pin app.FlowSource) error {
+		state, err := b.production(tx).LoadYjs(ctx, app.Principal(scope), pin.CanvasID)
+		if err != nil {
+			return businessError(err)
+		}
+		if state.Document.ProjectID != scope.ProjectID || !state.Document.Permissions.Write {
+			return domain.ErrNotFound
+		}
+		if state.CommandDocument.Revision != pin.Revision || int64(state.CommitSeq) != pin.CommitSeq {
+			return domain.ErrConflict
+		}
+		return nil
+	})
 	b.bindings = append(b.bindings, evidenceTools()...)
 	b.Store.WithProposalValidator(func(tx *gorm.DB) app.DecisionValidator { return b.proposalValidator(tx) })
 	b.Capabilities.Model = model
@@ -154,6 +171,8 @@ func (b *Boundary) AtomicTool(ctx context.Context, name string, in domain.CallIn
 				}
 			}
 			switch name {
+			case productReadTool:
+				return readProduct(ctx, tx, s, in)
 			case resultReferenceTool:
 				return readResultReference(ctx, tx, s, in)
 			case batchQuoteTool:

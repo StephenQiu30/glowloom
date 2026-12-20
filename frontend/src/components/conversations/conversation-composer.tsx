@@ -1,5 +1,7 @@
 "use client";
 
+import { Label } from "@/components/ui/label";
+import { Input } from "@/components/ui/input";
 import { InputGroup } from "@/components/ui/input-group";
 import type { ConversationController } from "./use-conversation";
 import {
@@ -47,6 +49,8 @@ import {
   skillOptionKey,
   type CatalogSkill,
 } from "./conversation-skill-picker";
+import { FlowEditor } from "./creation-flow-editor";
+import { SkillPublisher } from "./skill-publisher";
 import { ConversationMediaSettings } from "./conversation-media-settings";
 import { Button } from "@/components/ui/button";
 import { ComposerLight } from "@/components/generation/composer-light";
@@ -124,6 +128,8 @@ export function ConversationComposer({
   const [session, setSession] = useState<ComposerSession | null>(null);
   const [skillSearch, setSkillSearch] = useState("");
   const [skillsOpen, setSkillsOpen] = useState(initialSkillsOpen);
+  const [publisher, setPublisher] = useState<string>();
+  const [flowEditor, setFlowEditor] = useState<string>();
   const anchor = useRef<HTMLDivElement>(null);
   const [highlight, setHighlight] = useState("");
   const [previewSide, setPreviewSide] = useState<"left" | "right">();
@@ -337,6 +343,29 @@ export function ConversationComposer({
       }
     />
   );
+  const limitField = authorized && !c.denied && c.runLimit && (
+    <div className="grid min-w-0 gap-1 py-1">
+      <Label className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+        本轮费用上限（元）
+        <Input
+          inputMode="decimal"
+          autoComplete="off"
+          className="h-8 w-28 text-sm"
+          aria-label="本轮费用上限（元）"
+          value={c.runLimit.text}
+          maxLength={14}
+          aria-invalid={!c.runLimit.valid}
+          disabled={c.phase !== "idle" || !!c.active}
+          onChange={(e) => c.runLimit.change(e.target.value)}
+        />
+      </Label>
+      {!c.runLimit.valid && (
+        <p className="text-xs text-destructive" role="alert">
+          请输入大于 0 且不超过 100 万的金额，最多 6 位小数。
+        </p>
+      )}
+    </div>
+  );
   const preferencesLabel = drama ? "模型与偏好" : "创作设置";
   const preferences = (
     <Popover>
@@ -381,6 +410,7 @@ export function ConversationComposer({
             {modelPicker}
           </div>
         )}
+        {!c.runLimit?.inline && limitField}
         <ConversationMediaSettings
           projectID={projectID}
           authorized={authorized && !c.denied}
@@ -494,6 +524,33 @@ export function ConversationComposer({
             </Button>
           </div>
         ) : null}
+        {c.runLimit?.inline && limitField}
+        {c.creationFlow?.flow && (
+          <div className="mb-2 flex min-w-0 items-center gap-1">
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              className="min-w-0"
+              onClick={() => setFlowEditor(contextKey)}
+              disabled={!c.canStartSubmission}
+            >
+              <span className="truncate">
+                创作流程 · {c.creationFlow.flow.nodes.length} 步
+              </span>
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              aria-label="移除创作流程"
+              disabled={!c.canStartSubmission}
+              onClick={c.creationFlow.clear}
+            >
+              <X />
+            </Button>
+          </div>
+        )}
         {c.settings.skills.length > 0 && (
           <div aria-label="已选技能" className="mb-2 flex flex-wrap gap-1.5">
             {c.settings.skills.map((pin) => {
@@ -501,6 +558,16 @@ export function ConversationComposer({
                 isSameSkillVersion(pin, item),
               );
               const title = skill?.name || pin.builtin_name || "已选技能";
+              if (c.methodFixed)
+                return (
+                  <span
+                    key={pin.skill_id}
+                    className="inline-flex h-7 items-center gap-1 rounded-full bg-secondary px-2 text-xs text-secondary-foreground"
+                  >
+                    <WandSparkles className="size-3.5" aria-hidden />
+                    {title}
+                  </span>
+                );
               return (
                 <Button
                   key={pin.skill_id}
@@ -587,7 +654,7 @@ export function ConversationComposer({
               replicaId={replicaID}
               draft={initial}
               placeholder={
-                textReference
+                c.methodFixed || textReference
                   ? "输入想法，或用 @ 引用素材"
                   : panel === "canvas"
                     ? "输入想法、剧本或参考，用 / 选技能，@ 引用画布节点、主体或素材"
@@ -600,9 +667,11 @@ export function ConversationComposer({
                           : "输入想法、剧本或上传参考，支持 / 使用技能，@ 添加主体，和 Agent 一起创作"
               }
               placeholderContent={
-                inlineReferences &&
-                compactEntry !== "landing" &&
-                !panel ? undefined : (
+                c.methodFixed ? (
+                  "输入想法，或用 @ 引用素材"
+                ) : inlineReferences &&
+                  compactEntry !== "landing" &&
+                  !panel ? undefined : (
                   <>
                     {homeEntry || panel === "canvas"
                       ? "输入想法、剧本或参考，用 "
@@ -649,7 +718,7 @@ export function ConversationComposer({
                   : "min-h-(--creation-prompt-min-height)",
               )}
               inputGroup
-              onSkillShortcut={openSkillShortcut}
+              onSkillShortcut={c.methodFixed ? undefined : openSkillShortcut}
               onReady={setSession}
               onChange={(snapshot, transaction) => {
                 if (skillCommandStart.current !== null && transaction) {
@@ -712,86 +781,126 @@ export function ConversationComposer({
           )}
           {!homeGeneration && projectControl}
           {!drama && preferences}
-          <Popover
-            open={skillsOpen}
-            onOpenChange={(open) => {
-              if (open) {
-                setSkillsOpen(true);
-                c.refreshSkillCatalog();
-              } else resetSkillMenu();
-            }}
-          >
-            <PopoverAnchor virtualRef={anchor} />
-            <PopoverTrigger asChild>
-              <ComposerToolbarButton
-                type="button"
-                variant="ghost"
-                aria-label={drama ? "使用技能" : "选择技能或专家"}
-                data-drama-tool={drama || undefined}
-                size="sm"
-              >
-                <WandSparkles aria-hidden="true" />
-                <span
-                  className={
-                    drama ? undefined : panel ? "sr-only" : "max-sm:sr-only"
-                  }
-                >
-                  {standalone || drama ? "技能" : "技能与专家"}
-                  {c.settings.skills.length
-                    ? ` ${c.settings.skills.length}`
-                    : ""}
-                </span>
-              </ComposerToolbarButton>
-            </PopoverTrigger>
-            <PopoverContent
-              side="top"
-              align="start"
-              sideOffset={4}
-              collisionPadding={10}
-              aria-label="选择创作技能"
-              className="relative z-[80] w-[min(var(--radix-popover-trigger-width),23rem,calc(100vw-1.5rem))] gap-0 rounded-xl p-1.5"
-              onOpenAutoFocus={(event) => {
-                const rect = anchor.current?.getBoundingClientRect();
-                setPreviewSide(
-                  rect &&
-                    (rect.left >= 276
-                      ? "left"
-                      : window.innerWidth - rect.right >= 276
-                        ? "right"
-                        : undefined),
-                );
-                if (skillCommandStart.current !== null) event.preventDefault();
+          {!c.methodFixed && (
+            <Popover
+              open={skillsOpen}
+              onOpenChange={(open) => {
+                if (open) {
+                  setSkillsOpen(true);
+                  c.refreshSkillCatalog();
+                } else resetSkillMenu();
               }}
-              onCloseAutoFocus={(event) => {
-                event.preventDefault();
-                if (session && !session.editor.isDestroyed)
-                  session.editor.commands.focus();
-              }}
-              onInteractOutside={(event) => {
-                if (
-                  skillCommandStart.current !== null &&
-                  session?.editor.view.dom.contains(event.target as Node)
-                )
-                  event.preventDefault();
-              }}
-              onKeyDownCapture={navigateSkills}
             >
-              <ConversationSkillPicker
-                skills={matchingSkills}
-                selected={c.settings.skills}
-                active={activeSkill}
-                onHighlight={(skill) => setHighlight(skillOptionKey(skill))}
-                onSelect={selectMethod}
-                loading={c.skillsLoading}
-                error={c.skillCatalogError}
-                onRetry={c.refreshSkillCatalog}
-                search={skillSearch}
-                onSearch={setSkillSearch}
-                showSearch={!inlineSearch}
-                previewSide={previewSide}
-              />
-            </PopoverContent>
-          </Popover>
+              <PopoverAnchor virtualRef={anchor} />
+              <PopoverTrigger asChild>
+                <ComposerToolbarButton
+                  type="button"
+                  variant="ghost"
+                  aria-label={drama ? "使用技能" : "选择技能或专家"}
+                  data-drama-tool={drama || undefined}
+                  size="sm"
+                >
+                  <WandSparkles aria-hidden="true" />
+                  <span
+                    className={
+                      drama ? undefined : panel ? "sr-only" : "max-sm:sr-only"
+                    }
+                  >
+                    {standalone || drama ? "技能" : "技能与专家"}
+                    {c.settings.skills.length
+                      ? ` ${c.settings.skills.length}`
+                      : ""}
+                  </span>
+                </ComposerToolbarButton>
+              </PopoverTrigger>
+              <PopoverContent
+                side="top"
+                align="start"
+                sideOffset={4}
+                collisionPadding={10}
+                aria-label="选择创作技能"
+                className="relative z-[80] w-[min(var(--radix-popover-trigger-width),23rem,calc(100vw-1.5rem))] gap-0 rounded-xl p-1.5"
+                onOpenAutoFocus={(event) => {
+                  const rect = anchor.current?.getBoundingClientRect();
+                  setPreviewSide(
+                    rect &&
+                      (rect.left >= 276
+                        ? "left"
+                        : window.innerWidth - rect.right >= 276
+                          ? "right"
+                          : undefined),
+                  );
+                  if (skillCommandStart.current !== null)
+                    event.preventDefault();
+                }}
+                onCloseAutoFocus={(event) => {
+                  event.preventDefault();
+                  if (session && !session.editor.isDestroyed)
+                    session.editor.commands.focus();
+                }}
+                onInteractOutside={(event) => {
+                  if (
+                    skillCommandStart.current !== null &&
+                    session?.editor.view.dom.contains(event.target as Node)
+                  )
+                    event.preventDefault();
+                }}
+                onKeyDownCapture={navigateSkills}
+              >
+                <ConversationSkillPicker
+                  skills={matchingSkills}
+                  selected={c.settings.skills}
+                  active={activeSkill}
+                  onHighlight={(skill) => setHighlight(skillOptionKey(skill))}
+                  onSelect={selectMethod}
+                  loading={c.skillsLoading}
+                  error={c.skillCatalogError}
+                  onRetry={c.refreshSkillCatalog}
+                  search={skillSearch}
+                  onSearch={setSkillSearch}
+                  showSearch={!inlineSearch}
+                  previewSide={previewSide}
+                />
+                {panel === "canvas" &&
+                  !inlineSearch &&
+                  c.creationFlow &&
+                  c.creationFlow.methods.length > 0 && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      className="mt-1 w-full justify-start"
+                      disabled={!c.canStartSubmission || !!c.creationFlow.issue}
+                      onClick={() => {
+                        resetSkillMenu();
+                        setFlowEditor(contextKey);
+                      }}
+                    >
+                      编排创作流程
+                    </Button>
+                  )}
+                {authorized &&
+                  projectID &&
+                  !c.denied &&
+                  !drama &&
+                  !homeGeneration &&
+                  !inlineSearch && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      className="mt-1 w-full justify-start"
+                      onClick={() => {
+                        resetSkillMenu();
+                        setPublisher(contextKey);
+                      }}
+                    >
+                      我的方法
+                    </Button>
+                  )}
+              </PopoverContent>
+            </Popover>
+          )}
           {drama && preferences}
           {(!inlineReferences || panel) && (
             <ComposerToolbarButton
@@ -859,6 +968,24 @@ export function ConversationComposer({
           {c.sendReason ?? "发送当前需求"}
         </p>
       </InputGroup>
+      {flowEditor === contextKey && c.creationFlow && authorized && (
+        <FlowEditor
+          control={c.creationFlow}
+          onClose={() => setFlowEditor(undefined)}
+          disabled={!c.canStartSubmission}
+        />
+      )}
+      {publisher === contextKey && authorized && projectID && !c.denied && (
+        <SkillPublisher
+          key={projectID}
+          projectID={projectID}
+          skills={c.ownedSkills}
+          loading={c.skillsLoading}
+          error={c.skillCatalogError}
+          onClose={() => setPublisher(undefined)}
+          refresh={c.refreshSkillCatalog}
+        />
+      )}
     </>
   );
 }

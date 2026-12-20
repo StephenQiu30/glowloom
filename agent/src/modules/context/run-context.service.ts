@@ -22,7 +22,11 @@ import {TokenBudgetService} from './token-budget.service.js';
 import type {SessionSummarizerService} from './session-summarizer.service.js';
 import {evidenceReviewInstructions} from './run-evidence.store.js';
 
-type History = Array<{role: 'assistant' | 'user'; content: string}>;
+import {
+  memorySourceRevision,
+  type HistoryTurn,
+} from './summary-source.helper.js';
+type History = HistoryTurn[];
 export function createContextServices(options: {
   reasoningPolicy?: ReasoningPolicyService;
   reasoningSanitizer?: ReasoningSanitizerService;
@@ -46,6 +50,8 @@ interface ContextOptions extends ReturnType<typeof createContextServices> {
   identity: RunIdentityHeaders & {runId: string};
   sessionId: string;
   signal: AbortSignal;
+  modelWindow?: number;
+  outputLimit?: number;
   modelKey: string | undefined;
   modelProtocol: GatewayProtocol | undefined;
   promptDigest: string;
@@ -55,7 +61,7 @@ interface ContextOptions extends ReturnType<typeof createContextServices> {
   draftInstructions: string | undefined;
   memory: ContextMemoryRepository | undefined;
   dynamicSkills: Pick<DynamicSkillRegistryService, 'discover'>;
-  loadHistory: () => Promise<History>;
+  loadHistory: (includeCurrent?: boolean) => Promise<History>;
   summarizer: SessionSummarizerService | undefined;
   trace: AgentRunTracer | undefined;
   logger: Logger;
@@ -145,7 +151,7 @@ export class RunContext {
       dynamicSkills,
     } = this.options;
     const [rawHistory, discoveredSkills] = await Promise.all([
-      domain ? [] : loadHistory(),
+      domain || this.options.project.invalidationRequested ? [] : loadHistory(),
       explicitlySelected
         ? []
         : dynamicSkills.discover(identity.projectId).catch(() => []),
@@ -280,8 +286,10 @@ export class RunContext {
       runId,
       modelKey: modelKey ?? 'default',
       budget: {
-        contextWindow: this.options.tokenBudget.resolveContextWindow(modelKey),
-        reservedOutputTokens: 8_192,
+        contextWindow:
+          this.options.modelWindow ??
+          this.options.tokenBudget.resolveContextWindow(modelKey),
+        reservedOutputTokens: this.options.outputLimit ?? 8_192,
         reasoningBudgetTokens: resolvedReasoning.budgetTokens,
       },
       systemInstructions: recommendedSkillHint,
@@ -344,8 +352,14 @@ export class RunContext {
             projectId: mcpIdentity.projectId,
             modelKey: modelKey ?? 'default',
             promptDigest: ensureSha256Hex(this.options.promptDigest),
-            history: rawHistory,
-            evidenceRefs: context.manifest.includedEvidenceCitations,
+            history: rawHistory.map(turn => ({
+              ...turn,
+              content: this.options.sanitizer.redactForUi(turn.content),
+            })),
+            source: {
+              ...mcpIdentity,
+              sourceRevision: memorySourceRevision(projectMemorySnapshot),
+            },
             compactionRecommended: true,
             repository: this.options.memory,
             ...(summarize ? {summarize} : {}),
@@ -383,105 +397,65 @@ export class RunContext {
       });
   }
 
-  async persistPostRunMemory(
-    goal: string,
-    assistantText: string,
-    evidenceSources: unknown[],
-  ): Promise<void> {
-    const {memory, identity, sessionId, modelKey, promptDigest} = this.options;
-    if (!memory) return;
-    const params = {
-      runId: identity.runId,
-      sessionId,
-      identity: {
-        actorId: identity.actorId,
-        orgId: identity.orgId,
-        projectId: identity.projectId,
-        scopeId: identity.scopeId,
-      },
-      goal,
-      assistantText,
-      evidenceSources,
-      evidenceCitations: this.lastManifest?.includedEvidenceCitations ?? [],
-      compactionRecommended: this.lastManifest?.compactionRecommended ?? false,
-      promptDigest: ensureSha256Hex(promptDigest),
-      modelKey: modelKey ?? 'default',
-    };
+  // A terminal run cannot authorize another paid model request. The stored
+  // public conversation supplies the committed user text and stable positions.
+  async persistPostRunMemory(): Promise<void> {
+    const {memory, identity, sessionId, modelKey, promptDigest, project} =
+      this.options;
+    if (!memory || this.options.domain || project.invalidationRequested) return;
     try {
-      const cleanGoal = this.options.sanitizer
-        .redactForUi(params.goal.trim())
-        .slice(0, 240);
-      const cleanReply = this.options.sanitizer
-        .redactForUi(params.assistantText.trim())
-        .slice(0, 600);
-      if (cleanGoal && cleanReply) {
-        const priorHistory = await this.options.loadHistory().catch(() => []);
-        const history = [
-          ...priorHistory,
-          {role: 'user' as const, content: cleanGoal},
-          {role: 'assistant' as const, content: cleanReply},
-        ];
-        if (history.length >= 6 || params.compactionRecommended) {
-          const summarize = this.buildSessionSummarizer(
-            params.identity,
-            params.modelKey,
-          );
-          await this.options.compactor.compactSessionIfNeeded({
-            sessionId: params.sessionId,
-            actorId: params.identity.actorId,
-            projectId: params.identity.projectId,
-            modelKey: params.modelKey,
-            promptDigest: ensureSha256Hex(params.promptDigest),
-            history,
-            ...(params.evidenceCitations?.length
-              ? {evidenceRefs: params.evidenceCitations}
-              : {}),
-            ...(params.compactionRecommended
-              ? {compactionRecommended: true}
-              : {}),
-            repository: memory,
-            ...(summarize ? {summarize} : {}),
-          });
-        } else if (history.length >= 2) {
-          // Maintain a single compact snapshot for short sessions (2..5 turns) so
-          // cross-session L2-B recall works immediately in new sessions without
-          // duplicating recent turns inside the active session's L1 prompt.
-          const existing = await memory
-            .listActiveSummaries(params.sessionId, 8)
-            .catch(() => []);
-          const priorSnapshots = existing.filter(s => s.shortSessionSnapshot);
-          const structured =
-            this.options.compactor.deterministicExtractStructuredSummary(
-              history,
-              params.evidenceCitations,
-            );
-          structured.shortSessionSnapshot = true;
-          const summaryText =
-            structured.text ||
-            `用户诉求：${cleanGoal}\n助手结论：${cleanReply}`;
-          structured.text = summaryText;
-          const inputDigest = ensureSha256Hex(
-            `${params.sessionId}:${params.runId}:${summaryText}`,
-          );
-          const promptDigest = ensureSha256Hex(params.promptDigest);
-          await memory.saveContextSummary({
-            sessionId: params.sessionId,
-            actorId: params.identity.actorId,
-            projectId: params.identity.projectId,
-            fromSeq: 1,
-            throughSeq: history.length,
-            inputDigest,
-            summaryJson: structured as unknown as Record<string, unknown>,
-            evidenceRefs: params.evidenceSources,
-            modelKey: params.modelKey,
-            promptDigest,
-          });
-          if (priorSnapshots.length)
-            await memory.invalidateSummaryIds(priorSnapshots.map(s => s.id));
-        }
+      const source = {
+        ...identity,
+        sourceRevision: memorySourceRevision(project),
+      };
+      const history = (await this.options.loadHistory(true)).map(turn => ({
+        ...turn,
+        content: this.options.sanitizer.redactForUi(turn.content),
+      }));
+      const common = {
+        source,
+        sessionId,
+        actorId: identity.actorId,
+        projectId: identity.projectId,
+        modelKey: modelKey ?? 'default',
+        promptDigest: ensureSha256Hex(promptDigest),
+      };
+      if (history.length >= 6) {
+        await this.options.compactor.compactSessionIfNeeded({
+          ...common,
+          history,
+          repository: memory,
+          compactionRecommended:
+            this.lastManifest?.compactionRecommended ?? false,
+        });
+      } else if (history.length >= 2) {
+        const structured =
+          this.options.compactor.deterministicExtractStructuredSummary(history);
+        if (!structured.text) return;
+        structured.shortSessionSnapshot = true;
+        const prior = await memory.listActiveSummaries(sessionId, 8, source);
+        if (prior.some(s => !s.shortSessionSnapshot)) return;
+        const fromSeq = history[0]?.sequence ?? 1;
+        const throughSeq = history.at(-1)?.sequence ?? history.length;
+        if (prior.some(s => s.throughSeq > throughSeq)) return;
+        await memory.saveContextSummary({
+          ...common,
+          fromSeq,
+          throughSeq,
+          inputDigest: ensureSha256Hex(
+            JSON.stringify([
+              source.sourceRevision,
+              identity.runId,
+              structured.text,
+            ]),
+          ),
+          summaryJson: {...structured},
+          evidenceRefs: [],
+          supersedes: prior.map(s => s.id),
+        });
       }
     } catch {
-      // Best-effort session compaction must never affect run completion.
+      // An unavailable memory store never changes the committed result.
     }
   }
 }

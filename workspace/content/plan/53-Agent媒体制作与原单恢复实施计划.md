@@ -51,7 +51,7 @@
 | QA-MEDIA-05 · 05 | 数据就绪前断线，分别模拟素材下载失败、归档后未审核、结算回报丢失、停止后供方晚到 | 只补取、核验或补报。无重买、无重复有效核销、无假完成。停止不等于退款。旧回执只更新原项 |
 | QA-MEDIA-06 · 06 | 选作参考后不发送，再采用到指定节点。丢弃提交响应后重开。重复操作，并用第二账号分别移动无关节点、修改相同字段、撤权 | 参考不写作品。实际提交最多一次，按命令找回原修订。不覆盖手改、不越权显示。需要新决定时保留候选 |
 
-**2026-12-19 证据**　[早期定向复验](../research/21-对话Agent生图与生视频的BeefTV源码对照调研.md#agent-local-verification)与[固定提交复验](../research/21-对话Agent生图与生视频的BeefTV源码对照调研.md#glowloom-execution-review)各自保留版本。QA-MEDIA-01 的隔离反例为失败，显式暂停和仅建议仍触达模拟写入口。QA-MEDIA-02～06 的上述组合未完整运行。单镜测试、独立协作和结果卡的已有部分证据见[基线](43-Agent服务Pi架构重构执行计划.md#agent-baseline-20261219)。没有真实供应商、真实账单或生产发布结论。
+**2026-12-19 证据**　[早期定向复验](../research/21-对话Agent生图与生视频的BeefTV源码对照调研.md#agent-local-verification)与[固定提交复验](../research/21-对话Agent生图与生视频的BeefTV源码对照调研.md#glowloom-execution-review)各自保留版本。该版本 QA-MEDIA-01 的隔离反例为失败，显式暂停和仅建议仍触达模拟写入口。QA-MEDIA-02～06 的上述组合未完整运行。单镜测试、独立协作和结果卡的已有部分证据见[基线](43-Agent服务Pi架构重构执行计划.md#agent-baseline-20261219)。没有真实供应商、真实账单或生产发布结论。
 
 <a id="media-reference-evidence"></a>
 
@@ -66,7 +66,28 @@
 | QA-MEDIA-03、04 | [公开接口联验](../../../backend/tests/agentboundary/image_followup_test.go)使用编译后的 Agent、Go HTTP、真实 MCP、gRPC、PostgreSQL 与 Temporal。批准“生成两张车站图片”，交付两张不同的 PNG，再发“用第二张做五秒视频”，驳回新提案并重复该决定 | 脚本模型从当轮上下文取得素材，从实际工具回执取得操作号。图片供应商夹具执行一次。视频新报价的首帧匹配原序位 1、修订为正、时长为 5 秒。驳回后视频请求为零。未验证实际视频生成与播放 |
 | QA-MEDIA-03、06 | [生成详情](../../../frontend/tests/unit/components/generation/generation-dialog.test.tsx)、[会话确认](../../../frontend/tests/unit/components/conversations/conversation-thread.test.tsx)与本地 Chrome 受控接口，视口宽 1280、390。倒序回执、缺首项、失败重试、过期和引用点击 | 结果保留原编号。引用只传原素材，未触发采用。首帧预览未遮挡，详情失败或过期禁止确认，重试取得有效原报价后允许确认。浏览器未接真实供应商或线上数据 |
 
-**尚需补证。** 真实首尾帧及多参考模型、历史版本选择、三入口跨账号撤权、审批与挂起中的真实断网、已受理后响应丢失的账务核对、正式采用及冲突恢复分别按 QA-MEDIA-02～06 验收。上述联验不能作为整条链路通过的依据。
+<a id="media-local-acceptance"></a>
+
+### 4.4 2026-12-20 本地复验
+
+**报价在接管时失效**　批准前已失效，Go 拒绝批准，作者可以驳回原方案。批准后尚未投递时，Go 再校验原提案。只在业务明确拒绝且已核对清单内每个操作均未创建订单时，保存 `operation_not_admitted` 回执。Agent 按原决定结束等待，步骤和整轮标为失败。批次中一项关闭，整批不预留。重复投递复用原回执，换调用编号不能再购买。已有订单或无法查清时沿原回执核实。调用超时本身不能证明未受理。
+
+**自然到期复验**　[原报价重启用例](../../../backend/tests/agentboundary/flow_approval_test.go)在两个独立库各等满一份报价的 15 分钟有效期。批准前到期时，批准返回 409 且未写决定，随后作者驳回，运行取消。原决定已入库、投递前到期时，重启后核实整批未下单，记录一条 `operation_not_admitted` 回执，运行结束为失败。两组复查均只有一个已应用的决定，零媒体订单、零媒体派发、零剩余预留。两次均按原请求号重放决定并核对原答复。
+
+素材换版与关闭报价仍向调用方返回 HTTP 409。Agent 按原 `root_run_id`、`submission_id`、工具、调用编号和输入摘要回查一次。只有身份匹配且结果明确的回执可以结束核对。测试分别放入缺件、错编号、已受理和拒绝四种结果，确认请求都只发一次。批次在第二项关闭与名额不足时都不留下部分订单，换调用编号也不能把旧成功改成失败。
+
+按[隔离入口](43-Agent服务Pi架构重构执行计划.md#agent-local-acceptance)执行业务和服务测试。以下记录覆盖对应反例，保留上方旧版失败条件供复查。
+
+| 检查 | 结果与边界 |
+| --- | --- |
+| QA-MEDIA-01 | [工具范围](../../../agent/tests/run-tools.test.ts)在明确选包、委派和自动交付时复查作者原话。暂停和纯建议不能写回，询价不产生决定。[单图](../../../backend/tests/agentboundary/single_image_test.go)在保留多镜方法时仅有一项 9:16 报价。重报读取当前画幅，旧提案不能批准 |
+| QA-MEDIA-02 | [两端互换](../../../backend/tests/agentboundary/image_followup_test.go)在报价和批准后检查派发的首尾帧、素材 ID、版本及四秒参数。视频另行批准，重复决定不重复下单。正式分镜来源、角色数量、过期版本与跨项目按各自合同拒绝 |
+| QA-MEDIA-03 | [两种清单](../../../backend/tests/agentbusiness/result_reference_test.go)以批准顺序和输出序位找回。首项未交付不挤占第二项。九轮讨论、一次方法切换、压缩及重启后仍能复查原图并单独报五秒视频。撤回素材后旧引用需重选。[编辑与选择](../../../backend/tests/agentboundary/review_edit_test.go)保留两个不同内容的版本，跨会话引用被拒绝 |
+| QA-MEDIA-04 | [审批末步](../../../backend/tests/agentboundary/flow_approval_test.go)在批准前和 Go 受理决定、尚未投递时分别终止 Agent。接管后按原提案继续，一次报价、一笔订单、一次受控发送，原步骤与回执均可重开。[停止后改令](../../../backend/tests/agentboundary/stop_and_revise_test.go)验证旧写入未停止前拒绝冲突提交 |
+| QA-MEDIA-05 | [原任务补交](../../../backend/tests/aigateway/final_contract_test.go)与[原账核对](../../../backend/tests/aigateway/store_test.go)验证归档或核销回报丢失后的恢复。审批步骤等待、拒绝、未决和迟到回执见[会话持久测试](../../../agent/tests/session-approval.test.ts)。未知结果保留原操作，不另行购买 |
+| QA-MEDIA-06 | [前端采用](../../../frontend/tests/unit/components/canvas/assistant-adoption.test.ts)检查目标、字段和素材版本。新建与替换均需明确选择。[双账号协作](../../../backend/tests/canvas/agent_result_adoption_test.go)用两个真实隔离账号提交 Yjs 更新，兼容无关拖动，拒绝同字段冲突、失效素材和移除成员。丢响应后查询及重投得到同一提交序号 |
+
+**未作结论**　真实供应商的多参考与回调、真实账单、生产网络故障和用户采纳效果需要独立凭证。单张报价只到审批，通用流程不会自动绑镜。普通素材替换不能修改受保护的分镜草稿。
 
 ## 5. 切换、回退与待确认项
 

@@ -1,0 +1,94 @@
+package application
+
+import (
+	"context"
+	"encoding/hex"
+	"slices"
+	"strings"
+
+	"github.com/google/uuid"
+
+	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/bible/domain"
+)
+
+// DraftOrigin is derived from a verified Canvas delivery. The original key
+// spans retries of that delivery, even if a different run reopened it.
+type DraftOrigin struct {
+	CanvasID  uuid.UUID `json:"canvas_id"`
+	CommandID uuid.UUID `json:"command_id"`
+	NodeID    uuid.UUID `json:"node_id"`
+	Digest    string    `json:"digest"`
+}
+
+// Key identifies the one adoption of this delivered canvas card.
+func (o DraftOrigin) Key() uuid.UUID {
+	return uuid.NewSHA1(o.CommandID, []byte("adopt-setting:"+o.CanvasID.String()+":"+o.NodeID.String()))
+}
+
+// DraftCandidate holds the verified text and optional merge target.
+type DraftCandidate struct {
+	Source            DraftOrigin
+	ProjectID         uuid.UUID
+	Kind              domain.Kind
+	Name, Description string
+	EntryID           uuid.UUID
+	ExpectedRevision  int64
+}
+
+// AdoptDraft is available only to the owner bridge after an explicit creator
+// decision. It is deliberately absent from the general model command schema.
+func (s *Service) AdoptDraft(ctx context.Context, actor Actor, d DraftCandidate) (Receipt, error) {
+	source := d.Source
+	if _, err := hex.DecodeString(source.Digest); err != nil || len(source.Digest) != 64 || source.CanvasID == uuid.Nil || source.CommandID == uuid.Nil || source.NodeID == uuid.Nil || strings.TrimSpace(d.Description) == "" {
+		return Receipt{}, domain.ErrInvalidContent
+	}
+	c := Command{Action: "create", ProjectID: d.ProjectID, Kind: d.Kind, EntryID: d.EntryID, ExpectedRevision: d.ExpectedRevision, Key: source.Key(), RequestID: source.Key()}
+	if d.EntryID != uuid.Nil {
+		c.Action = "update"
+	}
+	switch d.Kind {
+	case domain.KindCharacter:
+		c.Character = &CharacterInput{Name: d.Name, Description: d.Description}
+	case domain.KindLocation:
+		c.Location = &domain.LocationContent{Name: d.Name, Description: d.Description}
+	case domain.KindProp:
+		c.Prop = &domain.PropContent{Name: d.Name, Description: d.Description}
+	default:
+		return Receipt{}, domain.ErrInvalidContent
+	}
+	return s.change(ctx, actor, c, &source, nil)
+}
+
+// Merge adds the candidate text and an alias to a confirmed version. Do not
+// silently confirm pending edits, change the canonical name or replace looks.
+func mergeDraft(c *Command, h domain.Head, v domain.Version) error {
+	if h.ConfirmedVersionID == nil || *h.ConfirmedVersionID != v.ID {
+		return ErrConflict
+	}
+	merge := func(name string, aliases []string, text, candidate, body string) ([]string, string) {
+		if candidate != name && !slices.Contains(aliases, candidate) {
+			aliases = append(slices.Clone(aliases), candidate)
+		}
+		if text == "" {
+			text = body
+		} else if text != body {
+			text += "\n" + body
+		}
+		return aliases, text
+	}
+	switch c.Kind {
+	case domain.KindCharacter:
+		cur := v.Character
+		aliases, desc := merge(cur.Name, cur.Aliases, cur.Description, c.Character.Name, c.Character.Description)
+		c.Character = &CharacterInput{Name: cur.Name, Definition: cur.Definition, Aliases: aliases, Description: desc}
+	case domain.KindLocation:
+		cur := *v.Location
+		cur.Aliases, cur.Description = merge(cur.Name, cur.Aliases, cur.Description, c.Location.Name, c.Location.Description)
+		c.Location = &cur
+	case domain.KindProp:
+		cur := *v.Prop
+		cur.Aliases, cur.Description = merge(cur.Name, cur.Aliases, cur.Description, c.Prop.Name, c.Prop.Description)
+		c.Prop = &cur
+	}
+	return nil
+}

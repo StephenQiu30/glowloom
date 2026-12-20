@@ -5,22 +5,26 @@ import {HttpClientService} from '../../infrastructure/http/http-client.service.j
  * (Design 58 §4.3 — zero static JSON files, zero hardcoded thresholds).
  *
  * Usage:
- *   AGENT_INTERNAL_URL=http://127.0.0.1:4111 \
+ *   AGENT_INTERNAL_URL=http://127.0.0.1:4401 \
  *   AGENT_SERVICE_TOKEN=... \
- *   pnpm exec tsx src/modules/evals/eval.cli.ts --suite <slug>
+ *   pnpm eval:run --suite <slug>
  */
 async function main(): Promise<void> {
   const args = process.argv.slice(2);
   const suiteIdx = args.indexOf('--suite');
   const suite = suiteIdx >= 0 ? args[suiteIdx + 1]?.trim() : undefined;
-  if (!suite) {
+  if (!suite || !/^[a-z0-9-]{2,80}$/.test(suite)) {
     process.stderr.write('Usage: eval.cli.ts --suite <suite-slug>\n');
     process.exit(2);
   }
   const baseUrl = (
-    process.env.AGENT_INTERNAL_URL ?? 'http://127.0.0.1:4111'
+    process.env.AGENT_INTERNAL_URL ?? 'http://127.0.0.1:4401'
   ).replace(/\/$/, '');
   const token = process.env.AGENT_SERVICE_TOKEN ?? '';
+  if (!token) {
+    process.stderr.write('AGENT_SERVICE_TOKEN is required\n');
+    process.exit(2);
+  }
   const client = new HttpClientService();
   try {
     const body = await client.requestJson<{
@@ -32,15 +36,12 @@ async function main(): Promise<void> {
     }>({
       method: 'POST',
       url: `${baseUrl}/internal/admin/governance/evals/suites/${encodeURIComponent(suite)}/run`,
-      headers: {
-        'content-type': 'application/json',
-        ...(token ? {authorization: `Bearer ${token}`} : {}),
-      },
+      headers: {authorization: `Bearer ${token}`},
       body: {triggerSource: 'ci_api'},
       timeoutMs: 120_000,
     });
     process.stdout.write(`${JSON.stringify(body, null, 2)}\n`);
-    if (!body || body.status !== 'passed' || !body.gateResult?.passed) {
+    if (!body || body.status !== 'passed' || body.gateResult?.passed !== true) {
       process.exit(1);
     }
   } catch (error) {

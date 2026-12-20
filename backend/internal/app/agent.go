@@ -6,10 +6,13 @@ import (
 	"net"
 	"sync"
 
+	bible "github.com/StephenQiu30/glowloom-server/backend/internal/creation/bible/application"
+
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app/aigateway"
 
 	canvas "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
 	script "github.com/StephenQiu30/glowloom-server/backend/internal/creation/script/application"
+	workspacehttp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/adapter/http"
 	media "github.com/StephenQiu30/glowloom-server/backend/internal/media/application"
 
 	"github.com/gin-gonic/gin"
@@ -29,6 +32,7 @@ import (
 
 // AgentBoundaryOptions contains only current process boundary configuration.
 type AgentBoundaryOptions struct {
+	Definitions                                           *bible.Service
 	Gateway                                               *aigateway.Runtime
 	SourceObjects                                         script.PrivateObjects
 	Origin, ServiceToken, BusinessToken, BusinessGRPCAddr string
@@ -57,6 +61,7 @@ func registerAgentBoundary(ctx context.Context, router *gin.Engine, api, protect
 	}
 	boundary := agentwire.NewBoundary(database, options.Model)
 	boundary.WithGateway(options.Gateway)
+	boundary.WithProjectDefinitions(options.Definitions)
 	boundary.WithCreditOperationSaga(options.CreditOperationSagaEnabled)
 	boundary.WithDocumentExtractor(options.DocumentExtractor)
 	boundary.Capabilities.ModelRecover = options.ModelRecover
@@ -90,7 +95,7 @@ func registerAgentBoundary(ctx context.Context, router *gin.Engine, api, protect
 	if options.Gateway != nil {
 		directCreation.RegisterCreation(protected)
 	}
-	agenthttp.NewPublicHandler(boundary.Store, boundary.Store, client).WithEpisodeProduction(boundary).WithSceneTimeline(boundary.SceneTimeline).WithShotVideo(boundary.PrepareShotVideo).WithShotFields(boundary.ShotFieldDecision).WithProjectMemory(boundary.ActiveProjectMemory).WithProjectEvidenceVersion(boundary.ActiveProjectEvidenceVersion).WithRunEvidence(boundary.RunEvidenceCurrent).WithCanvasAccess(boundary.CheckCanvas).WithPrivateCanvas(boundary.CreatePersonalCanvas).WithControlStatus(boundary.Store).WithConversationInputs(boundary.ConversationInputs(quotes)).WithConversationHistory(boundary.ConversationHistory(), boundary.Store).Register(protected)
+	agenthttp.NewPublicHandler(boundary.Store, boundary.Store, client).WithTurnarounds(boundary).WithProducts(boundary).WithEpisodeProduction(boundary).WithSceneTimeline(boundary.SceneTimeline).WithAssetDrafts(boundary.AssetDraft).WithShotDrafts(boundary).WithShotFields(boundary.ShotFieldDecision).WithProjectMemory(boundary.ActiveProjectMemory).WithProjectEvidenceVersion(boundary.ActiveProjectEvidenceVersion).WithRunEvidence(boundary.RunEvidenceCurrent).WithCanvasAccess(boundary.CheckCanvas).WithPrivateCanvas(boundary.CreatePersonalCanvas).WithControlStatus(boundary.Store).WithConversationInputs(boundary.ConversationInputs(quotes)).WithConversationHistory(boundary.ConversationHistory(), boundary.Store).Register(protected)
 	business := boundary.BusinessHandler(options.BusinessToken)
 	if options.CanvasAuthority != nil {
 		if options.BusinessGRPCAddr == "" || len(options.BusinessToken) < 32 || len(options.CanvasAuthorityToken) < 32 || options.CanvasAuthorityToken == options.BusinessToken || options.CanvasAuthorityToken == options.ServiceToken {
@@ -103,10 +108,11 @@ func registerAgentBoundary(ctx context.Context, router *gin.Engine, api, protect
 	if runtime != nil {
 		builtinSkills = runtime.ListBuiltinSkills
 	}
+	workspacehttp.RegisterProducts(protected, agentwire.Products(database))
 	agenthttp.RegisterReminderSettings(protected, boundary.Store)
 	agenthttp.RegisterSkillManagement(protected, boundary.Store, builtinSkills)
-	agenthttp.RegisterSkillCatalog(api, builtinSkills)
-	agenthttp.RegisterAdminGovernance(protected, options.Origin, options.ServiceToken)
+	agenthttp.RegisterSkillCatalog(api, boundary.Store, builtinSkills)
+	agenthttp.RegisterAdminGovernance(protected, options.Origin, options.ServiceToken, boundary.Store)
 	var businessLis net.Listener
 	if options.BusinessGRPCAddr != "" && len(options.BusinessToken) >= 32 {
 		var err error

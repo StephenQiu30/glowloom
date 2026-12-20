@@ -74,13 +74,12 @@ export class HitlCheckpointService {
         ...(input.data !== undefined || input.feedback !== undefined
           ? {payload: requested}
           : {}),
-        ...(input.actorId ? {resolvedBy: input.actorId} : {}),
+        resolvedBy: input.actorId,
       },
     );
 
     const result = this.resolution(record, deduplicated);
     if (!deduplicated) {
-      await hooks?.onResumed?.(result);
       const pendingWaiters = this.waiters.get(interruptId);
       if (pendingWaiters) {
         this.waiters.delete(interruptId);
@@ -88,6 +87,7 @@ export class HitlCheckpointService {
           resolve(result);
         }
       }
+      await hooks?.onResumed?.(result);
     }
     return result;
   }

@@ -176,6 +176,11 @@ function command(
       if (action === 'confirm' && row.status === 'failed')
         throw new ApprovalConfirmationDeclined(
           'The original Go confirmation failed',
+          z
+            .object({code: z.literal('operation_not_admitted')})
+            .safeParse(row.result).success
+            ? 'operation_not_admitted'
+            : undefined,
         );
       if (row.status !== 'completed')
         throw new ApprovalReceiptError(
@@ -187,10 +192,28 @@ function command(
 }
 
 /** Go declined the frozen proposal. Repeating the same input cannot correct it. */
-export class ApprovalProposalError extends Error {}
+export class ApprovalProposalError extends Error {
+  constructor(
+    message: string,
+    readonly proposalCode:
+      | 'agent_budget_exceeded'
+      | 'approval_proposal_declined' = 'approval_proposal_declined',
+  ) {
+    super(message);
+  }
+}
 export class ApprovalReceiptError extends ApprovalProposalError {}
 /** Authoritative refusal of the exact confirmation, with no task admitted. */
-export class ApprovalConfirmationDeclined extends Error {}
+export class ApprovalConfirmationDeclined extends Error {
+  constructor(
+    message: string,
+    readonly code:
+      | 'operation_not_admitted'
+      | 'approval_confirmation_declined' = 'approval_confirmation_declined',
+  ) {
+    super(message);
+  }
+}
 
 export class BusinessApproval {
   constructor(
@@ -202,6 +225,7 @@ export class BusinessApproval {
     path: string,
     body?: unknown,
     allowMissing = false,
+    confirmationReceipt?: string,
   ): Promise<unknown> {
     try {
       return await this.httpClient.requestJson({
@@ -219,22 +243,48 @@ export class BusinessApproval {
       if (error instanceof UpstreamHttpError) {
         const message =
           'Go business authority returned HTTP ' + error.statusCode;
-        if (
-          body !== undefined &&
-          error.statusCode === 409 &&
-          (path === '/tools/operation_confirm/execute' ||
-            path === '/tools/operation_batch_confirm/execute')
-        ) {
+        if (body !== undefined && error.statusCode === 409) {
           let parsedBody: unknown = null;
           try {
             parsedBody = JSON.parse(error.bodyText);
           } catch {
             parsedBody = null;
           }
+          // A conflict is not proof of non-admission. Resolve the original
+          // identity once and let cmd.result validate its scope and input.
+          if (
+            confirmationReceipt &&
+            z
+              .object({
+                code: z.enum([
+                  'agent_revision_conflict',
+                  'agent_budget_exceeded',
+                ]),
+              })
+              .safeParse(parsedBody).success
+          ) {
+            const receipt = await this.request(
+              confirmationReceipt,
+              undefined,
+              true,
+            );
+            if (receipt !== undefined) return receipt;
+          }
           const problem = z
             .object({code: z.literal('agent_budget_exceeded')})
             .safeParse(parsedBody);
-          if (problem.success) throw new ApprovalConfirmationDeclined(message);
+          if (problem.success) {
+            if (
+              path === '/tools/operation_confirm/execute' ||
+              path === '/tools/operation_batch_confirm/execute'
+            )
+              throw new ApprovalConfirmationDeclined(message);
+            if (
+              path === '/tools/operation_propose/execute' ||
+              path === '/tools/operation_batch_propose/execute'
+            )
+              throw new ApprovalProposalError(message, problem.data.code);
+          }
         }
         if ([400, 403, 404, 409, 422].includes(error.statusCode))
           throw new ApprovalProposalError(message);
@@ -437,12 +487,17 @@ export class BusinessApproval {
         capability.authorization_revision !== auth.authorization_revision
       )
         throw new Error('Go grant does not match continuation');
-      stored = await this.request('/tools/' + cmd.tool + '/execute', {
-        grant: capability,
-        call: cmd.call,
-        input: cmd.input,
-        max_micros: quote.quote_micros,
-      });
+      stored = await this.request(
+        '/tools/' + cmd.tool + '/execute',
+        {
+          grant: capability,
+          call: cmd.call,
+          input: cmd.input,
+          max_micros: quote.quote_micros,
+        },
+        false,
+        cmd.readPath,
+      );
     }
     return this.confirmedOperation(cmd.result(stored), target, quote);
   }

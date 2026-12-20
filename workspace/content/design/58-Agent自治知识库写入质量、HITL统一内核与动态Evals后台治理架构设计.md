@@ -187,21 +187,20 @@ Go 按组织、项目和结构修订聚合质量指标。Agent 治理接口只�
 
 - **`GraderRegistryService`**（纯算法插件，零数据/阈值硬编码）：
   - 内置注册 7 类标准 Grader：
-    1. 场次覆盖与原文定位一致性
+    1. `scene.source_coverage` 核对场次覆盖与原文定位一致性
     2. `routing.intent_accuracy`（主域、复杂度、澄清判定命中率）
-  3. `tooling.policy_compliance` 分别核验可见、调用与实际效果。只写提示词允许零业务工具。需要读取素材时先查授权，禁止写入或付费的要求必须生效。
+    3. `tooling.policy_compliance` 分别核验可见、调用与实际效果。只写提示词允许零业务工具。需要读取素材时先查授权，禁止写入或付费的要求必须生效。
     4. `hitl.gate_compliance`（Tier 2 必拦、Tier 0 零误拦、改参/打回恢复正确性）
-    5. 分角色和道具核对预期与实际集场集合、错误身份和无依据误报
+    5. `subject.occurrence_accuracy` 分角色和道具核对预期与实际集场集合、错误身份和无依据误报
     6. `citation.fabrication_guard`（`CitationVerifier` 核验编造 `[E*]` 数为 0）
     7. `llm.rubric_judge`（动态读取 `eval_cases.rubricJson` 与 `eval_suites.judgeConfigJson`，经 Backend 授权计量和 Agent 网关输出结构化 JSON 评分与理由）
 - **`EvalRunnerService`**：
   - 从 `eval_suites` 与 `eval_cases` 动态加载评测配置与用例，受并发度（默认 3）与单次最大 Token 预算硬限制；
   - 执行后计算各项汇总指标，与 `eval_suites.thresholdsJson` 逐项比对生成 `gateResult`（`passed / failed`），若配置了 `baselineRunId` 则自动产出逐用例升/降级 Diff；
-  - 若启用 Langfuse，自动同步创建 Dataset Run 与 Trace Scores。
+  - 数据库提交后，已启用的 Langfuse 仅接收不透明标识、版本、通过标记与数值分数，用于建立 Dataset Run 和 Trace Scores。上报失败不改写已提交的结果。
 - **`EvalCaptureService`**：
-  - 线上每次 Run 结束，异步写入零成本确定性信号 Score（`LangfuseService.recordScore` + `context_manifests` 质量摘要）；
-  - `captureFromRun` 按实际权限取最小样本，去除个人标识、原始敏感内容和密钥。纳入正式套件前核对预期行为、可用范围和版本。回放使用隔离数据，不能写原画布或创建实际媒体订单。
-- **动态 CLI 入口**：`pnpm eval:run --suite <slug>` 仅通过 Agent API/DB 读取动态套件并执行，依据库内阈值返回退出码 `0 / 1`，仓库不再依赖任何静态 JSON 评测文件。
+  - 管理员通过 Go 授权的 `captureFromRun` 按最小范围从异常运行提取脱敏候选，同源查重。新采集样本默认停用。核对预期行为、范围与版本并审核启用后才参与评分。回放使用隔离数据，不能写原画布或创建媒体订单。
+- **动态 CLI 入口**：`pnpm eval:run --suite <slug>` 仅通过 Agent API/DB 读取动态套件并执行，按门槛是否通过返回 `0 / 1`，参数或令牌缺失返回 `2`。命令 `pnpm eval:paired` 单独处理作品的封存、去标识分发和配对评分，治理套件的分数不能替代独立评审。
 
 <a id="admin-governance"></a>
 

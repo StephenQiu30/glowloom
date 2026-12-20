@@ -13,6 +13,13 @@ type SkillInput struct {
 	Resources   map[string][]byte `json:"resources" swaggertype:"object,string"` // Base64 attachments by path
 }
 
+// SkillPublication binds a distribution decision to the exact reviewed package.
+type SkillPublication struct {
+	Audience            string `json:"audience"`
+	ResourceHash        string `json:"resource_hash"`
+	ExpectedCurrentHash string `json:"expected_current_hash,omitempty"`
+}
+
 // SkillVersion is the safe metadata projection of an immutable skill version.
 type SkillVersion struct {
 	SkillID         uuid.UUID `json:"skill_id"`
@@ -27,9 +34,16 @@ type SkillVersion struct {
 	Scope           string    `json:"scope,omitempty" gorm:"-"`
 	DeliveryKind    string    `json:"delivery_kind,omitempty" gorm:"-"`
 	DeliveryKinds   []string  `json:"delivery_kinds,omitempty" gorm:"-"`
+	DeliveryCount   uint32    `json:"delivery_count,omitempty" gorm:"-"`
+	DeliveryShape   string    `json:"delivery_shape,omitempty" gorm:"-"`
+	RequiredInput   string    `json:"required_input,omitempty" gorm:"-"`
+	FlowEligible    bool      `json:"flow_eligible,omitempty" gorm:"-"`
 	Entries         []string  `json:"entries,omitempty" gorm:"-"`
 	Role            string    `json:"role,omitempty" gorm:"-"`
 	ReasoningEffort string    `json:"reasoning_effort,omitempty" gorm:"-"`
+	Owned           bool      `json:"owned,omitempty"`
+	OtherProject    bool      `json:"other_project,omitempty"`
+	Publication     string    `json:"publication,omitempty"`
 	SourceKind      string    `json:"source_kind,omitempty"`
 }
 

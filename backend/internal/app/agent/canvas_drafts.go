@@ -40,6 +40,7 @@ type draftNodeReceipt struct {
 }
 
 type draftDelivery struct {
+	BriefID   *uuid.UUID         `json:"brief_id,omitempty"`
 	Source    *scriptExcerptPin  `json:"source,omitempty"`
 	Status    string             `json:"status"`
 	CanvasID  uuid.UUID          `json:"canvas_id"`
@@ -136,15 +137,33 @@ func (b *Boundary) appendCanvasDrafts(ctx context.Context, in domain.CallInput) 
 	}
 	var prepared productionCommand
 	if !accepted {
+		ops := draftCardOperations(input.Cards, state.CommandDocument.Nodes, command)
+		brief, _, e := agentpg.CreativeBrief(b.db.WithContext(ctx), grant.RootRunID, productReadTool)
+		if e != nil {
+			return domain.CallReceipt{}, e
+		}
+		if brief != nil {
+			product, e := loadApprovedProduct(ctx, b.db, grant.Scope, *brief, *brief, false)
+			if e != nil {
+				return domain.CallReceipt{}, e
+			}
+			if e = bindPackaging(ops, product); e != nil {
+				return domain.CallReceipt{}, e
+			}
+		}
 		prepared, err = store.PrepareCommands(ctx, actor, id, canvas.YjsCommandInput{
 			CommandID: command, SessionID: sessionKey, ExpectedRevision: int64(state.Document.Revision), ExpectedCommitSeq: &state.CommitSeq,
-			Operations: draftCardOperations(input.Cards, state.CommandDocument.Nodes, command),
+			Operations: ops,
 		})
 		if err != nil {
 			return domain.CallReceipt{}, businessError(err)
 		}
 	}
 	receipt, err := b.Store.ExecuteAtomicTool(ctx, appendCanvasDraftsTool, in, func(tx *gorm.DB, s domain.Scope, _ uuid.UUID) (domain.CallResult, error) {
+		brief, err := productDraft(tx, s, grant.RootRunID, input)
+		if err != nil {
+			return domain.CallResult{}, err
+		}
 		current, err := b.canvasTargetScope(ctx, tx, s)
 		if err != nil {
 			return domain.CallResult{}, err
@@ -155,7 +174,7 @@ func (b *Boundary) appendCanvasDrafts(ctx context.Context, in domain.CallInput) 
 		if err != nil {
 			return domain.CallResult{}, err
 		}
-		delivery := draftDelivery{Status: "reused", CanvasID: id, CommandID: command}
+		delivery := draftDelivery{BriefID: brief, Status: "reused", CanvasID: id, CommandID: command}
 		if accepted {
 			// An earlier retry may own the original delivery. Its receipt survives edits or deletion.
 			previous, err := agentpg.ReadOriginalDraftReceipt(ctx, tx, id, command)

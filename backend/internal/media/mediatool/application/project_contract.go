@@ -64,6 +64,12 @@ func ValidateProjectExport(frozen domain.FrozenExport) error {
 		return fmt.Errorf("%w: explicit project aspect required", ErrInvalidExport)
 	}
 	for _, clip := range frozen.Timeline.Clips {
+		if clip.Kind == "subtitle" && frozen.OutputKind == domain.OutputFCPXML {
+			if strings.TrimSpace(clip.Text) == "" || frozen.Timeline.SubtitleStyle.Position == "center" || clip.FadeInMS != 0 || clip.FadeOutMS != 0 || clip.SourceStartMS != 0 || clip.SourceDurationMS != nil || strings.IndexFunc(clip.Text, invalidCaptionRune) >= 0 {
+				return fmt.Errorf("%w: unsupported ITT caption", ErrInvalidExport)
+			}
+			continue
+		}
 		if clip.Kind == "text" || clip.Kind == "subtitle" || clip.Crop != nil || clip.FadeInMS != 0 || clip.FadeOutMS != 0 {
 			return fmt.Errorf("%w: interchange does not yet support text, crop, or fades", ErrInvalidExport)
 		}
@@ -102,4 +108,10 @@ func ProjectSourceFrameRate(fps float64) (int64, int64, bool) {
 		}
 	}
 	return 0, 0, false
+}
+
+// XML 1.0 cannot represent these characters. Refuse the interchange before
+// admission so serialization cannot silently change an author's dialogue.
+func invalidCaptionRune(r rune) bool {
+	return r < 0x20 && r != '\n' && r != '\t' && r != '\r' || r == 0xfffe || r == 0xffff
 }

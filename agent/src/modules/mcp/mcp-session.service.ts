@@ -9,6 +9,7 @@ import {
 } from '../../infrastructure/go-business/business-mcp.client.js';
 
 export interface ActiveMcpSession {
+  readCanvasReceipt?: OfficialMcpClient['readCanvasReceipt'];
   tools: Record<string, McpExecutableTool>;
   close(): Promise<void>;
 }
@@ -45,6 +46,12 @@ export class McpSessionManagerService {
       ]);
       return {
         tools: {...businessTools, ...canvasTools},
+        ...(canvasClient
+          ? {
+              readCanvasReceipt:
+                canvasClient.readCanvasReceipt.bind(canvasClient),
+            }
+          : {}),
         close: async () => {
           await Promise.allSettled([
             businessClient.disconnect(),

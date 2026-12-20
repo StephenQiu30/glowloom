@@ -1,10 +1,17 @@
+import {
+  mergeSummaries,
+  summarizeSource,
+  type HistoryTurn,
+  type MemorySource,
+  type StructuredSummaryJson,
+} from './summary-source.helper.js';
+import {AgentError} from '../../common/errors/agent.errors.js';
 import {Injectable} from '@nestjs/common';
 import {createHash} from 'node:crypto';
 import type {Message, ToolResultMessage} from '@earendil-works/pi-ai';
 import type {
   ActiveSummaryRecord,
   ContextMemoryRepository,
-  StructuredSummaryJson,
 } from './context-memory.repository.js';
 import {TokenBudgetService} from './token-budget.service.js';
 
@@ -55,7 +62,10 @@ function foldToolResultMessage(message: ToolResultMessage): ToolResultMessage {
   const originalText = message.content
     .map(part => (part.type === 'text' ? part.text : '[binary]'))
     .join('\n');
-  if (originalText.length <= MAX_FOLDED_TOOL_CHARS + 64) {
+  if (
+    originalText.length <= MAX_FOLDED_TOOL_CHARS + 64 &&
+    !message.content.some(p => p.type === 'image')
+  ) {
     return message;
   }
   const head = originalText.slice(0, MAX_FOLDED_TOOL_CHARS).trimEnd();
@@ -70,65 +80,14 @@ function foldToolResultMessage(message: ToolResultMessage): ToolResultMessage {
   };
 }
 
-function parseOptionalStructuredSummary(
-  raw: string,
-  evidenceRefs?: readonly string[],
-): StructuredSummaryJson | undefined {
-  const trimmed = raw.trim();
-  if (!trimmed) return undefined;
-  try {
-    const parsed: unknown = JSON.parse(trimmed);
-    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      const obj = parsed as Record<string, unknown>;
-      const text = typeof obj.text === 'string' ? obj.text.trim() : '';
-      if (text) {
-        const stringArray = (value: unknown) =>
-          Array.isArray(value)
-            ? value
-                .filter((v): v is string => typeof v === 'string')
-                .map(v => v.trim())
-                .filter(Boolean)
-                .slice(0, 8)
-            : [];
-        const goals = stringArray(obj.goals);
-        const decisions = stringArray(obj.decisions);
-        const openQuestions = stringArray(obj.openQuestions);
-        const canvasRefs = stringArray(obj.canvasRefs);
-        const citations = stringArray(obj.evidenceCitations);
-        return {
-          schemaVersion: 1,
-          text: text.slice(0, 800),
-          ...(goals.length > 0 ? {goals} : {}),
-          ...(decisions.length > 0 ? {decisions} : {}),
-          ...(openQuestions.length > 0 ? {openQuestions} : {}),
-          ...(canvasRefs.length > 0 ? {canvasRefs} : {}),
-          ...(citations.length > 0
-            ? {evidenceCitations: citations}
-            : evidenceRefs?.length
-              ? {evidenceCitations: [...evidenceRefs].slice(0, 12)}
-              : {}),
-        };
-      }
-    }
-  } catch {
-    // Plain text fallback below.
-  }
-  return {
-    schemaVersion: 1,
-    text: trimmed.slice(0, 800),
-    ...(evidenceRefs?.length
-      ? {evidenceCitations: [...evidenceRefs].slice(0, 12)}
-      : {}),
-  };
-}
-
 export interface SessionCompactionInput {
   sessionId: string;
   actorId: string;
   projectId: string;
   modelKey: string;
   promptDigest: string;
-  history: ReadonlyArray<{role: 'user' | 'assistant'; content: string}>;
+  history: readonly HistoryTurn[];
+  source?: MemorySource;
   evidenceRefs?: readonly string[];
   canvasRefs?: readonly string[];
   compactionRecommended?: boolean;
@@ -170,8 +129,15 @@ export class ContextCompactorService {
       return {messages: [...messages], foldedToolResults: 0};
     }
 
-    const costs = messages.map(msg =>
-      this.tokenBudget.estimateTokens(messageTextEstimate(msg)),
+    const costs = messages.map(
+      msg =>
+        this.tokenBudget.estimateTokens(messageTextEstimate(msg)) +
+        // Owner frames are bounded at 640px. Include a conservative per-frame
+        // allowance so older samples can be folded without serializing binary data.
+        ((msg.role === 'toolResult' || msg.role === 'user') &&
+        typeof msg.content !== 'string'
+          ? msg.content.filter(p => p.type === 'image').length * 1024
+          : 0),
     );
     let totalTokens = costs.reduce((sum, n) => sum + n, 0);
     if (totalTokens <= maxInputTokens) {
@@ -198,6 +164,23 @@ export class ContextCompactorService {
       }
     }
 
+    if (
+      totalTokens > maxInputTokens &&
+      result.some(
+        m =>
+          (m.role === 'user' &&
+            typeof m.content !== 'string' &&
+            m.content.some(p => p.type === 'image')) ||
+          (m.role === 'toolResult' &&
+            !m.isError &&
+            /^(?:glowloom_)?media_reference_inspect$/.test(m.toolName)),
+      )
+    ) {
+      throw new AgentError(
+        'invalid_request',
+        '参考内容超出当前模型的上下文，请减少素材或缩短文档。',
+      );
+    }
     return {messages: result, foldedToolResults};
   }
 
@@ -212,7 +195,7 @@ export class ContextCompactorService {
     const existingSummaries: ActiveSummaryRecord[] =
       typeof input.repository.listActiveSummaries === 'function'
         ? await input.repository
-            .listActiveSummaries(input.sessionId, 32)
+            .listActiveSummaries(input.sessionId, 32, input.source)
             .catch(() => [])
         : [];
 
@@ -228,7 +211,12 @@ export class ContextCompactorService {
       (max, item) => Math.max(max, item.throughSeq),
       0,
     );
-    const uncompactedCount = input.history.length - lastCompactedThroughSeq;
+    const seq = (index: number) => input.history[index]?.sequence ?? index + 1;
+    const sliceStartIndex = input.history.findIndex(
+      (_, i) => seq(i) > lastCompactedThroughSeq,
+    );
+    if (sliceStartIndex < 0) return {compacted: false, invalidatedSummaryIds};
+    const uncompactedCount = input.history.length - sliceStartIndex;
     const shouldCompact =
       input.compactionRecommended === true ||
       uncompactedCount >= MIN_TURNS_FOR_SESSION_COMPACTION;
@@ -236,7 +224,6 @@ export class ContextCompactorService {
       return {compacted: false, invalidatedSummaryIds};
     }
 
-    const sliceStartIndex = Math.max(0, lastCompactedThroughSeq);
     const sliceEndIndex = Math.max(
       0,
       input.history.length - RETAINED_RECENT_TURNS,
@@ -245,50 +232,42 @@ export class ContextCompactorService {
       return {compacted: false, invalidatedSummaryIds};
     }
 
-    const fromSeq = sliceStartIndex + 1;
-    const throughSeq = sliceEndIndex;
+    const fromSeq = seq(sliceStartIndex);
+    const throughSeq = seq(sliceEndIndex - 1);
     const targetSlice = input.history.slice(sliceStartIndex, sliceEndIndex);
     const transcript = targetSlice
       .map(
         (turn, idx) =>
-          `#${sliceStartIndex + idx + 1} [${turn.role}]: ${turn.content}`,
+          `#${seq(sliceStartIndex + idx)} [${turn.role}]: ${turn.content}`,
       )
       .join('\n');
-    const inputDigest = ensureSha256Hex(transcript);
+    const inputDigest = ensureSha256Hex(
+      JSON.stringify([input.source?.sourceRevision, transcript]),
+    );
     const promptDigest = ensureSha256Hex(input.promptDigest);
 
-    let structured: StructuredSummaryJson | undefined;
+    let selected: string | undefined;
     if (input.summarize) {
       try {
-        const raw = await input.summarize(transcript);
-        structured = parseOptionalStructuredSummary(raw, input.evidenceRefs);
+        selected = await input.summarize(transcript);
       } catch {
-        // Fall back to deterministic extraction if summary generation fails.
+        /* deterministic extraction below */
       }
     }
-    if (!structured) {
-      structured = this.deterministicExtractStructuredSummary(
-        targetSlice,
-        input.evidenceRefs,
-        input.canvasRefs,
-      );
-    }
+    const structured = summarizeSource(
+      targetSlice,
+      input.evidenceRefs,
+      input.canvasRefs,
+      selected,
+    );
     if (!structured.text) {
       return {compacted: false, invalidatedSummaryIds};
     }
 
-    // Invalidate superseded short-session snapshots now that true L1 compaction runs.
-    if (
-      shortSnapshots.length > 0 &&
-      typeof input.repository.invalidateSummaryIds === 'function'
-    ) {
-      const removed = await input.repository.invalidateSummaryIds(
-        shortSnapshots.map(s => s.id),
-      );
-      invalidatedSummaryIds.push(...removed);
-    }
-
+    const replaced = shortSnapshots.map(item => item.id);
     const summaryId = await input.repository.saveContextSummary({
+      supersedes: replaced,
+      ...(input.source ? {source: input.source} : {}),
       sessionId: input.sessionId,
       actorId: input.actorId,
       projectId: input.projectId,
@@ -301,6 +280,7 @@ export class ContextCompactorService {
       promptDigest,
     });
 
+    invalidatedSummaryIds.push(...replaced);
     // Roll-up Compaction: merge oldest 3 interval summaries when active count > 4.
     let rolledUpSummaryId: string | undefined;
     let rolledUpSummaryText: string | undefined;
@@ -328,50 +308,34 @@ export class ContextCompactorService {
       const mergedTranscript = oldestBatch
         .map(s => `[#${s.fromSeq}-${s.throughSeq}] ${s.summaryText}`)
         .join('\n');
-      let mergedStructured: StructuredSummaryJson | undefined;
-      if (input.summarize) {
-        try {
-          const rawMerged = await input.summarize(mergedTranscript);
-          mergedStructured = parseOptionalStructuredSummary(
-            rawMerged,
-            input.evidenceRefs,
-          );
-        } catch {
-          // Deterministic roll-up fallback below.
-        }
-      }
-      if (!mergedStructured) {
-        mergedStructured = {
-          schemaVersion: 1,
-          text: oldestBatch
-            .map(s => s.summaryText.slice(0, 220))
-            .join('\n')
-            .slice(0, 760),
-          rolledUp: true,
-        };
-      } else {
-        mergedStructured.rolledUp = true;
-      }
+      const mergedStructured = mergeSummaries(
+        oldestBatch.map(row => row.summaryText),
+      );
       const mergedEvidenceRefs = [
         ...new Set(oldestBatch.flatMap(s => s.evidenceRefs)),
       ];
       rolledUpSummaryId = await input.repository.saveContextSummary({
+        supersedes: oldestBatch.map(row => row.id),
+        ...(input.source ? {source: input.source} : {}),
         sessionId: input.sessionId,
         actorId: input.actorId,
         projectId: input.projectId,
         fromSeq: mergedFromSeq,
         throughSeq: mergedThroughSeq,
-        inputDigest: ensureSha256Hex(`rollup:${mergedTranscript}`),
+        inputDigest: ensureSha256Hex(
+          JSON.stringify([
+            'rollup',
+            input.source?.sourceRevision,
+            mergedTranscript,
+          ]),
+        ),
         summaryJson: mergedStructured as unknown as Record<string, unknown>,
         evidenceRefs: mergedEvidenceRefs,
         modelKey: input.modelKey,
         promptDigest: ensureSha256Hex(`rollup:${promptDigest}`),
       });
       rolledUpSummaryText = mergedStructured.text;
-      const rolledOut = await input.repository.invalidateSummaryIds(
-        oldestBatch.map(s => s.id),
-      );
-      invalidatedSummaryIds.push(...rolledOut);
+      invalidatedSummaryIds.push(...oldestBatch.map(s => s.id));
     }
 
     return {
@@ -390,43 +354,6 @@ export class ContextCompactorService {
     evidenceRefs?: readonly string[],
     canvasRefs?: readonly string[],
   ): StructuredSummaryJson {
-    const goals: string[] = [];
-    const decisions: string[] = [];
-    const openQuestions: string[] = [];
-    const lines: string[] = [];
-
-    for (const turn of turns) {
-      const compact = turn.content.replace(/\s+/g, ' ').trim();
-      if (!compact) continue;
-      const snippet =
-        compact.length > 160 ? `${compact.slice(0, 160)}…` : compact;
-      if (turn.role === 'user') {
-        lines.push(`- 用户需求：${snippet}`);
-        if (goals.length < 4) goals.push(snippet);
-        if (/[？?]$/.test(compact) && openQuestions.length < 3) {
-          openQuestions.push(snippet);
-        }
-      } else {
-        lines.push(`- 助手结论：${snippet}`);
-        if (
-          /(确定|决定|采用|改为|保留|设定|统一|已创建|已完成)/.test(compact) &&
-          decisions.length < 5
-        ) {
-          decisions.push(snippet);
-        }
-      }
-    }
-
-    return {
-      schemaVersion: 1,
-      text: lines.slice(-6).join('\n'),
-      ...(goals.length > 0 ? {goals} : {}),
-      ...(decisions.length > 0 ? {decisions} : {}),
-      ...(openQuestions.length > 0 ? {openQuestions} : {}),
-      ...(canvasRefs?.length ? {canvasRefs: [...canvasRefs].slice(0, 8)} : {}),
-      ...(evidenceRefs?.length
-        ? {evidenceCitations: [...evidenceRefs].slice(0, 12)}
-        : {}),
-    };
+    return summarizeSource(turns, evidenceRefs, canvasRefs);
   }
 }

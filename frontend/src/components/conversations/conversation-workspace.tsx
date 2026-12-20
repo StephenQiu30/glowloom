@@ -87,7 +87,11 @@ export function ConversationWorkspace({
   onUseReply?: (text: string) => void;
   onOpenEpisode?: (id: string) => void;
   onOpenCanvasScene?: (scene: ConversationCanvasSceneSync) => void;
-  onAdoptResult?: (id: string, kind: string) => Promise<void> | void;
+  onAdoptResult?: (
+    id: string,
+    kind: string,
+    revision?: number,
+  ) => Promise<void> | void;
   onAdoptText?: (operationID: string, outputID: string) => Promise<void> | void;
   onEpisodeProgress?: (id: string) => void;
   replyAction?: (text: string, input?: API.AuthorizedInput) => ReactNode;
@@ -101,6 +105,21 @@ export function ConversationWorkspace({
   homeGeneration?: boolean;
 }) {
   const c = useConversation({ ...options, independent });
+  // A creator question is a known, durable wait. Keep other unresolved runs
+  // and all submission/transport errors visible.
+  const currentRun = c.activeRunID
+    ? c.runMap[c.activeRunID]?.snapshot
+    : undefined;
+  const waiting =
+    currentRun?.state.status === "running" &&
+    currentRun.events?.findLast(
+      (e) =>
+        e.event_type === "interaction.requested" ||
+        e.event_type === "interaction.resolved",
+    )?.event_type === "interaction.requested";
+  const unresolved = c.unresolved.some(
+    (id) => !waiting || id !== currentRun?.root_run_id,
+  );
   const sceneDelivery = c.activeRunID
     ? c.runMap[c.activeRunID]?.snapshot.events?.findLast(
         (event) => event.event_type === "episode.scene.completed",
@@ -127,15 +146,36 @@ export function ConversationWorkspace({
   const hasMessages = c.summaries.length > 0;
   const welcome = !embedded && !panel && !options.sessionID && !hasMessages;
   const authorized = options.enabled && options.writable !== false && !c.denied;
-  const suggestedSkills =
-    (homeGeneration || panel === "canvas" || options.generationKind) &&
-    !c.canvasDraft?.task &&
+  const lastId = c.summaries.at(-1)?.root_run_id;
+  const last = lastId ? c.runMap?.[lastId] : undefined;
+  const showNext =
+    hasMessages &&
+    last?.snapshot.state.status === "completed" &&
+    !last.snapshot.history_incomplete &&
+    !c.active &&
+    !c.methodFixed &&
+    c.phase === "idle" &&
+    !c.skillCatalogError &&
+    !alternateComposer;
+  const choices =
     authorized &&
-    !c.skillsLoading
-      ? c.skills
-          .filter(isVersionedSkill)
-          .filter((skill) => skill.enabled)
-          .slice(0, 4)
+    !c.skillsLoading &&
+    !c.canvasDraft?.task &&
+    !c.creationFlow?.flow
+      ? c.skills.filter(isVersionedSkill).filter((skill) => skill.enabled)
+      : [];
+  const suggestedSkills = showNext
+    ? (last.intent?.recommended_pins ?? [])
+        .flatMap(({ name, digest }) => {
+          const matches = choices.filter(
+            (s) => s.builtin_name === name && s.resource_hash === digest,
+          );
+          return matches.length === 1 ? matches : [];
+        })
+        .filter((item, i, all) => all.indexOf(item) === i)
+    : !hasMessages &&
+        (homeGeneration || panel === "canvas" || options.generationKind)
+      ? choices.slice(0, 4)
       : [];
   const [memory, setMemory] = useState<{
     project: string;
@@ -156,6 +196,7 @@ export function ConversationWorkspace({
     !options.scriptExcerpt &&
     !options.canvasSelection &&
     !c.canvasDraft?.task &&
+    !c.creationFlow?.flow &&
     !options.requiredPackage &&
     c.phase === "idle";
   const openKnowledge = (initial?: ProjectSource) =>
@@ -212,7 +253,11 @@ export function ConversationWorkspace({
     [identity, canReference],
   );
 
-  async function referenceResult(assetID: string, kind: "image" | "video") {
+  async function referenceResult(
+    assetID: string,
+    kind: "image" | "video",
+    revision?: number,
+  ) {
     const target = composer.current;
     if (!canReference || !target) throw new Error("当前对话暂不可编辑");
     if (reading.current) throw new Error("请稍候，正在添加上一份参考");
@@ -223,7 +268,7 @@ export function ConversationWorkspace({
         options.projectID,
         assetID,
         request.signal,
-        { expected: { kind } },
+        { expected: { kind, revision } },
       );
       if (request.signal.aborted || target !== composer.current) return;
       if (!target.attachReference(mediaBinding(asset, "reference_" + kind)))
@@ -512,7 +557,7 @@ export function ConversationWorkspace({
       {c.phase === "unknown" ||
       c.error ||
       c.connection !== "connected" ||
-      (c.unresolved.length > 0 && !(options.studioContext && c.active)) ? (
+      (unresolved && !(options.studioContext && c.active)) ? (
         <div className="mx-auto mb-3 w-full max-w-[var(--conversation-column,1014px)] empty:hidden">
           <FeedbackNotice
             inline={Boolean(panel)}
@@ -521,7 +566,7 @@ export function ConversationWorkspace({
               c.phase === "unknown"
                 ? "发送结果待确认"
                 : c.error ||
-                  (c.unresolved.length
+                  (unresolved
                     ? "任务结果待确认"
                     : c.connection === "recovering"
                       ? "正在恢复消息连接…"
@@ -538,7 +583,7 @@ export function ConversationWorkspace({
             tone={
               c.phase === "unknown" ||
               c.connection !== "connected" ||
-              c.unresolved.length
+              unresolved
                 ? "info"
                 : "error"
             }
@@ -589,6 +634,7 @@ export function ConversationWorkspace({
             </Button>
           </div>
         )}
+        {showNext && skillSuggestions}
         {options.writable === false ? (
           <p className="px-4 pb-4 text-sm text-muted-foreground">
             {panel ? "当前画布为只读。" : "当前空间为只读。"}
@@ -636,7 +682,10 @@ export function ConversationWorkspace({
             />
           ))
         )}
-        {homeGeneration && panel !== "canvas" && skillSuggestions}
+        {!hasMessages &&
+          homeGeneration &&
+          panel !== "canvas" &&
+          skillSuggestions}
         {alternateComposer && projectActions}
       </div>
       {authorized && memory && memory.project === options.projectID && (

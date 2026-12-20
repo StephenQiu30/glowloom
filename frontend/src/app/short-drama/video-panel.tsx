@@ -33,6 +33,7 @@ import {
 import { mediaBinding } from "@/components/generation/reference-controls";
 import { useScriptWrite } from "./use-script-write";
 import { redrawMarkets } from "./studio-input";
+import { VideoSegmentFields, type SegmentIntent } from "./video-segment";
 
 const RichGeneration = dynamic(
   () =>
@@ -70,6 +71,9 @@ export function VideoPanel({
   onConsumed,
   onProgress,
   styleAssets = [],
+  onSegment,
+  assistantHasDraft = false,
+  agentBusy = false,
   onLock,
 }: {
   active?: boolean;
@@ -87,6 +91,9 @@ export function VideoPanel({
     draftID?: string;
   };
   styleAssets?: readonly API.AssetSummary[];
+  onSegment?: (selection: SegmentIntent) => void;
+  assistantHasDraft?: boolean;
+  agentBusy?: boolean;
   onLock: (locked: boolean) => void;
   onConsumed?: () => void;
   onProgress?: (progress: {
@@ -279,6 +286,17 @@ export function VideoPanel({
                 placeholder="如复古胶片、二维动画"
               />
             </Field>
+            {source && onSegment && (
+              <VideoSegmentFields
+                key={source.id + "/" + source.revision}
+                source={source}
+                market={market}
+                style={style}
+                onPrepare={onSegment}
+                disabled={agentBusy || locked || change.pending}
+                hasDraft={assistantHasDraft}
+              />
+            )}
             <div className={styles.formActions}>
               <Button
                 variant="outline"

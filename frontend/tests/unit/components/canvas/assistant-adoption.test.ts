@@ -1,8 +1,16 @@
 import type { CanvasEditorState } from "@/components/canvas-editor/lib/canvas-document-adapter.ts";
 
-import { beforeEach, describe, expect, it, jest } from "@jest/globals";
+import { webcrypto } from "node:crypto";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  jest,
+} from "@jest/globals";
 
-import { mockFn } from "../../../test-mocks";
+import { mockFn, stubGlobal, restoreGlobals } from "../../../test-mocks";
 
 const api = (() => ({ operation: mockFn(), media: mockFn() }))();
 
@@ -63,7 +71,9 @@ function client() {
     },
   };
 }
+afterEach(restoreGlobals);
 beforeEach(() => {
+  stubGlobal("crypto", webcrypto);
   jest.clearAllMocks();
   api.operation.mockResolvedValue({
     id: operation,
@@ -266,3 +276,129 @@ describe("assistant adoption preserves save and epoch ownership", () => {
     expect(c.mocks.change).not.toHaveBeenCalled();
   });
 });
+it("pins the result version and deduplicates an acknowledged node after reopening", async () => {
+  const c = client(),
+    adopt = createCanvasAssistantAdoption(c.port, project);
+  api.media.mockResolvedValue(preview(output, 7));
+  await expect(adopt.adoptMedia(output, "image", 6)).rejects.toThrow();
+  expect(c.graph().nodes).toHaveLength(0);
+  await adopt.adoptMedia(output, "image", 7);
+  const original = c.graph().nodes[0]!;
+  original.position = { x: 400, y: -80 };
+  const reopened = createCanvasAssistantAdoption(c.port, project);
+  await reopened.adoptMedia(output, "image", 7);
+  expect(c.graph().nodes).toEqual([original]);
+  expect(c.mocks.change).toHaveBeenCalledTimes(1);
+});
+it("updates only the selected image, keeping concurrent moves, edges and manual input", async () => {
+  const c = client(),
+    adopt = createCanvasAssistantAdoption(c.port, project);
+  api.media.mockResolvedValue(preview(output, 7));
+  await adopt.adoptMedia(output, "image", 7);
+  await adopt.adoptText(operation, output);
+  const [target, other] = c.graph().nodes;
+  const link = {
+    id: crypto.randomUUID(),
+    fromNodeId: other!.id,
+    toNodeId: target!.id,
+  };
+  c.graph().connections.push(link);
+  target!.documentData!.parameters = {
+    mode: "MANUAL",
+    values: { caption: "保留构图" },
+    modelParameters: { ratio: "9:16" },
+  };
+  const prepared = adopt.mediaTarget(target!.id, "image");
+  expect(prepared?.id).toBe(target!.id);
+  const candidate = crypto.randomUUID();
+  const pending = Promise.withResolvers<API.Preview>();
+  api.media.mockReturnValueOnce(pending.promise);
+  const original = target!.id;
+  const job = adopt.adoptMedia(candidate, "image", 2, prepared);
+  other!.title = "保留我的文字";
+  target!.position = { x: 170, y: 200 };
+  pending.resolve(preview(candidate, 2));
+  await job;
+  const updated = c.graph().nodes[0]!;
+  expect(c.graph().nodes).toHaveLength(2);
+  expect(c.graph().nodes[1]).toEqual(other);
+  expect(c.graph().connections).toEqual([link]);
+  expect(updated.id).toBe(original);
+  expect(updated.position).toEqual(target!.position);
+  expect(updated.documentData?.parameters).toEqual(
+    target!.documentData?.parameters,
+  );
+  expect(updated.documentData?.fileReferences?.[0]).toMatchObject({
+    fileId: candidate,
+    version: "2",
+  });
+  const reopened = createCanvasAssistantAdoption(c.port, project);
+  api.media.mockResolvedValue(preview(candidate, 2));
+  await reopened.adoptMedia(
+    candidate,
+    "image",
+    2,
+    reopened.mediaTarget(original, "image"),
+  );
+  expect(c.mocks.change).toHaveBeenCalledTimes(3);
+  // After a later explicit replacement the author can choose this result again.
+  for (const [id, version] of [
+    [output, 7],
+    [candidate, 2],
+  ] as const) {
+    api.media.mockResolvedValue(preview(id, version));
+    await adopt.adoptMedia(
+      id,
+      "image",
+      version,
+      adopt.mediaTarget(original, "image"),
+    );
+  }
+  expect(c.mocks.change).toHaveBeenCalledTimes(5);
+  expect(c.graph().nodes[0]?.documentData?.fileReferences?.[0]?.fileId).toBe(
+    candidate,
+  );
+});
+it("does not replace a changed target, an inaccessible node or a formal shot", async () => {
+  const c = client(),
+    adopt = createCanvasAssistantAdoption(c.port, project);
+  api.media.mockResolvedValue(preview(output, 7));
+  await adopt.adoptMedia(output, "image", 7);
+  const node = c.graph().nodes[0]!;
+  expect(adopt.mediaTarget(node.id, "video")).toBeUndefined();
+  const choice = adopt.mediaTarget(node.id, "image");
+  const candidate = crypto.randomUUID();
+  const pending = Promise.withResolvers<API.Preview>();
+  api.media.mockReturnValueOnce(pending.promise);
+  const job = adopt.adoptMedia(candidate, "image", 2, choice);
+  node.documentData!.fileReferences![0]!.version = "9";
+  pending.resolve(preview(candidate, 2));
+  await expect(job).rejects.toThrow("已变化");
+  expect(c.mocks.change).toHaveBeenCalledTimes(1);
+  expect(node.documentData!.fileReferences![0]!.version).toBe("9");
+  node.documentData!.parameters = {
+    mode: "MANUAL",
+    values: { shotDraftId: operation },
+  };
+  expect(adopt.mediaTarget(node.id, "image")).toBeUndefined();
+  c.mocks.canAccept.mockReturnValue(false);
+  await expect(
+    adopt.adoptMedia(candidate, "image", 2, choice),
+  ).rejects.toThrow();
+  expect(c.mocks.change).toHaveBeenCalledTimes(1);
+});
+
+function preview(id: string, revision: number): API.Preview {
+  return {
+    asset: {
+      id,
+      project_id: project,
+      kind: "image",
+      revision,
+      width: 640,
+      height: 360,
+    },
+    url: "https://example.invalid/source",
+    expires_at: new Date(Date.now() + 60000).toISOString(),
+  };
+}

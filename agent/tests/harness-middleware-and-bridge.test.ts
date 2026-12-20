@@ -229,7 +229,9 @@ describe('Harness Canvas Bridge & Hybrid task.wait Wrapper', () => {
           },
         },
         task_wait: {
-          execute: async () => {
+          mcp: {_meta: {effect: 'read'}},
+          execute: async ({taskIds}: {taskIds: string[]}) => {
+            expect(taskIds).toEqual(['task-img-1']);
             waitCalls += 1;
             return {
               tasks: [
@@ -245,10 +247,11 @@ describe('Harness Canvas Bridge & Hybrid task.wait Wrapper', () => {
       },
       {
         runId: 'run-media-1',
+        externalTasks: {submit: 'media_submit_image', wait: 'task_wait'},
         reserveToolStep: async () => {
-          if (stepsUsed >= 2) return {allowed: false, used: stepsUsed, max: 2};
+          if (stepsUsed >= 5) return {allowed: false, used: stepsUsed, max: 5};
           stepsUsed += 1;
-          return {allowed: true, used: stepsUsed, max: 2};
+          return {allowed: true, used: stepsUsed, max: 5};
         },
         onTaskProgress: update => {
           progressEvents.push(update);
@@ -274,16 +277,77 @@ describe('Harness Canvas Bridge & Hybrid task.wait Wrapper', () => {
       }),
     );
 
-    // Second tool call succeeds (2/2), third is blocked by durable tool budget
+    expect(stepsUsed).toBe(3); // original request and two authorized waits
     await tools.media_submit_image.execute!({
       nodeId: 'shot-2',
       prompt: 'sunrise rooftop',
     });
+    expect(stepsUsed).toBe(5);
     await expect(
       tools.media_submit_image.execute!({
         nodeId: 'shot-3',
         prompt: 'exceeds budget',
       }),
     ).rejects.toBeInstanceOf(ToolBudgetExhaustedError);
+  });
+  it('keeps unknown business outcomes with their owner even beside same-named wait tools', async () => {
+    let reads = 0;
+    const probe = {
+      mcp: {_meta: {effect: 'read'}},
+      execute: async () => {
+        reads++;
+        return {tasks: [{id: 'id', status: 'completed'}]};
+      },
+    };
+    const tools = wrapMcpToolsetWithHarness(
+      {
+        media_submit_image: {
+          execute: async () => ({
+            status: 'running',
+            task_id: 'id',
+          }),
+        },
+        task_wait: probe,
+        media_wait_tasks: probe,
+        media_get_task: probe,
+        task_get: probe,
+      },
+      {runId: 'ambiguous'},
+    );
+    await expect(tools.media_submit_image.execute()).resolves.toEqual({
+      status: 'running',
+      task_id: 'id',
+    });
+    expect(reads).toBe(0);
+  });
+  it('requires a read declaration, matching original identity and a bounded wait', async () => {
+    const options = {
+      runId: 'bound',
+      externalTasks: {submit: 'media_submit_image', wait: 'follow_original'},
+    };
+    const methods = (effect: string) => ({
+      media_submit_image: {
+        execute: async () => ({status: 'running', taskId: 'task1'}),
+      },
+      follow_original: {
+        mcp: {_meta: {effect}},
+        execute: async () => ({tasks: [{id: 'other', status: 'completed'}]}),
+      },
+    });
+    expect(() => wrapMcpToolsetWithHarness(methods('write'), options)).toThrow(
+      'task_wait_binding_invalid',
+    );
+    await expect(
+      wrapMcpToolsetWithHarness(
+        methods('read'),
+        options,
+      ).media_submit_image.execute(),
+    ).rejects.toThrow('task_wait_identity_mismatch');
+    await expect(
+      wrapMcpToolsetWithHarness(methods('read'), {
+        ...options,
+        maxTaskWaitMs: 0,
+      }).media_submit_image.execute(),
+    ).resolves.toMatchObject({status: 'yielded_pending', taskIds: ['task1']});
   });
 });

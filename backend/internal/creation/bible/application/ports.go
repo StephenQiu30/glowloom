@@ -113,18 +113,20 @@ type VoicePage struct {
 
 // Receipt is a small permanent successful command result, not the full immutable content.
 type Receipt struct {
-	CanvasIDs          []uuid.UUID `json:"canvas_ids,omitempty"`
-	EntryID            uuid.UUID   `json:"entry_id"`
-	Kind               domain.Kind `json:"kind"`
-	Revision           int64       `json:"revision"`
-	VersionID          uuid.UUID   `json:"version_id"`
-	VersionNumber      int64       `json:"version_number"`
-	ConfirmedVersionID *uuid.UUID  `json:"confirmed_version_id,omitempty"`
-	ProjectRevision    int64       `json:"project_revision"`
-	ContentSHA256      string      `json:"content_sha256"`
-	CreatedEntryID     *uuid.UUID  `json:"created_entry_id,omitempty"`
-	CreatedVersionID   *uuid.UUID  `json:"created_version_id,omitempty"`
-	RedirectID         *uuid.UUID  `json:"redirect_id,omitempty"`
+	Turnaround         *Turnaround  `json:"turnaround,omitempty"`
+	Draft              *DraftOrigin `json:"draft,omitempty"`
+	CanvasIDs          []uuid.UUID  `json:"canvas_ids,omitempty"`
+	EntryID            uuid.UUID    `json:"entry_id"`
+	Kind               domain.Kind  `json:"kind"`
+	Revision           int64        `json:"revision"`
+	VersionID          uuid.UUID    `json:"version_id"`
+	VersionNumber      int64        `json:"version_number"`
+	ConfirmedVersionID *uuid.UUID   `json:"confirmed_version_id,omitempty"`
+	ProjectRevision    int64        `json:"project_revision"`
+	ContentSHA256      string       `json:"content_sha256"`
+	CreatedEntryID     *uuid.UUID   `json:"created_entry_id,omitempty"`
+	CreatedVersionID   *uuid.UUID   `json:"created_version_id,omitempty"`
+	RedirectID         *uuid.UUID   `json:"redirect_id,omitempty"`
 }
 
 // Transaction exposes only the own records and exact transaction-bound owning ports.

@@ -4,6 +4,7 @@ package http
 import (
 	"context"
 	"crypto/subtle"
+	"encoding/json"
 	"errors"
 	"strconv"
 
@@ -71,6 +72,24 @@ func send(c *gin.Context, value any, err error) {
 		status, code = 409, "agent_budget_exceeded"
 	}
 	httpapi.WriteProblem(c, status, code, nil)
+}
+
+// An execution conflict keeps its HTTP status on retries. The authorized
+// receipt endpoint still returns the original durable refusal for recovery.
+func confirmationProblem(out domain.CallReceipt) error {
+	if out.Status != domain.CallStatusFailed || (out.Name != "operation_confirm" && out.Name != "operation_batch_confirm") {
+		return nil
+	}
+	var failure struct{ Code, Reason string }
+	if json.Unmarshal(out.Result, &failure) == nil && failure.Code == domain.ErrConfirmationNotAdmitted.Error() {
+		switch failure.Reason {
+		case domain.ErrConflict.Error():
+			return domain.ErrConflict
+		case domain.ErrBudget.Error():
+			return domain.ErrBudget
+		}
+	}
+	return nil
 }
 
 // Register installs this handler's HTTP routes.
@@ -165,6 +184,9 @@ func (h *BusinessHandler) tool(c *gin.Context) {
 		}
 		if h.atomicTool != nil {
 			out, err := h.atomicTool(c.Request.Context(), tool.Descriptor.Name, in)
+			if err == nil {
+				err = confirmationProblem(out)
+			}
 			send(c, out, err)
 			return
 		}

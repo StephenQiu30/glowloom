@@ -53,20 +53,10 @@ func (r *Runtime) deliveryInput(ctx context.Context, s deliverySource, result op
 		}
 		return file, manifest, nil
 	}
-	aspect, err := r.deliveryAspect(ctx, s.Call.ID, s.Call.Project)
+	aspect, err := r.deliveryAspect(ctx, s.Call, artifact.Kind)
 	if err != nil {
 		_ = file.Close()
 		return nil, manifest, err
-	}
-	if artifact.Kind == "video" && s.Call.Model.VideoMetering != nil {
-		var frozen domain.MediaInput
-		if json.Unmarshal(s.Call.Raw, &frozen) == nil {
-			if s.Call.Model.AdaptiveVideoMode(frozen.Mode) {
-				aspect = "auto"
-			} else if ratio, ok := frozen.Params["ratio"].(string); ok && ratio != "" {
-				aspect = ratio
-			}
-		}
 	}
 	manifest = outputManifest{Ordinal: ordinal, RequestID: s.Call.ID, AssetID: outputAssetID(s.Call.ID, ordinal), ReceiptSHA: s.ReceiptSHA, SHA256: file.SHA256, MIMEType: file.MIMEType, ByteSize: file.Size, Kind: artifact.Kind, Policy: s.Call.Model.OutputPolicy, AspectRatio: aspect, Metadata: artifact.Metadata}
 	return file, manifest, nil

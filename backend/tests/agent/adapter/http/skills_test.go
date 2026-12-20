@@ -39,7 +39,7 @@ func TestExploreSkillCatalogOnlyListsPublishedPublicSources(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
 	agenthttp.
-		RegisterSkillCatalog(r.Group("/api"), func(_ context.Context, project uuid.UUID) ([]domain.SkillVersion, error) {
+		RegisterSkillCatalog(r.Group("/api"), nil, func(_ context.Context, project uuid.UUID) ([]domain.SkillVersion, error) {
 			require.Equal(t, uuid.Nil, project)
 			return []domain.SkillVersion{
 				{Name: "published", SourceKind: "builtin", Enabled: true},

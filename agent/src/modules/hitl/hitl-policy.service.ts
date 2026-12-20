@@ -62,124 +62,142 @@ export class HitlPolicyEngineService {
     return saved;
   }
 
+  readPolicy(projectId?: string) {
+    return this.repository.resolveEffectivePolicy(projectId ? {projectId} : {});
+  }
   listPolicies(limit?: number): Promise<HitlPolicyRecord[]> {
     return this.repository.listPolicies(limit);
   }
 
   evaluateGate(input: HitlGateEvaluationInput): HitlGateDecision {
-    const {policy} = input;
-    const canonicalTool = input.toolName
-      ? canonicalHitlToolName(input.toolName)
-      : undefined;
+    return evaluateHitlGate(input);
+  }
+}
+export function evaluateHitlGate(
+  input: HitlGateEvaluationInput,
+): HitlGateDecision {
+  const {policy} = input;
+  const canonicalTool = input.toolName
+    ? canonicalHitlToolName(input.toolName)
+    : undefined;
 
-    // 1. Tier 2 Hard Guardrail (NEVER bypassed even in `autonomous` mode).
-    if (
-      canonicalTool &&
-      isTier2ProtectedTool(canonicalTool, input.effect, input.reversible)
-    ) {
-      return {
-        decision: 'interrupt',
-        tier: 2,
-        kind: 'action_approval',
-        reason: `tier2_protected_action:${canonicalTool}`,
-        allowedActions: ['approve', 'edit', 'reject_with_feedback', 'cancel'],
-      };
-    }
+  // 1. Tier 2 Hard Guardrail (NEVER bypassed even in `autonomous` mode).
+  if (
+    isTier2ProtectedTool(canonicalTool ?? '', input.effect, input.reversible)
+  ) {
+    return {
+      decision: 'interrupt',
+      tier: 2,
+      kind: 'action_approval',
+      reason: `tier2_protected_action:${canonicalTool}`,
+      allowedActions: ['approve', 'edit', 'reject_with_feedback', 'cancel'],
+    };
+  }
 
-    // 2. Explicit administrator force-interrupt tool list.
-    if (
-      canonicalTool &&
-      policy.forceInterruptToolNames.some(
-        name => canonicalHitlToolName(name) === canonicalTool,
-      )
-    ) {
-      return {
-        decision: 'interrupt',
-        tier: 1,
-        kind: 'action_approval',
-        reason: `policy_force_interrupt:${canonicalTool}`,
-        allowedActions: ['approve', 'edit', 'reject_with_feedback', 'cancel'],
-      };
-    }
-
-    // 3. Missing required slots -> clarification interrupt (balanced & strict).
-    if (input.missingSlots && input.missingSlots.length > 0) {
-      if (policy.mode !== 'autonomous') {
-        return {
-          decision: 'interrupt',
-          tier: 1,
-          kind: 'clarification',
-          reason: `missing_slots:${input.missingSlots.join(',')}`,
-          allowedActions: ['provide_input', 'cancel'],
-        };
-      }
-    }
-
-    // 4. Multi-step DAG plan review when write steps exist.
-    if (
-      input.planStepCount !== undefined &&
-      input.planStepCount >= policy.requirePlanReviewMinSteps &&
-      input.hasWriteStepsInPlan
-    ) {
-      if (policy.mode === 'strict') {
-        return {
-          decision: 'interrupt',
-          tier: 1,
-          kind: 'plan_review',
-          reason: `strict_plan_review:${input.planStepCount}_steps`,
-          allowedActions: ['approve', 'edit', 'reject_with_feedback', 'cancel'],
-        };
-      }
-    }
-
-    // 5. Milestone checkpoint handoff.
-    if (input.isMilestoneCheckpoint && policy.mode === 'strict') {
-      return {
-        decision: 'interrupt',
-        tier: 1,
-        kind: 'checkpoint_handoff',
-        reason: 'strict_milestone_checkpoint',
-        allowedActions: ['approve', 'reject_with_feedback', 'cancel'],
-      };
-    }
-
-    // 6. Tier 0 read-only tools always pass automatically.
-    if (input.effect === 'read' || !canonicalTool) {
-      return {
-        decision: 'allow',
-        tier: 0,
-        reason: 'tier0_read_or_non_tool',
-      };
-    }
-
-    // 7. Tier 1 write tools: honor autoApproveToolNames or policy mode.
-    const isAutoApproved = policy.autoApproveToolNames.some(
+  // 2. Explicit administrator force-interrupt tool list.
+  if (
+    canonicalTool &&
+    policy.forceInterruptToolNames.some(
       name => canonicalHitlToolName(name) === canonicalTool,
-    );
-    if (isAutoApproved || policy.mode === 'autonomous') {
-      return {
-        decision: 'allow',
-        tier: 1,
-        reason: isAutoApproved
-          ? `policy_auto_approved:${canonicalTool}`
-          : `autonomous_tier1_write:${canonicalTool}`,
-      };
-    }
+    )
+  ) {
+    return {
+      decision: 'interrupt',
+      tier: 1,
+      kind: 'action_approval',
+      reason: `policy_force_interrupt:${canonicalTool}`,
+      allowedActions: ['approve', 'edit', 'reject_with_feedback', 'cancel'],
+    };
+  }
 
-    if (policy.mode === 'strict' && input.effect === 'write') {
+  // 3. Missing required slots -> clarification interrupt (balanced & strict).
+  if (input.missingSlots && input.missingSlots.length > 0) {
+    if (policy.mode !== 'autonomous') {
       return {
         decision: 'interrupt',
         tier: 1,
-        kind: 'action_approval',
-        reason: `strict_write_gate:${canonicalTool}`,
+        kind: 'clarification',
+        reason: `missing_slots:${input.missingSlots.join(',')}`,
+        allowedActions: ['provide_input', 'cancel'],
+      };
+    }
+  }
+
+  // 4. Multi-step DAG plan review when write steps exist.
+  if (
+    input.planStepCount !== undefined &&
+    input.planStepCount >= policy.requirePlanReviewMinSteps &&
+    input.hasWriteStepsInPlan
+  ) {
+    if (policy.mode === 'strict') {
+      return {
+        decision: 'interrupt',
+        tier: 1,
+        kind: 'plan_review',
+        reason: `strict_plan_review:${input.planStepCount}_steps`,
         allowedActions: ['approve', 'edit', 'reject_with_feedback', 'cancel'],
       };
     }
+  }
 
+  // 5. Milestone checkpoint handoff.
+  if (input.isMilestoneCheckpoint && policy.mode === 'strict') {
+    return {
+      decision: 'interrupt',
+      tier: 1,
+      kind: 'checkpoint_handoff',
+      reason: 'strict_milestone_checkpoint',
+      allowedActions: ['approve', 'reject_with_feedback', 'cancel'],
+    };
+  }
+
+  // 6. Tier 0 read-only tools always pass automatically.
+  if (
+    (input.effect === 'write' && !canonicalTool) ||
+    (canonicalTool && !input.effect)
+  )
+    return {
+      decision: 'interrupt',
+      tier: 1,
+      kind: 'action_approval',
+      reason: 'missing_tool_metadata',
+      allowedActions: ['cancel'],
+    };
+  if (input.effect === 'read' || !canonicalTool) {
+    return {
+      decision: 'allow',
+      tier: 0,
+      reason: 'tier0_read_or_non_tool',
+    };
+  }
+
+  // 7. Tier 1 write tools: honor autoApproveToolNames or policy mode.
+  const isAutoApproved = policy.autoApproveToolNames.some(
+    name => canonicalHitlToolName(name) === canonicalTool,
+  );
+  if (isAutoApproved || policy.mode === 'autonomous') {
     return {
       decision: 'allow',
       tier: 1,
-      reason: `balanced_reversible_write:${canonicalTool}`,
+      reason: isAutoApproved
+        ? `policy_auto_approved:${canonicalTool}`
+        : `autonomous_tier1_write:${canonicalTool}`,
     };
   }
+
+  if (policy.mode === 'strict' && input.effect === 'write') {
+    return {
+      decision: 'interrupt',
+      tier: 1,
+      kind: 'action_approval',
+      reason: `strict_write_gate:${canonicalTool}`,
+      allowedActions: ['approve', 'edit', 'reject_with_feedback', 'cancel'],
+    };
+  }
+
+  return {
+    decision: 'allow',
+    tier: 1,
+    reason: `balanced_reversible_write:${canonicalTool}`,
+  };
 }

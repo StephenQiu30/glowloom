@@ -5,10 +5,12 @@ import { useRef, useState } from "react";
 import { createAgentSceneTimeline, getAgentSceneTimeline } from "@/api/agent";
 import { isProjectID } from "@/components/projects/project";
 import { Button } from "@/components/ui/button";
+import { ProductShots } from "@/components/studios/product-shots";
 import { RequestError } from "@/lib/request";
 import { readErrorMessage } from "@/lib/read-error";
 
 const statuses: Record<string, string> = {
+  needs_review: "镜头已变更，请重新确认视频",
   missing_shot: "分镜已移除",
   missing_video: "待准备视频草稿",
   not_adopted: "待采用视频",
@@ -100,6 +102,14 @@ export function SceneTimelineAction({
               </li>
             ))}
           </ol>
+          {isProjectID(preview.product_brief_id) && (
+            <ProductShots
+              params={params}
+              preview={preview}
+              refresh={() => load(false)}
+              disabled={busy}
+            />
+          )}
           {!preview.digest &&
             preview.shots?.every((shot) => shot.status === "ready") && (
               <p className="text-sm">三镜总长超过时间线的 24 小时上限。</p>

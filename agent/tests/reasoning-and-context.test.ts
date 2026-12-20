@@ -32,6 +32,8 @@ function createContext(
     signal: new AbortController().signal,
     modelKey: undefined,
     modelProtocol: undefined,
+    modelWindow: 16384,
+    outputLimit: 512,
     promptDigest: 'a'.repeat(64),
     domain: undefined,
     packages,
@@ -87,6 +89,10 @@ describe('ReasoningModule, ContextModule & ToolCallingModule', () => {
     expect(turn.context.systemPrompt).toContain('ONLY_PRODUCER_DELIVERY');
     expect(turn.sharedInstructions).not.toContain('ONLY_PRODUCER_DELIVERY');
     expect(turn.sharedInstructions).toContain('SHARED_PROJECT_RULE');
+    expect(turn.context.manifest.budget).toMatchObject({
+      contextWindow: 16384,
+      reservedOutputTokens: 512,
+    });
     expect(turn.context.systemPrompt).toContain('SHARED_PROJECT_RULE');
   });
 

@@ -15,7 +15,7 @@ import (
 
 // NewBusinessStore binds Agent's consumer ports to the owning adapters.
 func NewBusinessStore(db *gorm.DB, access func(*gorm.DB) app.ControlAccess, now func() time.Time) *pgagent.Store {
-	return pgagent.NewStore(db, access, now, pggateway.AgentCostProjection).WithGoalSource(pgcanvas.LiveGoalNode)
+	return pgagent.NewStore(db, access, now, pggateway.AgentCostProjection).WithGoalSource(pgcanvas.LiveGoalNode).WithCreativeBrief(validateProduct)
 }
 
 // BindOperationCostInTransaction records the original run-owned execution for a receipt.

@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"errors"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -53,18 +54,43 @@ func (b *Boundary) gatewayCreation(tx *gorm.DB, root uuid.UUID) (aigateway.Creat
 	runtime.DB = tx
 	return aigateway.Creation{Runtime: &runtime, CanvasBindings: b.canvasBindings, Authorize: gatewayWorkerAuthority, Run: root, Origin: creationOrigin, RunLimit: aigateway.ApprovedRunLimit, Permit: aigateway.AgentPermit}, nil
 }
+
+// Apply only after matching a locked, approved proposal. If its frozen inputs,
+// price or available funds changed before dispatch, persist the refusal once.
+// Uncertain outcomes and existing requests still require the original receipt.
+func confirmationError(ctx context.Context, tx *gorm.DB, err error, operations ...uuid.UUID) error {
+	declined := errors.Is(err, domain.ErrConflict) || errors.Is(err, domain.ErrBudget) ||
+		errors.Is(err, gatewaydomain.ErrConflict) || errors.Is(err, gatewaydomain.ErrUnavailable) ||
+		errors.Is(err, gatewaydomain.ErrFunds) || errors.Is(err, gatewaydomain.ErrBudget)
+	if !declined || len(operations) == 0 {
+		return businessError(err)
+	}
+	for _, id := range operations {
+		if id == uuid.Nil {
+			return err
+		}
+		admitted, readErr := pgateway.HasRequest(ctx, tx, id)
+		if readErr != nil {
+			return readErr
+		}
+		if admitted {
+			return err
+		}
+	}
+	return errors.Join(domain.ErrConfirmationNotAdmitted, businessError(err))
+}
+
 func (b *Boundary) gatewayQuote(ctx context.Context, tx *gorm.DB, s domain.Scope, key uuid.UUID, in domain.CallInput) (domain.CallResult, error) {
 	var input quoteInput
 	if err := decode(in.Input, &input); err != nil {
 		return domain.CallResult{}, err
 	}
-	if input.ResultReference != nil {
-		if err := validateResultReference(ctx, tx, s, in.Grant.RootRunID, input); err != nil {
+	if input.hasResultReference() {
+		if err := bindResultReferences(ctx, tx, s, in.Grant.RootRunID, &input); err != nil {
 			return domain.CallResult{}, err
 		}
-		input.MediaInputs[0].ExpectedRevision = input.ResultReference.Revision
 	}
-	items, err := gatewayItems(ctx, tx, s, in.Grant.RootRunID, []quoteInput{input})
+	items, err := b.gatewayItems(ctx, tx, s, in.Grant.RootRunID, []quoteInput{input})
 	if err != nil {
 		return domain.CallResult{}, err
 	}
@@ -86,13 +112,22 @@ func (b *Boundary) gatewayQuote(ctx context.Context, tx *gorm.DB, s domain.Scope
 
 // gatewayItems applies the admitted conversation settings to single and batch quotes
 // in the same transaction as their MCP receipt. The model cannot replace these pins.
-func gatewayItems(ctx context.Context, tx *gorm.DB, scope domain.Scope, run uuid.UUID, inputs []quoteInput) ([]operationhttp.QuoteItemRequest, error) {
+func (b *Boundary) gatewayItems(ctx context.Context, tx *gorm.DB, scope domain.Scope, run uuid.UUID, inputs []quoteInput) ([]operationhttp.QuoteItemRequest, error) {
+	if err := validateTurnaroundQuotes(ctx, tx, scope, run, inputs); err != nil {
+		return nil, err
+	}
+	if err := b.checkShotQuote(ctx, tx, scope, run, inputs); err != nil {
+		return nil, err
+	}
 	raw, err := pgagent.ReadRunMediaPreferences(ctx, tx, run)
 	if err != nil {
 		return nil, err
 	}
 	prefs, err := domain.DecodeMediaPreferences(raw)
 	if err != nil {
+		return nil, err
+	}
+	if err = bindSelectedMedia(ctx, tx, run, inputs); err != nil {
 		return nil, err
 	}
 	items := make([]operationhttp.QuoteItemRequest, 0, len(inputs))
@@ -104,6 +139,39 @@ func gatewayItems(ctx context.Context, tx *gorm.DB, scope domain.Scope, run uuid
 		items = append(items, item)
 	}
 	return items, nil
+}
+
+func bindSelectedMedia(ctx context.Context, tx *gorm.DB, run uuid.UUID, inputs []quoteInput) error {
+	var pins app.MediaSelections
+	for _, input := range inputs {
+		if len(input.MediaInputs) == 0 {
+			continue
+		}
+		if pins == nil {
+			raw, err := pgagent.ReadRunMediaSelections(ctx, tx, run)
+			if err != nil {
+				return err
+			}
+			if len(raw) == 0 {
+				return nil
+			}
+			if json.Unmarshal(raw, &pins) != nil || len(pins) == 0 || len(pins) > 90 {
+				return domain.ErrInvalid
+			}
+		}
+		if input.hasResultReference() {
+			return domain.ErrConflict
+		}
+		for i := range input.MediaInputs {
+			choice := &input.MediaInputs[i]
+			revision, err := pins.Resolve(choice.MediaAssetID, choice.SubjectBindingID)
+			if err != nil {
+				return err
+			}
+			choice.ExpectedRevision = revision
+		}
+	}
+	return nil
 }
 
 func (input quoteInput) gatewayItem(ctx context.Context, tx *gorm.DB, s domain.Scope, prefs *domain.MediaPreferences) (operationhttp.QuoteItemRequest, error) {
@@ -141,6 +209,25 @@ func (input quoteInput) gatewayItem(ctx context.Context, tx *gorm.DB, s domain.S
 }
 
 func newGatewayQuote(ctx context.Context, tx *gorm.DB, s domain.Scope, run, id uuid.UUID) (aigateway.PendingCreationQuote, error) {
+	pin, err := runShotSelection(ctx, tx, s, run)
+	if err != nil {
+		return aigateway.PendingCreationQuote{}, err
+	}
+	if pin != nil {
+		return aigateway.PendingCreationQuote{}, domain.ErrBlocked
+	}
+	sheet, err := pgagent.ReadTurnarounds(ctx, tx, run)
+	if err != nil {
+		return aigateway.PendingCreationQuote{}, err
+	}
+	if len(sheet) > 1 {
+		return aigateway.PendingCreationQuote{}, domain.ErrBlocked
+	}
+	if len(sheet) == 1 {
+		if err = checkTurnaround(ctx, tx, s, sheet[0]); err != nil {
+			return aigateway.PendingCreationQuote{}, err
+		}
+	}
 	quote, err := aigateway.LockPendingCreationQuote(ctx, tx, app.Principal(s), s.ProjectID, run, id, creationOrigin)
 	return quote, businessError(err)
 }

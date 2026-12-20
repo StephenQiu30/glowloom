@@ -1,3 +1,4 @@
+import type {GatewayTextGenerator} from '../orchestration/orchestration.types.js';
 import {z} from 'zod';
 
 // Existing datasets remain readable. Only active domains accept new cases through dataset creation.
@@ -28,7 +29,7 @@ export type EvalRunStatus = z.infer<typeof evalRunStatusSchema>;
 
 export const graderSpecSchema = z.object({
   id: z.string().trim().min(1).max(100),
-  weight: z.number().min(0).max(10).default(1),
+  weight: z.number().positive().max(10).default(1),
   params: z.record(z.string(), z.unknown()).optional(),
 });
 export type GraderSpec = z.infer<typeof graderSpecSchema>;
@@ -56,12 +57,23 @@ export const createEvalDatasetSchema = z.object({
 });
 export type CreateEvalDatasetInput = z.infer<typeof createEvalDatasetSchema>;
 
-export const createEvalCaseSchema = z.object({
+export const updateEvalDatasetSchema = z
+  .strictObject({
+    version: z.number().int().positive(),
+    name: createEvalDatasetSchema.shape.name.optional(),
+    description: createEvalDatasetSchema.shape.description
+      .removeDefault()
+      .optional(),
+    active: z.boolean().optional(),
+  })
+  .refine(p => Object.keys(p).length > 1);
+export type UpdateEvalDatasetInput = z.infer<typeof updateEvalDatasetSchema>;
+
+export const createEvalCaseSchema = z.strictObject({
   datasetId: z.uuid(),
   title: z.string().trim().min(1).max(200),
   tags: z.array(z.string().trim().min(1).max(40)).max(20).default([]),
-  sourceType: z.enum(['manual', 'captured_from_run']).default('manual'),
-  sourceRunId: z.uuid().optional(),
+  sourceType: z.literal('manual').default('manual'),
   input: z.record(z.string(), z.unknown()).default({}),
   expectations: z.record(z.string(), z.unknown()).default({}),
   rubric: z.record(z.string(), z.unknown()).default({}),
@@ -69,9 +81,19 @@ export const createEvalCaseSchema = z.object({
 });
 export type CreateEvalCaseInput = z.infer<typeof createEvalCaseSchema>;
 
-export const updateEvalCaseSchema = createEvalCaseSchema
-  .omit({datasetId: true})
-  .partial();
+export const updateEvalCaseSchema = z
+  .strictObject({
+    version: z.number().int().positive().optional(),
+    title: createEvalCaseSchema.shape.title.optional(),
+    tags: createEvalCaseSchema.shape.tags.removeDefault().optional(),
+    input: createEvalCaseSchema.shape.input.removeDefault().optional(),
+    expectations: createEvalCaseSchema.shape.expectations
+      .removeDefault()
+      .optional(),
+    rubric: createEvalCaseSchema.shape.rubric.removeDefault().optional(),
+    active: z.boolean().optional(),
+  })
+  .refine(p => Object.keys(p).some(key => key !== 'version'));
 export type UpdateEvalCaseInput = z.infer<typeof updateEvalCaseSchema>;
 
 export const createEvalSuiteSchema = z.object({
@@ -96,9 +118,23 @@ export const createEvalSuiteSchema = z.object({
 });
 export type CreateEvalSuiteInput = z.infer<typeof createEvalSuiteSchema>;
 
-export const updateEvalSuiteSchema = createEvalSuiteSchema
-  .omit({slug: true})
-  .partial();
+export const updateEvalSuiteSchema = z
+  .strictObject({
+    updatedAt: z.iso.datetime().optional(),
+    name: createEvalSuiteSchema.shape.name.optional(),
+    description: createEvalSuiteSchema.shape.description
+      .removeDefault()
+      .optional(),
+    datasetId: z.uuid().optional(),
+    graders: createEvalSuiteSchema.shape.graders.optional(),
+    thresholds: createEvalSuiteSchema.shape.thresholds
+      .removeDefault()
+      .optional(),
+    judgeConfig: judgeConfigSchema.optional(),
+    baselineRunId: z.uuid().nullable().optional(),
+    active: z.boolean().optional(),
+  })
+  .refine(p => Object.keys(p).some(key => key !== 'updatedAt'));
 export type UpdateEvalSuiteInput = z.infer<typeof updateEvalSuiteSchema>;
 
 export interface EvalDatasetRecord {
@@ -121,7 +157,6 @@ export interface EvalCaseRecord {
   title: string;
   tags: string[];
   sourceType: 'manual' | 'captured_from_run';
-  sourceRunId?: string;
   input: Record<string, unknown>;
   expectations: Record<string, unknown>;
   rubric: Record<string, unknown>;
@@ -181,9 +216,10 @@ export interface EvalGateCheck {
 export interface EvalCaseDiffItem {
   caseId: string;
   baselineScore?: number;
-  candidateScore: number;
-  delta: number;
-  status: 'improved' | 'regressed' | 'unchanged' | 'new';
+  candidateScore?: number;
+  delta?: number;
+  status:
+    'improved' | 'regressed' | 'unchanged' | 'new' | 'changed' | 'removed';
 }
 
 export interface EvalRunRecord {
@@ -205,4 +241,28 @@ export interface EvalRunRecord {
   startedAt?: string;
   finishedAt?: string;
   createdAt: string;
+}
+
+export interface GraderContext {
+  runId?: string;
+  budget?: {reserve: (tokens: number) => (amount: number) => void};
+  evalCase: EvalCaseRecord;
+  spec: GraderSpec;
+  judgeConfig: EvalJudgeConfig;
+  judgeGateway?: GatewayTextGenerator;
+  identity?: {
+    actorId: string;
+    orgId: string;
+    scopeId: string;
+    projectId: string;
+  };
+}
+
+export interface RegisteredGrader {
+  readonly id: string;
+  readonly description: string;
+  evaluate(ctx: GraderContext): Promise<{
+    score: GraderScoreDetail;
+    actualOutput: Record<string, unknown>;
+  }>;
 }

@@ -131,7 +131,7 @@ export class SessionApprovalService implements TemporalRunActivities {
       );
     } catch (error) {
       if (error instanceof ApprovalConfirmationDeclined) {
-        await this.confirmationDeclined(runId, decisionId, late);
+        await this.confirmationDeclined(runId, decisionId, error.code, late);
         return true;
       }
       logger.warn(
@@ -246,8 +246,8 @@ export class SessionApprovalService implements TemporalRunActivities {
           ['queued'],
           'failed',
           'run.failed',
-          {code: 'approval_proposal_declined', ...run.target},
-          {temporal: true, errorCode: 'approval_proposal_declined'},
+          {code: error.proposalCode, ...run.target},
+          {temporal: true, errorCode: error.proposalCode},
         ),
       );
       return 'closed';
@@ -317,7 +317,7 @@ export class SessionApprovalService implements TemporalRunActivities {
       );
     } catch (error) {
       if (!(error instanceof ApprovalConfirmationDeclined)) throw error;
-      await this.confirmationDeclined(runId, decisionId);
+      await this.confirmationDeclined(runId, decisionId, error.code);
       return;
     }
     await this.publishConfirmation(runId, decisionId, confirmation);
@@ -326,6 +326,7 @@ export class SessionApprovalService implements TemporalRunActivities {
   private async confirmationDeclined(
     runId: string,
     decisionId: string,
+    code: ApprovalConfirmationDeclined['code'],
     late = false,
   ): Promise<void> {
     await this.options.publish(
@@ -334,11 +335,11 @@ export class SessionApprovalService implements TemporalRunActivities {
         late ? ['failed'] : ['waiting_approval', 'running'],
         'failed',
         'run.failed',
-        {decision_id: decisionId, code: 'approval_confirmation_declined'},
+        {decision_id: decisionId, code},
         {
           temporal: true,
           appliedDecisionId: decisionId,
-          errorCode: 'approval_confirmation_declined',
+          errorCode: code,
           ...(late ? {expectedErrorCode: 'execution_outcome_unknown'} : {}),
         },
       ),
@@ -370,7 +371,7 @@ export class SessionApprovalService implements TemporalRunActivities {
           assistantText:
             'batch_id' in confirmation
               ? `已按确认的报价提交 ${confirmation.confirmed_count} 项任务。可在任务中查看处理结果。`
-              : `已按确认的报价提交操作 ${confirmation.operation_id}，业务预留编号 ${confirmation.reservation_id}。可在任务中查看处理结果。`,
+              : '已按确认的报价提交任务，可在任务卡查看进度。',
         },
       ),
     );

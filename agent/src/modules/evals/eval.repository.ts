@@ -1,7 +1,13 @@
 import {randomUUID} from 'node:crypto';
 import {Injectable, Optional} from '@nestjs/common';
 import {AgentError} from '../../common/errors/agent.errors.js';
-import type {Prisma} from '../../generated/prisma/client.js';
+import {z} from 'zod';
+import {
+  failureSample,
+  publicCase,
+  type CaptureAuthority,
+} from './eval-case.helper.js';
+import {Prisma} from '../../generated/prisma/client.js';
 import {PrismaService} from '../../infrastructure/prisma/prisma.service.js';
 import {
   createEvalCaseSchema,
@@ -9,6 +15,8 @@ import {
   createEvalSuiteSchema,
   graderSpecSchema,
   judgeConfigSchema,
+  updateEvalDatasetSchema,
+  type UpdateEvalDatasetInput,
   updateEvalCaseSchema,
   updateEvalSuiteSchema,
   type CreateEvalCaseInput,
@@ -47,12 +55,6 @@ function asNumberMap(value: unknown): Record<string, number> {
   return out;
 }
 
-function asStringArray(value: unknown): string[] {
-  return Array.isArray(value)
-    ? value.filter((item): item is string => typeof item === 'string')
-    : [];
-}
-
 /**
  * Prisma 7 repository owning all 5 dynamic zero-hardcoded Evals tables
  * (`eval_datasets`, `eval_cases`, `eval_suites`, `eval_runs`, `eval_results`)
@@ -68,21 +70,45 @@ export class EvalRepository {
 
   constructor(@Optional() private readonly prisma?: PrismaService) {}
 
-  // undefined identifies the standalone in-memory fixture; null means the DB has no such run.
-  async findCaptureSource(runId: string) {
-    if (!this.prisma) return undefined;
-    return this.prisma.client.serviceRun.findUnique({
-      where: {id: runId},
-      select: {
-        goal: true,
-        contextManifest: {select: {manifest: true}},
-        publicMessages: {
-          where: {kind: 'assistant'},
-          orderBy: {seq: 'desc'},
-          take: 1,
-          select: {content: true},
+  async captureFailure(
+    datasetId: string,
+    {runId, ...session}: CaptureAuthority,
+  ): Promise<EvalCaseRecord> {
+    if (!this.prisma) throw new AgentError('not_found', '运行不可用', 404);
+    return this.prisma.client.$transaction(async tx => {
+      // Serialize repeat submissions without copying any application data from Go.
+      const locked = await tx.$queryRaw<unknown>(
+        Prisma.sql`SELECT id FROM agent.eval_datasets WHERE id = ${datasetId}::uuid AND active FOR UPDATE`,
+      );
+      if (!z.array(z.object({id: z.uuid()})).parse(locked).length)
+        throw new AgentError('not_found', '评测集不可用', 404);
+      const source = await tx.serviceRun.findFirst({
+        where: {
+          id: runId,
+          session: {...session, archivedAt: null},
+          status: {in: ['failed', 'cancelled']},
         },
-      },
+        select: {status: true, usedModelRequests: true, usedToolSteps: true},
+      });
+      if (!source) throw new AgentError('not_found', '运行不可用', 404);
+      const previous = await tx.evalCase.findFirst({
+        where: {datasetId, sourceType: 'captured_from_run', sourceRunId: runId},
+      });
+      if (previous) return publicCase(previous);
+      const {input, title, tags, sourceType, active} = failureSample(source);
+      const row = await tx.evalCase.create({
+        data: {
+          id: randomUUID(),
+          datasetId,
+          title,
+          tags,
+          sourceType,
+          sourceRunId: runId,
+          active,
+          inputJson: toJsonValue(input),
+        },
+      });
+      return publicCase(row);
     });
   }
 
@@ -143,6 +169,104 @@ export class EvalRepository {
     };
   }
 
+  async updateDataset(
+    id: string,
+    raw: UpdateEvalDatasetInput,
+  ): Promise<EvalDatasetRecord> {
+    const {version, name, description, active} =
+      updateEvalDatasetSchema.parse(raw);
+    const fields = {
+      ...(name !== undefined ? {name} : {}),
+      ...(description !== undefined ? {description} : {}),
+      ...(active !== undefined ? {active} : {}),
+    };
+    const updatedAt = new Date();
+    if (!this.prisma) {
+      const original = this.memDatasets.get(id);
+      if (original?.version !== version)
+        throw new AgentError('conflict', '评测集已变化，请刷新', 409);
+      const updated = {
+        ...original,
+        ...fields,
+        version: version + 1,
+        updatedAt: updatedAt.toISOString(),
+      };
+      this.memDatasets.set(id, updated);
+      return updated;
+    }
+    const [row] = await this.prisma.client.evalDataset.updateManyAndReturn({
+      where: {id, version},
+      data: {...fields, version: {increment: 1}, updatedAt},
+    });
+    if (!row) throw new AgentError('conflict', '评测集已变化，请刷新', 409);
+    return {
+      id: row.id,
+      slug: row.slug,
+      domain: row.domain as EvalDomain,
+      active: row.active,
+      name: row.name,
+      description: row.description,
+      version: row.version,
+      createdAt: row.createdAt.toISOString(),
+      updatedAt: row.updatedAt.toISOString(),
+    };
+  }
+
+  // Never cascade a configuration removal to cases, suites or prior results.
+  async deleteDataset(id: string): Promise<boolean> {
+    if (!this.prisma) {
+      if (
+        [...this.memCases.values(), ...this.memSuites.values()].some(
+          item => item.datasetId === id,
+        )
+      )
+        return false;
+      return this.memDatasets.delete(id);
+    }
+    return this.prisma.client.$transaction(async tx => {
+      // Lock the FK parent before checking dependencies to avoid a concurrent insert
+      // being removed by the database's ON DELETE CASCADE.
+      await tx.$queryRaw(
+        Prisma.sql`SELECT id FROM agent.eval_datasets WHERE id=${id}::uuid FOR UPDATE`,
+      );
+      return (
+        (
+          await tx.evalDataset.deleteMany({
+            where: {id, cases: {none: {}}, suites: {none: {}}},
+          })
+        ).count > 0
+      );
+    });
+  }
+
+  async deleteSuite(id: string): Promise<boolean> {
+    if (!this.prisma) {
+      if ([...this.memRuns.values()].some(item => item.suiteId === id))
+        return false;
+      return this.memSuites.delete(id);
+    }
+    return this.prisma.client.$transaction(async tx => {
+      await tx.$queryRaw(
+        Prisma.sql`SELECT id FROM agent.eval_suites WHERE id=${id}::uuid FOR UPDATE`,
+      );
+      return (
+        (await tx.evalSuite.deleteMany({where: {id, runs: {none: {}}}})).count >
+        0
+      );
+    });
+  }
+
+  async getActiveDataset(id: string) {
+    if (!this.prisma) {
+      const dataset = this.memDatasets.get(id);
+      return dataset?.active ? dataset : null;
+    }
+    return this.prisma.client.evalDataset.findUnique({
+      where: {id, active: true},
+      select: {id: true, version: true},
+    });
+  }
+
   async listDatasets(domain?: EvalDomain): Promise<EvalDatasetRecord[]> {
     if (!this.prisma) {
       return [...this.memDatasets.values()]
@@ -157,7 +281,15 @@ export class EvalRepository {
     }
     const rows = await this.prisma.client.evalDataset.findMany({
       where: domain ? {domain} : {},
-      include: {_count: {select: {cases: true}}},
+      include: {
+        _count: {
+          select: {
+            cases: {
+              where: {active: true, sourceType: 'manual', sourceRunId: null},
+            },
+          },
+        },
+      },
       orderBy: {createdAt: 'desc'},
     });
     return rows.map(row => ({
@@ -193,7 +325,6 @@ export class EvalRepository {
         title: input.title,
         tags: input.tags,
         sourceType: input.sourceType,
-        ...(input.sourceRunId ? {sourceRunId: input.sourceRunId} : {}),
         input: input.input,
         expectations: input.expectations,
         rubric: input.rubric,
@@ -212,7 +343,6 @@ export class EvalRepository {
         title: input.title,
         tags: toJsonValue(input.tags),
         sourceType: input.sourceType,
-        sourceRunId: input.sourceRunId ?? null,
         inputJson: toJsonValue(input.input),
         expectationsJson: toJsonValue(input.expectations),
         rubricJson: toJsonValue(input.rubric),
@@ -222,21 +352,7 @@ export class EvalRepository {
         updatedAt: now,
       },
     });
-    return {
-      id: row.id,
-      datasetId: row.datasetId,
-      title: row.title,
-      tags: asStringArray(row.tags),
-      sourceType: row.sourceType as 'manual' | 'captured_from_run',
-      ...(row.sourceRunId ? {sourceRunId: row.sourceRunId} : {}),
-      input: asObject(row.inputJson),
-      expectations: asObject(row.expectationsJson),
-      rubric: asObject(row.rubricJson),
-      active: row.active,
-      version: row.version,
-      createdAt: row.createdAt.toISOString(),
-      updatedAt: row.updatedAt.toISOString(),
-    };
+    return publicCase(row);
   }
 
   async updateCase(
@@ -249,6 +365,8 @@ export class EvalRepository {
       const existing = this.memCases.get(id);
       if (!existing)
         throw new AgentError('not_found', `Eval case ${id} not found`, 404);
+      if (patch.version !== undefined && existing.version !== patch.version)
+        throw new AgentError('conflict', '用例已变化，请刷新', 409);
       const updated: EvalCaseRecord = {
         ...existing,
         ...(patch.title !== undefined ? {title: patch.title} : {}),
@@ -270,8 +388,21 @@ export class EvalRepository {
     });
     if (!existing)
       throw new AgentError('not_found', `Eval case ${id} not found`, 404);
-    const row = await this.prisma.client.evalCase.update({
-      where: {id},
+    if (patch.version !== undefined && existing.version !== patch.version)
+      throw new AgentError('conflict', '用例已变化，请刷新', 409);
+    if (existing.sourceType !== 'manual' || existing.sourceRunId)
+      throw new AgentError(
+        'conflict',
+        '采集记录只读，请另建已审核的脱敏用例',
+        409,
+      );
+    const [row] = await this.prisma.client.evalCase.updateManyAndReturn({
+      where: {
+        id,
+        version: existing.version,
+        sourceType: 'manual',
+        sourceRunId: null,
+      },
       data: {
         ...(patch.title !== undefined ? {title: patch.title} : {}),
         ...(patch.tags !== undefined ? {tags: toJsonValue(patch.tags)} : {}),
@@ -289,27 +420,34 @@ export class EvalRepository {
         updatedAt: now,
       },
     });
-    return {
-      id: row.id,
-      datasetId: row.datasetId,
-      title: row.title,
-      tags: asStringArray(row.tags),
-      sourceType: row.sourceType as 'manual' | 'captured_from_run',
-      ...(row.sourceRunId ? {sourceRunId: row.sourceRunId} : {}),
-      input: asObject(row.inputJson),
-      expectations: asObject(row.expectationsJson),
-      rubric: asObject(row.rubricJson),
-      active: row.active,
-      version: row.version,
-      createdAt: row.createdAt.toISOString(),
-      updatedAt: row.updatedAt.toISOString(),
-    };
+    if (!row) throw new AgentError('conflict', '用例已变化，请刷新', 409);
+    return publicCase(row);
   }
 
   async deleteCase(id: string): Promise<boolean> {
-    if (!this.prisma) return this.memCases.delete(id);
-    const res = await this.prisma.client.evalCase.deleteMany({where: {id}});
-    return res.count > 0;
+    if (!this.prisma) {
+      if (
+        [...this.memResults.values()].some(rows =>
+          rows.some(row => row.caseId === id),
+        )
+      )
+        return false;
+      return this.memCases.delete(id);
+    }
+    return this.prisma.client.$transaction(async tx => {
+      await tx.$queryRaw(
+        Prisma.sql`SELECT id FROM agent.eval_cases WHERE id=${id}::uuid FOR UPDATE`,
+      );
+      const referenced = await tx.evalRun.findFirst({
+        where: {targetSnapshotJson: {path: ['cases'], array_contains: [{id}]}},
+        select: {id: true},
+      });
+      if (referenced) return false;
+      return (
+        (await tx.evalCase.deleteMany({where: {id, results: {none: {}}}}))
+          .count > 0
+      );
+    });
   }
 
   async listCases(
@@ -324,25 +462,13 @@ export class EvalRepository {
     const rows = await this.prisma.client.evalCase.findMany({
       where: {
         datasetId,
-        ...(activeOnly ? {active: true} : {}),
+        ...(activeOnly
+          ? {active: true, sourceType: 'manual', sourceRunId: null}
+          : {}),
       },
       orderBy: {createdAt: 'desc'},
     });
-    return rows.map(row => ({
-      id: row.id,
-      datasetId: row.datasetId,
-      title: row.title,
-      tags: asStringArray(row.tags),
-      sourceType: row.sourceType as 'manual' | 'captured_from_run',
-      ...(row.sourceRunId ? {sourceRunId: row.sourceRunId} : {}),
-      input: asObject(row.inputJson),
-      expectations: asObject(row.expectationsJson),
-      rubric: asObject(row.rubricJson),
-      active: row.active,
-      version: row.version,
-      createdAt: row.createdAt.toISOString(),
-      updatedAt: row.updatedAt.toISOString(),
-    }));
+    return rows.map(publicCase);
   }
 
   async createSuite(raw: CreateEvalSuiteInput): Promise<EvalSuiteRecord> {
@@ -403,6 +529,11 @@ export class EvalRepository {
       const existing = this.memSuites.get(id);
       if (!existing)
         throw new AgentError('not_found', `Eval suite ${id} not found`, 404);
+      if (
+        patch.updatedAt !== undefined &&
+        existing.updatedAt !== patch.updatedAt
+      )
+        throw new AgentError('conflict', '套件已变化，请刷新', 409);
       const updated: EvalSuiteRecord = {
         ...existing,
         ...(patch.name !== undefined ? {name: patch.name} : {}),
@@ -417,17 +548,19 @@ export class EvalRepository {
         ...(patch.judgeConfig !== undefined
           ? {judgeConfig: patch.judgeConfig}
           : {}),
-        ...(patch.baselineRunId !== undefined
-          ? {baselineRunId: patch.baselineRunId}
-          : {}),
+        ...(patch.baselineRunId ? {baselineRunId: patch.baselineRunId} : {}),
         ...(patch.active !== undefined ? {active: patch.active} : {}),
         updatedAt: now.toISOString(),
       };
+      if (patch.baselineRunId === null) delete updated.baselineRunId;
       this.memSuites.set(id, updated);
       return updated;
     }
-    const row = await this.prisma.client.evalSuite.update({
-      where: {id},
+    const [row] = await this.prisma.client.evalSuite.updateManyAndReturn({
+      where: {
+        id,
+        ...(patch.updatedAt ? {updatedAt: new Date(patch.updatedAt)} : {}),
+      },
       data: {
         ...(patch.name !== undefined ? {name: patch.name} : {}),
         ...(patch.description !== undefined
@@ -450,6 +583,7 @@ export class EvalRepository {
         updatedAt: now,
       },
     });
+    if (!row) throw new AgentError('conflict', '套件已变化，请刷新', 409);
     return this.mapSuiteRow(row);
   }
 
@@ -558,6 +692,8 @@ export class EvalRepository {
       const existing = this.memRuns.get(runId);
       if (!existing)
         throw new AgentError('not_found', `Eval run ${runId} not found`, 404);
+      if (existing.status !== 'running')
+        throw new AgentError('conflict', '评测已结束', 409);
       const savedResults: EvalResultRecord[] = input.results.map(r => ({
         id: randomUUID(),
         evalRunId: runId,
@@ -584,34 +720,36 @@ export class EvalRepository {
       return updated;
     }
 
-    if (input.results.length > 0) {
-      await this.prisma.client.evalResult.createMany({
-        data: input.results.map(r => ({
-          id: randomUUID(),
-          evalRunId: runId,
-          caseId: r.caseId,
-          caseVersion: r.caseVersion,
-          passed: r.passed,
-          overallScore: r.overallScore,
-          graderScoresJson: toJsonValue(r.graderScores),
-          actualOutputJson: toJsonValue(r.actualOutput),
-          latencyMs: r.latencyMs,
-          totalTokens: r.totalTokens,
-          traceId: r.traceId ?? null,
-          createdAt: finishedAt,
-        })),
+    return this.prisma.client.$transaction(async tx => {
+      if (input.results.length > 0) {
+        await tx.evalResult.createMany({
+          data: input.results.map(r => ({
+            id: randomUUID(),
+            evalRunId: runId,
+            caseId: r.caseId,
+            caseVersion: r.caseVersion,
+            passed: r.passed,
+            overallScore: r.overallScore,
+            graderScoresJson: toJsonValue(r.graderScores),
+            actualOutputJson: toJsonValue(r.actualOutput),
+            latencyMs: r.latencyMs,
+            totalTokens: r.totalTokens,
+            traceId: r.traceId ?? null,
+            createdAt: finishedAt,
+          })),
+        });
+      }
+      const row = await tx.evalRun.update({
+        where: {id: runId, status: 'running'},
+        data: {
+          status: input.status,
+          summaryMetricsJson: toJsonValue(input.summaryMetrics),
+          gateResultJson: toJsonValue(input.gateResult),
+          finishedAt,
+        },
       });
-    }
-    const row = await this.prisma.client.evalRun.update({
-      where: {id: runId},
-      data: {
-        status: input.status,
-        summaryMetricsJson: toJsonValue(input.summaryMetrics),
-        gateResultJson: toJsonValue(input.gateResult),
-        finishedAt,
-      },
+      return this.mapRunRow(row);
     });
-    return this.mapRunRow(row);
   }
 
   async listRuns(suiteId?: string, limit = 30): Promise<EvalRunRecord[]> {
@@ -680,12 +818,11 @@ export class EvalRepository {
     createdAt: Date;
     updatedAt: Date;
   }): EvalSuiteRecord {
-    const rawGraders = Array.isArray(row.gradersJson) ? row.gradersJson : [];
-    const graders = rawGraders
-      .map(item => graderSpecSchema.safeParse(item))
-      .filter(parsed => parsed.success)
-      .map(parsed => parsed.data);
-    const parsedJudge = judgeConfigSchema.safeParse(row.judgeConfigJson);
+    const graders = z
+      .array(graderSpecSchema)
+      .min(1)
+      .max(16)
+      .parse(row.gradersJson);
     return {
       id: row.id,
       slug: row.slug,
@@ -693,10 +830,8 @@ export class EvalRepository {
       description: row.description,
       datasetId: row.datasetId,
       graders,
-      thresholds: asNumberMap(row.thresholdsJson),
-      judgeConfig: parsedJudge.success
-        ? parsedJudge.data
-        : {temperature: 0, maxTokensBudget: 50_000, concurrency: 3},
+      thresholds: z.record(z.string(), z.number()).parse(row.thresholdsJson),
+      judgeConfig: judgeConfigSchema.parse(row.judgeConfigJson),
       ...(row.baselineRunId ? {baselineRunId: row.baselineRunId} : {}),
       active: row.active,
       createdAt: row.createdAt.toISOString(),
@@ -730,7 +865,7 @@ export class EvalRepository {
       ...(row.baselineRunId ? {baselineRunId: row.baselineRunId} : {}),
       summaryMetrics: asNumberMap(row.summaryMetricsJson),
       gateResult: {
-        passed: Boolean(gateRaw.passed),
+        passed: gateRaw.passed === true,
         checks: Array.isArray(gateRaw.checks)
           ? (gateRaw.checks as EvalRunRecord['gateResult']['checks'])
           : [],

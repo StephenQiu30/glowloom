@@ -1,3 +1,4 @@
+import type {PromptRegistry} from '../../infrastructure/observability/prompt-registry.service.js';
 import {Module, type DynamicModule} from '@nestjs/common';
 import {AGENT_SERVICE_TOKEN} from '../../common/tokens.js';
 import {PrismaService} from '../../infrastructure/prisma/prisma.service.js';
@@ -9,6 +10,7 @@ import {AdminGovernanceController} from './admin-governance.controller.js';
 
 export interface GovernanceModuleOptions {
   serviceToken: string;
+  prompts?: PromptRegistry;
 }
 
 @Module({})
@@ -16,7 +18,11 @@ export class GovernanceModule {
   static register(options: GovernanceModuleOptions): DynamicModule {
     return {
       module: GovernanceModule,
-      imports: [ContextModule, HitlModule, EvalModule],
+      imports: [
+        ContextModule,
+        HitlModule,
+        EvalModule.register(options.prompts),
+      ],
       controllers: [AdminGovernanceController],
       providers: [
         {provide: AGENT_SERVICE_TOKEN, useValue: options.serviceToken},

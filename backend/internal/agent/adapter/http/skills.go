@@ -14,6 +14,8 @@ import (
 
 // SkillStore owns private, versioned skill admission and reads.
 type SkillStore interface {
+	PublishSkill(context.Context, identity.Principal, uuid.UUID, uuid.UUID, string, domain.SkillPublication) (domain.SkillVersion, error)
+	ListPublicMethods(context.Context) ([]domain.SkillVersion, error)
 	InstallSkill(context.Context, identity.Principal, uuid.UUID, domain.SkillInput) (domain.SkillVersion, error)
 	ListSkills(context.Context, identity.Principal, uuid.UUID) ([]domain.SkillVersion, error)
 	DiscoverSkills(context.Context, domain.Grant) ([]domain.SkillVersion, error)
@@ -45,11 +47,12 @@ func RegisterSkillManagement(g *gin.RouterGroup, store SkillStore, builtins func
 	g.GET("/projects/:pid/agent/skills", h.List)
 	g.POST("/projects/:pid/agent/skills", h.Install)
 	g.POST("/projects/:pid/agent/skills/:id/versions/:version/enabled", h.SetEnabled)
+	g.POST("/projects/:pid/agent/skills/:id/versions/:version/publication", h.Publish)
 }
 
 // RegisterSkillCatalog exposes the Agent's published catalog without a project context.
-func RegisterSkillCatalog(g *gin.RouterGroup, catalog func(context.Context, uuid.UUID) ([]domain.SkillVersion, error)) {
-	h := &SkillManagementHandler{builtins: catalog}
+func RegisterSkillCatalog(g *gin.RouterGroup, store SkillStore, catalog func(context.Context, uuid.UUID) ([]domain.SkillVersion, error)) {
+	h := &SkillManagementHandler{store: store, builtins: catalog}
 	g.GET("/skills/catalog", h.Catalog)
 }
 
@@ -70,6 +73,14 @@ func (h *SkillManagementHandler) Catalog(c *gin.Context) {
 	if err != nil {
 		send(c, nil, err)
 		return
+	}
+	if h.store != nil {
+		methods, err := h.store.ListPublicMethods(c.Request.Context())
+		if err != nil {
+			send(c, nil, err)
+			return
+		}
+		skills = append(skills, methods...)
 	}
 	public := make([]domain.SkillVersion, 0, len(skills))
 	for _, skill := range skills {
@@ -129,6 +140,35 @@ func (h *SkillManagementHandler) Install(c *gin.Context) {
 		return
 	}
 	out, err := h.store.InstallSkill(c.Request.Context(), identityhttp.Principal(c), pid, in)
+	send(c, out, err)
+}
+
+// Publish makes an immutable version selectable by pin, or withdraws it.
+// @Summary 发布或撤回指定 Skill 版本
+// @ID publishAgentSkill
+// @Tags Agent
+// @Accept json
+// @Produce json
+// @Param pid path string true "项目UUID"
+// @Param id path string true "Skill UUID"
+// @Param version path string true "Skill 版本"
+// @Param body body domain.SkillPublication true "发布范围与已核对的版本"
+// @Success 200 {object} domain.SkillVersion
+// @Router /api/projects/{pid}/agent/skills/{id}/versions/{version}/publication [post]
+func (h *SkillManagementHandler) Publish(c *gin.Context) {
+	pid, ok := httpapi.PathUUID(c, "pid")
+	if !ok {
+		return
+	}
+	id, ok := httpapi.PathUUID(c, "id")
+	if !ok {
+		return
+	}
+	var in domain.SkillPublication
+	if !httpapi.Decode(c, &in) {
+		return
+	}
+	out, err := h.store.PublishSkill(c.Request.Context(), identityhttp.Principal(c), pid, id, c.Param("version"), in)
 	send(c, out, err)
 }
 

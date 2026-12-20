@@ -5,13 +5,18 @@ import type {
 } from "@/components/generation/reference-source";
 import type { ConversationRun } from "./conversation-state";
 
-type Task = "review" | "framing" | "dialogue";
+import type { ShotField } from "./shot-fields";
+type Task = "review" | ShotField | "produce";
 interface DraftContext {
   owner: string;
   selection: readonly string[];
   pinned: CanvasMentionSource[];
   excluded: string[];
   task?: Task;
+  production?: Pick<
+    CanvasMentionContext,
+    "canvasID" | "revision" | "commitSeq"
+  >;
 }
 
 // A shot edit requires an actual delivery receipt, not a title resembling a shot.
@@ -64,6 +69,7 @@ export function useCanvasDraftReferences(
         excluded: [],
         pinned: same ? stored.pinned : [],
         task: same ? stored.task : undefined,
+        production: same ? stored.production : undefined,
       }
     : stored;
   if (changed) set(state);
@@ -85,6 +91,22 @@ export function useCanvasDraftReferences(
       !index.has(n.id) ||
       (n.version !== undefined && n.version !== index.get(n.id)?.version),
   );
+  const isShot = (node: CanvasMentionSource) =>
+    deliveredShot(runs, canvas.canvasID, node.id);
+  const shot = nodes.length > 0 && nodes.length <= 20 && nodes.every(isShot);
+  const canProduce =
+    nodes.length >= 2 &&
+    nodes.length <= 20 &&
+    nodes.every(isShot) &&
+    /^[1-9]\d*$/.test(canvas.commitSeq) &&
+    /^[1-9]\d*$/.test(canvas.revision);
+  const productionChanged =
+    !!state.task &&
+    state.task !== "review" &&
+    (!(state.task === "produce" ? canProduce : shot) ||
+      state.production?.canvasID !== canvas.canvasID ||
+      state.production.revision !== canvas.revision ||
+      state.production.commitSeq !== canvas.commitSeq);
   const error = invalid
     ? index.has(invalid.id)
       ? `“${invalid.title}”的内容已变化，请移除后重新选择。`
@@ -93,12 +115,13 @@ export function useCanvasDraftReferences(
       ? "每次最多引用 32 个画布节点，请缩小选区。"
       : nodes.length && (!canvas.synced || !canvas.revision)
         ? "等待画布同步后即可发送节点引用。"
-        : undefined;
-  const shot =
-    nodes.length === 1 && deliveredShot(runs, canvas.canvasID, nodes[0]!.id);
+        : productionChanged
+          ? "分镜选区已变化，请返回普通对话后重新选择。"
+          : undefined;
   return {
     nodes,
     shot,
+    canProduce,
     error,
     invalidID: invalid?.id,
     task: state.task,
@@ -118,14 +141,32 @@ export function useCanvasDraftReferences(
       set({
         ...state,
         task: undefined,
+        production: undefined,
         pinned: state.pinned.filter((n) => n.id !== id),
         excluded: [...state.excluded, id],
       });
     },
     choose(task: Task | undefined) {
-      if (task && (error || !nodes.length || (task !== "review" && !shot)))
+      if (
+        task &&
+        (error ||
+          !nodes.length ||
+          (task === "produce" ? !canProduce : task !== "review" && !shot))
+      )
         return;
-      set({ ...state, task, pinned: nodes });
+      set({
+        ...state,
+        task,
+        pinned: nodes,
+        production:
+          task && task !== "review"
+            ? {
+                canvasID: canvas.canvasID,
+                revision: canvas.revision,
+                commitSeq: canvas.commitSeq,
+              }
+            : undefined,
+      });
     },
     clear() {
       set({ owner, selection, pinned: [], excluded: [...selection] });

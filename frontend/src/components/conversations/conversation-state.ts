@@ -1,3 +1,4 @@
+import { isProjectID } from "@/components/projects/project";
 import { modelAvailableForMode } from "@/components/generation/model-availability";
 import type { PromptDraft } from "@/components/generation/prompt-document";
 import type { ConversationSkillPin } from "./conversation-context";
@@ -47,6 +48,41 @@ function batchParameterSummary(params: unknown) {
   return details.join(" · ");
 }
 
+function isTurnaroundTarget(value: unknown): value is API.TurnaroundTarget {
+  return (
+    record(value) &&
+    isProjectID(value.entry_id) &&
+    isProjectID(value.version_id) &&
+    nonNegativeInteger(value.expected_revision) &&
+    value.expected_revision > 0 &&
+    value.expected_revision <= 2147483647 &&
+    (!("look_id" in value) || isProjectID(value.look_id))
+  );
+}
+
+export function readTurnaroundTargets(
+  value: unknown,
+): API.TurnaroundTarget[] | undefined {
+  if (isTurnaroundTarget(value)) return [value];
+  if (
+    !Array.isArray(value) ||
+    value.length < 2 ||
+    value.length > 20 ||
+    !value.every(isTurnaroundTarget)
+  )
+    return;
+  if (new Set(value.map((t) => t.entry_id)).size !== value.length) return;
+  return value;
+}
+
+// Match the Go run ceiling without rounding a decimal up to the next micro.
+export function readRunLimitMicros(text: string) {
+  if (!/^(?:0|[1-9]\d{0,6})(?:\.\d{1,6})?$/.test(text)) return;
+  const [yuan, part = ""] = text.split(".");
+  const limit = Number(yuan) * 1_000_000 + Number(part.padEnd(6, "0"));
+  return limit > 0 && limit <= 1_000_000_000_000 ? limit : undefined;
+}
+
 export function readOperationBatch(proposal: unknown) {
   if (!record(proposal)) return;
   const candidate = proposal.candidate;
@@ -66,7 +102,12 @@ export function readOperationBatch(proposal: unknown) {
     return;
   const items = [];
   const ids = new Set<string>();
+  const shots = new Set<string>();
+  const roles: API.TurnaroundTarget[] = [];
+  const nodes = new Set<string>();
+  let canvas: string | undefined;
   let sum = 0;
+  let expires: number | undefined;
   for (const item of candidate.items) {
     if (
       !record(item) ||
@@ -80,6 +121,49 @@ export function readOperationBatch(proposal: unknown) {
       !nonNegativeInteger(item.quote_micros)
     )
       return;
+    if ("expires_at" in item) {
+      if (!nonBlank(item.expires_at)) return;
+      const stamp = Date.parse(item.expires_at);
+      if (!Number.isFinite(stamp)) return;
+      expires = expires === undefined ? stamp : Math.min(expires, stamp);
+    }
+    let shotTitle: string | undefined;
+    let characterTitle: string | undefined;
+    if ("character_title" in item || "character_turnaround" in item) {
+      if (
+        !nonBlank(item.character_title) ||
+        !isTurnaroundTarget(item.character_turnaround) ||
+        item.mode !== "text2image" ||
+        item.canvas_revision !== candidate.canvas_revision ||
+        item.node_id ||
+        (item.canvas_id !== undefined &&
+          (!isProjectID(item.canvas_id) ||
+            (canvas && canvas !== item.canvas_id)))
+      )
+        return;
+      if (isProjectID(item.canvas_id)) canvas = item.canvas_id;
+      roles.push(item.character_turnaround);
+      characterTitle = item.character_title;
+    }
+    if ("draft_shot_id" in item || "draft_shot_title" in item) {
+      if (
+        !nonBlank(item.draft_shot_id) ||
+        !nonBlank(item.draft_shot_title) ||
+        !nonBlank(item.canvas_id) ||
+        !nonBlank(item.node_id) ||
+        (canvas && canvas !== item.canvas_id) ||
+        item.mode !== "text2video" ||
+        !item.canvas_revision ||
+        item.canvas_revision !== candidate.canvas_revision ||
+        shots.has(item.draft_shot_id) ||
+        nodes.has(item.node_id)
+      )
+        return;
+      shots.add(item.draft_shot_id);
+      nodes.add(item.node_id);
+      canvas = item.canvas_id;
+      shotTitle = item.draft_shot_title;
+    }
     ids.add(item.operation_id);
     sum += item.quote_micros;
     items.push({
@@ -87,12 +171,26 @@ export function readOperationBatch(proposal: unknown) {
       model: item.model_key,
       mode: item.mode,
       prompt: item.final_prompt,
+      ...(shotTitle ? { shotTitle } : {}),
+      ...(characterTitle ? { characterTitle } : {}),
       parameters: batchParameterSummary(item.params),
       quote: item.quote_micros,
     });
   }
-  if (sum !== candidate.total_micros) return;
-  return { id: candidate.batch_id, items, total: candidate.total_micros };
+  if (
+    sum !== candidate.total_micros ||
+    (roles.length &&
+      (roles.length !== items.length || !readTurnaroundTargets(roles))) ||
+    (shots.size &&
+      (shots.size < 2 || shots.size > 20 || shots.size !== items.length))
+  )
+    return;
+  return {
+    id: candidate.batch_id,
+    items,
+    total: candidate.total_micros,
+    ...(expires !== undefined ? { expires } : {}),
+  };
 }
 
 export function readShotDeliveryProposal(value: unknown) {
@@ -199,6 +297,28 @@ export function runBuiltinSkillLabels(
   });
 }
 
+export interface SourceSegment {
+  asset_id: string;
+  revision: number;
+  episode: number;
+  start_ms: number;
+  end_ms: number;
+}
+
+export function segmentMatchesDraft(
+  segment: SourceSegment,
+  draft: PromptDraft,
+) {
+  const ref = draft.references[0];
+  return (
+    draft.references.length === 1 &&
+    ref?.mediaKind === "video" &&
+    ref.source.kind === "media" &&
+    ref.source.sourceId === segment.asset_id &&
+    ref.source.sourceVersion === String(segment.revision)
+  );
+}
+
 export interface SubmitCheck {
   draft: PromptDraft;
   planningModel?: API.ModelResponse;
@@ -223,10 +343,20 @@ export const terminalStatuses = new Set([
 ]);
 export function canRegenerateConversationRun(run: API.RunSnapshot) {
   const { state } = run;
+  // A completed flow can be reused only with a fresh, explicit Canvas pin.
+  if (
+    run.manifest?.creation_flow ||
+    state.failure?.code === "agent_budget_exceeded" ||
+    ("error_code" in state && state.error_code === "agent_budget_exceeded")
+  )
+    return false;
   if (!terminalStatuses.has(state.status) || isApprovalOutcomeUnknown(state))
     return false;
   if (state.status !== "completed") {
     if (
+      state.failure?.code === "operation_not_admitted" ||
+      ("error_code" in state &&
+        state.error_code === "operation_not_admitted") ||
       state.failure?.code === "plan_step_write_receipt_unconfirmed" ||
       ("error_code" in state &&
         state.error_code === "plan_step_write_receipt_unconfirmed")
@@ -520,6 +650,7 @@ export interface ConversationMemoryUpdate {
   preference: {
     id: string;
     scope: "actor" | "project";
+    updated_at?: string;
     pref_key: string;
     pref_value: string;
   };
@@ -552,6 +683,10 @@ export function readMemoryUpdate(
     preference: {
       id: p.id,
       scope: p.scope,
+      ...(typeof p.updated_at === "string" &&
+      Number.isFinite(Date.parse(p.updated_at))
+        ? { updated_at: p.updated_at }
+        : {}),
       pref_key: p.pref_key,
       pref_value: p.pref_value,
     },
@@ -575,6 +710,7 @@ export interface ConversationIntentSummary {
   confidence: number;
   source: "explicit" | "rule" | "llm" | "fallback";
   recommended_skills: string[];
+  recommended_pins?: { name: string; digest: string }[];
 }
 
 export type ConversationTaskPlanStepStatus =
@@ -640,6 +776,21 @@ export function readIntentClassified(
       ? value.source
       : "rule";
   if (!complexity) return undefined;
+  const names = readStringList(value.recommended_skills);
+  const pins =
+    source !== "explicit" && Array.isArray(value.recommended_pins)
+      ? value.recommended_pins
+          .slice(0, 3)
+          .flatMap((p) =>
+            record(p) &&
+            typeof p.name === "string" &&
+            names.includes(p.name) &&
+            typeof p.digest === "string" &&
+            /^[a-f0-9]{64}$/.test(p.digest)
+              ? [{ name: p.name, digest: p.digest }]
+              : [],
+          )
+      : [];
   const confidence =
     typeof value.confidence === "number" &&
     Number.isFinite(value.confidence) &&
@@ -653,7 +804,8 @@ export function readIntentClassified(
     complexity,
     confidence,
     source,
-    recommended_skills: readStringList(value.recommended_skills),
+    recommended_skills: names,
+    ...(pins.length ? { recommended_pins: pins } : {}),
   };
 }
 
@@ -863,14 +1015,25 @@ export function mergeRun(
       : current.older;
   const state =
     current &&
-    current.snapshot.state.execution_revision >
-      incoming.state.execution_revision
+    (!fresh ||
+      current.snapshot.state.execution_revision >
+        incoming.state.execution_revision)
       ? current.snapshot.state
       : incoming.state;
   let taskPlan = current?.taskPlan;
   let lastCanvasScene = current?.lastCanvasScene;
+  let intent = current?.intent;
   if (fresh) {
     for (const { event_type, payload } of incoming.events ?? []) {
+      if (
+        event_type === "intent.classified" ||
+        event_type === "run.completed"
+      ) {
+        intent =
+          readIntentClassified(
+            event_type === "run.completed" ? payload.intent : payload,
+          ) ?? intent;
+      }
       if (event_type === "canvas.scene.applied") {
         lastCanvasScene = readCanvasSceneApplied(payload) ?? lastCanvasScene;
       } else if (event_type === "plan.step.updated") {
@@ -902,7 +1065,7 @@ export function mergeRun(
       ? current?.streaming
       : undefined;
   return {
-    snapshot: { ...incoming, state },
+    snapshot: { ...(fresh ? incoming : current.snapshot), state },
     messages: mergeMessages(current?.messages ?? [], page.items),
     ...(older ? { older } : {}),
     ...(keepStreaming ? { streaming: keepStreaming } : {}),
@@ -910,7 +1073,7 @@ export function mergeRun(
     ...(current?.memoryUpdates?.length
       ? { memoryUpdates: current.memoryUpdates }
       : {}),
-    ...(current?.intent ? { intent: current.intent } : {}),
+    ...(intent ? { intent } : {}),
     ...(taskPlan ? { taskPlan } : {}),
   };
 }

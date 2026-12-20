@@ -10,6 +10,7 @@ import {
 } from '../src/modules/delivery/run-delivery.service.js';
 import type {DomainSnapshot} from '../src/modules/skill/skill-domains.loader.js';
 import {
+  orderedShotChanges,
   parseDraftResult,
   runEpisodeStoryboards,
   writeCanvasDrafts,
@@ -238,6 +239,37 @@ it('validates required card counts before writing and only reports completed Can
   };
   const target = {canvas_id: randomUUID(), source_run_id: randomUUID()};
   const delivery = await prepareDelivery({}, [], domain, async () => target);
+  const shots: DomainSnapshot = {
+    ...domain,
+    contract: {
+      ...domain.contract,
+      output: {
+        type: 'canvas-cards',
+        shape: 'shot-list',
+        kinds: ['shot'],
+        description: '自选镜数',
+      },
+    },
+  };
+  const script = {script_excerpt: {version_id: randomUUID()}};
+  for (const bad of [undefined, 0, 101, 2.5, '3'])
+    await expect(
+      prepareDelivery(
+        {...script, card_count: bad},
+        [],
+        shots,
+        async () => target,
+      ),
+    ).rejects.toMatchObject({code: 'domain_contract_mismatch'});
+  await expect(
+    prepareDelivery({...script, card_count: 2}, [], domain, async () => target),
+  ).rejects.toMatchObject({code: 'domain_contract_mismatch'});
+  const two = await prepareDelivery(
+    {...script, card_count: 2},
+    [],
+    shots,
+    async () => target,
+  );
   const execute = mockFn();
   const options = {
     runId: randomUUID(),
@@ -286,6 +318,18 @@ it('validates required card counts before writing and only reports completed Can
   const advice = await deliverReply('以下是建议', restricted, options);
   expect(advice.assistantText).toBe('以下是建议');
   expect(execute).not.toHaveBeenCalled();
+  const body =
+    '画面描述：月台\n景别：中景\n对白：再见\n首帧提示词：车站\n视频提示词：递出车票';
+  const item = {kind: 'shot', title: '镜一', text: body};
+  for (const cards of [
+    [item],
+    [item, {...item, text: '只有文字'}],
+    [item, {...item, text: body + '\n景别：近景'}],
+  ]) {
+    await expect(
+      deliverReply(JSON.stringify({reply: 'done', cards}), two, options),
+    ).rejects.toMatchObject({code: 'domain_contract_mismatch'});
+  }
   const reply = (cards: (typeof card)[]) =>
     deliverReply(JSON.stringify({reply: 'done', cards}), delivery, options);
   await expect(reply([card, card])).rejects.toMatchObject({
@@ -327,4 +371,52 @@ it('validates required card counts before writing and only reports completed Can
   expect(result.assistantText).toContain('草稿已写入画布');
   expect(execute).toHaveBeenCalledTimes(2);
   expect(execute.mock.calls[0]).toEqual(execute.mock.calls[1]);
+});
+
+it('orders field suggestions by the original selection and rejects the entire invalid response', () => {
+  const changes = ['全景', '远景', '近景', '特写'].map(before => ({
+    node_id: randomUUID(),
+    shot_id: randomUUID(),
+    field: 'framing' as const,
+    before,
+  }));
+  const values = changes.map(({node_id}, index) => ({
+    node_id,
+    after: '中景' + index,
+  }));
+  const read = (rows: unknown[]) =>
+    orderedShotChanges(changes, JSON.stringify({changes: rows}));
+  expect(read([...values].reverse())).toEqual(
+    changes.map((change, index) => ({...change, after: '中景' + index})),
+  );
+  const first = values[0];
+  for (const value of [
+    {...first, node_id: randomUUID()},
+    values[1],
+    {...first, field: 'dialogue'},
+    ...['  ', ' 全景 ', '前景\n对白', '😀'.repeat(501), '前\0后'].map(
+      after => ({...first, after}),
+    ),
+  ]) {
+    expect(() => read([value, ...values.slice(1)])).toThrow();
+  }
+  expect(() => read(values.slice(1))).toThrow();
+});
+
+it('surfaces a rejected grant before any retry, ignoring untrusted tool text', async () => {
+  const execute = mockFn().mockResolvedValue({
+    isError: true,
+    structuredContent: {code: 'agent_access_denied'},
+    content: [{type: 'text', text: 'baseline changed'}],
+  });
+  await expect(
+    writeCanvasDrafts(
+      {glowloom_canvas_append_drafts: {execute}},
+      randomUUID(),
+      randomUUID(),
+      [card],
+      new AbortController().signal,
+    ),
+  ).rejects.toMatchObject({kind: 'destination', problem: 'denied'});
+  expect(execute).toHaveBeenCalledTimes(1);
 });

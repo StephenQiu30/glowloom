@@ -17,6 +17,8 @@ const skillPinSchema = z
 const bundleSchema = skillPinSchema.extend({
   name: z.string(),
   description: z.string(),
+  enabled: z.literal(true),
+  resource_path: z.literal(''),
   content: z.base64(),
   resources: z.record(z.string(), z.base64()).optional(),
 });
@@ -76,10 +78,7 @@ export async function loadPrivateSkills(
   });
   try {
     const tools = await mcpClient.listTools();
-    const loaderTool = Object.entries(tools).find(
-      ([name]) =>
-        name === 'skill_load_bundle' || name.endsWith('_skill_load_bundle'),
-    )?.[1];
+    const loaderTool = tools.glowloom_skill_load_bundle;
     if (!loaderTool || typeof loaderTool.execute !== 'function') {
       throw new Error('Go MCP server does not expose skill_load_bundle');
     }
@@ -123,7 +122,7 @@ async function loadWithFetcher(
         throw new Error('Skill resource version mismatch');
       }
       const files = {...bundle.resources, 'SKILL.md': bundle.content};
-      return pinSkill(
+      const pkg = pinSkill(
         bundle.name,
         new Map(
           Object.entries(files).map(([file, encoded]) => [
@@ -132,6 +131,9 @@ async function loadWithFetcher(
           ]),
         ),
       );
+      if (pkg.description !== bundle.description)
+        throw new Error('Skill metadata mismatch');
+      return {...pkg, imported: true as const};
     }),
   );
 }

@@ -1,3 +1,4 @@
+import {randomUUID} from 'node:crypto';
 import {expect, it} from '@jest/globals';
 import {prepareRunInput} from '../src/modules/session/run-input.helper.js';
 import {mediaPlanningContext} from '../src/modules/session/media-planning.helper.js';
@@ -135,4 +136,84 @@ it('grounds automatic selection in the project catalog and retains independent m
   expect(mediaPlanningContext({}, tools)).toContain('catalog_models');
   expect(mediaPlanningContext(pin, tools)).toContain(JSON.stringify(pin));
   expect(mediaPlanningContext(pin, tools)).toContain('operation_batch_quote');
+});
+
+it('preserves the exact versioned source for each draft shot and rejects a stale or mixed selection', async () => {
+  const ids = [randomUUID(), randomUUID()];
+  const selection = {
+    canvas_id: randomUUID(),
+    node_ids: ids,
+    revision: '7',
+    commit_seq: '8',
+  };
+  const nodes = ids.map((node_id, i) => ({
+    node_id,
+    shot_id: randomUUID(),
+    title: '分镜',
+    text: '片段' + i,
+    content_version: '3',
+    kind: 'text',
+  }));
+  let reads = 0;
+  const input = (raw: unknown = nodes, stop = false) =>
+    prepareRunInput(
+      {
+        goal: '生成视频',
+        input: {},
+        manifest: {
+          shot_production: selection,
+          media_preferences: {video: {model_key: 'preferred'}},
+        },
+      },
+      randomUUID(),
+      undefined,
+      {
+        modelTools: {
+          glowloom_catalog_models: {},
+          glowloom_operation_batch_quote: {},
+          glowloom_operation_batch_propose: {},
+        },
+        internalTools: {
+          canvas_selection_read: {
+            execute: async (pin: unknown) => {
+              reads++;
+              expect(pin).toEqual(selection);
+              return {
+                content: [
+                  {
+                    type: 'text',
+                    text: JSON.stringify({
+                      status: 'completed',
+                      result: {selection, nodes: raw},
+                    }),
+                  },
+                ],
+              };
+            },
+          },
+        },
+        discoveredTools: {},
+        limit: stop ? 'pause' : 'media-only',
+        mediaRead: stop ? 'pause' : undefined,
+      },
+      new AbortController().signal,
+    );
+  const paused = await input(nodes, true);
+  expect(reads).toBe(0);
+  expect(paused.userGoal).not.toContain('operation_batch_quote');
+  const produced = await input();
+  expect(produced.hasSelection).toBe(true);
+  expect(produced.userGoal).toContain('operation_batch_quote');
+  expect(produced.userGoal).toContain('"revision":7');
+  expect(produced.userGoal).toContain('preferred');
+  expect(produced.userGoal.indexOf(ids[0]!)).toBeLessThan(
+    produced.userGoal.indexOf(ids[1]!),
+  );
+  await expect(input([...nodes].reverse())).rejects.toThrow('所选分镜');
+  await expect(
+    input([nodes[0], {...nodes[1], shot_id: undefined}]),
+  ).rejects.toThrow('所选分镜');
+  await expect(input([nodes[0], {...nodes[1], kind: 'video'}])).rejects.toThrow(
+    '所选分镜',
+  );
 });

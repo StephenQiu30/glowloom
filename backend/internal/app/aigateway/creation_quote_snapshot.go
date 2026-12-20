@@ -56,7 +56,7 @@ func LockPendingCreationQuote(ctx context.Context, tx *gorm.DB, actor identity.P
 	if row.State != "quoted" || !out.Quote.ExpiresAt.After(time.Now()) {
 		return PendingCreationQuote{}, domain.ErrConflict
 	}
-	if err := verifySelectedRevisions(ctx, tx, project, row.SelectedReferences); err != nil {
+	if err := verifySelectedRevisions(ctx, tx, actor, project, row.SelectedReferences); err != nil {
 		return PendingCreationQuote{}, err
 	}
 	return out, nil
@@ -80,16 +80,17 @@ type CreationBatchQuoteItem struct {
 // ReadCreationBatchQuotes returns the complete pending batch in its original order.
 func ReadCreationBatchQuotes(ctx context.Context, tx *gorm.DB, actor identity.Principal, project, run, batchID uuid.UUID, origin string) ([]CreationBatchQuoteItem, error) {
 	var rows []struct {
-		CreationBatchQuoteItem `gorm:"embedded"`
-		Count                  int
-		Available              bool
-		SourceJSON             []byte
+		CreationBatchQuoteItem         `gorm:"embedded"`
+		Count                          int
+		Available                      bool
+		SourceJSON, SelectedReferences []byte
 	}
 	err := tx.WithContext(ctx).Raw(`SELECT c.id AS operation_id, q.contract->'Model'->>'name' AS model_key,
 		b.response->'items'->((i.ord-1)::int)->>'mode' AS mode, c.presentation->>'final_prompt' AS final_prompt,
 		(c.presentation->>'QuoteMicros')::bigint AS quote_micros, (q.contract->'Model'->>'id')::uuid AS price_version,
 		q.input_hash, (c.source->>'canvas_id')::uuid AS canvas_id, (c.source->>'node_id')::uuid AS node_id, q.expires_at,
 		q.contract#>'{Raw,params}' AS media_params, c.source AS source_json,
+ q.contract#>'{Raw,references}' AS selected_references,
 		COALESCE(q.contract#>>'{Raw,max_tokens}',q.contract#>>'{Raw,max_completion_tokens}',q.contract#>>'{Raw,max_output_tokens}','0')::bigint AS max_tokens,
 		jsonb_array_length(b.quotes) AS count, (c.state='quoted' AND q.expires_at>clock_timestamp()) AS available
 		FROM ai.batch b CROSS JOIN LATERAL jsonb_array_elements_text(b.quotes) WITH ORDINALITY AS i(id,ord)
@@ -108,6 +109,9 @@ func ReadCreationBatchQuotes(ctx context.Context, tx *gorm.DB, actor identity.Pr
 	for i, row := range rows {
 		if !row.Available {
 			return nil, domain.ErrConflict
+		}
+		if err := verifySelectedRevisions(ctx, tx, actor, project, row.SelectedReferences); err != nil {
+			return nil, err
 		}
 		item := row.CreationBatchQuoteItem
 		if err := json.Unmarshal(row.SourceJSON, &item.Source); err != nil {

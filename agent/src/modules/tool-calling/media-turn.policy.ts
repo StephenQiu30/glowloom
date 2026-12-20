@@ -87,12 +87,26 @@ export function turnLimit(goal: string): TurnLimit | undefined {
       return 'status';
     return 'draft';
   }
+  const single = singleImageLimit(goal);
+  if (
+    single &&
+    (noPurchase.test(text) ||
+      /(?:的提示词|只写|不执行|暂不生成|(?:不(?:要|用)?|别|禁止)(?:生成(?:任何|新的?|这张)?(?:图片|图像|图)|生图|出图))/u.test(
+        text,
+      ))
+  )
+    return 'draft';
   if (noCanvas.test(text))
-    return makingMedia && !noPurchase.test(text) ? 'media-only' : 'draft';
+    return (makingMedia || !!single) && !noPurchase.test(text)
+      ? 'media-only'
+      : 'draft';
   if (noPurchase.test(text) || remaining !== text) {
     if (saveDraft.test(remaining)) return 'canvas-draft';
-    if (!makingMedia && !/(?:查|看|问|进度|状态|上一单)/u.test(text))
+    if (!makingMedia && !/(?:查|看|问|进度|状态|上一单)/u.test(text)) {
+      if (single && /(?:不要|别|禁止)(?:生成|做|出)视频/u.test(text))
+        return 'media-only';
       return 'draft';
+    }
   }
   if (makingMedia) return;
 
@@ -122,15 +136,74 @@ export function turnLimit(goal: string): TurnLimit | undefined {
     return 'draft';
 }
 
+export interface SingleImageLimit {
+  followFrame?: boolean;
+  source?: {canvas_id: string; node_id: string; revision: number};
+  ratio?: string;
+  conflict?: boolean;
+}
+
+// Interpret only an explicit limit in the current author's request. The
+// absence of a limit never supplies a tool or a new media entitlement.
+export function singleImageLimit(
+  goal: string,
+  prefs?: unknown,
+): SingleImageLimit | undefined {
+  const text = goal
+    .replace(/“[^”]*”|「[^」]*」|『[^』]*』|"[^"]*"|\x60[^\x60]*\x60/gu, '')
+    .replace(/\s+/gu, '');
+  if (
+    !/(?:只|仅)(?:想|需要|需|要|为我|给我|帮我|再|保留|先|生成|输出|做|制作|画|出|给|交付|来|做成){0,4}(?:一|1|单)张(?:[^\n。！!？?；;]{0,25}(?:图|海报|封面|照片|插画)|[，,。！!？?；;]|$)/u.test(
+      text,
+    ) ||
+    /(?:每(?:人|个角色|张|镜|条|个镜头)|各自?)(?:都)?(?:只|仅)/u.test(text)
+  )
+    return;
+  const ratios = new Set(
+    [...text.matchAll(/(?<![\d:：])(\d{1,2})[:：](\d{1,2})(?![\d:：])/gu)].map(
+      m => m[1] + ':' + m[2],
+    ),
+  );
+  const setting = z
+    .object({
+      image: z.object({
+        params: z.object({
+          aspect_ratio: z.string().optional(),
+          ratio: z.string().optional(),
+        }),
+      }),
+    })
+    .safeParse(prefs).data?.image.params;
+  const fixed = setting?.aspect_ratio ?? setting?.ratio;
+  if (fixed) ratios.add(fixed);
+  const ratio =
+    [...ratios][0] ??
+    (/竖(?:图|屏|版|幅|构图)/u.test(text) ? '9:16' : undefined);
+  const [w, h] = (ratio ?? '').split(':').map(Number);
+  if (
+    ratios.size > 1 ||
+    (ratio && /竖(?:图|屏|版|幅|构图)/u.test(text) && !(w! < h!))
+  )
+    return {conflict: true};
+  const followFrame =
+    /(?:画布|节点|手改)/u.test(text) &&
+    /(?:按|沿用|按照|根据|跟随|照|就用|使用)(?:这|当前|最新|这个|我改的|已改的|修改后的|引用的|原|画布|该|图片|节点|的|新){1,6}(?:画幅|比例|参数)/u.test(
+      text,
+    );
+  return {...(ratio ? {ratio} : {}), ...(followFrame ? {followFrame} : {})};
+}
+
 export function requestsMedia(goal: string) {
   const action = goal.replace(
     /“[^”]*”|「[^」]*」|『[^』]*』|"[^"]*"|`[^`]*`/gu,
     '',
   );
   return (
-    /(?:生图|出图|出视频|转视频|图转视频|让.{0,15}动起来|(?:生成|制作|画|做|渲染).{0,35}(?:图|视频|海报|短片|分镜图|封面)|(?:generate|create|make) .{0,30}(?:image|video))/iu.test(
+    !!singleImageLimit(goal) ||
+    (/(?:生图|出图|出视频|转视频|图转视频|让.{0,15}动起来|(?:生成|制作|画|做|渲染).{0,35}(?:图|视频|海报|短片|分镜图|封面)|(?:generate|create|make) .{0,30}(?:image|video))/iu.test(
       action,
-    ) && !/(?:提示词|文案|怎么|如何|方案|思路|多少钱)/u.test(action)
+    ) &&
+      !/(?:提示词|文案|怎么|如何|方案|思路|多少钱)/u.test(action))
   );
 }
 

@@ -19,6 +19,7 @@ export function ConversationResults({
   operationID,
   operationIDs = [],
   orderedBatch = false,
+  afterOrder,
   onAdopt,
   onAdoptText,
   onReference,
@@ -29,8 +30,17 @@ export function ConversationResults({
   operationID?: string;
   operationIDs?: string[];
   orderedBatch?: boolean;
-  onAdopt?: (id: string, kind: string) => Promise<void> | void;
-  onReference?: (assetID: string, kind: "image" | "video") => Promise<void>;
+  afterOrder?: (id: string, index: number) => React.ReactNode;
+  onAdopt?: (
+    id: string,
+    kind: string,
+    revision?: number,
+  ) => Promise<void> | void;
+  onReference?: (
+    assetID: string,
+    kind: "image" | "video",
+    revision?: number,
+  ) => Promise<void>;
   onAdoptText?: (operationID: string, outputID: string) => Promise<void> | void;
   onReuse?: (draft: PromptDraft) => void;
 }) {
@@ -81,6 +91,7 @@ export function ConversationResults({
                 : undefined
             }
           />
+          {afterOrder?.(id, index)}
         </NearViewport>
       ))}
     </>

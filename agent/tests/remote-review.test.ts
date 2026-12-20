@@ -70,7 +70,12 @@ it.each([true, false])(
         );
       },
     });
-    if (changed) await expect(invocation).rejects.toThrow('换版');
+    if (changed)
+      await expect(invocation).rejects.toMatchObject({
+        kind: 'project',
+        problem: 'changed',
+        message: '项目原文已变更，请重新选择当前版本。',
+      });
     else
       await expect(invocation).resolves.toEqual({
         text: '有据支持 · fixture [E1]',

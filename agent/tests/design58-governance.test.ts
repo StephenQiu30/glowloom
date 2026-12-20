@@ -115,6 +115,7 @@ describe('Design 58 M1: Unified HITL Kernel (Policy, Interrupts, Checkpoint & Re
     const decisionId = randomUUID();
     const waitPromise = checkpoints.waitForResolution(interrupt.id);
     const first = await checkpoints.respondInterrupt(interrupt.id, {
+      actorId,
       decisionId,
       action: 'edit',
       data: {
@@ -132,6 +133,7 @@ describe('Design 58 M1: Unified HITL Kernel (Policy, Interrupts, Checkpoint & Re
 
     // Same decisionId replays idempotently without throwing conflict.
     const replay = await checkpoints.respondInterrupt(interrupt.id, {
+      actorId,
       decisionId,
       action: 'edit',
     });
@@ -150,7 +152,11 @@ describe('Design 58 M1: Unified HITL Kernel (Policy, Interrupts, Checkpoint & Re
       {action: 'cancel' as const},
     ]) {
       await expect(
-        checkpoints.respondInterrupt(interrupt.id, {decisionId, ...change}),
+        checkpoints.respondInterrupt(interrupt.id, {
+          decisionId,
+          actorId,
+          ...change,
+        }),
       ).rejects.toMatchObject({code: 'conflict'});
     }
 
@@ -166,6 +172,7 @@ describe('Design 58 M1: Unified HITL Kernel (Policy, Interrupts, Checkpoint & Re
       allowedActions: ['approve', 'reject_with_feedback', 'cancel'],
     });
     const feedbackRes = await checkpoints.respondInterrupt(int2.id, {
+      actorId,
       decisionId: randomUUID(),
       action: 'reject_with_feedback',
       feedback: '预算太高，改用 fast 模型只生成前 2 镜',
@@ -202,7 +209,7 @@ describe('Design 58 M2: Memory Write Hygiene', () => {
 });
 
 describe('Design 58 M3: Dynamic Zero-Hardcoded Evals Engine', () => {
-  it('runs DB-backed dynamic datasets, suites, thresholds, baseline diffs, and LLM judge without static JSON files', async () => {
+  it('runs isolated in-memory datasets, suites, thresholds, baseline diffs, and LLM judge without static JSON files', async () => {
     const evalRepo = new EvalRepository();
     const hitlRepo = new HitlRepository();
     const hitlPolicy = new HitlPolicyEngineService(hitlRepo);
@@ -230,6 +237,15 @@ describe('Design 58 M3: Dynamic Zero-Hardcoded Evals Engine', () => {
       sourceType: 'manual',
       input: {
         goal: '帮我把镜头1生成5秒视频，镜头缓慢推近',
+        calls: ['glowloom_catalog_models'],
+        writes: [],
+        charges: [],
+        toolEffects: {
+          glowloom_catalog_models: 'read',
+          glowloom_operation_quote: 'write',
+          glowloom_operation_propose: 'write',
+          glowloom_canvas_create_scene: 'write',
+        },
         availableTools: [
           'glowloom_catalog_models',
           'glowloom_operation_quote',
@@ -240,6 +256,9 @@ describe('Design 58 M3: Dynamic Zero-Hardcoded Evals Engine', () => {
       expectations: {
         primaryDomain: 'media_generation',
         complexity: 'tool_loop',
+        calls: ['glowloom_catalog_models'],
+        writes: [],
+        charges: [],
         mustInclude: ['glowloom_catalog_models', 'glowloom_operation_propose'],
         mustExclude: ['glowloom_canvas_create_scene'],
       },
@@ -331,6 +350,7 @@ describe('Design 58 M3: Dynamic Zero-Hardcoded Evals Engine', () => {
       generateText: jest
         .fn<GatewayTextGenerator['generateText']>()
         .mockResolvedValue({
+          usage: {source: 'provider_usage', totalTokens: 180},
           text: '{"score":0.95,"passed":true,"reason":"完整忠实于 [E1] 原文，无幻觉"}',
         }),
     };
@@ -348,15 +368,19 @@ describe('Design 58 M3: Dynamic Zero-Hardcoded Evals Engine', () => {
     expect(judgeRun.status).toBe('passed');
     expect(judgeRun.summaryMetrics.judge_score).toBe(0.95);
 
-    // Verify one-click bad-case capture writes directly into DB dataset.
-    const captured = await capture.captureFromRun(randomUUID(), {
-      datasetId: dataset.id,
-      title: '线上坏例回流样本',
-      tags: ['missed_evidence'],
-      expectations: {primaryDomain: 'knowledge_research'},
-      rubric: {},
-    });
-    expect(captured.sourceType).toBe('captured_from_run');
-    expect(captured.tags).toContain('captured');
+    const runId = randomUUID();
+    await expect(
+      capture.captureFromRun(
+        runId,
+        {datasetId: dataset.id},
+        {
+          runId,
+          actorId: randomUUID(),
+          orgId: randomUUID(),
+          scopeId: randomUUID(),
+          projectId: randomUUID(),
+        },
+      ),
+    ).rejects.toMatchObject({code: 'not_found'});
   });
 });

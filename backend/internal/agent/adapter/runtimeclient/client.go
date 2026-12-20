@@ -58,6 +58,8 @@ func (c *RuntimeClient) Request(ctx context.Context, operation string, params ma
 	switch operation {
 	case "getAgentSession", "updateAgentSession", "createAgentRun", "listAgentRuns", "getCurrentAgentSubmission":
 		required = []string{"sid"}
+	case "getRunInteraction", "respondRunInteraction":
+		required = []string{"sid", "rid"}
 	case "getAgentSubmission":
 		required = []string{"sid", "requestId"}
 	case "getAgentRun", "listAgentMessages", "applyAgentDecision", "subscribeAgentEvents":

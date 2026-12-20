@@ -45,6 +45,7 @@ import { Label } from "@/components/ui/label";
 import { OptionSelect } from "@/components/ui/option-select";
 import { Button } from "@/components/ui/button";
 import { RequestError } from "@/lib/request";
+import { assembleSample, liveSample, samplePin } from "./episode-sample";
 import { useScriptWrite } from "./use-script-write";
 
 const TimelineExport = dynamic(() =>
@@ -624,6 +625,11 @@ function EpisodeWorkspace({
       }
     | undefined
   >(initialReview);
+  const [sampling, setSampling] = useState<{
+    source: string;
+    pins: API.EpisodeSampleShot[];
+    cut?: API.SceneTimeline;
+  }>();
   const write = useScriptWrite();
   useEffect(() => {
     onLock(write.locked);
@@ -658,6 +664,19 @@ function EpisodeWorkspace({
   );
   const fingerprint = JSON.stringify([data.continuity, commands]);
   const preview = review?.commands === fingerprint ? review.value : undefined;
+  const sample = liveSample(
+    preview?.shots ?? [],
+    sampling?.source === fingerprint ? sampling.pins : [],
+  );
+  const cut = sample.length === 2 ? sampling?.cut : undefined;
+  const createSample = () => {
+    if (!data.continuity || sample.length !== 2) return;
+    const input = { sample, continuity: data.continuity, commands };
+    void write.submit(async ({ signal }) => {
+      const cut = await assembleSample(params, input, canvasID, signal);
+      setSampling({ source: fingerprint, pins: sample, cut });
+    });
+  };
   function adopt() {
     if (!data) return;
     void write.submit(async ({ signal }) => {
@@ -1171,12 +1190,89 @@ function EpisodeWorkspace({
             )}
           </CardHeader>
           <CardContent className="pt-4">
+            {writable && sample.length > 0 && (
+              <div className="mb-3 flex flex-wrap items-center gap-2">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={write.locked}
+                  onClick={() => setSampling(undefined)}
+                >
+                  取消选择 · {sample.length}/2
+                </Button>
+                {cut?.timeline_node_id ? (
+                  <>
+                    <Button
+                      size="sm"
+                      disabled={write.locked}
+                      onClick={() =>
+                        onOpenTimeline(cut.timeline_node_id!, episode)
+                      }
+                    >
+                      打开样片时间线
+                    </Button>
+                    {cut.export_revision && data.continuity && (
+                      <TimelineExport
+                        client={{
+                          prepareTimeline: async (nodeID) => {
+                            const fresh = await assembleSample(
+                              params,
+                              {
+                                commands,
+                                continuity: data.continuity!,
+                                sample,
+                              },
+                              canvasID,
+                              undefined,
+                              "check",
+                            );
+                            if (
+                              fresh.timeline_node_id !== nodeID ||
+                              !fresh.export_revision ||
+                              fresh.export_revision !== cut.export_revision ||
+                              fresh.digest !== cut.digest
+                            )
+                              throw new Error(
+                                "样片或采用素材已变化，请重新核对",
+                              );
+                            return {
+                              canvas_id: canvasID,
+                              node_id: nodeID,
+                              revision: fresh.export_revision,
+                            };
+                          },
+                        }}
+                        projectID={projectID}
+                        canvasID={canvasID}
+                        nodeID={cut.timeline_node_id}
+                        nodeTitle={cut.episode_title}
+                        hasVisual
+                        localDeliveryOnly
+                        disabled={write.locked}
+                        aspectRatio={cut.aspect_ratio ?? ""}
+                      />
+                    )}
+                  </>
+                ) : (
+                  <Button
+                    size="sm"
+                    disabled={write.locked || !!selected || sample.length !== 2}
+                    onClick={createSample}
+                  >
+                    制作两镜样片
+                  </Button>
+                )}
+              </div>
+            )}
             <ItemGroup className="grid gap-2.5">
               {preview.shots?.map((s, i) => {
+                const pin = samplePin(s);
+                const picked = sample.some((p) => p.node_id === s.node_id);
                 const adoptTake = async (asset: string, revision: number) => {
                   const node = s.node_id;
                   const continuity = data.continuity;
-                  if (!node || !continuity) return false;
+                  const digest = s.shot_digest;
+                  if (!node || !continuity || !digest) return false;
                   return write.submit(async ({ signal }) => {
                     await adoptAgentEpisodeTake(
                       params,
@@ -1188,6 +1284,7 @@ function EpisodeWorkspace({
                         revision,
                         previous_asset_id: s.asset_id,
                         previous_revision: s.revision,
+                        shot_digest: digest,
                       },
                       { signal },
                     );
@@ -1206,6 +1303,30 @@ function EpisodeWorkspace({
                     className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-muted/35 px-3.5 py-2.5 transition-colors hover:bg-accent/40"
                   >
                     <div className="flex min-w-0 flex-wrap items-center gap-2">
+                      {writable && pin && (
+                        <Checkbox
+                          aria-label={
+                            "选入两镜样片 · 第 " + (i + 1) + " 镜 " + s.title
+                          }
+                          checked={picked}
+                          disabled={
+                            write.locked ||
+                            !!selected ||
+                            (!picked && sample.length >= 2)
+                          }
+                          onCheckedChange={(v) =>
+                            setSampling({
+                              source: fingerprint,
+                              pins:
+                                v === true
+                                  ? [...sample, pin]
+                                  : sample.filter(
+                                      (p) => p.node_id !== s.node_id,
+                                    ),
+                            })
+                          }
+                        />
+                      )}
                       <span className="text-sm font-medium text-foreground">
                         第 {Math.floor(i / 3) + 1} 场 · {s.title}
                       </span>
@@ -1221,13 +1342,31 @@ function EpisodeWorkspace({
                       >
                         {s.status === "ready"
                           ? `已采用 · ${(s.duration_ms ?? 0) / 1000} 秒`
-                          : s.status === "stale_asset"
-                            ? "素材已换版"
-                            : "待采用视频"}
+                          : s.status === "needs_review"
+                            ? "待复核"
+                            : s.status === "stale_asset"
+                              ? "素材已换版"
+                              : "待采用视频"}
                       </Badge>
                     </div>
-                    {writable && s.node_id && (
+                    {writable && s.node_id && s.shot_digest && (
                       <div className="flex flex-wrap items-center gap-1.5">
+                        {s.status === "needs_review" &&
+                          s.shot_digest &&
+                          s.asset_id &&
+                          s.revision && (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="secondary"
+                              disabled={write.locked || !!selected}
+                              onClick={() =>
+                                void adoptTake(s.asset_id!, s.revision!)
+                              }
+                            >
+                              保留原视频
+                            </Button>
+                          )}
                         {s.prompt && (
                           <ShotGeneration
                             project={project}
@@ -1253,6 +1392,12 @@ function EpisodeWorkspace({
                           onAdopt={adoptTake}
                         />
                       </div>
+                    )}
+                    {s.status === "needs_review" && (
+                      <p className="basis-full text-xs break-words whitespace-pre-wrap text-muted-foreground">
+                        请核对分镜和原视频。保留原视频将沿用已有剪辑与字幕。
+                        {s.prompt && "\n" + s.prompt}
+                      </p>
                     )}
                   </div>
                 );

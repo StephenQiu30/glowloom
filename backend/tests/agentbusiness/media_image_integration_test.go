@@ -107,6 +107,9 @@ func TestMediaImageInspectRealPGOriginalBytesReplayAndRevoke(t *testing.T) {
 	if status == 200 || reads != 1 {
 		t.Fatal("revoked bytes replayed", status, reads)
 	}
+	if old, err := b.Store.ReadCall(t.Context(), g.RootRunID, g.SubmissionID, receipt.Call); err == nil || len(old.Result) != 0 || reads != 1 {
+		t.Fatal("image retrieved on restart")
+	}
 }
 func TestMediaImageInspectStopDuringReadCreatesNoReceipt(t *testing.T) {
 	db, b, _, actor, g := realCanvasBoundary(t)

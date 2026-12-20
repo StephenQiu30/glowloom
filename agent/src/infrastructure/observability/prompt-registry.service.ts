@@ -1,3 +1,9 @@
+import {
+  opaqueId,
+  projectMeasurements,
+  recordDatasetRun,
+  type SuiteObservation,
+} from './trace-projection.helper.js';
 import {readFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import path from 'node:path';
@@ -158,62 +164,50 @@ export class PromptRegistry {
     return revision;
   }
 
-  startRunTrace(input: {
-    runId: string;
-    sessionId: string;
-    actorId: string;
-    orgId?: string;
-    projectId: string;
-    goal: string;
-    modelKey?: string;
-  }): AgentRunTracer {
+  startRunTrace(input: {runId: string}): AgentRunTracer {
     if (!this.client) {
       return NOOP_RUN_TRACER;
     }
     try {
-      const trace = this.client.trace({
-        id: input.runId,
-        name: 'agent.run',
-        userId: input.actorId,
-        sessionId: input.sessionId,
-        input: {goal: input.goal.slice(0, 500)},
-        metadata: {
-          projectId: input.projectId,
-          ...(input.orgId ? {orgId: input.orgId} : {}),
-          ...(input.modelKey ? {modelKey: input.modelKey} : {}),
-        },
-      });
+      const id = opaqueId('run', input.runId);
+      const trace = this.client.trace({id, name: 'agent.run'});
       return {
         recordSpan(name, data) {
           try {
             trace.span({
-              name,
+              name:
+                name === 'plan.step' || name === 'context.memory'
+                  ? name
+                  : 'tool.call',
               ...(data.startTime ? {startTime: data.startTime} : {}),
               ...(data.endTime ? {endTime: data.endTime} : {}),
-              ...(data.input !== undefined ? {input: data.input} : {}),
-              ...(data.output !== undefined ? {output: data.output} : {}),
-              ...(data.metadata ? {metadata: data.metadata} : {}),
+              output: projectMeasurements(data.output),
+              metadata: projectMeasurements(data.metadata),
             });
           } catch {
             // Telemetry failures must never impact runtime execution.
           }
         },
-        recordScore(name, value, comment) {
+        recordScore(name, value) {
+          if (
+            !Number.isFinite(value) ||
+            ![
+              'fabricated_citations',
+              'evidence_hit_count',
+              'replan_count',
+              'critic_adjusted',
+            ].includes(name)
+          )
+            return;
           try {
-            trace.score({
-              name,
-              value,
-              ...(comment ? {comment} : {}),
-            });
+            trace.score({id: opaqueId(id, name), name, value});
           } catch {
             // Telemetry failures must never impact runtime execution.
           }
         },
         finish(output) {
           try {
-            trace.update({
-              output,
-            });
+            trace.update({output: projectMeasurements(output)});
           } catch {
             // Ignore telemetry errors.
           }
@@ -224,26 +218,41 @@ export class PromptRegistry {
     }
   }
 
-  recordTraceScore(input: {
-    traceId: string;
-    name: string;
-    value: number;
-    comment?: string;
-  }): void {
-    if (!this.client) return;
+  recordOutcome(runId: string, event: string) {
+    if (
+      !this.client ||
+      !['run.completed', 'run.failed', 'run.cancelled'].includes(event)
+    )
+      return;
     try {
-      this.client.score({
-        traceId: input.traceId,
-        name: input.name,
-        value: input.value,
-        ...(input.comment ? {comment: input.comment} : {}),
+      const traceId = opaqueId('run', runId);
+      const trace = this.client.trace({
+        id: traceId,
+        name: 'agent.run',
+        output: {status: event.slice(4)},
+      });
+      trace.score({
+        id: opaqueId(traceId, 'completed'),
+        name: 'run.completed',
+        value: event === 'run.completed' ? 1 : 0,
       });
     } catch {
-      // Ignore telemetry errors.
+      /* Best effort, even for failures before runtime initialization. */
     }
   }
 
+  private readonly pending = new Set<Promise<void>>();
+  recordEvaluation(event: SuiteObservation) {
+    if (!this.client || this.pending.size >= 4) return;
+    const task = recordDatasetRun(this.client, event)
+      .catch(() => {
+        this.logger.warn('Evaluation telemetry unavailable');
+      })
+      .finally(() => this.pending.delete(task));
+    this.pending.add(task);
+  }
   async shutdown(): Promise<void> {
+    await Promise.allSettled(this.pending);
     if (this.client) {
       await this.client.shutdownAsync();
     }

@@ -1,5 +1,6 @@
 import {describe, expect, it, jest} from '@jest/globals';
 import {z} from 'zod';
+import {publicIntent} from '../src/modules/agent/root-agent.service.js';
 import {IntentRouterService} from '../src/modules/orchestration/intent-router.service.js';
 import {
   TaskPlannerService,
@@ -45,6 +46,23 @@ const makeStep = (overrides: Partial<TaskPlanStep>): TaskPlanStep => ({
 });
 
 describe('IntentRouterService (Design 56 §4.1)', () => {
+  it.each([
+    '生成一张车站图',
+    '复查刚才生成的那张图，把雨天改成晴天，再生成一张图',
+    '生成2幅车站夜景图',
+  ])('recognizes a counted illustration request: %s', goal => {
+    expect(new IntentRouterService().classifyByRules(goal).primaryDomain).toBe(
+      'media_generation',
+    );
+  });
+  it.each(['生成一张图表', '生成一张图文卡片', '复查刚才生成的那张图'])(
+    'does not infer image production from %s',
+    goal => {
+      expect(
+        new IntentRouterService().classifyByRules(goal).primaryDomain,
+      ).not.toBe('media_generation');
+    },
+  );
   it('recognizes a request to prepare a generation list without inferring a purchase', () => {
     expect(
       new IntentRouterService().classifyByRules('为两集分别准备生成清单')
@@ -195,6 +213,12 @@ describe('IntentRouterService (Design 56 §4.1)', () => {
     });
 
     expect(res.recommendedSkills).toEqual(['continuity-audit']);
+    const pin = {name: 'continuity-audit', digest: 'f'.repeat(64)};
+    expect(publicIntent(res, [pin]).recommended_pins).toEqual([pin]);
+    expect(publicIntent(res, []).recommended_pins).toBeUndefined();
+    expect(
+      publicIntent({...res, source: 'explicit'}, [pin]).recommended_pins,
+    ).toBeUndefined();
   });
 
   it('routes natural Chinese video & image-to-video phrasing to media_generation (Design 57)', async () => {

@@ -119,10 +119,10 @@ export function ProjectPicker({
             <SelectValue placeholder={loading ? "正在读取项目…" : "选择项目"} />
           </SelectTrigger>
           <SelectContent
-            position="popper"
+            position={compact ? "item-aligned" : "popper"}
             align="start"
             collisionPadding={8}
-            className="max-w-(--radix-select-content-available-width) [&_[data-slot=select-item]>span:last-child]:min-w-0 [&_[data-slot=select-item]>span:last-child]:wrap-anywhere"
+            className="max-w-[var(--radix-select-content-available-width,calc(100vw-32px))] [&_[data-slot=select-item]>span:last-child]:min-w-0 [&_[data-slot=select-item]>span:last-child]:wrap-anywhere"
           >
             <SelectGroup>
               {value && !items.some((p) => p.id === value.id) && (

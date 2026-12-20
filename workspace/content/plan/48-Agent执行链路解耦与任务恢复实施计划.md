@@ -40,6 +40,8 @@
 
 ### 1.1 当前源码与目标设计的差距
 
+本节保留前次源码审查的起点。后续实测按[执行顺序](43-Agent服务Pi架构重构执行计划.md#agent-local-acceptance)复跑，各项结果记在第 6 节的 QA 行。
+
 2026-12-12 实施前基线 `3fd173a77`。首批修复后的结果见[验收记录](#orchestration-verification)。依据 [PRD19](../prd/19-完整创作Agent与Skill多Agent.md) 与 [PRD39](../prd/39-Agent意图识别与工具调用及任务编排.md)。下表优先级为本轮风险判断。源码证据说明可达分支，隔离实验验证特定行为，产品接受仍需原会话、业务回执和交付物相互印证。
 
 **当前调用链**
@@ -239,7 +241,7 @@ Agent 本地 lint、格式、类型、构建通过。隔离 PostgreSQL、Tempora
 
 ## 5. 交付检查与遗留事项
 
-- 普通生成、画布图和逐场分镜共享主智能体实例的装配方式。会话负责接收交付结果并按租约提交状态。三个产品入口的主角色表现、真实远程审稿和产品交付仍需分别验收。
+- 生成区、画布和工作室复用主角色与租约。已用可控响应验证三入口、跨进程审稿和付费清单恢复。真实远端接入、用户作品采用及付费生成需要独立证据。
 - 实施状态、优先级、估算、负责人和阻塞归 BACKLOG；本计划不填入未确认的排期或承诺。
 - 先评审 T-ORCH-01 的差距清单和 T-ORCH-02 的 capability contract，再按边界/写入风险拆分可合并工作；T-ORCH-03/04 可在合同冻结后并行。T-ORCH-06 依赖首条委派路径通过及 owner operation receipt。模块内失败在对应模块计划记录，跨模块问题在 Plan48 记录。
 - 如果 Temporal History 无法在当前保留周期内满足单 Run 恢复，或 Activity payload 必须保存大体量数据，应先更新需求/设计再决定存储扩展；不在执行阶段自行绕开零 DDL 约束。
@@ -275,9 +277,9 @@ Agent 本地 lint、格式、类型、构建通过。隔离 PostgreSQL、Tempora
 
 | 验证 ID | 对应验收 | 验证步骤 | 实际证据 |
 | --- | --- | --- | --- |
-| QA-PER-01 | AC-PER-01 | 隔离 Go 与 Agent 从两个入口发起四类请求，核对传给决策的目标和实际写入数。 | 未运行 |
-| QA-PER-02 | AC-PER-02 | 隔离真实 Go ACL，受控检索返回混合候选。比较获准、撤权和跨项目的上下文证据与用户输出。 | 未运行 |
-| QA-PER-03 | AC-PER-03 | 故障注入比较日志、模型输入、引用 UI 与用户反馈，核对无未授权降级。 | 未运行 |
+| QA-PER-01 | AC-PER-01 | 隔离 Go 与 Agent 从两个入口发起四类请求，核对传给决策的目标和实际写入数。 | [三入口](../../../backend/tests/agentboundary/project_evidence_test.go)按同一来源定位，逐轮核对控制输入、原文读取和重开。[选区](../../../backend/tests/agentboundary/canvas_references_test.go)核对未选文字隔离、空引用、失效及越界。只读请求不写画布。 |
+| QA-PER-02 | AC-PER-02 | 隔离真实 Go ACL，受控检索返回混合候选。比较获准、撤权和跨项目的上下文证据与用户输出。 | [读后撤权](../../../backend/tests/agentboundary/flow_access_test.go)在 Pi 读到获准选段后移除团队成员。仅保留一次已发生的选区读取，不写入，不下单，历史和 SSE 返回 404。改版的项目证据隐藏旧消息与事件。 |
+| QA-PER-03 | AC-PER-03 | 故障注入比较日志、模型输入、引用 UI 与用户反馈，核对无未授权降级。 | [故障分类](../../../agent/tests/input-observation.test.ts)覆盖缺项、变更、权限、超时、无匹配和暂时不可用。[提示](../../../frontend/tests/unit/components/conversations/input-issue.test.ts)只允许临时故障重试。外部错误原文不进入进度。 |
 
 <a id="plan-50"></a>
 
@@ -304,10 +306,10 @@ Agent 本地 lint、格式、类型、构建通过。隔离 PostgreSQL、Tempora
 
 | 验证 ID | 对应验收 | 验证步骤 | 实际证据 |
 | --- | --- | --- | --- |
-| QA-DEC-01 | AC-DEC-01 | 使用受控分类响应和故障模拟，核对分流、Skill、SSE 与执行接口调用次数。 | 未运行 |
-| QA-DEC-02 | AC-DEC-02 | 用 Pi fixture 验证提案、观察回注与再选择，注入截断参数、重复失败、预算耗尽和用户中止。 | 未运行 |
-| QA-DEC-03 | AC-DEC-03 | 受控模型输出有效、成环、越权、超预算计划。核对节点派发、重规划次数和最终输出。 | 未运行 |
-| QA-DEC-04 | AC-DEC-04 | 用相同受控目标跑三个入口，核对实际主角色、显式选择、计划快照和最终交付。验证第二领域通过注册接入。 | 未运行 |
+| QA-DEC-01 | AC-DEC-01 | 使用受控分类响应和故障模拟，核对分流、Skill、SSE 与执行接口调用次数。 | [执行入口](../../../agent/tests/agent-execution.test.ts)覆盖受控路由、工具调用、暂停与失败。显式空清单和受限方法按[工具交集](../../../agent/tests/run-tools.test.ts)复核。推荐方法不能扩大本轮授权。 |
+| QA-DEC-02 | AC-DEC-02 | 用 Pi fixture 验证提案、观察回注与再选择，注入截断参数、重复失败、预算耗尽和用户中止。 | 同一轮相同参数的失败读取只调用一次，改正参数可继续。按原单查询进度不受这项限制。参数截断、共享预算、中止和原始回执分别按 [Pi](../../../agent/tests/agent-execution.test.ts) 与[计划](../../../agent/tests/plan-execution.test.ts)复跑。 |
+| QA-DEC-03 | AC-DEC-03 | 受控模型输出有效、成环、越权、超预算计划。核对节点派发、重规划次数和最终输出。 | [流程图](../../../agent/tests/creation-flow.test.ts)拒绝环、伪造工具、缺前置、悬空交付和越权方法。已冻结的图不自动重排。动态计划的重规划与预算按[运行循环](../../../agent/tests/orchestration-engine.test.ts)验证。 |
+| QA-DEC-04 | AC-DEC-04 | 用相同受控目标跑三个入口，核对实际主角色、显式选择、计划快照和最终交付。验证第二领域通过注册接入。 | 同一原文经三入口复核，显式审稿由主角色接收专家证据。[商品领域](../../../backend/tests/agentboundary/product_storyboard_test.go)通过资料读取和方法注册交付分镜、卖点复核。未测不同模型的主观创作效果。 |
 
 <a id="plan-52"></a>
 
@@ -337,8 +339,8 @@ Agent 本地 lint、格式、类型、构建通过。隔离 PostgreSQL、Tempora
 
 | 验证 ID | 对应验收 | 验证步骤 | 实际证据 |
 | --- | --- | --- | --- |
-| QA-EXEC-01 | AC-EXEC-01 | 在 Go owner 隔离环境验证旧合同、只读重试、版本拒绝、撤权、写结果未知和原回执查询。 | 部分通过。双端协商与跨进程标识见本地验收。旧调用兼容，错版、附加字段和错误操作键在执行前被拒绝。隔离 PostgreSQL 验证回执重放和未知结果不重复预留。[断响应测试](../../../agent/tests/business-mcp.test.ts)核对一次写入、一次查询及错误摘要拒绝。完整撤权场景待联验。 |
-| QA-EXEC-02 | AC-EXEC-02 | 用现有 Pi fixture 加夹具工具覆盖参数修复、权限变化、预算耗尽和取消，并核对业务调用数。 | 部分通过。Pi 共享预算与受限角色已回归，过期和异主租约不能预留额度、续租、写进度或提交终态。待联验业务权限在执行中撤回。 |
-| QA-EXEC-03 | AC-EXEC-03 | 隔离 Temporal、PostgreSQL、Go 和 SSE，以三个故障点重复运行，核对 History、原回执、隔离账本和页面。 | 部分通过。隔离 Worker 已验证审批中重启和派发限制。只读运行时已验证同键换参拒绝、替换 Worker 后复用上游结果、完成后重投和取消。会话已接入持久调度，验证一次建计划和四次步骤事件。待联验真实 Go 写入后的断响应、审批和浏览器 SSE 重连。 |
-| QA-EXEC-04 | AC-EXEC-04 | 在隔离场景核对步骤与实际 Pi 角色、允许能力交集、受限并发、等待状态、取消及写入回执。 | 部分通过。受控模型与 PostgreSQL 验证第一步真实注入审查 Skill，第二步缺报价能力时停止，Run 返回 plan_incomplete，原计划保留成功和失败步骤。角色与 Skill 交集、候选和已授权引用区分、缺证据时专家事件为失败均已回归。 |
-| QA-EXEC-05 | AC-EXEC-05 | 运行两个独立服务，记录协议版本、父 Run、委派 ID、远端 taskId 和 Artifact 引用。覆盖重复提交、回包丢失后重启、撤权、取消及能力版本不匹配，核对原 Run 与远端任务记录。 | 部分通过。[独立进程用例](../../../agent/tests/review-agent.test.ts)验证受控 HTTP 服务断响应重投、重建客户端按原任务回查、绑定冲突、取消回查、版本变化和项目撤权。真实远端服务与父 Run 联验待完成。 |
+| QA-EXEC-01 | AC-EXEC-01 | 在 Go owner 隔离环境验证旧合同、只读重试、版本拒绝、撤权、写结果未知和原回执查询。 | [Go MCP](../../../agent/tests/business-mcp.test.ts)验证错版、操作键与写回断响应。失权时原授权被拒绝，缺回执先查询原操作。对不支持查回的远端写入保留待核。 |
+| QA-EXEC-02 | AC-EXEC-02 | 用现有 Pi fixture 加夹具工具覆盖参数修复、权限变化、预算耗尽和取消，并核对业务调用数。 | [权限边界](../../../backend/tests/agentboundary/flow_access_test.go)验证执行中撤权，工具端返回明确拒绝后不再写入。Pi 的角色、参数和预算检查见 QA-DEC-02。 |
+| QA-EXEC-03 | AC-EXEC-03 | 隔离 Temporal、PostgreSQL、Go 和 SSE，以三个故障点重复运行，核对 History、原回执、隔离账本和页面。 | [重启和写后丢响应](../../../backend/tests/agentboundary/creation_flow_test.go)、[同一决定补投](../../../backend/tests/agentboundary/flow_approval_test.go)分别复跑原步骤、原报价、Go 决定和事件游标。重复动作只产生一个有效结果。公网断网和跨版本生产历史未验。 |
+| QA-EXEC-04 | AC-EXEC-04 | 在隔离场景核对步骤与实际 Pi 角色、允许能力交集、受限并发、等待状态、取消及写入回执。 | [计划执行](../../../agent/tests/plan-execution.test.ts)核对角色交集、并发、失败依赖与恢复。已交接的审批步骤随原运行一起完成、跳过或失败。迟到回执只修复对应的未决步骤。 |
+| QA-EXEC-05 | AC-EXEC-05 | 运行两个独立服务，记录协议版本、父 Run、委派 ID、远端 taskId 和 Artifact 引用。覆盖重复提交、回包丢失后重启、撤权、取消及能力版本不匹配，核对原 Run 与远端任务记录。 | [跨进程审稿](../../../backend/tests/agentboundary/remote_review_test.go)在父运行中恢复受控远端任务。身份授权后按原任务查回，补充材料沿用任务身份。撤权、取消、版本变更和交付前复核由[协议测试](../../../agent/tests/review-agent.test.ts)与[来源复核](../../../agent/tests/remote-review.test.ts)覆盖。未接真实第三方。 |

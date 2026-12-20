@@ -11,6 +11,9 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
+
+	app "github.com/StephenQiu30/glowloom-server/backend/internal/agent/application"
 
 	identityhttp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/http"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/httpapi"
@@ -50,6 +53,7 @@ func normalizeAgentHTTPOrigin(raw string) string {
 // (`/internal/admin/governance/*`), keeping all memory, HITL, and Evals
 // business logic completely decoupled inside Agent (Design 58 §4.4).
 type AdminGovernanceProxy struct {
+	source       app.GovernanceReader
 	agentOrigin  string
 	serviceToken string
 	client       *http.Client
@@ -57,8 +61,9 @@ type AdminGovernanceProxy struct {
 
 // RegisterAdminGovernance mounts the thin platform_admin governance proxy on the
 // authenticated API group.
-func RegisterAdminGovernance(group *gin.RouterGroup, agentOrigin, serviceToken string) {
+func RegisterAdminGovernance(group *gin.RouterGroup, agentOrigin, serviceToken string, source app.GovernanceReader) {
 	proxy := &AdminGovernanceProxy{
+		source:       source,
 		agentOrigin:  normalizeAgentHTTPOrigin(agentOrigin),
 		serviceToken: strings.TrimSpace(serviceToken),
 		client: &http.Client{
@@ -77,6 +82,25 @@ func (p *AdminGovernanceProxy) handle(c *gin.Context) {
 	principal := identityhttp.Principal(c)
 	if principal.PlatformRole != "platform_admin" {
 		httpapi.WriteProblem(c, http.StatusForbidden, "forbidden", nil)
+		return
+	}
+	if key, ok := strings.CutPrefix(c.Param("path"), "/hitl/reviews/"); ok {
+		if c.Request.Method != http.MethodGet {
+			httpapi.WriteProblem(c, http.StatusMethodNotAllowed, "method_not_allowed", nil)
+			return
+		}
+		rid, runErr := uuid.Parse(key)
+		pid, projectErr := uuid.Parse(c.Query("projectId"))
+		if runErr != nil || projectErr != nil || rid == uuid.Nil || pid == uuid.Nil {
+			httpapi.WriteProblem(c, http.StatusBadRequest, "invalid_request", nil)
+			return
+		}
+		if p.source == nil {
+			httpapi.WriteProblem(c, http.StatusServiceUnavailable, "agent_unavailable", nil)
+			return
+		}
+		review, err := p.source.ReviewRun(c.Request.Context(), principal, pid, rid)
+		send(c, review, err)
 		return
 	}
 	if p.agentOrigin == "" || p.serviceToken == "" {
@@ -134,6 +158,29 @@ func (p *AdminGovernanceProxy) handle(c *gin.Context) {
 	}
 	req.Header.Set("Authorization", "Bearer "+p.serviceToken)
 	req.Header.Set("X-Glowloom-Admin-Actor", principal.ID.String())
+	// Administrative access alone grants no access to a creator's runs.
+	if key, ok := strings.CutPrefix(cleaned, "/internal/admin/governance/evals/capture-run/"); ok {
+		run, runErr := uuid.Parse(key)
+		pid, projectErr := uuid.Parse(c.Query("projectId"))
+		if runErr != nil || projectErr != nil || pid == uuid.Nil || run == uuid.Nil {
+			httpapi.WriteProblem(c, http.StatusBadRequest, "invalid_request", nil)
+			return
+		}
+		if p.source == nil || req.Method != http.MethodPost {
+			httpapi.WriteProblem(c, http.StatusForbidden, "forbidden", nil)
+			return
+		}
+		auth, err := p.source.ReadAuthority(c.Request.Context(), principal, pid, run)
+		if err != nil || auth.RootRunID != run || auth.Scope.ActorID != principal.ID || auth.Scope.OrgID != principal.OrgID || auth.Scope.ScopeID != principal.ScopeID || auth.Scope.ProjectID != pid {
+			httpapi.WriteProblem(c, http.StatusNotFound, "agent_not_found", nil)
+			return
+		}
+		req.Header.Set("X-Glowloom-Eval-Project", pid.String())
+		req.Header.Set("X-Glowloom-Eval-Run", run.String())
+		req.Header.Set("X-Glowloom-Eval-Scope", principal.ScopeID.String())
+		req.Header.Set("X-Glowloom-Eval-Org", principal.OrgID.String())
+	}
+
 	if ct := c.GetHeader("Content-Type"); ct != "" {
 		req.Header.Set("Content-Type", ct)
 	} else if bodyReader != nil {
@@ -159,3 +206,12 @@ func (p *AdminGovernanceProxy) handle(c *gin.Context) {
 	}
 	c.Data(resp.StatusCode, contentType, respBytes)
 }
+
+// @Summary 核对运行决定、执行与费用
+// @ID reviewAgentRun
+// @Tags agent-governance
+// @Produce json
+// @Param runId path string true "原运行 ID"
+// @Param projectId query string true "项目 ID"
+// @Success 200 {object} app.RunReview
+// @Router /api/platform/agent-governance/hitl/reviews/{runId} [get]

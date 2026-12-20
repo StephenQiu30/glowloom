@@ -22,12 +22,20 @@ func NewService(store Store, now func() time.Time) *Service { return &Service{st
 
 // Change publishes a new immutable snapshot or an explicit head/confirmation transition.
 func (s *Service) Change(ctx context.Context, actor Actor, c Command) (Receipt, error) {
+	return s.change(ctx, actor, c, nil, nil)
+}
+func (s *Service) change(ctx context.Context, actor Actor, c Command, draft *DraftOrigin, sheet *Turnaround) (Receipt, error) {
 	if s == nil || s.store == nil || s.now == nil {
 		return Receipt{}, ErrUnavailable
 	}
 	hash, err := c.Fingerprint()
 	if err != nil {
 		return Receipt{}, err
+	}
+	if draft != nil {
+		hash = domain.ContentSHA([]byte(hash + draft.Digest))
+	} else if sheet != nil {
+		hash = sheet.fingerprint(hash)
 	}
 	return s.store.Write(ctx, actor, c.ProjectID, func(tx Transaction) (Receipt, error) {
 		prior, err := tx.Replay(ctx, actor, c, hash)
@@ -69,6 +77,14 @@ func (s *Service) Change(ctx context.Context, actor Actor, c Command) (Receipt, 
 				}
 				return result, nil
 			}
+			if sheet != nil && (h.ConfirmedVersionID == nil || *h.ConfirmedVersionID != sheet.VersionID || v.ID != sheet.VersionID) {
+				return Receipt{}, ErrConflict
+			}
+			if draft != nil {
+				if err := mergeDraft(&c, h, v); err != nil {
+					return Receipt{}, err
+				}
+			}
 			h.Revision++
 			h.UpdatedAt = now
 			if actionMakesVersion(c.Action) {
@@ -83,8 +99,14 @@ func (s *Service) Change(ctx context.Context, actor Actor, c Command) (Receipt, 
 			}
 		}
 		if creating || actionMakesVersion(c.Action) {
-			if err := changeVersion(ctx, tx, actor, c, &v); err != nil {
-				return Receipt{}, err
+			var mutationErr error
+			if sheet != nil {
+				mutationErr = sheet.attach(ctx, tx, actor, c, &v)
+			} else {
+				mutationErr = changeVersion(ctx, tx, actor, c, &v)
+			}
+			if mutationErr != nil {
+				return Receipt{}, mutationErr
 			}
 			if err := validateDependencies(ctx, tx, actor, c.ProjectID, v); err != nil {
 				return Receipt{}, err
@@ -97,12 +119,20 @@ func (s *Service) Change(ctx context.Context, actor Actor, c Command) (Receipt, 
 				return Receipt{}, err
 			}
 			h.CurrentVersionID = v.ID
+			if draft != nil || sheet != nil {
+				h.ConfirmedVersionID = &v.ID
+			}
 			if creating {
 				if err := tx.InsertHead(ctx, h); err != nil {
 					return Receipt{}, err
 				}
 			}
 			if err := tx.InsertVersion(ctx, v); err != nil {
+				return Receipt{}, err
+			}
+		}
+		if draft != nil || sheet != nil {
+			if err := tx.Confirm(ctx, h.Kind, domain.Confirmation{ID: uuid.New(), EntryID: h.ID, VersionID: v.ID, Revision: h.Revision, ActorID: actor.ID, CreatedAt: now}); err != nil {
 				return Receipt{}, err
 			}
 		}
@@ -168,6 +198,8 @@ func (s *Service) Change(ctx context.Context, actor Actor, c Command) (Receipt, 
 			return Receipt{}, err
 		}
 		result := Receipt{EntryID: h.ID, Kind: h.Kind, Revision: h.Revision, VersionID: v.ID, VersionNumber: v.Number, ConfirmedVersionID: h.ConfirmedVersionID, ProjectRevision: projectRevision, ContentSHA256: v.ContentSHA256}
+		result.Draft = draft
+		result.Turnaround = sheet
 		result.CanvasIDs = canvasIDs
 		result.CreatedEntryID = childHeadID
 		result.CreatedVersionID = childVersionID

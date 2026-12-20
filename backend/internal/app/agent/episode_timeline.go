@@ -84,6 +84,17 @@ func (b *Boundary) EpisodeTimeline(ctx context.Context, scope domain.Scope, id u
 		Continuity string
 		Commands   []uuid.UUID
 	}{choice.Continuity, choice.Commands})))
+	if choice.Sample != nil {
+		if len(choice.Sample) != 2 || choice.Sample[0].NodeID == choice.Sample[1].NodeID {
+			return app.SceneTimeline{}, domain.ErrInvalid
+		}
+		for _, item := range choice.Sample {
+			if item.NodeID == uuid.Nil || item.AssetID == uuid.Nil || item.Revision < 1 || len(item.ShotDigest) != 64 {
+				return app.SceneTimeline{}, domain.ErrInvalid
+			}
+		}
+		identity = uuid.NewSHA1(identity, []byte("episode-sample:"+choice.Sample[0].NodeID.String()+"/"+choice.Sample[1].NodeID.String()))
+	}
 	return b.assembleTimeline(ctx, scope, identity, choice.Digest, func(db *gorm.DB, nodes map[uuid.UUID]graph.Node, lock bool) (app.SceneTimeline, error) {
 		h, err := readEpisodeHead(ctx, db, scope, id, lock)
 		if err != nil {
@@ -108,8 +119,31 @@ func (b *Boundary) EpisodeTimeline(ctx context.Context, scope domain.Scope, id u
 			}
 			shots = append(shots, current...)
 		}
+		if choice.Sample != nil {
+			selected := make([]app.SceneTimelineShot, 0, len(choice.Sample))
+			for _, shot := range shots {
+				if len(selected) == len(choice.Sample) {
+					break
+				}
+				requested := choice.Sample[len(selected)]
+				if requested.NodeID != shot.NodeID {
+					continue
+				}
+				if shot.ShotDigest != requested.ShotDigest || shot.AssetID == nil || *shot.AssetID != requested.AssetID || shot.Revision != requested.Revision || shot.Status == "needs_review" {
+					return app.SceneTimeline{}, domain.ErrConflict
+				}
+				selected = append(selected, shot)
+			}
+			if len(selected) != len(choice.Sample) {
+				return app.SceneTimeline{}, domain.ErrConflict
+			}
+			shots = selected
+		}
 		out, e := sceneInputs(ctx, db, scope, draftDelivery{CommandID: identity, CanvasID: p.CanvasID}, shots, lock)
 		out.EpisodeTitle = p.Title
+		if choice.Sample != nil {
+			out.EpisodeTitle += " · 样片"
+		}
 		if len(shots) > 1000 {
 			out.Digest = ""
 		}

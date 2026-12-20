@@ -17,6 +17,7 @@ import {
 export function ResultMediaActions({
   projectID,
   assetID,
+  revision,
   kind,
   completed,
   leadingAction,
@@ -25,6 +26,7 @@ export function ResultMediaActions({
 }: {
   projectID: string;
   assetID: string;
+  revision?: number;
   kind?: string;
   completed: boolean;
   leadingAction?: ReactNode;
@@ -64,12 +66,14 @@ export function ResultMediaActions({
                   key={assetID}
                   kind={kind}
                   assetID={assetID}
+                  revision={revision}
                   projectID={projectID}
                 />
               ) : (
                 <ProjectMediaPreview
                   projectID={projectID}
                   id={assetID}
+                  revision={revision}
                   kind={kind}
                   large
                   fit="contain"

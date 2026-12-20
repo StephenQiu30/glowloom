@@ -5,8 +5,6 @@ package http
 
 // MemoryHealthOverviewRecentManifestSamples describes a recent context manifest and its token usage.
 type MemoryHealthOverviewRecentManifestSamples struct {
-	RunID                 string  `json:"runId" binding:"required"`
-	SessionID             string  `json:"sessionId" binding:"required"`
 	ModelKey              string  `json:"modelKey" binding:"required"`
 	ReasoningEffort       string  `json:"reasoningEffort" binding:"required"`
 	EstimatedInputTokens  float64 `json:"estimatedInputTokens" binding:"required"`
@@ -54,7 +52,6 @@ type EvalCaseView struct {
 	Title        string         `json:"title" binding:"required"`
 	Tags         []string       `json:"tags" binding:"required"`
 	SourceType   string         `json:"sourceType" binding:"required" enums:"manual,captured_from_run"`
-	SourceRunID  string         `json:"sourceRunId,omitempty"`
 	Input        map[string]any `json:"input" binding:"required"`
 	Expectations map[string]any `json:"expectations" binding:"required"`
 	Rubric       map[string]any `json:"rubric" binding:"required"`
@@ -65,12 +62,15 @@ type EvalCaseView struct {
 
 // EvalSuiteViewGraders assigns a weight to a grader in a suite.
 type EvalSuiteViewGraders struct {
-	ID     string  `json:"id" binding:"required"`
-	Weight float64 `json:"weight" binding:"required"`
+	Params map[string]any `json:"params,omitempty"`
+	ID     string         `json:"id" binding:"required"`
+	Weight float64        `json:"weight" binding:"required"`
 }
 
 // EvalSuiteView describes the dataset and scoring thresholds for a suite.
 type EvalSuiteView struct {
+	UpdatedAt     string                 `json:"updatedAt" binding:"required"`
+	JudgeConfig   EvalJudgeLimits        `json:"judgeConfig" binding:"required"`
 	ID            string                 `json:"id" binding:"required"`
 	Slug          string                 `json:"slug" binding:"required"`
 	Name          string                 `json:"name" binding:"required"`
@@ -96,9 +96,9 @@ type EvalRunViewGateResultChecks struct {
 type EvalRunViewGateResultDiff struct {
 	CaseID         string  `json:"caseId" binding:"required"`
 	BaselineScore  float64 `json:"baselineScore,omitempty"`
-	CandidateScore float64 `json:"candidateScore" binding:"required"`
-	Delta          float64 `json:"delta" binding:"required"`
-	Status         string  `json:"status" binding:"required" enums:"improved,regressed,unchanged,new"`
+	CandidateScore float64 `json:"candidateScore,omitempty"`
+	Delta          float64 `json:"delta,omitempty"`
+	Status         string  `json:"status" binding:"required" enums:"improved,regressed,unchanged,new,changed,removed"`
 }
 
 // EvalRunViewGateResult reports the threshold checks and changes from the baseline.
@@ -111,6 +111,7 @@ type EvalRunViewGateResult struct {
 
 // EvalRunView describes the state and results of a suite run.
 type EvalRunView struct {
+	BaselineRunID  string                `json:"baselineRunId,omitempty"`
 	ID             string                `json:"id" binding:"required"`
 	SuiteID        string                `json:"suiteId" binding:"required"`
 	TriggerSource  string                `json:"triggerSource" binding:"required" enums:"admin_manual,ci_api,scheduled"`
@@ -177,6 +178,7 @@ type ListEvalDatasetsResult struct {
 
 // CreateEvalDatasetInput names and classifies a new evaluation dataset.
 type CreateEvalDatasetInput struct {
+	Active      *bool  `json:"active,omitempty"`
 	Slug        string `json:"slug" binding:"required"`
 	Name        string `json:"name" binding:"required"`
 	Description string `json:"description,omitempty"`
@@ -190,6 +192,7 @@ type ListEvalCasesResult struct {
 
 // CreateEvalCaseInput supplies a case and its expected results.
 type CreateEvalCaseInput struct {
+	Active       *bool          `json:"active,omitempty"`
 	DatasetID    string         `json:"datasetId" binding:"required"`
 	Title        string         `json:"title" binding:"required"`
 	Tags         []string       `json:"tags,omitempty"`
@@ -205,12 +208,15 @@ type ListEvalSuitesResult struct {
 
 // CreateEvalSuiteInputGraders selects a grader and its contribution to the score.
 type CreateEvalSuiteInputGraders struct {
-	ID     string  `json:"id" binding:"required"`
-	Weight float64 `json:"weight" binding:"required"`
+	Params map[string]any `json:"params,omitempty"`
+	ID     string         `json:"id" binding:"required"`
+	Weight float64        `json:"weight" binding:"required"`
 }
 
 // CreateEvalSuiteInput selects a dataset, graders and passing thresholds.
 type CreateEvalSuiteInput struct {
+	Active      *bool                         `json:"active,omitempty"`
+	JudgeConfig *EvalJudgeLimits              `json:"judgeConfig,omitempty"`
 	Slug        string                        `json:"slug" binding:"required"`
 	Name        string                        `json:"name" binding:"required"`
 	Description string                        `json:"description,omitempty"`
@@ -241,6 +247,7 @@ type ListHitlPoliciesResult struct {
 
 // UpsertHitlPolicyInput supplies intervention settings for one scope.
 type UpsertHitlPolicyInput struct {
+	ExpectedUpdatedAt         *string  `json:"expectedUpdatedAt,omitempty" extensions:"x-nullable"`
 	ScopeType                 string   `json:"scopeType" binding:"required" enums:"global,project,session"`
 	ScopeID                   string   `json:"scopeId" binding:"required"`
 	Mode                      string   `json:"mode" binding:"required" enums:"strict,balanced,autonomous"`
@@ -335,6 +342,7 @@ type UpsertHitlPolicyInput struct {
 
 // @Summary 读取人工介入指标
 // @ID getHitlMetrics
+// @Param projectId query string false "项目 ID"
 // @Tags agent-governance
 // @Produce json
 // @Success 200 {object} HitlMetricsView
@@ -342,6 +350,8 @@ type UpsertHitlPolicyInput struct {
 
 // @Summary 查询人工介入记录
 // @ID listHitlInterrupts
+// @Param projectId query string false "项目 ID"
+// @Param runId query string false "运行 ID"
 // @Tags agent-governance
 // @Produce json
 // @Param status query string false "status"
@@ -349,6 +359,14 @@ type UpsertHitlPolicyInput struct {
 // @Param limit query integer false "limit"
 // @Success 200 {object} ListHitlInterruptsResult
 // @Router /api/platform/agent-governance/hitl/interrupts [get]
+
+// @Summary 查询当前生效的全局或项目策略
+// @ID getEffectiveHitlPolicy
+// @Tags agent-governance
+// @Produce json
+// @Param projectId query string false "项目 ID"
+// @Success 200 {object} HitlPolicyView
+// @Router /api/platform/agent-governance/hitl/effective-policy [get]
 
 // @Summary 查询人工介入策略
 // @ID listHitlPolicies
@@ -365,3 +383,142 @@ type UpsertHitlPolicyInput struct {
 // @Param input body UpsertHitlPolicyInput true "请求参数"
 // @Success 200 {object} HitlPolicyView
 // @Router /api/platform/agent-governance/hitl/policies [put]
+
+// CaptureEvalSampleInput identifies the target dataset. Only the original authority supplies context.
+type CaptureEvalSampleInput struct {
+	DatasetID string `json:"datasetId" binding:"required"`
+}
+
+// UpdateEvalDatasetInput patches mutable dataset metadata at the displayed revision.
+type UpdateEvalDatasetInput struct {
+	Version     int    `json:"version" binding:"required"`
+	Name        string `json:"name,omitempty"`
+	Description string `json:"description,omitempty"`
+	Active      *bool  `json:"active,omitempty"`
+}
+
+// UpdateEvalCaseInput patches a reviewed case and guards against stale edits.
+type UpdateEvalCaseInput struct {
+	Version      int            `json:"version" binding:"required"`
+	Title        string         `json:"title,omitempty"`
+	Tags         []string       `json:"tags,omitempty"`
+	Input        map[string]any `json:"input,omitempty"`
+	Expectations map[string]any `json:"expectations,omitempty"`
+	Rubric       map[string]any `json:"rubric,omitempty"`
+	Active       *bool          `json:"active,omitempty"`
+}
+
+// EvalJudgeLimits configures maximum usage for an admitted evaluator.
+type EvalJudgeLimits struct {
+	ModelKey        string  `json:"modelKey,omitempty"`
+	Temperature     float64 `json:"temperature" binding:"required"`
+	MaxTokensBudget int     `json:"maxTokensBudget" binding:"required"`
+	Concurrency     int     `json:"concurrency" binding:"required"`
+}
+
+// UpdateEvalSuiteInput retains the prior configuration on omitted fields.
+type UpdateEvalSuiteInput struct {
+	UpdatedAt     string                        `json:"updatedAt" binding:"required"`
+	Name          string                        `json:"name,omitempty"`
+	Description   string                        `json:"description,omitempty"`
+	Graders       []CreateEvalSuiteInputGraders `json:"graders,omitempty"`
+	Thresholds    map[string]float64            `json:"thresholds,omitempty"`
+	JudgeConfig   *EvalJudgeLimits              `json:"judgeConfig,omitempty"`
+	BaselineRunID *string                       `json:"baselineRunId,omitempty" extensions:"x-nullable"`
+	Active        *bool                         `json:"active,omitempty"`
+}
+
+// DeleteEvalItemResult is false for referenced or missing definitions.
+type DeleteEvalItemResult struct {
+	Deleted bool `json:"deleted" binding:"required"`
+}
+
+// EvalRunCaseScore omits captured outputs, traces and free-text verdicts.
+type EvalRunCaseScore struct {
+	CaseID       string             `json:"caseId" binding:"required"`
+	CaseVersion  int                `json:"caseVersion" binding:"required"`
+	Passed       bool               `json:"passed" binding:"required"`
+	OverallScore float64            `json:"overallScore" binding:"required"`
+	LatencyMs    int                `json:"latencyMs" binding:"required"`
+	TotalTokens  int                `json:"totalTokens" binding:"required"`
+	Scores       map[string]float64 `json:"scores" binding:"required"`
+}
+
+// EvalRunDetail combines the immutable overall outcome and case scores.
+type EvalRunDetail struct {
+	Run     EvalRunView        `json:"run" binding:"required"`
+	Results []EvalRunCaseScore `json:"results" binding:"required"`
+}
+
+// @Summary 更新评测数据集
+// @ID updateEvalDataset
+// @Tags agent-governance
+// @Produce json
+// @Param id path string true "ID"
+// @Accept json
+// @Param input body UpdateEvalDatasetInput true "请求参数"
+// @Success 200 {object} EvalDatasetView
+// @Router /api/platform/agent-governance/evals/datasets/{id} [patch]
+
+// @Summary 删除未引用评测数据集
+// @ID deleteEvalDataset
+// @Tags agent-governance
+// @Produce json
+// @Param id path string true "ID"
+// @Success 200 {object} DeleteEvalItemResult
+// @Router /api/platform/agent-governance/evals/datasets/{id} [delete]
+
+// @Summary 更新评测用例
+// @ID updateEvalCase
+// @Tags agent-governance
+// @Produce json
+// @Param id path string true "ID"
+// @Accept json
+// @Param input body UpdateEvalCaseInput true "请求参数"
+// @Success 200 {object} EvalCaseView
+// @Router /api/platform/agent-governance/evals/cases/{id} [patch]
+
+// @Summary 删除未引用评测用例
+// @ID deleteEvalCase
+// @Tags agent-governance
+// @Produce json
+// @Param id path string true "ID"
+// @Success 200 {object} DeleteEvalItemResult
+// @Router /api/platform/agent-governance/evals/cases/{id} [delete]
+
+// @Summary 更新评测套件
+// @ID updateEvalSuite
+// @Tags agent-governance
+// @Produce json
+// @Param id path string true "ID"
+// @Accept json
+// @Param input body UpdateEvalSuiteInput true "请求参数"
+// @Success 200 {object} EvalSuiteView
+// @Router /api/platform/agent-governance/evals/suites/{id} [patch]
+
+// @Summary 删除未引用评测套件
+// @ID deleteEvalSuite
+// @Tags agent-governance
+// @Produce json
+// @Param id path string true "ID"
+// @Success 200 {object} DeleteEvalItemResult
+// @Router /api/platform/agent-governance/evals/suites/{id} [delete]
+
+// @Summary 从失败或取消的运行采集脱敏样本
+// @ID captureEvalRun
+// @Tags agent-governance
+// @Produce json
+// @Param runId path string true "原运行 ID"
+// @Param projectId query string true "项目 ID"
+// @Accept json
+// @Param input body CaptureEvalSampleInput true "请求参数"
+// @Success 200 {object} EvalCaseView
+// @Router /api/platform/agent-governance/evals/capture-run/{runId} [post]
+
+// @Summary 查询评测记录与用例得分
+// @ID getEvalRun
+// @Tags agent-governance
+// @Produce json
+// @Param id path string true "评测 ID"
+// @Success 200 {object} EvalRunDetail
+// @Router /api/platform/agent-governance/evals/runs/{id} [get]

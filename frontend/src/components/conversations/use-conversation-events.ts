@@ -2,7 +2,7 @@
 import { useEffect, useEffectEvent } from "react";
 import { getAgentRun, subscribeAgentEvents } from "@/api/agent";
 import { sseAdapter, type ServerEvent } from "@/lib/request";
-import { terminalStatuses } from "./conversation-state";
+import { compareCursor, terminalStatuses } from "./conversation-state";
 
 export function useConversationEvents({
   identity,
@@ -50,7 +50,8 @@ export function useConversationEvents({
       );
       if (controller.signal.aborted) return false;
       receiveSnapshot(next);
-      cursor = next.snapshot_cursor;
+      if (compareCursor(next.snapshot_cursor, cursor) > 0)
+        cursor = next.snapshot_cursor;
       return terminalStatuses.has(next.state.status);
     }
     const receive = (event: ServerEvent) => {
@@ -67,21 +68,38 @@ export function useConversationEvents({
       receiveEvent(event);
       if (
         !isEphemeral &&
-        event.event === "agent.state" &&
-        event.data &&
-        typeof event.data === "object" &&
-        "status" in event.data &&
-        typeof event.data.status === "string" &&
-        terminalStatuses.has(event.data.status) &&
-        !finishing
+        (event.event === "interaction.requested" ||
+          event.event === "interaction.resolved" ||
+          event.event === "approval.required" ||
+          event.event === "approval.accepted")
+      ) {
+        // A control notification can precede the next state frame. Only the
+        // authorized snapshot supplies the active proposal and revision.
+        void reload().catch(() => {
+          if (!controller.signal.aborted) connection("recovering");
+        });
+      }
+      if (
+        !isEphemeral &&
+        !finishing &&
+        (["run.completed", "run.failed", "run.cancelled"].includes(
+          event.event,
+        ) ||
+          (event.event === "agent.state" &&
+            event.data &&
+            typeof event.data === "object" &&
+            "status" in event.data &&
+            typeof event.data.status === "string" &&
+            terminalStatuses.has(event.data.status)))
       ) {
         finishing = true;
         // A terminal frame can precede text in the same committed batch. Read the
         // complete atomic snapshot before closing this subscription.
         void reload()
-          .then(() => {
+          .then((done) => {
             if (!controller.signal.aborted) connection("connected");
-            controller.abort();
+            if (done) controller.abort();
+            else finishing = false;
           })
           .catch(() => {
             finishing = false;

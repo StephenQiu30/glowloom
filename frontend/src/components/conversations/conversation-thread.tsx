@@ -2,10 +2,13 @@
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import Link from "next/link";
 import { isProjectID } from "@/components/projects/project";
+import { RunInteractionCard, interactionNotice } from "./run-interaction-card";
 import { SceneTimelineAction } from "./scene-timeline-action";
-import { ShotVideoAction } from "./shot-video-action";
+import { TurnaroundCandidate, TurnaroundResults } from "./turnaround-candidate";
+import { AssetDraftAction } from "./asset-draft-action";
+import { ShotDraftActions } from "./shot-video-action";
 import { ShotFieldProposal } from "./shot-field-proposal";
-import { Fragment, useState } from "react";
+import { Fragment, useCallback, useEffect, useState } from "react";
 import {
   DropdownMenu,
   DropdownMenuTrigger,
@@ -52,7 +55,10 @@ import { ProjectMediaPreview } from "@/components/media/project-media";
 import { TaskDetail } from "@/components/generation/task-detail";
 import { QuoteCostDetail } from "@/components/generation/quote-cost-detail";
 import { creationModeLabel } from "@/components/generation/creation-contract";
-import { money } from "@/components/generation/contracts";
+import {
+  money,
+  requiresReferenceQuote,
+} from "@/components/generation/contracts";
 import type { ConversationController } from "./use-conversation";
 import {
   evidenceHidden,
@@ -65,17 +71,19 @@ import {
   orderedBatchOperationIds,
   readMemoryUpdates,
   readOperationBatch,
+  readTurnaroundTargets,
   readShotDeliveryProposal,
   readTaskPlan,
   runBuiltinSkillLabels,
   shotDeliveryCandidateKind,
   type ConversationCanvasSceneSync,
 } from "./conversation-state";
-import { deleteAgentMemoryPreference } from "@/api/agent";
-import { readErrorMessage } from "@/lib/read-error";
+import { inputIssue } from "./input-issue";
+import { PreferenceReceipt } from "./preference-receipt";
 import { ConversationProduction } from "./conversation-production";
 import { ConversationResults } from "./conversation-result";
 import { projectSource, type ProjectSource } from "./project-citation";
+import { readFlowNodes } from "./creation-flow";
 import { TaskPlanCard } from "./task-plan-card";
 const labels: Record<string, string> = {
   queued: "正在排队",
@@ -134,8 +142,16 @@ export function ConversationThread({
   onOpenSource?: (source: ProjectSource) => void;
   onOpenEpisode?: (id: string) => void;
   onOpenCanvasScene?: (scene: ConversationCanvasSceneSync) => void;
-  onAdoptResult?: (id: string, kind: string) => Promise<void> | void;
-  onReference?: (assetID: string, kind: "image" | "video") => Promise<void>;
+  onAdoptResult?: (
+    id: string,
+    kind: string,
+    revision?: number,
+  ) => Promise<void> | void;
+  onReference?: (
+    assetID: string,
+    kind: "image" | "video",
+    revision?: number,
+  ) => Promise<void>;
   onAdoptText?: (operationID: string, outputID: string) => Promise<void> | void;
   replyAction?: (text: string, input?: API.AuthorizedInput) => React.ReactNode;
   displayInput?: (text: string) => string;
@@ -144,29 +160,6 @@ export function ConversationThread({
   useReplyLabel?: string;
 }) {
   const [notice, setNotice] = useState("");
-  const [revokingPrefIds, setRevokingPrefIds] = useState<
-    Record<string, "pending" | "revoked">
-  >({});
-  async function revokePreference(prefId: string) {
-    if (
-      revokingPrefIds[prefId] === "pending" ||
-      revokingPrefIds[prefId] === "revoked"
-    ) {
-      return;
-    }
-    setRevokingPrefIds((prev) => ({ ...prev, [prefId]: "pending" }));
-    try {
-      await deleteAgentMemoryPreference({ pid: projectID, prefId });
-      setRevokingPrefIds((prev) => ({ ...prev, [prefId]: "revoked" }));
-    } catch (cause) {
-      setNotice(readErrorMessage(cause));
-      setRevokingPrefIds((prev) => {
-        const next = { ...prev };
-        delete next[prefId];
-        return next;
-      });
-    }
-  }
   return (
     <MessageScrollerProvider autoScroll defaultScrollPosition="end">
       <MessageScroller className="flex-1">
@@ -252,7 +245,9 @@ export function ConversationThread({
                 s.events?.find((e) => e.event_type === "run.accepted")?.payload
                   .domain_snapshot?.contract ??
                 s.manifest?.domain_snapshot?.contract;
+              const issue = inputIssue(failedEvent?.input_issue);
               const evidenceFailure =
+                !issue &&
                 failedEvent &&
                 (s.manifest?.project_evidence ||
                   domain?.output?.type === "evidence-review" ||
@@ -274,10 +269,23 @@ export function ConversationThread({
                   ? s.events?.findLast((e) => e.event_type === "run.failed")
                       ?.payload
                   : undefined;
+              const previousFlow = readFlowNodes(s.manifest?.creation_flow);
               const skillLabels =
                 typeof domain?.title === "string"
                   ? [domain.title]
                   : runBuiltinSkillLabels(s.manifest, c.skills);
+              const interaction = s.events?.findLast(
+                (event) =>
+                  event.event_type === "interaction.requested" ||
+                  event.event_type === "interaction.resolved",
+              );
+              const questionID =
+                latest &&
+                state.status === "running" &&
+                interaction?.event_type === "interaction.requested" &&
+                typeof interaction.payload.interaction_id === "string"
+                  ? interaction.payload.interaction_id
+                  : null;
               const unknownApproval = isApprovalOutcomeUnknown(state);
               const needsReconciliation =
                 state.status === "needs_reconciliation" ||
@@ -288,7 +296,9 @@ export function ConversationThread({
                   ? "原任务提交结果待核对"
                   : latest && c.stopping
                     ? "正在停止，等待执行回执"
-                    : (labels[state.status] ?? "正在同步状态");
+                    : questionID
+                      ? "等待回复"
+                      : (labels[state.status] ?? "正在同步状态");
               const messages = [
                 ...new Map(
                   run.messages
@@ -323,6 +333,19 @@ export function ConversationThread({
               );
               const completedOperationIds =
                 approvedOrder ?? readCompletedOperationIds(completedPayload);
+              const targets = readTurnaroundTargets(
+                s.manifest?.character_turnaround,
+              );
+              const attachRoles =
+                !!approvedOrder &&
+                !!targets &&
+                targets.length > 1 &&
+                targets.length === approvedOrder.length &&
+                [
+                  "completed",
+                  "needs_reconciliation",
+                  "waiting_delivery",
+                ].includes(state.status);
               const canvasScene =
                 run.lastCanvasScene ??
                 (persistedScenePayload &&
@@ -343,6 +366,7 @@ export function ConversationThread({
               );
               const retryAction =
                 !needsReconciliation &&
+                issue?.retry !== false &&
                 canRegenerateConversationRun(s) &&
                 s.input &&
                 !s.input.references_unavailable &&
@@ -371,6 +395,24 @@ export function ConversationThread({
                       <MessageContent>
                         <Bubble align="end" variant="muted">
                           <BubbleContent className="px-4 py-3 leading-relaxed">
+                            {previousFlow && c.creationFlow ? (
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                className="mb-1 flex max-w-full"
+                                disabled={
+                                  !c.canStartSubmission ||
+                                  !!c.creationFlow.issue ||
+                                  !!c.creationFlow.flow
+                                }
+                                onClick={() =>
+                                  c.creationFlow?.apply(previousFlow)
+                                }
+                              >
+                                复用流程 · {previousFlow.length} 步
+                              </Button>
+                            ) : null}
                             {skillLabels.length > 0 ? (
                               <p className="mb-2 inline-flex items-center rounded-md bg-background/60 px-2 py-0.5 text-xs text-muted-foreground">
                                 技能 · {skillLabels.join("、")}
@@ -455,6 +497,7 @@ export function ConversationThread({
                           !terminalStatuses.has(state.status) &&
                           c.active &&
                           !c.stopping &&
+                          !questionID &&
                           !unknownApproval &&
                           (state.status === "running" ||
                             state.status === "queued") &&
@@ -519,7 +562,8 @@ export function ConversationThread({
                           state.status === "failed" &&
                           !messages.length &&
                           !episode &&
-                          !evidenceFailure && (
+                          !evidenceFailure &&
+                          !issue && (
                             <p className="text-sm leading-6">
                               {c.unresolved.length
                                 ? "这次请求还没有收到完整回执。请先查看状态，避免重复提交。"
@@ -528,7 +572,7 @@ export function ConversationThread({
                           )}
                         {isProjectID(episode) && (
                           <div className="flex flex-wrap items-center gap-2">
-                            {episodeFailure && (
+                            {!issue && episodeFailure && (
                               <p role="alert">
                                 {(episodeFailure.code ===
                                   "domain_contract_mismatch" ||
@@ -568,54 +612,14 @@ export function ConversationThread({
                         )}
                         {memoryUpdates.length > 0 && (
                           <div className="space-y-1">
-                            {memoryUpdates.map((item) => {
-                              const revokeState =
-                                revokingPrefIds[item.preference.id];
-                              const scopeLabel =
-                                item.preference.scope === "project"
-                                  ? "本项目个人偏好"
-                                  : "全局个人偏好";
-                              return (
-                                <div
-                                  key={`${item.action}:${item.preference.id}`}
-                                  role="status"
-                                  className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground"
-                                >
-                                  <span>
-                                    {item.action === "deleted" ||
-                                    revokeState === "revoked"
-                                      ? `已遗忘偏好：${item.preference.pref_key}`
-                                      : `已记住${scopeLabel}：${item.preference.pref_key} — ${item.preference.pref_value}`}
-                                  </span>
-                                  {item.action === "saved" &&
-                                    revokeState !== "revoked" && (
-                                      <Button
-                                        size="sm"
-                                        variant="ghost"
-                                        disabled={revokeState === "pending"}
-                                        onClick={() =>
-                                          void revokePreference(
-                                            item.preference.id,
-                                          )
-                                        }
-                                      >
-                                        {revokeState === "pending"
-                                          ? "撤销中…"
-                                          : "撤销"}
-                                      </Button>
-                                    )}
-                                  {onOpenPersonalMemory && (
-                                    <Button
-                                      size="sm"
-                                      variant="ghost"
-                                      onClick={onOpenPersonalMemory}
-                                    >
-                                      管理偏好
-                                    </Button>
-                                  )}
-                                </div>
-                              );
-                            })}
+                            {memoryUpdates.map((item) => (
+                              <PreferenceReceipt
+                                key={`${item.action}:${item.preference.id}:${item.preference.updated_at}`}
+                                projectID={projectID}
+                                update={item}
+                                onOpen={onOpenPersonalMemory}
+                              />
+                            ))}
                           </div>
                         )}
                         <ShotFieldProposal
@@ -624,6 +628,7 @@ export function ConversationThread({
                           writable={writable}
                         />
                         <DraftDeliveryLinks
+                          owner={c.ownerKey}
                           snapshot={s}
                           writable={writable}
                           projectID={projectID}
@@ -645,17 +650,20 @@ export function ConversationThread({
                             ))}
                           </div>
                         )}
-                        {taskPlan && taskPlan.steps.length > 0 && (
-                          <TaskPlanCard
-                            plan={taskPlan}
-                            active={
-                              state.status === "running" ||
-                              state.status === "queued" ||
-                              state.status === "accepted"
-                            }
-                          />
-                        )}
-                        {liveThinking &&
+                        {!questionID &&
+                          taskPlan &&
+                          taskPlan.steps.length > 0 && (
+                            <TaskPlanCard
+                              plan={taskPlan}
+                              active={
+                                state.status === "running" ||
+                                state.status === "queued" ||
+                                state.status === "accepted"
+                              }
+                            />
+                          )}
+                        {!questionID &&
+                        liveThinking &&
                         !(latest && c.stopping) &&
                         !taskPlan?.steps.length &&
                         !state.plan?.length &&
@@ -794,11 +802,52 @@ export function ConversationThread({
                           messages={run.messages}
                           operationIDs={completedOperationIds}
                           orderedBatch={!!approvedOrder}
+                          afterOrder={
+                            attachRoles
+                              ? (id, i) => (
+                                  <TurnaroundCandidate
+                                    key={id}
+                                    owner={c.ownerKey}
+                                    params={{
+                                      pid: projectID,
+                                      sid: s.session_id,
+                                      rid: s.root_run_id,
+                                      entry_id: targets[i]!.entry_id,
+                                    }}
+                                    ordinal={i + 1}
+                                    target={targets[i]!}
+                                    expectedOrder={id}
+                                    shownOrders={approvedOrder}
+                                    writable={writable}
+                                  />
+                                )
+                              : undefined
+                          }
                           onAdopt={onAdoptResult}
                           onAdoptText={onAdoptText}
                           onReference={onReference}
                           onReuse={(draft) => c.changeDraft(draft)}
                         />
+                        {!attachRoles &&
+                          s.manifest?.character_turnaround &&
+                          [
+                            "completed",
+                            "needs_reconciliation",
+                            "waiting_delivery",
+                          ].includes(state.status) && (
+                            <TurnaroundResults
+                              key={s.root_run_id}
+                              params={{
+                                pid: projectID,
+                                sid: s.session_id,
+                                rid: s.root_run_id,
+                              }}
+                              owner={c.ownerKey}
+                              manifest={s.manifest.character_turnaround}
+                              shownOrders={completedOperationIds}
+                              writable={writable}
+                            />
+                          )}
                         <ConversationProduction
                           facts={state.production}
                           writable={writable}
@@ -840,6 +889,28 @@ export function ConversationThread({
                             </CardContent>
                           </Card>
                         )}
+                        {questionID ? (
+                          <RunInteractionCard
+                            key={`${projectID}/${s.session_id}/${s.root_run_id}/${questionID}`}
+                            projectID={projectID}
+                            sessionID={s.session_id}
+                            runID={s.root_run_id}
+                            interactionID={questionID}
+                            flow={previousFlow}
+                            disabled={
+                              !writable || c.stopping || !s.execution_available
+                            }
+                            reload={c.loadRun}
+                          />
+                        ) : interaction?.event_type ===
+                          "interaction.resolved" ? (
+                          <p
+                            role="status"
+                            className="text-sm text-muted-foreground"
+                          >
+                            {interactionNotice(interaction.payload.action)}
+                          </p>
+                        ) : null}
                         {state.status === "waiting_approval" &&
                         state.proposal ? (
                           <CreationApproval
@@ -895,6 +966,14 @@ export function ConversationThread({
                             {retryAction}
                           </MessageFooter>
                         )}
+                        {issue && (
+                          <p
+                            role="status"
+                            className="text-sm text-muted-foreground"
+                          >
+                            {issue.description}
+                          </p>
+                        )}
                         {evidenceFailure && (
                           <p
                             role="status"
@@ -914,6 +993,16 @@ export function ConversationThread({
                             历史参考当前不可访问，创作已停止。请核对权限，或新建对话继续。
                           </p>
                         ) : null}
+                        {state.failure?.code === "agent_budget_exceeded" && (
+                          <p className="text-sm text-muted-foreground">
+                            报价超出本轮可用预算，未提交生成。请减少任务或调整本轮费用上限后重新报价。
+                          </p>
+                        )}
+                        {state.failure?.code === "operation_not_admitted" && (
+                          <p className="text-sm text-muted-foreground">
+                            当前生成服务容量不足，本次清单未派单、未扣费。请稍后重新报价。
+                          </p>
+                        )}
                         {state.failure?.code === "project_memory_changed" ? (
                           <p className="text-sm text-muted-foreground">
                             项目约定已变更。请新建会话，按当前约定继续创作。
@@ -954,10 +1043,12 @@ type DeliveredCard = {
 };
 
 function DraftDeliveryLinks({
+  owner,
   snapshot,
   writable,
   projectID,
 }: {
+  owner: string;
   snapshot: Pick<API.RunSnapshot, "events" | "root_run_id" | "session_id">;
   writable: boolean;
   projectID: string;
@@ -1017,9 +1108,28 @@ function DraftDeliveryLinks({
             </Link>
           </Button>
           {writable &&
+            isProjectID(projectID) &&
+            (node.kind === "character" ||
+              node.kind === "scene" ||
+              node.kind === "prop") && (
+              <AssetDraftAction
+                owner={owner}
+                key={snapshot.root_run_id + "-" + node.node_id}
+                params={{
+                  pid: projectID,
+                  sid: snapshot.session_id,
+                  rid: snapshot.root_run_id,
+                  node: node.node_id,
+                }}
+                canvasID={delivery.canvas_id}
+                title={node.title}
+                kind={node.kind === "scene" ? "location" : node.kind}
+              />
+            )}
+          {writable &&
             node.kind === "shot" &&
             (node.shot_id === undefined || isProjectID(node.shot_id)) && (
-              <ShotVideoAction
+              <ShotDraftActions
                 projectID={projectID}
                 sessionID={snapshot.session_id}
                 runID={snapshot.root_run_id}
@@ -1032,7 +1142,7 @@ function DraftDeliveryLinks({
         </span>
       ))}
       {writable &&
-        sourceHref &&
+        (sourceHref || isProjectID(delivery.brief_id)) &&
         nodes.length === 3 &&
         nodes.every((node) => node.kind === "shot") && (
           <SceneTimelineAction
@@ -1046,6 +1156,77 @@ function DraftDeliveryLinks({
         )}
     </nav>
   );
+}
+
+type ApprovalItem = NonNullable<
+  ReturnType<typeof readOperationBatch>
+>["items"][number];
+
+function BatchReferenceQuote({
+  projectID,
+  item,
+  report,
+}: {
+  projectID: string;
+  item: ApprovalItem;
+  report: (id: string, ready: boolean) => void;
+}) {
+  const { id, quote, mode } = item;
+  const update = useCallback(
+    (ready: boolean) => report(id, ready),
+    [id, report],
+  );
+  return (
+    <TaskDetail
+      id={id}
+      projectID={projectID}
+      presentation="quote"
+      expectedMode={mode}
+      expectedQuoteMicros={quote}
+      onAvailabilityChange={update}
+    />
+  );
+}
+
+function useBatchAvailability(batch: ReturnType<typeof readOperationBatch>) {
+  // The card is keyed by proposal + candidate hash. A new offer starts with
+  // no verified sub-orders and an independent deadline.
+  const [checked, setChecked] = useState<Set<string>>(() => new Set());
+  const report = useCallback(
+    (id: string, ready: boolean) =>
+      setChecked((prev) => {
+        if (prev.has(id) === ready) return prev;
+        const next = new Set(prev);
+        if (ready) next.add(id);
+        else next.delete(id);
+        return next;
+      }),
+    [],
+  );
+  const expires = batch?.expires;
+  const [expired, setExpired] = useState(
+    () => expires !== undefined && expires <= Date.now(),
+  );
+  useEffect(() => {
+    if (expires === undefined) return;
+    let timer: ReturnType<typeof setTimeout>;
+    const recheck = () => {
+      const remaining = expires - Date.now();
+      if (remaining <= 0) setExpired(true);
+      else timer = setTimeout(recheck, Math.min(remaining, 2147483647));
+    };
+    timer = setTimeout(
+      recheck,
+      Math.min(Math.max(0, expires - Date.now()), 2147483647),
+    );
+    return () => clearTimeout(timer);
+  }, [expires]);
+  const ready =
+    !expired &&
+    batch?.items.every(
+      (item) => !requiresReferenceQuote(item.mode) || checked.has(item.id),
+    );
+  return { ready, report, expired };
 }
 
 function CreationApproval({
@@ -1062,6 +1243,7 @@ function CreationApproval({
   const [quoteReady, setQuoteReady] = useState(false);
   const delivery = readShotDeliveryProposal(proposal.candidate);
   const batch = readOperationBatch(proposal);
+  const availability = useBatchAvailability(batch);
   const proposedOperation = proposal.candidate.operation_id;
   const proposedCost = proposal.candidate.quote_detail;
   const isBatch = proposal.candidate.kind === operationBatchCandidateKind;
@@ -1078,6 +1260,13 @@ function CreationApproval({
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
         <GenerationReminder reasons={proposal.candidate.reminder_reasons} />
+        {batch && availability.expired && (
+          <Alert role="alert">
+            <AlertDescription>
+              清单中有报价已失效，请驳回后重新获取。
+            </AlertDescription>
+          </Alert>
+        )}
         {needsQuote && !single && (
           <Alert role="alert">
             <AlertDescription>暂时无法读取生成内容</AlertDescription>
@@ -1098,6 +1287,11 @@ function CreationApproval({
               const label = creationModeLabel(item.mode);
               return (
                 <li key={item.id} className="space-y-1 py-2 text-sm">
+                  {(item.shotTitle || item.characterTitle) && (
+                    <p className="font-medium wrap-anywhere">
+                      {item.shotTitle ?? item.characterTitle}
+                    </p>
+                  )}
                   <div className="flex items-baseline justify-between gap-3">
                     <span className="min-w-0 font-medium wrap-anywhere">
                       {typeof label === "string" ? label : item.mode} ·{" "}
@@ -1107,13 +1301,23 @@ function CreationApproval({
                       {money(item.quote)}
                     </span>
                   </div>
-                  <p className="wrap-anywhere whitespace-pre-wrap">
-                    {item.prompt}
-                  </p>
-                  {item.parameters && (
-                    <p className="text-xs wrap-anywhere text-muted-foreground">
-                      {item.parameters}
-                    </p>
+                  {requiresReferenceQuote(item.mode) ? (
+                    <BatchReferenceQuote
+                      item={item}
+                      projectID={projectID}
+                      report={availability.report}
+                    />
+                  ) : (
+                    <>
+                      <p className="wrap-anywhere whitespace-pre-wrap">
+                        {item.prompt}
+                      </p>
+                      {item.parameters && (
+                        <p className="text-xs wrap-anywhere text-muted-foreground">
+                          {item.parameters}
+                        </p>
+                      )}
+                    </>
                   )}
                 </li>
               );
@@ -1187,7 +1391,7 @@ function CreationApproval({
             disabled ||
             (needsQuote && !quoteReady) ||
             unreadableDelivery ||
-            (isBatch && !batch)
+            (isBatch && (!batch || !availability.ready))
           }
           onClick={() => void command("approve")}
         >

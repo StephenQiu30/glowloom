@@ -44,6 +44,9 @@ export function partialDelivery(rows: ProgressRow[], livePlan: unknown) {
     for (const [key, value] of Object.entries(asRecord(row.operations))) {
       if (key === 'review') continue;
       const op = asRecord(value);
+      // A stored price quote is not an order, a draft write or a delivery.
+      if (op.name === 'operation_quote' || op.name === 'operation_batch_quote')
+        continue;
       const id = [op.owner ?? 'business', op.callId ?? key].join('/');
       if (op.receiptId) confirmed.add(id);
       else pending.add(id);

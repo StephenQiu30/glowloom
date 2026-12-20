@@ -82,6 +82,7 @@ export class PlanCapabilities {
       missing,
       readOnly:
         !missing &&
+        !step.requiresWrite &&
         step.kind !== 'approval' &&
         entries.every(([name]) => canReplayRead(name, tools[name])),
       fingerprint: [skill?.digest, entries],

@@ -4,6 +4,7 @@ import "github.com/google/uuid"
 
 // SceneTimeline reports the inputs the author can currently assemble in receipt order.
 type SceneTimeline struct {
+	ProductBriefID *uuid.UUID          `json:"product_brief_id,omitempty"`
 	ExportRevision int64               `json:"export_revision,omitempty"`
 	EpisodeTitle   string              `json:"episode_title,omitempty"`
 	CanvasID       uuid.UUID           `json:"canvas_id"`
@@ -16,6 +17,7 @@ type SceneTimeline struct {
 
 // SceneTimelineShot reports the current media binding for one ordered shot.
 type SceneTimelineShot struct {
+	ShotDigest string     `json:"shot_digest,omitempty"`
 	Prompt     string     `json:"prompt,omitempty"`
 	NodeID     uuid.UUID  `json:"node_id"`
 	Title      string     `json:"title"`

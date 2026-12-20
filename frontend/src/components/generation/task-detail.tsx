@@ -40,6 +40,7 @@ import {
   flowError,
   generationStatusLabel,
   requireTask,
+  requiresReferenceQuote,
   usableTextOutput,
   type Task,
 } from "./contracts";
@@ -61,8 +62,16 @@ type TaskDetailProps = {
   taskName?: string;
   projectID: string;
   id: string;
-  onAdopt?: (id: string, kind: string) => Promise<void> | void;
-  onReference?: (assetID: string, kind: "image" | "video") => Promise<void>;
+  onAdopt?: (
+    id: string,
+    kind: string,
+    revision?: number,
+  ) => Promise<void> | void;
+  onReference?: (
+    assetID: string,
+    kind: "image" | "video",
+    revision?: number,
+  ) => Promise<void>;
   onAdoptText?: (operationID: string, outputID: string) => Promise<void> | void;
   onReuse?: (task: Task) => void;
   outputID?: string;
@@ -71,6 +80,7 @@ type TaskDetailProps = {
   resultActions?: boolean;
   onAvailabilityChange?: (available: boolean) => void;
   expectedQuoteMicros?: number | undefined;
+  expectedMode?: string;
   onSettled?: (operationID: string) => void;
   assetActions?: ReactNode;
 };
@@ -91,6 +101,7 @@ function ScopedTaskDetail({
   resultActions = false,
   onAvailabilityChange,
   expectedQuoteMicros,
+  expectedMode,
   onSettled,
   assetActions,
 }: TaskDetailProps) {
@@ -170,12 +181,17 @@ function ScopedTaskDetail({
     }
   }
   const [referencing, setReferencing] = useState(false);
-  async function reference(asset: string, kind: "image" | "video") {
+  async function reference(
+    asset: string,
+    kind: "image" | "video",
+    revision?: number,
+  ) {
     if (!onReference || referencing || adopting) return;
     setReferencing(true);
     setError("");
     try {
-      await onReference(asset, kind);
+      if (revision === undefined) await onReference(asset, kind);
+      else await onReference(asset, kind, revision);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "参考素材暂不可用");
     } finally {
@@ -184,12 +200,13 @@ function ScopedTaskDetail({
   }
   const [adopting, setAdopting] = useState(false);
   const [assetDenied, setAssetDenied] = useState(false);
-  async function adopt(asset: string, kind: string) {
+  async function adopt(asset: string, kind: string, revision?: number) {
     if (adopting) return;
     setAdopting(true);
     setError("");
     try {
-      await onAdopt?.(asset, kind);
+      if (revision === undefined) await onAdopt?.(asset, kind);
+      else await onAdopt?.(asset, kind, revision);
     } catch (e) {
       setError(e instanceof Error ? e.message : "采用结果未确认，请重试。");
     } finally {
@@ -233,6 +250,13 @@ function ScopedTaskDetail({
           };
           if (
             t.status !== "quoted" ||
+            (expectedMode !== undefined && expectedMode !== t.mode) ||
+            (requiresReferenceQuote(t.mode) &&
+              !t.inputs?.some(
+                (ref) =>
+                  isProjectID(ref.media_asset_id) &&
+                  (t.mode !== "image2video" || ref.role === "first_frame"),
+              )) ||
             !Number.isSafeInteger(expectedQuoteMicros) ||
             t.quote_micros !== expectedQuoteMicros ||
             !Number.isFinite(remaining) ||
@@ -302,6 +326,7 @@ function ScopedTaskDetail({
     onSettled,
     onAvailabilityChange,
     expectedQuoteMicros,
+    expectedMode,
     scope,
     outputID,
   ]);
@@ -416,6 +441,10 @@ function ScopedTaskDetail({
               "character_image",
               "first_frame",
               "last_frame",
+              "reference_video",
+              "reference_audio",
+              "driving_video",
+              "driving_audio",
             ].includes(role) ||
             !isProjectID(input.media_asset_id)
           )
@@ -429,7 +458,14 @@ function ScopedTaskDetail({
                 <ProjectMediaPreview
                   projectID={projectID}
                   id={input.media_asset_id}
-                  kind="image"
+                  revision={input.media_asset_revision}
+                  kind={
+                    role.endsWith("_video")
+                      ? "video"
+                      : role.endsWith("_audio")
+                        ? "audio"
+                        : "image"
+                  }
                   compact
                   fit="contain"
                   interactive
@@ -609,6 +645,7 @@ function ScopedTaskDetail({
                   <ProjectMediaPreview
                     projectID={projectID}
                     id={o.media_asset_id!}
+                    revision={o.media_asset_revision}
                     kind={o.kind}
                     large
                     fit="contain"
@@ -621,6 +658,7 @@ function ScopedTaskDetail({
                     kind={o.kind}
                     projectID={projectID}
                     assetID={o.media_asset_id!}
+                    revision={o.media_asset_revision}
                     inlineVideo={inThread}
                   />
                 </ResultFrame>
@@ -645,6 +683,7 @@ function ScopedTaskDetail({
                     <ProjectMediaPreview
                       projectID={projectID}
                       id={o.media_asset_id!}
+                      revision={o.media_asset_revision}
                       kind={o.kind}
                       large
                       fit={presentation === "asset" ? "contain" : undefined}
@@ -656,6 +695,7 @@ function ScopedTaskDetail({
                 <ResultMediaActions
                   projectID={projectID}
                   assetID={o.media_asset_id!}
+                  revision={o.media_asset_revision}
                   kind={o.kind}
                   completed={task.status === "completed"}
                   compact={inThread}
@@ -677,7 +717,11 @@ function ScopedTaskDetail({
                           disabled={adopting || referencing}
                           onClick={() => {
                             if (o.kind === "image" || o.kind === "video")
-                              void reference(o.media_asset_id!, o.kind);
+                              void reference(
+                                o.media_asset_id!,
+                                o.kind,
+                                o.media_asset_revision,
+                              );
                           }}
                         >
                           用作参考
@@ -687,7 +731,13 @@ function ScopedTaskDetail({
                       <Button
                         size="sm"
                         disabled={adopting || referencing}
-                        onClick={() => void adopt(o.media_asset_id!, o.kind!)}
+                        onClick={() =>
+                          void adopt(
+                            o.media_asset_id!,
+                            o.kind!,
+                            o.media_asset_revision,
+                          )
+                        }
                       >
                         {adopting ? "正在保存结果…" : adoptLabel}
                       </Button>

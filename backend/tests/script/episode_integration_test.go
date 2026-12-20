@@ -145,6 +145,14 @@ func TestScriptStructuresPGImmutableCandidatesConfirmAndMissingImpactFence(t *te
 	if err != nil || first.VersionNo != 1 || first.ReviewStatus != "candidate" {
 		t.Fatal("actual structure saved", first, err)
 	}
+	checkQuality := func(revision int64, candidates, confirmed int) {
+		t.Helper()
+		report, err := store.ParsingQuality(t.Context(), scriptActor(actor), pid)
+		if err != nil || report.VersionID == nil || *report.VersionID != saved.VersionID || report.Revision != revision || report.Candidates != candidates || report.Confirmed != confirmed || report.Scenes != 1 || report.UnboundSpeakers != 1 || report.UnassignedLines != 0 || report.Unprocessed != 0 {
+			t.Fatal("unexpected live parsing quality", report, err)
+		}
+	}
+	checkQuality(3, 1, 0)
 	confirm := save
 	confirm.Key = uuid.New()
 	confirm.ExpectedRevision = 3
@@ -155,6 +163,7 @@ func TestScriptStructuresPGImmutableCandidatesConfirmAndMissingImpactFence(t *te
 	if err != nil || confirmed.ReviewStatus != "confirmed" || confirmed.ScriptRevision != 4 {
 		t.Fatal("first manual confirmation", confirmed, err)
 	}
+	checkQuality(4, 0, 1)
 	save.Key = uuid.New()
 	save.ExpectedRevision = 4
 	save.ExpectedEpisodeRevision = 3
@@ -168,6 +177,7 @@ func TestScriptStructuresPGImmutableCandidatesConfirmAndMissingImpactFence(t *te
 	if err != nil || current.ConfirmedStructureID == nil || *current.ConfirmedStructureID != first.StructureID || *current.CurrentStructureID != second.StructureID {
 		t.Fatal("old confirmed facts overwritten", current, err)
 	}
+	checkQuality(5, 1, 0)
 	confirm.Key = uuid.New()
 	confirm.ExpectedRevision = 5
 	confirm.ExpectedEpisodeRevision = 4

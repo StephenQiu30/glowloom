@@ -33,6 +33,8 @@ import { BrandMark } from "@/components/brand/brand";
 import { useIsMobile } from "@/hooks/use-mobile";
 import styles from "./project-workspace.module.css";
 import { ContentState } from "@/components/layout/content-state";
+import { Input } from "@/components/ui/input";
+import { Field, FieldLabel } from "@/components/ui/field";
 import { canvasHref, requireProject } from "@/components/projects/project";
 import { useSpace } from "@/components/spaces/space-context";
 import { OptionSelect } from "@/components/ui/option-select";
@@ -66,6 +68,10 @@ import { ScriptEpisodeReader } from "./script-episode-reader";
 import { ProductionAssets, type ProductionAssetTab } from "./production-assets";
 import { VideoPanel } from "./video-panel";
 import {
+  draftText,
+  type SourceSegment,
+} from "@/components/conversations/conversation-state";
+import {
   persistStudioInput,
   restoreStudioInput,
   consumeStudioInput,
@@ -77,9 +83,12 @@ import type {
   ScriptExcerpt,
 } from "@/components/conversations/use-conversation";
 import { emptyPromptDraft } from "@/components/generation/prompt-document";
+import type { SheetIntent } from "./character-turnaround";
 import { findCanvasConversation } from "@/components/canvas/assistant/canvas-conversation";
 import { scriptResult } from "./script-result";
-import { createStudioDraft } from "./studio-draft";
+import { createStudioDraft, productReference } from "./studio-draft";
+import { CommerceVersion } from "./commerce-version";
+import { useBriefs } from "@/components/studios/product";
 import { useStudioReferenceCopy } from "./use-studio-reference-copy";
 
 const ConversationWorkspace = dynamic(
@@ -113,6 +122,7 @@ type Tab = (typeof stages)[number][0] | "create" | "video";
 export function DramaProject(props: {
   initialCanvasView?: boolean;
   initialBrief?: string;
+  initialProduct?: string;
   initialNode?: string;
   initialEpisode?: string;
   initialExcerpt?: ScriptExcerpt;
@@ -155,6 +165,7 @@ export function DramaProject(props: {
 type ProjectProps = {
   initialCanvasView?: boolean;
   initialBrief?: string;
+  initialProduct?: string;
   initialNode?: string;
   initialEpisode?: string;
   initialExcerpt?: ScriptExcerpt;
@@ -236,6 +247,7 @@ function RecoverProject(props: ProjectProps) {
 function ProjectWorkspace({
   recovered,
   initialBrief,
+  initialProduct,
   initialCanvasView,
   actorID,
   scopeID,
@@ -274,6 +286,18 @@ function ProjectWorkspace({
   >(undefined);
   const isMobile = useIsMobile();
   const [studioInput] = useState(recovered);
+  // An empty ID keeps the commerce draft blocked until a version is chosen.
+  const [product, setProduct] = useState(
+    initialProduct ??
+      (studioInput?.kind === "create" && studioInput.settings?.commerce
+        ? ""
+        : undefined),
+  );
+  const commerce = product !== undefined;
+  const briefs = useBriefs(owner, projectID, commerce);
+  const selectedProduct = briefs.error
+    ? undefined
+    : briefs.data?.find((b) => !b.unavailable && b.id === product);
   const briefID = useRef(initialBrief);
   const [chooseSkill, setChooseSkill] = useState(
     studioInput?.kind === "create" && !!studioInput.chooseSkill,
@@ -287,7 +311,7 @@ function ProjectWorkspace({
     url.searchParams.delete("transfer");
     window.history.replaceState(null, "", url);
   }
-  function tabURL(next: Tab) {
+  function tabURL(next: Tab, keepSession = true) {
     const query = new URLSearchParams({ tab: next });
     if (briefID.current) {
       query.set("brief", briefID.current);
@@ -297,7 +321,8 @@ function ProjectWorkspace({
       if (isProjectID(transfer)) query.set("transfer", transfer);
     }
     if (openedEpisode) query.set("episode", openedEpisode);
-    if (sessionID) query.set("session", sessionID);
+    if (keepSession && sessionID) query.set("session", sessionID);
+    if (keepSession && product) query.set("product", product);
     if (next === "assets" && assetView === "canvas")
       query.set("view", "canvas");
     if (next === "edit" && nodeID) query.set("node", nodeID);
@@ -338,12 +363,13 @@ function ProjectWorkspace({
   const [canvasBusy, setCanvasBusy] = useState(false);
   const [assetTab, setAssetTab] = useState<ProductionAssetTab>("character");
   const [openedEpisode, setOpenedEpisode] = useState(initialEpisode);
-  const [sessionID, setSessionID] = useState(
-    initialTab === "video" ? undefined : initialSession,
-  );
+  const [sessionID, setSessionID] = useState(initialSession);
+  const [segment, setSegment] = useState<SourceSegment>();
   const [linkedSession, setLinkedSession] = useState(initialSession);
   const [method, setMethod] = useState<string | RequiredSkillMatcher>();
   const [methodTitle, setMethodTitle] = useState<string>();
+  const [shotCount, setShotCount] = useState("3");
+  const [sheet, setSheet] = useState<SheetIntent>();
   const [episodeTask, setEpisodeTask] = useState<{
     episode_id: string;
     continuity: string;
@@ -426,12 +452,20 @@ function ProjectWorkspace({
       skill.delivery_kind === "canvas-cards" &&
       (!skill.entries?.length || skill.entries.includes("short-drama")),
   );
-  const shotCardSkill = cardSkills.find((skill) =>
-    skill.delivery_kinds?.includes("shot"),
+  const shotCardSkill = cardSkills.find(
+    (skill) =>
+      skill.delivery_kinds?.includes("shot") && skill.delivery_count === 3,
   );
+  const variableShots =
+    typeof method === "string" &&
+    cardSkills.some(
+      (skill) =>
+        skill.builtin_name === method && skill.delivery_shape === "shot-list",
+    );
   const shotCardMatcher: RequiredSkillMatcher = {
     entry: "short-drama",
     delivery_kind: "canvas-cards",
+    delivery_count: 3,
     delivery_kind_includes: "shot",
   };
 
@@ -552,6 +586,9 @@ function ProjectWorkspace({
     setCanvasSelection(undefined);
     setDraft(input);
     setNewConversation(true);
+    setSegment(undefined);
+    setProduct(undefined);
+    setShotCount("3");
     setMethod(target);
     setMethodTitle(
       label ??
@@ -560,10 +597,11 @@ function ProjectWorkspace({
           : shotCardSkill?.name),
     );
     setExcerpt(pin);
+    setSheet(undefined);
     setEpisodeTask(episode);
     setSessionID(undefined);
     setAssistantOpen(true);
-    window.history.replaceState(null, "", tabURL(tab));
+    window.history.replaceState(null, "", tabURL(tab, false));
   }
   const scriptDenied = accessDenied(script.error);
   const canvasMode =
@@ -579,9 +617,12 @@ function ProjectWorkspace({
     setNewConversation(!id);
     setSessionID(id);
     setLinkedSession(id);
+    setProduct(undefined);
     setConversationTitle(undefined);
     setMethod(undefined);
+    setSegment(undefined);
     setExcerpt(undefined);
+    setSheet(undefined);
     setEpisodeTask(undefined);
     setCanvasSelection(undefined);
     setChooseSkill(false);
@@ -592,6 +633,7 @@ function ProjectWorkspace({
         : emptyPromptDraft(),
     );
     const url = new URL(window.location.href);
+    url.searchParams.delete("product");
     if (id) url.searchParams.set("session", id);
     else url.searchParams.delete("session");
     window.history.replaceState(null, "", url);
@@ -815,6 +857,34 @@ function ProjectWorkspace({
           )}
           {referenceState ?? (
             <>
+              {commerce && (
+                <CommerceVersion
+                  owner={owner}
+                  pid={projectID}
+                  chosen={product}
+                  current={selectedProduct}
+                  suggestedImage={productReference(
+                    studioInput,
+                    referenceCopy.assets,
+                    projectID,
+                  )}
+                  disabled={!canWrite || locked}
+                  onChoose={(id) => {
+                    if (id === product) return;
+                    setNewConversation(true);
+                    setLinkedSession(undefined);
+                    setSessionID(undefined);
+                    setConversationTitle(undefined);
+                    setChooseSkill(false);
+                    setProduct(id);
+                    const url = new URL(window.location.href);
+                    url.searchParams.delete("session");
+                    if (id) url.searchParams.set("product", id);
+                    else url.searchParams.delete("product");
+                    window.history.replaceState(null, "", url);
+                  }}
+                />
+              )}
               {method && (
                 <p role="status" className="mb-2 text-sm">
                   {episodeTask
@@ -826,12 +896,72 @@ function ProjectWorkspace({
                         : (shotCardSkill?.name ?? "画布交付"))}{" "}
                 </p>
               )}
+              {variableShots && excerpt && (
+                <Field orientation="horizontal" className="mb-2">
+                  <FieldLabel htmlFor={assistantID + "-count"}>
+                    分镜数量
+                  </FieldLabel>
+                  <Input
+                    id={assistantID + "-count"}
+                    type="number"
+                    className="w-24"
+                    min={1}
+                    max={100}
+                    step={1}
+                    disabled={agentLocked}
+                    value={shotCount}
+                    onChange={(e) => setShotCount(e.target.value)}
+                  />
+                </Field>
+              )}
+              {segment && (
+                <div className="mb-2 flex min-w-0 items-center gap-2 text-sm">
+                  <span className="truncate">
+                    第 {segment.episode} 集 · {segment.start_ms / 1000}–
+                    {segment.end_ms / 1000} 秒
+                  </span>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    disabled={agentLocked}
+                    onClick={() => {
+                      setMethod(undefined);
+                      setSegment(undefined);
+                      setDraft(emptyPromptDraft());
+                    }}
+                  >
+                    清空片段草稿
+                  </Button>
+                </div>
+              )}
+              {sheet && (
+                <div className="mb-2 flex min-w-0 items-center gap-2 text-sm">
+                  <span className="truncate">{sheet.label} · 三视图</span>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={agentLocked}
+                    onClick={() => setSheet(undefined)}
+                  >
+                    移除目标
+                  </Button>
+                </div>
+              )}
               <ConversationWorkspace
+                characterSheet={sheet?.target}
                 ref={assistantConversation}
-                initialSkillsOpen={chooseSkill && !sessionID && !method}
-                requiredPackage={method}
+                initialSkillsOpen={
+                  !commerce && chooseSkill && !sessionID && !method
+                }
+                requiredPackage={commerce ? "product-script" : method}
+                creativeBriefID={selectedProduct?.id}
                 studioContext={
-                  openedEpisode ? { episode_id: openedEpisode } : {}
+                  segment
+                    ? { source_segment: segment }
+                    : openedEpisode
+                      ? { episode_id: openedEpisode }
+                      : {}
                 }
                 onEpisodeProgress={refreshEpisodeProgress}
                 onOpenEpisode={(id) => {
@@ -843,6 +973,9 @@ function ProjectWorkspace({
                 }}
                 scriptEpisode={episodeTask}
                 scriptExcerpt={excerpt}
+                cardCount={
+                  variableShots && excerpt ? Number(shotCount) : undefined
+                }
                 panel
                 compactEntry
                 onSessionTitleChange={setConversationTitle}
@@ -888,6 +1021,7 @@ function ProjectWorkspace({
                 writable={canWrite}
                 enabled={
                   canWrite &&
+                  (!commerce || !!selectedProduct) &&
                   !existingSession.isLoading &&
                   !existingSession.error
                 }
@@ -896,6 +1030,11 @@ function ProjectWorkspace({
                 onChooseProject={noProjectChange}
                 onLock={setAgentLocked}
                 onAccepted={(id) => {
+                  if (segment) {
+                    setSegment(undefined);
+                    setMethod(undefined);
+                  }
+                  setSheet(undefined);
                   setChooseSkill(false);
                   if (studioInput?.kind === "create") consume();
                   setSessionID(id);
@@ -980,6 +1119,20 @@ function ProjectWorkspace({
                 : undefined
             }
             onOpenProjectAgent={(selection) => {
+              if (selection) {
+                setSheet(undefined);
+                setEpisodeTask(undefined);
+                setExcerpt(undefined);
+                setMethodTitle(undefined);
+                if (commerce) {
+                  const url = new URL(window.location.href);
+                  url.searchParams.delete("product");
+                  window.history.replaceState(null, "", url);
+                }
+                setProduct(undefined);
+                setSegment(undefined);
+                setMethod(undefined);
+              }
               setCanvasSelection(selection);
               setAssistantOpen(true);
               requestAnimationFrame(() =>
@@ -1168,8 +1321,11 @@ function ProjectWorkspace({
               selectedEpisode={openedEpisode}
               onOpenSession={(id) => {
                 setLinkedSession(id);
+                setProduct(undefined);
                 setSessionID(id);
                 setMethod(undefined);
+                setSegment(undefined);
+                setSheet(undefined);
                 setEpisodeTask(undefined);
                 setExcerpt(undefined);
                 setChooseSkill(false);
@@ -1265,7 +1421,32 @@ function ProjectWorkspace({
             else url.searchParams.delete("node");
             window.history.replaceState(null, "", url);
           }}
-          onGenerate={(prompt) => {
+          onGenerate={(prompt, intent) => {
+            setProduct(undefined);
+            if (intent) {
+              const input = structuredClone(draft);
+              input.document.content = [
+                ...input.document.content.filter((p) => p.content?.length),
+                {
+                  type: "paragraph",
+                  content: [{ type: "text", text: prompt }],
+                },
+              ];
+              setDraft(input);
+              setCanvasSelection(undefined);
+              setNewConversation(true);
+              setSessionID(undefined);
+              setLinkedSession(undefined);
+              setMethod(undefined);
+              setSegment(undefined);
+              setEpisodeTask(undefined);
+              setExcerpt(undefined);
+              setChooseSkill(false);
+              setSheet(intent);
+              setAssistantOpen(true);
+              window.history.replaceState(null, "", tabURL(tab, false));
+              return;
+            }
             setDraft((current) => ({
               ...current,
               document: {
@@ -1280,6 +1461,8 @@ function ProjectWorkspace({
               },
             }));
             setMethod(undefined);
+            setSegment(undefined);
+            setSheet(undefined);
             setEpisodeTask(undefined);
             setExcerpt(undefined);
             setChooseSkill(false);
@@ -1290,7 +1473,7 @@ function ProjectWorkspace({
           onTabChange={setAssetTab}
           projectID={projectID}
           owner={owner}
-          writable={canWrite}
+          writable={canWrite && !agentLocked}
           onLock={setAssetsLocked}
         />
       </div>
@@ -1315,6 +1498,22 @@ function ProjectWorkspace({
             styleAssets={referenceCopy.assets?.filter(
               (asset) => asset.kind === "image",
             )}
+            assistantHasDraft={
+              !!draftText(draft).trim() ||
+              draft.references.length > 0 ||
+              !!method ||
+              !!sheet
+            }
+            agentBusy={locked}
+            onSegment={({ segment: target, draft: next }) => {
+              if (locked || !canWrite) return;
+              switchConversation();
+              setMethod("video-segment-review");
+              setMethodTitle("原片分段核对");
+              setSegment(target);
+              setDraft(next);
+              setAssistantOpen(true);
+            }}
             onProgress={recordVideo}
             onConsumed={() => {
               consume();

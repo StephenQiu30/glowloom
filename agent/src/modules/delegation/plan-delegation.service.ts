@@ -16,6 +16,11 @@ import type {
   ReviewAgentClient,
   ReviewCheckpoint,
 } from './review-agent.client.js';
+import {
+  ReviewPaused,
+  type ReviewReply,
+  type ReviewWait,
+} from './review-state.helper.js';
 import {executeRemoteReview} from './remote-review.service.js';
 
 export interface PlanDelegationOptions {
@@ -42,6 +47,8 @@ export interface PlanDelegationOptions {
   ) => OperationJournal;
   remote?: {
     client: Pick<ReviewAgentClient, 'run'>;
+    loadReply?: (id: string) => Promise<ReviewReply>;
+    pause?: (wait: ReviewWait) => Promise<never>;
     checkpoint: (
       planId: string,
       version: number,
@@ -76,6 +83,7 @@ export function createPlanDelegation(options: PlanDelegationOptions) {
         throw new Error('plan_step_remote_review_unavailable');
       return executeRemoteReview({
         client: remote.client,
+        ...(remote.loadReply ? {loadReply: remote.loadReply} : {}),
         identity,
         stepId,
         delegationId,
@@ -87,6 +95,10 @@ export function createPlanDelegation(options: PlanDelegationOptions) {
         reserveTool: remote.reserveTool,
         checkpoint: next => remote.checkpoint(planId, version, stepId, next),
         recordDelegation,
+      }).catch((error: unknown) => {
+        if (error instanceof ReviewPaused && remote.pause)
+          return remote.pause(error.wait);
+        throw error;
       });
     }
 

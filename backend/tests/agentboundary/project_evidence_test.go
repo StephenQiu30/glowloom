@@ -78,7 +78,7 @@ func TestProjectEvidenceReview(t *testing.T) {
 			} else {
 				reply["output"] = `{"findings":[{"judgment":"contradicted","statement":"两集中行李箱扣子的颜色不同。","citations":["E1","E2"]}]}`
 			}
-		case 5:
+		case 5, 6, 7:
 			var selected bool
 			for _, m := range input.Messages {
 				if m.Role == "user" && strings.Contains(string(m.Content), refs[0].Version) && strings.Contains(string(m.Content), refs[0].Excerpt) {
@@ -130,10 +130,14 @@ func TestProjectEvidenceReview(t *testing.T) {
 		}
 	}
 	require.Len(t, digest, 64)
-	run := func(manifest map[string]any, want string) (string, runtimeclient.RunSnapshot) {
+	run := func(manifest map[string]any, want string, home ...bool) (string, runtimeclient.RunSnapshot) {
 		t.Helper()
 		var session runtimeclient.SessionView
-		decode(t, requestJSON(t, client, http.MethodPost, base+"/sessions", map[string]any{"request_id": uuid.NewString(), "title": "项目审稿", "canvas_id": canvas}, nil, 201), &session)
+		params := map[string]any{"request_id": uuid.NewString(), "title": "项目审稿"}
+		if len(home) == 0 || !home[0] {
+			params["canvas_id"] = canvas
+		}
+		decode(t, requestJSON(t, client, http.MethodPost, base+"/sessions", params, nil, 201), &session)
 		url := base + "/sessions/" + session.Id + "/runs"
 		manifest["model_key"] = "boundary-fixture"
 		var accepted runtimeclient.AcceptedRun
@@ -154,8 +158,34 @@ func TestProjectEvidenceReview(t *testing.T) {
 	require.Len(t, links, 2)
 	require.Equal(t, refs[0].Version, links[0]["version"])
 	require.NotContains(t, links[0], "excerpt")
-	_, pinned := run(map[string]any{"project_evidence": refs[0].Reference}, "completed")
-	require.Contains(t, fmt.Sprint(pinned.MessagesPage), "原文已核实")
+	for _, entry := range []string{"chat", "canvas", "short-drama"} {
+		t.Run(entry, func(t *testing.T) {
+			manifest := map[string]any{"project_evidence": refs[0].Reference}
+			if entry == "short-drama" {
+				manifest["studio_context"] = map[string]any{}
+			}
+			before := calls.Load()
+			path, pinned := run(manifest, "completed", entry == "chat")
+			require.Equal(t, before+1, calls.Load())
+			require.Contains(t, fmt.Sprint(pinned.MessagesPage), "原文已核实")
+			restored := readSnapshot(t, client, path)
+			var completed int
+			for _, event := range restored.Events {
+				require.NotEqual(t, "delegation.started", event.EventType)
+				if event.EventType == "run.completed" {
+					completed++
+					require.Contains(t, fmt.Sprint(event.Payload["project_evidence"]), refs[0].Version)
+					observed := event.Payload["input_observation"].(map[string]any)
+					require.Equal(t, true, observed["project"])
+					require.NotContains(t, fmt.Sprint(observed), refs[0].Excerpt)
+				}
+			}
+			require.Equal(t, 1, completed)
+			var names []string
+			require.NoError(t, env.db.Raw("SELECT name FROM agent_business.call_receipt WHERE root_run_id=? AND kind='tool'", pinned.RootRunId).Scan(&names).Error)
+			require.Equal(t, []string{"read_project_evidence"}, names)
+		})
+	}
 	require.NoError(t, env.db.Exec("UPDATE canvas.node SET content_version=content_version+1,title='换版' WHERE id=?", refs[0].ID).Error)
 	hidden := readSnapshot(t, client, url)
 	require.NotNil(t, hidden.HistoryIncomplete)
@@ -164,5 +194,5 @@ func TestProjectEvidenceReview(t *testing.T) {
 	require.Empty(t, hidden.Events)
 	_, failed := run(map[string]any{"project_evidence": refs[0].Reference}, "failed")
 	require.Contains(t, fmt.Sprint(failed.State.Failure), "domain_dependency_unavailable")
-	require.EqualValues(t, 5, calls.Load())
+	require.EqualValues(t, 7, calls.Load())
 }

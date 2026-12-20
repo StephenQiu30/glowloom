@@ -6,7 +6,7 @@ import {
 } from './infrastructure/prisma/prisma.module.js';
 import {ContextModule} from './modules/context/context.module.js';
 import {DeliveryModule} from './modules/delivery/delivery.module.js';
-import {EvalModule} from './modules/evals/eval.module.js';
+import type {PromptRegistry} from './infrastructure/observability/prompt-registry.service.js';
 import {GatewayModule} from './modules/gateway/gateway.module.js';
 import {GovernanceModule} from './modules/governance/governance.module.js';
 import {HitlModule} from './modules/hitl/hitl.module.js';
@@ -25,6 +25,7 @@ import {
 
 export interface AppModuleOptions extends TransportModuleOptions {
   skills?: SkillModuleOptions;
+  prompts?: PromptRegistry;
   prisma?: PrismaModuleOptions;
 }
 
@@ -44,8 +45,10 @@ export class AppModule {
         ToolCallingModule,
         McpModule,
         HitlModule,
-        EvalModule,
-        GovernanceModule.register({serviceToken: options.serviceToken}),
+        GovernanceModule.register({
+          serviceToken: options.serviceToken,
+          ...(options.prompts ? {prompts: options.prompts} : {}),
+        }),
         gatewayModule,
         ...(options.skills ? [SkillModule.register(options.skills)] : []),
         TransportModule.register({

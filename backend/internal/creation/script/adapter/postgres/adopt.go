@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"time"
 
 	"gorm.io/gorm"
@@ -91,17 +92,35 @@ func (s *SourceStore) Adopt(ctx context.Context, actor application.Actor, input 
 				return err
 			}
 			affected := make([]application.AffectedEpisode, 0)
+			retained := episodeIDs(episodes)
 			for _, e := range old {
+				if slices.Contains(retained, e.ID) {
+					continue
+				}
+				if s.impact != nil {
+					active, impactErr := s.impact(ctx, tx, e.ID)
+					if impactErr != nil {
+						return errors.Join(application.ErrContextUnavailable, impactErr)
+					}
+					if active && !input.AckInvalidate {
+						return application.ErrConfirmationRequired
+					}
+				}
 				if e.ConfirmedStructureID != nil {
 					affected = append(affected, application.AffectedEpisode{EpisodeID: e.ID, ConfirmedStructureID: *e.ConfirmedStructureID, Reason: "adopted_version_changed"})
 				}
 			}
-			if len(affected) > 0 {
+			if len(affected) > 0 && (!input.AckInvalidate || s.impact == nil) {
 				return &application.ImpactError{Affected: affected, NeedsAck: !input.AckInvalidate}
 			}
-			return application.ErrContextUnavailable
+			if s.impact == nil {
+				return application.ErrContextUnavailable
+			}
+			if !input.AckInvalidate {
+				return application.ErrConfirmationRequired
+			}
 		}
-		result.Duplicate = state.AdoptedVersionID != nil
+		result.Duplicate = state.AdoptedVersionID != nil && *state.AdoptedVersionID == input.VersionID
 		if !result.Duplicate {
 			if err := exactlyOne(tx.Model(&scriptProjectStateRow{}).Where("org_id = ? AND project_id = ? AND revision = ?", actor.OrgID, input.ProjectID, state.Revision).Updates(map[string]any{"adopted_version_id": input.VersionID, "revision": state.Revision + 1, "updated_at": now})); err != nil {
 				return err

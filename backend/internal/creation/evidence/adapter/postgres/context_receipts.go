@@ -19,11 +19,14 @@ func RunContextCurrent(db *gorm.DB, actor, org, scope, project, session, run uui
           AND a.created_at <= coalesce((SELECT created_at FROM agent_business.run_authorization WHERE root_run_id=? AND session_id=a.session_id),'infinity'::timestamptz)
           AND c.kind='tool' AND c.status='completed' AND c.name IN ?
           AND (jsonb_typeof(c.result->'items') IS DISTINCT FROM 'array'
+            OR (jsonb_exists(c.result,'occurrence_revision') AND NOT EXISTS (
+              SELECT 1 FROM script.occurrence_revision rev WHERE rev.project_id=?
+                AND rev.signature=c.result->>'occurrence_revision'))
             OR EXISTS (
               SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(c.result->'items')='array' THEN c.result->'items' ELSE '[]'::jsonb END) item
               WHERE NOT EXISTS (SELECT 1 FROM workspace.current_project_evidence e
                 WHERE e.project_id=? AND e.kind=item->>'kind' AND e.id::text=item->>'id'
                 AND e.part::text=item->>'part' AND e.version=item->>'version'))))`,
-		session, actor.String(), org.String(), scope.String(), project.String(), run, []string{evidence.ReadTool, evidence.SearchTool}, project).Row().Scan(&current)
+		session, actor.String(), org.String(), scope.String(), project.String(), run, []string{evidence.ReadTool, evidence.SearchTool}, project, project).Row().Scan(&current)
 	return current, err
 }

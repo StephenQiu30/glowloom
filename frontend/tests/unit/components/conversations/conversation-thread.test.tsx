@@ -24,8 +24,14 @@ jest.doMock("@/components/conversations/conversation-result", () => ({
 const getOperation = mockFn();
 jest.doMock("@/api/operations", () => ({ getOperation }));
 jest.doMock("@/components/media/project-media", () => ({
-  ProjectMediaPreview: ({ id }: { id: string }) => (
-    <div data-testid="selected-shot" data-asset={id}>
+  ProjectMediaPreview: ({
+    id,
+    revision,
+  }: {
+    id: string;
+    revision?: number;
+  }) => (
+    <div data-testid="selected-shot" data-asset={id} data-revision={revision}>
       已选视频
     </div>
   ),
@@ -37,6 +43,7 @@ const { ConversationThread } =
 const defaultResizeObserver = globalThis.ResizeObserver;
 afterEach(() => {
   cleanup();
+  getOperation.mockReset();
   stubGlobal("ResizeObserver", defaultResizeObserver);
 });
 const source = {
@@ -289,7 +296,43 @@ it("核对原报价后才能批准，显示已选择的真实首帧和时长", a
   fireEvent.click(confirm);
   expect(c.command).toHaveBeenCalledWith("approve");
 });
+it("按清单中的角色和各自修订预览两端，保留首尾帧顺序", async () => {
+  const c = withQuote(),
+    quote = originalQuote();
+  getOperation.mockResolvedValueOnce({
+    ...quote,
+    inputs: [
+      quote.inputs[0],
+      { ...quote.inputs[1], media_asset_revision: 3 },
+      {
+        role: "last_frame",
+        sequence: 2,
+        media_asset_id: quoteID,
+        media_asset_revision: 7,
+      },
+    ],
+  });
+  render(<ConversationThread conversation={c} projectID="project" writable />);
+  expect(await screen.findByText("尾帧")).toBeTruthy();
+  expect(
+    screen
+      .getAllByTestId("selected-shot")
+      .map((e) => [e.dataset.asset, e.dataset.revision]),
+  ).toEqual([
+    [selectedImage, "3"],
+    [quoteID, "7"],
+  ]);
+});
 it.each([
+  {
+    inputs: [
+      {
+        role: "first_frame",
+        media_asset_id: selectedImage,
+        media_asset_revision: 0,
+      },
+    ],
+  },
   { quote_micros: 200000 },
   { id: selectedImage },
   { status: "completed" },
@@ -374,6 +417,48 @@ function batchController(proposal = batchProposal()) {
   };
   return c;
 }
+it("批量任务逐项核对原参考，缺尾项时不能批准", async () => {
+  const proposal = batchProposal();
+  const ids = [quoteID, "4b92f3fb-6b17-4a6e-9999-128213629e0b"];
+  for (const [i, row] of proposal.candidate.items.entries()) {
+    row.operation_id = ids[i]!;
+    row.mode = "image2video";
+  }
+  const c = batchController(proposal);
+  getOperation.mockResolvedValueOnce(originalQuote()).mockResolvedValueOnce({
+    ...originalQuote(),
+    id: ids[1],
+    quote_micros: 230001,
+    inputs: [],
+  });
+  render(<ConversationThread conversation={c} projectID="project" writable />);
+  const confirm = screen.getByRole("button", { name: "确认全部 2 项" });
+  expect(confirm.hasAttribute("disabled")).toBe(true);
+  expect(await screen.findByText("首帧")).toBeTruthy();
+  expect(await screen.findByText(/报价已失效/)).toBeTruthy();
+  expect(getOperation).toHaveBeenCalledTimes(2);
+  fireEvent.click(confirm);
+  expect(c.command).not.toHaveBeenCalled();
+});
+it("按清单中最早到期的一项禁用整批确认，同时保留驳回", () => {
+  const proposal = batchProposal();
+  Object.assign(proposal.candidate.items[0]!, {
+    expires_at: "2099-01-01T00:00:00Z",
+  });
+  Object.assign(proposal.candidate.items[1]!, {
+    expires_at: "2019-01-01T00:00:00Z",
+  });
+  const c = batchController(proposal);
+  render(<ConversationThread conversation={c} projectID="project" writable />);
+  expect(screen.getByText(/清单中有报价已失效/)).toBeTruthy();
+  expect(
+    screen
+      .getByRole("button", { name: "确认全部 2 项" })
+      .hasAttribute("disabled"),
+  ).toBe(true);
+  fireEvent.click(screen.getByRole("button", { name: "驳回方案" }));
+  expect(c.command).toHaveBeenCalledWith("reject");
+});
 it("lists the frozen prompts, models, and exact prices in quote order before one batch approval", () => {
   const c = batchController();
   render(<ConversationThread conversation={c} projectID="project" writable />);
@@ -822,4 +907,65 @@ it("displays automatic canvas sync summary from persisted run.completed and open
     createdNodeIds: ["00000000-0000-4000-8000-000000000101"],
     createdCount: 4,
   });
+});
+
+it("binds each frozen shot title to its price and disables approval for a duplicated or mixed target", () => {
+  const proposal = batchProposal();
+  const items = proposal.candidate.items;
+  for (const [i, row] of items.entries())
+    Object.assign(row, {
+      mode: "text2video",
+      canvas_id: "canvas",
+      node_id: "card-" + i,
+      draft_shot_id: "shot-" + i,
+      draft_shot_title: i ? "分镜 · 5 号站台" : "分镜 · 2 号站台",
+    });
+  const { rerender } = render(
+    <ConversationThread
+      conversation={batchController(proposal)}
+      projectID="project"
+      writable
+    />,
+  );
+  const rows = within(
+    screen.getByRole("list", { name: "待确认的生成任务" }),
+  ).getAllByRole("listitem");
+  expect(rows[0]?.textContent).toContain("分镜 · 2 号站台");
+  expect(rows[1]?.textContent).toContain("分镜 · 5 号站台");
+  for (const patch of [
+    { node_id: "card-0" },
+    { draft_shot_id: "shot-0" },
+    { draft_shot_title: "" },
+    { canvas_revision: 3 },
+    { canvas_id: "another" },
+  ]) {
+    const changed = structuredClone(proposal);
+    Object.assign(changed.candidate.items[1]!, patch);
+    rerender(
+      <ConversationThread
+        conversation={batchController(changed)}
+        projectID="project"
+        writable
+      />,
+    );
+    expect(screen.getByText(/生成清单或报价不完整/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "确认全部 2 项" })).toBeNull();
+  }
+});
+
+it("shows a known rolled-back approval without suggesting blind replay", () => {
+  const c = controller();
+  const old = c.runMap.old!.snapshot;
+  c.runMap.old!.snapshot = {
+    ...old,
+    state: {
+      ...old.state,
+      status: "failed",
+      failure: { code: "operation_not_admitted" },
+    },
+  };
+  render(<ConversationThread conversation={c} projectID="project" writable />);
+  expect(screen.getByText(/本次清单未派单、未扣费/)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "重新生成" })).toBeNull();
+  expect(screen.queryByText("原任务提交结果待核对")).toBeNull();
 });

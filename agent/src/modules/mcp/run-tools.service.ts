@@ -1,11 +1,14 @@
+import {bindSegmentReview} from './video-segment.helper.js';
 import {isBillableTool} from '../tool-calling/billable-tool.policy.js';
 import type {Logger} from 'pino';
+import {referenceRevisionChoice} from '../tool-calling/reference-revision.policy.js';
 import {AgentError} from '../../common/errors/agent.errors.js';
 import {
   allowedInTurn,
   permitsCanvasWrite,
   permitsTurnInput,
   requestsMedia,
+  singleImageLimit,
   turnLimit,
 } from '../tool-calling/media-turn.policy.js';
 import type {IntentClassification} from '../../common/intent.types.js';
@@ -19,7 +22,14 @@ import {
   proposalToolInputs,
   type ApprovalTarget,
 } from '../../infrastructure/go-business/approval.client.js';
-import type {OperationJournal} from '../../infrastructure/go-business/operation-receipt.client.js';
+import {
+  restoreScene,
+  type FrozenSceneSource,
+} from '../tool-calling/canvas-receipt.helper.js';
+import type {
+  OperationCheckpoint,
+  OperationJournal,
+} from '../../infrastructure/go-business/operation-receipt.client.js';
 import type {AgentRunTracer} from '../../infrastructure/observability/prompt-registry.service.js';
 import {RunEvidence} from '../context/run-evidence.store.js';
 import {
@@ -38,6 +48,7 @@ import {
 import {
   reserveToolStep,
   wrapMcpToolsetWithHarness,
+  canvasReadData,
   type CanvasBridgeOptions,
 } from '../tool-calling/canvas-tool-harness.adapter.js';
 import {
@@ -54,12 +65,15 @@ import type {
 import type {McpServiceRegistry} from './mcp-registry.loader.js';
 
 import {
+  matchesPinnedSource,
   bindImageReference,
+  bindSingleImage,
   resultReferenceTool,
   selectImage,
 } from './result-reference.helper.js';
 
 interface RunToolOptions {
+  frozenScene?: FrozenSceneSource;
   identity: RunIdentityHeaders & {runId: string};
   config: BusinessMcpConfig;
   manager: Pick<McpSessionManagerService, 'openGoSession'>;
@@ -74,9 +88,16 @@ interface RunToolOptions {
   preferenceTools?: Record<string, unknown>;
   explicitlySelected: boolean;
   hasCanvasReferences: boolean;
+  shotProduction?: boolean;
+  characterSheet?: boolean;
+  characterBatch?: boolean;
+  mediaPreferences?: unknown;
+  canReviewImage?: boolean;
+  clarification?: string;
   goal?: string;
   input?: Record<string, unknown> | undefined;
   workflow?: boolean;
+  authoredFlow?: 'text' | 'canvas-scene' | 'canvas-cards';
   reauthorizeSkills?: (packages: readonly PinnedSkill[]) => Promise<void>;
   reauthorize: (domain: DomainSnapshot) => Promise<DomainSnapshot['contract']>;
   reserve: () => Promise<BudgetReservation>;
@@ -236,15 +257,73 @@ export async function openRunTools(options: RunToolOptions) {
     hasCanvasReferences,
   } = options;
   const {runId, projectId} = mcpIdentity;
-  const originalLimit = turnLimit(options.goal ?? '');
+  const segment = domain?.studioContext?.source_segment;
+  const originalLimit = options.clarification
+    ? turnLimit(options.clarification) === 'pause'
+      ? 'pause'
+      : 'draft'
+    : turnLimit(options.goal ?? '');
   const selection =
-    !hasCanvasReferences && !domain
+    !hasCanvasReferences &&
+    !options.shotProduction &&
+    !options.characterSheet &&
+    !domain &&
+    !options.authoredFlow
       ? selectImage(options.goal ?? '', options.input, originalLimit)
       : undefined;
-  const limit = selection ? 'media-only' : originalLimit;
+  const single =
+    !originalLimit || originalLimit === 'media-only'
+      ? singleImageLimit(options.goal ?? '', options.mediaPreferences)
+      : undefined;
+  const revisionChoice =
+    hasCanvasReferences &&
+    !domain &&
+    !options.workflow &&
+    !options.shotProduction &&
+    !options.characterSheet &&
+    (!originalLimit || originalLimit === 'draft') &&
+    !single &&
+    !requestsMedia(options.goal ?? '')
+      ? referenceRevisionChoice(options.goal ?? '')
+      : undefined;
+  const limit =
+    segment && originalLimit !== 'pause'
+      ? 'draft'
+      : revisionChoice
+        ? 'draft'
+        : single &&
+            (single.conflict ||
+              (single.followFrame && !hasCanvasReferences) ||
+              options.shotProduction ||
+              options.characterBatch)
+          ? 'draft'
+          : typeof selection === 'object' && selection.capability === 'review'
+            ? 'draft'
+            : single ||
+                selection ||
+                ((options.shotProduction || options.characterSheet) &&
+                  !originalLimit)
+              ? 'media-only'
+              : originalLimit;
+  // Keep the selection reader private to the host. The creator's order can
+  // only go through the one batch proposal, even in a nested plan step.
+  const characterTools = new Set([
+    'catalog_models',
+    'operation_task',
+    'operation_quote',
+    'operation_propose',
+  ]);
+  const shotTools = new Set([
+    'catalog_models',
+    'operation_task',
+    'operation_batch_quote',
+    'operation_batch_propose',
+  ]);
   const canWriteCanvas = permitsCanvasWrite(limit);
   const cardOutput =
-    canWriteCanvas && domain?.contract.output.type === 'canvas-cards';
+    canWriteCanvas &&
+    (options.authoredFlow === 'canvas-cards' ||
+      domain?.contract.output.type === 'canvas-cards');
   const selectionRequired = domain?.contract.scope === 'canvas-selection';
   let failedDomainTool: DomainError | undefined;
   const externalClients: MCPClient[] = [];
@@ -310,10 +389,30 @@ export async function openRunTools(options: RunToolOptions) {
           )
         : {}),
     };
-    function withinTurn(tools: Record<string, unknown>, includeReader = false) {
+    function withinTurn(
+      tools: Record<string, unknown>,
+      includeReader = false,
+      host = false,
+    ) {
       return Object.fromEntries(
         Object.entries(tools).filter(
           ([name, tool]) =>
+            !['skill_load_bundle', 'media_image_inspect'].includes(
+              name.replace(/^glowloom_/, ''),
+            ) &&
+            (!single ||
+              (!/^(?:glowloom_)?operation_batch_/u.test(name) &&
+                (!host ||
+                  !/^(?:glowloom_)?operation_(?:quote|propose)$/u.test(
+                    name,
+                  )))) &&
+            (!options.characterSheet ||
+              (options.characterBatch ? shotTools : characterTools).has(
+                name.replace(/^glowloom_/, ''),
+              )) &&
+            (!options.shotProduction ||
+              shotTools.has(name.replace(/^glowloom_/, '')) ||
+              (host && /^(?:glowloom_)?canvas_selection_read$/.test(name))) &&
             (includeReader ||
               name.replace(/^glowloom_/, '') !==
                 'operation_result_reference') &&
@@ -322,8 +421,8 @@ export async function openRunTools(options: RunToolOptions) {
       );
     }
     // Host-only delivery paths consume this restricted set too, never raw discovery.
-    const discoveredTools = withinTurn(inventory);
-    const internalTools = withinTurn(advertisedTools);
+    const discoveredTools = withinTurn(inventory, false, !!single);
+    const internalTools = withinTurn(advertisedTools, false, true);
     if (
       cardOutput &&
       !Object.keys(discoveredTools).some(
@@ -344,7 +443,18 @@ export async function openRunTools(options: RunToolOptions) {
     const harnessOptions: CanvasBridgeOptions = {
       // The model may call the tool directly without activating a Skill.
       verifyScene: true,
+      ...(options.frozenScene ? {frozenScene: options.frozenScene} : {}),
       checkInput(name, input) {
+        if (
+          name === 'media_reference_inspect' &&
+          !selection &&
+          !matchesPinnedSource(options.input?.media_pins, input)
+        ) {
+          throw new DomainError(
+            'domain_access_revoked',
+            '请先选择本轮可读取的素材版本。',
+          );
+        }
         if (!permitsTurnInput(limit, name, input))
           throw new DomainError(
             'domain_access_revoked',
@@ -488,16 +598,29 @@ export async function openRunTools(options: RunToolOptions) {
           {[resultReferenceTool]: reader},
           {role: 'producer'},
         );
-    const imageReference = selection
-      ? await bindImageReference(
-          selection,
-          mayRead ? rawTools[resultReferenceTool] : undefined,
-          baseTools,
-          runId,
-          signal,
-        )
-      : undefined;
-    const exposed = imageReference?.tools ?? baseTools;
+    const imageReference =
+      segment && limit !== 'pause'
+        ? bindSegmentReview(
+            segment,
+            options.input?.media_pins,
+            baseTools.glowloom_media_reference_inspect,
+            runId,
+            signal,
+          )
+        : selection
+          ? await bindImageReference(
+              selection,
+              mayRead ? rawTools[resultReferenceTool] : undefined,
+              baseTools,
+              runId,
+              signal,
+              options.canReviewImage === true,
+            )
+          : undefined;
+    const effectiveTools = imageReference?.tools ?? baseTools;
+    const exposed = single
+      ? bindSingleImage(effectiveTools, single)
+      : effectiveTools;
     // A method with no declaration can use the host's matching capabilities.
     // Explicit restrictions intersect. A missing legacy declaration stays empty.
     const forMethod = (
@@ -521,7 +644,9 @@ export async function openRunTools(options: RunToolOptions) {
         ),
       );
     };
-    const selectedMethods = explicitlySelected && !domain;
+    // A graph scopes tools independently at each node via PlanCapabilities.
+    const selectedMethods =
+      explicitlySelected && !domain && !options.authoredFlow;
     const sharedRead =
       selectedMethods &&
       packages.some(skill => pinnedToolScope(skill)?.tools.length);
@@ -533,6 +658,26 @@ export async function openRunTools(options: RunToolOptions) {
           )
         : {}
       : {...exposed};
+    // Imported methods cannot opt themselves into a tool by naming it. A
+    // missing declaration dependency fails before planning or a model call.
+    if (selectedMethods) {
+      const visible = new Set(
+        Object.keys(modelTools).flatMap(name => [
+          name,
+          name.replace(/^glowloom_/, ''),
+        ]),
+      );
+      if (
+        packages.some(
+          pkg =>
+            pkg.imported && pkg.allowedTools.some(name => !visible.has(name)),
+        )
+      )
+        throw new DomainError(
+          'domain_dependency_unavailable',
+          '所选方法声明的工具未获本轮授权。',
+        );
+    }
     if (!domain && !limit && !explicitlySelected && options.preferenceTools)
       Object.assign(modelTools, options.preferenceTools);
     const hasCanvasMcpTools = Object.keys(modelTools).some(name => {
@@ -571,7 +716,11 @@ export async function openRunTools(options: RunToolOptions) {
           )
         : modelTools;
       const prunedToolset =
-        intentClassification && !mediaRead
+        intentClassification &&
+        !mediaRead &&
+        !options.shotProduction &&
+        !single &&
+        !options.characterSheet
           ? options.supervisor.pruneToolsForIntent(
               turnTools,
               intentClassification,
@@ -601,7 +750,9 @@ export async function openRunTools(options: RunToolOptions) {
       discoveredTools,
       modelTools,
       mediaRead,
+      single,
       imageReference,
+      revisionChoice,
       limit,
       missing,
       evidence,
@@ -611,6 +762,44 @@ export async function openRunTools(options: RunToolOptions) {
       availableNames: Object.keys(modelTools),
       get failure() {
         return failedDomainTool;
+      },
+      async restoreScene(
+        operation: OperationCheckpoint & {receiptId?: string},
+        announced: boolean,
+      ) {
+        const source = options.frozenScene;
+        const inspect = goMcpSession?.tools.canvas_inspect;
+        if (
+          !goMcpSession?.readCanvasReceipt ||
+          !source ||
+          !inspect ||
+          !operation.sceneDigest ||
+          operation.owner !== 'canvas' ||
+          operation.name !== 'create_scene'
+        )
+          throw new Error('canvas_scene_unconfirmed');
+        await authorize();
+        const receipt = await goMcpSession.readCanvasReceipt(operation, signal);
+        if (operation.receiptId && receipt.receipt_id !== operation.receiptId)
+          throw new Error('canvas_scene_unconfirmed');
+        const payload = await restoreScene(
+          source,
+          operation.sceneDigest,
+          receipt.result,
+          async node_ids => {
+            await reserveToolStep(harnessOptions, 'canvas_inspect');
+            return canvasReadData(
+              await inspect.execute(
+                {canvas_id: source.canvas_id, node_ids, include_edges: false},
+                {abortSignal: signal},
+              ),
+            );
+          },
+        );
+        await authorize();
+        if (!announced) await options.emit('canvas.scene.applied', payload);
+        persistedCanvasScene = payload;
+        return {receiptId: receipt.receipt_id, count: payload.created_count};
       },
       get scene() {
         return persistedCanvasScene;

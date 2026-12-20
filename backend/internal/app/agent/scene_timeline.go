@@ -31,7 +31,7 @@ func (b *Boundary) sceneDelivery(ctx context.Context, a domain.Authority, id, co
 	if err = json.Unmarshal(raw, &delivery); err != nil {
 		return delivery, err
 	}
-	if delivery.CanvasID != id || delivery.Source == nil || delivery.CommandID == uuid.Nil || len(delivery.Nodes) != 3 {
+	if delivery.CanvasID != id || (delivery.Source == nil) == (delivery.BriefID == nil) || delivery.CommandID == uuid.Nil || len(delivery.Nodes) != 3 {
 		return delivery, domain.ErrNotFound
 	}
 	for i, node := range delivery.Nodes {
@@ -63,7 +63,16 @@ func (b *Boundary) SceneTimeline(ctx context.Context, a domain.Authority, digest
 		if err != nil {
 			return app.SceneTimeline{}, err
 		}
-		return sceneInputs(ctx, db, target, original, shots, lock)
+		out, err := sceneInputs(ctx, db, target, original, shots, lock)
+		if err != nil || original.BriefID == nil {
+			return out, err
+		}
+		current, err := verifyPackaging(ctx, db, target, original, nodes, lock)
+		if err != nil {
+			return app.SceneTimeline{}, err
+		}
+		out.ProductBriefID = &current.ID
+		return out, nil
 	}
 	return b.assembleTimeline(ctx, target, original.CommandID, digest, resolve)
 }
@@ -98,18 +107,37 @@ func (b *Boundary) assembleTimeline(ctx context.Context, target domain.Scope, id
 		if result.Digest == "" {
 			return result, nil
 		}
-		command := uuid.NewSHA1(identity, []byte("scene-timeline:"+result.Digest))
-		timelineID := uuid.NewSHA1(command, []byte("timeline"))
+		key, legacy := result.Digest, ""
+		if result.EpisodeTitle != "" {
+			key, legacy = episodeCutDigests(identity, result)
+		}
+		command := uuid.NewSHA1(identity, []byte("scene-timeline:"+key))
+		if result.ProductBriefID != nil {
+			command = productCutCommand(identity)
+		}
 		accepted, err := store.HasAcceptedYjsCommand(ctx, actor.ID, id, identity, command)
 		if err != nil {
 			return result, err
 		}
+		if !accepted && legacy != "" {
+			prev := uuid.NewSHA1(identity, []byte("scene-timeline:"+legacy))
+			if _, ok := nodes[uuid.NewSHA1(prev, []byte("timeline"))]; ok {
+				accepted, err = store.HasAcceptedYjsCommand(ctx, actor.ID, id, identity, prev)
+				if err != nil {
+					return result, err
+				}
+				if accepted {
+					command = prev
+				}
+			}
+		}
+		timelineID := uuid.NewSHA1(command, []byte("timeline"))
 		if accepted {
 			if nodes[timelineID].NodeType != graph.NodeTypeTimeline {
 				continue
 			}
 			result.TimelineNodeID = &timelineID
-			if result.EpisodeTitle != "" && episodeCutComplete(timelineID, nodes[timelineID], result.Shots) {
+			if (result.EpisodeTitle != "" || result.ProductBriefID != nil) && episodeCutComplete(timelineID, nodes[timelineID], result.Shots) {
 				result.ExportRevision = state.CommandDocument.Revision
 			}
 			return result, nil
@@ -150,7 +178,7 @@ func (b *Boundary) assembleTimeline(ctx context.Context, target domain.Scope, id
 			if err != nil {
 				return err
 			}
-			if result.EpisodeTitle != "" {
+			if result.EpisodeTitle != "" || result.ProductBriefID != nil {
 				result.ExportRevision = int64(receipt.ContentRevision)
 			}
 			if receipt.Status != canvas.YjsReceiptStatusAccepted {
@@ -182,6 +210,9 @@ func sceneShotBindings(ctx context.Context, store productionCanvas, scope domain
 			continue
 		}
 		source := nodes[item.NodeID]
+		if original.BriefID != nil || original.Source != nil && original.Source.EpisodeID != nil {
+			shot.ShotDigest = episodeShotDigest(original.CommandID, source)
+		}
 		if source.Config.Composer != nil {
 			if text, err := source.TextInput(); err == nil {
 				shot.Prompt = text.PlainText
@@ -215,6 +246,15 @@ func sceneShotBindings(ctx context.Context, store productionCanvas, scope domain
 				shot.Revision, _ = strconv.ParseInt(file.Version, 10, 64)
 			}
 			break
+		}
+		if (original.BriefID != nil || original.Source != nil && original.Source.EpisodeID != nil) && shot.AssetID != nil {
+			ok, err := reviewedTake(ctx, store, scope, original, video, *shot)
+			if err != nil {
+				return nil, err
+			}
+			if !ok {
+				shot.Status = "needs_review"
+			}
 		}
 	}
 	return rows, nil
@@ -261,17 +301,17 @@ func sceneInputs(ctx context.Context, db *gorm.DB, scope domain.Scope, original 
 			shot.Status = "stale_asset"
 			continue
 		}
-		shot.Status = "ready"
 		shot.SHA256 = asset.Content.SHA256
 		shot.DurationMS = int64(*current.DurationMS)
+		if shot.Status == "needs_review" {
+			continue
+		}
+		shot.Status = "ready"
 		total += shot.DurationMS
 		ready++
 	}
 	if ready == len(shots) && total <= graph.MaxTimelineDurationMS {
-		result.Digest = domain.ContentHash(struct {
-			Command uuid.UUID
-			Inputs  app.SceneTimeline
-		}{original.CommandID, result})
+		result.Digest = sceneDigest(original.CommandID, result)
 	}
 	return result, nil
 }
@@ -291,6 +331,9 @@ func sceneTimelineNode(id uuid.UUID, scene app.SceneTimeline, first graph.Node) 
 	track := uuid.NewSHA1(id, []byte("video-track"))
 	timeline := (domain.GoalDeliverySpec{AspectRatio: scene.AspectRatio, FPS: scene.FPS}).TimelineConfig()
 	label, titlePrefix := "本场分镜", "本场时间线 · "
+	if scene.ProductBriefID != nil {
+		label, titlePrefix = "商品分镜", "新品短片 · "
+	}
 	if scene.EpisodeTitle != "" {
 		label, titlePrefix = "整集分镜", scene.EpisodeTitle+" · 整集时间线"
 	}

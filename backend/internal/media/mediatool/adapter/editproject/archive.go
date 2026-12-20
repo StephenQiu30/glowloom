@@ -237,6 +237,10 @@ func Verify(ctx context.Context, file *os.File, size int64, frozen domain.Frozen
 				if e = xml.Unmarshal(actual, &value); e != nil || value.Version != "1.10" || len(value.Resources.Assets) != len(frozen.Inputs) {
 					return application.ErrInvalidExport
 				}
+				gap := value.Library.Event.Project.Sequence.Spine.Gap
+				if len(gap.Clips)+len(gap.Captions) != len(frozen.Timeline.Clips) {
+					return application.ErrInvalidExport
+				}
 			default:
 				var value xmeml
 				if e = xml.Unmarshal(actual, &value); e != nil || value.Version != "5" {

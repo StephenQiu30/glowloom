@@ -44,9 +44,10 @@ type AuthorizedConversationInput struct {
 
 // ConversationModel pins the selected catalog release, version and context window.
 type ConversationModel struct {
-	ReleaseID     uuid.UUID `json:"release_id"`
-	VersionID     uuid.UUID `json:"version_id"`
-	ContextWindow int       `json:"context_window"`
+	ReleaseID       uuid.UUID `json:"release_id"`
+	VersionID       uuid.UUID `json:"version_id"`
+	ContextWindow   int       `json:"context_window"`
+	ReferenceImages int       `json:"reference_images"`
 }
 
 // DraftInputSource freezes a draft after checking its owning source authority.
@@ -131,13 +132,15 @@ func (s *ConversationInputService) Prepare(ctx context.Context, a identity.Princ
 			return out, selected, prompt.ErrReferenceUnavailable
 		}
 	}
-	if visuals > 0 {
-		// Videos are sampled to real images, never passed as fictitious native
-		// video support. The selected model must support the complete projection.
-		limit, ok := limits.Roles["reference_image"]
-		if !ok || !slices.Contains(model.InputRoles, "reference_image") || !slices.Contains(limit.Types, "image") || visuals > limit.MaxCount {
-			return out, selected, prompt.ErrReferenceUnavailable
-		}
+	// Count real visual projections, including the optional read of a prior
+	// generated result. A caller cannot declare model capabilities in a manifest.
+	limit, ok := limits.Roles["reference_image"]
+	imageBudget := 0
+	if ok && limit.MaxCount > 0 && slices.Contains(model.InputRoles, "reference_image") && slices.Contains(limit.Types, "image") {
+		imageBudget = limit.MaxCount
+	}
+	if visuals > imageBudget {
+		return out, selected, prompt.ErrReferenceUnavailable
 	}
 	out.ConversationInput = frozen
 	if quote != nil {
@@ -157,6 +160,6 @@ func (s *ConversationInputService) Prepare(ctx context.Context, a identity.Princ
 			Quote ConversationQuote
 		}{frozen.InputHash, value})
 	}
-	selected = ConversationModel{ReleaseID: model.ReleaseID, VersionID: model.CurrentVersion.ID, ContextWindow: model.CurrentVersion.ContextWindow}
+	selected = ConversationModel{ReleaseID: model.ReleaseID, VersionID: model.CurrentVersion.ID, ContextWindow: model.CurrentVersion.ContextWindow, ReferenceImages: imageBudget}
 	return out, selected, nil
 }

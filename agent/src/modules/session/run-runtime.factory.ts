@@ -1,3 +1,4 @@
+import {WaitingForCreator} from '../../common/errors/agent.errors.js';
 import {permitsCanvasWrite} from '../tool-calling/media-turn.policy.js';
 import {RootAgent} from '../agent/root-agent.service.js';
 import {
@@ -6,7 +7,7 @@ import {
   type createContextServices,
 } from '../context/run-context.service.js';
 import type {UserPreferencesService} from '../context/user-preferences.service.js';
-import {openRunTools} from '../mcp/run-tools.service.js';
+import {openRunTools, type RunTools} from '../mcp/run-tools.service.js';
 import type {McpSessionManagerService} from '../mcp/mcp-session.service.js';
 import type {McpServiceRegistry} from '../mcp/mcp-registry.loader.js';
 import type {StartSessionPlan} from '../orchestration/temporal/temporal.contracts.js';
@@ -28,6 +29,10 @@ import type {
 } from './session.types.js';
 import type {Logger} from 'pino';
 import type {ContextMemoryRepository} from '../context/context-memory.repository.js';
+import {
+  compileCreationFlow,
+  readCreationFlow,
+} from '../orchestration/pipelines/creation-flow.helper.js';
 import {canvasWorkflowSchema} from '../orchestration/pipelines/canvas-delivery.workflow.js';
 import type {DynamicSkillRegistryService} from '../skill/skill-registry.service.js';
 import type {SessionSummarizerService} from '../context/session-summarizer.service.js';
@@ -35,6 +40,7 @@ import type {SessionStore} from './session.repository.js';
 import {ReviewAgentClient} from '../delegation/review-agent.client.js';
 import {SessionPlanService} from './session-plan.service.js';
 import {createDelegationRecorder} from './delegation-recorder.helper.js';
+import {recoverDraft} from '../delivery/canvas-drafts.helper.js';
 import {prepareRunInput} from './run-input.helper.js';
 import {createRunProgress} from './run-progress.helper.js';
 import {RunLoopBudget} from '../pi/run-loop-budget.service.js';
@@ -73,7 +79,10 @@ export interface RunRuntimeOptions {
 
 interface RuntimeDependencies {
   ownerId: string;
-  store: Pick<SessionStore, 'runtime' | 'checkpoints' | 'appendEvent'>;
+  store: Pick<
+    SessionStore,
+    'runtime' | 'checkpoints' | 'appendEvent' | 'interactions'
+  >;
   approvals: Pick<SessionApprovalService, 'enabled' | 'handOff'>;
   manager: McpSessionManagerService;
   registry: McpServiceRegistry;
@@ -86,7 +95,12 @@ interface RuntimeDependencies {
   publishEvents: (events: RunEvent[]) => Promise<void>;
 }
 
+import {
+  type InteractionRequest,
+  type InteractionResume,
+} from '../hitl/interaction.helper.js';
 interface RunSetup {
+  interaction?: InteractionResume | undefined;
   runId: string;
   input: StartRunInput;
   domain: DomainSnapshot | undefined;
@@ -116,6 +130,7 @@ export class RunRuntimeFactory {
     input,
     domain,
     resumedPlan,
+    interaction,
     controller,
     memory,
     preferences,
@@ -136,7 +151,22 @@ export class RunRuntimeFactory {
     const {packages, prompts, canvasId, remaining} =
       await store.runtime.snapshot(runId, {ownerId});
     controller.signal.throwIfAborted();
+    const spec = readCreationFlow(input.manifest);
+    const flow = spec
+      ? compileCreationFlow(spec, packages, runId, {
+          plainText: input.input?.plain_text,
+          preferences: input.manifest.media_preferences,
+        })
+      : undefined;
+    if (
+      flow &&
+      (!this.options.startSessionPlan ||
+        spec?.source.canvas_id !== canvasId ||
+        (resumedPlan && resumedPlan.planId !== flow.plan.planId))
+    )
+      throw new DomainError('domain_contract_mismatch', '无法接续原流程。');
     const explicitlySelected =
+      !!flow ||
       domain !== undefined ||
       input.manifest.skill_names !== undefined ||
       input.manifest.builtin_skills !== undefined ||
@@ -170,7 +200,10 @@ export class RunRuntimeFactory {
       onEvent: handlePiRuntimeEvent,
       reasoning: reasoningProgress,
     } = createRunProgress(runId, this.options.eventBus);
-    const hasCanvasReferences = input.manifest.canvas_references !== undefined;
+    const shotProduction = input.manifest.shot_production !== undefined;
+    const characterSheet = input.manifest.character_turnaround !== undefined;
+    const hasCanvasReferences =
+      shotProduction || input.manifest.canvas_references !== undefined;
     onPhase('mcp.discovery');
 
     const reserveTool = () => store.runtime.reserveToolStep(runId, ownerId);
@@ -179,22 +212,17 @@ export class RunRuntimeFactory {
       preference: UserPreferenceView;
     }> = [];
 
-    const runTracer = this.options.prompts?.startRunTrace({
-      runId,
-      sessionId: input.sessionId,
-      actorId: input.identity.actorId,
-      ...(input.identity.orgId ? {orgId: input.identity.orgId} : {}),
-      projectId: input.identity.projectId,
-      goal: input.goal,
-      ...(modelKey ? {modelKey} : {}),
-    });
+    const runTracer = this.options.prompts?.startRunTrace({runId});
 
     const tools = await openRunTools({
       trace: runTracer,
-      preferenceTools: preferences.tools(identity, runId, update => {
-        memoryUpdates.push(update);
-        publishEphemeralEvent('memory.preference.updated', update);
-      }),
+      preferenceTools:
+        graph || flow || hasCanvasReferences || characterSheet
+          ? {}
+          : preferences.tools(identity, runId, authorGoal, update => {
+              memoryUpdates.push(update);
+              publishEphemeralEvent('memory.preference.updated', update);
+            }),
       identity: mcpIdentity,
       config: this.options.mcpConfig,
       manager: this.deps.manager,
@@ -207,9 +235,21 @@ export class RunRuntimeFactory {
       packages,
       explicitlySelected,
       hasCanvasReferences,
+      shotProduction,
+      characterSheet,
+      characterBatch: Array.isArray(input.manifest.character_turnaround),
+      mediaPreferences: input.manifest.media_preferences,
+      ...(interaction?.answer ? {clarification: interaction.answer} : {}),
       goal: authorGoal,
       input: input.input,
-      workflow: Boolean(graph),
+      canReviewImage:
+        typeof input.manifest.reference_images === 'number' &&
+        input.manifest.reference_images > 0,
+      workflow: Boolean(graph || flow),
+      ...(flow ? {authoredFlow: flow.output?.type ?? 'text'} : {}),
+      ...(spec && flow?.output?.type === 'canvas-scene'
+        ? {frozenScene: spec.source}
+        : {}),
       reauthorize: pin => this.deps.reauthorize(pin, identity.projectId),
       reauthorizeSkills: async skills => {
         // Private bundles are authorized by Go's grant and skill_pins.
@@ -243,12 +283,31 @@ export class RunRuntimeFactory {
     try {
       signal.throwIfAborted();
       const {authorize, hasCanvasMcpTools} = tools;
+      if (
+        flow?.imageProposal &&
+        tools.limit !== 'pause' &&
+        (tools.limit !== 'media-only' || !tools.single || tools.single.conflict)
+      )
+        throw new DomainError(
+          'domain_access_revoked',
+          '请核对本轮的单张图片要求和引用。',
+        );
+      if (
+        flow?.output &&
+        tools.limit !== 'pause' &&
+        !permitsCanvasWrite(tools.limit)
+      )
+        throw new DomainError(
+          'domain_access_revoked',
+          '本轮要求禁止写入，请改用只读流程。',
+        );
       const delivery = await prepareDelivery(
         input.manifest,
         packages,
         domain,
         () => store.runtime.canvasDraftTarget(runId),
         tools.limit,
+        flow?.output,
       );
       onPhase('tools.prepare');
       const modelOptions = {
@@ -263,8 +322,55 @@ export class RunRuntimeFactory {
       const chunkTimeoutMs = this.options.chunkTimeoutMs ?? 45_000;
       const currentCanvasId = hasCanvasMcpTools ? canvasId : undefined;
       onPhase('context.input');
-      const {userGoal, source, shotChange, hasSelection} =
-        await prepareRunInput(input, runId, domain, tools, signal);
+      let confirmed;
+      if (resumedPlan && flow?.output?.type === 'canvas-scene') {
+        resumedPlan = await this.reconcileScene(
+          runId,
+          resumedPlan,
+          flow.terminal,
+          tools,
+        );
+      }
+      if (
+        flow?.terminal &&
+        delivery.draftTarget &&
+        resumedPlan?.steps.every(step => step.status === 'completed')
+      ) {
+        const step = await store.checkpoints.state(
+          runId,
+          resumedPlan.planId,
+          resumedPlan.version,
+          flow.terminal,
+        );
+        if (step.state !== 'completed' || !step.outputText)
+          throw new Error('flow_delivery_missing');
+        confirmed = await recoverDraft(
+          this.options.mcpConfig,
+          runId,
+          delivery.draftTarget,
+          step.outputText,
+          delivery.draftKinds,
+          signal,
+        );
+      }
+      const {
+        userGoal,
+        source,
+        shotChange,
+        hasSelection,
+        hasMediaPins,
+        observation,
+      } =
+        confirmed || tools.scene
+          ? {
+              userGoal: input.goal,
+              source: undefined,
+              shotChange: undefined,
+              hasSelection: false,
+              hasMediaPins: false,
+              observation: undefined,
+            }
+          : await prepareRunInput(input, runId, domain, tools, signal);
       signal.throwIfAborted();
       const recordDelegation = createDelegationRecorder(
         runId,
@@ -275,6 +381,14 @@ export class RunRuntimeFactory {
       );
 
       const context = new RunContext({
+        ...(typeof input.manifest.context_window === 'number' &&
+        input.manifest.context_window > 0
+          ? {modelWindow: input.manifest.context_window}
+          : {}),
+        ...(typeof input.manifest.max_tokens === 'number' &&
+        input.manifest.max_tokens > 0
+          ? {outputLimit: input.manifest.max_tokens}
+          : {}),
         identity: mcpIdentity,
         sessionId: input.sessionId,
         signal,
@@ -284,17 +398,49 @@ export class RunRuntimeFactory {
         packages,
         domain,
         explicitlySelected,
-        draftInstructions: delivery.instructions,
+        draftInstructions: flow ? undefined : delivery.instructions,
         memory,
         dynamicSkills,
-        loadHistory: () => store.runtime.conversationHistory(runId),
+        loadHistory: includeCurrent =>
+          store.runtime.conversationHistory(runId, includeCurrent),
         ...contextServices,
         summarizer,
         trace: runTracer,
         logger: this.options.logger,
         project: extractProjectMemorySnapshot(input.input, input.manifest),
       });
+      const reviewPolicy =
+        flow ||
+        (!domain &&
+          !graph &&
+          !delivery.draftTarget &&
+          !shotChange &&
+          !tools.limit &&
+          !explicitlySelected)
+          ? await store.interactions.policy(input.sessionId, identity.projectId)
+          : undefined;
+      const pause = async (request: InteractionRequest): Promise<never> => {
+        if (!reviewPolicy) throw new Error('session_review_unavailable');
+        const event = await store.interactions.pause(
+          runId,
+          ownerId,
+          request,
+          reviewPolicy.interruptTimeoutSec,
+        );
+        await publishEvents([event]);
+        throw new WaitingForCreator();
+      };
       const progress = new SessionPlanService({
+        ...(reviewPolicy
+          ? {
+              review: {
+                policy: reviewPolicy,
+                pause,
+                interaction,
+                recovered: !!resumedPlan && !interaction,
+              },
+            }
+          : {}),
         repository: store.checkpoints,
         start: this.options.startSessionPlan,
         runId,
@@ -305,15 +451,25 @@ export class RunRuntimeFactory {
         emit,
       });
       const root = new RootAgent({
+        ...(flow
+          ? {
+              flow,
+              flowInput: userGoal,
+              ...(delivery.instructions
+                ? {flowInstructions: delivery.instructions}
+                : {}),
+            }
+          : {}),
+        ...(reviewPolicy && !resumedPlan
+          ? {clarify: (title: string) => pause({kind: 'clarification', title})}
+          : {}),
+        ...(interaction?.answer ? {creatorReply: true} : {}),
         identity: mcpIdentity,
         sessionId: input.sessionId,
         goal: authorGoal,
         hasDeliveryTarget: Boolean(delivery.draftTarget || shotChange),
         hasSelection,
-        hasMediaPins:
-          Boolean(tools.imageReference?.context) ||
-          (Array.isArray(input.input?.media_pins) &&
-            input.input.media_pins.length > 0),
+        hasMediaPins,
         pipelineId:
           typeof input.manifest.pipeline_id === 'string'
             ? input.manifest.pipeline_id.trim()
@@ -340,6 +496,9 @@ export class RunRuntimeFactory {
             ? {
                 client: new ReviewAgentClient(this.options.reviewRegistryFile),
                 checkpoint: progress.review.bind(progress),
+                pause: progress.pauseRemote.bind(progress),
+                loadReply: (id: string) =>
+                  store.interactions.reviewReply(runId, id),
                 reserveTool,
               }
             : undefined,
@@ -354,9 +513,14 @@ export class RunRuntimeFactory {
         root,
         tools,
         context,
-        delivery,
+        observation,
+        delivery: {...delivery, confirmed},
         graph: permitsCanvasWrite(tools.limit) ? graph : undefined,
-        userGoal,
+        userGoal: interaction?.answer
+          ? userGoal +
+            '\n\n作者补充意见（本次仅答复或修订方案，不能写入或下单）：' +
+            interaction.answer
+          : userGoal,
         source,
         shotChange,
         emit,
@@ -369,6 +533,57 @@ export class RunRuntimeFactory {
       await tools.close();
       throw error;
     }
+  }
+
+  // Resume a terminal write by reading the exact receipt, never by releasing
+  // the scene step back to Pi. Completed steps need their public scene link too.
+  private async reconcileScene(
+    runId: string,
+    plan: TaskPlanSnapshot,
+    stepId: string | undefined,
+    tools: Pick<RunTools, 'restoreScene'>,
+  ): Promise<TaskPlanSnapshot> {
+    const {ownerId, store, publishEvents} = this.deps;
+    const terminal = plan.steps.find(s => s.stepId === stepId);
+    if (
+      !terminal ||
+      plan.steps.some(s => s.status === 'running' && s !== terminal)
+    )
+      throw new Error('flow_delivery_missing');
+    if (terminal.status !== 'running' && terminal.status !== 'completed')
+      return plan;
+    if (plan.steps.some(s => s !== terminal && s.status !== 'completed'))
+      throw new Error('flow_delivery_missing');
+    const {op, announced} = await store.checkpoints.scene(
+      runId,
+      plan,
+      terminal.stepId,
+    );
+    const result = await tools
+      .restoreScene(op, announced)
+      .catch((cause: unknown) => {
+        throw new Error('plan_step_write_receipt_unconfirmed', {cause});
+      });
+    if (terminal.status === 'completed') return plan;
+    await store.checkpoints.recordOperation(
+      runId,
+      ownerId,
+      plan.planId,
+      plan.version,
+      terminal.stepId,
+      op,
+      result.receiptId,
+    );
+    const output = '已从原画布核实 ' + result.count + ' 个新增节点。';
+    const done = {
+      ...terminal,
+      status: 'completed' as const,
+      outputSummary: output,
+    };
+    await publishEvents(
+      await store.checkpoints.transition(runId, ownerId, plan, done, output),
+    );
+    return {...plan, steps: plan.steps.map(s => (s === terminal ? done : s))};
   }
 
   private async emitDurableEvent(

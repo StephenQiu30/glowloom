@@ -75,7 +75,7 @@ func insertStructure(tx *gorm.DB, s domain.EpisodeStructure) error {
 			return err
 		}
 		for i, item := range scene.Items {
-			lineID := uuid.NewSHA1(s.ID, []byte("line/"+scene.Key.String()+"/"+item.Key.String()))
+			lineID := domain.StructureLineID(s.ID, scene.Key, item.Key)
 			if item.Type == domain.StructureItemTypeDialogue {
 				line := scriptDialogueLineRow{ID: lineID, OrgID: s.OrgID, ProjectID: s.ProjectID, SceneID: id, LineKey: item.Key, SeqNo: i + 1, Kind: item.Kind, Content: item.Content, Speaker: item.Speaker, CharacterID: item.CharacterID, CharacterVersionID: item.CharacterVersionID, Emotion: item.Emotion, ContentHash: domain.ContentSHA([]byte(item.Content)), Start: item.Start, End: item.End}
 				if err := exactlyOne(tx.Create(&line)); err != nil {
@@ -195,7 +195,17 @@ func (s *SourceStore) ConfirmStructure(ctx context.Context, actor application.Ac
 		if err := s.freezeStructureCharacters(ctx, tx, actor, input.ProjectID, &structure.Document, true); err != nil {
 			return err
 		}
-		if episode.ConfirmedStructureID != nil && *episode.ConfirmedStructureID != structure.ID {
+		changed := episode.ConfirmedStructureID != nil && *episode.ConfirmedStructureID != structure.ID
+		if s.impact != nil {
+			active, e := s.impact(ctx, tx, episode.ID)
+			if e != nil {
+				return errors.Join(application.ErrContextUnavailable, e)
+			}
+			if active && !input.AckInvalidate {
+				return application.ErrConfirmationRequired
+			}
+		}
+		if changed && (!input.AckInvalidate || s.impact == nil) {
 			return &application.ImpactError{Affected: []application.AffectedEpisode{{EpisodeID: episode.ID, ConfirmedStructureID: *episode.ConfirmedStructureID, Reason: "structure_replaced"}}, NeedsAck: !input.AckInvalidate}
 		}
 		if err := exactlyOne(tx.Model(&scriptEpisodeRow{}).Where("id = ? AND org_id = ? AND project_id = ? AND revision = ?", episode.ID, actor.OrgID, input.ProjectID, episode.Revision).Updates(map[string]any{"confirmed_structure_id": structure.ID, "revision": episode.Revision + 1})); err != nil {

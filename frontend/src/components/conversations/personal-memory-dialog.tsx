@@ -21,6 +21,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { readErrorMessage } from "@/lib/read-error";
+import { RequestError } from "@/lib/request";
 
 const STARTER_EXAMPLES: ReadonlyArray<{
   scope: AgentPreferenceScope;
@@ -53,6 +54,7 @@ export function PersonalMemoryDialog({
   const [scope, setScope] = useState<AgentPreferenceScope>("project");
   const [prefKey, setPrefKey] = useState("");
   const [prefValue, setPrefValue] = useState("");
+  const [editing, setEditing] = useState<API.AgentMemoryPreference>();
   const [saving, setSaving] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState("");
@@ -68,7 +70,12 @@ export function PersonalMemoryDialog({
   const keyLen = Array.from(trimmedKey).length;
   const valueLen = Array.from(trimmedValue).length;
   const canSubmit =
-    !error && keyLen >= 1 && keyLen <= 64 && valueLen >= 1 && valueLen <= 500;
+    !!data &&
+    !error &&
+    keyLen >= 1 &&
+    keyLen <= 64 &&
+    valueLen >= 1 &&
+    valueLen <= 500;
 
   const projectPrefs = data?.project_preferences ?? [];
   const actorPrefs = data?.actor_preferences ?? [];
@@ -80,20 +87,35 @@ export function PersonalMemoryDialog({
     setSaving(true);
     setFeedback("");
     try {
+      const target =
+        editing?.scope === scope && editing.pref_key === trimmedKey
+          ? editing
+          : undefined;
+      if (target && (!target.id || !target.updated_at))
+        throw new Error("请重新打开偏好后编辑。");
       await upsertAgentMemoryPreference(
         { pid: projectID },
         {
           scope,
           pref_key: trimmedKey,
           pref_value: trimmedValue,
+          ...(target
+            ? { expected_id: target.id, expected_updated_at: target.updated_at }
+            : { create_only: true }),
         },
       );
+      setEditing(undefined);
       setPrefKey("");
       setPrefValue("");
       setFeedback("已保存个人偏好，将在下一轮对话中生效。");
       void mutate();
     } catch (cause) {
-      setFeedback(readErrorMessage(cause));
+      setFeedback(
+        cause instanceof RequestError && cause.status === 409
+          ? "偏好已变更，请从列表选择最新条目后操作。"
+          : readErrorMessage(cause),
+      );
+      void mutate();
     } finally {
       busy.current = false;
       setSaving(false);
@@ -101,16 +123,32 @@ export function PersonalMemoryDialog({
   }
 
   async function handleDelete(item: API.AgentMemoryPreference) {
-    if (busy.current || !item.id) return;
+    if (busy.current || !item.id || !item.updated_at) return;
     busy.current = true;
     setDeletingId(item.id);
     setFeedback("");
     try {
-      await deleteAgentMemoryPreference({ pid: projectID, prefId: item.id });
+      const result = await deleteAgentMemoryPreference({
+        pid: projectID,
+        prefId: item.id,
+        expected_updated_at: item.updated_at,
+      });
+      if (!result.deleted || result.id !== item.id)
+        throw new Error("偏好已变更，请刷新后核对。");
+      if (item.id === editing?.id) {
+        setEditing(undefined);
+        setPrefKey("");
+        setPrefValue("");
+      }
       setFeedback(`已遗忘偏好「${item.pref_key ?? ""}」。`);
       void mutate();
     } catch (cause) {
-      setFeedback(readErrorMessage(cause));
+      setFeedback(
+        cause instanceof RequestError && cause.status === 409
+          ? "偏好已变更，请从列表选择最新条目后操作。"
+          : readErrorMessage(cause),
+      );
+      void mutate();
     } finally {
       busy.current = false;
       setDeletingId(null);
@@ -118,6 +156,7 @@ export function PersonalMemoryDialog({
   }
 
   function handleEdit(item: API.AgentMemoryPreference) {
+    setEditing(item);
     setScope(item.scope === "actor" ? "actor" : "project");
     setPrefKey(item.pref_key ?? "");
     setPrefValue(item.pref_value ?? "");
@@ -148,7 +187,9 @@ export function PersonalMemoryDialog({
                       type="button"
                       variant="ghost"
                       size="sm"
-                      disabled={saving || deletingId === item.id}
+                      disabled={
+                        saving || !item.updated_at || deletingId === item.id
+                      }
                       onClick={() => handleEdit(item)}
                     >
                       编辑
@@ -157,7 +198,9 @@ export function PersonalMemoryDialog({
                       type="button"
                       variant="ghost"
                       size="sm"
-                      disabled={saving || deletingId === item.id}
+                      disabled={
+                        saving || !item.updated_at || deletingId === item.id
+                      }
                       onClick={() => void handleDelete(item)}
                     >
                       {deletingId === item.id ? "遗忘中…" : "遗忘"}
@@ -237,6 +280,7 @@ export function PersonalMemoryDialog({
                       variant="outline"
                       size="sm"
                       onClick={() => {
+                        setEditing(undefined);
                         setScope(example.scope);
                         setPrefKey(example.key);
                         setPrefValue(example.value);
@@ -316,6 +360,7 @@ export function PersonalMemoryDialog({
                   variant="ghost"
                   disabled={saving}
                   onClick={() => {
+                    setEditing(undefined);
                     setPrefKey("");
                     setPrefValue("");
                   }}

@@ -2,20 +2,12 @@
 
 import Link from "next/link";
 import { useRef, useState } from "react";
-import { prepareAgentShotVideo } from "@/api/agent";
+import { prepareAgentShotImage, prepareAgentShotVideo } from "@/api/agent";
 import { isProjectID } from "@/components/projects/project";
 import { Button } from "@/components/ui/button";
 import { readErrorMessage } from "@/lib/read-error";
 
-export function ShotVideoAction({
-  projectID,
-  sessionID,
-  runID,
-  canvasID,
-  nodeID,
-  shotID,
-  title,
-}: {
+interface ShotProps {
   projectID: string;
   sessionID: string;
   runID: string;
@@ -23,7 +15,34 @@ export function ShotVideoAction({
   nodeID: string;
   shotID?: string;
   title: string;
-}) {
+}
+export function ShotDraftActions(props: ShotProps) {
+  const source = [
+    props.projectID,
+    props.sessionID,
+    props.runID,
+    props.canvasID,
+    props.nodeID,
+    props.shotID,
+  ].join("/");
+  return (
+    <>
+      <ShotDraftAction key={source + "/image"} {...props} kind="image" />
+      <ShotDraftAction key={source + "/video"} {...props} kind="video" />
+    </>
+  );
+}
+function ShotDraftAction({
+  projectID,
+  sessionID,
+  runID,
+  canvasID,
+  nodeID,
+  shotID,
+  title,
+  kind,
+}: ShotProps & { kind: "video" | "image" }) {
+  const name = kind === "image" ? "首帧草稿" : "视频草稿";
   const pending = useRef(false);
   const [busy, setBusy] = useState(false),
     [href, setHref] = useState(""),
@@ -34,22 +53,33 @@ export function ShotVideoAction({
     setBusy(true);
     setError("");
     try {
-      const result = await prepareAgentShotVideo({
+      const params = {
         pid: projectID,
         sid: sessionID,
         rid: runID,
         node: nodeID,
-      });
+      };
+      const result =
+        kind === "image"
+          ? await prepareAgentShotImage(params)
+          : await prepareAgentShotVideo(params);
+      const target =
+        kind === "image" && "image_node_id" in result
+          ? result.image_node_id
+          : kind === "video" && "video_node_id" in result
+            ? result.video_node_id
+            : undefined;
       if (
         result.source_node_id !== nodeID ||
         result.canvas_id !== canvasID ||
         !isProjectID(result.shot_id) ||
         (shotID !== undefined && result.shot_id !== shotID) ||
-        !isProjectID(result.video_node_id)
+        !isProjectID(target) ||
+        target === nodeID
       )
-        throw new Error("收到的视频草稿与所选分镜不一致。");
+        throw new Error(`收到的${name}与所选分镜不一致。`);
       setHref(
-        `/canvas?${new URLSearchParams({ canvas_id: canvasID, node_id: result.video_node_id })}`,
+        `/canvas?${new URLSearchParams({ canvas_id: canvasID, node_id: target })}`,
       );
     } catch (cause) {
       setError(readErrorMessage(cause));
@@ -61,8 +91,8 @@ export function ShotVideoAction({
   if (href)
     return (
       <Button asChild size="sm" variant="ghost">
-        <Link href={href} aria-label={`打开「${title}」视频草稿`}>
-          打开视频草稿
+        <Link href={href} aria-label={`打开「${title}」${name}`}>
+          打开{name}
         </Link>
       </Button>
     );
@@ -72,10 +102,10 @@ export function ShotVideoAction({
         size="sm"
         variant="ghost"
         disabled={busy}
-        aria-label={`准备「${title}」视频草稿`}
+        aria-label={`准备「${title}」${name}`}
         onClick={() => void prepare()}
       >
-        {busy ? "正在准备…" : "准备视频草稿"}
+        {busy ? "正在准备…" : `准备${name}`}
       </Button>
       {error && (
         <span role="alert" className="text-sm text-destructive">

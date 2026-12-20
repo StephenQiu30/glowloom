@@ -72,6 +72,10 @@ export interface BuiltinSkill {
   reasoning_effort: string;
   source_kind: string;
   delivery_kinds: string[];
+  flow_eligible: boolean;
+  delivery_count: number;
+  delivery_shape: string;
+  required_input: string;
 }
 
 export interface ListBuiltinSkillsResponse {
@@ -126,6 +130,52 @@ export interface GetMessageRequest {
   identity?: Identity | undefined;
   run_id: string;
   message_id: string;
+}
+
+/**
+ * Non-financial interactions belong to the running session. An answer never
+ * carries a proposal, an operation ID, a tool grant or a payment instruction.
+ */
+export interface GetRunInteractionRequest {
+  identity?: Identity | undefined;
+  run_id: string;
+  session_id: string;
+}
+
+export interface RespondRunInteractionRequest {
+  identity?: Identity | undefined;
+  run_id: string;
+  session_id: string;
+  interaction_id: string;
+  decision_id: string;
+  action: string;
+  answer: string;
+  omit_step_ids: string[];
+}
+
+export interface InteractionStep {
+  step_id: string;
+  title: string;
+  can_omit: boolean;
+}
+
+export interface RunInteraction {
+  id: string;
+  run_id: string;
+  kind: string;
+  status: string;
+  title: string;
+  allowed_actions: string[];
+  expires_at: string;
+  steps: InteractionStep[];
+  resolution_action: string;
+  decision_id: string;
+}
+
+export interface RunInteractionResponse {
+  status_code: number;
+  error_code: string;
+  interaction?: RunInteraction | undefined;
 }
 
 export interface ApplyDecisionRequest {
@@ -619,11 +669,15 @@ export interface UpsertUserPreferenceRequest {
   pref_key: string;
   pref_value: string;
   source_run_id: string;
+  expected_id: string;
+  expected_updated_at: string;
+  create_only: boolean;
 }
 
 export interface DeleteUserPreferenceRequest {
   identity?: Identity | undefined;
   preference_id: string;
+  expected_updated_at: string;
 }
 
 export interface MemoryPayloadResponse {
@@ -688,6 +742,10 @@ export interface AgentRuntimeClient {
   listMessages(request: ListMessagesRequest, metadata?: Metadata): Observable<MessagePayloadResponse>;
 
   getMessage(request: GetMessageRequest, metadata?: Metadata): Observable<MessagePayloadResponse>;
+
+  getRunInteraction(request: GetRunInteractionRequest, metadata?: Metadata): Observable<RunInteractionResponse>;
+
+  respondRunInteraction(request: RespondRunInteractionRequest, metadata?: Metadata): Observable<RunInteractionResponse>;
 
   applyDecision(request: ApplyDecisionRequest, metadata?: Metadata): Observable<DecisionPayloadResponse>;
 
@@ -785,6 +843,18 @@ export interface AgentRuntimeController {
     call?: ServerUnaryCall<GetMessageRequest, MessagePayloadResponse>,
   ): Promise<MessagePayloadResponse> | Observable<MessagePayloadResponse> | MessagePayloadResponse;
 
+  getRunInteraction(
+    request: GetRunInteractionRequest,
+    metadata?: Metadata,
+    call?: ServerUnaryCall<GetRunInteractionRequest, RunInteractionResponse>,
+  ): Promise<RunInteractionResponse> | Observable<RunInteractionResponse> | RunInteractionResponse;
+
+  respondRunInteraction(
+    request: RespondRunInteractionRequest,
+    metadata?: Metadata,
+    call?: ServerUnaryCall<RespondRunInteractionRequest, RunInteractionResponse>,
+  ): Promise<RunInteractionResponse> | Observable<RunInteractionResponse> | RunInteractionResponse;
+
   applyDecision(
     request: ApplyDecisionRequest,
     metadata?: Metadata,
@@ -838,6 +908,8 @@ export function AgentRuntimeControllerMethods() {
       "getSubmission",
       "listMessages",
       "getMessage",
+      "getRunInteraction",
+      "respondRunInteraction",
       "applyDecision",
       "streamRunEvents",
       "checkHealth",

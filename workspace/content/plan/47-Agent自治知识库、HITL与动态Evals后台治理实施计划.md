@@ -57,7 +57,20 @@
 
 ## 4. 验证步骤与验收门禁
 
-**2026-12-19 增量核验**　已核对 SQL、Prisma 与管理入口。[隔离复验](../research/21-对话Agent生图与生视频的BeefTV源码对照调研.md#glowloom-execution-review)中的误调用可脱敏转为回归题。当前没有证据证明全部生产审批都经过治理中断，不能按统一接通验收。新增联验尚未运行。
+**2026-12-19 增量核验**　已核对 SQL、Prisma 与管理入口。[隔离复验](../research/21-对话Agent生图与生视频的BeefTV源码对照调研.md#glowloom-execution-review)中的误调用可脱敏转为回归题。当前没有证据证明全部生产审批都经过治理中断，不能按统一接通验收。后续结果与权限边界见[本地治理验收](#governance-local-acceptance)。
+
+<a id="governance-local-acceptance"></a>
+
+### 2026-12-20 本地治理验收
+
+| 范围 | 本地证据与限制 |
+| --- | --- |
+| M1 · 决定 | [公开澄清与接续](../../../backend/tests/agentboundary/run_interaction_test.go)校验所属人、同一决定重复提交和竞争响应。[可编辑流程](../../../backend/tests/agentboundary/flow_approval_test.go)在待批准和已决定未投递处换进程，按原报价恢复。策略与交互由 Agent 维护，付费批准由 Go 受理，管理端不代替作者付款 |
+| M2 · 质量 | [跨集纠正](../../../backend/tests/agentboundary/cross_episode_test.go)核对已确认的出场关系、场次和证据。[记忆复验](51-Agent记忆模块实施计划.md#memory-local-acceptance)检查来源失效、偏好冲突及压缩。后台查看计数不授予正文访问权 |
+| M3 · 样本 | [Go 公开治理入口](../../../backend/tests/agentboundary/governance_local_test.go)核对至少七项评分器、隔离采集、同源查重、审批与评分明细。默认停用新采集样本。浏览器用同一受控样本核对 E1 匹配和 E9 错配，历史结果保持原定义 |
+| M3 · 可复查 | [管理接口和命令行](../../../agent/tests/governance-http.test.ts)检查旧版本冲突、已引用题目保护、停用和失败退出码。[追踪隐私](../../../agent/tests/observation-privacy.test.ts)接本地监听端，只记录允许的数值与不透明标识。未向外部追踪平台发送正文 |
+
+执行[隔离入口](43-Agent服务Pi架构重构执行计划.md#agent-local-acceptance)可复跑服务与组件检查。管理页另在 1320 和 390 像素视口核对。正式盲评按[独立作品配对流程](43-Agent服务Pi架构重构执行计划.md#agent-paired-verification)执行，治理题通过率只适用于该套题。
 
 **QA-AGOV-06**　在隔离环境对同一决定同时触发改价、重复投递、工作流重启及管理员响应。用 `agent/tests/design58-governance.test.ts` 与 `session-approval.test.ts` 分别验证两个模块，再经正式用户入口对照 [QA-MEDIA-04、05](53-Agent媒体制作与原单恢复实施计划.md#media-test-matrix)。记录用户、原清单、有效决定、原单和实际效果。单测通过只能说明模块行为。另断开评测与追踪服务，确认主任务、权限和账务仍可核对。
 
@@ -65,7 +78,7 @@
 
 1. **Agent 验证**：`cd agent && pnpm typecheck && pnpm lint && pnpm build && pnpm test`（含 `module-boundaries.test.ts` 与隔离 PG 集成测试）。
 2. **Go 验证**：`cd backend && golangci-lint run ./... && go vet ./... && go test -race ./...`（含 `platform_admin` 鉴权与 Agent 边界集成测试）。
-3. **Frontend 验证**：`cd canvas && pnpm check && pnpm test && pnpm build`，随后 `cd frontend && pnpm lint && pnpm format:check && pnpm test && pnpm build`（重点覆盖 `theme-policy.test.ts`、`business-storage-policy.test.ts` 与 OpenAPI 生成校验）。
+3. **Frontend 验证**：`cd canvas && pnpm typecheck && pnpm lint && pnpm format:check && pnpm test`，随后 `cd frontend && pnpm lint && pnpm format:check && pnpm test && pnpm build`（重点覆盖 `theme-policy.test.ts`、`business-storage-policy.test.ts` 与 OpenAPI 生成校验）。
 4. **Workspace 文档验证**：`cd workspace && pnpm lint && pnpm format:check && node --test tests/content-navigation.test.mjs && pnpm build`。
 
 ## 5. 风险与回滚预案

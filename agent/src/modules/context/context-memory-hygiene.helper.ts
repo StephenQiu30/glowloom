@@ -71,3 +71,32 @@ export function sanitizeSummaryDecisions(
   }
   return accepted;
 }
+
+export function preferenceIntent(text: string) {
+  const source = normalizeMemoryText(text);
+  if (
+    !source ||
+    source.length > 700 ||
+    /[?？]|(?:不要|不用|别|禁止|不必|不想|无需|没有要求|并非)(?:再|帮我)?(?:记|保存|存|忘|删除)|假设|也许|可能|仅本次|只这次|测试语句|台词|[“”`"]|密码|密钥|口令|api[_ -]?key|authorization:|bearer\s+|sk-[a-z0-9]{8,}/i.test(
+      source,
+    )
+  )
+    return;
+  const scope = /(?:所有项目|每个项目|全局|跨项目)/u.test(source)
+    ? ('actor' as const)
+    : ('project' as const);
+  const save =
+    /(?:^|[，,。；;])(?:请|帮我|请帮我)?(?:记住|记下|保存为个人偏好|以后(?:都|输出|回复|请|默认)|后续(?:都|统一|默认|回复)|今后(?:都|请|默认))/u.test(
+      source,
+    );
+  const remove =
+    /(?:^|[，,。；;])(?:请|帮我|请帮我)?(?:忘掉|忘记|删除(?:全局|项目|之前|我的)?偏好|移除(?:全局|项目|之前|我的)?偏好)/u.test(
+      source,
+    );
+  if (save === remove) return;
+  return {
+    scope,
+    source,
+    action: save ? ('save' as const) : ('delete' as const),
+  };
+}

@@ -6,6 +6,7 @@ import type {BusinessClientConfig} from './business-client.config.js';
 
 export type OperationCheckpoint = {
   owner?: 'canvas';
+  sceneDigest?: string;
   key: string;
   name: string;
   callId: string;
@@ -16,6 +17,35 @@ export type OperationJournal = (
   operation: OperationCheckpoint,
   receiptId?: string,
 ) => Promise<void>;
+
+// The complete MCP arguments are private to Canvas. Keep one digest of only
+// the visible projection that a replacement worker can independently inspect.
+export function sceneProjectionDigest(nodes: unknown) {
+  const parsed = z
+    .array(
+      z.object({
+        ref: z.string().min(1),
+        kind: z.string().min(1),
+        title: z.string().trim().min(1),
+        text: z.string().optional(),
+      }),
+    )
+    .min(1)
+    .max(60)
+    .safeParse(nodes);
+  if (
+    !parsed.success ||
+    new Set(parsed.data.map(n => n.ref)).size !== parsed.data.length
+  )
+    return;
+  const tuples = parsed.data.map(n => [
+    n.ref,
+    n.kind,
+    n.title,
+    n.kind === 'text' ? (n.text?.trim() ?? '') : null,
+  ]);
+  return createHash('sha256').update(JSON.stringify(tuples)).digest('hex');
+}
 
 // Match domain.Hash: UTF-8 sorted object keys and encoding/json HTML escapes.
 function canonical(value: unknown): string {
@@ -72,6 +102,17 @@ export async function lookupOperation(
   op: OperationCheckpoint,
   signal?: AbortSignal,
 ) {
+  const result = await readOperationReceipt(config, runId, op, signal);
+  if (!result) throw new Error('plan_step_write_receipt_unconfirmed');
+  return result;
+}
+
+export async function readOperationReceipt(
+  config: BusinessClientConfig,
+  runId: string,
+  op: OperationCheckpoint,
+  signal?: AbortSignal,
+) {
   const segment = runIdentifier(runId, 'submission:initial');
   const query = new URLSearchParams({
     submission_id: segment,
@@ -98,6 +139,7 @@ export async function lookupOperation(
     timeoutMs: config.timeoutMs ?? 15000,
     allowNotFound: true,
   });
+  if (response === undefined) return;
   return z
     .object({
       kind: z.literal('tool'),

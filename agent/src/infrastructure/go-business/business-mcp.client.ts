@@ -1,5 +1,6 @@
 import {
   operationCheckpoint,
+  sceneProjectionDigest,
   lookupOperation,
   type OperationJournal,
   type OperationCheckpoint,
@@ -245,7 +246,13 @@ export class OfficialMcpClient {
                   context.operationKey,
                   args,
                 );
-                if (serverId === 'canvas') op.owner = 'canvas';
+                if (serverId === 'canvas') {
+                  op.owner = 'canvas';
+                  if (op.name === 'create_scene') {
+                    const digest = sceneProjectionDigest(args.nodes);
+                    if (digest) op.sceneDigest = digest;
+                  }
+                }
                 await context.journal(op);
                 context.abortSignal?.throwIfAborted();
                 const result = await send().catch(() => undefined);

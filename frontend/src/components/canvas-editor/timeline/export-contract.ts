@@ -27,12 +27,16 @@ export function requireTimelineExport(
     (previous &&
       (value.id !== previous.id ||
         value.revision! < previous.revision! ||
+        (previous.attempt !== undefined &&
+          (value.attempt === undefined || value.attempt < previous.attempt)) ||
         value.source?.revision !== previous.source?.revision ||
         value.output_kind !== previous.output_kind)) ||
     !isProjectID(value.id) ||
     value.project_id !== projectID ||
     value.source?.canvas_id !== canvasID ||
     value.source?.node_id !== nodeID ||
+    (value.attempt !== undefined &&
+      (!Number.isSafeInteger(value.attempt) || value.attempt < 1)) ||
     !Number.isSafeInteger(value.revision) ||
     value.revision! < 1 ||
     !Number.isSafeInteger(value.source?.revision) ||

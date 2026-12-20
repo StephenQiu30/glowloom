@@ -87,11 +87,25 @@ func ReadSceneDraftReceipt(ctx context.Context, db *gorm.DB, runID, canvasID, co
 	query := db.WithContext(ctx).Table("agent_business.call_receipt").Select("result").
 		Where("root_run_id = ? AND name = 'canvas_append_drafts' AND status = 'completed'", runID).
 		Where("result->>'canvas_id' = ? AND result->>'status' IN ('written','reused')", canvasID.String()).
-		Where(`result->'source'->>'version_id' IS NOT NULL AND result->'nodes' @> '[{"kind":"shot"}]'::jsonb`)
+		Where(`(result->'source'->>'version_id' IS NOT NULL OR result->>'brief_id' IS NOT NULL) AND result->'nodes' @> '[{"kind":"shot"}]'::jsonb`)
 	if commandID != uuid.Nil {
 		query = query.Where("result->>'command_id' = ?", commandID.String())
 	}
 	err := query.Order("created_at DESC, receipt_id DESC").Limit(1).Row().Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, domain.ErrNotFound
+	}
+	return raw, err
+}
+
+// ReadAssetDraftReceipt only accepts a node actually issued to this run.
+func ReadAssetDraftReceipt(ctx context.Context, db *gorm.DB, run, canvas, node uuid.UUID) ([]byte, error) {
+	var raw []byte
+	err := db.WithContext(ctx).Table("agent_business.call_receipt").Select("result").
+		Where("root_run_id = ? AND name = 'canvas_append_drafts' AND status = 'completed'", run).
+		Where("result->>'canvas_id' = ? AND result->>'status' IN ('written','reused')", canvas.String()).
+		Where("result->'nodes' @> jsonb_build_array(jsonb_build_object('node_id',?::text))", node.String()).
+		Order("created_at DESC, receipt_id DESC").Limit(1).Row().Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, domain.ErrNotFound
 	}

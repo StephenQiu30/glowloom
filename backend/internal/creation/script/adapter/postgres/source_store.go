@@ -22,6 +22,7 @@ type ProjectAccessFactory func(*gorm.DB) application.ProjectAccess
 
 // SourceStore holds immutable command and content facts with current owner authorization.
 type SourceStore struct {
+	impact          EditionImpact
 	db              *gorm.DB
 	access          ProjectAccessFactory
 	importAuthority *application.ImportAuthority

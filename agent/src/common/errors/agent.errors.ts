@@ -1,3 +1,6 @@
+// A durable handoff ends this worker's turn without failing the active step.
+export class WaitingForCreator extends Error {}
+
 export type AgentErrorCode =
   | 'invalid_request'
   | 'session_not_found'

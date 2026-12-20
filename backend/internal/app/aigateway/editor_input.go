@@ -2,6 +2,7 @@ package aigateway
 
 import (
 	"encoding/json"
+	"strconv"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -31,6 +32,14 @@ func editorReferences(media []promptdomain.CompiledMedia) ([]domain.Reference, e
 			return nil, domain.ErrInvalid
 		}
 		ref := domain.Reference{ID: id, Role: m.Role, Version: m.SourceVersion}
+		// Project media uses the exact numeric asset revision stored by the
+		// composer. Resolving its digest must not erase that selection. Subject
+		// bindings and legacy digest-only references keep their own version format.
+		if m.BindingID == "" {
+			if revision, parseErr := strconv.ParseInt(m.SourceVersion, 10, 64); parseErr == nil && revision > 0 && strconv.FormatInt(revision, 10) == m.SourceVersion {
+				ref.AssetRevision = revision
+			}
+		}
 		if m.BindingID != "" {
 			ref.BindingID, err = uuid.Parse(m.BindingID)
 			if err != nil {

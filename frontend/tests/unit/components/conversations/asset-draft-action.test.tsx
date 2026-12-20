@@ -1,0 +1,99 @@
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, expect, it, jest } from "@jest/globals";
+import { mockFn } from "../../../test-mocks";
+const preview = mockFn(),
+  adopt = mockFn(),
+  list = mockFn();
+jest.doMock("@/api/agent", () => ({
+  previewAgentAssetDraft: preview,
+  adoptAgentAssetDraft: adopt,
+}));
+jest.doMock("@/api/bible", () => ({ listBibleEntries: list }));
+const { AssetDraftAction } =
+  require("@/components/conversations/asset-draft-action") as typeof import("@/components/conversations/asset-draft-action");
+const id = (n: number) => "10000000-0000-4000-8000-00000000000" + n;
+const params = { pid: id(1), sid: id(2), rid: id(3), node: id(4) };
+const card = {
+  node_id: params.node,
+  canvas_id: id(5),
+  kind: "prop",
+  name: "皮箱",
+  description: "作者补充的铜扣",
+  digest: "a".repeat(64),
+};
+const saved = {
+  ...card,
+  entry_id: id(6),
+  version_id: id(8),
+  adopted_digest: card.digest,
+  revision: 5,
+};
+function open() {
+  render(
+    <AssetDraftAction
+      params={params}
+      kind="prop"
+      canvasID={card.canvas_id}
+      title={card.name}
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "核对「皮箱」设定" }));
+}
+afterEach(() => {
+  cleanup();
+  jest.resetAllMocks();
+});
+it("合并只发送已确认的同项目目标和服务端摘要，丢失响应后读回原记录", async () => {
+  const head = {
+    project_id: params.pid,
+    kind: "prop",
+    current_version_id: id(7),
+    confirmed_version_id: id(7),
+    revision: 4,
+    id: id(6),
+  };
+  preview.mockResolvedValueOnce(card).mockResolvedValueOnce(saved);
+  list.mockResolvedValue({
+    entries: [
+      { name: "原件", head },
+      { name: "同名草稿", head: { ...head, confirmed_version_id: id(9) } },
+      { name: "其他项目", head: { ...head, project_id: id(9) } },
+    ],
+  });
+  adopt.mockRejectedValueOnce(new Error("中断"));
+  open();
+  const mode = await screen.findByRole("combobox", { name: "采用方式" });
+  expect(screen.queryByText(/同名草稿|其他项目/)).toBeNull();
+  expect(adopt).not.toHaveBeenCalled();
+  fireEvent.change(mode, { target: { value: id(6) } });
+  fireEvent.click(screen.getByRole("button", { name: "合并并确认" }));
+  fireEvent.click(await screen.findByRole("button", { name: "重新核对" }));
+  await screen.findByText("该版本已确认。");
+  expect(adopt).toHaveBeenCalledTimes(1);
+  expect(adopt).toHaveBeenCalledWith(params, {
+    digest: card.digest,
+    target_id: id(6),
+    expected_revision: 4,
+  });
+  expect(list).toHaveBeenCalledTimes(1);
+});
+it("新建只作用于这一张卡，错位回执不能认领", async () => {
+  preview.mockResolvedValue(card);
+  list.mockResolvedValue({ entries: [] });
+  adopt.mockResolvedValue({ ...saved, node_id: id(9) });
+  open();
+  fireEvent.click(await screen.findByRole("button", { name: "新建并确认" }));
+  await screen.findByRole("alert");
+  expect(adopt).toHaveBeenCalledWith(params, {
+    digest: card.digest,
+    expected_revision: 0,
+  });
+  expect(screen.queryByText("该版本已确认。")).toBeNull();
+});
+it("采用后编辑的正文不会被再次确认", async () => {
+  preview.mockResolvedValue({ ...saved, digest: "c".repeat(64) });
+  open();
+  await screen.findByText(/已采用早前版本/);
+  expect(screen.queryByRole("button", { name: "新建并确认" })).toBeNull();
+  expect(list).not.toHaveBeenCalled();
+});

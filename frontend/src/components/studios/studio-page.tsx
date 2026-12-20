@@ -50,6 +50,9 @@ import { useSpace } from "@/components/spaces/space-context";
 import { useLoginDialog } from "@/components/layout/basic-layout";
 import type { SelectedSubjectMedia } from "@/components/subjects/unified-contracts";
 
+const ProductAd = dynamic(() =>
+  import("./product-ad").then((m) => m.ProductAd),
+);
 const SourcePicker = dynamic(() =>
   import("@/components/subjects/unified-source-picker").then(
     (module) => module.UnifiedSubjectSourcePicker,
@@ -147,6 +150,7 @@ function StudioWorkspace({
     (typeof marketingTemplates)[number] | null
   >(null);
   const [styleOpen, setStyleOpen] = useState(false);
+  const [productOpen, setProductOpen] = useState(false);
   const [source, setSource] = useState<string | null>(null);
   const [references, setReferences] = useState<
     Record<string, SelectedSubjectMedia>
@@ -265,6 +269,19 @@ function StudioWorkspace({
                   />
                 </ToolbarGroup>
                 <Toolbar className="ml-auto shrink-0 gap-3 whitespace-nowrap">
+                  {marketing && (
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => {
+                        if (!actorID) onLogin();
+                        else if (scopeID) setProductOpen(true);
+                      }}
+                    >
+                      商品短片
+                    </Button>
+                  )}
                   <InputGroupText id={`${promptID}-availability`}>
                     生成暂未开放
                   </InputGroupText>
@@ -327,6 +344,13 @@ function StudioWorkspace({
             </Button>
           </StudioComposerCard>
         </StudioEntry>
+        {marketing && productOpen && actorID && scopeID && (
+          <ProductAd
+            actor={actorID}
+            scope={scopeID}
+            close={() => setProductOpen(false)}
+          />
+        )}
         {marketing && <MarketingTools onSelect={setTool} />}
         <section aria-labelledby={`${promptID}-templates`} className="min-w-0">
           <div className="sr-only">

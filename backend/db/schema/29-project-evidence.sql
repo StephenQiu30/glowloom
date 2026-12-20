@@ -120,14 +120,27 @@ WITH adopted_script AS NOT MATERIALIZED (
     FROM script.project_state s
     JOIN script.script_version v ON v.id=s.adopted_version_id AND v.project_id=s.project_id AND v.org_id=s.org_id
 ), adopted_episodes AS NOT MATERIALIZED (
-    SELECT e.*
+    -- An inherited episode can keep its original immutable ID. Its current
+    -- edition and span end come from the adopted split, not its birth version.
+    SELECT e.org_id,e.project_id,e.id,e.seq_no,e.title,e.revision,e.span_start,
+           coalesce(member.span_end,e.span_end) AS span_end,v.id AS script_version_id,
+           sh.confirmed_split_set_id AS split_set_id,e.confirmed_structure_id,e.current_structure_id
     FROM adopted_script v
     JOIN script.version_head sh ON sh.version_id=v.id AND sh.project_id=v.project_id AND sh.org_id=v.org_id
-    JOIN script.episode e ON e.script_version_id=v.id AND e.split_set_id=sh.confirmed_split_set_id AND e.project_id=v.project_id AND e.org_id=v.org_id AND NOT e.is_delete
+    LEFT JOIN LATERAL (
+        SELECT c.episodes FROM script.split_confirmation c
+        WHERE c.org_id=v.org_id AND c.project_id=v.project_id AND c.version_id=v.id
+          AND c.formal_set_id=sh.confirmed_split_set_id
+        ORDER BY c.revision DESC LIMIT 1
+    ) confirmed ON true
+    LEFT JOIN LATERAL jsonb_to_recordset(confirmed.episodes) AS member(id uuid,seq_no integer,span_start integer,span_end integer) ON true
+    JOIN script.episode e ON e.project_id=v.project_id AND e.org_id=v.org_id AND NOT e.is_delete
+        AND ((confirmed.episodes IS NULL AND e.script_version_id=v.id AND e.split_set_id=sh.confirmed_split_set_id)
+          OR (member.id=e.id AND member.seq_no=e.seq_no AND member.span_start=e.span_start))
 ), scenes AS NOT MATERIALIZED (
     SELECT s.project_id,s.org_id,s.id,s.scene_key,s.heading,s.location_text,s.time_of_day,s.span_start,s.span_end,e.id AS episode_id,h.version_no
     FROM adopted_episodes e
-    JOIN script.episode_structure h ON h.id=e.confirmed_structure_id AND h.episode_id=e.id AND h.project_id=e.project_id AND h.org_id=e.org_id
+    JOIN script.episode_structure h ON h.id=e.confirmed_structure_id AND e.current_structure_id=h.id AND h.episode_id=e.id AND h.project_id=e.project_id AND h.org_id=e.org_id
     JOIN script.scene s ON s.episode_structure_id=h.id AND s.project_id=h.project_id AND s.org_id=h.org_id
 ), source_rows(project_id, kind, id, revision, parent_id, part, title, body, aliases, start_pos, end_pos, position_unit, draft, identity_version) AS (
     SELECT p.id,'brief',p.id,p.revision::bigint,NULL::uuid,i,p.name,substring(p.description FROM ((i-1)*1000+1) FOR 1200),'',
@@ -145,10 +158,26 @@ WITH adopted_script AS NOT MATERIALIZED (
           AND n.config#>'{storyboard,shots}' @> jsonb_build_array(jsonb_build_object('id',m.shot_id::text))
     ))
     UNION ALL
-    SELECT d.project_id,'canvas_node',n.id,n.content_version,d.id,i,n.title,substring(coalesce(n.config->>'text','') FROM ((i-1)*1000+1) FOR 1200),
-        n.node_type,((i-1)*1000)::bigint,least((i-1)*1000+1200,length(coalesce(n.config->>'text','')))::bigint,'character',false,''
+    -- Mirror ConversationInput.PlainText in the current evidence projection.
+    -- Never stringify reference metadata, rich_text, model options or signed URLs.
+    SELECT d.project_id,'canvas_node',n.id,n.content_version,d.id,i,n.title,substring(source.plain FROM ((i-1)*1000+1) FOR 1200),
+        n.node_type,((i-1)*1000)::bigint,least((i-1)*1000+1200,length(source.plain))::bigint,'character',false,''
     FROM canvas.node n JOIN canvas.document d ON d.id=n.document_id AND NOT d.is_delete
-    CROSS JOIN LATERAL generate_series(1,least(64,greatest(1,(greatest(0,length(coalesce(n.config->>'text',''))-200)+999)/1000))) i
+    CROSS JOIN LATERAL (
+        SELECT CASE WHEN n.node_type='text' AND jsonb_typeof(n.config->'composer')='object' THEN
+            coalesce((SELECT string_agg(coalesce((
+                SELECT string_agg(CASE element->>'type'
+                    WHEN 'text' THEN CASE WHEN jsonb_typeof(element->'text')='string' THEN element->>'text' ELSE '' END
+                    WHEN 'hardBreak' THEN E'\n' ELSE '' END,'' ORDER BY idx)
+                FROM jsonb_array_elements(CASE WHEN jsonb_typeof(para->'content')='array' THEN para->'content' ELSE '[]'::jsonb END)
+                    WITH ORDINALITY AS nodes(element,idx)
+            ),''),E'\n' ORDER BY pos)
+            FROM jsonb_array_elements(CASE WHEN jsonb_typeof(n.config#>'{composer,document,content}')='array'
+                THEN n.config#>'{composer,document,content}' ELSE '[]'::jsonb END)
+                WITH ORDINALITY AS paragraphs(para,pos) WHERE para->>'type'='paragraph'),'')
+            ELSE coalesce(n.config->>'text','') END AS plain OFFSET 0
+    ) source
+    CROSS JOIN LATERAL generate_series(1,least(64,greatest(1,(greatest(0,length(source.plain)-200)+999)/1000))) i
     WHERE NOT n.is_delete
     UNION ALL
     SELECT d.project_id,'storyboard_shot',shot.id,shot.revision,n.id,i,shot.title,

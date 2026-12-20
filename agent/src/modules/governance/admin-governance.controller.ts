@@ -32,6 +32,8 @@ import {
   evalDomainSchema,
   evalTriggerSourceSchema,
   updateEvalCaseSchema,
+  updateEvalDatasetSchema,
+  type EvalRunRecord,
   updateEvalSuiteSchema,
 } from '../evals/eval.types.js';
 import {GraderRegistryService} from '../evals/grader-registry.service.js';
@@ -40,14 +42,35 @@ import {HitlPolicyEngineService} from '../hitl/hitl-policy.service.js';
 import {
   interruptKindSchema,
   interruptStatusSchema,
-  respondInterruptSchema,
   upsertHitlPolicySchema,
 } from '../hitl/hitl.types.js';
-const triggerEvalRunSchema = z.object({
+const triggerEvalRunSchema = z.strictObject({
   triggerSource: evalTriggerSourceSchema.default('admin_manual'),
-  triggeredBy: z.uuid().optional(),
-  targetSnapshot: z.record(z.string(), z.unknown()).optional(),
 });
+
+function runOverview({
+  id,
+  suiteId,
+  triggerSource,
+  status,
+  summaryMetrics,
+  gateResult,
+  baselineRunId,
+  createdAt,
+  finishedAt,
+}: EvalRunRecord) {
+  return {
+    id,
+    suiteId,
+    triggerSource,
+    status,
+    summaryMetrics,
+    gateResult,
+    baselineRunId,
+    createdAt,
+    finishedAt,
+  };
+}
 
 function verifyBearerToken(header: string | undefined, expected: string): void {
   if (!expected) {
@@ -153,9 +176,31 @@ export class AdminGovernanceController {
     this.auth(authorization);
     const parsed = createEvalDatasetSchema.parse({
       ...(rawBody && typeof rawBody === 'object' ? rawBody : {}),
-      ...(adminActor ? {createdBy: adminActor} : {}),
+      createdBy: z.uuid().parse(adminActor),
     });
     return this.evalRepo.createDataset(parsed);
+  }
+
+  @Patch('/evals/datasets/:id')
+  async updateEvalDataset(
+    @Headers('authorization') authorization: string | undefined,
+    @Param('id') id: string,
+    @Body() raw: unknown,
+  ) {
+    this.auth(authorization);
+    return this.evalRepo.updateDataset(
+      z.uuid().parse(id),
+      updateEvalDatasetSchema.parse(raw),
+    );
+  }
+
+  @Delete('/evals/datasets/:id')
+  async deleteEvalDataset(
+    @Headers('authorization') authorization: string | undefined,
+    @Param('id') id: string,
+  ) {
+    this.auth(authorization);
+    return {deleted: await this.evalRepo.deleteDataset(z.uuid().parse(id))};
   }
 
   @Get('/evals/datasets/:datasetId/cases')
@@ -206,12 +251,23 @@ export class AdminGovernanceController {
   @Post('/evals/capture-run/:runId')
   async captureEvalCaseFromRun(
     @Headers('authorization') authorization: string | undefined,
+    @Headers('x-glowloom-admin-actor') actorId: string,
+    @Headers('x-glowloom-eval-org') orgId: string,
+    @Headers('x-glowloom-eval-project') projectId: string,
+    @Headers('x-glowloom-eval-scope') scopeId: string,
+    @Headers('x-glowloom-eval-run') sourceRunId: string,
     @Param('runId') runId: string,
     @Body() rawBody: unknown,
   ) {
     this.auth(authorization);
     const parsed = captureRunCaseSchema.parse(rawBody);
-    return this.evalCapture.captureFromRun(runId, parsed);
+    return this.evalCapture.captureFromRun(runId, parsed, {
+      actorId,
+      orgId,
+      projectId,
+      scopeId,
+      runId: sourceRunId,
+    });
   }
 
   @Get('/evals/suites')
@@ -244,6 +300,15 @@ export class AdminGovernanceController {
     return this.evalRepo.updateSuite(id, parsed);
   }
 
+  @Delete('/evals/suites/:id')
+  async deleteEvalSuite(
+    @Headers('authorization') authorization: string | undefined,
+    @Param('id') id: string,
+  ) {
+    this.auth(authorization);
+    return {deleted: await this.evalRepo.deleteSuite(z.uuid().parse(id))};
+  }
+
   @Post('/evals/suites/:idOrSlug/run')
   async runEvalSuite(
     @Headers('authorization') authorization: string | undefined,
@@ -253,13 +318,16 @@ export class AdminGovernanceController {
   ) {
     this.auth(authorization);
     const parsed = triggerEvalRunSchema.parse(rawBody ?? {});
-    const triggeredBy = parsed.triggeredBy ?? adminActor;
-    return this.evalRunner.runSuite({
-      suiteIdOrSlug: idOrSlug,
-      triggerSource: parsed.triggerSource,
-      ...(triggeredBy ? {triggeredBy} : {}),
-      ...(parsed.targetSnapshot ? {targetSnapshot: parsed.targetSnapshot} : {}),
-    });
+    const triggeredBy = adminActor ? z.uuid().parse(adminActor) : undefined;
+    if (!triggeredBy && parsed.triggerSource === 'admin_manual')
+      throw new AgentError('unauthorized', '缺少操作人', 403);
+    return runOverview(
+      await this.evalRunner.runSuite({
+        suiteIdOrSlug: idOrSlug,
+        triggerSource: triggeredBy ? 'admin_manual' : parsed.triggerSource,
+        ...(triggeredBy ? {triggeredBy} : {}),
+      }),
+    );
   }
 
   @Get('/evals/runs')
@@ -273,7 +341,7 @@ export class AdminGovernanceController {
       suiteId || undefined,
       limit ? Number(limit) : 30,
     );
-    return {items};
+    return {items: items.map(runOverview)};
   }
 
   @Get('/evals/runs/:id')
@@ -286,7 +354,32 @@ export class AdminGovernanceController {
     if (!found) {
       throw new AgentError('not_found', `Eval run ${id} not found`, 404);
     }
-    return found;
+    return {
+      run: runOverview(found.run),
+      results: found.results.map(
+        ({
+          caseId,
+          caseVersion,
+          passed,
+          overallScore,
+          latencyMs,
+          totalTokens,
+          graderScores,
+        }) => ({
+          caseId,
+          caseVersion,
+          passed,
+          overallScore,
+          latencyMs,
+          totalTokens,
+          scores: Object.fromEntries(
+            Object.entries(graderScores).flatMap(([id, score]) =>
+              Number.isFinite(score?.score) ? [[id, score.score]] : [],
+            ),
+          ),
+        }),
+      ),
+    };
   }
 
   // ---- 4. HITL Interrupts & Policies ----
@@ -310,35 +403,47 @@ export class AdminGovernanceController {
     @Query('limit') limit?: string,
   ) {
     this.auth(authorization);
-    const parsedStatus = status
-      ? interruptStatusSchema.safeParse(status)
-      : undefined;
-    const parsedKind = kind ? interruptKindSchema.safeParse(kind) : undefined;
+    const parsedStatus = interruptStatusSchema.optional().parse(status);
+    const parsedKind = interruptKindSchema.optional().parse(kind);
     const items = await this.hitlCheckpoints.listInterrupts({
       ...(projectId ? {projectId} : {}),
       ...(runId ? {runId} : {}),
-      ...(parsedStatus?.success ? {status: parsedStatus.data} : {}),
-      ...(parsedKind?.success ? {kind: parsedKind.data} : {}),
+      ...(parsedStatus ? {status: parsedStatus} : {}),
+      ...(parsedKind ? {kind: parsedKind} : {}),
       ...(limit ? {limit: Number(limit)} : {}),
     });
-    return {items};
+    const labels = {
+      clarification: '补充信息',
+      plan_review: '计划审核',
+      action_approval: '操作确认',
+      checkpoint_handoff: '阶段反馈',
+    };
+    return {
+      items: items.map(item => ({
+        id: item.id,
+        runId: item.runId,
+        sessionId: item.sessionId,
+        projectId: item.projectId,
+        kind: item.kind,
+        status: item.status,
+        title: labels[item.kind],
+        summary: '',
+        allowedActions: [],
+        resolutionAction: item.resolutionAction,
+        expiresAt: item.expiresAt,
+        createdAt: item.createdAt,
+      })),
+    };
   }
 
-  @Post('/hitl/interrupts/:id/respond')
-  async respondHitlInterrupt(
+  @Get('/hitl/effective-policy')
+  async readHitlPolicy(
     @Headers('authorization') authorization: string | undefined,
-    @Headers('x-glowloom-admin-actor') adminActor: string | undefined,
-    @Param('id') id: string,
-    @Body() rawBody: unknown,
+    @Query('projectId') projectId?: string,
   ) {
     this.auth(authorization);
-    const parsed = respondInterruptSchema.parse({
-      ...(rawBody && typeof rawBody === 'object' ? rawBody : {}),
-      ...(adminActor ? {actorId: adminActor} : {}),
-    });
-    return this.hitlCheckpoints.respondInterrupt(id, parsed);
+    return this.hitlPolicies.readPolicy(z.uuid().optional().parse(projectId));
   }
-
   @Get('/hitl/policies')
   async listHitlPolicies(
     @Headers('authorization') authorization: string | undefined,
@@ -360,8 +465,9 @@ export class AdminGovernanceController {
     this.auth(authorization);
     const parsed = upsertHitlPolicySchema.parse({
       ...(rawBody && typeof rawBody === 'object' ? rawBody : {}),
-      ...(adminActor ? {updatedBy: adminActor} : {}),
+      updatedBy: z.uuid().parse(adminActor),
     });
+    if (parsed.scopeType !== 'global') z.uuid().parse(parsed.scopeId);
     return this.hitlPolicies.savePolicy(parsed);
   }
 }

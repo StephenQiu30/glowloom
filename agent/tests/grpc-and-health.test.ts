@@ -130,6 +130,7 @@ describe('AgentRuntime strongly-typed gRPC and minimal HTTP health servers', () 
         scope: e.scope,
         delivery_kind: e.deliveryKind,
         delivery_kinds: e.deliveryKinds,
+        flow_eligible: e.flowEligible,
         entries: e.entries,
         reasoning_effort: e.reasoningEffort,
         source_kind: e.sourceKind,

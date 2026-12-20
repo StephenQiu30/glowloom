@@ -11,6 +11,7 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
+	app "github.com/StephenQiu30/glowloom-server/backend/internal/agent/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 	skill "github.com/StephenQiu30/glowloom-server/backend/internal/skill/domain"
@@ -20,7 +21,7 @@ const skillVersionTable = "agent_business.skill_version"
 const privateSkillProjection = "skill_id, name, version, description, resource_hash, enabled"
 
 func privateSkillVersions(db *gorm.DB, actorID, orgID, scopeID uuid.UUID) *gorm.DB {
-	return db.Table(skillVersionTable).Where("owner_actor_id = ? AND org_id = ? AND scope_id = ?", actorID, orgID, scopeID)
+	return db.Table(skillVersionTable).Where("source_kind = 'private' AND owner_actor_id = ? AND org_id = ? AND scope_id = ?", actorID, orgID, scopeID)
 }
 
 func validResource(p string) bool {
@@ -57,14 +58,14 @@ func (s *Store) InstallSkill(ctx context.Context, actor identity.Principal, pid 
 	if in.SkillID != nil {
 		id = *in.SkillID
 	}
-	out := domain.SkillVersion{SkillID: id, Name: p.Name, Version: p.Version, Description: p.Description, ResourceHash: p.Hash, Enabled: true}
+	out := domain.SkillVersion{SourceKind: "private", Owned: true, SkillID: id, Name: p.Name, Version: p.Version, Description: p.Description, ResourceHash: p.Hash, Enabled: true}
 	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := s.request(tx, actor, pid, true); err != nil {
 			return err
 		}
 		if in.SkillID != nil {
 			var count int64
-			if err := privateSkillVersions(tx, actor.ID, actor.OrgID, actor.ScopeID).Where("skill_id = ?", id).Count(&count).Error; err != nil {
+			if err := privateSkillVersions(tx, actor.ID, actor.OrgID, actor.ScopeID).Where("skill_id = ? AND name=?", id, p.Name).Count(&count).Error; err != nil {
 				return err
 			}
 			if count == 0 {
@@ -96,14 +97,14 @@ func (s *Store) InstallSkill(ctx context.Context, actor identity.Principal, pid 
 	return out, err
 }
 
-// ListSkills lists the caller's private skill versions in the project.
+// ListSkills returns the actor’s imports and explicitly selectable methods.
 func (s *Store) ListSkills(ctx context.Context, actor identity.Principal, pid uuid.UUID) ([]domain.SkillVersion, error) {
 	out := []domain.SkillVersion{}
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := s.request(tx, actor, pid, false); err != nil {
 			return err
 		}
-		return privateSkillVersions(tx, actor.ID, actor.OrgID, actor.ScopeID).Select(privateSkillProjection).Order("name, version, skill_id").Limit(200).Find(&out).Error
+		return listMethods(tx, actor, pid, false, &out)
 	})
 	return out, err
 }
@@ -121,7 +122,7 @@ func (s *Store) DiscoverSkills(ctx context.Context, g domain.Grant) ([]domain.Sk
 			return err
 		}
 		scope := trusted.Scope
-		return privateSkillVersions(tx, scope.ActorID, scope.OrgID, scope.ScopeID).Select(privateSkillProjection).Where("enabled").Order("name, version, skill_id").Limit(200).Find(&out).Error
+		return listMethods(tx, app.Principal(scope), scope.ProjectID, true, &out)
 	})
 	return out, err
 }
@@ -133,7 +134,7 @@ func (s *Store) SetSkillEnabled(ctx context.Context, actor identity.Principal, p
 		if err := s.request(tx, actor, pid, true); err != nil {
 			return err
 		}
-		q := tx.Raw(`UPDATE agent_business.skill_version SET enabled=? WHERE skill_id=? AND version=? AND owner_actor_id=? AND org_id=? AND scope_id=? RETURNING skill_id,name,version,description,resource_hash,enabled`, enabled, id, version, actor.ID, actor.OrgID, actor.ScopeID).Scan(&out)
+		q := tx.Raw(`UPDATE agent_business.skill_version SET enabled=? WHERE source_kind='private' AND revoked_at IS NULL AND skill_id=? AND version=? AND owner_actor_id=? AND org_id=? AND scope_id=? RETURNING skill_id,name,version,description,resource_hash,enabled`, enabled, id, version, actor.ID, actor.OrgID, actor.ScopeID).Scan(&out)
 		if q.Error != nil {
 			return q.Error
 		}
@@ -177,7 +178,7 @@ func (s *Store) ReadSkill(ctx context.Context, g domain.Grant, id uuid.UUID, ver
 			Resources                                      []byte
 			Enabled                                        bool
 		}
-		err = privateSkillVersions(tx, scope.ActorID, scope.OrgID, scope.ScopeID).
+		err = availableMethods(tx, app.Principal(scope), scope.ProjectID, false).
 			Select(privateSkillProjection+", body, resources").
 			Where("skill_id = ? AND version = ? AND enabled", id, version).
 			Clauses(clause.Locking{Strength: "SHARE"}).Take(&row).Error
@@ -213,11 +214,14 @@ func (s *Store) ReadSkill(ctx context.Context, g domain.Grant, id uuid.UUID, ver
 	return out, err
 }
 
-func validatePins(tx *gorm.DB, scope domain.Scope, pins []domain.SkillPin) error {
+func validatePins(tx *gorm.DB, scope domain.Scope, pins []domain.SkillPin, admission bool) error {
 	for _, pin := range pins {
 		var row struct{ SkillID uuid.UUID }
-		err := privateSkillVersions(tx, scope.ActorID, scope.OrgID, scope.ScopeID).
-			Select("skill_id").
+		methods := availableMethods(tx, app.Principal(scope), scope.ProjectID, admission).Where("revoked_at IS NULL")
+		if admission {
+			methods = methods.Where("published_at IS NULL OR " + currentMethod)
+		}
+		err := methods.Select("skill_id").
 			Where("skill_id = ? AND version = ? AND resource_hash = ? AND enabled", pin.SkillID, pin.Version, pin.ResourceHash).
 			Clauses(clause.Locking{Strength: "SHARE"}).Take(&row).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -319,5 +323,5 @@ func ValidatePinnedSkills(tx *gorm.DB, run uuid.UUID, scope domain.Scope) error 
 	if json.Unmarshal(row.SkillPins, &pins) != nil {
 		return domain.ErrInvalid
 	}
-	return validatePins(tx, scope, pins)
+	return validatePins(tx, scope, pins, false)
 }

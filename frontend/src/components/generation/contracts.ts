@@ -67,18 +67,45 @@ export function usableTextOutput(output: API.TaskOutput): boolean {
     new TextEncoder().encode(output.text).length <= 65536
   );
 }
+export function requiresReferenceQuote(mode?: string) {
+  return (
+    !!mode &&
+    [
+      "image2image",
+      "image2video",
+      "omni_reference",
+      "video_edit",
+      "video_extend",
+    ].includes(mode)
+  );
+}
+
 export function requireTask(value: API.TaskDetail, project: string): Task {
   if (
     !value ||
     !isProjectID(value.id) ||
     value.project_id !== project ||
     !Object.hasOwn(taskLabels, value.status ?? "") ||
+    (value.inputs !== undefined &&
+      (!Array.isArray(value.inputs) ||
+        value.inputs.some(
+          (input) =>
+            !input ||
+            (input.media_asset_revision !== undefined &&
+              (!Number.isSafeInteger(input.media_asset_revision) ||
+                input.media_asset_revision < 1 ||
+                !isProjectID(input.media_asset_id))),
+        ))) ||
     (value.outputs !== undefined &&
       (!Array.isArray(value.outputs) ||
         value.outputs.some(
           (o) =>
             !o ||
             !isProjectID(o.id) ||
+            (o.media_asset_revision !== undefined &&
+              (!Number.isSafeInteger(o.media_asset_revision) ||
+                o.media_asset_revision < 1 ||
+                !isProjectID(o.media_asset_id))) ||
             (o.kind === "json" &&
               o.media_asset_id !== undefined &&
               o.media_asset_id !== null) ||

@@ -334,6 +334,10 @@ func TestScriptFileImportPGPartialRetryKeepsLineageAndOriginalFrozenOrder(t *tes
 	if err != nil || partial.Status != "partial" || !partial.Retryable || partial.Files[0].Status != "failed" || partial.Files[1].SourceID == nil {
 		t.Fatal("transparent partial", partial, err)
 	}
+	quality, err := scriptStore(db).ParsingQuality(t.Context(), scriptActor(actor), pid)
+	if err != nil || quality.PartialImports != 1 || quality.FailedImports != 0 || quality.FailureCounts["source_extraction_failed"] != 1 {
+		t.Fatal("partial import summary", quality, err)
+	}
 	adminView, err := service.Get(t.Context(), scriptActor(scriptAdmin(t, owner, actor.OrgID)), pid, accepted.ID)
 	if err != nil || !adminView.CanControl || adminView.Retryable {
 		t.Fatal("administrator received creator-only retry gate", adminView, err)
@@ -350,6 +354,10 @@ func TestScriptFileImportPGPartialRetryKeepsLineageAndOriginalFrozenOrder(t *tes
 	current, err := service.Get(t.Context(), scriptActor(actor), pid, accepted.ID)
 	if err != nil || current.Status != "succeeded" || current.Attempt != 2 || extractor.calls != 3 || *current.Files[1].SourceID != secondID {
 		t.Fatal("reimported success or changed lineage", current, extractor.calls, err)
+	}
+	quality, err = scriptStore(db).ParsingQuality(t.Context(), scriptActor(actor), pid)
+	if err != nil || quality.PartialImports != 0 || quality.FailedImports != 0 || len(quality.FailureCounts) != 0 {
+		t.Fatal("retry did not clear issue", quality, err)
 	}
 	base, err := scriptStore(db).LoadBase(t.Context(), scriptActor(actor), pid, nil)
 	if err != nil || len(base.Sources) != 2 || *base.Sources[0].MediaAssetID != first || *base.Sources[1].MediaAssetID != second {

@@ -10,6 +10,7 @@ export default async function Page({
   searchParams: Promise<{
     view?: string;
     brief?: string;
+    product?: string | string[];
     node?: string;
     episode?: string;
     version?: string;
@@ -37,6 +38,7 @@ export default async function Page({
       source,
       start,
       end,
+      product,
       video_asset,
       video_draft,
     },
@@ -44,6 +46,7 @@ export default async function Page({
   if ((brief !== undefined && !isProjectID(brief)) || !isProjectID(projectID))
     notFound();
   if (
+    (product !== undefined && !isProjectID(product)) ||
     (video_asset !== undefined && !isProjectID(video_asset)) ||
     (video_draft !== undefined && !isProjectID(video_draft))
   )
@@ -79,6 +82,7 @@ export default async function Page({
       projectID={projectID}
       initialCanvasView={view === "canvas"}
       initialBrief={brief}
+      initialProduct={isProjectID(product) ? product : undefined}
       initialEpisode={isProjectID(episode) ? episode : undefined}
       initialExcerpt={pin}
       initialVideo={initialVideo}

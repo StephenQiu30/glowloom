@@ -37,6 +37,7 @@ const outputType = z.union([
     description,
     kinds: z.array(draftCardKind).min(1).max(5),
     count: z.number().int().min(1).max(100).optional(),
+    shape: z.literal('shot-list').optional(),
   }),
 ]);
 const effect = z.enum(['read', 'write', 'billable']);
@@ -59,9 +60,21 @@ export function domainToolName(tool: z.infer<typeof dependency>): string {
     : tool.name;
 }
 
-export const studioContext = z.strictObject({
-  episode_id: z.uuid().optional(),
-});
+export const studioContext = z
+  .strictObject({
+    episode_id: z.uuid().optional(),
+    source_segment: z
+      .strictObject({
+        asset_id: z.uuid(),
+        revision: z.int().positive(),
+        episode: z.int().positive(),
+        start_ms: z.int().nonnegative(),
+        end_ms: z.int().positive().max(300000),
+      })
+      .refine(s => s.end_ms - s.start_ms >= 3)
+      .optional(),
+  })
+  .refine(s => !s.source_segment || !s.episode_id);
 
 const unique = (items: readonly string[]) =>
   new Set(items).size === items.length;
@@ -73,6 +86,7 @@ const contractSchema = z
     version,
     source: description,
     appliesTo: description,
+    contextRead: name.optional(),
     studioPhrases: z
       .array(z.string().trim().min(2).max(100))
       .min(1)

@@ -19,6 +19,9 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/stretchr/testify/require"
+
+	canvas "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/domain"
 
 	project "github.com/StephenQiu30/glowloom-server/backend/internal/media/mediatool/adapter/editproject"
 	toolapp "github.com/StephenQiu30/glowloom-server/backend/internal/media/mediatool/application"
@@ -215,12 +218,65 @@ func TestProjectArtifactRejectsTamperedDocumentExtraEntriesAndSymlinks(t *testin
 		})
 	}
 }
+func withProjectDialogue(frozen tool.FrozenExport) tool.FrozenExport {
+	track := canvas.TimelineTrack{ID: uuid.New(), Kind: "subtitle", Label: "对白", Visible: true}
+	frozen.Timeline.Tracks = append(frozen.Timeline.Tracks, track)
+	frozen.Timeline.Clips = append(frozen.Timeline.Clips, canvas.TimelineClip{
+		ID: uuid.New(), TrackID: track.ID, Kind: "subtitle", Title: "对白字幕", Text: "阿禾：再见 & <你好>\n还来得及。", StartMS: 200, DurationMS: 600,
+	})
+	return frozen
+}
+
+func TestProjectFCPXMLPreservesDialogueAndRejectsUnsupportedLoss(t *testing.T) {
+	frozen, paths := projectFixture(t)
+	frozen = withProjectDialogue(frozen)
+	for _, visible := range []bool{true, false} {
+		frozen.Timeline.Tracks[1].Visible = visible
+		output, err := project.NewRenderer(nil).Render(t.Context(), frozen, paths, nil)
+		require.NoError(t, err)
+		entries := archiveEntries(t, output.File, output.Size)
+		require.NoError(t, output.Close())
+		var file struct {
+			Captions []struct {
+				Lane     int    `xml:"lane,attr"`
+				Role     string `xml:"role,attr"`
+				Enabled  string `xml:"enabled,attr"`
+				Offset   string `xml:"offset,attr"`
+				Duration string `xml:"duration,attr"`
+				Text     string `xml:"text>text-style"`
+			} `xml:"library>event>project>sequence>spine>gap>caption"`
+		}
+		require.NoError(t, xml.Unmarshal(entries["timeline.fcpxmld/Info.fcpxml"], &file))
+		require.Len(t, file.Captions, 1)
+		caption := file.Captions[0]
+		require.Equal(t, 2, caption.Lane)
+		require.Equal(t, "1/5s", caption.Offset)
+		require.Equal(t, "3/5s", caption.Duration)
+		require.Equal(t, visible, caption.Enabled == "1")
+		require.Contains(t, caption.Role, "?captionFormat=ITT.")
+		require.Equal(t, frozen.Timeline.Clips[1].Text, caption.Text)
+	}
+	for _, kind := range []tool.OutputKind{tool.OutputXMEML, tool.OutputJianying} {
+		frozen.OutputKind = kind
+		id := uuid.New()
+		frozen.ExportID = &id
+		require.ErrorIs(t, toolapp.ValidateProjectExport(frozen), toolapp.ErrInvalidExport)
+	}
+	frozen.OutputKind = tool.OutputFCPXML
+	frozen.Timeline.Clips[1].Text = " "
+	require.ErrorIs(t, toolapp.ValidateProjectExport(frozen), toolapp.ErrInvalidExport)
+	frozen.Timeline.Clips[1].Text = "对白"
+	frozen.Timeline.Clips[1].FadeInMS = 100
+	require.ErrorIs(t, toolapp.ValidateProjectExport(frozen), toolapp.ErrInvalidExport)
+}
+
 func TestProjectFCPXMLMatchesOfficialAppleDTD(t *testing.T) {
 	dtd := os.Getenv("GLOWLOOM_TEST_FCPXML_DTD")
 	if dtd == "" {
 		t.Skip("set locally downloaded official Apple FCPXML 1.10 DTD")
 	}
 	frozen, paths := projectFixture(t)
+	frozen = withProjectDialogue(frozen)
 	out, err := project.NewRenderer(nil).Render(t.Context(), frozen, paths, nil)
 	if err != nil {
 		t.Fatal(err)

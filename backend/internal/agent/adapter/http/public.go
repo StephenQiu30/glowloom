@@ -38,9 +38,12 @@ type Runtime interface {
 
 // PublicHandler serves private Agent conversations under current business authority.
 type PublicHandler struct {
+	turnarounds            turnaroundOwner
+	assetDraft             assetDraftAction
+	products               productActions
 	episode                episodeActions
 	sceneTimeline          func(context.Context, domain.Authority, string) (app.SceneTimeline, error)
-	shotVideo              func(context.Context, domain.Authority, uuid.UUID) (app.ShotVideoDraft, error)
+	shotDrafts             ShotDrafts
 	shotField              func(context.Context, domain.Authority, uuid.UUID, string) (app.ShotFieldDecision, error)
 	evidenceCurrent        func(context.Context, domain.Scope, uuid.UUID, uuid.UUID) (bool, error)
 	store                  app.BusinessStore
@@ -75,9 +78,9 @@ func (h *PublicHandler) WithPrivateCanvas(create func(context.Context, identity.
 	return h
 }
 
-// WithShotVideo binds the creator action to its canvas owner.
-func (h *PublicHandler) WithShotVideo(prepare func(context.Context, domain.Authority, uuid.UUID) (app.ShotVideoDraft, error)) *PublicHandler {
-	h.shotVideo = prepare
+// WithShotDrafts binds the editable media inputs to their canvas owner.
+func (h *PublicHandler) WithShotDrafts(drafts ShotDrafts) *PublicHandler {
+	h.shotDrafts = drafts
 	return h
 }
 
@@ -118,7 +121,15 @@ func (h *PublicHandler) Register(g *gin.RouterGroup) {
 	g.POST("/projects/:pid/agent/episodes/:eid/timeline", h.AssembleEpisodeTimeline)
 	g.GET("/projects/:pid/agent/sessions/:sid/runs/:rid/scene-timeline", h.GetSceneTimeline)
 	g.POST("/projects/:pid/agent/sessions/:sid/runs/:rid/scene-timeline", h.CreateSceneTimeline)
+	g.POST("/projects/:pid/agent/sessions/:sid/runs/:rid/scene-timeline/takes", h.AdoptProductTake)
+	g.POST("/projects/:pid/agent/sessions/:sid/runs/:rid/scene-timeline/packaging", h.ChangePackaging)
+	g.POST("/projects/:pid/agent/characters/:cid/turnaround", h.BindCharacterImage)
+	g.GET("/projects/:pid/agent/sessions/:sid/runs/:rid/character-turnaround", h.GetCharacterTurnaround)
+	g.POST("/projects/:pid/agent/sessions/:sid/runs/:rid/character-turnaround", h.AdoptCharacterTurnaround)
+	g.GET("/projects/:pid/agent/sessions/:sid/runs/:rid/asset-drafts/:node", h.PreviewAssetDraft)
+	g.POST("/projects/:pid/agent/sessions/:sid/runs/:rid/asset-drafts/:node", h.AdoptAssetDraft)
 	g.POST("/projects/:pid/agent/sessions/:sid/runs/:rid/shot-drafts/:node/video", h.PrepareShotVideo)
+	g.POST("/projects/:pid/agent/sessions/:sid/runs/:rid/shot-drafts/:node/image", h.PrepareShotImage)
 	g.GET("/projects/:pid/agent/sessions/:sid/runs/:rid/shot-fields/:proposal", h.GetShotField)
 	g.POST("/projects/:pid/agent/sessions/:sid/runs/:rid/shot-fields/:proposal", h.DecideShotField)
 	g.GET("/projects/:pid/agent/sessions", h.List)
@@ -127,6 +138,8 @@ func (h *PublicHandler) Register(g *gin.RouterGroup) {
 	g.PATCH("/projects/:pid/agent/sessions/:sid", h.Update)
 	g.POST("/projects/:pid/agent/sessions/:sid/runs", h.Start)
 	g.GET("/projects/:pid/agent/sessions/:sid/runs/:rid", h.Run)
+	g.GET("/projects/:pid/agent/sessions/:sid/runs/:rid/interaction", h.RunInteraction)
+	g.POST("/projects/:pid/agent/sessions/:sid/runs/:rid/interaction", h.RespondRunInteraction)
 	g.POST("/projects/:pid/agent/sessions/:sid/runs/:rid/commands", h.Command)
 	g.GET("/projects/:pid/agent/sessions/:sid/runs/:rid/events", h.Events)
 	g.GET("/projects/:pid/agent/sessions/:sid/runs/:rid/commands/current", h.ControlStatus)
@@ -212,6 +225,15 @@ func (h *PublicHandler) proxy(c *gin.Context, operation string, scope domain.Sco
 		params["prefId"] = parsed.String()
 	}
 	query := scopeQuery(scope)
+	if operation == "deleteAgentMemoryPreference" {
+		if raw, found := c.GetQueryArray("expected_updated_at"); found {
+			if len(raw) != 1 || !validPreferenceTime(raw[0]) {
+				send(c, nil, domain.ErrInvalid)
+				return
+			}
+			query.Set("expected_updated_at", raw[0])
+		}
+	}
 	for _, key := range []string{"limit", "cursor", "before", "through"} {
 		if value := c.Query(key); value != "" {
 			query.Set(key, value)
@@ -642,6 +664,10 @@ func (h *PublicHandler) Start(c *gin.Context) {
 		Params           json.RawMessage `json:"params"`
 		MaxTokens        int             `json:"max_tokens"`
 		MediaPreferences json.RawMessage `json:"media_preferences"`
+		Turnaround       json.RawMessage `json:"character_turnaround"`
+		ShotProduction   json.RawMessage `json:"shot_production"`
+		CreationFlow     json.RawMessage `json:"creation_flow"`
+		CreativeBrief    *uuid.UUID      `json:"creative_brief_id"`
 	}
 	if json.Unmarshal(in.Manifest, &selection) != nil || strings.TrimSpace(selection.ModelKey) == "" {
 		send(c, nil, domain.ErrInvalid)
@@ -666,6 +692,53 @@ func (h *PublicHandler) Start(c *gin.Context) {
 		send(c, nil, domain.ErrUnavailable)
 		return
 	}
+	sheet, err := app.ReadTurnarounds(selection.Turnaround)
+	if err != nil {
+		send(c, nil, err)
+		return
+	}
+	if sheet != nil {
+		if len(pins.Skills) > 0 || goalContract.Source != nil {
+			send(c, nil, domain.ErrInvalid)
+			return
+		}
+		for _, key := range []string{"creation_flow", "shot_production", "creative_brief_id", "canvas_selection", "canvas_references", "shot_field", "script_episode", "script_excerpt", "workflow", "approval_operation_id", "approval_batch_id", "requires_approval", "project_evidence", "domain_package", "skill_names", "builtin_skills", "pipeline_id"} {
+			if _, mixed := manifest[key]; mixed {
+				send(c, nil, domain.ErrInvalid)
+				return
+			}
+		}
+		manifest["character_turnaround"] = selection.Turnaround
+	}
+	flowSource, err := app.ReadFlowSource(selection.CreationFlow, manifest, scope)
+	if err != nil || flowSource != nil && (len(pins.Skills) > 0 || goalContract.Source != nil) {
+		send(c, nil, domain.ErrInvalid)
+		return
+	}
+	shots, err := app.ReadShotProduction(selection.ShotProduction, scope)
+	if err != nil {
+		send(c, nil, err)
+		return
+	}
+	if _, selected := manifest["creative_brief_id"]; selected {
+		if selection.CreativeBrief == nil || *selection.CreativeBrief == uuid.Nil || shots != nil || goalContract.Source != nil || manifest["script_excerpt"] != nil || manifest["script_episode"] != nil || manifest["workflow"] != nil {
+			send(c, nil, domain.ErrInvalid)
+			return
+		}
+	}
+	if shots != nil {
+		if len(pins.Skills) > 0 || goalContract.Source != nil {
+			send(c, nil, domain.ErrInvalid)
+			return
+		}
+		for _, name := range []string{"canvas_selection", "canvas_references", "shot_field", "script_episode", "script_excerpt", "workflow", "approval_operation_id", "approval_batch_id", "project_evidence", "domain_package", "skill_names", "builtin_skills", "pipeline_id"} {
+			if _, mixed := manifest[name]; mixed {
+				send(c, nil, domain.ErrInvalid)
+				return
+			}
+		}
+		manifest["shot_production"] = shots
+	}
 	preferences, err := domain.DecodeMediaPreferences(selection.MediaPreferences)
 	if err != nil {
 		send(c, nil, err)
@@ -679,7 +752,16 @@ func (h *PublicHandler) Start(c *gin.Context) {
 		send(c, nil, err)
 		return
 	}
-	if scope.CanvasID != nil && h.storyboardTargets != nil && in.RetryOfRunID == nil {
+	segment, err := app.PinVideoSegment(manifest, frozen.MediaPins, model.ReferenceImages)
+	if err != nil {
+		send(c, nil, err)
+		return
+	}
+	if segment != nil && (len(pins.Skills) > 0 || goalContract.Source != nil || in.QuotedFrom != nil) {
+		send(c, nil, domain.ErrInvalid)
+		return
+	}
+	if segment == nil && scope.CanvasID != nil && h.storyboardTargets != nil && in.RetryOfRunID == nil {
 		frozen.StoryboardTargets, err = h.storyboardTargets(c.Request.Context(), identityhttp.Principal(c), scope.ProjectID, *scope.CanvasID, frozen.PlainText)
 		if err != nil {
 			send(c, nil, err)
@@ -698,6 +780,8 @@ func (h *PublicHandler) Start(c *gin.Context) {
 		}
 	}
 	manifest["release_id"] = model.ReleaseID.String()
+	manifest["reference_images"] = model.ReferenceImages
+	delete(manifest, "context_window")
 	if model.ContextWindow > 0 {
 		manifest["context_window"] = model.ContextWindow
 	}
@@ -712,7 +796,13 @@ func (h *PublicHandler) Start(c *gin.Context) {
 		MaxTokens        int                      `json:"max_tokens"`
 		ReleaseID        uuid.UUID                `json:"release_id"`
 		MediaPreferences *domain.MediaPreferences `json:"media_preferences,omitempty"`
-	}{selection.ModelKey, selection.Params, selection.MaxTokens, model.ReleaseID, preferences})
+		ShotProduction   *app.ShotProduction      `json:"shot_production,omitempty"`
+		FlowSource       *app.FlowSource          `json:"flow_source,omitempty"`
+		Turnaround       json.RawMessage          `json:"character_turnaround,omitempty"`
+		CreativeBrief    *uuid.UUID               `json:"creative_brief_id,omitempty"`
+		MediaPins        app.MediaSelections      `json:"media_pins,omitempty"`
+		SourceSegment    *app.VideoSegment        `json:"source_segment,omitempty"`
+	}{selection.ModelKey, selection.Params, selection.MaxTokens, model.ReleaseID, preferences, shots, flowSource, selection.Turnaround, selection.CreativeBrief, frozen.MediaPins, segment})
 	if marshalErr != nil {
 		send(c, nil, domain.ErrInvalid)
 		return
@@ -1086,11 +1176,26 @@ func (h *PublicHandler) UpsertMemoryPreference(c *gin.Context) {
 	in.Scope = strings.TrimSpace(in.Scope)
 	in.PrefKey = strings.TrimSpace(in.PrefKey)
 	in.PrefValue = strings.TrimSpace(in.PrefValue)
+	if in.SourceRunID != "" {
+		send(c, nil, domain.ErrInvalid)
+		return
+	}
+	if in.ExpectedID != "" || in.ExpectedUpdatedAt != "" {
+		if _, err := uuid.Parse(in.ExpectedID); err != nil || in.CreateOnly || !validPreferenceTime(in.ExpectedUpdatedAt) {
+			send(c, nil, domain.ErrInvalid)
+			return
+		}
+	}
 	if (in.Scope != "actor" && in.Scope != "project") || in.PrefKey == "" || utf8.RuneCountInString(in.PrefKey) > 64 || in.PrefValue == "" || utf8.RuneCountInString(in.PrefValue) > 500 {
 		send(c, nil, domain.ErrInvalid)
 		return
 	}
 	h.proxy(c, "upsertAgentMemoryPreference", scope, in)
+}
+
+func validPreferenceTime(v string) bool {
+	_, err := time.Parse(time.RFC3339Nano, v)
+	return err == nil
 }
 
 // DeleteMemoryPreference soft-deletes a caller-owned personal Agent preference.
@@ -1100,6 +1205,7 @@ func (h *PublicHandler) UpsertMemoryPreference(c *gin.Context) {
 // @Produce json
 // @Param pid path string true "项目UUID"
 // @Param prefId path string true "偏好UUID"
+// @Param expected_updated_at query string false "原偏好回执时间"
 // @Success 200 {object} DeleteMemoryPreferenceResponse
 // @Router /api/projects/{pid}/agent/memory/preferences/{prefId} [delete]
 func (h *PublicHandler) DeleteMemoryPreference(c *gin.Context) {

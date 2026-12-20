@@ -2,6 +2,13 @@ import {createHash} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import {setTimeout as delay} from 'node:timers/promises';
 import {z} from 'zod';
+import {UpstreamHttpError} from '../../infrastructure/http/http.errors.js';
+import {
+  ReviewPaused,
+  terminalReview,
+  type ReviewReply,
+  type ReviewWait,
+} from './review-state.helper.js';
 import {HttpClientService} from '../../infrastructure/http/http-client.service.js';
 import {evidencePin} from '../context/run-evidence.store.js';
 
@@ -26,6 +33,7 @@ const registration = z.strictObject({
   projects: z.array(z.uuid()).min(1),
   bearerEnv: z.string().regex(/^GLOWLOOM_A2A_[A-Z0-9_]+$/),
   idempotentSend: z.literal(true),
+  timeoutSec: z.number().int().min(60).max(1800).optional(),
 });
 const card = z.object({
   name: z.string(),
@@ -104,7 +112,17 @@ export const reviewCheckpoint = z.strictObject({
   deadline: z.number().int(),
   taskId: id.optional(),
   contextId: id.optional(),
-  state: z.string().optional(),
+  state: task.shape.status.shape.state.optional(),
+  registryHash: z
+    .string()
+    .regex(/^[a-f0-9]{64}$/)
+    .optional(),
+  interactionId: z.uuid().optional(),
+  answeredId: z.uuid().optional(),
+  artifactDigest: z
+    .string()
+    .regex(/^[0-9a-f]{64}$/)
+    .optional(),
   artifactId: id.optional(),
 });
 export type ReviewCheckpoint = z.infer<typeof reviewCheckpoint>;
@@ -116,11 +134,67 @@ export class ReviewAgentClient {
     private readonly registryFile: string,
     private readonly http = new HttpClientService(),
   ) {}
+  // The worker that paused for input may be gone. A later cancel must never
+  // send a new message or follow a changed registry entry.
+  async closeTask(projectId: string, checkpoint: ReviewCheckpoint) {
+    if (
+      !checkpoint.taskId ||
+      !checkpoint.contextId ||
+      terminalReview(checkpoint.state)
+    )
+      return checkpoint;
+    const check = async (cancel = false) => {
+      const entry = registration.parse(
+        JSON.parse(await readFile(this.registryFile, 'utf8')),
+      );
+      const token = process.env[entry.bearerEnv];
+      if (
+        !token ||
+        token.length < 32 ||
+        !entry.projects.includes(projectId) ||
+        createHash('sha256').update(JSON.stringify(entry)).digest('hex') !==
+          checkpoint.registryHash
+      )
+        throw new Error('plan_step_delegation_denied');
+      const result = task.parse(
+        await this.http.requestJson({
+          url:
+            entry.url +
+            '/tasks/' +
+            encodeURIComponent(checkpoint.taskId!) +
+            (cancel ? ':cancel' : ''),
+          headers: {
+            Authorization: 'Bearer ' + token,
+            'A2A-Version': '1.0',
+            Accept: media,
+            'Content-Type': media,
+          },
+          ...(cancel ? {body: {}} : {}),
+          timeoutMs: 2500,
+        }),
+      );
+      if (
+        result.id !== checkpoint.taskId ||
+        result.contextId !== checkpoint.contextId
+      )
+        throw new Error('plan_step_remote_task_mismatch');
+      return result.status.state;
+    };
+    let state = await check();
+    if (!terminalReview(state)) {
+      await check(true).catch(() => undefined);
+      state = await check();
+    }
+    if (!terminalReview(state))
+      throw new Error('plan_step_remote_cancel_pending');
+    return {...checkpoint, state};
+  }
   async run(
     raw: z.input<typeof reviewRequest>,
     signal: AbortSignal,
     save: (checkpoint: ReviewCheckpoint) => Promise<void>,
     prior?: ReviewCheckpoint,
+    reply?: ReviewReply,
   ) {
     const input = reviewRequest.parse(raw);
     const load = async () =>
@@ -134,7 +208,11 @@ export class ReviewAgentClient {
       (prior.digest !== digest || prior.delegationId !== input.delegationId)
     )
       throw new Error('plan_step_delegation_conflict');
-    const deadline = prior?.deadline ?? Date.now() + 60_000;
+    if (reply && prior?.interactionId !== reply.interactionId)
+      throw new Error('plan_step_delegation_conflict');
+    const deadline =
+      prior?.deadline ?? Date.now() + (agent.timeoutSec ?? 60) * 1000;
+    if (deadline <= Date.now()) throw new Error('plan_step_delegation_expired');
     const bound = AbortSignal.any([
       signal,
       AbortSignal.timeout(Math.max(1, deadline - Date.now())),
@@ -198,12 +276,24 @@ export class ReviewAgentClient {
     )
       throw new Error('plan_step_agent_card_mismatch');
     let checkpoint: ReviewCheckpoint = prior ?? {
+      registryHash: createHash('sha256')
+        .update(JSON.stringify(agent))
+        .digest('hex'),
       sources: input.sources,
       digest,
       delegationId: input.delegationId,
       deadline,
     };
-    const bind = async (value: unknown) => {
+    const suspend = (reason: ReviewWait['reason']): never => {
+      throw new ReviewPaused({
+        reason,
+        stepId: input.stepId,
+        delegationId: input.delegationId,
+        deadline,
+        ...(checkpoint.taskId ? {taskId: checkpoint.taskId} : {}),
+      });
+    };
+    const bind = async (value: unknown, answeredId?: string) => {
       const next = task.parse(value);
       if (
         checkpoint.taskId &&
@@ -211,7 +301,23 @@ export class ReviewAgentClient {
           checkpoint.contextId !== next.contextId)
       )
         throw new Error('plan_step_remote_task_mismatch');
+      if (
+        terminalReview(checkpoint.state) &&
+        next.status.state !== checkpoint.state
+      )
+        throw new Error('plan_step_remote_task_mismatch');
       const artifact = next.artifacts?.[0];
+      const artifactDigest =
+        artifact && next.status.state === 'TASK_STATE_COMPLETED'
+          ? createHash('sha256')
+              .update(JSON.stringify(artifact.parts[0]?.data))
+              .digest('hex')
+          : undefined;
+      if (
+        checkpoint.artifactDigest &&
+        checkpoint.artifactDigest !== artifactDigest
+      )
+        throw new Error('plan_step_artifact_mismatch');
       if (
         artifact &&
         (artifact.parts[0]?.data.delegationId !== input.delegationId ||
@@ -225,12 +331,26 @@ export class ReviewAgentClient {
         contextId: next.contextId,
         state: next.status.state,
         ...(artifact ? {artifactId: artifact.artifactId} : {}),
+        ...(artifactDigest ? {artifactDigest} : {}),
+        ...(answeredId ? {answeredId} : {}),
       };
       await save(checkpoint);
       return next;
     };
     await save(checkpoint);
     const path = () => '/tasks/' + encodeURIComponent(checkpoint.taskId!);
+    const deliver = async (message: unknown) => {
+      const send = () => request('/message:send', {message});
+      const response = await send().catch(async error => {
+        if (
+          bound.aborted ||
+          !(error instanceof TypeError || error instanceof DOMException)
+        )
+          throw error;
+        return send();
+      });
+      return z.object({task}).parse(response).task;
+    };
     try {
       if (!checkpoint.taskId) {
         const message = {
@@ -249,16 +369,7 @@ export class ReviewAgentClient {
             },
           ],
         };
-        const send = () => request('/message:send', {message});
-        const response = await send().catch(async error => {
-          if (
-            bound.aborted ||
-            !(error instanceof TypeError || error instanceof DOMException)
-          )
-            throw error;
-          return send();
-        });
-        await bind(z.object({task}).parse(response).task);
+        await bind(await deliver(message));
       }
       for (;;) {
         const current = await bind(await request(path()));
@@ -274,15 +385,56 @@ export class ReviewAgentClient {
             return result;
           }
           case 'TASK_STATE_AUTH_REQUIRED':
-            throw new Error('plan_step_remote_auth_required');
+            return suspend('access');
           case 'TASK_STATE_INPUT_REQUIRED':
-            throw new Error('plan_step_remote_input_required');
+            if (!reply?.answer || checkpoint.answeredId === reply.interactionId)
+              return suspend('input');
+            await bind(
+              await deliver({
+                messageId: reply.decisionId,
+                taskId: checkpoint.taskId,
+                contextId: checkpoint.contextId,
+                role: 'ROLE_USER',
+                parts: [
+                  {
+                    mediaType: 'application/json',
+                    data: {
+                      version: 1,
+                      delegationId: input.delegationId,
+                      readOnly: true,
+                      answer: reply.answer,
+                    },
+                  },
+                ],
+              }),
+              reply.interactionId,
+            );
+            break;
           default:
             throw new Error('plan_step_remote_rejected');
         }
       }
+    } catch (error) {
+      if (!bound.aborted && !terminalReview(checkpoint.state)) {
+        if (
+          error instanceof UpstreamHttpError &&
+          [401, 403].includes(error.statusCode)
+        )
+          suspend('access');
+        if (
+          error instanceof TypeError ||
+          error instanceof DOMException ||
+          (error instanceof UpstreamHttpError && error.retryable)
+        )
+          suspend('uncertain');
+      }
+      throw error;
     } finally {
-      if (bound.aborted && checkpoint.taskId) {
+      if (
+        bound.aborted &&
+        checkpoint.taskId &&
+        !terminalReview(checkpoint.state)
+      ) {
         await request(path() + ':cancel', {}, true).catch(() => undefined);
         await request(path(), undefined, true)
           .then(bind)

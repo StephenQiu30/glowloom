@@ -51,6 +51,7 @@ import {
   mergeMessages,
   mergeRun,
   readCanvasSceneApplied,
+  readRunLimitMicros,
   readIntentClassified,
   readMemoryUpdate,
   readMessageParts,
@@ -59,6 +60,8 @@ import {
   terminalStatuses,
   isApprovalOutcomeUnknown,
   canRegenerateConversationRun,
+  type SourceSegment,
+  segmentMatchesDraft,
   type ConversationCanvasSceneSync,
   type ConversationRun,
 } from "./conversation-state";
@@ -71,6 +74,8 @@ import {
   sameControlIntent,
   type ControlCommand,
 } from "./conversation-control";
+import { useCreationFlow } from "./use-creation-flow";
+import { isShotField, type ShotField } from "./shot-fields";
 import { useCanvasDraftReferences } from "./use-canvas-draft-references";
 import { prepareCanvasMentions } from "./canvas-mentions";
 import type { CanvasMentionContext } from "@/components/generation/reference-source";
@@ -96,6 +101,7 @@ export interface RequiredSkillMatcher {
   entry?: string;
   scope?: string;
   delivery_kind?: string;
+  delivery_count?: number;
   delivery_kind_includes?: string;
 }
 export function matchesRequiredSkill(
@@ -113,6 +119,11 @@ export function matchesRequiredSkill(
   ) {
     return false;
   }
+  if (
+    requirement.delivery_count !== undefined &&
+    skill.delivery_count !== requirement.delivery_count
+  )
+    return false;
   if (requirement.scope && skill.scope !== requirement.scope) {
     return false;
   }
@@ -137,13 +148,16 @@ export interface ConversationOptions {
   createCanvas?: boolean;
   requiredPackage?: string | RequiredSkillMatcher;
   generationKind?: "image" | "video";
-  studioContext?: { episode_id?: string };
+  studioContext?: { episode_id?: string; source_segment?: SourceSegment };
+  creativeBriefID?: string;
+  characterSheet?: API.TurnaroundTarget | API.TurnaroundTarget[];
   scriptEpisode?: { episode_id: string; continuity: string };
   scriptExcerpt?: ScriptExcerpt;
   canvasSelection?: CanvasSelection;
   canvasContextIDs?: readonly string[];
   canvasMentions?: CanvasMentionContext;
-  shotField?: "framing" | "dialogue";
+  shotField?: ShotField;
+  cardCount?: number;
   sessionID?: string;
   enabled: boolean;
   writable?: boolean;
@@ -291,8 +305,11 @@ export function useConversation({
   requiredPackage: requestedPackage,
   generationKind,
   studioContext,
+  characterSheet,
+  creativeBriefID,
   scriptEpisode,
   scriptExcerpt,
+  cardCount,
   canvasSelection: requestedSelection,
   canvasContextIDs,
   canvasMentions,
@@ -312,7 +329,16 @@ export function useConversation({
     onCanvasSceneAppliedRef.current = onCanvasSceneApplied;
   }, [onCanvasSceneApplied]);
   const memory = useConversationContext();
-  const draftKey = `${independent ? "" : projectID}/${sessionID ?? (canvasID ? `canvas/${canvasID}/new` : createCanvas ? "canvas/new" : "new")}`;
+  const draftPrefix = `${independent ? "" : projectID}/${creativeBriefID ? `brief/${creativeBriefID}/` : ""}`;
+  const draftKey =
+    draftPrefix +
+    (sessionID ??
+      (canvasID
+        ? `canvas/${canvasID}/new`
+        : createCanvas
+          ? "canvas/new"
+          : "new"));
+  const methodKey = (draft: string) => `skills/${projectID}/${draft}`;
   const identity = `${ownerKey}/${projectID}/${draftKey}`;
   const [selection, setSelection] = useState<{
     identity: string;
@@ -338,14 +364,20 @@ export function useConversation({
   useEffect(() => {
     latestDraft.current = draft;
   }, [draft]);
+  // Model preferences belong to the project. A method belongs to the draft
+  // that selected it, then to the admitted session, including its exact digest.
+  const readSettings = (): ConversationSettings => ({
+    ...memory?.readSettings(projectID),
+    skills: memory?.readSettings(methodKey(draftKey))?.skills ?? [],
+  });
   const [settingsRecord, setSettingsRecord] = useState(() => ({
     identity,
-    settings: memory?.readSettings(projectID) ?? defaultSettings(),
+    settings: readSettings(),
   }));
   const storedSettings =
     settingsRecord.identity === identity
       ? settingsRecord.settings
-      : (memory?.readSettings(projectID) ?? defaultSettings());
+      : readSettings();
   const activeCanvasMentions =
     canvasMentions?.canvasID ===
     (state.session ? state.session.canvas_id : canvasID)
@@ -357,15 +389,24 @@ export function useConversation({
     activeCanvasMentions,
     state.runs,
   );
-  const canvasSelection = requestedSelection ?? canvasDraft?.selection;
+  const shotProduction =
+    canvasDraft?.task === "produce" ? canvasDraft.selection : undefined;
+  const limitKey =
+    identity + "/" + JSON.stringify(characterSheet ?? shotProduction ?? null);
+  const [limitInput, setLimitInput] = useState<{ key: string; text: string }>();
+  const limitText =
+    limitInput?.key === limitKey
+      ? limitInput.text
+      : String(defaultRunLimitMicros / 1e6);
+  const runLimit = readRunLimitMicros(limitText);
+  const canvasSelection =
+    requestedSelection ?? (shotProduction ? undefined : canvasDraft?.selection);
   const shotField =
     requestedField ??
-    (canvasDraft?.task === "framing" || canvasDraft?.task === "dialogue"
-      ? canvasDraft.task
-      : undefined);
+    (isShotField(canvasDraft?.task) ? canvasDraft.task : undefined);
   const requiredPackage =
     requestedPackage ??
-    (canvasDraft?.task
+    (canvasDraft?.task && !shotProduction
       ? {
           entry: "canvas",
           scope: "canvas-selection",
@@ -381,13 +422,24 @@ export function useConversation({
         ? "canvas"
         : "chat";
   const availableSkills = state.skills.filter((skill) => {
+    if (
+      skill.required_input === "single_image_flow" ||
+      (skill.required_input === "source_segment" &&
+        !studioContext?.source_segment) ||
+      (skill.required_input === "creative_brief" && !creativeBriefID) ||
+      (skill.required_input === "script_excerpt" && !scriptExcerpt) ||
+      (skill.delivery_shape === "shot-list" && cardCount === undefined)
+    )
+      return false;
+    if (skill.publication === "withdrawn" || skill.publication === "superseded")
+      return false;
     if (skill.entries?.length && !skill.entries.includes(skillEntry))
       return false;
     if (selectedNodes) {
       return (
         skill.scope === "canvas-selection" &&
         (shotField
-          ? selectedNodes === 1 && skill.delivery_kind === "shot-field"
+          ? selectedNodes <= 20 && skill.delivery_kind === "shot-field"
           : skill.delivery_kind !== "shot-field")
       );
     }
@@ -412,7 +464,13 @@ export function useConversation({
     const item = state.skills.find(
       (s) => isVersionedSkill(s) && isSameSkillVersion(pin, s),
     );
-    return !item || availableSkills.includes(item);
+    return (
+      !item ||
+      !item.enabled ||
+      item.publication === "withdrawn" ||
+      item.publication === "superseded" ||
+      availableSkills.includes(item)
+    );
   });
   const settings = {
     ...storedSettings,
@@ -422,7 +480,27 @@ export function useConversation({
         : []
       : selectedSkills,
   };
+  const creationFlow = useCreationFlow(
+    identity,
+    activeCanvasMentions,
+    state.skills,
+    Boolean(
+      requestedSelection ||
+      canvasDraft?.task ||
+      requiredPackage ||
+      settings.skills.length ||
+      generationKind ||
+      scriptExcerpt ||
+      scriptEpisode ||
+      creativeBriefID ||
+      studioContext ||
+      evidenceSource ||
+      shotField ||
+      goalContract?.source,
+    ),
+  );
   const needsSkill =
+    !!creationFlow.flow ||
     !!requiredPackage ||
     !!generationKind ||
     !!selectedNodes ||
@@ -491,9 +569,68 @@ export function useConversation({
     activeCanvasMentions,
     canvasDraft?.task ? [] : canvasDraft?.nodes,
   );
-  const mentionError = canvasDraft?.error ?? mentioned.error;
+  const segment = studioContext?.source_segment;
+  const productionError =
+    segment &&
+    (!segmentMatchesDraft(segment, draft) ||
+      quote?.identity === identity ||
+      requestedSelection ||
+      evidenceSource ||
+      mentioned.pin ||
+      creationFlow.flow ||
+      shotField ||
+      shotProduction ||
+      characterSheet ||
+      scriptExcerpt ||
+      scriptEpisode ||
+      creativeBriefID ||
+      goalContract?.source)
+      ? "请只保留原片段对应的视频版本，或重新选择片段。"
+      : characterSheet &&
+          (canvasSelection ||
+            shotProduction ||
+            settings.skills.length ||
+            requiredPackage ||
+            scriptExcerpt ||
+            scriptEpisode ||
+            evidenceSource ||
+            mentioned.pin ||
+            shotField ||
+            creativeBriefID ||
+            goalContract?.source ||
+            draft.references.length ||
+            creationFlow.flow ||
+            quote?.identity === identity)
+        ? "请单独制作角色三视图，移除其他任务和引用。"
+        : shotProduction &&
+            (requestedSelection ||
+              requiredPackage ||
+              settings.skills.length ||
+              scriptExcerpt ||
+              scriptEpisode ||
+              evidenceSource ||
+              mentioned.pin ||
+              shotField ||
+              goalContract?.source)
+          ? "制作所选分镜时，请先移除其他任务、技能和节点引用。"
+          : undefined;
+  const mentionError =
+    canvasDraft?.error ??
+    mentioned.error ??
+    productionError ??
+    creationFlow.error;
   function checkSubmission() {
+    if (
+      cardCount !== undefined &&
+      (!scriptExcerpt ||
+        !Number.isInteger(cardCount) ||
+        cardCount < 1 ||
+        cardCount > 100)
+    )
+      return { allowed: false, reason: "分镜数须为 1 到 100 的整数" };
     if (mentionError) return { allowed: false, reason: mentionError };
+    if (!runLimit)
+      return { allowed: false, reason: "请填写有效的本轮费用上限" };
     if (activeCanvasMentions && draftText(draft).trim() === "@")
       return { allowed: false, reason: "请选择要引用的节点或素材" };
     if (needsSkill && state.skillCatalogError)
@@ -644,7 +781,11 @@ export function useConversation({
         ? { ...value, skills: storedSettings.skills }
         : value;
     setSettingsRecord({ identity, settings: next });
-    memory?.saveSettings(projectID, next);
+    memory?.saveSettings(projectID, { ...next, skills: [] });
+    memory?.saveSettings(
+      methodKey(state.sessionID ? draftPrefix + state.sessionID : draftKey),
+      { skills: next.skills },
+    );
   }
   const applyRun = useCallback(
     (value: API.RunSnapshot, resetHistory = false) => {
@@ -661,7 +802,7 @@ export function useConversation({
           accepted_revision:
             found?.accepted_revision ?? run.state.execution_revision,
           created_at: found?.created_at ?? new Date().toISOString(),
-          status: run.state.status,
+          status: merged.snapshot.state.status,
           input_excerpt:
             merged.snapshot.input?.plain_text ?? merged.snapshot.goal,
           ...(run.retry_of_run_id
@@ -1146,6 +1287,8 @@ export function useConversation({
         receipt.root_run_id === old.activeRunID ? old.controlFeedback : null,
     }));
     if (!command.body.retry_of_run_id) {
+      setLimitInput(undefined);
+      creationFlow.clear();
       if (canonical(latestDraft.current) === canonical(command.draft)) {
         canvasDraft?.clear();
         changeDraft(emptyPromptDraft());
@@ -1157,12 +1300,17 @@ export function useConversation({
       canonical(latestDraft.current) === canonical(command.draft)
         ? emptyPromptDraft()
         : latestDraft.current;
-    memory?.saveDraft(
-      `${independent ? "" : projectID}/${command.sessionID!}`,
-      remaining,
-    );
-    if (onAccepted && draftKey.endsWith("/new"))
-      memory?.saveDraft(draftKey, emptyPromptDraft());
+    const admittedKey = draftPrefix + command.sessionID!;
+    memory?.saveDraft(admittedKey, remaining);
+    if (draftKey !== admittedKey) {
+      const newDraftKey = methodKey(draftKey);
+      const pendingChoice = memory?.readSettings(newDraftKey);
+      if (pendingChoice) {
+        memory?.saveSettings(methodKey(admittedKey), pendingChoice);
+        memory?.saveSettings(newDraftKey, defaultSettings());
+      }
+      if (onAccepted) memory?.saveDraft(draftKey, emptyPromptDraft());
+    }
     memory?.changed();
     const acceptedEvidence = command.body.manifest?.project_evidence;
     if (acceptedEvidence)
@@ -1260,7 +1408,7 @@ export function useConversation({
     if (flight.current || !writable || !current()) return;
     let command = pending.current;
     if (!command) {
-      if (!allowed.allowed || !model) return;
+      if (!allowed.allowed || !model || !runLimit) return;
       const frozen = structuredClone(draft),
         requestKey = crypto.randomUUID();
       const frozenCanvasID = state.session ? state.session.canvas_id : canvasID;
@@ -1288,23 +1436,34 @@ export function useConversation({
             activeRun?.snapshot.state.execution_revision ??
             state.session?.execution_revision ??
             0,
-          budget_micros: defaultRunLimitMicros,
+          budget_micros: runLimit,
           manifest: {
             model_key: model.key,
             media_preferences: structuredClone(settings.mediaPreferences ?? {}),
             params: {},
             ...skillManifest(settings.skills),
+            ...(creationFlow.flow
+              ? { creation_flow: structuredClone(creationFlow.flow) }
+              : {}),
             ...(studioContext ? { studio_context: studioContext } : {}),
+            ...(characterSheet
+              ? { character_turnaround: structuredClone(characterSheet) }
+              : {}),
+            ...(creativeBriefID ? { creative_brief_id: creativeBriefID } : {}),
             ...(evidenceSource
               ? { project_evidence: citationPin(evidenceSource) }
               : {}),
             ...(shotField ? { shot_field: shotField } : {}),
             ...(mentioned.pin ? { canvas_references: mentioned.pin } : {}),
+            ...(shotProduction
+              ? { shot_production: structuredClone(shotProduction) }
+              : {}),
             ...(canvasSelection
               ? { canvas_selection: structuredClone(canvasSelection) }
               : {}),
             ...(scriptEpisode ? { script_episode: { ...scriptEpisode } } : {}),
             ...(scriptExcerpt ? { script_excerpt: { ...scriptExcerpt } } : {}),
+            ...(cardCount !== undefined ? { card_count: cardCount } : {}),
           },
           ...(selectedQuote ? { quoted_from: selectedQuote } : {}),
         },
@@ -1838,6 +1997,7 @@ export function useConversation({
     }
   }
   return {
+    ownerKey,
     draft,
     changeDraft,
     quote: quote?.identity === identity ? quote : null,
@@ -1847,9 +2007,19 @@ export function useConversation({
     models: state.models,
     modelCatalogLoading: state.modelCatalogLoading,
     modelCatalogError: state.modelCatalogError,
+    ownedSkills: state.skills.filter((skill) => skill.owned),
     refreshSkillCatalog: () => setSkillRefreshKey((key) => key + 1),
     retryModelCatalog: () => setModelRefreshKey((key) => key + 1),
     model,
+    runLimit: {
+      text: limitText,
+      valid: !!runLimit,
+      inline: !!characterSheet || !!shotProduction,
+      change: (text: string) => setLimitInput({ key: limitKey, text }),
+    },
+    methodFixed: !!requiredPin || !!creationFlow.flow,
+    creationFlow:
+      canvasID && authorized && !independent ? creationFlow : undefined,
     skills: requiredPackage
       ? requiredPin
         ? [requiredPin]

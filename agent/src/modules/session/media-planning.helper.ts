@@ -17,6 +17,8 @@ export function mediaPlanningContext(
   input: unknown,
   toolNames: readonly string[],
   read?: MediaRead,
+  producing = false,
+  characterSheet: boolean | number = false,
 ): string {
   if (read === 'pause')
     return '本轮停止提出新的操作。已提交的任务需要在原任务卡核实状态和可用控制，未收到取消回执不得声称已取消或已退款。';
@@ -30,12 +32,68 @@ export function mediaPlanningContext(
     return '本轮只询价。只说明可核实的价格与条件，没有可靠计价依据就说明限制，不创建报价或提交生成。';
   if (read === 'draft')
     return '本轮只提供讨论、构思或提示词。按要求直接回答，不创建报价、提交生成或改动画布。';
-  if (input === undefined) return '';
-  const choices = mediaPreferences.parse(input);
+  if (input === undefined && !producing && !characterSheet) return '';
+  const choices = mediaPreferences.parse(input === undefined ? {} : input);
   const selected = Object.keys(choices).length
     ? '本轮创作者的媒体设置（未指定的字段由你选择）：' + JSON.stringify(choices)
     : '';
   const tools = new Set(toolNames.map(name => name.replace(/^glowloom_/, '')));
+  if (typeof characterSheet === 'number' && characterSheet > 1) {
+    if (
+      ![
+        'catalog_models',
+        'operation_batch_quote',
+        'operation_batch_propose',
+      ].every(name => tools.has(name))
+    )
+      return '当前缺少批量三视图制作能力。请勿拆单。';
+    return [
+      '本轮已按顺序选定 ' +
+        characterSheet +
+        ' 个角色，每人仅生成一张三视图。先核对 catalog_models。',
+      '只调用一次 operation_batch_quote，items 数量必须为 ' +
+        characterSheet +
+        '。每项填写 model_key、params、capability=image.generate、mode=text2image、output_count=1、prompt=角色三视图。实际画面描述使用已确认的造型设定。',
+      '只将原 batch_id 交给 operation_batch_propose，等待作者确认清单。不创建额外任务，归档后仍须逐项采用。',
+      selected,
+    ]
+      .filter(Boolean)
+      .join('\n');
+  }
+  if (characterSheet) {
+    if (
+      !['catalog_models', 'operation_quote', 'operation_propose'].every(k =>
+        tools.has(k),
+      )
+    )
+      return '当前缺少三视图制作能力，请说明原因，不得改用其他任务。';
+    return [
+      '为用户选定的角色制作一张正面、侧面和背面并排的三视图。先用 catalog_models 确认支持 text2image 的 image.generate 模型和参数。',
+      '只调用一次 operation_quote，填写 model_key、params、prompt、capability=image.generate、mode=text2image、output_count=1。服务会加入已确认的角色与造型设定。不添加额外素材或任务。',
+      '只将原 operation_id 交给 operation_propose 后停止，等待用户核价批准。归档后仍需作者选择才能写入角色。',
+      selected,
+    ]
+      .filter(Boolean)
+      .join('\n');
+  }
+  if (producing) {
+    if (
+      ![
+        'catalog_models',
+        'operation_batch_quote',
+        'operation_batch_propose',
+      ].every(name => tools.has(name))
+    )
+      return '当前无法为所选分镜准备清单，请说明缺少的能力。';
+    return [
+      '仅为所选分镜准备文生视频。先用 catalog_models 查找符合指定条件的 video.generate 模型及参数。没有可用模型时说明原因。',
+      '按所选顺序一次调用 operation_batch_quote。每镜恰好一项，逐项原样保留 source，填写 model_key、params、prompt、capability=video.generate、mode=text2video、output_count=1。禁止拆单、换镜、增删或改写节点。',
+      '取得报价后只用原 batch_id 调用 operation_batch_propose，请创作者核对每镜内容和金额。等待确认时不得声称已生成。',
+      selected,
+    ]
+      .filter(Boolean)
+      .join('\n');
+  }
   const quoteTools = ['operation_quote', 'operation_batch_quote'].filter(name =>
     tools.has(name),
   );

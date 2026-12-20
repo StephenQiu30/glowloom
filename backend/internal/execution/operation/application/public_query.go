@@ -57,11 +57,12 @@ type CanvasHistoryResult struct {
 
 // TaskInput exposes only frozen prompt and project-owned media identities.
 type TaskInput struct {
-	Sequence     int32      `json:"sequence"`
-	Role         string     `json:"role"`
-	Text         *string    `json:"text" extensions:"x-nullable"`
-	MediaAssetID *uuid.UUID `json:"media_asset_id" extensions:"x-nullable"`
-	MaskAssetID  *uuid.UUID `json:"mask_asset_id" extensions:"x-nullable"`
+	MediaAssetRevision int64      `json:"media_asset_revision,omitempty"`
+	Sequence           int32      `json:"sequence"`
+	Role               string     `json:"role"`
+	Text               *string    `json:"text" extensions:"x-nullable"`
+	MediaAssetID       *uuid.UUID `json:"media_asset_id" extensions:"x-nullable"`
+	MaskAssetID        *uuid.UUID `json:"mask_asset_id" extensions:"x-nullable"`
 }
 
 // TaskOutput describes a candidate; preview authorization remains with media.
@@ -69,14 +70,16 @@ type TaskOutput struct {
 	Metadata      json.RawMessage `json:"metadata,omitempty"`
 	TextTruncated bool            `json:"text_truncated,omitempty"`
 	// OutputPolicy explicitly distinguishes usable unreviewed text from moderation approval.
-	OutputPolicy     string     `json:"output_policy,omitempty"`
-	Text             *string    `json:"text,omitempty"`
-	ID               uuid.UUID  `json:"id"`
-	Sequence         int32      `json:"sequence"`
-	Kind             string     `json:"kind"`
-	MediaAssetID     *uuid.UUID `json:"media_asset_id" extensions:"x-nullable"`
-	ModerationStatus string     `json:"moderation_status"`
-	CreateTime       time.Time  `json:"create_time"`
+	OutputPolicy string     `json:"output_policy,omitempty"`
+	Text         *string    `json:"text,omitempty"`
+	ID           uuid.UUID  `json:"id"`
+	Sequence     int32      `json:"sequence"`
+	Kind         string     `json:"kind"`
+	MediaAssetID *uuid.UUID `json:"media_asset_id" extensions:"x-nullable"`
+	// MediaAssetRevision is the version visible to the author in this task snapshot.
+	MediaAssetRevision int64     `json:"media_asset_revision,omitempty"`
+	ModerationStatus   string    `json:"moderation_status"`
+	CreateTime         time.Time `json:"create_time"`
 }
 
 // TaskEvent exposes lifecycle transitions with a stable reason, not private detail.

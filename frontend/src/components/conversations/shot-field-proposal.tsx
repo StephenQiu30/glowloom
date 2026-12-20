@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { isShotField, shotFields } from "./shot-fields";
 import { useRef, useState } from "react";
 import useSWR from "swr";
 import { decideAgentShotField, getAgentShotField } from "@/api/agent";
@@ -16,37 +17,117 @@ export function ShotFieldProposal({
   projectID: string;
   writable: boolean;
 }) {
-  const proposal = snapshot.events?.findLast(
+  const payload = snapshot.events?.findLast(
     (e) => e.event_type === "run.completed",
-  )?.payload.shot_field_proposal;
-  const change = proposal?.change;
+  )?.payload;
+  const rows: unknown = payload?.shot_field_proposals;
+  const group = rows !== undefined;
+  const list = group ? rows : [payload?.shot_field_proposal];
   if (
-    !isProjectID(proposal?.id) ||
-    !isProjectID(change?.canvas_id) ||
-    !isProjectID(change?.node_id) ||
-    !isProjectID(change?.shot_id) ||
-    !["framing", "dialogue"].includes(change.field) ||
-    typeof change.before !== "string" ||
-    typeof change.after !== "string"
+    !Array.isArray(list) ||
+    list.length < (group ? 2 : 1) ||
+    list.length > 20 ||
+    (group && payload?.shot_field_proposal)
   )
     return null;
-  const params = {
-    pid: projectID,
-    sid: snapshot.session_id,
-    rid: snapshot.root_run_id,
-    proposal: proposal.id,
+  const proposals = list.map((item: unknown) => readProposal(item));
+  const first = proposals[0]?.change;
+  if (
+    !first ||
+    proposals.some(
+      (p) =>
+        !p ||
+        p.change.canvas_id !== first.canvas_id ||
+        p.change.field !== first.field,
+    ) ||
+    new Set(proposals.map((p) => p?.id)).size !== list.length ||
+    new Set(proposals.map((p) => p?.change.node_id)).size !== list.length ||
+    new Set(proposals.map((p) => p?.change.shot_id)).size !== list.length
+  )
+    return null;
+  return proposals.map((proposal, index) => {
+    if (!proposal) return null;
+    const { change, id } = proposal;
+    const params = {
+      pid: projectID,
+      sid: snapshot.session_id,
+      rid: snapshot.root_run_id,
+      proposal: id,
+    };
+    return (
+      <Decision
+        key={id}
+        params={params}
+        writable={writable}
+        ordinal={group ? index + 1 : undefined}
+        label={shotFields[change.field]}
+        linked={proposal.linked}
+        before={change.before}
+        after={change.after}
+        href={`/canvas?${new URLSearchParams({ canvas_id: change.canvas_id, node_id: change.node_id })}`}
+      />
+    );
+  });
+}
+
+function readProposal(item: unknown) {
+  if (
+    !item ||
+    typeof item !== "object" ||
+    !("id" in item) ||
+    !isProjectID(item.id) ||
+    !("change" in item) ||
+    !item.change ||
+    typeof item.change !== "object"
+  )
+    return;
+  const c = item.change as Record<string, unknown>;
+  const linked = "linked" in item ? item.linked : undefined;
+  let linkedID: string | undefined;
+  if (linked !== undefined) {
+    if (
+      !linked ||
+      typeof linked !== "object" ||
+      !("node_id" in linked) ||
+      !isProjectID(linked.node_id) ||
+      linked.node_id === c.node_id ||
+      !("input_revision" in linked) ||
+      typeof linked.input_revision !== "string" ||
+      !/^[1-9]\d*$/.test(linked.input_revision) ||
+      (c.field !== "image_prompt" && c.field !== "video_prompt")
+    )
+      return;
+    linkedID = linked.node_id;
+  }
+  if (
+    !isProjectID(c.canvas_id) ||
+    !isProjectID(c.node_id) ||
+    !isProjectID(c.shot_id) ||
+    !isShotField(c.field) ||
+    typeof c.before !== "string" ||
+    !c.before.trim() ||
+    typeof c.after !== "string" ||
+    !c.after.trim() ||
+    c.before.trim() === c.after.trim() ||
+    c.after.includes("\0") ||
+    /[\r\n]/.test(c.after) ||
+    Array.from(c.after).length > 500
+  )
+    return;
+  return {
+    id: item.id,
+    linked: linkedID
+      ? `/canvas?${new URLSearchParams({ canvas_id: c.canvas_id, node_id: linkedID })}`
+      : undefined,
+    change: {
+      canvas_id: c.canvas_id,
+      node_id: c.node_id,
+      shot_id: c.shot_id,
+      field: c.field,
+      before: c.before,
+      after: c.after,
+    },
   };
-  return (
-    <Decision
-      key={proposal.id}
-      params={params}
-      writable={writable}
-      label={change.field === "framing" ? "景别" : "对白"}
-      before={change.before}
-      after={change.after}
-      href={`/canvas?${new URLSearchParams({ canvas_id: change.canvas_id, node_id: change.node_id })}`}
-    />
-  );
 }
 
 function verify(receipt: API.ShotFieldDecision, id: string) {
@@ -63,16 +144,20 @@ function verify(receipt: API.ShotFieldDecision, id: string) {
 }
 
 function Decision({
+  ordinal,
   params,
   writable,
   label,
+  linked,
   before,
   after,
   href,
 }: {
+  ordinal?: number;
   params: API.getAgentShotFieldParams;
   writable: boolean;
   label: string;
+  linked?: string;
   before: string;
   after: string;
   href: string;
@@ -112,16 +197,26 @@ function Decision({
   }
   return (
     <section
-      aria-label="单镜修改建议"
+      aria-label={
+        ordinal ? "选中第 " + ordinal + " 项修改建议" : "单镜修改建议"
+      }
       className="my-2 grid gap-2 rounded-md border p-3"
     >
-      <p className="font-medium">{label}修改建议</p>
+      <p className="font-medium">
+        {ordinal && "选中第 " + ordinal + " 项 · "}
+        {label}修改建议
+      </p>
       <dl className="grid gap-1 text-sm">
         <dt className="text-muted-foreground">原{label}</dt>
         <dd>{before}</dd>
         <dt className="text-muted-foreground">建议{label}</dt>
         <dd>{after}</dd>
       </dl>
+      {linked && (
+        <Link className="text-sm underline" href={linked}>
+          {label === "首帧提示词" ? "同步修改首帧草稿" : "同步修改视频草稿"}
+        </Link>
+      )}
       <div className="flex flex-wrap items-center gap-2">
         <Button asChild variant="ghost" size="sm">
           <Link href={href}>定位原镜头</Link>

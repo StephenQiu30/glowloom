@@ -29,7 +29,7 @@ func readShotReceipt(tx *gorm.DB, s domain.Scope, id uuid.UUID) (shotDelivery, e
 		return shotDelivery{}, domain.ErrNotFound
 	}
 	var result shotDelivery
-	if json.Unmarshal(row.Result, &result) != nil || result.DeliveryID != id || result.VideoExportID == uuid.Nil || result.ProjectExportID == uuid.Nil {
+	if json.Unmarshal(row.Result, &result) != nil || result.DeliveryID != id || !result.Input.valid() || result.VideoExportID == uuid.Nil || result.ProjectExportID == uuid.Nil || result.VideoExportID == result.ProjectExportID || result.TimelineNodeID == uuid.Nil || int64(result.CanvasRevision) <= result.Input.ExpectedRevision {
 		return result, domain.ErrConflict
 	}
 	if s.CanvasID != nil && *s.CanvasID != result.Input.CanvasID {
@@ -47,22 +47,30 @@ func refreshShotDelivery(ctx context.Context, tx *gorm.DB, s domain.Scope, resul
 		if err != nil {
 			return result, businessError(err)
 		}
-		if job.Source.CanvasID != result.Input.CanvasID || job.Source.NodeID != result.TimelineNodeID || job.Source.Revision != int64(result.CanvasRevision) {
+		kind := result.Input.ProjectFormat
+		if id == result.VideoExportID {
+			kind = tooldomain.OutputVideo
+		}
+		if job.ID != id || job.ProjectID != s.ProjectID || job.OutputKind != kind || job.Source.CanvasID != result.Input.CanvasID || job.Source.NodeID != result.TimelineNodeID || job.Source.Revision != int64(result.CanvasRevision) {
 			return result, domain.ErrConflict
 		}
 		result.Jobs = append(result.Jobs, job)
 		if job.Status == tooldomain.Succeeded {
+			if job.SHA256 == nil || len(*job.SHA256) != 64 || job.Attempt < 1 {
+				artifactMissing = true
+				continue
+			}
 			var evidenceErr error
 			if id == result.VideoExportID {
 				_, asset, e := exportStore(tx).PreviewAsset(ctx, agentapp.Principal(s), s.ProjectID, id)
 				evidenceErr = e
-				if e == nil && (job.AssetID == nil || asset.ID != *job.AssetID || !asset.CanReference() || !asset.ObjectLocation.Readable(asset.ObjectKey)) {
+				if e == nil && (job.AssetID == nil || asset.ID != *job.AssetID || asset.ProjectID != job.ProjectID || asset.Kind != "video" || asset.SHA256 == nil || *asset.SHA256 != *job.SHA256 || !asset.CanReference() || !asset.ObjectLocation.Readable(asset.ObjectKey)) {
 					evidenceErr = mediatool.ErrConflict
 				}
 			} else {
 				_, artifact, e := exportStore(tx).PreviewArtifact(ctx, agentapp.Principal(s), s.ProjectID, id)
 				evidenceErr = e
-				if e == nil && (job.ArtifactID == nil || artifact.ID != *job.ArtifactID || !artifact.ObjectLocation.Readable(artifact.ObjectKey)) {
+				if e == nil && (job.ArtifactID == nil || artifact.ID != *job.ArtifactID || artifact.JobID != job.ID || artifact.ProjectID != job.ProjectID || artifact.Format != kind || artifact.Attempt != job.Attempt || artifact.SHA256 != *job.SHA256 || !artifact.ObjectLocation.Readable(artifact.ObjectKey)) {
 					evidenceErr = mediatool.ErrConflict
 				}
 			}

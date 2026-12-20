@@ -39,6 +39,7 @@ export async function executeTaskPlan(input: {
   goal: string;
   signal: AbortSignal;
   capabilities: PlanCapabilities;
+  authored?: boolean;
   progress: PlanProgress;
   trace?: Pick<AgentRunTracer, 'recordSpan'> | undefined;
   runStep: (request: PlanStepRequest) => Promise<StepExecutionOutput>;
@@ -47,6 +48,14 @@ export async function executeTaskPlan(input: {
   const activate = async (snapshot: TaskPlanSnapshot) => {
     signal.throwIfAborted();
     capabilities.prepare(snapshot);
+    if (
+      input.authored &&
+      snapshot.steps.some(step => {
+        const scope = capabilities.get(step);
+        return !scope.skill || scope.missing;
+      })
+    )
+      throw new Error('plan_step_capability_unavailable');
     await progress.activate(snapshot, capabilities);
   };
   await activate(plan);
@@ -55,6 +64,7 @@ export async function executeTaskPlan(input: {
     signal,
     goal,
     availableToolNames: capabilities.availableToolNames,
+    completeInputs: input.authored === true,
     ...(progress.released ? {released: progress.released} : {}),
     ...(progress.load
       ? {loadConfirmedOutput: progress.load.bind(progress)}

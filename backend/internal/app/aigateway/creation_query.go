@@ -156,7 +156,7 @@ func (c Creation) Task(ctx context.Context, a identity.Principal, p, id uuid.UUI
 			out.Params = canonical(mediaIntent.Params)
 			for i, ref := range mediaIntent.References {
 				id := ref.ID
-				out.Inputs = append(out.Inputs, operation.TaskInput{Sequence: int32(i + 1), Role: ref.Role, MediaAssetID: &id})
+				out.Inputs = append(out.Inputs, operation.TaskInput{Sequence: int32(i + 1), Role: ref.Role, MediaAssetID: &id, MediaAssetRevision: ref.AssetRevision})
 			}
 		}
 		out.Params = generationParams(call)
@@ -349,7 +349,7 @@ func projectMediaDelivery(ctx context.Context, tx *gorm.DB, project, id uuid.UUI
 			Sequence: int32(sequence), Kind: summary.Kind, ModerationStatus: "pending", CreateTime: record.Created}
 		if artifact.State == "ready" {
 			read := media.GatewayDeliveryIdentity{ProjectID: project, RequestID: id, AssetID: artifact.AssetID, Kind: mediadomain.Kind(artifact.Kind), SHA256: artifact.SHA256}
-			_, readable, err := pgmedia.NewDeliveryAssets(tx).ReadGatewayDeliveryAsset(ctx, read)
+			asset, readable, err := pgmedia.NewDeliveryAssets(tx).ReadGatewayDeliveryAsset(ctx, read)
 			if err != nil {
 				return err
 			}
@@ -360,6 +360,7 @@ func projectMediaDelivery(ctx context.Context, tx *gorm.DB, project, id uuid.UUI
 			} else {
 				item.ModerationStatus = "passed"
 				item.MediaAssetID = &artifact.AssetID
+				item.MediaAssetRevision = asset.Revision
 				item.Metadata = summary.Metadata
 			}
 		} else {

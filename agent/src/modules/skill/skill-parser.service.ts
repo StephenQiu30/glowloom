@@ -71,6 +71,8 @@ export class SkillParserService {
         ? {deliveryKind: meta['glowloom.delivery']}
         : {}),
       deliveryKinds: csvList(meta['glowloom.delivery_kinds']),
+      deliveryShape: meta['glowloom.delivery_shape'],
+      requiredInput: meta['glowloom.required_input'],
       ...(optionalInt(meta['glowloom.delivery_count']) !== undefined
         ? {deliveryCount: optionalInt(meta['glowloom.delivery_count'])}
         : {}),
@@ -84,6 +86,7 @@ export class SkillParserService {
       ...(typeof meta['glowloom.role'] === 'string'
         ? {role: meta['glowloom.role']}
         : {}),
+      contextRead: meta['glowloom.context_read'],
       tools: csvList(meta['glowloom.tools']),
       optionalTools: csvList(meta['glowloom.tools_optional']),
       mcpServers: csvList(meta['glowloom.mcp_servers']),
@@ -93,6 +96,24 @@ export class SkillParserService {
         : {}),
     });
 
+    if (
+      runtime.requiredInput === 'single_image_flow' &&
+      sourceKind !== 'builtin'
+    )
+      throw new Error('A media approval step requires a built-in method');
+    if (
+      runtime.contextRead &&
+      (sourceKind !== 'builtin' ||
+        runtime.scope !== 'current-project' ||
+        runtime.deliveryKind !== 'text' ||
+        runtime.studioPhrases.length ||
+        runtime.mcpServers.length ||
+        !runtime.tools.includes(runtime.contextRead) ||
+        runtime.optionalTools.includes(runtime.contextRead))
+    )
+      throw new Error(
+        'A context reader must be a required built-in project read',
+      );
     for (const tool of runtime.tools)
       skillToolBinding(tool, runtime.mcpServers);
     return {

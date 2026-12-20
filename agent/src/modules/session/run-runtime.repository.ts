@@ -106,26 +106,44 @@ export class RunRuntimeRepository {
 
   async conversationHistory(
     runId: string,
-  ): Promise<Array<{role: 'user' | 'assistant'; content: string}>> {
+    includeCurrent = false,
+  ): Promise<
+    Array<{role: 'user' | 'assistant'; content: string; sequence: number}>
+  > {
     const rows = await this.db.$queryRaw<
-      Array<{goal: string; content: string}>
+      Array<{goal: string; content: string; revision: bigint}>
     >`
-      SELECT previous.goal, reply.content
+      SELECT previous.accepted_revision revision,
+       left(coalesce(previous.input->>'plain_text',previous.goal),2048) goal,
+       left(string_agg(reply.content,'' ORDER BY reply.seq,reply.part_index),4096) content
       FROM agent.service_runs AS current
-      INNER JOIN agent.service_runs AS previous
-        ON previous.session_id = current.session_id
-      INNER JOIN agent.service_public_messages AS reply
-        ON reply.run_id = previous.id
-      WHERE current.id = ${runId}::uuid
-        AND previous.accepted_revision < current.accepted_revision
-        AND previous.status = 'completed'
-        AND reply.kind = 'assistant'
-      ORDER BY previous.accepted_revision DESC, reply.seq DESC
+      INNER JOIN agent.service_sessions s ON s.id=current.session_id AND s.archived_at IS NULL
+      INNER JOIN agent.service_runs AS previous ON previous.session_id=current.session_id
+      INNER JOIN agent.service_public_messages AS reply ON reply.run_id=previous.id AND reply.kind='assistant'
+      WHERE current.id=${runId}::uuid AND previous.status='completed'
+       AND (previous.accepted_revision < current.accepted_revision OR (${includeCurrent} AND previous.id=current.id))
+       AND coalesce(previous.input->>'project_memory_version',previous.manifest->>'project_memory_version')
+         IS NOT DISTINCT FROM coalesce(current.input->>'project_memory_version',current.manifest->>'project_memory_version')
+       AND coalesce(previous.input->>'project_evidence_version',previous.manifest->>'project_evidence_version')
+         IS NOT DISTINCT FROM coalesce(current.input->>'project_evidence_version',current.manifest->>'project_evidence_version')
+       AND NOT EXISTS (SELECT 1 FROM agent.service_run_events e WHERE e.run_id=previous.id
+        AND e.event_type='run.completed' AND e.payload ? 'memory_updates')
+      GROUP BY previous.id
+      ORDER BY previous.accepted_revision DESC
       LIMIT 8
     `;
+    // Positions must remain stable after the bounded history window advances.
     return rows.reverse().flatMap(row => [
-      {role: 'user' as const, content: row.goal.slice(0, 2048)},
-      {role: 'assistant' as const, content: row.content.slice(0, 4096)},
+      {
+        role: 'user' as const,
+        content: row.goal,
+        sequence: Number(row.revision) * 2 - 1,
+      },
+      {
+        role: 'assistant' as const,
+        content: row.content,
+        sequence: Number(row.revision) * 2,
+      },
     ]);
   }
 
@@ -149,6 +167,7 @@ export class RunRuntimeRepository {
       id: string;
       session_id: string;
       workflow_run_id: string | null;
+      lease_owner?: string | null;
       status: RunStatus;
     }>
   > {
@@ -157,10 +176,11 @@ export class RunRuntimeRepository {
         id: string;
         session_id: string;
         workflow_run_id: string | null;
+        lease_owner?: string | null;
         status: string;
       }>
     >`
-      SELECT id, session_id, workflow_run_id, status
+      SELECT id, session_id, workflow_run_id, lease_owner, status
       FROM agent.service_runs
       WHERE status IN ('queued', 'running')
         AND workflow_run_id IS NULL

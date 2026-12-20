@@ -39,6 +39,16 @@ import (
 
 // Exercises the distributed catalog, public admission, Pi, MCP and a real short-drama Yjs document.
 func TestPublicShippedSceneCards(t *testing.T) {
+	testShippedSceneCards(t, 0)
+}
+
+func TestVariableShots(t *testing.T) {
+	for _, count := range []int{2, 4} {
+		t.Run(fmt.Sprint(count), func(t *testing.T) { testShippedSceneCards(t, count) })
+	}
+}
+
+func testShippedSceneCards(t *testing.T, custom int) {
 	env := boundaryEnvironment(t)
 	actor, project := agentfixture.CreationProject(t, env.db)
 	db := agentfixture.BusinessDatabase(t, env.adminURL)
@@ -59,6 +69,9 @@ func TestPublicShippedSceneCards(t *testing.T) {
 		}
 		if scope.CanvasID == nil || *scope.CanvasID != doc.ID {
 			return domain.CallResult{}, fmt.Errorf("wrong destination")
+		}
+		if custom > 0 {
+			return shotListModel(raw, custom)
 		}
 		if strings.Contains(string(raw), "只返回新景别") {
 			return completed(`{"output":"近景","usage":{"input_tokens":4,"output_tokens":1},"stop_reason":"stop","model_key":"boundary-fixture"}`, 0), nil
@@ -102,7 +115,7 @@ func TestPublicShippedSceneCards(t *testing.T) {
 	router := gin.New()
 	api := router.Group("/api", func(c *gin.Context) { c.Set("principal", actor) })
 	scope := domain.Scope{ActorID: actor.ID, OrgID: actor.OrgID, ScopeID: actor.ScopeID, ProjectID: project}
-	agenthttp.NewPublicHandler(boundary.Store, boundary.Store, runtime).WithSceneTimeline(boundary.SceneTimeline).WithShotVideo(boundary.PrepareShotVideo).WithShotFields(boundary.ShotFieldDecision).WithCanvasAccess(boundary.CheckCanvas).WithConversationInputs(fixtureInputs{scope: scope}).Register(api)
+	agenthttp.NewPublicHandler(boundary.Store, boundary.Store, runtime).WithSceneTimeline(boundary.SceneTimeline).WithShotDrafts(boundary).WithShotFields(boundary.ShotFieldDecision).WithCanvasAccess(boundary.CheckCanvas).WithConversationInputs(fixtureInputs{scope: scope}).Register(api)
 	agenthttp.RegisterSkillManagement(api, boundary.Store, runtime.ListBuiltinSkills)
 	storageConfig := storagefixture.Configuration(t, sceneStorageEndpoint, sceneStorageBucket)
 	storageConfig.Profiles[sceneStorageProfile] = storageConfig.Profiles[storageConfig.DefaultWriteProfile]
@@ -121,6 +134,15 @@ func TestPublicShippedSceneCards(t *testing.T) {
 	pins := map[string]map[string]string{}
 	for _, s := range skills {
 		pins[s.BuiltinName] = map[string]string{"name": s.BuiltinName, "digest": s.ResourceHash}
+		switch s.BuiltinName {
+		case "drama-shot-list":
+			require.Equal(t, "shot-list", s.DeliveryShape)
+			require.Equal(t, "script_excerpt", s.RequiredInput)
+			require.Zero(t, s.DeliveryCount)
+		case "drama-scene-shots":
+			require.EqualValues(t, 3, s.DeliveryCount)
+			require.Empty(t, s.DeliveryShape)
+		}
 	}
 	require.Contains(t, pins, "drama-scene-shots")
 	require.Contains(t, pins, "drama-scene-assets")
@@ -130,10 +152,14 @@ func TestPublicShippedSceneCards(t *testing.T) {
 	var revision int64
 	var originalManifest map[string]interface{}
 	var selection map[string]any
+	requestedField := "framing"
 	submit := func(method, retry, status string) runtimeclient.RunSnapshot {
 		body := map[string]any{"request_id": uuid.NewString(), "expected_execution_revision": revision, "canvas_id": doc.ID, "input": boundaryDraft("站台告别。阿禾递出红车票，列车离站。"), "budget_micros": 1000000, "manifest": map[string]any{"model_key": "boundary-fixture", "builtin_skills": []map[string]string{pins[method]}}}
 		if method == "canvas-shot-field" {
-			body["manifest"].(map[string]any)["shot_field"] = "framing"
+			body["manifest"].(map[string]any)["shot_field"] = requestedField
+		}
+		if method == "drama-shot-list" {
+			body["manifest"].(map[string]any)["card_count"] = custom
 		}
 		if method != "canvas-selection-review" && method != "canvas-shot-field" {
 			body["manifest"].(map[string]any)["script_excerpt"] = excerpt
@@ -162,7 +188,14 @@ func TestPublicShippedSceneCards(t *testing.T) {
 		t.Fatalf("missing public receipt in %v", s.Events)
 		return nil
 	}
-	first := submit("drama-scene-shots", "", "completed")
+	method := "drama-scene-shots"
+	expected := 3
+	if custom > 0 {
+		method = "drama-shot-list"
+		expected = custom
+		require.Contains(t, pins, method)
+	}
+	first := submit(method, "", "completed")
 	written := delivery(first)
 	require.Equal(t, "written", written["status"])
 	require.Equal(t, doc.ID.String(), written["canvas_id"])
@@ -170,13 +203,55 @@ func TestPublicShippedSceneCards(t *testing.T) {
 	require.EqualValues(t, excerpt["version_id"].(uuid.UUID).String(), written["source"].(map[string]any)["version_id"])
 	nodes, ok := written["nodes"].([]any)
 	require.True(t, ok)
-	require.Len(t, nodes, 3)
+	require.Len(t, nodes, expected)
 	for i, value := range nodes {
 		item := value.(map[string]any)
 		var title string
 		require.NoError(t, env.db.Raw("SELECT title FROM canvas.node WHERE document_id=? AND id=? AND NOT is_delete", doc.ID, item["node_id"]).Scan(&title).Error)
 		require.Contains(t, title, item["title"])
 		require.EqualValues(t, i, item["position"])
+	}
+	ownerStore := pgcanvas.NewScopedStore(db, func(tx *gorm.DB) canvas.MediaReader {
+		return mediawire.LegacyAssetReader(media.NewAssetQuery(pgmedia.NewScopedStore(tx, mediawire.NewMediaWorkerScopeAccess)))
+	}, mediawire.NewWorkerCanvasProjectAccess)
+	if custom > 0 {
+		state := func() canvas.YjsState {
+			s, e := ownerStore.LoadYjs(t.Context(), actor, doc.ID)
+			require.NoError(t, e)
+			return s
+		}
+		trial := shotListTrial{
+			client:   client,
+			run:      endpoint + "/" + first.RootRunId,
+			canvasID: doc.ID,
+			state:    state,
+			edit: func(op canvasdomain.Operation) {
+				_, e := canvasfixture.NewEditService(ownerStore).Edit(t.Context(), actor, doc.ID, uuid.NewString(), canvasfixture.EditInput{Operations: []canvasdomain.Operation{op}})
+				require.NoError(t, e)
+			},
+			propose: func(node uuid.UUID, field string) (string, map[string]any) {
+				s := state()
+				selection = map[string]any{"canvas_id": doc.ID, "revision": fmt.Sprint(s.CommandDocument.Revision), "commit_seq": fmt.Sprint(s.CommitSeq), "node_ids": []uuid.UUID{node}}
+				requestedField = field
+				run := submit("canvas-shot-field", "", "completed")
+				for _, event := range run.Events {
+					if v, ok := event.Payload["shot_field_proposal"].(map[string]any); ok {
+						change := v["change"].(map[string]any)
+						require.Equal(t, field, change["field"])
+						require.Equal(t, node.String(), change["node_id"])
+						return endpoint + "/" + run.RootRunId + "/shot-fields/" + v["id"].(string), v
+					}
+				}
+				t.Fatal("missing single-shot suggestion")
+				return "", nil
+			},
+		}
+		trial.check(t, nodes)
+		var orders struct{ Quotes, Requests int64 }
+		require.NoError(t, env.db.Raw(`SELECT (SELECT count(*) FROM ai.creation WHERE project_id=?) quotes,(SELECT count(*) FROM ai.request WHERE project_id=?) requests`, project, project).Scan(&orders).Error)
+		require.Zero(t, orders.Quotes)
+		require.Zero(t, orders.Requests)
+		return
 	}
 	retry := submit("drama-scene-shots", first.RootRunId, "completed")
 	reused := delivery(retry)
@@ -195,9 +270,6 @@ func TestPublicShippedSceneCards(t *testing.T) {
 	selection["revision"] = written["content_revision"]
 	submit("canvas-selection-review", "", "failed")
 	require.EqualValues(t, 1, reviews.Load())
-	ownerStore := pgcanvas.NewScopedStore(db, func(tx *gorm.DB) canvas.MediaReader {
-		return mediawire.LegacyAssetReader(media.NewAssetQuery(pgmedia.NewScopedStore(tx, mediawire.NewMediaWorkerScopeAccess)))
-	}, mediawire.NewWorkerCanvasProjectAccess)
 	second := uuid.MustParse(nodes[1].(map[string]any)["node_id"].(string))
 	require.NotEmpty(t, nodes[1].(map[string]any)["shot_id"])
 	currentSelection := func() {

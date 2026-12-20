@@ -1,6 +1,6 @@
 import {isDeepStrictEqual} from 'node:util';
 import {randomUUID} from 'node:crypto';
-import {Injectable, Optional} from '@nestjs/common';
+import {Inject, Injectable, Optional} from '@nestjs/common';
 import {AgentError} from '../../common/errors/agent.errors.js';
 import type {Prisma} from '../../generated/prisma/client.js';
 import {PrismaService} from '../../infrastructure/prisma/prisma.service.js';
@@ -101,8 +101,7 @@ function mapInterruptRow(row: {
     summary: row.summary,
     schema: asObject(row.schemaJson) as InterruptSchemaSpec,
     payload: asObject(row.payloadJson),
-    allowedActions:
-      allowedActions.length > 0 ? allowedActions : ['approve', 'cancel'],
+    allowedActions,
     checkpoint: asObject(row.checkpointJson) as InterruptCheckpoint,
     ...(row.decisionId ? {decisionId: row.decisionId} : {}),
     ...(parsedResolution?.success
@@ -154,7 +153,11 @@ export class HitlRepository {
   private readonly memInterrupts = new Map<string, AgentInterruptRecord>();
   private readonly memPolicies = new Map<string, HitlPolicyRecord>();
 
-  constructor(@Optional() private readonly prisma?: PrismaService) {}
+  constructor(
+    @Inject(PrismaService)
+    @Optional()
+    private readonly prisma?: {client: Prisma.TransactionClient},
+  ) {}
 
   private policyKey(scopeType: HitlScopeType, scopeId: string): string {
     return `${scopeType}:${scopeId}`;
@@ -210,6 +213,8 @@ export class HitlRepository {
 
   async upsertPolicy(raw: UpsertHitlPolicyInput): Promise<HitlPolicyRecord> {
     const input = upsertHitlPolicySchema.parse(raw);
+    if (input.scopeType === 'global' && input.scopeId !== 'default')
+      throw new AgentError('invalid_request', '全局策略范围无效');
     const forbidden = input.autoApproveToolNames.filter(name =>
       isTier2ProtectedTool(name),
     );
@@ -226,11 +231,19 @@ export class HitlRepository {
     const normalizedForce = [
       ...new Set(input.forceInterruptToolNames.map(canonicalHitlToolName)),
     ];
-    const now = new Date();
+    const scope = {scopeType: input.scopeType, scopeId: input.scopeId};
+    const expected = input.expectedUpdatedAt;
+    const stale = () =>
+      new AgentError('conflict', '策略已更新，请刷新后重试', 409);
+    const now = new Date(
+      Math.max(Date.now(), expected ? Date.parse(expected) + 1 : 0),
+    );
     if (!this.prisma) {
       const existing = this.memPolicies.get(
         this.policyKey(input.scopeType, input.scopeId),
       );
+      if (expected !== undefined && (existing?.updatedAt ?? null) !== expected)
+        throw stale();
       const record: HitlPolicyRecord = {
         id: existing?.id ?? randomUUID(),
         scopeType: input.scopeType,
@@ -249,35 +262,37 @@ export class HitlRepository {
       );
       return record;
     }
-    const row = await this.prisma.client.hitlPolicy.upsert({
-      where: {
-        scopeType_scopeId: {
-          scopeType: input.scopeType,
-          scopeId: input.scopeId,
-        },
-      },
-      create: {
-        id: randomUUID(),
-        scopeType: input.scopeType,
-        scopeId: input.scopeId,
-        mode: input.mode,
-        requirePlanReviewMinSteps: input.requirePlanReviewMinSteps,
-        autoApproveToolNames: toJsonValue(normalizedAuto),
-        forceInterruptToolNames: toJsonValue(normalizedForce),
-        interruptTimeoutSec: input.interruptTimeoutSec,
-        updatedBy: input.updatedBy ?? null,
-        updatedAt: now,
-      },
-      update: {
-        mode: input.mode,
-        requirePlanReviewMinSteps: input.requirePlanReviewMinSteps,
-        autoApproveToolNames: toJsonValue(normalizedAuto),
-        forceInterruptToolNames: toJsonValue(normalizedForce),
-        interruptTimeoutSec: input.interruptTimeoutSec,
-        updatedBy: input.updatedBy ?? null,
-        updatedAt: now,
-      },
-    });
+    const fields = {
+      mode: input.mode,
+      requirePlanReviewMinSteps: input.requirePlanReviewMinSteps,
+      autoApproveToolNames: toJsonValue(normalizedAuto),
+      forceInterruptToolNames: toJsonValue(normalizedForce),
+      interruptTimeoutSec: input.interruptTimeoutSec,
+      updatedBy: input.updatedBy ?? null,
+      updatedAt: now,
+    };
+    const create = {id: randomUUID(), ...scope, ...fields};
+    const policies = this.prisma.client.hitlPolicy;
+    if (expected === undefined) {
+      return mapPolicyRow(
+        await policies.upsert({
+          where: {scopeType_scopeId: scope},
+          create,
+          update: fields,
+        }),
+      );
+    }
+    const [row] =
+      expected === null
+        ? await policies.createManyAndReturn({
+            data: [create],
+            skipDuplicates: true,
+          })
+        : await policies.updateManyAndReturn({
+            where: {...scope, updatedAt: new Date(expected)},
+            data: fields,
+          });
+    if (!row) throw stale();
     return mapPolicyRow(row);
   }
 
@@ -288,10 +303,14 @@ export class HitlRepository {
     const now = new Date();
     const timeoutSec = Math.max(60, Math.min(86_400, input.timeoutSec ?? 1800));
     const expiresAt = new Date(now.getTime() + timeoutSec * 1000);
-    const allowedActions: InterruptAction[] =
-      input.allowedActions && input.allowedActions.length > 0
-        ? [...new Set(input.allowedActions)]
-        : ['approve', 'cancel'];
+    const allowedActions: InterruptAction[] = [
+      ...new Set(
+        input.allowedActions ??
+          (input.kind === 'clarification'
+            ? (['provide_input', 'cancel'] as const)
+            : (['approve', 'cancel'] as const)),
+      ),
+    ];
 
     if (!this.prisma) {
       const record: AgentInterruptRecord = {
@@ -398,7 +417,7 @@ export class HitlRepository {
       decisionId: string;
       action: InterruptAction;
       payload?: Record<string, unknown>;
-      resolvedBy?: string;
+      resolvedBy: string;
     },
   ): Promise<{record: AgentInterruptRecord; deduplicated: boolean}> {
     const replay = (record: AgentInterruptRecord) => {
@@ -406,8 +425,7 @@ export class HitlRepository {
         record.resolutionAction !== input.action ||
         (input.payload !== undefined &&
           !isDeepStrictEqual(record.resolutionPayload ?? {}, input.payload)) ||
-        (input.resolvedBy !== undefined &&
-          record.resolvedBy !== input.resolvedBy)
+        record.resolvedBy !== input.resolvedBy
       ) {
         throw new AgentError(
           'conflict',
@@ -424,6 +442,8 @@ export class HitlRepository {
     if (!existing) {
       throw new AgentError('not_found', `Interrupt ${id} not found`, 404);
     }
+    if (existing.actorId !== input.resolvedBy)
+      throw new AgentError('not_found', '中断不可用', 404);
     if (existing.decisionId && existing.decisionId === input.decisionId) {
       return replay(existing);
     }
@@ -467,7 +487,12 @@ export class HitlRepository {
       return {record: updated, deduplicated: false};
     }
     const updatedCount = await this.prisma.client.agentInterrupt.updateMany({
-      where: {id, status: 'pending'},
+      where: {
+        id,
+        actorId: input.resolvedBy,
+        status: 'pending',
+        expiresAt: {gt: now},
+      },
       data: {
         status: nextStatus,
         decisionId: input.decisionId,

@@ -25,6 +25,16 @@ export function skillOptionKey(skill: ConversationSkillPin) {
   ]);
 }
 
+function methodSource(item: CatalogSkill) {
+  if (item.publication === "withdrawn") return "已撤回";
+  if (item.publication === "superseded") return "旧版";
+  if (item.role) return "专家";
+  if (item.builtin_name) return "内置";
+  if (item.source_kind === "private") return "私有";
+  const range = item.source_kind === "marketplace" ? "公开" : "项目";
+  return item.owned ? "我的 · " + range : range;
+}
+
 export function ConversationSkillPicker({
   skills,
   selected,
@@ -109,7 +119,13 @@ export function ConversationSkillPicker({
                     key={skillOptionKey(skill)}
                     data-checked={picked}
                     aria-description={picked ? "已选用" : undefined}
-                    aria-label={skill.name}
+                    aria-label={
+                      skill.publication
+                        ? [skill.name, skill.version, methodSource(skill)].join(
+                            " ",
+                          )
+                        : skill.name
+                    }
                     disabled={!skill.enabled && !picked}
                     data-highlighted={active === skill}
                     onPointerMove={() => onHighlight(skill)}
@@ -128,13 +144,12 @@ export function ConversationSkillPicker({
                       <span className="flex items-center gap-1.5">
                         <span className="truncate text-sm font-medium">
                           {skill.name}
+                          {skill.version && !skill.builtin_name
+                            ? " · " + skill.version
+                            : ""}
                         </span>
                         <span className="shrink-0 rounded bg-muted px-1 text-[10px] text-muted-foreground">
-                          {skill.role
-                            ? "专家"
-                            : skill.builtin_name
-                              ? "内置"
-                              : "项目"}
+                          {methodSource(skill)}
                         </span>
                       </span>
                       <span className="mt-0.5 block truncate text-xs text-muted-foreground">

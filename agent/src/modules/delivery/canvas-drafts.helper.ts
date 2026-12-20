@@ -1,3 +1,10 @@
+import {InputIssue} from '../context/input-observation.helper.js';
+import type {ReferenceRevisionChoice} from '../tool-calling/reference-revision.policy.js';
+import {
+  operationCheckpoint,
+  readOperationReceipt,
+} from '../../infrastructure/go-business/operation-receipt.client.js';
+import type {BusinessClientConfig} from '../../infrastructure/go-business/business-client.config.js';
 import {z} from 'zod';
 import {runIdentifier} from '../../infrastructure/identity/run-identifier.helper.js';
 import {DomainError} from '../skill/skill-domains.loader.js';
@@ -73,6 +80,7 @@ const receipt = z.object({
     status: z.enum(['written', 'reused']),
     canvas_id: z.uuid(),
     source: scriptExcerptPin.optional(),
+    brief_id: z.uuid().optional(),
     content_revision: z
       .string()
       .regex(/^[1-9]\d*$/)
@@ -94,11 +102,20 @@ const receipt = z.object({
   }),
 });
 const envelope = z.object({
+  structuredContent: z.unknown().optional(),
   isError: z.boolean().optional(),
   content: z
     .array(z.object({type: z.literal('text'), text: z.string()}))
     .length(1),
 });
+function accessDenied(reply: z.infer<typeof envelope>) {
+  return (
+    reply.isError &&
+    z
+      .object({code: z.literal('agent_access_denied')})
+      .safeParse(reply.structuredContent).success
+  );
+}
 const draftTool = z.custom<{
   execute(
     args: Record<string, unknown>,
@@ -122,29 +139,86 @@ const canvasSelection = z.strictObject({
     .max(32)
     .refine(ids => new Set(ids).size === ids.length),
 });
+const changedReference = z.object({
+  status: z.literal('completed'),
+  result: z.strictObject({
+    state: z.literal('source_changed'),
+    selection: canvasSelection,
+  }),
+});
+
+export function singleFrameSource(raw: unknown, nodeID: string) {
+  const pin = canvasSelection.parse(raw),
+    revision = Number(pin.revision);
+  if (
+    pin.node_ids.length !== 1 ||
+    pin.node_ids[0] !== nodeID ||
+    !Number.isSafeInteger(revision)
+  )
+    throw new Error('请重新选择一个节点。');
+  return {canvas_id: pin.canvas_id, node_id: nodeID, revision};
+}
 export async function readCanvasSelection(
   tools: Record<string, unknown>,
   runId: string,
   raw: unknown,
   signal: AbortSignal,
   purpose: 'selection' | 'references' = 'selection',
+  choice?: ReferenceRevisionChoice,
 ) {
-  const pin = canvasSelection.parse(raw);
+  const incoming = canvasSelection.safeParse(raw);
+  if (!incoming.success) throw new InputIssue(purpose, 'invalid');
+  let pin = incoming.data;
   const tool = draftTool.parse(
     tools.glowloom_canvas_selection_read ?? tools.canvas_selection_read,
   );
-  const response = envelope.parse(
-    await tool.execute(pin, {
-      toolCallId: runIdentifier(
-        runId,
-        purpose === 'selection'
-          ? 'canvas:read-selection'
-          : 'canvas:read-references',
-      ),
-      abortSignal: signal,
-    }),
+  const report = purpose === 'references' && choice;
+  async function read(key: string, check: boolean): Promise<unknown> {
+    signal.throwIfAborted();
+    const response = envelope.parse(
+      await tool.execute(check ? {...pin, report_change: true} : pin, {
+        toolCallId: runIdentifier(runId, key),
+        abortSignal: signal,
+      }),
+    );
+    if (response.isError)
+      throw new InputIssue(
+        purpose,
+        accessDenied(response) ? 'denied' : 'unavailable',
+      );
+    return JSON.parse(response.content[0]!.text) as unknown;
+  }
+  let body = await read(
+    purpose === 'selection'
+      ? 'canvas:read-selection'
+      : 'canvas:read-references',
+    !!report,
   );
-  if (response.isError) throw new Error('画布或选区已经改变，请重新选择节点。');
+  const next = changedReference.safeParse(body).data?.result.selection;
+  if (next && report) {
+    if (
+      next.canvas_id !== pin.canvas_id ||
+      next.node_ids.length !== pin.node_ids.length ||
+      next.node_ids.some((id, i) => id !== pin.node_ids[i]) ||
+      BigInt(next.revision) < BigInt(pin.revision) ||
+      BigInt(next.commit_seq) < BigInt(pin.commit_seq) ||
+      (BigInt(next.revision) === BigInt(pin.revision) &&
+        BigInt(next.commit_seq) === BigInt(pin.commit_seq))
+    )
+      throw new InputIssue(purpose, 'changed');
+    if (choice.policy === 'fixed') {
+      choice.question =
+        '选定的旧版已失效。可以改用同一节点的最新版本复查吗？如需保留旧版，请重新提供原件。';
+      return [];
+    }
+    signal.throwIfAborted();
+    pin = next;
+    body = await read(
+      'canvas:refresh-references:' + pin.revision + ':' + pin.commit_seq,
+      false,
+    );
+    choice.refreshed = next.revision;
+  }
   const nodes = z
     .array(
       z.object({
@@ -152,6 +226,7 @@ export async function readCanvasSelection(
         title: z.string(),
         kind: z.string(),
         content_version: z.string(),
+        aspect_ratio: z.string().max(16).optional(),
         media_asset_id: z.uuid().optional(),
         files: z
           .array(
@@ -168,6 +243,9 @@ export async function readCanvasSelection(
           .object({
             framing: z.string().optional(),
             dialogue: z.string().optional(),
+            description: z.string().optional(),
+            image_prompt: z.string().optional(),
+            video_prompt: z.string().optional(),
           })
           .optional(),
         text: z.string(),
@@ -179,7 +257,7 @@ export async function readCanvasSelection(
       status: z.literal('completed'),
       result: z.object({selection: canvasSelection, nodes}),
     })
-    .parse(JSON.parse(response.content[0]!.text)).result;
+    .parse(body).result;
   if (
     result.selection.canvas_id !== pin.canvas_id ||
     result.selection.revision !== pin.revision ||
@@ -189,11 +267,83 @@ export async function readCanvasSelection(
     result.nodes.length !== pin.node_ids.length ||
     result.nodes.some((n, i) => n.node_id !== pin.node_ids[i])
   )
-    throw new Error('选区回执不匹配。');
+    throw new InputIssue(purpose, 'changed');
   return result.nodes;
 }
 
-export const shotFieldName = z.enum(['framing', 'dialogue']);
+// Node order, canvas revision and the durable receipt must all match. A
+// similarly named free-form text node never becomes a production target.
+export async function readProductionShots(
+  tools: Record<string, unknown>,
+  runId: string,
+  raw: unknown,
+  signal: AbortSignal,
+) {
+  const pin = canvasSelection.parse(raw);
+  const revision = Number(pin.revision);
+  if (
+    !Number.isSafeInteger(revision) ||
+    !/^[1-9]\d*$/.test(pin.commit_seq) ||
+    pin.node_ids.length < 2 ||
+    pin.node_ids.length > 20
+  )
+    throw new Error('分镜选区无效。');
+  const nodes = await readCanvasSelection(
+    tools,
+    runId,
+    pin,
+    signal,
+    'references',
+  );
+  if (
+    new Set(nodes.map(node => node.shot_id)).size !== nodes.length ||
+    nodes.some(
+      node => !node.shot_id || node.kind !== 'text' || !node.text.trim(),
+    )
+  )
+    throw new Error('分镜草稿不可用。');
+  return nodes.map(({node_id, title, text}) => ({
+    source: {canvas_id: pin.canvas_id, node_id, revision},
+    title,
+    text,
+  }));
+}
+
+export const shotFieldName = z.enum([
+  'framing',
+  'dialogue',
+  'description',
+  'image_prompt',
+  'video_prompt',
+]);
+export const shotFieldLabels: Record<z.infer<typeof shotFieldName>, string> = {
+  framing: '景别',
+  dialogue: '对白',
+  description: '画面描述',
+  image_prompt: '首帧提示词',
+  video_prompt: '视频提示词',
+};
+export function validShotList(cards?: readonly {kind: string; text: string}[]) {
+  return (
+    !!cards?.length &&
+    cards.every(card => {
+      if (card.kind !== 'shot' || card.text.includes('\0')) return false;
+      const lines = card.text.split('\n');
+      return Object.values(shotFieldLabels).every(label => {
+        const values = lines.filter(
+          line => line.startsWith(label + '：') || line.startsWith(label + ':'),
+        );
+        const value = values[0]?.slice(label.length + 1);
+        return (
+          values.length === 1 &&
+          !!value?.trim() &&
+          !value.includes('\r') &&
+          Array.from(value).length <= 500
+        );
+      });
+    })
+  );
+}
 const fieldChange = z.object({
   canvas_id: z.uuid(),
   node_id: z.uuid(),
@@ -206,21 +356,62 @@ export type ShotChange = Omit<
   z.infer<typeof fieldChange>,
   'canvas_id' | 'after'
 >;
+// Validate the whole response before recording the first suggestion. The
+// model may return changes in any order, never invent targets or mix fields.
+export function orderedShotChanges(changes: ShotChange[], text: string) {
+  const items = z
+    .strictObject({
+      changes: z
+        .array(
+          z.strictObject({node_id: z.uuid(), after: z.string().trim().min(1)}),
+        )
+        .min(2)
+        .max(20),
+    })
+    .parse(JSON.parse(text)).changes;
+  const byID = new Map(items.map(i => [i.node_id, i.after]));
+  if (
+    items.length !== changes.length ||
+    byID.size !== changes.length ||
+    new Set(changes.map(c => c.node_id)).size !== changes.length
+  )
+    throw new Error('镜头数量不匹配。');
+  return changes.map(change => {
+    const after = byID.get(change.node_id);
+    if (
+      !after ||
+      after === change.before ||
+      Array.from(after).length > 500 ||
+      /[\r\n]/u.test(after) ||
+      after.includes('\0')
+    )
+      throw new Error('修改建议不符合原字段。');
+    return {...change, after};
+  });
+}
+
 export async function proposeShotField(
   tools: Record<string, unknown>,
   runId: string,
   change: z.infer<typeof fieldChange>,
   signal: AbortSignal,
+  grouped = false,
 ) {
   const tool = draftTool.parse(
     tools.glowloom_canvas_shot_field_propose ?? tools.canvas_shot_field_propose,
   );
   const reply = envelope.parse(
     await tool.execute(change, {
-      toolCallId: runIdentifier(runId, 'canvas:shot-field-propose'),
+      toolCallId: runIdentifier(
+        runId,
+        grouped
+          ? 'canvas:shot-field-propose:' + change.node_id
+          : 'canvas:shot-field-propose',
+      ),
       abortSignal: signal,
     }),
   );
+  if (accessDenied(reply)) throw new InputIssue('destination', 'denied');
   if (reply.isError) throw new Error('无法创建镜头字段建议。');
   const proposal = z
     .object({
@@ -229,6 +420,12 @@ export async function proposeShotField(
         status: z.literal('pending'),
         id: z.uuid(),
         change: fieldChange,
+        linked: z
+          .object({
+            node_id: z.uuid(),
+            input_revision: z.string().regex(/^[1-9]\d*$/),
+          })
+          .optional(),
       }),
     })
     .parse(JSON.parse(reply.content[0]!.text));
@@ -258,7 +455,11 @@ export async function readScriptExcerpt(
   const reply = envelope.parse(
     await tool.execute(source, {toolCallId: key, abortSignal: signal}),
   );
-  if (reply.isError) throw new Error('剧本来源已无法读取。');
+  if (reply.isError)
+    throw new InputIssue(
+      'script',
+      accessDenied(reply) ? 'denied' : 'unavailable',
+    );
   const {result} = z
     .object({
       status: z.literal('completed'),
@@ -274,10 +475,65 @@ export async function readScriptExcerpt(
       ([field, value]) => result.source[field as keyof typeof source] !== value,
     )
   )
-    throw new Error('剧本来源回执不匹配。');
+    throw new InputIssue('script', 'changed');
   return result.continuity_text
     ? `${result.text}\n\n本集已采用的角色与道具设定（仅用于出场主体）：\n${result.continuity_text}`
     : result.text;
+}
+
+function draftCommand(
+  runId: string,
+  sourceRunId: string,
+  cards: z.infer<typeof draftResult>['cards'],
+  source?: z.infer<typeof scriptExcerptPin>,
+  sceneKey?: string,
+) {
+  return {
+    operation_id: runIdentifier(
+      runId,
+      sceneKey ? 'canvas:append-drafts:' + sceneKey : 'canvas:append-drafts',
+    ),
+    source_run_id: sourceRunId,
+    ...(sceneKey ? {episode_batch: true} : {}),
+    cards,
+    ...(source ? {source} : {}),
+  };
+}
+
+// A successful append advances the input revision itself. On worker takeover
+// verify that exact receipt before reading stale selections or writing again.
+export async function recoverDraft(
+  config: BusinessClientConfig,
+  runId: string,
+  target: {source_run_id: string; canvas_id: string},
+  generated: string,
+  allowed: ReadonlySet<z.infer<typeof kinds>>,
+  signal: AbortSignal,
+) {
+  const draft = parseDraftResult(generated, allowed);
+  if (!draft?.cards.length) throw new Error('flow_delivery_missing');
+  const args = draftCommand(runId, target.source_run_id, draft.cards);
+  const op = operationCheckpoint(
+    runId,
+    'canvas_append_drafts',
+    args.operation_id,
+    args,
+  );
+  const saved = await readOperationReceipt(config, runId, op, signal);
+  if (!saved) return;
+  const delivery = receipt.parse(saved).result;
+  if (
+    delivery.canvas_id !== target.canvas_id ||
+    !delivery.content_revision ||
+    delivery.nodes?.length !== draft.cards.length ||
+    delivery.nodes.some(
+      (node, i) =>
+        node.kind !== draft.cards[i]?.kind ||
+        node.title !== draft.cards[i]?.title,
+    )
+  )
+    throw new Error('plan_step_write_receipt_unconfirmed');
+  return delivery;
 }
 
 export async function writeCanvasDrafts(
@@ -298,30 +554,23 @@ export async function writeCanvasDrafts(
     onWriteIssue?.('tool_unavailable');
     return {status: 'pending' as const};
   }
-  const operationId = runIdentifier(
-    runId,
-    sceneKey ? 'canvas:append-drafts:' + sceneKey : 'canvas:append-drafts',
-  );
+  const args = draftCommand(runId, sourceRunId, cards, source, sceneKey);
   for (let attempt = 0; attempt < 3; attempt++) {
     signal.throwIfAborted();
     try {
       const result = envelope.safeParse(
-        await tool.data.execute(
-          {
-            operation_id: operationId,
-            source_run_id: sourceRunId,
-            ...(sceneKey ? {episode_batch: true} : {}),
-            cards,
-            ...(source ? {source} : {}),
-          },
-          {toolCallId: operationId, abortSignal: signal},
-        ),
+        await tool.data.execute(args, {
+          toolCallId: args.operation_id,
+          abortSignal: signal,
+        }),
       );
       if (!result.success) {
         onWriteIssue?.('invalid_mcp_response');
         break;
       }
       const message = result.data.content[0]?.text ?? '';
+      if (accessDenied(result.data))
+        throw new InputIssue('destination', 'denied');
       if (result.data.isError) {
         onWriteIssue?.(
           message.match(
@@ -339,6 +588,7 @@ export async function writeCanvasDrafts(
       return written;
     } catch (error) {
       signal.throwIfAborted();
+      if (error instanceof InputIssue) throw error;
       onWriteIssue?.(
         error instanceof z.ZodError
           ? 'invalid_canvas_receipt'
@@ -384,6 +634,7 @@ export async function runEpisodeStoryboards(
       abortSignal: signal,
     }),
   );
+  if (accessDenied(reply)) throw new InputIssue('script', 'denied');
   if (reply.isError)
     throw new DomainError(
       'domain_dependency_unavailable',

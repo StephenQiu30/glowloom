@@ -15,7 +15,7 @@ import (
 	canvasdomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/domain"
 )
 
-func loadShotDecision(tx *gorm.DB, authority domain.Authority, id uuid.UUID, lock bool) (shotFieldInput, app.ShotFieldDecision, error) {
+func loadShotDecision(tx *gorm.DB, authority domain.Authority, id uuid.UUID, lock bool) (shotProposal, app.ShotFieldDecision, error) {
 	var row struct {
 		Body          string
 		Status        string
@@ -30,21 +30,21 @@ func loadShotDecision(tx *gorm.DB, authority domain.Authority, id uuid.UUID, loc
 		var key struct{ ReceiptID uuid.UUID }
 		res := tx.Raw("SELECT receipt_id FROM agent_business.call_receipt WHERE receipt_id=? AND root_run_id=? AND name='canvas_shot_field_propose' FOR UPDATE", id, authority.RootRunID).Scan(&key)
 		if res.Error != nil {
-			return shotFieldInput{}, app.ShotFieldDecision{}, res.Error
+			return shotProposal{}, app.ShotFieldDecision{}, res.Error
 		}
 		if res.RowsAffected != 1 {
-			return shotFieldInput{}, app.ShotFieldDecision{}, domain.ErrNotFound
+			return shotProposal{}, app.ShotFieldDecision{}, domain.ErrNotFound
 		}
 	}
 	res := tx.Raw(query, id, authority.RootRunID).Scan(&row)
 	if res.Error != nil {
-		return shotFieldInput{}, app.ShotFieldDecision{}, res.Error
+		return shotProposal{}, app.ShotFieldDecision{}, res.Error
 	}
 	var proposal shotProposal
 	if res.RowsAffected != 1 || json.Unmarshal([]byte(row.Body), &proposal) != nil || proposal.ID != id || authority.Scope.CanvasID == nil || proposal.ShotField.CanvasID != *authority.Scope.CanvasID {
-		return shotFieldInput{}, app.ShotFieldDecision{}, domain.ErrNotFound
+		return shotProposal{}, app.ShotFieldDecision{}, domain.ErrNotFound
 	}
-	return proposal.ShotField, app.ShotFieldDecision{ProposalID: id, Status: row.Status, ContentRevision: row.Revision, CommitSeq: row.Seq}, nil
+	return proposal, app.ShotFieldDecision{ProposalID: id, Status: row.Status, ContentRevision: row.Revision, CommitSeq: row.Seq}, nil
 }
 
 // ShotFieldDecision reads or records the author's decision on a single field proposal.
@@ -58,7 +58,8 @@ func (b *Boundary) ShotFieldDecision(ctx context.Context, authority domain.Autho
 		return out, err
 	}
 	db := b.db.WithContext(ctx)
-	p, out, err := loadShotDecision(db, authority, id, false)
+	proposal, out, err := loadShotDecision(db, authority, id, false)
+	p := proposal.ShotField
 	if err != nil {
 		return out, err
 	}
@@ -96,6 +97,12 @@ func (b *Boundary) ShotFieldDecision(ctx context.Context, authority domain.Autho
 					break
 				}
 			}
+			ops := []canvasdomain.Operation{op}
+			if e == nil && proposal.Linked != nil {
+				var update canvasdomain.Operation
+				update, e = shotPromptChange(state.CommandDocument, p, proposal.Linked)
+				ops = append(ops, update)
+			}
 			if e != nil || op.NodeID == uuid.Nil {
 				_, stored, readErr := loadShotDecision(db, authority, id, false)
 				if readErr != nil {
@@ -109,7 +116,7 @@ func (b *Boundary) ShotFieldDecision(ctx context.Context, authority domain.Autho
 				}
 				return out, domain.ErrNotFound
 			}
-			prepared, e = store.PrepareCommands(ctx, app.Principal(target), p.CanvasID, canvas.YjsCommandInput{CommandID: id, SessionID: authority.RootRunID, ExpectedRevision: state.CommandDocument.Revision, ExpectedCommitSeq: &state.CommitSeq, Operations: []canvasdomain.Operation{op}})
+			prepared, e = store.PrepareCommands(ctx, app.Principal(target), p.CanvasID, canvas.YjsCommandInput{CommandID: id, SessionID: authority.RootRunID, ExpectedRevision: state.CommandDocument.Revision, ExpectedCommitSeq: &state.CommitSeq, Operations: ops})
 			if errors.Is(e, canvas.ErrYjsContention) {
 				continue
 			}

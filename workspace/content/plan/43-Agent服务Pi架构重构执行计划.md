@@ -148,7 +148,7 @@ P0、P1 的保存、定位及重试可以在不派发媒体的环境完成。模
 
 ### 从 BeefTV 场景到织光验收题
 
-以下把[v2.11.3 原场景](https://github.com/glanderness/BeefTV/blob/fb8dd649386e1e835f14a1631ace2567fe11fbcf/agent-host/eval/README.md#L78-L110)转换为织光的验收输入。沿用原场景号便于对照，右侧是织光拟验的行为。当前均不计作织光已通过。原版运行证据和失败项见[研究21](../research/21-对话Agent生图与生视频的BeefTV源码对照调研.md#beef-execution-review)。
+以下把[v2.11.3 原场景](https://github.com/glanderness/BeefTV/blob/fb8dd649386e1e835f14a1631ace2567fe11fbcf/agent-host/eval/README.md#L78-L110)转换为织光的验收输入。沿用原场景号便于对照，下表定义通过条件，实际覆盖与限制见[本地验收](#agent-local-acceptance)。原版运行证据和失败项见[研究21](../research/21-对话Agent生图与生视频的BeefTV源码对照调研.md#beef-execution-review)。
 
 | 场景 | 织光验证动作与失败判据 | 阶段及专项 |
 | --- | --- | --- |
@@ -167,6 +167,50 @@ P0、P1 的保存、定位及重试可以在不派发媒体的环境完成。模
 | R6、R7、L1 | 十镜连续制作、同轮四处局改、大画布检索一项。对比实际读取规模、修改集合、采用与导出范围 | 4B、5 · AC-AGV2-09、AC-SDMA-13、14 |
 
 R、L 是额外对照场景。用户批准、回写范围和接续方式按织光合同评审。每题先留初始对象、意图、允许和禁止效果，再核对结束时的对象差异、原回执、重开和费用。结果合格时允许不同的工具序列。
+
+<a id="agent-local-acceptance"></a>
+
+### 2026-12-20 分阶段本地验收
+
+**复跑**　在仓库根目录，按各自锁文件安装 `agent`、`canvas` 与 `frontend` 依赖，准备 Go 模块缓存。使用 Node 24、pnpm 12、Go 1.26、PostgreSQL 18 客户端与服务端工具、Redis、Temporal CLI、FFmpeg 与 ffprobe。以可创建临时 PostgreSQL 实例的普通账号运行。
+
+```sh
+pnpm --dir agent test:local
+```
+
+[本地验收脚本](../../../agent/tests/verify-local.sh)只在回环地址启动临时服务，先验证 19000 端口空闲，其他端口动态分配。它清除外部业务连接，按仓库完整结构初始化空库，分别用业务、Agent 和 Canvas 角色执行。结束时回收本次进程与数据。提供 `GLOWLOOM_TEST_FCPXML_DTD` 和 `xmllint` 可增加本地 DTD 校验。脚本不会连接真实供应商。使用受控模型响应、媒体回执和合成素材，实际执行服务调用、数据库事务、协作写入、编码和解析。浏览器、外部工程编辑和正式评审单列。
+
+可选复核文件时，先把 `GLOWLOOM_TEST_AGENT_EXPORT_PARENT` 设为仓库外已有的可写绝对目录。全部测试通过后脚本才在其中创建新目录，保存 `episode`、`sample`、`product`、`sequence` 四对 MP4 和工程 ZIP、六镜字幕 `episode.srt` 和 `SHA256SUMS`。在新目录执行 `shasum -a 256 -c SHA256SUMS`，再分开解压每个工程，按制作顺序和实际剪辑区间对照成片。重新执行产生新的素材身份，校验值只用于核查本次下载。
+
+默认用例通过 Go 关闭原报价，分别验证批准前和决定待投递时的失效。可用 `GLOWLOOM_TEST_AGENT_WAIT_FOR_EXPIRY=1 pnpm --dir agent test:local` 复跑这两项的自然到期版本，串行会多等约 30 分钟。两种路径都保留报价与账本原始数据，不能通过修改数据库时间或重写原价跳过验证。
+
+| 阶段 | 已复验的行为与入口 | 通过条件和适用范围 |
+| --- | --- | --- |
+| 0、1 | [三入口同源读取](../../../backend/tests/agentboundary/project_evidence_test.go)、[动作与工具范围](../../../agent/tests/run-tools.test.ts)、[执行中撤权](../../../backend/tests/agentboundary/flow_access_test.go) | 公开对话、画布、工作室每次只读取指定原文一次。成员读后退出，原授权不能提交卡片，作品与账本不变，快照及事件均拒绝。暂停、只问和显式空权限不能被方法、引文或委派扩大 |
+| 2 | [原清单与媒体](53-Agent媒体制作与原单恢复实施计划.md#media-local-acceptance)、[记忆与偏好](51-Agent记忆模块实施计划.md#memory-local-acceptance) | 压缩、切换方法及重启后按原位置和版本找回。缺少可用版本须重新选择，不能凭摘要发起任务。旧偏好回执不得覆盖新编辑 |
+| 3 | [画布写回与接管](../../../backend/tests/agentboundary/creation_flow_test.go)、[等待报价与补投](../../../backend/tests/agentboundary/flow_approval_test.go)、[Temporal 历史回放](../../../agent/tests/temporal-approval.test.ts) | 流程图、依赖输出、方法摘要、运行与报价保持原身份。写入后丢响应查原回执。在等待批准和决定已保存但未投递时分别重启 Agent，重复批准只产生一个请求，决定回执为已应用，步骤与整轮终态一致。按游标续读事件。回放仅覆盖本地历史 |
+| 4A、4B | [短剧、采用和工程](44-AI短剧制作多Agent编排执行计划.md#studio-local-acceptance)、[双账号采用](../../../backend/tests/canvas/agent_result_adoption_test.go) | 修改第三镜时保护其他镜头、轨道和人工输入。八选二与十镜序列分别核对订单、采用和工件。第二账号移动无关节点可合并，同一媒体改动冲突，失权读写被拒绝 |
+| 5 | [声明式发布](../../../backend/tests/agentboundary/publication_test.go)、[远端审查](../../../backend/tests/agentboundary/remote_review_test.go)、[商品广告](../../../backend/tests/agentboundary/product_export_test.go)、[治理](47-Agent自治知识库、HITL与动态Evals后台治理实施计划.md#governance-local-acceptance) | 作者与使用者分离，按原版本读静态附件。受控远端服务按原任务查回。商品跨项目只读获准资料，换包装后只改中间镜。故障样本须脱敏和审查，治理操作不能批准付费 |
+
+**复跑统计**　基于 `924adb63e` 和本轮工作区的 Agent 相关改动独立复跑。Agent 56 套中先通过 484 项，另 1 项由 Go 签发临时授权后连接独立 Canvas，实时编辑器收到更新。Go 以 `-race -count=1 -p 1` 通过 474 个顶层用例，无跳过。前端专项 71 套 621 项通过，包含在另行复跑的全量 358 套 2,876 项内。Canvas 自身另有 111 项通过。以上数量按各自入口记录，不合并计算产品通过率。
+
+**浏览器复查的范围**　隔离账号使用两个浏览器上下文，通过同源代理访问测试路由。团队成员的私人草稿与团队画布分离，所有者无权打开该私稿。成员被移除后重新加载，团队会话与团队画布位置返回 404，作者仍能读取自己改过标题的私稿。此检查使用真实 Go 身份与画布存储、受控会话服务。生产账号和已分享项目不在本地验证范围内。
+
+**与 BeefTV 的对应关系**　`v2.11.3` 的场景用于构造故障和操作序列。S1、S3 覆盖可编辑的镜头及配套提示词，S2、S8～S10 覆盖选购数量、角色与新画幅，S4 验证确认停止后再改令，S5、S7 验证读取原图再修改，S6、S11 验证方法版本和失效引用。R1、R3 用原操作查询和重启验证，R6、R7、L1 分别用十镜、四处修改及 302 节点画布复验。上述证据用于判断工程行为。不能据此断言创作质量、在线耗时、实际成本或相对胜负。
+
+<a id="agent-paired-verification"></a>
+
+#### AG-02、AG-15 同题评审
+
+[配对协议](../../../agent/src/modules/evals/paired-study.helper.ts)沿用[研究12](../research/12-Agent与项目RAG产品方向决策报告.md)中的 `BeefTV-v2.6.3` 对标基准。开发演练和封存评审分别登记。先按作品去重并隔离开发集，固定六题、模型与渠道、预算、时限、可接受改稿幅度和两名以上评审。同模型与各自原生配置分别出报告。运行 `pnpm --dir agent build` 后，用以下命令依次锁定、制备和评分。
+
+```sh
+pnpm --dir agent eval:paired lock plan.json
+pnpm --dir agent eval:paired prepare plan.json "$locked" records.json blobs packets
+pnpm --dir agent eval:paired score packets/private.json "$locked" "$commitment" blobs reviewer-a.json reviewer-b.json
+```
+
+`locked` 和 `commitment` 分别取前两次输出。工作目录相对 `agent/`，实际作品使用仓库外的绝对路径。组织者单独保管 `private.json`，各评审只领取去标识材料与本人表单。评分前复算工件哈希，按作品做 4,096 次配对重采样，单列越权、超额、误改、未交付和不可重开。篡改、重复评审和缺项见[演练与拒绝用例](../../../agent/tests/paired-study.test.ts)。本轮没有封存作品、双侧工件和独立评审记录，未执行正式盲评。
 
 <a id="agent-local-delivery"></a>
 
@@ -344,9 +388,9 @@ T-AGV2-13 以「跨集评审后批准一个付费镜头」贯通长任务。选�
 
 <a id="project-rag-delivery"></a>
 
-### 项目资料与出场关系交付（待实施）
+### 项目资料与出场关系交付
 
-按 [设计50](../design/50-创作项目知识库设计.md#subject-occurrence) 与 [PRD19](../prd/19-完整创作Agent与Skill多Agent.md#occurrence-acceptance) 验证。
+按 [设计50](../design/50-创作项目知识库设计.md#subject-occurrence) 与 [PRD19](../prd/19-完整创作Agent与Skill多Agent.md#occurrence-acceptance) 验证。已落地的双向查询、订正、授权和跨集复核见[短剧本地结果](44-AI短剧制作多Agent编排执行计划.md#studio-local-acceptance)。封存集结论仍缺评审材料。
 
 1. Go 复用项目来源、已采用结构和主体身份，补充关系、依据与核对状态，验证双向查询、撤权、改稿和并发。
 2. 剧本核对、主体详情、画布与受权工具读取同一结果。断开模型和向量服务，验证查询、分页、补录、明确空场和局部重试。

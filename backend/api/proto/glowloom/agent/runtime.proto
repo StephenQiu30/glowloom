@@ -23,6 +23,8 @@ service AgentRuntime {
   rpc ListMessages(ListMessagesRequest) returns (MessagePayloadResponse);
   rpc GetMessage(GetMessageRequest) returns (MessagePayloadResponse);
 
+  rpc GetRunInteraction(GetRunInteractionRequest) returns (RunInteractionResponse);
+  rpc RespondRunInteraction(RespondRunInteractionRequest) returns (RunInteractionResponse);
   rpc ApplyDecision(ApplyDecisionRequest) returns (DecisionPayloadResponse);
   rpc StreamRunEvents(StreamRunEventsRequest) returns (stream RunEventFrame);
   rpc CheckHealth(HealthRequest) returns (HealthResponse);
@@ -109,6 +111,10 @@ message BuiltinSkill {
   string reasoning_effort = 13;
   string source_kind = 14;
   repeated string delivery_kinds = 15;
+  bool flow_eligible = 16;
+  uint32 delivery_count = 17;
+  string delivery_shape = 18;
+  string required_input = 19;
 }
 
 message ListBuiltinSkillsResponse {
@@ -163,6 +169,50 @@ message GetMessageRequest {
   Identity identity = 1;
   string run_id = 2;
   string message_id = 3;
+}
+
+// Non-financial interactions belong to the running session. An answer never
+// carries a proposal, an operation ID, a tool grant or a payment instruction.
+message GetRunInteractionRequest {
+  Identity identity = 1;
+  string run_id = 2;
+  string session_id = 3;
+}
+
+message RespondRunInteractionRequest {
+  Identity identity = 1;
+  string run_id = 2;
+  string session_id = 3;
+  string interaction_id = 4;
+  string decision_id = 5;
+  string action = 6;
+  string answer = 7;
+  repeated string omit_step_ids = 8;
+}
+
+message InteractionStep {
+  string step_id = 1;
+  string title = 2;
+  bool can_omit = 3;
+}
+
+message RunInteraction {
+  string id = 1;
+  string run_id = 2;
+  string kind = 3;
+  string status = 4;
+  string title = 5;
+  repeated string allowed_actions = 6;
+  string expires_at = 7;
+  repeated InteractionStep steps = 8;
+  string resolution_action = 9;
+  string decision_id = 10;
+}
+
+message RunInteractionResponse {
+  int32 status_code = 1;
+  string error_code = 2;
+  RunInteraction interaction = 3;
 }
 
 message ApplyDecisionRequest {
@@ -660,11 +710,15 @@ message UpsertUserPreferenceRequest {
   string pref_key = 3;
   string pref_value = 4;
   string source_run_id = 5;
+  string expected_id = 6;
+  string expected_updated_at = 7;
+  bool create_only = 8;
 }
 
 message DeleteUserPreferenceRequest {
   Identity identity = 1;
   string preference_id = 2;
+  string expected_updated_at = 3;
 }
 
 message MemoryPayloadResponse {

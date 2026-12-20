@@ -1,0 +1,432 @@
+"use client";
+import { useState } from "react";
+import useSWR, { SWRConfig } from "swr";
+import {
+  getScriptWorkspace,
+  listScriptEpisodes,
+  adoptScriptVersion,
+} from "@/api/script";
+import { queryScriptOccurrences } from "@/api/scriptOccurrence";
+import { Button } from "@/components/ui/button";
+import { OptionSelect } from "@/components/ui/option-select";
+import { Label } from "@/components/ui/label";
+import { Checkbox } from "@/components/ui/checkbox";
+import { readErrorMessage } from "@/lib/read-error";
+import { EpisodeLineConfirmation } from "./episode-line-confirmation";
+import { SceneReview } from "./scene-review";
+import {
+  choices,
+  queueStatus,
+  place,
+  narratives,
+  relations,
+  labelOf,
+  subjectOptions,
+  failures,
+} from "./scene-review-state";
+import { useSceneReviewWrite } from "./use-scene-review-write";
+
+type Props = { pid: string; writable: boolean; onUpdated?: () => void };
+type Panel = { edit: API.ScenePosition } | { episode: string } | { list: true };
+export function SceneOccurrences(props: Props) {
+  const [panel, setPanel] = useState<Panel>({ list: true });
+  const [serial, setSerial] = useState(0);
+  function reload() {
+    setSerial((n) => n + 1);
+    setPanel({ list: true });
+    props.onUpdated?.();
+  }
+  return (
+    <SWRConfig
+      key={props.pid + "-" + serial}
+      value={{ provider: () => new Map(), shouldRetryOnError: false }}
+    >
+      {"edit" in panel ? (
+        <SceneReview
+          pid={props.pid}
+          position={panel.edit}
+          writable={props.writable}
+          back={reload}
+        />
+      ) : "episode" in panel && props.writable ? (
+        <EpisodeLineConfirmation
+          pid={props.pid}
+          eid={panel.episode}
+          back={reload}
+        />
+      ) : (
+        <Overview {...props} reload={reload} open={setPanel} />
+      )}
+    </SWRConfig>
+  );
+}
+
+type Actions = { open: (next: Panel) => void; reload: () => void };
+function Overview({ pid, writable, open, reload }: Props & Actions) {
+  const head = useSWR(["scene-book", pid], () => getScriptWorkspace({ pid }));
+  const state = head.data?.state;
+  const draft = state?.draft_version_id,
+    live = state?.adopted_version_id;
+  const [showDraft, setShowDraft] = useState(false);
+  const [ack, setAck] = useState(false);
+  const vid = showDraft ? draft : (live ?? draft);
+  const episodes = useSWR(vid ? ["scene-episodes", pid, vid] : null, () =>
+    listScriptEpisodes({ pid, version_id: vid! }),
+  );
+  const published = live && live === vid;
+  const submit = useSceneReviewWrite(reload);
+  const rows = episodes.data?.episodes ?? [];
+  const split = episodes.data?.head;
+  function adopt() {
+    if (!vid || !state || !split?.confirmed_split_set_id) return;
+    const key = crypto.randomUUID();
+    void submit.write(() =>
+      adoptScriptVersion(
+        { pid, vid },
+        {
+          expected_revision: state.revision,
+          expected_split_revision: split.split_revision,
+          ack_invalidate: ack,
+        },
+        { headers: { "Idempotency-Key": key } },
+      ),
+    );
+  }
+  if (head.error || episodes.error)
+    return <p role="alert">{readErrorMessage(head.error ?? episodes.error)}</p>;
+  if (head.isLoading || episodes.isLoading)
+    return <p role="status">正在读取分集…</p>;
+  return (
+    <div className="grid min-w-0 gap-3">
+      {live && draft && live !== draft && (
+        <Button
+          className="justify-self-start"
+          size="sm"
+          variant="outline"
+          disabled={submit.locked}
+          onClick={() => {
+            setShowDraft((v) => !v);
+            setAck(false);
+          }}
+        >
+          {showDraft ? "返回已采用剧本" : "查看待采用剧本"}
+        </Button>
+      )}
+      {!vid || !rows.length || !split?.confirmed_split_set_id ? (
+        <p className="text-sm text-muted-foreground">
+          请在短剧工作室保存剧本并确认分集。
+        </p>
+      ) : published ? (
+        <Book
+          pid={pid}
+          writable={writable}
+          open={open}
+          reload={reload}
+          episodes={rows}
+          vid={live}
+        />
+      ) : (
+        <>
+          <p className="text-sm">
+            这版剧本共 {rows.length}{" "}
+            集。采用后，可按原文逐场核对人物、场景和道具。
+          </p>
+          <ol className="grid max-h-48 gap-2 overflow-auto text-sm">
+            {rows.map((ep) => (
+              <li key={ep.id} className="wrap-anywhere">
+                第 {ep.seq_no} 集　{ep.title}
+              </li>
+            ))}
+          </ol>
+          {writable && (
+            <>
+              {live && (
+                <Label className="flex items-start gap-2 text-sm">
+                  <Checkbox
+                    checked={ack}
+                    disabled={submit.locked}
+                    onCheckedChange={(v) => setAck(v === true)}
+                  />
+                  替换已采用版本。旧版出场记录退出当前查询，已有分镜保留，需重新核对。
+                </Label>
+              )}
+              {submit.failure && (
+                <p role="alert" className="text-sm text-destructive">
+                  {submit.failure}
+                </p>
+              )}
+              <Button
+                className="justify-self-end"
+                size="sm"
+                onClick={submit.retry ?? adopt}
+                disabled={
+                  submit.retry
+                    ? submit.pending
+                    : submit.locked || (!!live && !ack)
+                }
+              >
+                {submit.retry ? "重试原请求" : "采用本版剧本"}
+              </Button>
+            </>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+function Book({
+  pid,
+  vid,
+  writable,
+  episodes,
+  open,
+  reload,
+}: Props & Actions & { episodes: API.Episode[]; vid: string }) {
+  const [filters, setFilters] = useState<API.OccurrenceQuery>({ queue: true });
+  const [history, setHistory] = useState<string[]>([]);
+  const cursor = history.at(-1);
+  const { data, error } = useSWR(
+    [
+      "scene-queue",
+      pid,
+      vid,
+      filters.episode_id,
+      filters.queue ? cursor : null,
+    ],
+    () =>
+      queryScriptOccurrences(
+        { pid },
+        {
+          queue: true,
+          limit: 12,
+          episode_id: filters.episode_id,
+          cursor: filters.queue ? cursor : undefined,
+        },
+      ),
+  );
+  const results = useSWR(
+    !filters.queue ? ["occurrence-results", pid, vid, filters, cursor] : null,
+    () => queryScriptOccurrences({ pid }, { ...filters, limit: 8, cursor }),
+  );
+  const page = filters.queue ? data : results.data;
+  const revise = (next: API.OccurrenceQuery) => {
+    setHistory([]);
+    setFilters(next);
+  };
+  const coverage = page?.coverage;
+  const active = episodes.find((e) => e.id === filters.episode_id);
+  const missing = episodes.filter(
+    (ep) => ep.id && data?.coverage?.missing_structures?.includes(ep.id),
+  );
+  const subjectOptionsList = subjectOptions(data?.subjects ?? []);
+  if (
+    error ||
+    results.error ||
+    (page && page.script_version_id !== vid) ||
+    (results.data && data && results.data.revision !== data.revision)
+  )
+    return (
+      <div className="grid gap-2">
+        <p role="alert" className="text-sm">
+          {error || results.error
+            ? readErrorMessage(error ?? results.error)
+            : "版本已更新，请重新读取。"}
+        </p>
+        <Button size="sm" variant="outline" onClick={reload}>
+          重新读取
+        </Button>
+      </div>
+    );
+  return (
+    <>
+      <div className="flex flex-wrap gap-2">
+        <OptionSelect
+          label="分集"
+          options={[
+            { value: "", label: "全部分集" },
+            ...episodes.map((e) => ({
+              value: e.id!,
+              label: "第 " + e.seq_no + " 集 · " + e.title,
+            })),
+          ]}
+          value={filters.episode_id ?? ""}
+          onValueChange={(episode_id) =>
+            revise({ ...filters, episode_id: episode_id || undefined })
+          }
+        />
+        <Button
+          size="sm"
+          variant="secondary"
+          onClick={() =>
+            revise({ queue: !filters.queue, episode_id: filters.episode_id })
+          }
+        >
+          {filters.queue ? "按主体查询" : "返回核对清单"}
+        </Button>
+      </div>
+      {!filters.queue && (
+        <div className="grid min-w-0 gap-2">
+          <OptionSelect
+            label="查询主体"
+            options={[{ value: "", label: "全部主体" }, ...subjectOptionsList]}
+            value={filters.subject_id ?? ""}
+            onValueChange={(subject_id) =>
+              revise({ ...filters, subject_id: subject_id || undefined })
+            }
+          />
+          <div className="flex flex-wrap gap-2">
+            <OptionSelect
+              label="查询关系"
+              options={choices({ "": "全部关系", ...relations })}
+              value={filters.relation ?? ""}
+              onValueChange={(relation) =>
+                revise({ ...filters, relation: relation || undefined })
+              }
+            />
+            <OptionSelect
+              label="查询叙事范围"
+              options={choices({ "": "全部叙事", ...narratives })}
+              value={filters.narrative ?? ""}
+              onValueChange={(narrative) =>
+                revise({ ...filters, narrative: narrative || undefined })
+              }
+            />
+          </div>
+        </div>
+      )}
+      {!coverage ? (
+        <p role="status">正在读取场次…</p>
+      ) : (
+        <>
+          <p className="text-sm text-muted-foreground" role="status">
+            已核对 {coverage.verified}/{coverage.scenes} 场 ·{" "}
+            {coverage.reviewed}/{coverage.lines} 行
+            {!!coverage.unassigned &&
+              " · 未归场 " + coverage.unassigned + " 行"}
+            {!!coverage.unbound_speakers &&
+              " · 说话人未绑定 " + coverage.unbound_speakers + " 行"}
+          </p>
+          {filters.queue ? (
+            <div className="grid min-w-0 gap-2">
+              {missing.map((ep) => (
+                <div key={ep.id} className="flex flex-wrap items-center gap-2">
+                  <span className="min-w-0 flex-1 text-sm wrap-anywhere">
+                    第 {ep.seq_no} 集　{ep.title} · 待分场
+                  </span>
+                  {writable && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => open({ episode: ep.id! })}
+                    >
+                      核对分场
+                    </Button>
+                  )}
+                </div>
+              ))}
+              {active?.confirmed_structure_id &&
+                writable &&
+                !missing.length && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="justify-self-start"
+                    onClick={() => open({ episode: active.id! })}
+                  >
+                    重新分场
+                  </Button>
+                )}
+              {page?.queue?.map((pos) => (
+                <Button
+                  variant="ghost"
+                  key={pos.structure_id + "/" + pos.scene_key}
+                  type="button"
+                  className="flex h-auto min-w-0 items-center gap-3 rounded-md p-2 text-left text-sm whitespace-normal hover:bg-muted"
+                  onClick={() => open({ edit: pos })}
+                >
+                  <span className="min-w-0 flex-1 wrap-anywhere">
+                    {place(pos)}
+                  </span>
+                  <span className="text-xs text-muted-foreground">
+                    {pos.reason === "context_changed"
+                      ? "需复核"
+                      : labelOf(failures, pos.reason) ||
+                        labelOf(queueStatus, pos.status)}
+                  </span>
+                </Button>
+              ))}
+            </div>
+          ) : (
+            <>
+              <p className="text-sm">
+                已确认在场或使用 {page?.visible_scenes} 场 · 声音{" "}
+                {page?.voice_scenes} 场 · 提及 {page?.mention_scenes} 场
+              </p>
+              {!coverage.complete && (
+                <p className="text-xs text-muted-foreground">
+                  还有内容未核对，以下仅列已确认记录。
+                </p>
+              )}
+              {!page?.items?.length && (
+                <p className="text-sm text-muted-foreground">
+                  当前范围暂无已确认记录。
+                </p>
+              )}
+              {page?.items?.map((item, i) => (
+                <article key={i} className="grid min-w-0 gap-1 text-sm">
+                  <Button
+                    variant="ghost"
+                    type="button"
+                    className="h-auto justify-start px-0 text-left font-medium wrap-anywhere whitespace-normal underline-offset-4 hover:underline"
+                    onClick={() =>
+                      item.position && open({ edit: item.position })
+                    }
+                  >
+                    {place(item.position)}
+                  </Button>
+                  <p className="wrap-anywhere text-muted-foreground">
+                    {[
+                      item.subject?.name,
+                      item.polarity === "negative" ? "否定" : "",
+                      labelOf(relations, item.relation),
+                      item.object?.name,
+                      labelOf(narratives, item.narrative),
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </p>
+                  {item.evidence?.map((e, j) => (
+                    <blockquote key={j} className="wrap-anywhere">
+                      「{e.quote?.text}」
+                    </blockquote>
+                  ))}
+                </article>
+              ))}
+            </>
+          )}
+          {(cursor || page?.next_cursor) && (
+            <div className="flex justify-end gap-2">
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={!cursor}
+                onClick={() => setHistory(history.slice(0, -1))}
+              >
+                上一页
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={!page?.next_cursor}
+                onClick={() => setHistory([...history, page!.next_cursor!])}
+              >
+                下一页
+              </Button>
+            </div>
+          )}
+        </>
+      )}
+    </>
+  );
+}

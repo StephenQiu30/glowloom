@@ -19,6 +19,8 @@ const calls = (() => ({
   models: mockFn(),
   skills: mockFn(),
   saveDraft: mockFn(),
+  readSettings: mockFn(),
+  saveSettings: mockFn(),
   messages: mockFn(),
   message: mockFn(),
 }))();
@@ -45,8 +47,8 @@ jest.doMock("@/components/conversations/conversation-context", () => ({
   useConversationContext: () => ({
     readDraft: () => undefined,
     saveDraft: calls.saveDraft,
-    readSettings: () => undefined,
-    saveSettings: () => {},
+    readSettings: calls.readSettings,
+    saveSettings: calls.saveSettings,
     changed: () => {},
   }),
 }));
@@ -319,6 +321,40 @@ it("submits a frozen full draft once on double click and clears only after admis
     draft().document,
   );
   expect(result.current.draft.document.content[0]?.content ?? []).toEqual([]);
+});
+it("三视图清单只使用本轮明确输入的费用上限，受理后恢复默认值", async () => {
+  const pins = [sid, rid].map((entry_id) => ({
+    entry_id,
+    version_id: pid,
+    expected_revision: 1,
+  }));
+  const { result } = renderHook(() =>
+    useConversation({
+      ownerKey: "actor/space",
+      projectID: pid,
+      enabled: true,
+      characterSheet: pins,
+      initialDraft: draft(),
+    }),
+  );
+  await waitFor(() => expect(result.current.canSend).toBe(true));
+  expect(result.current.runLimit.text).toBe("1");
+  for (const invalid of ["0", "-2", "1.0000001", "1e6", "", "1000000.000001"]) {
+    act(() => result.current.runLimit.change(invalid));
+    expect(result.current.canSend).toBe(false);
+  }
+  await act(() => result.current.send());
+  expect(calls.start).not.toHaveBeenCalled();
+  act(() => result.current.runLimit.change("2.000003"));
+  await act(async () => {
+    await Promise.all([result.current.send(), result.current.send()]);
+  });
+  expect(calls.start).toHaveBeenCalledTimes(1);
+  expect(calls.start.mock.calls[0]![1]).toMatchObject({
+    budget_micros: 2_000_003,
+    manifest: { character_turnaround: pins },
+  });
+  expect(result.current.runLimit.text).toBe("1");
 });
 it("freezes media preferences independently from the planning model", async () => {
   const { result } = renderHook(() =>
@@ -1884,6 +1920,78 @@ it("sends plain text during a pending or failed skill catalog but retains pinned
   expect(result.current.skillCatalogError).toBe(false);
 });
 
+it("只在发起任务的会话中沿用手选版本，在目录撤回后阻止静默切换", async () => {
+  const previous = {
+    skill_id: rid,
+    version: "1.0.0",
+    resource_hash: "a".repeat(64),
+  };
+  const entry = { ...previous, name: "核对原清单", enabled: true };
+  const fresh = { ...entry, version: "2.0.0", resource_hash: "b".repeat(64) };
+  const settings = new Map<string, unknown>();
+  calls.readSettings.mockImplementation((key: string) => settings.get(key));
+  calls.saveSettings.mockImplementation((key: string, value: unknown) =>
+    settings.set(key, value),
+  );
+  calls.skills.mockResolvedValue([entry]);
+  const onAccepted = jest.fn();
+  const open = (sessionID?: string) =>
+    renderHook(() =>
+      useConversation({
+        ownerKey: "owner",
+        projectID: pid,
+        enabled: true,
+        initialDraft: draft(),
+        sessionID,
+        onAccepted,
+      }),
+    );
+  const first = open();
+  await waitFor(() => expect(first.result.current.canSend).toBe(true));
+  act(() =>
+    first.result.current.changeSettings({
+      modelKey: "planner",
+      skills: [previous],
+    }),
+  );
+  await act(() => first.result.current.send());
+  expect(calls.start.mock.calls[0]![1].manifest.skills).toEqual([previous]);
+  expect(onAccepted).toHaveBeenCalled();
+  first.unmount();
+  const empty = open();
+  await waitFor(() => expect(empty.result.current.canSend).toBe(true));
+  expect(empty.result.current.settings.modelKey).toBe("planner");
+  expect(empty.result.current.settings.skills).toEqual([]);
+  empty.unmount();
+  calls.read.mockResolvedValue({
+    id: sid,
+    project_id: pid,
+    title: "原会话",
+    execution_revision: 2,
+    run: { ...snapshot, input: { draft: draft() } },
+  });
+  const second = open(sid);
+  await waitFor(() => expect(second.result.current.canSend).toBe(true));
+  expect(second.result.current.settings.skills).toEqual([previous]);
+  calls.skills.mockResolvedValue([
+    { ...entry, publication: "withdrawn" },
+    fresh,
+  ]);
+  act(() => second.result.current.refreshSkillCatalog());
+  await waitFor(() => expect(second.result.current.skills).toEqual([fresh]));
+  expect(second.result.current.settings.skills).toEqual([previous]);
+  expect(second.result.current.canSend).toBe(false);
+  await act(() => second.result.current.send());
+  expect(calls.start).toHaveBeenCalledTimes(1);
+  act(() =>
+    second.result.current.changeSettings({
+      ...second.result.current.settings,
+      skills: [],
+    }),
+  );
+  expect(second.result.current.canSend).toBe(true);
+});
+
 it("restores earlier turns without selecting them or submitting a new request", async () => {
   const older = "00000000-0000-4000-8000-000000000089";
   calls.read.mockResolvedValue({
@@ -1924,6 +2032,65 @@ it("restores earlier turns without selecting them or submitting a new request", 
   expect(calls.start).not.toHaveBeenCalled();
 });
 
+it("reloads decisions and terminal snapshots when the stream has no separate state frame", async () => {
+  const active = {
+    ...snapshot,
+    snapshot_cursor: "1:0",
+    state: { status: "running", execution_revision: 1 },
+  };
+  calls.read.mockResolvedValue({
+    id: sid,
+    project_id: pid,
+    title: "需要回复",
+    execution_revision: 1,
+    run: active,
+  });
+  const { result, unmount } = renderHook(() =>
+    useConversation({
+      ownerKey: "actor/space",
+      projectID: pid,
+      sessionID: sid,
+      enabled: true,
+    }),
+  );
+  await waitFor(() => expect(calls.events).toHaveBeenCalled());
+  for (const [i, event] of [
+    "interaction.requested",
+    "interaction.resolved",
+    "approval.required",
+    "approval.accepted",
+    "run.completed",
+  ].entries()) {
+    const id = `${i + 2}:0`;
+    calls.run.mockResolvedValue({
+      ...active,
+      snapshot_cursor: id,
+      state: {
+        status:
+          event === "approval.required"
+            ? "waiting_approval"
+            : event === "run.completed"
+              ? "completed"
+              : "running",
+        execution_revision: i + 2,
+      },
+      events: [{ event_type: event, payload: { interaction_id: "q" } }],
+    });
+    act(() =>
+      calls.events.mock.calls[0]![1].adapter({
+        id,
+        event,
+        data: { interaction_id: "q" },
+      }),
+    );
+    await waitFor(() =>
+      expect(
+        result.current.runMap[rid]?.snapshot.events.at(-1)?.event_type,
+      ).toEqual(event),
+    );
+  }
+  unmount();
+});
 it("applies ephemeral SSE streaming events without advancing Last-Event-ID and clears streaming once committed parts arrive", async () => {
   const runningSnapshot = {
     ...snapshot,
@@ -2116,4 +2283,315 @@ it("notifies onCanvasSceneApplied automatically when canvas.scene.applied arrive
   );
   expect(result.current.runMap[rid]?.lastCanvasScene?.createdCount).toBe(2);
   unmount();
+});
+
+it("requires completed shot receipts and a deliberate production command, keeping the ordered subset across focus changes", async () => {
+  const nodes = Array.from({ length: 8 }, (_, i) => ({
+    id: crypto.randomUUID(),
+    kind: "文本",
+    title: "分镜 " + (i + 1),
+    version: "1",
+  }));
+  const ids = [nodes[4]!.id, nodes[1]!.id];
+  calls.read.mockResolvedValue({
+    id: sid,
+    project_id: pid,
+    canvas_id: reviewCanvas,
+    title: "车站",
+    execution_revision: 2,
+    run: {
+      ...snapshot,
+      events: [
+        {
+          event_type: "run.completed",
+          payload: {
+            canvas_draft: {
+              canvas_id: reviewCanvas,
+              status: "written",
+              nodes: nodes
+                .slice(0, 7)
+                .map((node) => ({ node_id: node.id, kind: "shot" })),
+            },
+          },
+        },
+      ],
+    },
+  });
+  const { result, rerender } = renderHook(
+    ({ selection, revision }) =>
+      useConversation({
+        ownerKey: "actor/space",
+        projectID: pid,
+        canvasID: reviewCanvas,
+        sessionID: sid,
+        enabled: true,
+        canvasMentions: { ...canvasContext, nodes, revision },
+        canvasContextIDs: selection,
+      }),
+    { initialProps: { selection: [...ids, nodes[7]!.id], revision: "2" } },
+  );
+  await waitFor(() => expect(result.current.runMap[rid]).toBeTruthy());
+  expect(result.current.canvasDraft?.canProduce).toBe(false);
+  act(() => result.current.canvasDraft!.choose("produce"));
+  expect(result.current.canvasDraft?.task).toBeUndefined();
+  rerender({ selection: ids, revision: "2" });
+  await waitFor(() =>
+    expect(result.current.canvasDraft?.canProduce).toBe(true),
+  );
+  act(() => result.current.canvasDraft!.choose("produce"));
+  act(() => result.current.changeDraft(draft()));
+  rerender({ selection: [nodes[0]!.id], revision: "3" });
+  expect(result.current.canSend).toBe(false);
+  expect(result.current.canvasMentionError).toContain("分镜选区已变化");
+  await act(() => result.current.send());
+  expect(calls.start).not.toHaveBeenCalled();
+  act(() => result.current.canvasDraft!.choose(undefined));
+  rerender({ selection: ids, revision: "3" });
+  act(() => result.current.canvasDraft!.choose("produce"));
+  rerender({ selection: [nodes[0]!.id], revision: "3" });
+  await waitFor(() => expect(result.current.canSend).toBe(true));
+  await act(() => result.current.send());
+  const body = calls.start.mock.calls[0]![1];
+  expect(body.manifest.shot_production).toEqual({
+    canvas_id: reviewCanvas,
+    node_ids: ids,
+    revision: "3",
+    commit_seq: "7",
+  });
+  expect(body.manifest.canvas_selection).toBeUndefined();
+  expect(body.manifest.canvas_references).toBeUndefined();
+  expect(body.manifest.builtin_skills).toBeUndefined();
+});
+
+it("向当前项目提交商品版本及核准技能摘要，切换版本时不带入上一版草稿", async () => {
+  const skill = {
+    name: "商品三镜短片",
+    enabled: true,
+    builtin_name: "product-storyboard",
+    skill_id: "product-select",
+    version: "builtin",
+    resource_hash: "d".repeat(64),
+    entries: ["canvas"],
+    scope: "current-project",
+  };
+  calls.skills.mockResolvedValue([skill]);
+  const { result, rerender } = renderHook(
+    (id: string) =>
+      useConversation({
+        ownerKey: "actor/space",
+        projectID: pid,
+        canvasID: reviewCanvas,
+        requiredPackage: skill.builtin_name,
+        creativeBriefID: id,
+        enabled: true,
+      }),
+    { initialProps: sid },
+  );
+  await waitFor(() => expect(result.current.methodFixed).toBe(true));
+  act(() => result.current.changeDraft(draft()));
+  rerender(rid);
+  expect(result.current.canSend).toBe(false);
+  expect(calls.start).not.toHaveBeenCalled();
+  await waitFor(() => expect(result.current.model?.key).toBe("planner"));
+  act(() => result.current.changeDraft(draft()));
+  await waitFor(() => expect(result.current.canSend).toBe(true));
+  await act(() => result.current.send());
+  expect(calls.start.mock.calls[0]![1].manifest).toMatchObject({
+    creative_brief_id: rid,
+    builtin_skills: [{ name: skill.builtin_name, digest: skill.resource_hash }],
+  });
+});
+
+it("freezes creator steps at explicit confirmation and reuses only the nodes after the canvas changes", async () => {
+  const digest = "b".repeat(64);
+  calls.skills.mockResolvedValue([
+    {
+      name: "提案问题",
+      enabled: true,
+      flow_eligible: true,
+      builtin_name: "questions",
+      resource_hash: digest,
+      entries: ["canvas"],
+      delivery_kind: "text",
+    },
+  ]);
+  const { result, rerender } = renderLiveCanvas();
+  await waitFor(() =>
+    expect(result.current.creationFlow?.methods).toHaveLength(1),
+  );
+  const nodes = [
+    {
+      id: "s1",
+      skill: "questions",
+      digest,
+      title: "回顾",
+      task: "核查",
+      after: [],
+    },
+  ];
+  act(() => {
+    result.current.changeDraft(draft());
+    result.current.creationFlow!.apply(nodes);
+  });
+  expect(result.current.canSend).toBe(true);
+  rerender({ canvasMentions: { ...canvasContext, commitSeq: "8" } });
+  expect(result.current.canSend).toBe(false);
+  await act(() => result.current.send());
+  expect(calls.start).not.toHaveBeenCalled();
+  expect(result.current.sendReason).toContain("画布已变化");
+  act(() => result.current.creationFlow!.apply(nodes));
+  await act(() => result.current.send());
+  expect(calls.start).toHaveBeenCalledTimes(1);
+  const body = calls.start.mock.calls[0]![1];
+  expect(body.manifest.creation_flow).toEqual({
+    source: { canvas_id: reviewCanvas, revision: "2", commit_seq: "8" },
+    nodes,
+  });
+  expect(body.manifest.workflow).toBeUndefined();
+  expect(result.current.creationFlow?.flow).toBeUndefined();
+});
+
+it("sends the video range through the studio assistant on the exact builtin digest", async () => {
+  const key = "video-segment-review",
+    digest = "d".repeat(64);
+  calls.skills.mockResolvedValue([
+    {
+      name: "原片分段核对",
+      builtin_name: key,
+      skill_id: pid,
+      version: "1.0.0",
+      resource_hash: digest,
+      enabled: true,
+      entries: ["short-drama"],
+      scope: "current-project",
+      delivery_kind: "text",
+    },
+  ]);
+  calls.models.mockResolvedValue({
+    items: [
+      {
+        ...model,
+        input_roles: ["prompt", "reference_image"],
+        current_version: {
+          ...model.current_version,
+          limits: {
+            roles: { reference_image: { max_count: 3, types: ["image"] } },
+          },
+        },
+      },
+    ],
+  });
+  const { mediaBinding } =
+    require("@/components/generation/reference-source") as typeof import("@/components/generation/reference-source");
+  const input = draft();
+  const video = mediaBinding(
+    { id: rid, kind: "video", revision: 4 },
+    "reference_video",
+  );
+  input.references = [video];
+  input.labelState.highWater.video = 1;
+  input.labelState.allocations[video.id] = { labelKind: "video", ordinal: 1 };
+  const segment = {
+    episode: 2,
+    start_ms: 1000,
+    end_ms: 2000,
+    asset_id: rid,
+    revision: 4,
+  };
+  const { result, rerender } = renderHook(
+    ({ revision }) =>
+      useConversation({
+        ownerKey: "actor/space",
+        projectID: pid,
+        enabled: true,
+        initialDraft: input,
+        requiredPackage: key,
+        studioContext: { source_segment: { ...segment, revision } },
+      }),
+    { initialProps: { revision: 5 } },
+  );
+  await waitFor(() => expect(result.current.model?.key).toBe("planner"));
+  expect(result.current.canSend).toBe(false);
+  rerender({ revision: 4 });
+  await waitFor(() => expect(result.current.canSend).toBe(true));
+  await act(() => result.current.send());
+  expect(calls.start.mock.calls[0]![1].manifest).toMatchObject({
+    studio_context: { source_segment: segment },
+    builtin_skills: [{ name: key, digest }],
+  });
+});
+
+it("按目录识别固定三镜和自选镜数，选段或数量不完整时停止发送", async () => {
+  const excerpt = {
+    version_id: rid,
+    lineage_id: sid,
+    source_id: pid,
+    start: 0,
+    end: 22,
+  };
+  const method = {
+    builtin_name: "drama-shot-list",
+    name: "自选镜数",
+    enabled: true,
+    skill_id: pid,
+    version: "1.0.0",
+    resource_hash: "f".repeat(64),
+    entries: ["short-drama"],
+    scope: "current-project",
+    delivery_kind: "canvas-cards",
+    delivery_kinds: ["shot"],
+    delivery_shape: "shot-list",
+    required_input: "script_excerpt",
+  };
+  const fixed = {
+    ...method,
+    skill_id: rid,
+    builtin_name: "scene-3",
+    delivery_count: 3,
+    delivery_shape: undefined,
+    required_input: undefined,
+    resource_hash: "e".repeat(64),
+  };
+  calls.skills.mockResolvedValue([method, fixed]);
+  const request = {
+    entry: "short-drama",
+    delivery_kind: "canvas-cards",
+    delivery_kind_includes: "shot",
+    delivery_count: 3,
+  };
+  const { matchesRequiredSkill } =
+    require("@/components/conversations/use-conversation") as typeof import("@/components/conversations/use-conversation");
+  expect(matchesRequiredSkill(method, request)).toBe(false);
+  expect(matchesRequiredSkill(fixed, request)).toBe(true);
+  const { result, rerender } = renderHook(
+    ({ count, selected }) =>
+      useConversation({
+        ownerKey: "actor/space",
+        projectID: pid,
+        canvasID: reviewCanvas,
+        enabled: true,
+        studioContext: {},
+        scriptExcerpt: selected ? excerpt : undefined,
+        requiredPackage: method.builtin_name,
+        cardCount: count,
+        initialDraft: draft(),
+      }),
+    { initialProps: { count: 4, selected: false } },
+  );
+  await waitFor(() => expect(result.current.model?.key).toBe("planner"));
+  expect(result.current.canSend).toBe(false);
+  for (const count of [0, 101, 1.5]) {
+    rerender({ count, selected: true });
+    expect(result.current.canSend).toBe(false);
+  }
+  rerender({ count: 4, selected: true });
+  await waitFor(() => expect(result.current.canSend).toBe(true));
+  await act(() => result.current.send());
+  expect(calls.start.mock.calls[0]![1].manifest).toMatchObject({
+    script_excerpt: excerpt,
+    card_count: 4,
+    builtin_skills: [
+      { name: method.builtin_name, digest: method.resource_hash },
+    ],
+  });
 });

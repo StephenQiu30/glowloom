@@ -11,6 +11,7 @@ import {
   MessageSquarePlus,
 } from "lucide-react";
 import type { createCanvasAssistantAdoption } from "./canvas-assistant-adoption";
+import { useMediaDestination } from "./use-media-destination";
 import { CanvasConversationMenu } from "./canvas-conversation-menu";
 import { useConversationWindow } from "./canvas-conversation-window";
 import { ConversationResizeHandle } from "@/components/conversations/conversation-resize-handle";
@@ -60,6 +61,11 @@ export function CanvasConversationPanel({
   const windowState = useConversationWindow(panel, onWidthChange);
   const [session, setSession] = useState<string | null | undefined>(
     initialSession,
+  );
+  const destination = useMediaDestination(
+    open && writable ? adoption : undefined,
+    contextIDs,
+    session,
   );
   const [sessionTitle, setSessionTitle] = useState<string>();
   const [locked, setLocked] = useState(false);
@@ -259,7 +265,7 @@ export function CanvasConversationPanel({
             <ConversationWorkspace
               onLock={setLocked}
               canvasContextIDs={contextIDs}
-              onAdoptResult={adoption?.adoptMedia}
+              onAdoptResult={destination.adopt}
               onAdoptText={adoption?.adoptText}
               onSessionTitleChange={setSessionTitle}
               onAccepted={(id) => setSession(id)}
@@ -284,6 +290,7 @@ export function CanvasConversationPanel({
           )}
         </div>
       </div>
+      {destination.dialog}
     </section>
   );
 }

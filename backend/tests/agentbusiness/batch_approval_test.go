@@ -16,6 +16,7 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app/aigateway"
 	canvas "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
 	canvasdomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/domain"
+	gatewaypg "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/postgres"
 	gatewayapp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/application"
 	gateway "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
 	operationhttp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/adapter/http"
@@ -38,6 +39,12 @@ func secondBatchRun(t *testing.T, b *agentwire.Boundary, g domain.Grant) domain.
 }
 
 func TestAgentBatchApprovalFreezesEveryListedOperationOnce(t *testing.T) {
+	for _, scenario := range []string{"confirmed", "no_capacity", "closed_item"} {
+		t.Run(scenario, func(t *testing.T) { verifyBatchApproval(t, scenario) })
+	}
+}
+func verifyBatchApproval(t *testing.T, scenario string) {
+	t.Helper()
 	db, b, router, actor, g := realCanvasBoundary(t)
 	ledger := newCostGateway(t, db, g.Scope, g.RootRunID)
 	b.WithGateway(&aigateway.Runtime{DB: db, Provider: unsentBatchProvider{t}})
@@ -101,26 +108,68 @@ func TestAgentBatchApprovalFreezesEveryListedOperationOnce(t *testing.T) {
 	lowCap.Call.InputHash = domain.Hash(lowCap.Input)
 	_, err = b.AtomicTool(t.Context(), "operation_batch_confirm", lowCap)
 	require.ErrorIs(t, err, domain.ErrBudget)
-	// Only one route slot remains. The second enqueue must roll back the first.
-	var capacity int
-	require.NoError(t, db.Raw("SELECT concurrency FROM ai.quota WHERE name IN (SELECT quota_group FROM ai.route WHERE model_id=?)", ledger.model.ID).Row().Scan(&capacity))
-	setCapacity := func(limit int) {
-		require.NoError(t, db.Exec("UPDATE ai.quota SET concurrency=? WHERE name IN (SELECT quota_group FROM ai.route WHERE model_id=?)", limit, ledger.model.ID).Error)
+	if scenario != "confirmed" {
+		// Reject the whole approved set if even one quote is no longer available.
+		var capacity int
+		require.NoError(t, db.Raw("SELECT concurrency FROM ai.quota WHERE name IN (SELECT quota_group FROM ai.route WHERE model_id=?)", ledger.model.ID).Row().Scan(&capacity))
+		setCapacity := func(limit int) {
+			require.NoError(t, db.Exec("UPDATE ai.quota SET concurrency=? WHERE name IN (SELECT quota_group FROM ai.route WHERE model_id=?)", limit, ledger.model.ID).Error)
+		}
+		if scenario == "closed_item" {
+			require.NoError(t, gatewaypg.CloseQuotedCreation(t.Context(), db, candidate.Items[1].ID))
+		} else {
+			setCapacity(1)
+		}
+		confirmRejected := func() domain.CallReceipt {
+			t.Helper()
+			status, receipt, msg := businessToolRequest(t, router, g, "operation_batch_confirm", "confirm", input)
+			if scenario == "closed_item" {
+				require.Equal(t, http.StatusConflict, status, msg)
+				require.Contains(t, msg, "agent_revision_conflict")
+				call := domain.CallIdentity{TaskID: "real-pg-task", CallID: "confirm", CheckpointID: "committed-boundary", Attempt: 1, ContractVersion: "v1", InputHash: lowCap.Call.InputHash}
+				stored, e := b.Store.ReadCall(t.Context(), g.RootRunID, g.SubmissionID, call)
+				require.NoError(t, e)
+				require.JSONEq(t, `{"code":"operation_not_admitted","reason":"agent_revision_conflict"}`, string(stored.Result))
+				return stored
+			}
+			require.Equal(t, http.StatusOK, status, msg)
+			require.JSONEq(t, `{"code":"operation_not_admitted"}`, string(receipt.Result))
+			return receipt
+		}
+		rejected := confirmRejected()
+		require.Equal(t, domain.CallStatusFailed, rejected.Status)
+		require.NoError(t, db.Raw("SELECT count(*) FROM ai.request WHERE run_id=?", g.RootRunID).Scan(&holds).Error)
+		require.Zero(t, holds)
+		require.NoError(t, db.Raw("SELECT count(*) FROM ai.batch_decision WHERE batch_id=?", batch.BatchID).Scan(&holds).Error)
+		require.Zero(t, holds)
+		if scenario == "no_capacity" {
+			setCapacity(capacity)
+		}
+		replay := confirmRejected()
+		require.Equal(t, rejected.ReceiptID, replay.ReceiptID)
+		require.Equal(t, domain.CallStatusFailed, replay.Status)
+		require.JSONEq(t, string(rejected.Result), string(replay.Result))
+		status, _, msg = businessToolRequest(t, router, g, "operation_batch_confirm", "changed-after-failure", input)
+		require.Equal(t, http.StatusConflict, status, msg)
+		require.Contains(t, msg, "agent_authorization_blocked")
+		require.NoError(t, db.Raw("SELECT count(*) FROM ai.request WHERE run_id=?", g.RootRunID).Scan(&holds).Error)
+		require.Zero(t, holds)
+		snapshot, err := b.Store.CostSnapshot(t.Context(), g.RootRunID)
+		require.NoError(t, err)
+		require.Zero(t, snapshot.PendingCommitment)
+		return
 	}
-	setCapacity(1)
-	status, _, msg = businessToolRequest(t, router, g, "operation_batch_confirm", "confirm", input)
-	require.Equal(t, http.StatusServiceUnavailable, status, msg)
-	require.NoError(t, db.Raw("SELECT count(*) FROM ai.request WHERE run_id=?", g.RootRunID).Scan(&holds).Error)
-	require.Zero(t, holds)
-	require.NoError(t, db.Raw("SELECT count(*) FROM ai.batch_decision WHERE batch_id=?", batch.BatchID).Scan(&holds).Error)
-	require.Zero(t, holds)
-	setCapacity(capacity)
 	status, confirmed, msg := businessToolRequest(t, router, g, "operation_batch_confirm", "confirm", input)
 	require.Equal(t, 200, status, msg)
 	status, replayed, msg := businessToolRequest(t, router, g, "operation_batch_confirm", "confirm", input)
 	require.Equal(t, 200, status, msg)
 	require.Equal(t, confirmed.ReceiptID, replayed.ReceiptID)
 	require.JSONEq(t, string(confirmed.Result), string(replayed.Result))
+	// A different call cannot turn a committed batch into a refusal.
+	status, _, msg = businessToolRequest(t, router, g, "operation_batch_confirm", "changed-after-success", input)
+	require.Equal(t, http.StatusConflict, status, msg)
+	require.NoError(t, db.Raw("SELECT count(*) FROM agent_business.call_receipt WHERE root_run_id=? AND name='operation_batch_confirm' AND status='failed'", g.RootRunID).Scan(&holds).Error)
+	require.Zero(t, holds)
 	for _, table := range []string{"ai.hold", "ai.job", "ai.agent_intent"} {
 		require.NoError(t, db.Raw("SELECT count(*) FROM "+table+" WHERE request_id IN (SELECT id FROM ai.request WHERE run_id=?)", g.RootRunID).Scan(&holds).Error)
 		require.EqualValues(t, 2, holds, table)

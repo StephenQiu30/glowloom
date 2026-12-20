@@ -1,3 +1,6 @@
+import {randomUUID} from 'node:crypto';
+import {sceneProjectionDigest} from '../src/infrastructure/go-business/operation-receipt.client.js';
+import {restoreScene} from '../src/modules/tool-calling/canvas-receipt.helper.js';
 import {describe, expect, it, jest} from '@jest/globals';
 import {
   CanvasConflictCircuitOpenError,
@@ -265,4 +268,97 @@ it('checks the scoped revision and reads the actual cards before publishing a sc
   expect(projectCanvasReadView({revision: '9007199254740992'}).revision).toBe(
     0,
   );
+});
+
+it('recovers only the original projection without persisting text or accepting a newer head', async () => {
+  const canvas_id = randomUUID();
+  const cards = Array.from({length: 34}, (_, i) => ({
+    kind: 'text',
+    ref: 'a' + i,
+    title: '车站' + i,
+    text: '蓝伞' + i,
+  }));
+  const source = {canvas_id, revision: '8', commit_seq: '6'};
+  const receipt = {
+    canvas_id,
+    created_count: cards.length,
+    created_nodes: cards.map(({ref, kind}) => ({
+      ref,
+      kind,
+      node_id: randomUUID(),
+    })),
+    status: 'written',
+    revision: '9',
+    commit_seq: '7',
+  };
+  const digest = sceneProjectionDigest(cards);
+  expect(digest).toMatch(/^[0-9a-f]{64}$/);
+  let changed = false;
+  const inspect = jest.fn(async (ids: string[]) => ({
+    canvas_id,
+    revision: '9',
+    commit_seq: '7',
+    details: ids
+      .map(id => {
+        const i = receipt.created_nodes.findIndex(node => node.node_id === id);
+        const card = cards[i]!;
+        return {
+          id,
+          title: card.title,
+          text: changed && i === 33 ? '手改' : card.text,
+        };
+      })
+      .reverse(),
+  }));
+  const proof = await restoreScene(source, digest!, receipt, inspect);
+  expect(proof.created_node_ids).toEqual(
+    receipt.created_nodes.map(n => n.node_id),
+  );
+  expect(inspect.mock.calls.map(([ids]) => ids.length)).toEqual([32, 2]);
+  changed = true;
+  await expect(restoreScene(source, digest!, receipt, inspect)).rejects.toThrow(
+    'canvas_scene_unconfirmed',
+  );
+  changed = false;
+  for (const invalid of [
+    {canvas_id: randomUUID()},
+    {revision: '9'},
+    {commit_seq: '7'},
+  ]) {
+    await expect(
+      restoreScene({...source, ...invalid}, digest!, receipt, inspect),
+    ).rejects.toThrow('canvas_scene_unconfirmed');
+  }
+  expect(inspect).toHaveBeenCalledTimes(4);
+});
+it('refuses a stale workflow source even when Pi inspected a newer canvas just before writing', async () => {
+  const canvas_id = randomUUID();
+  const source = {canvas_id, revision: '3', commit_seq: '8'};
+  const write = jest.fn<(input: Record<string, unknown>) => Promise<unknown>>(
+    async () => ({
+      isError: true,
+    }),
+  );
+  for (const mismatch of [
+    {canvas_id: randomUUID()},
+    {revision: '4'},
+    {commit_seq: '9'},
+  ]) {
+    const tools = wrapMcpToolsetWithHarness(
+      {
+        canvas_inspect: {
+          execute: async () => ({
+            structuredContent: {...source, writable: true, ...mismatch},
+          }),
+        },
+        canvas_create_scene: {execute: write},
+      },
+      {runId: randomUUID(), frozenScene: source, verifyScene: true},
+    );
+    await tools.canvas_inspect.execute();
+    await expect(
+      tools.canvas_create_scene.execute({nodes: []}),
+    ).rejects.toThrow(CanvasConflictCircuitOpenError);
+  }
+  expect(write).not.toHaveBeenCalled();
 });

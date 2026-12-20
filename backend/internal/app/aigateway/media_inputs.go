@@ -31,7 +31,7 @@ func (r *Runtime) referenceFact(ctx context.Context, tx *gorm.DB, a identity.Pri
 		if err != nil {
 			return ref, fact, err
 		}
-		if binding.Media.AssetID != ref.ID || ref.Version != "" && ref.Version != binding.BindingSHA256 && ref.Version != strconv.FormatInt(binding.Media.Revision, 10) {
+		if binding.Media.AssetID != ref.ID || ref.AssetRevision != 0 && ref.AssetRevision != binding.Media.Revision || ref.Version != "" && ref.Version != binding.BindingSHA256 && ref.Version != strconv.FormatInt(binding.Media.Revision, 10) {
 			return ref, fact, domain.ErrForbidden
 		}
 		ref.Version = binding.BindingSHA256
@@ -48,7 +48,7 @@ func (r *Runtime) referenceFact(ctx context.Context, tx *gorm.DB, a identity.Pri
 	if err != nil {
 		return ref, fact, err
 	}
-	if ref.AssetRevision != 0 && (bound || ref.AssetRevision != asset.Revision) {
+	if ref.AssetRevision != 0 && ref.AssetRevision != asset.Revision {
 		return ref, fact, domain.ErrConflict
 	}
 	if !bound {
@@ -66,7 +66,7 @@ func (r *Runtime) referenceFact(ctx context.Context, tx *gorm.DB, a identity.Pri
 
 // Check the selected revision before proposal, approval and admission. A change
 // to the asset can invalidate consent even if the original bytes stayed the same.
-func verifySelectedRevisions(ctx context.Context, tx *gorm.DB, project uuid.UUID, raw []byte) error {
+func verifySelectedRevisions(ctx context.Context, tx *gorm.DB, actor identity.Principal, project uuid.UUID, raw []byte) error {
 	if len(raw) == 0 {
 		return nil
 	}
@@ -78,14 +78,27 @@ func verifySelectedRevisions(ctx context.Context, tx *gorm.DB, project uuid.UUID
 		if ref.AssetRevision == 0 {
 			continue
 		}
-		asset, err := pgmedia.NewStore(tx).LockProviderInputAsset(ctx, ref.ID, &project)
+		projectID := &project
+		expected := ref.Version
+		if ref.BindingID != uuid.Nil {
+			binding, err := subjectwire.QuoteBinding(ctx, tx, actor, project, ref.BindingID)
+			if err != nil {
+				return err
+			}
+			if ref.Version != binding.BindingSHA256 || binding.Media.AssetID != ref.ID || binding.Media.Revision != ref.AssetRevision {
+				return domain.ErrConflict
+			}
+			expected = binding.Media.SHA256
+			projectID = nil
+		}
+		asset, err := pgmedia.NewStore(tx).LockProviderInputAsset(ctx, ref.ID, projectID)
 		if errors.Is(err, media.ErrNotFound) {
 			return domain.ErrConflict
 		}
 		if err != nil {
 			return err
 		}
-		if ref.BindingID != uuid.Nil || ref.AssetRevision != asset.Revision || ref.Version != asset.SHA256 {
+		if ref.AssetRevision != asset.Revision || expected != asset.SHA256 {
 			return domain.ErrConflict
 		}
 	}

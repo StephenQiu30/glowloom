@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"slices"
 	"strconv"
 
@@ -19,9 +20,6 @@ import (
 // Its CAS fences both the asset the author saw and the canvas edit itself.
 func (b *Boundary) AdoptEpisodeTake(ctx context.Context, scope domain.Scope, id uuid.UUID, in app.EpisodeTakeChoice) (app.SceneTimelineShot, error) {
 	var empty app.SceneTimelineShot
-	if in.AssetID == uuid.Nil || in.NodeID == uuid.Nil || in.CommandID == uuid.Nil || in.Revision < 1 {
-		return empty, domain.ErrInvalid
-	}
 	production, err := b.EpisodeProduction(ctx, scope, id, nil)
 	if err != nil {
 		return empty, err
@@ -36,7 +34,6 @@ func (b *Boundary) AdoptEpisodeTake(ctx context.Context, scope domain.Scope, id 
 			if delivery.CommandID != in.CommandID {
 				continue
 			}
-			a := domain.Authority{Admission: domain.Admission{Scope: scope, RootRunID: delivery.RunID}}
 			original, err = b.reviewedDelivery(ctx, scope, scene, delivery)
 			if err != nil {
 				return empty, err
@@ -44,27 +41,44 @@ func (b *Boundary) AdoptEpisodeTake(ctx context.Context, scope domain.Scope, id 
 			if original.Source == nil || !sameScene(*original.Source, scene.Source) || !slices.ContainsFunc(original.Nodes, func(n draftNodeReceipt) bool { return n.NodeID == in.NodeID }) {
 				return empty, domain.ErrNotFound
 			}
-			if delivery.RunID == uuid.Nil {
-				raw, e := json.Marshal(original.Source)
-				if e != nil {
-					return empty, e
-				}
-				_, err = b.prepareDeliveredVideo(ctx, scope, in.NodeID, shotOrigin{CommandID: original.CommandID, Source: raw})
-			} else {
-				_, err = b.PrepareShotVideo(ctx, a, in.NodeID)
-			}
-			if err != nil {
-				return empty, err
-			}
 		}
 	}
 	if original.CommandID == uuid.Nil {
 		return empty, domain.ErrNotFound
 	}
+	return b.adoptReviewedTake(ctx, scope, original, in)
+}
+
+func (b *Boundary) adoptReviewedTake(ctx context.Context, scope domain.Scope, original draftDelivery, in app.EpisodeTakeChoice) (app.SceneTimelineShot, error) {
+	var empty app.SceneTimelineShot
+	if in.AssetID == uuid.Nil || in.NodeID == uuid.Nil || in.CommandID == uuid.Nil || in.Revision < 1 || len(in.ShotDigest) != 64 || (in.PreviousAssetID == nil && in.PreviousRevision != 0) || (in.PreviousAssetID != nil && (*in.PreviousAssetID == uuid.Nil || in.PreviousRevision < 1)) {
+		return empty, domain.ErrInvalid
+	}
+	// Reject unavailable or superseded media before creating even a draft input.
+	candidate := app.SceneTimelineShot{NodeID: in.NodeID, ShotDigest: in.ShotDigest, AssetID: &in.AssetID, Revision: in.Revision}
+	facts, err := sceneInputs(ctx, b.db, scope, original, []app.SceneTimelineShot{candidate}, false)
+	if err != nil {
+		return empty, err
+	}
+	if facts.Digest == "" {
+		return empty, domain.ErrConflict
+	}
+	raw, err := json.Marshal(original.Source)
+	if err != nil {
+		return empty, err
+	}
+	origin := shotOrigin{CommandID: original.CommandID, Source: raw}
+	if original.BriefID != nil {
+		origin.Product = &original
+		origin.Source = nil
+	}
+	if _, err = b.prepareDeliveredVideo(ctx, scope, in.NodeID, origin, &in); err != nil {
+		return empty, err
+	}
 	_, videoID := shotVideoIDs(in.NodeID)
 	store := b.production(b.db)
 	actor := app.Principal(scope)
-	state, err := store.LoadYjs(ctx, actor, production.CanvasID)
+	state, err := store.LoadYjs(ctx, actor, original.CanvasID)
 	if err != nil {
 		return empty, businessError(err)
 	}
@@ -86,7 +100,16 @@ func (b *Boundary) AdoptEpisodeTake(ctx context.Context, scope domain.Scope, id 
 			priorVersion, _ = strconv.ParseInt(f.Version, 10, 64)
 		}
 	}
-	shot := app.SceneTimelineShot{NodeID: in.NodeID, Title: video.Title, AssetID: &in.AssetID, Revision: in.Revision}
+
+	source := slices.IndexFunc(state.CommandDocument.Nodes, func(n graph.Node) bool { return n.ID == in.NodeID })
+	if source < 0 {
+		return empty, domain.ErrNotFound
+	}
+	digest := episodeShotDigest(in.CommandID, state.CommandDocument.Nodes[source])
+	if in.ShotDigest != digest {
+		return empty, domain.ErrConflict
+	}
+	shot := app.SceneTimelineShot{ShotDigest: digest, NodeID: in.NodeID, Title: video.Title, AssetID: &in.AssetID, Revision: in.Revision}
 	check := func(db *gorm.DB, lock bool) (app.SceneTimelineShot, error) {
 		facts, e := sceneInputs(ctx, db, scope, original, []app.SceneTimelineShot{shot}, lock)
 		if e != nil {
@@ -98,7 +121,13 @@ func (b *Boundary) AdoptEpisodeTake(ctx context.Context, scope domain.Scope, id 
 		return facts.Shots[0], nil
 	}
 	if current != nil && *current == in.AssetID && priorVersion == in.Revision {
-		return check(b.db, false)
+		reviewed, e := reviewedTake(ctx, store, scope, original, video, shot)
+		if e != nil {
+			return empty, businessError(e)
+		}
+		if reviewed {
+			return check(b.db, false)
+		}
 	}
 	if !sameStructure(current, in.PreviousAssetID) || priorVersion != in.PreviousRevision {
 		return empty, domain.ErrConflict
@@ -110,6 +139,11 @@ func (b *Boundary) AdoptEpisodeTake(ctx context.Context, scope domain.Scope, id 
 	editor := *video.Config.Editor
 	params := *editor.Parameters
 	params.Mode = "MANUAL"
+	params.Values = maps.Clone(params.Values)
+	if params.Values == nil {
+		params.Values = map[string]json.RawMessage{}
+	}
+	params.Values[episodeReviewRevision] = json.RawMessage(strconv.Quote(strconv.FormatInt(state.CommandDocument.Revision, 10)))
 	editor.Parameters = &params
 	editor.Files = slices.DeleteFunc(slices.Clone(editor.Files), func(f graph.EditorFileReference) bool { return f.Purpose == "CONTENT" })
 	editor.Files = append(editor.Files, graph.EditorFileReference{Purpose: "CONTENT", FileID: in.AssetID, Version: strconv.FormatInt(in.Revision, 10), ReferenceKey: "file-" + in.AssetID.String()})
@@ -130,13 +164,24 @@ func (b *Boundary) AdoptEpisodeTake(ctx context.Context, scope domain.Scope, id 
 		}
 		ops = append(ops, graph.Operation{Type: "replace_media", NodeID: videoID, ExpectedMediaRef: &before, NewMediaRef: &graph.MediaRef{AssetID: in.AssetID}})
 	}
-	command := uuid.NewSHA1(videoID, []byte("adopt:"+domain.ContentHash(in)+":"+strconv.FormatInt(state.CommandDocument.Revision, 10)))
-	prepared, err := store.PrepareCommands(ctx, actor, production.CanvasID, canvas.YjsCommandInput{CommandID: command, SessionID: original.CommandID, ExpectedRevision: state.CommandDocument.Revision, ExpectedCommitSeq: &state.CommitSeq, Operations: ops})
+	if original.BriefID != nil {
+		relink, e := relinkProductClip(ctx, store, scope, original, state.CommandDocument.Nodes, current, valid)
+		if e != nil {
+			return empty, e
+		}
+		ops = append(ops, relink...)
+	}
+	command := reviewCommand(videoID, original.CommandID, shot, state.CommandDocument.Revision)
+	prepared, err := store.PrepareCommands(ctx, actor, original.CanvasID, canvas.YjsCommandInput{CommandID: command, SessionID: original.CommandID, ExpectedRevision: state.CommandDocument.Revision, ExpectedCommitSeq: &state.CommitSeq, Operations: ops})
 	if err != nil {
 		return empty, businessError(err)
 	}
 	err = b.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if _, e := episodeDefinitions(ctx, tx, scope, *original.Source, true); e != nil {
+		if original.BriefID != nil {
+			if _, e := verifyPackaging(ctx, tx, scope, original, productNodes(state.CommandDocument.Nodes), true); e != nil {
+				return e
+			}
+		} else if _, e := episodeDefinitions(ctx, tx, scope, *original.Source, true); e != nil {
 			return e
 		}
 		if _, e := check(tx, true); e != nil {
@@ -146,7 +191,7 @@ func (b *Boundary) AdoptEpisodeTake(ctx context.Context, scope domain.Scope, id 
 		if e != nil {
 			return e
 		}
-		if result.Status != canvas.YjsReceiptStatusAccepted {
+		if result.Status != canvas.YjsReceiptStatusAccepted || result.UpdateID != command || int64(result.ContentRevision) <= state.CommandDocument.Revision {
 			return domain.ErrConflict
 		}
 		return nil
@@ -155,7 +200,7 @@ func (b *Boundary) AdoptEpisodeTake(ctx context.Context, scope domain.Scope, id 
 		return empty, businessError(err)
 	}
 	if b.canvasNotify != nil {
-		b.canvasNotify(production.CanvasID)
+		b.canvasNotify(original.CanvasID)
 	}
 	return valid, nil
 }

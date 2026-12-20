@@ -1,4 +1,5 @@
 import {z} from 'zod';
+import {isBillableTool} from '../tool-calling/billable-tool.policy.js';
 import type {TaskPlanSnapshot} from '../orchestration/orchestration.types.js';
 
 export const interruptKindSchema = z.enum([
@@ -59,16 +60,13 @@ export function isTier2ProtectedTool(
   reversible?: boolean,
 ): boolean {
   const canonical = canonicalHitlToolName(toolName);
-  if (TIER2_PROTECTED_TOOLS.has(canonical)) return true;
-  if (effect === 'billable') return true;
-  if (
-    effect === 'write' &&
-    reversible === false &&
-    /(delete|remove|purge|destroy|publish|overwrite)/i.test(canonical)
-  ) {
+  if (TIER2_PROTECTED_TOOLS.has(canonical) || isBillableTool(canonical))
     return true;
-  }
-  return false;
+  if (effect === 'billable') return true;
+  return (
+    (effect === 'write' && reversible === false) ||
+    /(^|_)(delete|remove|purge|destroy|publish|overwrite)(_|$)/i.test(canonical)
+  );
 }
 
 export interface InterruptFieldOption {
@@ -156,7 +154,7 @@ export const respondInterruptSchema = z.object({
   action: interruptActionSchema,
   data: z.record(z.string(), z.unknown()).optional(),
   feedback: z.string().trim().max(4000).optional(),
-  actorId: z.uuid().optional(),
+  actorId: z.uuid(),
 });
 export type RespondInterruptInput = z.infer<typeof respondInterruptSchema>;
 
@@ -186,6 +184,7 @@ export interface HitlPolicyRecord {
 }
 
 export const upsertHitlPolicySchema = z.object({
+  expectedUpdatedAt: z.iso.datetime().nullable().optional(),
   scopeType: hitlScopeTypeSchema,
   scopeId: z.string().trim().min(1).max(128),
   mode: hitlModeSchema.default('balanced'),

@@ -25,6 +25,7 @@ import {
   executeTaskPlan,
   type PlanProgress,
 } from '../orchestration/plan-execution.service.js';
+import type {CompiledFlow} from '../orchestration/pipelines/creation-flow.helper.js';
 import type {CanvasWorkflow} from '../orchestration/pipelines/canvas-delivery.workflow.js';
 import type {PipelineRegistry} from '../orchestration/pipelines/pipeline-engine.service.js';
 import {TaskPlannerService} from '../orchestration/task-planner.service.js';
@@ -46,6 +47,8 @@ import {permitsCanvasWrite} from '../tool-calling/media-turn.policy.js';
 import type {ToolPolicyService} from '../tool-calling/tool-policy.service.js';
 
 interface RootOptions {
+  clarify?: (title: string) => Promise<never>;
+  creatorReply?: boolean;
   identity: RunIdentityHeaders & {runId: string};
   sessionId: string;
   goal: string;
@@ -53,6 +56,9 @@ interface RootOptions {
   hasSelection: boolean;
   hasMediaPins: boolean;
   pipelineId: string;
+  flow?: CompiledFlow;
+  flowInput?: string;
+  flowInstructions?: string;
   resumedPlan: TaskPlanSnapshot | undefined;
   domain: DomainSnapshot | undefined;
   packages: readonly PinnedSkill[];
@@ -73,6 +79,7 @@ interface RootOptions {
     limit?: RunTools['limit'];
     activate?: RunTools['activate'];
     imageReference?: RunTools['imageReference'];
+    revisionChoice?: RunTools['revisionChoice'];
   };
   policy: ToolPolicyService;
   signal: AbortSignal;
@@ -110,6 +117,9 @@ export class RootAgent {
   failedPlan = false;
   criticAdjusted = false;
 
+  get intentSummary() {
+    return this.intent && publicIntent(this.intent, this.options.packages);
+  }
   constructor(private readonly options: RootOptions) {
     const {gateway, signal, budget, model, packages, emit} = options;
     this.planningGateway = gateway && {
@@ -165,6 +175,21 @@ export class RootAgent {
       hasMediaPins,
       publish,
     } = this.options;
+    if (this.options.flow) {
+      const intent: IntentClassification = {
+        primaryDomain: 'composite_workflow',
+        secondaryDomains: [],
+        complexity: 'planned_dag',
+        confidence: 1,
+        source: 'explicit',
+        recommendedSkills: [],
+        needsClarification: false,
+        missingSlots: [],
+        rationale: 'creator_flow',
+      };
+      if (!resumedPlan) publish('intent.classified', publicIntent(intent));
+      return intent;
+    }
     if (resumedPlan || this.mode === 'off') return;
     const intent = await new IntentRouterService(this.planningGateway).classify(
       {
@@ -184,7 +209,7 @@ export class RootAgent {
         signal,
       },
     );
-    publish('intent.classified', publicIntent(intent));
+    publish('intent.classified', publicIntent(intent, snapshot.packages));
     return intent;
   }
 
@@ -200,6 +225,7 @@ export class RootAgent {
       hasDeliveryTarget,
       domain,
     } = this.options;
+    if (this.options.flow) return resumedPlan ?? this.options.flow.plan;
     if (tools.limit && !resumedPlan) return;
     const staticPipeline = pipelineId ? pipelines?.get(pipelineId) : undefined;
     if (!resumedPlan && pipelineId && !staticPipeline)
@@ -291,6 +317,7 @@ export class RootAgent {
     this.plan = plan;
     this.phase = 'plan.execute';
     let shared: ReturnType<RootAgent['createProducer']> | undefined;
+    const {flow, flowInstructions, flowInput} = this.options;
     const runStep = createPlanDelegation({
       identity,
       evidence,
@@ -318,7 +345,21 @@ export class RootAgent {
       signal,
       progress,
       trace,
-      runStep,
+      authored: !!flow,
+      runStep: request => {
+        if (!flow) return runStep(request);
+        const {step} = request;
+        const extra =
+          step.stepId === flow.terminal ? flowInstructions : undefined;
+        // Untrusted task text never becomes a system instruction or a grant.
+        const goal = [
+          JSON.stringify({author: flowInput, task: step.goal}),
+          extra,
+        ]
+          .filter(Boolean)
+          .join('\n\n');
+        return runStep({...request, step: {...step, goal}});
+      },
       capabilities: new PlanCapabilities(
         policy,
         turn.packages,
@@ -356,6 +397,20 @@ export class RootAgent {
       throw new Error('Required plan step incomplete');
     }
     await progress.finish();
+    if (flow) {
+      turn.persistContextAudit();
+      const saved = new Map(dagResult.stepOutputs.map(o => [o.stepId, o.text]));
+      // Preserve structured delivery intact. A second synthesis would change
+      // the approved output and replay a model call after a worker restart.
+      if (flow.terminal) {
+        const result = saved.get(flow.terminal);
+        if (!result) throw new Error('flow_delivery_missing');
+        return result;
+      }
+      return flow.plan.steps
+        .map(s => '### ' + s.title + '\n\n' + saved.get(s.stepId)!.trim())
+        .join('\n\n');
+    }
     this.phase = 'plan.review';
     const combinedDraft = dagResult.stepOutputs
       .map(o => `### ${o.title}\n\n${o.text.trim()}`)
@@ -408,8 +463,16 @@ export class RootAgent {
           }
         : undefined);
     this.phase = 'pi.generate';
+    const review = this.options.tools.imageReference?.review;
+    const reviewFrames = await review?.();
+    if (review && !reviewFrames?.length)
+      return (
+        this.options.tools.imageReference?.unavailable ??
+        '原图已不可用，请在原结果中重新选择。'
+      );
     const producer = await this.createProducer(turn);
     const generated = await producer.generate(context.userPrompt, {
+      ...(reviewFrames ? {reviewFrames} : {}),
       runBudget: budget,
       requireCanvasScene:
         permitsCanvasWrite(this.options.tools.limit) &&
@@ -428,6 +491,7 @@ export class RootAgent {
           }
         : {}),
       includeToolOperator: Boolean(
+        !this.options.tools.limit &&
         !assignment &&
         !explicitlySelected &&
         this.intent?.complexity === 'tool_loop' &&
@@ -466,6 +530,7 @@ export class RootAgent {
       hasDeliveryTarget,
       emit,
     } = this.options;
+    if (tools.revisionChoice?.question) return tools.revisionChoice.question;
     if (tools.imageReference?.clarification)
       return tools.imageReference.clarification;
     if (tools.limit === 'pause')
@@ -474,7 +539,9 @@ export class RootAgent {
     const snapshot = await runContext.load();
     const question = this.options.goal.trim() || goal;
     this.phase = 'intent';
-    const intentClassification = await this.classify(question, snapshot);
+    const intentClassification = this.options.creatorReply
+      ? undefined
+      : await this.classify(question, snapshot);
     this.intent = intentClassification;
     if (
       intentClassification?.needsClarification &&
@@ -482,7 +549,9 @@ export class RootAgent {
       !domain &&
       !hasDeliveryTarget
     )
-      return intentClassification.clarificationQuestion;
+      return this.options.clarify && !delegated
+        ? this.options.clarify(intentClassification.clarificationQuestion)
+        : intentClassification.clarificationQuestion;
     this.phase = 'context.assemble';
     const turn = await runContext.assemble(
       goal,
@@ -512,7 +581,11 @@ export class RootAgent {
     if (orchestrationAudit) {
       context.manifest.orchestration = orchestrationAudit;
     }
-    if (explicitlySelected && !this.recordedAppliedSkills) {
+    if (
+      explicitlySelected &&
+      !this.options.flow &&
+      !this.recordedAppliedSkills
+    ) {
       this.recordedAppliedSkills = true;
       for (const skill of packages)
         await emit('skill.applied', {
@@ -522,7 +595,9 @@ export class RootAgent {
     }
 
     this.phase = 'plan.select';
-    const plan = await this.selectPlan(question, !!delegated);
+    const plan = tools.imageReference?.review
+      ? undefined
+      : await this.selectPlan(question, !!delegated);
     return plan
       ? this.executePlan(question, plan, turn, scoped)
       : this.generatePi(turn, scoped, delegated);
@@ -632,8 +707,22 @@ export class RootAgent {
   }
 }
 
-export function publicIntent(intent: IntentClassification) {
+export function publicIntent(
+  intent: IntentClassification,
+  packages: readonly Pick<PinnedSkill, 'name' | 'digest'>[] = [],
+) {
+  const candidates = new Map(packages.map(p => [p.name, p.digest]));
+  const pins =
+    intent.source === 'explicit'
+      ? []
+      : [...new Set(intent.recommendedSkills)]
+          .flatMap(name => {
+            const digest = candidates.get(name);
+            return digest ? [{name, digest}] : [];
+          })
+          .slice(0, 3);
   return {
+    ...(pins.length ? {recommended_pins: pins} : {}),
     primary_domain: intent.primaryDomain,
     secondary_domains: intent.secondaryDomains,
     complexity: intent.complexity,

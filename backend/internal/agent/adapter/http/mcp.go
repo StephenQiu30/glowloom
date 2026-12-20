@@ -15,6 +15,7 @@ import (
 
 	app "github.com/StephenQiu30/glowloom-server/backend/internal/agent/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
+	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 )
 
 type mcpIdentityKey struct{}
@@ -182,6 +183,12 @@ func (h *BusinessHandler) newOfficialMCPServer() *mcp.Server {
 			case h.atomicTool != nil:
 				_, grant, err := h.executionGrant(ctx, caller.runID, caller.scope)
 				if err != nil {
+					// A rejected grant is a definitive refusal before invocation. Keep
+					// underlying scope and membership details out of the model response.
+					if errors.Is(err, domain.ErrGrant) || errors.Is(err, domain.ErrNotFound) || errors.Is(err, identity.ErrForbidden) {
+						const code = "agent_access_denied"
+						return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: code}}, StructuredContent: map[string]any{"code": code}}, nil
+					}
 					return nil, err
 				}
 				in := domain.CallInput{Grant: grant, Input: args,
@@ -327,7 +334,7 @@ func (h *BusinessHandler) registerBuiltInHarnessMCPTools(server *mcp.Server) {
 	if h.skills != nil {
 		skillTool := &mcp.Tool{
 			Name:        "skill_load_bundle",
-			Description: "Load a pinned private immutable skill bundle within the authorized run grant",
+			Description: "Load an immutable method by its admitted pin within the authorized run grant",
 			InputSchema: json.RawMessage(`{"type":"object","required":["skill_id","version","resource_hash"],"properties":{"root_run_id":{"type":"string"},"submission_id":{"type":"string"},"skill_id":{"type":"string"},"version":{"type":"string"},"resource_hash":{"type":"string"}}}`),
 			Annotations: &mcp.ToolAnnotations{
 				ReadOnlyHint:   true,
@@ -363,8 +370,8 @@ func (h *BusinessHandler) registerBuiltInHarnessMCPTools(server *mcp.Server) {
 				}, nil
 			}
 			runID := caller.runID
-			if parsedRun, err := uuid.Parse(in.RootRunID); err == nil {
-				runID = parsedRun
+			if in.RootRunID != "" && in.RootRunID != runID.String() {
+				return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: "skill run mismatch"}}}, nil
 			}
 			_, grant, err := h.executionGrant(ctx, runID, caller.scope)
 			if err != nil {

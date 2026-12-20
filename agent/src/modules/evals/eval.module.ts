@@ -1,4 +1,5 @@
-import {Module} from '@nestjs/common';
+import {PromptRegistry} from '../../infrastructure/observability/prompt-registry.service.js';
+import {Module, type DynamicModule} from '@nestjs/common';
 import {HitlModule} from '../hitl/hitl.module.js';
 import {IntentRouterService} from '../orchestration/intent-router.service.js';
 import {CitationVerifierService} from '../context/citation-verifier.service.js';
@@ -25,4 +26,11 @@ import {GraderRegistryService} from './grader-registry.service.js';
     EvalCaptureService,
   ],
 })
-export class EvalModule {}
+export class EvalModule {
+  static register(prompts?: PromptRegistry): DynamicModule {
+    return {
+      module: EvalModule,
+      providers: prompts ? [{provide: PromptRegistry, useValue: prompts}] : [],
+    };
+  }
+}

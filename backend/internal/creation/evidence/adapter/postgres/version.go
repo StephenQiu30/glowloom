@@ -14,9 +14,8 @@ import (
 // by the caller using the published version of each projected evidence chunk.
 func ActiveProjectVersion(ctx context.Context, db *gorm.DB, projectID uuid.UUID) (string, error) {
 	var versions []string
-	if err := db.WithContext(ctx).Table("workspace.current_project_evidence").
-		Where("project_id = ?", projectID).
-		Distinct().Order("version").Pluck("version", &versions).Error; err != nil {
+	if err := db.WithContext(ctx).Raw(`SELECT version FROM workspace.current_project_evidence WHERE project_id=?
+ UNION SELECT signature FROM script.occurrence_revision WHERE project_id=? ORDER BY 1`, projectID, projectID).Scan(&versions).Error; err != nil {
 		return "", fmt.Errorf("read project evidence revisions: %w", err)
 	}
 	if len(versions) == 0 {

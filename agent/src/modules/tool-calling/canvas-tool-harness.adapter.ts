@@ -1,5 +1,11 @@
+import {setTimeout as delay} from 'node:timers/promises';
+import {resolveToolEffect} from './tool-policy.service.js';
 import {isBillableTool} from './billable-tool.policy.js';
-import {canvasRevision, verifyScene} from './canvas-receipt.helper.js';
+import {
+  canvasRevision,
+  verifyScene,
+  type FrozenSceneSource,
+} from './canvas-receipt.helper.js';
 import {createHash} from 'node:crypto';
 import type {BudgetReservation} from '../../common/run-budget.types.js';
 
@@ -79,12 +85,16 @@ export interface CanvasSceneAppliedEvent {
 }
 
 export interface CanvasBridgeOptions {
+  frozenScene?: FrozenSceneSource;
   verifyScene?: boolean;
   checkInput?: (toolName: string, input: unknown) => void;
   runId: string;
   reserveToolStep?: (toolName: string) => Promise<BudgetReservation>;
   observeResult?: (toolName: string, result: unknown) => unknown;
   onToolFailure?: (name: string, error?: unknown) => Promise<void>;
+  // Only the authorized adapter may bind its submit/wait pair. Business
+  // operations use the original Go receipt and never enter this path.
+  externalTasks?: {submit: string; wait: string};
   onTaskProgress?: (update: TaskProgressUpdate) => Promise<void> | void;
   onCanvasSceneApplied?: (
     event: CanvasSceneAppliedEvent,
@@ -104,7 +114,7 @@ function asRecord(value: unknown): UnknownRecord | undefined {
 
 // Go MCP wraps a completed business read in a text receipt; direct harness
 // callers already return the graph itself.
-function canvasReadData(value: unknown): UnknownRecord | undefined {
+export function canvasReadData(value: unknown): UnknownRecord | undefined {
   const record = asRecord(value);
   if (!record || record.isError === true) return undefined;
   const structured = asRecord(record.structuredContent);
@@ -364,8 +374,7 @@ function isTerminalTask(task: UnknownRecord): {
  * - Rebases same-turn local canvas writes onto the latest known revision and
  *   trips a circuit breaker on external concurrent conflicts
  * - Injects deterministic `operationId` on billable media submissions
- * - Deterministically awaits async media tasks via MCP `task_wait` /
- *   `media_get_task` with progress events and graceful Yield on timeout
+ * - Waits only for an explicitly bound external read operation
  */
 export function wrapMcpToolsetWithHarness<T extends Record<string, unknown>>(
   rawTools: T,
@@ -373,6 +382,8 @@ export function wrapMcpToolsetWithHarness<T extends Record<string, unknown>>(
 ): T {
   let knownRevision: number | undefined;
   let inspectedCanvas: string | undefined;
+  let inspectedSeq: number | undefined;
+  let sceneSent = false;
   let externalConflict = false;
 
   const entries = Object.entries(rawTools) as Array<[string, McpToolLike]>;
@@ -380,24 +391,31 @@ export function wrapMcpToolsetWithHarness<T extends Record<string, unknown>>(
   const inspect = entries.find(
     ([name]) => canonicalToolName(name) === 'canvas_inspect',
   )?.[1];
-  const taskWaitTool = entries.find(([name]) => {
-    const canon = canonicalToolName(name);
-    return canon === 'task_wait' || canon === 'media_wait_tasks';
-  })?.[1];
-
-  const taskGetTool = entries.find(([name]) => {
-    const canon = canonicalToolName(name);
-    return canon === 'media_get_task' || canon === 'task_get';
-  })?.[1];
+  const binding = options.externalTasks;
+  const taskWaitTool =
+    binding && entries.find(([name]) => name === binding.wait)?.[1];
+  if (
+    binding &&
+    (!binding.wait ||
+      binding.submit === binding.wait ||
+      !entries.some(([name]) => name === binding.submit) ||
+      !taskWaitTool?.execute ||
+      resolveToolEffect(taskWaitTool) !== 'read')
+  )
+    throw new Error('task_wait_binding_invalid');
 
   async function awaitSubmittedTasks(
     taskIds: string[],
     initialResult: unknown,
   ): Promise<unknown> {
     if (taskIds.length === 0) return initialResult;
-    if (!taskWaitTool?.execute && !taskGetTool?.execute) {
-      return initialResult;
-    }
+    if (!binding || !taskWaitTool?.execute) return initialResult;
+    if (
+      taskIds.length > 100 ||
+      new Set(taskIds).size !== taskIds.length ||
+      taskIds.some(id => !id.trim())
+    )
+      throw new Error('task_wait_identity_invalid');
 
     const maxWaitMs = options.maxTaskWaitMs ?? DEFAULT_MAX_WAIT_MS;
     const sliceMs = Math.min(
@@ -409,30 +427,32 @@ export function wrapMcpToolsetWithHarness<T extends Record<string, unknown>>(
 
     while (Date.now() < deadline) {
       options.signal?.throwIfAborted();
-      let batchTasks: UnknownRecord[] = [];
-
-      if (taskWaitTool?.execute) {
-        const remainingMs = Math.max(100, deadline - Date.now());
-        const waitResponse = await taskWaitTool.execute({
-          taskIds,
-          timeoutMs: Math.min(sliceMs, remainingMs),
-        });
-        const rec = asRecord(waitResponse);
-        if (Array.isArray(rec?.tasks)) {
-          batchTasks = rec.tasks
-            .map(asRecord)
-            .filter((item): item is UnknownRecord => Boolean(item));
-        }
-      } else if (taskGetTool?.execute) {
-        const fetched = await Promise.all(
-          taskIds.map(taskId => taskGetTool.execute!({taskId})),
-        );
-        batchTasks = fetched
-          .map(asRecord)
-          .filter((item): item is UnknownRecord => Boolean(item));
+      const remainingMs = deadline - Date.now();
+      if (remainingMs <= 0) break;
+      const query = {taskIds, timeoutMs: Math.min(sliceMs, remainingMs)};
+      options.checkInput?.(binding.wait, query);
+      await reserveToolStep(options, binding.wait);
+      options.signal?.throwIfAborted();
+      const timeout = AbortSignal.timeout(Math.max(1, Math.ceil(remainingMs)));
+      const signal = options.signal
+        ? AbortSignal.any([timeout, options.signal])
+        : timeout;
+      let response: unknown;
+      try {
+        response = await taskWaitTool.execute(query, {abortSignal: signal});
+      } catch (error) {
+        options.signal?.throwIfAborted();
+        if (timeout.aborted) break;
+        throw error;
       }
-
-      for (const task of batchTasks) {
+      options.signal?.throwIfAborted();
+      const batch = asRecord(response)?.tasks;
+      if (!Array.isArray(batch) || batch.length > taskIds.length)
+        throw new Error('task_wait_receipt_invalid');
+      const updated = new Set<string>();
+      for (const row of batch) {
+        const task = asRecord(row);
+        if (!task) throw new Error('task_wait_receipt_invalid');
         const id =
           typeof task.id === 'string'
             ? task.id
@@ -441,7 +461,11 @@ export function wrapMcpToolsetWithHarness<T extends Record<string, unknown>>(
               : typeof task.task_id === 'string'
                 ? task.task_id
                 : undefined;
-        if (id) observed.set(id, task);
+        if (!id || !taskIds.includes(id) || updated.has(id))
+          throw new Error('task_wait_identity_mismatch');
+        updated.add(id);
+        const previous = observed.get(id);
+        if (!previous || !isTerminalTask(previous).done) observed.set(id, task);
       }
 
       let completed = 0;
@@ -476,9 +500,11 @@ export function wrapMcpToolsetWithHarness<T extends Record<string, unknown>>(
         };
       }
 
-      if (!taskWaitTool?.execute) {
-        await new Promise(resolve => setTimeout(resolve, 1_000));
-      }
+      await delay(
+        Math.min(200, Math.max(0, deadline - Date.now())),
+        undefined,
+        {signal: options.signal},
+      );
     }
 
     await options.onTaskProgress?.({
@@ -546,6 +572,17 @@ export function wrapMcpToolsetWithHarness<T extends Record<string, unknown>>(
             input.expected_revision !== knownRevision
           )
             throw new CanvasConflictCircuitOpenError();
+          const source = options.frozenScene;
+          if (source) {
+            if (
+              sceneSent ||
+              inspectedCanvas !== source.canvas_id ||
+              String(knownRevision) !== source.revision ||
+              String(inspectedSeq) !== source.commit_seq
+            )
+              throw new CanvasConflictCircuitOpenError();
+            sceneSent = true;
+          }
           effectiveInput.expected_revision = knownRevision;
         }
         if (REBASABLE_CANVAS_WRITES.has(canon) && knownRevision !== undefined) {
@@ -636,13 +673,15 @@ export function wrapMcpToolsetWithHarness<T extends Record<string, unknown>>(
           !isResultError
         )
           knownRevision = nextRevision;
-        if (isCanvasInspect)
+        if (isCanvasInspect) {
+          inspectedSeq = canvasRevision(parsedReceipt?.commit_seq);
           inspectedCanvas =
             parsedReceipt?.writable === true &&
             typeof parsedReceipt.canvas_id === 'string' &&
             nextRevision !== undefined
               ? parsedReceipt.canvas_id
               : undefined;
+        }
 
         if (isCanvasInspect && parsedReceipt) {
           externalConflict = false;
@@ -708,7 +747,7 @@ export function wrapMcpToolsetWithHarness<T extends Record<string, unknown>>(
           if (typeof confirmScene === 'function') confirmScene();
         }
 
-        if (isBillable) {
+        if (isBillable && binding?.submit === toolName) {
           const pendingTaskIds = extractPendingTaskIds(result);
           if (pendingTaskIds.length > 0) {
             return awaitSubmittedTasks(pendingTaskIds, result);

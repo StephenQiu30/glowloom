@@ -1,11 +1,9 @@
-import { listBibleEntries } from "@/api/bible";
-
-export const assetLabels = {
-  character: "角色",
-  location: "场景",
-  prop: "道具",
-} as const;
-export type AssetKind = keyof typeof assetLabels;
+import type { AssetKind } from "@/components/projects/project-definitions";
+export {
+  assetLabels,
+  projectDefinitions,
+  type AssetKind,
+} from "@/components/projects/project-definitions";
 export type Suggestion = { kind: AssetKind; name: string; description: string };
 
 export function scriptAssets(text: string) {
@@ -68,22 +66,4 @@ export function scriptAssets(text: string) {
     if (speaker) add("character", speaker[1]!, line);
   }
   return [...result.values()];
-}
-
-export async function projectDefinitions(projectID: string, kind: AssetKind) {
-  const entries: API.Summary[] = [];
-  let cursor: string | undefined;
-  do {
-    const page = await listBibleEntries({
-      pid: projectID,
-      kind,
-      limit: 200,
-      cursor,
-    });
-    entries.push(
-      ...(page.entries ?? []).filter((e) => e.head?.project_id === projectID),
-    );
-    cursor = page.next_cursor;
-  } while (cursor);
-  return entries;
 }

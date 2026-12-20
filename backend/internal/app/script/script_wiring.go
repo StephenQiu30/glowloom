@@ -48,22 +48,31 @@ func ProvideScriptImportStore(database *gorm.DB) *pgscript.ImportStore {
 
 // Services are the script HTTP handlers composed for one process.
 type Services struct {
-	Sources  *scriptapp.SourceService
-	Recovery *scriptapp.SourceRecovery
-	Episodes *scriptapp.EpisodeService
-	History  *scriptapp.HistoryService
-	Adopt    *scriptapp.AdoptService
-	Imports  *scriptapp.ImportService
+	Inventory   *scriptapp.InventoryService
+	Quality     scriptapp.QualityReader
+	Occurrences scriptapp.OccurrenceOwner
+	Sources     *scriptapp.SourceService
+	Recovery    *scriptapp.SourceRecovery
+	Episodes    *scriptapp.EpisodeService
+	History     *scriptapp.HistoryService
+	Adopt       *scriptapp.AdoptService
+	Imports     *scriptapp.ImportService
 }
 
 // ProvideServicesWithObjects binds script publication to formal fixed locations.
 func ProvideServicesWithObjects(database *gorm.DB, registry *objectstorage.Registry) Services {
-	store := ProvideScriptSourceStore(database)
-	store = store.WithObjectLocations(ProvideScriptObjectLocations)
+	return ProvideReviewedServices(database, registry, nil)
+}
+
+// ProvideReviewedServices binds the script owner to the same transaction as the production reader.
+func ProvideReviewedServices(database *gorm.DB, registry *objectstorage.Registry, impact pgscript.EditionImpact) Services {
+	store := ProvideScriptSourceStore(database).WithObjectLocations(ProvideScriptObjectLocations).WithEditionImpact(impact)
 	objects := scriptobjects.NewRoutedStorage(registry, pgmedia.NewStorageRoutes(database))
 	sources := scriptapp.NewSourceService(store, objects, time.Now)
 	// Recovery joins the same synchronous I/O owner before unpublished cleanup.
-	return Services{Sources: sources, Recovery: scriptapp.NewSourceRecovery(store, sources, time.Now), Episodes: scriptapp.NewEpisodeService(store, sources, time.Now), History: scriptapp.NewHistoryService(store, sources), Adopt: scriptapp.NewAdoptService(store, time.Now), Imports: scriptapp.NewImportService(ProvideScriptImportStore(database), time.Now)}
+	episodes := scriptapp.NewEpisodeService(store, sources, time.Now)
+	history := scriptapp.NewHistoryService(store, sources)
+	return Services{Inventory: scriptapp.NewInventoryService(sources, episodes, history, store), Quality: store, Occurrences: store, Sources: sources, Recovery: scriptapp.NewSourceRecovery(store, sources, time.Now), Episodes: episodes, History: history, Adopt: scriptapp.NewAdoptService(store, time.Now), Imports: scriptapp.NewImportService(ProvideScriptImportStore(database), time.Now)}
 }
 
 // ProvideScriptImportWorkerWithObjects shares exact source/history location ownership.

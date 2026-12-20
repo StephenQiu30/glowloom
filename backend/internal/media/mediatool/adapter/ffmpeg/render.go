@@ -209,7 +209,13 @@ func (r *Renderer) renderPart(ctx context.Context, root, name string, config can
 			if clip.Crop != nil {
 				crop = fmt.Sprintf("crop=%d:%d:%d:%d:exact=1,", clip.Crop.Width, clip.Crop.Height, clip.Crop.X, clip.Crop.Y)
 			}
-			filters = append(filters, fmt.Sprintf("[%d:v]setpts=PTS-STARTPTS,%sfps=%d,scale=%d:%d:force_original_aspect_ratio=decrease,pad=%d:%d:(ow-iw)/2:(oh-ih)/2,setsar=1[scaled%d]", input, crop, config.FPS, width, height, width, height, input), fmt.Sprintf("[%s][scaled%d]overlay=eof_action=pass:shortest=0[%s]", visual, input, label))
+			// Convert each source to the same limited-range matrix before
+			// overlay. Untagged HD outputs otherwise decode differently in browsers.
+			// Absolute cut frames may differ by one from rounding the source
+			// duration alone (600ms..1200ms at 24fps spans frames 14..28).
+			// Hold only that last frame within this segment. Empty segments
+			// and any deliberate gaps are still rendered from the black base.
+			filters = append(filters, fmt.Sprintf("[%d:v]setpts=PTS-STARTPTS,%sfps=%d,tpad=stop_mode=clone:stop=1,scale=%d:%d:force_original_aspect_ratio=decrease:out_color_matrix=bt709:out_range=tv,pad=%d:%d:(ow-iw)/2:(oh-ih)/2,setsar=1[scaled%d]", input, crop, config.FPS, width, height, width, height, input), fmt.Sprintf("[%s][scaled%d]overlay=eof_action=pass:shortest=0[%s]", visual, input, label))
 			visual = label
 		}
 		if !tracks[clip.TrackID].Muted && clip.Volume > 0 && audio[*clip.AssetID] && clip.Kind != "image" {
@@ -226,7 +232,7 @@ func (r *Renderer) renderPart(ctx context.Context, root, name string, config can
 	captionIndex := len(part.clips) + 1
 	args = append(args, "-f", "image2pipe", "-vcodec", "png", "-r", strconv.Itoa(config.FPS), "-i", "pipe:0")
 	filters = append(filters, fmt.Sprintf("[%d:v]format=rgba[caption]", captionIndex), fmt.Sprintf("[%s][caption]overlay=eof_action=pass:shortest=0[vout]", visual), strings.Join(audioLabels, "")+fmt.Sprintf("amix=inputs=%d:duration=longest:normalize=0[aout]", len(audioLabels)))
-	args = append(args, "-filter_complex_threads", "1", "-filter_complex", strings.Join(filters, ";"), "-map", "[vout]", "-map", "[aout]", "-t", duration, "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", "-c:a", "pcm_s16le", "-fs", strconv.FormatInt(maxStageBytes+1, 10), name)
+	args = append(args, "-filter_complex_threads", "1", "-filter_complex", strings.Join(filters, ";"), "-map", "[vout]", "-map", "[aout]", "-t", duration, "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", "-colorspace", "bt709", "-color_range", "tv", "-c:a", "pcm_s16le", "-fs", strconv.FormatInt(maxStageBytes+1, 10), name)
 	return run(ctx, root, args, caption)
 }
 

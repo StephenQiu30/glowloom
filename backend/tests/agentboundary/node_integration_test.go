@@ -62,7 +62,7 @@ func (f fixtureInputs) Prepare(ctx context.Context, actor identity.Principal, pr
 		return app.AuthorizedConversationInput{}, app.ConversationModel{}, err
 	}
 	input, err := prompt.NewConversationInput(draft)
-	return app.AuthorizedConversationInput{ConversationInput: input}, app.ConversationModel{ReleaseID: uuid.NewSHA1(project, []byte("boundary-release")), VersionID: uuid.NewSHA1(project, []byte("boundary-version")), ContextWindow: 8192}, err
+	return app.AuthorizedConversationInput{ConversationInput: input}, app.ConversationModel{ReleaseID: uuid.NewSHA1(project, []byte("boundary-release")), VersionID: uuid.NewSHA1(project, []byte("boundary-version")), ContextWindow: 8192, ReferenceImages: 12}, err
 }
 func boundaryDraft(text string) map[string]any {
 	return map[string]any{"schemaVersion": 1, "document": map[string]any{"type": "doc", "content": []any{map[string]any{"type": "paragraph", "content": []any{map[string]any{"type": "text", "text": text}}}}}, "references": []any{}, "modelVersion": nil, "mode": nil, "params": map[string]any{}, "labelState": map[string]any{"highWater": map[string]any{"image": 0, "video": 0, "audio": 0, "subject": 0}, "allocations": map[string]any{}}}
@@ -90,6 +90,7 @@ func (a *fixtureAccess) AuthorizeProject(ctx context.Context, p identity.Princip
 }
 
 type nodeEnvironment struct {
+	started                      func(*os.Process)
 	db                           *gorm.DB
 	adminURL                     *url.URL
 	binary, dir, entrypoint, dsn string
@@ -548,7 +549,11 @@ func readSnapshot(t *testing.T, client *http.Client, endpoint string) runtimecli
 }
 func waitState(t *testing.T, client *http.Client, endpoint, want string) runtimeclient.RunSnapshot {
 	t.Helper()
-	deadline := time.Now().Add(20 * time.Second)
+	return waitStateWithin(t, client, endpoint, want, 20*time.Second)
+}
+func waitStateWithin(t *testing.T, client *http.Client, endpoint, want string, timeout time.Duration) runtimeclient.RunSnapshot {
+	t.Helper()
+	deadline := time.Now().Add(timeout)
 	for {
 		snapshot := readSnapshot(t, client, endpoint)
 		if snapshot.State.Status == want {
@@ -638,6 +643,11 @@ func (l *lockedLog) text() string {
 }
 func (env nodeEnvironment) start(t *testing.T, businessOrigin, runtimeToken, businessToken string) string {
 	t.Helper()
+	grpcOrigin, _ := env.startEndpoints(t, businessOrigin, runtimeToken, businessToken)
+	return grpcOrigin
+}
+func (env nodeEnvironment) startEndpoints(t *testing.T, businessOrigin, runtimeToken, businessToken string) (string, string) {
+	t.Helper()
 	var listen net.ListenConfig
 	listener, err := listen.Listen(t.Context(), "tcp", "127.0.0.1:0")
 	if err != nil {
@@ -662,6 +672,9 @@ func (env nodeEnvironment) start(t *testing.T, businessOrigin, runtimeToken, bus
 	if err := cmd.Start(); err != nil {
 		cancelProcess()
 		t.Fatal("start compiled production Node:", err)
+	}
+	if env.started != nil {
+		env.started(cmd.Process)
 	}
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
@@ -728,14 +741,14 @@ func (env nodeEnvironment) start(t *testing.T, businessOrigin, runtimeToken, bus
 				probe, err := (&net.Dialer{Timeout: time.Second}).DialContext(t.Context(), "tcp", grpcAddr)
 				if err == nil {
 					_ = probe.Close()
-					return "grpc://" + grpcAddr
+					return "grpc://" + grpcAddr, origin
 				}
 			}
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
 	t.Fatal("compiled production Node did not become ready")
-	return ""
+	return "", ""
 }
 func cleanupSession(t *testing.T, db *gorm.DB, sid uuid.UUID) {
 	t.Helper()

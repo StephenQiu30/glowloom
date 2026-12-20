@@ -71,15 +71,26 @@ type StoryboardRequest struct {
 	Scene      *int   `json:"scene" binding:"required"`
 }
 
-// EpisodeAssembly selects one delivery per scene and optionally commits the reviewed cut.
+// EpisodeSampleShot freezes both the editable source and the adopted media.
+type EpisodeSampleShot struct {
+	NodeID     uuid.UUID `json:"node_id"`
+	ShotDigest string    `json:"shot_digest"`
+	AssetID    uuid.UUID `json:"asset_id"`
+	Revision   int64     `json:"revision"`
+}
+
+// EpisodeAssembly selects current deliveries. A two-shot sample has a separate
+// timeline identity and never changes the full episode or the other takes.
 type EpisodeAssembly struct {
-	Continuity string      `json:"continuity" binding:"required"`
-	Commands   []uuid.UUID `json:"commands" binding:"required"`
-	Digest     string      `json:"digest,omitempty"`
+	Sample     []EpisodeSampleShot `json:"sample,omitempty"`
+	Continuity string              `json:"continuity" binding:"required"`
+	Commands   []uuid.UUID         `json:"commands" binding:"required"`
+	Digest     string              `json:"digest,omitempty"`
 }
 
 // EpisodeTakeChoice binds an approved project video to one shot with a revision check.
 type EpisodeTakeChoice struct {
+	ShotDigest       string     `json:"shot_digest" binding:"required"`
 	Continuity       string     `json:"continuity" binding:"required"`
 	CommandID        uuid.UUID  `json:"command_id" binding:"required"`
 	NodeID           uuid.UUID  `json:"node_id" binding:"required"`

@@ -1,3 +1,7 @@
+import {
+  referenceResult,
+  projectReferenceFrames,
+} from './reference-content.helper.js';
 import {InlineThinkingFilter} from '../reasoning/reasoning-sanitizer.service.js';
 import {promptByRole} from '../../config/agent-prompts.config.js';
 import {createHash} from 'node:crypto';
@@ -101,7 +105,8 @@ export type PiDelegationEvent = {
       type: 'delegation.end';
       durationMs: number;
       isError: boolean;
-      status: 'completed' | 'failed' | 'truncated' | 'cancelled';
+      status:
+        'completed' | 'failed' | 'truncated' | 'cancelled' | 'waiting_input';
     }
 );
 
@@ -134,6 +139,7 @@ export interface ScopedPiOptions {
 }
 
 export interface GenerateOptions {
+  reviewFrames?: {type: 'image'; data: string; mimeType: 'image/jpeg'}[];
   currentCanvasId?: string;
   history?: ReadonlyArray<{role: 'user' | 'assistant'; content: string}>;
   maxSteps: number;
@@ -252,6 +258,19 @@ function extractProviderOptions(
     : undefined;
 }
 
+function readKey(name: string, args: unknown) {
+  const stable = JSON.stringify([name, args], (_, v: unknown) =>
+    v && typeof v === 'object' && !Array.isArray(v)
+      ? Object.fromEntries(
+          Object.keys(v)
+            .sort()
+            .map(k => [k, (v as Record<string, unknown>)[k]]),
+        )
+      : v,
+  );
+  return createHash('sha256').update(stable).digest('hex');
+}
+
 async function piTools(
   toolset: Record<string, unknown>,
   onWriteUnknown?: () => void,
@@ -306,6 +325,8 @@ async function piTools(
             if (effect === 'write') onWriteUnknown?.();
             throw error;
           });
+        const reference = referenceResult(name, input, result);
+        if (reference) return reference;
         const rawText =
           typeof result === 'string' ? result : (JSON.stringify(result) ?? '');
         const text = truncateToolText(rawText, name);
@@ -622,6 +643,11 @@ export function createScopedPiProducer(
         }
         let lastRead = '';
         let repeatedReads = 0;
+        let rejectedRepeat = false;
+        const rejectedReads = new Set<string>();
+        const isLookup = (name: string) =>
+          readNames.has(name) &&
+          !/(?:^|_)(?:poll|wait|status|operation_task)(?:_|$)/.test(name);
         const readNames = new Set(
           Object.entries(mergedBusinessTools)
             .filter(([, tool]) => resolveToolEffect(tool) === 'read')
@@ -757,12 +783,14 @@ export function createScopedPiProducer(
               model: descriptor,
               convertToLlm: messages => {
                 if (options.maxInputTokens && options.maxInputTokens > 0) {
-                  return contextCompactor.compactInLoopMessages(
-                    messages,
-                    options.maxInputTokens,
-                  ).messages;
+                  return projectReferenceFrames(
+                    contextCompactor.compactInLoopMessages(
+                      messages,
+                      options.maxInputTokens,
+                    ).messages,
+                  );
                 }
-                return messages;
+                return projectReferenceFrames(messages);
               },
               toolExecution: 'parallel',
               prepareNextTurn({context}) {
@@ -773,7 +801,8 @@ export function createScopedPiProducer(
                 signal.throwIfAborted();
                 if (writeUnknown)
                   throw new Error('plan_step_write_receipt_unconfirmed');
-                if (repeatedReads >= 3) throw new Error('agent_no_progress');
+                if (rejectedRepeat || repeatedReads >= 3)
+                  throw new Error('agent_no_progress');
                 if (totalTurns + 1 > maxTotalTurns) {
                   throw new Error('Pi agent exhausted its turn limit');
                 }
@@ -803,6 +832,17 @@ export function createScopedPiProducer(
                   !activeTools.some(tool => tool.name === ctx.toolCall.name)
                 )
                   return {block: true, reason: '当前 Skill 不允许调用该工具'};
+                if (
+                  isLookup(ctx.toolCall.name) &&
+                  rejectedReads.has(readKey(ctx.toolCall.name, ctx.args))
+                ) {
+                  rejectedRepeat = true;
+                  return {
+                    block: true,
+                    reason: '相同读取已失败，请修改参数或重新选择来源。',
+                    terminate: true,
+                  };
+                }
                 if (totalToolCalls + 1 > maxToolSteps) {
                   return {
                     block: true,
@@ -860,11 +900,12 @@ export function createScopedPiProducer(
                   );
                   if (skill) applySkill(skill);
                 }
+                // A model may repair parameters, but must not submit the same rejected
+                // lookup again. Distinct calls may finish out of order.
+                if (ctx.isError && isLookup(name))
+                  rejectedReads.add(readKey(name, ctx.args));
                 if (
-                  readNames.has(name) &&
-                  !/(?:^|_)(?:poll|wait|status|operation_task)(?:_|$)/.test(
-                    name,
-                  ) &&
+                  isLookup(name) &&
                   ctx.assistantMessage.content.filter(
                     part => part.type === 'toolCall',
                   ).length === 1
@@ -880,6 +921,8 @@ export function createScopedPiProducer(
                   lastRead = '';
                   repeatedReads = 0;
                 }
+                if (/^(?:glowloom_)?media_reference_inspect$/.test(name))
+                  return undefined;
                 const bounded = truncateToolText(rawText, ctx.toolCall.name);
                 if (bounded !== rawText) {
                   return {
@@ -896,6 +939,7 @@ export function createScopedPiProducer(
           signal.throwIfAborted();
           if (writeUnknown)
             throw new Error('plan_step_write_receipt_unconfirmed');
+          if (rejectedRepeat) throw new Error('agent_no_progress');
           if (params.scene.required && !params.scene.confirmed)
             throw new Error('canvas_scene_unconfirmed');
           return messages;
@@ -903,7 +947,19 @@ export function createScopedPiProducer(
 
         const initialMessages = system ? [system, ...previous] : previous;
         const firstPass = await runOnePass(
-          [{role: 'user', content: task, timestamp: Date.now()}],
+          [
+            {
+              role: 'user',
+              content:
+                (role === 'producer' ||
+                  (delegationId &&
+                    delegationId === options.delegation?.delegationId)) &&
+                options.reviewFrames
+                  ? [{type: 'text', text: task}, ...options.reviewFrames]
+                  : task,
+              timestamp: Date.now(),
+            },
+          ],
           initialMessages,
         );
         const firstReasoning = collectReasoning(firstPass);

@@ -38,42 +38,65 @@ func (p admissionOnlyProvider) Send(context.Context, gatewayapp.Dispatch, func(j
 func publicApprovalEnvironment(t *testing.T) (nodeEnvironment, identity.Principal, domain.Scope) {
 	t.Helper()
 	env := boundaryEnvironment(t)
+	approvalWorkerQueue(t)
+	actor, project := agentfixture.CreationProject(t, env.db)
+	scope := domain.Scope{ActorID: actor.ID, OrgID: actor.OrgID, ScopeID: actor.ScopeID, ProjectID: project}
+	return env, actor, scope
+}
+
+func approvalWorkerQueue(t *testing.T) {
+	t.Helper()
 	address := os.Getenv("GLOWLOOM_TEST_TEMPORAL_ADDRESS")
 	host, _, err := net.SplitHostPort(address)
 	require.NoError(t, err, "GLOWLOOM_TEST_TEMPORAL_ADDRESS must specify the isolated Temporal server")
 	require.Contains(t, []string{"127.0.0.1", "localhost", "::1"}, host)
 	t.Setenv("GLOWLOOM_AGENT_TEMPORAL_ADDRESS", address)
 	t.Setenv("GLOWLOOM_AGENT_TEMPORAL_TASK_QUEUE", "boundary-batch-"+uuid.NewString())
-	actor, project := agentfixture.CreationProject(t, env.db)
-	scope := domain.Scope{ActorID: actor.ID, OrgID: actor.OrgID, ScopeID: actor.ScopeID, ProjectID: project}
-	return env, actor, scope
 }
-
-func openPublicApproval(t *testing.T, env nodeEnvironment, actor identity.Principal, scope domain.Scope, boundary *agentwire.Boundary) (*http.Client, string, runtimeclient.SessionView) {
+func servePublicApproval(t *testing.T, env nodeEnvironment, actor identity.Principal, scope domain.Scope, boundary *agentwire.Boundary) (*http.Client, string, func()) {
 	t.Helper()
 	runtimeToken, businessToken := uuid.NewString(), uuid.NewString()
 	router := gin.New()
-	boundary.BusinessHandler(businessToken).Register(router)
+	boundary.BusinessHandler(businessToken).WithCanvasGrantIssuer(boundary.IssueCanvasGrant).Register(router)
 	registerChatFixture(router, businessToken, boundary.Store, boundary.Capabilities.Model)
 	business := httptest.NewServer(router)
 	t.Cleanup(business.Close)
-	client, err := runtimeclient.New(env.start(t, business.URL, runtimeToken, businessToken), runtimeToken)
+	grpcOrigin, httpOrigin := env.startEndpoints(t, business.URL, runtimeToken, businessToken)
+	client, err := runtimeclient.New(grpcOrigin, runtimeToken)
 	require.NoError(t, err)
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan struct{})
 	go func() { defer close(done); client.DeliverControls(ctx, boundary.Store, nil) }()
-	t.Cleanup(func() { cancel(); <-done })
+	stopRelay := func() { cancel(); <-done }
+	t.Cleanup(stopRelay)
 	publicRouter := gin.New()
 	group := publicRouter.Group("/api", func(c *gin.Context) { c.Set("principal", actor) })
-	agenthttp.NewPublicHandler(boundary.Store, boundary.Store, client).WithConversationInputs(fixtureInputs{scope: scope}).Register(group)
+	agenthttp.NewPublicHandler(boundary.Store, boundary.Store, client).WithTurnarounds(boundary).WithConversationInputs(quotedFixture{fixtureInputs{scope: scope}, client}).WithCanvasAccess(boundary.CheckCanvas).Register(group)
+	agenthttp.RegisterSkillManagement(group, boundary.Store, client.ListBuiltinSkills)
+	agenthttp.RegisterAdminGovernance(group, httpOrigin, runtimeToken, boundary.Store)
 	public := httptest.NewServer(publicRouter)
 	t.Cleanup(public.Close)
-	httpClient := public.Client()
-	base := public.URL + "/api/projects/" + scope.ProjectID.String() + "/agent/sessions"
+	return public.Client(), public.URL + "/api/projects/" + scope.ProjectID.String() + "/agent", stopRelay
+}
+
+func openPublicApproval(t *testing.T, env nodeEnvironment, actor identity.Principal, scope domain.Scope, boundary *agentwire.Boundary) (*http.Client, string, runtimeclient.SessionView) {
+	t.Helper()
+	client, base, _ := servePublicApproval(t, env, actor, scope, boundary)
+	runs, session := newApprovalSession(t, client, base, scope)
+	return client, runs, session
+}
+
+func newApprovalSession(t *testing.T, httpClient *http.Client, origin string, scope domain.Scope) (string, runtimeclient.SessionView) {
+	t.Helper()
+	base := origin + "/sessions"
 	var session runtimeclient.SessionView
-	decode(t, requestJSON(t, httpClient, http.MethodPost, base, map[string]any{"request_id": uuid.NewString(), "title": "独立报价清单"}, nil, http.StatusCreated), &session)
+	params := map[string]any{"request_id": uuid.NewString(), "title": "独立报价清单"}
+	if scope.CanvasID != nil {
+		params["canvas_id"] = *scope.CanvasID
+	}
+	decode(t, requestJSON(t, httpClient, http.MethodPost, base, params, nil, http.StatusCreated), &session)
 	runs := base + "/" + session.Id + "/runs"
-	return httpClient, runs, session
+	return runs, session
 }
 
 func (in modelInput) call(n int32, tool string, arguments any) (domain.CallResult, error) {

@@ -1379,6 +1379,7 @@ it.each(["image", "video"])(
         .map((asset, index) => ({
           id: asset,
           media_asset_id: asset,
+          media_asset_revision: index + 12,
           sequence: index,
           kind,
           moderation_status: index === 2 ? "blocked" : "passed",
@@ -1404,11 +1405,17 @@ it.each(["image", "video"])(
     await act(async () => {
       fireEvent.click(actions[1]);
     });
-    expect(useReference).toHaveBeenCalledWith(second, kind);
+    expect(useReference).toHaveBeenCalledWith(second, kind, 13);
     expect(useReference).toHaveBeenCalledTimes(1);
     expect(adopt).not.toHaveBeenCalled();
     expect(api.quote).not.toHaveBeenCalled();
     expect(api.confirm).not.toHaveBeenCalled();
+    await act(async () => {
+      fireEvent.click(
+        screen.getAllByRole("button", { name: "采用结果到画布" })[1],
+      );
+    });
+    expect(adopt).toHaveBeenCalledWith(second, kind, 13);
   },
 );
 

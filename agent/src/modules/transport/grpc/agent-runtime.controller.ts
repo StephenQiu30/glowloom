@@ -30,6 +30,9 @@ import {
   type GetCurrentSubmissionRequest,
   type GetMessageRequest,
   type GetRunRequest,
+  type GetRunInteractionRequest,
+  type RespondRunInteractionRequest,
+  type RunInteractionResponse,
   type GetSessionRequest,
   type GetSubmissionRequest,
   type HealthResponse,
@@ -51,6 +54,10 @@ import {
   type UpsertUserPreferenceRequest,
 } from '../../../generated/proto/glowloom/agent/runtime.js';
 import {getTraceContext} from '../../../infrastructure/observability/trace-context.store.js';
+import {
+  interactionScope,
+  responseSchema,
+} from '../../hitl/interaction.helper.js';
 import {AgentError} from '../../../common/errors/agent.errors.js';
 import type {
   AgentApplication,
@@ -205,6 +212,10 @@ export class AgentRuntimeController implements GeneratedAgentRuntimeController {
           scope: skill.scope ?? '',
           delivery_kind: skill.delivery_kind ?? '',
           delivery_kinds: skill.delivery_kinds ?? [],
+          required_input: skill.required_input ?? '',
+          delivery_count: skill.delivery_count ?? 0,
+          delivery_shape: skill.delivery_shape ?? '',
+          flow_eligible: skill.flow_eligible ?? false,
           entries: skill.entries ?? [],
           role: skill.role ?? '',
           reasoning_effort: skill.reasoning_effort ?? '',
@@ -333,6 +344,54 @@ export class AgentRuntimeController implements GeneratedAgentRuntimeController {
       const run = await this.service.getRun(identity, request.run_id ?? '');
       return toPayloadResponse(200, run);
     });
+  }
+
+  private async interaction(
+    request: GetRunInteractionRequest,
+    action?: RespondRunInteractionRequest,
+  ): Promise<RunInteractionResponse> {
+    const scope = interactionScope.safeParse({
+      ...parseIdentity(request.identity),
+      sessionId: request.session_id,
+      runId: request.run_id,
+    });
+    if (!scope.success)
+      return {status_code: 422, error_code: 'invalid_request'};
+    if (!this.service.runInteraction)
+      return {status_code: 503, error_code: 'interaction_unavailable'};
+    const response = responseSchema.optional().safeParse(
+      action
+        ? {
+            interactionId: action.interaction_id,
+            decisionId: action.decision_id,
+            action: action.action,
+            answer: action.answer ?? '',
+            omitStepIds: action.omit_step_ids ?? [],
+          }
+        : undefined,
+    );
+    if (!response.success)
+      return {status_code: 422, error_code: 'invalid_request'};
+    try {
+      const interaction = await this.service.runInteraction(
+        scope.data,
+        response.data,
+      );
+      return {status_code: 200, error_code: '', interaction};
+    } catch (error) {
+      if (error instanceof AgentError)
+        return {status_code: error.statusCode, error_code: error.code};
+      throw error;
+    }
+  }
+  @UseGuards(ServiceAuthGuard)
+  getRunInteraction(request: GetRunInteractionRequest) {
+    return this.interaction(request);
+  }
+
+  @UseGuards(ServiceAuthGuard)
+  respondRunInteraction(request: RespondRunInteractionRequest) {
+    return this.interaction(request, request);
   }
 
   @UseGuards(ServiceAuthGuard)
@@ -538,6 +597,11 @@ export class AgentRuntimeController implements GeneratedAgentRuntimeController {
           scope,
           pref_key: request.pref_key,
           pref_value: request.pref_value,
+          ...(request.expected_id ? {expected_id: request.expected_id} : {}),
+          ...(request.expected_updated_at
+            ? {expected_updated_at: request.expected_updated_at}
+            : {}),
+          ...(request.create_only ? {create_only: true} : {}),
           ...(request.source_run_id
             ? {source_run_id: request.source_run_id}
             : {}),
@@ -559,6 +623,7 @@ export class AgentRuntimeController implements GeneratedAgentRuntimeController {
       const result = await this.service.deleteUserPreference(
         parseIdentity(request.identity),
         preferenceId,
+        request.expected_updated_at || undefined,
       );
       return toPayloadResponse(200, result);
     });

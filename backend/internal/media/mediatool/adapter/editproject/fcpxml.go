@@ -69,12 +69,42 @@ type fcpSpine struct {
 	Gap fcpGap `xml:"gap"`
 }
 type fcpGap struct {
-	Name     string    `xml:"name,attr"`
-	Start    string    `xml:"start,attr"`
-	Offset   string    `xml:"offset,attr"`
-	Duration string    `xml:"duration,attr"`
-	Clips    []fcpClip `xml:"asset-clip"`
+	Name     string       `xml:"name,attr"`
+	Start    string       `xml:"start,attr"`
+	Offset   string       `xml:"offset,attr"`
+	Duration string       `xml:"duration,attr"`
+	Clips    []fcpClip    `xml:"asset-clip"`
+	Captions []fcpCaption `xml:"caption"`
 }
+type fcpCaption struct {
+	Name     string         `xml:"name,attr"`
+	Lane     int            `xml:"lane,attr"`
+	Role     string         `xml:"role,attr"`
+	Offset   string         `xml:"offset,attr"`
+	Duration string         `xml:"duration,attr"`
+	Enabled  string         `xml:"enabled,attr"`
+	Text     fcpCaptionText `xml:"text"`
+}
+
+type fcpCaptionText struct {
+	Placement string          `xml:"placement,attr"`
+	Style     fcpCaptionStyle `xml:"text-style"`
+}
+
+type fcpCaptionStyle struct {
+	Size  int    `xml:"fontSize,attr"`
+	Color string `xml:"fontColor,attr"`
+	Body  string `xml:",chardata"`
+}
+
+// The timeline has no language metadata. Use the BCP 47 undetermined tag
+// instead of inferring a language from the script or current viewer.
+func fcpSubtitleStyle(size int, color, body string) fcpCaptionStyle {
+	rgb, _ := strconv.ParseUint(color[1:], 16, 24) // Validated by TimelineConfig.
+	component := func(v uint64) string { return strconv.FormatFloat(float64(v&255)/255, 'f', -1, 64) }
+	return fcpCaptionStyle{Size: size, Color: component(rgb>>16) + " " + component(rgb>>8) + " " + component(rgb) + " 1", Body: body}
+}
+
 type fcpClip struct {
 	Ref       string     `xml:"ref,attr"`
 	Name      string     `xml:"name,attr"`
@@ -164,6 +194,21 @@ func fcpDocument(frozen domain.FrozenExport) ([]byte, error) {
 			if clip.TrackID != track.ID {
 				continue
 			}
+			offset := frameTime(clip.StartMS, fps, 1)
+			duration := rational(frames(clip.StartMS+clip.DurationMS, fps, 1)-frames(clip.StartMS, fps, 1), fps)
+			if clip.Kind == "subtitle" {
+				style := frozen.Timeline.SubtitleStyle
+				enabled := "1"
+				if !track.Visible {
+					enabled = "0"
+				}
+				gap.Captions = append(gap.Captions, fcpCaption{
+					Name: clip.Title, Lane: i + 1, Role: "Subtitles?captionFormat=ITT.und",
+					Offset: offset, Duration: duration, Enabled: enabled,
+					Text: fcpCaptionText{Placement: style.Position, Style: fcpSubtitleStyle(style.FontSize, style.Color, clip.Text)},
+				})
+				continue
+			}
 			input := inputs[*clip.AssetID]
 			n, d := fps, int64(1)
 			if input.FPS != nil {
@@ -173,7 +218,7 @@ func fcpDocument(frozen domain.FrozenExport) ([]byte, error) {
 			if track.Kind == "audio" {
 				lane = -lane
 			}
-			item := fcpClip{Ref: refs[*clip.AssetID], Name: clip.Title, Lane: lane, Offset: frameTime(clip.StartMS, fps, 1), Start: frameTime(clip.SourceStartMS, n, d), Duration: rational(frames(clip.StartMS+clip.DurationMS, fps, 1)-frames(clip.StartMS, fps, 1), fps), Enabled: "1", SrcEnable: "all"}
+			item := fcpClip{Ref: refs[*clip.AssetID], Name: clip.Title, Lane: lane, Offset: offset, Start: frameTime(clip.SourceStartMS, n, d), Duration: duration, Enabled: "1", SrcEnable: "all"}
 			if !track.Visible || clip.Kind == "audio" && (track.Muted || clip.Volume == 0) {
 				item.Enabled = "0"
 			}

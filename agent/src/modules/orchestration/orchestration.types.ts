@@ -74,7 +74,11 @@ export interface GatewayTextGenerator {
     reserveModelRequest?: () => Promise<BudgetReservation>;
     timeoutMs?: number;
     signal?: AbortSignal;
-  }): Promise<{text: string; finishReason?: string}>;
+  }): Promise<{
+    text: string;
+    finishReason?: string;
+    usage?: {source: 'provider_usage' | 'missing'; totalTokens: number};
+  }>;
 }
 
 export function resolveOrchestratorMode(

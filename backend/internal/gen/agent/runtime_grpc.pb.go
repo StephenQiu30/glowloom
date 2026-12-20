@@ -19,25 +19,27 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	AgentRuntime_CreateSession_FullMethodName        = "/glowloom.agent.AgentRuntime/CreateSession"
-	AgentRuntime_ListSessions_FullMethodName         = "/glowloom.agent.AgentRuntime/ListSessions"
-	AgentRuntime_GetSession_FullMethodName           = "/glowloom.agent.AgentRuntime/GetSession"
-	AgentRuntime_UpdateSession_FullMethodName        = "/glowloom.agent.AgentRuntime/UpdateSession"
-	AgentRuntime_ListBuiltinSkills_FullMethodName    = "/glowloom.agent.AgentRuntime/ListBuiltinSkills"
-	AgentRuntime_StartRun_FullMethodName             = "/glowloom.agent.AgentRuntime/StartRun"
-	AgentRuntime_AdmitDirectCreation_FullMethodName  = "/glowloom.agent.AgentRuntime/AdmitDirectCreation"
-	AgentRuntime_ListRuns_FullMethodName             = "/glowloom.agent.AgentRuntime/ListRuns"
-	AgentRuntime_GetRun_FullMethodName               = "/glowloom.agent.AgentRuntime/GetRun"
-	AgentRuntime_GetCurrentSubmission_FullMethodName = "/glowloom.agent.AgentRuntime/GetCurrentSubmission"
-	AgentRuntime_GetSubmission_FullMethodName        = "/glowloom.agent.AgentRuntime/GetSubmission"
-	AgentRuntime_ListMessages_FullMethodName         = "/glowloom.agent.AgentRuntime/ListMessages"
-	AgentRuntime_GetMessage_FullMethodName           = "/glowloom.agent.AgentRuntime/GetMessage"
-	AgentRuntime_ApplyDecision_FullMethodName        = "/glowloom.agent.AgentRuntime/ApplyDecision"
-	AgentRuntime_StreamRunEvents_FullMethodName      = "/glowloom.agent.AgentRuntime/StreamRunEvents"
-	AgentRuntime_CheckHealth_FullMethodName          = "/glowloom.agent.AgentRuntime/CheckHealth"
-	AgentRuntime_ListUserPreferences_FullMethodName  = "/glowloom.agent.AgentRuntime/ListUserPreferences"
-	AgentRuntime_UpsertUserPreference_FullMethodName = "/glowloom.agent.AgentRuntime/UpsertUserPreference"
-	AgentRuntime_DeleteUserPreference_FullMethodName = "/glowloom.agent.AgentRuntime/DeleteUserPreference"
+	AgentRuntime_CreateSession_FullMethodName         = "/glowloom.agent.AgentRuntime/CreateSession"
+	AgentRuntime_ListSessions_FullMethodName          = "/glowloom.agent.AgentRuntime/ListSessions"
+	AgentRuntime_GetSession_FullMethodName            = "/glowloom.agent.AgentRuntime/GetSession"
+	AgentRuntime_UpdateSession_FullMethodName         = "/glowloom.agent.AgentRuntime/UpdateSession"
+	AgentRuntime_ListBuiltinSkills_FullMethodName     = "/glowloom.agent.AgentRuntime/ListBuiltinSkills"
+	AgentRuntime_StartRun_FullMethodName              = "/glowloom.agent.AgentRuntime/StartRun"
+	AgentRuntime_AdmitDirectCreation_FullMethodName   = "/glowloom.agent.AgentRuntime/AdmitDirectCreation"
+	AgentRuntime_ListRuns_FullMethodName              = "/glowloom.agent.AgentRuntime/ListRuns"
+	AgentRuntime_GetRun_FullMethodName                = "/glowloom.agent.AgentRuntime/GetRun"
+	AgentRuntime_GetCurrentSubmission_FullMethodName  = "/glowloom.agent.AgentRuntime/GetCurrentSubmission"
+	AgentRuntime_GetSubmission_FullMethodName         = "/glowloom.agent.AgentRuntime/GetSubmission"
+	AgentRuntime_ListMessages_FullMethodName          = "/glowloom.agent.AgentRuntime/ListMessages"
+	AgentRuntime_GetMessage_FullMethodName            = "/glowloom.agent.AgentRuntime/GetMessage"
+	AgentRuntime_GetRunInteraction_FullMethodName     = "/glowloom.agent.AgentRuntime/GetRunInteraction"
+	AgentRuntime_RespondRunInteraction_FullMethodName = "/glowloom.agent.AgentRuntime/RespondRunInteraction"
+	AgentRuntime_ApplyDecision_FullMethodName         = "/glowloom.agent.AgentRuntime/ApplyDecision"
+	AgentRuntime_StreamRunEvents_FullMethodName       = "/glowloom.agent.AgentRuntime/StreamRunEvents"
+	AgentRuntime_CheckHealth_FullMethodName           = "/glowloom.agent.AgentRuntime/CheckHealth"
+	AgentRuntime_ListUserPreferences_FullMethodName   = "/glowloom.agent.AgentRuntime/ListUserPreferences"
+	AgentRuntime_UpsertUserPreference_FullMethodName  = "/glowloom.agent.AgentRuntime/UpsertUserPreference"
+	AgentRuntime_DeleteUserPreference_FullMethodName  = "/glowloom.agent.AgentRuntime/DeleteUserPreference"
 )
 
 // AgentRuntimeClient is the client API for AgentRuntime service.
@@ -60,6 +62,8 @@ type AgentRuntimeClient interface {
 	GetSubmission(ctx context.Context, in *GetSubmissionRequest, opts ...grpc.CallOption) (*RunPayloadResponse, error)
 	ListMessages(ctx context.Context, in *ListMessagesRequest, opts ...grpc.CallOption) (*MessagePayloadResponse, error)
 	GetMessage(ctx context.Context, in *GetMessageRequest, opts ...grpc.CallOption) (*MessagePayloadResponse, error)
+	GetRunInteraction(ctx context.Context, in *GetRunInteractionRequest, opts ...grpc.CallOption) (*RunInteractionResponse, error)
+	RespondRunInteraction(ctx context.Context, in *RespondRunInteractionRequest, opts ...grpc.CallOption) (*RunInteractionResponse, error)
 	ApplyDecision(ctx context.Context, in *ApplyDecisionRequest, opts ...grpc.CallOption) (*DecisionPayloadResponse, error)
 	StreamRunEvents(ctx context.Context, in *StreamRunEventsRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[RunEventFrame], error)
 	CheckHealth(ctx context.Context, in *HealthRequest, opts ...grpc.CallOption) (*HealthResponse, error)
@@ -206,6 +210,26 @@ func (c *agentRuntimeClient) GetMessage(ctx context.Context, in *GetMessageReque
 	return out, nil
 }
 
+func (c *agentRuntimeClient) GetRunInteraction(ctx context.Context, in *GetRunInteractionRequest, opts ...grpc.CallOption) (*RunInteractionResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(RunInteractionResponse)
+	err := c.cc.Invoke(ctx, AgentRuntime_GetRunInteraction_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *agentRuntimeClient) RespondRunInteraction(ctx context.Context, in *RespondRunInteractionRequest, opts ...grpc.CallOption) (*RunInteractionResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(RunInteractionResponse)
+	err := c.cc.Invoke(ctx, AgentRuntime_RespondRunInteraction_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *agentRuntimeClient) ApplyDecision(ctx context.Context, in *ApplyDecisionRequest, opts ...grpc.CallOption) (*DecisionPayloadResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(DecisionPayloadResponse)
@@ -295,6 +319,8 @@ type AgentRuntimeServer interface {
 	GetSubmission(context.Context, *GetSubmissionRequest) (*RunPayloadResponse, error)
 	ListMessages(context.Context, *ListMessagesRequest) (*MessagePayloadResponse, error)
 	GetMessage(context.Context, *GetMessageRequest) (*MessagePayloadResponse, error)
+	GetRunInteraction(context.Context, *GetRunInteractionRequest) (*RunInteractionResponse, error)
+	RespondRunInteraction(context.Context, *RespondRunInteractionRequest) (*RunInteractionResponse, error)
 	ApplyDecision(context.Context, *ApplyDecisionRequest) (*DecisionPayloadResponse, error)
 	StreamRunEvents(*StreamRunEventsRequest, grpc.ServerStreamingServer[RunEventFrame]) error
 	CheckHealth(context.Context, *HealthRequest) (*HealthResponse, error)
@@ -349,6 +375,12 @@ func (UnimplementedAgentRuntimeServer) ListMessages(context.Context, *ListMessag
 }
 func (UnimplementedAgentRuntimeServer) GetMessage(context.Context, *GetMessageRequest) (*MessagePayloadResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method GetMessage not implemented")
+}
+func (UnimplementedAgentRuntimeServer) GetRunInteraction(context.Context, *GetRunInteractionRequest) (*RunInteractionResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetRunInteraction not implemented")
+}
+func (UnimplementedAgentRuntimeServer) RespondRunInteraction(context.Context, *RespondRunInteractionRequest) (*RunInteractionResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method RespondRunInteraction not implemented")
 }
 func (UnimplementedAgentRuntimeServer) ApplyDecision(context.Context, *ApplyDecisionRequest) (*DecisionPayloadResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ApplyDecision not implemented")
@@ -623,6 +655,42 @@ func _AgentRuntime_GetMessage_Handler(srv interface{}, ctx context.Context, dec 
 	return interceptor(ctx, in, info, handler)
 }
 
+func _AgentRuntime_GetRunInteraction_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetRunInteractionRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentRuntimeServer).GetRunInteraction(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AgentRuntime_GetRunInteraction_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentRuntimeServer).GetRunInteraction(ctx, req.(*GetRunInteractionRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AgentRuntime_RespondRunInteraction_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RespondRunInteractionRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentRuntimeServer).RespondRunInteraction(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AgentRuntime_RespondRunInteraction_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentRuntimeServer).RespondRunInteraction(ctx, req.(*RespondRunInteractionRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _AgentRuntime_ApplyDecision_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(ApplyDecisionRequest)
 	if err := dec(in); err != nil {
@@ -782,6 +850,14 @@ var AgentRuntime_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "GetMessage",
 			Handler:    _AgentRuntime_GetMessage_Handler,
+		},
+		{
+			MethodName: "GetRunInteraction",
+			Handler:    _AgentRuntime_GetRunInteraction_Handler,
+		},
+		{
+			MethodName: "RespondRunInteraction",
+			Handler:    _AgentRuntime_RespondRunInteraction_Handler,
 		},
 		{
 			MethodName: "ApplyDecision",

@@ -1,3 +1,4 @@
+import {flowMethod} from './creation-flow.helper.js';
 import {Injectable} from '@nestjs/common';
 import type {
   DynamicSkillPackage,
@@ -114,6 +115,16 @@ export class DynamicSkillRegistryService {
           scope: pkg.runtime.scope,
           deliveryKind: pkg.runtime.deliveryKind,
           deliveryKinds: pkg.runtime.deliveryKinds,
+          ...(pkg.runtime.requiredInput
+            ? {requiredInput: pkg.runtime.requiredInput}
+            : {}),
+          ...(pkg.runtime.deliveryCount
+            ? {deliveryCount: pkg.runtime.deliveryCount}
+            : {}),
+          ...(pkg.runtime.deliveryShape
+            ? {deliveryShape: pkg.runtime.deliveryShape}
+            : {}),
+          flowEligible: !!flowMethod(pkg),
           entries: pkg.runtime.entries,
           ...(pkg.runtime.role ? {role: pkg.runtime.role} : {}),
           reasoningEffort: pkg.runtime.reasoningEffort,

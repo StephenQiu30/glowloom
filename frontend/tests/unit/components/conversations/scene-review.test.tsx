@@ -1,0 +1,173 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { beforeEach, expect, it, jest } from "@jest/globals";
+import { mockFn, resetTestMocks } from "../../../test-mocks";
+import {
+  recordFact,
+  proofText,
+  place,
+  subjectOptions,
+} from "@/components/conversations/scene-review-state";
+
+const script = {
+  getScriptWorkspace: mockFn(),
+  listScriptEpisodes: mockFn(),
+  adoptScriptVersion: mockFn(),
+  getScriptEpisodeSourceText: mockFn(),
+};
+const occurrence = {
+  previewEpisodeLines: mockFn(),
+  getScriptOccurrenceSheet: mockFn(),
+  queryScriptOccurrences: mockFn(),
+  confirmEpisodeLines: mockFn(),
+  decideScriptOccurrences: mockFn(),
+};
+jest.doMock("@/api/script", () => script);
+jest.doMock("@/api/scriptOccurrence", () => occurrence);
+const { SceneOccurrences } =
+  require("@/components/conversations/scene-occurrences") as typeof import("@/components/conversations/scene-occurrences");
+
+const position = {
+  scene_no: 1,
+  episode_no: 1,
+  episode_id: "epi",
+  scene_key: "s",
+  structure_id: "h",
+  heading: "第一场 港口",
+  status: "pending",
+};
+const queue = {
+  coverage: { scenes: 1, verified: 0, lines: 2, reviewed: 0, complete: false },
+  queue: [position],
+  revision: "hash",
+  script_version_id: "v1",
+};
+const lines = [
+  { key: "s", text: "第一场 港口", type: "heading" },
+  { key: "i", text: "💍姐姐望向海面。", type: "action" },
+];
+const sheet = {
+  revision: "hash",
+  position,
+  lines,
+  decision: { facts: [], reviewed: [] },
+  subjects: [{ kind: "character", id: "sister", name: "青岚" }],
+};
+beforeEach(() => {
+  resetTestMocks();
+  script.getScriptWorkspace.mockResolvedValue({
+    state: { adopted_version_id: "v1", revision: 4 },
+  });
+  script.listScriptEpisodes.mockResolvedValue({
+    head: { confirmed_split_set_id: "split", split_revision: 1 },
+    episodes: [{ seq_no: 1, id: "epi", title: "港口" }],
+  });
+  occurrence.queryScriptOccurrences.mockResolvedValue(queue);
+  occurrence.getScriptOccurrenceSheet.mockResolvedValue(sheet);
+});
+it("counts scalars, disambiguates names and groups only identical facts", () => {
+  const line = lines[1],
+    q = proofText(line, "text", 1, "姐姐")!;
+  expect(q.end).toBe(3);
+  expect(proofText(line, "text", 2, "姐姐")).toBeUndefined();
+  expect(proofText(line, "text", 0, "她")).toBeUndefined();
+  expect(place(position)).toBe("第 1 集 · 第 1 场 · 港口");
+  const subjects = subjectOptions([
+    { id: "111111", kind: "character", name: "林" },
+    { id: "222222", kind: "character", name: "林" },
+  ]);
+  expect(subjects[0].label).not.toBe(subjects[1].label);
+  const f = {
+    subject_id: "a",
+    relation: "visible",
+    polarity: "positive",
+    narrative: "present",
+    quotes: [q],
+    rejected: false,
+  };
+  const records = recordFact([f], f);
+  expect(records[0].quotes).toHaveLength(1);
+  expect(recordFact(records, { ...f, narrative: "flashback" })).toHaveLength(2);
+  expect(
+    recordFact(records, { ...f, quotes: [{ ...q, line_key: "j" }] })[0].quotes,
+  ).toHaveLength(2);
+  expect(recordFact(records, { ...f, rejected: true })).toEqual([
+    { ...f, rejected: true },
+  ]);
+});
+it("only sends an explicitly verified empty scene and retries the same request after loss", async () => {
+  occurrence.decideScriptOccurrences
+    .mockRejectedValueOnce(new Error("lost"))
+    .mockResolvedValueOnce({ review_revision: 1 });
+  render(<SceneOccurrences pid="project" writable />);
+  fireEvent.click(await screen.findByRole("button", { name: /第 1 集/ }));
+  const done = await screen.findByRole("button", { name: "完成核对" });
+  const disabled = () => done.hasAttribute("disabled");
+  expect(disabled()).toBe(true);
+  fireEvent.click(screen.getByRole("checkbox", { name: "核对第1行" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: "核对第2行" }));
+  expect(disabled()).toBe(true);
+  fireEvent.click(screen.getByRole("checkbox", { name: /确认本场/ }));
+  expect(disabled()).toBe(false);
+  fireEvent.click(done);
+  fireEvent.click(await screen.findByRole("button", { name: "重试原请求" }));
+  await screen.findByRole("button", { name: /第 1 集/ });
+  expect(occurrence.decideScriptOccurrences).toHaveBeenCalledTimes(2);
+  const [before, again] = occurrence.decideScriptOccurrences.mock.calls;
+  expect(again).toEqual(before);
+  expect(before[1]).toMatchObject({
+    expected_revision: "hash",
+    structure_id: "h",
+    scene_key: "s",
+    decision: {
+      status: "verified",
+      empty_scene: true,
+      reviewed: ["s", "i"],
+      facts: [],
+    },
+  });
+});
+it("displays unresolved coverage and prevents writes in read-only mode", async () => {
+  render(<SceneOccurrences pid="project" writable={false} />);
+  fireEvent.click(await screen.findByRole("button", { name: "按主体查询" }));
+  await screen.findByText(/还有内容未核对/);
+  fireEvent.click(screen.getByRole("button", { name: "返回核对清单" }));
+  fireEvent.click(await screen.findByRole("button", { name: /第 1 集/ }));
+  await screen.findByText(lines[1].text);
+  expect(screen.queryByRole("button", { name: "补录关系" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "保存进度" })).toBeNull();
+});
+it("keeps episode line classifications bound to the viewed edition without reposting text", async () => {
+  occurrence.queryScriptOccurrences.mockResolvedValue({
+    ...queue,
+    queue: [],
+    coverage: { ...queue.coverage, missing_structures: ["epi"] },
+  });
+  occurrence.previewEpisodeLines.mockResolvedValue({
+    episode_id: "epi",
+    script_version_id: "v1",
+    script_revision: 4,
+    episode_revision: 1,
+    source_hash: "proof",
+    structure_version: 0,
+    lines: lines.map((l) => ({ ...l, suggested: l.type })),
+  });
+  render(<SceneOccurrences pid="project" writable />);
+  fireEvent.click(await screen.findByRole("button", { name: "核对分场" }));
+  fireEvent.click(await screen.findByRole("button", { name: "确认分场" }));
+  await waitFor(() =>
+    expect(occurrence.confirmEpisodeLines).toHaveBeenCalledTimes(1),
+  );
+  expect(occurrence.confirmEpisodeLines.mock.calls[0][1]).toMatchObject({
+    episode_id: "epi",
+    script_version_id: "v1",
+    script_revision: 4,
+    source_hash: "proof",
+    choices: [
+      { key: "s", type: "heading" },
+      { key: "i", type: "action" },
+    ],
+  });
+  expect(
+    JSON.stringify(occurrence.confirmEpisodeLines.mock.calls),
+  ).not.toContain("姐姐");
+});

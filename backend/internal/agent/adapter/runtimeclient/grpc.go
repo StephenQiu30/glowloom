@@ -24,10 +24,13 @@ import (
 
 // UpsertMemoryPreferenceRequest carries a creator preference mutation to Agent.
 type UpsertMemoryPreferenceRequest struct {
-	Scope       string `json:"scope"`
-	PrefKey     string `json:"pref_key"`
-	PrefValue   string `json:"pref_value"`
-	SourceRunID string `json:"source_run_id,omitempty"`
+	Scope             string `json:"scope"`
+	PrefKey           string `json:"pref_key"`
+	PrefValue         string `json:"pref_value"`
+	SourceRunID       string `json:"source_run_id,omitempty"`
+	ExpectedID        string `json:"expected_id,omitempty"`
+	ExpectedUpdatedAt string `json:"expected_updated_at,omitempty"`
+	CreateOnly        bool   `json:"create_only,omitempty"`
 }
 
 const maxAgentGRPCBytes = 8 << 20
@@ -117,6 +120,10 @@ func (c *RuntimeClient) ListBuiltinSkills(ctx context.Context, projectID uuid.UU
 			Scope:           skill.GetScope(),
 			DeliveryKind:    skill.GetDeliveryKind(),
 			DeliveryKinds:   skill.GetDeliveryKinds(),
+			DeliveryCount:   skill.GetDeliveryCount(),
+			DeliveryShape:   skill.GetDeliveryShape(),
+			RequiredInput:   skill.GetRequiredInput(),
+			FlowEligible:    skill.GetFlowEligible(),
 			Entries:         skill.GetEntries(),
 			Role:            skill.GetRole(),
 			ReasoningEffort: skill.GetReasoningEffort(),
@@ -305,6 +312,22 @@ func (g *grpcTransport) request(ctx context.Context, operation string, params ma
 		}
 		return jsonResponse(resp.GetStatusCode(), resp.GetPayloadJson()), nil
 
+	case "getRunInteraction":
+		res, callErr := client.GetRunInteraction(outCtx, &agentpb.GetRunInteractionRequest{Identity: id, RunId: params["rid"], SessionId: params["sid"]})
+		if callErr != nil {
+			return nil, fmt.Errorf("get run interaction: %w", callErr)
+		}
+		return interactionResult(res, params["rid"], nil)
+	case "respondRunInteraction":
+		in, ok := body.(InteractionAnswer)
+		if !ok {
+			return nil, fmt.Errorf("invalid interaction response")
+		}
+		res, callErr := client.RespondRunInteraction(outCtx, &agentpb.RespondRunInteractionRequest{Identity: id, RunId: params["rid"], SessionId: params["sid"], InteractionId: in.InteractionID.String(), DecisionId: in.DecisionID.String(), Action: in.Action, Answer: in.Answer, OmitStepIds: in.OmitStepIDs})
+		if callErr != nil {
+			return nil, fmt.Errorf("answer run interaction: %w", callErr)
+		}
+		return interactionResult(res, params["rid"], &in)
 	case "getAgentRun":
 		resp, callErr := client.GetRun(outCtx, &agentpb.GetRunRequest{
 			Identity: id,
@@ -407,6 +430,7 @@ func (g *grpcTransport) request(ctx context.Context, operation string, params ma
 			PrefKey:     in.PrefKey,
 			PrefValue:   in.PrefValue,
 			SourceRunId: in.SourceRunID,
+			ExpectedId:  in.ExpectedID, ExpectedUpdatedAt: in.ExpectedUpdatedAt, CreateOnly: in.CreateOnly,
 		})
 		if callErr != nil {
 			return nil, fmt.Errorf("agent gRPC %s: %w", operation, callErr)
@@ -415,8 +439,9 @@ func (g *grpcTransport) request(ctx context.Context, operation string, params ma
 
 	case "deleteAgentMemoryPreference":
 		resp, callErr := client.DeleteUserPreference(outCtx, &agentpb.DeleteUserPreferenceRequest{
-			Identity:     id,
-			PreferenceId: params["prefId"],
+			Identity:          id,
+			PreferenceId:      params["prefId"],
+			ExpectedUpdatedAt: query.Get("expected_updated_at"),
 		})
 		if callErr != nil {
 			return nil, fmt.Errorf("agent gRPC %s: %w", operation, callErr)

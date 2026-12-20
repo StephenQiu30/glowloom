@@ -35,7 +35,21 @@ func (p *ImageReceiptProvider) Send(_ context.Context, dispatch gatewayapp.Dispa
 // PublishImageModel publishes a local fixture with multi-image pricing.
 func PublishImageModel(t *testing.T, store *gatewaypg.Store) gateway.Model {
 	t.Helper()
-	const adapter, upstream = "volcengine_ark", "doubao-seedream-5-0-pro-260628"
+	return publishImageModel(t, store, false)
+}
+
+// PublishFramedImageModel allows a creator to pick a frame in a local quote.
+func PublishFramedImageModel(t *testing.T, store *gatewaypg.Store) gateway.Model {
+	t.Helper()
+	return publishImageModel(t, store, true)
+}
+
+func publishImageModel(t *testing.T, store *gatewaypg.Store, framed bool) gateway.Model {
+	t.Helper()
+	adapter, upstream := "volcengine_ark", "doubao-seedream-5-0-pro-260628"
+	if framed {
+		adapter, upstream = "openrouter", "fixture/portrait"
+	}
 	spec, ok := catalog.GetAdapterSpec(adapter)
 	require.True(t, ok)
 	model := gateway.Model{MaxInput: 8192, MaxOutput: 1000}
@@ -47,6 +61,12 @@ func PublishImageModel(t *testing.T, store *gatewaypg.Store) gateway.Model {
 		MediaTariff: &gateway.MediaTariff{Meter: gateway.ArkImagePixels, MaxQuantity: 8,
 			Image: &gateway.ImagePixelTariff{GroupMax: 4, Tiers: []gateway.ImagePixelTier{{UnitPrice: "0.30"}}, ReferenceUnitPrice: "0.02"}}}
 	model.Parameters = map[string]gateway.Parameter{"size": {Type: "string", Default: json.RawMessage(`"1K"`)}}
+	if framed {
+		model.Price.MediaTariff = nil
+		model.Price.Request = 300000
+		model.Parameters = map[string]gateway.Parameter{}
+		model.Parameters["aspect_ratio"] = gateway.Parameter{Type: "string", Enum: []json.RawMessage{json.RawMessage(`"9:16"`), json.RawMessage(`"1:1"`)}}
+	}
 	require.NoError(t, store.PublishModel(t.Context(), model))
 	config := catalog.ProviderConfig{AdapterKey: adapter, BaseURL: spec.AllowedBaseURL, Region: spec.AllowedRegion, Capabilities: []string{"image"}, TimeoutSeconds: 30, ConcurrencyLimit: 1, RateLimitPerMin: 60}
 	raw, err := json.Marshal(config)
@@ -59,12 +79,31 @@ func PublishImageModel(t *testing.T, store *gatewaypg.Store) gateway.Model {
 // ImageReceipts builds the provider for the requested number of images.
 func ImageReceipts(t *testing.T, count int) *ImageReceiptProvider {
 	t.Helper()
+	return receipts(t, count, 32, 32, true)
+}
+
+// PixelReceipt provides a different PNG for a new revision under pixel pricing.
+func PixelReceipt(t *testing.T, width, height int) *ImageReceiptProvider {
+	t.Helper()
+	return receipts(t, 1, width, height, true)
+}
+
+// FramedReceipt provides a single local PNG billed per request.
+func FramedReceipt(t *testing.T, width, height int) *ImageReceiptProvider {
+	t.Helper()
+	return receipts(t, 1, width, height, false)
+}
+
+func receipts(t *testing.T, count, width, height int, pixels bool) *ImageReceiptProvider {
+	t.Helper()
 	output := operation.GenerationResult{Outcome: operation.ProviderOutcomeCompleted, State: operation.ProviderTaskSucceeded, TaskID: "images"}
 	provider := &ImageReceiptProvider{}
 	for i := 0; i < count; i++ {
 		var body bytes.Buffer
-		require.NoError(t, png.Encode(&body, image.NewRGBA(image.Rect(0, 0, 32+i, 32))))
-		provider.usage.ImagePixels[i] = int64((32 + i) * 32)
+		require.NoError(t, png.Encode(&body, image.NewRGBA(image.Rect(0, 0, width+i, height))))
+		if pixels {
+			provider.usage.ImagePixels[i] = int64((width + i) * height)
+		}
 		output.Images = append(output.Images, operation.GeneratedImage{Bytes: body.Bytes(), MediaType: "image/png"})
 	}
 	result, err := json.Marshal(output)

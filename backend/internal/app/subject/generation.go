@@ -48,24 +48,23 @@ func (g generationAccess) executionActor(ctx context.Context, operationID, proje
 	return store.SubjectExecutionActor(ctx, operationID, projectID)
 }
 
-func (g generationAccess) binding(ctx context.Context, a identity.Principal, projectID, bindingID uuid.UUID) (subject.BoundMedia, error) {
+// QuoteBinding checks current project and subject ownership without fetching
+// object bytes. The gateway separately locks the matching physical revision.
+func QuoteBinding(ctx context.Context, tx *gorm.DB, a identity.Principal, projectID, bindingID uuid.UUID) (subject.BoundMedia, error) {
 	if a.SessionID != uuid.Nil {
-		if _, err := scopewire.ProvideProjectContentAccess(g.tx).Authorize(ctx, a, projectID, false); err != nil {
+		if _, err := scopewire.ProvideProjectContentAccess(tx).Authorize(ctx, a, projectID, false); err != nil {
 			return subject.BoundMedia{}, err
 		}
-		binding, err := NewStore(g.tx, Objects{}, nil).BoundMedia(ctx, a, bindingID)
-		if err != nil {
-			return binding, err
-		}
-		if _, err = g.objects.query(g.tx, nil).Bound(ctx, mediaFact(binding.Media)); err != nil {
-			return subject.BoundMedia{}, err
-		}
-		return binding, nil
+		return NewStore(tx, Objects{}, nil).BoundMedia(ctx, a, bindingID)
 	}
-	if _, err := scopewire.ProvideWorkerProjectContentAccess(g.tx).Authorize(ctx, a, projectID, false); err != nil {
+	if _, err := scopewire.ProvideWorkerProjectContentAccess(tx).Authorize(ctx, a, projectID, false); err != nil {
 		return subject.BoundMedia{}, err
 	}
-	binding, err := workerStore(g.tx).BoundMedia(ctx, a, bindingID)
+	return workerStore(tx).BoundMedia(ctx, a, bindingID)
+}
+
+func (g generationAccess) binding(ctx context.Context, a identity.Principal, projectID, bindingID uuid.UUID) (subject.BoundMedia, error) {
+	binding, err := QuoteBinding(ctx, g.tx, a, projectID, bindingID)
 	if err != nil {
 		return binding, err
 	}

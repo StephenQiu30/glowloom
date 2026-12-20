@@ -47,6 +47,7 @@ export function dynamicSkillToDomainSnapshot(
             type: 'canvas-cards',
             description: pkg.description,
             kinds: parsedCardKinds.length > 0 ? parsedCardKinds : ['shot'],
+            ...(runtime.deliveryShape ? {shape: runtime.deliveryShape} : {}),
             ...(runtime.deliveryCount !== undefined
               ? {count: runtime.deliveryCount}
               : {}),
@@ -82,6 +83,7 @@ export function dynamicSkillToDomainSnapshot(
       version: runtime.version,
       source: runtime.source ?? `glowloom:${pkg.sourceKind}`,
       appliesTo: pkg.description,
+      ...(runtime.contextRead ? {contextRead: runtime.contextRead} : {}),
       ...(runtime.studioPhrases.length > 0
         ? {studioPhrases: runtime.studioPhrases}
         : {}),

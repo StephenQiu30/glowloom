@@ -597,6 +597,14 @@ it('uses read-only tools on an uncertain route, even if the planner asks for wri
   }
 });
 
+function imageReceipt(result: unknown) {
+  return {
+    content: [
+      {type: 'text', text: JSON.stringify({status: 'completed', result})},
+    ],
+  };
+}
+
 function imageFollowup(goal = '用第二张做五秒视频', state = 'matched') {
   const fixture = setup();
   const sourceRun = randomUUID();
@@ -610,11 +618,7 @@ function imageFollowup(goal = '用第二张做五秒视频', state = 'matched') 
     revision: 3,
   };
   const operation_id = randomUUID();
-  const receipt = (result: unknown) => ({
-    content: [
-      {type: 'text', text: JSON.stringify({status: 'completed', result})},
-    ],
-  });
+  const receipt = imageReceipt;
   type Call = (input: unknown) => Promise<ReturnType<typeof receipt>>;
   const lookup = jest
     .fn<Call>()
@@ -624,6 +628,7 @@ function imageFollowup(goal = '用第二张做五秒视频', state = 'matched') 
   const submit = jest.fn<Call>().mockResolvedValue(receipt({operation_id}));
   const {options} = fixture;
   options.goal = goal;
+  options.canReviewImage = true;
   const read = {
     inputSchema: jsonSchema(schema),
     mcp: {_meta: {effect: 'read', roles: ['producer']}},
@@ -747,6 +752,125 @@ it.each([
 });
 
 it.each([
+  '第一张做尾帧，第二张做首帧，做五秒视频',
+  '用第 2 张作首帧、第 1 张作尾帧，生成 5 秒视频',
+  '用第二张和第一张分别作为首尾帧，做5秒视频',
+])(
+  'binds two previously approved outputs by their explicit frame roles for %s',
+  async goal => {
+    const {options, lookup, submit, ref} = imageFollowup(goal);
+    const end = {
+      ...ref,
+      position: 1,
+      media_asset_id: randomUUID(),
+      output_id: randomUUID(),
+      revision: 6,
+    };
+    lookup
+      .mockResolvedValueOnce(imageReceipt({state: 'matched', reference: ref}))
+      .mockResolvedValueOnce(imageReceipt({state: 'matched', reference: end}));
+    const run = await openRunTools(options);
+    try {
+      expect(run.imageReference?.clarification).toBeUndefined();
+      expect(lookup.mock.calls.map(([c]) => c)).toEqual([
+        {position: 2},
+        {position: 1, source_run_id: ref.source_run_id},
+      ]);
+      const media_inputs = [
+        {media_asset_id: ref.media_asset_id, role: 'first_frame'},
+        {media_asset_id: end.media_asset_id, role: 'last_frame'},
+      ];
+      const quote = run.modelTools.glowloom_operation_quote;
+      const input = {
+        capability: 'video.generate',
+        mode: 'image2video',
+        params: {duration: 5},
+        media_inputs,
+      };
+      for (const overrides of [
+        {media_inputs: media_inputs.slice(0, 1)},
+        {media_inputs: media_inputs.slice().reverse()},
+        {
+          media_inputs: media_inputs.map((x, i) => ({
+            ...x,
+            role: media_inputs[1 - i]!.role,
+          })),
+        },
+        {result_reference: ref},
+        {result_references: [ref, end]},
+        {mode: 'omni_reference'},
+        {params: {duration: 4}},
+      ])
+        await expect(invoke(quote, {...input, ...overrides})).rejects.toThrow();
+      expect(submit).not.toHaveBeenCalled();
+      await invoke(quote, input);
+      expect(submit.mock.calls[0]?.[0]).toEqual({
+        ...input,
+        result_references: [ref, end],
+      });
+      expect(run.imageReference?.context).toContain(end.media_asset_id);
+      expect(run.imageReference?.context).not.toContain(end.operation_id);
+      await invoke(run.modelTools.glowloom_media_reference_inspect, {
+        asset_id: end.media_asset_id,
+        revision: 6,
+        media_kind: 'image',
+      });
+      await expect(
+        invoke(run.modelTools.glowloom_media_reference_inspect, {
+          asset_id: end.media_asset_id,
+          revision: 3,
+          media_kind: 'image',
+        }),
+      ).rejects.toThrow();
+    } finally {
+      await run.close();
+    }
+  },
+);
+
+it.each(['different-run', 'same-output', 'unavailable', 'same-asset'])(
+  'does not mix incomplete frame receipts for %s',
+  async issue => {
+    const {options, lookup, ref, submit} =
+      imageFollowup('第二张做首帧，第一张做尾帧');
+    const end = {
+      ...ref,
+      position: 1,
+      source_run_id:
+        issue === 'different-run' ? randomUUID() : ref.source_run_id,
+      media_asset_id:
+        issue === 'same-asset' ? ref.media_asset_id : randomUUID(),
+      output_id: issue === 'same-output' ? ref.output_id : randomUUID(),
+    };
+    lookup
+      .mockResolvedValueOnce(imageReceipt({state: 'matched', reference: ref}))
+      .mockResolvedValueOnce(
+        imageReceipt(
+          issue === 'unavailable'
+            ? {state: 'unavailable'}
+            : {state: 'matched', reference: end},
+        ),
+      );
+    const run = await openRunTools(options);
+    try {
+      expect(run.imageReference?.clarification).toBeTruthy();
+      expect(run.imageReference?.context).toBeUndefined();
+      expect(run.availableNames).toHaveLength(0);
+      expect(submit).not.toHaveBeenCalled();
+    } finally {
+      await run.close();
+    }
+  },
+);
+
+it.each([
+  '第一张做尾帧，第二张做尾帧',
+  '第一张做首帧，第一张做尾帧',
+  '第0张做首帧，第二张做尾帧',
+  '第一张做首帧，第二张做尾帧还是做首帧',
+  '第一张做首帧，第二张不要用作尾帧',
+  '第一张做首帧，第二张做尾帧，第三张做参考',
+  '第二张做尾帧',
   '用第二张做5秒还是10秒的视频',
   '用第二张和第三张做视频',
   '用第二张做首尾帧',
@@ -857,6 +981,304 @@ it('keeps an undeclared text method private unless a combined selection grants a
       );
       expect(run.forSkill(method, 'method')).toEqual({});
       expect(run.hasCanvasMcpTools).toBe(false);
+    } finally {
+      await run.close();
+    }
+  }
+});
+
+it.each([
+  [
+    '请为选中分镜制作视频',
+    [
+      'catalog_models',
+      'operation_batch_quote',
+      'operation_batch_propose',
+      'operation_task',
+    ],
+  ],
+  ['只讨论构图，不生成', ['catalog_models', 'operation_task']],
+  ['先停一下', []],
+  ['只问要多少积分', ['catalog_models']],
+])(
+  'narrows a pinned shot selection through all tool views for %s',
+  async (goal, expected) => {
+    const {options, close, execute} = setup();
+    options.manager.openGoSession = async () => ({
+      close,
+      tools: Object.fromEntries(
+        [
+          'canvas_selection_read',
+          'canvas_create_scene',
+          'operation_quote',
+          'operation_propose',
+          'catalog_models',
+          'operation_batch_quote',
+          'operation_batch_propose',
+          'operation_task',
+          'operation_batch_confirm',
+          'media_list',
+        ].map(key => [
+          'glowloom_' + key,
+          {
+            inputSchema: jsonSchema(schema),
+            mcp: {
+              _meta: {
+                effect: /quote|propose|confirm|create/.test(key)
+                  ? 'write'
+                  : 'read',
+                roles: ['producer'],
+              },
+            },
+            execute,
+          },
+        ]),
+      ),
+    });
+    const run = await openRunTools({
+      ...options,
+      shotProduction: true,
+      hasCanvasReferences: true,
+      goal,
+    });
+    try {
+      const names = expected.map(key => 'glowloom_' + key).sort();
+      for (const tools of [
+        run.modelTools,
+        run.discoveredTools,
+        run.forTurn(undefined).forPlan(),
+        run
+          .forTurn({
+            primaryDomain: 'qa_chat',
+            secondaryDomains: [],
+            complexity: 'direct',
+            confidence: 0.95,
+            source: 'rule',
+            needsClarification: false,
+            recommendedSkills: [],
+            missingSlots: [],
+            rationale: 'question',
+          })
+          .forProducer('pinned-shots'),
+      ])
+        expect(Object.keys(tools).sort()).toEqual(names);
+      expect('glowloom_canvas_selection_read' in run.internalTools).toBe(
+        expected.includes('operation_task'),
+      );
+      expect(execute).not.toHaveBeenCalled();
+    } finally {
+      await run.close();
+    }
+  },
+);
+
+it('binds inspection to the chosen asset, revision and kind before dispatch', async () => {
+  const {options, execute, close} = setup();
+  const id = randomUUID();
+  const read = {
+    inputSchema: jsonSchema(schema),
+    mcp: {_meta: {effect: 'read', roles: ['producer']}},
+    execute,
+  };
+  options.manager.openGoSession = async () => ({
+    close,
+    tools: {glowloom_media_reference_inspect: read},
+  });
+  const run = await openRunTools({
+    ...options,
+    goal: '只检查静音区间',
+    input: {
+      media_pins: [{sourceId: id, sourceVersion: '7', mediaKind: 'video'}],
+    },
+  });
+  try {
+    const arg = {
+      asset_id: id,
+      revision: 7,
+      media_kind: 'video',
+      inspect_audio: true,
+    };
+    const selected = run.modelTools.glowloom_media_reference_inspect;
+    for (const bad of [
+      {...arg, asset_id: randomUUID()},
+      {...arg, media_kind: 'image'},
+      {...arg, revision: 8},
+    ])
+      await expect(invoke(selected, bad)).rejects.toThrow('本轮');
+    expect(execute).not.toHaveBeenCalled();
+    await invoke(selected, arg);
+    expect(execute).toHaveBeenCalledTimes(1);
+  } finally {
+    await run.close();
+  }
+});
+
+it.each(['复核刚才生成的那张图片', '请复查上一轮出的那张图'])(
+  'asks the owner for proof of a unique original before %s',
+  async goal => {
+    const {options, ref, lookup, submit} = imageFollowup(goal);
+    lookup.mockResolvedValueOnce(
+      imageReceipt({state: 'matched', reference: {...ref, position: 1}}),
+    );
+    const run = await openRunTools(options);
+    try {
+      expect(lookup.mock.calls[0]?.[0]).toEqual({
+        position: 1,
+        require_unique: true,
+      });
+      expect(run.imageReference?.review).toBeDefined();
+      expect(run.availableNames).toEqual([]);
+      expect(submit).not.toHaveBeenCalled();
+    } finally {
+      await run.close();
+    }
+  },
+);
+it('does not quote an edit without actual pixel evidence, even with an approved original', async () => {
+  const {options, ref, submit} = imageFollowup(
+    '复查第二张原图，把雨天改成晴天，再生成一张图',
+  );
+  const run = await openRunTools(options);
+  try {
+    expect(run.imageReference?.review).toBeDefined();
+    const edit = {
+      capability: 'image.generate',
+      mode: 'image2image',
+      output_count: 1,
+      media_inputs: [
+        {media_asset_id: ref.media_asset_id, role: 'reference_image'},
+      ],
+    };
+    const quote = run.modelTools.glowloom_operation_quote;
+    await expect(invoke(quote, edit)).rejects.toThrow('原图');
+    expect(await run.imageReference?.review?.()).toBeUndefined();
+    await expect(invoke(quote, edit)).rejects.toThrow('原图');
+    expect(submit).not.toHaveBeenCalled();
+  } finally {
+    await run.close();
+  }
+});
+it.each([true, false])(
+  'allows a read-only ordinal image review only with visual capability (%s)',
+  async supported => {
+    const {options, lookup, submit, handOff} =
+      imageFollowup('请复查第二张原图，先不要重新生成');
+    const run = await openRunTools({...options, canReviewImage: supported});
+    try {
+      expect(run.availableNames).toEqual([]);
+      expect(run.limit).toEqual('draft');
+      if (supported) {
+        expect(run.imageReference?.review).toBeDefined();
+        // The second call deliberately returns an order identifier instead of pixels.
+        expect(await run.imageReference?.review?.()).toBeUndefined();
+        expect(lookup).toHaveBeenCalledTimes(2);
+      } else {
+        expect(run.imageReference?.clarification).toContain('模型');
+        expect(lookup).not.toHaveBeenCalled();
+      }
+      expect(submit).not.toHaveBeenCalled();
+      expect(handOff).not.toHaveBeenCalled();
+    } finally {
+      await run.close();
+    }
+  },
+);
+
+it.each([
+  '沿用八镜方法，只要一张竖图。',
+  '保留多镜方法，只生成 1 张 9:16 海报，别动我的画布。',
+  '仅出一张竖版封面，不要生成视频。',
+])(
+  'narrows %s across all paths, keeping the method and one successful quote',
+  async goal => {
+    const {options, submit, operation_id, handOff} = imageFollowup(goal);
+    const skill = {
+      ...canvasFixture().skill,
+      allowedTools: [
+        'operation_quote',
+        'operation_propose',
+        'operation_batch_quote',
+        'operation_batch_propose',
+        'canvas_create_scene',
+        'catalog_models',
+      ],
+    };
+    const run = await openRunTools({
+      ...options,
+      packages: [skill],
+      explicitlySelected: true,
+    });
+    try {
+      const turn = run.forTurn(undefined);
+      const names = [
+        'glowloom_operation_batch_quote',
+        'glowloom_operation_batch_propose',
+        'glowloom_canvas_create_scene',
+      ];
+      for (const scoped of [
+        run.modelTools,
+        run.internalTools,
+        run.discoveredTools,
+        turn.forPlan(),
+        turn.forProducer('main'),
+        run.forSkill(skill, 'draft'),
+      ]) {
+        for (const name of names) expect(scoped).not.toHaveProperty(name);
+      }
+      expect(run.limit).toBe('media-only');
+      expect(run.single).toEqual({ratio: '9:16'});
+      const q = run.modelTools.glowloom_operation_quote;
+      const propose = turn.forPlan().glowloom_operation_propose;
+      const request = {
+        capability: 'image.generate',
+        mode: 'text2image',
+        params: {aspect_ratio: '9:16'},
+      };
+      await expect(invoke(propose, {operation_id})).rejects.toThrow();
+      for (const bad of [
+        {...request, output_count: 2},
+        {...request, mode: 'text2video', capability: 'video.generate'},
+        {...request, params: {}},
+        {...request, params: {ratio: '16:9'}},
+        {...request, params: {ratio: '9:16', aspect_ratio: '9:16'}},
+      ]) {
+        await expect(invoke(q, bad)).rejects.toThrow();
+      }
+      expect(submit).not.toHaveBeenCalled();
+      await invoke(q, request);
+      await expect(
+        invoke(run.forSkill(skill, 'draft').glowloom_operation_quote, request),
+      ).rejects.toThrow();
+      expect(submit).toHaveBeenCalledTimes(1);
+      expect(submit.mock.calls[0]?.[0]).toEqual({...request, output_count: 1});
+      await expect(
+        invoke(propose, {operation_id: randomUUID()}),
+      ).rejects.toThrow();
+      await invoke(propose, {operation_id});
+      expect(handOff).toHaveBeenCalledTimes(1);
+    } finally {
+      await run.close();
+    }
+  },
+);
+it('does not authorize a conflicting preference or a negated single image or mistake quoted text for a restriction', async () => {
+  for (const [goal, prefs, limit] of [
+    ['只要一张9:16竖图', {image: {params: {ratio: '1:1'}}}, 'draft'],
+    ['只要一张竖图，但暂时不要生成', {}, 'draft'],
+    ['只要一张竖图的提示词，不执行', {}, 'draft'],
+    ['只要一张竖图，先估算费用', {}, 'estimate'],
+    ['海报文案“只要一张竖图”，生成四张横图', {}, undefined],
+    ['这三个人每人只生成一张图', {}, undefined],
+  ] as const) {
+    const {options} = imageFollowup(goal);
+    const run = await openRunTools({...options, mediaPreferences: prefs});
+    try {
+      expect(run.limit).toBe(limit);
+      if (limit)
+        expect(
+          Object.keys(run.modelTools).filter(x => /quote|propose/.test(x)),
+        ).toEqual([]);
+      else expect(run.single).toBeUndefined();
     } finally {
       await run.close();
     }

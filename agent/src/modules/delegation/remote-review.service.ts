@@ -1,3 +1,4 @@
+import {ReviewPaused, type ReviewReply} from './review-state.helper.js';
 import type {BudgetReservation} from '../../common/run-budget.types.js';
 import type {RunIdentityHeaders} from '../../infrastructure/go-business/run-identity.types.js';
 import {runIdentifier} from '../../infrastructure/identity/run-identifier.helper.js';
@@ -14,6 +15,7 @@ import type {
 
 export async function executeRemoteReview(input: {
   client: Pick<ReviewAgentClient, 'run'>;
+  loadReply?: (id: string) => Promise<ReviewReply>;
   identity: RunIdentityHeaders & {runId: string};
   stepId: string;
   delegationId: string;
@@ -95,7 +97,8 @@ export async function executeRemoteReview(input: {
     type: 'delegation.start',
     remainingBudget: runBudget.remaining(),
   });
-  let completed = false;
+  let completed = false,
+    paused = false;
   try {
     await verify();
     const review = await input.client.run(
@@ -116,18 +119,30 @@ export async function executeRemoteReview(input: {
         await checkpoint(next);
       },
       prior,
+      prior?.interactionId && input.loadReply
+        ? await input.loadReply(prior.interactionId)
+        : undefined,
     );
     await verify();
     const text = evidence.review(JSON.stringify(review));
     completed = true;
     return {text};
+  } catch (e) {
+    paused = e instanceof ReviewPaused;
+    throw e;
   } finally {
     await recordDelegation({
       ...event,
       type: 'delegation.end',
       remainingBudget: runBudget.remaining(),
-      isError: !completed,
-      status: completed ? 'completed' : signal.aborted ? 'cancelled' : 'failed',
+      isError: !completed && !paused,
+      status: completed
+        ? 'completed'
+        : paused
+          ? 'waiting_input'
+          : signal.aborted
+            ? 'cancelled'
+            : 'failed',
       durationMs: Date.now() - started,
     });
   }

@@ -1,3 +1,4 @@
+import {WaitingForCreator} from '../../common/errors/agent.errors.js';
 import {Injectable} from '@nestjs/common';
 import type {TaskPlanSnapshot, TaskPlanStep} from './orchestration.types.js';
 import {TaskPlannerService, validateDagPlan} from './task-planner.service.js';
@@ -74,6 +75,7 @@ export class TaskOrchestratorService {
     goal: string;
     availableToolNames: readonly string[];
     runStep: TaskStepRunner;
+    completeInputs?: boolean;
     released?: ReleasedSteps;
     /** Bound to the current Run by the caller. Display summaries are not evidence. */
     loadConfirmedOutput?: (
@@ -118,7 +120,9 @@ export class TaskOrchestratorService {
             ? {
                 stepId: depId,
                 title: out.title,
-                summary: out.text.slice(0, 800),
+                summary: input.completeInputs
+                  ? out.text
+                  : out.text.slice(0, 800),
               }
             : undefined;
         })
@@ -152,7 +156,8 @@ export class TaskOrchestratorService {
         return 'completed';
       } catch (error: unknown) {
         // A failed progress write must not cause an already executed step to run again.
-        if (step.status !== 'running') throw error;
+        if (error instanceof WaitingForCreator || step.status !== 'running')
+          throw error;
         input.signal.throwIfAborted();
         step.durationMs = Date.now() - startedAt;
         const message =

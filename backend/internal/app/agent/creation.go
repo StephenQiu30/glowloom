@@ -136,15 +136,16 @@ func (r extractedResults) Prop(ctx context.Context, a bible.Actor, pid, op, outp
 }
 
 type quoteInput struct {
-	ResultReference *app.ImageReference             `json:"result_reference,omitempty"`
-	ModelKey        string                          `json:"model_key"`
-	Capability      string                          `json:"capability"`
-	Mode            string                          `json:"mode"`
-	Prompt          string                          `json:"prompt"`
-	Params          json.RawMessage                 `json:"params"`
-	OutputCount     int32                           `json:"output_count"`
-	MediaInputs     []operationhttp.QuoteMediaInput `json:"media_inputs,omitempty"`
-	Source          *operationdomain.CanvasSource   `json:"source,omitempty"`
+	ResultReferences []app.ImageReference            `json:"result_references,omitempty"`
+	ResultReference  *app.ImageReference             `json:"result_reference,omitempty"`
+	ModelKey         string                          `json:"model_key"`
+	Capability       string                          `json:"capability"`
+	Mode             string                          `json:"mode"`
+	Prompt           string                          `json:"prompt"`
+	Params           json.RawMessage                 `json:"params"`
+	OutputCount      int32                           `json:"output_count"`
+	MediaInputs      []operationhttp.QuoteMediaInput `json:"media_inputs,omitempty"`
+	Source           *operationdomain.CanvasSource   `json:"source,omitempty"`
 }
 
 func creationTools() []toolBinding {
@@ -315,7 +316,7 @@ func (b *Boundary) confirmOperation(ctx context.Context, tx *gorm.DB, s domain.S
 	}
 	quoted, err := (b.proposalValidator(tx)).validateOperation(ctx, s, proposal, requested.OperationID)
 	if err != nil {
-		return domain.CallResult{}, err
+		return domain.CallResult{}, confirmationError(ctx, tx, err, requested.OperationID)
 	}
 	if quoted.Quote.QuoteMicros > in.MaxMicros {
 		return domain.CallResult{}, domain.ErrBudget
@@ -330,7 +331,7 @@ func (b *Boundary) confirmOperation(ctx context.Context, tx *gorm.DB, s domain.S
 	}
 	record, err := creation.Confirm(ctx, app.Principal(s), s.ProjectID, requested.OperationID, confirmKey)
 	if err != nil {
-		return domain.CallResult{}, err
+		return domain.CallResult{}, confirmationError(ctx, tx, err, requested.OperationID)
 	}
 	if err = BindOperationCostInTransaction(tx.WithContext(ctx), key, record.ID); err != nil {
 		return domain.CallResult{}, err

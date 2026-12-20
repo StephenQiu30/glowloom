@@ -43,7 +43,20 @@ export const skillDeliveryKindSchema = z.enum([
   'canvas-cards',
   'canvas-scene',
 ]);
+export const requiredSkillInput = z.enum([
+  'single_image_flow',
+  'source_segment',
+  'creative_brief',
+  'script_excerpt',
+]);
 const toolScopeSchema = z.object({
+  requiredInput: requiredSkillInput.optional(),
+  deliveryShape: z.literal('shot-list').optional(),
+  entries: z.array(z.string()).optional(),
+  scope: z.string().optional(),
+  optionalTools: z.array(z.string()).optional(),
+  deliveryKinds: z.array(z.string()).optional(),
+  deliveryCount: z.number().int().min(1).max(100).optional(),
   deliveryKind: skillDeliveryKindSchema.optional(),
   role: skillRoleSchema.optional(),
   tools: z.array(z.string()),
@@ -53,6 +66,7 @@ const toolScopeSchema = z.object({
 export const pinnedSkillSchema = declarativeSkillSchema.extend({
   runtime: toolScopeSchema.optional(),
   explicitToolList: z.boolean().optional(),
+  imported: z.literal(true).optional(),
   digest: z.string().regex(/^[a-f0-9]{64}$/),
   tree: z.object({entries: z.record(z.string(), fileSchema)}),
   blobs: z.array(

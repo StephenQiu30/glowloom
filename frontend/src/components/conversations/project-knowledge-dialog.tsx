@@ -22,6 +22,7 @@ import {
   sourceKinds,
   type ProjectSource,
 } from "./project-citation";
+import { SceneOccurrences } from "./scene-occurrences";
 import { ProjectKnowledgeSources } from "./project-knowledge-sources";
 
 function Original({
@@ -143,7 +144,7 @@ function Knowledge({
   const [text, setText] = useState(""),
     [kind, setKind] = useState("");
   const [query, setQuery] = useState<API.ProjectEvidenceQuery | null>(null);
-  const [tab, setTab] = useState<"search" | "sources">("search");
+  const [tab, setTab] = useState<"search" | "sources" | "scenes">("search");
   const search = useSWR(
     query && tab === "search" && !source
       ? (["knowledge-search", projectID, query] as const)
@@ -189,7 +190,7 @@ function Knowledge({
   return (
     <div className="grid gap-4">
       <div className="flex gap-2">
-        {(["search", "sources"] as const).map((v) => (
+        {(["search", "sources", "scenes"] as const).map((v) => (
           <Button
             key={v}
             size="sm"
@@ -197,11 +198,17 @@ function Knowledge({
             aria-pressed={tab === v}
             onClick={() => setTab(v)}
           >
-            {v === "search" ? "搜索原文" : "项目资料"}
+            {v === "search"
+              ? "搜索原文"
+              : v === "scenes"
+                ? "出场核对"
+                : "项目资料"}
           </Button>
         ))}
       </div>
-      {tab === "sources" ? (
+      {tab === "scenes" ? (
+        <SceneOccurrences pid={projectID} writable={writable} />
+      ) : tab === "sources" ? (
         <ProjectKnowledgeSources projectID={projectID} writable={writable} />
       ) : (
         <>

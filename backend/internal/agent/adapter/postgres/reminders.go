@@ -10,6 +10,13 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
 )
 
+// ReadRunMediaSelections reads only source versions authorized at admission.
+func ReadRunMediaSelections(ctx context.Context, tx *gorm.DB, run uuid.UUID) (json.RawMessage, error) {
+	var raw []byte
+	err := tx.WithContext(ctx).Table("agent_business.run_authorization").Select("model_selection->'media_pins'").Where("root_run_id=?", run).Row().Scan(&raw)
+	return raw, err
+}
+
 // ReadRunMediaPreferences returns the immutable media preferences admitted for the Run.
 func ReadRunMediaPreferences(ctx context.Context, tx *gorm.DB, runID uuid.UUID) (json.RawMessage, error) {
 	var raw []byte
@@ -67,4 +74,12 @@ func (s *Store) SaveReminderSettings(ctx context.Context, actorID uuid.UUID, set
 	}
 	settings.Revision++
 	return settings, nil
+}
+
+// ReadRunShotProduction reads the exact ordered selection admitted by the
+// public handler, independent of later tool arguments or model output.
+func ReadRunShotProduction(ctx context.Context, tx *gorm.DB, runID uuid.UUID) (json.RawMessage, error) {
+	var raw []byte
+	err := tx.WithContext(ctx).Table("agent_business.run_authorization").Select("model_selection->'shot_production'").Where("root_run_id = ?", runID).Row().Scan(&raw)
+	return raw, err
 }

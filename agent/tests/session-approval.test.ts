@@ -618,7 +618,13 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
         ['A', 'B'].map(goal =>
           coordinator.respondInterrupt(
             interrupt.id,
-            {decisionId, action: 'edit', data: {goal}, feedback: 'original'},
+            {
+              decisionId,
+              actorId: input.identity.actorId,
+              action: 'edit',
+              data: {goal},
+              feedback: 'original',
+            },
             {onResumed: resumed},
           ),
         ),
@@ -632,6 +638,7 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
         AbortSignal.timeout(2000),
       );
       const replay = await create().respondInterrupt(interrupt.id, {
+        actorId: input.identity.actorId,
         decisionId,
         action: 'edit',
       });
@@ -2089,29 +2096,138 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
       },
     );
 
-    it('fails an obsolete quote once, without looping on a rejected proposal or signalling approval', async () => {
-      const input = await draft();
-      const operationId = randomUUID();
-      const runId = z.uuid().parse(
-        (
-          await service.startRun({
-            ...input,
-            manifest: {
-              requires_approval: true,
-              approval_operation_id: operationId,
+    it.each(['reject', 'uncertain'] as const)(
+      'settles only the bound plan step after %s',
+      async outcome => {
+        approval.confirm.mockClear();
+        const input = await draft(),
+          owner = randomUUID(),
+          planId = randomUUID();
+        const {runId} = await store.admitRun(
+          input,
+          owner,
+          30_000,
+          async () => ({skills: [], prompts: await team.snapshotPrompts()}),
+        );
+        const operation_id = randomUUID(),
+          decisionId = randomUUID();
+        for (const [ordinal, state] of ['failed', 'running'].entries()) {
+          const stepId = 'step' + ordinal;
+          await db.db.planStep.create({
+            data: {
+              runId,
+              planId,
+              version: 1,
+              ordinal,
+              state,
+              stepId,
+              definition: {
+                stepId,
+                title: '准备报价',
+                kind: 'approval',
+                role: 'production',
+                dependsOn: [],
+                goal: 'private-task-instruction',
+              },
+              capabilityDigest: 'c'.repeat(64),
             },
-          })
-        ).root_run_id,
-      );
-      approval.prepare.mockRejectedValueOnce(
-        new ApprovalProposalError('expired quote'),
-      );
-      expect(await service.markWaiting(runId)).toBe('closed');
-      expect(await service.markWaiting(runId)).toBe('closed');
-      expect((await service.getRun(input.identity, runId)).state).toMatchObject(
-        {status: 'failed', error_code: 'approval_proposal_declined'},
-      );
-      expect(approval.confirm).not.toHaveBeenCalled();
-    });
+          });
+        }
+        await store.handOffApproval(runId, owner, {operation_id});
+        approval.prepare.mockResolvedValueOnce({
+          root_run_id: runId,
+          proposal_id: randomUUID(),
+          authorization_revision: 2,
+          candidate_hash: 'c'.repeat(64),
+          canvas_revision: 0,
+          quote_micros: 200,
+          candidate: {operation_id},
+        });
+        await service.markWaiting(runId);
+        await store.recordDecision({
+          identity: input.identity,
+          runId,
+          decisionId,
+          action: outcome === 'reject' ? 'reject' : 'approve',
+          authorizationRevision: 3,
+          payload: {},
+        });
+        const states = async () =>
+          (
+            await db.db.planStep.findMany({
+              where: {runId},
+              orderBy: {ordinal: 'asc'},
+            })
+          ).map(s => s.state);
+        expect(await states()).toEqual(['failed', 'waiting_approval']);
+        if (outcome === 'reject') {
+          expect(
+            await service.finishDeclinedRun(runId, decisionId, 'reject'),
+          ).toBe(true);
+          expect(await states()).toEqual(['failed', 'skipped']);
+        } else {
+          approval.confirm.mockRejectedValueOnce(new Error('missing receipt'));
+          await expect(
+            service.executeApprovedRun(runId, decisionId),
+          ).rejects.toThrow('missing receipt');
+          expect(await states()).toEqual(['failed', 'running']);
+          approval.lookupConfirmation.mockResolvedValueOnce(undefined);
+          await service.markExecutionUncertain(runId, decisionId);
+          expect(await states()).toEqual(['failed', 'failed']);
+          approval.lookupConfirmation.mockResolvedValueOnce({
+            operation_id,
+            reservation_id: operation_id,
+          });
+          expect(
+            (await service.getRun(input.identity, runId)).state.status,
+          ).toBe('completed');
+          expect(await states()).toEqual(['failed', 'completed']);
+        }
+        const reopened = await service.getRun(input.identity, runId);
+        const events = reopened.events.filter(
+          e => e.event_type === 'plan.step.updated',
+        );
+        expect(events.map(e => e.payload.status)).toEqual(
+          outcome === 'reject'
+            ? ['waiting_approval', 'skipped']
+            : ['waiting_approval', 'running', 'failed', 'completed'],
+        );
+        expect(JSON.stringify(events)).not.toContain(
+          'private-task-instruction',
+        );
+        expect(approval.confirm).toHaveBeenCalledTimes(
+          outcome === 'reject' ? 0 : 1,
+        );
+        approval.confirm.mockClear();
+      },
+    );
+
+    it.each(['approval_proposal_declined', 'agent_budget_exceeded'] as const)(
+      'stops once on %s without signalling approval or charging',
+      async code => {
+        const input = await draft();
+        const operationId = randomUUID();
+        const runId = z.uuid().parse(
+          (
+            await service.startRun({
+              ...input,
+              manifest: {
+                requires_approval: true,
+                approval_operation_id: operationId,
+              },
+            })
+          ).root_run_id,
+        );
+        approval.prepare.mockRejectedValueOnce(
+          new ApprovalProposalError('rejected by Go', code),
+        );
+        expect(await service.markWaiting(runId)).toBe('closed');
+        expect(await service.markWaiting(runId)).toBe('closed');
+        expect(
+          (await service.getRun(input.identity, runId)).state,
+        ).toMatchObject({status: 'failed', error_code: code});
+        expect(approval.confirm).not.toHaveBeenCalled();
+      },
+    );
   },
 );

@@ -286,12 +286,37 @@ it("accumulates ephemeral streaming reasoning, text, tools, and delegation and c
     messages: [],
     streaming,
   };
+  const pin = { name: "material-check", digest: "d".repeat(64) };
   const completed = mergeRun(runningRun, {
     ...runningRun.snapshot,
     snapshot_cursor: "2:0",
+    events: [
+      {
+        event_type: "run.completed",
+        payload: {
+          intent: {
+            primary_domain: "canvas_design",
+            complexity: "tool_loop",
+            source: "rule",
+            recommended_skills: ["material-check"],
+            recommended_pins: [
+              pin,
+              { name: "withdrawn", digest: "f".repeat(64) },
+            ],
+          },
+        },
+      },
+    ] as API.RunSnapshot["events"],
     state: { status: "completed", execution_revision: 2 },
   });
   expect(completed.streaming).toBeUndefined();
+  const late = mergeRun(completed, {
+    ...runningRun.snapshot,
+    state: { status: "waiting_approval", execution_revision: 2 },
+  });
+  expect(late.snapshot.state.status).toBe("completed");
+  expect(late.intent?.recommended_pins).toEqual([pin]);
+  expect(late.snapshot.snapshot_cursor).toBe("2:0");
 });
 
 it("keeps concurrent experts independent when events replay and finish out of order", () => {

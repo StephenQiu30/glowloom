@@ -32,11 +32,13 @@ type referenceContent struct {
 	MIMEType string `json:"mimeType,omitempty"`
 }
 type inspectedReference struct {
-	AssetID   uuid.UUID          `json:"asset_id"`
-	Revision  int64              `json:"revision"`
-	SHA256    string             `json:"sha256"`
-	MediaKind string             `json:"media_kind"`
-	Content   []referenceContent `json:"content"`
+	AssetID    uuid.UUID                 `json:"asset_id"`
+	Revision   int64                     `json:"revision"`
+	SHA256     string                    `json:"sha256"`
+	MediaKind  string                    `json:"media_kind"`
+	Audio      *mediaflow.ReferenceAudio `json:"audio,omitempty"`
+	FrameTimes []int64                   `json:"frame_times_ms,omitempty"`
+	Content    []referenceContent        `json:"content"`
 }
 
 func (b *Boundary) registerMediaReferences() {
@@ -45,7 +47,7 @@ func (b *Boundary) registerMediaReferences() {
 			return
 		}
 	}
-	binding := tool("media_reference_inspect", "真实读取项目图片、视频或TXT/DOCX/MD正文。视频最多500MiB，返回10%/50%/90%三个取样目标时间的实际画面，不含音轨、不是全片理解。必须提供被冻结的素材版本。", "read", `{"type":"object","properties":{"asset_id":{"type":"string","format":"uuid"},"revision":{"type":"integer","minimum":1},"media_kind":{"type":"string","enum":["image","video","document"]}},"required":["asset_id","revision","media_kind"],"additionalProperties":false}`, nil)
+	binding := tool("media_reference_inspect", "真实读取项目图片、视频或TXT/DOCX/MD正文。视频最多500MiB，默认取 10%/50%/90% 画面，也可给出三个递增的 frame_times_ms。审片需要声音证据时设 inspect_audio=true，最多量测首轨前 120 秒音量，不识别对白。必须提供被冻结的素材版本。", "read", `{"type":"object","properties":{"asset_id":{"type":"string","format":"uuid"},"revision":{"type":"integer","minimum":1},"media_kind":{"type":"string","enum":["image","video","document"]},"inspect_audio":{"type":"boolean"},"frame_times_ms":{"type":"array","items":{"type":"integer","minimum":0},"minItems":3,"maxItems":3}},"required":["asset_id","revision","media_kind"],"additionalProperties":false}`, nil)
 	b.bindings = append(b.bindings, binding)
 	b.Capabilities.Tools = append(b.Capabilities.Tools, app.Tool{Descriptor: binding.descriptor})
 }
@@ -83,16 +85,22 @@ func (b *Boundary) executeMediaReference(ctx context.Context, in domain.CallInpu
 		return domain.CallReceipt{}, domain.ErrInvalid
 	}
 	var requested struct {
-		AssetID   uuid.UUID `json:"asset_id"`
-		Revision  int64     `json:"revision"`
-		MediaKind string    `json:"media_kind"`
+		AssetID      uuid.UUID `json:"asset_id"`
+		Revision     int64     `json:"revision"`
+		MediaKind    string    `json:"media_kind"`
+		InspectAudio bool      `json:"inspect_audio"`
+		FrameTimes   []int64   `json:"frame_times_ms"`
 	}
 	if decode(in.Input, &requested) != nil || requested.AssetID == uuid.Nil || requested.Revision < 1 || referenceLimit(mediadomain.Kind(requested.MediaKind)) == 0 {
 		return domain.CallReceipt{}, domain.ErrInvalid
 	}
+	targets := requested.FrameTimes
+	if (requested.InspectAudio || targets != nil) && requested.MediaKind != "video" || targets != nil && (len(targets) != 3 || targets[0] < 0 || targets[0] >= targets[1] || targets[1] >= targets[2]) {
+		return domain.CallReceipt{}, domain.ErrInvalid
+	}
 	// A cached private-content receipt still requires a live capability for the
 	// current run, segment, owner epoch and authorization revision.
-	grant, err := b.Store.ValidateGrant(ctx, in.Grant)
+	grant, segment, err := b.Store.ValidateReferenceGrant(ctx, in.Grant)
 	if err != nil {
 		return domain.CallReceipt{}, err
 	}
@@ -101,31 +109,21 @@ func (b *Boundary) executeMediaReference(ctx context.Context, in domain.CallInpu
 		if old.Kind != "tool" || old.Name != "media_reference_inspect" || old.Call.InputHash != in.Call.InputHash || old.MaxMicros != in.MaxMicros {
 			return old, domain.ErrConflict
 		}
-		var prior inspectedReference
-		if json.Unmarshal(old.Result, &prior) != nil {
-			return old, domain.ErrConflict
-		}
-		authority, err := b.Store.CurrentAuthority(ctx, in.Grant.RootRunID)
-		if err != nil {
-			return old, err
-		}
-		fact, err := referenceFact(ctx, b.db, authority.Scope, requested.AssetID)
-		if err != nil {
-			return domain.CallReceipt{}, err
-		}
-		if prior.AssetID != fact.ID || prior.Revision != fact.Revision || prior.SHA256 != *fact.SHA256 || requested.Revision != fact.Revision || prior.MediaKind != string(fact.Kind) || requested.MediaKind != string(fact.Kind) {
-			return domain.CallReceipt{}, domain.ErrConflict
-		}
+		// Store.ReadCall rechecks live authority and source identity for both
+		// a direct retry and recovery by the generic receipt endpoint.
 		return old, nil
 	}
 	if !errors.Is(err, domain.ErrNotFound) {
 		return domain.CallReceipt{}, err
 	}
+	if segment != nil && (requested.AssetID != segment.AssetID || requested.Revision != segment.Revision || requested.MediaKind != "video" || requested.InspectAudio || targets != nil) {
+		return domain.CallReceipt{}, domain.ErrBlocked
+	}
 	fact, err := referenceFact(ctx, b.db, grant.Scope, requested.AssetID)
 	if err != nil {
 		return domain.CallReceipt{}, err
 	}
-	if fact.Revision != requested.Revision || string(fact.Kind) != requested.MediaKind {
+	if fact.Revision != requested.Revision || string(fact.Kind) != requested.MediaKind || segment != nil && (fact.DurationMS == nil || int64(*fact.DurationMS) < segment.EndMS) {
 		return domain.CallReceipt{}, domain.ErrConflict
 	}
 	readCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
@@ -139,7 +137,7 @@ func (b *Boundary) executeMediaReference(ctx context.Context, in domain.CallInpu
 		return domain.CallReceipt{}, err
 	}
 	defer func() { _ = file.Close() }()
-	result, err := b.inspectReferenceFile(readCtx, fact, file)
+	result, err := b.inspectReferenceFile(readCtx, fact, file, targets, requested.InspectAudio, segment)
 	if err != nil {
 		return domain.CallReceipt{}, err
 	}
@@ -157,6 +155,31 @@ func (b *Boundary) executeMediaReference(ctx context.Context, in domain.CallInpu
 		}
 		return domain.CallResult{Status: "completed", Result: raw}, nil
 	})
+}
+
+func verifyMediaReplay(tx *gorm.DB, scope domain.Scope, receipt domain.CallReceipt) error {
+	var prior struct {
+		AssetID   uuid.UUID `json:"asset_id"`
+		Revision  int64     `json:"revision"`
+		SHA256    string    `json:"sha256"`
+		MediaKind string    `json:"media_kind"`
+	}
+	if json.Unmarshal(receipt.Result, &prior) != nil || prior.AssetID == uuid.Nil || prior.Revision < 1 {
+		return domain.ErrConflict
+	}
+	load := referenceFact
+	if receipt.Name == "media_image_inspect" {
+		load = imageFact
+		prior.MediaKind = string(mediadomain.KindImage)
+	}
+	fact, err := load(tx.Statement.Context, tx, scope, prior.AssetID)
+	if err != nil {
+		return err
+	}
+	if fact.ID != prior.AssetID || fact.Revision != prior.Revision || *fact.SHA256 != prior.SHA256 || string(fact.Kind) != prior.MediaKind {
+		return domain.ErrConflict
+	}
+	return nil
 }
 
 type referenceReader struct {
@@ -225,7 +248,7 @@ func readReferenceOriginal(ctx context.Context, body io.ReadCloser, fact mediado
 	return out, nil
 }
 
-func (b *Boundary) inspectReferenceFile(ctx context.Context, fact mediadomain.MediaAsset, file *media.Downloaded) (inspectedReference, error) {
+func (b *Boundary) inspectReferenceFile(ctx context.Context, fact mediadomain.MediaAsset, file *media.Downloaded, targets []int64, audio bool, segment *app.VideoSegment) (inspectedReference, error) {
 	result := inspectedReference{AssetID: fact.ID, Revision: fact.Revision, SHA256: *fact.SHA256, MediaKind: string(fact.Kind), Content: []referenceContent{}}
 	if fact.Kind == mediadomain.KindDocument {
 		if b.documentExtractor == nil {
@@ -247,16 +270,37 @@ func (b *Boundary) inspectReferenceFile(ctx context.Context, fact mediadomain.Me
 		result.Content = append(result.Content, referenceContent{Type: "text", Text: text})
 		return result, nil
 	}
-	frames, err := mediaflow.InspectReferenceVisuals(ctx, file)
+	var frames []mediaflow.ReferenceFrame
+	var err error
+	if segment != nil {
+		frames, err = mediaflow.InspectReferenceSegment(ctx, file, segment.StartMS, segment.EndMS)
+	} else {
+		frames, err = mediaflow.InspectReferenceAt(ctx, file, targets)
+	}
 	if err != nil {
 		return result, err
 	}
 	if fact.Kind == mediadomain.KindImage && len(frames) != 1 || fact.Kind == mediadomain.KindVideo && len(frames) != 3 {
 		return result, domain.ErrConflict
 	}
+	coverage := "These are sampled visual frames only; the full clip and audio have not been inspected."
+	if audio {
+		levels, readErr := mediaflow.InspectReferenceAudio(ctx, file)
+		if readErr != nil {
+			return result, readErr
+		}
+		result.Audio = &levels
+		encoded, marshalErr := json.Marshal(levels)
+		if marshalErr != nil {
+			return result, marshalErr
+		}
+		result.Content = append(result.Content, referenceContent{Type: "text", Text: fmt.Sprintf("Video %s revision %d. Audio level evidence %s. 首轨检测只覆盖实际量测时段，absent 为无音轨，unavailable 为无法量测。quiet 为连续低电平，须结合原片复核。无法据此判断台词、环境音含义或静音是否异常。", fact.ID, fact.Revision, encoded)})
+		coverage = "Only sampled frames and the reported level evidence are available. Continuous action and speech have not been reviewed."
+	}
 	for _, frame := range frames {
 		if fact.Kind == mediadomain.KindVideo {
-			result.Content = append(result.Content, referenceContent{Type: "text", Text: fmt.Sprintf("Reference video %s revision %d: requested sampling time %d ms. These are sampled visual frames only; the full clip and audio have not been inspected.", fact.ID, fact.Revision, frame.TimestampMS)})
+			result.FrameTimes = append(result.FrameTimes, frame.TimestampMS)
+			result.Content = append(result.Content, referenceContent{Type: "text", Text: fmt.Sprintf("Reference video %s revision %d: requested sampling time %d ms. %s", fact.ID, fact.Revision, frame.TimestampMS, coverage)})
 		}
 		result.Content = append(result.Content, referenceContent{Type: "image", Data: base64.StdEncoding.EncodeToString(frame.Data), MIMEType: "image/jpeg"})
 	}

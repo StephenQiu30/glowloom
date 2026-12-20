@@ -98,6 +98,9 @@ func checkImageSelection(t *testing.T, multiOutput bool) {
 	var sessionID uuid.UUID
 	require.NoError(t, db.Raw("SELECT session_id FROM agent_business.run_authorization WHERE root_run_id=?", g.RootRunID).Row().Scan(&sessionID))
 	current := followupGrant(t, b, g.Scope, sessionID)
+	status, only, msg := businessToolRequest(t, router, current, "operation_result_reference", "only-image", map[string]any{"position": 1, "require_unique": true})
+	require.Equal(t, http.StatusOK, status, msg)
+	require.JSONEq(t, `{"state":"ambiguous"}`, string(only.Result), "a single completed output out of two is not a single choice")
 	status, first, msg := businessToolRequest(t, router, current, "operation_result_reference", "first", map[string]any{"position": 1})
 	require.Equal(t, http.StatusOK, status, msg)
 	if multiOutput {

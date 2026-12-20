@@ -26,7 +26,9 @@ import * as bible from "./bible";
 import * as projectKnowledge from "./projectKnowledge";
 import * as projectMemory from "./projectMemory";
 import * as settings from "./settings";
+import * as productBrief from "./productBrief";
 import * as promptEditor from "./promptEditor";
+import * as scriptOccurrence from "./scriptOccurrence";
 import * as voiceLibrary from "./voiceLibrary";
 import * as styles from "./styles";
 import * as subjects from "./subjects";
@@ -57,7 +59,9 @@ export default {
   projectKnowledge,
   projectMemory,
   settings,
+  productBrief,
   promptEditor,
+  scriptOccurrence,
   voiceLibrary,
   styles,
   subjects,

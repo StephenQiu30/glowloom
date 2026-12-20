@@ -128,6 +128,41 @@ it('stops repeated identical observations before exhausting turns', async () => 
   ).rejects.toThrow(/no_progress/);
   expect(read.mock.calls.length).toBeLessThan(opts.maxSteps);
 });
+it('does not resubmit a rejected read, but allows one with corrected arguments', async () => {
+  for (const fix of [false, true]) {
+    let turn = 0;
+    const worker = await producer(async () => {
+      turn++;
+      if (turn > 2) return done;
+      return {
+        ...done,
+        finishReason: 'tool-calls',
+        toolCalls: [
+          {
+            ...call,
+            toolCallId: randomUUID(),
+            input: {key: fix && turn === 2 ? 'b' : 'a'},
+          },
+        ],
+      };
+    });
+    const read = jest
+      .fn<() => Promise<unknown>>()
+      .mockResolvedValueOnce({
+        isError: true,
+        content: [{type: 'text', text: 'wrong key'}],
+      })
+      .mockResolvedValue({value: 'b'});
+    const result = worker.generate('请核对依据', {
+      ...opts,
+      toolsets: fixture('read', read),
+    });
+    if (fix) await expect(result).resolves.toMatchObject({text: 'ok'});
+    else await expect(result).rejects.toThrow(/no_progress/);
+    expect(read).toHaveBeenCalledTimes(fix ? 2 : 1);
+  }
+});
+
 it('records MCP error results as failed', async () => {
   const onTelemetry = jest.fn();
   const tools = new ToolOrchestratorService().superviseToolset(

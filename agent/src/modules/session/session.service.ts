@@ -1,4 +1,5 @@
-import {publicIntent} from '../agent/root-agent.service.js';
+import {InputIssue} from '../context/input-observation.helper.js';
+import {ReviewAgentClient} from '../delegation/review-agent.client.js';
 import {
   RunRuntimeFactory,
   runIdentity,
@@ -8,6 +9,11 @@ import {
 import {createContextServices} from '../context/run-context.service.js';
 import {UserPreferencesService} from '../context/user-preferences.service.js';
 import {pinRunTools} from '../mcp/run-tools.service.js';
+import {
+  type InteractionScope,
+  type InteractionResponse,
+  type InteractionResume,
+} from '../hitl/interaction.helper.js';
 import {SessionRecoveryService} from './session-recovery.service.js';
 import type {StepDispatch} from '../orchestration/temporal/temporal.contracts.js';
 import {planProgress} from './plan-progress.helper.js';
@@ -15,6 +21,10 @@ import type {ContextAssemblerService} from '../context/context-assembler.service
 import type {ContextMemoryRepository} from '../context/context-memory.repository.js';
 import {DeliveryRegistryService} from '../delivery/delivery-registry.service.js';
 import {McpSessionManagerService} from '../mcp/mcp-session.service.js';
+import {
+  compileCreationFlow,
+  readCreationFlow,
+} from '../orchestration/pipelines/creation-flow.helper.js';
 import {canvasWorkflowSchema} from '../orchestration/pipelines/canvas-delivery.workflow.js';
 import {
   type GatewayTextGenerator,
@@ -31,7 +41,6 @@ import type {SessionSummarizerService} from '../context/session-summarizer.servi
 import {randomUUID} from 'node:crypto';
 import {
   checkDomainSelection,
-  studioContext,
   DomainError,
   validateDomainValue,
   type DomainSnapshot,
@@ -46,7 +55,10 @@ import {
   type DeclinedAction,
   type TemporalRunGateway,
 } from '../orchestration/temporal/session-workflow.contracts.js';
-import {AgentError} from '../../common/errors/agent.errors.js';
+import {
+  AgentError,
+  WaitingForCreator,
+} from '../../common/errors/agent.errors.js';
 import {
   deliverReply,
   deliverEpisode,
@@ -131,6 +143,9 @@ export class SessionService implements AgentApplication {
       isActive: runId => this.activeControllers.has(runId),
       retryPending: signal => this.approvals.retryPending(signal),
       publish: events => this.publishEvents(events),
+      resumeInteraction: (id, input, resume) => {
+        void this.executeRun(id, input, undefined, resume.plan, resume);
+      },
       resume: options.startSessionPlan
         ? (runId, input, plan) => {
             void this.executeRun(runId, input, undefined, plan);
@@ -205,6 +220,10 @@ export class SessionService implements AgentApplication {
       scope: e.scope,
       delivery_kind: e.deliveryKind,
       delivery_kinds: e.deliveryKinds,
+      ...(e.requiredInput ? {required_input: e.requiredInput} : {}),
+      ...(e.deliveryCount ? {delivery_count: e.deliveryCount} : {}),
+      ...(e.deliveryShape ? {delivery_shape: e.deliveryShape} : {}),
+      flow_eligible: e.flowEligible,
       entries: e.entries,
       reasoning_effort: e.reasoningEffort,
       source_kind: e.sourceKind,
@@ -266,12 +285,10 @@ export class SessionService implements AgentApplication {
         'invalid_request',
         parsedWorkflow.error.issues.map(issue => issue.message).join(', '),
       );
-    const studio = studioContext
-      .optional()
-      .safeParse(input.manifest.studio_context);
-    if (!studio.success)
-      throw new AgentError('invalid_request', '无效的工作室上下文。');
     const graph = parsedWorkflow.data;
+    const flow = readCreationFlow(input.manifest);
+    if (flow && !this.options.startSessionPlan)
+      throw new AgentError('internal_error', '持久流程调度尚未就绪。', 503);
     if (
       input.manifest.builtin_skills !== undefined &&
       (graph || input.manifest.skill_names !== undefined)
@@ -289,8 +306,8 @@ export class SessionService implements AgentApplication {
             projectId: input.identity.projectId,
             goal: input.goal,
             manifest: input.manifest,
-            ...(graph
-              ? {workflowSkills: graph.nodes.map(node => node.skill)}
+            ...(graph || flow
+              ? {workflowSkills: (graph ?? flow)!.nodes.map(node => node.skill)}
               : {}),
             loadPrivate: () =>
               loadPrivateSkills(
@@ -302,6 +319,11 @@ export class SessionService implements AgentApplication {
                 input.manifest.skills,
               ),
           });
+          if (flow)
+            compileCreationFlow(flow, skills, runId, {
+              plainText: input.input?.plain_text,
+              preferences: input.manifest.media_preferences,
+            });
           if (domain) {
             const mcpBindings = await pinRunTools(
               domain,
@@ -314,7 +336,6 @@ export class SessionService implements AgentApplication {
               skills,
               domain: {
                 ...domain,
-                ...(studio.data ? {studioContext: studio.data} : {}),
                 ...(mcpBindings ? {mcpBindings} : {}),
               },
               prompts: await this.options.agentTeam.snapshotPrompts(),
@@ -390,8 +411,16 @@ export class SessionService implements AgentApplication {
   upsertUserPreference(identity: Identity, input: UpsertUserPreferenceInput) {
     return this.preferences.upsertUserPreference(identity, input);
   }
-  deleteUserPreference(identity: Identity, preferenceId: string) {
-    return this.preferences.deleteUserPreference(identity, preferenceId);
+  deleteUserPreference(
+    identity: Identity,
+    preferenceId: string,
+    expectedUpdatedAt?: string,
+  ) {
+    return this.preferences.deleteUserPreference(
+      identity,
+      preferenceId,
+      expectedUpdatedAt,
+    );
   }
   async purgeActorMemory(input: {
     actorId: string;
@@ -513,6 +542,27 @@ export class SessionService implements AgentApplication {
   private async publishEvents(events: RunEvent[]): Promise<void> {
     for (const event of events) {
       try {
+        this.options.prompts?.recordOutcome?.(event.runId, event.event);
+      } catch {
+        /* optional telemetry cannot block live delivery */
+      }
+      if (
+        this.options.reviewRegistryFile &&
+        (event.event === 'run.cancelled' || event.event === 'run.failed')
+      ) {
+        const reviewer = new ReviewAgentClient(this.options.reviewRegistryFile);
+        await this.options.store.checkpoints
+          .closePausedReviews(event.runId, (pid, task) =>
+            reviewer.closeTask(pid, task),
+          )
+          .catch(() =>
+            this.options.logger.warn(
+              {runId: event.runId},
+              'Remote review cancellation is not confirmed',
+            ),
+          );
+      }
+      try {
         await this.options.eventBus.publish(event);
       } catch (err) {
         this.options.logger.warn(
@@ -551,11 +601,25 @@ export class SessionService implements AgentApplication {
     );
   }
 
+  async runInteraction(
+    scope: InteractionScope,
+    response?: InteractionResponse,
+  ) {
+    if (!response) return this.options.store.interactions.read(scope);
+    const result = await this.options.store.interactions.respond(
+      scope,
+      response,
+    );
+    await this.publishEvents(result.events);
+    return result.view;
+  }
+
   private async executeRun(
     runId: string,
     input: StartRunInput,
     domain?: DomainSnapshot,
     resumedPlan?: TaskPlanSnapshot,
+    interaction?: InteractionResume,
   ): Promise<void> {
     let runtime: RunRuntime | undefined;
     let phase = 'prepare';
@@ -584,6 +648,7 @@ export class SessionService implements AgentApplication {
         input,
         domain,
         resumedPlan,
+        interaction,
         controller,
         memory: this.contextMemory,
         preferences: this.preferences,
@@ -667,12 +732,6 @@ export class SessionService implements AgentApplication {
           shotChange,
           loadCanvasId: () => this.options.store.runtime.canvasIdForRun(runId),
         });
-      runTracer?.recordScore?.('fabricated_citations', fabricatedCitationCount);
-      runTracer?.recordScore?.('evidence_hit_count', evidence.sources.length);
-      if (lastTaskPlan) {
-        runTracer?.recordScore?.('replan_count', lastTaskPlan.replanCount);
-        runTracer?.recordScore?.('critic_adjusted', lastCriticAdjusted ? 1 : 0);
-      }
       phase = 'persist';
       const completedEvents = await this.options.store.transitionRun(
         runId,
@@ -686,9 +745,11 @@ export class SessionService implements AgentApplication {
           ...(persistedCanvasScene ? {canvas_scene: persistedCanvasScene} : {}),
           ...(memoryUpdates.length > 0 ? {memory_updates: memoryUpdates} : {}),
 
-          ...(lastIntentClassification
-            ? {intent: publicIntent(lastIntentClassification)}
+          ...(runtime.observation &&
+          Object.values(runtime.observation).some(Boolean)
+            ? {input_observation: runtime.observation}
             : {}),
+          ...(lastIntentClassification ? {intent: root.intentSummary} : {}),
           ...(lastTaskPlan ? {task_plan: planProgress(lastTaskPlan)} : {}),
           ...details,
         },
@@ -701,6 +762,12 @@ export class SessionService implements AgentApplication {
         },
       );
       if (!completedEvents.length) return;
+      runTracer?.recordScore?.('fabricated_citations', fabricatedCitationCount);
+      runTracer?.recordScore?.('evidence_hit_count', evidence.sources.length);
+      if (lastTaskPlan) {
+        runTracer?.recordScore?.('replan_count', lastTaskPlan.replanCount);
+        runTracer?.recordScore?.('critic_adjusted', lastCriticAdjusted ? 1 : 0);
+      }
       await this.publishEvents(completedEvents);
       runTracer?.finish({
         status: 'completed',
@@ -723,12 +790,9 @@ export class SessionService implements AgentApplication {
           : {}),
       });
 
-      void context.persistPostRunMemory(
-        input.goal,
-        assistantText,
-        evidence.sources,
-      );
+      void context.persistPostRunMemory();
     } catch (cause: unknown) {
+      if (cause instanceof WaitingForCreator) return;
       const agent = runtime?.root;
       const failedDomainTool = runtime?.tools.failure;
       const lastTaskPlan = agent?.plan;
@@ -797,6 +861,9 @@ export class SessionService implements AgentApplication {
             code,
             ...(lastTaskPlan ? {task_plan: planProgress(lastTaskPlan)} : {}),
             ...(error instanceof DomainError ? {reason: error.message} : {}),
+            ...(error instanceof InputIssue
+              ? {input_issue: {kind: error.kind, problem: error.problem}}
+              : {}),
             ...(error instanceof CanvasNodeExecutionError
               ? {node_id: error.nodeId}
               : {}),

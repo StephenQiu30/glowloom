@@ -86,6 +86,7 @@ export async function startAgentHybridServer(options: {
   service: AgentApplication;
   serviceToken: string;
   httpHost: string;
+  prompts?: PromptRegistry;
   httpPort: number;
   grpcAddr: string;
   skills?: SkillModuleOptions;
@@ -98,6 +99,7 @@ export async function startAgentHybridServer(options: {
   const healthState: HealthDrainState = {draining: false};
   const app = await NestFactory.create<NestFastifyApplication>(
     AppModule.register({
+      ...(options.prompts ? {prompts: options.prompts} : {}),
       service: options.service,
       serviceToken: options.serviceToken,
       healthState,
@@ -400,6 +402,7 @@ export async function bootstrapAgentProcess(
         : undefined;
 
     hybridServer = await startAgentHybridServer({
+      prompts,
       service,
       serviceToken: config.serviceToken,
       ...(businessGrpc

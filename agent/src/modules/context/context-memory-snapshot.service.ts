@@ -1,3 +1,4 @@
+import {memorySourceRevision} from './summary-source.helper.js';
 import type {Logger} from 'pino';
 import type {CrossSessionMemorySlice} from './context-assembler.service.js';
 import {
@@ -84,6 +85,10 @@ export class ContextMemorySnapshotService {
           .catch(() => []);
       }
 
+      const source = {
+        ...identity,
+        sourceRevision: memorySourceRevision(projectMemorySnapshot),
+      };
       const [rawPreferences, rawSummaries, crossSessionRaw] = await Promise.all(
         [
           this.contextMemory.listActivePreferences({
@@ -91,13 +96,15 @@ export class ContextMemorySnapshotService {
             orgId: identity.orgId,
             projectId: identity.projectId,
           }),
-          this.contextMemory.listActiveSummaries(sessionId, 8),
+          shouldInvalidate
+            ? Promise.resolve([])
+            : this.contextMemory.listActiveSummaries(sessionId, 8, source),
+          !shouldInvalidate &&
           typeof this.contextMemory.listProjectCrossSessionSummaries ===
-          'function'
+            'function'
             ? this.contextMemory
                 .listProjectCrossSessionSummaries({
-                  actorId: identity.actorId,
-                  projectId: identity.projectId,
+                  ...source,
                   excludeSessionId: sessionId,
                   limit: 24,
                 })

@@ -24,6 +24,10 @@ export interface BuiltinSkill {
   scope?: string;
   delivery_kind?: string;
   delivery_kinds?: string[];
+  delivery_count?: number;
+  required_input?: string;
+  delivery_shape?: string;
+  flow_eligible?: boolean;
   entries?: string[];
   role?: string;
   reasoning_effort?: string;

@@ -34,8 +34,8 @@ interface ConversationContextValue {
   changed: () => void;
   readDraft: (key: string) => PromptDraft | undefined;
   saveDraft: (key: string, draft: PromptDraft) => void;
-  readSettings: (projectID: string) => ConversationSettings | undefined;
-  saveSettings: (projectID: string, settings: ConversationSettings) => void;
+  readSettings: (key: string) => ConversationSettings | undefined;
+  saveSettings: (key: string, settings: ConversationSettings) => void;
 }
 const Context = createContext<ConversationContextValue | null>(null);
 function guestText(draft: PromptDraft) {

@@ -309,7 +309,15 @@ func newBusinessRouter(logger *zap.Logger, ready ReadyCheck, tp trace.TracerProv
 	mediahttp.NewLibraryHandler(library, resolveLegacyMediaActor).Register(protected)
 	libraryQuery := mediaapp.NewRoutedLibraryMediaQuery(library, subjectObjects.Routed, subjectObjects.Routed, cfg.ObjectStorage.Access.PreviewTTL)
 	mediahttp.NewLibraryMediaHandler(libraryQuery, resolveLegacyMediaActor).Register(protected)
-	scripts := scriptwire.ProvideServicesWithObjects(database, subjectObjects.Registry())
+	scripts := scriptwire.ProvideReviewedServices(database, subjectObjects.Registry(), agentwire.EpisodeImpact)
+	scripthttp.RegisterSceneInventory(protected, scripts.Inventory, resolveLegacyScriptActor)
+	scripthttp.RegisterOccurrences(protected, scripts.Occurrences, resolveLegacyScriptActor)
+	scripthttp.RegisterQuality(protected, scripts.Quality, func(c *gin.Context) (scriptapp.Actor, error) {
+		if identityhttp.Principal(c).PlatformRole != "platform_admin" {
+			return scriptapp.Actor{}, scriptapp.ErrForbidden
+		}
+		return resolveLegacyScriptActor(c)
+	})
 	scripthttp.NewSourceHandler(scripts.Sources, resolveLegacyScriptActor).Register(protected)
 	scripthttp.NewSourceRecoveryHandler(scripts.Recovery, resolveLegacyScriptActor).Register(protected)
 	scripthttp.NewReviewHandler(scripts.Episodes, scripts.History, resolveLegacyScriptActor).Register(protected)
@@ -351,7 +359,8 @@ func newBusinessRouter(logger *zap.Logger, ready ReadyCheck, tp trace.TracerProv
 			}
 			return fixture.Role(tx, cfg)
 		})
-	biblehttp.NewHandler(bibleapp.NewService(bibleStore, time.Now), resolveLegacyBibleActor).WithNotification(notifyCanvas).Register(protected)
+	definitions := bibleapp.NewService(bibleStore, time.Now)
+	biblehttp.NewHandler(definitions, resolveLegacyBibleActor).WithNotification(notifyCanvas).Register(protected)
 	mediahttp.NewAssetDownloadHandler(mediawire.ProvideAssetDownloads(database, subjectObjects.Routed), resolveLegacyMediaActor).Register(protected)
 	voiceJobs := aigateway.NewVoiceJobs(gatewayRuntime)
 	subjectStore := subjectwire.NewStore(database, subjectObjects, voiceJobs.CapabilityInTransaction)
@@ -370,7 +379,7 @@ func newBusinessRouter(logger *zap.Logger, ready ReadyCheck, tp trace.TracerProv
 		context.AfterFunc(socketLifetime, func() { _ = localRuntime.Close() })
 		agentCanvasRuntime = localRuntime
 	}
-	agentOptions := AgentBoundaryOptions{Gateway: gatewayRuntime, DocumentExtractor: documentExtractor, Origin: cfg.AgentOrigin, ServiceToken: cfg.AgentServiceToken, BusinessToken: cfg.AgentBusinessToken, BusinessGRPCAddr: cfg.AgentBusinessGRPCAddr, MediaObjects: subjectObjects.Routed, SourceObjects: scriptobjects.NewRoutedStorage(registry, pgmedia.NewStorageRoutes(database)), CanvasRuntime: agentCanvasRuntime, CanvasNotify: notifyCanvas, CreditOperationSagaEnabled: cfg.CreditOperationSagaEnabled}
+	agentOptions := AgentBoundaryOptions{Definitions: definitions, Gateway: gatewayRuntime, DocumentExtractor: documentExtractor, Origin: cfg.AgentOrigin, ServiceToken: cfg.AgentServiceToken, BusinessToken: cfg.AgentBusinessToken, BusinessGRPCAddr: cfg.AgentBusinessGRPCAddr, MediaObjects: subjectObjects.Routed, SourceObjects: scriptobjects.NewRoutedStorage(registry, pgmedia.NewStorageRoutes(database)), CanvasRuntime: agentCanvasRuntime, CanvasNotify: notifyCanvas, CreditOperationSagaEnabled: cfg.CreditOperationSagaEnabled}
 	if gatewayRuntime.Provider != nil {
 		agentOptions.Model = gatewayRuntime.AgentModel
 		agentOptions.ModelRecover = gatewayRuntime.AgentRecover

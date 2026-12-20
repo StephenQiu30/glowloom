@@ -1,6 +1,7 @@
 import {reasoningEffortSchema as skillReasoningEffortSchema} from '../reasoning/reasoning.types.js';
 import {z} from 'zod';
 import {
+  requiredSkillInput,
   skillRoleSchema,
   skillDeliveryKindSchema,
   pinnedSkillSchema,
@@ -34,6 +35,7 @@ export const skillSourceKindSchema = z.enum([
 export type SkillSourceKind = z.infer<typeof skillSourceKindSchema>;
 
 export const skillRuntimeMetadataSchema = z.object({
+  requiredInput: requiredSkillInput.optional(),
   version: z.string().default('1.0.0'),
   title: z.string().trim().min(1).max(128).optional(),
   source: z.string().optional(),
@@ -42,8 +44,13 @@ export const skillRuntimeMetadataSchema = z.object({
   deliveryKind: skillDeliveryKindSchema.default('text'),
   deliveryKinds: z.array(z.string().trim().min(1)).default([]),
   deliveryCount: z.number().int().min(1).max(100).optional(),
+  deliveryShape: z.literal('shot-list').optional(),
   deliveryMinEpisodes: z.number().int().min(1).max(8).optional(),
   role: skillRoleSchema.optional(),
+  contextRead: z
+    .string()
+    .regex(/^[a-z][a-z0-9_]{0,63}$/)
+    .optional(),
   tools: z.array(z.string().trim().min(1)).default([]),
   optionalTools: z.array(z.string().trim().min(1)).default([]),
   mcpServers: z.array(z.string().trim().min(1)).default([]),
@@ -68,6 +75,10 @@ export interface SkillCatalogProjection {
   scope: SkillScope;
   deliveryKind: SkillDeliveryKind;
   deliveryKinds: string[];
+  requiredInput?: z.infer<typeof requiredSkillInput>;
+  deliveryCount?: number;
+  deliveryShape?: 'shot-list';
+  flowEligible: boolean;
   entries: string[];
   role?: SkillRole;
   reasoningEffort: SkillReasoningEffort;

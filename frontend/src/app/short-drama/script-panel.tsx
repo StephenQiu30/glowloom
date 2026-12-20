@@ -45,6 +45,13 @@ import { isProjectID } from "@/components/projects/project";
 import { ContentState } from "@/components/layout/content-state";
 import { Item } from "@/components/ui/item";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { SceneOccurrences } from "@/components/conversations/scene-occurrences";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -165,6 +172,7 @@ export function ScriptPanel({
   const [chosenSource, setSelected] = useState(initialExcerpt?.lineage_id);
   const [showImport, setShowImport] = useState(false);
   const [showOriginal, setShowOriginal] = useState(false);
+  const [reviewOpen, setReviewOpen] = useState(false);
   const [edit, setEdit] = useState<{
     source: API.SourceDetail;
     version: string;
@@ -424,7 +432,7 @@ export function ScriptPanel({
   const canToggleImport = writable && !initialInput && !generatedText;
   const scriptActions = active &&
     headVersion &&
-    (canToggleImport || episodeReader) && (
+    (canToggleImport || episodeReader || headVersion) && (
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button
@@ -448,6 +456,11 @@ export function ScriptPanel({
           }}
         >
           <DropdownMenuGroup>
+            {headVersion && (
+              <DropdownMenuItem onSelect={() => setReviewOpen(true)}>
+                出场核对
+              </DropdownMenuItem>
+            )}
             {canToggleImport && (
               <DropdownMenuItem
                 onSelect={() => {
@@ -476,6 +489,26 @@ export function ScriptPanel({
       data-has-script={!!headVersion || undefined}
     >
       {actionsTarget && createPortal(scriptActions, actionsTarget)}
+      {reviewOpen && (
+        <Dialog open onOpenChange={setReviewOpen}>
+          <DialogContent
+            className="max-h-[85dvh] overflow-y-auto sm:max-w-xl"
+            aria-describedby={undefined}
+          >
+            <DialogHeader>
+              <DialogTitle>出场核对</DialogTitle>
+            </DialogHeader>
+            <SceneOccurrences
+              key={owner + projectID}
+              pid={projectID}
+              writable={writable}
+              onUpdated={() => {
+                void onChange();
+              }}
+            />
+          </DialogContent>
+        </Dialog>
+      )}
       {writable && (
         <form
           hidden={

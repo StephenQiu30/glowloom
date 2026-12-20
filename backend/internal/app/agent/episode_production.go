@@ -45,6 +45,7 @@ func savedEpisode(ctx context.Context, db *gorm.DB, id uuid.UUID, h scriptpg.Epi
 	}
 	out.Revision = record.Revision
 	if !sameStructure(record.StructureID, h.StructureID) {
+		out.NeedsReview = true
 		return out, nil
 	}
 	out.Continuity = record.Continuity

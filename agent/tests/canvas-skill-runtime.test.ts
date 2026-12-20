@@ -502,6 +502,60 @@ afterAll(async () => {
         manifest: {model_key: 'test-model'},
       });
       const id = String(accepted.root_run_id);
+      if (!calls) {
+        const scope = {
+          ...identity,
+          orgId: identity.actorId,
+          scopeId: identity.projectId,
+          sessionId: session.id,
+          runId: id,
+        };
+        await retryAssertion(
+          async () =>
+            expect((await service.runInteraction(scope)).kind).toBe(
+              'clarification',
+            ),
+          {timeout: 3000},
+        );
+        const open = await service.runInteraction(scope);
+        expect(open.allowed_actions).toEqual(['provide_input', 'cancel']);
+        expect(requests).toHaveLength(0);
+        expect(assemble).not.toHaveBeenCalled();
+        const decision = {
+          interactionId: open.id,
+          decisionId: randomUUID(),
+          action: 'provide_input' as const,
+          answer: '请把月光照进书房改成第一人称',
+          omitStepIds: [],
+        };
+        const next = replaceSession();
+        const receipts = await Promise.all([
+          next.runInteraction(scope, decision),
+          service.runInteraction(scope, decision),
+        ]);
+        expect(receipts[0]).toEqual(receipts[1]);
+        await expect(
+          next.runInteraction(scope, {...decision, answer: '改写别的内容'}),
+        ).rejects.toMatchObject({code: 'conflict'});
+        await expect(
+          next.runInteraction({...scope, actorId: randomUUID()}),
+        ).rejects.toMatchObject({code: 'not_found'});
+        next.startRecovery();
+        try {
+          await retryAssertion(
+            async () =>
+              expect((await service.getRun(identity, id)).state.status).toBe(
+                'completed',
+              ),
+            {timeout: 5500},
+          );
+        } finally {
+          await next.stopRecovery();
+        }
+        expect(JSON.stringify(requests[0]?.messages)).toContain(
+          decision.answer,
+        );
+      }
       await retryAssertion(
         async () =>
           expect((await service.getRun(identity, id)).state.status).toBe(
@@ -509,8 +563,8 @@ afterAll(async () => {
           ),
         {timeout: 6000},
       );
-      expect(requests).toHaveLength(calls);
-      expect(assemble).toHaveBeenCalledTimes(calls);
+      expect(requests).toHaveLength(calls || 1);
+      expect(assemble).toHaveBeenCalledTimes(calls || 1);
       const snapshot = await service.getRun(identity, id);
       expect(
         snapshot.events.filter(event =>
@@ -518,7 +572,7 @@ afterAll(async () => {
         ),
       ).toEqual([]);
     },
-    10000,
+    16000,
   );
 
   (process.env.GLOWLOOM_TEST_TEMPORAL_ADDRESS ? it : it.skip)(
@@ -638,6 +692,87 @@ afterAll(async () => {
       }
     },
     30000,
+  );
+
+  (process.env.GLOWLOOM_TEST_TEMPORAL_ADDRESS ? it : it.skip)(
+    'reopens the same reviewed plan at its delivery checkpoint without authorizing a missing quote or repeating the completed step',
+    async () => {
+      const {identity, session} = await createSession();
+      await db.db.hitlPolicy.create({
+        data: {
+          id: randomUUID(),
+          scopeType: 'session',
+          scopeId: session.id,
+          mode: 'strict',
+          requirePlanReviewMinSteps: 2,
+        },
+      });
+      const accepted = await service.startRun({
+        identity,
+        sessionId: session.id,
+        requestId: randomUUID(),
+        expectedExecutionRevision: 0,
+        goal: '核对输入并确认报价',
+        manifest: {model_key: 'test-model', pipeline_id: 'requires-quote'},
+      });
+      const runId = String(accepted.root_run_id);
+      const scope = {
+        ...identity,
+        scopeId: identity.projectId,
+        orgId: identity.actorId,
+        sessionId: session.id,
+        runId,
+      };
+      for (const kind of ['plan_review', 'checkpoint_handoff']) {
+        const coordinator = replaceSession();
+        await retryAssertion(
+          async () =>
+            expect((await coordinator.runInteraction(scope)).kind).toBe(kind),
+          {timeout: 4500},
+        );
+        const waiting = await coordinator.runInteraction(scope);
+        expect(waiting.status).toBe('pending');
+        expect(waiting.allowed_actions).not.toContain('edit');
+        expect(requests).toHaveLength(kind === 'plan_review' ? 0 : 1);
+        expect(JSON.stringify(waiting)).not.toContain(firstOutput);
+        await coordinator.runInteraction(scope, {
+          interactionId: waiting.id,
+          decisionId: randomUUID(),
+          action: 'approve',
+          answer: '',
+          omitStepIds: [],
+        });
+        const restarted = replaceSession();
+        restarted.startRecovery();
+        try {
+          await retryAssertion(
+            async () => {
+              if (kind === 'plan_review')
+                expect((await restarted.runInteraction(scope)).kind).toBe(
+                  'checkpoint_handoff',
+                );
+              else
+                expect(
+                  (await restarted.getRun(identity, runId)).state.status,
+                ).toBe('failed');
+            },
+            {timeout: 10000},
+          );
+        } finally {
+          await restarted.stopRecovery();
+        }
+      }
+      const snapshot = await service.getRun(identity, runId);
+      expect(snapshot.state.error_code).toBe('plan_incomplete');
+      expect(
+        snapshot.events.filter(row => row.event_type === 'plan.created'),
+      ).toHaveLength(1);
+      expect(requests).toHaveLength(1);
+      expect(
+        await db.db.serviceControlInbox.count({where: {rootRunId: runId}}),
+      ).toBe(0);
+    },
+    35000,
   );
 
   it('replays the plan and fails a required approval without an available quote tool', async () => {

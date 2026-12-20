@@ -1,3 +1,4 @@
+import {terminalReview} from '../delegation/review-state.helper.js';
 import {
   reviewCheckpoint,
   type ReviewCheckpoint,
@@ -34,6 +35,7 @@ function sameOperation(
 ) {
   return (
     current.owner === op.owner &&
+    current.sceneDigest === op.sceneDigest &&
     current.key === op.key &&
     current.callId === op.callId &&
     current.name === op.name &&
@@ -42,6 +44,21 @@ function sameOperation(
   );
 }
 
+function sceneOperation(operations: unknown) {
+  const entries = Object.entries(asRecord(operations));
+  if (entries.length !== 1 || !entries[0]) return;
+  const [key, value] = entries[0];
+  const op = asRecord(value);
+  if (
+    op.owner === 'canvas' &&
+    op.name === 'create_scene' &&
+    op.key === key &&
+    op.contractVersion === 'v1' &&
+    typeof op.sceneDigest === 'string' &&
+    /^[0-9a-f]{64}$/.test(op.sceneDigest)
+  )
+    return value as OperationCheckpoint & {receiptId?: string};
+}
 export class PlanCheckpointRepository {
   constructor(
     private readonly db: PrismaClient,
@@ -203,6 +220,24 @@ export class PlanCheckpointRepository {
     });
   }
 
+  async scene(runId: string, plan: TaskPlanSnapshot, stepId: string) {
+    const {planId, version} = plan;
+    const [step, event] = await Promise.all([
+      this.db.planStep.findUniqueOrThrow({
+        where: {runId_planId_version_stepId: {runId, planId, version, stepId}},
+        select: {state: true, operations: true},
+      }),
+      this.db.serviceRunEvent.findFirst({
+        where: {runId, eventType: 'canvas.scene.applied'},
+        select: {seq: true},
+      }),
+    ]);
+    const op = sceneOperation(step.operations);
+    if (!op || !['completed', 'running'].includes(step.state))
+      throw new Error('canvas_scene_unconfirmed');
+    return {op, announced: !!event};
+  }
+
   async review(
     runId: string,
     owner: string,
@@ -224,11 +259,21 @@ export class PlanCheckpointRepository {
       const operations = row.operations as Prisma.JsonObject;
       const prior = reviewCheckpoint.optional().parse(operations.review);
       if (!next) return prior;
+      next = reviewCheckpoint.parse(next);
       if (
         prior &&
         (prior.digest !== next.digest ||
           prior.delegationId !== next.delegationId ||
           prior.deadline !== next.deadline ||
+          prior.registryHash !== next.registryHash ||
+          JSON.stringify(prior.sources) !== JSON.stringify(next.sources) ||
+          prior.interactionId !== next.interactionId ||
+          (prior.artifactId && prior.artifactId !== next.artifactId) ||
+          (prior.artifactDigest &&
+            prior.artifactDigest !== next.artifactDigest) ||
+          (terminalReview(prior.state) && prior.state !== next.state) ||
+          (prior.answeredId !== next.answeredId &&
+            (!next.answeredId || next.answeredId !== prior.interactionId)) ||
           (prior.taskId && prior.taskId !== next.taskId) ||
           (prior.contextId && prior.contextId !== next.contextId))
       )
@@ -242,6 +287,65 @@ export class PlanCheckpointRepository {
       });
       return next;
     });
+  }
+
+  // The private row remains the source of the task ID. Network I/O is
+  // outside the transaction. A late callback cannot replace another receipt.
+  async closePausedReviews(
+    runId: string,
+    close: (
+      projectId: string,
+      checkpoint: ReviewCheckpoint,
+    ) => Promise<ReviewCheckpoint>,
+  ) {
+    const rows = await this.db.planStep.findMany({
+      where: {
+        runId,
+        state: {in: ['ready', 'running']},
+        run: {status: {in: ['failed', 'cancelled']}},
+      },
+      select: {
+        planId: true,
+        version: true,
+        stepId: true,
+        operations: true,
+        run: {select: {session: {select: {projectId: true}}}},
+      },
+    });
+    for (const row of rows) {
+      const operations = asRecord(row.operations);
+      const current = reviewCheckpoint.optional().parse(operations.review);
+      if (
+        !current?.interactionId ||
+        !current.taskId ||
+        terminalReview(current.state)
+      )
+        continue;
+      const receipt = await close(row.run.session.projectId, current);
+      if (
+        receipt.taskId !== current.taskId ||
+        receipt.contextId !== current.contextId ||
+        !terminalReview(receipt.state)
+      )
+        throw new Error('plan_step_remote_cancel_pending');
+      await this.db.planStep.updateMany({
+        where: {
+          runId,
+          planId: row.planId,
+          version: row.version,
+          stepId: row.stepId,
+          operations: {equals: operations as Prisma.InputJsonObject},
+        },
+        data: {
+          state: 'failed',
+          operations: {
+            ...(operations as Prisma.InputJsonObject),
+            review: receipt,
+          },
+          updatedAt: new Date(),
+        },
+      });
+    }
   }
 
   // A non-DAG run has a single execution boundary. It is never a resumable plan.
@@ -365,6 +469,70 @@ export class PlanCheckpointRepository {
     });
   }
 
+  // The original plan worker has relinquished its lease. Only the approval
+  // workflow can finish this step, in the same transaction as its Run receipt.
+  async advanceApproval(
+    tx: Prisma.TransactionClient,
+    runId: string,
+    status: 'running' | 'completed' | 'failed' | 'skipped',
+    late: boolean,
+  ) {
+    const handoff = await tx.serviceRunEvent.findFirst({
+      where: {
+        runId,
+        eventType: 'plan.step.updated',
+        payload: {path: ['status'], equals: 'waiting_approval'},
+      },
+      orderBy: {seq: 'desc'},
+      select: {payload: true},
+    });
+    const {
+      plan_id: planId,
+      version,
+      step_id: stepId,
+    } = asRecord(handoff?.payload);
+    // Direct approvals can start without a plan.
+    if (
+      typeof planId !== 'string' ||
+      typeof version !== 'number' ||
+      typeof stepId !== 'string'
+    )
+      return [];
+    const key = {runId, planId, version, stepId};
+    const current = await tx.planStep.findUnique({
+      where: {runId_planId_version_stepId: key},
+      select: {definition: true},
+    });
+    if (!current) return [];
+    // A delayed, authoritative confirmation may repair an uncertain attempt
+    // but must never complete another failed step in the same plan.
+    const prior = late
+      ? ['failed']
+      : status === 'running'
+        ? ['waiting_approval']
+        : ['waiting_approval', 'running'];
+    const result = await tx.planStep.updateMany({
+      where: {...key, state: {in: prior}},
+      data: {
+        state: status,
+        outputText: status === 'completed' ? '已按确认的报价提交任务。' : null,
+        updatedAt: new Date(),
+      },
+    });
+    if (!result.count || planId === 'pi:run') return [];
+    return [
+      await this.append(tx, runId, 'plan.step.updated', {
+        root_run_id: runId,
+        plan_id: planId,
+        version,
+        ...planStepProgress({
+          ...(current.definition as unknown as TaskPlanStep),
+          status,
+        }),
+      }),
+    ];
+  }
+
   // The terminal transition holds the Run lock. Project only progress, never private outputs.
   async delivery(
     tx: Prisma.TransactionClient,
@@ -486,11 +654,28 @@ export class PlanCheckpointRepository {
         where: {runId, planId, version},
         orderBy: {ordinal: 'asc'},
       });
-      // Only a pinned, idempotent read delegation can resume mid-step.
+      const run = await tx.serviceRun.findUniqueOrThrow({
+        where: {id: runId},
+        include: {session: true},
+      });
+      let sceneStep: string | undefined;
+      // A paused remote read continues from its pinned task. A terminal Canvas
+      // write stays running until its owner receipt and original projection agree.
       for (const row of rows) {
         if (['completed', 'ready', 'pending'].includes(row.state)) continue;
         const step = row.definition as unknown as TaskPlanStep;
         const operations = row.operations as Prisma.JsonObject;
+        if (
+          row.state === 'running' &&
+          step.kind === 'tool' &&
+          step.requiresWrite &&
+          asRecord(run.manifest).creation_flow &&
+          sceneOperation(operations) &&
+          rows.every(other => other === row || other.state === 'completed')
+        ) {
+          sceneStep = row.stepId;
+          continue;
+        }
         if (
           row.state !== 'running' ||
           !step.remoteReview ||
@@ -500,10 +685,6 @@ export class PlanCheckpointRepository {
         )
           return;
       }
-      const run = await tx.serviceRun.findUniqueOrThrow({
-        where: {id: runId},
-        include: {session: true},
-      });
       const {
         actorId,
         orgId,
@@ -513,12 +694,15 @@ export class PlanCheckpointRepository {
         executionRevision,
       } = run.session;
       if (archivedAt || executionRevision !== run.acceptedRevision) return;
-      await tx.planStep.updateMany({
-        where: {runId, planId, version, state: 'running'},
-        data: {state: 'ready', updatedAt: new Date()},
-      });
+      if (!sceneStep)
+        await tx.planStep.updateMany({
+          where: {runId, planId, version, state: 'running'},
+          data: {state: 'ready', updatedAt: new Date()},
+        });
       const steps = rows.map(row => {
         const step = row.definition as unknown as TaskPlanStep;
+        if (row.stepId === sceneStep)
+          return {...step, status: 'running' as const};
         if (row.state === 'completed')
           return {
             ...step,

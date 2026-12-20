@@ -17,7 +17,9 @@ import (
 // A shot draft keeps its identity when nodes are rearranged and when proposal calls replay.
 func draftShotID(node uuid.UUID) uuid.UUID { return uuid.NewSHA1(node, []byte("canvas:shot-draft")) }
 
-var shotFieldLabels = map[string]string{"framing": "景别", "dialogue": "对白"}
+var shotFieldLabels = map[string]string{
+	"framing": "景别", "dialogue": "对白", "description": "画面描述", "image_prompt": "首帧提示词", "video_prompt": "视频提示词",
+}
 
 func shotCardText(text string) string {
 	for _, field := range []string{"framing", "dialogue"} {
@@ -215,14 +217,19 @@ func (b *Boundary) proposeShotField(ctx context.Context, tx *gorm.DB, scope doma
 			if _, err := shotFieldChange(node, p.Field, p.Before, p.After); err != nil {
 				return nil, err
 			}
-			return shotProposal{ID: id, ShotField: p, Status: "pending"}, nil
+			linked, err := b.promptTarget(ctx, tx, scope, state.CommandDocument, p)
+			if err != nil {
+				return nil, err
+			}
+			return shotProposal{ID: id, ShotField: p, Status: "pending", Linked: linked}, nil
 		}
 	}
 	return nil, domain.ErrNotFound
 }
 
 type shotProposal struct {
-	ID        uuid.UUID      `json:"id"`
-	ShotField shotFieldInput `json:"change"`
-	Status    string         `json:"status"`
+	Linked    *shotPromptTarget `json:"linked,omitempty"`
+	ID        uuid.UUID         `json:"id"`
+	ShotField shotFieldInput    `json:"change"`
+	Status    string            `json:"status"`
 }

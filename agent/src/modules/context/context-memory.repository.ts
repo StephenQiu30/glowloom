@@ -1,6 +1,12 @@
 import {Injectable} from '@nestjs/common';
 import {randomUUID} from 'node:crypto';
-import type {Prisma, PrismaClient} from '../../generated/prisma/client.js';
+import {isDeepStrictEqual} from 'node:util';
+import {
+  memorySourceRevision,
+  type MemorySource,
+} from './summary-source.helper.js';
+import {normalizeMemoryText} from './context-memory-hygiene.helper.js';
+import {Prisma, type PrismaClient} from '../../generated/prisma/client.js';
 import {AgentError} from '../../common/errors/agent.errors.js';
 import type {ContextManifest} from './context-assembler.service.js';
 import type {ReasoningEffort} from '../reasoning/reasoning.types.js';
@@ -9,18 +15,6 @@ export const MAX_ACTOR_PREFERENCES = 50;
 export const MAX_PROJECT_PREFERENCES = 30;
 export const MAX_PREF_KEY_LENGTH = 64;
 export const MAX_PREF_VALUE_LENGTH = 500;
-
-export interface StructuredSummaryJson {
-  schemaVersion: 1;
-  text: string;
-  goals?: string[];
-  decisions?: string[];
-  openQuestions?: string[];
-  canvasRefs?: string[];
-  evidenceCitations?: string[];
-  shortSessionSnapshot?: boolean;
-  rolledUp?: boolean;
-}
 
 export interface ActiveSummaryRecord {
   id: string;
@@ -46,7 +40,10 @@ export interface UserPreferenceRecord {
   updatedAt: Date;
 }
 
-function parseSummaryJson(json: unknown): {
+function parseSummaryJson(
+  json: unknown,
+  decisionsOnly = false,
+): {
   summaryText: string;
   hasDecisions: boolean;
   shortSessionSnapshot: boolean;
@@ -82,7 +79,9 @@ function parseSummaryJson(json: unknown): {
     : [];
   const shortSessionSnapshot = record.shortSessionSnapshot === true;
   return {
-    summaryText: summaryText.trim(),
+    summaryText: decisionsOnly
+      ? decisions.join('\n').slice(0, 800)
+      : summaryText.trim(),
     hasDecisions: decisions.length > 0,
     shortSessionSnapshot,
   };
@@ -119,6 +118,8 @@ export class ContextMemoryRepository {
   constructor(private readonly db: PrismaClient) {}
 
   async saveContextSummary(input: {
+    source?: MemorySource;
+    supersedes?: readonly string[];
     sessionId: string;
     actorId: string;
     projectId: string;
@@ -130,35 +131,134 @@ export class ContextMemoryRepository {
     modelKey: string;
     promptDigest: string;
   }): Promise<string> {
-    const id = randomUUID();
-    await this.db.contextSummary.createMany({
-      data: [
-        {
-          id,
-          sessionId: input.sessionId,
-          actorId: input.actorId,
-          projectId: input.projectId,
-          fromSeq: BigInt(input.fromSeq),
-          throughSeq: BigInt(input.throughSeq),
-          inputDigest: input.inputDigest,
-          summaryJson: input.summaryJson as Prisma.InputJsonValue,
+    const {actorId, sessionId, projectId, inputDigest} = input;
+    const fromSeq = BigInt(input.fromSeq),
+      throughSeq = BigInt(input.throughSeq);
+    const supersedes = [...new Set(input.supersedes ?? [])];
+    const source = input.source;
+    if (
+      source &&
+      (source.actorId !== actorId || source.projectId !== projectId)
+    )
+      throw new AgentError('unauthorized', '会话范围不匹配', 403);
+    const summaryJson = {
+      ...input.summaryJson,
+      sourceRevision: source?.sourceRevision ?? memorySourceRevision(),
+    };
+    const conflict = () =>
+      new AgentError('conflict', '摘要区间或来源已变化', 409);
+    return this.db.$transaction(async tx => {
+      const locked = await tx.$queryRaw<Array<{id: string}>>(Prisma.sql`
+       SELECT id FROM agent.service_sessions WHERE id=${sessionId}::uuid AND actor_id=${actorId}::uuid AND project_id=${projectId}::uuid AND archived_at IS NULL
+       ${source ? Prisma.sql`AND org_id=${source.orgId}::uuid AND scope_id=${source.scopeId}::uuid` : Prisma.empty}
+       FOR UPDATE`);
+      if (!locked.length)
+        throw new AgentError('unauthorized', '会话不可读', 403);
+      const stored = await tx.contextSummary.findUnique({
+        where: {
+          sessionId_fromSeq_throughSeq_inputDigest: {
+            sessionId,
+            fromSeq,
+            throughSeq,
+            inputDigest,
+          },
+        },
+      });
+      if (stored) {
+        if (
+          stored.invalidatedAt ||
+          !isDeepStrictEqual(stored.summaryJson, summaryJson) ||
+          !isDeepStrictEqual(stored.evidenceRefs, input.evidenceRefs)
+        )
+          throw conflict();
+        return stored.id;
+      }
+      // Serialize replacement with creation. An older delayed request may not erase a newer head.
+      if (supersedes.length) {
+        const removed = await tx.contextSummary.updateMany({
+          where: {
+            id: {in: supersedes},
+            sessionId,
+            actorId,
+            projectId,
+            invalidatedAt: null,
+            ...(input.summaryJson.shortSessionSnapshot === true
+              ? {throughSeq: {lte: throughSeq}}
+              : {
+                  OR: [
+                    {throughSeq: {lte: throughSeq}},
+                    {
+                      summaryJson: {
+                        path: ['shortSessionSnapshot'],
+                        equals: true,
+                      },
+                    },
+                  ],
+                }),
+          },
+          data: {invalidatedAt: new Date()},
+        });
+        if (removed.count !== supersedes.length) throw conflict();
+      }
+      const overlap = await tx.contextSummary.findFirst({
+        where: {
+          sessionId,
+          invalidatedAt: null,
+          fromSeq: {lte: throughSeq},
+          throughSeq: {gte: fromSeq},
+          summaryJson: {
+            path: ['sourceRevision'],
+            equals: summaryJson.sourceRevision,
+          },
+        },
+        select: {id: true},
+      });
+      if (overlap) throw conflict();
+      const row = await tx.contextSummary.create({
+        data: {
+          id: randomUUID(),
+          sessionId,
+          actorId,
+          projectId,
+          fromSeq,
+          throughSeq,
+          inputDigest,
+          summaryJson: summaryJson as Prisma.InputJsonValue,
           evidenceRefs: input.evidenceRefs as Prisma.InputJsonValue,
           modelKey: input.modelKey,
           promptDigest: input.promptDigest,
         },
-      ],
-      skipDuplicates: true,
+        select: {id: true},
+      });
+      return row.id;
     });
-    return id;
   }
 
   async listActiveSummaries(
     sessionId: string,
     limit = 8,
+    source?: MemorySource,
   ): Promise<ActiveSummaryRecord[]> {
     const rows = await this.db.contextSummary.findMany({
       where: {
         sessionId,
+        session: source
+          ? {
+              archivedAt: null,
+              actorId: source.actorId,
+              orgId: source.orgId,
+              projectId: source.projectId,
+              scopeId: source.scopeId,
+            }
+          : {archivedAt: null},
+        ...(source
+          ? {
+              summaryJson: {
+                path: ['sourceRevision'],
+                equals: source.sourceRevision,
+              },
+            }
+          : {}),
         invalidatedAt: null,
       },
       orderBy: {throughSeq: 'desc'},
@@ -198,6 +298,9 @@ export class ContextMemoryRepository {
    * Strictly scoped to `(actorId, projectId)` excluding the active `sessionId`.
    */
   async listProjectCrossSessionSummaries(input: {
+    orgId: string;
+    scopeId: string;
+    sourceRevision?: string;
     actorId: string;
     projectId: string;
     excludeSessionId: string;
@@ -208,6 +311,17 @@ export class ContextMemoryRepository {
         actorId: input.actorId,
         projectId: input.projectId,
         sessionId: {not: input.excludeSessionId},
+        session: {
+          actorId: input.actorId,
+          projectId: input.projectId,
+          orgId: input.orgId,
+          scopeId: input.scopeId,
+          archivedAt: null,
+        },
+        summaryJson: {
+          path: ['sourceRevision'],
+          equals: input.sourceRevision ?? memorySourceRevision(),
+        },
         invalidatedAt: null,
       },
       orderBy: {createdAt: 'desc'},
@@ -225,7 +339,7 @@ export class ContextMemoryRepository {
 
     return rows
       .map(row => {
-        const parsed = parseSummaryJson(row.summaryJson);
+        const parsed = parseSummaryJson(row.summaryJson, true);
         return {
           id: row.id,
           sessionId: row.sessionId,
@@ -325,6 +439,9 @@ export class ContextMemoryRepository {
   }
 
   async upsertPreference(input: {
+    expectedId?: string;
+    expectedUpdatedAt?: string;
+    createOnly?: boolean;
     actorId: string;
     orgId: string;
     projectId?: string;
@@ -333,8 +450,8 @@ export class ContextMemoryRepository {
     value: string;
     sourceRunId?: string;
   }): Promise<UserPreferenceRecord> {
-    const key = input.key.trim();
-    const value = input.value.trim();
+    const key = normalizeMemoryText(input.key).normalize('NFC');
+    const value = normalizeMemoryText(input.value);
     if (!key || Array.from(key).length > MAX_PREF_KEY_LENGTH) {
       throw new AgentError(
         'invalid_request',
@@ -359,97 +476,127 @@ export class ContextMemoryRepository {
       );
     }
 
-    const existing = await this.db.userPreference.findFirst({
-      where: {
-        actorId: input.actorId,
-        orgId: input.orgId,
-        scope: input.scope,
-        projectId: targetProjectId ?? null,
-        prefKey: key,
-        deletedAt: null,
-      },
-    });
-
-    const now = new Date();
-    if (existing) {
-      const updated = await this.db.userPreference.update({
-        where: {id: existing.id},
-        data: {
-          prefValue: value,
-          sourceRunId: input.sourceRunId ?? existing.sourceRunId,
-          updatedAt: now,
-        },
-      });
-      return {
-        id: updated.id,
-        actorId: updated.actorId,
-        orgId: updated.orgId,
-        ...(updated.projectId ? {projectId: updated.projectId} : {}),
-        scope: updated.scope as 'actor' | 'project',
-        key: updated.prefKey,
-        value: updated.prefValue,
-        ...(updated.sourceRunId ? {sourceRunId: updated.sourceRunId} : {}),
-        updatedAt: updated.updatedAt,
-      };
-    }
-
-    const activeCount = await this.db.userPreference.count({
-      where: {
-        actorId: input.actorId,
-        orgId: input.orgId,
-        scope: input.scope,
-        projectId: targetProjectId ?? null,
-        deletedAt: null,
-      },
-    });
-    const limit =
-      input.scope === 'project'
-        ? MAX_PROJECT_PREFERENCES
-        : MAX_ACTOR_PREFERENCES;
-    if (activeCount >= limit) {
-      throw new AgentError(
-        'preference_limit_exceeded',
-        input.scope === 'project'
-          ? `项目个人偏好已达上限（${MAX_PROJECT_PREFERENCES} 条），请先删除旧偏好。`
-          : `全局个人偏好已达上限（${MAX_ACTOR_PREFERENCES} 条），请先删除旧偏好。`,
-        409,
+    return this.db.$transaction(async tx => {
+      // A scope lock covers both the quota and the partial unique index for an active key.
+      const partition = [
+        input.orgId,
+        input.actorId,
+        input.scope,
+        targetProjectId ?? '',
+      ].join('/');
+      await tx.$queryRaw(
+        Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${partition},0))::text`,
       );
-    }
-
-    const created = await this.db.userPreference.create({
-      data: {
-        id: randomUUID(),
+      const scope = {
         actorId: input.actorId,
         orgId: input.orgId,
         projectId: targetProjectId ?? null,
         scope: input.scope,
-        prefKey: key,
+        deletedAt: null,
+      };
+      const existing = await tx.userPreference.findFirst({
+        where: {...scope, prefKey: key},
+      });
+      if (
+        (input.createOnly && existing) ||
+        ((input.expectedId !== undefined ||
+          input.expectedUpdatedAt !== undefined) &&
+          (!existing ||
+            existing.id !== input.expectedId ||
+            !input.expectedUpdatedAt ||
+            existing.updatedAt.getTime() !==
+              Date.parse(input.expectedUpdatedAt)))
+      ) {
+        throw new AgentError(
+          'revision_conflict',
+          '偏好已变更，请刷新后再编辑。',
+          409,
+        );
+      }
+      if (input.sourceRunId) {
+        const source = await tx.serviceRun.findFirst({
+          where: {
+            id: input.sourceRunId,
+            status: 'running',
+            session: {
+              actorId: input.actorId,
+              orgId: input.orgId,
+              archivedAt: null,
+              ...(input.projectId ? {projectId: input.projectId} : {}),
+            },
+          },
+          select: {id: true},
+        });
+        if (!source)
+          throw new AgentError('unauthorized', '偏好来源已失效', 403);
+      }
+      if (!existing) {
+        const limit =
+          input.scope === 'project'
+            ? MAX_PROJECT_PREFERENCES
+            : MAX_ACTOR_PREFERENCES;
+        if ((await tx.userPreference.count({where: scope})) >= limit)
+          throw new AgentError(
+            'preference_limit_exceeded',
+            `个人偏好已达上限（${limit} 条），请先删除旧偏好。`,
+            409,
+          );
+      }
+      const data = {
         prefValue: value,
         sourceRunId: input.sourceRunId ?? null,
-        updatedAt: now,
-      },
+        // One visible millisecond identifies one revision, even for same-tick edits.
+        updatedAt: new Date(
+          Math.max(Date.now(), (existing?.updatedAt.getTime() ?? 0) + 1),
+        ),
+      };
+      const row = existing
+        ? existing.prefValue === value
+          ? existing
+          : await tx.userPreference.update({
+              where: {id: existing.id, deletedAt: null},
+              data,
+            })
+        : await tx.userPreference.create({
+            data: {id: randomUUID(), ...scope, prefKey: key, ...data},
+          });
+      return {
+        id: row.id,
+        actorId: row.actorId,
+        orgId: row.orgId,
+        ...(row.projectId ? {projectId: row.projectId} : {}),
+        scope: input.scope,
+        key: row.prefKey,
+        value: row.prefValue,
+        ...(row.sourceRunId ? {sourceRunId: row.sourceRunId} : {}),
+        updatedAt: row.updatedAt,
+      };
     });
-    return {
-      id: created.id,
-      actorId: created.actorId,
-      orgId: created.orgId,
-      ...(created.projectId ? {projectId: created.projectId} : {}),
-      scope: created.scope as 'actor' | 'project',
-      key: created.prefKey,
-      value: created.prefValue,
-      ...(created.sourceRunId ? {sourceRunId: created.sourceRunId} : {}),
-      updatedAt: created.updatedAt,
-    };
   }
 
   async softDeletePreference(input: {
+    expectedUpdatedAt?: string;
+    projectId: string;
     id: string;
     actorId: string;
     orgId: string;
   }): Promise<{deleted: boolean; id: string}> {
+    const expected =
+      input.expectedUpdatedAt === undefined
+        ? undefined
+        : Date.parse(input.expectedUpdatedAt);
+    if (expected !== undefined && !Number.isFinite(expected))
+      throw new AgentError('invalid_request', '偏好版本无效。', 400);
     const result = await this.db.userPreference.updateMany({
       where: {
         id: input.id,
+        ...(expected !== undefined
+          ? {updatedAt: {gte: new Date(expected), lt: new Date(expected + 1)}}
+          : {}),
+        OR: [
+          {scope: 'actor', projectId: null},
+          {scope: 'project', projectId: input.projectId},
+        ],
         actorId: input.actorId,
         orgId: input.orgId,
         deletedAt: null,
@@ -459,6 +606,12 @@ export class ContextMemoryRepository {
         updatedAt: new Date(),
       },
     });
+    if (expected !== undefined && !result.count)
+      throw new AgentError(
+        'revision_conflict',
+        '偏好已变更或已删除，请刷新后核对。',
+        409,
+      );
     return {deleted: result.count > 0, id: input.id};
   }
 
@@ -611,8 +764,6 @@ export class ContextMemoryRepository {
     recentManifests: number;
     compactionRecommendedCount: number;
     recentManifestSamples: Array<{
-      runId: string;
-      sessionId: string;
       modelKey: string;
       reasoningEffort: string;
       estimatedInputTokens: number;
@@ -644,7 +795,7 @@ export class ContextMemoryRepository {
         where: {...prefFilter, scope: 'project'},
       }),
       this.db.userPreference.count({
-        where: {deletedAt: null, scope: 'actor'},
+        where: {...prefFilter, scope: 'actor'},
       }),
       this.db.contextManifest.findMany({
         ...(projectId ? {where: {session: {projectId}}} : {}),
@@ -665,8 +816,6 @@ export class ContextMemoryRepository {
         ? m.includedEvidenceCitations.length
         : 0;
       return {
-        runId: row.runId,
-        sessionId: row.sessionId,
         modelKey: row.modelKey,
         reasoningEffort: row.reasoningEffort,
         estimatedInputTokens:

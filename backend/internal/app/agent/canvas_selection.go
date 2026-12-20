@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"regexp"
 	"strings"
 
 	"github.com/google/uuid"
@@ -23,10 +24,14 @@ type canvasSelection struct {
 }
 
 func (b *Boundary) selectedCanvasNodes(ctx context.Context, tx *gorm.DB, scope domain.Scope, _ uuid.UUID, raw json.RawMessage) (any, error) {
-	var pin canvasSelection
-	if err := decode(raw, &pin); err != nil {
+	var input struct {
+		canvasSelection
+		ReportChange bool `json:"report_change,omitempty"`
+	}
+	if err := decode(raw, &input); err != nil {
 		return nil, err
 	}
+	pin := input.canvasSelection
 	if scope.CanvasID == nil || pin.CanvasID != *scope.CanvasID || len(pin.NodeIDs) < 1 || len(pin.NodeIDs) > 32 {
 		return nil, domain.ErrInvalid
 	}
@@ -38,7 +43,24 @@ func (b *Boundary) selectedCanvasNodes(ctx context.Context, tx *gorm.DB, scope d
 		return nil, domain.ErrNotFound
 	}
 	if int64(pin.Revision) != state.CommandDocument.Revision || int64(pin.CommitSeq) != int64(state.CommitSeq) {
-		return nil, domain.ErrConflict
+		if !input.ReportChange || pin.Revision < 1 || int64(pin.Revision) > state.CommandDocument.Revision || int64(pin.CommitSeq) > int64(state.CommitSeq) {
+			return nil, domain.ErrConflict
+		}
+		// A stale request can ask for updated coordinates only. Content requires
+		// a second authorized read of exactly the same nodes at the new version.
+		live := make(map[uuid.UUID]bool, len(state.CommandDocument.Nodes))
+		for _, node := range state.CommandDocument.Nodes {
+			live[node.ID] = true
+		}
+		for _, id := range pin.NodeIDs {
+			if !live[id] {
+				return nil, domain.ErrNotFound
+			}
+			delete(live, id)
+		}
+		pin.Revision = canvas.Revision(state.CommandDocument.Revision)
+		pin.CommitSeq = state.CommitSeq
+		return map[string]any{"state": "source_changed", "selection": pin}, nil
 	}
 	shots, err := readDraftShots(tx, pin.CanvasID, pin.NodeIDs)
 	if err != nil {
@@ -56,6 +78,9 @@ func (b *Boundary) selectedCanvasNodes(ctx context.Context, tx *gorm.DB, scope d
 		}
 		delete(byID, id)
 		item := map[string]any{"node_id": id, "title": node.Title, "kind": node.NodeType, "content_version": canvas.Revision(node.ContentVersion), "text": selectedNodeText(node)}
+		if ratio := selectedAspect(node); selectedRatio.MatchString(ratio) {
+			item["aspect_ratio"] = ratio
+		}
 		if node.RefType == canvasdomain.RefTypeMediaAsset && node.RefID != nil {
 			item["media_asset_id"] = *node.RefID
 		}
@@ -75,6 +100,47 @@ func (b *Boundary) selectedCanvasNodes(ctx context.Context, tx *gorm.DB, scope d
 		nodes = append(nodes, item)
 	}
 	return map[string]any{"selection": pin, "nodes": nodes}, nil
+}
+
+var selectedRatio = regexp.MustCompile(`^[1-9][0-9]?(?:\.[0-9]{1,2})?:[1-9][0-9]?$`)
+
+// Publish only the creator's display ratio. Editor fields and raw draft
+// parameters can contain unrelated, private configuration.
+func selectedAspect(n canvasdomain.Node) string {
+	cfg := n.Config
+	read := func(params map[string]json.RawMessage) string {
+		for _, k := range []string{"aspect_ratio", "ratio"} {
+			if raw := params[k]; len(raw) > 0 {
+				var s string
+				if json.Unmarshal(raw, &s) == nil {
+					return s
+				}
+			}
+		}
+		return ""
+	}
+	if cfg.Editor != nil && cfg.Editor.Parameters != nil {
+		if v := read(cfg.Editor.Parameters.ModelParameters); v != "" {
+			return v
+		}
+	}
+	if cfg.Generation != nil {
+		var params map[string]json.RawMessage
+		if json.Unmarshal(cfg.Generation.Params, &params) == nil {
+			return read(params)
+		}
+	}
+	if cfg.Draft != nil {
+		if c := cfg.Draft.Composer; c != nil {
+			for _, k := range []string{"aspect_ratio", "ratio"} {
+				if s, ok := c.Params[k].(string); ok && s != "" {
+					return s
+				}
+			}
+		}
+		return cfg.Draft.AspectRatio
+	}
+	return ""
 }
 
 type selectedTextNode struct {

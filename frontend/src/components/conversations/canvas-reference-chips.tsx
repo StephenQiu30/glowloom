@@ -14,6 +14,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import type { CanvasDraftReferences } from "./use-canvas-draft-references";
+import { shotFields, type ShotField } from "./shot-fields";
 
 // The active selection is an editor decoration. It must never change the
 // author's document, selection positions or undo history.
@@ -80,6 +81,11 @@ export function CanvasReferenceChips({
       role="group"
       aria-label="画布选区"
     >
+      {references.task === "produce" && (
+        <span className="text-xs text-muted-foreground">
+          制作 {references.nodes.length} 镜
+        </span>
+      )}
       {references.nodes.map((node) => (
         <DropdownMenu key={node.id}>
           <DropdownMenuTrigger asChild>
@@ -117,22 +123,24 @@ export function CanvasReferenceChips({
                   >
                     审阅画布选区
                   </DropdownMenuItem>
-                  {references.shot && (
-                    <>
-                      <DropdownMenuItem
-                        disabled={!!references.error}
-                        onSelect={() => references.choose("framing")}
-                      >
-                        修改分镜景别
-                      </DropdownMenuItem>
-                      <DropdownMenuItem
-                        disabled={!!references.error}
-                        onSelect={() => references.choose("dialogue")}
-                      >
-                        修改分镜对白
-                      </DropdownMenuItem>
-                    </>
+                  {references.canProduce && (
+                    <DropdownMenuItem
+                      disabled={!!references.error}
+                      onSelect={() => references.choose("produce")}
+                    >
+                      制作所选 {references.nodes.length} 镜
+                    </DropdownMenuItem>
                   )}
+                  {references.shot &&
+                    (Object.keys(shotFields) as ShotField[]).map((field) => (
+                      <DropdownMenuItem
+                        key={field}
+                        disabled={!!references.error}
+                        onSelect={() => references.choose(field)}
+                      >
+                        修改分镜{shotFields[field]}
+                      </DropdownMenuItem>
+                    ))}
                 </>
               )}
               <DropdownMenuItem onSelect={() => references.remove(node.id)}>

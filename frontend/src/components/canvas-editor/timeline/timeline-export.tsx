@@ -1,4 +1,5 @@
 "use client";
+import { ExportHistory } from "./export-history";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import { useCallback, useEffect, useRef, useState, useId } from "react";
 import {
@@ -189,6 +190,7 @@ function TimelineExportSession({
     key: string;
     input: API.MediatoolCreateInput;
   } | null>(null);
+  const lastControl = useRef<{ fingerprint: string; key: string } | null>(null);
   const delivered = useRef(new Set<string>());
   const fieldID = useId();
   const [noticeContainer, setNoticeContainer] = useState<HTMLElement | null>(
@@ -465,44 +467,79 @@ function TimelineExportSession({
       }
     });
   }
+  async function restore(previous: API.ExportJobResponse) {
+    await perform(async () => {
+      if (!previous.id || active(jobRef.current?.status)) return;
+      const value = await getMediaExport({
+        job_id: previous.id,
+        project_id: projectID,
+      });
+      if (!alive.current) return;
+      const observed = jobRef.current;
+      const latest =
+        observed?.id === previous.id && observed.revision! > previous.revision!
+          ? observed
+          : previous;
+      accept(value, latest);
+      autoDeliver.current = false;
+      nativeLaunch.current = null;
+      setNativeHelp(false);
+      setDelivery("idle");
+      setOpen(false);
+      setEditing(false);
+    });
+  }
   async function control(action: "cancel" | "retry" | "refresh") {
     await perform(async () => {
       const previous = jobRef.current;
-      if (!previous?.id) return;
+      if (!previous?.id || (action !== "refresh" && disabled)) return;
       const params = { job_id: previous.id, project_id: projectID };
       let refreshed: API.ExportJobResponse | undefined;
-      if (action !== "refresh")
-        try {
+      if (action !== "refresh") {
+        const command = async (job: API.ExportJobResponse) => {
+          const fingerprint = [action, job.id, job.revision].join("/");
+          if (lastControl.current?.fingerprint !== fingerprint)
+            lastControl.current = { fingerprint, key: crypto.randomUUID() };
           await (action === "cancel" ? cancelMediaExport : retryMediaExport)(
-            { job_id: previous.id },
-            { project_id: projectID, revision: previous.revision },
-            { headers: { "Idempotency-Key": crypto.randomUUID() } },
+            { job_id: previous.id! },
+            { project_id: projectID, revision: job.revision },
+            { headers: { "Idempotency-Key": lastControl.current.key } },
           );
+        };
+        try {
+          await command(previous);
         } catch (cause) {
+          const conflict =
+            cause instanceof RequestError && cause.status === 409;
+          if (action === "cancel" && !conflict) throw cause;
           if (
-            action !== "cancel" ||
-            !(cause instanceof RequestError) ||
-            cause.status !== 409
+            cause instanceof RequestError &&
+            cause.status > 0 &&
+            cause.status < 500 &&
+            !conflict &&
+            cause.status !== 408
           )
             throw cause;
-          // Worker progress may advance the revision between render and click.
-          // A definitive conflict permits one fresh command, never an unbounded retry.
+          // Reconcile a lost retry acknowledgement against the original job.
+          // Repeat cancellation only after a definite conflict on the same attempt.
           const value = await getMediaExport(params);
           if (!alive.current) return;
           refreshed = accept(value, previous);
-          if (["queued", "running"].includes(refreshed.status!)) {
-            await cancelMediaExport(
-              { job_id: previous.id },
-              { project_id: projectID, revision: refreshed.revision },
-              { headers: { "Idempotency-Key": crypto.randomUUID() } },
-            );
+          if (
+            action === "cancel" &&
+            conflict &&
+            previous.attempt === refreshed.attempt &&
+            ["queued", "running"].includes(refreshed.status!)
+          ) {
+            await command(refreshed);
             refreshed = undefined;
-          }
+          } else if (refreshed.revision === previous.revision) throw cause;
         }
+      }
       const value = refreshed ?? (await getMediaExport(params));
       if (!alive.current) return;
       const current = accept(value, previous);
-      if (action === "retry") {
+      if (action === "retry" && !refreshed) {
         setDelivery("idle");
         autoDeliver.current = true;
       }
@@ -628,6 +665,15 @@ function TimelineExportSession({
                   </DropdownMenuGroup>
                 </DropdownMenuContent>
               </DropdownMenu>
+            )}
+            {!compact && (job || error) && (
+              <ExportHistory
+                projectID={projectID}
+                canvasID={canvasID}
+                nodeID={nodeID}
+                disabled={busy || running || delivery === "working"}
+                onSelect={(item) => void restore(item)}
+              />
             )}
           </div>
         </PopoverAnchor>
@@ -784,7 +830,7 @@ function TimelineExportSession({
                   : status}
             </span>
             {error && <FeedbackToast message={error} />}
-            {running && (
+            {running && !disabled && (
               <Button
                 variant="ghost"
                 size="sm"
@@ -795,16 +841,17 @@ function TimelineExportSession({
                 取消
               </Button>
             )}
-            {["failed", "cancelled"].includes(job?.status ?? "") && (
-              <Button
-                size="sm"
-                variant="ghost"
-                disabled={busy}
-                onClick={() => void control("retry")}
-              >
-                重试导出
-              </Button>
-            )}
+            {!disabled &&
+              ["failed", "cancelled"].includes(job?.status ?? "") && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={busy}
+                  onClick={() => void control("retry")}
+                >
+                  重试导出
+                </Button>
+              )}
             {job?.status === "succeeded" &&
               job.settings?.destination === "canvas" &&
               !onAddToCanvas && <span>打开时间线后可添加到画布</span>}
@@ -887,7 +934,7 @@ function TimelineExportSession({
                   )}
                 </>
               )}
-            {job?.status === "review_required" && (
+            {!disabled && job?.status === "review_required" && (
               <Button
                 size="sm"
                 variant="ghost"

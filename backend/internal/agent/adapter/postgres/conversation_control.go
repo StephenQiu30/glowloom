@@ -12,12 +12,16 @@ import (
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 )
 
+type controlReviewRow struct {
+	DecisionID uuid.UUID
+
+	Body           []byte
+	DeliveryState  string
+	AppliedReceipt []byte
+}
+
 func controlReceipt(tx *gorm.DB, rid uuid.UUID, id uuid.UUID, byRequest bool) (*domain.Decision, string, *domain.AppliedReceipt, error) {
-	var row struct {
-		Body           []byte
-		DeliveryState  string
-		AppliedReceipt []byte
-	}
+	var row controlReviewRow
 	column := "decision_id"
 	if byRequest {
 		column = "request_id"
@@ -29,6 +33,9 @@ func controlReceipt(tx *gorm.DB, rid uuid.UUID, id uuid.UUID, byRequest bool) (*
 	if q.RowsAffected != 1 {
 		return nil, "", nil, domain.ErrNotFound
 	}
+	return decodeControlReceipt(row)
+}
+func decodeControlReceipt(row controlReviewRow) (*domain.Decision, string, *domain.AppliedReceipt, error) {
 	var decision domain.Decision
 	if err := json.Unmarshal(row.Body, &decision); err != nil {
 		return nil, "", nil, domain.ErrInvalid

@@ -1,5 +1,8 @@
 import { scriptResult } from "@/app/short-drama/script-result";
-import { createStudioDraft } from "@/app/short-drama/studio-draft";
+import {
+  createStudioDraft,
+  productReference,
+} from "@/app/short-drama/studio-draft";
 import {
   emptyPromptDraft,
   validatePromptDraft,
@@ -109,4 +112,40 @@ it("只为真实回复中有正文的独立标题提供结果入口", () => {
   expect(createStudioDraft().document.content).toEqual(
     emptyPromptDraft().document.content,
   );
+});
+
+it("用复制回执区分复刻片、包装和人物，换项目不能预选旧包装", () => {
+  const input = {
+    kind: "create" as const,
+    prompt: "写两个开头",
+    settings: {
+      commerce: true,
+      slots: { a: "复刻视频", b: "角色", c: "商品" },
+    },
+    pins: ["a", "b", "c"].map((id) => ({
+      id,
+      asset_id: "personal" + id,
+      revision: 1,
+      asset_revision: 2,
+    })),
+  };
+  const assets = ["video", "image", "image"].map((kind, i) => ({
+    id: "project" + i,
+    project_id: "p",
+    kind,
+    revision: i + 1,
+  }));
+  const draft = createStudioDraft(input, assets);
+  expect(() => validatePromptDraft(draft)).not.toThrow();
+  const body = JSON.stringify(draft);
+  expect(body).toContain(
+    "复刻视频参考为视频1，角色参考为图片1，商品参考为图片2",
+  );
+  expect(body).not.toContain("personal");
+  expect(productReference(input, assets, "p")).toEqual({
+    image_id: "project2",
+    image_revision: 3,
+  });
+  expect(productReference(input, assets, "other")).toBeUndefined();
+  expect(productReference(input, assets.slice(0, 2), "p")).toBeUndefined();
 });

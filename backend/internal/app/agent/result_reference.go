@@ -19,8 +19,9 @@ import (
 const resultReferenceTool = "operation_result_reference"
 
 type resultSelection struct {
-	Position    int        `json:"position"`
-	SourceRunID *uuid.UUID `json:"source_run_id,omitempty"`
+	RequireUnique bool       `json:"require_unique,omitempty"`
+	Position      int        `json:"position"`
+	SourceRunID   *uuid.UUID `json:"source_run_id,omitempty"`
 }
 
 type resultMatch struct {
@@ -41,19 +42,46 @@ func readResultReference(ctx context.Context, tx *gorm.DB, scope domain.Scope, i
 	return domain.CallResult{Status: domain.CallStatusCompleted, Result: raw}, err
 }
 
-// Re-read the same approval, task and asset under the quote transaction. A
-// previously resolved reference alone neither authorizes nor buys generation.
-func validateResultReference(ctx context.Context, tx *gorm.DB, scope domain.Scope, run uuid.UUID, input quoteInput) error {
-	want := input.ResultReference
-	if want == nil || input.Source != nil || input.OutputCount > 1 || len(input.MediaInputs) != 1 || input.MediaInputs[0].SubjectBindingID != nil ||
-		input.MediaInputs[0].MediaAssetID != want.MediaAssetID || want.Revision < 1 {
+func (input quoteInput) hasResultReference() bool {
+	return input.ResultReference != nil || input.ResultReferences != nil
+}
+
+// Re-read every approved output in the quote transaction. The plural form
+// only represents two explicit endpoints in the same ordered result set.
+func bindResultReferences(ctx context.Context, tx *gorm.DB, scope domain.Scope, run uuid.UUID, input *quoteInput) error {
+	if input.Source != nil || input.OutputCount > 1 {
 		return domain.ErrInvalid
 	}
-	return verifyImageReference(ctx, tx, scope, run, *want)
+	refs := input.ResultReferences
+	if input.ResultReference != nil {
+		if refs != nil {
+			return domain.ErrInvalid
+		}
+		refs = []app.ImageReference{*input.ResultReference}
+	} else if len(refs) != 2 || len(input.MediaInputs) != 2 || input.Capability != "video.generate" || input.Mode != "image2video" ||
+		input.MediaInputs[0].Role != "first_frame" || input.MediaInputs[1].Role != "last_frame" ||
+		refs[0].SourceRunID != refs[1].SourceRunID || refs[0].Position == refs[1].Position ||
+		refs[0].OutputID == refs[1].OutputID || refs[0].MediaAssetID == refs[1].MediaAssetID {
+		return domain.ErrInvalid
+	}
+	if len(input.MediaInputs) != len(refs) {
+		return domain.ErrInvalid
+	}
+	for i, ref := range refs {
+		item := &input.MediaInputs[i]
+		if item.SubjectBindingID != nil || item.MediaAssetID != ref.MediaAssetID || ref.Revision < 1 {
+			return domain.ErrInvalid
+		}
+		if err := verifyImageReference(ctx, tx, scope, run, ref); err != nil {
+			return err
+		}
+		item.ExpectedRevision = ref.Revision
+	}
+	return nil
 }
 
 func verifyImageReference(ctx context.Context, tx *gorm.DB, scope domain.Scope, run uuid.UUID, want app.ImageReference) error {
-	got, err := resolveImageReference(ctx, tx, scope, run, resultSelection{want.Position, &want.SourceRunID})
+	got, err := resolveImageReference(ctx, tx, scope, run, resultSelection{Position: want.Position, SourceRunID: &want.SourceRunID})
 	if err != nil {
 		return err
 	}
@@ -95,6 +123,9 @@ func resolveImageReference(ctx context.Context, tx *gorm.DB, scope domain.Scope,
 		if input.Capability != "image.generate" || input.OutputCount < 1 || len(ids) > 1 && input.OutputCount != 1 {
 			return blocked, nil
 		}
+	}
+	if choice.RequireUnique && (len(inputs) != 1 || inputs[0].OutputCount != 1) {
+		return resultMatch{State: "ambiguous"}, nil
 	}
 	id, sequence := ids[0], choice.Position-1
 	if len(ids) > 1 {

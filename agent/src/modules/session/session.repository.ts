@@ -6,6 +6,7 @@ import {
 import {activeLease, RunRuntimeRepository} from './run-runtime.repository.js';
 import {planStepProgress} from './plan-progress.helper.js';
 import type {TaskPlanStep} from '../orchestration/orchestration.types.js';
+import {RunInteractionRepository} from './run-interaction.repository.js';
 import {PlanCheckpointRepository} from './plan-checkpoint.repository.js';
 import {
   asRunStatus,
@@ -169,6 +170,7 @@ export class SessionStore {
   readonly views: SessionViewRepository;
   readonly runtime: RunRuntimeRepository;
   readonly checkpoints: PlanCheckpointRepository;
+  readonly interactions: RunInteractionRepository;
   constructor(
     private readonly db: PrismaClient,
     private readonly runBudget?: {
@@ -179,6 +181,20 @@ export class SessionStore {
     this.views = new SessionViewRepository(db);
     this.runtime = new RunRuntimeRepository(db);
     this.checkpoints = new PlanCheckpointRepository(db, insertEvent);
+    this.interactions = new RunInteractionRepository(
+      db,
+      insertEvent,
+      (tx, id, why) =>
+        this.transitionRunInTransaction(
+          tx,
+          id,
+          ['running'],
+          why === 'cancelled' ? 'cancelled' : 'failed',
+          why === 'cancelled' ? 'run.cancelled' : 'run.failed',
+          why === 'cancelled' ? {} : {code: 'interrupt_expired'},
+          why === 'cancelled' ? {} : {errorCode: 'interrupt_expired'},
+        ),
+    );
   }
 
   async ready(): Promise<boolean> {
@@ -331,6 +347,13 @@ export class SessionStore {
           }
 
           const workflow = input.manifest.workflow;
+          const flow = asRecord(input.manifest.creation_flow);
+          if (
+            input.manifest.creation_flow !== undefined &&
+            (!session.canvas_id ||
+              asRecord(flow.source).canvas_id !== session.canvas_id)
+          )
+            throw new AgentError('invalid_request', '流程画布与会话不一致。');
           const source =
             workflow && typeof workflow === 'object' && 'source' in workflow
               ? workflow.source
@@ -523,6 +546,16 @@ export class SessionStore {
             }
 
             const originalManifest = asRecord(original.manifest);
+            if (
+              (manifest.creation_flow !== undefined ||
+                originalManifest.creation_flow !== undefined) &&
+              hashContent(manifest.creation_flow ?? null) !==
+                hashContent(originalManifest.creation_flow ?? null)
+            )
+              throw new AgentError(
+                'revision_conflict',
+                '请在新任务中提交修改后的流程。',
+              );
             if (domain) {
               manifest = {
                 ...manifest,
@@ -1293,7 +1326,32 @@ export class SessionStore {
       `,
     );
     if (changed.length === 0) return [];
+    const events: RunEvent[] = [];
+    if (
+      options.temporal &&
+      (status === 'running' ||
+        status === 'completed' ||
+        status === 'failed' ||
+        status === 'cancelled')
+    ) {
+      events.push(
+        ...(await this.checkpoints.advanceApproval(
+          trx,
+          runId,
+          status === 'cancelled' ? 'skipped' : status,
+          options.expectedErrorCode === 'execution_outcome_unknown',
+        )),
+      );
+    }
     if (isTerminalStatus(status)) {
+      await trx.agentInterrupt.updateMany({
+        where: {runId, status: 'pending'},
+        data: {
+          status:
+            options.errorCode === 'interrupt_expired' ? 'expired' : 'cancelled',
+          updatedAt: new Date(),
+        },
+      });
       await trx.planStep.updateMany({
         where: {runId, planId: 'pi:run', state: 'running'},
         data: {
@@ -1308,7 +1366,6 @@ export class SessionStore {
       await markDecisionApplied(trx, runId, options.appliedDecisionId);
     }
 
-    const events: RunEvent[] = [];
     const delivery =
       status === 'failed' || status === 'cancelled'
         ? await this.checkpoints.delivery(trx, runId, details.task_plan)

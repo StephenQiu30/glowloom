@@ -92,18 +92,22 @@ func displayBatchParams(raw []byte, maxTokens int64, mediaPreferences bool) (*ba
 }
 
 type batchItem struct {
-	OperationID    uuid.UUID    `json:"operation_id"`
-	ModelKey       string       `json:"model_key"`
-	Mode           string       `json:"mode"`
-	FinalPrompt    string       `json:"final_prompt"`
-	QuoteMicros    int64        `json:"quote_micros"`
-	PriceVersion   uuid.UUID    `json:"price_version"`
-	InputHash      string       `json:"input_hash"`
-	CanvasID       *uuid.UUID   `json:"canvas_id,omitempty"`
-	NodeID         *uuid.UUID   `json:"node_id,omitempty"`
-	Params         *batchParams `json:"params,omitempty" gorm:"-"`
-	CanvasRevision int64        `json:"canvas_revision"`
-	ExpiresAt      time.Time    `json:"expires_at"`
+	CharacterTitle string                `json:"character_title,omitempty"`
+	Character      *app.TurnaroundTarget `json:"character_turnaround,omitempty"`
+	DraftShotID    *uuid.UUID            `json:"draft_shot_id,omitempty"`
+	DraftShotTitle string                `json:"draft_shot_title,omitempty"`
+	OperationID    uuid.UUID             `json:"operation_id"`
+	ModelKey       string                `json:"model_key"`
+	Mode           string                `json:"mode"`
+	FinalPrompt    string                `json:"final_prompt"`
+	QuoteMicros    int64                 `json:"quote_micros"`
+	PriceVersion   uuid.UUID             `json:"price_version"`
+	InputHash      string                `json:"input_hash"`
+	CanvasID       *uuid.UUID            `json:"canvas_id,omitempty"`
+	NodeID         *uuid.UUID            `json:"node_id,omitempty"`
+	Params         *batchParams          `json:"params,omitempty" gorm:"-"`
+	CanvasRevision int64                 `json:"canvas_revision"`
+	ExpiresAt      time.Time             `json:"expires_at"`
 }
 
 type batchCandidate struct {
@@ -122,11 +126,11 @@ func (b *Boundary) quoteBatch(ctx context.Context, tx *gorm.DB, s domain.Scope, 
 	}
 	for _, item := range input.Items {
 		// A follow-up binds one selected image to a fresh individual quote.
-		if item.ResultReference != nil {
+		if item.hasResultReference() {
 			return domain.CallResult{}, domain.ErrInvalid
 		}
 	}
-	items, err := gatewayItems(ctx, tx, s, in.Grant.RootRunID, input.Items)
+	items, err := b.gatewayItems(ctx, tx, s, in.Grant.RootRunID, input.Items)
 	if err != nil {
 		return domain.CallResult{}, err
 	}
@@ -190,6 +194,12 @@ func (v proposalValidator) readBatchCandidate(ctx context.Context, s domain.Scop
 		out.Items = append(out.Items, item)
 		out.TotalMicros += item.QuoteMicros
 	}
+	if err := v.bindTurnaroundSelection(ctx, s, run, out.Items); err != nil {
+		return batchCandidate{}, err
+	}
+	if err := v.bindShotSelection(ctx, s, run, out.Items); err != nil {
+		return batchCandidate{}, err
+	}
 	return out, nil
 }
 
@@ -243,6 +253,14 @@ type confirmedBatchItem struct {
 	ReservationID uuid.UUID `json:"reservation_id"`
 }
 
+func batchConfirmationError(ctx context.Context, tx *gorm.DB, err error, items []batchItem) error {
+	ids := make([]uuid.UUID, len(items))
+	for i, item := range items {
+		ids[i] = item.OperationID
+	}
+	return confirmationError(ctx, tx, err, ids...)
+}
+
 func (b *Boundary) confirmBatch(ctx context.Context, tx *gorm.DB, s domain.Scope, key uuid.UUID, in domain.CallInput) (domain.CallResult, error) {
 	var req struct {
 		BatchID uuid.UUID `json:"batch_id"`
@@ -266,7 +284,8 @@ func (b *Boundary) confirmBatch(ctx context.Context, tx *gorm.DB, s domain.Scope
 	}
 	candidate, err := (b.proposalValidator(tx)).validateBatch(ctx, s, proposal)
 	if err != nil {
-		return domain.CallResult{}, err
+		// validateBatch returns the frozen items when revalidation fails.
+		return domain.CallResult{}, batchConfirmationError(ctx, tx, err, candidate.Items)
 	}
 	if candidate.TotalMicros > in.MaxMicros {
 		return domain.CallResult{}, domain.ErrBudget
@@ -277,7 +296,7 @@ func (b *Boundary) confirmBatch(ctx context.Context, tx *gorm.DB, s domain.Scope
 	}
 	raw, err := creation.ConfirmBatch(ctx, app.Principal(s), s.ProjectID, req.BatchID, key.String(), nil)
 	if err != nil {
-		return domain.CallResult{}, businessError(err)
+		return domain.CallResult{}, batchConfirmationError(ctx, tx, err, candidate.Items)
 	}
 	var result struct {
 		BatchID          uuid.UUID            `json:"batch_id"`

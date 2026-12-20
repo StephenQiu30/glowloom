@@ -1,0 +1,144 @@
+package agentboundary_test
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/require"
+
+	app "github.com/StephenQiu30/glowloom-server/backend/internal/agent/application"
+	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
+	bible "github.com/StephenQiu30/glowloom-server/backend/internal/creation/bible/application"
+	graph "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/domain"
+	script "github.com/StephenQiu30/glowloom-server/backend/internal/creation/script/application"
+	"github.com/StephenQiu30/glowloom-server/backend/tests/canvasfixture"
+)
+
+const platformChapter = "阿禾穿着一件风衣。小米拿走皮箱，站台下起了雨。"
+
+func platformCards(_ context.Context, _ domain.Scope, _ uuid.UUID, raw json.RawMessage, _ int64) (domain.CallResult, error) {
+	if !strings.Contains(string(raw), platformChapter) {
+		return domain.CallResult{}, domain.ErrConflict
+	}
+	cards := []map[string]string{
+		{"kind": "character", "title": "阿禾", "text": "穿着一件风衣。原文：阿禾穿着一件风衣。"},
+		{"kind": "character", "title": "小米", "text": "拿走皮箱。原文：小米拿走皮箱。"},
+		{"kind": "scene", "title": "站台", "text": "雨中。原文：站台下起了雨。"},
+		{"kind": "prop", "title": "皮箱", "text": "由小米带走。原文：小米拿走皮箱。"},
+	}
+	body, _ := json.Marshal(map[string]any{"cards": cards, "reply": "请核对本章设定"})
+	out, err := json.Marshal(map[string]any{"output": string(body), "usage": map[string]int{"input_tokens": 3, "output_tokens": 4}, "stop_reason": "stop", "model_key": "boundary-fixture"})
+	return completed(string(out), 0), err
+}
+
+func (s *chapterStudio) extractPlatform(t *testing.T) (string, map[string]uuid.UUID) {
+	t.Helper()
+	var src script.SourceReceipt
+	s.request(t, "/script-sources", map[string]any{"expected_revision": 0, "rights_confirmed": true, "source_kind": "chapter", "title": "回程", "status": "draft", "document": episodeDocument(platformChapter), "provenance": map[string]any{}}, &src, 200)
+	require.Len(t, src.Mappings, 1)
+	span := map[string]any{"version_id": src.VersionID, "lineage_id": src.Mappings[0].LineageID, "source_id": src.Mappings[0].NewSourceID, "start": 0, "end": len([]rune(platformChapter))}
+	url, res := s.runSkill(t, "drama-scene-assets", "整理本章的角色、场景和道具", map[string]any{"script_excerpt": span})
+	ids := map[string]uuid.UUID{}
+	for _, e := range res.Events {
+		if d, ok := e.Payload["canvas_draft"].(map[string]any); ok {
+			for _, n := range d["nodes"].([]any) {
+				card := n.(map[string]any)
+				ids[card["title"].(string)] = uuid.MustParse(card["node_id"].(string))
+			}
+		}
+	}
+	require.Len(t, ids, 4)
+	return url, ids
+}
+
+func TestAuthorAdoptsOnlyChosenSettings(t *testing.T) {
+	s := chapterStudio{episodeStudio: openCreativeStudio(t, true, platformCards)}
+	url, nodes := s.extractPlatform(t)
+	endpoint := func(label string) string { return url + "/asset-drafts/" + nodes[label].String() }
+	get := func(label string) app.AssetDraft {
+		t.Helper()
+		var p app.AssetDraft
+		decode(t, requestJSON(t, s.public.Client(), "GET", endpoint(label), nil, nil, 200), &p)
+		require.Equal(t, nodes[label], p.NodeID)
+		require.Equal(t, s.canvas, p.CanvasID)
+		require.Equal(t, label, p.Name)
+		require.Len(t, p.Digest, 64)
+		return p
+	}
+	adopt := func(label string, d app.AssetDraftDecision, status int) app.AssetDraft {
+		t.Helper()
+		var p app.AssetDraft
+		data := requestJSON(t, s.public.Client(), "POST", endpoint(label), d, nil, status)
+		if status == 200 {
+			decode(t, data, &p)
+		}
+		return p
+	}
+	original := get("阿禾")
+	require.Nil(t, original.EntryID)
+	require.Equal(t, "location", get("站台").Kind)
+	requestJSON(t, s.public.Client(), "GET", url+"/asset-drafts/"+uuid.NewString(), nil, nil, 404)
+	i := strings.Index(url, "/sessions/") + len("/sessions/")
+	requestJSON(t, s.public.Client(), "GET", url[:i]+uuid.NewString()+endpoint("阿禾")[i+36:], nil, nil, 404)
+	card := episodeNode(t, s.state(t), nodes["阿禾"])
+	edit := func(n graph.Node, line string) {
+		t.Helper()
+		_, err := canvasfixture.NewEditService(s.cutStore()).Edit(t.Context(), s.collaborator, s.canvas, uuid.NewString(), canvasfixture.EditInput{Operations: []graph.Operation{editorField(t, n, "text_content", map[string]string{"text": line})}})
+		require.NoError(t, err)
+	}
+	edit(card, "作者补充的靛蓝风衣")
+	adopt("阿禾", app.AssetDraftDecision{Digest: original.Digest}, 409)
+	corrected := get("阿禾")
+	require.Equal(t, "作者补充的靛蓝风衣", corrected.Description)
+	d := app.AssetDraftDecision{Digest: corrected.Digest}
+	var results [2]app.AssetDraft
+	t.Run("simultaneous retries", func(t *testing.T) {
+		for i := range results {
+			t.Run(string(rune('a'+i)), func(t *testing.T) {
+				t.Parallel()
+				decode(t, requestJSON(t, s.public.Client(), "POST", endpoint("阿禾"), d, nil, 200), &results[i])
+			})
+		}
+	})
+	require.Equal(t, results[0], results[1])
+	role := results[0]
+	require.NotNil(t, role.EntryID)
+	require.NotNil(t, role.VersionID)
+	require.Equal(t, role, adopt("阿禾", d, 200))
+	require.Equal(t, role, get("阿禾"))
+	require.Nil(t, get("小米").EntryID)
+	var characters bible.Page
+	s.request(t, "/bible/character", nil, &characters, 200)
+	require.Len(t, characters.Entries, 1)
+	require.Equal(t, role.VersionID, characters.Entries[0].Head.ConfirmedVersionID)
+	edit(episodeNode(t, s.state(t), nodes["阿禾"]), "采用后又修改了草稿")
+	later := get("阿禾")
+	require.NotEqual(t, later.Digest, later.AdoptedDigest)
+	require.Equal(t, role.VersionID, later.VersionID)
+	adopt("阿禾", app.AssetDraftDecision{Digest: later.Digest}, 409)
+
+	var box bible.Receipt
+	s.request(t, "/bible/prop", map[string]any{"expected_revision": 0, "prop": map[string]any{"name": "行李箱", "description": "作者保留的铜扣", "aliases": []string{"箱子"}}}, &box, 200)
+	why := get("皮箱")
+	merge := app.AssetDraftDecision{Digest: why.Digest, TargetID: &box.EntryID, ExpectedRevision: box.Revision}
+	adopt("皮箱", merge, 409)
+	path := "/bible/prop/" + box.EntryID.String()
+	s.request(t, path+"/confirm", map[string]any{"expected_revision": box.Revision}, &box, 200)
+	adopt("皮箱", merge, 409)
+	merge.ExpectedRevision = box.Revision
+	merged := adopt("皮箱", merge, 200)
+	require.Equal(t, merged, adopt("皮箱", merge, 200))
+	adopt("皮箱", app.AssetDraftDecision{Digest: why.Digest}, 409)
+	require.Equal(t, box.EntryID, *merged.EntryID)
+	var detail bible.Detail
+	s.request(t, path, nil, &detail, 200)
+	require.Equal(t, merged.VersionID, detail.Head.ConfirmedVersionID)
+	require.Equal(t, "行李箱", detail.Current.Prop.Name)
+	require.Equal(t, []string{"箱子", "皮箱"}, detail.Current.Prop.Aliases)
+	require.Equal(t, "作者保留的铜扣\n"+why.Description, detail.Current.Prop.Description)
+	require.Equal(t, box.VersionID, *detail.Current.PreviousID)
+	require.Nil(t, get("站台").EntryID)
+}

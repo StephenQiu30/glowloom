@@ -37,3 +37,5 @@
 \ir schema/31-analytics.sql
 \ir schema/32-canvas-authority.sql
 \ir schema/33-agent-settings.sql
+\ir schema/34-product-briefs.sql
+\ir schema/35-scene-occurrences.sql

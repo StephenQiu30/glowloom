@@ -26,6 +26,28 @@ export async function saveAgentReminderSettings(
   });
 }
 
+/** 采用项目已有的角色三视图 POST /api/projects/${param0}/agent/characters/${param1}/turnaround */
+export async function bindCharacterImage(
+  // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
+  params: API.bindCharacterImageParams,
+  body: API.BindCharacterImage,
+  options?: RequestOptions,
+) {
+  const { pid: param0, cid: param1, ...queryParams } = params;
+  return request<API.TurnaroundResult>(
+    `/api/projects/${param0}/agent/characters/${param1}/turnaround`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      params: { ...queryParams },
+      data: body,
+      ...(options || {}),
+    },
+  );
+}
+
 /** 读取整集分场与跨场设定 GET /api/projects/${param0}/agent/episodes/${param1}/production */
 export async function getAgentEpisodeProduction(
   // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
@@ -181,7 +203,9 @@ export async function deleteAgentMemoryPreference(
     `/api/projects/${param0}/agent/memory/preferences/${param1}`,
     {
       method: "DELETE",
-      params: { ...queryParams },
+      params: {
+        ...queryParams,
+      },
       ...(options || {}),
     },
   );
@@ -316,6 +340,100 @@ export async function getAgentRun(
   );
 }
 
+/** 核对当前候选设定与采用记录 GET /api/projects/${param0}/agent/sessions/${param1}/runs/${param2}/asset-drafts/${param3} */
+export async function previewAgentAssetDraft(
+  // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
+  params: API.previewAgentAssetDraftParams,
+  options?: RequestOptions,
+) {
+  const {
+    pid: param0,
+    sid: param1,
+    rid: param2,
+    node: param3,
+    ...queryParams
+  } = params;
+  return request<API.AssetDraft>(
+    `/api/projects/${param0}/agent/sessions/${param1}/runs/${param2}/asset-drafts/${param3}`,
+    {
+      method: "GET",
+      params: { ...queryParams },
+      ...(options || {}),
+    },
+  );
+}
+
+/** 采用或合并并确认项目设定 POST /api/projects/${param0}/agent/sessions/${param1}/runs/${param2}/asset-drafts/${param3} */
+export async function adoptAgentAssetDraft(
+  // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
+  params: API.adoptAgentAssetDraftParams,
+  body: API.AssetDraftDecision,
+  options?: RequestOptions,
+) {
+  const {
+    pid: param0,
+    sid: param1,
+    rid: param2,
+    node: param3,
+    ...queryParams
+  } = params;
+  return request<API.AssetDraft>(
+    `/api/projects/${param0}/agent/sessions/${param1}/runs/${param2}/asset-drafts/${param3}`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      params: { ...queryParams },
+      data: body,
+      ...(options || {}),
+    },
+  );
+}
+
+/** 查看角色三视图原订单与采用记录 GET /api/projects/${param0}/agent/sessions/${param1}/runs/${param2}/character-turnaround */
+export async function getCharacterTurnaround(
+  // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
+  params: API.getCharacterTurnaroundParams,
+  options?: RequestOptions,
+) {
+  const { pid: param0, sid: param1, rid: param2, ...queryParams } = params;
+  return request<API.TurnaroundResult>(
+    `/api/projects/${param0}/agent/sessions/${param1}/runs/${param2}/character-turnaround`,
+    {
+      method: "GET",
+      params: {
+        ...queryParams,
+      },
+      ...(options || {}),
+    },
+  );
+}
+
+/** 采用已归档的角色三视图 POST /api/projects/${param0}/agent/sessions/${param1}/runs/${param2}/character-turnaround */
+export async function adoptCharacterTurnaround(
+  // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
+  params: API.adoptCharacterTurnaroundParams,
+  body: API.TurnaroundImage,
+  options?: RequestOptions,
+) {
+  const { pid: param0, sid: param1, rid: param2, ...queryParams } = params;
+  return request<API.TurnaroundResult>(
+    `/api/projects/${param0}/agent/sessions/${param1}/runs/${param2}/character-turnaround`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      params: {
+        ...queryParams,
+      },
+      data: body,
+      ...(options || {}),
+    },
+  );
+}
+
 /** 提交 Agent 控制决定 POST /api/projects/${param0}/agent/sessions/${param1}/runs/${param2}/commands */
 export async function commandAgentRun(
   // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
@@ -369,6 +487,45 @@ export async function subscribeAgentEvents(
     {
       method: "GET",
       params: { ...queryParams },
+      ...(options || {}),
+    },
+  );
+}
+
+/** 读取运行中的补充或审核请求 GET /api/projects/${param0}/agent/sessions/${param1}/runs/${param2}/interaction */
+export async function getRunInteraction(
+  // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
+  params: API.getRunInteractionParams,
+  options?: RequestOptions,
+) {
+  const { pid: param0, sid: param1, rid: param2, ...queryParams } = params;
+  return request<API.RunInteraction>(
+    `/api/projects/${param0}/agent/sessions/${param1}/runs/${param2}/interaction`,
+    {
+      method: "GET",
+      params: { ...queryParams },
+      ...(options || {}),
+    },
+  );
+}
+
+/** 回复运行中的补充或审核请求 POST /api/projects/${param0}/agent/sessions/${param1}/runs/${param2}/interaction */
+export async function respondRunInteraction(
+  // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
+  params: API.respondRunInteractionParams,
+  body: API.InteractionAnswer,
+  options?: RequestOptions,
+) {
+  const { pid: param0, sid: param1, rid: param2, ...queryParams } = params;
+  return request<API.RunInteraction>(
+    `/api/projects/${param0}/agent/sessions/${param1}/runs/${param2}/interaction`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      params: { ...queryParams },
+      data: body,
       ...(options || {}),
     },
   );
@@ -450,6 +607,73 @@ export async function createAgentSceneTimeline(
       },
       params: { ...queryParams },
       data: body,
+      ...(options || {}),
+    },
+  );
+}
+
+/** 替换商品第二镜包装 POST /api/projects/${param0}/agent/sessions/${param1}/runs/${param2}/scene-timeline/packaging */
+export async function changePackaging(
+  // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
+  params: API.changePackagingParams,
+  body: API.PackagingChoice,
+  options?: RequestOptions,
+) {
+  const { pid: param0, sid: param1, rid: param2, ...queryParams } = params;
+  return request<API.SceneTimeline>(
+    `/api/projects/${param0}/agent/sessions/${param1}/runs/${param2}/scene-timeline/packaging`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      params: { ...queryParams },
+      data: body,
+      ...(options || {}),
+    },
+  );
+}
+
+/** 采用商品分镜视频 POST /api/projects/${param0}/agent/sessions/${param1}/runs/${param2}/scene-timeline/takes */
+export async function adoptProductTake(
+  // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
+  params: API.adoptProductTakeParams,
+  body: API.ProductTakeChoice,
+  options?: RequestOptions,
+) {
+  const { pid: param0, sid: param1, rid: param2, ...queryParams } = params;
+  return request<API.SceneTimelineShot>(
+    `/api/projects/${param0}/agent/sessions/${param1}/runs/${param2}/scene-timeline/takes`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      params: { ...queryParams },
+      data: body,
+      ...(options || {}),
+    },
+  );
+}
+
+/** 准备或重开分镜的首帧图片草稿 POST /api/projects/${param0}/agent/sessions/${param1}/runs/${param2}/shot-drafts/${param3}/image */
+export async function prepareAgentShotImage(
+  // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
+  params: API.prepareAgentShotImageParams,
+  options?: RequestOptions,
+) {
+  const {
+    pid: param0,
+    sid: param1,
+    rid: param2,
+    node: param3,
+    ...queryParams
+  } = params;
+  return request<API.ShotImageDraft>(
+    `/api/projects/${param0}/agent/sessions/${param1}/runs/${param2}/shot-drafts/${param3}/image`,
+    {
+      method: "POST",
+      params: { ...queryParams },
       ...(options || {}),
     },
   );
@@ -611,6 +835,28 @@ export async function setAgentSkillEnabled(
   const { pid: param0, id: param1, version: param2, ...queryParams } = params;
   return request<API.SkillVersion>(
     `/api/projects/${param0}/agent/skills/${param1}/versions/${param2}/enabled`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      params: { ...queryParams },
+      data: body,
+      ...(options || {}),
+    },
+  );
+}
+
+/** 发布或撤回指定 Skill 版本 POST /api/projects/${param0}/agent/skills/${param1}/versions/${param2}/publication */
+export async function publishAgentSkill(
+  // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
+  params: API.publishAgentSkillParams,
+  body: API.SkillPublication,
+  options?: RequestOptions,
+) {
+  const { pid: param0, id: param1, version: param2, ...queryParams } = params;
+  return request<API.SkillVersion>(
+    `/api/projects/${param0}/agent/skills/${param1}/versions/${param2}/publication`,
     {
       method: "POST",
       headers: {

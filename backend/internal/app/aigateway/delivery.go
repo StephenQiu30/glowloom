@@ -323,13 +323,31 @@ func deliveryProjectActor(ctx context.Context, tx *gorm.DB, call domain.Call) (m
 	return actor, nil
 }
 
-func (r *Runtime) deliveryAspect(ctx context.Context, id, project uuid.UUID) (string, error) {
-	aspect, err := pggateway.ReadDeliveryAspect(ctx, r.DB, id)
+func (r *Runtime) deliveryAspect(ctx context.Context, call domain.Call, kind string) (string, error) {
+	aspect, err := pggateway.ReadDeliveryAspect(ctx, r.DB, call.ID)
 	if err != nil || aspect != "" {
 		return aspect, err
 	}
-	if project == uuid.Nil {
+	// New outputs inherit the approved input, including creator overrides.
+	// A previously claimed first output above remains authoritative on replay.
+	if kind == "image" || kind == "video" {
+		var frozen domain.MediaInput
+		if json.Unmarshal(call.Raw, &frozen) == nil {
+			if kind == "video" && call.Model.VideoMetering != nil && call.Model.AdaptiveVideoMode(frozen.Mode) {
+				return "auto", nil
+			}
+			for _, key := range []string{"aspect_ratio", "ratio"} {
+				if value, ok := frozen.Params[key].(string); ok && value != "" {
+					if value == "adaptive" {
+						return "auto", nil
+					}
+					return value, nil
+				}
+			}
+		}
+	}
+	if call.Project == uuid.Nil {
 		return "16:9", nil
 	}
-	return pgworkspace.ReadProjectAspectRatio(ctx, r.DB, project, false)
+	return pgworkspace.ReadProjectAspectRatio(ctx, r.DB, call.Project, false)
 }

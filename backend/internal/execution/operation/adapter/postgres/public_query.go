@@ -290,6 +290,9 @@ func (s *Store) ReadPublicTask(ctx context.Context, actor identityapp.Principal,
 				kind = string(row.Asset.Kind)
 			}
 			output := application.TaskOutput{ID: row.ID, Sequence: int32(row.Sequence), Kind: kind, MediaAssetID: row.AssetID, ModerationStatus: row.Moderation, CreateTime: row.CreateTime}
+			if row.AssetID != nil && row.Asset != nil && row.Asset.Revision > 0 {
+				output.MediaAssetRevision = row.Asset.Revision
+			}
 			output.IncludeReviewedText(result.Capability, displayStatus, row.Payload)
 			result.Outputs = append(result.Outputs, output)
 		}

@@ -35,6 +35,17 @@ declare namespace API {
     id: string;
   };
 
+  type adoptAgentAssetDraftParams = {
+    /** 项目UUID */
+    pid: string;
+    /** 会话UUID */
+    sid: string;
+    /** 交付运行UUID */
+    rid: string;
+    /** 候选设定节点UUID */
+    node: string;
+  };
+
   type adoptAgentEpisodeTakeParams = {
     /** 项目UUID */
     pid: string;
@@ -49,6 +60,26 @@ declare namespace API {
     kind: "character" | "location" | "prop";
     /** Identity UUID */
     id: string;
+  };
+
+  type adoptCharacterTurnaroundParams = {
+    /** 项目UUID */
+    pid: string;
+    /** 会话UUID */
+    sid: string;
+    /** 运行UUID */
+    rid: string;
+    /** 批量时指定角色UUID */
+    entry_id?: string;
+  };
+
+  type adoptProductTakeParams = {
+    /** 项目 UUID */
+    pid: string;
+    /** 会话 UUID */
+    sid: string;
+    /** 商品分镜运行 UUID */
+    rid: string;
   };
 
   type AdoptReceipt = {
@@ -283,6 +314,25 @@ declare namespace API {
     name?: string;
     studio?: StudioBrief;
     template_key?: string;
+  };
+
+  type AssetDraft = {
+    adopted_digest?: string;
+    canvas_id?: string;
+    description?: string;
+    digest?: string;
+    entry_id?: string;
+    kind?: string;
+    name?: string;
+    node_id?: string;
+    revision?: number;
+    version_id?: string;
+  };
+
+  type AssetDraftDecision = {
+    digest?: string;
+    expected_revision?: number;
+    target_id?: string;
   };
 
   type AssetListResponse = {
@@ -543,6 +593,21 @@ declare namespace API {
     id: string;
   };
 
+  type BindCharacterImage = {
+    asset_id?: string;
+    asset_revision?: number;
+    expected_revision?: number;
+    look_id?: string;
+    version_id?: string;
+  };
+
+  type bindCharacterImageParams = {
+    /** 项目UUID */
+    pid: string;
+    /** 角色UUID */
+    cid: string;
+  };
+
   type Business = {
     as_of: string;
     capabilities: AnalyticsCapability[];
@@ -708,6 +773,17 @@ declare namespace API {
 
   type Capabilities = {
     intelligent_voice?: SubjectCapability;
+  };
+
+  type captureEvalRunParams = {
+    /** 原运行 ID */
+    runId: string;
+    /** 项目 ID */
+    projectId: string;
+  };
+
+  type CaptureEvalSampleInput = {
+    datasetId: string;
   };
 
   type CatalogModel = {
@@ -907,6 +983,15 @@ declare namespace API {
     status: string;
   };
 
+  type changePackagingParams = {
+    /** 项目 UUID */
+    pid: string;
+    /** 会话 UUID */
+    sid: string;
+    /** 商品分镜运行 UUID */
+    rid: string;
+  };
+
   type changeTeamMemberRoleParams = {
     /** Resource UUID */
     id: string;
@@ -1097,6 +1182,11 @@ declare namespace API {
     id: string;
   };
 
+  type confirmEpisodeLinesParams = {
+    /** 项目 ID */
+    pid: string;
+  };
+
   type confirmOperationQuoteParams = {
     /** Operation UUID */
     id: string;
@@ -1260,6 +1350,7 @@ declare namespace API {
   };
 
   type CreateEvalCaseInput = {
+    active?: boolean;
     datasetId: string;
     expectations: Record<string, any>;
     input: Record<string, any>;
@@ -1269,6 +1360,7 @@ declare namespace API {
   };
 
   type CreateEvalDatasetInput = {
+    active?: boolean;
     description?: string;
     domain: "routing" | "hitl" | "e2e";
     name: string;
@@ -1276,9 +1368,11 @@ declare namespace API {
   };
 
   type CreateEvalSuiteInput = {
+    active?: boolean;
     datasetId: string;
     description?: string;
     graders: CreateEvalSuiteInputGraders[];
+    judgeConfig?: EvalJudgeLimits;
     name: string;
     slug: string;
     thresholds: Record<string, any>;
@@ -1286,6 +1380,7 @@ declare namespace API {
 
   type CreateEvalSuiteInputGraders = {
     id: string;
+    params?: Record<string, any>;
     weight: number;
   };
 
@@ -1317,6 +1412,11 @@ declare namespace API {
   type createPlatformTeamInvitationParams = {
     /** Team ID */
     id: string;
+  };
+
+  type createProductBriefParams = {
+    /** 项目 UUID */
+    pid: string;
   };
 
   type createProjectCopyParams = {
@@ -1805,6 +1905,11 @@ declare namespace API {
     proposal: string;
   };
 
+  type decideScriptOccurrencesParams = {
+    /** 项目 ID */
+    pid: string;
+  };
+
   type Decision = {
     action?: string;
     actor_id?: string;
@@ -1827,6 +1932,16 @@ declare namespace API {
     expected_authorization_revision?: number;
     proposal_id?: string;
     request_id?: string;
+  };
+
+  type DecisionReview = {
+    action: "approve" | "reject" | "stop" | "pause" | "resume";
+    confirmation?: "in_flight" | "completed" | "failed" | "unknown";
+    delivery: "pending" | "applied" | "superseded";
+    executionRevision?: number;
+    id: string;
+    proposalId?: string;
+    revision: number;
   };
 
   type declineProposalParams = {
@@ -1866,6 +1981,8 @@ declare namespace API {
     pid: string;
     /** 偏好UUID */
     prefId: string;
+    /** 原偏好回执时间 */
+    expected_updated_at?: string;
   };
 
   type deleteAiGatewayChannelParams = {
@@ -1911,6 +2028,25 @@ declare namespace API {
 
   type DeleteDTO = {
     expected_revision?: string;
+  };
+
+  type deleteEvalCaseParams = {
+    /** ID */
+    id: string;
+  };
+
+  type deleteEvalDatasetParams = {
+    /** ID */
+    id: string;
+  };
+
+  type DeleteEvalItemResult = {
+    deleted: boolean;
+  };
+
+  type deleteEvalSuiteParams = {
+    /** ID */
+    id: string;
   };
 
   type deleteLibraryRoleParams = {
@@ -2470,6 +2606,13 @@ declare namespace API {
     eid: string;
   };
 
+  type DraftOrigin = {
+    canvas_id?: string;
+    command_id?: string;
+    digest?: string;
+    node_id?: string;
+  };
+
   type DraftPage = {
     items?: DraftSnapshot[];
     next_cursor?: string;
@@ -2617,6 +2760,7 @@ declare namespace API {
     commands: string[];
     continuity: string;
     digest?: string;
+    sample?: EpisodeSampleShot[];
   };
 
   type EpisodeBoundary = {
@@ -2674,6 +2818,13 @@ declare namespace API {
     version_id?: string;
   };
 
+  type EpisodeSampleShot = {
+    asset_id?: string;
+    node_id?: string;
+    revision?: number;
+    shot_digest?: string;
+  };
+
   type EpisodeScene = {
     deliveries?: EpisodeDelivery[];
     source?: EpisodeSource;
@@ -2704,6 +2855,7 @@ declare namespace API {
     previous_asset_id?: string;
     previous_revision?: number;
     revision: number;
+    shot_digest: string;
   };
 
   type EpisodeText = {
@@ -2736,7 +2888,6 @@ declare namespace API {
     id: string;
     input: Record<string, any>;
     rubric: Record<string, any>;
-    sourceRunId?: string;
     sourceType: "manual" | "captured_from_run";
     tags: string[];
     title: string;
@@ -2756,7 +2907,30 @@ declare namespace API {
     version: number;
   };
 
+  type EvalJudgeLimits = {
+    concurrency: number;
+    maxTokensBudget: number;
+    modelKey?: string;
+    temperature: number;
+  };
+
+  type EvalRunCaseScore = {
+    caseId: string;
+    caseVersion: number;
+    latencyMs: number;
+    overallScore: number;
+    passed: boolean;
+    scores: Record<string, any>;
+    totalTokens: number;
+  };
+
+  type EvalRunDetail = {
+    results: EvalRunCaseScore[];
+    run: EvalRunView;
+  };
+
   type EvalRunView = {
+    baselineRunId?: string;
     createdAt: string;
     finishedAt?: string;
     gateResult: EvalRunViewGateResult;
@@ -2784,10 +2958,11 @@ declare namespace API {
 
   type EvalRunViewGateResultDiff = {
     baselineScore?: number;
-    candidateScore: number;
+    candidateScore?: number;
     caseId: string;
-    delta: number;
-    status: "improved" | "regressed" | "unchanged" | "new";
+    delta?: number;
+    status:
+      "improved" | "regressed" | "unchanged" | "new" | "changed" | "removed";
   };
 
   type EvalSuiteView = {
@@ -2798,13 +2973,16 @@ declare namespace API {
     description: string;
     graders: EvalSuiteViewGraders[];
     id: string;
+    judgeConfig: EvalJudgeLimits;
     name: string;
     slug: string;
     thresholds: Record<string, any>;
+    updatedAt: string;
   };
 
   type EvalSuiteViewGraders = {
     id: string;
+    params?: Record<string, any>;
     weight: number;
   };
 
@@ -3172,6 +3350,17 @@ declare namespace API {
     id: string;
   };
 
+  type getCharacterTurnaroundParams = {
+    /** 项目UUID */
+    pid: string;
+    /** 会话UUID */
+    sid: string;
+    /** 运行UUID */
+    rid: string;
+    /** 批量时指定角色UUID */
+    entry_id?: string;
+  };
+
   type getCreationAnalyticsParams = {
     /** personal (default) or platform; current platform permission required */
     scope?: string;
@@ -3219,6 +3408,21 @@ declare namespace API {
     request_id?: string;
     /** Exact lowercase trace ID */
     trace_id?: string;
+  };
+
+  type getEffectiveHitlPolicyParams = {
+    /** 项目 ID */
+    projectId?: string;
+  };
+
+  type getEvalRunParams = {
+    /** 评测 ID */
+    id: string;
+  };
+
+  type getHitlMetricsParams = {
+    /** 项目 ID */
+    projectId?: string;
   };
 
   type getLogCenterAnalyticsParams = {
@@ -3418,6 +3622,11 @@ declare namespace API {
     pid: string;
   };
 
+  type getProjectParsingQualityParams = {
+    /** 项目 ID */
+    pid: string;
+  };
+
   type getProviderLogoParams = {
     /** Logo asset UUID */
     id: string;
@@ -3426,6 +3635,15 @@ declare namespace API {
   type getPublishedWorkParams = {
     /** 作品UUID */
     work_id: string;
+  };
+
+  type getRunInteractionParams = {
+    /** 项目 UUID */
+    pid: string;
+    /** 会话 UUID */
+    sid: string;
+    /** 运行 UUID */
+    rid: string;
   };
 
   type getScriptEpisodeSourceTextParams = {
@@ -3442,6 +3660,15 @@ declare namespace API {
     pid: string;
     /** Import UUID */
     id: string;
+  };
+
+  type getScriptOccurrenceSheetParams = {
+    /** 项目 ID */
+    pid: string;
+    /** 已确认结构 ID */
+    structure: string;
+    /** 场次键 */
+    scene: string;
   };
 
   type getScriptSourceParams = {
@@ -3840,6 +4067,45 @@ declare namespace API {
     pid: string;
   };
 
+  type InteractionAnswer = {
+    action:
+      "approve" | "edit" | "provide_input" | "reject_with_feedback" | "cancel";
+    answer?: string;
+    decision_id: string;
+    interaction_id: string;
+    omit_step_ids?: string[];
+  };
+
+  type InteractionStep = {
+    can_omit: boolean;
+    step_id: string;
+    title: string;
+  };
+
+  type InventoryCommand = {
+    ack_invalidate?: boolean;
+    choices?: LineChoice[];
+    episode_id?: string;
+    episode_revision?: number;
+    request_key?: string;
+    script_revision?: number;
+    script_version_id?: string;
+    source_hash?: string;
+    structure_version?: number;
+  };
+
+  type InventoryPreview = {
+    episode_id?: string;
+    episode_revision?: number;
+    lines?: SourceLine[];
+    requires_ack?: boolean;
+    script_revision?: number;
+    script_version_id?: string;
+    source_hash?: string;
+    structure_version?: number;
+    title?: string;
+  };
+
   type Invitation = {
     canvas_invitation?: boolean;
     created_at?: string;
@@ -4088,6 +4354,11 @@ declare namespace API {
     project_id?: string | null;
   };
 
+  type LineChoice = {
+    key?: string;
+    type?: string;
+  };
+
   type listAdminCreditAccountMovementsParams = {
     /** 个人空间编号 */
     scope_id: string;
@@ -4315,6 +4586,10 @@ declare namespace API {
   };
 
   type listHitlInterruptsParams = {
+    /** 项目 ID */
+    projectId?: string;
+    /** 运行 ID */
+    runId?: string;
     /** status */
     status?: string;
     /** kind */
@@ -4541,6 +4816,18 @@ declare namespace API {
     verified?: boolean;
     /** Filter */
     in_team?: boolean;
+  };
+
+  type listProductBriefsParams = {
+    /** 项目 UUID */
+    pid: string;
+  };
+
+  type listProductPlacementsParams = {
+    /** 项目 UUID */
+    pid: string;
+    /** 商品版本 UUID */
+    bid: string;
   };
 
   type listProjectCopiesParams = {
@@ -4824,6 +5111,15 @@ declare namespace API {
     id: string;
   };
 
+  type LocatedQuote = {
+    id?: string;
+    kind?: string;
+    quote?: SceneQuote;
+    source_end?: number;
+    source_start?: number;
+    type?: string;
+  };
+
   type Location = {
     canvas_id?: string;
     project_id?: string;
@@ -4988,8 +5284,6 @@ declare namespace API {
     evidenceCitations: number;
     modelKey: string;
     reasoningEffort: string;
-    runId: string;
-    sessionId: string;
   };
 
   type mergeBibleCharacterParams = {
@@ -5230,6 +5524,55 @@ declare namespace API {
     to: string;
   };
 
+  type OccurrenceDecision = {
+    kind?: string;
+    narrative?: string;
+    object_id?: string;
+    polarity?: string;
+    quotes?: SceneQuote[];
+    rejected?: boolean;
+    relation?: string;
+    subject_id?: string;
+  };
+
+  type OccurrenceFact = {
+    evidence?: LocatedQuote[];
+    narrative?: string;
+    object?: SceneSubject;
+    polarity?: string;
+    position?: ScenePosition;
+    relation?: string;
+    subject?: SceneSubject;
+  };
+
+  type OccurrencePage = {
+    coverage?: ReviewCoverage;
+    episode_count?: number;
+    items?: OccurrenceFact[];
+    mention_scenes?: number;
+    next_cursor?: string;
+    queue?: ScenePosition[];
+    revision?: string;
+    scene_count?: number;
+    script_version_id?: string;
+    subjects?: SceneSubject[];
+    visible_scenes?: number;
+    voice_scenes?: number;
+  };
+
+  type OccurrenceQuery = {
+    cursor?: string;
+    episode_id?: string;
+    limit?: number;
+    narrative?: string;
+    queue?: boolean;
+    relation?: string;
+    scene_key?: string;
+    subject_id?: string;
+    through_episode?: string;
+    through_scene?: string;
+  };
+
   type openDataCenterViewParams = {
     /** Opaque reference */
     id: string;
@@ -5328,6 +5671,13 @@ declare namespace API {
     item_id?: string;
   };
 
+  type PackagingChoice = {
+    brief_id: string;
+    node_id: string;
+    previous_brief_id: string;
+    shot_digest: string;
+  };
+
   type PageResponse = {
     current_actor_id?: string;
     current_org_id?: string;
@@ -5338,6 +5688,21 @@ declare namespace API {
   type Paragraph = {
     content?: Inline[];
     type?: string;
+  };
+
+  type ParsingQuality = {
+    candidates: number;
+    confirmed: number;
+    failedImports: number;
+    failureCounts: Record<string, any>;
+    partialImports: number;
+    projectId: string;
+    revision: number;
+    scenes: number;
+    unassignedLines: number;
+    unboundSpeakers: number;
+    unprocessed: number;
+    versionId?: string;
   };
 
   type PasswordResetCompleteRequest = {
@@ -5429,6 +5794,8 @@ declare namespace API {
     id?: string;
     kind?: string;
     media_asset_id?: string | null;
+    /** MediaAssetRevision is the version visible to the author in this task snapshot. */
+    media_asset_revision?: number;
     metadata?: number[];
     metadata_revision?: number;
     moderation_status?: string;
@@ -5642,6 +6009,17 @@ declare namespace API {
     theme: string;
   };
 
+  type prepareAgentShotImageParams = {
+    /** 项目UUID */
+    pid: string;
+    /** 会话UUID */
+    sid: string;
+    /** 分镜交付运行UUID */
+    rid: string;
+    /** 分镜节点UUID */
+    node: string;
+  };
+
   type prepareAgentShotVideoParams = {
     /** 项目UUID */
     pid: string;
@@ -5657,6 +6035,24 @@ declare namespace API {
     asset?: AssetSummary;
     expires_at?: string;
     url?: string;
+  };
+
+  type previewAgentAssetDraftParams = {
+    /** 项目UUID */
+    pid: string;
+    /** 会话UUID */
+    sid: string;
+    /** 交付运行UUID */
+    rid: string;
+    /** 候选设定节点UUID */
+    node: string;
+  };
+
+  type previewEpisodeLinesParams = {
+    /** 项目 ID */
+    pid: string;
+    /** 分集 ID */
+    eid: string;
   };
 
   type previewLibraryMediaAssetParams = {
@@ -5719,6 +6115,52 @@ declare namespace API {
     status?: number;
     title?: string;
     type?: string;
+  };
+
+  type ProductBrief = {
+    approved_claims: string[];
+    brand_color: string;
+    can_manage?: boolean;
+    id: string;
+    image_id: string;
+    image_revision: number;
+    name: string;
+    packaging: string;
+    shared?: boolean;
+    sku: string;
+    unavailable?: boolean;
+  };
+
+  type ProductBriefInput = {
+    approved_claims: string[];
+    brand_color: string;
+    image_id: string;
+    image_revision: number;
+    name: string;
+    packaging: string;
+    request_id: string;
+    sku: string;
+  };
+
+  type ProductPlacement = {
+    id: string;
+    project_id: string;
+  };
+
+  type ProductShare = {
+    image_id: string;
+    image_revision: number;
+    request_id: string;
+    target_project_id: string;
+  };
+
+  type ProductTakeChoice = {
+    asset_id: string;
+    node_id: string;
+    previous_asset_id?: string;
+    previous_revision?: number;
+    revision: number;
+    shot_digest: string;
   };
 
   type ProfileGovernanceRequest = {
@@ -6169,6 +6611,15 @@ declare namespace API {
     display_name: string;
   };
 
+  type publishAgentSkillParams = {
+    /** 项目UUID */
+    pid: string;
+    /** Skill UUID */
+    id: string;
+    /** Skill 版本 */
+    version: string;
+  };
+
   type PublishAnnouncementRequest = {
     command_id?: string;
     expected_version?: string;
@@ -6268,6 +6719,11 @@ declare namespace API {
     | "partial_failed"
     | "failed"
     | "cancelled";
+
+  type queryScriptOccurrencesParams = {
+    /** 项目 ID */
+    pid: string;
+  };
 
   type QuotedMessage = {
     content_hash: string;
@@ -6507,11 +6963,13 @@ declare namespace API {
     content_sha256?: string;
     created_entry_id?: string;
     created_version_id?: string;
+    draft?: DraftOrigin;
     entry_id?: string;
     kind?: Kind;
     project_revision?: number;
     redirect_id?: string;
     revision?: number;
+    turnaround?: Turnaround;
     version_id?: string;
     version_number?: number;
   };
@@ -6771,6 +7229,15 @@ declare namespace API {
     pid: string;
   };
 
+  type respondRunInteractionParams = {
+    /** 项目 UUID */
+    pid: string;
+    /** 会话 UUID */
+    sid: string;
+    /** 运行 UUID */
+    rid: string;
+  };
+
   type restoreBibleEntryParams = {
     /** Project UUID */
     pid: string;
@@ -6859,6 +7326,35 @@ declare namespace API {
     id: string;
   };
 
+  type reviewAgentRunParams = {
+    /** 原运行 ID */
+    runId: string;
+    /** 项目 ID */
+    projectId: string;
+  };
+
+  type ReviewCommand = {
+    decision?: SceneDecision;
+    expected_revision?: string;
+    request_key?: string;
+    scene_key?: string;
+    structure_id?: string;
+  };
+
+  type ReviewCoverage = {
+    complete?: boolean;
+    episodes?: number;
+    failed?: number;
+    lines?: number;
+    missing_structures?: string[];
+    reviewed?: number;
+    scenes?: number;
+    unassigned?: number;
+    unbound_speakers?: number;
+    unchecked_actions?: number;
+    verified?: number;
+  };
+
   type ReviewInput = {
     local_review_confirmed?: boolean;
     project_id?: string;
@@ -6874,6 +7370,27 @@ declare namespace API {
   type reviewMediaExportParams = {
     /** Export UUID */
     job_id: string;
+  };
+
+  type ReviewReceipt = {
+    actor_id?: string;
+    created_at?: string;
+    review_revision?: number;
+    scene_key?: string;
+    structure_id?: string;
+  };
+
+  type ReviewSheet = {
+    decision?: SceneDecision;
+    last?: ReviewReceipt;
+    lines?: SceneLine[];
+    matches?: SceneMatch[];
+    parser?: string;
+    position?: ScenePosition;
+    revision?: string;
+    script_version_id?: string;
+    subjects?: SceneSubject[];
+    unassigned?: UnassignedLine[];
   };
 
   type RevisionInput = {
@@ -6933,6 +7450,11 @@ declare namespace API {
     weight?: number;
   };
 
+  type RunChargeReview = {
+    pendingMicros: number;
+    settledMicros: number;
+  };
+
   type RunEvalSuiteInput = {
     triggerSource: "admin_manual";
   };
@@ -6942,9 +7464,32 @@ declare namespace API {
     idOrSlug: string;
   };
 
+  type RunInteraction = {
+    allowed_actions: string[];
+    decision_id?: string;
+    expires_at: string;
+    id: string;
+    kind:
+      | "clarification"
+      | "plan_review"
+      | "action_approval"
+      | "checkpoint_handoff";
+    resolution_action?: string;
+    run_id: string;
+    status: "pending" | "resolved" | "cancelled" | "expired";
+    steps: InteractionStep[];
+    title: string;
+  };
+
   type RunPage = {
     items: RunSummary[];
     next_cursor?: string;
+  };
+
+  type RunReview = {
+    cost?: RunChargeReview;
+    decisions: DecisionReview[];
+    runId: string;
   };
 
   type RunSnapshot = {
@@ -7070,6 +7615,61 @@ declare namespace API {
     start?: number;
   };
 
+  type SceneDecision = {
+    empty_scene?: boolean;
+    facts?: OccurrenceDecision[];
+    reason?: string;
+    reviewed?: string[];
+    status?: string;
+  };
+
+  type SceneLine = {
+    bound_id?: string;
+    key?: string;
+    source_end?: number;
+    source_start?: number;
+    speaker?: string;
+    text?: string;
+    type?: string;
+  };
+
+  type SceneMatch = {
+    candidates?: string[];
+    quote?: SceneQuote;
+  };
+
+  type ScenePosition = {
+    episode_id?: string;
+    episode_no?: number;
+    episode_title?: string;
+    heading?: string;
+    inherited?: boolean;
+    reason?: string;
+    review_revision?: number;
+    scene_key?: string;
+    scene_no?: number;
+    source_hash?: string;
+    status?: string;
+    structure_id?: string;
+    structure_version?: number;
+  };
+
+  type SceneQuote = {
+    end?: number;
+    field?: string;
+    line_key?: string;
+    start?: number;
+    text?: string;
+  };
+
+  type SceneSubject = {
+    aliases?: string[];
+    id?: string;
+    kind?: string;
+    name?: string;
+    version_id?: string;
+  };
+
   type SceneTimeline = {
     aspect_ratio?: string;
     canvas_id?: string;
@@ -7077,6 +7677,7 @@ declare namespace API {
     episode_title?: string;
     export_revision?: number;
     fps?: number;
+    product_brief_id?: string;
     shots?: SceneTimelineShot[];
     timeline_node_id?: string;
   };
@@ -7092,6 +7693,7 @@ declare namespace API {
     prompt?: string;
     revision?: number;
     sha256?: string;
+    shot_digest?: string;
     status?: string;
     title?: string;
   };
@@ -7211,6 +7813,13 @@ declare namespace API {
     team_creation_enabled?: boolean;
   };
 
+  type shareProductBriefParams = {
+    /** 项目 UUID */
+    pid: string;
+    /** 商品版本 UUID */
+    bid: string;
+  };
+
   type ShotFieldChoice = {
     decision: "adopted" | "discarded";
   };
@@ -7220,6 +7829,13 @@ declare namespace API {
     content_revision?: string;
     proposal_id?: string;
     status?: "pending" | "adopted" | "discarded";
+  };
+
+  type ShotImageDraft = {
+    canvas_id?: string;
+    image_node_id?: string;
+    shot_id?: string;
+    source_node_id?: string;
   };
 
   type ShotVideoDraft = {
@@ -7244,17 +7860,30 @@ declare namespace API {
     version?: string;
   };
 
+  type SkillPublication = {
+    audience?: string;
+    expected_current_hash?: string;
+    resource_hash?: string;
+  };
+
   type SkillVersion = {
     builtin_name?: string;
+    delivery_count?: number;
     delivery_kind?: string;
     delivery_kinds?: string[];
+    delivery_shape?: string;
     description?: string;
     enabled?: boolean;
     entries?: string[];
+    flow_eligible?: boolean;
     generation_kind?: string;
     name?: string;
+    other_project?: boolean;
+    owned?: boolean;
     preview_image?: string;
+    publication?: string;
     reasoning_effort?: string;
+    required_input?: string;
     resource_hash?: string;
     role?: string;
     scope?: string;
@@ -7343,6 +7972,14 @@ declare namespace API {
   };
 
   type SourceKind = "chapter" | "episode" | "document";
+
+  type SourceLine = {
+    end?: number;
+    key?: string;
+    start?: number;
+    suggested?: string;
+    text?: string;
+  };
 
   type SourceMedia = {
     bindingId?: string;
@@ -7614,6 +8251,17 @@ declare namespace API {
     shot_id: string;
     shot_revision: number;
   };
+
+  type StructureReceipt = {
+    episode_revision?: number;
+    project_revision?: number;
+    review_status?: StructureReviewStatus;
+    script_revision?: number;
+    structure_id?: string;
+    version_no?: number;
+  };
+
+  type StructureReviewStatus = "candidate" | "confirmed";
 
   type StudioBrief = {
     choose_skill?: boolean;
@@ -7949,6 +8597,7 @@ declare namespace API {
   type TaskInput = {
     mask_asset_id?: string | null;
     media_asset_id?: string | null;
+    media_asset_revision?: number;
     role?: string;
     sequence?: number;
     text?: string | null;
@@ -7959,6 +8608,8 @@ declare namespace API {
     id?: string;
     kind?: string;
     media_asset_id?: string | null;
+    /** MediaAssetRevision is the version visible to the author in this task snapshot. */
+    media_asset_revision?: number;
     metadata?: number[];
     moderation_status?: string;
     /** OutputPolicy explicitly distinguishes usable unreviewed text from moderation approval. */
@@ -8312,9 +8963,49 @@ declare namespace API {
     | "failed"
     | "cancelled";
 
+  type Turnaround = {
+    asset_id?: string;
+    asset_revision?: number;
+    entry_id?: string;
+    expected_revision?: number;
+    look_id?: string;
+    operation_id?: string;
+    output_id?: string;
+    version_id?: string;
+  };
+
+  type TurnaroundImage = {
+    asset_id?: string;
+    asset_revision?: number;
+  };
+
+  type TurnaroundResult = {
+    character_title?: string;
+    confirmed_version_id?: string;
+    image?: TurnaroundImage;
+    operation_id?: string;
+    output_id?: string;
+    status?: string;
+    target?: TurnaroundTarget;
+  };
+
+  type TurnaroundTarget = {
+    entry_id?: string;
+    expected_revision?: number;
+    look_id?: string;
+    version_id?: string;
+  };
+
   type unarchiveProjectParams = {
     /** 项目UUID */
     pid: string;
+  };
+
+  type UnassignedLine = {
+    content?: string;
+    line_key?: string;
+    span_end?: number;
+    span_start?: number;
   };
 
   type unbindBibleVoiceParams = {
@@ -8368,6 +9059,49 @@ declare namespace API {
     id: string;
     /** Appearance UUID */
     look: string;
+  };
+
+  type UpdateEvalCaseInput = {
+    active?: boolean;
+    expectations?: Record<string, any>;
+    input?: Record<string, any>;
+    rubric?: Record<string, any>;
+    tags?: string[];
+    title?: string;
+    version: number;
+  };
+
+  type updateEvalCaseParams = {
+    /** ID */
+    id: string;
+  };
+
+  type UpdateEvalDatasetInput = {
+    active?: boolean;
+    description?: string;
+    name?: string;
+    version: number;
+  };
+
+  type updateEvalDatasetParams = {
+    /** ID */
+    id: string;
+  };
+
+  type UpdateEvalSuiteInput = {
+    active?: boolean;
+    baselineRunId?: string | null;
+    description?: string;
+    graders?: CreateEvalSuiteInputGraders[];
+    judgeConfig?: EvalJudgeLimits;
+    name?: string;
+    thresholds?: Record<string, any>;
+    updatedAt: string;
+  };
+
+  type updateEvalSuiteParams = {
+    /** ID */
+    id: string;
   };
 
   type UpdateLogicalModelInput = {
@@ -8453,6 +9187,7 @@ declare namespace API {
 
   type UpsertHitlPolicyInput = {
     autoApproveToolNames: string[];
+    expectedUpdatedAt?: string | null;
     forceInterruptToolNames: string[];
     interruptTimeoutSec: number;
     mode: "strict" | "balanced" | "autonomous";
@@ -8462,6 +9197,9 @@ declare namespace API {
   };
 
   type UpsertMemoryPreferenceRequest = {
+    create_only?: boolean;
+    expected_id?: string;
+    expected_updated_at?: string;
     pref_key?: string;
     pref_value?: string;
     scope?: string;
@@ -8754,6 +9492,15 @@ declare namespace API {
   type withdrawAiCreditGrantParams = {
     /** 赠送单 ID */
     id: string;
+  };
+
+  type withdrawProductBriefParams = {
+    /** 项目 UUID */
+    pid: string;
+    /** 商品版本 UUID */
+    bid: string;
+    /** 授权 UUID */
+    placement: string;
   };
 
   type withdrawProjectKnowledgeSourceParams = {
