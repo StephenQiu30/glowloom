@@ -412,7 +412,9 @@ jobs:
           pnpm test --runTestsByPath \
             tests/unit/{module-boundaries,api-generation,business-storage-policy,canvas-live-proxy,proxy,theme-policy}.test.ts \
             tests/unit/session-recovery-integration.test.tsx \
-            tests/unit/app/api/\[...path\]/*.test.ts \
+            tests/unit/app/api/*.test.ts \
+            tests/unit/lib/{request,sse-adapter}.test.ts \
+            tests/unit/server/backend-origin.test.ts \
             tests/unit/app/invitations/_components/invitations-page.test.tsx \
             tests/unit/components/auth/{contracts,invitation-continuity}.test.ts \
             tests/unit/components/governance/use-read-boundary.test.tsx
