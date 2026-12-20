@@ -666,7 +666,18 @@ function InfiniteCanvasPage({
   const framedPanel = useRef("");
   const pendingPanel = useRef<number | undefined>(undefined);
   useEffect(() => {
-    const cancel = () => {
+    const cancel = (event?: Event) => {
+      if (pendingPanel.current === undefined) return;
+      // Opening the assistant keeps the selection and its generator. Native
+      // focus transfers between controls also emit a captured blur.
+      if (event?.type === "blur" && event.target !== window) return;
+      if (
+        event?.target instanceof Element &&
+        event.target.closest(
+          "[data-canvas-conversation-trigger], #canvas-conversation-panel",
+        )
+      )
+        return;
       window.clearTimeout(pendingPanel.current);
       pendingPanel.current = undefined;
     };

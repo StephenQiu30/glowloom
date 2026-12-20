@@ -1431,54 +1431,67 @@ it("双击空图片聚焦节点，重复双击保留原创作面板", () => {
   expect(screen.getByText("创作面板")).toBe(panel);
 });
 
-it("底边节点首次按下并松开不抢先移位，双击只取景一次", () => {
-  jest.useFakeTimers();
-  jest
-    .spyOn(HTMLElement.prototype, "getBoundingClientRect")
-    .mockReturnValue(new DOMRect(0, 0, 1440, 900));
-  const { surface } = renderEditor(
-    [
-      {
-        id: "edge",
-        title: "边缘",
-        type: "image",
-        position: { x: 120, y: 540 },
-        width: 320,
-        height: 320,
-      },
-    ],
-    false,
-    [],
-    true,
-  );
-  const node = surface.querySelector<HTMLElement>("[data-node-id]")!;
-  const body = node.querySelector(".canvas-node-body")!;
-  const world = surface.querySelector<HTMLElement>("[data-canvas-world]")!;
-  const start = world.style.transform;
-  const press = {
-    pointerId: 91,
-    pointerType: "mouse",
-    button: 0,
-    buttons: 1,
-    clientX: 270,
-    clientY: 690,
-  };
-  const click = (detail: number) => {
-    fireEvent.pointerDown(body, press);
-    fireEvent.mouseDown(body, { ...press, detail });
-    fireEvent.pointerUp(body, { ...press, buttons: 0 });
-    fireEvent.click(body, { detail });
-  };
-  click(1);
-  act(() => jest.advanceTimersByTime(150));
-  expect(world.style.transform).toBe(start);
-  click(2);
-  fireEvent.doubleClick(body, { detail: 2 });
-  const centered = world.style.transform;
-  expect(centered).not.toBe(start);
-  expect(document.activeElement).toBe(node);
-  const panel = screen.getByText("创作面板");
-  act(() => jest.advanceTimersByTime(500));
-  expect(world.style.transform).toBe(centered);
-  expect(screen.getByText("创作面板")).toBe(panel);
-});
+it.each(["双击", "打开助手"])(
+  "底边节点首次松开不抢先移位，随后%s保留创作面板",
+  (action) => {
+    jest.useFakeTimers();
+    jest
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockReturnValue(new DOMRect(0, 0, 1440, 900));
+    const { surface } = renderEditor(
+      [
+        {
+          id: "edge",
+          title: "边缘",
+          type: "image",
+          position: { x: 120, y: 540 },
+          width: 320,
+          height: 320,
+        },
+      ],
+      false,
+      [],
+      true,
+    );
+    const node = surface.querySelector<HTMLElement>("[data-node-id]")!;
+    const body = node.querySelector(".canvas-node-body")!;
+    const world = surface.querySelector<HTMLElement>("[data-canvas-world]")!;
+    const start = world.style.transform;
+    const press = {
+      pointerId: 91,
+      pointerType: "mouse",
+      button: 0,
+      buttons: 1,
+      clientX: 270,
+      clientY: 690,
+    };
+    const click = (detail: number) => {
+      fireEvent.pointerDown(body, press);
+      fireEvent.mouseDown(body, { ...press, detail });
+      fireEvent.pointerUp(body, { ...press, buttons: 0 });
+      fireEvent.click(body, { detail });
+    };
+    click(1);
+    act(() => jest.advanceTimersByTime(150));
+    expect(world.style.transform).toBe(start);
+    if (action === "打开助手") {
+      const trigger = screen.getByText("独立控件");
+      trigger.setAttribute("data-canvas-conversation-trigger", "");
+      fireEvent.pointerDown(trigger, press);
+      act(() => trigger.focus());
+      fireEvent.pointerUp(trigger, { ...press, buttons: 0 });
+      act(() => jest.advanceTimersByTime(400));
+      expect(screen.getByText("创作面板")).toBeTruthy();
+      return;
+    }
+    click(2);
+    fireEvent.doubleClick(body, { detail: 2 });
+    const centered = world.style.transform;
+    expect(centered).not.toBe(start);
+    expect(document.activeElement).toBe(node);
+    const panel = screen.getByText("创作面板");
+    act(() => jest.advanceTimersByTime(500));
+    expect(world.style.transform).toBe(centered);
+    expect(screen.getByText("创作面板")).toBe(panel);
+  },
+);
