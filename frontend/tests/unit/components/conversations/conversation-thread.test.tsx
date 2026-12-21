@@ -159,6 +159,36 @@ it("anchors each user turn and keeps assistant actions with their reply", () => 
   expect(reply.getByRole("button", { name: "引用" })).toBeTruthy();
 });
 
+it.each([false, true])(
+  "读取引用后仅在用户仍停留于原按钮时聚焦输入区，移开焦点 %s",
+  (moved) => {
+    const c = controller();
+    const onQuoteSelected = mockFn();
+    const thread = () => (
+      <ConversationThread
+        conversation={c}
+        projectID="project"
+        onQuoteSelected={onQuoteSelected}
+      />
+    );
+    const view = render(thread());
+    const quote = screen.getByRole("button", { name: "引用" });
+    quote.focus();
+    fireEvent.click(quote);
+    expect(c.quoteMessage).toHaveBeenCalledWith("old", "message");
+    expect(onQuoteSelected).not.toHaveBeenCalled();
+    if (moved) screen.getByRole("button", { name: "复制回复" }).focus();
+    c.quote = {
+      identity: "session",
+      ref: { run_id: "old", message_id: "message" },
+      text: "原来的回复",
+    };
+    view.rerender(thread());
+    view.rerender(thread());
+    expect(onQuoteSelected).toHaveBeenCalledTimes(moved ? 0 : 1);
+  },
+);
+
 it("places the expandable public activity before the completed reply", () => {
   const c = controller();
   c.runMap.old!.snapshot.state = {

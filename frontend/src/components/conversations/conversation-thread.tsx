@@ -8,7 +8,14 @@ import { TurnaroundCandidate, TurnaroundResults } from "./turnaround-candidate";
 import { AssetDraftAction } from "./asset-draft-action";
 import { ShotDraftActions } from "./shot-video-action";
 import { ShotFieldProposal } from "./shot-field-proposal";
-import { Fragment, useCallback, useEffect, useState } from "react";
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+} from "react";
 import {
   DropdownMenu,
   DropdownMenuTrigger,
@@ -88,6 +95,7 @@ export function ConversationThread({
   onAdoptResult,
   onAdoptText,
   onReference,
+  onQuoteSelected,
   onOpenSource,
   replyAction,
   displayInput,
@@ -100,6 +108,7 @@ export function ConversationThread({
   projectID: string;
   writable?: boolean;
   onUseReply?: (text: string) => void;
+  onQuoteSelected?: () => void;
   onOpenSource?: (source: ProjectSource) => void;
   onOpenEpisode?: (id: string) => void;
   onOpenCanvasScene?: (scene: ConversationCanvasSceneSync) => void;
@@ -121,6 +130,23 @@ export function ConversationThread({
   useReplyLabel?: string;
 }) {
   const [notice, setNotice] = useState("");
+  const pendingQuote = useRef<{
+    trigger: HTMLButtonElement;
+    run: string;
+    message: string;
+  } | null>(null);
+  const focusQuote = useEffectEvent(() => onQuoteSelected?.());
+  useEffect(() => {
+    const pending = pendingQuote.current;
+    if (!pending || !c.quote) return;
+    if (
+      pending.run !== c.quote.ref.run_id ||
+      pending.message !== c.quote.ref.message_id
+    )
+      return;
+    pendingQuote.current = null;
+    if (document.activeElement === pending.trigger) focusQuote();
+  }, [c.quote]);
   return (
     <MessageScrollerProvider autoScroll defaultScrollPosition="end">
       <MessageScroller className="flex-1">
@@ -413,7 +439,10 @@ export function ConversationThread({
                       ) : null}
                       {s.input?.quote ? (
                         <blockquote className="mt-2 line-clamp-3 border-l-2 pl-2 text-xs text-muted-foreground">
-                          {s.input.quote.text}
+                          <MarkdownContent
+                            value={s.input.quote.text ?? ""}
+                            plainText
+                          />
                         </blockquote>
                       ) : null}
                     </ChatPanelUserMessage>
@@ -599,9 +628,14 @@ export function ConversationThread({
                               aria-label="引用"
                               variant="ghost"
                               size="icon-sm"
-                              onClick={() =>
-                                void c.quoteMessage(s.root_run_id, message.id)
-                              }
+                              onClick={(event) => {
+                                pendingQuote.current = {
+                                  trigger: event.currentTarget,
+                                  run: s.root_run_id,
+                                  message: message.id,
+                                };
+                                void c.quoteMessage(s.root_run_id, message.id);
+                              }}
                             >
                               <Quote />
                             </Button>

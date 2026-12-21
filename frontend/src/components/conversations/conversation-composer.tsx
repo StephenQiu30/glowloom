@@ -35,6 +35,7 @@ import {
   RefreshCw,
 } from "lucide-react";
 import { cn } from "cn";
+import { MarkdownContent } from "@/components/canvas-editor/runtime/components/editor/markdown-content.tsx";
 import { CanvasReferenceChips } from "./canvas-reference-chips";
 import {
   PromptEditor,
@@ -571,8 +572,8 @@ export function ConversationComposer({
           <div className="mb-3 flex items-start gap-2 rounded-lg border-l-2 bg-muted/60 px-3 py-2 text-sm">
             <div className="min-w-0 flex-1">
               <p className="mb-1 text-xs text-muted-foreground">引用回复</p>
-              <p className="line-clamp-2 break-words whitespace-pre-wrap">
-                {c.quote.text}
+              <p className="line-clamp-2 break-words">
+                <MarkdownContent value={c.quote.text} plainText />
               </p>
             </div>
             <Button
@@ -580,7 +581,10 @@ export function ConversationComposer({
               size="icon-sm"
               className="shrink-0 max-md:size-11"
               aria-label="移除引用"
-              onClick={c.clearQuote}
+              onClick={() => {
+                c.clearQuote();
+                session?.editor.commands.focus();
+              }}
             >
               <X />
             </Button>

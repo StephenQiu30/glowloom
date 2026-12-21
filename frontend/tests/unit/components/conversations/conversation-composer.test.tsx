@@ -77,6 +77,33 @@ it("shows a blocking reason in a canvas draft without adding instructions to the
   expect(value.send).not.toHaveBeenCalled();
 });
 
+it("引用预览使用分镜正文，不显示 Markdown 标记或空行，也不修改原始引用", () => {
+  const value = controller();
+  const text =
+    "**雨夜末班车**\n\n1. **全景**：车停在站台。\n2. **中景**：乘客上车。";
+  value.quote = {
+    identity: "test",
+    ref: { run_id: "run", message_id: "message" },
+    text,
+  };
+  render(
+    <ConversationComposer
+      conversation={value}
+      contextKey="test"
+      projectID="project"
+      authorized
+      onChooseProject={() => {}}
+    />,
+  );
+  expect(screen.getByText(/雨夜末班车/).textContent).toBe(
+    "雨夜末班车 全景：车停在站台。 中景：乘客上车。",
+  );
+  expect(value.quote.text).toBe(text);
+  fireEvent.click(screen.getByRole("button", { name: "移除引用" }));
+  expect(value.clearQuote).toHaveBeenCalledTimes(1);
+  expect(value.send).not.toHaveBeenCalled();
+});
+
 it("submits from the keyboard only when sending is eligible", () => {
   const value = controller();
   render(

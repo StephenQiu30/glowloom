@@ -23,9 +23,11 @@ const literalHtml = Extension.create({
 export function MarkdownContent({
   value,
   className,
+  plainText = false,
 }: {
   value: string;
   className?: string;
+  plainText?: boolean;
 }) {
   const content = useMemo(() => {
     const markdown = new MarkdownManager({
@@ -33,9 +35,11 @@ export function MarkdownContent({
     });
     return markdown.parse(value);
   }, [value]);
+  const text = documentText(content);
+  if (plainText) return (text.trim() || value).replace(/\s+/g, " ").trim();
   return (
     <RichTextContent
-      value={documentText(content)}
+      value={text}
       document={{ schemaVersion: 1, content }}
       className={className}
     />

@@ -481,6 +481,7 @@ export function ConversationWorkspace({
           onAdoptResult={onAdoptResult}
           onAdoptText={onAdoptText}
           onReference={canReference ? referenceResult : undefined}
+          onQuoteSelected={() => composer.current?.focusPrompt()}
           onOpenSource={readable ? openKnowledge : undefined}
           replyAction={authorized ? replyAction : undefined}
           displayInput={
