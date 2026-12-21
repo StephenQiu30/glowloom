@@ -13,7 +13,6 @@ import {
   type ReactElement,
 } from "react";
 import {
-  ArrowUp,
   AtSign,
   ChevronDown,
   Plus,
@@ -32,8 +31,6 @@ import { type Project } from "@/components/projects/project";
 import { useConversationScope } from "@/components/conversations/use-conversation-scope";
 import type { GenerationSeed } from "@/components/generation/generation-input";
 import {
-  ComposerToolbar,
-  ComposerToolbarActions,
   ComposerToolbarPopover,
   ComposerToolbarButton,
 } from "@/components/generation/composer-toolbar";
@@ -42,13 +39,18 @@ import { ReferenceStack } from "@/components/generation/reference-stack";
 import { CreationPrerequisitePopover } from "@/components/generation/creation-prerequisite-popover";
 import { Button } from "@/components/ui/button";
 import { Field, FieldGroup } from "@/components/ui/field";
-import { InputGroup, InputGroupAddon } from "@/components/ui/input-group";
+import {
+  ComposerBar,
+  ComposerToolbar,
+  ComposerActions,
+  ComposerSend,
+  ComposerAttachments,
+} from "@/components/ui/assistant-ui/elements/composer";
 
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useSpaceSwitchGuard } from "@/components/spaces/space-switch-guard";
 import { useHomeDraftRecovery } from "./home-draft-recovery";
 import { CreationEntryPrompt } from "@/components/generation/creation-entry-prompt";
-import { ComposerLight } from "@/components/generation/composer-light";
 import { ReferenceControls } from "@/components/generation/reference-controls";
 import type { ComposerSession } from "@/components/generation/composer-session";
 import {
@@ -438,13 +440,7 @@ function ScopedHomeCreation({ initialType }: { initialType: CreationType }) {
                 >
                   <FieldGroup>
                     <Field>
-                      <InputGroup
-                        data-variant="composer"
-                        className="creation-input-surface creation-composer"
-                      >
-                        <ComposerLight
-                          quiet={hasInput || locked || switching}
-                        />
+                      <ComposerBar role="group" className="min-w-0">
                         <div
                           className={
                             type === "motion"
@@ -453,10 +449,7 @@ function ScopedHomeCreation({ initialType }: { initialType: CreationType }) {
                           }
                         >
                           {acceptsReferences && (
-                            <InputGroupAddon
-                              align="inline-start"
-                              className="creation-reference-tools max-w-1/2"
-                            >
+                            <ComposerAttachments className="creation-reference-tools max-w-1/2">
                               {currentEditor && session && space ? (
                                 <ReferenceControls
                                   session={currentEditor}
@@ -486,7 +479,7 @@ function ScopedHomeCreation({ initialType }: { initialType: CreationType }) {
                                   onRemove={() => {}}
                                 />
                               )}
-                            </InputGroupAddon>
+                            </ComposerAttachments>
                           )}
                           {type !== "motion" && (
                             <CreationEntryPrompt
@@ -592,29 +585,26 @@ function ScopedHomeCreation({ initialType }: { initialType: CreationType }) {
                           <div className="creation-project-control">
                             {projectControl}
                           </div>
-                          <ComposerToolbarActions>
+                          <ComposerActions role="group">
                             {!supported && (
                               <span className="text-xs text-muted-foreground">
                                 暂未开放
                               </span>
                             )}
-                            <ComposerToolbarButton
+                            <ComposerSend
                               type="submit"
-                              variant="default"
-                              size="icon"
-                              className="creation-submit rounded-full"
+                              idle={supported && !hasInput}
+                              streaming={false}
                               disabled={supported && !hasInput}
                               aria-label={
                                 supported
                                   ? "开始生成"
                                   : `${activeType.label}暂未开放`
                               }
-                            >
-                              <ArrowUp />
-                            </ComposerToolbarButton>
-                          </ComposerToolbarActions>
+                            />
+                          </ComposerActions>
                         </ComposerToolbar>
-                      </InputGroup>
+                      </ComposerBar>
                     </Field>
                   </FieldGroup>
                 </form>

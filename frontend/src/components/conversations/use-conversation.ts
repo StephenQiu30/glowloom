@@ -573,6 +573,12 @@ export function useConversation({
       (!activeRun || !terminalStatuses.has(activeRun.snapshot.state.status))) ||
     stopping;
   const authorized = enabled && writable && !!projectID && !state.denied;
+  const historyUnavailable =
+    enabled &&
+    !!state.sessionID &&
+    state.historyStatus === "unavailable" &&
+    !state.denied &&
+    state.phase === "idle";
   const submissionBusy =
     state.historyStatus !== "ready" ||
     state.modelCatalogLoading ||
@@ -640,6 +646,8 @@ export function useConversation({
     productionError ??
     creationFlow.error;
   function checkSubmission() {
+    if (historyUnavailable)
+      return { allowed: false, reason: "请先重新读取对话" };
     if (
       cardCount !== undefined &&
       (!scriptExcerpt ||
@@ -2078,6 +2086,9 @@ export function useConversation({
     phase: state.phase,
     canRetrySubmission: state.canRetrySubmission,
     historyLoading: state.historyStatus === "loading",
+    retryHistory: historyUnavailable
+      ? () => setRefreshKey((n) => n + 1)
+      : undefined,
     checkingSubmission: state.checkingSubmission,
     error: state.controlFeedback?.text ?? state.error,
     connection: state.connection,

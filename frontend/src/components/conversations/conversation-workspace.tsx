@@ -30,11 +30,18 @@ import { ConversationThread } from "./conversation-thread";
 import { useConversation, type ConversationOptions } from "./use-conversation";
 import dynamic from "next/dynamic";
 import type { ProjectSource } from "./project-citation";
-import { CircleAlert } from "lucide-react";
+import { ErrorState } from "@/components/ui/assistant-ui/elements/error-state";
+import { FieldSet } from "@/components/ui/field";
 import { FeedbackNotice } from "@/components/feedback/feedback-notice";
-import { ConversationMessageSkeleton } from "@/components/layout/loading-state";
 import { Button } from "@/components/ui/button";
-import { Empty, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
+import {
+  EmptyState,
+  EmptyStateGreeting,
+  EmptyStateSuggestion,
+  EmptyStateSuggestions,
+} from "@/components/ui/assistant-ui/elements/empty-state";
+import { ConnectionState } from "@/components/ui/assistant-ui/elements/connection-state";
+import { GenerationLoader } from "@/components/ui/assistant-ui/elements/loading-state";
 import { ProjectMemoryDialog } from "./project-memory-dialog";
 import { PersonalMemoryDialog } from "./personal-memory-dialog";
 import type { ReferenceBinding } from "@/components/generation/prompt-document";
@@ -145,6 +152,7 @@ export function ConversationWorkspace({
   }, [c.phase, onLock]);
   const identity = `${options.ownerKey}/${options.projectID}/${options.sessionID ?? options.canvasID ?? "new"}`;
   const hasMessages = c.summaries.length > 0;
+  const retryHistory = !hasMessages ? c.retryHistory : undefined;
   const welcome = !embedded && !panel && !options.sessionID && !hasMessages;
   const authorized = options.enabled && options.writable !== false && !c.denied;
   const lastId = c.summaries.at(-1)?.root_run_id;
@@ -320,33 +328,25 @@ export function ConversationWorkspace({
     },
   }));
   const skillSuggestions = suggestedSkills.length > 0 && (
-    <div
+    <EmptyStateSuggestions
       role="group"
       aria-label="推荐技能"
       className={cn(
-        "flex gap-2",
+        "max-w-full",
         (panel !== "canvas" || showNext) && "mt-3",
-        homeGeneration
-          ? "[scrollbar-width:none] justify-center-safe overflow-x-auto overscroll-x-contain [&>button]:shrink-0"
-          : "flex-wrap justify-center",
+        homeGeneration &&
+          "[scrollbar-width:none] flex-nowrap justify-center-safe overflow-x-auto overscroll-x-contain [&>button]:shrink-0",
       )}
     >
-      {suggestedSkills.map((skill) => {
+      {suggestedSkills.map((skill, index) => {
         const selected = c.settings.skills.some((pin) =>
           isSameSkillVersion(pin, skill),
         );
         return (
-          <Button
+          <EmptyStateSuggestion
             key={`${skill.skill_id}/${skill.version}`}
-            variant={selected ? "secondary" : "outline"}
-            size="sm"
-            data-size="skill"
-            className={cn(
-              "rounded-full px-3.5 max-md:min-h-11",
-              !selected &&
-                panel !== "canvas" &&
-                "bg-card/60 text-muted-foreground hover:bg-accent hover:text-foreground",
-            )}
+            index={index}
+            className="max-w-full truncate pointer-coarse:min-h-11"
             aria-pressed={selected}
             disabled={c.active || c.phase !== "idle"}
             onClick={() => {
@@ -361,21 +361,19 @@ export function ConversationWorkspace({
               composer.current?.focusPrompt();
             }}
           >
-            <span className="truncate">
-              <span aria-hidden="true">/ </span>
-              {skill.name || "创作技能"}
-            </span>
-          </Button>
+            <span aria-hidden>{selected ? "✓ " : "/ "}</span>
+            {skill.name || "创作技能"}
+          </EmptyStateSuggestion>
         );
       })}
-    </div>
+    </EmptyStateSuggestions>
   );
   return (
     <div
+      data-conversation-workspace={(!embedded && !panel) || undefined}
       data-conversation-welcome={welcome || undefined}
       className={cn(
         "flex min-h-0 min-w-0 flex-col",
-        !embedded && !panel && "[--conversation-column:63.25rem]",
         embedded ? hasMessages && "h-[min(80dvh,900px)]" : "flex-1",
       )}
     >
@@ -411,7 +409,7 @@ export function ConversationWorkspace({
           }
         />
       )}
-      {c.historyLoading && !welcome ? (
+      {c.historyLoading && !welcome && hasMessages ? (
         <span role="status" className="sr-only">
           正在读取对话…
         </span>
@@ -433,12 +431,12 @@ export function ConversationWorkspace({
       {options.studioContext &&
       !hasMessages &&
       (c.phase === "submitting" || c.active) ? (
-        <p
+        <GenerationLoader
+          className="flex-1 justify-center"
           role="status"
-          className="flex-1 px-5 pt-6 text-sm text-muted-foreground"
-        >
-          正在发送…
-        </p>
+          tick={0}
+          label="正在发送…"
+        />
       ) : hasMessages ? (
         <ConversationThread
           drama={!!options.studioContext}
@@ -468,6 +466,15 @@ export function ConversationWorkspace({
           }
           useReplyLabel={useReplyLabel}
         />
+      ) : retryHistory ? (
+        <div className="flex min-h-0 flex-1 items-center justify-center">
+          <ErrorState
+            title="无法读取对话"
+            detail={c.error || "请重新读取当前会话。"}
+            retrying={false}
+            onRetry={retryHistory}
+          />
+        </div>
       ) : welcome ? (
         <ConversationWelcome
           key={creationType}
@@ -525,59 +532,51 @@ export function ConversationWorkspace({
           }}
         />
       ) : c.historyLoading ? (
-        <ConversationMessageSkeleton className="mx-auto w-full max-w-[800px] flex-1 px-4 py-6" />
+        <GenerationLoader
+          className="flex-1 justify-center"
+          role="status"
+          tick={0}
+          label="正在读取对话…"
+        />
       ) : !embedded ? (
         options.generationKind && skillSuggestions ? (
           <div className="flex flex-1 items-center justify-center">
             {skillSuggestions}
           </div>
         ) : panel === "canvas" && skillSuggestions ? (
-          <Empty className="canvas-conversation-welcome">
-            <EmptyHeader>
-              <EmptyTitle>
-                <h3>探索更多专业创作模式</h3>
-              </EmptyTitle>
-            </EmptyHeader>
+          <EmptyState className="mx-auto min-h-0 flex-1 justify-center-safe overflow-y-auto px-2 py-4">
+            <EmptyStateGreeting>探索更多专业创作模式</EmptyStateGreeting>
             {skillSuggestions}
-          </Empty>
+          </EmptyState>
         ) : panel && panelEmptyMessage === null ? (
           <div className="flex-1" />
-        ) : panel && authorized && panelEmptyMessage ? (
-          <p className="flex-1 px-3 py-2 text-sm text-muted-foreground">
-            {panelEmptyMessage}
-          </p>
-        ) : panel && authorized && textReference ? (
-          <div className="flex-1 space-y-1 overflow-y-auto py-2">
-            <h3 className="text-base font-medium">想拍什么？</h3>
-            <p className="text-sm text-muted-foreground">
-              说说创意，或引用镜头和素材。
-            </p>
-          </div>
         ) : panel && authorized ? (
-          <div className="flex flex-1 items-center justify-center px-4 text-center text-muted-foreground">
-            聊聊你想创作什么。
-          </div>
+          <EmptyState className="mx-auto min-h-0 flex-1 justify-center-safe overflow-y-auto px-3 py-2">
+            <EmptyStateGreeting>
+              {panelEmptyMessage ||
+                (textReference ? "想拍什么？" : "聊聊你想创作什么。")}
+            </EmptyStateGreeting>
+            {!panelEmptyMessage && textReference && (
+              <p className="text-sm text-muted-foreground">
+                说说创意，或引用镜头和素材。
+              </p>
+            )}
+          </EmptyState>
         ) : (
           <div className="flex-1" />
         )
       ) : null}
-      {c.phase === "unknown" ||
-      c.error ||
-      c.connection !== "connected" ||
-      (unresolved && !(options.studioContext && c.active)) ? (
-        <div className="mx-auto mb-3 w-full max-w-[var(--conversation-column,1014px)] empty:hidden">
+      {retryHistory ? null : c.phase === "unknown" ||
+        c.error ||
+        (unresolved && !(options.studioContext && c.active)) ? (
+        <div className="mx-auto mb-3 w-full max-w-[var(--conversation-column,100%)] empty:hidden">
           <FeedbackNotice
             inline={Boolean(panel)}
             key={`${identity}/${c.phase === "unknown" ? "unknown" : c.error || c.connection}`}
             message={
               c.phase === "unknown"
                 ? "发送结果待确认"
-                : c.error ||
-                  (unresolved
-                    ? "任务结果待确认"
-                    : c.connection === "recovering"
-                      ? "正在恢复消息连接…"
-                      : "消息连接已断开")
+                : c.error || "任务结果待确认"
             }
             description={
               c.phase === "unknown"
@@ -587,13 +586,7 @@ export function ConversationWorkspace({
                     : "草稿已保留，请先查看状态。")
                 : undefined
             }
-            tone={
-              c.phase === "unknown" ||
-              c.connection !== "connected" ||
-              unresolved
-                ? "info"
-                : "error"
-            }
+            tone={c.phase === "unknown" || unresolved ? "info" : "error"}
             action={{
               label:
                 c.phase === "unknown" && c.canRetrySubmission
@@ -607,39 +600,27 @@ export function ConversationWorkspace({
             }}
           />
         </div>
+      ) : c.connection !== "connected" ? (
+        <ConnectionState
+          className="mx-auto mb-3"
+          role="status"
+          phase={c.connection === "recovering" ? "reconnecting" : "dropped"}
+          onRetry={c.refresh}
+        />
       ) : null}
-      <div
-        className={cn(
-          "mx-auto w-full shrink-0",
-          alternateComposer && "conversation-direct-surface",
-          "max-w-[var(--conversation-column,1014px)]",
-        )}
-      >
+      <div className="mx-auto w-full max-w-[var(--conversation-column,100%)] shrink-0">
         {c.modelCatalogError && !alternateComposer && (
-          <div
-            className="mb-2 flex items-center gap-2 px-2 text-sm text-muted-foreground"
-            role="status"
+          <FieldSet
+            className="mb-2"
+            disabled={c.phase !== "idle" || c.checkingSubmission}
           >
-            <CircleAlert
-              className="size-4 shrink-0 text-destructive"
-              aria-hidden="true"
+            <ErrorState
+              title="无法读取对话模型"
+              detail={c.modelCatalogError}
+              retrying={c.modelCatalogLoading}
+              onRetry={c.retryModelCatalog}
             />
-            <span className="min-w-0 flex-1">无法读取对话模型</span>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              data-size="toolbar"
-              disabled={
-                c.modelCatalogLoading ||
-                c.phase !== "idle" ||
-                c.checkingSubmission
-              }
-              onClick={c.retryModelCatalog}
-            >
-              {c.modelCatalogLoading ? "正在重试…" : "重试"}
-            </Button>
-          </div>
+          </FieldSet>
         )}
         {showNext && skillSuggestions}
         {options.writable === false ? (
@@ -679,12 +660,10 @@ export function ConversationWorkspace({
                   projectSetting
                 )
               }
-              welcome={welcome}
               standalone={!panel && !embedded}
               compactEntry={compactEntry}
               panel={panel}
               homeGeneration={homeGeneration || (!panel && !embedded)}
-              showIdleLight={embedded && homeGeneration}
               textReference={textReference}
             />
           ))

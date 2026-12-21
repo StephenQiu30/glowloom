@@ -17,7 +17,8 @@ import {
 import { validatePromptDraft } from "@/components/generation/prompt-document";
 import { RichGeneration } from "@/components/generation/rich-generation";
 import { TaskDetail } from "@/components/generation/task-detail";
-import { ContentState } from "@/components/layout/content-state";
+import { GenerationLoader } from "@/components/ui/assistant-ui/elements/loading-state";
+import { ErrorState } from "@/components/ui/assistant-ui/elements/error-state";
 import { PageActionToolbar } from "@/components/layout/page-toolbar";
 import { Button } from "@/components/ui/button";
 import {
@@ -30,7 +31,6 @@ import {
 } from "@/components/ui/message-scroller";
 import { readErrorMessage } from "@/lib/read-error";
 import { useConversationScope } from "./use-conversation-scope";
-import styles from "./conversation-page.module.css";
 
 export type GenerationWorkspaceEntry = {
   operationID: string;
@@ -105,7 +105,7 @@ export function GenerationWorkspace({
 
   return (
     <div
-      className={`${styles.page} flex h-full min-h-0 min-w-0 flex-col [--conversation-column:50rem]`}
+      className="flex h-full min-h-0 min-w-0 flex-col"
       data-generation-workspace
     >
       <PageActionToolbar local label="创作操作">
@@ -169,25 +169,22 @@ export function GenerationWorkspace({
                     />
                   </MessageScrollerItem>
                 ))}
-              {session && !project.data && (
-                <ContentState
-                  title={project.error ? "无法打开创作" : "正在打开创作"}
-                  state={project.error ? "error" : "loading"}
-                  description={
-                    project.error ? readErrorMessage(project.error) : undefined
-                  }
-                  actions={
-                    project.error && (
-                      <Button
-                        variant="outline"
-                        onClick={() => void project.mutate()}
-                      >
-                        重试
-                      </Button>
-                    )
-                  }
-                />
-              )}
+              {session &&
+                !project.data &&
+                (project.error ? (
+                  <ErrorState
+                    title="无法打开创作"
+                    detail={readErrorMessage(project.error)}
+                    retrying={project.isValidating}
+                    onRetry={() => void project.mutate()}
+                  />
+                ) : (
+                  <GenerationLoader
+                    role="status"
+                    label="正在打开创作"
+                    tick={0}
+                  />
+                ))}
             </MessageScrollerContent>
           </MessageScrollerViewport>
           <MessageScrollerButton className="pointer-coarse:size-11" />

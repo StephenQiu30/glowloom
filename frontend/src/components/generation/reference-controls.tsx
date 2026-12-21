@@ -1,4 +1,5 @@
 "use client";
+import { ComposerAttachmentChip } from "@/components/ui/assistant-ui/elements/composer";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import dynamic from "next/dynamic";
 import { cn } from "cn";
@@ -1033,6 +1034,28 @@ export function ReferenceControls({
       </Button>
     </div>
   );
+  // Only unassigned image and document files are plain attachments. Frame,
+  // subject and voice slots retain their role-specific previews and labels.
+  function fileChip(ref: ReferenceBinding) {
+    const file = files.get(ref.id);
+    if (
+      !file ||
+      ref.source.kind !== "pending_upload" ||
+      (ref.role !== "reference_image" && ref.role !== "reference_document")
+    )
+      return null;
+    const sending = uploading.includes(ref.id);
+    return (
+      <ComposerAttachmentChip
+        attachment={{
+          kind: ref.mediaKind === "image" ? "image" : "text",
+          name: file.name,
+          meta: sending ? "正在上传" : "待上传，草稿可保存",
+          state: sending ? "uploading" : "pending",
+        }}
+      />
+    );
+  }
   const referenceCards = (
     <div className={cn("grid grid-cols-1 gap-2", !compact && "sm:grid-cols-2")}>
       {draft.references
@@ -1106,11 +1129,13 @@ export function ReferenceControls({
             </Select>
             {ref.source.kind === "pending_upload" && (
               <div className="space-y-2 text-sm">
-                <p>
-                  {files.has(ref.id)
-                    ? "待上传，草稿可保存"
-                    : "请原位重选文件，引用编号会保留"}
-                </p>
+                {fileChip(ref) ?? (
+                  <p>
+                    {files.has(ref.id)
+                      ? "待上传，草稿可保存"
+                      : "请原位重选文件，引用编号会保留"}
+                  </p>
+                )}
                 <Button
                   disabled={disabled}
                   variant="ghost"
@@ -1723,6 +1748,7 @@ export function ReferenceControls({
                     (source) => source.edgeID === ref.id,
                   );
                   const subjectPreview = unifiedReferencePreview(ref);
+                  const attachment = confirmFile === ref.id && fileChip(ref);
                   return (
                     <Popover
                       key={ref.id}
@@ -1827,10 +1853,12 @@ export function ReferenceControls({
                         <PopoverHeader>
                           <PopoverTitle>
                             <span className="min-w-0 truncate">
-                              {ref.source.kind === "pending_upload"
-                                ? (files.get(ref.id)?.name ??
-                                  displayLabel(ref.id))
-                                : displayLabel(ref.id)}
+                              {attachment
+                                ? "确认上传素材"
+                                : ref.source.kind === "pending_upload"
+                                  ? (files.get(ref.id)?.name ??
+                                    displayLabel(ref.id))
+                                  : displayLabel(ref.id)}
                             </span>
                             {linked ? (
                               <Badge variant="secondary" className="ml-2">
@@ -1844,6 +1872,7 @@ export function ReferenceControls({
                         ref.source.kind === "pending_upload" &&
                         files.has(ref.id) ? (
                           <>
+                            {attachment}
                             {uploadConsent}
                             <Button
                               type="button"

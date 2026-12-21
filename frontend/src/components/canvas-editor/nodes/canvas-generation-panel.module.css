@@ -6,16 +6,11 @@
   border-radius: 1.25rem;
 }
 
-.generator [data-slot="input-group"][data-variant="composer"] {
+.generator [data-slot="composer-bar"] {
   min-height: 206px;
-  gap: 0;
 }
 
-.generator [data-slot="input-group-addon"][data-align="block-start"] {
-  padding-bottom: 0;
-}
-
-.generator [data-variant="composer"] > div > [data-slot="input-group-control"] {
+.generator [data-slot="composer-bar"] > div > [data-slot="composer-editor"] {
   padding-block: 12px;
 }
 
@@ -48,12 +43,12 @@
   width: 32px;
 }
 
-.generator [data-composer-toolbar] {
+.generator [data-slot="composer-toolbar"] {
   gap: 4px;
   font-family: var(--canvas-ui-font);
 }
 
-.generator [data-composer-toolbar] [data-size="toolbar"] {
+.generator [data-slot="composer-toolbar"] [data-size="toolbar"] {
   gap: 4px;
   font-size: var(--ui-text-caption);
   padding-inline: 8px;

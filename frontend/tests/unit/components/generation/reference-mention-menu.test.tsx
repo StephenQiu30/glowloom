@@ -310,6 +310,9 @@ it("首页加号直接选择文件并插入正文，不重复堆叠，上传仍�
   expect(
     await screen.findByRole("button", { name: "上传文件" }),
   ).toHaveProperty("disabled", true);
+  const file = document.querySelector('[data-slot="composer-attachment"]');
+  expect(file?.getAttribute("data-state")).toBe("pending");
+  expect(file?.textContent).toContain("海边.jpg");
   fireEvent.click(
     screen.getByRole("checkbox", { name: "我已确认这些素材可以用于本次创作" }),
   );

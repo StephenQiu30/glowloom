@@ -207,11 +207,10 @@
   padding: 0 0.3125rem;
 }
 .assistantContent :global(.conversation-composer) {
-  background: color-mix(in srgb, var(--background) 70%, var(--surface-2));
-  border-radius: var(--radius-xl);
   --creation-prompt-min-height: 3rem;
-  min-height: 8rem;
+  min-height: 10.25rem;
   justify-content: space-between;
+  container-type: inline-size;
 }
 .disclosure {
   flex: none;
@@ -485,16 +484,7 @@
     padding: 2.75rem clamp(1rem, 8cqw, 5rem);
   }
 }
-.assistantContent :global(.conversation-composer[data-slot="input-group"]) {
-  min-height: 10.25rem;
-  border-radius: 1.25rem;
-  padding: 0.875rem;
-  container-type: inline-size;
-}
-.assistantContent :global(.composer-toolbar) {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
+.assistantContent :global([data-slot="composer-toolbar"]) {
   gap: 0.25rem;
 }
 .assistantContent
@@ -502,19 +492,25 @@
   display: none;
 }
 @media (width >= 48rem) {
-  .assistantContent :global(.composer-toolbar) {
+  .assistantContent :global([data-slot="composer-toolbar"]) {
     --toolbar-control-size: 2rem;
   }
 }
-.assistantContent :global(.composer-toolbar button[data-size="toolbar"]) {
+.assistantContent
+  :global([data-slot="composer-toolbar"] button[data-size="toolbar"]) {
   padding-inline: 0.5rem;
 }
 .assistantContent
-  :global(.composer-toolbar .reference-stack[data-reference-count="0"] button) {
+  :global(
+    [data-slot="composer-toolbar"]
+      .reference-stack[data-reference-count="0"]
+      button
+  ) {
   padding-inline: 0;
 }
 @container (width < 17rem) {
-  .assistantContent :global(.composer-toolbar button[data-drama-tool] span) {
+  .assistantContent
+    :global([data-slot="composer-toolbar"] button[data-drama-tool] span) {
     display: none;
   }
 }

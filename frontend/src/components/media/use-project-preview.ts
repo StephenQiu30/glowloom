@@ -137,22 +137,28 @@ export function useProjectPreview(
     );
   }
 
+  // Elements emits the same media events through its root. The target is
+  // always the player, even when currentTarget is the surrounding control.
   const playback = {
     ref: bindSource,
-    onSeeking(event: SyntheticEvent<HTMLMediaElement>) {
-      position.current = event.currentTarget.currentTime;
+    onSeeking(event: SyntheticEvent<HTMLElement>) {
+      if (!(event.target instanceof HTMLMediaElement)) return;
+      position.current = event.target.currentTime;
     },
-    onTimeUpdate(event: SyntheticEvent<HTMLMediaElement>) {
-      const player = event.currentTarget;
+    onTimeUpdate(event: SyntheticEvent<HTMLElement>) {
+      if (!(event.target instanceof HTMLMediaElement)) return;
+      const player = event.target;
       if (player.readyState >= 2) position.current = player.currentTime;
     },
-    onError(event: SyntheticEvent<HTMLMediaElement>) {
-      if (event.currentTarget.currentTime > 0)
-        position.current = event.currentTarget.currentTime;
+    onError(event: SyntheticEvent<HTMLElement>) {
+      if (!(event.target instanceof HTMLMediaElement)) return;
+      if (event.target.currentTime > 0)
+        position.current = event.target.currentTime;
       fail();
     },
-    onLoadedMetadata(event: SyntheticEvent<HTMLMediaElement>) {
-      const player = event.currentTarget;
+    onLoadedMetadata(event: SyntheticEvent<HTMLElement>) {
+      if (!(event.target instanceof HTMLMediaElement)) return;
+      const player = event.target;
       const time = position.current;
       position.current = 0;
       if (time > 0 && Number.isFinite(player.duration))

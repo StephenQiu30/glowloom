@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { cn } from "cn";
 import { ChevronDown, FileText, PencilLine, RotateCw } from "lucide-react";
 import { saveAs } from "file-saver";
@@ -18,14 +18,16 @@ import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import { ContentState } from "@/components/layout/content-state";
 import { ProjectMediaPreview } from "@/components/media/project-media";
 import { Alert, AlertAction, AlertDescription } from "@/components/ui/alert";
-import { Bubble, BubbleContent } from "@/components/ui/bubble";
+import { GenerationLoader } from "@/components/ui/assistant-ui/elements/loading-state";
+import { ErrorState } from "@/components/ui/assistant-ui/elements/error-state";
+import { ChatPanelUserMessage } from "@/components/ui/assistant-ui/elements/chat-panel";
 import { Button } from "@/components/ui/button";
 import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
-import { Message, MessageContent } from "@/components/ui/message";
+
 import {
   Popover,
   PopoverContent,
@@ -55,8 +57,13 @@ import {
 import { QuoteCostDetail } from "./quote-cost-detail";
 import { referenceRoleLabel } from "./reference-source";
 import { isProjectID } from "@/components/projects/project";
+import { ResultImageGallery } from "./result-image-gallery";
 import { ResultMediaActions } from "./result-media-actions";
-import { ResultFrame, ResultMediaPreview } from "./result-media-preview";
+import {
+  ConversationPlayer,
+  ResultFrame,
+  ResultMediaPreview,
+} from "./result-media-preview";
 
 const expiredQuote = "报价已失效，请驳回后重新获取。";
 
@@ -112,9 +119,11 @@ function ScopedTaskDetail({
   const inThread =
     presentation === "workspace" || presentation === "conversation";
   const [loadedTask, setTask] = useState<Task | null>(null),
-    [failure, setFailure] = useState<{ scope: string; message: string } | null>(
-      null,
-    ),
+    [failure, setFailure] = useState<{
+      scope: string;
+      message: string;
+      read?: boolean;
+    } | null>(null),
     [retry, setRetry] = useState(0),
     [confirmCancel, setConfirmCancel] = useState(false),
     [pendingScope, setPendingScope] = useState<string | null>(null),
@@ -309,7 +318,11 @@ function ScopedTaskDetail({
               e instanceof RequestError && [401, 403, 404].includes(e.status),
             );
           }
-          setFailure({ scope: `${projectID}/${id}`, message: flowError(e) });
+          setFailure({
+            scope: `${projectID}/${id}`,
+            message: flowError(e),
+            read: true,
+          });
         }
       }
     }
@@ -408,6 +421,39 @@ function ScopedTaskDetail({
     .join("\n");
   const mediaKind = task?.capability?.split(".")[0];
   const visual = mediaKind === "image" || mediaKind === "video";
+  const { outputs, numbered, gallery } = useMemo(() => {
+    const outputs =
+      task?.outputs?.filter(
+        (o) =>
+          (!outputID || o.id === outputID) &&
+          o.media_asset_id &&
+          o.moderation_status === "passed",
+      ) ?? [];
+    const numbered =
+      inThread &&
+      !outputID &&
+      ((task?.output_count ?? 1) > 1 ||
+        outputs.length > 1 ||
+        (outputs[0]?.sequence ?? 0) > 0) &&
+      outputs.every(
+        (o) =>
+          typeof o.sequence === "number" &&
+          Number.isSafeInteger(o.sequence) &&
+          o.sequence >= 0,
+      ) &&
+      new Set(outputs.map((o) => o.sequence)).size === outputs.length;
+    // This is the filtered copy. Never reorder the shared API response.
+    if (numbered) outputs.sort((a, b) => a.sequence! - b.sequence!);
+    const gallery =
+      numbered &&
+      task?.status === "completed" &&
+      outputs.length > 1 &&
+      outputs.length === task.outputs?.length &&
+      outputs.length === (task.output_count ?? outputs.length) &&
+      new Set(outputs.map((o) => o.id)).size === outputs.length &&
+      outputs.every((o, index) => o.kind === "image" && o.sequence === index);
+    return { outputs, numbered, gallery };
+  }, [task, inThread, outputID]);
   if (presentation === "quote") {
     if (error) {
       return (
@@ -486,32 +532,18 @@ function ScopedTaskDetail({
       </div>
     );
   }
-  const outputs =
-    task?.outputs?.filter(
-      (o) =>
-        (!outputID || o.id === outputID) &&
-        o.media_asset_id &&
-        o.moderation_status === "passed",
-    ) ?? [];
-  const numbered =
-    presentation === "conversation" &&
-    !outputID &&
-    ((task?.output_count ?? 1) > 1 ||
-      outputs.length > 1 ||
-      (outputs[0]?.sequence ?? 0) > 0) &&
-    outputs.every(
-      (o) =>
-        typeof o.sequence === "number" &&
-        Number.isSafeInteger(o.sequence) &&
-        o.sequence >= 0,
-    ) &&
-    new Set(outputs.map((o) => o.sequence)).size === outputs.length;
-  // This is the filtered copy. Never reorder the shared API response.
-  if (numbered) outputs.sort((a, b) => a.sequence! - b.sequence!);
   const pendingVisual =
     visual && task && activeTask(task.status) && !outputs.length && !error ? (
       <ResultFrame kind={mediaKind} ratio={ratio}>
-        <GenerationPlaceholder task={task} showLabel={inThread} />
+        {inThread ? (
+          <GenerationLoader
+            label={generationStatusLabel(task) ?? "正在生成"}
+            role="status"
+            tick={task.outputs?.length ?? 0}
+          />
+        ) : (
+          <GenerationPlaceholder task={task} />
+        )}
       </ResultFrame>
     ) : null;
   const editAction =
@@ -551,6 +583,155 @@ function ScopedTaskDetail({
         </PopoverContent>
       </Popover>
     ) : null;
+  const renderOutput = (o: API.TaskOutput, thumbnail?: ReactNode) =>
+    task && (
+      <div key={o.id} data-generation-output>
+        {numbered &&
+          typeof o.sequence === "number" &&
+          (o.kind === "image" || o.kind === "video") && (
+            <p className="mb-1.5 text-xs text-muted-foreground">
+              第 {o.sequence + 1} {o.kind === "image" ? "张" : "段"}
+            </p>
+          )}
+        {thumbnail ??
+          (historyPreview && (o.kind === "image" || o.kind === "video") ? (
+            <div
+              className={cn(
+                "relative grid h-[min(52dvh,32rem)] min-h-48 place-items-center overflow-hidden rounded-xl",
+                outputs.length === 1 && !task.audio_subtitle && "lg:h-full",
+              )}
+            >
+              <ProjectMediaPreview
+                projectID={projectID}
+                id={o.media_asset_id!}
+                revision={o.media_asset_revision}
+                kind={o.kind}
+                large
+                fit="contain"
+              />
+            </div>
+          ) : inThread && (o.kind === "video" || o.kind === "audio") ? (
+            <ConversationPlayer
+              kind={o.kind}
+              projectID={projectID}
+              assetID={o.media_asset_id!}
+              revision={o.media_asset_revision}
+              ratio={ratio}
+            />
+          ) : o.kind === "image" || o.kind === "video" ? (
+            <ResultFrame kind={o.kind} ratio={ratio}>
+              <ResultMediaPreview
+                key={o.media_asset_id}
+                kind={o.kind}
+                projectID={projectID}
+                assetID={o.media_asset_id!}
+                revision={o.media_asset_revision}
+              />
+            </ResultFrame>
+          ) : (
+            <div
+              className={
+                presentation === "asset"
+                  ? "relative flex h-[min(55dvh,34rem)] min-h-64 w-full items-center justify-center overflow-hidden rounded-lg bg-muted"
+                  : "generation-result-preview"
+              }
+            >
+              {o.kind === "document" ? (
+                <div className="grid justify-items-center gap-3 p-6 text-center text-muted-foreground">
+                  <FileText className="size-10" />
+                  <p>
+                    {task.status === "completed"
+                      ? "正式文档仅提供原件，下载原件以查看。"
+                      : "文档结果尚未完成，暂不可下载。"}
+                  </p>
+                </div>
+              ) : (
+                <ProjectMediaPreview
+                  projectID={projectID}
+                  id={o.media_asset_id!}
+                  revision={o.media_asset_revision}
+                  kind={o.kind}
+                  large
+                  fit={presentation === "asset" ? "contain" : undefined}
+                />
+              )}
+            </div>
+          ))}
+        {resultActions ? (
+          <ResultMediaActions
+            projectID={projectID}
+            assetID={o.media_asset_id!}
+            revision={o.media_asset_revision}
+            kind={o.kind}
+            completed={task.status === "completed"}
+            compact={inThread}
+            hasPreview={
+              !!thumbnail ||
+              (inThread && (o.kind === "video" || o.kind === "audio"))
+            }
+            leadingAction={actionsBelowMedia ? editAction : undefined}
+            trailingAction={actionsBelowMedia ? feeAction : undefined}
+          />
+        ) : null}
+        {task.status === "completed" &&
+          (onAdopt || onReference) &&
+          (o.kind === "image" ||
+            o.kind === "video" ||
+            (onAdopt && o.kind === "audio")) && (
+            <div className="flex flex-wrap items-center gap-2">
+              {onReference && (o.kind === "image" || o.kind === "video") && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="max-md:min-h-11 pointer-coarse:min-h-11"
+                  disabled={adopting || referencing}
+                  onClick={() => {
+                    if (o.kind === "image" || o.kind === "video")
+                      void reference(
+                        o.media_asset_id!,
+                        o.kind,
+                        o.media_asset_revision,
+                      );
+                  }}
+                >
+                  用作参考
+                </Button>
+              )}
+              {onAdopt && (
+                <Button
+                  size="sm"
+                  className="max-md:min-h-11 pointer-coarse:min-h-11"
+                  disabled={adopting || referencing}
+                  onClick={() =>
+                    void adopt(
+                      o.media_asset_id!,
+                      o.kind!,
+                      o.media_asset_revision,
+                    )
+                  }
+                >
+                  {adopting ? "正在保存结果…" : adoptLabel}
+                </Button>
+              )}
+            </div>
+          )}
+      </div>
+    );
+  const outputList = task && (
+    <div
+      className={cn(
+        outputs.length === 1 || presentation === "asset"
+          ? "grid min-w-0 gap-4"
+          : "generation-results",
+        historyPreview &&
+          outputs.length === 1 &&
+          !task.audio_subtitle &&
+          "lg:min-h-full",
+      )}
+    >
+      {outputs.map((o) => renderOutput(o))}
+    </div>
+  );
   const preview = (
     <>
       {(task?.status === "completed" ||
@@ -613,140 +794,19 @@ function ScopedTaskDetail({
                 )}
             </div>
           ))}
-      {outputs.length > 0 && task && (
-        <div
-          className={cn(
-            outputs.length === 1 || presentation === "asset"
-              ? "grid min-w-0 gap-4"
-              : "generation-results",
-            historyPreview &&
-              outputs.length === 1 &&
-              !task.audio_subtitle &&
-              "lg:min-h-full",
-          )}
-        >
-          {outputs.map((o) => (
-            <div key={o.id} data-generation-output>
-              {numbered &&
-                typeof o.sequence === "number" &&
-                (o.kind === "image" || o.kind === "video") && (
-                  <p className="mb-1.5 text-xs text-muted-foreground">
-                    第 {o.sequence + 1} {o.kind === "image" ? "张" : "段"}
-                  </p>
-                )}
-              {historyPreview && (o.kind === "image" || o.kind === "video") ? (
-                <div
-                  className={cn(
-                    "relative grid h-[min(52dvh,32rem)] min-h-48 place-items-center overflow-hidden rounded-xl",
-                    outputs.length === 1 && !task.audio_subtitle && "lg:h-full",
-                  )}
-                >
-                  <ProjectMediaPreview
-                    projectID={projectID}
-                    id={o.media_asset_id!}
-                    revision={o.media_asset_revision}
-                    kind={o.kind}
-                    large
-                    fit="contain"
-                  />
-                </div>
-              ) : o.kind === "image" || o.kind === "video" ? (
-                <ResultFrame kind={o.kind} ratio={ratio}>
-                  <ResultMediaPreview
-                    key={o.media_asset_id}
-                    kind={o.kind}
-                    projectID={projectID}
-                    assetID={o.media_asset_id!}
-                    revision={o.media_asset_revision}
-                    inlineVideo={inThread}
-                  />
-                </ResultFrame>
-              ) : (
-                <div
-                  className={
-                    presentation === "asset"
-                      ? "relative flex h-[min(55dvh,34rem)] min-h-64 w-full items-center justify-center overflow-hidden rounded-lg bg-muted"
-                      : "generation-result-preview"
-                  }
-                >
-                  {o.kind === "document" ? (
-                    <div className="grid justify-items-center gap-3 p-6 text-center text-muted-foreground">
-                      <FileText className="size-10" />
-                      <p>
-                        {task.status === "completed"
-                          ? "正式文档仅提供原件，下载原件以查看。"
-                          : "文档结果尚未完成，暂不可下载。"}
-                      </p>
-                    </div>
-                  ) : (
-                    <ProjectMediaPreview
-                      projectID={projectID}
-                      id={o.media_asset_id!}
-                      revision={o.media_asset_revision}
-                      kind={o.kind}
-                      large
-                      fit={presentation === "asset" ? "contain" : undefined}
-                    />
-                  )}
-                </div>
-              )}
-              {resultActions ? (
-                <ResultMediaActions
-                  projectID={projectID}
-                  assetID={o.media_asset_id!}
-                  revision={o.media_asset_revision}
-                  kind={o.kind}
-                  completed={task.status === "completed"}
-                  compact={inThread}
-                  leadingAction={actionsBelowMedia ? editAction : undefined}
-                  trailingAction={actionsBelowMedia ? feeAction : undefined}
-                />
-              ) : null}
-              {task.status === "completed" &&
-                (onAdopt || onReference) &&
-                (o.kind === "image" ||
-                  o.kind === "video" ||
-                  (onAdopt && o.kind === "audio")) && (
-                  <div className="flex flex-wrap items-center gap-2">
-                    {onReference &&
-                      (o.kind === "image" || o.kind === "video") && (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          disabled={adopting || referencing}
-                          onClick={() => {
-                            if (o.kind === "image" || o.kind === "video")
-                              void reference(
-                                o.media_asset_id!,
-                                o.kind,
-                                o.media_asset_revision,
-                              );
-                          }}
-                        >
-                          用作参考
-                        </Button>
-                      )}
-                    {onAdopt && (
-                      <Button
-                        size="sm"
-                        disabled={adopting || referencing}
-                        onClick={() =>
-                          void adopt(
-                            o.media_asset_id!,
-                            o.kind!,
-                            o.media_asset_revision,
-                          )
-                        }
-                      >
-                        {adopting ? "正在保存结果…" : adoptLabel}
-                      </Button>
-                    )}
-                  </div>
-                )}
-            </div>
-          ))}
-        </div>
-      )}
+      {outputs.length > 0 &&
+        task &&
+        (gallery ? (
+          <ResultImageGallery
+            key={task.id}
+            projectID={projectID}
+            outputs={outputs}
+            renderOutput={renderOutput}
+            fallback={outputList}
+          />
+        ) : (
+          outputList
+        ))}
     </>
   );
   if (inThread) {
@@ -772,15 +832,12 @@ function ScopedTaskDetail({
     return (
       <article aria-label="生成任务" className="flex min-w-0 flex-col gap-3">
         {presentation === "workspace" && prompt && (
-          <Message align="end" aria-label="创作提示词">
-            <MessageContent>
-              <Bubble variant="secondary" align="end">
-                <BubbleContent className="wrap-anywhere whitespace-pre-wrap">
-                  {prompt}
-                </BubbleContent>
-              </Bubble>
-            </MessageContent>
-          </Message>
+          <ChatPanelUserMessage
+            aria-label="创作提示词"
+            className="max-w-[90%] wrap-anywhere whitespace-pre-wrap"
+          >
+            {prompt}
+          </ChatPanelUserMessage>
         )}
         {(summary.length > 0 ||
           (presentation === "conversation" && taskName)) && (
@@ -790,7 +847,14 @@ function ScopedTaskDetail({
               .join(" · ")}
           </p>
         )}
-        {statusMessage ? (
+        {error && failure?.read && !recoverable && !uncertain ? (
+          <ErrorState
+            title="无法读取生成结果"
+            detail={error}
+            retrying={pending}
+            onRetry={() => setRetry((value) => value + 1)}
+          />
+        ) : statusMessage ? (
           <Alert variant={error ? "destructive" : "default"}>
             <AlertDescription>{statusMessage}</AlertDescription>
             {(error || recoverable || uncertain) && (
@@ -820,16 +884,14 @@ function ScopedTaskDetail({
                   : "暂无可预览结果"
               }
             />
-          ) : (
-            <p
+          ) : !task || activeTask(task.status) ? (
+            <GenerationLoader
               role="status"
-              className="flex items-center gap-2 text-sm text-muted-foreground"
-            >
-              {(!task || activeTask(task.status)) && (
-                <GenerationStatusIcon task={task} />
-              )}
-              {status}
-            </p>
+              tick={task?.outputs?.length ?? 0}
+              label={status ?? "正在读取结果"}
+            />
+          ) : (
+            <p role="status">{status}</p>
           )
         ) : null}
         {preview}

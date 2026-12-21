@@ -6,6 +6,7 @@ import { parseAspectRatio } from "@/components/canvas/runtime/lib/media/media-si
 import { NearViewport } from "@/components/media/near-viewport";
 import { ProjectMediaPreview } from "@/components/media/project-media";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 
 export function ResultFrame({
   kind,
@@ -30,21 +31,70 @@ export function ResultFrame({
   );
 }
 
+export function ConversationPlayer({
+  kind,
+  projectID,
+  assetID,
+  revision,
+  ratio,
+}: {
+  kind: "video" | "audio";
+  projectID: string;
+  assetID: string;
+  revision?: number;
+  ratio?: string;
+}) {
+  const parsed = ratio && parseAspectRatio(ratio);
+  const aspect = parsed ? parsed.width / parsed.height : 16 / 9;
+  return (
+    <div
+      className="min-w-0"
+      style={
+        kind === "video"
+          ? { maxWidth: `min(36rem, ${52 * aspect}dvh)` }
+          : undefined
+      }
+    >
+      <NearViewport
+        releaseOnExit
+        placeholder={
+          kind === "video" ? (
+            <Skeleton
+              aria-hidden
+              className="w-full"
+              style={{ aspectRatio: aspect }}
+            />
+          ) : undefined
+        }
+        className={kind === "video" ? "min-h-32" : "min-h-16"}
+      >
+        <ProjectMediaPreview
+          projectID={projectID}
+          id={assetID}
+          revision={revision}
+          kind={kind}
+          large
+          conversationPlayer
+          aspectRatio={ratio}
+        />
+      </NearViewport>
+    </div>
+  );
+}
+
 export function ResultMediaPreview({
   kind,
   projectID,
   assetID,
   revision,
-  inlineVideo = false,
 }: {
   kind: "image" | "video";
   projectID: string;
   assetID: string;
   revision?: number;
-  inlineVideo?: boolean;
 }) {
   const [play, setPlay] = useState(false);
-  if (kind === "video" && !inlineVideo && !play) {
+  if (kind === "video" && !play) {
     return (
       <Button
         type="button"

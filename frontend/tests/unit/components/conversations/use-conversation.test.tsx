@@ -1466,8 +1466,15 @@ it("retains accepted messages and reads Go control facts while Agent refresh is 
   await waitFor(() => expect(result.current.stopping).toBe(true));
   expect(calls.command).not.toHaveBeenCalled();
 });
-it("blocks new input when an existing session cannot be read", async () => {
-  calls.read.mockRejectedValue(new RequestError("agent_unavailable", 503));
+it("会话读取失败时禁用发送，重试只读原会话并保留未发草稿", async () => {
+  calls.read
+    .mockRejectedValueOnce(new RequestError("agent_unavailable", 503))
+    .mockResolvedValue({
+      id: sid,
+      project_id: pid,
+      title: "已受理的分镜",
+      execution_revision: 1,
+    });
   const { result } = renderHook(() =>
     useConversation({
       ownerKey: "actor/space",
@@ -1480,6 +1487,17 @@ it("blocks new input when an existing session cannot be read", async () => {
   await waitFor(() => expect(result.current.historyLoading).toBe(false));
   expect(result.current.canSend).toBe(false);
   await act(() => result.current.send());
+  expect(calls.start).not.toHaveBeenCalled();
+  expect(result.current.sendReason).toContain("重新读取");
+  expect(result.current.retryHistory).toBeDefined();
+  act(() => result.current.retryHistory?.());
+  await waitFor(() => expect(result.current.session?.id).toBe(sid));
+  expect(calls.read).toHaveBeenCalledTimes(2);
+  expect(calls.read).toHaveBeenLastCalledWith({ pid, sid }, expect.anything());
+  expect(result.current.retryHistory).toBeUndefined();
+  expect(result.current.draft).toEqual(draft());
+  expect(calls.create).not.toHaveBeenCalled();
+  expect(calls.command).not.toHaveBeenCalled();
   expect(calls.start).not.toHaveBeenCalled();
 });
 

@@ -184,12 +184,41 @@ it("发送结果待确认时，即使错误文本被刷新清空也保留查询�
   expect(c.send).not.toHaveBeenCalled();
 });
 
+it("画布已有会话读取失败时，展示原会话的重试入口，不显示新会话技能或重复发送", () => {
+  const retryHistory = mockFn();
+  const c = setup({
+    error: "服务暂时不可用，请稍后重试。",
+    retryHistory,
+    sessionID: "existing",
+  });
+  const workspace = (
+    <ConversationWorkspace {...props} panel="canvas" sessionID="existing" />
+  );
+  const view = render(workspace);
+  expect(screen.queryByText("探索更多专业创作模式")).toBeNull();
+  expect(screen.getByRole("alert").textContent).toContain("无法读取对话");
+  expect(screen.queryByRole("button", { name: "查看状态" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "重试" }));
+  expect(retryHistory).toHaveBeenCalledTimes(1);
+  expect(c.send).not.toHaveBeenCalled();
+
+  setup({
+    sessionID: "existing",
+    summaries: [{ root_run_id: "run" }] as ConversationController["summaries"],
+  });
+  view.rerender(
+    <ConversationWorkspace {...props} panel="canvas" sessionID="existing" />,
+  );
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.getByText("历史消息")).toBeTruthy();
+});
+
 it("模型目录读取失败时在输入区保留重试，且不会提交对话", () => {
   const retryModelCatalog = mockFn();
   const c = setup({ modelCatalogError: "服务暂时不可用", retryModelCatalog });
   const view = render(<ConversationWorkspace {...props} />);
 
-  expect(screen.getByRole("status").textContent).toContain("无法读取对话模型");
+  expect(screen.getByRole("alert").textContent).toContain("无法读取对话模型");
   fireEvent.click(screen.getByRole("button", { name: "重试" }));
   expect(retryModelCatalog).toHaveBeenCalledTimes(1);
   expect(c.send).not.toHaveBeenCalled();
@@ -216,8 +245,9 @@ it("selects the exact enabled skill version without changing the draft or sendin
   expect(
     screen.getByRole("heading", { name: "你好，想创作什么？" }),
   ).toBeTruthy();
-  expect(screen.queryByText("热门技能")).toBeNull();
-  expect(screen.queryByText("创作灵感")).toBeNull();
+  expect(screen.getAllByText("热门技能")).toHaveLength(1);
+  expect(screen.getAllByText("创作灵感")).toHaveLength(2);
+  expect(screen.getByText(featured.description)).toBeTruthy();
   expect(screen.queryByRole("group", { name: "推荐技能" })).toBeNull();
   expect(screen.queryByText("停用技能")).toBeNull();
   expect(screen.queryByText("未绑定技能")).toBeNull();
@@ -281,7 +311,8 @@ it("首页 Agent 只显示当前项目可用的版本化技能，点击只选择
 it("shows the available starters without a project and fills a real prompt without selecting a skill or sending", () => {
   const c = setup();
   render(<ConversationWorkspace {...props} enabled={false} />);
-  expect(screen.queryByText("创作灵感")).toBeNull();
+  expect(screen.getAllByText("创作灵感")).toHaveLength(3);
+  expect(screen.queryByText("热门技能")).toBeNull();
   expect(screen.getByText("创作输入")).toBeTruthy();
   expect(screen.getAllByRole("button", { name: /试一试/ })).toHaveLength(3);
   fireEvent.click(screen.getByRole("button", { name: "试一试：系列套图生成" }));

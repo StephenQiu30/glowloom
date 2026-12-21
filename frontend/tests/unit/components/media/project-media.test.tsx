@@ -395,3 +395,61 @@ it("图层预览拒绝已变动的图片版本，重新选定当前版本后显�
     (await screen.findByRole("img", { name: "素材预览" })).getAttribute("src"),
   ).toBe(url);
 });
+
+it.each(["video", "audio"] as const)(
+  "对话 %s 只使用一个 Elements 播放器，重试保留进度，切换空间立即释放预览",
+  async (kind) => {
+    const renewed = "https://fixture.test/renewed";
+    const asset = { id: "asset", project_id: "project", kind, revision: 3 };
+    api.preview
+      .mockResolvedValueOnce({ ...receipt(), asset })
+      .mockResolvedValueOnce({ ...receipt(renewed), asset });
+    const { container } = render(
+      <StrictMode>
+        <ProjectMediaPreview
+          projectID="project"
+          id="asset"
+          kind={kind}
+          aspectRatio="9:16"
+          large
+          conversationPlayer
+          revision={3}
+        />
+      </StrictMode>,
+    );
+    const selector = '[data-slot="' + kind + '-player"] ' + kind;
+    await waitFor(() => expect(container.querySelector(selector)).toBeTruthy());
+    expect(container.querySelectorAll("audio, video")).toHaveLength(1);
+    const player = container.querySelector<HTMLMediaElement>(selector)!;
+    expect(player.getAttribute("src")).toBe(url);
+    if (kind === "video") {
+      expect(player.controls).toBe(true);
+      expect(player.parentElement!.className).toContain("aspect-[9/16]");
+    } else {
+      expect(
+        screen.getByRole("button", { name: /播放.*音频素材/ }),
+      ).toBeTruthy();
+    }
+    Object.defineProperty(player, "readyState", { value: 2 });
+    player.currentTime = 7;
+    fireEvent.timeUpdate(player);
+    player.currentTime = 0;
+    fireEvent.error(player);
+    expect(await screen.findByText("预览暂时不可用")).toBeTruthy();
+    expect(player.getAttribute("src")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "重试" }));
+    await waitFor(() =>
+      expect(container.querySelector(selector)?.getAttribute("src")).toBe(
+        renewed,
+      ),
+    );
+    const next = container.querySelector<HTMLMediaElement>(selector)!;
+    Object.defineProperty(next, "duration", { value: 25 });
+    fireEvent.loadedMetadata(next);
+    expect(next.currentTime).toBe(7);
+    act(() => setCreationScope("second"));
+    expect(next.getAttribute("src")).toBeNull();
+    expect(container.querySelector(selector)).toBeNull();
+    expect(api.preview).toHaveBeenCalledTimes(2);
+  },
+);

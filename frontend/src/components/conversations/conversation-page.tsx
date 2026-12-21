@@ -14,7 +14,6 @@ import {
   DialogContent,
 } from "@/components/ui/dialog";
 
-import { cn } from "cn";
 import { PageToolbar } from "@/components/layout/page-toolbar";
 import { Toolbar, ToolbarGroup } from "@/components/ui/toolbar";
 import { useOptionalSession } from "@/components/auth/session";
@@ -30,7 +29,6 @@ import type { PromptDraft } from "@/components/generation/prompt-document";
 import { ConversationDirectComposer } from "./conversation-direct-composer";
 import { useConversationScope } from "./use-conversation-scope";
 import { ConversationWorkspace } from "./conversation-workspace";
-import styles from "./conversation-page.module.css";
 import {
   GenerationWorkspace,
   type GenerationWorkspaceEntry,
@@ -163,7 +161,7 @@ function ScopedConversationPage({
   return (
     <div
       data-conversation-page
-      className={cn(styles.page, "flex h-full min-h-[22rem] min-w-0 flex-col")}
+      className="flex h-full min-h-[22rem] min-w-0 flex-col"
     >
       {sessionID && <h1 className="sr-only">对话</h1>}
       <PageToolbar portal>

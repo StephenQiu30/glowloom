@@ -45,7 +45,6 @@ export function PromptEditor({
   placeholder,
   placeholderContent,
   className,
-  inputGroup = false,
   editable = true,
   label = "创作提示词",
   ...options
@@ -59,7 +58,6 @@ export function PromptEditor({
   placeholder?: string;
   placeholderContent?: ReactNode;
   className?: string;
-  inputGroup?: boolean;
   editable?: boolean;
   label?: string;
 }) {
@@ -110,7 +108,6 @@ export function PromptEditor({
       ...(className === undefined
         ? {}
         : { class: cn("prompt-editor", className) }),
-      ...(inputGroup ? { "data-slot": "input-group-control" } : {}),
     },
     editable,
   );

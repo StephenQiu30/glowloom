@@ -961,7 +961,7 @@
   }
 }
 
-.creation-input-surface {
+[data-slot="composer-bar"] {
   --creation-prompt-min-height: 4.75rem;
 }
 .workspace-section-heading {
@@ -980,11 +980,11 @@
   line-height: var(--ui-leading-section);
   font-weight: 500;
 }
-.creation-input-surface[data-storyboard-input] {
+[data-slot="composer-bar"][data-storyboard-input] {
   --creation-prompt-min-height: 3rem;
 }
-.creation-input-surface .reference-stack:not([data-inline]),
-.creation-input-surface
+[data-slot="composer-bar"] .reference-stack:not([data-inline]),
+[data-slot="composer-bar"]
   .reference-stack:not([data-inline])
   > button:first-of-type {
   height: var(--creation-prompt-min-height);

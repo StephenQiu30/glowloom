@@ -122,7 +122,7 @@ it("does not show a later question or the previous question after revocation", a
   await waitFor(() => expect(screen.queryByText("需要补充")).toBeNull());
   expect(screen.queryByText("重试原回复")).toBeNull();
   read.mockResolvedValueOnce({ ...question, id: "another", title: "保密" });
-  fireEvent.click(screen.getByText("刷新"));
+  fireEvent.click(screen.getByRole("button", { name: "重试" }));
   await screen.findByText(/请求已变化/);
   expect(screen.queryByText("保密")).toBeNull();
 });
@@ -146,4 +146,47 @@ it("shows only the permitted feedback action and requires actual feedback", asyn
     action: "reject_with_feedback",
     answer: "重新核对第三镜",
   });
+});
+
+it("操作确认只授权本次，禁用时和重复点击不产生额外决策", async () => {
+  read.mockResolvedValue({
+    ...question,
+    title: "是否继续导出？",
+    kind: "action_approval",
+    allowed_actions: ["approve", "cancel"],
+  });
+  respond.mockImplementation(ok);
+  const view = render(<RunInteractionCard {...props} disabled />);
+  const confirm = await screen.findByRole("button", { name: "确认继续" });
+  expect(confirm.getAttribute("data-slot")).toBe("approval-card-allow-once");
+  expect(
+    view.container.querySelector('[data-slot="approval-card-deny"]'),
+  ).toBeNull();
+  expect(screen.queryByText("始终允许")).toBeNull();
+  fireEvent.click(confirm);
+  expect(respond).not.toHaveBeenCalled();
+  view.rerender(<RunInteractionCard {...props} />);
+  fireEvent.click(confirm);
+  fireEvent.click(confirm);
+  await screen.findByText("已确认继续");
+  expect(respond).toHaveBeenCalledTimes(1);
+  expect(respond.mock.calls[0]![1]).toEqual({
+    action: "approve",
+    interaction_id: "i",
+    decision_id: expect.any(String),
+  });
+  expect(screen.queryByRole("button")).toBeNull();
+});
+
+it("过期审批没有可触发的授权动作", async () => {
+  read.mockResolvedValue({
+    ...question,
+    kind: "action_approval",
+    allowed_actions: ["approve", "cancel"],
+    expires_at: "2000-01-01T00:00:00Z",
+  });
+  render(<RunInteractionCard {...props} />);
+  await screen.findByText("请求已过期");
+  expect(screen.queryByText("确认继续")).toBeNull();
+  expect(respond).not.toHaveBeenCalled();
 });

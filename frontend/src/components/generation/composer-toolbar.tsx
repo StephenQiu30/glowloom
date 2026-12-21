@@ -10,7 +10,6 @@ import {
 import { cn } from "cn";
 import { ChevronDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Toolbar, ToolbarGroup } from "@/components/ui/toolbar";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -26,36 +25,6 @@ import {
 } from "@/components/ui/popover";
 import { useHoverDropdown } from "@/hooks/use-hover-dropdown";
 import styles from "./composer.module.css";
-
-/** Shared presentation; draft, model and submission ownership stay with the caller. */
-export function ComposerToolbar({
-  className,
-  ...props
-}: ComponentProps<typeof Toolbar>) {
-  return (
-    <Toolbar
-      role="group"
-      data-align="block-end"
-      data-composer-toolbar=""
-      className={cn(styles.toolbar, "composer-toolbar", className)}
-      {...props}
-    />
-  );
-}
-
-export function ComposerToolbarActions({
-  className,
-  ...props
-}: ComponentProps<typeof ToolbarGroup>) {
-  return (
-    <ToolbarGroup
-      appearance="plain"
-      separated
-      className={cn(styles.actions, "composer-toolbar-actions", className)}
-      {...props}
-    />
-  );
-}
 
 export function ComposerToolbarButton({
   className,

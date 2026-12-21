@@ -47,7 +47,6 @@ export function CreationEntryPrompt({
         draft={initial}
         placeholder={placeholder}
         className="inline-prompt-editor"
-        inputGroup
         onReady={(value) => {
           setSession(value);
           onReady?.(value);

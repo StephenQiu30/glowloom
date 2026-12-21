@@ -1,17 +1,17 @@
 /** Native production components, with explicit in-memory model fixtures and no API. */
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
-import { ArrowUp } from "lucide-react";
 import { CreationEntryPrompt } from "@/components/generation/creation-entry-prompt";
 import { ReferenceStack } from "@/components/generation/reference-stack";
 import { ModelPicker } from "@/components/generation/model-picker";
 import { GenerationParameters } from "@/components/generation/generation-parameters";
 import { GenerationToolbarParameters } from "@/components/generation/generation-toolbar-parameters";
 import {
+  ComposerBar,
   ComposerToolbar,
-  ComposerToolbarActions,
-  ComposerToolbarButton,
-} from "@/components/generation/composer-toolbar";
+  ComposerActions,
+  ComposerSend,
+} from "@/components/ui/assistant-ui/elements/composer";
 import {
   emptyPromptDraft,
   type PromptDraft,
@@ -103,69 +103,65 @@ function Fixture() {
   return (
     <main className="mx-auto flex max-w-5xl flex-col gap-6 p-4">
       <p>隔离组件验证：模型与参数为内存夹具，没有上传、保存或生成请求。</p>
-      <form
-        className="creation-input-surface flex min-w-0 flex-col gap-3 p-4"
-        onSubmit={(event) => event.preventDefault()}
-      >
-        <div className="flex min-w-0 items-start gap-3">
-          <ReferenceStack
-            entries={[]}
-            onAdd={() => {}}
-            onSelect={() => {}}
-            onRemove={() => {}}
-          />
-          <CreationEntryPrompt
-            contextKey="toolbar-fixture"
-            draft={draft}
-            onChange={setDraft}
-            onSubmit={() => {}}
-            placeholder="使用 @ 快速调用参考内容，输入中文与长文本验证共享正文。"
-          />
-        </div>
-        <ComposerToolbar className="creation-tools" aria-label="生成工具">
-          <CreationTypeSelect
-            value={image ? "image" : "video"}
-            onChange={() => {}}
-          />
-          <ModelPicker
-            models={models}
-            mode={mode}
-            value={model}
-            disabled={false}
-            onSelect={(m) => setModel(m.current_version!.id!)}
-          />
-          <GenerationToolbarParameters
-            enabled
-            disabled={false}
-            params={draft.params}
-            maxOutputs={stress ? 8 : 2}
-            duration={image ? undefined : duration}
-            quality={fields.find((field) => field.field === "quality")}
-            outputUnit={image ? "张" : undefined}
-            onChange={(params) => setDraft({ ...draft, params })}
+      <form className="min-w-0" onSubmit={(event) => event.preventDefault()}>
+        <ComposerBar>
+          <div className="flex min-w-0 items-start gap-3">
+            <ReferenceStack
+              entries={[]}
+              onAdd={() => {}}
+              onSelect={() => {}}
+              onRemove={() => {}}
+            />
+            <CreationEntryPrompt
+              contextKey="toolbar-fixture"
+              draft={draft}
+              onChange={setDraft}
+              onSubmit={() => {}}
+              placeholder="使用 @ 快速调用参考内容，输入中文与长文本验证共享正文。"
+            />
+          </div>
+          <ComposerToolbar
+            role="group"
+            className="creation-tools"
+            aria-label="生成工具"
           >
-            <GenerationParameters
-              fields={fields.filter((field) => field.field !== "quality")}
+            <CreationTypeSelect
+              value={image ? "image" : "video"}
+              onChange={() => {}}
+            />
+            <ModelPicker
+              models={models}
+              mode={mode}
+              value={model}
+              disabled={false}
+              onSelect={(m) => setModel(m.current_version!.id!)}
+            />
+            <GenerationToolbarParameters
+              enabled
+              disabled={false}
               params={draft.params}
               maxOutputs={stress ? 8 : 2}
-              disabled={false}
-              compact
-              includeOutputCount={false}
+              duration={image ? undefined : duration}
+              quality={fields.find((field) => field.field === "quality")}
+              outputUnit={image ? "张" : undefined}
               onChange={(params) => setDraft({ ...draft, params })}
-            />
-          </GenerationToolbarParameters>
-          <ComposerToolbarActions>
-            <span>费用待确认</span>
-            <ComposerToolbarButton
-              size="icon"
-              disabled
-              variant="default"
-              aria-label="生成"
             >
-              <ArrowUp />
-            </ComposerToolbarButton>
-          </ComposerToolbarActions>
-        </ComposerToolbar>
+              <GenerationParameters
+                fields={fields.filter((field) => field.field !== "quality")}
+                params={draft.params}
+                maxOutputs={stress ? 8 : 2}
+                disabled={false}
+                compact
+                includeOutputCount={false}
+                onChange={(params) => setDraft({ ...draft, params })}
+              />
+            </GenerationToolbarParameters>
+            <ComposerActions role="group">
+              <span>费用待确认</span>
+              <ComposerSend idle disabled streaming={false} aria-label="生成" />
+            </ComposerActions>
+          </ComposerToolbar>
+        </ComposerBar>
       </form>
       <output aria-label="参数快照" className="text-xs break-all">
         {JSON.stringify({ model, ...draft.params })}

@@ -1,6 +1,6 @@
 "use client";
 import Image from "next/image";
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { FileText, ImageIcon, RotateCw, Video } from "lucide-react";
 import { downloadDocumentAsset } from "@/api/media";
 import { DownloadButton } from "./download-button";
@@ -16,6 +16,11 @@ import {
 import { useProjectPreview } from "./use-project-preview";
 import { NearViewport } from "./near-viewport";
 import { Button } from "@/components/ui/button";
+import {
+  AudioPlayer,
+  VideoPlayer,
+} from "@/components/ui/assistant-ui/elements/media-player";
+import { ErrorState } from "@/components/ui/assistant-ui/elements/error-state";
 import { Skeleton } from "@/components/ui/skeleton";
 import dynamic from "next/dynamic";
 type PreviewProps = {
@@ -27,6 +32,8 @@ type PreviewProps = {
   fit?: "contain" | "cover";
   interactive?: boolean;
   playOnOpen?: boolean;
+  conversationPlayer?: boolean;
+  aspectRatio?: string;
   compact?: boolean;
   thumbnailKind?: "image" | "video";
 };
@@ -168,6 +175,8 @@ function PlayableProjectPreview({
   compact = false,
   thumbnailKind,
   playOnOpen = false,
+  conversationPlayer = false,
+  aspectRatio,
 }: PreviewProps & { context: RequestContext; signal?: AbortSignal }) {
   const { url, error, bindSource, playback, fail, retry } = useProjectPreview(
     context,
@@ -181,7 +190,27 @@ function PlayableProjectPreview({
       signal,
     },
   );
+  // The standalone player forwards its ref to the root. Attach the same
+  // short-lived lease used by native previews to its single media element.
+  const bindPlayer = useCallback(
+    (root: HTMLDivElement | null) =>
+      bindSource(root?.querySelector<HTMLMediaElement>("video, audio") ?? null),
+    [bindSource],
+  );
   const [decoded, setDecoded] = useState(false);
+  if (error && conversationPlayer)
+    return (
+      <ErrorState
+        retrying={false}
+        title="预览暂时不可用"
+        detail={
+          error === "expired"
+            ? "预览已过期，重试后续播。"
+            : "重试以重新读取素材。"
+        }
+        onRetry={retry}
+      />
+    );
   const PlaceholderIcon = kind === "video" ? Video : ImageIcon;
   if (error)
     return (
@@ -209,6 +238,39 @@ function PlayableProjectPreview({
       </span>
     );
   if (!url) return <PreviewSkeleton inline={!!thumbnailKind} />;
+  if (conversationPlayer && !thumbnailKind) {
+    const player = {
+      ...playback,
+      ref: bindPlayer,
+      src: url,
+      // A validated project preview grant, never a URL from the message.
+      mediaOrigins: [url],
+      onKeyDown: (event: React.KeyboardEvent) => event.stopPropagation(),
+      onPointerDown: (event: React.PointerEvent) => event.stopPropagation(),
+    };
+    if (kind === "audio") return <AudioPlayer {...player} title="音频素材" />;
+    if (kind === "video") {
+      const ratio =
+        aspectRatio === "9:16" ||
+        aspectRatio === "1:1" ||
+        aspectRatio === "4:3" ||
+        aspectRatio === "16:9"
+          ? aspectRatio
+          : "auto";
+      return (
+        <VideoPlayer
+          {...player}
+          title="视频素材"
+          ratio={ratio}
+          className={
+            ratio === "auto"
+              ? "[&_video]:max-h-[52dvh] [&_video]:w-full"
+              : undefined
+          }
+        />
+      );
+    }
+  }
   if (kind === "video" && !thumbnailKind)
     return (
       <video

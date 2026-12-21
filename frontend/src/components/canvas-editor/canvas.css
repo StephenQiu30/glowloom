@@ -565,13 +565,13 @@ html:has(.canvas-controls-layout, .canvas-refresh-shell) {
   .canvas-formal-generator,
   .canvas-formal-generator > :has([data-presentation="canvas"]),
   .canvas-formal-generator [data-presentation="canvas"],
-  .canvas-formal-generator [data-variant="composer"] {
+  .canvas-formal-generator [data-slot="composer-bar"] {
     display: flex;
     flex-direction: column;
     min-height: 0;
   }
   .canvas-formal-generator
-    :is([data-composer-toolbar], [data-slot="input-group-addon"]) {
+    :is([data-slot="composer-toolbar"], [data-slot="composer-attachments"]) {
     flex-shrink: 0;
   }
   [data-slot="sheet-overlay"]:has(+ .canvas-node-sheet) {
@@ -2302,21 +2302,13 @@ html:has(.canvas-controls-layout, .canvas-refresh-shell) {
     var(--background)
   );
 }
-.canvas-formal-generator
-  :is(
-    [data-slot="input-group"][data-variant="composer"],
-    .canvas-generator-loading
-  ) {
+.canvas-formal-generator .canvas-generator-loading {
   border: 0;
   border-radius: 1.25rem;
   background: var(--canvas-generator-surface);
   opacity: 1;
   box-shadow: none;
   backdrop-filter: none;
-}
-.canvas-formal-generator
-  [data-slot="input-group"][data-variant="composer"]:is(:hover, :focus-within) {
-  box-shadow: none;
 }
 .canvas-formal-generator [data-generator-expand] {
   flex: none;
@@ -2345,30 +2337,11 @@ html:has(.canvas-controls-layout, .canvas-refresh-shell) {
     var(--canvas-generator-surface)
   );
 }
-.canvas-formal-generator [data-composer-toolbar] {
-  padding: 0 1rem 1rem;
-}
 .canvas-formal-generator [data-model-picker-trigger] {
   width: auto;
   min-width: 0;
   max-width: min(15rem, 100%);
   justify-content: flex-start;
-}
-.canvas-formal-generator
-  [data-composer-toolbar]
-  [data-variant="default"][data-size="toolbar-icon"] {
-  border-radius: 50%;
-}
-.canvas-formal-generator
-  [data-composer-toolbar]
-  [data-variant="default"][data-size="toolbar-icon"]:disabled {
-  background: color-mix(
-    in srgb,
-    var(--foreground) 16%,
-    var(--canvas-generator-surface)
-  );
-  color: var(--muted-foreground);
-  opacity: 1;
 }
 /* Resize the existing editor so its draft, selection and undo history stay mounted. */
 .canvas-panel-portal
@@ -2390,15 +2363,15 @@ html:has(.canvas-controls-layout, .canvas-refresh-shell) {
   translate: none;
 }
 .canvas-formal-generator[data-expanded]
-  [data-variant="composer"]
+  [data-slot="composer-bar"]
   > div
-  > [data-slot="input-group-control"] {
+  > [data-slot="composer-editor"] {
   height: clamp(8rem, 45dvh, 26rem);
   max-height: none;
   flex: none;
 }
 .canvas-formal-generator[data-expanded]
-  [data-slot="input-group-control"]
+  [data-slot="composer-editor"]
   > div
   > div:has(> .prompt-editor) {
   height: 100%;

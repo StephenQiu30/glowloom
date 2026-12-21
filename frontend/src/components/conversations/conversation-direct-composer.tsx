@@ -8,7 +8,6 @@ import {
   type ReactNode,
 } from "react";
 import dynamic from "next/dynamic";
-import { ArrowUp } from "lucide-react";
 import {
   creationCapability,
   creationComposer,
@@ -20,12 +19,7 @@ import { CreationEntryPrompt } from "@/components/generation/creation-entry-prom
 import { ReferenceStack } from "@/components/generation/reference-stack";
 import type { ComposerSession } from "@/components/generation/composer-session";
 import { ReferenceRoleSlot } from "@/components/generation/reference-role-slot";
-import {
-  ComposerToolbar,
-  ComposerToolbarButton,
-  ComposerToolbarActions,
-  ComposerToolbarPopover,
-} from "@/components/generation/composer-toolbar";
+import { ComposerToolbarPopover } from "@/components/generation/composer-toolbar";
 import styles from "./conversation-direct-composer.module.css";
 import {
   emptyPromptDraft,
@@ -33,7 +27,13 @@ import {
 } from "@/components/generation/prompt-document";
 import type { Project } from "@/components/projects/project";
 import { Button } from "@/components/ui/button";
-import { InputGroup, InputGroupAddon } from "@/components/ui/input-group";
+import {
+  ComposerBar,
+  ComposerToolbar,
+  ComposerActions,
+  ComposerSend,
+  ComposerAttachments,
+} from "@/components/ui/assistant-ui/elements/composer";
 
 const RichGeneration = dynamic(() =>
   import("@/components/generation/rich-generation").then(
@@ -162,16 +162,10 @@ export function ConversationDirectComposer({
   );
   return (
     <div className={styles.surface} data-creation-type={type}>
-      <InputGroup
-        data-variant="composer"
-        className="creation-input-surface creation-composer"
-      >
+      <ComposerBar role="group" className="min-w-0">
         <div className="creation-editor-body">
           {acceptsReferences && (
-            <InputGroupAddon
-              align="inline-start"
-              className="creation-reference-tools"
-            >
+            <ComposerAttachments className="creation-reference-tools">
               <ReferenceStack
                 entries={[]}
                 addLabel={type === "video" ? "参考内容" : "上传参考"}
@@ -179,13 +173,10 @@ export function ConversationDirectComposer({
                 onSelect={() => {}}
                 onRemove={() => {}}
               />
-            </InputGroupAddon>
+            </ComposerAttachments>
           )}
           {paired && (
-            <InputGroupAddon
-              align="inline-start"
-              className="creation-reference-tools"
-            >
+            <ComposerAttachments className="creation-reference-tools">
               <ReferenceRoleSlot
                 role="character_image"
                 onClick={onChooseProject}
@@ -194,7 +185,7 @@ export function ConversationDirectComposer({
                 role={type === "avatar" ? "driving_audio" : "driving_video"}
                 onClick={onChooseProject}
               />
-            </InputGroupAddon>
+            </ComposerAttachments>
           )}
           {type !== "motion" && (
             <CreationEntryPrompt
@@ -214,7 +205,11 @@ export function ConversationDirectComposer({
             />
           )}
         </div>
-        <ComposerToolbar aria-label="生成工具" className="creation-tools">
+        <ComposerToolbar
+          role="group"
+          aria-label="生成工具"
+          className="creation-tools"
+        >
           <div className="creation-primary-tools">{typeControl}</div>
           {(type === "music" || type === "audio") && (
             <ComposerToolbarPopover
@@ -249,20 +244,17 @@ export function ConversationDirectComposer({
             </Button>
           )}
           {projectSetting}
-          <ComposerToolbarActions>
-            <ComposerToolbarButton
-              variant="default"
-              size="icon"
-              className="rounded-full"
+          <ComposerActions role="group">
+            <ComposerSend
+              idle={!hasText}
+              streaming={false}
               disabled={!hasText}
               aria-label="生成"
               onClick={onChooseProject}
-            >
-              <ArrowUp />
-            </ComposerToolbarButton>
-          </ComposerToolbarActions>
+            />
+          </ComposerActions>
         </ComposerToolbar>
-      </InputGroup>
+      </ComposerBar>
     </div>
   );
 }

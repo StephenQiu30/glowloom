@@ -87,10 +87,6 @@
   --home-switch-ink: #181818;
   --home-switch-warm: #ffe2ce;
   --home-switch-cool: #aeeefa;
-  --home-composer-shade: #dce9ed;
-  --home-composer-light: #f8fcfd;
-  --composer-surface-start: #ffffff;
-  --composer-surface-end: #f8fafc;
   --brand-accent: #008ee5;
   --studio-ambient: #577fb9;
   --short-drama-asset-caption: rgb(255 255 255 / 35%);
@@ -260,10 +256,6 @@
     var(--surface-4) 90%,
     var(--foreground)
   );
-  --home-composer-shade: #10171b;
-  --home-composer-light: #242e32;
-  --composer-surface-start: rgb(26 26 26 / 72%);
-  --composer-surface-end: rgb(42 42 42 / 72%);
   --brand-accent: #009efa;
   --creation-track: rgb(255 255 255 / 8%);
   --creation-card: rgb(255 255 255 / 8%);

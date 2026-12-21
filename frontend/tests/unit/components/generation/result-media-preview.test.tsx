@@ -1,4 +1,10 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from "@testing-library/react";
 
 import { afterEach, expect, it, jest } from "@jest/globals";
 
@@ -12,7 +18,7 @@ jest.doMock("@/components/media/project-media", () => ({
   }) => <video aria-label={id} autoPlay={playOnOpen} />,
 }));
 
-const { ResultFrame, ResultMediaPreview } =
+const { ConversationPlayer, ResultFrame, ResultMediaPreview } =
   require("@/components/generation/result-media-preview") as typeof import("@/components/generation/result-media-preview");
 
 afterEach(cleanup);
@@ -29,4 +35,45 @@ it("reserves the requested portrait frame and mounts the player only after activ
   expect(screen.queryByLabelText("clip")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "播放生成视频" }));
   expect(screen.getByLabelText<HTMLVideoElement>("clip").autoplay).toBe(true);
+});
+
+it("对话播放器离开可视范围后卸载，回到结果时重新读取", () => {
+  const original = globalThis.IntersectionObserver;
+  let notify: ((visible: boolean) => void) | undefined;
+  globalThis.IntersectionObserver = class {
+    constructor(private callback: IntersectionObserverCallback) {}
+    observe(target: Element) {
+      notify = (visible) =>
+        this.callback(
+          [{ target, isIntersecting: visible } as IntersectionObserverEntry],
+          this as unknown as IntersectionObserver,
+        );
+    }
+    unobserve() {}
+    disconnect() {}
+  } as unknown as typeof IntersectionObserver;
+  try {
+    const { container } = render(
+      <ConversationPlayer
+        projectID="project"
+        assetID="clip"
+        kind="video"
+        ratio="9:16"
+      />,
+    );
+    expect(container.querySelector("video")).toBeNull();
+    act(() => notify?.(true));
+    expect(container.querySelectorAll("video")).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: "播放生成视频" })).toBeNull();
+    act(() => notify?.(false));
+    expect(container.querySelector("video")).toBeNull();
+    expect(
+      container.querySelector<HTMLElement>('[data-slot="skeleton"]')?.style
+        .aspectRatio,
+    ).toBe("0.5625 / 1");
+    act(() => notify?.(true));
+    expect(container.querySelectorAll("video")).toHaveLength(1);
+  } finally {
+    globalThis.IntersectionObserver = original;
+  }
 });

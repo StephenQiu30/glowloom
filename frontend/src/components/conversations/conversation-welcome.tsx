@@ -2,8 +2,20 @@ import { useRef, useState } from "react";
 import { Check, ChevronLeft, ChevronRight } from "lucide-react";
 import type { CreationType } from "@/components/generation/creation-types";
 import { ReferenceCover } from "@/components/inspiration/reference-cover";
+import {
+  EmptyState,
+  EmptyStateGreeting,
+} from "@/components/ui/assistant-ui/elements/empty-state";
 import { Button } from "@/components/ui/button";
-import { Card, CardAction, CardHeader, CardTitle } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import {
+  Card,
+  CardAction,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 import {
   Dialog,
   DialogClose,
@@ -24,12 +36,14 @@ import styles from "./conversation-welcome.module.css";
 function ExampleCard({
   example,
   skillDescription,
+  category,
   selected,
   disabled,
   onApply,
 }: {
   example: ConversationExample;
   skillDescription?: string;
+  category?: string;
   selected?: boolean;
   disabled: boolean;
   onApply: () => void;
@@ -38,25 +52,33 @@ function ExampleCard({
   const action = selected ? "已选用" : "试一试";
   return (
     <Dialog>
-      <Card className="h-full gap-2 overflow-hidden pt-0 pb-2">
+      <Card size="sm" className="relative h-full gap-0 pt-0">
         <DialogTrigger asChild>
           <Button
             type="button"
             variant="ghost"
             aria-label={`查看${example.name}详情`}
-            className={styles.cover}
+            className="static h-auto w-full rounded-none p-0 after:absolute after:inset-0 after:z-10"
           >
-            <ReferenceCover image={example.cover} />
+            <span className="relative aspect-video w-full overflow-hidden">
+              <ReferenceCover image={example.cover} />
+              {category && (
+                <Badge variant="secondary" className="absolute bottom-1 left-3">
+                  {category}
+                </Badge>
+              )}
+            </span>
           </Button>
         </DialogTrigger>
-        <CardHeader className="items-center gap-1">
-          <CardTitle className="min-w-0 truncate text-sm">
+        <CardHeader className="items-center gap-1 pt-1 pb-3">
+          <CardTitle className="row-span-2 min-w-0 truncate text-sm">
             {example.name}
           </CardTitle>
-          <CardAction>
+          <CardAction className="relative z-20 self-center">
             <Button
               type="button"
-              variant="ghost"
+              variant="outline"
+              className="max-md:min-h-11 pointer-coarse:min-h-11"
               size="sm"
               disabled={disabled}
               aria-pressed={selected}
@@ -68,6 +90,11 @@ function ExampleCard({
             </Button>
           </CardAction>
         </CardHeader>
+        <CardContent className="pt-3">
+          <CardDescription className="line-clamp-2 min-h-10 text-xs leading-5 wrap-anywhere">
+            {skillDescription || example.description}
+          </CardDescription>
+        </CardContent>
       </Card>
       <DialogContent
         className="max-h-[85dvh] overflow-y-auto sm:max-w-lg"
@@ -132,13 +159,13 @@ export function ConversationWelcome({
       className="flex min-h-0 flex-1 flex-col overflow-y-auto"
       aria-labelledby="conversation-welcome-title"
     >
-      <div className={styles.content}>
-        <h1
+      <EmptyState className="@container m-auto max-w-(--conversation-column) shrink-0 gap-5 py-3 md:gap-10 md:pt-6 md:pb-[clamp(1.5rem,100dvh-41rem,7.75rem)]">
+        <EmptyStateGreeting
           id="conversation-welcome-title"
-          className="text-center text-display font-normal"
+          className="font-normal tracking-normal"
         >
           你好，想创作什么？
-        </h1>
+        </EmptyStateGreeting>
         {examples.length > 0 && (
           <div className={styles.gallery}>
             <ul key={page} className={styles.starters} aria-label="创作示例">
@@ -157,6 +184,13 @@ export function ConversationWelcome({
                     <li key={example.name} className="min-w-0">
                       <ExampleCard
                         example={example}
+                        category={
+                          mode === "agent"
+                            ? skill
+                              ? "热门技能"
+                              : "创作灵感"
+                            : undefined
+                        }
                         skillDescription={skill?.description?.trim()}
                         selected={skill ? Boolean(chosen) : undefined}
                         disabled={disabled}
@@ -175,7 +209,7 @@ export function ConversationWelcome({
                 <Button
                   variant="secondary"
                   size="icon"
-                  className="rounded-full"
+                  className="rounded-full max-md:size-11 pointer-coarse:size-11"
                   aria-label="上一组示例"
                   disabled={page === 0}
                   onClick={() => setPage(page - 1)}
@@ -185,7 +219,7 @@ export function ConversationWelcome({
                 <Button
                   variant="secondary"
                   size="icon"
-                  className="rounded-full"
+                  className="rounded-full max-md:size-11 pointer-coarse:size-11"
                   aria-label="下一组示例"
                   disabled={page === lastPage}
                   onClick={() => setPage(page + 1)}
@@ -196,7 +230,7 @@ export function ConversationWelcome({
             )}
           </div>
         )}
-      </div>
+      </EmptyState>
     </section>
   );
 }

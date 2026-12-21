@@ -1,4 +1,5 @@
 /** Isolated UI/API fixture; no provider or production service connection. */
+import { ConversationSurface } from "./conversation-surfaces";
 import { createRoot } from "react-dom/client";
 import { ConversationWorkspace } from "../../src/components/conversations/conversation-workspace";
 import { emptyPromptDraft } from "../../src/components/generation/prompt-document";
@@ -64,27 +65,31 @@ createRoot(document.getElementById("root")!, {
 }).render(
   <TooltipProvider>
     <Toaster />
-    <main className="mx-auto flex h-dvh max-w-5xl flex-col px-4 pt-20 pb-5">
-      {!welcome && (
-        <>
-          <p className="mb-4 text-xs text-muted-foreground">
-            隔离 fixture · 不调用真实生成服务
-          </p>
-          <AuditControls />
-        </>
-      )}
-      <ConversationWorkspace
-        ownerKey="fixture/space"
-        projectID="11111111-1111-4111-8111-111111111114"
-        sessionID={
-          params.get("history")
-            ? "11111111-1111-4111-8111-111111111115"
-            : undefined
-        }
-        enabled
-        initialDraft={welcome ? emptyPromptDraft() : draft}
-        onChooseProject={() => {}}
-      />
-    </main>
+    {params.has("surface") ? (
+      <ConversationSurface />
+    ) : (
+      <main className="mx-auto flex h-dvh max-w-5xl flex-col px-4 pt-20 pb-5">
+        {!welcome && (
+          <>
+            <p className="mb-4 text-xs text-muted-foreground">
+              隔离 fixture · 不调用真实生成服务
+            </p>
+            <AuditControls />
+          </>
+        )}
+        <ConversationWorkspace
+          ownerKey="fixture/space"
+          projectID="11111111-1111-4111-8111-111111111114"
+          sessionID={
+            params.get("history")
+              ? "11111111-1111-4111-8111-111111111115"
+              : undefined
+          }
+          enabled
+          initialDraft={welcome ? emptyPromptDraft() : draft}
+          onChooseProject={() => {}}
+        />
+      </main>
+    )}
   </TooltipProvider>,
 );

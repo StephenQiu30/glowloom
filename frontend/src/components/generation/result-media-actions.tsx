@@ -23,6 +23,7 @@ export function ResultMediaActions({
   leadingAction,
   trailingAction,
   compact = false,
+  hasPreview = false,
 }: {
   projectID: string;
   assetID: string;
@@ -32,13 +33,14 @@ export function ResultMediaActions({
   leadingAction?: ReactNode;
   trailingAction?: ReactNode;
   compact?: boolean;
+  hasPreview?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const previewable = ["image", "video", "audio"].includes(kind ?? "");
   return (
     <div className="mt-2 flex flex-wrap items-center gap-1 max-md:[&_button]:min-h-11">
       {leadingAction}
-      {previewable ? (
+      {previewable && !hasPreview ? (
         <Dialog open={open} onOpenChange={setOpen}>
           <DialogTrigger asChild>
             <Button

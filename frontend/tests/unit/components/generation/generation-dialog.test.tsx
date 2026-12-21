@@ -100,7 +100,7 @@ const { GenerationDialog } =
   require("@/components/generation/generation-dialog") as typeof import("@/components/generation/generation-dialog");
 const { TaskDetail } =
   require("@/components/generation/task-detail") as typeof import("@/components/generation/task-detail");
-const { RequestError } =
+const { RequestError, setCreationScope } =
   require("@/lib/request") as typeof import("@/lib/request");
 const { RichGeneration } =
   require("@/components/generation/rich-generation") as typeof import("@/components/generation/rich-generation");
@@ -543,7 +543,7 @@ it("画布紧凑呈现等新节点保存但不物化空输入，重渲染不重�
   expect(editor.getAttribute("data-placeholder")).toBe(
     "上传参考图、输入文字或 @ 主体，描述你想生成的图片",
   );
-  expect(editor.closest('[data-slot="input-group-control"]')).toBeTruthy();
+  expect(editor.closest('[data-slot="composer-editor"]')).toBeTruthy();
   expect(
     screen.getByRole("button", { name: "生成模型" }).textContent,
   ).toContain("真实模型");
@@ -2875,3 +2875,109 @@ it("视频参考直接断开指定连线，空素材也可移除", async () => {
   fireEvent.click(await screen.findByRole("button", { name: "断开错连素材" }));
   expect(onDisconnect).toHaveBeenCalledWith(edgeID);
 });
+
+it.each(["ready", "wrong-revision", "unavailable", "incomplete"] as const)(
+  "对话组图按原顺序对应操作，只有完整、已授权的结果进入图库 (%s)",
+  async (mode) => {
+    const second = "3b638de3-f4cc-4c67-bfa3-e0b05bd483e5";
+    const images = [id, second];
+    const onReference = mockFn(async () => {});
+    const onAdopt = mockFn();
+    setCreationScope("gallery");
+    try {
+      api.get.mockResolvedValue({
+        id,
+        project_id: project.id,
+        status: "completed",
+        capability: "image.generate",
+        output_count: mode === "incomplete" ? 3 : 2,
+        inputs: [],
+        outputs: images
+          .map((asset, index) => ({
+            id: asset,
+            kind: "image",
+            moderation_status: "passed",
+            sequence: index,
+            media_asset_id: asset,
+            media_asset_revision: 8 + index,
+          }))
+          .reverse(),
+      });
+      api.preview.mockImplementation(
+        async ({ asset_id }: { asset_id: string }) => ({
+          asset: {
+            id: asset_id,
+            kind: "image",
+            project_id: project.id,
+            revision: mode === "wrong-revision" ? 7 : asset_id === id ? 8 : 9,
+          },
+          expires_at: new Date(Date.now() + 60000).toISOString(),
+          url: "https://fixture.test/" + asset_id,
+        }),
+      );
+      const { container } = render(
+        <TaskDetail
+          id={id}
+          projectID={project.id}
+          presentation="conversation"
+          resultActions
+          onReference={onReference}
+          onAdopt={onAdopt}
+        />,
+      );
+      if (mode === "ready" || mode === "unavailable") {
+        const open = await screen.findByRole("button", {
+          name: "查看大图 · 第 2 张",
+        });
+        expect(screen.queryByText("预览结果")).toBeNull();
+        expect(
+          container.querySelectorAll('[data-slot="image-gallery"]'),
+        ).toHaveLength(1);
+        expect(container.querySelectorAll("img")).toHaveLength(2);
+        expect(open.querySelector("img")?.getAttribute("src")).toBe(
+          "https://fixture.test/" + second,
+        );
+        if (mode === "ready") {
+          fireEvent.click(open);
+          const dialog = await screen.findByRole("dialog");
+          expect(within(dialog).getByRole("img").getAttribute("alt")).toBe(
+            "第 2 张",
+          );
+          fireEvent.keyDown(document, { key: "ArrowLeft" });
+          expect(within(dialog).getByRole("img").getAttribute("alt")).toBe(
+            "第 1 张",
+          );
+          expect(onReference).not.toHaveBeenCalled();
+          expect(onAdopt).not.toHaveBeenCalled();
+          fireEvent.keyDown(dialog, { key: "Escape" });
+          await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+          expect(screen.getAllByText("下载原件")).toHaveLength(2);
+        } else {
+          fireEvent.error(open.querySelector("img")!);
+        }
+      }
+      if (mode !== "ready") {
+        expect(await screen.findAllByText("预览结果")).toHaveLength(2);
+        expect(
+          container.querySelector('[data-slot="image-gallery"]'),
+        ).toBeNull();
+      }
+      expect(api.preview).toHaveBeenCalledTimes(mode === "incomplete" ? 0 : 2);
+      expect(screen.getAllByText(/第 \d 张/).map((x) => x.textContent)).toEqual(
+        ["第 1 张", "第 2 张"],
+      );
+      await act(async () => {
+        fireEvent.click(screen.getAllByText("用作参考")[1]!);
+      });
+      expect(onReference).toHaveBeenCalledWith(second, "image", 9);
+      expect(onAdopt).not.toHaveBeenCalled();
+      expect(api.quote).not.toHaveBeenCalled();
+      expect(api.confirm).not.toHaveBeenCalled();
+      act(() => setCreationScope("retired"));
+      expect(container.querySelector('[data-slot="image-gallery"]')).toBeNull();
+    } finally {
+      cleanup();
+      setCreationScope(null);
+    }
+  },
+);

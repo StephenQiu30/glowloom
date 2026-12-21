@@ -4,18 +4,22 @@ import { useEffect, useRef, useState } from "react";
 import type { FlowNode } from "./creation-flow";
 import { getRunInteraction, respondRunInteraction } from "@/api/agent";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { ClipboardCheck, MessageSquareText } from "lucide-react";
+import { ApprovalCard } from "@/components/ui/assistant-ui/elements/approval-card";
+import { ErrorState } from "@/components/ui/assistant-ui/elements/error-state";
+import { GenerationLoader } from "@/components/ui/assistant-ui/elements/loading-state";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Textarea } from "@/components/ui/textarea";
 import { readErrorMessage } from "@/lib/read-error";
 import { RequestError } from "@/lib/request";
+
+const requestLabels = {
+  clarification: "需要补充信息",
+  plan_review: "确认执行计划",
+  action_approval: "确认本次操作",
+  checkpoint_handoff: "确认阶段结果",
+} satisfies Record<API.RunInteraction["kind"], string>;
 
 const notices: Record<API.InteractionAnswer["action"], string> = {
   provide_input: "已补充信息",
@@ -84,8 +88,19 @@ export function RunInteractionCard({
   }, [projectID, sessionID, runID, interactionID, attempt]);
   useEffect(() => {
     if (!item || item.status !== "pending") return;
-    const remaining = Date.parse(item.expires_at) - Date.now();
-    const id = setTimeout(() => setExpired(true), Math.max(0, remaining));
+    let id: ReturnType<typeof setTimeout>;
+    function checkExpiry(deadline: number) {
+      const remaining = deadline - Date.now();
+      if (!(remaining > 0)) {
+        setExpired(true);
+        return;
+      }
+      id = setTimeout(
+        () => checkExpiry(deadline),
+        Math.min(remaining, 2147483647),
+      );
+    }
+    checkExpiry(Date.parse(item.expires_at));
     return () => clearTimeout(id);
   }, [item]);
   async function send(body: API.InteractionAnswer) {
@@ -168,24 +183,31 @@ export function RunInteractionCard({
     void reload(runID);
   };
   if (!item)
-    return (
-      <div role="status" className="text-sm text-muted-foreground">
-        {error || "正在读取请求…"}
-        {error && (
-          <Button size="sm" variant="ghost" onClick={refresh}>
-            刷新
-          </Button>
-        )}
-      </div>
+    return error ? (
+      <ErrorState
+        title="无法读取请求"
+        detail={error}
+        retrying={false}
+        onRetry={refresh}
+      />
+    ) : (
+      <GenerationLoader label="正在读取请求…" tick={0} role="status" />
     );
+  if (item.status === "resolved") {
+    return (
+      <ApprovalCard
+        state="done"
+        title={item.title}
+        icon={<ClipboardCheck className="size-4" />}
+        subtitle={requestLabels[item.kind]}
+        statusLabel={interactionNotice(item.resolution_action)}
+      />
+    );
+  }
   if (item.status !== "pending" || expired)
     return (
       <div role="status" className="text-sm text-muted-foreground">
-        {item.status === "resolved"
-          ? interactionNotice(item.resolution_action)
-          : item.status === "cancelled"
-            ? "已取消后续操作"
-            : "请求已过期"}
+        {item.status === "cancelled" ? "已取消后续操作" : "请求已过期"}
         {expired && item.status === "pending" && (
           <Button size="sm" variant="ghost" onClick={refresh}>
             刷新
@@ -208,125 +230,126 @@ export function RunInteractionCard({
         ? { answer }
         : {}),
     });
+  // Retrying must replay the original decision ID. Cancel is separate from
+  // feedback and never grants or denies permission for future runs.
+  const actions = retry ? (
+    <Button
+      size="sm"
+      disabled={busy || disabled}
+      onClick={() => void send(retry)}
+    >
+      重试原回复
+    </Button>
+  ) : (
+    <>
+      {allows("cancel") && (
+        <Button
+          size="sm"
+          variant="ghost"
+          disabled={locked}
+          onClick={() => reply("cancel")}
+        >
+          取消后续操作
+        </Button>
+      )}
+      {input && (
+        <Button
+          size="sm"
+          disabled={locked || !answer}
+          onClick={() => reply("provide_input")}
+        >
+          提交补充
+        </Button>
+      )}
+      {allows("edit") && omitted.length > 0 && (
+        <Button
+          size="sm"
+          disabled={locked || !!answer || omitted.length === item.steps.length}
+          onClick={() => reply("edit")}
+        >
+          按调整后的计划继续
+        </Button>
+      )}
+    </>
+  );
   return (
-    <Card size="sm">
-      <CardHeader>
-        <CardTitle>{item.title}</CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-3">
-        {item.steps.length > 0 && (
-          <ol className="space-y-2 text-sm">
-            {item.steps.map((step) => {
-              const node = flow?.find((n) => n.id === step.step_id);
-              return (
-                <li className="min-w-0 break-words" key={step.step_id}>
-                  {step.can_omit && allows("edit") ? (
-                    <Label className="flex items-center gap-2">
-                      <Checkbox
-                        disabled={locked}
-                        checked={!omitted.includes(step.step_id)}
-                        onCheckedChange={(checked) =>
-                          setOmitted((old) =>
-                            checked
-                              ? old.filter((id) => id !== step.step_id)
-                              : [...old, step.step_id],
-                          )
-                        }
-                      />
-                      {step.title}（可选）
-                    </Label>
-                  ) : (
-                    step.title
-                  )}
-                  {node && (
-                    <p className="text-xs whitespace-pre-wrap text-muted-foreground">
-                      {node.task}
-                    </p>
-                  )}
-                </li>
-              );
-            })}
-          </ol>
-        )}
-        {(input || allows("reject_with_feedback")) && (
-          <Textarea
-            aria-label={input ? "补充信息" : "修改意见"}
-            placeholder={input ? "输入补充信息" : "如需退回，请填写修改意见"}
-            value={text}
-            disabled={locked}
-            maxLength={2000}
-            onChange={(event) => setText(event.target.value)}
-          />
-        )}
-        {error && (
-          <p role="alert" className="text-sm text-destructive">
-            {error}
-          </p>
-        )}
-      </CardContent>
-      <CardFooter className="flex flex-wrap gap-2">
-        {retry ? (
-          <Button
-            size="sm"
-            disabled={busy || disabled}
-            onClick={() => void send(retry)}
-          >
-            重试原回复
-          </Button>
+    <ApprovalCard
+      state="request"
+      title={item.title}
+      subtitle={requestLabels[item.kind]}
+      icon={
+        input ? (
+          <MessageSquareText className="size-4" />
         ) : (
-          <>
-            {input && (
-              <Button
-                size="sm"
-                disabled={locked || !answer}
-                onClick={() => reply("provide_input")}
-              >
-                提交补充
-              </Button>
-            )}
-            {allows("approve") && !omitted.length && (
-              <Button
-                size="sm"
-                disabled={locked || !!answer}
-                onClick={() => reply("approve")}
-              >
-                确认继续
-              </Button>
-            )}
-            {allows("edit") && omitted.length > 0 && (
-              <Button
-                size="sm"
-                disabled={
-                  locked || !!answer || omitted.length === item.steps.length
-                }
-                onClick={() => reply("edit")}
-              >
-                按调整后的计划继续
-              </Button>
-            )}
-            {allows("reject_with_feedback") && (
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={locked || !answer || omitted.length > 0}
-                onClick={() => reply("reject_with_feedback")}
-              >
-                退回修改
-              </Button>
-            )}
-            {allows("cancel") && (
-              <Button
-                size="sm"
-                variant="ghost"
-                disabled={locked}
-                onClick={() => reply("cancel")}
-              >
-                取消后续操作
-              </Button>
-            )}
-          </>
-        )}
-      </CardFooter>
-    </Card>
+          <ClipboardCheck className="size-4" />
+        )
+      }
+      aria-busy={busy}
+      actions={actions}
+      onAllowOnce={
+        !retry && allows("approve") && !omitted.length
+          ? () => reply("approve")
+          : undefined
+      }
+      allowOnceLabel="确认继续"
+      allowOnceDisabled={locked || !!answer}
+      onDeny={
+        !retry && allows("reject_with_feedback")
+          ? () => reply("reject_with_feedback")
+          : undefined
+      }
+      denyLabel="退回修改"
+      denyDisabled={locked || !answer || omitted.length > 0}
+    >
+      {item.steps.length > 0 && (
+        <ol className="space-y-2 text-sm">
+          {item.steps.map((step) => {
+            const node = flow?.find((n) => n.id === step.step_id);
+            return (
+              <li className="min-w-0 break-words" key={step.step_id}>
+                {step.can_omit && allows("edit") ? (
+                  <Label className="flex items-center gap-2">
+                    <Checkbox
+                      disabled={locked}
+                      checked={!omitted.includes(step.step_id)}
+                      onCheckedChange={(checked) =>
+                        setOmitted((old) =>
+                          checked
+                            ? old.filter((id) => id !== step.step_id)
+                            : [...old, step.step_id],
+                        )
+                      }
+                    />
+                    {step.title}（可选）
+                  </Label>
+                ) : (
+                  step.title
+                )}
+                {node && (
+                  <p className="text-xs whitespace-pre-wrap text-muted-foreground">
+                    {node.task}
+                  </p>
+                )}
+              </li>
+            );
+          })}
+        </ol>
+      )}
+      {(input || allows("reject_with_feedback")) && (
+        <Textarea
+          aria-label={input ? "补充信息" : "修改意见"}
+          placeholder={input ? "输入补充信息" : "如需退回，请填写修改意见"}
+          value={text}
+          disabled={locked}
+          maxLength={2000}
+          onChange={(event) => setText(event.target.value)}
+        />
+      )}
+      {error && (
+        <p role="alert" className="text-sm text-destructive">
+          {error}
+        </p>
+      )}
+    </ApprovalCard>
   );
 }

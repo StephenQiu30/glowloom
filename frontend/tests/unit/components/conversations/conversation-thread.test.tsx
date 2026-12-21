@@ -149,14 +149,12 @@ it("anchors each user turn and keeps assistant actions with their reply", () => 
   );
   expect(turns).toHaveLength(2);
   expect(
-    turns[0]?.querySelector(
-      '[data-slot="message"][data-align="end"] [data-slot="bubble-content"]',
-    )?.textContent,
-  ).toContain("未记录输入文字");
-  expect(
-    turns[1]?.querySelector('[data-slot="message"][data-align="start"]')
+    turns[0]?.querySelector('[data-slot="chat-panel-user-message"]')
       ?.textContent,
-  ).toContain("原来的回复");
+  ).toContain("未记录输入文字");
+  expect(turns[1]?.querySelector("article")?.textContent).toContain(
+    "原来的回复",
+  );
   const reply = within(turns[1] as HTMLElement);
   expect(reply.getByRole("button", { name: "引用" })).toBeTruthy();
 });
@@ -770,6 +768,83 @@ it("shows live activity and the streaming reply without exposing reasoning or in
   expect(screen.queryByText(/search_project_evidence/)).toBeNull();
   expect(screen.queryByText("正在比对人物小传与当前场次")).toBeNull();
   expect(screen.getByText("这里是正在生成的回复内容")).toBeTruthy();
+});
+
+it("回看其他任务时保留旧活动入口，但只播报当前活动", () => {
+  const c = controller();
+  const run = c.runMap.old!;
+  run.snapshot = {
+    ...run.snapshot,
+    state: {
+      ...run.snapshot.state,
+      status: "completed",
+      plan: [{ id: "step", title: "检查分镜", status: "completed" }],
+    },
+  };
+  c.activeRunID = "new";
+  const { container, rerender } = render(
+    <ConversationThread conversation={c} projectID="project" />,
+  );
+  const activity = () =>
+    within(container.querySelector<HTMLElement>('[data-slot="run-activity"]')!);
+  expect(activity().getByRole("button", { name: "已完成" })).toBeTruthy();
+  expect(activity().queryByRole("status")).toBeNull();
+  rerender(
+    <ConversationThread
+      conversation={{ ...c, activeRunID: "old" }}
+      projectID="project"
+    />,
+  );
+  expect(activity().getByRole("status").textContent).toBe("已完成");
+});
+
+it("展开公开计划时保留六种状态和并行顺序，不展示内部标识", () => {
+  const c = controller();
+  const run = c.runMap.old!;
+  run.snapshot = {
+    ...run.snapshot,
+    state: { ...run.snapshot.state, status: "running" },
+  };
+  const statuses = [
+    ["completed", "done", "已完成"],
+    ["running", "working", "执行中"],
+    ["running", "working", "执行中"],
+    ["pending", "waiting", "待执行"],
+    ["waiting_approval", "waiting", "等待确认"],
+    ["skipped", "cancelled", "已跳过"],
+    ["failed", "failed", "未完成"],
+  ] as const;
+  run.taskPlan = {
+    plan_id: "internal-plan",
+    version: 1,
+    replan_count: 0,
+    steps: statuses.map(([status], index) => ({
+      step_id: "internal-key-" + index,
+      title: "创作步骤 " + (index + 1),
+      kind: "text",
+      role: "script",
+      depends_on: [],
+      status,
+      error_code: "INTERNAL_ERROR",
+    })),
+  };
+  const { container } = render(
+    <ConversationThread conversation={c} projectID="project" />,
+  );
+  const expand = screen.getByRole("button", { name: /等待确认：创作步骤 5/ });
+  expect(expand.getAttribute("aria-expanded")).toBe("false");
+  fireEvent.click(expand);
+  const cards = container.querySelectorAll('[data-slot="task-card"]');
+  expect(cards).toHaveLength(statuses.length);
+  statuses.forEach(([, state, label], index) => {
+    const card = cards[index]!;
+    expect(card.getAttribute("data-state")).toBe(state);
+    expect(card.textContent).toContain("创作步骤 " + (index + 1));
+    expect(card.textContent).toContain(label);
+  });
+  expect(container.textContent).not.toMatch(/internal-|INTERNAL_ERROR/);
+  fireEvent.click(expand);
+  expect(expand.getAttribute("aria-expanded")).toBe("false");
 });
 
 it("uses the step status and public output summary in the short-drama thread", () => {

@@ -13,18 +13,25 @@ import type { Transaction } from "@tiptap/pm/state";
 import { TextIntentInput } from "./text-intent-input";
 
 import { toast } from "@/components/feedback/notification";
+import { GenerationLoader } from "@/components/ui/assistant-ui/elements/loading-state";
+import { ErrorState } from "@/components/ui/assistant-ui/elements/error-state";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { cn } from "cn";
 import {
-  ArrowUp,
   AtSign,
   RefreshCw,
   SlidersHorizontal,
   WandSparkles,
 } from "lucide-react";
-import { InputGroup, InputGroupAddon } from "@/components/ui/input-group";
+import {
+  ComposerBar,
+  ComposerToolbar,
+  ComposerActions,
+  ComposerSend,
+  ComposerAttachments,
+} from "@/components/ui/assistant-ui/elements/composer";
 
 import {
   Select,
@@ -89,12 +96,7 @@ import {
 } from "./generation-parameters";
 import { GenerationModeSelect } from "./generation-mode-select";
 import { GenerationToolbarParameters } from "./generation-toolbar-parameters";
-import {
-  ComposerToolbar,
-  ComposerToolbarActions,
-  ComposerToolbarButton,
-} from "./composer-toolbar";
-import { ComposerLight } from "./composer-light";
+import { ComposerToolbarButton } from "./composer-toolbar";
 import { AvatarTextDrive } from "./avatar-text-drive";
 import type { VoiceSelection } from "./voice-library-api";
 const PromptSkillDialog = dynamic(() =>
@@ -410,35 +412,28 @@ export function RichGeneration(props: Props) {
     (props.presentation === "conversation" || props.presentation === "home")
   )
     return (
-      <InputGroup
-        data-variant="composer"
-        className="creation-input-surface creation-composer"
-      >
-        <div className="creation-editor-body items-center" role="status">
-          {error ? (
-            <span className="text-sm text-muted-foreground">{error}</span>
-          ) : (
-            <>
-              <Skeleton className="h-12 w-full" />
-              <span className="sr-only">正在加载编辑器</span>
-            </>
-          )}
-        </div>
-        <ComposerToolbar className="creation-tools" aria-label="生成工具">
+      <ComposerBar role="group" className="min-w-0">
+        {error ? (
+          <ErrorState
+            title="无法加载编辑器"
+            detail={error}
+            retrying={false}
+            onRetry={() => {
+              setError("");
+              setRetry((n) => n + 1);
+            }}
+          />
+        ) : (
+          <GenerationLoader role="status" tick={0} label="正在加载编辑器" />
+        )}
+        <ComposerToolbar
+          role="group"
+          className="creation-tools"
+          aria-label="生成工具"
+        >
           {props.headerActions}
-          {error && (
-            <ComposerToolbarButton
-              onClick={() => {
-                setError("");
-                setRetry((n) => n + 1);
-              }}
-            >
-              <RefreshCw aria-hidden="true" />
-              重试
-            </ComposerToolbarButton>
-          )}
         </ComposerToolbar>
-      </InputGroup>
+      </ComposerBar>
     );
   if (!ready && error && props.presentation)
     return (
@@ -817,6 +812,14 @@ function EditorWorkspace({
     !pendingMode &&
     sourceReady &&
     (presentation !== "canvas" || creditPreview.status !== "unavailable");
+  const assistantDisabled =
+    pending ||
+    confirmUnknown ||
+    (!current.submission && (!session || frozen || !hasPrompt));
+  const quoteDisabled =
+    pending ||
+    confirmUnknown ||
+    ((presentation === "canvas" || entryLayout) && !canQuote);
   const updateStatus = useCallback(() => {
     const s = saver.current;
     if (!s || !alive.current) return;
@@ -1520,7 +1523,6 @@ function EditorWorkspace({
           onSkillShortcut ??
           (directSkillKind && !pending ? requestDirectSkill : undefined)
         }
-        inputGroup={compact}
         editable={!suspended && (!frozen || session?.composing === true)}
         className={cn(
           entryLayout
@@ -2396,20 +2398,9 @@ function EditorWorkspace({
         </div>
       )}
       {presentation === "assistant" ? (
-        <InputGroup
-          data-variant="composer"
-          className="creation-input-surface canvas-assistant-composer"
-        >
-          <div
-            data-slot="input-group-control"
-            className="canvas-assistant-prompt"
-          >
-            {promptControl}
-          </div>
-          <ComposerToolbar
-            aria-label="生成工具"
-            className="canvas-assistant-tools"
-          >
+        <ComposerBar role="group" className="min-w-0">
+          <div data-slot="composer-editor">{promptControl}</div>
+          <ComposerToolbar role="group" aria-label="生成工具">
             {referenceControls}
             {voiceControls}
             {headerActions}
@@ -2423,12 +2414,12 @@ function EditorWorkspace({
             </ComposerToolbarButton>
             {modelControl}
             {toolbarParameters}
-            <ComposerToolbarActions>
+            <ComposerActions role="group">
               {creditDisplay}
-              <ComposerToolbarButton
-                className="rounded-full"
-                size="icon"
-                variant="default"
+              <ComposerSend
+                idle={assistantDisabled}
+                streaming={false}
+                aria-busy={pending}
                 aria-label={
                   current.submission
                     ? current.submission.state === "accepted"
@@ -2443,11 +2434,7 @@ function EditorWorkspace({
                       ? "查看费用"
                       : "检查费用并发送"
                 }
-                disabled={
-                  pending ||
-                  confirmUnknown ||
-                  (!current.submission && (!session || frozen || !hasPrompt))
-                }
+                disabled={assistantDisabled}
                 onClick={() =>
                   current.submission
                     ? current.submission.state === "accepted"
@@ -2455,61 +2442,37 @@ function EditorWorkspace({
                       : setQuoteReviewOpen(true)
                     : void getQuote()
                 }
-              >
-                {pending ? (
-                  <GenerationStatusIcon label="正在提交" />
-                ) : (
-                  <ArrowUp />
-                )}
-              </ComposerToolbarButton>
-            </ComposerToolbarActions>
+              />
+            </ComposerActions>
           </ComposerToolbar>
-        </InputGroup>
+        </ComposerBar>
       ) : compact ? (
-        <InputGroup
-          data-variant="composer"
+        <ComposerBar
+          role="group"
           data-frame-input={frameSlots?.length ? true : undefined}
-          className={
-            entryLayout
-              ? "creation-input-surface creation-composer creation-composer-ready"
-              : "flex-col items-stretch gap-1"
-          }
+          className="min-w-0"
         >
-          {presentation === "home" && (
-            <ComposerLight
-              quiet={
-                hasPrompt ||
-                draft.references.length > 0 ||
-                pending ||
-                frozen ||
-                !!current.submission
-              }
-            />
-          )}
           <div
             className={cn(
               entryLayout ? "creation-ready-body" : "min-w-0",
               presentation === "canvas" && "flex min-h-0 flex-1 flex-col",
             )}
           >
-            <InputGroupAddon
-              align="block-start"
+            <ComposerAttachments
               className={
-                entryLayout
-                  ? "creation-reference-tools"
-                  : "items-start px-4 pt-4"
+                entryLayout ? "creation-reference-tools" : "items-start"
               }
             >
               {referenceControls}
               {!inConversation && voiceControls}
               {!entryLayout && headerActions}
-            </InputGroupAddon>
+            </ComposerAttachments>
             <div
-              data-slot="input-group-control"
+              data-slot="composer-editor"
               className={cn(
                 entryLayout
                   ? "creation-ready-prompt"
-                  : "min-h-20 w-full flex-1 px-4 py-2 [&_.tiptap]:min-h-16 [&_.tiptap]:outline-none",
+                  : "min-h-20 w-full flex-1 [&_.tiptap]:min-h-16 [&_.tiptap]:outline-none",
                 presentation === "canvas" &&
                   "max-h-80 min-h-0 [scrollbar-width:none] overflow-y-auto overscroll-contain",
               )}
@@ -2518,10 +2481,9 @@ function EditorWorkspace({
             </div>
           </div>
           <ComposerToolbar
+            role="group"
             aria-label="生成工具"
-            className={
-              entryLayout ? "creation-tools" : "flex-wrap gap-1 px-3 pt-1 pb-3"
-            }
+            className={entryLayout ? "creation-tools" : undefined}
           >
             <div className={entryLayout ? "creation-option-tools" : "contents"}>
               <div
@@ -2567,7 +2529,7 @@ function EditorWorkspace({
                 )}
               {entryLayout && projectControl}
             </div>
-            <ComposerToolbarActions>
+            <ComposerActions role="group">
               {creditDisplay}
               {current.submission ? (
                 <ComposerToolbarButton
@@ -2619,10 +2581,9 @@ function EditorWorkspace({
                   )}
                 </ComposerToolbarButton>
               ) : (
-                <ComposerToolbarButton
-                  className="creation-submit rounded-full"
-                  size="icon"
-                  variant="default"
+                <ComposerSend
+                  idle={quoteDisabled}
+                  streaming={false}
                   aria-busy={pending}
                   aria-label={
                     pending
@@ -2638,19 +2599,13 @@ function EditorWorkspace({
                         ? (issues[0] ?? "请等待素材及费用可用")
                         : "检查费用并继续"
                   }
-                  disabled={
-                    pending ||
-                    confirmUnknown ||
-                    ((presentation === "canvas" || entryLayout) && !canQuote)
-                  }
+                  disabled={quoteDisabled}
                   onClick={() => void getQuote()}
-                >
-                  {pending ? <GenerationStatusIcon /> : <ArrowUp />}
-                </ComposerToolbarButton>
+                />
               )}
-            </ComposerToolbarActions>
+            </ComposerActions>
           </ComposerToolbar>
-        </InputGroup>
+        </ComposerBar>
       ) : (
         <>
           <div className="grid gap-3 sm:grid-cols-2">
@@ -2734,12 +2689,9 @@ function EditorWorkspace({
               </Select>
             </Field>
           </div>
-          <InputGroup
-            data-variant="composer"
-            className="h-auto min-h-32 p-3 [&_.tiptap]:min-h-24"
-          >
+          <ComposerBar role="group" className="min-h-32 [&_.tiptap]:min-h-24">
             {promptControl}
-          </InputGroup>
+          </ComposerBar>
           {session && (
             <>
               <div className="flex gap-2">

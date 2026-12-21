@@ -1,23 +1,4 @@
-.toolbar {
-  --toolbar-control-size: var(
-    --composer-desktop-control-size,
-    var(--ui-control-size-compact)
-  );
-  display: flex;
-  width: 100%;
-  min-width: 0;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-.actions {
-  margin-left: auto;
-  min-width: 0;
-  max-width: 100%;
-  gap: 8px;
-}
-.control[data-slot],
-.toolbar [data-size="toolbar"] {
+.control[data-slot] {
   height: var(--toolbar-control-size);
   min-width: var(--toolbar-control-size);
   max-width: 100%;
@@ -36,7 +17,7 @@
 .control[role="combobox"][aria-expanded="true"] > svg:last-child {
   transform: rotate(180deg);
 }
-.actions .control {
+:global([data-slot="composer-actions"]) .control {
   max-width: min(240px, calc(100vw - 112px));
 }
 .popover[data-slot] {
@@ -104,9 +85,6 @@
   border-radius: 2px;
 }
 @media (max-width: 767px), (pointer: coarse) {
-  .toolbar {
-    --toolbar-control-size: var(--ui-control-size-touch);
-  }
   .popover[data-slot] {
     max-width: min(
       288px,

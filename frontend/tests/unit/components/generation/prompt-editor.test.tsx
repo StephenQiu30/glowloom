@@ -21,7 +21,6 @@ it("呈现属性更新保留同一编辑会话、正文与可访问名称", asyn
       {...props}
       placeholder="输入图片需求"
       className="min-h-16 outline-none"
-      inputGroup
     />,
   );
   await waitFor(() => expect(onReady).toHaveBeenCalledTimes(1));
@@ -29,8 +28,9 @@ it("呈现属性更新保留同一编辑会话、正文与可访问名称", asyn
   expect(session.editor.view.dom.getAttribute("data-placeholder")).toBe(
     "输入图片需求",
   );
-  expect(session.editor.view.dom.getAttribute("data-slot")).toBe(
-    "input-group-control",
+  expect(session.editor.view.dom.hasAttribute("data-slot")).toBe(false);
+  expect(session.editor.view.dom.classList.contains("prompt-editor")).toBe(
+    true,
   );
   expect(session.editor.view.dom.getAttribute("aria-label")).toBe("创作提示词");
   session.editor.commands.insertContent("已输入正文");
@@ -39,7 +39,6 @@ it("呈现属性更新保留同一编辑会话、正文与可访问名称", asyn
       {...props}
       placeholder="输入视频需求"
       className="min-h-24 outline-none"
-      inputGroup
     />,
   );
   await waitFor(() =>

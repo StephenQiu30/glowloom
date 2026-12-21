@@ -166,7 +166,7 @@ export function CanvasConversationPanel({
             canvasID={canvasID}
             projectID={projectID}
             scopeID={scopeID}
-            title={sessionTitle || "新会话"}
+            title={sessionTitle || (session ? "当前会话" : "新会话")}
             sessionID={session}
             locked={locked || (session === undefined && !sessionError)}
             onChoose={setSession}

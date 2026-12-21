@@ -1,6 +1,9 @@
 import { cn } from "cn";
 import { Skeleton } from "@/components/ui/skeleton";
-import styles from "./composer.module.css";
+import {
+  ComposerBar,
+  ComposerToolbar,
+} from "@/components/ui/assistant-ui/elements/composer";
 
 /** Structured placeholder matching the hero composer footprint and internal rows. */
 export function CreationComposerSkeleton({
@@ -11,13 +14,13 @@ export function CreationComposerSkeleton({
   label?: string;
 }) {
   return (
-    <div
+    <ComposerBar
       role={label ? "status" : undefined}
       aria-busy={label ? "true" : undefined}
       aria-label={label}
       aria-hidden={label ? undefined : true}
       className={cn(
-        "flex min-h-(--home-composer-height) w-full flex-col justify-between gap-4 rounded-(--radius-composer) bg-card/85 p-4 backdrop-blur-2xl",
+        "min-h-(--home-composer-height) justify-between",
         className,
       )}
     >
@@ -34,19 +37,16 @@ export function CreationComposerSkeleton({
         </div>
         <Skeleton className="hidden size-7 shrink-0 rounded-md opacity-60 md:block" />
       </div>
-      <div
+      <ComposerToolbar
         aria-hidden="true"
-        className={cn(
-          styles.toolbar,
-          "composer-toolbar flex-nowrap! overflow-hidden",
-        )}
+        className="flex-nowrap overflow-hidden"
       >
         <Skeleton className="h-(--toolbar-control-size) w-24 rounded-lg" />
         <Skeleton className="h-(--toolbar-control-size) w-28 rounded-lg" />
         <Skeleton className="h-(--toolbar-control-size) w-16 rounded-lg" />
         <Skeleton className="size-(--toolbar-control-size) rounded-lg" />
         <Skeleton className="ml-auto size-(--toolbar-control-size) shrink-0 rounded-full" />
-      </div>
-    </div>
+      </ComposerToolbar>
+    </ComposerBar>
   );
 }

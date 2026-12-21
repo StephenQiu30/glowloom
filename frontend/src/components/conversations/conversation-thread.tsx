@@ -25,23 +25,12 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import {
-  Message,
-  MessageContent,
-  MessageFooter,
-} from "@/components/ui/message";
-import { Bubble, BubbleContent } from "@/components/ui/bubble";
+import { ChatPanelUserMessage } from "@/components/ui/assistant-ui/elements/chat-panel";
+import { ErrorState } from "@/components/ui/assistant-ui/elements/error-state";
+import { GenerationLoader } from "@/components/ui/assistant-ui/elements/loading-state";
+import { ConversationActivity, runStatusLabels } from "./conversation-activity";
 import { Marker, MarkerContent } from "@/components/ui/marker";
 import { Attachment, AttachmentMedia } from "@/components/ui/attachment";
-import {
-  Trace,
-  TraceLine,
-  TraceIcon,
-  TraceTitle,
-  TraceCollapsible,
-  TraceCollapsibleContent,
-  TraceCollapsibleTrigger,
-} from "@/components/ui/trace";
 import {
   MessageScroller,
   MessageScrollerButton,
@@ -84,35 +73,7 @@ import { ConversationProduction } from "./conversation-production";
 import { ConversationResults } from "./conversation-result";
 import { projectSource, type ProjectSource } from "./project-citation";
 import { readFlowNodes } from "./creation-flow";
-import { TaskPlanCard } from "./task-plan-card";
-const labels: Record<string, string> = {
-  queued: "正在排队",
-  accepted: "已受理",
-  running: "正在创作",
-  waiting_approval: "等待确认方案",
-  waiting_delivery: "等待制作产物",
-  paused: "已暂停",
-  failed: "回复失败",
-  stopped: "已停止",
-  completed: "已完成",
-  needs_reconciliation: "原任务结果待核对",
-  rejected: "方案已驳回",
-};
-const roleLabels: Record<string, string> = {
-  scriptwriter: "编剧",
-  asset_director: "美术指导",
-  production: "制作",
-  continuity_reviewer: "连戏审稿",
-  tool_operator: "工具调用",
-  workflow_worker: "工作流",
-  script: "编剧",
-  art: "美术",
-  storyboard: "分镜",
-  shot: "镜头",
-  voice: "声音",
-  edit: "剪辑",
-  qa: "质检",
-};
+
 const evidenceChangedMessage =
   "之前使用的项目证据已变更或不可访问。请新建会话并选择当前来源。";
 
@@ -168,7 +129,7 @@ export function ConversationThread({
             className={
               drama
                 ? "mx-auto w-full gap-6 px-5 pt-4 pb-6"
-                : "mx-auto w-full max-w-[var(--conversation-column,1014px)] gap-6 pt-4 pb-8 sm:gap-8"
+                : "mx-auto w-full max-w-[var(--conversation-column,100%)] gap-6 pt-4 pb-8 sm:gap-8"
             }
           >
             {c.hasOlderRuns ? (
@@ -187,20 +148,18 @@ export function ConversationThread({
                     key={summary.root_run_id}
                   >
                     {c.failedHistory?.includes(summary.root_run_id) ? (
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => void c.loadRun(summary.root_run_id)}
-                      >
-                        <RefreshCw /> 重新读取这轮对话
-                      </Button>
+                      <ErrorState
+                        title="无法读取这轮对话"
+                        detail="请重试加载历史消息。"
+                        retrying={false}
+                        onRetry={() => void c.loadRun(summary.root_run_id)}
+                      />
                     ) : (
-                      <span
+                      <GenerationLoader
                         role="status"
-                        className="text-sm text-muted-foreground motion-safe:animate-pulse"
-                      >
-                        正在读取对话…
-                      </span>
+                        label="正在读取对话…"
+                        tick={summary.accepted_revision}
+                      />
                     )}
                   </MessageScrollerItem>
                 );
@@ -298,7 +257,7 @@ export function ConversationThread({
                     ? "正在停止，等待执行回执"
                     : questionID
                       ? "等待回复"
-                      : (labels[state.status] ?? "正在同步状态");
+                      : (runStatusLabels[state.status] ?? "正在同步状态");
               const messages = [
                 ...new Map(
                   run.messages
@@ -358,12 +317,6 @@ export function ConversationThread({
               const streaming = !terminalStatuses.has(state.status)
                 ? run.streaming
                 : undefined;
-              const liveThinking = Boolean(
-                streaming &&
-                (streaming.reasoningActive ||
-                  streaming.activeTools.length > 0 ||
-                  streaming.activeDelegations.length > 0),
-              );
               const retryAction =
                 !needsReconciliation &&
                 issue?.retry !== false &&
@@ -390,636 +343,522 @@ export function ConversationThread({
                 ) : null;
               return (
                 <Fragment key={s.root_run_id}>
-                  <MessageScrollerItem messageId={s.root_run_id} scrollAnchor>
-                    <Message align="end" aria-label="用户消息">
-                      <MessageContent>
-                        <Bubble align="end" variant="muted">
-                          <BubbleContent className="px-4 py-3 leading-relaxed">
-                            {previousFlow && c.creationFlow ? (
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="sm"
-                                className="mb-1 flex max-w-full"
-                                disabled={
-                                  !c.canStartSubmission ||
-                                  !!c.creationFlow.issue ||
-                                  !!c.creationFlow.flow
-                                }
-                                onClick={() =>
-                                  c.creationFlow?.apply(previousFlow)
-                                }
-                              >
-                                复用流程 · {previousFlow.length} 步
-                              </Button>
-                            ) : null}
-                            {skillLabels.length > 0 ? (
-                              <p className="mb-2 inline-flex items-center rounded-md bg-background/60 px-2 py-0.5 text-xs text-muted-foreground">
-                                技能 · {skillLabels.join("、")}
-                              </p>
-                            ) : null}
-                            {s.retry_of_run_id ? (
-                              <Marker className="mb-2">
-                                <MarkerContent>重新生成</MarkerContent>
-                              </Marker>
-                            ) : null}
-                            {(s.input?.media_pins.length ?? 0) > 0 ? (
-                              <div className="mb-2 flex flex-wrap gap-2">
-                                {s.input!.media_pins.map((pin, index) => (
-                                  <Attachment
-                                    orientation="vertical"
-                                    key={`${pin.bindingId ?? pin.sourceId}/${index}`}
-                                    className="size-16 shrink-0 overflow-hidden rounded-md"
-                                  >
-                                    <AttachmentMedia variant="image">
-                                      <ProjectMediaPreview
-                                        projectID={projectID}
-                                        id={pin.sourceId}
-                                        kind={pin.mediaKind}
-                                      />
-                                    </AttachmentMedia>
-                                  </Attachment>
-                                ))}
-                              </div>
-                            ) : null}
-                            <p className="break-words whitespace-pre-wrap">
-                              {s.input
-                                ? (displayInput?.(s.input.plain_text) ??
-                                    s.input.plain_text) ||
-                                  (s.input.media_pins?.length
-                                    ? "已添加参考素材"
-                                    : "未记录输入文字")
-                                : s.goal}
-                            </p>
-                            {s.input?.references_unavailable ? (
-                              <p className="mt-2 text-xs text-muted-foreground">
-                                部分参考当前不可访问，原输入仍保留。
-                              </p>
-                            ) : null}
-                            {s.input?.quote ? (
-                              <blockquote className="mt-2 line-clamp-3 border-l-2 pl-2 text-xs text-muted-foreground">
-                                {s.input.quote.text}
-                              </blockquote>
-                            ) : null}
-                          </BubbleContent>
-                        </Bubble>
-                      </MessageContent>
-                    </Message>
+                  <MessageScrollerItem
+                    messageId={s.root_run_id}
+                    scrollAnchor
+                    className="flex flex-col"
+                  >
+                    <ChatPanelUserMessage
+                      aria-label="用户消息"
+                      className="max-w-[90%] wrap-anywhere"
+                    >
+                      {previousFlow && c.creationFlow ? (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="mb-1 flex max-w-full"
+                          disabled={
+                            !c.canStartSubmission ||
+                            !!c.creationFlow.issue ||
+                            !!c.creationFlow.flow
+                          }
+                          onClick={() => c.creationFlow?.apply(previousFlow)}
+                        >
+                          复用流程 · {previousFlow.length} 步
+                        </Button>
+                      ) : null}
+                      {skillLabels.length > 0 ? (
+                        <p className="mb-2 inline-flex items-center rounded-md bg-background/60 px-2 py-0.5 text-xs text-muted-foreground">
+                          技能 · {skillLabels.join("、")}
+                        </p>
+                      ) : null}
+                      {s.retry_of_run_id ? (
+                        <Marker className="mb-2">
+                          <MarkerContent>重新生成</MarkerContent>
+                        </Marker>
+                      ) : null}
+                      {(s.input?.media_pins.length ?? 0) > 0 ? (
+                        <div className="mb-2 flex flex-wrap gap-2">
+                          {s.input!.media_pins.map((pin, index) => (
+                            <Attachment
+                              orientation="vertical"
+                              key={`${pin.bindingId ?? pin.sourceId}/${index}`}
+                              className="size-16 shrink-0 overflow-hidden rounded-md"
+                            >
+                              <AttachmentMedia variant="image">
+                                <ProjectMediaPreview
+                                  projectID={projectID}
+                                  id={pin.sourceId}
+                                  kind={pin.mediaKind}
+                                />
+                              </AttachmentMedia>
+                            </Attachment>
+                          ))}
+                        </div>
+                      ) : null}
+                      <p className="break-words whitespace-pre-wrap">
+                        {s.input
+                          ? (displayInput?.(s.input.plain_text) ??
+                              s.input.plain_text) ||
+                            (s.input.media_pins?.length
+                              ? "已添加参考素材"
+                              : "未记录输入文字")
+                          : s.goal}
+                      </p>
+                      {s.input?.references_unavailable ? (
+                        <p className="mt-2 text-xs text-muted-foreground">
+                          部分参考当前不可访问，原输入仍保留。
+                        </p>
+                      ) : null}
+                      {s.input?.quote ? (
+                        <blockquote className="mt-2 line-clamp-3 border-l-2 pl-2 text-xs text-muted-foreground">
+                          {s.input.quote.text}
+                        </blockquote>
+                      ) : null}
+                    </ChatPanelUserMessage>
                   </MessageScrollerItem>
                   <MessageScrollerItem
                     messageId={`${s.root_run_id}/reply`}
                     aria-label={`第${summary.accepted_revision}轮回复`}
                   >
-                    <Message>
-                      <MessageContent className={drama ? "gap-2" : "gap-3"}>
-                        {run.older ? (
-                          <Button
-                            variant="ghost"
-                            onClick={() =>
-                              void c.loadOlderMessages(s.root_run_id)
-                            }
-                          >
-                            加载本轮较早消息
-                          </Button>
-                        ) : null}
-                        {latest && c.stopping ? (
-                          <Trace>
-                            <TraceLine role="status" status="running">
-                              <TraceTitle>{status}</TraceTitle>
-                            </TraceLine>
-                          </Trace>
-                        ) : drama &&
-                          latest &&
-                          !messages.length &&
-                          !streaming?.text &&
-                          !liveThinking &&
-                          !taskPlan &&
-                          !terminalStatuses.has(state.status) &&
-                          c.active &&
-                          !c.stopping &&
-                          !questionID &&
-                          !unknownApproval &&
-                          (state.status === "running" ||
-                            state.status === "queued") &&
-                          !state.plan?.length &&
-                          !state.delegations?.length ? (
-                          <p
-                            role="status"
-                            className="flex items-center gap-2 text-sm text-muted-foreground"
-                          >
-                            <span
-                              aria-hidden
-                              className="size-2 animate-pulse rounded-full bg-current motion-reduce:animate-none"
-                            />
-                            {state.status === "queued"
-                              ? "正在排队…"
-                              : episode
-                                ? "正在制作分镜…"
-                                : "正在思考…"}
+                    <div
+                      className={`flex min-w-0 flex-col text-sm wrap-break-word ${drama ? "gap-2" : "gap-3"}`}
+                    >
+                      {run.older ? (
+                        <Button
+                          variant="ghost"
+                          onClick={() =>
+                            void c.loadOlderMessages(s.root_run_id)
+                          }
+                        >
+                          加载本轮较早消息
+                        </Button>
+                      ) : null}
+                      <ConversationActivity
+                        announce={latest}
+                        state={state}
+                        status={status}
+                        taskPlan={questionID ? undefined : taskPlan}
+                        streaming={questionID ? undefined : streaming}
+                        stopping={latest && c.stopping}
+                        waiting={
+                          Boolean(questionID) ||
+                          unknownApproval ||
+                          needsReconciliation
+                        }
+                        hasReply={Boolean(messages.length || streaming?.text)}
+                        episode={Boolean(drama && episode)}
+                        tick={s.events?.length ?? 0}
+                      />
+                      {drama &&
+                        state.status === "failed" &&
+                        !messages.length &&
+                        !episode &&
+                        !evidenceFailure &&
+                        !issue && (
+                          <p className="text-sm leading-6">
+                            {c.unresolved.length
+                              ? "这次请求还没有收到完整回执。请先查看状态，避免重复提交。"
+                              : "这次没有收到可展示的回答。可以修改问题后再发送。"}
                           </p>
-                        ) : !taskPlan?.steps.length &&
-                          (state.plan?.length || state.delegations?.length) ? (
-                          <Trace>
-                            <TraceCollapsible>
-                              <TraceCollapsibleTrigger className="min-h-8 pointer-coarse:min-h-11">
-                                <TraceLine role={latest ? "status" : undefined}>
-                                  <TraceTitle>{status}</TraceTitle>
-                                </TraceLine>
-                              </TraceCollapsibleTrigger>
-                              <TraceCollapsibleContent>
-                                <ol className="flex flex-col gap-2">
-                                  {state.plan?.map((item) => (
-                                    <li key={item.id}>
-                                      {item.title}
-                                      <span className="ml-2 text-xs text-muted-foreground">
-                                        {labels[item.status] ?? item.status}
-                                      </span>
-                                    </li>
-                                  ))}
-                                </ol>
-                                {state.delegations?.map((item) => (
-                                  <p
-                                    key={item.task_id}
-                                    className="mt-2 text-muted-foreground"
-                                  >
-                                    {roleLabels[item.role] ?? "专业任务"} ·{" "}
-                                    {labels[item.status] ?? item.status}
-                                  </p>
-                                ))}
-                              </TraceCollapsibleContent>
-                            </TraceCollapsible>
-                          </Trace>
-                        ) : taskPlan?.steps.length ||
-                          ((messages.length ||
-                            Boolean(streaming?.text) ||
-                            liveThinking) &&
-                            state.status === "running") ? null : (
-                          <Marker role={latest ? "status" : undefined}>
-                            <MarkerContent>{status}</MarkerContent>
-                          </Marker>
                         )}
-                        {drama &&
-                          state.status === "failed" &&
-                          !messages.length &&
-                          !episode &&
-                          !evidenceFailure &&
-                          !issue && (
-                            <p className="text-sm leading-6">
-                              {c.unresolved.length
-                                ? "这次请求还没有收到完整回执。请先查看状态，避免重复提交。"
-                                : "这次没有收到可展示的回答。可以修改问题后再发送。"}
+                      {isProjectID(episode) && (
+                        <div className="flex flex-wrap items-center gap-2">
+                          {!issue && episodeFailure && (
+                            <p role="alert">
+                              {(episodeFailure.code ===
+                                "domain_contract_mismatch" ||
+                                episodeFailure.code ===
+                                  "domain_dependency_unavailable") &&
+                              typeof episodeFailure.reason === "string" &&
+                              /[\u3400-\u9fff]/.test(episodeFailure.reason)
+                                ? episodeFailure.reason
+                                : "本轮整集分镜已中断，可返回工作室核对已完成的场次。"}
                             </p>
                           )}
-                        {isProjectID(episode) && (
-                          <div className="flex flex-wrap items-center gap-2">
-                            {!issue && episodeFailure && (
-                              <p role="alert">
-                                {(episodeFailure.code ===
-                                  "domain_contract_mismatch" ||
-                                  episodeFailure.code ===
-                                    "domain_dependency_unavailable") &&
-                                typeof episodeFailure.reason === "string" &&
-                                /[\u3400-\u9fff]/.test(episodeFailure.reason)
-                                  ? episodeFailure.reason
-                                  : "本轮整集分镜已中断，可返回工作室核对已完成的场次。"}
+                          {sceneProgress &&
+                            Number.isInteger(sceneProgress.scene) &&
+                            Number.isInteger(sceneProgress.total) && (
+                              <p role="status">
+                                已完成第 {sceneProgress.scene} /{" "}
+                                {sceneProgress.total} 场 ·{" "}
+                                {String(sceneProgress.title ?? "")}
                               </p>
                             )}
-                            {sceneProgress &&
-                              Number.isInteger(sceneProgress.scene) &&
-                              Number.isInteger(sceneProgress.total) && (
-                                <p role="status">
-                                  已完成第 {sceneProgress.scene} /{" "}
-                                  {sceneProgress.total} 场 ·{" "}
-                                  {String(sceneProgress.title ?? "")}
-                                </p>
-                              )}
-                            <Button asChild size="sm" variant="outline">
-                              <Link
-                                onNavigate={
-                                  onOpenEpisode
-                                    ? (event) => {
-                                        event.preventDefault();
-                                        onOpenEpisode(episode);
-                                      }
-                                    : undefined
-                                }
-                                href={`/short-drama/${projectID}?${new URLSearchParams({ tab: "episodes", episode })}`}
-                              >
-                                返回整集制作
-                              </Link>
+                          <Button asChild size="sm" variant="outline">
+                            <Link
+                              onNavigate={
+                                onOpenEpisode
+                                  ? (event) => {
+                                      event.preventDefault();
+                                      onOpenEpisode(episode);
+                                    }
+                                  : undefined
+                              }
+                              href={`/short-drama/${projectID}?${new URLSearchParams({ tab: "episodes", episode })}`}
+                            >
+                              返回整集制作
+                            </Link>
+                          </Button>
+                        </div>
+                      )}
+                      {memoryUpdates.length > 0 && (
+                        <div className="space-y-1">
+                          {memoryUpdates.map((item) => (
+                            <PreferenceReceipt
+                              key={`${item.action}:${item.preference.id}:${item.preference.updated_at}`}
+                              projectID={projectID}
+                              update={item}
+                              onOpen={onOpenPersonalMemory}
+                            />
+                          ))}
+                        </div>
+                      )}
+                      <ShotFieldProposal
+                        snapshot={s}
+                        projectID={projectID}
+                        writable={writable}
+                      />
+                      <DraftDeliveryLinks
+                        owner={c.ownerKey}
+                        snapshot={s}
+                        writable={writable}
+                        projectID={projectID}
+                      />
+                      {onOpenSource && sources.length > 0 && (
+                        <div
+                          aria-label="本轮查阅的原文"
+                          className="flex flex-wrap gap-1"
+                        >
+                          {sources.map((source) => (
+                            <Button
+                              key={source.key}
+                              size="sm"
+                              variant="outline"
+                              onClick={() => onOpenSource(source)}
+                            >
+                              {source.key} · {source.title}
                             </Button>
-                          </div>
-                        )}
-                        {memoryUpdates.length > 0 && (
-                          <div className="space-y-1">
-                            {memoryUpdates.map((item) => (
-                              <PreferenceReceipt
-                                key={`${item.action}:${item.preference.id}:${item.preference.updated_at}`}
-                                projectID={projectID}
-                                update={item}
-                                onOpen={onOpenPersonalMemory}
-                              />
-                            ))}
-                          </div>
-                        )}
-                        <ShotFieldProposal
-                          snapshot={s}
-                          projectID={projectID}
-                          writable={writable}
-                        />
-                        <DraftDeliveryLinks
-                          owner={c.ownerKey}
-                          snapshot={s}
-                          writable={writable}
-                          projectID={projectID}
-                        />
-                        {onOpenSource && sources.length > 0 && (
-                          <div
-                            aria-label="本轮查阅的原文"
-                            className="flex flex-wrap gap-1"
-                          >
-                            {sources.map((source) => (
-                              <Button
-                                key={source.key}
-                                size="sm"
-                                variant="outline"
-                                onClick={() => onOpenSource(source)}
-                              >
-                                {source.key} · {source.title}
-                              </Button>
-                            ))}
-                          </div>
-                        )}
-                        {!questionID &&
-                          taskPlan &&
-                          taskPlan.steps.length > 0 && (
-                            <TaskPlanCard
-                              plan={taskPlan}
-                              active={
-                                state.status === "running" ||
-                                state.status === "queued" ||
-                                state.status === "accepted"
-                              }
-                            />
-                          )}
-                        {!questionID &&
-                        liveThinking &&
-                        !(latest && c.stopping) &&
-                        !taskPlan?.steps.length &&
-                        !state.plan?.length &&
-                        !state.delegations?.length ? (
-                          <Trace>
-                            {streaming?.activeDelegations.length ? (
-                              streaming.activeDelegations.map((item) => (
-                                <TraceLine
-                                  role="status"
-                                  status="running"
-                                  key={item.id}
-                                >
-                                  <TraceTitle>
-                                    正在处理
-                                    {roleLabels[item.role] ?? "专业任务"}…
-                                  </TraceTitle>
-                                </TraceLine>
-                              ))
-                            ) : (
-                              <TraceLine role="status" status="running">
-                                <TraceTitle>
-                                  {streaming?.activeTools.length
-                                    ? "正在调用工具…"
-                                    : "正在创作…"}
-                                </TraceTitle>
-                              </TraceLine>
-                            )}
-                          </Trace>
-                        ) : null}
-                        {!messages.length && streaming?.text ? (
-                          <article className="group min-w-0" aria-live="polite">
-                            <MarkdownContent
-                              value={streaming.text}
-                              className={
-                                drama
-                                  ? "min-w-0 text-[15px] leading-6 wrap-anywhere [&_a]:text-primary [&_a]:underline [&_li]:my-1 [&_p]:my-2 [&_pre]:overflow-x-auto"
-                                  : "min-w-0 text-[15px] leading-relaxed wrap-anywhere"
-                              }
-                            />
-                          </article>
-                        ) : null}
-                        {messages.map((message, index) => (
-                          <article key={message.id} className="group min-w-0">
-                            <MarkdownContent
-                              value={message.text}
-                              className={
-                                drama
-                                  ? "min-w-0 text-[15px] leading-6 wrap-anywhere [&_a]:text-primary [&_a]:underline [&_li]:my-1 [&_p]:my-2 [&_pre]:overflow-x-auto"
-                                  : "min-w-0 text-[15px] leading-relaxed wrap-anywhere"
-                              }
-                            />
-                            {!drama &&
-                            index === messages.length - 1 &&
-                            terminalStatuses.has(state.status) ? (
-                              <Marker className="mt-3">
-                                <MarkerContent>
-                                  以上内容由 AI 生成
-                                </MarkerContent>
-                              </Marker>
-                            ) : null}
-                            <MessageFooter className="mt-2 flex-wrap gap-1 px-0">
-                              {index === messages.length - 1 && retryAction}
-                              {state.status === "completed" &&
-                                replyAction?.(message.text, s.input)}
-                              <Button
-                                variant="ghost"
-                                size="icon-sm"
-                                className="pointer-coarse:min-h-11"
-                                aria-label="复制回复"
-                                title="复制回复"
-                                onClick={() => {
-                                  void navigator.clipboard
-                                    .writeText(message.text)
-                                    .then(
-                                      () => setNotice("已复制回复"),
-                                      () =>
-                                        setNotice("复制未完成，请选择文字复制"),
-                                    );
-                                }}
-                              >
-                                <Copy />
-                              </Button>
-                              <Button
-                                title="引用"
-                                aria-label="引用"
-                                variant="ghost"
-                                size="icon-sm"
-                                onClick={() =>
-                                  void c.quoteMessage(s.root_run_id, message.id)
-                                }
-                              >
-                                <Quote />
-                              </Button>
-                              {state.status === "completed" &&
-                              message.text.trim() &&
-                              (onDraftProjectMemory || onUseReply) ? (
-                                <DropdownMenu>
-                                  <DropdownMenuTrigger asChild>
-                                    <Button
-                                      variant="ghost"
-                                      size="icon-sm"
-                                      aria-label="更多回复操作"
-                                    >
-                                      <Ellipsis />
-                                    </Button>
-                                  </DropdownMenuTrigger>
-                                  <DropdownMenuContent align="start">
-                                    <DropdownMenuGroup>
-                                      {onUseReply && (
-                                        <DropdownMenuItem
-                                          onSelect={() =>
-                                            onUseReply(message.text)
-                                          }
-                                        >
-                                          {useReplyLabel}
-                                        </DropdownMenuItem>
-                                      )}
-                                      {onDraftProjectMemory && (
-                                        <DropdownMenuItem
-                                          onSelect={() =>
-                                            onDraftProjectMemory(message.text)
-                                          }
-                                        >
-                                          草拟项目约定
-                                        </DropdownMenuItem>
-                                      )}
-                                    </DropdownMenuGroup>
-                                  </DropdownMenuContent>
-                                </DropdownMenu>
-                              ) : null}
-                            </MessageFooter>
-                          </article>
-                        ))}
-                        <ConversationResults
-                          projectID={projectID}
-                          messages={run.messages}
-                          operationIDs={completedOperationIds}
-                          orderedBatch={!!approvedOrder}
-                          afterOrder={
-                            attachRoles
-                              ? (id, i) => (
-                                  <TurnaroundCandidate
-                                    key={id}
-                                    owner={c.ownerKey}
-                                    params={{
-                                      pid: projectID,
-                                      sid: s.session_id,
-                                      rid: s.root_run_id,
-                                      entry_id: targets[i]!.entry_id,
-                                    }}
-                                    ordinal={i + 1}
-                                    target={targets[i]!}
-                                    expectedOrder={id}
-                                    shownOrders={approvedOrder}
-                                    writable={writable}
-                                  />
-                                )
-                              : undefined
-                          }
-                          onAdopt={onAdoptResult}
-                          onAdoptText={onAdoptText}
-                          onReference={onReference}
-                          onReuse={(draft) => c.changeDraft(draft)}
-                        />
-                        {!attachRoles &&
-                          s.manifest?.character_turnaround &&
-                          [
-                            "completed",
-                            "needs_reconciliation",
-                            "waiting_delivery",
-                          ].includes(state.status) && (
-                            <TurnaroundResults
-                              key={s.root_run_id}
-                              params={{
-                                pid: projectID,
-                                sid: s.session_id,
-                                rid: s.root_run_id,
-                              }}
-                              owner={c.ownerKey}
-                              manifest={s.manifest.character_turnaround}
-                              shownOrders={completedOperationIds}
-                              writable={writable}
-                            />
-                          )}
-                        <ConversationProduction
-                          facts={state.production}
-                          writable={writable}
-                          projectID={projectID}
-                          rootRunID={s.root_run_id}
-                          onRefresh={c.refresh}
-                        />
-                        {s.recovery?.some((item) => item.parked_at) && (
-                          <p
-                            role="status"
-                            className="text-sm text-muted-foreground"
-                          >
-                            执行恢复已暂停，请核对原任务记录后再继续。
-                          </p>
-                        )}
-                        {canvasScene && canvasScene.createdCount > 0 && (
-                          <Card size="sm">
-                            <CardContent className="flex flex-wrap items-center justify-between gap-2">
-                              <Trace className="w-auto flex-1">
-                                <TraceLine role="status">
-                                  <TraceIcon>
-                                    <LayoutGrid />
-                                  </TraceIcon>
-                                  <span>
-                                    已自动同步 {canvasScene.createdCount}{" "}
-                                    个节点到画布
-                                  </span>
-                                </TraceLine>
-                              </Trace>
-                              {onOpenCanvasScene && (
-                                <Button
-                                  size="sm"
-                                  variant="secondary"
-                                  onClick={() => onOpenCanvasScene(canvasScene)}
-                                >
-                                  在画布中查看
-                                </Button>
-                              )}
-                            </CardContent>
-                          </Card>
-                        )}
-                        {questionID ? (
-                          <RunInteractionCard
-                            key={`${projectID}/${s.session_id}/${s.root_run_id}/${questionID}`}
-                            projectID={projectID}
-                            sessionID={s.session_id}
-                            runID={s.root_run_id}
-                            interactionID={questionID}
-                            flow={previousFlow}
-                            disabled={
-                              !writable || c.stopping || !s.execution_available
+                          ))}
+                        </div>
+                      )}
+                      {!messages.length && streaming?.text ? (
+                        <article className="group min-w-0" aria-live="polite">
+                          <MarkdownContent
+                            value={streaming.text}
+                            className={
+                              drama
+                                ? "min-w-0 text-[15px] leading-6 wrap-anywhere [&_a]:text-primary [&_a]:underline [&_li]:my-1 [&_p]:my-2 [&_pre]:overflow-x-auto"
+                                : "min-w-0 text-[15px] leading-relaxed wrap-anywhere"
                             }
-                            reload={c.loadRun}
                           />
-                        ) : interaction?.event_type ===
-                          "interaction.resolved" ? (
-                          <p
-                            role="status"
-                            className="text-sm text-muted-foreground"
-                          >
-                            {interactionNotice(interaction.payload.action)}
+                        </article>
+                      ) : null}
+                      {messages.map((message, index) => (
+                        <article key={message.id} className="group min-w-0">
+                          <MarkdownContent
+                            value={message.text}
+                            className={
+                              drama
+                                ? "min-w-0 text-[15px] leading-6 wrap-anywhere [&_a]:text-primary [&_a]:underline [&_li]:my-1 [&_p]:my-2 [&_pre]:overflow-x-auto"
+                                : "min-w-0 text-[15px] leading-relaxed wrap-anywhere"
+                            }
+                          />
+                          {!drama &&
+                          index === messages.length - 1 &&
+                          terminalStatuses.has(state.status) ? (
+                            <Marker className="mt-3">
+                              <MarkerContent>以上内容由 AI 生成</MarkerContent>
+                            </Marker>
+                          ) : null}
+                          <footer className="mt-2 flex flex-wrap items-center gap-1">
+                            {index === messages.length - 1 && retryAction}
+                            {state.status === "completed" &&
+                              replyAction?.(message.text, s.input)}
+                            <Button
+                              variant="ghost"
+                              size="icon-sm"
+                              className="pointer-coarse:min-h-11"
+                              aria-label="复制回复"
+                              title="复制回复"
+                              onClick={() => {
+                                void navigator.clipboard
+                                  .writeText(message.text)
+                                  .then(
+                                    () => setNotice("已复制回复"),
+                                    () =>
+                                      setNotice("复制未完成，请选择文字复制"),
+                                  );
+                              }}
+                            >
+                              <Copy />
+                            </Button>
+                            <Button
+                              title="引用"
+                              aria-label="引用"
+                              variant="ghost"
+                              size="icon-sm"
+                              onClick={() =>
+                                void c.quoteMessage(s.root_run_id, message.id)
+                              }
+                            >
+                              <Quote />
+                            </Button>
+                            {state.status === "completed" &&
+                            message.text.trim() &&
+                            (onDraftProjectMemory || onUseReply) ? (
+                              <DropdownMenu>
+                                <DropdownMenuTrigger asChild>
+                                  <Button
+                                    variant="ghost"
+                                    size="icon-sm"
+                                    aria-label="更多回复操作"
+                                  >
+                                    <Ellipsis />
+                                  </Button>
+                                </DropdownMenuTrigger>
+                                <DropdownMenuContent align="start">
+                                  <DropdownMenuGroup>
+                                    {onUseReply && (
+                                      <DropdownMenuItem
+                                        onSelect={() =>
+                                          onUseReply(message.text)
+                                        }
+                                      >
+                                        {useReplyLabel}
+                                      </DropdownMenuItem>
+                                    )}
+                                    {onDraftProjectMemory && (
+                                      <DropdownMenuItem
+                                        onSelect={() =>
+                                          onDraftProjectMemory(message.text)
+                                        }
+                                      >
+                                        草拟项目约定
+                                      </DropdownMenuItem>
+                                    )}
+                                  </DropdownMenuGroup>
+                                </DropdownMenuContent>
+                              </DropdownMenu>
+                            ) : null}
+                          </footer>
+                        </article>
+                      ))}
+                      <ConversationResults
+                        projectID={projectID}
+                        messages={run.messages}
+                        operationIDs={completedOperationIds}
+                        orderedBatch={!!approvedOrder}
+                        afterOrder={
+                          attachRoles
+                            ? (id, i) => (
+                                <TurnaroundCandidate
+                                  key={id}
+                                  owner={c.ownerKey}
+                                  params={{
+                                    pid: projectID,
+                                    sid: s.session_id,
+                                    rid: s.root_run_id,
+                                    entry_id: targets[i]!.entry_id,
+                                  }}
+                                  ordinal={i + 1}
+                                  target={targets[i]!}
+                                  expectedOrder={id}
+                                  shownOrders={approvedOrder}
+                                  writable={writable}
+                                />
+                              )
+                            : undefined
+                        }
+                        onAdopt={onAdoptResult}
+                        onAdoptText={onAdoptText}
+                        onReference={onReference}
+                        onReuse={(draft) => c.changeDraft(draft)}
+                      />
+                      {!attachRoles &&
+                        s.manifest?.character_turnaround &&
+                        [
+                          "completed",
+                          "needs_reconciliation",
+                          "waiting_delivery",
+                        ].includes(state.status) && (
+                          <TurnaroundResults
+                            key={s.root_run_id}
+                            params={{
+                              pid: projectID,
+                              sid: s.session_id,
+                              rid: s.root_run_id,
+                            }}
+                            owner={c.ownerKey}
+                            manifest={s.manifest.character_turnaround}
+                            shownOrders={completedOperationIds}
+                            writable={writable}
+                          />
+                        )}
+                      <ConversationProduction
+                        facts={state.production}
+                        writable={writable}
+                        projectID={projectID}
+                        rootRunID={s.root_run_id}
+                        onRefresh={c.refresh}
+                      />
+                      {s.recovery?.some((item) => item.parked_at) && (
+                        <p
+                          role="status"
+                          className="text-sm text-muted-foreground"
+                        >
+                          执行恢复已暂停，请核对原任务记录后再继续。
+                        </p>
+                      )}
+                      {canvasScene && canvasScene.createdCount > 0 && (
+                        <Card size="sm">
+                          <CardContent className="flex flex-wrap items-center justify-between gap-2">
+                            <span
+                              role="status"
+                              className="flex items-center gap-2"
+                            >
+                              <LayoutGrid aria-hidden />
+                              已自动同步 {canvasScene.createdCount} 个节点到画布
+                            </span>
+                            {onOpenCanvasScene && (
+                              <Button
+                                size="sm"
+                                variant="secondary"
+                                onClick={() => onOpenCanvasScene(canvasScene)}
+                              >
+                                在画布中查看
+                              </Button>
+                            )}
+                          </CardContent>
+                        </Card>
+                      )}
+                      {questionID ? (
+                        <RunInteractionCard
+                          key={`${projectID}/${s.session_id}/${s.root_run_id}/${questionID}`}
+                          projectID={projectID}
+                          sessionID={s.session_id}
+                          runID={s.root_run_id}
+                          interactionID={questionID}
+                          flow={previousFlow}
+                          disabled={
+                            !writable || c.stopping || !s.execution_available
+                          }
+                          reload={c.loadRun}
+                        />
+                      ) : interaction?.event_type === "interaction.resolved" ? (
+                        <p
+                          role="status"
+                          className="text-sm text-muted-foreground"
+                        >
+                          {interactionNotice(interaction.payload.action)}
+                        </p>
+                      ) : null}
+                      {state.status === "waiting_approval" && state.proposal ? (
+                        <CreationApproval
+                          key={`${projectID}/${state.proposal.proposal_id}/${state.proposal.candidate_hash}`}
+                          proposal={state.proposal}
+                          projectID={projectID}
+                          disabled={!writable || !latest || c.stopping}
+                          command={c.command}
+                        />
+                      ) : null}
+                      {state.status === "paused" && latest ? (
+                        <Button
+                          variant="outline"
+                          disabled={
+                            !writable || c.stopping || !s.execution_available
+                          }
+                          onClick={() => void c.command("resume")}
+                        >
+                          继续创作
+                        </Button>
+                      ) : null}
+                      {unknownApproval ? (
+                        <div className="space-y-2">
+                          <p className="text-sm text-muted-foreground">
+                            生成任务可能已提交，可刷新原任务或在任务列表中查看。
                           </p>
-                        ) : null}
-                        {state.status === "waiting_approval" &&
-                        state.proposal ? (
-                          <CreationApproval
-                            key={`${projectID}/${state.proposal.proposal_id}/${state.proposal.candidate_hash}`}
-                            proposal={state.proposal}
-                            projectID={projectID}
-                            disabled={!writable || !latest || c.stopping}
-                            command={c.command}
-                          />
-                        ) : null}
-                        {state.status === "paused" && latest ? (
                           <Button
                             variant="outline"
-                            disabled={
-                              !writable || c.stopping || !s.execution_available
-                            }
-                            onClick={() => void c.command("resume")}
-                          >
-                            继续创作
-                          </Button>
-                        ) : null}
-                        {unknownApproval ? (
-                          <div className="space-y-2">
-                            <p className="text-sm text-muted-foreground">
-                              生成任务可能已提交，可刷新原任务或在任务列表中查看。
-                            </p>
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              onClick={() => void c.loadRun(s.root_run_id)}
-                            >
-                              刷新原任务
-                            </Button>
-                          </div>
-                        ) : latest && needsReconciliation ? (
-                          <Button
-                            variant="secondary"
                             size="sm"
-                            className="self-start pointer-coarse:min-h-11"
-                            disabled={
-                              !writable ||
-                              c.stopping ||
-                              !s.execution_available ||
-                              c.phase !== "idle"
-                            }
-                            onClick={() => void c.command("pause")}
+                            onClick={() => void c.loadRun(s.root_run_id)}
                           >
-                            {drama ? "暂停并核对任务" : "暂停以核对原任务"}
+                            刷新原任务
                           </Button>
-                        ) : null}
-                        {!messages.length && retryAction && (
-                          <MessageFooter className="px-0">
-                            {retryAction}
-                          </MessageFooter>
-                        )}
-                        {issue && (
-                          <p
-                            role="status"
-                            className="text-sm text-muted-foreground"
-                          >
-                            {issue.description}
-                          </p>
-                        )}
-                        {evidenceFailure && (
-                          <p
-                            role="status"
-                            className="text-sm text-muted-foreground"
-                          >
-                            {evidenceFailure}
-                          </p>
-                        )}
-                        {s.history_incomplete ? (
-                          <p className="text-xs text-muted-foreground">
-                            此旧记录可能缺少早期消息，当前仅显示保留的公开内容。
-                          </p>
-                        ) : null}
-                        {state.failure?.code ===
-                        "conversation_reference_unavailable" ? (
-                          <p className="text-sm text-muted-foreground">
-                            历史参考当前不可访问，创作已停止。请核对权限，或新建对话继续。
-                          </p>
-                        ) : null}
-                        {state.failure?.code === "agent_budget_exceeded" && (
-                          <p className="text-sm text-muted-foreground">
-                            报价超出本轮可用预算，未提交生成。请减少任务或调整本轮费用上限后重新报价。
-                          </p>
-                        )}
-                        {state.failure?.code === "operation_not_admitted" && (
-                          <p className="text-sm text-muted-foreground">
-                            当前生成服务容量不足，本次清单未派单、未扣费。请稍后重新报价。
-                          </p>
-                        )}
-                        {state.failure?.code === "project_memory_changed" ? (
-                          <p className="text-sm text-muted-foreground">
-                            项目约定已变更。请新建会话，按当前约定继续创作。
-                          </p>
-                        ) : null}
-                        {state.failure?.code === "project_evidence_changed" ? (
-                          <p className="text-sm text-muted-foreground">
-                            {evidenceChangedMessage}
-                          </p>
-                        ) : null}
-                        {!s.execution_available ? (
-                          <p className="text-xs text-muted-foreground">
-                            此记录使用的执行版本已不可用，可以查看历史。
-                          </p>
-                        ) : null}
-                      </MessageContent>
-                    </Message>
+                        </div>
+                      ) : latest && needsReconciliation ? (
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          className="self-start pointer-coarse:min-h-11"
+                          disabled={
+                            !writable ||
+                            c.stopping ||
+                            !s.execution_available ||
+                            c.phase !== "idle"
+                          }
+                          onClick={() => void c.command("pause")}
+                        >
+                          {drama ? "暂停并核对任务" : "暂停以核对原任务"}
+                        </Button>
+                      ) : null}
+                      {!messages.length && retryAction && (
+                        <footer>{retryAction}</footer>
+                      )}
+                      {issue && (
+                        <p
+                          role="status"
+                          className="text-sm text-muted-foreground"
+                        >
+                          {issue.description}
+                        </p>
+                      )}
+                      {evidenceFailure && (
+                        <p
+                          role="status"
+                          className="text-sm text-muted-foreground"
+                        >
+                          {evidenceFailure}
+                        </p>
+                      )}
+                      {s.history_incomplete ? (
+                        <p className="text-xs text-muted-foreground">
+                          此旧记录可能缺少早期消息，当前仅显示保留的公开内容。
+                        </p>
+                      ) : null}
+                      {state.failure?.code ===
+                      "conversation_reference_unavailable" ? (
+                        <p className="text-sm text-muted-foreground">
+                          历史参考当前不可访问，创作已停止。请核对权限，或新建对话继续。
+                        </p>
+                      ) : null}
+                      {state.failure?.code === "agent_budget_exceeded" && (
+                        <p className="text-sm text-muted-foreground">
+                          报价超出本轮可用预算，未提交生成。请减少任务或调整本轮费用上限后重新报价。
+                        </p>
+                      )}
+                      {state.failure?.code === "operation_not_admitted" && (
+                        <p className="text-sm text-muted-foreground">
+                          当前生成服务容量不足，本次清单未派单、未扣费。请稍后重新报价。
+                        </p>
+                      )}
+                      {state.failure?.code === "project_memory_changed" ? (
+                        <p className="text-sm text-muted-foreground">
+                          项目约定已变更。请新建会话，按当前约定继续创作。
+                        </p>
+                      ) : null}
+                      {state.failure?.code === "project_evidence_changed" ? (
+                        <p className="text-sm text-muted-foreground">
+                          {evidenceChangedMessage}
+                        </p>
+                      ) : null}
+                      {!s.execution_available ? (
+                        <p className="text-xs text-muted-foreground">
+                          此记录使用的执行版本已不可用，可以查看历史。
+                        </p>
+                      ) : null}
+                    </div>
                   </MessageScrollerItem>
                 </Fragment>
               );

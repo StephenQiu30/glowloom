@@ -541,13 +541,17 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
       authorization_revision: 2,
       current_decision: {
         root_run_id: run.root_run_id,
+        session_id: sid,
         decision_id: randomUUID(),
         action: body.action,
         authorization_revision: 2,
       },
       delivery_status: "pending",
     };
-    return reply({});
+    return reply({
+      decision: control.current_decision,
+      delivery_status: control.delivery_status,
+    });
   }
   if (route.endsWith("/events")) {
     res.writeHead(200, { "Content-Type": "text/event-stream" });

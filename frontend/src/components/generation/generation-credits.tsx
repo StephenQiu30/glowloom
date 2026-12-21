@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { CircleHelp, Sparkle } from "lucide-react";
 import { TaskStatusIcon } from "@/components/feedback/task-status-icon";
-import { InputGroupButton } from "@/components/ui/input-group";
+import { ComposerToolbarButton } from "./composer-toolbar";
 import {
   Popover,
   PopoverContent,
@@ -175,10 +175,7 @@ export function GenerationCredits({
   return (
     <Popover>
       <PopoverTrigger asChild>
-        <InputGroupButton
-          variant="ghost"
-          size="sm"
-          data-size="toolbar"
+        <ComposerToolbarButton
           aria-label={
             maximum ? `${description}，最多冻结 ${maximum} 积分` : description
           }
@@ -195,7 +192,7 @@ export function GenerationCredits({
           ) : (
             <CircleHelp aria-hidden="true" className="size-4" />
           )}
-        </InputGroupButton>
+        </ComposerToolbarButton>
       </PopoverTrigger>
       <PopoverContent
         side="top"

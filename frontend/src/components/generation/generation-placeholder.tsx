@@ -62,13 +62,11 @@ export function GenerationPlaceholder({
   task,
   waitingFor,
   inline = false,
-  showLabel = false,
-}: Pending & { inline?: boolean; showLabel?: boolean }) {
+}: Pending & { inline?: boolean }) {
   const running =
     task === undefined ||
     (task?.status === "submitted" && !generationQueued(task));
   const labelled =
-    showLabel ||
     inline ||
     (task?.status === "completed" && !!waitingFor) ||
     (!running && task !== null && task?.status !== "completed");

@@ -1,9 +1,18 @@
 "use client";
 
+import {
+  EmptyStateSuggestions,
+  EmptyStateSuggestion,
+} from "@/components/ui/assistant-ui/elements/empty-state";
 import { Badge } from "@/components/ui/badge";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
-import { InputGroup } from "@/components/ui/input-group";
+import {
+  ComposerBar,
+  ComposerToolbar,
+  ComposerActions,
+  ComposerSend,
+} from "@/components/ui/assistant-ui/elements/composer";
 import type { ConversationController } from "./use-conversation";
 import {
   useEffect,
@@ -17,13 +26,10 @@ import {
   type Ref,
 } from "react";
 import {
-  ArrowUp,
   AtSign,
   Box,
-  LoaderCircle,
   SlidersHorizontal,
   Sparkles,
-  Square,
   WandSparkles,
   X,
   RefreshCw,
@@ -43,11 +49,7 @@ import { canonical } from "@/components/generation/draft-save";
 import { ReferenceControls } from "@/components/generation/reference-controls";
 import { ReferenceStack } from "@/components/generation/reference-stack";
 import { ModelPicker } from "@/components/generation/model-picker";
-import {
-  ComposerToolbar,
-  ComposerToolbarActions,
-  ComposerToolbarButton,
-} from "@/components/generation/composer-toolbar";
+import { ComposerToolbarButton } from "@/components/generation/composer-toolbar";
 import {
   ConversationSkillPicker,
   skillOptionKey,
@@ -57,7 +59,6 @@ import { FlowEditor } from "./creation-flow-editor";
 import { SkillPublisher } from "./skill-publisher";
 import { ConversationMediaSettings } from "./conversation-media-settings";
 import { Button } from "@/components/ui/button";
-import { ComposerLight } from "@/components/generation/composer-light";
 import {
   Popover,
   PopoverAnchor,
@@ -100,14 +101,12 @@ export function ConversationComposer({
   headerActions,
   projectControl,
   projectSetting,
-  welcome = false,
   compactEntry = false,
   panel = false,
   initialSkillsOpen = false,
   homeGeneration = false,
   standalone = false,
   drama = false,
-  showIdleLight = false,
   textReference,
 }: {
   ref?: Ref<ConversationComposerHandle>;
@@ -119,14 +118,12 @@ export function ConversationComposer({
   headerActions?: ReactNode;
   projectControl?: ReactNode;
   projectSetting?: ReactNode;
-  welcome?: boolean;
   compactEntry?: boolean | "landing";
   panel?: boolean | "canvas";
   initialSkillsOpen?: boolean;
   homeGeneration?: boolean;
   standalone?: boolean;
   drama?: boolean;
-  showIdleLight?: boolean;
   textReference?: DraftTextReference;
 }) {
   const [session, setSession] = useState<ComposerSession | null>(null);
@@ -531,10 +528,10 @@ export function ConversationComposer({
         !c.settings.skills.length &&
         c.phase === "idle" &&
         !c.unresolved.length && (
-          <div
+          <EmptyStateSuggestions
             role="group"
             aria-label="短剧助手快捷提问"
-            className="mb-2 flex flex-wrap gap-2 px-3"
+            className="mb-2 justify-start px-3"
           >
             {[
               [
@@ -545,39 +542,28 @@ export function ConversationComposer({
                 "诊断剧本",
                 "请阅读当前剧本，指出最影响剧情的两个问题，引用对应原文，给出具体改写建议。",
               ],
-            ].map(([title, prompt]) => (
-              <Button
-                type="button"
+            ].map(([title, prompt], index) => (
+              <EmptyStateSuggestion
                 key={title}
-                variant="outline"
-                size="sm"
-                className="rounded-full px-4"
+                index={index}
                 onClick={() =>
                   session.editor.chain().focus().insertContent(prompt!).run()
                 }
               >
                 {title}
-              </Button>
+              </EmptyStateSuggestion>
             ))}
-          </div>
+          </EmptyStateSuggestions>
         )}
-      <InputGroup
-        data-variant="composer"
+      <ComposerBar
+        role="group"
         ref={anchor}
-        className={cn(
-          "conversation-composer creation-composer creation-input-surface relative w-full flex-col items-stretch p-4 text-left",
-          textReference && "p-3",
-        )}
-        data-welcome={welcome}
+        className="conversation-composer relative min-w-0 text-left"
         data-storyboard-input={!!textReference || undefined}
         data-compact-entry={compactEntry || undefined}
         data-has-input={(compactEntry === "landing" && hasInput) || undefined}
-        data-home-generation={homeGeneration || undefined}
         aria-label="创作输入"
       >
-        {showIdleLight && (
-          <ComposerLight quiet={hasInput || c.phase !== "idle" || !!c.active} />
-        )}
         {c.quote ? (
           <div className="mb-3 flex items-start gap-2 rounded-lg border-l-2 bg-muted/60 px-3 py-2 text-sm">
             <div className="min-w-0 flex-1">
@@ -744,7 +730,6 @@ export function ConversationComposer({
                   ? "min-h-12"
                   : "min-h-(--creation-prompt-min-height)",
               )}
-              inputGroup
               onSkillShortcut={c.methodFixed ? undefined : openSkillShortcut}
               onReady={setSession}
               onChange={(snapshot, transaction) => {
@@ -791,17 +776,14 @@ export function ConversationComposer({
           </div>
         </div>
         <ComposerToolbar
-          className={drama ? "mt-3 flex-nowrap" : "mt-3 flex-wrap"}
+          className={drama ? "flex-nowrap" : undefined}
           aria-label="对话创作工具"
           role="group"
         >
           {inlineReferences && referenceControls}
           {!drama && inlineReferences && !panel && modelPicker}
           {headerActions ?? (
-            <span
-              className="flex h-(--toolbar-control-size) items-center gap-1.5 rounded-lg bg-accent/60 px-2.5 text-sm font-medium text-foreground"
-              data-welcome={welcome}
-            >
+            <span className="flex h-(--toolbar-control-size) items-center gap-1.5 rounded-lg bg-accent/60 px-2.5 text-sm font-medium text-foreground">
               <Sparkles aria-hidden="true" className="size-(--ui-icon-size)" />
               Agent 模式
             </span>
@@ -950,42 +932,42 @@ export function ConversationComposer({
             </ComposerToolbarButton>
           )}
           {homeGeneration && projectControl}
-          <ComposerToolbarActions
-            appearance="plain"
+          <ComposerActions
+            role="group"
             aria-label="模型与发送"
             className="ml-auto max-w-full shrink-0"
           >
             <span className="sr-only">对话模型</span>
             {!drama && (!inlineReferences || panel) && modelPicker}
-            <ComposerToolbarButton
-              type="button"
-              variant="default"
-              size="icon"
-              aria-label={label}
-              aria-describedby={hintID}
-              disabled={disabled}
-              className="rounded-full!"
-              onClick={() => {
-                if (!authorized) {
-                  onChooseProject();
-                  return;
+            {unknown && !c.active ? (
+              <ComposerToolbarButton
+                aria-label={label}
+                title={label}
+                disabled={disabled}
+                aria-describedby={hintID}
+                onClick={() =>
+                  c.canRetrySubmission ? void c.send() : c.refresh()
                 }
-                if (c.active) void c.stop();
-                else if (unknown && !c.canRetrySubmission) c.refresh();
-                else void c.send();
-              }}
-            >
-              {submitting || c.stopping ? (
-                <LoaderCircle className="animate-spin motion-reduce:animate-none" />
-              ) : c.active ? (
-                <Square className="fill-current" />
-              ) : unknown ? (
+              >
                 <RefreshCw />
-              ) : (
-                <ArrowUp />
-              )}
-            </ComposerToolbarButton>
-          </ComposerToolbarActions>
+                {label}
+              </ComposerToolbarButton>
+            ) : (
+              <ComposerSend
+                aria-label={label}
+                aria-describedby={hintID}
+                aria-busy={submitting || c.stopping}
+                idle={disabled}
+                streaming={!!c.active}
+                disabled={disabled}
+                onClick={() => {
+                  if (!authorized) onChooseProject();
+                  else if (c.active) void c.stop();
+                  else void c.send();
+                }}
+              />
+            )}
+          </ComposerActions>
         </ComposerToolbar>
         <p
           id={hintID}
@@ -996,7 +978,7 @@ export function ConversationComposer({
         >
           {c.sendReason ?? "发送当前需求"}
         </p>
-      </InputGroup>
+      </ComposerBar>
       {flowEditor === contextKey && c.creationFlow && authorized && (
         <FlowEditor
           control={c.creationFlow}

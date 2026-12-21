@@ -1,3 +1,4 @@
+import { GenerationLoader } from "@/components/ui/assistant-ui/elements/loading-state";
 import type { ReactNode } from "react";
 import { cn } from "cn";
 import { Spinner } from "@/components/ui/spinner";
@@ -102,23 +103,6 @@ function MediaGrid() {
           <Skeleton className="h-4 w-2/3" />
         </div>
       ))}
-    </div>
-  );
-}
-
-export function ConversationMessageSkeleton({
-  className,
-}: {
-  className?: string;
-}) {
-  return (
-    <div
-      aria-hidden="true"
-      className={cn("flex flex-col items-start gap-4", className)}
-    >
-      <Skeleton className="h-9 w-2/5 self-end rounded-2xl" />
-      <Skeleton className="h-4 w-4/5" />
-      <Skeleton className="h-4 w-3/5" />
     </div>
   );
 }
@@ -239,8 +223,8 @@ function LoadingBody({ layout }: { layout: Exclude<LoadingLayout, "canvas"> }) {
     case "conversation":
       return (
         <div className="mx-auto flex min-h-[min(60dvh,32rem)] w-full max-w-3xl flex-col justify-between gap-10">
-          <ConversationMessageSkeleton />
-          <Skeleton className="h-36 w-full rounded-3xl" />
+          <GenerationLoader label="正在读取对话…" tick={0} />
+          <CreationComposerSkeleton />
         </div>
       );
     case "list":
