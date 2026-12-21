@@ -145,7 +145,7 @@ it("keeps the controls reachable when a short stage cannot fit either side of a 
   ).toEqual({ side: "top", compact: false });
   expect(
     generatorPlacement({ width: 1132, height: 873 }, 167.5, 320, "image"),
-  ).toEqual({ side: "bottom", compact: false });
+  ).toEqual({ side: "bottom", compact: false, follow: true });
   expect(
     generatorPlacement({ width: 1132, height: 873 }, 170, 315, "video").compact,
   ).toBe(false);
@@ -380,4 +380,11 @@ it("双击短屏节点时即使生成器使用抽屉也能重新定位，单击�
   const next = generatorViewport(manual, size, n, false, true, "center");
   expect(next.x + 710 * next.k).toBeCloseTo(size.width / 2);
   expect(next.y + 580 * next.k).toBeLessThan(size.height);
+});
+
+it("桌面端平移、拖动和双击聚焦期间生成器始终跟随节点下沿", () => {
+  for (const y of [710, 550, 410, 300, 160])
+    expect(
+      generatorPlacement({ width: 1440, height: 900 }, y, 320, "image"),
+    ).toEqual({ side: "bottom", compact: false, follow: true });
 });

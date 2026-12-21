@@ -93,6 +93,20 @@ export function generatorPlacement(
     height -
     GENERATOR_GAP;
   const required = generatorHeight(kind);
+  // Desktop placement must not switch between a sheet and a popover as
+  // the node crosses the middle of the stage during a drag or focus animation.
+  if (
+    required &&
+    size.width >= 768 &&
+    size.height >=
+      top +
+        GENERATOR_MIN_PREVIEW +
+        GENERATOR_GAP +
+        required +
+        canvasFooterInset(size.width)
+  ) {
+    return { side: "bottom" as const, compact: false, follow: true };
+  }
   return {
     side:
       below < (required || 228) && above > below

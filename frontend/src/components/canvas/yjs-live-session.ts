@@ -1718,14 +1718,17 @@ export class CanvasYjsLiveSession {
   waitForSaved = async (
     check?: () => void,
     signal?: AbortSignal,
+    options?: { waitForGesture?: boolean },
   ): Promise<API.DocumentDTO> => {
-    return (await this.waitForSavedSnapshot(check, signal)).document;
+    return (await this.waitForSavedSnapshot(check, signal, undefined, options))
+      .document;
   };
 
   waitForSavedSnapshot = (
     check: () => void = () => {},
     signal?: AbortSignal,
     matches?: (document: API.DocumentDTO) => boolean,
+    options?: { waitForGesture?: boolean },
   ): Promise<{ document: API.DocumentDTO; graphHash: string }> => {
     const canceled = () =>
       Object.assign(new Error("画布保存确认已取消"), { name: "AbortError" });
@@ -1757,6 +1760,17 @@ export class CanvasYjsLiveSession {
           check();
           if (finished) return;
           const session = this.session;
+          // The second press of a double-click may overlap the generator's initial read.
+          // Recheck on release under the same session, timeout and cancellation guards.
+          if (
+            options?.waitForGesture &&
+            this.gesture &&
+            session === originalSession &&
+            !this.disposed &&
+            this.online &&
+            session?.head.epoch === originalEpoch
+          )
+            return;
           if (matches && session?.status === "REJECTED")
             throw problem("画布保存未获接受，请检查画布状态");
           if (

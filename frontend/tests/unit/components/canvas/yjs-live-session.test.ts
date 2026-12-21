@@ -2012,6 +2012,21 @@ it("prepareInput rejects an input change while its original save is pending", as
   client.changeInput(nodeID, b);
   await rejected;
 });
+it("创作面板初始化可等待双击松手，普通保存校验仍拒绝进行中的手势", async () => {
+  const { client } = inputFixture();
+  await retryAssertion(() =>
+    expect(client.getSnapshot().document).not.toBeNull(),
+  );
+  const document = client.getSnapshot().document!;
+  client.change(document, false);
+  const ready = client.waitForSaved(undefined, undefined, {
+    waitForGesture: true,
+  });
+  await expect(client.waitForSaved()).rejects.toThrow();
+  client.change(document, true);
+  await expect(ready).resolves.toBeDefined();
+});
+
 it("prepareInput refuses offline and an active body gesture without modifying the draft", async () => {
   const { client, nodeID, sockets } = inputFixture();
   await retryAssertion(() =>

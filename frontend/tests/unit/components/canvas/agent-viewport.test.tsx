@@ -56,12 +56,13 @@ it("助手收起时恢复靠右节点和生成器的原始视口", () => {
       }),
     { initialProps: desktop },
   );
-  const manual = { x: 240, y: 32, k: 1 };
+  const manual = { x: 240, y: 305, k: 1 };
   act(() => result.current.setViewport(manual));
   rerender(docked);
   expect(
     result.current.view.viewport.x + focus.position.x + focus.width,
   ).toBeLessThanOrEqual(docked.width - 48);
+  expect(result.current.view.viewport.y).toBe(manual.y);
   rerender(desktop);
   expect(result.current.view.viewport).toEqual(manual);
 });

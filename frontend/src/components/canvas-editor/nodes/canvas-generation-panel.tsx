@@ -215,14 +215,18 @@ export function CanvasGenerationPanel({
       };
     },
     waitForNode: async () => {
-      await client.waitForSaved(() => {
-        if (
-          !client
-            .getSnapshot()
-            .document?.nodes.some((item) => item.id === nodeID)
-        )
-          throw new Error("节点已不存在");
-      });
+      await client.waitForSaved(
+        () => {
+          if (
+            !client
+              .getSnapshot()
+              .document?.nodes.some((item) => item.id === nodeID)
+          )
+            throw new Error("节点已不存在");
+        },
+        undefined,
+        { waitForGesture: true },
+      );
     },
     flush: async (draft) => {
       if (editor.current?.composing) throw new Error("请先完成当前输入法组合");

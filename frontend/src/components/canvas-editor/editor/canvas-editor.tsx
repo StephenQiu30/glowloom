@@ -664,31 +664,6 @@ function InfiniteCanvasPage({
   const [panelPortal, setPanelPortal] = useState<HTMLDivElement | null>(null);
   const savedPanelNode = dialogNodeId ? nodeById.get(dialogNodeId) : undefined;
   const framedPanel = useRef("");
-  const pendingPanel = useRef<number | undefined>(undefined);
-  useEffect(() => {
-    const cancel = (event?: Event) => {
-      if (pendingPanel.current === undefined) return;
-      // Opening the assistant keeps the selection and its generator. Native
-      // focus transfers between controls also emit a captured blur.
-      if (event?.type === "blur" && event.target !== window) return;
-      if (
-        event?.target instanceof Element &&
-        event.target.closest(
-          "[data-canvas-conversation-trigger], #canvas-conversation-panel",
-        )
-      )
-        return;
-      window.clearTimeout(pendingPanel.current);
-      pendingPanel.current = undefined;
-    };
-    const events = ["pointerdown", "wheel", "keydown", "blur"] as const;
-    for (const event of events) window.addEventListener(event, cancel, true);
-    return () => {
-      cancel();
-      for (const event of events)
-        window.removeEventListener(event, cancel, true);
-    };
-  }, []);
   const canFramePanel =
     !isMobile &&
     !documentIntegration?.frozen &&
@@ -1821,6 +1796,15 @@ function InfiniteCanvasPage({
     panelHeight,
     panelNode?.type ?? "",
   );
+  // Keep Radix horizontal collision handling but let the generator follow the
+  // card below the fold instead of flipping sides halfway through a move.
+  const composerPadding = useMemo(
+    () =>
+      placement.follow && canFramePanel
+        ? { ...panelPadding, bottom: -size.height }
+        : panelPadding,
+    [placement.follow, canFramePanel, panelPadding, size.height],
+  );
   const editInside =
     panelY + panelHeight + SHEET_ACTION_SPACE >
     size.height - panelPadding.bottom;
@@ -2904,16 +2888,9 @@ function InfiniteCanvasPage({
       if (mode !== "navigate") {
         focusElement();
         if (
-          mode === "body" ||
-          framedPanel.current !== nodeId ||
-          target === current ||
-          generatorViewport(
-            current,
-            size,
-            node,
-            hasCreationRail,
-            isEmptyCanvasMedia(node),
-          ) !== current ||
+          (target.x === current.x &&
+            target.y === current.y &&
+            target.k === current.k) ||
           window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches
         ) {
           focusAnimRef.current = null;
@@ -2921,7 +2898,7 @@ function InfiniteCanvasPage({
           return;
         }
       }
-      const duration = frameGenerator ? 240 : 450;
+      const duration = mode === "navigate" ? 450 : 280;
       const easeOutCubic = (t: number) => 1 - Math.pow(1 - t, 3);
       let startTime: number | null = null;
       const step = (now: number) => {
@@ -2935,7 +2912,7 @@ function InfiniteCanvasPage({
         });
         focusAnimRef.current =
           progress < 1 ? requestAnimationFrame(step) : null;
-        if (progress === 1 && !frameGenerator) focusElement();
+        if (progress === 1 && mode === "navigate") focusElement();
       };
       focusAnimRef.current = requestAnimationFrame(step);
     },
@@ -3483,43 +3460,13 @@ function InfiniteCanvasPage({
             current === clickedNodeId ? current : null,
           );
         } else if (!isMobile && clickedNode?.type !== CanvasNodeType.Group) {
-          // Opening an edge card can pan it out from under the second press.
-          // Wait only when the first press would actually move the target.
-          const view = viewportRef.current;
-          if (
-            clickedNode &&
-            canFramePanel &&
-            !isFixedCanvasMedia(clickedNode) &&
-            generatorViewport(
-              view,
-              size,
-              clickedNode,
-              hasCreationRail,
-              isEmptyCanvasMedia(clickedNode),
-            ) !== view
-          ) {
-            pendingPanel.current = window.setTimeout(() => {
-              pendingPanel.current = undefined;
-              if (selectedNodeIdsRef.current.has(clickedNodeId))
-                setDialogNodeId(clickedNodeId);
-            }, 320);
-          } else {
-            setDialogNodeId(clickedNodeId);
-          }
+          // A pointer click opens in place. Only explicit navigation moves the viewport.
+          framedPanel.current = clickedNodeId;
+          setDialogNodeId(clickedNodeId);
         }
       }
     },
-    [
-      endNodeDrag,
-      focusNode,
-      ignorePressClick,
-      isMobile,
-      setNodes,
-      warn,
-      canFramePanel,
-      size,
-      hasCreationRail,
-    ],
+    [endNodeDrag, focusNode, ignorePressClick, isMobile, setNodes, warn],
   );
 
   const handleNodeResize = useCallback(
@@ -5510,14 +5457,16 @@ function InfiniteCanvasPage({
             if (referencePickerNodeId) return;
             const node = nodeById.get(nodeId);
             if (!node) return;
-            window.clearTimeout(pendingPanel.current);
             if (["image", "video", "audio", "text"].includes(node.type)) {
               const generator =
                 canFramePanel &&
                 !assistantCoversCanvas &&
                 node.type !== "text" &&
                 !isFixedCanvasMedia(node);
-              if (generator) setDialogNodeId(nodeId);
+              if (generator) {
+                framedPanel.current = nodeId;
+                setDialogNodeId(nodeId);
+              }
               focusNode(nodeId, generator ? "generator" : "body");
               return;
             }
@@ -5727,7 +5676,7 @@ function InfiniteCanvasPage({
                   panelBoundary={viewportLayer}
                   panelPortal={panelPortal}
                   registerTextEditor={registerTextEditor}
-                  panelPadding={panelPadding}
+                  panelPadding={composerPadding}
                   panelSide={
                     dialogNodeId === node.id ? placement.side : undefined
                   }

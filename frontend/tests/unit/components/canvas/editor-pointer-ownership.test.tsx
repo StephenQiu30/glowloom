@@ -1431,7 +1431,7 @@ it("双击空图片聚焦节点，重复双击保留原创作面板", () => {
   expect(screen.getByText("创作面板")).toBe(panel);
 });
 
-it.each(["双击", "打开助手"])(
+it.each(["双击", "打开助手", "拖动"])(
   "底边节点首次松开不抢先移位，随后%s保留创作面板",
   (action) => {
     jest.useFakeTimers();
@@ -1472,8 +1472,21 @@ it.each(["双击", "打开助手"])(
       fireEvent.click(body, { detail });
     };
     click(1);
-    act(() => jest.advanceTimersByTime(150));
+    const immediate = screen.getByText("创作面板");
+    act(() => jest.advanceTimersByTime(400));
     expect(world.style.transform).toBe(start);
+    if (action === "拖动") {
+      const end = { ...press, clientX: 420, clientY: 480 };
+      fireEvent.pointerDown(body, press);
+      fireEvent.mouseDown(body, { ...press, detail: 1 });
+      fireEvent.pointerMove(window, end);
+      act(() => jest.advanceTimersByTime(20));
+      fireEvent.pointerUp(body, { ...end, buttons: 0 });
+      act(() => jest.advanceTimersByTime(400));
+      expect(screen.getByText("创作面板")).toBe(immediate);
+      expect(world.style.transform).toBe(start);
+      return;
+    }
     if (action === "打开助手") {
       const trigger = screen.getByText("独立控件");
       trigger.setAttribute("data-canvas-conversation-trigger", "");
@@ -1486,8 +1499,14 @@ it.each(["双击", "打开助手"])(
     }
     click(2);
     fireEvent.doubleClick(body, { detail: 2 });
+    expect(world.style.transform).toBe(start);
+    act(() => jest.advanceTimersByTime(96));
+    const middle = world.style.transform;
+    expect(middle).not.toBe(start);
+    act(() => jest.advanceTimersByTime(300));
     const centered = world.style.transform;
-    expect(centered).not.toBe(start);
+    expect(centered).not.toBe(middle);
+    expect(screen.getByText("创作面板")).toBe(immediate);
     expect(document.activeElement).toBe(node);
     const panel = screen.getByText("创作面板");
     act(() => jest.advanceTimersByTime(500));

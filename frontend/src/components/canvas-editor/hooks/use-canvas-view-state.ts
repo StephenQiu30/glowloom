@@ -203,7 +203,8 @@ export function useCanvasViewState({
           focus,
           hasRail,
         );
-        if (generator)
+        // A desktop dock changes horizontal space only. Preserve the user’s vertical pan.
+        if (generator && (size.width < 768 || size.height < base.size.height))
           viewport = generatorViewport(
             viewport,
             size,
