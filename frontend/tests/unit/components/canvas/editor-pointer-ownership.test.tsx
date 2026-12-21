@@ -1479,9 +1479,14 @@ it.each(["双击", "打开助手", "拖动"])(
       const end = { ...press, clientX: 420, clientY: 480 };
       fireEvent.pointerDown(body, press);
       fireEvent.mouseDown(body, { ...press, detail: 1 });
+      const portal = document.querySelector(".canvas-panel-portal")!;
+      expect(portal.hasAttribute("inert")).toBe(false);
       fireEvent.pointerMove(window, end);
       act(() => jest.advanceTimersByTime(20));
+      expect(portal.hasAttribute("inert")).toBe(true);
+      expect(screen.getByText("创作面板")).toBe(immediate);
       fireEvent.pointerUp(body, { ...end, buttons: 0 });
+      expect(portal.hasAttribute("inert")).toBe(false);
       act(() => jest.advanceTimersByTime(400));
       expect(screen.getByText("创作面板")).toBe(immediate);
       expect(world.style.transform).toBe(start);

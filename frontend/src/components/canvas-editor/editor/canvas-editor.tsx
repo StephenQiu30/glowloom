@@ -1796,15 +1796,6 @@ function InfiniteCanvasPage({
     panelHeight,
     panelNode?.type ?? "",
   );
-  // Keep Radix horizontal collision handling but let the generator follow the
-  // card below the fold instead of flipping sides halfway through a move.
-  const composerPadding = useMemo(
-    () =>
-      placement.follow && canFramePanel
-        ? { ...panelPadding, bottom: -size.height }
-        : panelPadding,
-    [placement.follow, canFramePanel, panelPadding, size.height],
-  );
   const editInside =
     panelY + panelHeight + SHEET_ACTION_SPACE >
     size.height - panelPadding.bottom;
@@ -5676,7 +5667,12 @@ function InfiniteCanvasPage({
                   panelBoundary={viewportLayer}
                   panelPortal={panelPortal}
                   registerTextEditor={registerTextEditor}
-                  panelPadding={composerPadding}
+                  panelPadding={panelPadding}
+                  followNode={Boolean(
+                    placement.follow &&
+                    canFramePanel &&
+                    dialogNodeId === node.id,
+                  )}
                   panelSide={
                     dialogNodeId === node.id ? placement.side : undefined
                   }
@@ -5842,7 +5838,12 @@ function InfiniteCanvasPage({
         {/* Only the open composer can flip the tools. Keep its CSS query
             off the viewport containing all visible cards and connections. */}
         <div className="canvas-node-tools contents">
-          <div ref={setPanelPortal} className="canvas-panel-portal contents" />
+          <div
+            ref={setPanelPortal}
+            className="canvas-panel-portal contents"
+            inert={movingNodes}
+            style={{ visibility: movingNodes ? "hidden" : undefined }}
+          />
           {toolbarNode?.type === CanvasNodeType.Text &&
           !movingNodes &&
           !isNodeResizing ? (

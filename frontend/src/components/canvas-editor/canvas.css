@@ -537,7 +537,14 @@ html:has(.canvas-controls-layout, .canvas-refresh-shell) {
     ) {
     max-height: calc(100dvh - 7.5rem);
   }
-  .canvas-node-composer[data-side="bottom"]:has(.canvas-formal-generator) {
+  .canvas-node-composer[data-slot="popover-content"][data-follow-node] {
+    width: var(--spacing-canvas-composer);
+    max-width: calc(100cqw - 2rem);
+    max-height: calc(100dvh - 7.5rem);
+  }
+  .canvas-node-composer[data-side="bottom"]:not([data-follow-node]):has(
+      .canvas-formal-generator
+    ) {
     translate: 0
       min(0px, calc(var(--radix-popover-content-available-height) - 100%));
   }

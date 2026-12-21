@@ -145,6 +145,7 @@ type CanvasNodeProps = {
   isMobile?: boolean;
   panelBoundary?: HTMLElement | null;
   panelPortal?: HTMLElement | null;
+  followNode?: boolean;
   panelSide?: "top" | "bottom";
   editInside?: boolean;
   panelPadding?: ReturnType<typeof generatorInsets>;
@@ -271,6 +272,7 @@ export const CanvasNode = React.memo(function CanvasNode({
   isMobile = false,
   panelBoundary,
   panelPortal,
+  followNode = false,
   panelSide = "bottom",
   editInside,
   panelPadding,
@@ -1029,7 +1031,9 @@ export const CanvasNode = React.memo(function CanvasNode({
             portalContainer={panelPortal ?? panelBoundary ?? undefined}
             collisionBoundary={panelBoundary ?? undefined}
             collisionPadding={panelPadding ?? generatorInsets(768, true)}
-            hideWhenDetached
+            data-follow-node={followNode || undefined}
+            avoidCollisions={!followNode}
+            hideWhenDetached={!followNode}
             updatePositionStrategy="always"
             onEscapeKeyDown={(event) => {
               if (isImeComposing(event)) event.preventDefault();
