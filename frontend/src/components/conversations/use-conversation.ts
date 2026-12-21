@@ -1394,7 +1394,10 @@ export function useConversation({
       }
       if (onAccepted) memory?.saveDraft(draftKey, emptyPromptDraft());
     }
-    memory?.changed();
+    // The destination loads the new canvas history and run. Requests from
+    // the outgoing composer would race its own cleanup during navigation.
+    const openingCanvas = createCanvas && command.body.canvas_id && onAccepted;
+    if (!openingCanvas) memory?.changed();
     const acceptedEvidence = command.body.manifest?.project_evidence;
     if (acceptedEvidence)
       setSelection((old) =>
@@ -1404,6 +1407,7 @@ export function useConversation({
           : old,
       );
     onAccepted?.(command.sessionID!, command.body.canvas_id);
+    if (openingCanvas) return;
     try {
       await loadRun(receipt.root_run_id);
     } catch {

@@ -19,6 +19,7 @@ const calls = (() => ({
   models: mockFn(),
   skills: mockFn(),
   saveDraft: mockFn(),
+  changed: mockFn(),
   readSettings: mockFn(),
   saveSettings: mockFn(),
   messages: mockFn(),
@@ -49,7 +50,7 @@ jest.doMock("@/components/conversations/conversation-context", () => ({
     saveDraft: calls.saveDraft,
     readSettings: calls.readSettings,
     saveSettings: calls.saveSettings,
-    changed: () => {},
+    changed: calls.changed,
   }),
 }));
 
@@ -1897,6 +1898,8 @@ it("新建画布沿用画布的自动规划和技能目录，绑定受理画布�
     manifest: { planning_mode: "auto", model_key: model.key, skills: [pin] },
   });
   expect(onAccepted).toHaveBeenCalledWith(sid, reviewCanvas);
+  expect(calls.run).not.toHaveBeenCalled();
+  expect(calls.changed).not.toHaveBeenCalled();
   expect(settings.get(`skills/${pid}/${pid}/${sid}`)).toMatchObject({
     modelKey: null,
     skills: [pin],

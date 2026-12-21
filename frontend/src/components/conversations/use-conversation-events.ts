@@ -42,7 +42,7 @@ export function useConversationEvents({
       failures = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const seen = new Set<string>();
-    let finishing = false;
+    let finishing: Promise<boolean> | undefined;
     async function reload() {
       const next = await getAgentRun(
         { pid: projectID, sid: sessionID!, rid: rid! },
@@ -92,18 +92,23 @@ export function useConversationEvents({
             typeof event.data.status === "string" &&
             terminalStatuses.has(event.data.status)))
       ) {
-        finishing = true;
         // A terminal frame can precede text in the same committed batch. Read the
         // complete atomic snapshot before closing this subscription.
-        void reload()
+        finishing = reload();
+        void finishing
           .then((done) => {
-            if (!controller.signal.aborted) connection("connected");
-            if (done) controller.abort();
-            else finishing = false;
+            if (controller.signal.aborted) return;
+            if (done) {
+              connection("connected");
+              controller.abort();
+            } else {
+              finishing = undefined;
+              connection("recovering");
+            }
           })
           .catch(() => {
-            finishing = false;
-            connection("recovering");
+            finishing = undefined;
+            if (!controller.signal.aborted) connection("recovering");
           });
       }
     };
@@ -123,9 +128,13 @@ export function useConversationEvents({
         if (controller.signal.aborted) return;
       }
       if (controller.signal.aborted) return;
-      connection("recovering");
+      // EOF often arrives while the terminal snapshot is in flight. Share
+      // that read within this subscription only, then retry on failure.
+      if (!finishing) connection("recovering");
       try {
-        if (await reload()) {
+        const done = await (finishing ?? reload());
+        if (controller.signal.aborted) return;
+        if (done) {
           connection("connected");
           controller.abort();
           return;

@@ -1,0 +1,101 @@
+import { act, cleanup, renderHook } from "@testing-library/react";
+import { afterEach, expect, it, jest } from "@jest/globals";
+import type { ServerEvent } from "@/lib/request";
+import { mockFn, resetTestMocks } from "../../../test-mocks";
+
+const getRun = mockFn(),
+  subscribe = mockFn();
+jest.doMock("@/api/agent", () => ({
+  getAgentRun: getRun,
+  subscribeAgentEvents: subscribe,
+}));
+jest.doMock("@/lib/request", () => ({
+  sseAdapter: (handler: unknown) => handler,
+}));
+const { useConversationEvents } =
+  require("@/components/conversations/use-conversation-events") as typeof import("@/components/conversations/use-conversation-events");
+
+afterEach(() => {
+  cleanup();
+  resetTestMocks();
+  jest.useRealTimers();
+});
+
+function watch() {
+  const run = {
+    root_run_id: "run",
+    state: { status: "running" },
+    snapshot_cursor: "1:0",
+  } as API.RunSnapshot;
+  const onSnapshot = jest.fn(),
+    onConnection = jest.fn(),
+    stream = Promise.withResolvers<void>();
+  subscribe.mockReturnValue(stream.promise);
+  const { unmount } = renderHook(() =>
+    useConversationEvents({
+      identity: "viewer/project/session",
+      projectID: "project",
+      sessionID: "session",
+      run,
+      refreshKey: 0,
+      onSnapshot,
+      onConnection,
+      onEvent: jest.fn(),
+    }),
+  );
+  const receive = subscribe.mock.calls[0]![1].adapter as (
+    event: ServerEvent,
+  ) => void;
+  return { onSnapshot, onConnection, receive, stream, unmount };
+}
+
+it("完成事件和流关闭共用一次终态读取，保留末尾的回复", async () => {
+  const final = Promise.withResolvers<unknown>();
+  getRun.mockReturnValue(final.promise);
+  const { receive, stream, onConnection, onSnapshot } = watch();
+  await act(async () => {
+    receive({ id: "2:0", event: "run.completed", data: {} });
+    receive({ id: "2:1", event: "agent.state", data: { status: "completed" } });
+    stream.resolve();
+  });
+  expect(getRun).toHaveBeenCalledTimes(1);
+  expect(onConnection).not.toHaveBeenCalledWith("recovering");
+  const complete = { state: { status: "completed" }, snapshot_cursor: "2:2" };
+  await act(async () => final.resolve(complete));
+  expect(onSnapshot).toHaveBeenCalledTimes(1);
+  expect(onSnapshot).toHaveBeenCalledWith(complete);
+});
+
+it("终态读取失败后按原退避策略重连，只读取原任务", async () => {
+  jest.useFakeTimers();
+  const first = Promise.withResolvers<unknown>();
+  getRun
+    .mockReturnValueOnce(first.promise)
+    .mockResolvedValue({ state: { status: "failed" }, snapshot_cursor: "3:1" });
+  const { receive, stream, onConnection, onSnapshot } = watch();
+  await act(async () => {
+    receive({ id: "3:0", event: "run.failed", data: {} });
+    stream.resolve();
+  });
+  expect(getRun).toHaveBeenCalledTimes(1);
+  await act(async () => first.reject(new Error("503")));
+  expect(onConnection).toHaveBeenCalledWith("recovering");
+  expect(getRun).toHaveBeenCalledTimes(1);
+  await act(() => jest.advanceTimersByTimeAsync(2100));
+  expect(getRun).toHaveBeenCalledTimes(2);
+  expect(onSnapshot).toHaveBeenCalledTimes(1);
+  expect(getRun.mock.calls[1]![0]).toEqual(getRun.mock.calls[0]![0]);
+});
+
+it("离开会话后取消未完成的读取，不向新会话报告重连", async () => {
+  const final = Promise.withResolvers<unknown>();
+  getRun.mockReturnValue(final.promise);
+  const { receive, unmount, onConnection } = watch();
+  act(() =>
+    receive({ id: "5:1", event: "agent.state", data: { status: "cancelled" } }),
+  );
+  unmount();
+  expect(getRun.mock.calls[0]![1].signal.aborted).toBe(true);
+  await act(async () => final.reject(new Error("cancelled")));
+  expect(onConnection).not.toHaveBeenCalledWith("recovering");
+});
