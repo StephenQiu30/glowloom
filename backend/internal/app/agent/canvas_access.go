@@ -45,6 +45,7 @@ func (b *Boundary) CreatePersonalCanvas(ctx context.Context, actor identity.Prin
 			return businessError(err)
 		}
 		key := uuid.NewSHA1(request, []byte("agent:personal-canvas"))
+		useContainer := false
 		if scope.Kind != "personal" {
 			if scope.Kind != "team" {
 				return domain.ErrPrivateCanvasTargetRequired
@@ -65,12 +66,25 @@ func (b *Boundary) CreatePersonalCanvas(ctx context.Context, actor identity.Prin
 				return domain.ErrPrivateCanvasTargetRequired
 			}
 			actor.ScopeID, actor.OrgID = personal.ID, personal.PhysicalScopeID
+			useContainer = true
+			// One private container can receive conversations from distinct source projects.
+			key = uuid.NewSHA1(key, project[:])
+		} else if b.canvasBindings != nil {
+			// Personal home creation already starts in the hidden media project.
+			facts, err := pgworkspace.ReadProjectCanvasScope(ctx, tx, project)
+			if err != nil {
+				return businessError(err)
+			}
+			useContainer = facts.IndependentMedia
+		}
+		if useContainer {
 			container, err := workerNavigation(tx).EnsureIndependentCreation(ctx, actor)
 			if err != nil {
 				return businessError(err)
 			}
-			// One private container can receive conversations from distinct source projects.
-			key = uuid.NewSHA1(key, project[:])
+			if scope.Kind == "personal" && container.ID != project {
+				return domain.ErrNotFound
+			}
 			project = container.ID
 			if b.canvasBindings != nil && container.CanvasID == uuid.Nil {
 				registrar, ok := b.canvasBindings.(workspace.ProjectCanvasProvisioner)
@@ -94,7 +108,8 @@ func (b *Boundary) CreatePersonalCanvas(ctx context.Context, actor identity.Prin
 		if len(name) > 128 {
 			name = name[:128]
 		}
-		doc, err := b.production(tx).Create(ctx, actor, project, key.String(), canvas.CreateInput{Name: string(name)})
+		// A nil RawMessage would become an invalid JSON null at the Canvas RPC boundary.
+		doc, err := b.production(tx).Create(ctx, actor, project, key.String(), canvas.CreateInput{Name: string(name), Scope: []byte(`{}`)})
 		if err != nil {
 			return businessError(err)
 		}

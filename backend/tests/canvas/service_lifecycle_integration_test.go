@@ -65,7 +65,7 @@ func startCanvasLifecycle(t *testing.T, db *gorm.DB) (string, string) {
 	require.NoError(t, err)
 	grpcServer := grpc.NewServer()
 	token := uuid.NewString()
-	pb.RegisterCanvasLifecycleServer(grpcServer, canvaswire.NewLifecycleServer(pgcanvas.NewServiceLifecycle(db), token))
+	pb.RegisterCanvasLifecycleServer(grpcServer, canvaswire.NewLifecycleServer(pgcanvas.NewServiceLifecycle(db), token).WithMutations(db, nil))
 	go func() { _ = grpcServer.Serve(listener) }()
 	t.Cleanup(grpcServer.Stop)
 	return "grpc://" + listener.Addr().String(), token

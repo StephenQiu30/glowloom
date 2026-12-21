@@ -9,11 +9,13 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
+	"golang.org/x/sync/singleflight"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/metadata"
@@ -36,8 +38,9 @@ type UpsertMemoryPreferenceRequest struct {
 const maxAgentGRPCBytes = 8 << 20
 
 type grpcTransport struct {
-	target string
-	token  string
+	catalogs singleflight.Group
+	target   string
+	token    string
 }
 
 func newGRPCTransport(origin, token string) (*grpcTransport, error) {
@@ -86,21 +89,43 @@ func (c *RuntimeClient) ListBuiltinSkills(ctx context.Context, projectID uuid.UU
 	if c.grpc == nil {
 		return nil, domain.ErrUnavailable
 	}
-	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
-	defer cancel()
-	conn, err := c.grpc.dial()
-	if err != nil {
+	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	defer func() { _ = conn.Close() }()
-	request := &agentpb.ListBuiltinSkillsRequest{}
-	if projectID != uuid.Nil {
-		request.ProjectId = projectID.String()
+	// Each caller has already been authorized. Only the project catalog RPC is
+	// shared, never the actor's private methods or a previous response.
+	read := c.grpc.catalogs.DoChan(projectID.String(), func() (any, error) {
+		// Agent may spend up to five seconds on its own business RPC. A single
+		// disconnected reader must not cancel the request for other waiters.
+		shared, cancel := context.WithTimeout(context.WithoutCancel(ctx), 6*time.Second)
+		defer cancel()
+		conn, err := c.grpc.dial()
+		if err != nil {
+			return nil, err
+		}
+		defer func() { _ = conn.Close() }()
+		request := &agentpb.ListBuiltinSkillsRequest{}
+		if projectID != uuid.Nil {
+			request.ProjectId = projectID.String()
+		}
+		return agentpb.NewAgentRuntimeClient(conn).ListBuiltinSkills(c.grpc.outgoingContext(shared), request)
+	})
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case result := <-read:
+		if result.Err != nil {
+			return nil, result.Err
+		}
+		response, ok := result.Val.(*agentpb.ListBuiltinSkillsResponse)
+		if !ok || response == nil {
+			return nil, domain.ErrUnavailable
+		}
+		return catalogVersions(response), nil
 	}
-	response, err := agentpb.NewAgentRuntimeClient(conn).ListBuiltinSkills(c.grpc.outgoingContext(ctx), request)
-	if err != nil {
-		return nil, err
-	}
+}
+
+func catalogVersions(response *agentpb.ListBuiltinSkillsResponse) []domain.SkillVersion {
 	skills := make([]domain.SkillVersion, 0, len(response.Skills))
 	for _, skill := range response.Skills {
 		version := skill.Version
@@ -119,18 +144,18 @@ func (c *RuntimeClient) ListBuiltinSkills(ctx context.Context, projectID uuid.UU
 			Enabled:         true,
 			Scope:           skill.GetScope(),
 			DeliveryKind:    skill.GetDeliveryKind(),
-			DeliveryKinds:   skill.GetDeliveryKinds(),
+			DeliveryKinds:   slices.Clone(skill.GetDeliveryKinds()),
 			DeliveryCount:   skill.GetDeliveryCount(),
 			DeliveryShape:   skill.GetDeliveryShape(),
 			RequiredInput:   skill.GetRequiredInput(),
 			FlowEligible:    skill.GetFlowEligible(),
-			Entries:         skill.GetEntries(),
+			Entries:         slices.Clone(skill.GetEntries()),
 			Role:            skill.GetRole(),
 			ReasoningEffort: skill.GetReasoningEffort(),
 			SourceKind:      skill.GetSourceKind(),
 		})
 	}
-	return skills, nil
+	return skills
 }
 
 func identityFromQuery(query url.Values) *agentpb.Identity {
