@@ -4,6 +4,7 @@ import { readProjectMediaPreview } from "@/components/media/project-preview";
 import { useSpaceSwitchGuard } from "@/components/spaces/space-switch-guard";
 import {
   useEffect,
+  useId,
   useImperativeHandle,
   useRef,
   useState,
@@ -88,7 +89,10 @@ export function ConversationWorkspace({
   headerActions?: ReactNode;
   projectControl?: ReactNode;
   projectSetting?: ReactNode;
-  alternateComposer?: ReactNode;
+  alternateComposer?: (
+    projectActions: ReactNode,
+    settingsTriggerId: string,
+  ) => ReactNode;
   creationType?: CreationType;
   onApplyDirectExample?: (prompt: string) => void;
   onLock?: (locked: boolean) => void;
@@ -153,7 +157,10 @@ export function ConversationWorkspace({
   const identity = `${options.ownerKey}/${options.projectID}/${options.sessionID ?? options.canvasID ?? "new"}`;
   const hasMessages = c.summaries.length > 0;
   const retryHistory = !hasMessages ? c.retryHistory : undefined;
-  const welcome = !embedded && !panel && !options.sessionID && !hasMessages;
+  const standalone = !embedded && !panel;
+  const welcome = standalone && !options.sessionID && !hasMessages;
+  const actionsInSettings =
+    standalone || textReference || compactEntry || homeGeneration;
   const authorized = options.enabled && options.writable !== false && !c.denied;
   const lastId = c.summaries.at(-1)?.root_run_id;
   const last = lastId ? c.runMap?.[lastId] : undefined;
@@ -210,6 +217,22 @@ export function ConversationWorkspace({
     c.phase === "idle";
   const openKnowledge = (initial?: ProjectSource) =>
     setKnowledge({ identity, initial });
+  const settingsTriggerId = useId();
+  const returnFocus = useRef<HTMLElement | null>(null);
+  function rememberTrigger(button: HTMLButtonElement) {
+    // Project actions in a popover unmount when a dialog takes focus.
+    returnFocus.current =
+      alternateComposer || actionsInSettings
+        ? (document.getElementById(settingsTriggerId) ?? button)
+        : button;
+  }
+  useEffect(() => {
+    if (personalMemoryOpen || memory || knowledge) return;
+    const trigger = returnFocus.current;
+    returnFocus.current = null;
+    if (trigger?.isConnected && document.activeElement === document.body)
+      trigger.focus({ preventScroll: true });
+  }, [personalMemoryOpen, memory, knowledge]);
   const memoryAction =
     authorized && options.projectID && !independent ? (
       <Button
@@ -218,7 +241,10 @@ export function ConversationWorkspace({
         data-size="toolbar"
         aria-label="项目记忆"
         title="项目记忆"
-        onClick={() => openMemory("")}
+        onClick={(event) => {
+          rememberTrigger(event.currentTarget);
+          openMemory("");
+        }}
       >
         项目记忆
       </Button>
@@ -231,7 +257,10 @@ export function ConversationWorkspace({
         data-size="toolbar"
         aria-label="个人偏好"
         title="个人记忆与偏好（仅自己可见）"
-        onClick={() => setPersonalMemoryOpen(true)}
+        onClick={(event) => {
+          rememberTrigger(event.currentTarget);
+          setPersonalMemoryOpen(true);
+        }}
       >
         个人偏好
       </Button>
@@ -244,7 +273,10 @@ export function ConversationWorkspace({
         variant="ghost"
         size="sm"
         data-size="toolbar"
-        onClick={() => openKnowledge()}
+        onClick={(event) => {
+          rememberTrigger(event.currentTarget);
+          openKnowledge();
+        }}
       >
         项目知识库
       </Button>
@@ -629,7 +661,7 @@ export function ConversationWorkspace({
             {projectActions}
           </p>
         ) : (
-          (alternateComposer ?? (
+          (alternateComposer?.(projectActions, settingsTriggerId) ?? (
             <ConversationComposer
               drama={!!options.studioContext}
               key={identity}
@@ -643,27 +675,21 @@ export function ConversationWorkspace({
               headerActions={
                 <>
                   {headerActions}
-                  {!textReference &&
-                    !compactEntry &&
-                    !homeGeneration &&
-                    projectActions}
+                  {!actionsInSettings && projectActions}
                 </>
               }
               projectControl={projectControl}
+              settingsTriggerId={settingsTriggerId}
               projectSetting={
-                textReference || compactEntry || homeGeneration ? (
-                  <>
-                    {projectSetting}
-                    {projectActions}
-                  </>
-                ) : (
-                  projectSetting
-                )
+                <>
+                  {projectSetting}
+                  {actionsInSettings && projectActions}
+                </>
               }
-              standalone={!panel && !embedded}
+              standalone={standalone}
               compactEntry={compactEntry}
               panel={panel}
-              homeGeneration={homeGeneration || (!panel && !embedded)}
+              homeGeneration={homeGeneration || standalone}
               textReference={textReference}
             />
           ))
@@ -672,7 +698,6 @@ export function ConversationWorkspace({
           homeGeneration &&
           panel !== "canvas" &&
           skillSuggestions}
-        {alternateComposer && projectActions}
       </div>
       {authorized && memory && memory.project === options.projectID && (
         <ProjectMemoryDialog

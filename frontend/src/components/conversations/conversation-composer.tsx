@@ -101,6 +101,7 @@ export function ConversationComposer({
   headerActions,
   projectControl,
   projectSetting,
+  settingsTriggerId,
   compactEntry = false,
   panel = false,
   initialSkillsOpen = false,
@@ -118,6 +119,7 @@ export function ConversationComposer({
   headerActions?: ReactNode;
   projectControl?: ReactNode;
   projectSetting?: ReactNode;
+  settingsTriggerId?: string;
   compactEntry?: boolean | "landing";
   panel?: boolean | "canvas";
   initialSkillsOpen?: boolean;
@@ -441,6 +443,7 @@ export function ConversationComposer({
     <Popover>
       <PopoverTrigger asChild>
         <ComposerToolbarButton
+          id={settingsTriggerId}
           type="button"
           variant="ghost"
           size="sm"

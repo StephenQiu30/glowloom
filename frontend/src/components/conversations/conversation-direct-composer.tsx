@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import dynamic from "next/dynamic";
+import { SlidersHorizontal } from "lucide-react";
 import {
   creationCapability,
   creationComposer,
@@ -55,6 +56,7 @@ export function ConversationDirectComposer({
   onChooseProject,
   typeControl,
   projectSetting,
+  settingsTriggerId,
   onApplyExampleReady,
 }: {
   type: Exclude<CreationType, "agent">;
@@ -70,6 +72,7 @@ export function ConversationDirectComposer({
   onChooseProject: () => void;
   typeControl: ReactNode;
   projectSetting?: ReactNode;
+  settingsTriggerId?: string;
   onApplyExampleReady?: (apply: ((prompt: string) => void) | null) => void;
 }) {
   const [empty] = useState(() => {
@@ -126,6 +129,18 @@ export function ConversationDirectComposer({
   }, [editorSession, type, onApplyExampleReady]);
   const value = draft ?? empty;
   const mode = creationTypes.find((item) => item.id === type)!;
+  const settings = projectSetting && (
+    <ComposerToolbarPopover
+      label="创作设置"
+      triggerId={settingsTriggerId}
+      icon={<SlidersHorizontal aria-hidden />}
+      value={<span className="max-sm:sr-only">创作设置</span>}
+      chevron={false}
+      width="compact"
+    >
+      {projectSetting}
+    </ComposerToolbarPopover>
+  );
   if (project) {
     return (
       <div className={styles.surface} data-creation-type={type}>
@@ -141,7 +156,7 @@ export function ConversationDirectComposer({
           draftID={initialDraftID}
           presentation="conversation"
           headerActions={typeControl}
-          projectControl={projectSetting}
+          projectControl={settings}
           onLock={handleLock}
           onComposerSession={setEditorSession}
           onDraftReady={onDraftReady}
@@ -243,7 +258,7 @@ export function ConversationDirectComposer({
               {type === "audio" ? "音色库" : "文本驱动"}
             </Button>
           )}
-          {projectSetting}
+          {settings}
           <ComposerActions role="group">
             <ComposerSend
               idle={!hasText}

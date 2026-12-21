@@ -164,6 +164,7 @@ export function ComposerHoverPopover({
 
 export function ComposerToolbarPopover({
   label,
+  triggerId,
   value,
   icon,
   children,
@@ -172,6 +173,7 @@ export function ComposerToolbarPopover({
   chevron = true,
 }: {
   label: string;
+  triggerId?: string;
   value: ReactNode;
   icon?: ReactNode;
   children: ReactNode;
@@ -182,7 +184,11 @@ export function ComposerToolbarPopover({
   return (
     <ComposerHoverPopover
       trigger={
-        <ComposerToolbarButton aria-label={label} disabled={disabled}>
+        <ComposerToolbarButton
+          id={triggerId}
+          aria-label={label}
+          disabled={disabled}
+        >
           {icon}
           <span className="inline-flex min-w-0 items-center truncate">
             {value}

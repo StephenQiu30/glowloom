@@ -259,45 +259,51 @@ function ScopedConversationPage({
           directLocked || switching ? undefined : (applyExample ?? undefined)
         }
         alternateComposer={
-          type === "agent" ? undefined : (
-            <ConversationDirectComposer
-              key={`${modeKey}/${writable && selectedProject ? "project" : "prepare"}`}
-              type={type}
-              contextKey={modeKey}
-              project={writable ? (selectedProject ?? null) : null}
-              draft={drafts.get(modeKey)}
-              draftID={draftIDs.get(modeKey)}
-              onChange={(draft) => {
-                setDrafts((current) => new Map(current).set(modeKey, draft));
-              }}
-              onApplyExampleReady={onApplyExampleReady}
-              onDraftReady={(id) => {
-                setDraftIDs((current) =>
-                  current.get(modeKey) === id
-                    ? current
-                    : new Map(current).set(modeKey, id),
-                );
-              }}
-              onOperationReady={(operationID, draftID) => {
-                if (!selectedProject || !space.selected) return;
-                const href = generationWorkspaceHref({
-                  projectID: selectedProject.id,
-                  scopeID: space.selected.id,
-                  operationID,
-                  draftID,
-                  type,
-                });
-                if (sessionID) router.push(href);
-                else router.replace(href);
-              }}
-              onLock={setDirectLocked}
-              onCloseGuard={(next) => {
-                guard.current = next;
-              }}
-              onChooseProject={prepare}
-              typeControl={typeControl}
-            />
-          )
+          type === "agent"
+            ? undefined
+            : (projectSetting, settingsTriggerId) => (
+                <ConversationDirectComposer
+                  key={`${modeKey}/${writable && selectedProject ? "project" : "prepare"}`}
+                  type={type}
+                  contextKey={modeKey}
+                  project={writable ? (selectedProject ?? null) : null}
+                  draft={drafts.get(modeKey)}
+                  draftID={draftIDs.get(modeKey)}
+                  onChange={(draft) => {
+                    setDrafts((current) =>
+                      new Map(current).set(modeKey, draft),
+                    );
+                  }}
+                  onApplyExampleReady={onApplyExampleReady}
+                  onDraftReady={(id) => {
+                    setDraftIDs((current) =>
+                      current.get(modeKey) === id
+                        ? current
+                        : new Map(current).set(modeKey, id),
+                    );
+                  }}
+                  onOperationReady={(operationID, draftID) => {
+                    if (!selectedProject || !space.selected) return;
+                    const href = generationWorkspaceHref({
+                      projectID: selectedProject.id,
+                      scopeID: space.selected.id,
+                      operationID,
+                      draftID,
+                      type,
+                    });
+                    if (sessionID) router.push(href);
+                    else router.replace(href);
+                  }}
+                  onLock={setDirectLocked}
+                  onCloseGuard={(next) => {
+                    guard.current = next;
+                  }}
+                  onChooseProject={prepare}
+                  typeControl={typeControl}
+                  projectSetting={projectSetting}
+                  settingsTriggerId={settingsTriggerId}
+                />
+              )
         }
         onChooseProject={prepare}
         onAccepted={(id) => {

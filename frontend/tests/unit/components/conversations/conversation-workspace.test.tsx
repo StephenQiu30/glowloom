@@ -4,7 +4,9 @@ import {
   fireEvent,
   render,
   screen,
+  within,
 } from "@testing-library/react";
+import type { ReactNode } from "react";
 import type { ConversationController } from "@/components/conversations/use-conversation";
 
 import { afterEach, expect, it, jest } from "@jest/globals";
@@ -17,10 +19,34 @@ jest.doMock("@/components/conversations/use-conversation", () => ({
   useConversation,
 }));
 
+jest.doMock("@/components/conversations/project-memory-dialog", () => ({
+  ProjectMemoryDialog: ({ onClose }: { onClose: () => void }) => (
+    <button onClick={onClose}>关闭项目记忆</button>
+  ),
+}));
+
 jest.doMock("@/components/conversations/conversation-composer", () => ({
-  ConversationComposer: ({ ref }: { ref: { current: unknown } }) => {
+  ConversationComposer: ({
+    ref,
+    headerActions,
+    projectSetting,
+  }: {
+    ref: { current: unknown };
+    headerActions?: ReactNode;
+    projectSetting?: ReactNode;
+  }) => {
     if (ref) ref.current = composerHandle;
-    return <div>创作输入</div>;
+    return (
+      <div>
+        创作输入
+        <div role="group" aria-label="工具栏">
+          {headerActions}
+        </div>
+        <div role="group" aria-label="创作设置">
+          {projectSetting}
+        </div>
+      </div>
+    );
   },
 }));
 
@@ -345,6 +371,80 @@ it("keeps history pages separate from the new conversation landing", () => {
   expect(screen.queryByRole("button", { name: /试一试/ })).toBeNull();
 });
 
+it("项目对话将偏好、记忆和知识库集中在创作设置，独立对话不显示项目入口", () => {
+  setup();
+  const view = render(
+    <ConversationWorkspace
+      {...props}
+      headerActions={<button>创作类型</button>}
+    />,
+  );
+  const toolbar = within(screen.getByRole("group", { name: "工具栏" }));
+  expect(
+    toolbar.getAllByRole("button").map((button) => button.textContent),
+  ).toEqual(["创作类型"]);
+  const settings = within(screen.getByRole("group", { name: "创作设置" }));
+  expect(
+    settings.getAllByRole("button").map((button) => button.textContent),
+  ).toEqual(["个人偏好", "项目记忆", "项目知识库"]);
+  view.rerender(<ConversationWorkspace {...props} independent />);
+  expect(
+    screen.queryByRole("button", { name: /项目记忆|个人偏好|项目知识库/ }),
+  ).toBeNull();
+});
+
+it.each(["image", "video"] as const)(
+  "项目 %s 模式只把项目入口传给输入区，保持只读权限",
+  (creationType) => {
+    const c = setup();
+    const direct = {
+      ...props,
+      creationType,
+      alternateComposer: (actions: ReactNode) => (
+        <div role="group" aria-label="直接创作">
+          {actions}
+        </div>
+      ),
+    };
+    const view = render(<ConversationWorkspace {...direct} />);
+    const tools = within(screen.getByRole("group", { name: "直接创作" }));
+    expect(tools.getByRole("button", { name: "项目记忆" })).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: "项目知识库" })).toHaveLength(
+      1,
+    );
+    view.rerender(<ConversationWorkspace {...direct} writable={false} />);
+    expect(screen.queryByRole("button", { name: "项目记忆" })).toBeNull();
+    expect(screen.getAllByRole("button", { name: "项目知识库" })).toHaveLength(
+      1,
+    );
+    expect(c.send).not.toHaveBeenCalled();
+  },
+);
+
+it("从创作设置进入项目记忆后，关闭弹窗将焦点还给设置按钮", () => {
+  const c = setup();
+  render(
+    <ConversationWorkspace
+      {...props}
+      creationType="video"
+      alternateComposer={(actions, triggerId) => (
+        <>
+          <button id={triggerId}>创作设置</button>
+          {actions}
+        </>
+      )}
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "项目记忆" }));
+  const close = screen.getByRole("button", { name: "关闭项目记忆" });
+  close.focus();
+  fireEvent.click(close);
+  expect(document.activeElement).toBe(
+    screen.getByRole("button", { name: "创作设置" }),
+  );
+  expect(c.send).not.toHaveBeenCalled();
+});
+
 it("画布欢迎区按目录展示前五个可用技能，点击只固定版本并保留正文", () => {
   const available = Array.from({ length: 6 }, (_, i) => ({
     ...featured,
@@ -407,7 +507,7 @@ it("图片示例可翻页，选择示例只写入当前模式，其他模式有�
   const apply = jest.fn();
   const direct = {
     ...props,
-    alternateComposer: <div>直接创作输入</div>,
+    alternateComposer: () => <div>直接创作输入</div>,
     onApplyDirectExample: apply,
   };
   const view = render(
