@@ -2,8 +2,10 @@ import {setTimeout as delay} from 'node:timers/promises';
 import {resolveToolEffect} from './tool-policy.service.js';
 import {isBillableTool} from './billable-tool.policy.js';
 import {
+  canvasContentChanges,
   canvasRevision,
   verifyScene,
+  verifySceneEdit,
   type FrozenSceneSource,
 } from './canvas-receipt.helper.js';
 import {createHash} from 'node:crypto';
@@ -558,13 +560,21 @@ export function wrapMcpToolsetWithHarness<T extends Record<string, unknown>>(
         const confirmScene = asRecord(context)?.confirmScene;
         const requiresVerification =
           options.verifyScene || typeof confirmScene === 'function';
-        if (requiresVerification && canon === 'canvas_create_scene') {
+        const edit =
+          canon === 'canvas_patch_nodes' && requiresVerification
+            ? canvasContentChanges(input.updates)
+            : undefined;
+        const priorRevision = knownRevision;
+        const priorSequence = inspectedSeq;
+        if (requiresVerification && (canon === 'canvas_create_scene' || edit)) {
           if (
             !inspectedCanvas ||
             knownRevision === undefined ||
             (input.canvas_id !== undefined &&
               input.canvas_id !== inspectedCanvas)
           )
+            throw new Error('canvas_inspect_required');
+          if (edit && (options.frozenScene || priorSequence === undefined))
             throw new Error('canvas_inspect_required');
           effectiveInput.canvas_id = inspectedCanvas;
           if (
@@ -693,49 +703,62 @@ export function wrapMcpToolsetWithHarness<T extends Record<string, unknown>>(
         }
 
         if (
-          canon === 'canvas_create_scene' &&
+          (canon === 'canvas_create_scene' || edit) &&
           !isResultError &&
           parsedReceipt &&
           typeof parsedReceipt.canvas_id === 'string'
         ) {
+          let editedNode: string | undefined;
           if (requiresVerification) {
             const read = inspect?.execute?.bind(inspect);
             if (!read || parsedReceipt.canvas_id !== inspectedCanvas)
               throw new Error('canvas_scene_unconfirmed');
-            await verifyScene(
-              parsedReceipt,
-              effectiveInput.nodes,
-              async ids => {
-                await reserveToolStep(options, 'canvas_inspect');
-                return canvasReadData(
-                  await read(
-                    {
-                      canvas_id: parsedReceipt.canvas_id,
-                      node_ids: ids,
-                      include_edges: false,
-                    },
-                    {abortSignal: options.signal},
-                  ),
-                );
-              },
-            );
+            const readNodes = async (ids: string[]) => {
+              await reserveToolStep(options, 'canvas_inspect');
+              return canvasReadData(
+                await read(
+                  {
+                    canvas_id: parsedReceipt.canvas_id,
+                    node_ids: ids,
+                    include_edges: false,
+                  },
+                  {abortSignal: options.signal},
+                ),
+              );
+            };
+            if (edit) {
+              if (priorRevision === undefined || priorSequence === undefined)
+                throw new Error('canvas_scene_unconfirmed');
+              editedNode = await verifySceneEdit(
+                parsedReceipt,
+                edit,
+                priorRevision,
+                priorSequence,
+                readNodes,
+              );
+            } else {
+              await verifyScene(parsedReceipt, effectiveInput.nodes, readNodes);
+            }
+            inspectedSeq = canvasRevision(parsedReceipt.commit_seq);
           }
-          const createdNodes = Array.isArray(parsedReceipt.created_nodes)
-            ? parsedReceipt.created_nodes
-                .map(item => asRecord(item)?.node_id)
-                .filter((id): id is string => typeof id === 'string')
-            : [];
+          const createdNodes =
+            !editedNode && Array.isArray(parsedReceipt.created_nodes)
+              ? parsedReceipt.created_nodes
+                  .map(item => asRecord(item)?.node_id)
+                  .filter((id): id is string => typeof id === 'string')
+              : [];
           const focusNodeId =
-            typeof parsedReceipt.focus_node_id === 'string' &&
+            editedNode ??
+            (typeof parsedReceipt.focus_node_id === 'string' &&
             parsedReceipt.focus_node_id !==
               '00000000-0000-0000-0000-000000000000'
               ? parsedReceipt.focus_node_id
-              : createdNodes[0];
+              : createdNodes[0]);
           const createdCount =
-            typeof parsedReceipt.created_count === 'number'
+            !editedNode && typeof parsedReceipt.created_count === 'number'
               ? parsedReceipt.created_count
               : createdNodes.length;
-          const bounds = asRecord(parsedReceipt.bounds);
+          const bounds = !editedNode && asRecord(parsedReceipt.bounds);
           await options.onCanvasSceneApplied?.({
             canvasId: parsedReceipt.canvas_id,
             ...(focusNodeId ? {focusNodeId} : {}),

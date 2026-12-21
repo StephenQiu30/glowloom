@@ -44,12 +44,40 @@ const sceneDetails = z.object({
   ),
 });
 
-// Re-open only the original IDs through the authorized Canvas projection.
-// Go accepts at most 32 detail IDs per inspect.
-async function readScene(
-  receipt: Record<string, unknown>,
-  read: (ids: string[]) => Promise<unknown>,
+type ReadNodes = (ids: string[]) => Promise<unknown>;
+
+// Go accepts at most 32 detail IDs per inspect. Bind each page to the
+// authorized commit, including the original order even if Go reorders rows.
+async function readDetails(
+  canvasId: string,
+  ids: string[],
+  revision: number,
+  seq: number,
+  read: ReadNodes,
+  requireSequence = false,
 ) {
+  const details = [];
+  for (let i = 0; i < ids.length; i += 32) {
+    const slice = ids.slice(i, i + 32);
+    const result = sceneDetails.parse(await read(slice));
+    if (
+      result.canvas_id !== canvasId ||
+      canvasRevision(result.revision) !== revision ||
+      ((requireSequence || result.commit_seq !== undefined) &&
+        canvasRevision(result.commit_seq) !== seq) ||
+      result.details.length !== slice.length
+    )
+      throw new Error('canvas_scene_unconfirmed');
+    for (const id of slice) {
+      const actual = result.details.find(d => d.id === id);
+      if (!actual) throw new Error('canvas_scene_unconfirmed');
+      details.push(actual);
+    }
+  }
+  return details;
+}
+
+async function readScene(receipt: Record<string, unknown>, read: ReadNodes) {
   const scene = createdScene.parse(receipt);
   const ids = scene.created_nodes.map(n => n.node_id);
   const revision = canvasRevision(receipt.revision);
@@ -62,30 +90,79 @@ async function readScene(
     new Set(scene.created_nodes.map(n => n.ref)).size !== ids.length
   )
     throw new Error('canvas_scene_unconfirmed');
-  const cards = [];
-  for (let i = 0; i < ids.length; i += 32) {
-    const slice = ids.slice(i, i + 32);
-    const result = sceneDetails.parse(await read(slice));
+  const details = await readDetails(scene.canvas_id, ids, revision, seq, read);
+  const cards = scene.created_nodes.map(({ref, kind}, i) => ({
+    ref,
+    kind,
+    title: details[i]!.title,
+    text: details[i]!.text,
+  }));
+  return {scene, cards, ids, revision, seq};
+}
+
+const nodeChanges = z
+  .array(
+    z.object({
+      node_id: z.uuid(),
+      title: z.string().optional(),
+      text: z.string().optional(),
+    }),
+  )
+  .min(1)
+  .max(60);
+
+// Layout/edge-only changes do not deliver a text scene. Reject ambiguous
+// edits before issuing a write, when retrying is still safe.
+export function canvasContentChanges(updates: unknown) {
+  if (
+    !Array.isArray(updates) ||
+    !updates.some(item => item?.text !== undefined || item?.title !== undefined)
+  )
+    return undefined;
+  const changes = nodeChanges.parse(updates);
+  if (new Set(changes.map(change => change.node_id)).size !== changes.length)
+    throw new Error('canvas_scene_unconfirmed');
+  return changes;
+}
+
+// An edit receipt contains only an operation count. Verify the original IDs
+// and submitted content against the authorized projection before announcing it.
+export async function verifySceneEdit(
+  receipt: Record<string, unknown>,
+  changes: z.infer<typeof nodeChanges>,
+  previousRevision: number,
+  previousSequence: number,
+  read: ReadNodes,
+) {
+  if (
+    receipt.status !== 'updated' ||
+    typeof receipt.canvas_id !== 'string' ||
+    !Number.isSafeInteger(receipt.operation_count) ||
+    Number(receipt.operation_count) < changes.length ||
+    canvasRevision(receipt.revision) !== previousRevision + 1 ||
+    canvasRevision(receipt.commit_seq) !== previousSequence + 1
+  )
+    throw new Error('canvas_scene_unconfirmed');
+  const ids = changes.map(item => item.node_id);
+  const details = await readDetails(
+    receipt.canvas_id,
+    ids,
+    previousRevision + 1,
+    previousSequence + 1,
+    read,
+    true,
+  );
+  for (const [i, item] of changes.entries()) {
+    const actual = details[i]!;
     if (
-      result.canvas_id !== scene.canvas_id ||
-      canvasRevision(result.revision) !== revision ||
-      (result.commit_seq !== undefined &&
-        canvasRevision(result.commit_seq) !== seq) ||
-      result.details.length !== slice.length
+      (item.title !== undefined && actual.title !== item.title.trim()) ||
+      (item.text !== undefined && actual.text !== item.text.trim())
     )
       throw new Error('canvas_scene_unconfirmed');
-    for (const node of scene.created_nodes.slice(i, i + 32)) {
-      const actual = result.details.find(d => d.id === node.node_id);
-      if (!actual) throw new Error('canvas_scene_unconfirmed');
-      cards.push({
-        ref: node.ref,
-        kind: node.kind,
-        title: actual.title,
-        text: actual.text,
-      });
-    }
   }
-  return {scene, cards, ids, revision, seq};
+  return changes.find(
+    item => item.title !== undefined || item.text !== undefined,
+  )!.node_id;
 }
 
 // Verify against the authorized Canvas projection, never against the model's answer.

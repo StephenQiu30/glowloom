@@ -407,6 +407,12 @@ func runCanvasMCP(t *testing.T, localModel bool) {
 		require.NoError(t, err)
 		require.NotNil(t, piUpdate.Delta)
 		require.Contains(t, string(piUpdate.Delta.Updates[0].Document), "Pi 环路节点")
+		// The second turn updates the existing card. The live subscriber and
+		// the persisted document must both see the new body.
+		edit, _, _, err := readPerformancePacket(runCtx, socket, "yjs_delta")
+		require.NoError(t, err)
+		require.NotNil(t, edit.Delta)
+		require.Contains(t, string(edit.Delta.Updates[0].Document), "在原卡续写第二镜")
 		appended, err := canvasapp.NewService(canvasStore(db)).Get(ctx, actor, canvasID)
 		require.NoError(t, err)
 		require.Len(t, appended.Nodes, 2)
@@ -416,6 +422,9 @@ func runCanvasMCP(t *testing.T, localModel bool) {
 				require.Equal(t, first.Y, node.Y)
 				continue
 			}
+			require.Equal(t, "Pi 环路节点", node.Title)
+			require.NotNil(t, node.Config.Composer)
+			require.Equal(t, "在原卡续写第二镜", node.Config.Composer.Document.Content[0].Content[0].Text)
 			require.Equal(t, first.X+*first.Width+120, node.X)
 			require.Equal(t, first.Y, node.Y)
 		}

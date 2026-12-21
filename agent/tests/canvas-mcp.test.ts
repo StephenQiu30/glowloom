@@ -362,3 +362,153 @@ it('refuses a stale workflow source even when Pi inspected a newer canvas just b
   }
   expect(write).not.toHaveBeenCalled();
 });
+
+describe('verified in-place canvas edits', () => {
+  const canvas_id = randomUUID();
+  const node_id = randomUUID();
+  const source = {canvas_id, writable: true, revision: '5', commit_seq: '4'};
+  const detail = {id: node_id, title: '回信', text: '童年的声音'};
+  const updated = {
+    canvas_id,
+    status: 'updated',
+    revision: '6',
+    commit_seq: '5',
+    operation_count: 1,
+  };
+  const input = {
+    expected_revision: 5,
+    updates: [{node_id, text: '  童年的声音\n'}],
+  };
+  function fixture(
+    options: {
+      before?: object;
+      receipt?: object;
+      after?: object;
+      frozen?: boolean;
+      rejected?: boolean;
+    } = {},
+  ) {
+    const inspect = jest.fn(async (args: Record<string, unknown>) => ({
+      structuredContent: args.node_ids
+        ? {...updated, details: [detail], ...options.after}
+        : {...source, ...options.before},
+    }));
+    const write = jest.fn<
+      (args: Record<string, unknown>, context?: unknown) => Promise<unknown>
+    >(async () => ({
+      isError: !!options.rejected,
+      structuredContent: {...updated, ...options.receipt},
+    }));
+    const published = jest.fn<(event: CanvasSceneAppliedEvent) => void>();
+    const confirmed = jest.fn();
+    const tools = wrapMcpToolsetWithHarness(
+      {
+        canvas_inspect: {execute: inspect},
+        canvas_patch_nodes: {execute: write},
+      },
+      {
+        runId: randomUUID(),
+        verifyScene: true,
+        onCanvasSceneApplied: published,
+        ...(options.frozen ? {frozenScene: source} : {}),
+      },
+    );
+    return {
+      read: () => tools.canvas_inspect.execute({}),
+      patch: (args: Record<string, unknown> = input) =>
+        tools.canvas_patch_nodes.execute(args, {confirmScene: confirmed}),
+      write,
+      inspect,
+      published,
+      confirmed,
+    };
+  }
+
+  it('uses the original identity for focus and verifies the exact committed revision without announcing new cards', async () => {
+    const f = fixture();
+    await f.read();
+    await f.patch();
+    expect(f.inspect.mock.calls.at(-1)?.[0]).toMatchObject({
+      canvas_id,
+      node_ids: [node_id],
+    });
+    expect(f.published).toHaveBeenCalledWith({
+      canvasId: canvas_id,
+      focusNodeId: node_id,
+      createdNodeIds: [],
+      createdCount: 0,
+      revision: 6,
+    });
+    expect(f.confirmed).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses a stale or unauthorized edit before a write, without rebasing submitted text', async () => {
+    for (const options of [
+      {},
+      {before: {writable: false}},
+      {before: {commit_seq: undefined}},
+      {frozen: true},
+    ]) {
+      const f = fixture(options);
+      await expect(f.patch()).rejects.toThrow('canvas_inspect_required');
+      await f.read();
+      await expect(
+        f.patch({...input, canvas_id: randomUUID()}),
+      ).rejects.toThrow('canvas_inspect_required');
+      await expect(f.patch({...input, expected_revision: 4})).rejects.toThrow(
+        /canvas_context_changed|canvas_inspect_required/,
+      );
+      await expect(
+        f.patch({updates: [...input.updates, ...input.updates]}),
+      ).rejects.toThrow('canvas_scene_unconfirmed');
+      if (Object.keys(options).length)
+        await expect(f.patch()).rejects.toThrow('canvas_inspect_required');
+      expect(f.write).not.toHaveBeenCalled();
+      expect(f.confirmed).not.toHaveBeenCalled();
+    }
+  });
+
+  it.each([
+    {receipt: {status: 'written'}},
+    {receipt: {operation_count: 0}},
+    {receipt: {canvas_id: randomUUID()}},
+    {receipt: {revision: '7'}},
+    {receipt: {commit_seq: '4'}},
+    {after: {canvas_id: randomUUID()}},
+    {after: {revision: '7'}},
+    {after: {commit_seq: undefined}},
+    {after: {commit_seq: '6'}},
+    {after: {details: []}},
+    {after: {details: [{...detail, id: randomUUID()}]}},
+    {after: {details: [{...detail, text: '协作者的新版本'}]}},
+    {after: {details: [{...detail, title: '别的标题'}]}},
+  ])(
+    'does not confirm an inconsistent receipt or projection %#',
+    async options => {
+      const f = fixture(options);
+      await f.read();
+      await expect(
+        f.patch({
+          expected_revision: 5,
+          updates: [{node_id, title: detail.title, text: detail.text}],
+        }),
+      ).rejects.toThrow('canvas_scene_unconfirmed');
+      expect(f.write).toHaveBeenCalledTimes(1);
+      expect(f.published).not.toHaveBeenCalled();
+      expect(f.confirmed).not.toHaveBeenCalled();
+    },
+  );
+
+  it('does not present rejected edits or layout-only changes as content', async () => {
+    const rejected = fixture({rejected: true});
+    await rejected.read();
+    await rejected.patch();
+    const layout = fixture();
+    await layout.read();
+    await layout.patch({expected_revision: 5, updates: [{node_id, x: 100}]});
+    for (const f of [rejected, layout]) {
+      expect(f.published).not.toHaveBeenCalled();
+      expect(f.confirmed).not.toHaveBeenCalled();
+    }
+  });
+});

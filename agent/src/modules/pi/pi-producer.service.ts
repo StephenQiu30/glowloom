@@ -311,7 +311,7 @@ async function piTools(
           .execute(input, {
             toolCallId: id,
             ...(scene?.required &&
-            /^(?:glowloom_)?canvas_create_scene$/.test(name)
+            /^(?:glowloom_)?canvas_(?:create_scene|patch_nodes)$/.test(name)
               ? {
                   confirmScene: () => {
                     scene.confirmed = true;

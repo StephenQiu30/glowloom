@@ -149,39 +149,51 @@ describe('Pi creative runtime with the Vercel gateway', () => {
       try {
         const tools = await client.listTools();
         const events: string[] = [];
-        const requests = gateway(
-          (_body, turn) =>
-            turn === 1
-              ? {
-                  name: 'canvas_create_scene',
-                  args: {
-                    nodes: [
-                      {
-                        ref: 'pi-card',
-                        kind: 'text',
-                        title:
-                          process.env.GLOWLOOM_TEST_INDEPENDENT_CANVAS_TITLE ??
-                          'Pi 环路节点',
-                        text: '通过独立 Canvas MCP',
-                      },
-                    ],
+        let revision: number | undefined;
+        const edits: string[] = [];
+        const requests = gateway((_body, turn) => {
+          if (turn === 1)
+            return {
+              name: 'canvas_create_scene',
+              args: {
+                nodes: [
+                  {
+                    ref: 'pi-card',
+                    kind: 'text',
+                    title:
+                      process.env.GLOWLOOM_TEST_INDEPENDENT_CANVAS_TITLE ??
+                      'Pi 环路节点',
+                    text: '通过独立 Canvas MCP',
                   },
-                }
-              : '已在画布创建卡片',
-          true,
-        );
-        const result = await createScopedPiProducer({
+                ],
+              },
+            };
+          if (turn === 2) return '已在画布创建卡片';
+          if (turn === 3) return {name: 'canvas_inspect', args: {}};
+          if (turn === 4)
+            return {
+              name: 'canvas_patch_nodes',
+              args: {
+                expected_revision: revision,
+                updates: [{node_id: events[0], text: '在原卡续写第二镜'}],
+              },
+            };
+          return '原卡已更新';
+        }, true);
+        const producer = createScopedPiProducer({
           model: model(),
           prompts,
           stageOnly: false,
           workspace: undefined,
-        }).generate('请把这个想法放到画布上', {
+        });
+        const result = await producer.generate('请把这个想法放到画布上', {
           ...defaultOptions,
           toolsets: {
             glowloom: wrapMcpToolsetWithHarness(tools, {
               runId,
               onCanvasSceneApplied: event => {
                 events.push(...event.createdNodeIds);
+                revision = event.revision;
               },
             }),
           },
@@ -197,6 +209,25 @@ describe('Pi creative runtime with the Vercel gateway', () => {
         );
         expect(events).toHaveLength(1);
         expect(result.text).toBe('已在画布创建卡片');
+        expect(revision).toBeDefined();
+        const next = await producer.generate('在原画布上直接修改第二镜的文字', {
+          ...defaultOptions,
+          requireCanvasScene: true,
+          toolsets: {
+            glowloom: wrapMcpToolsetWithHarness(tools, {
+              runId,
+              verifyScene: true,
+              onCanvasSceneApplied: event => {
+                expect(event.createdNodeIds).toEqual([]);
+                expect(event.createdCount).toBe(0);
+                expect(event.revision).toBe(revision! + 1);
+                edits.push(event.focusNodeId!);
+              },
+            }),
+          },
+        });
+        expect(edits).toEqual(events);
+        expect(next.text).toBe('原卡已更新');
       } finally {
         await client.disconnect();
       }

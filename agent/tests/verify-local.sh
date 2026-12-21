@@ -119,6 +119,7 @@ export GLOWLOOM_TEST_AGENT_SHOT_DB_DSN="$admin/glowloom_agent_shot_ci_test?sslmo
 export GLOWLOOM_TEST_AGENT_CANVAS_DB_DSN="$admin/glowloom_agent_canvas_test?sslmode=disable"
 export GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN="$agent/glowloom_agent_test?sslmode=disable"
 export GLOWLOOM_TEST_APPROVAL_DB_DSN="$agent/glowloom_approval_ci_test?sslmode=disable"
+export GLOWLOOM_TEST_TEXT_AGENT_DATABASE_URL="$agent/glowloom_ai_rebuild_test?sslmode=disable"
 export GLOWLOOM_TEST_AI_REBUILD_DSN="$admin/glowloom_ai_rebuild_test?sslmode=disable"
 export GLOWLOOM_TEST_CANVAS_DB_DSN="$admin/glowloom_reference?sslmode=disable"
 export GLOWLOOM_TEST_CANVAS_SERVICE_DB_DSN="postgres://canvas_service_runtime:$PGPASSWORD@$PGHOST:$PGPORT/canvas_service_test?sslmode=disable&options=-c%20role%3Dglowloom_canvas"

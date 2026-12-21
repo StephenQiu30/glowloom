@@ -454,3 +454,52 @@ func TestAgentFlowAlignsBranchesByUpstreamAndCentersMerge(t *testing.T) {
 		}
 	}
 }
+
+func TestCanvasPatchEditorTextKeepsNodeAndBindings(t *testing.T) {
+	doc := emptyCanvasDocument()
+	draft := prompt.NewTextDraft("第一镜\n旧结尾")
+	draft.References = []prompt.Reference{{
+		ID: "cover", Role: "reference", MediaKind: "image", BindingGeneration: 1,
+		Source: prompt.ReferenceSource{Kind: "media", SourceID: uuid.NewString(), SourceVersion: "1"},
+	}}
+	draft.LabelState.HighWater["image"] = 2
+	draft.LabelState.Allocations["cover"] = prompt.LabelAllocation{LabelKind: "image", Ordinal: 2}
+	draft.LabelState.Allocations["removed"] = prompt.LabelAllocation{LabelKind: "image", Ordinal: 1}
+	require.NoError(t, draft.Validate())
+	node := canvasdomain.Node{
+		ID: uuid.New(), NodeType: canvasdomain.NodeTypeText, NodeAction: canvasdomain.NodeActionResource,
+		Title: "回信", X: 512, Y: 80, ZIndex: 1,
+		Config: canvasdomain.NodeConfig{Format: "tiptap", FormatVersion: 1, Composer: &draft},
+	}
+	doc.Nodes = []canvasdomain.Node{node}
+	text, format := "第一镜\n\n续写第二镜", "plain"
+	for _, update := range []canvasPatchNodeSpec{
+		{NodeID: node.ID, Text: &text},
+		{NodeID: node.ID, Format: &format},
+	} {
+		ops, report := compileCanvasPatchOperations(doc, canvasPatchNodesInput{
+			ExpectedRevision: 1, Updates: []canvasPatchNodeSpec{update},
+		}, uuid.New())
+		require.Nil(t, report)
+		require.Len(t, ops, 1)
+		result, err := canvasdomain.ApplyOperations(doc, ops)
+		require.NoError(t, err)
+		require.Len(t, result.Document.Nodes, 1)
+		got := result.Document.Nodes[0]
+		require.Equal(t, node.ID, got.ID)
+		require.Equal(t, node.Title, got.Title)
+		require.Equal(t, node.X, got.X)
+		require.Equal(t, node.Y, got.Y)
+		require.Nil(t, got.Config.Text)
+		require.Equal(t, "tiptap", got.Config.Format)
+		require.NotNil(t, got.Config.Composer)
+		require.Equal(t, draft.LabelState, got.Config.Composer.LabelState)
+		require.Equal(t, draft.References, got.Config.Composer.References)
+		want := "第一镜\n旧结尾"
+		if update.Text != nil {
+			want = *update.Text
+		}
+		require.Equal(t, want, promptText(got.Config.Composer.Document))
+		require.Equal(t, "第一镜\n旧结尾", promptText(draft.Document))
+	}
+}

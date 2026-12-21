@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 
 	canvasdomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/domain"
+	prompt "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/domain"
 )
 
 const (
@@ -803,6 +804,37 @@ func compileCanvasCreateScene(
 	}, nil
 }
 
+// The live editor migrates text nodes to a composer. Its storage format and
+// reference bindings are independent of the plain/markdown MCP input.
+func canvasTextPatchValues(config canvasdomain.NodeConfig, update canvasPatchNodeSpec) (json.RawMessage, json.RawMessage) {
+	before := canvasdomain.NodeConfig{
+		Text: config.Text, Format: config.Format, FormatVersion: config.FormatVersion,
+		Composer: config.Composer, RichText: config.RichText,
+	}
+	// Match the legacy normalization used by the field's compare-and-set.
+	if before.Text != nil && before.Format == "" {
+		before.Format, before.FormatVersion = "plain", 1
+	}
+	after := before
+	if before.Composer != nil {
+		if update.Text != nil && *update.Text != promptText(before.Composer.Document) {
+			next := *before.Composer
+			next.Document = prompt.NewTextDraft(*update.Text).Document
+			after.Composer, after.RichText = &next, nil
+		}
+	} else {
+		if update.Text != nil {
+			after.Text = update.Text
+		}
+		if update.Format != nil {
+			after.Format = *update.Format
+		}
+	}
+	expected, _ := json.Marshal(before)
+	value, _ := json.Marshal(after)
+	return expected, value
+}
+
 func compileCanvasPatchOperations(
 	doc canvasdomain.Document,
 	input canvasPatchNodesInput,
@@ -917,50 +949,15 @@ func compileCanvasPatchOperations(
 					addErr(path, "sticky_fields_on_text", "color 与 font_size 仅适用于 sticky_note 节点。")
 					continue
 				}
-				nextText := ""
-				if node.Config.Text != nil {
-					nextText = *node.Config.Text
-				}
-				if upd.Text != nil {
-					nextText = *upd.Text
-				}
-				if utf8.RuneCountInString(nextText) > 10000 {
+				if upd.Text != nil && utf8.RuneCountInString(*upd.Text) > 10000 {
 					addErr(path+".text", "text_too_long", "text 节点正文不能超过 10000 字符。")
 					continue
 				}
-				nextFormat := node.Config.Format
-				if upd.Format != nil {
-					if *upd.Format != "markdown" && *upd.Format != "plain" {
-						addErr(path+".format", "invalid_format", "format 仅支持 markdown 或 plain。")
-						continue
-					}
-					nextFormat = *upd.Format
+				if upd.Format != nil && *upd.Format != "markdown" && *upd.Format != "plain" {
+					addErr(path+".format", "invalid_format", "format 仅支持 markdown 或 plain。")
+					continue
 				}
-				if nextFormat == "" {
-					nextFormat = "markdown"
-				}
-				beforeGroup := map[string]any{}
-				if node.Config.Text != nil {
-					beforeGroup["text"] = *node.Config.Text
-				}
-				if node.Config.Composer != nil {
-					beforeGroup["composer"] = node.Config.Composer
-				}
-				if node.Config.Format != "" {
-					beforeGroup["format"] = node.Config.Format
-				}
-				if node.Config.FormatVersion != 0 {
-					beforeGroup["format_version"] = node.Config.FormatVersion
-				}
-				if len(node.Config.RichText) > 0 {
-					beforeGroup["rich_text"] = node.Config.RichText
-				}
-				expectedRaw, _ := json.Marshal(beforeGroup)
-				afterRaw, _ := json.Marshal(map[string]any{
-					"text":           nextText,
-					"format":         nextFormat,
-					"format_version": 1,
-				})
+				expectedRaw, afterRaw := canvasTextPatchValues(node.Config, upd)
 				ops = append(ops, canvasdomain.Operation{
 					Type:           "set",
 					NodeID:         node.ID,
