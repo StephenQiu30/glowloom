@@ -53,6 +53,8 @@ status: migrating
 
 ### 2.1 AI 运行时网关统一派发与结算时序
 
+[设计07](07-AI平台接入市场调研与架构设计.md#gateway-ownership)定义唯一准入。技术派发可从 Pi 或 Go 发起，统一以 Go 的 request_id 关联，技术占位不授予出站权。已冻结请求校验原许可，不再建单。GatewayModule 不依赖会话、Skill 或画布；普通生成可直接调度。参数和价格由 Go 冻结，Agent 校验合同版本和驱动能力、解析用量，不能改价。路由规则与补尝试上限只在[设计40](40-模型号池与路由设计.md#pool-select)维护。
+
 ```mermaid
 sequenceDiagram
     participant Caller as Go 公开 API / Pi Producer
@@ -67,10 +69,11 @@ sequenceDiagram
     Caller->>Ctrl: StreamText / GenerateText / GenerateEmbedding (含 scope_id, idempotency_key, input_hash)
     Ctrl->>Orch: 校验参数 (Zod) 并进入编排状态机
     Orch->>DB: 1. 幂等占位 agent.gateway_dispatches (同键同参复用 / 异参 409)
-    Orch->>Go: 2. ResolveDispatchPlan (鉴权 + 取已发布候选渠道/计价快照/受控凭据 + 原子冻结积分)
+    Orch->>Go: 2. ResolveDispatchPlan (鉴权 + 取已发布候选渠道/计价快照/凭据引用 + 新冻结或核原许可)
     Go-->>Orch: freeze_id + 合格候选渠道列表 + 模型参数/计价约束
     Orch->>Redis: 3. RouteSelector 按主备层级选渠道并原子占并发/配额槽位
     Orch->>DB: 4. 事务落库 agent.gateway_attempts (status='prepared') —— 事务立即提交，绝不持锁等网络
+    Orch->>Go: 按已选尝试复核撤权与派发许可，仅取本次所需凭据
     Orch->>SDK: 5. ProviderFactory (maxRetries: 0 + 受控 undici) + Middleware (PromptCache/CoT)
     SDK->>Up: 6. HTTPS 公开目标出站 (防 SSRF / DNS 重绑定 / 禁 30x 跨目标重定向)
     Up-->>SDK: 流式 text-delta / reasoning-delta / tool-call / 终态 usage + provider_request_id
@@ -185,7 +188,7 @@ sequenceDiagram
 | 发送后超时、流中断或 Agent 容器崩溃 | 立即将当前 `attempt` 标为 `unknown`、返回明确中断态，**彻底阻断自动换路重发** | 重启后由恢复任务扫描超期 `prepared/dispatched/unknown` 记录：确证未出站才释放冻结，已获 `provider_request_id` 沿原单回查或转采购对账 |
 | 上游响应成功但缺失终态 `usage` | 交付结果仍可正常返回调用方，同时 `settlement_status` 置 `reconciliation_required` | 通知 Go 保留冻结等待采购账单或人工对账收敛，**严禁按 0 结清或静默退款** |
 | Go `SettleDispatch` 回调超时或暂不可用 | 网关本地 `gateway_attempts` 已持久化最终 `raw_usage` 与 `normalized_usage`，入队有限退避重试 | Go 侧按 `(dispatch_id, attempt_id)` 幂等结算，重复回调不产生二次扣费或二次释放 |
-| Redis 不可用或被清空 | 无法执行必要并发/共享配额占额时返回可重试 `503`，不放任超额击穿供应商配额 | 资金幂等与尝试轨迹在 PostgreSQL `agent` schema 持久保存，Redis 丢失不导致双扣或丢单 |
+| Redis 不可用或被清空 | 无法执行必要并发/共享配额占额时返回可重试 `503`，不放任超额击穿供应商配额 | Go 持久化资金幂等，Agent 持久化尝试轨迹，Redis 丢失不导致双扣或丢单 |
 | 凭据紧急撤销或通道被 Go 停用 | Go 在 `ResolveDispatchPlan` 即刻排除已撤销凭据；在途调用完成后不复用失效凭据 | Agent 不持久化明文 API Key，撤销后各副本零残留 |
 | `schema.prisma` 与 `schema.sql` 漂移 | CI 隔离库核验或启动探活直接失败拦截发布 | 严禁运行 `prisma migrate` 掩盖差异，必须先改 `backend/db/schema.sql` 再同步 `schema.prisma` |
 
