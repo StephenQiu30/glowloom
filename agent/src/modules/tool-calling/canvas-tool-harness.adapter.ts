@@ -767,7 +767,7 @@ export function wrapMcpToolsetWithHarness<T extends Record<string, unknown>>(
             ...(nextRevision !== undefined ? {revision: nextRevision} : {}),
             ...(bounds ? {bounds} : {}),
           });
-          if (typeof confirmScene === 'function') confirmScene();
+          if (typeof confirmScene === 'function') confirmScene(createdCount);
         }
 
         if (isBillable && binding?.submit === toolName) {

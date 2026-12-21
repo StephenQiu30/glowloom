@@ -61,7 +61,12 @@ function gateway(
     turn: number,
   ) =>
     | string
-    | {name: string; args: Record<string, unknown>; finishReason?: string},
+    | {
+        name: string;
+        args: Record<string, unknown>;
+        finishReason?: string;
+        also?: {name: string; args: Record<string, unknown>};
+      },
   passThrough = false,
 ) {
   const requests: RequestBody[] = [];
@@ -86,16 +91,16 @@ function gateway(
         : {
             role: 'assistant',
             content: null,
-            tool_calls: [
-              {
-                id: 'call-' + requests.length,
+            tool_calls: [answer, ...(answer.also ? [answer.also] : [])].map(
+              (call, index) => ({
+                id: 'call-' + requests.length + (index ? '-' + index : ''),
                 type: 'function',
                 function: {
-                  name: answer.name,
-                  arguments: JSON.stringify(answer.args),
+                  name: call.name,
+                  arguments: JSON.stringify(call.args),
                 },
-              },
-            ],
+              }),
+            ),
           };
     return Response.json({
       model: 'test-model',
@@ -124,7 +129,7 @@ afterEach(() => {
 });
 
 describe('Pi creative runtime with the Vercel gateway', () => {
-  it('primes the selected scene from a scoped read so a patch and a reply fit two model requests', async () => {
+  it('reports the verified in-place edit without requesting a summary or reserving another turn', async () => {
     const canvasId = '02104d0f-a3e2-4a52-9024-106aece108ee';
     const id = '0c707756-d541-4267-9891-2100cf308811';
     const projection = {
@@ -200,12 +205,12 @@ describe('Pi creative runtime with the Vercel gateway', () => {
       ...defaultOptions,
       currentCanvasId: canvasId,
       requireCanvasScene: true,
-      maxSteps: 2,
-      runBudget: new RunLoopBudget(2, 2),
+      maxSteps: 1,
+      runBudget: new RunLoopBudget(1, 2),
       toolsets: {glowloom: tools},
     });
-    expect(result.text).toBe('原卡已更新');
-    expect(reqs).toHaveLength(2);
+    expect(result.text).toBe('已更新画布中的原节点。');
+    expect(reqs).toHaveLength(1);
     const first = reqs[0]!.messages;
     const user = first.find(m => m.role === 'user')?.content;
     expect(user).toContain('来自明天');
@@ -217,6 +222,161 @@ describe('Pi creative runtime with the Vercel gateway', () => {
     expect(patch).toHaveBeenCalledTimes(1);
     expect(inspect).toHaveBeenCalledTimes(2);
   });
+
+  function sceneRun(
+    mode:
+      | 'create'
+      | 'rejected'
+      | 'stale'
+      | 'cancel'
+      | 'batch'
+      | 'delegated'
+      | 'unverified',
+  ) {
+    const canvas_id = '02104d0f-a3e2-4a52-9024-106aece108ee';
+    const id = '0c707756-d541-4267-9891-2100cf308811';
+    const node = {kind: 'text', ref: 'shot', title: '投递', text: '童年的声音'};
+    const source = {
+      canvas_id,
+      revision: 8,
+      commit_seq: 7,
+      writable: true,
+      nodes: [],
+    };
+    const committed = {canvas_id, revision: 9, commit_seq: 8};
+    const controller = new AbortController();
+    const publish = mockFn(() => {
+      if (mode === 'cancel') controller.abort(new Error('creator cancelled'));
+    });
+    const write = mockFn(async () => ({
+      isError: mode === 'rejected',
+      structuredContent: {
+        ...committed,
+        status: 'written',
+        created_count: 1,
+        created_nodes: [{ref: node.ref, kind: node.kind, node_id: id}],
+      },
+    }));
+    const tools = {
+      canvas_inspect: {
+        inputSchema: z.object({}),
+        execute: async (args: Record<string, unknown>) => ({
+          structuredContent: args.node_ids
+            ? {
+                ...committed,
+                details: [
+                  {
+                    id,
+                    title: node.title,
+                    text: mode === 'stale' ? '旧文' : node.text,
+                  },
+                ],
+              }
+            : source,
+        }),
+        mcp: {_meta: {effect: 'read', roles: ['producer']}},
+      },
+      canvas_create_scene: {
+        inputSchema: z.object({
+          nodes: z.array(
+            z.object({
+              ref: z.string(),
+              kind: z.string(),
+              title: z.string(),
+              text: z.string(),
+            }),
+          ),
+        }),
+        execute: write,
+        mcp: {_meta: {effect: 'write', roles: ['producer']}},
+      },
+    };
+    const runtime = createScopedPiProducer({
+      model: model(),
+      prompts,
+      stageOnly: false,
+      workspace: undefined,
+    });
+    const inspect = {name: 'canvas_inspect', args: {}};
+    const requests = gateway((_req, turn) => {
+      if (turn === 1 && (mode === 'create' || mode === 'delegated'))
+        return inspect;
+      if (turn === (mode === 'create' || mode === 'delegated' ? 2 : 1))
+        return {
+          name: 'canvas_create_scene',
+          args: {nodes: [node]},
+          ...(mode === 'batch' ? {also: inspect} : {}),
+        };
+      return '后续步骤已完成';
+    });
+    const result = runtime.generate('画到当前画布', {
+      ...defaultOptions,
+      abortSignal: controller.signal,
+      currentCanvasId: canvas_id,
+      requireCanvasScene: true,
+      ...(mode === 'delegated'
+        ? {
+            delegation: {
+              id: 'scene',
+              role: 'workflow_worker' as const,
+              delegationId: 'step-1',
+              stepId: 'step-1',
+            },
+          }
+        : {}),
+      toolsets: {
+        glowloom:
+          mode === 'unverified'
+            ? tools
+            : wrapMcpToolsetWithHarness(tools, {
+                runId: identity.runId,
+                onCanvasSceneApplied: publish,
+              }),
+      },
+    });
+    return {requests, write, publish, result};
+  }
+
+  it('ends after the verified create even when the model needed a prior read', async () => {
+    const f = sceneRun('create');
+    expect((await f.result).text).toBe('已在画布新增 1 个节点。');
+    expect(f.requests).toHaveLength(2);
+    expect(f.write).toHaveBeenCalledTimes(1);
+    expect(f.publish).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['stale', 'unverified', 'rejected'] as const)(
+    'never reports a %s scene as applied',
+    async mode => {
+      const f = sceneRun(mode);
+      await expect(f.result).rejects.toThrow(
+        mode === 'stale'
+          ? 'plan_step_write_receipt_unconfirmed'
+          : 'canvas_scene_unconfirmed',
+      );
+      expect(f.write).toHaveBeenCalledTimes(1);
+      expect(f.publish).not.toHaveBeenCalled();
+    },
+  );
+
+  it('preserves cancellation during publication of the owner receipt', async () => {
+    const f = sceneRun('cancel');
+    await expect(f.result).rejects.toThrow('creator cancelled');
+    expect(f.publish).toHaveBeenCalledTimes(1);
+    expect(f.requests).toHaveLength(1);
+    expect(f.write).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['batch', 'delegated'] as const)(
+    'keeps the remaining %s work after an applied scene',
+    async mode => {
+      const f = sceneRun(mode);
+      expect((await f.result).text).toBe('后续步骤已完成');
+      expect(f.requests).toHaveLength(mode === 'batch' ? 2 : 3);
+      expect(f.publish).toHaveBeenCalledTimes(1);
+      expect(f.write).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it('refuses a mismatched or read-only scene before inference and leaves ordinary chat alone', async () => {
     const canvas_id = '02104d0f-a3e2-4a52-9024-106aece108ee';
@@ -391,9 +551,9 @@ describe('Pi creative runtime with the Vercel gateway', () => {
         expect(
           requests[2]?.messages.findLast(m => m.role === 'user')?.content,
         ).toContain(events[0]);
-        expect(requests).toHaveLength(4);
+        expect(requests).toHaveLength(3);
         expect(edits).toEqual(events);
-        expect(next.text).toBe('原卡已更新');
+        expect(next.text).toBe('已更新画布中的原节点。');
       } finally {
         await client.disconnect();
       }

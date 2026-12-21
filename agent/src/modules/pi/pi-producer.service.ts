@@ -215,6 +215,11 @@ function toolPolicyRole(role: AgentRole): PromptRole {
     : role;
 }
 
+interface SceneDelivery {
+  required: boolean;
+  confirmed?: {toolCallId: string; createdCount: number};
+}
+
 interface ExecutableTool {
   description?: string;
   inputSchema: Parameters<typeof asSchema>[0];
@@ -224,7 +229,7 @@ interface ExecutableTool {
     context: {
       toolCallId: string;
       abortSignal?: AbortSignal;
-      confirmScene?: () => void;
+      confirmScene?: (createdCount: number) => void;
     },
   ): Promise<unknown>;
 }
@@ -275,7 +280,7 @@ function readKey(name: string, args: unknown) {
 async function piTools(
   toolset: Record<string, unknown>,
   onWriteUnknown?: () => void,
-  scene?: {required: boolean; confirmed: boolean},
+  scene?: SceneDelivery,
 ): Promise<AgentTool[]> {
   const tools: AgentTool[] = [];
   for (const [name, resource] of Object.entries(toolset)) {
@@ -314,8 +319,8 @@ async function piTools(
             ...(scene?.required &&
             /^(?:glowloom_)?canvas_(?:create_scene|patch_nodes)$/.test(name)
               ? {
-                  confirmScene: () => {
-                    scene.confirmed = true;
+                  confirmScene: (createdCount: number) => {
+                    scene.confirmed = {toolCallId: id, createdCount};
                   },
                 }
               : {}),
@@ -483,11 +488,10 @@ export function createScopedPiProducer(
             ? observeStepToolExecution(business)
             : undefined;
         // Only this loop's verified write may satisfy its delivery contract.
-        const scene = {
+        const scene: SceneDelivery = {
           required:
             !!options.requireCanvasScene &&
             (role === 'producer' || !!options.delegation),
-          confirmed: false,
         };
         const tools = await piTools(
           observed?.tools ?? business,
@@ -556,7 +560,7 @@ export function createScopedPiProducer(
         instructions: string;
         task: string;
         available: AgentTool[];
-        scene: {required: boolean; confirmed: boolean};
+        scene: SceneDelivery;
         sceneSkills: typeof skillList;
         signal: AbortSignal;
         previous: Message[];
@@ -813,6 +817,11 @@ export function createScopedPiProducer(
           delegationId && !options.delegation
             ? createStream(delegationId).streamFn
             : streamFn;
+        // Only an explicitly selected, directly inspected scene has a single
+        // write as its delivery. Delegated steps and mixed batches own their
+        // remaining work and must keep their normal completion path.
+        let canFinishScene = !!overview;
+        let sceneReply: string | undefined;
         const runOnePass = async (
           promptsForPass: Message[],
           seedMessages: Message[],
@@ -837,6 +846,25 @@ export function createScopedPiProducer(
                 return projectReferenceFrames(messages);
               },
               toolExecution: 'parallel',
+              finishTurn({message, toolResults}) {
+                const receipt = params.scene.confirmed;
+                if (!canFinishScene || !receipt) return;
+                canFinishScene = false;
+                const [result] = toolResults;
+                if (
+                  message.stopReason !== 'toolUse' ||
+                  toolResults.length !== 1 ||
+                  !result ||
+                  result.isError ||
+                  result.toolCallId !== receipt.toolCallId
+                )
+                  return;
+                signal.throwIfAborted();
+                sceneReply = receipt.createdCount
+                  ? `已在画布新增 ${receipt.createdCount} 个节点。`
+                  : '已更新画布中的原节点。';
+                return {action: 'end'};
+              },
               prepareNextTurn({context}) {
                 if (!activeTools) return;
                 return {context: {...context, tools: activeTools}};
@@ -1016,8 +1044,8 @@ export function createScopedPiProducer(
           throw new Error('Incomplete Pi response: missing');
         }
 
-        if (last.stopReason === 'stop') {
-          const text = collectAssistantText(firstPass);
+        if (sceneReply || last.stopReason === 'stop') {
+          const text = sceneReply ?? collectAssistantText(firstPass);
           if (!text.trim()) throw new Error('Pi agent produced no text');
           return {
             text,
