@@ -32,11 +32,18 @@ export interface StudioPhraseMatch {
  */
 @Injectable()
 export class DynamicSkillRegistryService {
+  // Share only the current display read. Run admission and reauthorization
+  // always call discover directly to see the latest Go decisions.
+  private readonly catalogReads = new Map<
+    string | undefined,
+    Promise<DynamicSkillPackage[]>
+  >();
+
   constructor(private readonly options: SkillRegistryOptions) {}
 
   async discover(projectId?: string): Promise<DynamicSkillPackage[]> {
     const db = this.options.dbProvider;
-    const [catalog, mountedSkills, localSkills] = await Promise.all([
+    const [catalog, mountedSkills] = await Promise.all([
       db?.catalog
         ? db.catalog(projectId)
         : (db?.list(projectId) ?? Promise.resolve([])).then(packages => ({
@@ -46,12 +53,17 @@ export class DynamicSkillRegistryService {
       this.options.mountedProvider
         ? this.options.mountedProvider.list(projectId)
         : Promise.resolve([]),
-      this.options.localProvider
-        ? this.options.localProvider.list(projectId)
-        : Promise.resolve([]),
     ]);
 
     const {packages: dbSkills, blocked} = catalog;
+    // A published or mounted package shadows the same directory in the
+    // built-in tree. Still rescan fallbacks on every read for hot changes.
+    const excluded = new Set(blocked);
+    if (!this.options.localOverride) {
+      for (const pkg of [...dbSkills, ...mountedSkills]) excluded.add(pkg.name);
+    }
+    const localSkills =
+      (await this.options.localProvider?.list(projectId, excluded)) ?? [];
     const merged = new Map<string, DynamicSkillPackage>();
     const layers = this.options.localOverride
       ? [dbSkills, mountedSkills, localSkills]
@@ -69,7 +81,15 @@ export class DynamicSkillRegistryService {
     projectId?: string;
     entry?: string;
   }): Promise<SkillCatalogProjection[]> {
-    const packages = await this.discover(filter?.projectId);
+    const projectId = filter?.projectId;
+    let read = this.catalogReads.get(projectId);
+    if (!read) {
+      read = this.discover(projectId).finally(() => {
+        this.catalogReads.delete(projectId);
+      });
+      this.catalogReads.set(projectId, read);
+    }
+    const packages = await read;
     let previewBudget = 512 * 1024;
 
     // Order only the public catalog, not discovery or automatic selection.
@@ -116,7 +136,7 @@ export class DynamicSkillRegistryService {
           sourceKind: pkg.sourceKind,
           scope: pkg.runtime.scope,
           deliveryKind: pkg.runtime.deliveryKind,
-          deliveryKinds: pkg.runtime.deliveryKinds,
+          deliveryKinds: [...pkg.runtime.deliveryKinds],
           ...(pkg.runtime.requiredInput
             ? {requiredInput: pkg.runtime.requiredInput}
             : {}),
@@ -127,7 +147,7 @@ export class DynamicSkillRegistryService {
             ? {deliveryShape: pkg.runtime.deliveryShape}
             : {}),
           flowEligible: !!flowMethod(pkg),
-          entries: pkg.runtime.entries,
+          entries: [...pkg.runtime.entries],
           ...(pkg.runtime.role ? {role: pkg.runtime.role} : {}),
           reasoningEffort: pkg.runtime.reasoningEffort,
           ...(previewImage ? {previewImage} : {}),

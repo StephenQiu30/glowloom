@@ -48,7 +48,12 @@ export class FsSkillProvider implements SkillProvider {
     this.providerName = `fs:${sourceKind}`;
   }
 
-  async list(): Promise<DynamicSkillPackage[]> {
+  async list(
+    _projectId?: string,
+    excludedNames?: ReadonlySet<string>,
+  ): Promise<DynamicSkillPackage[]> {
+    // The full scan can be shared, a filtered scan depends on project visibility.
+    if (excludedNames?.size) return this.scan(excludedNames);
     if (this.sourceKind === 'builtin') {
       this.scanInFlight ??= this.scan().finally(() => {
         this.scanInFlight = undefined;
@@ -58,7 +63,9 @@ export class FsSkillProvider implements SkillProvider {
     return this.scan();
   }
 
-  private async scan(): Promise<DynamicSkillPackage[]> {
+  private async scan(
+    excludedNames?: ReadonlySet<string>,
+  ): Promise<DynamicSkillPackage[]> {
     const packages = new Map<string, DynamicSkillPackage>();
     for (const root of new Set(this.directories)) {
       let entries;
@@ -78,7 +85,8 @@ export class FsSkillProvider implements SkillProvider {
       for (const entry of entries.sort((a, b) =>
         a.name.localeCompare(b.name),
       )) {
-        if (entry.name.startsWith('.')) continue;
+        if (entry.name.startsWith('.') || excludedNames?.has(entry.name))
+          continue;
         if (entry.isSymbolicLink()) {
           this.logger?.warn(
             {skill: entry.name, dir: root},

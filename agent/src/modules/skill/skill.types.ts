@@ -89,7 +89,10 @@ export interface SkillCatalogProjection {
 
 export interface SkillProvider {
   readonly providerName: string;
-  list(projectId?: string): Promise<DynamicSkillPackage[]>;
+  list(
+    projectId?: string,
+    excludedNames?: ReadonlySet<string>,
+  ): Promise<DynamicSkillPackage[]>;
 }
 
 export type PinnedSkillRef = Pick<PinnedSkill, 'name' | 'digest'>;
