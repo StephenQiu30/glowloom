@@ -329,7 +329,12 @@ describe('Pi creative runtime with the Vercel gateway', () => {
               name: 'canvas_patch_nodes',
               args: {
                 expected_revision: revision,
-                updates: [{node_id: events[0], text: '在原卡续写第二镜'}],
+                updates: [
+                  {
+                    node_id: events[0],
+                    text: '在原卡续写第二镜\n\n远处响起汽笛声。',
+                  },
+                ],
               },
             };
           return '原卡已更新';

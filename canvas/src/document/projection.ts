@@ -197,10 +197,13 @@ function composerProjection(
   };
   const paragraphs: JSONContent[] = [];
   let inline: JSONContent[] = [];
-  const flush = (): void => {
+  const flush = (preserveEmpty = false): void => {
     if (inline.length) {
       paragraphs.push({type: 'paragraph', content: inline});
       inline = [];
+    } else if (preserveEmpty) {
+      // Blank lines are part of the text verified against the Canvas receipt.
+      paragraphs.push({type: 'paragraph'});
     }
   };
   const visit = (part: JSONContent): void => {
@@ -224,7 +227,7 @@ function composerProjection(
           part.type,
         )
       ) {
-        flush();
+        flush(part.type === 'paragraph');
       }
     }
   };

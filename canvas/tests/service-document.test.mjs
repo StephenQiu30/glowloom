@@ -65,6 +65,29 @@ test('native DTO round trip preserves fields and server-only revision without nu
     d.destroy();
   }
 });
+test('scene creation and edits preserve empty paragraphs in the composer used by MCP inspect', () => {
+  const dto = source();
+  const text = '特写\n\n潮水没过邮筒。\n\n\n只剩雨声。';
+  dto.nodes[0].config.text = text;
+  const doc = createCanvasDocument(serviceSnapshot(dto));
+  try {
+    const created = serviceProjection(readCanvasDocument(doc), {
+      ...dto,
+      nodes: [],
+    });
+    const readText = projected =>
+      projected.nodes[0].config.composer.document.content
+        .map(p => (p.content ?? []).map(span => span.text).join(''))
+        .join('\n');
+    assert.equal(readText(created), text);
+    const last = nodeTextBinding(doc, dto.nodes[0].id).fragment.get(5).get(0);
+    last.insert(0, '铃声停下，');
+    const edited = serviceProjection(readCanvasDocument(doc), created);
+    assert.equal(readText(edited), text.replace('只剩', '铃声停下，只剩'));
+  } finally {
+    doc.destroy();
+  }
+});
 test('two users share one paragraph, independent parameter keys, and a third page reloads accepted bytes', () => {
   const dto = source();
   const initial = createCanvasDocument(serviceSnapshot(dto));
