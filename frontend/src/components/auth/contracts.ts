@@ -6,6 +6,26 @@ export const MIN_PASSWORD_LENGTH = 8;
 export const MAX_PASSWORD_LENGTH = 128;
 export const PASSWORD_LENGTH_HINT = `${MIN_PASSWORD_LENGTH}～${MAX_PASSWORD_LENGTH} 个字符`;
 
+const REFRESH_CONFLICT_CODES = new Set(["refresh_busy", "refresh_raced"]);
+
+export function isRefreshConflictError(error: unknown): boolean {
+  return (
+    error instanceof RequestError &&
+    error.status === 409 &&
+    REFRESH_CONFLICT_CODES.has(error.code)
+  );
+}
+
+export function isTransientRequestError(error: unknown): boolean {
+  if (error instanceof TypeError) return true;
+  if (!(error instanceof RequestError)) return false;
+  return (
+    error.status >= 500 ||
+    (error.status === 0 && error.code === "request_unconfirmed") ||
+    isRefreshConflictError(error)
+  );
+}
+
 export function authErrorMessage(error: unknown) {
   const code =
     error instanceof RequestError ? error.code : "request_unconfirmed";

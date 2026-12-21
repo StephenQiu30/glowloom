@@ -10,7 +10,10 @@ import {
 } from "react";
 import { useStore } from "zustand";
 import { createStore, type StoreApi } from "zustand/vanilla";
-import { authErrorMessage } from "@/components/auth/contracts";
+import {
+  authErrorMessage,
+  isTransientRequestError,
+} from "@/components/auth/contracts";
 import {
   getSessionGeneration,
   isRequestCancellation,
@@ -39,7 +42,13 @@ type AvatarStoreState = {
 const REFRESH_LEAD_MS = 10_000;
 const MIN_REFRESH_DELAY_MS = 5_000;
 const FALLBACK_REFRESH_DELAY_MS = 45_000;
+const TRANSIENT_RETRY_DELAYS_MS = [250, 1_000];
+const ERROR_RECOVERY_DELAY_MS = 15_000;
 const MAX_SCOPE_RETRIES = 2;
+
+export function avatarLoadToastId(assetID: string): string {
+  return `avatar-load:${assetID}`;
+}
 
 export function avatarEntryKey(
   generation: number,
@@ -145,6 +154,24 @@ export function createAvatarStore(
     timers.set(key, timer);
   }
 
+  function scheduleRecovery(key: string, assetID: string) {
+    clearTimer(key);
+    if ((visibleCounts.get(key) ?? 0) <= 0) return;
+    if (
+      typeof document !== "undefined" &&
+      document.visibilityState === "hidden"
+    )
+      return;
+    const timer = setTimeout(() => {
+      timers.delete(key);
+      if ((visibleCounts.get(key) ?? 0) <= 0) return;
+      if (typeof navigator !== "undefined" && navigator.onLine === false)
+        return;
+      void ensureLoaded(key, assetID, { force: true });
+    }, ERROR_RECOVERY_DELAY_MS);
+    timers.set(key, timer);
+  }
+
   function clear() {
     for (const key of new Set([
       ...controllers.keys(),
@@ -212,7 +239,7 @@ export function createAvatarStore(
     });
 
     const run = (async () => {
-      let retriedTransientFailure = false;
+      let transientRetries = 0;
       for (let attempt = 0; attempt <= MAX_SCOPE_RETRIES; attempt++) {
         const loader = loaders.get(key);
         if (!loader || controller.signal.aborted) return;
@@ -246,13 +273,26 @@ export function createAvatarStore(
             await new Promise<void>((resolve) => setTimeout(resolve, 0));
             continue;
           }
-          const transient =
-            err instanceof TypeError ||
-            (err instanceof RequestError &&
-              (err.status === 0 || err.status >= 500));
-          if (!scopeInterrupted && transient && !retriedTransientFailure) {
-            retriedTransientFailure = true;
-            await new Promise<void>((resolve) => setTimeout(resolve, 250));
+          const transient = isTransientRequestError(err);
+          if (
+            !scopeInterrupted &&
+            transient &&
+            transientRetries < TRANSIENT_RETRY_DELAYS_MS.length
+          ) {
+            const delayMs = TRANSIENT_RETRY_DELAYS_MS[transientRetries++];
+            await new Promise<void>((resolve) => {
+              const onAbort = () => {
+                clearTimeout(timer);
+                resolve();
+              };
+              const timer = setTimeout(() => {
+                controller.signal.removeEventListener("abort", onAbort);
+                resolve();
+              }, delayMs);
+              controller.signal.addEventListener("abort", onAbort, {
+                once: true,
+              });
+            });
             attempt--;
             continue;
           }
@@ -278,6 +318,7 @@ export function createAvatarStore(
             error: authErrorMessage(err),
             loading: false,
           });
+          if (transient) scheduleRecovery(key, assetID);
           return;
         }
       }
@@ -363,12 +404,15 @@ export function createAvatarStore(
 
 const fallbackAvatarStore = createAvatarStore(true);
 const AvatarStoreContext = createContext<AvatarStoreApi | null>(null);
+const AvatarErrorSuppressedContext = createContext<boolean>(false);
 
 export function AvatarStoreProvider({
   identity,
+  suppressErrors = false,
   children,
 }: {
   identity: string;
+  suppressErrors?: boolean;
   children: ReactNode;
 }) {
   const [store] = useState(() => createAvatarStore(false));
@@ -393,9 +437,15 @@ export function AvatarStoreProvider({
 
   return (
     <AvatarStoreContext.Provider value={store}>
-      {children}
+      <AvatarErrorSuppressedContext.Provider value={suppressErrors}>
+        {children}
+      </AvatarErrorSuppressedContext.Provider>
     </AvatarStoreContext.Provider>
   );
+}
+
+export function useAvatarErrorSuppressed(): boolean {
+  return useContext(AvatarErrorSuppressedContext);
 }
 
 export function useAvatarStoreApi(): AvatarStoreApi {

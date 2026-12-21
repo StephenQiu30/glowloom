@@ -10,7 +10,11 @@ import {
   setCSRFToken,
   waitForSession,
 } from "@/lib/request";
-import { isOlderSession, requireSession } from "./contracts";
+import {
+  isOlderSession,
+  isRefreshConflictError,
+  requireSession,
+} from "./contracts";
 
 export const sessionIdentitySource = crypto.randomUUID();
 let current: API.EmailSessionView | null = null;
@@ -107,13 +111,7 @@ export function ensureSessionFresh(
           );
           break;
         } catch (error) {
-          if (
-            attempt >= 2 ||
-            !(error instanceof RequestError) ||
-            error.status !== 409 ||
-            !["refresh_busy", "refresh_raced"].includes(error.code)
-          )
-            throw error;
+          if (attempt >= 2 || !isRefreshConflictError(error)) throw error;
           await new Promise<void>((resolve, reject) => {
             const abort = () => {
               clearTimeout(timer);

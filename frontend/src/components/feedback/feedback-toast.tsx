@@ -10,6 +10,7 @@ export function FeedbackToast({
   action,
   cancel,
   attempt = 0,
+  toastId,
   onDismiss,
 }: {
   message: string;
@@ -17,10 +18,11 @@ export function FeedbackToast({
   action?: Action;
   cancel?: Action;
   attempt?: number;
+  toastId?: string;
   onDismiss?: (toast: ToastT) => void;
 }) {
   const ownerID = useId();
-  const id = `${ownerID}:${attempt}`;
+  const id = toastId ?? `${ownerID}:${attempt}`;
   const latestAction = useRef(action);
   const latestCancel = useRef(cancel);
   const latestDismiss = useRef(onDismiss);

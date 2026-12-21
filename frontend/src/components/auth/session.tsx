@@ -27,7 +27,12 @@ import {
   setSessionRecovery,
   sessionCancellation,
 } from "@/lib/request";
-import { requireSession, canonicalAuthLink, isOlderSession } from "./contracts";
+import {
+  requireSession,
+  canonicalAuthLink,
+  isOlderSession,
+  isTransientRequestError,
+} from "./contracts";
 import { loginLocation } from "./auth-return";
 import {
   sessionIdentitySource,
@@ -36,6 +41,7 @@ import {
   configureSessionRenewal,
   disposeSessionRenewal,
   ensureSessionFresh,
+  hasReadableCSRFCookie,
 } from "./session-renewal";
 export { ensureSessionFresh, disposeSessionRenewal } from "./session-renewal";
 import { Button } from "@/components/ui/button";
@@ -47,6 +53,10 @@ import { FeedbackAlert } from "@/components/feedback/feedback-alert";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import { projectIntentStore } from "@/components/projects/project-intent-store";
 import { projectPresentationStore } from "@/components/projects/project-presentation-store";
+
+const SESSION_TRANSIENT_RETRY_MS = 750;
+const FOREGROUND_RECHECK_MIN_INTERVAL_MS = 1_000;
+const SESSION_STATUS_TOAST_ID = "glowloom-session-status";
 
 let privateCleanup = Promise.resolve();
 function queuePrivateCleanup(
@@ -105,6 +115,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [guest, setGuest] = useState(false);
   const updateVersion = useRef(0);
   const guestCleaned = useRef(false);
+  const lastForegroundCheckAt = useRef(0);
   const [publicUnavailable, setPublicUnavailable] = useState(false);
   const hasConfirmedSession = useEffectEvent(() => session !== null);
   const staleSession = useEffectEvent((next: API.EmailSessionView) =>
@@ -156,17 +167,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
           getScopeGeneration() !== scope
         )
           return readSession();
-        if (
-          !(reason instanceof RequestError) ||
-          !(
-            reason.status >= 500 ||
-            (reason.status === 0 && reason.code === "request_unconfirmed")
-          )
-        )
-          throw reason;
-        // Retry the read once before interrupting an already signed-in user.
+        if (!isTransientRequestError(reason)) throw reason;
+        // Retry a transient background check once before interrupting an active user.
         await new Promise<void>((resolve) => {
-          const timer = window.setTimeout(resolve, 750);
+          const timer = window.setTimeout(resolve, SESSION_TRANSIENT_RETRY_MS);
           cancelRetry = () => {
             window.clearTimeout(timer);
             resolve();
@@ -183,12 +187,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
           reason.status === 401 &&
           ["access_expired", "unauthenticated"].includes(reason.code)
         ) {
-          if (
-            reason.code === "unauthenticated" &&
-            !document.cookie
-              .split(";")
-              .some((v) => /^(?:__Host-)?glowloom_csrf=/.test(v.trim()))
-          )
+          if (reason.code === "unauthenticated" && !hasReadableCSRFCookie())
             throw reason;
           await ensureSessionFresh(controller.signal);
           return readSession();
@@ -342,10 +341,21 @@ export function SessionProvider({ children }: { children: ReactNode }) {
           });
       }, backoff ?? delay);
     };
-    const foreground = () => {
+    const foreground = (event?: Event) => {
       schedule();
-      if (document.visibilityState !== "hidden" && navigator.onLine !== false)
-        setRetry((n) => n + 1);
+      if (document.visibilityState === "hidden" || navigator.onLine === false)
+        return;
+      const now = Date.now();
+      const isBurstEvent =
+        event?.type === "focus" || event?.type === "visibilitychange";
+      if (
+        isBurstEvent &&
+        hasConfirmedSession() &&
+        now - lastForegroundCheckAt.current < FOREGROUND_RECHECK_MIN_INTERVAL_MS
+      )
+        return;
+      lastForegroundCheckAt.current = now;
+      setRetry((n) => n + 1);
     };
     const visibility = () => {
       if (document.visibilityState === "hidden") clearTimeout(timer);
@@ -444,7 +454,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
             retry: retrySession,
           }}
         >
-          <AvatarStoreProvider identity={session?.actor.id ?? "guest"}>
+          <AvatarStoreProvider
+            identity={session?.actor.id ?? "guest"}
+            suppressErrors={publicUnavailable}
+          >
             <div key={session?.actor.id ?? "guest"} className="contents">
               {children}
             </div>
@@ -506,6 +519,7 @@ export function SessionGate({
   return (
     <>
       <FeedbackToast
+        toastId={SESSION_STATUS_TOAST_ID}
         message={recoverInPage && !canonicalLink ? error : ""}
         action={{ label: "重试", onClick: retry }}
       />

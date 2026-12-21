@@ -7,6 +7,8 @@ import { uploadMyAvatar } from "@/api/media";
 import { authErrorMessage } from "@/components/auth/contracts";
 import {
   avatarEntryKey,
+  avatarLoadToastId,
+  useAvatarErrorSuppressed,
   useAvatarStoreApi,
   useAvatarStoreEntry,
 } from "./avatar-store";
@@ -38,6 +40,7 @@ export function BoundAvatar({
   showBadge?: boolean;
 }) {
   const store = useAvatarStoreApi();
+  const suppressError = useAvatarErrorSuppressed();
   const key = assetID
     ? avatarEntryKey(getSessionGeneration(), cacheKey, assetID)
     : null;
@@ -111,8 +114,9 @@ export function BoundAvatar({
         </AvatarFallback>
         {showBadge && <AvatarBadge aria-hidden="true" />}
       </Avatar>
-      {error ? (
+      {error && assetID && !suppressError ? (
         <FeedbackToast
+          toastId={avatarLoadToastId(assetID)}
           message={error}
           action={{
             label: "重新读取头像",
