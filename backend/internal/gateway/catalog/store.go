@@ -17,8 +17,15 @@ import (
 
 // Store manages PostgreSQL persistence for the unified AI Gateway tables.
 type Store struct {
-	db      *gorm.DB
-	keyring *gwcrypto.Keyring
+	db            *gorm.DB
+	keyring       *gwcrypto.Keyring
+	publishedChat func(context.Context, uuid.UUID) (*model.PublishedChat, error)
+}
+
+// WithPublishedChat connects admin reads to the execution admission contract.
+func (s *Store) WithPublishedChat(lookup func(context.Context, uuid.UUID) (*model.PublishedChat, error)) *Store {
+	s.publishedChat = lookup
+	return s
 }
 
 // NewStore creates a unified gateway PostgreSQL store.
@@ -488,6 +495,7 @@ func (s *Store) ListLogicalModels(ctx context.Context, onlyAvailable bool) ([]mo
 		Enabled          bool
 		SortOrder        int
 		ActiveRevisionID *uuid.UUID
+		CurrentReleaseID *uuid.UUID
 		LegacyJSON       []byte
 		PricingMode      string
 		SalePriceJSON    []byte
@@ -498,7 +506,7 @@ func (s *Store) ListLogicalModels(ctx context.Context, onlyAvailable bool) ([]mo
 	}
 	err := s.db.WithContext(ctx).Raw(`
 		SELECT m.id, m.code, m.name, m.icon, m.description, m.capability, m.enabled, m.sort_order,
-		       m.active_revision_id, m.legacy_model_ids_json AS legacy_json, m.pricing_mode,
+		       m.active_revision_id,m.current_release_id, m.legacy_model_ids_json AS legacy_json, m.pricing_mode,
 		       m.sale_price_json, COALESCE(rev.capability_spec_json, '{}'::jsonb) AS cap_spec_json,
 		       COALESCE(rev.default_options_json, '{}'::jsonb) AS default_opts_json,
 		       m.created_at, m.updated_at
@@ -534,6 +542,17 @@ func (s *Store) ListLogicalModels(ctx context.Context, onlyAvailable bool) ([]mo
 		var sp model.PriceSpec
 		if json.Unmarshal(r.SalePriceJSON, &sp) == nil && (sp.InputPerMillion > 0 || sp.OutputPerMillion > 0 || sp.PerImage > 0 || sp.PerSecond > 0 || sp.PerRequest > 0 || sp.Per1KChars > 0) {
 			lm.SalePrice = &sp
+		}
+		if lm.Capability == model.CapabilityChat {
+			// A configured channel alone cannot attest chat availability or pricing.
+			lm.PricingMode, lm.SalePrice, lm.CapabilitySpec, lm.DefaultOptions = "", nil, nil, nil
+			if r.CurrentReleaseID != nil && s.publishedChat != nil {
+				lm.PublishedChat, err = s.publishedChat(ctx, *r.CurrentReleaseID)
+				if err != nil {
+					return nil, err
+				}
+			}
+			lm.Available = lm.PublishedChat != nil
 		}
 		if r.ActiveRevisionID != nil {
 			idxByRev[*r.ActiveRevisionID] = len(models)
@@ -606,6 +625,14 @@ func (s *Store) ListLogicalModels(ctx context.Context, onlyAvailable bool) ([]mo
 		if json.Unmarshal(rr.PurchaseJSON, &pp) == nil && (pp.InputPerMillion > 0 || pp.OutputPerMillion > 0 || pp.PerImage > 0 || pp.PerSecond > 0) {
 			rt.PurchasePrice = &pp
 		}
+		if models[idx].Capability == model.CapabilityChat {
+			terms := models[idx].PublishedChat
+			if terms != nil && terms.RouteID == rt.ID {
+				rt.PurchasePrice = nil
+				models[idx].Routes = append(models[idx].Routes, rt)
+			}
+			continue
+		}
 		models[idx].Routes = append(models[idx].Routes, rt)
 		if models[idx].Enabled && rt.Enabled && rt.ChannelEnabled && rr.ActiveCreds > 0 && !rt.UpstreamDelisted {
 			models[idx].Available = true
@@ -649,12 +676,19 @@ type RoutePatchInput struct {
 // UpdateLogicalModel updates logical model metadata, global Switch, pricing, and route ordering.
 func (s *Store) UpdateLogicalModel(ctx context.Context, modelID uuid.UUID, in UpdateLogicalModelInput) error {
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var activeRevID *uuid.UUID
-		if err := tx.Raw(`SELECT active_revision_id FROM ai.logical_model WHERE id = ? AND archived_at IS NULL`, modelID).Scan(&activeRevID).Error; err != nil {
+		var row struct {
+			ActiveRevisionID *uuid.UUID
+			Capability       model.Capability
+		}
+		if err := tx.Raw(`SELECT active_revision_id,capability FROM ai.logical_model WHERE id=? AND archived_at IS NULL FOR UPDATE`, modelID).Scan(&row).Error; err != nil {
 			return err
 		}
+		activeRevID := row.ActiveRevisionID
 		if activeRevID == nil {
 			return model.ErrNotFound
+		}
+		if row.Capability == model.CapabilityChat && (in.PricingMode != nil || in.SalePrice != nil || in.DefaultOptions != nil || len(in.Routes) > 0) {
+			return fmt.Errorf("%w: chat routing and pricing require a reviewed release", model.ErrInvalid)
 		}
 		if in.Name != nil {
 			if err := tx.Exec(`UPDATE ai.logical_model SET name = ?, updated_at = clock_timestamp() WHERE id = ?`, strings.TrimSpace(*in.Name), modelID).Error; err != nil {
@@ -924,9 +958,9 @@ func (s *Store) ListRequests(ctx context.Context, filterID *uuid.UUID, modelFilt
 	err := s.db.WithContext(ctx).Raw(`
 		SELECT r.id, r.created_at, r.model_code, r.capability, r.origin, r.stream, r.state,
 		       r.charged_credits, r.error_code, r.error_message, r.total_latency_ms,
-		       COALESCE((SELECT count(*) FROM ai.gateway_attempt a WHERE a.request_id = r.id), 0) AS attempt_count,
-		       COALESCE((SELECT string_agg(DISTINCT a.channel_name, ', ') FROM ai.gateway_attempt a WHERE a.request_id = r.id AND a.channel_name <> ''), '') AS channels
-		FROM ai.gateway_request r
+		       COALESCE((SELECT count(*) FROM ai.gateway_attempt_history a WHERE a.request_id = r.id), 0) AS attempt_count,
+		       COALESCE((SELECT string_agg(DISTINCT a.channel_name, ', ') FROM ai.gateway_attempt_history a WHERE a.request_id = r.id AND a.channel_name <> ''), '') AS channels
+		FROM ai.gateway_request_history r
 		WHERE (?::uuid IS NULL OR r.id = ?)
 		  AND (? = '' OR r.model_code ILIKE '%' || ? || '%')
 		  AND (? = '' OR r.state = ?)
@@ -994,7 +1028,7 @@ func (s *Store) GetRequestDetail(ctx context.Context, id uuid.UUID) (model.Reque
 		       resolved_upstream_model, protocol, upstream_request_id, upstream_task_id,
 		       state, failure_code, failure_message, latency_ms, ttft_ms, usage_json,
 		       purchase_micros, started_at, finished_at
-		FROM ai.gateway_attempt
+		FROM ai.gateway_attempt_history
 		WHERE request_id = ?
 		ORDER BY attempt_no ASC
 	`, id).Scan(&aRows).Error; err != nil {

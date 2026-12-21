@@ -1,6 +1,10 @@
 import {Injectable} from '@nestjs/common';
 import type {GatewayNormalizedUsage} from './gateway.types.js';
 
+function isTokenCount(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+}
+
 function nonNegativeInt(value: unknown): number {
   if (typeof value === 'number' && Number.isFinite(value) && value >= 0) {
     return Math.trunc(value);
@@ -13,6 +17,77 @@ function asRecord(value: unknown): Record<string, unknown> {
     return value as Record<string, unknown>;
   }
   return {};
+}
+
+// Capture only metering fields, never messages, tool arguments or raw chunks.
+// The SDK can synthesize zeros for absent counters. A published Standard
+// contract requires an actual receipt with the tier that was used.
+export class OpenAIChatReceipt {
+  private providerId?: string;
+  private model?: string;
+  private tier?: string;
+  private usage?: Record<string, unknown>;
+  private conflict = false;
+
+  observe(value: unknown): void {
+    const chunk = asRecord(value);
+    if (
+      typeof chunk.id !== 'string' ||
+      !chunk.id ||
+      typeof chunk.model !== 'string' ||
+      !/^[a-zA-Z0-9._-]{1,128}$/.test(chunk.model) ||
+      (this.model && chunk.model !== this.model) ||
+      (this.providerId && chunk.id !== this.providerId)
+    ) {
+      this.conflict = true;
+      return;
+    }
+    this.providerId = chunk.id;
+    this.model = chunk.model;
+    if (chunk.service_tier !== null && chunk.service_tier !== undefined) {
+      if (chunk.service_tier !== 'default') this.conflict = true;
+      else this.tier = 'default';
+    }
+    if (chunk.usage === null || chunk.usage === undefined) return;
+    if (this.usage) this.conflict = true;
+    this.usage = asRecord(chunk.usage);
+  }
+
+  read(id: string | undefined, normalizer: UsageNormalizerService) {
+    const u = this.usage ?? {};
+    const input = asRecord(u.prompt_tokens_details);
+    const output = asRecord(u.completion_tokens_details);
+    const count = (value: unknown) => (isTokenCount(value) ? value : null);
+    const rawRecord: Record<string, unknown> = {
+      model: this.model,
+      service_tier: this.tier,
+      prompt_tokens: count(u.prompt_tokens),
+      cached_tokens: count(input.cached_tokens),
+      completion_tokens: count(u.completion_tokens),
+      total_tokens: count(u.total_tokens),
+    };
+    if (
+      this.conflict ||
+      !id ||
+      this.providerId !== id ||
+      this.tier !== 'default' ||
+      !isTokenCount(u.prompt_tokens) ||
+      u.prompt_tokens === 0 ||
+      !isTokenCount(u.total_tokens) ||
+      !isTokenCount(input.cached_tokens) ||
+      (input.cache_write_tokens ?? 0) !== 0 ||
+      (output.reasoning_tokens ?? 0) !== 0
+    ) {
+      return {normalized: normalizer.missingUsage(), rawRecord};
+    }
+    const {normalized} = normalizer.normalizeLanguageUsage({
+      inputTokens: u.prompt_tokens,
+      cachedInputTokens: input.cached_tokens,
+      outputTokens: u.completion_tokens,
+      totalTokens: u.total_tokens,
+    });
+    return {normalized, rawRecord};
+  }
 }
 
 /**
@@ -35,53 +110,38 @@ export class UsageNormalizerService {
     const inputDetails = asRecord(raw.inputTokenDetails);
     const outputDetails = asRecord(raw.outputTokenDetails);
 
-    const hasInput =
-      typeof raw.inputTokens === 'number' ||
-      typeof raw.promptTokens === 'number';
-    const hasOutput =
-      typeof raw.outputTokens === 'number' ||
-      typeof raw.completionTokens === 'number';
-
-    if (!hasInput && !hasOutput) {
-      return {
-        normalized: {
-          inputTokens: 0,
-          cachedInputTokens: 0,
-          cacheWriteTokens: 0,
-          outputTokens: 0,
-          reasoningTokens: 0,
-          totalTokens: 0,
-          source: 'missing',
-        },
-        rawRecord: raw,
-      };
-    }
-
-    const inputTokens = nonNegativeInt(raw.inputTokens ?? raw.promptTokens);
-    const outputTokens = nonNegativeInt(
-      raw.outputTokens ?? raw.completionTokens,
-    );
-
+    const inputTokens = raw.inputTokens ?? raw.promptTokens;
+    const outputTokens = raw.outputTokens ?? raw.completionTokens;
     const anthropicMeta = asRecord(meta.anthropic);
-    const cachedInputTokens = nonNegativeInt(
+    const cachedInputTokens =
       inputDetails.cacheReadTokens ??
-        raw.cachedInputTokens ??
-        anthropicMeta.cacheReadInputTokens,
-    );
-    const cacheWriteTokens = nonNegativeInt(
-      inputDetails.cacheWriteTokens ?? anthropicMeta.cacheCreationInputTokens,
-    );
-    const reasoningTokens = nonNegativeInt(
-      outputDetails.reasoningTokens ?? raw.reasoningTokens,
-    );
+      raw.cachedInputTokens ??
+      anthropicMeta.cacheReadInputTokens ??
+      0;
+    const cacheWriteTokens =
+      inputDetails.cacheWriteTokens ??
+      anthropicMeta.cacheCreationInputTokens ??
+      0;
+    const reasoningTokens =
+      outputDetails.reasoningTokens ?? raw.reasoningTokens ?? 0;
 
-    const totalTokens =
-      typeof raw.totalTokens === 'number' &&
-      Number.isFinite(raw.totalTokens) &&
-      raw.totalTokens >= 0
-        ? Math.trunc(raw.totalTokens)
-        : inputTokens + outputTokens;
-
+    // Both totals are required, even if one is explicitly zero. Never
+    // truncate fractional evidence or turn a missing bucket into a free one.
+    if (
+      !isTokenCount(inputTokens) ||
+      !isTokenCount(outputTokens) ||
+      !isTokenCount(cachedInputTokens) ||
+      !isTokenCount(cacheWriteTokens) ||
+      !isTokenCount(reasoningTokens) ||
+      cachedInputTokens + cacheWriteTokens > inputTokens ||
+      reasoningTokens > outputTokens ||
+      !Number.isSafeInteger(inputTokens + outputTokens) ||
+      (raw.totalTokens !== undefined &&
+        raw.totalTokens !== inputTokens + outputTokens)
+    ) {
+      return {normalized: this.missingUsage(), rawRecord: raw};
+    }
+    const totalTokens = inputTokens + outputTokens;
     return {
       normalized: {
         inputTokens,

@@ -164,6 +164,8 @@ func TestRetiredCatalogDiagnosticsStayOffPublicRouter(t *testing.T) {
 	}
 	current := map[string]bool{
 		"GET /api/ai/models":                       false,
+		"POST /api/ai/chat/completions/quote":      false,
+		"POST /api/ai/admin/text-releases":         false,
 		"POST /api/ai/chat/completions":            false,
 		"POST /api/ai/responses":                   false,
 		"POST /api/ai/messages":                    false,
@@ -212,7 +214,7 @@ func TestPublicBusinessRoutesRequireSession(t *testing.T) {
 			var body io.Reader
 			wantStatus, wantCode := http.StatusUnauthorized, "session_invalid"
 			switch route.Method + " " + route.Path {
-			case "GET /api/ai/models", "POST /api/ai/chat/completions", "POST /api/ai/responses", "POST /api/ai/messages", "POST /api/ai/embeddings":
+			case "GET /api/ai/models", "POST /api/ai/chat/completions", "POST /api/ai/chat/completions/quote", "POST /api/ai/responses", "POST /api/ai/messages", "POST /api/ai/embeddings":
 				wantStatus, wantCode = http.StatusUnauthorized, "integration_grant_invalid"
 			case "GET /api/shared-profiles/:token":
 				path = "/api/shared-profiles/invalid-token"

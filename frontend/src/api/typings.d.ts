@@ -1080,6 +1080,16 @@ declare namespace API {
     name?: string;
   };
 
+  type ChatQuote = {
+    estimated_cny_micros?: number;
+    expires_at?: string;
+    input_token_bound?: number;
+    max_credits?: number;
+    operation_id?: string;
+    output_token_limit?: number;
+    release_id?: string;
+  };
+
   type CinemaCamera = {
     aperture?: string;
     body?: string;
@@ -5169,6 +5179,7 @@ declare namespace API {
     legacy_model_ids?: string[];
     name?: string;
     pricing_mode?: PricingMode;
+    published_chat?: PublishedChat;
     routes?: LogicalModelRoute[];
     sale_price?: PriceSpec;
     sort_order?: number;
@@ -6645,6 +6656,14 @@ declare namespace API {
   type PublishAnnouncementRequest = {
     command_id?: string;
     expected_version?: string;
+  };
+
+  type PublishedChat = {
+    max_input_tokens?: number;
+    max_output_tokens?: number;
+    purchase?: TextRatesCNY;
+    route_id?: string;
+    sale?: TextRatesCNY;
   };
 
   type PublishedWork = {
@@ -8854,6 +8873,20 @@ declare namespace API {
   type TextPage = {
     items: TextSource[];
     next_cursor?: string;
+  };
+
+  type TextPublication = {
+    model_id: string;
+    previous_id?: string;
+    purchase_version_id: string;
+    sale_version_id: string;
+    verification_id: string;
+  };
+
+  type TextRatesCNY = {
+    cached_input?: string;
+    input?: string;
+    output?: string;
   };
 
   type TextSource = {

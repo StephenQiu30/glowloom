@@ -231,6 +231,58 @@ describe("Unified AI Gateway Console (BeefTV-style)", () => {
     });
   });
 
+  it("shows released input, cache and output prices without writing editable tariffs", async () => {
+    stubRequests((url) => {
+      if (url.endsWith("/models"))
+        return {
+          models: [
+            {
+              id: "chat",
+              code: "chat",
+              name: "GPT-4o",
+              enabled: true,
+              available: true,
+              capability: "chat",
+              routes: [
+                {
+                  id: "rt",
+                  enabled: true,
+                  channel_enabled: true,
+                  channel_name: "OpenAI",
+                  upstream_model_id: "gpt-4o",
+                },
+              ],
+              published_chat: {
+                route_id: "rt",
+                max_input_tokens: 8192,
+                max_output_tokens: 4096,
+                sale: { input: "35", cached_input: "17.5", output: "140" },
+                purchase: { input: "17.5", cached_input: "8.75", output: "70" },
+              },
+            },
+          ],
+        };
+      return {};
+    });
+    renderWithSWR(<UnifiedGatewayConsole actorID="admin-1" entry="models" />);
+    fireEvent.click(await screen.findByRole("button", { name: "路由与定价" }));
+    expect(
+      screen.getByRole("row", { name: "缓存输入 17.5 8.75" }),
+    ).toBeTruthy();
+    expect(screen.getByRole("row", { name: "输出 140 70" })).toBeTruthy();
+    expect(screen.queryByLabelText("计费策略（可选）")).toBeNull();
+    fireEvent.change(screen.getByLabelText("展示名称"), {
+      target: { value: "文本" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "保存设置" }));
+    await waitFor(() =>
+      expect(calls.find((c) => c.method === "PUT")?.body).toEqual({
+        name: "文本",
+        enabled: true,
+      }),
+    );
+  });
+
   it("renders request logs and opens attempt trace detail sheet", async () => {
     const reqID = "00000000-0000-4000-8000-000000000999";
     stubRequests((url) => {

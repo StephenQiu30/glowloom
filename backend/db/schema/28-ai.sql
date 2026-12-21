@@ -114,7 +114,9 @@ CREATE TABLE ai.request (
  id uuid PRIMARY KEY,scope_id uuid NOT NULL REFERENCES workspace.creation_scope(id),actor_id uuid NOT NULL,
  project_id uuid,run_id uuid,origin text NOT NULL,
  idempotency_key text NOT NULL CHECK(length(idempotency_key) BETWEEN 1 AND 160),
- input_hash text NOT NULL CHECK(length(input_hash)=64),model_id uuid NOT NULL REFERENCES ai.model(id),
+ input_hash text NOT NULL CHECK(length(input_hash)=64),model_id uuid NOT NULL,release_id uuid,
+ legacy_model_id uuid GENERATED ALWAYS AS (CASE WHEN release_id IS NULL THEN model_id END) STORED REFERENCES ai.model(id),
+ UNIQUE (id,release_id),
  contract jsonb NOT NULL,stream boolean NOT NULL,deadline timestamptz NOT NULL,
  state text NOT NULL CHECK(state IN ('sending','pending','unknown','received','settled','released')),
  created_at timestamptz NOT NULL DEFAULT clock_timestamp(),updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
@@ -129,8 +131,11 @@ CREATE TABLE ai.hold (
 );
 CREATE TABLE ai.attempt (
  id uuid PRIMARY KEY,request_id uuid NOT NULL REFERENCES ai.request(id),number integer NOT NULL CHECK(number BETWEEN 1 AND 2),
- route_id uuid NOT NULL REFERENCES ai.route(id),credential_id uuid NOT NULL REFERENCES ai.credential(id),
- quota_group text NOT NULL REFERENCES ai.quota(name),contract jsonb NOT NULL,
+ route_id uuid NOT NULL,credential_id uuid NOT NULL,quota_group text NOT NULL,contract jsonb NOT NULL,release_id uuid,
+ legacy_route_id uuid GENERATED ALWAYS AS (CASE WHEN release_id IS NULL THEN route_id END) STORED REFERENCES ai.route(id),
+ legacy_credential_id uuid GENERATED ALWAYS AS (CASE WHEN release_id IS NULL THEN credential_id END) STORED REFERENCES ai.credential(id),
+ legacy_quota_group text GENERATED ALWAYS AS (CASE WHEN release_id IS NULL THEN quota_group END) STORED REFERENCES ai.quota(name),
+ FOREIGN KEY (request_id,release_id) REFERENCES ai.request(id,release_id),
  state text NOT NULL CHECK(state IN ('ready','sending','pending','unknown','not_sent','received','reconciled')),
  transport_failed boolean NOT NULL DEFAULT false CHECK(NOT transport_failed OR state='not_sent'),
  claimed_at timestamptz,received_at timestamptz,receipt jsonb,digest text,output_duration_evidence jsonb CHECK (output_duration_evidence IS NULL OR jsonb_typeof(output_duration_evidence)='object'),started_at timestamptz NOT NULL DEFAULT clock_timestamp(),
@@ -248,8 +253,8 @@ CREATE TABLE ai.integration_grant (
 GRANT SELECT,INSERT,UPDATE ON ai.integration_grant TO glowloom_app,glowloom_execution;
 CREATE FUNCTION ai.request_identity() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
- IF (OLD.scope_id,OLD.actor_id,OLD.project_id,OLD.run_id,OLD.origin,OLD.idempotency_key,OLD.input_hash,OLD.model_id,OLD.contract,OLD.stream,OLD.deadline)
- IS DISTINCT FROM (NEW.scope_id,NEW.actor_id,NEW.project_id,NEW.run_id,NEW.origin,NEW.idempotency_key,NEW.input_hash,NEW.model_id,NEW.contract,NEW.stream,NEW.deadline)
+ IF (OLD.scope_id,OLD.actor_id,OLD.project_id,OLD.run_id,OLD.origin,OLD.idempotency_key,OLD.input_hash,OLD.model_id,OLD.release_id,OLD.contract,OLD.stream,OLD.deadline)
+ IS DISTINCT FROM (NEW.scope_id,NEW.actor_id,NEW.project_id,NEW.run_id,NEW.origin,NEW.idempotency_key,NEW.input_hash,NEW.model_id,NEW.release_id,NEW.contract,NEW.stream,NEW.deadline)
  OR (OLD.state IN ('settled','released') AND NEW.state<>OLD.state)
  THEN RAISE EXCEPTION 'AI request identity is immutable'; END IF;
  RETURN NEW;
@@ -257,8 +262,8 @@ END $$;
 CREATE TRIGGER ai_request_identity BEFORE UPDATE ON ai.request FOR EACH ROW EXECUTE FUNCTION ai.request_identity();
 CREATE FUNCTION ai.attempt_identity() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
- IF (OLD.request_id,OLD.number,OLD.route_id,OLD.credential_id,OLD.quota_group,OLD.contract,OLD.started_at)
- IS DISTINCT FROM (NEW.request_id,NEW.number,NEW.route_id,NEW.credential_id,NEW.quota_group,NEW.contract,NEW.started_at)
+ IF (OLD.request_id,OLD.number,OLD.route_id,OLD.credential_id,OLD.quota_group,OLD.release_id,OLD.contract,OLD.started_at)
+ IS DISTINCT FROM (NEW.request_id,NEW.number,NEW.route_id,NEW.credential_id,NEW.quota_group,NEW.release_id,NEW.contract,NEW.started_at)
  OR (OLD.receipt IS NOT NULL AND (OLD.receipt,OLD.digest) IS DISTINCT FROM (NEW.receipt,NEW.digest))
  THEN RAISE EXCEPTION 'AI attempt evidence is immutable'; END IF;
  RETURN NEW;

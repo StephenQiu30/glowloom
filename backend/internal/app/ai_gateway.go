@@ -52,7 +52,7 @@ func registerAIGateway(api, session *gin.RouterGroup, database *gorm.DB, cfg con
 	if err != nil {
 		return nil, fmt.Errorf("configure unified gateway keyring: %w", err)
 	}
-	gwStore := gwcatalog.NewStore(database, keyring)
+	gwStore := gwcatalog.NewStore(database, keyring).WithPublishedChat(aigateway.PublishedChatReader(database))
 	gwRouter := gwcatalog.NewRouter(rdb)
 	allowPrivate := cfg.GatewayAllowPrivateNetwork || cfg.Env == "local"
 	gwService := gwingress.NewService(gwStore, gwRouter, allowPrivate)
@@ -89,10 +89,19 @@ func registerAIGateway(api, session *gin.RouterGroup, database *gorm.DB, cfg con
 
 	// Retain wallet, billing, credit-grant, and reconciliation admin endpoints without conflicting with unified gateway routes.
 	checker := provider.New(runtime.Keys, nil)
-	gatewayhttp.New(database, aigateway.Authority, runtime.Provider, runtime.Sealer, gatewayhttp.KeyVerification{
+	if runtime.AgentGateway != nil {
+		if provider, ok := runtime.Provider.(*aigateway.AgentGatewayProvider); ok {
+			provider.WithChannelKeys(gwStore)
+		} else {
+			runtime.Provider = aigateway.NewAgentGatewayProvider(runtime.AgentGateway, runtime.Keys, nil).WithChannelKeys(gwStore)
+		}
+	}
+	execution := gatewayhttp.New(database, aigateway.Authority, runtime.Provider, runtime.Sealer, gatewayhttp.KeyVerification{
 		Discover: checker.DiscoverAccountModels,
 		Stored:   checker.DiscoverStoredModels, MACKey: macKey,
-	}).WithHeatmapCache(runtime.HeatmapCache).RegisterWalletAndBilling(session)
+	}).WithHeatmapCache(runtime.HeatmapCache)
+	execution.RegisterText(api)
+	execution.RegisterWalletAndBilling(session)
 
 	return runtime, nil
 }

@@ -220,6 +220,79 @@ export class GatewayDispatchRepository {
     });
   }
 
+  // Only Go can confirm a committed debit or pre-send release.
+  // Never overwrite a reconciliation case, or update timestamps on replay.
+  async acknowledgeSettlement(input: {
+    releasedBeforeSend?: boolean;
+    dispatchId: string;
+    attemptId: string;
+    requestId: string;
+    scopeId: string;
+    modelReleaseId: string;
+    providerRequestId: string;
+  }): Promise<boolean> {
+    const identity = {
+      requestId: input.requestId,
+      scopeId: input.scopeId,
+      freezeId: input.requestId,
+      modelReleaseId: input.modelReleaseId,
+    };
+    const match: Prisma.GatewayDispatchWhereInput = input.releasedBeforeSend
+      ? {
+          ...identity,
+          idempotencyKey: input.requestId,
+          status: 'failed',
+          OR: [
+            {
+              errorCode: 'no_healthy_channel',
+              finalAttemptId: null,
+              attempts: {none: {}},
+            },
+            {
+              errorCode: {
+                in: ['provider_connect_failed', 'provider_auth_failed'],
+              },
+              finalAttemptId: {not: null},
+              attempts: {every: {status: 'failed', providerRequestId: null}},
+            },
+          ],
+        }
+      : {
+          ...identity,
+          id: input.dispatchId,
+          status: 'succeeded',
+          finalAttemptId: input.attemptId,
+          attempts: {
+            some: {
+              id: input.attemptId,
+              status: 'succeeded',
+              providerRequestId: input.providerRequestId,
+            },
+          },
+        };
+    const updated = await this.db.gatewayDispatch.updateMany({
+      where: {...match, settlementStatus: 'pending'},
+      data: {settlementStatus: 'settled', updatedAt: new Date()},
+    });
+    if (updated.count === 1) return true;
+    // Go may have failed before reaching this service at all. There is no
+    // technical record to close in that case. Conflicting records still fail.
+    if (
+      input.releasedBeforeSend &&
+      !(await this.db.gatewayDispatch.findFirst({
+        where: {requestId: input.requestId},
+        select: {id: true},
+      }))
+    )
+      return true;
+    return Boolean(
+      await this.db.gatewayDispatch.findFirst({
+        where: {...match, settlementStatus: 'settled'},
+        select: {id: true},
+      }),
+    );
+  }
+
   async updateSettlementStatus(
     dispatchId: string,
     settlementStatus: GatewaySettlementStatus,

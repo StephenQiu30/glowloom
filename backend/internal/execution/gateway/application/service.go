@@ -14,6 +14,7 @@ import (
 
 // Dispatch is issued only after request, hold, route and attempt commit together.
 type Dispatch struct {
+	OrgID    uuid.UUID
 	PollTask string
 	Call     domain.Call
 	Attempt  uuid.UUID

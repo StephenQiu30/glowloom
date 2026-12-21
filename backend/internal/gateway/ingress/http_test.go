@@ -32,7 +32,7 @@ func TestAdminPresetsAndFetchModelsHTTP(t *testing.T) {
 	fc.OverrideTransport = upstream.Client().Transport
 	svc := &ingress.Service{
 		Discoverer: catalog.NewDiscoverer(fc),
-		Text:       adapter.NewTextAdapter(fc),
+		Embeddings: adapter.NewEmbeddingAdapter(fc),
 		Media:      adapter.NewMediaAdapter(fc),
 		AllowLocal: true,
 	}
@@ -69,11 +69,11 @@ func TestAdminPresetsAndFetchModelsHTTP(t *testing.T) {
 		t.Fatalf("unexpected fetch-models response: %d %s", rec2.Code, rec2.Body.String())
 	}
 
-	// 3. Unversioned inference endpoint (/api/ai/models) is registered and rejects anonymous callers with 401.
+	// 3. Unversioned inference endpoint (/api/ai/embeddings) is registered and rejects anonymous callers with 401.
 	rec3 := httptest.NewRecorder()
-	r.ServeHTTP(rec3, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/ai/models", nil))
+	r.ServeHTTP(rec3, httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/ai/embeddings", nil))
 	if rec3.Code != http.StatusUnauthorized || !strings.Contains(rec3.Body.String(), `"integration_grant_invalid"`) {
-		t.Fatalf("expected 401 integration_grant_invalid on /api/ai/models, got %d %s", rec3.Code, rec3.Body.String())
+		t.Fatalf("expected 401 integration_grant_invalid on /api/ai/embeddings, got %d %s", rec3.Code, rec3.Body.String())
 	}
 
 	// 4. Versioned legacy path (/api/ai/v1/models) must not exist (404).

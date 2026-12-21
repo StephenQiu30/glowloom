@@ -196,10 +196,12 @@ export class RouteSelectorService {
         this.localCooldowns.delete(key);
       }
     }
-    if (!this.redis) return false;
+    if (!this.redis) return Boolean(candidate.requireSharedQuota);
 
     const fullKeys = keys.map(k => `${REDIS_PREFIX}${k}`);
     const values = await this.redis.mget(...fullKeys).catch(() => []);
+    if (candidate.requireSharedQuota && values.length !== fullKeys.length)
+      return true;
     return values.some(v => v !== null);
   }
 
@@ -229,7 +231,8 @@ export class RouteSelectorService {
         );
         return Number(result) === 1;
       } catch {
-        // Fall through to process-local quota enforcement on transient Redis outage.
+        // A local slot cannot represent a shared production quota.
+        if (candidate.requireSharedQuota) return false;
       }
     }
 

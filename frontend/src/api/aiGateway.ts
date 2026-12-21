@@ -407,6 +407,21 @@ export async function getAiGatewayRequest(
   });
 }
 
+/** 启用已核验的文本模型版本 POST /api/ai/admin/text-releases */
+export async function publishAiTextRelease(
+  body: API.TextPublication,
+  options?: RequestOptions,
+) {
+  return request<Record<string, any>>("/api/ai/admin/text-releases", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    data: body,
+    ...(options || {}),
+  });
+}
+
 /** 读取统一模型账单 GET /api/ai/bills */
 export async function listAiBills(options?: RequestOptions) {
   return request<Record<string, any>>("/api/ai/bills", {
@@ -421,6 +436,21 @@ export async function createAiChatCompletion(
   options?: RequestOptions,
 ) {
   return request<Record<string, any>>("/api/ai/chat/completions", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    data: body,
+    ...(options || {}),
+  });
+}
+
+/** 预估文本请求的冻结上限 POST /api/ai/chat/completions/quote */
+export async function quoteAiChatCompletion(
+  body: Record<string, any>,
+  options?: RequestOptions,
+) {
+  return request<API.ChatQuote>("/api/ai/chat/completions/quote", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",

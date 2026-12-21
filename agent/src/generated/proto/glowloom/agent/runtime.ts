@@ -478,7 +478,11 @@ export interface GatewayCandidateChannel {
   supports_streaming: boolean;
   /** Decimal int64; paired with channel_id. Strings preserve precision in JS. */
   purchase_revision: string;
-  upstream_provider?: string | undefined;
+  upstream_provider?:
+    | string
+    | undefined;
+  /** Published text contract. Unknown versions must not dispatch. */
+  text_driver?: string | undefined;
 }
 
 export interface GatewayCandidateChannel_ExtraHeadersEntry {
@@ -708,6 +712,28 @@ export interface DirectCreationResponse {
   status_code: number;
   problem_code: string;
   payload_json: Uint8Array;
+}
+
+/**
+ * Go confirms a durable debit or a release with proof of no send.
+ * This operation only updates the Agent's technical status.
+ */
+export interface AcknowledgeSettlementRequest {
+  dispatch_id: string;
+  attempt_id: string;
+  request_id: string;
+  scope_id: string;
+  model_release_id: string;
+  provider_request_id: string;
+  /**
+   * No successful attempt or provider ID exists. Bind the SDK request,
+   * scope, freeze and release to a failed pre-send dispatch only.
+   */
+  released_before_send: boolean;
+}
+
+export interface AcknowledgeSettlementResponse {
+  acknowledged: boolean;
 }
 
 export const GLOWLOOM_AGENT_PACKAGE_NAME = "glowloom.agent";
@@ -1142,6 +1168,11 @@ export interface AiRuntimeGatewayClient {
   streamText(request: GatewayTextRequest, metadata?: Metadata): Observable<GatewayStreamFrame>;
 
   generateEmbedding(request: GatewayEmbeddingRequest, metadata?: Metadata): Observable<GatewayEmbeddingResponse>;
+
+  acknowledgeSettlement(
+    request: AcknowledgeSettlementRequest,
+    metadata?: Metadata,
+  ): Observable<AcknowledgeSettlementResponse>;
 }
 
 /** AiRuntimeGateway serves model execution capabilities independently of conversation runs. */
@@ -1194,6 +1225,12 @@ export interface AiRuntimeGatewayController {
     metadata?: Metadata,
     call?: ServerUnaryCall<GatewayEmbeddingRequest, GatewayEmbeddingResponse>,
   ): Promise<GatewayEmbeddingResponse> | Observable<GatewayEmbeddingResponse> | GatewayEmbeddingResponse;
+
+  acknowledgeSettlement(
+    request: AcknowledgeSettlementRequest,
+    metadata?: Metadata,
+    call?: ServerUnaryCall<AcknowledgeSettlementRequest, AcknowledgeSettlementResponse>,
+  ): Promise<AcknowledgeSettlementResponse> | Observable<AcknowledgeSettlementResponse> | AcknowledgeSettlementResponse;
 }
 
 export function AiRuntimeGatewayControllerMethods() {
@@ -1205,6 +1242,7 @@ export function AiRuntimeGatewayControllerMethods() {
       "generateText",
       "streamText",
       "generateEmbedding",
+      "acknowledgeSettlement",
     ];
     for (const method of grpcMethods) {
       const descriptor: any = Reflect.getOwnPropertyDescriptor(constructor.prototype, method);

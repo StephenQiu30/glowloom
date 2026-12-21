@@ -13,6 +13,7 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/provider"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
+	gwmodel "github.com/StephenQiu30/glowloom-server/backend/internal/gateway/model"
 	agentpb "github.com/StephenQiu30/glowloom-server/backend/internal/gen/agent"
 )
 
@@ -26,13 +27,44 @@ type AgentGatewayTransport interface {
 
 var _ AgentGatewayTransport = (*runtimeclient.GatewayClient)(nil)
 
+// ChannelKeys opens only the credential bound to the approved channel.
+type ChannelKeys interface {
+	UnsealCredential(gwmodel.Credential) (gwmodel.CredentialSecret, error)
+}
+
+// WithChannelKeys binds the logical-channel keyring separately from older
+// RSA-encrypted credentials. No cross-format key fallback is allowed.
+func (p *AgentGatewayProvider) WithChannelKeys(keys ChannelKeys) *AgentGatewayProvider {
+	p.channelKeys = keys
+	return p
+}
+
+func (p *AgentGatewayProvider) apiKey(d application.Dispatch) (string, error) {
+	if d.Call.Model.Release == nil {
+		if p.keys == nil {
+			return "", application.ErrNotSent
+		}
+		return unsealRouteAPIKey(p.keys, d.Route)
+	}
+	if p.channelKeys == nil {
+		return "", application.ErrNotSent
+	}
+	route := d.Route
+	secret, err := p.channelKeys.UnsealCredential(gwmodel.Credential{ID: route.Credential, ChannelID: route.Supplier, KeyID: route.KeyID, Ciphertext: route.Ciphertext})
+	if err != nil || strings.TrimSpace(secret.APIKey) == "" || strings.ContainsAny(secret.APIKey, "\r\n\x00") {
+		return "", application.ErrNotSent
+	}
+	return secret.APIKey, nil
+}
+
 // AgentGatewayProvider delegates synchronous text protocols (chat, responses, messages)
 // to the standalone Agent AiRuntimeGateway (Vercel AI SDK), with Go handling
 // media settlement, image SDK delegation, async tasks.
 type AgentGatewayProvider struct {
-	gateway AgentGatewayTransport
-	keys    provider.Keys
-	media   application.Provider
+	channelKeys ChannelKeys
+	gateway     AgentGatewayTransport
+	keys        provider.Keys
+	media       application.Provider
 }
 
 // NewAgentGatewayProvider delegates text and vector requests to the Agent gateway.
@@ -65,15 +97,18 @@ func (p *AgentGatewayProvider) Send(ctx context.Context, d application.Dispatch,
 		}
 		return p.media.Send(ctx, d, emit)
 	}
-	if p.gateway == nil || p.keys == nil || d.Route.Protocol != d.Call.Model.Protocol {
+	if p.gateway == nil || d.Route.Protocol != d.Call.Model.Protocol {
 		return domain.Receipt{}, application.ErrNotSent
 	}
 	startedAt := time.Now().UTC()
+	if release := d.Call.Model.Release; release != nil && (!d.Call.Deadline.After(startedAt) || !d.Call.Deadline.Before(release.ValidUntil)) {
+		return domain.Receipt{}, application.ErrNotSent
+	}
 	if !d.Route.Purchase.AvailableAt(startedAt) || !d.Route.Purchase.AvailableAt(d.Call.Deadline) {
 		return domain.Receipt{}, application.ErrNotSent
 	}
 
-	apiKey, err := unsealRouteAPIKey(p.keys, d.Route)
+	apiKey, err := p.apiKey(d)
 	if err != nil {
 		return domain.Receipt{}, application.ErrNotSent
 	}
@@ -97,13 +132,12 @@ func (p *AgentGatewayProvider) sendUnary(ctx context.Context, d application.Disp
 	if err != nil {
 		return domain.Receipt{}, err
 	}
-	usage, err := convertGatewayUsage(resp.GetUsage())
-	if err != nil {
+	if d.Call.Model.Release != nil && len(resp.GetToolCalls()) > 0 {
 		return domain.Receipt{}, domain.ErrUnknown
 	}
-	purchaseMicros, err := priceTextReceipt(d, &usage, startedAt)
+	receipt, err := billedTextReceipt(d, resp, startedAt)
 	if err != nil {
-		return domain.Receipt{}, domain.ErrUnknown
+		return domain.Receipt{}, err
 	}
 	body, err := synthesizeNativeResponseBody(
 		d.Route.Protocol,
@@ -113,17 +147,13 @@ func (p *AgentGatewayProvider) sendUnary(ctx context.Context, d application.Disp
 		resp.GetText(),
 		resp.GetFinishReason(),
 		resp.GetToolCalls(),
-		usage,
+		receipt.Usage,
 	)
 	if err != nil {
 		return domain.Receipt{}, domain.ErrUnknown
 	}
-	return domain.Receipt{
-		Body:           body,
-		Usage:          usage,
-		UpstreamID:     resp.GetProviderRequestId(),
-		PurchaseMicros: purchaseMicros,
-	}, nil
+	receipt.Body = body
+	return receipt, nil
 }
 
 func (p *AgentGatewayProvider) sendStreaming(ctx context.Context, d application.Dispatch, req *agentpb.GatewayTextRequest, emit func(json.RawMessage) error, startedAt time.Time) (domain.Receipt, error) {
@@ -132,7 +162,6 @@ func (p *AgentGatewayProvider) sendStreaming(ctx context.Context, d application.
 		toolCalls   []*agentpb.GatewayToolCall
 		events      []json.RawMessage
 		finishFrame *agentpb.GatewayStreamFrame
-		upstreamID  string
 	)
 	streamID := "gw-" + d.Call.ID.String()
 
@@ -149,6 +178,9 @@ func (p *AgentGatewayProvider) sendStreaming(ctx context.Context, d application.
 	}
 
 	err := p.gateway.StreamText(ctx, req, func(frame *agentpb.GatewayStreamFrame) error {
+		if finishFrame != nil {
+			return domain.ErrUnknown
+		}
 		switch frame.GetFrameType() {
 		case "text_delta":
 			delta := frame.GetTextDelta()
@@ -161,14 +193,14 @@ func (p *AgentGatewayProvider) sendStreaming(ctx context.Context, d application.
 				return emitEvent(ev)
 			}
 		case "tool_call":
+			if d.Call.Model.Release != nil {
+				return domain.ErrUnknown
+			}
 			if tc := frame.GetToolCall(); tc != nil {
 				toolCalls = append(toolCalls, tc)
 			}
 		case "finish":
 			finishFrame = frame
-			if id := strings.TrimSpace(frame.GetProviderRequestId()); id != "" {
-				upstreamID = id
-			}
 		}
 		return nil
 	})
@@ -178,39 +210,30 @@ func (p *AgentGatewayProvider) sendStreaming(ctx context.Context, d application.
 	if finishFrame == nil {
 		return domain.Receipt{}, domain.ErrUnknown
 	}
-	usage, err := convertGatewayUsage(finishFrame.GetUsage())
+	receipt, err := billedTextReceipt(d, finishFrame, startedAt)
 	if err != nil {
-		return domain.Receipt{}, domain.ErrUnknown
-	}
-	purchaseMicros, err := priceTextReceipt(d, &usage, startedAt)
-	if err != nil {
-		return domain.Receipt{}, domain.ErrUnknown
+		return domain.Receipt{}, err
 	}
 	body, err := synthesizeNativeResponseBody(
 		d.Route.Protocol,
 		d.Route.UpstreamModel,
 		d.Call.ID,
-		upstreamID,
+		receipt.UpstreamID,
 		textBuilder.String(),
 		finishFrame.GetFinishReason(),
 		toolCalls,
-		usage,
+		receipt.Usage,
 	)
 	if err != nil {
 		return domain.Receipt{}, domain.ErrUnknown
 	}
-	for _, terminal := range buildStreamTerminalEvents(d.Route.Protocol, streamID, d.Route.UpstreamModel, finishFrame.GetFinishReason(), body, usage) {
+	for _, terminal := range buildStreamTerminalEvents(d.Route.Protocol, streamID, d.Route.UpstreamModel, finishFrame.GetFinishReason(), body, receipt.Usage) {
 		if err := emitEvent(terminal); err != nil {
 			return domain.Receipt{}, domain.ErrUnknown
 		}
 	}
-	return domain.Receipt{
-		Body:           body,
-		Events:         events,
-		Usage:          usage,
-		UpstreamID:     upstreamID,
-		PurchaseMicros: purchaseMicros,
-	}, nil
+	receipt.Body, receipt.Events = body, events
+	return receipt, nil
 }
 
 func buildGatewayTextRequest(d application.Dispatch, apiKey string, now time.Time) (*agentpb.GatewayTextRequest, error) {
@@ -252,18 +275,20 @@ func buildGatewayTextRequest(d application.Dispatch, apiKey string, now time.Tim
 
 	timeoutMS := int64(180_000)
 	if !d.Call.Deadline.IsZero() {
-		if rem := time.Until(d.Call.Deadline).Milliseconds(); rem > 1_000 && rem < timeoutMS {
+		if rem := d.Call.Deadline.Sub(now).Milliseconds(); rem <= 1_000 {
+			return nil, application.ErrNotSent
+		} else if rem < timeoutMS {
 			timeoutMS = rem
 		}
 	}
-	_ = now
 
 	projectID := ""
 	if d.Call.Project != uuid.Nil {
 		projectID = d.Call.Project.String()
 	}
 	runID := ""
-	if d.Call.Run != uuid.Nil {
+	// SDK Run is an integration budget ID, never an Agent service run.
+	if d.Call.Run != uuid.Nil && d.Call.Origin != "sdk" {
 		runID = d.Call.Run.String()
 	}
 	attemptKey := d.Call.Key
@@ -292,6 +317,15 @@ func buildGatewayTextRequest(d application.Dispatch, apiKey string, now time.Tim
 		ModelReleaseId:  d.Call.Model.ID.String(),
 		FreezeId:        d.Call.ID.String(),
 		Candidates:      []*agentpb.GatewayCandidateChannel{candidate},
+	}
+	if d.OrgID != uuid.Nil {
+		req.Identity.OrgId = d.OrgID.String()
+	}
+	if release := d.Call.Model.Release; release != nil {
+		req.RequestId = d.Call.ID.String()
+		req.IdempotencyKey = d.Call.ID.String()
+		req.ModelReleaseId = release.ID.String()
+		candidate.TextDriver = &release.Driver
 	}
 	if err := applyGatewayOptions(req, fields); err != nil {
 		return nil, err
@@ -635,6 +669,57 @@ func extractGatewayTools(protocol string, raw json.RawMessage) ([]*agentpb.Gatew
 		})
 	}
 	return out, nil
+}
+
+// Both unary and terminal stream results carry the same metering contract.
+type textResult interface {
+	GetDispatchId() string
+	GetAttemptId() string
+	GetRawUsageJson() []byte
+	GetUsage() *agentpb.GatewayNormalizedUsage
+	GetProviderRequestId() string
+	GetFinishReason() string
+}
+
+func billedTextReceipt(d application.Dispatch, result textResult, started time.Time) (domain.Receipt, error) {
+	u := result.GetUsage()
+	usage, err := convertGatewayUsage(u)
+	if err != nil {
+		return domain.Receipt{}, domain.ErrUnknown
+	}
+	receipt := domain.Receipt{Usage: usage, UpstreamID: strings.TrimSpace(result.GetProviderRequestId())}
+	if release := d.Call.Model.Release; release != nil {
+		// Only the upstream alias and the exact reviewed snapshot are equivalent.
+		// Match all nullable supplier fields against the normalized RPC. A
+		// missing cached-input counter cannot be decoded as a billable zero.
+		var evidence struct {
+			Model  string `json:"model"`
+			Tier   string `json:"service_tier"`
+			Input  *int64 `json:"prompt_tokens"`
+			Cached *int64 `json:"cached_tokens"`
+			Output *int64 `json:"completion_tokens"`
+			Total  *int64 `json:"total_tokens"`
+		}
+		dispatch, de := uuid.Parse(result.GetDispatchId())
+		attempt, ae := uuid.Parse(result.GetAttemptId())
+		if de != nil || ae != nil || dispatch == uuid.Nil || attempt == uuid.Nil || receipt.UpstreamID == "" ||
+			(result.GetFinishReason() != "stop" && result.GetFinishReason() != "length") ||
+			json.Unmarshal(result.GetRawUsageJson(), &evidence) != nil || evidence.Tier != "default" ||
+			(evidence.Model != d.Route.UpstreamModel && evidence.Model != release.ResponseModel) ||
+			evidence.Input == nil || evidence.Cached == nil || evidence.Output == nil || evidence.Total == nil ||
+			*evidence.Input != usage.Input || *evidence.Cached != usage.CacheRead || *evidence.Output != usage.Output ||
+			*evidence.Total != u.GetTotalTokens() || *evidence.Total != usage.Input+usage.Output {
+			return domain.Receipt{}, domain.ErrUnknown
+		}
+		receipt.SupplierModel = evidence.Model
+		receipt.AgentDispatchID = dispatch.String()
+		receipt.AgentAttemptID = attempt.String()
+	}
+	receipt.PurchaseMicros, err = priceTextReceipt(d, &receipt.Usage, started)
+	if err != nil {
+		return domain.Receipt{}, domain.ErrUnknown
+	}
+	return receipt, nil
 }
 
 func convertGatewayUsage(u *agentpb.GatewayNormalizedUsage) (domain.Usage, error) {

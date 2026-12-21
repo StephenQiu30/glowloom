@@ -1569,13 +1569,14 @@ var AgentBusiness_ServiceDesc = grpc.ServiceDesc{
 }
 
 const (
-	AiRuntimeGateway_SelectChannel_FullMethodName       = "/glowloom.agent.AiRuntimeGateway/SelectChannel"
-	AiRuntimeGateway_GenerateMedia_FullMethodName       = "/glowloom.agent.AiRuntimeGateway/GenerateMedia"
-	AiRuntimeGateway_UploadMedia_FullMethodName         = "/glowloom.agent.AiRuntimeGateway/UploadMedia"
-	AiRuntimeGateway_EstimateVideoTokens_FullMethodName = "/glowloom.agent.AiRuntimeGateway/EstimateVideoTokens"
-	AiRuntimeGateway_GenerateText_FullMethodName        = "/glowloom.agent.AiRuntimeGateway/GenerateText"
-	AiRuntimeGateway_StreamText_FullMethodName          = "/glowloom.agent.AiRuntimeGateway/StreamText"
-	AiRuntimeGateway_GenerateEmbedding_FullMethodName   = "/glowloom.agent.AiRuntimeGateway/GenerateEmbedding"
+	AiRuntimeGateway_SelectChannel_FullMethodName         = "/glowloom.agent.AiRuntimeGateway/SelectChannel"
+	AiRuntimeGateway_GenerateMedia_FullMethodName         = "/glowloom.agent.AiRuntimeGateway/GenerateMedia"
+	AiRuntimeGateway_UploadMedia_FullMethodName           = "/glowloom.agent.AiRuntimeGateway/UploadMedia"
+	AiRuntimeGateway_EstimateVideoTokens_FullMethodName   = "/glowloom.agent.AiRuntimeGateway/EstimateVideoTokens"
+	AiRuntimeGateway_GenerateText_FullMethodName          = "/glowloom.agent.AiRuntimeGateway/GenerateText"
+	AiRuntimeGateway_StreamText_FullMethodName            = "/glowloom.agent.AiRuntimeGateway/StreamText"
+	AiRuntimeGateway_GenerateEmbedding_FullMethodName     = "/glowloom.agent.AiRuntimeGateway/GenerateEmbedding"
+	AiRuntimeGateway_AcknowledgeSettlement_FullMethodName = "/glowloom.agent.AiRuntimeGateway/AcknowledgeSettlement"
 )
 
 // AiRuntimeGatewayClient is the client API for AiRuntimeGateway service.
@@ -1594,6 +1595,7 @@ type AiRuntimeGatewayClient interface {
 	GenerateText(ctx context.Context, in *GatewayTextRequest, opts ...grpc.CallOption) (*GatewayTextResponse, error)
 	StreamText(ctx context.Context, in *GatewayTextRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[GatewayStreamFrame], error)
 	GenerateEmbedding(ctx context.Context, in *GatewayEmbeddingRequest, opts ...grpc.CallOption) (*GatewayEmbeddingResponse, error)
+	AcknowledgeSettlement(ctx context.Context, in *AcknowledgeSettlementRequest, opts ...grpc.CallOption) (*AcknowledgeSettlementResponse, error)
 }
 
 type aiRuntimeGatewayClient struct {
@@ -1695,6 +1697,16 @@ func (c *aiRuntimeGatewayClient) GenerateEmbedding(ctx context.Context, in *Gate
 	return out, nil
 }
 
+func (c *aiRuntimeGatewayClient) AcknowledgeSettlement(ctx context.Context, in *AcknowledgeSettlementRequest, opts ...grpc.CallOption) (*AcknowledgeSettlementResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(AcknowledgeSettlementResponse)
+	err := c.cc.Invoke(ctx, AiRuntimeGateway_AcknowledgeSettlement_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // AiRuntimeGatewayServer is the server API for AiRuntimeGateway service.
 // All implementations must embed UnimplementedAiRuntimeGatewayServer
 // for forward compatibility.
@@ -1711,6 +1723,7 @@ type AiRuntimeGatewayServer interface {
 	GenerateText(context.Context, *GatewayTextRequest) (*GatewayTextResponse, error)
 	StreamText(*GatewayTextRequest, grpc.ServerStreamingServer[GatewayStreamFrame]) error
 	GenerateEmbedding(context.Context, *GatewayEmbeddingRequest) (*GatewayEmbeddingResponse, error)
+	AcknowledgeSettlement(context.Context, *AcknowledgeSettlementRequest) (*AcknowledgeSettlementResponse, error)
 	mustEmbedUnimplementedAiRuntimeGatewayServer()
 }
 
@@ -1741,6 +1754,9 @@ func (UnimplementedAiRuntimeGatewayServer) StreamText(*GatewayTextRequest, grpc.
 }
 func (UnimplementedAiRuntimeGatewayServer) GenerateEmbedding(context.Context, *GatewayEmbeddingRequest) (*GatewayEmbeddingResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method GenerateEmbedding not implemented")
+}
+func (UnimplementedAiRuntimeGatewayServer) AcknowledgeSettlement(context.Context, *AcknowledgeSettlementRequest) (*AcknowledgeSettlementResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method AcknowledgeSettlement not implemented")
 }
 func (UnimplementedAiRuntimeGatewayServer) mustEmbedUnimplementedAiRuntimeGatewayServer() {}
 func (UnimplementedAiRuntimeGatewayServer) testEmbeddedByValue()                          {}
@@ -1864,6 +1880,24 @@ func _AiRuntimeGateway_GenerateEmbedding_Handler(srv interface{}, ctx context.Co
 	return interceptor(ctx, in, info, handler)
 }
 
+func _AiRuntimeGateway_AcknowledgeSettlement_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(AcknowledgeSettlementRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AiRuntimeGatewayServer).AcknowledgeSettlement(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AiRuntimeGateway_AcknowledgeSettlement_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AiRuntimeGatewayServer).AcknowledgeSettlement(ctx, req.(*AcknowledgeSettlementRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // AiRuntimeGateway_ServiceDesc is the grpc.ServiceDesc for AiRuntimeGateway service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -1886,6 +1920,10 @@ var AiRuntimeGateway_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "GenerateEmbedding",
 			Handler:    _AiRuntimeGateway_GenerateEmbedding_Handler,
+		},
+		{
+			MethodName: "AcknowledgeSettlement",
+			Handler:    _AiRuntimeGateway_AcknowledgeSettlement_Handler,
 		},
 	},
 	Streams: []grpc.StreamDesc{

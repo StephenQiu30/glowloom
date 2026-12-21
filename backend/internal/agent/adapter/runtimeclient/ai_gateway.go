@@ -78,6 +78,22 @@ func (c *GatewayClient) client() (agentpb.AiRuntimeGatewayClient, error) {
 	return agentpb.NewAiRuntimeGatewayClient(c.conn), nil
 }
 
+// AcknowledgeSettlement confirms a committed debit. It cannot generate or charge.
+func (c *GatewayClient) AcknowledgeSettlement(ctx context.Context, req *agentpb.AcknowledgeSettlementRequest) error {
+	rpcClient, err := c.client()
+	if err != nil {
+		return err
+	}
+	resp, err := rpcClient.AcknowledgeSettlement(c.transport.outgoingContext(ctx), req)
+	if err != nil {
+		return err
+	}
+	if !resp.GetAcknowledged() {
+		return domain.ErrConflict
+	}
+	return nil
+}
+
 // GenerateText invokes AiRuntimeGateway.GenerateText over gRPC.
 func (c *GatewayClient) GenerateText(ctx context.Context, req *agentpb.GatewayTextRequest) (*agentpb.GatewayTextResponse, error) {
 	rpcClient, err := c.client()

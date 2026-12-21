@@ -8,8 +8,8 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
 )
 
-func validateOptions(protocol string, f map[string]json.RawMessage, names map[string]bool) error {
-	for key, bounds := range map[string][2]float64{"temperature": {0, 2}, "top_p": {0, 1}, "frequency_penalty": {-2, 2}, "presence_penalty": {-2, 2}} {
+func validateOptions(protocol string, f map[string]json.RawMessage, names map[string]bool, limits domain.ChatLimits) error {
+	for key, bounds := range map[string][2]float64{"temperature": {limits.TemperatureMin, limits.TemperatureMax}, "top_p": {limits.TopPMin, limits.TopPMax}, "frequency_penalty": {-2, 2}, "presence_penalty": {-2, 2}} {
 		if v, ok := f[key]; ok {
 			var n float64
 			if json.Unmarshal(v, &n) != nil || math.IsNaN(n) || n < bounds[0] || n > bounds[1] {
@@ -47,7 +47,7 @@ func validateOptions(protocol string, f map[string]json.RawMessage, names map[st
 			} else if json.Unmarshal(v, &list) != nil {
 				return domain.ErrInvalid
 			}
-			if len(list) > 4 {
+			if len(list) > limits.MaxStopSequences {
 				return domain.ErrInvalid
 			}
 			for _, s := range list {

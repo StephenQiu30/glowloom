@@ -46,7 +46,6 @@ func BuiltinPresets() []model.ProviderPreset {
 			SupportsLiveFetch:    true,
 			SupportsManualModels: true,
 			CuratedModels: []model.CatalogModel{
-				{ID: "gpt-4o", LogicalCode: "openai/gpt-4o", DisplayName: "GPT-4o", Capability: model.CapabilityChat, Protocol: model.ProtocolOpenAIChat, ContextWindow: 128000, MaxOutputTokens: 16384, InputModalities: []string{"text", "image"}, SupportsTools: true, SupportsStreaming: true, Source: "curated"},
 				{ID: "gpt-4o-mini", LogicalCode: "openai/gpt-4o-mini", DisplayName: "GPT-4o mini", Capability: model.CapabilityChat, Protocol: model.ProtocolOpenAIChat, ContextWindow: 128000, MaxOutputTokens: 16384, InputModalities: []string{"text", "image"}, SupportsTools: true, SupportsStreaming: true, Source: "curated"},
 				{ID: "gpt-image-1", LogicalCode: "openai/gpt-image-1", DisplayName: "GPT Image 1", Capability: model.CapabilityImage, Protocol: model.ProtocolOpenAIImage, Source: "curated"},
 				{ID: "text-embedding-3-large", LogicalCode: "openai/text-embedding-3-large", DisplayName: "Text Embedding 3 Large", Capability: model.CapabilityEmbedding, Protocol: model.ProtocolOpenAIEmbedding, Source: "curated"},

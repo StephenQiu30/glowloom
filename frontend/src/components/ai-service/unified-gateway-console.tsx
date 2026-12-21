@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import useSWR from "swr";
 import {
   KeyRound,
@@ -139,6 +139,7 @@ export function UnifiedGatewayConsole({
   const [deletingChannel, setDeletingChannel] = useState<
     API.Channel | undefined
   >(undefined);
+  const modelTrigger = useRef<HTMLButtonElement>(null);
   const [editingModel, setEditingModel] = useState<
     API.LogicalModel | undefined
   >(undefined);
@@ -553,7 +554,8 @@ export function UnifiedGatewayConsole({
                                   variant={idx === 0 ? "default" : "secondary"}
                                   className="text-[11px]"
                                 >
-                                  {rt.channel_name || "渠道"} · P{rt.priority}
+                                  {rt.channel_name || "渠道"}
+                                  {!m.published_chat && ` · P${rt.priority}`}
                                 </Badge>
                               ))
                             )}
@@ -561,10 +563,14 @@ export function UnifiedGatewayConsole({
                         </TableCell>
                         <TableCell>
                           <span className="text-xs text-muted-foreground">
-                            {m.pricing_mode
-                              ? (pricingModeLabels[m.pricing_mode] ??
-                                m.pricing_mode)
-                              : "—"}
+                            {m.capability === "chat"
+                              ? m.published_chat
+                                ? "已发布单价"
+                                : "—"
+                              : m.pricing_mode
+                                ? (pricingModeLabels[m.pricing_mode] ??
+                                  m.pricing_mode)
+                                : "—"}
                           </span>
                         </TableCell>
                         <TableCell>
@@ -589,7 +595,10 @@ export function UnifiedGatewayConsole({
                             type="button"
                             variant="outline"
                             size="sm"
-                            onClick={() => setEditingModel(m)}
+                            onClick={(event) => {
+                              modelTrigger.current = event.currentTarget;
+                              setEditingModel(m);
+                            }}
                           >
                             路由与定价
                           </Button>
@@ -765,6 +774,12 @@ export function UnifiedGatewayConsole({
 
       <ModelRoutesSheet
         key={editingModel?.id}
+        onCloseAutoFocus={(event) => {
+          if (modelTrigger.current?.isConnected) {
+            event.preventDefault();
+            modelTrigger.current.focus();
+          }
+        }}
         model={editingModel}
         open={Boolean(editingModel)}
         onOpenChange={(v) => {

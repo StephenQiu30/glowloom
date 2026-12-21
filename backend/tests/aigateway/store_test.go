@@ -30,7 +30,7 @@ func database(t *testing.T) *gorm.DB {
 	t.Cleanup(func() { require.NoError(t, conn.Close()) })
 	return conn.DB
 }
-func fixture(t *testing.T, initial ...int64) (*gorm.DB, *pg.Store, domain.Model, identity.Principal) {
+func accountFixture(t *testing.T) (*gorm.DB, pg.Authority, identity.Principal) {
 	t.Helper()
 	db := database(t)
 	actor := identity.Principal{SessionID: uuid.New(), CredentialEpoch: 1, PlatformEpoch: 1, ID: uuid.New(), ScopeID: uuid.New(), OrgID: uuid.New(), PlatformRole: "platform_admin"}
@@ -49,6 +49,12 @@ func fixture(t *testing.T, initial ...int64) (*gorm.DB, *pg.Store, domain.Model,
 		}
 		return nil
 	}
+	return db, auth, actor
+}
+
+func fixture(t *testing.T, initial ...int64) (*gorm.DB, *pg.Store, domain.Model, identity.Principal) {
+	t.Helper()
+	db, auth, actor := accountFixture(t)
 	store := pg.New(db, actor, auth)
 	price := domain.Price{Input: 1000000, CacheRead: 100000, CacheWrite: 2000000, Output: 2000000, Currency: "CNY", FX: "1", Multiplier: "1", Discount: "1"}
 	model := domain.Model{ID: uuid.New(), Name: "model-" + uuid.NewString(), Protocol: "chat", Price: price, MaxInput: 8192, MaxOutput: 1000, PurchaseCap: 100000, Tools: true, Stream: true}

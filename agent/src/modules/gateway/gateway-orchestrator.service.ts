@@ -35,9 +35,47 @@ import {
 } from './gateway.types.js';
 import {ProviderFactoryService} from './provider-factory.service.js';
 import {RouteSelectorService} from './route-selector.service.js';
-import {UsageNormalizerService} from './usage-normalizer.service.js';
+import {
+  OpenAIChatReceipt,
+  UsageNormalizerService,
+} from './usage-normalizer.service.js';
 
 const MAX_SAFE_FALLBACK_ATTEMPTS = 2;
+// OpenAI Chat maps generic maxOutputTokens to the deprecated max_tokens.
+// A published driver sends only its reviewed max_completion_tokens instead.
+function textGenerationOptions(
+  receipt: OpenAIChatReceipt | undefined,
+  maxOutputTokens: number | undefined,
+  options: ReturnType<ReasoningPolicyService['resolve']>['providerOptions'],
+) {
+  if (receipt) {
+    if (!maxOutputTokens)
+      throw new AgentError(
+        'provider_pre_send_failed',
+        'Missing completion limit',
+        503,
+      );
+    return {
+      providerOptions: {
+        openai: {
+          serviceTier: 'default',
+          store: false,
+          maxCompletionTokens: maxOutputTokens,
+        },
+      },
+    };
+  }
+  return {
+    ...(maxOutputTokens !== undefined ? {maxOutputTokens} : {}),
+    ...(Object.keys(options).length > 0
+      ? {
+          providerOptions: options as NonNullable<
+            Parameters<typeof generateText>[0]['providerOptions']
+          >,
+        }
+      : {}),
+  };
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -338,35 +376,38 @@ export class GatewayOrchestratorService {
         dispatchedToNetwork = true;
 
         const maxOutputTokens = plan.maxOutputTokens ?? input.maxOutputTokens;
+        const receipt = candidate.textDriver
+          ? new OpenAIChatReceipt()
+          : undefined;
         const result = await generateText({
           model,
           ...(input.systemPrompt ? {system: input.systemPrompt} : {}),
           messages: input.messages,
           ...(sdkTools ? {tools: sdkTools} : {}),
           ...input.sampling,
-          ...(maxOutputTokens !== undefined ? {maxOutputTokens} : {}),
+          ...textGenerationOptions(
+            receipt,
+            maxOutputTokens,
+            reasoning.providerOptions,
+          ),
           ...(input.temperature !== undefined
             ? {temperature: input.temperature}
             : {}),
-          ...(Object.keys(reasoning.providerOptions).length > 0
-            ? {
-                providerOptions: reasoning.providerOptions as NonNullable<
-                  Parameters<typeof generateText>[0]['providerOptions']
-                >,
-              }
-            : {}),
+          ...(receipt ? {include: {responseBody: true}} : {}),
           maxRetries: 0,
           abortSignal: input.signal
             ? AbortSignal.any([input.signal, deadlineSignal])
             : deadlineSignal,
         });
 
-        const {normalized, rawRecord} =
-          this.usageNormalizer.normalizeLanguageUsage(
-            result.totalUsage ?? result.usage,
-            result.providerMetadata,
-          );
         const providerRequestId = result.response?.id;
+        receipt?.observe(result.response?.body);
+        const {normalized, rawRecord} = receipt
+          ? receipt.read(providerRequestId, this.usageNormalizer)
+          : this.usageNormalizer.normalizeLanguageUsage(
+              result.totalUsage ?? result.usage,
+              result.providerMetadata,
+            );
         const settlementStatus = await this.settleAndFinalize({
           identity: input.identity,
           dispatchId: dispatch.id,
@@ -584,23 +625,24 @@ export class GatewayOrchestratorService {
       await this.markDispatched(attemptId);
 
       const maxOutputTokens = plan.maxOutputTokens ?? input.maxOutputTokens;
+      const receipt = candidate.textDriver
+        ? new OpenAIChatReceipt()
+        : undefined;
       const stream = streamText({
         model,
         ...(input.systemPrompt ? {system: input.systemPrompt} : {}),
         messages: input.messages,
         ...(sdkTools ? {tools: sdkTools} : {}),
         ...input.sampling,
-        ...(maxOutputTokens !== undefined ? {maxOutputTokens} : {}),
+        ...textGenerationOptions(
+          receipt,
+          maxOutputTokens,
+          reasoning.providerOptions,
+        ),
         ...(input.temperature !== undefined
           ? {temperature: input.temperature}
           : {}),
-        ...(Object.keys(reasoning.providerOptions).length > 0
-          ? {
-              providerOptions: reasoning.providerOptions as NonNullable<
-                Parameters<typeof streamText>[0]['providerOptions']
-              >,
-            }
-          : {}),
+        ...(receipt ? {include: {rawChunks: true}} : {}),
         maxRetries: 0,
         abortSignal: input.signal
           ? AbortSignal.any([input.signal, AbortSignal.timeout(deadlineMs)])
@@ -609,7 +651,9 @@ export class GatewayOrchestratorService {
 
       let invalidCall = false;
       for await (const part of stream.fullStream) {
-        if (part.type === 'text-delta') {
+        if (part.type === 'raw') {
+          receipt?.observe(part.rawValue);
+        } else if (part.type === 'text-delta') {
           emittedAnyChunk = true;
           yield {
             dispatchId: dispatch.id,
@@ -658,8 +702,12 @@ export class GatewayOrchestratorService {
           stream.finishReason,
           stream.providerMetadata,
         ]);
-      const {normalized, rawRecord} =
-        this.usageNormalizer.normalizeLanguageUsage(usageRaw, providerMetadata);
+      const {normalized, rawRecord} = receipt
+        ? receipt.read(responseMeta?.id, this.usageNormalizer)
+        : this.usageNormalizer.normalizeLanguageUsage(
+            usageRaw,
+            providerMetadata,
+          );
       const native = responseMeta?.messages?.findLast(
         m => m.role === 'assistant',
       );
@@ -983,6 +1031,13 @@ export class GatewayOrchestratorService {
     preResolvedPlan?: GatewayDispatchPlan;
   }): Promise<GatewayDispatchPlan> {
     let plan = input.preResolvedPlan;
+    if (!this.repository && plan?.candidates.some(c => c.textDriver)) {
+      throw new AgentError(
+        'provider_pre_send_failed',
+        'Durable dispatch repository unavailable',
+        503,
+      );
+    }
     if (!plan && this.businessBridge) {
       try {
         plan = await this.businessBridge.resolveDispatchPlan({

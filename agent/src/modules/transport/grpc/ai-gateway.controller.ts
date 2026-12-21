@@ -5,6 +5,8 @@ import {
   UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
+import {z} from 'zod';
+import {GatewayDispatchRepository} from '../../gateway/gateway-dispatch.repository.js';
 import {RpcException} from '@nestjs/microservices';
 import * as grpc from '@grpc/grpc-js';
 import type {ModelMessage} from 'ai';
@@ -22,6 +24,8 @@ import {TraceContextInterceptor} from '../../../common/interceptors/trace-contex
 import {
   AiRuntimeGatewayControllerMethods,
   type AiRuntimeGatewayController,
+  type AcknowledgeSettlementRequest,
+  type AcknowledgeSettlementResponse,
   type EstimateVideoTokensRequest,
   type EstimateVideoTokensResponse,
   type GatewayCandidateChannel as ProtoCandidateChannel,
@@ -119,6 +123,24 @@ function normalizeEffort(raw: string): ReasoningEffort {
 function fromProtoCandidates(
   items: ProtoCandidateChannel[] | undefined,
 ): GatewayCandidateChannel[] {
+  for (const item of items ?? []) {
+    if (
+      item.text_driver &&
+      (item.text_driver !== 'openai_chat_text_v1' ||
+        item.protocol !== 'openai-chat' ||
+        item.base_url !== 'https://api.openai.com/v1' ||
+        !item.quota_group_id ||
+        item.max_concurrency <= 0 ||
+        item.rpm_limit <= 0 ||
+        item.allow_private_network ||
+        Object.keys(item.extra_headers ?? {}).length > 0)
+    ) {
+      throw new RpcException({
+        code: grpc.status.UNAVAILABLE,
+        message: 'provider_pre_send_failed',
+      });
+    }
+  }
   return (items ?? []).map(item => ({
     channelId: item.channel_id,
     providerId: item.provider_id,
@@ -133,6 +155,9 @@ function fromProtoCandidates(
       : {}),
     priority: item.priority ?? 0,
     quotaGroupId: item.quota_group_id,
+    ...(item.text_driver === 'openai_chat_text_v1'
+      ? {textDriver: item.text_driver, requireSharedQuota: true}
+      : {}),
     maxConcurrency: item.max_concurrency ?? 0,
     rpmLimit: item.rpm_limit ?? 0,
     ...(item.extra_headers ? {extraHeaders: item.extra_headers} : {}),
@@ -177,7 +202,49 @@ export class AiGatewayController implements AiRuntimeGatewayController {
     @Optional() private readonly orchestrator?: GatewayOrchestratorService,
     @Optional() private readonly http?: HttpClientService,
     @Optional() private readonly selector?: RouteSelectorService,
+    @Optional() private readonly dispatches?: GatewayDispatchRepository,
   ) {}
+
+  async acknowledgeSettlement(
+    request: AcknowledgeSettlementRequest,
+  ): Promise<AcknowledgeSettlementResponse> {
+    if (!this.dispatches)
+      throw new RpcException({
+        code: grpc.status.UNAVAILABLE,
+        message: 'GATEWAY_REPOSITORY_UNAVAILABLE',
+      });
+    const ids = [
+      request.request_id,
+      request.scope_id,
+      request.model_release_id,
+    ];
+    if (!request.released_before_send)
+      ids.push(request.dispatch_id, request.attempt_id);
+    const invalidReceipt = request.released_before_send
+      ? Boolean(
+          request.dispatch_id ||
+          request.attempt_id ||
+          request.provider_request_id,
+        )
+      : !request.provider_request_id?.trim();
+    if (!ids.every(id => z.uuid().safeParse(id).success) || invalidReceipt) {
+      throw new RpcException({
+        code: grpc.status.INVALID_ARGUMENT,
+        message: 'INVALID_SETTLEMENT_ACKNOWLEDGEMENT',
+      });
+    }
+    return {
+      acknowledged: await this.dispatches.acknowledgeSettlement({
+        releasedBeforeSend: request.released_before_send,
+        dispatchId: request.dispatch_id,
+        attemptId: request.attempt_id,
+        requestId: request.request_id,
+        scopeId: request.scope_id,
+        modelReleaseId: request.model_release_id,
+        providerRequestId: request.provider_request_id,
+      }),
+    };
+  }
 
   async selectChannel(
     request: GatewaySelectionRequest,

@@ -476,6 +476,7 @@ service AiRuntimeGateway {
   rpc GenerateText(GatewayTextRequest) returns (GatewayTextResponse);
   rpc StreamText(GatewayTextRequest) returns (stream GatewayStreamFrame);
   rpc GenerateEmbedding(GatewayEmbeddingRequest) returns (GatewayEmbeddingResponse);
+  rpc AcknowledgeSettlement(AcknowledgeSettlementRequest) returns (AcknowledgeSettlementResponse);
 }
 
 // Go supplies the normalized geometry and bounds from the published model version.
@@ -521,6 +522,8 @@ message GatewayCandidateChannel {
   // Decimal int64; paired with channel_id. Strings preserve precision in JS.
   string purchase_revision = 16;
   optional string upstream_provider = 17;
+  // Published text contract. Unknown versions must not dispatch.
+  optional string text_driver = 18;
 }
 
 message ResolveDispatchPlanRequest {
@@ -757,4 +760,22 @@ message DirectCreationResponse {
   int32 status_code = 1;
   string problem_code = 2;
   bytes payload_json = 3;
+}
+
+// Go confirms a durable debit or a release with proof of no send.
+// This operation only updates the Agent's technical status.
+message AcknowledgeSettlementRequest {
+  string dispatch_id = 1;
+  string attempt_id = 2;
+  string request_id = 3;
+  string scope_id = 4;
+  string model_release_id = 5;
+  string provider_request_id = 6;
+  // No successful attempt or provider ID exists. Bind the SDK request,
+  // scope, freeze and release to a failed pre-send dispatch only.
+  bool released_before_send = 7;
+}
+
+message AcknowledgeSettlementResponse {
+  bool acknowledged = 1;
 }

@@ -21,7 +21,10 @@ import type {
 } from '../src/modules/gateway/gateway.types.js';
 import {ProviderFactoryService} from '../src/modules/gateway/provider-factory.service.js';
 import {RouteSelectorService} from '../src/modules/gateway/route-selector.service.js';
-import {UsageNormalizerService} from '../src/modules/gateway/usage-normalizer.service.js';
+import {
+  OpenAIChatReceipt,
+  UsageNormalizerService,
+} from '../src/modules/gateway/usage-normalizer.service.js';
 import {ReasoningPolicyService} from '../src/modules/reasoning/reasoning-policy.service.js';
 import {gatewayStream, piModel} from '../src/modules/pi/pi-stream.adapter.js';
 
@@ -137,7 +140,74 @@ describe('AI Runtime Gateway (Design 54)', () => {
     });
   });
 
+  it('acknowledges only the matching final attempt after Go has committed the settlement', async () => {
+    const input = {
+      requestId: randomUUID(),
+      scopeId: randomUUID(),
+      modelReleaseId: randomUUID(),
+      dispatchId: randomUUID(),
+      attemptId: randomUUID(),
+      providerRequestId: 'response-test',
+    };
+    const match = {
+      id: input.dispatchId,
+      finalAttemptId: input.attemptId,
+      scopeId: input.scopeId,
+      requestId: input.requestId,
+      freezeId: input.requestId,
+      status: 'succeeded',
+      modelReleaseId: input.modelReleaseId,
+      attempts: {
+        some: {
+          id: input.attemptId,
+          providerRequestId: input.providerRequestId,
+          status: 'succeeded',
+        },
+      },
+    };
+    const updateMany = jest
+      .fn<(args: unknown) => Promise<{count: number}>>()
+      .mockResolvedValueOnce({count: 1})
+      .mockResolvedValue({count: 0});
+    const findFirst = jest
+      .fn<(args: unknown) => Promise<{id: string} | null>>()
+      .mockResolvedValueOnce({id: input.dispatchId})
+      .mockResolvedValue(null);
+    const repository = new GatewayDispatchRepository({
+      gatewayDispatch: {updateMany, findFirst},
+    } as unknown as ConstructorParameters<typeof GatewayDispatchRepository>[0]);
+    await expect(repository.acknowledgeSettlement(input)).resolves.toBe(true);
+    expect(updateMany).toHaveBeenCalledWith({
+      where: {...match, settlementStatus: 'pending'},
+      data: {settlementStatus: 'settled', updatedAt: expect.any(Date)},
+    });
+    expect(findFirst).not.toHaveBeenCalled();
+    await expect(repository.acknowledgeSettlement(input)).resolves.toBe(true);
+    expect(findFirst).toHaveBeenCalledWith({
+      where: {...match, settlementStatus: 'settled'},
+      select: {id: true},
+    });
+    await expect(
+      repository.acknowledgeSettlement({...input, attemptId: randomUUID()}),
+    ).resolves.toBe(false);
+  });
+
   describe('RouteSelectorService priority tiers, shared quotas, and cooldowns', () => {
+    it('rejects a shared-quota route instead of spending an uncoordinated local slot', async () => {
+      const candidate = makeCandidate({
+        requireSharedQuota: true,
+        maxConcurrency: 1,
+      });
+      const missing = new RouteSelectorService();
+      await expect(missing.acquireRoute([candidate])).resolves.toBeUndefined();
+      const failed = new RouteSelectorService({
+        mget: async () => [null, null, null],
+        eval: async () => {
+          throw new Error('no lease');
+        },
+      } as unknown as ConstructorParameters<typeof RouteSelectorService>[0]);
+      await expect(failed.acquireRoute([candidate])).resolves.toBeUndefined();
+    });
     it('balances providers before credentials and does not consume quota when planning', async () => {
       const selector = new RouteSelectorService();
       const channels = ['a1', 'a2', 'b1'].map(id =>
@@ -262,6 +332,80 @@ describe('AI Runtime Gateway (Design 54)', () => {
   });
 
   describe('UsageNormalizerService', () => {
+    it('uses the actual Standard receipt and discards untrusted response content', () => {
+      const normalizer = new UsageNormalizerService();
+      const usage = {
+        prompt_tokens: 1000,
+        prompt_tokens_details: {cached_tokens: 200},
+        completion_tokens: 500,
+        total_tokens: 1500,
+      };
+      const envelope = {
+        id: 'provider',
+        model: 'gpt-4o-2024-08-06',
+        service_tier: 'default',
+        usage,
+      };
+      const read = (...frames: unknown[]) => {
+        const receipt = new OpenAIChatReceipt();
+        for (const frame of frames) receipt.observe(frame);
+        return receipt.read('provider', normalizer);
+      };
+      const ok = read(
+        {...envelope, usage: null, choices: [{text: 'private'}]},
+        envelope,
+      );
+      expect(ok.normalized).toMatchObject({
+        source: 'provider_usage',
+        cachedInputTokens: 200,
+        totalTokens: 1500,
+      });
+      expect(JSON.stringify(ok.rawRecord)).not.toContain('private');
+      const malformed = read({
+        ...envelope,
+        usage: {...usage, completion_tokens: {text: 'private'}},
+      });
+      expect(malformed.normalized.source).toBe('missing');
+      expect(JSON.stringify(malformed.rawRecord)).not.toContain('private');
+      for (const invalid of [
+        [{...envelope, model: undefined}],
+        [{...envelope, usage: null, model: 'another-model'}, envelope],
+        [{...envelope, service_tier: 'priority'}],
+        [{...envelope, service_tier: undefined}],
+        [{...envelope, usage: {...usage, prompt_tokens_details: {}}}],
+        [{...envelope, usage: {...usage, completion_tokens: undefined}}],
+        [{...envelope, usage: {...usage, total_tokens: 1000}}],
+        [envelope, envelope],
+        [{id: 'wrong'}, envelope],
+      ])
+        expect(read(...invalid).normalized.source).toBe('missing');
+    });
+    it('keeps incomplete or contradictory token counts out of billing', () => {
+      const normalizer = new UsageNormalizerService();
+      const complete = {inputTokens: 1000, outputTokens: 500};
+      for (const data of [
+        {inputTokens: 1000},
+        {outputTokens: 500},
+        {...complete, inputTokens: -1},
+        {...complete, outputTokens: 0.5},
+        {...complete, cachedInputTokens: 1001},
+        {
+          ...complete,
+          inputTokenDetails: {cacheReadTokens: 900, cacheWriteTokens: 101},
+        },
+        {...complete, outputTokenDetails: {reasoningTokens: 501}},
+        {...complete, totalTokens: 1499},
+      ]) {
+        expect(normalizer.normalizeLanguageUsage(data).normalized.source).toBe(
+          'missing',
+        );
+      }
+      expect(
+        normalizer.normalizeLanguageUsage({...complete, outputTokens: 0})
+          .normalized.source,
+      ).toBe('provider_usage');
+    });
+
     it('extracts cached input and reasoning tokens and marks missing usage safely', () => {
       const normalizer = new UsageNormalizerService();
       const ok = normalizer.normalizeLanguageUsage({
@@ -603,6 +747,63 @@ describe('AI Runtime Gateway (Design 54)', () => {
       } finally {
         await primaryServer.close();
         await backupServer.close();
+      }
+    });
+
+    it('keeps OpenAI-specific parallel tool options out of Gemini requests', async () => {
+      let body: Record<string, unknown> = {};
+      const server = await startMockServer(async (req, res) => {
+        let raw = '';
+        for await (const chunk of req) raw += String(chunk);
+        body = JSON.parse(raw) as Record<string, unknown>;
+        res.setHeader('Content-Type', 'application/json');
+        res.end(
+          JSON.stringify({
+            candidates: [
+              {
+                finishReason: 'STOP',
+                content: {role: 'model', parts: [{text: 'ok'}]},
+              },
+            ],
+            usageMetadata: {
+              promptTokenCount: 4,
+              candidatesTokenCount: 3,
+              totalTokenCount: 7,
+            },
+          }),
+        );
+      });
+      const gateway = new GatewayOrchestratorService(
+        new ProviderFactoryService(new HttpClientService()),
+        new RouteSelectorService(),
+        new UsageNormalizerService(),
+        new ReasoningPolicyService(),
+      );
+      try {
+        const result = await gateway.generateText({
+          identity: {
+            actorId: randomUUID(),
+            orgId: randomUUID(),
+            scopeId: randomUUID(),
+          },
+          requestId: randomUUID(),
+          idempotencyKey: randomUUID(),
+          modelKey: 'google/test',
+          messages: [{role: 'user', content: 'hello'}],
+          parallelToolCalls: false,
+          preResolvedPlan: {
+            modelReleaseId: randomUUID(),
+            freezeId: randomUUID(),
+            candidates: [
+              makeCandidate({protocol: 'google', baseUrl: server.url}),
+            ],
+          },
+        });
+        expect(result.text).toBe('ok');
+        expect(result.usage.totalTokens).toBe(7);
+        expect(body).not.toHaveProperty('parallel_tool_calls');
+      } finally {
+        await server.close();
       }
     });
 

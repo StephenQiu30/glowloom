@@ -264,3 +264,22 @@ func (b *boundedReadCloser) Read(p []byte) (int, error) {
 func (b *boundedReadCloser) Close() error {
 	return b.rc.Close()
 }
+
+func applyHeaders(req *http.Request, headers map[string]string) {
+	for k, v := range headers {
+		key := strings.TrimSpace(k)
+		if key == "" || strings.EqualFold(key, "authorization") || strings.EqualFold(key, "host") || strings.EqualFold(key, "content-length") {
+			continue
+		}
+		req.Header.Set(key, strings.TrimSpace(v))
+	}
+}
+
+func firstNonEmpty(values ...string) string {
+	for _, v := range values {
+		if strings.TrimSpace(v) != "" {
+			return strings.TrimSpace(v)
+		}
+	}
+	return ""
+}

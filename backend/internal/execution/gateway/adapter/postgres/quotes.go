@@ -21,18 +21,27 @@ type Quote struct {
 	Call      domain.Call `json:"-"`
 }
 
+// Serialize a native confirmation with a concurrent preview before any wallet lock.
+func lockQuoteKey(tx *gorm.DB, call domain.Call) error {
+	return tx.Exec("SELECT pg_advisory_xact_lock(hashtextextended(?,0))", call.Scope.String()+"/"+call.Key).Error
+}
+
 // Quote freezes a validated contract without reserving any money.
 func (s *Store) Quote(ctx context.Context, call domain.Call) (Quote, error) {
 	var result Quote
 	prepared, err := application.Prepare(call.Model, call.Actor, call.Scope, call.Project, call.Run, call.Key, call.Origin, call.Raw)
-	if err != nil || prepared.Hash != call.Hash || prepared.Limit != call.Limit || prepared.EstimatedVideoTokens != call.EstimatedVideoTokens {
+	if call.Actor != s.actor.ID || err != nil || prepared.Hash != call.Hash || prepared.TextQuote != call.TextQuote || prepared.Limit != call.Limit || prepared.EstimatedVideoTokens != call.EstimatedVideoTokens {
 		return result, domain.ErrInvalid
 	}
 	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := s.check(ctx, tx, call.Scope, call.Project, false); err != nil {
 			return err
 		}
-		if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtextextended(?,0))", call.Scope.String()+"/"+call.Key).Error; err != nil {
+		grantExpiry, err := s.checkGrant(tx, call)
+		if err != nil {
+			return err
+		}
+		if err := lockQuoteKey(tx, call); err != nil {
 			return err
 		}
 		var prior struct {
@@ -55,7 +64,11 @@ func (s *Store) Quote(ctx context.Context, call domain.Call) (Quote, error) {
 			}
 			result = Quote{ID: prior.ID, Expires: prior.ExpiresAt, Call: original}
 		} else {
-			if err := checkCallSale(tx, call, call.Origin == application.OnboardingOrigin, false); err != nil {
+			if call.Model.Release != nil {
+				if _, err := reviewedTextRoute(tx, call, planPreview); err != nil {
+					return err
+				}
+			} else if err := checkCallSale(tx, call, call.Origin == application.OnboardingOrigin, false); err != nil {
 				return err
 			}
 			if call.Model.Protocol == "media" && call.Origin != application.OnboardingOrigin {
@@ -69,6 +82,18 @@ func (s *Store) Quote(ctx context.Context, call domain.Call) (Quote, error) {
 			}
 			raw, _ := json.Marshal(call)
 			expires := time.Now().Add(15 * time.Minute)
+			if release := call.Model.Release; release != nil {
+				// A new attempt must still have its whole dispatch window
+				// within the approved tariff, route and model lifetime.
+				for _, end := range []time.Time{grantExpiry, release.ValidUntil.Add(-call.Model.DispatchWindow())} {
+					if end.Before(expires) {
+						expires = end
+					}
+				}
+				if !expires.After(time.Now()) {
+					return domain.ErrUnavailable
+				}
+			}
 			if err := tx.Exec("INSERT INTO ai.quote(id,scope_id,actor_id,idempotency_key,input_hash,contract,expires_at) VALUES(?,?,?,?,?,?::jsonb,?)", call.ID, call.Scope, call.Actor, call.Key, call.Hash, string(raw), expires).Error; err != nil {
 				return err
 			}

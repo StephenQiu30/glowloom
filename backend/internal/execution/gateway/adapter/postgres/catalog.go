@@ -18,7 +18,7 @@ import (
 
 // PublishModel adds an immutable version and atomically replaces its live alias.
 func (s *Store) PublishModel(ctx context.Context, m domain.Model) error {
-	if m.SaleVersion != 0 || m.Validate() != nil {
+	if m.Release != nil || m.SaleVersion != 0 || m.Validate() != nil {
 		return domain.ErrInvalid
 	}
 	raw, _ := json.Marshal(m)

@@ -38,26 +38,6 @@ func PrepareWithVideoMeter(model domain.Model, actor, scope, project, run uuid.U
 	if dec.Decode(&fields) != nil || dec.Decode(new(any)) != io.EOF || len(fields) == 0 {
 		return c, domain.ErrInvalid
 	}
-	allowed := map[string]bool{"model": true, "stream": true, "temperature": true, "top_p": true, "tools": true, "tool_choice": true}
-	switch model.Protocol {
-	case "chat":
-		for _, k := range []string{"messages", "max_tokens", "max_completion_tokens", "parallel_tool_calls", "frequency_penalty", "presence_penalty", "seed", "stop", "stream_options"} {
-			allowed[k] = true
-		}
-	case "responses":
-		for _, k := range []string{"input", "instructions", "max_output_tokens", "parallel_tool_calls", "store"} {
-			allowed[k] = true
-		}
-	case "messages":
-		for _, k := range []string{"messages", "system", "max_tokens", "stop_sequences"} {
-			allowed[k] = true
-		}
-	}
-	for k := range fields {
-		if !allowed[k] {
-			return c, domain.ErrInvalid
-		}
-	}
 	var selected string
 	if json.Unmarshal(fields["model"], &selected) != nil || selected != model.Name {
 		return c, domain.ErrInvalid
@@ -89,11 +69,6 @@ func PrepareWithVideoMeter(model domain.Model, actor, scope, project, run uuid.U
 			return c, domain.ErrInvalid
 		}
 		fields["store"] = json.RawMessage("false")
-	} else {
-		var messages []map[string]json.RawMessage
-		if json.Unmarshal(fields["messages"], &messages) != nil || len(messages) == 0 {
-			return c, domain.ErrInvalid
-		}
 	}
 	if raw, ok := fields["tools"]; ok {
 		var tools []map[string]json.RawMessage
@@ -118,7 +93,10 @@ func PrepareWithVideoMeter(model domain.Model, actor, scope, project, run uuid.U
 	if json.Unmarshal(raw, &tree) != nil || !textOnly(tree) {
 		return c, domain.ErrInvalid
 	}
-	if err := validateNative(model.Protocol, fields, model.Tools); err != nil {
+	if !supportsNativeFields(model, fields, c.Stream) {
+		return c, domain.ErrInvalid
+	}
+	if err := validateNative(model, fields); err != nil {
 		return c, err
 	}
 	encodedFields, _ := json.Marshal(fields)
@@ -126,7 +104,8 @@ func PrepareWithVideoMeter(model domain.Model, actor, scope, project, run uuid.U
 	if err != nil {
 		return c, err
 	}
-	if int64(len(canonical))+1024 > model.MaxInput {
+	inputBound := int64(len(canonical)) + 1024
+	if inputBound > model.MaxInput || model.Release != nil && inputBound+output > model.Release.ContextTokens {
 		return c, domain.ErrInvalid
 	}
 	c.Raw = canonical
@@ -139,13 +118,46 @@ func PrepareWithVideoMeter(model domain.Model, actor, scope, project, run uuid.U
 	c.Hash = domain.Digest(encoded)
 	// Reserve using the highest applicable input bucket. Supplier hard ceilings
 	// remain enforced by its reviewed model contract, not an SDK default.
-	amount, err := model.Price.UpperCost(int64(len(canonical))+1024, output)
+	amount, err := model.Price.UpperCost(inputBound, output)
 	if err != nil {
 		return c, err
+	}
+	if model.Release != nil {
+		if amount <= 0 {
+			return c, domain.ErrInvalid
+		}
+		c.TextQuote = domain.TextQuote{InputBound: inputBound, OutputLimit: output, EstimatedMicros: amount}
 	}
 	c.Limit, err = domain.Credits(amount)
 	return c, err
 }
+func supportsNativeFields(model domain.Model, fields map[string]json.RawMessage, stream bool) bool {
+	if model.Release != nil {
+		return supportsReleasedChat(fields, stream)
+	}
+	allowed := map[string]bool{"model": true, "stream": true, "temperature": true, "top_p": true, "tools": true, "tool_choice": true}
+	switch model.Protocol {
+	case "chat":
+		for _, k := range []string{"messages", "max_tokens", "max_completion_tokens", "parallel_tool_calls", "frequency_penalty", "presence_penalty", "seed", "stop", "stream_options"} {
+			allowed[k] = true
+		}
+	case "responses":
+		for _, k := range []string{"input", "instructions", "max_output_tokens", "parallel_tool_calls", "store"} {
+			allowed[k] = true
+		}
+	case "messages":
+		for _, k := range []string{"messages", "system", "max_tokens", "stop_sequences"} {
+			allowed[k] = true
+		}
+	}
+	for k := range fields {
+		if !allowed[k] {
+			return false
+		}
+	}
+	return true
+}
+
 func textOnly(v any) bool {
 	switch t := v.(type) {
 	case []any:

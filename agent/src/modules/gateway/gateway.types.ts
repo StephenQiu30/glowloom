@@ -34,6 +34,8 @@ export interface GatewayCandidateChannel {
   credentialVersion: string;
   purchaseRevision: string;
   priority: number;
+  textDriver?: 'openai_chat_text_v1';
+  requireSharedQuota?: boolean;
   quotaGroupId: string;
   maxConcurrency: number;
   rpmLimit: number;

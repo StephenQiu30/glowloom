@@ -39,3 +39,4 @@
 \ir schema/33-agent-settings.sql
 \ir schema/34-product-briefs.sql
 \ir schema/35-scene-occurrences.sql
+\ir schema/36-text-releases.sql

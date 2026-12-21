@@ -8,7 +8,12 @@ import (
 )
 
 // validateNative validates the admitted subset, rather than relying on an upstream 400.
-func validateNative(protocol string, fields map[string]json.RawMessage, toolsEnabled bool) error {
+func validateNative(model domain.Model, fields map[string]json.RawMessage) error {
+	protocol, toolsEnabled := model.Protocol, model.Tools
+	limits := domain.ChatDriverLimits()
+	if model.Release != nil {
+		limits = model.Release.Limits
+	}
 	names := map[string]bool{}
 	if raw, ok := fields["tools"]; ok {
 		if !toolsEnabled {
@@ -54,7 +59,7 @@ func validateNative(protocol string, fields map[string]json.RawMessage, toolsEna
 	if _, present := fields["parallel_tool_calls"]; present && !toolsEnabled {
 		return domain.ErrInvalid
 	}
-	if err := validateOptions(protocol, fields, names); err != nil {
+	if err := validateOptions(protocol, fields, names, limits); err != nil {
 		return err
 	}
 	if protocol == "responses" {
@@ -108,10 +113,29 @@ func validateNative(protocol string, fields map[string]json.RawMessage, toolsEna
 		return domain.ErrInvalid
 	}
 	pending := map[string]bool{}
-	for _, m := range messages {
+	hasUser := false
+	for i, m := range messages {
 		var role string
 		if json.Unmarshal(m["role"], &role) != nil {
 			return domain.ErrInvalid
+		}
+		if model.Release != nil {
+			var content string
+			if len(m) != 2 || json.Unmarshal(m["content"], &content) != nil || strings.TrimSpace(content) == "" {
+				return domain.ErrInvalid
+			}
+			switch role {
+			case "user":
+				hasUser = true
+			case "assistant":
+			case "system":
+				if i != 0 {
+					return domain.ErrInvalid
+				}
+			default:
+				return domain.ErrInvalid
+			}
+			continue
 		}
 		if protocol == "chat" {
 			if role != "user" && role != "assistant" && role != "system" && role != "developer" && role != "tool" {
@@ -192,7 +216,7 @@ func validateNative(protocol string, fields map[string]json.RawMessage, toolsEna
 			}
 		}
 	}
-	if len(pending) > 0 {
+	if len(pending) > 0 || model.Release != nil && !hasUser {
 		return domain.ErrInvalid
 	}
 	return nil
@@ -214,6 +238,32 @@ func textContent(raw json.RawMessage, protocol string) bool {
 	}
 	for _, part := range parts {
 		if part.Type != "text" && (protocol != "responses" || (part.Type != "input_text" && part.Type != "output_text")) {
+			return false
+		}
+	}
+	return true
+}
+
+// supportsReleasedChat is the lossless subset of openai_chat_text_v1.
+// The native validator owns value ranges and dependencies. Reject everything
+// the current RPC/driver would ignore, including extra nested message fields.
+func supportsReleasedChat(fields map[string]json.RawMessage, stream bool) bool {
+	for key, value := range fields {
+		if string(value) == "null" {
+			return false
+		}
+		switch key {
+		case "model", "messages", "max_tokens", "max_completion_tokens", "temperature", "top_p", "stream":
+		case "stream_options":
+			if !stream {
+				return false
+			}
+		case "stop":
+			var stops []string
+			if json.Unmarshal(value, &stops) == nil && len(stops) == 0 {
+				return false
+			}
+		default:
 			return false
 		}
 	}

@@ -232,6 +232,22 @@ type ChannelModelSelection struct {
 	PurchasePrice   *PriceSpec            `json:"purchase_price,omitempty"`
 }
 
+// TextRatesCNY uses decimal strings per million tokens.
+type TextRatesCNY struct {
+	Input       string `json:"input"`
+	CachedInput string `json:"cached_input"`
+	Output      string `json:"output"`
+}
+
+// PublishedChat is the read-only terms returned to administrators.
+type PublishedChat struct {
+	Sale      TextRatesCNY `json:"sale"`
+	Purchase  TextRatesCNY `json:"purchase"`
+	MaxInput  int64        `json:"max_input_tokens"`
+	MaxOutput int64        `json:"max_output_tokens"`
+	RouteID   uuid.UUID    `json:"route_id"`
+}
+
 // LogicalModel is the single creator/SDK/Agent-facing model entry (BeefTV LogicalModel).
 type LogicalModel struct {
 	ID               uuid.UUID           `json:"id"`
@@ -244,7 +260,8 @@ type LogicalModel struct {
 	SortOrder        int                 `json:"sort_order"`
 	ActiveRevisionID *uuid.UUID          `json:"active_revision_id,omitempty"`
 	LegacyModelIDs   []string            `json:"legacy_model_ids,omitempty"`
-	PricingMode      PricingMode         `json:"pricing_mode"`
+	PricingMode      PricingMode         `json:"pricing_mode,omitempty"`
+	PublishedChat    *PublishedChat      `json:"published_chat,omitempty"`
 	SalePrice        *PriceSpec          `json:"sale_price,omitempty"`
 	CapabilitySpec   map[string]any      `json:"capability_spec,omitempty"`
 	DefaultOptions   map[string]any      `json:"default_options,omitempty"`
@@ -352,33 +369,6 @@ type CanonicalChatRequest struct {
 	ReasoningEffort   string             `json:"reasoning_effort,omitempty"`
 	User              string             `json:"user,omitempty"`
 	UpstreamProvider  string             `json:"upstream_provider,omitempty"`
-}
-
-// CanonicalChatResponse is the lossless unary text response.
-type CanonicalChatResponse struct {
-	ID                string     `json:"id"`
-	Model             string     `json:"model"`
-	Content           string     `json:"content"`
-	ReasoningContent  string     `json:"reasoning_content,omitempty"`
-	ToolCalls         []ToolCall `json:"tool_calls,omitempty"`
-	FinishReason      string     `json:"finish_reason"`
-	Usage             Usage      `json:"usage"`
-	ProviderRequestID string     `json:"provider_request_id,omitempty"`
-}
-
-// CanonicalStreamChunk is one normalized streaming event yielded by adapters.
-type CanonicalStreamChunk struct {
-	ID                string
-	TextDelta         string
-	ReasoningDelta    string
-	ToolCallIndex     int
-	ToolCallID        string
-	ToolCallName      string
-	ToolCallArgsDelta string
-	HasToolCallDelta  bool
-	FinishReason      string
-	Usage             *Usage
-	ProviderRequestID string
 }
 
 // CanonicalEmbeddingRequest represents a unified embedding call.

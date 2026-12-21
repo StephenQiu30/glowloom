@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
-	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -50,15 +49,10 @@ func (h *HTTPHandler) RegisterAdmin(session *gin.RouterGroup) {
 	admin.GET("/requests/:id", h.getRequest)
 }
 
-// RegisterPublic mounts the OpenRouter-style unified inference endpoints (/api/ai/*).
-// Accepts BOTH internal service tokens (NestJS Agent) and external platform API keys.
+// RegisterPublic keeps only the embedding route here. Text inference and
+// model discovery must go through the execution grant and wallet.
 func (h *HTTPHandler) RegisterPublic(api *gin.RouterGroup) {
-	ai := api.Group("/ai")
-	ai.GET("/models", h.inferenceListModels)
-	ai.POST("/chat/completions", h.inferenceChatCompletions)
-	ai.POST("/responses", h.inferenceResponses)
-	ai.POST("/messages", h.inferenceMessages)
-	ai.POST("/embeddings", h.inferenceEmbeddings)
+	api.POST("/ai/embeddings", h.inferenceEmbeddings)
 }
 
 func (h *HTTPHandler) requireAdmin() gin.HandlerFunc {
@@ -167,7 +161,12 @@ type GatewayRequestLogsResponse struct {
 // @Success 200 {object} GatewayPresetsResponse
 // @Router /api/ai/admin/presets [get]
 func (h *HTTPHandler) listPresets(c *gin.Context) {
-	c.JSON(http.StatusOK, GatewayPresetsResponse{Presets: catalog.BuiltinPresets()})
+	presets, err := h.Service.Store.ProviderPresets(c.Request.Context())
+	if err != nil {
+		writeError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, GatewayPresetsResponse{Presets: presets})
 }
 
 // listChannels godoc
@@ -245,6 +244,9 @@ func (h *HTTPHandler) fetchChannelModels(c *gin.Context) {
 	}
 
 	res, err := h.Service.Discoverer.FetchModels(c.Request.Context(), req)
+	if err == nil {
+		res.Models, err = h.Service.Store.TextReferences(c.Request.Context(), req, res.Models)
+	}
 	if err != nil {
 		writeError(c, err)
 		return
@@ -503,331 +505,6 @@ func (h *HTTPHandler) getRequest(c *gin.Context) {
 	c.JSON(http.StatusOK, detail)
 }
 
-// --- OpenRouter-Style Public & Internal Inference Endpoints (/api/ai/*) ---
-
-// inferenceListModels godoc
-// @Summary 列出统一网关已启用的可用模型
-// @Tags ai-gateway
-// @ID listAiIntegrationModels
-// @Produce json
-// @Success 200 {object} map[string]any
-// @Router /api/ai/models [get]
-func (h *HTTPHandler) inferenceListModels(c *gin.Context) {
-	if _, err := h.authenticateInference(c); err != nil {
-		writeError(c, err)
-		return
-	}
-	models, err := h.Service.Store.ListLogicalModels(c.Request.Context(), true)
-	if err != nil {
-		writeError(c, err)
-		return
-	}
-	data := make([]gin.H, 0, len(models))
-	for _, m := range models {
-		data = append(data, gin.H{
-			"id":         m.Code,
-			"object":     "model",
-			"created":    m.CreatedAt.Unix(),
-			"owned_by":   "glowloom",
-			"name":       m.Name,
-			"capability": m.Capability,
-		})
-	}
-	c.JSON(http.StatusOK, gin.H{"object": "list", "data": data})
-}
-
-// inferenceChatCompletions godoc
-// @Summary OpenAI Chat 兼容统一对话接口
-// @Tags ai-gateway
-// @ID createAiChatCompletion
-// @Accept json
-// @Produce json
-// @Param body body object true "Chat Completions 请求"
-// @Success 200 {object} map[string]any
-// @Router /api/ai/chat/completions [post]
-func (h *HTTPHandler) inferenceChatCompletions(c *gin.Context) {
-	meta, err := h.authenticateInference(c)
-	if err != nil {
-		writeError(c, err)
-		return
-	}
-	var req model.CanonicalChatRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		writeError(c, fmt.Errorf("%w: %w", model.ErrInvalid, err))
-		return
-	}
-	if !req.Stream {
-		resp, reqID, err := h.Service.ExecuteChat(c.Request.Context(), meta, req)
-		if err != nil {
-			writeError(c, err)
-			return
-		}
-		c.Header("X-Glowloom-Request-Id", reqID.String())
-		c.JSON(http.StatusOK, formatOpenAIChatResponse(resp))
-		return
-	}
-
-	// Streaming OpenAI Chat Completions with strict single terminal frame after settlement barrier.
-	c.Header("Content-Type", "text/event-stream")
-	c.Header("Cache-Control", "no-cache")
-	c.Header("Connection", "keep-alive")
-	flusher, _ := c.Writer.(http.Flusher)
-
-	resp, reqID, err := h.Service.StreamChat(c.Request.Context(), meta, req, func(ch model.CanonicalStreamChunk) error {
-		if ch.TextDelta == "" && ch.ReasoningDelta == "" && !ch.HasToolCallDelta {
-			return nil
-		}
-		delta := gin.H{}
-		if ch.TextDelta != "" {
-			delta["content"] = ch.TextDelta
-		}
-		if ch.ReasoningDelta != "" {
-			delta["reasoning_content"] = ch.ReasoningDelta
-		}
-		if ch.HasToolCallDelta {
-			fn := gin.H{}
-			if ch.ToolCallName != "" {
-				fn["name"] = ch.ToolCallName
-			}
-			if ch.ToolCallArgsDelta != "" {
-				fn["arguments"] = ch.ToolCallArgsDelta
-			}
-			tc := gin.H{"index": ch.ToolCallIndex, "type": "function", "function": fn}
-			if ch.ToolCallID != "" {
-				tc["id"] = ch.ToolCallID
-			}
-			delta["tool_calls"] = []gin.H{tc}
-		}
-		writeSSEJSON(c, gin.H{
-			"id":      ch.ID,
-			"object":  "chat.completion.chunk",
-			"created": time.Now().Unix(),
-			"model":   req.Model,
-			"choices": []gin.H{{"index": 0, "delta": delta, "finish_reason": nil}},
-		})
-		if flusher != nil {
-			flusher.Flush()
-		}
-		return nil
-	})
-	if err != nil {
-		writeSSEJSON(c, gin.H{"error": gin.H{"message": err.Error(), "request_id": reqID.String()}})
-		if flusher != nil {
-			flusher.Flush()
-		}
-		return
-	}
-	// Single final chunk with finish_reason + normalized usage, followed by single [DONE].
-	writeSSEJSON(c, gin.H{
-		"id":      resp.ID,
-		"object":  "chat.completion.chunk",
-		"created": time.Now().Unix(),
-		"model":   resp.Model,
-		"choices": []gin.H{{"index": 0, "delta": gin.H{}, "finish_reason": resp.FinishReason}},
-		"usage":   formatOpenAIUsage(resp.Usage),
-	})
-	_, _ = c.Writer.Write([]byte("data: [DONE]\n\n"))
-	if flusher != nil {
-		flusher.Flush()
-	}
-}
-
-// inferenceResponses godoc
-// @Summary OpenAI Responses 兼容统一推理接口
-// @Tags ai-gateway
-// @ID createAiResponse
-// @Accept json
-// @Produce json
-// @Param body body object true "Responses 请求"
-// @Success 200 {object} map[string]any
-// @Router /api/ai/responses [post]
-func (h *HTTPHandler) inferenceResponses(c *gin.Context) {
-	meta, err := h.authenticateInference(c)
-	if err != nil {
-		writeError(c, err)
-		return
-	}
-	var body struct {
-		Model           string          `json:"model"`
-		Instructions    string          `json:"instructions"`
-		Input           json.RawMessage `json:"input"`
-		MaxOutputTokens *int            `json:"max_output_tokens"`
-		Temperature     *float64        `json:"temperature"`
-		TopP            *float64        `json:"top_p"`
-		Stream          bool            `json:"stream"`
-	}
-	if err := c.ShouldBindJSON(&body); err != nil {
-		writeError(c, fmt.Errorf("%w: %w", model.ErrInvalid, err))
-		return
-	}
-	msgs := make([]model.CanonicalMessage, 0, 2)
-	if body.Instructions != "" {
-		raw, _ := json.Marshal(body.Instructions)
-		msgs = append(msgs, model.CanonicalMessage{Role: "system", Content: raw})
-	}
-	msgs = append(msgs, model.CanonicalMessage{Role: "user", Content: body.Input})
-	req := model.CanonicalChatRequest{
-		Model:       body.Model,
-		Messages:    msgs,
-		MaxTokens:   body.MaxOutputTokens,
-		Temperature: body.Temperature,
-		TopP:        body.TopP,
-		Stream:      body.Stream,
-	}
-	resp, reqID, err := h.Service.ExecuteChat(c.Request.Context(), meta, req)
-	if err != nil {
-		writeError(c, err)
-		return
-	}
-	c.Header("X-Glowloom-Request-Id", reqID.String())
-	c.JSON(http.StatusOK, gin.H{
-		"id":          resp.ID,
-		"object":      "response",
-		"model":       resp.Model,
-		"status":      "completed",
-		"output_text": resp.Content,
-		"output": []gin.H{{
-			"type":    "message",
-			"role":    "assistant",
-			"content": []gin.H{{"type": "output_text", "text": resp.Content}},
-		}},
-		"usage": gin.H{
-			"input_tokens":  resp.Usage.InputTokens,
-			"output_tokens": resp.Usage.OutputTokens,
-			"total_tokens":  resp.Usage.TotalTokens,
-		},
-	})
-}
-
-// inferenceMessages godoc
-// @Summary Anthropic Messages 兼容统一推理接口
-// @Tags ai-gateway
-// @ID createAiMessage
-// @Accept json
-// @Produce json
-// @Param body body object true "Messages 请求"
-// @Success 200 {object} map[string]any
-// @Router /api/ai/messages [post]
-func (h *HTTPHandler) inferenceMessages(c *gin.Context) {
-	meta, err := h.authenticateInference(c)
-	if err != nil {
-		writeError(c, err)
-		return
-	}
-	var body struct {
-		Model         string                   `json:"model"`
-		System        json.RawMessage          `json:"system"`
-		Messages      []model.CanonicalMessage `json:"messages"`
-		MaxTokens     int                      `json:"max_tokens"`
-		Temperature   *float64                 `json:"temperature"`
-		TopP          *float64                 `json:"top_p"`
-		StopSequences []string                 `json:"stop_sequences"`
-		Stream        bool                     `json:"stream"`
-	}
-	if err := c.ShouldBindJSON(&body); err != nil {
-		writeError(c, fmt.Errorf("%w: %w", model.ErrInvalid, err))
-		return
-	}
-	msgs := make([]model.CanonicalMessage, 0, len(body.Messages)+1)
-	if len(body.System) > 0 && string(body.System) != "null" {
-		msgs = append(msgs, model.CanonicalMessage{Role: "system", Content: body.System})
-	}
-	msgs = append(msgs, body.Messages...)
-	var maxTok *int
-	if body.MaxTokens > 0 {
-		maxTok = &body.MaxTokens
-	}
-	req := model.CanonicalChatRequest{
-		Model:       body.Model,
-		Messages:    msgs,
-		MaxTokens:   maxTok,
-		Temperature: body.Temperature,
-		TopP:        body.TopP,
-		Stop:        body.StopSequences,
-		Stream:      body.Stream,
-	}
-	if !body.Stream {
-		resp, reqID, err := h.Service.ExecuteChat(c.Request.Context(), meta, req)
-		if err != nil {
-			writeError(c, err)
-			return
-		}
-		c.Header("X-Glowloom-Request-Id", reqID.String())
-		c.JSON(http.StatusOK, gin.H{
-			"id":          resp.ID,
-			"type":        "message",
-			"role":        "assistant",
-			"model":       resp.Model,
-			"content":     []gin.H{{"type": "text", "text": resp.Content}},
-			"stop_reason": "end_turn",
-			"usage": gin.H{
-				"input_tokens":  resp.Usage.InputTokens,
-				"output_tokens": resp.Usage.OutputTokens,
-			},
-		})
-		return
-	}
-
-	// Full Anthropic SSE lifecycle: message_start -> content_block_start -> content_block_delta -> content_block_stop -> message_delta -> message_stop.
-	c.Header("Content-Type", "text/event-stream")
-	c.Header("Cache-Control", "no-cache")
-	c.Header("Connection", "keep-alive")
-	flusher, _ := c.Writer.(http.Flusher)
-
-	msgID := "msg_" + uuid.NewString()[:12]
-	startedBlock := false
-	writeNamedSSE(c, "message_start", gin.H{
-		"type": "message_start",
-		"message": gin.H{
-			"id": msgID, "type": "message", "role": "assistant", "model": req.Model,
-			"content": []any{}, "usage": gin.H{"input_tokens": 0, "output_tokens": 0},
-		},
-	})
-	if flusher != nil {
-		flusher.Flush()
-	}
-
-	resp, _, err := h.Service.StreamChat(c.Request.Context(), meta, req, func(ch model.CanonicalStreamChunk) error {
-		if ch.TextDelta == "" {
-			return nil
-		}
-		if !startedBlock {
-			startedBlock = true
-			writeNamedSSE(c, "content_block_start", gin.H{
-				"type": "content_block_start", "index": 0,
-				"content_block": gin.H{"type": "text", "text": ""},
-			})
-		}
-		writeNamedSSE(c, "content_block_delta", gin.H{
-			"type": "content_block_delta", "index": 0,
-			"delta": gin.H{"type": "text_delta", "text": ch.TextDelta},
-		})
-		if flusher != nil {
-			flusher.Flush()
-		}
-		return nil
-	})
-	if err != nil {
-		writeNamedSSE(c, "error", gin.H{"type": "error", "error": gin.H{"type": "api_error", "message": err.Error()}})
-		if flusher != nil {
-			flusher.Flush()
-		}
-		return
-	}
-	if startedBlock {
-		writeNamedSSE(c, "content_block_stop", gin.H{"type": "content_block_stop", "index": 0})
-	}
-	writeNamedSSE(c, "message_delta", gin.H{
-		"type":  "message_delta",
-		"delta": gin.H{"stop_reason": "end_turn"},
-		"usage": gin.H{"output_tokens": resp.Usage.OutputTokens},
-	})
-	writeNamedSSE(c, "message_stop", gin.H{"type": "message_stop"})
-	if flusher != nil {
-		flusher.Flush()
-	}
-}
-
 // inferenceEmbeddings godoc
 // @Summary OpenAI Embeddings 兼容统一向量接口
 // @Tags ai-gateway
@@ -885,57 +562,6 @@ func (h *HTTPHandler) inferenceEmbeddings(c *gin.Context) {
 			"total_tokens":  resp.Usage.TotalTokens,
 		},
 	})
-}
-
-func formatOpenAIChatResponse(resp model.CanonicalChatResponse) gin.H {
-	msg := gin.H{"role": "assistant", "content": resp.Content}
-	if resp.ReasoningContent != "" {
-		msg["reasoning_content"] = resp.ReasoningContent
-	}
-	if len(resp.ToolCalls) > 0 {
-		msg["tool_calls"] = resp.ToolCalls
-	}
-	return gin.H{
-		"id":      resp.ID,
-		"object":  "chat.completion",
-		"created": time.Now().Unix(),
-		"model":   resp.Model,
-		"choices": []gin.H{{
-			"index":         0,
-			"message":       msg,
-			"finish_reason": resp.FinishReason,
-		}},
-		"usage": formatOpenAIUsage(resp.Usage),
-	}
-}
-
-func formatOpenAIUsage(u model.Usage) gin.H {
-	out := gin.H{
-		"prompt_tokens":     u.InputTokens,
-		"completion_tokens": u.OutputTokens,
-		"total_tokens":      u.TotalTokens,
-	}
-	if u.CachedInputTokens > 0 {
-		out["prompt_tokens_details"] = gin.H{"cached_tokens": u.CachedInputTokens}
-	}
-	if u.ReasoningTokens > 0 {
-		out["completion_tokens_details"] = gin.H{"reasoning_tokens": u.ReasoningTokens}
-	}
-	return out
-}
-
-func writeSSEJSON(c *gin.Context, payload any) {
-	b, _ := json.Marshal(payload)
-	_, _ = c.Writer.Write([]byte("data: "))
-	_, _ = c.Writer.Write(b)
-	_, _ = c.Writer.Write([]byte("\n\n"))
-}
-
-func writeNamedSSE(c *gin.Context, event string, payload any) {
-	b, _ := json.Marshal(payload)
-	_, _ = c.Writer.Write([]byte("event: " + event + "\ndata: "))
-	_, _ = c.Writer.Write(b)
-	_, _ = c.Writer.Write([]byte("\n\n"))
 }
 
 func extractBearerToken(c *gin.Context) string {

@@ -76,3 +76,21 @@ func ResolveGrant(ctx context.Context, db *gorm.DB, token string) (Integration, 
 	result.Scope = row.ScopeID
 	return result, nil
 }
+
+func (s *Store) checkGrant(tx *gorm.DB, call domain.Call) (time.Time, error) {
+	if s.grant == uuid.Nil {
+		if call.Model.Release != nil {
+			return time.Time{}, domain.ErrForbidden
+		}
+		return time.Time{}, nil
+	}
+	var expires time.Time
+	r := tx.Raw(`SELECT expires_at FROM ai.integration_grant WHERE id=? AND scope_id=? AND actor->>'ID'=? AND NOT revoked AND expires_at>clock_timestamp() AND model_ids @> ?::jsonb FOR SHARE`, s.grant, call.Scope, s.actor.ID.String(), string(mustJSON([]uuid.UUID{call.Model.ID}))).Scan(&expires)
+	if r.Error != nil {
+		return time.Time{}, r.Error
+	}
+	if r.RowsAffected != 1 || call.Run != s.grant || call.Origin != "sdk" {
+		return time.Time{}, domain.ErrForbidden
+	}
+	return expires, nil
+}

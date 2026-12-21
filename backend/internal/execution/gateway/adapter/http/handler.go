@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -67,9 +68,8 @@ func (h *Handler) store(a identity.Principal) *pg.Store {
 	return pg.New(h.db, a, h.auth).WithPlanner(h.provider).WithHeatmapInvalidator(h.heatmapCache)
 }
 
-// RegisterWalletAndBilling mounts only wallet, credit-grant, grant-issuance, and
-// reconciliation endpoints. All inference (/ai/*) and channel/model/request
-// gateway management routes are owned exclusively by internal/gateway/ingress.
+// RegisterWalletAndBilling mounts session-authorized grants, billing,
+// reconciliation and publication. Native SDK calls use RegisterText.
 func (h *Handler) RegisterWalletAndBilling(session *gin.RouterGroup) {
 	session.POST("/ai/grants", h.grant)
 	session.DELETE("/ai/grants/:id", h.revokeGrant)
@@ -91,15 +91,22 @@ func (h *Handler) RegisterWalletAndBilling(session *gin.RouterGroup) {
 	session.POST("/ai/admin/credits/:id/issue", h.issuePendingCredits)
 	session.POST("/ai/admin/credits/:id/withdraw", h.withdrawCredits)
 	session.POST("/ai/admin/reconciliations", h.reconcile)
+	session.POST("/ai/admin/text-releases", h.publishTextRelease)
 }
 
-// Register installs full legacy routes (used only by isolated legacy gateway tests).
-func (h *Handler) Register(api, session *gin.RouterGroup) {
+// RegisterText installs the only SDK text endpoints, guarded by a scoped grant.
+func (h *Handler) RegisterText(api *gin.RouterGroup) {
 	sdk := api.Group("/ai", h.integration)
 	sdk.GET("/models", h.models)
 	sdk.POST("/chat/completions", h.chat)
 	sdk.POST("/responses", h.responses)
 	sdk.POST("/messages", h.messages)
+	sdk.POST("/chat/completions/quote", h.quoteChat)
+}
+
+// Register also installs the pre-existing isolated management test routes.
+func (h *Handler) Register(api, session *gin.RouterGroup) {
+	h.RegisterText(api)
 	h.RegisterWalletAndBilling(session)
 	session.GET("/ai/admin/requests", h.requestLog)
 	session.POST("/ai/admin/models", h.model)
@@ -133,7 +140,7 @@ func (h *Handler) integration(c *gin.Context) {
 	c.Set("ai_grant", grant)
 	c.Next()
 }
-func (h *Handler) native(protocol string) gin.HandlerFunc {
+func (h *Handler) native(protocol string, quoteOnly bool) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if c.GetHeader("Anthropic-Beta") != "" || c.GetHeader("OpenAI-Beta") != "" {
 			problem(c, domain.ErrInvalid)
@@ -168,6 +175,25 @@ func (h *Handler) native(protocol string) gin.HandlerFunc {
 			return
 		}
 		call.ID = uuid.NewSHA1(grant.ID, []byte("sdk/"+call.Key))
+		if quoteOnly {
+			if model.Release == nil {
+				problem(c, domain.ErrUnavailable)
+				return
+			}
+			quote, err := store.Quote(c.Request.Context(), call)
+			if err != nil {
+				problem(c, err)
+				return
+			}
+			if quote.Call.Model.Release == nil || quote.Call.Model.Release.ID != model.Release.ID || !quote.Expires.After(time.Now()) {
+				problem(c, domain.ErrConflict)
+				return
+			}
+			terms := quote.Call.TextQuote
+			c.JSON(http.StatusOK, ChatQuote{OperationID: quote.ID, ReleaseID: model.Release.ID, MaxCredits: quote.Credits,
+				EstimatedMicros: terms.EstimatedMicros, InputBound: terms.InputBound, OutputLimit: terms.OutputLimit, Expires: quote.Expires})
+			return
+		}
 		wrote := false
 		forwarded := false
 		emit := func(raw json.RawMessage) error {
@@ -193,7 +219,15 @@ func (h *Handler) native(protocol string) gin.HandlerFunc {
 			c.Writer.Flush()
 			return c.Request.Context().Err()
 		}
-		record, err := application.New(store, h.provider).Execute(c.Request.Context(), call, func(raw json.RawMessage) error { forwarded = true; return emit(raw) })
+		record, err := application.New(store, h.provider).Execute(c.Request.Context(), call, func(raw json.RawMessage) error {
+			// The terminal marker is proof of settlement. It is replayed below
+			// only after the receipt and wallet transaction have committed.
+			if provider.Terminal(raw) {
+				return nil
+			}
+			forwarded = true
+			return emit(raw)
+		})
 		if err != nil {
 			if wrote {
 				_ = emit(json.RawMessage(`{"event":"error","data":"{\"type\":\"error\",\"error\":{\"type\":\"ai_result_unknown\",\"message\":\"query the original request\"}}"}`))
@@ -209,7 +243,9 @@ func (h *Handler) native(protocol string) gin.HandlerFunc {
 		if !wrote && record.ID != uuid.Nil {
 			c.Header("X-Glowloom-Request-Id", record.ID.String())
 		}
-		if record.State != "settled" || record.Receipt == nil {
+		// Manual reconciliation can resolve the money without recovering
+		// the original completion. Never return a synthetic SDK success.
+		if record.State != "settled" || record.Receipt == nil || model.Release != nil && record.Receipt.AgentDispatchID == "" {
 			if wrote {
 				_ = emit(json.RawMessage(`{"event":"error","data":"{\"type\":\"error\",\"error\":{\"type\":\"ai_result_unknown\",\"message\":\"query the original request\"}}"}`))
 			} else {
@@ -352,6 +388,9 @@ func (h *Handler) read(c *gin.Context) {
 	}
 	if out.Receipt != nil {
 		out.Receipt.PurchaseMicros = 0
+		out.Receipt.SupplierModel = ""
+		out.Receipt.AgentDispatchID = ""
+		out.Receipt.AgentAttemptID = ""
 	}
 	c.JSON(200, out)
 }
@@ -498,7 +537,13 @@ func problem(c *gin.Context, err error) {
 	c.JSON(status, gin.H{"type": "error", "error": gin.H{"type": kind, "message": kind}})
 }
 
-// models 列出调用凭据允许的原生协议模型 (legacy; superseded by internal/gateway/ingress).
+// models godoc
+// @Summary 列出统一网关已启用的可用模型
+// @Tags ai-gateway
+// @ID listAiIntegrationModels
+// @Produce json
+// @Success 200 {object} map[string]any
+// @Router /api/ai/models [get]
 func (h *Handler) models(c *gin.Context) {
 	grant := c.MustGet("ai_grant").(pg.Integration)
 	models, err := h.store(grant.Actor).WithGrant(grant.ID).GrantModels(c.Request.Context(), grant.Scope)
@@ -508,7 +553,22 @@ func (h *Handler) models(c *gin.Context) {
 	}
 	rows := []gin.H{}
 	for _, m := range models {
-		rows = append(rows, gin.H{"id": m.Name, "object": "model", "created": 0, "owned_by": "glowloom", "protocol": m.Protocol, "tools": m.Tools, "stream": m.Stream})
+		row := gin.H{"id": m.Name, "object": "model", "created": 0, "owned_by": "glowloom", "protocol": m.Protocol, "tools": m.Tools, "stream": m.Stream}
+		if m.Release != nil {
+			prices, err := m.Price.FlatTextCNY()
+			if err != nil {
+				problem(c, err)
+				return
+			}
+			row["sale_cny_per_million"] = prices
+			row["context_window"] = m.Release.ContextTokens
+			row["limits"] = m.Release.Limits
+			row["input_modalities"] = []string{"text"}
+			row["output_modalities"] = []string{"text"}
+			row["max_input_tokens"] = m.MaxInput
+			row["max_output_tokens"] = m.MaxOutput
+		}
+		rows = append(rows, row)
 	}
 	c.JSON(200, gin.H{"object": "list", "data": rows})
 }
@@ -628,14 +688,38 @@ func (h *Handler) budget(c *gin.Context) {
 	c.Status(204)
 }
 
-// chat OpenAI Chat 原生调用 (legacy; superseded by internal/gateway/ingress).
-func (h *Handler) chat(c *gin.Context) { h.native("chat")(c) }
+// chat godoc
+// @Summary OpenAI Chat 兼容统一对话接口
+// @Tags ai-gateway
+// @ID createAiChatCompletion
+// @Accept json
+// @Produce json
+// @Param body body object true "Chat Completions 请求"
+// @Success 200 {object} map[string]any
+// @Router /api/ai/chat/completions [post]
+func (h *Handler) chat(c *gin.Context) { h.native("chat", false)(c) }
 
-// responses OpenAI Responses 原生调用 (legacy; superseded by internal/gateway/ingress).
-func (h *Handler) responses(c *gin.Context) { h.native("responses")(c) }
+// responses godoc
+// @Summary OpenAI Responses 兼容统一推理接口
+// @Tags ai-gateway
+// @ID createAiResponse
+// @Accept json
+// @Produce json
+// @Param body body object true "Responses 请求"
+// @Success 200 {object} map[string]any
+// @Router /api/ai/responses [post]
+func (h *Handler) responses(c *gin.Context) { h.native("responses", false)(c) }
 
-// messages Anthropic Messages 原生调用 (legacy; superseded by internal/gateway/ingress).
-func (h *Handler) messages(c *gin.Context) { h.native("messages")(c) }
+// messages godoc
+// @Summary Anthropic Messages 兼容统一推理接口
+// @Tags ai-gateway
+// @ID createAiMessage
+// @Accept json
+// @Produce json
+// @Param body body object true "Messages 请求"
+// @Success 200 {object} map[string]any
+// @Router /api/ai/messages [post]
+func (h *Handler) messages(c *gin.Context) { h.native("messages", false)(c) }
 
 // requestLog 查看最近的网关请求 (legacy; superseded by internal/gateway/ingress).
 func (h *Handler) requestLog(c *gin.Context) {

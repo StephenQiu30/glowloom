@@ -97,13 +97,13 @@ func (s *Store) Model(ctx context.Context, name, protocol string) (domain.Model,
 }
 func scanRecord(tx *gorm.DB, id uuid.UUID) (domain.Record, error) {
 	var row struct {
-		ID, Scope, ModelID                              uuid.UUID
+		ID, Scope, ModelID, ReleaseID                   uuid.UUID
 		State                                           string
 		Held, Charged, Released                         int64
 		Receipt, Reconciliation, OutputDurationEvidence []byte
 		Created                                         time.Time
 	}
-	r := tx.Raw(`SELECT r.id,r.scope_id AS scope,r.model_id,r.state,COALESCE(h.amount,0) AS held,
+	r := tx.Raw(`SELECT r.id,r.scope_id AS scope,r.model_id,r.release_id,r.state,COALESCE(h.amount,0) AS held,
 		COALESCE((SELECT e.spent_delta FROM ai.money_event e WHERE e.scope_id=r.scope_id AND e.event_key='settle/'||r.id::text),h.charged,0) AS charged,
 		COALESCE(h.released,0) AS released,r.created_at AS created,
  a.receipt, a.output_duration_evidence, evidence.evidence AS reconciliation
@@ -117,7 +117,7 @@ func scanRecord(tx *gorm.DB, id uuid.UUID) (domain.Record, error) {
 	if r.RowsAffected != 1 {
 		return domain.Record{}, domain.ErrUnavailable
 	}
-	result := domain.Record{ID: row.ID, Scope: row.Scope, ModelID: row.ModelID, State: row.State, Held: row.Held, Charged: row.Charged, Released: row.Released, Created: row.Created}
+	result := domain.Record{ID: row.ID, ReleaseID: row.ReleaseID, Scope: row.Scope, ModelID: row.ModelID, State: row.State, Held: row.Held, Charged: row.Charged, Released: row.Released, Created: row.Created}
 	if len(row.Receipt) > 0 {
 		var receipt domain.Receipt
 		if json.Unmarshal(row.Receipt, &receipt) != nil {
@@ -267,24 +267,21 @@ func (s *Store) Admit(ctx context.Context, call domain.Call) (application.Dispat
 		return result, domain.ErrInvalid
 	}
 	validated, validateErr := application.Prepare(call.Model, call.Actor, call.Scope, call.Project, call.Run, call.Key, call.Origin, call.Raw)
-	if validateErr != nil || validated.Hash != call.Hash || validated.Limit != call.Limit || validated.Stream != call.Stream || validated.EstimatedVideoTokens != call.EstimatedVideoTokens {
+	if validateErr != nil || validated.Hash != call.Hash || validated.TextQuote != call.TextQuote || validated.Limit != call.Limit || validated.Stream != call.Stream || validated.EstimatedVideoTokens != call.EstimatedVideoTokens {
 		return result, domain.ErrInvalid
 	}
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := s.check(ctx, tx, call.Scope, call.Project, false); err != nil {
 			return err
 		}
-		if s.grant != uuid.Nil {
-			var present int
-			r := tx.Raw(`SELECT 1 FROM ai.integration_grant WHERE id=? AND scope_id=? AND NOT revoked AND expires_at>clock_timestamp() AND model_ids @> ?::jsonb FOR SHARE`, s.grant, call.Scope, string(mustJSON([]uuid.UUID{call.Model.ID}))).Scan(&present)
-			if r.Error != nil {
-				return r.Error
-			}
-			if r.RowsAffected != 1 || call.Run != s.grant {
-				return domain.ErrForbidden
+		if _, err := s.checkGrant(tx, call); err != nil {
+			return err
+		}
+		if call.Model.Release != nil {
+			if err := lockQuoteKey(tx, call); err != nil {
+				return err
 			}
 		}
-
 		verification := call.Origin == application.OnboardingOrigin || s.onboarding != uuid.Nil
 		var account walletBalance
 		if verification {
@@ -316,7 +313,20 @@ func (s *Store) Admit(ctx context.Context, call domain.Call) (application.Dispat
 			result.Call.ID = prior.ID
 			return err
 		}
-		if err := checkCallSale(tx, call, verification, true); err != nil {
+		var releasedRoute domain.Route
+		if call.Model.Release != nil {
+			if verification || call.Origin != "sdk" || s.grant == uuid.Nil {
+				return domain.ErrForbidden
+			}
+			var err error
+			releasedRoute, err = reviewedTextRoute(tx, call, planAdmission)
+			if err != nil {
+				return err
+			}
+			if err := checkTextConfirmation(tx, call); err != nil {
+				return err
+			}
+		} else if err := checkCallSale(tx, call, verification, true); err != nil {
 			return err
 		}
 		if call.Model.Protocol == "media" {
@@ -358,7 +368,7 @@ func (s *Store) Admit(ctx context.Context, call domain.Call) (application.Dispat
 				return domain.ErrConflict
 			}
 		}
-		if err := tx.Exec(`INSERT INTO ai.request(id,scope_id,actor_id,project_id,run_id,origin,idempotency_key,input_hash,model_id,contract,stream,deadline,state) VALUES(?,?,?,?,?,?,?,?,?,?::jsonb,?,?,'sending')`, call.ID, call.Scope, call.Actor, nullable(call.Project), nullable(call.Run), call.Origin, call.Key, call.Hash, call.Model.ID, string(contract), call.Stream, call.Deadline).Error; err != nil {
+		if err := tx.Exec(`INSERT INTO ai.request(id,scope_id,actor_id,project_id,run_id,origin,idempotency_key,input_hash,model_id,release_id,contract,stream,deadline,state) VALUES(?,?,?,?,?,?,?,?,?,?,?::jsonb,?,?,'sending')`, call.ID, call.Scope, call.Actor, nullable(call.Project), nullable(call.Run), call.Origin, call.Key, call.Hash, call.Model.ID, textReleaseID(call.Model), string(contract), call.Stream, call.Deadline).Error; err != nil {
 			return err
 		}
 		if !verification {
@@ -374,7 +384,16 @@ func (s *Store) Admit(ctx context.Context, call domain.Call) (application.Dispat
 				return err
 			}
 		}
-		attempt, route, err := s.bindAttempt(tx, call, uuid.Nil, s.onboarding, 1)
+		var attempt uuid.UUID
+		var route domain.Route
+		if call.Model.Release != nil {
+			if err := saveTextQuote(tx, call); err != nil {
+				return err
+			}
+			attempt, route, err = insertAttempt(tx, call, releasedRoute, 1)
+		} else {
+			attempt, route, err = s.bindAttempt(tx, call, uuid.Nil, s.onboarding, 1)
+		}
 		if err != nil {
 			return err
 		}
@@ -389,7 +408,7 @@ func (s *Store) Admit(ctx context.Context, call domain.Call) (application.Dispat
 			}
 			held = 0
 		}
-		result = application.Dispatch{Call: call, Attempt: attempt, Route: route, Send: true, Record: domain.Record{ID: call.ID, Scope: call.Scope, ModelID: call.Model.ID, State: "sending", Held: held}}
+		result = application.Dispatch{OrgID: s.actor.OrgID, Call: call, Attempt: attempt, Route: route, Send: true, Record: domain.Record{ID: call.ID, Scope: call.Scope, ModelID: call.Model.ID, State: "sending", Held: held}}
 		// Commit the recovery window with admission, including synchronous SDK/Agent calls.
 		return taskruntime.Enqueue(ctx, tx, "ai.recover", call.ID.String(), call.Deadline.Add(15*time.Second))
 	})
@@ -502,19 +521,20 @@ func (s *Store) bindAttempt(tx *gorm.DB, call domain.Call, excluded, verificatio
 	}
 	// Never execute external network RPCs while holding FOR UPDATE quota/wallet locks.
 	// Deterministic priority ordering from SQL already selects the highest-priority healthy route.
-	selected := routes[0].ID
-	for _, route := range routes {
-		if route.ID != selected {
-			continue
-		}
-		raw, _ := json.Marshal(route)
-		id := uuid.New()
-		if err := tx.Exec(`INSERT INTO ai.attempt(id,request_id,number,route_id,credential_id,quota_group,contract,state) VALUES(?,?,?,?,?,?,?::jsonb,'sending')`, id, call.ID, number, route.ID, route.Credential, route.Group, string(raw)).Error; err != nil {
-			return uuid.Nil, domain.Route{}, err
-		}
-		return id, route, nil
+	return insertAttempt(tx, call, routes[0], number)
+}
+
+func insertAttempt(tx *gorm.DB, call domain.Call, route domain.Route, number int) (uuid.UUID, domain.Route, error) {
+	raw, err := json.Marshal(route)
+	if err != nil {
+		return uuid.Nil, domain.Route{}, err
 	}
-	return uuid.Nil, domain.Route{}, domain.ErrUnavailable
+	id := uuid.New()
+	if err := tx.Exec(`INSERT INTO ai.attempt(id,request_id,number,route_id,credential_id,quota_group,contract,release_id,state)
+ VALUES(?,?,?,?,?,?,?::jsonb,?,'sending')`, id, call.ID, number, route.ID, route.Credential, route.Group, string(raw), textReleaseID(call.Model)).Error; err != nil {
+		return uuid.Nil, domain.Route{}, err
+	}
+	return id, route, nil
 }
 
 // Unknown never frees credits or reopens a send, including client cancellation.
@@ -572,7 +592,11 @@ func (s *Store) SaveReceipt(ctx context.Context, request, attempt uuid.UUID, rec
 		if json.Unmarshal(row.Contract, &route) != nil {
 			return domain.ErrInvalid
 		}
-		if err := restoreProbedQuota(tx, attempt); err != nil {
+		if model.Release != nil {
+			if err := textUsageEvidence(tx, request, attempt, model, receipt, hash); err != nil {
+				return err
+			}
+		} else if err := restoreProbedQuota(tx, attempt); err != nil {
 			return err
 		}
 		if model.UsesVideoDeliveryMeter() {
@@ -589,7 +613,7 @@ func (s *Store) SaveReceipt(ctx context.Context, request, attempt uuid.UUID, rec
 				len(result.MediaArtifacts(strings.TrimSuffix(model.Capability, ".generate"))) == 0 {
 				return domain.ErrInvalid
 			}
-			if err := tx.Exec("UPDATE ai.attempt SET receipt=?::jsonb,digest=?,state='received' WHERE id=?", string(raw), hash, attempt).Error; err != nil {
+			if err := tx.Exec("UPDATE ai.attempt SET receipt=?::jsonb,digest=?,state='received',received_at=clock_timestamp() WHERE id=?", string(raw), hash, attempt).Error; err != nil {
 				return err
 			}
 			if err := tx.Exec("UPDATE ai.request SET state='unknown',updated_at=clock_timestamp() WHERE id=?", request).Error; err != nil {
@@ -604,13 +628,13 @@ func (s *Store) SaveReceipt(ctx context.Context, request, attempt uuid.UUID, rec
 		if err != nil || cost != receipt.PurchaseMicros {
 			return domain.ErrInvalid
 		}
-		if err := tx.Exec("UPDATE ai.attempt SET receipt=?::jsonb,digest=?,state='received' WHERE id=?", string(raw), hash, attempt).Error; err != nil {
+		if err := tx.Exec("UPDATE ai.attempt SET receipt=?::jsonb,digest=?,state='received',received_at=clock_timestamp() WHERE id=?", string(raw), hash, attempt).Error; err != nil {
 			return err
 		}
 		if err := tx.Exec("UPDATE ai.request SET state='received',updated_at=clock_timestamp() WHERE id=? AND state IN ('sending','pending','unknown')", request).Error; err != nil {
 			return err
 		}
-		return taskruntime.Enqueue(ctx, tx, "ai.settle", request.String(), time.Now())
+		return taskruntime.Enqueue(ctx, tx, SettlementKind, request.String(), time.Now())
 	})
 }
 
@@ -739,6 +763,9 @@ func settleWallet(tx *gorm.DB, call domain.Call, model domain.Model, account wal
 	if err != nil {
 		return err
 	}
+	if model.Release != nil && (charge == 0 || charge > record.Held) {
+		return domain.ErrUnknown
+	}
 	if !variable {
 		charge = min(charge, record.Held)
 	}
@@ -785,7 +812,7 @@ func settleWallet(tx *gorm.DB, call domain.Call, model domain.Model, account wal
 func (s *Store) Backup(ctx context.Context, failed application.Dispatch) (application.Dispatch, error) {
 	next := failed
 	next.Send = false
-	if failed.Call.Origin == application.OnboardingOrigin {
+	if failed.Call.Model.Release != nil || failed.Call.Origin == application.OnboardingOrigin {
 		return next, domain.ErrUnavailable
 	}
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
@@ -849,7 +876,7 @@ func (s *Store) ReleaseNotSent(ctx context.Context, d application.Dispatch, caus
 		if r.RowsAffected != 1 {
 			return domain.ErrUnknown
 		}
-		if transportFailure {
+		if transportFailure && d.Call.Model.Release == nil {
 			if err := coolDownUnsentQuota(tx, d.Attempt); err != nil {
 				return err
 			}
@@ -866,7 +893,13 @@ func (s *Store) ReleaseNotSent(ctx context.Context, d application.Dispatch, caus
 		if err != nil {
 			return err
 		}
-		return releaseHeld(tx, d.Call, &out)
+		if err := releaseHeld(tx, d.Call, &out); err != nil {
+			return err
+		}
+		if out.ReleaseID != uuid.Nil && transportFailure {
+			return taskruntime.Enqueue(ctx, tx, SettlementKind, d.Call.ID.String(), time.Now())
+		}
+		return nil
 	})
 	return out, err
 }

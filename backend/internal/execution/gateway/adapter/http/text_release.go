@@ -1,0 +1,59 @@
+package http
+
+import (
+	"net/http"
+	"time"
+
+	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
+
+	pg "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/postgres"
+	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
+	identityhttp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/http"
+)
+
+// ChatQuote is the scoped SDK view. It does not expose account balances,
+// internal routing, procurement rates or credentials.
+type ChatQuote struct {
+	OperationID     uuid.UUID `json:"operation_id"`
+	ReleaseID       uuid.UUID `json:"release_id"`
+	MaxCredits      int64     `json:"max_credits"`
+	EstimatedMicros int64     `json:"estimated_cny_micros"`
+	InputBound      int64     `json:"input_token_bound"`
+	OutputLimit     int64     `json:"output_token_limit"`
+	Expires         time.Time `json:"expires_at"`
+}
+
+// quoteChat previews the maximum hold without granting permission to dispatch.
+// @Summary 预估文本请求的冻结上限
+// @ID quoteAiChatCompletion
+// @Tags ai-gateway
+// @Accept json
+// @Produce json
+// @Param body body object true "Chat Completions 请求"
+// @Success 200 {object} ChatQuote
+// @Router /api/ai/chat/completions/quote [post]
+func (h *Handler) quoteChat(c *gin.Context) { h.native("chat", true)(c) }
+
+// publishTextRelease activates an already reviewed channel, mode and prices.
+// @Summary 启用已核验的文本模型版本
+// @ID publishAiTextRelease
+// @Tags ai-gateway
+// @Accept json
+// @Produce json
+// @Param body body pg.TextPublication true "已审核的规格与价格引用"
+// @Success 200 {object} map[string]string
+// @Router /api/ai/admin/text-releases [post]
+func (h *Handler) publishTextRelease(c *gin.Context) {
+	var cmd pg.TextPublication
+	if bindOnboarding(c, 4096, &cmd) != nil {
+		problem(c, domain.ErrInvalid)
+		return
+	}
+	id, err := h.store(identityhttp.Principal(c)).PublishTextRelease(c.Request.Context(), cmd)
+	if err != nil {
+		problem(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"release_id": id})
+}

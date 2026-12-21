@@ -10,6 +10,7 @@ import (
 
 	pg "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/postgres"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
+	agentpb "github.com/StephenQiu30/glowloom-server/backend/internal/gen/agent"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/taskruntime"
 )
@@ -78,12 +79,34 @@ func (r *Runtime) RegisterWorker(handlers map[string]taskruntime.Handler) {
 		if err != nil {
 			return time.Time{}, err
 		}
-		_, err = pg.New(r.DB, identity.Principal{}, nil).WithHeatmapInvalidator(r.HeatmapCache).Settle(ctx, id)
+		record, err := pg.New(r.DB, identity.Principal{}, nil).WithHeatmapInvalidator(r.HeatmapCache).Settle(ctx, id)
 		if errors.Is(err, domain.ErrFunds) || errors.Is(err, domain.ErrBudget) {
 			return time.Now().Add(time.Minute), nil
 		}
 		if err != nil {
 			return time.Now().Add(time.Second), err
+		}
+		// Atomic with the receipt or a proven pre-send release. Replaying
+		// this job only acknowledges a durable decision; it cannot send.
+		if record.ReleaseID == uuid.Nil {
+			return time.Time{}, nil
+		}
+		ack := &agentpb.AcknowledgeSettlementRequest{RequestId: id.String(), ScopeId: record.Scope.String(), ModelReleaseId: record.ReleaseID.String()}
+		switch {
+		case record.State == "released":
+			ack.ReleasedBeforeSend = true
+		case record.State == "settled" && record.Receipt != nil && record.Receipt.AgentDispatchID != "":
+			ack.DispatchId = record.Receipt.AgentDispatchID
+			ack.AttemptId = record.Receipt.AgentAttemptID
+			ack.ProviderRequestId = record.Receipt.UpstreamID
+		default:
+			// A manually reconciled statement has no successful SDK receipt.
+			return time.Time{}, nil
+		}
+		ackCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		if err := r.AgentGateway.AcknowledgeSettlement(ackCtx, ack); err != nil {
+			return time.Now().Add(5 * time.Second), err
 		}
 		return time.Time{}, nil
 	}

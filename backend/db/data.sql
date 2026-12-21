@@ -731,3 +731,39 @@ INSERT INTO log_center.cursor_key(singleton) VALUES(true) ON CONFLICT (singleton
 
 -- Default observation policy for the local diagnostic environment.
 INSERT INTO log_center.recovery_policy(environment,window_seconds,min_success) VALUES('local',300,5) ON CONFLICT (environment) DO NOTHING;
+
+-- AC-PRICE-01. Direct OpenAI Standard reference only. Prices are USD per 1M
+-- tokens. Never derive authorization, an FX rate or a selling price from it.
+DO $text_seed$
+DECLARE
+ profile constant uuid := 'c7448f85-7e52-4673-a2e2-cf832c415401';
+ retirement constant uuid := 'c7448f85-7e52-4673-a2e2-cf832c415402';
+ tariff constant uuid := 'c7448f85-7e52-4673-a2e2-cf832c415403';
+ model constant uuid := 'c7448f85-7e52-4673-a2e2-cf832c415404';
+ revision constant uuid := 'c7448f85-7e52-4673-a2e2-cf832c415405';
+ reference constant uuid := 'c7448f85-7e52-4673-a2e2-cf832c415406';
+ parameters constant uuid := 'c7448f85-7e52-4673-a2e2-cf832c415407';
+ model_url constant text := 'https://developers.openai.com/api/docs/models/gpt-4o';
+BEGIN
+ -- An identical seed is a no-op. A different row for the same identity
+ -- hits the immutable trigger rather than silently retaining a stale value.
+ INSERT INTO catalog.source_evidence AS current_row(id,kind,url,observed_at,locator) VALUES
+  (profile,'model',model_url,'2026-12-21','Context window, features and alias snapshot'),
+  (retirement,'retirement','https://developers.openai.com/api/docs/deprecations','2026-12-21','2027-01-14 / gpt-4o'),
+  (parameters,'parameters','https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create','2026-12-21','Chat Completions / request parameters and service tier'),
+  (tariff,'tariff',model_url,'2026-12-21','Text tokens / Standard')
+ ON CONFLICT (id) DO UPDATE SET id=excluded.id WHERE current_row.* IS DISTINCT FROM excluded.*;
+ INSERT INTO catalog.upstream_model AS current_row(id,provider,protocol,region,upstream_id,display_name,base_url,is_alias)
+ VALUES(model,'openai','openai_chat','global','gpt-4o','GPT-4o','https://api.openai.com/v1',true)
+ ON CONFLICT (id) DO UPDATE SET id=excluded.id WHERE current_row.* IS DISTINCT FROM excluded.*;
+ INSERT INTO catalog.upstream_revision AS current_row(id,upstream_model_id,snapshot_key,source_id,response_model,retire_at,retirement_source_id)
+ VALUES(revision,model,'2026-12-21',profile,'gpt-4o-2024-08-06','2027-01-14 00:00:00+00',retirement)
+ ON CONFLICT (id) DO UPDATE SET id=excluded.id WHERE current_row.* IS DISTINCT FROM excluded.*;
+ INSERT INTO catalog.text_profile AS current_row(upstream_revision_id,context_tokens,max_output_tokens,supports_stream,supports_tools,supports_images,
+  parameter_source_id,temperature_min,temperature_max,top_p_min,top_p_max,max_stop_sequences)
+ VALUES(revision,128000,16384,true,true,true,parameters,0,2,0,1,4)
+ ON CONFLICT (upstream_revision_id) DO UPDATE SET upstream_revision_id=excluded.upstream_revision_id WHERE current_row.* IS DISTINCT FROM excluded.*;
+ INSERT INTO catalog.reference_tariff AS current_row(id,upstream_revision_id,source_id,service_tier,currency,input_rate,cached_rate,output_rate)
+ VALUES(reference,revision,tariff,'standard','USD',2.50,1.25,10.00)
+ ON CONFLICT (id) DO UPDATE SET id=excluded.id WHERE current_row.* IS DISTINCT FROM excluded.*;
+END $text_seed$;

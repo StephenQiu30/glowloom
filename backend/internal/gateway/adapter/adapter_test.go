@@ -6,101 +6,28 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/gateway/adapter"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/gateway/model"
 )
 
-func TestOpenAICompatStreamSetsIncludeUsageAndGuardsParallelToolCalls(t *testing.T) {
-	var seenBody map[string]any
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		raw, _ := io.ReadAll(r.Body)
-		_ = json.Unmarshal(raw, &seenBody)
-		w.Header().Set("Content-Type", "text/event-stream")
-		_, _ = w.Write([]byte("data: {\"id\":\"cmpl-1\",\"choices\":[{\"delta\":{\"content\":\"hello \"}}]}\n\n"))
-		_, _ = w.Write([]byte("data: {\"id\":\"cmpl-1\",\"choices\":[{\"delta\":{\"content\":\"world\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":5,\"total_tokens\":15}}\n\n"))
-		_, _ = w.Write([]byte("data: [DONE]\n\n"))
+func TestEmbeddingUsesOnlyTheVectorProtocol(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/embeddings" || r.Header.Get("Authorization") != "Bearer isolated" {
+			t.Error("unexpected embedding endpoint")
+		}
+		_, _ = io.WriteString(w, `{"data":[{"index":0,"embedding":[0.3,0.5]}],"usage":{"prompt_tokens":5,"total_tokens":5}}`)
 	}))
-	defer srv.Close()
-
-	fc := adapter.NewFencedClient(true)
-	fc.OverrideTransport = srv.Client().Transport
-	ta := adapter.NewTextAdapter(fc)
-
-	parallelFalse := false
-	target := model.ResolvedTarget{
-		Model:         model.LogicalModel{Code: "openai/gpt-4o"},
-		Route:         model.LogicalModelRoute{Protocol: model.ProtocolOpenAIChat},
-		Secret:        model.CredentialSecret{APIKey: "sk-test"},
-		UpstreamModel: "gpt-4o",
-		BaseURL:       srv.URL + "/v1",
-		AllowPrivate:  true,
-	}
-	var streamed strings.Builder
-	resp, err := ta.StreamChat(context.Background(), target, model.CanonicalChatRequest{
-		Model:             "openai/gpt-4o",
-		Messages:          []model.CanonicalMessage{{Role: "user", Content: json.RawMessage(`"hi"`)}},
-		Stream:            true,
-		ParallelToolCalls: &parallelFalse, // No tools passed -> must NOT be injected!
-	}, func(ch model.CanonicalStreamChunk) error {
-		streamed.WriteString(ch.TextDelta)
-		return nil
-	})
-	if err != nil {
-		t.Fatalf("stream chat: %v", err)
-	}
-	if streamed.String() != "hello world" {
-		t.Fatalf("expected streamed 'hello world', got %q", streamed.String())
-	}
-	if resp.Usage.InputTokens != 10 || resp.Usage.OutputTokens != 5 || resp.Usage.Source != "provider_usage" {
-		t.Fatalf("unexpected usage: %+v", resp.Usage)
-	}
-	so, ok := seenBody["stream_options"].(map[string]any)
-	if !ok || so["include_usage"] != true {
-		t.Fatalf("expected stream_options.include_usage=true, got %+v", seenBody["stream_options"])
-	}
-	if _, injected := seenBody["parallel_tool_calls"]; injected {
-		t.Fatalf("parallel_tool_calls must NOT be injected when no tools are provided")
-	}
-}
-
-func TestGeminiNeverReceivesParallelToolCalls(t *testing.T) {
-	var seenBody map[string]any
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		raw, _ := io.ReadAll(r.Body)
-		_ = json.Unmarshal(raw, &seenBody)
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"candidates":[{"finishReason":"STOP","content":{"parts":[{"text":"ok from gemini"}]}}],"usageMetadata":{"promptTokenCount":4,"candidatesTokenCount":3,"totalTokenCount":7}}`))
-	}))
-	defer srv.Close()
-
-	fc := adapter.NewFencedClient(true)
-	fc.OverrideTransport = srv.Client().Transport
-	ta := adapter.NewTextAdapter(fc)
-
-	parallelFalse := false
-	resp, err := ta.Chat(context.Background(), model.ResolvedTarget{
-		Model:         model.LogicalModel{Code: "google/gemini-2.5-pro"},
-		Route:         model.LogicalModelRoute{Protocol: model.ProtocolGemini},
-		Secret:        model.CredentialSecret{APIKey: "gm-key"},
-		UpstreamModel: "gemini-2.5-pro",
-		BaseURL:       srv.URL,
-		AllowPrivate:  true,
-	}, model.CanonicalChatRequest{
-		Model:             "google/gemini-2.5-pro",
-		Messages:          []model.CanonicalMessage{{Role: "user", Content: json.RawMessage(`"hi"`)}},
-		ParallelToolCalls: &parallelFalse,
-	})
-	if err != nil {
-		t.Fatalf("gemini chat: %v", err)
-	}
-	if resp.Content != "ok from gemini" || resp.Usage.TotalTokens != 7 {
-		t.Fatalf("unexpected gemini resp: %+v", resp)
-	}
-	if _, injected := seenBody["parallel_tool_calls"]; injected {
-		t.Fatalf("Gemini payload must never contain parallel_tool_calls")
+	defer server.Close()
+	client := adapter.NewFencedClient(true)
+	client.OverrideTransport = server.Client().Transport
+	result, err := adapter.NewEmbeddingAdapter(client).Embed(t.Context(), model.ResolvedTarget{
+		Model: model.LogicalModel{Code: "test-vector"}, Secret: model.CredentialSecret{APIKey: "isolated"},
+		BaseURL: server.URL + "/v1", UpstreamModel: "vectors", AllowPrivate: true, Route: model.LogicalModelRoute{Protocol: model.ProtocolOpenAIEmbedding},
+	}, model.CanonicalEmbeddingRequest{Inputs: []string{"query"}})
+	if err != nil || result.Usage.InputTokens != 5 || len(result.Embeddings) != 1 || len(result.Embeddings[0]) != 2 {
+		t.Fatalf("embedding response %+v, %v", result, err)
 	}
 }
 

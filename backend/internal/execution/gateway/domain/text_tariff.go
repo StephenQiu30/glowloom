@@ -129,9 +129,21 @@ func (t TextTariff) offPeak(u Usage) (bool, error) {
 	return to, nil
 }
 
+// TextUnits separates included cache and reasoning usage exactly once for
+// both the wallet calculation and the auditable tariff line quantities.
+type TextUnits struct {
+	Input, CacheRead, CacheWrite, Output, Reasoning int64
+}
+
+// TextUnits returns the disjoint metered quantities for validated usage.
+func (u Usage) TextUnits() TextUnits {
+	return TextUnits{Input: u.Input - u.CacheRead - u.CacheWrite, CacheRead: u.CacheRead, CacheWrite: u.CacheWrite, Output: u.Output - u.Reasoning, Reasoning: u.Reasoning}
+}
+
 func (r TextRates) amountMicros(u Usage, bound bool) *big.Rat {
 	rates, _ := r.parse()
-	units := [...]int64{u.Input - u.CacheRead - u.CacheWrite, u.CacheRead, u.CacheWrite, u.Output - u.Reasoning, u.Reasoning}
+	q := u.TextUnits()
+	units := [...]int64{q.Input, q.CacheRead, q.CacheWrite, q.Output, q.Reasoning}
 	if bound {
 		if rates[4].Cmp(rates[3]) > 0 {
 			rates[3] = rates[4]

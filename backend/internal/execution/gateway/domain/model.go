@@ -159,11 +159,15 @@ func (p Price) Cost(u Usage) (int64, error) {
 }
 
 func (p Price) convert(amount *big.Rat) (int64, error) {
+	return ceil(p.inCNY(amount))
+}
+
+func (p Price) inCNY(amount *big.Rat) *big.Rat {
 	for _, s := range []string{p.FX, p.Multiplier, p.Discount} {
 		r, _ := new(big.Rat).SetString(s)
 		amount.Mul(amount, r)
 	}
-	return ceil(amount)
+	return amount
 }
 func ceil(r *big.Rat) (int64, error) {
 	q, rem := new(big.Int), new(big.Int)
@@ -194,7 +198,8 @@ func Digest(raw []byte) string { sum := sha256.Sum256(raw); return hex.EncodeToS
 
 // Model is a published immutable product contract, independent of old catalogs.
 type Model struct {
-	PresetKey string `json:"preset_key,omitempty"`
+	Release   *TextRelease `json:"release,omitempty"`
+	PresetKey string       `json:"preset_key,omitempty"`
 	// OutputPolicy declares the published provider success review contract; empty remains pending.
 	OutputPolicy  string               `json:"output_policy,omitempty"`
 	Capability    string               `json:"capability,omitempty"`
@@ -223,6 +228,9 @@ func (m Model) DispatchWindow() time.Duration {
 
 // Validate checks the declared native protocol and bounded product contract.
 func (m Model) Validate() error {
+	if m.Release != nil && !m.validTextRelease() {
+		return ErrInvalid
+	}
 	if len(m.PresetKey) > 200 || m.ID == uuid.Nil || m.Name == "" || !Protocol(m.Protocol) || m.Price.Validate() != nil || m.MaxInput < 1 || m.MaxInput > 1<<20 || m.MaxOutput < 1 || m.MaxOutput > 1<<24 || (m.VideoMetering == nil && m.MaxOutput > 1<<20) || m.PurchaseCap < 0 {
 		return ErrInvalid
 	}
@@ -285,6 +293,7 @@ type Route struct {
 
 // Call is a server-authorized logical operation. Its limit is credits, not money.
 type Call struct {
+	TextQuote            TextQuote `json:",omitzero"`
 	ID                   uuid.UUID
 	Scope                uuid.UUID
 	Actor                uuid.UUID
@@ -313,6 +322,9 @@ type MediaCreditEstimate struct {
 
 // Receipt persists protocol output before settlement so crash recovery never buys it again.
 type Receipt struct {
+	SupplierModel     string            `json:"supplier_model,omitempty"`
+	AgentDispatchID   string            `json:"agent_dispatch_id,omitempty"`
+	AgentAttemptID    string            `json:"agent_attempt_id,omitempty"`
 	Pending           bool              `json:"pending,omitempty"`
 	Body              json.RawMessage   `json:"body"`
 	Events            []json.RawMessage `json:"events,omitempty"`
@@ -326,6 +338,7 @@ type Receipt struct {
 
 // Record is the durable response returned by submission, replay or recovery.
 type Record struct {
+	ReleaseID uuid.UUID `json:"-"`
 	// Queued is a project-view observation. It is never part of a receipt
 	// or used to decide whether a dispatch may be sent.
 	Queued   bool      `json:"-"`
