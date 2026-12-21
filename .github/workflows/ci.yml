@@ -172,7 +172,7 @@ jobs:
           createdb glowloom_ci_seed
           psql -d glowloom_ci_seed -X --single-transaction -v ON_ERROR_STOP=1 -f db/schema.sql -f db/data.sql
           createdb schema_probe
-          for database in glowloom_owner_ci_test glowloom_governance glowloom_billing_ci_test glowloom_agent_test glowloom_studio_inputs_test glowloom_business_test; do
+          for database in glowloom_owner_ci_test glowloom_governance glowloom_billing_ci_test glowloom_agent_test glowloom_studio_inputs_test glowloom_business_test glowloom_ai_rebuild_test; do
             createdb --template=glowloom_ci_seed "$database"
           done
           if [[ "$FULL_REGRESSION" != true ]]; then
@@ -194,7 +194,7 @@ jobs:
             glowloom_agent_canvas_test glowloom_agent_shot_ci_test \
             glowloom_shot_pipeline_ci_test glowloom_boundary_test glowloom_tasks_test glowloom_maintenance_test \
             glowloom_receipt glowloom_stage_handoff_test glowloom_media_ingest_test glowloom_media_store_test \
-            glowloom_gateway_test glowloom_ai_rebuild_test \
+            glowloom_gateway_test \
             glowloom_script_recovery_ci_test glowloom_library notifications_ci_test glowloom_document_ci_test \
             glowloom_approval_ci_test; do
             createdb --template=glowloom_ci_seed "$database"
