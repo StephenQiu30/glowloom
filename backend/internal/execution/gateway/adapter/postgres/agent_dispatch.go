@@ -156,7 +156,7 @@ type agentAttempt struct {
 	InputBound, OutputLimit             int64
 	UsesTools                           bool
 	StartedAt                           time.Time
-	ReceivedAt                          *time.Time
+	ReceivedAt                          time.Time
 	BillingEnd                          string
 }
 
@@ -164,7 +164,7 @@ func (s *Store) originalAgentDispatch(ctx context.Context, in AgentDispatchSettl
 	var d application.Dispatch
 	var row agentAttempt
 	q := s.db.WithContext(ctx).Raw(`SELECT q.org_id AS org,r.scope_id AS scope,r.actor_id AS actor,r.project_id AS project,r.run_id AS run,
- r.input_hash,r.state,r.contract AS model,a.id AS attempt,a.state AS attempt_state,a.contract AS route,a.started_at,a.received_at,a.receipt #>> '{usage,billing_received_at}' AS billing_end,
+ r.input_hash,r.state,r.contract AS model,a.id AS attempt,a.state AS attempt_state,a.contract AS route,a.started_at,COALESCE(a.received_at,clock_timestamp()) AS received_at,a.receipt #>> '{usage,billing_received_at}' AS billing_end,
  q.input_bound,q.output_limit,q.uses_tools FROM ai.request r JOIN ai.attempt a ON a.request_id=r.id AND a.number=1
  JOIN ai.quote_snapshot q ON q.request_id=r.id WHERE r.id=? AND r.origin=?`, in.FreezeID, agentGatewayOrigin).Scan(&row)
 	if q.Error != nil {
@@ -256,10 +256,9 @@ func (s *Store) SettleAgentDispatch(ctx context.Context, in AgentDispatchSettleI
 		in.Usage.Output > row.OutputLimit || len(in.RawUsageJSON) > 64<<10 {
 		return unknown()
 	}
-	received := time.Now().UTC()
-	if row.ReceivedAt != nil {
-		received = *row.ReceivedAt
-	}
+	// The attempt started on the database clock. Use the same clock for
+	// first delivery and preserve the original pricing interval on replay.
+	received := row.ReceivedAt.UTC()
 	if row.BillingEnd != "" {
 		received, err = time.Parse(time.RFC3339Nano, row.BillingEnd)
 		if err != nil {
