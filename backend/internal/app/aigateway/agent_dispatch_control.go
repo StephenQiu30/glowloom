@@ -93,22 +93,23 @@ func (d *DispatchControlPlane) ResolveDispatchPlan(ctx context.Context, req *age
 			return domain.ErrForbidden
 		}
 
-		access, err := scopewire.ProvideWorkerProjectContentAccess(tx).Authorize(ctx, actor, input.Project, true)
-		if err != nil || access.OwnerScopeID != input.Scope || access.OrgID != actor.OrgID {
-			return domain.ErrForbidden
-		}
+		// Match the control path: lock run authorization before project and identity rows.
 		var run struct {
 			Scope          []byte
 			ModelSelection []byte
 		}
 		q := tx.Raw(`SELECT scope,model_selection FROM agent_business.run_authorization
- WHERE root_run_id=? AND NOT barrier AND NOT terminal FOR SHARE`, input.Run).Scan(&run)
+ WHERE root_run_id=? AND NOT barrier AND NOT terminal FOR UPDATE`, input.Run).Scan(&run)
 		if q.Error != nil {
 			return q.Error
 		}
 		var scope agentdomain.Scope
 		if q.RowsAffected != 1 || json.Unmarshal(run.Scope, &scope) != nil ||
 			scope.ActorID != actor.ID || scope.OrgID != actor.OrgID || scope.ScopeID != input.Scope || scope.ProjectID != input.Project {
+			return domain.ErrForbidden
+		}
+		access, err := scopewire.ProvideWorkerProjectContentAccess(tx).Authorize(ctx, actor, input.Project, true)
+		if err != nil || access.OwnerScopeID != input.Scope || access.OrgID != actor.OrgID {
 			return domain.ErrForbidden
 		}
 		if err := agentpg.ValidatePinnedSkills(tx, input.Run, scope); err != nil {

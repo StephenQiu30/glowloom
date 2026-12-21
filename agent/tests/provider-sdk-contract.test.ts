@@ -159,7 +159,10 @@ describe('Agent image gateway', () => {
     let calls = 0;
     const send = async () => {
       calls++;
-      return new Response('failure', {status: 503});
+      return new Response('failure', {
+        status: 503,
+        headers: {'x-request-id': 'req_probe'},
+      });
     };
     const signal = new AbortController().signal;
     await expect(runGatewayImage(request, send, signal)).rejects.toThrow();
@@ -170,7 +173,7 @@ describe('Agent image gateway', () => {
         send,
         signal,
       ),
-    ).rejects.toThrow();
+    ).rejects.toMatchObject({status: 503, requestId: 'req_probe'});
     expect(calls).toBe(1);
   });
 });

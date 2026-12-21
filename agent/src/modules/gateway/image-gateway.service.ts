@@ -4,6 +4,17 @@ import {generateImage} from 'ai';
 import {z} from 'zod';
 import type {GatewayMediaRequest} from '../../generated/proto/glowloom/agent/runtime.js';
 
+export class ImageResponseError extends Error {
+  readonly requestId?: string;
+  constructor(
+    readonly status: number,
+    id: string | null,
+  ) {
+    super('Missing usable image receipt');
+    if (id && /^[a-zA-Z0-9_-]{1,128}$/.test(id)) this.requestId = id;
+  }
+}
+
 const endpoints = {
   openai: 'https://api.openai.com/v1',
   volcengine_ark: 'https://ark.cn-beijing.volces.com/api/v3',
@@ -42,6 +53,7 @@ export async function runGatewayImage(
     JSON.parse(Buffer.from(request.payload).toString('utf8')),
   );
   let receipt: Buffer | undefined;
+  let responseError: ImageResponseError | undefined;
   let requestId = '';
   let sent = false;
   const transport: typeof fetch = async (url, init) => {
@@ -64,9 +76,14 @@ export async function runGatewayImage(
       headers,
       body: JSON.stringify(body),
     });
+    responseError = new ImageResponseError(
+      response.status,
+      response.headers.get('x-request-id') ??
+        response.headers.get('x-tt-logid'),
+    );
     if (!response.ok || !response.body) {
       await response.body?.cancel();
-      throw new Error('Image provider rejected request');
+      throw responseError;
     }
     receipt = await readReceipt(response.body, 64 << 20);
     requestId =
@@ -96,9 +113,12 @@ export async function runGatewayImage(
       : {}),
     providerOptions:
       adapter === 'openai' ? {openai: rest} : {compatible: params},
+  }).catch((error: unknown) => {
+    // The SDK may wrap a transport error. Never log its body or headers.
+    throw responseError ?? error;
   });
   if (!receipt || result.images.length !== 1)
-    throw new Error('Missing image receipt');
+    throw responseError ?? new Error('Missing image receipt');
   return {receipt, requestId};
 }
 

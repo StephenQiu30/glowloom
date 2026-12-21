@@ -226,7 +226,7 @@ func (r *Runtime) deliverArtifact(ctx context.Context, source deliverySource, re
 		state = "ready"
 	}
 	summary := OutputSummary{RequestID: id, AssetID: asset.ID, Kind: kind, Status: string(asset.Status), SHA256: manifest.SHA256, Metadata: manifest.Metadata}
-	if state == "ready" && source.Call.MediaEstimate != nil && source.Call.MediaEstimate.Variable && source.Call.Model.UsesVideoDeliveryMeter() {
+	if state == "ready" && source.Call.MediaEstimate != nil && source.Call.MediaEstimate.Variable && source.Call.Model.RequiresDelivery() {
 		asset.Status = mediadomain.StatusProcessing
 	}
 	return r.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {

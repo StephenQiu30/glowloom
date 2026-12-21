@@ -15,3 +15,42 @@
 ## 停止新单与回退
 
 出现产物错误、用量异常或采购差异时，暂停受影响版本的新单。先前版本的合同、凭据和路由仍合格时，把新请求切回该版本。已派发的任务、流、用量与采购核对沿原记录处理。供应商原单无法确认时保留待核对记录及关联凭据引用。
+## 新增模型接入指南
+
+已有账号增加型号时，从「接入渠道」选原账号，读取目录并按上游完整 ID 选择。找不到型号时，先检查区域、账号权限、代理和别名，再按下表补预设。相同展示名不代表相同合同。音乐暂不接入。
+
+| 阶段 | 操作 | 通过条件 |
+| --- | --- | --- |
+| 识别型号 | 记录供应商、区域、标准端点、原生协议、API 型号、响应快照、下线日期及替代型号 | 精确命中授权目录，别名和日期版分别记录。仅列目录不证明可生成 |
+| 核实规格 | 查[文本与向量](../research/22-直连文本与向量模型参数和价格.md)、[图像](../research/23-图像模型参数和价格.md)和供应商 API 参考，记录核验日期、原文链接和字段路径 | 区分官方上限、驱动可传字段、产品开放范围。缺省、空值、零值分别测试 |
+| 补预设 | 在 backend/db/data.sql 的供应商版本、型号、价目和规格中维护新版本。新增协议需实现对应适配器、用量解析与测试 | 空库初始化通过，已有版本内容不被覆盖。存量库离线核差，禁止直接重放整库结构 |
+| 绑定账号 | 凭据只在受控页面录入，共享账号复用凭据版本和配额组。执行只读鉴权，记录时间、区域、端点和可用型号 | 运行容器也能解析并通过 TLS 校验。禁止关闭地址校验或持久写死测试 IP |
+| 审核双价 | 采购按账号合同，销售按批准的定价策略。分别记录币种、计量单位、阶梯、有效期、折扣、汇率来源与时间、倍率、审核引用 | 逐项校验成本和售价，禁止以缺价为零或用采购价默认替代销售审批 |
+| 发布 | 按下方发布流程锁定规格、路线和双价，先在隔离环境回放正常、失败和重复回执 | 旧单仍按原版本处理，候选新单不回落到同名旧型号 |
+| 验收 | 按页面、Pi、画布、工作室、工具和 SDK 分别查同一请求的报价、冻结、尝试、回执和交付 | 实际计量可重算，重复请求不重复出站或扣款，停用新单后仍可查询旧单 |
+
+### 五个直连型号的能力和计价核对
+
+2026-12-21 核对。以下单价均为每百万 Token，除非另有说明。供应商能力不自动成为平台可用参数。
+
+| 型号 | 原生协议与限制 | 采购参考 |
+| --- | --- | --- |
+| deepseek-flash | Chat，V4.1-Flash-1214，支持图像理解，1M 上下文，最大输出 384K，官方并发 2500 | 人民币，未命中输入 / 命中 / 输出，高峰 2 / 0.04 / 8，空闲 1 / 0.02 / 4 |
+| deepseek-v4-pro | Chat，V4-Pro-0813，不支持图像理解，1M 上下文，最大输出 384K，官方并发 500 | 同序，高峰 9 / 0.30 / 27，空闲 4.5 / 0.15 / 13.5 |
+| gpt-6-luna | Responses，1,050,000 上下文，最大输出 128,000 | 标准美元，输入 / 缓存读 / 缓存写 / 输出为 0.10 / 0.01 / 0.125 / 0.50 |
+| gpt-image-2.5-flare | Images，文生图与编辑，偏重速度 | 美元，文本输入 / 缓存文本 / 图像输入 / 缓存图像 / 图像输出为 5 / 1.25 / 8 / 2 / 30 |
+| gpt-image-2.5-sunburst | Images，文生图与编辑，偏重精细编辑 | 同序 5 / 1.25 / 8 / 2 / 30 |
+
+[DeepSeek 人民币价格](https://api-docs.deepseek.com/zh-cn/quick_start/pricing/)以北京时间工作日 09–12、14–18 为高峰，周末及中国法定节假日全天空闲。账号限额可更低。[Chat 参数](https://api-docs.deepseek.com/zh-cn/api/create-chat-completion)中 thinking.type 优先于 reasoning_effort，后者允许 none、low、high、max。默认开启思考。max_tokens 为 1–393216，非思考默认 8K，思考默认 64K，max 默认 128K。流式用 stream=true，按索引合并工具参数，完整解析并校验后执行，工具结果回传按下一步独立准入。断流缺用量时保留原单。
+
+[Luna](https://developers.openai.com/api/docs/models/gpt-6-luna) 的 reasoning.effort 支持 none、low、medium、high、xhigh、max，默认 medium。Chat Completions 仅 none 可使用函数调用。输入超过 272000 时全单输入和缓存费率乘 2，输出乘 1.5。Batch、Flex 为标准价一半，Fast 为适用价两倍。测试 272000 和 272001 两侧。
+
+[Flare](https://developers.openai.com/api/docs/models/gpt-image-2.5-flare)与[Sunburst](https://developers.openai.com/api/docs/models/gpt-image-2.5-sunburst)均支持 auto、low、medium、high、xhigh、max。[生成](https://developers.openai.com/api/reference/resources/images/methods/generate)提示词最多 32000 字符，n 为 1–10。尺寸默认 auto，标准尺寸为 1024×1024、1536×1024、1024×1536。自定义边长为 16 的倍数且不超过 3840，宽高比 1:3 至 3:1，总像素 655360–8294400。[标准编辑](https://developers.openai.com/api/reference/resources/images/methods/edit)最多 16 张输入。只支持单张文生图的驱动不得据此开放多图或编辑。按模态拆分输入并扣除对应缓存部分，禁止将所有输入按文本价结算。
+
+### 从报价到核销
+
+1. 离线审核 ai.mode_spec、ai.route_verification、采购与销售各自的 ai.tariff_version 和 ai.tariff_item。任一项缺失时标记待配置。发布接口 POST /api/ai/admin/model-releases 需要 model_id、verification_id、sale_version_id、purchase_version_id，换版附 previous_id。
+2. 核对原始请求 ID、release_id、ai.quote_snapshot、ai.hold、Agent dispatch 和尝试 ID。预览不冻结。确认后只允许一条执行路径。视频额外锁定时长、帧率、像素、参考视频、最低计量规则及归档条件。
+3. 例如预占 8、最多 10，实扣 6 时释放 2，实扣 9 时补占 1 并复核权限及可用余额。已关闭订单应满足原预占加补占等于实扣加释放。金额按整单销售微元汇总，每 100000 微元向上取整为 1 积分。
+4. 真实试跑前用累计预算减去已确认费用和所有未决单的最高可能采购额。缺口不足即停止。供应商 HTTP 状态和请求标识用于追查，不能单凭报错或控制台汇总零用量免扣。用原始账单或未收费证明走 POST /api/ai/admin/reconciliations，保留证据引用，禁止重发。
+5. 检查 ai.usage_fact、ai.charge_line、ai.money_event 和作品交付。未使用新版发布的兼容订单单独统计，不计入切换完成率。

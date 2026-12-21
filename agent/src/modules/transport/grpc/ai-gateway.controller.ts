@@ -1,11 +1,13 @@
 import {
   Controller,
+  Logger,
   Optional,
   UseFilters,
   UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
 import {z} from 'zod';
+import {ImageResponseError} from '../../gateway/image-gateway.service.js';
 import {GatewayDispatchRepository} from '../../gateway/gateway-dispatch.repository.js';
 import {RpcException} from '@nestjs/microservices';
 import * as grpc from '@grpc/grpc-js';
@@ -323,7 +325,14 @@ export class AiGatewayController implements AiRuntimeGatewayController {
           }
           subscriber.complete();
         })
-        .catch((error: unknown) =>
+        .catch((error: unknown) => {
+          if (error instanceof ImageResponseError)
+            Logger.warn({
+              event: 'image_receipt_unavailable',
+              status: error.status,
+              providerRequestId: error.requestId,
+              attemptId: request.dispatch?.attempt_id,
+            });
           subscriber.error(
             new RpcException(
               error instanceof MediaNotSent
@@ -336,8 +345,8 @@ export class AiGatewayController implements AiRuntimeGatewayController {
                     message: 'MEDIA_DISPATCH_UNKNOWN',
                   },
             ),
-          ),
-        );
+          );
+        });
       return () => abort.abort();
     });
   }
