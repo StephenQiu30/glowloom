@@ -99,7 +99,7 @@ func TestGLBUploadRealHTTPPrivateStorageReplayAndAuthorization(t *testing.T) {
 	}
 	store := mediaTestStore(database)
 	service := mediaFixtureRoutedUpload(t, database, store, nil, mediaflow.NewUploadProber(validator), mediaflow.FFUploadNormalizer{}, mediaflow.FFUploadRenderer{})
-	query := mediaapp.NewRoutedAssetQuery(store, mediaFixtureReadObjects(t), 5*time.Minute)
+	query := mediaapp.NewRoutedAssetQuery(store, mediaFixtureReadObjects(t), 5*time.Minute).WithPreviewAccess(mediaPreviewAccess(database))
 	router := gin.New()
 	router.Use(httpapi.Middleware("http://localhost:3000"))
 	group := router.Group("/api")

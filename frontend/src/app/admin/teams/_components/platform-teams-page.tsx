@@ -20,6 +20,7 @@ import {
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { ContentState } from "@/components/layout/content-state";
 import { readErrorMessage } from "@/lib/read-error";
+import { PlatformTeamTakeover } from "./platform-team-takeover";
 import { PlatformTeamInvitations } from "./platform-team-invitations";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
@@ -61,7 +62,6 @@ import {
   platformTeamAvatar,
   suspendPlatformTeam,
   restorePlatformTeam,
-  proposeTakeover,
   createPlatformTeamInvitation,
 } from "@/api/identity";
 import { useReadBoundary } from "@/components/governance/use-read-boundary";
@@ -131,7 +131,6 @@ function TeamAdministration() {
   const [error, setError] = useState("");
   const [action, setAction] = useState<ConfirmAction | null>(null);
   const [name, setName] = useState("");
-  const [target, setTarget] = useState("");
   const [email, setEmail] = useState("");
   const [role, setRole] = useState("member");
   const clearDetail = useCallback(() => {
@@ -758,49 +757,21 @@ function TeamAdministration() {
               >
                 {team.status === "suspended" ? "恢复团队" : "停用团队"}
               </Button>
-              <Collapsible>
-                <CollapsibleTrigger asChild>
-                  <Button variant="outline">管理交接</Button>
-                </CollapsibleTrigger>
-                <CollapsibleContent className="pt-4">
-                  <form
-                    className="grid gap-2"
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      setAction({
-                        title: "提议团队管理接管",
-                        effect:
-                          "目标账号需主动接受。平台操作本身不会让您成为团队成员。",
-                        reason: true,
-                        run: (reason, signal, requestID) =>
-                          proposeTakeover(
-                            { id: team.id! },
-                            {
-                              target_user_id: target,
-                              expected_revision: team.revision,
-                              reason,
-                            },
-                            {
-                              signal,
-                              headers: { "Idempotency-Key": requestID },
-                            },
-                          ),
-                      });
-                    }}
-                  >
-                    <FieldLabel>
-                      接管目标账号 ID
-                      <Input
-                        required
-                        pattern="[0-9a-fA-F-]{36}"
-                        value={target}
-                        onChange={(e) => setTarget(e.target.value)}
-                      />
-                    </FieldLabel>
-                    <Button>发起管理接管提议</Button>
-                  </form>
-                </CollapsibleContent>
-              </Collapsible>
+              {team.governance_blocked && (
+                <Collapsible>
+                  <CollapsibleTrigger asChild>
+                    <Button variant="outline">所有权接管</Button>
+                  </CollapsibleTrigger>
+                  <CollapsibleContent className="pt-4">
+                    <PlatformTeamTakeover
+                      key={team.id}
+                      team={team}
+                      reload={reload}
+                      onAction={setAction}
+                    />
+                  </CollapsibleContent>
+                </Collapsible>
+              )}
               <Collapsible>
                 <CollapsibleTrigger asChild>
                   <Button variant="outline">管理邀请</Button>
@@ -850,7 +821,7 @@ function TeamAdministration() {
                       <SelectContent>
                         <SelectGroup>
                           <SelectItem value="member">普通成员</SelectItem>
-                          <SelectItem value="team_admin">团队管理员</SelectItem>
+                          <SelectItem value="viewer">只读成员</SelectItem>
                         </SelectGroup>
                       </SelectContent>
                     </Select>

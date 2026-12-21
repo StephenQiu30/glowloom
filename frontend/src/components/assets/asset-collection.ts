@@ -2,6 +2,8 @@ import { RequestError } from "@/lib/request";
 import { isProjectID } from "@/components/projects/project";
 
 export type AssetFilters = {
+  authorID?: string;
+  source?: string;
   search: string;
   from: string;
   through: string;
@@ -29,6 +31,8 @@ export const defaultAssetFilters: AssetFilters = {
 
 export function hasAssetFilters(value: AssetFilters) {
   return !!(
+    value.authorID ||
+    value.source ||
     value.search ||
     value.from ||
     value.through ||

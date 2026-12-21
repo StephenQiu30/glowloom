@@ -73,7 +73,7 @@ func (s *Store) CreditAccounts(ctx context.Context, filter CreditAccountFilter) 
 				coalesce(usage.spent,0)::text AS spent
 			FROM page p LEFT JOIN ai.account a ON a.scope_id=p.scope_id
 			LEFT JOIN LATERAL (
-				SELECT sum(e.spent_delta) AS spent FROM ai.money_event e
+				SELECT sum(e.spent_delta) AS spent FROM ai.credit_activity e
 				WHERE e.scope_id=p.scope_id AND e.kind='settle'
 					AND e.created_at BETWEEN `+flowStart+` AND transaction_timestamp()
 			) usage ON true ORDER BY p.create_time DESC,p.user_id DESC`,

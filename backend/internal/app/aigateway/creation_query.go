@@ -132,9 +132,12 @@ func providerSettlement(record domain.Record) string {
 
 // Task projects outputs and billing exclusively from the new request/hold/receipt.
 func (c Creation) Task(ctx context.Context, a identity.Principal, p, id uuid.UUID) (operation.TaskDetail, error) {
+	if c.Authorize == nil {
+		c.Authorize = ReadAuthority
+	}
 	out := operation.TaskDetail{Inputs: []operation.TaskInput{}, Outputs: []operation.TaskOutput{}, Events: []operation.TaskEvent{}, Params: json.RawMessage(`{}`), OutputCount: 1}
 	err := c.Runtime.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := c.auth()(ctx, tx, a, a.ScopeID, p, false); err != nil {
+		if err := c.readScope(ctx, tx, a, a.ScopeID, p, false); err != nil {
 			return err
 		}
 		row, err := pggateway.ReadCreation(ctx, tx, a.ScopeID, p, id)
@@ -302,6 +305,10 @@ func (c Creation) Task(ctx context.Context, a identity.Principal, p, id uuid.UUI
 			out.SettledMicros = &charged
 			out.BillingOutcome.ChargeState = "settled"
 			out.BillingOutcome.Reason = "charge_settled"
+			if record.Corrected {
+				out.BillingOutcome.ChargeState = "refund_confirmed"
+				out.BillingOutcome.RefundedMicros = &charged
+			}
 			out.BillingOutcome.DeliveryState = "ready"
 			out.BillingOutcome.ReconciliationRequired = false
 			out.BillingOutcome.Regenerate = "confirm"
@@ -332,6 +339,18 @@ func (c Creation) Task(ctx context.Context, a identity.Principal, p, id uuid.UUI
 		}
 		return nil
 	})
+	if err == nil && !out.RequestedByMe {
+		// Shared results never expose another member's draft, prompt or bill.
+		out.Inputs = []operation.TaskInput{}
+		out.Params = json.RawMessage(`{}`)
+		out.EditorDraft, out.EditorReferenceMapping, out.PromptPreparation = nil, nil, nil
+		out.EditorCompilerVersion, out.CanvasPromptPreview = "", ""
+		out.BillingOutcome = operation.BillingOutcome{}
+		out.QuoteDetail, out.QuoteExpiresAt, out.QuoteMicros, out.SettledMicros = nil, nil, nil, nil
+		for i := range out.Outputs {
+			out.Outputs[i].Metadata = nil
+		}
+	}
 	return out, err
 }
 
@@ -406,7 +425,7 @@ func projectMediaDelivery(ctx context.Context, tx *gorm.DB, project, id uuid.UUI
 func (c Creation) List(ctx context.Context, a identity.Principal, p uuid.UUID) ([]operation.TaskSummary, error) {
 	var ids []uuid.UUID
 	err := c.Runtime.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := c.auth()(ctx, tx, a, a.ScopeID, p, false); err != nil {
+		if err := c.readScope(ctx, tx, a, a.ScopeID, p, false); err != nil {
 			return err
 		}
 		var err error
@@ -426,7 +445,7 @@ func (c Creation) StoryboardCandidates(ctx context.Context, a identity.Principal
 	}
 	var ids []uuid.UUID
 	err := c.Runtime.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := c.auth()(ctx, tx, a, a.ScopeID, projectID, false); err != nil {
+		if err := c.readScope(ctx, tx, a, a.ScopeID, projectID, false); err != nil {
 			return err
 		}
 		var err error

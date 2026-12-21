@@ -189,7 +189,7 @@ func (q *EventQuery) List(ctx context.Context, actor Principal, filter EventFilt
 	}
 	for _, e := range items {
 		diff := make(map[string]string)
-		for _, key := range []string{"status", "platform_role", "role", "governance_blocked"} {
+		for _, key := range []string{"status", "previous_status", "invitation_enabled", "previous_invitation_enabled", "platform_role", "role", "previous_role", "previous_ceiling", "ceiling", "previous_paused", "paused", "governance_blocked"} {
 			if value, ok := e.SafeDiff[key]; ok {
 				diff[key] = value
 			}

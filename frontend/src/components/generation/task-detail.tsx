@@ -10,6 +10,7 @@ import {
   getOperationText,
   recoverOperation,
 } from "@/api/operations";
+import { settlementBlockMessage } from "@/components/billing/credit-block";
 import {
   BillingOutcomeView,
   billingFailureMessage,
@@ -59,6 +60,7 @@ import { QuoteCostDetail } from "./quote-cost-detail";
 import { referenceRoleLabel } from "./reference-source";
 import { isProjectID } from "@/components/projects/project";
 import { ResultImageGallery } from "./result-image-gallery";
+import { useSpace } from "@/components/spaces/space-context";
 import { ResultMediaActions } from "./result-media-actions";
 import {
   ConversationPlayer,
@@ -95,6 +97,7 @@ type TaskDetailProps = {
   expectedMode?: string;
   onSettled?: (operationID: string) => void;
   assetActions?: ReactNode;
+  readOnly?: boolean;
 };
 export function TaskDetail(props: TaskDetailProps) {
   return <ScopedTaskDetail key={`${props.projectID}/${props.id}`} {...props} />;
@@ -117,8 +120,10 @@ function ScopedTaskDetail({
   expectedMode,
   onSettled,
   assetActions,
+  readOnly = false,
 }: TaskDetailProps) {
   const historyPreview = presentation === "asset" && assetActions != null;
+  const previewOnly = useSpace().selected?.writable === false;
   const inThread =
     presentation === "workspace" || presentation === "conversation";
   const [loadedTask, setTask] = useState<Task | null>(null),
@@ -649,9 +654,11 @@ function ScopedTaskDetail({
                 <div className="grid justify-items-center gap-3 p-6 text-center text-muted-foreground">
                   <FileText className="size-10" />
                   <p>
-                    {task.status === "completed"
-                      ? "正式文档仅提供原件，下载原件以查看。"
-                      : "文档结果尚未完成，暂不可下载。"}
+                    {previewOnly
+                      ? "预览暂不可用"
+                      : task.status === "completed"
+                        ? "正式文档仅提供原件，下载原件以查看。"
+                        : "文档结果尚未完成，暂不可下载。"}
                   </p>
                 </div>
               ) : (
@@ -1128,17 +1135,20 @@ function ScopedTaskDetail({
             费用仍在核对，请保留原任务，避免重复提交。
           </p>
         )}
-        {task?.billing_outcome?.delivery_state === "recoverable" && (
-          <Button
-            variant="outline"
-            disabled={pending}
-            onClick={() => void recover()}
-          >
-            {pending ? "正在请求核查…" : "继续取回原任务"}
-          </Button>
-        )}
+        {!readOnly &&
+          task?.billing_outcome?.delivery_state === "recoverable" && (
+            <Button
+              variant="outline"
+              disabled={pending}
+              onClick={() => void recover()}
+            >
+              {pending ? "正在请求核查…" : "继续取回原任务"}
+            </Button>
+          )}
         {task &&
-          (!historyPreview || task.billing_outcome || task.quote_detail) && (
+          (!historyPreview ||
+            (task.requested_by_me !== false &&
+              (task.billing_outcome || task.quote_detail))) && (
             <Collapsible>
               <CollapsibleTrigger asChild>
                 <Button
@@ -1187,18 +1197,21 @@ function ScopedTaskDetail({
         {task && ["unknown", "reconciling", "manual"].includes(task.status) && (
           <p>结果正在核对，请保留此任务，避免重复提交。</p>
         )}
-        {task?.billing_outcome?.reason === "credits_insufficient" && (
-          <p>积分不足，到账后将自动扣费并交付。</p>
+        {settlementBlockMessage(task?.billing_outcome?.reason) && (
+          <p>{settlementBlockMessage(task?.billing_outcome?.reason)}</p>
         )}
         {task?.status === "cancelled" && (
           <p>已记录取消。是否收费以账务事实为准，请先核对原任务。</p>
         )}
         {presentation === "default" && (pendingVisual ?? preview)}
-        {task && activeTask(task.status) && task.status !== "cancelling" && (
-          <Button variant="outline" onClick={() => setConfirmCancel(true)}>
-            取消任务
-          </Button>
-        )}
+        {!readOnly &&
+          task &&
+          activeTask(task.status) &&
+          task.status !== "cancelling" && (
+            <Button variant="outline" onClick={() => setConfirmCancel(true)}>
+              取消任务
+            </Button>
+          )}
         {task &&
           ["failed", "cancelled", "expired", "completed"].includes(
             task.status,

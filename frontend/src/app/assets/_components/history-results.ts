@@ -11,6 +11,7 @@ export type HistoryCardTarget = {
   output?: HistoryOutput;
   outputs: HistoryOutput[];
   favorite: boolean;
+  canManage: boolean;
   canFavorite: boolean;
   canDownload: boolean;
   canPublish: boolean;
@@ -23,9 +24,12 @@ export function resultTargetKey(operation: string, output?: string | null) {
 export function historyCardTargets(
   items: PersonalHistoryItem[],
   kind: AssetKind,
+  writable = true,
+  team = false,
 ): HistoryCardTarget[] {
   return items.flatMap((task) => {
     const outputs = task.outputs;
+    const canManage = writable && (!team || task.requested_by_me === true);
     const candidates =
       kind === "video" || !outputs.length ? [undefined] : outputs;
     return candidates.map((output) => {
@@ -50,9 +54,11 @@ export function historyCardTargets(
         output,
         outputs: results,
         favorite: results.length > 0 && results.every((item) => item.favorite),
-        canFavorite: results.length > 0,
-        canDownload: downloadable,
+        canManage,
+        canFavorite: canManage && results.length > 0,
+        canDownload: writable && downloadable,
         canPublish:
+          canManage &&
           task.status === "completed" &&
           passed &&
           (kind === "image" || kind === "video") &&

@@ -1,4 +1,5 @@
 "use client";
+import { useCanvasPreviewOnly } from "../lib/canvas-media-context.ts";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import { FieldError } from "@/components/ui/field";
 import { ToolbarGroup } from "@/components/ui/toolbar";
@@ -394,8 +395,10 @@ function DirectorWorkspace({
     window.addEventListener("beforeunload", preventLoss);
     return () => window.removeEventListener("beforeunload", preventLoss);
   }, [retained, view.dirty]);
+  const previewOnly = useCanvasPreviewOnly();
+  if (previewOnly && exportBusy) setExportBusy(false);
   const scene = parsed.scene,
-    readOnly = !view.writable || view.migration || exportBusy;
+    readOnly = previewOnly || !view.writable || view.migration || exportBusy;
   const [error, setError] = useState(""),
     [selected, setSelected] = useState<DirectorSelection | null>(null),
     [targetCameraID, setTargetCameraID] = useState<string | null>(null),
@@ -1173,25 +1176,27 @@ function DirectorWorkspace({
               onPause={() => setPlaying(false)}
               onError={onError}
             />
-            <DirectorVideoDialog
-              onCommit={saveDocument}
-              client={client}
-              nodeID={nodeID}
-              projectID={projectID}
-              scene={scene}
-              exporter={videoExporter}
-              disabled={
-                readOnly ||
-                !!motionPreview ||
-                !!previewScene ||
-                !!path ||
-                !!placement
-              }
-              onBusy={(busy) => {
-                setExportBusy(busy);
-                if (busy) setPlaying(false);
-              }}
-            />
+            {!previewOnly && (
+              <DirectorVideoDialog
+                onCommit={saveDocument}
+                client={client}
+                nodeID={nodeID}
+                projectID={projectID}
+                scene={scene}
+                exporter={videoExporter}
+                disabled={
+                  readOnly ||
+                  !!motionPreview ||
+                  !!previewScene ||
+                  !!path ||
+                  !!placement
+                }
+                onBusy={(busy) => {
+                  setExportBusy(busy);
+                  if (busy) setPlaying(false);
+                }}
+              />
+            )}
             <DirectorGallery
               client={client}
               nodeID={nodeID}

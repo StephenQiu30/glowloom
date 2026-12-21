@@ -48,6 +48,10 @@ import {
 } from "lucide-react";
 import { PageLayout } from "@/components/layout/page-layout";
 import { useLoginDialog } from "@/components/layout/basic-layout";
+import { useSpace } from "@/components/spaces/space-context";
+import { useInsightRead } from "@/components/insights/use-insight-read";
+import { ensureIndependentCreation } from "@/api/projects";
+import { requireProject } from "@/components/projects/project";
 import { useOptionalSession } from "@/components/auth/session";
 import { RequestError } from "@/lib/request";
 import { Button } from "@/components/ui/button";
@@ -101,6 +105,13 @@ import {
 } from "@/components/media/library";
 import { DownloadButton } from "@/components/media/download-button";
 import { AssetPreview } from "@/components/media/asset-preview";
+import { PersonalLibraryPicker } from "./personal-reference-picker";
+import { usePersonalReferenceScope } from "./reference-scope";
+import {
+  createPersonalReferenceCopy,
+  executePersonalReferenceCopy,
+  type PersonalReferenceCopy,
+} from "./copy-personal-references";
 import { UploadDialog } from "@/components/media/upload-dialog";
 import {
   LibraryToolbar,
@@ -108,6 +119,8 @@ import {
   type LibraryFilter as Filter,
 } from "./library-toolbar";
 function Library({
+  projectID,
+  writable,
   filter,
   onFilter,
   onLock,
@@ -115,15 +128,27 @@ function Library({
   panel,
   refreshKey,
 }: {
+  projectID?: string;
+  writable: boolean;
   filter: Filter;
   onFilter: (filter: Filter) => void;
   onLock: (locked: boolean) => void;
-  onBack?: () => void;
+  onBack?: false | (() => void);
   panel?: ComponentProps<typeof LibraryToolbar>["panel"];
   refreshKey?: number;
 }) {
   const session = useOptionalSession();
+  const scope: API.LibraryScope = projectID
+    ? { kind: "project", project_id: projectID }
+    : { kind: "personal" };
+  const sourceLabel = projectID ? "团队素材" : "个人素材";
   const login = useLoginDialog();
+  const { selected: team } = useSpace();
+  const personalScope = usePersonalReferenceScope();
+  const [importing, setImporting] = useState(false);
+  const copy = useRef<PersonalReferenceCopy | null>(null);
+  const copyRequest = useRef<AbortController | null>(null);
+  useEffect(() => () => copyRequest.current?.abort(), []);
   const [upload, setUpload] = useState(false);
   const [authRequired, setAuthRequired] = useState(false);
   const [page, setPage] = useState<LibraryPage | null>(null);
@@ -170,10 +195,11 @@ function Library({
     let adjustingPage = false;
     listMediaLibrary(
       {
-        scope: "personal",
+        scope: projectID ? "project" : "personal",
+        project_id: projectID,
         kind: filter.kind,
         search: filter.search,
-        favorite_only: filter.favorite,
+        favorite_only: !projectID && filter.favorite,
         recent_only: filter.recent,
         catalog_state: filter.trash ? "trashed" : "active",
         folder_id: filter.folder || undefined,
@@ -189,6 +215,7 @@ function Library({
           v,
           actorID,
           usesCursor ? DEFAULT_PAGE_SIZE : undefined,
+          projectID,
         ),
       )
       .then((result) => {
@@ -241,7 +268,16 @@ function Library({
         if (!controller.signal.aborted && !adjustingPage) setLoading(false);
       });
     return () => controller.abort();
-  }, [filter, actorID, pageIndex, retry, refreshKey, usesCursor, cursor]);
+  }, [
+    filter,
+    actorID,
+    pageIndex,
+    retry,
+    refreshKey,
+    usesCursor,
+    cursor,
+    projectID,
+  ]);
   function readMore(next: string | undefined) {
     setLoading(true);
     setError("");
@@ -257,7 +293,7 @@ function Library({
     setRetry((n) => n + 1);
   }
   async function command(body?: API.LibraryCommand) {
-    if (!page || busy.current) return;
+    if (!writable || !page || busy.current) return;
     const op =
       pendingOperation ??
       (body ? { body, key: crypto.randomUUID(), base: page } : null);
@@ -319,13 +355,18 @@ function Library({
       if (!uploadPlacement.current) {
         const [value, item] = await Promise.all([
           listMediaLibrary({
-            scope: "personal",
+            scope: projectID ? "project" : "personal",
+            project_id: projectID,
             page: 1,
             page_size: DEFAULT_PAGE_SIZE,
           }),
-          getMediaLibraryItem({ scope: "personal", item_id: asset.id }),
+          getMediaLibraryItem({
+            scope: projectID ? "project" : "personal",
+            project_id: projectID,
+            item_id: asset.id,
+          }),
         ]);
-        const base = requireLibraryPage(value, actorID);
+        const base = requireLibraryPage(value, actorID, undefined, projectID);
         if (!base.folders.some((folder) => folder.id === filter.folder))
           throw new RequestError("not_found", 404);
         if (
@@ -343,7 +384,7 @@ function Library({
           base,
           key: crypto.randomUUID(),
           body: {
-            scope: { kind: "personal" },
+            scope,
             expected_revision: base.revision,
             action: "move_items",
             target_folder_id: filter.folder,
@@ -376,7 +417,7 @@ function Library({
   function favorite(item: LibraryItem) {
     if (!page) return;
     void command({
-      scope: { kind: "personal" },
+      scope,
       expected_revision: page.revision,
       action: "update_item",
       item_id: item.id,
@@ -405,6 +446,8 @@ function Library({
       aria-label="参考素材"
     >
       <LibraryToolbar
+        writable={writable}
+        personal={!projectID}
         panel={panel}
         filter={filter}
         onFilter={onFilter}
@@ -486,6 +529,11 @@ function Library({
         }}
         onFolder={() => setFolderOpen(true)}
         onUpload={() => setUpload(true)}
+        onImport={
+          writable && personalScope && projectID && !filter.trash
+            ? () => setImporting(true)
+            : undefined
+        }
       />
       <div className="flex min-h-0 flex-1 flex-col gap-6">
         {!authenticated ? (
@@ -702,7 +750,7 @@ function Library({
                           }
                         }}
                       >
-                        <AssetPreview item={item} />
+                        <AssetPreview projectID={projectID} item={item} />
                       </Button>
                     </CardContent>
                     {batch && (
@@ -727,32 +775,34 @@ function Library({
                       >
                         {item.title}
                       </CardTitle>
-                      <CardAction className="row-span-1">
-                        <Button
-                          variant="ghost"
-                          size="icon-sm"
-                          className="max-md:size-11"
-                          aria-label={`${item.favorite ? "取消收藏" : "收藏"} ${item.title}`}
-                          aria-pressed={item.favorite}
-                          disabled={
-                            loading ||
-                            saving ||
-                            !!pendingOperation ||
-                            filter.trash
-                          }
-                          onClick={() => favorite(item)}
-                        >
-                          <Heart
-                            className={cn(item.favorite && "fill-current")}
-                          />
-                        </Button>
-                      </CardAction>
+                      {writable && !projectID && (
+                        <CardAction className="row-span-1">
+                          <Button
+                            variant="ghost"
+                            size="icon-sm"
+                            className="max-md:size-11"
+                            aria-label={`${item.favorite ? "取消收藏" : "收藏"} ${item.title}`}
+                            aria-pressed={item.favorite}
+                            disabled={
+                              loading ||
+                              saving ||
+                              !!pendingOperation ||
+                              filter.trash
+                            }
+                            onClick={() => favorite(item)}
+                          >
+                            <Heart
+                              className={cn(item.favorite && "fill-current")}
+                            />
+                          </Button>
+                        </CardAction>
+                      )}
                       <CardDescription className="col-span-2">
                         {kinds.find((k) => k.id === item.kind)?.label ?? "素材"}
                         {item.media?.width
                           ? ` · ${item.media.width} × ${item.media.height}`
                           : ""}{" "}
-                        · {item.source_label || "个人素材"}
+                        · {item.source_label || sourceLabel}
                       </CardDescription>
                     </CardHeader>
                   </Card>
@@ -797,7 +847,10 @@ function Library({
               }}
             >
               <DialogContent
-                className="max-h-[90dvh] overflow-y-auto overscroll-contain sm:max-w-4xl"
+                className={cn(
+                  "max-h-[90dvh] auto-rows-max grid-cols-1 overflow-y-auto overscroll-contain",
+                  detail?.kind === "audio" ? "sm:max-w-lg" : "sm:max-w-4xl",
+                )}
                 onCloseAutoFocus={(event) => {
                   event.preventDefault();
                   (previewOpener.current?.isConnected
@@ -806,16 +859,29 @@ function Library({
                   )?.focus();
                 }}
               >
-                <DialogTitle className="min-w-0 break-words">
+                <DialogTitle className="min-w-0 pr-8 break-words">
                   {detail?.title}
                 </DialogTitle>
                 <DialogDescription className="min-w-0 break-words">
-                  个人素材 · {detail?.media?.file_name ?? detail?.kind}
+                  {sourceLabel} · {detail?.media?.file_name ?? detail?.kind}
                 </DialogDescription>
                 {detail && (
                   <>
-                    <div className="relative flex aspect-video items-center justify-center overflow-hidden rounded-xl bg-background">
-                      <AssetPreview key={detail.id} item={detail} large />
+                    <div
+                      className={cn(
+                        "relative flex w-full min-w-0 items-center justify-center overflow-hidden rounded-xl",
+                        detail.kind === "audio"
+                          ? "min-h-16"
+                          : "aspect-video max-h-[60dvh] bg-background",
+                      )}
+                    >
+                      <AssetPreview
+                        key={detail.id}
+                        projectID={projectID}
+                        item={detail}
+                        readOnly={!writable}
+                        large
+                      />
                     </div>
                     <Item className="p-0">
                       <ItemContent>
@@ -825,32 +891,37 @@ function Library({
                             : ""}
                         </ItemDescription>
                       </ItemContent>
-                      <ItemActions>
-                        <Button
-                          variant="ghost"
-                          disabled={
-                            saving || !!pendingOperation || filter.trash
-                          }
-                          onClick={() => favorite(detail)}
-                        >
-                          <Heart data-icon="inline-start" />
-                          {detail.favorite ? "取消收藏" : "收藏"}
-                        </Button>
-                        {!filter.trash && (
-                          <DownloadButton
-                            filename={detail.media?.file_name || detail.title}
-                            load={() =>
-                              downloadLibraryMediaAsset({
-                                item_id: detail.id,
-                                scope: "personal",
-                              })
-                            }
-                          >
-                            <Download data-icon="inline-start" />
-                            下载原件
-                          </DownloadButton>
-                        )}
-                      </ItemActions>
+                      {writable && (
+                        <ItemActions>
+                          {!projectID && (
+                            <Button
+                              variant="ghost"
+                              disabled={
+                                saving || !!pendingOperation || filter.trash
+                              }
+                              onClick={() => favorite(detail)}
+                            >
+                              <Heart data-icon="inline-start" />
+                              {detail.favorite ? "取消收藏" : "收藏"}
+                            </Button>
+                          )}
+                          {!filter.trash && (
+                            <DownloadButton
+                              filename={detail.media?.file_name || detail.title}
+                              load={() =>
+                                downloadLibraryMediaAsset({
+                                  item_id: detail.id,
+                                  scope: projectID ? "project" : "personal",
+                                  project_id: projectID,
+                                })
+                              }
+                            >
+                              <Download data-icon="inline-start" />
+                              下载原件
+                            </DownloadButton>
+                          )}
+                        </ItemActions>
+                      )}
                     </Item>
                   </>
                 )}
@@ -870,14 +941,14 @@ function Library({
                     e.preventDefault();
                     if (page && folderName.trim())
                       void command({
-                        scope: { kind: "personal" },
+                        scope,
                         expected_revision: page.revision,
                         action: "create_folder",
                         folder: {
                           name: folderName.trim(),
                           parent_id: undefined,
-                          style: "",
-                          theme: "",
+                          style: projectID ? "compact" : "",
+                          theme: projectID ? "pearl" : "",
                         },
                       });
                   }}
@@ -948,7 +1019,7 @@ function Library({
                       event.preventDefault();
                       if (page && confirm)
                         void command({
-                          scope: { kind: "personal" },
+                          scope,
                           expected_revision: page.revision,
                           action: confirm,
                           items: selection.map((i) => ({
@@ -967,8 +1038,56 @@ function Library({
                 </AlertDialogFooter>
               </AlertDialogContent>
             </AlertDialog>
+            {importing &&
+              writable &&
+              actorID &&
+              projectID &&
+              personalScope &&
+              team?.kind === "team" && (
+                <PersonalLibraryPicker
+                  owner={{ actorId: actorID, scopeId: team.id }}
+                  copyTarget={team.name}
+                  allowedKinds={[filter.kind]}
+                  onClose={() => setImporting(false)}
+                  onSelect={async (items) => {
+                    const controller = new AbortController();
+                    copyRequest.current?.abort();
+                    copyRequest.current = controller;
+                    const signal = AbortSignal.any([
+                      controller.signal,
+                      AbortSignal.timeout(60000),
+                    ]);
+                    const pins = items.map(
+                      ({ id, revision, asset_id, media }) => ({
+                        id,
+                        revision,
+                        asset_id,
+                        asset_revision: media.revision,
+                      }),
+                    );
+                    if (
+                      !copy.current ||
+                      JSON.stringify(copy.current.pins) !== JSON.stringify(pins)
+                    ) {
+                      copy.current = await createPersonalReferenceCopy(
+                        projectID,
+                        pins,
+                        actorID,
+                        signal,
+                        personalScope,
+                        team.id,
+                      );
+                    }
+                    await executePersonalReferenceCopy(copy.current, signal);
+                    signal.throwIfAborted();
+                    copy.current = null;
+                    reload();
+                  }}
+                />
+              )}
             {upload && (
               <UploadDialog
+                projectID={projectID}
                 onClose={() => {
                   uploadPlacement.current = null;
                   setUpload(false);
@@ -986,16 +1105,37 @@ function Library({
 export function ReferenceLibrary({
   syncFilter,
   onBack,
+  onLockChange,
   initialFilter,
   embedded,
   refreshKey,
 }: {
-  onBack?: () => void;
+  onBack?: false | (() => void);
   initialFilter?: Filter;
+  onLockChange?: (locked: boolean) => void;
   syncFilter?: (value: Filter) => void;
   embedded?: boolean;
   refreshKey?: number;
 }) {
+  const { selected } = useSpace();
+  const team = selected?.kind === "team" ? selected : undefined;
+  const container = useInsightRead(
+    JSON.stringify([team?.id, team?.writable]),
+    async (signal) => {
+      if (!team) return null;
+      try {
+        return requireProject(await ensureIndependentCreation({ signal }));
+      } catch (cause) {
+        if (
+          !team.writable &&
+          cause instanceof RequestError &&
+          cause.code === "creation_context_empty"
+        )
+          return null;
+        throw cause;
+      }
+    },
+  );
   const [filter, setFilter] = useState<Filter>(
     initialFilter ?? {
       kind: "image",
@@ -1010,6 +1150,10 @@ export function ReferenceLibrary({
   const [search, setSearch] = useState(initialFilter?.search ?? "");
   const [locked, setLocked] = useState(false);
   const [layout, setLayout] = useState<CanvasAssetLayout>("grid");
+  useEffect(() => {
+    onLockChange?.(locked);
+    return () => onLockChange?.(false);
+  }, [locked, onLockChange]);
   useEffect(() => {
     syncFilter?.(filter);
   }, [filter, syncFilter]);
@@ -1029,42 +1173,68 @@ export function ReferenceLibrary({
     setSearch("");
     setFilter((current) => ({ ...current, search: "" }));
   }
-  const library = (
-    <Library
-      key={JSON.stringify(filter)}
-      filter={filter}
-      onFilter={setFilter}
-      onLock={setLocked}
-      onBack={onBack}
-      panel={
-        embedded
-          ? {
-              layout,
-              onLayoutChange: setLayout,
-              search: (
-                <CanvasAssetSearch
-                  label={pageSearch.label}
-                  value={search}
-                  disabled={locked}
-                  onChange={setSearch}
-                  onSubmit={() => pageSearch.onSearch(search)}
-                  onClear={clearSearch}
-                />
-              ),
-            }
-          : undefined
-      }
-      refreshKey={refreshKey}
-    />
-  );
+  const library =
+    team && !container.data ? (
+      container.pending ? (
+        <ContentState state="loading" title="正在读取团队素材" />
+      ) : (
+        <ContentState
+          state={container.error ? "error" : "empty"}
+          title={
+            container.error ? "团队素材暂时无法读取" : "暂无可查看的团队素材"
+          }
+          actions={
+            <Button variant="outline" onClick={container.refresh}>
+              重新读取
+            </Button>
+          }
+        />
+      )
+    ) : (
+      <Library
+        key={JSON.stringify([selected?.id, selected?.writable, filter])}
+        writable={selected?.writable ?? true}
+        projectID={team ? container.data?.id : undefined}
+        filter={filter}
+        onFilter={setFilter}
+        onLock={setLocked}
+        onBack={onBack}
+        panel={
+          embedded
+            ? {
+                layout,
+                onLayoutChange: setLayout,
+                search: (
+                  <CanvasAssetSearch
+                    label={pageSearch.label}
+                    value={search}
+                    disabled={locked}
+                    onChange={setSearch}
+                    onSubmit={() => pageSearch.onSearch(search)}
+                    onClear={clearSearch}
+                  />
+                ),
+              }
+            : undefined
+        }
+        refreshKey={refreshKey}
+      />
+    );
   if (embedded)
     return <div className="canvas-reference-library">{library}</div>;
-  return (
-    <PageLayout screen="assets" hideSearch>
+  const content = (
+    <>
       <PageActionToolbar
         filters={<ProductInlineSearch search={pageSearch} />}
       />
       {library}
+    </>
+  );
+  return onBack === false ? (
+    content
+  ) : (
+    <PageLayout screen="assets" hideSearch>
+      {content}
     </PageLayout>
   );
 }

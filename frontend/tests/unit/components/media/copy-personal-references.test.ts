@@ -186,3 +186,101 @@ it("素材版本在复制期间变化时保留任务而不采用新内容", asyn
   expect(command.job?.id).toBe(jobID);
   expect(api.item.mock.calls.at(-1)?.[0].scope).toBe("personal");
 });
+
+it("从个人复制到团队时分别核对原件和目标的空间与组织，只采用团队副本", async () => {
+  const personal = "77777777-7777-4777-8777-777777777777";
+  const team = "88888888-8888-4888-8888-888888888888";
+  const teamOrg = "99999999-9999-4999-8999-999999999999";
+  const signal = new AbortController().signal;
+  const pins = [{ id: item, revision: 3, asset_id: item, asset_revision: 1 }];
+  api.list.mockImplementation(({ scope }) =>
+    Promise.resolve({
+      current_actor_id: actor,
+      current_org_id: scope === "personal" ? actor : teamOrg,
+      scope: {
+        kind: scope,
+        ...(scope === "project" ? { project_id: project } : {}),
+      },
+      revision: 2,
+    }),
+  );
+  await expect(
+    createPersonalReferenceCopy(
+      project,
+      pins,
+      actor,
+      signal,
+      personal,
+      personal,
+    ),
+  ).rejects.toThrow("身份或版本无效");
+  await expect(
+    createPersonalReferenceCopy(project, pins, actor, signal, personal),
+  ).rejects.toThrow("身份或版本无效");
+  await expect(
+    createPersonalReferenceCopy(project, pins, actor, signal),
+  ).rejects.toThrow("权限已变化");
+  const command = await createPersonalReferenceCopy(
+    project,
+    pins,
+    actor,
+    signal,
+    personal,
+    team,
+  );
+  expect(api.item).toHaveBeenCalledWith(
+    { scope: "personal", item_id: item },
+    { signal, personalSourceScope: personal },
+  );
+  const receipt = {
+    id: jobID,
+    revision: 1,
+    current_actor_id: actor,
+    current_org_id: teamOrg,
+    source_scope_id: personal,
+    target_scope_id: team,
+    source: { kind: "personal" },
+    target: { kind: "project", project_id: project },
+    status: "succeeded",
+    items: [
+      {
+        index: 0,
+        source_item_id: item,
+        target_item_id: targetItem,
+        target_asset_id: asset,
+        status: "succeeded",
+      },
+    ],
+  };
+  api.create
+    .mockResolvedValueOnce({ ...receipt, source_scope_id: team })
+    .mockResolvedValueOnce({ ...receipt, target_scope_id: personal })
+    .mockResolvedValueOnce(receipt);
+  for (let i = 0; i < 2; i++)
+    await expect(executePersonalReferenceCopy(command, signal)).rejects.toThrow(
+      "回执不匹配",
+    );
+  api.item
+    .mockResolvedValueOnce({
+      id: item,
+      revision: 3,
+      asset_id: item,
+      catalog_state: "active",
+      media: { id: item, kind: "video", revision: 1 },
+    })
+    .mockResolvedValueOnce({
+      id: targetItem,
+      asset_id: asset,
+      catalog_state: "active",
+      media: { id: asset, kind: "video", revision: 1, file_name: "副本.mp4" },
+    });
+  const result = await executePersonalReferenceCopy(command, signal);
+  expect(result).toEqual([
+    expect.objectContaining({ id: asset, project_id: project }),
+  ]);
+  expect(api.item).toHaveBeenLastCalledWith(
+    { scope: "project", project_id: project, item_id: targetItem },
+    { signal },
+  );
+  expect(api.create.mock.calls[2][1]).not.toHaveProperty("personalSourceScope");
+});

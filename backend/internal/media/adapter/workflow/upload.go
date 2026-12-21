@@ -56,8 +56,7 @@ func (p FFUploadProber) Probe(ctx context.Context, file *application.Downloaded)
 	return result, err
 }
 
-// FFUploadRenderer adds a real PNG waveform for local audio uploads without
-// changing generated output's existing rendition contract.
+// FFUploadRenderer includes an independent listening copy alongside the waveform.
 type FFUploadRenderer struct{}
 
 // Render creates the existing image/video previews or a decoded audio waveform.
@@ -71,10 +70,9 @@ func (FFUploadRenderer) Render(ctx context.Context, file *application.Downloaded
 	if file == nil || file.File == nil {
 		return nil, application.ErrInvalidUpload
 	}
-	result, err := renderOne(ctx, file.File.Name(), renderSpec{kind: domain.RenditionWaveform, ext: "png", mimeType: "image/png",
-		args: []string{"-filter_complex", "showwavespic=s=1280x256:colors=0x67e8f9", "-frames:v", "1", "-c:v", "png"}})
-	if err != nil {
-		return nil, err
-	}
-	return []application.RenditionFile{result}, nil
+	return renderFiles(ctx, file.File.Name(), []renderSpec{
+		{kind: domain.RenditionWaveform, ext: "png", mimeType: "image/png",
+			args: []string{"-filter_complex", "showwavespic=s=1280x256:colors=0x67e8f9", "-frames:v", "1", "-c:v", "png"}},
+		audioPreviewSpec(),
+	})
 }

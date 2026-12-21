@@ -9,7 +9,6 @@ import (
 
 	mediawire "github.com/StephenQiu30/glowloom-server/backend/internal/app/media"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
-	pgmedia "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/postgres"
 	mediaapp "github.com/StephenQiu30/glowloom-server/backend/internal/media/application"
 	mediadomain "github.com/StephenQiu30/glowloom-server/backend/internal/media/domain"
 )
@@ -39,7 +38,7 @@ func TestCanvasAssetOriginalRechecksRealOwnerSessionAfterObjectOpen(t *testing.T
 	actor, project := seedCanvasActor(t, db)
 	asset := seedCanvasMedia(t, db, project, "image")
 	objects := &downloadFixtureObjects{}
-	downloads := mediaapp.NewAssetDownloads(pgmedia.NewScopedStore(db, mediawire.NewMediaScopeAccess), objects)
+	downloads := mediawire.ProvideAssetDownloads(db, objects)
 	file, err := downloads.Open(t.Context(), canvasMediaActor(actor), project, asset)
 	if err != nil {
 		t.Fatal(err)

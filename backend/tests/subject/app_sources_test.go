@@ -380,7 +380,7 @@ func TestSubjectAppSourceLibraryKeepsTeamBrowsingPersonal(t *testing.T) {
 	if err != nil || derived.ID != b.ID || derived.SessionID != b.SessionID || derived.OrgID != b.OrgID || derived.ScopeID != b.ScopeID {
 		t.Fatal("upload authority did not derive original personal actor", err)
 	}
-	uploader := &subjectUploadCapture{t: t, target: teamB, source: b}
+	uploader := &subjectUploadCapture{t: t, target: teamB, source: teamB}
 	router := gin.New()
 	router.Use(func(c *gin.Context) { c.Set("principal", teamB); c.Next() })
 	subjecthttp.NewSourceHandler(library, uploader).Register(router.Group("/api"))
@@ -420,11 +420,94 @@ type subjectUploadCapture struct {
 	calls          int
 }
 
-func (u *subjectUploadCapture) UploadPersonalFor(c *gin.Context, actor media.Actor) {
+func (u *subjectUploadCapture) UploadSourceFor(c *gin.Context, actor media.Actor, project uuid.UUID) {
+	if project == uuid.Nil {
+		u.t.Error("team upload went to personal library")
+	}
 	u.calls++
 	current := identityhttp.Principal(c)
 	if current != u.target || actor.ID != u.source.ID || actor.ScopeID != u.source.ScopeID || actor.OrgID != u.source.OrgID || actor.SessionID != u.source.SessionID {
-		u.t.Error("upload mutated request principal or passed target as personal owner")
+		u.t.Error("upload mutated request principal or changed the target scope")
 	}
 	c.Status(201)
+}
+
+func TestTeamSubjectViewerAndArchivedTeamReadOnlyDerivedBytes(t *testing.T) {
+	ctx := t.Context()
+	runtime, owner := subjectPostgres(t)
+	a, b := subjectSession(t, owner), subjectSession(t, owner)
+	storage := subjectStorage(t)
+	asset, key, original := subjectStoredPNG(t, owner, a, storage)
+	assetB, _, _ := subjectStoredPNG(t, owner, b, storage)
+	teamA, teamB := subjectTeam(t, owner, a, b)
+	library := subjectwire.NewSourceLibrary(runtime, storage.objects, time.Minute)
+	store := subjectwire.NewStore(runtime, storage.objects, nil)
+	service := subject.NewService(store, time.Now)
+	shared, err := service.Save(ctx, teamA, uuid.Nil, uuid.New(), subject.SaveInput{Name: "只读副本验证", Primary: subject.MediaSelection{AssetID: asset}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	change := func(query string, values ...any) {
+		t.Helper()
+		result := owner.Exec(query, values...)
+		if result.Error != nil || result.RowsAffected != 1 {
+			t.Fatal("fixture state change", result.Error, result.RowsAffected)
+		}
+	}
+	role := func(value string) {
+		t.Helper()
+		change(`UPDATE workspace.team_member SET role=?,auth_epoch=auth_epoch+1,revision=revision+1 WHERE team_id=(SELECT team_id FROM workspace.creation_scope WHERE id=?) AND user_id=?`, value, teamB.ScopeID, teamB.ID)
+	}
+	files := subjectwire.NewFiles(runtime, storage.objects)
+	read := func(want []byte) {
+		t.Helper()
+		file, err := files.Media(ctx, teamB, shared.ID, shared.VersionID, shared.Primary.BindingID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := io.ReadAll(file.Reader)
+		closed := file.Reader.Close()
+		if err != nil || closed != nil || !bytes.Equal(got, want) {
+			t.Fatalf("wrong subject stream: got %d bytes, wanted %d", len(got), len(want))
+		}
+	}
+	exportDenied := func() {
+		t.Helper()
+		input := subject.ExportInput{Items: []subject.ExportItem{{ID: shared.ID, VersionID: shared.VersionID}}}
+		if _, err := files.Export(ctx, teamB, input); !errors.Is(err, subject.ErrNotFound) {
+			t.Fatalf("read-only export: %v", err)
+		}
+	}
+	read(original)
+	role("viewer")
+	before := storage.count()
+	if _, err := library.Preview(ctx, mediaBoundaryActor(teamB), assetB); !errors.Is(err, media.ErrPreviewUnavailable) || before != storage.count() {
+		t.Fatalf("viewer received personal original through team picker: %v", err)
+	}
+	if _, err := files.Media(ctx, teamB, shared.ID, shared.VersionID, shared.Primary.BindingID); !errors.Is(err, media.ErrPreviewUnavailable) || before != storage.count() {
+		t.Fatalf("missing child opened the original: %v", err)
+	}
+	exportDenied()
+	var encoded bytes.Buffer
+	if err := png.Encode(&encoded, image.NewRGBA(image.Rect(0, 0, 1, 1))); err != nil {
+		t.Fatal(err)
+	}
+	preview := encoded.Bytes()
+	sha := sha256.Sum256(preview)
+	previewKey := strings.TrimSuffix(key, ".png") + "/thumb_256.png"
+	location := uuid.New()
+	change(`INSERT INTO media.object_location(id,profile_id,bucket,object_key,state,sha256,mime_type,byte_size) VALUES(?,'test-main','subject-fixture',?,'accepted',?,'image/png',?)`, location, previewKey, hex.EncodeToString(sha[:]), len(preview))
+	change(`INSERT INTO media.rendition(id,media_asset_id,object_key,object_location_id,kind,width,height,byte_size) VALUES(?,?,?,?,'thumb_256',1,1,?)`, uuid.New(), asset, previewKey, location, len(preview))
+	storage.put(previewKey, preview)
+	read(preview)
+	role("member")
+	change(`UPDATE workspace.team SET status='archived' WHERE id=(SELECT team_id FROM workspace.creation_scope WHERE id=?)`, teamB.ScopeID)
+	read(preview)
+	fromPicker, err := library.Preview(ctx, mediaBoundaryActor(teamA), asset)
+	if err != nil || len(fromPicker.Renditions) != 1 || fromPicker.Renditions[0].URL != fromPicker.URL {
+		t.Fatalf("archived team picker did not sign only the thumbnail: %v", err)
+	}
+	exportDenied()
+	change(`UPDATE workspace.team SET status='active' WHERE id=(SELECT team_id FROM workspace.creation_scope WHERE id=?)`, teamB.ScopeID)
+	read(original)
 }

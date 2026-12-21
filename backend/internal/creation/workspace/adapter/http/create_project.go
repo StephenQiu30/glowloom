@@ -185,6 +185,8 @@ func writeError(c *gin.Context, err error) {
 		httpapi.WriteProblem(c, 401, "unauthorized", nil)
 	case errors.Is(err, identityapp.ErrForbidden):
 		httpapi.WriteProblem(c, 403, "forbidden", nil)
+	case errors.Is(err, workspacesource.ErrCreationContextEmpty):
+		httpapi.WriteProblem(c, 404, "creation_context_empty", nil)
 	case errors.Is(err, workspacesource.ErrScopeNotFound), errors.Is(err, workspacesource.ErrProjectNotFound), errors.Is(err, workspacesource.ErrStylePresetNotFound):
 		httpapi.WriteProblem(c, 404, "not_found", nil)
 	case errors.Is(err, workspacesource.ErrIdempotencyConflict):

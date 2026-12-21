@@ -38,9 +38,11 @@ import { RequestError } from "@/lib/request";
 
 export function TeamInvitationDialog({
   teamID,
+  canInviteAdmins,
   onInvited,
 }: {
   teamID: string;
+  canInviteAdmins: boolean;
   onInvited: () => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -59,6 +61,7 @@ export function TeamInvitationDialog({
       </DialogTrigger>
       <DialogContent className="sm:max-w-md">
         <TeamInvitationForm
+          canInviteAdmins={canInviteAdmins}
           teamID={teamID}
           pending={pending}
           setPending={setPending}
@@ -75,12 +78,14 @@ export function TeamInvitationDialog({
 
 function TeamInvitationForm({
   teamID,
+  canInviteAdmins,
   onClose,
   onInvited,
   pending,
   setPending,
 }: {
   teamID: string;
+  canInviteAdmins: boolean;
   onClose: () => void;
   onInvited: () => void;
   pending: boolean;
@@ -279,7 +284,10 @@ function TeamInvitationForm({
                 <SelectContent>
                   <SelectGroup>
                     <SelectItem value="member">普通成员</SelectItem>
-                    <SelectItem value="team_admin">团队管理员</SelectItem>
+                    <SelectItem value="viewer">只读成员</SelectItem>
+                    {canInviteAdmins && (
+                      <SelectItem value="team_admin">团队管理员</SelectItem>
+                    )}
                   </SelectGroup>
                 </SelectContent>
               </Select>

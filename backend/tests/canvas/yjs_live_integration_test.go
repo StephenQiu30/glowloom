@@ -2,6 +2,7 @@ package canvas_test
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"slices"
 	"strings"
@@ -11,6 +12,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
 	"github.com/google/uuid"
+	"github.com/stretchr/testify/require"
 
 	live "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/adapter/websocket"
 	canvas "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
@@ -120,11 +122,26 @@ func TestYjsProjectEditorCapacityKeepsReadersAndFencesWrites(t *testing.T) {
 		snapshot := readYjsUntil(t, socket, func(p yjsPacket) bool { return p.Type == "yjs_snapshot" })
 		return socket, client, snapshot.State
 	}
-	_, _, initial := join(first)
+	// Seated clients must keep reading so the WebSocket handles server pings
+	// while the remaining test accounts are created and join the room.
+	seat := func(f liveFixture) (*websocket.Conn, canvas.YjsState) {
+		t.Helper()
+		socket, _, snapshot := join(f)
+		ctx := t.Context()
+		go func() {
+			for {
+				if _, _, err := socket.Read(ctx); err != nil {
+					return
+				}
+			}
+		}()
+		return socket, snapshot
+	}
+	_, initial := seat(first)
 	if !initial.Document.Permissions.Write {
 		t.Fatal("project owner should have an editor seat")
 	}
-	releasable, _, _ := join(second)
+	releasable, _ := seat(second)
 	newMember := func(name string) liveFixture {
 		t.Helper()
 		f := first
@@ -135,7 +152,7 @@ func TestYjsProjectEditorCapacityKeepsReadersAndFencesWrites(t *testing.T) {
 		return f
 	}
 	for i := 0; i < 6; i++ {
-		_, _, state := join(newMember("Capacity editor"))
+		_, state := seat(newMember("Capacity editor"))
 		if !state.Document.Permissions.Write {
 			t.Fatalf("editor %d did not get a seat", i+3)
 		}
@@ -294,4 +311,64 @@ WHERE document_id=? AND epoch=? AND actor_id=? AND session_id=? AND update_id=?`
 	readYjsUntil(t, writer, func(p yjsPacket) bool { return p.Type == "yjs_ack" })
 	liveSend(t, reader, map[string]any{"type": "sync"})
 	readYjsUntil(t, reader, func(p yjsPacket) bool { return p.Type == "yjs_snapshot" })
+}
+
+func TestYjsTeamDowngradeStopsLiveWritesButPausePreservesEditing(t *testing.T) {
+	address := canvasfixture.RuntimeURL(t)
+	owner, member, team, node := newTeamLiveFixtures(t, func(cfg *config.Config) {
+		cfg.CanvasRuntimeURL = address
+		cfg.CanvasRuntimeToken = canvasfixture.RuntimeToken
+	})
+	ctx := t.Context()
+	require.NoError(t, owner.db.Exec("UPDATE identity.user_session SET reauth_at=clock_timestamp(),reauth_epoch=credential_revision WHERE id=?", owner.actor.SessionID).Error)
+	change := func(endpoint, body string) {
+		t.Helper()
+		path := owner.server.URL + "/api/teams/" + team.String() + "/members/" + member.actor.ID.String() + "/" + endpoint
+		req, err := http.NewRequestWithContext(ctx, http.MethodPatch, path, strings.NewReader(body))
+		require.NoError(t, err)
+		req.AddCookie(&http.Cookie{Name: "glowloom_session", Value: owner.auth.Token})
+		req.Header.Set("X-CSRF-Token", owner.auth.CSRFToken)
+		req.Header.Set("Origin", liveOrigin)
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Idempotency-Key", uuid.NewString())
+		resp, err := owner.server.Client().Do(req)
+		require.NoError(t, err)
+		defer func() { require.NoError(t, resp.Body.Close()) }()
+		raw, err := io.ReadAll(resp.Body)
+		require.NoError(t, err)
+		require.Equal(t, http.StatusNoContent, resp.StatusCode, string(raw))
+	}
+	service := canvas.NewYjsService(canvasStore(owner.db), canvasfixture.RuntimeClient(t))
+	_, err := service.Initialize(ctx, owner.actor, owner.doc.ID, 2)
+	require.NoError(t, err)
+	join := func() (*websocket.Conn, uuid.UUID, canvas.YjsState) {
+		t.Helper()
+		socket, client := member.dialQuery(t, "?yjs_delta=1"), uuid.New()
+		liveSend(t, socket, map[string]any{"type": "join", "protocol_version": 5, "client_id": client, "scope_id": member.actor.ScopeID, "csrf_token": member.auth.CSRFToken})
+		return socket, client, readYjsUntil(t, socket, func(p yjsPacket) bool { return p.Type == "yjs_snapshot" }).State
+	}
+	socket, client, initial := join()
+	require.True(t, initial.Document.Permissions.Write)
+	submit := func(base canvas.YjsState, title string) yjsPacket {
+		t.Helper()
+		input := yjsEdit(t, base, node, title, false)
+		input.SessionID = client
+		input.Guard = &canvas.YjsWriteGuard{BaseSeq: base.CommitSeq}
+		liveSend(t, socket, map[string]any{"type": "yjs_submit", "op_id": input.UpdateID.String(), "body": input})
+		return readYjsUntil(t, socket, func(p yjsPacket) bool { return p.Type == "yjs_ack" || p.Type == "error" })
+	}
+	change("credits", `{"expected_revision":"0","member_revision":"1","action":"pause","reason":"暂停付费保留协同"}`)
+	accepted := submit(initial, "暂停付费仍可编辑")
+	require.NotNil(t, accepted.Receipt, accepted.Code)
+	require.Equal(t, canvas.YjsReceiptStatusAccepted, accepted.Receipt.Status)
+	edited, err := service.Load(ctx, owner.actor, owner.doc.ID)
+	require.NoError(t, err)
+	require.Greater(t, edited.CommitSeq, initial.CommitSeq)
+	change("role", `{"expected_revision":"1","role":"viewer","reason":"交付后仅可预览"}`)
+	denied := submit(edited, "降级后不可写")
+	require.Equal(t, "canvas_read_only", denied.Code)
+	_, _, reopened := join()
+	require.True(t, reopened.Document.Permissions.Read)
+	require.False(t, reopened.Document.Permissions.Write)
+	require.Equal(t, edited.CommitSeq, reopened.CommitSeq)
 }

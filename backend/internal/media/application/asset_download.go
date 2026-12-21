@@ -28,6 +28,7 @@ type AssetOriginal struct {
 
 // AssetDownloads reauthorizes a project original after opening its exact saved object.
 type AssetDownloads struct {
+	access  PreviewAccess
 	store   AssetReader
 	objects ObjectReader
 }
@@ -61,6 +62,9 @@ func (s *AssetDownloads) Open(ctx context.Context, actor Actor, project, id uuid
 	if project == uuid.Nil || id == uuid.Nil {
 		return nil, ErrInvalidQuery
 	}
+	if err := s.access.requireOriginal(ctx, actor); err != nil {
+		return nil, err
+	}
 	asset, err := s.store.FindAsset(ctx, actor, project, id)
 	if err != nil {
 		return nil, err
@@ -81,6 +85,10 @@ func (s *AssetDownloads) Open(ctx context.Context, actor Actor, project, id uuid
 	}
 	current, err := s.store.FindAsset(ctx, actor, project, id)
 	if err != nil {
+		_ = body.Close()
+		return nil, err
+	}
+	if err := s.access.requireOriginal(ctx, actor); err != nil {
 		_ = body.Close()
 		return nil, err
 	}

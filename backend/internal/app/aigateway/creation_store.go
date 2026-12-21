@@ -39,6 +39,13 @@ func (c Creation) origin() string {
 	}
 	return "creation"
 }
+func (c Creation) readScope(ctx context.Context, tx *gorm.DB, a identity.Principal, scope, project uuid.UUID, admin bool) error {
+	if c.Authorize != nil {
+		return c.Authorize(ctx, tx, a, scope, project, admin)
+	}
+	return ReadAuthority(ctx, tx, a, scope, project, admin)
+}
+
 func (c Creation) auth() pg.Authority {
 	if c.Authorize != nil {
 		return c.Authorize

@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState, type SetStateAction } from "react";
 import dynamic from "next/dynamic";
+import { useSpace } from "@/components/spaces/space-context";
 import { toast } from "@/components/feedback/notification";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import {
@@ -104,6 +105,9 @@ function SubjectLibrary({
   onLockChange,
   onBatchMode,
 }: SubjectLibraryProps) {
+  const { selected: space } = useSpace();
+  const writable = !space || (space.id === scopeID && space.writable);
+  const [preview, setPreview] = useState<UnifiedSubject | null>(null);
   const [filter, setFilter] = useState<SubjectFilter>(defaultSubjectFilter);
   const {
     page,
@@ -343,7 +347,7 @@ function SubjectLibrary({
     <UnifiedSubjectToolbar
       showTypes={embedded}
       batchTriggerRef={batchTrigger}
-      showBatchAction={!pageToolbar}
+      showBatchAction={writable && !pageToolbar}
       searching={!!query.trim()}
       value={filter}
       disabled={locked}
@@ -366,84 +370,92 @@ function SubjectLibrary({
           filterTools
         ))}
 
-      <PageToolbar portal={pageToolbar && (!embedded || !batch)} slot="actions">
-        {batch ? (
-          <Toolbar
-            className={cn(
-              "unified-subject-toolbar flex-wrap",
-              !embedded && "order-first w-full",
-            )}
-            data-selection-toolbar
-            aria-label="主体批量操作"
-            data-asset-batch={embedded || undefined}
-          >
-            <span
-              role="status"
-              className="text-sm text-muted-foreground tabular-nums"
+      {writable && (
+        <PageToolbar
+          portal={pageToolbar && (!embedded || !batch)}
+          slot="actions"
+        >
+          {batch ? (
+            <Toolbar
+              className={cn(
+                "unified-subject-toolbar flex-wrap",
+                !embedded && "order-first w-full",
+              )}
+              data-selection-toolbar
+              aria-label="主体批量操作"
+              data-asset-batch={embedded || undefined}
             >
-              已选择 {selected.length} 项内容
-            </span>
-            <Button
-              size="sm"
-              data-size="toolbar"
-              variant="ghost"
-              disabled={locked || !selected.length}
-              onClick={() => openDelete(selected)}
-            >
-              <Trash2 data-icon="inline-start" />
-              删除
-            </Button>
-            <Button
-              size="sm"
-              data-size="toolbar"
-              variant="ghost"
-              disabled={locked || !selected.length}
-              onClick={() => void download(selected)}
-            >
-              <Download data-icon="inline-start" />
-              下载
-            </Button>
-            <Button
-              size="sm"
-              data-size="toolbar"
-              variant="ghost"
-              disabled={locked || !selected.length}
-              onClick={() =>
-                void mutate(allFavorites ? "unfavorite" : "favorite", selected)
-              }
-            >
-              <Star data-icon="inline-start" />
-              {allFavorites ? "取消收藏" : "收藏"}
-            </Button>
-            <Button
-              size="sm"
-              data-size="toolbar"
-              variant="ghost"
+              <span
+                role="status"
+                className="text-sm text-muted-foreground tabular-nums"
+              >
+                已选择 {selected.length} 项内容
+              </span>
+              <Button
+                size="sm"
+                data-size="toolbar"
+                variant="ghost"
+                disabled={locked || !selected.length}
+                onClick={() => openDelete(selected)}
+              >
+                <Trash2 data-icon="inline-start" />
+                删除
+              </Button>
+              <Button
+                size="sm"
+                data-size="toolbar"
+                variant="ghost"
+                disabled={locked || !selected.length}
+                onClick={() => void download(selected)}
+              >
+                <Download data-icon="inline-start" />
+                下载
+              </Button>
+              <Button
+                size="sm"
+                data-size="toolbar"
+                variant="ghost"
+                disabled={locked || !selected.length}
+                onClick={() =>
+                  void mutate(
+                    allFavorites ? "unfavorite" : "favorite",
+                    selected,
+                  )
+                }
+              >
+                <Star data-icon="inline-start" />
+                {allFavorites ? "取消收藏" : "收藏"}
+              </Button>
+              <Button
+                size="sm"
+                data-size="toolbar"
+                variant="ghost"
+                disabled={locked}
+                ref={cancelBatchTrigger}
+                onClick={() => {
+                  setBatch(false);
+                  setSelected([]);
+                  requestAnimationFrame(() => batchTrigger.current?.focus());
+                }}
+              >
+                <X data-icon="inline-start" />
+                取消选择
+              </Button>
+            </Toolbar>
+          ) : pageToolbar ? (
+            <HeaderActionButton
+              label="批量操作"
+              icon={ListChecks}
+              ref={batchTrigger}
               disabled={locked}
-              ref={cancelBatchTrigger}
               onClick={() => {
-                setBatch(false);
+                setBatch(true);
                 setSelected([]);
-                requestAnimationFrame(() => batchTrigger.current?.focus());
               }}
-            >
-              <X data-icon="inline-start" />
-              取消选择
-            </Button>
-          </Toolbar>
-        ) : pageToolbar ? (
-          <HeaderActionButton
-            label="批量操作"
-            icon={ListChecks}
-            ref={batchTrigger}
-            disabled={locked}
-            onClick={() => {
-              setBatch(true);
-              setSelected([]);
-            }}
-          />
-        ) : null}
-      </PageToolbar>
+            />
+          ) : null}
+        </PageToolbar>
+      )}
       {writeError ? (
         <FeedbackToast
           message={writeError}
@@ -481,7 +493,11 @@ function SubjectLibrary({
             className="resource-card-grid unified-subject-grid"
             data-mobile-columns="1"
           >
-            {!searching && !filter.favorite && !batch && !onSelect ? (
+            {writable &&
+            !searching &&
+            !filter.favorite &&
+            !batch &&
+            !onSelect ? (
               <AssetCardButton
                 className="unified-subject-new"
                 disabled={locked}
@@ -506,7 +522,7 @@ function SubjectLibrary({
               <ContextMenu key={subject.id}>
                 <ContextMenuTrigger
                   asChild
-                  disabled={batch || !!onSelect || locked}
+                  disabled={!writable || batch || !!onSelect || locked}
                 >
                   <article className="unified-subject-card relative min-w-0">
                     <div className="relative">
@@ -516,11 +532,12 @@ function SubjectLibrary({
                         disabled={locked}
                         onClick={() => {
                           if (!context.isCurrent()) return;
-                          if (batch) toggle(subject);
+                          if (!writable) setPreview(subject);
+                          else if (batch) toggle(subject);
                           else if (onSelect) onSelect(subject);
                           else setEditing(subject);
                         }}
-                        aria-label={`${batch ? "选择" : onSelect ? "引用" : "设置"}主体 ${subject.name}`}
+                        aria-label={`${!writable ? "预览" : batch ? "选择" : onSelect ? "引用" : "设置"}主体 ${subject.name}`}
                       >
                         <span className="unified-subject-cover">
                           <UnifiedSubjectMedia
@@ -533,7 +550,7 @@ function SubjectLibrary({
                           />
                         </span>
                       </Button>
-                      {!onSelect ? (
+                      {writable && !onSelect ? (
                         <Checkbox
                           className="unified-subject-action unified-subject-select"
                           data-persistent={batch || undefined}
@@ -543,7 +560,7 @@ function SubjectLibrary({
                           onCheckedChange={() => toggle(subject)}
                         />
                       ) : null}
-                      {!(batch && onSelect) ? (
+                      {writable && !(batch && onSelect) ? (
                         <Button
                           variant="secondary"
                           size="icon"
@@ -570,7 +587,9 @@ function SubjectLibrary({
                     </div>
                     <div
                       className="resource-card-info unified-subject-info"
-                      data-card-actions={(!batch && !onSelect) || undefined}
+                      data-card-actions={
+                        (writable && !batch && !onSelect) || undefined
+                      }
                     >
                       <p
                         className="resource-card-title truncate"
@@ -593,7 +612,7 @@ function SubjectLibrary({
                         )}
                       </p>
                     </div>
-                    {!batch && !onSelect ? (
+                    {writable && !batch && !onSelect ? (
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild>
                           <Button
@@ -617,7 +636,7 @@ function SubjectLibrary({
                     ) : null}
                   </article>
                 </ContextMenuTrigger>
-                {!batch && !onSelect && !locked ? (
+                {writable && !batch && !onSelect && !locked ? (
                   <ContextMenuContent className="unified-subject-menu">
                     {managementItems(subject, true)}
                   </ContextMenuContent>
@@ -625,7 +644,8 @@ function SubjectLibrary({
               </ContextMenu>
             ))}
           </div>
-          {!page?.items.length && (searching || filter.favorite) ? (
+          {!page?.items.length &&
+          (!writable || searching || filter.favorite) ? (
             <ContentState
               className="unified-subject-empty"
               title={
@@ -646,7 +666,42 @@ function SubjectLibrary({
           />
         </>
       )}
-      {editing ? (
+      {preview && (
+        <Dialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setPreview(null);
+          }}
+        >
+          <DialogContent className="max-h-[85dvh] overflow-y-auto">
+            <DialogTitle>{preview.name}</DialogTitle>
+            <DialogDescription className="break-words whitespace-pre-wrap">
+              {preview.description || "主体预览"}
+            </DialogDescription>
+            {[
+              preview.primary,
+              ...preview.references,
+              ...(preview.voice ? [preview.voice.media] : []),
+            ].map((media) => (
+              <div
+                key={media.binding_id}
+                className={cn(
+                  "relative",
+                  media.kind !== "audio" && "aspect-video",
+                )}
+              >
+                <UnifiedSubjectMedia
+                  scopeID={scopeID}
+                  media={selectedSubjectMedia(preview, media)}
+                  label={media.file_name}
+                  interactive
+                />
+              </div>
+            ))}
+          </DialogContent>
+        </Dialog>
+      )}
+      {writable && editing ? (
         <Editor
           actorID={actorID}
           scopeID={scopeID}
@@ -658,7 +713,7 @@ function SubjectLibrary({
           }}
         />
       ) : null}
-      {deleting ? (
+      {writable && deleting ? (
         <Dialog
           open
           onOpenChange={(open) => {

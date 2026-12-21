@@ -22,6 +22,7 @@ type TeamStore struct {
 	db      *gorm.DB
 	actors  TeamActorAccessFactory
 	avatars TeamAvatarAccessFactory
+	credits func(*gorm.DB) application.TeamCreditBook
 }
 
 // NewTeamStore injects identity authorization without opening another environment.
@@ -36,7 +37,16 @@ type teamTx struct {
 	actors          application.TeamActorAccess
 	clock           func() time.Time
 	avatars         application.TeamAvatarAccess
+	credits         application.TeamCreditBook
 }
+
+// WithCredits binds the active AI ledger to the team's authorization transaction.
+func (s *TeamStore) WithCredits(factory func(*gorm.DB) application.TeamCreditBook) *TeamStore {
+	s.credits = factory
+	return s
+}
+
+func (t *teamTx) Credits() application.TeamCreditBook { return t.credits }
 
 // TeamTransaction holds the shared governance lock before identity and team locks.
 func (s *TeamStore) TeamTransaction(ctx context.Context, actor identity.Principal, clock func() time.Time, run func(application.TeamTx) error) error {
@@ -62,7 +72,11 @@ func (s *TeamStore) TeamTransaction(ctx context.Context, actor identity.Principa
 		if s.avatars != nil {
 			avatars = s.avatars(tx)
 		}
-		return run(&teamTx{avatars: avatars, db: tx, actor: actor, creationEnabled: settings.TeamCreationEnabled, actors: s.actors(tx), clock: clock})
+		var credits application.TeamCreditBook
+		if s.credits != nil {
+			credits = s.credits(tx)
+		}
+		return run(&teamTx{credits: credits, avatars: avatars, db: tx, actor: actor, creationEnabled: settings.TeamCreationEnabled, actors: s.actors(tx), clock: clock})
 	})
 }
 
@@ -71,9 +85,11 @@ func (t *teamTx) RequireRecentAuthentication() error {
 }
 func (t *teamTx) Spaces() ([]application.Space, error) {
 	spaces := []application.Space{}
-	err := t.db.Raw(`SELECT s.id,s.kind,NULL::uuid AS team_id,'个人空间' AS name,'owner' AS role,true AS writable FROM workspace.creation_scope s WHERE s.kind='personal' AND s.owner_user_id=?
+	err := t.db.Raw(`SELECT s.id,s.kind,NULL::uuid AS team_id,'个人空间' AS name,'owner' AS role,true AS writable,'' AS read_only_reason FROM workspace.creation_scope s WHERE s.kind='personal' AND s.owner_user_id=?
 UNION ALL
-SELECT s.id,s.kind,t.id AS team_id,t.name,m.role,(t.status='active' AND NOT t.governance_blocked) AS writable FROM workspace.creation_scope s JOIN workspace.team t ON t.id=s.team_id JOIN workspace.team_member m ON m.team_id=t.id WHERE s.kind='team' AND m.user_id=? AND m.status='active' AND t.status IN ('active','archived') ORDER BY kind,id`, t.actor.ID, t.actor.ID).Scan(&spaces).Error
+SELECT s.id,s.kind,t.id AS team_id,t.name,m.role,(t.status='active' AND NOT t.governance_blocked AND m.role <> 'viewer') AS writable,
+CASE WHEN t.governance_blocked THEN 'governance_blocked' WHEN t.status='archived' THEN 'archived' WHEN m.role='viewer' THEN 'viewer' ELSE '' END AS read_only_reason
+FROM workspace.creation_scope s JOIN workspace.team t ON t.id=s.team_id JOIN workspace.team_member m ON m.team_id=t.id WHERE s.kind='team' AND m.user_id=? AND m.status='active' AND t.status IN ('active','archived') ORDER BY kind,id`, t.actor.ID, t.actor.ID).Scan(&spaces).Error
 	return spaces, err
 }
 func (t *teamTx) CreationEnabled() bool { return t.creationEnabled }
@@ -120,14 +136,14 @@ func (t *teamTx) SaveCreationReceipt(key uuid.UUID, hash string, team applicatio
 	return t.db.Exec(`INSERT INTO infra.idempotency_record(id,actor_id,idem_key,request_hash,status_code,response_body,expires_at,create_time,update_time) VALUES(?,?,?,?,201,?::jsonb,?,?,?)`, uuid.New(), t.actor.ID, "team.create:"+key.String(), hash, string(body), now.Add(24*time.Hour), now, now).Error
 }
 func (t *teamTx) InsertTeam(name string, avatar *uuid.UUID, now time.Time) (application.Team, error) {
-	team := application.Team{AvatarID: avatar, ID: uuid.New(), ScopeID: uuid.New(), PhysicalScopeID: uuid.New(), Name: name, Status: "active", ActorRole: "team_admin", Revision: 1, MemberRevision: 1, MemberCount: 1, InvitationEnabled: true, CreatedAt: now}
+	team := application.Team{AvatarID: avatar, ID: uuid.New(), ScopeID: uuid.New(), PhysicalScopeID: uuid.New(), Name: name, Status: "active", ActorRole: application.TeamOwner, Revision: 1, MemberRevision: 1, MemberCount: 1, InvitationEnabled: true, CreatedAt: now}
 	if err := t.db.Exec(`INSERT INTO workspace.organization(id,name,create_time,update_time) VALUES(?,?,?,?)`, team.PhysicalScopeID, name, now, now).Error; err != nil {
 		return team, err
 	}
 	if err := t.db.Exec(`INSERT INTO workspace.team(id,name,created_by,create_time,update_time,avatar_asset_id) VALUES(?,?,?,?,?,?)`, team.ID, name, t.actor.ID, now, now, avatar).Error; err != nil {
 		return team, err
 	}
-	if err := t.db.Exec(`INSERT INTO workspace.team_member(team_id,user_id,role,status,joined_at,source,create_time,update_time) VALUES(?,?,'team_admin','active',?,'created',?,?)`, team.ID, t.actor.ID, now, now, now).Error; err != nil {
+	if err := t.db.Exec(`INSERT INTO workspace.team_member(team_id,user_id,role,status,joined_at,source,create_time,update_time) VALUES(?,?,'team_owner','active',?,'created',?,?)`, team.ID, t.actor.ID, now, now, now).Error; err != nil {
 		return team, err
 	}
 	if err := t.db.Exec(`INSERT INTO workspace.creation_scope(id,kind,team_id,physical_scope_id) VALUES(?,'team',?,?)`, team.ScopeID, team.ID, team.PhysicalScopeID).Error; err != nil {
@@ -192,7 +208,7 @@ func (t *teamTx) AvailableAdmins(team uuid.UUID) (int64, error) {
 	var count int64
 	err := t.db.Table("workspace.team_member m").
 		Joins(`JOIN identity."user" u ON u.id = m.user_id`).
-		Where("m.team_id = ? AND m.role = ?", team, "team_admin").
+		Where("m.team_id = ? AND m.role IN ?", team, []string{application.TeamOwner, application.TeamAdmin}).
 		Where("m.status = ? AND u.status = ?", "active", "active").
 		Where("NOT u.is_delete AND u.email_verified_at IS NOT NULL").
 		Count(&count).Error
@@ -208,8 +224,8 @@ func (t *teamTx) SaveMember(team uuid.UUID, member application.TeamMemberState, 
 	}
 	return t.db.Exec(`UPDATE workspace.team SET auth_epoch=auth_epoch+1,revision=revision+1,update_time=? WHERE id=?`, now, team).Error
 }
-func (t *teamTx) AppendTeamEvent(team uuid.UUID, target *uuid.UUID, action, reason string, now time.Time) error {
-	if err := t.db.Exec(`INSERT INTO identity.security_event(id,actor_id,target_user_id,team_id,scope_kind,action,result,reason,created_at) VALUES(?,?,?,?,'team',?,'success',?,?)`, uuid.New(), t.actor.ID, target, team, action, reason, now).Error; err != nil {
+func (t *teamTx) AppendTeamEvent(team uuid.UUID, target *uuid.UUID, action, reason string, now time.Time, diffs ...map[string]string) error {
+	if err := insertTeamEvent(t.db, t.actor.ID, team, target, action, reason, now, diffs...); err != nil {
 		return err
 	}
 	var members []uuid.UUID
@@ -224,6 +240,18 @@ func (t *teamTx) AppendTeamEvent(team uuid.UUID, target *uuid.UUID, action, reas
 		ids = append(ids, *target)
 	}
 	return t.actors.NotifyTeamAccounts(t.db.Statement.Context, ids, now)
+}
+
+func insertTeamEvent(db *gorm.DB, actor, team uuid.UUID, target *uuid.UUID, action, reason string, now time.Time, diffs ...map[string]string) error {
+	diff := "{}"
+	if len(diffs) > 0 {
+		encoded, err := json.Marshal(diffs[0])
+		if err != nil {
+			return err
+		}
+		diff = string(encoded)
+	}
+	return db.Exec(`INSERT INTO identity.security_event(id,actor_id,target_user_id,team_id,scope_kind,action,result,reason,created_at,safe_diff) VALUES(?,?,?,?,'team',?,'success',?,?,?::jsonb)`, uuid.New(), actor, target, team, action, reason, now, diff).Error
 }
 
 func (t *teamTx) CanArchive(id uuid.UUID) error {

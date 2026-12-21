@@ -78,11 +78,19 @@ func TestVideoTokenBillingThroughCreationAndOriginalPoll(t *testing.T) {
 		{"actual-usage", `{"completion_tokens":85000,"total_tokens":999999}`, "settled", 85000, 85, 2, 87},
 		{"above-estimate", `{"completion_tokens":93600}`, "settled", 93600, 94, 0, 100},
 		{"wait-for-funds", `{"completion_tokens":93600}`, "settled", 93600, 94, 0, 87},
+		{"wait-for-member", `{"completion_tokens":93600}`, "settled", 93600, 94, 0, 100},
 		{"missing-usage", `{"total_tokens":93600}`, "unknown", 0, 0, 0, 87},
 		{"confirmed-failure", `{"completion_tokens":93600}`, "released", 93600, 0, 87, 87},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			db, store, _, actor := fixture(t, tc.available)
+			var team sharedTeam
+			authority := pg.Authority(fixtureAuthority)
+			if tc.name == "wait-for-member" {
+				team = sharedFixture(t, tc.available)
+				db, actor, authority = team.db, team.member, aigateway.Authority
+				store = pg.New(db, actor, authority)
+			}
 			m := videoBillingModel(t, store)
 			project := entrypointProject(t, db, actor)
 			output, err := exec.CommandContext(t.Context(), "ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=s=1280x720:r=24", "-t", "4", "-c:v", "libx264", "-movflags", "frag_keyframe+empty_moov", "-f", "mp4", "pipe:1").Output()
@@ -109,7 +117,7 @@ func TestVideoTokenBillingThroughCreationAndOriginalPoll(t *testing.T) {
 				ResultDownloads: videoBillingDownload{output},
 				MediaArchive:    mediaapp.NewGeneratedOutputArchiver(objects.routes, objects, mediaflow.FFProber{}, mediaflow.FFRenderer{}),
 			}
-			creation := aigateway.Creation{Runtime: runtime, Authorize: fixtureAuthority}
+			creation := aigateway.Creation{Runtime: runtime, Authorize: authority}
 			input := operationhttp.QuoteItemRequest{ModelKey: m.Name, Capability: m.Capability, Mode: "text2video", Prompt: "A silent test scene", Params: json.RawMessage(`{"duration":4}`), OutputCount: 1}
 			quote, err := creation.Quote(t.Context(), actor, project, uuid.NewString(), input)
 			require.NoError(t, err)
@@ -132,6 +140,10 @@ func TestVideoTokenBillingThroughCreationAndOriginalPoll(t *testing.T) {
 			record, err := store.Read(t.Context(), actor.ScopeID, quote.OperationID)
 			require.NoError(t, err)
 			require.EqualValues(t, 87, record.Held)
+			if tc.name == "wait-for-member" {
+				// Lowering the ceiling never releases an accepted hold.
+				require.NoError(t, team.teams.ChangeCredit(t.Context(), team.admin, team.team, creditChange(actor, 0, "set", 86)))
+			}
 			_, err = creation.Execute(t.Context(), taskruntime.Job{Kind: pg.ExecutionKind, BusinessID: quote.OperationID.String()})
 			require.NoError(t, err)
 			handlers := map[string]taskruntime.Handler{}
@@ -156,6 +168,26 @@ func TestVideoTokenBillingThroughCreationAndOriginalPoll(t *testing.T) {
 			}
 			run("ai.deliver")
 			run("ai.settle")
+			if tc.name == "wait-for-member" {
+				pending, err := store.Read(t.Context(), actor.ScopeID, quote.OperationID)
+				require.NoError(t, err)
+				require.Equal(t, "received", pending.State)
+				require.NotNil(t, pending.Receipt)
+				require.EqualValues(t, 87, pending.Held)
+				require.Zero(t, pending.Charged)
+				_, err = store.Settle(t.Context(), quote.OperationID)
+				require.ErrorIs(t, err, domain.ErrMemberLimit)
+				require.NoError(t, team.teams.ChangeCredit(t.Context(), team.owner, team.team, creditChange(actor, 1, "add", 8)))
+				run("ai.settle")
+				again, err := store.Settle(t.Context(), quote.OperationID)
+				require.NoError(t, err)
+				require.EqualValues(t, 94, again.Charged)
+				page, err := runtime.Wallet(t.Context(), actor, nil, 20)
+				require.NoError(t, err)
+				require.Equal(t, "0", page.Member.Available)
+				require.Equal(t, "94", page.Member.Spent)
+				require.Equal(t, "0", page.Member.Held)
+			}
 			if tc.name == "wait-for-funds" {
 				pending, err := store.Read(t.Context(), actor.ScopeID, quote.OperationID)
 				require.NoError(t, err)
@@ -227,6 +259,41 @@ func TestVideoTokenBillingThroughCreationAndOriginalPoll(t *testing.T) {
 			}
 			require.Equal(t, 1, submissions)
 			require.Equal(t, 1, polls)
+			if tc.name == "wait-for-member" {
+				// The extra seven credits were charged after the original hold.
+				// A correction must restore both charges without reopening that hold.
+				ctx := t.Context()
+				_, _, _, operator := fixture(t, 30)
+				entrypointProject(t, db, operator)
+				entrypointSession(t, db, operator)
+				require.NoError(t, db.Exec("UPDATE identity.user_session SET reauth_at=clock_timestamp(),reauth_epoch=credential_revision WHERE id=?", operator.SessionID).Error)
+				admin := pg.New(db, operator, aigateway.Authority)
+				evidence, err := admin.CreditSettlement(ctx, quote.OperationID)
+				require.NoError(t, err)
+				require.EqualValues(t, 94, evidence.Credits)
+				input := domain.CreditCorrectionRequest{SettlementID: evidence.SettlementID, Reason: "核实原单含差额扣费，整单退回"}
+				_, err = admin.CorrectCredits(ctx, quote.OperationID, uuid.New(), input, aigateway.CorrectionProof)
+				require.NoError(t, err)
+				replay, err := store.Settle(ctx, quote.OperationID)
+				require.NoError(t, err)
+				require.EqualValues(t, 94, replay.Charged)
+				page, err := runtime.Wallet(ctx, actor, nil, 20)
+				require.NoError(t, err)
+				require.Equal(t, "94", page.Member.Available)
+				require.Equal(t, "0", page.Member.Spent)
+				require.Equal(t, "0", page.Member.Held)
+				var available, held int64
+				require.NoError(t, db.Raw("SELECT available,held FROM ai.account WHERE scope_id=?", actor.ScopeID).Row().Scan(&available, &held))
+				require.EqualValues(t, 100, available)
+				require.Zero(t, held)
+				updated, err := creation.Task(ctx, actor, project, quote.OperationID)
+				require.NoError(t, err)
+				require.Equal(t, "refund_confirmed", updated.BillingOutcome.ChargeState)
+				require.EqualValues(t, 9400000, *updated.BillingOutcome.RefundedMicros)
+				require.Len(t, updated.Outputs, 1)
+				require.Equal(t, 1, submissions)
+				require.Equal(t, 1, polls)
+			}
 			if tc.name == "above-estimate" {
 				input.Params = json.RawMessage(`{"duration":4}`)
 				for range 2 {

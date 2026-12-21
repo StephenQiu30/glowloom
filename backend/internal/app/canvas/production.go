@@ -371,7 +371,13 @@ func (c *LifecycleClient) ChangeDocument(ctx context.Context, db *gorm.DB, actor
 	}
 	r := &pb.ChangeProductionDocumentRequest{AdmissionJson: data, OperationId: key}
 	if create != nil {
-		raw, err := json.Marshal(create)
+		// An omitted RawMessage would arrive as the literal null, which the
+		// Canvas service correctly rejects. Match the local Create default.
+		input := *create
+		if len(input.Scope) == 0 {
+			input.Scope = json.RawMessage(`{}`)
+		}
+		raw, err := json.Marshal(input)
 		if err != nil {
 			return doc, err
 		}

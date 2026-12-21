@@ -15,6 +15,7 @@ import (
 	"gorm.io/gorm"
 
 	mediawire "github.com/StephenQiu30/glowloom-server/backend/internal/app/media"
+	scopewire "github.com/StephenQiu30/glowloom-server/backend/internal/app/scope"
 	mediaobjects "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/objectstorage"
 	pgmedia "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/postgres"
 	mediaapp "github.com/StephenQiu30/glowloom-server/backend/internal/media/application"
@@ -335,4 +336,8 @@ func prepareFixtureCopyCleanup(t *testing.T, owner *gorm.DB, binding mediaapp.Pr
 		t.Fatal("exact fixture copy work missing", err)
 	}
 	waitFixtureWriteFences(t, owner, ids)
+}
+
+func mediaPreviewAccess(db *gorm.DB) mediaapp.PreviewAccess {
+	return scopewire.PreviewAccess(db, mediawire.IdentityActor)
 }

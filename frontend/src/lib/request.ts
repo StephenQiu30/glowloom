@@ -28,6 +28,7 @@ export {
   getRequestContext,
   getScopeGeneration,
   getSessionGeneration,
+  notifyScopeDenied,
   notifySessionInvalidation,
   setCreationScope,
   setCSRFToken,
@@ -46,6 +47,8 @@ export type RequestOptions = Omit<AxiosRequestConfig, "url"> & {
   /** Emitted by @umijs/openapi for multipart uploads. */
   requestType?: "form";
   sessionRecovery?: "auto" | "never";
+  /** Source side of an explicit personal-to-team copy. Never used for writes. */
+  personalSourceScope?: string;
 };
 
 export class RequestError extends Error {
@@ -64,6 +67,10 @@ export function isRequestCancellation(error: unknown): boolean {
 }
 
 const READ_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+// Original files are also hidden behind a 404 after a role downgrade.
+// An unrelated missing resource or preview must not trigger a space refresh.
+const ORIGINAL_MEDIA_PATH =
+  /^\/api\/(?:media\/library\/items\/[^/]+\/download|projects\/[^/]+\/media\/[^/]+\/(?:download|original))$/;
 const PUBLIC_AUTH_PATH =
   /^\/api\/(auth-policy|invitations\/preview|registrations(?:\/|$)|password-resets(?:\/|$)|session\/(refresh|upgrade)(?:\/|$))/;
 const NON_SCOPE_FORBIDDEN_CODES = new Set([
@@ -156,7 +163,12 @@ export async function request<T>(
   const local = developmentResponse(url, options);
   if (local) return (await local) as T;
 
-  const { requestType, sessionRecovery = "auto", ...config } = options;
+  const {
+    requestType,
+    personalSourceScope,
+    sessionRecovery = "auto",
+    ...config
+  } = options;
   if (requestType === "form") config.timeout ??= 120_000;
 
   const method = config.method?.toUpperCase() ?? "GET";
@@ -173,7 +185,17 @@ export async function request<T>(
   );
   const generation = getSessionGeneration();
   const proof = getCSRFToken();
-  const scope = getCreationScope();
+  if (
+    personalSourceScope !== undefined &&
+    (method !== "GET" ||
+      config.params?.scope !== "personal" ||
+      !/^\/api\/media\/library(?:\/items\/[a-f\d-]{36}(?:\/preview)?)?$/i.test(
+        url,
+      ) ||
+      !/^[a-f\d-]{36}$/i.test(personalSourceScope))
+  )
+    throw new RequestError("invalid_creation_scope", 422);
+  const scope = personalSourceScope ?? getCreationScope();
   const observedRecovery = getRecoveryRevision();
 
   try {
@@ -206,8 +228,10 @@ export async function request<T>(
       scope &&
       url !== "/api/me/spaces" &&
       error instanceof RequestError &&
-      error.status === 403 &&
-      !NON_SCOPE_FORBIDDEN_CODES.has(error.code)
+      ((error.status === 403 && !NON_SCOPE_FORBIDDEN_CODES.has(error.code)) ||
+        (error.status === 404 &&
+          method === "GET" &&
+          ORIGINAL_MEDIA_PATH.test(url)))
     ) {
       notifyScopeDenied();
     }

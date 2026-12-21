@@ -1,4 +1,5 @@
 import { render, screen, fireEvent } from "@testing-library/react";
+import { CanvasMediaContext } from "@/components/canvas-editor/lib/canvas-media-context";
 import { CanvasNodeContextMenu } from "@/components/canvas-editor/controls/canvas-context-menu.tsx";
 
 import { describe, it, expect } from "@jest/globals";
@@ -61,6 +62,32 @@ describe("canvas context actions", () => {
         .getByRole("menuitem", { name: /^复制\s*⌘C/ })
         .getAttribute("aria-disabled"),
     ).toBeNull();
+  });
+  it("only exposes preview actions to a viewer or archived team", () => {
+    const p = props();
+    render(
+      <CanvasMediaContext.Provider
+        value={{
+          canvasId: "canvas",
+          bindingRevision: "1",
+          scopeId: "team",
+          previewOnly: true,
+        }}
+      >
+        <CanvasNodeContextMenu
+          {...p}
+          frozen
+          canDownload
+          onDownload={mockFn()}
+          onTransfer={mockFn()}
+          onViewReferences={mockFn()}
+        />
+      </CanvasMediaContext.Provider>,
+    );
+    for (const name of [/^复制\s*⌘C/, /^下载/, /^保存到其他画布/]) {
+      expect(screen.queryByRole("menuitem", { name })).toBeNull();
+    }
+    expect(screen.getByRole("menuitem", { name: "查看引用节点" })).toBeTruthy();
   });
   it("keeps file downloads available in read-only mode only for a downloadable selection", () => {
     const p = props();

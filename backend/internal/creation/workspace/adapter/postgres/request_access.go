@@ -9,7 +9,7 @@ import (
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application"
 	workspacesource "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application/source"
-
+	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/domain"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 )
 
@@ -22,21 +22,26 @@ func NewScopedStore(db *gorm.DB, scopes RequestScopeFactory, work ProjectWorkFac
 }
 
 func (s *Store) requireScope(ctx context.Context, tx *gorm.DB, actor identity.Principal, write bool) error {
+	_, err := s.resolveRequestScope(ctx, tx, actor, write)
+	return err
+}
+
+func (s *Store) resolveRequestScope(ctx context.Context, tx *gorm.DB, actor identity.Principal, write bool) (domain.Scope, error) {
 	if s.scopes == nil {
-		return workspacesource.ErrProjectDependencyUnavailable
+		return domain.Scope{}, workspacesource.ErrProjectDependencyUnavailable
 	}
 	authority := s.scopes(tx)
 	if authority == nil {
-		return workspacesource.ErrProjectDependencyUnavailable
+		return domain.Scope{}, workspacesource.ErrProjectDependencyUnavailable
 	}
 	scope, err := authority.Resolve(ctx, actor, actor.ScopeID, write)
 	if err != nil {
-		return err
+		return domain.Scope{}, err
 	}
 	if scope.ID != actor.ScopeID || scope.PhysicalScopeID != actor.OrgID {
-		return workspacesource.ErrScopeNotFound
+		return domain.Scope{}, workspacesource.ErrScopeNotFound
 	}
-	return nil
+	return scope, nil
 }
 
 // authorizeProject deliberately includes deleted and archived objects here: each

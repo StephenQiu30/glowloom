@@ -41,6 +41,8 @@ func (h *GovernanceHandler) Register(g *gin.RouterGroup) {
 	g.GET("/teams/:id/admin-transfers", h.teamProposals)
 	g.POST("/teams/:id/admin-transfers/:pid/cancel", h.cancelTransfer)
 	g.POST("/platform/teams/:id/admin-transfers", h.proposeTakeover)
+	g.GET("/platform/teams/:id/admin-transfers", h.platformTakeovers)
+	g.POST("/platform/teams/:id/admin-transfers/:pid/cancel", h.cancelTakeover)
 }
 
 // GovernanceMutation carries compare-and-swap and audit context only.
@@ -92,6 +94,8 @@ func governanceProblem(c *gin.Context, err error) {
 		httpapi.WriteProblem(c, 409, "last_platform_administrator", nil)
 	case errors.Is(err, application.ErrDeletionDuties):
 		httpapi.WriteProblem(c, 409, "deletion_duties", nil)
+	case errors.Is(err, application.ErrOwnerCreditRestricted):
+		httpapi.WriteProblem(c, 409, "owner_credit_restricted", nil)
 	case errors.Is(err, application.ErrGovernanceConflict):
 		httpapi.WriteProblem(c, 409, "governance_conflict", nil)
 	case errors.Is(err, domain.ErrRevisionConflict):
@@ -537,6 +541,23 @@ func (h *GovernanceHandler) platformProposals(c *gin.Context) {
 // @Success 204
 // @Router /api/teams/{id}/admin-transfers/{pid}/cancel [post]
 func (h *GovernanceHandler) cancelTransfer(c *gin.Context) {
+	h.withdrawTeamProposal(c, false)
+}
+
+// @Summary Cancel platform team recovery
+// @Tags identity
+// @ID cancelTakeover
+// @Accept json
+// @Param id path string true "Team ID"
+// @Param pid path string true "Proposal ID"
+// @Param request body GovernanceMutation true "Expected version"
+// @Success 204
+// @Router /api/platform/teams/{id}/admin-transfers/{pid}/cancel [post]
+func (h *GovernanceHandler) cancelTakeover(c *gin.Context) {
+	h.withdrawTeamProposal(c, true)
+}
+
+func (h *GovernanceHandler) withdrawTeamProposal(c *gin.Context, takeover bool) {
 	c.Header("Cache-Control", "no-store")
 	id, ok := httpapi.PathUUID(c, "id")
 	if !ok {
@@ -550,7 +571,11 @@ func (h *GovernanceHandler) cancelTransfer(c *gin.Context) {
 	if !httpapi.Decode(c, &in) {
 		return
 	}
-	if err := h.service.CancelTransfer(c.Request.Context(), Principal(c), id, pid, in.ExpectedRevision, in.Reason); err != nil {
+	withdraw := h.service.CancelTransfer
+	if takeover {
+		withdraw = h.service.CancelTakeover
+	}
+	if err := withdraw(c.Request.Context(), Principal(c), id, pid, in.ExpectedRevision, in.Reason); err != nil {
 		governanceProblem(c, err)
 		return
 	}

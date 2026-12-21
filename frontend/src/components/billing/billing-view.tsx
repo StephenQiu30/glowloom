@@ -20,6 +20,7 @@ import { BillingTransactions } from "./billing-transactions";
 import {
   formatCredits,
   payerLabel,
+  memberLimit,
   walletMetrics,
   walletStatus,
 } from "./wallet-presentation";
@@ -35,6 +36,7 @@ function BillingOverview({
   status: string;
   retry?: ReactNode;
 }) {
+  const member = wallet?.member;
   const segments = [
     walletMetrics.available,
     walletMetrics.restricted,
@@ -46,7 +48,13 @@ function BillingOverview({
         <Card>
           <CardHeader>
             <CardTitle>
-              <h2>{walletMetrics.available.label}</h2>
+              <h2>
+                {member
+                  ? wallet.history_available
+                    ? "团队可用积分"
+                    : "我可用的积分"
+                  : walletMetrics.available.label}
+              </h2>
             </CardTitle>
             <CardDescription role="status">
               {wallet ? payerLabel(wallet.payer) : status}
@@ -99,41 +107,71 @@ function BillingOverview({
             {retry && <div>{retry}</div>}
           </CardContent>
         </Card>
-        <Card>
-          <CardHeader>
-            <CardTitle>
-              <h2>余额构成</h2>
-            </CardTitle>
-            <CardDescription>按积分用途及占用状态</CardDescription>
-          </CardHeader>
-          <CardContent className="flex flex-1 flex-wrap items-center gap-4">
-            {wallet && <BillingBalanceChart segments={segments} />}
-            <dl className="flex min-w-0 flex-1 flex-col gap-3">
-              {segments.map(({ key, label, value }) => (
-                <div
-                  key={key}
-                  className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3"
-                >
-                  <dt className="flex items-center gap-2 text-muted-foreground">
-                    <span
-                      className="size-2 shrink-0 rounded-full"
-                      style={{ backgroundColor: balanceColors[key] }}
-                      aria-hidden="true"
-                    />
-                    {label}
-                  </dt>
-                  <dd className="font-medium tabular-nums">
-                    {loading ? (
-                      <Skeleton className="h-4 w-10" />
-                    ) : (
-                      formatCredits(value)
-                    )}
-                  </dd>
-                </div>
-              ))}
-            </dl>
-          </CardContent>
-        </Card>
+        {member ? (
+          <Card>
+            <CardHeader>
+              <CardTitle>我的团队用量</CardTitle>
+              <CardDescription>
+                {member.paused ? "已暂停消费" : "累计用量不会自动重置"}
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <dl className="grid grid-cols-2 gap-4">
+                {[
+                  ...(wallet.history_available
+                    ? [
+                        ["我可用的积分", formatCredits(member.available)],
+                        ["我的预占", formatCredits(member.held)],
+                      ]
+                    : []),
+                  ["累计已用", formatCredits(member.spent)],
+                  ["累计上限", memberLimit(member)],
+                ].map(([label, value]) => (
+                  <div key={label}>
+                    <dt className="text-sm text-muted-foreground">{label}</dt>
+                    <dd className="font-medium tabular-nums">{value}</dd>
+                  </div>
+                ))}
+              </dl>
+            </CardContent>
+          </Card>
+        ) : (
+          <Card>
+            <CardHeader>
+              <CardTitle>
+                <h2>余额构成</h2>
+              </CardTitle>
+              <CardDescription>按积分用途及占用状态</CardDescription>
+            </CardHeader>
+            <CardContent className="flex flex-1 flex-wrap items-center gap-4">
+              {wallet && <BillingBalanceChart segments={segments} />}
+              <dl className="flex min-w-0 flex-1 flex-col gap-3">
+                {segments.map(({ key, label, value }) => (
+                  <div
+                    key={key}
+                    className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3"
+                  >
+                    <dt className="flex items-center gap-2 text-muted-foreground">
+                      <span
+                        className="size-2 shrink-0 rounded-full"
+                        style={{ backgroundColor: balanceColors[key] }}
+                        aria-hidden="true"
+                      />
+                      {label}
+                    </dt>
+                    <dd className="font-medium tabular-nums">
+                      {loading ? (
+                        <Skeleton className="h-4 w-10" />
+                      ) : (
+                        formatCredits(value)
+                      )}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            </CardContent>
+          </Card>
+        )}
       </div>
       {wallet?.history_available && (
         <BillingTransactions wallet={wallet} preview />
@@ -222,7 +260,7 @@ export function BillingView({
             />
           ) : (
             <ContentState
-              title={activeWallet ? "积分流水由团队付款管理员查看" : status}
+              title={activeWallet ? "团队流水仅向所有者和管理员开放" : status}
               state={
                 walletLoading ? "loading" : walletError ? "error" : "empty"
               }

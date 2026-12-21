@@ -88,3 +88,34 @@ func TestCreationScopeAuthorityErrorsNeverEnterContentHandler(t *testing.T) {
 		})
 	}
 }
+
+func TestReadOnlyTeamCannotExportViaGetOrHead(t *testing.T) {
+	s := &headerScopeResolver{scope: domain.Scope{ID: uuid.New(), PhysicalScopeID: uuid.New()}}
+	for _, tc := range []struct {
+		method, path string
+		write        bool
+	}{
+		{"GET", "/projects/id/media/file/preview", false},
+		{"POST", "/creation-context", false},
+		{"GET", "/projects/id/media/file/original", true},
+		{"HEAD", "/media/library/items/file/download", true},
+		{"GET", "/media/library/packages/export", true},
+		{"GET", "/media-exports/job/subtitles", true},
+		{"GET", "/media-exports/job/preview", true},
+		{"HEAD", "/media-depths/job/preview", true},
+		{"GET", "/media/library/items/file/preview", false},
+		{"GET", "/operations/id/text", true},
+		{"GET", "/media-export-launch", true},
+		{"POST", "/operations/op/confirm", true},
+	} {
+		r := gin.New()
+		r.Use(workspacehttp.RequireCreationScope(s))
+		r.Handle(tc.method, "/api"+tc.path, func(c *gin.Context) { c.Status(204) })
+		req := httptest.NewRequestWithContext(t.Context(), tc.method, "/api"+tc.path, nil)
+		req.Header.Set("X-Creation-Scope", s.scope.ID.String())
+		r.ServeHTTP(httptest.NewRecorder(), req)
+		if got := s.writes[len(s.writes)-1]; got != tc.write {
+			t.Errorf("%s %s write=%t", tc.method, tc.path, got)
+		}
+	}
+}

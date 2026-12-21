@@ -206,7 +206,7 @@ func validateReviewedUpload(actor application.Actor, r application.UploadRequest
 	case domain.KindVideo:
 		required = []domain.RenditionKind{domain.RenditionPoster, domain.RenditionProxy720p}
 	case domain.KindAudio:
-		required = []domain.RenditionKind{domain.RenditionWaveform}
+		required = []domain.RenditionKind{domain.RenditionWaveform, domain.RenditionAudioPreview}
 	case domain.KindModel, domain.KindDocument:
 		required = nil
 	default:
@@ -220,7 +220,7 @@ func validateReviewedUpload(actor application.Actor, r application.UploadRequest
 		if err := rendition.Validate(); err != nil {
 			return err
 		}
-		if rendition.MediaAssetID != asset.ID || rendition.Kind != required[i] || rendition.IsDelete || rendition.Width == nil || rendition.Height == nil || rendition.ByteSize == nil || *rendition.ByteSize < 1 || !strings.HasPrefix(rendition.ObjectKey, prefix) || path.Base(rendition.ObjectKey) != string(rendition.Kind)+path.Ext(rendition.ObjectKey) {
+		if rendition.MediaAssetID != asset.ID || rendition.Kind != required[i] || rendition.IsDelete || (rendition.Kind != domain.RenditionAudioPreview && (rendition.Width == nil || rendition.Height == nil)) || rendition.ByteSize == nil || *rendition.ByteSize < 1 || !strings.HasPrefix(rendition.ObjectKey, prefix) || path.Base(rendition.ObjectKey) != string(rendition.Kind)+path.Ext(rendition.ObjectKey) {
 			return application.ErrInvalidUpload
 		}
 	}

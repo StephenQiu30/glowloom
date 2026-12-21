@@ -124,7 +124,7 @@ func (s *PlatformDirectoryStore) ReadUserDetail(ctx context.Context, actor appli
 			}
 			if !last && u.ID != actor.ID {
 				var duties bool
-				if err := tx.Raw(`SELECT EXISTS(SELECT 1 FROM workspace.team_member m WHERE m.user_id=? AND m.role='team_admin' AND m.status='active' AND NOT EXISTS(SELECT 1 FROM workspace.team_member other JOIN identity."user" u ON u.id=other.user_id WHERE other.team_id=m.team_id AND other.user_id<>m.user_id AND other.role='team_admin' AND other.status='active' AND u.status='active' AND NOT u.is_delete AND u.email_verified_at IS NOT NULL))`, u.ID).Scan(&duties).Error; err != nil {
+				if err := tx.Raw(`SELECT EXISTS(SELECT 1 FROM workspace.team_member m WHERE m.user_id=? AND m.status='active' AND (m.role='team_owner' OR m.role='team_admin' AND NOT EXISTS(SELECT 1 FROM workspace.team_member other JOIN identity."user" u ON u.id=other.user_id WHERE other.team_id=m.team_id AND other.user_id<>m.user_id AND other.role IN ('team_admin','team_owner') AND other.status='active' AND u.status='active' AND NOT u.is_delete AND u.email_verified_at IS NOT NULL)))`, u.ID).Scan(&duties).Error; err != nil {
 					return err
 				}
 				if !duties {

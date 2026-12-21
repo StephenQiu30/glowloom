@@ -33,6 +33,7 @@ const stages = {
   purchase: "购买积分入账",
   freeze: "占用",
   settle: "消耗",
+  correction: "扣费更正",
   release: "释放",
 };
 const dateFormat = new Intl.DateTimeFormat("zh-CN", {

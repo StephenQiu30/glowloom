@@ -1,5 +1,6 @@
 "use client";
 /* eslint-disable @next/next/no-img-element -- These are authorized short-lived canvas media previews. */
+import { useCanvasPreviewOnly } from "../lib/canvas-media-context.ts";
 import {
   CanvasLayoutMenu,
   type CanvasLayoutMode,
@@ -195,6 +196,7 @@ export function CanvasContainerToolbar({
   onBackground: (value: ContainerBackground) => void;
   onDownload: () => void;
 }) {
+  const previewOnly = useCanvasPreviewOnly();
   const stack = containerKind(node) === "stack";
   const background = node.serviceData?.config?.container?.background ?? "none";
   return (
@@ -277,15 +279,17 @@ export function CanvasContainerToolbar({
           </DropdownMenu>
         </>
       )}
-      <Button
-        variant="ghost"
-        size="sm"
-        data-size="toolbar"
-        onClick={onDownload}
-      >
-        <Download className="size-4" />
-        下载
-      </Button>
+      {!previewOnly && (
+        <Button
+          variant="ghost"
+          size="sm"
+          data-size="toolbar"
+          onClick={onDownload}
+        >
+          <Download className="size-4" />
+          下载
+        </Button>
+      )}
     </Toolbar>
   );
 }

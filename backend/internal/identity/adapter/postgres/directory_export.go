@@ -129,7 +129,7 @@ func (t *exportTx) Authorize(actor application.Principal, team *uuid.UUID, revis
 		return 0, err
 	}
 	var member exportTeamMemberRecord
-	err = t.db.Clauses(clause.Locking{Strength: "UPDATE"}).Where("team_id = ? AND user_id = ? AND role = ? AND status = ?", *team, actor.ID, "team_admin", "active").Take(&member).Error
+	err = t.db.Clauses(clause.Locking{Strength: "UPDATE"}).Where("team_id = ? AND user_id = ? AND role IN ? AND status = ?", *team, actor.ID, []string{"team_owner", "team_admin"}, "active").Take(&member).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) || revision != 0 && revision != teamRow.Revision {
 		return 0, application.ErrForbidden
 	}

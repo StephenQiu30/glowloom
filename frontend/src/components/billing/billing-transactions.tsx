@@ -48,17 +48,19 @@ function MovementDetails({ entry }: { entry: API.WalletEntry }) {
   const movement = presentMovement(entry);
   if ((!entry.operation_id || !charge) && !entry.grant_order_id) return null;
   const supplementalCharge =
-    charge?.state === "settled"
+    charge?.state === "settled" || charge?.state === "corrected"
       ? Number(charge.charged) - Number(charge.reserved)
       : 0;
   const status =
-    charge?.state === "settled"
-      ? "已结算"
-      : charge?.state === "released"
-        ? "预占已释放"
-        : charge?.state === "unknown"
-          ? "费用待核对"
-          : "处理中";
+    charge?.state === "corrected"
+      ? "已整单退回"
+      : charge?.state === "settled"
+        ? "已结算"
+        : charge?.state === "released"
+          ? "预占已释放"
+          : charge?.state === "unknown"
+            ? "费用待核对"
+            : "处理中";
   return (
     <Dialog>
       <DialogTrigger asChild>
@@ -84,7 +86,10 @@ function MovementDetails({ entry }: { entry: API.WalletEntry }) {
                 [
                   ["初始预占", charge.reserved],
                   ["当前预占", charge.held],
-                  ["实际扣除", charge.charged],
+                  [
+                    charge.state === "corrected" ? "原实扣" : "实际扣除",
+                    charge.charged,
+                  ],
                   ["已释放", charge.released],
                 ] as const
               ).map(([label, amount]) => (

@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -103,7 +104,8 @@ type TeamTx interface {
 	Member(uuid.UUID, uuid.UUID) (TeamMemberState, error)
 	AvailableAdmins(uuid.UUID) (int64, error)
 	SaveMember(uuid.UUID, TeamMemberState, int64, time.Time) error
-	AppendTeamEvent(uuid.UUID, *uuid.UUID, string, string, time.Time) error
+	Credits() TeamCreditBook
+	AppendTeamEvent(uuid.UUID, *uuid.UUID, string, string, time.Time, ...map[string]string) error
 }
 
 // Space describes a selectable personal or team scope without physical storage keys.
@@ -112,6 +114,7 @@ type Space struct {
 	Kind, Name, Role string
 	TeamID           *uuid.UUID
 	Writable         bool
+	ReadOnlyReason   string
 }
 
 // SpaceDirectory includes the platform creation policy alongside the actor's scopes.
@@ -134,10 +137,10 @@ func (s *Teams) Spaces(ctx context.Context, actor identity.Principal) (SpaceDire
 	return result, err
 }
 
-// ChangeRole requires recent password proof and protects the last administrator.
+// ChangeRole rechecks identity and never transfers ownership.
 func (s *Teams) ChangeRole(ctx context.Context, actor identity.Principal, teamID, userID uuid.UUID, revision int64, role, reason string) error {
 	reason = strings.TrimSpace(reason)
-	if revision < 1 || (role != "member" && role != "team_admin") || !validTeamText(reason, 5, 500) {
+	if revision < 1 || !assignableRole(role) || !validTeamText(reason, 5, 500) {
 		return ErrInvalidTeam
 	}
 	return s.store.TeamTransaction(ctx, actor, s.now, func(tx TeamTx) error {
@@ -146,7 +149,7 @@ func (s *Teams) ChangeRole(ctx context.Context, actor identity.Principal, teamID
 		if err != nil {
 			return err
 		}
-		if team.ActorRole != "team_admin" {
+		if !team.ManagesTeam() {
 			return ErrTeamForbidden
 		}
 		if team.Status != "active" || team.GovernanceBlocked {
@@ -159,6 +162,9 @@ func (s *Teams) ChangeRole(ctx context.Context, actor identity.Principal, teamID
 		if err != nil {
 			return err
 		}
+		if !team.CanManageRole(member.Role) || !team.CanManageRole(role) {
+			return ErrTeamForbidden
+		}
 		if member.Revision != revision {
 			return ErrTeamRevisionConflict
 		}
@@ -168,17 +174,18 @@ func (s *Teams) ChangeRole(ctx context.Context, actor identity.Principal, teamID
 		if member.Role == role {
 			return nil
 		}
-		if role == "member" {
+		if role != TeamAdmin {
 			if err := preserveTeamAdministrator(tx, teamID, member, "removed"); err != nil {
 				return err
 			}
 		}
+		before := member.Role
 		member.Role = role
 		member.Revision++
 		if err := tx.SaveMember(teamID, member, revision, now); err != nil {
 			return err
 		}
-		return tx.AppendTeamEvent(teamID, &userID, "member.role_changed", reason, now)
+		return tx.AppendTeamEvent(teamID, &userID, "member.role_changed", reason, now, map[string]string{"previous_role": before, "role": role})
 	})
 }
 
@@ -208,7 +215,7 @@ func validTeamText(text string, minimum, maximum int) bool {
 	return true
 }
 
-// Create atomically creates a team, its first administrator and its content scope.
+// Create atomically creates a team, its owner and its content scope.
 func (s *Teams) Create(ctx context.Context, actor identity.Principal, key uuid.UUID, name string) (Team, error) {
 	return s.CreateWithAvatar(ctx, actor, key, name, nil)
 }
@@ -230,10 +237,11 @@ func (s *Teams) CreateWithAvatar(ctx context.Context, actor identity.Principal, 
 			return err
 		}
 		if found {
-			if _, err := tx.LoadTeam(prior.ID); err != nil {
+			current, err := tx.LoadTeam(prior.ID)
+			if err != nil {
 				return err
 			}
-			result = prior
+			result = current
 			return nil
 		}
 		if !tx.CreationEnabled() {
@@ -279,7 +287,7 @@ func (s *Teams) Members(ctx context.Context, actor identity.Principal, id uuid.U
 		if err != nil {
 			return err
 		}
-		result, err = tx.Members(id, team.ActorRole == "team_admin")
+		result, err = tx.Members(id, team.ManagesTeam())
 		return err
 	})
 	return result, err
@@ -298,7 +306,7 @@ func (s *Teams) Rename(ctx context.Context, actor identity.Principal, id uuid.UU
 		if err != nil {
 			return err
 		}
-		if team.ActorRole != "team_admin" {
+		if !team.ManagesTeam() {
 			return ErrTeamForbidden
 		}
 		if team.Status != "active" || team.GovernanceBlocked {
@@ -330,7 +338,7 @@ func (s *Teams) ChangeMember(ctx context.Context, actor identity.Principal, team
 		if err != nil {
 			return err
 		}
-		if team.ActorRole != "team_admin" {
+		if !team.ManagesTeam() {
 			return ErrTeamForbidden
 		}
 		if team.Status != "active" || team.GovernanceBlocked {
@@ -342,6 +350,9 @@ func (s *Teams) ChangeMember(ctx context.Context, actor identity.Principal, team
 		}
 		if member.Revision != revision {
 			return ErrTeamRevisionConflict
+		}
+		if !team.CanManageRole(member.Role) {
+			return ErrTeamForbidden
 		}
 		next := "removed"
 		switch action {
@@ -363,17 +374,21 @@ func (s *Teams) ChangeMember(ctx context.Context, actor identity.Principal, team
 		if err := preserveTeamAdministrator(tx, teamID, member, next); err != nil {
 			return err
 		}
+		previous := member.Status
 		member.Status = next
 		member.Revision++
 		if err := tx.SaveMember(teamID, member, revision, now); err != nil {
 			return err
 		}
-		return tx.AppendTeamEvent(teamID, &userID, "member."+action, reason, now)
+		return tx.AppendTeamEvent(teamID, &userID, "member."+action, reason, now, map[string]string{"previous_status": previous, "status": next})
 	})
 }
 
 func preserveTeamAdministrator(tx TeamTx, team uuid.UUID, member TeamMemberState, next string) error {
-	if member.Role == "team_admin" && member.Status == "active" && member.AccountAvailable && next != "active" {
+	if member.Role == TeamOwner {
+		return ErrLastTeamAdministrator
+	}
+	if member.Role == TeamAdmin && member.Status == "active" && member.AccountAvailable && next != "active" {
 		count, err := tx.AvailableAdmins(team)
 		if err != nil {
 			return err
@@ -410,7 +425,7 @@ func (s *Teams) Leave(ctx context.Context, actor identity.Principal, id uuid.UUI
 		if err := tx.SaveMember(id, member, revision, now); err != nil {
 			return err
 		}
-		return tx.AppendTeamEvent(id, &actor.ID, "member.left", "", now)
+		return tx.AppendTeamEvent(id, &actor.ID, "member.left", "", now, map[string]string{"previous_status": "active", "status": "removed"})
 	})
 }
 
@@ -439,7 +454,7 @@ func (s *Teams) lifecycle(ctx context.Context, actor identity.Principal, id uuid
 		if err != nil {
 			return err
 		}
-		if team.ActorRole != "team_admin" {
+		if !team.ManagesTeam() {
 			return ErrTeamForbidden
 		}
 		if team.GovernanceBlocked {
@@ -448,7 +463,12 @@ func (s *Teams) lifecycle(ctx context.Context, actor identity.Principal, id uuid
 		if team.Revision != revision {
 			return ErrTeamRevisionConflict
 		}
+		action := "team.settings_changed"
+		diff := map[string]string{}
 		if invites == nil {
+			if team.ActorRole != TeamOwner {
+				return ErrTeamForbidden
+			}
 			if err := tx.RequireRecentAuthentication(); err != nil {
 				return err
 			}
@@ -465,6 +485,11 @@ func (s *Teams) lifecycle(ctx context.Context, actor identity.Principal, id uuid
 					return err
 				}
 			}
+			action = "team.restored"
+			if status == "archived" {
+				action = "team.archived"
+			}
+			diff["previous_status"], diff["status"] = team.Status, status
 			team.Status = status
 		} else {
 			if team.Status != "active" {
@@ -475,13 +500,14 @@ func (s *Teams) lifecycle(ctx context.Context, actor identity.Principal, id uuid
 					return err
 				}
 			}
+			diff["previous_invitation_enabled"], diff["invitation_enabled"] = strconv.FormatBool(team.InvitationEnabled), strconv.FormatBool(*invites)
 			team.InvitationEnabled = *invites
 		}
 		team.Revision++
 		if err := tx.SaveTeam(team, revision, now); err != nil {
 			return err
 		}
-		return tx.AppendTeamEvent(id, nil, "team.settings_changed", reason, now)
+		return tx.AppendTeamEvent(id, nil, action, reason, now, diff)
 	})
 }
 

@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
+import { usePersonalReferenceScope } from "@/components/media/reference-scope";
 import { ensureIndependentCreation } from "@/api/projects";
 import {
   requireProject,
@@ -113,6 +114,7 @@ function Analysis({
 }: StyleAnalysisDialogProps) {
   const session = useOptionalSession();
   const space = useSpace();
+  const personalSourceScope = usePersonalReferenceScope();
   const ready =
     !!session &&
     session.actor.id === owner.actorId &&
@@ -156,6 +158,8 @@ function Analysis({
             })),
             owner.actorId,
             controller.signal,
+            personalSourceScope,
+            owner.scopeId,
           );
           controller.signal.throwIfAborted();
           copy.current = command;
@@ -183,7 +187,7 @@ function Analysis({
         if (!controller.signal.aborted) setPending(false);
       }
     },
-    [owner.actorId, references],
+    [owner.actorId, owner.scopeId, references, personalSourceScope],
   );
   useEffect(() => {
     if (!ready) return;

@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
+	scopewire "github.com/StephenQiu30/glowloom-server/backend/internal/app/scope"
 	subject "github.com/StephenQiu30/glowloom-server/backend/internal/creation/subject/application"
 	subjectdomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/subject/domain"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
@@ -46,11 +47,28 @@ func (f files) Media(ctx context.Context, a identity.Principal, id, version, bin
 		if bound.SubjectID != id || bound.VersionID != version {
 			return subject.ErrNotFound
 		}
-		file, summary, err := f.objects.query(tx, nil).DownloadBound(ctx, mediaFact(bound.Media))
+		access := scopewire.PreviewAccess(tx, sourceIdentityActor)
+		only, err := access(ctx, sourceMediaActor(a))
+		if err != nil {
+			return err
+		}
+		query := f.objects.query(tx, nil)
+		open := query.DownloadBound
+		if only {
+			open = query.PreviewBound
+		}
+		file, summary, err := open(ctx, mediaFact(bound.Media))
 		if err != nil {
 			return err
 		}
 		downloaded = file
+		current, err := access(ctx, sourceMediaActor(a))
+		if err != nil {
+			return err
+		}
+		if current != only {
+			return subject.ErrNotFound
+		}
 		out = subject.File{Reader: &verifiedStream{File: file.File, closeFile: file.Close}, Name: summary.FileName, MIMEType: summary.MIMEType, Size: file.Size}
 		return nil
 	})
@@ -99,6 +117,14 @@ func (f files) Export(ctx context.Context, a identity.Principal, in subject.Expo
 			return subject.File{}, subjectdomain.ErrInvalid
 		}
 		seen[item.ID] = true
+	}
+	access := scopewire.PreviewAccess(f.db, sourceIdentityActor)
+	only, err := access(ctx, sourceMediaActor(a))
+	if err != nil {
+		return subject.File{}, err
+	}
+	if only {
+		return subject.File{}, subject.ErrNotFound
 	}
 	tmp, err := os.CreateTemp("", "glowloom-subject-export-*.zip")
 	if err != nil {
@@ -185,6 +211,13 @@ func (f files) Export(ctx context.Context, a identity.Principal, in subject.Expo
 	}
 	if _, err = tmp.Seek(0, io.SeekStart); err != nil {
 		return subject.File{}, err
+	}
+	only, err = access(ctx, sourceMediaActor(a))
+	if err != nil {
+		return subject.File{}, err
+	}
+	if only {
+		return subject.File{}, subject.ErrNotFound
 	}
 	keep = true
 	return subject.File{Reader: staged, Name: fmt.Sprintf("subjects-%s.zip", time.Now().UTC().Format("20060102-150405")), MIMEType: "application/zip", Size: stat.Size()}, nil

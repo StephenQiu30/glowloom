@@ -91,7 +91,7 @@ func TestProjectCopyRetainedDocumentActualPrivateBytesAndOrdinaryReadFence(t *te
 	if err := objects.Remove(t.Context(), source.ObjectKey); err != nil {
 		t.Fatal("remove only this synthetic source object")
 	}
-	docs := mediaapp.NewRoutedDocumentSources(mediaDocumentStore(database), mediaFixtureReadObjects(t))
+	docs := mediaapp.NewRoutedDocumentSources(mediaDocumentStore(database), mediaFixtureReadObjects(t)).WithPreviewAccess(mediaPreviewAccess(database))
 	facts, err := docs.Freeze(t.Context(), mediaActor(actor), binding.TargetProjectID, []uuid.UUID{targetID})
 	if err != nil {
 		t.Fatal(err)

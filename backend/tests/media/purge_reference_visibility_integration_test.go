@@ -58,7 +58,7 @@ func TestMediaGenericReferenceRejectsCatalogTrashRemovalAndCancelledPurge(t *tes
 				t.Fatal("hidden retained original exposed ordinary renditions", err)
 			}
 			signer := &purgePreviewSigner{}
-			query := mediaapp.NewRoutedAssetQuery(store, signer, 5*time.Minute)
+			query := mediaapp.NewRoutedAssetQuery(store, signer, 5*time.Minute).WithPreviewAccess(mediaPreviewAccess(db))
 			if _, err := query.Reference(t.Context(), mediaActor(actor), project, input.Items[0].ID); !errors.Is(err, mediaapp.ErrNotFound) {
 				t.Fatal("hidden retained original formed a new canvas/generation/cover binding", err)
 			}
@@ -98,7 +98,7 @@ func TestMediaDocumentNewFreezeRejectsHiddenCatalogButKeepsFrozenOriginal(t *tes
 	actor, project := mediaStoreProject(t, db)
 	body := []byte("只能由既有不可变剧本证据读回的原文")
 	upload := documentUpload(t, db, objects, actor, project, "frozen-document.txt", body)
-	reader := mediaapp.NewRoutedDocumentSources(mediaDocumentStore(db), mediaFixtureReadObjects(t))
+	reader := mediaapp.NewRoutedDocumentSources(mediaDocumentStore(db), mediaFixtureReadObjects(t)).WithPreviewAccess(mediaPreviewAccess(db))
 	frozen, err := reader.Freeze(t.Context(), mediaActor(actor), project, []uuid.UUID{upload.Asset.ID})
 	if err != nil {
 		t.Fatal(err)
@@ -179,7 +179,7 @@ func TestMediaPurgeGenericReferencePreviewAndRenditionsRejectReservedOriginals(t
 				t.Fatal("new rendition read bypassed reserved parent", err)
 			}
 			signer := &purgePreviewSigner{}
-			query := mediaapp.NewRoutedAssetQuery(base, signer, 5*time.Minute)
+			query := mediaapp.NewRoutedAssetQuery(base, signer, 5*time.Minute).WithPreviewAccess(mediaPreviewAccess(db))
 			if _, err := query.Reference(t.Context(), mediaActor(actor), project, input.Items[0].ID); !errors.Is(err, mediaapp.ErrNotFound) {
 				t.Fatal("new canvas/generation/cover reference bypassed physical reservation", err)
 			}

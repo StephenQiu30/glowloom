@@ -276,6 +276,7 @@ export function UnifiedSubjectMedia({
       <video
         src={current.url}
         controls={interactive}
+        controlsList="nodownload"
         playsInline
         preload="metadata"
         onError={failed}

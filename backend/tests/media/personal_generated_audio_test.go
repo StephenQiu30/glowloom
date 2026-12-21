@@ -90,7 +90,7 @@ func TestPersonalGeneratedAudioPreparesActualBytesAndStableWaveformWithoutUpload
 	if err != nil {
 		t.Fatal(err)
 	}
-	if first.Validate() != nil || first.Asset.Validate() != nil || first.Asset.ID != r.AssetID || first.Asset.Personal == nil || *first.Asset.Personal != r.Personal || first.Asset.ProjectID != uuid.Nil || first.Asset.Origin != domain.OriginSystem || !first.Asset.AIGCMarked || first.Asset.CanReference() || first.Asset.SourceOperationID != nil || first.Asset.UploadID != nil || first.Asset.DurationMS == nil || *first.Asset.DurationMS <= 0 || len(first.Renditions) != 1 || first.Renditions[0].Kind != domain.RenditionWaveform || len(objects.files) != 2 {
+	if first.Validate() != nil || first.Asset.Validate() != nil || first.Asset.ID != r.AssetID || first.Asset.Personal == nil || *first.Asset.Personal != r.Personal || first.Asset.ProjectID != uuid.Nil || first.Asset.Origin != domain.OriginSystem || !first.Asset.AIGCMarked || first.Asset.CanReference() || first.Asset.SourceOperationID != nil || first.Asset.UploadID != nil || first.Asset.DurationMS == nil || *first.Asset.DurationMS <= 0 || len(first.Renditions) != 2 || first.Renditions[1].Kind != domain.RenditionAudioPreview || first.Renditions[1].Width != nil || first.Renditions[1].Height != nil || first.Renditions[0].Kind != domain.RenditionWaveform || len(objects.files) != 3 {
 		t.Fatal("generated audio did not preserve closed personal media facts")
 	}
 	proof, err := json.Marshal(first.Asset.ModerationDetail)
@@ -106,8 +106,19 @@ func TestPersonalGeneratedAudioPreparesActualBytesAndStableWaveformWithoutUpload
 			t.Fatal("original differs from fixed complete provider receipt")
 		}
 	}
+	projectID := uuid.New()
+	fileToCopy := mediaapp.LibraryMediaFile{Asset: first.Asset, Renditions: first.Renditions}
+	item := domain.LibraryItem{ID: first.Asset.ID, AssetID: &first.Asset.ID, LibraryID: uuid.New(), Title: "配音", Category: "material", State: "active", Revision: 1}
+	copied, err := mediaapp.PrepareTransferItem(uuid.New(), r.Personal.OrgID, r.Personal.ActorID, domain.LibraryScope{Kind: domain.LibraryProject, ProjectID: &projectID}, nil, item, &fileToCopy, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(copied.Objects) != 3 || copied.Objects[2].ContentType != "audio/mpeg" || copied.Objects[2].SourceObjectKey != first.Renditions[1].ObjectKey || copied.TargetAsset.ProjectID != projectID ||
+		copied.Objects[2].TargetObjectKey != strings.TrimSuffix(copied.TargetAsset.ObjectKey, ".mp3")+"/audio_preview.mp3" {
+		t.Fatal("copy must preserve a separate team listening preview")
+	}
 	replay, err := service.Prepare(t.Context(), r, file)
-	if err != nil || !reflect.DeepEqual(first, replay) || len(objects.files) != 2 {
+	if err != nil || !reflect.DeepEqual(first, replay) || len(objects.files) != 3 {
 		t.Fatal("free ingest replay changed asset identity or output set", err)
 	}
 	if _, err := file.File.Stat(); err != nil {

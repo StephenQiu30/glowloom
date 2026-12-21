@@ -20,6 +20,7 @@ const state = (() => ({
   login: mockFn(),
   push: mockFn(),
   projectID: "test-project",
+  readOnlyReason: "",
   generatedID: undefined as string | undefined,
 }))();
 
@@ -29,7 +30,13 @@ jest.doMock("@/components/auth/session", () => ({
 
 jest.doMock("@/components/spaces/space-context", () => ({
   useSpace: () => ({
-    selected: { id: "22222222-2222-4222-8222-222222222222", writable: true },
+    selected: {
+      id: "22222222-2222-4222-8222-222222222222",
+      writable: !state.readOnlyReason,
+      kind: state.readOnlyReason ? "team" : "personal",
+      read_only_reason: state.readOnlyReason,
+      name: "映光",
+    },
   }),
 }));
 
@@ -136,6 +143,7 @@ function Page() {
 }
 beforeEach(() => {
   state.session = null;
+  state.readOnlyReason = "";
   state.projectID = "test-project";
   state.generatedID = undefined;
   localStorage.clear();
@@ -145,6 +153,23 @@ beforeEach(() => {
   state.push.mockReset();
 });
 afterEach(cleanup);
+
+it.each([
+  ["viewer", "联系团队管理员"],
+  ["archived", "团队已归档"],
+  ["governance_blocked", "等待所有权接管"],
+])("团队只读首页不初始化创作表单，说明原因 %s", (reason, label) => {
+  state.session = { actor: { id: "test-actor" } };
+  state.readOnlyReason = reason;
+  render(<Page />);
+  expect(screen.getByText(new RegExp(label))).toBeTruthy();
+  expect(
+    screen.getByRole("link", { name: "浏览团队资产" }).getAttribute("href"),
+  ).toBe("/assets");
+  expect(screen.queryByRole("textbox")).toBeNull();
+  expect(screen.queryByRole("button", { name: "新建画布" })).toBeNull();
+  expect(state.opened).toHaveLength(0);
+});
 
 it("登录后直接进入生图和生视频，不显示项目选择器", async () => {
   state.session = { actor: { id: "test-actor" } };

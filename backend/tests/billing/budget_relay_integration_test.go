@@ -75,6 +75,7 @@ func TestBudgetThresholdEventReachesKafkaThroughOutboxRelay(t *testing.T) {
 			{`DELETE FROM billing.budget WHERE project_id = ?::uuid`, projectID},
 			{`DELETE FROM workspace.project WHERE id = ?::uuid`, projectID},
 			{`DELETE FROM workspace.creation_scope WHERE id = ?::uuid`, actor.ScopeID},
+			{`DELETE FROM identity.security_event WHERE actor_id = ?::uuid AND target_user_id = actor_id AND scope_kind = 'self' AND action = 'session.created'`, actor.ID},
 			{`DELETE FROM identity.user_session WHERE account_id = ?::uuid`, actor.ID},
 			{`DELETE FROM identity.auth_event WHERE account_id = ?::uuid`, actor.ID},
 			{`DELETE FROM identity."user" WHERE id = ?::uuid`, actor.ID},

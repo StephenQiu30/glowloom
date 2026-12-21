@@ -93,7 +93,7 @@ func (s *Store) CreditHeatmap(ctx context.Context, year int, scope *uuid.UUID) (
 
 		var firstYear int
 		if err := tx.Raw(`SELECT LEAST(?, COALESCE(
-			(SELECT MIN(EXTRACT(YEAR FROM (created_at AT TIME ZONE 'Asia/Shanghai'))::int) FROM ai.money_event WHERE (?::uuid IS NULL OR scope_id=?)),
+			(SELECT MIN(EXTRACT(YEAR FROM (created_at AT TIME ZONE 'Asia/Shanghai'))::int) FROM ai.credit_activity WHERE (?::uuid IS NULL OR scope_id=?)),
 			?
 		))`, currentYear, scope, scope, currentYear).Row().Scan(&firstYear); err != nil {
 			return err
@@ -123,7 +123,7 @@ func (s *Store) CreditHeatmap(ctx context.Context, year int, scope *uuid.UUID) (
 				sum(e.available_delta) FILTER(WHERE e.kind='release') AS released,
 				sum(e.available_delta) FILTER(WHERE e.kind='grant') AS granted,
 				count(*) FILTER(WHERE e.kind='settle') AS events
-			FROM ai.money_event e
+			FROM ai.credit_activity e
 			WHERE e.created_at >= ? AND e.created_at < ? AND (?::uuid IS NULL OR e.scope_id=?) GROUP BY 1
 		)
 		SELECT to_char(d.day, 'YYYY-MM-DD') AS day,
@@ -149,7 +149,7 @@ func (s *Store) CreditHeatmap(ctx context.Context, year int, scope *uuid.UUID) (
 			EXTRACT(HOUR FROM (e.created_at AT TIME ZONE 'Asia/Shanghai'))::int AS hour,
 			coalesce(sum(e.spent_delta), 0)::text AS spent,
 			count(*) AS events
-		FROM ai.money_event e
+		FROM ai.credit_activity e
 		WHERE e.kind='settle' AND e.created_at >= ? AND e.created_at < ? AND (?::uuid IS NULL OR e.scope_id=?)
 		GROUP BY 1, 2
 		ORDER BY 1, 2`, startDay, windowEnd, scope, scope).Scan(&out.HourlyMatrix).Error; err != nil {

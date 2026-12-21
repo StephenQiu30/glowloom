@@ -167,3 +167,35 @@ it("拒绝缺失修订与资格的旧摘要，避免旧后端上误执行新动�
     ).toThrow();
   }
 });
+
+it("团队作品按当前身份和作者约束操作，降为只读后不能复用旧下载权限", () => {
+  const mine = { ...validated(), requested_by_me: true };
+  const peer = { ...mine, requested_by_me: false };
+  const [ownerCard, teamCard] = historyCardTargets(
+    [mine, peer],
+    "video",
+    true,
+    true,
+  );
+  expect(ownerCard).toMatchObject({
+    canManage: true,
+    canFavorite: true,
+    canDownload: true,
+    canPublish: true,
+  });
+  expect(teamCard).toMatchObject({
+    canManage: false,
+    canFavorite: false,
+    canDownload: true,
+    canPublish: false,
+  });
+  for (const card of historyCardTargets([mine, peer], "video", false, true)) {
+    expect(card).toMatchObject({
+      canManage: false,
+      canFavorite: false,
+      canPublish: false,
+      canDownload: false,
+    });
+    expect(canBatchDownload([card], "video")).toBe(false);
+  }
+});

@@ -13,6 +13,7 @@ import { mockFn } from "../../../test-mocks";
 const context = (() => ({
   actor: "actor-a",
   space: "space-a",
+  writable: true,
 }))();
 
 jest.doMock("@/components/auth/session", () => ({
@@ -21,7 +22,13 @@ jest.doMock("@/components/auth/session", () => ({
 
 jest.doMock("@/components/spaces/space-context", () => ({
   useSpace: () => ({
-    selected: { id: context.space, writable: true },
+    selected: {
+      id: context.space,
+      kind: "team",
+      name: "远山计划",
+      writable: context.writable,
+      read_only_reason: context.writable ? undefined : "archived",
+    },
     pending: false,
   }),
 }));
@@ -44,8 +51,21 @@ const { ShortDramaStudio } =
 beforeEach(() => {
   context.actor = "actor-a";
   context.space = "space-a";
+  context.writable = true;
 });
 afterEach(cleanup);
+
+it("团队归档后保留短剧浏览入口，关闭创作与上传", () => {
+  context.writable = false;
+  render(<ShortDramaStudio />);
+  expect(screen.getByText("远山计划 · 只读")).toBeTruthy();
+  expect(screen.getByText(/团队已归档/)).toBeTruthy();
+  expect(
+    screen.getByRole("link", { name: "浏览团队短剧" }).getAttribute("href"),
+  ).toBe("/assets?view=short_drama");
+  expect(screen.queryByRole("tablist", { name: "短剧创作方式" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "短剧画布" })).toBeNull();
+});
 
 it("四种创作模式就地切换，画布保留独立入口", () => {
   render(<ShortDramaStudio />);

@@ -61,9 +61,13 @@ export function usePendingApprovals(identity?: string) {
 
 const proposalLabels: Record<string, string> = {
   platform_grant: "平台管理员授权",
-  team_transfer: "团队管理员转交",
-  platform_takeover: "团队管理接管",
+  team_transfer: "团队所有权转让",
+  platform_takeover: "团队所有权接管",
 };
+
+function isOwnership(item: API.AuthorityProposal) {
+  return item.kind === "team_transfer" || item.kind === "platform_takeover";
+}
 
 export function NotificationApprovals({
   approvals,
@@ -79,13 +83,24 @@ export function NotificationApprovals({
   function decide(item: API.AuthorityProposal, accept: boolean) {
     const { id, revision } = item;
     if (!id || !revision) return;
+    const ownership = isOwnership(item);
+    const subject = ownership ? "团队所有权交接" : "平台管理员授权";
+    const teamName = item.team_name ? "“" + item.team_name + "”" : "该团队";
     setAction({
-      title: accept ? "接受管理授权" : "拒绝管理授权",
-      effect: accept
-        ? "确认后获得此提议对应的管理权限。"
-        : "拒绝后，此提议将关闭。",
+      title: (accept ? "接受" : "拒绝") + subject,
+      effect: !accept
+        ? "拒绝后，此提议将关闭。"
+        : item.kind === "platform_takeover"
+          ? "你将负责" +
+            teamName +
+            "并解除团队冻结。接替他人时，系统先解除你的积分上限和消费暂停，原所有者转为普通成员。原所有者复任时限额不变。累计用量和归档状态均保留。"
+          : ownership
+            ? "接受后，你将成为" +
+              teamName +
+              "的所有者，原所有者将变为普通成员。"
+            : "接受后，你将成为平台管理员。",
       password: accept,
-      successMessage: accept ? "已接受管理授权" : "已拒绝管理授权",
+      successMessage: (accept ? "已接受" : "已拒绝") + subject,
       run: async (_reason, signal) => {
         await (accept ? acceptProposal : declineProposal)(
           { id },
@@ -119,8 +134,9 @@ export function NotificationApprovals({
             <ShieldCheck aria-hidden="true" />
           </ItemMedia>
           <ItemContent className="min-w-0 gap-1">
-            <ItemTitle>
+            <ItemTitle className="break-all">
               {proposalLabels[item.kind ?? ""] ?? "管理授权"}
+              {item.team_name ? " · " + item.team_name : ""}
             </ItemTitle>
             {item.reason && <ItemDescription>{item.reason}</ItemDescription>}
             {item.expires_at && (
@@ -134,14 +150,14 @@ export function NotificationApprovals({
                 variant="ghost"
                 onClick={() => decide(item, false)}
               >
-                拒绝授权
+                {isOwnership(item) ? "拒绝交接" : "拒绝授权"}
               </Button>
               <Button
                 size="sm"
                 variant="secondary"
                 onClick={() => decide(item, true)}
               >
-                接受授权
+                {isOwnership(item) ? "接受交接" : "接受授权"}
               </Button>
             </div>
           </ItemContent>

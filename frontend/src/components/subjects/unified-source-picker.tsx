@@ -2,6 +2,7 @@
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { PageSizeSelect } from "@/components/ui/page-size-select";
 import { useEffect, useRef, useState } from "react";
+import { useSpace } from "@/components/spaces/space-context";
 import { Check } from "lucide-react";
 import { getSubjectSource } from "@/api/subjects";
 import { Button } from "@/components/ui/button";
@@ -42,6 +43,7 @@ export function UnifiedSubjectSourcePicker({
   // backend/creation/subject/domain/content.go: MaxReferences=120; a primary batch may add one primary.
   maxSelection?: number;
 }) {
+  const team = useSpace().selected?.kind === "team";
   const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
   const [kind, setKind] = useState(allowedKinds[0]);
   const [group, setGroup] = useState("all");
@@ -265,6 +267,12 @@ export function UnifiedSubjectSourcePicker({
               loadMore();
           }}
         >
+          {team &&
+            page?.items.some((item) => item.source === "personal_asset") && (
+              <p className="pb-2 text-xs text-muted-foreground">
+                个人素材仅你可见。保存主体后，所选素材将随主体共享给团队。
+              </p>
+            )}
           {error ? (
             <ContentState
               state="error"
@@ -285,7 +293,11 @@ export function UnifiedSubjectSourcePicker({
                   key={item.id}
                   variant="ghost"
                   className="h-auto min-w-0 flex-col items-stretch gap-1 p-0"
-                  aria-label={item.title}
+                  aria-label={
+                    team && item.source === "personal_asset"
+                      ? "个人素材 " + item.title
+                      : item.title
+                  }
                   aria-pressed={selectedIDs.has(item.id)}
                   onClick={() => select(item)}
                   disabled={
@@ -311,6 +323,11 @@ export function UnifiedSubjectSourcePicker({
                       }}
                       label={item.title}
                     />
+                    {team && item.source === "personal_asset" && (
+                      <span className="absolute top-2 left-2 rounded bg-background/90 px-1.5 text-xs text-foreground">
+                        个人
+                      </span>
+                    )}
                     <span
                       aria-hidden="true"
                       className={`absolute top-2 right-2 flex size-5 items-center justify-center rounded border ${selectedIDs.has(item.id) ? "border-primary bg-primary text-primary-foreground" : "border-white/60 bg-black/30"}`}

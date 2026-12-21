@@ -24,6 +24,8 @@ jest.doMock("@/api/media", () => ({
   downloadDocumentAsset: api.download,
 }));
 
+const { AssetPreview } =
+  require("@/components/media/asset-preview") as typeof import("@/components/media/asset-preview");
 const { ProjectMediaPreview, ProjectMediaThumbnail } =
   require("@/components/media/project-media") as typeof import("@/components/media/project-media");
 const { SpaceContext } =
@@ -48,7 +50,7 @@ function preview(kind = "audio") {
   );
 }
 
-function inSpace(id?: string) {
+function inSpace(id?: string, kind = "audio", writable = true) {
   return (
     <SpaceContext.Provider
       value={{
@@ -56,11 +58,11 @@ function inSpace(id?: string) {
         selected: id
           ? {
               id,
-              kind: "personal",
-              name: "个人空间",
-              role: "owner",
-              team_id: "",
-              writable: true,
+              kind: "team",
+              name: "团队空间",
+              role: writable ? "team_owner" : "viewer",
+              team_id: id,
+              writable,
             }
           : null,
         pending: !id,
@@ -69,7 +71,7 @@ function inSpace(id?: string) {
         select: async () => {},
       }}
     >
-      {preview()}
+      {preview(kind)}
     </SpaceContext.Provider>
   );
 }
@@ -167,7 +169,7 @@ it("素材缺少视频封面时保留占位且不读取原视频", async () => {
   const { container } = render(
     <ProjectMediaThumbnail projectID="project" id="asset" kind="video" />,
   );
-  await screen.findByText("预览暂时不可用");
+  await screen.findByText("预览暂不可用");
   expect(container.querySelector("img, video")).toBeNull();
   expect(api.preview).not.toHaveBeenCalled();
 });
@@ -318,7 +320,7 @@ it("仅在已安装且匹配的开发传输中接受同源 blob 预览", async (
   const localURL = `blob:${window.location.origin}/preview`;
   api.preview.mockResolvedValue(receipt(localURL));
   const rejected = render(preview("image"));
-  await screen.findByText("预览暂时不可用");
+  await screen.findByText("预览暂不可用");
   rejected.unmount();
   setCreationScope(null);
   const uninstall = installDevelopmentTransport({
@@ -340,8 +342,75 @@ it("仅在已安装且匹配的开发传输中接受同源 blob 预览", async (
 it("拒绝缺少绝对地址前缀的 HTTP 预览回执", async () => {
   api.preview.mockResolvedValue(receipt("https:fixture.test/preview"));
   render(preview("image"));
-  await screen.findByText("预览暂时不可用");
+  await screen.findByText("预览暂不可用");
   expect(screen.queryByRole("img", { name: "素材预览" })).toBeNull();
+});
+
+it.each(["project", "library"])(
+  "同一团队权限改变时 %s 播放器立即卸载原件并重新申请试听",
+  async (source) => {
+    const request = source === "project" ? api.preview : api.library;
+    const sample = "https://fixture.test/preview.mp3";
+    request
+      .mockResolvedValueOnce(receipt())
+      .mockResolvedValueOnce(receipt(sample));
+    const item = {
+      id: "asset",
+      title: "团队录音",
+      kind: "audio",
+      favorite: false,
+      revision: 1,
+      catalog_state: "active" as const,
+      updated_at: "2026-12-21T00:00:00Z",
+    };
+    const player = (readOnly: boolean) =>
+      source === "project" ? (
+        inSpace("first", "audio", !readOnly)
+      ) : (
+        <AssetPreview
+          large
+          readOnly={readOnly}
+          projectID="project"
+          item={item}
+        />
+      );
+    const { container, rerender } = render(player(false));
+    await waitFor(() =>
+      expect(container.querySelector("audio")?.getAttribute("src")).toBe(url),
+    );
+    const original = container.querySelector("audio")!;
+    rerender(player(true));
+    expect(original.getAttribute("src")).toBeNull();
+    await waitFor(() =>
+      expect(container.querySelector("audio")?.getAttribute("src")).toBe(
+        sample,
+      ),
+    );
+    expect(container.querySelector("audio")?.getAttribute("controlslist")).toBe(
+      "nodownload",
+    );
+    expect(request).toHaveBeenCalledTimes(2);
+  },
+);
+
+it("只读时文档无预览不提供原件，恢复可写后才显示下载", () => {
+  const view = render(inSpace("first", "document", false));
+  expect(screen.getByText("预览暂不可用")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "下载原件" })).toBeNull();
+  expect(api.download).not.toHaveBeenCalled();
+  expect(api.preview).not.toHaveBeenCalled();
+  view.rerender(inSpace("first", "document"));
+  expect(screen.getByRole("button", { name: "下载原件" })).toBeTruthy();
+});
+
+it.each(["audio", "video"])("只读空间 %s 只展示预览播放控件", async (kind) => {
+  api.preview.mockResolvedValue(receipt());
+  render(inSpace("first", kind, false));
+  const player = await screen.findByLabelText(
+    kind === "audio" ? "音频素材" : "视频素材",
+  );
+  expect(player.getAttribute("controlslist")).toBe("nodownload");
+  expect(api.download).not.toHaveBeenCalled();
 });
 
 it("首个空间尚未绑定时文档不开放下载", () => {
@@ -388,7 +457,7 @@ it("图层预览拒绝已变动的图片版本，重新选定当前版本后显�
     />
   );
   const view = render(pinned(2));
-  await screen.findByTitle("预览暂时不可用");
+  await screen.findByTitle("预览暂不可用");
   expect(screen.queryByRole("img", { name: "素材预览" })).toBeNull();
   view.rerender(pinned(3));
   expect(
@@ -435,7 +504,7 @@ it.each(["video", "audio"] as const)(
     fireEvent.timeUpdate(player);
     player.currentTime = 0;
     fireEvent.error(player);
-    expect(await screen.findByText("预览暂时不可用")).toBeTruthy();
+    expect(await screen.findByText("预览暂不可用")).toBeTruthy();
     expect(player.getAttribute("src")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "重试" }));
     await waitFor(() =>

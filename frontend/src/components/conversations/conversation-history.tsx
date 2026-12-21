@@ -13,6 +13,7 @@ import {
 import { useSpace } from "@/components/spaces/space-context";
 import { ConversationHistoryItem } from "./conversation-history-actions";
 import { readErrorMessage } from "@/lib/read-error";
+import { RequestError } from "@/lib/request";
 import { useConversationContext } from "./conversation-context";
 import { useConversationScope } from "./use-conversation-scope";
 import { isProjectID } from "@/components/projects/project";
@@ -128,6 +129,12 @@ function ScopedHistory({ onNavigate }: { onNavigate: () => void }) {
   }
   if (!session) return <SidebarEmpty>登录后查看最近对话</SidebarEmpty>;
   if (!space.selected) return null;
+  if (
+    !space.selected.writable &&
+    scope.error instanceof RequestError &&
+    scope.error.code === "creation_context_empty"
+  )
+    return <SidebarEmpty>暂无历史对话</SidebarEmpty>;
   if (scope.error)
     return (
       <div className="px-2 text-xs">
@@ -227,6 +234,8 @@ export function NewConversationLink({
   onNavigate: () => void;
   className?: string;
 }) {
+  const { selected } = useSpace();
+  if (selected && !selected.writable) return null;
   return (
     <Button
       asChild

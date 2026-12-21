@@ -1,3 +1,4 @@
+import { useCanvasPreviewOnly } from "../lib/canvas-media-context.ts";
 import { useCreationDefinitions } from "./canvas-creation-catalog.ts";
 import { useRef } from "react";
 import {
@@ -72,6 +73,7 @@ export function CanvasNodeContextMenu({
   onDelete: () => void;
   onEditConnection?: () => void;
 }) {
+  const previewOnly = useCanvasPreviewOnly();
   const definitions = useCreationDefinitions();
   const focusReferenceFilter = useRef(false);
   return (
@@ -149,7 +151,7 @@ export function CanvasNodeContextMenu({
               添加素材
             </DropdownMenuItem>
           )}
-          {menu.type === "node" && onCopy ? (
+          {!previewOnly && menu.type === "node" && onCopy ? (
             <DropdownMenuItem onSelect={onCopy}>
               复制<DropdownMenuShortcut>⌘C</DropdownMenuShortcut>
             </DropdownMenuItem>
@@ -174,12 +176,12 @@ export function CanvasNodeContextMenu({
               查看引用节点
             </DropdownMenuItem>
           ) : null}
-          {menu.type === "node" && onTransfer ? (
+          {!previewOnly && menu.type === "node" && onTransfer ? (
             <DropdownMenuItem onSelect={onTransfer}>
               保存到其他画布
             </DropdownMenuItem>
           ) : null}
-          {menu.type === "node" && onDownload ? (
+          {!previewOnly && menu.type === "node" && onDownload ? (
             <DropdownMenuItem disabled={!canDownload} onSelect={onDownload}>
               下载
             </DropdownMenuItem>

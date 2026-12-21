@@ -33,7 +33,7 @@ func (r *Runtime) Wallet(ctx context.Context, a identity.Principal, cursor *uuid
 		}
 		if err := tx.Raw(`SELECT s.kind AS payer, coalesce(a.available,0) AS available,
             coalesce(a.held,0) AS held, coalesce(a.version,0) AS version,
-            (SELECT coalesce(sum(e.spent_delta),0)::text FROM ai.money_event e
+            (SELECT coalesce(sum(e.spent_delta),0)::text FROM ai.credit_activity e
              WHERE e.scope_id=s.id AND e.kind='settle'
                AND e.created_at>=date_trunc('day',transaction_timestamp(),'Asia/Shanghai')) AS redeemed_today
             FROM workspace.creation_scope s LEFT JOIN ai.account a ON a.scope_id=s.id
@@ -49,6 +49,26 @@ func (r *Runtime) Wallet(ctx context.Context, a identity.Principal, cursor *uuid
 		if err != nil {
 			return err
 		}
+		if account.Payer == "team" {
+			member, writable, err := pg.ReadMemberCredit(tx, a.ScopeID, a.ID)
+			if err != nil {
+				return err
+			}
+			available := member.Available(account.Available)
+			if !writable {
+				available = 0
+			}
+			out.Member = &billing.WalletMember{Available: strconv.FormatInt(available, 10), Spent: strconv.FormatInt(member.Spent, 10), Held: strconv.FormatInt(member.Held, 10), Paused: member.Paused}
+			if member.Ceiling != nil {
+				ceiling := strconv.FormatInt(*member.Ceiling, 10)
+				out.Member.Ceiling = &ceiling
+			}
+			if !allowed {
+				out.RedeemedToday = strconv.FormatInt(member.Today, 10)
+				out.GeneralCredits = out.Member.Available
+				out.HeldCredits = out.Member.Held
+			}
+		}
 		out.HistoryAvailable = allowed
 		if !allowed {
 			return nil
@@ -63,8 +83,9 @@ func (r *Runtime) Wallet(ctx context.Context, a identity.Principal, cursor *uuid
 			CreatedAt                               time.Time
 		}
 		query := `SELECT e.id,e.request_id,e.kind,e.available_delta,e.spent_delta,e.created_at,
-            gr.order_id AS grant_order_id,r.state AS request_state,h.amount AS reserved,h.charged AS held_charge,h.released,
-            COALESCE((SELECT s.spent_delta FROM ai.money_event s WHERE s.scope_id=e.scope_id AND s.event_key='settle/'||r.id::text),h.charged) AS charged,
+            gr.order_id AS grant_order_id,CASE WHEN EXISTS(
+                 SELECT 1 FROM ai.money_event x WHERE x.request_id=e.request_id AND x.kind='correction'
+             ) THEN 'corrected' ELSE r.state END AS request_state,h.amount AS reserved,h.charged-h.extra_charged AS held_charge,h.released,h.charged,
 			CASE WHEN gr.state='issued' THEN 'promotional' ELSE coalesce(r.origin,'') END AS origin,
 			r.contract->>'capability' AS capability,r.contract->>'name' AS model_key
 			FROM ai.money_event e LEFT JOIN ai.request r ON r.id=e.request_id AND r.scope_id=e.scope_id
@@ -159,7 +180,7 @@ func (r *Runtime) PersonalCreditActivity(ctx context.Context, actor identity.Pri
 			out.Year = year
 		}
 		return tx.Raw(`SELECT to_char(created_at AT TIME ZONE 'Asia/Shanghai','YYYY-MM-DD') AS day, sum(spent_delta)::text AS credits
-			FROM ai.money_event WHERE scope_id=? AND kind='settle' AND spent_delta>0
+			FROM ai.credit_activity WHERE scope_id=? AND kind='settle' AND spent_delta>0
 			AND created_at >= make_timestamptz(?,1,1,0,0,0,'Asia/Shanghai')
 			AND created_at < make_timestamptz(?,1,1,0,0,0,'Asia/Shanghai') AND created_at <= transaction_timestamp()
 			GROUP BY 1 ORDER BY 1`, id, out.Year, out.Year+1).Scan(&out.Days).Error

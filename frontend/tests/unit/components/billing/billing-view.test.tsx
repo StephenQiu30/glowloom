@@ -109,19 +109,30 @@ it("shows authorized exact balances and keeps restricted credits separate", () =
   expect(within(balance).getByText("2.1")).toBeTruthy();
 });
 
-it("团队成员只能查看余额，不能从总览看到受限流水", () => {
+it("团队成员能核对本人可用额度与累计用量，无法读取全员流水", () => {
   const wallet = {
     enabled: true,
     payer: "team",
-    general_credits: "0",
+    general_credits: "350",
+    member: {
+      available: "350",
+      ceiling: "800",
+      held: "0",
+      paused: false,
+      spent: "450",
+    },
     history_available: false,
     entries: [{ id: "example", kind: "grant", credits: "100" }],
   };
   const view = render(<BillingView wallet={wallet} />);
   expect(screen.queryByRole("table")).toBeNull();
+  expect(screen.getByRole("heading", { name: "我可用的积分" })).toBeTruthy();
+  for (const amount of ["350", "450", "800"])
+    expect(screen.getByText(amount)).toBeTruthy();
+  expect(screen.queryByText("团队可用积分")).toBeNull();
   view.rerender(<BillingView wallet={wallet} section="transactions" />);
   expect(
-    screen.getByRole("heading", { name: "积分流水由团队付款管理员查看" }),
+    screen.getByRole("heading", { name: "团队流水仅向所有者和管理员开放" }),
   ).toBeTruthy();
   expect(screen.queryByText("+100 积分")).toBeNull();
 });

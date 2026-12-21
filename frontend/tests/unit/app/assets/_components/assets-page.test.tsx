@@ -34,6 +34,8 @@ jest.doMock("@/lib/request", () => ({
   request: mockFn(),
 }));
 
+const { SpaceContext } =
+  require("@/components/spaces/space-context") as typeof import("@/components/spaces/space-context");
 const { ReferenceLibrary } =
   require("@/components/media/reference-library") as typeof import("@/components/media/reference-library");
 const { ReferenceAssetsPage: AssetsPage } =
@@ -65,6 +67,121 @@ beforeEach(() => {
   mockedFunction(request).mockReset().mockResolvedValue(emptyPage);
 });
 afterEach(cleanup);
+
+function renderReadOnlyTeam() {
+  return render(
+    <SpaceContext.Provider
+      value={{
+        spaces: [],
+        selected: {
+          kind: "team",
+          id: library,
+          name: "工作室",
+          team_id: library,
+          role: "viewer",
+          writable: false,
+        },
+        pending: false,
+        error: "",
+        refresh: async () => {},
+        select: async () => {},
+      }}
+    >
+      <ReferenceLibrary embedded />
+    </SpaceContext.Provider>,
+  );
+}
+
+it.each([
+  ["creation_context_empty", 404, "暂无可查看的团队素材"],
+  ["not_found", 404, "团队素材暂时无法读取"],
+  ["unauthorized", 401, "团队素材暂时无法读取"],
+  ["dependency_unavailable", 503, "团队素材暂时无法读取"],
+] as const)(
+  "只读团队区分无素材与读取失败 %s",
+  async (code, status, message) => {
+    mockedFunction(request).mockRejectedValueOnce(
+      new RequestError(code, status),
+    );
+    renderReadOnlyTeam();
+    expect(await screen.findByText(message)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "上传素材" })).toBeNull();
+    expect(request).toHaveBeenCalledTimes(1);
+  },
+);
+
+it("只读团队缺少试听副本时只重试预览，不提供原件", async () => {
+  const item = {
+    id: "33333333-3333-4333-8333-333333333333",
+    title: "团队试听.wav",
+    kind: "audio",
+    favorite: false,
+    updated_at: "2026-10-23T00:00:00Z",
+    revision: 1,
+    catalog_state: "active",
+  };
+  const preview = "https://media.example.test/audio_preview.mp3";
+  const projectID = "44444444-4444-4444-8444-444444444444";
+  const urls: string[] = [];
+  let available = false;
+  mockedFunction(request).mockImplementation(async (url) => {
+    urls.push(url);
+    if (url === "/api/creation-context")
+      return {
+        id: projectID,
+        canvas_id: null,
+        name: "工作室",
+        aspect_ratio: "16:9",
+        style_key: null,
+        revision: 1,
+        update_time: item.updated_at,
+      };
+    if (url === "/api/media/library")
+      return {
+        ...emptyPage,
+        scope: { kind: "project", project_id: projectID },
+        total: 1,
+        items: [item],
+      };
+    if (!available) throw new RequestError("preview_unavailable", 409);
+    return {
+      asset: item,
+      url: preview,
+      expires_at: new Date(Date.now() + 60_000).toISOString(),
+    };
+  });
+  const release = jest
+    .spyOn(HTMLMediaElement.prototype, "load")
+    .mockImplementation(() => {});
+  try {
+    const view = renderReadOnlyTeam();
+    fireEvent.click(
+      await screen.findByRole("button", { name: "查看 团队试听.wav" }),
+    );
+    await screen.findByText("预览暂不可用");
+    expect(screen.queryByText("下载原件")).toBeNull();
+    expect(document.querySelector("audio")).toBeNull();
+    available = true;
+    fireEvent.click(screen.getByRole("button", { name: "重试预览" }));
+    await waitFor(() =>
+      expect(document.querySelector("audio")?.src).toBe(preview),
+    );
+    const audio = document.querySelector("audio")!;
+    expect(audio.getAttribute("controlslist")).toBe("nodownload");
+    expect(screen.queryByText("下载原件")).toBeNull();
+    const path = `/api/media/library/items/${item.id}/preview`;
+    expect(urls).toEqual([
+      "/api/creation-context",
+      "/api/media/library",
+      path,
+      path,
+    ]);
+    view.unmount();
+    expect(audio.hasAttribute("src")).toBe(false);
+  } finally {
+    release.mockRestore();
+  }
+});
 
 it("在画布面板搜索参考素材并保留画布地址", async () => {
   window.history.replaceState({}, "", "/canvas?canvas_id=example");

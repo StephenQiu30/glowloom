@@ -301,6 +301,8 @@ func writeLibraryError(c *gin.Context, err error) {
 		httpapi.WriteProblem(c, 401, "unauthorized", nil)
 	case errors.Is(err, application.ErrForbidden):
 		httpapi.WriteProblem(c, 403, "forbidden", nil)
+	case errors.Is(err, application.ErrPreviewUnavailable):
+		httpapi.WriteProblem(c, 409, "preview_unavailable", nil)
 	case errors.Is(err, application.ErrNotFound):
 		httpapi.WriteProblem(c, 404, "not_found", nil)
 	case errors.Is(err, application.ErrLibraryKeyConflict):

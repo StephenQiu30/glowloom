@@ -1,3 +1,4 @@
+import { useCanvasPreviewOnly } from "../lib/canvas-media-context.ts";
 import { PreviewImage } from "@/components/canvas/runtime/components/media/preview-image";
 import { Button } from "@/components/ui/button";
 import { ContentState } from "@/components/layout/content-state";
@@ -400,7 +401,9 @@ function CanvasNodesTab({
   const [keyword, setKeyword] = useState("");
   const [typeFilter, setTypeFilter] = useState<NodeAssetType>("all");
   const [layout, setLayout] = useState<CanvasAssetLayout>("grid");
-  const [selectMode, setSelectMode] = useState(false);
+  const previewOnly = useCanvasPreviewOnly();
+  const [selecting, setSelectMode] = useState(false);
+  const selectMode = selecting && !previewOnly;
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(
     new Set(),
@@ -518,7 +521,7 @@ function CanvasNodesTab({
           />
         )}
         <CanvasToolbarGroup appearance="plain" aria-label="画布资产工具">
-          {!referenceNode && (
+          {!previewOnly && !referenceNode && (
             <CanvasToolbarButton
               aria-label="多选节点"
               title={selectMode ? "退出多选" : "多选节点"}
@@ -756,7 +759,7 @@ function CanvasNodesTab({
           </CanvasToolbarButton>
         </CanvasToolbarGroup>
       )}
-      {download && (
+      {download && !previewOnly && (
         <ZipDownloadDialog
           request={download}
           onClose={() => setDownload(undefined)}

@@ -1,3 +1,4 @@
+import { useCanvasPreviewOnly } from "../lib/canvas-media-context.ts";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import "./canvas-top-bar.css";
 import { createPortal } from "react-dom";
@@ -72,6 +73,7 @@ export function CanvasTopBar({
   saveControl,
   participantsControl,
   teamInviteID,
+  canShare = true,
   renderAccount,
   renderMore,
   compact,
@@ -107,6 +109,7 @@ export function CanvasTopBar({
   saveControl?: React.ReactNode;
   participantsControl?: (compact: boolean) => React.ReactNode;
   teamInviteID?: string;
+  canShare?: boolean;
   renderAccount?: (compact: boolean) => React.ReactNode;
   renderMore?: CanvasMoreControl;
   compact?: boolean;
@@ -119,6 +122,7 @@ export function CanvasTopBar({
   projectCanvas?: boolean;
   projectPath?: string;
 }) {
+  const previewOnly = useCanvasPreviewOnly();
   const isMobile = useIsMobile();
   const compactLayout = compact ?? isMobile;
   const assetPanelOpen = useCanvasSidePanelStore((state) => state.panelOpen);
@@ -292,14 +296,16 @@ export function CanvasTopBar({
               <Pencil />
               重命名画布
             </DropdownMenuItem>
-            <DropdownMenuItem
-              className="h-9"
-              disabled={exportingProject}
-              onSelect={onExportProject}
-            >
-              <Download />
-              导出画布
-            </DropdownMenuItem>
+            {!previewOnly && (
+              <DropdownMenuItem
+                className="h-9"
+                disabled={exportingProject}
+                onSelect={onExportProject}
+              >
+                <Download />
+                导出画布
+              </DropdownMenuItem>
+            )}
             {renderMore && projectActions && (
               <DropdownMenuItem
                 className="h-9"
@@ -426,7 +432,7 @@ export function CanvasTopBar({
             className="canvas-share-actions"
           >
             {participantsControl?.(compactLayout)}
-            {share}
+            {!previewOnly && canShare && share}
           </CanvasToolbarGroup>
           {renderMore?.({
             projectActions: projectActions

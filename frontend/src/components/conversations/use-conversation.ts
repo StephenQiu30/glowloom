@@ -281,7 +281,7 @@ function message(error: unknown) {
     if (error.code === "agent_budget_exceeded")
       return "当前方案超出可执行额度，请调整任务规模后再试。";
     if (error.code === "agent_private_canvas_target_required")
-      return "请在个人空间创建私有画布，或打开要使用的团队画布后再发送。草稿已保留。";
+      return "请在当前空间打开可编辑的画布后重试。草稿已保留。";
     if (error.code.includes("conflict"))
       return "会话已发生变化，请刷新后核对原记录。";
   }

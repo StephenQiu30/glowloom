@@ -15,6 +15,7 @@ import (
 	workspacesource "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application/source"
 	workspacedomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/domain"
 	billingdomain "github.com/StephenQiu30/glowloom-server/backend/internal/execution/billing/domain"
+	pg "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/postgres"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 )
@@ -135,12 +136,16 @@ func (d Defaults) FindBudget(ctx context.Context, a identity.Principal, p uuid.U
 		if q.Error != nil {
 			return q.Error
 		}
-		if q.RowsAffected == 0 {
-			var available int64
-			if err := tx.Raw("SELECT COALESCE((SELECT available FROM ai.account WHERE scope_id=?),0)", a.ScopeID).Row().Scan(&available); err != nil {
+		canRead, err := pg.CanReadLedger(tx, a.ScopeID, a.ID)
+		if err != nil {
+			return err
+		}
+		if q.RowsAffected == 0 || !canRead {
+			available, err := pg.AvailableCredits(ctx, tx, a.ScopeID, a.ID, p, uuid.Nil)
+			if err != nil {
 				return err
 			}
-			row.LimitCredits = available
+			row.LimitCredits, row.Held, row.Spent = available, 0, 0
 		}
 		if row.LimitCredits > billingdomain.MaxWholeCredits || row.Held > billingdomain.MaxWholeCredits || row.Spent > billingdomain.MaxWholeCredits {
 			return domain.ErrInvalid

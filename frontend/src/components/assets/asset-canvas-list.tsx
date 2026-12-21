@@ -462,8 +462,8 @@ export function AssetCanvasList({
   );
   return (
     <div className="grid min-w-0 gap-5">
-      {!recent && kind === "canvas" && <ProjectCreationStatus />}
-      {!recent && (
+      {!recent && writable && kind === "canvas" && <ProjectCreationStatus />}
+      {!recent && writable && (
         <PageToolbar portal={pageToolbar && !batch} slot="actions">
           {batch ? (
             toolbar
@@ -519,6 +519,18 @@ export function AssetCanvasList({
           title="正在读取画布"
         />
       )}
+      {!recent &&
+        !space.pending &&
+        !writable &&
+        !pending &&
+        !error &&
+        page?.items.length === 0 &&
+        !hasAssetFilters(filters) && (
+          <ContentState
+            icon={null}
+            title={kind === "short_drama" ? "暂无短剧" : "暂无画布"}
+          />
+        )}
       {recent &&
         kind === "canvas" &&
         !pending &&
@@ -536,15 +548,17 @@ export function AssetCanvasList({
             className="studio-projects-empty"
             title="暂无短剧"
             actions={
-              <Button
-                disabled={locked || !writable}
-                onClick={() => {
-                  setTemplate(undefined);
-                  setCreating(true);
-                }}
-              >
-                短剧画布
-              </Button>
+              writable && (
+                <Button
+                  disabled={locked}
+                  onClick={() => {
+                    setTemplate(undefined);
+                    setCreating(true);
+                  }}
+                >
+                  短剧画布
+                </Button>
+              )
             }
           />
         )}
@@ -563,12 +577,13 @@ export function AssetCanvasList({
         )}
       <div className="resource-card-grid">
         {!recent &&
+          writable &&
           !!page &&
           (!error || tailError) &&
           !hasAssetFilters(filters) && (
             <AssetCardButton
               aria-label={kind === "short_drama" ? "新建短剧画布" : "新建项目"}
-              disabled={locked || !writable || pending}
+              disabled={locked || pending}
               onClick={() => {
                 setTemplate(undefined);
                 setCreating(true);
@@ -621,98 +636,101 @@ export function AssetCanvasList({
                 onCheckedChange={() => toggle(item.id)}
               />
             ) : (
-              <AssetCardActions>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="max-md:size-11"
-                  disabled={locked}
-                  aria-pressed={item.favorite}
-                  aria-label={`${item.favorite ? "取消收藏" : "收藏"}${item.name}`}
-                  onClick={() =>
-                    void command("favorite", [item], !item.favorite)
-                  }
-                >
-                  <Star
-                    aria-hidden="true"
-                    className={item.favorite ? "fill-current" : undefined}
-                  />
-                </Button>
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="max-md:size-11"
-                      disabled={locked}
-                      onPointerDown={rememberDialogTrigger}
-                      onFocus={rememberDialogTrigger}
-                      aria-label={`更多 · ${item.name}`}
-                    >
-                      <MoreHorizontal aria-hidden="true" />
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent
-                    align="end"
-                    collisionPadding={8}
-                    className="canvas-card-menu"
-                    onCloseAutoFocus={(event) => {
-                      if (openingDialog.current) {
-                        event.preventDefault();
-                        openingDialog.current = false;
-                      }
-                    }}
+              writable && (
+                <AssetCardActions>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="max-md:size-11"
+                    disabled={locked}
+                    aria-pressed={item.favorite}
+                    aria-label={`${item.favorite ? "取消收藏" : "收藏"}${item.name}`}
+                    onClick={() =>
+                      void command("favorite", [item], !item.favorite)
+                    }
                   >
-                    <DropdownMenuGroup>
-                      <DropdownMenuItem
-                        disabled={!writable}
-                        onSelect={() => {
-                          openingDialog.current = true;
-                          setRenaming(item);
-                          setName(item.name);
-                        }}
+                    <Star
+                      aria-hidden="true"
+                      className={item.favorite ? "fill-current" : undefined}
+                    />
+                  </Button>
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="max-md:size-11"
+                        disabled={locked}
+                        onPointerDown={rememberDialogTrigger}
+                        onFocus={rememberDialogTrigger}
+                        aria-label={`更多 · ${item.name}`}
                       >
-                        <Pencil size={16} aria-hidden="true" />
-                        重命名
-                      </DropdownMenuItem>
-                      {recent && item.can_copy_project ? (
+                        <MoreHorizontal aria-hidden="true" />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent
+                      align="end"
+                      collisionPadding={8}
+                      className="canvas-card-menu"
+                      onCloseAutoFocus={(event) => {
+                        if (openingDialog.current) {
+                          event.preventDefault();
+                          openingDialog.current = false;
+                        }
+                      }}
+                    >
+                      <DropdownMenuGroup>
                         <DropdownMenuItem
                           disabled={!writable}
-                          onSelect={() => void openProjectCopy(item)}
+                          onSelect={() => {
+                            openingDialog.current = true;
+                            setRenaming(item);
+                            setName(item.name);
+                          }}
                         >
-                          <Copy aria-hidden="true" />
-                          复制项目
+                          <Pencil size={16} aria-hidden="true" />
+                          重命名
                         </DropdownMenuItem>
-                      ) : (
+                        {recent && item.can_copy_project ? (
+                          <DropdownMenuItem
+                            disabled={!writable}
+                            onSelect={() => void openProjectCopy(item)}
+                          >
+                            <Copy aria-hidden="true" />
+                            复制项目
+                          </DropdownMenuItem>
+                        ) : (
+                          <DropdownMenuItem
+                            onSelect={() =>
+                              void command("favorite", [item], !item.favorite)
+                            }
+                          >
+                            <Star size={16} aria-hidden="true" />
+                            {item.favorite ? "取消收藏" : "收藏"}
+                          </DropdownMenuItem>
+                        )}
+                        <DropdownMenuSeparator />
                         <DropdownMenuItem
-                          onSelect={() =>
-                            void command("favorite", [item], !item.favorite)
-                          }
+                          disabled={!writable}
+                          onSelect={() => {
+                            setNotice("");
+                            openingDialog.current = true;
+                            setDeleting([item]);
+                          }}
                         >
-                          <Star size={16} aria-hidden="true" />
-                          {item.favorite ? "取消收藏" : "收藏"}
+                          <Trash2 size={16} aria-hidden="true" />
+                          删除
                         </DropdownMenuItem>
-                      )}
-                      <DropdownMenuSeparator />
-                      <DropdownMenuItem
-                        disabled={!writable}
-                        onSelect={() => {
-                          setNotice("");
-                          openingDialog.current = true;
-                          setDeleting([item]);
-                        }}
-                      >
-                        <Trash2 size={16} aria-hidden="true" />
-                        删除
-                      </DropdownMenuItem>
-                    </DropdownMenuGroup>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              </AssetCardActions>
+                      </DropdownMenuGroup>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </AssetCardActions>
+              )
             )}
           </article>
         ))}
-        {(!recent || (kind === "short_drama" && !page?.items.length)) &&
+        {writable &&
+          (!recent || (kind === "short_drama" && !page?.items.length)) &&
           !batch &&
           !!page &&
           (!error || tailError) &&
@@ -720,7 +738,7 @@ export function AssetCanvasList({
             <AssetTemplateList
               kind={kind}
               limit={recent ? 2 : undefined}
-              disabled={locked || !writable || pending}
+              disabled={locked || pending}
               onUse={(value) => {
                 setTemplate(value);
                 setCreating(true);

@@ -1,9 +1,13 @@
 "use client";
 
-import { useEffect } from "react";
+import { useCallback, useEffect } from "react";
 import { useSWRConfig } from "swr";
 import { useOptionalSession } from "@/components/auth/session";
 import { useSpace } from "@/components/spaces/space-context";
+import {
+  notifyTeamCreditsChanged,
+  useTeamCreditUpdates,
+} from "./team-credit-updates";
 import { getCSRFToken } from "@/lib/request";
 
 export function WalletSubscription() {
@@ -12,6 +16,19 @@ export function WalletSubscription() {
   const { mutate } = useSWRConfig();
   const sessionID = session?.session_id;
   const scopeID = selected?.id;
+  const teamID = selected?.team_id;
+  const refreshWallet = useCallback(() => {
+    if (!sessionID || !scopeID || pending) return;
+    void mutate(
+      (key) =>
+        Array.isArray(key) &&
+        key[0] === "credit-wallet" &&
+        key[1] === sessionID &&
+        key[2] === scopeID,
+    );
+  }, [sessionID, scopeID, pending, mutate]);
+  // A manual refresh must update the header even while the socket is offline.
+  useTeamCreditUpdates(teamID, refreshWallet);
   useEffect(() => {
     if (!sessionID || !scopeID || pending || !window.WebSocket) return;
     let stopped = false;
@@ -20,14 +37,10 @@ export function WalletSubscription() {
     let watchdog: ReturnType<typeof setTimeout>;
     let backoff = 1000;
     let version = 0;
-    const refresh = () =>
-      void mutate(
-        (key) =>
-          Array.isArray(key) &&
-          key[0] === "credit-wallet" &&
-          key[1] === sessionID &&
-          key[2] === scopeID,
-      );
+    const refresh = () => {
+      if (teamID) notifyTeamCreditsChanged(teamID);
+      else refreshWallet();
+    };
     function connect() {
       if (stopped || document.hidden || socket) return;
       const url = new URL("/api/billing/wallet/live", window.location.href);
@@ -89,6 +102,6 @@ export function WalletSubscription() {
       document.removeEventListener("visibilitychange", visibility);
       socket?.close();
     };
-  }, [sessionID, scopeID, pending, mutate]);
+  }, [sessionID, scopeID, teamID, pending, refreshWallet]);
   return null;
 }

@@ -17,6 +17,9 @@ jest.doMock("@/components/feedback/notification", () => ({
 const { useCanvasOperationTasks } =
   require("@/components/canvas/hooks/use-canvas-operation-tasks") as typeof import("@/components/canvas/hooks/use-canvas-operation-tasks");
 
+const { RequestError, sessionCancellation } =
+  require("@/lib/request") as typeof import("@/lib/request");
+
 const projectID = "11111111-1111-4111-8111-111111111111";
 const canvasID = "22222222-2222-4222-8222-222222222222";
 const nodeID = "33333333-3333-4333-8333-333333333333";
@@ -216,6 +219,19 @@ it("首个请求进行时合并后续提示，过期序号不会挤掉更新的�
     }),
   );
   expect(api.list).toHaveBeenCalledTimes(3);
+});
+
+it.each([
+  sessionCancellation(),
+  new RequestError("not_found", 404),
+  new RequestError("forbidden", 403),
+])("切换空间或失去画布权限不提示重试旧任务（%s）", async (error) => {
+  api.list.mockRejectedValue(error);
+  await act(async () => {
+    renderHook(() => useCanvasOperationTasks(props), { wrapper: wrapper() });
+  });
+  expect(api.list).toHaveBeenCalledTimes(1);
+  expect(api.error).not.toHaveBeenCalled();
 });
 
 it("节点映射无效时通过统一通知提供重试", async () => {

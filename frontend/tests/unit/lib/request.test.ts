@@ -18,6 +18,7 @@ import {
   setCSRFToken,
   setCreationScope,
   subscribeContextChange,
+  subscribeScopeDenied,
   trackSessionRenewal,
   type RequestOptions,
 } from "@/lib/request";
@@ -894,6 +895,52 @@ it.each([
     setCSRFToken(null);
   }
 });
+it.each([
+  ["/api/media/library/items/item/download", 1],
+  ["/api/projects/project/media/item/download", 1],
+  ["/api/projects/project/media/item/original", 1],
+  ["/api/media/library/items/item/preview", 0],
+  ["/api/projects/project/archive/download", 0],
+  ["/api/me/spaces", 0],
+] as const)(
+  "原件访问被隐藏时只通知复查空间，不重试 %s",
+  async (url, expected) => {
+    const previous = getCreationScope();
+    setCreationScope("team");
+    let denials = 0;
+    let attempts = 0;
+    const stop = subscribeScopeDenied(() => denials++);
+    try {
+      await expect(
+        request(url, {
+          responseType: "blob",
+          adapter: async (config) => {
+            attempts++;
+            throw new axios.AxiosError(
+              "not_found",
+              undefined,
+              config,
+              undefined,
+              {
+                status: 404,
+                statusText: "Not Found",
+                headers: {},
+                config,
+                data: new Blob([JSON.stringify({ code: "not_found" })]),
+              },
+            );
+          },
+        }),
+      ).rejects.toMatchObject({ status: 404, code: "not_found" });
+      expect(denials).toBe(expected);
+      expect(attempts).toBe(1);
+      expect(getCreationScope()).toBe("team");
+    } finally {
+      stop();
+      setCreationScope(previous);
+    }
+  },
+);
 it("scope changes while recovery waits cancel reads and prevent queued writes", async () => {
   const { setCSRFToken, setCreationScope, setSessionRecovery } =
     await import("@/lib/request");
@@ -929,5 +976,46 @@ it("scope changes while recovery waits cancel reads and prevent queued writes", 
   } finally {
     setSessionRecovery(null);
     setCSRFToken(null);
+  }
+});
+
+it("只允许显式读取本人参考素材，复制写入仍由当前团队授权", async () => {
+  const prior = getCreationScope();
+  const team = "22222222-2222-4222-8222-222222222222";
+  const personalSourceScope = "11111111-1111-4111-8111-111111111111";
+  const id = "33333333-3333-4333-8333-333333333333";
+  const input = { baseURL, personalSourceScope, params: { scope: "personal" } };
+  setCreationScope(team);
+  try {
+    for (const path of [
+      "/api/media/library",
+      "/api/media/library/items/" + id,
+      "/api/media/library/items/" + id + "/preview",
+    ]) {
+      const echo = await request<Echo>(path, input);
+      expect(echo.headers["x-creation-scope"]).toBe(personalSourceScope);
+      expect(getCreationScope()).toBe(team);
+    }
+    for (const [url, options] of [
+      ["/api/media/library", { method: "POST" }],
+      ["/api/media/library", { params: { scope: "project" } }],
+      ["/api/media/library/items/" + id + "/download", {}],
+      ["/api/teams/" + id + "/credits", {}],
+      ["/api/media/library", { personalSourceScope: "invalid" }],
+    ] as const) {
+      await expect(
+        request(url, { ...input, ...options }),
+      ).rejects.toMatchObject({
+        status: 422,
+        code: "invalid_creation_scope",
+      });
+    }
+    const write = await request<Echo>("/api/media/transfers", {
+      baseURL,
+      method: "POST",
+    });
+    expect(write.headers["x-creation-scope"]).toBe(team);
+  } finally {
+    setCreationScope(prior);
   }
 });

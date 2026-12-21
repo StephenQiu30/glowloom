@@ -44,6 +44,7 @@ type LibraryMediaPreview struct {
 
 // LibraryMediaQuery shares the existing signer and original-byte object reader.
 type LibraryMediaQuery struct {
+	access       PreviewAccess
 	reader       LibraryMediaReader
 	objectSigner ObjectSigner
 	objectReader ObjectReader
@@ -77,30 +78,62 @@ func (q *LibraryMediaQuery) source(ctx context.Context, actor Actor, scope domai
 
 // Preview excludes documents and plaintext; the attachment route owns originals.
 func (q *LibraryMediaQuery) Preview(ctx context.Context, actor Actor, scope domain.LibraryScope, id uuid.UUID) (LibraryMediaPreview, error) {
-	file, err := q.source(ctx, actor, scope, id)
+	return q.PreviewSource(ctx, actor, actor, scope, id)
+}
+
+// PreviewSource keeps the requesting team's preview policy even when a
+// member selects their own personal file as the source of a new subject.
+func (q *LibraryMediaQuery) PreviewSource(ctx context.Context, actor, owner Actor, scope domain.LibraryScope, id uuid.UUID) (LibraryMediaPreview, error) {
+	if actor != owner && (scope.Kind != domain.LibraryPersonal || actor.ID == uuid.Nil || actor.SessionID == uuid.Nil ||
+		actor.ID != owner.ID || actor.SessionID != owner.SessionID || actor.CredentialEpoch != owner.CredentialEpoch) {
+		return LibraryMediaPreview{}, ErrForbidden
+	}
+	file, err := q.source(ctx, owner, scope, id)
 	if err != nil {
 		return LibraryMediaPreview{}, err
 	}
 	if file.Asset.Kind == domain.KindDocument {
 		return LibraryMediaPreview{}, ErrNotFound
 	}
-	grant, err := signMediaObject(ctx, file.Asset.ObjectLocation, file.Asset.ObjectKey, q.objectSigner, q.previewTTL)
+	only, err := q.access.restricted(ctx, actor)
+	if err != nil {
+		return LibraryMediaPreview{}, err
+	}
+	location, key := file.Asset.ObjectLocation, file.Asset.ObjectKey
+	if only {
+		chosen, err := selectPreview(file.Asset, file.Renditions)
+		if err != nil {
+			return LibraryMediaPreview{}, err
+		}
+		location, key = chosen.ObjectLocation, chosen.ObjectKey
+	}
+	grant, err := signMediaObject(ctx, location, key, q.objectSigner, q.previewTTL)
 	if err != nil {
 		return LibraryMediaPreview{}, err
 	}
 	result := LibraryMediaPreview{Asset: PersonalUploadSummary(file.Asset), URL: grant.URL, ExpiresAt: grant.ExpiresAt, Renditions: []LibraryRenditionPreview{}}
 	for _, rend := range file.Renditions {
-		grant, err := signMediaObject(ctx, rend.ObjectLocation, rend.ObjectKey, q.objectSigner, q.previewTTL)
-		if err != nil {
-			return LibraryMediaPreview{}, err
+		if only && !safeRendition(file.Asset, rend) {
+			continue
 		}
-		result.Renditions = append(result.Renditions, LibraryRenditionPreview{Kind: string(rend.Kind), URL: grant.URL, ExpiresAt: grant.ExpiresAt, Width: rend.Width, Height: rend.Height})
+		renditionGrant := grant
+		if !only || rend.ObjectLocation.ID != location.ID {
+			renditionGrant, err = signMediaObject(ctx, rend.ObjectLocation, rend.ObjectKey, q.objectSigner, q.previewTTL)
+			if err != nil {
+				return LibraryMediaPreview{}, err
+			}
+		}
+		result.Renditions = append(result.Renditions, LibraryRenditionPreview{Kind: string(rend.Kind), URL: renditionGrant.URL, ExpiresAt: renditionGrant.ExpiresAt, Width: rend.Width, Height: rend.Height})
 	}
-	current, err := q.source(ctx, actor, scope, id)
+	current, err := q.source(ctx, owner, scope, id)
 	if err != nil {
 		return LibraryMediaPreview{}, err
 	}
-	if !sameLibraryLocations(current, file) {
+	nowOnly, err := q.access.restricted(ctx, actor)
+	if err != nil {
+		return LibraryMediaPreview{}, err
+	}
+	if nowOnly != only || !sameLibraryLocations(current, file) {
 		return LibraryMediaPreview{}, ErrNotFound
 	}
 	if !result.ExpiresAt.After(time.Now()) {
@@ -119,6 +152,9 @@ func (q *LibraryMediaQuery) Preview(ctx context.Context, actor Actor, scope doma
 func (q *LibraryMediaQuery) Download(ctx context.Context, actor Actor, scope domain.LibraryScope, id uuid.UUID) (*Downloaded, LibraryAssetSummary, error) {
 	source, err := q.source(ctx, actor, scope, id)
 	if err != nil {
+		return nil, LibraryAssetSummary{}, err
+	}
+	if err := q.access.requireOriginal(ctx, actor); err != nil {
 		return nil, LibraryAssetSummary{}, err
 	}
 	a := source.Asset
@@ -150,6 +186,16 @@ func (q *LibraryMediaQuery) Download(ctx context.Context, actor Actor, scope dom
 		return nil, LibraryAssetSummary{}, err
 	}
 	if _, err := file.Seek(0, io.SeekStart); err != nil {
+		return nil, LibraryAssetSummary{}, err
+	}
+	current, err := q.source(ctx, actor, scope, id)
+	if err != nil {
+		return nil, LibraryAssetSummary{}, err
+	}
+	if !sameLibraryLocations(current, source) || current.Asset.Revision != a.Revision {
+		return nil, LibraryAssetSummary{}, ErrOriginalChanged
+	}
+	if err := q.access.requireOriginal(ctx, actor); err != nil {
 		return nil, LibraryAssetSummary{}, err
 	}
 	output.Size, output.SHA256 = size, sha

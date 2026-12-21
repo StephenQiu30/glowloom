@@ -27,6 +27,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { toast } from "@/components/feedback/notification";
+import { CreditCorrection } from "./credit-correction";
 import { CreditAccounts } from "./credit-accounts";
 import { CreditGrants } from "./credit-grants";
 import { readAiConfiguration } from "@/api/aiGateway";
@@ -128,6 +129,12 @@ export function CreditManagement({ actorID }: { actorID: string }) {
         icon={RefreshCw}
         disabled={busy}
         onClick={refreshBilling}
+      />
+      <CreditCorrection
+        key={actorID}
+        disabled={busy || accessLost || denied}
+        onDenied={checkAccess}
+        onCorrected={refreshBilling}
       />
       {tab === "reconcile" ? (
         <AiServiceAction

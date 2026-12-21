@@ -327,7 +327,7 @@ export function InvitationsPage() {
                   session &&
                   !preview.already_accepted && (
                     <p className="text-muted-foreground">
-                      接受后成为团队普通成员，并可访问角色允许的团队内容。
+                      接受后成为普通成员，可查看和编辑团队共享的项目、画布与素材。
                     </p>
                   )}
                 {openError && (

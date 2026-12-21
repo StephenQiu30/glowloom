@@ -147,6 +147,9 @@ func ProjectCreatedEvents(actorID, orgID uuid.UUID, project domain.Project, requ
 // ErrScopeNotFound deliberately hides private scope existence.
 var ErrScopeNotFound = errors.New("creation scope not found")
 
+// ErrCreationContextEmpty indicates an authorized reader with no shared media container yet.
+var ErrCreationContextEmpty = errors.New("empty creation context")
+
 var (
 	// ErrProjectNotFound hides projects outside the caller's current organization.
 	ErrProjectNotFound = errors.New("project not found")

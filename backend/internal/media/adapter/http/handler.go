@@ -107,6 +107,8 @@ func (h *Handler) Preview(c *gin.Context) {
 }
 func writeError(c *gin.Context, err error) {
 	switch {
+	case errors.Is(err, application.ErrPreviewUnavailable):
+		httpapi.WriteProblem(c, 409, "preview_unavailable", nil)
 	case errors.Is(err, application.ErrNotFound):
 		httpapi.WriteProblem(c, 404, "not_found", nil)
 	case errors.Is(err, application.ErrSessionInvalid):

@@ -27,6 +27,14 @@ export function formatCredits(credits?: string) {
   return fraction === undefined ? grouped : `${grouped}.${fraction}`;
 }
 
+// Creation controls use the initiating member's allowance even when the
+// account holder may also inspect the shared team balance.
+export function spendableCredits(wallet: API.WalletView) {
+  return wallet.member?.available ?? wallet.general_credits;
+}
+export function memberLimit(member: API.WalletMember) {
+  return member.ceiling == null ? "不限额" : formatCredits(member.ceiling);
+}
 export function payerLabel(payer?: string) {
   if (payer === "team") return "团队付款账户";
   if (payer === "personal") return "个人付款账户";
@@ -39,6 +47,7 @@ const movementLabels: Record<string, string> = {
   freeze: "冻结",
   hold: "冻结",
   settle: "实扣",
+  correction: "扣费更正",
   redeem: "实扣",
   release: "解除预占",
   expire: "到期",
@@ -93,6 +102,7 @@ function movementAmount(kind: string, credits?: string) {
     case "issue":
     case "restore":
     case "compensate":
+    case "correction":
       return "+" + value;
     default:
       return credits;

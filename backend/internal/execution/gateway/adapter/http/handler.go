@@ -32,12 +32,13 @@ type Sealer interface {
 
 // Handler exposes native protocol ingress and administrative configuration.
 type Handler struct {
-	db           *gorm.DB
-	auth         pg.Authority
-	provider     application.Provider
-	sealer       Sealer
-	keyCheck     KeyVerification
-	heatmapCache *gwredis.HeatmapCache
+	db              *gorm.DB
+	auth            pg.Authority
+	provider        application.Provider
+	sealer          Sealer
+	keyCheck        KeyVerification
+	heatmapCache    *gwredis.HeatmapCache
+	correctionProof pg.CorrectionProof
 }
 
 // KeyVerification supplies read-only upstream access and the secret used to fingerprint credentials.
@@ -81,6 +82,8 @@ func (h *Handler) RegisterWalletAndBilling(session *gin.RouterGroup) {
 	session.PUT("/ai/admin/budgets", h.budget)
 	session.GET("/ai/admin/credits/recipients", h.creditRecipients)
 	session.GET("/ai/admin/credits/flow", h.creditFlow)
+	session.GET("/ai/admin/credits/settlements/:id", h.creditSettlement)
+	session.POST("/ai/admin/credits/settlements/:id/correction", h.correctSettlement)
 	session.GET("/ai/admin/credits/accounts", h.creditAccounts)
 	session.GET("/ai/admin/credits/accounts/movements", h.creditAccountMovements)
 	session.GET("/ai/admin/credits/heatmap", h.creditHeatmap)
@@ -528,6 +531,16 @@ func problem(c *gin.Context, err error) {
 		status, kind = 409, "idempotency_conflict"
 	case errors.Is(err, domain.ErrFunds):
 		status, kind = 402, "insufficient_credits"
+	case errors.Is(err, domain.ErrSettlementMissing):
+		status, kind = 404, "credit_settlement_missing"
+	case errors.Is(err, domain.ErrCorrectionConflict):
+		status, kind = 409, "credit_correction_conflict"
+	case errors.Is(err, identity.ErrReauthenticationRequired):
+		status, kind = 403, "reauthentication_required"
+	case errors.Is(err, domain.ErrMemberPaused):
+		status, kind = 402, "member_spending_paused"
+	case errors.Is(err, domain.ErrMemberLimit):
+		status, kind = 402, "member_limit_exceeded"
 	case errors.Is(err, domain.ErrBudget):
 		status, kind = 402, "budget_exceeded"
 	case errors.Is(err, domain.ErrUnavailable):

@@ -13,7 +13,10 @@ import {
   DropdownMenuLabel,
 } from "@/components/ui/dropdown-menu";
 
-import type { AssetKind } from "./asset-query";
+import { useState } from "react";
+import { teamMemberOptions } from "@/components/teams/member-options";
+import { useInsightRead } from "@/components/insights/use-insight-read";
+import { historySources, type AssetKind } from "./asset-query";
 
 type Choice = { value: string; label: string };
 const choices = (values: string[]): Choice[] =>
@@ -43,16 +46,24 @@ const audioModes = [
 ];
 
 export function AssetFilterMenu({
+  teamID,
   kind,
   value,
   disabled,
   onChange,
 }: {
+  teamID?: string;
   kind?: AssetKind;
   value: AssetFilters;
   disabled: boolean;
   onChange: (value: AssetFilters) => void;
 }) {
+  const [opened, setOpened] = useState(false);
+  const directory = useInsightRead(
+    JSON.stringify([teamID, opened]),
+    async (signal) =>
+      teamID && opened ? teamMemberOptions(teamID, signal) : null,
+  );
   const groups: {
     label: string;
     field: "processTypes" | "resolutions" | "ratios" | "generationModes";
@@ -91,9 +102,16 @@ export function AssetFilterMenu({
       choices: kind === "video" ? videoModes : audioModes,
     });
   const active =
-    value.favorite || groups.some((group) => value[group.field].length > 0);
+    !!value.authorID ||
+    !!value.source ||
+    value.favorite ||
+    groups.some((group) => value[group.field].length > 0);
   return (
-    <DropdownMenu>
+    <DropdownMenu
+      onOpenChange={(open) => {
+        if (open) setOpened(true);
+      }}
+    >
       <CollectionFilterField
         active={active}
         disabled={disabled}
@@ -102,6 +120,8 @@ export function AssetFilterMenu({
           onChange({
             ...value,
             favorite: false,
+            authorID: undefined,
+            source: undefined,
             processTypes: [],
             resolutions: [],
             ratios: [],
@@ -144,6 +164,46 @@ export function AssetFilterMenu({
             收藏
           </DropdownMenuCheckboxItem>
         </DropdownMenuGroup>
+        {teamID && (
+          <>
+            <DropdownMenuGroup>
+              <DropdownMenuLabel>作品来源</DropdownMenuLabel>
+              {Array.from(historySources, ([key, label]) => (
+                <DropdownMenuCheckboxItem
+                  key={key}
+                  checked={value.source === key}
+                  onCheckedChange={(checked) =>
+                    onChange({ ...value, source: checked ? key : undefined })
+                  }
+                >
+                  {label}
+                </DropdownMenuCheckboxItem>
+              ))}
+            </DropdownMenuGroup>
+            <DropdownMenuGroup>
+              <DropdownMenuLabel>作者</DropdownMenuLabel>
+              {directory.error && (
+                <DropdownMenuCheckboxItem onSelect={directory.refresh}>
+                  重新读取成员
+                </DropdownMenuCheckboxItem>
+              )}
+              {directory.data?.map((m) => (
+                <DropdownMenuCheckboxItem
+                  key={m.user_id}
+                  checked={value.authorID === m.user_id}
+                  onCheckedChange={(checked) =>
+                    onChange({
+                      ...value,
+                      authorID: checked ? m.user_id : undefined,
+                    })
+                  }
+                >
+                  {m.display_name}
+                </DropdownMenuCheckboxItem>
+              ))}
+            </DropdownMenuGroup>
+          </>
+        )}
         {groups.map((group) => (
           <DropdownMenuGroup key={group.field}>
             <DropdownMenuLabel>{group.label}</DropdownMenuLabel>

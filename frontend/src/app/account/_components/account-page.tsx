@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/field";
 import { useEffect, useRef, useState, useId } from "react";
 import Link from "next/link";
+import { useSpace } from "@/components/spaces/space-context";
 import { useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
 import { ArrowLeft, ChevronRight, Check, MoreHorizontal } from "lucide-react";
@@ -56,6 +57,53 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
+
+function DeletionDuties({
+  duties,
+  onClose,
+}: {
+  duties: string[];
+  onClose: () => void;
+}) {
+  const { spaces } = useSpace();
+  return (
+    <Alert variant="destructive">
+      <AlertDescription>
+        <p>注销前，请先完成职责交接。</p>
+        <ul className="grid gap-1">
+          {duties.map((duty) => {
+            const [role, teamID] = duty.split(":");
+            if (
+              role === "platform_admin" ||
+              role === "last_platform_administrator"
+            )
+              return <li key={duty}>请先指定另一位可用的平台管理员。</li>;
+            const team =
+              teamID &&
+              spaces.find((s) => s.kind === "team" && s.team_id === teamID);
+            return (
+              <li key={duty}>
+                {team && (
+                  <Link
+                    className="underline underline-offset-4"
+                    href={"/teams/" + encodeURIComponent(teamID)}
+                    onClick={onClose}
+                  >
+                    {team.name}
+                  </Link>
+                )}
+                {team && " · "}
+                {role === "team_owner"
+                  ? "请先转让团队所有权。"
+                  : "请联系平台管理员确认团队负责人。"}
+              </li>
+            );
+          })}
+        </ul>
+      </AlertDescription>
+    </Alert>
+  );
+}
 
 export function Settings({
   embedded = false,
@@ -884,14 +932,10 @@ export function Settings({
             {impact ? (
               <>
                 {impact.blocking_duties.length ? (
-                  <Alert variant="destructive">
-                    <AlertDescription>
-                      <p>请先交接以下管理员职责：</p>
-                      {impact.blocking_duties.map((duty) => (
-                        <p key={duty}>{duty}</p>
-                      ))}
-                    </AlertDescription>
-                  </Alert>
+                  <DeletionDuties
+                    duties={impact.blocking_duties}
+                    onClose={onClose}
+                  />
                 ) : (
                   <>
                     <p>

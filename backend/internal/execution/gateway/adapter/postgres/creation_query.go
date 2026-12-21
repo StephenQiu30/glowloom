@@ -120,11 +120,3 @@ func HasRequest(ctx context.Context, tx *gorm.DB, id uuid.UUID) (bool, error) {
 	err := tx.WithContext(ctx).Table("ai.request").Where("id = ?", id).Count(&n).Error
 	return n == 1, err
 }
-
-// ReadAccountAvailability reads the current wallet balance for an admitted request.
-func ReadAccountAvailability(ctx context.Context, tx *gorm.DB, scope uuid.UUID) (int64, error) {
-	var available int64
-	err := tx.WithContext(ctx).Table("ai.account").Select("available").Where("scope_id = ?", scope).
-		Row().Scan(&available)
-	return available, err
-}

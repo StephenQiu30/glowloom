@@ -25,6 +25,12 @@ type AssetSeed struct {
 	RequestHash, Kind, TemplateKey string
 }
 
+// MediaContainerRootID identifies the technical primary required to register
+// a standalone media project. User-created conversation canvases have their own IDs.
+func MediaContainerRootID(project uuid.UUID) uuid.UUID {
+	return uuid.NewSHA1(project, []byte("independent-media/root"))
+}
+
 // ProjectRegistration binds one Backend creation operation to one Canvas document.
 type ProjectRegistration struct {
 	Seed        *AssetSeed `gorm:"-"`

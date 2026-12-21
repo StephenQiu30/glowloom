@@ -81,7 +81,7 @@ func registerAIGateway(api, session *gin.RouterGroup, database *gorm.DB, cfg con
 	execution := gatewayhttp.New(database, aigateway.Authority, runtime.Provider, runtime.Sealer, gatewayhttp.KeyVerification{
 		Discover: checker.DiscoverAccountModels,
 		Stored:   checker.DiscoverStoredModels, MACKey: macKey,
-	}).WithHeatmapCache(runtime.HeatmapCache)
+	}).WithHeatmapCache(runtime.HeatmapCache).WithCorrectionProof(aigateway.CorrectionProof)
 	execution.RegisterText(api)
 	execution.RegisterWalletAndBilling(session)
 

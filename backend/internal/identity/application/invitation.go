@@ -91,7 +91,7 @@ func (s *Governance) createInvitation(ctx context.Context, a Principal, key uuid
 	if err != nil || key == uuid.Nil || platform && !validGovernanceReason(strings.TrimSpace(reason)) {
 		return out, ErrInvalidGovernance
 	}
-	if team != nil && (role != "member" && role != "team_admin") {
+	if team != nil && role != "member" && role != "viewer" && (role != "team_admin" || platform) {
 		return out, ErrInvalidGovernance
 	}
 	raw, _ := json.Marshal([]any{team, normalized, role, platform, reason})

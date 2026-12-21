@@ -17,6 +17,7 @@ import (
 	canvaswire "github.com/StephenQiu30/glowloom-server/backend/internal/app/canvas"
 	canvas "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
 	pgworkspace "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/adapter/postgres"
+	pggateway "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/postgres"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/credentialproof"
 	pgidentity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/postgres"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
@@ -133,7 +134,7 @@ func TestIndependentCanvasInvitationReturnsAuthorizedOriginalCanvas(t *testing.T
 			t.Fatal(err)
 		}
 		store := pgidentity.NewInvitationEmailStore(first.db, func(tx *gorm.DB) identity.TeamGovernance {
-			return pgworkspace.NewTeamGovernance(tx)
+			return pgworkspace.NewTeamGovernance(tx, pggateway.NewTeamCreditBook(tx))
 		})
 		auth := identity.NewEmailAuth(store, protector, identity.EmailPolicy{
 			TermsVersion: testTerms, SourceHourlyLimit: 100, GlobalHourlyLimit: 1000,

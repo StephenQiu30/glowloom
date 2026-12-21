@@ -11,6 +11,8 @@ import (
 
 // PersonalHistoryFilter contains the normalized filters for original generation requests.
 type PersonalHistoryFilter struct {
+	AuthorID                                           uuid.UUID
+	Source                                             string
 	Kind, Capability, Search                           string
 	CreatedFrom, CreatedBefore                         *time.Time
 	CursorTime                                         time.Time
@@ -22,9 +24,11 @@ type PersonalHistoryFilter struct {
 
 // HistoryEntry identifies the caller's original request and current personal metadata.
 type HistoryEntry struct {
-	ID, ProjectID uuid.UUID
-	Revision      int64
-	Favorite      bool
+	ID, ProjectID, AuthorID uuid.UUID
+	AuthorName, SourceKind  string
+	Writable                bool
+	Revision                int64
+	Favorite                bool
 }
 
 // ReadHistoryProject resolves a creation belonging to the selected actor and scope.
@@ -37,14 +41,30 @@ func ReadHistoryProject(ctx context.Context, tx *gorm.DB, id, scope, actor uuid.
 
 // ListPersonalHistory selects and paginates rows in the same statement as their metadata.
 // projects is the Workspace projection of readable project IDs.
-func ListPersonalHistory(ctx context.Context, tx, projects *gorm.DB, actor, scope uuid.UUID, filter PersonalHistoryFilter) ([]HistoryEntry, error) {
+func ListPersonalHistory(ctx context.Context, tx, projects, names *gorm.DB, actor, scope uuid.UUID, filter PersonalHistoryFilter) ([]HistoryEntry, error) {
+	const source = `CASE WHEN r.origin IN ('agent_creation','agent') THEN 'agent'
+		WHEN c.source->>'shot_id' IS NOT NULL THEN 'drama'
+		WHEN c.source->>'canvas_id' IS NOT NULL THEN 'canvas'
+		WHEN p.independent_media THEN 'home' ELSE 'drama' END`
 	q := tx.WithContext(ctx).Table("ai.creation AS c").
-		Select("c.id, c.project_id, coalesce(m.revision,0) AS revision, coalesce(m.favorite,false) AS favorite").
+		Select(`c.id,c.project_id,c.actor_id AS author_id,n.display_name AS author_name,`+source+` AS source_kind,
+			coalesce(m.revision,0) AS revision,coalesce(m.favorite,false) AS favorite,
+			(s.kind='personal' OR (t.status='active' AND NOT t.governance_blocked AND tm.status='active' AND tm.role IN ('team_owner','team_admin','member'))) AS writable`).
+		Joins("JOIN workspace.creation_scope s ON s.id=c.scope_id").
+		Joins("LEFT JOIN workspace.team t ON t.id=s.team_id").
+		Joins("LEFT JOIN workspace.team_member tm ON tm.team_id=t.id AND tm.user_id=?", actor).
+		Joins("LEFT JOIN (?) n ON n.id=c.actor_id", names).
 		Joins("JOIN ai.request r ON r.id = c.id").
 		Joins("JOIN ai.quote q ON q.id = c.id").
 		Joins("JOIN (?) AS p ON p.id = c.project_id", projects).
-		Joins("LEFT JOIN ai.history m ON m.request_id = c.id AND m.actor_id = c.actor_id").
-		Where("c.actor_id = ? AND c.scope_id = ? AND m.deleted_at IS NULL", actor, scope)
+		Joins("LEFT JOIN ai.history m ON m.request_id = c.id AND m.actor_id = ?", actor).
+		Where("c.scope_id = ? AND m.deleted_at IS NULL AND (c.actor_id=? OR (s.kind='team' AND tm.status='active' AND r.state='settled'))", scope, actor)
+	if filter.AuthorID != uuid.Nil {
+		q = q.Where("c.actor_id=?", filter.AuthorID)
+	}
+	if filter.Source != "" {
+		q = q.Where(source+"=?", filter.Source)
+	}
 	const capability = "COALESCE(r.contract->>'capability','text.generate')"
 	if filter.Capability != "" {
 		q = q.Where(capability+" = ?", filter.Capability)
@@ -57,7 +77,7 @@ func ListPersonalHistory(ctx context.Context, tx, projects *gorm.DB, actor, scop
 		q = q.Where(capability+" LIKE ?", kind+".%")
 	}
 	if filter.Search != "" {
-		q = q.Where("strpos(lower(concat_ws(' ',r.contract->>'name',c.presentation->>'final_prompt')),lower(?)) > 0", filter.Search)
+		q = q.Where("strpos(lower(concat_ws(' ',r.contract->>'name',n.display_name, CASE WHEN c.actor_id=? THEN c.presentation->>'final_prompt' END)),lower(?)) > 0", actor, filter.Search)
 	}
 	if filter.FavoriteOnly {
 		q = q.Where("COALESCE(m.favorite,false)")

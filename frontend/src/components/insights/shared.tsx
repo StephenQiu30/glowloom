@@ -158,19 +158,21 @@ export function CopyValue({ label, value }: { label: string; value: string }) {
     <div className="insights-definition">
       <div className="min-w-0">
         <dt>{label}</dt>
-        <dd className="insights-code">{value || "—"}</dd>
+        <dd className="insights-code select-all">{value || "—"}</dd>
       </div>
       {value ? (
         <Button
           size="icon"
           variant="ghost"
           aria-label={`复制${label}`}
-          onClick={() =>
-            navigator.clipboard
-              .writeText(value)
-              .then(() => toast.success("已复制"))
-              .catch(() => toast.error("复制失败，请手动选择文本"))
-          }
+          onClick={async () => {
+            try {
+              await navigator.clipboard.writeText(value);
+              toast.success("已复制");
+            } catch {
+              toast.error("复制失败，请手动选择文本");
+            }
+          }}
         >
           <Copy />
         </Button>

@@ -12,6 +12,8 @@ export type PersonalReferenceCopy = {
   readonly key: string;
   readonly actorID: string;
   readonly orgID: string;
+  readonly personalSourceScope?: string;
+  readonly targetScope?: string;
   readonly projectID: string;
   readonly session: number;
   readonly scope: number;
@@ -29,13 +31,14 @@ export type ReferenceCopyItem = {
 async function requireSourcePins(
   pins: readonly ReferenceCopyItem[],
   signal: AbortSignal,
+  personalSourceScope?: string,
 ) {
   for (let offset = 0; offset < pins.length; offset += 8) {
     await Promise.all(
       pins.slice(offset, offset + 8).map(async (pin) => {
         const item = await getMediaLibraryItem(
           { scope: "personal", item_id: pin.id },
-          { signal },
+          { signal, personalSourceScope },
         );
         if (
           item.id !== pin.id ||
@@ -71,12 +74,18 @@ export async function createPersonalReferenceCopy(
   items: ReferenceCopyItem[],
   actorID: string,
   signal: AbortSignal,
+  personalSourceScope?: string,
+  targetScope?: string,
 ): Promise<PersonalReferenceCopy> {
   const identity = {
     session: getSessionGeneration(),
     scope: getScopeGeneration(),
   };
   if (
+    (personalSourceScope !== undefined &&
+      (!isProjectID(personalSourceScope) ||
+        !isProjectID(targetScope) ||
+        personalSourceScope === targetScope)) ||
     !isProjectID(projectID) ||
     !isProjectID(actorID) ||
     !items.length ||
@@ -95,7 +104,10 @@ export async function createPersonalReferenceCopy(
     throw new Error("参考条目的身份或版本无效，请重新选择。");
   const options = { signal };
   const [source, target, project] = await Promise.all([
-    listMediaLibrary({ scope: "personal", page: 1, page_size: 1 }, options),
+    listMediaLibrary(
+      { scope: "personal", page: 1, page_size: 1 },
+      { ...options, personalSourceScope },
+    ),
     listMediaLibrary(
       { scope: "project", project_id: projectID, page: 1, page_size: 1 },
       options,
@@ -107,7 +119,8 @@ export async function createPersonalReferenceCopy(
     source.current_actor_id !== actorID ||
     target.current_actor_id !== actorID ||
     !isProjectID(source.current_org_id) ||
-    source.current_org_id !== target.current_org_id ||
+    !isProjectID(target.current_org_id) ||
+    (!personalSourceScope && source.current_org_id !== target.current_org_id) ||
     source.scope?.kind !== "personal" ||
     target.scope?.kind !== "project" ||
     target.scope.project_id !== projectID ||
@@ -117,12 +130,14 @@ export async function createPersonalReferenceCopy(
     !Number.isSafeInteger(target.revision)
   )
     throw new Error("参考或目标项目权限已变化，请重新读取。");
-  await requireSourcePins(items, signal);
+  await requireSourcePins(items, signal, personalSourceScope);
   active(identity, signal);
   return {
     key: crypto.randomUUID(),
     actorID,
-    orgID: source.current_org_id,
+    orgID: target.current_org_id,
+    personalSourceScope,
+    targetScope: personalSourceScope ? targetScope : undefined,
     projectID,
     ...identity,
     pins: items.map((item) => Object.freeze({ ...item })),
@@ -147,6 +162,9 @@ function requireJob(
     !isProjectID(job.id) ||
     job.current_actor_id !== command.actorID ||
     job.current_org_id !== command.orgID ||
+    (command.personalSourceScope !== undefined &&
+      (job.source_scope_id !== command.personalSourceScope ||
+        job.target_scope_id !== command.targetScope)) ||
     job.source?.kind !== "personal" ||
     job.target?.kind !== "project" ||
     job.target.project_id !== command.projectID ||
@@ -201,7 +219,11 @@ export async function executePersonalReferenceCopy(
     command.job = job;
     onReceipt?.(job.id!);
     if (job.status === "succeeded") {
-      await requireSourcePins(command.pins, signal);
+      await requireSourcePins(
+        command.pins,
+        signal,
+        command.personalSourceScope,
+      );
       active(command, signal);
       const assets = await Promise.all(
         job.items!.map(async (item) => {
@@ -228,7 +250,9 @@ export async function executePersonalReferenceCopy(
             a?.id !== item.target_asset_id ||
             !Number.isSafeInteger(a.revision) ||
             Number(a.revision) < 1 ||
-            !["image", "video", "document"].includes(a.kind ?? "")
+            !["image", "video", "audio", "model", "document"].includes(
+              a.kind ?? "",
+            )
           )
             throw new Error("项目参考尚未就绪，请重读原复制结果。");
           return {

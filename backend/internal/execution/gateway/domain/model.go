@@ -369,6 +369,7 @@ type Record struct {
 	Protocol  string    `json:"-"`
 	Origin    string    `json:"-"`
 	ReleaseID uuid.UUID `json:"-"`
+	Corrected bool      `json:"-"`
 	// Queued is a project-view observation. It is never part of a receipt
 	// or used to decide whether a dispatch may be sent.
 	Queued       bool      `json:"-"`

@@ -21,6 +21,8 @@ var (
 	ErrInvalidGovernance = errors.New("invalid governance input")
 	// ErrLastPlatformAdmin protects the final available platform administrator.
 	ErrLastPlatformAdmin = errors.New("last available platform administrator")
+	// ErrOwnerCreditRestricted prevents promoting a member who could never lift their own spending restriction.
+	ErrOwnerCreditRestricted = errors.New("owner candidate still has spending restrictions")
 	// ErrGovernanceConflict rejects expired or incompatible governance state.
 	ErrGovernanceConflict = errors.New("governance state conflict")
 )
@@ -40,6 +42,7 @@ type AuthorityProposal struct {
 	SourceUserID            uuid.UUID  `json:"source_user_id"`
 	TargetUserID            uuid.UUID  `json:"target_user_id"`
 	TargetDisplayName       string     `json:"target_display_name,omitempty"`
+	TeamName                string     `json:"team_name,omitempty"`
 	Status                  string     `json:"status"`
 	Reason                  string     `json:"reason"`
 	Revision                int64      `json:"revision,string" swaggertype:"string"`
@@ -60,9 +63,16 @@ type UserGovernanceChange struct {
 	ResetName, ResetAvatar bool
 }
 
+// FrozenTeam is returned only for teams still blocked after an account change.
+type FrozenTeam struct {
+	ID           uuid.UUID
+	Revision     int64
+	NewlyBlocked bool
+}
+
 // TeamGovernance is implemented by workspace on the same locked transaction.
 type TeamGovernance interface {
-	AccountAccessChanged(uuid.UUID, time.Time) error
+	AccountAccessChanged(uuid.UUID, time.Time) ([]FrozenTeam, error)
 	InvitationAuthority(uuid.UUID, uuid.UUID) (int64, error)
 	PrepareTransfer(uuid.UUID, uuid.UUID, uuid.UUID, bool, int64) (sourceRevision, teamRevision int64, err error)
 	AcceptTransfer(AuthorityProposal, time.Time) error
@@ -79,6 +89,8 @@ type GovernanceTx interface {
 	Settings() PlatformSettings
 	SaveSettings(PlatformSettings, uuid.UUID, time.Time) error
 	TeamGovernance() TeamGovernance
+	CancelStaleHandovers(FrozenTeam, time.Time) error
+	ActiveTeamRecipients(teams, exclude []uuid.UUID) ([]string, error)
 	ReadUserCommand(uuid.UUID) (UserCommandReceipt, bool, error)
 	SaveUserCommand(UserCommandReceipt, time.Time) error
 	InsertProposal(AuthorityProposal) error
@@ -226,7 +238,24 @@ func (s *Governance) applyGovernanceChange(tx GovernanceTx, user domain.User, ch
 		if tx.TeamGovernance() == nil {
 			return ErrGovernanceConflict
 		}
-		if err := tx.TeamGovernance().AccountAccessChanged(user.ID, now); err != nil {
+		frozen, err := tx.TeamGovernance().AccountAccessChanged(user.ID, now)
+		if err != nil {
+			return err
+		}
+		var affected []uuid.UUID
+		for _, team := range frozen {
+			if err := tx.CancelStaleHandovers(team, now); err != nil {
+				return err
+			}
+			if !team.NewlyBlocked {
+				continue
+			}
+			if err := tx.AppendGovernanceEvent(&user.ID, &team.ID, "team.governance_blocked", "团队所有者暂时无法履职", now); err != nil {
+				return err
+			}
+			affected = append(affected, team.ID)
+		}
+		if err := s.notifyTeamMembers(tx, affected, []uuid.UUID{user.ID}, now); err != nil {
 			return err
 		}
 	}
@@ -239,7 +268,23 @@ func (s *Governance) applyGovernanceChange(tx GovernanceTx, user domain.User, ch
 	return nil
 }
 
-// Disable revokes account access and freezes teams that lose their administrator.
+func (s *Governance) notifyTeamMembers(tx GovernanceTx, teams, exclude []uuid.UUID, now time.Time) error {
+	if len(teams) == 0 {
+		return nil
+	}
+	recipients, err := tx.ActiveTeamRecipients(teams, exclude)
+	if err != nil {
+		return err
+	}
+	for _, address := range recipients {
+		if err := s.notify(tx, address, "team_governance", now); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Disable revokes account access and freezes teams that lose their owner.
 func (s *Governance) Disable(ctx context.Context, a Principal, id uuid.UUID, v int64, r string) error {
 	return s.mutateUser(ctx, a, id, v, r, UserGovernanceChange{Action: "disable"})
 }
@@ -411,22 +456,34 @@ func (s *Governance) propose(ctx context.Context, a Principal, key, target uuid.
 
 // AcceptProposal requires recent proof and rechecks source authority before granting access.
 func (s *Governance) AcceptProposal(ctx context.Context, a Principal, id uuid.UUID, revision int64) error {
-	return s.finishProposal(ctx, a, id, revision, "accepted", nil, "")
+	return s.finishProposal(ctx, a, id, revision, "accepted", nil)
 }
 
 // DeclineProposal lets only the named target reject a pending proposal.
 func (s *Governance) DeclineProposal(ctx context.Context, a Principal, id uuid.UUID, revision int64) error {
-	return s.finishProposal(ctx, a, id, revision, "declined", nil, "")
+	return s.finishProposal(ctx, a, id, revision, "declined", nil)
 }
 
 // CancelProposal lets the still-authorized source withdraw a platform grant.
 func (s *Governance) CancelProposal(ctx context.Context, a Principal, id uuid.UUID, revision int64, reason string) error {
-	return s.finishProposal(ctx, a, id, revision, "cancelled", nil, reason)
+	return s.finishProposal(ctx, a, id, revision, "cancelled", &proposalCancellation{kind: "platform_grant", reason: reason})
 }
-func (s *Governance) finishProposal(ctx context.Context, a Principal, id uuid.UUID, revision int64, status string, expectedTeam *uuid.UUID, reason string) error {
-	reason = strings.TrimSpace(reason)
-	if status == "cancelled" && !validGovernanceReason(reason) {
-		return ErrInvalidGovernance
+
+// CancelTakeover binds recovery withdrawal to its platform route and frozen team.
+func (s *Governance) CancelTakeover(ctx context.Context, a Principal, team, id uuid.UUID, revision int64, reason string) error {
+	return s.finishProposal(ctx, a, id, revision, "cancelled", &proposalCancellation{kind: "platform_takeover", team: team, reason: reason})
+}
+
+type proposalCancellation struct {
+	kind, reason string
+	team         uuid.UUID
+}
+
+func (s *Governance) finishProposal(ctx context.Context, a Principal, id uuid.UUID, revision int64, status string, cancellation *proposalCancellation) error {
+	if status == "cancelled" {
+		if cancellation == nil || !validGovernanceReason(strings.TrimSpace(cancellation.reason)) {
+			return ErrInvalidGovernance
+		}
 	}
 	if id == uuid.Nil || revision < 1 {
 		return ErrInvalidGovernance
@@ -437,12 +494,15 @@ func (s *Governance) finishProposal(ctx context.Context, a Principal, id uuid.UU
 		if err != nil {
 			return err
 		}
-		if status == "cancelled" && ((expectedTeam == nil && p.Kind != "platform_grant") || (expectedTeam != nil && (p.Kind != "team_transfer" || p.TeamID == nil || *p.TeamID != *expectedTeam))) {
-			return ErrForbidden
-		}
 		if status == "cancelled" {
-			if p.SourceUserID != a.ID {
+			if p.Kind != cancellation.kind || p.SourceUserID != a.ID ||
+				p.Kind != "platform_grant" && (p.TeamID == nil || *p.TeamID != cancellation.team) {
 				return ErrForbidden
+			}
+			if p.Kind != "team_transfer" {
+				if err := tx.RequirePlatform(); err != nil {
+					return err
+				}
 			}
 		} else if p.TargetUserID != a.ID {
 			return ErrForbidden
@@ -504,10 +564,15 @@ func (s *Governance) finishProposal(ctx context.Context, a Principal, id uuid.UU
 		}
 		auditReason := p.Reason
 		if status == "cancelled" {
-			auditReason = reason
+			auditReason = strings.TrimSpace(cancellation.reason)
 		}
 		if err := tx.AppendGovernanceEvent(&p.TargetUserID, p.TeamID, "authority."+status, auditReason, now); err != nil {
 			return err
+		}
+		if status == "accepted" && p.Kind == "platform_takeover" && p.TeamID != nil {
+			if err := s.notifyTeamMembers(tx, []uuid.UUID{*p.TeamID}, []uuid.UUID{p.SourceUserID, p.TargetUserID}, now); err != nil {
+				return err
+			}
 		}
 		target, err := tx.User(p.TargetUserID)
 		if err != nil {
@@ -526,7 +591,7 @@ func (s *Governance) finishProposal(ctx context.Context, a Principal, id uuid.UU
 
 // CancelTransfer withdraws only a proposal belonging to the route's team.
 func (s *Governance) CancelTransfer(ctx context.Context, a Principal, team, id uuid.UUID, revision int64, reason string) error {
-	return s.finishProposal(ctx, a, id, revision, "cancelled", &team, reason)
+	return s.finishProposal(ctx, a, id, revision, "cancelled", &proposalCancellation{kind: "team_transfer", team: team, reason: reason})
 }
 
 // ProposeAdminWithKey replays the original result without duplicate grant or notification.

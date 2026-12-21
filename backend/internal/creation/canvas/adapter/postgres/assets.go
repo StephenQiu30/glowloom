@@ -96,7 +96,7 @@ func (s *AssetStore) WithInventory(reader application.AssetInventory) *AssetStor
 }
 
 func (s *AssetStore) inventoryRows(ctx context.Context, tx *gorm.DB, actor identity.Principal, input application.AssetListInput) ([]application.AssetCanvas, error) {
-	const visible = `SELECT id,initial_canvas_id,name,revision,cover_asset_id FROM workspace.project
+	const visible = `SELECT id,initial_canvas_id,independent_media,name,revision,cover_asset_id FROM workspace.project
  WHERE org_id=? AND owner_scope_id=? AND NOT is_delete AND status IN ('active','archived')`
 	if s.inventory == nil {
 		return readAssetRows(tx, actor, input, "("+visible+")", []any{actor.OrgID, actor.ScopeID})
@@ -149,7 +149,7 @@ func (s *ServiceLifecycle) ReadAssetBatch(ctx context.Context, actor identity.Pr
 	if err != nil {
 		return nil, err
 	}
-	const registered = `(SELECT v.* FROM jsonb_to_recordset(?::jsonb) AS v(id uuid,initial_canvas_id uuid,name text,revision bigint,cover_asset_id uuid)
+	const registered = `(SELECT v.* FROM jsonb_to_recordset(?::jsonb) AS v(id uuid,initial_canvas_id uuid,independent_media boolean,name text,revision bigint,cover_asset_id uuid)
  JOIN canvas.project_registration r ON r.project_id=v.id AND r.canvas_id=v.initial_canvas_id
  WHERE r.org_id=? AND r.scope_id=? AND r.state='created')`
 	return readAssetRows(s.db.WithContext(ctx), actor, input, registered, []any{string(body), actor.OrgID, actor.ScopeID})
@@ -172,7 +172,8 @@ func readAssetRows(tx *gorm.DB, actor identity.Principal, input application.Asse
  COALESCE(p.initial_canvas_id=d.id,false) AS is_main
  FROM canvas.document d JOIN ` + projects + ` p ON p.id=d.project_id
  LEFT JOIN canvas.asset_preference pref ON pref.document_id=d.id AND pref.actor_id=?::uuid AND pref.scope_id=?::uuid
- WHERE NOT d.is_delete AND d.kind=? AND d.asset_collection=?`
+ WHERE NOT d.is_delete AND d.kind=? AND d.asset_collection=?
+ AND (p.independent_media IS NOT TRUE OR d.id IS DISTINCT FROM p.initial_canvas_id OR ` + hasCanvasContent + `)`
 	args = append(args, actor.ID, actor.ScopeID, input.Kind, input.Collection)
 	if input.FavoriteOnly {
 		query += ` AND COALESCE(pref.favorite,false)`

@@ -172,7 +172,12 @@ func (r *Runtime) deliverArtifact(ctx context.Context, source deliverySource, re
 		return err
 	}
 	if found {
-		return r.deliverVoice(ctx, source, voice, manifest, token, file)
+		if source.Call.Project == uuid.Nil {
+			return r.deliverVoice(ctx, source, voice, manifest, token, file)
+		}
+		if err := validateTeamVoice(source, voice, manifest); err != nil {
+			return err
+		}
 	}
 	if source.Call.Project == uuid.Nil {
 		return domain.ErrInvalid
@@ -226,6 +231,10 @@ func (r *Runtime) deliverArtifact(ctx context.Context, source deliverySource, re
 		state = "ready"
 	}
 	summary := OutputSummary{RequestID: id, AssetID: asset.ID, Kind: kind, Status: string(asset.Status), SHA256: manifest.SHA256, Metadata: manifest.Metadata}
+	if found {
+		asset.FileName = "智能配音.mp3"
+		summary.Voice = &subject.VoiceJobResult{ProjectID: &source.Call.Project, AssetID: asset.ID, AssetRevision: asset.Revision, Kind: kind, MIMEType: asset.MimeType, FileName: asset.FileName, LibraryItemID: asset.ID, LibrarySource: "subject"}
+	}
 	if state == "ready" && source.Call.MediaEstimate != nil && source.Call.MediaEstimate.Variable && source.Call.Model.RequiresDelivery() {
 		asset.Status = mediadomain.StatusProcessing
 	}

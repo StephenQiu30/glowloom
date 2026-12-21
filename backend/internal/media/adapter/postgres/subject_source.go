@@ -69,5 +69,9 @@ func (s *SubjectSourceStore) ReadBoundSubjectSource(ctx context.Context, id uuid
 	if a.Validate() != nil {
 		return application.LibraryMediaFile{}, application.ErrUnavailable
 	}
-	return application.LibraryMediaFile{Asset: a, Renditions: []domain.Rendition{}}, nil
+	file := application.LibraryMediaFile{Asset: a}
+	if err := loadFileRenditions(s.db.WithContext(ctx), &file); err != nil {
+		return application.LibraryMediaFile{}, err
+	}
+	return file, nil
 }

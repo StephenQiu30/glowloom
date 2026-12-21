@@ -19,7 +19,6 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app"
-	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/config"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
 
@@ -78,10 +77,7 @@ func TestAuditRestrictedLoginRelayDeduplicates(t *testing.T) {
 	done := make(chan error, 1)
 	healthAddr := localHealthAddress(t)
 	go func() {
-		done <- app.RunRelay(runCtx, config.Config{
-			DBDSN: loginDSN, KafkaBrokers: brokers, RedisURL: redisURL,
-			RelayHealthAddr: healthAddr,
-		}, zap.NewNop())
+		done <- app.RunRelay(runCtx, relayTestConfig(loginDSN, brokers, redisURL, healthAddr), zap.NewNop())
 	}()
 	relayExited := false
 	t.Cleanup(func() {

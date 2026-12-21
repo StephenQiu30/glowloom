@@ -19,6 +19,7 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app/aigateway"
 	subjectwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/subject"
 	subject "github.com/StephenQiu30/glowloom-server/backend/internal/creation/subject/application"
+	pg "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/postgres"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
 	operation "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
@@ -161,7 +162,7 @@ func TestGatewayVoiceQueuePrivateRecoveryActualPersonalMedia(t *testing.T) {
 	require.ErrorIs(t, r.Deliver(t.Context(), job.ID), media.ErrUnavailable)
 	require.NoError(t, r.Deliver(t.Context(), job.ID))
 	require.NoError(t, r.Deliver(t.Context(), job.ID))
-	require.Equal(t, 2, objects.writes)
+	require.Equal(t, 3, objects.writes)
 	require.EqualValues(t, 1, sends.Load())
 	finished, err := voice.Get(t.Context(), a, job.ID)
 	require.NoError(t, err)
@@ -208,4 +209,66 @@ func TestGatewayPersonalAudioProvenanceRejectsForgedLegacyTerminal(t *testing.T)
 	req.Provenance.TerminalCode = 0
 	req.Provenance.OutputPolicy = ""
 	require.ErrorIs(t, req.Validate(), media.ErrInvalidGeneratedAudio)
+}
+
+func TestTeamVoiceKeepsAudioInSharedProjectAndTextPrivate(t *testing.T) {
+	f := sharedFixture(t, 100)
+	ctx := t.Context()
+	store := pg.New(f.db, f.owner, aigateway.Authority)
+	model := mediaModel(t, store, "audio.generate", "provider_success_v1")
+	body := actualMP3(t)
+	objects := &durableBytes{t: t, db: f.db, routes: pgmedia.NewStorageRoutes(f.db), files: map[string][]byte{}}
+	var calls atomic.Int64
+	r := &aigateway.Runtime{DB: f.db, Objects: fixtureMediaStorage(t, f.db), MediaArchive: media.NewGeneratedOutputArchiver(objects.routes, objects, mediaflow.FFProber{}, mediaflow.FFRenderer{}),
+		Provider: providerFunc(func(_ context.Context, d application.Dispatch, _ func(json.RawMessage) error) (domain.Receipt, error) {
+			calls.Add(1)
+			require.Equal(t, "subject.voice", d.Call.Origin)
+			require.Equal(t, f.member.ScopeID, d.Call.Scope)
+			require.Equal(t, f.member.ID, d.Call.Actor)
+			require.NotEqual(t, uuid.Nil, d.Call.Project)
+			result := operation.GenerationResult{Outcome: operation.ProviderOutcomeCompleted, State: operation.ProviderTaskSucceeded, ProviderLogID: "team-voice-log", Audio: []operation.GeneratedAudio{{Bytes: body, MediaType: "audio/mpeg"}}, Usage: json.RawMessage(`{"native_character_count":11}`)}
+			raw, err := json.Marshal(result)
+			require.NoError(t, err)
+			cost, err := d.Route.Purchase.Cost(domain.Usage{})
+			require.NoError(t, err)
+			return domain.Receipt{Body: raw, UpstreamID: "team-voice-log", PurchaseMicros: cost}, nil
+		})}
+	voice := aigateway.NewVoiceJobs(r)
+	in := subject.CreateVoiceJobInput{DraftIntentID: uuid.New(), ReleaseID: model.ID, VoiceKey: "fixture-speaker", Name: "个人草稿", Text: "hello audio"}
+	_, err := voice.Create(ctx, f.viewer, uuid.New(), in)
+	require.Error(t, err)
+	require.NoError(t, f.teams.ChangeCredit(ctx, f.owner, f.team, creditChange(f.member, 0, "pause")))
+	_, err = voice.Create(ctx, f.member, uuid.New(), in)
+	require.ErrorIs(t, err, domain.ErrMemberPaused)
+	require.NoError(t, f.teams.ChangeCredit(ctx, f.owner, f.team, creditChange(f.member, 1, "resume")))
+	key := uuid.New()
+	job, err := voice.Create(ctx, f.member, key, in)
+	require.NoError(t, err)
+	creation := aigateway.Creation{Runtime: r}
+	_, err = creation.Execute(ctx, taskruntime.Job{BusinessID: job.ID.String()})
+	require.NoError(t, err)
+	require.NoError(t, r.Deliver(ctx, job.ID))
+	require.NoError(t, r.Deliver(ctx, job.ID))
+	done, err := voice.Get(ctx, f.member, job.ID)
+	require.NoError(t, err)
+	require.Equal(t, "succeeded", done.Status)
+	require.NotNil(t, done.Result)
+	require.NotNil(t, done.Result.ProjectID)
+	require.EqualValues(t, 1, calls.Load())
+	_, err = voice.Get(ctx, f.owner, job.ID)
+	require.ErrorIs(t, err, subject.ErrVoiceJobNotFound)
+	var count int64
+	require.NoError(t, f.db.Raw(`SELECT count(*) FROM media.media_asset a JOIN workspace.project p ON a.project_id=p.id WHERE a.id=? AND a.project_id=? AND a.personal_actor_id IS NULL AND a.personal_org_id IS NULL AND a.source_ai_request_id=? AND p.owner_scope_id=? AND p.independent_media`, done.Result.AssetID, done.Result.ProjectID, job.ID, f.member.ScopeID).Row().Scan(&count))
+	require.EqualValues(t, 1, count)
+	reader := media.Actor{ID: f.owner.ID, ScopeID: f.owner.ScopeID, OrgID: f.owner.OrgID, SessionID: f.owner.SessionID, CredentialEpoch: f.owner.CredentialEpoch, PlatformEpoch: f.owner.PlatformEpoch}
+	lib := subjectwire.NewSourceLibrary(f.db, subjectwire.Objects{}, time.Minute)
+	item, err := lib.Detail(ctx, reader, done.Result.AssetID)
+	require.NoError(t, err)
+	require.Equal(t, done.Result.ProjectID, item.ProjectID)
+	require.Equal(t, "智能配音.mp3", item.Title)
+	page, err := lib.List(ctx, reader, media.SubjectCatalogueQuery{Kind: "audio", Search: in.Text, Page: 1, PageSize: 10})
+	require.NoError(t, err)
+	require.Zero(t, page.Total)
+	require.NoError(t, f.db.Raw("SELECT sum(spent_delta) FROM ai.money_event WHERE scope_id=? AND actor_id=? AND request_id=?", f.member.ScopeID, f.member.ID, job.ID).Row().Scan(&count))
+	require.EqualValues(t, 1, count)
 }

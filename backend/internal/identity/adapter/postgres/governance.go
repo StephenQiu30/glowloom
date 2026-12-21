@@ -275,3 +275,31 @@ func (t *governanceTx) SaveProposalReceipt(key uuid.UUID, hash string, p applica
 	}
 	return t.db.Exec(`INSERT INTO infra.idempotency_record(id,actor_id,idem_key,request_hash,status_code,response_body,expires_at,create_time,update_time) VALUES(?,?,?,?,201,?::jsonb,?,?,?)`, uuid.New(), t.actor.ID, "authority.propose:"+key.String(), hash, string(body), now.Add(24*time.Hour), now, now).Error
 }
+
+// CancelStaleHandovers retires proposals which can never pass the team
+// revision check again. They must not block recovery until their old deadline.
+func (t *governanceTx) CancelStaleHandovers(team application.FrozenTeam, now time.Time) error {
+	var targets []uuid.UUID
+	if err := t.db.Raw(`UPDATE identity.authority_proposal SET status='cancelled',revision=revision+1,updated_at=?
+		WHERE team_id=? AND team_revision<>? AND status='pending' AND expires_at>?
+		RETURNING target_user_id`, now, team.ID, team.Revision, now).Scan(&targets).Error; err != nil {
+		return err
+	}
+	for _, target := range targets {
+		if err := t.AppendGovernanceEvent(&target, &team.ID, "authority.cancelled", "冻结团队的授权状态已变化，需重新复核", now); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ActiveTeamRecipients is used only after locking all affected teams. A single
+// account change sends at most one generic notice per verified recipient.
+func (t *governanceTx) ActiveTeamRecipients(teams, exclude []uuid.UUID) ([]string, error) {
+	var emails []string
+	err := t.db.Raw(`SELECT DISTINCT u.email_key FROM identity."user" u
+		JOIN workspace.team_member m ON m.user_id=u.id
+		WHERE m.team_id IN ? AND m.status='active' AND u.status='active'
+			AND NOT u.is_delete AND u.email_verified_at IS NOT NULL AND u.id NOT IN ?`, teams, exclude).Scan(&emails).Error
+	return emails, err
+}

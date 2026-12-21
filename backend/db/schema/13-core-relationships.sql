@@ -1093,6 +1093,7 @@ CREATE INDEX style_preset_owner_scope_idx ON workspace.style_preset USING btree 
 
 CREATE INDEX team_creator_idx ON workspace.team USING btree (created_by, status);
 
+CREATE UNIQUE INDEX team_member_owner_idx ON workspace.team_member (team_id) WHERE role = 'team_owner';
 CREATE INDEX team_member_admin_idx ON workspace.team_member USING btree (team_id, role, status);
 
 CREATE INDEX team_member_directory_idx ON workspace.team_member USING btree (team_id, status, joined_at DESC, user_id DESC);

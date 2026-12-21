@@ -102,21 +102,36 @@ func TestProjectCopyKafkaOutboxCompleteAndRecover(t *testing.T) {
 	t.Cleanup(broker.Close)
 	publisher := &loseCopyPublishAck{Publisher: outkafka.NewPublisher(broker.Client), event: event}
 	relay := outapp.NewRelay(outpg.NewStore(db), publisher)
-	for {
+	// The relay persists failed acknowledgements for retry. Track the exact
+	// event even when other events are published between attempts.
+	for publisher.event != "" {
 		sent, err := relay.RunOnce(ctx)
-		if errors.Is(err, errLostCopyAcknowledgment) {
-			break
-		}
-		if err != nil || !sent {
+		if err != nil || (!sent && publisher.event != "") {
 			t.Fatal("real relay did not reach copy event", sent, err)
 		}
 	}
 	var pending bool
-	if err := db.Raw(`SELECT published_at IS NULL FROM infra.outbox WHERE id=?`, event).Scan(&pending).Error; err != nil || !pending {
-		t.Fatal("lost broker acknowledgment prematurely marked published", err)
+	if err := db.Raw(`SELECT published_at IS NULL AND dead_lettered_at IS NULL AND attempt_count=1
+		AND claim_token IS NULL AND last_error_class='broker_publish_failed' FROM infra.outbox WHERE id=?`, event).Row().Scan(&pending); err != nil || !pending {
+		t.Fatal("lost broker acknowledgement must schedule the original event for retry", err)
 	}
-	if sent, err := relay.RunOnce(ctx); err != nil || !sent {
-		t.Fatal("retry original outbox event", err)
+	for {
+		if _, err := relay.RunOnce(ctx); err != nil {
+			t.Fatal("retry original outbox event", err)
+		}
+		var published bool
+		var attempts int
+		if err := db.Raw("SELECT published_at IS NOT NULL,attempt_count FROM infra.outbox WHERE id=?", event).Row().Scan(&published, &attempts); err != nil || attempts > 2 {
+			t.Fatal("unexpected copy delivery attempts", attempts, err)
+		}
+		if published && attempts == 2 {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		case <-time.After(25 * time.Millisecond):
+		}
 	}
 	taskfixture.RunWork(t, db, copytask.Copy, map[string]any{"JobID": job.ID}, copytask.CopyHandler(actualCopyWorker(t, db, noCopyObjects{}), store))
 	finished, err := store.FindForWorker(ctx, actor, job.ID)
@@ -124,7 +139,7 @@ func TestProjectCopyKafkaOutboxCompleteAndRecover(t *testing.T) {
 		t.Fatal("copy did not finish once", finished, err)
 	}
 	var primary uuid.UUID
-	if err := db.Raw("SELECT initial_canvas_id FROM workspace.project WHERE id=? AND status='active'", job.TargetProjectID).Scan(&primary).Error; err != nil || primary == uuid.Nil || primary == doc.ID {
+	if err := db.Raw("SELECT initial_canvas_id FROM workspace.project WHERE id=? AND status='active'", job.TargetProjectID).Row().Scan(&primary); err != nil || primary == uuid.Nil || primary == doc.ID {
 		t.Fatal("copy primary identity", primary, err)
 	}
 	var count int

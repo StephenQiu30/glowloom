@@ -1,3 +1,4 @@
+import { useCanvasPreviewOnly } from "../lib/canvas-media-context.ts";
 import {
   generatorInsets,
   GENERATOR_GAP,
@@ -1591,6 +1592,7 @@ function ImageContent({
     getImagePreviewRevision,
     () => 0,
   );
+  const previewOnly = useCanvasPreviewOnly();
   const images = node.metadata?.images || [];
   const batchCount = images.length;
   const isBatchRoot = batchCount > 1;
@@ -1668,10 +1670,16 @@ function ImageContent({
                       <Button
                         variant="ghost"
                         className="h-auto w-full overflow-hidden p-0"
-                        aria-label={`使用结果 ${index + 1}`}
-                        aria-pressed={primaryImageId === item.id}
+                        aria-label={`${previewOnly ? "预览" : "使用"}结果 ${index + 1}`}
+                        aria-pressed={
+                          previewOnly ? undefined : primaryImageId === item.id
+                        }
                         disabled={!item.content}
-                        onClick={() => onSetBatchPrimary?.(item.id)}
+                        onClick={() =>
+                          previewOnly
+                            ? onViewBatchImage?.(item.id)
+                            : onSetBatchPrimary?.(item.id)
+                        }
                       >
                         <PreviewImage
                           src={item.content}
@@ -1679,24 +1687,26 @@ function ImageContent({
                           className="aspect-video w-full object-cover"
                         />
                       </Button>
-                      <div className="flex justify-end gap-1">
-                        <Button
-                          size="icon-sm"
-                          variant="ghost"
-                          aria-label={`添加结果 ${index + 1} 到画布`}
-                          onClick={() => onDuplicateBatchImage?.(item.id)}
-                        >
-                          <Plus />
-                        </Button>
-                        <Button
-                          size="icon-sm"
-                          variant="ghost"
-                          aria-label={`下载结果 ${index + 1}`}
-                          onClick={() => onDownloadBatchImage?.(item.id)}
-                        >
-                          <Download />
-                        </Button>
-                      </div>
+                      {!previewOnly && (
+                        <div className="flex justify-end gap-1">
+                          <Button
+                            size="icon-sm"
+                            variant="ghost"
+                            aria-label={`添加结果 ${index + 1} 到画布`}
+                            onClick={() => onDuplicateBatchImage?.(item.id)}
+                          >
+                            <Plus />
+                          </Button>
+                          <Button
+                            size="icon-sm"
+                            variant="ghost"
+                            aria-label={`下载结果 ${index + 1}`}
+                            onClick={() => onDownloadBatchImage?.(item.id)}
+                          >
+                            <Download />
+                          </Button>
+                        </div>
+                      )}
                     </div>
                   );
                 })}
@@ -1741,14 +1751,14 @@ function ImageContent({
           <ImageSlotStatus image={primaryImage} />
         )}
       </div>
-      {primaryImage?.status === "error" ? (
+      {!previewOnly && primaryImage?.status === "error" ? (
         <BatchImageFailureActions
           placement="left"
           onRetry={() => onRetryBatchImage?.(primaryImage.id)}
           onDelete={() => onDeleteBatchImage?.(primaryImage.id)}
         />
       ) : null}
-      {primaryImage?.content ? (
+      {!previewOnly && primaryImage?.content ? (
         <Button
           variant="outline"
           type="button"
@@ -1818,6 +1828,7 @@ function ExpandedImageCard({
     getImagePreviewRevision,
     () => 0,
   );
+  const previewOnly = useCanvasPreviewOnly();
   const count = node.metadata?.images?.length || 0;
   const columns = Math.min(count, 4);
   const rows = Math.ceil(count / columns);
@@ -1883,7 +1894,7 @@ function ExpandedImageCard({
       ) : (
         <ImageSlotStatus image={image} />
       )}
-      {image.content ? (
+      {!previewOnly && image.content ? (
         <div className="pointer-events-none absolute inset-x-2 top-2 flex items-center gap-1 opacity-0 transition-opacity duration-150 group-hover/node:pointer-events-auto group-hover/node:opacity-100">
           <Button
             variant="outline"
@@ -1917,7 +1928,7 @@ function ExpandedImageCard({
           </Button>
         </div>
       ) : null}
-      {image.status === "error" ? (
+      {!previewOnly && image.status === "error" ? (
         <BatchImageFailureActions
           placement="right"
           onRetry={onRetry}

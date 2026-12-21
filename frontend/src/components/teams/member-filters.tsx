@@ -81,6 +81,12 @@ export function MemberFilterPanel({
                   className="w-full"
                 >
                   <NativeSelectOption value="">全部角色</NativeSelectOption>
+                  <NativeSelectOption value="team_owner">
+                    所有者
+                  </NativeSelectOption>
+                  <NativeSelectOption value="viewer">
+                    只读成员
+                  </NativeSelectOption>
                   <NativeSelectOption value="member">
                     普通成员
                   </NativeSelectOption>

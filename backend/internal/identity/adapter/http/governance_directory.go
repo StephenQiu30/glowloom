@@ -49,6 +49,24 @@ func parseGovernanceFilter(raw string) (application.GovernanceFilter, error) {
 // @Success 200 {object} application.ProposalListPage
 // @Router /api/teams/{id}/admin-transfers [get]
 func (h *GovernanceHandler) teamProposals(c *gin.Context) {
+	h.listTeamProposals(c, "team")
+}
+
+// @Summary List platform team recovery proposals
+// @Tags identity
+// @ID listPlatformTakeovers
+// @Produce json
+// @Param id path string true "Team ID"
+// @Param cursor query string false "Signed cursor"
+// @Param limit query int false "Page size"
+// @Param status query string false "Proposal status"
+// @Success 200 {object} application.ProposalListPage
+// @Router /api/platform/teams/{id}/admin-transfers [get]
+func (h *GovernanceHandler) platformTakeovers(c *gin.Context) {
+	h.listTeamProposals(c, "platform_team")
+}
+
+func (h *GovernanceHandler) listTeamProposals(c *gin.Context, scope string) {
 	c.Header("Cache-Control", "no-store")
 	id, ok := httpapi.PathUUID(c, "id")
 	if !ok {
@@ -59,7 +77,7 @@ func (h *GovernanceHandler) teamProposals(c *gin.Context) {
 		governanceProblem(c, err)
 		return
 	}
-	page, err := h.service.ListProposals(c.Request.Context(), Principal(c), &id, "team", f)
+	page, err := h.service.ListProposals(c.Request.Context(), Principal(c), &id, scope, f)
 	if err != nil {
 		governanceProblem(c, err)
 		return

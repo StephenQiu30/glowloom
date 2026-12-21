@@ -27,7 +27,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import type { AssetKind } from "./asset-query";
+import { historySources, type AssetKind } from "./asset-query";
 import {
   hasOriginalDocument,
   isVideoDubbing,
@@ -43,6 +43,7 @@ export function historyCardTitle(card: HistoryCardTarget) {
 
 export function HistoryResultCard({
   card,
+  team,
   kind,
   batch,
   checked,
@@ -56,6 +57,7 @@ export function HistoryResultCard({
   onReuse,
 }: {
   card: HistoryCardTarget;
+  team: boolean;
   kind: AssetKind;
   batch: boolean;
   checked: boolean;
@@ -80,7 +82,13 @@ export function HistoryResultCard({
           ? Music
           : FileText;
   const title = historyCardTitle(card);
-  const metadata = [output?.resolution, output?.ratio, card.task.model_name]
+  const metadata = [
+    team ? card.task.author_name : undefined,
+    team ? historySources.get(card.task.source_kind ?? "") : undefined,
+    output?.resolution,
+    output?.ratio,
+    card.task.model_name,
+  ]
     .filter(Boolean)
     .join(" · ");
   const caption =
@@ -121,6 +129,19 @@ export function HistoryResultCard({
           aria-label={`选择${title}`}
           onCheckedChange={onToggle}
         />
+      ) : !card.canManage ? (
+        card.canDownload && (
+          <AssetCardActions>
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={disabled}
+              onClick={onDownload}
+            >
+              下载
+            </Button>
+          </AssetCardActions>
+        )
       ) : (
         <AssetCardActions>
           <Button

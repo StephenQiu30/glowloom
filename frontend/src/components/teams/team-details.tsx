@@ -21,7 +21,7 @@ import {
   Confirmation,
   type ConfirmAction,
 } from "@/components/governance/confirmation";
-import { TaskUsage } from "@/components/insights/task-usage";
+import { TeamLedger } from "./team-ledger";
 import { ContentState } from "@/components/layout/content-state";
 import { HeaderNavigation } from "@/components/layout/header-navigation";
 import { PageBar } from "@/components/layout/page-toolbar";
@@ -48,7 +48,7 @@ import { GovernanceLists, type TeamGovernanceView } from "./governance-lists";
 import { MemberDirectory } from "./member-directory";
 import { TeamInvitationDialog } from "./team-invitation-form";
 import { TeamProfileDialog } from "./team-profile-dialog";
-import { teamStatusLabel } from "./team-labels";
+import { isTeamManager, teamRoleLabel, teamStatusLabel } from "./team-labels";
 
 export function TeamDetails({
   id,
@@ -59,7 +59,7 @@ export function TeamDetails({
 }) {
   const router = useRouter();
   const space = useSpace();
-  const [team, setTeam] = useState<API.TeamView | null>(null);
+  const [detail, setTeam] = useState<API.TeamView | null>(null);
   const [error, setError] = useState("");
   const [reload, setReload] = useState(0);
   const [action, setAction] = useState<ConfirmAction | null>(null);
@@ -71,6 +71,11 @@ export function TeamDetails({
   const membership = space.spaces.find((item) => item.team_id === id);
   const memberRole = membership?.role;
   const teamWritable = membership?.writable;
+  const team =
+    detail?.id === id &&
+    (!isTeamManager(detail.role) || !memberRole || memberRole === detail.role)
+      ? detail
+      : null;
   useEffect(() => {
     const c = new AbortController();
     getTeam({ id }, { signal: c.signal })
@@ -94,19 +99,50 @@ export function TeamDetails({
     await space.refresh();
   }
 
-  const showGovernance = team?.role === "team_admin";
-  const canViewUsage =
-    showGovernance && team.status !== "suspended" && !team.governance_blocked;
-  const activeTab = canViewUsage ? selectedTab : "members";
+  const showGovernance = !!team && isTeamManager(team.role);
+  const canViewCredits = !!team && !team.governance_blocked;
+  const activeTab =
+    (selectedTab === "events" && (!showGovernance || !canViewCredits)) ||
+    (selectedTab === "credits" && !canViewCredits)
+      ? "members"
+      : selectedTab;
   const teamTabs = (
-    <TabsList variant="line" aria-label="团队">
-      <TabsTrigger value="members">团队成员</TabsTrigger>
-      <TabsTrigger value="usage">用量分析</TabsTrigger>
+    <TabsList
+      variant="line"
+      aria-label="团队"
+      className="max-w-full [&_[role=tab]]:gap-0"
+    >
+      <TabsTrigger
+        value="members"
+        aria-label={showGovernance ? "成员管理" : "团队成员"}
+      >
+        {!showGovernance && <span className="max-sm:hidden">团队</span>}成员
+        {showGovernance && <span className="max-sm:hidden">管理</span>}
+      </TabsTrigger>
+      <TabsTrigger value="info" aria-label="团队信息">
+        <span className="max-sm:hidden">团队</span>信息
+      </TabsTrigger>
+      {canViewCredits && (
+        <TabsTrigger
+          value="credits"
+          aria-label={showGovernance ? "积分管理" : "我的积分"}
+        >
+          {!showGovernance && <span className="max-sm:hidden">我的</span>}积分
+          {showGovernance && <span className="max-sm:hidden">管理</span>}
+        </TabsTrigger>
+      )}
+      {showGovernance && canViewCredits && (
+        <TabsTrigger value="events" aria-label="操作记录">
+          <span className="max-sm:hidden">操作</span>记录
+        </TabsTrigger>
+      )}
     </TabsList>
   );
-  const manage = showGovernance && team.capabilities.includes("team:manage");
-  const canRestore =
-    showGovernance && team.status === "archived" && !team.governance_blocked;
+  const manage =
+    !!team && showGovernance && team.capabilities.includes("team:manage");
+  const canRestore = team?.capabilities.includes("team:restore");
+  const canArchive = team?.capabilities.includes("team:archive");
+  const owner = team?.role === "team_owner";
   const title = team?.name ?? "团队信息";
   const description = team
     ? [
@@ -154,7 +190,7 @@ export function TeamDetails({
   function leave(team: API.TeamView) {
     setAction({
       title: "退出团队",
-      effect: "退出后失去团队内容访问权限。最后一位管理员须先完成管理转交。",
+      effect: "退出后无法访问团队内容，已有作品和积分记录会保留。",
       run: async (_reason, signal) => {
         await leaveTeam(
           { id },
@@ -182,11 +218,14 @@ export function TeamDetails({
   const memberDirectory = team && (
     <MemberDirectory
       team={team}
+      key={[team.id, team.role, team.membership_revision].join("/")}
+      onRefresh={refresh}
       reload={reload}
       onAction={setAction}
       actions={
         manage && team.invitation_enabled ? (
           <TeamInvitationDialog
+            canInviteAdmins={owner}
             teamID={id}
             onInvited={() => setReload((n) => n + 1)}
           />
@@ -203,7 +242,7 @@ export function TeamDetails({
       onValueChange={setSelectedTab}
       className="grid w-full min-w-0 gap-(--layout-gap)"
     >
-      {canViewUsage && !onBack && (
+      {team && !onBack && (
         <HeaderNavigation label="团队导航" active={activeTab}>
           {teamTabs}
         </HeaderNavigation>
@@ -311,12 +350,14 @@ export function TeamDetails({
                               ? "关闭团队邀请"
                               : "开放团队邀请"}
                           </DropdownMenuItem>
-                          <DropdownMenuItem
-                            onSelect={() => changeArchiveStatus(team, false)}
-                          >
-                            <Archive />
-                            归档团队
-                          </DropdownMenuItem>
+                          {canArchive && (
+                            <DropdownMenuItem
+                              onSelect={() => changeArchiveStatus(team, false)}
+                            >
+                              <Archive />
+                              归档团队
+                            </DropdownMenuItem>
+                          )}
                         </>
                       )}
                       {canRestore && (
@@ -328,25 +369,27 @@ export function TeamDetails({
                         </DropdownMenuItem>
                       )}
                     </DropdownMenuGroup>
-                    <DropdownMenuSeparator />
+                    {!owner && <DropdownMenuSeparator />}
                   </>
                 )}
-                <DropdownMenuGroup>
-                  <DropdownMenuItem
-                    variant="destructive"
-                    onSelect={() => leave(team)}
-                  >
-                    <LogOut />
-                    退出团队
-                  </DropdownMenuItem>
-                </DropdownMenuGroup>
+                {!owner && (
+                  <DropdownMenuGroup>
+                    <DropdownMenuItem
+                      variant="destructive"
+                      onSelect={() => leave(team)}
+                    >
+                      <LogOut />
+                      退出团队
+                    </DropdownMenuItem>
+                  </DropdownMenuGroup>
+                )}
               </DropdownMenuContent>
             </DropdownMenu>
           </div>
         )}
       </header>
 
-      {canViewUsage && onBack && (
+      {team && onBack && (
         <PageBar inline filters={teamTabs} label="团队页面工具" />
       )}
       {error ? (
@@ -368,17 +411,92 @@ export function TeamDetails({
       ) : !team ? (
         <ContentState state="loading" title="正在读取团队" />
       ) : null}
-      {canViewUsage ? (
-        <TabsContent value="members" className="min-w-0">
-          {memberDirectory}
-        </TabsContent>
-      ) : (
-        memberDirectory
-      )}
-      {canViewUsage && (
-        <TabsContent value="usage" className="min-w-0">
-          <TaskUsage teamID={id} />
-        </TabsContent>
+      {team && (
+        <>
+          <TabsContent value="members" className="min-w-0">
+            {memberDirectory}
+          </TabsContent>
+          <TabsContent value="info" className="grid min-w-0 gap-4">
+            <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-3 text-sm">
+              <dt className="text-muted-foreground">团队名称</dt>
+              <dd className="break-all">{team.name}</dd>
+              <dt className="text-muted-foreground">我的身份</dt>
+              <dd>{teamRoleLabel(team.role)}</dd>
+              <dt className="text-muted-foreground">团队状态</dt>
+              <dd>{teamStatusLabel(team.status)}</dd>
+              <dt className="text-muted-foreground">团队邀请</dt>
+              <dd>{team.invitation_enabled ? "已开放" : "已关闭"}</dd>
+            </dl>
+            <div className="flex flex-wrap gap-2">
+              {manage && (
+                <Button variant="outline" onClick={() => setEditing(true)}>
+                  编辑团队
+                </Button>
+              )}
+              {manage && (
+                <Button
+                  variant="outline"
+                  onClick={() => toggleInvitations(team)}
+                >
+                  {team.invitation_enabled ? "关闭团队邀请" : "开放团队邀请"}
+                </Button>
+              )}
+              {canArchive && (
+                <Button
+                  variant="outline"
+                  onClick={() => changeArchiveStatus(team, false)}
+                >
+                  归档团队
+                </Button>
+              )}
+              {canRestore && (
+                <Button
+                  variant="outline"
+                  onClick={() => changeArchiveStatus(team, true)}
+                >
+                  恢复归档团队
+                </Button>
+              )}
+              {!owner && (
+                <Button variant="outline" onClick={() => leave(team)}>
+                  退出团队
+                </Button>
+              )}
+            </div>
+            {team.capabilities.includes("team:transfer") && (
+              <p className="text-sm text-muted-foreground">
+                如需转让所有权，请在
+                <Button
+                  variant="link"
+                  className="h-auto px-1 py-0"
+                  onClick={() => setSelectedTab("members")}
+                >
+                  成员管理
+                </Button>
+                中选择接收人。
+              </p>
+            )}
+          </TabsContent>
+          {canViewCredits && (
+            <TabsContent value="credits" className="min-w-0">
+              <TeamLedger
+                key={team.id + team.role}
+                team={team}
+                reload={reload}
+              />
+            </TabsContent>
+          )}
+          {showGovernance && canViewCredits && (
+            <TabsContent value="events" className="min-w-0">
+              <TeamLedger
+                key={team.id + team.role}
+                team={team}
+                reload={reload}
+                events
+              />
+            </TabsContent>
+          )}
+        </>
       )}
       {team && showGovernance && records && (
         <Dialog open onOpenChange={(open) => !open && setRecords(null)}>

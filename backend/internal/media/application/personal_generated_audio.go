@@ -134,7 +134,7 @@ func (p PreparedPersonalGeneratedAudio) Validate() error {
 		a.SHA256 == nil || *a.SHA256 != r.SHA256 || a.ByteSize != r.ByteSize || a.Revision != 1 ||
 		!a.CreateTime.Equal(r.CreatedAt) || !a.UpdateTime.Equal(r.CreatedAt) ||
 		!validGeneratedAudioProbe(ProbeResult{Kind: a.Kind, Extension: "mp3", DurationMS: a.DurationMS, AudioChannels: a.AudioChannels, Codec: a.Codec, Width: a.Width, Height: a.Height, FPS: a.FPS}) ||
-		!generatedAudioLocation(r.Intent, a.ObjectLocation, a.ObjectKey, a.ByteSize, a.MimeType, r.SHA256) || len(p.Renditions) != 1 {
+		!generatedAudioLocation(r.Intent, a.ObjectLocation, a.ObjectKey, a.ByteSize, a.MimeType, r.SHA256) || len(p.Renditions) != 2 {
 		return ErrInvalidGeneratedAudio
 	}
 	var proof generatedAudioProof
@@ -154,7 +154,21 @@ func (p PreparedPersonalGeneratedAudio) Validate() error {
 		rend.ObjectLocation.ID == a.ObjectLocation.ID {
 		return ErrInvalidGeneratedAudio
 	}
+	preview := p.Renditions[1]
+	if preview.Validate() != nil || preview.ID != generatedAudioPreviewID(r.AssetID) || preview.MediaAssetID != r.AssetID ||
+		preview.Kind != domain.RenditionAudioPreview || preview.ObjectKey != strings.TrimSuffix(a.ObjectKey, ".mp3")+"/audio_preview.mp3" ||
+		preview.ByteSize == nil || *preview.ByteSize < 1 || *preview.ByteSize > MaxUploadAudioBytes || preview.IsDelete ||
+		!preview.CreateTime.Equal(r.CreatedAt) || !preview.UpdateTime.Equal(r.CreatedAt) || preview.ObjectLocation == nil ||
+		preview.ObjectLocation.SHA256 == nil || !uploadFactHash(*preview.ObjectLocation.SHA256) ||
+		!generatedAudioLocation(r.Intent, preview.ObjectLocation, preview.ObjectKey, *preview.ByteSize, "audio/mpeg", *preview.ObjectLocation.SHA256) ||
+		preview.ObjectLocation.ID == a.ObjectLocation.ID || preview.ObjectLocation.ID == rend.ObjectLocation.ID {
+		return ErrInvalidGeneratedAudio
+	}
 	return nil
+}
+
+func generatedAudioPreviewID(asset uuid.UUID) uuid.UUID {
+	return uuid.NewSHA1(uuid.NameSpaceOID, []byte("subject-voice-preview/"+asset.String()))
 }
 
 func generatedAudioRenditionID(asset uuid.UUID) uuid.UUID {
@@ -212,7 +226,7 @@ func (s *PersonalGeneratedAudioService) Prepare(ctx context.Context, r PersonalG
 		}
 	}()
 	if err != nil {
-		return PreparedPersonalGeneratedAudio{}, fmt.Errorf("render generated audio waveform: %w", err)
+		return PreparedPersonalGeneratedAudio{}, fmt.Errorf("render generated audio previews: %w", err)
 	}
 	if !completeUploadRendered(domain.KindAudio, rendered) || rendered[0].Ext != "png" || rendered[0].Result.MIMEType != "image/png" || rendered[0].Width != 1280 || rendered[0].Height != 256 {
 		return PreparedPersonalGeneratedAudio{}, ErrInvalidGeneratedAudio
@@ -226,7 +240,16 @@ func (s *PersonalGeneratedAudioService) Prepare(ctx context.Context, r PersonalG
 	if err != nil || image.Kind != domain.KindImage || image.Extension != "png" || image.Width == nil || *image.Width != 1280 || image.Height == nil || *image.Height != 256 {
 		return PreparedPersonalGeneratedAudio{}, errors.Join(ErrInvalidGeneratedAudio, err)
 	}
-	return s.writePreparedAudio(ctx, r, original, probe, waveform)
+	preview, err := copyGeneratedAudioFile(ctx, rendered[1].Result, "audio_preview.mp3")
+	if err != nil {
+		return PreparedPersonalGeneratedAudio{}, err
+	}
+	defer func() { _ = preview.Close() }()
+	checked, err := s.prober.Probe(ctx, preview)
+	if err != nil || !validGeneratedAudioProbe(checked) || *checked.AudioChannels != 1 {
+		return PreparedPersonalGeneratedAudio{}, errors.Join(ErrInvalidGeneratedAudio, err)
+	}
+	return s.writePreparedAudio(ctx, r, original, probe, waveform, preview)
 }
 
 func validGeneratedAudioProbe(p ProbeResult) bool {
@@ -253,7 +276,7 @@ func copyGeneratedAudioFile(ctx context.Context, input *Downloaded, name string)
 	return copied, nil
 }
 
-func (s *PersonalGeneratedAudioService) writePreparedAudio(ctx context.Context, r PersonalGeneratedAudioRequest, file *Downloaded, probe ProbeResult, waveform *Downloaded) (PreparedPersonalGeneratedAudio, error) {
+func (s *PersonalGeneratedAudioService) writePreparedAudio(ctx context.Context, r PersonalGeneratedAudioRequest, file *Downloaded, probe ProbeResult, waveform, preview *Downloaded) (PreparedPersonalGeneratedAudio, error) {
 	key := r.objectKey()
 	originalLocation, err := s.objects.CreateGeneratedAudioObject(ctx, r.Intent, key, file)
 	if err != nil {
@@ -264,6 +287,11 @@ func (s *PersonalGeneratedAudioService) writePreparedAudio(ctx context.Context, 
 	}
 	waveKey := strings.TrimSuffix(key, ".mp3") + "/waveform.png"
 	waveLocation, err := s.objects.CreateGeneratedAudioObject(ctx, r.Intent, waveKey, waveform)
+	if err != nil {
+		return PreparedPersonalGeneratedAudio{}, err
+	}
+	previewKey := strings.TrimSuffix(key, ".mp3") + "/audio_preview.mp3"
+	previewLocation, err := s.objects.CreateGeneratedAudioObject(ctx, r.Intent, previewKey, preview)
 	if err != nil {
 		return PreparedPersonalGeneratedAudio{}, err
 	}
@@ -279,7 +307,9 @@ func (s *PersonalGeneratedAudioService) writePreparedAudio(ctx context.Context, 
 			DurationMS: probe.DurationMS, AudioChannels: probe.AudioChannels, Codec: probe.Codec, ModerationStatus: domain.ModerationPassed,
 			ModerationDetail: proof, AIGCMarked: true, Revision: 1, CreateTime: createdAt, UpdateTime: createdAt},
 		Renditions: []domain.Rendition{{ID: generatedAudioRenditionID(r.AssetID), MediaAssetID: r.AssetID, Kind: domain.RenditionWaveform,
-			ObjectKey: waveKey, ObjectLocation: &waveLocation, Width: &width, Height: &height, ByteSize: &size, CreateTime: createdAt, UpdateTime: createdAt}}}
+			ObjectKey: waveKey, ObjectLocation: &waveLocation, Width: &width, Height: &height, ByteSize: &size, CreateTime: createdAt, UpdateTime: createdAt},
+			{ID: generatedAudioPreviewID(r.AssetID), MediaAssetID: r.AssetID, Kind: domain.RenditionAudioPreview,
+				ObjectKey: previewKey, ObjectLocation: &previewLocation, ByteSize: &preview.Size, CreateTime: createdAt, UpdateTime: createdAt}}}
 	if err := prepared.Validate(); err != nil {
 		return PreparedPersonalGeneratedAudio{}, err
 	}

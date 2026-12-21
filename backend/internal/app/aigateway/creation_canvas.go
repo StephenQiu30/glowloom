@@ -143,7 +143,7 @@ func (c Creation) canvasBindingsPage(ctx context.Context, a identity.Principal, 
 		return page, domain.ErrInvalid
 	}
 	err = c.Runtime.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := c.auth()(ctx, tx, a, a.ScopeID, project, false); err != nil {
+		if err := c.readScope(ctx, tx, a, a.ScopeID, project, false); err != nil {
 			return err
 		}
 		if err := c.authorizeCanvasRead(ctx, tx, a, project, canvas); err != nil {
@@ -190,7 +190,7 @@ func (c Creation) canvasTasks(ctx context.Context, a identity.Principal, project
 	}
 	var rows []position
 	err = c.Runtime.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := c.auth()(ctx, tx, a, a.ScopeID, project, false); err != nil {
+		if err := c.readScope(ctx, tx, a, a.ScopeID, project, false); err != nil {
 			return err
 		}
 		if err := c.authorizeCanvasRead(ctx, tx, a, project, canvas); err != nil {

@@ -45,7 +45,11 @@ import { richTextSchema } from "@glowloom/canvas/rich-text";
 import type { Transaction } from "@tiptap/pm/state";
 import { DOMParser as PromptDOMParser } from "@tiptap/pm/model";
 import type { ComposerSession } from "@/components/generation/composer-session";
-import { getRequestContext, RequestError } from "@/lib/request";
+import {
+  getRequestContext,
+  notifyScopeDenied,
+  RequestError,
+} from "@/lib/request";
 import { canvasGraphFingerprint } from "@/components/canvas-editor/lib/canvas-json.ts";
 import { canvasCapacityIssue } from "@/components/canvas-editor/lib/canvas-graph-commit.ts";
 import { directorFingerprint } from "@/components/canvas-editor/director/director-model.ts";
@@ -4752,5 +4756,9 @@ export class CanvasYjsLiveSession {
         : { editorCapacity: undefined },
     );
     this.setPeers([]);
+    // A removed membership is also a scope change. A retired socket must
+    // never refresh the destination of a newer space or account switch.
+    if (reason === "access_revoked" && this.requestContext.isCurrent())
+      notifyScopeDenied();
   }
 }

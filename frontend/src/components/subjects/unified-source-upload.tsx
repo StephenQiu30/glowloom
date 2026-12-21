@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useId, useRef, useState } from "react";
+import { useSpace } from "@/components/spaces/space-context";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import { UploadDropzone } from "@/components/media/upload-dropzone";
 import { Progress } from "@/components/ui/progress";
@@ -51,6 +52,7 @@ export function UnifiedSubjectSourceUpload({
   onReturnFocus?: () => void;
 }) {
   const id = useId();
+  const team = useSpace().selected?.kind === "team";
   const [entries, setEntries] = useState<
     {
       file: File;
@@ -158,6 +160,9 @@ export function UnifiedSubjectSourceUpload({
         const asset = result.asset;
         if (
           !isProjectID(asset?.id) ||
+          (team
+            ? !isProjectID(asset?.project_id)
+            : asset?.project_id != null) ||
           !Number.isSafeInteger(asset?.revision) ||
           asset!.revision! < 1 ||
           asset?.kind !== subjectSourceKind(entry.file) ||
@@ -170,6 +175,7 @@ export function UnifiedSubjectSourceUpload({
           ...entry,
           media: {
             asset_id: asset.id!,
+            ...(asset.project_id ? { project_id: asset.project_id } : {}),
             asset_revision: asset.revision!,
             kind: asset.kind as SelectedSubjectMedia["kind"],
             mime_type: asset.mime_type,
@@ -241,6 +247,7 @@ export function UnifiedSubjectSourceUpload({
             : allowedKinds.length === 1
               ? "图片 ≤20 MB"
               : "图片 ≤20 MB · 视频 ≤500 MB / 60秒"}
+          {team && " · 上传后团队成员可见"}
         </DialogDescription>
         <FieldGroup className="gap-4">
           <Input

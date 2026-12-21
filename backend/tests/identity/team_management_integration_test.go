@@ -46,6 +46,9 @@ func TestTeamCreationAndMemberProjection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if team.ActorRole != "team_owner" {
+		t.Fatalf("creator role %q", team.ActorRole)
+	}
 	spaces, err := teams.Spaces(t.Context(), admin)
 	if err != nil || !spaces.TeamCreationEnabled || len(spaces.Items) != 2 {
 		t.Fatal("personal and team spaces not available", err)
@@ -128,8 +131,8 @@ func TestTeamMembershipRevokesOnlyOneTeam(t *testing.T) {
 	if err := svc.ChangeRole(t.Context(), admin, b.ID, member.ID, 1, "team_admin", "Promote team administrator"); err != nil {
 		t.Fatal(err)
 	}
-	if err := svc.Leave(t.Context(), admin, b.ID, 1); err != nil {
-		t.Fatal("handoff did not release former administrator", err)
+	if err := svc.Leave(t.Context(), admin, b.ID, 1); !errors.Is(err, workspace.ErrLastTeamAdministrator) {
+		t.Fatal("appointing an administrator cannot transfer ownership", err)
 	}
 	if err := svc.ChangeMember(t.Context(), member, a.ID, admin.ID, 1, "remove", "Attempt by ordinary member"); !errors.Is(err, workspace.ErrTeamForbidden) {
 		t.Fatalf("member escalated governance: %v", err)
@@ -154,5 +157,63 @@ func TestTeamMembershipRevokesOnlyOneTeam(t *testing.T) {
 	}
 	if err := svc.ChangeMember(t.Context(), admin, a.ID, member.ID, 3, "restore", "Restore removed membership"); !errors.Is(err, workspace.ErrTeamStateConflict) {
 		t.Fatal("removed member resurrected without invitation", err)
+	}
+}
+
+func TestTeamFixedRolesAndViewerRevocation(t *testing.T) {
+	tx, gov, owner, now := governanceFixture(t)
+	_, admin := verifiedTestActor(t, tx, "fixed-admin@example.invalid", now)
+	_, viewer := verifiedTestActor(t, tx, "fixed-viewer@example.invalid", now)
+	if err := tx.Exec("UPDATE identity.platform_settings SET team_creation_enabled=true WHERE singleton").Error; err != nil {
+		t.Fatal(err)
+	}
+	teams := workspace.NewTeams(pgworkspace.NewTeamStore(tx, func(tx *gorm.DB) workspace.TeamActorAccess {
+		return pgidentity.NewTeamActorStore(tx, completionProtector(t))
+	}), func() time.Time { return now })
+	team, err := teams.Create(t.Context(), owner, uuid.New(), "Fixed roles")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Exec("INSERT INTO workspace.team_member(team_id,user_id,role,status,joined_at,source) VALUES(?,?,'team_admin','active',?,'invited'),(?,?,'member','active',?,'invited')", team.ID, admin.ID, now, team.ID, viewer.ID, now).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Exec("UPDATE identity.user_session SET reauth_at=?,reauth_epoch=? WHERE id=?", now, admin.CredentialEpoch, admin.SessionID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := teams.ChangeRole(t.Context(), admin, team.ID, viewer.ID, 1, "team_admin", "escalation denied"); !errors.Is(err, workspace.ErrTeamForbidden) {
+		t.Fatalf("admin promoted member: %v", err)
+	}
+	if err := teams.ChangeMember(t.Context(), admin, team.ID, owner.ID, 1, "suspend", "attempt owner suspension"); !errors.Is(err, workspace.ErrTeamForbidden) {
+		t.Fatalf("admin suspended owner: %v", err)
+	}
+	if err := teams.Archive(t.Context(), admin, team.ID, 1, "attempt team archive"); !errors.Is(err, workspace.ErrTeamForbidden) {
+		t.Fatalf("admin archived team: %v", err)
+	}
+	if _, err := gov.CreateTeamInvitation(t.Context(), admin, uuid.New(), team.ID, "invite-role@example.invalid", "team_admin"); !errors.Is(err, identity.ErrForbidden) {
+		t.Fatalf("admin invited admin: %v", err)
+	}
+	if err := teams.ChangeRole(t.Context(), admin, team.ID, viewer.ID, 1, "viewer", "review without editing"); err != nil {
+		t.Fatal(err)
+	}
+	spaces, err := teams.Spaces(t.Context(), viewer)
+	if err != nil || len(spaces.Items) != 2 {
+		t.Fatal("missing viewer directory", err)
+	}
+	for _, space := range spaces.Items {
+		if space.Kind == "team" && (space.Writable || space.Role != "viewer") {
+			t.Fatalf("invalid access: %+v", space)
+		}
+		if space.Kind == "personal" && !space.Writable {
+			t.Fatal("viewer lost personal access")
+		}
+	}
+	if _, err := teams.Rename(t.Context(), viewer, team.ID, 2, "Not allowed"); !errors.Is(err, workspace.ErrTeamForbidden) {
+		t.Fatalf("viewer renamed team: %v", err)
+	}
+	if _, err := gov.CreateTeamInvitation(t.Context(), admin, uuid.New(), team.ID, "readonly-invite@example.invalid", "viewer"); err != nil {
+		t.Fatal(err)
+	}
+	if err := teams.ChangeRole(t.Context(), owner, team.ID, viewer.ID, 2, "team_owner", "bypass transfer"); !errors.Is(err, workspace.ErrInvalidTeam) {
+		t.Fatalf("owner changed by role selection: %v", err)
 	}
 }

@@ -138,7 +138,7 @@ CREATE TABLE identity.invitation (
     CONSTRAINT invitation_kind_check CHECK ((kind = ANY (ARRAY['account'::text, 'team'::text]))),
     CONSTRAINT invitation_revision_check CHECK ((revision > 0)),
     CONSTRAINT invitation_status_check CHECK ((status = ANY (ARRAY['pending'::text, 'accepted'::text, 'declined'::text, 'revoked'::text, 'expired'::text]))),
-    CONSTRAINT invitation_team_role_check CHECK ((team_role = ANY (ARRAY['member'::text, 'team_admin'::text]))),
+    CONSTRAINT invitation_team_role_check CHECK ((team_role = ANY (ARRAY['member'::text, 'team_admin'::text, 'viewer'::text]))),
     CONSTRAINT invitation_token_hash_check CHECK ((octet_length(token_hash) = 32))
 );
 

@@ -12,6 +12,8 @@ import {
 } from "./studio-input";
 import { freezeStudioCopy } from "./studio-handoff";
 import { isProjectID } from "@/components/projects/project";
+import { usePersonalReferenceScope } from "@/components/media/reference-scope";
+import { useSpace } from "@/components/spaces/space-context";
 import { mediaError } from "@/components/media/library";
 
 export function useStudioReferenceCopy(
@@ -22,6 +24,8 @@ export function useStudioReferenceCopy(
   onCopied: (assets: API.AssetSummary[]) => void,
 ) {
   const copied = useEffectEvent(onCopied);
+  const source = usePersonalReferenceScope();
+  const target = useSpace().selected?.id;
   const [snapshot] = useState(() => {
     const error = validateStudioInputReferences(input);
     return { error, items: error ? [] : studioReferenceItems(input) };
@@ -46,6 +50,8 @@ export function useStudioReferenceCopy(
             items,
             owner.split("/")[0]!,
             c.signal,
+            source,
+            target,
           ),
         );
         // A reload resumes the original transfer. A lost first response may
@@ -87,7 +93,7 @@ export function useStudioReferenceCopy(
       }
     })();
     return () => c.abort();
-  }, [enabled, projectID, owner, items, attempt, assets]);
+  }, [enabled, projectID, owner, items, attempt, assets, source, target]);
   return {
     assets,
     error: snapshot.error || error,

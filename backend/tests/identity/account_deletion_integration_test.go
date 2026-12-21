@@ -65,7 +65,7 @@ func TestDeletionDutiesAndRevoke(t *testing.T) {
 		t.Fatal(err)
 	}
 	impact, err := service.Preview(t.Context(), actor)
-	if err != nil || len(impact.BlockingDuties) != 1 || len(impact.TeamIDs) != 1 {
+	if err != nil || len(impact.BlockingDuties) != 1 || impact.BlockingDuties[0] != "team_admin:"+team.String() || len(impact.TeamIDs) != 1 {
 		t.Fatalf("last team administrator not protected: %+v %v", impact, err)
 	}
 	if _, err := service.Start(t.Context(), actor, "test"); !errors.Is(err, identity.ErrDeletionDuties) {
@@ -75,9 +75,25 @@ func TestDeletionDutiesAndRevoke(t *testing.T) {
 	if err := tx.Exec(`INSERT INTO workspace.team_member(team_id,user_id,role,status,joined_at,source) VALUES(?,?,'team_admin','active',?,'transferred')`, team, successor.ID, now).Error; err != nil {
 		t.Fatal(err)
 	}
+	setRole := func(user uuid.UUID, role string) {
+		t.Helper()
+		if err := tx.Exec(`UPDATE workspace.team_member SET role=? WHERE user_id=? AND team_id=?`, role, user, team).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	setRole(actor.ID, "team_owner")
 	impact, err = service.Preview(t.Context(), actor)
-	if err != nil {
-		t.Fatal(err)
+	if err != nil || len(impact.BlockingDuties) != 1 || impact.BlockingDuties[0] != "team_owner:"+team.String() {
+		t.Fatalf("another active admin cannot substitute for an owner: %+v %v", impact, err)
+	}
+	if _, err := service.Start(t.Context(), actor, "test"); !errors.Is(err, identity.ErrDeletionDuties) {
+		t.Fatalf("owner deletion without transfer: %v", err)
+	}
+	setRole(actor.ID, "team_admin")
+	setRole(successor.ID, "team_owner")
+	impact, err = service.Preview(t.Context(), actor)
+	if err != nil || len(impact.BlockingDuties) != 0 {
+		t.Fatalf("administrator blocked after handover: %+v %v", impact, err)
 	}
 	start, err := service.Start(t.Context(), actor, "test")
 	if err != nil {

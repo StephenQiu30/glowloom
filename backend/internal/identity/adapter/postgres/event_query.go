@@ -54,7 +54,7 @@ func (s *EventStore) ReadEvents(ctx context.Context, actor application.Principal
 			if r.Error != nil {
 				return r.Error
 			}
-			if r.RowsAffected != 1 || member.Role != "team_admin" || member.Status != "active" {
+			if r.RowsAffected != 1 || (member.Role != "team_admin" && member.Role != "team_owner") || member.Status != "active" {
 				return application.ErrForbidden
 			}
 			query = query.Where("scope_kind='team'")

@@ -22,7 +22,7 @@ import (
 // The original provider object remains the media asset's source file.
 type FFRenderer struct{}
 
-// Render creates image thumbnails or video poster/proxy using bounded local files.
+// Render creates independent image, video or audio previews from bounded local files.
 func (FFRenderer) Render(ctx context.Context, source *application.Downloaded, probe application.ProbeResult, aspectRatio string) ([]application.RenditionFile, error) {
 	if source == nil || source.File == nil {
 		return nil, ErrUnsupportedMedia
@@ -81,11 +81,24 @@ func (FFRenderer) Render(ctx context.Context, source *application.Downloaded, pr
 				"-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart",
 			}},
 		}
-	case domain.KindAudio, domain.KindDocument:
+	case domain.KindAudio:
+		specs = []renderSpec{audioPreviewSpec()}
+	case domain.KindDocument:
 		return nil, nil
 	default:
 		return nil, ErrUnsupportedMedia
 	}
+	return renderFiles(ctx, source.File.Name(), specs)
+}
+
+func audioPreviewSpec() renderSpec {
+	// A separate low-bitrate mono encode carries neither attachments nor source metadata.
+	return renderSpec{kind: domain.RenditionAudioPreview, ext: "mp3", mimeType: "audio/mpeg",
+		args: []string{"-map", "0:a:0", "-vn", "-map_metadata", "-1", "-map_chapters", "-1",
+			"-ac", "1", "-ar", "24000", "-c:a", "libmp3lame", "-b:a", "64k"}}
+}
+
+func renderFiles(ctx context.Context, sourcePath string, specs []renderSpec) ([]application.RenditionFile, error) {
 	results := make([]application.RenditionFile, 0, len(specs))
 	keep := false
 	defer func() {
@@ -96,7 +109,7 @@ func (FFRenderer) Render(ctx context.Context, source *application.Downloaded, pr
 		}
 	}()
 	for _, spec := range specs {
-		result, err := renderOne(ctx, source.File.Name(), spec)
+		result, err := renderOne(ctx, sourcePath, spec)
 		if err != nil {
 			return nil, err
 		}
@@ -174,6 +187,14 @@ func renderOne(ctx context.Context, sourcePath string, spec renderSpec) (applica
 	verified, err := (FFProber{}).Probe(ctx, prepared)
 	if err != nil {
 		return application.RenditionFile{}, err
+	}
+	if spec.kind == domain.RenditionAudioPreview {
+		if verified.Kind != domain.KindAudio || verified.Extension != "mp3" || verified.AudioChannels == nil ||
+			*verified.AudioChannels != 1 || verified.DurationMS == nil || *verified.DurationMS < 1 {
+			return application.RenditionFile{}, ErrUnsupportedMedia
+		}
+		keep = true
+		return application.RenditionFile{Kind: spec.kind, Result: prepared, Ext: spec.ext}, nil
 	}
 	if verified.Width == nil || verified.Height == nil {
 		return application.RenditionFile{}, ErrUnsupportedMedia

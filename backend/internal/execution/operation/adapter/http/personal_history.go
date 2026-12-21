@@ -38,13 +38,20 @@ type PersonalHistoryPageResponse struct {
 
 func personalHistoryInput(values url.Values) (application.PersonalHistoryInput, error) {
 	if !httpapi.SingleValueQuery(values,
-		"kind", "capability", "search", "order", "limit", "cursor", "favorite_only",
+		"author_id", "source", "kind", "capability", "search", "order", "limit", "cursor", "favorite_only",
 		"created_from", "created_before", "time_zone", "from_day", "through_day",
 		"process_types", "resolutions", "ratios", "generation_modes",
 	) {
 		return application.PersonalHistoryInput{}, application.ErrInvalidPublicQuery
 	}
-	input := application.PersonalHistoryInput{Kind: values.Get("kind"), Capability: values.Get("capability"), Search: values.Get("search"), Order: values.Get("order")}
+	input := application.PersonalHistoryInput{Source: values.Get("source"), Kind: values.Get("kind"), Capability: values.Get("capability"), Search: values.Get("search"), Order: values.Get("order")}
+	if values.Has("author_id") {
+		author, e := uuid.Parse(values.Get("author_id"))
+		if e != nil || author == uuid.Nil {
+			return input, application.ErrInvalidPublicQuery
+		}
+		input.AuthorID = author
+	}
 	for key, dst := range map[string]*[]string{"process_types": &input.ProcessTypes, "resolutions": &input.Resolutions, "ratios": &input.Ratios, "generation_modes": &input.GenerationModes} {
 		if values.Has(key) {
 			*dst = strings.Split(values.Get(key), ",")
@@ -80,6 +87,8 @@ func personalHistoryInput(values url.Values) (application.PersonalHistoryInput, 
 // @ID listPersonalOperationHistory
 // @Tags operations
 // @Produce json
+// @Param author_id query string false "作者账号"
+// @Param source query string false "home/canvas/drama/agent"
 // @Param kind query string false "image/video/audio/document；按能力族分类，含处理中与失败"
 // @Param capability query string false "生成能力"
 // @Param search query string false "模型名或冻结输入文本，最长200字符"

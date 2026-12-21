@@ -41,9 +41,16 @@ func (t *governanceTx) QueryProposals(team *uuid.UUID, scope string, f applicati
 	q := t.db.Table("identity.authority_proposal")
 	switch scope {
 	case "mine":
-		q = q.Where("target_user_id=?", t.actor.ID)
+		q = q.Select(`identity.authority_proposal.*, COALESCE((
+         SELECT team.name FROM workspace.team team
+         JOIN workspace.team_member m ON m.team_id=team.id
+         WHERE team.id=identity.authority_proposal.team_id
+         AND m.user_id=identity.authority_proposal.target_user_id AND m.status='active'
+       ), '') AS team_name`).Where("target_user_id=?", t.actor.ID)
 	case "platform":
 		q = q.Where("kind='platform_grant'")
+	case "platform_team":
+		q = q.Where("team_id=? AND kind='platform_takeover'", team)
 	default:
 		q = q.Select(`identity.authority_proposal.*, COALESCE((SELECT u.display_name FROM identity."user" u WHERE u.id=identity.authority_proposal.target_user_id), '') AS target_display_name`).
 			Where("team_id=?", team)

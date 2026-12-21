@@ -331,7 +331,7 @@ CREATE TABLE workspace.team_member (
     update_time timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT team_member_auth_epoch_check CHECK ((auth_epoch > 0)),
     CONSTRAINT team_member_revision_check CHECK ((revision > 0)),
-    CONSTRAINT team_member_role_check CHECK ((role = ANY (ARRAY['team_admin'::text, 'member'::text]))),
+    CONSTRAINT team_member_role_check CHECK ((role = ANY (ARRAY['team_owner'::text, 'team_admin'::text, 'member'::text, 'viewer'::text]))),
     CONSTRAINT team_member_source_check CHECK ((source = ANY (ARRAY['created'::text, 'invited'::text, 'migrated'::text, 'transferred'::text]))),
     CONSTRAINT team_member_status_check CHECK ((status = ANY (ARRAY['active'::text, 'suspended'::text, 'removed'::text])))
 );

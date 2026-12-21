@@ -16,6 +16,7 @@ import (
 	workspacehttp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/adapter/http"
 	pgworkspace "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/adapter/postgres"
 	workspaceapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application"
+	pggateway "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/postgres"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/credentialproof"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/http"
 	identitymail "github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/mail"
@@ -36,7 +37,9 @@ func NewAuth(database *gorm.DB, cfg config.Config, now func() time.Time) (*ident
 	if err != nil {
 		return nil, err
 	}
-	return identityapp.NewEmailAuth(pgidentity.NewInvitationEmailStore(database, func(tx *gorm.DB) identityapp.TeamGovernance { return pgworkspace.NewTeamGovernance(tx) }), protector, identityapp.EmailPolicy{
+	return identityapp.NewEmailAuth(pgidentity.NewInvitationEmailStore(database, func(tx *gorm.DB) identityapp.TeamGovernance {
+		return pgworkspace.NewTeamGovernance(tx, pggateway.NewTeamCreditBook(tx))
+	}), protector, identityapp.EmailPolicy{
 		TermsVersion: http.AcceptedLegalVersion(cfg.IdentityTermsVersion), SourceHourlyLimit: cfg.IdentityMailSourceHourlyLimit, GlobalHourlyLimit: cfg.IdentityMailGlobalHourlyLimit,
 	}, now), nil
 }
@@ -68,7 +71,9 @@ func RegisterSelf(database *gorm.DB, auth *identityapp.Auth, cfg config.Config, 
 	}
 	sessions := http.NewSessionDirectoryHandler(identityapp.NewSessionDirectory(pgidentity.NewSessionDirectoryStore(database), now), strings.HasPrefix(cfg.PublicOrigin, "https://"))
 	handler := http.NewEmailAuthHandler(auth, cfg.PublicOrigin, strings.HasPrefix(cfg.PublicOrigin, "https://")).WithSessionRevocation(sessions.Revoke)
-	governanceStore := pgidentity.NewGovernanceStore(database, func(tx *gorm.DB) identityapp.TeamGovernance { return pgworkspace.NewTeamGovernance(tx) }).WithCanvasInvitationAccess(func(tx *gorm.DB) identityapp.CanvasInvitationAccess {
+	governanceStore := pgidentity.NewGovernanceStore(database, func(tx *gorm.DB) identityapp.TeamGovernance {
+		return pgworkspace.NewTeamGovernance(tx, pggateway.NewTeamCreditBook(tx))
+	}).WithCanvasInvitationAccess(func(tx *gorm.DB) identityapp.CanvasInvitationAccess {
 		return serviceCanvasInvitationAccess(tx, canvasBindings)
 	})
 	governance := identityapp.NewGovernance(governanceStore, protector, now)
@@ -117,6 +122,7 @@ func RegisterSelf(database *gorm.DB, auth *identityapp.Auth, cfg config.Config, 
 		http.NewGovernanceHandler(governance).Register(group)
 		invitations.Register(group)
 		teams := pgworkspace.NewTeamProfileStore(database, func(tx *gorm.DB) workspaceapp.TeamActorAccess { return pgidentity.NewTeamActorStore(tx, protector) }, func(tx *gorm.DB) workspaceapp.TeamAvatarAccess { return pgmedia.NewAvatarAccess(tx) })
+		teams.WithCredits(func(tx *gorm.DB) workspaceapp.TeamCreditBook { return pggateway.NewTeamCreditBook(tx) })
 		teamService := workspaceapp.NewTeams(teams, now)
 		workspacehttp.NewTeamHandler(teamService, workspaceapp.NewTeamDirectory(teams, protector, now)).Register(group)
 		workspacehttp.NewTeamLifecycleHandler(teamService).Register(group)

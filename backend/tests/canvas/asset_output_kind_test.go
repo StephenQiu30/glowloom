@@ -14,8 +14,6 @@ import (
 	operationwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/operation"
 	operationapp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
-	pgmedia "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/postgres"
-	mediaapp "github.com/StephenQiu30/glowloom-server/backend/internal/media/application"
 )
 
 func assetKindOperation(t *testing.T, db *gorm.DB, actor identity.Principal, project uuid.UUID) (uuid.UUID, []uuid.UUID, []uuid.UUID) {
@@ -121,7 +119,7 @@ func TestAssetPublicTaskPreservesUnavailableCandidateFactsAndValidSiblings(t *te
 		t.Fatal("canonical same-project media ownership constraint was lost")
 	}
 	objects := &downloadFixtureObjects{}
-	downloads := mediaapp.NewAssetDownloads(pgmedia.NewScopedStore(db, mediawire.NewMediaScopeAccess), objects)
+	downloads := mediawire.ProvideAssetDownloads(db, objects)
 	for _, id := range []uuid.UUID{assets[1], assets[2]} {
 		if file, err := downloads.Open(t.Context(), canvasMediaActor(actor), project, id); file != nil || err == nil {
 			t.Fatal("candidate metadata granted unavailable media bytes", file, err)

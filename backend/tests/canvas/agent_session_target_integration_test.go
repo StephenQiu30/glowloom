@@ -62,7 +62,7 @@ func (r *agentSessionTargetRuntime) GetSession(_ context.Context, in *agentpb.Ge
 	return &agentpb.SessionPayloadResponse{StatusCode: http.StatusOK, PayloadJson: raw.([]byte)}, nil
 }
 
-func TestTeamAgentSessionDistinguishesPrivateAndSelectedCanvas(t *testing.T) {
+func TestTeamAgentSessionKeepsConversationPrivateAndSharesNewCanvas(t *testing.T) {
 	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	require.NoError(t, err)
 	runtime := &agentSessionTargetRuntime{}
@@ -112,11 +112,11 @@ func TestTeamAgentSessionDistinguishesPrivateAndSelectedCanvas(t *testing.T) {
 	sessions := "/api/projects/" + owner.doc.ProjectID.String() + "/agent/sessions"
 	canvas := "/api/canvases/" + owner.doc.ID.String()
 	original := call(owner, http.MethodGet, canvas, nil, 200)
-	private := map[string]any{"request_id": uuid.New(), "title": "私人草稿", "create_private_canvas": true}
+	create := map[string]any{"request_id": uuid.New(), "title": "私人草稿", "create_private_canvas": true}
 	var session, replay runtimeclient.SessionView
-	require.NoError(t, json.Unmarshal(call(member, http.MethodPost, sessions, private, 201), &session))
+	require.NoError(t, json.Unmarshal(call(member, http.MethodPost, sessions, create, 201), &session))
 	require.NotNil(t, session.CanvasId)
-	require.NoError(t, json.Unmarshal(call(member, http.MethodPost, sessions, private, 201), &replay))
+	require.NoError(t, json.Unmarshal(call(member, http.MethodPost, sessions, create, 201), &replay))
 	require.Equal(t, session, replay)
 	var reopened runtimeclient.SessionView
 	require.NoError(t, json.Unmarshal(call(member, http.MethodGet, sessions+"/"+session.Id, nil, 200), &reopened))
@@ -124,25 +124,30 @@ func TestTeamAgentSessionDistinguishesPrivateAndSelectedCanvas(t *testing.T) {
 	require.Equal(t, member.actor.ID.String(), session.ActorId)
 	require.Equal(t, owner.doc.ProjectID.String(), session.ProjectId)
 	require.Equal(t, member.actor.ScopeID.String(), session.ScopeId)
-	privateID := uuid.MustParse(*session.CanvasId)
-	location := "/api/canvas-locations/" + privateID.String()
+	sharedID := uuid.MustParse(*session.CanvasId)
+	location := "/api/canvas-locations/" + sharedID.String()
 	var target canvasapp.Location
 	require.NoError(t, json.Unmarshal(call(member, http.MethodGet, location, nil, 200), &target))
-	require.Equal(t, identityfixture.Scope(t, member.db, member.actor.ID), target.ScopeID)
-	require.NotEqual(t, owner.doc.ProjectID, target.ProjectID)
+	require.Equal(t, member.actor.ScopeID, target.ScopeID)
+	require.Equal(t, owner.doc.ProjectID, target.ProjectID)
+	require.NotEqual(t, owner.doc.ID, sharedID)
 	personal := member
-	personal.actor.ScopeID, personal.actor.OrgID = target.ScopeID, member.auth.User.OrgID
-	privatePath := "/api/canvases/" + privateID.String()
-	empty := call(personal, http.MethodGet, privatePath, nil, 200)
+	personal.actor.ScopeID, personal.actor.OrgID = identityfixture.Scope(t, member.db, member.actor.ID), member.auth.User.OrgID
+	sharedPath := "/api/canvases/" + sharedID.String()
+	call(personal, http.MethodGet, sharedPath, nil, 404)
+	call(owner, http.MethodGet, sessions+"/"+session.Id, nil, 404)
+	empty := call(owner, http.MethodGet, sharedPath, nil, 200)
+	require.Contains(t, string(empty), "对话画布")
+	require.NotContains(t, string(empty), "私人草稿")
 	require.NotContains(t, string(empty), "协同文本")
 
-	// The grant keeps its source and payer; the free host tool resolves only its canvas write.
+	// The grant keeps its source and payer; the free host tool resolves a new canvas in that project.
 	dbURL, err := url.Parse(os.Getenv("GLOWLOOM_TEST_CANVAS_DB_DSN"))
 	require.NoError(t, err)
 	limited := agentfixture.BusinessDatabase(t, dbURL)
 	b := agentwire.NewBoundary(limited, nil).WithCanvasRuntime(canvasfixture.RuntimeClient(t))
-	source := domain.Scope{ActorID: member.actor.ID, OrgID: member.actor.OrgID, ScopeID: member.actor.ScopeID, ProjectID: owner.doc.ProjectID, CanvasID: &privateID}
-	admission := domain.Admission{RootRunID: uuid.New(), SessionID: uuid.MustParse(session.Id), SubmissionID: uuid.New(), RequestID: uuid.New(), ContentHash: domain.Hash([]byte("private draft")), Scope: source}
+	source := domain.Scope{ActorID: member.actor.ID, OrgID: member.actor.OrgID, ScopeID: member.actor.ScopeID, ProjectID: owner.doc.ProjectID, CanvasID: &sharedID}
+	admission := domain.Admission{RootRunID: uuid.New(), SessionID: uuid.MustParse(session.Id), SubmissionID: uuid.New(), RequestID: uuid.New(), ContentHash: domain.Hash([]byte("team draft")), Scope: source}
 	require.NoError(t, b.Store.AdmitRun(t.Context(), admission))
 	grant, err := b.Store.RegisterGrant(t.Context(), domain.GrantRequest{RootRunID: admission.RootRunID, SubmissionID: admission.SubmissionID, OwnerEpoch: 1, AuthorizationRevision: 1, LeaseUntil: time.Now().Add(time.Minute)})
 	require.NoError(t, err)
@@ -154,27 +159,27 @@ func TestTeamAgentSessionDistinguishesPrivateAndSelectedCanvas(t *testing.T) {
 	require.Contains(t, string(projectFacts), source.ProjectID.String())
 	targetFacts, err := json.Marshal(snapshot.(map[string]any)["active_canvas"])
 	require.NoError(t, err)
-	require.Contains(t, string(targetFacts), privateID.String())
-	cards, err := json.Marshal(map[string]any{"operation_id": uuid.New(), "source_run_id": admission.RootRunID, "cards": []map[string]string{{"kind": "script", "title": "私人手稿", "text": "只在作者的画布写一张卡。"}}})
+	require.Contains(t, string(targetFacts), sharedID.String())
+	cards, err := json.Marshal(map[string]any{"operation_id": uuid.New(), "source_run_id": admission.RootRunID, "cards": []map[string]string{{"kind": "script", "title": "团队手稿", "text": "只在新建的团队画布写一张卡。"}}})
 	require.NoError(t, err)
 	input := domain.CallInput{Grant: grant, Call: domain.CallIdentity{TaskID: "host", CallID: "append", CheckpointID: "draft", Attempt: 1, ContractVersion: "v1", InputHash: domain.Hash(cards)}, Input: cards}
 	_, err = b.AtomicTool(t.Context(), "canvas_append_drafts", input)
 	require.NoError(t, err)
 	var draft canvasapp.DocumentDTO
-	require.NoError(t, json.Unmarshal(call(personal, http.MethodGet, privatePath, nil, 200), &draft))
+	require.NoError(t, json.Unmarshal(call(member, http.MethodGet, sharedPath, nil, 200), &draft))
 	require.Len(t, draft.Nodes, 1)
 	edit := canvasfixture.Field(draft.Nodes[0].ID, []string{"title"}, "作者改写的标题")
 	edit.Expected, err = json.Marshal(draft.Nodes[0].Title)
 	require.NoError(t, err)
 	present := true
 	edit.ExpectedExists = &present
-	_, err = canvasfixture.NewEditService(canvasStore(limited)).Edit(t.Context(), personal.actor, privateID, uuid.NewString(), canvasfixture.EditInput{
+	_, err = canvasfixture.NewEditService(canvasStore(limited)).Edit(t.Context(), member.actor, sharedID, uuid.NewString(), canvasfixture.EditInput{
 		Operations: []canvasdomain.Operation{edit},
 	})
 	require.NoError(t, err)
 	_, err = b.AtomicTool(t.Context(), "canvas_append_drafts", input)
 	require.NoError(t, err)
-	work := call(personal, http.MethodGet, privatePath, nil, 200)
+	work := call(owner, http.MethodGet, sharedPath, nil, 200)
 	require.Contains(t, string(work), "作者改写的标题")
 	require.JSONEq(t, string(original), string(call(member, http.MethodGet, canvas, nil, 200)))
 
@@ -191,5 +196,6 @@ func TestTeamAgentSessionDistinguishesPrivateAndSelectedCanvas(t *testing.T) {
 	_, err = b.Capabilities.RunSnapshot(t.Context(), grant)
 	require.Error(t, err)
 	require.JSONEq(t, string(original), string(call(owner, http.MethodGet, canvas, nil, 200)))
-	require.JSONEq(t, string(work), string(call(personal, http.MethodGet, privatePath, nil, 200)))
+	call(member, http.MethodGet, sharedPath, nil, 404)
+	require.JSONEq(t, string(work), string(call(owner, http.MethodGet, sharedPath, nil, 200)))
 }

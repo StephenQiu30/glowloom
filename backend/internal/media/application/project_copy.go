@@ -153,6 +153,8 @@ func renditionCopyMIME(extension string) string {
 		return "image/webp"
 	case ".mp4":
 		return "video/mp4"
+	case ".mp3":
+		return "audio/mpeg"
 	case ".json":
 		return "application/json"
 	default:

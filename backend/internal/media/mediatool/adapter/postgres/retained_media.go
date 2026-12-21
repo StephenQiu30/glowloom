@@ -246,7 +246,7 @@ func readRetainedExports(tx *gorm.DB, actor identityapp.Principal, project uuid.
 			}
 			base := strings.TrimSuffix(key, ext)
 			if kind == domain.OutputAudio {
-				if facts.key(path.Join(base, "waveform.png")) != nil {
+				if facts.key(path.Join(base, "waveform.png")) != nil || facts.key(path.Join(base, "audio_preview.mp3")) != nil {
 					return application.ErrUnavailable
 				}
 			} else if facts.key(path.Join(base, "poster.png")) != nil || facts.key(path.Join(base, "proxy_720p.mp4")) != nil {

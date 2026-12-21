@@ -179,3 +179,8 @@ func New(database *gorm.DB, cfg config.Config) (*Runtime, error) {
 func (r *Runtime) Store(actor identity.Principal) *pg.Store {
 	return pg.New(r.DB, actor, Authority).WithPlanner(r.Provider)
 }
+
+// CorrectionProof verifies the password proof after platform role and session authorization.
+func CorrectionProof(ctx context.Context, tx *gorm.DB, actor identity.Principal) error {
+	return identitypg.NewStore(tx).CheckRecentSession(ctx, actor, time.Now)
+}

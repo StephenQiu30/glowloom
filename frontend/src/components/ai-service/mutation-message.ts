@@ -1,3 +1,4 @@
+import { creditBlockMessage } from "@/components/billing/credit-block";
 import { RequestError } from "@/lib/request";
 
 const operationErrors = new Map([
@@ -23,7 +24,9 @@ const operationErrors = new Map([
 export function mutationMessage(cause: unknown) {
   const fallback = "保存失败，请重试";
   return cause instanceof RequestError
-    ? (operationErrors.get(cause.code) ?? fallback)
+    ? (operationErrors.get(cause.code) ??
+        creditBlockMessage(cause.code) ??
+        fallback)
     : cause instanceof Error &&
         cause.name === "Error" &&
         !cause.message.startsWith("Request failed")

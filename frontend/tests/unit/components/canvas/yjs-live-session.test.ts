@@ -65,8 +65,12 @@ const { CanvasYjsLiveSession } =
   require("@/components/canvas/yjs-live-session") as typeof import("@/components/canvas/yjs-live-session");
 const { subjectSaveMatches } =
   require("@/components/canvas-editor/subject/subject-save") as typeof import("@/components/canvas-editor/subject/subject-save");
-const { getCreationScope, RequestError, setCreationScope } =
-  require("@/lib/request") as typeof import("@/lib/request");
+const {
+  getCreationScope,
+  RequestError,
+  setCreationScope,
+  subscribeScopeDenied,
+} = require("@/lib/request") as typeof import("@/lib/request");
 import type { PromptDraft } from "@/components/generation/prompt-document";
 const { emptyPromptDraft } =
   require("@/components/generation/prompt-document") as typeof import("@/components/generation/prompt-document");
@@ -181,6 +185,28 @@ function setup(
     });
   return { client, sockets, state, actorID, nodeID };
 }
+it("撤销旧连接只清除原画布，不能触发新空间的权限刷新", async () => {
+  const original = getCreationScope();
+  const { client, sockets } = setup();
+  const refresh = jest.fn();
+  const unsubscribe = subscribeScopeDenied(refresh);
+  try {
+    await retryAssertion(() =>
+      expect(client.getSnapshot().writable).toBe(true),
+    );
+    const next = crypto.randomUUID();
+    setCreationScope(next);
+    sockets[0].receive({ type: "error", status: 403, code: "access_revoked" });
+    await retryAssertion(() =>
+      expect(client.getSnapshot().document).toBeNull(),
+    );
+    expect(getCreationScope()).toBe(next);
+    expect(refresh).not.toHaveBeenCalled();
+  } finally {
+    unsubscribe();
+    setCreationScope(original);
+  }
+});
 it.each(["downgrade", "revoke", "stop"] as const)(
   "stages a fresh large snapshot without publishing partial or stale access (%s)",
   async (action) => {
@@ -4528,6 +4554,8 @@ it.each([403, 404])(
       ).toBe(true),
     );
     const blocked = f.pauseWrites();
+    const refresh = jest.fn();
+    const unsubscribe = subscribeScopeDenied(refresh);
     try {
       sockets[0].receive({ type: "error", status, code: "access_revoked" });
       await retryAssertion(() => expect(blocked.started).toHaveBeenCalled());
@@ -4537,7 +4565,9 @@ it.each([403, 404])(
       expect(client.getSnapshot().writable).toBe(false);
       expect(client.getDocumentEpoch()).toBeNull();
       expect(client.canAccept(next)).toBe(false);
+      expect(refresh).toHaveBeenCalledTimes(1);
     } finally {
+      unsubscribe();
       blocked.release();
     }
     await f.close(client);

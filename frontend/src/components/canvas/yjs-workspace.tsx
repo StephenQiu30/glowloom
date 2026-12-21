@@ -1,4 +1,5 @@
 "use client";
+import { isTeamManager } from "@/components/teams/team-labels";
 import {
   memo,
   useCallback,
@@ -473,9 +474,18 @@ function CollaborativeEditor({
         : { canvasId: canvasID, projectId: projectID, bindingRevision },
     [canvasID, projectID, bindingRevision],
   );
+  // The live document also reports write=false while waiting for an editor seat.
+  const previewOnly =
+    selectedSpace?.kind === "team" &&
+    (selectedSpace.id !== scopeID ||
+      !selectedSpace.writable ||
+      (!view.editorCapacity?.waiting &&
+        !view.migration &&
+        (dto?.permissions?.write === false ||
+          (view.connected && !view.writable))));
   const scopedMediaContext = useMemo(
-    () => mediaContext && { ...mediaContext, scopeId: scopeID },
-    [mediaContext, scopeID],
+    () => mediaContext && { ...mediaContext, scopeId: scopeID, previewOnly },
+    [mediaContext, scopeID, previewOnly],
   );
   const nodesByID = useMemo(
     () => canvasNodeDirectory(graph?.nodes ?? []),
@@ -593,34 +603,36 @@ function CollaborativeEditor({
       };
     });
     return (
-      <div className="canvas-workspace flex h-full min-h-0 flex-col">
-        <div className="min-h-0 flex-1">
-          <CanvasTimelineWorkspace
-            toolbarHost={collaborationSlot}
-            projectSelector={
-              timelines.length > 1 && (
-                <OptionSelect
-                  label="切换剪辑工程"
-                  value={active.id}
-                  options={timelineOptions}
-                  onValueChange={setTimelineID}
-                  disabled={view.unsafeToLeave || view.migration}
-                />
-              )
-            }
-            client={client}
-            projectID={projectID}
-            canvasID={canvasID}
-            nodeID={active.id}
-          />
+      <CanvasMediaContext.Provider value={scopedMediaContext}>
+        <div className="canvas-workspace flex h-full min-h-0 flex-col">
+          <div className="min-h-0 flex-1">
+            <CanvasTimelineWorkspace
+              toolbarHost={collaborationSlot}
+              projectSelector={
+                timelines.length > 1 && (
+                  <OptionSelect
+                    label="切换剪辑工程"
+                    value={active.id}
+                    options={timelineOptions}
+                    onValueChange={setTimelineID}
+                    disabled={view.unsafeToLeave || view.migration}
+                  />
+                )
+              }
+              client={client}
+              projectID={projectID}
+              canvasID={canvasID}
+              nodeID={active.id}
+            />
+          </div>
         </div>
-      </div>
+      </CanvasMediaContext.Provider>
     );
   }
   const ordinaryCanvas = dto.kind !== "short_drama";
   const teamInviteID =
     selectedSpace?.id === scopeID &&
-    selectedSpace.role === "team_admin" &&
+    isTeamManager(selectedSpace.role) &&
     selectedSpace.writable
       ? selectedSpace.team_id || undefined
       : undefined;
@@ -707,22 +719,24 @@ function CollaborativeEditor({
               )}
               {connectionStatus}
               {participantsControl(isMobile)}
-              <CanvasShareDialog
-                canvasID={canvasID}
-                canvasTitle={canvasTitle}
-                teamID={teamInviteID}
-              >
-                <Button
-                  variant="ghost"
-                  size={isMobile ? "icon" : "sm"}
-                  className="max-md:size-(--ui-control-size-touch)"
-                  aria-label="分享"
-                  title="分享"
+              {view.writable && (
+                <CanvasShareDialog
+                  canvasID={canvasID}
+                  canvasTitle={canvasTitle}
+                  teamID={teamInviteID}
                 >
-                  <Forward data-icon="inline-start" />
-                  {!isMobile && "分享"}
-                </Button>
-              </CanvasShareDialog>
+                  <Button
+                    variant="ghost"
+                    size={isMobile ? "icon" : "sm"}
+                    className="max-md:size-(--ui-control-size-touch)"
+                    aria-label="分享"
+                    title="分享"
+                  >
+                    <Forward data-icon="inline-start" />
+                    {!isMobile && "分享"}
+                  </Button>
+                </CanvasShareDialog>
+              )}
             </div>,
             collaborationSlot,
           )}
@@ -746,7 +760,10 @@ function CollaborativeEditor({
                   ? sceneFocus.createdNodeIDs
                   : undefined,
               takeLibraryCreation:
-                view.connected && view.writable && !view.migration
+                !previewOnly &&
+                view.connected &&
+                view.writable &&
+                !view.migration
                   ? takeLibraryCreation
                   : undefined,
               viewStateKey: canvasViewKey(
@@ -773,7 +790,7 @@ function CollaborativeEditor({
               onSelectionChange: onOpenProjectAgent ? undefined : syncSelection,
               onTransferSelection: setTransfer,
               canNavigate: !view.unsafeToLeave,
-              frozen: !view.writable || view.migration,
+              frozen: previewOnly || !view.writable || view.migration,
               admit: client.canAccept,
               admitConnectionGraph: client.canAcceptConnectionGraph,
               resolveConnectionMedia: client.connectionMediaNode,
@@ -934,6 +951,7 @@ function CollaborativeEditor({
                         : undefined
                     }
                     teamInviteID={teamInviteID}
+                    canShare={view.writable}
                     onDeleteProject={() => {}}
                     onRenameProject={() => void openProjectAction("rename")}
                     onCopyProject={

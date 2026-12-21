@@ -139,7 +139,7 @@ func (s Store) teamUsageScope(tx *gorm.DB, actor identity.Principal, team uuid.U
  JOIN workspace.team_member m ON m.team_id=t.id
  JOIN workspace.creation_scope sc ON sc.team_id=t.id AND sc.kind='team'
  WHERE t.id=? AND t.status IN ('active','archived') AND NOT t.governance_blocked
-   AND m.user_id=? AND m.status='active' AND m.role='team_admin'
+   AND m.user_id=? AND m.status='active' AND m.role IN ('team_owner','team_admin')
  FOR SHARE OF t,m,sc`, team, actor.ID).Scan(&scope)
 	if row.Error != nil {
 		return "", row.Error

@@ -22,6 +22,8 @@ it("business modules avoid browser durable storage outside approved view, search
     "components/layout/explore-search.tsx",
     // The invitation continuation test checks this tab-local locator never stores a proof.
     "components/auth/invitation-continuity.ts",
+    // FR-USER-20 permits one session-bound team locator, revalidated on reload.
+    "components/spaces/space-preference.ts",
   ]);
   const violations = files("src")
     .filter((path) => !allowed.has(relative("src", path)))

@@ -159,7 +159,7 @@ it("所有目标都受保护时解释跳过原因，只提供关闭", async () =
               destructive: true,
               prepare: async (row) => ({
                 row,
-                skip: "请先完成团队管理员交接，再删除账号",
+                skip: "请先完成团队所有权交接，再删除账号",
               }),
               execute,
             })
@@ -175,7 +175,7 @@ it("所有目标都受保护时解释跳过原因，只提供关闭", async () =
   fireEvent.click(screen.getByRole("button", { name: "批量删除" }));
   await screen.findByRole("alertdialog", { name: "没有可删除的账号" });
   expect(
-    screen.getByText("2 项 · 请先完成团队管理员交接，再删除账号"),
+    screen.getByText("2 项 · 请先完成团队所有权交接，再删除账号"),
   ).toBeTruthy();
   expect(screen.queryByRole("button", { name: "删除" })).toBeNull();
   expect(

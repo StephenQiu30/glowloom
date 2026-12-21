@@ -20,10 +20,24 @@ import (
 	mediadomain "github.com/StephenQiu30/glowloom-server/backend/internal/media/domain"
 )
 
+// Team audio uses the project's normal ingestion and delivery lease. Never fall
+// back to a personal destination for an old, ambiguous or mismatched receipt.
+func validateTeamVoice(source deliverySource, row voiceIntentRow, manifest outputManifest) error {
+	var in subject.CreateVoiceJobInput
+	var owner subject.VoiceOwner
+	if json.Unmarshal(row.Input, &in) != nil || json.Unmarshal(row.Owner, &owner) != nil ||
+		row.ActorID != source.Call.Actor || row.ScopeID != source.Call.Scope || row.RequestID != source.Call.ID ||
+		owner.ScopeID != row.ScopeID || owner.PersonalScopeID == owner.ScopeID || owner.PersonalScopeID == uuid.Nil ||
+		row.InputHash != domain.Digest(canonical(in)) || manifest.Policy != "provider_success_v1" || manifest.Kind != "audio" || manifest.MIMEType != "audio/mpeg" || in.ReleaseID != source.Call.Model.ID {
+		return domain.ErrInvalid
+	}
+	return nil
+}
+
 func (r *Runtime) deliverVoice(ctx context.Context, source deliverySource, row voiceIntentRow, manifest outputManifest, token uuid.UUID, file *media.Downloaded) error {
 	var in subject.CreateVoiceJobInput
 	var owner subject.VoiceOwner
-	if json.Unmarshal(row.Input, &in) != nil || json.Unmarshal(row.Owner, &owner) != nil || row.ActorID != source.Call.Actor || row.ScopeID != source.Call.Scope || row.RequestID != source.Call.ID || row.InputHash != domain.Digest(canonical(in)) || manifest.Policy != "provider_success_v1" || manifest.Kind != "audio" || manifest.MIMEType != "audio/mpeg" || in.ReleaseID != source.Call.Model.ID {
+	if json.Unmarshal(row.Input, &in) != nil || json.Unmarshal(row.Owner, &owner) != nil || owner.ScopeID != row.ScopeID || owner.ScopeID != owner.PersonalScopeID || row.ActorID != source.Call.Actor || row.ScopeID != source.Call.Scope || row.RequestID != source.Call.ID || row.InputHash != domain.Digest(canonical(in)) || manifest.Policy != "provider_success_v1" || manifest.Kind != "audio" || manifest.MIMEType != "audio/mpeg" || in.ReleaseID != source.Call.Model.ID {
 		return domain.ErrInvalid
 	}
 	work := subject.VoiceWork{Job: subject.VoiceJob{ID: row.RequestID, CurrentActorID: row.ActorID, CurrentScopeID: row.ScopeID}, Owner: owner}

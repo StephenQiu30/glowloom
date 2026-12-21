@@ -56,7 +56,7 @@ func (r subjectCatalogueRow) item() (application.SubjectSourceItem, error) {
 	if err != nil || a.ContainsRealPerson || a.ConsentRecordID != nil {
 		return application.SubjectSourceItem{}, application.ErrUnavailable
 	}
-	if r.Source == application.SubjectSourcePersonalAsset && (a.Personal == nil || a.ProjectID != uuid.Nil || r.ID != a.ID) || r.Source == application.SubjectSourceGeneratedOutput && (a.Personal != nil || r.ProjectID == nil || a.ProjectID != *r.ProjectID) {
+	if r.Source == application.SubjectSourcePersonalAsset && (a.Personal == nil || a.ProjectID != uuid.Nil || r.ID != a.ID) || (r.Source == application.SubjectSourceGeneratedOutput || r.Source == application.SubjectSourceProjectAsset) && (a.Personal != nil || r.ProjectID == nil || a.ProjectID != *r.ProjectID) {
 		return application.SubjectSourceItem{}, application.ErrUnavailable
 	}
 	item := application.SubjectSourceItem{ID: r.ID, Source: r.Source, ProjectID: r.ProjectID, Revision: r.Revision, Favorite: r.Favorite, Upscaled: r.Upscaled, Title: r.Title, Kind: r.Kind, CreatedAt: r.CreateTime, UpdatedAt: r.UpdateTime, Media: application.SubjectSourceMedia{LibraryAssetSummary: application.PersonalUploadSummary(a), Origin: string(a.Origin)}}
@@ -95,15 +95,15 @@ func subjectCatalogue(tx *gorm.DB, actor, personal application.Actor, library uu
 	purges := tx.Model(&purgeItemRow{}).Select("item_id").Where("item_id = asset.id AND status IN ?", activePurgeStatuses)
 	generatedOutputs = generatedOutputs.Where("NOT EXISTS (?)", purges)
 	gatewayOutputs := tx.Table("ai.output AS output").
-		Select("output.asset_id AS id, ? AS source,p.id AS project_id,? AS revision,COALESCE(meta.favorite,false) AS favorite,false AS upscaled,LEFT(COALESCE(NULLIF(asset.file_name,''),asset.kind),240) AS title,asset.kind,output.created_at AS create_time,GREATEST(output.updated_at,asset.update_time) AS update_time,to_jsonb(asset) AS asset_facts,concat_ws(' ',asset.file_name,creation.presentation->>'final_prompt') AS search_text", application.SubjectSourceGeneratedOutput, application.SubjectSourceRevisionInitial).
+		Select("output.asset_id AS id, ? AS source,p.id AS project_id,? AS revision,COALESCE(meta.favorite,false) AS favorite,false AS upscaled,LEFT(COALESCE(NULLIF(asset.file_name,''),asset.kind),240) AS title,asset.kind,output.created_at AS create_time,GREATEST(output.updated_at,asset.update_time) AS update_time,to_jsonb(asset) AS asset_facts,concat_ws(' ',asset.file_name,CASE WHEN request.actor_id=? THEN creation.presentation->>'final_prompt' END) AS search_text", application.SubjectSourceGeneratedOutput, application.SubjectSourceRevisionInitial, actor.ID).
 		Joins("JOIN ai.request request ON request.id=output.request_id AND request.state='settled'").
-		Joins("JOIN ai.creation creation ON creation.id=request.id AND creation.actor_id=?", actor.ID).
-		Joins("LEFT JOIN ai.history meta ON meta.request_id=request.id AND meta.actor_id=creation.actor_id").
+		Joins("LEFT JOIN ai.creation creation ON creation.id=request.id AND creation.actor_id=request.actor_id AND creation.scope_id=request.scope_id AND creation.project_id=request.project_id").
+		Joins("LEFT JOIN ai.history meta ON meta.request_id=request.id AND meta.actor_id=?", actor.ID).
 		Joins("JOIN (?) AS p ON p.id=request.project_id", projects).
 		Joins("JOIN media.media_asset asset ON asset.id=output.asset_id AND asset.source_ai_request_id=request.id AND asset.project_id=p.id").
 		Joins("LEFT JOIN media.library project_library ON project_library.kind=? AND project_library.project_id=p.id AND project_library.org_id=p.org_id", domain.LibraryProject).
 		Joins("LEFT JOIN media.library_item catalog_item ON catalog_item.library_id=project_library.id AND catalog_item.asset_id=asset.id").
-		Where("request.scope_id=? AND request.actor_id=?", actor.ScopeID, actor.ID).
+		Where("request.scope_id=? AND (creation.id IS NOT NULL OR request.origin=?)", actor.ScopeID, "subject.voice").
 		Where("meta.deleted_at IS NULL").
 		Where("output.state='ready' AND NOT asset.is_delete AND asset.status='ready' AND asset.moderation_status='passed' AND NOT asset.contains_real_person AND asset.consent_record_id IS NULL AND asset.personal_org_id IS NULL AND asset.personal_actor_id IS NULL").
 		Where("asset.sha256 ~ ? AND asset.kind IN ?", "^[a-f0-9]{64}$", []domain.Kind{domain.KindImage, domain.KindVideo, domain.KindAudio}).
@@ -111,7 +111,27 @@ func subjectCatalogue(tx *gorm.DB, actor, personal application.Actor, library uu
 		Where("COALESCE(catalog_item.catalog_state,?)=? AND catalog_item.purged_at IS NULL", domain.LibraryItemStateActive, domain.LibraryItemStateActive).
 		Where("NOT EXISTS (?)", purges)
 
-	return tx.Table("(?) AS catalogue", gorm.Expr("(?) UNION ALL (?) UNION ALL (?)", personalEntries, generatedOutputs, gatewayOutputs))
+	// Project visibility is restricted by the supplied scope projection and
+	// rechecked before signing. A peer's prompts and history metadata stay private.
+	if actor.ScopeID == personal.ScopeID {
+		gatewayOutputs = gatewayOutputs.Where("request.actor_id=?", actor.ID)
+		return tx.Table("(?) AS catalogue", gorm.Expr("(?) UNION ALL (?) UNION ALL (?)", personalEntries, generatedOutputs, gatewayOutputs))
+	}
+	projectEntries := tx.Table("media.media_asset asset").
+		Select(`asset.id,? AS source,p.id AS project_id,asset.revision,false AS favorite,false AS upscaled,
+			LEFT(COALESCE(NULLIF(catalog_item.title,''),NULLIF(asset.file_name,''),asset.kind),240) AS title,
+			asset.kind,asset.create_time,asset.update_time,to_jsonb(asset) AS asset_facts,
+			concat_ws(' ',asset.file_name,catalog_item.title) AS search_text`, application.SubjectSourceProjectAsset).
+		Joins("JOIN (?) AS p ON p.id=asset.project_id", projects).
+		Joins("LEFT JOIN media.library project_library ON project_library.kind=? AND project_library.project_id=p.id AND project_library.org_id=p.org_id", domain.LibraryProject).
+		Joins("LEFT JOIN media.library_item catalog_item ON catalog_item.library_id=project_library.id AND catalog_item.asset_id=asset.id").
+		Where("asset.source_operation_id IS NULL AND asset.source_ai_request_id IS NULL AND asset.personal_actor_id IS NULL AND asset.personal_org_id IS NULL").
+		Where("NOT asset.is_delete AND asset.status='ready' AND asset.moderation_status='passed' AND NOT asset.contains_real_person AND asset.consent_record_id IS NULL").
+		Where("asset.sha256 ~ ?", "^[a-f0-9]{64}$").
+		Where("(asset.kind=? AND asset.byte_size BETWEEN ? AND ?) OR (asset.kind=? AND asset.byte_size BETWEEN ? AND ?) OR (asset.kind=? AND asset.byte_size BETWEEN ? AND ?)", domain.KindImage, 1, application.MaxUploadImageBytes, domain.KindVideo, 1, application.MaxUploadVideoBytes, domain.KindAudio, 1, application.MaxUploadAudioBytes).
+		Where("COALESCE(catalog_item.catalog_state,?)=? AND catalog_item.purged_at IS NULL", domain.LibraryItemStateActive, domain.LibraryItemStateActive).
+		Where("NOT EXISTS (?)", purges)
+	return tx.Table("(?) AS catalogue", gorm.Expr("(?) UNION ALL (?) UNION ALL (?) UNION ALL (?)", personalEntries, generatedOutputs, gatewayOutputs, projectEntries))
 }
 
 func filterSubjectCatalogue(query *gorm.DB, input application.SubjectCatalogueQuery) *gorm.DB {

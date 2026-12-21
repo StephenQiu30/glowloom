@@ -28,7 +28,7 @@ import (
 )
 
 func TestTeamAvatarBindingSurvivesUploaderDeparture(t *testing.T) {
-	tx, _, platform, now := governanceFixture(t)
+	tx, gov, platform, now := governanceFixture(t)
 	seedIdentityStorageRoute(t, tx)
 	_, owner := verifiedTestActor(t, tx, "team-avatar-owner@example.invalid", now)
 	_, reader := verifiedTestActor(t, tx, "team-avatar-reader@example.invalid", now)
@@ -70,7 +70,19 @@ func TestTeamAvatarBindingSurvivesUploaderDeparture(t *testing.T) {
 	if err = tx.Exec(`INSERT INTO workspace.team_member(team_id,user_id,role,status,source,joined_at) VALUES(?,?,'team_admin','active','invited',?)`, team.ID, reader.ID, now).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err = teams.Leave(t.Context(), owner, team.ID, 1); err != nil {
+	for _, actor := range []identity.Principal{owner, reader} {
+		if err := tx.Exec("UPDATE identity.user_session SET reauth_at=?,reauth_epoch=? WHERE id=?", now, actor.CredentialEpoch, actor.SessionID).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	proposal, err := gov.ProposeTransfer(t.Context(), owner, team.ID, reader.ID, 2, "Transfer before leaving")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := gov.AcceptProposal(t.Context(), reader, proposal.ID, 1); err != nil {
+		t.Fatal(err)
+	}
+	if err = teams.Leave(t.Context(), owner, team.ID, 2); err != nil {
 		t.Fatal(err)
 	}
 	signer := &avatarTestSigner{now: now}

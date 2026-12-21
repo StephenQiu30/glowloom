@@ -328,6 +328,45 @@ export async function searchAiCreditRecipients(
   });
 }
 
+/** 按请求或流水号核对原始扣费 GET /api/ai/admin/credits/settlements/${param0} */
+export async function getAdminCreditSettlement(
+  // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
+  params: API.getAdminCreditSettlementParams,
+  options?: RequestOptions,
+) {
+  const { id: param0, ...queryParams } = params;
+  return request<API.CreditSettlement>(
+    `/api/ai/admin/credits/settlements/${param0}`,
+    {
+      method: "GET",
+      params: { ...queryParams },
+      ...(options || {}),
+    },
+  );
+}
+
+/** 更正已核实的整笔积分扣费 POST /api/ai/admin/credits/settlements/${param0}/correction */
+export async function correctAdminCreditSettlement(
+  // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
+  params: API.correctAdminCreditSettlementParams,
+  body: API.CreditCorrectionRequest,
+  options?: RequestOptions,
+) {
+  const { id: param0, ...queryParams } = params;
+  return request<API.CreditSettlement>(
+    `/api/ai/admin/credits/settlements/${param0}/correction`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      params: { ...queryParams },
+      data: body,
+      ...(options || {}),
+    },
+  );
+}
+
 /** 启用已核验的模型版本 POST /api/ai/admin/model-releases */
 export async function publishAiModelRelease(
   body: API.ModelPublication,

@@ -86,13 +86,14 @@ func ValidVoiceKey(key string) bool {
 // VoiceJobResult is a formal ready personal asset for the existing Subject save.
 // No binding is invented: adopting it creates the formal immutable binding.
 type VoiceJobResult struct {
-	AssetID       uuid.UUID `json:"asset_id"`
-	AssetRevision int64     `json:"asset_revision"`
-	Kind          string    `json:"kind"`
-	MIMEType      string    `json:"mime_type"`
-	FileName      string    `json:"file_name"`
-	LibraryItemID uuid.UUID `json:"library_item_id"`
-	LibrarySource string    `json:"library_source"`
+	ProjectID     *uuid.UUID `json:"project_id,omitempty"`
+	AssetID       uuid.UUID  `json:"asset_id"`
+	AssetRevision int64      `json:"asset_revision"`
+	Kind          string     `json:"kind"`
+	MIMEType      string     `json:"mime_type"`
+	FileName      string     `json:"file_name"`
+	LibraryItemID uuid.UUID  `json:"library_item_id"`
+	LibrarySource string     `json:"library_source"`
 }
 
 // VoiceJob retains exact draft identity across polling and permanent-key replay.

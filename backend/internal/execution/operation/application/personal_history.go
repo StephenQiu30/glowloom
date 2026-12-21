@@ -15,9 +15,11 @@ import (
 	identityapp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 )
 
-// PersonalHistoryInput selects only the caller's proven generation requests in
+// PersonalHistoryInput selects owned and team-shared generation requests in
 // their current space. Creation dates form a half-open interval [from,before).
 type PersonalHistoryInput struct {
+	AuthorID        uuid.UUID
+	Source          string
 	Kind            string
 	Capability      string
 	Search          string
@@ -36,6 +38,9 @@ type PersonalHistoryInput struct {
 // Normalize sets canonical defaults before cursor binding and rejects malformed filters.
 func (i *PersonalHistoryInput) Normalize() error {
 	i.Search = strings.TrimSpace(i.Search)
+	if !slices.Contains([]string{"", "home", "canvas", "drama", "agent"}, i.Source) {
+		return ErrInvalidPublicQuery
+	}
 	for _, filter := range []struct {
 		values  *[]string
 		allowed []string
@@ -109,6 +114,10 @@ func (i *PersonalHistoryInput) Normalize() error {
 // PersonalHistoryItem contains bounded browsing facts; full frozen inputs remain
 // on TaskDetail and media previews retain their existing project authorization.
 type PersonalHistoryItem struct {
+	AuthorID      uuid.UUID `json:"author_id"`
+	AuthorName    string    `json:"author_name"`
+	SourceKind    string    `json:"source_kind"`
+	RequestedByMe bool      `json:"requested_by_me"`
 	TaskSummary
 	PromptPreview   string                  `json:"prompt_preview"`
 	HistoryRevision int64                   `json:"history_revision"`

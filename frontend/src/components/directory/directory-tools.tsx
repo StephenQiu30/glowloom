@@ -1,4 +1,5 @@
 "use client";
+import { teamRoleLabel } from "@/components/teams/team-labels";
 import dynamic from "next/dynamic";
 import { isPlatformAdmin } from "@/components/auth/platform-role";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
@@ -38,9 +39,7 @@ export function filterDescription(filter: API.DirectoryExportFilter) {
       `状态 ${({ active: "启用", disabled: "禁用", deleted: "已注销", suspended: "暂停", removed: "已移除" } as Record<string, string>)[filter.status] ?? filter.status}`,
     );
   if (filter.role)
-    parts.push(
-      `团队角色 ${filter.role === "team_admin" ? "团队管理员" : "普通成员"}`,
-    );
+    parts.push(`团队角色 ${teamRoleLabel(filter.role ?? "member")}`);
   if (filter.platform_role)
     parts.push(
       `平台角色 ${isPlatformAdmin(filter.platform_role) ? "平台管理员" : "创作者"}`,

@@ -12,6 +12,7 @@ import (
 
 	pgworkspace "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/adapter/postgres"
 	workspace "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application"
+	pggateway "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/postgres"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/credentialproof"
 	pgidentity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/postgres"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
@@ -62,7 +63,9 @@ func TestInvitedRegistrationFinalRecheck(t *testing.T) {
 		t.Fatal(err)
 	}
 	token := completionPayload(t, tx, i.EmailKey, "team_invitation")["token"]
-	store := pgidentity.NewInvitationEmailStore(tx, func(tx *gorm.DB) identity.TeamGovernance { return pgworkspace.NewTeamGovernance(tx) })
+	store := pgidentity.NewInvitationEmailStore(tx, func(tx *gorm.DB) identity.TeamGovernance {
+		return pgworkspace.NewTeamGovernance(tx, pggateway.NewTeamCreditBook(tx))
+	})
 	auth := identity.NewEmailAuth(store, completionProtector(t), identity.EmailPolicy{TermsVersion: "test", SourceHourlyLimit: 100, GlobalHourlyLimit: 1000}, func() time.Time { return now })
 	if _, err := auth.StartRegistration(t.Context(), i.EmailKey, ""); !errors.Is(err, identity.ErrRegistrationUnavailable) {
 		t.Fatalf("closed public registration: %v", err)
@@ -250,12 +253,17 @@ func TestInvitedRegistrationCreatesOrdinaryAccount(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	i, err := gov.CreatePlatformTeamInvitation(t.Context(), actor, uuid.New(), team.ID, "complete-invited@example.invalid", "team_admin", "Invite recovery administrator")
+	if _, err := gov.CreatePlatformTeamInvitation(t.Context(), actor, uuid.New(), team.ID, "complete-invited@example.invalid", "team_admin", "Invite recovery administrator"); !errors.Is(err, identity.ErrInvalidGovernance) {
+		t.Fatalf("platform elevated team role: %v", err)
+	}
+	i, err := gov.CreatePlatformTeamInvitation(t.Context(), actor, uuid.New(), team.ID, "complete-invited@example.invalid", "viewer", "Invite team reviewer")
 	if err != nil {
 		t.Fatal(err)
 	}
 	token := completionPayload(t, tx, i.EmailKey, "team_invitation")["token"]
-	store := pgidentity.NewInvitationEmailStore(tx, func(tx *gorm.DB) identity.TeamGovernance { return pgworkspace.NewTeamGovernance(tx) })
+	store := pgidentity.NewInvitationEmailStore(tx, func(tx *gorm.DB) identity.TeamGovernance {
+		return pgworkspace.NewTeamGovernance(tx, pggateway.NewTeamCreditBook(tx))
+	})
 	auth := identity.NewEmailAuth(store, completionProtector(t), identity.EmailPolicy{TermsVersion: "test", SourceHourlyLimit: 100, GlobalHourlyLimit: 1000}, func() time.Time { return now })
 	if _, err = auth.StartRegistration(t.Context(), "different@example.invalid", token); !errors.Is(err, identity.ErrProofInvalid) {
 		t.Fatalf("email binding bypass: %v", err)
@@ -290,7 +298,7 @@ func TestInvitedRegistrationCreatesOrdinaryAccount(t *testing.T) {
 	if err = gov.AcceptInvitation(t.Context(), a, token); err != nil {
 		t.Fatal(err)
 	}
-	tx.Raw(`SELECT count(*) FROM workspace.team_member WHERE team_id=? AND user_id=? AND role='team_admin'`, team.ID, id).Scan(&n)
+	tx.Raw(`SELECT count(*) FROM workspace.team_member WHERE team_id=? AND user_id=? AND role='viewer'`, team.ID, id).Scan(&n)
 	if n != 1 {
 		t.Fatal("explicit acceptance did not join team")
 	}
@@ -301,7 +309,9 @@ func TestInvitedRegistrationCreatesOrdinaryAccount(t *testing.T) {
 func TestPlatformResetAndAllowedActions(t *testing.T) {
 	tx, _, actor, now := governanceFixture(t)
 	auth, target := verifiedTestActor(t, tx, "reset-target@example.invalid", now)
-	service := identity.NewPlatformPasswordReset(pgidentity.NewGovernanceStore(tx, func(tx *gorm.DB) identity.TeamGovernance { return pgworkspace.NewTeamGovernance(tx) }), auth, func() time.Time { return now })
+	service := identity.NewPlatformPasswordReset(pgidentity.NewGovernanceStore(tx, func(tx *gorm.DB) identity.TeamGovernance {
+		return pgworkspace.NewTeamGovernance(tx, pggateway.NewTeamCreditBook(tx))
+	}), auth, func() time.Time { return now })
 	var revision int64
 	tx.Raw(`SELECT revision FROM identity."user" WHERE id=?`, target.ID).Scan(&revision)
 	if err := service.Send(t.Context(), actor, target.ID, revision, "Recover account by email"); err != nil {

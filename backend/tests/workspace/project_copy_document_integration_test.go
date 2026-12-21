@@ -11,9 +11,11 @@ import (
 	"testing"
 	"time"
 
-	pgmedia "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/postgres"
-
 	"github.com/google/uuid"
+
+	mediawire "github.com/StephenQiu30/glowloom-server/backend/internal/app/media"
+	scopewire "github.com/StephenQiu30/glowloom-server/backend/internal/app/scope"
+	pgmedia "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/postgres"
 
 	workspaceapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application"
 	mediaobjects "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/objectstorage"
@@ -92,8 +94,9 @@ func TestProjectCopyDocumentRealNonownerCompleteOriginalPublicationAndIndependen
 	if err != nil || finished.Status != "succeeded" {
 		t.Fatal("actual whole project copy publication", finished.Status, err)
 	}
-	reader := mediaapp.NewRoutedDocumentSources(workspaceMediaDocumentStore(db), mediaobjects.NewRoutedReadObjects(businessStorageRegistry(t)))
-	query := mediaapp.NewAssetQuery(store)
+	access := scopewire.PreviewAccess(db, mediawire.IdentityActor)
+	reader := mediaapp.NewRoutedDocumentSources(workspaceMediaDocumentStore(db), mediaobjects.NewRoutedReadObjects(businessStorageRegistry(t))).WithPreviewAccess(access)
+	query := mediaapp.NewAssetQuery(store).WithPreviewAccess(access)
 	page, err := query.List(ctx, mediaBoundaryActor(actor), finished.TargetProjectID, "document", "", 100)
 	if err != nil || len(page.Items) != 2 {
 		t.Fatal("fresh published document listing", err)
@@ -102,6 +105,7 @@ func TestProjectCopyDocumentRealNonownerCompleteOriginalPublicationAndIndependen
 	if err != nil || len(defaultPage.Items) != 0 {
 		t.Fatal("copied documents entered canvas list", err)
 	}
+	var copied mediaapp.DocumentSource
 	for _, item := range page.Items {
 		if _, shared := sourceAssets[item.ID]; shared {
 			t.Fatal("copied document shared source ID")
@@ -133,7 +137,8 @@ func TestProjectCopyDocumentRealNonownerCompleteOriginalPublicationAndIndependen
 		if err != nil {
 			t.Fatal(err)
 		}
-		file, err := reader.Open(ctx, mediaBoundaryActor(actor), finished.TargetProjectID, frozen[0])
+		copied = frozen[0]
+		file, err := reader.Open(ctx, mediaBoundaryActor(actor), finished.TargetProjectID, copied)
 		if err != nil {
 			t.Fatal("independent copied original lost", err)
 		}
@@ -149,5 +154,15 @@ func TestProjectCopyDocumentRealNonownerCompleteOriginalPublicationAndIndependen
 		if err != nil || len(rends) != 0 {
 			t.Fatal("copy invented document renditions", err)
 		}
+	}
+
+	lifecycleFixtureSQL(t, owner, `UPDATE identity.user_session SET revoked_at=now() WHERE id=?`, actor.SessionID)
+	file, err := reader.Open(ctx, mediaBoundaryActor(actor), finished.TargetProjectID, copied)
+	if file != nil {
+		_ = file.Close()
+		t.Fatal("revoked session reopened a copied original")
+	}
+	if !errors.Is(err, mediaapp.ErrSessionInvalid) {
+		t.Fatal("expected fresh session check before reading the copy", err)
 	}
 }

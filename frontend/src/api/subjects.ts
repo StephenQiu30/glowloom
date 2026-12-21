@@ -281,7 +281,7 @@ export async function uploadSubjectSource(
     }
   });
 
-  return request<API.PersonalUploadResult>("/api/subjects/sources/uploads", {
+  return request<API.SubjectUploadResult>("/api/subjects/sources/uploads", {
     method: "POST",
     data: formData,
     requestType: "form",

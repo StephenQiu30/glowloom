@@ -3,12 +3,13 @@ package app_test
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"os"
 	"testing"
 	"time"
 
+	realtimewire "github.com/StephenQiu30/glowloom-server/backend/internal/app/realtime"
 	operationdomain "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/domain"
+	realtime "github.com/StephenQiu30/glowloom-server/backend/internal/infra/realtime/application"
 
 	"github.com/google/uuid"
 	"go.opentelemetry.io/otel/trace/noop"
@@ -17,9 +18,18 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/config"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
-	outboxapp "github.com/StephenQiu30/glowloom-server/backend/internal/platform/outbox"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/redisconn"
 )
+
+// These scenarios project business events only. The relay also constructs
+// a lazy lifecycle client, which must never point at a developer's Canvas.
+func relayTestConfig(dsn, brokers, redisURL, healthAddr string) config.Config {
+	return config.Config{
+		DBDSN: dsn, KafkaBrokers: brokers, RedisURL: redisURL,
+		RelayHealthAddr: healthAddr, CanvasLifecycleOrigin: "grpc://127.0.0.1:1",
+		CanvasServiceToken: uuid.NewString(),
+	}
+}
 
 func TestRelayRolePublishesAndProjectsOnLocalServices(t *testing.T) {
 	dsn := os.Getenv("GLOWLOOM_TEST_RELAY_DB_DSN")
@@ -57,10 +67,7 @@ func TestRelayRolePublishesAndProjectsOnLocalServices(t *testing.T) {
 	relayDone := make(chan error, 1)
 	healthAddr := localHealthAddress(t)
 	go func() {
-		relayDone <- app.RunRelay(workerCtx, config.Config{
-			DBDSN: dsn, KafkaBrokers: brokers, RedisURL: redisURL,
-			RelayHealthAddr: healthAddr,
-		}, zap.NewNop())
+		relayDone <- app.RunRelay(workerCtx, relayTestConfig(dsn, brokers, redisURL, healthAddr), zap.NewNop())
 	}()
 	t.Cleanup(func() {
 		stopRelay()
@@ -146,10 +153,7 @@ func TestRelayRoleConsumesAuditOnLocalServices(t *testing.T) {
 	done := make(chan error, 1)
 	healthAddr := localHealthAddress(t)
 	go func() {
-		done <- app.RunRelay(runCtx, config.Config{
-			DBDSN: dsn, KafkaBrokers: brokers, RedisURL: redisURL,
-			RelayHealthAddr: healthAddr,
-		}, zap.NewNop())
+		done <- app.RunRelay(runCtx, relayTestConfig(dsn, brokers, redisURL, healthAddr), zap.NewNop())
 	}()
 	t.Cleanup(func() {
 		stop()
@@ -196,14 +200,14 @@ func TestRelayRoleConsumesAuditOnLocalServices(t *testing.T) {
 	}
 }
 
-func TestRelayRoleStopsOnInvalidOutboxEvent(t *testing.T) {
+func TestRelayRoleDeadLettersInvalidEventAndDeliversWalletRevision(t *testing.T) {
 	dsn := os.Getenv("GLOWLOOM_TEST_RELAY_DB_DSN")
 	brokers := os.Getenv("GLOWLOOM_TEST_RELAY_KAFKA_BROKERS")
 	redisURL := os.Getenv("GLOWLOOM_TEST_RELAY_REDIS_URL")
 	if dsn == "" || brokers == "" || redisURL == "" {
 		t.Skip("set disposable GLOWLOOM_TEST_RELAY_DB_DSN, GLOWLOOM_TEST_RELAY_KAFKA_BROKERS, and GLOWLOOM_TEST_RELAY_REDIS_URL")
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 35*time.Second)
 	defer cancel()
 	dbConn, err := db.Open(ctx, dsn, noop.NewTracerProvider())
 	if err != nil {
@@ -219,11 +223,81 @@ func TestRelayRoleStopsOnInvalidOutboxEvent(t *testing.T) {
 		t.Fatalf("insert invalid Outbox event: %v", err)
 	}
 	t.Cleanup(func() { _ = dbConn.DB.Exec("DELETE FROM infra.outbox WHERE id = ?::uuid", eventID).Error })
-	err = app.RunRelay(ctx, config.Config{
-		DBDSN: dsn, KafkaBrokers: brokers, RedisURL: redisURL,
-		RelayHealthAddr: "127.0.0.1:0",
-	}, zap.NewNop())
-	if !errors.Is(err, outboxapp.ErrInvalidEnvelope) {
-		t.Fatalf("RunRelay error = %v, want invalid Outbox envelope", err)
+	cache, err := redisconn.Open(redisURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := cache.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	scope := uuid.NewString()
+	sub := cache.Client.Subscribe(ctx, realtime.WalletChannel(scope))
+	defer func() {
+		if err := sub.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	if _, err := sub.Receive(ctx); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	runCtx, stop := context.WithCancel(ctx)
+	defer stop()
+	go func() {
+		done <- app.RunRelay(runCtx, relayTestConfig(dsn, brokers, redisURL, "127.0.0.1:0"), zap.NewNop())
+	}()
+	ticker := time.NewTicker(50 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		var dead bool
+		err := dbConn.DB.WithContext(ctx).Raw(`SELECT EXISTS (
+			SELECT 1 FROM infra.outbox_dead_letter WHERE event_id=? AND error_class='invalid_envelope'
+		)`, eventID).Scan(&dead).Error
+		if err != nil {
+			t.Fatal(err)
+		}
+		if dead {
+			break
+		}
+		select {
+		case err := <-done:
+			t.Fatalf("relay stopped before quarantine: %v", err)
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		case <-ticker.C:
+		}
+	}
+	// A malformed event must not interrupt allowance refreshes. Only the
+	// committed revision may be broadcast to subscribers of this scope.
+	id := uuid.NewString()
+	if err := dbConn.DB.WithContext(ctx).Exec(`INSERT INTO infra.outbox(id,topic,partition_key,payload)
+		VALUES (?::uuid,?,?,jsonb_build_object('event_id',?::uuid,'event_type',?::text,'scope_id',?::uuid,
+		'version',21,'occurred_at',clock_timestamp()))`, id, realtimewire.WalletChangedTopic, scope, id, realtimewire.WalletChangedTopic, scope).Error; err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = dbConn.DB.Exec("DELETE FROM infra.processed_event WHERE event_id=?::uuid", id).Error
+		_ = dbConn.DB.Exec("DELETE FROM infra.outbox WHERE id=?::uuid", id).Error
+	})
+	select {
+	case message := <-sub.Channel():
+		if message == nil || message.Payload != "21" || message.Channel != realtime.WalletChannel(scope) {
+			t.Fatalf("unexpected wallet notification: %+v", message)
+		}
+	case err := <-done:
+		t.Fatalf("relay stopped before wallet notification: %v", err)
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	stop()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
 	}
 }

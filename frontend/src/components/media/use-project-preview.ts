@@ -24,6 +24,7 @@ type PreviewResult = {
 };
 
 type PreviewOptions = ProjectPreviewSelection & {
+  previewOnly?: boolean;
   /** A view lifetime that already includes the request context. */
   signal?: AbortSignal;
   renderSource?: (url: string, signal: AbortSignal) => Promise<string>;
@@ -39,6 +40,7 @@ export function useProjectPreview(
     expected,
     thumbnailKind,
     allowDevelopmentURL,
+    previewOnly,
     renderSource,
     signal: viewSignal,
   }: PreviewOptions,
@@ -61,11 +63,17 @@ export function useProjectPreview(
 
   useLayoutEffect(() => {
     if (!available || sourceSignal.aborted) return;
-    const lease = retainProjectPreview(context, projectID, assetID, {
-      expected: kind === undefined ? undefined : { kind, revision },
-      thumbnailKind,
-      allowDevelopmentURL,
-    });
+    const lease = retainProjectPreview(
+      context,
+      projectID,
+      assetID,
+      {
+        expected: kind === undefined ? undefined : { kind, revision },
+        thumbnailKind,
+        allowDevelopmentURL,
+      },
+      previewOnly,
+    );
     const controller = new AbortController();
     const { signal, isCurrent } = context.withSignal(controller.signal);
     position.current = 0;
@@ -104,6 +112,7 @@ export function useProjectPreview(
     kind,
     thumbnailKind,
     allowDevelopmentURL,
+    previewOnly,
     renderSource,
     sourceSignal,
     viewSignal,
@@ -122,6 +131,7 @@ export function useProjectPreview(
     kind,
     thumbnailKind,
     allowDevelopmentURL,
+    previewOnly,
     renderSource,
     sourceSignal,
   ]);

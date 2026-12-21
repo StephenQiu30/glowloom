@@ -22,6 +22,11 @@ func ReadableProjectsForScope(tx *gorm.DB, orgID, scopeID uuid.UUID) *gorm.DB {
 		Where("org_id = ? AND status IN ?", orgID, readableProjectStates())
 }
 
+// HistoryProjectsForScope adds the originating surface only to the history projection.
+func HistoryProjectsForScope(tx *gorm.DB, orgID, scopeID uuid.UUID) *gorm.DB {
+	return ReadableProjectsForScope(tx, orgID, scopeID).Select("id", "org_id", "independent_media")
+}
+
 // LockReadableProjectForScope checks an already authorized history scope and
 // holds the readable project until the caller's transaction ends.
 func LockReadableProjectForScope(ctx context.Context, tx *gorm.DB, orgID, scopeID, projectID uuid.UUID) (bool, error) {

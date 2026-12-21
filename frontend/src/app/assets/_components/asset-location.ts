@@ -3,7 +3,13 @@ import {
   defaultAssetFilters,
   type AssetFilters,
 } from "@/components/assets/asset-collection";
-import { assetKinds, type AssetKind, type AssetSource } from "./asset-query";
+import { isProjectID } from "@/components/projects/project";
+import {
+  assetKinds,
+  historySources,
+  type AssetKind,
+  type AssetSource,
+} from "./asset-query";
 import type { LibraryFilter } from "@/components/media/library-toolbar";
 
 export type AssetLocation = {
@@ -54,6 +60,8 @@ const arrayParams = {
 } as const;
 const locationKeys = [
   "view",
+  "author_id",
+  "source",
   "kind",
   "collection",
   "q",
@@ -137,6 +145,12 @@ export function readAssetLocation(params: URLSearchParams): AssetLocation {
         : "updated",
     favorite: params.get("favorite") === "1",
   };
+  if (view === "history") {
+    const author = params.get("author_id");
+    const source = params.get("source");
+    if (isProjectID(author)) filters.authorID = author;
+    if (source && historySources.has(source)) filters.source = source;
+  }
   try {
     assetDateRange(filters.from, filters.through);
   } catch {
@@ -184,6 +198,10 @@ export function writeAssetLocation(
   )
     params.set("kind", value.kind);
   const { filters } = value;
+  if (value.view === "history" && filters.authorID)
+    params.set("author_id", filters.authorID);
+  if (value.view === "history" && filters.source)
+    params.set("source", filters.source);
   if (filters.search) params.set("q", filters.search);
   if (filters.from) params.set("from", filters.from);
   if (filters.through) params.set("through", filters.through);

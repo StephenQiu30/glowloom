@@ -16,8 +16,18 @@ type WalletView struct {
 	HeldCredits       string        `json:"held_credits"`
 	RedeemedToday     string        `json:"redeemed_today"`
 	HistoryAvailable  bool          `json:"history_available"`
+	Member            *WalletMember `json:"member,omitempty"`
 	Entries           []WalletEntry `json:"entries"`
 	NextCursor        *uuid.UUID    `json:"next_cursor,omitempty"`
+}
+
+// WalletMember is the current actor's cumulative use, independent of the calendar.
+type WalletMember struct {
+	Available string  `json:"available" binding:"required"`
+	Spent     string  `json:"spent" binding:"required"`
+	Held      string  `json:"held" binding:"required"`
+	Ceiling   *string `json:"ceiling,omitempty"`
+	Paused    bool    `json:"paused" binding:"required"`
 }
 
 // WalletBalance is the versioned, cacheable balance projection for a scope.

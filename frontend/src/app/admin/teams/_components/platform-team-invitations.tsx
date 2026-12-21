@@ -1,4 +1,5 @@
 "use client";
+import { teamRoleLabel } from "@/components/teams/team-labels";
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { PageSizeSelect } from "@/components/ui/page-size-select";
 import { ContentState } from "@/components/layout/content-state";
@@ -136,8 +137,7 @@ export function PlatformTeamInvitations({
         >
           <article>
             <p className="break-all">
-              {i.email} ·{" "}
-              {i.team_role === "team_admin" ? "团队管理员" : "普通成员"}
+              {i.email} · {teamRoleLabel(i.team_role ?? "member")}
             </p>
             <p>
               {(

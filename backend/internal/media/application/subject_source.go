@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"path"
 	"time"
 
 	"github.com/google/uuid"
@@ -122,11 +123,30 @@ func (q *SubjectSourceQuery) SignBound(ctx context.Context, expected SubjectSour
 // DownloadBound verifies all bytes before exposing a preview or export stream.
 // The caller owns the returned temporary file and must close it.
 func (q *SubjectSourceQuery) DownloadBound(ctx context.Context, expected SubjectSourceFact) (*Downloaded, LibraryAssetSummary, error) {
+	return q.downloadBound(ctx, expected, false)
+}
+
+// PreviewBound opens only a derived object of the immutable subject binding.
+func (q *SubjectSourceQuery) PreviewBound(ctx context.Context, expected SubjectSourceFact) (*Downloaded, LibraryAssetSummary, error) {
+	return q.downloadBound(ctx, expected, true)
+}
+
+func (q *SubjectSourceQuery) downloadBound(ctx context.Context, expected SubjectSourceFact, only bool) (*Downloaded, LibraryAssetSummary, error) {
 	file, err := q.Bound(ctx, expected)
 	if err != nil {
 		return nil, LibraryAssetSummary{}, err
 	}
 	a := file.Asset
+	if only {
+		r, err := selectPreview(a, file.Renditions)
+		if err != nil || r.ByteSize == nil || *r.ByteSize < 1 || *r.ByteSize > libraryOriginalLimit(a.Kind) ||
+			r.ObjectLocation == nil || r.ObjectLocation.SHA256 == nil || !copySHA(r.ObjectLocation.SHA256) {
+			return nil, LibraryAssetSummary{}, ErrPreviewUnavailable
+		}
+		a.ObjectLocation, a.ObjectKey = r.ObjectLocation, r.ObjectKey
+		a.MimeType, a.ByteSize, a.SHA256 = previewMIME(r.Kind), *r.ByteSize, r.ObjectLocation.SHA256
+		a.FileName = "preview" + path.Ext(r.ObjectKey)
+	}
 	reader, err := readMediaObject(ctx, a.ObjectLocation, a.ObjectKey, q.objects)
 	if err != nil || reader == nil {
 		return nil, LibraryAssetSummary{}, errors.Join(ErrUnavailable, err)
@@ -143,7 +163,7 @@ func (q *SubjectSourceQuery) DownloadBound(ctx context.Context, expected Subject
 			_ = out.Close()
 		}
 	}()
-	size, digest, err := copyObjectBytes(ctx, reader, tmp, &expected.ByteSize, &expected.SHA256)
+	size, digest, err := copyObjectBytes(ctx, reader, tmp, &a.ByteSize, a.SHA256)
 	if err != nil {
 		return nil, LibraryAssetSummary{}, err
 	}

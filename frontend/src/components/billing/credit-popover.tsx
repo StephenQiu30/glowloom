@@ -21,6 +21,8 @@ import { useCreditWallet } from "./use-credit-wallet";
 import {
   formatCredits,
   payerLabel,
+  spendableCredits,
+  memberLimit,
   walletMetrics,
   walletStatus,
 } from "./wallet-presentation";
@@ -54,24 +56,46 @@ export function CreditWalletSummary({
   return (
     <div className="grid gap-3">
       <div className="flex flex-wrap items-baseline justify-between gap-1">
-        <p className="font-medium">{walletMetrics.available.label}</p>
+        <p className="font-medium">
+          {wallet.member ? "我可用的积分" : walletMetrics.available.label}
+        </p>
         <p className="text-xs text-muted-foreground">
           {payerLabel(wallet.payer)}
         </p>
       </div>
       <p className="text-2xl font-semibold wrap-anywhere tabular-nums">
-        {formatCredits(wallet.general_credits)}
+        {formatCredits(spendableCredits(wallet))}
       </p>
       <Separator />
       <dl className="grid gap-1.5">
-        {secondary.map(({ key, label }) => (
-          <div key={key} className="flex justify-between gap-3">
-            <dt className="text-muted-foreground">{label}</dt>
-            <dd className="min-w-0 text-right wrap-anywhere tabular-nums">
-              {formatCredits(wallet[key])}
-            </dd>
-          </div>
-        ))}
+        {wallet.member ? (
+          <>
+            <div className="flex justify-between gap-3">
+              <dt>累计已用</dt>
+              <dd>{formatCredits(wallet.member.spent)}</dd>
+            </div>
+            <div className="flex justify-between gap-3">
+              <dt>我的预占</dt>
+              <dd>{formatCredits(wallet.member.held)}</dd>
+            </div>
+            <div className="flex justify-between gap-3">
+              <dt>累计上限</dt>
+              <dd>{memberLimit(wallet.member)}</dd>
+            </div>
+            {wallet.member.paused && (
+              <div className="text-muted-foreground">已暂停消费</div>
+            )}
+          </>
+        ) : (
+          secondary.map(({ key, label }) => (
+            <div key={key} className="flex justify-between gap-3">
+              <dt className="text-muted-foreground">{label}</dt>
+              <dd className="min-w-0 text-right wrap-anywhere tabular-nums">
+                {formatCredits(wallet[key])}
+              </dd>
+            </div>
+          ))
+        )}
       </dl>
     </div>
   );
@@ -92,7 +116,7 @@ export function CreditPopover({
     error,
     mutate,
   } = useCreditWallet(undefined, true, undefined, canvasScopeID);
-  const available = wallet?.enabled ? wallet.general_credits : undefined;
+  const available = wallet?.enabled ? spendableCredits(wallet) : undefined;
   const billingLink = (previewOnly = false) => (
     <div className="flex flex-col gap-3">
       <Separator />

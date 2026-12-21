@@ -32,7 +32,10 @@ import { Button } from "@/components/ui/button";
 import { billingSections } from "@/components/billing/billing-sections";
 import { CreditWalletSummary } from "@/components/billing/credit-popover";
 import { useCreditWallet } from "@/components/billing/use-credit-wallet";
-import { formatCredits } from "@/components/billing/wallet-presentation";
+import {
+  formatCredits,
+  spendableCredits,
+} from "@/components/billing/wallet-presentation";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -61,7 +64,7 @@ function BillingMenuBalance({ scopeID }: { scopeID?: string }) {
   if (!data?.enabled || data.general_credits == null) return null;
   return (
     <span className="ml-auto text-xs text-muted-foreground tabular-nums md:hidden">
-      {formatCredits(data.general_credits)} 积分
+      {formatCredits(spendableCredits(data))} 积分
     </span>
   );
 }
@@ -139,7 +142,7 @@ export function AccountMenu({
   const [section, setSection] = useState<MenuSection | null>(null);
   const wallet = useCreditWallet(undefined, withWallet, undefined, scopeID);
   const balance = wallet.data?.enabled
-    ? wallet.data.general_credits
+    ? spendableCredits(wallet.data)
     : undefined;
   const menu = useHoverDropdown(
     withWallet && !inlineSections && !disabled,

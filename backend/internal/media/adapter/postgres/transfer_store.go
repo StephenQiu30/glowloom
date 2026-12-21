@@ -379,6 +379,11 @@ func (s *TransferStore) transferActors(tx *gorm.DB, actor application.Actor, sou
 	if err != nil {
 		return actor, actor, err
 	}
+	// An explicit copy from one's personal library can seed a team project.
+	// A team-owned asset cannot leave its original creation scope.
+	if sa.ScopeID != ta.ScopeID && source.Kind != domain.LibraryPersonal {
+		return actor, actor, application.ErrNotFound
+	}
 	return sa, ta, nil
 }
 

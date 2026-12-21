@@ -17,8 +17,17 @@ export type AssetKind = (typeof assetKinds)[number]["id"];
 export type AssetSource =
   "history" | "canvas" | "short_drama" | "motion" | "marketing" | "subjects";
 
+export const historySources = new Map([
+  ["home", "首页"],
+  ["canvas", "画布"],
+  ["drama", "短剧工作室"],
+  ["agent", "Agent"],
+]);
+
 export function historyFilterParams(value: AssetFilters) {
   return {
+    author_id: value.authorID || undefined,
+    source: value.source || undefined,
     search: value.search || undefined,
     from_day: value.from || undefined,
     through_day: value.through || undefined,

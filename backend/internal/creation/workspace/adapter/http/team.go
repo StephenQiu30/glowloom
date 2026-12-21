@@ -71,6 +71,8 @@ func (h *TeamHandler) Register(group *gin.RouterGroup) {
 	group.POST("/teams", h.create)
 	group.GET("/teams/:id", h.read)
 	group.PATCH("/teams/:id", h.rename)
+	group.GET("/teams/:id/credits", h.credits)
+	group.PATCH("/teams/:id/members/:uid/credits", h.changeCredits)
 	group.GET("/teams/:id/members", h.members)
 	group.GET("/teams/:id/members/:uid", h.member)
 	group.PATCH("/teams/:id/members/:uid/role", h.role)
@@ -97,12 +99,13 @@ type TeamView struct {
 
 // SpaceView contains only user-facing scope identity and access metadata.
 type SpaceView struct {
-	ID       uuid.UUID  `json:"id" binding:"required"`
-	Kind     string     `json:"kind" binding:"required"`
-	TeamID   *uuid.UUID `json:"team_id" binding:"required"`
-	Name     string     `json:"name" binding:"required"`
-	Role     string     `json:"role" binding:"required"`
-	Writable bool       `json:"writable" binding:"required"`
+	ID             uuid.UUID  `json:"id" binding:"required"`
+	Kind           string     `json:"kind" binding:"required"`
+	TeamID         *uuid.UUID `json:"team_id" binding:"required"`
+	Name           string     `json:"name" binding:"required"`
+	Role           string     `json:"role" binding:"required"`
+	Writable       bool       `json:"writable" binding:"required"`
+	ReadOnlyReason string     `json:"read_only_reason,omitempty" enums:"viewer,archived,governance_blocked"`
 }
 
 // TeamMemberView omits governance fields for ordinary member directories.
@@ -128,11 +131,20 @@ type TeamMutation struct {
 
 func teamView(team application.Team) TeamView {
 	caps := []string{"team:read", "members:read"}
-	if team.Status == "active" && !team.GovernanceBlocked {
+	if team.ManagesTeam() {
+		caps = append(caps, "governance:read")
+	}
+	if team.Writable() {
 		caps = append(caps, "content:write")
-		if team.ActorRole == "team_admin" {
+		if team.ManagesTeam() {
 			caps = append(caps, "team:manage", "members:manage")
 		}
+		if team.ActorRole == application.TeamOwner {
+			caps = append(caps, "admins:manage", "team:transfer", "team:archive")
+		}
+	}
+	if team.ActorRole == application.TeamOwner && team.Status == "archived" && !team.GovernanceBlocked {
+		caps = append(caps, "team:restore")
 	}
 	return TeamView{AvatarID: team.AvatarID, ID: team.ID, Name: team.Name, Status: team.Status, GovernanceBlocked: team.GovernanceBlocked, Revision: strconv.FormatInt(team.Revision, 10), MembershipRevision: strconv.FormatInt(team.MemberRevision, 10), Role: team.ActorRole, MemberCount: team.MemberCount, InvitationEnabled: team.InvitationEnabled, Capabilities: caps}
 }
@@ -189,7 +201,7 @@ func (h *TeamHandler) spaces(c *gin.Context) {
 	}
 	items := make([]SpaceView, 0, len(values.Items))
 	for _, v := range values.Items {
-		items = append(items, SpaceView{v.ID, v.Kind, v.TeamID, v.Name, v.Role, v.Writable})
+		items = append(items, SpaceView{v.ID, v.Kind, v.TeamID, v.Name, v.Role, v.Writable, v.ReadOnlyReason})
 	}
 	c.JSON(200, SpacePageView{Items: items, TeamCreationEnabled: values.TeamCreationEnabled})
 }

@@ -17,12 +17,14 @@ export function useToolLauncher() {
   const session = useOptionalSession();
   const login = useLoginDialog();
   const { selected, pending } = useSpace();
+  const readOnly = !!session && selected?.writable === false;
   const [opened, setOpened] = useState<Tool | null>(null);
   const [locked, setLocked] = useState(false);
   const opener = useRef<HTMLButtonElement>(null);
   const focusOpener = () => opener.current?.focus();
 
   function launch(tool: Tool, trigger: HTMLButtonElement) {
+    if (readOnly) return;
     if ("template" in tool) {
       if (!session) {
         login();
@@ -37,7 +39,7 @@ export function useToolLauncher() {
     setOpened(tool);
   }
 
-  const dialog = (
+  const dialog = !readOnly && (
     <>
       {opened && "media" in opened && (
         <ToolImportDialog
@@ -57,5 +59,5 @@ export function useToolLauncher() {
       )}
     </>
   );
-  return { launch, locked, dialog };
+  return { launch, locked: locked || readOnly, dialog };
 }

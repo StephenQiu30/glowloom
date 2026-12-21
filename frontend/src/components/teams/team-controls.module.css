@@ -9,3 +9,19 @@
     min-height: var(--ui-control-size-touch);
   }
 }
+
+@media (width < 480px) {
+  .memberDirectory :global(.product-page-bar)[data-inline] {
+    column-gap: var(--product-toolbar-gap);
+  }
+
+  .memberDirectory
+    :global(.product-page-bar)[data-inline]
+    > :global(.product-page-filters):not(:empty) {
+    flex-shrink: 1;
+  }
+
+  .memberDirectory :is(th, td) {
+    padding-inline: 0.1875rem;
+  }
+}

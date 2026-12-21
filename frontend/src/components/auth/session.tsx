@@ -1,5 +1,6 @@
 "use client";
 import { isPlatformAdmin } from "./platform-role";
+import { clearSpacePreference } from "@/components/spaces/space-preference";
 import { branchJournal } from "@/components/generation/draft-save";
 import {
   createContext,
@@ -62,6 +63,7 @@ let privateCleanup = Promise.resolve();
 function queuePrivateCleanup(
   options?: Parameters<typeof branchJournal.clear>[0],
 ) {
+  if (!options?.retainWriter) clearSpacePreference();
   projectPresentationStore.clear();
   const intentCleanup = projectIntentStore
     .invalidate(

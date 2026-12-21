@@ -14,6 +14,7 @@ import {
 } from "react";
 import { AtSign, ChevronDown, SlidersHorizontal, Box } from "lucide-react";
 import { useOptionalSession } from "@/components/auth/session";
+import { ReadOnlyTeamState } from "@/components/spaces/read-only-team-state";
 import { useLoginDialog } from "@/components/layout/basic-layout";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import { UnavailableDialog } from "@/components/availability/unavailable";
@@ -101,6 +102,8 @@ export function HomeCreation({
 }) {
   const session = useOptionalSession();
   const { selected: space } = useSpace();
+  if (session && space?.kind === "team" && !space.writable)
+    return <ReadOnlyTeamState space={space} />;
   return (
     <ScopedHomeCreation
       initialType={initialType}

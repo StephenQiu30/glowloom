@@ -19,7 +19,9 @@ import { resetTestMocks, mockFn } from "../../../../test-mocks";
 const state = (() => ({
   actor: "11111111-1111-4111-8111-111111111111" as string | null,
   scope: "22222222-2222-4222-8222-222222222222",
+  writable: true,
   history: mockFn(),
+  library: mockFn(),
   project: mockFn(),
   documentDownload: mockFn(),
   historyCommand: mockFn(),
@@ -81,6 +83,7 @@ jest.doMock("@/components/projects/project-presentation-store", () => ({
 jest.doMock("@/api/media", () => ({
   downloadDocumentAsset: state.documentDownload,
   downloadMediaOriginal: mockFn(),
+  listMediaLibrary: state.library,
 }));
 
 jest.doMock("@/components/layout/page-layout", () => ({
@@ -117,7 +120,7 @@ jest.doMock("@/components/auth/session", () => ({
 
 jest.doMock("@/components/spaces/space-context", () => ({
   useSpace: () => ({
-    selected: { id: state.scope, writable: true },
+    selected: { id: state.scope, writable: state.writable },
     pending: false,
   }),
 }));
@@ -200,11 +203,23 @@ beforeEach(() => {
   resetTestMocks();
   window.history.replaceState({}, "", "/assets");
   state.pickProject = null;
+  state.writable = true;
   state.scope = "22222222-2222-4222-8222-222222222222";
   state.actor = "11111111-1111-4111-8111-111111111111";
   state.history.mockResolvedValue({ items: [], next_cursor: null });
   state.canvases.mockResolvedValue({ items: [], next_cursor: null });
   state.templates.mockResolvedValue({ items: [] });
+  state.library.mockResolvedValue({
+    current_actor_id: state.actor,
+    current_org_id: state.scope,
+    library_id: "33333333-3333-4333-8333-333333333333",
+    scope: { kind: "personal" },
+    items: [],
+    folders: [],
+    revision: 1,
+    total: 0,
+    next_cursor: null,
+  });
 });
 let restoreHistoryObserver: (() => void) | undefined;
 afterEach(() => {
@@ -280,6 +295,16 @@ it("keyboard focus can switch asset-source tabs without losing the current sourc
   const historyTab = screen.getByRole("tab", { name: "生成历史" });
   act(() => historyTab.focus());
   fireEvent.keyDown(historyTab, { key: "ArrowRight" });
+  const reference = screen.getByRole("tab", { name: "参考素材" });
+  await waitFor(() =>
+    expect(state.library).toHaveBeenCalledWith(
+      expect.objectContaining({ scope: "personal" }),
+      expect.anything(),
+    ),
+  );
+  expect(reference.getAttribute("aria-selected")).toBe("true");
+  expect(new URLSearchParams(location.search).get("view")).toBe("reference");
+  fireEvent.keyDown(reference, { key: "ArrowRight" });
   await waitFor(() =>
     expect(state.canvases).toHaveBeenCalledWith(
       expect.objectContaining({ kind: "canvas" }),
@@ -376,6 +401,7 @@ it("默认读取本人图片生成历史，原上传素材不冒充历史", asyn
   );
   expect(screen.getAllByRole("tab").map((n) => n.textContent)).toEqual([
     "生成历史",
+    "参考素材",
     "画布",
     "短剧工作室",
     "动效工作室",
@@ -966,6 +992,22 @@ it("删除结果未知只提示Toast并保留同一请求重试", async () => {
     state.historyCommand.mock.calls[0][1].headers["Idempotency-Key"],
   );
 });
+it.each([
+  ["history", "暂无生成历史"],
+  ["canvas", "暂无画布"],
+  ["short_drama", "暂无短剧"],
+] as const)("只读空间的空列表只展示可用操作 · %s", async (view, title) => {
+  state.writable = false;
+  render(<AssetWorkspace initialView={view} />);
+  await screen.findByText(title);
+  expect(screen.queryByRole("link", { name: "开始创作" })).toBeNull();
+  expect(
+    screen.queryByRole("button", { name: /新建项目|新建短剧画布|批量操作/ }),
+  ).toBeNull();
+  expect(screen.queryByLabelText("下载结果")).toBeNull();
+  expect(state.templates).not.toHaveBeenCalled();
+});
+
 it("高级筛选按组发CSV，切换媒体清理不兼容条件", async () => {
   render(<AssetWorkspace />);
   await screen.findByText("暂无生成历史");

@@ -67,7 +67,8 @@ func (s *Store) List(ctx context.Context, a identityapp.Principal, p uuid.UUID) 
 			return err
 		}
 		var rows []documentRow
-		if err := tx.Raw(`SELECT id,project_id,name,kind,asset_collection,scope,revision,viewport,operation_version,schema_version FROM canvas.document WHERE project_id=? AND NOT is_delete ORDER BY update_time DESC,id`, p).Scan(&rows).Error; err != nil {
+		if err := tx.Raw(`SELECT id,project_id,name,kind,asset_collection,scope,revision,viewport,operation_version,schema_version FROM canvas.document d WHERE project_id=? AND NOT is_delete
+ AND (d.id<>? OR `+hasCanvasContent+`) ORDER BY update_time DESC,id`, p, application.MediaContainerRootID(p)).Scan(&rows).Error; err != nil {
 			return err
 		}
 		for _, row := range rows {
@@ -88,6 +89,11 @@ func (s *Store) List(ctx context.Context, a identityapp.Principal, p uuid.UUID) 
 	})
 	return items, err
 }
+
+// Hide only untouched registration placeholders. Keep older roots that users
+// edited, as well as imported graphs whose initial revision already has nodes.
+const hasCanvasContent = `d.revision>1 OR EXISTS (
+ SELECT 1 FROM canvas.node n WHERE n.document_id=d.id AND NOT n.is_delete)`
 
 // Get reads one complete live graph under a document lock.
 func (s *Store) Get(ctx context.Context, a identityapp.Principal, id uuid.UUID) (domain.Document, error) {

@@ -1,5 +1,6 @@
 "use client";
 
+import { useCanvasPreviewOnly } from "../lib/canvas-media-context.ts";
 import { Toolbar } from "@/components/ui/toolbar";
 import {
   canvasHeaderInset,
@@ -53,6 +54,7 @@ export function CanvasTextActions({
   onContentChange: (value: string, document: RichTextDocument) => void;
   acceptContent: (value: string, document: RichTextDocument) => boolean;
 }) {
+  const previewOnly = useCanvasPreviewOnly();
   const [expanded, setExpanded] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const expandRef = useRef<HTMLButtonElement>(null);
@@ -179,21 +181,23 @@ export function CanvasTextActions({
         >
           <Maximize2 />
         </Button>
-        <Button
-          variant="ghost"
-          size="icon"
-          data-size="toolbar-icon"
-          aria-label="下载文本"
-          onClick={() => {
-            void import("../runtime/components/editor/lib/rich-text-download.ts")
-              .then(({ downloadRichTextMarkdown }) =>
-                downloadRichTextMarkdown(document, node.title, references),
-              )
-              .catch(() => toast.error("文本下载失败，请重试"));
-          }}
-        >
-          <Download />
-        </Button>
+        {!previewOnly && (
+          <Button
+            variant="ghost"
+            size="icon"
+            data-size="toolbar-icon"
+            aria-label="下载文本"
+            onClick={() => {
+              void import("../runtime/components/editor/lib/rich-text-download.ts")
+                .then(({ downloadRichTextMarkdown }) =>
+                  downloadRichTextMarkdown(document, node.title, references),
+                )
+                .catch(() => toast.error("文本下载失败，请重试"));
+            }}
+          >
+            <Download />
+          </Button>
+        )}
       </Toolbar>
       {expanded && (
         <div className="hidden">

@@ -104,6 +104,8 @@ type Command = {
 };
 
 export function PersonalHistoryList({
+  team,
+  writable,
   kind,
   filters,
   onClear,
@@ -111,6 +113,8 @@ export function PersonalHistoryList({
   onBatchMode,
 }: {
   kind: AssetKind;
+  team: boolean;
+  writable: boolean;
   filters: AssetFilters;
   onClear: () => void;
   onLock: (locked: boolean) => void;
@@ -225,7 +229,7 @@ export function PersonalHistoryList({
   }, [kind, filters, cursor, retry]);
   const groups = (page?.dayGroups ?? []).map((day) => ({
     ...day,
-    cards: historyCardTargets(day.items, kind),
+    cards: historyCardTargets(day.items, kind, writable, team),
   }));
   const cards = groups.flatMap((day) => day.cards);
   const selected = cards.filter((card) => chosen.includes(card.key));
@@ -492,7 +496,10 @@ export function PersonalHistoryList({
         data-size="toolbar"
         variant="ghost"
         disabled={
-          locked || !selected.length || selected.length > smallActionLimit
+          locked ||
+          !selected.length ||
+          selected.some((card) => !card.canManage) ||
+          selected.length > smallActionLimit
         }
         onClick={() => {
           setNotice("");
@@ -611,13 +618,15 @@ export function PersonalHistoryList({
   );
   return (
     <div className="grid min-w-0 gap-5">
-      <PageToolbar portal={!batch} slot="actions">
-        {batch ? (
-          toolbar
-        ) : (
-          <Toolbar aria-label="生成历史操作">{batchAction}</Toolbar>
-        )}
-      </PageToolbar>
+      {writable && (
+        <PageToolbar portal={!batch} slot="actions">
+          {batch ? (
+            toolbar
+          ) : (
+            <Toolbar aria-label="生成历史操作">{batchAction}</Toolbar>
+          )}
+        </PageToolbar>
+      )}
       {intent && !deleting && (
         <Button
           disabled={writing}
@@ -694,11 +703,11 @@ export function PersonalHistoryList({
               <Button variant="ghost" onClick={onClear}>
                 清除全部条件
               </Button>
-            ) : (
+            ) : writable ? (
               <Button asChild className="rounded-full px-5">
                 <Link href="/">开始创作</Link>
               </Button>
-            )
+            ) : null
           }
         />
       )}
@@ -719,6 +728,7 @@ export function PersonalHistoryList({
               <HistoryResultCard
                 key={card.key}
                 card={card}
+                team={team}
                 kind={kind}
                 batch={batch}
                 checked={chosen.includes(card.key)}
@@ -758,23 +768,25 @@ export function PersonalHistoryList({
             : undefined
         }
       />
-      <section
-        aria-label="下载结果"
-        aria-live="polite"
-        className={downloadResults.length ? "grid gap-1 text-sm" : "sr-only"}
-      >
-        {downloadResults.map((item) => (
-          <p key={`${item.key}:${item.outputID}`} className="break-words">
-            {item.title} · {item.outputID.slice(0, 8)} ·{" "}
-            {item.format === "original"
-              ? "原件"
-              : item.format === "pdf"
-                ? "PDF"
-                : "Markdown"}
-            ：{item.ok ? "已开始下载" : item.message || "下载失败，请重试。"}
-          </p>
-        ))}
-      </section>
+      {writable && (
+        <section
+          aria-label="下载结果"
+          aria-live="polite"
+          className={downloadResults.length ? "grid gap-1 text-sm" : "sr-only"}
+        >
+          {downloadResults.map((item) => (
+            <p key={`${item.key}:${item.outputID}`} className="break-words">
+              {item.title} · {item.outputID.slice(0, 8)} ·{" "}
+              {item.format === "original"
+                ? "原件"
+                : item.format === "pdf"
+                  ? "PDF"
+                  : "Markdown"}
+              ：{item.ok ? "已开始下载" : item.message || "下载失败，请重试。"}
+            </p>
+          ))}
+        </section>
+      )}
       <Dialog
         open={!!detail}
         onOpenChange={(open) => {
@@ -844,115 +856,136 @@ export function PersonalHistoryList({
               presentation="asset"
               onAvailabilityChange={setDetailAvailable}
               onReuse={
-                detailAvailable && !locked
+                detail.canManage && detailAvailable && !locked
                   ? (task) => void startReuse(detail, task)
                   : undefined
               }
+              readOnly={!detail.canManage}
               assetActions={
-                <div className="flex flex-col gap-3">
-                  <div
-                    className="flex min-w-0 items-center gap-1"
-                    role="group"
-                    aria-label="结果管理"
-                  >
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      disabled={
-                        locked || !detailAvailable || !detail.canDownload
-                      }
-                      onClick={() => void download([detail])}
+                !detail.canManage ? (
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-sm text-muted-foreground">
+                      {detail.task.author_name}
+                    </span>
+                    {detail.canDownload && (
+                      <Button
+                        variant="secondary"
+                        disabled={locked || !detailAvailable}
+                        onClick={() => void download([detail])}
+                      >
+                        下载
+                      </Button>
+                    )}
+                  </div>
+                ) : (
+                  <div className="flex flex-col gap-3">
+                    <div
+                      className="flex min-w-0 items-center gap-1"
+                      role="group"
+                      aria-label="结果管理"
                     >
-                      <Download data-icon="inline-start" />
-                      {hasOriginalDocument(detail) ? "下载原件" : "下载"}
-                    </Button>
-                    {kind === "document" && hasDocumentBody(detail) && (
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        disabled={
+                          locked || !detailAvailable || !detail.canDownload
+                        }
+                        onClick={() => void download([detail])}
+                      >
+                        <Download data-icon="inline-start" />
+                        {hasOriginalDocument(detail) ? "下载原件" : "下载"}
+                      </Button>
+                      {kind === "document" && hasDocumentBody(detail) && (
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              disabled={locked || !detailAvailable}
+                            >
+                              {downloadFormat === "pdf" ? "PDF" : "Markdown"}
+                            </Button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent>
+                            <DropdownMenuGroup>
+                              {(["pdf", "md"] as const).map((format) => (
+                                <DropdownMenuItem
+                                  key={format}
+                                  onSelect={() => setDownloadFormat(format)}
+                                >
+                                  {format === "pdf" ? "PDF" : "Markdown"}
+                                </DropdownMenuItem>
+                              ))}
+                            </DropdownMenuGroup>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      )}
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="ms-auto"
+                        aria-label={detail.favorite ? "取消收藏" : "收藏"}
+                        aria-pressed={detail.favorite}
+                        disabled={
+                          locked || !detailAvailable || !detail.canFavorite
+                        }
+                        onClick={() =>
+                          void command("favorite", [detail], !detail.favorite)
+                        }
+                      >
+                        <Star
+                          className={
+                            detail.favorite ? "fill-current" : undefined
+                          }
+                        />
+                      </Button>
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild>
                           <Button
                             type="button"
                             variant="ghost"
+                            size="icon"
+                            aria-label="更多操作"
                             disabled={locked || !detailAvailable}
                           >
-                            {downloadFormat === "pdf" ? "PDF" : "Markdown"}
+                            <MoreHorizontal />
                           </Button>
                         </DropdownMenuTrigger>
-                        <DropdownMenuContent>
+                        <DropdownMenuContent align="end">
                           <DropdownMenuGroup>
-                            {(["pdf", "md"] as const).map((format) => (
+                            {(kind === "image" ||
+                              (kind === "video" &&
+                                !isVideoDubbing(detail))) && (
                               <DropdownMenuItem
-                                key={format}
-                                onSelect={() => setDownloadFormat(format)}
+                                disabled={!detail.canPublish}
+                                onSelect={() => {
+                                  setPublishing([detail]);
+                                  setDetail(null);
+                                }}
                               >
-                                {format === "pdf" ? "PDF" : "Markdown"}
+                                <Send />
+                                发布
                               </DropdownMenuItem>
-                            ))}
-                          </DropdownMenuGroup>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                    )}
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      className="ms-auto"
-                      aria-label={detail.favorite ? "取消收藏" : "收藏"}
-                      aria-pressed={detail.favorite}
-                      disabled={
-                        locked || !detailAvailable || !detail.canFavorite
-                      }
-                      onClick={() =>
-                        void command("favorite", [detail], !detail.favorite)
-                      }
-                    >
-                      <Star
-                        className={detail.favorite ? "fill-current" : undefined}
-                      />
-                    </Button>
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          aria-label="更多操作"
-                          disabled={locked || !detailAvailable}
-                        >
-                          <MoreHorizontal />
-                        </Button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end">
-                        <DropdownMenuGroup>
-                          {(kind === "image" ||
-                            (kind === "video" && !isVideoDubbing(detail))) && (
+                            )}
                             <DropdownMenuItem
-                              disabled={!detail.canPublish}
+                              variant="destructive"
                               onSelect={() => {
-                                setPublishing([detail]);
+                                setNotice("");
+                                setDeleting([detail]);
                                 setDetail(null);
                               }}
                             >
-                              <Send />
-                              发布
+                              <Trash2 />
+                              删除
                             </DropdownMenuItem>
-                          )}
-                          <DropdownMenuItem
-                            variant="destructive"
-                            onSelect={() => {
-                              setNotice("");
-                              setDeleting([detail]);
-                              setDetail(null);
-                            }}
-                          >
-                            <Trash2 />
-                            删除
-                          </DropdownMenuItem>
-                        </DropdownMenuGroup>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
+                          </DropdownMenuGroup>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    </div>
+                    <Separator />
                   </div>
-                  <Separator />
-                </div>
+                )
               }
             />
           )}

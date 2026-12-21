@@ -63,7 +63,7 @@ func normalizeMemberFilter(f MemberFilter) (MemberFilter, error) {
 	if f.Limit == 0 {
 		f.Limit = 20
 	}
-	if f.Limit < 1 || f.Limit > 100 || !utf8.ValidString(f.Search) || utf8.RuneCountInString(f.Search) > 100 || len(f.Cursor) > 4096 || (f.Role != "" && f.Role != "member" && f.Role != "team_admin") || (f.Status != "" && f.Status != "active" && f.Status != "suspended" && f.Status != "removed") || f.From != nil && f.To != nil && !f.From.Before(*f.To) {
+	if f.Limit < 1 || f.Limit > 100 || !utf8.ValidString(f.Search) || utf8.RuneCountInString(f.Search) > 100 || len(f.Cursor) > 4096 || (f.Role != "" && !validRole(f.Role)) || (f.Status != "" && f.Status != "active" && f.Status != "suspended" && f.Status != "removed") || f.From != nil && f.To != nil && !f.From.Before(*f.To) {
 		return f, ErrInvalidMemberFilter
 	}
 	return f, nil
@@ -93,7 +93,7 @@ func (s *TeamDirectory) List(ctx context.Context, actor identity.Principal, id u
 		if err != nil {
 			return err
 		}
-		admin := team.ActorRole == "team_admin"
+		admin := team.ManagesTeam()
 		if !admin && (f.Status != "" && f.Status != "active" || f.From != nil || f.To != nil || f.UserID != uuid.Nil) {
 			return ErrTeamForbidden
 		}

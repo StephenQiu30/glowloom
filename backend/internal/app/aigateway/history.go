@@ -13,6 +13,7 @@ import (
 	pggateway "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/postgres"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
 	op "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
+	pgidentity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/postgres"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 )
 
@@ -58,7 +59,7 @@ func (h History) ListPersonalHistory(ctx context.Context, a identity.Principal, 
 		if err := h.readAuthority(ctx, tx, a, a.ScopeID, uuid.Nil, false); err != nil {
 			return err
 		}
-		filter := pggateway.PersonalHistoryFilter{
+		filter := pggateway.PersonalHistoryFilter{AuthorID: in.AuthorID, Source: in.Source,
 			Kind: in.Kind, Capability: in.Capability, Search: in.Search, CreatedFrom: in.CreatedFrom,
 			CreatedBefore: in.CreatedBefore, Limit: in.Limit, Ascending: in.Order == "asc",
 			FavoriteOnly: in.FavoriteOnly, ProcessTypes: in.ProcessTypes, Resolutions: in.Resolutions,
@@ -67,7 +68,7 @@ func (h History) ListPersonalHistory(ctx context.Context, a identity.Principal, 
 		if in.After != nil {
 			filter.CursorTime, filter.CursorID = in.After.CreateTime, in.After.ID
 		}
-		entries, err := pggateway.ListPersonalHistory(ctx, tx, pgworkspace.ReadableProjectsForScope(tx, a.OrgID, a.ScopeID), a.ID, a.ScopeID, filter)
+		entries, err := pggateway.ListPersonalHistory(ctx, tx, pgworkspace.HistoryProjectsForScope(tx, a.OrgID, a.ScopeID), pgidentity.AccountDisplayNames(tx), a.ID, a.ScopeID, filter)
 		if err != nil {
 			return err
 		}
@@ -80,7 +81,7 @@ func (h History) ListPersonalHistory(ctx context.Context, a identity.Principal, 
 			if err != nil {
 				return err
 			}
-			item := op.PersonalHistoryItem{TaskSummary: task.TaskSummary, HistoryRevision: entry.Revision, Outputs: []op.PersonalHistoryOutput{}}
+			item := op.PersonalHistoryItem{AuthorID: entry.AuthorID, AuthorName: entry.AuthorName, SourceKind: entry.SourceKind, RequestedByMe: task.RequestedByMe, TaskSummary: task.TaskSummary, HistoryRevision: entry.Revision, Outputs: []op.PersonalHistoryOutput{}}
 			for _, input := range task.Inputs {
 				if input.Role == "prompt" && input.Text != nil {
 					r := []rune(*input.Text)
@@ -89,7 +90,7 @@ func (h History) ListPersonalHistory(ctx context.Context, a identity.Principal, 
 			}
 			for _, output := range task.Outputs {
 				ready := task.Status == "completed" && (output.ModerationStatus == "passed" || (output.Kind == "json" && output.ModerationStatus == "skipped" && output.OutputPolicy == "unreviewed_text_v1" && output.Text != nil))
-				item.Outputs = append(item.Outputs, op.PersonalHistoryOutput{TaskOutput: output, Favorite: entry.Favorite, MetadataRevision: entry.Revision, ProcessTypes: []string{}, CanDownload: ready, CanPublish: ready && (output.Kind == "image" || output.Kind == "video")})
+				item.Outputs = append(item.Outputs, op.PersonalHistoryOutput{TaskOutput: output, Favorite: entry.Favorite, MetadataRevision: entry.Revision, ProcessTypes: []string{}, CanDownload: ready && entry.Writable, CanPublish: ready && entry.Writable && task.RequestedByMe && (output.Kind == "image" || output.Kind == "video")})
 			}
 			out.Items = append(out.Items, item)
 		}
@@ -114,7 +115,7 @@ func (h History) ApplyPersonalHistoryCommand(ctx context.Context, a identity.Pri
 	}{a.ScopeID, in}))
 	command := uuid.NewSHA1(key, []byte("ai/history"))
 	err := h.Creation.Runtime.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := h.readAuthority(ctx, tx, a, a.ScopeID, uuid.Nil, false); err != nil {
+		if err := h.Creation.auth()(ctx, tx, a, a.ScopeID, uuid.Nil, false); err != nil {
 			return err
 		}
 		if err := pggateway.LockProjectCommand(ctx, tx, a.ID, command); err != nil {

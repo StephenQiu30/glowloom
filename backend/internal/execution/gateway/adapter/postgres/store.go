@@ -100,6 +100,7 @@ func scanRecord(tx *gorm.DB, id uuid.UUID) (domain.Record, error) {
 	var row struct {
 		Origin, Protocol                                           string
 		ID, Scope, ModelID, ReleaseID                              uuid.UUID
+		Corrected                                                  bool
 		State                                                      string
 		Held, Charged, Released, Authorized, ExtraCharged, Overage int64
 		SaleMicros                                                 *int64
@@ -107,6 +108,7 @@ func scanRecord(tx *gorm.DB, id uuid.UUID) (domain.Record, error) {
 		Created                                                    time.Time
 	}
 	r := tx.Raw(`SELECT r.id,r.origin,r.contract->>'protocol' AS protocol,r.scope_id AS scope,r.model_id,r.release_id,r.state,COALESCE(h.amount,0) AS held,
+        EXISTS(SELECT 1 FROM ai.money_event WHERE request_id=r.id AND kind='correction') AS corrected,
 		COALESCE(h.charged,0) AS charged,COALESCE(h.authorized,h.amount,0) AS authorized,
         COALESCE(h.extra_charged,0) AS extra_charged,COALESCE(h.overage,0) AS overage,h.sale_micros,
 		COALESCE(h.released,0) AS released,r.created_at AS created,
@@ -121,7 +123,7 @@ func scanRecord(tx *gorm.DB, id uuid.UUID) (domain.Record, error) {
 	if r.RowsAffected != 1 {
 		return domain.Record{}, domain.ErrUnavailable
 	}
-	result := domain.Record{ID: row.ID, Origin: row.Origin, Protocol: row.Protocol, ReleaseID: row.ReleaseID, Scope: row.Scope, ModelID: row.ModelID, State: row.State, Held: row.Held, Authorized: row.Authorized, ExtraCharged: row.ExtraCharged, Overage: row.Overage, SaleMicros: row.SaleMicros, Charged: row.Charged, Released: row.Released, Created: row.Created}
+	result := domain.Record{ID: row.ID, Origin: row.Origin, Protocol: row.Protocol, ReleaseID: row.ReleaseID, Corrected: row.Corrected, Scope: row.Scope, ModelID: row.ModelID, State: row.State, Held: row.Held, Authorized: row.Authorized, ExtraCharged: row.ExtraCharged, Overage: row.Overage, SaleMicros: row.SaleMicros, Charged: row.Charged, Released: row.Released, Created: row.Created}
 	if len(row.Receipt) > 0 {
 		var receipt domain.Receipt
 		if json.Unmarshal(row.Receipt, &receipt) != nil {
@@ -202,7 +204,7 @@ func (s *Store) Read(ctx context.Context, scope, id uuid.UUID) (domain.Record, e
 		var err error
 		record, err = scanRecord(tx, id)
 		// Never expose the contents of previously billed private embedding receipts.
-		if owner.Origin == "project_rag" && record.Receipt != nil {
+		if (owner.ActorID != s.actor.ID || owner.Origin == "project_rag") && record.Receipt != nil {
 			record.Receipt.Body = json.RawMessage("null")
 		}
 		if err == nil && record.Scope != scope {

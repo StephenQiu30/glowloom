@@ -41,7 +41,7 @@ func newTeamLiveFixtures(t *testing.T, configure ...func(*config.Config)) (liveF
 	}{
 		{`INSERT INTO workspace.team(id,name,created_by) VALUES(?,'Yjs acceptance',?)`, []any{team, auth[0].User.ID}},
 		{`INSERT INTO workspace.creation_scope(id,kind,team_id,physical_scope_id) VALUES(?,'team',?,?)`, []any{scope, team, auth[0].User.OrgID}},
-		{`INSERT INTO workspace.team_member(team_id,user_id,role,status,joined_at,source) VALUES(?,?,'team_admin','active',now(),'created'),(?,?,'member','active',now(),'invited')`, []any{team, auth[0].User.ID, team, auth[1].User.ID}},
+		{`INSERT INTO workspace.team_member(team_id,user_id,role,status,joined_at,source) VALUES(?,?,'team_owner','active',now(),'created'),(?,?,'member','active',now(),'invited')`, []any{team, auth[0].User.ID, team, auth[1].User.ID}},
 		{`INSERT INTO workspace.project(id,org_id,owner_id,owner_scope_id,name,aspect_ratio,style_type) VALUES(?,?,?,?,'Yjs acceptance','16:9','realistic')`, []any{project, auth[0].User.OrgID, auth[0].User.ID, scope}},
 	} {
 		if err := db.Exec(q.sql, q.args...).Error; err != nil {

@@ -242,7 +242,7 @@ func (b *Boundary) CheckCanvas(ctx context.Context, a identity.Principal, projec
 			_, err := b.canvasTargetScope(ctx, tx, source)
 			return err
 		}
-		target, err := authorizedCanvasScope(ctx, tx, source, binding)
+		target, err := authorizedCanvasScope(source, binding)
 		if err != nil {
 			return err
 		}

@@ -5,8 +5,17 @@ import useSWR from "swr";
 import { listCanvasOperationNodes } from "@/api/operations";
 import { toast } from "@/components/feedback/notification";
 import { isProjectID } from "@/components/projects/project";
-import { RequestError } from "@/lib/request";
+import { isRequestCancellation, RequestError } from "@/lib/request";
 import type { CanvasYjsLiveSession } from "../yjs-live-session";
+
+// Space switches retire the old lookup. The canvas access gate already
+// handles a revoked project, so a retry for that old scope is misleading.
+function canRetryLookup(error: unknown) {
+  return (
+    !isRequestCancellation(error) &&
+    !(error instanceof RequestError && [403, 404].includes(error.status))
+  );
+}
 
 type Client = Pick<
   CanvasYjsLiveSession,
@@ -146,7 +155,7 @@ export function useCanvasOperationTasks({
     });
   }, [identity, canvasID, mutate]);
   useEffect(() => {
-    if (error) retry();
+    if (error && canRetryLookup(error)) retry();
   }, [error, retry]);
 
   useEffect(() => {
@@ -180,8 +189,8 @@ export function useCanvasOperationTasks({
             if (stopped) return;
             const id = page.items[nodeID];
             if (id) update(nodeID, { version: page.version, id });
-          } catch {
-            if (!stopped) retry();
+          } catch (error) {
+            if (!stopped && canRetryLookup(error)) retry();
           }
         }),
       );

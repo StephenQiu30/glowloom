@@ -1,5 +1,6 @@
 "use client";
 
+import { isTeamManager } from "@/components/teams/team-labels";
 import { useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -76,7 +77,7 @@ export function SidebarSpaceMenu({
   const currentTeamID = selected?.team_id;
   const teamLabel =
     selected?.kind === "team" &&
-    selected.role === "team_admin" &&
+    isTeamManager(selected.role) &&
     selected.writable
       ? "管理团队"
       : "查看团队";
@@ -165,7 +166,15 @@ export function SidebarSpaceMenu({
                   key={team.id}
                   space={team}
                   name={team.name}
-                  detail={team.writable ? teamRoleLabel(team.role) : "只读"}
+                  detail={
+                    team.read_only_reason === "archived"
+                      ? "已归档"
+                      : team.read_only_reason === "governance_blocked"
+                        ? "待接管"
+                        : team.writable || team.role === "viewer"
+                          ? teamRoleLabel(team.role)
+                          : "只读"
+                  }
                 />
               ))}
             </DropdownMenuGroup>

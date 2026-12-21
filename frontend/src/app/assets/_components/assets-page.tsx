@@ -13,14 +13,17 @@ function syncReferenceFilter(filter: LibraryFilter) {
 
 export function ReferenceAssetsPage({
   onBack,
+  onLockChange,
   initialFilter,
 }: {
   onBack?: () => void;
+  onLockChange?: (locked: boolean) => void;
   initialFilter?: LibraryFilter;
 }) {
   return (
     <ReferenceLibrary
-      onBack={onBack}
+      onBack={onLockChange ? false : onBack}
+      onLockChange={onLockChange}
       initialFilter={initialFilter}
       syncFilter={syncReferenceFilter}
     />

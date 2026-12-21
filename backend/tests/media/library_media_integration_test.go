@@ -58,7 +58,7 @@ func libraryMediaRouter(t *testing.T, db *gorm.DB, _ *objectstorage.Client, acto
 	router.Use(httpapi.Middleware("http://127.0.0.1:3000"))
 	group := router.Group("/api")
 	group.Use(func(c *gin.Context) { c.Set("principal", actor); c.Next() })
-	mediahttp.NewLibraryMediaHandler(mediaapp.NewRoutedLibraryMediaQuery(mediaLibraryStore(db, libraryTestAccess, time.Now), mediaFixtureReadObjects(t), mediaFixtureReadObjects(t), 5*time.Minute), fixtureIdentityMediaActor).Register(group)
+	mediahttp.NewLibraryMediaHandler(mediaapp.NewRoutedLibraryMediaQuery(mediaLibraryStore(db, libraryTestAccess, time.Now), mediaFixtureReadObjects(t), mediaFixtureReadObjects(t), 5*time.Minute).WithPreviewAccess(mediaPreviewAccess(db)), fixtureIdentityMediaActor).Register(group)
 	return router
 }
 func TestLibraryMediaActualScopedSignedPreviewsAndAttachmentOnlyDocument(t *testing.T) {
@@ -112,7 +112,7 @@ func TestLibraryMediaDownloadRejectsCorruptBytesAndStorageFactsNeverEnterMetadat
 	if err := db.Raw(`SELECT object_key FROM media.media_asset WHERE id=?`, uploaded.Asset.ID).Scan(&key).Error; err != nil {
 		t.Fatal(err)
 	}
-	query := mediaapp.NewRoutedLibraryMediaQuery(mediaLibraryStore(db, libraryTestAccess, time.Now), mediaFixtureReadObjects(t), mediaFixtureReadObjects(t), 5*time.Minute)
+	query := mediaapp.NewRoutedLibraryMediaQuery(mediaLibraryStore(db, libraryTestAccess, time.Now), mediaFixtureReadObjects(t), mediaFixtureReadObjects(t), 5*time.Minute).WithPreviewAccess(mediaPreviewAccess(db))
 	file, asset, err := query.Download(t.Context(), mediaActor(actor), domain.LibraryScope{Kind: domain.LibraryPersonal}, uploaded.Asset.ID)
 	if err != nil {
 		t.Fatal(err)

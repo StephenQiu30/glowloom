@@ -87,8 +87,8 @@ func documentRouter(t *testing.T, db *gorm.DB, objects *objectstorage.Client, ac
 	group := router.Group("/api")
 	group.Use(func(c *gin.Context) { c.Set("principal", actor); c.Next() })
 	mediahttp.NewUploadHandler(documentUploadService(t, db, objects), fixtureIdentityMediaActor).Register(group)
-	mediahttp.NewHandler(mediaapp.NewRoutedAssetQuery(mediaTestStore(db), mediaFixtureReadObjects(t), 5*time.Minute), fixtureIdentityMediaActor).Register(group)
-	mediahttp.NewDocumentHandler(mediaapp.NewRoutedDocumentSources(mediaDocumentStore(db), mediaFixtureReadObjects(t)), fixtureIdentityMediaActor).Register(group)
+	mediahttp.NewHandler(mediaapp.NewRoutedAssetQuery(mediaTestStore(db), mediaFixtureReadObjects(t), 5*time.Minute).WithPreviewAccess(mediaPreviewAccess(db)), fixtureIdentityMediaActor).Register(group)
+	mediahttp.NewDocumentHandler(mediaapp.NewRoutedDocumentSources(mediaDocumentStore(db), mediaFixtureReadObjects(t)).WithPreviewAccess(mediaPreviewAccess(db)), fixtureIdentityMediaActor).Register(group)
 	return router
 }
 
@@ -184,13 +184,13 @@ func TestDocumentHTTPNonownerActualPrivateOriginalReviewReplayAndAttachment(t *t
 			if wrong.Code != 404 {
 				t.Fatal("cross-project attachment", wrong.Code)
 			}
-			query := mediaapp.NewRoutedAssetQuery(mediaTestStore(db), mediaFixtureReadObjects(t), 5*time.Minute)
+			query := mediaapp.NewRoutedAssetQuery(mediaTestStore(db), mediaFixtureReadObjects(t), 5*time.Minute).WithPreviewAccess(mediaPreviewAccess(db))
 			if _, err := query.Reference(t.Context(), mediaActor(actor), project, asset.ID); !errors.Is(err, mediaapp.ErrNotFound) {
 				t.Fatal("document canvas reference", err)
 			}
 		})
 	}
-	query := mediaapp.NewRoutedAssetQuery(mediaTestStore(db), mediaFixtureReadObjects(t), 5*time.Minute)
+	query := mediaapp.NewRoutedAssetQuery(mediaTestStore(db), mediaFixtureReadObjects(t), 5*time.Minute).WithPreviewAccess(mediaPreviewAccess(db))
 	page, err := query.List(t.Context(), mediaActor(actor), project, "document", "", 1)
 	if err != nil || len(page.Items) != 1 || page.NextCursor == nil {
 		t.Fatal("document page1", err)
@@ -211,7 +211,7 @@ func TestDocumentSourcesPGReauthorizationFrozenCASAndActualObjectHash(t *testing
 	actor, project := mediaStoreProject(t, owner)
 	data := []byte("可靠原文")
 	result := documentUpload(t, db, objects, actor, project, "剧本.txt", data)
-	reader := mediaapp.NewRoutedDocumentSources(mediaDocumentStore(db), mediaFixtureReadObjects(t))
+	reader := mediaapp.NewRoutedDocumentSources(mediaDocumentStore(db), mediaFixtureReadObjects(t)).WithPreviewAccess(mediaPreviewAccess(db))
 	frozen, err := reader.Freeze(t.Context(), mediaActor(actor), project, []uuid.UUID{result.Asset.ID})
 	if err != nil {
 		t.Fatal(err)
@@ -396,7 +396,7 @@ func TestDocumentActualUploadUnknownCommitPreservesOriginalAndPermanentReplay(t 
 		defer cancel()
 		_ = objects.Remove(ctx, asset.ObjectKey)
 	})
-	reader := mediaapp.NewRoutedDocumentSources(mediaDocumentStore(db), mediaFixtureReadObjects(t))
+	reader := mediaapp.NewRoutedDocumentSources(mediaDocumentStore(db), mediaFixtureReadObjects(t)).WithPreviewAccess(mediaPreviewAccess(db))
 	frozen, err := reader.Freeze(t.Context(), mediaActor(actor), project, []uuid.UUID{asset.ID})
 	if err != nil {
 		t.Fatal(err)

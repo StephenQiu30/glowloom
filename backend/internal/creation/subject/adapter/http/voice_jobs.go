@@ -7,6 +7,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/subject/application"
+	gateway "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/httpapi"
 )
 
@@ -26,6 +27,14 @@ func (h *VoiceHandler) Register(group *gin.RouterGroup) {
 
 func voiceError(c *gin.Context, err error) {
 	switch {
+	case errors.Is(err, gateway.ErrMemberPaused):
+		httpapi.WriteProblem(c, 409, "member_spending_paused", nil)
+	case errors.Is(err, gateway.ErrMemberLimit):
+		httpapi.WriteProblem(c, 409, "member_limit_exceeded", nil)
+	case errors.Is(err, gateway.ErrBudget):
+		httpapi.WriteProblem(c, 409, "budget_insufficient", nil)
+	case errors.Is(err, gateway.ErrFunds):
+		httpapi.WriteProblem(c, 409, "credits_insufficient", nil)
 	case errors.Is(err, application.ErrInvalidVoiceJob):
 		httpapi.WriteProblem(c, 422, "invalid_request", nil)
 	case errors.Is(err, application.ErrVoiceJobNotFound):

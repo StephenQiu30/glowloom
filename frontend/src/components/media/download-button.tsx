@@ -3,6 +3,7 @@ import { FeedbackToast } from "@/components/feedback/feedback-toast";
 
 import { useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
+import { RequestError } from "@/lib/request";
 
 /** The caller supplies a generated API function; this component only saves its result. */
 export function DownloadButton({
@@ -42,8 +43,14 @@ export function DownloadButton({
         link.remove();
         setTimeout(() => URL.revokeObjectURL(url), 0);
       }
-    } catch {
-      if (!signal?.aborted) setError("下载失败，请重试。");
+    } catch (cause) {
+      if (!signal?.aborted)
+        setError(
+          cause instanceof RequestError &&
+            (cause.status === 403 || cause.status === 404)
+            ? "此文件暂不可下载。"
+            : "下载失败，请重试。",
+        );
     } finally {
       busy.current = false;
       if (!signal?.aborted) setPending(false);

@@ -29,6 +29,10 @@ func (s *sourceActorFake) PersonalSourceActor(_ context.Context, actor media.Act
 	return mediaBoundaryActor(s.personal), s.err
 }
 
+func (s *sourceActorFake) TeamUploadProject(context.Context, media.Actor) (uuid.UUID, error) {
+	return uuid.New(), s.err
+}
+
 type sourceLibraryFake struct {
 	actor       media.Actor
 	calls       int
@@ -58,6 +62,7 @@ func (s *sourceLibraryFake) Detail(_ context.Context, actor media.Actor, id uuid
 }
 
 type sourcePreviewFake struct {
+	target media.Actor
 	actor  media.Actor
 	scope  mediadomain.LibraryScope
 	id     uuid.UUID
@@ -65,8 +70,8 @@ type sourcePreviewFake struct {
 	onRead func()
 }
 
-func (s *sourcePreviewFake) Preview(_ context.Context, actor media.Actor, scope mediadomain.LibraryScope, id uuid.UUID) (media.LibraryMediaPreview, error) {
-	s.actor, s.scope, s.id = actor, scope, id
+func (s *sourcePreviewFake) PreviewSource(_ context.Context, target, actor media.Actor, scope mediadomain.LibraryScope, id uuid.UUID) (media.LibraryMediaPreview, error) {
+	s.target, s.actor, s.scope, s.id = target, actor, scope, id
 	if s.onRead != nil {
 		s.onRead()
 	}
@@ -85,7 +90,7 @@ func TestSubjectSourcePreviewResolvesOwnerAndRechecksAfterSigning(t *testing.T) 
 	repo.detailCalls = 0
 	files := &sourcePreviewFake{media: item.Media.LibraryAssetSummary}
 	service := media.NewSubjectLibrary(actor, repo, files)
-	if _, err := service.Preview(t.Context(), mediaBoundaryActor(target), item.ID); err != nil || files.actor != mediaBoundaryActor(personal) || files.scope.Kind != mediadomain.LibraryPersonal || files.id != item.Media.ID {
+	if _, err := service.Preview(t.Context(), mediaBoundaryActor(target), item.ID); err != nil || files.target != mediaBoundaryActor(target) || files.actor != mediaBoundaryActor(personal) || files.scope.Kind != mediadomain.LibraryPersonal || files.id != item.Media.ID {
 		t.Fatal("personal source owner resolution", err)
 	}
 	project := uuid.New()
@@ -130,13 +135,15 @@ func TestSubjectSourcesKeepTargetAuthoritySeparateFromPersonalOwner(t *testing.T
 }
 
 type sourceUploaderFake struct {
-	calls int
-	actor media.Actor
+	project uuid.UUID
+	calls   int
+	actor   media.Actor
 }
 
-func (s *sourceUploaderFake) UploadPersonalFor(c *gin.Context, a media.Actor) {
+func (s *sourceUploaderFake) UploadSourceFor(c *gin.Context, a media.Actor, project uuid.UUID) {
 	s.calls++
 	s.actor = a
+	s.project = project
 	c.Status(201)
 }
 
@@ -169,8 +176,8 @@ func TestSubjectSourceHTTPRejectsOwnerSelectionAndChecksUploadBeforeBody(t *test
 	}
 	recorder := httptest.NewRecorder()
 	router.ServeHTTP(recorder, httptest.NewRequestWithContext(t.Context(), "POST", "/api/subjects/sources/uploads", nil))
-	if recorder.Code != 201 || upload.actor != mediaBoundaryActor(personal) || !actor.write {
-		t.Fatal("upload did not resolve authorized personal owner")
+	if recorder.Code != 201 || upload.actor != mediaBoundaryActor(target) || upload.project == uuid.Nil || !actor.write {
+		t.Fatal("upload did not retain authorized target")
 	}
 	actor.err = identity.ErrForbidden
 	recorder = httptest.NewRecorder()

@@ -15,6 +15,8 @@ import (
 
 	pgworkspace "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/adapter/postgres"
 	workspace "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application"
+	billing "github.com/StephenQiu30/glowloom-server/backend/internal/execution/billing/domain"
+	pggateway "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/postgres"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/credentialproof"
 	pgidentity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/postgres"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
@@ -44,7 +46,9 @@ func governanceFixture(t *testing.T) (*gorm.DB, *identity.Governance, identity.P
 	if err != nil {
 		t.Fatal(err)
 	}
-	svc := identity.NewGovernance(pgidentity.NewGovernanceStore(tx, func(tx *gorm.DB) identity.TeamGovernance { return pgworkspace.NewTeamGovernance(tx) }), protector, func() time.Time { return now })
+	svc := identity.NewGovernance(pgidentity.NewGovernanceStore(tx, func(tx *gorm.DB) identity.TeamGovernance {
+		return pgworkspace.NewTeamGovernance(tx, pggateway.NewTeamCreditBook(tx))
+	}), protector, func() time.Time { return now })
 	return tx, svc, actor, now
 }
 func TestPlatformGovernanceAtomicFreeze(t *testing.T) {
@@ -157,7 +161,7 @@ func TestTeamTransferAndInvitationAcceptance(t *testing.T) {
 	}
 	teams := workspace.NewTeams(pgworkspace.NewTeamStore(tx, func(tx *gorm.DB) workspace.TeamActorAccess {
 		return pgidentity.NewTeamActorStore(tx, completionProtector(t))
-	}), func() time.Time { return now })
+	}).WithCredits(func(tx *gorm.DB) workspace.TeamCreditBook { return pggateway.NewTeamCreditBook(tx) }), func() time.Time { return now })
 	team, err := teams.Create(t.Context(), actor, uuid.New(), "Invitation team")
 	if err != nil {
 		t.Fatal(err)
@@ -207,9 +211,27 @@ func TestTeamTransferAndInvitationAcceptance(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	change := func(rev int64, action string, amount *int64) {
+		t.Helper()
+		if err := teams.ChangeCredit(t.Context(), actor, team.ID, billing.CreditChange{
+			CommandID: uuid.New(), ActorID: target.ID, MemberRevision: 1, Revision: rev, Action: action, Amount: amount, Reason: "交接前核对消费权限",
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	zero := int64(0)
+	change(0, "set", &zero)
+	if _, err := svc.ProposeTransfer(t.Context(), actor, team.ID, target.ID, current.Revision, "Restricted successor"); !errors.Is(err, identity.ErrOwnerCreditRestricted) {
+		t.Fatalf("limited transfer proposed: %v", err)
+	}
+	change(1, "clear", nil)
 	proposal, err := svc.ProposeTransfer(t.Context(), actor, team.ID, target.ID, current.Revision, "Transfer creative leadership")
 	if err != nil {
 		t.Fatal(err)
+	}
+	pending, err := svc.ListProposals(t.Context(), target, nil, "mine", identity.GovernanceFilter{Status: "pending"})
+	if err != nil || len(pending.Items) != 1 || pending.Items[0].ID != proposal.ID || pending.Items[0].TeamName != team.Name {
+		t.Fatalf("recipient cannot identify the proposed team: %+v, %v", pending, err)
 	}
 	if err := teams.Archive(t.Context(), actor, team.ID, current.Revision, "Archive pending transfer"); !errors.Is(err, workspace.ErrTeamStateConflict) {
 		t.Fatal("pending transfer archived", err)
@@ -217,11 +239,19 @@ func TestTeamTransferAndInvitationAcceptance(t *testing.T) {
 	if err := tx.Exec(`UPDATE identity.user_session SET reauth_at=?,reauth_epoch=? WHERE id=?`, now, target.CredentialEpoch, target.SessionID).Error; err != nil {
 		t.Fatal(err)
 	}
+	change(2, "pause", nil)
+	if err := svc.AcceptProposal(t.Context(), target, proposal.ID, 1); !errors.Is(err, identity.ErrOwnerCreditRestricted) {
+		t.Fatalf("paused transfer accepted: %v", err)
+	}
+	if retained, err := teams.Read(t.Context(), actor, team.ID); err != nil || retained.ActorRole != "team_owner" {
+		t.Fatal("failed transfer changed owner", err)
+	}
+	change(3, "resume", nil)
 	if err := svc.AcceptProposal(t.Context(), target, proposal.ID, 1); err != nil {
 		t.Fatal(err)
 	}
 	current, err = teams.Read(t.Context(), target, team.ID)
-	if err != nil || current.ActorRole != "team_admin" {
+	if err != nil || current.ActorRole != "team_owner" {
 		t.Fatal("transfer did not grant target", err)
 	}
 	old, err := teams.Read(t.Context(), actor, team.ID)
@@ -234,6 +264,9 @@ func TestTeamTransferAndInvitationAcceptance(t *testing.T) {
 	archived, err := teams.Read(t.Context(), target, team.ID)
 	if err != nil || archived.Status != "archived" {
 		t.Fatal("archive missing", err)
+	}
+	if _, err := svc.ProposeTransfer(t.Context(), target, team.ID, actor.ID, archived.Revision, "Cannot hand over while archived"); !errors.Is(err, workspace.ErrTeamStateConflict) {
+		t.Fatal("archived team allowed ownership transfer", err)
 	}
 	if err := teams.Restore(t.Context(), target, team.ID, archived.Revision, "Restore creative team"); err != nil {
 		t.Fatal(err)
@@ -285,7 +318,7 @@ func TestInvitationScopeAndMembershipRevision(t *testing.T) {
 		t.Fatal(err)
 	}
 	// An invitation issued before a member's remove cycle cannot resurrect that row.
-	gateway := pgworkspace.NewTeamGovernance(tx)
+	gateway := pgworkspace.NewTeamGovernance(tx, pggateway.NewTeamCreditBook(tx))
 	if err := gateway.AcceptInvitation(invite, target.ID, now); !errors.Is(err, workspace.ErrTeamRevisionConflict) {
 		t.Fatal("old invitation revived removed membership", err)
 	}
@@ -340,6 +373,12 @@ func TestGovernanceTakeoverRequiresAcceptance(t *testing.T) {
 	if err := svc.Disable(t.Context(), actor, owner.ID, 1, "Emergency owner suspension"); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := svc.ProposeTakeover(t.Context(), actor, team.ID, successor.ID, 2, "Recover unmanaged team"); !errors.Is(err, workspace.ErrTeamStateConflict) {
+		t.Fatalf("outside account gained recovery rights: %v", err)
+	}
+	if err := tx.Exec(`INSERT INTO workspace.team_member(team_id,user_id,role,status,joined_at,source) VALUES(?,?,'member','active',?,'invited')`, team.ID, successor.ID, now).Error; err != nil {
+		t.Fatal(err)
+	}
 	proposal, err := svc.ProposeTakeover(t.Context(), actor, team.ID, successor.ID, 2, "Recover unmanaged team")
 	if err != nil {
 		t.Fatal(err)
@@ -355,7 +394,7 @@ func TestGovernanceTakeoverRequiresAcceptance(t *testing.T) {
 		t.Fatal(err)
 	}
 	restored, err := teams.Read(t.Context(), successor, team.ID)
-	if err != nil || restored.GovernanceBlocked || restored.ActorRole != "team_admin" {
+	if err != nil || restored.GovernanceBlocked || restored.ActorRole != "team_owner" {
 		t.Fatal("accepted takeover did not repair governance", err)
 	}
 	if err := svc.AcceptProposal(t.Context(), successor, proposal.ID, 1); !errors.Is(err, domain.ErrRevisionConflict) {

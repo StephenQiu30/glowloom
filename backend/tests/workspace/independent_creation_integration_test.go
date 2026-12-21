@@ -87,7 +87,10 @@ func TestIndependentCreationReadOnlyTeam(t *testing.T) {
 	}
 	setStatus("archived")
 	_, err := store.EnsureIndependentCreation(ctx, owner)
-	require.Error(t, err)
+	require.ErrorIs(t, err, workspacesource.ErrCreationContextEmpty)
+	var count int64
+	require.NoError(t, db.Table("workspace.project").Where("owner_scope_id=? AND independent_media", owner.ScopeID).Count(&count).Error)
+	require.Zero(t, count)
 	setStatus("active")
 	created, err := store.EnsureIndependentCreation(ctx, owner)
 	require.NoError(t, err)
@@ -95,6 +98,25 @@ func TestIndependentCreationReadOnlyTeam(t *testing.T) {
 	existing, err := store.EnsureIndependentCreation(ctx, owner)
 	require.NoError(t, err)
 	require.Equal(t, created.ID, existing.ID)
+}
+
+func TestEmptyCreationContextIsDistinctFromRevokedAccess(t *testing.T) {
+	for _, tc := range []struct {
+		err  error
+		code string
+	}{
+		{workspacesource.ErrCreationContextEmpty, "creation_context_empty"},
+		{workspacesource.ErrScopeNotFound, "not_found"},
+	} {
+		router := gin.New()
+		workspacehttp.RegisterIndependentCreation(router.Group("/api"), func(context.Context, identity.Principal) (domain.Project, error) {
+			return domain.Project{}, tc.err
+		})
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/creation-context", nil))
+		require.Equal(t, http.StatusNotFound, response.Code)
+		require.Contains(t, response.Body.String(), tc.code)
+	}
 }
 
 func TestIndependentCreationReturnsNavigableContext(t *testing.T) {

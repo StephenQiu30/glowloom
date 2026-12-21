@@ -12,7 +12,6 @@ import (
 	app "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
 	workspacepg "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/adapter/postgres"
 	workspacesource "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application/source"
-	workspacedomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/domain"
 	identitypg "github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/postgres"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 )
@@ -20,8 +19,7 @@ import (
 // GrantProjectAuthority rechecks the actor and project bound to a Canvas grant.
 type GrantProjectAuthority func(context.Context, agent.Grant, uuid.UUID) (app.AccessAdmission, error)
 
-// WorkspaceGrantProjectAuthority authorizes only the admitted target. A
-// cross-scope target must be the actor's own independent personal canvas.
+// WorkspaceGrantProjectAuthority binds the tool to its original project and payer.
 func WorkspaceGrantProjectAuthority(db *gorm.DB) GrantProjectAuthority {
 	return func(ctx context.Context, grant agent.Grant, project uuid.UUID) (app.AccessAdmission, error) {
 		if grant.Scope.CanvasID == nil || project == uuid.Nil {
@@ -34,17 +32,12 @@ func WorkspaceGrantProjectAuthority(db *gorm.DB) GrantProjectAuthority {
 				return socketScopeError(err)
 			}
 			if grant.Scope.ProjectID != project || grant.Scope.ScopeID != row.OwnerScopeID || grant.Scope.OrgID != row.OrgID {
-				if row.ScopeKind != "personal" || row.ScopeOwner == nil || *row.ScopeOwner != grant.Scope.ActorID || !row.IndependentMedia {
-					return agent.ErrGrant
-				}
+				return agent.ErrGrant
 			}
 			actor := identity.Principal{ID: grant.Scope.ActorID, OrgID: row.OrgID, ScopeID: row.OwnerScopeID}
 			projectAccess := scopewire.ProvideWorkerProjectContentAccess(tx)
 			facts, err := projectAccess.Authorize(ctx, actor, project, true)
 			admission.Writable = err == nil
-			if errors.Is(err, workspacesource.ErrScopeNotFound) || errors.Is(err, workspacedomain.ErrProjectStateConflict) || errors.Is(err, identity.ErrForbidden) {
-				facts, err = projectAccess.Authorize(ctx, actor, project, false)
-			}
 			if err != nil {
 				return socketScopeError(err)
 			}

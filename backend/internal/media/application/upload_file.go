@@ -51,8 +51,13 @@ func ReadUpload(ctx context.Context, reader io.Reader, name string) (*Downloaded
 	if err != nil || reader == nil {
 		return nil, ErrInvalidUpload
 	}
-	var magic [512]byte
-	n, err := io.ReadFull(reader, magic[:])
+	sniffSize := 512
+	if strings.EqualFold(path.Ext(name), ".mp3") {
+		// Two complete Layer III frames, even for 320 kb/s at 32 kHz.
+		sniffSize = 3072
+	}
+	magic := make([]byte, sniffSize)
+	n, err := io.ReadFull(reader, magic)
 	if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
 		return nil, err
 	}
@@ -60,6 +65,9 @@ func ReadUpload(ctx context.Context, reader io.Reader, name string) (*Downloaded
 		return nil, err
 	}
 	mimeType, extension, limit := uploadType(magic[:n])
+	if mimeType == "" && strings.EqualFold(path.Ext(name), ".mp3") && hasUntaggedMP3Frames(magic[:n]) {
+		mimeType, extension, limit = "audio/mpeg", "mp3", MaxUploadAudioBytes
+	}
 	if strings.EqualFold(path.Ext(name), ".txt") && mimeType == "" {
 		mimeType, extension, limit = domain.MIMEText, "txt", MaxUploadDocumentBytes
 	}
@@ -154,4 +162,43 @@ func (r uploadContextReader) Read(p []byte) (int, error) {
 		return 0, err
 	}
 	return r.reader.Read(p)
+}
+
+// The standard library sniffer recognizes ID3 tags. For untagged streams,
+// check two consecutive Layer III frames before the normal full-file probe.
+// See https://mimesniff.spec.whatwg.org/#signature-for-mp3-without-id3
+func hasUntaggedMP3Frames(data []byte) bool {
+	first := layerIIIFrameSize(data)
+	if first == 0 || len(data) < first+4 {
+		return false
+	}
+	next := data[first:]
+	// Version and sample rate must agree. Bitrate and padding can change.
+	if data[1]&0x18 != next[1]&0x18 || data[2]&0x0c != next[2]&0x0c {
+		return false
+	}
+	second := layerIIIFrameSize(next)
+	return second > 0 && len(next) >= second
+}
+
+func layerIIIFrameSize(data []byte) int {
+	if len(data) < 4 || data[0] != 0xff || data[1]&0xe6 != 0xe2 {
+		return 0
+	}
+	version, rate, index := (data[1]>>3)&3, (data[2]>>2)&3, data[2]>>4
+	if version == 1 || rate == 3 || index == 0 || index == 15 {
+		return 0
+	}
+	hz := [...]int{44100, 48000, 32000}[rate]
+	kbps := [...]int{0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320}[index]
+	scale := 144000
+	if version != 3 {
+		kbps = [...]int{0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160}[index]
+		scale = 72000
+		hz /= 2
+		if version == 0 {
+			hz /= 2
+		}
+	}
+	return kbps*scale/hz + int((data[2]>>1)&1)
 }

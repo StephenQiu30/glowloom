@@ -1,4 +1,5 @@
 "use client";
+import { useCanvasPreviewOnly } from "../lib/canvas-media-context.ts";
 import { ExportHistory } from "./export-history";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import { useCallback, useEffect, useRef, useState, useId } from "react";
@@ -148,6 +149,7 @@ type ExportProps = {
   onAddToCanvas?: (result: TimelineExportDelivery) => Promise<void>;
 };
 export function TimelineExport(props: ExportProps) {
+  if (useCanvasPreviewOnly()) return null;
   return (
     <TimelineExportSession
       key={`${props.projectID}/${props.canvasID}/${props.nodeID}`}

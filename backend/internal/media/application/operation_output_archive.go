@@ -99,7 +99,7 @@ func (a *GeneratedOutputArchiver) archiveSource(ctx context.Context, source Sour
 	}
 	renditions := make([]domain.Rendition, 0, len(rendered))
 	for _, r := range rendered {
-		if r.Result == nil || r.Result.File == nil || r.Width < 1 || r.Height < 1 || r.Ext == "" || strings.ContainsAny(r.Ext, "./\\") {
+		if r.Result == nil || r.Result.File == nil || !r.ValidShape() || r.Ext == "" || strings.ContainsAny(r.Ext, "./\\") {
 			return asset, nil, ErrInvalidIngest
 		}
 		renditionKey := path.Join(strings.TrimSuffix(key, path.Ext(key)), string(r.Kind)+"."+r.Ext)
@@ -113,8 +113,9 @@ func (a *GeneratedOutputArchiver) archiveSource(ctx context.Context, source Sour
 		if !validIngestLocation(&intent, &location, renditionKey, r.Result.Size, r.Result.MIMEType, r.Result.SHA256) {
 			return asset, nil, ErrObjectMismatch
 		}
-		size, width, height := r.Result.Size, r.Width, r.Height
-		rendition := domain.Rendition{ID: uuid.NewSHA1(uuid.NameSpaceOID, []byte("media-rendition/"+asset.ID.String()+"/"+string(r.Kind))), MediaAssetID: asset.ID, Kind: r.Kind, ObjectKey: renditionKey, ObjectLocation: &location, Width: &width, Height: &height, ByteSize: &size, CreateTime: now, UpdateTime: now}
+		size := r.Result.Size
+		width, height := r.Dimensions()
+		rendition := domain.Rendition{ID: uuid.NewSHA1(uuid.NameSpaceOID, []byte("media-rendition/"+asset.ID.String()+"/"+string(r.Kind))), MediaAssetID: asset.ID, Kind: r.Kind, ObjectKey: renditionKey, ObjectLocation: &location, Width: width, Height: height, ByteSize: &size, CreateTime: now, UpdateTime: now}
 		if err := rendition.Validate(); err != nil {
 			return asset, nil, fmt.Errorf("validate output rendition: %w", err)
 		}

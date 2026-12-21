@@ -558,7 +558,7 @@ it("preserves the draft when a team session requires an explicit canvas", async 
   expect(calls.start).not.toHaveBeenCalled();
   expect(result.current.phase).toBe("idle");
   expect(result.current.draft).toEqual(draft());
-  expect(result.current.error).toContain("个人空间");
+  expect(result.current.error).toContain("当前空间");
 });
 it("does not reuse private session data after the owner changes", async () => {
   calls.read.mockResolvedValue({

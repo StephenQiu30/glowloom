@@ -13,6 +13,7 @@ import {
   SelectionToolbar,
 } from "@/components/governance/admin-layout";
 import { IconAction } from "@/components/ui/icon-action";
+import { CopyValue } from "@/components/insights/shared";
 import {
   Search,
   FunnelX,
@@ -723,6 +724,9 @@ function UserAdministration() {
                   邮箱{detail.user.email_verified_at ? "已验证" : "未验证"}
                 </Badge>
               </div>
+              <dl className="text-sm">
+                <CopyValue label="账号 ID" value={detail.user.id} />
+              </dl>
               <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-4 py-4 text-sm">
                 <dt className="text-muted-foreground">平台角色</dt>
                 <dd className="text-right">

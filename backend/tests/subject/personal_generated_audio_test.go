@@ -138,8 +138,17 @@ func TestPersonalGeneratedAudioAcceptJoinsCallerTransactionAndStableReceipt(t *t
 	if err := owner.Raw(`SELECT count(*) FROM media.media_asset WHERE id=? AND project_id IS NULL AND origin='system' AND aigc_marked AND status='ready' AND moderation_status='passed' AND source_operation_id IS NULL AND upload_id IS NULL AND moderation_detail->>'method'='subject_voice_provider_receipt'`, prepared.Request.AssetID).Scan(&count).Error; err != nil || count != 1 {
 		t.Fatal("generated audio became an upload or fake project operation", count, err)
 	}
-	if err := owner.Raw(`SELECT count(*) FROM media.object_location WHERE owner_intent_id=? AND state='accepted'`, prepared.Request.Intent.ID).Scan(&count).Error; err != nil || count != 2 {
-		t.Fatal("exact original and waveform were not accepted together", count, err)
+	if err := owner.Raw(`SELECT count(*) FROM media.object_location WHERE owner_intent_id=? AND state='accepted'`, prepared.Request.Intent.ID).Scan(&count).Error; err != nil || count != 3 {
+		t.Fatal("original, waveform and preview were not accepted together", count, err)
+	}
+	if err := owner.Raw(`SELECT count(DISTINCT r.kind) FROM media.rendition r
+		JOIN media.object_location l ON l.id=r.object_location_id
+		WHERE r.media_asset_id=? AND NOT r.is_delete AND l.state='accepted' AND l.owner_intent_id=?
+			AND l.id<>? AND r.object_key=l.object_key AND r.byte_size=l.byte_size AND l.byte_size>0
+			AND ((r.kind='waveform' AND l.mime_type='image/png') OR
+				(r.kind='audio_preview' AND l.mime_type='audio/mpeg' AND l.sha256<>?))`,
+		prepared.Request.AssetID, prepared.Request.Intent.ID, prepared.Asset.ObjectLocation.ID, prepared.Request.SHA256).Scan(&count).Error; err != nil || count != 2 {
+		t.Fatal("accepted audio needs an independent waveform and listenable preview", count, err)
 	}
 	bad := prepared
 	bad.Request.Provenance.ReceiptSHA256 = strings.Repeat("b", 64)

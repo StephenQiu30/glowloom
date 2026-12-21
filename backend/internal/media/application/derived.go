@@ -67,7 +67,7 @@ func (s *DerivedService) Store(ctx context.Context, actor Actor, asset domain.Me
 		if asset.Width != nil || asset.Height != nil || asset.FPS != nil || asset.DurationMS == nil || asset.AudioChannels == nil {
 			return domain.ErrInvalidMediaAsset
 		}
-		required = []domain.RenditionKind{domain.RenditionWaveform}
+		required = []domain.RenditionKind{domain.RenditionWaveform, domain.RenditionAudioPreview}
 	}
 	if len(renditions) != len(required) {
 		return domain.ErrInvalidRendition

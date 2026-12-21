@@ -293,9 +293,10 @@ func (s *UploadService) upload(ctx context.Context, in UploadInput, destination 
 		if writeErr != nil {
 			return resolveWriteFailure(writeErr)
 		}
-		width, height, size := rendition.Width, rendition.Height, rendition.Result.Size
+		width, height := rendition.Dimensions()
+		size := rendition.Result.Size
 		rends = append(rends, domain.Rendition{ID: uuid.New(), MediaAssetID: id, Kind: rendition.Kind, ObjectKey: objectKey, ObjectLocation: location,
-			Width: &width, Height: &height, ByteSize: &size, CreateTime: now, UpdateTime: now})
+			Width: width, Height: height, ByteSize: &size, CreateTime: now, UpdateTime: now})
 	}
 	commitAttempted = true
 	result, err = destination.commit(ctx, r, asset, rends)
@@ -361,20 +362,22 @@ func validUploadProbe(file *Downloaded, p ProbeResult) bool {
 	}
 }
 
-func completeUploadRendered(kind domain.Kind, files []RenditionFile) bool {
-	if kind == domain.KindModel || kind == domain.KindDocument {
-		return len(files) == 0
-	}
-	required := requiredRenditions(kind)
+// Both individual uploads and package imports publish the same set of copies.
+func requiredUploadRenditions(kind domain.Kind) []domain.RenditionKind {
 	if kind == domain.KindAudio {
-		required = []domain.RenditionKind{domain.RenditionWaveform}
+		return []domain.RenditionKind{domain.RenditionWaveform, domain.RenditionAudioPreview}
 	}
+	return requiredRenditions(kind)
+}
+
+func completeUploadRendered(kind domain.Kind, files []RenditionFile) bool {
+	required := requiredUploadRenditions(kind)
 	if len(files) != len(required) {
 		return false
 	}
 	for i, target := range required {
 		f := files[i]
-		if f.Kind != target || f.Result == nil || f.Result.File == nil || f.Width < 1 || f.Height < 1 || f.Ext == "" {
+		if f.Kind != target || f.Result == nil || f.Result.File == nil || !f.ValidShape() || f.Ext == "" {
 			return false
 		}
 	}

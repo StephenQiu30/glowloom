@@ -667,6 +667,25 @@ export async function updatePlatformTeam(
   });
 }
 
+/** List platform team recovery proposals GET /api/platform/teams/${param0}/admin-transfers */
+export async function listPlatformTakeovers(
+  // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
+  params: API.listPlatformTakeoversParams,
+  options?: RequestOptions,
+) {
+  const { id: param0, ...queryParams } = params;
+  return request<API.ProposalListPage>(
+    `/api/platform/teams/${param0}/admin-transfers`,
+    {
+      method: "GET",
+      params: {
+        ...queryParams,
+      },
+      ...(options || {}),
+    },
+  );
+}
+
 /** ProposeTakeover POST /api/platform/teams/${param0}/admin-transfers */
 export async function proposeTakeover(
   // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
@@ -677,6 +696,28 @@ export async function proposeTakeover(
   const { id: param0, ...queryParams } = params;
   return request<API.AuthorityProposal>(
     `/api/platform/teams/${param0}/admin-transfers`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      params: { ...queryParams },
+      data: body,
+      ...(options || {}),
+    },
+  );
+}
+
+/** Cancel platform team recovery POST /api/platform/teams/${param0}/admin-transfers/${param1}/cancel */
+export async function cancelTakeover(
+  // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
+  params: API.cancelTakeoverParams,
+  body: API.GovernanceMutation,
+  options?: RequestOptions,
+) {
+  const { id: param0, pid: param1, ...queryParams } = params;
+  return request<any>(
+    `/api/platform/teams/${param0}/admin-transfers/${param1}/cancel`,
     {
       method: "POST",
       headers: {
@@ -1333,6 +1374,22 @@ export async function teamAvatar(
   });
 }
 
+/** 此处后端没有提供注释 GET /api/teams/${param0}/credits */
+export async function getTeamCredits(
+  // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
+  params: API.getTeamCreditsParams,
+  options?: RequestOptions,
+) {
+  const { id: param0, ...queryParams } = params;
+  return request<API.TeamCreditView>(`/api/teams/${param0}/credits`, {
+    method: "GET",
+    params: {
+      ...queryParams,
+    },
+    ...(options || {}),
+  });
+}
+
 /** teamList GET /api/teams/${param0}/invitations */
 export async function teamListInvitations(
   // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
@@ -1542,6 +1599,25 @@ export async function teamMemberAvatar(
       ...(options || {}),
     },
   );
+}
+
+/** 此处后端没有提供注释 PATCH /api/teams/${param0}/members/${param1}/credits */
+export async function changeTeamMemberCredits(
+  // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
+  params: API.changeTeamMemberCreditsParams,
+  body: API.TeamCreditChangeRequest,
+  options?: RequestOptions,
+) {
+  const { id: param0, uid: param1, ...queryParams } = params;
+  return request<any>(`/api/teams/${param0}/members/${param1}/credits`, {
+    method: "PATCH",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    params: { ...queryParams },
+    data: body,
+    ...(options || {}),
+  });
 }
 
 /** 此处后端没有提供注释 POST /api/teams/${param0}/members/${param1}/remove */

@@ -183,7 +183,7 @@ func TestTeamLedgerHistoryRequiresCurrentTeamAdministration(t *testing.T) {
 	require.Empty(t, wallet.Entries)
 	require.Equal(t, "98", wallet.GeneralCredits)
 	require.Equal(t, "team", wallet.Payer)
-	require.Equal(t, "2", wallet.RedeemedToday)
+	require.Equal(t, "1", wallet.RedeemedToday, "ordinary members only see their own spend")
 	activity, err := runtime.PersonalCreditActivity(t.Context(), a, 0)
 	require.NoError(t, err)
 	require.Empty(t, activity.Days, "team spending must not enter the personal calendar")

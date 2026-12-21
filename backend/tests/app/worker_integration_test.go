@@ -45,10 +45,12 @@ func TestWorkerRoleRunsMaintenanceOnDatabase(t *testing.T) {
 	healthAddr := localHealthAddress(t)
 	go func() {
 		workerDone <- app.RunWorker(workerCtx, config.Config{
-			Env:              "local",
-			ObjectStorage:    &storageConfig,
-			DBDSN:            dsn,
-			WorkerHealthAddr: healthAddr,
+			Env:                   "local",
+			ObjectStorage:         &storageConfig,
+			DBDSN:                 dsn,
+			WorkerHealthAddr:      healthAddr,
+			CanvasLifecycleOrigin: "grpc://127.0.0.1:1",
+			CanvasServiceToken:    uuid.NewString(),
 		}, zap.NewNop(), "flow")
 	}()
 	t.Cleanup(func() {

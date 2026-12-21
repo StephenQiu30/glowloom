@@ -59,7 +59,8 @@ func resolveScopeFacts(facts ScopeFacts, actor, scope uuid.UUID, write bool) (do
 			return domain.Scope{}, workspacesource.ErrScopeNotFound
 		}
 	case "team":
-		if facts.Scope.TeamID == nil || *facts.Scope.TeamID == uuid.Nil || facts.Scope.OwnerUserID != nil || facts.MemberStatus != "active" || (facts.MemberRole != "member" && facts.MemberRole != "team_admin") || (facts.TeamStatus != "active" && facts.TeamStatus != "archived") || (write && (facts.TeamStatus != "active" || facts.GovernanceBlocked)) {
+		facts.Scope.ReadOnly = facts.MemberRole == TeamViewer || facts.TeamStatus != "active" || facts.GovernanceBlocked
+		if facts.Scope.TeamID == nil || *facts.Scope.TeamID == uuid.Nil || facts.Scope.OwnerUserID != nil || facts.MemberStatus != "active" || !validRole(facts.MemberRole) || (facts.TeamStatus != "active" && facts.TeamStatus != "archived") || (write && facts.Scope.ReadOnly) {
 			return domain.Scope{}, workspacesource.ErrScopeNotFound
 		}
 	default:

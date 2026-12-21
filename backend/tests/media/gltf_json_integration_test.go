@@ -34,7 +34,7 @@ func TestGLTFJSONActualHTTPPrivateOriginalAndIndependentProjectCopy(t *testing.T
 	}
 	store := mediaTestStore(db)
 	service := mediaFixtureRoutedUpload(t, db, store, store, mediaflow.NewUploadProber(validator), mediaflow.FFUploadNormalizer{}, mediaflow.FFUploadRenderer{})
-	query := mediaapp.NewRoutedAssetQuery(store, mediaFixtureReadObjects(t), 5*time.Minute)
+	query := mediaapp.NewRoutedAssetQuery(store, mediaFixtureReadObjects(t), 5*time.Minute).WithPreviewAccess(mediaPreviewAccess(db))
 	router := gin.New()
 	router.Use(httpapi.Middleware("http://127.0.0.1:3000"))
 	group := router.Group("/api")

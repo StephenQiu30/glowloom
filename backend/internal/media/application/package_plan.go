@@ -128,10 +128,7 @@ func (p PackagePlan) Validate() error {
 		return ErrInvalidPackage
 	}
 	for id, a := range assets {
-		required := requiredRenditions(a.Kind)
-		if a.Kind == domain.KindAudio {
-			required = []domain.RenditionKind{domain.RenditionWaveform}
-		}
+		required := requiredUploadRenditions(a.Kind)
 		if len(rends[id]) != len(required) {
 			return ErrInvalidPackage
 		}

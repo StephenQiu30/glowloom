@@ -2,27 +2,53 @@ package app_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
 	"testing"
 
-	"github.com/StephenQiu30/glowloom-server/backend/tests/routerfixture"
-
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/trace/noop"
 	"go.uber.org/zap"
+	"google.golang.org/grpc"
 
+	"github.com/StephenQiu30/glowloom-server/backend/internal/app/aigateway"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app/identityruntime"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app/storageoperator"
+	gatewaypg "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/postgres"
+	gatewayapp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/application"
+	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
+	agentpb "github.com/StephenQiu30/glowloom-server/backend/internal/gen/agent"
+	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 	pgmedia "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/postgres"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/config"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 	"github.com/StephenQiu30/glowloom-server/backend/tests/identityfixture"
+	"github.com/StephenQiu30/glowloom-server/backend/tests/routerfixture"
 )
+
+// The synthetic Agent forwards only the form command. The Go callback verifies
+// the real session, scope, project, quote and payer. No supplier is configured.
+type quoteAdmissionFixture struct {
+	agentpb.UnimplementedAgentRuntimeServer
+	creation aigateway.Creation
+}
+
+func (a *quoteAdmissionFixture) AdmitDirectCreation(ctx context.Context, req *agentpb.DirectCreationRequest) (*agentpb.DirectCreationResponse, error) {
+	return a.creation.ExecuteDirectCreation(ctx, req)
+}
+
+type unexpectedQuoteProvider struct{ t *testing.T }
+
+func (p unexpectedQuoteProvider) Send(context.Context, gatewayapp.Dispatch, func(json.RawMessage) error) (domain.Receipt, error) {
+	p.t.Error("unavailable model must never dispatch")
+	return domain.Receipt{}, domain.ErrUnavailable
+}
 
 // This regression uses the production router, real session/scope middleware and
 // real runtime role. Catalog evidence and funds are synthetic and isolated; it
@@ -57,6 +83,20 @@ func TestBusinessRouterComposesExecutionAvailabilityForQuotesAndConfirmation(t *
 	require.NoError(t, err)
 	account := identityfixture.Create(t, runtime.DB, cfg, "Synthetic availability HTTP", "SyntheticAvailability123")
 	scope := identityfixture.Scope(t, runtime.DB, account.User.ID)
+	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	cfg.AgentOrigin = "grpc://" + listener.Addr().String()
+	cfg.AgentBusinessToken, cfg.AgentServiceToken = uuid.NewString(), uuid.NewString()
+	server := grpc.NewServer()
+	agentpb.RegisterAgentRuntimeServer(server, &quoteAdmissionFixture{creation: aigateway.Creation{
+		Runtime: &aigateway.Runtime{DB: runtime.DB, Provider: unexpectedQuoteProvider{t}},
+	}})
+	done := make(chan error, 1)
+	go func() { done <- server.Serve(listener) }()
+	t.Cleanup(func() {
+		server.Stop()
+		require.NoError(t, <-done)
+	})
 	router, err := routerfixture.NewBusinessRouter(zap.NewNop(), nil, noop.NewTracerProvider(), cfg, runtime.DB, businessUnitRegistry(t), identityruntime.SessionDependencies{})
 	require.NoError(t, err)
 	call := func(method, path string, body any, key string) *httptest.ResponseRecorder {
@@ -81,28 +121,21 @@ func TestBusinessRouterComposesExecutionAvailabilityForQuotesAndConfirmation(t *
 	}
 	require.NoError(t, json.Unmarshal(created.Body.Bytes(), &project))
 	require.NotEqual(t, uuid.Nil, project.ID)
-	require.NoError(t, owner.DB.Exec(`UPDATE workspace.project SET allow_overseas_models=true WHERE id=?`, project.ID).Error)
-	require.NoError(t, owner.DB.Exec(`UPDATE billing.budget SET limit_micros=1000000 WHERE project_id=?`, project.ID).Error)
-	var payer, lot uuid.UUID
-	require.NoError(t, owner.DB.Raw(`SELECT billing.bind_project_wallet(?)`, project.ID).Row().Scan(&payer))
-	require.NoError(t, owner.DB.Raw(`SELECT billing.issue_promotional_credit(?,?,1000000,now()+interval '1 hour',NULL,'synthetic router regression')`, payer, uuid.New()).Row().Scan(&lot))
-	provider, configuration, credential, model, version, purchase, sale, release, validation, evidence := uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	// Publish through the same gateway used by the current catalog. A separate
+	// platform administrator funds the creator's personal space.
+	operator := identityfixture.Create(t, runtime.DB, cfg, "Synthetic operator", "SyntheticOperator123")
+	require.NoError(t, owner.DB.Exec(`UPDATE identity."user" SET platform_role='platform_admin' WHERE id=?`, operator.User.ID).Error)
+	admin := identityfixture.Session(t, runtime.DB, identity.Principal{ID: operator.User.ID, OrgID: operator.User.OrgID})
+	store := gatewaypg.New(runtime.DB, admin, aigateway.Authority)
+	model := uuid.New()
 	modelKey := "000-router-availability-" + model.String()
-	require.NoError(t, owner.DB.Exec(`INSERT INTO catalog.provider(id,key,name,adapter_key,region,status) VALUES(?,?,'Synthetic HTTP fixture','openrouter','overseas','active')`, provider, "router-"+provider.String()).Error)
-	require.NoError(t, owner.DB.Exec(`INSERT INTO catalog.provider_config_version(id,provider_id,preset_version_id,version_no,config,content_hash) VALUES(?,?,'6da07a11-0000-4000-8000-000000000002',1,'{"adapter_key":"openrouter","base_url":"https://openrouter.ai/api/v1","region":"overseas","capabilities":["text"],"timeout_seconds":30,"concurrency_limit":1,"rate_limit_per_min":10}',repeat('a',64))`, configuration, provider).Error)
-	require.NoError(t, owner.DB.Exec(`UPDATE catalog.provider SET current_config_version_id=? WHERE id=?`, configuration, provider).Error)
-	require.NoError(t, owner.DB.Exec(`INSERT INTO catalog.provider_credential(id,provider_id,label,last4,ciphertext,key_id,status) VALUES(?,?,'Synthetic only','test',decode('abcd','hex'),'synthetic','active')`, credential, provider).Error)
-	require.NoError(t, owner.DB.Exec(`INSERT INTO catalog.model_profile(id,model_key,provider_id,capability,display_name,status) VALUES(?,?,?,'text.generate','Synthetic HTTP model','active')`, model, modelKey, provider).Error)
-	require.NoError(t, owner.DB.Exec(`INSERT INTO catalog.model_profile_version(id,model_profile_id,version_no,provider_model_id,modes,limits,param_schema,supports_query,supports_cancel,supports_callback,expected_max_ms,moderation,queue) VALUES(?,?,1,'synthetic/text',ARRAY['text_to_text'],'{"max_outputs":1}','[{"field":"max_tokens","label":"最大输出","type":"integer","component":"input","min":1,"max":32768}]',false,false,false,60000,'provider','provider')`, version, model).Error)
-	require.NoError(t, owner.DB.Exec(`INSERT INTO catalog.price_rule_version(id,model_profile_id,version_no,unit,rule,currency,effective_from,source_url,reviewed_at) VALUES(?,?,1,'per_request','{"base_micros":10}','CNY',now()-interval '1 hour','https://example.invalid/router-pricing',now()-interval '1 hour')`, purchase, model).Error)
-	rule := `{"base_micros":20,"procurement_price_version_id":"` + purchase.String() + `"}`
-	require.NoError(t, owner.DB.Exec(`INSERT INTO catalog.price_rule_version(id,model_profile_id,version_no,unit,rule,currency,effective_from,source_url,reviewed_at) VALUES(?,?,2,'per_request',?::jsonb,'CNY',now()-interval '1 hour','https://example.invalid/router-pricing',now()-interval '1 hour')`, sale, model, rule).Error)
-	require.NoError(t, owner.DB.Exec(`INSERT INTO catalog.model_release(id,model_id,model_version_id,price_version_id,config_version_id,status,upstream_cost) VALUES(?,?,?,?,?,'active','{}')`, release, model, version, sale, configuration).Error)
-	require.NoError(t, owner.DB.Exec(`UPDATE catalog.model_profile SET current_version_id=?,active_release_id=? WHERE id=?`, version, release, model).Error)
-	require.NoError(t, owner.DB.Exec(`INSERT INTO operation.operation(id,project_id,target_type,capability,mode,input_hash,origin,status,region,model_profile_version_id,price_rule_version_id) VALUES(?,?,'free','text.generate','text_to_text',?,'system','completed','overseas',?,?)`, evidence, project.ID, uuid.NewString(), version, sale).Error)
-	require.NoError(t, owner.DB.Exec(`INSERT INTO operation.provider_binding(operation_id,release_id) VALUES(?,?)`, evidence, release).Error)
-	require.NoError(t, owner.DB.Exec(`INSERT INTO operation.provider_credential_binding(operation_id,credential_id) VALUES(?,?)`, evidence, credential).Error)
-	require.NoError(t, owner.DB.Exec(`INSERT INTO catalog.model_validation(id,release_id,credential_id,adapter_version,mode,input_digest,operation_id,status,evidence,completed_at) VALUES(?,?,?,'ai-provider-v1','text_to_text',?,?,'succeeded','{"kind":"real_provider"}',now())`, validation, release, credential, uuid.NewString(), evidence).Error)
+	price := domain.Price{Input: 1000000, Output: 2000000, Currency: "CNY", FX: "1", Multiplier: "1", Discount: "1"}
+	require.NoError(t, store.PublishModel(t.Context(), domain.Model{ID: model, Name: modelKey, Protocol: "chat",
+		Price: price, MaxInput: 8192, MaxOutput: 1000, PurchaseCap: 100000}))
+	route := domain.Route{ID: uuid.New(), ModelID: model, Supplier: uuid.New(), Credential: uuid.New(), Group: uuid.NewString(),
+		Protocol: "chat", BaseURL: "https://supplier.invalid/v1", UpstreamModel: "synthetic", Purchase: price}
+	require.NoError(t, store.PublishRoute(t.Context(), route, []byte("synthetic"), "fixture", 1, 100))
+	require.NoError(t, store.Grant(t.Context(), scope, uuid.NewString(), 100))
 	// Follow the production keyset cursor so prior isolated test runs cannot
 	// hide this fixture behind the first catalog page.
 	catalogPath := "/api/models?project_id=" + project.ID.String() + "&capability=text.generate&mode=text_to_text&limit=200"
@@ -134,20 +167,35 @@ func TestBusinessRouterComposesExecutionAvailabilityForQuotesAndConfirmation(t *
 	quoted := call("POST", path, body, uuid.NewString())
 	require.Equal(t, 201, quoted.Code, quoted.Body.String())
 	var quote struct {
-		ID uuid.UUID `json:"operation_id"`
+		ID          uuid.UUID `json:"operation_id"`
+		ConfirmKey  uuid.UUID `json:"confirm_key"`
+		Confirmable bool      `json:"confirmable"`
 	}
 	require.NoError(t, json.Unmarshal(quoted.Body.Bytes(), &quote))
 	require.NotEqual(t, uuid.Nil, quote.ID)
-	require.NoError(t, owner.DB.Exec(`UPDATE catalog.model_validation SET status='failed' WHERE id=?`, validation).Error)
+	require.True(t, quote.Confirmable)
+	require.NotEqual(t, uuid.Nil, quote.ConfirmKey)
+	// An explicit legacy draft can still be priced without its route. Retire
+	// the alias and its supply before a fresh quote and confirmation.
+	require.NoError(t, owner.DB.Exec(`UPDATE ai.model SET enabled=false WHERE id=?`, model).Error)
+	require.NoError(t, owner.DB.Exec(`UPDATE ai.route SET enabled=false WHERE id=?`, route.ID).Error)
 	rejected := call("POST", path, body, uuid.NewString())
 	require.Equal(t, 409, rejected.Code, rejected.Body.String())
 	require.Contains(t, rejected.Body.String(), `"code":"model_unavailable"`)
-	confirm := call("POST", "/api/operations/"+quote.ID.String()+"/confirm", map[string]any{"project_id": project.ID}, uuid.NewString())
+	confirm := call("POST", "/api/operations/"+quote.ID.String()+"/confirm", map[string]any{"project_id": project.ID}, quote.ConfirmKey.String())
 	require.Equal(t, 409, confirm.Code, confirm.Body.String())
-	require.Contains(t, confirm.Body.String(), `"code":"quote_stale"`)
-	var reservations, quotes int64
-	require.NoError(t, owner.DB.Raw(`SELECT count(*) FROM billing.reservation WHERE project_id=?`, project.ID).Row().Scan(&reservations))
-	require.Zero(t, reservations)
-	require.NoError(t, owner.DB.Raw(`SELECT count(*) FROM operation.operation WHERE project_id=? AND status<>'completed'`, project.ID).Row().Scan(&quotes))
+	// Ordinary form confirmations report the unavailable supply. quote_stale
+	// is reserved for a changed storyboard or other expired quote inputs.
+	require.Contains(t, confirm.Body.String(), `"code":"model_unavailable"`)
+	var available, held, quotes, requests, changes int64
+	require.NoError(t, owner.DB.Raw(`SELECT available, held,
+		(SELECT count(*) FROM ai.quote WHERE scope_id=a.scope_id),
+		(SELECT count(*) FROM ai.request WHERE scope_id=a.scope_id),
+		(SELECT count(*) FROM ai.money_event WHERE scope_id=a.scope_id AND request_id IS NOT NULL)
+		FROM ai.account a WHERE scope_id=?`, scope).Row().Scan(&available, &held, &quotes, &requests, &changes))
+	require.EqualValues(t, 100, available)
+	require.Zero(t, held)
+	require.Zero(t, requests)
+	require.Zero(t, changes)
 	require.EqualValues(t, 1, quotes, "unavailable quote must not persist another operation")
 }

@@ -76,14 +76,10 @@ func (h *UploadHandler) receiveUpload(c *gin.Context, project uuid.UUID, persona
 	h.receiveUploadFor(c, actor, project, personal)
 }
 
-// UploadPersonalFor reuses bounded multipart admission for a server-resolved
-// personal source. Only composition code may supply this authorized principal.
-func (h *UploadHandler) UploadPersonalFor(c *gin.Context, actor application.Actor) {
-	if len(c.Request.URL.Query()) != 0 {
-		httpapi.WriteProblem(c, 422, "invalid_request", nil)
-		return
-	}
-	h.receiveUploadFor(c, actor, uuid.Nil, true)
+// UploadSourceFor uses the server-resolved subject destination and the normal
+// upload admission, idempotency and revision checks.
+func (h *UploadHandler) UploadSourceFor(c *gin.Context, actor application.Actor, project uuid.UUID) {
+	h.receiveUploadFor(c, actor, project, project == uuid.Nil)
 }
 
 func (h *UploadHandler) receiveUploadFor(c *gin.Context, actor application.Actor, project uuid.UUID, personal bool) {

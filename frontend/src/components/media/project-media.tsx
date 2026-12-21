@@ -107,6 +107,7 @@ function AuthorizedProjectMedia({
   signal,
   ...props
 }: PreviewProps & { context: RequestContext; signal?: AbortSignal }) {
+  const readOnly = useSpace().selected?.writable === false;
   const lifetime = useMemo(
     () => (signal ? AbortSignal.any([context.signal, signal]) : undefined),
     [context, signal],
@@ -118,7 +119,8 @@ function AuthorizedProjectMedia({
       <div className="flex size-full flex-col items-center justify-center gap-2 text-xs text-muted-foreground">
         <FileText className="size-5" />
         <span>小说文档</span>
-        {props.large && canRead && (
+        {props.large && readOnly && <span>预览暂不可用</span>}
+        {props.large && canRead && !readOnly && (
           <DownloadButton
             key={context.key}
             load={() =>
@@ -137,9 +139,10 @@ function AuthorizedProjectMedia({
     );
   return canRead ? (
     <PlayableProjectPreview
-      key={context.key}
+      key={JSON.stringify([context.key, readOnly])}
       context={context}
       signal={lifetime}
+      readOnly={readOnly}
       {...props}
     />
   ) : (
@@ -177,7 +180,12 @@ function PlayableProjectPreview({
   playOnOpen = false,
   conversationPlayer = false,
   aspectRatio,
-}: PreviewProps & { context: RequestContext; signal?: AbortSignal }) {
+  readOnly,
+}: PreviewProps & {
+  context: RequestContext;
+  signal?: AbortSignal;
+  readOnly: boolean;
+}) {
   const { url, error, bindSource, playback, fail, retry } = useProjectPreview(
     context,
     true,
@@ -185,6 +193,7 @@ function PlayableProjectPreview({
     id,
     {
       allowDevelopmentURL: true,
+      previewOnly: readOnly,
       thumbnailKind,
       expected: revision === undefined ? undefined : { kind, revision },
       signal,
@@ -193,16 +202,20 @@ function PlayableProjectPreview({
   // The standalone player forwards its ref to the root. Attach the same
   // short-lived lease used by native previews to its single media element.
   const bindPlayer = useCallback(
-    (root: HTMLDivElement | null) =>
-      bindSource(root?.querySelector<HTMLMediaElement>("video, audio") ?? null),
-    [bindSource],
+    (root: HTMLDivElement | null) => {
+      const media = root?.querySelector<HTMLMediaElement>("video, audio");
+      if (readOnly) media?.setAttribute("controlsList", "nodownload");
+      else media?.removeAttribute("controlsList");
+      return bindSource(media ?? null);
+    },
+    [bindSource, readOnly],
   );
   const [decoded, setDecoded] = useState(false);
   if (error && conversationPlayer)
     return (
       <ErrorState
         retrying={false}
-        title="预览暂时不可用"
+        title="预览暂不可用"
         detail={
           error === "expired"
             ? "预览已过期，重试后续播。"
@@ -216,13 +229,13 @@ function PlayableProjectPreview({
     return (
       <span
         className="media-unavailable flex h-full items-center justify-center gap-2 text-xs text-muted-foreground"
-        title="预览暂时不可用"
+        title="预览暂不可用"
       >
         <PlaceholderIcon
           className={thumbnailKind ? "size-8 shrink-0" : "size-4 shrink-0"}
           aria-hidden
         />
-        <span className={compact ? "sr-only" : undefined}>预览暂时不可用</span>
+        <span className={compact ? "sr-only" : undefined}>预览暂不可用</span>
         {large && (
           <Button
             variant="ghost"
@@ -277,6 +290,7 @@ function PlayableProjectPreview({
         {...playback}
         aria-label="视频素材"
         controls={interactive}
+        controlsList={readOnly ? "nodownload" : undefined}
         autoPlay={playOnOpen}
         playsInline
         preload={playOnOpen ? "none" : "metadata"}
@@ -297,6 +311,7 @@ function PlayableProjectPreview({
         {...playback}
         aria-label="音频素材"
         controls
+        controlsList={readOnly ? "nodownload" : undefined}
         preload="metadata"
         onPointerDown={(event) => event.stopPropagation()}
         onKeyDown={(event) => event.stopPropagation()}

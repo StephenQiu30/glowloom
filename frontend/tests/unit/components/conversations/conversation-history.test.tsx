@@ -21,7 +21,9 @@ jest.doMock("@/components/auth/session", () => ({
 }));
 
 jest.doMock("@/components/spaces/space-context", () => ({
-  useSpace: () => ({ selected: { id: "space", writable: true } }),
+  useSpace: () => ({
+    selected: { id: "space", writable: !context.scopeError },
+  }),
 }));
 
 jest.doMock("@/components/conversations/conversation-context", () => ({
@@ -29,7 +31,10 @@ jest.doMock("@/components/conversations/conversation-context", () => ({
 }));
 
 jest.doMock("@/components/conversations/use-conversation-scope", () => ({
-  useConversationScope: () => ({ data: { id: "project" } }),
+  useConversationScope: () =>
+    context.scopeError
+      ? { error: context.scopeError }
+      : { data: { id: "project" } },
 }));
 
 const { ConversationHistory } =
@@ -37,7 +42,14 @@ const { ConversationHistory } =
 const { listAgentSessions } =
   require("@/api/agent") as typeof import("@/api/agent");
 
-const context = { path: "/admin/users", revision: 0, sessionId: "session" };
+const { RequestError } =
+  require("@/lib/request") as typeof import("@/lib/request");
+const context = {
+  path: "/admin/users",
+  revision: 0,
+  sessionId: "session",
+  scopeError: null as Error | null,
+};
 
 afterEach(cleanup);
 
@@ -75,4 +87,21 @@ it("换页保留已确认的空列表，业务刷新保留布局，切换登录�
   expect(view.container.querySelector('[data-slot="skeleton"]')).toBeTruthy();
   await screen.findByText("暂无历史对话");
   expect(list).toHaveBeenCalledTimes(3);
+});
+
+it("只读团队首次访问没有对话容器时显示空状态，失去访问资格时仍提示错误", () => {
+  const before = mockedFunction(listAgentSessions).mock.calls.length;
+  try {
+    context.scopeError = new RequestError("creation_context_empty", 404);
+    const history = <ConversationHistory onNavigate={() => {}} />;
+    const view = render(history);
+    expect(screen.getByText("暂无历史对话")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "重试读取" })).toBeNull();
+    context.scopeError = new RequestError("not_found", 404);
+    view.rerender(<ConversationHistory onNavigate={() => {}} />);
+    expect(screen.getByRole("button", { name: "重试读取" })).toBeTruthy();
+    expect(listAgentSessions).toHaveBeenCalledTimes(before);
+  } finally {
+    context.scopeError = null;
+  }
 });

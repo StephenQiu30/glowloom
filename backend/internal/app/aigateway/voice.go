@@ -20,7 +20,7 @@ import (
 	platform "github.com/StephenQiu30/glowloom-server/backend/internal/platform/objectstorage"
 )
 
-// VoiceJobs is a project-free consumer of the same immutable AI sale and ledger.
+// VoiceJobs uses the original space for both billing and published audio.
 // Optional authority factories are intended for explicit isolated integration fixtures.
 type VoiceJobs struct {
 	Runtime   *Runtime
@@ -28,7 +28,7 @@ type VoiceJobs struct {
 	Access    func(*gorm.DB) subject.VoiceAccess
 }
 
-// NewVoiceJobs composes the project-free Subject speech consumer.
+// NewVoiceJobs composes the Subject speech consumer.
 func NewVoiceJobs(r *Runtime) *VoiceJobs { return &VoiceJobs{Runtime: r} }
 func (v *VoiceJobs) auth() pg.Authority {
 	if v.Authorize != nil {
@@ -195,7 +195,14 @@ func (v *VoiceJobs) Create(ctx context.Context, a identity.Principal, key uuid.U
 			params["speech_rate"] = *in.SpeechRate
 		}
 		raw := canonical(domain.MediaInput{Model: model.Name, Capability: "audio.generate", Mode: "text2audio", Prompt: in.Text, Params: params, OutputCount: 1})
-		call, err := application.Prepare(model, a.ID, a.ScopeID, uuid.Nil, uuid.Nil, "subject-voice/"+a.ID.String()+"/"+key.String(), "subject.voice", raw)
+		project := uuid.Nil
+		if owner.ScopeID != owner.PersonalScopeID {
+			project, err = subjectwire.TeamMediaProject(ctx, tx, media.Actor{ID: a.ID, OrgID: a.OrgID, ScopeID: a.ScopeID, SessionID: a.SessionID, CredentialEpoch: a.CredentialEpoch, PlatformEpoch: a.PlatformEpoch})
+			if err != nil {
+				return err
+			}
+		}
+		call, err := application.Prepare(model, a.ID, a.ScopeID, project, uuid.Nil, "subject-voice/"+a.ID.String()+"/"+key.String(), "subject.voice", raw)
 		if err != nil {
 			return err
 		}
@@ -205,16 +212,22 @@ func (v *VoiceJobs) Create(ctx context.Context, a identity.Principal, key uuid.U
 			return err
 		}
 		call = quote.Call
-		intent, err := pgmedia.NewStorageRoutes(tx).PinStorageWork(ctx, media.StorageWorkOwner{Kind: media.StorageWorkKindSubjectVoice, OwnerID: a.ScopeID, WorkID: call.ID})
-		if err != nil {
-			return err
-		}
-		checkKey := "personal/" + owner.PersonalOrgID.String() + "/" + a.ID.String() + "/audio/" + time.Now().UTC().Format("2006/01") + "/" + outputAssetID(call.ID, 1).String() + ".mp3"
-		if intent.State != media.StorageWorkOpen {
-			return subject.ErrVoiceUnavailable
-		}
-		if err := v.Runtime.Objects.CheckWrite(ctx, platform.Ref{ProfileID: intent.ProfileID, Bucket: intent.Bucket, Key: checkKey}); err != nil {
-			return err
+		if project != uuid.Nil {
+			if err := v.Runtime.PinMediaOutput(ctx, tx, call); err != nil {
+				return err
+			}
+		} else {
+			intent, err := pgmedia.NewStorageRoutes(tx).PinStorageWork(ctx, media.StorageWorkOwner{Kind: media.StorageWorkKindSubjectVoice, OwnerID: a.ScopeID, WorkID: call.ID})
+			if err != nil {
+				return err
+			}
+			checkKey := "personal/" + owner.PersonalOrgID.String() + "/" + a.ID.String() + "/audio/" + time.Now().UTC().Format("2006/01") + "/" + outputAssetID(call.ID, 1).String() + ".mp3"
+			if intent.State != media.StorageWorkOpen {
+				return subject.ErrVoiceUnavailable
+			}
+			if err := v.Runtime.Objects.CheckWrite(ctx, platform.Ref{ProfileID: intent.ProfileID, Bucket: intent.Bucket, Key: checkKey}); err != nil {
+				return err
+			}
 		}
 		if err := tx.Exec("INSERT INTO ai.voice_intent(request_id,scope_id,actor_id,command_key,draft_intent_id,input_hash,input,owner) VALUES(?,?,?,?,?,?,?::jsonb,?::jsonb)", call.ID, a.ScopeID, a.ID, key, in.DraftIntentID, hash, string(canonical(in)), string(canonical(owner))).Error; err != nil {
 			return err

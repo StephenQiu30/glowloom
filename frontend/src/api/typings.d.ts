@@ -449,6 +449,7 @@ declare namespace API {
     target_display_name?: string;
     target_user_id?: string;
     team_id?: string;
+    team_name?: string;
   };
 
   type AuthorityProposalRequest = {
@@ -681,6 +682,13 @@ declare namespace API {
     pid: string;
     /** 保存意图UUID */
     wid: string;
+  };
+
+  type cancelTakeoverParams = {
+    /** Team ID */
+    id: string;
+    /** Proposal ID */
+    pid: string;
   };
 
   type cancelTeamTransferParams = {
@@ -1002,6 +1010,13 @@ declare namespace API {
     rid: string;
   };
 
+  type changeTeamMemberCreditsParams = {
+    /** Team UUID */
+    id: string;
+    /** Member UUID */
+    uid: string;
+  };
+
   type changeTeamMemberRoleParams = {
     /** Resource UUID */
     id: string;
@@ -1254,6 +1269,11 @@ declare namespace API {
     request_decision?: Decision;
     request_delivery_status?: string;
     request_receipt?: AppliedReceipt;
+  };
+
+  type correctAdminCreditSettlementParams = {
+    /** 原请求号 */
+    id: string;
   };
 
   type Count = {
@@ -1563,6 +1583,11 @@ declare namespace API {
     total: number;
   };
 
+  type CreditCorrectionRequest = {
+    reason: string;
+    settlement_id: string;
+  };
+
   type CreditDay = {
     credits: string;
     day: string;
@@ -1689,6 +1714,22 @@ declare namespace API {
     label: string;
     login?: string;
     scope_id: string;
+  };
+
+  type CreditSettlement = {
+    actor_id: string;
+    can_correct: boolean;
+    corrected_at?: string;
+    correction_id?: string;
+    credits: number;
+    label: string;
+    operator_id?: string;
+    payer: "personal" | "team";
+    reason?: string;
+    request_id: string;
+    scope_id: string;
+    settled_at: string;
+    settlement_id: string;
   };
 
   type currentPromptSubmissionParams = {
@@ -3257,6 +3298,11 @@ declare namespace API {
     scope_id?: string;
   };
 
+  type getAdminCreditSettlementParams = {
+    /** 请求号或原结算流水号 */
+    id: string;
+  };
+
   type getAgentControlStatusParams = {
     /** 项目UUID */
     pid: string;
@@ -3788,6 +3834,25 @@ declare namespace API {
   type getSubjectVoiceJobParams = {
     /** 任务UUID */
     job_id: string;
+  };
+
+  type getTeamCreditsParams = {
+    /** Team UUID */
+    id: string;
+    /** Initiating account */
+    user_id?: string;
+    /** Project UUID */
+    project_id?: string;
+    /** Task UUID */
+    request_id?: string;
+    /** Inclusive RFC3339 timestamp */
+    from?: string;
+    /** Exclusive RFC3339 timestamp */
+    to?: string;
+    /** Movement cursor */
+    cursor?: string;
+    /** Page size */
+    limit?: number;
   };
 
   type getTeamMemberExportParams = {
@@ -4766,6 +4831,10 @@ declare namespace API {
   };
 
   type listPersonalOperationHistoryParams = {
+    /** 作者账号 */
+    author_id?: string;
+    /** home/canvas/drama/agent */
+    source?: string;
     /** image/video/audio/document；按能力族分类，含处理中与失败 */
     kind?: string;
     /** 生成能力 */
@@ -4817,6 +4886,17 @@ declare namespace API {
     from?: string;
     /** Exclusive effective start time */
     to?: string;
+  };
+
+  type listPlatformTakeoversParams = {
+    /** Team ID */
+    id: string;
+    /** Signed cursor */
+    cursor?: string;
+    /** Page size */
+    limit?: number;
+    /** Proposal status */
+    status?: string;
   };
 
   type listPlatformTeamInvitationsParams = {
@@ -5796,6 +5876,8 @@ declare namespace API {
   };
 
   type PersonalHistoryItem = {
+    author_id?: string;
+    author_name?: string;
     batch_id?: string | null;
     cancel_requested?: boolean;
     canvas_prompt_preview?: string;
@@ -5815,9 +5897,11 @@ declare namespace API {
     prompt_preview?: string;
     queued?: boolean;
     quote_micros?: number | null;
+    requested_by_me?: boolean;
     retryable?: boolean | null;
     settled_micros?: number | null;
     source?: CanvasSource | null;
+    source_kind?: string;
     started_at?: string | null;
     status?: OperationStatus;
     target_id?: string | null;
@@ -8196,6 +8280,7 @@ declare namespace API {
     id: string;
     kind: string;
     name: string;
+    read_only_reason?: "viewer" | "archived" | "governance_blocked";
     role: string;
     team_id: string;
     writable: boolean;
@@ -8513,7 +8598,8 @@ declare namespace API {
     upscaled?: boolean;
   };
 
-  type SubjectSourceKind = "personal_asset" | "generated_output";
+  type SubjectSourceKind =
+    "personal_asset" | "generated_output" | "project_asset";
 
   type SubjectSourceMedia = {
     byte_size?: number;
@@ -8536,6 +8622,24 @@ declare namespace API {
     page?: number;
     page_size?: number;
     total?: number;
+  };
+
+  type SubjectUploadAsset = {
+    byte_size?: number;
+    duration_ms?: number | null;
+    file_name?: string;
+    height?: number | null;
+    id?: string;
+    kind?: string;
+    mime_type?: string;
+    project_id?: string;
+    revision?: number;
+    width?: number | null;
+  };
+
+  type SubjectUploadResult = {
+    asset?: SubjectUploadAsset;
+    duplicate_of?: string | null;
   };
 
   type SubjectVoice = {
@@ -8784,6 +8888,37 @@ declare namespace API {
     name: string;
   };
 
+  type TeamCreditChangeRequest = {
+    action: "set" | "add" | "clear" | "pause" | "resume";
+    amount?: string;
+    expected_revision: string;
+    member_revision: string;
+    reason: string;
+  };
+
+  type TeamCreditEntryView = {
+    available_delta: string;
+    capability?: string;
+    created_at: string;
+    held_delta: string;
+    id: string;
+    kind: string;
+    project_id?: string;
+    request_id?: string;
+    spent_delta: string;
+    state?: string;
+    user_id: string;
+  };
+
+  type TeamCreditView = {
+    available: string;
+    entries: TeamCreditEntryView[];
+    held: string;
+    manager: boolean;
+    members: TeamMemberCreditView[];
+    next_cursor?: string;
+  };
+
   type TeamInvitationRequest = {
     email?: string;
     team_role?: string;
@@ -8819,6 +8954,15 @@ declare namespace API {
     id: string;
     /** Member ID */
     uid: string;
+  };
+
+  type TeamMemberCreditView = {
+    ceiling?: string;
+    held: string;
+    paused: boolean;
+    revision: string;
+    spent: string;
+    user_id: string;
   };
 
   type TeamMemberPageView = {
@@ -9462,6 +9606,7 @@ declare namespace API {
     library_item_id?: string;
     library_source?: string;
     mime_type?: string;
+    project_id?: string;
   };
 
   type VoiceKind = "catalog" | "sample";
@@ -9552,6 +9697,14 @@ declare namespace API {
     source?: string;
   };
 
+  type WalletMember = {
+    available: string;
+    ceiling?: string;
+    held: string;
+    paused: boolean;
+    spent: string;
+  };
+
   type WalletRequestCharge = {
     charged: string;
     held: string;
@@ -9566,6 +9719,7 @@ declare namespace API {
     general_credits?: string;
     held_credits?: string;
     history_available?: boolean;
+    member?: WalletMember;
     next_cursor?: string;
     payer?: string;
     redeemed_today?: string;

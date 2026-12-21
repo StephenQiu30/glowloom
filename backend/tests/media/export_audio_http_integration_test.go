@@ -201,10 +201,10 @@ func TestExportAudioRealHTTPPrivateM4AWaveformReviewAndDownload(t *testing.T) {
 		t.Fatal("unreviewed audio allowed attachment download")
 	}
 	renditions, err := mediaStore.FindRenditions(t.Context(), mediaActor(actor), project, *rendered.AssetID)
-	if err != nil || len(renditions) != 1 || renditions[0].Kind != mediadomain.RenditionWaveform {
+	if err != nil || len(renditions) != 2 || renditions[0].Kind != mediadomain.RenditionAudioPreview || renditions[1].Kind != mediadomain.RenditionWaveform {
 		t.Fatalf("actual waveform metadata: %+v %v", renditions, err)
 	}
-	waveform, err := objects.Get(t.Context(), renditions[0].ObjectKey)
+	waveform, err := objects.Get(t.Context(), renditions[1].ObjectKey)
 	if err != nil {
 		t.Fatal(err)
 	}

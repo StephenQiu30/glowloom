@@ -182,7 +182,7 @@ func (w *Worker) Execute(ctx context.Context, id WorkID) (domain.ExportJob, erro
 	}()
 	required := []mediadomain.RenditionKind{mediadomain.RenditionPoster, mediadomain.RenditionProxy720p}
 	if kind == domain.OutputAudio {
-		required = []mediadomain.RenditionKind{mediadomain.RenditionWaveform}
+		required = []mediadomain.RenditionKind{mediadomain.RenditionWaveform, mediadomain.RenditionAudioPreview}
 	}
 	if len(rendered) != len(required) {
 		return domain.ExportJob{}, ErrInvalidExport
@@ -201,7 +201,7 @@ func (w *Worker) Execute(ctx context.Context, id WorkID) (domain.ExportJob, erro
 	asset := mediadomain.MediaAsset{ID: assetID, ProjectID: work.Job.ProjectID, Kind: mediaKind, Origin: mediadomain.OriginSystem, Status: mediadomain.StatusProcessing, ObjectKey: key, FileName: fileName, MimeType: output.MIMEType, ByteSize: output.Size, SHA256: &sha, Width: probe.Width, Height: probe.Height, DurationMS: probe.DurationMS, FPS: probe.FPS, AudioChannels: probe.AudioChannels, Codec: probe.Codec, ModerationStatus: mediadomain.ModerationPending, Revision: 1, CreateTime: now, UpdateTime: now}
 	renditions := make([]mediadomain.Rendition, 0, len(rendered))
 	for _, file := range rendered {
-		if file.Result == nil || file.Result.File == nil || file.Width < 1 || file.Height < 1 {
+		if file.Result == nil || file.Result.File == nil || !file.ValidShape() {
 			return domain.ExportJob{}, ErrInvalidExport
 		}
 		objectKey := path.Join(key[:len(key)-len(path.Ext(key))], string(file.Kind)+"."+file.Ext)
@@ -214,9 +214,10 @@ func (w *Worker) Execute(ctx context.Context, id WorkID) (domain.ExportJob, erro
 		if err != nil {
 			return domain.ExportJob{}, err
 		}
-		rw, rh, size := file.Width, file.Height, verified.Size
+		rw, rh := file.Dimensions()
+		size := verified.Size
 		_ = verified.Close()
-		renditions = append(renditions, mediadomain.Rendition{ID: uuid.NewSHA1(assetID, []byte(string(file.Kind))), MediaAssetID: assetID, Kind: file.Kind, ObjectKey: objectKey, Width: &rw, Height: &rh, ByteSize: &size, CreateTime: now, UpdateTime: now})
+		renditions = append(renditions, mediadomain.Rendition{ID: uuid.NewSHA1(assetID, []byte(string(file.Kind))), MediaAssetID: assetID, Kind: file.Kind, ObjectKey: objectKey, Width: rw, Height: rh, ByteSize: &size, CreateTime: now, UpdateTime: now})
 	}
 	return w.store.Commit(ctx, id, asset, renditions)
 }
@@ -250,7 +251,11 @@ func (w *Worker) existingRendition(ctx context.Context, key, mime string, width,
 		return nil, err
 	}
 	probe, err := w.prober.Probe(ctx, file)
-	if err != nil || probe.Width == nil || probe.Height == nil || *probe.Width != width || *probe.Height != height {
+	valid := probe.Width != nil && probe.Height != nil && *probe.Width == width && *probe.Height == height
+	if mime == "audio/mpeg" {
+		valid = probe.Kind == mediadomain.KindAudio && probe.Extension == "mp3" && probe.AudioChannels != nil && *probe.AudioChannels == 1 && probe.DurationMS != nil && *probe.DurationMS > 0
+	}
+	if err != nil || !valid {
 		_ = file.Close()
 		return nil, ErrInvalidExport
 	}

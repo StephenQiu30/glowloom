@@ -429,8 +429,9 @@ func (s *UploadService) preparePackage(ctx context.Context, actor Actor, in Pack
 			p.files[key] = actual
 			for _, rend := range rendered {
 				key := path.Join(strings.TrimSuffix(asset.ObjectKey, path.Ext(asset.ObjectKey)), string(rend.Kind)+"."+rend.Ext)
-				width, height, size := rend.Width, rend.Height, rend.Result.Size
-				p.plan.Renditions = append(p.plan.Renditions, domain.Rendition{ID: uuid.NewSHA1(itemID, []byte("rendition/"+string(rend.Kind))), MediaAssetID: itemID, Kind: rend.Kind, ObjectKey: key, Width: &width, Height: &height, ByteSize: &size, CreateTime: now, UpdateTime: now})
+				width, height := rend.Dimensions()
+				size := rend.Result.Size
+				p.plan.Renditions = append(p.plan.Renditions, domain.Rendition{ID: uuid.NewSHA1(itemID, []byte("rendition/"+string(rend.Kind))), MediaAssetID: itemID, Kind: rend.Kind, ObjectKey: key, Width: width, Height: height, ByteSize: &size, CreateTime: now, UpdateTime: now})
 				p.plan.Objects = append(p.plan.Objects, PackageObject{Key: key, MIMEType: rend.Result.MIMEType, SHA256: rend.Result.SHA256, ByteSize: size})
 				p.files[key] = rend.Result
 			}

@@ -1,5 +1,6 @@
 "use client";
 
+import { isTeamManager } from "@/components/teams/team-labels";
 import {
   useEffect,
   useRef,
@@ -71,7 +72,8 @@ export function CanvasShareDialog({
   );
   const inviteAllowed =
     team.data?.id === teamID &&
-    team.data?.role === "team_admin" &&
+    team.data &&
+    isTeamManager(team.data.role) &&
     team.data.status === "active" &&
     !team.data.governance_blocked &&
     team.data.invitation_enabled &&
@@ -213,7 +215,7 @@ export function CanvasShareDialog({
             {view === "share"
               ? "拥有项目访问权限的成员可通过链接或扫码打开画布。"
               : view === "invite"
-                ? `${team.data?.name ?? "当前团队"} · ${canvasTitle}。受邀人接受后成为普通团队成员，并可访问角色允许的团队内容。`
+                ? `${team.data?.name ?? "当前团队"} · ${canvasTitle}。受邀人接受后成为普通成员，可查看和编辑团队共享的项目、画布与素材。`
                 : expired
                   ? "生成一份新邀请并分享给对方。"
                   : `请发给 ${maskedEmail(email.trim())}。有效期至 ${new Date(grant!.expires_at).toLocaleString("zh-CN")}。`}

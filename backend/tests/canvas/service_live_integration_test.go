@@ -492,3 +492,85 @@ func commitIndependentTestCard(ctx context.Context, store *pgcanvas.Store, runti
 	receipt, err := commands.CommitCommands(authorized, admission.Actor, prepared)
 	return receipt, card, err
 }
+
+// The home conversation starts with a media container, not a provisioned
+// project. Exercise the real cross-database registration and document command.
+func TestIndependentCanvasTeamConversationCreatesSharedDocument(t *testing.T) {
+	ctx := t.Context()
+	db := independentCanvasDatabase(t)
+	owner, member, team, _ := newTeamLiveFixtures(t)
+	projects := workspacewire.ProvideWorkspaceLifecycleStore(member.db)
+	container, err := projects.EnsureIndependentCreation(ctx, member.actor)
+	require.NoError(t, err)
+	require.True(t, container.IndependentMedia)
+	require.Equal(t, uuid.Nil, container.CanvasID)
+	runtime := canvasfixture.RuntimeClient(t)
+	t.Cleanup(func() { _ = runtime.Close() })
+	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	server := grpc.NewServer()
+	token := uuid.NewString()
+	pb.RegisterCanvasLifecycleServer(server, canvaswire.NewLifecycleServer(pgcanvas.NewServiceLifecycle(db), token).WithMutations(db, runtime))
+	go func() { _ = server.Serve(listener) }()
+	t.Cleanup(server.Stop)
+	lifecycle, err := canvaswire.NewLifecycleClient("grpc://"+listener.Addr().String(), token)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = lifecycle.Close() })
+	boundary := agentwire.NewBoundary(member.db, nil).WithCanvasBindings(lifecycle)
+	key := uuid.New()
+	doc, err := boundary.CreatePersonalCanvas(ctx, member.actor, container.ID, key, "私人分镜")
+	require.NoError(t, err)
+	require.NotNil(t, doc)
+	replay, err := boundary.CreatePersonalCanvas(ctx, member.actor, container.ID, key, "私人分镜")
+	require.NoError(t, err)
+	require.Equal(t, doc, replay)
+	require.NoError(t, boundary.CheckCanvas(ctx, owner.actor, container.ID, *doc))
+	var main uuid.UUID
+	require.NoError(t, member.db.Raw("SELECT initial_canvas_id FROM workspace.project WHERE id=? AND owner_scope_id=?", container.ID, member.actor.ScopeID).Row().Scan(&main))
+	require.NotEqual(t, uuid.Nil, main)
+	require.NotEqual(t, main, *doc)
+	var count int
+	require.NoError(t, db.Raw("SELECT count(*) FROM canvas.document WHERE project_id=?", container.ID).Row().Scan(&count))
+	require.Equal(t, 2, count)
+	var name string
+	require.NoError(t, db.Raw("SELECT name FROM canvas.document WHERE id=?", *doc).Row().Scan(&name))
+	require.Equal(t, "对话画布", name)
+
+	// RegisterProject also creates the hidden container's empty primary.
+	// Neither the picker nor the first asset page should expose a second work.
+	query := canvasapp.NewAssetQuery(pgcanvas.NewAssetStore(owner.db, canvaswire.AssetAuthority).WithInventory(lifecycle))
+	page, err := query.List(ctx, owner.actor, canvasapp.AssetListInput{Kind: "canvas", Limit: 1, Sort: "created", Order: "asc"})
+	require.NoError(t, err)
+	require.Len(t, page.Items, 1)
+	require.Equal(t, *doc, page.Items[0].ID)
+	require.Nil(t, page.Next)
+	docs, err := lifecycle.ProductionDocuments(ctx, owner.db, owner.actor, container.ID)
+	require.NoError(t, err)
+	require.Len(t, docs, 1)
+	require.Equal(t, *doc, docs[0].ID)
+	require.NoError(t, member.db.Exec("UPDATE workspace.team_member SET role='viewer' WHERE user_id=? AND team_id=?", member.actor.ID, team).Error)
+	_, err = boundary.CreatePersonalCanvas(ctx, member.actor, container.ID, uuid.New(), "不应写入")
+	require.Error(t, err)
+	require.NoError(t, db.Raw("SELECT count(*) FROM canvas.document WHERE project_id=?", container.ID).Row().Scan(&count))
+	require.Equal(t, 2, count)
+
+	// A previously edited primary is an existing work. It must remain visible
+	// and still belong to this project after introducing the list filter.
+	state, err := lifecycle.ProductionState(ctx, owner.db, owner.actor, main)
+	require.NoError(t, err)
+	card := resourceNode("text")
+	card.Config.Text = ptr("原画布中已保存的正文")
+	_, err = lifecycle.CommitProduction(ctx, owner.db, owner.actor, main, canvasapp.YjsCommandInput{
+		CommandID: uuid.New(), SessionID: uuid.New(), ExpectedRevision: state.CommandDocument.Revision,
+		ExpectedCommitSeq: &state.CommitSeq,
+		Operations:        []canvasdomain.Operation{{Type: "create_node", Node: &card}},
+	})
+	require.NoError(t, err)
+	page, err = query.List(ctx, owner.actor, canvasapp.AssetListInput{Kind: "canvas", Sort: "created", Order: "asc"})
+	require.NoError(t, err)
+	require.Len(t, page.Items, 2)
+	require.Equal(t, main, page.Items[0].ID)
+	docs, err = lifecycle.ProductionDocuments(ctx, owner.db, owner.actor, container.ID)
+	require.NoError(t, err)
+	require.Len(t, docs, 2)
+}

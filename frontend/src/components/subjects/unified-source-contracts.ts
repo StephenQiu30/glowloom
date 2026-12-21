@@ -3,7 +3,7 @@ import { RequestError } from "@/lib/request";
 export type SubjectSourceItem = Required<
   Omit<API.SubjectSourceItem, "project_id" | "media" | "source" | "kind">
 > & {
-  source: "personal_asset" | "generated_output";
+  source: "personal_asset" | "project_asset" | "generated_output";
   project_id?: string;
   kind: "image" | "video" | "audio";
   media: Required<
@@ -58,6 +58,13 @@ export function requireSubjectSourceItem(value: unknown): SubjectSourceItem {
   if (
     item.source === "personal_asset" &&
     item.project_id == null &&
+    item.id === item.media.id &&
+    !item.upscaled
+  )
+    return item;
+  if (
+    item.source === "project_asset" &&
+    isProjectID(item.project_id) &&
     item.id === item.media.id &&
     !item.upscaled
   )

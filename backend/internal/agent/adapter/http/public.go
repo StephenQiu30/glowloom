@@ -72,7 +72,7 @@ func (h *PublicHandler) WithCanvasAccess(check func(context.Context, identity.Pr
 	return h
 }
 
-// WithPrivateCanvas attaches new personal conversations to an idempotent canvas creation.
+// WithPrivateCanvas provisions a canvas in the current project for a private session.
 func (h *PublicHandler) WithPrivateCanvas(create func(context.Context, identity.Principal, uuid.UUID, uuid.UUID, string) (*uuid.UUID, error)) *PublicHandler {
 	h.privateCanvas = create
 	return h
@@ -385,7 +385,7 @@ type CreateRequest struct {
 // @Param pid path string true "项目UUID"
 // @Param body body CreateRequest true "会话"
 // @Success 201 {object} runtimeclient.SessionView
-// @Failure 409 {object} map[string]interface{} "agent_private_canvas_target_required 表示私人目标不可用，会话尚未受理；agent_revision_conflict 表示幂等冲突"
+// @Failure 409 {object} map[string]interface{} "agent_private_canvas_target_required 表示当前空间的画布目标不可用，会话尚未受理；agent_revision_conflict 表示幂等冲突"
 // @Failure 503 {object} map[string]interface{} "agent_unavailable 表示暂时无法确认结果，可用原请求键重试"
 // @Router /api/projects/{pid}/agent/sessions [post]
 func (h *PublicHandler) Create(c *gin.Context) {

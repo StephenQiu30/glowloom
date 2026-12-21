@@ -104,7 +104,7 @@ func sourceCataloguePostgres(t *testing.T) *gorm.DB {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, table := range []string{"storage_profile", "object_location"} {
+	for _, table := range []string{"storage_profile", "object_location", "rendition"} {
 		definition := regexp.MustCompile(`(?s)CREATE TABLE media\.` + table + ` \(.*?\n\);`).Find(schema)
 		if len(definition) == 0 {
 			t.Fatal("canonical storage fixture definition missing", table)
@@ -332,7 +332,7 @@ func TestSubjectCatalogueRealPostgresMixedPagingProvenanceAndLegacyMetadata(t *t
 		t.Fatal("personal source identity used metadata id", item, err)
 	}
 	file, err := store.FindLibraryMedia(t.Context(), mediaBoundaryActor(personal), mediadomain.LibraryScope{Kind: mediadomain.LibraryPersonal}, upload)
-	if err != nil || file.Asset.ID != upload || file.Asset.Personal == nil || file.Asset.Personal.ActorID != target.ID {
+	if err != nil || file.Asset.ID != upload || file.Asset.Personal == nil || file.Asset.Personal.ActorID != target.ID || len(file.Renditions) != 0 {
 		t.Fatal("legacy metadata preview could not resolve original by asset", err)
 	}
 	if err := database.Transaction(func(tx *gorm.DB) error {

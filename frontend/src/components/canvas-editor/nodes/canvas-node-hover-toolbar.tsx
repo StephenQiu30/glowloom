@@ -1,3 +1,4 @@
+import { useCanvasPreviewOnly } from "../lib/canvas-media-context.ts";
 import { ToolbarGroup } from "@/components/ui/toolbar";
 import {
   canvasHeaderInset,
@@ -141,6 +142,7 @@ export function CanvasNodeHoverToolbar({
   extraTools = [],
 }: CanvasNodeHoverToolbarProps) {
   const theme = canvasThemes[useThemeStore((state) => state.theme)];
+  const previewOnly = useCanvasPreviewOnly();
   const [quickImageToolIds, setQuickImageToolIds] = useState<
     ImageQuickToolId[]
   >(["view", "download"]);
@@ -412,22 +414,23 @@ export function CanvasNodeHoverToolbar({
         ),
       )
     : [...baseToolbarTools, ...nodeToolbarTools, ...extraTools];
-  const primaryTools = hasImage
-    ? toolbarTools
-    : hasVideo
-      ? [
-          {
-            id: "preview",
-            title: hasVideo ? "预览视频" : "预览图片",
-            label: "预览",
-            icon: <Maximize2 className="size-4" />,
-            onClick: () => onViewImage(node),
-          },
-          ...toolbarTools.filter((tool) => tool.id === "download"),
-        ]
-      : toolbarTools.filter(
-          (tool) => !["info", "delete", "saveAsset"].includes(tool.id),
-        );
+  const preview = {
+    id: "preview",
+    title: hasVideo ? "预览视频" : "预览图片",
+    label: "预览",
+    icon: <Maximize2 className="size-4" />,
+    onClick: () => onViewImage(node),
+  };
+  if (previewOnly && !hasImage && !hasVideo) return null;
+  const primaryTools = previewOnly
+    ? [preview]
+    : hasImage
+      ? toolbarTools
+      : hasVideo
+        ? [preview, ...toolbarTools.filter((tool) => tool.id === "download")]
+        : toolbarTools.filter(
+            (tool) => !["info", "delete", "saveAsset"].includes(tool.id),
+          );
   const moreTools = [
     ...baseToolbarTools,
     ...nodeToolbarTools,
@@ -504,51 +507,53 @@ export function CanvasNodeHoverToolbar({
             showLabel={isImage && showImageToolLabels}
           />
         ))}
-        <DropdownMenu open={moreOpen} onOpenChange={setMoreOpen}>
-          <DropdownMenuTrigger asChild>
-            <Button
-              variant="ghost"
-              size="icon"
-              data-size="toolbar-icon"
-              aria-label="更多节点操作"
+        {!previewOnly && (
+          <DropdownMenu open={moreOpen} onOpenChange={setMoreOpen}>
+            <DropdownMenuTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon"
+                data-size="toolbar-icon"
+                aria-label="更多节点操作"
+              >
+                <Ellipsis />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent
+              className="z-[80] w-52"
+              align="end"
+              data-canvas-no-zoom
+              onPointerDown={(event) => event.stopPropagation()}
             >
-              <Ellipsis />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent
-            className="z-[80] w-52"
-            align="end"
-            data-canvas-no-zoom
-            onPointerDown={(event) => event.stopPropagation()}
-          >
-            <DropdownMenuGroup>
-              {moreTools.map((tool) => (
-                <DropdownMenuItem
-                  key={tool.id}
-                  variant={tool.danger ? "destructive" : undefined}
-                  onSelect={tool.onClick}
-                >
-                  {tool.icon}
-                  {tool.title}
-                </DropdownMenuItem>
-              ))}
-              {fixedMedia && onRemoveAsset && (
-                <DropdownMenuItem onSelect={() => onRemoveAsset(node)}>
-                  <X />
-                  移除素材
-                </DropdownMenuItem>
-              )}
-              {hasImage && (
-                <DropdownMenuItem onSelect={openImageToolSettings}>
-                  <Settings2 />
-                  配置快捷工具
-                </DropdownMenuItem>
-              )}
-            </DropdownMenuGroup>
-          </DropdownMenuContent>
-        </DropdownMenu>
+              <DropdownMenuGroup>
+                {moreTools.map((tool) => (
+                  <DropdownMenuItem
+                    key={tool.id}
+                    variant={tool.danger ? "destructive" : undefined}
+                    onSelect={tool.onClick}
+                  >
+                    {tool.icon}
+                    {tool.title}
+                  </DropdownMenuItem>
+                ))}
+                {fixedMedia && onRemoveAsset && (
+                  <DropdownMenuItem onSelect={() => onRemoveAsset(node)}>
+                    <X />
+                    移除素材
+                  </DropdownMenuItem>
+                )}
+                {hasImage && (
+                  <DropdownMenuItem onSelect={openImageToolSettings}>
+                    <Settings2 />
+                    配置快捷工具
+                  </DropdownMenuItem>
+                )}
+              </DropdownMenuGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
       </ToolbarGroup>
-      {hasImage ? (
+      {hasImage && !previewOnly ? (
         <ImageToolSettingsModal
           open={imageToolSettingsOpen}
           tools={selectableImageToolbarTools}

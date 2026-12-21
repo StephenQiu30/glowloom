@@ -22,6 +22,7 @@ const (
 // caller's personal source. It never accepts an owner supplied by the browser.
 type SubjectSourceActor interface {
 	PersonalSourceActor(context.Context, Actor, bool) (Actor, error)
+	TeamUploadProject(context.Context, Actor) (uuid.UUID, error)
 }
 
 // SubjectCatalogueQuery filters the full authorized mixed catalogue before paging.
@@ -61,6 +62,7 @@ type SubjectSourceKind string
 const (
 	SubjectSourcePersonalAsset   SubjectSourceKind = "personal_asset"
 	SubjectSourceGeneratedOutput SubjectSourceKind = "generated_output"
+	SubjectSourceProjectAsset    SubjectSourceKind = "project_asset"
 	SubjectSourceRevisionInitial int64             = 0
 )
 
@@ -87,6 +89,9 @@ func (i SubjectSourceItem) Validate() error {
 	if i.Source == SubjectSourcePersonalAsset && i.ProjectID == nil && i.ID == i.Media.ID && !i.Upscaled {
 		return nil
 	}
+	if i.Source == SubjectSourceProjectAsset && i.ProjectID != nil && *i.ProjectID != uuid.Nil && i.ID == i.Media.ID && !i.Upscaled {
+		return nil
+	}
 	if i.Source == SubjectSourceGeneratedOutput && i.ProjectID != nil && *i.ProjectID != uuid.Nil {
 		return nil
 	}
@@ -110,9 +115,9 @@ type SubjectCatalogue interface {
 	Detail(context.Context, Actor, uuid.UUID) (SubjectSourceItem, error)
 }
 
-// SubjectSourcePreview signs only a server-resolved ordinary media owner.
+// SubjectSourcePreview authorizes the target and resolves the file under the source owner.
 type SubjectSourcePreview interface {
-	Preview(context.Context, Actor, domain.LibraryScope, uuid.UUID) (LibraryMediaPreview, error)
+	PreviewSource(context.Context, Actor, Actor, domain.LibraryScope, uuid.UUID) (LibraryMediaPreview, error)
 }
 
 // SubjectLibrary shares actual media queries without widening normal routes.
@@ -140,6 +145,37 @@ func (s *SubjectLibrary) SourceActor(ctx context.Context, actor Actor, write boo
 		return Actor{}, ErrNotFound
 	}
 	return resolved, nil
+}
+
+// SubjectUploadResult describes either a personal asset or a team project asset.
+type SubjectUploadResult struct {
+	Asset       SubjectUploadAsset `json:"asset"`
+	DuplicateOf *uuid.UUID         `json:"duplicate_of" extensions:"x-nullable"`
+}
+
+// SubjectUploadAsset carries the project identity required to bind team files.
+type SubjectUploadAsset struct {
+	LibraryAssetSummary
+	ProjectID *uuid.UUID `json:"project_id,omitempty"`
+}
+
+// UploadTarget resolves the target from the authenticated scope before consuming a body.
+func (s *SubjectLibrary) UploadTarget(ctx context.Context, actor Actor) (uuid.UUID, error) {
+	personal, err := s.SourceActor(ctx, actor, true)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	if actor.ScopeID == personal.ScopeID {
+		if actor.OrgID != personal.OrgID {
+			return uuid.Nil, ErrNotFound
+		}
+		return uuid.Nil, nil
+	}
+	project, err := s.actor.TeamUploadProject(ctx, actor)
+	if err == nil && project == uuid.Nil {
+		return uuid.Nil, ErrNotFound
+	}
+	return project, err
 }
 
 // List retains target authority before reading a complete mixed catalogue.
@@ -208,7 +244,7 @@ func (s *SubjectLibrary) Preview(ctx context.Context, actor Actor, id uuid.UUID)
 		}
 		scope = domain.LibraryScope{Kind: domain.LibraryPersonal}
 	}
-	preview, err := s.files.Preview(ctx, owner, scope, item.Media.ID)
+	preview, err := s.files.PreviewSource(ctx, actor, owner, scope, item.Media.ID)
 	if err != nil {
 		return LibraryMediaPreview{}, err
 	}

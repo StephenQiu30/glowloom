@@ -265,7 +265,7 @@ func (s *Teams) UpdateProfile(ctx context.Context, a identity.Principal, id uuid
 		if err != nil {
 			return err
 		}
-		if team.ActorRole != "team_admin" {
+		if !team.ManagesTeam() {
 			return ErrTeamForbidden
 		}
 		if team.Status != "active" || team.GovernanceBlocked {

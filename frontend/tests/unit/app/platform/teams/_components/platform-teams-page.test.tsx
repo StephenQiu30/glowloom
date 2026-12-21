@@ -276,7 +276,132 @@ it("表格行直接打开团队资料编辑，保存复用详情版本与操作�
   );
   fireEvent.click(screen.getByRole("button", { name: "查看 更新名称" }));
   const details = await screen.findByRole("dialog", { name: "团队详情" });
-  for (const label of ["停用团队", "管理交接", "管理邀请"]) {
+  expect(
+    within(details).queryByRole("button", { name: "所有权接管" }),
+  ).toBeNull();
+  for (const label of ["停用团队", "管理邀请"]) {
     expect(within(details).getByRole("button", { name: label })).toBeTruthy();
   }
+});
+
+it("平台发起冻结接管前说明限额影响，发起人可撤销，撤销按团队和提议版本提交", async () => {
+  const team = {
+    id: "recover",
+    name: "归档团队",
+    status: "archived",
+    governance_blocked: true,
+    revision: "6",
+  };
+  const target = "55b4ca9b-01ab-4c66-88b6-12fa4dcbc793";
+  const endpoint = "/api/platform/teams/recover/admin-transfers";
+  let pending = false;
+  mockedFunction(request).mockImplementation(async (url, options) => {
+    if (url === "/api/platform/teams") return { items: [team] };
+    if (url === "/api/platform/teams/recover") return team;
+    if (url === endpoint && options?.method === "POST") {
+      pending = true;
+      return { id: "p1" };
+    }
+    if (url === endpoint)
+      return {
+        items: pending
+          ? [
+              {
+                id: "p1",
+                source_user_id: "admin",
+                target_user_id: target,
+                status: "pending",
+                revision: "2",
+              },
+            ]
+          : [],
+      };
+    if (url === endpoint + "/p1/cancel") pending = false;
+    return {};
+  });
+  render(<PlatformTeamsPage />);
+  fireEvent.click(await screen.findByRole("button", { name: "查看 归档团队" }));
+  fireEvent.click(await screen.findByRole("button", { name: "所有权接管" }));
+  const field = await screen.findByLabelText("接管目标账号 ID");
+  const directory = screen.getByRole("link", { name: "用户管理" });
+  expect(directory.getAttribute("href")).toBe("/admin/users");
+  expect(directory.getAttribute("target")).toBe("_blank");
+  expect(directory.getAttribute("rel")).toContain("noopener");
+  expect(screen.getByText(/已恢复账号的在任所有者/)).toBeTruthy();
+  fireEvent.change(field, { target: { value: target } });
+  fireEvent.click(screen.getByRole("button", { name: "发起接管提议" }));
+  const confirm = async (name: string, impact: RegExp) => {
+    const dialog = within(await screen.findByRole("dialog", { name }));
+    expect(dialog.getByText(impact)).toBeTruthy();
+    fireEvent.change(dialog.getByLabelText("操作原因"), {
+      target: { value: "平台已核实申请" },
+    });
+    fireEvent.change(dialog.getByLabelText("当前密码"), {
+      target: { value: "test-password" },
+    });
+    fireEvent.click(dialog.getByRole("button", { name: "确认操作" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name })).toBeNull(),
+    );
+  };
+  await confirm(
+    "提议接管团队所有权",
+    /新接任者将先解除积分上限和消费暂停，原所有者复任时限额不变。保留累计用量和归档状态/,
+  );
+  expect(request).toHaveBeenCalledWith(
+    endpoint,
+    expect.objectContaining({
+      method: "POST",
+      data: {
+        target_user_id: target,
+        expected_revision: "6",
+        reason: "平台已核实申请",
+      },
+    }),
+  );
+  fireEvent.click(await screen.findByRole("button", { name: "撤销接管提议" }));
+  await confirm("撤销接管提议", /成员的积分限制保持不变/);
+  expect(request).toHaveBeenCalledWith(
+    endpoint + "/p1/cancel",
+    expect.objectContaining({
+      method: "POST",
+      data: { expected_revision: "2", reason: "平台已核实申请" },
+    }),
+  );
+  expect(
+    await screen.findByRole("button", { name: "发起接管提议" }),
+  ).toBeTruthy();
+});
+
+it("其他平台管理员不能撤销他人发起的接管提议", async () => {
+  const team = {
+    id: "other",
+    name: "待接管团队",
+    status: "active",
+    governance_blocked: true,
+    revision: "4",
+  };
+  mockedFunction(request).mockImplementation(async (url) => {
+    if (url === "/api/platform/teams") return { items: [team] };
+    if (url === "/api/platform/teams/other") return team;
+    return {
+      items: [
+        {
+          id: "p2",
+          source_user_id: "different",
+          target_user_id: "new-owner",
+          status: "pending",
+          revision: "1",
+        },
+      ],
+    };
+  });
+  render(<PlatformTeamsPage />);
+  fireEvent.click(
+    await screen.findByRole("button", { name: "查看 待接管团队" }),
+  );
+  fireEvent.click(await screen.findByRole("button", { name: "所有权接管" }));
+  expect(await screen.findByText("等待账号 new-owner 确认")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "撤销接管提议" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "发起接管提议" })).toBeNull();
 });

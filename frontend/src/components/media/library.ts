@@ -26,6 +26,7 @@ export function requireLibraryPage(
   value: unknown,
   actorID: string,
   cursorLimit?: number,
+  projectID?: string,
 ): LibraryPage {
   const p = value as Partial<LibraryPage> | null;
   if (
@@ -33,8 +34,8 @@ export function requireLibraryPage(
     p.current_actor_id !== actorID ||
     !isProjectID(p.current_org_id) ||
     !isProjectID(p.library_id) ||
-    p.scope?.kind !== "personal" ||
-    p.scope.project_id ||
+    p.scope?.kind !== (projectID ? "project" : "personal") ||
+    (p.scope.project_id ?? undefined) !== projectID ||
     !revision(p.revision) ||
     !revision(p.total) ||
     !Array.isArray(p.items) ||
@@ -87,8 +88,10 @@ export function requireLibraryReceipt(
     r.current_actor_id !== base.current_actor_id ||
     r.current_org_id !== base.current_org_id ||
     r.library_id !== base.library_id ||
-    r.scope?.kind !== "personal" ||
-    r.scope.project_id ||
+    !base.scope?.kind ||
+    r.scope?.kind !== base.scope.kind ||
+    (r.scope.project_id ?? undefined) !==
+      (base.scope.project_id ?? undefined) ||
     r.revision !== base.revision + 1 ||
     !Array.isArray(r.items)
   )

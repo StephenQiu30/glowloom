@@ -68,7 +68,7 @@ func normalizeExportFilter(team bool, f ExportFilter) (ExportFilter, error) {
 		f.To = &v
 	}
 	if team {
-		if f.PlatformRole != "" || f.Verified != nil || f.InTeam != nil || f.Order != "" || (f.Role != "" && f.Role != "member" && f.Role != "team_admin") || (f.Status != "" && f.Status != "active" && f.Status != "suspended" && f.Status != "removed") {
+		if f.PlatformRole != "" || f.Verified != nil || f.InTeam != nil || f.Order != "" || (f.Role != "" && f.Role != "member" && f.Role != "team_admin" && f.Role != "team_owner" && f.Role != "viewer") || (f.Status != "" && f.Status != "active" && f.Status != "suspended" && f.Status != "removed") {
 			return f, ErrInvalidDirectoryFilter
 		}
 	} else {

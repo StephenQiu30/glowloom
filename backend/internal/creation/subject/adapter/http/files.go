@@ -1,11 +1,13 @@
 package http
 
 import (
+	"errors"
 	"mime"
 
 	"github.com/gin-gonic/gin"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/subject/application"
+	media "github.com/StephenQiu30/glowloom-server/backend/internal/media/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/httpapi"
 )
 
@@ -51,6 +53,10 @@ func (h *FileHandler) Media(c *gin.Context) {
 		return
 	}
 	file, err := h.files.Media(c.Request.Context(), currentActor(c), id, version, binding)
+	if errors.Is(err, media.ErrPreviewUnavailable) {
+		httpapi.WriteProblem(c, 409, "preview_unavailable", nil)
+		return
+	}
 	if err != nil {
 		writeError(c, err)
 		return

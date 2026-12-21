@@ -22,6 +22,12 @@ jest.doMock("@/lib/request", () => ({
   request: mockFn(),
 }));
 
+jest.doMock("@/components/spaces/space-context", () => ({
+  useSpace: () => ({
+    spaces: [{ kind: "team", team_id: "team-1", name: "映光工作室" }],
+  }),
+}));
+
 jest.doMock("next/navigation", () => ({ useRouter: () => mocks }));
 
 jest.doMock("next-themes", () => ({
@@ -147,8 +153,12 @@ it("last administrator duties prevent showing confirmation flow", async () => {
     url === "/api/me/deletion/preview"
       ? {
           revision: "1",
-          team_ids: [],
-          blocking_duties: ["last_platform_administrator"],
+          team_ids: ["team-1", "team-2"],
+          blocking_duties: [
+            "platform_admin",
+            "team_owner:team-1",
+            "team_admin:team-2",
+          ],
           policy_version: "soft-delete-v1",
         }
       : original(url, options),
@@ -162,7 +172,15 @@ it("last administrator duties prevent showing confirmation flow", async () => {
   });
   fireEvent.click(await screen.findByText("注销账号"));
   fireEvent.click(screen.getByText("检查注销影响"));
-  expect(await screen.findByText("last_platform_administrator")).toBeTruthy();
+  expect(
+    await screen.findByText("请先指定另一位可用的平台管理员。"),
+  ).toBeTruthy();
+  expect(screen.getByText(/请先转让团队所有权/)).toBeTruthy();
+  expect(
+    screen.getByRole("link", { name: "映光工作室" }).getAttribute("href"),
+  ).toBe("/teams/team-1");
+  expect(screen.getByText("请联系平台管理员确认团队负责人。")).toBeTruthy();
+  expect(screen.queryByText(/team_owner:|team_admin:/)).toBeNull();
   expect(screen.queryByText("验证密码并发送验证码")).toBeNull();
   expect(mocks.clear).not.toHaveBeenCalled();
 });

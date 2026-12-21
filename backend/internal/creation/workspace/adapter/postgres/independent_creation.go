@@ -7,20 +7,10 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
+	workspacesource "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application/source"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/domain"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 )
-
-// IndependentProjectOrganization resolves a live personal project owned by the actor.
-func IndependentProjectOrganization(ctx context.Context, tx *gorm.DB, actorID, scopeID, projectID uuid.UUID) (uuid.UUID, error) {
-	var orgID uuid.UUID
-	err := tx.WithContext(ctx).Table("workspace.project AS p").Select("p.org_id").
-		Joins("JOIN workspace.creation_scope s ON s.id = p.owner_scope_id").
-		Where("p.id = ? AND s.id = ? AND s.kind = 'personal' AND s.owner_user_id = ?", projectID, scopeID, actorID).
-		Where("p.independent_media AND p.status = ? AND NOT p.is_delete", domain.ProjectStatusActive).
-		Row().Scan(&orgID)
-	return orgID, err
-}
 
 // EnsureIndependentCreation resolves a hidden, stable media container after
 // rechecking the active creation scope in the same transaction.
@@ -30,7 +20,8 @@ func (s *Store) EnsureIndependentCreation(ctx context.Context, actor identity.Pr
 	}
 	var project domain.Project
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := s.requireScope(ctx, tx, actor, false); err != nil {
+		scope, err := s.resolveRequestScope(ctx, tx, actor, false)
+		if err != nil {
 			return err
 		}
 		if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", "independent-creation/"+actor.ScopeID.String()).Error; err != nil {
@@ -43,6 +34,9 @@ func (s *Store) EnsureIndependentCreation(ctx context.Context, actor identity.Pr
 			return fmt.Errorf("read independent creation: %w", read.Error)
 		}
 		if read.RowsAffected == 0 {
+			if scope.ReadOnly {
+				return workspacesource.ErrCreationContextEmpty
+			}
 			if err := s.requireScope(ctx, tx, actor, true); err != nil {
 				return err
 			}
@@ -57,17 +51,16 @@ func (s *Store) EnsureIndependentCreation(ctx context.Context, actor identity.Pr
 				return err
 			}
 		}
-		var err error
 		project, err = readProjectInTx(tx, actor.OrgID, row.ID)
 		return err
 	})
 	return project, err
 }
 
-// BindPersonalContainer publishes the registered primary for a hidden media container.
+// BindIndependentContainer publishes the registered primary for a hidden media container.
 // The scope advisory lock is held by EnsureIndependentCreation in this transaction.
-func BindPersonalContainer(tx *gorm.DB, actor identity.Principal, project, main uuid.UUID) error {
-	r := tx.Exec(`UPDATE workspace.project SET initial_canvas_id=? WHERE id=? AND owner_id=? AND owner_scope_id=? AND org_id=? AND independent_media AND NOT is_delete AND status='active' AND initial_canvas_id IS NULL`, main, project, actor.ID, actor.ScopeID, actor.OrgID)
+func BindIndependentContainer(tx *gorm.DB, actor identity.Principal, project, main uuid.UUID) error {
+	r := tx.Exec(`UPDATE workspace.project SET initial_canvas_id=? WHERE id=? AND owner_scope_id=? AND org_id=? AND independent_media AND NOT is_delete AND status='active' AND initial_canvas_id IS NULL`, main, project, actor.ScopeID, actor.OrgID)
 	if r.Error != nil {
 		return r.Error
 	}

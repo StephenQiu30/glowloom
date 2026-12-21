@@ -54,6 +54,7 @@ type Preview struct {
 
 // AssetQuery owns media eligibility and safe projections for preview and canvas references.
 type AssetQuery struct {
+	access       PreviewAccess
 	store        AssetReader
 	objectSigner ObjectSigner
 	previewTTL   time.Duration
@@ -145,7 +146,11 @@ func (q *AssetQuery) Preview(ctx context.Context, a Actor, p, id uuid.UUID) (Pre
 	if err != nil {
 		return Preview{}, err
 	}
-	grant, err := signMediaObject(ctx, asset.ObjectLocation, asset.ObjectKey, q.objectSigner, q.previewTTL)
+	location, key, err := q.previewObject(ctx, a, asset)
+	if err != nil {
+		return Preview{}, err
+	}
+	grant, err := signMediaObject(ctx, location, key, q.objectSigner, q.previewTTL)
 	if err != nil {
 		return Preview{}, err
 	}
@@ -155,6 +160,13 @@ func (q *AssetQuery) Preview(ctx context.Context, a Actor, p, id uuid.UUID) (Pre
 	}
 	if current.Revision != asset.Revision || !sameObjectLocation(current.ObjectLocation, asset.ObjectLocation) {
 		return Preview{}, ErrNotFound
+	}
+	currentLocation, currentKey, err := q.previewObject(ctx, a, current)
+	if err != nil {
+		return Preview{}, err
+	}
+	if currentKey != key || !sameObjectLocation(location, currentLocation) {
+		return Preview{}, ErrPreviewUnavailable
 	}
 	if !grant.ExpiresAt.After(time.Now()) {
 		return Preview{}, ErrUnavailable

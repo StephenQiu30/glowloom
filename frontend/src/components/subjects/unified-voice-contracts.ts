@@ -1,3 +1,4 @@
+import { creditBlockMessage } from "@/components/billing/credit-block";
 import { isProjectID } from "@/components/projects/project";
 import { RequestError } from "@/lib/request";
 import type { SelectedSubjectMedia } from "./unified-contracts";
@@ -116,6 +117,7 @@ export function requireSubjectVoiceJob(
       value.status !== "succeeded" ||
       !record(media) ||
       !isProjectID(media.asset_id) ||
+      (media.project_id !== undefined && !isProjectID(media.project_id)) ||
       !positive(media.asset_revision) ||
       media.kind !== "audio" ||
       !nonempty(media.mime_type) ||
@@ -130,6 +132,8 @@ export function requireSubjectVoiceJob(
 }
 
 export function subjectVoiceError(code?: string) {
+  const blocked = creditBlockMessage(code);
+  if (blocked) return blocked;
   if (code === "voice_storage_unavailable")
     return "对象存储尚未配置或就绪，请先完成TOS配置与存储迁移。";
   if (

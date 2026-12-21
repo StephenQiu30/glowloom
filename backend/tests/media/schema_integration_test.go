@@ -82,9 +82,9 @@ func assertMediaRelationships(t *testing.T, database *gorm.DB) {
 		return database.Exec(`
 			INSERT INTO media.media_asset
 			  (id, project_id, kind, origin, status, object_key, file_name, mime_type,
-			   byte_size, sha256, source_operation_id,object_location_id)
+			   byte_size, sha256, source_operation_id,object_location_id,provider_key,model_key,region)
 			VALUES (?::uuid, ?::uuid, ?, 'generated', ?, ?, 'reference.mp4', 'video/mp4',
-			        ?, 'same-hash', ?::uuid,?)
+			        ?, 'same-hash', ?::uuid,?,'fixture','fixture-video','domestic')
 		`, id, projectID, kind, status, objectKey, byteSize, operationID, location.ID).Error
 	}
 	if err := insertAsset(assetA, projectA, operationA, "video", "ready", "projects/"+projectA+"/video/a.mp4", 1024); err != nil {

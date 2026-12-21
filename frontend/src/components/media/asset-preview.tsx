@@ -9,41 +9,70 @@ import {
   requirePreview,
   type LibraryItem,
 } from "./library";
+import { useMediaSource } from "./use-media-source";
 import { NearViewport } from "./near-viewport";
 
 export function AssetPreview({
   item,
+  projectID,
+  readOnly,
   large = false,
 }: {
   item: LibraryItem;
+  projectID?: string;
+  readOnly?: boolean;
   large?: boolean;
 }) {
-  if (large) return <LibraryMediaPreview item={item} large />;
+  const preview = (
+    <LibraryMediaPreview
+      key={JSON.stringify([
+        projectID,
+        item.id,
+        item.revision,
+        item.kind,
+        readOnly === true,
+      ])}
+      item={item}
+      projectID={projectID}
+      readOnly={readOnly}
+      large={large}
+    />
+  );
+  if (large) return preview;
   return (
     <NearViewport inline className="relative grid size-full place-items-center">
-      <LibraryMediaPreview item={item} large={false} />
+      {preview}
     </NearViewport>
   );
 }
 
 function LibraryMediaPreview({
   item,
+  projectID,
+  readOnly,
   large,
 }: {
   item: LibraryItem;
+  projectID?: string;
+  readOnly?: boolean;
   large: boolean;
 }) {
   const kind = item.kind;
   const visual = kind === "image" || kind === "video";
   const readable = visual || (large && kind === "audio");
   const [url, setURL] = useState("");
+  const bindSource = useMediaSource<HTMLMediaElement>(url);
   const [failed, setFailed] = useState(false);
   const [retry, setRetry] = useState(0);
   useEffect(() => {
     if (!readable) return;
     const controller = new AbortController();
     previewLibraryMediaAsset(
-      { item_id: item.id, scope: "personal" },
+      {
+        item_id: item.id,
+        scope: projectID ? "project" : "personal",
+        project_id: projectID,
+      },
       { signal: controller.signal },
     )
       .then((v) =>
@@ -58,7 +87,7 @@ function LibraryMediaPreview({
         if (!controller.signal.aborted) setFailed(true);
       });
     return () => controller.abort();
-  }, [item.id, kind, large, readable, retry, visual]);
+  }, [item.id, kind, large, readable, retry, visual, projectID]);
   const Icon =
     item.kind === "image"
       ? ImageIcon
@@ -71,7 +100,7 @@ function LibraryMediaPreview({
     return (
       <span className="asset-placeholder">
         <Icon size={36} strokeWidth={1.2} />
-        {large && <span>下载原件以查看</span>}
+        {large && <span>{readOnly ? "预览暂不可用" : "下载原件以查看"}</span>}
       </span>
     );
   if (failed)
@@ -109,8 +138,9 @@ function LibraryMediaPreview({
   if (url && large && item.kind === "video")
     return (
       <video
-        src={url}
+        ref={bindSource}
         controls
+        controlsList={readOnly ? "nodownload" : undefined}
         playsInline
         className="h-full w-full"
         onError={() => setFailed(true)}
@@ -119,8 +149,9 @@ function LibraryMediaPreview({
   if (url && large && item.kind === "audio")
     return (
       <audio
-        src={url}
+        ref={bindSource}
         controls
+        controlsList={readOnly ? "nodownload" : undefined}
         className="w-full"
         onError={() => setFailed(true)}
       />

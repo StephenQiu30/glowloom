@@ -80,8 +80,8 @@ func TestMediaPackageActualAllAcceptedKindsSourceZIPExactOriginalsAndIndependent
 		t.Fatal("whole kinds package", job, err)
 	}
 	keys := packageCleanup(t, db, repo, objects, actor, scope)
-	if len(keys) != 13 {
-		t.Fatal("ZIP + seven originals + two GIF/two video/one audio renditions", len(keys))
+	if len(keys) != 14 {
+		t.Fatal("ZIP + seven originals + two GIF/two video/waveform/audio preview", len(keys))
 	}
 	var plan mediaapp.PackagePlan
 	var frozen []byte
@@ -92,6 +92,26 @@ func TestMediaPackageActualAllAcceptedKindsSourceZIPExactOriginalsAndIndependent
 	plan.Request.ArchiveSHA256, plan.Request.ArchiveBytes = plan.Objects[0].SHA256, plan.Objects[0].ByteSize
 	if err := plan.Validate(); err != nil {
 		t.Fatal("valid closed plan", err)
+	}
+	audioPreviews := 0
+	for _, rendition := range plan.Renditions {
+		if rendition.Kind != domain.RenditionAudioPreview {
+			continue
+		}
+		audioPreviews++
+		info, err := glbTestObjects(t).Stat(t.Context(), rendition.ObjectKey)
+		if err != nil || info.ContentType != "audio/mpeg" || info.Size < 1 || info.SHA256 == "" ||
+			rendition.Width != nil || rendition.Height != nil || rendition.ByteSize == nil || *rendition.ByteSize != info.Size {
+			t.Fatal("expected a separately stored MP3 without image dimensions", info, err)
+		}
+		for _, asset := range plan.Assets {
+			if asset.ID == rendition.MediaAssetID && (asset.Kind != domain.KindAudio || asset.SHA256 == nil || info.SHA256 == *asset.SHA256) {
+				t.Fatal("the audio preview must be independent of the original")
+			}
+		}
+	}
+	if audioPreviews != 1 {
+		t.Fatal("expected exactly one audio preview", audioPreviews)
 	}
 	source, err := glbTestObjects(t).Get(t.Context(), plan.Objects[0].Key)
 	if err != nil {

@@ -5,6 +5,7 @@ import (
 	"strconv"
 
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 
 	media "github.com/StephenQiu30/glowloom-server/backend/internal/media/application"
 	mediadomain "github.com/StephenQiu30/glowloom-server/backend/internal/media/domain"
@@ -19,7 +20,7 @@ type SourceHandler struct {
 
 // SourceUploader shares the process's existing multipart admission gate.
 type SourceUploader interface {
-	UploadPersonalFor(*gin.Context, media.Actor)
+	UploadSourceFor(*gin.Context, media.Actor, uuid.UUID)
 }
 
 // NewSourceHandler injects real source queries and the existing bounded uploader.
@@ -48,6 +49,8 @@ func sourceError(c *gin.Context, err error) {
 		httpapi.WriteProblem(c, 403, "forbidden", nil)
 	case errors.Is(err, media.ErrInvalidQuery), errors.Is(err, mediadomain.ErrInvalidLibrary):
 		httpapi.WriteProblem(c, 422, "invalid_request", nil)
+	case errors.Is(err, media.ErrPreviewUnavailable):
+		httpapi.WriteProblem(c, 409, "preview_unavailable", nil)
 	case errors.Is(err, media.ErrNotFound):
 		httpapi.WriteProblem(c, 404, "not_found", nil)
 	default:
@@ -171,15 +174,20 @@ func (h *SourceHandler) Preview(c *gin.Context) {
 // @Param Idempotency-Key header string true "UUID永久幂等键"
 // @Param file formData file true "单文件；真实媒体上传门禁"
 // @Param local_review_confirmed formData boolean true "已确认内容及使用权限"
-// @Success 201 {object} media.PersonalUploadResult
+// @Success 201 {object} media.SubjectUploadResult
 // @Failure 422 {object} httpapi.Problem
 // @Failure 403 {object} httpapi.Problem
 // @Router /api/subjects/sources/uploads [post]
 func (h *SourceHandler) Upload(c *gin.Context) {
-	actor, err := h.sources.SourceActor(c.Request.Context(), mediaSourceActor(c), true)
+	if len(c.Request.URL.Query()) != 0 {
+		httpapi.WriteProblem(c, 422, "invalid_request", nil)
+		return
+	}
+	actor := mediaSourceActor(c)
+	project, err := h.sources.UploadTarget(c.Request.Context(), actor)
 	if err != nil {
 		sourceError(c, err)
 		return
 	}
-	h.uploads.UploadPersonalFor(c, actor)
+	h.uploads.UploadSourceFor(c, actor, project)
 }

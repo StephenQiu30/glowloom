@@ -91,10 +91,9 @@ func (s independentCanvasToolStore) admit(ctx context.Context, grant domain.Gran
 
 func independentCanvasTarget(ctx context.Context, _ *gorm.DB, scope domain.Scope) (domain.Scope, error) {
 	access, ok := canvas.ReadAccessAdmission(ctx)
-	if !ok || scope.ActorID != access.Actor.ID || scope.CanvasID == nil || *scope.CanvasID != access.DocumentID {
+	if !ok || !access.Writable || scope.ActorID != access.Actor.ID || scope.OrgID != access.Actor.OrgID || scope.ScopeID != access.Actor.ScopeID || scope.ProjectID != access.ProjectID || scope.CanvasID == nil || *scope.CanvasID != access.DocumentID {
 		return domain.Scope{}, domain.ErrGrant
 	}
-	scope.OrgID, scope.ScopeID, scope.ProjectID = access.Actor.OrgID, access.Actor.ScopeID, access.ProjectID
 	return scope, nil
 }
 

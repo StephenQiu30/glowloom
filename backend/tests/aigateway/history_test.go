@@ -325,3 +325,57 @@ func TestRebuiltMediaHistoryPublicationAndSubjectPickerUseFormalNewOutput(t *tes
 	require.Equal(t, "unrecoverable", unavailable.BillingOutcome.DeliveryState)
 	require.Nil(t, unavailable.Outputs[0].MediaAssetID)
 }
+
+func TestTeamAssetHistorySharesOutputsWithoutPrivatePrompts(t *testing.T) {
+	f := sharedFixture(t, 100)
+	ctx := t.Context()
+	p := entrypointProject(t, f.db, f.member)
+	rt := &aigateway.Runtime{DB: f.db, Provider: providerFunc(func(_ context.Context, d application.Dispatch, _ func(json.RawMessage) error) (domain.Receipt, error) {
+		u := domain.Usage{Input: 10, Output: 1}
+		cost, err := d.Route.Purchase.Cost(u)
+		require.NoError(t, err)
+		return domain.Receipt{Body: json.RawMessage(`{"choices":[{"message":{"content":"team output"},"finish_reason":"stop"}]}`), Usage: u, PurchaseMicros: cost}, nil
+	})}
+	c := aigateway.Creation{Runtime: rt}
+	history := aigateway.History{Creation: c}
+	input := operationhttp.QuoteItemRequest{ModelKey: f.model.Name, Capability: "text.generate", Mode: "text_to_text", Prompt: "unshared prompt from a private chat", Params: json.RawMessage(`{"max_tokens":100}`), OutputCount: 1}
+	quote, err := c.Quote(ctx, f.member, p, "team-history", input)
+	require.NoError(t, err)
+	_, err = c.Confirm(ctx, f.member, p, quote.OperationID, "confirmed")
+	require.NoError(t, err)
+	_, err = c.Execute(ctx, taskruntime.Job{BusinessID: quote.OperationID.String()})
+	require.NoError(t, err)
+	filter := op.PersonalHistoryInput{AuthorID: f.member.ID, Source: "drama"}
+	own, err := history.ListPersonalHistory(ctx, f.member, filter)
+	require.NoError(t, err)
+	require.Len(t, own.Items, 1)
+	require.Equal(t, input.Prompt, own.Items[0].PromptPreview)
+	page, err := history.ListPersonalHistory(ctx, f.viewer, filter)
+	require.NoError(t, err)
+	require.Len(t, page.Items, 1)
+	shared := page.Items[0]
+	require.Equal(t, f.member.ID, shared.AuthorID)
+	require.Equal(t, "drama", shared.SourceKind)
+	require.False(t, shared.RequestedByMe)
+	require.Empty(t, shared.PromptPreview)
+	require.Len(t, shared.Outputs, 1)
+	require.Equal(t, "team output", *shared.Outputs[0].Text)
+	require.False(t, shared.Outputs[0].CanDownload)
+	require.False(t, shared.Outputs[0].CanPublish)
+	require.Nil(t, shared.SettledMicros)
+	task, err := c.Task(ctx, f.owner, p, quote.OperationID)
+	require.NoError(t, err)
+	require.Empty(t, task.Inputs)
+	require.Nil(t, task.EditorDraft)
+	require.Empty(t, task.QuoteDetail)
+	filter.Search = "unshared prompt"
+	found, err := history.ListPersonalHistory(ctx, f.admin, filter)
+	require.NoError(t, err)
+	require.Empty(t, found.Items)
+	require.NoError(t, f.db.Exec("UPDATE workspace.team_member SET status='removed' WHERE team_id=? AND user_id=?", f.team, f.member.ID).Error)
+	_, err = c.Task(ctx, f.member, p, quote.OperationID)
+	require.ErrorIs(t, err, domain.ErrForbidden)
+	retained, err := history.ListPersonalHistory(ctx, f.admin, op.PersonalHistoryInput{})
+	require.NoError(t, err)
+	require.Len(t, retained.Items, 1)
+}

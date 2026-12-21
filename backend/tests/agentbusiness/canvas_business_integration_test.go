@@ -14,6 +14,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
+	"github.com/stretchr/testify/require"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 
@@ -92,6 +93,38 @@ func TestPersonalConversationCanvasIsStableAndPrivate(t *testing.T) {
 		t.Fatal("canvas was admitted outside its owner's project", existing, err)
 	}
 }
+func TestTeamConversationCanvasKeepsPayerAndPrivateTitle(t *testing.T) {
+	db, boundary, _, actor, _ := realCanvasBoundary(t, nil)
+	other, _ := agentfixture.CreationProject(t, db)
+	team, scope, project := uuid.New(), uuid.New(), uuid.New()
+	privateScope := actor.ScopeID
+	require.NoError(t, db.Exec(`UPDATE identity."user" SET email_verified_at=now() WHERE id IN (?,?)`, actor.ID, other.ID).Error)
+	require.NoError(t, db.Exec(`INSERT INTO workspace.team(id,name,created_by) VALUES(?,'Team Canvas',?)`, team, actor.ID).Error)
+	require.NoError(t, db.Exec(`INSERT INTO workspace.creation_scope(id,kind,team_id,physical_scope_id) VALUES(?,'team',?,?)`, scope, team, actor.OrgID).Error)
+	require.NoError(t, db.Exec(`INSERT INTO workspace.team_member(team_id,user_id,role,status,joined_at,source) VALUES(?,?,'team_owner','active',now(),'created'),(?,?,'member','active',now(),'invited')`, team, actor.ID, team, other.ID).Error)
+	require.NoError(t, db.Exec(`INSERT INTO workspace.project(id,org_id,owner_id,owner_scope_id,name,aspect_ratio,style_type) VALUES(?,?,?,?,'Shared canvas','16:9','realistic')`, project, actor.OrgID, actor.ID, scope).Error)
+	actor.ScopeID = scope
+	other.ScopeID, other.OrgID = scope, actor.OrgID
+	key := uuid.New()
+	first, err := boundary.CreatePersonalCanvas(t.Context(), other, project, key, "私人对话的首句")
+	require.NoError(t, err)
+	require.NotNil(t, first)
+	replayed, err := boundary.CreatePersonalCanvas(t.Context(), other, project, key, "私人对话的首句")
+	require.NoError(t, err)
+	require.Equal(t, *first, *replayed)
+	require.NoError(t, boundary.CheckCanvas(t.Context(), actor, project, *first))
+	var name string
+	require.NoError(t, db.Raw("SELECT name FROM canvas.document WHERE project_id=? AND id=?", project, *first).Row().Scan(&name))
+	require.Equal(t, "对话画布", name)
+	actor.ScopeID = privateScope
+	require.Error(t, boundary.CheckCanvas(t.Context(), actor, project, *first))
+	require.NoError(t, db.Exec("UPDATE workspace.team_member SET role='viewer' WHERE team_id=? AND user_id=?", team, other.ID).Error)
+	_, err = boundary.CreatePersonalCanvas(t.Context(), other, project, uuid.New(), "只读")
+	require.Error(t, err)
+	require.NoError(t, db.Exec("UPDATE workspace.team_member SET status='removed' WHERE team_id=? AND user_id=?", team, other.ID).Error)
+	require.Error(t, boundary.CheckCanvas(t.Context(), other, project, *first))
+}
+
 func businessToolRequest(t *testing.T, router http.Handler, g domain.Grant, name, callID string, input any) (int, domain.CallReceipt, string) {
 	t.Helper()
 	raw, err := json.Marshal(input)

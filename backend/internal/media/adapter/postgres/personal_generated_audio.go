@@ -120,7 +120,10 @@ func (s *Store) AcceptPersonalGeneratedAudio(ctx context.Context, actor applicat
 	if err != nil {
 		return application.LibraryAssetSummary{}, err
 	}
-	locationIDs := []uuid.UUID{a.ObjectLocation.ID, prepared.Renditions[0].ObjectLocation.ID}
+	locationIDs := []uuid.UUID{a.ObjectLocation.ID}
+	for _, r := range prepared.Renditions {
+		locationIDs = append(locationIDs, r.ObjectLocation.ID)
+	}
 	if err := routes.AcceptStorageWork(ctx, intent.ID, locationIDs); err != nil {
 		return application.LibraryAssetSummary{}, err
 	}
@@ -154,13 +157,16 @@ func (s *Store) AcceptPersonalGeneratedAudio(ctx context.Context, actor applicat
 
 func validateGeneratedAudioLocations(tx *gorm.DB, p application.PreparedPersonalGeneratedAudio, intentState application.StorageWorkState) error {
 	var rows []objectLocationRow
-	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("owner_intent_id = ?", p.Request.Intent.ID).Order("id").Limit(3).Find(&rows).Error; err != nil {
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("owner_intent_id = ?", p.Request.Intent.ID).Order("id").Limit(4).Find(&rows).Error; err != nil {
 		return err
 	}
-	if len(rows) != 2 {
+	if len(rows) != 1+len(p.Renditions) {
 		return application.ErrStorageRouteConflict
 	}
-	expected := map[uuid.UUID]domain.ObjectLocation{p.Asset.ObjectLocation.ID: *p.Asset.ObjectLocation, p.Renditions[0].ObjectLocation.ID: *p.Renditions[0].ObjectLocation}
+	expected := map[uuid.UUID]domain.ObjectLocation{p.Asset.ObjectLocation.ID: *p.Asset.ObjectLocation}
+	for _, r := range p.Renditions {
+		expected[r.ObjectLocation.ID] = *r.ObjectLocation
+	}
 	wantState := domain.ObjectLocationPresent
 	if intentState == application.StorageWorkAccepted {
 		wantState = domain.ObjectLocationAccepted
@@ -182,16 +188,19 @@ func replayGeneratedAudio(tx *gorm.DB, expected application.PreparedPersonalGene
 		return err
 	}
 	var rows []renditionRow
-	if err := tx.Clauses(clause.Locking{Strength: "SHARE"}).Where("media_asset_id = ?", row.ID).Order("id").Limit(2).Find(&rows).Error; err != nil {
+	if err := tx.Clauses(clause.Locking{Strength: "SHARE"}).Where("media_asset_id = ?", row.ID).Order("kind DESC").Limit(3).Find(&rows).Error; err != nil {
 		return err
 	}
-	if len(rows) != 1 {
+	if len(rows) != len(expected.Renditions) {
 		return application.ErrObjectMismatch
 	}
-	if err := rows[0].loadLocation(tx); err != nil {
-		return err
+	stored := application.PreparedPersonalGeneratedAudio{Request: expected.Request, Asset: row.domain()}
+	for _, r := range rows {
+		if err := r.loadLocation(tx); err != nil {
+			return err
+		}
+		stored.Renditions = append(stored.Renditions, r.domain())
 	}
-	stored := application.PreparedPersonalGeneratedAudio{Request: expected.Request, Asset: row.domain(), Renditions: []domain.Rendition{rows[0].domain()}}
 	if stored.Validate() != nil || !generatedAudioValueEqual(stored.Asset.DurationMS, expected.Asset.DurationMS) ||
 		!generatedAudioValueEqual(stored.Asset.AudioChannels, expected.Asset.AudioChannels) ||
 		!generatedAudioValueEqual(stored.Asset.Codec, expected.Asset.Codec) {

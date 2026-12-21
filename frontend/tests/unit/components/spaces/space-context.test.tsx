@@ -7,14 +7,23 @@ import {
   within,
 } from "@testing-library/react";
 import { StrictMode, useState } from "react";
+import { webcrypto } from "node:crypto";
 
 import { afterEach, expect, it, jest } from "@jest/globals";
 
-import { resetTestMocks, mockFn, mockedFunction } from "../../../test-mocks";
+import {
+  resetTestMocks,
+  mockFn,
+  mockedFunction,
+  restoreGlobals,
+  stubGlobal,
+} from "../../../test-mocks";
 
 const mocks = (() => ({
   clear: mockFn().mockResolvedValue(undefined),
   denied: () => {},
+  actorID: "actor",
+  sessionID: "session",
   replace: mockFn(),
   query: "",
 }))();
@@ -36,7 +45,8 @@ jest.doMock("next/navigation", () => ({
 
 jest.doMock("@/components/auth/session", () => ({
   useOptionalSession: () => ({
-    actor: { id: "actor", display_name: "美术组长" },
+    session_id: mocks.sessionID,
+    actor: { id: mocks.actorID, display_name: "美术组长" },
   }),
   clearPrivateResources: mocks.clear,
 }));
@@ -45,6 +55,8 @@ const { render } =
   require("../../../feedback") as typeof import("../../../feedback");
 const { SpaceContext, SpaceProvider, SpaceSwitcher, useSpace } =
   require("@/components/spaces/space-context") as typeof import("@/components/spaces/space-context");
+const { clearSpacePreference, spacePreference } =
+  require("@/components/spaces/space-preference") as typeof import("@/components/spaces/space-preference");
 const { SidebarSpaceMenu } =
   require("@/components/spaces/sidebar-space-menu") as typeof import("@/components/spaces/sidebar-space-menu");
 const { SidebarMenu, SidebarProvider } =
@@ -99,7 +111,11 @@ async function chooseSpace(value: "team" | "personal") {
 }
 afterEach(() => {
   cleanup();
+  restoreGlobals();
+  clearSpacePreference();
   resetTestMocks();
+  mocks.actorID = "actor";
+  mocks.sessionID = "session";
   mocks.clear.mockResolvedValue(undefined);
   setCreationScope(null);
 });
@@ -164,6 +180,208 @@ it("同一空间失去管理员角色也清除旧私有视图", async () => {
   await waitFor(() =>
     expect(screen.getByLabelText("私有草稿")).toHaveProperty("value", ""),
   );
+});
+
+it("返回团队页面时复查身份，权限未变时保留草稿，降为只读时清除原有编辑状态", async () => {
+  let items = [personal, team];
+  mockedFunction(request).mockImplementation(async () => ({ items }));
+  render(
+    <SpaceProvider>
+      <Child />
+    </SpaceProvider>,
+  );
+  await screen.findByLabelText("私有草稿");
+  await chooseSpace("team");
+  await screen.findByText("team");
+  const draft = screen.getByLabelText("私有草稿");
+  fireEvent.change(draft, { target: { value: "draft" } });
+  const count = mockedFunction(request).mock.calls.length;
+  await act(async () => {
+    fireEvent.focus(window);
+  });
+  expect(request).toHaveBeenCalledTimes(count + 1);
+  expect(screen.getByLabelText("私有草稿")).toBe(draft);
+  expect(draft).toHaveProperty("value", "draft");
+  items = [personal, { ...team, role: "viewer", writable: false }];
+  await act(async () => {
+    fireEvent.focus(window);
+  });
+  expect(screen.getByLabelText("私有草稿")).toHaveProperty("value", "");
+  expect(screen.getByText("team")).toBeTruthy();
+  items = [personal];
+  await act(async () => {
+    fireEvent.focus(window);
+  });
+  expect(screen.getByText("personal")).toBeTruthy();
+  expect(getCreationScope()).toBe("personal");
+});
+
+it("仅在可见的团队页定期核对权限，切回标签页立即复查，离开团队停止检查", async () => {
+  let items = [personal, team];
+  mockedFunction(request).mockImplementation(async () => ({ items }));
+  jest.useFakeTimers();
+  const hidden = jest.spyOn(document, "hidden", "get").mockReturnValue(false);
+  try {
+    render(
+      <SpaceProvider>
+        <Child />
+      </SpaceProvider>,
+    );
+    await screen.findByText("personal");
+    const tick = () =>
+      act(async () => {
+        await jest.advanceTimersByTimeAsync(30_000);
+      });
+    await tick();
+    expect(request).toHaveBeenCalledTimes(1);
+    await chooseSpace("team");
+    await screen.findByText("team");
+    const draft = screen.getByLabelText("私有草稿");
+    fireEvent.change(draft, { target: { value: "draft" } });
+    hidden.mockReturnValue(true);
+    await tick();
+    expect(request).toHaveBeenCalledTimes(2);
+    hidden.mockReturnValue(false);
+    await act(async () => {
+      fireEvent(document, new Event("visibilitychange"));
+      fireEvent.focus(window);
+    });
+    expect(request).toHaveBeenCalledTimes(3);
+    expect(draft).toHaveProperty("value", "draft");
+    items = [personal, { ...team, role: "viewer", writable: false }];
+    await tick();
+    expect(screen.getByLabelText("私有草稿")).toHaveProperty("value", "");
+    expect(getCreationScope()).toBe("team");
+    items = [personal];
+    await tick();
+    expect(getCreationScope()).toBe("personal");
+    await tick();
+    expect(request).toHaveBeenCalledTimes(5);
+  } finally {
+    hidden.mockRestore();
+    jest.useRealTimers();
+  }
+});
+
+const tabKey = "glowloom.team-space.v1";
+const lastTeam = { ...team, id: "ba28c6df-f9aa-4edb-8f44-b7e28e2331c3" };
+
+async function reloadAfterTeamSelection() {
+  stubGlobal("crypto", webcrypto);
+  const login = mocks.actorID + ":" + mocks.sessionID;
+  const preference = await spacePreference(login);
+  preference.remember(lastTeam);
+  const saved = sessionStorage.getItem(tabKey);
+  expect(saved).toMatch(new RegExp("^[a-f0-9]{64}[.]" + lastTeam.id + "$"));
+  // Recreate a fresh document's memory, retaining only the tab locator.
+  clearSpacePreference();
+  sessionStorage.setItem(tabKey, saved!);
+}
+
+it("刷新后等待最新授权再恢复团队，成员已降为只读时按新身份进入", async () => {
+  await reloadAfterTeamSelection();
+  const read = Promise.withResolvers<{ items: (typeof team)[] }>();
+  mockedFunction(request).mockReturnValue(read.promise);
+  function Selected() {
+    const { selected } = useSpace();
+    return <span>{selected?.role}</span>;
+  }
+  render(
+    <SpaceProvider>
+      <Selected />
+    </SpaceProvider>,
+  );
+  await waitFor(() => expect(request).toHaveBeenCalledTimes(1));
+  expect(getCreationScope()).toBeNull();
+  expect(screen.queryByText("member")).toBeNull();
+  read.resolve({
+    items: [personal, { ...lastTeam, role: "viewer", writable: false }],
+  });
+  await screen.findByText("viewer");
+  expect(getCreationScope()).toBe(lastTeam.id);
+});
+
+it("刷新后失去团队资格，移除定位、提示回个人且只查询空间", async () => {
+  await reloadAfterTeamSelection();
+  mockedFunction(request).mockResolvedValue({ items: [personal] });
+  render(
+    <SpaceProvider>
+      <Child />
+    </SpaceProvider>,
+  );
+  await screen.findByText("personal");
+  await screen.findByText(/已返回个人空间/);
+  expect(sessionStorage.getItem(tabKey)).toBeNull();
+  expect(getCreationScope()).toBe(personal.id);
+  expect(mockedFunction(request).mock.calls.map(([path]) => path)).toEqual([
+    "/api/me/spaces",
+  ]);
+});
+
+it("新登录不恢复同一账号上次选择，登出后迟到的结果不能再写回", async () => {
+  await reloadAfterTeamSelection();
+  mocks.sessionID = "later-session";
+  mockedFunction(request).mockResolvedValue({ items: [personal, lastTeam] });
+  render(
+    <SpaceProvider>
+      <Child />
+    </SpaceProvider>,
+  );
+  await screen.findByText("personal");
+  expect(sessionStorage.getItem(tabKey)).toBeNull();
+  const old = await spacePreference("actor:later-session");
+  clearSpacePreference();
+  old.remember(lastTeam);
+  expect(sessionStorage.getItem(tabKey)).toBeNull();
+});
+
+it("标签页禁止存储时仍可在页内切换，清除后不再恢复", async () => {
+  const blocked = () => {
+    throw new Error("storage disabled");
+  };
+  stubGlobal("sessionStorage", {
+    getItem: blocked,
+    setItem: blocked,
+    removeItem: blocked,
+  });
+  const login = "actor:private";
+  (await spacePreference(login)).remember(lastTeam);
+  expect((await spacePreference(login)).id).toBe(lastTeam.id);
+  clearSpacePreference();
+  expect((await spacePreference(login)).id).toBeUndefined();
+});
+
+it("同一会话重挂保留已选团队，同账号重新登录或换账号先回个人空间", async () => {
+  mockedFunction(request).mockResolvedValue({ items: [personal, team] });
+  const tree = () => (
+    <SpaceProvider>
+      <Child />
+    </SpaceProvider>
+  );
+  mocks.sessionID = "first-login";
+  const first = render(tree());
+  await screen.findByText("personal");
+  await chooseSpace("team");
+  await screen.findByText("team");
+  first.unmount();
+  const view = render(tree());
+  await screen.findByText("team");
+  fireEvent.change(screen.getByLabelText("私有草稿"), {
+    target: { value: "上一轮登录时的草稿" },
+  });
+  setCreationScope(null);
+  mocks.sessionID = "new-login";
+  view.rerender(tree());
+  expect(screen.queryByText("team")).toBeNull();
+  await screen.findByText("personal");
+  expect(screen.getByLabelText("私有草稿")).toHaveProperty("value", "");
+  expect(getCreationScope()).toBe("personal");
+  await chooseSpace("team");
+  await screen.findByText("team");
+  mocks.actorID = "other";
+  view.rerender(tree());
+  await screen.findByText("personal");
+  expect(getCreationScope()).toBe("personal");
 });
 
 it("同账号首次建立空间及重新挂载不清除本地恢复分支", async () => {

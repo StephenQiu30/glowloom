@@ -14,6 +14,7 @@ import {
 } from "react";
 import Link from "next/link";
 import { listMySpaces } from "@/api/identity";
+import { spacePreference } from "./space-preference";
 import {
   useOptionalSession,
   clearPrivateResources,
@@ -70,7 +71,6 @@ export function refreshSpacePermissions() {
   );
 }
 
-let remembered: { actor: string; id: string } | null = null;
 export function SpaceProvider({
   children,
   blockUntilReady = true,
@@ -79,10 +79,13 @@ export function SpaceProvider({
   blockUntilReady?: boolean;
 }) {
   const session = useOptionalSession();
+  // A renewed session keeps its selection. A new login starts in personal
+  // space even if the same account signs back in without reloading the app.
+  const login = session ? `${session.actor.id}:${session.session_id}` : "";
   const [spaces, setSpaces] = useState<API.SpaceView[]>([]);
   const [teamCreationEnabled, setTeamCreationEnabled] = useState<boolean>();
   const [selected, setSelected] = useState<API.SpaceView | null>(null);
-  const [selectedActor, setSelectedActor] = useState<string | null>(null);
+  const [selectedLogin, setSelectedLogin] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [generation, setGeneration] = useState(0);
   const [notice, setNotice] = useState("");
@@ -136,26 +139,58 @@ export function SpaceProvider({
       checking.current = false;
     }
   }
-  async function load(selection?: { id: string; kind: "scope" | "team" }) {
+  async function load(
+    selection?: { id: string; kind: "scope" | "team" },
+    background = false,
+  ) {
     if (!session || locked.current) return;
-    locked.current = true;
-    setPending(true);
-    setError("");
-    setScopeSwitching(true);
+    if (
+      background &&
+      (flight.current || checking.current || selected?.kind !== "team")
+    )
+      return;
+    // A foreground selection always wins over a late permission refresh.
+    flight.current?.abort();
+    function beginSwitch() {
+      locked.current = true;
+      setPending(true);
+      setError("");
+      setScopeSwitching(true);
+    }
+    if (!background) beginSwitch();
     const controller = new AbortController();
     flight.current = controller;
     try {
-      const result = await listMySpaces({ signal: controller.signal });
+      const [result, preference] = await Promise.all([
+        listMySpaces({ signal: controller.signal }),
+        spacePreference(login),
+      ]);
       if (controller.signal.aborted) return;
       if (!Array.isArray(result.items))
         throw new Error("空间信息不完整，请刷新重试。");
-      const rememberedID =
-        remembered?.actor === session.actor.id ? remembered.id : undefined;
+      if (
+        background &&
+        result.team_creation_enabled === teamCreationEnabled &&
+        result.items.length === spaces.length &&
+        result.items.every((item, i) => {
+          const current = spaces[i];
+          return (
+            current?.id === item.id &&
+            current.team_id === item.team_id &&
+            current.kind === item.kind &&
+            current.name === item.name &&
+            current.role === item.role &&
+            current.writable === item.writable &&
+            current.read_only_reason === item.read_only_reason
+          );
+        })
+      )
+        return;
       const requestedID =
         selection?.kind === "team"
           ? result.items.find((item) => item.team_id === selection.id)?.id
           : selection?.id;
-      const desired = requestedID ?? rememberedID;
+      const desired = requestedID ?? preference.id;
       const next =
         result.items.find((s) => s.id === desired) ??
         result.items.find((s) => s.kind === "personal");
@@ -169,6 +204,7 @@ export function SpaceProvider({
         (selected &&
           (selected.role !== next.role || selected.writable !== next.writable))
       ) {
+        if (background) beginSwitch();
         if (confirmResult.current) settleSwitch(false);
         setCreationScope(null);
         await clearPrivateResources();
@@ -176,17 +212,20 @@ export function SpaceProvider({
         setGeneration((n) => n + 1);
       }
       setCreationScope(next.id);
-      remembered = { actor: session.actor.id, id: next.id };
+      preference.remember(next);
       setSpaces(result.items);
       setTeamCreationEnabled(result.team_creation_enabled);
       setSelected(next);
-      setSelectedActor(session.actor.id);
+      setSelectedLogin(login);
     } catch (e) {
-      if (!controller.signal.aborted) setError(authErrorMessage(e));
+      if (!controller.signal.aborted && (!background || locked.current))
+        setError(authErrorMessage(e));
     } finally {
       if (flight.current === controller) {
+        flight.current = null;
+        const switching = locked.current;
         locked.current = false;
-        if (!controller.signal.aborted) {
+        if (switching && !controller.signal.aborted) {
           setScopeSwitching(false);
           setPending(false);
         }
@@ -194,6 +233,24 @@ export function SpaceProvider({
     }
   }
   const loadEvent = useEffectEvent(() => load());
+  const recheckTeam = useEffectEvent(() => {
+    if (!document.hidden) void load(undefined, true);
+  });
+  const activeTeam =
+    selectedLogin === login && selected?.kind === "team" ? selected.id : null;
+  useEffect(() => {
+    if (!activeTeam) return;
+    // Another administrator can change access while this tab stays focused.
+    const check = () => recheckTeam();
+    const timer = window.setInterval(check, 30_000);
+    window.addEventListener("focus", check);
+    document.addEventListener("visibilitychange", check);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", check);
+      document.removeEventListener("visibilitychange", check);
+    };
+  }, [activeTeam]);
   useEffect(() => {
     let active = true;
     queueMicrotask(() => {
@@ -207,7 +264,7 @@ export function SpaceProvider({
       locked.current = false;
       setScopeSwitching(false);
     };
-  }, [session?.actor.id]);
+  }, [login]);
   useEffect(
     () =>
       subscribeScopeDenied(() => {
@@ -226,9 +283,9 @@ export function SpaceProvider({
     <SpaceContext.Provider
       value={{
         teamCreationEnabled:
-          selectedActor === session?.actor.id ? teamCreationEnabled : undefined,
-        spaces: selectedActor === session?.actor.id ? spaces : [],
-        selected: selectedActor === session?.actor.id ? selected : null,
+          selectedLogin === login ? teamCreationEnabled : undefined,
+        spaces: selectedLogin === login ? spaces : [],
+        selected: selectedLogin === login ? selected : null,
         pending,
         error,
         refresh: () => load(),
@@ -276,13 +333,10 @@ export function SpaceProvider({
         />
       ) : null}
       <SpaceSwitchGuards.Provider value={guards}>
-        <div
-          key={`${session?.actor.id ?? "guest"}:${generation}`}
-          className="contents"
-        >
+        <div key={`${login}:${generation}`} className="contents">
           {blockUntilReady &&
           session &&
-          (!selected || selectedActor !== session.actor.id) ? (
+          (!selected || selectedLogin !== login) ? (
             error && !pending ? (
               <ContentState
                 state="error"

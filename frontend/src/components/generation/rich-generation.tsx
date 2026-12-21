@@ -80,6 +80,7 @@ import {
   validatePromptFragment,
 } from "@/api/promptEditor";
 import { createFreeQuote, confirmOperationQuote } from "@/api/operations";
+import { creditBlockMessage } from "@/components/billing/credit-block";
 import { captureRequestContext, RequestError } from "@/lib/request";
 import { reconcileLabels } from "./draft-resolution";
 import { canonical } from "./draft-save";
@@ -211,7 +212,9 @@ function errorText(error: unknown) {
           label_allocation_conflict:
             "编号分配冲突，请保留为新副本或采用服务端版本。",
         } as Record<string, string>
-      )[error.code] ?? flowError(error)
+      )[error.code] ??
+      creditBlockMessage(error.code) ??
+      flowError(error)
     );
   return error instanceof Error ? error.message : "请求失败，请重试。";
 }
@@ -1932,16 +1935,16 @@ function EditorWorkspace({
         ? "报价已过期，请重新检查费用。"
         : "内容已更改，请更新费用。"
       : activeQuote?.confirmable === false
-        ? insufficientProjectBudget
-          ? "项目预算不足，请调整数量或联系管理员。"
-          : ((
-              {
-                credits_insufficient: "可用积分不足。",
-                commercial_price_unavailable: "该模型暂未发布价格。",
-                payer_changed: "付款账户已变更。",
-              } as Record<string, string>
-            )[String(activeQuote.quote_detail?.wallet_block)] ??
-            "当前报价暂不可确认，请检查项目预算或更新费用。")
+        ? (creditBlockMessage(activeQuote.quote_detail?.wallet_block) ??
+          (
+            {
+              commercial_price_unavailable: "该模型暂未发布价格。",
+              payer_changed: "付款账户已变更。",
+            } as Record<string, string>
+          )[String(activeQuote.quote_detail?.wallet_block)] ??
+          (insufficientProjectBudget
+            ? "项目预算不足，请调整数量或联系管理员。"
+            : "当前报价暂不可确认，请检查项目预算或更新费用。"))
         : "";
   const submissionButtons = current.submission ? (
     <>

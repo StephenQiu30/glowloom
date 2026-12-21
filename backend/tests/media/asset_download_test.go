@@ -81,7 +81,9 @@ func TestAssetOriginalSavedLocationAndAttachmentHeaders(t *testing.T) {
 	a.FileName = "../../不可信\r\n文件.png"
 	a.ObjectLocation = readLocation("cos-archive", a.ObjectKey)
 	objects := &routedReadObjects{data: map[domain.ObjectRef][]byte{a.ObjectLocation.Ref: data}}
-	query := mediaapp.NewAssetDownloads(&originalReadStore{asset: a}, objects)
+	query := mediaapp.NewAssetDownloads(&originalReadStore{asset: a}, objects).WithPreviewAccess(
+		func(context.Context, mediaapp.Actor) (bool, error) { return false, nil },
+	)
 	router := gin.New()
 	mediahttp.NewAssetDownloadHandler(query, staticMediaActor).Register(router.Group("/api"))
 	response := httptest.NewRecorder()

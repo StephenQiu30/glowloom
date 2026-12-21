@@ -361,70 +361,32 @@ func TestMediaTransferCrossPhysicalScopes(t *testing.T) {
 	if err != nil || finished.Status != "succeeded" {
 		t.Fatalf("finish: %s %v", finished.Status, err)
 	}
-	// Transfer the new team item back into the actual personal physical partition.
+	// Even the original author cannot move team property to their personal space.
 	reverse := mediaapp.TransferInput{Source: target, Target: source, Items: []mediaapp.LibraryItemRevision{{ID: job.Items[0].TargetItemID, Revision: 1}}, ExpectedSourceRevision: 1, ExpectedTargetRevision: 1, ExpectedProjectRevision: 2, Key: uuid.New()}
-	back, err := store.CreateTransfer(t.Context(), identityMediaActor(actor), reverse)
-	if err != nil {
+	if _, err := store.CreateTransfer(t.Context(), identityMediaActor(actor), reverse); !errors.Is(err, mediaapp.ErrNotFound) {
 		t.Fatalf("reverse admission: %v", err)
 	}
-	if back.SourceScopeID != scope || back.TargetScopeID != personalActor.ScopeID {
-		t.Fatal("reverse ownership")
-	}
-	if err := tx.Exec(`UPDATE workspace.team_member SET status='removed' WHERE team_id=? AND user_id=?`, team, actor.ID).Error; err != nil {
-		t.Fatal(err)
-	}
-	if _, err := worker.ClaimTransfer(t.Context(), mediaapp.TransferWorkID{JobID: back.ID, Attempt: 1, ExecutionID: uuid.NewString()}); err == nil {
-		t.Fatal("revoked queued transfer dispatched")
-	}
-	if err := tx.Exec(`UPDATE workspace.team_member SET status='active' WHERE team_id=? AND user_id=?`, team, actor.ID).Error; err != nil {
-		t.Fatal(err)
-	}
-	// An archived source is readable; copying out must not mutate it.
-	if err := tx.Exec(`UPDATE workspace.team SET status='archived' WHERE id=?`, team).Error; err != nil {
-		t.Fatal(err)
-	}
-	backLease, err := worker.ClaimTransfer(t.Context(), mediaapp.TransferWorkID{JobID: back.ID, Attempt: 1, ExecutionID: uuid.NewString()})
-	if err != nil {
-		t.Fatalf("archived source claim: %v", err)
-	}
-	if _, err = worker.StartTransferItem(t.Context(), backLease, 0); err != nil {
-		t.Fatal(err)
-	}
-	if err = worker.PublishTransferItem(t.Context(), backLease, 0); err != nil {
-		t.Fatalf("personal target publication: %v", err)
-	}
-	if err = worker.EndTransferPhysical(t.Context(), backLease); err != nil {
-		t.Fatal(err)
-	}
-	if done, err := worker.FinishTransfer(t.Context(), backLease); err != nil || done.Status != "succeeded" {
-		t.Fatalf("reverse finish: %s %v", done.Status, err)
-	}
-	var actual struct{ OrgID uuid.UUID }
-	if err = tx.Raw(`SELECT l.org_id FROM media.library l JOIN media.library_item i ON i.library_id=l.id WHERE i.id=?`, back.Items[0].TargetItemID).Scan(&actual).Error; err != nil || actual.OrgID != personalActor.OrgID {
-		t.Fatalf("wrong personal target physical partition: %s %v", actual.OrgID, err)
-	}
-	// The inventory must also retain a private object intent in the personal
-	// physical partition when the job itself is partitioned under the team.
+	// The independent copy and its physical inventory belong to the team project.
 	seedIdentityStorageRoute(t, tx)
 	assetID := uuid.New()
-	sourceKey := "projects/" + project.String() + "/image/2026/11/" + assetID.String() + ".png"
+	sourceKey := "personal/" + personalActor.OrgID.String() + "/" + actor.ID.String() + "/image/2026/11/" + assetID.String() + ".png"
 	sourceLocation := seedIdentityLocation(t, tx, sourceKey)
-	if err := tx.Exec(`INSERT INTO media.media_asset(id,project_id,kind,origin,status,object_key,object_location_id,file_name,mime_type,byte_size,sha256,moderation_status) VALUES(?,?,'image','upload','ready',?,?,'retained.png','image/png',12,repeat('a',64),'passed')`, assetID, project, sourceKey, sourceLocation).Error; err != nil {
+	if err := tx.Exec(`INSERT INTO media.media_asset(id,personal_org_id,personal_actor_id,kind,origin,status,object_key,object_location_id,file_name,mime_type,byte_size,sha256,moderation_status) VALUES(?,?,?,'image','upload','ready',?,?,'retained.png','image/png',12,repeat('a',64),'passed')`, assetID, personalActor.OrgID, actor.ID, sourceKey, sourceLocation).Error; err != nil {
 		t.Fatal(err)
 	}
 	projectLibrary, _ := target.Identity(teamOrg, actor.ID)
-	if err := tx.Exec(`INSERT INTO media.library_item(id,library_id,asset_id,title,category,position) VALUES(?,?,?,'retained image','other',1)`, assetID, projectLibrary, assetID).Error; err != nil {
+	if err := tx.Exec(`INSERT INTO media.library_item(id,library_id,asset_id,title,category,position) VALUES(?,?,?,'retained image','other',1)`, assetID, library, assetID).Error; err != nil {
 		t.Fatal(err)
 	}
 	retained, err := store.WithRoutedStorage(mediawire.NewStorageCleanupRoutes).CreateTransfer(t.Context(), identityMediaActor(actor), mediaapp.TransferInput{
-		Source: target, Target: source,
+		Source: source, Target: target,
 		Items:                  []mediaapp.LibraryItemRevision{{ID: assetID, Revision: 1}},
-		ExpectedSourceRevision: 1, ExpectedTargetRevision: 2, ExpectedProjectRevision: 2, Key: uuid.New(),
+		ExpectedSourceRevision: 1, ExpectedTargetRevision: 1, ExpectedProjectRevision: 2, Key: uuid.New(),
 	})
 	if err != nil {
 		t.Fatalf("retained cross-physical media admission: %v", err)
 	}
-	if retained.SourceScopeID != scope || retained.TargetScopeID != personalActor.ScopeID {
+	if retained.SourceScopeID != personalActor.ScopeID || retained.TargetScopeID != scope {
 		t.Fatal("retained media ownership did not preserve cross-physical scopes")
 	}
 	// Admission must retain an owned physical output attempt and its exact frozen
@@ -437,7 +399,7 @@ func TestMediaTransferCrossPhysicalScopes(t *testing.T) {
  JOIN media.transfer_output_attempt a ON (a.job_id,a.item_index,a.output_attempt)=(o.job_id,o.item_index,o.output_attempt)
  JOIN media.storage_work_intent w ON w.id=a.work_intent_id
  JOIN media.object_location l ON l.id=o.target_location_id AND l.owner_intent_id=w.id
- WHERE o.job_id=? AND o.item_index=0 AND o.output_attempt=1 AND o.rendition_kind='' AND w.kind='transfer' AND w.owner_id=? AND l.object_key=o.target_object_key`, retained.ID, library).Scan(&output)
+ WHERE o.job_id=? AND o.item_index=0 AND o.output_attempt=1 AND o.rendition_kind='' AND w.kind='transfer' AND w.owner_id=? AND l.object_key=o.target_object_key`, retained.ID, projectLibrary).Scan(&output)
 	if read.Error != nil || read.RowsAffected != 1 {
 		t.Fatalf("retained physical output parent/owner: rows=%d %v", read.RowsAffected, read.Error)
 	}
@@ -445,25 +407,25 @@ func TestMediaTransferCrossPhysicalScopes(t *testing.T) {
 	if err := json.Unmarshal(output.Frozen, &frozen); err != nil || len(frozen.Objects) != 1 || frozen.Objects[0].TargetLocation == nil || frozen.Objects[0].TargetLocation.Ref.Key != output.TargetObjectKey {
 		t.Fatalf("retained physical output frozen location: %v", err)
 	}
-	personalKey := output.TargetObjectKey
-	if !strings.HasPrefix(personalKey, "personal/"+personalActor.OrgID.String()+"/"+actor.ID.String()+"/") {
-		t.Fatal("retained media key lost personal physical partition")
+	teamKey := output.TargetObjectKey
+	if !strings.HasPrefix(teamKey, "projects/"+project.String()+"/") {
+		t.Fatal("retained media key lost team physical partition")
 	}
 	libraryStore := pgmedia.NewScopedLibraryStore(tx, projectAccess, time.Now, requestAccess)
 	usage := pgmedia.NewRoutedStorageUsageStore(libraryStore, []mediaapp.StorageUsageBucket{{ProfileID: "identity-fixture", Bucket: "identity-fixture"}}, func(inner *gorm.DB) mediaapp.StorageUsageLocationSource {
 		return pgmedia.NewScopedLibraryStore(inner, projectAccess, time.Now, requestAccess)
 	})
 	seen := false
-	if err := usage.InspectStorageUsage(t.Context(), identityMediaActor(personalActor), source, func(in mediaapp.StorageUsageInventory) error {
+	if err := usage.InspectStorageUsage(t.Context(), identityMediaActor(actor), target, func(in mediaapp.StorageUsageInventory) error {
 		for _, ref := range in.Locations {
-			seen = seen || ref == (mediadomain.ObjectRef{ProfileID: "identity-fixture", Bucket: "identity-fixture", Key: personalKey})
+			seen = seen || ref == (mediadomain.ObjectRef{ProfileID: "identity-fixture", Bucket: "identity-fixture", Key: teamKey})
 		}
 		return nil
 	}); err != nil {
 		t.Fatal(err)
 	}
 	if !seen {
-		t.Fatal("personal inventory lost cross-physical retained transfer object")
+		t.Fatal("team inventory lost cross-physical retained transfer object")
 	}
 }
 

@@ -155,21 +155,57 @@ CREATE INDEX ai_attempt_capacity ON ai.attempt(quota_group,state,started_at);
 CREATE TABLE ai.money_event (
  id uuid PRIMARY KEY,scope_id uuid NOT NULL REFERENCES ai.account(scope_id),
  actor_id uuid NOT NULL, source_reference text NOT NULL DEFAULT '',
- request_id uuid REFERENCES ai.request(id),event_key text NOT NULL,kind text NOT NULL CHECK(kind IN ('grant','freeze','settle','release')),
- available_delta bigint NOT NULL,held_delta bigint NOT NULL,spent_delta bigint NOT NULL CHECK(spent_delta>=0),
+ request_id uuid REFERENCES ai.request(id),event_key text NOT NULL,kind text NOT NULL CHECK(kind IN ('grant','freeze','settle','release','correction')),
+ available_delta bigint NOT NULL,held_delta bigint NOT NULL,spent_delta bigint NOT NULL CHECK((kind='correction')=(spent_delta<0)),
  -- A null flag means the original budget application has not been verified.
  charged_project boolean,charged_run boolean,
  CHECK((charged_project IS NULL AND charged_run IS NULL) OR
        (kind='settle' AND charged_project IS NOT NULL AND charged_run IS NOT NULL)),
-
  source_hash text NOT NULL CHECK(length(source_hash)=64),created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
  UNIQUE(scope_id,event_key),CHECK(request_id IS NOT NULL OR kind='grant')
 );
-CREATE UNIQUE INDEX ai_money_settlement_once ON ai.money_event(request_id,kind) WHERE kind='settle';
 CREATE INDEX ai_money_request ON ai.money_event(request_id);
+CREATE UNIQUE INDEX ai_money_settlement_once ON ai.money_event(request_id,kind) WHERE kind IN ('settle','correction');
+CREATE INDEX ai_money_member ON ai.money_event(scope_id,actor_id,created_at DESC) INCLUDE (spent_delta,held_delta);
+CREATE INDEX ai_money_page ON ai.money_event(scope_id,created_at DESC,id DESC);
 CREATE FUNCTION ai.immutable_fact() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN RAISE EXCEPTION 'AI immutable fact cannot be rewritten'; END $$;
 CREATE TRIGGER ai_money_immutable BEFORE UPDATE OR DELETE ON ai.money_event FOR EACH ROW EXECUTE FUNCTION ai.immutable_fact();
+-- A correction never rewrites a provider receipt, original hold or settlement.
+CREATE TABLE ai.credit_correction (
+ request_id uuid PRIMARY KEY REFERENCES ai.request(id),
+ settlement_id uuid NOT NULL UNIQUE REFERENCES ai.money_event(id),
+ event_id uuid NOT NULL UNIQUE REFERENCES ai.money_event(id),
+ operator_id uuid NOT NULL REFERENCES identity."user"(id),
+ command_id uuid NOT NULL, reason text NOT NULL CHECK(length(btrim(reason)) BETWEEN 5 AND 500),
+ UNIQUE(operator_id,command_id), CHECK(settlement_id<>event_id)
+);
+CREATE TRIGGER ai_credit_correction_immutable BEFORE UPDATE OR DELETE ON ai.credit_correction FOR EACH ROW EXECUTE FUNCTION ai.immutable_fact();
+GRANT SELECT,INSERT ON ai.credit_correction TO glowloom_app;
+GRANT SELECT ON ai.credit_correction TO glowloom_execution;
+-- Historical usage belongs to the date of the original sale. Audit views always use money_event directly.
+CREATE VIEW ai.credit_activity WITH (security_invoker=true) AS
+ SELECT e.* FROM ai.money_event e
+ WHERE e.kind <> 'correction' AND (e.kind <> 'settle' OR NOT EXISTS (
+  SELECT 1 FROM ai.money_event c WHERE c.request_id=e.request_id AND c.kind='correction'
+ ));
+GRANT SELECT ON ai.credit_activity TO glowloom_app,glowloom_execution;
+-- A revision controls future spending only. The latest row survives membership changes.
+-- Money and holds exist only in ai.account and ai.money_event.
+CREATE TABLE ai.member_credit_change (
+ scope_id uuid NOT NULL REFERENCES ai.account(scope_id),actor_id uuid NOT NULL,
+ revision bigint NOT NULL CHECK(revision>0),
+ ceiling bigint CHECK(ceiling BETWEEN 0 AND 92233720368547),paused boolean NOT NULL,
+ operator_id uuid NOT NULL CHECK(operator_id<>actor_id),command_id uuid NOT NULL,
+ command_hash text NOT NULL CHECK(length(command_hash)=64),
+ action text NOT NULL CHECK(action IN ('set','add','clear','pause','resume')),
+ reason text NOT NULL CHECK(length(reason) BETWEEN 5 AND 500),
+ created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+ PRIMARY KEY(scope_id,actor_id,revision),UNIQUE(scope_id,operator_id,command_id)
+);
+CREATE TRIGGER ai_member_credit_immutable BEFORE UPDATE OR DELETE ON ai.member_credit_change FOR EACH ROW EXECUTE FUNCTION ai.immutable_fact();
+GRANT SELECT,INSERT ON ai.member_credit_change TO glowloom_app;
+GRANT SELECT ON ai.member_credit_change TO glowloom_execution;
 CREATE TABLE ai.credit_grant_order (
  id uuid PRIMARY KEY,source_key text NOT NULL UNIQUE CHECK(length(source_key) BETWEEN 1 AND 120),
  scope_id uuid NOT NULL REFERENCES workspace.creation_scope(id),proposer_id uuid NOT NULL,
@@ -441,6 +477,7 @@ ALTER TABLE ai.money_event ADD CONSTRAINT ai_money_kind_conservation CHECK(
  OR (kind='freeze' AND request_id IS NOT NULL AND available_delta<=0 AND held_delta=-available_delta AND spent_delta=0)
  OR (kind='settle' AND request_id IS NOT NULL AND available_delta=0 AND held_delta=-spent_delta)
  OR (kind='release' AND request_id IS NOT NULL AND available_delta>=0 AND held_delta=-available_delta AND spent_delta=0)
+ OR (kind='correction' AND request_id IS NOT NULL AND held_delta=0 AND spent_delta<0 AND available_delta=-spent_delta)
 );
 ALTER TABLE ai.account ADD CONSTRAINT ai_account_micros_bound CHECK(available<=92233720368547-held);
 CREATE INDEX ai_request_recent ON ai.request(created_at DESC, id DESC);
@@ -602,18 +639,3 @@ CREATE TABLE ai.work (
 );
 CREATE TRIGGER ai_work_immutable BEFORE UPDATE OR DELETE ON ai.work FOR EACH ROW EXECUTE FUNCTION ai.immutable_fact();
 GRANT SELECT,INSERT ON ai.work TO glowloom_app,glowloom_execution;
-
-CREATE TABLE ai.member_credit_change (
- scope_id uuid NOT NULL REFERENCES ai.account(scope_id),actor_id uuid NOT NULL,
- revision bigint NOT NULL CHECK(revision>0),
- ceiling bigint CHECK(ceiling BETWEEN 0 AND 92233720368547),paused boolean NOT NULL,
- operator_id uuid NOT NULL CHECK(operator_id<>actor_id),command_id uuid NOT NULL,
- command_hash text NOT NULL CHECK(length(command_hash)=64),
- action text NOT NULL CHECK(action IN ('set','add','clear','pause','resume')),
- reason text NOT NULL CHECK(length(reason) BETWEEN 5 AND 500),
- created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
- PRIMARY KEY(scope_id,actor_id,revision),UNIQUE(scope_id,operator_id,command_id)
-);
-CREATE TRIGGER ai_member_credit_immutable BEFORE UPDATE OR DELETE ON ai.member_credit_change FOR EACH ROW EXECUTE FUNCTION ai.immutable_fact();
-GRANT SELECT,INSERT ON ai.member_credit_change TO glowloom_app;
-GRANT SELECT ON ai.member_credit_change TO glowloom_execution;

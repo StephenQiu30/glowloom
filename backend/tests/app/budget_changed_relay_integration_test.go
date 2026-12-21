@@ -32,7 +32,6 @@ import (
 	inbox "github.com/StephenQiu30/glowloom-server/backend/internal/infra/inbox/application"
 	redisrealtime "github.com/StephenQiu30/glowloom-server/backend/internal/infra/realtime/adapter/redis"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/infra/realtime/adapter/sse"
-	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/config"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/redisconn"
 	"github.com/StephenQiu30/glowloom-server/backend/tests/identityfixture"
@@ -142,10 +141,7 @@ func TestBudgetChangeReachesSSEThroughRelay(t *testing.T) {
 	relayDone := make(chan error, 1)
 	healthAddr := localHealthAddress(t)
 	go func() {
-		relayDone <- app.RunRelay(runCtx, config.Config{
-			DBDSN: dsn, KafkaBrokers: brokers, RedisURL: redisURL,
-			RelayHealthAddr: healthAddr,
-		}, zap.NewNop())
+		relayDone <- app.RunRelay(runCtx, relayTestConfig(dsn, brokers, redisURL, healthAddr), zap.NewNop())
 	}()
 	t.Cleanup(func() {
 		stopRelay()
@@ -188,9 +184,10 @@ func TestBudgetChangeReachesSSEThroughRelay(t *testing.T) {
 		Topic   string
 		Payload []byte
 	}
+	// Setting owner_scope_id above also emits a Canvas authority invalidation.
 	if err := dbConn.DB.WithContext(ctx).Raw(`
-		SELECT id, topic, payload FROM infra.outbox WHERE partition_key = ?
-	`, projectID.String()).Scan(&events).Error; err != nil || len(events) != 2 {
+		SELECT id, topic, payload FROM infra.outbox WHERE partition_key = ? AND topic IN (?,?)
+	`, projectID.String(), billingdomain.BudgetChangedTopic, "glowloom.audit.recorded").Scan(&events).Error; err != nil || len(events) != 2 {
 		t.Fatalf("budget Outbox events = %+v, error = %v; want change and audit", events, err)
 	}
 	var changeEvent, auditEvent uuid.UUID

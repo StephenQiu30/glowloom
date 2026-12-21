@@ -15,6 +15,7 @@ import { AssetCanvasList } from "@/components/assets/asset-canvas-list";
 import { AssetCreateProject } from "@/components/projects/asset-create-project";
 import { useOptionalSession } from "@/components/auth/session";
 import { useLoginDialog } from "@/components/layout/basic-layout";
+import { ReadOnlyTeamState } from "@/components/spaces/read-only-team-state";
 import { useSpace } from "@/components/spaces/space-context";
 import { StudioEntry } from "@/components/studios/studio-entry";
 import { Button } from "@/components/ui/button";
@@ -67,6 +68,7 @@ function StudioWorkspace() {
 
   const owner =
     session && selected ? `${session.actor.id}/${selected.id}` : undefined;
+  const readOnly = !!session && selected?.kind === "team" && !selected.writable;
   const createDisabled =
     locked || Boolean(session && (pending || !selected?.writable));
 
@@ -89,69 +91,75 @@ function StudioWorkspace() {
     >
       <StudioEntry
         id="short-drama-title"
-        title="和短剧 Agent 聊聊创作想法"
+        title={readOnly ? "团队短剧" : "和短剧 Agent 聊聊创作想法"}
         className={styles.entry}
       >
-        <Tabs
-          value={mode}
-          onValueChange={setMode}
-          className={`@container min-w-0 gap-0 ${styles.creation}`}
-        >
-          <PageBar
-            inline
-            label="短剧创作操作"
-            filters={
-              <TabsList variant="line" aria-label="短剧创作方式">
-                {modes.map(({ id, label, icon: Icon }) => (
-                  <TabsTrigger key={id} value={id}>
-                    <Icon aria-hidden="true" className="hidden sm:block" />
-                    {label}
-                  </TabsTrigger>
-                ))}
-              </TabsList>
-            }
+        {readOnly ? (
+          <ReadOnlyTeamState space={selected} view="short_drama" />
+        ) : (
+          <Tabs
+            value={mode}
+            onValueChange={setMode}
+            className={`@container min-w-0 gap-0 ${styles.creation}`}
           >
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              disabled={createDisabled}
-              onClick={() => (session ? setCreating("canvas") : login())}
+            <PageBar
+              inline
+              label="短剧创作操作"
+              filters={
+                <TabsList variant="line" aria-label="短剧创作方式">
+                  {modes.map(({ id, label, icon: Icon }) => (
+                    <TabsTrigger key={id} value={id}>
+                      <Icon aria-hidden="true" className="hidden sm:block" />
+                      {label}
+                    </TabsTrigger>
+                  ))}
+                </TabsList>
+              }
             >
-              <ArrowUpRight aria-hidden="true" className="hidden sm:block" />
-              短剧画布
-            </Button>
-          </PageBar>
-          {modes.map(({ id }) => (
-            <TabsContent key={id} value={id} forceMount hidden={mode !== id}>
-              <StudioComposer
-                mode={id}
-                promptRef={
-                  id === "create"
-                    ? creativeEditor
-                    : id === "commerce"
-                      ? commerceEditor
-                      : undefined
-                }
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
                 disabled={createDisabled}
-                owner={
-                  session && selected
-                    ? { actorId: session.actor.id, scopeId: selected.id }
-                    : undefined
-                }
-                onAuthenticate={login}
-                onStart={(input) => (session ? setCreating(input) : login())}
-              />
-            </TabsContent>
-          ))}
-        </Tabs>
+                onClick={() => (session ? setCreating("canvas") : login())}
+              >
+                <ArrowUpRight aria-hidden="true" className="hidden sm:block" />
+                短剧画布
+              </Button>
+            </PageBar>
+            {modes.map(({ id }) => (
+              <TabsContent key={id} value={id} forceMount hidden={mode !== id}>
+                <StudioComposer
+                  mode={id}
+                  promptRef={
+                    id === "create"
+                      ? creativeEditor
+                      : id === "commerce"
+                        ? commerceEditor
+                        : undefined
+                  }
+                  disabled={createDisabled}
+                  owner={
+                    session && selected
+                      ? { actorId: session.actor.id, scopeId: selected.id }
+                      : undefined
+                  }
+                  onAuthenticate={login}
+                  onStart={(input) => (session ? setCreating(input) : login())}
+                />
+              </TabsContent>
+            ))}
+          </Tabs>
+        )}
       </StudioEntry>
 
-      <StudioHighlights
-        onMode={selectMode}
-        onCanvas={() => (session ? setCreating("canvas") : login())}
-        canvasDisabled={createDisabled}
-      />
+      {!readOnly && (
+        <StudioHighlights
+          onMode={selectMode}
+          onCanvas={() => (session ? setCreating("canvas") : login())}
+          canvasDisabled={createDisabled}
+        />
+      )}
 
       <section
         aria-labelledby="short-drama-projects"
@@ -162,7 +170,7 @@ function StudioWorkspace() {
             id="short-drama-projects"
             className="scroll-mt-20 text-section font-medium"
           >
-            我的短剧
+            {selected?.kind === "team" ? "最近短剧" : "我的短剧"}
           </h2>
           <Button asChild variant="ghost" size="sm">
             <Link href={allDramas}>全部</Link>
@@ -201,7 +209,7 @@ function StudioWorkspace() {
         )}
       </section>
       <StudioFeatured onUse={selectMode} disabled={createDisabled} />
-      {creating && (
+      {!readOnly && creating && (
         <AssetCreateProject
           kind="short_drama"
           studio={creating === "canvas" ? undefined : studioBrief(creating)}

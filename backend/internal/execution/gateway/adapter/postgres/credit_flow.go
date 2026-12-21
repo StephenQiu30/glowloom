@@ -13,7 +13,7 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
 )
 
-// CreditFlowDay records gross movements. A release returns unused held credits.
+// CreditFlowDay reports effective spend by original settlement date. A release returns unused held credits.
 type CreditFlowDay struct {
 	Day         string `json:"day" binding:"required"`
 	Purchased   string `json:"purchased" binding:"required"`
@@ -128,7 +128,7 @@ func (s *Store) CreditFlow(ctx context.Context, days int, scope *uuid.UUID) (Cre
 			sum(e.held_delta) FILTER(WHERE e.kind='freeze') AS frozen,
 			sum(e.spent_delta) FILTER(WHERE e.kind='settle') AS spent,
 			sum(e.available_delta) FILTER(WHERE e.kind='release') AS released
-			FROM ai.money_event e LEFT JOIN ai.credit_grant_outcome g ON g.event_id=e.id
+			FROM ai.credit_activity e LEFT JOIN ai.credit_grant_outcome g ON g.event_id=e.id
 			WHERE e.created_at BETWEEN `+flowStart+` AND transaction_timestamp() AND (?::uuid IS NULL OR e.scope_id=?) GROUP BY 1)
 			SELECT to_char(d.day,'YYYY-MM-DD') AS day, coalesce(promotional,0)::text AS promotional,
 				coalesce(other,0)::text AS other, coalesce(frozen,0)::text AS frozen,
@@ -159,7 +159,7 @@ func (s *Store) CreditAccountMovements(ctx context.Context, f MovementFilter) (C
 func (s *Store) creditMovements(ctx context.Context, f MovementFilter, personalAccount bool) (CreditMovementPage, error) {
 	out := CreditMovementPage{Items: []CreditMovement{}}
 	switch f.Kind {
-	case "", "promotional", "other", "freeze", "settle", "release", "purchase":
+	case "", "promotional", "other", "freeze", "settle", "release", "purchase", "correction":
 	default:
 		return out, domain.ErrInvalid
 	}

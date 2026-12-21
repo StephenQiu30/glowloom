@@ -7,6 +7,7 @@ import Link from "next/link";
 
 import {
   ChevronDown,
+  Copy,
   CheckSquare,
   Filter,
   FolderPlus,
@@ -59,6 +60,8 @@ const orders = [
 ];
 
 export function LibraryToolbar({
+  writable = true,
+  personal = true,
   filter,
   onFilter,
   disabled,
@@ -69,9 +72,12 @@ export function LibraryToolbar({
   onBatch,
   onFolder,
   onUpload,
+  onImport,
   onBack,
   panel,
 }: {
+  writable?: boolean;
+  personal?: boolean;
   filter: LibraryFilter;
   onFilter: (filter: LibraryFilter) => void;
   disabled: boolean;
@@ -82,7 +88,8 @@ export function LibraryToolbar({
   onBatch: () => void;
   onFolder: () => void;
   onUpload: () => void;
-  onBack?: () => void;
+  onImport?: () => void;
+  onBack?: false | (() => void);
   panel?: {
     search: ReactNode;
     layout: CanvasAssetLayout;
@@ -144,18 +151,20 @@ export function LibraryToolbar({
         )}
         <DropdownMenuGroup>
           <DropdownMenuLabel>显示范围</DropdownMenuLabel>
-          <DropdownMenuCheckboxItem
-            checked={filter.favorite}
-            onCheckedChange={(favorite) =>
-              onFilter({
-                ...filter,
-                favorite,
-                trash: favorite ? false : filter.trash,
-              })
-            }
-          >
-            仅显示收藏
-          </DropdownMenuCheckboxItem>
+          {personal && (
+            <DropdownMenuCheckboxItem
+              checked={filter.favorite}
+              onCheckedChange={(favorite) =>
+                onFilter({
+                  ...filter,
+                  favorite,
+                  trash: favorite ? false : filter.trash,
+                })
+              }
+            >
+              仅显示收藏
+            </DropdownMenuCheckboxItem>
+          )}
           {panel && (
             <DropdownMenuCheckboxItem
               checked={filter.recent}
@@ -191,9 +200,15 @@ export function LibraryToolbar({
             ))}
           </DropdownMenuRadioGroup>
         </DropdownMenuGroup>
-        {panel && !batch && (
+        {writable && panel && !batch && (
           <DropdownMenuGroup>
             <DropdownMenuLabel>管理素材</DropdownMenuLabel>
+            {onImport && (
+              <DropdownMenuItem onSelect={onImport}>
+                <Copy />
+                从个人空间复制
+              </DropdownMenuItem>
+            )}
             <DropdownMenuItem disabled={!canCreateFolder} onSelect={onFolder}>
               <FolderPlus />
               新建文件夹
@@ -209,28 +224,32 @@ export function LibraryToolbar({
         <div className="canvas-asset-tools">
           {panel.search}
           <CanvasToolbarGroup appearance="plain" aria-label="参考素材工具">
-            <CanvasToolbarButton
-              aria-label="多选素材"
-              title={batch ? "退出多选" : "多选素材"}
-              aria-pressed={batch}
-              disabled={inactive}
-              onClick={onBatch}
-            >
-              <ListChecks />
-            </CanvasToolbarButton>
+            {writable && (
+              <CanvasToolbarButton
+                aria-label="多选素材"
+                title={batch ? "退出多选" : "多选素材"}
+                aria-pressed={batch}
+                disabled={inactive}
+                onClick={onBatch}
+              >
+                <ListChecks />
+              </CanvasToolbarButton>
+            )}
             {filterMenu}
             <CanvasAssetLayoutButton
               layout={panel.layout}
               onChange={panel.onLayoutChange}
             />
-            <CanvasToolbarButton
-              aria-label="上传素材"
-              title="上传素材"
-              disabled={inactive}
-              onClick={onUpload}
-            >
-              <Upload />
-            </CanvasToolbarButton>
+            {writable && (
+              <CanvasToolbarButton
+                aria-label="上传素材"
+                title="上传素材"
+                disabled={inactive}
+                onClick={onUpload}
+              >
+                <Upload />
+              </CanvasToolbarButton>
+            )}
           </CanvasToolbarGroup>
         </div>
         {batch && batchActions}
@@ -244,7 +263,7 @@ export function LibraryToolbar({
         selection={batch}
         filters={
           <>
-            {onBack ? (
+            {onBack === false ? null : onBack ? (
               <Button
                 size="sm"
                 data-size="toolbar"
@@ -300,7 +319,7 @@ export function LibraryToolbar({
           </>
         }
       >
-        {batch ? (
+        {!writable ? null : batch ? (
           batchActions
         ) : (
           <>
@@ -325,6 +344,18 @@ export function LibraryToolbar({
               <FolderPlus data-icon="inline-start" />
               新建文件夹
             </Button>
+            {onImport && (
+              <Button
+                variant="ghost"
+                size="sm"
+                data-size="toolbar"
+                disabled={inactive}
+                onClick={onImport}
+              >
+                <Copy data-icon="inline-start" />
+                从个人空间复制
+              </Button>
+            )}
             <Button
               size="sm"
               data-size="toolbar"

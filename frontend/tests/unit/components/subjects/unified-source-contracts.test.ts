@@ -95,3 +95,22 @@ it("账号空间、重复source身份和请求kind必须与当前目录一致", 
     "invalid_receipt",
   );
 });
+
+it("团队上传的参考必须有项目且绑定真实资产，不能冒充个人素材", () => {
+  const upload = {
+    ...item,
+    source: "project_asset",
+    project_id: project,
+    media: { ...item.media, origin: "upload" },
+  };
+  expect(requireSubjectSourceItem(upload).project_id).toBe(project);
+  for (const invalid of [
+    { project_id: undefined },
+    { id: output },
+    { source: "personal_asset" },
+    { upscaled: true },
+  ])
+    expect(() => requireSubjectSourceItem({ ...upload, ...invalid })).toThrow(
+      "invalid_receipt",
+    );
+});

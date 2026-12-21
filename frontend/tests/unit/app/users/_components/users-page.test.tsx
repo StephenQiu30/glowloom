@@ -286,6 +286,42 @@ it("批量全选排除已注销和当前账号，确认前不发送删除", asyn
   });
 });
 
+it("平台核对接管人时可在账号详情读取并复制选中账号的 ID", async () => {
+  const user = {
+    id: "294253b8-f5aa-4e17-9aae-674984bc9d60",
+    display_name: "剪辑师",
+    email: "editor@example.invalid",
+    status: "active",
+    revision: "1",
+  };
+  mockedFunction(request).mockImplementation(async (path) =>
+    path === "/api/platform/users"
+      ? { items: [user] }
+      : { user, allowed_actions: [] },
+  );
+  const prior = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  const writeText = jest
+    .fn<(value: string) => Promise<void>>()
+    .mockResolvedValue(undefined);
+  Object.defineProperty(navigator, "clipboard", {
+    configurable: true,
+    value: { writeText },
+  });
+  try {
+    render(<UserDirectory />);
+    fireEvent.click(await screen.findByRole("button", { name: "查看 剪辑师" }));
+    const sheet = within(
+      await screen.findByRole("dialog", { name: "账号详情" }),
+    );
+    expect(sheet.getByText(user.id)).toBeTruthy();
+    fireEvent.click(sheet.getByRole("button", { name: "复制账号 ID" }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(user.id));
+  } finally {
+    if (prior) Object.defineProperty(navigator, "clipboard", prior);
+    else Reflect.deleteProperty(navigator, "clipboard");
+  }
+});
+
 it("确认单项删除成功后关闭详情并刷新目录", async () => {
   const user = {
     id: "target",

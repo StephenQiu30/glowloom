@@ -62,18 +62,31 @@ func (t *accountDeletionTx) Impact() (application.DeletionImpact, error) {
 			out.BlockingDuties = append(out.BlockingDuties, "platform_admin")
 		}
 	}
-	var teams []struct{ ID uuid.UUID }
-	if err := t.db.Raw(`SELECT t.id FROM workspace.team t JOIN workspace.team_member m ON m.team_id=t.id WHERE m.user_id=? AND m.status<>'removed' ORDER BY t.id FOR UPDATE OF t,m`, t.user.ID).Scan(&teams).Error; err != nil {
+	// An owner must hand over even if other administrators are available.
+	// Teams awaiting owner review retain their last-administrator guard.
+	var teams []struct {
+		ID   uuid.UUID
+		Duty string
+	}
+	if err := t.db.Raw(`SELECT t.id,
+		CASE WHEN m.status <> 'active' THEN ''
+			WHEN m.role = 'team_owner' THEN m.role
+			WHEN m.role = 'team_admin' AND NOT EXISTS (
+				SELECT 1 FROM workspace.team_member peer
+				JOIN identity."user" u ON u.id=peer.user_id
+				WHERE peer.team_id=t.id AND peer.user_id<>m.user_id AND peer.status='active'
+				AND peer.role IN ('team_owner','team_admin')
+				AND u.status='active' AND NOT u.is_delete AND u.email_verified_at IS NOT NULL
+			) THEN m.role ELSE '' END AS duty
+		FROM workspace.team t JOIN workspace.team_member m ON m.team_id=t.id
+		WHERE m.user_id=? AND m.status<>'removed'
+		ORDER BY t.id FOR UPDATE OF t,m`, t.user.ID).Scan(&teams).Error; err != nil {
 		return out, err
 	}
 	for _, team := range teams {
 		out.TeamIDs = append(out.TeamIDs, team.ID)
-		var last bool
-		if err := t.db.Raw(`SELECT EXISTS(SELECT 1 FROM workspace.team_member m WHERE m.team_id=? AND m.user_id=? AND m.role='team_admin' AND m.status='active') AND NOT EXISTS(SELECT 1 FROM workspace.team_member m JOIN identity."user" u ON u.id=m.user_id WHERE m.team_id=? AND m.user_id<>? AND m.role='team_admin' AND m.status='active' AND u.status='active' AND NOT u.is_delete AND u.email_verified_at IS NOT NULL)`, team.ID, t.user.ID, team.ID, t.user.ID).Scan(&last).Error; err != nil {
-			return out, err
-		}
-		if last {
-			out.BlockingDuties = append(out.BlockingDuties, "team_admin:"+team.ID.String())
+		if team.Duty != "" {
+			out.BlockingDuties = append(out.BlockingDuties, team.Duty+":"+team.ID.String())
 		}
 	}
 	return out, nil

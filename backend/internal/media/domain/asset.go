@@ -87,11 +87,12 @@ type RenditionKind string
 
 // Rendition kinds match media.rendition.kind.
 const (
-	RenditionThumb256  RenditionKind = "thumb_256"
-	RenditionThumb640  RenditionKind = "thumb_640"
-	RenditionPoster    RenditionKind = "poster"
-	RenditionProxy720p RenditionKind = "proxy_720p"
-	RenditionWaveform  RenditionKind = "waveform"
+	RenditionThumb256     RenditionKind = "thumb_256"
+	RenditionThumb640     RenditionKind = "thumb_640"
+	RenditionPoster       RenditionKind = "poster"
+	RenditionProxy720p    RenditionKind = "proxy_720p"
+	RenditionWaveform     RenditionKind = "waveform"
+	RenditionAudioPreview RenditionKind = "audio_preview"
 )
 
 const mediaRetention = 30 * 24 * time.Hour
@@ -338,6 +339,9 @@ type Rendition struct {
 
 // Validate checks a rendition's local metadata and parent identity.
 func (r Rendition) Validate() error {
+	if r.Kind == RenditionAudioPreview && (r.Width != nil || r.Height != nil) {
+		return ErrInvalidRendition
+	}
 	if r.ObjectLocation != nil {
 		location := r.ObjectLocation
 		if location.ID == uuid.Nil || location.Ref.Validate() != nil || location.Ref.Key != r.ObjectKey || location.ByteSize != nil && (r.ByteSize == nil || *location.ByteSize != *r.ByteSize) {
@@ -391,7 +395,7 @@ func (s ModerationStatus) valid() bool {
 
 func (k RenditionKind) valid() bool {
 	switch k {
-	case RenditionThumb256, RenditionThumb640, RenditionPoster, RenditionProxy720p, RenditionWaveform:
+	case RenditionThumb256, RenditionThumb640, RenditionPoster, RenditionProxy720p, RenditionWaveform, RenditionAudioPreview:
 		return true
 	default:
 		return false

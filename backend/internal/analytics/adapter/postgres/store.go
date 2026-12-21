@@ -60,7 +60,7 @@ func (s *Store) ReadCreation(ctx context.Context, a identity.Principal, f domain
    (SELECT count(*) FROM operation.operation_output x WHERE x.operation_id=o.id AND NOT x.is_delete) AS outputs`).Joins(`JOIN workspace.project p ON p.id=o.project_id`).Joins(`LEFT JOIN catalog.model_profile_version v ON v.id=o.model_profile_version_id`).Joins(`LEFT JOIN catalog.model_profile m ON m.id=v.model_profile_id`).Where(`NOT o.is_delete AND NOT p.is_delete AND o.confirmed_at>=? AND o.confirmed_at<? AND o.confirmed_by IS NOT NULL AND o.origin<>'upload' AND o.status NOT IN ('draft','quoted','expired')`, f.From, f.To)
 		if f.Scope == "personal" {
 			query = query.Where(`o.confirmed_by=? AND EXISTS(SELECT 1 FROM workspace.creation_scope sc WHERE sc.id=p.owner_scope_id AND sc.physical_scope_id=p.org_id AND (
-    (sc.kind='personal' AND sc.owner_user_id=?) OR (sc.kind='team' AND EXISTS(SELECT 1 FROM workspace.team t JOIN workspace.team_member m ON m.team_id=t.id WHERE t.id=sc.team_id AND t.status IN ('active','archived') AND m.user_id=? AND m.status='active' AND m.role IN ('member','team_admin')))))`, a.ID, a.ID, a.ID)
+    (sc.kind='personal' AND sc.owner_user_id=?) OR (sc.kind='team' AND EXISTS(SELECT 1 FROM workspace.team t JOIN workspace.team_member m ON m.team_id=t.id WHERE t.id=sc.team_id AND t.status IN ('active','archived') AND m.user_id=? AND m.status='active' AND m.role IN ('member','team_admin','team_owner','viewer')))))`, a.ID, a.ID, a.ID)
 		}
 		if f.ProjectID != nil {
 			query = query.Where("o.project_id=?", *f.ProjectID)

@@ -145,6 +145,7 @@ export function retainProjectPreview(
   projectID: string,
   assetID: string,
   selection: ProjectPreviewSelection,
+  previewOnly = false,
 ) {
   context.signal.throwIfAborted();
   let entries = contexts.get(context);
@@ -159,6 +160,8 @@ export function retainProjectPreview(
     selection.expected?.kind,
     selection.thumbnailKind,
     selection.allowDevelopmentURL === true,
+    // Never reuse a writer's lease while rendering the same file as a viewer.
+    previewOnly,
   ]);
   let entry = entries.get(key);
   if (!entry) {

@@ -2,8 +2,6 @@ package agent
 
 import (
 	"context"
-	"database/sql"
-	"errors"
 	"strings"
 
 	"github.com/google/uuid"
@@ -11,7 +9,6 @@ import (
 
 	agentapp "github.com/StephenQiu30/glowloom-server/backend/internal/agent/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
-	pgidentity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/postgres"
 
 	workspacesource "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application/source"
 
@@ -30,7 +27,8 @@ import (
 	scopewire "github.com/StephenQiu30/glowloom-server/backend/internal/app/scope"
 )
 
-// CreatePersonalCanvas binds standalone Agent creation to an owner-only project canvas.
+// CreatePersonalCanvas handles the original create_private_canvas request flag.
+// The conversation is private. Its new canvas belongs to the originating project.
 func (b *Boundary) CreatePersonalCanvas(ctx context.Context, actor identity.Principal, project, request uuid.UUID, title string) (*uuid.UUID, error) {
 	var canvasID *uuid.UUID
 	err := b.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
@@ -45,62 +43,40 @@ func (b *Boundary) CreatePersonalCanvas(ctx context.Context, actor identity.Prin
 			return businessError(err)
 		}
 		key := uuid.NewSHA1(request, []byte("agent:personal-canvas"))
-		useContainer := false
-		if scope.Kind != "personal" {
-			if scope.Kind != "team" {
-				return domain.ErrPrivateCanvasTargetRequired
-			}
-			mapping := pgworkspace.NewScopeStore(tx, func(db *gorm.DB) workspace.ActorAccess { return pgidentity.NewStore(db) })
-			personalID, err := mapping.PersonalScopeID(ctx, actor.ID)
-			if errors.Is(err, workspacesource.ErrScopeNotFound) {
-				return domain.ErrPrivateCanvasTargetRequired
-			}
-			if err != nil {
-				return businessError(err)
-			}
-			personal, err := scopewire.ProvideRequestScopeAccess(tx).Resolve(ctx, actor, personalID, true)
-			if err != nil {
-				return businessError(err)
-			}
-			if personal.Kind != "personal" || personal.OwnerUserID == nil || *personal.OwnerUserID != actor.ID {
-				return domain.ErrPrivateCanvasTargetRequired
-			}
-			actor.ScopeID, actor.OrgID = personal.ID, personal.PhysicalScopeID
-			useContainer = true
-			// One private container can receive conversations from distinct source projects.
+		if scope.Kind == "team" {
+			// Session titles may be derived from private user input.
+			title = "对话画布"
 			key = uuid.NewSHA1(key, project[:])
-		} else if b.canvasBindings != nil {
-			// Personal home creation already starts in the hidden media project.
+		}
+		if b.canvasBindings != nil {
 			facts, err := pgworkspace.ReadProjectCanvasScope(ctx, tx, project)
 			if err != nil {
 				return businessError(err)
 			}
-			useContainer = facts.IndependentMedia
-		}
-		if useContainer {
-			container, err := workerNavigation(tx).EnsureIndependentCreation(ctx, actor)
-			if err != nil {
-				return businessError(err)
-			}
-			if scope.Kind == "personal" && container.ID != project {
-				return domain.ErrNotFound
-			}
-			project = container.ID
-			if b.canvasBindings != nil && container.CanvasID == uuid.Nil {
-				registrar, ok := b.canvasBindings.(workspace.ProjectCanvasProvisioner)
-				if !ok {
-					return domain.ErrUnavailable
-				}
-				main := uuid.NewSHA1(project, []byte("independent-media/root"))
-				state, err := registrar.RegisterProject(ctx, canvas.ProjectRegistration{ProjectID: project, CanvasID: main, ScopeID: actor.ScopeID, OrgID: actor.OrgID, Name: container.Name, OperationID: uuid.NewSHA1(project, []byte("initial-canvas/"+main.String()))})
+			if facts.IndependentMedia {
+				container, err := workerNavigation(tx).EnsureIndependentCreation(ctx, actor)
 				if err != nil {
 					return businessError(err)
 				}
-				if state != canvas.ProjectRegistered {
-					return domain.ErrConflict
+				if container.ID != project {
+					return domain.ErrNotFound
 				}
-				if err := pgworkspace.BindPersonalContainer(tx, actor, project, main); err != nil {
-					return businessError(err)
+				if container.CanvasID == uuid.Nil {
+					registrar, ok := b.canvasBindings.(workspace.ProjectCanvasProvisioner)
+					if !ok {
+						return domain.ErrUnavailable
+					}
+					main := canvas.MediaContainerRootID(project)
+					state, err := registrar.RegisterProject(ctx, canvas.ProjectRegistration{ProjectID: project, CanvasID: main, ScopeID: actor.ScopeID, OrgID: actor.OrgID, Name: container.Name, OperationID: uuid.NewSHA1(project, []byte("initial-canvas/"+main.String()))})
+					if err != nil {
+						return businessError(err)
+					}
+					if state != canvas.ProjectRegistered {
+						return domain.ErrConflict
+					}
+					if err := pgworkspace.BindIndependentContainer(tx, actor, project, main); err != nil {
+						return businessError(err)
+					}
 				}
 			}
 		}
@@ -137,30 +113,20 @@ func (b *Boundary) canvasTargetScope(ctx context.Context, db *gorm.DB, source do
 		if err != nil {
 			return businessError(err)
 		}
-		target, err = authorizedCanvasScope(ctx, tx, source, location)
+		target, err = authorizedCanvasScope(source, location)
 		return err
 	})
 	return target, err
 }
 
-func authorizedCanvasScope(ctx context.Context, tx *gorm.DB, source domain.Scope, location canvas.Location) (domain.Scope, error) {
-	if location.ProjectID == source.ProjectID && location.ScopeID == source.ScopeID {
-		return source, nil
-	}
-	// Only the author's independent personal project can cross scopes.
-	orgID, err := pgworkspace.IndependentProjectOrganization(ctx, tx, source.ActorID, location.ScopeID, location.ProjectID)
-	if errors.Is(err, sql.ErrNoRows) {
+func authorizedCanvasScope(source domain.Scope, location canvas.Location) (domain.Scope, error) {
+	if location.ProjectID != source.ProjectID || location.ScopeID != source.ScopeID {
 		return domain.Scope{}, domain.ErrNotFound
 	}
-	if err != nil {
-		return domain.Scope{}, err
-	}
-	source.ProjectID, source.ScopeID, source.OrgID = location.ProjectID, location.ScopeID, orgID
 	return source, nil
 }
 
 // Project mutations require the bound work and its source project to coincide.
-// Cross-scope conversations can read source facts and edit their bound canvas.
 func (b *Boundary) requireSourceWriteTarget(ctx context.Context, tx *gorm.DB, source domain.Scope) error {
 	target, err := b.canvasTargetScope(ctx, tx, source)
 	if err != nil {

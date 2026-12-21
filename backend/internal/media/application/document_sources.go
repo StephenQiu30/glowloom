@@ -37,6 +37,7 @@ type DocumentSourceStore interface {
 
 // DocumentSources owns authorization and exact bounded original-byte reads.
 type DocumentSources struct {
+	access  PreviewAccess
 	store   DocumentSourceStore
 	objects ObjectReader
 }
@@ -113,6 +114,9 @@ func (s *DocumentSources) Open(ctx context.Context, actor Actor, project uuid.UU
 	if project == uuid.Nil || source.ProjectID != project || source.AssetID == uuid.Nil {
 		return nil, ErrNotFound
 	}
+	if err := s.access.requireOriginal(ctx, actor); err != nil {
+		return nil, err
+	}
 	asset, err := s.store.FindAsset(ctx, actor, project, source.AssetID)
 	if err != nil {
 		return nil, err
@@ -156,6 +160,9 @@ func (s *DocumentSources) Open(ctx context.Context, actor Actor, project uuid.UU
 		return nil, ErrObjectMismatch
 	}
 	if _, err := file.Seek(0, io.SeekStart); err != nil {
+		return nil, err
+	}
+	if err := s.access.requireOriginal(ctx, actor); err != nil {
 		return nil, err
 	}
 	downloaded.Size, downloaded.SHA256 = size, actualHash

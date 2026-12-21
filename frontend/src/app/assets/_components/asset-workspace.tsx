@@ -60,6 +60,7 @@ const UnifiedSubjectLibrary = dynamic(
 );
 const sources = [
   { id: "history", label: "生成历史" },
+  { id: "reference", label: "参考素材" },
   { id: "canvas", label: "画布" },
   { id: "short_drama", label: "短剧工作室" },
   { id: "motion", label: "动效工作室" },
@@ -97,6 +98,9 @@ function WorkspaceScope({
 }) {
   const session = useOptionalSession();
   const space = useSpace();
+  const teamID =
+    space.selected?.kind === "team" ? space.selected.team_id : undefined;
+  const writable = !!space.selected?.writable;
   const [view, setView] = useState(initialLocation?.view ?? initialView);
   const [kind, setKind] = useState<AssetKind>(initialLocation?.kind ?? "image");
   const [search, setSearch] = useState(initialLocation?.filters.search ?? "");
@@ -161,7 +165,9 @@ function WorkspaceScope({
       },
       label:
         view === "history"
-          ? "搜索本人生成历史"
+          ? teamID
+            ? "搜索作者、模型或本人的提示词"
+            : "搜索本人生成历史"
           : view === "short_drama"
             ? "搜索短剧"
             : view === "subjects"
@@ -169,16 +175,8 @@ function WorkspaceScope({
               : "搜索画布",
       disabled: !authenticated || locked || batch,
     }),
-    [search, view, authenticated, locked, batch],
+    [search, view, authenticated, locked, batch, teamID],
   );
-  if (view === "reference")
-    return (
-      <ReferenceAssetsPage
-        key={JSON.stringify(referenceFilter)}
-        initialFilter={referenceFilter}
-        onBack={() => changeView("history")}
-      />
-    );
   const clear = () => {
     setSearch("");
     setFilters((current) => ({
@@ -187,6 +185,8 @@ function WorkspaceScope({
       from: "",
       through: "",
       favorite: false,
+      source: undefined,
+      authorID: undefined,
       processTypes: [],
       resolutions: [],
       ratios: [],
@@ -198,7 +198,9 @@ function WorkspaceScope({
       <PageHeader title="资产和主体" hideTitle />
       <Tabs
         value={view}
-        onValueChange={(value) => changeView(value as AssetSource)}
+        onValueChange={(value) =>
+          changeView(value as AssetSource | "reference")
+        }
         className="flex-1 gap-(--layout-gap)"
       >
         <HeaderNavigation label="资产分类" active={view}>
@@ -212,6 +214,7 @@ function WorkspaceScope({
         </HeaderNavigation>
         {authenticated &&
           !batch &&
+          view !== "reference" &&
           view !== "motion" &&
           view !== "marketing" && (
             <PageActionToolbar
@@ -263,6 +266,7 @@ function WorkspaceScope({
                         aria-label="筛选与排序"
                       >
                         <AssetFilterMenu
+                          teamID={view === "history" ? teamID : undefined}
                           kind={view === "history" ? kind : undefined}
                           value={filters}
                           disabled={!authenticated || locked}
@@ -312,6 +316,12 @@ function WorkspaceScope({
               title="登录查看你的资产"
               actions={<Button onClick={login}>登录 / 注册</Button>}
             />
+          ) : view === "reference" ? (
+            <ReferenceAssetsPage
+              key={JSON.stringify(referenceFilter)}
+              initialFilter={referenceFilter}
+              onLockChange={setLocked}
+            />
           ) : view === "subjects" ? (
             session && space.selected ? (
               <UnifiedSubjectLibrary
@@ -340,7 +350,9 @@ function WorkspaceScope({
             />
           ) : view === "history" ? (
             <PersonalHistoryList
-              key={JSON.stringify([kind, filters])}
+              writable={writable}
+              team={!!teamID}
+              key={JSON.stringify([kind, filters, writable])}
               kind={kind}
               filters={filters}
               onClear={clear}
@@ -349,7 +361,7 @@ function WorkspaceScope({
             />
           ) : (
             <AssetCanvasList
-              key={JSON.stringify([view, filters])}
+              key={JSON.stringify([view, filters, writable])}
               kind={view}
               filters={filters}
               onClear={clear}

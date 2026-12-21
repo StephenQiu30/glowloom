@@ -1,4 +1,5 @@
 "use client";
+import { usePersonalReferenceScope } from "./reference-scope";
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { PageSizeSelect } from "@/components/ui/page-size-select";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
@@ -13,6 +14,7 @@ import { Input } from "@/components/ui/input";
 import {
   Dialog,
   DialogHeader,
+  DialogDescription,
   DialogTitle,
   DialogFooter,
   DialogContent,
@@ -43,7 +45,7 @@ export function isPersonalReferenceItem(
     item.media.kind === item.kind &&
     Number.isSafeInteger(item.media.revision) &&
     item.media.revision! > 0 &&
-    ["image", "video", "document"].includes(item.kind)
+    ["image", "video", "document", "audio", "model"].includes(item.kind)
   );
 }
 
@@ -77,6 +79,7 @@ function PersonalPreview({
 }: Required<Omit<Parameters<typeof PersonalMediaPreview>[0], "assetID">> & {
   assetID?: string;
 }) {
+  const personalSourceScope = usePersonalReferenceScope();
   const [url, setURL] = useState("");
   const [failed, setFailed] = useState(false);
   const [retry, setRetry] = useState(0);
@@ -85,7 +88,7 @@ function PersonalPreview({
     const c = new AbortController();
     previewLibraryMediaAsset(
       { item_id: itemID, scope: "personal" },
-      { signal: c.signal },
+      { signal: c.signal, personalSourceScope },
     )
       .then((r) => {
         if (
@@ -103,7 +106,7 @@ function PersonalPreview({
         if (!c.signal.aborted) setFailed(true);
       });
     return () => c.abort();
-  }, [itemID, assetID, kind, retry]);
+  }, [itemID, assetID, kind, retry, personalSourceScope]);
   const Icon =
     kind === "video" ? Video : kind === "document" ? FileText : ImageIcon;
   if (failed)
@@ -129,7 +132,9 @@ function PersonalPreview({
     return (
       <div className="flex size-full flex-col items-center justify-center gap-1 text-xs text-muted-foreground">
         <Icon className="size-6" />
-        <span>{kind === "document" ? title : "正在读取预览…"}</span>
+        <span>
+          {["image", "video"].includes(kind) ? "正在读取预览…" : title}
+        </span>
       </div>
     );
   return kind === "video" ? (
@@ -159,10 +164,13 @@ const kindLabels: Record<string, string> = {
   image: "图片",
   video: "视频",
   document: "小说 / 文档",
+  audio: "音频",
+  model: "3D",
 };
 export function PersonalLibraryPicker(props: {
   owner: ReferenceOwner;
   allowedKinds?: readonly string[];
+  copyTarget?: string;
   maxSelection?: number;
   onSelect: (items: PersonalReferenceItem[]) => void | Promise<void>;
   onClose: () => void;
@@ -178,9 +186,11 @@ function PersonalPicker({
   owner,
   allowedKinds = ["image", "video", "document"],
   maxSelection = 30,
+  copyTarget,
   onSelect,
   onClose,
 }: Parameters<typeof PersonalLibraryPicker>[0]) {
+  const personalSourceScope = usePersonalReferenceScope();
   const [kind, setKind] = useState(allowedKinds[0]!);
   const [filter, setFilter] = useState("all");
   const [search, setSearch] = useState("");
@@ -214,7 +224,7 @@ function PersonalPicker({
           page,
           page_size: pageSize,
         },
-        { signal: controller.signal },
+        { signal: controller.signal, personalSourceScope },
       )
         .then((r) => {
           const p = requireLibraryPage(r, owner.actorId);
@@ -233,6 +243,7 @@ function PersonalPicker({
   }, [
     owner.actorId,
     owner.scopeId,
+    personalSourceScope,
     kind,
     search,
     filter,
@@ -255,7 +266,18 @@ function PersonalPicker({
           showCloseButton={!confirming}
         >
           <DialogHeader>
-            <DialogTitle>资产选取</DialogTitle>
+            <DialogTitle>
+              {copyTarget ? "从个人空间复制" : "资产选取"}
+            </DialogTitle>
+            {personalSourceScope && (
+              <DialogDescription>
+                {copyTarget
+                  ? "副本将保存到“" +
+                    copyTarget +
+                    "”，团队成员均可查看。个人原件保留。"
+                  : "使用这些个人素材时会复制到当前团队，团队成员可查看副本。"}
+              </DialogDescription>
+            )}
           </DialogHeader>
           <Tabs
             value={kind}
@@ -303,14 +325,16 @@ function PersonalPicker({
             >
               收藏
             </Button>
-            <Button
-              className="ml-auto"
-              variant="outline"
-              onClick={() => setUpload(true)}
-            >
-              <Upload />
-              从设备上传
-            </Button>
+            {!personalSourceScope && (
+              <Button
+                className="ml-auto"
+                variant="outline"
+                onClick={() => setUpload(true)}
+              >
+                <Upload />
+                从设备上传
+              </Button>
+            )}
           </div>
           <div className="flex items-center gap-2">
             <Search aria-hidden="true" className="size-4" />
@@ -429,7 +453,7 @@ function PersonalPicker({
                 }
               }}
             >
-              确认
+              {copyTarget ? (confirming ? "正在复制…" : "复制到团队") : "确认"}
             </Button>
           </DialogFooter>
         </DialogContent>

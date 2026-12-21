@@ -55,28 +55,34 @@ func (s *LibraryStore) FindLibraryMedia(ctx context.Context, actor application.A
 			return application.ErrUnavailable
 		}
 		result.Asset = asset
-		var rows []renditionRow
-		if err := tx.Clauses(clause.Locking{Strength: "SHARE"}).Where("media_asset_id = ? AND NOT is_delete", id).Order("kind").Order("id").Limit(17).Find(&rows).Error; err != nil {
-			return err
-		}
-		if len(rows) > 16 {
-			return application.ErrUnavailable
-		}
-		seen := make(map[domain.RenditionKind]bool, len(rows))
-		prefix := strings.TrimSuffix(asset.ObjectKey, path.Ext(asset.ObjectKey)) + "/"
-		result.Renditions = make([]domain.Rendition, 0, len(rows))
-		for _, row := range rows {
-			if err := row.loadLocation(tx); err != nil {
-				return err
-			}
-			rend := row.domain()
-			if rend.Validate() != nil || rend.MediaAssetID != asset.ID || seen[rend.Kind] || !strings.HasPrefix(rend.ObjectKey, prefix) || path.Base(rend.ObjectKey) != string(rend.Kind)+path.Ext(rend.ObjectKey) {
-				return application.ErrUnavailable
-			}
-			seen[rend.Kind] = true
-			result.Renditions = append(result.Renditions, rend)
-		}
-		return nil
+		return loadFileRenditions(tx, &result)
 	})
 	return result, err
+}
+
+func loadFileRenditions(tx *gorm.DB, result *application.LibraryMediaFile) error {
+	asset := result.Asset
+	id := asset.ID
+	var rows []renditionRow
+	if err := tx.Clauses(clause.Locking{Strength: "SHARE"}).Where("media_asset_id = ? AND NOT is_delete", id).Order("kind").Order("id").Limit(17).Find(&rows).Error; err != nil {
+		return err
+	}
+	if len(rows) > 16 {
+		return application.ErrUnavailable
+	}
+	seen := make(map[domain.RenditionKind]bool, len(rows))
+	prefix := strings.TrimSuffix(asset.ObjectKey, path.Ext(asset.ObjectKey)) + "/"
+	result.Renditions = make([]domain.Rendition, 0, len(rows))
+	for _, row := range rows {
+		if err := row.loadLocation(tx); err != nil {
+			return err
+		}
+		rend := row.domain()
+		if rend.Validate() != nil || rend.MediaAssetID != asset.ID || seen[rend.Kind] || !strings.HasPrefix(rend.ObjectKey, prefix) || path.Base(rend.ObjectKey) != string(rend.Kind)+path.Ext(rend.ObjectKey) {
+			return application.ErrUnavailable
+		}
+		seen[rend.Kind] = true
+		result.Renditions = append(result.Renditions, rend)
+	}
+	return nil
 }

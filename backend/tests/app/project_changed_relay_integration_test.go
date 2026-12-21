@@ -26,7 +26,6 @@ import (
 	identitydomain "github.com/StephenQiu30/glowloom-server/backend/internal/identity/domain"
 	redisrealtime "github.com/StephenQiu30/glowloom-server/backend/internal/infra/realtime/adapter/redis"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/infra/realtime/adapter/sse"
-	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/config"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/redisconn"
 	"github.com/StephenQiu30/glowloom-server/backend/tests/identityfixture"
@@ -154,10 +153,7 @@ func TestProjectCreateAndUpdateReachSSEThroughRelay(t *testing.T) {
 	relayDone := make(chan error, 1)
 	healthAddr := localHealthAddress(t)
 	go func() {
-		relayDone <- app.RunRelay(runCtx, config.Config{
-			DBDSN: dsn, KafkaBrokers: brokers, RedisURL: redisURL,
-			RelayHealthAddr: healthAddr,
-		}, zap.NewNop())
+		relayDone <- app.RunRelay(runCtx, relayTestConfig(dsn, brokers, redisURL, healthAddr), zap.NewNop())
 	}()
 	t.Cleanup(func() {
 		stopRelay()

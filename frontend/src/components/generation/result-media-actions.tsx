@@ -1,5 +1,6 @@
 "use client";
 
+import { useSpace } from "@/components/spaces/space-context";
 import { ResultMediaPreview } from "./result-media-preview";
 import { useState, type ReactNode } from "react";
 import { downloadDocumentAsset, downloadMediaOriginal } from "@/api/media";
@@ -35,6 +36,7 @@ export function ResultMediaActions({
   compact?: boolean;
   hasPreview?: boolean;
 }) {
+  const canDownload = useSpace().selected?.writable !== false;
   const [open, setOpen] = useState(false);
   const previewable = ["image", "video", "audio"].includes(kind ?? "");
   return (
@@ -85,7 +87,7 @@ export function ResultMediaActions({
           </DialogContent>
         </Dialog>
       ) : null}
-      {completed && (previewable || kind === "document") ? (
+      {canDownload && completed && (previewable || kind === "document") ? (
         <DownloadButton
           variant={compact ? "ghost" : "outline"}
           size={compact ? "sm" : "default"}

@@ -87,6 +87,22 @@ type RenditionFile struct {
 	Ext    string
 }
 
+// ValidShape verifies the media-specific dimensions before storage.
+func (r RenditionFile) ValidShape() bool {
+	if r.Kind == domain.RenditionAudioPreview {
+		return r.Width == 0 && r.Height == 0 && r.Ext == "mp3" && r.Result != nil && r.Result.MIMEType == "audio/mpeg"
+	}
+	return r.Width > 0 && r.Height > 0
+}
+
+// Dimensions leaves both fields unset for an audio stream.
+func (r RenditionFile) Dimensions() (*int32, *int32) {
+	if r.Kind == domain.RenditionAudioPreview {
+		return nil, nil
+	}
+	return &r.Width, &r.Height
+}
+
 // Renderer creates the previews supported by the current media.rendition schema.
 type Renderer interface {
 	Render(context.Context, *Downloaded, ProbeResult, string) ([]RenditionFile, error)
@@ -232,7 +248,9 @@ func (s *IngestService) ingest(ctx context.Context, opID uuid.UUID, sequence int
 		if err != nil {
 			return IngestOutput{}, fmt.Errorf("find existing media renditions: %w", err)
 		}
-		if !completeRenditions(domain.Kind(existing.Kind), renditions) {
+		// A legacy output remains replayable. It has no read-only preview.
+		legacyAudio := domain.Kind(existing.Kind) == domain.KindAudio && len(renditions) == 0
+		if !legacyAudio && !completeRenditions(domain.Kind(existing.Kind), renditions) {
 			return IngestOutput{}, ErrObjectMismatch
 		}
 		for _, rendition := range renditions {
@@ -331,7 +349,7 @@ func (s *IngestService) ingest(ctx context.Context, opID uuid.UUID, sequence int
 	}
 	toSave := make([]domain.Rendition, 0, len(rendered))
 	for _, file := range rendered {
-		if file.Result == nil || file.Result.File == nil || file.Ext == "" || file.Width < 1 || file.Height < 1 {
+		if file.Result == nil || file.Result.File == nil || file.Ext == "" || !file.ValidShape() {
 			return IngestOutput{}, ErrInvalidIngest
 		}
 		key := path.Join(strings.TrimSuffix(objectKey, path.Ext(objectKey)), string(file.Kind)+"."+file.Ext)
@@ -346,11 +364,12 @@ func (s *IngestService) ingest(ctx context.Context, opID uuid.UUID, sequence int
 			return IngestOutput{}, err
 		}
 
-		width, height, size := file.Width, file.Height, file.Result.Size
+		width, height := file.Dimensions()
+		size := file.Result.Size
 		rendition := domain.Rendition{
 			ID:           uuid.NewSHA1(uuid.NameSpaceOID, []byte("media-rendition/"+assetID.String()+"/"+string(file.Kind))),
 			MediaAssetID: assetID, Kind: file.Kind, ObjectKey: key, ObjectLocation: location,
-			Width: &width, Height: &height, ByteSize: &size,
+			Width: width, Height: height, ByteSize: &size,
 			CreateTime: now, UpdateTime: now,
 		}
 		if err := rendition.Validate(); err != nil {
@@ -375,7 +394,7 @@ func requiredRenditions(kind domain.Kind) []domain.RenditionKind {
 	case domain.KindVideo:
 		return []domain.RenditionKind{domain.RenditionPoster, domain.RenditionProxy720p}
 	case domain.KindAudio:
-		return nil
+		return []domain.RenditionKind{domain.RenditionAudioPreview}
 	default:
 		return nil
 	}

@@ -7,7 +7,13 @@ import {
   within,
 } from "@testing-library/react";
 import { afterEach, expect, it, jest } from "@jest/globals";
-import { mockFn, resetTestMocks } from "../../../test-mocks";
+import useSWR, { SWRConfig } from "swr";
+import {
+  mockFn,
+  resetTestMocks,
+  restoreGlobals,
+  stubGlobal,
+} from "../../../test-mocks";
 
 const rename = mockFn();
 const upload = mockFn();
@@ -44,6 +50,49 @@ const spaces: API.SpaceView[] = [team, otherTeam].map((record) => ({
 }));
 
 jest.doMock("@/api/identity", () => ({
+  getTeamCredits: async ({ id }: { id: string }) =>
+    id === otherTeam.id
+      ? {
+          manager: false,
+          available: "0",
+          held: "5",
+          entries: [],
+          members: [
+            {
+              user_id: "member",
+              ceiling: "100",
+              spent: "12",
+              held: "5",
+              paused: true,
+              revision: "1",
+            },
+          ],
+        }
+      : {
+          manager: true,
+          available: "1000",
+          held: "0",
+          entries: [
+            {
+              id: "grant",
+              kind: "grant",
+              user_id: "operator-id",
+              available_delta: "1000",
+              created_at: "2026-12-21T12:00:00Z",
+            },
+            {
+              id: "return",
+              kind: "correction",
+              user_id: "member",
+              available_delta: "1",
+              request_id: "12345678-original-request",
+              project_id: "original-project",
+              created_at: "2026-12-21T12:30:00Z",
+            },
+          ],
+          members: [],
+        },
+  getTeamSecurityEvents: async () => ({ items: [] }),
   renameTeam: rename,
   teamAvatar: async () => ({}),
   createTeamInvitation: sendInvitation,
@@ -78,11 +127,18 @@ jest.doMock("@/components/spaces/space-context", () => ({
 }));
 jest.doMock("next/navigation", () => ({ useRouter: () => ({ replace }) }));
 
+const { TeamLedger } =
+  require("@/components/teams/team-ledger") as typeof import("@/components/teams/team-ledger");
+const { WalletSubscription } =
+  require("@/components/billing/wallet-subscription") as typeof import("@/components/billing/wallet-subscription");
+const { SessionContext } =
+  require("@/components/auth/session") as typeof import("@/components/auth/session");
 const { TeamsManagement } =
   require("@/app/teams/_components/teams-management") as typeof import("@/app/teams/_components/teams-management");
 
 afterEach(() => {
   cleanup();
+  restoreGlobals();
   selected = null;
   window.history.replaceState(null, "", "/");
   resetTestMocks();
@@ -113,7 +169,12 @@ it("团队页面跟随侧栏空间，并按当前团队的权限显示工具", a
   expect(exportMembers.closest(".product-page-bar")).toBe(toolbar);
   const settings = screen.getByRole("button", { name: "团队设置" });
   expect(screen.queryByRole("button", { name: "创建团队" })).toBeNull();
-  expect(screen.getByRole("tab", { name: "用量分析" })).toBeDefined();
+  expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual([
+    "成员管理",
+    "团队信息",
+    "积分管理",
+    "操作记录",
+  ]);
   expect(
     screen.getByRole("heading", { name: "灯光组" }).closest("header")
       ?.textContent,
@@ -193,7 +254,7 @@ it("团队名称和头像只在保存时一起更新，失败重试保留草稿�
     expect(
       await screen.findByRole("menuitem", { name: "关闭团队邀请" }),
     ).toBeDefined();
-    expect(screen.getByRole("menuitem", { name: "归档团队" })).toBeDefined();
+    expect(screen.queryByRole("menuitem", { name: "归档团队" })).toBeNull();
     expect(screen.getByRole("menuitem", { name: "退出团队" })).toBeDefined();
     fireEvent.click(screen.getByRole("menuitem", { name: "编辑团队" }));
   }
@@ -287,4 +348,88 @@ it("重复邀请保留受邀邮箱，重发使用已有邀请记录", async () =
     ),
   );
   expect(sendInvitation).toHaveBeenCalledTimes(1);
+});
+
+it("管理者流水区分平台发放与成员消费，窄屏保留时间及完整原单", async () => {
+  render(
+    <TeamLedger
+      team={{ ...team, membership_revision: "1", governance_blocked: false }}
+      reload={0}
+    />,
+  );
+  const ledger = await screen.findByRole("table", { name: "积分流水" });
+  expect(within(ledger).getByText("平台发放")).toBeTruthy();
+  expect(within(ledger).queryByText("operator")).toBeNull();
+  const member = await within(ledger).findByText("灯光师");
+  const row = within(member.closest("tr")!);
+  expect(row.getByText("扣费更正")).toBeTruthy();
+  expect(member.closest("td")?.querySelector("time")?.dateTime).toBe(
+    "2026-12-21T12:30:00Z",
+  );
+  fireEvent.click(row.getByRole("button", { name: "查看项目和任务 12345678" }));
+  await row.findByText(/12345678-original-request/);
+  expect(row.getByText(/original-project/)).toBeTruthy();
+});
+
+it("实时通知断开时手动刷新仅更新当前登录和团队的钱包与积分摘要", async () => {
+  stubGlobal("WebSocket", undefined);
+  selected = spaces[1];
+  const current = mockFn(async () => "875");
+  const unrelated = mockFn(async () => "other");
+  function Balance() {
+    const { data } = useSWR(
+      ["credit-wallet", "login", spaces[1].id, spaces[1].role],
+      current,
+    );
+    useSWR(["credit-wallet", "login", spaces[0].id, spaces[0].role], unrelated);
+    useSWR(["credit-wallet", "prior", spaces[1].id, spaces[1].role], unrelated);
+    return <span>{data}</span>;
+  }
+  render(
+    <SWRConfig value={{ provider: () => new Map() }}>
+      <SessionContext.Provider
+        value={{ session_id: "login" } as API.EmailSessionView}
+      >
+        <WalletSubscription />
+        <Balance />
+        <TeamLedger
+          team={{
+            ...otherTeam,
+            membership_revision: "3",
+            governance_blocked: false,
+          }}
+          reload={0}
+        />
+      </SessionContext.Provider>
+    </SWRConfig>,
+  );
+  await screen.findByText("875");
+  current.mockResolvedValue("874");
+  fireEvent.click(await screen.findByRole("button", { name: "刷新我的积分" }));
+  await screen.findByText("874");
+  expect(current).toHaveBeenCalledTimes(2);
+  expect(unrelated).toHaveBeenCalledTimes(2);
+});
+
+it("只读身份优先于历史暂停状态，个人摘要不显示团队余额和流水", async () => {
+  const member = {
+    ...otherTeam,
+    membership_revision: "3",
+    governance_blocked: false,
+  };
+  const { rerender } = render(<TeamLedger team={member} reload={0} />);
+  await screen.findByText("已暂停消费，仍可编辑团队内容。");
+  expect(screen.getByText("12")).toBeTruthy();
+  expect(screen.getByText("我可用的积分")).toBeTruthy();
+  rerender(
+    <TeamLedger
+      team={{ ...member, role: "viewer", membership_revision: "4" }}
+      reload={0}
+    />,
+  );
+  await screen.findByText("只读成员不可消费。");
+  expect(screen.queryByText(/仍可编辑/)).toBeNull();
+  expect(screen.queryByText("团队可用积分")).toBeNull();
+  expect(screen.queryByText("积分流水")).toBeNull();
+  expect(screen.queryByRole("button", { name: "用量分析" })).toBeNull();
 });

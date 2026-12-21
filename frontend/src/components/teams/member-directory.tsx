@@ -1,5 +1,17 @@
 "use client";
-import { teamRoleLabel, teamStatusLabel } from "./team-labels";
+import {
+  NativeSelect,
+  NativeSelectOption,
+} from "@/components/ui/native-select";
+import { MemberCreditDialog } from "./member-credit-dialog";
+import { useTeamCreditUpdates } from "@/components/billing/team-credit-updates";
+import { useInsightRead } from "@/components/insights/use-insight-read";
+import {
+  canManageMember,
+  isTeamManager,
+  teamRoleLabel,
+  teamStatusLabel,
+} from "./team-labels";
 import {
   DataTable,
   type DataTableColumn,
@@ -9,8 +21,9 @@ import { useCursorPage } from "@/components/layout/use-cursor-page";
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { ContentState } from "@/components/layout/content-state";
 import { DirectoryTools } from "@/components/directory/directory-tools";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
+  getTeamCredits,
   listTeamMembers,
   teamMemberAvatar,
   removeTeamMember,
@@ -24,7 +37,7 @@ import { BoundAvatar } from "@/components/account/avatar-editor";
 import type { ConfirmAction } from "@/components/governance/confirmation";
 import { authErrorMessage } from "@/components/auth/contracts";
 import { Button } from "@/components/ui/button";
-import { Download, Ellipsis, Search } from "lucide-react";
+import { Download, Ellipsis, Pencil, Search } from "lucide-react";
 import { PageActionToolbar } from "@/components/layout/page-toolbar";
 import { PageToolPanel } from "@/components/layout/page-tool-panel";
 import { IconAction } from "@/components/ui/icon-action";
@@ -43,16 +56,19 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { MemberFilterPanel, type MemberFilters } from "./member-filters";
+import styles from "./team-controls.module.css";
 
 export function MemberDirectory({
   team,
   reload,
   onAction,
   actions,
+  onRefresh,
 }: {
   team: API.TeamView;
   reload: number;
   actions?: ReactNode;
+  onRefresh?: () => void;
   onAction: (a: ConfirmAction) => void;
 }) {
   const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
@@ -81,7 +97,59 @@ export function MemberDirectory({
   const [pending, setPending] = useState(true);
   const [error, setError] = useState("");
   const actor = useOptionalSession();
-  const canReadGovernance = team.role === "team_admin";
+  const canReadGovernance = isTeamManager(team.role);
+  const [editing, setEditing] = useState<{
+    member: API.TeamMemberView;
+    credit: API.TeamMemberCreditView;
+    trigger: string;
+  } | null>(null);
+  // The table can replace a cell while the dialog is open.
+  const creditTriggers = useRef(new Map<string, HTMLButtonElement>());
+  function creditTrigger(key: string) {
+    return (node: HTMLButtonElement | null) => {
+      if (node) creditTriggers.current.set(key, node);
+      else creditTriggers.current.delete(key);
+    };
+  }
+  const read = useInsightRead(
+    JSON.stringify([
+      team.id,
+      team.role,
+      team.membership_revision,
+      actor?.actor.id,
+    ]),
+    async (signal) =>
+      canReadGovernance && !team.governance_blocked
+        ? getTeamCredits({ id: team.id, limit: 1 }, { signal })
+        : null,
+    reload,
+  );
+  useTeamCreditUpdates(
+    canReadGovernance && !team.governance_blocked ? team.id : undefined,
+    read.refresh,
+  );
+  const credits = new Map(read.data?.members.map((m) => [m.user_id, m]));
+  function transferBlock(m: API.TeamMemberView) {
+    const credit = credits.get(m.user_id);
+    if (!credit) return read.error ? "请先刷新积分信息" : "正在核对积分";
+    if (credit.paused || credit.ceiling != null)
+      return m.role === "viewer"
+        ? "先改为成员并解除积分限制"
+        : "请先解除积分限制";
+    return "";
+  }
+  const mayEdit = (m: API.TeamMemberView) =>
+    canManageMember(team, m, actor?.actor.id);
+  const assignable =
+    team.role === "team_owner"
+      ? ["team_admin", "member", "viewer"]
+      : ["member", "viewer"];
+  const mayAdjust = (m: API.TeamMemberView) =>
+    mayEdit(m) &&
+    m.role !== "viewer" &&
+    m.status === "active" &&
+    m.access_available !== false;
+
   const admin =
     canReadGovernance && team.capabilities.includes("members:manage");
   useEffect(() => {
@@ -115,20 +183,30 @@ export function MemberDirectory({
   function mutation(
     member: API.TeamMemberView,
     kind: "suspend" | "restore" | "remove" | "role" | "transfer",
+    nextRole?: string,
   ) {
     const names = {
       suspend: "停用成员",
       restore: "恢复成员",
       remove: "移出团队",
-      role: member.role === "team_admin" ? "改为普通成员" : "设为团队管理员",
-      transfer: "提议管理员转交",
+      role: "改为" + teamRoleLabel(nextRole ?? member.role),
+      transfer: "转让团队所有权",
     };
     onAction({
       title: names[kind],
       effect:
         kind === "transfer"
-          ? "目标成员需主动接受；接受前管理职责保持原状态。"
-          : "此操作只影响该成员的团队关系；全局账号和个人作品保留。最后一位可用管理员受服务端保护。",
+          ? member.display_name + " 接受后成为所有者，你将变为普通成员。"
+          : kind === "role"
+            ? member.display_name +
+              " 的团队身份将由" +
+              teamRoleLabel(member.role) +
+              "改为" +
+              teamRoleLabel(nextRole ?? member.role) +
+              "。"
+            : "仅影响 " +
+              member.display_name +
+              " 在本团队的访问，团队资产与用量记录会保留。",
       reason: true,
       run: (reason, signal, requestID) => {
         const body = { expected_revision: member.revision!, reason };
@@ -138,7 +216,7 @@ export function MemberDirectory({
             params,
             {
               ...body,
-              role: member.role === "team_admin" ? "member" : "team_admin",
+              role: nextRole!,
             },
             { signal },
           );
@@ -164,33 +242,70 @@ export function MemberDirectory({
     {
       id: "name",
       header: "成员",
-      meta: { cellClassName: "min-w-32" },
+      meta: { cellClassName: "min-w-14 sm:min-w-16 md:min-w-32" },
       cell: ({ row: { original: m } }) => (
         <div className="flex min-w-0 items-center gap-2 text-left">
-          <BoundAvatar
-            key={m.avatar_asset_id || "default"}
-            decorative
-            label={m.display_name}
-            size="menu"
-            assetID={m.avatar_asset_id}
-            cacheKey={`team-member:${team.id}:${m.user_id}`}
-            load={(signal) =>
-              teamMemberAvatar({ id: team.id, uid: m.user_id }, { signal })
-            }
-          />
-          <div className="min-w-0 break-all whitespace-normal">
-            <div className="font-medium">{m.display_name}</div>
+          <div className="hidden md:block">
+            <BoundAvatar
+              key={m.avatar_asset_id || "default"}
+              decorative
+              label={m.display_name}
+              size="menu"
+              assetID={m.avatar_asset_id}
+              cacheKey={`team-member:${team.id}:${m.user_id}`}
+              load={(signal) =>
+                teamMemberAvatar({ id: team.id, uid: m.user_id }, { signal })
+              }
+            />
+          </div>
+          <div className="min-w-0">
+            <div
+              className="max-w-12 truncate font-medium min-[480px]:max-w-22 md:max-w-60"
+              title={m.display_name}
+            >
+              {m.display_name}
+            </div>
             {canReadGovernance && m.email && (
-              <div className="text-xs text-muted-foreground">{m.email}</div>
+              <div
+                className="hidden max-w-64 truncate text-xs text-muted-foreground md:block"
+                title={m.email}
+              >
+                {m.email}
+              </div>
             )}
+            {canReadGovernance &&
+              (m.status !== "active" || m.access_available === false) && (
+                <div className="text-xs text-muted-foreground md:hidden">
+                  {m.access_available === false
+                    ? "不可访问"
+                    : teamStatusLabel(m.status ?? "")}
+                </div>
+              )}
           </div>
         </div>
       ),
     },
     {
       id: "role",
-      header: "角色",
-      cell: ({ row }) => teamRoleLabel(row.original.role),
+      header: "身份",
+      cell: ({ row: { original: m } }) =>
+        mayEdit(m) && m.status === "active" && m.access_available !== false ? (
+          <NativeSelect
+            size="sm"
+            className="min-w-26 [&_select]:pr-6 [&_select]:pl-1.5 max-md:[&_select]:min-h-10 [&_svg]:right-1"
+            value={m.role}
+            aria-label={m.display_name + "的团队身份"}
+            onChange={(e) => mutation(m, "role", e.target.value)}
+          >
+            {assignable.map((r) => (
+              <NativeSelectOption key={r} value={r}>
+                {teamRoleLabel(r)}
+              </NativeSelectOption>
+            ))}
+          </NativeSelect>
+        ) : (
+          teamRoleLabel(m.role)
+        ),
     },
   ];
   if (canReadGovernance) {
@@ -198,6 +313,7 @@ export function MemberDirectory({
       {
         id: "status",
         header: "状态",
+        meta: { hideOnMobile: true },
         cell: ({ row: { original: m } }) => (
           <>
             {m.status ? teamStatusLabel(m.status) : "—"}
@@ -208,6 +324,50 @@ export function MemberDirectory({
             )}
           </>
         ),
+      },
+      {
+        id: "credit",
+        header: "积分",
+        cell: ({ row: { original: m } }) => {
+          const credit = credits.get(m.user_id);
+          if (!credit)
+            return m.status === "removed" ? "—" : read.error ? "读取失败" : "—";
+          const summary = (
+            <span className="grid gap-0.5 text-left text-xs tabular-nums max-[480px]:max-w-24 max-[480px]:text-balance max-[480px]:whitespace-normal">
+              <span>
+                已用 {credit.spent} · 预占 {credit.held}
+              </span>
+              <span className="text-muted-foreground">
+                {m.role === "viewer"
+                  ? "不可消费"
+                  : credit.ceiling == null
+                    ? "不限额"
+                    : "上限 " + credit.ceiling}
+                {credit.paused ? " · 已暂停" : ""}
+              </span>
+            </span>
+          );
+          return mayAdjust(m) ? (
+            <Button
+              ref={creditTrigger(m.user_id)}
+              variant="ghost"
+              size="sm"
+              className="h-auto gap-1 px-0 py-1 md:px-1.5"
+              aria-label={"调整" + m.display_name + "的积分限制"}
+              onClick={() =>
+                setEditing({ member: m, credit, trigger: m.user_id })
+              }
+            >
+              {summary}
+              <Pencil
+                className="size-3 text-muted-foreground"
+                aria-hidden="true"
+              />
+            </Button>
+          ) : (
+            summary
+          );
+        },
       },
       {
         id: "joined",
@@ -224,10 +384,11 @@ export function MemberDirectory({
       header: "操作",
       meta: { align: "right" },
       cell: ({ row: { original: m } }) =>
-        m.revision && m.status !== "removed" ? (
+        mayEdit(m) ? (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <IconAction
+                ref={creditTrigger("menu:" + m.user_id)}
                 icon={Ellipsis}
                 label={m.display_name + "的更多操作"}
               />
@@ -236,18 +397,32 @@ export function MemberDirectory({
               <DropdownMenuGroup>
                 {m.status === "active" && (
                   <>
-                    <DropdownMenuItem onSelect={() => mutation(m, "role")}>
-                      {m.role === "team_admin" ? "改为普通成员" : "设为管理员"}
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                      disabled={
-                        m.user_id === actor?.actor.id ||
-                        m.access_available === false
-                      }
-                      onSelect={() => mutation(m, "transfer")}
-                    >
-                      转交管理
-                    </DropdownMenuItem>
+                    {mayAdjust(m) && credits.has(m.user_id) && (
+                      <DropdownMenuItem
+                        onSelect={() =>
+                          setEditing({
+                            member: m,
+                            credit: credits.get(m.user_id)!,
+                            trigger: "menu:" + m.user_id,
+                          })
+                        }
+                      >
+                        调整积分限制
+                      </DropdownMenuItem>
+                    )}
+                    {team.capabilities.includes("team:transfer") &&
+                      m.access_available !== false && (
+                        <DropdownMenuItem
+                          disabled={Boolean(transferBlock(m))}
+                          className="flex-col items-start gap-0.5"
+                          onSelect={() => mutation(m, "transfer")}
+                        >
+                          转让所有权
+                          {transferBlock(m) && (
+                            <span className="text-xs">{transferBlock(m)}</span>
+                          )}
+                        </DropdownMenuItem>
+                      )}
                     <DropdownMenuItem onSelect={() => mutation(m, "suspend")}>
                       停用
                     </DropdownMenuItem>
@@ -275,7 +450,7 @@ export function MemberDirectory({
   }
   const searchForm = (
     <form
-      className="w-44 sm:w-52"
+      className="w-44 min-w-0 sm:w-52"
       role="search"
       aria-label="搜索团队成员"
       onSubmit={(event) => {
@@ -286,11 +461,10 @@ export function MemberDirectory({
       <InputGroup className="h-10 max-md:h-11">
         <InputGroupInput
           type="search"
+          className="max-[350px]:placeholder:text-xs"
           autoComplete="off"
           aria-label="搜索团队成员"
-          placeholder={
-            team.role === "team_admin" ? "搜索显示名或邮箱" : "搜索显示名"
-          }
+          placeholder={canReadGovernance ? "名称或邮箱" : "显示名"}
           value={search}
           onChange={(event) => setSearch(event.target.value)}
         />
@@ -310,13 +484,13 @@ export function MemberDirectory({
   );
   const filterPanel = (
     <MemberFilterPanel
-      admin={team.role === "team_admin"}
+      admin={canReadGovernance}
       value={facetFilters}
       onApply={(fields) => applyCriteria({ ...fields, search: appliedSearch })}
     />
   );
   return (
-    <section className="grid min-w-0 gap-3">
+    <section className={`grid min-w-0 gap-3 ${styles.memberDirectory}`}>
       <h2 className="sr-only">团队成员</h2>
       <PageActionToolbar
         label="成员目录工具"
@@ -344,6 +518,24 @@ export function MemberDirectory({
         )}
         {actions}
       </PageActionToolbar>
+      {read.error && canReadGovernance && (
+        <div role="alert" className="flex items-center gap-2 text-sm">
+          积分暂时无法读取
+          <Button size="sm" variant="outline" onClick={read.refresh}>
+            重试
+          </Button>
+        </div>
+      )}
+      {editing && mayAdjust(editing.member) && read.data?.manager && (
+        <MemberCreditDialog
+          teamID={team.id}
+          member={editing.member}
+          credit={editing.credit}
+          returnFocus={() => creditTriggers.current.get(editing.trigger)}
+          onClose={() => setEditing(null)}
+          onRefresh={onRefresh ?? read.refresh}
+        />
+      )}
       {error ? (
         <ContentState
           className="min-h-40"
