@@ -8,6 +8,42 @@
 
 .generator [data-slot="composer-bar"] {
   min-height: 206px;
+  gap: 0;
+  border: 0;
+  border-radius: 20px;
+  background: color-mix(
+    in srgb,
+    var(--canvas-reference-text-start) 72%,
+    transparent
+  );
+  box-shadow: none;
+  backdrop-filter: blur(28px);
+  padding: 16px;
+}
+
+.generator[data-capability="audio"] [data-slot="composer-bar"] {
+  min-height: 204px;
+  background: var(--canvas-reference-toolbar);
+}
+
+.generator [data-slot="composer-attachments"] {
+  flex-wrap: nowrap;
+  align-items: flex-start;
+}
+
+.generator [data-canvas-reference-layout] {
+  flex: 1;
+  width: auto;
+}
+
+.generator [data-canvas-reference-layout] [aria-label="参考内容"] {
+  padding-bottom: 0;
+}
+
+.generator [data-slot="composer-editor"] :global(.prompt-editor),
+.generator [data-creation-editor="prompt"] {
+  font-size: 14px;
+  line-height: 24px;
 }
 
 .generator [data-slot="composer-bar"] > div > [data-slot="composer-editor"] {

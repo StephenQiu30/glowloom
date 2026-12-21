@@ -1504,11 +1504,14 @@ function EditorWorkspace({
       ? creationTypes.find((item) => item.id === creativeType)?.placeholder
       : undefined;
   const canvasImage = presentation === "canvas" && seed.capability === "image";
-  const canvasHint =
-    canvasImage && supportsSubjectMedia(model, "subject", "image")
+  const canvasHint = canvasImage
+    ? supportsSubjectMedia(model, "subject", "image")
       ? "上传参考图、输入文字或 @ 主体，描述你想生成的图片"
-      : canvasText
-        ? "描述你想写什么。可关联画布上的文字、图像、视频或音频作为参考。"
+      : "上传参考图、输入文字或 @ 参考内容，描述你想生成的图片"
+    : canvasText
+      ? "描述你想写什么。添加文字、图像、视频或音频作为参考。"
+      : presentation === "canvas" && seed.capability === "video"
+        ? "上传参考素材、输入文字或 @ 参考内容，描述你想生成的视频。"
         : undefined;
   const shortcutHint =
     presentation === "home" && directSkillKind ? typeHint : canvasHint;
@@ -1551,7 +1554,9 @@ function EditorWorkspace({
               : draft.mode === "omni_audio"
                 ? "描述角色、台词、音效与时间段，@ 引用音频。"
                 : textOnlyAudio
-                  ? "输入需要朗读的文字。"
+                  ? presentation === "canvas"
+                    ? "请输入你想生成的说话内容"
+                    : "输入需要朗读的文字。"
                   : presentation === "assistant"
                     ? "描述任务，@ 引用素材"
                     : (canvasHint ?? typeHint)
@@ -1730,7 +1735,10 @@ function EditorWorkspace({
         ]
       : undefined;
   const referenceControls =
-    session && (!textOnlyAudio || presentation === "canvas") ? (
+    session &&
+    (!textOnlyAudio ||
+      (presentation === "canvas" &&
+        (draft.references.length > 0 || !!canvas?.incomingSources?.length))) ? (
       <ReferenceControls
         session={session}
         draft={draft}
@@ -1740,6 +1748,8 @@ function EditorWorkspace({
         authorized={sourceReady}
         compact={compact}
         canvasLayout={presentation === "canvas"}
+        onStartReferenceSelection={canvas?.onStartReferenceSelection}
+        canvasImage={canvasImage}
         home={entryLayout && !pairedReferences && !frameSlots?.length}
         frameSlots={frameSlots}
         assistant={presentation === "assistant"}

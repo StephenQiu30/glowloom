@@ -13,6 +13,13 @@ import {
   type CinemaKit,
   type CinemaKind,
 } from "./cinema-kit-model.ts";
+const cinemaSizes = {
+  camera: { width: 400, height: 230 },
+  palette: { width: 320, height: 280 },
+  style: { width: 320, height: 254 },
+  motion: { width: 320, height: 320 },
+} satisfies Record<CinemaKind, { width: number; height: number }>;
+
 export function makeCinemaNode(
   kit: CinemaKit,
   position: { x: number; y: number },
@@ -21,8 +28,12 @@ export function makeCinemaNode(
   const value = readCinemaKit(kit),
     kind = kitKind(value),
     node = createCanvasNode("cinema_studio", position, {}, nodes);
+  const { width, height } = cinemaSizes[kind];
   return {
     ...node,
+    width,
+    height,
+    position: { x: position.x - width / 2, y: position.y - height / 2 },
     title: nextCanvasNodeTitle(cinemaLabels[kind], "cinema_studio", nodes),
     serviceData: {
       id: node.id,

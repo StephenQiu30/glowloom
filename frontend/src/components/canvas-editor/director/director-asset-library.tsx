@@ -1,5 +1,5 @@
 "use client";
-import { useState, useSyncExternalStore } from "react";
+import { useState, useSyncExternalStore, type Ref } from "react";
 import { subscribeContextChange, type RequestContext } from "@/lib/request";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -42,6 +42,7 @@ export type DirectorAssetLibraryProps = {
   onPrimitive: (primitive: string) => void;
   onBuiltinModel: (model: DirectorBuiltinModel) => void;
   onLocalImport: (kind: "actor" | "model") => void;
+  projectPickerTrigger?: Ref<HTMLButtonElement>;
   onProjectPicker: (
     kind: "model" | "image",
     objectKind: DirectorAssetObjectKind,
@@ -58,7 +59,7 @@ export function DirectorAssetLibrary(props: DirectorAssetLibraryProps) {
   return <AssetLibrary key={`${props.projectID}/${props.tab}`} {...props} />;
 }
 function AssetLibrary(props: DirectorAssetLibraryProps) {
-  const { tab, disabled, projectID, context } = props;
+  const { tab, disabled, projectID, context, projectPickerTrigger } = props;
   const [search, setSearch] = useState(""),
     [filter, setFilter] = useState("all"),
     [category, setCategory] = useState("all"),
@@ -112,6 +113,7 @@ function AssetLibrary(props: DirectorAssetLibraryProps) {
               导入本地{label}
             </Button>
             <Button
+              ref={projectPickerTrigger}
               variant="ghost"
               disabled={disabled}
               onClick={() => props.onProjectPicker("model", objectKind)}
@@ -122,6 +124,7 @@ function AssetLibrary(props: DirectorAssetLibraryProps) {
         ) : (
           <>
             <Button
+              ref={projectPickerTrigger}
               variant="outline"
               disabled={disabled}
               onClick={() => setAddBackground(true)}

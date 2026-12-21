@@ -48,6 +48,20 @@ function fixture(): CanvasEditorState {
   };
 }
 describe("CinemaKit formal intent", () => {
+  it.each([
+    [{ version: 1, camera: cameraDefault() }, 400, 230],
+    [{ version: 1, palette: cinemaCatalog.palettes[0] }, 320, 280],
+    [{ version: 1, style: cinemaCatalog.styles[0] }, 320, 254],
+    [{ version: 1, motion: cinemaCatalog.motions[0] }, 320, 320],
+  ] as const)("工具卡 %j 以各自预览尺寸居中创建", (kit, width, height) => {
+    const n = makeCinemaNode(kit, { x: 500, y: 400 }, []);
+    expect(n).toMatchObject({
+      width,
+      height,
+      position: { x: 500 - width / 2, y: 400 - height / 2 },
+    });
+  });
+
   it("keeps source catalogs identical in browser and server", () => {
     expect(cinemaCatalog).toEqual(backendCatalog);
     expect(cinemaCatalog.palettes).toHaveLength(27);

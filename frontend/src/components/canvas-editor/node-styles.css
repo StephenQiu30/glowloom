@@ -1,0 +1,4 @@
+/* Keep the cards styled while their interactive modules load. */
+@import "./nodes/canvas-sticky-note.css";
+@import "./subject/subject-node.css";
+@import "./cinema-kit/cinema-kit.css";

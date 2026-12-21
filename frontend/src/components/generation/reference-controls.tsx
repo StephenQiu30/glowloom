@@ -5,6 +5,8 @@ import dynamic from "next/dynamic";
 import { cn } from "cn";
 import {
   Plus,
+  Ellipsis,
+  MousePointer2,
   ImageIcon,
   Video,
   AudioLines,
@@ -39,6 +41,12 @@ import {
   CommandEmpty,
   CommandSeparator,
 } from "@/components/ui/command";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { getMediaPreview } from "@/api/media";
 import { getSubjectVersion } from "@/api/subjects";
@@ -182,6 +190,8 @@ export function ReferenceControls({
   authorized = false,
   compact = false,
   canvasLayout = false,
+  canvasImage = false,
+  onStartReferenceSelection,
   inline = false,
   home = false,
   frameSlots,
@@ -205,6 +215,8 @@ export function ReferenceControls({
   authorized?: boolean;
   compact?: boolean;
   canvasLayout?: boolean;
+  canvasImage?: boolean;
+  onStartReferenceSelection?: () => void;
   inline?: boolean;
   home?: boolean;
   frameSlots?: ("first_frame" | "last_frame")[];
@@ -244,6 +256,7 @@ export function ReferenceControls({
   const [picker, setPicker] = useState<{
       kind: MediaKind;
       replace?: string;
+      fromCanvasMenu?: boolean;
       role?: string;
       inline?: boolean;
     } | null>(null),
@@ -308,6 +321,7 @@ export function ReferenceControls({
     };
   }, [referenceContext, referenceOwner]);
   const referenceUploadInput = useRef<HTMLInputElement>(null);
+  const canvasAddButton = useRef<HTMLButtonElement>(null);
   const referenceStackAnchor = useRef<HTMLDivElement>(null);
   const directUpload = home && !assistant && !inline && draft.mode !== "motion";
   const stackAnchor = useMemo(
@@ -1291,6 +1305,11 @@ export function ReferenceControls({
   const matchingReferences = draft.references.filter((ref) =>
     displayLabel(ref.id).includes(search),
   );
+  const canvasPicker =
+    canvasLayout &&
+    !directUpload &&
+    !frameSlots?.length &&
+    onStartReferenceSelection;
   const compactMenu = (inline: boolean) => (
     <Command
       className="h-auto"
@@ -1685,7 +1704,7 @@ export function ReferenceControls({
                           "flex min-w-0 items-center gap-3 pb-1",
                           incomingSources
                             ? canvasLayout
-                              ? "min-h-12 w-max"
+                              ? "min-h-12 w-max min-w-full pb-0"
                               : "min-h-16 w-max"
                             : "w-full overflow-x-auto",
                         )
@@ -1946,6 +1965,21 @@ export function ReferenceControls({
                       )}
                     </div>
                   ))}
+                {canvasPicker && (
+                  <CanvasReferenceMenu
+                    triggerRef={canvasAddButton}
+                    image={canvasImage}
+                    disabled={disabled || !projectID || !referenceCurrent}
+                    onUpload={() => {
+                      inlineSource.current = false;
+                      referenceUploadInput.current?.click();
+                    }}
+                    onLibrary={() =>
+                      setPicker({ kind: "image", fromCanvasMenu: true })
+                    }
+                    onCanvas={canvasPicker}
+                  />
+                )}
                 {!directUpload && !frameSlots?.length && (
                   <Popover
                     open={addOpen}
@@ -1961,25 +1995,46 @@ export function ReferenceControls({
                     <PopoverTrigger asChild>
                       <Button
                         type="button"
-                        variant={assistant ? "ghost" : "secondary"}
-                        size={assistant ? "icon-sm" : "default"}
-                        data-variant={assistant ? undefined : "reference"}
-                        data-size={assistant ? undefined : "reference"}
+                        variant={
+                          assistant || canvasPicker ? "ghost" : "secondary"
+                        }
+                        size={
+                          canvasPicker
+                            ? "icon-xs"
+                            : assistant
+                              ? "icon-sm"
+                              : "default"
+                        }
+                        className={
+                          canvasPicker
+                            ? "-mt-1.5 ml-auto shrink-0 self-start text-muted-foreground"
+                            : undefined
+                        }
+                        data-variant={
+                          assistant || canvasPicker ? undefined : "reference"
+                        }
+                        data-size={
+                          assistant || canvasPicker ? undefined : "reference"
+                        }
                         disabled={disabled}
-                        data-reference-add=""
+                        data-reference-add={canvasPicker ? undefined : ""}
                         title={
                           canvasActions?.length
                             ? [
-                                "添加参考",
+                                canvasPicker ? "更多参考操作" : "添加参考",
                                 ...canvasActions.map(({ label }) => label),
                               ].join("、")
                             : undefined
                         }
                         aria-label={
-                          assistant ? "从本地、画布或资产库添加" : "添加参考"
+                          assistant
+                            ? "从本地、画布或资产库添加"
+                            : canvasPicker
+                              ? "更多参考操作"
+                              : "添加参考"
                         }
                       >
-                        <Plus />
+                        {canvasPicker ? <Ellipsis /> : <Plus />}
                         {assistant && draft.references.length > 0 ? (
                           <span className="canvas-assistant-reference-count">
                             {draft.references.length}
@@ -2223,11 +2278,13 @@ export function ReferenceControls({
             aria-label="上传参考文件"
             type="file"
             accept={
-              assistant
-                ? "image/*,video/*,.txt,.docx,.md"
-                : allowDocuments
-                  ? "image/*,video/*,audio/*,.txt,.docx,.md"
-                  : "image/*,video/*,audio/*"
+              canvasPicker && canvasImage
+                ? "image/*"
+                : assistant
+                  ? "image/*,video/*,.txt,.docx,.md"
+                  : allowDocuments
+                    ? "image/*,video/*,audio/*,.txt,.docx,.md"
+                    : "image/*,video/*,audio/*"
             }
             className="hidden"
             disabled={disabled}
@@ -2272,6 +2329,15 @@ export function ReferenceControls({
               restrictKind={!!picker.role}
               allowDocuments={allowDocuments}
               onClose={() => setPicker(null)}
+              onCloseAutoFocus={(event) => {
+                if (
+                  !picker.fromCanvasMenu ||
+                  !canvasAddButton.current?.isConnected
+                )
+                  return;
+                event.preventDefault();
+                canvasAddButton.current.focus({ preventScroll: true });
+              }}
               onSelect={(asset) => {
                 try {
                   if (picker.role && asset.kind !== picker.kind)
@@ -2406,6 +2472,79 @@ export function ReferenceControls({
         </section>
       </Popover>
     </TooltipProvider>
+  );
+}
+
+function CanvasReferenceMenu({
+  triggerRef,
+  image,
+  disabled,
+  onUpload,
+  onLibrary,
+  onCanvas,
+}: {
+  triggerRef: React.RefObject<HTMLButtonElement | null>;
+  image: boolean;
+  disabled: boolean;
+  onUpload: () => void;
+  onLibrary: () => void;
+  onCanvas: () => void;
+}) {
+  const transferFocus = useRef(false);
+  return (
+    <DropdownMenu modal={false}>
+      <DropdownMenuTrigger asChild>
+        <Button
+          ref={triggerRef}
+          type="button"
+          variant="secondary"
+          data-variant="reference"
+          data-size="reference"
+          data-reference-add=""
+          aria-label="添加参考"
+          disabled={disabled}
+        >
+          <Plus />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        aria-label="添加参考素材"
+        side="top"
+        align="center"
+        sideOffset={8}
+        collisionPadding={16}
+        data-canvas-no-zoom
+        data-canvas-shortcuts-ignore
+        className="z-[95] flex w-60 max-w-[calc(100vw-32px)] flex-col gap-1 rounded-xl bg-(--canvas-text-menu) text-(--canvas-reference-foreground) ring-0 [&_[role=menuitem]]:min-h-[38px] [&_[role=menuitem]]:gap-2 [&_[role=menuitem]]:px-3 [&_[role=menuitem]]:text-[13px] [&_[role=menuitem]]:leading-[22px]"
+        onCloseAutoFocus={(event) => {
+          if (transferFocus.current) event.preventDefault();
+          transferFocus.current = false;
+        }}
+      >
+        <DropdownMenuItem onSelect={onUpload}>
+          <Upload />
+          {image ? "上传图片" : "上传参考内容"}
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          onSelect={() => {
+            transferFocus.current = true;
+            onLibrary();
+          }}
+        >
+          <FolderOpen />
+          从资产库添加
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          onSelect={() => {
+            transferFocus.current = true;
+            onCanvas();
+          }}
+        >
+          <MousePointer2 />
+          从画布选择
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 

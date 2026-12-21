@@ -195,6 +195,10 @@ import {
   SHEET_ACTION_SPACE,
   compactCreationMenu,
   generatorInsets,
+  generatorFitsBelow,
+  generatorFollowOffset,
+  generatorHeight,
+  MEDIA_HEADING_INSET,
   generatorCenter,
   generatorPlacement,
   placeCanvasNode,
@@ -458,6 +462,18 @@ function PresenceLayer({
   navigate: (next: ViewportTransform) => boolean;
 }) {
   return render(bounds, zoom, nodes, navigate);
+}
+
+function CharacterStudioLayer({
+  render,
+  onCreate,
+  onClose,
+}: {
+  render: NonNullable<CanvasDocumentIntegration["renderCharacterStudio"]>;
+  onCreate: (request: LibraryCreation) => boolean;
+  onClose: () => void;
+}) {
+  return render(onCreate, onClose);
 }
 
 function InfiniteCanvasPage({
@@ -1796,6 +1812,18 @@ function InfiniteCanvasPage({
     panelHeight,
     panelNode?.type ?? "",
   );
+  const panelAnchor =
+    placement.follow && canFramePanel && panelNode
+      ? {
+          centerX:
+            viewport.x +
+            (panelNode.position.x + panelNode.width / 2) * viewport.k,
+          bottom: panelY + panelHeight,
+          kind: panelNode.type,
+        }
+      : undefined;
+  const panelShift =
+    panelAnchor && generatorFollowOffset(size, panelPadding, panelAnchor);
   const editInside =
     panelY + panelHeight + SHEET_ACTION_SPACE >
     size.height - panelPadding.bottom;
@@ -2263,10 +2291,10 @@ function InfiniteCanvasPage({
       );
       if (type === stickyNoteType) {
         const actor = integrationRef.current?.noteActor;
-        newNode = changeStickyNote(
-          newNode,
-          actor ? { author: actor.name } : {},
-        );
+        newNode = changeStickyNote(newNode, {
+          color: "indigo",
+          ...(actor ? { author: actor.name, showAuthor: true } : {}),
+        });
       }
       if (!position)
         newNode.position = placeCanvasNode(
@@ -2590,7 +2618,12 @@ function InfiniteCanvasPage({
         return;
       const source = nodesRef.current.find((node) => node.id === fromNodeId);
       if (integrationRef.current) {
-        connectDocumentNodes(fromNodeId, referencePickerNodeId);
+        const target = nodesRef.current.find(
+          (node) => node.id === referencePickerNodeId,
+        );
+        if (target?.type === "audio" && integrationRef.current.audioConnections)
+          connectDomainNodes([fromNodeId], referencePickerNodeId);
+        else connectDocumentNodes(fromNodeId, referencePickerNodeId);
         return;
       }
       if (!source || !isCanvasReferenceNode(source, nodesRef.current)) return;
@@ -2601,6 +2634,7 @@ function InfiniteCanvasPage({
     },
     [
       connectDocumentNodes,
+      connectDomainNodes,
       referenceConnectedNodeIds,
       referencePickerNodeId,
       mediaPick,
@@ -2845,23 +2879,34 @@ function InfiniteCanvasPage({
         1,
       );
       const current = viewportRef.current;
-      const frameGenerator = mode === "generator";
-      const target = frameGenerator
-        ? generatorViewport(
-            current,
-            size,
-            node,
-            hasCreationRail,
-            isEmptyCanvasMedia(node),
-            "center",
-          )
-        : mode === "body"
-          ? fitCanvasNodes([node], size, hasCreationRail, current.k)
-          : (compactNodeViewport(size, node, 1, hasCreationRail) ?? {
-              x: size.width / 2 - worldX * k,
-              y: size.height / 2 - worldY * k,
-              k,
-            });
+      const locateGenerator =
+        mode === "navigate" &&
+        canFramePanel &&
+        !referencePickerNodeId &&
+        generatorHeight(node.type) > 0 &&
+        !isFixedCanvasMedia(node) &&
+        !getNodeDefinition(node.type)?.hidePanel;
+      if (locateGenerator) {
+        framedPanel.current = nodeId;
+        setDialogNodeId(nodeId);
+      }
+      const target =
+        mode === "generator" || locateGenerator
+          ? generatorViewport(
+              locateGenerator ? { ...current, k } : current,
+              size,
+              node,
+              hasCreationRail,
+              isEmptyCanvasMedia(node),
+              "center",
+            )
+          : mode === "body"
+            ? fitCanvasNodes([node], size, hasCreationRail, current.k)
+            : (compactNodeViewport(size, node, 1, hasCreationRail) ?? {
+                x: size.width / 2 - worldX * k,
+                y: size.height / 2 - worldY * k,
+                k,
+              });
       setSelectedNodeIds(new Set([nodeId]));
       setSelectedConnectionId(null);
       setContextMenu(null);
@@ -2907,7 +2952,7 @@ function InfiniteCanvasPage({
       };
       focusAnimRef.current = requestAnimationFrame(step);
     },
-    [size, setViewport, hasCreationRail],
+    [size, setViewport, hasCreationRail, canFramePanel, referencePickerNodeId],
   );
 
   useEffect(
@@ -4671,7 +4716,7 @@ function InfiniteCanvasPage({
             prompt:
               "请根据参考图片反推一段适合用于 AI 生图的提示词。\n\n要求：\n1. 只输出提示词正文，不要解释。\n2. 覆盖主体、构图、风格、光线、色彩、材质、镜头和氛围。\n3. 尽量写成可直接用于生图模型的完整提示词。",
             status: NODE_STATUS_SUCCESS,
-            fontSize: 14,
+            fontSize: 13,
           },
         ),
         title: "提示词反推",
@@ -5002,16 +5047,42 @@ function InfiniteCanvasPage({
     setAssetPickerOpen(false);
   };
 
+  const [characterStudioOpen, setCharacterStudioOpen] = useState(false);
+  const studioTrigger = useRef<HTMLButtonElement>(null);
+  const returnToStudioTrigger = useRef(false);
+  useLayoutEffect(() => {
+    if (characterStudioOpen || !returnToStudioTrigger.current) return;
+    returnToStudioTrigger.current = false;
+    if (document.activeElement === document.body)
+      studioTrigger.current?.focus({ preventScroll: true });
+  }, [characterStudioOpen]);
+  const renderCharacterStudio = frozen
+    ? undefined
+    : documentIntegration?.renderCharacterStudio;
+  if (characterStudioOpen && !renderCharacterStudio)
+    setCharacterStudioOpen(false);
+  const openCharacterStudio = useCallback(
+    () => setCharacterStudioOpen(true),
+    [],
+  );
   const takeLibraryCreation = documentIntegration?.takeLibraryCreation;
   const applyLibraryCreation = useCallback(
     (request: LibraryCreation) => {
+      if (integrationRef.current?.frozen) return false;
       if (request.type === "subject" && request.entryID) {
         // One canvas node per library entry, linked by its stable ID even after renaming.
         const id = request.entryID;
         if (!nodesStateRef.current.some((n) => n.id === id)) {
+          const capacity = canvasCapacityIssue(
+            nodesStateRef.current.length + 1,
+            connectionsStateRef.current.length,
+          );
+          if (capacity) {
+            message.warning(capacity);
+            return false;
+          }
           const center = getCanvasCenter();
           const base = createCanvasNode("subject", center);
-          base.position = placeCanvasNode(center, base, nodesStateRef.current);
           const subject =
             request.media?.kind === "subject"
               ? request.media.subject
@@ -5039,23 +5110,27 @@ function InfiniteCanvasPage({
                 : {}),
             },
           );
+          node.position = placeCanvasNode(center, node, nodesStateRef.current);
           if (!setNodes((previous) => [...previous, node])) {
             message.warning("画布当前不可编辑");
-            return;
+            return false;
           }
         }
         const added = nodesStateRef.current.find((node) => node.id === id);
         if (added) revealCreatedNodes([added]);
         setSelectedNodeIds(new Set([id]));
         setSelectedConnectionId(null);
-        return;
+        setDialogNodeId(null);
+        return true;
       }
       try {
         if (request.mediaBatch?.length) insertAssets(request.mediaBatch);
         else if (request.media) insertAssets([request.media]);
         else createNode(request.type);
+        return true;
       } catch (error) {
         notifyError(error, "素材未添加");
+        return false;
       }
     },
     [
@@ -5130,11 +5205,15 @@ function InfiniteCanvasPage({
     (panelNode: CanvasNodeData) =>
       integrationRef.current?.renderGenerationPanel &&
       ["text", "image", "video", "audio"].includes(panelNode.type) ? (
-        integrationRef.current.renderGenerationPanel(panelNode.id, () => {
-          setSelectedNodeIds(new Set());
-          setSelectedConnectionId(null);
-          setDialogNodeId(null);
-        })
+        integrationRef.current.renderGenerationPanel(
+          panelNode.id,
+          () => {
+            setSelectedNodeIds(new Set());
+            setSelectedConnectionId(null);
+            setDialogNodeId(null);
+          },
+          () => startNodeReferenceSelection(panelNode.id),
+        )
       ) : integrationRef.current ? (
         <CanvasDocumentNodePanel
           collaboration={integrationRef.current.textBinding?.(panelNode.id)}
@@ -5393,7 +5472,7 @@ function InfiniteCanvasPage({
       <section
         ref={setViewportLayer}
         data-canvas-text-editing={textEditorId ? true : undefined}
-        className="canvas-editor-viewport @container/canvas relative isolate min-w-0 flex-1 overflow-hidden"
+        className="canvas-editor-viewport @container/canvas relative isolate min-w-0 flex-1 overflow-clip"
         onPointerMoveCapture={(event) => {
           if (containerRef.current?.contains(event.target as Node))
             documentIntegration?.onCursor?.(
@@ -5404,6 +5483,25 @@ function InfiniteCanvasPage({
         onFocusCapture={(event) => {
           if (onActivity && event.currentTarget.contains(event.target))
             setFocusedInputNode(canvasInputNode(event.target));
+          if (
+            panelAnchor &&
+            savedPanelNode &&
+            panelPortal?.contains(event.target) &&
+            event.target.matches('[data-creation-editor="prompt"]') &&
+            !event.target.closest("[data-expanded]") &&
+            !generatorFitsBelow(size, panelPadding, panelAnchor)
+          ) {
+            const current = viewportRef.current;
+            const next = generatorViewport(
+              current,
+              size,
+              savedPanelNode,
+              hasCreationRail,
+              isEmptyCanvasMedia(savedPanelNode),
+              "edit",
+            );
+            if (next !== current) visitActivity(next);
+          }
         }}
         onBlurCapture={(event) => {
           if (!onActivity || !event.currentTarget.contains(event.target))
@@ -5598,7 +5696,7 @@ function InfiniteCanvasPage({
                 <CanvasNode
                   readOnly={documentIntegration?.frozen}
                   isSingleSelection={
-                    node.type === stickyNoteType && selectedNodeIds.size === 1
+                    selectedNodeIds.size === 1 && selectedNodeIds.has(node.id)
                   }
                   noteActor={
                     node.type === stickyNoteType
@@ -5617,7 +5715,11 @@ function InfiniteCanvasPage({
                   displayName={displayNames.get(node.id)}
                   headingObscured={
                     node.position.y * viewport.k + viewport.y <
-                    (size.width <= 480 ? 152 : 88)
+                    (size.width <= 480
+                      ? 152
+                      : size.width >= 768 && isEmptyCanvasMedia(node)
+                        ? MEDIA_HEADING_INSET
+                        : 88)
                   }
                   scale={viewport.k}
                   isSelected={selectedNodeIds.has(node.id)}
@@ -5649,6 +5751,7 @@ function InfiniteCanvasPage({
                                   nodes.find(
                                     (item) => item.id === referencePickerNodeId,
                                   )?.type ?? "",
+                                  node,
                                 ))
                             ? "disabled"
                             : "available"
@@ -5667,12 +5770,15 @@ function InfiniteCanvasPage({
                   panelBoundary={viewportLayer}
                   panelPortal={panelPortal}
                   registerTextEditor={registerTextEditor}
+                  onTextEditExit={
+                    documentIntegration?.renderGenerationPanel
+                      ? setDialogNodeId
+                      : undefined
+                  }
                   panelPadding={panelPadding}
-                  followNode={Boolean(
-                    placement.follow &&
-                    canFramePanel &&
-                    dialogNodeId === node.id,
-                  )}
+                  followNode={
+                    panelShift !== undefined && dialogNodeId === node.id
+                  }
                   panelSide={
                     dialogNodeId === node.id ? placement.side : undefined
                   }
@@ -5842,7 +5948,14 @@ function InfiniteCanvasPage({
             ref={setPanelPortal}
             className="canvas-panel-portal contents"
             inert={movingNodes}
-            style={{ visibility: movingNodes ? "hidden" : undefined }}
+            style={
+              {
+                visibility: movingNodes ? "hidden" : undefined,
+                "--canvas-panel-shift": panelShift
+                  ? panelShift + "px"
+                  : undefined,
+              } as React.CSSProperties
+            }
           />
           {toolbarNode?.type === CanvasNodeType.Text &&
           !movingNodes &&
@@ -5882,6 +5995,14 @@ function InfiniteCanvasPage({
               toolbarNode?.type === CanvasNodeType.Text ||
               toolbarNode?.type === CanvasNodeType.Group ||
               toolbarNode?.type === stickyNoteType ||
+              (documentIntegration?.renderToolNode &&
+                [
+                  "subject",
+                  "director",
+                  "cinema_studio",
+                  "layer_editor",
+                  "timeline",
+                ].includes(toolbarNode?.type ?? "")) ||
               movingNodes ||
               isNodeResizing ||
               nodeImageSettingsOpen ||
@@ -5897,13 +6018,13 @@ function InfiniteCanvasPage({
             onDecreaseFont={(node) =>
               handleFontSizeChange(
                 node.id,
-                Math.max(10, (node.metadata?.fontSize || 14) - 2),
+                Math.max(10, (node.metadata?.fontSize || 13) - 2),
               )
             }
             onIncreaseFont={(node) =>
               handleFontSizeChange(
                 node.id,
-                Math.min(32, (node.metadata?.fontSize || 14) + 2),
+                Math.min(32, (node.metadata?.fontSize || 13) + 2),
               )
             }
             onToggleDialog={
@@ -6040,6 +6161,16 @@ function InfiniteCanvasPage({
           />
         ) : null}
 
+        {characterStudioOpen && renderCharacterStudio && (
+          <CharacterStudioLayer
+            render={renderCharacterStudio}
+            onCreate={applyLibraryCreation}
+            onClose={() => {
+              returnToStudioTrigger.current = true;
+              setCharacterStudioOpen(false);
+            }}
+          />
+        )}
         <CanvasToolbar
           compactCreation={compactCreation}
           bottomDockWidth={
@@ -6122,6 +6253,10 @@ function InfiniteCanvasPage({
           assistantPanelID={documentIntegration?.assistantPanelID}
           assistantTrigger={documentIntegration?.assistantTrigger}
           onCreateNode={createNode}
+          studioTrigger={studioTrigger}
+          onOpenCharacterStudio={
+            renderCharacterStudio ? openCharacterStudio : undefined
+          }
           layoutScope={layoutScope}
           onLayout={arrangeNodes}
           onUndo={undoCanvas}

@@ -83,3 +83,20 @@ describe("canvas node titles", () => {
     expect(nextCanvasNodeTitle("配色", "cinema_studio", [])).toBe("色彩方案");
   });
 });
+
+it("主体与时间线按文档顺序显示编号，跳过已用名称", () => {
+  const nodes = [
+    { id: "s1", type: "subject", title: "创作主体" },
+    { id: "s2", type: "subject", title: "主体 1" },
+    { id: "s3", type: "subject", title: "创作主体" },
+    { id: "t1", type: "timeline", title: "剪辑时间线" },
+    { id: "c1", type: "cinema_studio", title: "摄影相机" },
+  ];
+  expect([...canvasDisplayNames(nodes).values()]).toEqual([
+    "主体 2",
+    "主体 1",
+    "主体 3",
+    "时间线 1",
+    "相机 1",
+  ]);
+});

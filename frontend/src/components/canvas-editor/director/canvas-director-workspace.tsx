@@ -58,6 +58,7 @@ import {
 
 import {
   Dialog,
+  DialogTrigger,
   DialogTitle,
   DialogDescription,
   DialogContent,
@@ -255,31 +256,25 @@ export function CanvasDirectorWorkspace(props: Props) {
     key = `${props.projectID}/${props.canvasID}/${props.nodeID}`;
   if (!props.compact) return <DirectorWorkspace key={key} {...props} />;
   return (
-    <>
-      <DirectorCard
-        key={key}
-        {...props}
-        onExpand={() => (props.onExpand ? props.onExpand() : setExpanded(true))}
-      />
-      <Dialog open={expanded} onOpenChange={setExpanded}>
-        <DialogContent
-          aria-describedby={undefined}
-          data-canvas-no-zoom
-          onMouseDown={(e) => e.stopPropagation()}
-          className="canvas-director-dialog top-0 left-0 max-h-none translate-x-0 translate-y-0"
-          showCloseButton={false}
-        >
-          <DialogTitle className="sr-only">导演台</DialogTitle>
+    <Dialog open={expanded} onOpenChange={setExpanded}>
+      <DirectorCard key={key} {...props} />
+      <DialogContent
+        aria-describedby={undefined}
+        data-canvas-no-zoom
+        onMouseDown={(e) => e.stopPropagation()}
+        className="canvas-director-dialog top-0 left-0 max-h-none translate-x-0 translate-y-0"
+        showCloseButton={false}
+      >
+        <DialogTitle className="sr-only">导演台</DialogTitle>
 
-          <DirectorWorkspace
-            key={key}
-            {...props}
-            compact={false}
-            onClose={() => setExpanded(false)}
-          />
-        </DialogContent>
-      </Dialog>
-    </>
+        <DirectorWorkspace
+          key={key}
+          {...props}
+          compact={false}
+          onClose={() => setExpanded(false)}
+        />
+      </DialogContent>
+    </Dialog>
   );
 }
 function DirectorCard({ client, nodeID, onExpand }: Props) {
@@ -302,6 +297,12 @@ function DirectorCard({ client, nodeID, onExpand }: Props) {
     }
   }, [raw]);
   const scene = parsed.scene;
+  const enter = (
+    <Button size="sm" onClick={onExpand} disabled={!scene}>
+      <Maximize2 />
+      进入导演台
+    </Button>
+  );
   return (
     <section
       className="canvas-director director-card"
@@ -327,10 +328,7 @@ function DirectorCard({ client, nodeID, onExpand }: Props) {
         onPointerDown={(event) => event.stopPropagation()}
         onDoubleClick={(event) => event.stopPropagation()}
       >
-        <Button size="sm" onClick={onExpand} disabled={!scene}>
-          <Maximize2 />
-          进入导演台
-        </Button>
+        {onExpand ? enter : <DialogTrigger asChild>{enter}</DialogTrigger>}
       </span>
     </section>
   );
@@ -415,6 +413,7 @@ function DirectorWorkspace({
     } | null>(null);
   if (picker && picker.client !== client) setPicker(null);
   const pendingProjectSelection = useRef<AbortController | null>(null);
+  const projectPickerTrigger = useRef<HTMLButtonElement>(null);
   function retireProjectSelection() {
     pendingProjectSelection.current?.abort();
   }
@@ -1427,6 +1426,7 @@ function DirectorWorkspace({
                     projectID,
                   });
                 }}
+                projectPickerTrigger={projectPickerTrigger}
                 onProjectPicker={openProjectPicker}
                 onCanvasPicker={(kind) => {
                   retireProjectSelection();
@@ -2921,6 +2921,19 @@ function DirectorWorkspace({
               : "选择并放置"
           }
           onClose={() => picker.controller.abort()}
+          onCloseAutoFocus={(event) => {
+            const trigger = projectPickerTrigger.current;
+            // Radix may have focused the enclosing workspace. Leave a newer
+            // picker or a control the user already reached alone.
+            if (
+              !trigger ||
+              pendingProjectSelection.current ||
+              !document.activeElement?.contains(trigger)
+            )
+              return;
+            event.preventDefault();
+            trigger.focus({ preventScroll: true });
+          }}
           onAdd={async (assets) => {
             picker.controller.signal.throwIfAborted();
             placeProjectAssets(assets, picker.scope);

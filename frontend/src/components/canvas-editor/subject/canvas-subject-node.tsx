@@ -10,19 +10,24 @@ import {
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import {
   AtSign,
+  Sparkles,
+  SquareUserRound,
   Contact,
-  FolderOpen,
-  MousePointer2,
   Pencil,
   Settings2,
-  Upload,
   X,
 } from "lucide-react";
 import { getSubjectVersion } from "@/api/subjects";
 import { Button } from "@/components/ui/button";
+import { SubjectMediaMenu, SubjectVoicePreview } from "./subject-media-menu";
+import {
+  canvasNodeDirectory,
+  canvasNodeSlots,
+} from "@/components/canvas/lib/canvas-node-index";
+import { semanticNodeTitles } from "../lib/canvas-node-defaults";
 import {
   SubjectNodeEditor,
-  type SubjectMediaTarget,
+  type SubjectMediaSelection,
 } from "./subject-node-editor.tsx";
 import { CanvasSubjectImport } from "./canvas-subject-import";
 import { SubjectNodeMedia } from "./subject-node-media.tsx";
@@ -39,11 +44,7 @@ import {
   EmptyHeader,
   EmptyTitle,
 } from "@/components/ui/empty";
-import { UnifiedSubjectMedia } from "@/components/subjects/unified-media";
-import {
-  selectedSubjectMedia,
-  type UnifiedSubject,
-} from "@/components/subjects/unified-contracts";
+import type { UnifiedSubject } from "@/components/subjects/unified-contracts";
 import { useRequestContextOwner } from "@/hooks/use-request-context-owner";
 import { canonical } from "@/components/generation/draft-save";
 import { requireCanvasSubjectVersion } from "@/components/canvas/lib/canvas-subject-source";
@@ -55,9 +56,10 @@ import {
   type CanvasSubjectConfig,
   setSubjectConfig,
   subjectConfig,
+  subjectNameLimit,
 } from "./subject-node-state.ts";
 import { subjectSaveMatches, type SubjectSaveFields } from "./subject-save";
-import "./subject-node.css";
+
 export function CanvasSubjectNode({
   client,
   nodeID,
@@ -82,16 +84,15 @@ export function CanvasSubjectNode({
     client.getSnapshot,
     client.getSnapshot,
   );
-  const node = view.document?.nodes.find((item) => item.id === nodeID);
+  const nodes = view.document?.nodes;
+  const slot = nodes && canvasNodeSlots(nodes).get(nodeID);
+  const node = nodes && slot !== undefined ? nodes[slot] : undefined;
   const [open, setOpen] = useState(false);
   const [editorDraft, setEditorDraft] = useState<{
     owner: typeof owner;
     voiceRecovery: SubjectNodeVoiceRecovery;
-    initialSelection?: {
-      target: SubjectMediaTarget;
-      upload?: boolean;
-      canvas?: boolean;
-    };
+    initialSelection?: SubjectMediaSelection;
+    focusVoice: boolean;
   } | null>(null);
   const voiceSession = useRef<{
     context: typeof context;
@@ -101,6 +102,15 @@ export function CanvasSubjectNode({
   } | null>(null);
   const editing = editorDraft?.owner === owner ? editorDraft : null;
   const canvasButton = useRef<HTMLButtonElement>(null);
+  const voiceButton = useRef<HTMLButtonElement>(null);
+  const generateButton = useRef<HTMLButtonElement>(null);
+  const cardFocus = useRef<{
+    trigger: typeof voiceButton;
+    epoch: string | null;
+    signal: AbortSignal;
+  } | null>(null);
+  const importButton = useRef<HTMLButtonElement>(null);
+  const settingsButton = useRef<HTMLButtonElement>(null);
   const nameButton = useRef<HTMLButtonElement>(null);
   const descriptionButton = useRef<HTMLButtonElement>(null);
   const inlineFocus = useRef<{
@@ -117,6 +127,7 @@ export function CanvasSubjectNode({
   const [inlineDraft, setInline] = useState<{
     field: "title" | "description";
     value: string;
+    initial: string;
     title: string;
     config: CanvasSubjectConfig;
     submitted?: SubjectSaveFields;
@@ -160,6 +171,19 @@ export function CanvasSubjectNode({
         : descriptionButton
       ).current?.focus();
   }, [client, context, inline, owner]);
+  useLayoutEffect(() => {
+    const focus = cardFocus.current;
+    if (!focus || saving || clearing || open || editing) return;
+    cardFocus.current = null;
+    if (
+      !focus.signal.aborted &&
+      context.isCurrent() &&
+      client.getDocumentEpoch() === focus.epoch &&
+      document.activeElement === document.body
+    ) {
+      focus.trigger.current?.focus({ preventScroll: true });
+    }
+  }, [client, context, clearing, saving, open, editing]);
   const [retry, setRetry] = useState(0);
   const [result, setResult] = useState<{
     key: string;
@@ -200,7 +224,15 @@ export function CanvasSubjectNode({
   if (!available || !node || !config) return null;
   const display = result?.key === identity ? result : null;
   const subject = display?.subject;
-  const local = config.local;
+  const local =
+    config.local ?? (subject ? materializeSubject(config, subject) : undefined);
+  const name =
+    node.title === semanticNodeTitles.主体 && nodes && slot !== undefined
+      ? canvasNodeDirectory(nodes).mentions[slot].title
+      : node.title;
+  const nameLimit = subjectNameLimit(
+    inline?.field === "title" ? inline.initial : name,
+  );
   const canEdit =
     view.writable && !view.migration && (!subjectID || !!subject || !!local);
   const description = local?.description ?? subject?.description ?? "";
@@ -209,10 +241,14 @@ export function CanvasSubjectNode({
     if (card?.owner === owner && !card.signal.aborted && context.isCurrent())
       return card.signal;
   }
-  function openEditor(
-    initialSelection?: NonNullable<typeof editorDraft>["initialSelection"],
-  ) {
-    if (!canEdit || !activeCardSignal()) return;
+  function openEditor(initialSelection?: SubjectMediaSelection | "dubbing") {
+    if (
+      !canEdit ||
+      !activeCardSignal() ||
+      saveLock.current ||
+      inline?.submitted
+    )
+      return;
     const epoch = client.getDocumentEpoch();
     let session = voiceSession.current;
     if (
@@ -230,7 +266,9 @@ export function CanvasSubjectNode({
     }
     setEditorDraft({
       owner,
-      initialSelection,
+      initialSelection:
+        initialSelection === "dubbing" ? undefined : initialSelection,
+      focusVoice: initialSelection === "dubbing",
       voiceRecovery: session.recovery,
     });
   }
@@ -243,9 +281,11 @@ export function CanvasSubjectNode({
     )
       return;
     inlineCancelled.current = false;
+    const initial = field === "title" ? name : description;
     setInline({
       field,
-      value: field === "title" ? node!.title : description,
+      initial,
+      value: initial,
       title: node!.title,
       config: structuredClone(config!),
       epoch: client.getDocumentEpoch(),
@@ -310,10 +350,7 @@ export function CanvasSubjectNode({
     if (!inline || !signal || saveLock.current || inlineCancelled.current)
       return;
     const value = inline.field === "title" ? inline.value.trim() : inline.value;
-    if (
-      !inline.submitted &&
-      value === (inline.field === "title" ? inline.title : description)
-    ) {
+    if (!inline.submitted && value === inline.initial) {
       if (restoreFocus) requestInlineFocus(inline.field);
       setInline(null);
       return;
@@ -343,9 +380,9 @@ export function CanvasSubjectNode({
         throw new Error("主体已被其他编辑更新，当前输入已保留");
       if (
         inline.field === "title" &&
-        (!value || Array.from(value).length > 128 || value.includes("\0"))
+        (!value || Array.from(value).length > nameLimit || value.includes("\0"))
       )
-        throw new Error("主体名称应为1至128个字符");
+        throw new Error(`主体名称应为1至${nameLimit}个字符`);
       const nextConfig =
         inline.field === "description"
           ? localSubjectConfig(inline.config, {
@@ -393,7 +430,7 @@ export function CanvasSubjectNode({
       closeInline();
     } else if (
       event.key === "Enter" &&
-      (inline?.field === "title" || event.metaKey || event.ctrlKey)
+      (inline?.field === "title" || !event.shiftKey)
     ) {
       event.preventDefault();
       event.stopPropagation();
@@ -407,10 +444,16 @@ export function CanvasSubjectNode({
     setInline(null);
     setError("");
   }
-  const clear = async () => {
+  const clear = async (part?: "voice" | { referenceID: string }) => {
     const signal = activeCardSignal();
     if (!signal || saveLock.current) return;
     const onSaved = () => {
+      if (part)
+        cardFocus.current = {
+          trigger: part === "voice" ? voiceButton : canvasButton,
+          epoch: client.getDocumentEpoch(),
+          signal,
+        };
       setClearDraft(undefined);
     };
     try {
@@ -426,20 +469,32 @@ export function CanvasSubjectNode({
       const graph = client.getSnapshot().document;
       if (!graph || !client.canAccept(graph))
         throw new Error("画布当前不可编辑");
-      const config = { version: 1 } as const;
+      const target = graph.nodes.find((item) => item.id === nodeID);
+      if (!target || canonical(subjectConfig(target)) !== canonical(config))
+        throw new Error("主体已更新，请重新选择要移除的素材");
+      let nextConfig: CanvasSubjectConfig = { version: 1 };
+      if (part) {
+        const draft = materializeSubject(config, subject);
+        if (part === "voice") delete draft.voice;
+        else
+          draft.references = draft.references.filter(
+            (item) => item.asset_id !== part.referenceID,
+          );
+        nextConfig = localSubjectConfig(config, draft);
+      }
       const epoch = client.getDocumentEpoch();
       const next = reconcileSubjectSourceRelations(graph, {
         ...graph,
         nodes: graph.nodes.map((item) =>
-          item.id === nodeID ? setSubjectConfig(item, config) : item,
+          item.id === nodeID ? setSubjectConfig(item, nextConfig) : item,
         ),
       });
       await saveSubjectGraph(signal, {
         epoch,
-        fields: { config },
+        fields: { config: nextConfig },
         submit: () => {
           client.change(next, true);
-          setClearDraft({ owner, epoch, config });
+          setClearDraft({ owner, epoch, config: nextConfig });
         },
         onSaved,
         failure: "移除尚未确认",
@@ -448,11 +503,13 @@ export function CanvasSubjectNode({
       setError(cause instanceof Error ? cause.message : "移除尚未确认");
     }
   };
+  const mediaBusy = saving || !!clearing || !!inline?.submitted;
   return (
     <div
       className="canvas-subject-node"
-      data-canvas-no-zoom
-      data-canvas-shortcuts-ignore
+      data-canvas-wheel-scroll
+      data-filled={!!local?.primary}
+      data-readonly={!canEdit}
       onMouseDown={(event) => {
         if (
           (event.target as Element).closest(
@@ -470,56 +527,122 @@ export function CanvasSubjectNode({
           event.stopPropagation();
       }}
     >
+      {canEdit && local?.primary && (
+        <div
+          className="canvas-subject-style"
+          role="toolbar"
+          aria-label="主体工具栏"
+          data-canvas-shortcuts-ignore
+          data-canvas-no-zoom
+        >
+          <Button
+            ref={generateButton}
+            variant="ghost"
+            disabled={saving}
+            onClick={() => openEditor({ target: "primary", generate: true })}
+          >
+            <Sparkles />
+            角色造型
+          </Button>
+        </div>
+      )}
       <div className="canvas-subject-heading">
         {inline?.field === "title" ? (
-          <Input
-            aria-label="主体名称"
-            autoFocus
-            value={inline.value}
-            readOnly={saving || !!inline.submitted}
-            maxLength={128}
-            onChange={(event) =>
-              setInline({ ...inline, value: event.target.value })
-            }
-            onKeyDown={inlineKey}
-            onBlur={() => {
-              if (!inline.submitted) void commitInline();
-            }}
-          />
+          <div
+            className="canvas-subject-name-edit"
+            data-canvas-shortcuts-ignore
+          >
+            <AtSign />
+            <Input
+              aria-label="主体名称"
+              autoFocus
+              onFocus={(event) => event.currentTarget.select()}
+              value={inline.value}
+              readOnly={saving || !!inline.submitted}
+              aria-invalid={Array.from(inline.value).length > nameLimit}
+              onChange={(event) =>
+                setInline({ ...inline, value: event.target.value })
+              }
+              onKeyDown={inlineKey}
+              onBlur={() => {
+                if (!inline.submitted) void commitInline();
+              }}
+            />
+            <span>
+              {Array.from(inline.value).length} / {nameLimit}
+            </span>
+          </div>
         ) : (
           <Button
             ref={nameButton}
             variant="ghost"
             size="sm"
-            className="min-w-0 flex-1 justify-start"
+            className="canvas-subject-name"
             aria-label="编辑主体名称"
             disabled={!canEdit || !!inline?.submitted}
             onClick={() => beginInline("title")}
           >
-            <AtSign data-icon="inline-start" />
-            <span className="truncate">{node.title}</span>
-            <Pencil data-icon="inline-end" />
+            <AtSign />
+            <span className="truncate">{name}</span>
+            {canEdit && <Pencil />}
           </Button>
         )}
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label="编辑主体"
-          disabled={!canEdit}
-          onClick={() => openEditor()}
-        >
-          <Settings2 data-icon="inline-start" />
-        </Button>
+        <div className="canvas-subject-actions">
+          {canEdit && (
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              ref={settingsButton}
+              className="canvas-subject-settings"
+              aria-label="编辑主体"
+              disabled={saving || !!inline?.submitted}
+              onClick={() => openEditor()}
+            >
+              <Settings2 />
+            </Button>
+          )}
+          {local?.voice ? (
+            <SubjectVoicePreview
+              key={JSON.stringify([identity, local.voice.media])}
+              name={local.voice.name}
+              triggerRef={voiceButton}
+              disabled={mediaBusy}
+              onChoose={openEditor}
+              onDubbing={() => openEditor("dubbing")}
+              onRemove={canEdit ? () => void clear("voice") : undefined}
+            >
+              <SubjectNodeMedia
+                scopeID={scopeID}
+                media={local.voice.media}
+                config={config}
+                projectID={projectID}
+                label={local.voice.name}
+                voicePreview
+                interactive
+              />
+            </SubjectVoicePreview>
+          ) : local?.primary && canEdit ? (
+            <SubjectMediaMenu
+              target="voice"
+              triggerRef={voiceButton}
+              disabled={mediaBusy}
+              onChoose={openEditor}
+              onDubbing={() => openEditor("dubbing")}
+            />
+          ) : null}
+        </div>
       </div>
       {inline?.field === "description" ? (
         <Textarea
+          data-canvas-shortcuts-ignore
           aria-label="主体描述"
-          placeholder="添加描述…"
+          placeholder="添加描述..."
           autoFocus
+          rows={1}
           value={inline.value}
           readOnly={saving || !!inline.submitted}
           maxLength={8192}
-          className="min-h-16 resize-none"
+          className="canvas-subject-description"
           onChange={(event) =>
             setInline({ ...inline, value: event.target.value })
           }
@@ -533,109 +656,94 @@ export function CanvasSubjectNode({
           ref={descriptionButton}
           variant="ghost"
           size="sm"
-          className="w-full justify-start"
+          className="canvas-subject-description"
+          data-empty={!description}
           aria-label="编辑主体描述"
           disabled={!canEdit || !!inline?.submitted}
           onClick={() => beginInline("description")}
         >
-          <span className="truncate">{description || "添加描述…"}</span>
+          {description || "添加描述..."}
         </Button>
       )}
-      <div className="canvas-subject-main">
-        {local?.primary ? (
-          <SubjectNodeMedia
-            scopeID={scopeID}
-            media={local.primary}
-            config={config}
-            projectID={projectID}
-            label={node.title}
-            interactive
-          />
-        ) : subject && !local ? (
-          <UnifiedSubjectMedia
-            scopeID={scopeID}
-            media={selectedSubjectMedia(subject, subject.primary)}
-            label={subject.name}
-            interactive
-          />
-        ) : (
-          <Empty className="canvas-subject-empty">
-            <EmptyHeader className="sr-only">
-              <EmptyTitle>添加主体主媒体</EmptyTitle>
-              <EmptyDescription>
-                {subjectID && !local
-                  ? (display?.error ?? "正在读取主体…")
-                  : "导入主体或添加图片、视频"}
-              </EmptyDescription>
-            </EmptyHeader>
-            {!subjectID || local ? (
-              <EmptyContent className="w-full max-w-none gap-1">
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  disabled={!canEdit}
-                  onClick={() => setOpen(true)}
-                >
-                  <Contact data-icon="inline-start" />
-                  导入主体
-                </Button>
-                <Button
-                  ref={canvasButton}
-                  variant="ghost"
-                  size="sm"
-                  disabled={!canEdit}
-                  onClick={() =>
-                    openEditor({ target: "primary", canvas: true })
-                  }
-                >
-                  <MousePointer2 data-icon="inline-start" />
-                  从画布选择
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  disabled={!canEdit}
-                  onClick={() => openEditor({ target: "primary" })}
-                >
-                  <FolderOpen data-icon="inline-start" />
-                  从资产库选择
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  disabled={!canEdit}
-                  onClick={() =>
-                    openEditor({ target: "primary", upload: true })
-                  }
-                >
-                  <Upload data-icon="inline-start" />
-                  本地添加
-                </Button>
-              </EmptyContent>
-            ) : (
-              <p role={display?.error ? "alert" : "status"}>
-                {display?.error ?? "正在读取主体…"}
-              </p>
+      <div className="canvas-subject-body">
+        <div className="canvas-subject-main">
+          {local?.primary ? (
+            <SubjectNodeMedia
+              scopeID={scopeID}
+              media={local.primary}
+              config={config}
+              projectID={projectID}
+              label={name}
+              interactive
+            />
+          ) : (
+            <Empty className="canvas-subject-empty">
+              <EmptyHeader className="sr-only">
+                <EmptyTitle>添加主体主媒体</EmptyTitle>
+                <EmptyDescription>导入主体或添加图片、视频</EmptyDescription>
+              </EmptyHeader>
+              {!subjectID || local ? (
+                <>
+                  <SquareUserRound
+                    aria-hidden
+                    className="canvas-subject-placeholder"
+                  />
+                  {canEdit && (
+                    <EmptyContent>
+                      <Button
+                        ref={generateButton}
+                        variant="ghost"
+                        disabled={saving}
+                        onClick={() =>
+                          openEditor({ target: "primary", generate: true })
+                        }
+                      >
+                        <Sparkles />
+                        生成新角色
+                      </Button>
+                      <Button
+                        ref={importButton}
+                        variant="ghost"
+                        disabled={saving}
+                        onClick={() => setOpen(true)}
+                      >
+                        <Contact />
+                        导入主体
+                      </Button>
+                      <SubjectMediaMenu
+                        target="primary"
+                        triggerRef={canvasButton}
+                        disabled={saving}
+                        onChoose={openEditor}
+                      />
+                    </EmptyContent>
+                  )}
+                </>
+              ) : (
+                <p role={display?.error ? "alert" : "status"}>
+                  {display?.error ?? "正在读取主体…"}
+                </p>
+              )}
+            </Empty>
+          )}
+          {(subjectID || local?.primary) &&
+            view.writable &&
+            !view.migration && (
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                className="canvas-subject-clear"
+                aria-label="移除主媒体并清除主体"
+                disabled={saving || !!clearing}
+                onClick={() => void clear()}
+              >
+                <X />
+              </Button>
             )}
-          </Empty>
-        )}
-        {(subjectID || local?.primary) && view.writable && (
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            className="canvas-subject-clear"
-            aria-label="移除主媒体并清除主体"
-            disabled={saving || !!clearing}
-            onClick={() => void clear()}
-          >
-            <X />
-          </Button>
-        )}
-      </div>
-      {local && (
-        <>
+        </div>
+        {local?.primary && (
           <div className="canvas-subject-references" aria-label="辅助媒体">
-            {local.references.map((media) => (
+            {local.references.map((media, index) => (
               <div key={media.asset_id}>
                 <SubjectNodeMedia
                   scopeID={scopeID}
@@ -644,44 +752,31 @@ export function CanvasSubjectNode({
                   projectID={projectID}
                   label="辅助媒体"
                 />
+                {canEdit && (
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={`移除第 ${index + 1} 张辅助图片`}
+                    className="canvas-subject-clear"
+                    disabled={mediaBusy}
+                    onClick={() => void clear({ referenceID: media.asset_id })}
+                  >
+                    <X />
+                  </Button>
+                )}
               </div>
             ))}
+            {canEdit && local.references.length < 120 && (
+              <SubjectMediaMenu
+                target="reference"
+                triggerRef={canvasButton}
+                disabled={saving}
+                onChoose={openEditor}
+              />
+            )}
           </div>
-          {local.voice && (
-            <SubjectNodeMedia
-              scopeID={scopeID}
-              media={local.voice.media}
-              config={config}
-              projectID={projectID}
-              label={local.voice.name}
-              interactive
-            />
-          )}
-        </>
-      )}
-      {subject && !local && (
-        <>
-          <div className="canvas-subject-references" aria-label="辅助媒体">
-            {subject.references.map((media) => (
-              <div key={media.binding_id}>
-                <UnifiedSubjectMedia
-                  scopeID={scopeID}
-                  media={selectedSubjectMedia(subject, media)}
-                  label={media.file_name}
-                />
-              </div>
-            ))}
-          </div>
-          {subject.voice && (
-            <UnifiedSubjectMedia
-              scopeID={scopeID}
-              media={selectedSubjectMedia(subject, subject.voice.media)}
-              label={subject.voice.name}
-              interactive
-            />
-          )}
-        </>
-      )}
+        )}
+      </div>
       {display?.error && (
         <Button
           variant="outline"
@@ -730,25 +825,29 @@ export function CanvasSubjectNode({
           client={client}
           context={context}
           node={node}
+          displayName={name}
           subject={subject}
           projectID={projectID}
           voiceRecovery={editing.voiceRecovery}
           initialSelection={editing.initialSelection}
+          focusVoice={editing.focusVoice}
           onClose={() => {
             const signal = activeCardSignal();
             if (!signal) return;
+            cardFocus.current = {
+              signal,
+              epoch: client.getDocumentEpoch(),
+              trigger:
+                editing.focusVoice ||
+                editing.initialSelection?.target === "voice"
+                  ? voiceButton
+                  : editing.initialSelection?.generate
+                    ? generateButton
+                    : editing.initialSelection
+                      ? canvasButton
+                      : settingsButton,
+            };
             setEditorDraft(null);
-            if (editing.initialSelection?.canvas) {
-              const epoch = client.getDocumentEpoch();
-              queueMicrotask(() => {
-                if (
-                  !signal.aborted &&
-                  context.isCurrent() &&
-                  client.getDocumentEpoch() === epoch
-                )
-                  canvasButton.current?.focus();
-              });
-            }
           }}
         />
       )}
@@ -759,7 +858,16 @@ export function CanvasSubjectNode({
           nodeID={nodeID}
           actorID={actorID}
           scopeID={scopeID}
-          onClose={() => setOpen(false)}
+          onClose={() => {
+            const signal = activeCardSignal();
+            if (signal)
+              cardFocus.current = {
+                signal,
+                epoch: client.getDocumentEpoch(),
+                trigger: importButton,
+              };
+            setOpen(false);
+          }}
         />
       )}
     </div>

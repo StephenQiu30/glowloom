@@ -82,6 +82,14 @@ const RichGeneration = dynamic(
   },
 );
 
+export type CanvasPromptSelection = {
+  nodeID: string;
+  canvasID: string;
+  epoch: ReturnType<CanvasYjsLiveSession["getDocumentEpoch"]>;
+  from: number;
+  to: number;
+};
+
 export function CanvasGenerationPanel({
   client,
   ownerKey,
@@ -90,6 +98,8 @@ export function CanvasGenerationPanel({
   projectID,
   onOperationReady,
   onSubmitted,
+  onStartReferenceSelection,
+  returnSelection: returnSelectionRef,
 }: {
   client: CanvasYjsLiveSession;
   ownerKey?: string;
@@ -98,6 +108,8 @@ export function CanvasGenerationPanel({
   projectID: string;
   onOperationReady?: (nodeID: string, operationID: string) => void;
   onSubmitted?: () => void;
+  onStartReferenceSelection?: () => void;
+  returnSelection?: React.RefObject<CanvasPromptSelection | null>;
 }) {
   const view = useSyncExternalStore(
     client.subscribe,
@@ -209,6 +221,23 @@ export function CanvasGenerationPanel({
       editor.current = session;
       // Binding also guards IME and keeps the authoritative draft in this editor.
       const dispose = client.bindInputComposer(nodeID, session, initialDraft);
+      const pending = returnSelectionRef?.current;
+      if (returnSelectionRef && pending) {
+        returnSelectionRef.current = null;
+        if (
+          client.getSnapshot().writable &&
+          !client.getSnapshot().migration &&
+          pending.nodeID === nodeID &&
+          pending.canvasID === canvasID &&
+          pending.epoch === client.getDocumentEpoch()
+        ) {
+          session.editor
+            .chain()
+            .setTextSelection({ from: pending.from, to: pending.to })
+            .focus(undefined, { scrollIntoView: false })
+            .run();
+        }
+      }
       return () => {
         dispose();
         if (editor.current === session) editor.current = null;
@@ -235,6 +264,25 @@ export function CanvasGenerationPanel({
       return client.prepareInput(nodeID);
     },
     referenceSources: references,
+    onStartReferenceSelection:
+      onStartReferenceSelection &&
+      (() => {
+        const access = client.getSnapshot();
+        if (!access.writable || access.migration) return;
+        const active = editor.current;
+        if (!active || active.composing || active.editor.isDestroyed) return;
+        if (returnSelectionRef) {
+          const { from, to } = active.editor.state.selection;
+          returnSelectionRef.current = {
+            nodeID,
+            canvasID,
+            epoch: client.getDocumentEpoch(),
+            from,
+            to,
+          };
+        }
+        onStartReferenceSelection();
+      }),
     onDisconnect: (edgeID) => {
       const graph = client.getSnapshot().document;
       if (
@@ -473,6 +521,15 @@ export function CanvasGenerationPanel({
               size="icon-xs"
               aria-label="复制提示词"
               title="复制提示词"
+              disabled={
+                !input.document.content.some((block) =>
+                  block.content?.some((part) =>
+                    part.type === "text"
+                      ? part.text.trim()
+                      : part.type !== "hardBreak",
+                  ),
+                )
+              }
               onClick={() => void copyPrompt()}
             >
               <Copy data-icon="inline-start" />

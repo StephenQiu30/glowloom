@@ -5,6 +5,9 @@ import {
 
 export const CANVAS_MIN_STAGE_WIDTH = 420;
 export const GENERATOR_GAP = 20;
+// A 32px title just below the desktop controls (12px inset + 36px high).
+export const MEDIA_HEADING_INSET = 48 + 32;
+const COMPOSER_WIDTH = 680;
 export const GENERATOR_MIN_PREVIEW = 160;
 export const SHEET_ACTION_SPACE = 44 + 8;
 export const CONVERSATION_INSET = 16;
@@ -74,8 +77,55 @@ type Size = { width: number; height: number };
 
 export function generatorHeight(kind: string) {
   if (kind === "image" || kind === "video") return 266;
-  if (kind === "text" || kind === "audio") return 206;
+  if (kind === "text") return 206;
+  if (kind === "audio") return 204;
   return 0;
+}
+
+type GeneratorAnchor = { centerX: number; bottom: number; kind: string };
+
+/** On a single click keep the user's pan and the gap under the card. Only
+ * fall back to popover collision detection if even the prompt is out of reach. */
+export function generatorFollowOffset(
+  size: Size,
+  padding: ReturnType<typeof generatorInsets>,
+  node: GeneratorAnchor,
+) {
+  const half = COMPOSER_WIDTH / 2;
+  // Include the cinema strip, attachments and one line of the prompt.
+  const promptBottom =
+    node.kind === "image" || node.kind === "video"
+      ? 168
+      : node.kind === "text"
+        ? 108
+        : 48;
+  if (
+    node.bottom + GENERATOR_GAP + promptBottom > size.height ||
+    node.centerX < 0 ||
+    node.centerX > size.width ||
+    size.width - padding.left - padding.right < COMPOSER_WIDTH
+  )
+    return;
+  const center = Math.min(
+    size.width - padding.right - half,
+    Math.max(padding.left + half, node.centerX),
+  );
+  return center - node.centerX;
+}
+
+/** Entering an already visible prompt should never move the canvas. */
+export function generatorFitsBelow(
+  size: Size,
+  padding: ReturnType<typeof generatorInsets>,
+  node: GeneratorAnchor,
+) {
+  const half = COMPOSER_WIDTH / 2;
+  return (
+    node.centerX - half >= padding.left &&
+    node.centerX + half <= size.width - padding.right &&
+    node.bottom + GENERATOR_GAP + generatorHeight(node.kind) <=
+      size.height - padding.bottom
+  );
 }
 
 export function generatorPlacement(
@@ -129,7 +179,8 @@ export function generatorCenter(
   const below = height + GENERATOR_GAP;
   const emptyMedia = kind === "image" || kind === "video" || kind === "audio";
   const above = emptyMedia ? 32 : 76;
-  const clearance = (viewportHeight - nodeHeight * zoom) / 2 - 64 - above;
+  const top = emptyMedia ? MEDIA_HEADING_INSET : 64 + above;
+  const clearance = (viewportHeight - nodeHeight * zoom) / 2 - top;
   const shift = Math.max(
     0,
     Math.min((below - (emptyMedia ? 0 : above)) / 2, clearance),

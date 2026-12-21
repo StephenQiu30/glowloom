@@ -128,7 +128,11 @@ export function connectCanvasDocument(
   graph.nodes = state.nodes.map((n) => {
     const base = projected.get(n.id);
     if (base) return base;
-    if (!["subject", "cinema_studio", "timeline", "director"].includes(n.type))
+    // Non-connectable tools elsewhere on the board do not participate in this edge.
+    if (
+      (n.id === fromNodeId || n.id === toNodeId) &&
+      !["subject", "cinema_studio", "timeline", "director"].includes(n.type)
+    )
       throw new Error("节点类型不支持连接");
     return {
       ...n.documentData,

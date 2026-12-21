@@ -5,6 +5,7 @@ import {
   GENERATOR_GAP,
   canvasFooterInset,
   GENERATOR_MIN_PREVIEW,
+  MEDIA_HEADING_INSET,
   SHEET_ACTION_SPACE,
 } from "./canvas-work-area.ts";
 import {
@@ -184,18 +185,27 @@ export function generatorViewport(
   node: CanvasFocus,
   hasRail: boolean,
   emptyMedia: boolean,
-  alignment: "reveal" | "center" = "reveal",
+  alignment: "reveal" | "center" | "edit" = "reveal",
 ): ViewportTransform {
   const panel = generatorHeight(node.type ?? "");
   const left = hasRail ? railInset : portInset;
   const width = size.width - portInset - left;
-  const top = canvasHeaderInset(size.width) + (emptyMedia ? 32 : 80);
-  // A couple of pixels protect the Radix boundary from fractional canvas coordinates.
-  const bottom =
-    size.height - canvasFooterInset(size.width) - GENERATOR_GAP - panel - 2;
+  const desktop = size.width >= 768;
+  const balanced =
+    (size.height - panel - GENERATOR_GAP - node.height * view.k) / 2;
+  // Preserve the original zoom when the whole card plus its title fits.
+  // Editing a cropped prompt additionally clears the header and footer tools.
+  const editing = alignment === "edit" && desktop;
+  const top =
+    emptyMedia && desktop && !editing && balanced >= MEDIA_HEADING_INSET
+      ? MEDIA_HEADING_INSET
+      : canvasHeaderInset(size.width) + (emptyMedia ? (editing ? 48 : 32) : 80);
+  // Radix needs a small allowance for fractional canvas coordinates.
+  const footer = editing ? 80 : canvasFooterInset(size.width) + 2;
+  const bottom = size.height - footer - GENERATOR_GAP - panel;
   if (!panel || width <= 0 || bottom - top < GENERATOR_MIN_PREVIEW) {
     // Short stages use an edit sheet instead of a floating generator.
-    if (alignment === "reveal" || width <= 0 || size.height <= 0) return view;
+    if (alignment !== "center" || width <= 0 || size.height <= 0) return view;
     return (
       compactNodeViewport(size, node, view.k, hasRail) ??
       fitCanvasNodes([node], size, hasRail, view.k)
@@ -221,7 +231,7 @@ export function generatorViewport(
   const lastY = bottom - node.height * k;
   const centered = (size.height - panel - GENERATOR_GAP - node.height * k) / 2;
   const targetY =
-    alignment === "reveal" && nextY >= top && nextY <= lastY
+    alignment !== "center" && nextY >= top && nextY <= lastY
       ? nextY
       : Math.max(top, Math.min(lastY, centered));
   if (k === view.k && x === targetX && y === targetY) return view;

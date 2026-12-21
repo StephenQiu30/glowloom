@@ -33,7 +33,10 @@ import {
 import { createCanvasAssistantAdoption } from "./assistant/canvas-assistant-adoption";
 import { canvasSaveState } from "./lib/canvas-save-state";
 import { CanvasYjsLiveSession } from "./yjs-live-session";
-import { CanvasGenerationPanel } from "@/components/canvas-editor/nodes/canvas-generation-panel.tsx";
+import {
+  CanvasGenerationPanel,
+  type CanvasPromptSelection,
+} from "@/components/canvas-editor/nodes/canvas-generation-panel.tsx";
 import { CanvasOperationStatus } from "@/components/canvas-editor/nodes/canvas-operation-status.tsx";
 import { useCanvasOperationTasks } from "./hooks/use-canvas-operation-tasks";
 import {
@@ -125,6 +128,13 @@ const CanvasLayerEditor = dynamic(
       <CanvasPending className="size-full" message="正在打开图层编辑" />
     ),
   },
+);
+const CharacterStudio = dynamic(
+  () =>
+    import("@/components/canvas-editor/subject/character-studio").then(
+      (module) => module.CharacterStudio,
+    ),
+  { loading: () => <CanvasPending message="正在打开角色造型室…" /> },
 );
 const CanvasSubjectNode = dynamic(
   () =>
@@ -268,6 +278,7 @@ function CollaborativeEditor({
   const { register: registerTask, complete: completeTask } = operations;
   const operationTargets = useRef(new Map<string, string>());
   const activityControls = useRef<CanvasActivityControls>(null);
+  const returnSelection = useRef<CanvasPromptSelection | null>(null);
   const locateParticipant = useCallback(
     (clientID: string) => activityControls.current?.locate(clientID),
     [],
@@ -771,6 +782,16 @@ function CollaborativeEditor({
               audioConnections,
               onChange: client.change,
               textBinding: client.textBinding,
+              renderCharacterStudio: (onCreate, onClose) => (
+                <CharacterStudio
+                  client={client}
+                  projectID={projectID}
+                  actorID={actorID}
+                  scopeID={scopeID}
+                  onCreate={onCreate}
+                  onClose={onClose}
+                />
+              ),
               renderToolNode: (nodeID, type, selected) =>
                 type === "layer_editor" ? (
                   <CanvasLayerEditor
@@ -848,7 +869,11 @@ function CollaborativeEditor({
                       />
                     )
                   : null,
-              renderGenerationPanel: (nodeID, onSubmitted) => (
+              renderGenerationPanel: (
+                nodeID,
+                onSubmitted,
+                onStartReferenceSelection,
+              ) => (
                 <CanvasGenerationPanel
                   ownerKey={`${actorID}/${scopeID}`}
                   client={client}
@@ -857,6 +882,8 @@ function CollaborativeEditor({
                   projectID={projectID}
                   onOperationReady={registerOperation}
                   onSubmitted={onSubmitted}
+                  onStartReferenceSelection={onStartReferenceSelection}
+                  returnSelection={returnSelection}
                 />
               ),
               onCursor: client.setCursor,

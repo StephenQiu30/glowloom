@@ -331,6 +331,7 @@ export function ProjectMediaPicker({
   projectID,
   onSelect,
   onClose,
+  onCloseAutoFocus,
   kind = "image",
   restrictKind = false,
   allowDocuments = false,
@@ -341,6 +342,7 @@ export function ProjectMediaPicker({
   allowDocuments?: boolean;
   onSelect: (asset: API.AssetSummary) => void;
   onClose: () => void;
+  onCloseAutoFocus?: (event: Event) => void;
 }) {
   return (
     <AssetDialog
@@ -350,6 +352,7 @@ export function ProjectMediaPicker({
       reference
       allowDocumentSelection={allowDocuments}
       onClose={onClose}
+      onCloseAutoFocus={onCloseAutoFocus}
       onAdd={(assets) => {
         for (const asset of assets) onSelect(asset);
       }}

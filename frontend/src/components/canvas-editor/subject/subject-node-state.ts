@@ -26,12 +26,32 @@ export function subjectConfig(node: CanvasNodeData): CanvasSubjectConfig {
   if (value.local) requireSubjectLocal(value.local, !!value.subject_id);
   return value as CanvasSubjectConfig;
 }
+const emptySubjectSize = { width: 352, height: 352 };
+const filledSubjectSize = { width: 459, height: 420 };
+
+function subjectSize(config?: CanvasSubjectConfig) {
+  return (config?.local ? config.local.primary : config?.subject_id)
+    ? filledSubjectSize
+    : emptySubjectSize;
+}
+
 export function setSubjectConfig(
   node: CanvasNodeData,
   config: CanvasSubjectConfig,
 ): CanvasNodeData {
+  // Only expand or collapse the default card when the primary media changes.
+  // A manually resized card keeps its geometry, including on subsequent edits.
+  const before = subjectSize(
+    node.serviceData?.config?.subject as CanvasSubjectConfig | undefined,
+  );
+  const after = subjectSize(config);
   return {
     ...node,
+    ...(before !== after &&
+    node.width === before.width &&
+    node.height === before.height
+      ? after
+      : {}),
     serviceData: {
       ...node.serviceData,
       config: {
@@ -42,6 +62,10 @@ export function setSubjectConfig(
   };
 }
 export const MAX_SUBJECTS_PER_IMPORT = 32;
+
+// Preserve existing names from the library even when they predate the card limit.
+export const subjectNameLimit = (original: string) =>
+  Math.max(20, Array.from(original).length);
 
 export type ImportedSubjectPin = {
   nodeID: string;
@@ -66,6 +90,7 @@ export function importCanvasSubjects(
     throw new Error(`请选择1至${MAX_SUBJECTS_PER_IMPORT}个不同主体`);
   const nodes = [...graph.nodes];
   const pins: ImportedSubjectPin[] = [];
+  let nextX = target.position.x;
   subjects.forEach((subject, index) => {
     if (!isProjectID(subject.id) || !isProjectID(subject.version_id))
       throw new Error("主体版本无效");
@@ -75,11 +100,8 @@ export function importCanvasSubjects(
         : createCanvasNode(
             "subject",
             {
-              x:
-                target.position.x +
-                index * (target.width + 48) +
-                target.width / 2,
-              y: target.position.y + target.height / 2,
+              x: nextX + emptySubjectSize.width / 2,
+              y: target.position.y + emptySubjectSize.height / 2,
             },
             undefined,
             nodes,
@@ -88,6 +110,7 @@ export function importCanvasSubjects(
       { ...base, title: subject.name },
       { version: 1, subject_id: subject.id, version_id: subject.version_id },
     );
+    nextX = next.position.x + next.width + 48;
     if (index === 0) nodes[nodes.indexOf(target)] = next;
     else nodes.push(next);
     pins.push({

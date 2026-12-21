@@ -45,8 +45,15 @@ const { branchJournal } =
   require("@/components/generation/draft-save") as typeof import("@/components/generation/draft-save");
 const { SessionGate, SessionProvider, revokeSession, useOptionalSession } =
   require("@/components/auth/session") as typeof import("@/components/auth/session");
-const { request, RequestError } =
-  require("@/lib/request") as typeof import("@/lib/request");
+const {
+  request,
+  RequestError,
+  getCreationScope,
+  getCSRFToken,
+  sessionCancellation,
+  setCreationScope,
+  setCSRFToken,
+} = require("@/lib/request") as typeof import("@/lib/request");
 
 function render(ui: ReactNode, options?: RenderOptions) {
   return testingRender(ui, {
@@ -512,6 +519,63 @@ it("background route check keeps confirmed content until a current 401 revokes i
     ),
   ).toHaveLength(1);
 });
+
+it.each(["confirmed", "revoked", "cancelled again", "identity changed"])(
+  "restoring canvas scope during a foreground check recovers once for the same session only (%s)",
+  async (result) => {
+    const originalScope = getCreationScope();
+    const proof = getCSRFToken();
+    let reads = 0;
+    mockedFunction(request).mockImplementation(async (url) => {
+      if (url !== "/api/session") return { theme: "light" };
+      reads += 1;
+      if (reads === 2) {
+        setCreationScope("canvas-scope");
+        if (result === "identity changed") setCSRFToken("different-proof");
+        throw sessionCancellation();
+      }
+      if (reads === 3 && result === "revoked")
+        throw new RequestError("unauthenticated", 401);
+      if (reads === 3 && result === "cancelled again") {
+        setCreationScope("next-scope");
+        throw sessionCancellation();
+      }
+      return validSession;
+    });
+    try {
+      navigation.pathname = "/canvas";
+      render(
+        <SessionProvider>
+          <SessionGate>
+            <p>canvas draft</p>
+          </SessionGate>
+        </SessionProvider>,
+      );
+      await screen.findByText("canvas draft");
+      await act(async () => {
+        window.dispatchEvent(new Event("focus"));
+      });
+      if (result === "revoked") {
+        await waitFor(() =>
+          expect(router.replace).toHaveBeenCalledWith("/login"),
+        );
+        expect(screen.queryByText("canvas draft")).toBeNull();
+      } else if (result === "confirmed") {
+        await waitFor(() => expect(reads).toBe(3));
+        expect(screen.getByText("canvas draft")).toBeTruthy();
+        expect(notifications.show).not.toHaveBeenCalled();
+      } else {
+        await waitFor(() =>
+          expect(notifications.show).toHaveBeenCalledTimes(1),
+        );
+      }
+      expect(reads).toBe(result === "identity changed" ? 2 : 3);
+    } finally {
+      setCSRFToken(proof);
+      setCreationScope(originalScope);
+    }
+  },
+);
 
 it.each([200, 503, 401])(
   "a confirmed session retries a transient 503 and handles a %i response",

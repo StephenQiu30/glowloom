@@ -658,7 +658,7 @@ export function InfiniteCanvas({
   return (
     <div
       ref={containerRef}
-      className="relative h-full w-full touch-none overflow-hidden outline-none select-none focus-visible:ring-1 focus-visible:ring-ring/40 focus-visible:ring-inset"
+      className="relative h-full w-full touch-none overflow-clip outline-none select-none focus-visible:ring-1 focus-visible:ring-ring/40 focus-visible:ring-inset"
       data-canvas-viewport
       tabIndex={0}
       aria-label="创作画布"

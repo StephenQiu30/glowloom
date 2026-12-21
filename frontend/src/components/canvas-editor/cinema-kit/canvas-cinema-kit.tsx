@@ -3,14 +3,8 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import { useState, useSyncExternalStore } from "react";
 import dynamic from "next/dynamic";
-import {
-  Camera,
-  Palette,
-  Clapperboard,
-  ChevronDown,
-  MoveRight,
-  X,
-} from "lucide-react";
+import Image from "next/image";
+import { ChevronDown, Pencil, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Separator } from "@/components/ui/separator";
@@ -28,18 +22,15 @@ import {
   type CinemaKit,
 } from "./cinema-kit-model.ts";
 import { effectiveCinema, updateCinemaSetting } from "./cinema-kit-graph.ts";
-import { CinemaPreview, CinemaToolMark } from "./cinema-preview.tsx";
-import "./cinema-kit.css";
+import {
+  CinemaPreview,
+  CinemaToolMark,
+  cinemaPreviewAsset,
+} from "./cinema-preview.tsx";
 export const CinemaKitPicker = dynamic(
   () => import("./cinema-kit-picker.tsx").then((m) => m.CinemaKitPicker),
   { loading: () => <p role="status">正在打开导演工具箱…</p> },
 );
-const icons = {
-  camera: Camera,
-  palette: Palette,
-  style: Clapperboard,
-  motion: MoveRight,
-};
 type Editing = {
   kind: CinemaKind;
   initial?: CinemaKit;
@@ -125,8 +116,10 @@ export function CanvasCinemaKitNode({
   const node = view.document?.nodes.find((n) => n.id === nodeID);
   if (!node) return null;
   let kit: CinemaKit;
+  let kind: CinemaKind;
   try {
     kit = readCinemaKit(node.serviceData?.config?.cinema_kit);
+    kind = kitKind(kit);
   } catch {
     return (
       <Alert role="alert">
@@ -134,63 +127,39 @@ export function CanvasCinemaKitNode({
       </Alert>
     );
   }
-  const kind = kitKind(kit),
-    Icon = icons[kind];
+  const edit = () => {
+    if (!view.writable || view.migration || editing) return;
+    setEditing({
+      kind,
+      initial: kit,
+      baseline: identity(client, nodeID),
+      epoch: client.getDocumentEpoch(),
+    });
+  };
   return (
     <div
       className="cinema-kit-node"
-      data-canvas-no-zoom
-      data-canvas-shortcuts-ignore
-      onPointerDown={(e) => e.stopPropagation()}
-      onMouseDown={(e) => e.stopPropagation()}
+      data-kind={kind}
+      onDoubleClick={(event) => {
+        if (!event.currentTarget.contains(event.target as Node)) return;
+        event.stopPropagation();
+        edit();
+      }}
     >
-      <Icon className="size-8 self-center" />
-      {kind === "camera" ? (
-        <dl>
-          {[
-            ["相机", kit.camera!.body],
-            ["镜头", kit.camera!.lens],
-            ["焦距", kit.camera!.focal_length],
-            ["光圈", kit.camera!.aperture],
-          ].map(([label, value]) => (
-            <div className="contents" key={label}>
-              <dt>{label}</dt>
-              <dd>{value}</dd>
-            </div>
-          ))}
-        </dl>
-      ) : kind === "palette" ? (
-        <>
-          <span className="cinema-swatches">
-            {kit.palette!.colors.map((c, i) => (
-              <i key={i} style={{ backgroundColor: c }} />
-            ))}
-          </span>
-          <p>{kit.palette!.name}</p>
-        </>
-      ) : (
-        <>
-          <CinemaPreview
-            kind={kind}
-            name={kind === "style" ? kit.style : kit.motion}
-          />
-          <p>{cinemaSummary(kit, kind)}</p>
-        </>
+      <CinemaCard kind={kind} kit={kit} />
+      {view.writable && !view.migration && (
+        <Button
+          type="button"
+          variant="secondary"
+          size="icon-sm"
+          className="cinema-card-edit"
+          aria-label={`编辑${cinemaLabels[kind]}设置`}
+          onPointerDown={(event) => event.stopPropagation()}
+          onClick={edit}
+        >
+          <Pencil />
+        </Button>
       )}
-      <Button
-        variant="secondary"
-        disabled={!view.writable}
-        onClick={() =>
-          setEditing({
-            kind,
-            initial: kit,
-            baseline: identity(client, nodeID),
-            epoch: client.getDocumentEpoch(),
-          })
-        }
-      >
-        编辑{cinemaLabels[kind]}设置
-      </Button>
       {editing ? (
         <CinemaKitPicker
           kind={editing.kind}
@@ -202,6 +171,96 @@ export function CanvasCinemaKitNode({
     </div>
   );
 }
+
+function CinemaCard({ kind, kit }: { kind: CinemaKind; kit: CinemaKit }) {
+  if (kit.camera) {
+    const { body, lens, focal_length, aperture } = kit.camera;
+    const asset =
+      cinemaPreviewAsset("body", body) ?? cinemaPreviewAsset("body", "自动");
+    return (
+      <>
+        <figure>
+          <Image
+            unoptimized
+            loading="eager"
+            src={asset.image}
+            width={144}
+            height={144}
+            draggable={false}
+            alt=""
+          />
+          <figcaption>{body}</figcaption>
+        </figure>
+        <dl>
+          {[
+            ["镜头", lens],
+            ["焦距", focal_length],
+            ["光圈", aperture],
+          ].map(([label, value]) => (
+            <div key={label}>
+              <dt>{label}</dt>
+              <dd>{value}</dd>
+            </div>
+          ))}
+        </dl>
+      </>
+    );
+  }
+  if (kit.palette) {
+    const { name, colors, preset } = kit.palette;
+    return (
+      <>
+        <CinemaPreview
+          eager
+          kind="palette"
+          name={preset ?? name}
+          colors={colors}
+        />
+        <div className="cinema-card-palette">
+          <p>
+            <span>
+              主色 <strong>{colors[0]}</strong>
+            </span>
+            <span>{colors.length} 个颜色</span>
+          </p>
+          <div
+            className="cinema-card-colors"
+            aria-label={name}
+            role="list"
+            data-canvas-no-zoom
+          >
+            {colors.map((color, i) => (
+              <span
+                key={i}
+                role="listitem"
+                title={color}
+                aria-label={color}
+                style={{ backgroundColor: color }}
+              />
+            ))}
+          </div>
+        </div>
+      </>
+    );
+  }
+  const name = cinemaSummary(kit, kind);
+  return (
+    <>
+      <CinemaPreview eager kind={kind} name={name} />
+      <div className="cinema-card-caption">
+        <p>{name}</p>
+        {kind === "style" && name === "复古对称美学" && (
+          <div>
+            {["对称构图", "糖果配色", "精确运镜"].map((tag) => (
+              <span key={tag}>{tag}</span>
+            ))}
+          </div>
+        )}
+      </div>
+    </>
+  );
+}
+
 export function CanvasCinemaKitBar({
   client,
   nodeID,

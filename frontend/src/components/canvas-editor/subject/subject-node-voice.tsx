@@ -61,6 +61,7 @@ export function finishSubjectNodeVoiceRecovery(
 }
 
 export function SubjectNodeVoice({
+  triggerRef,
   actorID,
   context,
   scopeID,
@@ -72,6 +73,7 @@ export function SubjectNodeVoice({
   appliedVoiceAssetID,
   onReady,
 }: {
+  triggerRef?: React.Ref<HTMLButtonElement>;
   actorID: string;
   context: RequestContext;
   scopeID: string;
@@ -310,6 +312,7 @@ export function SubjectNodeVoice({
       onPointerDown={(event) => event.stopPropagation()}
     >
       <Button
+        ref={triggerRef}
         variant="outline"
         disabled={disabled || busy || voice.active || (!!ready && !applied)}
         onClick={() => void voice.begin()}

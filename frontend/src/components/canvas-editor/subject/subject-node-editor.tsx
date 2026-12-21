@@ -35,6 +35,7 @@ import {
   requireSubjectLocal,
   setSubjectConfig,
   subjectConfig,
+  subjectNameLimit,
   type CanvasSubjectLocal,
 } from "./subject-node-state.ts";
 import { reconcileSubjectSourceRelations } from "../lib/canvas-subject-connections.ts";
@@ -45,6 +46,13 @@ import {
 } from "./subject-node-voice.tsx";
 import { SubjectNodeMedia } from "./subject-node-media.tsx";
 import { subjectSaveMatches, type SubjectSaveFields } from "./subject-save";
+const CharacterGenerationDialog = dynamic(
+  () =>
+    import("./character-generation-dialog").then(
+      (module) => module.CharacterGenerationDialog,
+    ),
+  { loading: () => <p role="status">正在打开角色造型…</p> },
+);
 const ProjectAssetDialog = dynamic(
   () =>
     import("@/components/media/project-asset-dialog").then(
@@ -58,32 +66,37 @@ const MEDIA_KINDS = {
   reference: ["image"],
   voice: ["audio"],
 } satisfies Record<SubjectMediaTarget, string[]>;
-type Selection = {
+export type SubjectMediaSelection = {
   target: SubjectMediaTarget;
   upload?: boolean;
   canvas?: boolean;
+  generate?: boolean;
 };
 export function SubjectNodeEditor({
   client,
   context,
   node,
+  displayName = node.title,
   subject,
   projectID,
   actorID,
   scopeID,
   voiceRecovery,
   initialSelection,
+  focusVoice = false,
   onClose,
 }: {
   client: CanvasYjsLiveSession;
   context: RequestContext;
   node: CanvasNodeData;
+  displayName?: string;
   subject?: UnifiedSubject;
   projectID: string;
   actorID: string;
   scopeID: string;
   voiceRecovery: SubjectNodeVoiceRecovery;
-  initialSelection?: Selection;
+  initialSelection?: SubjectMediaSelection;
+  focusVoice?: boolean;
   onClose: () => void;
 }) {
   const selectCanvasMedia = useContext(CanvasMediaSelectionContext);
@@ -92,6 +105,8 @@ export function SubjectNodeEditor({
     Partial<Record<SubjectMediaTarget, HTMLButtonElement | null>>
   >({});
   const pickerReturn = useRef<SubjectMediaTarget | null>(null);
+  const dubbingButton = useRef<HTMLButtonElement>(null);
+  const focusDubbing = useRef(focusVoice);
   const lifetime = useRef<ReturnType<RequestContext["withSignal"]> | null>(
     null,
   );
@@ -106,13 +121,15 @@ export function SubjectNodeEditor({
   const [baseline] = useState(() => ({
     config: subjectConfig(node),
     title: node.title,
+    displayName,
     epoch: client.getDocumentEpoch(),
   }));
   const [local, setLocal] = useState(() =>
     materializeSubject(baseline.config, subject),
   );
-  const [title, setTitle] = useState(node.title);
-  const [selection, setSelection] = useState<Selection | null>(
+  const [title, setTitle] = useState(baseline.displayName);
+  const nameLimit = subjectNameLimit(baseline.displayName);
+  const [selection, setSelection] = useState<SubjectMediaSelection | null>(
     initialSelection ?? null,
   );
   const [error, setError] = useState("");
@@ -179,8 +196,14 @@ export function SubjectNodeEditor({
     try {
       let saved = submission;
       if (!saved) {
-        if (!title.trim() || Array.from(title.trim()).length > 128)
-          throw new Error("主体名称应为1至128个字符");
+        if (
+          !title.trim() ||
+          title.includes("\0") ||
+          Array.from(title.trim()).length > nameLimit
+        )
+          throw new Error(`主体名称应为1至${nameLimit}个字符`);
+        const savedTitle =
+          title.trim() === baseline.displayName ? baseline.title : title.trim();
         const graph = client.getSnapshot().document;
         const target = graph?.nodes.find((item) => item.id === node.id);
         if (
@@ -197,7 +220,7 @@ export function SubjectNodeEditor({
           ...graph,
           nodes: graph.nodes.map((item) =>
             item.id === node.id
-              ? setSubjectConfig({ ...item, title: title.trim() }, config)
+              ? setSubjectConfig({ ...item, title: savedTitle }, config)
               : item,
           ),
         });
@@ -205,7 +228,7 @@ export function SubjectNodeEditor({
           throw new Error("画布当前不可编辑，修改已保留");
         client.change(next, true);
         saved = {
-          fields: { title: title.trim(), config },
+          fields: { title: savedTitle, config },
           voiceAssetID: adoptedVoiceAssetID ?? nextLocal.voice?.media.asset_id,
         };
         setSubmission(saved);
@@ -312,23 +335,33 @@ export function SubjectNodeEditor({
   useEffect(() => {
     if (liveEpoch !== baseline.epoch) canvasFlight.current?.abort();
   }, [liveEpoch, baseline.epoch]);
+  const direct = !!initialSelection && selection === initialSelection;
   return (
     <div
       onMouseDown={(event) => event.stopPropagation()}
       onPointerDown={(event) => event.stopPropagation()}
     >
       <Dialog
-        open={!selection?.canvas}
+        open={
+          !selection?.canvas && !direct && !(initialSelection && busy && !error)
+        }
         onOpenChange={(open) => {
           if (!open && !busy) onClose();
         }}
       >
         <DialogContent
           className="canvas-subject-editor sm:max-w-2xl"
+          data-canvas-no-zoom
+          data-canvas-shortcuts-ignore
           onOpenAutoFocus={(event) => {
             const target = pickerReturn.current;
             pickerReturn.current = null;
-            const button = target && pickerTrigger.current[target];
+            // Opening from the voice menu focuses the control. Only a separate
+            // user action may start the existing synthesis job.
+            const button = focusDubbing.current
+              ? dubbingButton.current
+              : target && pickerTrigger.current[target];
+            focusDubbing.current = false;
             if (
               button &&
               !button.disabled &&
@@ -345,247 +378,255 @@ export function SubjectNodeEditor({
             if (busy || selection) event.preventDefault();
           }}
         >
-          <DialogTitle>编辑画布主体</DialogTitle>
-          <DialogDescription>
-            修改只保存在此画布，不会更改主体库。
-          </DialogDescription>
-          <div className="grid gap-2">
-            <Label htmlFor={`${node.id}-name`}>主体名称</Label>
-            <Input
-              id={`${node.id}-name`}
-              value={title}
-              onChange={(event) => setTitle(event.target.value)}
-              disabled={busy}
-              readOnly={applied}
-              maxLength={128}
-            />
-          </div>
-          <div className="grid gap-2">
-            <Label htmlFor={`${node.id}-description`}>主体说明</Label>
-            <Textarea
-              id={`${node.id}-description`}
-              value={local.description}
-              onChange={(event) =>
-                setLocal({ ...local, description: event.target.value })
-              }
-              disabled={busy}
-              readOnly={applied}
-              maxLength={8192}
-            />
-          </div>
-          <section aria-label="主媒体" className="grid gap-2">
-            <h3>主媒体</h3>
-            {local.primary && (
-              <div className="h-44 overflow-hidden rounded-md bg-muted">
-                <SubjectNodeMedia
-                  scopeID={scopeID}
-                  media={local.primary}
-                  config={currentConfig}
-                  projectID={projectID}
-                  label={title}
-                  interactive
-                />
+          <header>
+            <DialogTitle>编辑画布主体</DialogTitle>
+            <DialogDescription>仅保存到当前画布</DialogDescription>
+          </header>
+          <div className="canvas-subject-editor-fields">
+            <div className="grid gap-2">
+              <div className="flex items-center justify-between">
+                <Label htmlFor={`${node.id}-name`}>主体名称</Label>
+                <span className="text-xs text-muted-foreground">
+                  {Array.from(title).length} / {nameLimit}
+                </span>
               </div>
-            )}
-            <div className="flex flex-wrap gap-2">
-              <Button
-                variant="outline"
-                disabled={busy || applied}
-                onClick={() => chooseAssets("primary", true)}
-              >
-                本地添加
-              </Button>
-              <Button
-                variant="outline"
-                disabled={busy || applied}
-                onClick={() => chooseAssets("primary")}
-              >
-                从资产库选择
-              </Button>
-              <Button
-                variant="outline"
-                disabled={busy || applied}
-                ref={(button) => {
-                  pickerTrigger.current.primary = button;
-                }}
-                onClick={() => chooseCanvas("primary")}
-              >
-                从画布添加
-              </Button>
-              {local.primary && (
-                <Button
-                  variant="ghost"
-                  disabled={busy || applied}
-                  onClick={() => {
-                    setLocal({ description: "", references: [] });
-                    setCleared(true);
-                  }}
-                >
-                  移除主媒体并清除主体
-                </Button>
-              )}
+              <Input
+                id={`${node.id}-name`}
+                value={title}
+                onChange={(event) => setTitle(event.target.value)}
+                disabled={busy}
+                readOnly={applied}
+                aria-invalid={Array.from(title).length > nameLimit}
+              />
             </div>
-          </section>
-          <section aria-label="辅助媒体" className="grid gap-2">
-            <h3>辅助媒体 · {local.references.length}</h3>
-            <div className="flex flex-wrap gap-2">
-              {local.references.map((media) => (
-                <div className="w-24" key={media.asset_id}>
-                  <div className="h-20">
-                    <SubjectNodeMedia
-                      scopeID={scopeID}
-                      media={media}
-                      config={currentConfig}
-                      projectID={projectID}
-                      label="辅助媒体"
-                    />
-                  </div>
+            <div className="grid gap-2">
+              <Label htmlFor={`${node.id}-description`}>主体说明</Label>
+              <Textarea
+                id={`${node.id}-description`}
+                value={local.description}
+                onChange={(event) =>
+                  setLocal({ ...local, description: event.target.value })
+                }
+                disabled={busy}
+                readOnly={applied}
+                maxLength={8192}
+              />
+            </div>
+            <section aria-label="主媒体" className="grid gap-2">
+              <h3>主媒体</h3>
+              {local.primary && (
+                <div className="h-44 overflow-hidden rounded-md bg-muted">
+                  <SubjectNodeMedia
+                    scopeID={scopeID}
+                    media={local.primary}
+                    config={currentConfig}
+                    projectID={projectID}
+                    label={title}
+                    interactive
+                  />
+                </div>
+              )}
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  variant="outline"
+                  disabled={busy || applied}
+                  onClick={() => chooseAssets("primary", true)}
+                >
+                  本地添加
+                </Button>
+                <Button
+                  variant="outline"
+                  disabled={busy || applied}
+                  onClick={() => chooseAssets("primary")}
+                >
+                  从资产库选择
+                </Button>
+                <Button
+                  variant="outline"
+                  disabled={busy || applied}
+                  ref={(button) => {
+                    pickerTrigger.current.primary = button;
+                  }}
+                  onClick={() => chooseCanvas("primary")}
+                >
+                  从画布添加
+                </Button>
+                {local.primary && (
                   <Button
                     variant="ghost"
-                    size="sm"
-                    aria-label={`移除辅助媒体 ${media.asset_id}`}
                     disabled={busy || applied}
-                    onClick={() =>
-                      change({
+                    onClick={() => {
+                      setLocal({ description: "", references: [] });
+                      setCleared(true);
+                    }}
+                  >
+                    移除主媒体并清除主体
+                  </Button>
+                )}
+              </div>
+            </section>
+            <section aria-label="辅助媒体" className="grid gap-2">
+              <h3>辅助媒体 · {local.references.length}</h3>
+              <div className="flex flex-wrap gap-2">
+                {local.references.map((media) => (
+                  <div className="w-24" key={media.asset_id}>
+                    <div className="h-20">
+                      <SubjectNodeMedia
+                        scopeID={scopeID}
+                        media={media}
+                        config={currentConfig}
+                        projectID={projectID}
+                        label="辅助媒体"
+                      />
+                    </div>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      aria-label={`移除辅助媒体 ${media.asset_id}`}
+                      disabled={busy || applied}
+                      onClick={() =>
+                        change({
+                          ...local,
+                          references: local.references.filter(
+                            (item) => item.asset_id !== media.asset_id,
+                          ),
+                        })
+                      }
+                    >
+                      移除
+                    </Button>
+                  </div>
+                ))}
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  variant="outline"
+                  disabled={
+                    !local.primary ||
+                    local.references.length >= 120 ||
+                    busy ||
+                    applied
+                  }
+                  onClick={() => chooseAssets("reference", true)}
+                >
+                  本地添加辅助媒体
+                </Button>
+                <Button
+                  variant="outline"
+                  disabled={
+                    !local.primary ||
+                    local.references.length >= 120 ||
+                    busy ||
+                    applied
+                  }
+                  onClick={() => chooseAssets("reference")}
+                >
+                  资产库辅助媒体
+                </Button>
+                <Button
+                  variant="outline"
+                  disabled={
+                    !local.primary ||
+                    local.references.length >= 120 ||
+                    busy ||
+                    applied
+                  }
+                  ref={(button) => {
+                    pickerTrigger.current.reference = button;
+                  }}
+                  onClick={() => chooseCanvas("reference")}
+                >
+                  画布辅助媒体
+                </Button>
+              </div>
+            </section>
+            <section aria-label="音色" className="grid gap-2">
+              <h3>音色</h3>
+              <SubjectNodeVoice
+                triggerRef={dubbingButton}
+                actorID={actorID}
+                context={context}
+                scopeID={scopeID}
+                projectID={projectID}
+                disabled={!local.primary || busy || applied || !canAdoptVoice()}
+                canAdopt={canAdoptVoice}
+                subscribeCanvas={client.subscribe}
+                recovery={voiceRecovery}
+                appliedVoiceAssetID={
+                  adoptedVoiceAssetID ?? local.voice?.media.asset_id
+                }
+                onReady={(name, media) => {
+                  active();
+                  change({ ...local, voice: { name, media } });
+                  setAdoptedVoiceAssetID(media.asset_id);
+                }}
+              />
+              {local.voice && (
+                <>
+                  <Label htmlFor={`${node.id}-voice`}>音色名称</Label>
+                  <Input
+                    id={`${node.id}-voice`}
+                    value={local.voice.name}
+                    maxLength={MAX_SUBJECT_VOICE_NAME_LENGTH}
+                    disabled={busy || applied}
+                    onChange={(event) =>
+                      setLocal({
                         ...local,
-                        references: local.references.filter(
-                          (item) => item.asset_id !== media.asset_id,
-                        ),
+                        voice: { ...local.voice!, name: event.target.value },
                       })
                     }
-                  >
-                    移除
-                  </Button>
-                </div>
-              ))}
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <Button
-                variant="outline"
-                disabled={
-                  !local.primary ||
-                  local.references.length >= 120 ||
-                  busy ||
-                  applied
-                }
-                onClick={() => chooseAssets("reference", true)}
-              >
-                本地添加辅助媒体
-              </Button>
-              <Button
-                variant="outline"
-                disabled={
-                  !local.primary ||
-                  local.references.length >= 120 ||
-                  busy ||
-                  applied
-                }
-                onClick={() => chooseAssets("reference")}
-              >
-                资产库辅助媒体
-              </Button>
-              <Button
-                variant="outline"
-                disabled={
-                  !local.primary ||
-                  local.references.length >= 120 ||
-                  busy ||
-                  applied
-                }
-                ref={(button) => {
-                  pickerTrigger.current.reference = button;
-                }}
-                onClick={() => chooseCanvas("reference")}
-              >
-                画布辅助媒体
-              </Button>
-            </div>
-          </section>
-          <section aria-label="音色" className="grid gap-2">
-            <h3>音色</h3>
-            <SubjectNodeVoice
-              actorID={actorID}
-              context={context}
-              scopeID={scopeID}
-              projectID={projectID}
-              disabled={!local.primary || busy || applied || !canAdoptVoice()}
-              canAdopt={canAdoptVoice}
-              subscribeCanvas={client.subscribe}
-              recovery={voiceRecovery}
-              appliedVoiceAssetID={
-                adoptedVoiceAssetID ?? local.voice?.media.asset_id
-              }
-              onReady={(name, media) => {
-                active();
-                change({ ...local, voice: { name, media } });
-                setAdoptedVoiceAssetID(media.asset_id);
-              }}
-            />
-            {local.voice && (
-              <>
-                <Label htmlFor={`${node.id}-voice`}>音色名称</Label>
-                <Input
-                  id={`${node.id}-voice`}
-                  value={local.voice.name}
-                  maxLength={MAX_SUBJECT_VOICE_NAME_LENGTH}
-                  disabled={busy || applied}
-                  onChange={(event) =>
-                    setLocal({
-                      ...local,
-                      voice: { ...local.voice!, name: event.target.value },
-                    })
-                  }
-                />
-                <SubjectNodeMedia
-                  scopeID={scopeID}
-                  media={local.voice.media}
-                  config={currentConfig}
-                  projectID={projectID}
-                  label={local.voice.name}
-                  interactive
-                />
-              </>
-            )}
-            <div className="flex flex-wrap gap-2">
-              <Button
-                variant="outline"
-                disabled={!local.primary || busy || applied}
-                onClick={() => chooseAssets("voice", true)}
-              >
-                {local.voice ? "本地替换音色" : "本地添加音色"}
-              </Button>
-              <Button
-                variant="outline"
-                disabled={!local.primary || busy || applied}
-                onClick={() => chooseAssets("voice")}
-              >
-                资产库音色
-              </Button>
-              <Button
-                variant="outline"
-                disabled={!local.primary || busy || applied}
-                ref={(button) => {
-                  pickerTrigger.current.voice = button;
-                }}
-                onClick={() => chooseCanvas("voice")}
-              >
-                画布音色
-              </Button>
-              {local.voice && (
-                <Button
-                  variant="ghost"
-                  disabled={busy || applied}
-                  onClick={() => {
-                    const next = { ...local };
-                    delete next.voice;
-                    change(next);
-                  }}
-                >
-                  删除音色
-                </Button>
+                  />
+                  <SubjectNodeMedia
+                    scopeID={scopeID}
+                    media={local.voice.media}
+                    config={currentConfig}
+                    projectID={projectID}
+                    label={local.voice.name}
+                    interactive
+                  />
+                </>
               )}
-            </div>
-          </section>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  variant="outline"
+                  disabled={!local.primary || busy || applied}
+                  onClick={() => chooseAssets("voice", true)}
+                >
+                  {local.voice ? "本地替换音色" : "本地添加音色"}
+                </Button>
+                <Button
+                  variant="outline"
+                  disabled={!local.primary || busy || applied}
+                  onClick={() => chooseAssets("voice")}
+                >
+                  资产库音色
+                </Button>
+                <Button
+                  variant="outline"
+                  disabled={!local.primary || busy || applied}
+                  ref={(button) => {
+                    pickerTrigger.current.voice = button;
+                  }}
+                  onClick={() => chooseCanvas("voice")}
+                >
+                  画布音色
+                </Button>
+                {local.voice && (
+                  <Button
+                    variant="ghost"
+                    disabled={busy || applied}
+                    onClick={() => {
+                      const next = { ...local };
+                      delete next.voice;
+                      change(next);
+                    }}
+                  >
+                    删除音色
+                  </Button>
+                )}
+              </div>
+            </section>
+          </div>
           {error && <FeedbackToast message={error} />}
           <DialogFooter>
             <Button variant="outline" disabled={busy} onClick={onClose}>
@@ -597,7 +638,25 @@ export function SubjectNodeEditor({
           </DialogFooter>
         </DialogContent>
       </Dialog>
-      {selection && !selection.canvas && (
+      {selection?.generate && (
+        <CharacterGenerationDialog
+          projectID={projectID}
+          scopeID={scopeID}
+          source={
+            local.primary
+              ? local.primary.binding_id && subject
+                ? { subject }
+                : { primary: local.primary }
+              : undefined
+          }
+          onClose={onClose}
+          onAdopt={async (asset) => {
+            const next = add([asset]);
+            await save(next);
+          }}
+        />
+      )}
+      {selection && !selection.generate && !selection.canvas && (
         <ProjectAssetDialog
           projectID={projectID}
           initialKind={MEDIA_KINDS[selection.target][0]}
@@ -610,9 +669,10 @@ export function SubjectNodeEditor({
           initialUpload={selection.upload}
           canvasPresentation
           confirmLabel="添加到主体"
-          onClose={() => setSelection(null)}
-          onAdd={(assets) => {
-            add(assets);
+          onClose={() => (direct ? onClose() : setSelection(null))}
+          onAdd={async (assets) => {
+            const next = add(assets);
+            if (direct) await save(next);
           }}
         />
       )}

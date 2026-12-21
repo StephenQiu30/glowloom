@@ -4,8 +4,13 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
 } from "@testing-library/react";
 import { createPortal } from "react-dom";
+import type {
+  CanvasDocumentIntegration,
+  LibraryCreation,
+} from "@/components/canvas-editor/types/canvas-document-integration";
 import type { CanvasEditorState } from "@/components/canvas-editor/lib/canvas-document-adapter";
 
 import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
@@ -21,6 +26,8 @@ const { CanvasProviders } =
   require("@/components/canvas/editor") as typeof import("@/components/canvas/editor");
 const { default: CanvasPage } =
   require("@/components/canvas-editor/editor/canvas-editor") as typeof import("@/components/canvas-editor/editor/canvas-editor");
+const { Dialog, DialogContent, DialogTitle } =
+  require("@/components/ui/dialog") as typeof import("@/components/ui/dialog");
 const { TooltipProvider } =
   require("@/components/ui/tooltip") as typeof import("@/components/ui/tooltip");
 
@@ -39,6 +46,7 @@ function renderEditor(
   frozen = false,
   connections: CanvasEditorState["connections"] = [],
   withGenerator = false,
+  renderCharacterStudio?: CanvasDocumentIntegration["renderCharacterStudio"],
 ) {
   const onChange =
     jest.fn<
@@ -69,16 +77,33 @@ function renderEditor(
             initialState: state,
             viewStateKey,
             mediaEnabled: false,
+            renderCharacterStudio,
             renderGenerationPanel: withGenerator
-              ? () => <div>创作面板</div>
+              ? () => (
+                  <div>
+                    创作面板
+                    <input
+                      data-creation-editor="prompt"
+                      aria-label="测试提示词"
+                    />
+                  </div>
+                )
               : undefined,
             canNavigate: true,
             frozen: readOnly,
             admit,
             onChange,
             onCursor,
-            toolbar: () => (
+            toolbar: ({ onFocusNode }) => (
               <>
+                {withGenerator && (
+                  <button
+                    type="button"
+                    onClick={() => onFocusNode?.(nodes[0].id)}
+                  >
+                    搜索后定位
+                  </button>
+                )}
                 <button type="button" data-canvas-no-zoom>
                   独立控件
                 </button>
@@ -109,6 +134,44 @@ function renderEditor(
   ]);
   return { admit, onChange, surface, onCursor, replaceDocument };
 }
+
+it("退出角色造型室后焦点回到主体菜单按钮", async () => {
+  renderEditor([], false, [], false, (_create, close) => (
+    <Dialog open>
+      <DialogContent aria-describedby={undefined} showCloseButton={false}>
+        <DialogTitle>角色造型室</DialogTitle>
+        <button type="button" onClick={close}>
+          关闭造型室
+        </button>
+      </DialogContent>
+    </Dialog>
+  ));
+  const trigger = screen.getByRole("button", { name: "主体" });
+  fireEvent.click(trigger);
+  fireEvent.click(await screen.findByRole("menuitem", { name: "角色造型室" }));
+  const dismiss = await screen.findByRole("button", { name: "关闭造型室" });
+  await waitFor(() => expect(document.activeElement === dismiss).toBe(true));
+  fireEvent.click(dismiss);
+  await waitFor(() => expect(document.activeElement === trigger).toBe(true));
+});
+
+it("closes the creation dialog on a role downgrade and rejects late results", async () => {
+  let queued: ((request: LibraryCreation) => boolean) | undefined;
+  const { replaceDocument } = renderEditor([], false, [], false, (onCreate) => {
+    queued = onCreate;
+    return <div role="dialog" aria-label="角色造型室" />;
+  });
+  fireEvent.click(screen.getByRole("button", { name: "主体" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "角色造型室" }));
+  expect(screen.getByRole("dialog", { name: "角色造型室" })).toBeTruthy();
+  replaceDocument([], true);
+  expect(screen.queryByRole("dialog", { name: "角色造型室" })).toBeNull();
+  expect(
+    queued?.({ type: "subject", entryID: "delayed", title: "待创建主体" }),
+  ).toBe(false);
+  replaceDocument([], false);
+  expect(screen.queryByRole("dialog", { name: "角色造型室" })).toBeNull();
+});
 
 function openMinimap(nodes?: CanvasEditorState["nodes"]) {
   jest.useFakeTimers();
@@ -1389,6 +1452,71 @@ it("删除获得焦点的节点后将键盘焦点交还画布", () => {
   fireEvent.keyDown(element, { key: "Delete" });
   expect(onChange.mock.lastCall?.[0].nodes).toHaveLength(0);
   expect(document.activeElement).toBe(surface);
+});
+
+it("搜索定位图片会展开创作面板并一起取景，不改画布内容", () => {
+  jest.useFakeTimers();
+  jest
+    .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+    .mockReturnValue(new DOMRect(0, 0, 1461, 772));
+  const image = {
+    id: "img",
+    title: "图片 1",
+    type: "image",
+    position: { x: 570.5, y: 226 },
+    width: 320,
+    height: 320,
+  };
+  const { surface, onChange } = renderEditor([image], false, [], true);
+  onChange.mockClear();
+  fireEvent.click(screen.getByText("搜索后定位"));
+  act(() => jest.advanceTimersByTime(500));
+  expect(screen.getByText("创作面板")).toBeTruthy();
+  expect(
+    surface.querySelector<HTMLElement>("[data-canvas-world]")!.style.transform,
+  ).toContain("-143px");
+  expect(onChange).not.toHaveBeenCalled();
+});
+it("提示词获得焦点才取景，不重建面板或改动视频节点", () => {
+  jest
+    .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+    .mockReturnValue(new DOMRect(0, 0, 1461, 772));
+  const video = {
+    id: "v",
+    title: "视频 1",
+    type: "video",
+    position: { x: 400, y: 233 },
+    width: 568,
+    height: 320,
+  };
+  const { surface, onChange } = renderEditor([video], false, [], true);
+  const world = surface.querySelector<HTMLElement>("[data-canvas-world]")!;
+  const start = world.style.transform;
+  const body = surface.querySelector<HTMLElement>(".canvas-node-body")!;
+  const press = {
+    pointerId: 18,
+    pointerType: "mouse",
+    button: 0,
+    buttons: 1,
+    clientX: 550,
+    clientY: 380,
+  };
+  onChange.mockClear();
+  fireEvent.pointerDown(body, press);
+  fireEvent.pointerUp(body, { ...press, buttons: 0 });
+  const prompt = screen.getByLabelText("测试提示词");
+  expect(world.style.transform).toBe(start);
+  // Pointer release delivers the current snapshot to the collaboration layer.
+  for (const [snapshot] of onChange.mock.calls) {
+    expect(snapshot.nodes).toEqual([video]);
+    expect(snapshot.viewport).toEqual({ x: 0, y: 0, k: 1 });
+  }
+  onChange.mockClear();
+  act(() => prompt.focus());
+  expect(world.style.transform).not.toBe(start);
+  expect(document.activeElement).toBe(prompt);
+  expect(screen.getByLabelText("测试提示词")).toBe(prompt);
+  expect(onChange).not.toHaveBeenCalled();
 });
 
 it("双击空图片聚焦节点，重复双击保留原创作面板", () => {

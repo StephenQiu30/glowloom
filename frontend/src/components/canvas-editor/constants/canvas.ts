@@ -20,7 +20,7 @@ export const NODE_SPECS = {
     width: 320,
     height: 320,
     title: "文本",
-    metadata: { content: "", status: "idle", fontSize: 14 },
+    metadata: { content: "", status: "idle", fontSize: 13 },
   },
   [CanvasNodeType.Config]: {
     width: 624,
@@ -29,8 +29,8 @@ export const NODE_SPECS = {
     metadata: { content: "", status: "idle", generationMode: "image" },
   },
   [CanvasNodeType.Video]: {
-    width: 560,
-    height: 315,
+    width: (320 * 16) / 9,
+    height: 320,
     title: "视频",
     metadata: { content: "", status: "idle" },
   },

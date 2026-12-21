@@ -70,6 +70,10 @@ export type CanvasDocumentIntegration = {
     apply?: (changes: readonly CanvasMediaFitChange[]) => boolean;
   };
   renderReferenceAssets?: (refreshKey: number) => ReactNode;
+  renderCharacterStudio?: (
+    onCreate: (request: LibraryCreation) => boolean,
+    onClose: () => void,
+  ) => ReactNode;
   textBinding?: (nodeId: string) => NodeTextBinding | undefined;
   renderToolNode?: (
     nodeId: string,
@@ -80,6 +84,7 @@ export type CanvasDocumentIntegration = {
   renderGenerationPanel?: (
     nodeId: string,
     onSubmitted: () => void,
+    onStartReferenceSelection: () => void,
   ) => ReactNode;
   undo?: {
     canUndo: boolean;

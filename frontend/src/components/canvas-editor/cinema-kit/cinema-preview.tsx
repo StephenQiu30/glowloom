@@ -51,10 +51,12 @@ export function CinemaPreview({
   kind = "style",
   name = "复古对称美学",
   colors,
+  eager = false,
 }: {
   kind?: "camera" | "palette" | "style" | "motion";
   name?: string;
   colors?: string[];
+  eager?: boolean;
 }) {
   const asset =
     cinemaPreviewAsset(kind, name) ??
@@ -75,6 +77,7 @@ export function CinemaPreview({
     <div className="cinema-preview">
       <Image
         unoptimized
+        loading={eager ? "eager" : "lazy"}
         src={asset.image}
         alt={name}
         width={640}

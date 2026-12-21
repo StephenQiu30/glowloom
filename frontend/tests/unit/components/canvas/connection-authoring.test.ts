@@ -18,6 +18,29 @@ function graph(types: string[]) {
 }
 
 describe("connection authoring capability", () => {
+  it("connects text to an image on a mixed canvas without enabling tool endpoints", () => {
+    const initial = graph(["sticky_note", "text", "layer_editor", "image"]);
+    const [note, text, layers, image] = initial.nodes;
+    const linked = connectCanvasDocumentSources(initial, [text.id], image.id);
+    expect(linked.connections).toHaveLength(1);
+    expect(linked.connections[0].documentData).toMatchObject({
+      fromNodeId: text.id,
+      toNodeId: image.id,
+      toPortId: "prompt",
+      binding: { kind: "NODE_VALUE" },
+    });
+    expect(linked.nodes[0]).toBe(note);
+    expect(linked.nodes[2]).toBe(layers);
+    expect(linked.nodes[3].documentData?.id).toBe(image.id);
+    for (const tool of [note, layers]) {
+      expect(() =>
+        connectCanvasDocumentSources(initial, [tool.id], image.id),
+      ).toThrow("节点类型不支持连接");
+      expect(() =>
+        connectCanvasDocumentSources(initial, [text.id], tool.id),
+      ).toThrow("节点类型不支持连接");
+    }
+  });
   it.each([
     ["text", "audio"],
     ["video", "image"],

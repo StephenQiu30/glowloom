@@ -6,6 +6,7 @@ import { CanvasProviders } from "../../src/components/canvas/editor";
 import { serviceGraph } from "../../src/components/canvas/service-graph";
 import { CanvasYjsLiveSession } from "../../src/components/canvas/yjs-live-session";
 import "../../src/app/globals.css";
+import "@/components/canvas-editor/node-styles.css";
 import CanvasPage from "@/components/canvas-editor/editor/canvas-editor.tsx";
 const id = "11111111-1111-4111-8111-111111111111",
   project = "22222222-2222-4222-8222-222222222222";

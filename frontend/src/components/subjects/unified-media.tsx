@@ -1,5 +1,6 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { useProjectPreview } from "@/components/media/use-project-preview";
 import Image from "next/image";
 import {
   AudioLines,
@@ -28,16 +29,46 @@ export type SubjectPreviewMedia = Pick<
 > &
   Partial<Pick<SelectedSubjectMedia, "file_name" | "mime_type">>;
 
-function SubjectAudio({
+function voiceTime(seconds: number) {
+  if (!Number.isFinite(seconds)) return "--:--";
+  return [Math.floor(seconds / 60), Math.floor(seconds % 60)]
+    .map((part) => String(part).padStart(2, "0"))
+    .join(":");
+}
+
+export function SubjectAudio({
   url,
   label,
   onError,
+  voicePreview = false,
+  playback,
 }: {
   url: string;
   label: string;
   onError: () => void;
+  voicePreview?: boolean;
+  playback?: ReturnType<typeof useProjectPreview>["playback"];
 }) {
   const audio = useRef<HTMLAudioElement>(null);
+  const [time, setTime] = useState("00:00 / --:--");
+  const bindSource = playback?.ref;
+  const attach = useCallback(
+    (element: HTMLAudioElement | null) => {
+      audio.current = element;
+      const release = bindSource?.(element);
+      return () => {
+        audio.current = null;
+        release?.();
+      };
+    },
+    [bindSource],
+  );
+  const updateTime = (element: HTMLAudioElement) => {
+    if (voicePreview)
+      setTime(
+        voiceTime(element.currentTime) + " / " + voiceTime(element.duration),
+      );
+  };
   const [playing, setPlaying] = useState(false);
   const [starting, setStarting] = useState(false);
   const busy = useRef(false);
@@ -65,14 +96,24 @@ function SubjectAudio({
   return (
     <>
       <audio
-        ref={audio}
-        src={url}
+        ref={attach}
+        src={bindSource ? undefined : url}
+        autoPlay={voicePreview}
         preload="metadata"
+        onSeeking={playback?.onSeeking}
+        onTimeUpdate={(event) => {
+          playback?.onTimeUpdate(event);
+          updateTime(event.currentTarget);
+        }}
+        onLoadedMetadata={(event) => {
+          playback?.onLoadedMetadata(event);
+          updateTime(event.currentTarget);
+        }}
         hidden
         onPlay={() => setPlaying(true)}
         onPause={() => setPlaying(false)}
         onEnded={() => setPlaying(false)}
-        onError={onError}
+        onError={playback?.onError ?? onError}
       />
       <Button
         type="button"
@@ -84,7 +125,7 @@ function SubjectAudio({
         onClick={() => void toggle()}
       >
         {playing ? <Pause /> : <Play />}
-        <span className="truncate">{label}</span>
+        <span className="truncate">{voicePreview ? time : label}</span>
       </Button>
     </>
   );
@@ -95,11 +136,13 @@ export function UnifiedSubjectMedia({
   media,
   label,
   interactive = false,
+  voicePreview = false,
 }: {
   scopeID: string | undefined;
   media: SubjectPreviewMedia;
   label: string;
   interactive?: boolean;
+  voicePreview?: boolean;
 }) {
   const { context, current: active } = useRequestContextOwner(scopeID, scopeID);
   const available = active && context.scopeID === scopeID;
@@ -225,6 +268,7 @@ export function UnifiedSubjectMedia({
         url={current.url}
         label={label}
         onError={failed}
+        voicePreview={voicePreview}
       />
     );
   if (media.kind === "video")

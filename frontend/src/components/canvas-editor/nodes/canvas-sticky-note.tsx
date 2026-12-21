@@ -14,6 +14,7 @@ import {
   UserRound,
   ChevronDown,
 } from "lucide-react";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardFooter } from "@/components/ui/card";
 import { Toolbar } from "@/components/ui/toolbar";
@@ -42,7 +43,6 @@ import {
   type NoteActor,
   type NoteSetting,
 } from "../lib/canvas-sticky-note.ts";
-import "./canvas-sticky-note.css";
 
 const marks = [
   { id: "bold", label: "加粗", Icon: Bold },
@@ -227,7 +227,7 @@ export function CanvasStickyNote({
 }) {
   const settings = noteSettings(node, actor);
   const value = node.metadata?.content ?? "";
-  const text = node.metadata?.richText;
+  const text: RichTextDocument | undefined = node.metadata?.richText;
   const body = useRef<HTMLDivElement>(null);
   const font = settings.font.size;
   const activeReactions = settings.counts.filter(
@@ -297,6 +297,11 @@ export function CanvasStickyNote({
       }
     >
       <CardContent ref={body} className="canvas-note-content">
+        {!value && (!text || !documentText(text.content)) && (
+          <span className="canvas-note-placeholder" aria-hidden>
+            双击编辑便签
+          </span>
+        )}
         {selected && !readOnly ? (
           <RichTextInput
             aria-label="便签正文"
@@ -306,7 +311,11 @@ export function CanvasStickyNote({
             collaboration={collaboration}
             documentMode
             inlineFormattingOnly
-            autoFocus
+            onEscape={() =>
+              body.current
+                ?.closest<HTMLElement>("[data-node-id]")
+                ?.focus({ preventScroll: true })
+            }
             placeholder=""
             maxLength={stickyNoteTextLimit}
             countCharacters={countCharacters}
@@ -331,7 +340,12 @@ export function CanvasStickyNote({
       </CardContent>
       {settings.showAuthor && settings.author && (
         <CardFooter className="canvas-note-author">
-          {settings.author}
+          <Avatar className="size-5" aria-hidden>
+            <AvatarFallback className="text-[10px]">
+              {Array.from(settings.author)[0]}
+            </AvatarFallback>
+          </Avatar>
+          <span className="truncate">{settings.author}</span>
         </CardFooter>
       )}
       {activeReactions.length > 0 && (

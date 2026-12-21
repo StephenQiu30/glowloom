@@ -13,6 +13,7 @@ type SubjectPageQuery = {
   actorID?: string;
   scopeID?: string;
   query: string;
+  type?: API.listSubjectsParams["type"];
   favorite?: boolean;
   page?: number;
   pageSize?: number;
@@ -28,6 +29,7 @@ export function useSubjectPage(
     actorID,
     scopeID,
     query,
+    type,
     favorite,
     page = 1,
     pageSize = DEFAULT_PAGE_SIZE,
@@ -43,6 +45,7 @@ export function useSubjectPage(
     actorID,
     scopeID,
     query,
+    type,
     favorite,
     page,
     pageSize,
@@ -65,6 +68,7 @@ export function useSubjectPage(
         const value = await listSubjects(
           {
             q: query || undefined,
+            type,
             favorite: favorite || undefined,
             page,
             page_size: pageSize,
@@ -94,6 +98,7 @@ export function useSubjectPage(
     actorID,
     scopeID,
     query,
+    type,
     favorite,
     page,
     pageSize,

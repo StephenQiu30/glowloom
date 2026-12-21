@@ -38,29 +38,46 @@ export function canvasNodeTypeLabel(type: string, node?: CanvasNodeData) {
 export function canvasNodeName(node: Pick<CanvasNodeData, "title">) {
   return node.title.trim() || "未命名节点";
 }
+type NamedNode = Pick<CanvasNodeData, "id" | "title" | "type" | "serviceData">;
+
+function displayTitle(node: NamedNode) {
+  const title = canvasNodeName(node);
+  if (node.type !== "cinema_studio") return title;
+  const kit = node.serviceData?.config?.cinema_kit;
+  if (title === semanticNodeTitles.配色 && kit?.palette?.name)
+    return `${kit.palette.name}配色`;
+  if (title === semanticNodeTitles.风格 && kit?.style)
+    return `${kit.style}风格`;
+  if (title === semanticNodeTitles.运镜 && kit?.motion)
+    return `${kit.motion}运镜`;
+  return title;
+}
+
 /** Compute labels once for the entire document before any filtering or culling.
  * Preserve authored titles (even when one already ends in an ordinal). */
-export function canvasDisplayNames(
-  nodes: readonly Pick<CanvasNodeData, "id" | "title" | "type">[],
-) {
+export function canvasDisplayNames(nodes: readonly NamedNode[]) {
   const counts = new Map<string, number>();
   for (const node of nodes) {
-    const title = canvasNodeName(node);
+    const title = displayTitle(node);
     counts.set(title, (counts.get(title) ?? 0) + 1);
   }
   const next = new Map<string, number>();
   const defaultOrdinals = new Map<string, number>();
   const labels = new Map<string, string>();
   for (const node of nodes) {
-    const title = canvasNodeName(node);
+    const title = displayTitle(node);
     const type = canvasSearchType(node.type);
     if (
       type === "text" ||
       type === "image" ||
       type === "audio" ||
-      type === "video"
+      type === "video" ||
+      type === "subject" ||
+      type === "timeline" ||
+      type === "cinema_studio"
     ) {
-      const label = canvasNodeTypeLabel(type);
+      const label =
+        type === "cinema_studio" ? "相机" : canvasNodeTypeLabel(type);
       if (title === semanticNodeTitles[label]) {
         let ordinal = defaultOrdinals.get(label) ?? 1;
         while (counts.has(`${label} ${ordinal}`)) ordinal++;

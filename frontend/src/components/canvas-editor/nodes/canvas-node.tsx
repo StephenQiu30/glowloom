@@ -74,6 +74,8 @@ import React, {
   useSyncExternalStore,
 } from "react";
 
+import { cinemaIcons } from "../cinema-kit/cinema-icons.ts";
+import { cinemaKinds } from "../cinema-kit/cinema-kit-model.ts";
 import { canvasThemes } from "../runtime/lib/theme.ts";
 import type { CanvasResourceReference } from "../lib/canvas-resource-references.ts";
 import { getNodeDefinition, getNodeResizeRatio } from "../lib/node-registry.ts";
@@ -151,6 +153,7 @@ type CanvasNodeProps = {
   panelPadding?: ReturnType<typeof generatorInsets>;
   compactPanel?: boolean;
   onPanelOpen?: (nodeId: string) => void;
+  onTextEditExit?: (nodeId: string) => void;
   registerTextEditor?: (nodeId: string) => () => void;
   connectionTypes?: { input: boolean; output: boolean };
   showImageInfo: boolean;
@@ -278,6 +281,7 @@ export const CanvasNode = React.memo(function CanvasNode({
   panelPadding,
   compactPanel = false,
   onPanelOpen,
+  onTextEditExit,
   registerTextEditor,
   connectionTypes,
   showImageInfo,
@@ -381,9 +385,25 @@ export const CanvasNode = React.memo(function CanvasNode({
       ? true
       : Boolean(data.metadata?.interactive);
   // Media selection stays neutral; blue is reserved for connection targets.
+  const cinemaKind =
+    data.type === "cinema_studio" &&
+    cinemaKinds.find(
+      (kind) => data.serviceData?.config?.cinema_kit?.[kind] !== undefined,
+    );
+  const CinemaIcon = cinemaKind ? cinemaIcons[cinemaKind] : null;
   const transparentBg = Boolean(definition?.transparentBackground);
   const isActive = isConnectionTarget || isSelected || isFocusRelated;
-  const framed = isMedia || data.type === CanvasNodeType.Text;
+  const framed =
+    isMedia ||
+    data.type === CanvasNodeType.Text ||
+    [
+      "subject",
+      "director",
+      "cinema_studio",
+      "layer_editor",
+      "timeline",
+      stickyNoteType,
+    ].includes(data.type);
   const textareaRef = useRef<HTMLDivElement>(null);
   const titleInputRef = useRef<HTMLInputElement>(null);
   const titleWriteBase = useRef<CanvasWriteBaseline | undefined>(undefined);
@@ -557,10 +577,30 @@ export const CanvasNode = React.memo(function CanvasNode({
                 if (source) onPreviewError?.(data.id, source);
               }
             }}
-            tabIndex={-1}
+            tabIndex={referenceSelectionState === "available" ? 0 : -1}
+            onKeyDown={(event) => {
+              if (
+                referenceSelectionState !== "available" ||
+                event.target !== event.currentTarget ||
+                (event.key !== "Enter" && event.key !== " ") ||
+                event.nativeEvent.isComposing
+              )
+                return;
+              event.preventDefault();
+              event.stopPropagation();
+              if (!event.repeat) onSelectReference?.(data.id);
+            }}
             data-node-id={data.id}
             data-node-type={data.type}
             data-node-selected={isSelected}
+            data-subject-actions={
+              data.type === "subject" &&
+              isSelected &&
+              isSingleSelection &&
+              !referenceSelectionState
+                ? ""
+                : undefined
+            }
             data-node-editing={isEditingContent}
             className={cn(
               "node-element group/node absolute flex flex-col select-none",
@@ -575,6 +615,8 @@ export const CanvasNode = React.memo(function CanvasNode({
               {
                 "--sticky-toolbar-scale":
                   data.type === stickyNoteType ? 1 / scale : undefined,
+                "--canvas-subject-scale":
+                  data.type === "subject" ? 1 / scale : undefined,
                 "--canvas-node-indicator-width": `${1 / scale}px`,
                 transform: `translate(${data.position.x}px, ${data.position.y}px)`,
                 width: data.width,
@@ -628,16 +670,21 @@ export const CanvasNode = React.memo(function CanvasNode({
                         value: event.target.value,
                       });
                       titleTouched.current = true;
-                      onTitleChange(
-                        data.id,
-                        event.target.value,
-                        titleWriteBase.current,
-                      );
                     }}
                     onBlur={finishTitleEditing}
                     onKeyDown={(event) => {
+                      if (
+                        event.nativeEvent.isComposing ||
+                        event.keyCode === 229
+                      )
+                        return;
+                      if (event.key !== "Enter" && event.key !== "Escape")
+                        return;
+                      event.preventDefault();
+                      event.stopPropagation();
                       if (event.key === "Enter") finishTitleEditing();
                       if (event.key === "Escape") {
+                        titleTouched.current = false;
                         setTitleDraft({
                           source: data.title,
                           value: data.title || "",
@@ -666,7 +713,11 @@ export const CanvasNode = React.memo(function CanvasNode({
                       if (!readOnly) beginTitleEditing();
                     }}
                   >
-                    {definition?.icon ?? <FileText />}
+                    {CinemaIcon ? (
+                      <CinemaIcon />
+                    ) : (
+                      (definition?.icon ?? <FileText />)
+                    )}
                     <span className="truncate">
                       {displayName || data.title || "未命名节点"}
                     </span>
@@ -781,9 +832,12 @@ export const CanvasNode = React.memo(function CanvasNode({
               }}
             >
               <div
+                inert={Boolean(referenceSelectionState)}
                 className={cn(
                   "relative flex h-full w-full items-center justify-center rounded-[inherit]",
-                  isBatchRoot ? "overflow-visible" : "overflow-hidden",
+                  isBatchRoot || data.type === "subject"
+                    ? "overflow-visible"
+                    : "overflow-hidden",
                 )}
                 style={
                   {
@@ -793,7 +847,7 @@ export const CanvasNode = React.memo(function CanvasNode({
                         ? "transparent"
                         : data.type === CanvasNodeType.Text
                           ? canvasTextBackground(data.metadata?.textBackground)
-                          : isMedia
+                          : framed
                             ? "var(--canvas-media-surface, var(--card))"
                             : theme.node.fill,
                     pointerEvents: contentInteractive ? undefined : "none",
@@ -834,7 +888,16 @@ export const CanvasNode = React.memo(function CanvasNode({
                     pluginContext={pluginContext}
                     mentionReferences={mentionReferences}
                     onContentChange={onContentChange}
-                    onStopEditing={() => setIsEditingContent(false)}
+                    onStopEditing={() => {
+                      setIsEditingContent(false);
+                      if (
+                        isSingleSelection &&
+                        isSelected &&
+                        !isMobile &&
+                        !compactPanel
+                      )
+                        onTextEditExit?.(data.id);
+                    }}
                     onRetry={onRetry}
                     onToggleBatch={() => onToggleBatch?.(data.id)}
                     onSetBatchPrimary={(itemId) =>
@@ -1036,6 +1099,12 @@ export const CanvasNode = React.memo(function CanvasNode({
             hideWhenDetached={!followNode}
             updatePositionStrategy="always"
             onEscapeKeyDown={(event) => {
+              // Radix listens on the document before the title input. Let the
+              // input discard its draft before any panel can restore focus.
+              if (event.target === titleInputRef.current) {
+                event.preventDefault();
+                return;
+              }
               if (isImeComposing(event)) event.preventDefault();
               event.stopPropagation();
             }}
@@ -1241,10 +1310,10 @@ function TextContent({
   onToggleBatch,
   onSetBatchPrimary,
 }: NodeContentRendererProps) {
-  const fontSize = node.metadata?.fontSize || 14;
+  const fontSize = node.metadata?.fontSize || 13;
   const textStyle = {
     fontSize: `${fontSize}px`,
-    lineHeight: `${Math.round(fontSize * (22 / 14))}px`,
+    lineHeight: `${Math.max(22, Math.round(fontSize * (22 / 14)))}px`,
     color: theme.node.text,
     boxSizing: "border-box",
   } as React.CSSProperties;
@@ -1326,7 +1395,7 @@ function TextContent({
             aria-label="空文本节点"
             className="items-start justify-start border-0 px-6 py-5 text-start md:px-6 md:py-5"
           >
-            <EmptyDescription>
+            <EmptyDescription className="canvas-empty-text">
               {readOnly ? "暂无文本" : "双击编辑文本"}
             </EmptyDescription>
           </Empty>

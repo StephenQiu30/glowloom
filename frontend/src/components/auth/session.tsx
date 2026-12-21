@@ -21,6 +21,8 @@ import {
   setCSRFToken,
   subscribeSessionInvalidation,
   getSessionGeneration,
+  getScopeGeneration,
+  isRequestCancellation,
   notifySessionInvalidation,
   setSessionRecovery,
   sessionCancellation,
@@ -126,6 +128,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     const controller = new AbortController();
     const version = ++updateVersion.current;
     const background = hasConfirmedSession();
+    const identity = getSessionGeneration();
+    const scope = getScopeGeneration();
     const readSession = () =>
       getSession({ signal: controller.signal, sessionRecovery: "never" });
     let cancelRetry: (() => void) | undefined;
@@ -141,6 +145,18 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         if (
           !background ||
           controller.signal.aborted ||
+          updateVersion.current !== version
+        )
+          throw reason;
+        // Restoring the canvas space cancels an in-flight foreground GET.
+        // Recheck once under the new scope, never across a change of account.
+        if (
+          isRequestCancellation(reason) &&
+          getSessionGeneration() === identity &&
+          getScopeGeneration() !== scope
+        )
+          return readSession();
+        if (
           !(reason instanceof RequestError) ||
           !(
             reason.status >= 500 ||

@@ -333,7 +333,23 @@ html:has(.canvas-controls-layout, .canvas-refresh-shell) {
     height: 100%;
   }
   .canvas-node-body[data-node-frame] {
-    border-radius: var(--radius-md);
+    border-radius: 8px;
+  }
+  .canvas-node-body[data-node-frame] > :first-child {
+    box-shadow: inset 0 0 0 1px
+      color-mix(
+        in srgb,
+        var(--canvas-node-ink, var(--foreground)) 4%,
+        transparent
+      );
+  }
+  .canvas-empty-text[data-slot="empty-description"] {
+    font: 400 13px/22px var(--canvas-node-font);
+    color: color-mix(
+      in srgb,
+      var(--canvas-node-ink, var(--foreground)) 60%,
+      transparent
+    );
   }
   .canvas-node-heading[data-obscured]:not(:focus-within) {
     opacity: 0;
@@ -538,6 +554,7 @@ html:has(.canvas-controls-layout, .canvas-refresh-shell) {
     max-height: calc(100dvh - 7.5rem);
   }
   .canvas-node-composer[data-slot="popover-content"][data-follow-node] {
+    translate: var(--canvas-panel-shift, 0px) 0;
     width: var(--spacing-canvas-composer);
     max-width: calc(100cqw - 2rem);
     max-height: calc(100dvh - 7.5rem);
@@ -683,6 +700,13 @@ html:has(.canvas-controls-layout, .canvas-refresh-shell) {
   border-radius: 12px;
   max-height: var(--radix-dropdown-menu-content-available-height);
   overflow-y: auto;
+  box-shadow: 0 8px 56px rgb(0 0 0 / 24%);
+}
+
+.canvas-toolbox-menu [role="group"] {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
 }
 
 .dark .canvas-toolbox-menu {
@@ -701,6 +725,10 @@ html:has(.canvas-controls-layout, .canvas-refresh-shell) {
   padding-inline: 12px;
   border-radius: 8px;
   font-size: 13px;
+  font-weight: 400;
+  line-height: 22px;
+  gap: 8px;
+  cursor: pointer;
 }
 
 .canvas-zoom-field {
@@ -1894,10 +1922,7 @@ html:has(.canvas-controls-layout, .canvas-refresh-shell) {
     pointer-events: none;
   }
   @media (hover: hover) and (pointer: fine) {
-    .node-element[data-node-type="image"]
-      .canvas-node-resize:not(:hover, :focus-visible, :active)
-      .canvas-node-resize-mark,
-    .node-element[data-node-type="video"]
+    .canvas-node-body[data-node-frame]
       .canvas-node-resize:not(:hover, :focus-visible, :active)
       .canvas-node-resize-mark {
       opacity: 0;
@@ -1917,9 +1942,7 @@ html:has(.canvas-controls-layout, .canvas-refresh-shell) {
     position: absolute;
     z-index: 1;
     inset: calc(-4 * var(--canvas-node-indicator-width));
-    border-radius: calc(
-      var(--radius-md) + 4 * var(--canvas-node-indicator-width)
-    );
+    border-radius: calc(8px + 4 * var(--canvas-node-indicator-width));
     opacity: 0;
     pointer-events: none;
     content: "";
@@ -2010,7 +2033,8 @@ html:has(.canvas-controls-layout, .canvas-refresh-shell) {
     align-items: center;
     gap: 2px;
     width: max-content;
-    padding: var(--toolbar-group-padding);
+    padding: 4px;
+    min-height: 40px;
     border: none;
     border-radius: 12px;
     transform: translateX(-50%);
@@ -2021,6 +2045,7 @@ html:has(.canvas-controls-layout, .canvas-refresh-shell) {
       sans-serif;
   }
   .canvas-text-actions button {
+    min-height: 32px;
     color: inherit;
     flex-shrink: 0;
   }
@@ -2032,7 +2057,7 @@ html:has(.canvas-controls-layout, .canvas-refresh-shell) {
     );
   }
   .canvas-text-actions .canvas-text-background-trigger {
-    width: 76px;
+    width: 79px;
     gap: 6px;
     font-size: 13px;
     font-weight: 400;
@@ -2284,6 +2309,9 @@ html:has(.canvas-controls-layout, .canvas-refresh-shell) {
   )
   .canvas-generator-loading {
   --canvas-editor-height: 266px;
+}
+.canvas-formal-generator[data-capability="audio"] .canvas-generator-loading {
+  --canvas-editor-height: 204px;
 }
 /* The cinema controls and prompt each paint their own surface. */
 .canvas-node-composer[data-slot="popover-content"]:has(

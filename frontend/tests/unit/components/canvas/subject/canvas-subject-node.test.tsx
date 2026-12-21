@@ -420,7 +420,7 @@ it("关闭未保存的草稿后显式恢复音频，删除并保存会结束已�
   ).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "保存到画布" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  openSettings();
+  await act(async () => openSettings());
   expect(
     screen.queryByRole("button", { name: "恢复读取原音频转移" }),
   ).toBeNull();
@@ -582,7 +582,7 @@ it("主体导入在搜索消抖期间退休，关闭旧弹窗且不发查询", a
     await jest.advanceTimersByTimeAsync(250);
   });
   expect(api.list).not.toHaveBeenCalled();
-  expect(screen.queryByRole("dialog", { name: "主体导入" })).toBeNull();
+  expect(screen.queryByRole("dialog", { name: "主体" })).toBeNull();
 });
 
 async function selectSubjectForImport() {
@@ -629,7 +629,7 @@ it("已提交主体导入时，空间退休只取消本地保存等待", async (
   const pending = Promise.withResolvers<API.DocumentDTO>();
   const h = await selectSubjectForImport();
   h.client.waitForSaved.mockReturnValueOnce(pending.promise);
-  fireEvent.click(screen.getByRole("button", { name: "导入" }));
+  fireEvent.click(screen.getByRole("button", { name: "确认" }));
   await waitFor(() => expect(h.client.waitForSaved).toHaveBeenCalledTimes(1));
   expect(h.client.change).toHaveBeenCalledTimes(1);
   expect(subjectConfig(h.current()).version_id).toBe(h.subject.version_id);
@@ -639,7 +639,7 @@ it("已提交主体导入时，空间退休只取消本地保存等待", async (
     expect(signal?.aborted).toBe(true);
     pending.reject(new Error("fixture late save error"));
   });
-  expect(screen.queryByRole("dialog", { name: "主体导入" })).toBeNull();
+  expect(screen.queryByRole("dialog", { name: "主体" })).toBeNull();
   expect(screen.queryByText("fixture late save error")).toBeNull();
   expect(h.client.change).toHaveBeenCalledTimes(1);
   expect(subjectConfig(h.current()).version_id).toBe(h.subject.version_id);
@@ -664,7 +664,7 @@ it("保存恢复验原节点版本，旧图保持弹窗并且不重复写入", a
         },
       ],
     });
-  const submit = screen.getByRole("button", { name: "导入" });
+  const submit = screen.getByRole("button", { name: "确认" });
   act(() => {
     fireEvent.click(submit);
     fireEvent.click(submit);
@@ -678,7 +678,7 @@ it("保存恢复验原节点版本，旧图保持弹窗并且不重复写入", a
   await screen.findByText("保存回执尚未确认所选主体版本");
   fireEvent.click(screen.getByRole("button", { name: "检查保存状态" }));
   await waitFor(() =>
-    expect(screen.queryByRole("dialog", { name: "主体导入" })).toBeNull(),
+    expect(screen.queryByRole("dialog", { name: "主体" })).toBeNull(),
   );
   expect(h.client.waitForSaved).toHaveBeenCalledTimes(3);
   expect(h.client.change).toHaveBeenCalledTimes(1);
@@ -736,10 +736,89 @@ it("并行改名时保留输入且不覆盖新内容", async () => {
   expect((field as HTMLTextAreaElement).value).toBe("我的说明");
   expect(h.current().title).toBe("协作者的新名称");
 });
+async function chooseCanvasFromCard() {
+  const trigger = screen.getByRole("button", { name: "添加素材" });
+  fireEvent.keyDown(trigger, { key: "Enter" });
+  const choice = await screen.findByRole("menuitem", { name: "从画布选择" });
+  await act(async () => {
+    fireEvent.click(choice);
+  });
+  return trigger;
+}
+
+it("空卡片显示编号，名称默认全选，未更改时不把显示名写回文档", () => {
+  const h = setup();
+  const name = screen.getByRole("button", { name: "编辑主体名称" });
+  expect(name.textContent).toBe("主体 1");
+  expect(screen.getByRole("button", { name: "生成新角色" })).toBeTruthy();
+  expect(screen.queryByText("从资产库选择")).toBeNull();
+  fireEvent.click(name);
+  const input = screen.getByRole("textbox", {
+    name: "主体名称",
+  }) as HTMLInputElement;
+  expect(input.value).toBe("主体 1");
+  expect([input.selectionStart, input.selectionEnd]).toEqual([0, 4]);
+  expect(screen.getByText("4 / 20")).toBeTruthy();
+  fireEvent.keyDown(input, { key: "Enter" });
+  expect(h.current().title).toBe("创作主体");
+  expect(h.client.change).not.toHaveBeenCalled();
+});
+
+it.each([
+  ["导入主体", "关闭"],
+  ["编辑主体", "取消"],
+])("退出%s后焦点回到卡片上的原按钮", async (entry, close) => {
+  api.list.mockReturnValue(new Promise(() => {}));
+  const h = setup();
+  const trigger = screen.getByRole("button", { name: entry });
+  trigger.focus();
+  fireEvent.click(trigger);
+  const dismiss = screen.getByRole("button", { name: close });
+  dismiss.focus();
+  fireEvent.click(dismiss);
+  await waitFor(() => expect(document.activeElement === trigger).toBe(true));
+  expect(h.client.change).not.toHaveBeenCalled();
+});
+
+it("设置和卡片共用可见主体名与字符上限，拒绝超长输入，改说明不固化临时编号", async () => {
+  const h = setup();
+  fireEvent.click(screen.getByRole("button", { name: "编辑主体" }));
+  const title = screen.getByRole("textbox", { name: "主体名称" });
+  expect(title).toHaveProperty("value", "主体 1");
+  fireEvent.change(title, { target: { value: "角".repeat(21) } });
+  fireEvent.click(screen.getByRole("button", { name: "保存到画布" }));
+  expect(title.getAttribute("aria-invalid")).toBe("true");
+  expect(h.client.change).not.toHaveBeenCalled();
+  fireEvent.change(title, { target: { value: "主体 1" } });
+  fireEvent.change(screen.getByRole("textbox", { name: "主体说明" }), {
+    target: { value: "蓝色围巾" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "保存到画布" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(h.current().title).toBe("创作主体");
+  expect(subjectConfig(h.current()).local?.description).toBe("蓝色围巾");
+  expect(h.client.change).toHaveBeenCalledTimes(1);
+});
+
+it("描述允许换行且只在非输入法 Enter 时提交", async () => {
+  const h = setup();
+  fireEvent.click(screen.getByRole("button", { name: "编辑主体描述" }));
+  const field = screen.getByRole("textbox", { name: "主体描述" });
+  fireEvent.change(field, { target: { value: "第一行\n第二行" } });
+  expect(fireEvent.keyDown(field, { key: "Enter", shiftKey: true })).toBe(true);
+  fireEvent.keyDown(field, { key: "Enter", isComposing: true, keyCode: 229 });
+  expect(h.client.change).not.toHaveBeenCalled();
+  fireEvent.keyDown(field, { key: "Enter" });
+  await waitFor(() =>
+    expect(screen.queryByRole("textbox", { name: "主体描述" })).toBeNull(),
+  );
+  expect(subjectConfig(h.current()).local?.description).toBe("第一行\n第二行");
+  expect(h.client.change).toHaveBeenCalledTimes(1);
+});
+
 it("画布选择取消不写入并恢复卡片入口", async () => {
   const h = setup();
-  const trigger = screen.getByRole("button", { name: "从画布选择" });
-  fireEvent.click(trigger);
+  const trigger = await chooseCanvasFromCard();
   await waitFor(() => expect(h.select).toHaveBeenCalled());
   await waitFor(() => expect(document.activeElement).toBe(trigger));
   expect(h.client.change).not.toHaveBeenCalled();
@@ -748,7 +827,7 @@ it("画布选择取消不写入并恢复卡片入口", async () => {
 
 it("卡片直选不可用时打开设置并显示原因", async () => {
   const h = setup(null);
-  fireEvent.click(screen.getByRole("button", { name: "从画布选择" }));
+  await chooseCanvasFromCard();
   expect((await screen.findByRole("alert")).textContent).toBe(
     "画布选择暂不可用",
   );
@@ -761,7 +840,7 @@ it("空间退休同步取消主体设置的画布选择", async () => {
     Promise.withResolvers<Awaited<ReturnType<CanvasMediaSelection>>>();
   const select = jest.fn<CanvasMediaSelection>(() => pending.promise);
   const h = setup(select);
-  fireEvent.click(screen.getByRole("button", { name: "从画布选择" }));
+  await chooseCanvasFromCard();
   await waitFor(() => expect(select).toHaveBeenCalledTimes(1));
   const signal = select.mock.calls[0][2];
   await act(async () => {
@@ -906,7 +985,9 @@ it("保存等待中按 Escape 保留原输入，等待结束后可关闭检查",
   expect(h.client.change).toHaveBeenCalledTimes(1);
 });
 
-it("音色名称为空时仍可移除辅助媒体，校验留在保存入口", async () => {
+function setupFilledSubject() {
+  jest.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+
   const h = setup();
   const primary = {
     asset_id: "22222222-2222-4222-8222-222222222222",
@@ -955,6 +1036,87 @@ it("音色名称为空时仍可移除辅助媒体，校验留在保存入口", a
   );
   h.client.change.mockClear();
 
+  return { h, primary, auxiliary, voice };
+}
+it("从音色菜单进入智能配音时定位到发起按钮，不自动请求或提交生成", async () => {
+  const h = setupVoice();
+  const trigger = screen.getByRole("button", { name: "添加音色" });
+  fireEvent.keyDown(trigger, { key: "Enter" });
+  fireEvent.click(await screen.findByRole("menuitem", { name: "智能配音" }));
+  const button = await screen.findByRole("button", { name: "智能配音" });
+  await waitFor(() => expect(document.activeElement).toBe(button));
+  expect(api.voiceOptions).not.toHaveBeenCalled();
+  expect(api.createVoice).not.toHaveBeenCalled();
+  expect(h.client.change).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "取消" }));
+  await waitFor(() => expect(document.activeElement).toBe(trigger));
+});
+it("试听中可直接选择画布音色，取消保留原音色并回到试听入口", async () => {
+  const { h, voice } = setupFilledSubject();
+  const trigger = screen.getByRole("button", { name: "试听主体音色" });
+  fireEvent.click(trigger);
+  const more = await screen.findByRole("button", { name: "替换音色" });
+  fireEvent.keyDown(more, { key: "Enter" });
+  expect(await screen.findByRole("menuitem", { name: "删除" })).toBeTruthy();
+  await act(async () => {
+    fireEvent.click(screen.getByRole("menuitem", { name: "从画布选择" }));
+  });
+  await waitFor(() =>
+    expect(h.select).toHaveBeenCalledWith(
+      h.node.id,
+      ["audio"],
+      expect.any(AbortSignal),
+    ),
+  );
+  await waitFor(() => expect(document.activeElement).toBe(trigger));
+  expect(h.client.change).not.toHaveBeenCalled();
+  expect(subjectConfig(h.current()).local?.voice).toEqual(voice);
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+it("卡片直接移除单张辅助图或音色不影响主媒体，等待回执后可再次添加", async () => {
+  const { h, primary, voice } = setupFilledSubject();
+  fireEvent.click(screen.getByRole("button", { name: "移除第 1 张辅助图片" }));
+  const remove = screen.getByRole("button", { name: "移除主体音色" });
+  await waitFor(() => expect(remove).toHaveProperty("disabled", false));
+  expect(document.activeElement).toBe(
+    screen.getByRole("button", { name: "添加辅助图片" }),
+  );
+  act(() => remove.focus());
+  expect(subjectConfig(h.current()).local).toEqual({
+    description: "",
+    primary,
+    references: [],
+    voice,
+  });
+  fireEvent.click(remove);
+  const add = await screen.findByRole("button", { name: "添加音色" });
+  await waitFor(() => expect(add).toHaveProperty("disabled", false));
+  expect(document.activeElement).toBe(add);
+  expect(subjectConfig(h.current()).local).toEqual({
+    description: "",
+    primary,
+    references: [],
+  });
+  expect(h.client.change).toHaveBeenCalledTimes(2);
+  expect(h.client.waitForSavedSnapshot).toHaveBeenCalledTimes(2);
+});
+it("移除音色回执迟到时，不抢走其他操作的焦点", async () => {
+  const { h } = setupFilledSubject();
+  const pending = Promise.withResolvers<API.DocumentDTO>();
+  h.client.waitForSaved.mockReturnValueOnce(pending.promise);
+  const remove = screen.getByRole("button", { name: "移除主体音色" });
+  act(() => remove.focus());
+  fireEvent.click(remove);
+  const name = screen.getByRole("button", { name: "编辑主体名称" });
+  act(() => name.focus());
+  await act(async () => {
+    pending.resolve(h.receipt());
+  });
+  expect(document.activeElement).toBe(name);
+  expect(h.client.change).toHaveBeenCalledTimes(1);
+});
+it("音色名称为空时仍可移除辅助媒体，校验留在保存入口", async () => {
+  const { h, auxiliary, voice } = setupFilledSubject();
   fireEvent.click(screen.getByRole("button", { name: "编辑主体" }));
   const name = screen.getByRole("textbox", { name: "音色名称" });
   const removeLabel = `移除辅助媒体 ${auxiliary.asset_id}`;
@@ -1029,7 +1191,7 @@ it("空间退休中止正在读取的画布素材预览并丢弃迟到回执", a
   const h = setupCanvasImageSelection();
   const pending = Promise.withResolvers<{ asset: API.AssetSummary }>();
   api.preview.mockReturnValueOnce(pending.promise);
-  fireEvent.click(screen.getByRole("button", { name: "从画布选择" }));
+  await chooseCanvasFromCard();
   await waitFor(() => expect(api.preview).toHaveBeenCalledTimes(1));
   const signal = api.preview.mock.calls[0][1].signal;
   await act(async () => {
@@ -1045,7 +1207,7 @@ it("画布选择拒绝同类型的其他素材回执", async () => {
   api.preview.mockResolvedValue({
     asset: { ...h.asset, id: "33333333-3333-4333-8333-333333333333" },
   });
-  fireEvent.click(screen.getByRole("button", { name: "从画布选择" }));
+  await chooseCanvasFromCard();
   expect((await screen.findByRole("alert")).textContent).toBe(
     "所选节点素材已变化，请重新选择",
   );
@@ -1055,7 +1217,7 @@ it("画布选择拒绝同类型的其他素材回执", async () => {
 it("卡片直选失败后，设置内重新选择只修改草稿或恢复来源焦点", async () => {
   const h = setupCanvasImageSelection();
   api.preview.mockRejectedValueOnce(new Error("模拟素材读取失败"));
-  fireEvent.click(screen.getByRole("button", { name: "从画布选择" }));
+  await chooseCanvasFromCard();
   expect((await screen.findByRole("alert")).textContent).toBe(
     "模拟素材读取失败",
   );
@@ -1078,7 +1240,7 @@ it("卡片直选失败后，设置内重新选择只修改草稿或恢复来源�
 it("画布主媒体选中后填充原节点并只提交一次", async () => {
   const h = setupCanvasImageSelection();
   api.preview.mockResolvedValue({ asset: h.asset });
-  fireEvent.click(screen.getByRole("button", { name: "从画布选择" }));
+  await chooseCanvasFromCard();
   await waitFor(() => expect(h.client.change).toHaveBeenCalledTimes(1));
   expect(h.current().id).toBe(h.node.id);
   expect(subjectConfig(h.current()).local?.primary?.asset_id).toBe(h.asset.id);

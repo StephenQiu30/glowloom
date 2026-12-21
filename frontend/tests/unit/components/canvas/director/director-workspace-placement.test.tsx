@@ -3,6 +3,7 @@ import {
   cleanup,
   fireEvent,
   screen,
+  waitFor,
   within,
   type RenderOptions,
 } from "@testing-library/react";
@@ -321,6 +322,30 @@ it("keeps the enter-director button isolated and expands only on click", async (
   expect(onExpand).not.toHaveBeenCalled();
   fireEvent.click(button);
   expect(onExpand).toHaveBeenCalledTimes(1);
+});
+
+it("returns keyboard focus to the canvas director card after closing the workspace", async () => {
+  mount({ compact: true });
+  const enter = screen.getByRole("button", { name: "进入导演台" });
+  enter.focus();
+  fireEvent.click(enter);
+  const workspace = within(screen.getByRole("dialog", { name: "导演台" }));
+  fireEvent.click(workspace.getByRole("button", { name: "返回画布" }));
+  await waitFor(() => expect(document.activeElement === enter).toBe(true));
+});
+
+it("returns focus to the project picker button after cancel without starting placement", async () => {
+  captured.realPicker = true;
+  projectAsset();
+  const { client } = mount({ compact: true });
+  fireEvent.click(screen.getByRole("button", { name: "进入导演台" }));
+  const choose = screen.getByRole("button", { name: "从项目选择角色" });
+  choose.focus();
+  fireEvent.click(choose);
+  const picker = within(screen.getByRole("dialog", { name: "参考素材" }));
+  fireEvent.click(picker.getByRole("button", { name: "取消" }));
+  await waitFor(() => expect(document.activeElement === choose).toBe(true));
+  expect(client.changeDirector).not.toHaveBeenCalled();
 });
 
 it("keeps a disabled director control from leaking gestures to the card", async () => {
@@ -777,10 +802,11 @@ it.each(["epoch", "client"] as const)(
     const choose = () =>
       fireEvent.click(screen.getByRole("button", { name: "从项目选择角色" }));
     const confirm = async () => {
+      const picker = within(screen.getByRole("dialog", { name: "参考素材" }));
       fireEvent.click(
-        await screen.findByRole("button", { name: "选择素材 项目验证素材" }),
+        await picker.findByRole("button", { name: "选择素材 项目验证素材" }),
       );
-      fireEvent.click(screen.getByRole("button", { name: "选择并放置" }));
+      fireEvent.click(picker.getByRole("button", { name: "选择并放置" }));
     };
 
     const pending = pendingPreview();
@@ -801,7 +827,9 @@ it.each(["epoch", "client"] as const)(
     await act(async () => pending.resolve(projectAssetPreview(asset)));
     expect(captured.viewport!.placement).toBeUndefined();
     await act(async () => current.resolve(projectAssetPreview(asset)));
-    act(() => captured.viewport!.onPlace!([0, 0, 0]));
+    await act(async () => {
+      captured.viewport!.onPlace!([0, 0, 0]);
+    });
     expect(client.changeDirector).toHaveBeenCalledTimes(1);
     expect(client.changeDirector.mock.calls[0][3]).toBe(
       retirement === "epoch" ? "new-epoch" : "opening-epoch",

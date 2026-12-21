@@ -1,6 +1,9 @@
 "use client";
 import Image from "next/image";
-import { UnifiedSubjectMedia } from "@/components/subjects/unified-media";
+import {
+  SubjectAudio,
+  UnifiedSubjectMedia,
+} from "@/components/subjects/unified-media";
 import { Button } from "@/components/ui/button";
 import { useRequestContextOwner } from "@/hooks/use-request-context-owner";
 import { useProjectPreview } from "@/components/media/use-project-preview";
@@ -16,6 +19,7 @@ export function SubjectNodeMedia({
   scopeID,
   label,
   interactive = false,
+  voicePreview = false,
 }: {
   media: CanvasSubjectMedia;
   config: CanvasSubjectConfig;
@@ -23,6 +27,7 @@ export function SubjectNodeMedia({
   scopeID: string;
   label: string;
   interactive?: boolean;
+  voicePreview?: boolean;
 }) {
   if (media.binding_id && config.subject_id && config.version_id)
     return (
@@ -38,6 +43,7 @@ export function SubjectNodeMedia({
         }}
         label={label}
         interactive={interactive}
+        voicePreview={voicePreview}
       />
     );
   return (
@@ -54,6 +60,7 @@ export function SubjectNodeMedia({
       scopeID={scopeID}
       label={label}
       interactive={interactive}
+      voicePreview={voicePreview}
     />
   );
 }
@@ -63,12 +70,14 @@ function ProjectSubjectMedia({
   scopeID,
   label,
   interactive,
+  voicePreview,
 }: {
   media: CanvasSubjectMedia;
   projectID: string;
   scopeID: string;
   label: string;
   interactive: boolean;
+  voicePreview: boolean;
 }) {
   const { context, current } = useRequestContextOwner(scopeID, scopeID);
   const available = current && context.scopeID === scopeID;
@@ -102,6 +111,17 @@ function ProjectSubjectMedia({
     );
   }
   if (!url) return <p role="status">正在读取素材…</p>;
+  if (kind === "audio" && voicePreview)
+    return (
+      <SubjectAudio
+        key={url}
+        url={url}
+        label={label}
+        voicePreview
+        playback={playback}
+        onError={fail}
+      />
+    );
   if (kind === "audio")
     return (
       <audio

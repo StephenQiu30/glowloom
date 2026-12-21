@@ -11,6 +11,8 @@ import {
   nodeHeadingStyle,
   generatorCenter,
   generatorInsets,
+  generatorFitsBelow,
+  generatorFollowOffset,
   generatorPlacement,
   nodeToolbarTop,
   conversationPanelLimit,
@@ -173,7 +175,7 @@ it.each([
   ["image", 266],
   ["video", 266],
   ["text", 206],
-  ["audio", 206],
+  ["audio", 204],
 ] as const)(
   "leaves screen space for the %s generator without moving an existing node",
   (kind, panelHeight) => {
@@ -359,7 +361,7 @@ it.each(["image", "video", "audio"])(
     expect(next.k).toBe(view.k);
     expect(next.x + 1060 * next.k).toBe(700);
     expect(next.y + 340 * next.k).toBe(
-      450 - ((type === "audio" ? 206 : 266) + 20) / 2,
+      450 - ((type === "audio" ? 204 : 266) + 20) / 2,
     );
     expect(generatorViewport(next, stage, node, true, true, "center")).toBe(
       next,
@@ -387,4 +389,72 @@ it("桌面端平移、拖动和双击聚焦期间生成器始终跟随节点下�
     expect(
       generatorPlacement({ width: 1440, height: 900 }, y, 320, "image"),
     ).toEqual({ side: "bottom", compact: false, follow: true });
+});
+
+it("区分完整放得下的生成区和需要在编辑时取景的边缘节点", () => {
+  const stage = { width: 1461, height: 772 };
+  const padding = generatorInsets(stage.width, true);
+  const node = { centerX: 730.5, bottom: 546, kind: "image" };
+  expect(generatorFitsBelow(stage, padding, node)).toBe(false);
+  expect(generatorFitsBelow(stage, padding, { ...node, bottom: 430 })).toBe(
+    true,
+  );
+  expect(
+    generatorFitsBelow(stage, padding, { ...node, bottom: 430, centerX: 350 }),
+  ).toBe(false);
+  expect(
+    generatorFitsBelow(stage, padding, { ...node, bottom: 430, centerX: 1140 }),
+  ).toBe(false);
+  expect(
+    generatorFitsBelow(stage, padding, { ...node, bottom: 490, kind: "text" }),
+  ).toBe(true);
+});
+
+it.each(["image", "video"])(
+  "桌面 %s 搜索与双击同时取景，单击跟随，开始编辑才校正被裁的面板",
+  (type) => {
+    const stage = { width: 1461, height: 772 };
+    const padding = generatorInsets(stage.width, true);
+    const node = {
+      type,
+      width: type === "image" ? 320 : 568.89,
+      height: 320,
+      position: { x: 300, y: 233 },
+    };
+    const view = { x: 0, y: 0, k: 1 };
+    const nav = generatorViewport(view, stage, node, true, true, "center");
+    expect(nav.k).toBe(1);
+    expect(nav.y + 233).toBe(83);
+    expect(nav.y + 553 + 20 + 266).toBe(689);
+    const pressed = { kind: type, bottom: 553, centerX: 300 + node.width / 2 };
+    expect(generatorFollowOffset(stage, padding, pressed)).toBe(0);
+    expect(generatorFitsBelow(stage, padding, pressed)).toBe(false);
+    const editing = generatorViewport(view, stage, node, true, true, "edit");
+    expect(320 * editing.k).toBeCloseTo(294);
+    expect(editing.y + 233 * editing.k).toBeCloseTo(112);
+    expect(editing.y + 553 * editing.k + 20 + 266).toBeCloseTo(
+      stage.height - 80,
+    );
+    expect(editing.x + pressed.centerX * editing.k).toBeCloseTo(
+      pressed.centerX,
+    );
+    expect(generatorViewport(editing, stage, node, true, true, "edit")).toBe(
+      editing,
+    );
+    expect(generatorCenter({ x: 730.5, y: 386 }, type, 320, 772, 1).y).toBe(
+      243,
+    );
+  },
+);
+it("单击时生成区只在水平方向避开侧栏，提示词完全不可见时交给浮层避让", () => {
+  const stage = { width: 1461, height: 772 },
+    padding = generatorInsets(stage.width, true);
+  const node = { kind: "video", bottom: 546, centerX: 1176 };
+  expect(generatorFollowOffset(stage, padding, node)).toBe(-71);
+  expect(generatorFollowOffset(stage, padding, { ...node, centerX: 180 })).toBe(
+    232,
+  );
+  expect(
+    generatorFollowOffset(stage, padding, { ...node, bottom: 742 }),
+  ).toBeUndefined();
 });

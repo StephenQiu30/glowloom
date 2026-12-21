@@ -159,12 +159,32 @@ it("preserves the in-progress title during remote updates and shows the saved ti
   expect(input.value).toBe("本地输入");
   view.rerender(<CanvasNode {...p} data={{ ...node, title: "同步标题" }} />);
   expect(input.value).toBe("本地输入");
-  expect(
-    mockedFunction(p.onTitleChange).mock.calls.map((call) => call.slice(0, 2)),
-  ).toEqual([[node.id, "本地输入"]]);
+  expect(p.onTitleChange).not.toHaveBeenCalled();
   fireEvent.keyDown(input, { key: "Escape" });
+  expect(p.onTitleChange).not.toHaveBeenCalled();
   expect(screen.getByRole("button", { name: "同步标题" })).toBeTruthy();
 });
+
+it.each(["Enter", "blur"])(
+  "commits a title once on %s with the original write baseline",
+  (action) => {
+    const p = props();
+    const base = { epoch: "edit", commitSeq: "1" };
+    const view = render(<CanvasNode {...p} getWriteBase={() => base} />);
+    fireEvent.doubleClick(screen.getByRole("button", { name: "可读文本" }));
+    const input = screen.getByRole("textbox", { name: "节点名称" });
+    fireEvent.change(input, { target: { value: " 标题草稿 " } });
+    fireEvent.keyDown(input, { key: "Enter", isComposing: true, keyCode: 229 });
+    expect(p.onTitleChange).not.toHaveBeenCalled();
+    view.rerender(
+      <CanvasNode {...p} getWriteBase={() => ({ ...base, commitSeq: "2" })} />,
+    );
+    if (action === "Enter") fireEvent.keyDown(input, { key: "Enter" });
+    else fireEvent.blur(input);
+    expect(p.onTitleChange).toHaveBeenCalledTimes(1);
+    expect(p.onTitleChange).toHaveBeenCalledWith(node.id, "标题草稿", base);
+  },
+);
 
 it("counts known candidate resource states but never treats a fixed source or URL as ready", () => {
   const selection = { selected: false, readOnly: false };
@@ -233,6 +253,38 @@ it("counts known candidate resource states but never treats a fixed source or UR
     ).description,
   ).toContain("已固定主体版本；媒体状态未核验");
 });
+it("keeps reference selection keyboard-accessible and isolates the card editor", () => {
+  const p = props();
+  const select = mockFn();
+  const view = render(
+    <CanvasNode
+      {...p}
+      referenceSelectionState="available"
+      onSelectReference={select}
+    />,
+  );
+  const group = screen.getByRole("group", { name: "文本节点：可读文本" });
+  expect(group.tabIndex).toBe(0);
+  expect(group.querySelector("[inert]")).not.toBeNull();
+  fireEvent.keyDown(group, { key: "Enter" });
+  fireEvent.keyDown(group, { key: " " });
+  fireEvent.keyDown(group, { key: " ", repeat: true });
+  expect(select).toHaveBeenCalledTimes(2);
+  expect(select).toHaveBeenCalledWith(node.id);
+  view.rerender(
+    <CanvasNode
+      {...p}
+      referenceSelectionState="disabled"
+      onSelectReference={select}
+    />,
+  );
+  expect(group.tabIndex).toBe(-1);
+  fireEvent.keyDown(group, { key: "Enter" });
+  expect(select).toHaveBeenCalledTimes(2);
+  view.rerender(<CanvasNode {...p} />);
+  expect(group.querySelector("[inert]")).toBeNull();
+});
+
 it("describes reference selection availability and only meaningful editing hints", () => {
   expect(
     canvasNodeAccessibility(node, {

@@ -49,13 +49,10 @@ import {
 import { cinemaKinds, cinemaLabels } from "../cinema-kit/cinema-kit-model.ts";
 import {
   Sparkles,
-  Camera,
-  Palette,
+  Drama,
   Shapes,
   Workflow,
   ChevronRight,
-  SwatchBook,
-  MoveRight,
   FolderClosed,
   Eraser,
   Keyboard,
@@ -68,12 +65,7 @@ import {
   Upload,
 } from "lucide-react";
 
-const cinemaIcons = {
-  camera: Camera,
-  palette: Palette,
-  style: SwatchBook,
-  motion: MoveRight,
-};
+import { cinemaIcons } from "../cinema-kit/cinema-icons.ts";
 
 function CanvasCreationTool({
   label,
@@ -119,6 +111,8 @@ type CanvasToolbarProps = {
   backgroundMode: CanvasBackgroundMode;
   showImageInfo: boolean;
   onCreateNode: (type: string) => void;
+  onOpenCharacterStudio?: () => void;
+  studioTrigger?: Ref<HTMLButtonElement>;
   layoutScope?: "selection" | "canvas";
   onLayout?: (mode: CanvasLayoutMode) => void;
   onUndo: () => void;
@@ -137,12 +131,14 @@ type CanvasToolbarProps = {
 };
 
 function CreationMenu({
+  triggerRef,
   label,
   icon,
   children,
   disabled,
   side,
 }: {
+  triggerRef?: Ref<HTMLButtonElement>;
   label: string;
   icon: ReactNode;
   children: ReactNode;
@@ -154,6 +150,7 @@ function CreationMenu({
     <DropdownMenu open={open} onOpenChange={setOpen}>
       <DropdownMenuTrigger asChild>
         <CanvasCreationTool
+          ref={triggerRef}
           label={label}
           aria-label={label}
           disabled={disabled}
@@ -172,7 +169,7 @@ function CreationMenu({
       <DropdownMenuContent
         side={side}
         align="center"
-        sideOffset={8}
+        sideOffset={side === "right" ? 12 : 8}
         collisionPadding={12}
         className="canvas-toolbox-menu"
         aria-label={label}
@@ -192,6 +189,8 @@ const CanvasCreationDock = memo(function CanvasCreationDock({
   compactDock,
   canEdit,
   onCreateNode,
+  onOpenCharacterStudio,
+  studioTrigger,
   layoutScope,
   onLayout,
   onBrowseAssets,
@@ -201,6 +200,8 @@ const CanvasCreationDock = memo(function CanvasCreationDock({
   CanvasToolbarProps,
   | "canEdit"
   | "onCreateNode"
+  | "onOpenCharacterStudio"
+  | "studioTrigger"
   | "onBrowseAssets"
   | "onUpload"
   | "onLayout"
@@ -240,12 +241,26 @@ const CanvasCreationDock = memo(function CanvasCreationDock({
           return (
             <CreationMenu
               key={type}
+              triggerRef={section === "subject" ? studioTrigger : undefined}
               side={side}
               label={section === "director" ? "3D" : title}
               icon={icon}
               disabled={!canEdit}
             >
-              <DropdownMenuGroup>{item(definition)}</DropdownMenuGroup>
+              <DropdownMenuGroup>
+                {item(definition)}
+                {section === "subject" && onOpenCharacterStudio && (
+                  <DropdownMenuItem
+                    onSelect={() => {
+                      setCreateOpen(false);
+                      onOpenCharacterStudio();
+                    }}
+                  >
+                    <Drama />
+                    角色造型室
+                  </DropdownMenuItem>
+                )}
+              </DropdownMenuGroup>
             </CreationMenu>
           );
         }
@@ -358,6 +373,8 @@ export function CanvasToolbar({
   backgroundMode,
   showImageInfo,
   onCreateNode,
+  onOpenCharacterStudio,
+  studioTrigger,
   onLayout,
   layoutScope,
   onUndo,
@@ -387,6 +404,8 @@ export function CanvasToolbar({
       compactDock={compactDock}
       canEdit={canEdit}
       onCreateNode={onCreateNode}
+      onOpenCharacterStudio={onOpenCharacterStudio}
+      studioTrigger={compactDock ? undefined : studioTrigger}
       layoutScope={layoutScope}
       onLayout={onLayout}
       onBrowseAssets={onBrowseAssets}
@@ -626,6 +645,7 @@ export function CanvasToolbar({
     <Popover open={createOpen} onOpenChange={setCreateOpen}>
       <PopoverTrigger asChild>
         <CanvasToolbarButton
+          ref={studioTrigger}
           aria-label="添加节点"
           className="size-(--ui-control-size-touch)"
           disabled={!canEdit}

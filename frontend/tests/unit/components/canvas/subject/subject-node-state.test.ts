@@ -7,6 +7,7 @@ import {
   projectSubjectMedia,
   requireSubjectLocal,
   subjectConfig,
+  setSubjectConfig,
 } from "@/components/canvas-editor/subject/subject-node-state.ts";
 import type { CanvasEditorState } from "@/components/canvas-editor/lib/canvas-document-adapter.ts";
 import type { UnifiedSubject } from "@/components/subjects/unified-contracts";
@@ -55,7 +56,7 @@ it("fills the original node and adds distinct pinned nodes in one graph mutation
     version_id: subjects[1].version_id,
   });
   expect(next.nodes[1].position.x).toBeGreaterThan(
-    target.position.x + target.width,
+    target.position.x + next.nodes[0].width,
   );
   expect(subjectConfig(original.nodes[0])).toEqual({ version: 1 });
   expect(next.connections).toBe(original.connections);
@@ -171,4 +172,30 @@ it("clones local drafts so cancelling edits leaves the saved node untouched", ()
   const draft = materializeSubject({ version: 1, local });
   draft.description = "未保存";
   expect(local.description).toBe("原文");
+});
+
+it("采用主媒体时从原点展开辅助栏，移除后收起，手动调整的节点保持原尺寸", () => {
+  const node = graph().nodes[0];
+  const pin = {
+    version: 1 as const,
+    subject_id: subjects[0].id,
+    version_id: subjects[0].version_id,
+  };
+  const filled = setSubjectConfig(node, pin);
+  expect(filled).toMatchObject({
+    width: 459,
+    height: 420,
+    position: node.position,
+  });
+  expect(setSubjectConfig(filled, { version: 1 })).toMatchObject({
+    width: 352,
+    height: 352,
+  });
+  expect(setSubjectConfig({ ...node, width: 360 }, pin)).toMatchObject({
+    width: 360,
+    height: 352,
+  });
+  expect(
+    setSubjectConfig({ ...filled, height: 461 }, { version: 1 }),
+  ).toMatchObject({ width: 459, height: 461 });
 });

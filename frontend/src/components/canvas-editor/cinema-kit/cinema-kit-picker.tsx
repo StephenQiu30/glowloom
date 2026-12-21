@@ -45,7 +45,6 @@ import {
   paletteFromImage,
 } from "./cinema-palette.ts";
 import { CinemaPreview } from "./cinema-preview.tsx";
-import "./cinema-kit.css";
 export function CinemaKitPicker({
   kind,
   initial,

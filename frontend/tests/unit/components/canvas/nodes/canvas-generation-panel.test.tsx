@@ -209,8 +209,27 @@ it("视频工具箱收起后，提及菜单仍能打开运镜选择并只保存�
   );
 });
 
+it("空提示词不提供复制", () => {
+  setup("image");
+  expect(
+    screen.getByRole("button", { name: "复制提示词" }).hasAttribute("disabled"),
+  ).toBe(true);
+});
+
 it("文本节点复制当前提示词时保留换行且不写入节点", () => {
-  const { changeInput } = setup("text");
+  const { changeInput } = setup("text", (graph) => {
+    graph.nodes[0].serviceData!.config!.draft = {
+      composer: {
+        schemaVersion: 1,
+        document: {
+          type: "doc",
+          content: [
+            { type: "paragraph", content: [{ type: "text", text: "第一行" }] },
+          ],
+        },
+      },
+    };
+  });
   const owner = captured.props!.canvas!;
   const writeText = mockFn(async () => {});
   const clipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");

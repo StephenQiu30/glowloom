@@ -22,8 +22,12 @@ import { installDevelopmentTransport } from "@/lib/development-transport";
 import { setCSRFToken, setCreationScope } from "@/lib/request";
 import type { CanvasYjsLiveSession } from "@/components/canvas/yjs-live-session";
 import CanvasPage from "@/components/canvas-editor/editor/canvas-editor.tsx";
+import { CanvasSubjectNode } from "@/components/canvas-editor/subject/canvas-subject-node";
+import { setSubjectConfig } from "@/components/canvas-editor/subject/subject-node-state";
+import { createCanvasNode } from "@/components/canvas-editor/lib/canvas-node-factory";
 import { CanvasGenerationPanel } from "@/components/canvas-editor/nodes/canvas-generation-panel.tsx";
 import "../../src/app/globals.css";
+import "@/components/canvas-editor/node-styles.css";
 
 const id = (n: number) =>
   `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -184,6 +188,31 @@ const initial = serviceGraph(
   canvasID,
   projectID,
 );
+const inspectSubject = fixtureParams.has("subject");
+if (inspectSubject) {
+  const image = (index: number) => ({
+    kind: "image" as const,
+    asset_id: id(index),
+    asset_revision: 1,
+  });
+  const node = createCanvasNode("subject", {
+    x: innerWidth / 2,
+    y: innerHeight / 2,
+  });
+  initial.nodes = [
+    setSubjectConfig(
+      { ...node, title: "灯塔看守人" },
+      {
+        version: 1,
+        local: {
+          description: "蓝色灯塔，白色栏杆",
+          primary: image(50),
+          references: [image(51), image(52)],
+        },
+      },
+    ),
+  ];
+}
 const empty = emptyPromptDraft();
 empty.document.content[0].content = [
   { type: "text", text: "展开前后保留这段创作内容。" },
@@ -218,6 +247,24 @@ function Fixture() {
     changeInput: () => true,
     bindInputComposer: () => () => {},
     waitForSaved: async (check?: () => void) => check?.(),
+    waitForSavedSnapshot: async (
+      check: () => void,
+      signal: AbortSignal,
+      matches: (receipt: API.DocumentDTO) => boolean,
+    ) => {
+      check();
+      signal.throwIfAborted();
+      const receipt = {
+        nodes: snapshot.current.document.nodes.map((node) => ({
+          id: node.id,
+          node_type: node.type,
+          title: node.title,
+          config: node.serviceData?.config,
+        })),
+      };
+      if (!matches(receipt)) throw new Error("隔离回执与主体不匹配");
+      return receipt;
+    },
     prepareInput: async () => {
       throw new Error("隔离布局验收不创建生成任务");
     },
@@ -252,7 +299,17 @@ function Fixture() {
                       documentIntegration={{
                         projectId: projectID,
                         initialState: graph,
-                        viewStateKey: `responsive-${innerWidth}`,
+                        viewStateKey: `responsive-${inspectSubject ? "subject-" : ""}${innerWidth}`,
+                        renderToolNode: (nodeID, type) =>
+                          type === "subject" ? (
+                            <CanvasSubjectNode
+                              client={client}
+                              nodeID={nodeID}
+                              actorID={actorID}
+                              scopeID={scopeID}
+                              projectID={projectID}
+                            />
+                          ) : null,
                         mediaEnabled: false,
                         renderReferenceAssets: (refreshKey) => (
                           <ReferenceLibrary embedded refreshKey={refreshKey} />
@@ -260,10 +317,17 @@ function Fixture() {
                         canNavigate: !syncing,
                         frozen: false,
                         onChange: setGraph,
-                        renderGenerationPanel: () => (
+                        renderGenerationPanel: (
+                          nodeID,
+                          _onSubmitted,
+                          onStartReferenceSelection,
+                        ) => (
                           <CanvasGenerationPanel
                             client={client}
                             nodeID={nodeID}
+                            onStartReferenceSelection={
+                              onStartReferenceSelection
+                            }
                             canvasID={canvasID}
                             projectID={projectID}
                           />

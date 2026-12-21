@@ -798,6 +798,43 @@ it("画布创作技能可从添加参考菜单打开，与斜线使用同一入�
   expect(api.quote).not.toHaveBeenCalled();
 });
 
+it.each(["image", "video", "text"] as const)(
+  "画布 %s 加号展示三种来源，选择画布只切换输入模式",
+  async (capability) => {
+    const { props, canvas, rerender } = await compactWorkspace(
+      false,
+      [],
+      false,
+      capability,
+    );
+    const onStartReferenceSelection = mockFn();
+    rerender(
+      <RichGeneration
+        {...props}
+        canvas={{ ...canvas, onStartReferenceSelection }}
+      />,
+    );
+    const editor = screen.getByRole("textbox", { name: "创作提示词" });
+    const add = screen.getByRole("button", { name: "添加参考" });
+    fireEvent.keyDown(add, { key: "Enter" });
+    const choices = await screen.findAllByRole("menuitem");
+    expect(choices.map((item) => item.textContent)).toEqual([
+      capability === "image" ? "上传图片" : "上传参考内容",
+      "从资产库添加",
+      "从画布选择",
+    ]);
+    fireEvent.click(choices[2]);
+    expect(onStartReferenceSelection).toHaveBeenCalledTimes(1);
+    expect(editor.textContent).toBe("保留同一富文本会话");
+    expect(canvas.onChange).not.toHaveBeenCalled();
+    expect(api.quote).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "更多参考操作" }));
+    expect(
+      await screen.findByRole("option", { name: "复制正文与引用" }),
+    ).toBeTruthy();
+  },
+);
+
 it("紧凑加号与提及入口仍调用已有引用控制器", async () => {
   await compactWorkspace();
   fireEvent.click(screen.getByRole("button", { name: "添加参考" }));

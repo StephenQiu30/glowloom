@@ -47,6 +47,7 @@ export type CanvasComposerOwner = {
   // Opening the editor must not materialize an empty generation input.
   waitForNode?: () => Promise<void>;
   flush: (draft: PromptDraft) => Promise<API.InputSource>;
+  onStartReferenceSelection?: () => void;
   referenceSources?: CanvasReferenceSource[];
   subjectSources?: CanvasSubjectReferenceSource[];
   onDisconnect?: (edgeID: string) => boolean;

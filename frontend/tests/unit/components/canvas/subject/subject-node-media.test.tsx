@@ -40,6 +40,7 @@ function player(
   label: string,
   kind: "image" | "audio" | "video" = "audio",
   revision = 1,
+  voicePreview = false,
 ) {
   return (
     <SubjectNodeMedia
@@ -49,6 +50,7 @@ function player(
       projectID={projectID}
       scopeID="current"
       interactive
+      voicePreview={voicePreview}
     />
   );
 }
@@ -175,3 +177,27 @@ it.each(["audio", "video"] as const)(
     ]);
   },
 );
+
+it("shows the current time and duration in the voice popover, then releases its media lease", async () => {
+  const url = "https://fixture.test/voice-sample";
+  api.preview.mockResolvedValue(preview("audio", url));
+  const pause = jest
+    .spyOn(HTMLMediaElement.prototype, "pause")
+    .mockImplementation(() => {});
+  const popover = render(player("配音", "audio", 1, true));
+  const play = await screen.findByRole("button", { name: "播放 配音" });
+  const audio = popover.container.querySelector("audio")!;
+  expect(audio.src).toBe(url);
+  Object.defineProperty(audio, "duration", { value: 64.8 });
+  Object.defineProperty(audio, "readyState", { value: 2 });
+  fireEvent.loadedMetadata(audio);
+  fireEvent.play(audio);
+  audio.currentTime = 5.4;
+  fireEvent.timeUpdate(audio);
+  expect(play.textContent).toContain("00:05 / 01:04");
+  expect(screen.getByRole("button", { name: "暂停 配音" })).toBeTruthy();
+  expect(api.preview).toHaveBeenCalledTimes(1);
+  popover.unmount();
+  expect(audio.getAttribute("src")).toBeNull();
+  expect(pause).toHaveBeenCalled();
+});

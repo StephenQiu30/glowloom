@@ -75,7 +75,7 @@ export function canvasNodeAccessibility(
       state.reference === "target"
         ? "当前引用选择目标。"
         : state.reference === "available"
-          ? "可选择为引用。"
+          ? "可选择为引用。按 Enter 或空格添加。"
           : "不可选择为引用。",
     );
   return {
