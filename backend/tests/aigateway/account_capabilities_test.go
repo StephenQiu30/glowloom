@@ -1,8 +1,9 @@
 package aigateway_test
 
 import (
-	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/application"
 	"testing"
+
+	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/application"
 )
 
 func TestDirectTextCapabilities(t *testing.T) {
