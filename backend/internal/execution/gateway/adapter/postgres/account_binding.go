@@ -135,7 +135,7 @@ func (p accountPreset) initialModel(route domain.Route, price domain.Price) (dom
 	default:
 		// Use the same conservative release limits as the individual onboarding form.
 		m.MaxInput, m.MaxOutput = 32768, 4096
-		m.Stream, m.Tools = p.textCapabilities(route.Protocol)
+		m.Stream, m.Tools = application.DirectTextCapabilities(p.Adapter, p.BaseURL, p.Upstream, route.Protocol)
 		if price.TextTariff != nil && price.TextTariff.MaxInput > 0 {
 			m.MaxInput = min(m.MaxInput, price.TextTariff.MaxInput)
 		}
@@ -163,19 +163,4 @@ func samePublishedCapabilities(live, candidate domain.Model) bool {
 		live.OutputPolicy == candidate.OutputPolicy && live.MaxInput <= candidate.MaxInput && live.MaxOutput <= candidate.MaxOutput &&
 		(!live.Tools || candidate.Tools) && (!live.Stream || candidate.Stream) &&
 		reflect.DeepEqual(live.Modes, candidate.Modes) && reflect.DeepEqual(live.Parameters, candidate.Parameters) && reflect.DeepEqual(live.VideoMetering, candidate.VideoMetering)
-}
-
-// Keep capability defaults scoped to reviewed direct protocols. Luna chat
-// requires a reasoning override and cannot inherit Responses tool support.
-func (p accountPreset) textCapabilities(protocol string) (stream, tools bool) {
-	if p.Capability != "text.generate" {
-		return false, false
-	}
-	switch {
-	case p.Adapter == "deepseek" && p.BaseURL == "https://api.deepseek.com" && protocol == "chat" && (p.Upstream == "deepseek-flash" || p.Upstream == "deepseek-v4-pro"):
-		return true, true
-	case p.Adapter == "openai" && p.BaseURL == "https://api.openai.com/v1" && protocol == "responses" && p.Upstream == "gpt-6-luna":
-		return true, true
-	}
-	return false, false
 }

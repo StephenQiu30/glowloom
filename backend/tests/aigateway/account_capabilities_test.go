@@ -1,6 +1,9 @@
-package postgres
+package aigateway_test
 
-import "testing"
+import (
+	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/application"
+	"testing"
+)
 
 func TestDirectTextCapabilities(t *testing.T) {
 	for _, tc := range []struct {
@@ -14,9 +17,7 @@ func TestDirectTextCapabilities(t *testing.T) {
 		{"deepseek", "https://example.org", "deepseek-flash", "chat", false},
 		{"deepseek", "https://api.deepseek.com", "unverified", "chat", false},
 	} {
-		var p accountPreset
-		p.Adapter, p.BaseURL, p.Upstream, p.Capability = tc.adapter, tc.base, tc.upstream, "text.generate"
-		stream, tools := p.textCapabilities(tc.protocol)
+		stream, tools := application.DirectTextCapabilities(tc.adapter, tc.base, tc.upstream, tc.protocol)
 		if stream != tc.supported || tools != tc.supported {
 			t.Errorf("%+v got %v %v", tc, stream, tools)
 		}
