@@ -1764,6 +1764,67 @@ it("只带画布引用发送时标明需要澄清，输入同名文字后保留�
   }
 });
 
+it("首页仅在新建画布时提供当前项目的画布编排技能，并绑定新画布和技能版本", async () => {
+  const pin = {
+    skill_id: rid,
+    version: "1.1.0",
+    resource_hash: "e".repeat(64),
+    builtin_name: "canvas-scene-builder",
+  };
+  const scene = {
+    ...pin,
+    name: "画布可视化编排",
+    enabled: true,
+    scope: "current-project",
+    entries: ["canvas", "chat"],
+    delivery_kind: "canvas-scene",
+  };
+  const common = { name: "通用", enabled: true, scope: "submitted-text" };
+  calls.skills.mockResolvedValue([
+    common,
+    scene,
+    { ...scene, skill_id: "other", delivery_kind: "text" },
+    { ...scene, skill_id: "chat", entries: ["chat"] },
+    { ...scene, skill_id: "no-entry", entries: [] },
+    { ...scene, skill_id: "off", enabled: false },
+    { ...scene, skill_id: "selected", scope: "canvas-selection" },
+  ]);
+  const open = (createCanvas: boolean) =>
+    renderHook(() =>
+      useConversation({
+        ownerKey: "actor/space",
+        projectID: pid,
+        enabled: true,
+        independent: true,
+        createCanvas,
+        initialDraft: draft(),
+      }),
+    );
+  const chat = open(false);
+  await waitFor(() => expect(chat.result.current.skills).toEqual([common]));
+  chat.unmount();
+  const { result } = open(true);
+  await waitFor(() => expect(result.current.skills).toEqual([common, scene]));
+  act(() => result.current.changeSettings({ modelKey: null, skills: [pin] }));
+  act(() => result.current.runLimit.change("0.20"));
+  expect(calls.create).not.toHaveBeenCalled();
+  await waitFor(() => expect(result.current.canSend).toBe(true));
+  await act(() => result.current.send());
+  expect(calls.create).toHaveBeenCalledTimes(1);
+  expect(calls.create.mock.calls[0]![1]).toMatchObject({
+    create_private_canvas: true,
+  });
+  expect(calls.start).toHaveBeenCalledTimes(1);
+  expect(calls.start.mock.calls[0]![1]).toMatchObject({
+    canvas_id: reviewCanvas,
+    budget_micros: 200000,
+    manifest: {
+      planning_mode: "auto",
+      builtin_skills: [{ name: pin.builtin_name, digest: pin.resource_hash }],
+    },
+  });
+});
+
 it("新建画布沿用画布的自动规划和技能目录，绑定受理画布与本轮预算", async () => {
   const skill = {
     skill_id: rid,

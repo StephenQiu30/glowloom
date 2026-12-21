@@ -478,11 +478,19 @@ export function useConversation({
           : skill.delivery_kind !== "shot-field")
       );
     }
-    if (
-      skill.scope === "canvas-selection" ||
-      (independent && skill.scope === "current-project")
-    )
-      return false;
+    if (skill.scope === "canvas-selection") return false;
+    if (independent && skill.scope === "current-project") {
+      // The first send creates and binds a private canvas before the run starts.
+      // Other project methods still need an existing project context.
+      if (
+        !createCanvas ||
+        skill.delivery_kind !== "canvas-scene" ||
+        !skill.entries?.includes("canvas") ||
+        !skill.enabled ||
+        !isVersionedSkill(skill)
+      )
+        return false;
+    }
     return (
       !generationKind ||
       (skill.enabled && skill.generation_kind === generationKind)
