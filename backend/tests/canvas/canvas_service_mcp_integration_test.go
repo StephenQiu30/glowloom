@@ -400,19 +400,43 @@ func runCanvasMCP(t *testing.T, localModel bool) {
 			"GLOWLOOM_TEST_INDEPENDENT_CANVAS_RUN="+admission.RootRunID.String(),
 			"GLOWLOOM_TEST_INDEPENDENT_CANVAS_TOKEN="+businessToken,
 		)
+		// The editor must read control frames while Pi runs. Multiple ordered
+		// commits can arrive in one delta when the subscriber catches up.
+		require.NoError(t, lateSocket.CloseNow())
+		var packets []performancePacket
+		var readErr error
+		readDone := make(chan struct{})
+		go func() {
+			defer close(readDone)
+			for n := 0; n < 2; {
+				packet, _, _, err := readPerformancePacket(runCtx, socket, "yjs_delta")
+				if err != nil || packet.Delta == nil || len(packet.Delta.Updates) == 0 {
+					readErr = err
+					return
+				}
+				packets = append(packets, packet)
+				n += len(packet.Delta.Updates)
+			}
+		}()
 		output, err := command.CombinedOutput()
+		if err != nil {
+			stop()
+		}
+		<-readDone
 		require.NoError(t, err, "%s", output)
 		t.Logf("Pi runtime: %s", output)
-		piUpdate, _, _, err := readPerformancePacket(runCtx, socket, "yjs_delta")
-		require.NoError(t, err)
-		require.NotNil(t, piUpdate.Delta)
-		require.Contains(t, string(piUpdate.Delta.Updates[0].Document), "Pi 环路节点")
-		// The second turn updates the existing card. The live subscriber and
-		// the persisted document must both see the new body.
-		edit, _, _, err := readPerformancePacket(runCtx, socket, "yjs_delta")
-		require.NoError(t, err)
-		require.NotNil(t, edit.Delta)
-		require.Contains(t, string(edit.Delta.Updates[0].Document), "在原卡续写第二镜")
+		require.NoError(t, readErr)
+		expected := []string{"Pi 环路节点", "在原卡续写第二镜"}
+		seen := 0
+		for _, packet := range packets {
+			for _, change := range packet.Delta.Updates {
+				require.Less(t, seen, len(expected))
+				require.Equal(t, lateJoin.State.CommitSeq+canvasapp.Revision(seen+1), change.CommitSeq)
+				require.Contains(t, string(change.Document), expected[seen])
+				seen++
+			}
+		}
+		require.Equal(t, len(expected), seen, "both Pi edits must reach the live editor")
 		appended, err := canvasapp.NewService(canvasStore(db)).Get(ctx, actor, canvasID)
 		require.NoError(t, err)
 		require.Len(t, appended.Nodes, 2)

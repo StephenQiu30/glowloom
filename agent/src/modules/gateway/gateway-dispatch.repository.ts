@@ -16,9 +16,39 @@ import type {
   GatewayAttemptRecord,
   GatewayCandidateChannel,
   GatewayDispatchIdentity,
+  GatewayDispatchSettlementInput,
   GatewayDispatchRecord,
   GatewayNormalizedUsage,
 } from './gateway.types.js';
+
+interface MediaIdentity {
+  dispatchId: string;
+  attemptId: string;
+  identity: GatewayDispatchIdentity;
+  releaseId: string;
+  modelKey: string;
+}
+
+function videoAttempt(input: MediaIdentity): Prisma.GatewayAttemptWhereInput {
+  const {dispatchId, identity} = input;
+  return {
+    id: input.attemptId,
+    dispatchId,
+    dispatch: {
+      id: dispatchId,
+      freezeId: dispatchId,
+      requestId: dispatchId,
+      modelReleaseId: input.releaseId,
+      actorId: identity.actorId,
+      scopeId: identity.scopeId,
+      orgId: identity.orgId,
+      projectId: identity.projectId ?? null,
+      modelKey: input.modelKey,
+      protocol: 'ark_video',
+      settlementStatus: 'pending',
+    },
+  };
+}
 
 /**
  * Prisma 7 repository owning `agent.gateway_dispatches` & `agent.gateway_attempts`.
@@ -31,6 +61,7 @@ export class GatewayDispatchRepository {
   constructor(private readonly db: PrismaClient) {}
 
   async claimOrGetDispatch(input: {
+    dispatchId?: string;
     identity: GatewayDispatchIdentity;
     requestId: string;
     idempotencyKey: string;
@@ -38,7 +69,7 @@ export class GatewayDispatchRepository {
     modelKey: string;
     protocol: string;
   }): Promise<{record: GatewayDispatchRecord; deduplicated: boolean}> {
-    const id = randomUUID();
+    const id = input.dispatchId ?? randomUUID();
     const inserted = await this.db.gatewayDispatch.createMany({
       data: [
         {
@@ -127,13 +158,14 @@ export class GatewayDispatchRepository {
   }
 
   async createPreparedAttempt(input: {
+    attemptId?: string;
     dispatchId: string;
     attemptNo: number;
     candidate: GatewayCandidateChannel;
   }): Promise<GatewayAttemptRecord> {
     const attempt = await this.db.gatewayAttempt.create({
       data: {
-        id: randomUUID(),
+        id: input.attemptId ?? randomUUID(),
         dispatchId: input.dispatchId,
         attemptNo: input.attemptNo,
         channelId: input.candidate.channelId,
@@ -155,6 +187,54 @@ export class GatewayDispatchRepository {
     return updated.count > 0;
   }
 
+  // A status read can never create an attempt or obtain a new send permission.
+  async bindProviderTask(
+    dispatchId: string,
+    attemptId: string,
+    taskId: string,
+  ) {
+    await this.db.gatewayAttempt.update({
+      where: {
+        id: attemptId,
+        dispatchId,
+        status: 'dispatched',
+        providerRequestId: null,
+        finishedAt: null,
+      },
+      data: {providerRequestId: taskId},
+    });
+  }
+
+  async acceptedVideoTask(input: MediaIdentity) {
+    const row = await this.db.gatewayAttempt.findFirst({
+      where: {
+        ...videoAttempt(input),
+        providerRequestId: {not: null},
+        status: {in: ['dispatched', 'succeeded', 'failed']},
+      },
+      select: {providerRequestId: true},
+    });
+    return row?.providerRequestId ?? undefined;
+  }
+
+  async originalMediaAttempt(
+    input: MediaIdentity & {candidate: GatewayCandidateChannel; taskId: string},
+  ) {
+    const {candidate} = input;
+    return this.db.gatewayAttempt.findFirstOrThrow({
+      where: {
+        ...videoAttempt(input),
+        providerRequestId: input.taskId,
+        channelId: candidate.channelId,
+        providerId: candidate.providerId,
+        credentialVersion: candidate.credentialVersion,
+        purchaseRevision: BigInt(candidate.purchaseRevision),
+        upstreamModelId: candidate.upstreamModelId,
+      },
+      select: {status: true, rawUsage: true},
+    });
+  }
+
   async finalizeAttempt(input: {
     dispatchId: string;
     attemptId: string;
@@ -167,11 +247,16 @@ export class GatewayDispatchRepository {
     normalizedUsage?: GatewayNormalizedUsage;
     errorCode?: string;
     terminalDispatch: boolean;
+    pendingReport?: GatewayDispatchSettlementInput['status'];
   }): Promise<void> {
     const now = new Date();
     await this.db.$transaction([
       this.db.gatewayAttempt.update({
-        where: {id: input.attemptId},
+        where: {
+          id: input.attemptId,
+          dispatchId: input.dispatchId,
+          finishedAt: null,
+        },
         data: {
           status: input.attemptStatus,
           providerRequestId: input.providerRequestId ?? null,
@@ -189,9 +274,10 @@ export class GatewayDispatchRepository {
         },
       }),
       this.db.gatewayDispatch.update({
-        where: {id: input.dispatchId},
+        where: {id: input.dispatchId, completedAt: null},
         data: {
           status: input.dispatchStatus,
+          pendingReport: input.pendingReport ?? null,
           settlementStatus: input.settlementStatus,
           ...(input.terminalDispatch
             ? {finalAttemptId: input.attemptId, completedAt: now}
@@ -206,6 +292,7 @@ export class GatewayDispatchRepository {
   async failUnrouted(
     dispatchId: string,
     settlementStatus: GatewaySettlementStatus,
+    report = false,
   ) {
     const now = new Date();
     await this.db.gatewayDispatch.update({
@@ -214,6 +301,7 @@ export class GatewayDispatchRepository {
         status: 'failed',
         settlementStatus,
         errorCode: 'no_healthy_channel',
+        pendingReport: report ? 'failed_pre_send' : null,
         completedAt: now,
         updatedAt: now,
       },
@@ -223,6 +311,7 @@ export class GatewayDispatchRepository {
   // Only Go can confirm a committed debit or pre-send release.
   // Never overwrite a reconciliation case, or update timestamps on replay.
   async acknowledgeSettlement(input: {
+    providerFailed?: boolean;
     releasedBeforeSend?: boolean;
     dispatchId: string;
     attemptId: string;
@@ -250,7 +339,7 @@ export class GatewayDispatchRepository {
             },
             {
               errorCode: {
-                in: ['provider_connect_failed', 'provider_auth_failed'],
+                in: ['provider_connect_failed', 'media_not_sent'],
               },
               finalAttemptId: {not: null},
               attempts: {every: {status: 'failed', providerRequestId: null}},
@@ -260,12 +349,13 @@ export class GatewayDispatchRepository {
       : {
           ...identity,
           id: input.dispatchId,
-          status: 'succeeded',
+          status: input.providerFailed ? 'failed' : 'succeeded',
+          ...(input.providerFailed ? {protocol: 'ark_video'} : {}),
           finalAttemptId: input.attemptId,
           attempts: {
             some: {
               id: input.attemptId,
-              status: 'succeeded',
+              status: input.providerFailed ? 'failed' : 'succeeded',
               providerRequestId: input.providerRequestId,
             },
           },
@@ -293,14 +383,40 @@ export class GatewayDispatchRepository {
     );
   }
 
+  // Rows with a report are also the durable queue. The timestamp acts as
+  // a short lease, so concurrent workers need no long-running transaction.
+  async pendingReports(before: Date, limit: number) {
+    const rows = await this.db.gatewayDispatch.findMany({
+      where: {pendingReport: {not: null}, updatedAt: {lt: before}},
+      orderBy: [{updatedAt: 'asc'}, {id: 'asc'}],
+      take: limit,
+      include: {attempts: {orderBy: {attemptNo: 'desc'}, take: 1}},
+    });
+    const claimed: typeof rows = [];
+    for (const row of rows) {
+      const lease = await this.db.gatewayDispatch.updateMany({
+        where: {
+          id: row.id,
+          pendingReport: row.pendingReport,
+          updatedAt: {lt: before},
+        },
+        data: {updatedAt: new Date()},
+      });
+      if (lease.count === 1) claimed.push(row);
+    }
+    return claimed;
+  }
+
   async updateSettlementStatus(
     dispatchId: string,
     settlementStatus: GatewaySettlementStatus,
+    acknowledged = true,
   ): Promise<void> {
-    await this.db.gatewayDispatch.update({
-      where: {id: dispatchId},
+    await this.db.gatewayDispatch.updateMany({
+      where: {id: dispatchId, pendingReport: {not: null}},
       data: {
         settlementStatus,
+        ...(acknowledged ? {pendingReport: null} : {}),
         updatedAt: new Date(),
       },
     });

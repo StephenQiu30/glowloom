@@ -121,8 +121,6 @@ func BuiltinPresets() []model.ProviderPreset {
 			SupportsManualModels: true,
 			CuratedModels: []model.CatalogModel{
 				{ID: "doubao-seed-1-6-250615", LogicalCode: "volcengine/doubao-seed-1.6", DisplayName: "豆包 Seed 1.6", Capability: model.CapabilityChat, Protocol: model.ProtocolOpenAIChat, ContextWindow: 256000, MaxOutputTokens: 32768, InputModalities: []string{"text", "image"}, SupportsTools: true, SupportsStreaming: true, Source: "curated"},
-				{ID: "doubao-seedream-5-5-261028", LogicalCode: "volcengine/seedream-5.5", DisplayName: "Seedream 5.5", Capability: model.CapabilityImage, Protocol: model.ProtocolArkImage, Source: "curated"},
-				{ID: "doubao-seedance-2-0-260128", LogicalCode: "volcengine/seedance-2.0", DisplayName: "Seedance 2.0", Capability: model.CapabilityVideo, Protocol: model.ProtocolArkVideo, Source: "curated"},
 				{ID: "doubao-embedding-vision-250615", LogicalCode: "volcengine/doubao-embedding-vision", DisplayName: "豆包多模态向量", Capability: model.CapabilityEmbedding, Protocol: model.ProtocolArkEmbedding, Source: "curated"},
 			},
 		},
@@ -348,6 +346,16 @@ func CanonicalLogicalCode(presetID, upstreamID string) string {
 	}
 	if strings.Contains(id, "/") {
 		return id
+	}
+	// Preserve the two historical logical codes when an existing channel
+	// refreshes its models. Listing and retirement belong to the catalog.
+	if presetID == "volcengine_ark" {
+		switch id {
+		case "doubao-seedream-5-5-261028":
+			return "volcengine/seedream-5.5"
+		case "doubao-seedance-2-0-260128":
+			return "volcengine/seedance-2.0"
+		}
 	}
 	if preset, ok := FindPreset(presetID); ok {
 		for _, curated := range preset.CuratedModels {

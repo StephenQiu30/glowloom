@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
+	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 )
@@ -79,7 +80,7 @@ func ResolveGrant(ctx context.Context, db *gorm.DB, token string) (Integration, 
 
 func (s *Store) checkGrant(tx *gorm.DB, call domain.Call) (time.Time, error) {
 	if s.grant == uuid.Nil {
-		if call.Model.Release != nil {
+		if call.Model.Release != nil && (call.Project == uuid.Nil || call.Origin == "" || call.Origin == "sdk" || call.Origin == agentGatewayOrigin || call.Origin == application.OnboardingOrigin) {
 			return time.Time{}, domain.ErrForbidden
 		}
 		return time.Time{}, nil

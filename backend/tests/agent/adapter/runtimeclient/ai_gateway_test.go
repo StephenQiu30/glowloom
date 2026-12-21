@@ -184,6 +184,22 @@ func TestGatewayClientErrorClassification(t *testing.T) {
 		require.True(t, errors.Is(err, application.ErrNotSent))
 	})
 
+	for _, message := range []string{"connection refused", "connect: timeout", "shutting_down", "upstream said provider_pre_send_failed"} {
+		t.Run(message, func(t *testing.T) {
+			client := startGatewayStubServer(t, &aiGatewayStub{token: token, generateErr: status.Error(codes.Unavailable, message)})
+			_, err := client.GenerateText(t.Context(), &agentpb.GatewayTextRequest{ModelKey: "gpt-4o"})
+			require.ErrorIs(t, err, domain.ErrUnknown)
+		})
+	}
+	for _, frames := range [][]*agentpb.GatewayStreamFrame{
+		{{FrameType: "error", ErrorCode: "provider_auth_failed"}},
+		{{FrameType: "error", ErrorCode: "provider_pre_send_failed", ProviderRequestId: "accepted"}},
+		{{FrameType: "finish"}, {FrameType: "error", ErrorCode: "provider_pre_send_failed"}},
+	} {
+		client := startGatewayStubServer(t, &aiGatewayStub{token: token, streamFrames: frames})
+		require.ErrorIs(t, client.StreamText(t.Context(), &agentpb.GatewayTextRequest{ModelKey: "gpt-4o"}, nil), domain.ErrUnknown)
+	}
+
 	t.Run("upstream internal error maps to ErrUnknown", func(t *testing.T) {
 		stub := &aiGatewayStub{
 			token:       token,

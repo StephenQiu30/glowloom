@@ -31,6 +31,8 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { creationModeLabel } from "@/components/generation/creation-contract";
+import { releaseManaged } from "./gateway-labels";
 import { updateAiGatewayModel } from "@/api/aiGateway";
 
 type RouteDraft = {
@@ -43,13 +45,31 @@ type RouteDraft = {
   enabled: boolean;
 };
 
-function PublishedChatTerms({ model }: { model: API.LogicalModel }) {
-  const terms = model.published_chat;
+function mediaRateLabel(metric: string, previous?: string, onlyLayers = false) {
+  const [kind, source, band] = metric.split(".");
+  if (kind === "video")
+    return `${band} · ${source === "reference" ? "含参考视频" : "无参考视频"}`;
+  if (metric === "image.reference") return "计费参考图";
+  const output = source === "layer" || onlyLayers ? "拆层" : "生成";
+  const lower = previous?.startsWith(`image.${source}.`)
+    ? previous.split(".")[2]
+    : undefined;
+  if (band === "0")
+    return lower ? `${output} > ${lower} 像素` : `${output} · 全部尺寸`;
+  return lower
+    ? `${output} > ${lower} 且 ≤ ${band} 像素`
+    : `${output} ≤ ${band} 像素`;
+}
+
+function PublishedTerms({ model }: { model: API.LogicalModel }) {
+  const chat = model.published_chat,
+    media = model.published_media;
+  const terms = chat ?? media;
   if (!terms) {
     return (
       <p className="text-sm text-muted-foreground">
         {model.enabled
-          ? "暂无可用的文本线路。请核对渠道授权和已审核的价格。"
+          ? `暂无可用的${model.capability === "chat" ? "文本" : ""}线路。请核对渠道授权和已审核的价格。`
           : "模型已停用。启用后将重新核对线路和价格。"}
       </p>
     );
@@ -60,6 +80,22 @@ function PublishedChatTerms({ model }: { model: API.LogicalModel }) {
     ["cached_input", "缓存输入"],
     ["output", "输出"],
   ] as const;
+  const items = chat
+    ? meters.map(([metric, label]) => ({
+        metric,
+        label,
+        sale: chat.sale?.[metric],
+        purchase: chat.purchase?.[metric],
+      }))
+    : (media?.rates ?? []).map((rate, index, rates) => ({
+        ...rate,
+        label: mediaRateLabel(
+          rate.metric,
+          rates[index - 1]?.metric,
+          media?.modes?.length === 1 && media.modes[0] === "image_layers",
+        ),
+      }));
+  const image = model.capability === "image";
   return (
     <div className="space-y-4 text-sm">
       <div className="space-y-1">
@@ -67,13 +103,34 @@ function PublishedChatTerms({ model }: { model: API.LogicalModel }) {
           {route?.channel_name} · {route?.upstream_model_id}
         </p>
         <p className="flex flex-wrap gap-x-4 gap-y-1 text-muted-foreground">
-          <span>输入上限 {terms.max_input_tokens} Token</span>
-          <span>输出上限 {terms.max_output_tokens} Token</span>
+          {chat && (
+            <>
+              <span>输入上限 {chat.max_input_tokens} Token</span>
+              <span>输出上限 {chat.max_output_tokens} Token</span>
+            </>
+          )}
+          {media && (
+            <>
+              <span>{media.modes?.map(creationModeLabel).join("、")}</span>
+              {!!media.free_reference_images && (
+                <span>前 {media.free_reference_images} 张参考图免费</span>
+              )}
+              {!!media.max_supplement_credits && (
+                <span>最多补扣 {media.max_supplement_credits} 积分</span>
+              )}
+            </>
+          )}
         </p>
       </div>
       <section className="space-y-2">
-        <h3 className="font-medium">单价（元 / 百万 Token）</h3>
-        <Table aria-label="文本模型单价">
+        <h3 className="font-medium">
+          单价（元 / {image ? "张" : "百万 Token"}）
+        </h3>
+        <Table
+          aria-label={
+            chat ? "文本模型单价" : image ? "图像模型单价" : "视频模型单价"
+          }
+        >
           <TableHeader>
             <TableRow>
               <TableHead>计费项</TableHead>
@@ -82,14 +139,14 @@ function PublishedChatTerms({ model }: { model: API.LogicalModel }) {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {meters.map(([key, label]) => (
-              <TableRow key={key}>
-                <TableCell>{label}</TableCell>
+            {items.map(({ metric, label, sale, purchase }) => (
+              <TableRow key={metric}>
+                <TableCell className="whitespace-normal">{label}</TableCell>
                 <TableCell className="text-right tabular-nums">
-                  {terms.sale?.[key] ?? "—"}
+                  {sale ?? "—"}
                 </TableCell>
                 <TableCell className="text-right tabular-nums">
-                  {terms.purchase?.[key] ?? "—"}
+                  {purchase ?? "—"}
                 </TableCell>
               </TableRow>
             ))}
@@ -142,7 +199,7 @@ export function ModelRoutesSheet({
   const [saving, setSaving] = useState(false);
 
   if (!model) return null;
-  const chat = model.capability === "chat";
+  const managed = releaseManaged(model);
 
   async function handleSave() {
     if (!model?.id) return;
@@ -153,7 +210,7 @@ export function ModelRoutesSheet({
         {
           name: name.trim() || model.name,
           enabled,
-          ...(chat
+          ...(managed
             ? {}
             : {
                 pricing_mode: pricingMode,
@@ -175,7 +232,7 @@ export function ModelRoutesSheet({
               }),
         },
       );
-      toast.success(chat ? "模型设置已保存" : "模型路由与定价已保存");
+      toast.success(managed ? "模型设置已保存" : "模型路由与定价已保存");
       await onSaved();
       onOpenChange(false);
     } catch (err) {
@@ -189,13 +246,13 @@ export function ModelRoutesSheet({
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent
         onCloseAutoFocus={onCloseAutoFocus}
-        className="flex w-full flex-col gap-0 sm:max-w-xl"
+        className="flex flex-col gap-0 data-[side=right]:w-full data-[side=right]:sm:max-w-xl"
       >
         <SheetHeader className="border-b px-6 py-4">
           <SheetTitle>路由与定价 · {model.name}</SheetTitle>
           <SheetDescription>
             <code className="text-xs break-all">{model.code}</code>
-            {chat
+            {managed
               ? " · 线路和价格随审核版本发布。"
               : " · 优先调用数值较小的线路，同优先级按权重分配。"}
           </SheetDescription>
@@ -226,8 +283,8 @@ export function ModelRoutesSheet({
             </div>
           </div>
 
-          {chat ? (
-            <PublishedChatTerms model={model} />
+          {managed ? (
+            <PublishedTerms model={model} />
           ) : (
             <>
               <div className="space-y-3 rounded-lg border p-4">
@@ -380,7 +437,7 @@ export function ModelRoutesSheet({
           </Button>
           <Button type="button" onClick={handleSave} disabled={saving}>
             {saving && <Loader2 className="mr-1.5 size-4 animate-spin" />}
-            {chat ? "保存设置" : "保存路由配置"}
+            {managed ? "保存设置" : "保存路由配置"}
           </Button>
         </SheetFooter>
       </SheetContent>

@@ -1,7 +1,6 @@
 package aigateway
 
 import (
-	"encoding/json"
 	"strconv"
 
 	"github.com/google/uuid"
@@ -12,16 +11,34 @@ import (
 )
 
 func readEditorModel(tx *gorm.DB, version string) (domain.Model, error) {
-	var row struct{ Document []byte }
-	q := tx.Raw("SELECT document FROM ai.model_current WHERE id=? AND enabled AND document->>'protocol'<>?", version, domain.EmbeddingProtocol).Scan(&row)
+	id, err := uuid.Parse(version)
+	if err != nil || id == uuid.Nil {
+		return domain.Model{}, domain.ErrInvalid
+	}
+	return readQuoteModel(tx, "", id)
+}
+
+// Explicit names must be unique even when an older route is temporarily
+// offline. An editor version pins the precise model instead. Legacy drafts
+// can still be priced before wiring a route. Admission always checks supply.
+func readQuoteModel(tx *gorm.DB, name string, version uuid.UUID) (domain.Model, error) {
+	if name == "" && version == uuid.Nil {
+		return domain.Model{}, domain.ErrUnavailable
+	}
+	var rows []catalogCandidate
+	q := tx.Raw(`SELECT m.current_release_id AS release_id,NULL::jsonb AS document
+ FROM ai.logical_model m WHERE m.enabled AND m.archived_at IS NULL AND m.current_release_id IS NOT NULL
+ AND (m.code=? OR m.current_release_id=?)
+ UNION ALL SELECT NULL::uuid,a.document FROM ai.model_current a WHERE a.enabled AND a.document->>'protocol'<>?
+ AND (a.name=? OR a.id=?)
+ AND NOT EXISTS(SELECT 1 FROM ai.logical_model m WHERE m.code=a.name AND m.capability IN ('chat','image','video'))`, name, version, domain.EmbeddingProtocol, name, version).Scan(&rows)
 	if q.Error != nil {
 		return domain.Model{}, q.Error
 	}
-	var model domain.Model
-	if q.RowsAffected != 1 || json.Unmarshal(row.Document, &model) != nil {
+	if len(rows) != 1 {
 		return domain.Model{}, domain.ErrUnavailable
 	}
-	return model, nil
+	return rows[0].model(tx)
 }
 
 func editorReferences(media []promptdomain.CompiledMedia) ([]domain.Reference, error) {

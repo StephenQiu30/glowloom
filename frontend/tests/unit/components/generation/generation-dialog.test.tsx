@@ -2305,6 +2305,39 @@ it("报价操作冲突后提供状态恢复入口，读回已接受任务时不�
   expect(api.confirm).not.toHaveBeenCalled();
 });
 
+it.each([
+  { amount: 5_000_000, valid: true },
+  { amount: 100, valid: false },
+])(
+  "画布快捷生成核对预占和上限，确认沿用原单 $amount",
+  async ({ amount, valid }) => {
+    quote.quote_micros = amount;
+    quote.available_micros = 5_000_000;
+    quote.quote_detail = {
+      exact_credits: "50",
+      amount_kind: "actual_usage",
+      reserved_credits: "50",
+      authorized_credits: "51",
+    };
+    await compactWorkspace();
+    fireEvent.click(screen.getByRole("button", { name: "生成" }));
+    if (!valid) {
+      await screen.findByText("暂时无法核对原任务，请稍后重新查询。");
+      expect(screen.queryByRole("dialog", { name: "确认生成" })).toBeNull();
+      expect(api.confirm).not.toHaveBeenCalled();
+      return;
+    }
+    const dialog = await screen.findByRole("dialog", { name: "确认生成" });
+    expect(
+      within(dialog).getByText("本次预占 50 积分，最多扣 51 积分"),
+    ).toBeTruthy();
+    expect(api.confirm).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole("button", { name: "确认" }));
+    await waitFor(() => expect(api.confirm).toHaveBeenCalledTimes(1));
+    expect(api.quote).toHaveBeenCalledTimes(1);
+  },
+);
+
 it("分镜视频先显示费用，确认后只提交已报价的操作", async () => {
   quote.quote_detail = { exact_credits: "25", amount_kind: "actual_usage" };
   const { props, rerender } = await compactWorkspace();

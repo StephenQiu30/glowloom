@@ -41,16 +41,38 @@ func (h *Handler) quoteChat(c *gin.Context) { h.native("chat", true)(c) }
 // @Tags ai-gateway
 // @Accept json
 // @Produce json
-// @Param body body pg.TextPublication true "已审核的规格与价格引用"
+// @Param body body pg.ModelPublication true "已审核的规格与价格引用"
 // @Success 200 {object} map[string]string
 // @Router /api/ai/admin/text-releases [post]
 func (h *Handler) publishTextRelease(c *gin.Context) {
-	var cmd pg.TextPublication
+	h.publishRelease(c, true)
+}
+
+// publishModelRelease accepts the same immutable review references for each installed driver.
+// @Summary 启用已核验的模型版本
+// @ID publishAiModelRelease
+// @Tags ai-gateway
+// @Accept json
+// @Produce json
+// @Param body body pg.ModelPublication true "已审核的规格与价格引用"
+// @Success 200 {object} map[string]string
+// @Router /api/ai/admin/model-releases [post]
+func (h *Handler) publishModelRelease(c *gin.Context) {
+	h.publishRelease(c, false)
+}
+
+func (h *Handler) publishRelease(c *gin.Context, textOnly bool) {
+	var cmd pg.ModelPublication
 	if bindOnboarding(c, 4096, &cmd) != nil {
 		problem(c, domain.ErrInvalid)
 		return
 	}
-	id, err := h.store(identityhttp.Principal(c)).PublishTextRelease(c.Request.Context(), cmd)
+	store := h.store(identityhttp.Principal(c))
+	publish := store.PublishModelRelease
+	if textOnly {
+		publish = store.PublishTextRelease
+	}
+	id, err := publish(c.Request.Context(), cmd)
 	if err != nil {
 		problem(c, err)
 		return

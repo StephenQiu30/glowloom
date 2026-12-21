@@ -111,7 +111,7 @@ func (p ArkQuickOnboarding) SeedanceDraft(key, name string, profile ArkVideoEsti
 			"ratio":      {Type: "string", Default: ratio, Enum: ratios},
 			"duration":   {Type: "integer", Default: duration, Min: &minimum, Max: &maximum},
 		},
-		VideoMetering: &VideoMetering{Resolution: p.Resolution, FramesPerSecond: profile.FramesPerSecond,
+		VideoMetering: &VideoMetering{ReferenceTable: profile.ReferenceTable, Resolution: p.Resolution, FramesPerSecond: profile.FramesPerSecond,
 			PixelsPerToken: profile.PixelsPerToken, Geometries: rates.Geometries, Resolutions: resolutions,
 			ReferenceFloorNumerator: profile.ReferenceFloorNumerator, ReferenceFloorDenominator: profile.ReferenceFloorDenominator,
 			MinReferenceSeconds: profile.MinReferenceSeconds, MaxReferenceSeconds: profile.MaxReferenceSeconds},

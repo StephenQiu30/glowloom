@@ -12,7 +12,11 @@ import * as grpc from '@grpc/grpc-js';
 import type {ModelMessage} from 'ai';
 import {HttpClientService} from '../../../infrastructure/http/http-client.service.js';
 import {RouteSelectorService} from '../../gateway/route-selector.service.js';
-import {runGatewayMedia} from '../../gateway/media-gateway.service.js';
+import {
+  dispatchMedia,
+  MediaNotSent,
+  mediaIdentity,
+} from '../../gateway/media-dispatch.service.js';
 import {Observable, reduce, mergeMap} from 'rxjs';
 import {estimateVideoTokens} from '../../gateway/video-metering.service.js';
 import {
@@ -28,8 +32,9 @@ import {
   type AcknowledgeSettlementResponse,
   type EstimateVideoTokensRequest,
   type EstimateVideoTokensResponse,
-  type GatewayCandidateChannel as ProtoCandidateChannel,
   type GatewayMediaRequest,
+  type GatewayMediaDispatch,
+  type GetMediaTaskResponse,
   type GatewaySelectionRequest,
   type GatewaySelectionResponse,
   type GatewayMediaChunk,
@@ -42,14 +47,14 @@ import {
 } from '../../../generated/proto/glowloom/agent/runtime.js';
 import {GatewayOrchestratorService} from '../../gateway/gateway-orchestrator.service.js';
 import type {
-  GatewayCandidateChannel,
   GatewayDispatchPlan,
   GatewayNormalizedUsage,
-  GatewayProviderProtocol,
   GatewayToolSpec,
   GatewayTextInput,
 } from '../../gateway/gateway.types.js';
 import type {ReasoningEffort} from '../../reasoning/reasoning.types.js';
+
+import {fromProtoCandidates} from './gateway-candidates.adapter.js';
 
 function textOptions(
   request: GatewayTextRequest,
@@ -90,25 +95,6 @@ function textOptions(
   };
 }
 
-function normalizeProtocol(raw: string): GatewayProviderProtocol {
-  switch (raw) {
-    case 'openai':
-    case 'openai-chat':
-      return 'openai-chat';
-    case 'openai-responses':
-      return 'openai-responses';
-    case 'anthropic':
-      return 'anthropic';
-    case 'google':
-      return 'google';
-    case 'ark-embedding':
-    case 'ark_embedding':
-      return 'ark-embedding';
-    default:
-      return 'openai-compatible';
-  }
-}
-
 function normalizeEffort(raw: string): ReasoningEffort {
   switch (raw) {
     case 'low':
@@ -118,52 +104,6 @@ function normalizeEffort(raw: string): ReasoningEffort {
     default:
       return 'none';
   }
-}
-
-function fromProtoCandidates(
-  items: ProtoCandidateChannel[] | undefined,
-): GatewayCandidateChannel[] {
-  for (const item of items ?? []) {
-    if (
-      item.text_driver &&
-      (item.text_driver !== 'openai_chat_text_v1' ||
-        item.protocol !== 'openai-chat' ||
-        item.base_url !== 'https://api.openai.com/v1' ||
-        !item.quota_group_id ||
-        item.max_concurrency <= 0 ||
-        item.rpm_limit <= 0 ||
-        item.allow_private_network ||
-        Object.keys(item.extra_headers ?? {}).length > 0)
-    ) {
-      throw new RpcException({
-        code: grpc.status.UNAVAILABLE,
-        message: 'provider_pre_send_failed',
-      });
-    }
-  }
-  return (items ?? []).map(item => ({
-    channelId: item.channel_id,
-    providerId: item.provider_id,
-    protocol: normalizeProtocol(item.protocol),
-    baseUrl: item.base_url,
-    upstreamModelId: item.upstream_model_id,
-    apiKey: item.api_key,
-    credentialVersion: item.credential_version,
-    purchaseRevision: item.purchase_revision,
-    ...(item.upstream_provider
-      ? {upstreamProvider: item.upstream_provider}
-      : {}),
-    priority: item.priority ?? 0,
-    quotaGroupId: item.quota_group_id,
-    ...(item.text_driver === 'openai_chat_text_v1'
-      ? {textDriver: item.text_driver, requireSharedQuota: true}
-      : {}),
-    maxConcurrency: item.max_concurrency ?? 0,
-    rpmLimit: item.rpm_limit ?? 0,
-    ...(item.extra_headers ? {extraHeaders: item.extra_headers} : {}),
-    allowPrivateNetwork: item.allow_private_network,
-    supportsStreaming: item.supports_streaming,
-  }));
 }
 
 function toProtoUsage(usage: GatewayNormalizedUsage): ProtoUsage {
@@ -205,6 +145,26 @@ export class AiGatewayController implements AiRuntimeGatewayController {
     @Optional() private readonly dispatches?: GatewayDispatchRepository,
   ) {}
 
+  async getMediaTask(
+    request: GatewayMediaDispatch,
+  ): Promise<GetMediaTaskResponse> {
+    if (!this.dispatches)
+      throw new RpcException({
+        code: grpc.status.UNAVAILABLE,
+        message: 'GATEWAY_REPOSITORY_UNAVAILABLE',
+      });
+    let identity;
+    try {
+      identity = mediaIdentity(request);
+    } catch {
+      throw new RpcException({
+        code: grpc.status.INVALID_ARGUMENT,
+        message: 'INVALID_MEDIA_IDENTITY',
+      });
+    }
+    return {task_id: (await this.dispatches.acceptedVideoTask(identity)) ?? ''};
+  }
+
   async acknowledgeSettlement(
     request: AcknowledgeSettlementRequest,
   ): Promise<AcknowledgeSettlementResponse> {
@@ -224,7 +184,8 @@ export class AiGatewayController implements AiRuntimeGatewayController {
       ? Boolean(
           request.dispatch_id ||
           request.attempt_id ||
-          request.provider_request_id,
+          request.provider_request_id ||
+          request.provider_failed,
         )
       : !request.provider_request_id?.trim();
     if (!ids.every(id => z.uuid().safeParse(id).success) || invalidReceipt) {
@@ -236,6 +197,7 @@ export class AiGatewayController implements AiRuntimeGatewayController {
     return {
       acknowledged: await this.dispatches.acknowledgeSettlement({
         releasedBeforeSend: request.released_before_send,
+        providerFailed: request.provider_failed === true,
         dispatchId: request.dispatch_id,
         attemptId: request.attempt_id,
         requestId: request.request_id,
@@ -290,6 +252,7 @@ export class AiGatewayController implements AiRuntimeGatewayController {
                 part.api_key ||
                 part.adapter ||
                 part.channel ||
+                part.dispatch ||
                 part.native_path))
           )
             throw new RpcException({
@@ -335,21 +298,15 @@ export class AiGatewayController implements AiRuntimeGatewayController {
       const execute = async () => {
         const channel = request.channel;
         if (!channel || !this.selector) throw new Error('Missing media route');
-        // A status read must stay on the original task even if new orders are cooling down.
-        if (request.task_id)
-          return runGatewayMedia(request, controlled, abort.signal);
-        const lease = await this.selector.acquireRoute(
-          fromProtoCandidates([channel]),
-          new Set(),
+        return dispatchMedia(
+          request,
+          fromProtoCandidates([channel])[0]!,
+          this.selector,
+          this.dispatches,
+          controlled,
+          abort.signal,
           gatewayTimeout(request.timeout_ms, 180000),
         );
-        if (!lease) throw new Error('Media capacity unavailable');
-        try {
-          abort.signal.throwIfAborted();
-          return await runGatewayMedia(request, controlled, abort.signal);
-        } finally {
-          await lease.release();
-        }
       };
       void execute()
         .then(({receipt, requestId, status, contentType}) => {
@@ -360,16 +317,25 @@ export class AiGatewayController implements AiRuntimeGatewayController {
               http_status: status,
               content_type: contentType,
               request_id: i === 0 ? requestId : '',
+              dispatch_id: request.dispatch?.request_id,
+              attempt_id: request.dispatch?.attempt_id,
             });
           }
           subscriber.complete();
         })
-        .catch(() =>
+        .catch((error: unknown) =>
           subscriber.error(
-            new RpcException({
-              code: grpc.status.UNKNOWN,
-              message: 'MEDIA_DISPATCH_UNKNOWN',
-            }),
+            new RpcException(
+              error instanceof MediaNotSent
+                ? {
+                    code: grpc.status.UNAVAILABLE,
+                    message: 'provider_pre_send_failed',
+                  }
+                : {
+                    code: grpc.status.UNKNOWN,
+                    message: 'MEDIA_DISPATCH_UNKNOWN',
+                  },
+            ),
           ),
         );
       return () => abort.abort();

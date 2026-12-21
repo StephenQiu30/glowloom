@@ -201,6 +201,10 @@ func creationProblemCode(err error) (int, string) {
 		status, code = 409, "state_conflict"
 	case errors.Is(err, domain.ErrFunds):
 		status, code = 409, "credits_insufficient"
+	case errors.Is(err, domain.ErrMemberPaused):
+		status, code = 409, "member_spending_paused"
+	case errors.Is(err, domain.ErrMemberLimit):
+		status, code = 409, "member_limit_exceeded"
 	case errors.Is(err, domain.ErrBudget):
 		status, code = 409, "budget_insufficient"
 	case errors.Is(err, domain.ErrUnavailable):

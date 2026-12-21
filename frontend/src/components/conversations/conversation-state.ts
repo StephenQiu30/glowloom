@@ -95,7 +95,14 @@ export function readOperationBatch(proposal: unknown) {
     !nonNegativeInteger(candidate.canvas_revision) ||
     !nonNegativeInteger(candidate.total_micros) ||
     candidate.total_micros !== proposal.quote_micros ||
-    candidate.total_micros !== proposal.budget_micros ||
+    (candidate.quote_unit !== undefined &&
+      candidate.quote_unit !== "credits") ||
+    (candidate.authorized_micros !== undefined &&
+      candidate.quote_unit !== "credits") ||
+    (candidate.authorized_micros !== undefined &&
+      !nonNegativeInteger(candidate.authorized_micros)) ||
+    (candidate.authorized_micros ?? candidate.total_micros) !==
+      proposal.budget_micros ||
     !Array.isArray(candidate.items) ||
     !candidate.items.length
   )
@@ -107,6 +114,7 @@ export function readOperationBatch(proposal: unknown) {
   const nodes = new Set<string>();
   let canvas: string | undefined;
   let sum = 0;
+  let authorized = 0;
   let expires: number | undefined;
   for (const item of candidate.items) {
     if (
@@ -165,8 +173,15 @@ export function readOperationBatch(proposal: unknown) {
       shotTitle = item.draft_shot_title;
     }
     ids.add(item.operation_id);
+    const cap =
+      item.authorized_micros === undefined
+        ? item.quote_micros
+        : item.authorized_micros;
+    if (!nonNegativeInteger(cap) || cap < item.quote_micros) return;
     sum += item.quote_micros;
+    authorized += cap;
     items.push({
+      authorized: cap,
       id: item.operation_id,
       model: item.model_key,
       mode: item.mode,
@@ -179,6 +194,7 @@ export function readOperationBatch(proposal: unknown) {
   }
   if (
     sum !== candidate.total_micros ||
+    authorized !== proposal.budget_micros ||
     (roles.length &&
       (roles.length !== items.length || !readTurnaroundTargets(roles))) ||
     (shots.size &&
@@ -189,6 +205,8 @@ export function readOperationBatch(proposal: unknown) {
     id: candidate.batch_id,
     items,
     total: candidate.total_micros,
+    credits: candidate.quote_unit === "credits",
+    authorized,
     ...(expires !== undefined ? { expires } : {}),
   };
 }

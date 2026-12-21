@@ -126,8 +126,18 @@ CREATE INDEX ai_request_settled_model_history ON ai.request(model_id,created_at 
 CREATE TABLE ai.hold (
  request_id uuid PRIMARY KEY REFERENCES ai.request(id),amount bigint NOT NULL CHECK(amount>=0),
  charged bigint NOT NULL DEFAULT 0 CHECK(charged>=0),released bigint NOT NULL DEFAULT 0 CHECK(released>=0),
+ -- Historical closed holds can lack an authorization snapshot. All new
+ -- reservations bind the payer's maximum before a dispatch can be sent.
+ authorized bigint CHECK(authorized BETWEEN amount AND 92233720368547),
+ extra_charged bigint NOT NULL DEFAULT 0 CHECK(extra_charged>=0),
+ sale_micros bigint CHECK(sale_micros>=0),overage bigint NOT NULL DEFAULT 0 CHECK(overage>=0),
  closed boolean NOT NULL DEFAULT false,
- CHECK(charged+released<=amount),CHECK(NOT closed OR charged+released=amount)
+ CHECK(charged<=coalesce(authorized,amount) AND extra_charged=greatest(charged-amount,0)),
+ CHECK((NOT closed AND authorized IS NOT NULL AND charged=0 AND released=0 AND sale_micros IS NULL)
+    OR (closed AND charged+released=amount+extra_charged)),
+ CHECK((sale_micros IS NULL AND overage=0 AND (charged=0 OR authorized IS NULL))
+    OR (sale_micros IS NOT NULL AND closed AND ceil(sale_micros::numeric/100000)=charged+overage
+        AND (overage=0 OR charged=authorized)))
 );
 CREATE TABLE ai.attempt (
  id uuid PRIMARY KEY,request_id uuid NOT NULL REFERENCES ai.request(id),number integer NOT NULL CHECK(number BETWEEN 1 AND 2),
@@ -147,9 +157,15 @@ CREATE TABLE ai.money_event (
  actor_id uuid NOT NULL, source_reference text NOT NULL DEFAULT '',
  request_id uuid REFERENCES ai.request(id),event_key text NOT NULL,kind text NOT NULL CHECK(kind IN ('grant','freeze','settle','release')),
  available_delta bigint NOT NULL,held_delta bigint NOT NULL,spent_delta bigint NOT NULL CHECK(spent_delta>=0),
+ -- A null flag means the original budget application has not been verified.
+ charged_project boolean,charged_run boolean,
+ CHECK((charged_project IS NULL AND charged_run IS NULL) OR
+       (kind='settle' AND charged_project IS NOT NULL AND charged_run IS NOT NULL)),
+
  source_hash text NOT NULL CHECK(length(source_hash)=64),created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
  UNIQUE(scope_id,event_key),CHECK(request_id IS NOT NULL OR kind='grant')
 );
+CREATE UNIQUE INDEX ai_money_settlement_once ON ai.money_event(request_id,kind) WHERE kind='settle';
 CREATE INDEX ai_money_request ON ai.money_event(request_id);
 CREATE FUNCTION ai.immutable_fact() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN RAISE EXCEPTION 'AI immutable fact cannot be rewritten'; END $$;
@@ -271,7 +287,8 @@ END $$;
 CREATE TRIGGER ai_attempt_identity BEFORE UPDATE ON ai.attempt FOR EACH ROW EXECUTE FUNCTION ai.attempt_identity();
 CREATE FUNCTION ai.hold_identity() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
- IF OLD.amount<>NEW.amount OR (OLD.closed AND (OLD.charged,OLD.released,OLD.closed) IS DISTINCT FROM (NEW.charged,NEW.released,NEW.closed))
+ IF (OLD.request_id,OLD.amount,OLD.authorized) IS DISTINCT FROM (NEW.request_id,NEW.amount,NEW.authorized)
+ OR (OLD.closed AND OLD IS DISTINCT FROM NEW)
  THEN RAISE EXCEPTION 'AI closed hold is immutable'; END IF;
  RETURN NEW;
 END $$;
@@ -387,8 +404,8 @@ GRANT SELECT,INSERT ON ai.agent_intent TO glowloom_app,glowloom_execution;
 CREATE VIEW ai.call_cost WITH (security_barrier=true) AS
  SELECT r.id AS request_id,r.scope_id,r.actor_id,r.project_id,r.run_id,r.origin,r.state,
  h.amount*100000 AS reserved_micros,h.charged*100000 AS charged_micros,h.released*100000 AS released_micros,
- (h.amount-h.charged-h.released)*100000 AS held_micros,
- l.receipt_id,
+ (h.amount+h.extra_charged-h.charged-h.released)*100000 AS held_micros,
+ l.receipt_id,h.authorized AS authorized_credits,h.sale_micros,h.extra_charged,h.overage AS overage_credits,
  (SELECT e.id FROM ai.money_event e WHERE e.request_id=r.id AND e.kind='settle') AS settlement_id
  FROM ai.request r JOIN ai.hold h ON h.request_id=r.id LEFT JOIN ai.agent_intent l ON l.request_id=r.id;
 GRANT USAGE ON SCHEMA ai TO glowloom_creation;
@@ -477,7 +494,7 @@ CREATE TABLE ai.logical_model (
  capability text NOT NULL CHECK(capability IN ('chat','embedding','image','video','audio')),
  enabled boolean NOT NULL DEFAULT true,
  sort_order integer NOT NULL DEFAULT 0,
- active_revision_id uuid,
+ active_revision_id uuid, current_release_id uuid,
  legacy_model_ids_json jsonb NOT NULL DEFAULT '[]'::jsonb CHECK(jsonb_typeof(legacy_model_ids_json)='array'),
  pricing_mode text NOT NULL DEFAULT 'catalog_default' CHECK(pricing_mode IN ('catalog_default','passthrough','custom','free')),
  sale_price_json jsonb NOT NULL DEFAULT '{}'::jsonb CHECK(jsonb_typeof(sale_price_json)='object'),
@@ -585,3 +602,18 @@ CREATE TABLE ai.work (
 );
 CREATE TRIGGER ai_work_immutable BEFORE UPDATE OR DELETE ON ai.work FOR EACH ROW EXECUTE FUNCTION ai.immutable_fact();
 GRANT SELECT,INSERT ON ai.work TO glowloom_app,glowloom_execution;
+
+CREATE TABLE ai.member_credit_change (
+ scope_id uuid NOT NULL REFERENCES ai.account(scope_id),actor_id uuid NOT NULL,
+ revision bigint NOT NULL CHECK(revision>0),
+ ceiling bigint CHECK(ceiling BETWEEN 0 AND 92233720368547),paused boolean NOT NULL,
+ operator_id uuid NOT NULL CHECK(operator_id<>actor_id),command_id uuid NOT NULL,
+ command_hash text NOT NULL CHECK(length(command_hash)=64),
+ action text NOT NULL CHECK(action IN ('set','add','clear','pause','resume')),
+ reason text NOT NULL CHECK(length(reason) BETWEEN 5 AND 500),
+ created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+ PRIMARY KEY(scope_id,actor_id,revision),UNIQUE(scope_id,operator_id,command_id)
+);
+CREATE TRIGGER ai_member_credit_immutable BEFORE UPDATE OR DELETE ON ai.member_credit_change FOR EACH ROW EXECUTE FUNCTION ai.immutable_fact();
+GRANT SELECT,INSERT ON ai.member_credit_change TO glowloom_app;
+GRANT SELECT ON ai.member_credit_change TO glowloom_execution;

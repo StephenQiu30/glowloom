@@ -676,79 +676,86 @@ describe('AI Runtime Gateway (Design 54)', () => {
       }
     });
 
-    it('never retries on upstream HTTP 500 (maxRetries: 0) and marks reconciliation_required', async () => {
-      let primaryHits = 0;
-      let backupHits = 0;
-      const primaryServer = await startMockServer((_req, res) => {
-        primaryHits += 1;
-        res.writeHead(500, {'Content-Type': 'application/json'});
-        res.end(JSON.stringify({error: {message: 'upstream boom'}}));
-      });
-      const backupServer = await startMockServer((_req, res) => {
-        backupHits += 1;
-        res.writeHead(200, {'Content-Type': 'application/json'});
-        res.end('{}');
-      });
-
-      const settledStatuses: string[] = [];
-      const bridge: GatewayBusinessBridge = {
-        resolveDispatchPlan: jest.fn(async () => ({
-          modelReleaseId: '00000000-0000-4000-8000-000000000099',
-          freezeId: '00000000-0000-4000-8000-000000000088',
-          candidates: [
-            makeCandidate({
-              channelId: '00000000-0000-4000-8000-000000000001',
-              priority: 1,
-              baseUrl: primaryServer.url,
+    it.each([401, 403, 500])(
+      'never retries after upstream HTTP %i and marks reconciliation_required',
+      async status => {
+        let primaryHits = 0;
+        let backupHits = 0;
+        const primaryServer = await startMockServer((_req, res) => {
+          primaryHits += 1;
+          res.writeHead(status, {'Content-Type': 'application/json'});
+          res.end(
+            JSON.stringify({
+              error: {message: 'ECONNREFUSED after a billable request'},
             }),
-            makeCandidate({
-              channelId: '00000000-0000-4000-8000-000000000002',
-              priority: 2,
-              quotaGroupId: 'group-b',
-              baseUrl: backupServer.url,
-            }),
-          ],
-        })),
-        settleDispatch: jest.fn<GatewayBusinessBridge['settleDispatch']>(
-          async req => {
-            settledStatuses.push(req.status);
-            return {settlementStatus: 'reconciliation_required' as const};
-          },
-        ),
-      };
+          );
+        });
+        const backupServer = await startMockServer((_req, res) => {
+          backupHits += 1;
+          res.writeHead(200, {'Content-Type': 'application/json'});
+          res.end('{}');
+        });
 
-      const orchestrator = new GatewayOrchestratorService(
-        new ProviderFactoryService(new HttpClientService()),
-        new RouteSelectorService(),
-        new UsageNormalizerService(),
-        new ReasoningPolicyService(),
-        undefined,
-        bridge,
-      );
-
-      try {
-        await expect(
-          orchestrator.generateText({
-            identity: {
-              actorId: '00000000-0000-4000-8000-000000000101',
-              orgId: '00000000-0000-4000-8000-000000000102',
-              scopeId: '00000000-0000-4000-8000-000000000103',
+        const settledStatuses: string[] = [];
+        const bridge: GatewayBusinessBridge = {
+          resolveDispatchPlan: jest.fn(async () => ({
+            modelReleaseId: '00000000-0000-4000-8000-000000000099',
+            freezeId: '00000000-0000-4000-8000-000000000088',
+            candidates: [
+              makeCandidate({
+                channelId: '00000000-0000-4000-8000-000000000001',
+                priority: 1,
+                baseUrl: primaryServer.url,
+              }),
+              makeCandidate({
+                channelId: '00000000-0000-4000-8000-000000000002',
+                priority: 2,
+                quotaGroupId: 'group-b',
+                baseUrl: backupServer.url,
+              }),
+            ],
+          })),
+          settleDispatch: jest.fn<GatewayBusinessBridge['settleDispatch']>(
+            async req => {
+              settledStatuses.push(req.status);
+              return {settlementStatus: 'reconciliation_required' as const};
             },
-            requestId: '00000000-0000-4000-8000-000000000202',
-            idempotencyKey: 'idem-no-retry-500',
-            modelKey: 'test-model',
-            messages: [{role: 'user', content: 'hello'}],
-          }),
-        ).rejects.toThrow();
+          ),
+        };
 
-        expect(primaryHits).toBe(1);
-        expect(backupHits).toBe(0);
-        expect(settledStatuses).toEqual(['unknown']);
-      } finally {
-        await primaryServer.close();
-        await backupServer.close();
-      }
-    });
+        const orchestrator = new GatewayOrchestratorService(
+          new ProviderFactoryService(new HttpClientService()),
+          new RouteSelectorService(),
+          new UsageNormalizerService(),
+          new ReasoningPolicyService(),
+          undefined,
+          bridge,
+        );
+
+        try {
+          await expect(
+            orchestrator.generateText({
+              identity: {
+                actorId: '00000000-0000-4000-8000-000000000101',
+                orgId: '00000000-0000-4000-8000-000000000102',
+                scopeId: '00000000-0000-4000-8000-000000000103',
+              },
+              requestId: '00000000-0000-4000-8000-000000000202',
+              idempotencyKey: 'idem-no-retry-500',
+              modelKey: 'test-model',
+              messages: [{role: 'user', content: 'hello'}],
+            }),
+          ).rejects.toThrow();
+
+          expect(primaryHits).toBe(1);
+          expect(backupHits).toBe(0);
+          expect(settledStatuses).toEqual(['unknown']);
+        } finally {
+          await primaryServer.close();
+          await backupServer.close();
+        }
+      },
+    );
 
     it('keeps OpenAI-specific parallel tool options out of Gemini requests', async () => {
       let body: Record<string, unknown> = {};

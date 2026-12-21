@@ -4,6 +4,7 @@ package aigateway
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/google/uuid"
@@ -20,6 +21,8 @@ import (
 	gwredis "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/redis"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
+	gwcatalog "github.com/StephenQiu30/glowloom-server/backend/internal/gateway/catalog"
+	gwcrypto "github.com/StephenQiu30/glowloom-server/backend/internal/gateway/crypto"
 	identitypg "github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/postgres"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/config"
@@ -91,6 +94,7 @@ func readableProjectScope(ctx context.Context, tx *gorm.DB, org, scope, project 
 
 // Runtime shares only cryptography and protocol transport across new consumers.
 type Runtime struct {
+	Channels     *gwcatalog.Store
 	CanvasInputs CanvasGenerationReader
 	Keys         provider.Keys
 	// MediaArchive and VoiceMedia are optional byte-processing dependencies for isolated tests.
@@ -110,6 +114,20 @@ type Runtime struct {
 // New composes the gateway transport and credential cryptography.
 func New(database *gorm.DB, cfg config.Config) (*Runtime, error) {
 	r := &Runtime{DB: database}
+	fallbackSeed := cfg.CredentialRequestMACKey
+	if fallbackSeed == "" {
+		fallbackSeed = cfg.IdentityKey
+	}
+	if fallbackSeed == "" && cfg.Env == "local" {
+		fallbackSeed = "glowloom-local-dev-gateway-key-0000"
+	}
+	if cfg.GatewayMasterKeys != "" || fallbackSeed != "" {
+		keyring, err := gwcrypto.NewKeyring(cfg.GatewayMasterKeys, fallbackSeed)
+		if err != nil {
+			return nil, fmt.Errorf("configure unified gateway keyring: %w", err)
+		}
+		r.Channels = gwcatalog.NewStore(database, keyring).WithPublication(PublicationReader(database))
+	}
 	if cfg.AgentVideoMeteringEnabled {
 		meter, err := runtimeclient.NewVideoTokenMeter(cfg.AgentOrigin, cfg.AgentServiceToken)
 		if err != nil {
@@ -135,10 +153,14 @@ func New(database *gorm.DB, cfg config.Config) (*Runtime, error) {
 			return nil, err
 		}
 		r.Keys = keys
-		baseProvider := provider.New(keys, nil).WithMediaReferences(r.mediaReferences)
-		if r.AgentGateway != nil {
-			r.Provider = NewAgentGatewayProvider(r.AgentGateway, keys, baseProvider.WithMediaGateway(r.AgentGateway))
+	}
+	if r.AgentGateway != nil {
+		baseProvider := provider.New(r.Keys, nil).WithMediaReferences(r.mediaReferences).WithMediaGateway(r.AgentGateway)
+		dispatch := NewAgentGatewayProvider(r.AgentGateway, r.Keys, baseProvider)
+		if r.Channels != nil {
+			dispatch.WithChannelKeys(r.Channels)
 		}
+		r.Provider = dispatch
 	}
 	if cfg.CredentialPublicKeyPEM != "" || cfg.CredentialPublicKeyFile != "" {
 		public, err := cfg.CredentialPublicBytes()

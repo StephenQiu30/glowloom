@@ -1,3 +1,4 @@
+import { microsPerCredit } from "@/components/billing/credit-amount";
 import { RequestError } from "@/lib/request";
 import { isProjectID } from "@/components/projects/project";
 export const taskLabels: Record<string, string> = {
@@ -153,10 +154,43 @@ export type Quote = API.QuoteResponse & {
   expires_at: string;
   confirmable: boolean;
 };
+/** A quote carries either both server amounts or neither (older contracts).
+ * Partial, inconsistent or malformed authorization must block confirmation. */
+export function creditAuthorization(
+  detail?: Record<string, unknown> | null,
+  reservedMicros?: number | null,
+  authorizedMicros?: number,
+) {
+  const reserved = detail?.reserved_credits;
+  const authorized = detail?.authorized_credits;
+  if (reserved === undefined && authorized === undefined) {
+    return authorizedMicros !== undefined && authorizedMicros !== reservedMicros
+      ? null
+      : undefined;
+  }
+  const integral = /^(0|[1-9]\d{0,13})$/;
+  if (
+    detail?.amount_kind !== "actual_usage" ||
+    typeof reserved !== "string" ||
+    typeof authorized !== "string" ||
+    !integral.test(reserved) ||
+    !integral.test(authorized) ||
+    !Number.isSafeInteger(Number(authorized) * microsPerCredit) ||
+    Number(authorized) < Number(reserved) ||
+    (reservedMicros != null &&
+      Number(reserved) * microsPerCredit !== reservedMicros) ||
+    (authorizedMicros !== undefined &&
+      Number(authorized) * microsPerCredit !== authorizedMicros) ||
+    (detail.exact_credits !== undefined && detail.exact_credits !== reserved)
+  )
+    return null;
+  return { reserved, authorized, supplement: reserved !== authorized };
+}
 export function requireQuote(v: API.QuoteResponse): Quote {
   if (
     !v ||
     !isProjectID(v.operation_id) ||
+    creditAuthorization(v.quote_detail, v.quote_micros) === null ||
     !Number.isSafeInteger(v.quote_micros) ||
     v.quote_micros! < 0 ||
     !Number.isSafeInteger(v.available_micros) ||

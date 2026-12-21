@@ -68,24 +68,32 @@ import {
   updateAiGatewayModel,
 } from "@/api/aiGateway";
 import { getSessionGeneration } from "@/lib/request";
-import { capabilityLabels, pricingModeLabels } from "./gateway-labels";
+import {
+  capabilityLabels,
+  pricingModeLabels,
+  releaseManaged,
+} from "./gateway-labels";
 import { ChannelEditorDialog } from "./channel-editor-dialog";
 import { CredentialManagerDialog } from "./credential-manager-dialog";
+import { RequestCredits, AttemptUsage } from "./request-settlement";
 import { ModelRoutesSheet } from "./model-routes-sheet";
 
 const stateLabels: Record<string, string> = {
   sending: "派发中",
+  received: "已收到回执",
   pending: "处理中",
   settled: "已完成",
   succeeded: "成功",
   released: "已释放",
-  failed_pre_send: "预发切换",
+  failed_pre_send: "未发送",
   failed: "失败",
   unknown: "待核对",
 };
 
 const originLabels: Record<string, string> = {
   agent: "Agent",
+  agent_gateway: "Agent",
+  creation: "创作",
   studio: "创作工作台",
   canvas: "画布",
   sdk: "公开 SDK",
@@ -139,6 +147,7 @@ export function UnifiedGatewayConsole({
   const [deletingChannel, setDeletingChannel] = useState<
     API.Channel | undefined
   >(undefined);
+  const requestTrigger = useRef<HTMLButtonElement>(null);
   const modelTrigger = useRef<HTMLButtonElement>(null);
   const [editingModel, setEditingModel] = useState<
     API.LogicalModel | undefined
@@ -555,7 +564,9 @@ export function UnifiedGatewayConsole({
                                   className="text-[11px]"
                                 >
                                   {rt.channel_name || "渠道"}
-                                  {!m.published_chat && ` · P${rt.priority}`}
+                                  {!m.published_chat &&
+                                    !m.published_media &&
+                                    ` · P${rt.priority}`}
                                 </Badge>
                               ))
                             )}
@@ -563,8 +574,8 @@ export function UnifiedGatewayConsole({
                         </TableCell>
                         <TableCell>
                           <span className="text-xs text-muted-foreground">
-                            {m.capability === "chat"
-                              ? m.published_chat
+                            {releaseManaged(m)
+                              ? m.published_chat || m.published_media
                                 ? "已发布单价"
                                 : "—"
                               : m.pricing_mode
@@ -637,6 +648,8 @@ export function UnifiedGatewayConsole({
                 <SelectItem value="all">全部状态</SelectItem>
                 <SelectItem value="settled">已完成</SelectItem>
                 <SelectItem value="pending">处理中</SelectItem>
+                <SelectItem value="received">已收到回执</SelectItem>
+                <SelectItem value="released">已释放</SelectItem>
                 <SelectItem value="failed">失败</SelectItem>
                 <SelectItem value="unknown">待核对</SelectItem>
               </SelectContent>
@@ -731,9 +744,10 @@ export function UnifiedGatewayConsole({
                           variant="ghost"
                           size="sm"
                           disabled={detailLoading || !row.id}
-                          onClick={() =>
-                            row.id && void openRequestDetail(row.id)
-                          }
+                          onClick={(event) => {
+                            requestTrigger.current = event.currentTarget;
+                            if (row.id) void openRequestDetail(row.id);
+                          }}
                         >
                           查看链路
                         </Button>
@@ -818,7 +832,15 @@ export function UnifiedGatewayConsole({
           if (!v) setSelectedRequest(undefined);
         }}
       >
-        <SheetContent className="w-full overflow-y-auto sm:max-w-xl">
+        <SheetContent
+          className="overflow-y-auto data-[side=right]:w-full data-[side=right]:sm:max-w-xl"
+          onCloseAutoFocus={(event) => {
+            if (requestTrigger.current?.isConnected) {
+              event.preventDefault();
+              requestTrigger.current.focus();
+            }
+          }}
+        >
           <SheetHeader className="border-b pb-4">
             <SheetTitle>请求链路详情</SheetTitle>
             <SheetDescription>
@@ -826,7 +848,7 @@ export function UnifiedGatewayConsole({
             </SheetDescription>
           </SheetHeader>
           {selectedRequest && (
-            <div className="space-y-4 py-4">
+            <div className="space-y-4 px-4 pb-4 [overflow-wrap:anywhere]">
               <div className="grid grid-cols-2 gap-3 rounded-lg border p-3.5 text-xs">
                 <div>
                   <span className="text-muted-foreground">模型：</span>
@@ -843,10 +865,7 @@ export function UnifiedGatewayConsole({
                   <span className="text-muted-foreground">总耗时：</span>
                   {selectedRequest.total_latency_ms} ms
                 </div>
-                <div>
-                  <span className="text-muted-foreground">实扣积分：</span>
-                  {selectedRequest.charged_credits}
-                </div>
+                <RequestCredits request={selectedRequest} />
               </div>
               {selectedRequest.error_message && (
                 <div className="rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-xs">
@@ -867,8 +886,8 @@ export function UnifiedGatewayConsole({
                   >
                     <div className="flex items-center justify-between">
                       <span className="font-medium">
-                        #{att.attempt_no} · {att.channel_name || "未知渠道"} (
-                        {att.protocol})
+                        #{att.attempt_no} · {att.channel_name || "未知渠道"}
+                        {att.protocol ? ` (${att.protocol})` : ""}
                       </span>
                       <Badge variant="outline" className="text-[11px]">
                         {att.state
@@ -883,13 +902,10 @@ export function UnifiedGatewayConsole({
                         ? ` · 首字 ${att.ttft_ms} ms`
                         : ""}
                     </div>
-                    {att.usage && (
-                      <div className="text-muted-foreground">
-                        Token：输入 {att.usage.input_tokens} / 输出{" "}
-                        {att.usage.output_tokens} / 合计{" "}
-                        {att.usage.total_tokens}
-                      </div>
-                    )}
+                    <AttemptUsage
+                      attempt={att}
+                      capability={selectedRequest.capability}
+                    />
                     {att.failure_message && (
                       <div className="break-all text-destructive">
                         {att.failure_code}: {att.failure_message}

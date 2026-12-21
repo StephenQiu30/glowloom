@@ -92,6 +92,7 @@ func (h *Handler) RegisterWalletAndBilling(session *gin.RouterGroup) {
 	session.POST("/ai/admin/credits/:id/withdraw", h.withdrawCredits)
 	session.POST("/ai/admin/reconciliations", h.reconcile)
 	session.POST("/ai/admin/text-releases", h.publishTextRelease)
+	session.POST("/ai/admin/model-releases", h.publishModelRelease)
 }
 
 // RegisterText installs the only SDK text endpoints, guarded by a scoped grant.

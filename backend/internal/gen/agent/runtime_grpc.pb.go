@@ -1577,6 +1577,7 @@ const (
 	AiRuntimeGateway_StreamText_FullMethodName            = "/glowloom.agent.AiRuntimeGateway/StreamText"
 	AiRuntimeGateway_GenerateEmbedding_FullMethodName     = "/glowloom.agent.AiRuntimeGateway/GenerateEmbedding"
 	AiRuntimeGateway_AcknowledgeSettlement_FullMethodName = "/glowloom.agent.AiRuntimeGateway/AcknowledgeSettlement"
+	AiRuntimeGateway_GetMediaTask_FullMethodName          = "/glowloom.agent.AiRuntimeGateway/GetMediaTask"
 )
 
 // AiRuntimeGatewayClient is the client API for AiRuntimeGateway service.
@@ -1596,6 +1597,8 @@ type AiRuntimeGatewayClient interface {
 	StreamText(ctx context.Context, in *GatewayTextRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[GatewayStreamFrame], error)
 	GenerateEmbedding(ctx context.Context, in *GatewayEmbeddingRequest, opts ...grpc.CallOption) (*GatewayEmbeddingResponse, error)
 	AcknowledgeSettlement(ctx context.Context, in *AcknowledgeSettlementRequest, opts ...grpc.CallOption) (*AcknowledgeSettlementResponse, error)
+	// Read the accepted task after acknowledgement loss. Never submit or poll.
+	GetMediaTask(ctx context.Context, in *GatewayMediaDispatch, opts ...grpc.CallOption) (*GetMediaTaskResponse, error)
 }
 
 type aiRuntimeGatewayClient struct {
@@ -1707,6 +1710,16 @@ func (c *aiRuntimeGatewayClient) AcknowledgeSettlement(ctx context.Context, in *
 	return out, nil
 }
 
+func (c *aiRuntimeGatewayClient) GetMediaTask(ctx context.Context, in *GatewayMediaDispatch, opts ...grpc.CallOption) (*GetMediaTaskResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GetMediaTaskResponse)
+	err := c.cc.Invoke(ctx, AiRuntimeGateway_GetMediaTask_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // AiRuntimeGatewayServer is the server API for AiRuntimeGateway service.
 // All implementations must embed UnimplementedAiRuntimeGatewayServer
 // for forward compatibility.
@@ -1724,6 +1737,8 @@ type AiRuntimeGatewayServer interface {
 	StreamText(*GatewayTextRequest, grpc.ServerStreamingServer[GatewayStreamFrame]) error
 	GenerateEmbedding(context.Context, *GatewayEmbeddingRequest) (*GatewayEmbeddingResponse, error)
 	AcknowledgeSettlement(context.Context, *AcknowledgeSettlementRequest) (*AcknowledgeSettlementResponse, error)
+	// Read the accepted task after acknowledgement loss. Never submit or poll.
+	GetMediaTask(context.Context, *GatewayMediaDispatch) (*GetMediaTaskResponse, error)
 	mustEmbedUnimplementedAiRuntimeGatewayServer()
 }
 
@@ -1757,6 +1772,9 @@ func (UnimplementedAiRuntimeGatewayServer) GenerateEmbedding(context.Context, *G
 }
 func (UnimplementedAiRuntimeGatewayServer) AcknowledgeSettlement(context.Context, *AcknowledgeSettlementRequest) (*AcknowledgeSettlementResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method AcknowledgeSettlement not implemented")
+}
+func (UnimplementedAiRuntimeGatewayServer) GetMediaTask(context.Context, *GatewayMediaDispatch) (*GetMediaTaskResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetMediaTask not implemented")
 }
 func (UnimplementedAiRuntimeGatewayServer) mustEmbedUnimplementedAiRuntimeGatewayServer() {}
 func (UnimplementedAiRuntimeGatewayServer) testEmbeddedByValue()                          {}
@@ -1898,6 +1916,24 @@ func _AiRuntimeGateway_AcknowledgeSettlement_Handler(srv interface{}, ctx contex
 	return interceptor(ctx, in, info, handler)
 }
 
+func _AiRuntimeGateway_GetMediaTask_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GatewayMediaDispatch)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AiRuntimeGatewayServer).GetMediaTask(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AiRuntimeGateway_GetMediaTask_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AiRuntimeGatewayServer).GetMediaTask(ctx, req.(*GatewayMediaDispatch))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // AiRuntimeGateway_ServiceDesc is the grpc.ServiceDesc for AiRuntimeGateway service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -1924,6 +1960,10 @@ var AiRuntimeGateway_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "AcknowledgeSettlement",
 			Handler:    _AiRuntimeGateway_AcknowledgeSettlement_Handler,
+		},
+		{
+			MethodName: "GetMediaTask",
+			Handler:    _AiRuntimeGateway_GetMediaTask_Handler,
 		},
 	},
 	Streams: []grpc.StreamDesc{

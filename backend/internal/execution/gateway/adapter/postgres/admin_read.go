@@ -156,6 +156,8 @@ func (s *Store) Configuration(ctx context.Context) (map[string]any, error) {
  FROM ai.request r JOIN ai.attempt a ON a.request_id=r.id
  LEFT JOIN ai.pending p ON p.request_id=r.id AND p.attempt_id=a.id
  WHERE (r.state='unknown' AND (a.state='unknown' OR (a.state='received' AND a.receipt->>'purchase_pending'='true')))
+ OR (r.state='released' AND a.receipt->>'delivery_failed'='true' AND a.receipt->>'purchase_pending'='true'
+     AND NOT EXISTS (SELECT 1 FROM ai.reconciliation c WHERE c.request_id=r.id))
  OR (r.state='settled' AND a.output_duration_evidence IS NOT NULL
      AND NOT EXISTS (SELECT 1 FROM ai.reconciliation e WHERE e.request_id=r.id))
  ORDER BY a.started_at LIMIT 100`).Scan(&unknown).Error; err != nil {
@@ -227,7 +229,16 @@ func (s *Store) SetBudget(ctx context.Context, scope, project uuid.UUID, credits
 		if err := tx.Exec("SELECT scope_id FROM ai.account WHERE scope_id=? FOR UPDATE", scope).Error; err != nil {
 			return err
 		}
-		q := tx.Exec("INSERT INTO ai.budget(scope_id,id,limit_credits) VALUES(?,?,?) ON CONFLICT(scope_id,id) DO UPDATE SET limit_credits=excluded.limit_credits WHERE ai.budget.held+ai.budget.spent<=excluded.limit_credits", scope, project, credits)
+		// The wallet lock serializes this first limit with admission and
+		// settlement. Carry only live commitments into a new project budget.
+		q := tx.Exec(`INSERT INTO ai.budget(scope_id,id,limit_credits,held)
+			SELECT ?::uuid,?::uuid,?::bigint,committed FROM (
+				SELECT coalesce(sum(h.amount),0)::bigint AS committed FROM ai.request r
+				JOIN ai.hold h ON h.request_id=r.id
+				WHERE r.scope_id=? AND r.project_id=? AND NOT h.closed
+			) open_holds WHERE committed<=?
+			ON CONFLICT(scope_id,id) DO UPDATE SET limit_credits=excluded.limit_credits
+			WHERE ai.budget.held+ai.budget.spent<=excluded.limit_credits`, scope, project, credits, scope, project, credits)
 		if q.Error != nil {
 			return q.Error
 		}

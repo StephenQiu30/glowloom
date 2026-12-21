@@ -19,6 +19,7 @@ import (
 	agentdomain "github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
 	scopewire "github.com/StephenQiu30/glowloom-server/backend/internal/app/scope"
 	pg "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/postgres"
+	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
 	agentpb "github.com/StephenQiu30/glowloom-server/backend/internal/gen/agent"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
@@ -38,53 +39,42 @@ func (r *Runtime) DispatchControlPlane() agentgrpc.DispatchControlPlane {
 	return &DispatchControlPlane{runtime: r}
 }
 
-// ResolveDispatchPlan validates caller identity, freezes worst-case credits in ai.account/ai.hold,
-// and returns unsealed active candidate routes for the Agent Runtime Gateway.
+// dispatchIdentity binds both admission and late reporting to the same run.
+func dispatchIdentity(identityPB *agentpb.Identity, run, dispatch string) (identity.Principal, uuid.UUID, uuid.UUID, uuid.UUID, error) {
+	var actor identity.Principal
+	var projectID, runID, dispatchID uuid.UUID
+	for _, part := range []struct {
+		raw string
+		id  *uuid.UUID
+	}{
+		{identityPB.GetActorId(), &actor.ID}, {identityPB.GetOrgId(), &actor.OrgID}, {identityPB.GetScopeId(), &actor.ScopeID},
+		{identityPB.GetProjectId(), &projectID}, {run, &runID}, {dispatch, &dispatchID},
+	} {
+		parsed, err := uuid.Parse(part.raw)
+		if err != nil || parsed == uuid.Nil {
+			return actor, projectID, runID, dispatchID, status.Error(codes.InvalidArgument, "invalid dispatch identity")
+		}
+		*part.id = parsed
+	}
+	return actor, projectID, runID, dispatchID, nil
+}
+
+// ResolveDispatchPlan opens only the approved key before committing the hold.
+// Opening a local sealed credential cannot send a supplier request.
 func (d *DispatchControlPlane) ResolveDispatchPlan(ctx context.Context, req *agentpb.ResolveDispatchPlanRequest) (*agentpb.ResolveDispatchPlanResponse, error) {
-	if d == nil || d.runtime == nil || d.runtime.DB == nil || d.runtime.Keys == nil {
+	if d == nil || d.runtime == nil || d.runtime.DB == nil {
 		return nil, status.Error(codes.Unavailable, "gateway control plane unavailable")
 	}
-	actorID, err := uuid.Parse(strings.TrimSpace(req.GetIdentity().GetActorId()))
-	if err != nil || actorID == uuid.Nil {
-		return nil, status.Error(codes.InvalidArgument, "invalid actor_id")
+	actor, projectID, runID, dispatchID, err := dispatchIdentity(req.GetIdentity(), req.GetRunId(), req.GetDispatchId())
+	if err != nil {
+		return nil, err
 	}
-	orgID, err := uuid.Parse(strings.TrimSpace(req.GetIdentity().GetOrgId()))
-	if err != nil || orgID == uuid.Nil {
-		return nil, status.Error(codes.InvalidArgument, "invalid org_id")
+	if req.GetInputBytes() <= 0 || req.UsesTools == nil || req.Stream == nil || req.HasMedia == nil {
+		return nil, status.Error(codes.InvalidArgument, "missing dispatch input bounds")
 	}
-	scopeID, err := uuid.Parse(strings.TrimSpace(req.GetIdentity().GetScopeId()))
-	if err != nil || scopeID == uuid.Nil {
-		return nil, status.Error(codes.InvalidArgument, "invalid scope_id")
-	}
-	var projectID uuid.UUID
-	if raw := strings.TrimSpace(req.GetIdentity().GetProjectId()); raw != "" {
-		parsed, parseErr := uuid.Parse(raw)
-		if parseErr != nil {
-			return nil, status.Error(codes.InvalidArgument, "invalid project_id")
-		}
-		projectID = parsed
-	}
-	var runID uuid.UUID
-	if raw := strings.TrimSpace(req.GetRunId()); raw != "" {
-		parsed, parseErr := uuid.Parse(raw)
-		if parseErr != nil {
-			return nil, status.Error(codes.InvalidArgument, "invalid run_id")
-		}
-		runID = parsed
-	}
-	var dispatchID uuid.UUID
-	if raw := strings.TrimSpace(req.GetDispatchId()); raw != "" {
-		parsed, parseErr := uuid.Parse(raw)
-		if parseErr != nil {
-			return nil, status.Error(codes.InvalidArgument, "invalid dispatch_id")
-		}
-		dispatchID = parsed
-	}
-
-	actor := identity.Principal{ID: actorID, OrgID: orgID, ScopeID: scopeID}
 	input := pg.AgentDispatchPlanInput{
-		Actor:           actorID,
-		Scope:           scopeID,
+		Actor:           actor.ID,
+		Scope:           actor.ScopeID,
 		Project:         projectID,
 		Run:             runID,
 		DispatchID:      dispatchID,
@@ -93,41 +83,16 @@ func (d *DispatchControlPlane) ResolveDispatchPlan(ctx context.Context, req *age
 		ModelKey:        strings.TrimSpace(req.GetModelKey()),
 		Capability:      strings.TrimSpace(req.GetCapability()),
 		MaxOutputTokens: req.GetMaxOutputTokens(),
+		InputBytes:      req.GetInputBytes(), Stream: req.GetStream(), Tools: req.GetUsesTools(), HasMedia: req.GetHasMedia(),
 	}
-	plan, err := d.resolveRunDispatchPlan(ctx, actor, input)
-	if err != nil {
-		return nil, mapGatewayGRPCError(err)
-	}
-
-	candidates := make([]*agentpb.GatewayCandidateChannel, 0, len(plan.Candidates))
-	for _, cand := range plan.Candidates {
-		apiKey, openErr := unsealRouteAPIKey(d.runtime.Keys, cand.Route)
-		if openErr != nil {
-			continue
+	var out *agentpb.ResolveDispatchPlanResponse
+	err = d.runtime.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// This Agent-to-Go RPC carries a durable run identity. Its service token is
+		// authenticated by the gRPC server; there is no end-user HTTP session here.
+		if input.Run == uuid.Nil || input.Project == uuid.Nil || (input.Capability != "" && input.Capability != "text") {
+			return domain.ErrForbidden
 		}
-		candidates = append(candidates, buildGatewayCandidateProto(cand.Route, apiKey, cand.Concurrency, cand.RequestsPerMin, plan.Model.Stream))
-	}
-	if len(candidates) == 0 {
-		return nil, status.Error(codes.Unavailable, "no decryptable active model channels available")
-	}
 
-	return &agentpb.ResolveDispatchPlanResponse{
-		ModelReleaseId:  plan.Model.ID.String(),
-		FreezeId:        plan.FreezeID.String(),
-		Candidates:      candidates,
-		DeadlineMs:      plan.DeadlineMS,
-		MaxOutputTokens: plan.MaxOutputTokens,
-	}, nil
-}
-
-func (d *DispatchControlPlane) resolveRunDispatchPlan(ctx context.Context, actor identity.Principal, input pg.AgentDispatchPlanInput) (pg.AgentDispatchPlan, error) {
-	// This Agent-to-Go RPC carries a durable run identity. Its service token is
-	// authenticated by the gRPC server; there is no end-user HTTP session here.
-	if input.Run == uuid.Nil || input.Project == uuid.Nil || (input.Capability != "" && input.Capability != "text") {
-		return pg.AgentDispatchPlan{}, domain.ErrForbidden
-	}
-	var plan pg.AgentDispatchPlan
-	err := d.runtime.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		access, err := scopewire.ProvideWorkerProjectContentAccess(tx).Authorize(ctx, actor, input.Project, true)
 		if err != nil || access.OwnerScopeID != input.Scope || access.OrgID != actor.OrgID {
 			return domain.ErrForbidden
@@ -168,10 +133,30 @@ func (d *DispatchControlPlane) resolveRunDispatchPlan(ctx context.Context, actor
 			return nil // The caller, project and admitted run are locked by the enclosing transaction.
 		}
 		store := pg.New(tx, actor, authorized).WithRunLimit(ApprovedRunLimit)
-		plan, err = store.ResolveAgentDispatchPlan(ctx, input)
-		return err
+		plan, err := store.ResolveAgentDispatchPlan(ctx, input)
+		if err != nil {
+			return err
+		}
+		provider, ok := d.runtime.Provider.(*AgentGatewayProvider)
+		if !ok || provider == nil || len(plan.Candidates) != 1 {
+			return domain.ErrUnavailable
+		}
+		candidate := plan.Candidates[0]
+		route := candidate.Route
+		key, err := provider.apiKey(application.Dispatch{Call: domain.Call{Model: plan.Model}, Route: route})
+		if err != nil {
+			return domain.ErrUnavailable
+		}
+		wire := textCandidate(plan.Model, route, candidate.Attempt, key)
+		out = &agentpb.ResolveDispatchPlanResponse{ModelReleaseId: plan.Model.VersionID().String(),
+			FreezeId: plan.FreezeID.String(), DeadlineMs: plan.DeadlineMS,
+			MaxInputTokens: plan.Model.MaxInput, MaxOutputTokens: plan.MaxOutputTokens, Candidates: []*agentpb.GatewayCandidateChannel{wire}}
+		return nil
 	})
-	return plan, err
+	if err != nil {
+		return nil, mapGatewayGRPCError(err)
+	}
+	return out, nil
 }
 
 // SettleDispatch performs idempotent credit settlement, release, or reconciliation marking.
@@ -183,23 +168,26 @@ func (d *DispatchControlPlane) SettleDispatch(ctx context.Context, req *agentpb.
 	if err != nil || freezeID == uuid.Nil {
 		return nil, status.Error(codes.InvalidArgument, "invalid freeze_id")
 	}
-	var scopeID uuid.UUID
-	if raw := strings.TrimSpace(req.GetIdentity().GetScopeId()); raw != "" {
-		parsed, parseErr := uuid.Parse(raw)
-		if parseErr != nil {
-			return nil, status.Error(codes.InvalidArgument, "invalid scope_id")
+	actor, project, run, dispatch, err := dispatchIdentity(req.GetIdentity(), req.GetRunId(), req.GetDispatchId())
+	if err != nil {
+		return nil, err
+	}
+	if dispatch != freezeID {
+		return nil, status.Error(codes.PermissionDenied, "dispatch and hold do not match")
+	}
+	var attemptID, channelID uuid.UUID
+	if req.GetStatus() != "failed_pre_send" || req.GetErrorCode() != "no_healthy_channel" {
+		attemptID, err = uuid.Parse(req.GetAttemptId())
+		if err != nil || attemptID == uuid.Nil {
+			return nil, status.Error(codes.InvalidArgument, "invalid attempt_id")
 		}
-		scopeID = parsed
+		channelID, err = uuid.Parse(req.GetChannelId())
+		if err != nil || channelID == uuid.Nil || req.GetCredentialVersion() == "" || req.GetPurchaseRevision() == "" {
+			return nil, status.Error(codes.InvalidArgument, "missing route identity")
+		}
+	} else if req.GetAttemptId() != "" || req.GetChannelId() != "" || req.GetCredentialVersion() != "" {
+		return nil, status.Error(codes.InvalidArgument, "invalid unrouted evidence")
 	}
-	var attemptID uuid.UUID
-	if raw := strings.TrimSpace(req.GetAttemptId()); raw != "" {
-		attemptID, _ = uuid.Parse(raw)
-	}
-	var channelID uuid.UUID
-	if raw := strings.TrimSpace(req.GetChannelId()); raw != "" {
-		channelID, _ = uuid.Parse(raw)
-	}
-
 	var usage domain.Usage
 	usageSource := "missing"
 	if u := req.GetUsage(); u != nil {
@@ -215,9 +203,10 @@ func (d *DispatchControlPlane) SettleDispatch(ctx context.Context, req *agentpb.
 		}
 	}
 
-	store := pg.New(d.runtime.DB, identity.Principal{}, nil)
+	store := pg.New(d.runtime.DB, actor, nil).WithHeatmapInvalidator(d.runtime.HeatmapCache)
 	res, err := store.SettleAgentDispatch(ctx, pg.AgentDispatchSettleInput{
-		Scope:             scopeID,
+		Actor: actor.ID, Scope: actor.ScopeID, Project: project, Run: run, DispatchID: dispatch,
+		CredentialVersion: req.GetCredentialVersion(), PurchaseRevision: req.GetPurchaseRevision(), TotalTokens: req.GetUsage().GetTotalTokens(),
 		AttemptID:         attemptID,
 		FreezeID:          freezeID,
 		ChannelID:         channelID,
@@ -253,6 +242,15 @@ func unsealRouteAPIKey(keys interface {
 		return "", domain.ErrUnavailable
 	}
 	return envelope.APIKey, nil
+}
+
+func textCandidate(model domain.Model, route domain.Route, attempt uuid.UUID, key string) *agentpb.GatewayCandidateChannel {
+	c := buildGatewayCandidateProto(route, key, route.MaxConcurrency, route.RPMLimit, model.Stream)
+	if model.Release != nil {
+		c.TextDriver = &model.Release.Driver
+		c.AuthorizedAttemptId = new(attempt.String())
+	}
+	return c
 }
 
 func buildGatewayCandidateProto(route domain.Route, apiKey string, concurrency, rpm int32, supportsStreaming bool) *agentpb.GatewayCandidateChannel {

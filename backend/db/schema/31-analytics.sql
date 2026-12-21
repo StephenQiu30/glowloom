@@ -68,8 +68,8 @@ SELECT 'operation'::text, o.id::text, o.confirmed_at,
   FROM operation.operation o JOIN workspace.project p ON p.id=o.project_id WHERE o.confirmed_at IS NOT NULL AND NOT o.is_delete
 UNION ALL
 SELECT 'request'::text, r.id::text, r.created_at,
-       r.scope_id, r.project_id, r.actor_id, r.id, r.model_id, r.origin, m.document->>'capability', CASE WHEN (r.state IN ('settled','released') AND EXISTS(SELECT 1 FROM ai.attempt t WHERE t.request_id=r.id AND t.receipt->>'delivery_failed'='true' AND t.number=(SELECT max(z.number) FROM ai.attempt z WHERE z.request_id=r.id))) THEN 'failed' WHEN r.state='settled' THEN 'success' ELSE r.state END, ''::text, NULL::numeric
-  FROM ai.request r JOIN ai.model m ON m.id=r.model_id
+       r.scope_id, r.project_id, r.actor_id, r.id, r.model_id, r.origin, coalesce(r.contract->>'capability',m.document->>'capability'), CASE WHEN (r.state IN ('settled','released') AND EXISTS(SELECT 1 FROM ai.attempt t WHERE t.request_id=r.id AND t.receipt->>'delivery_failed'='true' AND t.number=(SELECT max(z.number) FROM ai.attempt z WHERE z.request_id=r.id))) THEN 'failed' WHEN r.state='settled' THEN 'success' ELSE r.state END, ''::text, NULL::numeric
+  FROM ai.request r LEFT JOIN ai.model m ON m.id=r.model_id
 UNION ALL
 SELECT 'output'::text, x.id::text, x.create_time,
        p.owner_scope_id, o.project_id, o.confirmed_by, o.id, o.model_profile_version_id, o.origin, o.capability,
@@ -84,11 +84,11 @@ SELECT 'output'::text, x.id::text, x.create_time,
   WHERE NOT x.is_delete AND x.moderation_status IN ('passed','skipped') AND (x.json_payload IS NOT NULL OR x.media_asset_id IS NOT NULL)
 UNION ALL
 SELECT 'ai_output'::text, x.asset_id::text, x.updated_at,
-       r.scope_id, r.project_id, r.actor_id, r.id, r.model_id, r.origin, m.document->>'capability',
+       r.scope_id, r.project_id, r.actor_id, r.id, r.model_id, r.origin, coalesce(r.contract->>'capability',m.document->>'capability'),
        CASE WHEN a.origin='generated' AND a.source_ai_request_id=r.id AND a.status='ready' AND NOT a.is_delete
           AND a.moderation_status IN ('passed','skipped') AND a.byte_size>0 AND a.kind=x.kind
-          AND a.kind=split_part(m.document->>'capability','.',1) THEN 'ready' ELSE '' END, ''::text, NULL::numeric
-  FROM ai.output x JOIN ai.request r ON r.id=x.request_id JOIN ai.model m ON m.id=r.model_id
+          AND a.kind=split_part(coalesce(r.contract->>'capability',m.document->>'capability'),'.',1) THEN 'ready' ELSE '' END, ''::text, NULL::numeric
+  FROM ai.output x JOIN ai.request r ON r.id=x.request_id LEFT JOIN ai.model m ON m.id=r.model_id
   LEFT JOIN media.media_asset a ON a.id=x.asset_id WHERE x.state='ready'
 UNION ALL
 SELECT 'conversation_run',r.id::text,r.created_at,s.scope_id,s.project_id,s.actor_id,r.id,NULL,'agent','text.generate',
@@ -143,24 +143,30 @@ SELECT 'model'::text, x.id::text, x.created_at,
        NULL::uuid, NULL::uuid, NULL::uuid, NULL::uuid, x.id, ''::text, x.document->>'capability', CASE WHEN x.enabled THEN 'enabled' ELSE 'disabled' END, ''::text, NULL::numeric
   FROM ai.model x
 UNION ALL
+SELECT 'model',x.id::text,x.created_at,NULL,NULL,NULL,NULL,x.id,'',
+       CASE x.capability WHEN 'chat' THEN 'text.generate' ELSE x.capability||'.generate' END,
+       CASE WHEN x.enabled AND x.archived_at IS NULL THEN 'enabled' ELSE 'disabled' END,'',NULL::numeric
+  FROM ai.logical_model x WHERE x.current_release_id IS NOT NULL
+UNION ALL
 SELECT 'provider'::text, x.id::text, x.create_time,
        NULL::uuid, NULL::uuid, NULL::uuid, NULL::uuid, NULL::uuid, ''::text, ''::text, ''::text, ''::text, NULL::numeric
   FROM catalog.provider x WHERE NOT x.is_delete
 UNION ALL
 SELECT 'attempt'::text, x.id::text, x.started_at,
-       r.scope_id, r.project_id, r.actor_id, r.id, r.model_id, r.origin, m.document->>'capability', x.state, ''::text, NULL::numeric
-  FROM ai.attempt x JOIN ai.request r ON r.id=x.request_id JOIN ai.model m ON m.id=r.model_id
+       r.scope_id, r.project_id, r.actor_id, r.id, r.model_id, r.origin, coalesce(r.contract->>'capability',m.document->>'capability'), x.state, ''::text, NULL::numeric
+  FROM ai.attempt x JOIN ai.request r ON r.id=x.request_id LEFT JOIN ai.model m ON m.id=r.model_id
 UNION ALL
-SELECT 'purchase',x.id::text,r.created_at,r.scope_id,r.project_id,r.actor_id,r.id,r.model_id,r.origin,m.document->>'capability',
+SELECT 'purchase',x.id::text,r.created_at,r.scope_id,r.project_id,r.actor_id,r.id,r.model_id,r.origin,coalesce(r.contract->>'capability',m.document->>'capability'),
        CASE WHEN invoice.amount_micros IS NOT NULL THEN 'verified' WHEN x.state='not_sent' THEN 'not_sent'
             WHEN x.contract#>>'{purchase,currency}'='CNY' AND native.cny_micros IS NOT NULL THEN 'verified' ELSE 'pending' END,
        coalesce(invoice.currency,x.contract#>>'{purchase,currency}'),
        coalesce(invoice.amount_micros,CASE WHEN x.contract#>>'{purchase,currency}'='CNY' THEN native.cny_micros END)
- FROM ai.attempt x JOIN ai.request r ON r.id=x.request_id JOIN ai.model m ON m.id=r.model_id
+ FROM ai.attempt x JOIN ai.request r ON r.id=x.request_id LEFT JOIN ai.model m ON m.id=r.model_id
  LEFT JOIN ai.reconciliation c ON c.attempt_id=x.id AND c.request_id=r.id
  LEFT JOIN LATERAL (SELECT currency,amount_micros FROM data_center.verified_purchase
      WHERE source='gateway' AND attempt_id=x.id ORDER BY revision DESC LIMIT 1) invoice ON true
  CROSS JOIN LATERAL (SELECT CASE
+     WHEN c.evidence->>'not_charged'='true' THEN 0::numeric
      WHEN c.evidence->>'purchase_micros' ~ '^[0-9]{1,19}$' AND (c.evidence->>'reported_invoice'='true' OR
         (x.receipt->>'purchase_pending'='true' AND c.evidence->'usage' IS NOT NULL))
        THEN (c.evidence->>'purchase_micros')::numeric
@@ -234,8 +240,8 @@ SELECT 'display',concat(x.account_id,'/',x.announcement_id,'/',md5(x.scope_key))
  WHERE coalesce(x.shown_at,x.dismissed_at) IS NOT NULL
 
 UNION ALL
-SELECT 'timing',r.id::text,r.created_at,r.scope_id,r.project_id,r.actor_id,r.id,r.model_id,r.origin,m.document->>'capability',r.state,'ms',floor(extract(epoch FROM (r.updated_at-r.created_at))*1000)
- FROM ai.request r JOIN ai.model m ON m.id=r.model_id WHERE r.state IN ('settled','released') AND r.updated_at>=r.created_at
+SELECT 'timing',r.id::text,r.created_at,r.scope_id,r.project_id,r.actor_id,r.id,r.model_id,r.origin,coalesce(r.contract->>'capability',m.document->>'capability'),r.state,'ms',floor(extract(epoch FROM (r.updated_at-r.created_at))*1000)
+ FROM ai.request r LEFT JOIN ai.model m ON m.id=r.model_id WHERE r.state IN ('settled','released') AND r.updated_at>=r.created_at
 UNION ALL
 SELECT 'operation_timing',o.id::text,o.confirmed_at,p.owner_scope_id,o.project_id,o.confirmed_by,o.id,o.model_profile_version_id,o.origin,o.capability,o.status,'ms',floor(extract(epoch FROM (o.finished_at-o.confirmed_at))*1000)
  FROM operation.operation o JOIN workspace.project p ON p.id=o.project_id WHERE NOT o.is_delete AND o.status IN ('completed','failed') AND o.finished_at>=o.confirmed_at
@@ -251,7 +257,7 @@ SELECT 'legacy_attempt',x.id::text,x.create_time,p.owner_scope_id,o.project_id,o
  UNION ALL SELECT 'reuse',id::text,media_asset_id::text FROM operation.operation_input WHERE media_asset_id IS NOT NULL
  UNION ALL SELECT 'delivery',e.id::text,v.id::text FROM mediatool.export_job e JOIN canvas.collab_version v ON v.document_id=e.canvas_id AND v.revision=e.source_revision WHERE e.status='succeeded'
 )
-SELECT s.*,coalesce(m.name,mp.display_name),coalesce(cs.physical_scope_id,CASE WHEN s.kind='organization' THEN s.key::uuid END),cs.kind,coalesce(l.artifact_key,CASE WHEN s.kind IN ('ai_output','agent_text','manual_result') THEN s.key END),
+SELECT s.*,coalesce(m.name,lm.name,mp.display_name),coalesce(cs.physical_scope_id,CASE WHEN s.kind='organization' THEN s.key::uuid END),cs.kind,coalesce(l.artifact_key,CASE WHEN s.kind IN ('ai_output','agent_text','manual_result') THEN s.key END),
  CASE WHEN usage.kind IS NOT NULL THEN u.display_name END,
  CASE WHEN usage.kind IS NOT NULL THEN p.name END,
  CASE WHEN usage.kind IS NOT NULL THEN d.id END,
@@ -261,6 +267,7 @@ SELECT s.*,coalesce(m.name,mp.display_name),coalesce(cs.physical_scope_id,CASE W
  LEFT JOIN artifact_links l ON l.kind=s.kind AND l.key=s.key
  LEFT JOIN workspace.creation_scope cs ON cs.id=s.scope_id
  LEFT JOIN ai.model m ON m.id=s.model_id
+ LEFT JOIN ai.logical_model lm ON lm.id=s.model_id
  LEFT JOIN catalog.model_profile_version v ON v.id=s.model_id LEFT JOIN catalog.model_profile mp ON mp.id=v.model_profile_id
  LEFT JOIN operation.operation usage_op ON s.kind='operation' AND usage_op.id=s.task_id
  LEFT JOIN ai.request usage_request ON s.kind='request' AND usage_request.id=s.task_id

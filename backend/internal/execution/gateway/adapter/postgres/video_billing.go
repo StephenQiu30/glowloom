@@ -67,7 +67,7 @@ func saveVideoReceipt(ctx context.Context, tx *gorm.DB, request, attempt uuid.UU
 			return domain.ErrInvalid
 		}
 	}
-	if err := tx.Exec("UPDATE ai.attempt SET receipt=?::jsonb,digest=?,state='received' WHERE id=?", string(raw), digest, attempt).Error; err != nil {
+	if err := tx.Exec("UPDATE ai.attempt SET receipt=?::jsonb,digest=?,state='received',received_at=clock_timestamp() WHERE id=?", string(raw), digest, attempt).Error; err != nil {
 		return err
 	}
 	q := tx.Exec("UPDATE ai.request SET state=?,updated_at=clock_timestamp() WHERE id=? AND state IN ('sending','pending','unknown')", state, request)
@@ -84,16 +84,19 @@ func saveVideoReceipt(ctx context.Context, tx *gorm.DB, request, attempt uuid.UU
 	return taskruntime.Enqueue(ctx, tx, work, request.String(), time.Now())
 }
 
-func videoDeliveryReady(tx *gorm.DB, request uuid.UUID, variable bool) (bool, error) {
+func deliveryReady(tx *gorm.DB, request uuid.UUID, kind string, count int, variable bool) (bool, error) {
+	if count <= 0 || count > 32 {
+		return false, domain.ErrUnknown
+	}
 	var ready bool
-	err := tx.Raw(`SELECT EXISTS(
- SELECT 1 FROM ai.output o JOIN media.media_asset a ON a.id=o.asset_id AND a.source_ai_request_id=o.request_id AND a.sha256=o.sha256
- WHERE o.request_id=? AND o.kind='video' AND o.state='ready' AND a.kind='video'
- AND (a.status='ready' OR (? AND a.status='processing')) AND a.moderation_status='passed' AND NOT a.is_delete)`, request, variable).Scan(&ready).Error
+	err := tx.Raw(`SELECT count(*)=? AND min(o.ordinal)=1 AND max(o.ordinal)=?
+ FROM ai.output o JOIN media.media_asset a ON a.id=o.asset_id AND a.source_ai_request_id=o.request_id AND a.sha256=o.sha256
+ WHERE o.request_id=? AND o.kind=? AND o.state='ready' AND a.kind=o.kind
+ AND (a.status='ready' OR (? AND a.status='processing')) AND a.moderation_status='passed' AND NOT a.is_delete`, count, count, request, kind, variable).Row().Scan(&ready)
 	return ready, err
 }
 
-func publishSettledVideo(tx *gorm.DB, request uuid.UUID) error {
+func publishSettledMedia(tx *gorm.DB, request uuid.UUID, count int) error {
 	q := tx.Exec(`UPDATE media.media_asset a SET status='ready',update_time=clock_timestamp()
 		FROM ai.output o WHERE o.request_id=? AND o.asset_id=a.id AND o.sha256=a.sha256
 		AND a.source_ai_request_id=o.request_id AND o.state='ready' AND a.status='processing'
@@ -101,14 +104,14 @@ func publishSettledVideo(tx *gorm.DB, request uuid.UUID) error {
 	if q.Error != nil {
 		return q.Error
 	}
-	if q.RowsAffected != 1 {
+	if q.RowsAffected != int64(count) {
 		return domain.ErrConflict
 	}
 	return nil
 }
 
 func (s *Store) reconcileSavedUsage(ctx context.Context, tx *gorm.DB, model domain.Model, in Reconciliation, digest, state string) (domain.Record, error) {
-	if state != "unknown" || in.Usage == nil || in.Usage.Validate() != nil || model.VideoMetering != nil && !in.Usage.IsVideoUsage() {
+	if state != "unknown" && state != "released" || in.Usage == nil || in.Usage.Validate() != nil || model.VideoMetering != nil && !in.Usage.IsVideoUsage() {
 		return domain.Record{}, domain.ErrInvalid
 	}
 	var attempt struct{ Contract, Receipt []byte }
@@ -118,7 +121,7 @@ func (s *Store) reconcileSavedUsage(ctx context.Context, tx *gorm.DB, model doma
 	}
 	var original domain.Receipt
 	var route domain.Route
-	if q.RowsAffected != 1 || json.Unmarshal(attempt.Receipt, &original) != nil || !original.PurchasePending ||
+	if q.RowsAffected != 1 || json.Unmarshal(attempt.Receipt, &original) != nil || !original.PurchasePending || state == "released" && !original.DeliveryFailed ||
 		original.UpstreamID != "" && in.Reference != original.UpstreamID || json.Unmarshal(attempt.Contract, &route) != nil {
 		return domain.Record{}, domain.ErrConflict
 	}
@@ -132,13 +135,22 @@ func (s *Store) reconcileSavedUsage(ctx context.Context, tx *gorm.DB, model doma
 	}
 	usage := *in.Usage
 	if model.VideoMetering != nil {
-		usage = frozen.VideoUsage(usage.Output)
+		measured := frozen.VideoUsage(usage.Output)
+		if model.Release != nil && (usage.VideoResolution != "" && usage.VideoResolution != measured.VideoResolution ||
+			usage.VideoReference && !measured.VideoReference) {
+			return domain.Record{}, domain.ErrConflict
+		}
+		usage = measured
 	}
 	if tariff := model.Price.MediaTariff; tariff != nil {
 		if tariff.ArkAudio != nil {
 			usage.AudioMode = frozen.Mode
 		}
 		if tariff.Image != nil {
+			if model.Release != nil && (usage.ReferenceImages != 0 && usage.ReferenceImages != int64(len(frozen.References)) ||
+				usage.ImageLayers && frozen.Mode != "image_layers") {
+				return domain.Record{}, domain.ErrConflict
+			}
 			usage.ImageLayers = frozen.Mode == "image_layers"
 			usage.ReferenceImages = int64(len(frozen.References))
 		}
@@ -148,12 +160,30 @@ func (s *Store) reconcileSavedUsage(ctx context.Context, tx *gorm.DB, model doma
 	if err != nil {
 		return domain.Record{}, err
 	}
+	if model.Release != nil {
+		units, err := model.MediaUnits(frozen, usage)
+		if err != nil {
+			return domain.Record{}, err
+		}
+		if err := writeUsageFacts(tx, in.Attempt, model, in.Reference, digest, units, original.DeliveryFailed); err != nil {
+			return domain.Record{}, err
+		}
+	}
 	evidence := videoUsageEvidence{Reconciliation: in, PurchaseMicros: &cost}
 	if err := tx.Exec("INSERT INTO ai.reconciliation(request_id,attempt_id,actor_id,digest,evidence) VALUES(?,?,?,?,?::jsonb)", in.Request, in.Attempt, s.actor.ID, digest, string(mustJSON(evidence))).Error; err != nil {
 		return domain.Record{}, err
 	}
+	if state == "released" {
+		// A late invoice can only close the supplier side of a failed task.
+		return scanRecord(tx, in.Request)
+	}
 	if err := tx.Exec("UPDATE ai.request SET state='received',updated_at=clock_timestamp() WHERE id=?", in.Request).Error; err != nil {
 		return domain.Record{}, err
+	}
+	if model.RequiresDelivery() && model.Capability == "image.generate" {
+		if err := taskruntime.Enqueue(ctx, tx, DeliveryKind, in.Request.String(), time.Now()); err != nil {
+			return domain.Record{}, err
+		}
 	}
 	inner := *s
 	inner.db = tx

@@ -106,7 +106,7 @@ func (b *Boundary) gatewayQuote(ctx context.Context, tx *gorm.DB, s domain.Scope
 	if err != nil {
 		return domain.CallResult{}, err
 	}
-	raw, err := json.Marshal(map[string]any{"operation_id": quote.OperationID, "quote_micros": quote.QuoteMicros, "quote_detail": quote.QuoteDetail, "expires_at": quote.ExpiresAt, "price_version": model.ID, "model_version": model.ID, "source": input.Source})
+	raw, err := json.Marshal(map[string]any{"operation_id": quote.OperationID, "quote_micros": quote.QuoteMicros, "quote_detail": quote.QuoteDetail, "expires_at": quote.ExpiresAt, "price_version": model.VersionID(), "model_version": model.VersionID(), "source": input.Source})
 	return domain.CallResult{Status: domain.CallStatusCompleted, Result: raw}, err
 }
 

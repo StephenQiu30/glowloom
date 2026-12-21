@@ -9,6 +9,7 @@ import (
 	"gorm.io/gorm"
 
 	pg "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/postgres"
+	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/provider"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
 	agentpb "github.com/StephenQiu30/glowloom-server/backend/internal/gen/agent"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
@@ -19,13 +20,7 @@ import (
 func (r *Runtime) RegisterWorker(handlers map[string]taskruntime.Handler) {
 	handlers[pg.OnboardingKind] = r.onboard
 	handlers[pg.ImageUsageKind] = r.recoverImageUsage
-	handlers["ai.recover"] = func(ctx context.Context, job taskruntime.Job) (time.Time, error) {
-		id, err := uuid.Parse(job.BusinessID)
-		if err != nil {
-			return time.Time{}, err
-		}
-		return pg.New(r.DB, identity.Principal{}, nil).RecoverStale(ctx, id)
-	}
+	handlers["ai.recover"] = r.recoverDispatch
 	handlers[pg.DeliveryKind] = func(ctx context.Context, job taskruntime.Job) (time.Time, error) {
 		id, err := uuid.Parse(job.BusinessID)
 		if err != nil {
@@ -88,20 +83,26 @@ func (r *Runtime) RegisterWorker(handlers map[string]taskruntime.Handler) {
 		}
 		// Atomic with the receipt or a proven pre-send release. Replaying
 		// this job only acknowledges a durable decision; it cannot send.
-		if record.ReleaseID == uuid.Nil {
+		if record.ReleaseID == uuid.Nil || record.Origin == "agent_gateway" {
 			return time.Time{}, nil
 		}
 		ack := &agentpb.AcknowledgeSettlementRequest{RequestId: id.String(), ScopeId: record.Scope.String(), ModelReleaseId: record.ReleaseID.String()}
 		switch {
-		case record.State == "released":
+		case record.State == "released" && record.Receipt == nil:
 			ack.ReleasedBeforeSend = true
-		case record.State == "settled" && record.Receipt != nil && record.Receipt.AgentDispatchID != "":
+		case (record.State == "settled" || record.State == "released") && record.Receipt != nil && record.Receipt.AgentDispatchID != "":
+			if record.Receipt.DeliveryFailed {
+				ack.ProviderFailed = &record.Receipt.DeliveryFailed
+			}
 			ack.DispatchId = record.Receipt.AgentDispatchID
 			ack.AttemptId = record.Receipt.AgentAttemptID
 			ack.ProviderRequestId = record.Receipt.UpstreamID
 		default:
 			// A manually reconciled statement has no successful SDK receipt.
 			return time.Time{}, nil
+		}
+		if r.AgentGateway == nil {
+			return time.Now().Add(5 * time.Second), domain.ErrUnavailable
 		}
 		ackCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
@@ -110,6 +111,38 @@ func (r *Runtime) RegisterWorker(handlers map[string]taskruntime.Handler) {
 		}
 		return time.Time{}, nil
 	}
+}
+
+// recoverDispatch never issues a generation request. A missing binding
+// leaves the hold unresolved until independent evidence arrives.
+func (r *Runtime) recoverDispatch(ctx context.Context, job taskruntime.Job) (time.Time, error) {
+	id, err := uuid.Parse(job.BusinessID)
+	if err != nil {
+		return time.Time{}, err
+	}
+	store := pg.New(r.DB, identity.Principal{}, nil)
+	next, err := store.RecoverStale(ctx, id)
+	if err != nil || !next.IsZero() {
+		return next, err
+	}
+	d, err := store.MissingVideoTask(ctx, id)
+	if err != nil || d.Attempt == uuid.Nil {
+		return time.Time{}, err
+	}
+	if r.AgentGateway == nil {
+		return time.Now().Add(time.Minute), domain.ErrUnavailable
+	}
+	lookup, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	task, err := r.AgentGateway.GetMediaTask(lookup, provider.MediaBinding(d))
+	if err != nil {
+		return time.Now().Add(time.Minute), err
+	}
+	if task == "" {
+		return time.Time{}, nil
+	}
+	_, err = store.SavePending(ctx, d, domain.Receipt{Pending: true, UpstreamID: task, AgentDispatchID: id.String(), AgentAttemptID: d.Attempt.String()})
+	return time.Time{}, err
 }
 
 type imageCostReader interface {

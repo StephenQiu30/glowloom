@@ -3,6 +3,8 @@ package aigateway
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"slices"
 	"sort"
 	"time"
 
@@ -12,6 +14,7 @@ import (
 	scopewire "github.com/StephenQiu30/glowloom-server/backend/internal/app/scope"
 	catalog "github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/application"
 	catalogdomain "github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/domain"
+	pg "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/postgres"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 )
@@ -37,293 +40,215 @@ func (c Catalog) ListModelsForProject(ctx context.Context, a identity.Principal,
 		} else if err := ReadAuthority(ctx, tx, a, a.ScopeID, in.ProjectID, false); err != nil {
 			return err
 		}
-		query := `SELECT a.document,a.capability,a.route_id,a.credential_id,
-			r.document->'driver_config'->>'adapter_key' AS adapter,r.document->>'upstream_model' AS upstream_model,
-			p.payload->>'display_name' AS preset_name, p.payload->>'adapter_key' AS preset_adapter,
-			v.payload->>'name' AS preset_provider,
-			p.payload->'execution'->'limits'->'roles' AS reference_roles
-			FROM ai.available_model a JOIN ai.route r ON r.id=a.route_id
-			LEFT JOIN catalog.model_preset p ON a.document->>'preset_key'=p.preset_version_id::text || '/' || p.model_key
-			 AND p.payload->>'capability'=a.capability
-			 AND (a.document->>'protocol'<>'media' OR p.payload->>'adapter_key'=r.document->'driver_config'->>'adapter_key')
-			 AND p.payload->>'provider_model_id'=r.document->>'upstream_model'
-			LEFT JOIN catalog.provider_preset_version v ON v.id=p.preset_version_id
-			WHERE true`
-		args := []any{}
-		if in.Capability != "" {
-			query += " AND a.capability=?"
-			args = append(args, in.Capability)
-		}
-		if in.Mode != "" {
-			query += " AND (a.capability='text.generate' AND ?='text_to_text' OR a.document->>'protocol'='media' AND a.document->'modes' @> jsonb_build_array(?::text))"
-			args = append(args, in.Mode, in.Mode)
-		}
-		if in.ModelKey != "" {
-			query += " AND a.name=?"
-			args = append(args, in.ModelKey)
-		}
-		if in.After != nil {
-			query += " AND (a.name,a.id)>(?,?)"
-			args = append(args, in.After.Key, in.After.ID)
+		rows, err := catalogCandidates(tx, in)
+		if err != nil {
+			return err
 		}
 		limit := in.Limit
 		if limit < 1 {
 			limit = 20
 		}
-		query += " ORDER BY a.name,a.id LIMIT ?"
-		args = append(args, limit+1)
-		var rows []struct {
-			PresetName, PresetAdapter, PresetProvider string
-			Document, ReferenceRoles                  []byte
-			Capability, Adapter, UpstreamModel        string
-			RouteID, CredentialID                     uuid.UUID
-		}
-		if err := tx.Raw(query, args...).Scan(&rows).Error; err != nil {
-			return err
-		}
-		for i, row := range rows {
-			if i == limit {
-				last := result.Models[i-1]
+		for _, row := range rows {
+			m, err := row.model(tx)
+			if errors.Is(err, domain.ErrUnavailable) {
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			if len(result.Models) == limit {
+				last := result.Models[limit-1]
 				result.Next = &catalog.ModelCatalogCursor{Key: last.Key, ID: last.ID}
 				break
 			}
-			var m domain.Model
-			if json.Unmarshal(row.Document, &m) != nil || m.Validate() != nil {
-				return domain.ErrInvalid
-			}
-			capability := row.Capability
-			modes := []string{"text_to_text"}
-			roles := []string{"prompt"}
-			limits := json.RawMessage(`{"max_outputs":1}`)
-			if m.Protocol == "media" {
-				modes = m.Modes
-				roles, limits = catalogMediaReferences(m, row.Adapter, row.UpstreamModel, row.ReferenceRoles)
-			}
-			schema, _ := json.Marshal([]map[string]any{{"field": "max_tokens", "label": "最大输出", "type": "integer", "component": "input", "min": 1, "max": m.MaxOutput, "default": min(int64(8192), m.MaxOutput)}})
-			if m.Protocol == "media" {
-				fields := []map[string]any{}
-				names := []string{}
-				for name := range m.Parameters {
-					names = append(names, name)
-				}
-				sort.Strings(names)
-				for _, name := range names {
-					p := m.Parameters[name]
-					f := map[string]any{"field": name, "label": name, "type": p.Type, "component": "input"}
-					if len(p.ForModes) > 0 {
-						f["for_modes"] = p.ForModes
-					}
-					if p.Type == "boolean" {
-						f["component"] = "switch"
-						switch name {
-						case "generate_audio":
-							f["label"] = "生成声音"
-						case "watermark":
-							f["label"] = "视频水印"
-						}
-					}
-					if p.Min != nil {
-						f["min"] = *p.Min
-					}
-					if p.Max != nil {
-						f["max"] = *p.Max
-					}
-					if p.Default != nil {
-						f["default"] = p.Default
-					}
-					if len(p.Enum) > 0 {
-						f["enum"] = p.Enum
-						f["component"] = "select"
-					}
-					fields = append(fields, f)
-				}
-				schema, _ = json.Marshal(fields)
-			}
-			// This display price is not accepted for charging. All actual quotes come
-			// from the new money contract and are frozen in ai.request.
-			input, _ := m.Price.UpperCost(1000, 0)
-			output, _ := m.Price.UpperCost(0, 1000)
-			price, _ := json.Marshal(map[string]any{"input_micros_per_1k": input, "output_micros_per_1k": output, "gateway_quote_required": true})
-			unit := "per_1k_tokens"
-			if m.Protocol == "media" {
-				unit = "per_request"
-				if m.Price.MediaTariff != nil {
-					price = json.RawMessage(`{"gateway_quote_required":true}`)
-				} else {
-					amount, _ := m.Price.Cost(domain.Usage{})
-					price, _ = json.Marshal(map[string]any{"micros": amount, "gateway_quote_required": true})
-				}
-			}
-			region := catalogdomain.RegionOverseas
-			window := m.MaxInput + m.MaxOutput
-			if capability == domain.EmbeddingCapability {
-				region = catalogdomain.RegionDomestic
-				modes, roles = []string{}, []string{"text"}
-				schema = json.RawMessage("[]")
-				limits, _ = json.Marshal(map[string]int{"dimensions": domain.EmbeddingDimensions})
-				window = m.MaxInput
-			}
-			// The view requires a published model, an enabled route and an active credential.
-			// These modes are selectable under that contract. Supplier trial evidence is recorded separately.
-			availability := catalog.ModelAvailability{Available: true, ReleaseID: m.ID, ModelVersionID: m.ID,
-				PriceVersionID: m.ID, ConfigVersionID: row.RouteID, CredentialID: row.CredentialID,
-				ModeAvailability: make([]catalog.ModeAvailability, 0, len(modes)), UnavailableReasons: []string{}}
-			for _, mode := range modes {
-				availability.ModeAvailability = append(availability.ModeAvailability,
-					catalog.ModeAvailability{Mode: mode, Available: true, UnavailableReasons: []string{}})
-			}
-			item := catalog.ModelCatalogItem{ModelAvailability: availability, ID: m.ID, ReleaseID: m.ID, Key: m.Name, DisplayName: m.Name, Capability: capability, InputRoles: roles, Status: catalogdomain.ModelStatus("active"), ProviderID: m.ID, ProviderName: "AI网关", ProviderAdapterKey: m.Protocol, ProviderRegion: region, ProviderStatus: catalogdomain.ProviderStatus("active"), CredentialPresent: true,
-				CurrentVersion: &catalog.ModelCatalogVersion{ID: m.ID, VersionNo: 1, ContextWindow: int(window), Modes: modes, Limits: limits, ParamSchema: schema},
-				CurrentPrice:   &catalog.ModelCatalogPrice{ID: m.ID, VersionNo: 1, Unit: unit, Rule: price, Currency: "CNY", EffectiveFrom: time.Unix(0, 0)}}
-
-			applyPresetIdentity(&item, row.UpstreamModel, row.PresetName, row.PresetAdapter, row.PresetProvider)
-			result.Models = append(result.Models, item)
-		}
-		// Also project unified BeefTV-aligned ai.logical_model entries so newly added
-		// channels/models immediately appear in creator pickers without legacy onboarding.
-		seenKeys := make(map[string]bool, len(result.Models))
-		for _, m := range result.Models {
-			seenKeys[m.Key] = true
-		}
-		var lmRows []struct {
-			ID           uuid.UUID
-			Code         string
-			Name         string
-			Icon         string
-			Capability   string
-			ChannelID    uuid.UUID
-			ChannelName  string
-			ChannelIcon  string
-			RouteID      uuid.UUID
-			CredentialID uuid.UUID
-		}
-		lmErr := tx.Raw(`
-			SELECT m.id, m.code, m.name, m.icon, m.capability,
-			       ch.id AS channel_id, ch.name AS channel_name, ch.preset_id AS channel_icon,
-			       r.id AS route_id, cr.id AS credential_id
-			FROM ai.logical_model m
-			JOIN LATERAL (
-				SELECT rt.id, rt.channel_id
-				FROM ai.logical_model_route rt
-				JOIN ai.channel c ON c.id = rt.channel_id AND c.enabled = true AND c.deleted_at IS NULL
-				WHERE rt.revision_id = m.active_revision_id AND rt.enabled = true AND rt.upstream_delisted = false
-				ORDER BY rt.priority ASC, rt.weight DESC LIMIT 1
-			) r ON true
-			JOIN ai.channel ch ON ch.id = r.channel_id
-			JOIN LATERAL (
-				SELECT id FROM ai.channel_credential
-				WHERE channel_id = ch.id AND state = 'active'
-				ORDER BY weight DESC, created_at ASC LIMIT 1
-			) cr ON true
-			WHERE m.archived_at IS NULL AND m.enabled = true
-			ORDER BY m.sort_order ASC, m.code ASC
-		`).Scan(&lmRows).Error
-		if lmErr == nil {
-			for _, lm := range lmRows {
-				if seenKeys[lm.Code] {
-					continue
-				}
-				capStr := mapUnifiedCapability(lm.Capability)
-				if in.Capability != "" && capStr != in.Capability {
-					continue
-				}
-				if in.ModelKey != "" && lm.Code != in.ModelKey {
-					continue
-				}
-				modes := defaultModesForUnifiedCap(capStr)
-				if in.Mode != "" {
-					matched := false
-					for _, md := range modes {
-						if md == in.Mode {
-							matched = true
-							break
-						}
-					}
-					if !matched {
-						continue
-					}
-				}
-				avail := catalog.ModelAvailability{
-					Available:          true,
-					ReleaseID:          lm.ID,
-					ModelVersionID:     lm.ID,
-					PriceVersionID:     lm.ID,
-					ConfigVersionID:    lm.RouteID,
-					CredentialID:       lm.CredentialID,
-					ModeAvailability:   make([]catalog.ModeAvailability, 0, len(modes)),
-					UnavailableReasons: []string{},
-				}
-				for _, md := range modes {
-					avail.ModeAvailability = append(avail.ModeAvailability, catalog.ModeAvailability{Mode: md, Available: true, UnavailableReasons: []string{}})
-				}
-				result.Models = append(result.Models, catalog.ModelCatalogItem{
-					ModelAvailability:  avail,
-					ID:                 lm.ID,
-					ReleaseID:          lm.ID,
-					Key:                lm.Code,
-					DisplayName:        lm.Name,
-					Capability:         capStr,
-					InputRoles:         []string{"prompt"},
-					Status:             catalogdomain.ModelStatus("active"),
-					ProviderID:         lm.ChannelID,
-					ProviderName:       lm.ChannelName,
-					ProviderAdapterKey: lm.ChannelIcon,
-					ProviderRegion:     catalogdomain.RegionOverseas,
-					ProviderStatus:     catalogdomain.ProviderStatus("active"),
-					CredentialPresent:  true,
-					CurrentVersion: &catalog.ModelCatalogVersion{
-						ID:            lm.ID,
-						VersionNo:     1,
-						ContextWindow: 128000,
-						Modes:         modes,
-						Limits:        json.RawMessage(`{"max_outputs":1}`),
-						ParamSchema:   json.RawMessage(`[]`),
-					},
-					CurrentPrice: &catalog.ModelCatalogPrice{
-						ID:            lm.ID,
-						VersionNo:     1,
-						Unit:          "per_1k_tokens",
-						Rule:          json.RawMessage(`{"gateway_quote_required":false}`),
-						Currency:      "CNY",
-						EffectiveFrom: time.Unix(0, 0),
-					},
-				})
-				seenKeys[lm.Code] = true
-			}
+			result.Models = append(result.Models, projectModel(m, row))
 		}
 		return nil
 	})
 	return result, err
 }
 
-func mapUnifiedCapability(c string) string {
-	switch c {
-	case "image":
-		return "image.generate"
-	case "video":
-		return "video.generate"
-	case "audio":
-		return "audio.generate"
-	case "embedding":
-		return domain.EmbeddingCapability
-	default:
-		return "text.generate"
-	}
+type catalogCandidate struct {
+	ID, ReleaseID, RouteID, CredentialID, ProviderID      uuid.UUID
+	Name, DisplayName, Capability, Adapter, UpstreamModel string
+	PresetName, PresetAdapter, PresetProvider             string
+	Document, ReferenceRoles                              []byte
+	Revision                                              int
+	ValidFrom                                             time.Time
 }
 
-func defaultModesForUnifiedCap(capStr string) []string {
-	switch capStr {
-	case "image.generate":
-		return []string{"text2image", "image2image"}
-	case "video.generate":
-		return []string{"text2video", "image2video"}
-	case "audio.generate":
-		return []string{"text2audio"}
-	case domain.EmbeddingCapability:
-		return []string{}
-	default:
-		return []string{"text_to_text"}
+// Candidates are not permission to spend. Every logical release is compiled
+// using the same checks as admission before it can be selected or quoted.
+func (row catalogCandidate) model(tx *gorm.DB) (domain.Model, error) {
+	if row.ReleaseID != uuid.Nil {
+		m, _, err := pg.PreviewRelease(tx.Statement.Context, tx, row.ReleaseID)
+		return m, err
 	}
+	var m domain.Model
+	if json.Unmarshal(row.Document, &m) != nil || m.Validate() != nil {
+		return m, domain.ErrInvalid
+	}
+	return m, nil
+}
+
+// Resolve aliases, editor IDs, defaults and the project picker from one ordered
+// projection. A disabled logical product never falls back to a same-name route.
+func catalogCandidates(tx *gorm.DB, in catalog.ListModelsInput) ([]catalogCandidate, error) {
+	query := `SELECT * FROM (
+ SELECT a.id,NULL::uuid AS release_id,a.name,a.name AS display_name,a.document,a.capability,a.route_id,a.credential_id,
+   a.id AS provider_id,1 AS revision,to_timestamp(0) AS valid_from,
+   r.document->'driver_config'->>'adapter_key' AS adapter,r.document->>'upstream_model' AS upstream_model,
+   p.payload->>'display_name' AS preset_name,p.payload->>'adapter_key' AS preset_adapter,
+   v.payload->>'name' AS preset_provider,p.payload->'execution'->'limits'->'roles' AS reference_roles,
+   a.document->'modes' AS modes
+ FROM ai.available_model a JOIN ai.route r ON r.id=a.route_id
+ LEFT JOIN catalog.model_preset p ON a.document->>'preset_key'=p.preset_version_id::text||'/'||p.model_key
+  AND p.payload->>'capability'=a.capability
+  AND (a.document->>'protocol'<>'media' OR p.payload->>'adapter_key'=r.document->'driver_config'->>'adapter_key')
+  AND p.payload->>'provider_model_id'=r.document->>'upstream_model'
+ LEFT JOIN catalog.provider_preset_version v ON v.id=p.preset_version_id
+ WHERE NOT EXISTS(SELECT 1 FROM ai.logical_model l WHERE l.code=a.name AND l.capability IN ('chat','image','video'))
+ UNION ALL
+ SELECT m.id,l.id,m.code,m.name,NULL::jsonb,CASE WHEN s.mode='chat' THEN 'text.generate' ELSE s.mode||'.generate' END,
+  l.route_id,l.credential_id,c.id,rev.version,t.valid_from,c.api_format,r.upstream_model_id,
+  p.payload->>'display_name',c.api_format,c.name,p.payload->'execution'->'limits'->'roles',to_jsonb(s.approved_modes)
+ FROM ai.logical_model m JOIN ai.model_release l ON l.id=m.current_release_id
+ JOIN ai.logical_model_revision rev ON rev.id=l.revision_id JOIN ai.mode_spec s ON s.id=l.mode_spec_id
+ JOIN ai.logical_model_route r ON r.id=l.route_id JOIN ai.channel c ON c.id=r.channel_id
+ JOIN ai.tariff_version t ON t.id=l.sale_version_id
+ LEFT JOIN catalog.media_profile f ON f.upstream_revision_id=s.upstream_revision_id
+ LEFT JOIN catalog.model_preset p ON p.preset_version_id=f.preset_version_id AND p.model_key=f.model_key
+ WHERE m.archived_at IS NULL AND m.enabled
+ ) a WHERE true`
+	args := []any{}
+	if in.Capability != "" {
+		query += " AND a.capability=?"
+		args = append(args, in.Capability)
+	}
+	if in.Mode != "" {
+		query += " AND ((a.capability='text.generate' AND ?='text_to_text') OR a.modes @> jsonb_build_array(?::text))"
+		args = append(args, in.Mode, in.Mode)
+	}
+	if in.ModelKey != "" {
+		query += " AND a.name=?"
+		args = append(args, in.ModelKey)
+	}
+	if in.After != nil {
+		query += " AND (a.name,a.id)>(?,?)"
+		args = append(args, in.After.Key, in.After.ID)
+	}
+	var rows []catalogCandidate
+	err := tx.Raw(query+" ORDER BY a.name,a.id", args...).Scan(&rows).Error
+	return rows, err
+}
+
+func projectModel(m domain.Model, row catalogCandidate) catalog.ModelCatalogItem {
+	capability := row.Capability
+	modes := []string{"text_to_text"}
+	roles := []string{"prompt"}
+	limits := json.RawMessage(`{"max_outputs":1}`)
+	if m.Protocol == "media" {
+		modes = m.Modes
+		roles, limits = catalogMediaReferences(m, row.Adapter, row.UpstreamModel, row.ReferenceRoles)
+	}
+	schema, _ := json.Marshal([]map[string]any{{"field": "max_tokens", "label": "最大输出", "type": "integer", "component": "input", "min": 1, "max": m.MaxOutput, "default": min(int64(8192), m.MaxOutput)}})
+	if m.Protocol == "media" {
+		fields := []map[string]any{}
+		names := []string{}
+		for name := range m.Parameters {
+			names = append(names, name)
+		}
+		sort.Strings(names)
+		for _, name := range names {
+			p := m.Parameters[name]
+			f := map[string]any{"field": name, "label": name, "type": p.Type, "component": "input"}
+			if len(p.ForModes) > 0 {
+				allowed := slices.DeleteFunc(slices.Clone(p.ForModes), func(mode string) bool { return !slices.Contains(m.Modes, mode) })
+				if len(allowed) == 0 {
+					continue
+				}
+				f["for_modes"] = allowed
+			}
+			if p.Type == "boolean" {
+				f["component"] = "switch"
+				switch name {
+				case "generate_audio":
+					f["label"] = "生成声音"
+				case "watermark":
+					f["label"] = "视频水印"
+				}
+			}
+			if p.Min != nil {
+				f["min"] = *p.Min
+			}
+			if p.Max != nil {
+				f["max"] = *p.Max
+			}
+			if p.Default != nil {
+				f["default"] = p.Default
+			}
+			if len(p.Enum) > 0 {
+				f["enum"] = p.Enum
+				f["component"] = "select"
+			}
+			fields = append(fields, f)
+		}
+		schema, _ = json.Marshal(fields)
+	}
+	// This display price is not accepted for charging. All actual quotes come
+	// from the new money contract and are frozen in ai.request.
+	input, _ := m.Price.UpperCost(1000, 0)
+	output, _ := m.Price.UpperCost(0, 1000)
+	price, _ := json.Marshal(map[string]any{"input_micros_per_1k": input, "output_micros_per_1k": output, "gateway_quote_required": true})
+	unit := "per_1k_tokens"
+	if m.Protocol == "media" {
+		unit = "per_request"
+		if m.Price.MediaTariff != nil || m.VideoMetering != nil {
+			if m.VideoMetering != nil {
+				unit = "per_million_video_tokens"
+			} else if m.Price.MediaTariff.Image != nil {
+				unit = "per_image"
+			}
+			price = json.RawMessage(`{"gateway_quote_required":true}`)
+		} else {
+			amount, _ := m.Price.Cost(domain.Usage{})
+			price, _ = json.Marshal(map[string]any{"micros": amount, "gateway_quote_required": true})
+		}
+	}
+	region := catalogdomain.RegionOverseas
+	window := m.MaxInput + m.MaxOutput
+	priceID := m.ID
+	priceVersion := 1
+	if m.Release != nil {
+		priceID = m.Release.SaleVersionID
+		priceVersion = int(m.SaleVersion)
+		window = m.Release.ContextTokens
+	}
+	if row.Adapter == "volcengine_ark" {
+		region = catalogdomain.RegionDomestic
+	}
+	if capability == domain.EmbeddingCapability {
+		region = catalogdomain.RegionDomestic
+		modes, roles = []string{}, []string{"text"}
+		schema = json.RawMessage("[]")
+		limits, _ = json.Marshal(map[string]int{"dimensions": domain.EmbeddingDimensions})
+		window = m.MaxInput
+	}
+	// The view requires a published model, an enabled route and an active credential.
+	// These modes are selectable under that contract. Supplier trial evidence is recorded separately.
+	availability := catalog.ModelAvailability{Available: true, ReleaseID: m.VersionID(), ModelVersionID: m.VersionID(),
+		PriceVersionID: priceID, ConfigVersionID: row.RouteID, CredentialID: row.CredentialID,
+		ModeAvailability: make([]catalog.ModeAvailability, 0, len(modes)), UnavailableReasons: []string{}}
+	for _, mode := range modes {
+		availability.ModeAvailability = append(availability.ModeAvailability,
+			catalog.ModeAvailability{Mode: mode, Available: true, UnavailableReasons: []string{}})
+	}
+	item := catalog.ModelCatalogItem{ModelAvailability: availability, ID: m.ID, ReleaseID: m.VersionID(), Key: m.Name, DisplayName: row.DisplayName, Capability: capability, InputRoles: roles, Status: catalogdomain.ModelStatus("active"), ProviderID: row.ProviderID, ProviderName: "AI网关", ProviderAdapterKey: m.Protocol, ProviderRegion: region, ProviderStatus: catalogdomain.ProviderStatus("active"), CredentialPresent: true,
+		CurrentVersion: &catalog.ModelCatalogVersion{ID: m.VersionID(), VersionNo: row.Revision, ContextWindow: int(window), Modes: modes, Limits: limits, ParamSchema: schema},
+		CurrentPrice:   &catalog.ModelCatalogPrice{ID: priceID, VersionNo: priceVersion, Unit: unit, Rule: price, Currency: "CNY", EffectiveFrom: row.ValidFrom}}
+
+	applyPresetIdentity(&item, row.UpstreamModel, row.PresetName, row.PresetAdapter, row.PresetProvider)
+	return item
 }
 
 // Preserve published aliases and routing keys. Only replace an upstream ID shown verbatim.
@@ -338,18 +263,17 @@ func applyPresetIdentity(item *catalog.ModelCatalogItem, upstream, name, adapter
 
 // readAvailableModel resolves a saved name only when its capability has one selectable version.
 func readAvailableModel(tx *gorm.DB, name, capability string) (domain.Model, error) {
-	var model domain.Model
-	var rows []struct{ Document []byte }
-	if err := tx.Raw("SELECT document FROM ai.available_model WHERE name=? AND capability=? LIMIT 2", name, capability).Scan(&rows).Error; err != nil {
-		return model, err
+	if name == "" {
+		return domain.Model{}, domain.ErrUnavailable
 	}
-	if len(rows) != 1 || json.Unmarshal(rows[0].Document, &model) != nil {
-		return model, domain.ErrUnavailable
+	rows, err := catalogCandidates(tx, catalog.ListModelsInput{ModelKey: name, Capability: capability})
+	if err != nil {
+		return domain.Model{}, err
 	}
-	if err := model.Validate(); err != nil {
-		return model, err
+	if len(rows) != 1 {
+		return domain.Model{}, domain.ErrUnavailable
 	}
-	return model, nil
+	return rows[0].model(tx)
 }
 
 var _ catalog.ListModelsStore = Catalog{}

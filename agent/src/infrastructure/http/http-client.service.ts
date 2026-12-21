@@ -71,19 +71,26 @@ export function isPrivateOrReservedIp(address: string): boolean {
   return true;
 }
 
+// This exact error is raised only by local checks before the HTTP request.
+export class OutboundTargetError extends Error {}
+
 function assertSafeTargetUrl(rawUrl: string, requireHttps = false): URL {
   const parsed = new URL(rawUrl);
   if (parsed.username || parsed.password) {
-    throw new Error('Outbound HTTP URL must not embed credentials');
+    throw new OutboundTargetError(
+      'Outbound HTTP URL must not embed credentials',
+    );
   }
   if (requireHttps) {
     if (parsed.protocol !== 'https:') {
-      throw new Error(
+      throw new OutboundTargetError(
         `Public AI provider target must use HTTPS: ${parsed.protocol}`,
       );
     }
   } else if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-    throw new Error(`Unsupported outbound protocol: ${parsed.protocol}`);
+    throw new OutboundTargetError(
+      `Unsupported outbound protocol: ${parsed.protocol}`,
+    );
   }
   return parsed;
 }
@@ -95,21 +102,27 @@ async function assertPublicHost(hostname: string): Promise<void> {
     cleanHost.endsWith('.localhost') ||
     cleanHost.endsWith('.local')
   ) {
-    throw new Error(`Blocked non-public outbound host: ${hostname}`);
+    throw new OutboundTargetError(
+      `Blocked non-public outbound host: ${hostname}`,
+    );
   }
   if (isIP(cleanHost) !== 0) {
     if (isPrivateOrReservedIp(cleanHost)) {
-      throw new Error(`Blocked private/reserved IP target: ${hostname}`);
+      throw new OutboundTargetError(
+        `Blocked private/reserved IP target: ${hostname}`,
+      );
     }
     return;
   }
   const records = await lookup(cleanHost, {all: true});
   if (records.length === 0) {
-    throw new Error(`DNS resolution returned no addresses for ${hostname}`);
+    throw new OutboundTargetError(
+      `DNS resolution returned no addresses for ${hostname}`,
+    );
   }
   for (const record of records) {
     if (isPrivateOrReservedIp(record.address)) {
-      throw new Error(
+      throw new OutboundTargetError(
         `Blocked DNS resolution to private/reserved address for ${hostname}`,
       );
     }

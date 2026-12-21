@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"strings"
 	"sync"
 
 	"google.golang.org/grpc"
@@ -127,14 +126,14 @@ func (c *GatewayClient) StreamText(ctx context.Context, req *agentpb.GatewayText
 			return classifyGatewayRPCError(recvErr, receivedAny)
 		}
 		if frame.GetFrameType() == "error" {
-			if !receivedAny && isProvenPreSendErrorCode(frame.GetErrorCode()) {
+			if !receivedAny && isProvenPreSendErrorCode(frame.GetErrorCode()) &&
+				frame.GetProviderRequestId() == "" && frame.GetUsage() == nil && len(frame.GetRawUsageJson()) == 0 && frame.GetToolCall() == nil &&
+				frame.GetTextDelta() == "" && frame.GetReasoningDelta() == "" && frame.GetFinishReason() == "" {
 				return fmt.Errorf("%w: %s", application.ErrNotSent, frame.GetErrorMessage())
 			}
 			return fmt.Errorf("%w: %s (%s)", domain.ErrUnknown, frame.GetErrorCode(), frame.GetErrorMessage())
 		}
-		if frame.GetFrameType() == "text_delta" || frame.GetFrameType() == "reasoning_delta" || frame.GetFrameType() == "tool_call" {
-			receivedAny = true
-		}
+		receivedAny = true
 		if onFrame != nil {
 			if cbErr := onFrame(frame); cbErr != nil {
 				return cbErr
@@ -157,12 +156,7 @@ func (c *GatewayClient) GenerateEmbedding(ctx context.Context, req *agentpb.Gate
 }
 
 func isProvenPreSendErrorCode(code string) bool {
-	switch strings.TrimSpace(code) {
-	case "no_healthy_channel", "provider_pre_send_failed", "provider_connect_failed", "provider_auth_failed", "shutting_down":
-		return true
-	default:
-		return false
-	}
+	return code == "no_healthy_channel" || code == "provider_pre_send_failed"
 }
 
 func classifyGatewayRPCError(err error, receivedAnyFrame bool) error {
@@ -180,18 +174,27 @@ func classifyGatewayRPCError(err error, receivedAnyFrame bool) error {
 		}
 		return domain.ErrUnknown
 	case codes.Unavailable:
-		msg := strings.ToLower(st.Message())
-		if !receivedAnyFrame && (strings.Contains(msg, "no_healthy_channel") ||
-			strings.Contains(msg, "provider_pre_send_failed") ||
-			strings.Contains(msg, "shutting_down") ||
-			strings.Contains(msg, "connection refused") ||
-			strings.Contains(msg, "connect:")) {
+		if !receivedAnyFrame && isProvenPreSendErrorCode(st.Message()) {
 			return fmt.Errorf("%w: %s", application.ErrNotSent, st.Message())
 		}
 		return domain.ErrUnknown
 	default:
 		return domain.ErrUnknown
 	}
+}
+
+// GetMediaTask reads only an existing Agent binding. An empty result is
+// inconclusive: it never permits a second submission or a refund.
+func (c *GatewayClient) GetMediaTask(ctx context.Context, binding *agentpb.GatewayMediaDispatch) (string, error) {
+	client, err := c.client()
+	if err != nil {
+		return "", err
+	}
+	response, err := client.GetMediaTask(c.transport.outgoingContext(ctx), binding)
+	if err != nil {
+		return "", err
+	}
+	return response.GetTaskId(), nil
 }
 
 // GenerateMedia reassembles one native receipt. A failed stream may already have
@@ -219,7 +222,7 @@ func (c *GatewayClient) GenerateMedia(ctx context.Context, req *agentpb.GatewayM
 	}
 	// Only a completed upload can start a generation. Continuations carry no metadata.
 	payload := req.Payload
-	first := &agentpb.GatewayMediaRequest{Adapter: req.Adapter, BaseUrl: req.BaseUrl, ApiKey: req.ApiKey, TimeoutMs: req.TimeoutMs, Operation: req.Operation, ModelId: req.ModelId, TaskId: req.TaskId, RequestId: req.RequestId, Channel: req.Channel, NativePath: req.NativePath}
+	first := &agentpb.GatewayMediaRequest{Adapter: req.Adapter, BaseUrl: req.BaseUrl, ApiKey: req.ApiKey, TimeoutMs: req.TimeoutMs, Operation: req.Operation, ModelId: req.ModelId, TaskId: req.TaskId, RequestId: req.RequestId, Channel: req.Channel, NativePath: req.NativePath, Dispatch: req.Dispatch}
 	for {
 		n := min(len(payload), 512<<10)
 		first.Payload = payload[:n]
@@ -247,14 +250,23 @@ func readMediaReceipt(stream interface {
 		if errors.Is(err, io.EOF) && result != nil {
 			return result, nil
 		}
-		if err != nil || chunk == nil || len(chunk.Data) == 0 {
+		if err != nil && result == nil {
+			// Only an explicit, authenticated refusal before dispatch proves no
+			// purchase was issued. Transport loss after any chunk is uncertain.
+			if st, ok := status.FromError(err); ok && st.Code() == codes.Unavailable && st.Message() == "provider_pre_send_failed" {
+				return nil, application.ErrNotSent
+			}
+		}
+		if err != nil || chunk == nil || len(chunk.Data) == 0 || len(chunk.Data) > 64<<20 {
 			return nil, domain.ErrUnknown
 		}
 		if result == nil {
 			result = chunk
 			continue
 		}
-		if len(result.Data)+len(chunk.Data) > 64<<20 {
+		if len(result.Data)+len(chunk.Data) > 64<<20 || chunk.GetDispatchId() != result.GetDispatchId() ||
+			chunk.GetAttemptId() != result.GetAttemptId() || chunk.HttpStatus != result.HttpStatus || chunk.ContentType != result.ContentType ||
+			chunk.RequestId != "" && chunk.RequestId != result.RequestId {
 			return nil, domain.ErrUnknown
 		}
 		result.Data = append(result.Data, chunk.Data...)

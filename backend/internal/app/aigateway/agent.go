@@ -15,6 +15,7 @@ import (
 	scopewire "github.com/StephenQiu30/glowloom-server/backend/internal/app/scope"
 	evidencepg "github.com/StephenQiu30/glowloom-server/backend/internal/creation/evidence/adapter/postgres"
 	workspacepg "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/adapter/postgres"
+	billingdomain "github.com/StephenQiu30/glowloom-server/backend/internal/execution/billing/domain"
 	pg "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/postgres"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
@@ -96,17 +97,20 @@ func (r *Runtime) AgentModel(ctx context.Context, scope agent.Scope, id uuid.UUI
 		return nil
 	}
 	store := pg.New(r.DB, actor, auth).WithPlanner(r.Provider).WithRunLimit(ApprovedRunLimit)
-	// Read the exact published product, independently of the old model catalog.
-	var docs []struct{ Document []byte }
-	if err := r.DB.WithContext(ctx).Raw("SELECT document FROM ai.model_current WHERE name=? AND enabled AND document->>'protocol' IN ('chat','responses','messages') AND (?='' OR id::text=?)", input.ModelKey, input.ReleaseID, input.ReleaseID).Scan(&docs).Error; err != nil {
+	var version uuid.UUID
+	if input.ReleaseID != "" {
+		var parseErr error
+		version, parseErr = uuid.Parse(input.ReleaseID)
+		if parseErr != nil || version == uuid.Nil {
+			return agentFailure("model_unavailable"), nil
+		}
+	}
+	model, err := pg.AgentTextModel(r.DB.WithContext(ctx), input.ModelKey, version)
+	if errors.Is(err, domain.ErrUnavailable) {
+		return agentFailure("model_unavailable"), nil
+	}
+	if err != nil {
 		return agentFailure("model_unavailable"), err
-	}
-	if len(docs) != 1 {
-		return agentFailure("model_unavailable"), nil
-	}
-	var model domain.Model
-	if json.Unmarshal(docs[0].Document, &model) != nil || model.Validate() != nil || input.ReleaseID != "" && input.ReleaseID != model.ID.String() {
-		return agentFailure("model_unavailable"), nil
 	}
 	native, err := input.forRelease(model)
 	if err != nil {
@@ -121,7 +125,7 @@ func (r *Runtime) AgentModel(ctx context.Context, scope agent.Scope, id uuid.UUI
 		return agentFailure("invalid_model_request"), nil
 	}
 	call.ID = id
-	if call.Limit > maxMicros/100000 {
+	if call.Limit > maxMicros/billingdomain.MicrosPerCredit {
 		return agentFailure("budget_exceeded"), nil
 	}
 	record, err := application.New(store, r.Provider).Execute(ctx, call, nil)
@@ -406,10 +410,10 @@ func agentResult(record domain.Record, model, protocol string) (agent.CallResult
 		stop = "tool_use"
 	}
 	raw, _ := json.Marshal(map[string]any{"output": text, "tool_calls": tools, "model_key": model, "stop_reason": stop, "usage": map[string]any{"input_tokens": record.Receipt.Usage.Input, "output_tokens": record.Receipt.Usage.Output, "cache_read_tokens": record.Receipt.Usage.CacheRead, "cache_write_tokens": record.Receipt.Usage.CacheWrite}})
-	if record.Charged > 92233720368547 {
+	if record.Charged > billingdomain.MaxWholeCredits {
 		return agent.CallResult{}, fmt.Errorf("AI charge overflow")
 	}
-	return agent.CallResult{Status: agent.CallStatusCompleted, Result: raw, CostMicros: record.Charged * 100000}, nil
+	return agent.CallResult{Status: agent.CallStatusCompleted, Result: raw, CostMicros: record.Charged * billingdomain.MicrosPerCredit}, nil
 }
 
 // ApprovedRunLimit reads the caller's authoritative approval; no credits are issued here.
@@ -418,7 +422,7 @@ func ApprovedRunLimit(ctx context.Context, tx *gorm.DB, id uuid.UUID) (int64, er
 	if err := tx.WithContext(ctx).Raw("SELECT budget_micros FROM agent_business.run_authorization WHERE root_run_id=? AND NOT terminal AND NOT barrier FOR SHARE", id).Row().Scan(&amount); err != nil {
 		return 0, domain.ErrForbidden
 	}
-	return amount / 100000, nil
+	return amount / billingdomain.MicrosPerCredit, nil
 }
 
 func sameAgentParams(a, b map[string]json.RawMessage) bool {

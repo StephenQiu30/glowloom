@@ -243,7 +243,7 @@ func (r *Runtime) deliverArtifact(ctx context.Context, source deliverySource, re
 		if err := pggateway.FinishDelivery(ctx, tx, id, token, state, canonical(summary)); err != nil {
 			return err
 		}
-		if source.Call.Model.UsesVideoDeliveryMeter() && state == "ready" {
+		if source.Call.Model.RequiresDelivery() && state == "ready" && ordinal == len(result.MediaArtifacts(kind)) {
 			if source.Call.Model.VideoMetering != nil && source.Receipt.PurchasePending {
 				requestState, err := pggateway.LockDeliveryRequestState(ctx, tx, id)
 				if err != nil {

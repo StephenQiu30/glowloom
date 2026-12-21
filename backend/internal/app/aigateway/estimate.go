@@ -60,6 +60,14 @@ func (c Creation) Estimate(ctx context.Context, a identity.Principal, p uuid.UUI
 				return err
 			}
 			out = operation.GenerationEstimate{Credits: strconv.FormatInt(estimate.Credits, 10), Kind: estimate.Kind, Basis: estimate.Basis, Quantity: estimate.Quantity}
+			if m.Release != nil && estimate.Variable {
+				call.MediaEstimate = &estimate
+				authorized, err := call.AuthorizedCredits()
+				if err != nil {
+					return err
+				}
+				out.MaximumCredits = strconv.FormatInt(authorized, 10)
+			}
 			return nil
 		}
 		if len(compiled.Media) > 0 || *d.Mode != "text_to_text" {

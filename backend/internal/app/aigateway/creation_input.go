@@ -136,11 +136,12 @@ func (c Creation) quoteInput(ctx context.Context, tx *gorm.DB, a identity.Princi
 			return model, nil, nil, err
 		}
 	default:
-		var rows []struct{ Document []byte }
-		if err := tx.Raw("SELECT document FROM ai.model_current WHERE name=? AND enabled AND document->>'protocol'<>? ORDER BY id", name, domain.EmbeddingProtocol).Scan(&rows).Error; err != nil {
+		var err error
+		model, err = readQuoteModel(tx, name, uuid.Nil)
+		if err != nil {
 			return model, nil, nil, err
 		}
-		if len(rows) != 1 || json.Unmarshal(rows[0].Document, &model) != nil {
+		if model.Protocol == domain.EmbeddingProtocol {
 			return model, nil, nil, domain.ErrUnavailable
 		}
 	}

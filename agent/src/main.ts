@@ -19,10 +19,7 @@ import {
 } from './infrastructure/go-business/business-grpc.client.js';
 import type {PrismaModuleOptions} from './infrastructure/prisma/prisma.module.js';
 import type {GatewayModuleOptions} from './modules/gateway/gateway.module.js';
-import type {
-  GatewayBusinessBridge,
-  GatewayProviderProtocol,
-} from './modules/gateway/gateway.types.js';
+import {createGatewayBusinessBridge} from './modules/transport/grpc/gateway-business-bridge.factory.js';
 import {PipelineRegistry} from './modules/orchestration/pipelines/pipeline-engine.service.js';
 import {SessionSummarizerService} from './modules/context/session-summarizer.service.js';
 import {DbSkillProvider} from './modules/skill/providers/db-skill.provider.js';
@@ -289,118 +286,9 @@ export async function bootstrapAgentProcess(
     });
 
     service = session;
-    const gatewayBusinessBridge: GatewayBusinessBridge | undefined =
-      businessGrpc
-        ? {
-            async resolveDispatchPlan(req) {
-              const resp = await businessGrpc!.resolveDispatchPlan({
-                identity: {
-                  actor_id: req.identity.actorId,
-                  org_id: req.identity.orgId,
-                  scope_id: req.identity.scopeId,
-                  project_id: req.identity.projectId ?? '',
-                },
-                dispatch_id: req.dispatchId,
-                request_id: req.requestId,
-                idempotency_key: req.idempotencyKey,
-                input_hash: req.inputHash,
-                model_key: req.modelKey,
-                capability: req.capability,
-                run_id: req.identity.runId ?? '',
-                max_output_tokens: req.maxOutputTokens ?? 0,
-              });
-              return {
-                modelReleaseId: resp.model_release_id,
-                freezeId: resp.freeze_id,
-                ...(resp.deadline_ms > 0 ? {deadlineMs: resp.deadline_ms} : {}),
-                ...(resp.max_output_tokens > 0
-                  ? {maxOutputTokens: resp.max_output_tokens}
-                  : {}),
-                ...(resp.embedding_dimensions
-                  ? {embeddingDimensions: resp.embedding_dimensions}
-                  : {}),
-                ...(resp.max_input_tokens
-                  ? {maxInputTokens: resp.max_input_tokens}
-                  : {}),
-                ...(resp.embedding_instruction
-                  ? {embeddingInstruction: resp.embedding_instruction}
-                  : {}),
-                candidates: (resp.candidates ?? []).map(item => ({
-                  channelId: item.channel_id,
-                  providerId: item.provider_id,
-                  protocol: (item.protocol === 'openai'
-                    ? 'openai-chat'
-                    : item.protocol === 'ark_embedding'
-                      ? 'ark-embedding'
-                      : item.protocol ||
-                        'openai-compatible') as GatewayProviderProtocol,
-                  baseUrl: item.base_url,
-                  upstreamModelId: item.upstream_model_id,
-                  ...(item.upstream_provider
-                    ? {upstreamProvider: item.upstream_provider}
-                    : {}),
-                  apiKey: item.api_key,
-                  credentialVersion: item.credential_version,
-                  purchaseRevision: item.purchase_revision,
-                  priority: item.priority,
-                  quotaGroupId: item.quota_group_id,
-                  maxConcurrency: item.max_concurrency,
-                  rpmLimit: item.rpm_limit,
-                  ...(item.extra_headers
-                    ? {extraHeaders: item.extra_headers}
-                    : {}),
-                  allowPrivateNetwork: item.allow_private_network,
-                  supportsStreaming: item.supports_streaming,
-                })),
-              };
-            },
-            async settleDispatch(req) {
-              const resp = await businessGrpc!.settleDispatch({
-                identity: {
-                  actor_id: req.identity.actorId,
-                  org_id: req.identity.orgId,
-                  scope_id: req.identity.scopeId,
-                  project_id: req.identity.projectId ?? '',
-                },
-                dispatch_id: req.dispatchId,
-                attempt_id: req.attemptId,
-                freeze_id: req.freezeId,
-                channel_id: req.channelId,
-                credential_version: req.credentialVersion,
-                purchase_revision: req.purchaseRevision,
-                provider_request_id: req.providerRequestId ?? '',
-                status: req.status,
-                finish_reason: req.finishReason ?? '',
-                error_code: req.errorCode ?? '',
-                usage: {
-                  input_tokens: req.usage.inputTokens,
-                  cached_input_tokens: req.usage.cachedInputTokens,
-                  cache_write_tokens: req.usage.cacheWriteTokens,
-                  output_tokens: req.usage.outputTokens,
-                  reasoning_tokens: req.usage.reasoningTokens,
-                  total_tokens: req.usage.totalTokens,
-                  source: req.usage.source,
-                },
-                raw_usage_json: Buffer.from(
-                  JSON.stringify(req.rawUsage),
-                  'utf8',
-                ),
-              });
-              return {
-                settlementStatus:
-                  (req.status === 'failed_pre_send' &&
-                    resp.settlement_status === 'released') ||
-                  resp.settlement_status === 'settled'
-                    ? 'settled'
-                    : resp.settlement_status === 'pending'
-                      ? 'pending'
-                      : 'reconciliation_required',
-                ...(resp.receipt_id ? {receiptId: resp.receipt_id} : {}),
-              };
-            },
-          }
-        : undefined;
-
+    const gatewayBusinessBridge = businessGrpc
+      ? createGatewayBusinessBridge(businessGrpc)
+      : undefined;
     hybridServer = await startAgentHybridServer({
       prompts,
       service,

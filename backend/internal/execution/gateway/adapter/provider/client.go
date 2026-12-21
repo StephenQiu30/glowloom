@@ -202,7 +202,7 @@ func (c *Client) Send(ctx context.Context, d application.Dispatch, emit func(jso
 	if c.injectedTransport == nil && (c.mediaGateway == nil || d.Route.Protocol != "media") {
 		return domain.Receipt{}, application.ErrNotSent
 	}
-	if c.keys == nil || d.Route.Protocol != d.Call.Model.Protocol {
+	if d.Call.Model.Release != nil || c.keys == nil || d.Route.Protocol != d.Call.Model.Protocol {
 		return domain.Receipt{}, domain.ErrInvalid
 	}
 	secret, err := c.keys.Open(d.Route.KeyID, d.Route.Supplier, d.Route.Credential, d.Route.Ciphertext)

@@ -1,4 +1,5 @@
 import {
+  creditAuthorization,
   requireQuote,
   requireTask,
   fieldsForMode,
@@ -29,6 +30,43 @@ describe("生成回执和参数边界", () => {
       }),
     ).toThrow();
   });
+  it("确认上限换算成微元后仍为安全整数的最后一个整积分", () => {
+    const terms = creditAuthorization(
+      {
+        amount_kind: "actual_usage",
+        reserved_credits: "50",
+        authorized_credits: "90071992547",
+      },
+      5_000_000,
+      9_007_199_254_700_000,
+    );
+    expect(terms?.authorized).toBe("90071992547");
+  });
+
+  it.each([
+    { reserved_credits: "50" },
+    { reserved_credits: "51", authorized_credits: "52", exact_credits: "51" },
+    { reserved_credits: "50", authorized_credits: "49" },
+    { reserved_credits: "50", authorized_credits: "50.1" },
+    { reserved_credits: "50", authorized_credits: "90071992548" },
+    { reserved_credits: "51", authorized_credits: "51" },
+  ])("不确认预占或扣费上限矛盾的报价 %o", (fields) => {
+    expect(() =>
+      requireQuote({
+        operation_id: id,
+        quote_micros: 5_000_000,
+        available_micros: 6_000_000,
+        confirmable: true,
+        expires_at: "2099-01-01",
+        quote_detail: {
+          amount_kind: "actual_usage",
+          exact_credits: "50",
+          ...fields,
+        },
+      }),
+    ).toThrow();
+  });
+
   it("结算未定时区分审核拒绝和仍未知的执行结果", () => {
     const label = (failure_code: string) =>
       generationStatusLabel({ status: "manual", failure_code });

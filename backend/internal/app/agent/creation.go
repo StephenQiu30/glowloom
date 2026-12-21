@@ -260,7 +260,7 @@ func (v proposalValidator) validateOperation(ctx context.Context, s domain.Scope
 	if err != nil {
 		return empty, err
 	}
-	if quoted.Quote.QuoteMicros > p.BudgetMicros || p.PriceVersion != quoted.ModelVersion.String() {
+	if quoted.AuthorizedMicros != p.BudgetMicros || p.PriceVersion != quoted.ModelVersion.String() {
 		return empty, domain.ErrConflict
 	}
 	revision, err := v.quoteRevision(ctx, s, quoted.Source, nil)
@@ -270,11 +270,20 @@ func (v proposalValidator) validateOperation(ctx context.Context, s domain.Scope
 	if revision != p.CanvasRevision {
 		return empty, domain.ErrConflict
 	}
-	return quoted, v.checkAvailableCredits(ctx, s, p.BudgetMicros)
+	var frozen map[string]json.RawMessage
+	if json.Unmarshal(p.Candidate, &frozen) != nil {
+		return empty, domain.ErrInvalid
+	}
+	// Reminders describe the original run; all commercial fields must match.
+	delete(frozen, "reminder_reasons")
+	if domain.ContentHash(frozen) != domain.ContentHash(operationCandidate(quoted, s.CanvasID, revision)) {
+		return empty, domain.ErrConflict
+	}
+	return quoted, v.checkAvailableCredits(ctx, s, quoted.Quote.QuoteMicros)
 }
 
 func (v proposalValidator) checkAvailableCredits(ctx context.Context, s domain.Scope, budgetMicros int64) error {
-	available, err := pgateway.AvailableCredits(ctx, v.tx, s.ScopeID)
+	available, err := pgateway.AvailableCredits(ctx, v.tx, s.ScopeID, s.ActorID, s.ProjectID, uuid.Nil)
 	if err != nil {
 		return err
 	}
@@ -318,7 +327,7 @@ func (b *Boundary) confirmOperation(ctx context.Context, tx *gorm.DB, s domain.S
 	if err != nil {
 		return domain.CallResult{}, confirmationError(ctx, tx, err, requested.OperationID)
 	}
-	if quoted.Quote.QuoteMicros > in.MaxMicros {
+	if quoted.AuthorizedMicros > in.MaxMicros {
 		return domain.CallResult{}, domain.ErrBudget
 	}
 	creation, err := b.gatewayCreation(tx, in.Grant.RootRunID)
@@ -340,6 +349,21 @@ func (b *Boundary) confirmOperation(ctx context.Context, tx *gorm.DB, s domain.S
 	return domain.CallResult{Status: domain.CallStatusCompleted, Result: raw}, err
 }
 
+// operationCandidate projects the locked quotation for both presentation and
+// authorization. Payment must not depend on amounts supplied by the caller.
+func operationCandidate(quoted aigateway.PendingCreationQuote, canvas *uuid.UUID, revision int64) map[string]any {
+	quote, version := quoted.Quote, quoted.ModelVersion
+	snapshot := map[string]any{
+		"operation_id": quote.OperationID, "quote_micros": quote.QuoteMicros, "quote_detail": quote.QuoteDetail,
+		"price_version": version, "model_version": version, "canvas_id": canvas,
+		"canvas_revision": revision, "expires_at": quote.ExpiresAt,
+	}
+	if quoted.AuthorizedMicros > quote.QuoteMicros {
+		snapshot["authorized_micros"] = quoted.AuthorizedMicros
+	}
+	return snapshot
+}
+
 func (b *Boundary) proposeOperation(ctx context.Context, tx *gorm.DB, s domain.Scope, key uuid.UUID, in domain.CallInput) (domain.CallResult, error) {
 	var requested struct {
 		OperationID            uuid.UUID `json:"operation_id"`
@@ -359,17 +383,15 @@ func (b *Boundary) proposeOperation(ctx context.Context, tx *gorm.DB, s domain.S
 	if requested.ExpectedCanvasRevision != nil && *requested.ExpectedCanvasRevision != revision {
 		return domain.CallResult{}, domain.ErrConflict
 	}
-	quote := quoted.Quote
-	version := quoted.ModelVersion
-	candidate, err := json.Marshal(map[string]any{"operation_id": quote.OperationID, "quote_micros": quote.QuoteMicros, "quote_detail": quote.QuoteDetail, "price_version": version, "model_version": version, "canvas_id": s.CanvasID, "canvas_revision": revision, "expires_at": quote.ExpiresAt})
+	candidate, err := json.Marshal(operationCandidate(quoted, s.CanvasID, revision))
 	if err != nil {
 		return domain.CallResult{}, err
 	}
-	return b.submitCreationProposal(ctx, tx, s, key, in.Grant, candidate, revision, version.String(), quote.QuoteMicros, []uuid.UUID{requested.OperationID})
+	return b.submitCreationProposal(ctx, tx, s, key, in.Grant, candidate, revision, quoted.ModelVersion.String(), quoted.Quote.QuoteMicros, quoted.AuthorizedMicros, []uuid.UUID{requested.OperationID})
 }
 
-func (b *Boundary) submitCreationProposal(ctx context.Context, tx *gorm.DB, scope domain.Scope, key uuid.UUID, grant domain.Grant, candidate json.RawMessage, revision int64, priceVersion string, amount int64, operations []uuid.UUID) (domain.CallResult, error) {
-	reasons, err := generationReminders(ctx, tx, scope, grant.RootRunID, operations, amount)
+func (b *Boundary) submitCreationProposal(ctx context.Context, tx *gorm.DB, scope domain.Scope, key uuid.UUID, grant domain.Grant, candidate json.RawMessage, revision int64, priceVersion string, amount, authorized int64, operations []uuid.UUID) (domain.CallResult, error) {
+	reasons, err := generationReminders(ctx, tx, scope, grant.RootRunID, operations, authorized)
 	if err != nil {
 		return domain.CallResult{}, err
 	}
@@ -387,10 +409,10 @@ func (b *Boundary) submitCreationProposal(ctx context.Context, tx *gorm.DB, scop
 			return domain.CallResult{}, err
 		}
 	}
-	proposal, err := b.Store.ProposeInTransaction(tx, domain.ProposalInput{Grant: grant, RequestID: uuid.NewSHA1(key, []byte("proposal")), CandidateHash: domain.Hash(candidate), CanvasRevision: revision, PriceVersion: priceVersion, BudgetMicros: amount, Candidate: candidate})
+	proposal, err := b.Store.ProposeInTransaction(tx, domain.ProposalInput{Grant: grant, RequestID: uuid.NewSHA1(key, []byte("proposal")), CandidateHash: domain.Hash(candidate), CanvasRevision: revision, PriceVersion: priceVersion, BudgetMicros: authorized, Candidate: candidate})
 	if err != nil {
 		return domain.CallResult{}, err
 	}
-	result, err := json.Marshal(map[string]any{"proposal_id": proposal.ProposalID, "root_run_id": proposal.RootRunID, "candidate_hash": proposal.CandidateHash, "authorization_revision": proposal.AuthorizationRevision, "candidate": proposal.Candidate, "canvas_revision": proposal.CanvasRevision, "price_version": proposal.PriceVersion, "quote_micros": proposal.BudgetMicros, "budget_micros": proposal.BudgetMicros, "control": map[string]bool{"terminate": true}})
+	result, err := json.Marshal(map[string]any{"proposal_id": proposal.ProposalID, "root_run_id": proposal.RootRunID, "candidate_hash": proposal.CandidateHash, "authorization_revision": proposal.AuthorizationRevision, "candidate": proposal.Candidate, "canvas_revision": proposal.CanvasRevision, "price_version": proposal.PriceVersion, "quote_micros": amount, "budget_micros": proposal.BudgetMicros, "control": map[string]bool{"terminate": true}})
 	return domain.CallResult{Status: domain.CallStatusCompleted, Result: result}, err
 }

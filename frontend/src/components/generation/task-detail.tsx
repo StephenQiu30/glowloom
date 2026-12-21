@@ -38,6 +38,7 @@ import { RequestError } from "@/lib/request";
 import { AudioSubtitles } from "./audio-subtitles";
 import {
   activeTask,
+  creditAuthorization,
   flowError,
   generationSettled,
   generationStatusLabel,
@@ -90,6 +91,7 @@ type TaskDetailProps = {
   resultActions?: boolean;
   onAvailabilityChange?: (available: boolean) => void;
   expectedQuoteMicros?: number | undefined;
+  expectedAuthorizedMicros?: number | undefined;
   expectedMode?: string;
   onSettled?: (operationID: string) => void;
   assetActions?: ReactNode;
@@ -111,6 +113,7 @@ function ScopedTaskDetail({
   resultActions = false,
   onAvailabilityChange,
   expectedQuoteMicros,
+  expectedAuthorizedMicros,
   expectedMode,
   onSettled,
   assetActions,
@@ -271,6 +274,11 @@ function ScopedTaskDetail({
               )) ||
             !Number.isSafeInteger(expectedQuoteMicros) ||
             t.quote_micros !== expectedQuoteMicros ||
+            creditAuthorization(
+              t.quote_detail,
+              expectedQuoteMicros,
+              expectedAuthorizedMicros,
+            ) === null ||
             !Number.isFinite(remaining) ||
             remaining <= 0
           ) {
@@ -341,6 +349,7 @@ function ScopedTaskDetail({
     onSettled,
     onAvailabilityChange,
     expectedQuoteMicros,
+    expectedAuthorizedMicros,
     expectedMode,
     scope,
     outputID,

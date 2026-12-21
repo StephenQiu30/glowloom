@@ -30,22 +30,14 @@ func (s *Store) CallModel(ctx context.Context, scope, run uuid.UUID, key, origin
 			}
 			return nil
 		}
-		var current struct{ ID uuid.UUID }
-		// Reserve the logical name even while disabled. Never silently buy an
-		// older same-name product after a release is paused or expires.
-		q = tx.Raw("SELECT current_release_id AS id FROM ai.logical_model WHERE code=? AND capability='chat'", name).Scan(&current)
-		if q.Error != nil {
-			return q.Error
-		}
-		if q.RowsAffected == 1 {
-			if protocol != "chat" || current.ID == uuid.Nil {
+		published, claimed, err := publishedModel(tx, name)
+		if claimed || err != nil {
+			if err == nil && protocol != published.Protocol {
 				return domain.ErrUnavailable
 			}
-			var err error
-			model, _, err = loadTextPlan(tx, current.ID, planPreview)
+			model = published
 			return err
 		}
-		var err error
 		bound := *s
 		bound.db = tx
 		model, err = bound.Model(ctx, name, protocol)
@@ -82,11 +74,11 @@ func (s *Store) GrantModels(ctx context.Context, scope uuid.UUID) ([]domain.Mode
 		if err := tx.Raw(`SELECT m.current_release_id AS id FROM ai.logical_model m
  JOIN ai.integration_grant g ON g.model_ids @> jsonb_build_array(m.id::text)
  WHERE g.id=? AND g.scope_id=? AND g.actor->>'ID'=? AND NOT g.revoked AND g.expires_at>clock_timestamp()
- AND m.current_release_id IS NOT NULL ORDER BY m.code`, s.grant, scope, s.actor.ID.String()).Scan(&releases).Error; err != nil {
+ AND m.capability='chat' AND m.current_release_id IS NOT NULL ORDER BY m.code`, s.grant, scope, s.actor.ID.String()).Scan(&releases).Error; err != nil {
 			return err
 		}
 		for _, r := range releases {
-			m, _, err := loadTextPlan(tx, r.ID, planPreview)
+			m, _, err := loadPlan(tx, r.ID, planPreview)
 			if errors.Is(err, domain.ErrUnavailable) {
 				continue
 			}
@@ -96,7 +88,7 @@ func (s *Store) GrantModels(ctx context.Context, scope uuid.UUID) ([]domain.Mode
 			result = append(result, m)
 		}
 		var rows []struct{ Document []byte }
-		if err := tx.Raw(`SELECT m.document FROM ai.model_current m JOIN ai.integration_grant g ON g.model_ids @> jsonb_build_array(m.id::text) WHERE g.id=? AND g.scope_id=? AND g.actor->>'ID'=? AND m.enabled AND NOT m.draft AND NOT EXISTS (SELECT 1 FROM ai.logical_model l WHERE l.code=m.name AND l.capability='chat') AND NOT g.revoked AND g.expires_at>clock_timestamp() ORDER BY m.name,m.id`, s.grant, scope, s.actor.ID.String()).Scan(&rows).Error; err != nil {
+		if err := tx.Raw(`SELECT m.document FROM ai.model_current m JOIN ai.integration_grant g ON g.model_ids @> jsonb_build_array(m.id::text) WHERE g.id=? AND g.scope_id=? AND g.actor->>'ID'=? AND m.enabled AND NOT m.draft AND NOT EXISTS (SELECT 1 FROM ai.logical_model l WHERE l.code=m.name AND l.capability IN ('chat','image','video')) AND NOT g.revoked AND g.expires_at>clock_timestamp() ORDER BY m.name,m.id`, s.grant, scope, s.actor.ID.String()).Scan(&rows).Error; err != nil {
 			return err
 		}
 		for _, row := range rows {
@@ -109,4 +101,18 @@ func (s *Store) GrantModels(ctx context.Context, scope uuid.UUID) ([]domain.Mode
 		return nil
 	})
 	return result, err
+}
+
+// Reserve the logical name even when a publication is paused or expires.
+func publishedModel(tx *gorm.DB, name string) (domain.Model, bool, error) {
+	var current struct{ ID uuid.UUID }
+	q := tx.Raw("SELECT current_release_id AS id FROM ai.logical_model WHERE code=? AND capability IN ('chat','image','video')", name).Scan(&current)
+	if q.Error != nil || q.RowsAffected == 0 {
+		return domain.Model{}, false, q.Error
+	}
+	if current.ID == uuid.Nil {
+		return domain.Model{}, true, domain.ErrUnavailable
+	}
+	model, _, err := loadPlan(tx, current.ID, planPreview)
+	return model, true, err
 }

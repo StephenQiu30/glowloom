@@ -12,3 +12,11 @@ export const pricingModeLabels: Record<API.PricingMode, string> = {
   custom: "自定义售价",
   free: "免费",
 };
+
+export function releaseManaged(model: Pick<API.LogicalModel, "capability">) {
+  return (
+    model.capability === "chat" ||
+    model.capability === "image" ||
+    model.capability === "video"
+  );
+}

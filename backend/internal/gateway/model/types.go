@@ -248,27 +248,66 @@ type PublishedChat struct {
 	RouteID   uuid.UUID    `json:"route_id"`
 }
 
+// ReleaseManaged capabilities cannot inherit catalog placeholders or manual
+// route prices. A release binds one reviewed set of rates and its route.
+func (c Capability) ReleaseManaged() bool {
+	return c == CapabilityChat || c == CapabilityImage || c == CapabilityVideo
+}
+
+// PublishedMediaRate reports exact yuan per billing unit for one metric.
+type PublishedMediaRate struct {
+	Metric   string `json:"metric" binding:"required"`
+	Sale     string `json:"sale" binding:"required"`
+	Purchase string `json:"purchase" binding:"required"`
+}
+
+// PublishedMedia exposes the effective media terms of the active release.
+type PublishedMedia struct {
+	RouteID              uuid.UUID            `json:"route_id"`
+	Modes                []string             `json:"modes"`
+	Rates                []PublishedMediaRate `json:"rates"`
+	FreeReferenceImages  int64                `json:"free_reference_images"`
+	MaxSupplementCredits int64                `json:"max_supplement_credits"`
+}
+
+// PublishedTerms carries the approved terms for one model capability.
+type PublishedTerms struct {
+	PublishedChat  *PublishedChat  `json:"published_chat,omitempty"`
+	PublishedMedia *PublishedMedia `json:"published_media,omitempty"`
+}
+
+// RouteID identifies the approved route, if any.
+func (t PublishedTerms) RouteID() uuid.UUID {
+	if t.PublishedChat != nil {
+		return t.PublishedChat.RouteID
+	}
+	if t.PublishedMedia != nil {
+		return t.PublishedMedia.RouteID
+	}
+	return uuid.Nil
+}
+
 // LogicalModel is the single creator/SDK/Agent-facing model entry (BeefTV LogicalModel).
 type LogicalModel struct {
-	ID               uuid.UUID           `json:"id"`
-	Code             string              `json:"code"`
-	Name             string              `json:"name"`
-	Icon             string              `json:"icon,omitempty"`
-	Description      string              `json:"description,omitempty"`
-	Capability       Capability          `json:"capability"`
-	Enabled          bool                `json:"enabled"`
-	SortOrder        int                 `json:"sort_order"`
-	ActiveRevisionID *uuid.UUID          `json:"active_revision_id,omitempty"`
-	LegacyModelIDs   []string            `json:"legacy_model_ids,omitempty"`
-	PricingMode      PricingMode         `json:"pricing_mode,omitempty"`
-	PublishedChat    *PublishedChat      `json:"published_chat,omitempty"`
-	SalePrice        *PriceSpec          `json:"sale_price,omitempty"`
-	CapabilitySpec   map[string]any      `json:"capability_spec,omitempty"`
-	DefaultOptions   map[string]any      `json:"default_options,omitempty"`
-	Routes           []LogicalModelRoute `json:"routes,omitempty"`
-	Available        bool                `json:"available"`
-	CreatedAt        time.Time           `json:"created_at"`
-	UpdatedAt        time.Time           `json:"updated_at"`
+	ID               uuid.UUID   `json:"id"`
+	Code             string      `json:"code"`
+	Name             string      `json:"name"`
+	Icon             string      `json:"icon,omitempty"`
+	Description      string      `json:"description,omitempty"`
+	Capability       Capability  `json:"capability"`
+	Enabled          bool        `json:"enabled"`
+	SortOrder        int         `json:"sort_order"`
+	ActiveRevisionID *uuid.UUID  `json:"active_revision_id,omitempty"`
+	LegacyModelIDs   []string    `json:"legacy_model_ids,omitempty"`
+	PricingMode      PricingMode `json:"pricing_mode,omitempty"`
+	PublishedTerms
+	SalePrice      *PriceSpec          `json:"sale_price,omitempty"`
+	CapabilitySpec map[string]any      `json:"capability_spec,omitempty"`
+	DefaultOptions map[string]any      `json:"default_options,omitempty"`
+	Routes         []LogicalModelRoute `json:"routes,omitempty"`
+	Available      bool                `json:"available"`
+	CreatedAt      time.Time           `json:"created_at"`
+	UpdatedAt      time.Time           `json:"updated_at"`
 }
 
 // LogicalModelRoute binds a logical model revision to one upstream Channel model.
@@ -319,13 +358,14 @@ type ResolvedTarget struct {
 
 // Usage is the normalized token/media accounting structure returned by every adapter.
 type Usage struct {
-	InputTokens       int64  `json:"input_tokens"`
-	CachedInputTokens int64  `json:"cached_input_tokens,omitempty"`
-	CacheWriteTokens  int64  `json:"cache_write_tokens,omitempty"`
-	OutputTokens      int64  `json:"output_tokens"`
-	ReasoningTokens   int64  `json:"reasoning_tokens,omitempty"`
-	TotalTokens       int64  `json:"total_tokens"`
-	Source            string `json:"source"` // provider_usage | missing
+	InputTokens       int64            `json:"input_tokens"`
+	CachedInputTokens int64            `json:"cached_input_tokens,omitempty"`
+	CacheWriteTokens  int64            `json:"cache_write_tokens,omitempty"`
+	OutputTokens      int64            `json:"output_tokens"`
+	ReasoningTokens   int64            `json:"reasoning_tokens,omitempty"`
+	TotalTokens       int64            `json:"total_tokens"`
+	Source            string           `json:"source"` // provider_usage | missing | reconciliation | not_charged
+	Metrics           map[string]int64 `json:"metrics,omitempty"`
 }
 
 // CanonicalMessage represents a protocol-agnostic conversation message.
@@ -411,6 +451,7 @@ type MediaResponse struct {
 
 // RequestLogRecord is a summary row for the admin Request Log view.
 type RequestLogRecord struct {
+	Credits        *RequestCredits `json:"credits,omitempty"`
 	ID             uuid.UUID       `json:"id"`
 	CreatedAt      time.Time       `json:"created_at"`
 	ModelCode      string          `json:"model_code"`
@@ -425,6 +466,17 @@ type RequestLogRecord struct {
 	AttemptCount   int             `json:"attempt_count"`
 	Channels       string          `json:"channels"`
 	Attempts       []AttemptRecord `json:"attempts,omitempty"`
+}
+
+// RequestCredits shows the original authorization alongside its current
+// balance. A legacy request without a wallet hold has no projection.
+type RequestCredits struct {
+	Reserved     int64 `json:"reserved"`
+	Authorized   int64 `json:"authorized"`
+	Held         int64 `json:"held"`
+	ExtraCharged int64 `json:"extra_charged"`
+	Released     int64 `json:"released"`
+	Overage      int64 `json:"overage"`
 }
 
 // AttemptRecord captures one concrete upstream attempt under a RequestLogRecord.

@@ -17,14 +17,14 @@ import (
 
 // Store manages PostgreSQL persistence for the unified AI Gateway tables.
 type Store struct {
-	db            *gorm.DB
-	keyring       *gwcrypto.Keyring
-	publishedChat func(context.Context, uuid.UUID) (*model.PublishedChat, error)
+	db          *gorm.DB
+	keyring     *gwcrypto.Keyring
+	publication func(context.Context, uuid.UUID) (model.PublishedTerms, error)
 }
 
-// WithPublishedChat connects admin reads to the execution admission contract.
-func (s *Store) WithPublishedChat(lookup func(context.Context, uuid.UUID) (*model.PublishedChat, error)) *Store {
-	s.publishedChat = lookup
+// WithPublication connects admin reads to the execution admission contract.
+func (s *Store) WithPublication(lookup func(context.Context, uuid.UUID) (model.PublishedTerms, error)) *Store {
+	s.publication = lookup
 	return s
 }
 
@@ -195,7 +195,7 @@ func (s *Store) ListChannels(ctx context.Context) ([]model.Channel, error) {
 			}
 			_ = json.Unmarshal(rt.VariantsJSON, &sel.Variants)
 			var pp model.PriceSpec
-			if json.Unmarshal(rt.PurchaseJSON, &pp) == nil && (pp.InputPerMillion > 0 || pp.OutputPerMillion > 0 || pp.PerImage > 0 || pp.PerSecond > 0) {
+			if !sel.Capability.ReleaseManaged() && json.Unmarshal(rt.PurchaseJSON, &pp) == nil && (pp.InputPerMillion > 0 || pp.OutputPerMillion > 0 || pp.PerImage > 0 || pp.PerSecond > 0) {
 				sel.PurchasePrice = &pp
 			}
 			channels[idx].SelectedModels = append(channels[idx].SelectedModels, sel)
@@ -543,16 +543,16 @@ func (s *Store) ListLogicalModels(ctx context.Context, onlyAvailable bool) ([]mo
 		if json.Unmarshal(r.SalePriceJSON, &sp) == nil && (sp.InputPerMillion > 0 || sp.OutputPerMillion > 0 || sp.PerImage > 0 || sp.PerSecond > 0 || sp.PerRequest > 0 || sp.Per1KChars > 0) {
 			lm.SalePrice = &sp
 		}
-		if lm.Capability == model.CapabilityChat {
-			// A configured channel alone cannot attest chat availability or pricing.
+		if lm.Capability.ReleaseManaged() {
+			// A configured channel alone cannot attest availability or pricing.
 			lm.PricingMode, lm.SalePrice, lm.CapabilitySpec, lm.DefaultOptions = "", nil, nil, nil
-			if r.CurrentReleaseID != nil && s.publishedChat != nil {
-				lm.PublishedChat, err = s.publishedChat(ctx, *r.CurrentReleaseID)
+			if r.CurrentReleaseID != nil && s.publication != nil {
+				lm.PublishedTerms, err = s.publication(ctx, *r.CurrentReleaseID)
 				if err != nil {
 					return nil, err
 				}
 			}
-			lm.Available = lm.PublishedChat != nil
+			lm.Available = lm.RouteID() != uuid.Nil
 		}
 		if r.ActiveRevisionID != nil {
 			idxByRev[*r.ActiveRevisionID] = len(models)
@@ -625,9 +625,8 @@ func (s *Store) ListLogicalModels(ctx context.Context, onlyAvailable bool) ([]mo
 		if json.Unmarshal(rr.PurchaseJSON, &pp) == nil && (pp.InputPerMillion > 0 || pp.OutputPerMillion > 0 || pp.PerImage > 0 || pp.PerSecond > 0) {
 			rt.PurchasePrice = &pp
 		}
-		if models[idx].Capability == model.CapabilityChat {
-			terms := models[idx].PublishedChat
-			if terms != nil && terms.RouteID == rt.ID {
+		if models[idx].Capability.ReleaseManaged() {
+			if models[idx].RouteID() == rt.ID {
 				rt.PurchasePrice = nil
 				models[idx].Routes = append(models[idx].Routes, rt)
 			}
@@ -687,8 +686,8 @@ func (s *Store) UpdateLogicalModel(ctx context.Context, modelID uuid.UUID, in Up
 		if activeRevID == nil {
 			return model.ErrNotFound
 		}
-		if row.Capability == model.CapabilityChat && (in.PricingMode != nil || in.SalePrice != nil || in.DefaultOptions != nil || len(in.Routes) > 0) {
-			return fmt.Errorf("%w: chat routing and pricing require a reviewed release", model.ErrInvalid)
+		if row.Capability.ReleaseManaged() && (in.PricingMode != nil || in.SalePrice != nil || in.DefaultOptions != nil || len(in.Routes) > 0) {
+			return fmt.Errorf("%w: routing and pricing require a reviewed release", model.ErrInvalid)
 		}
 		if in.Name != nil {
 			if err := tx.Exec(`UPDATE ai.logical_model SET name = ?, updated_at = clock_timestamp() WHERE id = ?`, strings.TrimSpace(*in.Name), modelID).Error; err != nil {
@@ -954,13 +953,18 @@ func (s *Store) ListRequests(ctx context.Context, filterID *uuid.UUID, modelFilt
 		TotalLatencyMS int
 		AttemptCount   int
 		Channels       string
+		Credits        *model.RequestCredits `gorm:"embedded"`
 	}
 	err := s.db.WithContext(ctx).Raw(`
 		SELECT r.id, r.created_at, r.model_code, r.capability, r.origin, r.stream, r.state,
 		       r.charged_credits, r.error_code, r.error_message, r.total_latency_ms,
+         c.reserved_micros/100000 AS reserved, c.authorized_credits AS authorized,
+         c.held_micros/100000 AS held, c.released_micros/100000 AS released,
+         c.extra_charged, c.overage_credits AS overage,
 		       COALESCE((SELECT count(*) FROM ai.gateway_attempt_history a WHERE a.request_id = r.id), 0) AS attempt_count,
 		       COALESCE((SELECT string_agg(DISTINCT a.channel_name, ', ') FROM ai.gateway_attempt_history a WHERE a.request_id = r.id AND a.channel_name <> ''), '') AS channels
 		FROM ai.gateway_request_history r
+  LEFT JOIN ai.call_cost c ON c.request_id = r.id
 		WHERE (?::uuid IS NULL OR r.id = ?)
 		  AND (? = '' OR r.model_code ILIKE '%' || ? || '%')
 		  AND (? = '' OR r.state = ?)
@@ -986,6 +990,7 @@ func (s *Store) ListRequests(ctx context.Context, filterID *uuid.UUID, modelFilt
 			TotalLatencyMS: r.TotalLatencyMS,
 			AttemptCount:   r.AttemptCount,
 			Channels:       r.Channels,
+			Credits:        r.Credits,
 		})
 	}
 	return out, nil
@@ -1126,10 +1131,11 @@ func (s *Store) upsertChannelModelRouteTx(tx *gorm.DB, channelID uuid.UUID, pres
 	}
 
 	var existing struct {
+		Capability       model.Capability
 		ID               uuid.UUID
 		ActiveRevisionID *uuid.UUID
 	}
-	q := tx.Raw(`SELECT id, active_revision_id FROM ai.logical_model WHERE code = ? AND archived_at IS NULL LIMIT 1`, code).Scan(&existing)
+	q := tx.Raw(`SELECT id, capability, active_revision_id FROM ai.logical_model WHERE code = ? AND archived_at IS NULL LIMIT 1`, code).Scan(&existing)
 	if q.Error != nil {
 		return q.Error
 	}
@@ -1157,6 +1163,8 @@ func (s *Store) upsertChannelModelRouteTx(tx *gorm.DB, channelID uuid.UUID, pres
 		`, revID, lmID, string(capSpecJSON), string(defOptsJSON)).Error; err != nil {
 			return err
 		}
+	case existing.Capability != capType:
+		return model.ErrInvalid
 	case existing.ActiveRevisionID != nil:
 		revID = *existing.ActiveRevisionID
 	default:
@@ -1177,7 +1185,7 @@ func (s *Store) upsertChannelModelRouteTx(tx *gorm.DB, channelID uuid.UUID, pres
 	}
 	variantsJSON, _ := json.Marshal(nonNilVariants(sel.Variants))
 	purchaseJSON := []byte("{}")
-	if sel.PurchasePrice != nil {
+	if !capType.ReleaseManaged() && sel.PurchasePrice != nil {
 		purchaseJSON, _ = json.Marshal(sel.PurchasePrice)
 	}
 

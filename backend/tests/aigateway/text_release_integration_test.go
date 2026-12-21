@@ -37,27 +37,38 @@ type releaseFixture struct {
 	catalog     *catalog.Store
 	auth        pg.Authority
 	name, token string
-	cmd         pg.TextPublication
+	cmd         pg.ModelPublication
 	release     uuid.UUID
 }
 
-func newRelease(t *testing.T) *releaseFixture {
+func newReleaseAccount(t *testing.T) *releaseFixture {
 	t.Helper()
-	ctx := t.Context()
 	db, _, actor := accountFixture(t)
 	entrypointSession(t, db, actor)
 	require.NoError(t, db.Exec(`UPDATE identity."user" SET email_key=?,email_verified_at=clock_timestamp() WHERE id=?`, actor.ID.String()+"@fixture.invalid", actor.ID).Error)
 	auth := aigateway.Authority
 	ring, err := gwcrypto.NewKeyring("", uuid.NewString())
 	require.NoError(t, err)
-	f := &releaseFixture{db: db, actor: actor, auth: auth, store: pg.New(db, actor, auth), catalog: catalog.NewStore(db, ring).WithPublishedChat(aigateway.PublishedChatReader(db)), name: "text-" + uuid.NewString()}
+	f := &releaseFixture{db: db, actor: actor, auth: auth, store: pg.New(db, actor, auth), catalog: catalog.NewStore(db, ring).WithPublication(aigateway.PublicationReader(db)), name: "text-" + uuid.NewString()}
+	return f
+}
+
+func newRelease(t *testing.T) *releaseFixture {
+	t.Helper()
+	return newTextRelease(t, false)
+}
+
+func newTextRelease(t *testing.T, piTools bool) *releaseFixture {
+	t.Helper()
+	f := newReleaseAccount(t)
+	ctx, db, actor := t.Context(), f.db, f.actor
 	ch, err := f.catalog.SaveChannel(ctx, catalog.SaveChannelInput{
 		Name: f.name, PresetID: "openai", APIFormat: "openai", BaseURL: "https://api.openai.com/v1",
 		APIKey: "isolated-text-fixture", QuotaGroup: uuid.NewString(), MaxConcurrency: 1, RPMLimit: 10,
 		SelectedModels: []gwmodel.ChannelModelSelection{{LogicalCode: f.name, UpstreamModelID: "gpt-4o", Capability: "chat", Enabled: true, Protocol: "openai_chat"}},
 	})
 	require.NoError(t, err)
-	f.cmd = pg.TextPublication{VerificationID: uuid.New(), SaleVersionID: uuid.New(), PurchaseVersionID: uuid.New()}
+	f.cmd = pg.ModelPublication{VerificationID: uuid.New(), SaleVersionID: uuid.New(), PurchaseVersionID: uuid.New()}
 	require.NoError(t, db.Raw("SELECT id FROM ai.logical_model WHERE code=?", f.name).Row().Scan(&f.cmd.ModelID))
 	// Use an isolated revision of the published sample so the fixture can
 	// continue testing after the actual upstream retirement date.
@@ -73,7 +84,7 @@ func newRelease(t *testing.T) *releaseFixture {
  SELECT ?,upstream_model_id,?,source_id,response_model FROM catalog.upstream_revision WHERE id=?`, revision, f.name, seed)
 	exec(`INSERT INTO catalog.text_profile SELECT ?,context_tokens,max_output_tokens,supports_stream,supports_tools,supports_images,parameter_source_id,temperature_min,temperature_max,top_p_min,top_p_max,max_stop_sequences FROM catalog.text_profile WHERE upstream_revision_id=?`, revision, seed)
 	exec(`INSERT INTO catalog.reference_tariff SELECT ?,?,source_id,service_tier,currency,input_rate,cached_rate,output_rate FROM catalog.reference_tariff WHERE upstream_revision_id=?`, reference, revision, seed)
-	exec(`INSERT INTO ai.mode_spec SELECT ?,active_revision_id,?,'chat','openai_chat_text_v1',8192,4096,true FROM ai.logical_model WHERE id=?`, mode, revision, f.cmd.ModelID)
+	exec(`INSERT INTO ai.mode_spec SELECT ?,active_revision_id,?,'chat','openai_chat_text_v1',8192,4096,true,? FROM ai.logical_model WHERE id=?`, mode, revision, piTools, f.cmd.ModelID)
 	exec(`INSERT INTO ai.route_verification SELECT ?,?,r.id,r.channel_id,c.id,c.key_fingerprint,ch.base_url,r.upstream_model_id,c.quota_group,
  'isolated',now(),now()+interval '1 hour' FROM ai.logical_model_route r JOIN ai.channel ch ON ch.id=r.channel_id
  JOIN ai.channel_credential c ON c.channel_id=r.channel_id WHERE ch.id=?`, f.cmd.VerificationID, mode, ch.ID)
@@ -139,8 +150,8 @@ func (t *testTextTransport) StreamText(_ context.Context, r *agentpb.GatewayText
 	}
 	return fn(&agentpb.GatewayStreamFrame{FrameType: "finish", DispatchId: resp.DispatchId, AttemptId: resp.AttemptId, ProviderRequestId: resp.ProviderRequestId, FinishReason: resp.FinishReason, RawUsageJson: resp.RawUsageJson, Usage: resp.Usage})
 }
-func textResult() *agentpb.GatewayTextResponse {
-	return &agentpb.GatewayTextResponse{DispatchId: uuid.NewString(), AttemptId: uuid.NewString(), RawUsageJson: []byte(`{"model":"gpt-4o","service_tier":"default","prompt_tokens":1000,"cached_tokens":200,"completion_tokens":500,"total_tokens":1500}`), ProviderRequestId: "upstream-test", Text: "test", FinishReason: "stop",
+func textResult(r *agentpb.GatewayTextRequest) *agentpb.GatewayTextResponse {
+	return &agentpb.GatewayTextResponse{DispatchId: r.GetFreezeId(), AttemptId: r.GetCandidates()[0].GetAuthorizedAttemptId(), RawUsageJson: []byte(`{"model":"gpt-4o","service_tier":"default","prompt_tokens":1000,"cached_tokens":200,"completion_tokens":500,"total_tokens":1500}`), ProviderRequestId: "upstream-test", Text: "test", FinishReason: "stop",
 		Usage: &agentpb.GatewayNormalizedUsage{Source: "provider_usage", InputTokens: 1000, CachedInputTokens: 200, OutputTokens: 500, TotalTokens: 1500}}
 }
 
@@ -163,7 +174,7 @@ func TestTextReleaseSDK(t *testing.T) {
 		var held int64
 		require.NoError(t, f.db.Raw("SELECT held FROM ai.account WHERE scope_id=?", f.actor.ScopeID).Row().Scan(&held))
 		require.Greater(t, held, int64(2))
-		return textResult(), nil
+		return textResult(r), nil
 	}}
 	h := f.router(transport)
 	require.Equal(t, 401, sdkRequest(ctx, h, "models", "", "", "").Code)
@@ -253,7 +264,7 @@ func TestTextReleaseConcurrentClaimAndVersionChange(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
 	sent, finish := make(chan struct{}), make(chan struct{})
-	transport := &testTextTransport{send: func(*agentpb.GatewayTextRequest) (*agentpb.GatewayTextResponse, error) {
+	transport := &testTextTransport{send: func(r *agentpb.GatewayTextRequest) (*agentpb.GatewayTextResponse, error) {
 		select {
 		case sent <- struct{}{}:
 		case <-ctx.Done():
@@ -261,7 +272,7 @@ func TestTextReleaseConcurrentClaimAndVersionChange(t *testing.T) {
 		}
 		select {
 		case <-finish:
-			return textResult(), nil
+			return textResult(r), nil
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		}
@@ -327,7 +338,7 @@ func TestTextReleaseConcurrentClaimAndVersionChange(t *testing.T) {
 func TestTextReleaseAuthorizationBeforeSpend(t *testing.T) {
 	f := newRelease(t)
 	ctx := t.Context()
-	tr := &testTextTransport{send: func(*agentpb.GatewayTextRequest) (*agentpb.GatewayTextResponse, error) { return textResult(), nil }}
+	tr := &testTextTransport{send: func(r *agentpb.GatewayTextRequest) (*agentpb.GatewayTextResponse, error) { return textResult(r), nil }}
 	h, body := f.router(tr), f.body("auth", false)
 	other, err := f.store.IssueGrant(ctx, f.actor.ScopeID, []uuid.UUID{uuid.New()}, 100, 600)
 	require.NoError(t, err)
@@ -359,7 +370,8 @@ func TestTextReleaseAuthorizationBeforeSpend(t *testing.T) {
 }
 
 func TestTextReleaseFailureAndReconciliation(t *testing.T) {
-	f := newRelease(t)
+	// Even with Pi tool support reviewed, the public SDK is text-only.
+	f := newTextRelease(t, true)
 	ctx := t.Context()
 	for _, tc := range []struct {
 		name    string
@@ -369,6 +381,9 @@ func TestTextReleaseFailureAndReconciliation(t *testing.T) {
 	}{
 		{"pre-send", false, application.ErrNotSent, nil},
 		{"mid-stream", true, context.Canceled, nil},
+		{"wrong-dispatch", false, nil, func(r *agentpb.GatewayTextResponse) { r.DispatchId = uuid.NewString() }},
+		{"unexpected-tool", false, nil, func(r *agentpb.GatewayTextResponse) { r.FinishReason = "tool-calls" }},
+		{"wrong-attempt", true, nil, func(r *agentpb.GatewayTextResponse) { r.AttemptId = uuid.NewString() }},
 		{"no-receipt", false, nil, func(r *agentpb.GatewayTextResponse) { r.ProviderRequestId = "" }},
 		{"unexpected-tier", false, nil, func(r *agentpb.GatewayTextResponse) {
 			r.RawUsageJson = []byte(strings.Replace(string(r.RawUsageJson), "default", "priority", 1))
@@ -387,8 +402,8 @@ func TestTextReleaseFailureAndReconciliation(t *testing.T) {
 		{"unpriced-cache-write", false, nil, func(r *agentpb.GatewayTextResponse) { r.Usage.CacheWriteTokens = 1 }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			tr := &testTextTransport{send: func(*agentpb.GatewayTextRequest) (*agentpb.GatewayTextResponse, error) {
-				resp := textResult()
+			tr := &testTextTransport{send: func(r *agentpb.GatewayTextRequest) (*agentpb.GatewayTextResponse, error) {
+				resp := textResult(r)
 				if tc.mutate != nil {
 					tc.mutate(resp)
 				}
@@ -451,7 +466,8 @@ func TestTextReleaseFailureAndReconciliation(t *testing.T) {
 	}
 	var available, held int64
 	require.NoError(t, f.db.Raw("SELECT available,held FROM ai.account WHERE scope_id=?", f.actor.ScopeID).Row().Scan(&available, &held))
-	require.EqualValues(t, 98, available)
+	// Two incomplete streams were later reconciled against the supplied invoice counters.
+	require.EqualValues(t, 100-2*2, available)
 	require.Zero(t, held)
 }
 
@@ -466,7 +482,7 @@ func TestTextReleaseWriteFailures(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newRelease(t)
-			tr := &testTextTransport{send: func(*agentpb.GatewayTextRequest) (*agentpb.GatewayTextResponse, error) { return textResult(), nil }}
+			tr := &testTextTransport{send: func(r *agentpb.GatewayTextRequest) (*agentpb.GatewayTextResponse, error) { return textResult(r), nil }}
 			// This callback affects the fixture's connection only.
 			var failed atomic.Bool
 			require.NoError(t, f.db.Callback().Raw().Before("gorm:raw").Register("test:fail-write", func(tx *gorm.DB) {
@@ -515,7 +531,7 @@ func TestTextReleaseWriteFailures(t *testing.T) {
 func TestTextReleaseRuntimePermissions(t *testing.T) {
 	f := newRelease(t)
 	ctx := t.Context()
-	tr := &testTextTransport{send: func(*agentpb.GatewayTextRequest) (*agentpb.GatewayTextResponse, error) { return textResult(), nil }}
+	tr := &testTextTransport{send: func(r *agentpb.GatewayTextRequest) (*agentpb.GatewayTextResponse, error) { return textResult(r), nil }}
 	// The owner prepares independently reviewed inputs. Only runtime privileges
 	// are allowed for publication, preview, execution and financial settlement.
 	err := f.db.Connection(func(conn *gorm.DB) error {
@@ -547,21 +563,22 @@ func TestTextReleaseRuntimePermissions(t *testing.T) {
 // Reviews, tariffs and their effective channel are an atomic publication.
 // A review ID from another logical model or one missing bucket must not
 // create a new live pointer, even briefly.
+func (f *releaseFixture) adminModel(t *testing.T) gwmodel.LogicalModel {
+	t.Helper()
+	models, err := f.catalog.ListLogicalModels(t.Context(), false)
+	require.NoError(t, err)
+	for _, m := range models {
+		if m.ID == f.cmd.ModelID {
+			return m
+		}
+	}
+	t.Fatal("missing logical model")
+	return gwmodel.LogicalModel{}
+}
+
 func TestTextReleaseAdminCatalog(t *testing.T) {
 	f := newRelease(t)
-	find := func() gwmodel.LogicalModel {
-		t.Helper()
-		models, err := f.catalog.ListLogicalModels(t.Context(), false)
-		require.NoError(t, err)
-		for _, m := range models {
-			if m.ID == f.cmd.ModelID {
-				return m
-			}
-		}
-		t.Fatal("missing logical model")
-		return gwmodel.LogicalModel{}
-	}
-	m := find()
+	m := f.adminModel(t)
 	require.True(t, m.Available)
 	require.Nil(t, m.SalePrice)
 	require.NotNil(t, m.PublishedChat)
@@ -577,7 +594,7 @@ func TestTextReleaseAdminCatalog(t *testing.T) {
 	}
 	for _, enabled := range []bool{false, true} {
 		require.NoError(t, f.catalog.UpdateLogicalModel(t.Context(), m.ID, catalog.UpdateLogicalModelInput{Enabled: &enabled}))
-		item := find()
+		item := f.adminModel(t)
 		require.Equal(t, enabled, item.Available)
 		require.Equal(t, enabled, item.PublishedChat != nil)
 	}
@@ -645,7 +662,7 @@ func TestTextReleaseReferenceIsolation(t *testing.T) {
 	}
 	require.Equal(t, active, found)
 	for _, req := range []catalog.DiscoveryRequest{{PresetID: "openrouter"}, {PresetID: "openai", BaseURL: "https://other.invalid/v1"}, {PresetID: "openai", Headers: map[string]string{"test": "no"}}} {
-		models, err := store.TextReferences(ctx, req, []gwmodel.CatalogModel{{ID: "gpt-4o", Source: "live"}})
+		models, err := store.ModelReferences(ctx, req, []gwmodel.CatalogModel{{ID: "gpt-4o", Source: "live"}})
 		require.NoError(t, err)
 		require.Len(t, models, 1)
 		require.Nil(t, models[0].PriceReference)

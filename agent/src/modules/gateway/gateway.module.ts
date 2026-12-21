@@ -3,6 +3,7 @@ import type {RedisQuotaClient} from '../../infrastructure/redis/redis-client.fac
 import type {PrismaClient} from '../../generated/prisma/client.js';
 import {HttpClientModule} from '../../infrastructure/http/http-client.module.js';
 import {ReasoningModule} from '../reasoning/reasoning.module.js';
+import {GatewaySettlementRecovery} from './gateway-settlement.service.js';
 import {GatewayDispatchRepository} from './gateway-dispatch.repository.js';
 import {GatewayOrchestratorService} from './gateway-orchestrator.service.js';
 import {
@@ -42,6 +43,8 @@ export class GatewayModule {
         useValue: options.redis,
       });
     }
+    if (options.businessBridge && options.prisma)
+      providers.push(GatewaySettlementRecovery);
     if (options.businessBridge) {
       providers.push({
         provide: GATEWAY_BUSINESS_BRIDGE_TOKEN,

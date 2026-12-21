@@ -26,6 +26,8 @@ const batchCandidate = z.looseObject({
   kind: z.literal('operation_batch'),
   batch_id: uuid,
   total_micros: money,
+  quote_unit: z.literal('credits').optional(),
+  authorized_micros: money.optional(),
   canvas_revision: canvasRevision,
   items: z
     .array(
@@ -35,6 +37,7 @@ const batchCandidate = z.looseObject({
         mode: nonblank,
         final_prompt: nonblank,
         quote_micros: money,
+        authorized_micros: money.optional(),
         price_version: nonblank,
         canvas_revision: canvasRevision,
       }),
@@ -53,15 +56,37 @@ export const approvalProposalSchema = z
     price_version: z.string().min(1).optional(),
     candidate: z.union([
       batchCandidate,
-      z.looseObject({operation_id: uuid, batch_id: z.never().optional()}),
+      z.looseObject({
+        operation_id: uuid,
+        batch_id: z.never().optional(),
+        authorized_micros: money.optional(),
+      }),
     ]),
   })
   .refine(({candidate, quote_micros, budget_micros, canvas_revision}) => {
+    const cap = candidate.authorized_micros ?? quote_micros;
+    if (
+      cap < quote_micros ||
+      (candidate.authorized_micros !== undefined && budget_micros !== cap)
+    )
+      return false;
     if (candidate.batch_id === undefined)
-      return candidate.kind !== 'operation_batch';
+      return (
+        candidate.kind !== 'operation_batch' &&
+        (budget_micros === undefined || budget_micros === cap)
+      );
     return (
       candidate.total_micros === quote_micros &&
-      budget_micros === quote_micros &&
+      (cap === quote_micros || candidate.quote_unit === 'credits') &&
+      budget_micros === cap &&
+      candidate.items.every(
+        item =>
+          (item.authorized_micros ?? item.quote_micros) >= item.quote_micros,
+      ) &&
+      candidate.items.reduce(
+        (total, item) => total + (item.authorized_micros ?? item.quote_micros),
+        0,
+      ) === cap &&
       candidate.canvas_revision === canvas_revision &&
       candidate.items.reduce((total, item) => total + item.quote_micros, 0) ===
         quote_micros &&
@@ -493,7 +518,7 @@ export class BusinessApproval {
           grant: capability,
           call: cmd.call,
           input: cmd.input,
-          max_micros: quote.quote_micros,
+          max_micros: quote.budget_micros ?? quote.quote_micros,
         },
         false,
         cmd.readPath,

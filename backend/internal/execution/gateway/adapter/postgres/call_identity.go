@@ -9,11 +9,11 @@ import (
 
 func verifyCallIdentity(tx *gorm.DB, call domain.Call) error {
 	var row struct {
-		ScopeID, ActorID uuid.UUID
-		ProjectID, RunID *uuid.UUID
-		InputHash        string
+		ScopeID, ActorID  uuid.UUID
+		ProjectID, RunID  *uuid.UUID
+		InputHash, Origin string
 	}
-	q := tx.Raw("SELECT scope_id,actor_id,project_id,run_id,input_hash FROM ai.request WHERE id=?", call.ID).Scan(&row)
+	q := tx.Raw("SELECT scope_id,actor_id,project_id,run_id,input_hash,origin FROM ai.request WHERE id=?", call.ID).Scan(&row)
 	if q.Error != nil {
 		return q.Error
 	}
@@ -24,7 +24,7 @@ func verifyCallIdentity(tx *gorm.DB, call domain.Call) error {
 	if row.RunID != nil {
 		run = *row.RunID
 	}
-	if q.RowsAffected != 1 || row.ScopeID != call.Scope || row.ActorID != call.Actor || project != call.Project || run != call.Run || row.InputHash != call.Hash {
+	if q.RowsAffected != 1 || row.ScopeID != call.Scope || row.ActorID != call.Actor || project != call.Project || run != call.Run || row.InputHash != call.Hash || (row.Origin == agentGatewayOrigin) != (call.Origin == agentGatewayOrigin) {
 		return domain.ErrConflict
 	}
 	return nil

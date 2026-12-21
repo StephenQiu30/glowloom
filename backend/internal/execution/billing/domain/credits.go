@@ -20,6 +20,9 @@ var (
 // MicrosPerCredit is the CNY face value of one credit.
 const MicrosPerCredit int64 = 100_000
 
+// MaxWholeCredits is the largest whole balance representable in CNY micros.
+const MaxWholeCredits = math.MaxInt64 / MicrosPerCredit
+
 // WholeCreditMicros rounds a nonnegative sale to an integer credit amount,
 // represented in the same CNY micros used by the wallet and budget ledgers.
 func WholeCreditMicros(sale int64) (int64, error) {

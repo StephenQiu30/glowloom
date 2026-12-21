@@ -328,6 +328,21 @@ export async function searchAiCreditRecipients(
   });
 }
 
+/** 启用已核验的模型版本 POST /api/ai/admin/model-releases */
+export async function publishAiModelRelease(
+  body: API.ModelPublication,
+  options?: RequestOptions,
+) {
+  return request<Record<string, any>>("/api/ai/admin/model-releases", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    data: body,
+    ...(options || {}),
+  });
+}
+
 /** 获取统一逻辑模型及多渠道路由 GET /api/ai/admin/models */
 export async function listAiGatewayModels(options?: RequestOptions) {
   return request<API.GatewayLogicalModelsResponse>("/api/ai/admin/models", {
@@ -409,7 +424,7 @@ export async function getAiGatewayRequest(
 
 /** 启用已核验的文本模型版本 POST /api/ai/admin/text-releases */
 export async function publishAiTextRelease(
-  body: API.TextPublication,
+  body: API.ModelPublication,
   options?: RequestOptions,
 ) {
   return request<Record<string, any>>("/api/ai/admin/text-releases", {

@@ -309,6 +309,49 @@ function originalQuote() {
     outputs: [],
   };
 }
+it.each([
+  ["上限一致", "51", 5100000, true],
+  ["原单上限不符", "52", 5100000, false],
+  ["批准额度不符", "51", 5200000, false],
+  ["原单缺少授权明细", undefined, 5100000, false],
+] as const)(
+  "核对单笔视频预占及授权上限 · %s",
+  async (_, cap, budget, valid) => {
+    const c = withQuote();
+    const detail = {
+      version: "gateway.v1",
+      amount_kind: "actual_usage",
+      reserved_credits: "50",
+      authorized_credits: "51",
+      exact_credits: "50",
+    };
+    Object.assign(c.runMap.old!.snapshot.state.proposal!, {
+      quote_micros: 5000000,
+      budget_micros: budget,
+      candidate: {
+        operation_id: quoteID,
+        authorized_micros: 5100000,
+        quote_detail: detail,
+      },
+    });
+    getOperation.mockResolvedValueOnce({
+      ...originalQuote(),
+      quote_micros: 5000000,
+      ...(cap ? { quote_detail: { ...detail, authorized_credits: cap } } : {}),
+    });
+    render(
+      <ConversationThread conversation={c} projectID="project" writable />,
+    );
+    const button = screen.getByRole("button", { name: "确认生成" });
+    if (valid) {
+      expect(await screen.findByText("首帧")).toBeTruthy();
+      expect(screen.getByText("本次预占 50 积分，最多扣 51 积分")).toBeTruthy();
+    } else {
+      await screen.findByText(/无法读取生成内容|报价已失效/);
+    }
+    expect(button.hasAttribute("disabled")).toBe(!valid);
+  },
+);
 it("核对原报价后才能批准，显示已选择的真实首帧和时长", async () => {
   const c = withQuote();
   getOperation.mockResolvedValueOnce(originalQuote());
@@ -433,6 +476,50 @@ function batchProposal() {
     },
   };
 }
+function meteredBatchProposal() {
+  const offer = batchProposal();
+  const items = offer.candidate.items.map((it, i) => ({
+    ...it,
+    quote_micros: i === 0 ? 300000 : 5000000,
+    ...(i === 1 ? { authorized_micros: 5100000 } : {}),
+  }));
+  return {
+    ...offer,
+    quote_micros: 5300000,
+    budget_micros: 5400000,
+    candidate: {
+      ...offer.candidate,
+      quote_unit: "credits",
+      items,
+      total_micros: 5300000,
+      authorized_micros: 5400000,
+    },
+  };
+}
+it("批次不允许补扣时仍按预占积分展示", () => {
+  const proposal = meteredBatchProposal();
+  proposal.candidate.items[1]!.authorized_micros = 5000000;
+  proposal.candidate.authorized_micros = proposal.budget_micros = 5300000;
+  const c = batchController(proposal);
+  render(<ConversationThread conversation={c} projectID="project" writable />);
+  expect(screen.getByText("预占 50 积分")).toBeTruthy();
+  expect(screen.getByText("合计预占 53 积分")).toBeTruthy();
+  expect(screen.queryByText(/最多扣|¥/)).toBeNull();
+});
+it("shows a metered batch's reservation and each confirmed cap", () => {
+  const c = batchController(meteredBatchProposal());
+  render(<ConversationThread conversation={c} projectID="project" writable />);
+  expect(screen.getByText("预占 50 积分，最多扣 51 积分")).toBeTruthy();
+  expect(screen.getByText("合计预占 53 积分，最多扣 54 积分")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "确认全部 2 项" })).toBeTruthy();
+});
+it("blocks a metered batch if its item caps disagree with the approval", () => {
+  const proposal = meteredBatchProposal();
+  proposal.candidate.items[1]!.authorized_micros = 5200000;
+  const c = batchController(proposal);
+  render(<ConversationThread conversation={c} projectID="project" writable />);
+  expect(screen.queryByRole("button", { name: "确认全部 2 项" })).toBeNull();
+});
 function batchController(proposal = batchProposal()) {
   const c = controller();
   c.runMap.old!.snapshot = {

@@ -2,9 +2,10 @@ package postgres
 
 import (
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -13,28 +14,30 @@ import (
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
-	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/taskruntime"
 )
 
 const agentGatewayOrigin = "agent_gateway"
 
 // AgentDispatchPlanInput describes an Agent Runtime Gateway admission request.
 type AgentDispatchPlanInput struct {
-	Actor           uuid.UUID
-	Scope           uuid.UUID
-	Project         uuid.UUID
-	Run             uuid.UUID
-	DispatchID      uuid.UUID
-	IdempotencyKey  string
-	InputHash       string
-	ModelKey        string
-	ModelRelease    uuid.UUID
-	Capability      string
-	MaxOutputTokens int64
+	Actor                   uuid.UUID
+	Scope                   uuid.UUID
+	Project                 uuid.UUID
+	Run                     uuid.UUID
+	DispatchID              uuid.UUID
+	IdempotencyKey          string
+	InputHash               string
+	ModelKey                string
+	ModelRelease            uuid.UUID
+	Capability              string
+	MaxOutputTokens         int64
+	InputBytes              int64
+	Stream, Tools, HasMedia bool
 }
 
 // AgentDispatchCandidate carries one active candidate route with its sealed credential.
 type AgentDispatchCandidate struct {
+	Attempt        uuid.UUID
 	Route          domain.Route
 	Concurrency    int32
 	RequestsPerMin int32
@@ -51,17 +54,20 @@ type AgentDispatchPlan struct {
 
 // AgentDispatchSettleInput reports an Agent Runtime Gateway terminal execution outcome.
 type AgentDispatchSettleInput struct {
-	Scope             uuid.UUID
-	AttemptID         uuid.UUID
-	FreezeID          uuid.UUID
-	ChannelID         uuid.UUID
-	ProviderRequestID string
-	Status            string
-	FinishReason      string
-	ErrorCode         string
-	UsageSource       string
-	Usage             domain.Usage
-	RawUsageJSON      []byte
+	Actor, Project, Run, DispatchID     uuid.UUID
+	CredentialVersion, PurchaseRevision string
+	TotalTokens                         int64
+	Scope                               uuid.UUID
+	AttemptID                           uuid.UUID
+	FreezeID                            uuid.UUID
+	ChannelID                           uuid.UUID
+	ProviderRequestID                   string
+	Status                              string
+	FinishReason                        string
+	ErrorCode                           string
+	UsageSource                         string
+	Usage                               domain.Usage
+	RawUsageJSON                        []byte
 }
 
 // AgentDispatchSettleResult is the authoritative Go settlement outcome.
@@ -70,472 +76,225 @@ type AgentDispatchSettleResult struct {
 	ReceiptID        uuid.UUID
 }
 
-// ResolveAgentDispatchPlan atomically authorizes the caller, freezes worst-case
-// credits under (scope_id, idempotency_key), and lists eligible active candidate routes.
+// ResolveAgentDispatchPlan binds the same request, wallet, price snapshot and
+// attempt as an SDK call. Replaying a plan is never a second permission to send.
 func (s *Store) ResolveAgentDispatchPlan(ctx context.Context, in AgentDispatchPlanInput) (AgentDispatchPlan, error) {
 	var out AgentDispatchPlan
 	if s == nil || s.db == nil {
 		return out, domain.ErrUnavailable
 	}
-	if in.Actor == uuid.Nil || in.Scope == uuid.Nil || in.Actor != s.actor.ID ||
-		in.IdempotencyKey == "" || len(in.IdempotencyKey) > 160 ||
-		len(in.InputHash) != 64 || strings.TrimSpace(in.ModelKey) == "" {
+	_, hashErr := hex.DecodeString(in.InputHash)
+	if in.Actor == uuid.Nil || in.Actor != s.actor.ID || in.Scope == uuid.Nil || in.DispatchID == uuid.Nil ||
+		in.IdempotencyKey == "" || len(in.IdempotencyKey) > 160 || len(in.InputHash) != 64 || hashErr != nil || in.ModelKey == "" ||
+		(in.Capability != "" && in.Capability != "text") || in.InputBytes < 0 || in.InputBytes > 1<<20 || in.MaxOutputTokens < 0 {
 		return out, domain.ErrInvalid
 	}
-	capability := strings.TrimSpace(in.Capability)
-	if capability == "" {
-		capability = "text"
+	m, err := AgentTextModel(s.db.WithContext(ctx), in.ModelKey, in.ModelRelease)
+	if err != nil {
+		return out, err
 	}
-	if capability != "text" && capability != "embedding" {
-		return out, domain.ErrInvalid
-	}
-	requestID := in.DispatchID
-	if requestID == uuid.Nil {
-		requestID = uuid.New()
-	}
-
-	const defaultDeadlineMS = int64(180_000)
-
-	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := s.check(ctx, tx, in.Scope, in.Project, false); err != nil {
-			return err
-		}
-		if err := tx.Exec("INSERT INTO ai.account(scope_id) VALUES(?) ON CONFLICT DO NOTHING", in.Scope).Error; err != nil {
-			return err
-		}
-		var account walletBalance
-		if err := lockWallet(tx, in.Scope, &account); err != nil {
-			return err
-		}
-
-		// Idempotent replay on (scope_id, idempotency_key).
-		var prior struct {
-			ID        uuid.UUID
-			ActorID   uuid.UUID
-			ProjectID uuid.NullUUID
-			RunID     uuid.NullUUID
-			Origin    string
-			InputHash string
-			State     string
-			Contract  []byte
-		}
-		r := tx.Raw(
-			"SELECT id,actor_id,project_id,run_id,origin,input_hash,state,contract FROM ai.request WHERE scope_id=? AND idempotency_key=? FOR UPDATE",
-			in.Scope, in.IdempotencyKey,
-		).Scan(&prior)
-		if r.Error != nil {
-			return r.Error
-		}
-		if r.RowsAffected == 1 {
-			if prior.InputHash != in.InputHash || prior.Origin != agentGatewayOrigin || prior.ActorID != in.Actor ||
-				prior.ProjectID.UUID != in.Project || prior.RunID.UUID != in.Run {
-				return domain.ErrConflict
-			}
-			// Never re-dispatch against an already terminal (settled/released/unknown) request.
-			if prior.State != "sending" {
-				return domain.ErrConflict
-			}
-			var model domain.Model
-			if json.Unmarshal(prior.Contract, &model) != nil || model.Validate() != nil ||
-				(in.ModelRelease != uuid.Nil && model.ID != in.ModelRelease) {
-				return domain.ErrInvalid
-			}
-			candidates, err := loadAgentCandidates(tx, model)
-			if err != nil {
-				return err
-			}
-			out = AgentDispatchPlan{
-				Model:           model,
-				FreezeID:        prior.ID,
-				Candidates:      candidates,
-				DeadlineMS:      defaultDeadlineMS,
-				MaxOutputTokens: agentDispatchOutputLimit(model, capability, in.MaxOutputTokens),
-			}
-			return nil
-		}
-
-		model, err := lookupAgentModel(tx, strings.TrimSpace(in.ModelKey), capability, in.ModelRelease)
-		if err != nil {
-			return err
-		}
-		candidates, err := loadAgentCandidates(tx, model)
-		if err != nil {
-			return err
-		}
-		if len(candidates) == 0 {
-			return domain.ErrUnavailable
-		}
-
-		now := time.Now().UTC()
-		deadline := now.Add(time.Duration(defaultDeadlineMS) * time.Millisecond)
-		if !model.Price.AvailableAt(now) || !model.Price.AvailableAt(deadline) {
-			return domain.ErrUnavailable
-		}
-
-		maxOutput := agentDispatchOutputLimit(model, capability, in.MaxOutputTokens)
-		amountMicros, err := model.Price.UpperCost(model.MaxInput, maxOutput)
-		if err != nil {
-			return err
-		}
-		limit, err := domain.Credits(amountMicros)
-		if err != nil {
-			return err
-		}
-		if account.Available < limit {
-			return domain.ErrFunds
-		}
-
-		contract, err := json.Marshal(model)
-		if err != nil {
-			return err
-		}
-
-		call := domain.Call{
-			ID:       requestID,
-			Scope:    in.Scope,
-			Actor:    in.Actor,
-			Project:  in.Project,
-			Run:      in.Run,
-			Key:      in.IdempotencyKey,
-			Hash:     in.InputHash,
-			Model:    model,
-			Limit:    limit,
-			Origin:   agentGatewayOrigin,
-			Deadline: deadline,
-		}
-		if err := s.syncRunLimit(ctx, tx, call); err != nil {
-			return err
-		}
-		if err := budgetChange(tx, call, limit, 0); err != nil {
-			return err
-		}
-		res := tx.Exec(
-			"UPDATE ai.account SET available=?,held=?,version=version+1 WHERE scope_id=? AND version=?",
-			account.Available-limit, account.Held+limit, in.Scope, account.Version,
-		)
-		if res.Error != nil {
-			return res.Error
-		}
-		if res.RowsAffected != 1 {
-			return domain.ErrConflict
-		}
-		if err := tx.Exec(
-			`INSERT INTO ai.request(id,scope_id,actor_id,project_id,run_id,origin,idempotency_key,input_hash,model_id,contract,stream,deadline,state)
-			 VALUES(?,?,?,?,?,?,?,?,?,?::jsonb,false,?,'sending')`,
-			requestID, in.Scope, in.Actor, nullable(in.Project), nullable(in.Run),
-			call.Origin, in.IdempotencyKey, in.InputHash, model.ID, string(contract), deadline,
-		).Error; err != nil {
-			return err
-		}
-		if err := tx.Exec("INSERT INTO ai.hold(request_id,amount) VALUES(?,?)", requestID, limit).Error; err != nil {
-			return err
-		}
-		if err := money(tx, call, "freeze", -limit, limit, 0); err != nil {
-			return err
-		}
-		if err := taskruntime.Enqueue(ctx, tx, "ai.recover", requestID.String(), deadline.Add(15*time.Second)); err != nil {
-			return err
-		}
-
-		out = AgentDispatchPlan{
-			Model:           model,
-			FreezeID:        requestID,
-			Candidates:      candidates,
-			DeadlineMS:      defaultDeadlineMS,
-			MaxOutputTokens: maxOutput,
-		}
-		return nil
-	})
-	return out, err
-}
-
-// SettleAgentDispatch settles, releases, or marks reconciliation_required for an
-// Agent Runtime Gateway dispatch under exact wallet/hold lock ordering.
-func (s *Store) SettleAgentDispatch(ctx context.Context, in AgentDispatchSettleInput) (AgentDispatchSettleResult, error) {
-	var out AgentDispatchSettleResult
-	if s == nil || s.db == nil {
+	if in.HasMedia || in.Tools && !m.Tools && (m.Release == nil || !m.Release.PiTools) || in.Stream && !m.Stream {
 		return out, domain.ErrUnavailable
 	}
-	if in.FreezeID == uuid.Nil {
-		return out, domain.ErrInvalid
+	bound := m.MaxInput
+	if in.InputBytes > 0 {
+		bound = in.InputBytes + 1024
 	}
-
-	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var reqRow struct {
-			ScopeID, ActorID uuid.UUID
-			ProjectID, RunID *uuid.UUID
-			Origin           string
-			InputHash        string
-			Contract         []byte
-			State            string
-		}
-		r := tx.Raw(
-			"SELECT scope_id,actor_id,project_id,run_id,origin,input_hash,contract,state FROM ai.request WHERE id=?",
-			in.FreezeID,
-		).Scan(&reqRow)
-		if r.Error != nil {
-			return r.Error
-		}
-		if r.RowsAffected != 1 {
-			return domain.ErrUnavailable
-		}
-		if in.Scope != uuid.Nil && reqRow.ScopeID != in.Scope {
-			return domain.ErrForbidden
-		}
-		if reqRow.Origin != agentGatewayOrigin {
-			return domain.ErrForbidden
-		}
-
-		var account walletBalance
-		if err := lockWallet(tx, reqRow.ScopeID, &account); err != nil {
-			return err
-		}
-		if err := tx.Exec("SELECT id FROM ai.request WHERE id=? FOR UPDATE", in.FreezeID).Error; err != nil {
-			return err
-		}
-
-		record, err := scanRecord(tx, in.FreezeID)
-		if err != nil {
-			return err
-		}
-		if record.State == "settled" {
-			out = AgentDispatchSettleResult{SettlementStatus: "settled", ReceiptID: in.FreezeID}
-			return nil
-		}
-		if record.State == "released" {
-			out = AgentDispatchSettleResult{SettlementStatus: "released", ReceiptID: in.FreezeID}
-			return nil
-		}
-
-		var model domain.Model
-		if json.Unmarshal(reqRow.Contract, &model) != nil {
-			return domain.ErrInvalid
-		}
-		call := domain.Call{
-			ID:    in.FreezeID,
-			Scope: reqRow.ScopeID,
-			Actor: reqRow.ActorID,
-			Hash:  reqRow.InputHash,
-		}
-		if reqRow.ProjectID != nil {
-			call.Project = *reqRow.ProjectID
-		}
-		if reqRow.RunID != nil {
-			call.Run = *reqRow.RunID
-		}
-
-		// Case 1: Proven pre-send failure -> safely release full hold.
-		if in.Status == "failed_pre_send" {
-			if err := releaseHeld(tx, call, &record); err != nil {
-				return err
-			}
-			out = AgentDispatchSettleResult{SettlementStatus: "released", ReceiptID: in.FreezeID}
-			return nil
-		}
-
-		// Case 2: Proven success with authoritative provider usage -> settle actual charge.
-		if in.Status == "succeeded" && in.UsageSource == "provider_usage" {
-			if err := in.Usage.Validate(); err != nil {
-				return markAgentReconciliation(tx, in.FreezeID, &out)
-			}
-			receipt, err := buildAgentReceipt(tx, in)
-			if err != nil {
-				return markAgentReconciliation(tx, in.FreezeID, &out)
-			}
-			if err := persistAgentAttemptReceipt(tx, in, receipt); err != nil {
-				return err
-			}
-			record.Receipt = &receipt
-			if err := settleWallet(tx, call, model, account, &record, false); err != nil {
-				return err
-			}
-			if err := tx.Exec(
-				"UPDATE ai.request SET state='settled',updated_at=clock_timestamp() WHERE id=?",
-				in.FreezeID,
-			).Error; err != nil {
-				return err
-			}
-			out = AgentDispatchSettleResult{SettlementStatus: "settled", ReceiptID: in.FreezeID}
-			return nil
-		}
-
-		// Case 3: Ambiguous outcome / missing usage / post-send error -> keep freeze for reconciliation.
-		return markAgentReconciliation(tx, in.FreezeID, &out)
-	})
-	return out, err
+	output := m.MaxOutput
+	if in.MaxOutputTokens > 0 {
+		output = min(output, in.MaxOutputTokens)
+	}
+	c := domain.Call{ID: in.DispatchID, Actor: in.Actor, Scope: in.Scope, Project: in.Project, Run: in.Run, Origin: agentGatewayOrigin,
+		Key: in.IdempotencyKey, Hash: in.InputHash, Model: m, Stream: in.Stream, Deadline: time.Now().UTC().Add(m.DispatchWindow())}
+	c, err = application.PriceTextCall(c, bound, output)
+	if err != nil {
+		return out, err
+	}
+	c.TextQuote.UsesTools = in.Tools
+	d, err := s.admitPrepared(ctx, c)
+	if err != nil {
+		return out, err
+	}
+	if !d.Send {
+		return out, domain.ErrConflict
+	}
+	out = AgentDispatchPlan{FreezeID: c.ID, Model: m, DeadlineMS: time.Until(c.Deadline).Milliseconds(), MaxOutputTokens: output,
+		Candidates: []AgentDispatchCandidate{{Attempt: d.Attempt, Route: d.Route, Concurrency: d.Route.MaxConcurrency, RequestsPerMin: d.Route.RPMLimit}}}
+	return out, nil
 }
 
-func markAgentReconciliation(tx *gorm.DB, requestID uuid.UUID, out *AgentDispatchSettleResult) error {
-	if err := tx.Exec(
-		"UPDATE ai.request SET state='unknown',updated_at=clock_timestamp() WHERE id=? AND state IN ('sending','pending')",
-		requestID,
-	).Error; err != nil {
-		return err
-	}
-	*out = AgentDispatchSettleResult{
-		SettlementStatus: "reconciliation_required",
-		ReceiptID:        requestID,
-	}
-	return nil
-}
-
-func agentDispatchOutputLimit(model domain.Model, capability string, requested int64) int64 {
-	if capability == "embedding" {
-		return 0
-	}
-	if requested <= 0 {
-		return model.MaxOutput
-	}
-	return min(requested, model.MaxOutput)
-}
-
-func lookupAgentModel(tx *gorm.DB, modelKey, capability string, release uuid.UUID) (domain.Model, error) {
-	protocols := []string{"chat", "responses", "messages"}
-	if capability == "embedding" {
-		protocols = []string{"embedding", domain.EmbeddingProtocol}
-	}
-	var rows []struct{ Document []byte }
-	if err := tx.Raw(
-		"SELECT document FROM ai.model_current WHERE name=? AND enabled AND document->>'protocol' IN ? AND (? OR id=?) ORDER BY id LIMIT 2",
-		modelKey, protocols, release == uuid.Nil, release,
-	).Scan(&rows).Error; err != nil {
+// AgentTextModel resolves a pinned release without falling through to a
+// same-name legacy model when the publication has stopped serving.
+func AgentTextModel(tx *gorm.DB, name string, release uuid.UUID) (domain.Model, error) {
+	m, claimed, err := publishedModel(tx, name)
+	if err != nil {
 		return domain.Model{}, err
 	}
-	if len(rows) != 1 {
-		return domain.Model{}, domain.ErrUnavailable
+	if claimed {
+		if m.Protocol != "chat" || release != uuid.Nil && m.Release.ID != release {
+			return domain.Model{}, domain.ErrUnavailable
+		}
+		return m, nil
 	}
-	var m domain.Model
-	if json.Unmarshal(rows[0].Document, &m) != nil || m.Validate() != nil {
+	var rows []struct{ Document []byte }
+	if err := tx.Raw("SELECT document FROM ai.model_current WHERE name=? AND enabled AND document->>'protocol' IN ('chat','responses','messages') AND (? OR id=?) ORDER BY id LIMIT 2", name, release == uuid.Nil, release).Scan(&rows).Error; err != nil {
+		return m, err
+	}
+	if len(rows) != 1 || json.Unmarshal(rows[0].Document, &m) != nil || m.Validate() != nil {
 		return domain.Model{}, domain.ErrUnavailable
 	}
 	return m, nil
 }
 
-func loadAgentCandidates(tx *gorm.DB, model domain.Model) ([]AgentDispatchCandidate, error) {
-	var rows []struct {
-		ID, CredentialID uuid.UUID
-		QuotaGroup       string
-		Document         []byte
-		KeyID            string
-		SupplierID       uuid.UUID
-		Ciphertext       []byte
-		Concurrency      int32
-		RequestsPerMin   int32
+// Agent may report late after an RPC timeout. The immutable Go attempt owns
+// the credential, approved counters and purchase rates even after rotation.
+type agentAttempt struct {
+	Org                                 uuid.UUID
+	Scope, Actor, Project, Run, Attempt uuid.UUID
+	State, AttemptState, InputHash      string
+	Model, Route                        []byte
+	InputBound, OutputLimit             int64
+	UsesTools                           bool
+	StartedAt                           time.Time
+	ReceivedAt                          *time.Time
+	BillingEnd                          string
+}
+
+func (s *Store) originalAgentDispatch(ctx context.Context, in AgentDispatchSettleInput) (application.Dispatch, agentAttempt, error) {
+	var d application.Dispatch
+	var row agentAttempt
+	q := s.db.WithContext(ctx).Raw(`SELECT q.org_id AS org,r.scope_id AS scope,r.actor_id AS actor,r.project_id AS project,r.run_id AS run,
+ r.input_hash,r.state,r.contract AS model,a.id AS attempt,a.state AS attempt_state,a.contract AS route,a.started_at,a.received_at,a.receipt #>> '{usage,billing_received_at}' AS billing_end,
+ q.input_bound,q.output_limit,q.uses_tools FROM ai.request r JOIN ai.attempt a ON a.request_id=r.id AND a.number=1
+ JOIN ai.quote_snapshot q ON q.request_id=r.id WHERE r.id=? AND r.origin=?`, in.FreezeID, agentGatewayOrigin).Scan(&row)
+	if q.Error != nil {
+		return d, row, q.Error
 	}
-	err := tx.Raw(`SELECT r.id,r.credential_id,r.quota_group,current_route.document,
-		c.key_id,c.supplier_id,c.ciphertext,q.concurrency,q.requests_per_minute AS requests_per_min
-		FROM ai.route r
-		JOIN ai.route_current current_route ON current_route.id=r.id
-		JOIN ai.credential c ON c.id=r.credential_id AND c.state='active'
-		JOIN ai.quota q ON q.name=r.quota_group
-		WHERE r.model_id=? AND r.enabled AND r.deleted_at IS NULL
-		  AND (q.cooldown_until IS NULL OR q.cooldown_until<=clock_timestamp())
-		ORDER BY r.priority,r.id FOR SHARE OF r,c`, model.ID).Scan(&rows).Error
-	if err != nil {
-		return nil, err
+	if q.RowsAffected != 1 || row.Scope != in.Scope || s.actor.ID != uuid.Nil && s.actor.ID != row.Actor ||
+		in.DispatchID != uuid.Nil && (in.DispatchID != in.FreezeID || s.actor.OrgID != row.Org || in.Actor != row.Actor || in.Project != row.Project || in.Run != row.Run) {
+		return d, row, domain.ErrForbidden
 	}
-	out := make([]AgentDispatchCandidate, 0, len(rows))
-	for _, row := range rows {
-		var route domain.Route
-		if json.Unmarshal(row.Document, &route) != nil ||
-			route.ID != row.ID ||
-			route.ModelID != model.ID ||
-			route.Credential != row.CredentialID ||
-			route.Supplier != row.SupplierID ||
-			route.Group != row.QuotaGroup ||
-			route.Protocol != model.Protocol ||
-			route.Purchase.Validate() != nil {
-			continue
+	d.Call = domain.Call{ID: in.FreezeID, Scope: row.Scope, Actor: row.Actor, Project: row.Project, Run: row.Run, Hash: row.InputHash, Origin: agentGatewayOrigin}
+	d.Attempt = row.Attempt
+	if json.Unmarshal(row.Model, &d.Call.Model) != nil || json.Unmarshal(row.Route, &d.Route) != nil {
+		return d, row, domain.ErrInvalid
+	}
+	if d.Call.Model.Release != nil && in.DispatchID == uuid.Nil {
+		// A legacy in-process report without the technical dispatch
+		// identity cannot close a reviewed request, even as not sent.
+		return d, row, domain.ErrForbidden
+	}
+	d.Call.TextQuote.UsesTools = row.UsesTools
+	if in.ChannelID != uuid.Nil && in.ChannelID != d.Route.ID ||
+		in.CredentialVersion != "" && in.CredentialVersion != d.Route.Credential.String()+":"+d.Route.KeyID ||
+		in.PurchaseRevision != "" && in.ChannelID != uuid.Nil && in.PurchaseRevision != strconv.FormatInt(d.Route.PurchaseVersion, 10) {
+		return d, row, domain.ErrConflict
+	}
+	return d, row, nil
+}
+
+// A provider error by itself never proves that no purchase was accepted.
+// Legacy in-process reports predate the wire error code and have no dispatch ID.
+func (in AgentDispatchSettleInput) provesNoSend() bool {
+	if in.ProviderRequestID != "" || in.TotalTokens != 0 || in.Usage != (domain.Usage{}) || in.UsageSource != "" && in.UsageSource != "missing" {
+		return false
+	}
+	if len(in.RawUsageJSON) > 0 {
+		raw, err := domain.CanonicalJSON(in.RawUsageJSON)
+		if err != nil || string(raw) != "{}" {
+			return false
 		}
-		if model.PurchaseCap > 0 {
-			cost, err := application.PurchaseBound(model, route.Purchase)
-			if err != nil || cost > model.PurchaseCap {
-				continue
+	}
+	switch in.ErrorCode {
+	case "no_healthy_channel":
+		return in.ChannelID == uuid.Nil && in.AttemptID == uuid.Nil
+	case "provider_connect_failed":
+		return in.ChannelID != uuid.Nil && in.AttemptID != uuid.Nil
+	case "":
+		return in.DispatchID == uuid.Nil
+	default:
+		return false
+	}
+}
+
+// SettleAgentDispatch translates a bridge outcome. The normal receipt and
+// settlement transactions own idempotency, recovery and all account writes.
+func (s *Store) SettleAgentDispatch(ctx context.Context, in AgentDispatchSettleInput) (AgentDispatchSettleResult, error) {
+	var out AgentDispatchSettleResult
+	if s == nil || s.db == nil {
+		return out, domain.ErrUnavailable
+	}
+	if in.Scope == uuid.Nil || in.FreezeID == uuid.Nil {
+		return out, domain.ErrInvalid
+	}
+	d, row, err := s.originalAgentDispatch(ctx, in)
+	if err != nil {
+		return out, err
+	}
+	out.ReceiptID = in.FreezeID
+	unknown := func() (AgentDispatchSettleResult, error) {
+		if row.State == "settled" || row.State == "released" || row.AttemptState == "received" {
+			return out, domain.ErrConflict
+		}
+		out.SettlementStatus = "reconciliation_required"
+		return out, s.Unknown(ctx, in.FreezeID, d.Attempt)
+	}
+	if in.Status == "failed_pre_send" {
+		if !in.provesNoSend() || d.Call.Model.Release != nil && in.AttemptID != uuid.Nil && in.AttemptID != d.Attempt {
+			return unknown()
+		}
+		if row.State != "released" || row.AttemptState != "not_sent" {
+			if _, err := s.ReleaseNotSent(ctx, d, nil); err != nil {
+				return out, err
 			}
 		}
-		route.KeyID = row.KeyID
-		route.Ciphertext = row.Ciphertext
-		out = append(out, AgentDispatchCandidate{
-			Route:          route,
-			Concurrency:    row.Concurrency,
-			RequestsPerMin: row.RequestsPerMin,
-		})
+		out.SettlementStatus = "released"
+		return out, nil
 	}
+	if in.Status != "succeeded" || in.UsageSource != "provider_usage" || in.ChannelID == uuid.Nil || in.AttemptID == uuid.Nil ||
+		strings.TrimSpace(in.ProviderRequestID) == "" || len(in.ProviderRequestID) > 512 || in.Usage.Input > row.InputBound ||
+		in.Usage.Output > row.OutputLimit || len(in.RawUsageJSON) > 64<<10 {
+		return unknown()
+	}
+	received := time.Now().UTC()
+	if row.ReceivedAt != nil {
+		received = *row.ReceivedAt
+	}
+	if row.BillingEnd != "" {
+		received, err = time.Parse(time.RFC3339Nano, row.BillingEnd)
+		if err != nil {
+			return out, domain.ErrInvalid
+		}
+	}
+	// A retry is read back through JSONB, which reorders object keys. Keep
+	// all numeric counters exact while deriving the same evidence fingerprint.
+	if len(in.RawUsageJSON) > 0 {
+		in.RawUsageJSON, err = domain.CanonicalJSON(in.RawUsageJSON)
+		if err != nil || len(in.RawUsageJSON) == 0 || in.RawUsageJSON[0] != '{' {
+			return unknown()
+		}
+	}
+	receipt, err := application.MeterTextReceipt(d, application.TextEvidence{Usage: in.Usage, Total: in.TotalTokens, ProviderID: in.ProviderRequestID,
+		DispatchID: in.FreezeID.String(), AttemptID: in.AttemptID.String(), Finish: in.FinishReason, Raw: in.RawUsageJSON, Started: row.StartedAt, Received: received})
+	if err != nil {
+		return unknown()
+	}
+	receipt.AgentDispatchID = in.FreezeID.String()
+	receipt.AgentAttemptID = in.AttemptID.String()
+	// No generated content or provider secrets are copied into the Go ledger.
+	receipt.Body = mustJSON(map[string]string{"finish_reason": in.FinishReason, "usage_digest": domain.Digest(in.RawUsageJSON)})
+	if err := s.SaveReceipt(ctx, in.FreezeID, d.Attempt, receipt); err != nil {
+		if errors.Is(err, domain.ErrUnknown) {
+			return unknown()
+		}
+		return out, err
+	}
+	record, err := s.Settle(ctx, in.FreezeID)
+	if err != nil {
+		return out, err
+	}
+	out.SettlementStatus = record.State
 	return out, nil
-}
-
-func buildAgentReceipt(tx *gorm.DB, in AgentDispatchSettleInput) (domain.Receipt, error) {
-	var purchaseMicros int64
-	if in.ChannelID != uuid.Nil {
-		var routeRow struct{ Document []byte }
-		r := tx.Raw("SELECT document FROM ai.route_current WHERE id=?", in.ChannelID).Scan(&routeRow)
-		if r.Error != nil {
-			return domain.Receipt{}, r.Error
-		}
-		if r.RowsAffected == 1 {
-			var route domain.Route
-			if json.Unmarshal(routeRow.Document, &route) == nil && route.Purchase.Validate() == nil {
-				cost, err := route.Purchase.Cost(in.Usage)
-				if err != nil {
-					return domain.Receipt{}, err
-				}
-				purchaseMicros = cost
-			}
-		}
-	}
-	body := in.RawUsageJSON
-	if len(body) == 0 || !json.Valid(body) {
-		body = json.RawMessage(`{}`)
-	}
-	return domain.Receipt{
-		Body:           body,
-		Usage:          in.Usage,
-		UpstreamID:     in.ProviderRequestID,
-		PurchaseMicros: purchaseMicros,
-	}, nil
-}
-
-func persistAgentAttemptReceipt(tx *gorm.DB, in AgentDispatchSettleInput, receipt domain.Receipt) error {
-	if in.ChannelID == uuid.Nil {
-		return nil
-	}
-	var routeRow struct {
-		ID           uuid.UUID
-		CredentialID uuid.UUID
-		QuotaGroup   string
-		Document     []byte
-	}
-	r := tx.Raw(
-		"SELECT r.id,r.credential_id,r.quota_group,c.document FROM ai.route r JOIN ai.route_current c ON c.id=r.id WHERE r.id=?",
-		in.ChannelID,
-	).Scan(&routeRow)
-	if r.Error != nil {
-		return r.Error
-	}
-	if r.RowsAffected != 1 {
-		return nil
-	}
-	rawReceipt, err := json.Marshal(receipt)
-	if err != nil {
-		return err
-	}
-	digest := domain.Digest(rawReceipt)
-	attemptID := in.AttemptID
-	if attemptID == uuid.Nil {
-		attemptID = uuid.New()
-	}
-	if err := tx.Exec(
-		`INSERT INTO ai.attempt(id,request_id,number,route_id,credential_id,quota_group,contract,state,received_at,receipt,digest)
-		 VALUES(?,?,1,?,?,?,?::jsonb,'received',clock_timestamp(),?::jsonb,?)
-		 ON CONFLICT (request_id, number) DO UPDATE
-		 SET state='received', received_at=clock_timestamp(), receipt=EXCLUDED.receipt, digest=EXCLUDED.digest
-		 WHERE ai.attempt.receipt IS NULL`,
-		attemptID, in.FreezeID, routeRow.ID, routeRow.CredentialID, routeRow.QuotaGroup,
-		string(routeRow.Document), string(rawReceipt), digest,
-	).Error; err != nil {
-		return fmt.Errorf("persist agent gateway attempt: %w", err)
-	}
-	return nil
 }
 
 // IsGatewayFundsError helps adapters map domain.ErrFunds/ErrBudget consistently.

@@ -132,6 +132,7 @@ import {
 import { editorIssues, compatibleParams } from "./editor-capabilities";
 import {
   fieldsForMode,
+  creditAuthorization,
   requireQuote,
   flowError,
   generationSettled,
@@ -737,6 +738,10 @@ function EditorWorkspace({
         current.submission.input_source.revision !== revision));
   const activeQuote = quote ?? current.submission?.quote;
   const quoteAmountKnown =
+    creditAuthorization(
+      activeQuote?.quote_detail,
+      activeQuote?.quote_micros,
+    ) !== null &&
     Number.isSafeInteger(activeQuote?.quote_micros) &&
     typeof activeQuote?.quote_micros === "number" &&
     activeQuote.quote_micros >= 0;
@@ -1132,6 +1137,10 @@ function EditorWorkspace({
         throw new Error("当前报价不可用，请检查积分余额或调整生成参数。");
       setQuote(result);
       setQuoteSeq(captured);
+      if (creditAuthorization(result.quote_detail)?.supplement) {
+        setQuoteReviewOpen(true);
+        return;
+      }
       await confirmQuote({
         quote: result,
         seq: captured,

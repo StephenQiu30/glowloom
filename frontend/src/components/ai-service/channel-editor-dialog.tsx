@@ -44,7 +44,7 @@ import {
   fetchAiGatewayChannelModels,
   updateAiGatewayChannel,
 } from "@/api/aiGateway";
-import { capabilityLabels } from "./gateway-labels";
+import { capabilityLabels, releaseManaged } from "./gateway-labels";
 
 const CATEGORY_TABS = [
   { id: "all", label: "全部" },
@@ -68,6 +68,20 @@ function formatContext(tokens?: number): string | null {
   if (tokens >= 1_000_000) return `${Math.round(tokens / 100_000) / 10}M`;
   if (tokens >= 1000) return `${Math.round(tokens / 1000)}K`;
   return String(tokens);
+}
+
+function textReference(price?: API.PriceSpec) {
+  if (!price?.currency) return null;
+  const units = [
+    ["输入", price.input_per_million],
+    ["缓存", price.cached_per_million],
+    ["输出", price.output_per_million],
+  ].flatMap(([name, value]) =>
+    typeof value === "number" ? [`${name} ${value}`] : [],
+  );
+  return units.length
+    ? `参考价 · ${price.currency} / 百万 Token · ${units.join(" · ")}`
+    : null;
 }
 
 export function ChannelEditorDialog({
@@ -270,51 +284,29 @@ export function ChannelEditorDialog({
     }
   }
 
-  function toggleModel(item: API.CatalogModel, checked: boolean) {
-    const id = item.id ?? "";
-    if (!id) return;
+  function selectModels(items: API.CatalogModel[], checked: boolean) {
     setSelectedMap((prev) => {
       const next = { ...prev };
-      if (checked) {
-        next[id] = {
+      for (const item of items) {
+        const id = item.id;
+        if (!id) continue;
+        if (!checked) {
+          delete next[id];
+          continue;
+        }
+        next[id] ??= {
           upstream_model_id: id,
           logical_code: item.logical_code,
           display_name: item.display_name || id,
           capability: item.capability,
-          protocol: item.protocol || undefined,
+          protocol: item.protocol,
           enabled: true,
           priority: 0,
           weight: 100,
-          purchase_price: item.price_reference,
-        };
-      } else {
-        delete next[id];
-      }
-      return next;
-    });
-  }
-
-  function selectAllFiltered(checked: boolean) {
-    setSelectedMap((prev) => {
-      const next = { ...prev };
-      for (const item of filteredModels) {
-        const id = item.id ?? "";
-        if (!id) continue;
-        if (checked) {
-          next[id] = {
-            upstream_model_id: id,
-            logical_code: item.logical_code,
-            display_name: item.display_name || id,
-            capability: item.capability,
-            protocol: item.protocol || undefined,
-            enabled: true,
-            priority: 0,
-            weight: 100,
+          ...(!releaseManaged(item) && {
             purchase_price: item.price_reference,
-          };
-        } else {
-          delete next[id];
-        }
+          }),
+        };
       }
       return next;
     });
@@ -335,7 +327,7 @@ export function ChannelEditorDialog({
       }
       return [item, ...prev];
     });
-    toggleModel(item, true);
+    selectModels([item], true);
     setManualModelID("");
   }
 
@@ -745,7 +737,7 @@ export function ChannelEditorDialog({
                       type="button"
                       variant="ghost"
                       size="sm"
-                      onClick={() => selectAllFiltered(true)}
+                      onClick={() => selectModels(filteredModels, true)}
                       disabled={filteredModels.length === 0}
                     >
                       全选当前
@@ -754,7 +746,7 @@ export function ChannelEditorDialog({
                       type="button"
                       variant="ghost"
                       size="sm"
-                      onClick={() => selectAllFiltered(false)}
+                      onClick={() => selectModels(filteredModels, false)}
                       disabled={selectedCount === 0}
                     >
                       清空
@@ -843,6 +835,7 @@ export function ChannelEditorDialog({
                       const itemID = item.id ?? "";
                       const checked = Boolean(selectedMap[itemID]);
                       const ctxLabel = formatContext(item.context_window);
+                      const reference = textReference(item.price_reference);
                       return (
                         <Label
                           key={itemID}
@@ -851,7 +844,7 @@ export function ChannelEditorDialog({
                           <Checkbox
                             checked={checked}
                             onCheckedChange={(v) =>
-                              toggleModel(item, Boolean(v))
+                              selectModels([item], Boolean(v))
                             }
                           />
                           <div className="min-w-0 flex-1">
@@ -876,10 +869,12 @@ export function ChannelEditorDialog({
                             </div>
                             <div className="truncate text-xs text-muted-foreground">
                               {item.id}
-                              {item.price_reference?.input_per_million
-                                ? ` · $${item.price_reference.input_per_million.toFixed(2)}/$${(item.price_reference.output_per_million ?? 0).toFixed(2)} /1M`
-                                : ""}
                             </div>
+                            {reference && (
+                              <div className="text-xs text-muted-foreground">
+                                {reference}
+                              </div>
+                            )}
                           </div>
                           {checked && (
                             <Check className="size-4 shrink-0 text-foreground" />

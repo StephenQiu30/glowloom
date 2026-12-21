@@ -477,6 +477,8 @@ service AiRuntimeGateway {
   rpc StreamText(GatewayTextRequest) returns (stream GatewayStreamFrame);
   rpc GenerateEmbedding(GatewayEmbeddingRequest) returns (GatewayEmbeddingResponse);
   rpc AcknowledgeSettlement(AcknowledgeSettlementRequest) returns (AcknowledgeSettlementResponse);
+  // Read the accepted task after acknowledgement loss. Never submit or poll.
+  rpc GetMediaTask(GatewayMediaDispatch) returns (GetMediaTaskResponse);
 }
 
 // Go supplies the normalized geometry and bounds from the published model version.
@@ -524,6 +526,9 @@ message GatewayCandidateChannel {
   optional string upstream_provider = 17;
   // Published text contract. Unknown versions must not dispatch.
   optional string text_driver = 18;
+  // A released route has one authorized Go attempt. Agent adopts this ID,
+  // so another technical receipt cannot settle the same reservation.
+  optional string authorized_attempt_id = 19;
 }
 
 message ResolveDispatchPlanRequest {
@@ -536,6 +541,12 @@ message ResolveDispatchPlanRequest {
   string capability = 7;
   string run_id = 8;
   int64 max_output_tokens = 9;
+  // Measured from the exact canonical payload hashed by the Agent. No
+  // transcript, tool bodies or client-supplied cost crosses this boundary.
+  optional int64 input_bytes = 10;
+  optional bool uses_tools = 11;
+  optional bool stream = 12;
+  optional bool has_media = 13;
 }
 
 message ResolveDispatchPlanResponse {
@@ -577,6 +588,7 @@ message SettleDispatchRequest {
   GatewayNormalizedUsage usage = 12;
   bytes raw_usage_json = 13;
   string purchase_revision = 14;
+  optional string run_id = 15;
 }
 
 message SettleDispatchResponse {
@@ -682,6 +694,22 @@ message GatewayEmbeddingResponse {
   string settlement_status = 6;
 }
 
+// A Go-admitted purchase. Submission and all subsequent status reads
+// share this immutable identity. request_id on the wire remains the
+// upstream client request ID, never a source of spending authority.
+message GatewayMediaDispatch {
+  Identity identity = 1;
+  string request_id = 2;
+  string attempt_id = 3;
+  string model_release_id = 4;
+  string model_key = 5;
+}
+
+message GetMediaTaskResponse {
+  // Empty means no recoverable task. It does not prove a free or failed call.
+  string task_id = 1;
+}
+
 message GatewayMediaRequest {
   string adapter = 1;
   string base_url = 2;
@@ -694,6 +722,7 @@ message GatewayMediaRequest {
   string request_id = 9;
   optional GatewayCandidateChannel channel = 10;
   optional string native_path = 11;
+  optional GatewayMediaDispatch dispatch = 12;
 }
 
 message GatewayMediaChunk {
@@ -701,6 +730,8 @@ message GatewayMediaChunk {
   string request_id = 2;
   uint32 http_status = 3;
   string content_type = 4;
+  optional string dispatch_id = 5;
+  optional string attempt_id = 6;
 }
 
 message ListUserPreferencesRequest {
@@ -774,6 +805,9 @@ message AcknowledgeSettlementRequest {
   // No successful attempt or provider ID exists. Bind the SDK request,
   // scope, freeze and release to a failed pre-send dispatch only.
   bool released_before_send = 7;
+  // The provider returned a terminal failure for the original paid task.
+  // Requires the same full identity as a successful receipt.
+  optional bool provider_failed = 8;
 }
 
 message AcknowledgeSettlementResponse {

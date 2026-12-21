@@ -66,14 +66,13 @@ func (s *Store) PreviewMediaCredits(ctx context.Context, call domain.Call) (doma
 	quality, _ := in.Params["quality"].(string)
 	estimate := domain.MediaCreditEstimate{Credits: call.Limit, Kind: "maximum", Basis: "per_image", Quantity: "1", Variable: true}
 	if tariff.Meter == domain.ArkImagePixels {
-		if in.Mode == "image_layers" {
-			size, _ = in.Params["layer_size"].(string)
-		}
-		if pixels, ok := catalog.ImagePixels(size); ok {
-			count := in.OutputCount
+		if pixels, ok := in.EstimatedImagePixels(); ok {
+			// Layers are a limit supplied by the reviewed request or driver.
+			// The hold covers that limit. Only returned artifacts are billed.
+			count := in.ImageLayerCount(*tariff.Image)
 			layers := in.Mode == "image_layers"
-			if layers {
-				count = min(3, in.ImageLayerCount(*tariff.Image))
+			if count < 1 || count > len(domain.Usage{}.ImagePixels) {
+				return estimate, domain.ErrInvalid
 			}
 			usage := domain.Usage{ImageLayers: layers, ReferenceImages: int64(len(in.References))}
 			for i := 0; i < count; i++ {
@@ -153,13 +152,13 @@ SELECT a.receipt->'usage' AS usage
 FROM ai.request r JOIN ai.quote q ON q.id=r.id
 JOIN ai.attempt a ON a.request_id=r.id
 JOIN ai.output o ON o.request_id=r.id AND o.ordinal=1 AND o.state='ready'
-WHERE r.model_id=? AND r.state='settled' AND a.state='received'
+WHERE r.model_id=? AND r.release_id IS NOT DISTINCT FROM ? AND r.state='settled' AND a.state='received'
   AND a.contract->>'protocol'='media'
   AND a.contract->'driver_config'->>'adapter_key'='volcengine_ark'
   AND a.receipt->'usage' IS NOT NULL
   AND q.contract->'Raw'->>'mode'='text2video'
   AND q.contract->'Raw'->'params'=?::jsonb
-ORDER BY r.created_at DESC LIMIT 21`, call.Model.ID, string(mustJSON(in.Params))).Scan(&samples)
+ORDER BY r.created_at DESC LIMIT 21`, call.Model.ID, modelReleaseID(call.Model), string(mustJSON(in.Params))).Scan(&samples)
 	if q.Error != nil {
 		return 0, fmt.Errorf("read comparable video usage: %w", q.Error)
 	}
@@ -212,12 +211,13 @@ SELECT COALESCE(e.evidence->'usage',a.receipt->'usage') AS usage
 FROM ai.request r JOIN ai.quote q ON q.id=r.id
 JOIN ai.attempt a ON a.request_id=r.id
 LEFT JOIN ai.reconciliation e ON e.request_id=r.id AND e.attempt_id=a.id
-WHERE r.model_id=? AND r.state='settled' AND a.state='received'
+WHERE r.model_id=? AND r.release_id IS NOT DISTINCT FROM ? AND r.state='settled' AND a.state='received'
   AND a.receipt->'usage' IS NOT NULL
   AND q.contract->'Raw'->>'mode'=?
+  AND q.contract->'Raw'->>'output_count'=?
   AND COALESCE(q.contract->'Raw'->'params','{}'::jsonb)=?::jsonb
   AND jsonb_array_length(COALESCE(q.contract->'Raw'->'references','[]'::jsonb))=?
-ORDER BY r.created_at DESC LIMIT 21`, call.Model.ID, in.Mode, string(mustJSON(in.Params)), len(in.References)).Scan(&recent)
+ORDER BY r.created_at DESC LIMIT 21`, call.Model.ID, modelReleaseID(call.Model), in.Mode, strconv.Itoa(in.OutputCount), string(mustJSON(in.Params)), len(in.References)).Scan(&recent)
 	if query.Error != nil {
 		return 0, query.Error
 	}

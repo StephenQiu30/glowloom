@@ -4,7 +4,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
-	"fmt"
 	"strings"
 
 	"github.com/gin-gonic/gin"
@@ -18,7 +17,6 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/provider"
 	gwredis "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/redis"
 	gwcatalog "github.com/StephenQiu30/glowloom-server/backend/internal/gateway/catalog"
-	gwcrypto "github.com/StephenQiu30/glowloom-server/backend/internal/gateway/crypto"
 	gwingress "github.com/StephenQiu30/glowloom-server/backend/internal/gateway/ingress"
 	gwmodel "github.com/StephenQiu30/glowloom-server/backend/internal/gateway/model"
 	identityhttp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/http"
@@ -40,19 +38,10 @@ func registerAIGateway(api, session *gin.RouterGroup, database *gorm.DB, cfg con
 		return nil, errors.New("GLOWLOOM_CREDENTIAL_REQUEST_MAC_KEY must be 32 hexadecimal-encoded bytes")
 	}
 
-	// Build single-responsibility unified AI Gateway (BeefTV-aligned config + OpenRouter-style ingress).
-	fallbackSeed := cfg.CredentialRequestMACKey
-	if fallbackSeed == "" {
-		fallbackSeed = cfg.IdentityKey
+	if runtime.Channels == nil {
+		return nil, errors.New("gateway encryption key is not configured")
 	}
-	if fallbackSeed == "" && cfg.Env == "local" {
-		fallbackSeed = "glowloom-local-dev-gateway-key-0000"
-	}
-	keyring, err := gwcrypto.NewKeyring(cfg.GatewayMasterKeys, fallbackSeed)
-	if err != nil {
-		return nil, fmt.Errorf("configure unified gateway keyring: %w", err)
-	}
-	gwStore := gwcatalog.NewStore(database, keyring).WithPublishedChat(aigateway.PublishedChatReader(database))
+	gwStore := runtime.Channels
 	gwRouter := gwcatalog.NewRouter(rdb)
 	allowPrivate := cfg.GatewayAllowPrivateNetwork || cfg.Env == "local"
 	gwService := gwingress.NewService(gwStore, gwRouter, allowPrivate)
@@ -89,13 +78,6 @@ func registerAIGateway(api, session *gin.RouterGroup, database *gorm.DB, cfg con
 
 	// Retain wallet, billing, credit-grant, and reconciliation admin endpoints without conflicting with unified gateway routes.
 	checker := provider.New(runtime.Keys, nil)
-	if runtime.AgentGateway != nil {
-		if provider, ok := runtime.Provider.(*aigateway.AgentGatewayProvider); ok {
-			provider.WithChannelKeys(gwStore)
-		} else {
-			runtime.Provider = aigateway.NewAgentGatewayProvider(runtime.AgentGateway, runtime.Keys, nil).WithChannelKeys(gwStore)
-		}
-	}
 	execution := gatewayhttp.New(database, aigateway.Authority, runtime.Provider, runtime.Sealer, gatewayhttp.KeyVerification{
 		Discover: checker.DiscoverAccountModels,
 		Stored:   checker.DiscoverStoredModels, MACKey: macKey,

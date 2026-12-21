@@ -56,6 +56,16 @@ type presetExecution struct {
 	sent                   int
 }
 
+func presetReference(t *testing.T, db *gorm.DB, project uuid.UUID, kind, name, mime string, body []byte, width, height int) uuid.UUID {
+	t.Helper()
+	id, location := uuid.New(), uuid.New()
+	key := "projects/" + project.String() + "/" + kind + "/" + id.String() + "/" + name
+	digest := domain.Digest(body)
+	require.NoError(t, db.Exec(`INSERT INTO media.object_location(id,profile_id,bucket,object_key,state,byte_size,sha256,mime_type) VALUES(?,'ai-delivery-fixture','ai-delivery-fixture-1250000000',?,'accepted',?,?,?)`, location, key, len(body), digest, mime).Error)
+	require.NoError(t, db.Exec(`INSERT INTO media.media_asset(id,project_id,kind,origin,status,object_key,object_location_id,file_name,mime_type,byte_size,sha256,moderation_status,duration_ms,width,height) VALUES(?,?,?,'upload','ready',?,?,?,?,?,?,'passed',4000,?,?)`, id, project, kind, key, location, name, mime, len(body), digest, width, height).Error)
+	return id
+}
+
 func newPresetExecution(t *testing.T, db *gorm.DB, actor identity.Principal, project uuid.UUID) *presetExecution {
 	t.Helper()
 	f := &presetExecution{current: t, db: db, actor: actor, project: project, handlers: map[string]taskruntime.Handler{}, references: map[string]uuid.UUID{}}
@@ -69,12 +79,7 @@ func newPresetExecution(t *testing.T, db *gorm.DB, actor identity.Principal, pro
 		kind, name, mime string
 		body             []byte
 	}{{"image", "frame.png", "image/png", photo}, {"audio", "voice.mp3", "audio/mpeg", speech}, {"video", "clip.mp4", "video/mp4", video}} {
-		id, location := uuid.New(), uuid.New()
-		key := "projects/" + project.String() + "/" + source.kind + "/" + id.String() + "/" + source.name
-		digest := domain.Digest(source.body)
-		require.NoError(t, db.Exec(`INSERT INTO media.object_location(id,profile_id,bucket,object_key,state,byte_size,sha256,mime_type) VALUES(?,'ai-delivery-fixture','ai-delivery-fixture-1250000000',?,'accepted',?,?,?)`, location, key, len(source.body), digest, source.mime).Error)
-		require.NoError(t, db.Exec(`INSERT INTO media.media_asset(id,project_id,kind,origin,status,object_key,object_location_id,file_name,mime_type,byte_size,sha256,moderation_status,duration_ms,width,height) VALUES(?,?,?,'upload','ready',?,?,?,?,?,?,'passed',4000,1280,720)`, id, project, source.kind, key, location, source.name, source.mime, len(source.body), digest).Error)
-		f.references[source.kind] = id
+		f.references[source.kind] = presetReference(t, db, project, source.kind, source.name, source.mime, source.body, 1280, 720)
 	}
 	private, err := rsa.GenerateKey(rand.Reader, 2048)
 	require.NoError(t, err)

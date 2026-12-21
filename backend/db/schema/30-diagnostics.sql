@@ -49,13 +49,13 @@ SELECT 'worker', a.id::text,a.claimed_at,'queue.claimed','info',r.scope_id,r.id,
  greatest(0,(extract(epoch from a.claimed_at-j.created_at)*1000)::bigint),''::text, a.number
  FROM ai.attempt a JOIN ai.request r ON r.id=a.request_id JOIN ai.job j ON j.request_id=r.id WHERE a.claimed_at IS NOT NULL
 UNION ALL
-SELECT 'gateway',a.id::text,a.received_at,CASE WHEN m.document->>'capability'='video.generate' THEN 'provider.video_receipt' ELSE 'provider.receipt' END,
+SELECT 'gateway',a.id::text,a.received_at,CASE WHEN coalesce(r.contract->>'capability',m.document->>'capability')='video.generate' THEN 'provider.video_receipt' ELSE 'provider.receipt' END,
  CASE WHEN a.receipt->>'pending'='true' THEN 'pending' WHEN a.receipt->>'delivery_failed'='true' THEN 'error' ELSE 'ok' END,
  r.scope_id,r.id,r.id,r.run_id,a.id,CASE WHEN a.received_at>=p.created_at THEN (extract(epoch from a.received_at-p.created_at)*1000)::bigint END,''::text, a.number
- FROM ai.attempt a JOIN ai.request r ON r.id=a.request_id JOIN ai.model m ON m.id=r.model_id LEFT JOIN ai.pending p ON p.attempt_id=a.id WHERE a.received_at IS NOT NULL
+ FROM ai.attempt a JOIN ai.request r ON r.id=a.request_id LEFT JOIN ai.model m ON m.id=r.model_id LEFT JOIN ai.pending p ON p.attempt_id=a.id WHERE a.received_at IS NOT NULL
 UNION ALL
-SELECT 'gateway', p.attempt_id::text, p.created_at, CASE WHEN m.document->>'capability'='video.generate' THEN 'provider.video_accepted' ELSE 'provider.accepted' END, 'pending', r.scope_id, r.id, r.id, r.run_id, p.attempt_id, NULL::bigint, ''::text, NULL::integer
-  FROM ai.pending p JOIN ai.request r ON r.id=p.request_id JOIN ai.model m ON m.id=r.model_id
+SELECT 'gateway', p.attempt_id::text, p.created_at, CASE WHEN coalesce(r.contract->>'capability',m.document->>'capability')='video.generate' THEN 'provider.video_accepted' ELSE 'provider.accepted' END, 'pending', r.scope_id, r.id, r.id, r.run_id, p.attempt_id, NULL::bigint, ''::text, NULL::integer
+  FROM ai.pending p JOIN ai.request r ON r.id=p.request_id LEFT JOIN ai.model m ON m.id=r.model_id
 UNION ALL
 SELECT 'gateway', c.attempt_id::text, c.created_at, 'provider.reconciled', 'info', r.scope_id, r.id, r.id, r.run_id, c.attempt_id, NULL::bigint, ''::text, NULL::integer
   FROM ai.reconciliation c JOIN ai.request r ON r.id=c.request_id

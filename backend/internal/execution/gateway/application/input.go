@@ -105,9 +105,6 @@ func PrepareWithVideoMeter(model domain.Model, actor, scope, project, run uuid.U
 		return c, err
 	}
 	inputBound := int64(len(canonical)) + 1024
-	if inputBound > model.MaxInput || model.Release != nil && inputBound+output > model.Release.ContextTokens {
-		return c, domain.ErrInvalid
-	}
 	c.Raw = canonical
 	hashInput := struct {
 		Scope, Actor, Project, Run uuid.UUID
@@ -116,18 +113,28 @@ func PrepareWithVideoMeter(model domain.Model, actor, scope, project, run uuid.U
 	}{scope, actor, project, run, origin, canonical}
 	encoded, _ := json.Marshal(hashInput)
 	c.Hash = domain.Digest(encoded)
-	// Reserve using the highest applicable input bucket. Supplier hard ceilings
-	// remain enforced by its reviewed model contract, not an SDK default.
+	return PriceTextCall(c, inputBound, output)
+}
+
+// PriceTextCall applies the same window, context and peak input bucket to both
+// native requests and Pi steps. Agent payloads remain in their owning service.
+func PriceTextCall(c domain.Call, inputBound, output int64) (domain.Call, error) {
+	model := c.Model
+	if inputBound <= 0 || inputBound > model.MaxInput || output <= 0 || output > model.MaxOutput ||
+		(model.Release != nil && inputBound+output > model.Release.ContextTokens) {
+		return c, domain.ErrInvalid
+	}
+	if !model.Price.AvailableAt(time.Now()) || !model.Price.AvailableAt(c.Deadline) {
+		return c, domain.ErrUnavailable
+	}
 	amount, err := model.Price.UpperCost(inputBound, output)
 	if err != nil {
 		return c, err
 	}
-	if model.Release != nil {
-		if amount <= 0 {
-			return c, domain.ErrInvalid
-		}
-		c.TextQuote = domain.TextQuote{InputBound: inputBound, OutputLimit: output, EstimatedMicros: amount}
+	if amount <= 0 {
+		return c, domain.ErrInvalid
 	}
+	c.TextQuote = domain.TextQuote{InputBound: inputBound, OutputLimit: output, EstimatedMicros: amount}
 	c.Limit, err = domain.Credits(amount)
 	return c, err
 }

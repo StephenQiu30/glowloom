@@ -27,13 +27,12 @@ type CallContext struct {
 	IdempotencyKey string
 }
 
-// Service handles channel discovery and the remaining non-text endpoints.
+// Service handles channel discovery and vector requests. Media runs through execution.
 type Service struct {
 	Store      *catalog.Store
 	Router     *catalog.Router
 	Discoverer *catalog.Discoverer
 	Embeddings *adapter.EmbeddingAdapter
-	Media      *adapter.MediaAdapter
 	AllowLocal bool
 }
 
@@ -45,7 +44,6 @@ func NewService(store *catalog.Store, router *catalog.Router, allowPrivate bool)
 		Router:     router,
 		Discoverer: catalog.NewDiscoverer(client),
 		Embeddings: adapter.NewEmbeddingAdapter(client),
-		Media:      adapter.NewMediaAdapter(client),
 		AllowLocal: allowPrivate,
 	}
 }
@@ -149,117 +147,6 @@ func (s *Service) ExecuteEmbedding(ctx context.Context, meta CallContext, req mo
 
 	_ = s.Store.FinalizeRequest(ctx, reqID, "failed", "embedding_failed", truncateErr(errString(lastErr)), int(time.Since(started).Milliseconds()), 0)
 	return model.CanonicalEmbeddingResponse{}, reqID, lastErr
-}
-
-// ExecuteMedia routes an image/video/audio submit or poll with SKU variant resolution and health tracking.
-func (s *Service) ExecuteMedia(ctx context.Context, meta CallContext, req model.MediaRequest) (model.MediaResponse, uuid.UUID, error) {
-	started := time.Now()
-	reqID := uuid.New()
-	lm, candidates, err := s.Store.LoadModelCandidates(ctx, req.Model)
-	if err != nil {
-		return model.MediaResponse{}, reqID, err
-	}
-	if lm.Capability != model.CapabilityImage && lm.Capability != model.CapabilityAudio && lm.Capability != model.CapabilityVideo {
-		return model.MediaResponse{}, reqID, model.ErrInvalid
-	}
-	origin := meta.Origin
-	if origin == "" {
-		origin = "studio"
-	}
-	_ = s.Store.RecordRequestStart(ctx, reqID, meta.ScopeID, meta.ActorID, meta.ProjectID, meta.RunID, origin, meta.IdempotencyKey, lm.Code, lm.ActiveRevisionID, lm.Capability, false)
-
-	intent := model.RouteIntent{Capability: lm.Capability, Options: req.Options}
-	excludedRoutes := map[uuid.UUID]bool{}
-	excludedCreds := map[uuid.UUID]bool{}
-	var lastErr error
-
-	for attemptNo := 1; attemptNo <= maxSafeAttempts; attemptNo++ {
-		cand, leaseID, quotaGroup, selErr := s.Router.Select(ctx, candidates, intent, excludedRoutes, excludedCreds, 12*time.Minute)
-		if selErr != nil {
-			lastErr = selErr
-			break
-		}
-		target, unsealErr := s.buildTarget(lm, cand, intent, leaseID, quotaGroup)
-		if unsealErr != nil {
-			s.Router.Release(ctx, quotaGroup, leaseID)
-			excludedCreds[cand.Credential.ID] = true
-			lastErr = unsealErr
-			continue
-		}
-		attemptStart := time.Now()
-		attemptID := uuid.New()
-		resp, callErr := s.Media.Dispatch(ctx, target, req)
-		s.Router.Release(ctx, quotaGroup, leaseID)
-		finished := time.Now()
-		latMS := int(finished.Sub(attemptStart).Milliseconds())
-
-		if callErr == nil {
-			aState := "succeeded"
-			rState := "settled"
-			if resp.Pending {
-				aState = "pending"
-				rState = "pending"
-			}
-			_ = s.Store.RecordAttempt(ctx, model.AttemptRecord{
-				ID:                    attemptID,
-				RequestID:             reqID,
-				AttemptNo:             attemptNo,
-				ChannelID:             &cand.Route.ChannelID,
-				ChannelName:           cand.Route.ChannelName,
-				RouteID:               &cand.Route.ID,
-				CredentialID:          &cand.Credential.ID,
-				ResolvedUpstreamModel: target.UpstreamModel,
-				Protocol:              string(cand.Route.Protocol),
-				UpstreamRequestID:     resp.ProviderRequestID,
-				UpstreamTaskID:        resp.TaskID,
-				State:                 aState,
-				LatencyMS:             latMS,
-				StartedAt:             attemptStart,
-				FinishedAt:            &finished,
-			})
-			_ = s.Store.FinalizeRequest(ctx, reqID, rState, "", "", int(time.Since(started).Milliseconds()), 0)
-			return resp, reqID, nil
-		}
-
-		lastErr = callErr
-		upErr, isUp := asUpstreamError(callErr)
-		canFailover := false
-		failCode := "media_error"
-		aState := "unknown"
-		if isUp {
-			failCode = upErr.FailureCode
-			s.Router.RecordFailure(ctx, cand.Route, cand.Credential, upErr.StatusCode, upErr.RetryAfter)
-			if upErr.DefinitelyPreSend && req.TaskID == "" {
-				aState = "failed_pre_send"
-				canFailover = true
-			}
-		}
-		_ = s.Store.RecordAttempt(ctx, model.AttemptRecord{
-			ID:                    attemptID,
-			RequestID:             reqID,
-			AttemptNo:             attemptNo,
-			ChannelID:             &cand.Route.ChannelID,
-			ChannelName:           cand.Route.ChannelName,
-			RouteID:               &cand.Route.ID,
-			CredentialID:          &cand.Credential.ID,
-			ResolvedUpstreamModel: target.UpstreamModel,
-			Protocol:              string(cand.Route.Protocol),
-			State:                 aState,
-			FailureCode:           failCode,
-			FailureMessage:        truncateErr(callErr.Error()),
-			LatencyMS:             latMS,
-			StartedAt:             attemptStart,
-			FinishedAt:            &finished,
-		})
-		if !canFailover {
-			break
-		}
-		excludedRoutes[cand.Route.ID] = true
-		excludedCreds[cand.Credential.ID] = true
-	}
-
-	_ = s.Store.FinalizeRequest(ctx, reqID, "failed", "media_failed", truncateErr(errString(lastErr)), int(time.Since(started).Milliseconds()), 0)
-	return model.MediaResponse{}, reqID, lastErr
 }
 
 func (s *Service) buildTarget(lm model.LogicalModel, cand catalog.Candidate, intent model.RouteIntent, leaseID, quotaGroup string) (model.ResolvedTarget, error) {

@@ -5,15 +5,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"image"
-	_ "image/jpeg" // Register JPEG dimension decoding.
-	_ "image/png"  // Register PNG dimension decoding.
 	"io"
 	"net"
 	"net/http"
 	"net/http/httptrace"
 	"net/netip"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 
@@ -94,6 +92,7 @@ func (c *Client) WithLookup(lookup func(context.Context, string, string) ([]neti
 // mediaTransport fences every installed driver's HTTP request, including drivers
 // that call http.Client directly. A dispatch can never issue a second request.
 type mediaTransport struct {
+	dispatch          *agentpb.GatewayMediaDispatch
 	operation, taskID string
 	callMode          string
 	outputCount       int
@@ -151,6 +150,13 @@ func (t *mediaTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 		req := &agentpb.GatewayMediaRequest{Adapter: t.fence.mediaAdapter, BaseUrl: t.fence.route.BaseURL, ApiKey: t.fence.key, Payload: payload, TimeoutMs: 180000, Operation: t.operation, TaskId: t.taskID, ModelId: t.fence.route.UpstreamModel, RequestId: r.Header.Get("X-Api-Request-Id")}
 		rte := t.fence.route
 		req.Channel = &agentpb.GatewayCandidateChannel{ChannelId: rte.ID.String(), ProviderId: rte.Supplier.String(), CredentialVersion: rte.Credential.String() + ":" + rte.KeyID, QuotaGroupId: rte.Group, MaxConcurrency: rte.MaxConcurrency, RpmLimit: rte.RPMLimit}
+		if t.dispatch != nil {
+			req.Dispatch = t.dispatch
+			req.Channel.UpstreamModelId = rte.UpstreamModel
+			req.Channel.PurchaseRevision = strconv.FormatInt(rte.PurchaseVersion, 10)
+			req.Channel.BaseUrl = rte.BaseURL
+			req.Channel.Protocol = "ark_" + strings.TrimSuffix(t.operation, ".generate")
+		}
 		if t.fence.clientRequestID != "" {
 			req.RequestId = t.fence.clientRequestID
 		}
@@ -166,7 +172,12 @@ func (t *mediaTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 			}
 		}
 		reply, err := t.fence.client.mediaGateway.GenerateMedia(r.Context(), req)
-		if err != nil || reply == nil || reply.HttpStatus < 200 || reply.HttpStatus > 599 {
+		if errors.Is(err, application.ErrNotSent) && t.taskID == "" {
+			t.notSent.Store(true)
+			return nil, application.ErrNotSent
+		}
+		if err != nil || reply == nil || reply.HttpStatus < 200 || reply.HttpStatus > 599 ||
+			t.dispatch != nil && (reply.GetDispatchId() != t.dispatch.RequestId || reply.GetAttemptId() != t.dispatch.AttemptId) {
 			return nil, domain.ErrUnknown
 		}
 		header := make(http.Header)
@@ -184,6 +195,27 @@ func (t *mediaTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 		t.notSent.Store(true)
 	}
 	return response, err
+}
+
+// MediaBinding identifies a published submission and its read-only lookups.
+func MediaBinding(d application.Dispatch) *agentpb.GatewayMediaDispatch {
+	if d.Call.Model.Release == nil {
+		return nil
+	}
+	return &agentpb.GatewayMediaDispatch{
+		Identity:  &agentpb.Identity{ActorId: d.Call.Actor.String(), OrgId: d.OrgID.String(), ScopeId: d.Call.Scope.String(), ProjectId: d.Call.Project.String()},
+		RequestId: d.Call.ID.String(), AttemptId: d.Attempt.String(), ModelReleaseId: d.Call.Model.Release.ID.String(), ModelKey: d.Call.Model.Name,
+	}
+}
+
+// SendReleasedMedia requires the authenticated Agent transport and the
+// single credential unsealed by the same release boundary as text.
+func (c *Client) SendReleasedMedia(ctx context.Context, d application.Dispatch, key string) (domain.Receipt, error) {
+	if c.mediaGateway == nil || key == "" || d.Call.Model.Release == nil || d.Route.Protocol != "media" || d.Call.Model.Protocol != "media" ||
+		d.Route.UpstreamModel != d.Call.Model.Release.ResponseModel || d.Route.ModelID != d.Call.Model.ID {
+		return domain.Receipt{}, mediaPreflightError(d)
+	}
+	return c.sendMedia(ctx, d, key)
 }
 
 func (c *Client) sendMedia(ctx context.Context, d application.Dispatch, key string) (domain.Receipt, error) {
@@ -204,6 +236,9 @@ func (c *Client) sendMedia(ctx context.Context, d application.Dispatch, key stri
 		return domain.Receipt{}, mediaPreflightError(d)
 	}
 	transport := &mediaTransport{operation: model.Capability, taskID: d.PollTask, fence: fenced{client: c, route: d.Route, key: key, mediaAdapter: config.AdapterKey, clientRequestID: arkClientRequestID(d)}}
+	if model.Release != nil {
+		transport.dispatch = MediaBinding(d)
+	}
 	driver := providerhttp.NewClient(&http.Client{Transport: transport})
 	var result operation.GenerationResult
 	var err error
@@ -227,7 +262,11 @@ func (c *Client) sendMedia(ctx context.Context, d application.Dispatch, key stri
 	if err != nil {
 		return domain.Receipt{}, domain.ErrUnknown
 	}
-	return mediaReceipt(d, result)
+	receipt, err := mediaReceipt(d, result)
+	if err == nil && transport.dispatch != nil {
+		receipt.AgentDispatchID, receipt.AgentAttemptID = transport.dispatch.RequestId, transport.dispatch.AttemptId
+	}
+	return receipt, err
 }
 
 func mediaPreflightError(d application.Dispatch) error {
@@ -328,19 +367,14 @@ func mediaReceipt(d application.Dispatch, result operation.GenerationResult) (do
 			receipt.PurchasePending = true
 			return receipt, nil
 		}
-		if d.Call.Model.VideoMetering != nil {
-			var usage struct {
-				CompletionTokens int64 `json:"completion_tokens"`
+		model := d.Call.Model
+		if model.VideoMetering != nil || model.Price.MediaTariff != nil && model.Price.MediaTariff.Meter == domain.ArkImagePixels {
+			var intent domain.MediaInput
+			if json.Unmarshal(d.Call.Raw, &intent) != nil {
+				return receipt, domain.ErrUnknown
 			}
-			if json.Unmarshal(result.Usage, &usage) == nil {
-				var intent domain.MediaInput
-				if json.Unmarshal(d.Call.Raw, &intent) != nil {
-					return receipt, domain.ErrUnknown
-				}
-				receipt.Usage = intent.VideoUsage(usage.CompletionTokens)
-			}
-			if !receipt.Usage.IsVideoUsage() {
-				receipt.Usage = domain.Usage{}
+			receipt.Usage, err = application.MeterArkMedia(model, intent, result)
+			if err != nil {
 				receipt.PurchasePending = true
 				return receipt, nil
 			}
@@ -369,16 +403,6 @@ func mediaReceipt(d application.Dispatch, result operation.GenerationResult) (do
 					return receipt, nil
 				}
 				receipt.Usage.AudioMode = intent.Mode
-			case domain.ArkImagePixels:
-				var intent domain.MediaInput
-				if json.Unmarshal(d.Call.Raw, &intent) != nil {
-					return receipt, domain.ErrUnknown
-				}
-				receipt.Usage, err = arkImageUsage(result, intent, *tariff.Image)
-				if err != nil {
-					receipt.PurchasePending = true
-					return receipt, nil
-				}
 			case domain.SpeechCharacters:
 				if result.ProviderTerminalCode != 20000000 || json.Unmarshal(usage["text_words"], &receipt.Usage.Characters) != nil {
 					return receipt, domain.ErrUnknown
@@ -403,39 +427,4 @@ func mediaReceipt(d application.Dispatch, result operation.GenerationResult) (do
 		}
 	}
 	return receipt, err
-}
-
-func arkImageUsage(result operation.GenerationResult, in domain.MediaInput, tariff domain.ImagePixelTariff) (domain.Usage, error) {
-	usage := domain.Usage{ImageLayers: in.Mode == "image_layers", ReferenceImages: int64(len(in.References))}
-	if len(result.Images) == 1 && !usage.ImageLayers && in.OutputCount == 1 {
-		cfg, _, err := image.DecodeConfig(bytes.NewReader(result.Images[0].Bytes))
-		if err != nil || cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width > 32768 || cfg.Height > 32768 {
-			return domain.Usage{}, domain.ErrUnknown
-		}
-		usage.ImagePixels[0] = int64(cfg.Width) * int64(cfg.Height)
-		return usage, nil
-	}
-	var measured struct {
-		GeneratedImages int    `json:"generated_images"`
-		InputImages     *int64 `json:"input_images"`
-	}
-	if json.Unmarshal(result.Usage, &measured) != nil || measured.GeneratedImages != len(result.Artifacts) ||
-		measured.GeneratedImages < 1 || measured.GeneratedImages > in.ImageLayerCount(tariff) ||
-		measured.InputImages != nil && *measured.InputImages != usage.ReferenceImages {
-		return domain.Usage{}, domain.ErrUnknown
-	}
-	for i, item := range result.Artifacts {
-		var metadata struct {
-			Size string `json:"size"`
-		}
-		if json.Unmarshal(item.Metadata, &metadata) != nil {
-			return domain.Usage{}, domain.ErrUnknown
-		}
-		pixels, ok := catalog.ImagePixels(metadata.Size)
-		if !ok {
-			return domain.Usage{}, domain.ErrUnknown
-		}
-		usage.ImagePixels[i] = pixels
-	}
-	return usage, nil
 }

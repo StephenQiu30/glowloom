@@ -236,6 +236,17 @@ func (s *Store) Wallet(ctx context.Context, scope uuid.UUID) (map[string]any, er
 				return err
 			}
 		}
+		a.Available, err = spendable(tx, scope, s.actor.ID, a.Available, 0)
+		if err != nil {
+			return err
+		}
+		if !allowed {
+			member, _, err := ReadMemberCredit(tx, scope, s.actor.ID)
+			if err != nil {
+				return err
+			}
+			a.Held = member.Held
+		}
 		result["history_available"] = allowed
 		result["available"] = a.Available
 		result["held"] = a.Held

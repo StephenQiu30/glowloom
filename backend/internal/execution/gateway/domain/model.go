@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math/big"
 	"slices"
 	"time"
@@ -22,6 +23,10 @@ var (
 	ErrFunds = errors.New("insufficient AI credits")
 	// ErrBudget indicates that the approved spending limit is exhausted.
 	ErrBudget = errors.New("AI budget exceeded")
+	// ErrMemberLimit blocks spending beyond the cumulative limit, including pending holds.
+	ErrMemberLimit = fmt.Errorf("member credit limit: %w", ErrBudget)
+	// ErrMemberPaused blocks new charges while preserving accepted reservations.
+	ErrMemberPaused = fmt.Errorf("member spending paused: %w", ErrBudget)
 	// ErrUnavailable indicates no eligible configured execution route.
 	ErrUnavailable = errors.New("AI supply unavailable")
 	// ErrProviderKeyRejected indicates that the provider rejected credential authentication.
@@ -158,6 +163,33 @@ func (p Price) Cost(u Usage) (int64, error) {
 	return p.convert(amount)
 }
 
+// UnitCNY converts a reviewed decimal rate, preserving all fractional
+// digits. Only the aggregate sale is rounded to micros on settlement.
+func (p Price) UnitCNY(raw string) (string, error) {
+	rate, ok := new(big.Rat).SetString(raw)
+	if !ok {
+		return "", ErrInvalid
+	}
+	return p.exactUnitCNY(rate)
+}
+
+// UnitMicrosCNY converts a unit stored as integer micros without rounding.
+func (p Price) UnitMicrosCNY(micros int64) (string, error) {
+	return p.exactUnitCNY(big.NewRat(micros, 1000000))
+}
+
+func (p Price) exactUnitCNY(rate *big.Rat) (string, error) {
+	if rate.Sign() < 0 || p.Validate() != nil {
+		return "", ErrInvalid
+	}
+	value := p.inCNY(rate)
+	digits, exact := value.FloatPrec()
+	if !exact {
+		return "", ErrInvalid
+	}
+	return value.FloatString(digits), nil
+}
+
 func (p Price) convert(amount *big.Rat) (int64, error) {
 	return ceil(p.inCNY(amount))
 }
@@ -181,25 +213,13 @@ func ceil(r *big.Rat) (int64, error) {
 	return q.Int64(), nil
 }
 
-// Credits rounds CNY micro-units up to whole platform credits.
-func Credits(cnyMicros int64) (int64, error) {
-	if cnyMicros < 0 {
-		return 0, ErrInvalid
-	}
-	credits, err := ceil(big.NewRat(cnyMicros, 100000))
-	if err != nil || credits > 92233720368547 {
-		return 0, ErrInvalid
-	}
-	return credits, nil
-}
-
 // Digest computes an immutable SHA-256 evidence digest.
 func Digest(raw []byte) string { sum := sha256.Sum256(raw); return hex.EncodeToString(sum[:]) }
 
 // Model is a published immutable product contract, independent of old catalogs.
 type Model struct {
-	Release   *TextRelease `json:"release,omitempty"`
-	PresetKey string       `json:"preset_key,omitempty"`
+	Release   *ModelRelease `json:"release,omitempty"`
+	PresetKey string        `json:"preset_key,omitempty"`
 	// OutputPolicy declares the published provider success review contract; empty remains pending.
 	OutputPolicy  string               `json:"output_policy,omitempty"`
 	Capability    string               `json:"capability,omitempty"`
@@ -218,6 +238,14 @@ type Model struct {
 	Stream        bool                 `json:"stream"`
 }
 
+// VersionID is the immutable selection pinned to a conversation or quote.
+func (m Model) VersionID() uuid.UUID {
+	if m.Release != nil {
+		return m.Release.ID
+	}
+	return m.ID
+}
+
 // DispatchWindow bounds the native request while it is on the wire.
 func (m Model) DispatchWindow() time.Duration {
 	if m.Price.MediaTariff != nil && m.Price.MediaTariff.ArkAudio != nil {
@@ -228,7 +256,7 @@ func (m Model) DispatchWindow() time.Duration {
 
 // Validate checks the declared native protocol and bounded product contract.
 func (m Model) Validate() error {
-	if m.Release != nil && !m.validTextRelease() {
+	if m.Release != nil && !m.validRelease() {
 		return ErrInvalid
 	}
 	if len(m.PresetKey) > 200 || m.ID == uuid.Nil || m.Name == "" || !Protocol(m.Protocol) || m.Price.Validate() != nil || m.MaxInput < 1 || m.MaxInput > 1<<20 || m.MaxOutput < 1 || m.MaxOutput > 1<<24 || (m.VideoMetering == nil && m.MaxOutput > 1<<20) || m.PurchaseCap < 0 {
@@ -338,19 +366,25 @@ type Receipt struct {
 
 // Record is the durable response returned by submission, replay or recovery.
 type Record struct {
+	Protocol  string    `json:"-"`
+	Origin    string    `json:"-"`
 	ReleaseID uuid.UUID `json:"-"`
 	// Queued is a project-view observation. It is never part of a receipt
 	// or used to decide whether a dispatch may be sent.
-	Queued   bool      `json:"-"`
-	ID       uuid.UUID `json:"id"`
-	Scope    uuid.UUID `json:"scope_id"`
-	ModelID  uuid.UUID `json:"model_id"`
-	State    string    `json:"state"`
-	Held     int64     `json:"held"`
-	Charged  int64     `json:"charged"`
-	Released int64     `json:"released"`
-	Receipt  *Receipt  `json:"receipt,omitempty"`
-	Created  time.Time `json:"created"`
+	Queued       bool      `json:"-"`
+	ID           uuid.UUID `json:"id"`
+	Scope        uuid.UUID `json:"scope_id"`
+	ModelID      uuid.UUID `json:"model_id"`
+	State        string    `json:"state"`
+	Held         int64     `json:"held"`
+	Authorized   int64     `json:"authorized_credits"`
+	ExtraCharged int64     `json:"extra_charged,omitempty"`
+	Overage      int64     `json:"overage_credits,omitempty"`
+	SaleMicros   *int64    `json:"sale_micros,omitempty"`
+	Charged      int64     `json:"charged"`
+	Released     int64     `json:"released"`
+	Receipt      *Receipt  `json:"receipt,omitempty"`
+	Created      time.Time `json:"created"`
 }
 
 // Parameter is the small scalar parameter contract actually consumed by a media driver.

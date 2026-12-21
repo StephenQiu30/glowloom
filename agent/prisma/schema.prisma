@@ -242,6 +242,7 @@ model GatewayDispatch {
   freezeId         String?          @map("freeze_id") @db.Uuid
   status           String           @default("admitted")
   settlementStatus String           @default("pending") @map("settlement_status")
+  pendingReport    String?          @map("pending_report")
   finalAttemptId   String?          @map("final_attempt_id") @db.Uuid
   errorCode        String?          @map("error_code")
   createdAt        DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)

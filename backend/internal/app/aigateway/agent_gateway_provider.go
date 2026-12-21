@@ -95,6 +95,22 @@ func (p *AgentGatewayProvider) Send(ctx context.Context, d application.Dispatch,
 		if p.media == nil {
 			return domain.Receipt{}, domain.ErrUnavailable
 		}
+		if release := d.Call.Model.Release; release != nil {
+			sender, ok := p.media.(interface {
+				SendReleasedMedia(context.Context, application.Dispatch, string) (domain.Receipt, error)
+			})
+			if !ok || d.PollTask == "" && (!d.Call.Deadline.After(time.Now()) || !d.Call.Deadline.Before(release.ValidUntil)) {
+				return domain.Receipt{}, application.ErrNotSent
+			}
+			key, err := p.apiKey(d)
+			if err != nil {
+				if d.PollTask != "" {
+					return domain.Receipt{}, domain.ErrUnknown
+				}
+				return domain.Receipt{}, err
+			}
+			return sender.SendReleasedMedia(ctx, d, key)
+		}
 		return p.media.Send(ctx, d, emit)
 	}
 	if p.gateway == nil || d.Route.Protocol != d.Call.Model.Protocol {
@@ -296,7 +312,7 @@ func buildGatewayTextRequest(d application.Dispatch, apiKey string, now time.Tim
 		attemptKey = fmt.Sprintf("%s:attempt:%s", d.Call.Key, d.Attempt.String())
 	}
 
-	candidate := buildGatewayCandidateProto(d.Route, apiKey, d.Route.MaxConcurrency, d.Route.RPMLimit, d.Call.Model.Stream)
+	candidate := textCandidate(d.Call.Model, d.Route, d.Attempt, apiKey)
 	req := &agentpb.GatewayTextRequest{
 		Identity: &agentpb.Identity{
 			ActorId:   d.Call.Actor.String(),
@@ -314,7 +330,7 @@ func buildGatewayTextRequest(d application.Dispatch, apiKey string, now time.Tim
 		MaxOutputTokens: maxOutput,
 		Temperature:     temperature,
 		TimeoutMs:       timeoutMS,
-		ModelReleaseId:  d.Call.Model.ID.String(),
+		ModelReleaseId:  d.Call.Model.VersionID().String(),
 		FreezeId:        d.Call.ID.String(),
 		Candidates:      []*agentpb.GatewayCandidateChannel{candidate},
 	}
@@ -324,8 +340,6 @@ func buildGatewayTextRequest(d application.Dispatch, apiKey string, now time.Tim
 	if release := d.Call.Model.Release; release != nil {
 		req.RequestId = d.Call.ID.String()
 		req.IdempotencyKey = d.Call.ID.String()
-		req.ModelReleaseId = release.ID.String()
-		candidate.TextDriver = &release.Driver
 	}
 	if err := applyGatewayOptions(req, fields); err != nil {
 		return nil, err
@@ -687,39 +701,9 @@ func billedTextReceipt(d application.Dispatch, result textResult, started time.T
 	if err != nil {
 		return domain.Receipt{}, domain.ErrUnknown
 	}
-	receipt := domain.Receipt{Usage: usage, UpstreamID: strings.TrimSpace(result.GetProviderRequestId())}
-	if release := d.Call.Model.Release; release != nil {
-		// Only the upstream alias and the exact reviewed snapshot are equivalent.
-		// Match all nullable supplier fields against the normalized RPC. A
-		// missing cached-input counter cannot be decoded as a billable zero.
-		var evidence struct {
-			Model  string `json:"model"`
-			Tier   string `json:"service_tier"`
-			Input  *int64 `json:"prompt_tokens"`
-			Cached *int64 `json:"cached_tokens"`
-			Output *int64 `json:"completion_tokens"`
-			Total  *int64 `json:"total_tokens"`
-		}
-		dispatch, de := uuid.Parse(result.GetDispatchId())
-		attempt, ae := uuid.Parse(result.GetAttemptId())
-		if de != nil || ae != nil || dispatch == uuid.Nil || attempt == uuid.Nil || receipt.UpstreamID == "" ||
-			(result.GetFinishReason() != "stop" && result.GetFinishReason() != "length") ||
-			json.Unmarshal(result.GetRawUsageJson(), &evidence) != nil || evidence.Tier != "default" ||
-			(evidence.Model != d.Route.UpstreamModel && evidence.Model != release.ResponseModel) ||
-			evidence.Input == nil || evidence.Cached == nil || evidence.Output == nil || evidence.Total == nil ||
-			*evidence.Input != usage.Input || *evidence.Cached != usage.CacheRead || *evidence.Output != usage.Output ||
-			*evidence.Total != u.GetTotalTokens() || *evidence.Total != usage.Input+usage.Output {
-			return domain.Receipt{}, domain.ErrUnknown
-		}
-		receipt.SupplierModel = evidence.Model
-		receipt.AgentDispatchID = dispatch.String()
-		receipt.AgentAttemptID = attempt.String()
-	}
-	receipt.PurchaseMicros, err = priceTextReceipt(d, &receipt.Usage, started)
-	if err != nil {
-		return domain.Receipt{}, domain.ErrUnknown
-	}
-	return receipt, nil
+	return application.MeterTextReceipt(d, application.TextEvidence{
+		Usage: usage, Total: u.GetTotalTokens(), Raw: result.GetRawUsageJson(), ProviderID: result.GetProviderRequestId(), DispatchID: result.GetDispatchId(), AttemptID: result.GetAttemptId(), Finish: result.GetFinishReason(), Started: started, Received: time.Now(),
+	})
 }
 
 func convertGatewayUsage(u *agentpb.GatewayNormalizedUsage) (domain.Usage, error) {
@@ -976,21 +960,4 @@ func (p *AgentGatewayProvider) SelectChannel(ctx context.Context, routes []domai
 		return uuid.Nil, domain.ErrUnavailable
 	}
 	return id, nil
-}
-
-func priceTextReceipt(d application.Dispatch, u *domain.Usage, started time.Time) (int64, error) {
-	if u.Input > d.Call.Model.MaxInput || u.Output > d.Call.Model.MaxOutput {
-		return 0, domain.ErrUnknown
-	}
-	for _, t := range []*domain.TextTariff{d.Route.Purchase.TextTariff, d.Call.Model.Price.TextTariff} {
-		if t != nil && t.Schedule != "" {
-			u.BillingStartedAt = started
-			u.BillingReceivedAt = time.Now().UTC()
-			if _, err := d.Call.Model.Price.Cost(*u); err != nil {
-				return 0, err
-			}
-			break
-		}
-	}
-	return d.Route.Purchase.Cost(*u)
 }

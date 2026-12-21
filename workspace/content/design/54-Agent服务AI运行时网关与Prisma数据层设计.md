@@ -86,6 +86,19 @@ sequenceDiagram
 
 **SDK 已冻结的 Chat 请求。** 上图的 `SettleDispatch` 用于 Agent 主动向 Go 申请授权的调用。公开 SDK 首批文本入口在 Go 已经产生请求和冻结，向 Agent 传入一条已审核候选、发布 ID、请求 ID 和冻结 ID。授权预算 ID 不充当 Agent Run ID。Agent 负责 Redis 租约、SDK 调用及用量证据，经原 RPC 返回终态。Go 在原单上保存回执后核销，沿用 `ai.settle` 任务向 Agent 调用 `AcknowledgeSettlement`。该方法只确认派发记录，要求服务身份和原请求、空间、冻结、发布一致。扣费确认还需核对成功派发、最终尝试与上游编号。未发送的释放确认仅匹配同一幂等键下有明确未发送证据的失败派发。两种确认均保留原始执行状态。确认丢失可重复处理，禁止重复冻结与采购。部署先确保 Agent 能识别驱动和结算确认方法，再开启该发布。回执型号须等于请求标识或已核准的精确快照。缺少实际型号、处理档、最终用量或明确结果时冻结保留，进入原单核对。
 
+<a id="reviewed-dispatch"></a>
+
+**已发布模型的关联与恢复**。Go 的 `ai.request.id` 对应冻结单和 Agent 的 `gateway_dispatches.id`、`freeze_id`。已派发尝试使用 Go 批准的 `ai.attempt.id`，与 `gateway_attempts.id` 相同。按技术派发、最终尝试、模型发布及上游凭证核对回执。Pi 的 `gateway_dispatches.request_id` 另存业务请求，不作为冻结键。原有历史尝试按其已保存关联读取。
+
+Pi 只在发布规格允许且当步声明工具时接收工具调用。流式参数合并校验后交给工具执行方。带回工具结果的下一步独立准入、计量并核销，沿用原运行预算和模型选择。
+
+Agent 生成提案从原报价读取发布版本、预占和授权上限。新批次用 `quote_unit=credits` 标记积分，零补扣仍以积分展示。审批和确认都核对原报价中的版本、金额、明细和上限。单项的 `quote_micros` 或批次的 `total_micros` 表示预占，`budget_micros` 表示本次授权上限。高于预占时，候选与对应分项另列 `authorized_micros`。批准前不冻结。确认时复核原单、各项授权、项目和运行余额，逐项绑定回执，一次事务冻结整批预占。某项少用后释放的余额可用于其他已获授权的补扣，各项扣款上限分别执行。
+
+| 方向 | 准入和派发 | 丢失响应时 |
+| --- | --- | --- |
+| Pi 发起文本请求 | Agent 登记派发，Go 校验运行身份、模型选择和预算。`ResolveDispatchPlan` 只给已核验的候选与 `authorized_attempt_id`。缺少匹配尝试禁止发送 | Agent 持久化尝试和 `pending_report`，用同一身份补报 `SettleDispatch`。即使 Go 已扣款也只确认原账 |
+| Go 发起 SDK 或媒体请求 | 已确认的报价或授权预算进入同一准入事务。Agent 用共享配额派发，Go 保存原始计量依据。媒体接受任务号、终态回执和结果归档是三个阶段 | 视频受理响应丢失时，`GetMediaTask` 只查匹配原身份、发布、请求和尝试的技术记录。取回任务号后沿原凭据轮询。没有唯一凭证时保留待核，不再提交生成。Go 完成核销或释放后可补发 `AcknowledgeSettlement` |
+
 ### 2.2 核心场景覆盖
 
 | 场景 | 触发方式 | 关键流程与保障 |
@@ -135,7 +148,7 @@ sequenceDiagram
 
 | 表名 | 核心字段与约束 | 权威职责与不变量 |
 | --- | --- | --- |
-| `agent.gateway_dispatches` | `id uuid PK`、`request_id uuid`、`scope_id uuid`、`org_id uuid`、`actor_id uuid`、`project_id uuid?`、`run_id uuid?`、`idempotency_key text`、`input_hash text`（SHA-256）、`model_key text`、`protocol text`、`model_release_id uuid?`、`freeze_id uuid?`、`status text`（`admitted / dispatching / succeeded / failed / unknown / cancelled`）、`settlement_status text`（`pending / settled / reconciliation_required`）、`final_attempt_id uuid?`、`error_code text?`、`created_at`、`updated_at`、`completed_at`；`UNIQUE (scope_id, idempotency_key)` | 一次逻辑模型/生成调用的唯一幂等锚点。同 `(scope_id, idempotency_key)` 同 `input_hash` 重放返回原派发与回执；异 `input_hash` 拒绝 `409 idempotency_conflict` |
+| `agent.gateway_dispatches` | `id uuid PK`、`request_id uuid`、`scope_id uuid`、`org_id uuid`、`actor_id uuid`、`project_id uuid?`、`run_id uuid?`、`idempotency_key text`、`input_hash text`（SHA-256）、`model_key text`、`protocol text`、`model_release_id uuid?`、`freeze_id uuid?`、`status text`（`admitted / dispatching / succeeded / failed / unknown / cancelled`）、`settlement_status text`（`pending / settled / reconciliation_required`）、`pending_report text?`、`final_attempt_id uuid?`、`error_code text?`、`created_at`、`updated_at`、`completed_at`；`UNIQUE (scope_id, idempotency_key)` | 一次逻辑模型/生成调用的唯一幂等锚点。同 `(scope_id, idempotency_key)` 同 `input_hash` 重放返回原派发与回执；异 `input_hash` 拒绝 `409 idempotency_conflict` |
 | `agent.gateway_attempts` | `id uuid PK`、`dispatch_id uuid FK gateway_dispatches`、`attempt_no int`（`>=1`）、`channel_id uuid`、`provider_id text`、`upstream_model_id text`、`credential_version text`、`pricing_version_id uuid`、`status text`（`prepared / dispatched / succeeded / failed / unknown / cancelled`）、`provider_request_id text?`、`finish_reason text?`、`raw_usage jsonb?`、`normalized_usage jsonb?`、`error_code text?`、`started_at`、`finished_at`；`UNIQUE (dispatch_id, attempt_no)` | 每次实际派发的不可变审计与恢复轨迹。同一 `dispatch_id` 至多存在 **1 条** `dispatched / unknown / succeeded` 尝试，严禁覆盖历史尝试行 |
 
 ### 4.4 Vercel AI SDK 多 Provider 工厂、中间件与安全出站
@@ -188,7 +201,7 @@ sequenceDiagram
 | --- | --- | --- |
 | 发送前建连失败 / 配额占额失败 | 在 `attempt` 仍处于 `prepared` 且未向网络发出请求时释放槽位，允许在原始截止时间内切换独立合格备用渠道（最多补尝试 1 次） | 已尝试渠道从本 `dispatch` 排除；业务参数错误（400）、内容审核拒绝与用户取消直接终止不换路 |
 | 发送后超时、流中断或 Agent 容器崩溃 | 立即将当前 `attempt` 标为 `unknown`、返回明确中断态，**彻底阻断自动换路重发** | 重启后由恢复任务扫描超期 `prepared/dispatched/unknown` 记录：确证未出站才释放冻结，已获 `provider_request_id` 沿原单回查或转采购对账 |
-| 上游响应成功但缺失终态 `usage` | 交付结果仍可正常返回调用方，同时 `settlement_status` 置 `reconciliation_required` | 通知 Go 保留冻结等待采购账单或人工对账收敛，**严禁按 0 结清或静默退款** |
+| 上游响应成功但缺失终态 `usage` | 保留已有回执，已发布驱动按待核对处理。媒体结果可暂存，未结算前不可用 | Go 保留冻结，待同一上游任务的有效用量或未计费凭证。禁止用估算量代扣 |
 | Go `SettleDispatch` 回调超时或暂不可用 | 网关本地 `gateway_attempts` 已持久化最终 `raw_usage` 与 `normalized_usage`，入队有限退避重试 | Go 侧按 `(dispatch_id, attempt_id)` 幂等结算，重复回调不产生二次扣费或二次释放 |
 | Redis 不可用或被清空 | 无法执行必要并发/共享配额占额时返回可重试 `503`，不放任超额击穿供应商配额 | Go 持久化资金幂等，Agent 持久化尝试轨迹，Redis 丢失不导致双扣或丢单 |
 | 凭据紧急撤销或通道被 Go 停用 | Go 在 `ResolveDispatchPlan` 即刻排除已撤销凭据；在途调用完成后不复用失效凭据 | Agent 不持久化明文 API Key，撤销后各副本零残留 |

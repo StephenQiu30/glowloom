@@ -1,3 +1,4 @@
+import { formatCreditMicros } from "./credit-amount";
 import { Button } from "@/components/ui/button";
 
 export function formatBillingMicros(amount?: number | null) {
@@ -32,9 +33,7 @@ export function BillingOutcomeView({
   credits?: boolean;
 }) {
   const format = (amount: number) =>
-    credits
-      ? `${(amount / 100_000).toLocaleString("zh-CN")} 积分`
-      : formatBillingMicros(amount);
+    credits ? formatCreditMicros(amount) : formatBillingMicros(amount);
   const chargeLabel =
     outcome?.reason === "credits_insufficient"
       ? "积分不足，待扣费"

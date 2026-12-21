@@ -5180,6 +5180,7 @@ declare namespace API {
     name?: string;
     pricing_mode?: PricingMode;
     published_chat?: PublishedChat;
+    published_media?: PublishedMedia;
     routes?: LogicalModelRoute[];
     sale_price?: PriceSpec;
     sort_order?: number;
@@ -5393,6 +5394,14 @@ declare namespace API {
     source_url?: string | null;
     unit?: string;
     version_no?: number;
+  };
+
+  type ModelPublication = {
+    model_id: string;
+    previous_id?: string;
+    purchase_version_id: string;
+    sale_version_id: string;
+    verification_id: string;
   };
 
   type ModelResponse = {
@@ -6666,6 +6675,20 @@ declare namespace API {
     sale?: TextRatesCNY;
   };
 
+  type PublishedMedia = {
+    free_reference_images?: number;
+    max_supplement_credits?: number;
+    modes?: string[];
+    rates?: PublishedMediaRate[];
+    route_id?: string;
+  };
+
+  type PublishedMediaRate = {
+    metric: string;
+    purchase: string;
+    sale: string;
+  };
+
   type PublishedWork = {
     created_at?: string;
     description?: string;
@@ -7207,6 +7230,15 @@ declare namespace API {
     look: string;
   };
 
+  type RequestCredits = {
+    authorized?: number;
+    extra_charged?: number;
+    held?: number;
+    overage?: number;
+    released?: number;
+    reserved?: number;
+  };
+
   type RequestLogRecord = {
     attempt_count?: number;
     attempts?: AttemptRecord[];
@@ -7214,6 +7246,7 @@ declare namespace API {
     channels?: string;
     charged_credits?: number;
     created_at?: string;
+    credits?: RequestCredits;
     error_code?: string;
     error_message?: string;
     id?: string;
@@ -8875,14 +8908,6 @@ declare namespace API {
     next_cursor?: string;
   };
 
-  type TextPublication = {
-    model_id: string;
-    previous_id?: string;
-    purchase_version_id: string;
-    sale_version_id: string;
-    verification_id: string;
-  };
-
   type TextRatesCNY = {
     cached_input?: string;
     input?: string;
@@ -9272,9 +9297,10 @@ declare namespace API {
     cache_write_tokens?: number;
     cached_input_tokens?: number;
     input_tokens?: number;
+    metrics?: Record<string, any>;
     output_tokens?: number;
     reasoning_tokens?: number;
-    /** provider_usage | missing */
+    /** provider_usage | missing | reconciliation | not_charged */
     source?: string;
     total_tokens?: number;
   };

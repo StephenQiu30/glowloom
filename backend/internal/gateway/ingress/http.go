@@ -245,7 +245,7 @@ func (h *HTTPHandler) fetchChannelModels(c *gin.Context) {
 
 	res, err := h.Service.Discoverer.FetchModels(c.Request.Context(), req)
 	if err == nil {
-		res.Models, err = h.Service.Store.TextReferences(c.Request.Context(), req, res.Models)
+		res.Models, err = h.Service.Store.ModelReferences(c.Request.Context(), req, res.Models)
 	}
 	if err != nil {
 		writeError(c, err)

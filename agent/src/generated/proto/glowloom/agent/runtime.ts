@@ -482,7 +482,14 @@ export interface GatewayCandidateChannel {
     | string
     | undefined;
   /** Published text contract. Unknown versions must not dispatch. */
-  text_driver?: string | undefined;
+  text_driver?:
+    | string
+    | undefined;
+  /**
+   * A released route has one authorized Go attempt. Agent adopts this ID,
+   * so another technical receipt cannot settle the same reservation.
+   */
+  authorized_attempt_id?: string | undefined;
 }
 
 export interface GatewayCandidateChannel_ExtraHeadersEntry {
@@ -500,6 +507,14 @@ export interface ResolveDispatchPlanRequest {
   capability: string;
   run_id: string;
   max_output_tokens: number;
+  /**
+   * Measured from the exact canonical payload hashed by the Agent. No
+   * transcript, tool bodies or client-supplied cost crosses this boundary.
+   */
+  input_bytes?: number | undefined;
+  uses_tools?: boolean | undefined;
+  stream?: boolean | undefined;
+  has_media?: boolean | undefined;
 }
 
 export interface ResolveDispatchPlanResponse {
@@ -537,6 +552,7 @@ export interface SettleDispatchRequest {
   usage?: GatewayNormalizedUsage | undefined;
   raw_usage_json: Uint8Array;
   purchase_revision: string;
+  run_id?: string | undefined;
 }
 
 export interface SettleDispatchResponse {
@@ -642,6 +658,24 @@ export interface GatewayEmbeddingResponse {
   settlement_status: string;
 }
 
+/**
+ * A Go-admitted purchase. Submission and all subsequent status reads
+ * share this immutable identity. request_id on the wire remains the
+ * upstream client request ID, never a source of spending authority.
+ */
+export interface GatewayMediaDispatch {
+  identity?: Identity | undefined;
+  request_id: string;
+  attempt_id: string;
+  model_release_id: string;
+  model_key: string;
+}
+
+export interface GetMediaTaskResponse {
+  /** Empty means no recoverable task. It does not prove a free or failed call. */
+  task_id: string;
+}
+
 export interface GatewayMediaRequest {
   adapter: string;
   base_url: string;
@@ -654,6 +688,7 @@ export interface GatewayMediaRequest {
   request_id: string;
   channel?: GatewayCandidateChannel | undefined;
   native_path?: string | undefined;
+  dispatch?: GatewayMediaDispatch | undefined;
 }
 
 export interface GatewayMediaChunk {
@@ -661,6 +696,8 @@ export interface GatewayMediaChunk {
   request_id: string;
   http_status: number;
   content_type: string;
+  dispatch_id?: string | undefined;
+  attempt_id?: string | undefined;
 }
 
 export interface ListUserPreferencesRequest {
@@ -730,6 +767,11 @@ export interface AcknowledgeSettlementRequest {
    * scope, freeze and release to a failed pre-send dispatch only.
    */
   released_before_send: boolean;
+  /**
+   * The provider returned a terminal failure for the original paid task.
+   * Requires the same full identity as a successful receipt.
+   */
+  provider_failed?: boolean | undefined;
 }
 
 export interface AcknowledgeSettlementResponse {
@@ -1173,6 +1215,10 @@ export interface AiRuntimeGatewayClient {
     request: AcknowledgeSettlementRequest,
     metadata?: Metadata,
   ): Observable<AcknowledgeSettlementResponse>;
+
+  /** Read the accepted task after acknowledgement loss. Never submit or poll. */
+
+  getMediaTask(request: GatewayMediaDispatch, metadata?: Metadata): Observable<GetMediaTaskResponse>;
 }
 
 /** AiRuntimeGateway serves model execution capabilities independently of conversation runs. */
@@ -1231,6 +1277,14 @@ export interface AiRuntimeGatewayController {
     metadata?: Metadata,
     call?: ServerUnaryCall<AcknowledgeSettlementRequest, AcknowledgeSettlementResponse>,
   ): Promise<AcknowledgeSettlementResponse> | Observable<AcknowledgeSettlementResponse> | AcknowledgeSettlementResponse;
+
+  /** Read the accepted task after acknowledgement loss. Never submit or poll. */
+
+  getMediaTask(
+    request: GatewayMediaDispatch,
+    metadata?: Metadata,
+    call?: ServerUnaryCall<GatewayMediaDispatch, GetMediaTaskResponse>,
+  ): Promise<GetMediaTaskResponse> | Observable<GetMediaTaskResponse> | GetMediaTaskResponse;
 }
 
 export function AiRuntimeGatewayControllerMethods() {
@@ -1243,6 +1297,7 @@ export function AiRuntimeGatewayControllerMethods() {
       "streamText",
       "generateEmbedding",
       "acknowledgeSettlement",
+      "getMediaTask",
     ];
     for (const method of grpcMethods) {
       const descriptor: any = Reflect.getOwnPropertyDescriptor(constructor.prototype, method);

@@ -30,10 +30,10 @@ it("shows the generation preview and confirmation maximum together", async () =>
   );
   fireEvent.click(
     screen.getByRole("button", {
-      name: "预计消耗 25 积分，最多冻结 75 积分",
+      name: "预计消耗 25 积分，最多扣 75 积分",
     }),
   );
-  expect(await screen.findByText("最多冻结 75 积分")).toBeTruthy();
+  expect(await screen.findByText("最多扣 75 积分")).toBeTruthy();
   expect(screen.getByText("计量 108000 视频 Token")).toBeTruthy();
 });
 
@@ -222,4 +222,61 @@ it("shows the estimate and usage settlement when the estimate is not a debit cap
   expect(screen.getByText("预计消耗 25 积分")).toBeTruthy();
   expect(screen.getByText("按实际用量扣费")).toBeTruthy();
   expect(screen.queryByText(/最多扣/)).toBeNull();
+});
+
+it("distinguishes the initial hold from the confirmed spending cap in compact quotes", () => {
+  const detail = {
+    amount_kind: "actual_usage",
+    exact_credits: "50",
+    estimated_credits: 50,
+    reserved_credits: "50",
+    authorized_credits: "51",
+  };
+  const { rerender } = render(
+    <QuoteCostDetail amount={5000000} detail={detail} summaryOnly />,
+  );
+  expect(screen.getByText("本次预占 50 积分，最多扣 51 积分")).toBeTruthy();
+  rerender(
+    <QuoteCostDetail
+      amount={5000000}
+      detail={{ ...detail, authorized_credits: "50" }}
+      summaryOnly
+    />,
+  );
+  expect(screen.getByText(/不超预占额/)).toBeTruthy();
+  rerender(
+    <QuoteCostDetail
+      amount={5000000}
+      detail={{ ...detail, authorized_credits: "49" }}
+      summaryOnly
+    />,
+  );
+  expect(screen.getByText("费用待确认")).toBeTruthy();
+});
+
+it("shows the reviewed image rate, layer limit and billable references", () => {
+  render(
+    <QuoteCostDetail
+      amount={1100000}
+      detail={{
+        amount_kind: "actual_usage",
+        exact_credits: "11",
+        reserved_credits: "11",
+        authorized_credits: "11",
+        unit: "per_image",
+        max_outputs: 8,
+        sale_unit_cny: "0.13",
+        reference_unit_cny: "0.05",
+        reference_image_count: 1,
+        free_reference_images: 0,
+      }}
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "费用说明" }));
+  expect(screen.getByText("单价（元）")).toBeTruthy();
+  expect(screen.getByText("0.13")).toBeTruthy();
+  expect(screen.getByText("最多输出张数")).toBeTruthy();
+  expect(screen.getByText("8")).toBeTruthy();
+  expect(screen.getByText("参考图单价（元/张）")).toBeTruthy();
+  expect(screen.getByText("0.05")).toBeTruthy();
 });

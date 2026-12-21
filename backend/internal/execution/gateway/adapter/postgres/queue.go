@@ -65,20 +65,16 @@ func (s *Store) ClaimQueued(ctx context.Context, call domain.Call) (application.
 		if err != nil {
 			return err
 		}
-		out = application.Dispatch{Call: call, Record: record}
+		out = application.Dispatch{OrgID: s.actor.OrgID, Call: call, Record: record}
 		if record.State != "sending" {
 			return nil
 		}
 		var a struct {
-			ID               uuid.UUID
-			Contract         []byte
-			State            string
-			KeyID            string
-			Ciphertext       []byte
-			CredentialState  string
-			Concurrency, RPM int32
+			ID       uuid.UUID
+			Contract []byte
+			State    string
 		}
-		q := tx.Raw(`SELECT a.id,a.contract,a.state,k.key_id,k.ciphertext,k.state AS credential_state,q.concurrency,q.requests_per_minute AS rpm FROM ai.attempt a JOIN ai.quota q ON q.name=a.quota_group JOIN ai.credential k ON k.id=a.credential_id WHERE a.request_id=? ORDER BY a.number DESC LIMIT 1 FOR UPDATE OF a FOR SHARE OF k`, call.ID).Scan(&a)
+		q := tx.Raw(`SELECT a.id,a.contract,a.state FROM ai.attempt a WHERE a.request_id=? ORDER BY a.number DESC LIMIT 1 FOR UPDATE`, call.ID).Scan(&a)
 		if q.Error != nil {
 			return q.Error
 		}
@@ -89,18 +85,30 @@ func (s *Store) ClaimQueued(ctx context.Context, call domain.Call) (application.
 		if a.State != "ready" {
 			return nil
 		}
-		out.Attempt = a.ID
 		if json.Unmarshal(a.Contract, &out.Route) != nil {
 			return domain.ErrInvalid
 		}
-		out.Route.MaxConcurrency, out.Route.RPMLimit = a.Concurrency, a.RPM
-		out.Route.KeyID = a.KeyID
-		out.Route.Ciphertext = a.Ciphertext
+		if record.ReleaseID != uuid.Nil {
+			if call.Model.Release == nil || record.ReleaseID != call.Model.Release.ID {
+				return domain.ErrConflict
+			}
+			reviewed, err := reviewedRoute(tx, call, planAdmission)
+			if err != nil {
+				return err
+			}
+			if reviewed.ID != out.Route.ID || reviewed.Credential != out.Route.Credential || reviewed.KeyID != out.Route.KeyID {
+				return domain.ErrUnavailable
+			}
+			out.Route.Ciphertext = reviewed.Ciphertext
+			out.Route.MaxConcurrency, out.Route.RPMLimit = reviewed.MaxConcurrency, reviewed.RPMLimit
+		} else if err := originalCredential(tx, &out.Route, false, true); err != nil {
+			return err
+		}
 		if err := tx.Exec("UPDATE ai.attempt SET state='sending',claimed_at=clock_timestamp() WHERE id=?", a.ID).Error; err != nil {
 			return err
 		}
 		out.Send = true
-		if a.CredentialState != "active" || call.Deadline.Before(time.Now()) {
+		if call.Deadline.Before(time.Now()) {
 			return domain.ErrUnavailable
 		}
 		return nil

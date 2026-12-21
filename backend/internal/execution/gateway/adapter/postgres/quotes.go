@@ -14,11 +14,12 @@ import (
 
 // Quote is a frozen user decision, never a reservation or permission to send.
 type Quote struct {
-	ID        uuid.UUID   `json:"operation_id"`
-	Credits   int64       `json:"credits"`
-	Available int64       `json:"available"`
-	Expires   time.Time   `json:"expires_at"`
-	Call      domain.Call `json:"-"`
+	ID          uuid.UUID   `json:"operation_id"`
+	Credits     int64       `json:"credits"`
+	Available   int64       `json:"available"`
+	WalletBlock string      `json:"wallet_block,omitempty"`
+	Expires     time.Time   `json:"expires_at"`
+	Call        domain.Call `json:"-"`
 }
 
 // Serialize a native confirmation with a concurrent preview before any wallet lock.
@@ -65,7 +66,7 @@ func (s *Store) Quote(ctx context.Context, call domain.Call) (Quote, error) {
 			result = Quote{ID: prior.ID, Expires: prior.ExpiresAt, Call: original}
 		} else {
 			if call.Model.Release != nil {
-				if _, err := reviewedTextRoute(tx, call, planPreview); err != nil {
+				if _, err := reviewedRoute(tx, call, planPreview); err != nil {
 					return err
 				}
 			} else if err := checkCallSale(tx, call, call.Origin == application.OnboardingOrigin, false); err != nil {
@@ -86,7 +87,7 @@ func (s *Store) Quote(ctx context.Context, call domain.Call) (Quote, error) {
 				// A new attempt must still have its whole dispatch window
 				// within the approved tariff, route and model lifetime.
 				for _, end := range []time.Time{grantExpiry, release.ValidUntil.Add(-call.Model.DispatchWindow())} {
-					if end.Before(expires) {
+					if !end.IsZero() && end.Before(expires) {
 						expires = end
 					}
 				}
@@ -104,17 +105,10 @@ func (s *Store) Quote(ctx context.Context, call domain.Call) (Quote, error) {
 			return err
 		}
 		result.Credits = credits
-		result.Available, err = AvailableCredits(ctx, tx, call.Scope)
+		result.Available, result.WalletBlock, err = CreditAvailability(ctx, tx, call.Scope, call.Actor, call.Project, call.Run, credits)
 		return err
 	})
 	return result, err
-}
-
-// AvailableCredits returns the payer's current balance without creating a hold.
-func AvailableCredits(ctx context.Context, tx *gorm.DB, scopeID uuid.UUID) (int64, error) {
-	var available int64
-	err := tx.WithContext(ctx).Raw("SELECT COALESCE((SELECT available FROM ai.account WHERE scope_id = ?), 0)", scopeID).Row().Scan(&available)
-	return available, err
 }
 
 // ReadQuoteModel returns the frozen model of a quote already authorized by the caller.

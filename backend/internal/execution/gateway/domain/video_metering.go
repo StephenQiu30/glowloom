@@ -7,6 +7,7 @@ import (
 	"math/big"
 	"slices"
 	"sort"
+	"strconv"
 
 	"github.com/google/uuid"
 
@@ -16,6 +17,7 @@ import (
 // VideoMetering contains the reviewed geometry and reference policy for a video model.
 // MaxOutput on the published model bounds supported estimates and procurement.
 type VideoMetering struct {
+	ReferenceTable            *ReferenceTokenTable                `json:"reference_table,omitempty"`
 	References                *catalog.SeedanceReferenceLimits    `json:"references,omitempty"`
 	AdaptiveInputs            bool                                `json:"adaptive_inputs,omitempty"`
 	Resolution                string                              `json:"resolution"`
@@ -140,8 +142,8 @@ func (m Model) VideoTokenTerms(in MediaInput) (VideoTokenTerms, error) {
 		seconds > 1<<40 || in.Mode != "video_edit" && seconds != float64(int64(seconds)) {
 		return VideoTokenTerms{}, ErrInvalid
 	}
-	effectiveSeconds := int64(seconds)
-	remainder := int64(math.Round(seconds*1000)) % 1000
+	terms := VideoTokenTerms{Geometry: size, Seconds: int64(seconds), ReferenceRemainderMS: int64(math.Round(seconds*1000)) % 1000, FramesPerSecond: v.FramesPerSecond,
+		PixelsPerToken: v.PixelsPerToken, MinimumTokens: v.MinimumTokens, MaximumTokens: m.MaxOutput}
 	if VideoHasReference(in) {
 		var ms int64
 		// Before a clip is selected, price edit and extension at their video-input rate.
@@ -162,15 +164,64 @@ func (m Model) VideoTokenTerms(in MediaInput) (VideoTokenTerms, error) {
 		if v.MaxReferenceSeconds == 0 || ms < v.MinReferenceSeconds*1000 || ms > v.MaxReferenceSeconds*1000 {
 			return VideoTokenTerms{}, ErrInvalid
 		}
-		floor := int64(math.Ceil(seconds * float64(v.ReferenceFloorNumerator) / float64(v.ReferenceFloorDenominator)))
-		totalMS := max(floor*1000, ms) + remainder
-		effectiveSeconds += totalMS / 1000
-		remainder = totalMS % 1000
+		if err := terms.includeReference(resolution, ratio, ms, v.ReferenceTable, v.ReferenceFloorNumerator, v.ReferenceFloorDenominator); err != nil {
+			return VideoTokenTerms{}, err
+		}
 	}
-	return VideoTokenTerms{
-		Geometry: size, Seconds: effectiveSeconds, ReferenceRemainderMS: remainder, FramesPerSecond: v.FramesPerSecond,
-		PixelsPerToken: v.PixelsPerToken, MinimumTokens: v.MinimumTokens, MaximumTokens: m.MaxOutput,
-	}, nil
+	return terms, nil
+}
+
+// ReferenceTokenTable is the reviewed minimum for each complete output
+// specification. The first element of each row is for four seconds.
+type ReferenceTokenTable struct {
+	Version string                        `json:"version"`
+	Values  map[string]map[string][]int64 `json:"values"`
+}
+
+// Minimum returns the reviewed floor for an output with a reference video.
+func (t ReferenceTokenTable) Minimum(resolution, ratio string, seconds int64) (int64, error) {
+	switch ratio {
+	case "9:16":
+		ratio = "16:9"
+	case "3:4":
+		ratio = "4:3"
+	}
+	row := t.Values[resolution][ratio]
+	index := seconds - 4
+	if t.Version == "" || index < 0 || index >= int64(len(row)) || row[index] <= 0 {
+		return 0, ErrInvalid
+	}
+	return row[index], nil
+}
+
+// The calculator minimum is a token floor, never synthetic footage or
+// supplier usage. Older frozen contracts retain their original estimator.
+func (t *VideoTokenTerms) includeReference(resolution, ratio string, ms int64, table *ReferenceTokenTable, numerator, denominator int64) error {
+	if ms <= 0 || ms > 60000 || t.Seconds <= 0 || t.Seconds > 1<<40 {
+		return ErrInvalid
+	}
+	if table != nil {
+		output := t.Seconds
+		if t.ReferenceRemainderMS > 0 {
+			output++
+		}
+		floor, err := table.Minimum(resolution, ratio, output)
+		if err != nil || floor > t.MaximumTokens {
+			return ErrInvalid
+		}
+		t.MinimumTokens = max(t.MinimumTokens, floor)
+	} else {
+		if numerator <= 0 || denominator < numerator {
+			return ErrInvalid
+		}
+		seconds := float64(t.Seconds) + float64(t.ReferenceRemainderMS)/1000
+		floor := int64(math.Ceil(seconds * float64(numerator) / float64(denominator)))
+		ms = max(ms, 1000*floor)
+	}
+	total := ms + t.ReferenceRemainderMS
+	t.Seconds += total / 1000
+	t.ReferenceRemainderMS = total % 1000
+	return nil
 }
 
 // MediaReferenceLimit returns the allowed number of media references for the generation mode.
@@ -221,19 +272,19 @@ func (m Model) adaptiveEstimateRatio(in MediaInput, geometries map[string]VideoG
 }
 
 // Estimate calculates the estimate locally for callers still on the Go execution path.
-func (v VideoTokenTerms) Estimate() (int64, error) {
-	if v.Seconds <= 0 || v.Geometry.Width <= 0 || v.Geometry.Height <= 0 ||
-		v.FramesPerSecond <= 0 || v.PixelsPerToken <= 0 || v.MinimumTokens < 0 {
+func (t VideoTokenTerms) Estimate() (int64, error) {
+	if t.Seconds <= 0 || t.Geometry.Width <= 0 || t.Geometry.Height <= 0 ||
+		t.FramesPerSecond <= 0 || t.PixelsPerToken <= 0 || t.MinimumTokens < 0 {
 		return 0, ErrInvalid
 	}
-	tokens := videoFrameTokens(v.Seconds, v.Geometry, v.FramesPerSecond, v.PixelsPerToken)
-	if v.ReferenceRemainderMS > 0 {
-		fraction := videoFrameTokens(v.ReferenceRemainderMS, v.Geometry, v.FramesPerSecond, v.PixelsPerToken)
+	tokens := videoFrameTokens(t.Seconds, t.Geometry, t.FramesPerSecond, t.PixelsPerToken)
+	if t.ReferenceRemainderMS > 0 {
+		fraction := videoFrameTokens(t.ReferenceRemainderMS, t.Geometry, t.FramesPerSecond, t.PixelsPerToken)
 		tokens.Add(tokens, fraction.Quo(fraction, big.NewRat(1000, 1)))
 	}
 	quantity, err := ceil(tokens)
-	quantity = max(quantity, v.MinimumTokens)
-	if err != nil || quantity <= 0 || quantity > v.MaximumTokens {
+	quantity = max(quantity, t.MinimumTokens)
+	if err != nil || quantity <= 0 || quantity > t.MaximumTokens {
 		return 0, ErrInvalid
 	}
 	return quantity, nil
@@ -367,6 +418,27 @@ func (c Call) ReservationCredits() (int64, error) {
 	return c.VideoEstimatedCredits()
 }
 
+// QuotedVideoTokens is the user-visible estimate. Prepared calls retain the
+// model formula for validation, while a frozen quote can contain a calibration
+// from comparable deliveries. Neither is used to price the final receipt.
+func (c Call) QuotedVideoTokens() (int64, error) {
+	if c.Model.VideoMetering == nil {
+		return 0, nil
+	}
+	tokens := c.EstimatedVideoTokens
+	if estimate := c.MediaEstimate; estimate != nil {
+		n, err := strconv.ParseInt(estimate.Quantity, 10, 64)
+		if err != nil || estimate.Basis != "video_tokens" {
+			return 0, ErrInvalid
+		}
+		tokens = n
+	}
+	if tokens <= 0 || tokens > c.Model.MaxOutput {
+		return 0, ErrInvalid
+	}
+	return tokens, nil
+}
+
 // VideoEstimatedCredits prices the validated estimate at the frozen sale rate.
 func (c Call) VideoEstimatedCredits() (int64, error) {
 	if c.Model.VideoMetering == nil || c.EstimatedVideoTokens <= 0 {
@@ -406,5 +478,5 @@ func (in MediaInput) VideoUsage(tokens int64) Usage {
 
 // IsVideoUsage verifies that only the provider's billable video quantity is present.
 func (u Usage) IsVideoUsage() bool {
-	return u.Output > 0 && u.Input == 0 && u.CacheRead == 0 && u.CacheWrite == 0 && u.Validate() == nil
+	return u.Output > 0 && u.Validate() == nil && u == (Usage{Output: u.Output, VideoResolution: u.VideoResolution, VideoReference: u.VideoReference})
 }

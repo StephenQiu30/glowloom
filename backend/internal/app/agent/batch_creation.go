@@ -92,31 +92,39 @@ func displayBatchParams(raw []byte, maxTokens int64, mediaPreferences bool) (*ba
 }
 
 type batchItem struct {
-	CharacterTitle string                `json:"character_title,omitempty"`
-	Character      *app.TurnaroundTarget `json:"character_turnaround,omitempty"`
-	DraftShotID    *uuid.UUID            `json:"draft_shot_id,omitempty"`
-	DraftShotTitle string                `json:"draft_shot_title,omitempty"`
-	OperationID    uuid.UUID             `json:"operation_id"`
-	ModelKey       string                `json:"model_key"`
-	Mode           string                `json:"mode"`
-	FinalPrompt    string                `json:"final_prompt"`
-	QuoteMicros    int64                 `json:"quote_micros"`
-	PriceVersion   uuid.UUID             `json:"price_version"`
-	InputHash      string                `json:"input_hash"`
-	CanvasID       *uuid.UUID            `json:"canvas_id,omitempty"`
-	NodeID         *uuid.UUID            `json:"node_id,omitempty"`
-	Params         *batchParams          `json:"params,omitempty" gorm:"-"`
-	CanvasRevision int64                 `json:"canvas_revision"`
-	ExpiresAt      time.Time             `json:"expires_at"`
+	CharacterTitle   string                `json:"character_title,omitempty"`
+	Character        *app.TurnaroundTarget `json:"character_turnaround,omitempty"`
+	DraftShotID      *uuid.UUID            `json:"draft_shot_id,omitempty"`
+	DraftShotTitle   string                `json:"draft_shot_title,omitempty"`
+	OperationID      uuid.UUID             `json:"operation_id"`
+	ModelKey         string                `json:"model_key"`
+	Mode             string                `json:"mode"`
+	FinalPrompt      string                `json:"final_prompt"`
+	QuoteMicros      int64                 `json:"quote_micros"`
+	AuthorizedMicros int64                 `json:"authorized_micros,omitempty"`
+	PriceVersion     uuid.UUID             `json:"price_version"`
+	InputHash        string                `json:"input_hash"`
+	CanvasID         *uuid.UUID            `json:"canvas_id,omitempty"`
+	NodeID           *uuid.UUID            `json:"node_id,omitempty"`
+	Params           *batchParams          `json:"params,omitempty" gorm:"-"`
+	CanvasRevision   int64                 `json:"canvas_revision"`
+	ExpiresAt        time.Time             `json:"expires_at"`
 }
 
 type batchCandidate struct {
-	Kind            string      `json:"kind"`
-	BatchID         uuid.UUID   `json:"batch_id"`
-	Items           []batchItem `json:"items"`
-	TotalMicros     int64       `json:"total_micros"`
-	CanvasRevision  int64       `json:"canvas_revision"`
-	ReminderReasons []string    `json:"reminder_reasons,omitempty"`
+	Kind             string      `json:"kind"`
+	BatchID          uuid.UUID   `json:"batch_id"`
+	Items            []batchItem `json:"items"`
+	QuoteUnit        string      `json:"quote_unit,omitempty"`
+	TotalMicros      int64       `json:"total_micros"`
+	AuthorizedMicros int64       `json:"authorized_micros,omitempty"`
+	CanvasRevision   int64       `json:"canvas_revision"`
+	ReminderReasons  []string    `json:"reminder_reasons,omitempty"`
+}
+
+// Earlier fixed-price proposals only recorded the amount held.
+func (c batchCandidate) spendingLimit() int64 {
+	return max(c.TotalMicros, c.AuthorizedMicros)
 }
 
 func (b *Boundary) quoteBatch(ctx context.Context, tx *gorm.DB, s domain.Scope, key uuid.UUID, in domain.CallInput) (domain.CallResult, error) {
@@ -151,7 +159,7 @@ func (b *Boundary) quoteBatch(ctx context.Context, tx *gorm.DB, s domain.Scope, 
 func (v proposalValidator) readBatchCandidate(ctx context.Context, s domain.Scope, run, id uuid.UUID) (batchCandidate, error) {
 	tx := v.tx
 	revisions := make(map[uuid.UUID]int64)
-	out := batchCandidate{Kind: operationBatchKind, BatchID: id}
+	out := batchCandidate{Kind: operationBatchKind, BatchID: id, QuoteUnit: "credits"}
 	if id == uuid.Nil || run == uuid.Nil {
 		return out, domain.ErrInvalid
 	}
@@ -163,14 +171,19 @@ func (v proposalValidator) readBatchCandidate(ctx context.Context, s domain.Scop
 	if err != nil {
 		return out, err
 	}
+	var ceiling int64
 	for _, row := range rows {
 		item := batchItem{
 			OperationID: row.OperationID, ModelKey: row.ModelKey, Mode: row.Mode, FinalPrompt: row.FinalPrompt,
 			QuoteMicros: row.QuoteMicros, PriceVersion: row.PriceVersion, InputHash: row.InputHash,
 			CanvasID: row.CanvasID, NodeID: row.NodeID, ExpiresAt: row.ExpiresAt,
 		}
-		if item.QuoteMicros < 0 || out.TotalMicros > math.MaxInt64-item.QuoteMicros {
+		if row.AuthorizedMicros < item.QuoteMicros || item.QuoteMicros < 0 || ceiling > math.MaxInt64-row.AuthorizedMicros {
 			return out, domain.ErrConflict
+		}
+		ceiling += row.AuthorizedMicros
+		if row.AuthorizedMicros > item.QuoteMicros {
+			item.AuthorizedMicros = row.AuthorizedMicros
 		}
 		if s.CanvasID != nil && item.CanvasID != nil && *s.CanvasID != *item.CanvasID {
 			return out, domain.ErrNotFound
@@ -194,6 +207,9 @@ func (v proposalValidator) readBatchCandidate(ctx context.Context, s domain.Scop
 		out.Items = append(out.Items, item)
 		out.TotalMicros += item.QuoteMicros
 	}
+	if ceiling > out.TotalMicros {
+		out.AuthorizedMicros = ceiling
+	}
 	if err := v.bindTurnaroundSelection(ctx, s, run, out.Items); err != nil {
 		return batchCandidate{}, err
 	}
@@ -215,8 +231,13 @@ func (v proposalValidator) validateBatch(ctx context.Context, s domain.Scope, p 
 	if err != nil {
 		return frozen, err
 	}
+	// Older fixed-price candidates predate the presentation unit. Their
+	// amounts and identities must still agree with the original contract.
+	if frozen.QuoteUnit == "" && current.AuthorizedMicros == 0 {
+		frozen.QuoteUnit = current.QuoteUnit
+	}
 	frozen.ReminderReasons = nil
-	if !reflect.DeepEqual(current, frozen) || p.BudgetMicros != current.TotalMicros || p.CanvasRevision != current.CanvasRevision || p.PriceVersion != current.BatchID.String() {
+	if !reflect.DeepEqual(current, frozen) || p.BudgetMicros != current.spendingLimit() || p.CanvasRevision != current.CanvasRevision || p.PriceVersion != current.BatchID.String() {
 		return frozen, domain.ErrConflict
 	}
 	return current, v.checkAvailableCredits(ctx, s, current.TotalMicros)
@@ -245,7 +266,7 @@ func (b *Boundary) proposeBatch(ctx context.Context, tx *gorm.DB, s domain.Scope
 	for _, item := range candidate.Items {
 		operations = append(operations, item.OperationID)
 	}
-	return b.submitCreationProposal(ctx, tx, s, key, in.Grant, raw, candidate.CanvasRevision, candidate.BatchID.String(), candidate.TotalMicros, operations)
+	return b.submitCreationProposal(ctx, tx, s, key, in.Grant, raw, candidate.CanvasRevision, candidate.BatchID.String(), candidate.TotalMicros, candidate.spendingLimit(), operations)
 }
 
 type confirmedBatchItem struct {
@@ -287,7 +308,7 @@ func (b *Boundary) confirmBatch(ctx context.Context, tx *gorm.DB, s domain.Scope
 		// validateBatch returns the frozen items when revalidation fails.
 		return domain.CallResult{}, batchConfirmationError(ctx, tx, err, candidate.Items)
 	}
-	if candidate.TotalMicros > in.MaxMicros {
+	if candidate.spendingLimit() > in.MaxMicros {
 		return domain.CallResult{}, domain.ErrBudget
 	}
 	creation, err := b.gatewayCreation(tx, in.Grant.RootRunID)
@@ -320,7 +341,7 @@ func (b *Boundary) confirmBatch(ctx context.Context, tx *gorm.DB, s domain.Scope
 		child.Input, _ = json.Marshal(result.Items[i])
 		child.Call.InputHash = domain.Hash(child.Input)
 		child.Call.CallID = uuid.NewSHA1(key, item.OperationID[:]).String()
-		child.MaxMicros = item.QuoteMicros
+		child.MaxMicros = max(item.QuoteMicros, item.AuthorizedMicros)
 		_, err = b.Store.ExecuteAtomicToolInTransaction(tx, "operation_batch_item", child, func(inner *gorm.DB, _ domain.Scope, receipt uuid.UUID) (domain.CallResult, error) {
 			return domain.CallResult{Status: domain.CallStatusCompleted, Result: child.Input}, BindOperationCostInTransaction(inner, receipt, item.OperationID)
 		})

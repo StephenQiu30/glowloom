@@ -32,26 +32,45 @@ CREATE TABLE catalog.text_profile (
  CHECK(temperature_min>=0 AND temperature_min<=temperature_max AND temperature_max<=2),
  CHECK(top_p_min>=0 AND top_p_min<=top_p_max AND top_p_max<=1)
 );
--- The first driver uses mutually exclusive text input, cached input and
--- output, all per million tokens. Missing prices are not zero.
+-- Only text uses the three per-million counters. Media tiers retain their
+-- native units and geometry in the referenced immutable media profile.
 CREATE TABLE catalog.reference_tariff (
  id uuid PRIMARY KEY, upstream_revision_id uuid NOT NULL REFERENCES catalog.upstream_revision,
  source_id uuid NOT NULL REFERENCES catalog.source_evidence,
  service_tier text NOT NULL, currency text NOT NULL CHECK(currency IN ('USD','CNY')),
- input_rate numeric NOT NULL, cached_rate numeric NOT NULL, output_rate numeric NOT NULL,
- CHECK (input_rate>0 AND cached_rate>0 AND output_rate>0 AND
-        greatest(input_rate,cached_rate,output_rate)<100000000),
- UNIQUE(upstream_revision_id,service_tier,currency,source_id)
+ input_rate numeric, cached_rate numeric, output_rate numeric,
+ CHECK (CASE WHEN service_tier='media' THEN num_nonnulls(input_rate,cached_rate,output_rate)=0
+        ELSE num_nonnulls(input_rate,cached_rate,output_rate)=3 AND input_rate>0 AND cached_rate>0 AND output_rate>0
+        AND greatest(input_rate,cached_rate,output_rate)<100000000 END),
+ UNIQUE(id,upstream_revision_id), UNIQUE(upstream_revision_id,service_tier,currency,source_id)
+);
+CREATE TABLE catalog.media_profile (
+ upstream_revision_id uuid PRIMARY KEY REFERENCES catalog.upstream_revision,
+ preset_version_id uuid NOT NULL, model_key text NOT NULL,
+ parameter_source_id uuid NOT NULL REFERENCES catalog.source_evidence,
+ reference_id uuid NOT NULL UNIQUE, image_tariff jsonb, video_estimate jsonb, video_defaults jsonb,
+ FOREIGN KEY (reference_id,upstream_revision_id) REFERENCES catalog.reference_tariff(id,upstream_revision_id),
+ FOREIGN KEY (preset_version_id,model_key) REFERENCES catalog.model_preset(preset_version_id,model_key),
+ CHECK (num_nonnulls(image_tariff,video_estimate)=1 AND (video_estimate IS NULL)=(video_defaults IS NULL)),
+ CHECK (jsonb_typeof(image_tariff)='object' AND jsonb_typeof(video_estimate)='object' AND jsonb_typeof(video_defaults)='object')
 );
 -- Configuration and evidence are independently approved, append-only facts.
 -- The application role can publish existing reviews but cannot manufacture one.
 CREATE TABLE ai.mode_spec (
  id uuid PRIMARY KEY, revision_id uuid NOT NULL REFERENCES ai.logical_model_revision,
- upstream_revision_id uuid NOT NULL REFERENCES catalog.text_profile,
- mode text NOT NULL CHECK(mode='chat'), driver_version text NOT NULL CHECK(driver_version='openai_chat_text_v1'),
- max_input_tokens bigint NOT NULL CHECK(max_input_tokens>0),
- max_output_tokens bigint NOT NULL CHECK(max_output_tokens>0),
- supports_stream boolean NOT NULL,
+ upstream_revision_id uuid NOT NULL REFERENCES catalog.upstream_revision,
+ mode text NOT NULL, driver_version text NOT NULL,
+ max_input_tokens bigint, max_output_tokens bigint,
+ supports_stream boolean NOT NULL, supports_pi_tools boolean NOT NULL DEFAULT false,
+ approved_modes text[] NOT NULL DEFAULT '{}',
+ -- Only explicitly reviewed supplements may be shown for confirmation.
+ -- No policy means the initial hold is the entire spending authority.
+ max_supplement_credits bigint NOT NULL DEFAULT 0 CHECK(max_supplement_credits BETWEEN 0 AND 92233720368547),
+ CHECK ((mode='chat' AND max_supplement_credits=0 AND driver_version='openai_chat_text_v1' AND cardinality(approved_modes)=0
+         AND max_input_tokens IS NOT NULL AND max_input_tokens>0 AND max_output_tokens IS NOT NULL AND max_output_tokens>0)
+     OR ((mode,driver_version) IN (('image','ark_image_pixels_v1'),('video','ark_video_tokens_v1'))
+         AND NOT supports_stream AND NOT supports_pi_tools AND max_input_tokens IS NULL AND max_output_tokens IS NULL
+         AND cardinality(approved_modes)>0 AND array_position(approved_modes,NULL) IS NULL)),
  UNIQUE(revision_id,mode), UNIQUE(id,revision_id)
 );
 CREATE TABLE ai.route_verification (
@@ -81,12 +100,37 @@ CREATE TABLE ai.tariff_version (
  UNIQUE(mode_spec_id,version_no), UNIQUE(verification_id,version_no),
  UNIQUE(id,mode_spec_id), UNIQUE(id,verification_id)
 );
--- A single flat band per metric for this driver. Other meters require their own reviewed contract.
+-- Use the same disjoint dimensions for commercial rates and evidence.
+CREATE DOMAIN ai.meter_metric AS text CHECK (
+ VALUE IN ('input','cached_input','output','image.reference')
+ OR VALUE ~ '^image[.](output|layer)[.](0|[1-9][0-9]{0,9})$'
+ OR VALUE ~ '^video[.](output|reference)[.](480p|720p|1080p|4k)$');
+-- Reference lines are a read projection. The approved copies below remain
+-- independent of the mutable provider picker and its current price display.
+CREATE VIEW catalog.reference_item AS
+ SELECT t.id AS reference_id,line.metric::ai.meter_metric AS metric,1000000::bigint AS unit_quantity,line.rate AS rate
+ FROM catalog.reference_tariff t CROSS JOIN LATERAL
+ (VALUES ('input',t.input_rate),('cached_input',t.cached_rate),('output',t.output_rate)) line(metric,rate)
+ WHERE t.service_tier='standard'
+ UNION ALL
+ SELECT reference_id,'image.reference'::ai.meter_metric,1,(image_tariff#>>'{image,reference_unit_price}')::numeric
+ FROM catalog.media_profile WHERE image_tariff IS NOT NULL
+ UNION ALL
+ SELECT p.reference_id,('image.' || group_rate.name || '.' || (item->>'max_pixels'))::ai.meter_metric,1,(item->>'unit_price')::numeric
+ FROM catalog.media_profile p CROSS JOIN LATERAL
+ (VALUES ('output',p.image_tariff#>'{image,tiers}'),('layer',p.image_tariff#>'{image,layer_tiers}')) group_rate(name,tiers)
+ CROSS JOIN LATERAL jsonb_array_elements(group_rate.tiers) AS item
+ UNION ALL
+ SELECT p.reference_id,('video.' || line.name || '.' || res.key)::ai.meter_metric,1000000,line.rate::numeric
+ FROM catalog.media_profile p CROSS JOIN LATERAL jsonb_each(p.video_estimate->'resolutions') res
+ CROSS JOIN LATERAL (VALUES ('output',res.value->>'cny_per_million_without_video'),
+    ('reference',res.value->>'cny_per_million_with_video')) line(name,rate);
+GRANT SELECT ON catalog.reference_item TO glowloom_app,glowloom_execution;
 CREATE TABLE ai.tariff_item (
  tariff_version_id uuid NOT NULL REFERENCES ai.tariff_version,
- metric text NOT NULL CHECK(metric IN ('input','cached_input','output')),
- unit_quantity bigint NOT NULL DEFAULT 1000000 CHECK(unit_quantity=1000000),
- rate numeric NOT NULL CHECK(rate>0 AND rate<100000000 AND scale(rate)<=24),
+ metric ai.meter_metric NOT NULL,
+ unit_quantity bigint NOT NULL DEFAULT 1000000 CHECK(unit_quantity=CASE WHEN metric LIKE 'image.%' THEN 1 ELSE 1000000 END),
+ rate numeric NOT NULL CHECK((rate>0 OR (metric='image.reference' AND rate=0)) AND rate<100000000 AND scale(rate)<=24),
  PRIMARY KEY(tariff_version_id,metric)
 );
 ALTER TABLE ai.logical_model_revision ADD UNIQUE(id,logical_model_id);
@@ -105,7 +149,7 @@ CREATE TABLE ai.model_release (
  FOREIGN KEY(sale_version_id,mode_spec_id) REFERENCES ai.tariff_version(id,mode_spec_id),
  FOREIGN KEY(purchase_version_id,verification_id) REFERENCES ai.tariff_version(id,verification_id)
 );
-ALTER TABLE ai.logical_model ADD COLUMN current_release_id uuid,
+ALTER TABLE ai.logical_model
  ADD FOREIGN KEY(current_release_id,id) REFERENCES ai.model_release(id,model_id);
 ALTER TABLE ai.request ADD FOREIGN KEY(release_id,model_id) REFERENCES ai.model_release(id,model_id),
  ADD CHECK (release_id IS NOT DISTINCT FROM (contract#>>'{release,id}')::uuid);
@@ -125,13 +169,19 @@ CREATE TRIGGER require_attempt_release BEFORE INSERT ON ai.attempt
 
 -- The authorization and cap are recorded in the same transaction as the hold.
 CREATE TABLE ai.quote_snapshot (
- request_id uuid PRIMARY KEY, release_id uuid NOT NULL, max_credits bigint NOT NULL CHECK(max_credits>0),
- input_bound bigint NOT NULL CHECK(input_bound>0), output_limit bigint NOT NULL CHECK(output_limit>0),
- estimated_micros bigint NOT NULL CHECK(estimated_micros>0),
+ request_id uuid PRIMARY KEY REFERENCES ai.request, org_id uuid NOT NULL, release_id uuid, max_credits bigint NOT NULL CHECK(max_credits>=0),
+ input_bound bigint, output_limit bigint, estimated_micros bigint,
+ estimate_credits bigint, estimated_video_tokens bigint,
+ uses_tools boolean NOT NULL DEFAULT false CHECK (NOT uses_tools OR estimate_credits IS NULL),
+ CHECK (CASE WHEN estimate_credits IS NULL THEN
+   num_nonnulls(input_bound,output_limit,estimated_micros)=3 AND input_bound>0 AND output_limit>0 AND estimated_micros>=0
+   AND estimated_video_tokens IS NULL AND (release_id IS NULL OR (max_credits>0 AND estimated_micros>0))
+ ELSE release_id IS NOT NULL AND num_nonnulls(input_bound,output_limit,estimated_micros)=0
+   AND estimate_credits>0 AND max_credits>=estimate_credits AND coalesce(estimated_video_tokens,1)>0 END),
  FOREIGN KEY(request_id,release_id) REFERENCES ai.request(id,release_id)
 );
 CREATE TABLE ai.usage_fact (
- attempt_id uuid NOT NULL REFERENCES ai.attempt, metric text NOT NULL CHECK(metric IN ('input','cached_input','output')),
+ attempt_id uuid NOT NULL REFERENCES ai.attempt, metric ai.meter_metric NOT NULL,
  quantity bigint NOT NULL CHECK(quantity>=0), receipt_id text NOT NULL CHECK(btrim(receipt_id)<>''),
  evidence_hash text NOT NULL CHECK(length(evidence_hash)=64),
  observed_at timestamptz NOT NULL DEFAULT clock_timestamp(),
@@ -150,14 +200,14 @@ DECLARE fact regclass;
 BEGIN
  FOREACH fact IN ARRAY ARRAY[
  'catalog.source_evidence'::regclass,'catalog.upstream_model','catalog.upstream_revision',
- 'catalog.text_profile','catalog.reference_tariff','ai.mode_spec','ai.route_verification',
+ 'catalog.text_profile','catalog.media_profile','catalog.reference_tariff','ai.mode_spec','ai.route_verification',
  'ai.tariff_version','ai.tariff_item','ai.model_release','ai.quote_snapshot','ai.usage_fact','ai.charge_line']
  LOOP
    EXECUTE format('CREATE TRIGGER immutable BEFORE UPDATE OR DELETE ON %s FOR EACH ROW EXECUTE FUNCTION ai.immutable_fact()',fact);
  END LOOP;
 END $immutable$;
 GRANT USAGE ON SCHEMA catalog TO glowloom_execution;
-GRANT SELECT ON catalog.source_evidence,catalog.upstream_model,catalog.upstream_revision,catalog.text_profile,
+GRANT SELECT ON catalog.source_evidence,catalog.upstream_model,catalog.upstream_revision,catalog.text_profile,catalog.media_profile,
  catalog.reference_tariff,ai.mode_spec,ai.route_verification,ai.tariff_version,ai.tariff_item TO glowloom_app,glowloom_execution;
 GRANT SELECT,INSERT ON ai.model_release,ai.quote_snapshot,ai.usage_fact,ai.charge_line TO glowloom_app,glowloom_execution;
 
@@ -167,7 +217,7 @@ CREATE VIEW ai.gateway_request_history AS
  SELECT id,created_at,model_code,capability,origin,stream,state,charged_credits,error_code,error_message,total_latency_ms
  FROM ai.gateway_request
  UNION ALL
- SELECT r.id,r.created_at,r.contract->>'name','chat',r.origin,r.stream,r.state,h.charged,
+ SELECT r.id,r.created_at,r.contract->>'name',CASE WHEN r.contract->>'protocol'='media' THEN split_part(r.contract->>'capability','.',1) ELSE 'chat' END,r.origin,r.stream,r.state,h.charged,
         CASE r.state WHEN 'unknown' THEN 'ai_result_unknown' WHEN 'released' THEN 'released' ELSE '' END,'',
         greatest(0,extract(epoch FROM r.updated_at-r.created_at)*1000)::bigint
  FROM ai.request r JOIN ai.hold h ON h.request_id=r.id WHERE r.release_id IS NOT NULL;
@@ -179,17 +229,25 @@ CREATE VIEW ai.gateway_attempt_history AS
  FROM ai.gateway_attempt
  UNION ALL
  SELECT a.id,a.request_id,a.number,v.channel_id,ch.name,a.route_id,a.credential_id,
-        coalesce(a.receipt->>'supplier_model',v.upstream_id),'openai_chat',coalesce(a.receipt->>'upstream_id',''),'',
-        CASE a.state WHEN 'received' THEN 'succeeded' WHEN 'not_sent' THEN 'failed_pre_send' ELSE a.state END,
+        coalesce(a.receipt->>'supplier_model',v.upstream_id),route.protocol,coalesce(a.receipt->>'upstream_id',''),coalesce(p.task_id,''),
+        CASE WHEN a.receipt->>'delivery_failed'='true' THEN 'failed'
+             WHEN a.state='received' AND a.receipt->>'purchase_pending'='true' AND e.request_id IS NULL THEN 'unknown'
+             WHEN a.state='received' THEN 'succeeded' WHEN a.state='not_sent' THEN 'failed_pre_send' ELSE a.state END,
         CASE a.state WHEN 'unknown' THEN 'ai_result_unknown' WHEN 'not_sent' THEN 'not_sent' ELSE '' END,'',
         greatest(0,extract(epoch FROM a.received_at-a.started_at)*1000)::bigint,0,
-        CASE WHEN a.receipt IS NULL THEN '{}'::jsonb ELSE jsonb_build_object(
+        CASE WHEN e.evidence->>'not_charged'='true' THEN '{"source":"not_charged"}'::jsonb
+        WHEN a.receipt IS NULL THEN '{}'::jsonb
+        WHEN route.protocol IN ('ark_image','ark_video') THEN jsonb_build_object('source',CASE WHEN e.request_id IS NOT NULL THEN 'reconciliation' WHEN a.receipt->>'purchase_pending'='true' THEN 'missing' ELSE 'provider_usage' END,
+          'metrics',coalesce((SELECT jsonb_object_agg(metric,quantity) FROM ai.usage_fact WHERE attempt_id=a.id),'{}'::jsonb))
+        ELSE jsonb_build_object(
          'input_tokens',a.receipt#>'{usage,input}','cached_input_tokens',a.receipt#>'{usage,cache_read}',
          'output_tokens',a.receipt#>'{usage,output}',
          'total_tokens',(a.receipt#>>'{usage,input}')::bigint+(a.receipt#>>'{usage,output}')::bigint,
          'source',CASE WHEN a.receipt->>'agent_attempt_id' IS NULL THEN 'reconciliation' ELSE 'provider_usage' END
         ) END,
-        coalesce((a.receipt->>'purchase_micros')::bigint,0),a.started_at,a.received_at
+        coalesce((e.evidence->>'purchase_micros')::bigint,(a.receipt->>'purchase_micros')::bigint,0),a.started_at,a.received_at
  FROM ai.attempt a JOIN ai.model_release l ON l.id=a.release_id
- JOIN ai.route_verification v ON v.id=l.verification_id JOIN ai.channel ch ON ch.id=v.channel_id;
+ JOIN ai.route_verification v ON v.id=l.verification_id JOIN ai.channel ch ON ch.id=v.channel_id
+ JOIN ai.logical_model_route route ON route.id=l.route_id LEFT JOIN ai.pending p ON p.attempt_id=a.id
+ LEFT JOIN ai.reconciliation e ON e.attempt_id=a.id AND e.request_id=a.request_id;
 GRANT SELECT ON ai.gateway_request_history,ai.gateway_attempt_history TO glowloom_app,glowloom_execution;

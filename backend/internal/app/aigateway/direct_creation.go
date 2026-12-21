@@ -8,6 +8,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 
+	billingdomain "github.com/StephenQiu30/glowloom-server/backend/internal/execution/billing/domain"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
 	operationhttp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/adapter/http"
 	agentpb "github.com/StephenQiu30/glowloom-server/backend/internal/gen/agent"
@@ -152,7 +153,7 @@ func (c Creation) confirmDirect(ctx context.Context, actor identity.Principal, p
 		return operationhttp.ConfirmResponse{}, err
 	}
 	available, _ := wallet["available"].(int64)
-	return operationhttp.ConfirmResponse{ReservationID: record.ID, AvailableMicros: available * 100000, BudgetRevision: 1}, nil
+	return operationhttp.ConfirmResponse{ReservationID: record.ID, AvailableMicros: available * billingdomain.MicrosPerCredit, BudgetRevision: 1}, nil
 }
 
 func directCreationProblem(err error) *agentpb.DirectCreationResponse {

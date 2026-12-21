@@ -103,6 +103,12 @@ describe("Unified AI Gateway Console (BeefTV-style)", () => {
               capability: "chat",
               protocol: "openai_chat",
               context_window: 200000,
+              price_reference: {
+                currency: "USD",
+                input_per_million: 0.0125,
+                cached_per_million: 0.00025,
+                output_per_million: 0.075,
+              },
               source: "live",
             },
           ],
@@ -134,6 +140,11 @@ describe("Unified AI Gateway Console (BeefTV-style)", () => {
     const modelLabel = await screen.findByText("Claude Sonnet 4");
     fireEvent.click(modelLabel);
 
+    expect(
+      screen.getByText(
+        "参考价 · USD / 百万 Token · 输入 0.0125 · 缓存 0.00025 · 输出 0.075",
+      ),
+    ).toBeTruthy();
     // Save channel
     fireEvent.click(screen.getByRole("button", { name: /保存接入/ }));
     await waitFor(() => {
@@ -141,6 +152,7 @@ describe("Unified AI Gateway Console (BeefTV-style)", () => {
         (c) => c.url.endsWith("/api/ai/admin/channels") && c.method === "POST",
       );
       expect(post).toBeTruthy();
+      expect(post?.body).not.toHaveProperty("selected_models.0.purchase_price");
       expect(post?.body).toMatchObject({
         preset_id: "openrouter",
         api_key: "sk-or-test-1234",
@@ -282,6 +294,142 @@ describe("Unified AI Gateway Console (BeefTV-style)", () => {
       }),
     );
   });
+
+  it.each([
+    [
+      "video",
+      { "video.reference.720p": 120000 },
+      "含参考视频 · 720p · 120000 Token",
+    ],
+    [
+      "image",
+      { "image.output.2610000": 2, "image.reference": 1 },
+      "生成 2 张 · 计费参考图 1 张",
+    ],
+  ] as const)(
+    "shows original credits and %s billing units without text counters",
+    async (capability, metrics, expected) => {
+      const item = {
+        id: "00000000-0000-4000-8000-000000000998",
+        model_code: "reviewed",
+        capability,
+        state: "settled",
+        charged_credits: 51,
+        credits: {
+          reserved: 50,
+          authorized: 51,
+          held: 0,
+          extra_charged: 1,
+          released: 0,
+          overage: 5,
+        },
+        attempts: [
+          {
+            id: "attempt",
+            state: "succeeded",
+            usage: {
+              input_tokens: 0,
+              output_tokens: 0,
+              total_tokens: 0,
+              source: "provider_usage",
+              metrics,
+            },
+          },
+        ],
+      };
+      stubRequests((url) =>
+        url.endsWith("/" + item.id)
+          ? item
+          : url.includes("/api/ai/admin/requests")
+            ? { requests: [item] }
+            : {},
+      );
+      renderWithSWR(
+        <UnifiedGatewayConsole actorID="admin-1" entry="requests" />,
+      );
+      fireEvent.click(await screen.findByRole("button", { name: "查看链路" }));
+      expect(await screen.findByText(expected)).toBeTruthy();
+      expect(screen.getByText("预占 50 积分")).toBeTruthy();
+      expect(screen.getByText("最多扣 51 积分")).toBeTruthy();
+      expect(screen.getByText("补扣 1 积分")).toBeTruthy();
+      expect(screen.getByText("超出授权 5 积分，未扣款")).toBeTruthy();
+      expect(screen.queryByText(/输入 0/)).toBeNull();
+    },
+  );
+
+  it.each([
+    [
+      "video",
+      "text2video",
+      "video.output.720p",
+      "720p · 无参考视频",
+      "46",
+      "文生视频",
+    ],
+    [
+      "image",
+      "image_layers",
+      "image.output.0",
+      "拆层 · 全部尺寸",
+      "0.13",
+      "图层拆分",
+    ],
+    [
+      "image",
+      "image2image",
+      "image.output.2610000",
+      "生成 ≤ 2610000 像素",
+      "0.3",
+      "图生图",
+    ],
+  ])(
+    "shows reviewed %s terms and only edits metadata",
+    async (capability, mode, metric, label, sale, modeLabel) => {
+      const model = {
+        id: "media",
+        capability,
+        enabled: true,
+        available: true,
+        code: "media",
+        name: "方舟",
+        routes: [
+          {
+            id: "route",
+            channel_name: "测试渠道",
+            upstream_model_id: "media-id",
+            enabled: true,
+            channel_enabled: true,
+          },
+        ],
+        published_media: {
+          route_id: "route",
+          modes: [mode],
+          max_supplement_credits: 1,
+          rates: [{ metric, sale, purchase: "0.1125" }],
+        },
+      };
+      stubRequests((url) =>
+        url.endsWith("/models") ? { models: [model] } : {},
+      );
+      renderWithSWR(<UnifiedGatewayConsole actorID="admin-1" entry="models" />);
+      fireEvent.click(
+        await screen.findByRole("button", { name: "路由与定价" }),
+      );
+      expect(
+        screen.getByRole("row", { name: label + " " + sale + " 0.1125" }),
+      ).toBeTruthy();
+      expect(screen.getByText(modeLabel)).toBeTruthy();
+      expect(screen.getByText("最多补扣 1 积分")).toBeTruthy();
+      expect(screen.queryByLabelText("计费策略（可选）")).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "保存设置" }));
+      await waitFor(() =>
+        expect(calls.find((c) => c.method === "PUT")?.body).toEqual({
+          name: "方舟",
+          enabled: true,
+        }),
+      );
+    },
+  );
 
   it("renders request logs and opens attempt trace detail sheet", async () => {
     const reqID = "00000000-0000-4000-8000-000000000999";

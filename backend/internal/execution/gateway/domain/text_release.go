@@ -1,10 +1,11 @@
 package domain
 
 import (
-	"math/big"
 	"time"
 
 	"github.com/google/uuid"
+
+	billingdomain "github.com/StephenQiu30/glowloom-server/backend/internal/execution/billing/domain"
 )
 
 // OpenAIChatTextV1 is a text-only Standard contract with a mandatory usage receipt.
@@ -33,18 +34,20 @@ func (l ChatLimits) valid() bool {
 		l.MaxStopSequences > 0 && l.MaxStopSequences <= driver.MaxStopSequences
 }
 
-// TextRelease pins a logical model to one reviewed chat mode and two independent
-// price books. An absent release denotes a pre-existing execution contract.
-type TextRelease struct {
-	Limits            ChatLimits `json:"limits"`
-	Driver            string     `json:"driver"`
-	ID                uuid.UUID  `json:"id"`
-	ModeSpecID        uuid.UUID  `json:"mode_spec_id"`
-	SaleVersionID     uuid.UUID  `json:"sale_version_id"`
-	PurchaseVersionID uuid.UUID  `json:"purchase_version_id"`
-	ContextTokens     int64      `json:"context_tokens"`
-	ResponseModel     string     `json:"response_model"`
-	ValidUntil        time.Time  `json:"valid_until"`
+// ModelRelease binds one approved driver, contract and both commercial versions.
+// Only the chat driver consumes the token and sampling fields.
+type ModelRelease struct {
+	MaxSupplementCredits int64      `json:"max_supplement_credits,omitempty"`
+	PiTools              bool       `json:"pi_tools,omitempty"`
+	Limits               ChatLimits `json:"limits"`
+	Driver               string     `json:"driver"`
+	ID                   uuid.UUID  `json:"id"`
+	ModeSpecID           uuid.UUID  `json:"mode_spec_id"`
+	SaleVersionID        uuid.UUID  `json:"sale_version_id"`
+	PurchaseVersionID    uuid.UUID  `json:"purchase_version_id"`
+	ContextTokens        int64      `json:"context_tokens"`
+	ResponseModel        string     `json:"response_model"`
+	ValidUntil           time.Time  `json:"valid_until"`
 }
 
 // TextQuote records the conservative input bound used for reservation. It is
@@ -53,12 +56,30 @@ type TextQuote struct {
 	InputBound      int64
 	OutputLimit     int64
 	EstimatedMicros int64
+	UsesTools       bool `json:",omitempty"`
 }
 
-func (m Model) validTextRelease() bool {
+// ArkVideoTokens identifies the token meter used by released Seedance profiles.
+const ArkVideoTokens = "ark_video_tokens_v1"
+
+func (m Model) validRelease() bool {
 	r := m.Release
-	return r != nil && r.ResponseModel != "" && r.Limits.valid() && r.Driver == OpenAIChatTextV1 && r.ID != uuid.Nil && r.ModeSpecID != uuid.Nil && r.SaleVersionID != uuid.Nil &&
-		r.PurchaseVersionID != uuid.Nil && r.PurchaseVersionID != r.SaleVersionID &&
+	if r == nil || r.ID == uuid.Nil || r.ModeSpecID == uuid.Nil || r.SaleVersionID == uuid.Nil || r.PurchaseVersionID == uuid.Nil || r.PurchaseVersionID == r.SaleVersionID {
+		return false
+	}
+	if m.Protocol == "media" {
+		if r.MaxSupplementCredits < 0 || r.MaxSupplementCredits > billingdomain.MaxWholeCredits || r.PiTools || r.ContextTokens != 0 || m.PresetKey == "" || r.ValidUntil.IsZero() || r.ResponseModel == "" {
+			return false
+		}
+		switch r.Driver {
+		case ArkImagePixels:
+			return m.Capability == "image.generate" && m.Price.MediaTariff != nil && m.Price.MediaTariff.Meter == ArkImagePixels && m.VideoMetering == nil
+		case ArkVideoTokens:
+			return m.Capability == "video.generate" && m.VideoMetering != nil && m.VideoMetering.ReferenceTable != nil && len(m.Price.VideoRates) > 0
+		}
+		return false
+	}
+	return r.MaxSupplementCredits == 0 && r.ResponseModel != "" && r.Limits.valid() && r.Driver == OpenAIChatTextV1 &&
 		m.Protocol == "chat" && m.Capability == "text.generate" && !m.Tools &&
 		r.ContextTokens >= m.MaxInput && r.ContextTokens >= m.MaxOutput &&
 		m.Price.TextTariff != nil && m.VideoMetering == nil && len(m.Parameters) == 0 && len(m.Modes) == 0
@@ -88,25 +109,16 @@ func (p Price) FlatTextCNY() (TextUnitPrices, error) {
 	if p.Validate() != nil || p.TextTariff == nil || len(p.TextTariff.Tiers) != 1 || p.TextTariff.OffPeak != nil {
 		return TextUnitPrices{}, ErrInvalid
 	}
-	convert := func(raw string) (string, error) {
-		rate, _ := new(big.Rat).SetString(raw)
-		value := p.inCNY(rate)
-		digits, exact := value.FloatPrec()
-		if !exact {
-			return "", ErrInvalid
-		}
-		return value.FloatString(digits), nil
-	}
 	rates := p.TextTariff.Tiers[0]
-	input, err := convert(rates.Input)
+	input, err := p.UnitCNY(rates.Input)
 	if err != nil {
 		return TextUnitPrices{}, err
 	}
-	cached, err := convert(rates.CacheRead)
+	cached, err := p.UnitCNY(rates.CacheRead)
 	if err != nil {
 		return TextUnitPrices{}, err
 	}
-	output, err := convert(rates.Output)
+	output, err := p.UnitCNY(rates.Output)
 	if err != nil {
 		return TextUnitPrices{}, err
 	}

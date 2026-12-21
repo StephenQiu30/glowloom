@@ -186,13 +186,19 @@ CREATE TABLE agent.gateway_dispatches (
     freeze_id uuid,
     status text NOT NULL DEFAULT 'admitted' CHECK (status IN ('admitted', 'dispatching', 'succeeded', 'failed', 'unknown', 'cancelled')),
     settlement_status text NOT NULL DEFAULT 'pending' CHECK (settlement_status IN ('pending', 'settled', 'reconciliation_required')),
+    -- Terminal technical outcome awaiting a Go acknowledgement. The original
+    -- attempt owns all counters. A pending report can never reissue a purchase.
+    pending_report text CHECK (pending_report IN ('succeeded','failed','unknown','cancelled','failed_pre_send')),
     final_attempt_id uuid,
     error_code text,
     created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     completed_at timestamptz,
+    CHECK (pending_report IS NULL OR (freeze_id IS NOT NULL AND freeze_id=id AND completed_at IS NOT NULL
+       AND (final_attempt_id IS NOT NULL OR (pending_report='failed_pre_send' AND error_code='no_healthy_channel')))),
     UNIQUE (scope_id, idempotency_key)
 );
+CREATE INDEX gateway_dispatches_report_idx ON agent.gateway_dispatches(updated_at,id) WHERE pending_report IS NOT NULL;
 CREATE INDEX gateway_dispatches_run_idx ON agent.gateway_dispatches(run_id, created_at DESC) WHERE run_id IS NOT NULL;
 CREATE INDEX gateway_dispatches_recovery_idx ON agent.gateway_dispatches(status, updated_at) WHERE status IN ('admitted', 'dispatching', 'unknown');
 

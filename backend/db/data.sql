@@ -640,12 +640,53 @@ WITH dimensions(resolution, base_width, base_height, four_width, four_height, sq
            ('doubao-seedance-2-5-260628', 30, '4k', 31, 19),
            ('doubao-seedance-2-5-flash-261115', 30, '480p', 46, 28),
            ('doubao-seedance-2-5-flash-261115', 30, '720p', 46, 28)
+), minimums(series, resolution, ratio, tokens) AS (
+    -- Public calculator, checked 2026-12-21. Each array starts at four
+    -- seconds. Portrait ratios use the transposed landscape geometry.
+    -- https://bytedance.larkoffice.com/wiki/FXaYwxzJ5i5Zdik32ipcWzt7nxd?table=tblmNCuMjADrXtDf
+    -- https://bytedance.larkoffice.com/wiki/FXaYwxzJ5i5Zdik32ipcWzt7nxd?table=tblheIYDXXwYM43b
+    VALUES ('2.0', '480p', '16:9', ARRAY[70308,90396,100440,120528,140616,150660,170748,190836,200880,220968,241056,251100]),
+           ('2.0', '480p', '4:3', ARRAY[69090,88830,98700,118440,138180,148050,167790,187530,197400,217140,236880,246750]),
+           ('2.0', '480p', '1:1', ARRAY[67200,86400,96000,115200,134400,144000,163200,182400,192000,211200,230400,240000]),
+           ('2.0', '480p', '21:9', ARRAY[70308,90396,100440,120528,140616,150660,170748,190836,200880,220968,241056,251100]),
+           ('2.0', '720p', '16:9', ARRAY[151200,194400,216000,259200,302400,324000,367200,410400,432000,475200,518400,540000]),
+           ('2.0', '720p', '4:3', ARRAY[152153,195625,217361,260834,304306,326042,369514,412986,434723,478195,521667,543403]),
+           ('2.0', '720p', '1:1', ARRAY[151200,194400,216000,259200,302400,324000,367200,410400,432000,475200,518400,540000]),
+           ('2.0', '720p', '21:9', ARRAY[151938,195349,217055,260466,303877,325582,368993,412404,434109,477520,520931,542637]),
+           ('2.0', '1080p', '16:9', ARRAY[340200,437400,486000,583200,680400,729000,826200,923400,972000,1069200,1166400,1215000]),
+           ('2.0', '1080p', '4:3', ARRAY[340704,438048,486720,584064,681408,730080,827424,924768,973440,1070784,1168128,1216800]),
+           ('2.0', '1080p', '1:1', ARRAY[340200,437400,486000,583200,680400,729000,826200,923400,972000,1069200,1166400,1215000]),
+           ('2.0', '1080p', '21:9', ARRAY[342378,440200,489112,586934,684756,733667,831490,929312,978223,1076045,1173868,1222779]),
+           ('2.0', '4k', '16:9', ARRAY[1360800,1749600,1944000,2332800,2721600,2916000,3304800,3693600,3888000,4276800,4665600,4860000]),
+           ('2.0', '4k', '4:3', ARRAY[1360906,1749736,1944151,2332981,2721811,2916226,3305057,3693887,3888302,4277132,4665962,4860377]),
+           ('2.0', '4k', '1:1', ARRAY[1360800,1749600,1944000,2332800,2721600,2916000,3304800,3693600,3888000,4276800,4665600,4860000]),
+           ('2.0', '4k', '21:9', ARRAY[1360837,1749648,1944053,2332864,2721675,2916080,3304891,3693702,3888107,4276918,4665728,4860134]),
+           ('2.5', '480p', '16:9', ARRAY[67253,86468,96075,115290,134505,144113,163328,182543,192150,211365,230580,240188,259403,278618,288225,307440,326655,336263,355478,374693,384300,403515,422730,432338,451553,470768,480375]),
+           ('2.5', '480p', '4:3', ARRAY[69090,88830,98700,118440,138180,148050,167790,187530,197400,217140,236880,246750,266490,286230,296100,315840,335580,345450,365190,384930,394800,414540,434280,444150,463890,483630,493500]),
+           ('2.5', '480p', '1:1', ARRAY[67200,86400,96000,115200,134400,144000,163200,182400,192000,211200,230400,240000,259200,278400,288000,307200,326400,336000,355200,374400,384000,403200,422400,432000,451200,470400,480000]),
+           ('2.5', '480p', '21:9', ARRAY[70308,90396,100440,120528,140616,150660,170748,190836,200880,220968,241056,251100,271188,291276,301320,321408,341496,351540,371628,391716,401760,421848,441936,451980,472068,492156,502200]),
+           ('2.5', '720p', '16:9', ARRAY[151200,194400,216000,259200,302400,324000,367200,410400,432000,475200,518400,540000,583200,626400,648000,691200,734400,756000,799200,842400,864000,907200,950400,972000,1015200,1058400,1080000]),
+           ('2.5', '720p', '4:3', ARRAY[152153,195625,217361,260834,304306,326042,369514,412986,434723,478195,521667,543403,586875,630348,652084,695556,739028,760764,804237,847709,869445,912917,956390,978126,1021598,1065070,1086806]),
+           ('2.5', '720p', '1:1', ARRAY[151200,194400,216000,259200,302400,324000,367200,410400,432000,475200,518400,540000,583200,626400,648000,691200,734400,756000,799200,842400,864000,907200,950400,972000,1015200,1058400,1080000]),
+           ('2.5', '720p', '21:9', ARRAY[151938,195349,217055,260466,303877,325582,368993,412404,434109,477520,520931,542637,586048,629459,651164,694575,737986,759691,803102,846513,868219,911630,955041,976746,1020157,1063568,1085273]),
+           ('2.5', '1080p', '16:9', ARRAY[340200,437400,486000,583200,680400,729000,826200,923400,972000,1069200,1166400,1215000,1312200,1409400,1458000,1555200,1652400,1701000,1798200,1895400,1944000,2041200,2138400,2187000,2284200,2381400,2430000]),
+           ('2.5', '1080p', '4:3', ARRAY[340704,438048,486720,584064,681408,730080,827424,924768,973440,1070784,1168128,1216800,1314144,1411488,1460160,1557504,1654848,1703520,1800864,1898208,1946880,2044224,2141568,2190240,2287584,2384928,2433600]),
+           ('2.5', '1080p', '1:1', ARRAY[340200,437400,486000,583200,680400,729000,826200,923400,972000,1069200,1166400,1215000,1312200,1409400,1458000,1555200,1652400,1701000,1798200,1895400,1944000,2041200,2138400,2187000,2284200,2381400,2430000]),
+           ('2.5', '1080p', '21:9', ARRAY[342378,440200,489112,586934,684756,733667,831490,929312,978223,1076045,1173868,1222779,1320601,1418424,1467335,1565157,1662979,1711890,1809713,1907535,1956446,2054269,2152091,2201002,2298824,2396647,2445558]),
+           ('2.5', '4k', '16:9', ARRAY[1360800,1749600,1944000,2332800,2721600,2916000,3304800,3693600,3888000,4276800,4665600,4860000,5248800,5637600,5832000,6220800,6609600,6804000,7192800,7581600,7776000,8164800,8553600,8748000,9136800,9525600,9720000]),
+           ('2.5', '4k', '4:3', ARRAY[1360906,1749736,1944151,2332981,2721811,2916226,3305057,3693887,3888302,4277132,4665962,4860377,5249208,5638038,5832453,6221283,6610113,6804528,7193358,7582189,7776604,8165434,8554264,8748679,9137509,9526340,9720755]),
+           ('2.5', '4k', '1:1', ARRAY[1360800,1749600,1944000,2332800,2721600,2916000,3304800,3693600,3888000,4276800,4665600,4860000,5248800,5637600,5832000,6220800,6609600,6804000,7192800,7581600,7776000,8164800,8553600,8748000,9136800,9525600,9720000]),
+           ('2.5', '4k', '21:9', ARRAY[1360837,1749648,1944053,2332864,2721675,2916080,3304891,3693702,3888107,4276918,4665728,4860134,5248944,5637755,5832160,6220971,6609782,6804187,7192998,7581808,7776214,8165024,8553835,8748240,9137051,9525862,9720267])
+), floors AS (
+    SELECT series,resolution,jsonb_object_agg(ratio,tokens) AS ratios FROM minimums GROUP BY series,resolution
 ), profiles AS (
     SELECT model_id, jsonb_build_object(
         'frames_per_second', 24, 'pixels_per_token', 1024,
         'reference_floor_numerator', 2, 'reference_floor_denominator', 3,
         'min_reference_seconds', 2, 'max_reference_seconds', max_seconds,
         'min_output_seconds', 4, 'max_output_seconds', max_seconds,
+        'reference_table', jsonb_build_object('version','seedance-' || floors.series || '-20261221',
+            'values',jsonb_object_agg(rate.resolution,floors.ratios)),
         'resolutions', jsonb_object_agg(rate.resolution, jsonb_build_object(
             'cny_per_million_without_video', without_video,
             'cny_per_million_with_video', with_video,
@@ -654,6 +695,9 @@ WITH dimensions(resolution, base_width, base_height, four_width, four_height, sq
     ) AS estimate
     FROM model_rates rate
     JOIN dimensions size USING (resolution)
+    JOIN floors ON floors.resolution=rate.resolution AND floors.series=CASE
+        WHEN model_id LIKE 'doubao-seedance-2-0-%' THEN '2.0'
+        WHEN model_id LIKE 'doubao-seedance-2-5-%' THEN '2.5' END
     CROSS JOIN LATERAL (
         SELECT CASE WHEN rate.resolution = '480p' AND model_id LIKE 'doubao-seedance-2-0-%'
                     THEN 864 ELSE base_width END AS width,
@@ -666,7 +710,7 @@ WITH dimensions(resolution, base_width, base_height, four_width, four_height, sq
                      ('4:3', four_width, four_height), ('3:4', four_height, four_width),
                      ('1:1', square, square), ('21:9', wide_width, wide_height)) AS pixels(ratio, w, h)
     ) geometry
-    GROUP BY model_id, max_seconds
+    GROUP BY model_id, max_seconds,floors.series
 )
 UPDATE catalog.model_price_preset price
 SET video_estimate = profiles.estimate,
@@ -767,3 +811,52 @@ BEGIN
  VALUES(reference,revision,tariff,'standard','USD',2.50,1.25,10.00)
  ON CONFLICT (id) DO UPDATE SET id=excluded.id WHERE current_row.* IS DISTINCT FROM excluded.*;
 END $text_seed$;
+
+-- Immutable references copied from the same reviewed presets as the picker.
+-- No channel, commercial approval, credential or route is created here.
+DO $media_seed$
+DECLARE
+ v constant uuid := '6da07a14-0000-4000-8000-000000000001';
+ media record;
+ spec_id uuid; parameter_id uuid; price_id uuid;
+ model_id uuid; revision_id uuid; tariff_id uuid;
+ protocol_name text; doc text;
+BEGIN
+ FOR media IN SELECT m.model_key, m.ordinal, m.payload, p.*
+ FROM catalog.model_preset m JOIN catalog.model_price_preset p
+ ON p.adapter_key=m.payload->>'adapter_key' AND p.provider_model_id=m.payload->>'provider_model_id'
+ WHERE m.preset_version_id=v AND m.payload->>'lifecycle'='active'
+ AND p.adapter_key='volcengine_ark' AND p.currency='CNY' AND p.official_price_observed_on IS NOT NULL
+ AND ((m.payload->>'capability'='image.generate' AND p.gateway_media_tariff->>'meter'='ark_image_pixels_v1')
+   OR (m.payload->>'capability'='video.generate' AND p.video_estimate ? 'reference_table' AND p.quick_onboarding IS NOT NULL))
+ LOOP
+  spec_id := ('c7448f85-7e52-4673-a2e2-cf832c416' || lpad(media.ordinal::text,3,'0'))::uuid;
+  parameter_id := ('c7448f85-7e52-4673-a2e2-cf832c417' || lpad(media.ordinal::text,3,'0'))::uuid;
+  price_id := ('c7448f85-7e52-4673-a2e2-cf832c418' || lpad(media.ordinal::text,3,'0'))::uuid;
+  model_id := ('c7448f85-7e52-4673-a2e2-cf832c419' || lpad(media.ordinal::text,3,'0'))::uuid;
+  revision_id := ('c7448f85-7e52-4673-a2e2-cf832c420' || lpad(media.ordinal::text,3,'0'))::uuid;
+  tariff_id := ('c7448f85-7e52-4673-a2e2-cf832c421' || lpad(media.ordinal::text,3,'0'))::uuid;
+  protocol_name := CASE WHEN media.video_estimate IS NULL THEN 'ark_image' ELSE 'ark_video' END;
+  doc := 'https://docs.volcengine.com/docs/ark/' || CASE WHEN protocol_name='ark_image'
+    THEN 'image-generation-api' ELSE 'create-video-generation-task-api' END;
+  INSERT INTO catalog.source_evidence AS current_row(id,kind,url,observed_at,locator) VALUES
+   (spec_id,'model',doc,'2026-12-21',media.provider_model_id),
+   (parameter_id,'parameters',doc,'2026-12-21',media.provider_model_id),
+   (price_id,'tariff',media.source_url,media.official_price_observed_on,media.provider_model_id)
+  ON CONFLICT (id) DO UPDATE SET id=excluded.id WHERE current_row.* IS DISTINCT FROM excluded.*;
+  INSERT INTO catalog.upstream_model AS current_row(id,provider,protocol,region,upstream_id,display_name,base_url,is_alias)
+  VALUES (model_id,'volcengine_ark',protocol_name,'cn-beijing',media.provider_model_id,
+    media.payload->>'display_name','https://ark.cn-beijing.volces.com/api/v3',false)
+  ON CONFLICT (id) DO UPDATE SET id=excluded.id WHERE current_row.* IS DISTINCT FROM excluded.*;
+  INSERT INTO catalog.upstream_revision AS current_row(id,upstream_model_id,snapshot_key,source_id,response_model)
+  VALUES (revision_id,model_id,'2026-12-21',spec_id,media.provider_model_id)
+  ON CONFLICT (id) DO UPDATE SET id=excluded.id WHERE current_row.* IS DISTINCT FROM excluded.*;
+  INSERT INTO catalog.reference_tariff AS current_row(id,upstream_revision_id,source_id,service_tier,currency)
+  VALUES(tariff_id,revision_id,price_id,'media',media.currency)
+  ON CONFLICT (id) DO UPDATE SET id=excluded.id WHERE current_row.* IS DISTINCT FROM excluded.*;
+  INSERT INTO catalog.media_profile AS current_row(upstream_revision_id,preset_version_id,model_key,parameter_source_id,
+   reference_id,image_tariff,video_estimate,video_defaults)
+  VALUES(revision_id,v,media.model_key,parameter_id,tariff_id,media.gateway_media_tariff,media.video_estimate,media.quick_onboarding)
+  ON CONFLICT (upstream_revision_id) DO UPDATE SET upstream_revision_id=excluded.upstream_revision_id WHERE current_row.* IS DISTINCT FROM excluded.*;
+ END LOOP;
+END $media_seed$;

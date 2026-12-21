@@ -62,6 +62,24 @@ func TestProductionSessionScopeAndPlatformRevocationBeforeMoney(t *testing.T) {
 	require.ErrorIs(t, err, domain.ErrForbidden)
 }
 
+// historicalSettlement gives every prior purchase its own immutable request,
+// hold and pair of events. A request can only settle once.
+func historicalSettlement(t *testing.T, db *gorm.DB, m domain.Model, a identity.Principal, at time.Time, spent int) {
+	t.Helper()
+	id := uuid.New()
+	hash := domain.Digest(id[:])
+	raw, err := json.Marshal(m)
+	require.NoError(t, err)
+	started := at.Add(-time.Microsecond)
+	require.NoError(t, db.Exec(`INSERT INTO ai.request(id,scope_id,actor_id,origin,idempotency_key,input_hash,model_id,contract,stream,deadline,state,created_at,updated_at)
+        VALUES(?,?,?,'test',?,?,?,?::jsonb,false,?,'settled',?,?)`, id, a.ScopeID, a.ID, id.String(), hash, m.ID, string(raw), at, started, at).Error)
+	require.NoError(t, db.Exec("INSERT INTO ai.hold(request_id,amount,charged,closed) VALUES(?,?,?,true)", id, spent, spent).Error)
+	require.NoError(t, db.Exec(`INSERT INTO ai.money_event(id,scope_id,actor_id,request_id,event_key,kind,available_delta,held_delta,spent_delta,source_hash,created_at)
+        VALUES(?,?,?,?,?,'freeze',?,?,0,?,?),(?,?,?,?,?,'settle',0,?,?,?,?)`,
+		uuid.New(), a.ScopeID, a.ID, id, "freeze/"+id.String(), -spent, spent, hash, started,
+		uuid.New(), a.ScopeID, a.ID, id, "settle/"+id.String(), -spent, spent, hash, at).Error)
+}
+
 func TestBusinessDatabaseRoleCanRunOneAuthorizedMoneyLifecycle(t *testing.T) {
 	db, _, m, a := fixture(t)
 	p := entrypointProject(t, db, a)
@@ -97,13 +115,9 @@ func TestBusinessDatabaseRoleCanRunOneAuthorizedMoneyLifecycle(t *testing.T) {
 	require.Len(t, activity.Days, 1)
 	require.Equal(t, activity.Today, activity.Days[0].Day)
 	require.Equal(t, "1", activity.Days[0].Credits)
-	for _, event := range []struct {
-		key, at string
-		spent   int
-	}{{"before-midnight", "2024-02-28 15:59:59+00", 4}, {"midnight", "2024-02-28 16:00:00+00", 7}} {
-		require.NoError(t, db.Exec(`INSERT INTO ai.money_event(id,scope_id,actor_id,request_id,event_key,kind,available_delta,held_delta,spent_delta,source_hash,created_at)
-			SELECT ?,scope_id,actor_id,request_id,?,'settle',0,?,?,source_hash,? FROM ai.money_event WHERE scope_id=? AND kind='settle' LIMIT 1`, uuid.New(), event.key, -event.spent, event.spent, event.at, a.ScopeID).Error)
-	}
+	midnight := time.Date(2024, time.February, 28, 16, 0, 0, 0, time.UTC)
+	historicalSettlement(t, db, m, a, midnight.Add(-time.Second), 4)
+	historicalSettlement(t, db, m, a, midnight, 7)
 	history, err := runtime.PersonalCreditActivity(t.Context(), a, 2024)
 	require.NoError(t, err)
 	require.Len(t, history.Days, 2)
@@ -160,11 +174,9 @@ func TestTeamLedgerHistoryRequiresCurrentTeamAdministration(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, bills, 2)
 	// Historical settlements stay in the ledger and fall outside today's spend.
-	require.NoError(t, db.Exec(`INSERT INTO ai.money_event
-		(id,scope_id,actor_id,request_id,event_key,kind,available_delta,held_delta,spent_delta,source_hash,created_at)
-		SELECT ?,scope_id,actor_id,request_id,'previous-day-settlement','settle',0,-7,7,source_hash,
-			date_trunc('day',transaction_timestamp(),'Asia/Shanghai') - interval '1 microsecond'
-		FROM ai.money_event WHERE scope_id=? AND kind='settle' LIMIT 1`, uuid.New(), sid).Error)
+	var previousDay time.Time
+	require.NoError(t, db.Raw(`SELECT date_trunc('day',transaction_timestamp(),'Asia/Shanghai') - interval '1 microsecond'`).Row().Scan(&previousDay))
+	historicalSettlement(t, db, m, a, previousDay, 7)
 	wallet, err := runtime.Wallet(t.Context(), member, nil, 20)
 	require.NoError(t, err)
 	require.False(t, wallet.HistoryAvailable)

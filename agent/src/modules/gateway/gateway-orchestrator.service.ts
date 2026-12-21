@@ -1,3 +1,4 @@
+import {classifyFailure} from './gateway-failure.adapter.js';
 import {status as grpcStatus} from '@grpc/grpc-js';
 import {Inject, Injectable, Optional} from '@nestjs/common';
 import {
@@ -16,6 +17,7 @@ import type {
 import {AgentError} from '../../common/errors/agent.errors.js';
 import {ReasoningPolicyService} from '../reasoning/reasoning-policy.service.js';
 import type {ReasoningEffort} from '../reasoning/reasoning.types.js';
+import {reportDispatch, unroutedReport} from './gateway-settlement.service.js';
 import {GatewayDispatchRepository} from './gateway-dispatch.repository.js';
 import {
   GATEWAY_BUSINESS_BRIDGE_TOKEN,
@@ -31,7 +33,6 @@ import {
   type GatewayTextResult,
   type GatewayToolCallResult,
   type GatewayToolSpec,
-  type RouteFailureCategory,
 } from './gateway.types.js';
 import {ProviderFactoryService} from './provider-factory.service.js';
 import {RouteSelectorService} from './route-selector.service.js';
@@ -123,130 +124,6 @@ function buildAiSdkTools(
   return tools;
 }
 
-const PRE_SEND_ERROR_CODES = new Set([
-  'ECONNREFUSED',
-  'ENOTFOUND',
-  'EAI_AGAIN',
-  'EHOSTUNREACH',
-  'ENETUNREACH',
-  'UND_ERR_CONNECT_TIMEOUT',
-  'provider_connect_failed',
-]);
-
-function isPreSendNetworkError(error: unknown): boolean {
-  const queue: unknown[] = [error];
-  const seen = new Set<unknown>();
-  let depth = 0;
-
-  while (queue.length > 0 && depth < 12) {
-    depth += 1;
-    const current = queue.shift();
-    if (!current || typeof current !== 'object' || seen.has(current)) continue;
-    seen.add(current);
-
-    const record = current as {
-      code?: unknown;
-      message?: unknown;
-      cause?: unknown;
-      errors?: unknown;
-    };
-    if (
-      typeof record.code === 'string' &&
-      PRE_SEND_ERROR_CODES.has(record.code)
-    ) {
-      return true;
-    }
-    if (typeof record.message === 'string') {
-      const msg = record.message.toLowerCase();
-      if (
-        msg.includes('blocked private/reserved') ||
-        msg.includes('blocked non-public') ||
-        msg.includes('blocked dns resolution') ||
-        msg.includes('must use https') ||
-        msg.includes('econnrefused') ||
-        msg.includes('enotfound')
-      ) {
-        return true;
-      }
-    }
-    if (record.cause !== undefined) {
-      queue.push(record.cause);
-    }
-    if (Array.isArray(record.errors)) {
-      for (const nested of record.errors) {
-        queue.push(nested);
-      }
-    }
-  }
-  return false;
-}
-
-function classifyFailure(error: unknown): {
-  category: RouteFailureCategory;
-  errorCode: string;
-  retryAfterMs?: number;
-  definitelyPreSend: boolean;
-} {
-  if (error instanceof Error && error.name === 'ModelBudgetExhaustedError') {
-    return {
-      category: 'cancelled',
-      errorCode: 'model_budget_exhausted',
-      definitelyPreSend: false,
-    };
-  }
-  if (error instanceof Error && error.name === 'AbortError') {
-    return {
-      category: 'cancelled',
-      errorCode: 'request_cancelled',
-      definitelyPreSend: false,
-    };
-  }
-  const statusCode = (error as {statusCode?: unknown}).statusCode;
-  if (typeof statusCode === 'number') {
-    if (statusCode === 401 || statusCode === 403) {
-      return {
-        category: 'auth',
-        errorCode: 'provider_auth_failed',
-        definitelyPreSend: true,
-      };
-    }
-    if (statusCode === 402) {
-      return {
-        category: 'quota_exhausted',
-        errorCode: 'provider_quota_exhausted',
-        definitelyPreSend: false,
-      };
-    }
-    if (statusCode === 429) {
-      return {
-        category: 'rate_limit',
-        errorCode: 'provider_rate_limited',
-        definitelyPreSend: false,
-      };
-    }
-    if (statusCode >= 400 && statusCode < 500) {
-      return {
-        category: 'bad_request',
-        errorCode: `provider_http_${statusCode}`,
-        definitelyPreSend: false,
-      };
-    }
-    if (statusCode >= 500) {
-      return {
-        category: 'endpoint',
-        errorCode: `provider_http_${statusCode}`,
-        definitelyPreSend: false,
-      };
-    }
-  }
-  const preSend = isPreSendNetworkError(error);
-  return {
-    category: 'endpoint',
-    errorCode: preSend ? 'provider_connect_failed' : 'provider_outcome_unknown',
-    definitelyPreSend: preSend,
-  };
-}
-
 /**
  * Unified Vercel AI SDK Runtime Gateway Orchestrator (Design 54).
  *
@@ -273,48 +150,8 @@ export class GatewayOrchestratorService {
   ) {}
 
   async generateText(input: GatewayTextInput): Promise<GatewayTextResult> {
-    const inputHash = sha256Json({
-      kind: 'text',
-      modelKey: input.modelKey,
-      systemPrompt: input.systemPrompt ?? '',
-      messages: input.messages,
-      tools: input.tools ?? [],
-      maxOutputTokens: input.maxOutputTokens ?? null,
-      temperature: input.temperature ?? null,
-      sampling: input.sampling,
-      parallelToolCalls: input.parallelToolCalls,
-      reasoningEffort: input.reasoningEffort ?? 'none',
-      ...(input.reasoningBudgetTokens !== undefined
-        ? {reasoningBudgetTokens: input.reasoningBudgetTokens}
-        : {}),
-    });
-
-    const dispatch = await this.claimDispatch(
-      input.identity,
-      input.requestId,
-      input.idempotencyKey,
-      inputHash,
-      input.modelKey,
-      'text',
-    );
-    const plan = await this.resolvePlan({
-      identity: input.identity,
-      dispatchId: dispatch.id,
-      requestId: input.requestId,
-      idempotencyKey: input.idempotencyKey,
-      inputHash,
-      modelKey: input.modelKey,
-      capability: 'text',
-      ...(input.maxOutputTokens !== undefined
-        ? {maxOutputTokens: input.maxOutputTokens}
-        : {}),
-      ...(input.preResolvedPlan
-        ? {preResolvedPlan: input.preResolvedPlan}
-        : {}),
-    });
-
+    const {dispatch, plan, deadlineMs} = await this.beginText(input, false);
     const excluded = new Set<string>();
-    const deadlineMs = input.timeoutMs ?? plan.deadlineMs ?? 120_000;
     const deadlineAt = Date.now() + deadlineMs;
     const effort: ReasoningEffort = input.reasoningEffort ?? 'none';
 
@@ -535,47 +372,7 @@ export class GatewayOrchestratorService {
   async *streamText(
     input: GatewayTextInput,
   ): AsyncGenerator<GatewayStreamFrameEvent> {
-    const inputHash = sha256Json({
-      kind: 'stream_text',
-      modelKey: input.modelKey,
-      systemPrompt: input.systemPrompt ?? '',
-      messages: input.messages,
-      tools: input.tools ?? [],
-      maxOutputTokens: input.maxOutputTokens ?? null,
-      temperature: input.temperature ?? null,
-      sampling: input.sampling,
-      parallelToolCalls: input.parallelToolCalls,
-      reasoningEffort: input.reasoningEffort ?? 'none',
-      ...(input.reasoningBudgetTokens !== undefined
-        ? {reasoningBudgetTokens: input.reasoningBudgetTokens}
-        : {}),
-    });
-
-    const dispatch = await this.claimDispatch(
-      input.identity,
-      input.requestId,
-      input.idempotencyKey,
-      inputHash,
-      input.modelKey,
-      'stream_text',
-    );
-    const plan = await this.resolvePlan({
-      identity: input.identity,
-      dispatchId: dispatch.id,
-      requestId: input.requestId,
-      idempotencyKey: input.idempotencyKey,
-      inputHash,
-      modelKey: input.modelKey,
-      capability: 'text',
-      ...(input.maxOutputTokens !== undefined
-        ? {maxOutputTokens: input.maxOutputTokens}
-        : {}),
-      ...(input.preResolvedPlan
-        ? {preResolvedPlan: input.preResolvedPlan}
-        : {}),
-    });
-
-    const deadlineMs = input.timeoutMs ?? plan.deadlineMs ?? 120_000;
+    const {dispatch, plan, deadlineMs} = await this.beginText(input, true);
     const lease = await this.routeSelector.acquireRoute(
       plan.candidates,
       new Set(),
@@ -963,31 +760,22 @@ export class GatewayOrchestratorService {
     plan: GatewayDispatchPlan,
   ) {
     // No route was acquired. Previous fallback attempts, if any, were proven pre-send.
-    const settlement =
-      input.preResolvedPlan || !this.businessBridge
-        ? 'pending'
-        : 'reconciliation_required';
-    await this.repository?.failUnrouted(dispatchId, settlement);
-    if (input.preResolvedPlan || !this.businessBridge) return;
-    const result = await this.businessBridge
-      .settleDispatch({
-        identity: input.identity,
-        dispatchId,
-        freezeId: plan.freezeId,
-        attemptId: '',
-        channelId: '',
-        credentialVersion: '',
-        purchaseRevision: '0',
-        status: 'failed_pre_send',
-        errorCode: 'no_healthy_channel',
-        usage: this.usageNormalizer.missingUsage(),
-        rawUsage: {},
-      })
-      .catch(() => undefined);
-    if (result)
-      await this.repository?.updateSettlementStatus(
-        dispatchId,
-        result.settlementStatus,
+    const bridge = input.preResolvedPlan ? undefined : this.businessBridge;
+    await this.repository?.failUnrouted(
+      dispatchId,
+      bridge ? 'reconciliation_required' : 'pending',
+      Boolean(bridge),
+    );
+    if (bridge)
+      await reportDispatch(
+        bridge,
+        this.repository,
+        unroutedReport(
+          input.identity,
+          dispatchId,
+          plan.freezeId,
+          this.usageNormalizer,
+        ),
       );
   }
 
@@ -998,11 +786,13 @@ export class GatewayOrchestratorService {
     inputHash: string,
     modelKey: string,
     protocol: string,
+    dispatchId?: string,
   ): Promise<{id: string}> {
     if (!this.repository) {
       return {id: randomUUID()};
     }
     const {record, deduplicated} = await this.repository.claimOrGetDispatch({
+      ...(dispatchId ? {dispatchId} : {}),
       identity,
       requestId,
       idempotencyKey,
@@ -1019,17 +809,79 @@ export class GatewayOrchestratorService {
     return {id: record.id};
   }
 
-  private async resolvePlan(input: {
-    identity: GatewayTextInput['identity'];
-    dispatchId: string;
-    requestId: string;
-    idempotencyKey: string;
-    inputHash: string;
-    modelKey: string;
-    capability: 'text' | 'embedding';
-    maxOutputTokens?: number;
-    preResolvedPlan?: GatewayDispatchPlan;
-  }): Promise<GatewayDispatchPlan> {
+  private async beginText(input: GatewayTextInput, stream: boolean) {
+    const payload = JSON.stringify({
+      kind: stream ? 'stream_text' : 'text',
+      modelKey: input.modelKey,
+      systemPrompt: input.systemPrompt ?? '',
+      messages: input.messages,
+      tools: input.tools ?? [],
+      maxOutputTokens: input.maxOutputTokens ?? null,
+      temperature: input.temperature ?? null,
+      sampling: input.sampling,
+      parallelToolCalls: input.parallelToolCalls,
+      reasoningEffort: input.reasoningEffort ?? 'none',
+      ...(input.reasoningBudgetTokens !== undefined
+        ? {reasoningBudgetTokens: input.reasoningBudgetTokens}
+        : {}),
+    });
+
+    const inputHash = createHash('sha256').update(payload).digest('hex');
+    const published = input.preResolvedPlan?.candidates.some(c => c.textDriver);
+    if (published && input.preResolvedPlan?.freezeId !== input.requestId) {
+      throw new AgentError(
+        'idempotency_conflict',
+        'Mismatched text authorization',
+        409,
+      );
+    }
+    const dispatch = await this.claimDispatch(
+      input.identity,
+      input.requestId,
+      input.idempotencyKey,
+      inputHash,
+      input.modelKey,
+      stream ? 'stream_text' : 'text',
+      published ? input.requestId : undefined,
+    );
+    const plan = await this.resolvePlan({
+      identity: input.identity,
+      dispatchId: dispatch.id,
+      requestId: input.requestId,
+      idempotencyKey: input.idempotencyKey,
+      inputHash,
+      modelKey: input.modelKey,
+      capability: 'text',
+      inputBytes: Buffer.byteLength(payload),
+      usesTools: Boolean(input.tools?.length),
+      stream,
+      hasMedia: input.messages.some(
+        message =>
+          Array.isArray(message.content) &&
+          message.content.some(
+            part => part.type === 'image' || part.type === 'file',
+          ),
+      ),
+      ...(input.maxOutputTokens !== undefined
+        ? {maxOutputTokens: input.maxOutputTokens}
+        : {}),
+      ...(input.preResolvedPlan
+        ? {preResolvedPlan: input.preResolvedPlan}
+        : {}),
+    });
+
+    const deadlineMs = Math.min(
+      input.timeoutMs ?? Number.MAX_SAFE_INTEGER,
+      plan.deadlineMs ?? 120_000,
+    );
+    return {dispatch, plan, deadlineMs};
+  }
+
+  private async resolvePlan(
+    input: Parameters<GatewayBusinessBridge['resolveDispatchPlan']>[0] & {
+      preResolvedPlan?: GatewayDispatchPlan;
+    },
+  ): Promise<GatewayDispatchPlan> {
     let plan = input.preResolvedPlan;
     if (!this.repository && plan?.candidates.some(c => c.textDriver)) {
       throw new AgentError(
@@ -1040,18 +892,7 @@ export class GatewayOrchestratorService {
     }
     if (!plan && this.businessBridge) {
       try {
-        plan = await this.businessBridge.resolveDispatchPlan({
-          identity: input.identity,
-          dispatchId: input.dispatchId,
-          requestId: input.requestId,
-          idempotencyKey: input.idempotencyKey,
-          inputHash: input.inputHash,
-          modelKey: input.modelKey,
-          capability: input.capability,
-          ...(input.maxOutputTokens !== undefined
-            ? {maxOutputTokens: input.maxOutputTokens}
-            : {}),
-        });
+        plan = await this.businessBridge.resolveDispatchPlan(input);
       } catch (error) {
         // A transport failure may hide a committed hold. Only a definitive
         // authorization rejection can close the local dispatch here.
@@ -1073,6 +914,16 @@ export class GatewayOrchestratorService {
         503,
       );
     }
+    if (
+      plan.candidates.some(c => c.textDriver) &&
+      (!this.repository || plan.freezeId !== input.dispatchId)
+    ) {
+      throw new AgentError(
+        'idempotency_conflict',
+        'Mismatched dispatch plan',
+        409,
+      );
+    }
     if (this.repository) {
       await this.repository.attachDispatchPlan(input.dispatchId, {
         modelReleaseId: plan.modelReleaseId,
@@ -1091,6 +942,9 @@ export class GatewayOrchestratorService {
       return randomUUID();
     }
     const attempt = await this.repository.createPreparedAttempt({
+      ...(candidate.authorizedAttemptId
+        ? {attemptId: candidate.authorizedAttemptId}
+        : {}),
       dispatchId,
       attemptNo,
       candidate,
@@ -1100,7 +954,13 @@ export class GatewayOrchestratorService {
 
   private async markDispatched(attemptId: string): Promise<void> {
     if (!this.repository) return;
-    await this.repository.markAttemptDispatched(attemptId);
+    if (!(await this.repository.markAttemptDispatched(attemptId))) {
+      throw new AgentError(
+        'idempotency_conflict',
+        'The attempt is no longer prepared',
+        409,
+      );
+    }
   }
 
   private async settleAndFinalize(input: {
@@ -1125,7 +985,14 @@ export class GatewayOrchestratorService {
       input.attemptStatus === 'unknown' ||
       (input.attemptStatus === 'succeeded' && input.usage.source === 'missing');
 
-    let settlementStatus: GatewaySettlementStatus = needsReconciliation
+    const bridge =
+      input.terminalDispatch && !input.skipBridgeSettlement
+        ? this.businessBridge
+        : undefined;
+    const status = input.provenPreSendFailure
+      ? 'failed_pre_send'
+      : input.attemptStatus;
+    const settlementStatus: GatewaySettlementStatus = needsReconciliation
       ? 'reconciliation_required'
       : 'pending';
 
@@ -1144,56 +1011,27 @@ export class GatewayOrchestratorService {
         normalizedUsage: input.usage,
         ...(input.errorCode ? {errorCode: input.errorCode} : {}),
         terminalDispatch: input.terminalDispatch,
+        ...(bridge ? {pendingReport: status} : {}),
       });
     }
 
-    if (
-      this.businessBridge &&
-      input.terminalDispatch &&
-      !input.skipBridgeSettlement
-    ) {
-      try {
-        const settlementInput = {
-          identity: input.identity,
-          dispatchId: input.dispatchId,
-          attemptId: input.attemptId,
-          freezeId: input.freezeId,
-          channelId: input.candidate.channelId,
-          credentialVersion: input.candidate.credentialVersion,
-          purchaseRevision: input.candidate.purchaseRevision,
-          ...(input.providerRequestId
-            ? {providerRequestId: input.providerRequestId}
-            : {}),
-          status: input.provenPreSendFailure
-            ? ('failed_pre_send' as const)
-            : input.attemptStatus,
-          ...(input.finishReason ? {finishReason: input.finishReason} : {}),
-          ...(input.errorCode ? {errorCode: input.errorCode} : {}),
-          usage: input.usage,
-          rawUsage: input.rawUsage,
-        };
-        const settled =
-          await this.businessBridge.settleDispatch(settlementInput);
-        settlementStatus = needsReconciliation
-          ? 'reconciliation_required'
-          : settled.settlementStatus;
-        if (this.repository) {
-          await this.repository.updateSettlementStatus(
-            input.dispatchId,
-            settlementStatus,
-          );
-        }
-      } catch {
-        settlementStatus = 'reconciliation_required';
-        if (this.repository) {
-          await this.repository.updateSettlementStatus(
-            input.dispatchId,
-            settlementStatus,
-          );
-        }
-      }
-    }
-
-    return settlementStatus;
+    if (!bridge) return settlementStatus;
+    return reportDispatch(bridge, this.repository, {
+      identity: input.identity,
+      dispatchId: input.dispatchId,
+      attemptId: input.attemptId,
+      freezeId: input.freezeId,
+      channelId: input.candidate.channelId,
+      credentialVersion: input.candidate.credentialVersion,
+      purchaseRevision: input.candidate.purchaseRevision,
+      ...(input.providerRequestId
+        ? {providerRequestId: input.providerRequestId}
+        : {}),
+      status,
+      ...(input.finishReason ? {finishReason: input.finishReason} : {}),
+      ...(input.errorCode ? {errorCode: input.errorCode} : {}),
+      usage: input.usage,
+      rawUsage: input.rawUsage,
+    });
   }
 }

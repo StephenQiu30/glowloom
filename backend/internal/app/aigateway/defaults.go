@@ -142,12 +142,12 @@ func (d Defaults) FindBudget(ctx context.Context, a identity.Principal, p uuid.U
 			}
 			row.LimitCredits = available
 		}
-		if row.LimitCredits > 92233720368547 || row.Held > 92233720368547 || row.Spent > 92233720368547 {
+		if row.LimitCredits > billingdomain.MaxWholeCredits || row.Held > billingdomain.MaxWholeCredits || row.Spent > billingdomain.MaxWholeCredits {
 			return domain.ErrInvalid
 		}
-		out.LimitMicros = row.LimitCredits * 100000
-		out.ReservedMicros = row.Held * 100000
-		out.SettledMicros = row.Spent * 100000
+		out.LimitMicros = row.LimitCredits * billingdomain.MicrosPerCredit
+		out.ReservedMicros = row.Held * billingdomain.MicrosPerCredit
+		out.SettledMicros = row.Spent * billingdomain.MicrosPerCredit
 		return out.Validate()
 	})
 	return out, err

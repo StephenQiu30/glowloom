@@ -35,6 +35,7 @@ export interface GatewayCandidateChannel {
   purchaseRevision: string;
   priority: number;
   textDriver?: 'openai_chat_text_v1';
+  authorizedAttemptId?: string;
   requireSharedQuota?: boolean;
   quotaGroupId: string;
   maxConcurrency: number;
@@ -223,6 +224,10 @@ export interface GatewayBusinessBridge {
     inputHash: string;
     modelKey: string;
     capability: 'text' | 'embedding';
+    inputBytes?: number;
+    stream?: boolean;
+    usesTools?: boolean;
+    hasMedia?: boolean;
     maxOutputTokens?: number;
   }): Promise<GatewayDispatchPlan>;
   settleDispatch(input: GatewayDispatchSettlementInput): Promise<{

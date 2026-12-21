@@ -11,6 +11,7 @@ import (
 	"gorm.io/gorm"
 
 	promptdomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/domain"
+	billingdomain "github.com/StephenQiu30/glowloom-server/backend/internal/execution/billing/domain"
 	pggateway "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/postgres"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
 	operation "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
@@ -113,6 +114,22 @@ func (c Creation) ResolveSubmission(ctx context.Context, a identity.Principal, i
 	return out, err
 }
 
+// A provider may bill an unsuccessful generation even though the creator's
+// hold was fully returned. Only a receipt or confirmed no-charge closes it.
+func providerSettlement(record domain.Record) string {
+	r := record.Receipt
+	switch {
+	case r == nil && record.State == "released":
+		return "released"
+	case r == nil || r.PurchasePending || r.PurchaseEstimated:
+		return "unknown"
+	case record.State == "released" && r.PurchaseMicros == 0:
+		return "released"
+	default:
+		return "settled"
+	}
+}
+
 // Task projects outputs and billing exclusively from the new request/hold/receipt.
 func (c Creation) Task(ctx context.Context, a identity.Principal, p, id uuid.UUID) (operation.TaskDetail, error) {
 	out := operation.TaskDetail{Inputs: []operation.TaskInput{}, Outputs: []operation.TaskOutput{}, Events: []operation.TaskEvent{}, Params: json.RawMessage(`{}`), OutputCount: 1}
@@ -212,17 +229,21 @@ func (c Creation) Task(ctx context.Context, a identity.Principal, p, id uuid.UUI
 			detail["actual_tokens"] = record.Receipt.Usage.Output
 			out.QuoteDetail = canonical(detail)
 		}
-		reserved, charged, released := record.Held*100000, record.Charged*100000, record.Released*100000
-		out.BillingOutcome = operation.BillingOutcome{ReservedMicros: &reserved, ChargedMicros: &charged, ReleasedMicros: &released, ChargeState: "pending", ProviderSettlementState: "unknown", DeliveryState: "pending", Regenerate: "blocked", Reason: "charge_pending", ReconciliationRequired: true}
+		reserved, charged, released := record.Held*billingdomain.MicrosPerCredit, record.Charged*billingdomain.MicrosPerCredit, record.Released*billingdomain.MicrosPerCredit
+		out.BillingOutcome = operation.BillingOutcome{ReservedMicros: &reserved, ChargedMicros: &charged, ReleasedMicros: &released, ChargeState: "pending", ProviderSettlementState: providerSettlement(record), DeliveryState: "pending", Regenerate: "blocked", Reason: "charge_pending", ReconciliationRequired: true}
 		out.Status = "submitted"
 		out.Queued = record.Queued
 		variable := call.MediaEstimate != nil && call.MediaEstimate.Variable
 		switch record.State {
 		case "unknown":
 			out.Status = "unknown"
-			if call.Model.VideoMetering != nil && record.Receipt != nil && record.Receipt.PurchasePending {
-				out.BillingOutcome.ChargeState = "unknown"
+			out.BillingOutcome.ChargeState = "unknown"
+			out.BillingOutcome.Reason = "charge_unknown"
+			if record.Receipt != nil && record.Receipt.PurchasePending && (call.Model.RequiresDelivery() || call.Model.VideoMetering != nil) {
 				out.BillingOutcome.Reason = "video_usage_pending"
+				if call.Model.Capability == "image.generate" {
+					out.BillingOutcome.Reason = "image_usage_pending"
+				}
 				out.BillingOutcome.EvidencePresent = true
 				if variable {
 					return nil
@@ -239,17 +260,17 @@ func (c Creation) Task(ctx context.Context, a identity.Principal, p, id uuid.UUI
 					if err != nil {
 						return err
 					}
-					charge, err := domain.Credits(micros)
+					capture, err := domain.Capture(record.Held, record.Authorized, micros)
 					if err != nil {
 						return err
 					}
-					if charge > record.Held {
-						available, err := pggateway.ReadAccountAvailability(ctx, tx, a.ScopeID)
+					if capture.Extra > 0 {
+						_, block, err := pggateway.CreditAvailability(ctx, tx, a.ScopeID, call.Actor, call.Project, call.Run, capture.Extra)
 						if err != nil {
 							return err
 						}
-						if charge-record.Held > available {
-							out.BillingOutcome.Reason = "credits_insufficient"
+						if block != "" {
+							out.BillingOutcome.Reason = block
 						}
 					}
 				}
@@ -265,23 +286,22 @@ func (c Creation) Task(ctx context.Context, a identity.Principal, p, id uuid.UUI
 		case "released":
 			out.Status = "cancelled"
 			out.BillingOutcome.ChargeState = "released"
-			out.BillingOutcome.ProviderSettlementState = "released"
+			out.BillingOutcome.Reason = "reservation_released"
 			out.BillingOutcome.ReconciliationRequired = false
 			out.BillingOutcome.Regenerate = "confirm"
 			if call.Model.UsesVideoDeliveryMeter() && record.Receipt != nil && record.Receipt.DeliveryFailed {
 				out.Status = "failed"
 				out.BillingOutcome.DeliveryState = "unrecoverable"
-				out.BillingOutcome.ProviderSettlementState = "unknown"
 				out.BillingOutcome.EvidencePresent = true
 			}
 		case "settled":
+			if record.Receipt == nil {
+				return domain.ErrUnknown
+			}
 			out.Status = "completed"
 			out.SettledMicros = &charged
 			out.BillingOutcome.ChargeState = "settled"
-			out.BillingOutcome.ProviderSettlementState = "settled"
-			if call.Model.VideoMetering != nil || record.Receipt != nil && record.Receipt.PurchaseEstimated {
-				out.BillingOutcome.ProviderSettlementState = "unknown"
-			}
+			out.BillingOutcome.Reason = "charge_settled"
 			out.BillingOutcome.DeliveryState = "ready"
 			out.BillingOutcome.ReconciliationRequired = false
 			out.BillingOutcome.Regenerate = "confirm"

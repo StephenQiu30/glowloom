@@ -50,6 +50,9 @@ it.each(['missing', 'exchanged', 'admitted', 'refused'])(
         });
       if (pathname.endsWith('/tools/operation_confirm/execute')) {
         expect(init?.method).toBe('POST');
+        expect(JSON.parse(String(init?.body))).toMatchObject({
+          max_micros: outcome === 'admitted' ? 110 : 100,
+        });
         submitted++;
         return Response.json({code: 'agent_revision_conflict'}, {status: 409});
       }
@@ -77,7 +80,12 @@ it.each(['missing', 'exchanged', 'admitted', 'refused'])(
             canvas_revision: 2,
             authorization_revision: 2,
             quote_micros: 100,
-            candidate: target,
+            ...(outcome === 'admitted'
+              ? {
+                  budget_micros: 110,
+                  candidate: {...target, authorized_micros: 110},
+                }
+              : {candidate: target}),
           },
         });
       expect(submission_id).toBe(segment);

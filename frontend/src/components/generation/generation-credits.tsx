@@ -150,7 +150,7 @@ export function GenerationCredits({
   const details = (
     <>
       <span>{description}</span>
-      {maximum && <span>最多冻结 {maximum} 积分</span>}
+      {maximum && <span>最多扣 {maximum} 积分</span>}
       {display !== "summary" &&
         estimate?.quantity &&
         basis &&
@@ -177,7 +177,7 @@ export function GenerationCredits({
       <PopoverTrigger asChild>
         <ComposerToolbarButton
           aria-label={
-            maximum ? `${description}，最多冻结 ${maximum} 积分` : description
+            maximum ? `${description}，最多扣 ${maximum} 积分` : description
           }
           className="shrink-0 gap-1 px-1.5 text-muted-foreground tabular-nums max-md:h-11"
         >

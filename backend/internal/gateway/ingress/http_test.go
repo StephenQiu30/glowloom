@@ -33,7 +33,6 @@ func TestAdminPresetsAndFetchModelsHTTP(t *testing.T) {
 	svc := &ingress.Service{
 		Discoverer: catalog.NewDiscoverer(fc),
 		Embeddings: adapter.NewEmbeddingAdapter(fc),
-		Media:      adapter.NewMediaAdapter(fc),
 		AllowLocal: true,
 	}
 	handler := &ingress.HTTPHandler{

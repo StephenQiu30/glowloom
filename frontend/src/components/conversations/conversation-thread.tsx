@@ -49,9 +49,11 @@ import {
 import { MarkdownContent } from "@/components/canvas-editor/runtime/components/editor/markdown-content.tsx";
 import { ProjectMediaPreview } from "@/components/media/project-media";
 import { TaskDetail } from "@/components/generation/task-detail";
+import { formatCreditMicros } from "@/components/billing/credit-amount";
 import { QuoteCostDetail } from "@/components/generation/quote-cost-detail";
 import { creationModeLabel } from "@/components/generation/creation-contract";
 import {
+  creditAuthorization,
   money,
   requiresReferenceQuote,
 } from "@/components/generation/contracts";
@@ -1035,6 +1037,13 @@ type ApprovalItem = NonNullable<
   ReturnType<typeof readOperationBatch>
 >["items"][number];
 
+function batchCreditSummary(reserved: number, authorized: number) {
+  const hold = `预占 ${formatCreditMicros(reserved)}`;
+  return authorized > reserved
+    ? `${hold}，最多扣 ${formatCreditMicros(authorized)}`
+    : hold;
+}
+
 function BatchReferenceQuote({
   projectID,
   item,
@@ -1056,6 +1065,7 @@ function BatchReferenceQuote({
       presentation="quote"
       expectedMode={mode}
       expectedQuoteMicros={quote}
+      expectedAuthorizedMicros={item.authorized}
       onAvailabilityChange={update}
     />
   );
@@ -1125,7 +1135,14 @@ function CreationApproval({
 
   const needsQuote =
     !isBatch && !delivery && Object.hasOwn(proposal.candidate, "operation_id");
-  const single = needsQuote && isProjectID(proposedOperation);
+  const authorized = proposal.budget_micros ?? proposal.quote_micros;
+  const single =
+    needsQuote &&
+    isProjectID(proposedOperation) &&
+    (proposal.candidate.authorized_micros ?? proposal.quote_micros) ===
+      authorized &&
+    creditAuthorization(proposedCost, proposal.quote_micros, authorized) !==
+      null;
   return (
     <Card size="sm" role="group" aria-label="创作确认">
       <CardHeader>
@@ -1151,6 +1168,7 @@ function CreationApproval({
             projectID={projectID}
             presentation="quote"
             expectedQuoteMicros={proposal.quote_micros}
+            expectedAuthorizedMicros={authorized}
             onAvailabilityChange={setQuoteReady}
           />
         )}
@@ -1165,13 +1183,15 @@ function CreationApproval({
                       {item.shotTitle ?? item.characterTitle}
                     </p>
                   )}
-                  <div className="flex items-baseline justify-between gap-3">
+                  <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
                     <span className="min-w-0 font-medium wrap-anywhere">
                       {typeof label === "string" ? label : item.mode} ·{" "}
                       {item.model}
                     </span>
-                    <span className="shrink-0 tabular-nums">
-                      {money(item.quote)}
+                    <span className="text-right tabular-nums">
+                      {batch.credits
+                        ? batchCreditSummary(item.quote, item.authorized)
+                        : money(item.quote)}
                     </span>
                   </div>
                   {requiresReferenceQuote(item.mode) ? (
@@ -1231,7 +1251,9 @@ function CreationApproval({
         ) : null}
         {batch ? (
           <p className="text-sm font-medium tabular-nums">
-            预计预留合计 {money(batch.total)}
+            {batch.credits
+              ? `合计${batchCreditSummary(batch.total, batch.authorized)}`
+              : `预计预留合计 ${money(batch.total)}`}
           </p>
         ) : (
           !isBatch &&
@@ -1262,7 +1284,7 @@ function CreationApproval({
           size="sm"
           disabled={
             disabled ||
-            (needsQuote && !quoteReady) ||
+            (needsQuote && (!single || !quoteReady)) ||
             unreadableDelivery ||
             (isBatch && (!batch || !availability.ready))
           }

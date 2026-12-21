@@ -4,6 +4,7 @@ import "math/big"
 
 // ArkVideoEstimateProfile is a catalogue snapshot of the public calculator rules.
 type ArkVideoEstimateProfile struct {
+	ReferenceTable            *ReferenceTokenTable            `json:"reference_table,omitempty"`
 	FramesPerSecond           int64                           `json:"frames_per_second"`
 	PixelsPerToken            int64                           `json:"pixels_per_token"`
 	ReferenceFloorNumerator   int64                           `json:"reference_floor_numerator"`
@@ -47,29 +48,22 @@ func (p ArkVideoEstimateProfile) Estimate(in ArkVideoEstimateInput) (ArkVideoEst
 		return ArkVideoEstimate{}, ErrInvalid
 	}
 
-	seconds := in.OutputSeconds
+	terms := VideoTokenTerms{Geometry: size, Seconds: in.OutputSeconds, FramesPerSecond: p.FramesPerSecond, PixelsPerToken: p.PixelsPerToken, MaximumTokens: 1 << 62}
 	unitPrice := rate.CNYPerMillionWithoutVideo
 	if in.ReferenceSeconds != 0 {
-		if p.MinReferenceSeconds <= 0 || in.ReferenceSeconds < p.MinReferenceSeconds ||
-			in.ReferenceSeconds > p.MaxReferenceSeconds || p.ReferenceFloorNumerator <= 0 || p.ReferenceFloorDenominator <= 0 {
+		if p.MinReferenceSeconds <= 0 || in.ReferenceSeconds < p.MinReferenceSeconds || in.ReferenceSeconds > p.MaxReferenceSeconds || in.ReferenceSeconds > 60 {
 			return ArkVideoEstimate{}, ErrInvalid
 		}
-		floorNumerator := new(big.Int).Mul(big.NewInt(in.OutputSeconds), big.NewInt(p.ReferenceFloorNumerator))
-		floor, err := ceil(new(big.Rat).SetFrac(floorNumerator, big.NewInt(p.ReferenceFloorDenominator)))
-		if err != nil {
+		if err := terms.includeReference(in.Resolution, in.Ratio, in.ReferenceSeconds*1000, p.ReferenceTable, p.ReferenceFloorNumerator, p.ReferenceFloorDenominator); err != nil {
 			return ArkVideoEstimate{}, err
 		}
-		effectiveReference := max(floor, in.ReferenceSeconds)
-		if effectiveReference > p.MaxReferenceSeconds {
-			return ArkVideoEstimate{}, ErrInvalid
-		}
-		seconds += effectiveReference
 		unitPrice = rate.CNYPerMillionWithVideo
 	}
-	if unitPrice <= 0 || seconds <= 0 {
+	quantity, err := terms.Estimate()
+	if unitPrice <= 0 || err != nil {
 		return ArkVideoEstimate{}, ErrInvalid
 	}
-	tokens := videoFrameTokens(seconds, size, p.FramesPerSecond, p.PixelsPerToken)
+	tokens := big.NewRat(quantity, 1)
 	amount := tokens.Mul(tokens, big.NewRat(unitPrice, 1_000_000))
 	amount.Mul(amount, big.NewRat(in.Count, 1))
 	return ArkVideoEstimate{AmountCNY: amount.FloatString(2)}, nil

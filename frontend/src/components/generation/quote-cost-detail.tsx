@@ -6,6 +6,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { formatBillingMicros } from "@/components/billing/billing-outcome";
 import { ChevronDown } from "lucide-react";
+import { creditAuthorization } from "./contracts";
 
 const unitLabels: Record<string, string> = {
   per_request: "每次请求",
@@ -32,6 +33,7 @@ export function QuoteCostDetail({
     currency?: string;
   };
 }) {
+  const authorization = creditAuthorization(detail, amount);
   const known =
     typeof amount === "number" && Number.isSafeInteger(amount) && amount >= 0;
   const exact = detail?.exact_credits;
@@ -44,7 +46,10 @@ export function QuoteCostDetail({
     typeof max === "string" && /^(0|[1-9]\d*)(\.\d{1,5})?$/.test(max)
       ? max
       : null;
-  if (!known && exactCredits === null)
+  if (
+    authorization === null ||
+    (!authorization && !known && exactCredits === null)
+  )
     return (
       <p role="status" className="text-sm text-muted-foreground">
         费用待确认
@@ -56,8 +61,11 @@ export function QuoteCostDetail({
     Number.isSafeInteger(credits) &&
     credits >= 0;
   const billsActualUsage = detail?.amount_kind === "actual_usage";
-  const summary =
-    billsActualUsage && !knownCredits && exactCredits !== null
+  const summary = authorization
+    ? authorization.supplement
+      ? `本次预占 ${authorization.reserved} 积分，最多扣 ${authorization.authorized} 积分`
+      : `本次预占 ${authorization.reserved} 积分，实扣不超预占额`
+    : billsActualUsage && !knownCredits && exactCredits !== null
       ? `本次预占 ${exactCredits} 积分`
       : cap !== null &&
           cap === exactCredits &&
@@ -97,7 +105,7 @@ export function QuoteCostDetail({
       aria-label="本次费用"
     >
       <p>{summary}</p>
-      {billsActualUsage && (
+      {billsActualUsage && (!authorization || authorization.supplement) && (
         <p className="text-muted-foreground">按实际用量扣费</p>
       )}
       {cap !== null &&
@@ -134,11 +142,13 @@ export function QuoteCostDetail({
                 <p>预计预留 {formatBillingMicros(amount)}</p>
               )}
             <p className="text-muted-foreground">
-              {billsActualUsage
-                ? "先预占预计积分，结算时按实际用量扣费。余额不足时，结果待扣费。"
-                : cap !== null
-                  ? `本次最多扣 ${cap} 积分，按实际用量结算。费用待核查时保留冻结。`
-                  : "预留金额不代表最终实扣或费用上限。"}
+              {authorization && !authorization.supplement
+                ? "按实际用量扣费，未用的积分自动释放。"
+                : billsActualUsage
+                  ? "先预占预计积分，结算时按实际用量扣费。余额不足时，结果待扣费。"
+                  : cap !== null
+                    ? `本次最多扣 ${cap} 积分，按实际用量结算。费用待核查时保留冻结。`
+                    : "预留金额不代表最终实扣或费用上限。"}
               {exactCredits === null && knownCredits
                 ? "积分按本次报价规则向上取整。"
                 : ""}
@@ -154,10 +164,12 @@ export function QuoteCostDetail({
                       ? `每${detail.unit_quantity}秒`
                       : (unitLabels[detail.unit] ?? detail.unit)
                     : undefined,
+                "单价（元）": detail?.sale_unit_cny,
                 "单价（原币）": detail?.unit_price,
                 "单价（原币微单位）": detail?.unit_price_micros,
                 [detail?.amount_kind === "maximum" ? "报价用量上限" : "数量"]:
                   detail?.quantity,
+                最多输出张数: detail?.max_outputs,
                 输出数: detail?.outputs,
                 币种: detail?.currency,
                 冻结汇率: detail?.fx_rate_to_cny,
@@ -166,6 +178,7 @@ export function QuoteCostDetail({
                 ...namedFactors,
                 参考图数: detail?.reference_image_count,
                 免费参考图数: detail?.free_reference_images,
+                "参考图单价（元/张）": detail?.reference_unit_cny,
                 "参考图单价（原币微单位）": detail?.reference_image_micros,
                 参考图计费范围: detail?.reference_scope,
                 输入Token预估: detail?.estimated_input_tokens,

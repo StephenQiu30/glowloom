@@ -39,7 +39,7 @@ func TestTextReleaseSeed(t *testing.T) {
 func TestTextReleaseContract(t *testing.T) {
 	m := domain.Model{ID: uuid.New(), Name: "studio", Protocol: "chat", Capability: "text.generate", Stream: true,
 		MaxInput: 2048, MaxOutput: 2048, PurchaseCap: 1000000,
-		Release: &domain.TextRelease{Limits: domain.ChatDriverLimits(), Driver: domain.OpenAIChatTextV1, ID: uuid.New(), ModeSpecID: uuid.New(), SaleVersionID: uuid.New(), PurchaseVersionID: uuid.New(), ContextTokens: 2048, ResponseModel: "test-snapshot"},
+		Release: &domain.ModelRelease{Limits: domain.ChatDriverLimits(), Driver: domain.OpenAIChatTextV1, ID: uuid.New(), ModeSpecID: uuid.New(), SaleVersionID: uuid.New(), PurchaseVersionID: uuid.New(), ContextTokens: 2048, ResponseModel: "test-snapshot"},
 		Price:   domain.Price{Currency: "USD", FX: "1", Multiplier: "1", Discount: "1", TextTariff: &domain.TextTariff{Tiers: []domain.TextTier{{TextRates: domain.TextRates{Input: "2.50", CacheRead: "1.25", CacheWrite: "0", Output: "10.00"}}}}}}
 	usage := domain.Usage{Input: 1000, CacheRead: 200, Output: 500}
 	cost, err := m.Price.Cost(usage)

@@ -121,6 +121,28 @@ it('preserves quoted batch rows and rejects inconsistent membership or money', (
     candidate,
   };
   expect(approvalProposalSchema.parse(quote)).toEqual(quote);
+  const metered = {
+    ...quote,
+    budget_micros: 450,
+    candidate: {
+      ...candidate,
+      quote_unit: 'credits',
+      authorized_micros: 450,
+      items: [
+        candidate.items[0],
+        {...candidate.items[1], authorized_micros: 350},
+      ],
+    },
+  };
+  expect(approvalProposalSchema.parse(metered)).toEqual(metered);
+  for (const inconsistent of [
+    {...metered, budget_micros: 400},
+    {...metered, candidate: {...metered.candidate, quote_unit: undefined}},
+    {...metered, candidate: {...metered.candidate, authorized_micros: 500}},
+    {...metered, candidate: {...metered.candidate, items: candidate.items}},
+  ]) {
+    expect(approvalProposalSchema.safeParse(inconsistent).success).toBe(false);
+  }
   expect(
     approvalProposalSchema.safeParse({...quote, budget_micros: undefined})
       .success,

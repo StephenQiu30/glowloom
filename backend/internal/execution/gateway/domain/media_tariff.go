@@ -3,6 +3,10 @@ package domain
 import (
 	"math/big"
 	"slices"
+	"strconv"
+	"strings"
+
+	catalog "github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/domain"
 )
 
 const (
@@ -165,25 +169,14 @@ func (m MediaTariff) cost(u Usage) (*big.Rat, error) {
 		return input.Add(input, output.Mul(output, big.NewRat(u.Output, 1))), nil
 	}
 	if m.Meter == ArkImagePixels {
-		if u.ReferenceImages < 0 || u.ReferenceImages > m.MaxQuantity || u.ImagePixels[0] == 0 {
-			return nil, ErrUnknown
+		units, err := m.imageUnits(u)
+		if err != nil {
+			return nil, err
 		}
-		total := m.Image.cost("0", u.ReferenceImages)
-		tiers, limit := m.Image.tiers(u.ImageLayers)
-		for index, pixels := range u.ImagePixels {
-			if pixels == 0 {
-				continue
-			}
-			if index >= limit || pixels < 0 || pixels > 1<<30 {
-				return nil, ErrUnknown
-			}
-			tier := slices.IndexFunc(tiers, func(tier ImagePixelTier) bool {
-				return tier.MaxPixels == 0 || pixels <= tier.MaxPixels
-			})
-			if tier < 0 {
-				return nil, ErrUnknown
-			}
-			total.Add(total, m.Image.cost(tiers[tier].UnitPrice, 0))
+		total := new(big.Rat)
+		for _, item := range units {
+			rate, _ := new(big.Rat).SetString(item.rate)
+			total.Add(total, rate.Mul(rate, big.NewRat(item.quantity*1000000, 1)))
 		}
 		return total, nil
 	}
@@ -361,4 +354,148 @@ func CNYInvoiceMicros(raw string) (int64, error) {
 	}
 	amount, _ := new(big.Rat).SetString(raw)
 	return ceil(amount.Mul(amount, big.NewRat(1000000, 1)))
+}
+
+type imageUnit struct {
+	rate     string
+	quantity int64
+}
+
+// EstimatedImagePixels returns the requested geometry. Final usage is always
+// derived from the supplier's outputs independent of this estimate.
+func (in MediaInput) EstimatedImagePixels() (int64, bool) {
+	key := "size"
+	if in.Mode == "image_layers" {
+		key = "layer_size"
+	}
+	size, _ := in.Params[key].(string)
+	return catalog.ImagePixels(size)
+}
+
+func imageTier(tiers []ImagePixelTier, pixels int64) (ImagePixelTier, error) {
+	index := slices.IndexFunc(tiers, func(t ImagePixelTier) bool { return t.MaxPixels == 0 || pixels <= t.MaxPixels })
+	if index < 0 || pixels <= 0 {
+		return ImagePixelTier{}, ErrUnknown
+	}
+	return tiers[index], nil
+}
+
+// ImageUnitCNY uses the same pixel band and commercial terms as settlement.
+func (p Price) ImageUnitCNY(pixels int64, layers bool) (string, error) {
+	if p.MediaTariff == nil || p.MediaTariff.Image == nil {
+		return "", ErrInvalid
+	}
+	tiers, _ := p.MediaTariff.Image.tiers(layers)
+	tier, err := imageTier(tiers, pixels)
+	if err != nil {
+		return "", err
+	}
+	return p.UnitCNY(tier.UnitPrice)
+}
+
+// PublishesMediaMetric limits the displayed price list to the approved modes.
+// The tariff itself must still be complete, including inactive bands.
+func (m Model) PublishesMediaMetric(metric string) bool {
+	has := func(mode string) bool { return slices.Contains(m.Modes, mode) }
+	if m.VideoMetering != nil {
+		switch {
+		case strings.HasPrefix(metric, "video.output."):
+			return has("text2video") || has("image2video") || has("omni_reference")
+		case strings.HasPrefix(metric, "video.reference."):
+			return has("omni_reference") || has("video_edit") || has("video_extend")
+		}
+	}
+	if m.Price.MediaTariff == nil || m.Price.MediaTariff.Image == nil {
+		return false
+	}
+	splitLayers := len(m.Price.MediaTariff.Image.LayerTiers) > 0
+	switch {
+	case metric == "image.reference":
+		return has("image2image") || has("image_layers")
+	case strings.HasPrefix(metric, "image.layer."):
+		return has("image_layers") && splitLayers
+	case strings.HasPrefix(metric, "image.output."):
+		return has("text2image") || has("image2image") || has("image_layers") && !splitLayers
+	}
+	return false
+}
+
+// Both charge calculation and disjoint meter facts use the very same tier
+// selection. Only successful outputs occur in the compact pixel array.
+func (m MediaTariff) imageUnits(u Usage) (map[string]imageUnit, error) {
+	if m.Image == nil || u.ReferenceImages < 0 || u.ReferenceImages > m.MaxQuantity || u.ImagePixels[0] == 0 {
+		return nil, ErrUnknown
+	}
+	units := map[string]imageUnit{"image.reference": {rate: m.Image.ReferenceUnitPrice, quantity: max(0, u.ReferenceImages-m.Image.FreeReferenceImages)}}
+	tiers, limit := m.Image.tiers(u.ImageLayers)
+	name := "image.output."
+	if u.ImageLayers && len(m.Image.LayerTiers) > 0 {
+		name = "image.layer."
+	}
+	for i, pixels := range u.ImagePixels {
+		if pixels == 0 {
+			continue
+		}
+		if i >= limit || pixels < 0 || pixels > 1<<30 || i > 0 && u.ImagePixels[i-1] == 0 {
+			return nil, ErrUnknown
+		}
+		tier, err := imageTier(tiers, pixels)
+		if err != nil {
+			return nil, err
+		}
+		metric := name + strconv.FormatInt(tier.MaxPixels, 10)
+		units[metric] = imageUnit{rate: tier.UnitPrice, quantity: units[metric].quantity + 1}
+	}
+	return units, nil
+}
+
+// MediaUnits binds the charge buckets to the request's original references and
+// resolution. Counters from a different modality cannot supplement this bill.
+func (m Model) MediaUnits(in MediaInput, u Usage) (map[string]int64, error) {
+	if m.Release == nil || m.Protocol != "media" || in.Model != m.Name || !slices.Contains(m.Modes, in.Mode) || u.Validate() != nil {
+		return nil, ErrUnknown
+	}
+	if m.VideoMetering != nil {
+		if !u.IsVideoUsage() || in.VideoUsage(u.Output) != u {
+			return nil, ErrUnknown
+		}
+		if _, err := m.Price.VideoUnitPrice(u); err != nil {
+			return nil, err
+		}
+		metric := "video.output."
+		if u.VideoReference {
+			metric = "video.reference."
+		}
+		return map[string]int64{metric + u.VideoResolution: u.Output}, nil
+	}
+	tariff := m.Price.MediaTariff
+	if tariff == nil || tariff.Image == nil {
+		return nil, ErrUnknown
+	}
+	expected := Usage{ImageLayers: in.Mode == "image_layers", ReferenceImages: int64(len(in.References)), ImagePixels: u.ImagePixels}
+	if u != expected {
+		return nil, ErrUnknown
+	}
+	units, err := tariff.imageUnits(u)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]int64, len(units))
+	var count int64
+	for metric, item := range units {
+		out[metric] = item.quantity
+		if metric != "image.reference" {
+			count += item.quantity
+		}
+	}
+	if count < 1 || count > int64(in.ImageLayerCount(*tariff.Image)) {
+		return nil, ErrUnknown
+	}
+	return out, nil
+}
+
+// RequiresDelivery keeps the original charge policy on legacy image contracts.
+// Reviewed images and metered videos must be verifiably archived before debit.
+func (m Model) RequiresDelivery() bool {
+	return m.UsesVideoDeliveryMeter() || m.Release != nil && m.Release.Driver == ArkImagePixels
 }

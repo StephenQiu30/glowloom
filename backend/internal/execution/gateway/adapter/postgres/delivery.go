@@ -26,15 +26,14 @@ type DeliverySource struct {
 func ReadDeliverySource(ctx context.Context, db *gorm.DB, id uuid.UUID) (DeliverySource, error) {
 	var out DeliverySource
 	var row struct {
-		Contract, Receipt, Route, Ciphertext []byte
-		State, Digest, KeyID                 string
-		CreatedAt                            time.Time
+		Contract, Receipt, Route []byte
+		State, Digest            string
+		CreatedAt                time.Time
 	}
 	err := db.WithContext(ctx).Table("ai.request AS r").
-		Select("q.contract, r.state, r.created_at, a.receipt, a.digest, a.contract AS route, k.key_id, k.ciphertext").
+		Select("q.contract, r.state, r.created_at, a.receipt, a.digest, a.contract AS route").
 		Joins("JOIN ai.quote q ON q.id = r.id").
 		Joins("JOIN ai.attempt a ON a.request_id = r.id AND a.receipt IS NOT NULL").
-		Joins("JOIN ai.credential k ON k.id = a.credential_id").
 		Where("r.id = ?", id).Order("a.number DESC").Take(&row).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return out, domain.ErrUnavailable
@@ -46,7 +45,7 @@ func ReadDeliverySource(ctx context.Context, db *gorm.DB, id uuid.UUID) (Deliver
 		json.Unmarshal(row.Receipt, &out.Receipt) != nil || out.Receipt.Pending || json.Unmarshal(row.Route, &out.Route) != nil {
 		return out, domain.ErrInvalid
 	}
-	if row.State != "settled" && (!out.Call.Model.UsesVideoDeliveryMeter() || row.State != "received" && row.State != "unknown") {
+	if row.State != "settled" && (!out.Call.Model.RequiresDelivery() || row.State != "received" && row.State != "unknown") {
 		return out, domain.ErrUnavailable
 	}
 	// The canonical receipt is hashed separately from the original transport digest.
@@ -55,9 +54,20 @@ func ReadDeliverySource(ctx context.Context, db *gorm.DB, id uuid.UUID) (Deliver
 		return out, domain.ErrConflict
 	}
 	out.ReceiptSHA = domain.Digest(raw)
+	if out.Receipt.PurchasePending && out.Call.Model.Release != nil && out.Call.Model.Capability == "image.generate" {
+		record, err := scanRecord(db.WithContext(ctx), id)
+		if err != nil {
+			return out, err
+		}
+		if record.Receipt == nil || record.Receipt.PurchasePending {
+			return out, domain.ErrUnknown
+		}
+		out.Receipt = *record.Receipt
+	}
 	out.Created = row.CreatedAt
-	out.Route.KeyID = row.KeyID
-	out.Route.Ciphertext = row.Ciphertext
+	if err := originalCredential(db.WithContext(ctx), &out.Route, out.Call.Model.Release != nil, false); err != nil {
+		return out, err
+	}
 	return out, nil
 }
 
@@ -67,7 +77,7 @@ func RecoverableDeliverySource(ctx context.Context, tx *gorm.DB, id uuid.UUID) *
 	attempt := tx.WithContext(ctx).Table("ai.attempt AS a").Select("1").
 		Where("a.request_id = r.id AND a.receipt IS NOT NULL")
 	return tx.WithContext(ctx).Table("ai.request AS r").Select("1").Where("r.id = ?", id).
-		Where("(r.state = ? OR (r.contract->'video_metering' IS NOT NULL AND r.state IN ?))",
+		Where("(r.state = ? OR ((r.contract->'video_metering' IS NOT NULL OR r.release_id IS NOT NULL) AND r.state IN ?))",
 			"settled", []string{"received", "unknown"}).
 		Where("r.contract->>'protocol' = ?", "media").
 		Where("EXISTS (?)", attempt)

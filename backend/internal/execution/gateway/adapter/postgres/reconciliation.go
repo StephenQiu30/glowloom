@@ -4,11 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
+	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/taskruntime"
 )
 
 // Reconciliation is an administrator's explicit original-supplier evidence, never a new send.
@@ -87,14 +89,27 @@ func (s *Store) Reconcile(ctx context.Context, in Reconciliation) (domain.Record
 			}
 		}
 		var attempt struct {
-			Contract []byte
-			State    string
+			Contract, Receipt []byte
+			State, TaskID     string
 		}
-		q = tx.Raw("SELECT contract,state FROM ai.attempt WHERE id=? AND request_id=? AND state='unknown' FOR UPDATE", in.Attempt, in.Request).Scan(&attempt)
+		q = tx.Raw(`SELECT a.contract,a.state,a.receipt,p.task_id FROM ai.attempt a
+ LEFT JOIN ai.pending p ON p.attempt_id=a.id AND p.request_id=a.request_id
+ WHERE a.id=? AND a.request_id=? AND a.state IN ('unknown','received') FOR UPDATE OF a`, in.Attempt, in.Request).Scan(&attempt)
 		if q.Error != nil {
 			return q.Error
 		}
-		if q.RowsAffected != 1 {
+		if q.RowsAffected != 1 || attempt.TaskID != "" && attempt.TaskID != in.Reference {
+			return domain.ErrConflict
+		}
+		// A receipt with missing counters is evidence of a response, not proof
+		// of a free call. A zero statement must name that very receipt.
+		if attempt.State == "received" {
+			var receipt domain.Receipt
+			if !in.NotCharged || json.Unmarshal(attempt.Receipt, &receipt) != nil || !receipt.PurchasePending ||
+				receipt.UpstreamID != in.Reference || state != "unknown" && (state != "released" || !receipt.DeliveryFailed) {
+				return domain.ErrConflict
+			}
+		} else if state != "unknown" {
 			return domain.ErrConflict
 		}
 		if err := tx.Exec("INSERT INTO ai.reconciliation(request_id,attempt_id,actor_id,digest,evidence) VALUES(?,?,?,?,?::jsonb)", in.Request, in.Attempt, s.actor.ID, digest, string(mustJSON(in))).Error; err != nil {
@@ -123,58 +138,25 @@ func (s *Store) Reconcile(ctx context.Context, in Reconciliation) (domain.Record
 		if err != nil {
 			return err
 		}
-		call := domain.Call{ID: in.Request, Scope: row.ScopeID, Actor: s.actor.ID, Hash: row.InputHash}
+		call := domain.Call{ID: in.Request, Scope: row.ScopeID, Actor: row.ActorID, Hash: row.InputHash}
 		if row.ProjectID != nil {
 			call.Project = *row.ProjectID
 		}
 		if row.RunID != nil {
 			call.Run = *row.RunID
 		}
-		if err := tx.Exec("UPDATE ai.attempt SET state='reconciled' WHERE request_id=? AND state='unknown'", in.Request).Error; err != nil {
+		if err := tx.Exec("UPDATE ai.attempt SET state='reconciled' WHERE id=? AND request_id=?", in.Attempt, in.Request).Error; err != nil {
 			return err
 		}
-		return releaseHeld(tx, call, &out)
+		if state != "released" {
+			if err := releaseHeld(tx, call, &out); err != nil {
+				return err
+			}
+		}
+		if model.Release != nil && out.Receipt != nil && out.Receipt.AgentDispatchID != "" {
+			return taskruntime.Enqueue(ctx, tx, SettlementKind, in.Request.String(), time.Now())
+		}
+		return nil
 	})
 	return out, err
-}
-
-// releaseHeld closes the original hold after affirmative terminal evidence.
-func releaseHeld(tx *gorm.DB, call domain.Call, out *domain.Record) error {
-	platform, err := validationExists(tx, call.ID)
-	if err != nil {
-		return err
-	}
-	if platform {
-		if err := closeValidation(tx, call.ID, 0); err != nil {
-			return err
-		}
-	} else if err := releaseWallet(tx, call, out); err != nil {
-		return err
-	}
-	if err := tx.Exec("UPDATE ai.request SET state='released',updated_at=clock_timestamp() WHERE id=?", call.ID).Error; err != nil {
-		return err
-	}
-	out.State = "released"
-	out.Released = out.Held
-	return nil
-}
-
-func releaseWallet(tx *gorm.DB, call domain.Call, out *domain.Record) error {
-	if err := budgetChange(tx, call, -out.Held, 0); err != nil {
-		return err
-	}
-	if err := money(tx, call, "release", out.Held, -out.Held, 0); err != nil {
-		return err
-	}
-	r := tx.Exec("UPDATE ai.account SET available=available+?,held=held-?,version=version+1 WHERE scope_id=? AND held>=?", out.Held, out.Held, call.Scope, out.Held)
-	if r.Error != nil {
-		return r.Error
-	}
-	if r.RowsAffected != 1 {
-		return domain.ErrConflict
-	}
-	if err := tx.Exec("UPDATE ai.hold SET released=amount,closed=true WHERE request_id=? AND NOT closed", call.ID).Error; err != nil {
-		return err
-	}
-	return nil
 }

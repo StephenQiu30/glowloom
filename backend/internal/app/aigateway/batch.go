@@ -4,12 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"sort"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
+	billingdomain "github.com/StephenQiu30/glowloom-server/backend/internal/execution/billing/domain"
 	pggateway "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/postgres"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
 	operationhttp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/adapter/http"
@@ -87,6 +89,9 @@ func (c Creation) BatchQuote(ctx context.Context, a identity.Principal, p uuid.U
 			}
 			ids = append(ids, quote.OperationID)
 			amount := quote.QuoteMicros
+			if amount < 0 || out.TotalMicros > math.MaxInt64-amount {
+				return domain.ErrInvalid
+			}
 			oid := quote.OperationID
 			out.Items = append(out.Items, operation.BatchFreeQuoteItemResult{OperationID: &oid, ModelKey: item.ModelKey, Mode: item.Mode, QuoteMicros: &amount, QuoteDetail: quote.QuoteDetail, FinalPrompt: quote.FinalPrompt})
 			out.TotalMicros += amount
@@ -262,16 +267,22 @@ func (c Creation) ConfirmBatch(ctx context.Context, a identity.Principal, p, id 
 			if err != nil {
 				return err
 			}
+			if record.Held < 0 || record.Held > (math.MaxInt64-amount)/billingdomain.MicrosPerCredit {
+				return domain.ErrInvalid
+			}
 			confirmed++
-			amount += record.Held * 100000
+			amount += record.Held * billingdomain.MicrosPerCredit
 			items = append(items, gin.H{"operation_id": oid, "status": "accepted", "reasons": []string{}})
 		}
 		wallet, err := c.store(tx, a).Wallet(ctx, a.ScopeID)
 		if err != nil {
 			return err
 		}
-		available, _ := wallet["available"].(int64)
-		out = canonical(gin.H{"items": items, "confirmed_count": confirmed, "quote_total_micros": amount, "available_micros": available * 100000, "budget_revision": wallet["version"]})
+		available, err := pggateway.AvailableCredits(ctx, tx, a.ScopeID, a.ID, p, uuid.Nil)
+		if err != nil {
+			return err
+		}
+		out = canonical(gin.H{"items": items, "confirmed_count": confirmed, "quote_total_micros": amount, "available_micros": available * billingdomain.MicrosPerCredit, "budget_revision": wallet["version"]})
 		return pggateway.SaveBatchDecision(ctx, tx, id, pggateway.BatchDecisionRecord{
 			ActorID: a.ID, CommandKey: key, InputHash: hash, Response: out,
 		})

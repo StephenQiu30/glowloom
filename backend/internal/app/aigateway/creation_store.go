@@ -11,6 +11,7 @@ import (
 	"gorm.io/gorm"
 
 	promptdomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/domain"
+	billingdomain "github.com/StephenQiu30/glowloom-server/backend/internal/execution/billing/domain"
 	pg "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/postgres"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
@@ -164,7 +165,7 @@ func (c Creation) Quote(ctx context.Context, a identity.Principal, p uuid.UUID, 
 				Version string `json:"target_content_version"`
 			}{in.InputSource, strconv.FormatInt(*editor.TargetContentVersion, 10)})
 		}
-		if in.ExpectedModelVersion != uuid.Nil && model.ID != in.ExpectedModelVersion {
+		if in.ExpectedModelVersion != uuid.Nil && model.VersionID() != in.ExpectedModelVersion {
 			return domain.ErrUnavailable
 		}
 		call, err := c.prepare(ctx, model, a, p, "creation/"+key, raw)
@@ -176,55 +177,11 @@ func (c Creation) Quote(ctx context.Context, a identity.Principal, p uuid.UUID, 
 			return err
 		}
 		confirm := uuid.New()
-		variable := quote.Call.MediaEstimate != nil && quote.Call.MediaEstimate.Variable
-		details := map[string]any{"version": "gateway.v1", "unit": "credits", "exact_credits": strconv.FormatInt(quote.Credits, 10), "model_version": model.ID}
-		if variable {
-			details["amount_kind"] = "actual_usage"
-			if quote.Call.MediaEstimate.Kind == "estimate" {
-				details["estimated_credits"] = quote.Credits
-			}
-			details["unit"] = quote.Call.MediaEstimate.Basis
-		} else {
-			details["maximum_credits"] = quote.Credits
+		detail, err := creationQuoteDetail(quote)
+		if err != nil {
+			return err
 		}
-		if call.EstimatedVideoTokens > 0 {
-			price := call.Model.Price
-			details["unit"] = "per_million_video_tokens"
-			details["currency"] = price.Currency
-			var input domain.MediaInput
-			if err := json.Unmarshal(call.Raw, &input); err != nil {
-				return err
-			}
-			rate, err := price.VideoUnitPrice(input.VideoUsage(call.EstimatedVideoTokens))
-			if err != nil {
-				return err
-			}
-			details["unit_price_micros"] = rate
-			details["estimated_tokens"] = call.EstimatedVideoTokens
-			if variable {
-				details["estimated_tokens"] = json.Number(quote.Call.MediaEstimate.Quantity)
-			}
-			details["estimated_credits"] = quote.Credits
-			if !variable {
-				details["max_charge_credits"] = strconv.FormatInt(quote.Credits, 10)
-			}
-		}
-		if tariff := call.Model.Price.MediaTariff; tariff != nil &&
-			!variable && (tariff.UsesAuthorizedCeiling() || call.Model.UsesOutputVideoDuration()) {
-			details["amount_kind"] = "maximum"
-			details["max_charge_credits"] = strconv.FormatInt(quote.Credits, 10)
-			details["currency"] = call.Model.Price.Currency
-			details["fx_rate_to_cny"] = call.Model.Price.FX
-			details["unit"] = "per_image"
-			if call.Model.UsesOutputVideoDuration() {
-				details["unit"] = "per_second"
-				details["unit_quantity"] = tariff.UnitSize
-				details["unit_price"] = tariff.UnitPrice
-				details["quantity"] = tariff.MaxQuantity
-			}
-		}
-		detail := canonical(details)
-		out = operation.CreateFreeQuoteResult{OperationID: quote.ID, QuoteMicros: quote.Credits * 100000, QuoteDetail: detail, AvailableMicros: quote.Available * 100000, ExpiresAt: quote.Expires, Confirmable: quote.Available >= quote.Credits, ConfirmKey: &confirm}
+		out = operation.CreateFreeQuoteResult{OperationID: quote.ID, QuoteMicros: quote.Credits * billingdomain.MicrosPerCredit, QuoteDetail: detail, AvailableMicros: quote.Available * billingdomain.MicrosPerCredit, ExpiresAt: quote.Expires, Confirmable: quote.Available >= quote.Credits, ConfirmKey: &confirm}
 		if editor != nil {
 			out.EditorDraft = &editor.Draft
 			out.FinalPrompt = editor.Compiled.Prompt
@@ -336,7 +293,11 @@ func (c Creation) Confirm(ctx context.Context, a identity.Principal, p, id uuid.
 				return err
 			}
 		}
-		call.Deadline = time.Now().Add(15 * time.Minute)
+		window := 15 * time.Minute
+		if call.Model.Release != nil {
+			window = call.Model.DispatchWindow()
+		}
+		call.Deadline = time.Now().Add(window)
 		out, err = c.store(tx, a).Queue(ctx, call)
 		if err != nil {
 			return err
