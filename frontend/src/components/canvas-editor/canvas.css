@@ -700,7 +700,7 @@ html:has(.canvas-controls-layout, .canvas-refresh-shell) {
   border-radius: 12px;
   max-height: var(--radix-dropdown-menu-content-available-height);
   overflow-y: auto;
-  box-shadow: 0 8px 56px rgb(0 0 0 / 24%);
+  box-shadow: var(--canvas-popover-shadow);
 }
 
 .canvas-toolbox-menu [role="group"] {

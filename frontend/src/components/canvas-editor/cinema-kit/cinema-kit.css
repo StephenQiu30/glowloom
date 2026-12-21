@@ -372,7 +372,7 @@
   display: grid;
   grid-template-columns: minmax(0, 23fr) minmax(0, 13fr);
   padding: 20px;
-  background: #2d3334;
+  background: var(--cinema-camera-surface);
 }
 .cinema-kit-node figure,
 .cinema-kit-node dl {
@@ -476,7 +476,10 @@
   text-align: center;
   justify-content: flex-end;
   padding-bottom: 16px;
-  background: linear-gradient(transparent, rgb(0 0 0 / 70%));
+  background: linear-gradient(
+    transparent,
+    color-mix(in srgb, var(--color-black) 70%, transparent)
+  );
 }
 @media (hover: none), (pointer: coarse) {
   .cinema-kit-node .cinema-card-edit {

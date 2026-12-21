@@ -109,6 +109,7 @@
   --canvas-ui-font:
     "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", Arial, sans-serif;
   --canvas-note-foreground: rgb(0 0 0 / 80%);
+  --canvas-popover-shadow: 0 8px 56px rgb(0 0 0 / 24%);
   --canvas-reference-background: #0d0d0d;
   --canvas-reference-toolbar: #202022;
   --canvas-reference-text-start: #222222;
@@ -162,6 +163,7 @@
   --canvas-director-divider: #303030;
   --canvas-director-overlay: #222c;
   /* Independently authored CinemaKit scene, not source film artwork. */
+  --cinema-camera-surface: #2d3334;
   --cinema-preview-sky: #abb9c4;
   --cinema-preview-road: #475259;
   --cinema-preview-wall: #bd9070;
