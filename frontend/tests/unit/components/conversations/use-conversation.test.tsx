@@ -199,10 +199,79 @@ it("drops a late catalog when scope changes after the rest of the view is ready"
   expect(result.current.model).toBeUndefined();
 });
 
-it("retries the model catalog independently of history and skills", async () => {
-  calls.models.mockRejectedValueOnce(
+it.each([false, true])(
+  "首页只输入快捷符号不能创建会话或提交任务，createCanvas=%s",
+  async (createCanvas) => {
+    const { result } = renderHook(() =>
+      useConversation({
+        ownerKey: "actor/space",
+        projectID: pid,
+        enabled: true,
+        independent: true,
+        createCanvas,
+        initialDraft: draft(),
+      }),
+    );
+    await waitFor(() => expect(result.current.canSend).toBe(true));
+    for (const text of [" @ ", "/", "  /"]) {
+      const input = draft();
+      input.document.content[0]!.content = [{ type: "text", text }];
+      act(() => result.current.changeDraft(input));
+      expect(result.current.canSend).toBe(false);
+      await act(async () => {
+        await result.current.send();
+      });
+    }
+    act(() => result.current.changeDraft(draft()));
+    expect(result.current.canSend).toBe(true);
+    expect(calls.create).not.toHaveBeenCalled();
+    expect(calls.start).not.toHaveBeenCalled();
+  },
+);
+
+it("模型和技能目录遇到一次 503 可自行恢复，不重复提交或建立会话", async () => {
+  const transient = new RequestError("dependency_unavailable", 503);
+  calls.models.mockRejectedValueOnce(transient);
+  calls.skills.mockRejectedValueOnce(transient);
+  const { result } = renderHook(() =>
+    useConversation({
+      ownerKey: "actor/space",
+      projectID: pid,
+      enabled: true,
+      createCanvas: true,
+      independent: true,
+      initialDraft: draft(),
+    }),
+  );
+  await waitFor(() => expect(result.current.canSend).toBe(true));
+  await waitFor(() => expect(result.current.skillsLoading).toBe(false));
+  expect(result.current.skillCatalogError).toBe(false);
+  expect(calls.skills).toHaveBeenCalledTimes(2);
+  expect(calls.models).toHaveBeenCalledTimes(2);
+  expect(calls.create).not.toHaveBeenCalled();
+  expect(calls.start).not.toHaveBeenCalled();
+});
+
+it("权限拒绝或离开当前空间后不重读创作目录", async () => {
+  calls.models.mockRejectedValueOnce(new RequestError("forbidden", 403));
+  calls.skills.mockRejectedValueOnce(
     new RequestError("dependency_unavailable", 503),
   );
+  const { result, unmount } = renderHook(() =>
+    useConversation({ ownerKey: "actor/space", projectID: pid, enabled: true }),
+  );
+  await waitFor(() => expect(result.current.modelCatalogError).toBeTruthy());
+  unmount();
+  await new Promise((resolve) => setTimeout(resolve, 350));
+  expect(calls.models).toHaveBeenCalledTimes(1);
+  expect(calls.skills).toHaveBeenCalledTimes(1);
+});
+
+it("retries the model catalog independently of history and skills", async () => {
+  const unavailable = new RequestError("dependency_unavailable", 503);
+  calls.models
+    .mockRejectedValueOnce(unavailable)
+    .mockRejectedValueOnce(unavailable);
   calls.read.mockResolvedValue({
     id: sid,
     project_id: pid,
@@ -225,7 +294,7 @@ it("retries the model catalog independently of history and skills", async () => 
   await waitFor(() => expect(result.current.model?.key).toBe("planner"));
   expect(result.current.modelCatalogError).toBe("");
   expect(result.current.canSend).toBe(true);
-  expect(calls.models).toHaveBeenCalledTimes(2);
+  expect(calls.models).toHaveBeenCalledTimes(3);
   for (const load of [calls.read, calls.history, calls.current, calls.skills])
     expect(load).toHaveBeenCalledTimes(1);
 });
@@ -1693,6 +1762,86 @@ it("只带画布引用发送时标明需要澄清，输入同名文字后保留�
     unmount();
     calls.start.mockClear();
   }
+});
+
+it("新建画布沿用画布的自动规划和技能目录，绑定受理画布与本轮预算", async () => {
+  const skill = {
+    skill_id: rid,
+    version: "1",
+    resource_hash: "b".repeat(64),
+    enabled: true,
+    name: "分镜",
+    entries: ["canvas"],
+    scope: "submitted-text",
+  };
+  calls.skills.mockResolvedValue([
+    skill,
+    { ...skill, skill_id: "chat", entries: ["chat"] },
+    { ...skill, skill_id: "selection", scope: "canvas-selection" },
+    { ...skill, skill_id: "project", scope: "current-project" },
+  ]);
+  const settings = new Map<string, unknown>([
+    [pid, { modelKey: "chat-only", skills: [] }],
+  ]);
+  calls.readSettings.mockImplementation((key: string) => settings.get(key));
+  calls.saveSettings.mockImplementation((key: string, value: unknown) =>
+    settings.set(key, value),
+  );
+  const onAccepted = jest.fn();
+  const open = () =>
+    renderHook(() =>
+      useConversation({
+        ownerKey: "actor/space",
+        projectID: pid,
+        enabled: true,
+        independent: true,
+        createCanvas: true,
+        initialDraft: draft(),
+        onAccepted,
+      }),
+    );
+  const first = open();
+  await waitFor(() => expect(first.result.current.skills).toEqual([skill]));
+  expect(first.result.current.autoMode).toBe(true);
+  const pin = {
+    skill_id: rid,
+    version: skill.version,
+    resource_hash: skill.resource_hash,
+  };
+  act(() =>
+    first.result.current.changeSettings({ modelKey: model.key, skills: [pin] }),
+  );
+  expect(first.result.current.autoMode).toBe(false);
+  expect(settings.get(pid)).toMatchObject({ modelKey: "chat-only" });
+  first.unmount();
+  const { result } = open();
+  await waitFor(() => expect(result.current.canSend).toBe(true));
+  expect(result.current.autoMode).toBe(false);
+  expect(result.current.settings.skills).toEqual([pin]);
+  act(() =>
+    result.current.changeSettings({
+      ...result.current.settings,
+      modelKey: null,
+    }),
+  );
+  act(() => result.current.runLimit.change("0.10"));
+  expect(calls.create).not.toHaveBeenCalled();
+  await act(() => result.current.send());
+  expect(calls.create.mock.calls[0]![1]).toMatchObject({
+    create_private_canvas: true,
+  });
+  expect(calls.start.mock.calls[0]![1]).toMatchObject({
+    canvas_id: reviewCanvas,
+    budget_micros: 100000,
+    manifest: { planning_mode: "auto", model_key: model.key, skills: [pin] },
+  });
+  expect(onAccepted).toHaveBeenCalledWith(sid, reviewCanvas);
+  expect(settings.get(`skills/${pid}/${pid}/${sid}`)).toMatchObject({
+    modelKey: null,
+    skills: [pin],
+  });
+  expect(settings.get(pid)).toMatchObject({ modelKey: "chat-only" });
+  expect(result.current.runLimit.text).toBe("1");
 });
 
 it("画布规划模式跟随草稿，不覆盖其他画布或独立会话的手选模型", async () => {

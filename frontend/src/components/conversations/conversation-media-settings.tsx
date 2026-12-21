@@ -174,14 +174,16 @@ function MediaSettingsFields({
   }
   const modelLabel = id + "-model";
   return (
-    <FieldGroup className={cn(fields.length > 0 && "grid @md:grid-cols-2")}>
+    <FieldGroup
+      className={cn("gap-3", fields.length > 0 && "grid @md:grid-cols-2")}
+    >
       <FieldSet className="min-w-0" disabled={disabled}>
         <FieldLegend id={modelLabel} className="sr-only">
           {mediaKinds[kind]}模型
         </FieldLegend>
         <RadioGroup
           aria-labelledby={modelLabel}
-          className="max-h-60 overflow-y-auto p-1"
+          className="max-h-36 min-w-0 gap-1 overflow-y-auto p-1 @md:max-h-56"
           disabled={disabled}
           value={preference.release_id ?? "smart"}
           onValueChange={selectModel}
@@ -222,10 +224,10 @@ function MediaSettingsFields({
                 <FieldTitle id={fieldID}>{group.label}</FieldTitle>
                 <ToggleGroup
                   type="single"
-                  variant="outline"
+                  spacing={1}
                   size="sm"
                   aria-labelledby={fieldID}
-                  className="flex-wrap"
+                  className="max-w-full flex-wrap bg-foreground/5 p-1 *:data-[state=on]:bg-foreground/15 *:data-[state=on]:shadow-xs *:data-[state=on]:ring-1 *:data-[state=on]:ring-foreground/20"
                   disabled={disabled}
                   value={selected ? "value:" + selected : "smart"}
                   onValueChange={(choice) => {
@@ -287,7 +289,7 @@ function MediaModelOption({
 }) {
   const id = useId();
   return (
-    <FieldLabel htmlFor={id}>
+    <FieldLabel htmlFor={id} className="min-w-0 *:data-[slot=field]:p-2">
       <Field orientation="horizontal" data-disabled={disabled || undefined}>
         <span
           className="grid w-5 shrink-0 place-items-center"

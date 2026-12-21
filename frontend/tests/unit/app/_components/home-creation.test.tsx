@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -33,6 +34,7 @@ jest.doMock("@/components/spaces/space-context", () => ({
 }));
 
 jest.doMock("@/api/projects", () => ({
+  listProjects: mockFn(async () => ({ items: [], next_cursor: null })),
   ensureIndependentCreation: mockFn(async () => ({
     id: "33333333-3333-4333-8333-333333333333",
     canvas_id: null,
@@ -177,9 +179,12 @@ async function tab(name: string) {
   fireEvent.keyDown(screen.getByRole("button", { name: "创作类型" }), {
     key: "ArrowDown",
   });
-  fireEvent.click(
-    await screen.findByRole("menuitemradio", { name: new RegExp(name) }),
-  );
+  const item = await screen.findByRole("menuitemradio", {
+    name: new RegExp(name),
+  });
+  await act(async () => {
+    fireEvent.click(item);
+  });
 }
 
 it("使用紧凑类型菜单，游客切换输入不丢失且没有推荐技能行", async () => {
@@ -278,6 +283,31 @@ it("切换画布后保留输入，再切回生成仍可编辑且不提交请求"
   );
   expect(state.login).not.toHaveBeenCalled();
   expect(state.opened).toEqual([]);
+});
+
+it("生成 Agent 和新画布分别恢复文字，切换入口不触发发送", async () => {
+  render(<Page />);
+  await tab("Agent 模式");
+  const paste = async (text: string) =>
+    fireEvent.paste(await screen.findByLabelText("对话创作输入"), {
+      clipboardData: { files: [], getData: () => text },
+    });
+  const switchTo = async (mode: string, text: string) => {
+    const toggle = screen.getByRole("radio", { name: mode });
+    await waitFor(() => expect(toggle).toHaveProperty("disabled", false));
+    fireEvent.click(toggle);
+    await waitFor(() => {
+      expect(toggle.getAttribute("aria-checked")).toBe("true");
+      expect(screen.getByLabelText("对话创作输入").textContent).toBe(text);
+    });
+  };
+  await paste("写一段海边对白");
+  await switchTo("画布", "");
+  await paste("画三个分镜");
+  await switchTo("生成", "写一段海边对白");
+  await switchTo("画布", "画三个分镜");
+  expect(state.login).not.toHaveBeenCalled();
+  expect(state.push).not.toHaveBeenCalled();
 });
 
 it("六类文字草稿往返隔离，首次选择目标类型为空", async () => {
@@ -426,7 +456,7 @@ it("项目音频草稿页面内复用，重新打开不复用本机指针", asyn
   expect(state.opened.at(-1)?.draftID).toBeUndefined();
 });
 
-it("keeps a guest Agent draft through login without a project selection", async () => {
+it("访客登录后分别保留 Agent 和画布正文，无需另选项目", async () => {
   const view = render(
     <ConversationProvider>
       <Page />
@@ -435,6 +465,13 @@ it("keeps a guest Agent draft through login without a project selection", async 
   await tab("Agent 模式");
   fireEvent.paste(await screen.findByLabelText("对话创作输入"), {
     clipboardData: { files: [], getData: () => "访客尚未发送的正文" },
+  });
+  fireEvent.click(screen.getByRole("radio", { name: "画布" }));
+  await waitFor(() =>
+    expect(screen.getByLabelText("对话创作输入").textContent).toBe(""),
+  );
+  fireEvent.paste(screen.getByLabelText("对话创作输入"), {
+    clipboardData: { files: [], getData: () => "访客画布草稿" },
   });
   state.session = { actor: { id: "signed-in" } };
   view.rerender(
@@ -446,6 +483,12 @@ it("keeps a guest Agent draft through login without a project selection", async 
   await tab("Agent 模式");
   expect((await screen.findByLabelText("对话创作输入")).textContent).toBe(
     "访客尚未发送的正文",
+  );
+  fireEvent.click(screen.getByRole("radio", { name: "画布" }));
+  await waitFor(() =>
+    expect(screen.getByLabelText("对话创作输入").textContent).toBe(
+      "访客画布草稿",
+    ),
   );
   expect(screen.queryByRole("button", { name: "选择验证项目" })).toBeNull();
 });

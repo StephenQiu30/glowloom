@@ -1496,6 +1496,13 @@ function EditorWorkspace({
     if (session && !session.composing && !frozen && !pending)
       setSkillSource(session.snapshot().draft);
   };
+  const openSkill =
+    onSkillShortcut ??
+    (directSkillKind && !pending ? requestDirectSkill : undefined);
+  const typeHint =
+    entryLayout || presentation === "canvas"
+      ? creationTypes.find((item) => item.id === creativeType)?.placeholder
+      : undefined;
   const canvasImage = presentation === "canvas" && seed.capability === "image";
   const canvasHint =
     canvasImage && supportsSubjectMedia(model, "subject", "image")
@@ -1503,7 +1510,9 @@ function EditorWorkspace({
       : canvasText
         ? "描述你想写什么。可关联画布上的文字、图像、视频或音频作为参考。"
         : undefined;
-  const [beforeMention, afterMention] = canvasHint?.split("@") ?? [];
+  const shortcutHint =
+    presentation === "home" && directSkillKind ? typeHint : canvasHint;
+  const [beforeMention, afterMention] = shortcutHint?.split("@") ?? [];
   const insertMention = () => {
     if (!session || session.composing || frozen || suspended) return;
     session.editor
@@ -1519,10 +1528,7 @@ function EditorWorkspace({
       className={hidePrompt ? "hidden" : "contents"}
     >
       <PromptEditor
-        onSkillShortcut={
-          onSkillShortcut ??
-          (directSkillKind && !pending ? requestDirectSkill : undefined)
-        }
+        onSkillShortcut={openSkill}
         editable={!suspended && (!frozen || session?.composing === true)}
         className={cn(
           entryLayout
@@ -1548,14 +1554,7 @@ function EditorWorkspace({
                   ? "输入需要朗读的文字。"
                   : presentation === "assistant"
                     ? "描述任务，@ 引用素材"
-                    : (canvasHint ??
-                      (entryLayout || presentation === "canvas"
-                        ? creationTypes.find(
-                            (item) =>
-                              item.id ===
-                              (seed.creationType ?? seed.capability),
-                          )?.placeholder
-                        : undefined))
+                    : (canvasHint ?? typeHint)
         }
         placeholderContent={
           afterMention ? (
@@ -2515,18 +2514,37 @@ function EditorWorkspace({
                     </Badge>
                   )
                 ))}
-              {!canvasText &&
-                !textOnlyAudio &&
-                !["avatar", "motion"].includes(seed.creationType ?? "") && (
+              <div
+                className={
+                  presentation === "home" && directSkillKind
+                    ? "creation-media-shortcuts flex items-center sm:contents"
+                    : "contents"
+                }
+              >
+                {presentation === "home" && directSkillKind && (
                   <ComposerToolbarButton
-                    aria-label="提及素材或主体"
-                    size="icon"
-                    disabled={frozen || !session}
-                    onClick={insertMention}
+                    aria-label="使用创作技能"
+                    className="max-sm:size-11 max-sm:p-0"
+                    disabled={frozen || suspended || !session || !openSkill}
+                    onClick={openSkill}
                   >
-                    <AtSign />
+                    <WandSparkles />
+                    <span className="max-sm:sr-only">技能</span>
                   </ComposerToolbarButton>
                 )}
+                {!canvasText &&
+                  !textOnlyAudio &&
+                  !["avatar", "motion"].includes(seed.creationType ?? "") && (
+                    <ComposerToolbarButton
+                      aria-label="提及素材或主体"
+                      size="icon"
+                      disabled={frozen || !session}
+                      onClick={insertMention}
+                    >
+                      <AtSign />
+                    </ComposerToolbarButton>
+                  )}
+              </div>
               {entryLayout && projectControl}
             </div>
             <ComposerActions role="group">

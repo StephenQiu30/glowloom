@@ -2,12 +2,11 @@
 
 import type { ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { Plus, Sparkle } from "lucide-react";
 import { useOptionalSession } from "@/components/auth/session";
 import { ConversationWorkspace } from "@/components/conversations/conversation-workspace";
 import { useConversationScope } from "@/components/conversations/use-conversation-scope";
 import { useLoginDialog } from "@/components/layout/basic-layout";
-import { NewCanvasButton } from "@/components/projects/new-canvas-button";
+import { NewCanvasTile } from "@/components/projects/new-canvas-tile";
 import { useSpace } from "@/components/spaces/space-context";
 import { Button } from "@/components/ui/button";
 import styles from "./canvas-entry.module.css";
@@ -30,14 +29,7 @@ export function CanvasEntry({ decoration }: { decoration?: ReactNode }) {
 
   return (
     <div className={styles.entry}>
-      <NewCanvasButton type="button" variant="ghost" className={styles.blank}>
-        {decoration}
-        <span aria-hidden="true" className={styles.icon}>
-          <Plus className={styles.plus} />
-          <Sparkle className={styles.spark} />
-        </span>
-        <span className={styles.label}>新建画布</span>
-      </NewCanvasButton>
+      <NewCanvasTile decoration={decoration} />
       <div className={styles.prompt}>
         {session && (scope.error || (!space && !pending)) && (
           <div className={styles.error} role="status">
@@ -56,7 +48,6 @@ export function CanvasEntry({ decoration }: { decoration?: ReactNode }) {
           independent
           createCanvas
           embedded
-          compactEntry="landing"
           onChooseProject={prepare}
           onAccepted={(sid, canvasID) => {
             if (!canvasID || !space) return;

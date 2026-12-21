@@ -1,0 +1,78 @@
+.blank[data-slot="button"] {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: var(--secondary-tab-gap);
+  inline-size: 100%;
+  block-size: auto;
+  padding: var(--secondary-tab-gap);
+  overflow: hidden;
+  border: thin solid var(--creation-border);
+  border-radius: var(--radius-2xl);
+  color: var(--foreground);
+  background-color: var(--card);
+  background-image:
+    radial-gradient(
+      circle,
+      color-mix(in srgb, var(--foreground) 9%, transparent)
+        calc(var(--spacing) / 4),
+      transparent calc(var(--spacing) / 3)
+    ),
+    linear-gradient(180deg, var(--card), var(--surface-2));
+  background-size:
+    var(--ui-leading-section) var(--ui-leading-section),
+    100% 100%;
+}
+.icon,
+.label {
+  position: relative;
+  z-index: 1;
+}
+.icon {
+  display: grid;
+  place-items: center;
+  inline-size: var(--ui-control-size-standard);
+  block-size: var(--ui-control-size-standard);
+  border-radius: var(--radius-md);
+  background: var(--foreground);
+  color: var(--background);
+}
+.icon svg {
+  grid-area: 1 / 1;
+  inline-size: var(--ui-icon-navigation);
+  block-size: var(--ui-icon-navigation);
+  transition:
+    opacity var(--ui-motion-duration-layout) var(--ui-motion-ease),
+    transform var(--ui-motion-duration-layout) var(--ui-motion-ease);
+}
+.spark {
+  opacity: 0;
+  transform: scale(0.8);
+  fill: currentColor;
+}
+.blank:focus-visible .plus {
+  opacity: 0;
+  transform: scale(0.8);
+}
+.blank:focus-visible .spark {
+  opacity: 1;
+  transform: scale(1);
+}
+@media (hover: hover) {
+  .blank:enabled:hover .plus {
+    opacity: 0;
+    transform: scale(0.8);
+  }
+  .blank:enabled:hover .spark {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+.label {
+  font-size: var(--ui-text-control);
+  font-weight: var(--font-weight-medium);
+  line-height: var(--ui-leading-control);
+}

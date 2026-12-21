@@ -350,6 +350,35 @@ it("动作模仿用已发布模型的角色图片和驱动视频检查费用", a
   expect(api.confirm).not.toHaveBeenCalled();
 });
 
+it.each(["image", "video"] as const)(
+  "首页 %s 的快捷引用和技能共用正文，打开工具不报价",
+  async (capability) => {
+    const onSkillShortcut = mockFn();
+    api.drafts.mockResolvedValue({ items: [] });
+    render(
+      <RichGeneration
+        projectID={project.id}
+        presentation="home"
+        seed={{ project, prompt: "", capability }}
+        onSkillShortcut={onSkillShortcut}
+      />,
+    );
+    const editor = await screen.findByRole("textbox", { name: "创作提示词" });
+    const skills = screen.getByRole("button", { name: "使用创作技能" });
+    await waitFor(() => expect(skills.hasAttribute("disabled")).toBe(false));
+    fireEvent.click(skills);
+    fireEvent.keyDown(editor, { key: "/" });
+    expect(onSkillShortcut).toHaveBeenCalledTimes(2);
+    fireEvent.click(screen.getByRole("button", { name: "引用参考" }));
+    expect(
+      await screen.findByRole("dialog", { name: "引用候选" }),
+    ).toBeTruthy();
+    expect(editor.textContent).toBe("@");
+    expect(api.quote).not.toHaveBeenCalled();
+    expect(api.confirm).not.toHaveBeenCalled();
+  },
+);
+
 it("首页内联富文本保存正文且不提供放大弹窗，不触发报价", async () => {
   const onDraftReady = mockFn();
   api.drafts.mockResolvedValue({ items: [] });

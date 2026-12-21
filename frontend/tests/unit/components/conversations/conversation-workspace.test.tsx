@@ -62,7 +62,11 @@ jest.doMock("@/components/conversations/conversation-thread", () => ({
 }));
 
 const attached = mockFn(() => true);
-const composerHandle = { attachReference: attached, focusPrompt: mockFn() };
+const composerHandle = {
+  attachReference: attached,
+  focusPrompt: mockFn(),
+  openSkills: mockFn(),
+};
 const preview = mockFn();
 let takeReference:
   | ((
@@ -239,6 +243,29 @@ it("画布已有会话读取失败时，展示原会话的重试入口，不显�
   expect(screen.getByText("历史消息")).toBeTruthy();
 });
 
+it("首页和画布助手的推荐技能加载失败时只重读目录", () => {
+  const refreshSkillCatalog = mockFn();
+  const c = setup({ skills: [], skillCatalogError: true, refreshSkillCatalog });
+  const view = render(
+    <ConversationWorkspace {...props} embedded independent createCanvas />,
+  );
+  const retry = () =>
+    screen.getByRole("button", { name: "技能加载失败，点击重试" });
+  fireEvent.click(retry());
+  view.rerender(<ConversationWorkspace {...props} panel="canvas" />);
+  fireEvent.click(retry());
+  expect(refreshSkillCatalog).toHaveBeenCalledTimes(2);
+  expect(c.send).not.toHaveBeenCalled();
+  useConversation.mockReturnValue({
+    ...c,
+    skillCatalogError: false,
+    skills: [featured],
+  });
+  view.rerender(<ConversationWorkspace {...props} panel="canvas" />);
+  expect(screen.queryByText("技能加载失败，点击重试")).toBeNull();
+  expect(screen.getByRole("button", { name: featured.name })).toBeTruthy();
+});
+
 it("模型目录读取失败时在输入区保留重试，且不会提交对话", () => {
   const retryModelCatalog = mockFn();
   const c = setup({ modelCatalogError: "服务暂时不可用", retryModelCatalog });
@@ -289,6 +316,67 @@ it("selects the exact enabled skill version without changing the draft or sendin
     ],
   });
   expect(c.changeDraft).not.toHaveBeenCalled();
+  expect(c.send).not.toHaveBeenCalled();
+});
+
+it("新建画布的设置弹层关闭时保留工具，焦点移到创作区外后收起", () => {
+  setup();
+  render(
+    <>
+      <ConversationWorkspace {...props} embedded independent createCanvas />
+      <div role="dialog" id="settings">
+        <button>修改预算</button>
+      </div>
+      <button>返回首页</button>
+    </>,
+  );
+  const toolbar = screen.getByRole("group", { name: "工具栏" });
+  const entry = toolbar.closest("[data-canvas-start]");
+  toolbar.setAttribute("aria-controls", "settings");
+  expect(entry?.getAttribute("data-canvas-start")).toBe("idle");
+  fireEvent.focusIn(toolbar);
+  fireEvent.focusIn(screen.getByRole("button", { name: "修改预算" }));
+  fireEvent.pointerDown(screen.getByRole("button", { name: "修改预算" }));
+  expect(entry?.getAttribute("data-canvas-start")).toBe("editing");
+  fireEvent.focusIn(screen.getByRole("button", { name: "返回首页" }));
+  expect(entry?.getAttribute("data-canvas-start")).toBe("idle");
+});
+
+it("新建画布和画布助手推荐相同的五个可用技能，更多技能只展开目录", () => {
+  const skills = Array.from({ length: 6 }, (_, index) => ({
+    ...featured,
+    skill_id: "skill-" + index,
+    name: "技能" + index,
+  }));
+  const c = setup({
+    skills: [{ ...featured, enabled: false }, ...skills],
+    settings: { skills: [] },
+  });
+  const view = render(
+    <ConversationWorkspace {...props} embedded independent createCanvas />,
+  );
+  const recommended = () =>
+    within(screen.getByRole("group", { name: "推荐技能" }))
+      .getAllByRole("button", { name: /^技能\d$/ })
+      .map((button) => button.textContent);
+  const shown = recommended();
+  expect(shown).toHaveLength(5);
+  expect(screen.queryByText("技能5")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "更多技能" }));
+  expect(composerHandle.openSkills).toHaveBeenCalledTimes(1);
+  expect(c.changeSettings).not.toHaveBeenCalled();
+  view.rerender(<ConversationWorkspace {...props} panel="canvas" />);
+  expect(recommended()).toEqual(shown);
+  fireEvent.click(screen.getByRole("button", { name: "技能0" }));
+  expect(c.changeSettings).toHaveBeenCalledWith({
+    skills: [
+      {
+        skill_id: "skill-0",
+        version: featured.version,
+        resource_hash: featured.resource_hash,
+      },
+    ],
+  });
   expect(c.send).not.toHaveBeenCalled();
 });
 

@@ -12,20 +12,14 @@ import {
   useState,
   type ReactElement,
 } from "react";
-import {
-  AtSign,
-  ChevronDown,
-  Plus,
-  SlidersHorizontal,
-  Box,
-} from "lucide-react";
+import { AtSign, ChevronDown, SlidersHorizontal, Box } from "lucide-react";
 import { useOptionalSession } from "@/components/auth/session";
 import { useLoginDialog } from "@/components/layout/basic-layout";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import { UnavailableDialog } from "@/components/availability/unavailable";
 import { RecentCanvases } from "@/components/layout/recent-canvases";
 import { useSpace } from "@/components/spaces/space-context";
-import { NewCanvasButton } from "@/components/projects/new-canvas-button";
+import { NewCanvasTile } from "@/components/projects/new-canvas-tile";
 import { ProjectPicker } from "@/components/projects/project-picker";
 import { type Project } from "@/components/projects/project";
 import { useConversationScope } from "@/components/conversations/use-conversation-scope";
@@ -124,6 +118,7 @@ function ScopedHomeCreation({ initialType }: { initialType: CreationType }) {
   const [mode, setMode] = useState<CreationMode>("generate");
   const [generationType, setGenerationType] = useState(initialType);
   const type = mode === "canvas" ? "agent" : generationType;
+  const inputType = mode === "canvas" ? "canvas" : type;
   const [project, setProject] = useState<Project | null>(null);
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
   const directVisualType =
@@ -148,14 +143,17 @@ function ScopedHomeCreation({ initialType }: { initialType: CreationType }) {
     session: ComposerSession;
   } | null>(null);
   const [inputs, setInputs] = useState<
-    Partial<Record<CreationType, PromptDraft>>
-  >(() => {
-    const pending = conversationMemory?.readDraft("/new");
-    return pending ? { agent: pending } : {};
-  });
+    Partial<Record<CreationType | "canvas", PromptDraft>>
+  >(() => ({
+    agent: conversationMemory?.readDraft("/new"),
+    canvas: conversationMemory?.readDraft("/canvas/new"),
+  }));
+  const [limits, setLimits] = useState<Partial<Record<CreationMode, string>>>(
+    {},
+  );
   const [empty] = useState(emptyPromptDraft);
-  const inputKey = `${subjectScope}/home-input:${type}`;
-  const homeDraft = inputs[type] ?? empty;
+  const inputKey = `${subjectScope}/home-input:${inputType}`;
+  const homeDraft = inputs[inputType] ?? empty;
   const prompt = homeDraft.document.content
     .map((p) =>
       (p.content ?? [])
@@ -168,7 +166,7 @@ function ScopedHomeCreation({ initialType }: { initialType: CreationType }) {
   const canRecover = !!session && !!space?.writable;
   const inputRecovery = useHomeDraftRecovery(
     canRecover ? inputKey : null,
-    (draft) => setInputs((current) => ({ ...current, [type]: draft })),
+    (draft) => setInputs((current) => ({ ...current, [inputType]: draft })),
   );
   const currentEditor =
     homeEditor?.key === inputKey ? homeEditor.session : null;
@@ -214,7 +212,11 @@ function ScopedHomeCreation({ initialType }: { initialType: CreationType }) {
         return;
       }
       setError("");
-      if (type === "agent") conversationMemory?.saveDraft("/new", homeDraft);
+      if (type === "agent")
+        conversationMemory?.saveDraft(
+          mode === "canvas" ? "/canvas/new" : "/new",
+          homeDraft,
+        );
       if (nextMode === "generate") setGenerationType(nextType);
       setMode(nextMode);
       setProject(nextProject);
@@ -344,8 +346,8 @@ function ScopedHomeCreation({ initialType }: { initialType: CreationType }) {
       <div className="creation-stage" data-testid="creation-stage">
         {mode === "canvas" && (
           <div className="home-canvas-launch">
-            <div className="mb-2 flex items-center justify-between gap-2">
-              <h2 className="text-sm font-semibold">最近画布</h2>
+            <div className="flex justify-end">
+              <h2 className="sr-only">最近画布</h2>
               <Button asChild size="sm" variant="ghost" className="max-md:h-11">
                 <Link href="/assets?view=canvas" aria-label="全部画布">
                   全部
@@ -369,13 +371,18 @@ function ScopedHomeCreation({ initialType }: { initialType: CreationType }) {
             <div>
               {type === "agent" ? (
                 <ConversationWorkspace
-                  key={`${subjectScope}/${independent?.id ?? "unscoped"}`}
+                  key={`${inputKey}/${independent?.id ?? "unscoped"}`}
                   ownerKey={subjectScope}
                   projectID={independent?.id ?? ""}
                   enabled={!!session && !!space?.writable && !!independent}
                   independent
                   initialDraft={homeDraft}
                   onDraftChange={inputRecovery.change}
+                  draftLimit={{
+                    text: limits[mode],
+                    change: (text) =>
+                      setLimits((current) => ({ ...current, [mode]: text })),
+                  }}
                   embedded
                   createCanvas={mode === "canvas"}
                   homeGeneration={mode === "generate"}
@@ -615,19 +622,5 @@ function ScopedHomeCreation({ initialType }: { initialType: CreationType }) {
       </div>
       <UnavailableDialog feature={feature} onClose={() => setFeature(null)} />
     </section>
-  );
-}
-
-function NewCanvasTile() {
-  return (
-    <NewCanvasButton
-      variant="ghost"
-      data-variant="tile"
-      className="home-canvas-card"
-      type="button"
-    >
-      <Plus aria-hidden="true" data-icon="inline-start" />
-      <span className="home-canvas-card-title">新建画布</span>
-    </NewCanvasButton>
   );
 }

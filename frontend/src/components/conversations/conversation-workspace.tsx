@@ -54,6 +54,38 @@ export type ConversationWorkspaceHandle = ConversationComposerHandle & {
   appendText: (text: string) => boolean;
 };
 
+// Radix renders menus in portals. Keep their triggers mounted until focus
+// or a pointer actually moves outside this React subtree.
+function useCanvasEntryFocus(enabled: boolean) {
+  const [editing, setEditing] = useState(false);
+  const entry = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const root = entry.current;
+    if (!enabled || !editing || !root) return;
+    const dismiss = (event: Event) => {
+      const target = event.target;
+      if (!(target instanceof Node) || root.contains(target)) return;
+      for (const trigger of root.querySelectorAll("[aria-controls]")) {
+        const id = trigger.getAttribute("aria-controls");
+        if (id && document.getElementById(id)?.contains(target)) return;
+      }
+      setEditing(false);
+    };
+    document.addEventListener("pointerdown", dismiss, true);
+    document.addEventListener("focusin", dismiss, true);
+    return () => {
+      document.removeEventListener("pointerdown", dismiss, true);
+      document.removeEventListener("focusin", dismiss, true);
+    };
+  }, [enabled, editing]);
+  if (!enabled) return;
+  return {
+    ref: entry,
+    "data-canvas-start": editing ? "editing" : "idle",
+    onFocusCapture: () => setEditing(true),
+  };
+}
+
 export function ConversationWorkspace({
   ref,
   onChooseProject,
@@ -112,7 +144,7 @@ export function ConversationWorkspace({
   embedded?: boolean;
   panel?: boolean | "canvas";
   panelEmptyMessage?: string | null;
-  compactEntry?: boolean | "landing";
+  compactEntry?: boolean;
   initialSkillsOpen?: boolean;
   homeGeneration?: boolean;
 }) {
@@ -159,8 +191,14 @@ export function ConversationWorkspace({
   const retryHistory = !hasMessages ? c.retryHistory : undefined;
   const standalone = !embedded && !panel;
   const welcome = standalone && !options.sessionID && !hasMessages;
+  const canvasStart = !!options.createCanvas;
+  const canvasEntry = useCanvasEntryFocus(canvasStart);
   const actionsInSettings =
-    standalone || textReference || compactEntry || homeGeneration;
+    standalone ||
+    textReference ||
+    compactEntry ||
+    homeGeneration ||
+    canvasStart;
   const authorized = options.enabled && options.writable !== false && !c.denied;
   const lastId = c.summaries.at(-1)?.root_run_id;
   const last = lastId ? c.runMap?.[lastId] : undefined;
@@ -180,6 +218,7 @@ export function ConversationWorkspace({
     !c.creationFlow?.flow
       ? c.skills.filter(isVersionedSkill).filter((skill) => skill.enabled)
       : [];
+  const homeEntry = homeGeneration || canvasStart;
   const suggestedSkills = showNext
     ? (last.intent?.recommended_pins ?? [])
         .flatMap(({ name, digest }) => {
@@ -190,8 +229,11 @@ export function ConversationWorkspace({
         })
         .filter((item, i, all) => all.indexOf(item) === i)
     : !hasMessages &&
-        (homeGeneration || panel === "canvas" || options.generationKind)
-      ? choices.slice(0, panel === "canvas" ? 5 : 4)
+        (homeEntry || panel === "canvas" || options.generationKind)
+      ? choices.slice(
+          0,
+          canvasStart || panel === "canvas" ? 5 : homeGeneration ? 6 : 4,
+        )
       : [];
   const [memory, setMemory] = useState<{
     project: string;
@@ -324,6 +366,7 @@ export function ConversationWorkspace({
   }
   useImperativeHandle(ref, () => ({
     focusPrompt: () => composer.current?.focusPrompt(),
+    openSkills: () => composer.current?.openSkills(),
     attachReference: (reference: ReferenceBinding) =>
       authorized && (composer.current?.attachReference(reference) ?? false),
     appendText: (text) => {
@@ -359,17 +402,33 @@ export function ConversationWorkspace({
       return true;
     },
   }));
-  const skillSuggestions = suggestedSkills.length > 0 && (
+  const retrySkills =
+    authorized &&
+    !hasMessages &&
+    !c.skillsLoading &&
+    c.skillCatalogError &&
+    !c.methodFixed &&
+    (homeEntry || panel === "canvas");
+  const skillSuggestions = (retrySkills || suggestedSkills.length > 0) && (
     <EmptyStateSuggestions
       role="group"
       aria-label="推荐技能"
       className={cn(
         "max-w-full",
         (panel !== "canvas" || showNext) && "mt-3",
-        homeGeneration &&
-          "[scrollbar-width:none] flex-nowrap justify-center-safe overflow-x-auto overscroll-x-contain [&>button]:shrink-0",
+        homeEntry &&
+          "mt-4 [scrollbar-width:none] flex-nowrap justify-center-safe overflow-x-auto overscroll-x-contain [&>button]:shrink-0",
+        panel === "canvas" && !showNext && "w-full max-w-80",
       )}
     >
+      {retrySkills && (
+        <EmptyStateSuggestion
+          disabled={c.active || c.phase !== "idle"}
+          onClick={c.refreshSkillCatalog}
+        >
+          技能加载失败，点击重试
+        </EmptyStateSuggestion>
+      )}
       {suggestedSkills.map((skill, index) => {
         const selected = c.settings.skills.some((pin) =>
           isSameSkillVersion(pin, skill),
@@ -378,7 +437,12 @@ export function ConversationWorkspace({
           <EmptyStateSuggestion
             key={`${skill.skill_id}/${skill.version}`}
             index={index}
-            className="max-w-full truncate pointer-coarse:min-h-11"
+            className={cn(
+              "max-w-full truncate aria-pressed:bg-accent pointer-coarse:min-h-11",
+              (panel === "canvas" || homeEntry) &&
+                "h-9 border-foreground/5 bg-foreground/[0.04] py-0 hover:bg-foreground/[0.08] dark:bg-foreground/[0.04] dark:hover:bg-foreground/[0.08]",
+              panel === "canvas" && !showNext && "px-5",
+            )}
             aria-pressed={selected}
             disabled={c.active || c.phase !== "idle"}
             onClick={() => {
@@ -398,6 +462,16 @@ export function ConversationWorkspace({
           </EmptyStateSuggestion>
         );
       })}
+      {homeEntry && !showNext && choices.length > suggestedSkills.length && (
+        <EmptyStateSuggestion
+          index={suggestedSkills.length}
+          className="h-9 py-0 pointer-coarse:min-h-11"
+          disabled={c.active || c.phase !== "idle"}
+          onClick={() => composer.current?.openSkills()}
+        >
+          更多技能
+        </EmptyStateSuggestion>
+      )}
     </EmptyStateSuggestions>
   );
   return (
@@ -577,8 +651,10 @@ export function ConversationWorkspace({
             {skillSuggestions}
           </div>
         ) : panel === "canvas" && skillSuggestions ? (
-          <EmptyState className="mx-auto min-h-0 flex-1 justify-center-safe overflow-y-auto px-2 py-4">
-            <EmptyStateGreeting>探索更多专业创作模式</EmptyStateGreeting>
+          <EmptyState className="mx-auto min-h-0 flex-1 justify-center-safe gap-5 overflow-y-auto px-2 py-4">
+            <EmptyStateGreeting className="font-normal tracking-normal">
+              探索更多专业创作模式
+            </EmptyStateGreeting>
             {skillSuggestions}
           </EmptyState>
         ) : panel && panelEmptyMessage === null ? (
@@ -641,7 +717,10 @@ export function ConversationWorkspace({
           onRetry={c.refresh}
         />
       ) : null}
-      <div className="mx-auto w-full max-w-[var(--conversation-column,100%)] shrink-0">
+      <div
+        {...canvasEntry}
+        className="mx-auto w-full max-w-[var(--conversation-column,100%)] shrink-0"
+      >
         {c.modelCatalogError && !alternateComposer && (
           <FieldSet
             className="mb-2"
@@ -684,21 +763,22 @@ export function ConversationWorkspace({
               projectSetting={
                 <>
                   {projectSetting}
-                  {actionsInSettings && projectActions}
+                  {actionsInSettings && projectActions && (
+                    <div className="flex flex-wrap items-center justify-start gap-1 border-t pt-2">
+                      {projectActions}
+                    </div>
+                  )}
                 </>
               }
               standalone={standalone}
-              compactEntry={compactEntry}
+              compactEntry={canvasStart ? "landing" : compactEntry}
               panel={panel}
               homeGeneration={homeGeneration || standalone}
               textReference={textReference}
             />
           ))
         )}
-        {!hasMessages &&
-          homeGeneration &&
-          panel !== "canvas" &&
-          skillSuggestions}
+        {!hasMessages && homeEntry && panel !== "canvas" && skillSuggestions}
       </div>
       {authorized && memory && memory.project === options.projectID && (
         <ProjectMemoryDialog

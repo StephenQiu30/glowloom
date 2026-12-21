@@ -13,7 +13,7 @@
   margin: 0 0 1.5rem;
   font-size: var(--home-title-size);
   line-height: var(--ui-leading-display);
-  font-weight: 600;
+  font-weight: 500;
   letter-spacing: -0.01em;
   text-align: center;
   text-wrap: balance;
@@ -23,15 +23,17 @@
 .creation-toggle[aria-hidden] {
   width: min(100%, var(--home-toggle-width));
   height: var(--ui-control-size-large);
-  margin: 0 auto var(--layout-gap);
+  margin: 0 auto var(--ui-control-size-default);
+  border-radius: 9999px;
   padding: calc(var(--spacing) / 2);
-  gap: var(--spacing);
+  gap: calc(var(--spacing) / 2);
 }
 
 .creation-toggle[data-density="hero"] [data-slot="toggle-group-item"] {
   flex: 1;
   min-width: 0;
   height: 100%;
+  border-radius: inherit;
 }
 
 .creation-toggle[data-density="hero"] {
@@ -60,28 +62,82 @@
   margin-inline: auto;
 }
 
-/* Reserve the single recommendation row while the Agent catalog loads. */
-.creation-hero[data-mode="generate"] .creation-stage {
-  min-height: calc(
-    var(--home-composer-height) + 3 * var(--spacing) +
-      var(--ui-control-size-default)
-  );
-}
-@media (max-width: 767px), (pointer: coarse) {
-  .creation-hero[data-mode="generate"] .creation-stage {
-    min-height: calc(
-      4.75rem + 15 * var(--spacing) + 2 * var(--ui-control-size-touch)
-    );
-  }
+.creation-hero[data-mode="canvas"] .creation-toggle {
+  margin-bottom: 0;
 }
 
 .creation-hero [data-slot="composer-bar"] {
+  --composer-desktop-control-size: var(--ui-control-size-standard);
+  background: linear-gradient(var(--card), var(--surface-2));
+  border-color: var(--creation-border);
+}
+.creation-hero[data-mode="generate"] [data-slot="composer-bar"] {
   min-height: var(--home-composer-height);
   justify-content: space-between;
+  padding: clamp(0.625rem, 2cqi, 1rem);
+}
+.creation-hero [data-creation-mode] {
+  color: var(--brand-accent);
+}
+.creation-hero [data-slot="composer-bar"]:focus-within {
+  border-color: var(--ring);
+}
+@media (width < 40rem) {
+  .creation-hero [data-slot="composer-toolbar"] {
+    --toolbar-control-size: var(--ui-control-size-touch);
+    gap: var(--spacing);
+  }
+
+  .creation-hero
+    .creation-primary-tools:has(
+      [data-creation-mode="image"],
+      [data-creation-mode="video"]
+    ) {
+    display: flex;
+    align-items: center;
+    flex-basis: 100%;
+    flex-wrap: nowrap;
+    min-width: 0;
+    gap: var(--spacing);
+  }
+
+  .creation-hero
+    .creation-tools
+    .creation-primary-tools
+    [data-model-picker-trigger] {
+    max-width: 100%;
+    min-width: var(--toolbar-control-size);
+    flex-shrink: 1;
+  }
+
+  .creation-hero .creation-option-tools > button[data-size="toolbar"],
+  .creation-hero
+    .creation-tools
+    [data-slot="composer-actions"]
+    > button[data-size="toolbar"] {
+    padding-inline: var(--spacing);
+  }
+  .creation-hero .creation-tools [data-slot="composer-actions"] {
+    gap: 0;
+  }
+}
+@media (width < 25rem) {
+  .creation-hero
+    .creation-option-tools
+    > [data-slot="popover-trigger"]:has(> span)
+    > svg[data-icon] {
+    display: none;
+  }
+}
+@media (width < 24rem) {
+  /* Keep both shortcuts together on the last line beside the quote and send controls. */
+  .creation-hero .creation-media-shortcuts {
+    flex-basis: calc(100% - 7rem);
+  }
 }
 
 .home-canvas-launch {
-  margin-bottom: 1rem;
+  margin-bottom: clamp(1rem, 3cqi, 2rem);
 }
 
 .home-destinations,

@@ -196,9 +196,15 @@
   gap: 8px;
 }
 .home-canvas-card {
-  border: 1px dashed var(--border);
-  background: var(--creation-card);
+  overflow: hidden;
+  border: 1px solid var(--creation-border);
+  background:
+    linear-gradient(transparent 60%, var(--background)), var(--creation-card);
   color: var(--muted-foreground);
+}
+.home-canvas-card:hover,
+.home-canvas-card:focus-visible {
+  border-color: var(--ring);
 }
 .home-canvas-card > svg {
   width: var(--ui-icon-size);
@@ -231,6 +237,66 @@
 /* Shared homepage prompt behavior. Layout is owned by the creation stage above. */
 .creation-tabs {
   min-width: 0;
+}
+
+/* The two canvas entry points keep a single editor and a single send button.
+   A portalled menu can take focus without collapsing its trigger. */
+:is(.creation-hero, [data-canvas-start], .canvas-conversation-panel)
+  .prompt-inline-hint
+  button {
+  width: var(--ui-leading-prompt);
+  height: var(--ui-leading-prompt);
+  border: 1px solid var(--assistant-outline, var(--creation-border));
+}
+[data-canvas-start] .conversation-composer {
+  border-radius: 1.25rem;
+  min-height: var(--home-composer-height);
+  justify-content: space-between;
+  padding: clamp(0.625rem, 2cqi, 1rem);
+}
+[data-canvas-start] .prompt-with-hint {
+  display: grid;
+  align-items: start;
+}
+[data-canvas-start] .prompt-with-hint > * {
+  grid-area: 1 / 1;
+}
+[data-canvas-start] .prompt-inline-hint {
+  position: relative;
+  inset: auto;
+}
+[data-canvas-start="idle"]:not(
+  :focus-within,
+  :has([data-has-input], [aria-expanded="true"])
+) {
+  & .conversation-composer {
+    --creation-prompt-min-height: var(--ui-leading-prompt);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    width: min(100%, 51.375rem);
+    min-height: 4.375rem;
+    margin-inline: auto;
+  }
+  & [data-slot="composer-toolbar"] > :not([data-slot="composer-actions"]),
+  & .conversation-model-trigger,
+  & [data-slot="empty-state-suggestions"] {
+    display: none;
+  }
+}
+:is([data-canvas-start], .canvas-conversation-panel) .canvas-inline-skills > * {
+  vertical-align: middle;
+  max-width: min(100%, 16rem);
+  margin-inline-end: 0.375rem;
+}
+[data-canvas-start] .reference-stack[data-reference-count="0"] > button {
+  width: var(--toolbar-control-size);
+  padding-inline: 0;
+}
+[data-canvas-start]
+  .reference-stack[data-reference-count="0"]
+  [data-reference-label] {
+  display: none;
 }
 @media (width < 360px) {
   .product-header[data-inline-navigation]

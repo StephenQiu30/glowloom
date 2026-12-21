@@ -44,14 +44,20 @@
   padding-bottom: env(safe-area-inset-bottom);
 }
 
-.canvas-conversation-panel .canvas-inline-skills > * {
-  vertical-align: middle;
-  max-width: min(100%, 16rem);
-  margin-inline-end: 0.375rem;
-}
-
 .canvas-conversation-panel .conversation-composer {
-  --creation-prompt-min-height: clamp(3rem, 10dvh, 5.25rem);
+  --creation-prompt-min-height: clamp(3rem, 12dvh, 5.25rem);
+  border-radius: 1rem;
+  border-color: var(--assistant-outline);
+  background: var(--background);
+}
+.canvas-conversation-panel .conversation-composer:focus-within {
+  border-color: var(--ring);
+}
+@media (min-height: 38rem) {
+  .canvas-conversation-panel
+    [data-slot="empty-state"]:has([data-slot="empty-state-suggestions"]) {
+    padding-bottom: clamp(1rem, 10dvh, 6rem);
+  }
 }
 
 /* Attached nodes and authored mentions share the text baseline. The

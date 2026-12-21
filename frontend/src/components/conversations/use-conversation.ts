@@ -164,6 +164,8 @@ export interface ConversationOptions {
   writable?: boolean;
   independent?: boolean;
   initialDraft?: PromptDraft;
+  /** The home page owns unsent limits across mode switches, for this page only. */
+  draftLimit?: { text?: string; change: (text?: string) => void };
   goalContract?: API.GoalContract;
   onDraftChange?: (draft: PromptDraft) => void;
   onAccepted?: (sessionID: string, canvasID?: string) => void;
@@ -254,6 +256,22 @@ function initialView(identity: string, sessionID?: string): View {
     denied: false,
   };
 }
+// Only the two read-only catalog lookups can be retried automatically.
+async function readConversationCatalog<T>(
+  read: () => Promise<T>,
+  current: () => boolean,
+) {
+  try {
+    return await read();
+  } catch (error) {
+    if (!(error instanceof RequestError) || error.status !== 503 || !current())
+      throw error;
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    if (!current()) throw error;
+    return read();
+  }
+}
+
 function message(error: unknown) {
   if (error instanceof RequestError) {
     if (error.code === "conversation_reference_unavailable")
@@ -320,6 +338,7 @@ export function useConversation({
   writable = true,
   independent,
   initialDraft,
+  draftLimit,
   goalContract,
   onDraftChange,
   onAccepted,
@@ -333,6 +352,7 @@ export function useConversation({
   // Other studios can also target a canvas. Only the canvas assistant owns
   // a live selection, including an empty array when nothing is selected.
   const canvasAssistant = !!canvasID && canvasContextIDs !== undefined;
+  const canvasPlanning = createCanvas || canvasAssistant;
   const draftPrefix = `${independent ? "" : projectID}/${creativeBriefID ? `brief/${creativeBriefID}/` : ""}`;
   const draftKey =
     draftPrefix +
@@ -375,7 +395,7 @@ export function useConversation({
     const local = memory?.readSettings(methodKey(draftKey));
     return {
       ...project,
-      modelKey: canvasAssistant ? local?.modelKey : project?.modelKey,
+      modelKey: canvasPlanning ? local?.modelKey : project?.modelKey,
       skills: local?.skills ?? [],
     };
   };
@@ -404,9 +424,15 @@ export function useConversation({
     identity + "/" + JSON.stringify(characterSheet ?? shotProduction ?? null);
   const [limitInput, setLimitInput] = useState<{ key: string; text: string }>();
   const limitText =
-    limitInput?.key === limitKey
+    draftLimit?.text ??
+    (limitInput?.key === limitKey
       ? limitInput.text
-      : String(defaultRunLimitMicros / 1e6);
+      : String(defaultRunLimitMicros / 1e6));
+  function changeLimit(text?: string) {
+    if (draftLimit) draftLimit.change(text);
+    else
+      setLimitInput(text === undefined ? undefined : { key: limitKey, text });
+  }
   const runLimit = readRunLimitMicros(limitText);
   const canvasSelection =
     requestedSelection ?? (shotProduction ? undefined : canvasDraft?.selection);
@@ -427,7 +453,7 @@ export function useConversation({
     ? "canvas"
     : studioContext
       ? "short-drama"
-      : canvasID
+      : canvasID || createCanvas
         ? "canvas"
         : "chat";
   const availableSkills = state.skills.filter((skill) => {
@@ -544,7 +570,7 @@ export function useConversation({
     : undefined;
   const lastModelKey: unknown = lastManifest?.model_key;
   const autoMode =
-    canvasAssistant &&
+    canvasPlanning &&
     (settings.modelKey === null ||
       (settings.modelKey === undefined &&
         (lastManifest?.planning_mode === "auto" || !lastModelKey)));
@@ -659,8 +685,11 @@ export function useConversation({
     if (mentionError) return { allowed: false, reason: mentionError };
     if (!runLimit)
       return { allowed: false, reason: "请填写有效的本轮费用上限" };
-    if (activeCanvasMentions && draftText(draft).trim() === "@")
+    const input = draftText(draft).trim();
+    if (input === "@")
       return { allowed: false, reason: "请选择要引用的节点或素材" };
+    if (input === "/")
+      return { allowed: false, reason: "请选择技能或输入创作要求" };
     if (needsSkill && state.skillCatalogError)
       return {
         allowed: false,
@@ -817,7 +846,7 @@ export function useConversation({
     setSettingsRecord({ identity, settings: next });
     memory?.saveSettings(projectID, {
       ...next,
-      modelKey: canvasAssistant
+      modelKey: canvasPlanning
         ? memory.readSettings(projectID)?.modelKey
         : next.modelKey,
       skills: [],
@@ -826,7 +855,7 @@ export function useConversation({
       methodKey(state.sessionID ? draftPrefix + state.sessionID : draftKey),
       {
         skills: next.skills,
-        ...(canvasAssistant ? { modelKey: next.modelKey } : {}),
+        ...(canvasPlanning ? { modelKey: next.modelKey } : {}),
       },
     );
   }
@@ -1074,14 +1103,18 @@ export function useConversation({
     const { isCurrent: inContext } = captureRequestContext();
     const isCurrent = () => !controller.signal.aborted && inContext();
     patch((old) => ({ ...old, modelCatalogLoading: true }));
-    void readProjectModelCatalog(
-      {
-        project_id: projectID,
-        capability: "text.generate",
-        mode: "text_to_text",
-        limit: 200,
-      },
-      { signal: controller.signal },
+    void readConversationCatalog(
+      () =>
+        readProjectModelCatalog(
+          {
+            project_id: projectID,
+            capability: "text.generate",
+            mode: "text_to_text",
+            limit: 200,
+          },
+          { signal: controller.signal },
+        ),
+      isCurrent,
     )
       .then((models) => {
         if (!isCurrent()) return;
@@ -1110,9 +1143,9 @@ export function useConversation({
     const { isCurrent: inContext } = captureRequestContext();
     const isCurrent = () => !controller.signal.aborted && inContext();
     patch((old) => ({ ...old, skillsLoading: true, skillCatalogError: false }));
-    void listAgentSkills(
-      { pid: projectID },
-      { signal: controller.signal },
+    void readConversationCatalog(
+      () => listAgentSkills({ pid: projectID }, { signal: controller.signal }),
+      isCurrent,
     ).then(
       (skills) => {
         if (isCurrent())
@@ -1326,7 +1359,7 @@ export function useConversation({
         receipt.root_run_id === old.activeRunID ? old.controlFeedback : null,
     }));
     if (!command.body.retry_of_run_id) {
-      setLimitInput(undefined);
+      changeLimit();
       creationFlow.clear();
       if (canonical(latestDraft.current) === canonical(command.draft)) {
         canvasDraft?.clear();
@@ -1339,7 +1372,10 @@ export function useConversation({
       canonical(latestDraft.current) === canonical(command.draft)
         ? emptyPromptDraft()
         : latestDraft.current;
-    const admittedKey = draftPrefix + command.sessionID!;
+    // A newly created canvas opens the project-owned sidebar, even when
+    // creation started in the independent home workspace.
+    const admittedKey =
+      (createCanvas ? `${projectID}/` : draftPrefix) + command.sessionID!;
     memory?.saveDraft(admittedKey, remaining);
     if (draftKey !== admittedKey) {
       const newDraftKey = methodKey(draftKey);
@@ -2059,7 +2095,7 @@ export function useConversation({
       text: limitText,
       valid: !!runLimit,
       inline: !!characterSheet || !!shotProduction,
-      change: (text: string) => setLimitInput({ key: limitKey, text }),
+      change: changeLimit,
     },
     methodFixed: !!requiredPin || !!creationFlow.flow,
     creationFlow:

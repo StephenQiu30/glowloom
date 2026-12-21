@@ -89,6 +89,7 @@ export function paragraphTextReference(
 
 export type ConversationComposerHandle = {
   focusPrompt: () => void;
+  openSkills: () => void;
   attachReference: (reference: ReferenceBinding) => boolean;
 };
 
@@ -185,6 +186,7 @@ export function ConversationComposer({
   const [initial] = useState(() => structuredClone(editorDraft));
   const last = useRef(canonical(initial));
   const hintID = useId();
+  const refreshSkillCatalog = c.refreshSkillCatalog;
   useImperativeHandle(
     ref,
     () => ({
@@ -196,8 +198,12 @@ export function ConversationComposer({
       attachReference(reference) {
         return session?.insertReference(reference, false) ?? false;
       },
+      openSkills() {
+        setSkillsOpen(true);
+        refreshSkillCatalog();
+      },
     }),
-    [session],
+    [session, refreshSkillCatalog],
   );
   useEffect(() => {
     if (!session || !pendingFocus.current) return;
@@ -223,6 +229,7 @@ export function ConversationComposer({
   const unknown = c.phase === "unknown",
     submitting = c.phase === "submitting";
   const promptText = draftText(c.draft).trim();
+  const shortcutOnly = promptText === "@" || promptText === "/";
   const hasInput =
     !!promptText ||
     c.draft.references.length > 0 ||
@@ -318,13 +325,16 @@ export function ConversationComposer({
       ? submitting
       : authorized
         ? !c.canSend
-        : !hasInput;
+        : !hasInput || shortcutOnly;
+  const canvasStart = compactEntry === "landing";
+  const canvasComposer = panel === "canvas" || canvasStart;
+  const homeEntry = homeGeneration && !standalone;
   const showBlockedReason = Boolean(
     c.canvasMentionError ||
-    (panel === "canvas" &&
+    ((canvasComposer || homeEntry) &&
       authorized &&
       hasInput &&
-      promptText !== "@" &&
+      !shortcutOnly &&
       disabled &&
       !c.active &&
       !c.modelCatalogLoading &&
@@ -332,9 +342,9 @@ export function ConversationComposer({
       c.sendReason),
   );
   const inlineReferences = Boolean(compactEntry || textReference);
-  const homeEntry = homeGeneration && !standalone;
+  const actionsAtEnd = !inlineReferences || !!panel || canvasStart;
 
-  const inlineSkills = panel === "canvas" && c.settings.skills.length > 0;
+  const inlineSkills = canvasComposer && c.settings.skills.length > 0;
   function removeSkill(id: string) {
     c.changeSettings({
       ...c.settings,
@@ -395,7 +405,7 @@ export function ConversationComposer({
       models={c.models}
       value={c.model?.current_version?.id}
       autoMode={
-        panel === "canvas"
+        canvasComposer
           ? {
               active: c.autoMode,
               onSelect: () =>
@@ -417,13 +427,13 @@ export function ConversationComposer({
     />
   );
   const limitField = authorized && !c.denied && c.runLimit && (
-    <div className="grid min-w-0 gap-1 py-1">
-      <Label className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+    <div className="grid min-w-0 gap-1">
+      <Label className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
         本轮费用上限（元）
         <Input
           inputMode="decimal"
           autoComplete="off"
-          className="h-8 w-28 text-sm"
+          className="h-8 w-24 text-sm tabular-nums max-md:h-11"
           aria-label="本轮费用上限（元）"
           value={c.runLimit.text}
           maxLength={14}
@@ -442,6 +452,7 @@ export function ConversationComposer({
   const preferencesLabel = drama ? "模型与偏好" : "创作设置";
   const preferences = (
     <Popover>
+      {panel === "canvas" && <PopoverAnchor virtualRef={anchor} />}
       <PopoverTrigger asChild>
         <ComposerToolbarButton
           id={settingsTriggerId}
@@ -468,12 +479,17 @@ export function ConversationComposer({
       </PopoverTrigger>
       <PopoverContent
         align="start"
-        side={homeEntry ? "bottom" : "top"}
+        side={homeEntry || canvasStart ? "bottom" : "top"}
         collisionPadding={8}
         aria-label={preferencesLabel}
         data-canvas-no-zoom=""
         data-canvas-shortcuts-ignore=""
-        className="@container max-h-(--radix-popover-content-available-height) w-xl max-w-(--radix-popover-content-available-width) overflow-y-auto"
+        className={cn(
+          "@container max-h-(--radix-popover-content-available-height) max-w-(--radix-popover-content-available-width) overflow-y-auto overscroll-contain rounded-2xl",
+          panel === "canvas"
+            ? "w-[min(38rem,var(--radix-popover-trigger-width))]"
+            : "w-[38rem]",
+        )}
       >
         <PopoverTitle className={cn(!drama && "sr-only")}>
           {preferencesLabel}
@@ -484,7 +500,6 @@ export function ConversationComposer({
             {modelPicker}
           </div>
         )}
-        {!c.runLimit?.inline && limitField}
         <ConversationMediaSettings
           projectID={projectID}
           authorized={authorized && !c.denied}
@@ -494,6 +509,7 @@ export function ConversationComposer({
             c.changeSettings({ ...c.settings, mediaPreferences })
           }
         />
+        {!c.runLimit?.inline && limitField}
         {projectSetting}
       </PopoverContent>
     </Popover>
@@ -565,7 +581,17 @@ export function ConversationComposer({
         className="conversation-composer relative min-w-0 text-left"
         data-storyboard-input={!!textReference || undefined}
         data-compact-entry={compactEntry || undefined}
-        data-has-input={(compactEntry === "landing" && hasInput) || undefined}
+        data-has-input={
+          (canvasStart &&
+            (hasInput ||
+              inlineSkills ||
+              unknown ||
+              submitting ||
+              c.active ||
+              !!c.quote ||
+              (!!c.runLimit && !c.runLimit.valid))) ||
+          undefined
+        }
         aria-label="创作输入"
       >
         {c.quote ? (
@@ -690,11 +716,9 @@ export function ConversationComposer({
                   ? "输入想法，或用 @ 引用素材"
                   : panel && panel !== "canvas"
                     ? "输入想法、剧本或参考，用 / 选技能，@ 引用素材"
-                    : compactEntry && panel !== "canvas"
+                    : compactEntry && !canvasComposer
                       ? "输入想法、剧本或上传参考"
-                      : homeEntry
-                        ? "输入想法、剧本或参考，用 / 选技能，@ 引用素材"
-                        : "输入想法、剧本或上传参考，支持 / 使用技能，@ 添加主体，和 Agent 一起创作"
+                      : "输入想法、剧本或上传参考，支持 / 使用技能，@ 添加主体，和 Agent 一起创作"
               }
               placeholderContent={
                 c.methodFixed ? (
@@ -703,16 +727,14 @@ export function ConversationComposer({
                   compactEntry !== "landing" &&
                   !panel ? undefined : (
                   <>
-                    {homeEntry
-                      ? "输入想法、剧本或参考，用 "
-                      : "输入想法、剧本或上传参考，支持 "}
+                    输入想法、剧本或上传参考，支持{" "}
                     <PromptShortcutButton
                       aria-label="使用技能快捷入口"
                       onClick={openSkillShortcut}
                     >
                       {"/"}
                     </PromptShortcutButton>{" "}
-                    {homeEntry ? "选技能， " : "使用技能， "}
+                    使用技能，{" "}
                     <PromptShortcutButton
                       aria-label={
                         c.canvasMentions
@@ -726,9 +748,7 @@ export function ConversationComposer({
                     </PromptShortcutButton>{" "}
                     {drama
                       ? "添加素材，和短剧 Agent 一起创作"
-                      : homeEntry
-                        ? "引用素材"
-                        : "添加主体，和 Agent 一起创作"}
+                      : "添加主体，和 Agent 一起创作"}
                   </>
                 )
               }
@@ -775,7 +795,7 @@ export function ConversationComposer({
                 );
               }}
               onRequestSubmit={() => {
-                if (!authorized && hasInput && compactEntry === "landing")
+                if (!authorized && !disabled && (canvasStart || homeEntry))
                   onChooseProject();
                 else if (c.canSend) void c.send();
               }}
@@ -788,7 +808,7 @@ export function ConversationComposer({
           role="group"
         >
           {inlineReferences && referenceControls}
-          {!drama && inlineReferences && !panel && modelPicker}
+          {!drama && !actionsAtEnd && modelPicker}
           {headerActions ?? (
             <span className="flex h-(--toolbar-control-size) items-center gap-1.5 rounded-lg bg-accent/60 px-2.5 text-sm font-medium text-foreground">
               <Sparkles aria-hidden="true" className="size-(--ui-icon-size)" />
@@ -813,7 +833,9 @@ export function ConversationComposer({
                   type="button"
                   variant="ghost"
                   aria-label={
-                    drama || panel === "canvas" ? "使用技能" : "选择技能或专家"
+                    drama || canvasComposer || homeEntry
+                      ? "使用技能"
+                      : "选择技能或专家"
                   }
                   data-drama-tool={drama || undefined}
                   size="sm"
@@ -824,7 +846,9 @@ export function ConversationComposer({
                       drama ? undefined : panel ? "sr-only" : "max-sm:sr-only"
                     }
                   >
-                    {standalone || drama ? "技能" : "技能与专家"}
+                    {standalone || drama || canvasComposer || homeEntry
+                      ? "技能"
+                      : "技能与专家"}
                     {c.settings.skills.length
                       ? ` ${c.settings.skills.length}`
                       : ""}
@@ -920,7 +944,7 @@ export function ConversationComposer({
             </Popover>
           )}
           {drama && preferences}
-          {(!inlineReferences || panel) && (
+          {actionsAtEnd && (
             <ComposerToolbarButton
               type="button"
               variant="ghost"
@@ -945,7 +969,7 @@ export function ConversationComposer({
             className="ml-auto max-w-full shrink-0"
           >
             <span className="sr-only">对话模型</span>
-            {!drama && (!inlineReferences || panel) && modelPicker}
+            {!drama && actionsAtEnd && modelPicker}
             {unknown && !c.active ? (
               <ComposerToolbarButton
                 aria-label={label}
