@@ -12,6 +12,48 @@ export function canvasRevision(input: unknown) {
     : undefined;
 }
 
+// Only include authorized display fields in the user message. A preview
+// can be incomplete; edits of longer text still need a detail read.
+const sceneOverview = z.object({
+  canvas_id: z.uuid(),
+  writable: z.literal(true),
+  revision: z.unknown(),
+  commit_seq: z.unknown(),
+  truncated_list: z.boolean().optional(),
+  nodes: z
+    .array(
+      z.object({
+        id: z.uuid(),
+        node_type: z.string().max(64),
+        title: z.string().max(256),
+        text_preview: z.string().max(321).optional(),
+      }),
+    )
+    .max(200),
+});
+
+export function canvasSceneContext(canvasId: string, data: unknown) {
+  const snapshot = sceneOverview.safeParse(data).data;
+  const revision = canvasRevision(snapshot?.revision);
+  if (
+    !snapshot ||
+    snapshot.canvas_id !== canvasId ||
+    !revision ||
+    canvasRevision(snapshot.commit_seq) === undefined
+  )
+    throw new Error('canvas_inspect_required');
+  const {nodes, truncated_list} = snapshot;
+  const context = {
+    canvas_id: canvasId,
+    revision,
+    truncated_list: !!truncated_list || nodes.length > 32,
+    nodes: nodes.slice(0, 32),
+  };
+  return JSON.stringify(context)
+    .replaceAll('<', '\\u003c')
+    .replaceAll('>', '\\u003e');
+}
+
 const createdScene = z.object({
   status: z.literal('written'),
   canvas_id: z.uuid(),

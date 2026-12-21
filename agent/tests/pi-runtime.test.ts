@@ -124,6 +124,160 @@ afterEach(() => {
 });
 
 describe('Pi creative runtime with the Vercel gateway', () => {
+  it('primes the selected scene from a scoped read so a patch and a reply fit two model requests', async () => {
+    const canvasId = '02104d0f-a3e2-4a52-9024-106aece108ee';
+    const id = '0c707756-d541-4267-9891-2100cf308811';
+    const projection = {
+      canvas_id: canvasId,
+      writable: true,
+      revision: '8',
+      commit_seq: '7',
+      nodes: [
+        {
+          id,
+          node_type: 'text',
+          title: '回信',
+          text_preview: '<信>来自明天</信>',
+          private_field: 'not-for-model',
+        },
+      ],
+    };
+    const inspect = mockFn(async (args: Record<string, unknown>) => ({
+      structuredContent: args.node_ids
+        ? {
+            ...projection,
+            revision: '9',
+            commit_seq: '8',
+            details: [{id, title: '回信', text: '童年的声音'}],
+          }
+        : projection,
+    }));
+    const patch = mockFn(async () => ({
+      structuredContent: {
+        canvas_id: canvasId,
+        status: 'updated',
+        revision: '9',
+        commit_seq: '8',
+        operation_count: 1,
+      },
+    }));
+    const tools = wrapMcpToolsetWithHarness(
+      {
+        canvas_inspect: {
+          inputSchema: z.object({}),
+          execute: inspect,
+          mcp: {_meta: {effect: 'read', roles: ['producer']}},
+        },
+        canvas_patch_nodes: {
+          inputSchema: z.object({
+            updates: z.array(z.object({node_id: z.string(), text: z.string()})),
+            expected_revision: z.number(),
+          }),
+          execute: patch,
+          mcp: {_meta: {effect: 'write', roles: ['producer']}},
+        },
+      },
+      {runId: identity.runId, verifyScene: true},
+    );
+    const runtime = createScopedPiProducer({
+      model: model(),
+      prompts,
+      stageOnly: false,
+      workspace: undefined,
+    });
+    const reqs = gateway((_req, turn) =>
+      turn === 1
+        ? {
+            name: 'canvas_patch_nodes',
+            args: {
+              expected_revision: 8,
+              updates: [{node_id: id, text: '童年的声音'}],
+            },
+          }
+        : '原卡已更新',
+    );
+    const result = await runtime.generate('请原地续写回信', {
+      ...defaultOptions,
+      currentCanvasId: canvasId,
+      requireCanvasScene: true,
+      maxSteps: 2,
+      runBudget: new RunLoopBudget(2, 2),
+      toolsets: {glowloom: tools},
+    });
+    expect(result.text).toBe('原卡已更新');
+    expect(reqs).toHaveLength(2);
+    const first = reqs[0]!.messages;
+    const user = first.find(m => m.role === 'user')?.content;
+    expect(user).toContain('来自明天');
+    expect(user).not.toContain('<信>');
+    expect(first.find(m => m.role === 'system')?.content).not.toContain(
+      '来自明天',
+    );
+    expect(JSON.stringify(first)).not.toContain('not-for-model');
+    expect(patch).toHaveBeenCalledTimes(1);
+    expect(inspect).toHaveBeenCalledTimes(2);
+  });
+
+  it('refuses a mismatched or read-only scene before inference and leaves ordinary chat alone', async () => {
+    const canvas_id = '02104d0f-a3e2-4a52-9024-106aece108ee';
+    const before = {
+      canvas_id,
+      writable: true,
+      revision: '1',
+      commit_seq: '0',
+      nodes: [],
+    };
+    let data: object = before;
+    const inspect = mockFn(async () => ({structuredContent: data}));
+    const toolsets = {
+      glowloom: {
+        canvas_inspect: {
+          inputSchema: z.object({}),
+          execute: inspect,
+          mcp: {_meta: {effect: 'read', roles: ['producer']}},
+        },
+      },
+    };
+    const runtime = createScopedPiProducer({
+      model: model(),
+      prompts,
+      stageOnly: false,
+      workspace: undefined,
+    });
+    const calls = gateway(() => '已收到');
+    const config = {
+      ...defaultOptions,
+      currentCanvasId: canvas_id,
+      requireCanvasScene: true,
+      toolsets,
+    };
+    for (const invalid of [
+      {writable: false},
+      {canvas_id: '11111111-1111-4111-8111-111111111111'},
+      {commit_seq: undefined},
+      {nodes: undefined},
+    ]) {
+      data = {...before, ...invalid};
+      await expect(runtime.generate('修改画布', config)).rejects.toThrow(
+        'canvas_inspect_required',
+      );
+    }
+    expect(calls).toHaveLength(0);
+    expect(inspect).toHaveBeenCalledTimes(4);
+    await expect(
+      runtime.generate('修改画布', {
+        ...config,
+        runBudget: new RunLoopBudget(1, 0),
+      }),
+    ).rejects.toThrow('tool limit');
+    const answer = await runtime.generate('仅对话', {
+      ...config,
+      requireCanvasScene: false,
+    });
+    expect(answer.text).toBe('已收到');
+    expect(inspect).toHaveBeenCalledTimes(4);
+  });
+
   const canvasEnv = process.env.GLOWLOOM_TEST_INDEPENDENT_CANVAS_ORIGIN;
   (canvasEnv ? it : it.skip)(
     'calls the isolated Canvas MCP through the Pi tool loop',
@@ -150,6 +304,7 @@ describe('Pi creative runtime with the Vercel gateway', () => {
         const tools = await client.listTools();
         const events: string[] = [];
         let revision: number | undefined;
+        let canvasId: string | undefined;
         const edits: string[] = [];
         const requests = gateway((_body, turn) => {
           if (turn === 1)
@@ -169,8 +324,7 @@ describe('Pi creative runtime with the Vercel gateway', () => {
               },
             };
           if (turn === 2) return '已在画布创建卡片';
-          if (turn === 3) return {name: 'canvas_inspect', args: {}};
-          if (turn === 4)
+          if (turn === 3)
             return {
               name: 'canvas_patch_nodes',
               args: {
@@ -194,6 +348,7 @@ describe('Pi creative runtime with the Vercel gateway', () => {
               onCanvasSceneApplied: event => {
                 events.push(...event.createdNodeIds);
                 revision = event.revision;
+                canvasId = event.canvasId;
               },
             }),
           },
@@ -212,6 +367,8 @@ describe('Pi creative runtime with the Vercel gateway', () => {
         expect(revision).toBeDefined();
         const next = await producer.generate('在原画布上直接修改第二镜的文字', {
           ...defaultOptions,
+          currentCanvasId: canvasId!,
+          maxSteps: 2,
           requireCanvasScene: true,
           toolsets: {
             glowloom: wrapMcpToolsetWithHarness(tools, {
@@ -226,6 +383,10 @@ describe('Pi creative runtime with the Vercel gateway', () => {
             }),
           },
         });
+        expect(
+          requests[2]?.messages.findLast(m => m.role === 'user')?.content,
+        ).toContain(events[0]);
+        expect(requests).toHaveLength(4);
         expect(edits).toEqual(events);
         expect(next.text).toBe('原卡已更新');
       } finally {
