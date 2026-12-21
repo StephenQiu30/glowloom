@@ -122,3 +122,53 @@ it('reads only unshadowed files and picks up fallback edits without caching pack
     await rm(root, {recursive: true, force: true});
   }
 });
+
+it('reuses only identical built-in bytes without sharing mutable results or trusting a stale digest', async () => {
+  const parser = new SkillParserService();
+  const name = 'scene-preview';
+  const bodyFile = Buffer.from(body(name));
+  const makeFiles = (text: Buffer) =>
+    new Map([
+      ['SKILL.md', text],
+      ['assets/frame.webp', Buffer.from([255, 0, 23])],
+    ]);
+  const first = parser.parsePackage(name, makeFiles(bodyFile), 'builtin');
+  first.runtime.entries.length = 0;
+  first.blobs.length = 0;
+  const freshBody = Buffer.from(bodyFile);
+  const decode = jest.spyOn(freshBody, 'toString');
+  const files = makeFiles(freshBody);
+  const same = parser.parsePackage(name, files, 'builtin');
+  expect(same.digest).toBe(first.digest);
+  expect(same.runtime.entries).toEqual(['canvas']);
+  expect(same.blobs.length).toBe(2);
+  expect(decode).not.toHaveBeenCalled();
+  files.get('assets/frame.webp')![0] = 33;
+  expect(parser.parsePackage(name, files, 'builtin').digest).not.toBe(
+    first.digest,
+  );
+  files.delete('assets/frame.webp');
+  expect(parser.parsePackage(name, files, 'builtin').blobs).toHaveLength(1);
+  files.set('SKILL.md', Buffer.from('malformed'));
+  expect(() => parser.parsePackage(name, files, 'builtin')).toThrow();
+  const privateFiles = makeFiles(Buffer.from(bodyFile));
+  expect(parser.parsePackage(name, privateFiles, 'project').sourceKind).toBe(
+    'project',
+  );
+
+  const record = {
+    name,
+    sourceKind: 'builtin' as const,
+    body: body(name),
+    resourceHash: first.digest,
+    resources: {'assets/frame.webp': Buffer.from([255, 0, 23])},
+    enabled: true,
+  };
+  const db = new DbSkillProvider(async () => [record], parser);
+  expect(await db.list()).toHaveLength(1);
+  record.resources['assets/frame.webp'][0] = 2;
+  expect((await db.catalog()).blocked.has(name)).toBe(true);
+  record.resources['assets/frame.webp'][0] = 255;
+  record.enabled = false;
+  expect(await db.list()).toEqual([]);
+});

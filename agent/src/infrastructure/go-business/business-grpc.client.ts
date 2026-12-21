@@ -24,7 +24,7 @@ export interface BusinessGrpcSkillRecord {
   sourceKind:
     'builtin' | 'mounted' | 'marketplace' | 'team' | 'project' | 'private';
   body: string;
-  resources: Record<string, string>;
+  resources: Record<string, string | Uint8Array>;
 }
 
 const VALID_SOURCE_KINDS = new Set<BusinessGrpcSkillRecord['sourceKind']>([
@@ -216,14 +216,6 @@ export class BusinessGrpcClient {
               });
               continue;
             }
-            const resources: Record<string, string> = {};
-            for (const [relPath, raw] of Object.entries(item.resources ?? {})) {
-              if (typeof raw === 'string') {
-                resources[relPath] = raw;
-              } else {
-                resources[relPath] = Buffer.from(raw).toString('base64');
-              }
-            }
             records.push({
               name: item.name,
               enabled: true,
@@ -231,7 +223,7 @@ export class BusinessGrpcClient {
                 item.source_kind as BusinessGrpcSkillRecord['sourceKind'],
               ...(item.resource_hash ? {resourceHash: item.resource_hash} : {}),
               body: item.body,
-              resources,
+              resources: item.resources ?? {},
             });
           }
           resolve(records);

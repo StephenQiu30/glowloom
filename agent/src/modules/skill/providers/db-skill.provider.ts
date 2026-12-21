@@ -12,7 +12,7 @@ export interface RemoteSkillRecord {
   resourceHash?: string;
   sourceKind: SkillSourceKind;
   body: string;
-  resources?: Record<string, string>;
+  resources?: Record<string, string | Uint8Array>;
 }
 
 export type RemoteSkillFetcher = (
@@ -53,7 +53,15 @@ export class DbSkillProvider implements SkillProvider {
         )) {
           if (relPath === 'SKILL.md')
             throw new Error('Skill body must not be shadowed by a resource');
-          files.set(relPath, Buffer.from(encoded, 'base64'));
+          // gRPC already delivers bytes. Legacy JSON providers use base64.
+          files.set(
+            relPath,
+            typeof encoded === 'string'
+              ? Buffer.from(encoded, 'base64')
+              : Buffer.isBuffer(encoded)
+                ? encoded
+                : Buffer.from(encoded),
+          );
         }
         const pkg = this.parser.parsePackage(
           record.name,

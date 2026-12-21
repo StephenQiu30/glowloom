@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 import {Injectable} from '@nestjs/common';
 import {parse} from 'yaml';
 import {z} from 'zod';
@@ -31,13 +32,45 @@ function optionalInt(value: unknown): number | undefined {
   return undefined;
 }
 
+// Only immutable built-in contents can be reused. The providers still read
+// publication state, visibility, and every current file on each discovery.
+const maxBuiltinBytes = 16 * 1024 * 1024;
+const maxBuiltins = 128;
+function matchesFiles(
+  pkg: DynamicSkillPackage,
+  files: ReadonlyMap<string, Buffer>,
+) {
+  const {entries} = pkg.tree;
+  if (files.size !== Object.keys(entries).length) return false;
+  for (const [path, data] of files) {
+    const entry = Object.hasOwn(entries, path) ? entries[path] : undefined;
+    if (
+      !entry ||
+      data.length !== entry.size ||
+      createHash('sha256').update(data).digest('hex') !== entry.blobHash
+    )
+      return false;
+  }
+  return true;
+}
+
 @Injectable()
 export class SkillParserService {
+  private readonly builtins = new Map<
+    string,
+    {pkg: DynamicSkillPackage; bytes: number}
+  >();
+  private builtinBytes = 0;
+
   parsePackage(
     name: string,
     files: ReadonlyMap<string, Buffer>,
     sourceKind: SkillSourceKind,
   ): DynamicSkillPackage {
+    const previous =
+      sourceKind === 'builtin' ? this.builtins.get(name) : undefined;
+    if (previous && matchesFiles(previous.pkg, files))
+      return structuredClone(previous.pkg);
     const pinned = pinSkill(name, files, sourceKind !== 'mounted');
     const rawSkillMd = files.get('SKILL.md')?.toString('utf8') ?? '';
     const frontmatterRaw =
@@ -117,11 +150,30 @@ export class SkillParserService {
       );
     for (const tool of runtime.tools)
       skillToolBinding(tool, runtime.mcpServers);
-    return {
+    const pkg = {
       ...pinned,
       ...(runtime.title ? {catalogTitle: runtime.title} : {}),
       sourceKind,
       runtime,
     };
+    if (sourceKind === 'builtin') {
+      const bytes = Object.values(pkg.tree.entries).reduce(
+        (n, e) => n + e.size,
+        0,
+      );
+      if (bytes <= maxBuiltinBytes) {
+        this.builtinBytes -= previous?.bytes ?? 0;
+        if (
+          this.builtinBytes + bytes > maxBuiltinBytes ||
+          (!previous && this.builtins.size >= maxBuiltins)
+        ) {
+          this.builtins.clear();
+          this.builtinBytes = 0;
+        }
+        this.builtins.set(name, {pkg: structuredClone(pkg), bytes});
+        this.builtinBytes += bytes;
+      }
+    }
+    return pkg;
   }
 }
