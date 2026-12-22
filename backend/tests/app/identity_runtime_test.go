@@ -9,7 +9,6 @@ import (
 
 	"github.com/google/uuid"
 	"go.uber.org/zap"
-	"gorm.io/gorm"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app/identityruntime"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
@@ -17,18 +16,6 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/objectstorage"
 )
 
-func TestPreparedAgreementCannotEnableRegistration(t *testing.T) {
-	auth, err := identityruntime.NewAuth(&gorm.DB{}, config.Config{IdentityKey: publicTestKey(t), IdentityTermsVersion: "2026-10-15.1", IdentityMailSourceHourlyLimit: 10, IdentityMailGlobalHourlyLimit: 100}, time.Now)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := auth.StartRegistration(t.Context(), "alice@example.com", ""); !errors.Is(err, identity.ErrRegistrationUnavailable) {
-		t.Fatalf("prepared package registration: %v", err)
-	}
-	if _, err := auth.CompleteRegistration(t.Context(), identity.CompleteRegistrationInput{TermsVersion: "2026-10-15.1", TermsAccepted: true}); !errors.Is(err, identity.ErrRegistrationUnavailable) {
-		t.Fatalf("prepared package completion: %v", err)
-	}
-}
 
 type mailLoopFixture struct{ entered, ended chan struct{} }
 
@@ -80,7 +67,7 @@ func TestSessionV2VerifierOnly(t *testing.T) {
 	codec := &wiringTokens{signingDisabled: true}
 	coordinator := &wiringCoordinator{}
 	auth := identity.NewEmailAuth(wiringStore{}, proofFixture{}, identity.EmailPolicy{}, time.Now)
-	if err := identityruntime.ConfigureSessionSecurity(auth, config.Config{}, identityruntime.SessionDependencies{Tokens: codec, Coordinator: coordinator}); err != nil {
+	if err := identityruntime.ConfigureSessionSecurity(auth, config.Config{}, identityruntime.SessionDependencies{Tokens: codec, Receipts: receiptFixture{}, Coordinator: coordinator}); err != nil {
 		t.Fatal(err)
 	}
 	_, err := auth.CurrentAccess(t.Context(), "access", "csrf", identity.NoActivity)
@@ -92,7 +79,7 @@ func TestSessionV2VerifierOnly(t *testing.T) {
 	}
 	storeErr := errors.New("observable transaction boundary")
 	logoutAuth := identity.NewEmailAuth(sessionWiringErrorStore{err: storeErr}, proofFixture{}, identity.EmailPolicy{}, time.Now)
-	if err := identityruntime.ConfigureSessionSecurity(logoutAuth, config.Config{}, identityruntime.SessionDependencies{Tokens: codec, Coordinator: coordinator}); err != nil {
+	if err := identityruntime.ConfigureSessionSecurity(logoutAuth, config.Config{}, identityruntime.SessionDependencies{Tokens: codec, Receipts: receiptFixture{}, Coordinator: coordinator}); err != nil {
 		t.Fatal(err)
 	}
 	if err := logoutAuth.LogoutCurrentWithRefresh(t.Context(), base64.RawURLEncoding.EncodeToString(make([]byte, 32)), "csrf", uuid.New()); !errors.Is(err, storeErr) {

@@ -40,7 +40,7 @@ func NewAuth(database *gorm.DB, cfg config.Config, now func() time.Time) (*ident
 	return identityapp.NewEmailAuth(pgidentity.NewInvitationEmailStore(database, func(tx *gorm.DB) identityapp.TeamGovernance {
 		return pgworkspace.NewTeamGovernance(tx, pggateway.NewTeamCreditBook(tx))
 	}), protector, identityapp.EmailPolicy{
-		TermsVersion: http.AcceptedLegalVersion(cfg.IdentityTermsVersion), SourceHourlyLimit: cfg.IdentityMailSourceHourlyLimit, GlobalHourlyLimit: cfg.IdentityMailGlobalHourlyLimit,
+		TermsVersion: identityapp.DefaultTermsVersion, SourceHourlyLimit: cfg.IdentityMailSourceHourlyLimit, GlobalHourlyLimit: cfg.IdentityMailGlobalHourlyLimit,
 	}, now), nil
 }
 

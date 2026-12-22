@@ -91,7 +91,7 @@ func TestSessionV2VerifierCannotRefreshExistingChain(t *testing.T) {
 			if err != nil || child.AccessToken == "" || child.RefreshToken == first.RefreshToken {
 				t.Fatalf("normal signer rotation: %v", err)
 			}
-			auth.WithSessionSecurity(verifier, receipts, coordinator).WithSessionIssuance(false)
+			auth.WithSessionSecurity(verifier, receipts, coordinator)
 			now = now.Add(delay)
 			if _, err := auth.CurrentAccess(t.Context(), child.AccessToken, first.CSRFToken, identity.NoActivity); err != nil {
 				t.Fatalf("real verifier lost current access: %v", err)

@@ -431,13 +431,12 @@ func TestSessionV2Application(t *testing.T) {
 			t.Fatal("password rotation failed", e)
 		}
 	})
-	t.Run("rollback retains verification and refresh", func(t *testing.T) {
+	t.Run("verification refresh and logout remain consistent", func(t *testing.T) {
 		a, m, _, _, _ := setup()
 		res, e := a.Login(t.Context(), m.user.Email, "short", false)
 		if e != nil {
 			t.Fatal(e)
 		}
-		a.WithSessionIssuance(false)
 		if _, e = a.CurrentAccess(t.Context(), res.AccessToken, res.CSRFToken, identity.NoActivity); e != nil {
 			t.Fatal(e)
 		}

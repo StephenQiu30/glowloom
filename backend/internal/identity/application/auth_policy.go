@@ -2,6 +2,9 @@ package application
 
 import "context"
 
+// DefaultTermsVersion is the active legal terms identifier recorded on registration.
+const DefaultTermsVersion = "2026-10-15.1"
+
 // AuthPolicyStore supplies the operator's existing registration switch.
 type AuthPolicyStore interface {
 	ReadRegistrationEnabled(context.Context) (bool, error)
@@ -13,16 +16,15 @@ type AuthPolicy struct {
 	TermsVersion, AvailableTermsVersion, ClosedReason string
 }
 
-// AuthPolicyQuery binds registration to an operator-accepted immutable agreement package.
+// AuthPolicyQuery reports whether public registration is currently available.
 type AuthPolicyQuery struct {
-	store                               AuthPolicyStore
-	configuredVersion, availableVersion string
-	mailReady                           bool
+	store     AuthPolicyStore
+	mailReady bool
 }
 
-// NewAuthPolicyQuery uses an already accepted version supplied by composition.
-func NewAuthPolicyQuery(store AuthPolicyStore, configuredVersion, availableVersion string, mailReady bool) *AuthPolicyQuery {
-	return &AuthPolicyQuery{store, configuredVersion, availableVersion, mailReady}
+// NewAuthPolicyQuery constructs a read-only registration policy query.
+func NewAuthPolicyQuery(store AuthPolicyStore, mailReady bool) *AuthPolicyQuery {
+	return &AuthPolicyQuery{store: store, mailReady: mailReady}
 }
 
 // Read returns the effective registration policy without changing settings.
@@ -31,12 +33,10 @@ func (q *AuthPolicyQuery) Read(ctx context.Context) (AuthPolicy, error) {
 	if err != nil {
 		return AuthPolicy{}, err
 	}
-	p := AuthPolicy{AvailableTermsVersion: q.availableVersion}
-	if q.configuredVersion != q.availableVersion {
-		p.ClosedReason = "agreement_not_accepted"
-		return p, nil
+	p := AuthPolicy{
+		TermsVersion:          DefaultTermsVersion,
+		AvailableTermsVersion: DefaultTermsVersion,
 	}
-	p.TermsVersion = q.configuredVersion
 	if !q.mailReady {
 		p.ClosedReason = "mail_unavailable"
 		return p, nil

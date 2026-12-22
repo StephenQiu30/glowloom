@@ -109,7 +109,7 @@ func run() error {
 	api := router.Group("/api", func(c *gin.Context) { c.Header("Cache-Control", "no-store"); c.Next() })
 	authHTTP := identityhttp.NewEmailAuthHandler(auth, origin, false)
 	authHTTP.Register(api)
-	identityhttp.NewAuthPolicyHandler(identity.NewAuthPolicyQuery(store, "", identityhttp.LegalPackageVersion(), false)).Register(api)
+	identityhttp.NewAuthPolicyHandler(identity.NewAuthPolicyQuery(store, false)).Register(api)
 	notifications := identityhttp.NewNotificationHandler(service)
 	notifications.RegisterPublic(api)
 	protected := api.Group("", authHTTP.RequireSession())

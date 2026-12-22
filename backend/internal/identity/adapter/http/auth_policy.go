@@ -1,32 +1,11 @@
 package http
 
 import (
-	"embed"
-	"encoding/json"
-
 	"github.com/gin-gonic/gin"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/httpapi"
 )
-
-//go:embed legal/manifest.json
-var legalPackage embed.FS
-
-// LegalPackageVersion returns the immutable package included in this build.
-func LegalPackageVersion() string {
-	raw, err := legalPackage.ReadFile("legal/manifest.json")
-	if err != nil {
-		return ""
-	}
-	var manifest struct {
-		Version string `json:"version"`
-	}
-	if json.Unmarshal(raw, &manifest) != nil {
-		return ""
-	}
-	return manifest.Version
-}
 
 // AuthPolicyView explains whether registration is currently available.
 type AuthPolicyView struct {
@@ -64,17 +43,4 @@ func (h *AuthPolicyHandler) read(c *gin.Context) {
 		return
 	}
 	c.JSON(200, AuthPolicyView{p.RegistrationEnabled, p.TermsVersion, p.AvailableTermsVersion, p.ClosedReason, "/terms", "/privacy"})
-}
-
-// AcceptedLegalVersion rejects prepared packages even if configuration names them.
-func AcceptedLegalVersion(configured string) string {
-	raw, err := legalPackage.ReadFile("legal/manifest.json")
-	if err != nil {
-		return ""
-	}
-	var manifest struct{ Version, Status string }
-	if json.Unmarshal(raw, &manifest) != nil || manifest.Status != "accepted" || manifest.Version != configured {
-		return ""
-	}
-	return manifest.Version
 }

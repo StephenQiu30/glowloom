@@ -242,33 +242,6 @@ func (m *v2Model) SessionByHash(hash []byte, _ bool) (domain.AuthSession, error)
 	}
 	return domain.AuthSession{}, identity.ErrSessionInvalid
 }
-func TestSessionV2HTTPProtocolSelection(t *testing.T) {
-	r, m, _, auth := sessionHTTPAuthFixture(t, false)
-	auth.WithSessionIssuance(false)
-	login := sessionHTTPRequest(t, r, "POST", "/api/sessions", nil, "")
-	if login.Code != 201 || len(login.Result().Cookies()) != 1 {
-		t.Fatalf("v1 login %d %s", login.Code, login.Body)
-	}
-	legacy := login.Result().Cookies()
-	current := sessionHTTPRequest(t, r, "GET", "/api/session", legacy, "")
-	var p map[string]any
-	if err := json.Unmarshal(current.Body.Bytes(), &p); err != nil {
-		t.Fatal(err)
-	}
-	if p["session_protocol"] != "v1" || p["access_expires_at"] != nil || p["refresh_after_at"] != nil {
-		t.Fatalf("legacy metadata %v", p)
-	}
-	bad := append(append([]*http.Cookie{}, legacy...), &http.Cookie{Name: "glowloom_access", Value: "invalid"})
-	rec := sessionHTTPRequest(t, r, "GET", "/api/session", bad, "")
-	if rec.Code != 401 {
-		t.Fatalf("v2 failure fell back: %d", rec.Code)
-	}
-	for _, s := range m.sessions {
-		if s.ProtocolVersion != 1 {
-			t.Fatal("unexpected protocol change")
-		}
-	}
-}
 func TestSessionV2HTTPSecurityErrors(t *testing.T) {
 	r, m, _ := sessionHTTPFixture(t, false)
 	login := sessionHTTPRequest(t, r, "POST", "/api/sessions", nil, "")
@@ -463,31 +436,6 @@ func TestSessionV2HTTPCookieAmbiguity(t *testing.T) {
 		})
 	}
 }
-func TestSessionV2HTTPLegacyCookieAmbiguity(t *testing.T) {
-	r, m, now, auth := sessionHTTPAuthFixture(t, false)
-	auth.WithSessionIssuance(false)
-	login := sessionHTTPRequest(t, r, "POST", "/api/sessions", nil, "")
-	legacy := login.Result().Cookies()
-	var session identityhttp.EmailSessionView
-	if err := json.Unmarshal(login.Body.Bytes(), &session); err != nil {
-		t.Fatal(err)
-	}
-	var sid uuid.UUID
-	for id := range m.sessions {
-		sid = id
-	}
-	initial := m.sessions[sid].LastActiveAt
-	*now = now.Add(time.Minute)
-	for _, name := range []string{"glowloom_session", "__Host-glowloom_access", "__Host-glowloom_refresh", "__Host-glowloom_csrf", "glowloom_access", "glowloom_refresh", "glowloom_csrf"} {
-		cookies := append(append([]*http.Cookie{}, legacy...), &http.Cookie{Name: name, Value: "bad-second"})
-		for _, tc := range []struct{ method, path string }{{"GET", "/api/session"}, {"POST", "/api/me/reauthentication"}, {"DELETE", "/api/sessions/" + sid.String()}} {
-			rec := sessionHTTPRequest(t, r, tc.method, tc.path, cookies, session.CSRFToken)
-			if rec.Code != 401 || m.sessions[sid].ReauthAt != nil || m.sessions[sid].RevokedAt != nil || !m.sessions[sid].LastActiveAt.Equal(initial) {
-				t.Errorf("legacy fallback/duplicate %s %s: %d", name, tc.path, rec.Code)
-			}
-		}
-	}
-}
 func TestSessionV2HTTPLoginClearsStaleNamespaces(t *testing.T) {
 	for _, secure := range []bool{false, true} {
 		t.Run(map[bool]string{false: "local", true: "secure"}[secure], func(t *testing.T) {
@@ -558,52 +506,5 @@ func TestSessionV2HTTPFolderActivityRoute(t *testing.T) {
 		if rec.Code != 204 || !m.sessions[sid].LastActiveAt.Equal(*now) {
 			t.Errorf("%s :folder_id did not touch", method)
 		}
-	}
-}
-
-func TestSessionV2HTTPPasswordReplacesLegacyCookies(t *testing.T) {
-	r, _, _, auth := sessionHTTPAuthFixture(t, false)
-	auth.WithSessionIssuance(false)
-	login := sessionHTTPRequest(t, r, "POST", "/api/sessions", nil, "")
-	cookies := login.Result().Cookies()
-	var session identityhttp.EmailSessionView
-	if err := json.Unmarshal(login.Body.Bytes(), &session); err != nil {
-		t.Fatal(err)
-	}
-	auth.WithSessionIssuance(true)
-	req := httptest.NewRequestWithContext(t.Context(), "POST", "/api/me/password", bytes.NewBufferString(`{"expected_credential_epoch":"1","current_password":"short","new_password":"NewStrongPassword789!","confirm_password":"NewStrongPassword789!"}`))
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Origin", "https://fixture.invalid")
-	req.Header.Set("Idempotency-Key", uuid.NewString())
-	req.Header.Set("X-CSRF-Token", session.CSRFToken)
-	for _, c := range cookies {
-		req.AddCookie(c)
-	}
-	rec := httptest.NewRecorder()
-	r.ServeHTTP(rec, req)
-	if rec.Code != 200 {
-		t.Fatalf("legacy password transition %d %s", rec.Code, rec.Body)
-	}
-	jar := map[string]*http.Cookie{}
-	for _, c := range cookies {
-		jar[c.Name] = c
-	}
-	for _, c := range rec.Result().Cookies() {
-		if c.MaxAge < 0 {
-			delete(jar, c.Name)
-		} else {
-			jar[c.Name] = c
-		}
-	}
-	if _, ok := jar["glowloom_session"]; ok {
-		t.Fatal("v2 password issuance retained conflicting legacy cookie")
-	}
-	cookies = nil
-	for _, c := range jar {
-		cookies = append(cookies, c)
-	}
-	current := sessionHTTPRequest(t, r, "GET", "/api/session", cookies, "")
-	if current.Code != 200 {
-		t.Fatalf("post-password current %d", current.Code)
 	}
 }

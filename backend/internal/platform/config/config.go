@@ -71,13 +71,11 @@ type Config struct {
 	SMTPPassword                   string
 	SMTPFromEmail                  string
 	SMTPFromName                   string
-	IdentitySessionV2Enabled       bool
 	IdentityJWTPrivateKey          string
 	IdentityJWTVerifyKeys          string
 	IdentityJWTActiveKID           string
 	IdentityRefreshReceiptKey      string
 	IdentityKey                    string
-	IdentityTermsVersion           string
 	IdentityMailSourceHourlyLimit  int
 	IdentityMailGlobalHourlyLimit  int
 	CreditCommandRequestsPerMinute int
@@ -175,7 +173,6 @@ func Load() (Config, error) {
 		SMTPPassword:                   v.GetString("SMTP_PASSWORD"),
 		SMTPFromEmail:                  strings.TrimSpace(v.GetString("SMTP_FROM_EMAIL")),
 		SMTPFromName:                   strings.TrimSpace(v.GetString("SMTP_FROM_NAME")),
-		IdentitySessionV2Enabled:       v.GetBool("GLOWLOOM_IDENTITY_SESSION_V2_ENABLED"),
 		IdentityJWTPrivateKey:          strings.TrimSpace(v.GetString("GLOWLOOM_IDENTITY_JWT_PRIVATE_KEY")),
 		IdentityJWTVerifyKeys:          strings.TrimSpace(v.GetString("GLOWLOOM_IDENTITY_JWT_VERIFY_KEYS")),
 		IdentityJWTActiveKID:           strings.TrimSpace(v.GetString("GLOWLOOM_IDENTITY_JWT_ACTIVE_KID")),
@@ -184,7 +181,6 @@ func Load() (Config, error) {
 		MetricsToken:                   strings.TrimSpace(v.GetString("GLOWLOOM_METRICS_TOKEN")),
 		LogIngestToken:                 strings.TrimSpace(v.GetString("GLOWLOOM_LOG_INGEST_TOKEN")),
 		IdentityKey:                    strings.TrimSpace(v.GetString("GLOWLOOM_IDENTITY_KEY")),
-		IdentityTermsVersion:           strings.TrimSpace(v.GetString("GLOWLOOM_IDENTITY_TERMS_VERSION")),
 		IdentityMailSourceHourlyLimit:  v.GetInt("GLOWLOOM_IDENTITY_MAIL_SOURCE_HOURLY_LIMIT"),
 		IdentityMailGlobalHourlyLimit:  v.GetInt("GLOWLOOM_IDENTITY_MAIL_GLOBAL_HOURLY_LIMIT"),
 		CreditCommandRequestsPerMinute: v.GetInt("GLOWLOOM_CREDIT_COMMANDS_PER_MINUTE"),
@@ -267,7 +263,7 @@ func (c Config) validate() error {
 		}
 	}
 
-	if err := c.ValidateIdentitySessionV2(); err != nil {
+	if err := c.ValidateIdentitySession(); err != nil {
 		return err
 	}
 

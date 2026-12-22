@@ -26,7 +26,7 @@ type SessionDependencies struct {
 // NewSessionDependencies loads configured security and reuses the API Redis client.
 func NewSessionDependencies(cfg config.Config, client *redis.Client) (SessionDependencies, error) {
 	deps := SessionDependencies{RedisClient: client}
-	if err := cfg.ValidateIdentitySessionV2(); err != nil {
+	if err := cfg.ValidateIdentitySession(); err != nil {
 		return deps, err
 	}
 	if cfg.IdentityJWTVerifyKeys == "" {
@@ -37,11 +37,9 @@ func NewSessionDependencies(cfg config.Config, client *redis.Client) (SessionDep
 		return deps, err
 	}
 	deps.Tokens = tokens
-	if cfg.IdentityRefreshReceiptKey != "" {
-		deps.Receipts, err = sessiontoken.LoadReceiptValue(cfg.IdentityRefreshReceiptKey)
-		if err != nil {
-			return SessionDependencies{}, err
-		}
+	deps.Receipts, err = sessiontoken.LoadReceiptValue(cfg.IdentityRefreshReceiptKey)
+	if err != nil {
+		return SessionDependencies{}, err
 	}
 	deps.Coordinator, err = refreshredis.New(client)
 	if err != nil {
@@ -50,18 +48,18 @@ func NewSessionDependencies(cfg config.Config, client *redis.Client) (SessionDep
 	return deps, nil
 }
 
-// ConfigureSessionSecurity keeps verification during rollback and gates new issuance.
-func ConfigureSessionSecurity(auth *application.Auth, cfg config.Config, deps SessionDependencies) error {
+// ConfigureSessionSecurity wires the unified session security dependencies.
+func ConfigureSessionSecurity(auth *application.Auth, _ config.Config, deps SessionDependencies) error {
 	if auth == nil {
 		return fmt.Errorf("session authentication required")
 	}
-	if deps.Tokens == nil && deps.Receipts == nil && deps.Coordinator == nil && !cfg.IdentitySessionV2Enabled {
+	if deps.Tokens == nil && deps.Receipts == nil && deps.Coordinator == nil {
 		return nil
 	}
-	if deps.Tokens == nil || deps.Coordinator == nil || (cfg.IdentitySessionV2Enabled && deps.Receipts == nil) {
+	if deps.Tokens == nil || deps.Receipts == nil || deps.Coordinator == nil {
 		return fmt.Errorf("session security dependencies required")
 	}
-	auth.WithSessionSecurity(deps.Tokens, deps.Receipts, deps.Coordinator).WithSessionIssuance(cfg.IdentitySessionV2Enabled)
+	auth.WithSessionSecurity(deps.Tokens, deps.Receipts, deps.Coordinator)
 	return nil
 }
 

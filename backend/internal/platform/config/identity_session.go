@@ -4,14 +4,11 @@ import (
 	"fmt"
 )
 
-// ValidateIdentitySessionV2 permits verification-only rollback. Runtime must load
-// configured verification keys even when new issuance is disabled.
-func (c Config) ValidateIdentitySessionV2() error {
-	if c.IdentitySessionV2Enabled && (c.IdentityJWTPrivateKey == "" || c.IdentityJWTVerifyKeys == "" || c.IdentityJWTActiveKID == "" || c.IdentityRefreshReceiptKey == "") {
-		return fmt.Errorf("%w: session v2 requires signing, verification and receipt keys", ErrInvalid)
-	}
-	if (c.IdentityJWTPrivateKey != "" || c.IdentityJWTActiveKID != "") && c.IdentityJWTVerifyKeys == "" {
-		return fmt.Errorf("%w: retain access verification keys during rollback", ErrInvalid)
+// ValidateIdentitySession checks identity session signing, verification, and receipt keys.
+func (c Config) ValidateIdentitySession() error {
+	anySet := c.IdentityJWTPrivateKey != "" || c.IdentityJWTVerifyKeys != "" || c.IdentityJWTActiveKID != "" || c.IdentityRefreshReceiptKey != ""
+	if anySet && (c.IdentityJWTPrivateKey == "" || c.IdentityJWTVerifyKeys == "" || c.IdentityJWTActiveKID == "" || c.IdentityRefreshReceiptKey == "") {
+		return fmt.Errorf("%w: identity session requires signing, verification, active kid and receipt keys", ErrInvalid)
 	}
 	if c.IdentityJWTPrivateKey != "" && c.IdentityJWTPrivateKey == c.IdentityRefreshReceiptKey {
 		return fmt.Errorf("%w: signing and receipt keys must be independent", ErrInvalid)

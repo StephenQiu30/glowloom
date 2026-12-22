@@ -2,7 +2,6 @@ package identity_test
 
 import (
 	"encoding/json"
-	"errors"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -18,9 +17,7 @@ import (
 	pgworkspace "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/adapter/postgres"
 	workspace "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/credentialproof"
-	identityhttp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/http"
 	pgidentity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/postgres"
-	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/config"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/httpapi"
 )
@@ -42,7 +39,7 @@ func TestRuntimeTeamInvitationAndNotificationWiring(t *testing.T) {
 		t.Fatal(err)
 	}
 	token := completionPayload(t, tx, invitation.EmailKey, "team_invitation")["token"]
-	cfg := config.Config{IdentityKey: filepath.Join(t.TempDir(), "identity.key"), PublicOrigin: "http://localhost:3200", IdentityTermsVersion: identityhttp.LegalPackageVersion(), IdentityMailSourceHourlyLimit: 100, IdentityMailGlobalHourlyLimit: 1000}
+	cfg := config.Config{IdentityKey: filepath.Join(t.TempDir(), "identity.key"), PublicOrigin: "http://localhost:3200", IdentityMailSourceHourlyLimit: 100, IdentityMailGlobalHourlyLimit: 1000}
 	if err := credentialproof.CreateFile(cfg.IdentityKey); err != nil {
 		t.Fatal(err)
 	}
@@ -56,12 +53,7 @@ func TestRuntimeTeamInvitationAndNotificationWiring(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Run("invited_registration_policy", func(t *testing.T) {
-		_, err := auth.StartRegistration(t.Context(), invitation.EmailKey, token)
-		if identityhttp.AcceptedLegalVersion(cfg.IdentityTermsVersion) == "" {
-			if !errors.Is(err, identity.ErrRegistrationUnavailable) {
-				t.Fatal("prepared agreement did not keep invited registration closed", err)
-			}
-		} else if err != nil {
+		if _, err := auth.StartRegistration(t.Context(), invitation.EmailKey, token); err != nil {
 			t.Fatalf("runtime omitted team registration gateway: %v", err)
 		}
 	})

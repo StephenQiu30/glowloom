@@ -18,22 +18,11 @@ type sessionSecurity struct {
 	codec       AccessTokenCodec
 	receipts    RefreshReceiptProtector
 	coordinator RefreshCoordinator
-	issuance    bool
 }
 
-// WithSessionSecurity retains verification and refresh independently of issuance.
-// Configure once before serving requests; default issuance is enabled.
+// WithSessionSecurity configures JWT access tokens, refresh receipts, and Redis coordination.
 func (a *Auth) WithSessionSecurity(c AccessTokenCodec, r RefreshReceiptProtector, q RefreshCoordinator) *Auth {
-	a.security = &sessionSecurity{c, r, q, true}
-	return a
-}
-
-// WithSessionIssuance disables only creation of new v2 sessions during rollback.
-// Existing v2 verification, refresh and revocation keep their dependencies.
-func (a *Auth) WithSessionIssuance(enabled bool) *Auth {
-	if a.security != nil {
-		a.security.issuance = enabled
-	}
+	a.security = &sessionSecurity{codec: c, receipts: r, coordinator: q}
 	return a
 }
 func (a *Auth) sessionSecurityReady() bool {
@@ -42,7 +31,7 @@ func (a *Auth) sessionSecurityReady() bool {
 func (a *Auth) sessionVerificationReady() bool {
 	return a.emailReady() && a.security != nil && a.security.codec != nil && a.security.coordinator != nil
 }
-func (a *Auth) sessionIssuanceEnabled() bool { return a.security != nil && a.security.issuance }
+func (a *Auth) sessionIssuanceEnabled() bool { return a.security != nil }
 func randomSessionToken() (string, []byte, error) {
 	b := make([]byte, 32)
 	if _, err := rand.Read(b); err != nil {

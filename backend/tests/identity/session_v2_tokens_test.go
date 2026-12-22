@@ -88,9 +88,9 @@ func TestSessionV2Tokens(t *testing.T) {
 }
 
 func TestSessionV2Configuration(t *testing.T) {
-	t.Setenv("GLOWLOOM_IDENTITY_SESSION_V2_ENABLED", "true")
+	t.Setenv("GLOWLOOM_IDENTITY_JWT_ACTIVE_KID", "active")
 	if _, err := config.Load(); err == nil {
-		t.Fatal("enabled without keys")
+		t.Fatal("partial session key config accepted")
 	}
 }
 
@@ -131,15 +131,14 @@ func TestSessionV2TokensRejectHeaders(t *testing.T) {
 	}
 }
 
-func TestSessionV2ConfigurationRollback(t *testing.T) {
-	c := config.Config{IdentityJWTVerifyKeys: "/controlled/verify.json"}
-	if err := c.ValidateIdentitySessionV2(); err != nil {
+func TestSessionV2ConfigurationValidation(t *testing.T) {
+	c := config.Config{IdentityJWTPrivateKey: "priv", IdentityJWTVerifyKeys: "{}", IdentityJWTActiveKID: "active", IdentityRefreshReceiptKey: "receipt"}
+	if err := c.ValidateIdentitySession(); err != nil {
 		t.Fatal(err)
 	}
-	c.IdentityJWTActiveKID = "retained"
 	c.IdentityJWTVerifyKeys = ""
-	if err := c.ValidateIdentitySessionV2(); err == nil {
-		t.Fatal("rollback lost verifier")
+	if err := c.ValidateIdentitySession(); err == nil {
+		t.Fatal("missing verify keys accepted")
 	}
 	if _, err := token.LoadValues("invalid", "invalid", "active"); err == nil {
 		t.Fatal("missing keys accepted")
