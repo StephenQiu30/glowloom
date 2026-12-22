@@ -176,7 +176,12 @@ export function AnnouncementList() {
                     }}
                   />
                 </FieldGroup>
-                <IconAction type="submit" label="搜索通知标题" icon={Search} />
+                <IconAction
+                  type="submit"
+                  variant="outline"
+                  label="搜索通知标题"
+                  icon={Search}
+                />
               </form>
               <ButtonGroup aria-label="筛选操作">
                 <IconAction

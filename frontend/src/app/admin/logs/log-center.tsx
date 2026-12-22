@@ -308,7 +308,12 @@ function Workspace({
                     value={lookup}
                     onChange={(e) => setLookup(e.target.value)}
                   />
-                  <IconAction type="submit" icon={Search} label="定位" />
+                  <IconAction
+                    type="submit"
+                    variant="outline"
+                    icon={Search}
+                    label="定位"
+                  />
                 </form>
                 {data?.role !== "support" && (
                   <TableFilters
@@ -334,7 +339,6 @@ function Workspace({
 
             {history.length > 0 && (
               <Button
-                size="sm"
                 variant="outline"
                 onClick={() => {
                   reset(history[history.length - 1]);
@@ -346,16 +350,16 @@ function Workspace({
             )}
             {data && (
               <>
-                <Button asChild size="sm" variant="ghost">
+                <Button asChild variant="ghost">
                   <Link href="/admin/analytics?view=api">接口调用分析</Link>
                 </Button>
-                <Button size="sm" variant="ghost" onClick={share}>
-                  <Link2 />
+                <Button variant="ghost" onClick={share}>
+                  <Link2 data-icon="inline-start" />
                   复制复查链接
                 </Button>
                 {["platform", "oncall"].includes(data.role) && (
-                  <Button size="sm" variant="ghost" onClick={download}>
-                    <Download />
+                  <Button variant="ghost" onClick={download}>
+                    <Download data-icon="inline-start" />
                     导出本页
                   </Button>
                 )}

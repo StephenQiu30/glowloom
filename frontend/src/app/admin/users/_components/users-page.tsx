@@ -409,6 +409,7 @@ function UserAdministration() {
                   </CollapsibleTrigger>
                   <IconAction
                     type="submit"
+                    variant="outline"
                     disabled={locked}
                     icon={Search}
                     label="查询"

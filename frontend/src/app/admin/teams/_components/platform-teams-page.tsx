@@ -565,6 +565,7 @@ function TeamAdministration() {
                     />
                   </CollapsibleTrigger>
                   <IconAction
+                    variant="outline"
                     disabled={locked}
                     icon={Search}
                     label="查询"
