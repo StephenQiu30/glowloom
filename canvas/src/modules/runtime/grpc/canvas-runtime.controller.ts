@@ -53,6 +53,15 @@ export class CanvasRuntimeController implements GeneratedCanvasRuntimeController
     return this.compute('commands', request);
   }
 
+  // The published RPC descriptor must survive older clients and rolling upgrades.
+  @UseGuards(RuntimeAuthGuard)
+  syncScene(): never {
+    throw new RpcException({
+      code: status.UNIMPLEMENTED,
+      message: 'Scene sync retired. Use the Canvas Yjs gateway.',
+    });
+  }
+
   checkHealth(): HealthResponse {
     return {status: 'ok'};
   }

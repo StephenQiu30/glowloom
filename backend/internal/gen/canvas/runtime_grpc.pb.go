@@ -26,6 +26,7 @@ const (
 	CanvasRuntime_Rename_FullMethodName           = "/glowloom.canvas.CanvasRuntime/Rename"
 	CanvasRuntime_Commands_FullMethodName         = "/glowloom.canvas.CanvasRuntime/Commands"
 	CanvasRuntime_CheckHealth_FullMethodName      = "/glowloom.canvas.CanvasRuntime/CheckHealth"
+	CanvasRuntime_SyncScene_FullMethodName        = "/glowloom.canvas.CanvasRuntime/SyncScene"
 )
 
 // CanvasRuntimeClient is the client API for CanvasRuntime service.
@@ -43,6 +44,8 @@ type CanvasRuntimeClient interface {
 	Rename(ctx context.Context, in *ComputeRequest, opts ...grpc.CallOption) (*ComputeResponse, error)
 	Commands(ctx context.Context, in *ComputeRequest, opts ...grpc.CallOption) (*ComputeResponse, error)
 	CheckHealth(ctx context.Context, in *HealthRequest, opts ...grpc.CallOption) (*HealthResponse, error)
+	// One authenticated editor per stream. Only the gateway can publish commits.
+	SyncScene(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[SceneRequest, SceneResponse], error)
 }
 
 type canvasRuntimeClient struct {
@@ -123,6 +126,19 @@ func (c *canvasRuntimeClient) CheckHealth(ctx context.Context, in *HealthRequest
 	return out, nil
 }
 
+func (c *canvasRuntimeClient) SyncScene(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[SceneRequest, SceneResponse], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &CanvasRuntime_ServiceDesc.Streams[0], CanvasRuntime_SyncScene_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[SceneRequest, SceneResponse]{ClientStream: stream}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type CanvasRuntime_SyncSceneClient = grpc.BidiStreamingClient[SceneRequest, SceneResponse]
+
 // CanvasRuntimeServer is the server API for CanvasRuntime service.
 // All implementations must embed UnimplementedCanvasRuntimeServer
 // for forward compatibility.
@@ -138,6 +154,8 @@ type CanvasRuntimeServer interface {
 	Rename(context.Context, *ComputeRequest) (*ComputeResponse, error)
 	Commands(context.Context, *ComputeRequest) (*ComputeResponse, error)
 	CheckHealth(context.Context, *HealthRequest) (*HealthResponse, error)
+	// One authenticated editor per stream. Only the gateway can publish commits.
+	SyncScene(grpc.BidiStreamingServer[SceneRequest, SceneResponse]) error
 	mustEmbedUnimplementedCanvasRuntimeServer()
 }
 
@@ -168,6 +186,9 @@ func (UnimplementedCanvasRuntimeServer) Commands(context.Context, *ComputeReques
 }
 func (UnimplementedCanvasRuntimeServer) CheckHealth(context.Context, *HealthRequest) (*HealthResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method CheckHealth not implemented")
+}
+func (UnimplementedCanvasRuntimeServer) SyncScene(grpc.BidiStreamingServer[SceneRequest, SceneResponse]) error {
+	return status.Error(codes.Unimplemented, "method SyncScene not implemented")
 }
 func (UnimplementedCanvasRuntimeServer) mustEmbedUnimplementedCanvasRuntimeServer() {}
 func (UnimplementedCanvasRuntimeServer) testEmbeddedByValue()                       {}
@@ -316,6 +337,13 @@ func _CanvasRuntime_CheckHealth_Handler(srv interface{}, ctx context.Context, de
 	return interceptor(ctx, in, info, handler)
 }
 
+func _CanvasRuntime_SyncScene_Handler(srv interface{}, stream grpc.ServerStream) error {
+	return srv.(CanvasRuntimeServer).SyncScene(&grpc.GenericServerStream[SceneRequest, SceneResponse]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type CanvasRuntime_SyncSceneServer = grpc.BidiStreamingServer[SceneRequest, SceneResponse]
+
 // CanvasRuntime_ServiceDesc is the grpc.ServiceDesc for CanvasRuntime service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -352,6 +380,13 @@ var CanvasRuntime_ServiceDesc = grpc.ServiceDesc{
 			Handler:    _CanvasRuntime_CheckHealth_Handler,
 		},
 	},
-	Streams:  []grpc.StreamDesc{},
+	Streams: []grpc.StreamDesc{
+		{
+			StreamName:    "SyncScene",
+			Handler:       _CanvasRuntime_SyncScene_Handler,
+			ServerStreams: true,
+			ClientStreams: true,
+		},
+	},
 	Metadata: "glowloom/canvas/runtime.proto",
 }
