@@ -20,7 +20,7 @@
   transition-timing-function: var(--ui-motion-ease);
 }
 .collection-filter-bar [data-slot="toggle-group-item"] {
-  padding-inline: var(--secondary-tab-padding-inline);
+  padding-inline: calc(var(--spacing) * 3.5);
 }
 .collection-filter-bar [data-slot="toggle-group-item"][data-state="off"] {
   color: var(--muted-foreground);
@@ -30,11 +30,12 @@
   color: var(--foreground);
 }
 .collection-filter-bar [data-slot="toggle-group-item"][data-state="on"] {
-  background: var(--secondary);
-  color: var(--secondary-foreground);
+  background: transparent;
+  color: var(--foreground);
+  font-weight: var(--font-weight-medium);
 }
 .collection-filter-bar [data-slot="toggle-group-item"][data-state="on"]:hover {
-  background: color-mix(in srgb, var(--secondary), var(--foreground) 5%);
+  background: color-mix(in srgb, var(--muted) 50%, transparent);
 }
 .collection-filter-bar > [data-slot="toggle-group"] {
   max-inline-size: 100%;

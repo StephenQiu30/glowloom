@@ -62,7 +62,7 @@ import {
 } from "./unified-contracts";
 import "./unified-subjects.css";
 import { useSubjectList } from "./use-subject-list";
-import { Toolbar } from "@/components/ui/toolbar";
+import { Toolbar, ToolbarGroup } from "@/components/ui/toolbar";
 import { HeaderActionButton } from "@/components/layout/header-action-button";
 import {
   PageActionToolbar,
@@ -373,7 +373,7 @@ function SubjectLibrary({
       {writable && (
         <PageToolbar
           portal={pageToolbar && (!embedded || !batch)}
-          slot="actions"
+          slot={batch ? "actions" : "header-actions"}
         >
           {batch ? (
             <Toolbar
@@ -439,16 +439,21 @@ function SubjectLibrary({
               </Button>
             </Toolbar>
           ) : pageToolbar ? (
-            <HeaderActionButton
-              label="批量操作"
-              icon={ListChecks}
-              ref={batchTrigger}
-              disabled={locked}
-              onClick={() => {
-                setBatch(true);
-                setSelected([]);
-              }}
-            />
+            <ToolbarGroup aria-label="主体操作">
+              <HeaderActionButton
+                variant="ghost"
+                size="icon-sm"
+                data-size="toolbar-icon"
+                label="批量操作"
+                icon={ListChecks}
+                ref={batchTrigger}
+                disabled={locked}
+                onClick={() => {
+                  setBatch(true);
+                  setSelected([]);
+                }}
+              />
+            </ToolbarGroup>
           ) : null}
         </PageToolbar>
       )}

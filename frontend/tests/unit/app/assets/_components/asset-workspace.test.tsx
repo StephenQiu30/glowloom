@@ -93,17 +93,19 @@ jest.doMock("@/components/layout/page-layout", () => ({
     const [, setPresentation] = useState<PageActionsRegistration | null>(null);
     return (
       <TooltipProvider>
-        <PageToolbarContext.Provider value={target}>
-          <PageActionsContext.Provider
-            value={{ target: actions, setPresentation }}
-          >
-            <header>
-              <div ref={setTarget} />
-              <div ref={setActions} />
-            </header>
-            {children}
-          </PageActionsContext.Provider>
-        </PageToolbarContext.Provider>
+        <HeaderActionsContext.Provider value={actions}>
+          <PageToolbarContext.Provider value={target}>
+            <PageActionsContext.Provider
+              value={{ target: actions, setPresentation }}
+            >
+              <header>
+                <div ref={setTarget} />
+                <div ref={setActions} />
+              </header>
+              {children}
+            </PageActionsContext.Provider>
+          </PageToolbarContext.Provider>
+        </HeaderActionsContext.Provider>
       </TooltipProvider>
     );
   },
@@ -186,7 +188,7 @@ const { render, findFeedback } =
   require("../../../../feedback") as typeof import("../../../../feedback");
 const { TooltipProvider } =
   require("@/components/ui/tooltip") as typeof import("@/components/ui/tooltip");
-const { PageActionsContext, PageToolbarContext } =
+const { HeaderActionsContext, PageActionsContext, PageToolbarContext } =
   require("@/components/layout/page-toolbar") as typeof import("@/components/layout/page-toolbar");
 const { AssetWorkspace } =
   require("@/app/assets/_components/asset-workspace") as typeof import("@/app/assets/_components/asset-workspace");

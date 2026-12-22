@@ -107,7 +107,7 @@ export function UnifiedSubjectToolbar({
               <Button
                 size="lg"
                 data-variant="filter"
-                variant={value.favorite ? "secondary" : "outline"}
+                variant={value.favorite ? "secondary" : "ghost"}
                 data-active={value.favorite || undefined}
                 disabled={disabled}
               >

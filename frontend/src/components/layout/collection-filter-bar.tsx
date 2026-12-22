@@ -87,7 +87,7 @@ export function CollectionSortMenu({
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button
-          variant="outline"
+          variant="ghost"
           data-variant="filter"
           size="lg"
           disabled={disabled}

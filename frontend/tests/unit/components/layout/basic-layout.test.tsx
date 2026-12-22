@@ -759,16 +759,12 @@ it("资产批量模式保留当前账号，取消后恢复筛选顺序和按钮�
   const header = screen.getByRole("banner", { name: "页面顶栏" });
   const account = within(header).getByRole("button", { name: "账号菜单" });
   expect(
-    within(header).queryByRole("button", { name: "搜索本人生成历史" }),
-  ).toBeNull();
+    within(header).getByRole("button", { name: "搜索本人生成历史" }),
+  ).toBeTruthy();
   const main = screen.getByRole("main");
-  const tools = within(main).getByRole("group", { name: "页面工具" });
-  const batch = within(tools).getByRole("button", { name: "批量操作" });
+  const batch = within(header).getByRole("button", { name: "批量操作" });
   const filters = within(main).getByRole("group", { name: "列表查询" });
   expect(within(filters).getByLabelText("资产筛选")).toBeTruthy();
-  expect(
-    within(filters).getByRole("button", { name: "搜索本人生成历史" }),
-  ).toBeTruthy();
   fireEvent.click(batch);
   const cancel = screen.getByRole("button", { name: "取消选择" });
   expect(main.contains(cancel)).toBe(true);
@@ -779,12 +775,12 @@ it("资产批量模式保留当前账号，取消后恢复筛选顺序和按钮�
   expect(document.activeElement).toBe(cancel);
   expect(screen.queryByRole("button", { name: "搜索本人生成历史" })).toBeNull();
   fireEvent.click(cancel);
-  const restored = within(tools).getByRole("button", { name: "批量操作" });
+  const restored = within(header).getByRole("button", { name: "批量操作" });
   expect(document.activeElement).toBe(restored);
   expect(within(header).getByRole("button", { name: "账号菜单" })).toBe(
     account,
   );
-  const search = within(main).getByRole("button", {
+  const search = within(header).getByRole("button", {
     name: "搜索本人生成历史",
   });
   expect(

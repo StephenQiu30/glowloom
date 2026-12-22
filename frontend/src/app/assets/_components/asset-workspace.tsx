@@ -9,7 +9,7 @@ import { useSpace } from "@/components/spaces/space-context";
 import { useLoginDialog } from "@/components/layout/basic-layout";
 import { PageHeader } from "@/components/layout/page-header";
 import { PageLayout } from "@/components/layout/page-layout";
-import { PageActionToolbar } from "@/components/layout/page-toolbar";
+import { PageActionToolbar, PageToolbar } from "@/components/layout/page-toolbar";
 import { ProductInlineSearch } from "@/components/layout/product-inline-search";
 import { HeaderNavigation } from "@/components/layout/header-navigation";
 import { ContentState } from "@/components/layout/content-state";
@@ -217,11 +217,13 @@ function WorkspaceScope({
           view !== "reference" &&
           view !== "motion" &&
           view !== "marketing" && (
-            <PageActionToolbar
-              filters={
-                <>
-                  <ProductInlineSearch search={pageSearch} />
-                  {view !== "subjects" && (
+            <>
+              <PageToolbar portal slot="header-actions">
+                <ProductInlineSearch search={pageSearch} />
+              </PageToolbar>
+              {view !== "subjects" && (
+                <PageActionToolbar
+                  filters={
                     <CollectionFilterBar aria-label="资产筛选">
                       {view === "history" && (
                         <ToggleGroup
@@ -300,10 +302,10 @@ function WorkspaceScope({
                         />
                       </ToolbarGroup>
                     </CollectionFilterBar>
-                  )}
-                </>
-              }
-            />
+                  }
+                />
+              )}
+            </>
           )}
         <TabsContent
           value={view}

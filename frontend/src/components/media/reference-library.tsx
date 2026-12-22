@@ -1,6 +1,6 @@
 "use client";
 
-import { PageActionToolbar } from "@/components/layout/page-toolbar";
+import { PageToolbar } from "@/components/layout/page-toolbar";
 import { ProductInlineSearch } from "@/components/layout/product-inline-search";
 import {
   DEFAULT_PAGE_SIZE,
@@ -1229,9 +1229,9 @@ export function ReferenceLibrary({
     return <div className="canvas-reference-library">{library}</div>;
   const content = (
     <>
-      <PageActionToolbar
-        filters={<ProductInlineSearch search={pageSearch} />}
-      />
+      <PageToolbar portal slot="header-actions">
+        <ProductInlineSearch search={pageSearch} />
+      </PageToolbar>
       {library}
     </>
   );

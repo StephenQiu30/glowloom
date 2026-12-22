@@ -19,7 +19,7 @@ import {
   X,
 } from "lucide-react";
 import { useBatchToolbarFocus } from "@/components/assets/use-batch-toolbar-focus";
-import { Toolbar } from "@/components/ui/toolbar";
+import { Toolbar, ToolbarGroup } from "@/components/ui/toolbar";
 import { HeaderActionButton } from "@/components/layout/header-action-button";
 import { PageToolbar } from "@/components/layout/page-toolbar";
 import dynamic from "next/dynamic";
@@ -601,6 +601,9 @@ export function PersonalHistoryList({
   const batchAction = (
     <HeaderActionButton
       ref={batchToolbar}
+      variant="ghost"
+      size="icon-sm"
+      data-size="toolbar-icon"
       label="批量操作"
       icon={ListChecks}
       disabled={locked || !page || (!!error && !tailError)}
@@ -613,11 +616,11 @@ export function PersonalHistoryList({
   return (
     <div className="grid min-w-0 gap-5">
       {writable && (
-        <PageToolbar portal={!batch} slot="actions">
+        <PageToolbar portal={!batch} slot={batch ? "actions" : "header-actions"}>
           {batch ? (
             toolbar
           ) : (
-            <Toolbar aria-label="生成历史操作">{batchAction}</Toolbar>
+            <ToolbarGroup aria-label="生成历史操作">{batchAction}</ToolbarGroup>
           )}
         </PageToolbar>
       )}

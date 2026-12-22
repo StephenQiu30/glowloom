@@ -3,8 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import { Search, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { ButtonGroup } from "@/components/ui/button-group";
 import { InputGroup, InputGroupInput } from "@/components/ui/input-group";
+import { ToolbarGroup } from "@/components/ui/toolbar";
 import type { PageSearch } from "./product-search";
 
 /** Page-owned results, inline input in the page tool area. */
@@ -56,11 +56,12 @@ export function ProductInlineSearch({ search }: { search: PageSearch }) {
   }, [search.disabled]);
   if (!expanded && !search.value)
     return (
-      <ButtonGroup>
+      <ToolbarGroup>
         <Button
           ref={trigger}
-          variant="outline"
-          size="icon-lg"
+          variant="ghost"
+          size="icon-sm"
+          data-size="toolbar-icon"
           aria-label={search.label}
           aria-keyshortcuts="Meta+K Control+K"
           disabled={search.disabled}
@@ -68,7 +69,7 @@ export function ProductInlineSearch({ search }: { search: PageSearch }) {
         >
           <Search aria-hidden="true" />
         </Button>
-      </ButtonGroup>
+      </ToolbarGroup>
     );
   return (
     <InputGroup

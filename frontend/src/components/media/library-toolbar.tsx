@@ -112,7 +112,7 @@ export function LibraryToolbar({
           </CanvasToolbarButton>
         ) : (
           <Button
-            variant={filterActive ? "secondary" : "outline"}
+            variant={filterActive ? "secondary" : "ghost"}
             size="lg"
             disabled={inactive}
             aria-label={
@@ -300,7 +300,7 @@ export function LibraryToolbar({
                 </ToggleGroup>
                 {filterMenu}
                 <Button
-                  variant={filter.recent ? "secondary" : "outline"}
+                  variant={filter.recent ? "secondary" : "ghost"}
                   data-active={filter.recent || undefined}
                   size="lg"
                   disabled={inactive}

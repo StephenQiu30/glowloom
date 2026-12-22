@@ -8,7 +8,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { ListChecks } from "lucide-react";
 import { useBatchToolbarFocus } from "./use-batch-toolbar-focus";
-import { Toolbar } from "@/components/ui/toolbar";
+import { Toolbar, ToolbarGroup } from "@/components/ui/toolbar";
 import { HeaderActionButton } from "@/components/layout/header-action-button";
 import { PageToolbar } from "@/components/layout/page-toolbar";
 import Link from "next/link";
@@ -448,6 +448,9 @@ export function AssetCanvasList({
   const batchAction = (
     <HeaderActionButton
       ref={batchToolbar}
+      variant="ghost"
+      size="icon-sm"
+      data-size="toolbar-icon"
       label="批量操作"
       icon={ListChecks}
       disabled={locked || pending || !page || !!error}
@@ -461,11 +464,14 @@ export function AssetCanvasList({
     <div className="grid min-w-0 gap-5">
       {!recent && writable && kind === "canvas" && <ProjectCreationStatus />}
       {!recent && writable && (
-        <PageToolbar portal={pageToolbar && !batch} slot="actions">
+        <PageToolbar
+          portal={pageToolbar && !batch}
+          slot={batch ? "actions" : "header-actions"}
+        >
           {batch ? (
             toolbar
           ) : (
-            <Toolbar aria-label="画布操作">{batchAction}</Toolbar>
+            <ToolbarGroup aria-label="画布操作">{batchAction}</ToolbarGroup>
           )}
         </PageToolbar>
       )}

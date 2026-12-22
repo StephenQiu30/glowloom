@@ -440,7 +440,7 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--product-toolbar-gap) var(--layout-gap);
-  padding-block-start: var(--layout-content-top);
+  padding-block-start: var(--spacing);
 }
 .product-page-filters {
   min-width: 0;
@@ -533,7 +533,7 @@
   @apply flex h-(--secondary-tab-height) flex-none items-center justify-start bg-transparent p-0;
   inline-size: max-content;
   max-inline-size: none;
-  gap: var(--ui-tab-gap);
+  gap: calc(var(--spacing) * 1.5);
   overflow: visible;
 }
 .product-brand {
