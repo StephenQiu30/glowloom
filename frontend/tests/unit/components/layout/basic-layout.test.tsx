@@ -836,7 +836,7 @@ it("批量模式关闭页面搜索和快捷键，保留全局操作并在离开�
   expect(content.contains(actions)).toBe(true);
   expect(header.contains(actions)).toBe(false);
   expect(
-    within(content).getByRole("button", { name: "Header search" }),
+    within(header).getByRole("button", { name: "Header search" }),
   ).toBeTruthy();
   fireEvent.keyDown(document, { key: "k", metaKey: true });
   expect(await screen.findByRole("combobox")).toBeTruthy();
@@ -850,7 +850,7 @@ it("批量模式关闭页面搜索和快捷键，保留全局操作并在离开�
     within(header).getByRole("button", { name: "Page filter" }),
   ).toBeTruthy();
   expect(
-    within(content).queryByRole("button", { name: "Header search" }),
+    within(header).queryByRole("button", { name: "Header search" }),
   ).toBeNull();
   fireEvent.keyDown(document, { key: "k", metaKey: true });
   expect(screen.queryByRole("combobox")).toBeNull();

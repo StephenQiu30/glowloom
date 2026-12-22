@@ -29,7 +29,11 @@ import {
   type Screen,
 } from "./routes";
 import { AdminWorkspace } from "@/components/governance/admin-layout";
-import { PageToolbarContext, PageToolsProvider } from "./page-toolbar";
+import {
+  HeaderActionsContext,
+  PageToolbarContext,
+  PageToolsProvider,
+} from "./page-toolbar";
 import { ProductSearch, type PageSearch } from "./product-search";
 import { ApplicationLoading } from "./application-state";
 import { loadingLayoutForScreen } from "./loading-state";
@@ -65,9 +69,12 @@ function Shell({
   search?: PageSearch;
 }) {
   const [pageOptions, setPageOptions] = useState<PageOptions | null>(null);
+  const [searchHidden, setSearchHidden] = useState(false);
   const [toolbarTarget, setToolbarTarget] = useState<HTMLDivElement | null>(
     null,
   );
+  const [headerActionsTarget, setHeaderActionsTarget] =
+    useState<HTMLDivElement | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const currentOptions = pageOptions?.screen === screen ? pageOptions : null;
   const pageSearch = currentOptions ? currentOptions.search : search;
@@ -122,11 +129,17 @@ function Shell({
         <ProductNavigation
           floating={screen === "short-drama" ? true : undefined}
           screen={screen}
+          leading={
+            showPageSearch ? (
+              <ProductSearch search={pageSearch} hidden={searchHidden} />
+            ) : undefined
+          }
           onMobileCloseAutoFocus={(event) => {
             event.preventDefault();
             if (!auth) mobileNavigationTrigger.current?.focus();
           }}
           toolbarRef={setToolbarTarget}
+          actionsRef={setHeaderActionsTarget}
           actor={session?.actor}
           isMobile={isMobile}
           navigationOpen={openMobile}
@@ -141,21 +154,17 @@ function Shell({
             tabIndex={-1}
             className="product-main"
           >
-            <PageToolsProvider
-              base={(hidden) =>
-                showPageSearch && (
-                  <ProductSearch search={pageSearch} hidden={hidden} />
-                )
-              }
-            >
+            <PageToolsProvider onBaseHiddenChange={setSearchHidden}>
               <PageOptionsContext.Provider value={setPageOptions}>
-                <PageToolbarContext.Provider value={toolbarTarget}>
-                  {adminSection ? (
-                    <AdminWorkspace>{page}</AdminWorkspace>
-                  ) : (
-                    page
-                  )}
-                </PageToolbarContext.Provider>
+                <HeaderActionsContext.Provider value={headerActionsTarget}>
+                  <PageToolbarContext.Provider value={toolbarTarget}>
+                    {adminSection ? (
+                      <AdminWorkspace>{page}</AdminWorkspace>
+                    ) : (
+                      page
+                    )}
+                  </PageToolbarContext.Provider>
+                </HeaderActionsContext.Provider>
               </PageOptionsContext.Provider>
             </PageToolsProvider>
           </main>

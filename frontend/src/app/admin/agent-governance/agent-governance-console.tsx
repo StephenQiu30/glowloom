@@ -7,8 +7,9 @@ import { isPlatformAdmin } from "@/components/auth/platform-role";
 import { useOptionalSession } from "@/components/auth/session";
 import { ContentState } from "@/components/layout/content-state";
 import { HeaderNavigation } from "@/components/layout/header-navigation";
-import { PageActionToolbar } from "@/components/layout/page-toolbar";
+import { PageToolbar } from "@/components/layout/page-toolbar";
 import { IconAction } from "@/components/ui/icon-action";
+import { ToolbarGroup } from "@/components/ui/toolbar";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { EvalsPanel } from "./_components/evals-panel";
 import { HitlPanel } from "./_components/hitl-panel";
@@ -52,18 +53,21 @@ function GovernanceTabs() {
   return (
     <div className="admin-page">
       <h1 className="sr-only">Agent 治理</h1>
-      <PageActionToolbar label="Agent 治理工具栏">
-        <IconAction
-          label="刷新数据"
-          icon={RefreshCw}
-          variant="outline"
-          disabled={busy}
-          onClick={() => {
-            setBusy(true);
-            void mutate(() => true).finally(() => setBusy(false));
-          }}
-        />
-      </PageActionToolbar>
+      <PageToolbar portal slot="header-actions">
+        <ToolbarGroup>
+          <IconAction
+            label="刷新数据"
+            icon={RefreshCw}
+            variant="ghost"
+            data-size="toolbar-icon"
+            disabled={busy}
+            onClick={() => {
+              setBusy(true);
+              void mutate(() => true).finally(() => setBusy(false));
+            }}
+          />
+        </ToolbarGroup>
+      </PageToolbar>
       <Tabs value={tab} onValueChange={setTab} className="min-w-0">
         <HeaderNavigation label="Agent 治理视图" active={tab}>
           <TabsList variant="line" aria-label="Agent 治理视图">

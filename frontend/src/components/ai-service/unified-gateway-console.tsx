@@ -25,6 +25,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
+import { PageActionToolbar } from "@/components/layout/page-toolbar";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -308,31 +309,33 @@ export function UnifiedGatewayConsole({
       {/* TAB 1: PROVIDERS / CHANNELS */}
       {(entry === "providers" || entry === "suppliers") && (
         <>
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="relative min-w-60 flex-1 sm:max-w-sm">
-              <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="搜索供应商名称或接口地址…"
-                className="pl-9"
-              />
-            </div>
-            <div className="flex items-center gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => void refreshAll()}
-              >
-                <RefreshCw data-icon="inline-start" />
-                刷新
-              </Button>
-              <Button type="button" onClick={openAddChannel}>
-                <Plus data-icon="inline-start" />
-                添加供应商
-              </Button>
-            </div>
-          </div>
+          <PageActionToolbar
+            label="供应商管理工具栏"
+            filters={
+              <div className="relative min-w-60 sm:w-80">
+                <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="搜索供应商名称或接口地址…"
+                  className="pl-9"
+                />
+              </div>
+            }
+          >
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => void refreshAll()}
+            >
+              <RefreshCw data-icon="inline-start" />
+              刷新
+            </Button>
+            <Button type="button" onClick={openAddChannel}>
+              <Plus data-icon="inline-start" />
+              添加供应商
+            </Button>
+          </PageActionToolbar>
 
           {channelsQuery.isLoading ? (
             <div className="flex items-center justify-center py-16 text-sm text-muted-foreground">
@@ -448,51 +451,53 @@ export function UnifiedGatewayConsole({
       {/* TAB 2: UNIFIED LOGICAL MODELS & ROUTING */}
       {entry === "models" && (
         <>
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="relative min-w-56">
-                <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-                <Input
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  placeholder="搜索模型名称、统一 ID 或供应商…"
-                  className="pl-9"
-                />
-              </div>
-              <Select
-                value={capFilter}
-                onValueChange={(v) =>
-                  setCapFilter(v as "all" | API.GatewayCapability)
-                }
-              >
-                <SelectTrigger className="w-28">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">全部能力</SelectItem>
-                  <SelectItem value="chat">对话</SelectItem>
-                  <SelectItem value="image">图片</SelectItem>
-                  <SelectItem value="video">视频</SelectItem>
-                  <SelectItem value="audio">音频</SelectItem>
-                  <SelectItem value="embedding">向量</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="flex items-center gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => void refreshAll()}
-              >
-                <RefreshCw data-icon="inline-start" />
-                刷新
-              </Button>
-              <Button type="button" onClick={openAddChannel}>
-                <Plus data-icon="inline-start" />
-                添加供应商
-              </Button>
-            </div>
-          </div>
+          <PageActionToolbar
+            label="模型与路由工具栏"
+            filters={
+              <>
+                <div className="relative min-w-56">
+                  <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+                  <Input
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    placeholder="搜索模型名称、统一 ID 或供应商…"
+                    className="pl-9"
+                  />
+                </div>
+                <Select
+                  value={capFilter}
+                  onValueChange={(v) =>
+                    setCapFilter(v as "all" | API.GatewayCapability)
+                  }
+                >
+                  <SelectTrigger className="w-28">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">全部能力</SelectItem>
+                    <SelectItem value="chat">对话</SelectItem>
+                    <SelectItem value="image">图片</SelectItem>
+                    <SelectItem value="video">视频</SelectItem>
+                    <SelectItem value="audio">音频</SelectItem>
+                    <SelectItem value="embedding">向量</SelectItem>
+                  </SelectContent>
+                </Select>
+              </>
+            }
+          >
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => void refreshAll()}
+            >
+              <RefreshCw data-icon="inline-start" />
+              刷新
+            </Button>
+            <Button type="button" onClick={openAddChannel}>
+              <Plus data-icon="inline-start" />
+              添加供应商
+            </Button>
+          </PageActionToolbar>
 
           <div className="rounded-lg border">
             <Table>
@@ -625,33 +630,39 @@ export function UnifiedGatewayConsole({
       {/* TAB 3: REQUEST LOG & ATTEMPT TRACE */}
       {entry === "requests" && (
         <>
-          <div className="flex flex-wrap items-center gap-2">
-            <Input
-              value={reqIDQuery}
-              onChange={(e) => setReqIDQuery(e.target.value)}
-              placeholder="按请求 ID 精确查询（支持自动去空格）"
-              className="max-w-xs"
-            />
-            <Input
-              value={reqModelFilter}
-              onChange={(e) => setReqModelFilter(e.target.value)}
-              placeholder="筛选模型 ID…"
-              className="max-w-48"
-            />
-            <Select value={reqStateFilter} onValueChange={setReqStateFilter}>
-              <SelectTrigger className="w-32">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">全部状态</SelectItem>
-                <SelectItem value="settled">已完成</SelectItem>
-                <SelectItem value="pending">处理中</SelectItem>
-                <SelectItem value="received">已收到回执</SelectItem>
-                <SelectItem value="released">已释放</SelectItem>
-                <SelectItem value="failed">失败</SelectItem>
-                <SelectItem value="unknown">待核对</SelectItem>
-              </SelectContent>
-            </Select>
+          <PageActionToolbar
+            label="请求记录工具栏"
+            filters={
+              <>
+                <Input
+                  value={reqIDQuery}
+                  onChange={(e) => setReqIDQuery(e.target.value)}
+                  placeholder="按请求 ID 精确查询（支持自动去空格）"
+                  className="w-64 max-w-xs"
+                />
+                <Input
+                  value={reqModelFilter}
+                  onChange={(e) => setReqModelFilter(e.target.value)}
+                  placeholder="筛选模型 ID…"
+                  className="w-44 max-w-48"
+                />
+                <Select value={reqStateFilter} onValueChange={setReqStateFilter}>
+                  <SelectTrigger className="w-32">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">全部状态</SelectItem>
+                    <SelectItem value="settled">已完成</SelectItem>
+                    <SelectItem value="pending">处理中</SelectItem>
+                    <SelectItem value="received">已收到回执</SelectItem>
+                    <SelectItem value="released">已释放</SelectItem>
+                    <SelectItem value="failed">失败</SelectItem>
+                    <SelectItem value="unknown">待核对</SelectItem>
+                  </SelectContent>
+                </Select>
+              </>
+            }
+          >
             <Button
               type="button"
               variant="outline"
@@ -660,7 +671,7 @@ export function UnifiedGatewayConsole({
               <RefreshCw data-icon="inline-start" />
               刷新
             </Button>
-          </div>
+          </PageActionToolbar>
 
           <div className="rounded-lg border">
             <Table>

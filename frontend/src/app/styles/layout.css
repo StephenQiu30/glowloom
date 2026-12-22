@@ -499,7 +499,8 @@
   > .product-page-tools {
   flex: 1 1 100%;
 }
-.product-page-tools-slot {
+.product-page-tools-slot,
+.product-header-tools-slot {
   display: contents;
 }
 .product-page-tools:not(:has(> :not([hidden], .product-page-tools-slot:empty))),

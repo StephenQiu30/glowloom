@@ -18,6 +18,9 @@ import { Toolbar } from "@/components/ui/toolbar";
 export const PageToolbarContext = createContext<HTMLElement | null | undefined>(
   undefined,
 );
+export const HeaderActionsContext = createContext<
+  HTMLElement | null | undefined
+>(undefined);
 
 export type PageActionsRegistration = {
   owner: symbol;
@@ -68,9 +71,11 @@ export function PageBar({
 export function PageToolsProvider({
   children,
   base,
+  onBaseHiddenChange,
 }: {
   children: ReactNode;
   base?: (hidden: boolean) => ReactNode;
+  onBaseHiddenChange?: (hidden: boolean) => void;
 }) {
   const [filtersTarget, setFiltersTarget] = useState<HTMLDivElement | null>(
     null,
@@ -78,6 +83,10 @@ export function PageToolsProvider({
   const [target, setTarget] = useState<HTMLDivElement | null>(null);
   const [registration, setPresentation] =
     useState<PageActionsRegistration | null>(null);
+  const baseHidden = registration?.presentation === "replace-base";
+  useLayoutEffect(() => {
+    onBaseHiddenChange?.(baseHidden);
+  }, [baseHidden, onBaseHiddenChange]);
   const value = useMemo(
     () => ({ target, filtersTarget, setPresentation }),
     [target, filtersTarget],
@@ -85,7 +94,7 @@ export function PageToolsProvider({
   return (
     <PageActionsContext.Provider value={value}>
       <PageBar filtersRef={setFiltersTarget} actionsRef={setTarget}>
-        {base?.(registration?.presentation === "replace-base")}
+        {base?.(baseHidden)}
       </PageBar>
       {children}
     </PageActionsContext.Provider>
@@ -101,18 +110,21 @@ export function PageToolbar({
 }: {
   portal: boolean;
   children: ReactNode;
-  slot?: "navigation" | "actions" | "filters";
+  slot?: "navigation" | "actions" | "filters" | "header-actions";
   presentation?: PageActionsRegistration["presentation"];
 }) {
   const navigation = useContext(PageToolbarContext);
+  const headerActions = useContext(HeaderActionsContext);
   const actions = useContext(PageActionsContext);
   const owner = useRef(Symbol("page-actions"));
   const target =
-    slot === "actions"
-      ? actions?.target
-      : slot === "filters"
-        ? actions?.filtersTarget
-        : navigation;
+    slot === "header-actions"
+      ? headerActions
+      : slot === "actions"
+        ? actions?.target
+        : slot === "filters"
+          ? actions?.filtersTarget
+          : navigation;
   const setPresentation = actions?.setPresentation;
   useLayoutEffect(() => {
     if (

@@ -1,7 +1,7 @@
 .grid {
   display: grid;
   grid-template-columns: repeat(var(--gallery-columns, 3), minmax(0, 1fr));
-  gap: calc(var(--spacing) * 4) calc(var(--spacing) * 2);
+  gap: calc(var(--spacing) * 5) calc(var(--spacing) * 4);
 }
 .grid .entry {
   display: block;
@@ -9,26 +9,36 @@
   width: 100%;
   height: auto;
   padding: 0;
-  overflow: hidden;
   border: 0;
-  border-radius: var(--radius-2xl);
-  background: var(--card);
-  color: var(--card-foreground);
+  border-radius: var(--radius-xl);
+  background: transparent;
+  color: var(--foreground);
   text-align: start;
 }
 .grid .entry:hover {
-  background: var(--surface-2);
+  background: transparent;
 }
 .cover {
   position: relative;
   display: block;
   aspect-ratio: 16 / 9;
   overflow: hidden;
+  border-radius: var(--radius-xl);
+  background: var(--card);
+}
+.cover img {
+  transition: transform var(--ui-motion-duration-layout)
+    var(--ui-motion-ease-cover);
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .grid .entry:hover .cover img {
+    transform: scale(var(--ui-motion-scale-cover));
+  }
 }
 .details {
   display: grid;
   gap: var(--spacing);
-  padding: calc(var(--spacing) * 3) calc(var(--spacing) * 4);
+  padding: calc(var(--spacing) * 2.5) calc(var(--spacing) * 0.5) 0;
 }
 .title {
   overflow: hidden;
@@ -41,7 +51,7 @@
 .source {
   display: flex;
   align-items: center;
-  gap: var(--spacing);
+  gap: calc(var(--spacing) * 1.5);
   color: var(--muted-foreground);
   font-size: var(--ui-text-caption);
   line-height: var(--ui-leading-caption);
@@ -53,7 +63,7 @@
   border-radius: 50%;
   background: var(--secondary);
 }
-@container product-content (width >= 75rem) {
+@container product-content (width >= 90rem) {
   .grid {
     grid-template-columns: repeat(var(--gallery-columns, 4), minmax(0, 1fr));
   }

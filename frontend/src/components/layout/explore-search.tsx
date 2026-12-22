@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Search, Trash2 } from "lucide-react";
 import { useOptionalSession } from "@/components/auth/session";
 import { Button } from "@/components/ui/button";
+import { ToolbarGroup } from "@/components/ui/toolbar";
 import {
   InputGroup,
   InputGroupAddon,
@@ -116,19 +117,21 @@ function ExploreSearchControl({
   }
   if (!expanded)
     return (
-      <Button
-        ref={trigger}
-        variant="outline"
-        size="icon-lg"
-        className="max-md:size-11"
-        aria-label={search.label}
-        aria-expanded={false}
-        aria-keyshortcuts="Meta+K Control+K"
-        onClick={show}
-        disabled={search.disabled}
-      >
-        <Search aria-hidden="true" />
-      </Button>
+      <ToolbarGroup>
+        <Button
+          ref={trigger}
+          variant="ghost"
+          size="icon-sm"
+          data-size="toolbar-icon"
+          aria-label={search.label}
+          aria-expanded={false}
+          aria-keyshortcuts="Meta+K Control+K"
+          onClick={show}
+          disabled={search.disabled}
+        >
+          <Search aria-hidden="true" />
+        </Button>
+      </ToolbarGroup>
     );
   return (
     <Popover
@@ -139,7 +142,7 @@ function ExploreSearchControl({
         <form
           role="search"
           aria-label={search.label}
-          className="w-74 max-w-full min-w-0 flex-none"
+          className="w-64 max-w-full min-w-0 flex-none"
           data-explore-search
           onSubmit={(event) => {
             event.preventDefault();
