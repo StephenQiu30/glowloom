@@ -52,6 +52,7 @@ type ModelCatalogPrice struct {
 // ModelCatalogItem contains internal display data without credential secrets.
 type ModelCatalogItem struct {
 	ProviderLogoAssetID *uuid.UUID
+	ProviderLogoURL     string
 	ModelAvailability
 	ID                   uuid.UUID
 	ReleaseID            uuid.UUID
@@ -92,12 +93,24 @@ type ListModelsStore interface {
 	ListModelsForProject(context.Context, identityapp.Principal, ListModelsInput) (ModelCatalogPage, error)
 }
 
+// LogoURLResolver batch-resolves short-lived preview URLs for provider logo assets.
+type LogoURLResolver func(context.Context, []uuid.UUID) map[uuid.UUID]string
+
 // ListModelsQuery validates the internal request and result bounds.
-type ListModelsQuery struct{ store ListModelsStore }
+type ListModelsQuery struct {
+	store    ListModelsStore
+	logoURLs LogoURLResolver
+}
 
 // NewListModelsQuery injects the project-scoped catalog reader.
 func NewListModelsQuery(store ListModelsStore) *ListModelsQuery {
 	return &ListModelsQuery{store: store}
+}
+
+// WithLogoURLs binds a batch logo URL resolver for project model catalog reads.
+func (q *ListModelsQuery) WithLogoURLs(resolve LogoURLResolver) *ListModelsQuery {
+	q.logoURLs = resolve
+	return q
 }
 
 // Execute returns display data for an actor with current project access.
@@ -125,6 +138,29 @@ func (q *ListModelsQuery) Execute(ctx context.Context, actor identityapp.Princip
 	}
 	if page.Models == nil {
 		page.Models = []ModelCatalogItem{}
+	}
+	if q.logoURLs != nil && len(page.Models) > 0 {
+		seen := make(map[uuid.UUID]struct{}, len(page.Models))
+		ids := make([]uuid.UUID, 0, len(page.Models))
+		for i := range page.Models {
+			id := page.Models[i].ProviderLogoAssetID
+			if id == nil || *id == uuid.Nil {
+				continue
+			}
+			if _, ok := seen[*id]; ok {
+				continue
+			}
+			seen[*id] = struct{}{}
+			ids = append(ids, *id)
+		}
+		if len(ids) > 0 {
+			urls := q.logoURLs(ctx, ids)
+			for i := range page.Models {
+				if page.Models[i].ProviderLogoAssetID != nil {
+					page.Models[i].ProviderLogoURL = urls[*page.Models[i].ProviderLogoAssetID]
+				}
+			}
+		}
 	}
 	return page, nil
 }

@@ -94,7 +94,22 @@ function BuiltinProviderLogo({
 
 type ProviderLogoProps = Parameters<typeof BuiltinProviderLogo>[0] & {
   logoAssetID?: string | null;
+  logoUrl?: string | null;
 };
+
+function DirectProviderLogo({
+  logoUrl,
+  ...props
+}: ProviderLogoProps & { logoUrl: string }) {
+  return (
+    <Avatar className={cn("size-5 shrink-0 rounded-none", props.className)}>
+      <AvatarImage src={logoUrl} alt="" className="object-contain" />
+      <AvatarFallback className="rounded-none bg-transparent">
+        <BuiltinProviderLogo {...props} iconOnly />
+      </AvatarFallback>
+    </Avatar>
+  );
+}
 
 function UploadedProviderLogo({
   logoAssetID,
@@ -119,17 +134,17 @@ function UploadedProviderLogo({
   );
   if (!session || !data?.url || error)
     return <BuiltinProviderLogo {...props} />;
-  return (
-    <Avatar className={cn("size-5 shrink-0 rounded-none", props.className)}>
-      <AvatarImage src={data.url} alt="" className="object-contain" />
-      <AvatarFallback className="rounded-none bg-transparent">
-        <BuiltinProviderLogo {...props} iconOnly />
-      </AvatarFallback>
-    </Avatar>
-  );
+  return <DirectProviderLogo {...props} logoUrl={data.url} />;
 }
 
-export function ProviderLogo({ logoAssetID, ...props }: ProviderLogoProps) {
+export function ProviderLogo({
+  logoAssetID,
+  logoUrl,
+  ...props
+}: ProviderLogoProps) {
+  if (logoUrl) {
+    return <DirectProviderLogo logoUrl={logoUrl} {...props} />;
+  }
   return logoAssetID ? (
     <UploadedProviderLogo
       key={logoAssetID}

@@ -45,6 +45,7 @@ export function mediaCatalog(models: API.ModelResponse[], kind: MediaKind) {
         release,
         providerAdapterKey: model.provider_adapter_key,
         providerLogoAssetID: model.provider_logo_asset_id,
+        providerLogoUrl: model.provider_logo_url,
         schemas: modes.map((mode) => fieldsForMode(version.param_schema, mode)),
       },
     ];

@@ -246,8 +246,33 @@ func newBusinessRouter(logger *zap.Logger, ready ReadyCheck, tp trace.TracerProv
 	center.SetMode(mode)
 	obshttp.RegisterCenter(protected, center, time.Now)
 	creditLimiter := billingredis.NewCreditCommandLimiter(sessions.RedisClient, cfg.CreditCommandRequestsPerMinute, cfg.CreditCommandMaxAmountMicros, cfg.CreditCommandMaxDailyMicros)
+	resolveProviderLogoURLs := func(ctx context.Context, assets []uuid.UUID) map[uuid.UUID]string {
+		ttl := cfg.ObjectStorage.Access.PreviewTTL
+		if ttl < time.Second || ttl > 15*time.Minute || subjectObjects.Routed == nil {
+			return nil
+		}
+		refs, err := pgmedia.NewAvatarAccess(database).ReadBoundProviderLogos(ctx, assets)
+		if err != nil || len(refs) == 0 {
+			return nil
+		}
+		currentNow := time.Now().UTC()
+		signCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		urls := make(map[uuid.UUID]string, len(refs))
+		for assetID, ref := range refs {
+			if ref.Validate() != nil {
+				continue
+			}
+			grant, err := subjectObjects.Routed.PresignGet(signCtx, ref, ttl)
+			if err != nil || grant.URL == "" || !grant.ExpiresAt.After(currentNow) || grant.ExpiresAt.After(currentNow.Add(ttl+5*time.Second)) || grant.ExpiresAt.After(currentNow.Add(15*time.Minute)) {
+				continue
+			}
+			urls[assetID] = grant.URL
+		}
+		return urls
+	}
 	identityProtected := protected.Group("")
-	gatewayRuntime, err := registerAIGateway(api, identityProtected, database, cfg, sessions.RedisClient)
+	gatewayRuntime, err := registerAIGateway(api, identityProtected, database, cfg, resolveProviderLogoURLs, sessions.RedisClient)
 	if err != nil {
 		return nil, err
 	}
@@ -368,7 +393,7 @@ func newBusinessRouter(logger *zap.Logger, ready ReadyCheck, tp trace.TracerProv
 	subjecthttp.NewVoiceHandler(voiceJobs).Register(protected)
 	subjecthttp.NewFileHandler(subjectwire.NewFiles(database, subjectObjects)).Register(protected)
 	subjecthttp.NewSourceHandler(subjectwire.NewSourceLibrary(database, subjectObjects, cfg.ObjectStorage.Access.PreviewTTL), uploadHandler).Register(protected)
-	cataloghttp.NewHandler(catalogapp.NewListModelsQuery(aigateway.Catalog{DB: database})).Register(protected)
+	cataloghttp.NewHandler(catalogapp.NewListModelsQuery(aigateway.Catalog{DB: database}).WithLogoURLs(resolveProviderLogoURLs)).Register(protected)
 	workspacehttp.NewModelDefaultsHandler(workspaceapp.NewModelDefaultsService(aigateway.Defaults{Runtime: gatewayRuntime}, time.Now)).Register(protected)
 	prompthttp.NewHandler(promptapp.NewPreferences(promptwire.ProvidePreferenceStore(database), time.Now), resolveLegacyPromptActor).Register(identityProtected)
 	prompthttp.NewDraftHandler(promptwire.ProvideDraftStore(database, promptSources), resolveLegacyPromptActor).Register(protected)

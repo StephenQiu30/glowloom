@@ -379,6 +379,8 @@ export function UnifiedGatewayConsole({
                         <div className="flex min-w-0 items-center gap-3">
                           <ProviderLogo
                             adapterKey={ch.preset_id}
+                            logoAssetID={ch.logo_asset_id}
+                            logoUrl={ch.logo_url}
                             iconOnly
                             className="size-7 shrink-0"
                           />

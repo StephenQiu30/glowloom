@@ -203,6 +203,7 @@ function MediaSettingsFields({
               name={model.name}
               adapterKey={model.providerAdapterKey}
               logoAssetID={model.providerLogoAssetID}
+              logoUrl={model.providerLogoUrl}
             />
           ))}
         </RadioGroup>
@@ -279,12 +280,14 @@ function MediaModelOption({
   name,
   adapterKey,
   logoAssetID,
+  logoUrl,
   disabled,
 }: {
   value: string;
   name: string;
   adapterKey?: string;
   logoAssetID?: string;
+  logoUrl?: string;
   disabled?: boolean;
 }) {
   const id = useId();
@@ -295,10 +298,11 @@ function MediaModelOption({
           className="grid w-5 shrink-0 place-items-center"
           aria-hidden="true"
         >
-          {adapterKey || logoAssetID ? (
+          {adapterKey || logoAssetID || logoUrl ? (
             <ProviderLogo
               adapterKey={adapterKey}
               logoAssetID={logoAssetID}
+              logoUrl={logoUrl}
               iconOnly
             />
           ) : (

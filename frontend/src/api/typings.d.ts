@@ -1034,6 +1034,7 @@ declare namespace API {
     headers?: Record<string, any>;
     id?: string;
     logo_asset_id?: string;
+    logo_url?: string;
     model_count?: number;
     name?: string;
     preset_id?: string;
@@ -5505,6 +5506,7 @@ declare namespace API {
     provider_adapter_key?: string;
     provider_id?: string;
     provider_logo_asset_id?: string;
+    provider_logo_url?: string;
     provider_name?: string;
     provider_status?: string;
     region?: string;

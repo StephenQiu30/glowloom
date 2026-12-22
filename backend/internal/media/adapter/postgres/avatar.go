@@ -129,6 +129,11 @@ func (s *AvatarAccess) ReadBoundAvatars(ctx context.Context, ids []uuid.UUID) (m
 	if err != nil {
 		return nil, err
 	}
+	return readBatchObjectRefs(tx, rows)
+}
+
+func readBatchObjectRefs(tx *gorm.DB, rows []assetRow) (map[uuid.UUID]domain.ObjectRef, error) {
+	out := make(map[uuid.UUID]domain.ObjectRef)
 	if len(rows) == 0 {
 		return out, nil
 	}

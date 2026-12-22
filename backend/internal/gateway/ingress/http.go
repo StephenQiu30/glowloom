@@ -1,6 +1,7 @@
 package ingress
 
 import (
+	"context"
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
@@ -29,6 +30,35 @@ type HTTPHandler struct {
 	InternalToken   string
 	AuthorizeAdmin  AdminAuthorizer
 	AuthorizeAPIKey InferenceAuthorizer
+	ResolveLogoURLs func(context.Context, []uuid.UUID) map[uuid.UUID]string
+}
+
+func (h *HTTPHandler) attachChannelLogoURLs(ctx context.Context, channels []model.Channel) {
+	if h == nil || h.ResolveLogoURLs == nil || len(channels) == 0 {
+		return
+	}
+	seen := make(map[uuid.UUID]struct{}, len(channels))
+	ids := make([]uuid.UUID, 0, len(channels))
+	for i := range channels {
+		id := channels[i].LogoAssetID
+		if id == nil || *id == uuid.Nil {
+			continue
+		}
+		if _, ok := seen[*id]; ok {
+			continue
+		}
+		seen[*id] = struct{}{}
+		ids = append(ids, *id)
+	}
+	if len(ids) == 0 {
+		return
+	}
+	urls := h.ResolveLogoURLs(ctx, ids)
+	for i := range channels {
+		if channels[i].LogoAssetID != nil {
+			channels[i].LogoURL = urls[*channels[i].LogoAssetID]
+		}
+	}
 }
 
 // RegisterAdmin mounts the unified BeefTV-style admin management endpoints on the session-protected group.
@@ -182,6 +212,7 @@ func (h *HTTPHandler) listChannels(c *gin.Context) {
 		writeError(c, err)
 		return
 	}
+	h.attachChannelLogoURLs(c.Request.Context(), channels)
 	c.JSON(http.StatusOK, GatewayChannelsResponse{Channels: channels})
 }
 
@@ -275,7 +306,9 @@ func (h *HTTPHandler) createChannel(c *gin.Context) {
 		writeError(c, err)
 		return
 	}
-	c.JSON(http.StatusCreated, ch)
+	one := []model.Channel{ch}
+	h.attachChannelLogoURLs(c.Request.Context(), one)
+	c.JSON(http.StatusCreated, one[0])
 }
 
 // updateChannel godoc
@@ -305,7 +338,9 @@ func (h *HTTPHandler) updateChannel(c *gin.Context) {
 		writeError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, ch)
+	one := []model.Channel{ch}
+	h.attachChannelLogoURLs(c.Request.Context(), one)
+	c.JSON(http.StatusOK, one[0])
 }
 
 // deleteChannel godoc

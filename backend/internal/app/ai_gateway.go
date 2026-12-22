@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -23,7 +24,7 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/config"
 )
 
-func registerAIGateway(api, session *gin.RouterGroup, database *gorm.DB, cfg config.Config, redisClients ...*redisclient.Client) (*aigateway.Runtime, error) {
+func registerAIGateway(api, session *gin.RouterGroup, database *gorm.DB, cfg config.Config, resolveLogoURLs func(context.Context, []uuid.UUID) map[uuid.UUID]string, redisClients ...*redisclient.Client) (*aigateway.Runtime, error) {
 	runtime, err := aigateway.New(database, cfg)
 	if err != nil {
 		return nil, err
@@ -47,8 +48,9 @@ func registerAIGateway(api, session *gin.RouterGroup, database *gorm.DB, cfg con
 	gwService := gwingress.NewService(gwStore, gwRouter, allowPrivate)
 
 	gwHTTP := &gwingress.HTTPHandler{
-		Service:       gwService,
-		InternalToken: cfg.AgentBusinessToken,
+		Service:         gwService,
+		InternalToken:   cfg.AgentBusinessToken,
+		ResolveLogoURLs: resolveLogoURLs,
 		AuthorizeAdmin: func(c *gin.Context) error {
 			actor := identityhttp.Principal(c)
 			return database.WithContext(c.Request.Context()).Transaction(func(tx *gorm.DB) error {
@@ -80,6 +82,7 @@ func registerAIGateway(api, session *gin.RouterGroup, database *gorm.DB, cfg con
 	checker := provider.New(runtime.Keys, nil)
 	execution := gatewayhttp.New(database, aigateway.Authority, runtime.Provider, runtime.Sealer, gatewayhttp.KeyVerification{
 		Discover: checker.DiscoverAccountModels,
+		Channel: aigateway.DiscoverDirectChannel(gwStore,gwService.Discoverer),
 		Stored:   checker.DiscoverStoredModels, MACKey: macKey,
 	}).WithHeatmapCache(runtime.HeatmapCache).WithCorrectionProof(aigateway.CorrectionProof)
 	execution.RegisterText(api)

@@ -178,6 +178,7 @@ type Channel struct {
 	APIFormat      APIFormat               `json:"api_format"`
 	BaseURL        string                  `json:"base_url"`
 	LogoAssetID    *uuid.UUID              `json:"logo_asset_id,omitempty"`
+	LogoURL        string                  `json:"logo_url,omitempty"`
 	Enabled        bool                    `json:"enabled"`
 	SortOrder      int                     `json:"sort_order"`
 	Headers        map[string]string       `json:"headers,omitempty"`

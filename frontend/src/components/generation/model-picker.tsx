@@ -77,6 +77,7 @@ type ModelOptionContentProps = {
   unavailable?: boolean;
   providerAdapterKey?: string;
   providerLogoAssetID?: string;
+  providerLogoUrl?: string;
 };
 
 export function ModelSelectOption({
@@ -87,6 +88,7 @@ export function ModelSelectOption({
   unavailable,
   providerAdapterKey,
   providerLogoAssetID,
+  providerLogoUrl,
   ...props
 }: Omit<ComponentProps<typeof SelectItem>, "children" | "className"> &
   ModelOptionContentProps) {
@@ -104,6 +106,7 @@ export function ModelSelectOption({
         unavailable={unavailable}
         providerAdapterKey={providerAdapterKey}
         providerLogoAssetID={providerLogoAssetID}
+        providerLogoUrl={providerLogoUrl}
       />
     </SelectItem>
   );
@@ -117,6 +120,7 @@ function ModelOptionContent({
   unavailable = false,
   providerAdapterKey,
   providerLogoAssetID,
+  providerLogoUrl,
 }: ModelOptionContentProps) {
   return (
     <span className="flex min-w-0 flex-1 items-center gap-3">
@@ -126,18 +130,21 @@ function ModelOptionContent({
             <ProviderLogo
               adapterKey={providerAdapterKey}
               logoAssetID={providerLogoAssetID}
+              logoUrl={providerLogoUrl}
               iconOnly
             />
           </AvatarFallback>
         </Avatar>
       )}
-      {!detailed && (providerAdapterKey || providerLogoAssetID) && (
-        <ProviderLogo
-          adapterKey={providerAdapterKey}
-          logoAssetID={providerLogoAssetID}
-          iconOnly
-        />
-      )}
+      {!detailed &&
+        (providerAdapterKey || providerLogoAssetID || providerLogoUrl) && (
+          <ProviderLogo
+            adapterKey={providerAdapterKey}
+            logoAssetID={providerLogoAssetID}
+            logoUrl={providerLogoUrl}
+            iconOnly
+          />
+        )}
       <span className="flex min-w-0 flex-1 flex-col gap-1">
         <span className="block truncate font-medium" title={name}>
           {name}
@@ -426,6 +433,7 @@ export function ModelPicker({
             <ProviderLogo
               adapterKey={current.model.provider_adapter_key}
               logoAssetID={current.model.provider_logo_asset_id}
+              logoUrl={current.model.provider_logo_url}
               iconOnly
               className="size-(--ui-icon-size)"
             />
@@ -474,6 +482,7 @@ export function ModelPicker({
             name={name}
             providerAdapterKey={model.provider_adapter_key}
             providerLogoAssetID={model.provider_logo_asset_id}
+            providerLogoUrl={model.provider_logo_url}
             detailed={!compactRows}
             features={features}
           />
