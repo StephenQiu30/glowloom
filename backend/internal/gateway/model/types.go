@@ -242,11 +242,13 @@ type TextRatesCNY struct {
 
 // PublishedChat is the read-only terms returned to administrators.
 type PublishedChat struct {
-	Sale      TextRatesCNY `json:"sale"`
-	Purchase  TextRatesCNY `json:"purchase"`
-	MaxInput  int64        `json:"max_input_tokens"`
-	MaxOutput int64        `json:"max_output_tokens"`
-	RouteID   uuid.UUID    `json:"route_id"`
+	OffPeakSale     *TextRatesCNY `json:"off_peak_sale,omitempty"`
+	OffPeakPurchase *TextRatesCNY `json:"off_peak_purchase,omitempty"`
+	Sale            TextRatesCNY  `json:"sale"`
+	Purchase        TextRatesCNY  `json:"purchase"`
+	MaxInput        int64         `json:"max_input_tokens"`
+	MaxOutput       int64         `json:"max_output_tokens"`
+	RouteID         uuid.UUID     `json:"route_id"`
 }
 
 // ReleaseManaged capabilities cannot inherit catalog placeholders or manual
@@ -302,37 +304,40 @@ type LogicalModel struct {
 	LegacyModelIDs   []string    `json:"legacy_model_ids,omitempty"`
 	PricingMode      PricingMode `json:"pricing_mode,omitempty"`
 	PublishedTerms
-	SalePrice      *PriceSpec          `json:"sale_price,omitempty"`
-	CapabilitySpec map[string]any      `json:"capability_spec,omitempty"`
-	DefaultOptions map[string]any      `json:"default_options,omitempty"`
-	Routes         []LogicalModelRoute `json:"routes,omitempty"`
-	Available      bool                `json:"available"`
-	CreatedAt      time.Time           `json:"created_at"`
-	UpdatedAt      time.Time           `json:"updated_at"`
+	SalePrice        *PriceSpec          `json:"sale_price,omitempty"`
+	CapabilitySpec   map[string]any      `json:"capability_spec,omitempty"`
+	DefaultOptions   map[string]any      `json:"default_options,omitempty"`
+	ConfiguredRoutes []LogicalModelRoute `json:"configured_routes,omitempty"`
+	Routes           []LogicalModelRoute `json:"routes,omitempty"`
+	Available        bool                `json:"available"`
+	CreatedAt        time.Time           `json:"created_at"`
+	UpdatedAt        time.Time           `json:"updated_at"`
 }
 
 // LogicalModelRoute binds a logical model revision to one upstream Channel model.
 type LogicalModelRoute struct {
-	ID               uuid.UUID             `json:"id"`
-	RevisionID       uuid.UUID             `json:"revision_id"`
-	ChannelID        uuid.UUID             `json:"channel_id"`
-	ChannelName      string                `json:"channel_name,omitempty"`
-	ChannelPresetID  string                `json:"channel_preset_id,omitempty"`
-	ChannelAPIFormat APIFormat             `json:"channel_api_format,omitempty"`
-	ChannelBaseURL   string                `json:"channel_base_url,omitempty"`
-	ChannelEnabled   bool                  `json:"channel_enabled"`
-	ChannelHeaders   map[string]string     `json:"-"`
-	ChannelExtra     map[string]any        `json:"-"`
-	UpstreamModelID  string                `json:"upstream_model_id"`
-	Protocol         Protocol              `json:"protocol"`
-	Variants         []ChannelModelVariant `json:"variants,omitempty"`
-	Priority         int                   `json:"priority"`
-	Weight           int                   `json:"weight"`
-	Enabled          bool                  `json:"enabled"`
-	UpstreamDelisted bool                  `json:"upstream_delisted"`
-	PurchasePrice    *PriceSpec            `json:"purchase_price,omitempty"`
-	CreatedAt        time.Time             `json:"created_at"`
-	UpdatedAt        time.Time             `json:"updated_at"`
+	ID                  uuid.UUID             `json:"id"`
+	RevisionID          uuid.UUID             `json:"revision_id"`
+	ChannelID           uuid.UUID             `json:"channel_id"`
+	ChannelName         string                `json:"channel_name,omitempty"`
+	ChannelPresetID     string                `json:"channel_preset_id,omitempty"`
+	ChannelAPIFormat    APIFormat             `json:"channel_api_format,omitempty"`
+	ChannelBaseURL      string                `json:"channel_base_url,omitempty"`
+	HasActiveCredential bool                  `json:"has_active_credential"`
+	CanReviewText       bool                  `json:"can_review_text"`
+	ChannelEnabled      bool                  `json:"channel_enabled"`
+	ChannelHeaders      map[string]string     `json:"-"`
+	ChannelExtra        map[string]any        `json:"-"`
+	UpstreamModelID     string                `json:"upstream_model_id"`
+	Protocol            Protocol              `json:"protocol"`
+	Variants            []ChannelModelVariant `json:"variants,omitempty"`
+	Priority            int                   `json:"priority"`
+	Weight              int                   `json:"weight"`
+	Enabled             bool                  `json:"enabled"`
+	UpstreamDelisted    bool                  `json:"upstream_delisted"`
+	PurchasePrice       *PriceSpec            `json:"purchase_price,omitempty"`
+	CreatedAt           time.Time             `json:"created_at"`
+	UpdatedAt           time.Time             `json:"updated_at"`
 }
 
 // RouteIntent carries request-level constraints used for variant and capability matching.

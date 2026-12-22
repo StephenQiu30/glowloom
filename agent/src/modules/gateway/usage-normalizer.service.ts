@@ -29,6 +29,8 @@ export class OpenAIChatReceipt {
   private usage?: Record<string, unknown>;
   private conflict = false;
 
+  constructor(readonly deepSeek = false) {}
+
   observe(value: unknown): void {
     const chunk = asRecord(value);
     if (
@@ -58,11 +60,18 @@ export class OpenAIChatReceipt {
     const input = asRecord(u.prompt_tokens_details);
     const output = asRecord(u.completion_tokens_details);
     const count = (value: unknown) => (isTokenCount(value) ? value : null);
+    // Direct DeepSeek reports hit and miss separately, both included in
+    // prompt_tokens. Never infer a missing cache counter from SDK defaults.
+    const cached = this.deepSeek
+      ? u.prompt_cache_hit_tokens
+      : input.cached_tokens;
+    const missed = u.prompt_cache_miss_tokens;
     const rawRecord: Record<string, unknown> = {
       model: this.model,
       service_tier: this.tier,
       prompt_tokens: count(u.prompt_tokens),
-      cached_tokens: count(input.cached_tokens),
+      cached_tokens: count(cached),
+      ...(this.deepSeek ? {cache_miss_tokens: count(missed)} : {}),
       completion_tokens: count(u.completion_tokens),
       total_tokens: count(u.total_tokens),
     };
@@ -70,11 +79,18 @@ export class OpenAIChatReceipt {
       this.conflict ||
       !id ||
       this.providerId !== id ||
-      this.tier !== 'default' ||
+      (!this.deepSeek && this.tier !== 'default') ||
       !isTokenCount(u.prompt_tokens) ||
       u.prompt_tokens === 0 ||
       !isTokenCount(u.total_tokens) ||
-      !isTokenCount(input.cached_tokens) ||
+      !isTokenCount(cached) ||
+      !isTokenCount(u.completion_tokens) ||
+      u.total_tokens !== u.prompt_tokens + u.completion_tokens ||
+      (this.deepSeek &&
+        (!isTokenCount(missed) ||
+          cached + missed !== u.prompt_tokens ||
+          (input.cached_tokens !== undefined &&
+            input.cached_tokens !== cached))) ||
       (input.cache_write_tokens ?? 0) !== 0 ||
       (output.reasoning_tokens ?? 0) !== 0
     ) {
@@ -82,7 +98,7 @@ export class OpenAIChatReceipt {
     }
     const {normalized} = normalizer.normalizeLanguageUsage({
       inputTokens: u.prompt_tokens,
-      cachedInputTokens: input.cached_tokens,
+      cachedInputTokens: cached,
       outputTokens: u.completion_tokens,
       totalTokens: u.total_tokens,
     });

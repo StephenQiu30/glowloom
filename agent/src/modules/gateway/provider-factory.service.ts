@@ -191,6 +191,14 @@ export class ProviderFactoryService {
           headers,
           fetch: fetchText,
           includeUsage: true,
+          ...(candidate.textDriver === 'deepseek_chat_text_v1'
+            ? {
+                transformRequestBody: body => ({
+                  ...body,
+                  thinking: {type: 'disabled'},
+                }),
+              }
+            : {}),
         }).chatModel(candidate.upstreamModelId);
         break;
     }

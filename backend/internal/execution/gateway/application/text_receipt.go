@@ -36,6 +36,7 @@ func MeterTextReceipt(d Dispatch, result TextEvidence) (domain.Receipt, error) {
 			Tier   string `json:"service_tier"`
 			Input  *int64 `json:"prompt_tokens"`
 			Cached *int64 `json:"cached_tokens"`
+			Missed *int64 `json:"cache_miss_tokens"`
 			Output *int64 `json:"completion_tokens"`
 			Total  *int64 `json:"total_tokens"`
 		}
@@ -46,7 +47,10 @@ func MeterTextReceipt(d Dispatch, result TextEvidence) (domain.Receipt, error) {
 		if dispatch == uuid.Nil || attempt == uuid.Nil || receipt.UpstreamID == "" ||
 			result.DispatchID != dispatch.String() || result.AttemptID != attempt.String() ||
 			(result.Finish != "stop" && result.Finish != "length" && !toolResult) ||
-			json.Unmarshal(result.Raw, &evidence) != nil || evidence.Tier != "default" ||
+			json.Unmarshal(result.Raw, &evidence) != nil ||
+			(release.Driver == domain.DeepSeekChatTextV1 && (evidence.Tier != "" && evidence.Tier != "default" ||
+				evidence.Missed == nil || *evidence.Missed != usage.Input-usage.CacheRead)) ||
+			(release.Driver != domain.DeepSeekChatTextV1 && evidence.Tier != "default") ||
 			(evidence.Model != route.UpstreamModel && evidence.Model != release.ResponseModel) ||
 			evidence.Input == nil || evidence.Cached == nil || evidence.Output == nil || evidence.Total == nil ||
 			*evidence.Input != usage.Input || *evidence.Cached != usage.CacheRead || *evidence.Output != usage.Output ||

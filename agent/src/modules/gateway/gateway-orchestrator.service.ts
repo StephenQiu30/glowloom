@@ -42,8 +42,7 @@ import {
 } from './usage-normalizer.service.js';
 
 const MAX_SAFE_FALLBACK_ATTEMPTS = 2;
-// OpenAI Chat maps generic maxOutputTokens to the deprecated max_tokens.
-// A published driver sends only its reviewed max_completion_tokens instead.
+// OpenAI expects max_completion_tokens. DeepSeek accepts max_tokens through the compatible SDK.
 function textGenerationOptions(
   receipt: OpenAIChatReceipt | undefined,
   maxOutputTokens: number | undefined,
@@ -56,6 +55,7 @@ function textGenerationOptions(
         'Missing completion limit',
         503,
       );
+    if (receipt.deepSeek) return {maxOutputTokens};
     return {
       providerOptions: {
         openai: {
@@ -214,7 +214,9 @@ export class GatewayOrchestratorService {
 
         const maxOutputTokens = plan.maxOutputTokens ?? input.maxOutputTokens;
         const receipt = candidate.textDriver
-          ? new OpenAIChatReceipt()
+          ? new OpenAIChatReceipt(
+              candidate.textDriver === 'deepseek_chat_text_v1',
+            )
           : undefined;
         const result = await generateText({
           model,
@@ -423,7 +425,9 @@ export class GatewayOrchestratorService {
 
       const maxOutputTokens = plan.maxOutputTokens ?? input.maxOutputTokens;
       const receipt = candidate.textDriver
-        ? new OpenAIChatReceipt()
+        ? new OpenAIChatReceipt(
+            candidate.textDriver === 'deepseek_chat_text_v1',
+          )
         : undefined;
       const stream = streamText({
         model,

@@ -45,6 +45,7 @@ type Handler struct {
 type KeyVerification struct {
 	Discover func(context.Context, domain.Route, string) ([]string, error)
 	Stored   func(context.Context, domain.Route) ([]string, error)
+	Channel  func(context.Context, domain.Route) ([]string, error)
 	MACKey   []byte
 }
 
@@ -95,6 +96,8 @@ func (h *Handler) RegisterWalletAndBilling(session *gin.RouterGroup) {
 	session.POST("/ai/admin/credits/:id/withdraw", h.withdrawCredits)
 	session.POST("/ai/admin/reconciliations", h.reconcile)
 	session.POST("/ai/admin/text-releases", h.publishTextRelease)
+	session.POST("/ai/admin/text-releases/preview", h.previewDirect)
+	session.POST("/ai/admin/text-releases/confirm", h.confirmDirect)
 	session.POST("/ai/admin/model-releases", h.publishModelRelease)
 }
 
@@ -569,12 +572,16 @@ func (h *Handler) models(c *gin.Context) {
 	for _, m := range models {
 		row := gin.H{"id": m.Name, "object": "model", "created": 0, "owned_by": "glowloom", "protocol": m.Protocol, "tools": m.Tools, "stream": m.Stream}
 		if m.Release != nil {
-			prices, err := m.Price.FlatTextCNY()
+			prices, offPeak, err := m.Price.TextBandsCNY()
 			if err != nil {
 				problem(c, err)
 				return
 			}
 			row["sale_cny_per_million"] = prices
+			if offPeak != nil {
+				row["off_peak_sale_cny_per_million"] = offPeak
+				row["schedule"] = m.Price.TextTariff.Schedule
+			}
 			row["context_window"] = m.Release.ContextTokens
 			row["limits"] = m.Release.Limits
 			row["input_modalities"] = []string{"text"}

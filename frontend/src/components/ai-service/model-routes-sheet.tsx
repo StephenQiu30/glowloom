@@ -1,5 +1,6 @@
 "use client";
 
+import { DirectTextReview } from "./direct-text-review";
 import Link from "next/link";
 import { ProviderLogo, modelBrand } from "@/components/providers/provider-logo";
 import { microsPerCredit } from "@/components/billing/credit-amount";
@@ -78,7 +79,7 @@ function PublishedTerms({ model }: { model: API.LogicalModel }) {
             {model.enabled ? "暂无生效线路" : "已停用"}
           </Badge>
         </div>
-        {model.routes?.map((candidate) => (
+        {(model.configured_routes ?? model.routes)?.map((candidate) => (
           <div key={candidate.id} className="flex flex-wrap items-center gap-2">
             <ProviderLogo iconOnly adapterKey={candidate.channel_preset_id} />
             <span className="min-w-0 flex-1 wrap-anywhere">
@@ -91,7 +92,11 @@ function PublishedTerms({ model }: { model: API.LogicalModel }) {
                   ? "渠道停用"
                   : !candidate.enabled
                     ? "路由停用"
-                    : "待核对"}
+                    : candidate.has_active_credential === false
+                      ? "无有效密钥"
+                      : candidate.can_review_text
+                        ? "待核价"
+                        : "待核对"}
             </Badge>
           </div>
         ))}
@@ -119,12 +124,24 @@ function PublishedTerms({ model }: { model: API.LogicalModel }) {
     ["output", "输出"],
   ] as const;
   const items = chat
-    ? meters.map(([metric, label]) => ({
-        metric,
-        label,
-        sale: chat.sale?.[metric],
-        purchase: chat.purchase?.[metric],
-      }))
+    ? (chat.off_peak_sale
+        ? [
+            { name: "高峰", sale: chat.sale, purchase: chat.purchase },
+            {
+              name: "空闲",
+              sale: chat.off_peak_sale,
+              purchase: chat.off_peak_purchase,
+            },
+          ]
+        : [{ name: "", sale: chat.sale, purchase: chat.purchase }]
+      ).flatMap((band) =>
+        meters.map(([metric, label]) => ({
+          metric: band.name + metric,
+          label: band.name + label,
+          sale: band.sale?.[metric],
+          purchase: band.purchase?.[metric],
+        })),
+      )
     : (media?.rates ?? []).map((rate, index, rates) => ({
         ...rate,
         label: mediaRateLabel(
@@ -336,6 +353,20 @@ export function ModelRoutesSheet({
           {managed ? (
             <>
               <PublishedTerms model={model} />
+              {model.enabled &&
+                model.configured_routes
+                  ?.filter((r) => r.can_review_text)
+                  .map((r) => (
+                    <DirectTextReview
+                      key={r.id}
+                      route={r}
+                      model={model}
+                      onPublished={() => {
+                        onOpenChange(false);
+                        void onSaved();
+                      }}
+                    />
+                  ))}
               <section className="flex flex-col gap-2 border-t pt-4 text-sm">
                 <h3 className="font-medium">积分结算</h3>
                 <p>

@@ -33,13 +33,19 @@ export function fromProtoCandidates(
     const attempt = item.text_driver
       ? z.uuid().safeParse(item.authorized_attempt_id)
       : undefined;
+    const driver = item.text_driver;
+    const official =
+      (driver === 'openai_chat_text_v1' &&
+        item.protocol === 'openai-chat' &&
+        item.base_url === 'https://api.openai.com/v1') ||
+      (driver === 'deepseek_chat_text_v1' &&
+        item.protocol === 'openai-compatible' &&
+        item.base_url === 'https://api.deepseek.com/v1');
     if (
-      item.text_driver &&
-      (item.text_driver !== 'openai_chat_text_v1' ||
+      driver &&
+      (!official ||
         !attempt?.success ||
         items?.length !== 1 ||
-        item.protocol !== 'openai-chat' ||
-        item.base_url !== 'https://api.openai.com/v1' ||
         !item.quota_group_id ||
         item.max_concurrency <= 0 ||
         item.rpm_limit <= 0 ||
@@ -65,9 +71,9 @@ export function fromProtoCandidates(
         : {}),
       priority: item.priority ?? 0,
       quotaGroupId: item.quota_group_id,
-      ...(item.text_driver === 'openai_chat_text_v1' && attempt?.success
+      ...(official && attempt?.success
         ? {
-            textDriver: item.text_driver,
+            textDriver: driver,
             authorizedAttemptId: attempt.data,
             requireSharedQuota: true,
           }

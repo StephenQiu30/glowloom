@@ -19,9 +19,30 @@ func DeepSeekOffPeak2026(at time.Time) (bool, error) {
 		date >= 404 && date <= 406 || date >= 501 && date <= 505 ||
 		date >= 619 && date <= 621 || date >= 925 && date <= 927 ||
 		date >= 1001 && date <= 1007
+	return deepSeekOffPeak(beijing, holiday), nil
+}
+
+// DeepSeekCNThrough2027 extends only new snapshots. The 2026 contract remains closed.
+const DeepSeekCNThrough2027 = "deepseek_cn_through_2027"
+
+// DeepSeekOffPeakThrough2027 uses 国办发明电〔2026〕10号 for the new year.
+// https://www.gov.cn/zhengce/zhengceku/202611/content_7085102.htm
+func DeepSeekOffPeakThrough2027(at time.Time) (bool, error) {
+	beijing := at.UTC().Add(8 * time.Hour)
+	if beijing.Year() != 2027 {
+		return DeepSeekOffPeak2026(at)
+	}
+	date := int(beijing.Month())*100 + beijing.Day()
+	holiday := date >= 101 && date <= 103 || date >= 205 && date <= 213 ||
+		date >= 403 && date <= 405 || date >= 501 && date <= 505 ||
+		date == 609 || date == 915 || date >= 1001 && date <= 1007
+	return deepSeekOffPeak(beijing, holiday), nil
+}
+
+func deepSeekOffPeak(beijing time.Time, holiday bool) bool {
 	if holiday || beijing.Weekday() == time.Saturday || beijing.Weekday() == time.Sunday {
-		return true, nil
+		return true
 	}
 	hour := beijing.Hour()
-	return hour < 9 || hour >= 12 && hour < 14 || hour >= 18, nil
+	return hour < 9 || hour >= 12 && hour < 14 || hour >= 18
 }

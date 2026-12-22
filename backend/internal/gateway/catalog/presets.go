@@ -91,7 +91,7 @@ func BuiltinPresets() []model.ProviderPreset {
 		{
 			ID:                   "deepseek",
 			Name:                 "DeepSeek",
-			Subtitle:             "DeepSeek Chat / Reasoner 官方直连",
+			Subtitle:             "DeepSeek Flash / Pro 官方直连",
 			Category:             "vendor",
 			Icon:                 "deepseek",
 			APIFormat:            model.APIFormatOpenAI,
@@ -101,10 +101,6 @@ func BuiltinPresets() []model.ProviderPreset {
 			AuthMode:             "api_key",
 			SupportsLiveFetch:    true,
 			SupportsManualModels: true,
-			CuratedModels: []model.CatalogModel{
-				{ID: "deepseek-chat", LogicalCode: "deepseek/deepseek-chat", DisplayName: "DeepSeek Chat", Capability: model.CapabilityChat, Protocol: model.ProtocolOpenAIChat, ContextWindow: 128000, MaxOutputTokens: 8192, InputModalities: []string{"text"}, SupportsTools: true, SupportsStreaming: true, Source: "curated"},
-				{ID: "deepseek-reasoner", LogicalCode: "deepseek/deepseek-reasoner", DisplayName: "DeepSeek Reasoner", Capability: model.CapabilityChat, Protocol: model.ProtocolOpenAIChat, ContextWindow: 128000, MaxOutputTokens: 65536, InputModalities: []string{"text"}, ReasoningEfforts: []string{"medium", "high"}, SupportsTools: true, SupportsStreaming: true, Source: "curated"},
-			},
 		},
 		{
 			ID:                   "volcengine_ark",

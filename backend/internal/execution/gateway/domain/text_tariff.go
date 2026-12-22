@@ -75,7 +75,7 @@ func (t TextTariff) valid() bool {
 	if t.Schedule == "" {
 		return t.OffPeak == nil
 	}
-	if len(t.Tiers) != 1 || t.OffPeak == nil || t.Schedule != arkWeekdaySchedule && t.Schedule != catalog.DeepSeekCN2026 {
+	if len(t.Tiers) != 1 || t.OffPeak == nil || t.Schedule != arkWeekdaySchedule && t.Schedule != catalog.DeepSeekCN2026 && t.Schedule != catalog.DeepSeekCNThrough2027 {
 		return false
 	}
 	_, ok := t.OffPeak.parse()
@@ -113,6 +113,9 @@ func (t TextTariff) offPeak(u Usage) (bool, error) {
 		return false, ErrUnknown
 	}
 	at := func(stamp time.Time) (bool, error) {
+		if t.Schedule == catalog.DeepSeekCNThrough2027 {
+			return catalog.DeepSeekOffPeakThrough2027(stamp)
+		}
 		if t.Schedule == catalog.DeepSeekCN2026 {
 			return catalog.DeepSeekOffPeak2026(stamp)
 		}
@@ -214,9 +217,9 @@ func (r Route) AcceptsTextTariffRoute() bool {
 
 // AvailableAt reports whether a finite supplier calendar covers the request.
 func (p Price) AvailableAt(at time.Time) bool {
-	if p.TextTariff == nil || p.TextTariff.Schedule != catalog.DeepSeekCN2026 {
+	if p.TextTariff == nil || p.TextTariff.Schedule == "" {
 		return true
 	}
-	_, err := catalog.DeepSeekOffPeak2026(at)
+	_, err := p.TextTariff.offPeak(Usage{BillingStartedAt: at, BillingReceivedAt: at})
 	return err == nil
 }

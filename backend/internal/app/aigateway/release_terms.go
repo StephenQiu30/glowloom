@@ -39,15 +39,15 @@ func PublicationReader(db *gorm.DB) func(context.Context, uuid.UUID) (model.Publ
 			}
 			terms.PublishedMedia = media
 		case "chat":
-			sale, err := m.Price.FlatTextCNY()
+			sale, offSale, err := m.Price.TextBandsCNY()
 			if err != nil {
 				return terms, err
 			}
-			purchase, err := r.Purchase.FlatTextCNY()
+			purchase, offPurchase, err := r.Purchase.TextBandsCNY()
 			if err != nil {
 				return terms, err
 			}
-			terms.PublishedChat = &model.PublishedChat{MaxInput: m.MaxInput, MaxOutput: m.MaxOutput, RouteID: r.ID, Sale: model.TextRatesCNY(sale), Purchase: model.TextRatesCNY(purchase)}
+			terms.PublishedChat = &model.PublishedChat{OffPeakSale: (*model.TextRatesCNY)(offSale), OffPeakPurchase: (*model.TextRatesCNY)(offPurchase), MaxInput: m.MaxInput, MaxOutput: m.MaxOutput, RouteID: r.ID, Sale: model.TextRatesCNY(sale), Purchase: model.TextRatesCNY(purchase)}
 		}
 		return terms, nil
 	}

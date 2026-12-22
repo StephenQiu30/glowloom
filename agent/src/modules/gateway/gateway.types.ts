@@ -34,7 +34,7 @@ export interface GatewayCandidateChannel {
   credentialVersion: string;
   purchaseRevision: string;
   priority: number;
-  textDriver?: 'openai_chat_text_v1';
+  textDriver?: 'openai_chat_text_v1' | 'deepseek_chat_text_v1';
   authorizedAttemptId?: string;
   requireSharedQuota?: boolean;
   quotaGroupId: string;

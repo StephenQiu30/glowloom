@@ -42,7 +42,9 @@ const http = {
     return (url, init) => {
       const target = new URL(String(url));
       assert.ok(
-        (target.origin === 'https://api.openai.com' &&
+        (['https://api.openai.com', 'https://api.deepseek.com'].includes(
+          target.origin,
+        ) &&
           target.pathname === '/v1/chat/completions') ||
           (target.origin === 'https://ark.cn-beijing.volces.com' &&
             /^\/api\/v3\/(images\/generations|contents\/generations\/tasks(\/[a-z0-9-]+)?)$/.test(

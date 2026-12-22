@@ -487,6 +487,14 @@ declare namespace API {
     url?: string;
   };
 
+  type BandExample = {
+    credits?: number;
+    purchase?: TextUnitPrices;
+    purchase_micros?: number;
+    sale?: TextUnitPrices;
+    sale_micros?: number;
+  };
+
   type BatchDetail = {
     cancel_requested_at?: string | null;
     failed_count?: number;
@@ -2296,6 +2304,12 @@ declare namespace API {
     trace_id?: string;
   };
 
+  type DirectConfirmation = {
+    expires?: number;
+    proof?: string;
+    review?: DirectReview;
+  };
+
   type DirectorBoneFrame = {
     easing?: string;
     id?: string;
@@ -2560,6 +2574,27 @@ declare namespace API {
     id: string;
     row_count: number;
     status: string;
+  };
+
+  type DirectPreview = {
+    confirmation?: DirectConfirmation;
+    context_tokens?: number;
+    max_output_tokens?: number;
+    observed?: string;
+    off_peak?: BandExample;
+    peak?: BandExample;
+    snapshot?: string;
+    source?: string;
+    valid_until?: string;
+  };
+
+  type DirectReview = {
+    cached_input?: number;
+    model_id?: string;
+    multiplier?: string;
+    output?: number;
+    route_id?: string;
+    uncached_input?: number;
   };
 
   type DiscoveryResponse = {
@@ -5251,6 +5286,7 @@ declare namespace API {
     capability?: GatewayCapability;
     capability_spec?: Record<string, any>;
     code?: string;
+    configured_routes?: LogicalModelRoute[];
     created_at?: string;
     default_options?: Record<string, any>;
     description?: string;
@@ -5269,6 +5305,7 @@ declare namespace API {
   };
 
   type LogicalModelRoute = {
+    can_review_text?: boolean;
     channel_api_format?: APIFormat;
     channel_base_url?: string;
     channel_enabled?: boolean;
@@ -5277,6 +5314,7 @@ declare namespace API {
     channel_preset_id?: string;
     created_at?: string;
     enabled?: boolean;
+    has_active_credential?: boolean;
     id?: string;
     priority?: number;
     protocol?: Protocol;
@@ -6758,6 +6796,8 @@ declare namespace API {
   type PublishedChat = {
     max_input_tokens?: number;
     max_output_tokens?: number;
+    off_peak_purchase?: TextRatesCNY;
+    off_peak_sale?: TextRatesCNY;
     purchase?: TextRatesCNY;
     route_id?: string;
     sale?: TextRatesCNY;
@@ -9075,6 +9115,12 @@ declare namespace API {
     revision: number;
     status: string;
     title: string;
+  };
+
+  type TextUnitPrices = {
+    cached_input?: string;
+    input?: string;
+    output?: string;
   };
 
   type TimelineClip = {

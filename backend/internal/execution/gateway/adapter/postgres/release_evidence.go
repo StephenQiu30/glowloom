@@ -93,8 +93,11 @@ func usageEvidence(tx *gorm.DB, request, attempt uuid.UUID, m domain.Model, rece
 		receipt.PurchaseMicros <= 0 || m.CheckTextUsage(receipt.Usage, quote) != nil {
 		return domain.ErrUnknown
 	}
-	units := receipt.Usage.TextUnits()
-	return writeUsageFacts(tx, attempt, m, receipt.UpstreamID, digest, map[string]int64{"input": units.Input, "cached_input": units.CacheRead, "output": units.Output}, false)
+	units, err := m.Price.TextMetrics(receipt.Usage)
+	if err != nil {
+		return err
+	}
+	return writeUsageFacts(tx, attempt, m, receipt.UpstreamID, digest, units, false)
 }
 
 // Keep fractional unit prices until the request total is rounded. A billed

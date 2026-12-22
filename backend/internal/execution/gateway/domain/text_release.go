@@ -11,6 +11,9 @@ import (
 // OpenAIChatTextV1 is a text-only Standard contract with a mandatory usage receipt.
 const OpenAIChatTextV1 = "openai_chat_text_v1"
 
+// DeepSeekChatTextV1 is a non-thinking direct text contract with cache receipts.
+const DeepSeekChatTextV1 = "deepseek_chat_text_v1"
+
 // ChatLimits is the intersection of the exact model profile and chat driver.
 // The same bounds drive native validation and the public model description.
 type ChatLimits struct {
@@ -79,21 +82,52 @@ func (m Model) validRelease() bool {
 		}
 		return false
 	}
-	return r.MaxSupplementCredits == 0 && r.ResponseModel != "" && r.Limits.valid() && r.Driver == OpenAIChatTextV1 &&
+	if m.Price.TextTariff == nil {
+		return false
+	}
+	flat := r.Driver == OpenAIChatTextV1 && m.Price.TextTariff.OffPeak == nil
+	timed := r.Driver == DeepSeekChatTextV1 && m.Price.TextTariff.OffPeak != nil && !r.PiTools
+	return r.MaxSupplementCredits == 0 && r.ResponseModel != "" && r.Limits.valid() && (flat || timed) &&
 		m.Protocol == "chat" && m.Capability == "text.generate" && !m.Tools &&
 		r.ContextTokens >= m.MaxInput && r.ContextTokens >= m.MaxOutput &&
-		m.Price.TextTariff != nil && m.VideoMetering == nil && len(m.Parameters) == 0 && len(m.Modes) == 0
+		m.VideoMetering == nil && len(m.Parameters) == 0 && len(m.Modes) == 0
 }
 
 // CheckTextUsage rejects unmetered or unsupported usage before any debit.
 // Cache reads are included in the input total.
 func (m Model) CheckTextUsage(u Usage, quote TextQuote) error {
+	expected := Usage{Input: u.Input, CacheRead: u.CacheRead, Output: u.Output}
+	if m.Price.TextTariff != nil && m.Price.TextTariff.Schedule != "" {
+		expected.BillingStartedAt, expected.BillingReceivedAt = u.BillingStartedAt, u.BillingReceivedAt
+		if _, err := m.Price.TextTariff.offPeak(u); err != nil {
+			return ErrUnknown
+		}
+	}
 	if m.Release == nil || u.Validate() != nil || u.Input == 0 || u.Input > quote.InputBound ||
 		u.Output > quote.OutputLimit || u.Input+u.Output > m.Release.ContextTokens ||
-		u != (Usage{Input: u.Input, CacheRead: u.CacheRead, Output: u.Output}) {
+		u != expected {
 		return ErrUnknown
 	}
 	return nil
+}
+
+// TextMetrics binds disjoint quantities to the same band selected for the debit.
+func (p Price) TextMetrics(u Usage) (map[string]int64, error) {
+	if p.TextTariff == nil || u.Validate() != nil {
+		return nil, ErrUnknown
+	}
+	prefix := ""
+	if p.TextTariff.Schedule != "" {
+		off, err := p.TextTariff.offPeak(u)
+		if err != nil {
+			return nil, err
+		}
+		if off {
+			prefix = "off_peak."
+		}
+	}
+	q := u.TextUnits()
+	return map[string]int64{prefix + "input": q.Input, prefix + "cached_input": q.CacheRead, prefix + "output": q.Output}, nil
 }
 
 // TextUnitPrices is an exact per-million CNY projection, never a billing input.
@@ -109,7 +143,27 @@ func (p Price) FlatTextCNY() (TextUnitPrices, error) {
 	if p.Validate() != nil || p.TextTariff == nil || len(p.TextTariff.Tiers) != 1 || p.TextTariff.OffPeak != nil {
 		return TextUnitPrices{}, ErrInvalid
 	}
-	rates := p.TextTariff.Tiers[0]
+	return p.textUnitPrices(p.TextTariff.Tiers[0].TextRates)
+}
+
+// TextBandsCNY projects both reviewed windows without choosing a price by display time.
+func (p Price) TextBandsCNY() (TextUnitPrices, *TextUnitPrices, error) {
+	if p.TextTariff == nil || p.TextTariff.OffPeak == nil {
+		flat, err := p.FlatTextCNY()
+		return flat, nil, err
+	}
+	if p.Validate() != nil || len(p.TextTariff.Tiers) != 1 {
+		return TextUnitPrices{}, nil, ErrInvalid
+	}
+	peak, err := p.textUnitPrices(p.TextTariff.Tiers[0].TextRates)
+	if err != nil {
+		return TextUnitPrices{}, nil, err
+	}
+	off, err := p.textUnitPrices(*p.TextTariff.OffPeak)
+	return peak, &off, err
+}
+
+func (p Price) textUnitPrices(rates TextRates) (TextUnitPrices, error) {
 	input, err := p.UnitCNY(rates.Input)
 	if err != nil {
 		return TextUnitPrices{}, err

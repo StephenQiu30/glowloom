@@ -137,9 +137,10 @@ func loadPlan(tx *gorm.DB, id uuid.UUID, use planUse) (domain.Model, domain.Rout
  JOIN ai.channel_credential c ON c.id=l.credential_id AND c.channel_id=ch.id AND c.state='active'
  WHERE l.id=? AND m.capability=s.mode
  AND upstream.base_url=v.base_url AND ch.headers_json='{}' AND ch.base_url=v.base_url
- AND ((s.mode='chat' AND s.driver_version=?
-    AND upstream.provider='openai' AND upstream.protocol='openai_chat' AND upstream.region='global'
-    AND ch.api_format='openai' AND v.base_url='https://api.openai.com/v1'
+ AND ((s.mode='chat' AND upstream.protocol='openai_chat' AND ch.api_format='openai'
+    AND ((s.driver_version=? AND upstream.provider='openai' AND upstream.region='global' AND v.base_url='https://api.openai.com/v1')
+      OR (s.driver_version=? AND ch.preset_id='deepseek' AND upstream.provider=ch.preset_id AND upstream.region='cn'
+        AND v.base_url='https://api.deepseek.com/v1' AND NOT s.supports_pi_tools))
     AND s.max_input_tokens<=p.context_tokens AND s.max_output_tokens<=p.max_output_tokens
     AND (NOT s.supports_stream OR p.supports_stream) AND (NOT s.supports_pi_tools OR p.supports_tools))
  OR (s.mode IN ('image','video') AND upstream.provider='volcengine_ark'
@@ -153,7 +154,7 @@ func loadPlan(tx *gorm.DB, id uuid.UUID, use planUse) (domain.Model, domain.Rout
 	if use != planPreview {
 		query += " FOR SHARE OF m,r,ch,c"
 	}
-	q := tx.Raw(query, id, domain.OpenAIChatTextV1, until, until).Scan(&row)
+	q := tx.Raw(query, id, domain.OpenAIChatTextV1, domain.DeepSeekChatTextV1, until, until).Scan(&row)
 	if q.Error != nil {
 		return m, route, q.Error
 	}
@@ -167,7 +168,7 @@ func loadPlan(tx *gorm.DB, id uuid.UUID, use planUse) (domain.Model, domain.Rout
 	var sale, purchase releasePrice
 	var err error
 	if row.Mode == "chat" {
-		sale, purchase, err = readTextPrices(tx, row.UpstreamRevisionID, row.SaleVersionID, row.PurchaseVersionID, until)
+		sale, purchase, err = readTextPrices(tx, row.DriverVersion, row.UpstreamRevisionID, row.SaleVersionID, row.PurchaseVersionID, until)
 		m = domain.Model{Protocol: "chat", Capability: "text.generate", Stream: row.SupportsStream, MaxInput: row.MaxInputTokens, MaxOutput: row.MaxOutputTokens}
 	} else {
 		m, route.DriverConfig, sale, purchase, err = readMediaContract(tx, row.UpstreamRevisionID, release, row.Mode, row.ApprovedModes, route, until)

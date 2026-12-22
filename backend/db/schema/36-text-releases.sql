@@ -66,7 +66,7 @@ CREATE TABLE ai.mode_spec (
  -- Only explicitly reviewed supplements may be shown for confirmation.
  -- No policy means the initial hold is the entire spending authority.
  max_supplement_credits bigint NOT NULL DEFAULT 0 CHECK(max_supplement_credits BETWEEN 0 AND 92233720368547),
- CHECK ((mode='chat' AND max_supplement_credits=0 AND driver_version='openai_chat_text_v1' AND cardinality(approved_modes)=0
+ CHECK ((mode='chat' AND max_supplement_credits=0 AND (driver_version='openai_chat_text_v1' OR (driver_version='deepseek_chat_text_v1' AND NOT supports_pi_tools)) AND cardinality(approved_modes)=0
          AND max_input_tokens IS NOT NULL AND max_input_tokens>0 AND max_output_tokens IS NOT NULL AND max_output_tokens>0)
      OR ((mode,driver_version) IN (('image','ark_image_pixels_v1'),('video','ark_video_tokens_v1'))
          AND NOT supports_stream AND NOT supports_pi_tools AND max_input_tokens IS NULL AND max_output_tokens IS NULL
@@ -102,7 +102,7 @@ CREATE TABLE ai.tariff_version (
 );
 -- Use the same disjoint dimensions for commercial rates and evidence.
 CREATE DOMAIN ai.meter_metric AS text CHECK (
- VALUE IN ('input','cached_input','output','image.reference')
+ VALUE IN ('input','cached_input','output','off_peak.input','off_peak.cached_input','off_peak.output','image.reference')
  OR VALUE ~ '^image[.](output|layer)[.](0|[1-9][0-9]{0,9})$'
  OR VALUE ~ '^video[.](output|reference)[.](480p|720p|1080p|4k)$');
 -- Reference lines are a read projection. The approved copies below remain
@@ -111,7 +111,13 @@ CREATE VIEW catalog.reference_item AS
  SELECT t.id AS reference_id,line.metric::ai.meter_metric AS metric,1000000::bigint AS unit_quantity,line.rate AS rate
  FROM catalog.reference_tariff t CROSS JOIN LATERAL
  (VALUES ('input',t.input_rate),('cached_input',t.cached_rate),('output',t.output_rate)) line(metric,rate)
- WHERE t.service_tier='standard'
+ WHERE t.service_tier IN ('standard','deepseek_cn_through_2027')
+ UNION ALL
+ SELECT t.id,('off_peak.'||line.metric)::ai.meter_metric,1000000,line.rate
+ FROM catalog.reference_tariff t JOIN catalog.reference_tariff o ON
+ (o.upstream_revision_id,o.currency,o.source_id)=(t.upstream_revision_id,t.currency,t.source_id)
+ CROSS JOIN LATERAL (VALUES ('input',o.input_rate),('cached_input',o.cached_rate),('output',o.output_rate)) line(metric,rate)
+ WHERE t.service_tier='deepseek_cn_through_2027' AND o.service_tier='off_peak'
  UNION ALL
  SELECT reference_id,'image.reference'::ai.meter_metric,1,(image_tariff#>>'{image,reference_unit_price}')::numeric
  FROM catalog.media_profile WHERE image_tariff IS NOT NULL
@@ -251,3 +257,92 @@ CREATE VIEW ai.gateway_attempt_history AS
  JOIN ai.logical_model_route route ON route.id=l.route_id LEFT JOIN ai.pending p ON p.attempt_id=a.id
  LEFT JOIN ai.reconciliation e ON e.attempt_id=a.id AND e.request_id=a.request_id;
 GRANT SELECT ON ai.gateway_request_history,ai.gateway_attempt_history TO glowloom_app,glowloom_execution;
+-- The management projection exposes candidates even when their model is
+-- paused. This narrower view only matches a reviewed official text profile.
+-- A single credential is pinned at review time (weight, then stable order).
+CREATE VIEW ai.direct_text_candidate AS
+ SELECT m.id AS model_id,m.active_revision_id AS revision_id,m.current_release_id,m.enabled AS model_enabled,
+        r.id AS route_id,r.channel_id,ch.base_url,r.upstream_model_id AS upstream_id,
+        c.id AS credential_id,c.key_fingerprint,c.key_id,coalesce(nullif(c.quota_group,''),c.id::text) AS quota_group,
+        c.max_concurrency,c.rpm_limit,m.updated_at AS model_changed,r.updated_at AS route_changed,
+        ch.updated_at AS channel_changed,c.updated_at AS credential_changed,
+        ref.upstream_revision_id,ref.reference_id,ref.service_tier,ref.snapshot_key,ref.source_url,ref.observed_at,
+        ref.context_tokens,ref.max_output_tokens,ref.supports_stream,ref.valid_until
+ FROM ai.logical_model m
+ JOIN ai.logical_model_route r ON r.revision_id=m.active_revision_id AND r.enabled AND NOT r.upstream_delisted
+ JOIN ai.channel ch ON ch.id=r.channel_id AND ch.enabled AND ch.deleted_at IS NULL
+ JOIN LATERAL (
+   SELECT * FROM ai.channel_credential WHERE channel_id=ch.id AND state='active'
+   ORDER BY weight DESC,created_at,id LIMIT 1
+ ) c ON true
+ JOIN LATERAL (
+   SELECT v.id AS upstream_revision_id,t.id AS reference_id,t.service_tier,v.snapshot_key,s.url AS source_url,
+          s.observed_at,p.context_tokens,p.max_output_tokens,p.supports_stream,
+          least(v.retire_at,timestamptz '2028-01-01 00:00:00+08') AS valid_until
+   FROM catalog.upstream_model u
+   JOIN catalog.upstream_revision v ON v.upstream_model_id=u.id
+   JOIN catalog.source_evidence d ON d.id=v.source_id
+   JOIN catalog.text_profile p ON p.upstream_revision_id=v.id
+   JOIN catalog.reference_tariff t ON t.upstream_revision_id=v.id AND t.service_tier='deepseek_cn_through_2027' AND t.currency='CNY'
+   JOIN catalog.source_evidence s ON s.id=t.source_id AND s.kind='tariff'
+   WHERE u.provider=ch.preset_id AND u.region='cn' AND u.protocol=r.protocol
+     AND u.base_url=ch.base_url AND u.upstream_id=r.upstream_model_id
+   ORDER BY d.observed_at DESC,s.observed_at DESC,v.id,t.id LIMIT 1
+ ) ref ON ref.valid_until>clock_timestamp()
+ WHERE m.capability='chat' AND m.archived_at IS NULL AND r.protocol='openai_chat' AND r.variants_json='[]'
+   AND ch.preset_id='deepseek' AND ch.api_format='openai' AND ch.base_url='https://api.deepseek.com/v1'
+   AND ch.headers_json='{}' AND NOT (ch.retired_models_json @> jsonb_build_array(r.upstream_model_id));
+GRANT SELECT ON ai.direct_text_candidate TO glowloom_app,glowloom_execution;
+
+-- No direct review-table INSERT grant. The caller authenticates the operator
+-- and verifies the live model listing before entering the publication transaction.
+-- The only writable commercial input is the approved sales multiplier.
+CREATE FUNCTION ai.review_direct_text(p_actor uuid,p_session uuid,p_route uuid,p_credential uuid,p_reference uuid,
+ p_multiplier numeric,p_proof text,p_confirmation text)
+RETURNS TABLE(verification_id uuid,purchase_version_id uuid,sale_version_id uuid)
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $review$
+DECLARE
+ candidate ai.direct_text_candidate%ROWTYPE;
+ spec uuid;
+ version bigint;
+ stamp timestamptz := clock_timestamp();
+ approval text := 'direct-text:'||p_confirmation;
+BEGIN
+ IF p_multiplier IS NULL OR NOT (p_multiplier>0 AND p_multiplier<=1000000 AND scale(p_multiplier)<=6)
+    OR p_proof IS NULL OR p_proof !~ '^[0-9a-f]{64}$'
+    OR p_confirmation IS NULL OR p_confirmation !~ '^[0-9a-f]{64}$' THEN RETURN; END IF;
+ PERFORM 1 FROM identity."user" u JOIN identity.user_session s ON s.account_id=u.id
+ WHERE u.id=p_actor AND u.status='active' AND NOT u.is_delete AND u.platform_role='platform_admin'
+ AND s.id=p_session AND s.revoked_at IS NULL AND s.absolute_expires_at>stamp FOR SHARE OF u,s;
+ IF NOT FOUND THEN RETURN; END IF;
+ SELECT * INTO candidate FROM ai.direct_text_candidate c
+ WHERE c.route_id=p_route AND c.credential_id=p_credential AND c.reference_id=p_reference AND c.model_enabled;
+ IF NOT FOUND THEN RETURN; END IF;
+ INSERT INTO ai.mode_spec(id,revision_id,upstream_revision_id,mode,driver_version,max_input_tokens,max_output_tokens,supports_stream)
+ VALUES(gen_random_uuid(),candidate.revision_id,candidate.upstream_revision_id,'chat','deepseek_chat_text_v1',
+        candidate.context_tokens,candidate.max_output_tokens,candidate.supports_stream)
+ ON CONFLICT (revision_id,mode) DO NOTHING;
+ SELECT id INTO spec FROM ai.mode_spec WHERE revision_id=candidate.revision_id AND mode='chat'
+   AND upstream_revision_id=candidate.upstream_revision_id AND driver_version='deepseek_chat_text_v1'
+   AND max_input_tokens=candidate.context_tokens AND max_output_tokens=candidate.max_output_tokens
+   AND supports_stream=candidate.supports_stream AND NOT supports_pi_tools;
+ IF NOT FOUND THEN RETURN; END IF;
+ verification_id := gen_random_uuid();
+ purchase_version_id := gen_random_uuid();
+ sale_version_id := gen_random_uuid();
+ INSERT INTO ai.route_verification(id,mode_spec_id,route_id,channel_id,credential_id,key_fingerprint,
+    base_url,upstream_id,quota_group,evidence_ref,verified_at,expires_at)
+ VALUES(verification_id,spec,p_route,candidate.channel_id,p_credential,candidate.key_fingerprint,
+    candidate.base_url,candidate.upstream_id,candidate.quota_group,'models-list:'||p_proof,stamp,candidate.valid_until);
+ SELECT coalesce(max(version_no),0)+1 INTO version FROM ai.tariff_version WHERE mode_spec_id=spec;
+ INSERT INTO ai.tariff_version(id,side,mode_spec_id,verification_id,reference_id,version_no,valid_from,
+    valid_until,currency,fx,multiplier,discount,approval_ref)
+ VALUES(purchase_version_id,'purchase',NULL,verification_id,p_reference,version,stamp,candidate.valid_until,'CNY',1,1,1,approval),
+       (sale_version_id,'sale',spec,NULL,p_reference,version,stamp,candidate.valid_until,'CNY',1,p_multiplier,1,approval);
+ INSERT INTO ai.tariff_item(tariff_version_id,metric,unit_quantity,rate)
+ SELECT v.id,i.metric,i.unit_quantity,i.rate FROM catalog.reference_item i
+ CROSS JOIN (VALUES (purchase_version_id),(sale_version_id)) v(id) WHERE i.reference_id=p_reference;
+ RETURN NEXT;
+END $review$;
+REVOKE ALL ON FUNCTION ai.review_direct_text(uuid,uuid,uuid,uuid,uuid,numeric,text,text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION ai.review_direct_text(uuid,uuid,uuid,uuid,uuid,numeric,text,text) TO glowloom_app,glowloom_execution;

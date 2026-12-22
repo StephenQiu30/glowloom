@@ -61,6 +61,56 @@ describe("Unified AI Gateway Console (BeefTV-style)", () => {
     });
   }
 
+  it("requires a fresh server preview before publishing a configured direct route", async () => {
+    const confirmation = { proof: "signed-preview", expires: 123 };
+    stubRequests((url) => {
+      if (url.endsWith("/api/ai/admin/models"))
+        return {
+          models: [
+            {
+              id: "ds",
+              name: "Flash",
+              enabled: true,
+              code: "deepseek/deepseek-flash",
+              capability: "chat",
+              configured_routes: [
+                {
+                  id: "route",
+                  channel_name: "DeepSeek",
+                  channel_preset_id: "deepseek",
+                  channel_enabled: true,
+                  enabled: true,
+                  can_review_text: true,
+                  has_active_credential: true,
+                },
+              ],
+            },
+          ],
+        };
+      if (url.endsWith("/preview"))
+        return { confirmation, peak: { credits: 2 }, off_peak: { credits: 1 } };
+      return {};
+    });
+    renderWithSWR(<UnifiedGatewayConsole actorID="admin-1" entry="models" />);
+    expect(await screen.findByText("按 Token · 待核价")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "路由与定价" }));
+    const preview = screen.getByRole("button", { name: "价格试算" });
+    fireEvent.click(preview);
+    expect(await screen.findByText("高峰 · 2 积分")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("销售倍率"), {
+      target: { value: "1.5" },
+    });
+    expect(screen.queryByText("核验账号并确认发布")).toBeNull();
+    expect(calls.some((c) => c.url.endsWith("/confirm"))).toBe(false);
+    fireEvent.click(preview);
+    fireEvent.click(await screen.findByText("核验账号并确认发布"));
+    await waitFor(() =>
+      expect(
+        calls.filter((c) => c.url.endsWith("/confirm")).map((c) => c.body),
+      ).toEqual([confirmation]),
+    );
+  });
+
   it("blocks non-admin or unauthenticated visitors on AiServiceAdmin", () => {
     renderWithSWR(<AiServiceAdmin entry="providers" />);
     expect(screen.getByText("暂无访问权限")).toBeTruthy();

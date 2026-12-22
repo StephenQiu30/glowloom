@@ -812,6 +812,52 @@ BEGIN
  ON CONFLICT (id) DO UPDATE SET id=excluded.id WHERE current_row.* IS DISTINCT FROM excluded.*;
 END $text_seed$;
 
+-- Exact DeepSeek direct contracts. Price bands come from the same public
+-- CNY reference as the supplier catalog. No credential or account approval.
+DO $deepseek_seed$
+DECLARE
+ profile constant uuid := '456b882c-421c-4fdd-b2d7-000000000001';
+ parameters constant uuid := '456b882c-421c-4fdd-b2d7-000000000002';
+ tariff constant uuid := '456b882c-421c-4fdd-b2d7-000000000003';
+ pricing constant text := 'https://api-docs.deepseek.com/zh-cn/quick_start/pricing/';
+ item record;
+ rates jsonb;
+BEGIN
+ INSERT INTO catalog.source_evidence AS current_row(id,kind,url,observed_at,locator) VALUES
+ (profile,'model',pricing,'2026-12-22','DeepSeek-V4.1-Flash-1214 / DeepSeek-V4-Pro-0813'),
+ (parameters,'parameters','https://api-docs.deepseek.com/zh-cn/api/create-chat-completion/','2026-12-22','Chat Completions / non-thinking text'),
+ (tariff,'tariff',pricing,'2026-12-22','CNY per million tokens / peak and off-peak in Beijing')
+ ON CONFLICT (id) DO UPDATE SET id=excluded.id WHERE current_row.* IS DISTINCT FROM excluded.*;
+ FOR item IN SELECT * FROM (VALUES
+   ('deepseek-flash','DeepSeek-V4.1-Flash','DeepSeek-V4.1-Flash-1214',true,
+    '456b882c-421c-4fdd-b2d7-000000000011'::uuid,'456b882c-421c-4fdd-b2d7-000000000012'::uuid,
+    '456b882c-421c-4fdd-b2d7-000000000013'::uuid,'456b882c-421c-4fdd-b2d7-000000000014'::uuid),
+   ('deepseek-v4-pro','DeepSeek-V4-Pro','DeepSeek-V4-Pro-0813',false,
+    '456b882c-421c-4fdd-b2d7-000000000021'::uuid,'456b882c-421c-4fdd-b2d7-000000000022'::uuid,
+    '456b882c-421c-4fdd-b2d7-000000000023'::uuid,'456b882c-421c-4fdd-b2d7-000000000024'::uuid))
+   AS v(upstream,name,snapshot,images,model,revision,peak,off_peak)
+ LOOP
+   SELECT gateway_text_tariff INTO STRICT rates FROM catalog.model_price_preset
+   WHERE adapter_key='deepseek' AND provider_model_id=item.upstream AND currency='CNY'
+     AND source_url=pricing AND gateway_text_tariff->>'schedule'='deepseek_cn_2026'
+     AND jsonb_array_length(gateway_text_tariff->'tiers')=1;
+   INSERT INTO catalog.upstream_model AS current_row(id,provider,protocol,region,upstream_id,display_name,base_url,is_alias)
+   VALUES(item.model,'deepseek','openai_chat','cn',item.upstream,item.name,'https://api.deepseek.com/v1',true)
+   ON CONFLICT (id) DO UPDATE SET id=excluded.id WHERE current_row.* IS DISTINCT FROM excluded.*;
+   INSERT INTO catalog.upstream_revision AS current_row(id,upstream_model_id,snapshot_key,source_id,response_model)
+   VALUES(item.revision,item.model,item.snapshot,profile,item.snapshot)
+   ON CONFLICT (id) DO UPDATE SET id=excluded.id WHERE current_row.* IS DISTINCT FROM excluded.*;
+   INSERT INTO catalog.text_profile AS current_row(upstream_revision_id,context_tokens,max_output_tokens,supports_stream,
+    supports_tools,supports_images,parameter_source_id,temperature_min,temperature_max,top_p_min,top_p_max,max_stop_sequences)
+   VALUES(item.revision,1048576,393216,true,true,item.images,parameters,0,2,0,1,4)
+   ON CONFLICT (upstream_revision_id) DO UPDATE SET upstream_revision_id=excluded.upstream_revision_id WHERE current_row.* IS DISTINCT FROM excluded.*;
+   INSERT INTO catalog.reference_tariff AS current_row(id,upstream_revision_id,source_id,service_tier,currency,input_rate,cached_rate,output_rate)
+   SELECT band.id,item.revision,tariff,band.tier,'CNY',(band.prices->>'input')::numeric,(band.prices->>'cache_read')::numeric,(band.prices->>'output')::numeric
+   FROM (VALUES(item.peak,'deepseek_cn_through_2027',rates#>'{tiers,0}'),(item.off_peak,'off_peak',rates->'off_peak')) band(id,tier,prices)
+   ON CONFLICT (id) DO UPDATE SET id=excluded.id WHERE current_row.* IS DISTINCT FROM excluded.*;
+ END LOOP;
+END $deepseek_seed$;
+
 -- Immutable references copied from the same reviewed presets as the picker.
 -- No channel, commercial approval, credential or route is created here.
 DO $media_seed$

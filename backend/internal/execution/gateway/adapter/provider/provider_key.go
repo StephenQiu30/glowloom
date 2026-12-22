@@ -117,6 +117,11 @@ func (c *Client) checkProviderKey(ctx context.Context, route domain.Route, key s
 	default:
 		return nil, nil
 	}
+	return AccountModelIDs(raw)
+}
+
+// AccountModelIDs accepts only the provider's exact data[].id fields.
+func AccountModelIDs(raw []byte) ([]string, error) {
 	var list struct {
 		Data []struct {
 			ID string `json:"id"`

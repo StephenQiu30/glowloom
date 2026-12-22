@@ -82,7 +82,7 @@ func registerAIGateway(api, session *gin.RouterGroup, database *gorm.DB, cfg con
 	checker := provider.New(runtime.Keys, nil)
 	execution := gatewayhttp.New(database, aigateway.Authority, runtime.Provider, runtime.Sealer, gatewayhttp.KeyVerification{
 		Discover: checker.DiscoverAccountModels,
-		Channel: aigateway.DiscoverDirectChannel(gwStore,gwService.Discoverer),
+		Channel:  aigateway.DiscoverDirectChannel(gwStore, gwService.Discoverer),
 		Stored:   checker.DiscoverStoredModels, MACKey: macKey,
 	}).WithHeatmapCache(runtime.HeatmapCache).WithCorrectionProof(aigateway.CorrectionProof)
 	execution.RegisterText(api)

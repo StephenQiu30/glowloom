@@ -27,7 +27,7 @@ func (s *Store) ProviderPresets(ctx context.Context) ([]model.ProviderPreset, er
 // ModelReferences only enriches the matching official host and exact model ID.
 // Reference prices are display metadata. Admission never reads PriceSpec.
 func (s *Store) ModelReferences(ctx context.Context, req DiscoveryRequest, models []model.CatalogModel) ([]model.CatalogModel, error) {
-	if s == nil || s.db == nil || len(req.Headers) > 0 || req.PresetID != "openai" && req.PresetID != "volcengine_ark" {
+	if s == nil || s.db == nil || len(req.Headers) > 0 || req.PresetID != "openai" && req.PresetID != "deepseek" && req.PresetID != "volcengine_ark" {
 		return models, nil
 	}
 	preset, ok := FindPreset(req.PresetID)
@@ -65,6 +65,7 @@ func (s *Store) ModelReferences(ctx context.Context, req DiscoveryRequest, model
  JOIN catalog.source_evidence src ON src.id=t.source_id
  JOIN catalog.source_evidence doc ON doc.id=r.source_id
  WHERE m.provider=? AND m.base_url=? AND (
+   (m.provider='deepseek' AND m.region='cn' AND m.protocol='openai_chat' AND t.service_tier='deepseek_cn_through_2027' AND pr.upstream_revision_id IS NOT NULL) OR
    (m.provider='openai' AND m.region='global' AND m.protocol='openai_chat' AND t.service_tier='standard' AND pr.upstream_revision_id IS NOT NULL) OR
    (m.provider='volcengine_ark' AND m.region='cn-beijing' AND m.protocol IN ('ark_image','ark_video')
     AND t.service_tier='media' AND t.id=f.reference_id AND m.upstream_id=p.payload->>'provider_model_id'
@@ -91,7 +92,10 @@ func (s *Store) ModelReferences(ctx context.Context, req DiscoveryRequest, model
 			}
 			ref.SupportsStreaming, ref.SupportsTools = r.SupportsStream, r.SupportsTools
 			ref.ContextWindow, ref.MaxOutputTokens = r.ContextTokens, r.MaxOutputTokens
-			ref.PriceReference = &model.PriceSpec{Currency: r.Currency, InputPerMillion: r.InputRate, CachedPerMillion: r.CachedRate, OutputPerMillion: r.OutputRate, ObservedFromSource: r.Source}
+			// A single PriceSpec cannot represent both time bands.
+			if req.PresetID != "deepseek" {
+				ref.PriceReference = &model.PriceSpec{Currency: r.Currency, InputPerMillion: r.InputRate, CachedPerMillion: r.CachedRate, OutputPerMillion: r.OutputRate, ObservedFromSource: r.Source}
+			}
 		case model.ProtocolArkImage, model.ProtocolArkVideo:
 			var modes []string
 			if json.Unmarshal(r.Modes, &modes) != nil || len(modes) == 0 {

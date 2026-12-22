@@ -223,7 +223,7 @@ export function UnifiedGatewayConsole({
       return (
         (m.code ?? "").toLowerCase().includes(q) ||
         (m.name ?? "").toLowerCase().includes(q) ||
-        (m.routes ?? []).some(
+        (m.configured_routes ?? m.routes ?? []).some(
           (r) =>
             (r.channel_name ?? "").toLowerCase().includes(q) ||
             (r.upstream_model_id ?? "").toLowerCase().includes(q),
@@ -546,10 +546,7 @@ export function UnifiedGatewayConsole({
                   </TableRow>
                 ) : (
                   filteredModels.map((m, mIdx) => {
-                    const activeRoutes = (m.routes ?? []).filter(
-                      (r) =>
-                        r.enabled && r.channel_enabled && !r.upstream_delisted,
-                    );
+                    const activeRoutes = m.configured_routes ?? m.routes ?? [];
                     return (
                       <TableRow key={m.id || m.code || mIdx}>
                         <TableCell>
@@ -583,10 +580,17 @@ export function UnifiedGatewayConsole({
                                 无可用渠道
                               </span>
                             ) : (
-                              activeRoutes.map((rt, idx) => (
+                              activeRoutes.map((rt) => (
                                 <Badge
                                   key={rt.id}
-                                  variant={idx === 0 ? "default" : "secondary"}
+                                  variant={
+                                    rt.id &&
+                                    rt.id ===
+                                      (m.published_chat ?? m.published_media)
+                                        ?.route_id
+                                      ? "default"
+                                      : "secondary"
+                                  }
                                   className="text-[11px]"
                                 >
                                   <ProviderLogo
@@ -595,9 +599,19 @@ export function UnifiedGatewayConsole({
                                     adapterKey={rt.channel_preset_id}
                                   />
                                   {rt.channel_name || "渠道"}
-                                  {!m.published_chat &&
-                                    !m.published_media &&
-                                    ` · P${rt.priority}`}
+                                  {!m.configured_routes &&
+                                  !m.published_chat &&
+                                  !m.published_media
+                                    ? ` · P${rt.priority}`
+                                    : activeRoutes.length === 1
+                                      ? " · 单渠道"
+                                      : rt.id ===
+                                          (
+                                            m.published_chat ??
+                                            m.published_media
+                                          )?.route_id
+                                        ? " · 生效"
+                                        : " · 候选"}
                                 </Badge>
                               ))
                             )}
@@ -610,7 +624,9 @@ export function UnifiedGatewayConsole({
                                 ? m.capability === "image"
                                   ? "按张计费"
                                   : "按 Token 计费"
-                                : "暂无生效价"
+                                : activeRoutes.some((r) => r.can_review_text)
+                                  ? "按 Token · 待核价"
+                                  : "暂无生效价"
                               : m.pricing_mode
                                 ? (pricingModeLabels[m.pricing_mode] ??
                                   m.pricing_mode)

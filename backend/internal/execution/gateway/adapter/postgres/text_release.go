@@ -6,6 +6,7 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
+	catalog "github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/domain"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
 )
 
@@ -15,22 +16,47 @@ type releasePrice struct {
 	until   time.Time
 }
 
-// Convert the three required flat-band rows into the existing exact-rational
-// price engine. The driver has no cache-write meter; such usage is rejected.
-func readTextPrices(tx *gorm.DB, revision, sale, purchase uuid.UUID, until time.Time) (releasePrice, releasePrice, error) {
+// Exactly three meters per band. Cache writes are not sold by either driver.
+type textRateRows struct {
+	Input, Cached, Output, OffInput, OffCached, OffOutput string
+}
+
+func (r textRateRows) tariff(tier string) (*domain.TextTariff, error) {
+	rates := domain.TextRates{Input: r.Input, CacheRead: r.Cached, CacheWrite: "0", Output: r.Output}
+	t := &domain.TextTariff{Tiers: []domain.TextTier{{TextRates: rates}}}
+	switch tier {
+	case catalog.DeepSeekCNThrough2027:
+		t.Schedule = tier
+		t.OffPeak = &domain.TextRates{Input: r.OffInput, CacheRead: r.OffCached, CacheWrite: "0", Output: r.OffOutput}
+	case "standard":
+		if r.OffInput != "" || r.OffCached != "" || r.OffOutput != "" {
+			return nil, domain.ErrUnavailable
+		}
+	default:
+		return nil, domain.ErrUnavailable
+	}
+	return t, nil
+}
+
+func readTextPrices(tx *gorm.DB, driver string, revision, sale, purchase uuid.UUID, until time.Time) (releasePrice, releasePrice, error) {
 	var rows []struct {
-		ID                                                        uuid.UUID
-		ValidUntil                                                time.Time
-		VersionNo                                                 int64
-		Currency, FX, Multiplier, Discount, Input, Cached, Output string
+		ID                                              uuid.UUID
+		ValidUntil                                      time.Time
+		VersionNo                                       int64
+		Currency, FX, Multiplier, Discount, ServiceTier string
+		Rates                                           textRateRows `gorm:"embedded"`
 	}
 	q := tx.Raw(`SELECT t.id,t.version_no,t.valid_until,t.currency,t.fx::text,t.multiplier::text,t.discount::text,
- i.rate::text AS input,h.rate::text AS cached,o.rate::text AS output
+ ref.service_tier,i.rate::text AS input,h.rate::text AS cached,o.rate::text AS output,
+ oi.rate::text AS off_input,oh.rate::text AS off_cached,oo.rate::text AS off_output
  FROM ai.tariff_version t JOIN catalog.reference_tariff ref ON ref.id=t.reference_id
  JOIN ai.tariff_item i ON i.tariff_version_id=t.id AND i.metric='input'
  JOIN ai.tariff_item h ON h.tariff_version_id=t.id AND h.metric='cached_input'
  JOIN ai.tariff_item o ON o.tariff_version_id=t.id AND o.metric='output'
- WHERE t.id IN (?,?) AND ref.upstream_revision_id=? AND ref.service_tier='standard'
+ LEFT JOIN ai.tariff_item oi ON oi.tariff_version_id=t.id AND oi.metric='off_peak.input'
+ LEFT JOIN ai.tariff_item oh ON oh.tariff_version_id=t.id AND oh.metric='off_peak.cached_input'
+ LEFT JOIN ai.tariff_item oo ON oo.tariff_version_id=t.id AND oo.metric='off_peak.output'
+ WHERE t.id IN (?,?) AND ref.upstream_revision_id=?
  AND (t.side='sale' OR t.currency=ref.currency)
  AND t.valid_from<=clock_timestamp() AND t.valid_until>?`, sale, purchase, revision, until).Scan(&rows)
 	if q.Error != nil {
@@ -41,9 +67,13 @@ func readTextPrices(tx *gorm.DB, revision, sale, purchase uuid.UUID, until time.
 	}
 	prices := make(map[uuid.UUID]releasePrice, 2)
 	for _, r := range rows {
-		rates := domain.TextRates{Input: r.Input, CacheRead: r.Cached, CacheWrite: "0", Output: r.Output}
+		tariff, err := r.Rates.tariff(r.ServiceTier)
+		if err != nil || (driver == domain.DeepSeekChatTextV1) != (r.ServiceTier == catalog.DeepSeekCNThrough2027) ||
+			driver == domain.DeepSeekChatTextV1 && r.Currency != "CNY" {
+			return releasePrice{}, releasePrice{}, domain.ErrUnavailable
+		}
 		price := domain.Price{Currency: r.Currency, FX: r.FX, Multiplier: r.Multiplier, Discount: r.Discount,
-			TextTariff: &domain.TextTariff{Tiers: []domain.TextTier{{TextRates: rates}}}}
+			TextTariff: tariff}
 		if price.Validate() != nil {
 			return releasePrice{}, releasePrice{}, domain.ErrUnavailable
 		}

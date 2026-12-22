@@ -476,6 +476,36 @@ export async function publishAiTextRelease(
   });
 }
 
+/** 核对直连账号并发布文本价格 POST /api/ai/admin/text-releases/confirm */
+export async function confirmDirectText(
+  body: API.DirectConfirmation,
+  options?: RequestOptions,
+) {
+  return request<Record<string, any>>("/api/ai/admin/text-releases/confirm", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    data: body,
+    ...(options || {}),
+  });
+}
+
+/** 试算直连文本采购价和销售积分 POST /api/ai/admin/text-releases/preview */
+export async function previewDirectText(
+  body: API.DirectReview,
+  options?: RequestOptions,
+) {
+  return request<API.DirectPreview>("/api/ai/admin/text-releases/preview", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    data: body,
+    ...(options || {}),
+  });
+}
+
 /** 读取统一模型账单 GET /api/ai/bills */
 export async function listAiBills(options?: RequestOptions) {
   return request<Record<string, any>>("/api/ai/bills", {

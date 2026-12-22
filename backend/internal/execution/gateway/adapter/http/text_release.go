@@ -79,3 +79,47 @@ func (h *Handler) publishRelease(c *gin.Context, textOnly bool) {
 	}
 	c.JSON(http.StatusOK, gin.H{"release_id": id})
 }
+
+// @Summary 试算直连文本采购价和销售积分
+// @ID previewDirectText
+// @Tags ai-gateway
+// @Accept json
+// @Produce json
+// @Param body body pg.DirectReview true "试算"
+// @Success 200 {object} pg.DirectPreview
+// @Router /api/ai/admin/text-releases/preview [post]
+func (h *Handler) previewDirect(c *gin.Context) {
+	var in pg.DirectReview
+	if bindOnboarding(c, 4096, &in) != nil {
+		problem(c, domain.ErrInvalid)
+		return
+	}
+	out, err := h.store(identityhttp.Principal(c)).PreviewDirect(c.Request.Context(), in, h.keyCheck.MACKey)
+	if err != nil {
+		problem(c, err)
+		return
+	}
+	c.JSON(200, out)
+}
+
+// @Summary 核对直连账号并发布文本价格
+// @ID confirmDirectText
+// @Tags ai-gateway
+// @Accept json
+// @Produce json
+// @Param body body pg.DirectConfirmation true "确认"
+// @Success 200 {object} map[string]string
+// @Router /api/ai/admin/text-releases/confirm [post]
+func (h *Handler) confirmDirect(c *gin.Context) {
+	var in pg.DirectConfirmation
+	if bindOnboarding(c, 4096, &in) != nil {
+		problem(c, domain.ErrInvalid)
+		return
+	}
+	id, err := h.store(identityhttp.Principal(c)).ConfirmDirect(c.Request.Context(), in, h.keyCheck.MACKey, h.keyCheck.Channel)
+	if err != nil {
+		problem(c, err)
+		return
+	}
+	c.JSON(200, gin.H{"release_id": id})
+}

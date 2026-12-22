@@ -140,6 +140,26 @@ func (d *Discoverer) FetchModels(ctx context.Context, req DiscoveryRequest) (Dis
 }
 
 func (d *Discoverer) fetchOpenAIModels(ctx context.Context, endpoint string, req DiscoveryRequest) ([]model.CatalogModel, error) {
+	body, err := d.readOpenAIModels(ctx, endpoint, req)
+	if err != nil {
+		return nil, err
+	}
+	return parseOpenAICatalogPayload(req.PresetID, req.APIFormat, body)
+}
+
+// DirectModelList returns the authenticated response without enrichment,
+// display-name aliases, cached models, manual entries or curated fallbacks.
+func (d *Discoverer) DirectModelList(ctx context.Context, presetID, baseURL, apiKey string) ([]byte, error) {
+	preset, ok := FindPreset(presetID)
+	if !ok || preset.APIFormat != model.APIFormatOpenAI || baseURL == "" || baseURL != preset.DefaultBaseURL || apiKey == "" {
+		return nil, model.ErrInvalid
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	return d.readOpenAIModels(ctx, normalizeOpenAIModelsURL(baseURL), DiscoveryRequest{Secret: model.CredentialSecret{APIKey: apiKey}})
+}
+
+func (d *Discoverer) readOpenAIModels(ctx context.Context, endpoint string, req DiscoveryRequest) ([]byte, error) {
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
 		return nil, err
@@ -153,7 +173,11 @@ func (d *Discoverer) fetchOpenAIModels(ctx context.Context, endpoint string, req
 		return nil, err
 	}
 	defer func() { _ = resp.Body.Close() }()
-	body, err := io.ReadAll(resp.Body)
+	const maxList = 4 << 20
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxList+1))
+	if len(body) > maxList {
+		return nil, model.ErrInvalid
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -161,7 +185,7 @@ func (d *Discoverer) fetchOpenAIModels(ctx context.Context, endpoint string, req
 		return nil, adapter.ClassifyHTTPStatus(resp, string(body))
 	}
 
-	return parseOpenAICatalogPayload(req.PresetID, req.APIFormat, body)
+	return body, nil
 }
 
 func (d *Discoverer) fetchAnthropicModels(ctx context.Context, baseURL string, req DiscoveryRequest) ([]model.CatalogModel, error) {
