@@ -457,6 +457,13 @@
   min-width: 0;
   align-items: center;
 }
+.product-header-toolbar > [data-table-filters] {
+  min-width: 0;
+  max-inline-size: 100%;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
 [data-product-navigation="conversations"] .product-header-toolbar {
   justify-content: flex-end;
 }

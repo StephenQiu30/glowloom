@@ -10,6 +10,7 @@ jest.doMock("next/navigation", () => ({
 }));
 
 const {
+  HeaderActionsContext,
   PageToolbar,
   PageToolbarContext,
   PageActionsContext,
@@ -158,4 +159,61 @@ it("mounts secondary tabs alongside page actions and removes both on navigation"
   unmount();
   expect(filtersTarget.childElementCount).toBe(0);
   expect(target.childElementCount).toBe(0);
+});
+
+it("顶栏无一级导航时将搜索筛选合并到顶栏同一行，有一级导航时保留在次级栏", () => {
+  function ShellFixture({ withNav }: { withNav: boolean }) {
+    const [navHost, setNavHost] = useState<HTMLDivElement | null>(null);
+    const [actionsHost, setActionsHost] = useState<HTMLDivElement | null>(null);
+    return (
+      <TooltipProvider>
+        <ProductHeader
+          toolbarRef={setNavHost}
+          actionsRef={setActionsHost}
+          isMobile={false}
+          navigationOpen={false}
+          onOpenNavigation={mockFn()}
+          onLogin={mockFn()}
+          onLogout={mockFn()}
+        />
+        <PageToolsProvider>
+          <HeaderActionsContext.Provider value={actionsHost}>
+            <PageToolbarContext.Provider value={navHost}>
+              {withNav && (
+                <PageToolbar portal slot="navigation">
+                  <button type="button">一级导航</button>
+                </PageToolbar>
+              )}
+              <PageActionToolbar
+                label="页面操作"
+                filters={<input type="search" aria-label="邮箱或显示名" />}
+              >
+                <button type="button">刷新</button>
+              </PageActionToolbar>
+            </PageToolbarContext.Provider>
+          </HeaderActionsContext.Provider>
+        </PageToolsProvider>
+      </TooltipProvider>
+    );
+  }
+
+  const { rerender } = render(<ShellFixture withNav={false} />);
+  const header = screen.getByRole("banner");
+  const search = screen.getByRole("searchbox", { name: "邮箱或显示名" });
+  const refresh = screen.getByRole("button", { name: "刷新" });
+  expect(header.contains(search)).toBe(true);
+  expect(header.contains(refresh)).toBe(true);
+
+  rerender(<ShellFixture withNav />);
+  expect(header.contains(screen.getByRole("button", { name: "一级导航" }))).toBe(
+    true,
+  );
+  expect(
+    header.contains(screen.getByRole("searchbox", { name: "邮箱或显示名" })),
+  ).toBe(false);
+  expect(
+    screen
+      .getByRole("searchbox", { name: "邮箱或显示名" })
+      .closest(".product-page-bar"),
+  ).not.toBeNull();
 });

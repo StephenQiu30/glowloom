@@ -30,6 +30,8 @@ export const PageActionsContext = createContext<
   | {
       target: HTMLElement | null;
       filtersTarget?: HTMLElement | null;
+      hasNavigation?: boolean;
+      registerNavigation?: () => () => void;
       setPresentation?: Dispatch<
         SetStateAction<PageActionsRegistration | null>
       >;
@@ -81,15 +83,30 @@ export function PageToolsProvider({
     null,
   );
   const [target, setTarget] = useState<HTMLDivElement | null>(null);
+  const [navigationCount, setNavigationCount] = useState(0);
   const [registration, setPresentation] =
     useState<PageActionsRegistration | null>(null);
   const baseHidden = registration?.presentation === "replace-base";
   useLayoutEffect(() => {
     onBaseHiddenChange?.(baseHidden);
   }, [baseHidden, onBaseHiddenChange]);
+  const registerNavigation = useMemo(
+    () => () => {
+      setNavigationCount((count) => count + 1);
+      return () => setNavigationCount((count) => Math.max(0, count - 1));
+    },
+    [],
+  );
+  const hasNavigation = navigationCount > 0;
   const value = useMemo(
-    () => ({ target, filtersTarget, setPresentation }),
-    [target, filtersTarget],
+    () => ({
+      target,
+      filtersTarget,
+      hasNavigation,
+      registerNavigation,
+      setPresentation,
+    }),
+    [target, filtersTarget, hasNavigation, registerNavigation],
   );
   return (
     <PageActionsContext.Provider value={value}>
@@ -110,7 +127,12 @@ export function PageToolbar({
 }: {
   portal: boolean;
   children: ReactNode;
-  slot?: "navigation" | "actions" | "filters" | "header-actions";
+  slot?:
+    | "navigation"
+    | "header-filters"
+    | "actions"
+    | "filters"
+    | "header-actions";
   presentation?: PageActionsRegistration["presentation"];
 }) {
   const navigation = useContext(PageToolbarContext);
@@ -126,6 +148,12 @@ export function PageToolbar({
           ? actions?.filtersTarget
           : navigation;
   const setPresentation = actions?.setPresentation;
+  const registerNavigation = actions?.registerNavigation;
+  useLayoutEffect(() => {
+    if (!portal || slot !== "navigation" || !target || !registerNavigation)
+      return;
+    return registerNavigation();
+  }, [portal, slot, target, registerNavigation]);
   useLayoutEffect(() => {
     if (
       !portal ||
@@ -168,6 +196,7 @@ export function PageActionToolbar({
 }) {
   const host = useContext(PageActionsContext);
   const headerActionsHost = useContext(HeaderActionsContext);
+  const navigationHost = useContext(PageToolbarContext);
   const queryControls = filters ? (
     <Toolbar
       role="group"
@@ -178,7 +207,10 @@ export function PageActionToolbar({
       {filters}
     </Toolbar>
   ) : null;
-  const useHeaderSlot = !local && Boolean(host) && !selection && Boolean(headerActionsHost);
+  const useHeaderSlot =
+    !local && Boolean(host) && !selection && Boolean(headerActionsHost);
+  const useHeaderFilters =
+    useHeaderSlot && host?.hasNavigation === false && Boolean(navigationHost);
   const actions = children ? (
     useHeaderSlot ? (
       <ToolbarGroup
@@ -209,11 +241,12 @@ export function PageActionToolbar({
       actions
     );
   }
+  const filtersSlot = useHeaderFilters ? "header-filters" : "filters";
   const actionsSlot = useHeaderSlot ? "header-actions" : "actions";
   return (
     <>
       {queryControls && (
-        <PageToolbar portal slot="filters">
+        <PageToolbar portal slot={filtersSlot}>
           {queryControls}
         </PageToolbar>
       )}
