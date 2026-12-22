@@ -65,7 +65,7 @@ function mediaRateLabel(metric: string, previous?: string, onlyLayers = false) {
     : `${output} ≤ ${band} 像素`;
 }
 
-function PublishedTerms({ model }: { model: API.LogicalModel }) {
+export function PublishedTerms({ model }: { model: API.LogicalModel }) {
   const chat = model.published_chat,
     media = model.published_media;
   const terms = chat ?? media;

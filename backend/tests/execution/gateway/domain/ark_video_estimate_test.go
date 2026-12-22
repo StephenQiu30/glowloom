@@ -26,6 +26,7 @@ func TestArkVideoEstimateFloorsPerOutputAndRoundsAfterCounting(t *testing.T) {
 		reference, output, count int64
 		amount                   string
 	}{
+		{"console 720p reference floor", 5, 15, 1, "22.68"},
 		{"no reference", 0, 5, 1, "7.56"},
 		{"minimum reference applied separately", 2, 4, 2, "12.70"},
 		{"rounding after total", 15, 15, 3, "81.65"},

@@ -134,7 +134,7 @@ export function GenerationCredits({
       ? "复用已有结果 · 0 积分"
       : `${estimate.kind === "maximum" ? "最多占用" : "预计消耗"} ${estimate.credits} 积分`
     : preview.status === "unavailable"
-      ? "暂无可用价目"
+      ? "该模型暂不可用，请更换模型"
       : preview.status === "incomplete"
         ? "补全生成输入后估算"
         : "暂时无法估算";

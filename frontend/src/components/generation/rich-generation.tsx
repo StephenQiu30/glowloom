@@ -1990,7 +1990,7 @@ function EditorWorkspace({
         ? (creditBlockMessage(activeQuote.quote_detail?.wallet_block) ??
           (
             {
-              commercial_price_unavailable: "该模型暂未发布价格。",
+              commercial_price_unavailable: "该模型暂不可用，请更换模型。",
               payer_changed: "付款账户已变更。",
             } as Record<string, string>
           )[String(activeQuote.quote_detail?.wallet_block)] ??

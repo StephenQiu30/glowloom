@@ -76,6 +76,7 @@ func TestVideoTokenBillingThroughCreationAndOriginalPoll(t *testing.T) {
 		available                 int64
 	}{
 		{"actual-usage", `{"completion_tokens":85000,"total_tokens":999999}`, "settled", 85000, 85, 2, 87},
+		{"below-estimate", `{"completion_tokens":25000}`, "settled", 25000, 25, 62, 87},
 		{"above-estimate", `{"completion_tokens":93600}`, "settled", 93600, 94, 0, 100},
 		{"wait-for-funds", `{"completion_tokens":93600}`, "settled", 93600, 94, 0, 87},
 		{"wait-for-member", `{"completion_tokens":93600}`, "settled", 93600, 94, 0, 100},
@@ -294,13 +295,13 @@ func TestVideoTokenBillingThroughCreationAndOriginalPoll(t *testing.T) {
 				require.Equal(t, 1, submissions)
 				require.Equal(t, 1, polls)
 			}
-			if tc.name == "above-estimate" {
+			if tc.name == "above-estimate" || tc.name == "below-estimate" {
 				input.Params = json.RawMessage(`{"duration":4}`)
 				for range 2 {
 					require.NoError(t, store.Grant(t.Context(), actor.ScopeID, uuid.NewString(), 100))
 					next, err := creation.Quote(t.Context(), actor, project, uuid.NewString(), input)
 					require.NoError(t, err)
-					require.EqualValues(t, 8700000, next.QuoteMicros, "wait for three delivered samples")
+					require.EqualValues(t, 8700000, next.QuoteMicros, "receipts must not override the formula")
 					_, err = creation.Confirm(t.Context(), actor, project, next.OperationID, "video-confirm")
 					require.NoError(t, err)
 					_, err = creation.Execute(t.Context(), taskruntime.Job{Kind: pg.ExecutionKind, BusinessID: next.OperationID.String()})
@@ -310,10 +311,16 @@ func TestVideoTokenBillingThroughCreationAndOriginalPoll(t *testing.T) {
 						require.NoError(t, err, kind)
 					}
 				}
-				calibrated, err := creation.Quote(t.Context(), actor, project, uuid.NewString(), input)
+				require.NoError(t, store.Grant(t.Context(), actor.ScopeID, uuid.NewString(), 87))
+				repeat, err := creation.Quote(t.Context(), actor, project, uuid.NewString(), input)
 				require.NoError(t, err)
-				require.EqualValues(t, 9400000, calibrated.QuoteMicros)
-				require.Contains(t, string(calibrated.QuoteDetail), `"estimated_tokens":93600`)
+				require.EqualValues(t, 8700000, repeat.QuoteMicros)
+				require.Contains(t, string(repeat.QuoteDetail), `"estimated_tokens":86400`)
+				_, err = creation.Confirm(t.Context(), actor, project, repeat.OperationID, "video-confirm")
+				require.NoError(t, err)
+				frozen, err := store.Read(t.Context(), actor.ScopeID, repeat.OperationID)
+				require.NoError(t, err)
+				require.EqualValues(t, 87, frozen.Held)
 				require.Equal(t, 3, submissions, "quote must not call the provider")
 				require.Equal(t, 3, polls)
 			}

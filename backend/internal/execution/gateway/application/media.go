@@ -22,10 +22,10 @@ func PreviewMedia(model domain.Model, project uuid.UUID, raw json.RawMessage) (d
 	if model.Protocol != "media" || model.Validate() != nil {
 		return call, domain.ErrInvalid
 	}
-	return prepareMedia(call, raw, nil, true)
+	return prepareMedia(call, raw, true)
 }
 
-func prepareMedia(c domain.Call, raw json.RawMessage, estimateVideo func(domain.VideoTokenTerms) (int64, error), preview bool) (domain.Call, error) {
+func prepareMedia(c domain.Call, raw json.RawMessage, preview bool) (domain.Call, error) {
 	var in domain.MediaInput
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
@@ -92,11 +92,7 @@ func prepareMedia(c domain.Call, raw json.RawMessage, estimateVideo func(domain.
 		if err != nil {
 			return c, err
 		}
-		if estimateVideo == nil || terms.ReferenceRemainderMS > 0 {
-			c.EstimatedVideoTokens, err = terms.Estimate()
-		} else {
-			c.EstimatedVideoTokens, err = estimateVideo(terms)
-		}
+		c.EstimatedVideoTokens, err = terms.Estimate()
 		if err != nil {
 			return c, err
 		}

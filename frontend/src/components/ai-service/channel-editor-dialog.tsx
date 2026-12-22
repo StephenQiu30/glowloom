@@ -1,5 +1,6 @@
 "use client";
 
+import { ChannelPricingReview } from "./channel-pricing-review";
 import { useMemo, useState } from "react";
 import {
   ArrowLeft,
@@ -236,6 +237,10 @@ export function ChannelEditorDialog({
   });
 
   const [fetching, setFetching] = useState(false);
+  const [review, setReview] = useState<{
+    channelID: string;
+    selections: API.ChannelModelSelection[];
+  }>();
   const [saving, setSaving] = useState(false);
   const [fetchNotice, setFetchNotice] = useState<string>("");
   const [modelSearch, setModelSearch] = useState("");
@@ -439,18 +444,20 @@ export function ChannelEditorDialog({
         rpm_limit: Number(rpmLimit) || 600,
         selected_models: Object.values(selectedMap),
       };
-      if (initialChannel?.id) {
-        await updateAiGatewayChannel({ id: initialChannel.id }, payload);
+      const saved = initialChannel?.id
+        ? await updateAiGatewayChannel({ id: initialChannel.id }, payload)
+        : await createAiGatewayChannel(payload);
+      const channelID = saved?.id ?? initialChannel?.id;
+      if (channelID && payload.selected_models?.length) {
+        setReview({ channelID, selections: payload.selected_models });
+        setApiKey("");
+        setAccessKeyID("");
+        setSecretKey("");
       } else {
-        await createAiGatewayChannel(payload);
+        toast.success("供应商配置已保存");
+        onOpenChange(false);
       }
-      toast.success(
-        isEdit
-          ? "供应商配置与模型已更新"
-          : `已接入供应商并启用 ${selectedCount} 个模型`,
-      );
-      await onSaved();
-      onOpenChange(false);
+      void onSaved();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "保存失败，请重试");
     } finally {
@@ -458,6 +465,14 @@ export function ChannelEditorDialog({
     }
   }
 
+  if (review)
+    return (
+      <ChannelPricingReview
+        {...review}
+        onClose={() => onOpenChange(false)}
+        onSaved={onSaved}
+      />
+    );
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="flex h-[min(90dvh,var(--container-3xl))] min-h-0 flex-col overflow-hidden sm:max-w-3xl [@media(max-height:28rem)]:overflow-y-auto">
@@ -979,7 +994,8 @@ export function ChannelEditorDialog({
           {step === 1 && (
             <Button type="button" onClick={handleSave} disabled={saving}>
               {saving && <Spinner data-icon="inline-start" />}
-              保存接入（{selectedCount} 个模型）
+              {selectedCount ? "保存接入并核价" : "保存配置"}（{selectedCount}{" "}
+              个模型）
             </Button>
           )}
         </DialogFooter>

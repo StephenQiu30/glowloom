@@ -23,6 +23,8 @@ jest.doMock("@/lib/request", () => ({
 
 const { AiServiceAdmin } =
   require("@/components/ai-service/ai-service-admin") as typeof import("@/components/ai-service/ai-service-admin");
+const { ChannelPricingReview } =
+  require("@/components/ai-service/channel-pricing-review") as typeof import("@/components/ai-service/channel-pricing-review");
 const { UnifiedGatewayConsole } =
   require("@/components/ai-service/unified-gateway-console") as typeof import("@/components/ai-service/unified-gateway-console");
 const { request } = require("@/lib/request") as typeof import("@/lib/request");
@@ -61,6 +63,52 @@ describe("Unified AI Gateway Console (BeefTV-style)", () => {
     });
   }
 
+  it("scopes onboarding review to the saved route and keeps Ark estimates separate from sales", async () => {
+    const id = "doubao-seedance-2-5-260628";
+    stubRequests((url) =>
+      url.endsWith("/models")
+        ? {
+            models: [
+              {
+                capability: "video",
+                published_media: { route_id: "other" },
+                configured_routes: [
+                  {
+                    channel_id: "ch",
+                    id: "candidate",
+                    channel_preset_id: "volcengine_ark",
+                    upstream_model_id: id,
+                  },
+                ],
+              },
+            ],
+          }
+        : { amount_cny: "22.68" },
+    );
+    renderWithSWR(
+      <ChannelPricingReview
+        channelID="ch"
+        selections={[{ upstream_model_id: id }]}
+        onClose={() => {}}
+        onSaved={() => {}}
+      />,
+    );
+    expect(await screen.findByText("本渠道尚未发布价格")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "试算方舟参考价" }));
+    expect(await screen.findByText(/官方预估 ¥22.68/)).toBeTruthy();
+    expect(calls.filter((c) => c.method === "POST").map((c) => c.body)).toEqual(
+      [
+        {
+          model: id,
+          resolution: "720p",
+          ratio: "16:9",
+          reference_seconds: 5,
+          output_seconds: 15,
+          count: 1,
+        },
+      ],
+    );
+  });
   it("requires a fresh server preview before publishing a configured direct route", async () => {
     const confirmation = { proof: "signed-preview", expires: 123 };
     stubRequests((url) => {
@@ -225,6 +273,12 @@ describe("Unified AI Gateway Console (BeefTV-style)", () => {
         ],
       });
     });
+    expect(await screen.findByText("确认计费与积分")).toBeTruthy();
+    expect(
+      await screen.findByText(/请在「模型与路由」核对该模型的计费状态/),
+    ).toBeTruthy();
+    expect(screen.queryByLabelText("API Key")).toBeNull();
+    expect(calls.some((c) => c.url.endsWith("/confirm"))).toBe(false);
   });
 
   it("renders logical models (1 row per logical model) with global Switch and priority badges", async () => {

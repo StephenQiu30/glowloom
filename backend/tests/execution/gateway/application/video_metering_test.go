@@ -2,7 +2,7 @@ package application_test
 
 import (
 	"encoding/json"
-	"errors"
+
 	"testing"
 
 	"github.com/google/uuid"
@@ -11,7 +11,7 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
 )
 
-func TestPrepareWithVideoMeterPreservesSeedanceQuoteBound(t *testing.T) {
+func TestPreparePreservesSeedanceQuoteBound(t *testing.T) {
 	preset := domain.ArkQuickOnboarding{
 		Resolution: "720p", Ratio: "16:9", TestDurationSeconds: 5,
 		TestPrompt: "A ceramic cup on a windowsill.", SaleMicrosPerMillion: 23_000_000,
@@ -37,27 +37,14 @@ func TestPrepareWithVideoMeterPreservesSeedanceQuoteBound(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	called := false
-	remote, err := application.PrepareWithVideoMeter(model, actor, scope, project, uuid.Nil, "quote", "creation", raw, func(terms domain.VideoTokenTerms) (int64, error) {
-		called = true
-		if terms.Seconds != 5 || terms.Geometry != (domain.VideoGeometry{Width: 1280, Height: 720}) ||
-			terms.FramesPerSecond != 24 || terms.PixelsPerToken != 1024 || terms.MaximumTokens != 324000 {
-			t.Errorf("unexpected metering terms: %+v", terms)
-		}
-		return 108000, nil
-	})
+	preview, err := application.PreviewMedia(model, project, raw)
 	if err != nil {
 		t.Fatal(err)
 	}
-	credits, err := remote.ReservationCredits()
-	if !called || err != nil || credits != 25 || remote.Limit != 75 ||
-		remote.EstimatedVideoTokens != local.EstimatedVideoTokens || remote.Limit != local.Limit || remote.Hash != local.Hash {
-		t.Fatalf("metered estimate or approval bound changed: called=%t estimate=%d credits=%d limit=%d, error=%v", called, remote.EstimatedVideoTokens, credits, remote.Limit, err)
-	}
-	_, err = application.PrepareWithVideoMeter(model, actor, scope, project, uuid.Nil, "quote", "creation", raw, func(terms domain.VideoTokenTerms) (int64, error) {
-		return terms.MaximumTokens + 1, nil
-	})
-	if !errors.Is(err, domain.ErrInvalid) {
-		t.Fatalf("out-of-bounds estimate error = %v", err)
+	for _, call := range []domain.Call{local, preview} {
+		credits, err := call.ReservationCredits()
+		if err != nil || credits != 25 || call.EstimatedVideoTokens != 108000 || call.Limit != 75 {
+			t.Fatalf("tokens %d, credits %d, bound %d, err %v", call.EstimatedVideoTokens, credits, call.Limit, err)
+		}
 	}
 }

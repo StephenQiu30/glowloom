@@ -271,7 +271,7 @@ func (m Model) adaptiveEstimateRatio(in MediaInput, geometries map[string]VideoG
 	return defaultRatio
 }
 
-// Estimate calculates the estimate locally for callers still on the Go execution path.
+// Estimate is shared by the Ark calculator, creation preview and quote.
 func (t VideoTokenTerms) Estimate() (int64, error) {
 	if t.Seconds <= 0 || t.Geometry.Width <= 0 || t.Geometry.Height <= 0 ||
 		t.FramesPerSecond <= 0 || t.PixelsPerToken <= 0 || t.MinimumTokens < 0 {
@@ -418,9 +418,7 @@ func (c Call) ReservationCredits() (int64, error) {
 	return c.VideoEstimatedCredits()
 }
 
-// QuotedVideoTokens is the user-visible estimate. Prepared calls retain the
-// model formula for validation, while a frozen quote can contain a calibration
-// from comparable deliveries. Neither is used to price the final receipt.
+// QuotedVideoTokens preserves previously frozen estimates across rule changes.
 func (c Call) QuotedVideoTokens() (int64, error) {
 	if c.Model.VideoMetering == nil {
 		return 0, nil

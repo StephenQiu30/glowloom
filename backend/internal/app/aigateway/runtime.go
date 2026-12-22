@@ -108,7 +108,6 @@ type Runtime struct {
 	AgentGateway    *runtimeclient.GatewayClient
 	Sealer          gatewayhttp.Sealer
 	HeatmapCache    *gwredis.HeatmapCache
-	VideoTokenMeter func(context.Context, domain.VideoTokenTerms) (int64, error)
 }
 
 // New composes the gateway transport and credential cryptography.
@@ -129,11 +128,6 @@ func New(database *gorm.DB, cfg config.Config) (*Runtime, error) {
 		r.Channels = gwcatalog.NewStore(database, keyring).WithPublication(PublicationReader(database))
 	}
 	if cfg.AgentOrigin != "" {
-		meter, err := runtimeclient.NewVideoTokenMeter(cfg.AgentOrigin, cfg.AgentServiceToken)
-		if err != nil {
-			return nil, err
-		}
-		r.VideoTokenMeter = meter
 		gw, err := runtimeclient.NewGatewayClient(cfg.AgentOrigin, cfg.AgentServiceToken)
 		if err != nil {
 			return nil, err

@@ -3,7 +3,7 @@ package postgres
 import (
 	"context"
 	"encoding/json"
-	"fmt"
+
 	"slices"
 	"strconv"
 	"unicode/utf8"
@@ -16,11 +16,6 @@ import (
 // supplier evidence. It leaves the quote and the wallet untouched.
 func (s *Store) PreviewMediaCredits(ctx context.Context, call domain.Call) (domain.MediaCreditEstimate, error) {
 	if call.Model.VideoMetering != nil {
-		tokens, err := s.estimatedVideoUsage(ctx, call)
-		if err != nil {
-			return domain.MediaCreditEstimate{}, err
-		}
-		call.EstimatedVideoTokens = tokens
 		credits, err := call.VideoEstimatedCredits()
 		return domain.MediaCreditEstimate{
 			Credits: credits, Kind: "estimate", Basis: "video_tokens", Quantity: strconv.FormatInt(call.EstimatedVideoTokens, 10), Variable: true,
@@ -134,46 +129,6 @@ func previewArkAudio(call domain.Call) (domain.MediaCreditEstimate, error) {
 	credits, err := domain.Credits(amount)
 	return domain.MediaCreditEstimate{Credits: credits, Kind: "estimate", Basis: "per_second",
 		Quantity: strconv.FormatFloat(target/1000, 'f', -1, 64), Variable: true}, err
-}
-
-// Use recent, comparable Ark receipts to account for differences between the
-// public frame formula and the frames actually billed for fixed text-to-video.
-func (s *Store) estimatedVideoUsage(ctx context.Context, call domain.Call) (int64, error) {
-	var in domain.MediaInput
-	if err := json.Unmarshal(call.Raw, &in); err != nil {
-		return 0, err
-	}
-	if in.Mode != "text2video" || len(in.References) != 0 {
-		return call.EstimatedVideoTokens, nil
-	}
-	var samples []struct{ Usage json.RawMessage }
-	q := s.db.WithContext(ctx).Raw(`
-SELECT a.receipt->'usage' AS usage
-FROM ai.request r JOIN ai.quote q ON q.id=r.id
-JOIN ai.attempt a ON a.request_id=r.id
-JOIN ai.output o ON o.request_id=r.id AND o.ordinal=1 AND o.state='ready'
-WHERE r.model_id=? AND r.release_id IS NOT DISTINCT FROM ? AND r.state='settled' AND a.state='received'
-  AND a.contract->>'protocol'='media'
-  AND a.contract->'driver_config'->>'adapter_key'='volcengine_ark'
-  AND a.receipt->'usage' IS NOT NULL
-  AND q.contract->'Raw'->>'mode'='text2video'
-  AND q.contract->'Raw'->'params'=?::jsonb
-ORDER BY r.created_at DESC LIMIT 21`, call.Model.ID, modelReleaseID(call.Model), string(mustJSON(in.Params))).Scan(&samples)
-	if q.Error != nil {
-		return 0, fmt.Errorf("read comparable video usage: %w", q.Error)
-	}
-	tokens := make([]int64, 0, len(samples))
-	for _, sample := range samples {
-		var usage domain.Usage
-		if json.Unmarshal(sample.Usage, &usage) == nil && usage.IsVideoUsage() && usage.Output <= call.Model.MaxOutput {
-			tokens = append(tokens, usage.Output)
-		}
-	}
-	if len(tokens) < 3 {
-		return call.EstimatedVideoTokens, nil
-	}
-	slices.Sort(tokens)
-	return tokens[len(tokens)/2], nil
 }
 
 func (s *Store) previewDrivenVideo(ctx context.Context, call domain.Call) (domain.MediaCreditEstimate, error) {
