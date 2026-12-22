@@ -15,6 +15,17 @@ const shape = {
   height: 50,
   props: {text: 'hello'},
 };
+test('the host owns custom properties without implicit field updates', () => {
+  const editor = createEditor();
+  editor.createShape(shape).updateShape('a', {props: {prompt: 'first'}});
+  const props = editor.getSnapshot().shapes[0].props;
+  assert.equal(props.prompt, 'first');
+  assert.equal(Object.hasOwn(props, 'composerContent'), false);
+  editor.updateShape('a', {props: {prompt: {value: 'second'}}});
+  assert.deepEqual(editor.getSnapshot().shapes[0].props.prompt, {
+    value: 'second',
+  });
+});
 test('immutable edits, selection, undo, redo and atomic import', () => {
   const editor = createEditor();
   let changes = 0;

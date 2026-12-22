@@ -43,8 +43,6 @@ function jsonValue(value: unknown, parents = new Set<object>()): boolean {
 export const nodeMetadataSchema = z
   .object({
     groupId: z.string().min(1).optional(),
-    prompt: z.string().optional(),
-    composerContent: z.string().optional(),
   })
   .passthrough()
   .refine(

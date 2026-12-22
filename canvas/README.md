@@ -74,7 +74,7 @@ React、Tiptap、ProseMirror、Yjs 的实例一致性由前端包边界测试检
 
 ### 安装到独立项目
 
-在织光仓库根目录运行 `pnpm --dir canvas pack:sdk`，得到 `canvas/artifacts/glowloom-canvas-0.1.0.tgz`。压缩包提供编辑器、React、协作和共享文档模型的 ESM 与类型声明，包含 Infinite Canvas 的许可和源码对照。独立应用可直接从本地文件安装，无需启动 NestJS。
+在织光仓库根目录运行 `pnpm --dir canvas pack:sdk`，得到 `canvas/artifacts/glowloom-canvas-0.1.0.tgz`。独立包只公开 `/editor`、`/react`、`/sync`、`/sync/react` 四个入口。业务字段、表单联动和请求由前端页面处理。同步内部复用现有 Yjs 文档模型。压缩包提供 ESM 与类型声明，包含 Infinite Canvas 的许可和源码对照。独立应用可直接从本地文件安装，无需启动 NestJS。
 
 ```sh
 pnpm add ./glowloom-canvas-0.1.0.tgz react@19.2.8 react-dom@19.2.8 yjs@13.6.33

@@ -218,10 +218,6 @@ export function applyOps<T extends CanvasGraph>(
               ? {
                   ...node.metadata,
                   ...changes,
-                  ...(changes.prompt !== undefined &&
-                  changes.composerContent === undefined
-                    ? {composerContent: changes.prompt}
-                    : {}),
                 }
               : node.metadata,
         };

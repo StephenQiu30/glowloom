@@ -9,7 +9,7 @@ import {fileURLToPath} from 'node:url';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const manifest = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
 const {name, version, type, peerDependencies, peerDependenciesMeta} = manifest;
-const entries = ['./editor', './react', './sync', './sync/react', './model'];
+const entries = ['./editor', './react', './sync', './sync/react'];
 const dependencies = Object.fromEntries(
   Object.entries(manifest.dependencies).filter(
     ([id]) => id.startsWith('@tiptap/') || id === 'zod',
@@ -33,7 +33,6 @@ try {
   for (const file of [
     'canvas-sources.md',
     'infinite-canvas.txt',
-    'types/model.d.ts',
     'dist/editor',
     ...['canonical', 'layer-board', 'model', 'rich-text-schema'].flatMap(id => [
       'dist/document/' + id + '.js',

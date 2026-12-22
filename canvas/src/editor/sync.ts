@@ -4,8 +4,8 @@ import {
   createCanvasDocument,
   readCanvasDocument,
   readMovedNodes,
-  type CanvasSnapshot,
-} from '@glowloom/canvas/model';
+} from '../document/model.js';
+import type {CanvasSnapshot} from '../../types/model.js';
 import {
   CanvasSession,
   validateGraph,

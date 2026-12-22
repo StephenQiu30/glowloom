@@ -140,11 +140,6 @@ test('Canvas public exports stay inside the browser-compatible kernel', async ()
         continue;
       } else if (path.startsWith('dist/editor/') && fileName === 'zod') {
         continue;
-      } else if (
-        path === 'dist/editor/sync.js' &&
-        fileName === '@glowloom/canvas/model'
-      ) {
-        pending.push(resolve(packageRoot, manifest.exports['./model'].default));
       } else {
         assert.ok(sharedPackages.has(fileName), `${path} imports ${fileName}`);
       }

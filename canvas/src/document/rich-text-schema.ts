@@ -22,7 +22,7 @@ const reference = Node.create({
   ],
 });
 
-export const richTextSchema = getSchema([
+export const richTextSchema: ReturnType<typeof getSchema> = getSchema([
   StarterKit.configure({undoRedo: false}),
   TextAlign.configure({
     types: ['paragraph', 'heading'],

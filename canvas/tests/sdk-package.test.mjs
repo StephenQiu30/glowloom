@@ -19,14 +19,14 @@ test('standalone SDK archive contains all browser entrypoints and notices with n
   execFileSync('tar', ['-xzf', archive, '-C', output]);
   const dir = join(output, 'package');
   const pkg = JSON.parse(await readFile(join(dir, 'package.json'), 'utf8'));
-  const host = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
-  for (const id of [
+  assert.deepEqual(Object.keys(pkg.exports), [
     './editor',
     './react',
     './sync',
     './sync/react',
-    './model',
-  ]) {
+  ]);
+  const host = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
+  for (const id of Object.keys(pkg.exports)) {
     assert.deepEqual(pkg.exports[id], host.exports[id]);
     await readFile(join(dir, pkg.exports[id].types));
   }
