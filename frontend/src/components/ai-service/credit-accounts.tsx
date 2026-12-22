@@ -250,7 +250,7 @@ function CreditAccountFilters({
 
   return (
     <form
-      className="flex items-center gap-2"
+      className="flex min-w-0 flex-wrap items-center gap-2"
       onSubmit={(event) => {
         event.preventDefault();
         onApply({ query: query.trim(), days });

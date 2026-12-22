@@ -1,10 +1,17 @@
 import { render } from "@testing-library/react";
-import { ProviderLogo } from "@/components/providers/provider-logo";
+import { modelBrand, ProviderLogo } from "@/components/providers/provider-logo";
 import { providerLabel } from "@/components/providers/provider-label";
 
 import { describe, expect, it } from "@jest/globals";
 
 describe("ProviderLogo", () => {
+  it("区分模型厂商和聚合渠道，未知型号使用接入方图标", () => {
+    expect(modelBrand("deepseek/flash", "openrouter")).toBe("deepseek");
+    expect(modelBrand("google/gemini", "vercel")).toBe("gemini");
+    expect(modelBrand("volcengine/seedance")).toBe("volcengine_ark");
+    expect(modelBrand("custom/model", "compatible")).toBe("compatible");
+    expect(modelBrand("openai-compatible")).toBeUndefined();
+  });
   it("火山引擎各服务及即梦均映射对应标识，无一回退为地球网格", () => {
     const checks: [string, string][] = [
       ["volcengine_ark", "/brand/providers/volcengine.svg"],

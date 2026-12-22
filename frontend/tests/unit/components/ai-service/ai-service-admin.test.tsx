@@ -241,6 +241,13 @@ describe("Unified AI Gateway Console (BeefTV-style)", () => {
     expect(await screen.findByText("Claude Sonnet 4")).toBeTruthy();
     expect(screen.getByText("OpenRouter · P0")).toBeTruthy();
     expect(screen.getByText("Anthropic · P1")).toBeTruthy();
+    expect(screen.getByText("暂无生效价")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "路由与定价" }));
+    expect(screen.getByText(/无法估算积分/)).toBeTruthy();
+    expect(
+      screen.getByRole("link", { name: "查看供应商" }).getAttribute("href"),
+    ).toBe("/admin/providers");
+    fireEvent.click(screen.getByRole("button", { name: "取消" }));
 
     fireEvent.click(
       screen.getByRole("switch", { name: "启用模型 Claude Sonnet 4" }),
@@ -293,6 +300,7 @@ describe("Unified AI Gateway Console (BeefTV-style)", () => {
       screen.getByRole("row", { name: "缓存输入 17.5 8.75" }),
     ).toBeTruthy();
     expect(screen.getByRole("row", { name: "输出 140 70" })).toBeTruthy();
+    expect(screen.getByText(/1 积分 = 0.1 元/)).toBeTruthy();
     expect(screen.queryByLabelText("计费策略（可选）")).toBeNull();
     fireEvent.change(screen.getByLabelText("展示名称"), {
       target: { value: "文本" },

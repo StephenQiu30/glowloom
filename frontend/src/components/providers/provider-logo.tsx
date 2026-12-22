@@ -23,6 +23,15 @@ const logos: Record<string, string> = {
   vercel: "/brand/providers/vercel.svg",
 };
 
+// The logical namespace identifies the maker even when a reseller serves the model.
+export function modelBrand(code?: string, fallback?: string) {
+  const [namespace, model] = code?.toLowerCase().split("/") ?? [];
+  if (!model) return fallback;
+  if (namespace === "google") return "gemini";
+  if (namespace === "volcengine") return "volcengine_ark";
+  return namespace && Object.hasOwn(logos, namespace) ? namespace : fallback;
+}
+
 function BuiltinProviderLogo({
   adapterKey,
   metadata,

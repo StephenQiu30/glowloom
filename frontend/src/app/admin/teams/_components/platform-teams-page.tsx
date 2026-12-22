@@ -513,7 +513,7 @@ function TeamAdministration() {
                 applyFilters({});
               }}
             >
-              <Toolbar>
+              <Toolbar className="flex-wrap">
                 <Input
                   name="search"
                   type="search"
@@ -522,7 +522,7 @@ function TeamAdministration() {
                   ref={searchInput}
                   aria-label="搜索团队名称"
                   placeholder="团队名称"
-                  className="w-24 sm:w-52"
+                  className="grow basis-44 sm:max-w-52"
                   disabled={locked}
                 />
                 <Select

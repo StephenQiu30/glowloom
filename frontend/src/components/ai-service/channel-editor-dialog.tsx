@@ -10,7 +10,7 @@ import {
   Search,
 } from "lucide-react";
 import { toast } from "@/components/feedback/notification";
-import { ProviderLogo } from "@/components/providers/provider-logo";
+import { modelBrand, ProviderLogo } from "@/components/providers/provider-logo";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -918,6 +918,13 @@ export function ChannelEditorDialog({
                             onCheckedChange={(v) =>
                               selectModels([item], Boolean(v))
                             }
+                          />
+                          <ProviderLogo
+                            iconOnly
+                            adapterKey={modelBrand(
+                              item.logical_code,
+                              selectedPreset?.icon ?? selectedPreset?.id,
+                            )}
                           />
                           <div className="min-w-0 flex-1">
                             <div className="flex flex-wrap items-center gap-2">

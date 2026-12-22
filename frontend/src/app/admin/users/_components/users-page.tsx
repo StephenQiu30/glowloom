@@ -342,7 +342,7 @@ function UserAdministration() {
             >
               <Toolbar className="flex-wrap">
                 <Input
-                  className="basis-44 grow sm:max-w-52"
+                  className="grow basis-44 sm:max-w-52"
                   type="search"
                   autoComplete="off"
                   disabled={locked}

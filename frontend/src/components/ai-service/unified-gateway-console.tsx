@@ -13,7 +13,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { toast } from "@/components/feedback/notification";
-import { ProviderLogo } from "@/components/providers/provider-logo";
+import { modelBrand, ProviderLogo } from "@/components/providers/provider-logo";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -317,7 +317,7 @@ export function UnifiedGatewayConsole({
           <PageActionToolbar
             label="供应商管理工具栏"
             filters={
-              <InputGroup className="min-w-0 max-w-xs flex-auto basis-44">
+              <InputGroup className="max-w-xs min-w-0 flex-auto basis-44">
                 <InputGroupInput
                   type="search"
                   aria-label="搜索供应商名称或接口地址"
@@ -463,7 +463,7 @@ export function UnifiedGatewayConsole({
             label="模型与路由工具栏"
             filters={
               <>
-                <InputGroup className="min-w-0 max-w-xs flex-auto basis-44">
+                <InputGroup className="max-w-xs min-w-0 flex-auto basis-44">
                   <InputGroupInput
                     type="search"
                     aria-label="搜索模型名称、统一 ID 或供应商"
@@ -516,7 +516,7 @@ export function UnifiedGatewayConsole({
                 <TableRow>
                   <TableHead>模型</TableHead>
                   <TableHead>能力</TableHead>
-                  <TableHead>路由渠道（按主备顺序）</TableHead>
+                  <TableHead>路由渠道</TableHead>
                   <TableHead>计费模式</TableHead>
                   <TableHead>状态</TableHead>
                   <TableHead className="text-right">操作</TableHead>
@@ -545,13 +545,23 @@ export function UnifiedGatewayConsole({
                 ) : (
                   filteredModels.map((m, mIdx) => {
                     const activeRoutes = (m.routes ?? []).filter(
-                      (r) => r.enabled && r.channel_enabled,
+                      (r) =>
+                        r.enabled && r.channel_enabled && !r.upstream_delisted,
                     );
                     return (
                       <TableRow key={m.id || m.code || mIdx}>
                         <TableCell>
                           <div className="min-w-0">
-                            <div className="font-medium">{m.name}</div>
+                            <div className="flex items-center gap-2 font-medium">
+                              <ProviderLogo
+                                iconOnly
+                                adapterKey={modelBrand(
+                                  m.code,
+                                  m.icon || activeRoutes[0]?.channel_preset_id,
+                                )}
+                              />
+                              <span>{m.name}</span>
+                            </div>
                             <code className="text-xs text-muted-foreground">
                               {m.code}
                             </code>
@@ -577,6 +587,11 @@ export function UnifiedGatewayConsole({
                                   variant={idx === 0 ? "default" : "secondary"}
                                   className="text-[11px]"
                                 >
+                                  <ProviderLogo
+                                    iconOnly
+                                    className="size-4"
+                                    adapterKey={rt.channel_preset_id}
+                                  />
                                   {rt.channel_name || "渠道"}
                                   {!m.published_chat &&
                                     !m.published_media &&
@@ -590,8 +605,10 @@ export function UnifiedGatewayConsole({
                           <span className="text-xs text-muted-foreground">
                             {releaseManaged(m)
                               ? m.published_chat || m.published_media
-                                ? "已发布单价"
-                                : "—"
+                                ? m.capability === "image"
+                                  ? "按张计费"
+                                  : "按 Token 计费"
+                                : "暂无生效价"
                               : m.pricing_mode
                                 ? (pricingModeLabels[m.pricing_mode] ??
                                   m.pricing_mode)
@@ -727,7 +744,13 @@ export function UnifiedGatewayConsole({
                         {formatTime(row.created_at ?? "")}
                       </TableCell>
                       <TableCell>
-                        <code className="text-xs">{row.model_code}</code>
+                        <span className="inline-flex items-center gap-2">
+                          <ProviderLogo
+                            iconOnly
+                            adapterKey={modelBrand(row.model_code)}
+                          />
+                          <code className="text-xs">{row.model_code}</code>
+                        </span>
                       </TableCell>
                       <TableCell className="text-xs">
                         {row.origin
