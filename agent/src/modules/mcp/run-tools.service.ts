@@ -1,4 +1,4 @@
-import {sceneSurface} from './scene-surface.js';
+import {sceneSurface} from './scene-surface.helper.js';
 import {bindSegmentReview} from './video-segment.helper.js';
 import {isBillableTool} from '../tool-calling/billable-tool.policy.js';
 import type {Logger} from 'pino';

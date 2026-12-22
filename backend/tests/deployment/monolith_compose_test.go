@@ -55,15 +55,15 @@ func TestComposeUsesModularMonolithTopologyWithGRPC(t *testing.T) {
 func TestComposeRoutesCanvasThroughIndependentService(t *testing.T) {
 	v := composeConfig(t, "docker-compose.yml")
 	for key, want := range map[string]string{
-		"services.canvas.build.context":                                     "./canvas",
-		"services.canvas.build.additional_contexts.backend":                 "service:backend",
-		"services.canvas.environment.GLOWLOOM_CANVAS_RUNTIME_URL":           "grpc://127.0.0.1:4402",
-		"services.canvas.environment.GLOWLOOM_CANVAS_AUTHORITY_ORIGIN":      "grpc://backend:4403",
+		"services.canvas.build.context":                                 "./canvas",
+		"services.canvas.build.additional_contexts.backend":             "service:backend",
+		"services.canvas.environment.GLOWLOOM_CANVAS_RUNTIME_URL":       "grpc://127.0.0.1:4402",
+		"services.canvas.environment.GLOWLOOM_CANVAS_AUTHORITY_ORIGIN":  "grpc://backend:4403",
 		"services.backend.environment.GLOWLOOM_CANVAS_LIFECYCLE_ORIGIN": "grpc://canvas:4411",
 		"services.backend.environment.GLOWLOOM_CANVAS_HTTP_ORIGIN":      "http://canvas:4410",
 		"services.agent.environment.GLOWLOOM_AGENT_CANVAS_MCP_ORIGIN":   "http://canvas:4410",
-		"services.frontend.build.args.GLOWLOOM_BACKEND_ORIGIN":              "http://backend:8080",
-		"services.frontend.environment.GLOWLOOM_BACKEND_ORIGIN":             "http://backend:8080",
+		"services.frontend.build.args.GLOWLOOM_BACKEND_ORIGIN":          "http://backend:8080",
+		"services.frontend.environment.GLOWLOOM_BACKEND_ORIGIN":         "http://backend:8080",
 	} {
 		if got := v.GetString(key); got != want {
 			t.Errorf("%s = %q, want %q", key, got, want)

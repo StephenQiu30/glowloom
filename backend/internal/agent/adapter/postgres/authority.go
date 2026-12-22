@@ -38,9 +38,9 @@ func NewStore(db *gorm.DB, access func(*gorm.DB) app.ControlAccess, now func() t
 
 // WithWalletAvailability reads the Gateway balance without reserving it.
 func (s *Store) WithWalletAvailability(read func(*gorm.DB, domain.Admission) (int64, error)) *Store {
-	copy := *s
-	copy.walletAvailable = read
-	return &copy
+	store := *s
+	store.walletAvailable = read
+	return &store
 }
 
 // ForCanvasGrants limits grant acceptance and issuance to the Canvas audience.

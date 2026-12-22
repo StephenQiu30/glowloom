@@ -519,6 +519,7 @@ function CollaborativeEditor({
   const [sceneFocus, setSceneFocus] = useState<{
     base?: string;
     nodeID?: string;
+    focusRequest?: string;
     createdNodeIDs?: string[];
   }>({});
   const adoption = useMemo(
@@ -532,7 +533,6 @@ function CollaborativeEditor({
   const effectiveInitialNodeID =
     sceneFocus.base === initialNodeID
       ? (sceneFocus.nodeID ?? initialNodeID)
-    focusRequest?: string;
       : initialNodeID;
   useEffect(() => {
     onBusyChange?.(view.unsafeToLeave);
@@ -771,11 +771,11 @@ function CollaborativeEditor({
                 !view.migration
                   ? takeLibraryCreation
                   : undefined,
-              viewStateKey: canvasViewKey(
               focusRequest:
                 sceneFocus.base === initialNodeID
                   ? sceneFocus.focusRequest
                   : undefined,
+              viewStateKey: canvasViewKey(
                 actorID,
                 scopeID,
                 projectID,

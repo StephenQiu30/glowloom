@@ -16,7 +16,6 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/objectstorage"
 )
 
-
 type mailLoopFixture struct{ entered, ended chan struct{} }
 
 func (f mailLoopFixture) RunOnce(ctx context.Context, _ int) (int, error) {

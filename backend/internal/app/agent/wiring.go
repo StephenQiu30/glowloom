@@ -25,19 +25,19 @@ import (
 
 // Boundary owns the business services and formal command adapters.
 type Boundary struct {
-	definitions                *bible.Service
-	gateway                    *aigateway.Runtime
-	Store                      *pg.Store
-	Capabilities               app.Capabilities
-	bindings                   []toolBinding
-	db                         *gorm.DB
-	canvasRuntime              canvas.YjsCommandRuntime
-	canvasNotify               func(uuid.UUID)
-	canvasBindings             CanvasBindingReader
-	canvasToolsRegistered      bool
-	mediaObjects               media.ObjectReader
-	documentExtractor          script.SourceExtractor
-	sourceObjects              script.PrivateObjects
+	definitions           *bible.Service
+	gateway               *aigateway.Runtime
+	Store                 *pg.Store
+	Capabilities          app.Capabilities
+	bindings              []toolBinding
+	db                    *gorm.DB
+	canvasRuntime         canvas.YjsCommandRuntime
+	canvasNotify          func(uuid.UUID)
+	canvasBindings        CanvasBindingReader
+	canvasToolsRegistered bool
+	mediaObjects          media.ObjectReader
+	documentExtractor     script.SourceExtractor
+	sourceObjects         script.PrivateObjects
 	sourceOwner           *script.SourceService
 }
 

@@ -1,5 +1,5 @@
 import {expect, it} from '@jest/globals';
-import {sceneSurface} from '../src/modules/mcp/scene-surface.js';
+import {sceneSurface} from '../src/modules/mcp/scene-surface.helper.js';
 const create = {
   version: 1,
   kind: 'create',

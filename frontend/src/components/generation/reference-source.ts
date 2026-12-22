@@ -29,6 +29,7 @@ export type CanvasMentionSource = {
   id: string;
   title: string;
   kind?: string;
+  textNode?: boolean;
   version?: string;
 };
 export type CanvasMentionContext = {
@@ -74,4 +75,3 @@ export function referenceRoleLabel(role: string) {
     )[role] ?? role
   );
 }
-  textNode?: boolean;
