@@ -51,6 +51,7 @@ import {
 } from './recovery.js';
 
 type MediaSizes = ReadonlyMap<string, {width: number; height: number}>;
+type RootDrop = {id: string; position: {x: number; y: number}};
 type LayoutField = 'placement' | 'size';
 const layoutField = (tx: Y.Transaction) =>
   tx.changed.values().next().value?.has('size') ? 'size' : 'placement';
@@ -160,11 +161,31 @@ export class CollaborationSession<
   private confirmedGraph: CanvasSnapshot<G> | undefined;
   // These proofs live only in this session. A restored queue or a snapshot
   // must use ordinary recovery, even if its visible result looks identical.
+  // A proof only for a contiguous batch of pointer drops on one ungrouped
+  // node. An undo, form edit, restore, grouping or mixed batch invalidates it.
+  private dropping: RootDrop | undefined;
+  private pendingDrop: RootDrop | undefined;
+  private pendingPositions: Map<string, RootDrop['position']> | undefined;
+  // A drag back to the start leaves Yjs clocks but no semantic intent.
+  // Preserve its touched ID for incremental journaling and disjoint peer
+  // merges only. Never fabricate a conflict/replay intent for a net no-op.
+  private readonly frozenDropIds = new WeakMap<FrozenUpdate, string>();
+  private readonly onDocumentReplaced?: (
+    session: CollaborationSession<G>,
+  ) => void;
   private localLayout: {bytes: Uint8Array; field: LayoutField} | undefined;
   private committedLayout: {from: string; field: LayoutField} | undefined;
   private submittingLayout: LayoutField | undefined;
   private echoedSubmission:
-    {request: FrozenUpdate; commitSeq: string; update: string} | undefined;
+    | {
+        request: FrozenUpdate;
+        commitSeq: string;
+        contentRevision: string;
+        graphHash: string;
+        update: string;
+        projection: CanvasSnapshot<G> | undefined;
+      }
+    | undefined;
   private flushing: Promise<DurableReceipt | null> | null = null;
   journalError: unknown;
 
@@ -214,6 +235,7 @@ export class CollaborationSession<
     allowParallelDraftWrite = false,
     transport,
     changed = () => {},
+    onDocumentReplaced,
     recovery,
     prepared,
   }: {
@@ -223,6 +245,7 @@ export class CollaborationSession<
     storage?: 'journal' | 'memory';
     allowParallelDraftWrite?: boolean;
     transport: SessionTransport;
+    onDocumentReplaced?: (session: CollaborationSession<G>) => void;
     changed?: (
       session: CollaborationSession<G>,
       protection?: Promise<boolean> | null,
@@ -244,6 +267,7 @@ export class CollaborationSession<
     this.hasRestoredPending = !!recovery?.pending.length;
     this.transport = transport;
     this.changed = changed;
+    if (onDocumentReplaced) this.onDocumentReplaced = onDocumentReplaced;
     const {update, ...head} = initial;
     this.current = head;
     this.encoded = {...head, update};
@@ -448,13 +472,26 @@ export class CollaborationSession<
           this.pendingBaseSeq = baseSeq;
         }
         const bytes = new Uint8Array(update);
+        const drop = this.dropping;
+        const placements =
+          layout && field === 'placement' && origin === 'local-canvas'
+            ? movedPositions(before, after, slots)
+            : undefined;
+        if (!this.pending.length || !placements)
+          this.pendingPositions = placements;
+        else if (this.pendingPositions)
+          for (const [id, p] of placements) this.pendingPositions.set(id, p);
+        this.pendingDrop =
+          drop &&
+          (!this.pending.length || this.pendingDrop?.id === drop.id) &&
+          placements?.has(drop.id)
+            ? drop
+            : undefined;
         this.pending.push(bytes);
         this.localLayout =
           layout &&
           this.pending.length === 1 &&
-          (field === 'placement'
-            ? origin === 'local-canvas' && movedPositions(before, after, slots)
-            : origin === mediaFitOrigin)
+          (field === 'placement' ? placements : origin === mediaFitOrigin)
             ? {bytes, field}
             : undefined;
         this.intents = trackIntents(
@@ -545,9 +582,12 @@ export class CollaborationSession<
     if (this.closed || this.sealed || this.status === 'REJECTED')
       throw problem('RECOVERY_REQUIRED');
     this.editBaseSeq = baseSeq;
+    const entry = moves.size === 1 ? moves.entries().next().value : undefined;
+    this.dropping = entry ? {id: entry[0], position: {...entry[1]}} : undefined;
     try {
       return applyNodePositions(this.doc, moves);
     } finally {
+      this.dropping = undefined;
       this.editBaseSeq = undefined;
     }
   }
@@ -1063,6 +1103,21 @@ export class CollaborationSession<
     );
   }
 
+  // The SDK can legitimately squash a round trip into an empty net diff.
+  // Only an unsubmitted batch of explicit, ungrouped moves can restate its
+  // absolute destination after reconnect. Never infer this from a snapshot.
+  unconfirmedPlacements(): ReadonlyMap<string, RootDrop['position']> {
+    if (
+      !this.pending.length ||
+      !this.pendingPositions ||
+      this.closed ||
+      this.sealed ||
+      this.status === 'REJECTED'
+    )
+      return new Map();
+    return structuredClone(this.pendingPositions);
+  }
+
   private onlyNodeIntents(): boolean {
     return (
       !this.sealed &&
@@ -1072,7 +1127,10 @@ export class CollaborationSession<
       !this.recoverySelection &&
       !Object.keys(this.forms).length &&
       !Object.keys(this.textDrafts).length &&
-      !!(this.inFlightIntents.length || this.intents.length) &&
+      (!!(this.inFlightIntents.length || this.intents.length) ||
+        (!!(this.pending.length || this.inFlight) &&
+          (!this.pending.length || !!this.pendingDrop) &&
+          (!this.inFlight || this.frozenDropIds.has(this.inFlight)))) &&
       [...this.inFlightIntents, ...this.intents].every(
         i => i.collection === 'nodes' && i.field !== 'entity',
       )
@@ -1104,8 +1162,24 @@ export class CollaborationSession<
     field: LayoutField = 'placement',
   ): boolean {
     if (this.status === 'CLEAN') return !this.hasPendingIntent;
+    const original = this.inFlight && this.frozenDropIds.get(this.inFlight);
+    if (
+      field === 'placement' &&
+      ((this.pending.length &&
+        this.pendingPositions &&
+        [...positions.keys()].some(id => this.pendingPositions!.has(id))) ||
+        (original && positions.has(original)))
+    )
+      return false;
+    // A lost ACK also leaves the confirmed base intact. Only this live
+    // page can prove which placements the immutable request touched.
+    const resolvingDrop =
+      this.status === 'UNKNOWN' &&
+      field === 'placement' &&
+      !!original &&
+      (!this.pending.length || !!this.pendingPositions);
     return (
-      (this.status === 'DIRTY' || this.status === 'SAVING') &&
+      (this.status === 'DIRTY' || this.status === 'SAVING' || resolvingDrop) &&
       this.onlyLayoutIntents(positions, field)
     );
   }
@@ -1197,15 +1271,19 @@ export class CollaborationSession<
     };
   }
 
-  // Hold exactly one optimistic root placement during a competing move.
-  // A structural change, additional pending input or a gap ends the proof.
+  // A competing drop can arrive between two releases. Hold the local
+  // destination only while both batches prove the same root translation.
   get pendingRootMove(): string | undefined {
     const intent = this.inFlightIntents[0];
     const guard = this.inFlight?.guard;
     if (
       this.submittingLayout === 'placement' &&
       guard &&
-      !this.pending.length &&
+      (!this.pending.length ||
+        (this.pendingDrop?.id === intent?.id &&
+          this.intents.every(
+            i => i.field === 'placement' && i.id === intent?.id,
+          ))) &&
       this.inFlightIntents.length === 1 &&
       intent?.field === 'placement' &&
       this.onlyLayoutIntents() &&
@@ -1286,15 +1364,20 @@ export class CollaborationSession<
     const unknown = this.status === 'UNKNOWN';
     const fresh = !this.inFlight && !this.hasRestoredPending;
     const layout =
-      fresh &&
-      this.pending.length === 1 &&
-      this.localLayout?.bytes === this.pending[0]
-        ? this.localLayout?.field
-        : undefined;
+      fresh && this.pendingDrop
+        ? 'placement'
+        : fresh &&
+            this.pending.length === 1 &&
+            this.localLayout?.bytes === this.pending[0]
+          ? this.localLayout?.field
+          : undefined;
     if (!this.inFlight) {
       if (!this.pending.length) return null;
       this.hasRestoredPending = false;
       const pending = this.pending.splice(0);
+      const drop = fresh && this.pendingDrop;
+      this.pendingDrop = undefined;
+      this.pendingPositions = undefined;
       this.localLayout = undefined;
       this.acceptedReceipt = null;
       this.inFlightIntents = structuredClone(this.intents);
@@ -1307,6 +1390,7 @@ export class CollaborationSession<
         this.recoverySelection ? this.current.commitSeq : undefined,
         this.pendingBaseSeq,
       );
+      if (drop) this.frozenDropIds.set(this.inFlight, drop.id);
       this.pendingBaseSeq = undefined;
       if (this.recoverySelection && !this.recoverySelection.updateId) {
         this.recoverySelection.updateId = this.inFlight.updateId;
@@ -1378,6 +1462,7 @@ export class CollaborationSession<
             const confirmed = this.readCommitted();
             const snapshot = nodeBaseline(confirmed, target);
             if (!snapshot.graph.nodes.length) throw error;
+            const later = this.pending.length ? this.pendingDrop : undefined;
             const doc = this.freshDocument();
             const {unapplied} = acknowledgeIntents(
               [],
@@ -1385,32 +1470,33 @@ export class CollaborationSession<
               snapshot,
             );
             this.generation++;
-            this.recoverySources = unapplied.length
-              ? [
-                  {
-                    id: crypto.randomUUID(),
-                    scope: this.scope,
-                    generation: this.generation,
-                    confirmed: {...this.current},
-                    sealed: {
-                      reason: 'FIELD_CONFLICT',
-                      originalRejected: true,
-                      reviewPlacement: true,
-                      snapshot: applyReadableIntents(
-                        snapshot,
-                        this.inFlightIntents,
-                      ),
-                      intents: this.inFlightIntents,
-                      inFlight: request,
-                      pending: [],
+            this.recoverySources =
+              !later && unapplied.length
+                ? [
+                    {
+                      id: crypto.randomUUID(),
+                      scope: this.scope,
+                      generation: this.generation,
+                      confirmed: {...this.current},
+                      sealed: {
+                        reason: 'FIELD_CONFLICT',
+                        originalRejected: true,
+                        reviewPlacement: true,
+                        snapshot: applyReadableIntents(
+                          snapshot,
+                          this.inFlightIntents,
+                        ),
+                        intents: this.inFlightIntents,
+                        inFlight: request,
+                        pending: [],
+                      },
+                      forms: {},
+                      textDrafts: {},
+                      textGenerations: {},
+                      locations: {},
                     },
-                    forms: {},
-                    textDrafts: {},
-                    textGenerations: {},
-                    locations: {},
-                  },
-                ]
-              : [];
+                  ]
+                : [];
             this.inFlight = null;
             this.inFlightIntents = [];
             this.submittingLayout = undefined;
@@ -1421,6 +1507,22 @@ export class CollaborationSession<
             this.doc.destroy();
             this.doc = doc;
             this.watch(confirmed);
+            this.onDocumentReplaced?.(this);
+            if (later) {
+              // The rejected Yjs items are causal predecessors of all the
+              // old pending bytes. Recreate just the last absolute target on
+              // the verified head. The next flush gives it a new identity.
+              this.intents = [];
+              this.pending = [];
+              this.pendingDrop = undefined;
+              this.localLayout = undefined;
+              this.pendingBaseSeq = undefined;
+              this.lastAcceptedUpdate = undefined;
+              this.moveNodes(
+                new Map([[target, later.position]]),
+                this.current.commitSeq,
+              );
+            }
             const protection = this.protect();
             this.changed(this, protection);
             await protection;
@@ -1455,16 +1557,19 @@ export class CollaborationSession<
         throw problem('INVALID_RECEIPT');
       }
       const update = receipt.update ?? request.update;
-      // Incremental sockets deliver a delta before its durable receipt. Only
-      // skip an exact echo at the same head. The receipt must still reconcile
-      // intents and retire the frozen identity, never a later pointer release.
+      // A bounded resume may also contain later peer edits. Only the exact
+      // causal update, sequence, revision and hash can prove this receipt.
+      const echo = this.echoedSubmission;
+      const verifiedEcho =
+        echo?.request === request &&
+        echo.commitSeq === receipt.commitSeq &&
+        echo.update === update &&
+        echo.contentRevision === receipt.contentRevision &&
+        echo.graphHash === receipt.graphHash;
+      const prefix = verifiedEcho ? echo.projection : undefined;
       if (
-        this.echoedSubmission?.request !== request ||
-        this.echoedSubmission.commitSeq !== receipt.commitSeq ||
-        update !== this.echoedSubmission.update ||
-        this.current.commitSeq !== receipt.commitSeq ||
-        this.current.contentRevision !== receipt.contentRevision ||
-        this.current.graphHash !== receipt.graphHash
+        !verifiedEcho ||
+        (!prefix && this.current.commitSeq !== receipt.commitSeq)
       ) {
         await this.receive({...receipt, update}, false);
       }
@@ -1488,9 +1593,11 @@ export class CollaborationSession<
           'local-restoration',
         );
       }
-      let projection: CanvasSnapshot | undefined = this.readCommitted();
+      let projection: CanvasSnapshot | undefined =
+        prefix ?? this.readCommitted();
       let verified = true;
       if (
+        !prefix &&
         this.inFlightIntents.length &&
         BigInt(this.current.commitSeq) > BigInt(receipt.commitSeq)
       ) {
@@ -1751,14 +1858,33 @@ export class CollaborationSession<
     Y.applyUpdate(this.doc, update, REMOTE);
     const layout = this.receivedLayout;
     this.receivedLayout = undefined;
-    this.echoedSubmission =
-      !message.snapshot && this.inFlight && incoming > current
-        ? {
-            request: this.inFlight,
-            commitSeq: message.commitSeq,
-            update: message.update,
-          }
-        : undefined;
+    if (message.snapshot) this.echoedSubmission = undefined;
+    else if (
+      this.inFlight &&
+      incoming === current + 1n &&
+      !this.committed.store.pendingStructs &&
+      !this.committed.store.pendingDs
+    ) {
+      // The server can normalize the submitted bytes. The author-only id
+      // locates a possible prefix, never an acknowledgement. flush still
+      // checks the canonical bytes, sequence, revision and graph hash.
+      const exactMove =
+        this.frozenDropIds.has(this.inFlight) &&
+        (message.ownUpdateId !== undefined
+          ? message.ownUpdateId === this.inFlight.updateId
+          : message.update === this.inFlight.update);
+      if (exactMove || !this.echoedSubmission?.projection)
+        this.echoedSubmission = {
+          request: this.inFlight,
+          commitSeq: message.commitSeq,
+          contentRevision: message.contentRevision,
+          graphHash: message.graphHash,
+          update: message.update,
+          // Confirmed rows are copy-on-write. Keep at most one reference to
+          // the approved graph, without decoding or cloning the full scene.
+          projection: exactMove ? this.confirmedGraph : undefined,
+        };
+    }
     this.generation++;
     // The caller owns the final write for a delta batch or a receipt. Do not
     // persist the intermediate state with the previous in-flight identity.

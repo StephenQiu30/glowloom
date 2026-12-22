@@ -22,6 +22,7 @@ RUN pnpm install --frozen-lockfile
 FROM base AS build
 # Next persists external Upgrade rewrites in its build manifest.
 ARG GLOWLOOM_BACKEND_ORIGIN
+ARG NEXT_PUBLIC_TLDRAW_LICENSE_KEY
 ENV GLOWLOOM_CONTAINER_BUILD=1 NODE_OPTIONS=--max-old-space-size=1536 RAYON_NUM_THREADS=2
 COPY --from=deps /app/node_modules ./node_modules
 COPY --from=deps /canvas /canvas

@@ -3,11 +3,14 @@
 import {
   useLayoutEffect,
   useMemo,
+  useRef,
   useState,
   useSyncExternalStore,
   type CSSProperties,
 } from "react";
 import { createPortal } from "react-dom";
+import { useMaybeEditor, useQuickReactor } from "tldraw";
+import { canvasTool, nodeShapeId } from "./tldraw/scene";
 import { MousePointer2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -351,6 +354,45 @@ function SharedNodeActivity({
   );
 }
 
+function PeerOutline({
+  node,
+  color,
+  selected,
+}: {
+  node: CanvasNodeData;
+  color: string;
+  selected: boolean;
+}) {
+  const editor = useMaybeEditor();
+  const outline = useRef<HTMLDivElement>(null);
+  useQuickReactor(
+    "peer outline",
+    () => {
+      if (!outline.current) return;
+      const shape = editor?.getShape(nodeShapeId(node.id));
+      const preview = editor && shape && canvasTool(editor)?.getPreview(shape);
+      const point = preview?.position ?? shape ?? node.position;
+      outline.current.style.transform = `translate(${point.x}px, ${point.y}px)`;
+    },
+    [editor, node],
+  );
+  return (
+    <div
+      ref={outline}
+      data-canvas-peer-outline={node.id}
+      className="absolute top-0 left-0 rounded-lg"
+      style={{
+        width: node.width,
+        height: node.height,
+        outlineColor: color,
+        outlineStyle: selected ? "dashed" : "solid",
+        outlineWidth: "calc(2px * var(--canvas-presence-screen-scale, 1))",
+        outlineOffset: "calc(2px * var(--canvas-presence-screen-scale, 1))",
+      }}
+    />
+  );
+}
+
 export function YjsPresence({
   client,
   actorID,
@@ -559,33 +601,14 @@ export function YjsPresence({
         ))}
         {[...outlines]
           .filter(([id]) => !sharedNodeIDs.has(id))
-          .map(([id, { peer, node }]) => {
-            const moving =
-              peer.activity?.kind === "move" && peer.activity.positions;
-            return (
-              <div
-                key={id}
-                data-canvas-peer-outline={id}
-                className={
-                  moving
-                    ? "absolute top-0 left-0 rounded-lg motion-safe:transition-transform motion-safe:duration-100 motion-safe:ease-linear"
-                    : "absolute top-0 left-0 rounded-lg"
-                }
-                style={{
-                  transform: `translate(${node.position.x}px, ${node.position.y}px)`,
-                  width: node.width,
-                  height: node.height,
-                  outlineColor: color(peer.actorId),
-                  outlineStyle:
-                    peer.activity?.kind === "select" ? "dashed" : "solid",
-                  outlineWidth:
-                    "calc(2px * var(--canvas-presence-screen-scale, 1))",
-                  outlineOffset:
-                    "calc(2px * var(--canvas-presence-screen-scale, 1))",
-                }}
-              />
-            );
-          })}
+          .map(([id, { peer, node }]) => (
+            <PeerOutline
+              key={id}
+              node={node}
+              color={color(peer.actorId)}
+              selected={peer.activity?.kind === "select"}
+            />
+          ))}
         {sharedNodes.map(({ id, position, actors }) => (
           <SharedNodeActivity
             key={id}

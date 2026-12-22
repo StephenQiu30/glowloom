@@ -1,4 +1,6 @@
 "use client";
+import type { Editor } from "tldraw";
+import { canvasTool as getSceneTool } from "../tldraw/scene";
 import { isShotVideo } from "@/components/canvas/lib/shot-video";
 import { canvasDetail } from "../lib/canvas-overview";
 import { CanvasOverview } from "./canvas-overview";
@@ -287,7 +289,7 @@ import {
   createVisibleConnectionSelector,
 } from "../lib/canvas-connection-index.ts";
 import {
-  CanvasNodeDragSession,
+  type CanvasNodeDragSession,
   applyCanvasDragPositions,
 } from "../lib/canvas-node-drag.ts";
 import { useCanvasOperations } from "../hooks/use-canvas-operations.ts";
@@ -499,6 +501,7 @@ function InfiniteCanvasPage({
   const nodeRegistryVersion = useNodeRegistryVersion((state) => state.version);
   const router = useRouter();
   const containerRef = useRef<HTMLDivElement>(null);
+  const sdkEditor = useRef<Editor | null>(null);
   const clipboardRef = useRef<CanvasClipboard | null>(null);
   const historyRef = useRef<{
     past: CanvasHistoryEntry[];
@@ -537,13 +540,6 @@ function InfiniteCanvasPage({
   } | null>(null);
   const isNodeResizing = nodeResizePreview !== null;
   const releasedDragSessionRef = useRef<CanvasNodeDragSession | null>(null);
-  /** A click-drag that may turn out to be the first half of a double-click. */
-  const recentClickDragRef = useRef<{
-    at: number;
-    distance: number;
-    initial: Map<string, { x: number; y: number }>;
-    ids: Set<string>;
-  } | null>(null);
 
   const effectiveConfig = useEffectiveConfig();
   const { account } = useAccount();
@@ -585,6 +581,20 @@ function InfiniteCanvasPage({
     },
     [],
   );
+  const publishScene = useCallback(
+    (nodes: CanvasNodeData[], connections: CanvasConnection[]) => {
+      const sync = integrationRef.current?.scene;
+      if (!sync) return;
+      sync.edit(
+        {
+          nodes: nodesStateRef.current,
+          connections: connectionsStateRef.current,
+        },
+        { nodes, connections },
+      );
+    },
+    [],
+  );
   const setNodes = useCallback(
     (
       next: SetStateAction<CanvasNodeData[]>,
@@ -608,11 +618,12 @@ function InfiniteCanvasPage({
               BigInt(pendingWriteBase.current.commitSeq)))
       )
         pendingWriteBase.current = writeBase;
+      publishScene(value, connectionsStateRef.current);
       nodesStateRef.current = value;
       setNodesState(value);
       return true;
     },
-    [admitGraph, warn],
+    [admitGraph, warn, publishScene],
   );
   const setConnections: Dispatch<SetStateAction<CanvasConnection[]>> =
     useCallback(
@@ -627,10 +638,11 @@ function InfiniteCanvasPage({
           if (issue) warn(issue);
           return;
         }
+        publishScene(nodesStateRef.current, value);
         connectionsStateRef.current = value;
         setConnectionsState(value);
       },
-      [admitGraph, warn],
+      [admitGraph, warn, publishScene],
     );
   const [selectedNodeIdsState, setSelectedNodeIds] = useState<Set<string>>(
     new Set(),
@@ -1047,6 +1059,7 @@ function InfiniteCanvasPage({
       const accepted = commitCanvasGraphResult(result, admit, (candidate) => {
         // The complete candidate has passed admission. React batches both state
         // writes; gesture and admission refs must see that same graph immediately.
+        publishScene(candidate.nodes, candidate.connections);
         nodesStateRef.current = candidate.nodes;
         connectionsStateRef.current = candidate.connections;
         nodesRef.current = candidate.nodes;
@@ -1061,7 +1074,7 @@ function InfiniteCanvasPage({
         );
       return accepted;
     },
-    [warn],
+    [warn, publishScene],
   );
   const applyConnectionGraph = useCallback(
     (result: CanvasGraphResult) =>
@@ -1965,12 +1978,9 @@ function InfiniteCanvasPage({
     [selectConnection],
   );
   useLayoutEffect(() => {
-    releasedDragSessionRef.current?.settle(
-      nodesStateRef.current,
-      connectionsStateRef.current,
-    );
+    releasedDragSessionRef.current?.settle(nodesStateRef.current);
     releasedDragSessionRef.current = null;
-    nodeDragRef.current?.session.refresh(nodes, connections);
+    nodeDragRef.current?.session.refresh(nodes);
   }, [nodes, connections, isNodeDragging, selectedNodeIds, showConnections]);
   useEffect(
     () => () => {
@@ -3281,12 +3291,13 @@ function InfiniteCanvasPage({
         )
       )
         return;
+      const scene = sdkEditor.current && getSceneTool(sdkEditor.current);
+      if (!scene) return;
       target.setPointerCapture(event.pointerId);
-      const session = new CanvasNodeDragSession({
+      const session = scene.beginTranslation({
         container: containerRef.current,
         nodes: currentNodes,
         layout: layoutRef,
-        connections: connectionsStateRef.current,
         movedIds: dragIds,
         start: { x: event.clientX, y: event.clientY },
         scale: viewportRef.current.k,
@@ -3397,36 +3408,17 @@ function InfiniteCanvasPage({
         viewportRef.current.k,
         snapToGridRef.current,
       );
-      // A stationary second click still belongs to the native double-click
-      // handler, including its correction for tiny director-card movements.
+      // Only a stationary press may participate in a native double click.
       if (!positions && drag.repeatedPress) return;
       const wasClick = !positions && session.initialPositions.size === 1;
       const clickedNodeId = session.initialPositions.keys().next().value;
       const movedIds = session.movedIds;
       releasedDragSessionRef.current = positions ? session : null;
-      recentClickDragRef.current = positions
-        ? {
-            at: performance.now(),
-            distance: Math.max(
-              0,
-              ...Array.from(positions, ([id, position]) => {
-                const initial = session.initialPositions.get(id);
-                return initial
-                  ? Math.hypot(position.x - initial.x, position.y - initial.y)
-                  : 0;
-              }),
-            ),
-            initial: new Map(session.initialPositions),
-            ids: new Set(session.movedIds),
-          }
-        : null;
 
       if (positions) {
-        if (
-          drag.repeatedPress ||
-          (recentClickDragRef.current?.distance ?? 0) > 8
-        )
-          ignorePressClick(drag.pointerID, drag.target);
+        // The drag threshold has already been crossed. A compatibility click
+        // must never reopen an editor or roll back a committed translation.
+        ignorePressClick(drag.pointerID, drag.target);
         const accepted = setNodes((prev) => {
           const layout = layoutRef.current;
           const moved = applyCanvasDragPositions(prev, positions, layout);
@@ -5514,410 +5506,410 @@ function InfiniteCanvasPage({
           );
         }}
       >
-        <InfiniteCanvas
-          containerRef={containerRef}
-          viewport={viewport}
-          minimap={minimap}
-          input={{
-            onPointerOwnerChange: onViewportPointerOwnerChange,
-            hasGraphGesture,
-            claimPinch: claimViewportPinch,
-            rejectPress: ignorePressClick,
-          }}
-          onViewportPreview={previewViewport}
-          onViewportMotionChange={setViewportMoving}
-          tool={canvasTool}
-          backgroundMode={backgroundMode}
-          onViewportChange={(next) => {
-            // Any user-driven wheel/pan cancels an in-flight focus animation;
-            // otherwise the animation keeps overwriting the new viewport.
-            if (focusAnimRef.current) {
-              cancelAnimationFrame(focusAnimRef.current);
-              focusAnimRef.current = null;
-            }
-            setViewport(next);
-            setContextMenu(null);
-          }}
-          onBackgroundPointerDown={(event) => {
-            if (!referencePickerNodeId) handleBackgroundPointerDown(event);
-          }}
-          onCanvasDeselect={referencePickerNodeId ? undefined : deselectCanvas}
-          onNodeDoubleClick={(nodeId) => {
-            if (referencePickerNodeId) return;
-            const node = nodeById.get(nodeId);
-            if (!node) return;
-            if (["image", "video", "audio", "text"].includes(node.type)) {
-              const generator =
-                canFramePanel &&
-                !assistantCoversCanvas &&
-                node.type !== "text" &&
-                !isFixedCanvasMedia(node);
-              if (generator) {
-                framedPanel.current = nodeId;
-                setDialogNodeId(nodeId);
-              }
-              focusNode(nodeId, generator ? "generator" : "body");
-              return;
-            }
-            if (node.type === "director") {
-              // A double-click may have carried a few pixels of jitter; undo
-              // that click-drag so focusing never silently moves the node.
-              const recent = recentClickDragRef.current;
-              recentClickDragRef.current = null;
-              if (
-                recent &&
-                recent.ids.has(nodeId) &&
-                recent.distance <= 8 &&
-                performance.now() - recent.at < 400
-              ) {
-                const initial = recent.initial;
-                historyPausedRef.current = true;
-                setNodes((prev) =>
-                  prev.map((node) => {
-                    const position = initial.get(node.id);
-                    return position ? { ...node, position } : node;
-                  }),
-                );
-                setTimeout(() => {
-                  historyPausedRef.current = false;
-                }, 0);
-              }
-              focusNode(nodeId);
-            }
-          }}
-          onCanvasDoubleClick={(event) => {
-            if (referencePickerNodeId || integrationRef.current?.frozen) return;
-            setContextMenu(null);
-            setNodeCreatePosition(screenToCanvas(event.clientX, event.clientY));
-          }}
-          onContextMenu={preventCanvasContextMenu}
-          onDrop={handleDrop}
-        >
-          {documentIntegration?.presenceOverlay && (
-            <PresenceLayer
-              render={documentIntegration.presenceOverlay}
-              bounds={viewportBounds}
-              zoom={viewport.k}
-              nodes={presenceNodes}
-              navigate={visitActivity}
-            />
-          )}
-          <svg
-            data-canvas-drag-guides
-            aria-hidden="true"
-            className="pointer-events-none absolute top-0 left-0 z-[60] overflow-visible"
-            style={{ color: theme.node.activeStroke, width: 1, height: 1 }}
-          />
-          <ConnectionFlowProvider>
-            <CanvasOverview
-              nodes={overview}
-              selected={selectedNodeIds}
-              onPress={pressOverview}
-            />
-            <svg
-              className="w-reference-panel h-reference-panel absolute top-0 left-0 overflow-visible"
-              style={{
-                pointerEvents: "none",
-                transform: "translateZ(0)",
-                zIndex: 0,
-              }}
-            >
-              {showConnections &&
-                visibleConnections.map(({ connection, from, to }) => (
-                  <ConnectionPath
-                    key={connection.id}
-                    connection={connection}
-                    from={from}
-                    to={to}
-                    selected={selectedConnectionId === connection.id}
-                    active={relatedHighlight.connectionIds.has(connection.id)}
-                    generating={to.metadata?.status === NODE_STATUS_LOADING}
-                    onSelect={selectConnection}
-                    onContextMenu={openConnectionMenu}
-                  />
-                ))}
-              <ConnectionFlowLayer
-                containerRef={containerRef}
-                suspended={
-                  movingNodes || viewportMoving || selectionBox !== null
-                }
-              />
-              {pendingConnectionCreate
-                ? (
-                    pendingConnectionCreate.sourceNodeIds ?? [
-                      pendingConnectionCreate.connection.nodeId,
-                    ]
-                  ).map((nodeId) => (
-                    <ActiveConnectionPath
-                      key={nodeId}
-                      node={nodeById.get(nodeId)}
-                      handle={{ ...pendingConnectionCreate.connection, nodeId }}
-                      mouseWorld={pendingConnectionCreate.position}
-                      fanout={
-                        (pendingConnectionCreate.sourceNodeIds?.length ?? 1) > 1
+        <CanvasPreviewRenewal.Provider value={renewPreview}>
+          <InfiniteCanvas
+            scene={{
+              editor: sdkEditor,
+              nodes,
+              connections,
+              selected: selectedNodeIds,
+              resized: resizedNode,
+              sync: documentIntegration?.scene,
+              readOnly: !!documentIntegration?.frozen,
+              views: new Map(
+                visibleNodes.map((node) => {
+                  const data = displayNode(node);
+                  const content = renderNodeContentPanel(data);
+                  return [
+                    node.id,
+                    <CanvasNode
+                      readOnly={documentIntegration?.frozen}
+                      isSingleSelection={
+                        selectedNodeIds.size === 1 &&
+                        selectedNodeIds.has(node.id)
                       }
+                      noteActor={
+                        node.type === stickyNoteType
+                          ? documentIntegration?.noteActor
+                          : undefined
+                      }
+                      onStickyNoteChange={updateStickyNote}
+                      collaboration={
+                        node.type === CanvasNodeType.Text ||
+                        node.type === stickyNoteType
+                          ? documentIntegration?.textBinding?.(node.id)
+                          : undefined
+                      }
+                      key={node.id}
+                      data={data}
+                      displayName={displayNames.get(node.id)}
+                      headingObscured={
+                        node.position.y * viewport.k + viewport.y <
+                        (size.width <= 480
+                          ? 152
+                          : size.width >= 768 && isEmptyCanvasMedia(node)
+                            ? MEDIA_HEADING_INSET
+                            : 88)
+                      }
+                      scale={viewport.k}
+                      isSelected={selectedNodeIds.has(node.id)}
+                      isRelated={relatedHighlight.nodeIds.has(node.id)}
+                      isFocusRelated={activeNodeId === node.id}
+                      isConnectionTarget={
+                        connectionTargetNodeId === node.id ||
+                        !!tapConnectionTargets?.has(node.id)
+                      }
+                      isConnecting={Boolean(connectingParams)}
+                      referenceSelectionState={
+                        !referencePickerNodeId
+                          ? undefined
+                          : node.id === referencePickerNodeId
+                            ? "target"
+                            : mediaPick
+                              ? isCanvasMediaCandidate(
+                                  node,
+                                  mediaPick.target,
+                                  mediaPick.kinds,
+                                )
+                                ? "available"
+                                : "disabled"
+                              : referenceConnectedNodeIds.has(node.id) ||
+                                  !isCanvasReferenceNode(node, nodes) ||
+                                  (!!documentIntegration &&
+                                    !supportsCanvasConnection(
+                                      node.type,
+                                      nodes.find(
+                                        (item) =>
+                                          item.id === referencePickerNodeId,
+                                      )?.type ?? "",
+                                      node,
+                                    ))
+                                ? "disabled"
+                                : "available"
+                      }
+                      showPanel={
+                        !assistantCoversCanvas &&
+                        !documentIntegration?.frozen &&
+                        !isNodeResizing &&
+                        !connectingParams &&
+                        dialogNodeId === node.id &&
+                        !selectionBox &&
+                        !getNodeDefinition(node.type)?.hidePanel &&
+                        !isFixedCanvasMedia(node)
+                      }
+                      isMobile={isMobile}
+                      panelBoundary={viewportLayer}
+                      panelPortal={panelPortal}
+                      registerTextEditor={registerTextEditor}
+                      onTextEditExit={
+                        documentIntegration?.renderGenerationPanel
+                          ? setDialogNodeId
+                          : undefined
+                      }
+                      panelPadding={panelPadding}
+                      followNode={
+                        panelShift !== undefined && dialogNodeId === node.id
+                      }
+                      panelSide={
+                        dialogNodeId === node.id ? placement.side : undefined
+                      }
+                      compactPanel={compactPanelID === node.id}
+                      editInside={editInside && panelNode?.id === node.id}
+                      onPanelOpen={
+                        (isMobile || compactPanelID === node.id) &&
+                        node.type !== CanvasNodeType.Group &&
+                        !documentIntegration?.frozen &&
+                        !getNodeDefinition(node.type)?.hidePanel &&
+                        !isFixedCanvasMedia(node) &&
+                        !hasMultipleSelectedNodes
+                          ? setDialogNodeId
+                          : undefined
+                      }
+                      connectionTypes={
+                        node.type === stickyNoteType ||
+                        (hasMultipleSelectedNodes &&
+                          selectedNodeIds.has(node.id))
+                          ? NO_HANDLES
+                          : documentIntegration
+                            ? connectionHandlesFor(node)
+                            : undefined
+                      }
+                      groupChildCount={groupChildCountById.get(node.id) || 0}
+                      isGroupDropTarget={dropTargetGroupId === node.id}
+                      batchExpanded={expandedBatchNodeIds.has(node.id)}
+                      showImageInfo={showImageInfo}
+                      mentionReferences={
+                        mentionReferencesByNodeId.get(node.id) ||
+                        EMPTY_REFERENCES
+                      }
+                      pluginHost={pluginHost}
+                      registryVersion={nodeRegistryVersion}
+                      renderPanel={
+                        dialogNodeId === node.id ? renderNodePanel : undefined
+                      }
+                      onPanelClose={closeNodePanel}
+                      renderNodeContent={
+                        content == null ? undefined : () => content
+                      }
+                      operationStatus={documentIntegration?.renderOperationStatus?.(
+                        data,
+                      )}
+                      onPreviewLoaded={measureMedia}
+                      onDragPointerDown={handleNodePointerDown}
+                      onDragMultiClick={handleDragMultiClick}
+                      onSelectCapture={handleNodeSelectCapture}
+                      onHoverStart={handleNodeHoverStart}
+                      onHoverEnd={handleNodeHoverEnd}
+                      onConnectStart={handleConnectStart}
+                      onResizePointerDown={startNodeResize}
+                      onResize={handleNodeResize}
+                      onContentChange={handleNodeContentChange}
+                      acceptContent={admitNodeContent}
+                      onTitleChange={handleNodeTitleChange}
+                      getWriteBase={documentIntegration?.getWriteBase}
+                      onColorTagChange={changeNodeColorTag}
+                      onToggleBatch={toggleBatchExpanded}
+                      onSetBatchPrimary={setBatchPrimary}
+                      onDuplicateBatchImage={duplicateBatchImage}
+                      onDownloadBatchImage={downloadBatchImage}
+                      onRetryBatchImage={retryBatchImage}
+                      onDeleteBatchImage={deleteBatchImage}
+                      onRetry={handleNodeRetry}
+                      onViewImage={handleNodeViewImage}
+                      onSelectReference={
+                        referencePickerNodeId ? selectNodeReference : undefined
+                      }
+                      onContextMenu={handleNodeContextMenu}
+                    />,
+                  ] as const;
+                }),
+              ),
+            }}
+            containerRef={containerRef}
+            viewport={viewport}
+            minimap={minimap}
+            input={{
+              onPointerOwnerChange: onViewportPointerOwnerChange,
+              hasGraphGesture,
+              claimPinch: claimViewportPinch,
+              rejectPress: ignorePressClick,
+            }}
+            onViewportPreview={previewViewport}
+            onViewportMotionChange={setViewportMoving}
+            tool={canvasTool}
+            backgroundMode={backgroundMode}
+            onViewportChange={(next) => {
+              // Any user-driven wheel/pan cancels an in-flight focus animation;
+              // otherwise the animation keeps overwriting the new viewport.
+              if (focusAnimRef.current) {
+                cancelAnimationFrame(focusAnimRef.current);
+                focusAnimRef.current = null;
+              }
+              setViewport(next);
+              setContextMenu(null);
+            }}
+            onBackgroundPointerDown={(event) => {
+              if (!referencePickerNodeId) handleBackgroundPointerDown(event);
+            }}
+            onCanvasDeselect={
+              referencePickerNodeId ? undefined : deselectCanvas
+            }
+            onNodeDoubleClick={(nodeId) => {
+              if (referencePickerNodeId) return;
+              const node = nodeById.get(nodeId);
+              if (!node) return;
+              if (["image", "video", "audio", "text"].includes(node.type)) {
+                const generator =
+                  canFramePanel &&
+                  !assistantCoversCanvas &&
+                  node.type !== "text" &&
+                  !isFixedCanvasMedia(node);
+                if (generator) {
+                  framedPanel.current = nodeId;
+                  setDialogNodeId(nodeId);
+                }
+                focusNode(nodeId, generator ? "generator" : "body");
+                return;
+              }
+              if (node.type === "director") focusNode(nodeId);
+            }}
+            onCanvasDoubleClick={(event) => {
+              if (referencePickerNodeId || integrationRef.current?.frozen)
+                return;
+              setContextMenu(null);
+              setNodeCreatePosition(
+                screenToCanvas(event.clientX, event.clientY),
+              );
+            }}
+            onContextMenu={preventCanvasContextMenu}
+            onDrop={handleDrop}
+          >
+            {documentIntegration?.presenceOverlay && (
+              <PresenceLayer
+                render={documentIntegration.presenceOverlay}
+                bounds={viewportBounds}
+                zoom={viewport.k}
+                nodes={presenceNodes}
+                navigate={visitActivity}
+              />
+            )}
+            <svg
+              data-canvas-drag-guides
+              aria-hidden="true"
+              className="pointer-events-none absolute top-0 left-0 z-[60] overflow-visible"
+              style={{ color: theme.node.activeStroke, width: 1, height: 1 }}
+            />
+            <ConnectionFlowProvider>
+              <CanvasOverview
+                nodes={overview}
+                selected={selectedNodeIds}
+                onPress={pressOverview}
+              />
+              <svg
+                className="w-reference-panel h-reference-panel absolute top-0 left-0 overflow-visible"
+                style={{
+                  pointerEvents: "none",
+                  transform: "translateZ(0)",
+                  zIndex: 0,
+                }}
+              >
+                {showConnections &&
+                  visibleConnections.map(({ connection, from, to }) => (
+                    <ConnectionPath
+                      key={connection.id}
+                      connection={connection}
+                      from={from}
+                      to={to}
+                      selected={selectedConnectionId === connection.id}
+                      active={relatedHighlight.connectionIds.has(connection.id)}
+                      generating={to.metadata?.status === NODE_STATUS_LOADING}
+                      onSelect={selectConnection}
+                      onContextMenu={openConnectionMenu}
                     />
-                  ))
-                : connectingParams && connectionDragging
-                  ? ((connectionTargetNodeId &&
-                      connectionTargetAttraction === 1) ||
-                    connectionSourceNodeIds.length < 2
-                      ? [connectingParams.nodeId]
-                      : connectionSourceNodeIds
+                  ))}
+                <ConnectionFlowLayer
+                  containerRef={containerRef}
+                  suspended={
+                    movingNodes || viewportMoving || selectionBox !== null
+                  }
+                />
+                {pendingConnectionCreate
+                  ? (
+                      pendingConnectionCreate.sourceNodeIds ?? [
+                        pendingConnectionCreate.connection.nodeId,
+                      ]
                     ).map((nodeId) => (
                       <ActiveConnectionPath
                         key={nodeId}
                         node={nodeById.get(nodeId)}
-                        handle={{ ...connectingParams, nodeId }}
-                        anchorOffset={4 / viewport.k}
-                        mouseWorld={mouseWorld}
+                        handle={{
+                          ...pendingConnectionCreate.connection,
+                          nodeId,
+                        }}
+                        mouseWorld={pendingConnectionCreate.position}
                         fanout={
-                          (!connectionTargetNodeId ||
-                            connectionTargetAttraction !== 1) &&
-                          connectionSourceNodeIds.length > 1
-                        }
-                        targetAttraction={connectionTargetAttraction}
-                        target={
-                          connectionTargetNodeId
-                            ? nodeById.get(connectionTargetNodeId)
-                            : undefined
+                          (pendingConnectionCreate.sourceNodeIds?.length ?? 1) >
+                          1
                         }
                       />
                     ))
-                  : null}
-            </svg>
-          </ConnectionFlowProvider>
+                  : connectingParams && connectionDragging
+                    ? ((connectionTargetNodeId &&
+                        connectionTargetAttraction === 1) ||
+                      connectionSourceNodeIds.length < 2
+                        ? [connectingParams.nodeId]
+                        : connectionSourceNodeIds
+                      ).map((nodeId) => (
+                        <ActiveConnectionPath
+                          key={nodeId}
+                          node={nodeById.get(nodeId)}
+                          handle={{ ...connectingParams, nodeId }}
+                          anchorOffset={4 / viewport.k}
+                          mouseWorld={mouseWorld}
+                          fanout={
+                            (!connectionTargetNodeId ||
+                              connectionTargetAttraction !== 1) &&
+                            connectionSourceNodeIds.length > 1
+                          }
+                          targetAttraction={connectionTargetAttraction}
+                          target={
+                            connectionTargetNodeId
+                              ? nodeById.get(connectionTargetNodeId)
+                              : undefined
+                          }
+                        />
+                      ))
+                    : null}
+              </svg>
+            </ConnectionFlowProvider>
 
-          <CanvasPreviewRenewal.Provider value={renewPreview}>
-            {visibleNodes.map((node) => {
-              const data = displayNode(node);
-              const content = renderNodeContentPanel(data);
-              return (
-                <CanvasNode
-                  readOnly={documentIntegration?.frozen}
-                  isSingleSelection={
-                    selectedNodeIds.size === 1 && selectedNodeIds.has(node.id)
-                  }
-                  noteActor={
-                    node.type === stickyNoteType
-                      ? documentIntegration?.noteActor
-                      : undefined
-                  }
-                  onStickyNoteChange={updateStickyNote}
-                  collaboration={
-                    node.type === CanvasNodeType.Text ||
-                    node.type === stickyNoteType
-                      ? documentIntegration?.textBinding?.(node.id)
-                      : undefined
-                  }
-                  key={node.id}
-                  data={data}
-                  displayName={displayNames.get(node.id)}
-                  headingObscured={
-                    node.position.y * viewport.k + viewport.y <
-                    (size.width <= 480
-                      ? 152
-                      : size.width >= 768 && isEmptyCanvasMedia(node)
-                        ? MEDIA_HEADING_INSET
-                        : 88)
-                  }
-                  scale={viewport.k}
-                  isSelected={selectedNodeIds.has(node.id)}
-                  isRelated={relatedHighlight.nodeIds.has(node.id)}
-                  isFocusRelated={activeNodeId === node.id}
-                  isConnectionTarget={
-                    connectionTargetNodeId === node.id ||
-                    !!tapConnectionTargets?.has(node.id)
-                  }
-                  isConnecting={Boolean(connectingParams)}
-                  referenceSelectionState={
-                    !referencePickerNodeId
-                      ? undefined
-                      : node.id === referencePickerNodeId
-                        ? "target"
-                        : mediaPick
-                          ? isCanvasMediaCandidate(
-                              node,
-                              mediaPick.target,
-                              mediaPick.kinds,
-                            )
-                            ? "available"
-                            : "disabled"
-                          : referenceConnectedNodeIds.has(node.id) ||
-                              !isCanvasReferenceNode(node, nodes) ||
-                              (!!documentIntegration &&
-                                !supportsCanvasConnection(
-                                  node.type,
-                                  nodes.find(
-                                    (item) => item.id === referencePickerNodeId,
-                                  )?.type ?? "",
-                                  node,
-                                ))
-                            ? "disabled"
-                            : "available"
-                  }
-                  showPanel={
-                    !assistantCoversCanvas &&
-                    !documentIntegration?.frozen &&
-                    !isNodeResizing &&
-                    !connectingParams &&
-                    dialogNodeId === node.id &&
-                    !selectionBox &&
-                    !getNodeDefinition(node.type)?.hidePanel &&
-                    !isFixedCanvasMedia(node)
-                  }
-                  isMobile={isMobile}
-                  panelBoundary={viewportLayer}
-                  panelPortal={panelPortal}
-                  registerTextEditor={registerTextEditor}
-                  onTextEditExit={
-                    documentIntegration?.renderGenerationPanel
-                      ? setDialogNodeId
-                      : undefined
-                  }
-                  panelPadding={panelPadding}
-                  followNode={
-                    panelShift !== undefined && dialogNodeId === node.id
-                  }
-                  panelSide={
-                    dialogNodeId === node.id ? placement.side : undefined
-                  }
-                  compactPanel={compactPanelID === node.id}
-                  editInside={editInside && panelNode?.id === node.id}
-                  onPanelOpen={
-                    (isMobile || compactPanelID === node.id) &&
-                    node.type !== CanvasNodeType.Group &&
-                    !documentIntegration?.frozen &&
-                    !getNodeDefinition(node.type)?.hidePanel &&
-                    !isFixedCanvasMedia(node) &&
-                    !hasMultipleSelectedNodes
-                      ? setDialogNodeId
-                      : undefined
-                  }
-                  connectionTypes={
-                    node.type === stickyNoteType ||
-                    (hasMultipleSelectedNodes && selectedNodeIds.has(node.id))
-                      ? NO_HANDLES
-                      : documentIntegration
-                        ? connectionHandlesFor(node)
-                        : undefined
-                  }
-                  groupChildCount={groupChildCountById.get(node.id) || 0}
-                  isGroupDropTarget={dropTargetGroupId === node.id}
-                  batchExpanded={expandedBatchNodeIds.has(node.id)}
-                  showImageInfo={showImageInfo}
-                  mentionReferences={
-                    mentionReferencesByNodeId.get(node.id) || EMPTY_REFERENCES
-                  }
-                  pluginHost={pluginHost}
-                  registryVersion={nodeRegistryVersion}
-                  renderPanel={
-                    dialogNodeId === node.id ? renderNodePanel : undefined
-                  }
-                  onPanelClose={closeNodePanel}
-                  renderNodeContent={
-                    content == null ? undefined : () => content
-                  }
-                  operationStatus={documentIntegration?.renderOperationStatus?.(
-                    data,
-                  )}
-                  onPreviewLoaded={measureMedia}
-                  onDragPointerDown={handleNodePointerDown}
-                  onDragMultiClick={handleDragMultiClick}
-                  onSelectCapture={handleNodeSelectCapture}
-                  onHoverStart={handleNodeHoverStart}
-                  onHoverEnd={handleNodeHoverEnd}
-                  onConnectStart={handleConnectStart}
-                  onResizePointerDown={startNodeResize}
-                  onResize={handleNodeResize}
-                  onContentChange={handleNodeContentChange}
-                  acceptContent={admitNodeContent}
-                  onTitleChange={handleNodeTitleChange}
-                  getWriteBase={documentIntegration?.getWriteBase}
-                  onColorTagChange={changeNodeColorTag}
-                  onToggleBatch={toggleBatchExpanded}
-                  onSetBatchPrimary={setBatchPrimary}
-                  onDuplicateBatchImage={duplicateBatchImage}
-                  onDownloadBatchImage={downloadBatchImage}
-                  onRetryBatchImage={retryBatchImage}
-                  onDeleteBatchImage={deleteBatchImage}
-                  onRetry={handleNodeRetry}
-                  onViewImage={handleNodeViewImage}
-                  onSelectReference={
-                    referencePickerNodeId ? selectNodeReference : undefined
-                  }
-                  onContextMenu={handleNodeContextMenu}
+            {selectionBox ? (
+              <svg
+                className="pointer-events-none absolute z-[100] overflow-visible"
+                style={{
+                  left: Math.min(
+                    selectionBox.startWorldX,
+                    selectionBox.currentWorldX,
+                  ),
+                  top: Math.min(
+                    selectionBox.startWorldY,
+                    selectionBox.currentWorldY,
+                  ),
+                  width: Math.abs(
+                    selectionBox.currentWorldX - selectionBox.startWorldX,
+                  ),
+                  height: Math.abs(
+                    selectionBox.currentWorldY - selectionBox.startWorldY,
+                  ),
+                }}
+              >
+                <rect
+                  width="100%"
+                  height="100%"
+                  fill={theme.canvas.selectionFill}
+                  stroke={theme.canvas.selectionStroke}
+                  strokeOpacity={0.55}
+                  strokeWidth={1 / viewport.k}
+                  strokeDasharray={`${6 / viewport.k} ${4 / viewport.k}`}
                 />
-              );
-            })}
-          </CanvasPreviewRenewal.Provider>
-
-          {selectionBox ? (
-            <svg
-              className="pointer-events-none absolute z-[100] overflow-visible"
-              style={{
-                left: Math.min(
-                  selectionBox.startWorldX,
-                  selectionBox.currentWorldX,
-                ),
-                top: Math.min(
-                  selectionBox.startWorldY,
-                  selectionBox.currentWorldY,
-                ),
-                width: Math.abs(
-                  selectionBox.currentWorldX - selectionBox.startWorldX,
-                ),
-                height: Math.abs(
-                  selectionBox.currentWorldY - selectionBox.startWorldY,
-                ),
-              }}
-            >
-              <rect
-                width="100%"
-                height="100%"
-                fill={theme.canvas.selectionFill}
-                stroke={theme.canvas.selectionStroke}
-                strokeOpacity={0.55}
-                strokeWidth={1 / viewport.k}
-                strokeDasharray={`${6 / viewport.k} ${4 / viewport.k}`}
+              </svg>
+            ) : null}
+            {pendingConnectionCreate ? (
+              <ConnectionCreateMenu
+                resolveMedia={documentIntegration?.resolveConnectionMedia}
+                previewAudio={documentIntegration?.audioConnections?.preview}
+                pending={pendingConnectionCreate}
+                existingNode={nodeById.get(
+                  pendingConnectionCreate.connection.nodeId,
+                )}
+                existingNodes={pendingConnectionCreate.sourceNodeIds
+                  ?.map((id) => nodeById.get(id))
+                  .filter((node): node is CanvasNodeData => !!node)}
+                existingType={
+                  nodes.find(
+                    (node) =>
+                      node.id === pendingConnectionCreate.connection.nodeId,
+                  )?.type ?? ""
+                }
+                onCreate={(type) =>
+                  createConnectedNode(type, pendingConnectionCreate)
+                }
+                onClose={cancelPendingConnectionCreate}
               />
-            </svg>
-          ) : null}
-          {pendingConnectionCreate ? (
-            <ConnectionCreateMenu
-              resolveMedia={documentIntegration?.resolveConnectionMedia}
-              previewAudio={documentIntegration?.audioConnections?.preview}
-              pending={pendingConnectionCreate}
-              existingNode={nodeById.get(
-                pendingConnectionCreate.connection.nodeId,
-              )}
-              existingNodes={pendingConnectionCreate.sourceNodeIds
-                ?.map((id) => nodeById.get(id))
-                .filter((node): node is CanvasNodeData => !!node)}
-              existingType={
-                nodes.find(
-                  (node) =>
-                    node.id === pendingConnectionCreate.connection.nodeId,
-                )?.type ?? ""
-              }
-              onCreate={(type) =>
-                createConnectedNode(type, pendingConnectionCreate)
-              }
-              onClose={cancelPendingConnectionCreate}
-            />
-          ) : null}
-          {nodeCreatePosition ? (
-            <NodeCreateMenu
-              position={nodeCreatePosition}
-              onCreate={(type) => {
-                const id = createNode(type, nodeCreatePosition);
-                setNodeCreatePosition(null);
-                return id;
-              }}
-              onClose={() => setNodeCreatePosition(null)}
-            />
-          ) : null}
-        </InfiniteCanvas>
+            ) : null}
+            {nodeCreatePosition ? (
+              <NodeCreateMenu
+                position={nodeCreatePosition}
+                onCreate={(type) => {
+                  const id = createNode(type, nodeCreatePosition);
+                  setNodeCreatePosition(null);
+                  return id;
+                }}
+                onClose={() => setNodeCreatePosition(null)}
+              />
+            ) : null}
+          </InfiniteCanvas>
+        </CanvasPreviewRenewal.Provider>
 
         {referencePickerNodeId ? (
           <Button

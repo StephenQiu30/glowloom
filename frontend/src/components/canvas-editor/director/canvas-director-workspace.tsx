@@ -59,7 +59,6 @@ import {
 
 import {
   Dialog,
-  DialogTrigger,
   DialogTitle,
   DialogDescription,
   DialogContent,
@@ -135,7 +134,10 @@ import { DirectorMotionEditor } from "./director-motion-editor.tsx";
 import type { DirectorModelInfo } from "./director-motion.ts";
 import { DirectorViewport } from "./director-viewport.tsx";
 import { createDirectorActor } from "./director-assets.ts";
-import "./director.css";
+import {
+  CanvasDirectorCard,
+  type CanvasDirectorProps as Props,
+} from "./canvas-director-card.tsx";
 const ProjectAssetDialog = dynamic(
   () =>
     import("@/components/media/project-asset-dialog").then(
@@ -143,15 +145,6 @@ const ProjectAssetDialog = dynamic(
     ),
   { loading: () => <div role="status">正在打开素材库…</div> },
 );
-type Props = {
-  client: CanvasYjsLiveSession;
-  nodeID: string;
-  canvasID: string;
-  projectID: string;
-  compact?: boolean;
-  onExpand?: () => void;
-  onClose?: () => void;
-};
 type DirectorPlacementScope = {
   epoch: string | null;
   mode: DirectorMode;
@@ -253,85 +246,11 @@ function Choice({
   );
 }
 export function CanvasDirectorWorkspace(props: Props) {
-  const [expanded, setExpanded] = useState(false),
-    key = `${props.projectID}/${props.canvasID}/${props.nodeID}`;
-  if (!props.compact) return <DirectorWorkspace key={key} {...props} />;
-  return (
-    <Dialog open={expanded} onOpenChange={setExpanded}>
-      <DirectorCard key={key} {...props} />
-      <DialogContent
-        aria-describedby={undefined}
-        data-canvas-no-zoom
-        onMouseDown={(e) => e.stopPropagation()}
-        className="canvas-director-dialog top-0 left-0 max-h-none translate-x-0 translate-y-0"
-        showCloseButton={false}
-      >
-        <DialogTitle className="sr-only">导演台</DialogTitle>
-
-        <DirectorWorkspace
-          key={key}
-          {...props}
-          compact={false}
-          onClose={() => setExpanded(false)}
-        />
-      </DialogContent>
-    </Dialog>
-  );
-}
-function DirectorCard({ client, nodeID, onExpand }: Props) {
-  const view = useSyncExternalStore(
-    client.subscribe,
-    client.getSnapshot,
-    client.getSnapshot,
-  );
-  const raw = view.document?.nodes.find((node) => node.id === nodeID)
-    ?.serviceData?.config?.director;
-  const parsed = useMemo(() => {
-    try {
-      const document = migrateDirectorDocument(raw);
-      return { scene: activeDirectorScene(document), document, error: "" };
-    } catch (cause) {
-      return {
-        scene: null,
-        error: cause instanceof Error ? cause.message : "场景无法读取",
-      };
-    }
-  }, [raw]);
-  const scene = parsed.scene;
-  const enter = (
-    <Button size="sm" onClick={onExpand} disabled={!scene}>
-      <Maximize2 />
-      进入导演台
-    </Button>
-  );
-  return (
-    <section
-      className="canvas-director director-card"
-      aria-label="导演台节点"
-      data-canvas-wheel-scroll
-    >
-      <Camera className="director-card-icon" aria-hidden />
-      <strong>3D导演台</strong>
-      <p>
-        {scene?.objects.length
-          ? `${scene.objects.length} 个物体 · ${scene.cameras.length} 个机位 · ${scene.shots.length} 个镜头`
-          : "搭建三维场景，自由调整机位与灯光"}
-      </p>
-      <p>{scene?.mode === "dynamic" ? "动态预演" : "静态预演"}</p>
-      {parsed.error && <FieldError>{parsed.error}</FieldError>}
-      {/* The wrapper owns the gesture isolation so a disabled button, which
-          carries pointer-events:none, cannot leak presses to the card. */}
-      <span
-        className="inline-flex"
-        data-canvas-shortcuts-ignore
-        data-canvas-no-zoom
-        onMouseDown={(event) => event.stopPropagation()}
-        onPointerDown={(event) => event.stopPropagation()}
-        onDoubleClick={(event) => event.stopPropagation()}
-      >
-        {onExpand ? enter : <DialogTrigger asChild>{enter}</DialogTrigger>}
-      </span>
-    </section>
+  const key = `${props.projectID}/${props.canvasID}/${props.nodeID}`;
+  return props.compact ? (
+    <CanvasDirectorCard key={key} {...props} Workspace={DirectorWorkspace} />
+  ) : (
+    <DirectorWorkspace key={key} {...props} />
   );
 }
 function DirectorWorkspace({

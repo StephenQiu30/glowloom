@@ -332,6 +332,18 @@ export const CanvasNode = React.memo(function CanvasNode({
   );
   const nodeElement = useRef<HTMLDivElement>(null);
   const restorePanelFocus = useRef(true);
+  // Radix can finish dismissing the panel after the inline editor mounts.
+  // Restoring focus to the card then steals the first key from that editor.
+  const focusAfterPanel = () => {
+    const node = nodeElement.current;
+    if (
+      !node ||
+      node.dataset.nodeEditing === "true" ||
+      node.contains(document.activeElement)
+    )
+      return;
+    node.focus({ preventScroll: true });
+  };
   const selectedForFocus = useRef(isSelected);
   useLayoutEffect(() => {
     selectedForFocus.current = isSelected;
@@ -464,14 +476,6 @@ export const CanvasNode = React.memo(function CanvasNode({
     textarea.addEventListener("wheel", handleWheel, { passive: false });
     return () => textarea.removeEventListener("wheel", handleWheel);
   }, [data.type, isEditingContent]);
-
-  useEffect(() => {
-    if (!isEditingContent) return;
-    const textarea = textareaRef.current;
-    textarea
-      ?.querySelector<HTMLElement>('[contenteditable="true"]')
-      ?.focus({ preventScroll: true });
-  }, [isEditingContent]);
 
   useEffect(() => {
     if (!isEditingContent) return;
@@ -619,7 +623,6 @@ export const CanvasNode = React.memo(function CanvasNode({
                 "--canvas-subject-scale":
                   data.type === "subject" ? 1 / scale : undefined,
                 "--canvas-node-indicator-width": `${1 / scale}px`,
-                transform: `translate(${data.position.x}px, ${data.position.y}px)`,
                 width: data.width,
                 height: data.height,
                 contain: "layout style",
@@ -1130,7 +1133,7 @@ export const CanvasNode = React.memo(function CanvasNode({
                 restorePanelFocus.current &&
                 selectedForFocus.current
               )
-                nodeElement.current?.focus({ preventScroll: true });
+                focusAfterPanel();
             }}
             data-canvas-no-zoom
           >
@@ -1165,7 +1168,7 @@ export const CanvasNode = React.memo(function CanvasNode({
             }}
             onCloseAutoFocus={(event) => {
               event.preventDefault();
-              nodeElement.current?.focus({ preventScroll: true });
+              focusAfterPanel();
             }}
             data-canvas-no-zoom
           >
@@ -1377,6 +1380,9 @@ function TextContent({
           <div
             className={cn(
               "thin-scrollbar block h-full w-full overflow-y-auto bg-transparent font-sans break-words whitespace-pre-wrap",
+              // The browser stops checking the viewport's touch-action at
+              // this scroll container. Keep preview drags with the SDK.
+              !readOnly && "touch-none",
               paddingClass,
             )}
             data-canvas-wheel-scroll

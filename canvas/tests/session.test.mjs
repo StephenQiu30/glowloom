@@ -2080,3 +2080,344 @@ test('continuous peer moves fold confirmed clocks twice without replacing the jo
     f.server.destroy();
   }
 });
+test('a later root drop survives a rejected in-flight drop without replaying its clocks', async () => {
+  for (const client of [51, 53]) {
+    const requests = [];
+    const start = {
+      title: 'move',
+      graph: {
+        schemaVersion: 2,
+        nodes: [{id: 'a', type: 'text', position: {x: 1, y: 1}}],
+        connections: [],
+      },
+    };
+    const f = fixture(
+      {
+        submit: async request => {
+          requests.push(request);
+          if (requests.length === 1) {
+            f.session.moveNodes(new Map([['a', {x: 115, y: 29}]]));
+            f.session.moveNodes(new Map([['a', {x: 126, y: 30}]]));
+            let delta;
+            f.server.once('update', bytes => {
+              delta = binary(bytes);
+            });
+            f.server
+              .getMap('canvas')
+              .get('nodes')
+              .get('a')
+              .set('placement', {position: {x: 37, y: 20}});
+            await f.session.receive({
+              ...f.session.head,
+              commitSeq: '1',
+              contentRevision: '2',
+              graphHash: 'peer',
+              update: delta,
+            });
+            const receipt = {
+              ...request,
+              ...f.session.head,
+              status: 'rejected',
+              code: 'FIELD_CONFLICT',
+            };
+            throw Object.assign(new Error('stale'), {
+              code: 'FIELD_CONFLICT',
+              definitive: true,
+              originalOutcome: 'REJECTED',
+              receipt,
+            });
+          }
+          Y.applyUpdate(f.server, Buffer.from(request.update, 'base64'));
+          return {
+            ...request,
+            commitSeq: '2',
+            contentRevision: '3',
+            graphHash: 'accepted',
+            effect: 'VISIBLE_CHANGE',
+          };
+        },
+      },
+      start,
+    );
+    const s = f.session;
+    f.server.clientID = 52;
+    s.doc.clientID = client;
+    try {
+      s.moveNodes(new Map([['a', {x: 82, y: 17}]]));
+      await s.flush();
+      assert.equal(s.status, 'DIRTY');
+      assert.equal(s.protected, true);
+      assert.deepEqual(s.snapshot.graph.nodes[0].position, {x: 126, y: 30});
+      assert.equal(s.committedSnapshot.graph.nodes[0].position.x, 37);
+      assert.equal(s.recoverySources.length, 0);
+      assert.equal(f.records.at(-1).inFlight, null);
+      assert.equal(f.records.at(-1).pending.length, 1);
+      await s.flush();
+      assert.equal(requests.length, 2);
+      assert.notEqual(requests[1].updateId, requests[0].updateId);
+      assert.notEqual(requests[1].update, requests[0].update);
+      assert.equal(requests[1].guard.baseSeq, '1');
+      assert.equal(s.status, 'CLEAN');
+      assert.deepEqual(s.snapshot, s.committedSnapshot);
+      assert.deepEqual(readCanvasDocument(f.server).graph.nodes[0].position, {
+        x: 126,
+        y: 30,
+      });
+      assert.equal(f.server.store.pendingStructs, null);
+      assert.equal(f.server.store.pendingDs, null);
+    } finally {
+      s.destroy();
+      f.server.destroy();
+    }
+  }
+});
+
+test('out-and-back drops keep the incremental journal and guard their own target without inventing an intent', async () => {
+  const {restorePositionRecord} =
+    await import('../dist/collaboration/session.js');
+  const f = fixture(
+    {},
+    {
+      title: 'drag',
+      graph: {
+        schemaVersion: 2,
+        nodes: ['a', 'b'].map(id => ({
+          id,
+          type: 'text',
+          position: {x: 0, y: 0},
+        })),
+        connections: [],
+      },
+    },
+  );
+  const initial = f.session.confirmed;
+  const patches = [],
+    writes = [];
+  const started = Promise.withResolvers(),
+    proceed = Promise.withResolvers();
+  const session = new CollaborationSession({
+    scope: f.session.scope,
+    initial,
+    journal: {
+      positions: () => async value => patches.push(value),
+      put: async value => writes.push(value),
+      clear: async () => {},
+    },
+    transport: {
+      ...f.session.transport,
+      submit: async request => {
+        started.resolve();
+        await proceed.promise;
+        return f.session.transport.submit(request);
+      },
+    },
+  });
+  const backAndForth = id => {
+    for (const x of [28, 56, 28, 0])
+      assert.ok(session.moveNodes(new Map([[id, {x, y: 0}]])));
+  };
+  const merge = id =>
+    session.canMergePeerPositions(new Map([[id, {x: 25, y: 3}]]));
+  try {
+    backAndForth('a');
+    assert.deepEqual(session.record().intents, []);
+    assert.equal(await session.protect(), true);
+    assert.equal(writes.length, 0);
+    assert.equal(merge('a'), false);
+    assert.equal(merge('b'), true);
+    const send = session.flush();
+    await started.promise;
+    assert.equal(merge('a'), false);
+    assert.equal(merge('b'), true);
+    backAndForth('a');
+    assert.equal(await session.protect(), true);
+    assert.equal(writes.length, 0);
+    const restored = restorePositionRecord(initial.update, patches.at(-1));
+    assert.equal(restored.inFlight.updateId, session.inFlight.updateId);
+    assert.equal(restored.pending.length, 4);
+    assert.deepEqual(restored.snapshot, session.snapshot);
+    assert.deepEqual(restored.intents, []);
+    proceed.resolve();
+    await send;
+    session.setForms({local: 'mixed'});
+    await session.protect();
+    assert.equal(writes.at(-1).forms.local, 'mixed');
+  } finally {
+    proceed.resolve();
+    session.destroy();
+    f.session.destroy();
+    f.server.destroy();
+  }
+});
+
+test('on reconnect, a net-zero local move is still a destination and its exact echoed predecessor needs no full version read', async () => {
+  const f = fixture(
+    {},
+    {
+      title: 'resume',
+      graph: {
+        schemaVersion: 2,
+        nodes: ['a', 'b'].map(id => ({
+          id,
+          type: 'text',
+          position: {x: 0, y: 0},
+        })),
+        connections: [],
+      },
+    },
+  );
+  const {session} = f;
+  const move = x => session.moveNodes(new Map([['a', {x, y: 0}]]));
+  const submit = session.transport.submit;
+  let history = 0;
+  session.transport.confirmedSnapshot = async () => {
+    history++;
+    throw Error('no version transfer expected');
+  };
+  try {
+    session.transport.submit = async request => {
+      const receipt = await submit(request);
+      move(36);
+      move(24);
+      await session.receive(receipt, false);
+      const vector = Y.encodeStateVector(f.server);
+      f.server.getMap('canvas').set('title', 'concurrent title');
+      await session.receive(
+        {
+          epoch: 'epoch',
+          commitSeq: '2',
+          contentRevision: '3',
+          graphHash: 'peer',
+          update: binary(Y.encodeStateAsUpdate(f.server, vector)),
+        },
+        false,
+      );
+      return receipt;
+    };
+    move(24);
+    await session.flush();
+    assert.equal(history, 0);
+    assert.equal(session.status, 'DIRTY');
+    assert.deepEqual(
+      [...session.unconfirmedPlacements()],
+      [['a', {x: 24, y: 0}]],
+    );
+    assert.equal(session.snapshot.title, 'concurrent title');
+    assert.equal(session.head.commitSeq, '2');
+  } finally {
+    session.destroy();
+    f.server.destroy();
+  }
+});
+
+test('a canonicalized placement uses only the authenticated update id and exact accepted prefix', async () => {
+  for (const mode of [
+    'own',
+    'foreign',
+    'wrong-hash',
+    'wrong-bytes',
+    'missing',
+  ]) {
+    const f = fixture(
+      {},
+      {
+        title: 'normalized',
+        graph: {
+          schemaVersion: 2,
+          nodes: [{id: 'a', type: 'text', position: {x: 0, y: 0}}],
+          connections: [],
+        },
+      },
+    );
+    const {session, server} = f;
+    const submit = session.transport.submit;
+    let reads = 0;
+    try {
+      session.transport.submit = async request => {
+        const receipt = await submit(request);
+        const canonical = binary(Y.encodeStateAsUpdate(server));
+        assert.notEqual(canonical, request.update);
+        const approved = session.snapshot;
+        session.transport.confirmedSnapshot = async () => {
+          reads++;
+          return approved;
+        };
+        session.moveNodes(new Map([['a', {x: 0, y: 0}]]));
+        await session.receive(
+          {
+            ...receipt,
+            update: canonical,
+            ownUpdateId:
+              mode === 'foreign'
+                ? 'other'
+                : mode === 'missing'
+                  ? undefined
+                  : request.updateId,
+            graphHash: mode === 'wrong-hash' ? 'different' : receipt.graphHash,
+          },
+          false,
+        );
+        const vector = Y.encodeStateVector(server);
+        server.getMap('canvas').set('title', 'peer change');
+        await session.receive(
+          {
+            epoch: 'epoch',
+            commitSeq: '2',
+            contentRevision: '3',
+            graphHash: 'peer',
+            update: binary(Y.encodeStateAsUpdate(server, vector)),
+          },
+          false,
+        );
+        return {
+          ...receipt,
+          update: mode === 'wrong-bytes' ? request.update : canonical,
+        };
+      };
+      session.moveNodes(new Map([['a', {x: 24, y: 8}]]));
+      await session.flush();
+      assert.equal(reads, mode === 'own' ? 0 : 1, mode);
+      assert.equal(session.status, 'DIRTY');
+      assert.equal(session.snapshot.title, 'peer change');
+      assert.deepEqual(session.snapshot.graph.nodes[0].position, {x: 0, y: 0});
+    } finally {
+      session.destroy();
+      server.destroy();
+    }
+  }
+});
+
+test('while checking a lost receipt, allow incremental peer positions only outside the frozen and pending drops', async () => {
+  const f = fixture(
+    {},
+    {
+      title: 'resume',
+      graph: {
+        schemaVersion: 2,
+        nodes: ['a', 'b', 'c'].map(id => ({
+          id,
+          type: 'text',
+          position: {x: 0, y: 0},
+        })),
+        connections: [],
+      },
+    },
+  );
+  const {session} = f;
+  const position = id => new Map([[id, {x: 21, y: 8}]]);
+  try {
+    session.moveNodes(position('a'));
+    f.block(true);
+    await assert.rejects(session.flush(), /network/);
+    session.moveNodes(position('b'));
+    assert.equal(session.status, 'UNKNOWN');
+    assert.equal(session.canMergePeerPositions(position('a')), false);
+    assert.equal(session.canMergePeerPositions(position('b')), false);
+    assert.equal(session.canMergePeerPositions(position('c')), true);
+    session.setForms({field: 'unsaved'});
+    assert.equal(session.canMergePeerPositions(position('c')), false);
+  } finally {
+    session.destroy();
+    f.server.destroy();
+  }
+});

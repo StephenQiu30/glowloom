@@ -9,6 +9,7 @@ import React, {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
+import { CanvasSurface, type CanvasScene } from "../tldraw/surface";
 
 import {
   canvasThemes,
@@ -53,6 +54,7 @@ export type CanvasViewportInput = {
 };
 
 type InfiniteCanvasProps = {
+  scene?: CanvasScene;
   containerRef: React.RefObject<HTMLDivElement | null>;
   viewport: ViewportTransform;
   tool: "select" | "pan";
@@ -178,6 +180,7 @@ function moveGesture(
 }
 
 export function InfiniteCanvas({
+  scene,
   containerRef,
   viewport,
   tool,
@@ -678,15 +681,9 @@ export function InfiniteCanvas({
       onDrop={onDrop}
     >
       <CanvasGrid viewport={viewport} mode={backgroundMode} />
-      <div
-        className="absolute origin-top-left"
-        data-canvas-world
-        style={{
-          transform: `translate(${viewport.x}px, ${viewport.y}px) scale(${viewport.k})`,
-        }}
-      >
+      <CanvasSurface scene={scene} viewport={viewport}>
         {children}
-      </div>
+      </CanvasSurface>
       {minimap
         ? createPortal(
             <Minimap

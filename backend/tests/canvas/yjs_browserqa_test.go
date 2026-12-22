@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -48,8 +49,20 @@ func TestYjsBrowserFixture(t *testing.T) {
 		t.Fatal("private QA runtime required")
 	}
 	invitationQA := os.Getenv("GLOWLOOM_BROWSER_QA_CANVAS_INVITE") == "true"
-	recipientPassword := uuid.NewString() + "Aa!"
-	accounts := []identity.AuthResult{identityfixture.Create(t, database, cfg, "协作验收甲", uuid.NewString()+"Aa!"), identityfixture.Create(t, database, cfg, "协作验收乙", recipientPassword)}
+	accessQA := os.Getenv("GLOWLOOM_BROWSER_QA_TEAM_ACCESS") == "true"
+	ownerPassword, recipientPassword := uuid.NewString()+"Aa!", uuid.NewString()+"Aa!"
+	accounts := []identity.AuthResult{identityfixture.Create(t, database, cfg, "协作验收甲", ownerPassword), identityfixture.Create(t, database, cfg, "协作验收乙", recipientPassword)}
+	if accessQA {
+		// Use the same recent-authentication check as team settings without
+		// giving the browser a password or adding another QA endpoint.
+		auth, err := identityruntime.NewAuth(database, cfg, time.Now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := auth.Reauthenticate(t.Context(), accounts[0].Token, ownerPassword); err != nil {
+			t.Fatal(err)
+		}
+	}
 	team, scope, project := uuid.New(), uuid.New(), uuid.New()
 	for _, q := range []struct {
 		sql  string
@@ -95,13 +108,37 @@ func TestYjsBrowserFixture(t *testing.T) {
 	sourceB.Y = 380
 	sourceB.Width = ptr(240.0)
 	sourceB.Height = ptr(150.0)
+	// Only the isolated, explicitly requested load case seeds offscreen cards.
+	// Drive the same graph validation as the three visible reference cards.
+	nodeCount := 3
+	if raw := os.Getenv("GLOWLOOM_BROWSER_QA_NODES"); raw != "" {
+		nodeCount, err = strconv.Atoi(raw)
+		if err != nil || nodeCount < 3 || nodeCount > domain.MaxNodes || os.Getenv("GLOWLOOM_BROWSER_QA_AGENT_DRAFTS") == "true" {
+			t.Fatal("invalid browser QA node count or incompatible draft fixture")
+		}
+	}
 	var retryDrafts func(context.Context) error
 	if os.Getenv("GLOWLOOM_BROWSER_QA_AGENT_DRAFTS") == "true" {
-		retryDrafts = browserAgentDrafts(t, database, yjsruntime.New(cfg.CanvasRuntimeURL, cfg.CanvasRuntimeToken), actor, project, document.ID)
+		retryDrafts = browserAgentDrafts(t, yjsruntime.New(cfg.CanvasRuntimeURL, cfg.CanvasRuntimeToken), actor, project, document.ID)
 	} else {
-		_, err = canvasfixture.NewLegacySeeder(database, store).Submit(t.Context(), actor, document.ID, uuid.NewString(), canvasfixture.EditInput{ClientID: canvasfixture.ClientID, OperationVersion: 1, BaseRevision: 1, Operations: []domain.Operation{{Type: "create_node", Node: &text}, {Type: "create_node", Node: &sourceA}, {Type: "create_node", Node: &sourceB}}})
+		seeder := canvasfixture.NewLegacySeeder(database, store)
+		_, err = seeder.Submit(t.Context(), actor, document.ID, uuid.NewString(), canvasfixture.EditInput{ClientID: canvasfixture.ClientID, OperationVersion: 1, BaseRevision: 1, Operations: []domain.Operation{{Type: "create_node", Node: &text}, {Type: "create_node", Node: &sourceA}, {Type: "create_node", Node: &sourceB}}})
 		if err != nil {
 			t.Fatal(err)
+		}
+		for start := 3; start < nodeCount; start += 100 {
+			batch := make([]domain.Node, 0, 100)
+			for j := start; j < min(start+100, nodeCount); j++ {
+				node := resourceNode("text")
+				node.Title = "测试场景 " + strconv.Itoa(j)
+				node.X, node.Y = 1750+float64(j%50)*460, 100+float64(j/50)*340
+				node.Width, node.Height = ptr(350.0), ptr(240.0)
+				node.Config.Text = ptr("协作压测 " + strconv.Itoa(j) + " — " + uuid.NewString())
+				batch = append(batch, node)
+			}
+			if _, err := seeder.Submit(t.Context(), actor, document.ID, uuid.NewString(), canvasfixture.EditInput{Operations: canvasfixture.Nodes(batch)}); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 	if err := database.Exec(`UPDATE workspace.project SET initial_canvas_id=? WHERE id=?`, document.ID, project).Error; err != nil {
@@ -153,10 +190,10 @@ func TestYjsBrowserFixture(t *testing.T) {
 	if address == "" {
 		address = "127.0.0.1:1125"
 	}
-	if retryDrafts != nil {
+	if retryDrafts != nil || accessQA {
 		host, _, splitErr := net.SplitHostPort(address)
 		if splitErr != nil || !net.ParseIP(host).IsLoopback() {
-			t.Fatal("draft browser fixture requires a loopback listener")
+			t.Fatal("privileged browser fixture requires a loopback listener")
 		}
 	}
 	listener, err := (&net.ListenConfig{}).Listen(life, "tcp", address)
@@ -168,7 +205,12 @@ func TestYjsBrowserFixture(t *testing.T) {
 	server.Listener = listener
 	server.Start()
 	defer server.Close()
-	manifest, _ := json.MarshalIndent(map[string]any{"canvasID": document.ID, "projectID": project, "scopeID": scope, "teamID": team, "nodeID": text.ID, "actors": []uuid.UUID{accounts[0].User.ID, accounts[1].User.ID}, "url": origin + "/canvas?project_id=" + project.String() + "&canvas_id=" + document.ID.String()}, "", "  ")
+	manifest, _ := json.MarshalIndent(map[string]any{
+		"canvasID": document.ID, "projectID": project, "scopeID": scope, "teamID": team,
+		"nodeID": text.ID, "nodeCount": nodeCount, "teamAccess": accessQA,
+		"actors": []uuid.UUID{accounts[0].User.ID, accounts[1].User.ID},
+		"url":    origin + "/canvas?project_id=" + project.String() + "&canvas_id=" + document.ID.String(),
+	}, "", "  ")
 	if err := os.WriteFile(filepath.Join(output, "browser-fixture.json"), manifest, 0600); err != nil {
 		t.Fatal(err)
 	}

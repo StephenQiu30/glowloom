@@ -5,21 +5,23 @@ import {
 } from "../constants/canvas-drag.ts";
 import {
   CanvasNodeType,
-  type CanvasConnection,
   type CanvasNodeData,
   type Position,
 } from "../types/canvas.ts";
 import { canvasAlignment, hasCanvasAlignment } from "./canvas-alignment.ts";
-import { canvasConnectionGeometry } from "./canvas-connection-geometry.ts";
-import { canvasIncidentConnections } from "./canvas-connection-index.ts";
 import type { CanvasLayout } from "./canvas-layout-index.ts";
 import { findGroupDropTarget, nodeBounds } from "./canvas-node-geometry.ts";
 
-type DragOptions = {
+export type DragOptions = {
+  onEnd?: () => void;
+  scene: {
+    origin?(id: string): Position | undefined;
+    preview(positions: ReadonlyMap<string, Position>): void;
+    release(positions: ReadonlyMap<string, Position>): void;
+  };
   container: HTMLElement;
   nodes: CanvasNodeData[];
   layout?: { readonly current: CanvasLayout };
-  connections: CanvasConnection[];
   movedIds: Set<string>;
   start: Position;
   scale: number;
@@ -28,39 +30,35 @@ type DragOptions = {
   onDropTarget?: (id: string | null) => void;
 };
 type Guide = { axis: "x" | "y"; value: number };
-type PreviewEdge = {
-  paths: SVGPathElement[];
-  from: CanvasNodeData;
-  to: CanvasNodeData;
-};
-
 /** Merge only positions into the latest graph; never resurrect deleted nodes. */
 export function applyCanvasDragPositions(
   nodes: CanvasNodeData[],
   positions: ReadonlyMap<string, Position>,
   layout?: CanvasLayout,
 ) {
+  let next: CanvasNodeData[] | undefined;
+  const apply = (i: number, position: Position) => {
+    const node = nodes[i];
+    if (node.position.x === position.x && node.position.y === position.y)
+      return;
+    next ??= nodes.slice();
+    next[i] = { ...node, position };
+  };
   if (layout?.nodes === nodes) {
-    const next = nodes.slice();
     for (const [id, position] of positions) {
       const i = layout.nodeOrder.get(id);
-      if (i === undefined) continue;
-      const node = nodes[i];
-      if (node.position.x !== position.x || node.position.y !== position.y)
-        next[i] = { ...node, position };
+      if (i !== undefined) apply(i, position);
     }
-    return next;
+  } else {
+    nodes.forEach((node, i) => {
+      const position = positions.get(node.id);
+      if (position) apply(i, position);
+    });
   }
-  return nodes.map((node) => {
-    const position = positions.get(node.id);
-    return position &&
-      (node.position.x !== position.x || node.position.y !== position.y)
-      ? { ...node, position }
-      : node;
-  });
+  return next ?? nodes;
 }
 
-/** One gesture owns transient DOM writes. Business state changes only on finish. */
+/** A gesture drives the SDK tool preview. Business state changes only on finish. */
 export class CanvasNodeDragSession {
   readonly initialPositions: Map<string, Position>;
   readonly movedIds: Set<string>;
@@ -72,8 +70,6 @@ export class CanvasNodeDragSession {
   private frame: number | null = null;
   private moving: CanvasNodeData[] = [];
   private groups: CanvasNodeData[] = [];
-  private elements = new Map<string, HTMLElement>();
-  private edges: PreviewEdge[] = [];
   private graphNodes: CanvasNodeData[];
   private alignedNodes?: CanvasNodeData[];
   private alignment?: ReturnType<typeof canvasAlignment>;
@@ -87,15 +83,18 @@ export class CanvasNodeDragSession {
     this.scale = options.scale;
     this.snap = options.snap;
     this.movedIds = new Set(options.movedIds);
-    this.captureGraph(options.nodes, options.connections);
+    this.captureGraph(options.nodes);
     this.initialPositions = new Map(
-      this.moving.map((node) => [node.id, { ...node.position }]),
+      this.moving.map((node) => [
+        node.id,
+        options.scene.origin?.(node.id) ?? { ...node.position },
+      ]),
     );
   }
 
-  refresh(nodes: CanvasNodeData[], connections: CanvasConnection[]) {
+  refresh(nodes: CanvasNodeData[]) {
     if (!this.active) return;
-    this.captureGraph(nodes, connections);
+    this.captureGraph(nodes);
     if (this.hasMoved) this.paint();
   }
 
@@ -112,10 +111,7 @@ export class CanvasNodeDragSession {
     return this.alignment;
   }
 
-  private captureGraph(
-    nodes: CanvasNodeData[],
-    connections: CanvasConnection[],
-  ) {
+  private captureGraph(nodes: CanvasNodeData[]) {
     this.graphNodes = nodes;
     // A remote replacement or another rapid press can precede React's
     // layout effect. Only use slots bound to this exact immutable array.
@@ -129,48 +125,6 @@ export class CanvasNodeDragSession {
         node.type === CanvasNodeType.Group && !this.movedIds.has(node.id),
     );
     const { container } = this.options;
-    this.elements = new Map(
-      [...container.querySelectorAll<HTMLElement>("[data-node-id]")]
-        .filter((el) => this.movedIds.has(el.dataset.nodeId ?? ""))
-        .map((el) => [el.dataset.nodeId!, el]),
-    );
-    // Only mounted connectors can need DOM writes. Avoid a second full
-    // node map on pointer capture, React handoff and selection changes.
-    const edgeElements = new Map(
-      [...container.querySelectorAll<SVGGElement>("[data-canvas-edge-id]")].map(
-        (el) => [el.dataset.canvasEdgeId, el],
-      ),
-    );
-    const incident = edgeElements.size
-      ? canvasIncidentConnections(connections, this.movedIds).filter((edge) =>
-          edgeElements.has(edge.id),
-        )
-      : [];
-    const endsById = new Map<string, CanvasNodeData>();
-    if (!layout && incident.length) {
-      const ends = new Set(
-        incident.flatMap((edge) => [edge.fromNodeId, edge.toNodeId]),
-      );
-      for (const node of nodes) {
-        if (ends.has(node.id)) endsById.set(node.id, node);
-        if (endsById.size === ends.size) break;
-      }
-    }
-    const nodeById = layout?.nodeById ?? endsById;
-    this.edges = incident.flatMap((connection) => {
-      const el = edgeElements.get(connection.id);
-      const from = nodeById.get(connection.fromNodeId);
-      const to = nodeById.get(connection.toNodeId);
-      return el && from && to
-        ? [
-            {
-              paths: [...el.querySelectorAll<SVGPathElement>("path")],
-              from,
-              to,
-            },
-          ]
-        : [];
-    });
     this.guideLayer = container.querySelector<SVGElement>(
       "[data-canvas-drag-guides]",
     );
@@ -211,13 +165,14 @@ export class CanvasNodeDragSession {
     const positions = this.hasMoved ? this.paint() : null;
     this.clearDecorations();
     this.active = false;
+    this.options.onEnd?.();
     return positions;
   }
 
   /** Run after React commits, including unchanged props after group correction. */
-  settle(nodes: CanvasNodeData[], connections: CanvasConnection[]) {
+  settle(nodes: CanvasNodeData[]) {
     if (this.active) return;
-    this.captureGraph(nodes, connections);
+    this.captureGraph(nodes);
     this.restoreGraph();
   }
 
@@ -227,15 +182,13 @@ export class CanvasNodeDragSession {
     this.restoreGraph();
     this.clearDecorations();
     this.active = false;
+    this.options.onEnd?.();
   }
 
   private restoreGraph() {
-    for (const node of this.moving) {
-      const el = this.elements.get(node.id);
-      if (el)
-        el.style.transform = `translate(${node.position.x}px, ${node.position.y}px)`;
-    }
-    this.paintEdges(new Map());
+    this.options.scene.release(
+      new Map(this.moving.map((node) => [node.id, node.position])),
+    );
   }
 
   private updatePointer(pointer: Position, scale: number, snap: boolean) {
@@ -305,13 +258,8 @@ export class CanvasNodeDragSession {
 
   private paint() {
     const { positions, guides, delta } = this.positions();
-    for (const [id, position] of positions) {
-      const el = this.elements.get(id);
-      if (el)
-        el.style.transform = `translate(${position.x}px, ${position.y}px)`;
-    }
+    this.options.scene.preview(positions);
     this.options.onPreview?.(positions);
-    this.paintEdges(positions);
     if (this.selection)
       this.selection.style.transform = `translate(${delta.x * this.scale}px, ${delta.y * this.scale}px)`;
     this.paintGuides(guides, positions);
@@ -326,18 +274,6 @@ export class CanvasNodeDragSession {
       this.options.onDropTarget?.(target);
     }
     return positions;
-  }
-
-  private paintEdges(positions: ReadonlyMap<string, Position>) {
-    for (const { from, to, paths } of this.edges) {
-      const start = positions.get(from.id) ?? from.position;
-      const end = positions.get(to.id) ?? to.position;
-      const { path } = canvasConnectionGeometry(
-        { x: start.x + from.width, y: start.y + from.height / 2 },
-        { x: end.x, y: end.y + to.height / 2 },
-      );
-      for (const el of paths) el.setAttribute("d", path);
-    }
   }
 
   private paintGuides(

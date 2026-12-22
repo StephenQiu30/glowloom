@@ -167,6 +167,9 @@ func (s *YjsService) Head(ctx context.Context, a identity.Principal, id uuid.UUI
 // YjsDeltaRange binds the caller's projection and wire capabilities to the
 // exact head already observed by this connection.
 type YjsDeltaRange struct {
+	// Only identify commits made by the current authenticated actor in this
+	// editor session. Other sessions receive ordinary document changes.
+	SessionID             uuid.UUID
 	Epoch                 uuid.UUID
 	FromSeq, FromRevision Revision
 	Head                  YjsHead
@@ -184,9 +187,10 @@ type YjsProjectionDelta struct {
 
 // YjsDelta pairs the accepted causal update and its authoritative projection changes.
 type YjsDelta struct {
-	CommitSeq Revision `json:"commitSeq"`
-	GraphHash string   `json:"graphHash"`
-	Update    []byte   `json:"update"`
+	OwnUpdateID *uuid.UUID `json:"ownUpdateId,omitempty"`
+	CommitSeq   Revision   `json:"commitSeq"`
+	GraphHash   string     `json:"graphHash"`
+	Update      []byte     `json:"update"`
 	YjsProjectionDelta
 }
 

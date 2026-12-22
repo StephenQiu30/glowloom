@@ -482,3 +482,26 @@ it("opens legacy assembled timelines without mutating Yjs or accepting partial s
     "画布节点身份或尺寸无效",
   );
 });
+
+it.each([
+  ["image_generation", 320, 320],
+  ["video_generation", 560, 315],
+  ["subject", 352, 352],
+  ["group", 760, 480],
+  ["generation", 624, 352],
+  ["director", 480, 320],
+  ["cinema_studio", 400, 280],
+] as const)(
+  "uses the room's legacy %s footprint without a size write",
+  (kind, width, height) => {
+    const dto = document();
+    const original = dto.nodes![0];
+    original.node_type = kind;
+    delete original.width;
+    delete original.height;
+    const state = serviceGraph(dto, canvas, project);
+    expect(state.nodes[0]).toMatchObject({ width, height });
+    expect(serviceDocumentFromEditor(dto, state)).toEqual(dto);
+    expect(original.width).toBeUndefined();
+  },
+);

@@ -2,17 +2,17 @@
 
 协议 4 的记录仅用于追溯当时验证。当前联调遵循[设计17](../design/17-画布Yjs协作编辑设计.md#canvas-wire)。
 
-Yjs 唯一协议切换验收：静态检查无 OT 变换/提交/旧前端分支；验证旧协议拒绝、Yjs 原子接受及幂等、稳定身份删除恢复、历史恢复、权限撤销、运行时故障和断线未知请求查证；保留非 OT 业务覆盖及原有未提交改动。实施进度与证据在 BACKLOG 记录。
+旧 OT 退役的测试继续覆盖旧协议拒绝、Yjs 原子接受与幂等、删除和版本恢复、权限撤销、运行时故障及断线查证。正式场景采用[设计17 的 tldraw 同步方案](../design/17-画布Yjs协作编辑设计.md#tldraw-scene)。
 
 > 主 PRD：[09-画布协作编辑](../prd/09-画布协作编辑.md)。进度、阻塞与下一步见[BACKLOG](../../../BACKLOG.md)。
 
 ## 1. 交付目标与来源 PRD
 
-本计划承接[PRD09](../prd/09-画布协作编辑.md)的 AC-COL-01～06，实现范围遵循[设计17](../design/17-画布Yjs协作编辑设计.md)。
+本计划承接[PRD09](../prd/09-画布协作编辑.md)的 AC-COL-01～13，实现范围遵循[设计17](../design/17-画布Yjs协作编辑设计.md)。
 
 ### 1. 交付能力
 
-Yjs共享画布、Tiptap协作正文、稳定引用、个人撤销、在线状态、持久确认、断线恢复和历史版本恢复。
+tldraw 共享场景、Tiptap 与 Yjs 协作正文、稳定引用、个人撤销、在线状态、持久确认、断线恢复和历史版本恢复。
 
 ## 2. 前置条件与依赖
 
@@ -71,6 +71,60 @@ T-COL-09/10 共用服务合同，接口生成完成后接入 T-COL-11。PRD 验�
 ## 4. 验证步骤、通过条件与证据记录
 
 以 AC-COL-01～06 为产品通过条件。队列排空后各端内容与数据库一致并保留兼容贡献。相同负载比较接受耗时、完整状态、增量和数据库写入；不得改变历史或恢复语义。容量阈值以实测为准。
+
+<a id="tldraw-verification"></a>
+
+### 连续操作与 tldraw 场景验收（FR-COL-04、AC-COL-11～13）
+
+**复现与判定**
+
+1. 单人新建 3D 导演台，拖动 5 px 松手并立即再次按下。迁移前记录到横坐标从 −48 到 −43 后回到 −48。迁移后第二次按下保持 −43。单独的常规快速拖动没有稳定复现这一分支。
+2. 两个账号打开同一团队画布。让乙看见甲的第一次移动后切断甲的连接，丢弃未送达的回执。甲反复拖回原点，乙同时移动另一节点。修复前整量重连在 256 kbps 下 30 秒未恢复。改成增量追赶后曾出现最长偏离 24 px，原因是 SDK 合并掉了相对旧坐标净变化为零的往返。另一次重现中旧回执早于握手到达，导致新落点提前冻结。保留本页明确的未提交落点，等 SDK 完成重连后再提交。
+3. 用浏览器动画帧采样松手后到下次按下前的卡片边界，偏差大于 1 CSS px 或节点卸载均判失败。同时记录拖动帧间隔和长任务，核对撤销、重做、两端刷新及数据库。帧间隔不代表端到端提交耗时。
+
+**本地重跑**
+
+使用独立测试库、回环地址和同源前端。按 [Canvas 服务说明](../../../canvas/README.md)构建并启动协作运行时。在 `backend` 设置隔离库 `GLOWLOOM_TEST_CANVAS_DB_DSN`、运行时地址 `GLOWLOOM_CANVAS_RUNTIME_URL` 和匹配的 `GLOWLOOM_COLLAB_RUNTIME_TOKEN`。用 `GLOWLOOM_BROWSER_QA_ADDR` 指定测试 API 的回环地址，`GLOWLOOM_BROWSER_QA_ORIGIN` 指向同源前端，`GLOWLOOM_BROWSER_QA_OUTPUT` 指向独立临时目录。由同源代理将 `/api/` 及 WebSocket Upgrade 交给测试 API。这个测试进程提供专用登录入口，禁止对外开放。
+
+```sh
+# backend
+go test -tags browserqa ./tests/canvas -run '^TestYjsBrowserFixture$' -count=1 -timeout 50m -v
+```
+
+在另一个终端进入 `frontend` 并读取同一目录中的清单。默认使用已安装的 Chrome。每种桌面用例使用新建的测试画布，结束后在临时目录创建 `stop-browser-fixture` 关闭测试进程。
+
+| 场景 | 命令与条件 |
+| --- | --- |
+| 默认 3 个节点 | `node tests/browser/check-tldraw-sync.mjs "$GLOWLOOM_BROWSER_QA_OUTPUT/browser-fixture.json"`。覆盖快拖、丢回执、同节点冲突、逐次撤销、多选平移、缩放、连线、并发正文和新建导演台 |
+| 移动触控 | `node tests/browser/check-tldraw-touch.mjs "$GLOWLOOM_BROWSER_QA_OUTPUT/browser-fixture.json"`。390 px 宽视口触控拖动与双指缩放 |
+| 2,000 节点 | 启动测试 API 时设 `GLOWLOOM_BROWSER_QA_NODES=2000`。重复桌面用例，核对挂载数、双人持续拖动与返回原点松手 |
+| 原生 WebSocket | 在另一张 2,000 节点画布运行 `node tests/browser/check-tldraw-wire.mjs "$GLOWLOOM_BROWSER_QA_OUTPUT/browser-fixture.json"`。浏览器通过两个独立回环 TCP 隧道连接同一服务，按方向限制吞吐量，队友收到实际更新后再断线 |
+| 房间重建 | 同上加 `--empty-room`。双方同时掉线 1.8 秒，房间被释放，重新加入时必须按完整场景恢复 |
+| 弱网首次打开 | 在 2,000 节点测试中运行 `node tests/browser/check-tldraw-wire.mjs "$GLOWLOOM_BROWSER_QA_OUTPUT/browser-fixture.json" --cold=128`，再以 `--cold=256` 重复。两种带宽均从建连开始限速，界面可见后立即松手 17 次，检查第一次 SDK 握手和刷新 |
+| 成员角色 | 新建测试进程时指定 `GLOWLOOM_BROWSER_QA_TEAM_ACCESS=true`，仅监听回环地址。启动后立即运行 `node tests/browser/check-tldraw-access.mjs "$GLOWLOOM_BROWSER_QA_OUTPUT/browser-fixture.json"`。测试管理员通过团队接口降权后恢复，核对原连接的读写与刷新 |
+| 成员与席位 | 在 `backend` 运行 `go test -race ./tests/canvas -run 'TestYjsProjectEditorCapacity|TestYjsTeamDowngrade|TestTldrawSocket'`。8 位成员占用编辑席位时，第 9 位只能读取，释放席位后复用原连接继续写入 |
+| 跨服务 | 沿用仓库独立画布集成环境运行 `go test -race -count=1 -run '^TestIndependentCanvas' ./tests/canvas`，使用业务库和独立画布库、Redis、Kafka 及真实 Chrome。验证创建、续写的两次回执和刷新后的 tldraw 卡片 |
+
+**2026-12-21 本地验收（UTC）**
+
+Next.js 生产构建、两个独立 Chrome 上下文、两个真实测试账号、Go、Node 协作运行时及隔离 PostgreSQL。单人每轮 41 次松手，双人每轮各 65 次。两条 WebSocket 分别每方向延迟 415 和 370 ms，叠加 ±46 ms 抖动。
+
+| 节点数 | 单人帧间隔 P95 | 双人甲 / 乙 P95 | 松手后位置偏差超过 1 px 的帧 |
+| --- | --- | --- | --- |
+| 3 | 18.9 ms | 18.0 / 18.5 ms | 0 |
+| 2,000 | 18.6 ms | 17.7 / 18.9 ms | 0 |
+
+2,000 个节点的视口挂载 6 张卡片。两端持续拖动各 150 个指针事件，前两次尚在点击门槛内，其余 148 次均匹配卡片位置。事件时间戳到卡片样式更新的 P95 为 16.2 和 17.1 ms，从浏览器开始分发事件算起分别为 1.1 和 1.0 ms。手势回到原点没有产生提交。单独的冷启动按下探针曾测到约 50 ms 帧间隔，尚不能保证每帧都在 16.7 ms 内完成。
+
+原生 WebSocket 通过两个 TCP 隧道，每方向 256 kbps。甲、乙拖动阶段单向延迟 320 和 240 ms，叠加 ±50 ms 抖动。甲断线 1.8 秒。甲 64 次松手停回原点或 113 次松手跨重连继续操作，乙各 65 次。两种场景各跑三轮，共 921 次松手，无回跳、卡片卸载和超过 50 ms 的主线程长任务。场景在切断后 4.09～4.27 秒重连，双端刷新坐标一致。两次服务端规范化增量命中原提交校验，未读取整版历史。双方同时离开后重建房间约 6.81 秒，另测 129 次松手均正确。
+
+额外给场景握手增加 240 ms 延迟，使旧回执先到。修复前出现 55 个偏移 24 px 的帧，修复后为 0。另一个失败样本中，规范化更新导致多读整版历史，耗时约 5.3 秒。会话测试覆盖缺失身份、他人提交、摘要或内容不匹配时仍读取历史。
+
+首次打开 2,000 节点画布时，旧流程在约 10 秒因心跳超时断开。修复握手与超时后，128 kbps 下采用文本快照，约 36.2 秒可见、42.3 秒完成握手。改用单帧二进制后分别为 29.8 和 36.1 秒。256 kbps 下分别为 16.0 和 19.2 秒。两档在场景握手前的 17 次松手均未回跳，刷新后位置一致。限速仅作用于 WebSocket。
+
+在单独启用统计扩展的隔离 PostgreSQL 实例中复测业务保存。设置 `GLOWLOOM_CANVAS_PERF=1` 和 `GLOWLOOM_CANVAS_WS_DELTA=1`，运行 `TestYjsSyncPerformance` 与 `TestYjsWebSocketSnapshotPerformance`。50、200、2,000 节点各采样 36 次。2,000 节点下，增量拖动回执 P95 为 8.5 ms，三条认证连接中最晚收到增量的 P95 为 14.0 ms。使用不含位置快速处理的测试适配器完整重算时，拖动 P95 为 320.8 ms。两条路径使用不同的测试入口，只用于定位耗时。这些数字不包括 SDK 绘制或额外的网络限速。
+
+团队管理员通过正式接口把测试成员改为只读，尝试拖动无提交。恢复角色后原连接移动 28 px，另一端刷新后位置一致。9 账号席位与独立服务的创建、更新、撤权及 Kafka 重投均在 Go 竞态检测下通过。移动端采用 390 × 844 Chrome 触控模拟，12 次松手及双指缩放通过。Agent 使用测试响应。以上只计本地受控验证，商业授权、跨副本路由、运营商网络及真机触控需另行验收。
 
 ### 4. 验证矩阵
 

@@ -1,4 +1,4 @@
-import { mockFn, stubGlobal } from "./test-mocks";
+import { mockFn } from "./test-mocks";
 
 const { serialize, deserialize } = require("@ungap/structured-clone") as {
   serialize: (value: unknown) => unknown;
@@ -16,14 +16,15 @@ process.env.GLOWLOOM_BACKEND_ORIGIN = "http://backend.invalid";
 
 // jsdom does not implement layout observation used by Radix form controls.
 // Browser validation covers dimensions; these tests cover events and FormData.
-stubGlobal(
-  "ResizeObserver",
-  class {
+// This baseline must survive per-test restoreGlobals(), including when
+// a test temporarily substitutes its own ResizeObserver.
+if (typeof window !== "undefined" && !globalThis.ResizeObserver) {
+  globalThis.ResizeObserver = class {
     observe() {}
     unobserve() {}
     disconnect() {}
-  },
-);
+  };
+}
 
 // cmdk scrolls keyboard-selected options; jsdom has no scrolling layout.
 if (
@@ -54,4 +55,5 @@ if (
 ) {
   HTMLElement.prototype.setPointerCapture = () => undefined;
   HTMLElement.prototype.releasePointerCapture = () => undefined;
+  HTMLElement.prototype.hasPointerCapture = () => false;
 }

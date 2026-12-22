@@ -5,6 +5,7 @@ import { TooltipProvider } from "../../src/components/ui/tooltip";
 import { CanvasProviders } from "../../src/components/canvas/editor";
 import { serviceGraph } from "../../src/components/canvas/service-graph";
 import { CanvasYjsLiveSession } from "../../src/components/canvas/yjs-live-session";
+import { CanvasSceneSync } from "@/components/canvas-editor/tldraw/sync";
 import "../../src/app/globals.css";
 import "@/components/canvas-editor/node-styles.css";
 import CanvasPage from "@/components/canvas-editor/editor/canvas-editor.tsx";
@@ -29,6 +30,7 @@ function LiveCanvasFixture({ scope }: { scope: Record<string, string> }) {
   const [client] = useState(
     () =>
       new CanvasYjsLiveSession({
+        scene: new CanvasSceneSync(),
         canvasID: scope.canvas,
         projectID: scope.project,
         actorID: scope.actor,
@@ -61,15 +63,19 @@ function LiveCanvasFixture({ scope }: { scope: Record<string, string> }) {
     >
       {view.document && (
         <CanvasPage
-          key={view.dto?.revision}
           documentIntegration={{
+            scene: client.scene,
             projectId: scope.project,
+            getDocumentEpoch: client.getDocumentEpoch,
+            getWriteBase: client.getWriteBase,
             initialState: view.document,
             viewStateKey: "independent-canvas-fixture",
             mediaEnabled: false,
             canNavigate: true,
             frozen: !view.writable,
-            onChange: () => {},
+            admit: client.canAccept,
+            onChange: client.change,
+            textBinding: client.textBinding,
             toolbar: () => null,
           }}
         />

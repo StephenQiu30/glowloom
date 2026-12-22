@@ -14,7 +14,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
-	"gorm.io/gorm"
 
 	agentdomain "github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
 	agentwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/agent"
@@ -23,7 +22,7 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/tests/agentfixture"
 )
 
-func browserAgentDrafts(t *testing.T, database *gorm.DB, runtime *yjsruntime.Client, actor identity.Principal, project, canvasID uuid.UUID) func(context.Context) error {
+func browserAgentDrafts(t *testing.T, runtime *yjsruntime.Client, actor identity.Principal, project, canvasID uuid.UUID) func(context.Context) error {
 	t.Helper()
 	parsed, err := url.Parse(os.Getenv("GLOWLOOM_TEST_CANVAS_DB_DSN"))
 	require.NoError(t, err)

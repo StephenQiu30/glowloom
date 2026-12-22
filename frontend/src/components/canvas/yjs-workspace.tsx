@@ -15,6 +15,7 @@ import { createPortal } from "react-dom";
 import { CloudOff, Forward } from "lucide-react";
 import { toast } from "@/components/feedback/notification";
 import dynamic from "next/dynamic";
+import { CanvasDirectorCard } from "@/components/canvas-editor/director/canvas-director-card.tsx";
 import { createCanvasDomainConnector } from "./lib/canvas-domain-connection";
 import { createCanvasAudioConnector } from "./lib/canvas-audio-connection";
 import { previewCanvasAudioConnection } from "@/components/canvas-editor/lib/canvas-audio-connection-preview.ts";
@@ -33,6 +34,7 @@ import {
 } from "@/components/canvas-editor/lib/canvas-work-area.ts";
 import { createCanvasAssistantAdoption } from "./assistant/canvas-assistant-adoption";
 import { canvasSaveState } from "./lib/canvas-save-state";
+import { CanvasSceneSync } from "@/components/canvas-editor/tldraw/sync";
 import { CanvasYjsLiveSession } from "./yjs-live-session";
 import {
   CanvasGenerationPanel,
@@ -214,6 +216,7 @@ export function YjsCanvasWorkspace(
   const [client] = useState(
     () =>
       new CanvasYjsLiveSession({
+        scene: new CanvasSceneSync(),
         ...props,
         csrf: getCSRFToken,
         renew: async (signal) => {
@@ -746,6 +749,7 @@ function CollaborativeEditor({
         >
           <CanvasPage
             documentIntegration={{
+              scene: client.scene,
               projectId: projectID,
               noteActor:
                 session?.actor.id === actorID
@@ -826,7 +830,8 @@ function CollaborativeEditor({
                     compact
                   />
                 ) : type === "director" ? (
-                  <CanvasDirectorWorkspace
+                  <CanvasDirectorCard
+                    Workspace={CanvasDirectorWorkspace}
                     client={client}
                     nodeID={nodeID}
                     canvasID={canvasID}

@@ -130,6 +130,16 @@ type CanvasToolbarProps = {
   onShowImageInfoChange: (show: boolean) => void;
 };
 
+// Radix restores the trigger after its exit animation. A press on the new
+// card may already own focus and pointer capture by then. Let Escape restore
+// the trigger normally when the user has not moved into the canvas.
+function keepCanvasFocus(event: Event) {
+  if (
+    document.activeElement?.closest("[data-canvas-viewport], [role='dialog']")
+  )
+    event.preventDefault();
+}
+
 function CreationMenu({
   triggerRef,
   label,
@@ -171,6 +181,7 @@ function CreationMenu({
         align="center"
         sideOffset={side === "right" ? 12 : 8}
         collisionPadding={12}
+        onCloseAutoFocus={keepCanvasFocus}
         className="canvas-toolbox-menu"
         aria-label={label}
         data-canvas-no-zoom
@@ -659,6 +670,7 @@ export function CanvasToolbar({
         collisionPadding={12}
         className="canvas-mobile-create-menu w-auto max-w-[calc(100dvw-24px)]"
         aria-label="添加画布节点和素材"
+        onCloseAutoFocus={keepCanvasFocus}
         data-canvas-no-zoom
       >
         {dock}

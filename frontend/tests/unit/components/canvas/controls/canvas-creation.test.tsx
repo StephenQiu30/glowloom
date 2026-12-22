@@ -135,3 +135,19 @@ it("只读画布不允许创建、导入或整理", () => {
       .every((b) => b.hasAttribute("disabled")),
   ).toBe(true);
 });
+
+it.each([false, true])(
+  "新建后已按住卡片时，关闭菜单不能再夺回焦点，紧凑模式 %s",
+  async (compact) => {
+    const { onCreateNode } = toolbar({ compact });
+    if (compact)
+      fireEvent.click(screen.getByRole("button", { name: "添加节点" }));
+    fireEvent.click(button("3D"));
+    fireEvent.click(await screen.findByRole("menuitem", { name: /导演台/ }));
+    expect(onCreateNode).toHaveBeenCalledWith("director");
+    const viewport = screen.getByTestId("viewport");
+    viewport.focus();
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(document.activeElement).toBe(viewport);
+  },
+);

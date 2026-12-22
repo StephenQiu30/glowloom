@@ -20,6 +20,32 @@ import {
 import { isProjectID } from "@/components/projects/project";
 import { revision, validateHistoricalSnapshot } from "./service-document";
 
+// Mirror domain.Node.Footprint when older documents lack both dimensions.
+// This is display geometry only. The original DTO and its Yjs hash stay intact.
+function legacyFootprint(node: API.NodeDTO): API.NodeDTO {
+  if (node.width != null || node.height != null) return node;
+  switch (node.node_type) {
+    case "group":
+      return { ...node, width: 760, height: 480 };
+    case "video":
+    case "video_generation":
+      return { ...node, width: 560, height: 315 };
+    case "config":
+    case "generation":
+      return { ...node, width: 624, height: 352 };
+    case "timeline":
+      return { ...node, width: 640, height: 360 };
+    case "subject":
+      return { ...node, width: 352, height: 352 };
+    case "cinema_studio":
+      return { ...node, width: 400, height: 280 };
+    case "director":
+      return { ...node, width: 480, height: 320 };
+    default:
+      return { ...node, width: 320, height: 320 };
+  }
+}
+
 export function serviceGraph(
   dto: API.DocumentDTO,
   canvasID: string,
@@ -36,12 +62,7 @@ export function serviceGraph(
   )
     throw new Error("画布身份或协议不匹配，已停止编辑");
   revision(dto.revision);
-  // Older Yjs timelines omitted both dimensions. Keep the shared snapshot immutable.
-  const projected = dto.nodes.map((node) =>
-    node.node_type === "timeline" && node.width == null && node.height == null
-      ? { ...node, width: 640, height: 360 }
-      : node,
-  );
+  const projected = dto.nodes.map(legacyFootprint);
   validateHistoricalSnapshot({ ...dto, nodes: projected });
   const nodes = projected.map((node): CanvasNodeData => {
     const composer = node.config?.composer as PromptDraft | undefined;

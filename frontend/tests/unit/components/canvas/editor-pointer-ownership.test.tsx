@@ -6,6 +6,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
+import { canvasConnectionGeometry } from "@/components/canvas-editor/lib/canvas-connection-geometry";
 import { createPortal } from "react-dom";
 import type {
   CanvasDocumentIntegration,
@@ -373,7 +374,10 @@ function renderResizableNode(
     clientY: 140,
   };
   const readRect = () => ({
-    transform: element.style.transform,
+    transform: element.closest<HTMLElement>("[data-shape-id]")!.style.transform,
+    translate:
+      element.closest<HTMLElement>(".canvas-shape-content")!.style.translate ||
+      "",
     width: element.style.width,
     height: element.style.height,
   });
@@ -388,7 +392,8 @@ it("previews resize with the owning touch and publishes only its final geometry"
   fireEvent.pointerMove(handle, { ...owner, clientX: 70, clientY: 120 });
   flush();
   const preview = {
-    transform: "translate(70px, 120px)",
+    transform: "matrix(1, 0, 0, 1, 100, 140)",
+    translate: "-30px -20px",
     width: "350px",
     height: "220px",
   };
@@ -416,7 +421,8 @@ it("previews resize with the owning touch and publishes only its final geometry"
     buttons: 0,
   });
   expect(readRect()).toEqual({
-    transform: "translate(60px, 110px)",
+    transform: "matrix(1, 0, 0, 1, 60, 110)",
+    translate: "",
     width: "360px",
     height: "230px",
   });
@@ -514,7 +520,8 @@ it.each(["remote geometry", "write permission"])(
     fireEvent.pointerUp(window, { ...moved, buttons: 0 });
     flush();
     expect(readRect()).toEqual({
-      transform: `translate(${saved.position.x}px, ${saved.position.y}px)`,
+      transform: `matrix(1, 0, 0, 1, ${saved.position.x}, ${saved.position.y})`,
+      translate: "",
       width: `${saved.width}px`,
       height: `${saved.height}px`,
     });
@@ -670,7 +677,10 @@ it("defers a decoded image's geometry until the last pointer is released", () =>
   expect(onChange.mock.lastCall?.[1]).toBe(true);
 });
 
-function renderDraggableNode(type: "image" | "text" = "image", frozen = false) {
+function renderDraggableNode(
+  type: "image" | "text" | "director" = "image",
+  frozen = false,
+) {
   const node = {
     id: "draggable-image",
     title: "拖动图片",
@@ -827,6 +837,22 @@ it("同一帧松手再次按下时不吞掉上一笔，第二次移动从上一�
     [220, true],
     [340, true],
   ]);
+});
+
+it("导演台短拖松手后紧接第二击，不能写回拖动前的位置", () => {
+  const { body, start, press, onChange } = renderDraggableNode("director");
+  const released = { ...start, clientX: start.clientX + 5 };
+  press();
+  fireEvent.pointerMove(body, released);
+  fireEvent.pointerUp(body, { ...released, buttons: 0 });
+  fireEvent.click(body, { detail: 1 });
+  expect(onChange.mock.lastCall?.[0].nodes[0].position.x).toBe(25);
+  fireEvent.pointerDown(body, released);
+  fireEvent.mouseDown(body, { ...released, detail: 2 });
+  fireEvent.pointerUp(body, { ...released, buttons: 0 });
+  fireEvent.click(body, { detail: 2 });
+  fireEvent.doubleClick(body, { detail: 2 });
+  expect(onChange.mock.lastCall?.[0].nodes[0].position.x).toBe(25);
 });
 
 it("原地双击仍进入正文编辑且不移动节点", () => {
@@ -1472,9 +1498,11 @@ it("搜索定位图片会展开创作面板并一起取景，不改画布内容"
   fireEvent.click(screen.getByText("搜索后定位"));
   act(() => jest.advanceTimersByTime(500));
   expect(screen.getByText("创作面板")).toBeTruthy();
-  expect(
-    surface.querySelector<HTMLElement>("[data-canvas-world]")!.style.transform,
-  ).toContain("-143px");
+  const camera = surface.querySelector<HTMLElement>("[data-canvas-world]")!
+    .style.transform;
+  // The SDK aligns the HTML layer to a subpixel offset at each zoom level.
+  const y = camera.match(/translate\([^,]+,\s*(-?[\d.]+)px\)/)?.[1];
+  expect(Math.round(Number(y))).toBe(-143);
   expect(onChange).not.toHaveBeenCalled();
 });
 it("提示词获得焦点才取景，不重建面板或改动视频节点", () => {
@@ -1647,3 +1675,48 @@ it.each(["双击", "打开助手", "拖动"])(
     expect(screen.getByText("创作面板")).toBe(panel);
   },
 );
+
+it("SDK 反向绑定跟随拖动预览，取消时恢复点击区域和可见线", () => {
+  jest.useFakeTimers();
+  jest
+    .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+    .mockReturnValue(new DOMRect(0, 0, 1440, 900));
+  const nodes = ["a", "b"].map((id, i) => ({
+    id,
+    title: id,
+    type: "image" as const,
+    position: { x: i ? 0 : 300, y: 0 },
+    width: 120,
+    height: 100,
+  }));
+  const { surface } = renderEditor(nodes, false, [
+    { id: "edge", fromNodeId: "a", toNodeId: "b" },
+  ]);
+  const body = surface.querySelector('[data-node-id="a"] .canvas-node-body')!;
+  const paths = () =>
+    Array.from(
+      surface.querySelectorAll('[data-canvas-edge-id="edge"] path'),
+      (path) => path.getAttribute("d"),
+    );
+  const initial = canvasConnectionGeometry({ x: 420, y: 50 }, { x: 0, y: 50 });
+  const next = canvasConnectionGeometry({ x: 460, y: 70 }, { x: 0, y: 50 });
+  const start = {
+    pointerId: 40,
+    pointerType: "mouse",
+    button: 0,
+    buttons: 1,
+    clientX: 318,
+    clientY: 25,
+  };
+  fireEvent.pointerDown(body, start);
+  fireEvent.pointerMove(window, { ...start, clientX: 358, clientY: 45 });
+  act(() => {
+    jest.advanceTimersByTime(24);
+  });
+  expect(paths()).toEqual([next.path, next.path]);
+  fireEvent.pointerCancel(window, start);
+  act(() => {
+    jest.advanceTimersByTime(24);
+  });
+  expect(paths()).toEqual([initial.path, initial.path]);
+});

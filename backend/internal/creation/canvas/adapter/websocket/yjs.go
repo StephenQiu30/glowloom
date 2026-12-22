@@ -16,6 +16,8 @@ import (
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 )
 
+const sceneDownloadTimeout = 60 * time.Second
+
 // WithYjs enables collaboration only when the private runtime is configured.
 func (h *Handler) WithYjs(service *application.YjsService) *Handler { h.yjs = service; return h }
 func (h *Handler) serveYjs(ctx context.Context, request *http.Request, conn *websocket.Conn, id uuid.UUID, join incoming, messages, cursors <-chan incoming, syncRequests <-chan struct{}, send func(packet) bool, finish func(string, int), log *slog.Logger) {
@@ -23,6 +25,25 @@ func (h *Handler) serveYjs(ctx context.Context, request *http.Request, conn *web
 		send(packet{Type: "error", Status: 422, Code: "invalid_join"})
 		return
 	}
+	var scene application.SceneStream
+	var sceneWritable bool
+	var pingAfter time.Time
+	var frames <-chan []byte
+	var sceneCancel context.CancelFunc
+	var authored struct {
+		epoch uuid.UUID
+		seq   application.Revision
+		push  []byte
+	}
+	wantsScene := request.URL.Query().Get("tldraw") == "1"
+	defer func() {
+		if sceneCancel != nil {
+			sceneCancel()
+		}
+		if scene != nil {
+			scene.Close()
+		}
+	}()
 	incremental := request.URL.Query().Get("yjs_delta") == "1"
 	positions := request.URL.Query().Get("yjs_positions") == "1"
 	suppressEcho := request.URL.Query().Get("presence_echo") == "0"
@@ -119,6 +140,9 @@ func (h *Handler) serveYjs(ctx context.Context, request *http.Request, conn *web
 			var cursor application.YjsDeltaRange
 			if incremental {
 				cursor = application.YjsDeltaRange{Epoch: lastEpoch, FromSeq: lastSeq, FromRevision: lastRevision, Positions: positions}
+				if wantsScene {
+					cursor.SessionID = join.ClientID
+				}
 			}
 			head, deltas, err := h.yjs.Changes(operationCtx, actor, id, cursor)
 			if err != nil {
@@ -147,6 +171,18 @@ func (h *Handler) serveYjs(ctx context.Context, request *http.Request, conn *web
 				}
 				if !send(packet{Type: "yjs_delta", YjsDelta: &yjsDeltaBatch{Epoch: head.Epoch, FromSeq: lastSeq, Updates: deltas}, ActorID: actor.ID}) {
 					return false
+				}
+				if scene != nil {
+					for _, update := range deltas {
+						var push []byte
+						if authored.epoch == head.Epoch && authored.seq == update.CommitSeq {
+							push, authored.push = authored.push, nil
+						}
+						if err := scene.Commit(update, push); err != nil {
+							finish("scene_commit_failed", 0)
+							return false
+						}
+					}
 				}
 				lastSeq, lastRevision = last.CommitSeq, last.Document.Revision
 				return true
@@ -186,7 +222,50 @@ func (h *Handler) serveYjs(ctx context.Context, request *http.Request, conn *web
 		if len(state.State) == 0 {
 			return send(packet{Type: "yjs_migration_required", YjsState: &state, ActorID: actor.ID})
 		}
-		if !send(packet{Type: "yjs_snapshot", YjsState: &state, ActorID: actor.ID}) {
+		if wantsScene {
+			if scene == nil || lastEpoch != state.Epoch {
+				// Restore on the existing authenticated socket so that its
+				// receipt survives. Stop delivering the old room first.
+				if scene != nil {
+					sceneCancel()
+					scene.Close()
+				}
+				var lifetime context.Context
+				lifetime, sceneCancel = context.WithCancel(ctx)
+				scene, err = h.yjs.OpenScene(lifetime, state, actor.ID, join.ClientID)
+				if err != nil {
+					finish("scene_unavailable", 0)
+					return false
+				}
+				frames = sceneMessages(lifetime, scene)
+				sceneWritable = state.Document.Permissions.Write
+			} else if err := scene.Reset(state); err != nil {
+				finish("scene_refresh_failed", 0)
+				return false
+			}
+		}
+		initial := packet{Type: "yjs_snapshot", YjsState: &state, ActorID: actor.ID}
+		// Only a transport rejoin may resume. An explicit resync, a missing
+		// delta or a version restore must install a full authorized snapshot.
+		if lastSeq < 0 && wantsScene && incremental && join.Resume != nil {
+			batch, resumeErr := h.resumeScene(operationCtx, actor, state, join.ClientID, join.Resume, positions)
+			if resumeErr != nil {
+				fail("", resumeErr)
+				return false
+			}
+			if batch != nil {
+				initial = packet{Type: "tldraw_resume", YjsDelta: batch, Permissions: &state.Document.Permissions, ActorID: actor.ID}
+			}
+		}
+		if wantsScene && initial.largeSnapshot() {
+			// A WebSocket Pong cannot overtake the snapshot already in
+			// the TCP send queue. Retain the 5s authorization checks.
+			if !send(packet{Type: "tldraw_loading", ActorID: actor.ID}) {
+				return false
+			}
+			pingAfter = time.Now().Add(sceneDownloadTimeout)
+		}
+		if !send(initial) {
 			return false
 		}
 		lastEpoch = state.Epoch
@@ -231,9 +310,30 @@ func (h *Handler) serveYjs(ctx context.Context, request *http.Request, conn *web
 	ticker := time.NewTicker(5 * time.Second)
 	defer ticker.Stop()
 	for {
+		if scene != nil && sceneWritable != seatWritable {
+			if err := scene.SetWritable(seatWritable); err != nil {
+				finish("scene_access_failed", 0)
+				return
+			}
+			sceneWritable = seatWritable
+		}
 		select {
 		case <-ctx.Done():
 			return
+		case frame, ok := <-frames:
+			if !ok {
+				finish("scene_stream_closed", 0)
+				return
+			}
+			if !canReuseWakeAuth() {
+				if _, err := authorize(); err != nil {
+					fail("", err)
+					return
+				}
+			}
+			if !send(packet{Type: "tldraw", Scene: frame, SceneEpoch: &lastEpoch}) {
+				return
+			}
 		case <-presenceSuperseded:
 			finish("superseded", 0)
 			return
@@ -250,18 +350,47 @@ func (h *Handler) serveYjs(ctx context.Context, request *http.Request, conn *web
 				return
 			}
 		case <-ticker.C:
-			pingCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-			err := conn.Ping(pingCtx)
-			cancel()
-			if err != nil {
-				finish("ping_failed", int(websocket.CloseStatus(err)))
-				return
+			if !time.Now().Before(pingAfter) {
+				pingCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+				err := conn.Ping(pingCtx)
+				cancel()
+				if err != nil {
+					finish("ping_failed", int(websocket.CloseStatus(err)))
+					return
+				}
 			}
 			if !syncHead(false, true) {
 				return
 			}
 			h.updatePresence(id, actorID, join.ClientID, presenceWake, nil)
 		case msg := <-messages:
+			if msg.Type == "tldraw" {
+				// A restore can switch epochs while the browser has old frames
+				// in flight. Never deliver them to the replacement SDK session.
+				if msg.SceneEpoch == uuid.Nil || scene == nil {
+					finish("invalid_scene_frame", 0)
+					return
+				}
+				if msg.SceneEpoch != lastEpoch {
+					continue
+				}
+				if !canReuseWakeAuth() {
+					if _, err := authorize(); err != nil {
+						fail("", err)
+						return
+					}
+				}
+				if scene.ClientFrame(msg.Body) != nil {
+					finish("invalid_scene_frame", 0)
+					return
+				}
+				// The client has received its document. Allow the first
+				// native scene to drain, without extending the deadline.
+				if until := time.Now().Add(10 * time.Second); pingAfter.After(until) {
+					pingAfter = until
+				}
+				continue
+			}
 			actor, err := authorize()
 			if err != nil {
 				if !fail(msg.OpID, err) {
@@ -359,14 +488,23 @@ func (h *Handler) serveYjs(ctx context.Context, request *http.Request, conn *web
 				if !syncHead(true, false) {
 					return
 				}
-			case "yjs_submit", "yjs_resolve":
+			case "tldraw_commit", "yjs_submit", "yjs_resolve":
+				var push []byte
+				if msg.Type == "tldraw_commit" {
+					if scene == nil || (len(msg.Scene) > 0 && !validScenePush(msg.Scene)) {
+						finish("invalid_scene_submit", 0)
+						return
+					}
+					push = msg.Scene
+				}
+				submit := msg.Type != "yjs_resolve"
 				var input application.YjsUpdate
 				if !decodeYjsBody(msg.Body, &input) || input.SessionID != join.ClientID || input.UpdateID.String() != msg.OpID {
 					send(packet{Type: "error", OpID: msg.OpID, Status: 422, Code: "invalid_message"})
 					continue
 				}
 				var receipt *application.YjsReceipt
-				if msg.Type == "yjs_submit" && accessWritable && seatWritable {
+				if submit && accessWritable && seatWritable {
 					// Submit already resolves the immutable receipt before preparing
 					// an edit, and rechecks under the document lock at commit.
 					input.RequireGuard = true
@@ -376,11 +514,14 @@ func (h *Handler) serveYjs(ctx context.Context, request *http.Request, conn *web
 				} else {
 					// A downgraded session can still recover an earlier receipt.
 					receipt, err = h.yjs.Resolve(operationCtx, actor, id, input)
-					if err == nil && receipt == nil && msg.Type == "yjs_submit" {
+					if err == nil && receipt == nil && submit {
 						err = errReadOnly
 					}
 				}
 				if err != nil {
+					if len(push) > 0 && input.Epoch == lastEpoch && scene.ClientFrame(push) != nil {
+						return
+					}
 					if !fail(msg.OpID, err) {
 						return
 					}
@@ -390,10 +531,26 @@ func (h *Handler) serveYjs(ctx context.Context, request *http.Request, conn *web
 				// sender disconnects or waits on its own projection. The sender
 				// already reads the authorized head below before its receipt.
 				accepted := receipt != nil && receipt.Status == application.YjsReceiptStatusAccepted
-				if accepted {
+				if accepted && len(push) > 0 {
+					authored.epoch, authored.seq, authored.push = receipt.Epoch, receipt.CommitSeq, push
+				}
+				if accepted && len(push) == 0 {
 					h.notifyExcept(id, wake)
 				}
-				if !syncHead(!incremental, false) {
+				ok := syncHead(!incremental, false)
+				if accepted && len(push) > 0 {
+					// Let the SDK apply the validated diff on its originating
+					// session before waking other gateways. The event remains
+					// durable even if the sender disconnected.
+					h.notifyExcept(id, wake)
+					push, authored.push = authored.push, nil
+				}
+				if !ok {
+					return
+				}
+				// A duplicate receipt, rejected request or snapshot has no
+				// corresponding patch. Settle its SDK clock without write access.
+				if len(push) > 0 && input.Epoch == lastEpoch && scene.ClientFrame(push) != nil {
 					return
 				}
 				if receipt == nil {

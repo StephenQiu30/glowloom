@@ -223,9 +223,14 @@ func TestIndependentCanvasDatabaseWritesAndDeliversYjs(t *testing.T) {
 		readYjsUntil(t, socket, func(packet yjsPacket) bool { return packet.Type == "yjs_snapshot" })
 	}
 	if browser != "" || os.Getenv("GLOWLOOM_TEST_CANVAS_AGENT_LOOP") == "1" {
+		// The Pi fixture creates a text card, then continues on the same
+		// card. Each tool call must leave exactly one independent receipt.
+		var receipts []string
+		require.NoError(t, db.Raw(`SELECT (receipt->>'name') || '/' || (receipt->>'status')
+			FROM canvas.mcp_call_receipt WHERE run_id=? AND document_id=?
+			ORDER BY (receipt->'result'->>'commit_seq')::bigint`, run.RootRunID, project.CanvasID).Scan(&receipts).Error)
+		require.Equal(t, []string{"create_scene/completed", "patch_nodes/completed"}, receipts)
 		var count int
-		require.NoError(t, db.Raw(`SELECT count(*) FROM canvas.mcp_call_receipt WHERE run_id=? AND document_id=?`, run.RootRunID, project.CanvasID).Scan(&count).Error)
-		require.Equal(t, 1, count)
 		require.NoError(t, backendDB.Raw(`SELECT count(*) FROM agent_business.call_receipt WHERE root_run_id=?`, run.RootRunID).Scan(&count).Error)
 		require.Zero(t, count)
 	}

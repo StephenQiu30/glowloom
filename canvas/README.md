@@ -1,20 +1,20 @@
 # 织光画布协作核心
 
-提供 Yjs 文档、Tiptap 绑定、增量接受、协作会话、个人撤销、journal、重连查证和版本恢复原语。
+提供 tldraw 场景、Yjs 业务文档、Tiptap 绑定、增量接受、个人撤销、本地恢复日志、重连查证和历史恢复。
 
-Compose 的 `canvas` 镜像同时运行 Go Canvas 和 Yjs CRDT。Yjs 合并并发更新、校验协作候选，Go 负责鉴权、持久化、广播和 MCP。Go 通过容器内 `grpc://127.0.0.1:4402` 调用 Yjs。前端从 `@glowloom/canvas` 的共享子路径使用同一数据合同。架构与职责见[设计 17](../workspace/content/design/17-画布Yjs协作编辑设计.md)。
+Compose 的 `canvas` 镜像同时运行 Go Canvas 和 Node 协作服务。Go 负责鉴权、持久化、事件投递和 MCP，通过内部 `grpc://127.0.0.1:4402` 调用候选计算与双向 `SyncScene`。前端从 `@glowloom/canvas` 的共享子路径使用同一数据合同。架构与职责见[设计17](../workspace/content/design/17-画布Yjs协作编辑设计.md#tldraw-scene)。
 
 本地 Backend 的 api、worker、relay、all 角色启动时必须配置 `GLOWLOOM_CANVAS_LIFECYCLE_ORIGIN` 和独立服务凭据。Compose 已配置服务地址。
 
 在本目录执行 `pnpm install --frozen-lockfile` 和 `pnpm build`，再安装前端本地依赖或运行 Go 协作集成测试。`pnpm test` 会先编译，再对产物运行测试。
 
-本包只计算候选，不直连业务数据库，也不广播。Go 负责业务校验、持久化和提交后广播；测试内存存储不作为运行时后备。Go 接口与协作服务接线的实施状态以根目录 BACKLOG 为准，不能将核心测试通过等同于多人服务已经启用。
+服务不直连业务库。Yjs 在隔离文档中计算候选，tldraw 的 `TLSocketRoom` 按画布和 epoch 维护场景记录、同步时钟与在线成员。仅 Go 已接受的修改可以写入场景记录。进程内房间在最后一个成员离开后释放。部署多个副本时需保证同一画布路由到同一活动房间。
 
 最初导入的 JavaScript 基线及逐文件摘要见 `source-manifest.json`；第三方许可见前端公开许可声明。
 
 ## NestJS 运行时开发
 
-Canvas 使用 Nest CLI Standard mode 并按 `agent/` 同款分层组织。`src/main.ts` 启动应用，`AppModule` 装配 `ConfigModule`、`HealthModule` 和 `RuntimeModule`。`src/config/` 校验配置，`src/common/` 维护守卫与错误分类。`src/modules/runtime/grpc/` 中的 Controller 通过 `RuntimeService` 调用 `engine/` 中的无状态 Yjs 候选计算。`src/modules/health/` 提供 HTTP 健康探针。前后端共享的文档、会话及编解码分别位于 `src/document/`、`src/collaboration/`、`src/protocol/`。规范见 [项目工程规范](../workspace/PROJECT.md#nestjs-服务)。
+Canvas 使用 Nest CLI Standard mode 并按 `agent/` 同款分层组织。`src/main.ts` 启动应用，`AppModule` 装配 `ConfigModule`、`HealthModule` 和 `RuntimeModule`。`src/config/` 校验配置，`src/common/` 维护守卫与错误分类。`src/modules/runtime/grpc/` 中的 Controller 通过 `RuntimeService` 调用 `engine/` 中的无状态 Yjs 候选计算，`SyncScene` 由 `SceneRooms` 管理。`src/modules/health/` 提供 HTTP 健康探针。前后端共享的文档、会话及编解码分别位于 `src/document/`、`src/collaboration/`、`src/protocol/`。规范见 [项目工程规范](../workspace/PROJECT.md#nestjs-服务)。
 
 在 `canvas/` 设置 `GLOWLOOM_COLLAB_RUNTIME_TOKEN` 后运行 `pnpm dev`。新增功能用 `pnpm exec nest generate module modules/<feature>`，再按需生成 Controller 或 Service。RPC 定义使用 `pnpm proto:generate` 生成 TypeScript 绑定。运行 `pnpm lint`、`pnpm format:check`、`pnpm typecheck` 和 `pnpm test` 验证改动。
 
@@ -22,7 +22,11 @@ Canvas 使用 Nest CLI Standard mode 并按 `agent/` 同款分层组织。`src/m
 
 `frontend/src/components/canvas-editor/` 维护编辑器源码。`frontend/src/components/canvas/` 负责账号与空间、业务适配及协作会话装配。正式 `/canvas` 通过 `YjsCanvasWorkspace` 使用编辑器与技能工作流。源码归属见[设计 10](../workspace/content/design/10-画布交互设计.md)。
 
-React、Tiptap、ProseMirror、Yjs 的实例一致性由前端包边界测试检查。服务 Dockerfile 使用协作运行时代码与私有 RPC 合同；前端 UI 由 Next.js 编译。来源清单记录最初导入的历史路径，许可见前端声明。
+前端 `TldrawEditor` 与 `TLSyncClient` 和服务端 `@tldraw/sync-core` 使用同一版本。商业生产部署需先确认 [tldraw 许可](https://tldraw.dev/community/license)，构建前端时传入 `NEXT_PUBLIC_TLDRAW_LICENSE_KEY`。本地双账号和弱网验证见[计划19](../workspace/content/plan/19-画布Yjs协作编辑实施计划.md#tldraw-verification)。
+
+场景升级先部署带 `SyncScene` 的 Canvas 服务，再部署前端。新前端的场景握手依赖新版服务，旧页面仍可使用原连接协议。若回退，先切回旧前端，待新协议连接退出后再回退服务。此次升级无需清空画布或迁移数据库。
+
+tldraw、React、Tiptap、ProseMirror、Yjs 的实例一致性由前端包边界测试检查。服务 Dockerfile 使用协作运行时代码与私有 RPC 合同；前端 UI 由 Next.js 编译。来源清单记录最初导入的历史路径，许可见前端声明。
 
 验证命令：
 

@@ -107,6 +107,7 @@ function setup(
   renew: (signal: AbortSignal) => Promise<void> = async () => {},
   configure?: (document: API.DocumentDTO) => void,
   sendSnapshot = true,
+  scene?: import("@/components/canvas-editor/tldraw/sync").CanvasSceneSync,
 ) {
   stubGlobal("crypto", webcrypto);
   const actorID = crypto.randomUUID(),
@@ -162,6 +163,7 @@ function setup(
   const sockets: Socket[] = [];
   const client = new CanvasYjsLiveSession({
     recoveryJournal: false,
+    scene,
     canvasID,
     projectID,
     actorID,
@@ -185,6 +187,32 @@ function setup(
     });
   return { client, sockets, state, actorID, nodeID };
 }
+it("大画布下载只延长本次等待，下一帧到达后恢复常规超时", async () => {
+  jest.useFakeTimers();
+  try {
+    const { sockets, state, actorID } = setup(
+      false,
+      undefined,
+      undefined,
+      false,
+    );
+    const socket = sockets[0];
+    socket.receive({ type: "tldraw_loading", actor_id: actorID });
+    await jest.advanceTimersByTimeAsync(45000);
+    expect(socket.readyState).toBe(1);
+    socket.receive({
+      type: "yjs_snapshot",
+      actor_id: actorID,
+      yjs_state: state,
+    });
+    await jest.advanceTimersByTimeAsync(19999);
+    expect(socket.readyState).toBe(1);
+    await jest.advanceTimersByTimeAsync(1);
+    expect(socket.readyState).toBe(3);
+  } finally {
+    jest.useRealTimers();
+  }
+});
 it("撤销旧连接只清除原画布，不能触发新空间的权限刷新", async () => {
   const original = getCreationScope();
   const { client, sockets } = setup();
@@ -6057,6 +6085,140 @@ it("在检查字节前拒绝超出节点或连线数量的本地修改", async (
   expect(client.canAccept({ ...graph, connections: Array(4_001) })).toBe(false);
   expect(client.canAccept(graph)).toBe(true);
 });
+it("回执先于 SDK 重连时，保留回到原点的松手，握手后只提交一次", async () => {
+  const { CanvasSceneSync } =
+    await import("@/components/canvas-editor/tldraw/sync");
+  const { sceneRecords } =
+    await import("@/components/canvas-editor/tldraw/scene");
+  const scene = new CanvasSceneSync();
+  const { client, nodeID, sockets, state, actorID } = setup(
+    false,
+    undefined,
+    undefined,
+    true,
+    scene,
+  );
+  await retryAssertion(() => expect(client.getSnapshot().writable).toBe(true));
+  const shape = sceneRecords(client.getSnapshot().document!)[0];
+  const connect = (socket: Socket, x: number) => {
+    const hello = socket.sent.find((m) => m.type === "tldraw")!.body as {
+      connectRequestId: string;
+    };
+    socket.receive({
+      type: "tldraw",
+      scene_epoch: state.epoch,
+      scene: {
+        type: "connect",
+        connectRequestId: hello.connectRequestId,
+        serverClock: x + 1,
+        isReadonly: false,
+        hydrationType: "wipe_all",
+        diff: { [shape.id]: ["put", { ...shape, x }] },
+      },
+    });
+  };
+  const drop = (x: number) => {
+    const graph = client.getSnapshot().document!;
+    client.change(
+      {
+        ...graph,
+        nodes: graph.nodes.map((n) => ({ ...n, position: { x, y: 0 } })),
+      },
+      true,
+      [],
+      client.getWriteBase(),
+      new Set([nodeID]),
+    );
+  };
+  connect(sockets[0], 0);
+  await retryAssertion(() => expect(scene.hydrated).toBe(true));
+  drop(24);
+  const writes = (socket: Socket) =>
+    socket.sent.filter((p) => p.type === "tldraw_commit");
+  await retryAssertion(() => expect(writes(sockets[0])).toHaveLength(1));
+  const original = writes(sockets[0])[0];
+  const body = original.body as { update: string; payloadHash: string };
+  sockets[0].close();
+  drop(0);
+  window.dispatchEvent(new Event("online"));
+  await retryAssertion(() => expect(sockets).toHaveLength(2));
+  const socket = sockets[1];
+  socket.onopen?.();
+  const doc = new Y.Doc();
+  Y.applyUpdate(doc, Buffer.from(state.state, "base64"));
+  Y.applyUpdate(doc, Buffer.from(body.update, "base64"));
+  const graphHash = "b".repeat(64);
+  socket.receive({
+    type: "yjs_snapshot",
+    actor_id: actorID,
+    yjs_state: {
+      ...state,
+      graphHash,
+      commitSeq: "1",
+      state: Buffer.from(Y.encodeStateAsUpdate(doc)).toString("base64"),
+      document: {
+        ...serviceProjection(
+          readCanvasDocument(doc),
+          state.document as unknown as ServiceDocument,
+        ),
+        revision: "2",
+      },
+    },
+  });
+  doc.destroy();
+  await retryAssertion(() =>
+    expect(socket.sent.some((m) => m.type === "yjs_resolve")).toBe(true),
+  );
+  socket.receive({
+    type: "yjs_ack",
+    op_id: original.op_id,
+    yjs_receipt: {
+      status: "accepted",
+      epoch: state.epoch,
+      updateId: original.op_id,
+      payloadHash: body.payloadHash,
+      commitSeq: "1",
+      contentRevision: "2",
+      graphHash,
+      effect: "VISIBLE_CHANGE",
+      update: body.update,
+    },
+  });
+  await new Promise((resolve) => setTimeout(resolve, 90));
+  expect(writes(socket)).toHaveLength(0);
+  expect(scene.store.get(shape.id)).toMatchObject({ x: 0 });
+  connect(socket, 24);
+  await retryAssertion(() => expect(writes(socket)).toHaveLength(1));
+  expect(scene.store.get(shape.id)).toMatchObject({ x: 0 });
+  expect(writes(socket)[0].op_id).not.toBe(original.op_id);
+});
+
+it("原地松手结束手势，不重建快照或产生撤销与持久更新", async () => {
+  const { client, nodeID, sockets } = setup(true);
+  await retryAssertion(() => expect(client.getSnapshot().writable).toBe(true));
+  const graph = client.getSnapshot().document!;
+  const read = jest.spyOn(CollaborationSession.prototype, "snapshot", "get");
+  client.change(graph, false);
+  client.setMovePreview(new Map([[nodeID, { x: 45, y: 12 }]]));
+  client.change(
+    {
+      ...graph,
+      nodes: graph.nodes.map((node) =>
+        node.id === nodeID ? { ...node, position: { ...node.position } } : node,
+      ),
+    },
+    true,
+    [],
+    client.getWriteBase(),
+    new Set([nodeID]),
+  );
+  expect(read).not.toHaveBeenCalled();
+  expect(client.getSnapshot().document).toBe(graph);
+  expect(client.getSnapshot().dirty).toBe(false);
+  expect(client.getSnapshot().canUndo).toBe(false);
+  expect(sockets[0].sent.some((m) => m.type === "yjs_submit")).toBe(false);
+});
+
 it("首次按下复用加载时的图字节数，移动后仍精确限制 UTF-8 字节", async () => {
   const { client, nodeID } = setup(true);
   await retryAssertion(() => expect(client.getSnapshot().writable).toBe(true));
@@ -6258,15 +6420,17 @@ it.each(["按住期间", "连续松手后"])(
     expect([...new Set(observed)]).toEqual([640.75]);
     expect(writes()).toHaveLength(2);
     const untouched = client.getSnapshot().document!.nodes[1];
-    client.history("undo");
-    expect(
-      client.getSnapshot().document!.nodes.find((n) => n.id === nodeID)!
-        .position.x,
-    ).toBe(0);
-    expect(client.getSnapshot().document!.nodes[1]).toBe(untouched);
-    client.history("redo");
-    expect(client.getSnapshot().document!.nodes[0].position.x).toBe(640.75);
-    expect(client.getSnapshot().document!.nodes[1]).toBe(untouched);
+    // 网络可以合并位置写入，个人历史仍以每次松手为边界。
+    for (const x of [430.5, 300, 172.25, 0]) {
+      client.history("undo");
+      expect(client.getSnapshot().document!.nodes[0].position.x).toBe(x);
+      expect(client.getSnapshot().document!.nodes[1]).toBe(untouched);
+    }
+    for (const x of [172.25, 300, 430.5, 640.75]) {
+      client.history("redo");
+      expect(client.getSnapshot().document!.nodes[0].position.x).toBe(x);
+      expect(client.getSnapshot().document!.nodes[1]).toBe(untouched);
+    }
   },
 );
 
@@ -6309,7 +6473,11 @@ it("快速移动后立即删除，先撤销到已保存的落点，再撤销移�
   client.history("undo");
   expect(current()?.position).toEqual({ x: 45, y: 15 });
   client.history("undo");
+  expect(current()?.position).toEqual({ x: 20, y: 15 });
+  client.history("undo");
   expect(current()?.position.x).toBe(0);
+  client.history("redo");
+  expect(current()?.position).toEqual({ x: 20, y: 15 });
   client.history("redo");
   expect(current()?.position).toEqual({ x: 45, y: 15 });
   client.history("redo");
@@ -6494,4 +6662,70 @@ it("按对端能力发送拖动末帧，取消后清除预览，不写入业务�
   } finally {
     jest.useRealTimers();
   }
+});
+
+it("拖动中另一节点往返原点只更新协作时钟，保持拖动前的写入基线", async () => {
+  const { client, sockets, state, actorID, nodeID } = setup(true);
+  const socket = sockets[0];
+  await retryAssertion(() => expect(client.getSnapshot().writable).toBe(true));
+  const graph = client.getSnapshot().document!;
+  const peer = graph.nodes.find((node) => node.id !== nodeID)!;
+  const base = client.getWriteBase();
+  client.change(graph, false);
+  client.setActivity({ kind: "move", nodeIds: [nodeID] });
+  const remote = new Y.Doc();
+  Y.applyUpdate(remote, Buffer.from(state.state, "base64"));
+  const vector = Y.encodeStateVector(remote);
+  for (const x of [28, 56, 28, 0]) {
+    const before = readCanvasDocument<ServiceGraph>(remote);
+    const after = structuredClone(before);
+    const index = after.graph.nodes.findIndex((node) => node.id === peer.id);
+    after.graph.nodes[index].position = { x, y: 0 };
+    applyCanvasChanges(remote, before, after);
+  }
+  const update = Buffer.from(Y.encodeStateAsUpdate(remote, vector)).toString(
+    "base64",
+  );
+  remote.destroy();
+  socket.receive({
+    type: "yjs_delta",
+    actor_id: actorID,
+    yjs_delta: {
+      epoch: state.epoch,
+      fromSeq: "0",
+      updates: [
+        {
+          commitSeq: "1",
+          fromRevision: "1",
+          graphHash: state.graphHash,
+          update,
+          document: { ...state.document, nodes: [], edges: [] },
+        },
+      ],
+    },
+  });
+  await retryAssertion(() => expect(client.commitSeq).toBe("1"));
+  expect(client.getWriteBase()?.commitSeq).toBe("1");
+  expect(client.getSnapshot().document).toBe(graph);
+  client.change(
+    {
+      ...graph,
+      nodes: graph.nodes.map((n) =>
+        n.id === nodeID ? { ...n, position: { x: 34, y: 5 } } : n,
+      ),
+    },
+    true,
+    undefined,
+    base,
+    new Set([nodeID]),
+  );
+  await retryAssertion(() =>
+    expect(socket.sent.filter((p) => p.type === "yjs_submit")).toHaveLength(1),
+  );
+  expect(socket.sent.find((p) => p.type === "yjs_submit")?.body).toMatchObject({
+    guard: { baseSeq: "0" },
+  });
+  expect(
+    client.getSnapshot().document!.nodes.find((n) => n.id === peer.id),
+  ).toBe(peer);
 });

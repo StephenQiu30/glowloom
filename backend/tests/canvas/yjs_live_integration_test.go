@@ -2,6 +2,7 @@ package canvas_test
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"slices"
@@ -22,6 +23,13 @@ import (
 )
 
 type yjsPacket struct {
+	Delta *struct {
+		Epoch   uuid.UUID         `json:"epoch"`
+		From    canvas.Revision   `json:"fromSeq"`
+		Updates []canvas.YjsDelta `json:"updates"`
+	} `json:"yjs_delta"`
+	Scene          json.RawMessage    `json:"scene"`
+	SceneEpoch     uuid.UUID          `json:"scene_epoch"`
 	Type           string             `json:"type"`
 	Status         int                `json:"status"`
 	State          canvas.YjsState    `json:"yjs_state"`
@@ -107,6 +115,11 @@ func TestYjsTwoAccountsThreeSocketsPresenceRevocationAndNoBusinessWrites(t *test
 }
 
 func TestYjsProjectEditorCapacityKeepsReadersAndFencesWrites(t *testing.T) {
+	t.Run("journal", func(t *testing.T) { checkProjectEditorCapacity(t, false) })
+	t.Run("tldraw", func(t *testing.T) { checkProjectEditorCapacity(t, true) })
+}
+
+func checkProjectEditorCapacity(t *testing.T, withScene bool) {
 	address := canvasfixture.RuntimeURL(t)
 	var fixtureConfig config.Config
 	first, second, team, node := newTeamLiveFixtures(t, func(cfg *config.Config) {
@@ -116,7 +129,11 @@ func TestYjsProjectEditorCapacityKeepsReadersAndFencesWrites(t *testing.T) {
 	})
 	join := func(f liveFixture) (*websocket.Conn, uuid.UUID, canvas.YjsState) {
 		t.Helper()
-		socket := f.dialQuery(t, "?yjs_delta=1")
+		query := "?yjs_delta=1"
+		if withScene {
+			query = sceneQuery
+		}
+		socket := f.dialQuery(t, query)
 		client := uuid.New()
 		liveSend(t, socket, map[string]any{"type": "join", "protocol_version": 5, "client_id": client, "scope_id": f.actor.ScopeID, "csrf_token": f.auth.CSRFToken})
 		snapshot := readYjsUntil(t, socket, func(p yjsPacket) bool { return p.Type == "yjs_snapshot" })
@@ -127,6 +144,9 @@ func TestYjsProjectEditorCapacityKeepsReadersAndFencesWrites(t *testing.T) {
 	seat := func(f liveFixture) (*websocket.Conn, canvas.YjsState) {
 		t.Helper()
 		socket, _, snapshot := join(f)
+		if withScene {
+			require.False(t, connectScene(t, socket, snapshot.Epoch).ReadOnly)
+		}
 		ctx := t.Context()
 		go func() {
 			for {
@@ -165,10 +185,16 @@ func TestYjsProjectEditorCapacityKeepsReadersAndFencesWrites(t *testing.T) {
 	if capacity.Count != 8 || capacity.Limit != 8 || !capacity.Waiting {
 		t.Fatalf("wrong capacity report: %+v", capacity)
 	}
+	if withScene {
+		require.True(t, connectScene(t, waiting, baseline.Epoch).ReadOnly)
+	}
 	input := yjsEdit(t, baseline, node, "席位释放后保存", false)
 	input.SessionID = client
 	input.Guard = &canvas.YjsWriteGuard{BaseSeq: baseline.CommitSeq}
 	submit := map[string]any{"type": "yjs_submit", "op_id": input.UpdateID.String(), "body": input}
+	if withScene {
+		submit["type"] = "tldraw_commit"
+	}
 	liveSend(t, waiting, submit)
 	denied := readYjsUntil(t, waiting, func(p yjsPacket) bool { return p.Type == "error" })
 	if denied.Code != "canvas_read_only" {
@@ -180,6 +206,11 @@ func TestYjsProjectEditorCapacityKeepsReadersAndFencesWrites(t *testing.T) {
 	readYjsUntil(t, waiting, func(p yjsPacket) bool {
 		return p.Type == "heartbeat" && p.Permissions.Write
 	})
+	if withScene {
+		notice := sceneUntil(t, waiting, baseline.Epoch, "custom")
+		require.JSONEq(t, `{"type":"scene_access","writable":true}`, string(notice.Data))
+		require.False(t, connectScene(t, waiting, baseline.Epoch).ReadOnly)
+	}
 	liveSend(t, waiting, submit)
 	saved := readYjsUntil(t, waiting, func(p yjsPacket) bool { return p.Type == "yjs_ack" })
 	if saved.Receipt == nil || saved.Receipt.Status != canvas.YjsReceiptStatusAccepted {
@@ -314,6 +345,10 @@ WHERE document_id=? AND epoch=? AND actor_id=? AND session_id=? AND update_id=?`
 }
 
 func TestYjsTeamDowngradeStopsLiveWritesButPausePreservesEditing(t *testing.T) {
+	t.Run("journal", func(t *testing.T) { checkLiveDowngrade(t, false) })
+	t.Run("tldraw", func(t *testing.T) { checkLiveDowngrade(t, true) })
+}
+func checkLiveDowngrade(t *testing.T, withScene bool) {
 	address := canvasfixture.RuntimeURL(t)
 	owner, member, team, node := newTeamLiveFixtures(t, func(cfg *config.Config) {
 		cfg.CanvasRuntimeURL = address
@@ -343,9 +378,17 @@ func TestYjsTeamDowngradeStopsLiveWritesButPausePreservesEditing(t *testing.T) {
 	require.NoError(t, err)
 	join := func() (*websocket.Conn, uuid.UUID, canvas.YjsState) {
 		t.Helper()
-		socket, client := member.dialQuery(t, "?yjs_delta=1"), uuid.New()
+		query := "?yjs_delta=1"
+		if withScene {
+			query = sceneQuery
+		}
+		socket, client := member.dialQuery(t, query), uuid.New()
 		liveSend(t, socket, map[string]any{"type": "join", "protocol_version": 5, "client_id": client, "scope_id": member.actor.ScopeID, "csrf_token": member.auth.CSRFToken})
-		return socket, client, readYjsUntil(t, socket, func(p yjsPacket) bool { return p.Type == "yjs_snapshot" }).State
+		state := readYjsUntil(t, socket, func(p yjsPacket) bool { return p.Type == "yjs_snapshot" }).State
+		if withScene {
+			connectScene(t, socket, state.Epoch)
+		}
+		return socket, client, state
 	}
 	socket, client, initial := join()
 	require.True(t, initial.Document.Permissions.Write)
@@ -354,7 +397,11 @@ func TestYjsTeamDowngradeStopsLiveWritesButPausePreservesEditing(t *testing.T) {
 		input := yjsEdit(t, base, node, title, false)
 		input.SessionID = client
 		input.Guard = &canvas.YjsWriteGuard{BaseSeq: base.CommitSeq}
-		liveSend(t, socket, map[string]any{"type": "yjs_submit", "op_id": input.UpdateID.String(), "body": input})
+		kind := "yjs_submit"
+		if withScene {
+			kind = "tldraw_commit"
+		}
+		liveSend(t, socket, map[string]any{"type": kind, "op_id": input.UpdateID.String(), "body": input})
 		return readYjsUntil(t, socket, func(p yjsPacket) bool { return p.Type == "yjs_ack" || p.Type == "error" })
 	}
 	change("credits", `{"expected_revision":"0","member_revision":"1","action":"pause","reason":"暂停付费保留协同"}`)

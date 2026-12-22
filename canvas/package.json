@@ -34,6 +34,10 @@
     "@tiptap/pm": "3.32.0",
     "@tiptap/starter-kit": "3.32.0",
     "@tiptap/y-tiptap": "3.0.10",
+    "@tldraw/sync-core": "5.7.0",
+    "@tldraw/tlschema": "5.7.0",
+    "@tldraw/utils": "5.7.0",
+    "@tldraw/validate": "5.7.0",
     "fastify": "5.12.8",
     "reflect-metadata": "0.2.2",
     "rxjs": "7.8.2",
@@ -56,6 +60,10 @@
     "./recovery": {
       "types": "./types/recovery.d.ts",
       "default": "./dist/collaboration/recovery.js"
+    },
+    "./scene": {
+      "types": "./types/scene.d.ts",
+      "default": "./dist/collaboration/scene.js"
     },
     "./session": {
       "types": "./types/session.d.ts",

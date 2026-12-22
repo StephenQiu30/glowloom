@@ -1625,6 +1625,14 @@ html:has(.canvas-controls-layout, .canvas-refresh-shell) {
     var(--canvas-dot) 0.35px,
     transparent 1px
   );
+  /* At 1x an even tile's center falls between four pixels. */
+  @media (resolution < 1.5dppx) {
+    --canvas-dot-pattern: radial-gradient(
+      circle at center,
+      var(--canvas-dot) 0.35px,
+      transparent 0.86px
+    );
+  }
   --canvas-control-muted: color-mix(
     in srgb,
     var(--foreground) 60%,

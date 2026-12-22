@@ -441,21 +441,23 @@ try {
       `fetch(${JSON.stringify(origin + "/__canvas-browser/commit")}, { method: "POST" }).then(async (res) => ({status: res.status, body: await res.text()}))`,
     );
     assert.equal(result.status, 204, result.body);
+    const hasCommittedShape =
+      'Array.from(document.querySelectorAll(".tl-shape [data-node-id]")).some(node => node.getAttribute("aria-label")?.includes("浏览器实时验收节点") && node.textContent.includes("远处响起汽笛声"))';
     await waitFor(
-      () => evaluate('document.body.innerText.includes("浏览器实时验收节点")'),
-      "the editor to render the committed node",
+      () => evaluate(hasCommittedShape),
+      "tldraw to render the committed node",
     );
     const oldTimeOrigin = await evaluate("performance.timeOrigin");
     await request("Page.reload");
     await waitFor(
       () =>
         evaluate(
-          `performance.timeOrigin !== ${oldTimeOrigin} && document.body?.innerText.includes("浏览器实时验收节点")`,
+          `performance.timeOrigin !== ${oldTimeOrigin} && ${hasCommittedShape}`,
         ),
       "the editor to restore the same node on reload",
     );
     process.stdout.write(
-      "Chrome received the Yjs delta and restored the rendered node on reload.\n",
+      "Chrome rendered the committed tldraw shape and restored it on reload.\n",
     );
   }
 } catch (error) {

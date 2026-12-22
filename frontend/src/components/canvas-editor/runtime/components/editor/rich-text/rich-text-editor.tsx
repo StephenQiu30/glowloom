@@ -607,7 +607,7 @@ export function RichTextEditor({ rootRef, ...props }: RichTextInputProps) {
       content: props.collaboration?.fragment
         ? undefined
         : documentForText(props.value, props.document, props.references),
-      autofocus: props.autoFocus ? "end" : false,
+      autofocus: props.autoFocus && !props.documentMode ? "end" : false,
       editorProps,
       onUpdate: ({ editor: activeEditor, transaction }) => {
         const binding = latest.current.collaboration;
@@ -639,6 +639,24 @@ export function RichTextEditor({ rootRef, ...props }: RichTextInputProps) {
     attributes,
     !props.disabled,
   );
+
+  // A document card replaces its read view on double click. Tiptap's default
+  // delayed autofocus leaves one painted frame in which typing still lands
+  // on the card, and can reset a selection the user has already made.
+  useLayoutEffect(() => {
+    if (
+      !props.autoFocus ||
+      !props.documentMode ||
+      !editor ||
+      editor.isDestroyed ||
+      !editor.isEditable ||
+      !editor.view.dom.isConnected ||
+      editor.view.hasFocus()
+    )
+      return;
+    editor.commands.setTextSelection(editor.state.doc.content.size);
+    editor.view.focus();
+  }, [editor, props.autoFocus, props.documentMode]);
 
   useLayoutEffect(() => {
     editorInstance.current = editor;

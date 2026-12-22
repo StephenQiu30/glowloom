@@ -41,6 +41,7 @@ export type CommittedUpdate = Pick<
   'epoch' | 'commitSeq' | 'contentRevision' | 'graphHash' | 'update'
 > & {
   snapshot?: boolean;
+  ownUpdateId?: string;
 };
 export type DurableReceipt = Omit<CommittedUpdate, 'update'> & {
   update?: string;
@@ -178,6 +179,8 @@ export class CollaborationSession<
     allowParallelDraftWrite?: boolean;
     journal?: Pick<JournalWriter<G>, 'put' | 'clear' | 'positions'>;
     transport: SessionTransport;
+    /** Attach history before a later drop is retried on a clean document. */
+    onDocumentReplaced?: (session: CollaborationSession<G>) => void;
     /** A promise shares a journal write. Null defers it to the receiving batch. */
     changed?: (
       session: CollaborationSession<G>,
@@ -195,6 +198,7 @@ export class CollaborationSession<
   readonly head: Readonly<Omit<CommittedState, 'update'>>;
   readonly hasPendingIntent: boolean;
   readonly pendingRootMove: string | undefined;
+  unconfirmedPlacements(): ReadonlyMap<string, {x: number; y: number}>;
   canMergePeerPositions(
     positions: ReadonlyMap<string, unknown>,
     field?: 'placement' | 'size',

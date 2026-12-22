@@ -1,5 +1,11 @@
 # Editor third-party notices
 
+## tldraw SDK
+
+The canvas editor, store and synchronization libraries use [tldraw SDK 5.7.0](https://github.com/tldraw/tldraw/tree/v5.7.0) under the [tldraw license](https://github.com/tldraw/tldraw/blob/v5.7.0/LICENSE.md). See [licensing and configuration](https://tldraw.dev/community/license) before deploying.
+
+## Spatial index and mode menu
+
 The existing canvas spatial index and mode-menu adaptation retain their upstream MIT attribution here. Product requirements and naming are independent of this legal notice.
 
 Source: https://github.com/glanderness/BeefTV ; historical MIT baseline 2327ee2d80282b10dd8bef0f26b48990d46f5c3b. The spatial-index source comment previously recorded a2196d3.

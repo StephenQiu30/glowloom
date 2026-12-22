@@ -7,6 +7,8 @@ import {
   type MouseEvent as ReactMouseEvent,
 } from "react";
 
+import { useMaybeEditor, useQuickReactor } from "tldraw";
+import { edgeBindingId, type Reference } from "../tldraw/scene";
 import { useConnectionFlow } from "./connection-flow-layer.tsx";
 import { CONNECTION_FLOW_BASE } from "./connection-flow-model.ts";
 
@@ -92,8 +94,28 @@ export const ConnectionPath = memo(function ConnectionPath({
     { x: endX, y: endY },
   );
 
+  const editor = useMaybeEditor();
+  const group = useRef<SVGGElement>(null);
+  useQuickReactor(
+    "reference endpoints",
+    () => {
+      const el = group.current;
+      if (!editor || !el) return;
+      const binding = editor.getBinding(edgeBindingId(connection.id));
+      const path =
+        binding?.type === "reference"
+          ? editor.getBindingUtil<Reference>("reference").path(binding)
+          : undefined;
+      el.style.visibility = path ? "" : "hidden";
+      if (!path) return;
+      for (const item of el.querySelectorAll("path"))
+        if (item.getAttribute("d") !== path) item.setAttribute("d", path);
+    },
+    [editor, connection.id, pathD],
+  );
   return (
     <g
+      ref={group}
       className="canvas-connection"
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => {

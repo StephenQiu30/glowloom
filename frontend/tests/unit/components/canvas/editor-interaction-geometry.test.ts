@@ -2,7 +2,6 @@ import {
   CanvasNodeDragSession,
   applyCanvasDragPositions,
 } from "@/components/canvas-editor/lib/canvas-node-drag.ts";
-import { canvasConnectionGeometry } from "@/components/canvas-editor/lib/canvas-connection-geometry.ts";
 import { canvasWheelViewport } from "@/components/canvas-editor/lib/canvas-wheel.ts";
 import { canvasPoint } from "@/components/canvas-editor/lib/canvas-viewport.ts";
 import { createCanvasLayoutSelector } from "@/components/canvas-editor/lib/canvas-layout-index.ts";
@@ -142,17 +141,30 @@ it("视口不变时不读无关连线，旧节点快照和连线顺序保持独�
   read.mockRestore();
 });
 
+it("原地松手保留现有数组，有远端位移时仍合并本次落点", () => {
+  const nodes = [node("a", 11, 9), node("b", 80, 0)];
+  const layout = createCanvasLayoutSelector()(nodes);
+  const positions = new Map([["a", { x: 11, y: 9 }]]);
+  expect(applyCanvasDragPositions(nodes, positions, layout)).toBe(nodes);
+  expect(applyCanvasDragPositions(nodes, positions)).toBe(nodes);
+  const concurrent = [node("a", 42, 9), nodes[1]];
+  const merged = applyCanvasDragPositions(concurrent, positions, layout);
+  expect(merged[0].position).toEqual({ x: 11, y: 9 });
+  expect(merged[1]).toBe(nodes[1]);
+});
+
 it("按画布顺序拖动，重排与删除后不沿用原节点的索引", () => {
   const select = createCanvasLayoutSelector();
   const nodes = [node("a", 0, 0), node("b", 80, 0), node("c", 200, 0)];
   const layout = select(nodes);
   const ids = new Set(["b", "gone", "a"]);
   expect(layout.select(ids)).toEqual(nodes.slice(0, 2));
+  const container = mount(nodes);
   const session = new CanvasNodeDragSession({
-    container: mount(nodes),
+    scene: scenePreview(container),
+    container,
     nodes,
     layout: { current: layout },
-    connections: [],
     movedIds: ids,
     start: { x: 0, y: 0 },
     scale: 1,
@@ -189,6 +201,17 @@ it("多轮位移跨索引重建后与全量几何查询一致", () => {
   }
 });
 
+// Exercise the geometry controller without a React render. The SDK surface
+// and the actual shape transform are exercised by the pointer ownership tests.
+function scenePreview(container: HTMLElement) {
+  const paint = (points: ReadonlyMap<string, { x: number; y: number }>) => {
+    for (const [id, point] of points) {
+      const el = container.querySelector<HTMLElement>(`[data-node-id="${id}"]`);
+      if (el) el.style.transform = `translate(${point.x}px, ${point.y}px)`;
+    }
+  };
+  return { preview: paint, release: paint };
+}
 function mount(nodes: CanvasNodeData[]) {
   const container = document.createElement("div");
   for (const n of nodes) {
@@ -210,9 +233,9 @@ it("单节点越过门槛即跟手，后续移动合帧，松手清除待绘制�
   const el = container.querySelector<HTMLElement>("[data-node-id]")!;
   const preview = jest.fn();
   const session = new CanvasNodeDragSession({
+    scene: scenePreview(container),
     container,
     nodes,
-    connections: [],
     movedIds: new Set(["a"]),
     start: { x: 40, y: 60 },
     scale: 2,
@@ -249,9 +272,9 @@ it.each([0.5, 1, 2])(
     ];
     const container = mount(nodes);
     const session = new CanvasNodeDragSession({
+      scene: scenePreview(container),
       container,
       nodes,
-      connections: [],
       movedIds: new Set(["a", "b"]),
       start: { x: 0, y: 0 },
       scale,
@@ -278,9 +301,9 @@ it("松手消费最后坐标，近距离对齐，位置合并保留最新正文�
   const nodes = [node("a", 0, 0), node("b", 145, 300)];
   const container = mount(nodes);
   const session = new CanvasNodeDragSession({
+    scene: scenePreview(container),
     container,
     nodes,
-    connections: [],
     movedIds: new Set(["a"]),
     start: { x: 0, y: 0 },
     scale: 1,
@@ -292,7 +315,7 @@ it("松手消费最后坐标，近距离对齐，位置合并保留最新正文�
   const merged = applyCanvasDragPositions(latest, positions);
   expect(merged[0].metadata?.content).toBe("远端最新正文");
   expect(applyCanvasDragPositions([], positions)).toEqual([]);
-  session.settle(merged, []);
+  session.settle(merged);
   expect(container.firstElementChild?.getAttribute("style")).toContain("25px");
 });
 it("吸附复用静止节点的坐标，换目标、同坐标及远端改尺寸仍按当前快照计算", () => {
@@ -313,10 +336,10 @@ it("吸附复用静止节点的坐标，换目标、同坐标及远端改尺寸�
   const container = mount([a, b, c]);
   const drag = (id: string) =>
     new CanvasNodeDragSession({
+      scene: scenePreview(container),
       container,
       layout,
       nodes: layout.current.nodes,
-      connections: [],
       movedIds: new Set([id]),
       start: { x: 0, y: 0 },
       scale: 1,
@@ -338,7 +361,7 @@ it("吸附复用静止节点的坐标，换目标、同坐标及远端改尺寸�
     node("c", 500, 500),
     far,
   ]);
-  active.refresh(layout.current.nodes, []);
+  active.refresh(layout.current.nodes);
   expect(active.finish(end)?.get("a")?.x).toBe(26);
   expect(drag("b").finish({ x: 54, y: 0 })?.get("b")?.x).toBe(0);
   layout.current = initial;
@@ -395,35 +418,6 @@ it("吸附与独立全量搜索一致，包括相同坐标、等距、全部选�
   }
 });
 
-it("反向连线与拖动预览使用同一曲线，取消恢复命中线及可见线", () => {
-  jest.useFakeTimers();
-  const nodes = [node("a", 300, 0), node("b", 0, 0)];
-  const container = mount(nodes);
-  const svg = container.querySelector("svg")!;
-  const edge = document.createElementNS(svg.namespaceURI, "g");
-  edge.setAttribute("data-canvas-edge-id", "edge");
-  for (let i = 0; i < 2; i++)
-    edge.append(document.createElementNS(svg.namespaceURI, "path"));
-  svg.append(edge);
-  const initial = canvasConnectionGeometry({ x: 420, y: 50 }, { x: 0, y: 50 });
-  const session = new CanvasNodeDragSession({
-    container,
-    nodes,
-    connections: [{ id: "edge", fromNodeId: "a", toNodeId: "b" }],
-    movedIds: new Set(["a"]),
-    start: { x: 0, y: 0 },
-    scale: 1,
-    snap: false,
-  });
-  session.move({ x: 40, y: 20 });
-  jest.advanceTimersByTime(20);
-  const next = canvasConnectionGeometry({ x: 460, y: 70 }, { x: 0, y: 50 });
-  expect(
-    [...edge.querySelectorAll("path")].map((p) => p.getAttribute("d")),
-  ).toEqual([next.path, next.path]);
-  session.cancel();
-  expect(edge.querySelector("path")?.getAttribute("d")).toBe(initial.path);
-});
 it("滚轮单位归一化、捏合边界与光标锚点保持", () => {
   const view = { x: 140, y: -50, k: 1 },
     anchor = { x: 500, y: 300 };
