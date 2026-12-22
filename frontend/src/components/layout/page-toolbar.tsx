@@ -167,6 +167,7 @@ export function PageActionToolbar({
   local?: boolean;
 }) {
   const host = useContext(PageActionsContext);
+  const headerActionsHost = useContext(HeaderActionsContext);
   const queryControls = filters ? (
     <Toolbar
       role="group"
@@ -196,6 +197,8 @@ export function PageActionToolbar({
       actions
     );
   }
+  const actionsSlot =
+    !selection && headerActionsHost ? "header-actions" : "actions";
   return (
     <>
       {queryControls && (
@@ -204,7 +207,7 @@ export function PageActionToolbar({
         </PageToolbar>
       )}
       {actions && (
-        <PageToolbar portal slot="actions">
+        <PageToolbar portal slot={actionsSlot}>
           {actions}
         </PageToolbar>
       )}

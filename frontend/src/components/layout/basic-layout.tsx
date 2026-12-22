@@ -139,7 +139,7 @@ function Shell({
             if (!auth) mobileNavigationTrigger.current?.focus();
           }}
           toolbarRef={setToolbarTarget}
-          actionsRef={setHeaderActionsTarget}
+          actionsRef={isMobile ? undefined : setHeaderActionsTarget}
           actor={session?.actor}
           isMobile={isMobile}
           navigationOpen={openMobile}
