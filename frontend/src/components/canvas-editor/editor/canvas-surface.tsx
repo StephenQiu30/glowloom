@@ -93,19 +93,26 @@ export function CanvasSurface({
   );
 
   const controller = useMemo(() => new CanvasSceneController(store), [store]);
-  const { editor, sync, nodes, connections, resized, readOnly } = scene;
+  const {
+    editor: editorRef,
+    sync,
+    nodes,
+    connections,
+    resized,
+    readOnly,
+  } = scene;
   useLayoutEffect(() => {
     if (!sync?.hydrated) {
       replaceScene(store, { nodes, connections }, pageId);
     }
   }, [store, sync, nodes, connections]);
   useLayoutEffect(() => {
-    if (!readOnly) editor.current = controller;
+    if (!readOnly) editorRef.current = controller;
     return () => {
-      if (editor.current === controller) editor.current = null;
+      if (editorRef.current === controller) editorRef.current = null;
       controller.dispose();
     };
-  }, [controller, editor, readOnly]);
+  }, [controller, editorRef, readOnly]);
   useLayoutEffect(() => {
     if (!sync) return;
     const remove = sync.trackPreviews(controller.showPeers);
