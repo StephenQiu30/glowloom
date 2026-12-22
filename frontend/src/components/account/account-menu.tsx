@@ -50,8 +50,6 @@ import {
   DropdownMenuLabel,
 } from "@/components/ui/dropdown-menu";
 
-import "./account-menu.css";
-
 const itemClassName =
   "min-h-9 gap-2 rounded-lg px-2.5 text-[length:var(--ui-text-control)] leading-(--ui-leading-control) max-md:min-h-(--ui-control-size-touch)";
 

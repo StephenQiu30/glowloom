@@ -375,16 +375,15 @@
 @media (max-width: 640px) {
   .account-settings-content button,
   .account-settings-dialog > [data-slot="dialog-close"] {
-    min-height: 44px;
+    min-height: var(--ui-control-size-touch);
   }
   .account-settings-content button[data-size^="icon"],
   .account-settings-dialog > [data-slot="dialog-close"] {
-    min-width: 44px;
+    min-width: var(--ui-control-size-touch);
   }
   .account-settings-dialog > [data-slot="dialog-close"] {
-    min-width: 44px;
-    top: 12px;
-    right: 12px;
+    top: calc(var(--spacing) * 3);
+    right: calc(var(--spacing) * 3);
   }
 }
 
@@ -395,7 +394,7 @@
   .conversation-composer[data-compact-entry]
     .reference-stack[data-reference-count="0"]
     > button {
-    width: 44px;
+    width: var(--ui-control-size-touch);
     padding: 0;
   }
   .conversation-composer[data-compact-entry]

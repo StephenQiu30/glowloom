@@ -150,7 +150,7 @@
       [data-slot="toggle-group-item"],
       [data-slot="tabs-trigger"]
     ) {
-    min-height: 44px;
+    min-height: var(--ui-control-size-touch);
   }
 }
 

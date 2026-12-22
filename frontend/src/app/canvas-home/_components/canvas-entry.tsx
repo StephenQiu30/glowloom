@@ -10,7 +10,6 @@ import { NewCanvasTile } from "@/components/projects/new-canvas-tile";
 import { ReadOnlyTeamState } from "@/components/spaces/read-only-team-state";
 import { useSpace } from "@/components/spaces/space-context";
 import { Button } from "@/components/ui/button";
-import styles from "./canvas-entry.module.css";
 
 export function CanvasEntry({ decoration }: { decoration?: ReactNode }) {
   const router = useRouter();
@@ -41,11 +40,14 @@ export function CanvasEntry({ decoration }: { decoration?: ReactNode }) {
       <h1 id="canvas-home-title">
         用<span className="top-atmosphere-keyword">画布</span>，开始创作
       </h1>
-      <div className={styles.entry}>
+      <div className="grid gap-[clamp(var(--layout-gap),3cqi,var(--ui-control-size-standard))] [&>button]:min-h-[clamp(calc(var(--ui-control-size-touch)*2.5),15cqi,calc(var(--ui-control-size-default)*3.8))]">
         <NewCanvasTile decoration={decoration} />
-        <div className={styles.prompt}>
+        <div className="min-w-0 [--conversation-column:100%]">
           {session && (scope.error || (!space && !pending)) && (
-            <div className={styles.error} role="status">
+            <div
+              className="flex items-center gap-(--secondary-tab-gap) text-sm text-muted-foreground"
+              role="status"
+            >
               {scope.error ? "暂时无法连接画布创作空间" : "请先选择创作空间"}
               <Button type="button" variant="ghost" size="sm" onClick={prepare}>
                 重试

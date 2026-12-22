@@ -95,9 +95,9 @@
   min-width: 200px;
 }
 .collection-filter-menu [role^="menuitem"] {
-  min-height: 36px;
-  gap: 8px;
-  padding-inline: 12px;
+  min-height: var(--ui-control-size-default);
+  gap: calc(var(--spacing) * 2);
+  padding-inline: calc(var(--spacing) * 3);
 }
 [data-selection-toolbar][data-asset-batch] > * {
   flex: none;

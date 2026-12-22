@@ -9,8 +9,6 @@ import {
 } from "@/components/layout/page-toolbar";
 import { ToolbarGroup } from "@/components/ui/toolbar";
 
-import "./admin-workspace.css";
-
 /** Selected actions occupy the same space as the default page actions. */
 export function SelectionToolbar({ children }: { children: ReactNode }) {
   return (

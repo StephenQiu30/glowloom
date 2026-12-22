@@ -70,8 +70,8 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 44px;
-  padding-right: 44px;
+  min-height: var(--ui-control-size-touch);
+  padding-right: var(--ui-control-size-touch);
   font-size: 16px;
   font-weight: 500;
 }
@@ -103,8 +103,8 @@
 .auth-dialog > [data-slot="dialog-close"] {
   top: 32px;
   right: 32px;
-  width: 44px;
-  height: 44px;
+  width: var(--ui-control-size-touch);
+  height: var(--ui-control-size-touch);
 }
 .auth-embedded {
   width: 100%;
@@ -135,10 +135,10 @@
 .auth-dialog .auth-form-panel [data-slot="input"],
 .auth-dialog .auth-form-panel [data-slot="input-group"],
 .auth-dialog .auth-form-panel button[type="submit"] {
-  min-height: 44px;
+  min-height: var(--ui-control-size-touch);
 }
 .auth-dialog .auth-form-panel [data-slot="input-group-addon"] > button {
-  min-width: 44px;
+  min-width: var(--ui-control-size-touch);
 }
 .auth-dialog .auth-registration-steps > li {
   display: flex;
@@ -192,7 +192,7 @@
   gap: 24px;
 }
 .auth-embedded[data-registration-stage="complete"] [role="status"] > button {
-  height: 44px;
+  height: var(--ui-control-size-touch);
 }
 .auth-dialog:has([data-registration-stage="complete"]) .auth-dialog-visual,
 .auth-dialog:has([data-registration-stage="complete"]) .auth-dialog-brand,
@@ -238,7 +238,7 @@
   .auth-form-panel [data-slot="input"],
   .auth-form-panel [data-slot="input-group"],
   .auth-form-panel button[type="submit"] {
-    height: 44px;
+    height: var(--ui-control-size-touch);
   }
   .auth-dialog {
     top: 24px;
@@ -248,7 +248,7 @@
   .auth-dialog-switch > button,
   .auth-dialog .auth-login-options,
   .auth-dialog .auth-login-options > a {
-    min-height: 44px;
+    min-height: var(--ui-control-size-touch);
   }
 }
 @media (max-width: 767px) {
@@ -267,15 +267,15 @@
     align-items: center;
   }
   .creation-project-control > button {
-    min-height: 44px;
-    min-width: 44px;
+    min-height: var(--ui-control-size-touch);
+    min-width: var(--ui-control-size-touch);
   }
   .creation-project-control {
     max-width: 120px;
   }
   .creation-reference-tools > button {
-    min-width: 44px;
-    min-height: 44px;
+    min-width: var(--ui-control-size-touch);
+    min-height: var(--ui-control-size-touch);
   }
   .inspiration-grid {
     gap: 24px 12px;
@@ -754,7 +754,7 @@
 @media (max-width: 767px), (pointer: coarse) {
   .personal-reference-dialog
     :is([data-slot="button"], [data-slot="tabs-trigger"]) {
-    min-height: 44px;
+    min-height: var(--ui-control-size-touch);
   }
 }
 @media (max-height: 600px) {
@@ -973,8 +973,8 @@
   padding-right: 64px;
 }
 .notification-panel [data-slot="sheet-close"] {
-  width: 44px;
-  height: 44px;
+  width: var(--ui-control-size-touch);
+  height: var(--ui-control-size-touch);
 }
 .notification-tabs[data-slot="tabs-list"] {
   height: var(--ui-control-size-touch);
@@ -1011,8 +1011,8 @@
 @media (max-width: 767px), (pointer: coarse) {
   .notification-surface
     button:not([role="checkbox"]):not([data-slot="switch"]) {
-    min-height: 44px;
-    min-width: 44px;
+    min-height: var(--ui-control-size-touch);
+    min-width: var(--ui-control-size-touch);
   }
   .notification-surface [data-slot="switch"]::after {
     content: "";
@@ -1020,8 +1020,8 @@
     left: 50%;
     right: auto;
     bottom: auto;
-    width: max(100%, 44px);
-    height: 44px;
+    width: max(100%, var(--ui-control-size-touch));
+    height: var(--ui-control-size-touch);
     transform: translate(-50%, -50%);
   }
 }
