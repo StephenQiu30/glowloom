@@ -69,6 +69,7 @@ export function TeamProfileDialog({
           <DialogTitle>编辑团队</DialogTitle>
         </DialogHeader>
         <TeamProfileForm
+          key={team.id}
           team={team}
           pending={pending}
           setPending={setPending}
@@ -102,12 +103,12 @@ function TeamProfileForm({
   const request = useRef<AbortController | null>(null);
   const uploaded = useRef<{ file: File; id: string } | null>(null);
   const avatars = useAvatarStoreApi();
-  const [latest, setLatest] = useState<API.TeamView>();
+  // A background refresh must not advance the version under a pending edit.
+  const [base, setBase] = useState(team);
   const [name, setName] = useState<string>();
   const [avatar, setAvatar] = useState<{ file: File; url: string } | null>();
   const [avatarError, setAvatarError] = useState("");
   const [error, setError] = useState("");
-  const base = latest ?? team;
   const value = name ?? base.name;
   const trimmed = value.trim();
   const changedName = trimmed !== base.name;
@@ -168,7 +169,7 @@ function TeamProfileForm({
           () => undefined,
         );
         if (current && !signal.aborted) {
-          setLatest(current);
+          setBase(current);
           setError(
             current.capabilities.includes("team:manage")
               ? "资料已更新，请核对后重试。"

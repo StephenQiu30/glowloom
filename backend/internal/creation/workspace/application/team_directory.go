@@ -36,9 +36,10 @@ type MemberPosition struct {
 
 // MemberPage is a bounded role-appropriate member directory result.
 type MemberPage struct {
-	Items      []TeamMember
-	NextCursor *string
-	AsOf       time.Time
+	MemberCount int64 // Active members of the team, independent of directory filters and pagination.
+	Items       []TeamMember
+	NextCursor  *string
+	AsOf        time.Time
 }
 
 // TeamCursorSigner binds a cursor to actor, session, team revision and filters.
@@ -116,6 +117,7 @@ func (s *TeamDirectory) List(ctx context.Context, actor identity.Principal, id u
 		if err != nil {
 			return err
 		}
+		page.MemberCount = team.MemberCount
 		page.AsOf = position.AsOf
 		if len(values) > f.Limit {
 			values = values[:f.Limit]

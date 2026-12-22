@@ -8967,6 +8967,7 @@ declare namespace API {
   type TeamMemberPageView = {
     as_of: string;
     items: TeamMemberView[];
+    member_count: number;
     next_cursor: string;
   };
 

@@ -39,7 +39,7 @@ func TestTeamDirectoryFiltersAndCursor(t *testing.T) {
 	}
 	directory := workspace.NewTeamDirectory(store, key, func() time.Time { return now })
 	page, err := directory.List(t.Context(), admin, team.ID, workspace.MemberFilter{Limit: 1})
-	if err != nil || len(page.Items) != 1 || page.NextCursor == nil {
+	if err != nil || page.MemberCount != 2 || len(page.Items) != 1 || page.NextCursor == nil {
 		t.Fatal("missing bounded page", err)
 	}
 	second, err := directory.List(t.Context(), admin, team.ID, workspace.MemberFilter{Limit: 1, Cursor: *page.NextCursor})
@@ -65,7 +65,7 @@ func TestTeamDirectoryFiltersAndCursor(t *testing.T) {
 		t.Fatal(err)
 	}
 	removed, err := directory.List(t.Context(), admin, team.ID, workspace.MemberFilter{Status: "removed", Search: "directory-member"})
-	if err != nil || len(removed.Items) != 1 || removed.Items[0].Email == nil || *removed.Items[0].Status != "removed" {
+	if err != nil || removed.MemberCount != 1 || len(removed.Items) != 1 || removed.Items[0].Email == nil || *removed.Items[0].Status != "removed" {
 		t.Fatal("removed member history lost", err)
 	}
 	if _, err := directory.List(t.Context(), admin, team.ID, workspace.MemberFilter{Limit: 1, Cursor: *page.NextCursor}); !errors.Is(err, workspace.ErrInvalidMemberFilter) {

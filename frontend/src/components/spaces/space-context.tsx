@@ -13,6 +13,7 @@ import {
   type ReactNode,
 } from "react";
 import Link from "next/link";
+import { useVisibleRefresh } from "@/hooks/use-visible-refresh";
 import { listMySpaces } from "@/api/identity";
 import { spacePreference } from "./space-preference";
 import {
@@ -146,7 +147,10 @@ export function SpaceProvider({
     if (!session || locked.current) return;
     if (
       background &&
-      (flight.current || checking.current || selected?.kind !== "team")
+      (flight.current ||
+        checking.current ||
+        !selected ||
+        selectedLogin !== login)
     )
       return;
     // A foreground selection always wins over a late permission refresh.
@@ -233,24 +237,10 @@ export function SpaceProvider({
     }
   }
   const loadEvent = useEffectEvent(() => load());
-  const recheckTeam = useEffectEvent(() => {
-    if (!document.hidden) void load(undefined, true);
+  useVisibleRefresh(() => void load(undefined, true), {
+    enabled: selectedLogin === login && !!selected,
+    interval: selected?.kind === "team" ? 30_000 : undefined,
   });
-  const activeTeam =
-    selectedLogin === login && selected?.kind === "team" ? selected.id : null;
-  useEffect(() => {
-    if (!activeTeam) return;
-    // Another administrator can change access while this tab stays focused.
-    const check = () => recheckTeam();
-    const timer = window.setInterval(check, 30_000);
-    window.addEventListener("focus", check);
-    document.addEventListener("visibilitychange", check);
-    return () => {
-      window.clearInterval(timer);
-      window.removeEventListener("focus", check);
-      document.removeEventListener("visibilitychange", check);
-    };
-  }, [activeTeam]);
   useEffect(() => {
     let active = true;
     queueMicrotask(() => {

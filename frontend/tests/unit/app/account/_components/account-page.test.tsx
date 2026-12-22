@@ -184,6 +184,46 @@ it("last administrator duties prevent showing confirmation flow", async () => {
   expect(screen.queryByText("验证密码并发送验证码")).toBeNull();
   expect(mocks.clear).not.toHaveBeenCalled();
 });
+it("没有设备摘要时按登录时间区分会话，已有摘要和当前设备标记保留", async () => {
+  const original = mockedFunction(request).getMockImplementation()!;
+  const created = "2026-12-21T01:02:03Z";
+  const active = "2026-12-21T07:08:09Z";
+  mockedFunction(request).mockImplementation(async (url, options) =>
+    url === "/api/me/sessions"
+      ? {
+          items: [
+            {
+              id: session.session_id,
+              current: true,
+              device_summary: " ",
+              created_at: created,
+              last_active_at: active,
+            },
+            {
+              id: "other-session",
+              current: false,
+              device_summary: "其他浏览器",
+              created_at: created,
+              last_active_at: active,
+            },
+          ],
+          as_of: active,
+        }
+      : original(url, options),
+  );
+  render(<Settings initialView="profile" />);
+  await screen.findByLabelText("显示名");
+  fireEvent.click(screen.getByLabelText("返回账号设置"));
+  fireEvent.click(await screen.findByRole("button", { name: "账号安全" }));
+  expect(await screen.findByText("其他浏览器")).toBeTruthy();
+  expect(
+    screen.getByText(
+      "当前设备 · 登录于 " + new Date(created).toLocaleString("zh-CN"),
+    ),
+  ).toBeTruthy();
+  expect(screen.queryByText(/设备摘要不可用|other-session/)).toBeNull();
+  expect(screen.getAllByText(/最近活跃/)).toHaveLength(2);
+});
 it("revocation refreshes directory and security activity contains no private payload", async () => {
   render(<Settings initialView="profile" />);
   await screen.findByLabelText("显示名");

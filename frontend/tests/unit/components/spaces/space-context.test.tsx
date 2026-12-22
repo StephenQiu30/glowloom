@@ -65,7 +65,7 @@ const { useSpaceSwitchGuard } =
   require("@/components/spaces/space-switch-guard") as typeof import("@/components/spaces/space-switch-guard");
 const { CanvasLocationGate } =
   require("@/components/canvas/canvas-location-gate") as typeof import("@/components/canvas/canvas-location-gate");
-const { getCreationScope, request, setCreationScope } =
+const { getCreationScope, request, RequestError, setCreationScope } =
   require("@/lib/request") as typeof import("@/lib/request");
 
 const personal = {
@@ -657,4 +657,80 @@ it("侧栏切换等待草稿确认，继续编辑保留当前空间，确认后�
   act(() => mocks.denied());
   await screen.findByRole("button", { name: "切换空间，当前个人空间" });
   expect(screen.queryByRole("alertdialog")).toBeNull();
+});
+
+it("返回个人空间时同步平台建队开关，保留当前草稿", async () => {
+  let open = true;
+  mockedFunction(request).mockImplementation(async () => ({
+    items: [personal],
+    team_creation_enabled: open,
+  }));
+  function Policy() {
+    const { teamCreationEnabled } = useSpace();
+    return <div>{teamCreationEnabled ? "允许建队" : "关闭建队"}</div>;
+  }
+  render(
+    <SpaceProvider>
+      <Child />
+      <Policy />
+    </SpaceProvider>,
+  );
+  await screen.findByText("允许建队");
+  const draft = screen.getByLabelText("私有草稿");
+  fireEvent.change(draft, { target: { value: "draft" } });
+  open = false;
+  fireEvent.focus(window);
+  await screen.findByText("关闭建队");
+  expect(screen.getByLabelText("私有草稿")).toBe(draft);
+  expect(draft).toHaveProperty("value", "draft");
+  expect(getCreationScope()).toBe("personal");
+});
+
+it("建队时遇到平台关闭只显示一条提示，重新开放后保留名称并等待手动重试", async () => {
+  const { CreateTeamForm } =
+    require("@/components/teams/create-team-form") as typeof import("@/components/teams/create-team-form");
+  let open = true;
+  const send = mockedFunction(request);
+  send.mockImplementation(async (url) => {
+    if (url === "/api/teams") {
+      open = false;
+      mocks.denied();
+      throw new RequestError("team_creation_closed", 403);
+    }
+    return { items: [personal], team_creation_enabled: open };
+  });
+  function Form() {
+    const [pending, setPending] = useState(false);
+    const { selected } = useSpace();
+    return (
+      selected && (
+        <CreateTeamForm
+          pending={pending}
+          setPending={setPending}
+          onCreated={mockFn()}
+          onCancel={mockFn()}
+        />
+      )
+    );
+  }
+  render(
+    <SpaceProvider>
+      <Form />
+    </SpaceProvider>,
+  );
+  const input = await screen.findByRole("textbox", { name: "团队名称" });
+  const submit = screen.getByRole("button", { name: "创建团队" });
+  fireEvent.change(input, { target: { value: "春山影像组" } });
+  fireEvent.click(submit);
+  await screen.findByText("平台暂未开放团队创建。");
+  expect(submit).toHaveProperty("disabled", true);
+  expect(screen.queryByRole("alert")).toBeNull();
+  open = true;
+  fireEvent.focus(window);
+  await waitFor(() => expect(submit).toHaveProperty("disabled", false));
+  expect(input).toHaveProperty("value", "春山影像组");
+  expect(screen.queryByText(/暂未开放/)).toBeNull();
+  expect(send.mock.calls.filter(([url]) => url === "/api/teams")).toHaveLength(
+    1,
+  );
 });

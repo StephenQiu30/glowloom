@@ -56,6 +56,8 @@ import { useBatchOperation } from "@/components/governance/use-batch-operation";
 import { BatchDialog } from "@/components/governance/batch-dialog";
 import { teamBatchAction } from "./team-batch-actions";
 import {
+  platformSettings,
+  updatePlatformSettings,
   platformTeams,
   platformTeam,
   updatePlatformTeam,
@@ -72,6 +74,9 @@ import {
 } from "@/components/governance/confirmation";
 import { authErrorMessage } from "@/components/auth/contracts";
 import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/switch";
+import { useInsightRead } from "@/components/insights/use-insight-read";
+import { refreshSpacePermissions } from "@/components/spaces/space-context";
 import { Input } from "@/components/ui/input";
 import {
   Select,
@@ -97,6 +102,76 @@ export function PlatformTeamsPage() {
     );
   return <TeamAdministration key={session.actor.id} />;
 }
+
+function TeamCreationPolicy({
+  reload,
+  locked,
+  onAction,
+}: {
+  reload: number;
+  locked: boolean;
+  onAction: (action: ConfirmAction) => void;
+}) {
+  const settings = useInsightRead(
+    "team-creation",
+    (signal) => platformSettings({ signal }),
+    reload,
+  );
+  const enabled = settings.data?.team_creation_enabled;
+  const revision = settings.data?.revision;
+  if (settings.pending && !settings.data)
+    return (
+      <span role="status" className="text-sm text-muted-foreground">
+        正在读取建队设置
+      </span>
+    );
+  if (settings.error || !revision || typeof enabled !== "boolean") {
+    return (
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        aria-label="重试读取自助建队设置"
+        disabled={locked || settings.pending}
+        onClick={settings.refresh}
+      >
+        <RefreshCw /> 重试建队设置
+      </Button>
+    );
+  }
+  return (
+    <FieldLabel className="w-auto shrink-0 gap-2 whitespace-nowrap">
+      自助建队
+      <Switch
+        aria-label="自助建队"
+        checked={enabled}
+        disabled={locked || settings.pending}
+        onCheckedChange={(next) =>
+          onAction({
+            title: next ? "开放自助建队" : "关闭自助建队",
+            effect: next
+              ? "允许用户从个人空间创建团队。"
+              : "暂停用户自行创建团队，已有团队不受影响。",
+            reason: true,
+            successMessage: next ? "已开放自助建队" : "已关闭自助建队",
+            run: async (reason, signal) => {
+              await updatePlatformSettings(
+                {
+                  team_creation_enabled: next,
+                  expected_revision: revision,
+                  reason,
+                },
+                { signal },
+              );
+              if (!signal.aborted) await refreshSpacePermissions();
+            },
+          })
+        }
+      />
+    </FieldLabel>
+  );
+}
+
 function TeamAdministration() {
   const mobile = useIsMobile();
   const [selected, setSelected] = useState<API.PlatformTeam[]>([]);
@@ -407,7 +482,6 @@ function TeamAdministration() {
       <AdminHeaderTitle title="平台团队" />
       <h1 className="sr-only">平台团队</h1>
       <PageActionToolbar
-        label="团队管理工具栏"
         filters={
           <Collapsible asChild open={advanced} onOpenChange={setAdvanced}>
             <form
@@ -450,7 +524,7 @@ function TeamAdministration() {
                   ref={searchInput}
                   aria-label="搜索团队名称"
                   placeholder="团队名称"
-                  className="w-44 sm:w-52"
+                  className="w-24 sm:w-52"
                   disabled={locked}
                 />
                 <Select
@@ -564,7 +638,13 @@ function TeamAdministration() {
             </form>
           </Collapsible>
         }
-      >
+      />
+      <PageActionToolbar label="团队管理工具栏" local={mobile}>
+        <TeamCreationPolicy
+          reload={reload}
+          locked={locked}
+          onAction={setAction}
+        />
         <IconAction
           type="button"
           variant="outline"

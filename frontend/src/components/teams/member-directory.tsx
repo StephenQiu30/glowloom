@@ -64,11 +64,13 @@ export function MemberDirectory({
   onAction,
   actions,
   onRefresh,
+  onMemberCount,
 }: {
   team: API.TeamView;
   reload: number;
   actions?: ReactNode;
   onRefresh?: () => void;
+  onMemberCount?: (count: number) => void;
   onAction: (a: ConfirmAction) => void;
 }) {
   const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
@@ -166,6 +168,8 @@ export function MemberDirectory({
       .then((p) => {
         if (!c.signal.aborted) {
           setPage(p);
+          if (Number.isSafeInteger(p.member_count) && p.member_count >= 0)
+            onMemberCount?.(p.member_count);
           setError("");
         }
       })
@@ -179,7 +183,7 @@ export function MemberDirectory({
         if (!c.signal.aborted) setPending(false);
       });
     return () => c.abort();
-  }, [team.id, filter, reload, pageSize, cursor]);
+  }, [team.id, filter, reload, pageSize, cursor, onMemberCount]);
   function mutation(
     member: API.TeamMemberView,
     kind: "suspend" | "restore" | "remove" | "role" | "transfer",

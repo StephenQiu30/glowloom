@@ -99,6 +99,16 @@ func TestTeamHTTPCurrentIdentityAndProjection(t *testing.T) {
 	if w.Code != 200 {
 		t.Fatal("filtered member directory unavailable", w.Code)
 	}
+	// Filtering can hide every row without changing the number of active members.
+	w = call("GET", "/api/teams/"+team.ID.String()+"/members?role=viewer", "")
+	var filtered struct {
+		MemberCount int64             `json:"member_count"`
+		Items       []json.RawMessage `json:"items"`
+	}
+	require.Equal(t, 200, w.Code)
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &filtered))
+	require.Empty(t, filtered.Items)
+	require.EqualValues(t, 1, filtered.MemberCount)
 	for _, query := range []string{"?limit=%ZZ", "?limit=101", "?role=unknown", "?role=member&role=team_admin", "?from=invalid", "?scope_id=other"} {
 		if w := call("GET", "/api/teams/"+team.ID.String()+"/members"+query, ""); w.Code != 422 {
 			t.Fatal("invalid member query accepted", query, w.Code)

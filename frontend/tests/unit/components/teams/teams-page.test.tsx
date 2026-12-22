@@ -1,4 +1,5 @@
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -33,6 +34,9 @@ const team = {
   member_count: 1,
   revision: "4",
 };
+let directoryCount = 1;
+let teamRevision = team.revision;
+let detailCount = team.member_count;
 const otherTeam = {
   ...team,
   id: "other-team",
@@ -90,7 +94,18 @@ jest.doMock("@/api/identity", () => ({
               created_at: "2026-12-21T12:30:00Z",
             },
           ],
-          members: [],
+          members:
+            directoryCount > 1
+              ? [
+                  {
+                    user_id: "new-member",
+                    spent: "0",
+                    held: "0",
+                    revision: "1",
+                    paused: false,
+                  },
+                ]
+              : [],
         },
   getTeamSecurityEvents: async () => ({ items: [] }),
   renameTeam: rename,
@@ -99,10 +114,13 @@ jest.doMock("@/api/identity", () => ({
   resendTeamInvitation: resendInvitation,
   reauthenticate,
   getTeam: async ({ id }: { id: string }) =>
-    id === otherTeam.id ? otherTeam : team,
+    id === otherTeam.id
+      ? otherTeam
+      : { ...team, revision: teamRevision, member_count: detailCount },
   teamListInvitations: async () => ({ items: [] }),
   teamAuthorityProposals: async () => ({ items: [] }),
   listTeamMembers: async ({ id }: { id: string }) => ({
+    member_count: id === team.id ? directoryCount : otherTeam.member_count,
     items: [
       {
         user_id: "member",
@@ -111,6 +129,17 @@ jest.doMock("@/api/identity", () => ({
         avatar_asset_id: "",
         email: "member@example.test",
       },
+      ...(id === team.id && directoryCount === 2
+        ? [
+            {
+              user_id: "new-member",
+              display_name: "新成员",
+              role: "member",
+              status: "active",
+              revision: "1",
+            },
+          ]
+        : []),
     ],
     next_cursor: "",
   }),
@@ -140,6 +169,9 @@ afterEach(() => {
   cleanup();
   restoreGlobals();
   selected = null;
+  directoryCount = 1;
+  teamRevision = team.revision;
+  detailCount = team.member_count;
   window.history.replaceState(null, "", "/");
   resetTestMocks();
 });
@@ -432,4 +464,111 @@ it("只读身份优先于历史暂停状态，个人摘要不显示团队余额�
   expect(screen.queryByText("团队可用积分")).toBeNull();
   expect(screen.queryByText("积分流水")).toBeNull();
   expect(screen.queryByRole("button", { name: "用量分析" })).toBeNull();
+});
+
+it("成员列表回读有效总人数，聚焦和筛选后不拿当前页行数更新标题", async () => {
+  selected = spaces[0];
+  render(<TeamsManagement />);
+  await screen.findByRole("cell", { name: /灯光师/ });
+  expect(screen.getByText("1 位成员")).toBeDefined();
+  directoryCount = 2;
+  fireEvent.focus(window);
+  await screen.findByText("2 位成员");
+  directoryCount = 3;
+  const query = screen.getByRole("searchbox", { name: "搜索团队成员" });
+  fireEvent.change(query, { target: { value: "灯光师" } });
+  fireEvent.submit(screen.getByRole("search", { name: "搜索团队成员" }));
+  await screen.findByText("3 位成员");
+  expect(screen.getAllByRole("cell", { name: /灯光师/ })).toHaveLength(1);
+});
+
+it("成员目录留在前台时定期核对总数，隐藏后暂停，返回立即更新", async () => {
+  jest.useFakeTimers();
+  const hidden = jest.spyOn(document, "hidden", "get").mockReturnValue(false);
+  try {
+    selected = spaces[0];
+    render(<TeamsManagement />);
+    await screen.findByRole("cell", { name: /灯光师/ });
+    const tick = () =>
+      act(async () => {
+        await jest.advanceTimersByTimeAsync(30_000);
+      });
+    directoryCount = 2;
+    await tick();
+    expect(screen.getByText("2 位成员")).toBeDefined();
+    expect(
+      screen.getByRole("button", { name: "调整新成员的积分限制" }),
+    ).toBeDefined();
+    hidden.mockReturnValue(true);
+    directoryCount = 3;
+    await tick();
+    expect(screen.getByText("2 位成员")).toBeDefined();
+    hidden.mockReturnValue(false);
+    await act(async () => {
+      fireEvent(document, new Event("visibilitychange"));
+    });
+    expect(screen.getByText("3 位成员")).toBeDefined();
+  } finally {
+    hidden.mockRestore();
+    jest.useRealTimers();
+  }
+});
+
+it("成员入队时同步团队版本，已打开的编辑表单保留原版本", async () => {
+  selected = spaces[0];
+  render(<TeamsManagement />);
+  await screen.findByRole("cell", { name: /灯光师/ });
+  directoryCount = 2;
+  teamRevision = "5";
+  fireEvent.focus(window);
+  await screen.findByRole("cell", { name: /新成员/ });
+  const settings = screen.getByRole("button", { name: "团队设置" });
+  fireEvent.keyDown(settings, { key: "ArrowDown" });
+  fireEvent.click(await screen.findByRole("menuitem", { name: "编辑团队" }));
+  const dialog = within(
+    await screen.findByRole("dialog", { name: "编辑团队" }),
+  );
+  fireEvent.change(dialog.getByLabelText("团队名称"), {
+    target: { value: "新灯光组" },
+  });
+  teamRevision = "6";
+  await act(async () => {
+    fireEvent.focus(window);
+  });
+  expect((dialog.getByLabelText("团队名称") as HTMLInputElement).value).toBe(
+    "新灯光组",
+  );
+  const { RequestError } =
+    require("@/lib/request") as typeof import("@/lib/request");
+  rename
+    .mockRejectedValueOnce(new RequestError("revision_conflict", 409))
+    .mockResolvedValueOnce({ ...team, name: "新灯光组", revision: "7" });
+  fireEvent.click(dialog.getByRole("button", { name: "保存" }));
+  await waitFor(() => expect(rename).toHaveBeenCalledTimes(1));
+  expect(rename.mock.calls[0][1]).toMatchObject({ expected_revision: "5" });
+  await dialog.findByText("资料已更新，请核对后重试。");
+  fireEvent.click(dialog.getByRole("button", { name: "保存" }));
+  await screen.findByRole("heading", { name: "新灯光组" });
+  expect(rename.mock.calls[1][1]).toMatchObject({
+    expected_revision: "6",
+    name: "新灯光组",
+  });
+});
+
+it("停在团队信息也会核对成员数，旧目录结果不能盖住新人数", async () => {
+  selected = spaces[0];
+  render(<TeamsManagement />);
+  await screen.findByRole("cell", { name: /灯光师/ });
+  fireEvent.mouseDown(screen.getByRole("tab", { name: "团队信息" }), {
+    button: 0,
+  });
+  await screen.findByText("团队状态");
+  expect(screen.getByText("1 位成员")).toBeDefined();
+  detailCount = 2;
+  directoryCount = 2;
+  fireEvent.focus(window);
+  await screen.findByText("2 位成员");
+  expect(
+    screen.getByRole("tab", { name: "团队信息" }).getAttribute("aria-selected"),
+  ).toBe("true");
 });

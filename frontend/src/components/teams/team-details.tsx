@@ -12,7 +12,8 @@ import {
   RotateCcw,
   Settings,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useVisibleRefresh } from "@/hooks/use-visible-refresh";
 import { getTeam, leaveTeam, teamAvatar } from "@/api/identity";
 import { archiveTeam, restoreTeam, updateTeamSettings } from "@/api/workspace";
 import { BoundAvatar } from "@/components/account/avatar-editor";
@@ -61,7 +62,21 @@ export function TeamDetails({
   const space = useSpace();
   const [detail, setTeam] = useState<API.TeamView | null>(null);
   const [error, setError] = useState("");
+  const detailRead = useRef<AbortController | null>(null);
   const [reload, setReload] = useState(0);
+  // The directory includes the active total even on filtered or paginated reads.
+  // Do not let a slower team detail response overwrite that same refresh.
+  const [directoryTotal, setDirectoryTotal] = useState<{
+    id: string;
+    reload: number;
+    count: number;
+  }>();
+  const onMemberCount = useCallback(
+    (count: number) => {
+      setDirectoryTotal({ id, reload, count });
+    },
+    [id, reload],
+  );
   const [action, setAction] = useState<ConfirmAction | null>(null);
   const [editing, setEditing] = useState(false);
   const [selectedTab, setSelectedTab] = useState("members");
@@ -78,6 +93,7 @@ export function TeamDetails({
       : null;
   useEffect(() => {
     const c = new AbortController();
+    detailRead.current = c;
     getTeam({ id }, { signal: c.signal })
       .then((t) => {
         if (!c.signal.aborted) {
@@ -90,12 +106,28 @@ export function TeamDetails({
           setTeam(null);
           setError(authErrorMessage(e));
         }
+      })
+      .finally(() => {
+        if (detailRead.current === c) detailRead.current = null;
       });
     return () => c.abort();
   }, [id, reload, memberRole, teamWritable]);
 
-  async function refresh() {
+  // Joining changes the team revision used by ownership and settings actions.
+  // Recheck the detail, directory and credit controls as one refresh.
+  function recheckTeam() {
     setReload((n) => n + 1);
+  }
+
+  useVisibleRefresh(
+    () => {
+      if (!detailRead.current) recheckTeam();
+    },
+    { enabled: !!team, interval: 30_000 },
+  );
+
+  async function refresh() {
+    recheckTeam();
     await space.refresh();
   }
 
@@ -144,9 +176,13 @@ export function TeamDetails({
   const canArchive = team?.capabilities.includes("team:archive");
   const owner = team?.role === "team_owner";
   const title = team?.name ?? "团队信息";
+  const memberCount =
+    directoryTotal?.id === id && directoryTotal.reload === reload
+      ? directoryTotal.count
+      : team?.member_count;
   const description = team
     ? [
-        `${team.member_count} 位成员`,
+        `${memberCount} 位成员`,
         ...(team.status !== "active" ? [teamStatusLabel(team.status)] : []),
         ...(team.governance_blocked ? ["管理操作已冻结"] : []),
       ].join(" · ")
@@ -220,6 +256,7 @@ export function TeamDetails({
       team={team}
       key={[team.id, team.role, team.membership_revision].join("/")}
       onRefresh={refresh}
+      onMemberCount={onMemberCount}
       reload={reload}
       onAction={setAction}
       actions={
@@ -227,7 +264,7 @@ export function TeamDetails({
           <TeamInvitationDialog
             canInviteAdmins={owner}
             teamID={id}
-            onInvited={() => setReload((n) => n + 1)}
+            onInvited={recheckTeam}
           />
         ) : (
           leaveAction
@@ -534,6 +571,7 @@ export function TeamDetails({
           onOpenChange={setEditing}
           returnFocusRef={settingsTrigger}
           onSaved={(updated) => {
+            detailRead.current?.abort();
             setTeam(updated);
             void space.refresh();
           }}

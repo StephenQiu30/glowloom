@@ -706,6 +706,16 @@ REVOKE ALL ON identity.account_qualification_change FROM PUBLIC,glowloom_app,glo
 GRANT SELECT,INSERT ON identity.account_qualification_change TO glowloom_identity;
 GRANT UPDATE(mutation_applied_at,creation_receipt,reopen_coordination_id,reopen_expected_epoch,reopen_purpose,replacement_session_id,replacement_coordination_id,response_key_id,response_ciphertext,outcome,completed_at) ON identity.account_qualification_change TO glowloom_identity;
 
+-- The session directory needs the exclusion set, not the private activation
+-- receipts, account changes or encrypted responses owned by identity.
+CREATE VIEW identity.pending_session WITH (security_barrier=true) AS
+    SELECT session_id FROM identity.session_activation WHERE completed_at IS NULL
+    UNION ALL
+    SELECT replacement_session_id FROM identity.account_qualification_change
+    WHERE outcome='pending' AND replacement_session_id IS NOT NULL;
+REVOKE ALL ON identity.pending_session FROM PUBLIC;
+GRANT SELECT ON identity.pending_session TO glowloom_app,glowloom_identity;
+
 -- LastTeamAdministrator is an account-qualification purpose, never a session or
 -- general write permit. Creation owns the original team/member snapshot. Explicit
 -- successor reads keep old proofs/commands immutable after a safety revocation.

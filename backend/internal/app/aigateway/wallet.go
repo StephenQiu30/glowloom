@@ -144,12 +144,17 @@ func (r *Runtime) PersonalCreditActivity(ctx context.Context, actor identity.Pri
 		fromCache bool
 	)
 	err := r.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// Lock settings, account and session before the personal mapping. Taking
+		// a shared account lock first would deadlock concurrent session checks.
+		if err := pgidentity.NewStore(tx).CheckSession(ctx, actor, time.Now); err != nil {
+			return err
+		}
 		store := pgworkspace.NewScopeStore(tx, func(t *gorm.DB) workspace.ActorAccess { return pgidentity.NewStore(t) })
 		id, err := store.PersonalScopeID(ctx, actor.ID)
 		if err != nil {
 			return err
 		}
-		scope, err := scopewire.ProvideRequestScopeAccess(tx).Resolve(ctx, actor, id, false)
+		scope, err := scopewire.ProvideScopeAccess(tx).Resolve(ctx, actor.ID, id, false)
 		if err != nil {
 			return err
 		}

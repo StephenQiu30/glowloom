@@ -26,9 +26,10 @@ type SpacePageView struct {
 
 // TeamMemberPageView returns a bounded, authorized member directory.
 type TeamMemberPageView struct {
-	Items      []TeamMemberView `json:"items" binding:"required"`
-	NextCursor *string          `json:"next_cursor" binding:"required"`
-	AsOf       time.Time        `json:"as_of" binding:"required"`
+	MemberCount int64            `json:"member_count" binding:"required"`
+	Items       []TeamMemberView `json:"items" binding:"required"`
+	NextCursor  *string          `json:"next_cursor" binding:"required"`
+	AsOf        time.Time        `json:"as_of" binding:"required"`
 }
 
 // TeamCreateRequest is the team creation input.
@@ -322,7 +323,7 @@ func (h *TeamHandler) members(c *gin.Context) {
 		items = append(items, teamMemberView(v))
 	}
 	c.Header("Cache-Control", "no-store")
-	c.JSON(200, TeamMemberPageView{Items: items, NextCursor: page.NextCursor, AsOf: page.AsOf})
+	c.JSON(200, TeamMemberPageView{MemberCount: page.MemberCount, Items: items, NextCursor: page.NextCursor, AsOf: page.AsOf})
 }
 func teamMemberView(v application.TeamMember) TeamMemberView {
 	row := TeamMemberView{UserID: v.UserID, DisplayName: v.DisplayName, AvatarID: v.AvatarID, Role: v.Role, Email: v.Email, Status: v.Status, Source: v.Source, AccessAvailable: v.AccessAvailable, LastTeamActivityAt: v.LastTeamActivityAt}

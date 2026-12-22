@@ -201,3 +201,50 @@ func TestTeamLedgerHistoryRequiresCurrentTeamAdministration(t *testing.T) {
 	require.False(t, wallet.HistoryAvailable)
 	require.Empty(t, wallet.Entries)
 }
+
+// A request holding the settings lock must still be able to lock the account
+// while the activity reader waits. Taking the account first creates a cycle.
+func TestPersonalCreditActivityLocksSessionBeforePersonalScope(t *testing.T) {
+	db, _, actor := accountFixture(t)
+	entrypointProject(t, db, actor)
+	entrypointSession(t, db, actor)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	done := make(chan error, 1)
+	reader := make(chan int, 1)
+	lockErr := db.WithContext(ctx).Transaction(func(held *gorm.DB) error {
+		if err := held.Exec("SELECT singleton FROM identity.platform_settings WHERE singleton FOR UPDATE").Error; err != nil {
+			return err
+		}
+		go func() {
+			done <- db.WithContext(ctx).Connection(func(conn *gorm.DB) error {
+				var pid int
+				if err := conn.Raw("SELECT pg_backend_pid()").Row().Scan(&pid); err != nil {
+					return err
+				}
+				reader <- pid
+				_, err := (&aigateway.Runtime{DB: conn}).PersonalCreditActivity(ctx, actor, 0)
+				return err
+			})
+		}()
+		var pid int
+		select {
+		case pid = <-reader:
+		case err := <-done:
+			t.Fatalf("start activity reader: %v", err)
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+		require.Eventually(t, func() bool {
+			var waiting bool
+			return held.Raw("SELECT pg_backend_pid() = ANY(pg_blocking_pids(?))", pid).Row().Scan(&waiting) == nil && waiting
+		}, 5*time.Second, 10*time.Millisecond)
+		return held.Exec(`SELECT id FROM identity."user" WHERE id=? FOR UPDATE NOWAIT`, actor.ID).Error
+	})
+	require.NoError(t, lockErr)
+	require.NoError(t, <-done)
+
+	actor.SessionID = uuid.New()
+	_, err := (&aigateway.Runtime{DB: db}).PersonalCreditActivity(ctx, actor, 0)
+	require.ErrorIs(t, err, identity.ErrSessionInvalid)
+}

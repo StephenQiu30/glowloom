@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { createTeam } from "@/api/identity";
+import { RequestError } from "@/lib/request";
 import { authErrorMessage } from "@/components/auth/contracts";
 import { useSpace } from "@/components/spaces/space-context";
 import { Button } from "@/components/ui/button";
@@ -59,7 +60,17 @@ export function CreateTeamForm({
       if (controller.signal.aborted) return;
       await onCreated(team.id);
     } catch (error) {
-      if (!controller.signal.aborted) setError(authErrorMessage(error));
+      if (controller.signal.aborted) return;
+      // The live platform policy owns this message. It can change while the
+      // dialog stays open, independently of the name the user entered.
+      if (
+        error instanceof RequestError &&
+        error.code === "team_creation_closed"
+      ) {
+        await refresh();
+        return;
+      }
+      setError(authErrorMessage(error));
     } finally {
       request.current = null;
       if (!controller.signal.aborted) setPending(false);
@@ -83,7 +94,13 @@ export function CreateTeamForm({
             placeholder="输入 2 至 50 个字"
             value={name}
             disabled={pending || teamCreationEnabled === false}
-            aria-describedby={error ? nameId + "-error" : undefined}
+            aria-describedby={
+              teamCreationEnabled === false
+                ? nameId + "-policy"
+                : error
+                  ? nameId + "-error"
+                  : undefined
+            }
             onChange={(e) => {
               setName(e.target.value);
               setError("");
@@ -95,7 +112,11 @@ export function CreateTeamForm({
         </Field>
       </FieldGroup>
       {teamCreationEnabled === false && (
-        <p role="status" className="text-sm text-muted-foreground">
+        <p
+          id={nameId + "-policy"}
+          role="status"
+          className="text-sm text-muted-foreground"
+        >
           平台暂未开放团队创建。
         </p>
       )}
