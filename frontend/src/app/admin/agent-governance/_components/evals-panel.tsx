@@ -130,7 +130,7 @@ export function EvalsPanel() {
     return <QueryState error={catalog.error} retry={catalog.mutate} />;
   return (
     <>
-      <AdminHeading title="动态 Evals">
+      <AdminHeading title="动态 Evals" hideTitle>
         <Button onClick={() => setEditor({ kind: "数据集" })}>
           新建数据集
         </Button>

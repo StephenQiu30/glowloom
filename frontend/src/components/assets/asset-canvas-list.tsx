@@ -399,8 +399,7 @@ export function AssetCanvasList({
         已选择{chosen.length}项内容
       </span>
       <Button
-        size="sm"
-        data-size="toolbar"
+        size="lg"
         onPointerDown={rememberDialogTrigger}
         onFocus={rememberDialogTrigger}
         variant="ghost"
@@ -414,8 +413,7 @@ export function AssetCanvasList({
         删除
       </Button>
       <Button
-        size="sm"
-        data-size="toolbar"
+        size="lg"
         variant="ghost"
         disabled={locked || !chosen.length || chosen.length > 100}
         onClick={() =>
@@ -432,8 +430,7 @@ export function AssetCanvasList({
           : "收藏"}
       </Button>
       <Button
-        size="sm"
-        data-size="toolbar"
+        size="lg"
         ref={batchToolbar}
         variant="ghost"
         disabled={locked}

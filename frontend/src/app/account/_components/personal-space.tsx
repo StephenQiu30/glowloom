@@ -131,7 +131,7 @@ export function PersonalSpace({
             </TabsContent>
             <TabsContent value="settings">
               <div className="max-w-2xl">
-                <Settings />
+                <Settings inline />
               </div>
             </TabsContent>
           </Tabs>

@@ -113,8 +113,7 @@ export function LibraryToolbar({
         ) : (
           <Button
             variant={filterActive ? "secondary" : "outline"}
-            size="sm"
-            data-size="toolbar"
+            size="lg"
             disabled={inactive}
             aria-label={
               filter.favorite
@@ -257,7 +256,7 @@ export function LibraryToolbar({
     );
   return (
     <>
-      <PageHeader title="参考素材" />
+      {onBack !== false && <PageHeader title="参考素材" hideTitle />}
       <PageActionToolbar
         label="参考素材工具栏"
         selection={batch}
@@ -265,8 +264,7 @@ export function LibraryToolbar({
           <>
             {onBack === false ? null : onBack ? (
               <Button
-                size="sm"
-                data-size="toolbar"
+                size="lg"
                 variant="ghost"
                 disabled={locked}
                 onClick={onBack}
@@ -274,7 +272,7 @@ export function LibraryToolbar({
                 返回资产
               </Button>
             ) : (
-              <Button size="sm" data-size="toolbar" variant="ghost" asChild>
+              <Button size="lg" variant="ghost" asChild>
                 <Link href="/assets">返回资产</Link>
               </Button>
             )}
@@ -304,8 +302,7 @@ export function LibraryToolbar({
                 <Button
                   variant={filter.recent ? "secondary" : "outline"}
                   data-active={filter.recent || undefined}
-                  size="sm"
-                  data-size="toolbar"
+                  size="lg"
                   disabled={inactive}
                   aria-pressed={filter.recent}
                   onClick={() =>
@@ -325,8 +322,7 @@ export function LibraryToolbar({
           <>
             <Button
               variant="ghost"
-              size="sm"
-              data-size="toolbar"
+              size="lg"
               disabled={inactive}
               onClick={onBatch}
               aria-pressed={batch}
@@ -336,8 +332,7 @@ export function LibraryToolbar({
             </Button>
             <Button
               variant="ghost"
-              size="sm"
-              data-size="toolbar"
+              size="lg"
               disabled={inactive || !canCreateFolder}
               onClick={onFolder}
             >
@@ -347,8 +342,7 @@ export function LibraryToolbar({
             {onImport && (
               <Button
                 variant="ghost"
-                size="sm"
-                data-size="toolbar"
+                size="lg"
                 disabled={inactive}
                 onClick={onImport}
               >
@@ -357,8 +351,7 @@ export function LibraryToolbar({
               </Button>
             )}
             <Button
-              size="sm"
-              data-size="toolbar"
+              size="lg"
               aria-label="上传素材"
               disabled={inactive}
               onClick={onUpload}

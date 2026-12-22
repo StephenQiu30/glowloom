@@ -89,8 +89,7 @@ export function CollectionSortMenu({
         <Button
           variant="outline"
           data-variant="filter"
-          size="sm"
-          data-size="toolbar"
+          size="lg"
           disabled={disabled}
           aria-label={label}
         >

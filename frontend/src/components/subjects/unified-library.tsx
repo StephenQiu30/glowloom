@@ -392,8 +392,7 @@ function SubjectLibrary({
                 已选择 {selected.length} 项内容
               </span>
               <Button
-                size="sm"
-                data-size="toolbar"
+                size="lg"
                 variant="ghost"
                 disabled={locked || !selected.length}
                 onClick={() => openDelete(selected)}
@@ -402,8 +401,7 @@ function SubjectLibrary({
                 删除
               </Button>
               <Button
-                size="sm"
-                data-size="toolbar"
+                size="lg"
                 variant="ghost"
                 disabled={locked || !selected.length}
                 onClick={() => void download(selected)}
@@ -412,8 +410,7 @@ function SubjectLibrary({
                 下载
               </Button>
               <Button
-                size="sm"
-                data-size="toolbar"
+                size="lg"
                 variant="ghost"
                 disabled={locked || !selected.length}
                 onClick={() =>
@@ -427,8 +424,7 @@ function SubjectLibrary({
                 {allFavorites ? "取消收藏" : "收藏"}
               </Button>
               <Button
-                size="sm"
-                data-size="toolbar"
+                size="lg"
                 variant="ghost"
                 disabled={locked}
                 ref={cancelBatchTrigger}

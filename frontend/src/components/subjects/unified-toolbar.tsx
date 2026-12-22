@@ -105,8 +105,8 @@ export function UnifiedSubjectToolbar({
           >
             <DropdownMenuTrigger asChild>
               <Button
-                size="sm"
-                data-size="toolbar"
+                size="lg"
+                data-variant="filter"
                 variant={value.favorite ? "secondary" : "outline"}
                 data-active={value.favorite || undefined}
                 disabled={disabled}
@@ -168,8 +168,7 @@ export function UnifiedSubjectToolbar({
       </ToolbarGroup>
       {showBatchAction ? (
         <Button
-          size="sm"
-          data-size="toolbar"
+          size="lg"
           variant="ghost"
           ref={batchTriggerRef}
           className="ml-auto"

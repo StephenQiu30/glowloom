@@ -290,6 +290,7 @@ export function HitlPanel() {
     <>
       <AdminHeading
         title="HITL 与策略"
+        hideTitle
         description="留空查看全局记录。填写项目和运行 ID 可核对本人有权访问的业务决定与费用。"
       />
       <form

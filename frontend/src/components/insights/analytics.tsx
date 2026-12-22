@@ -361,6 +361,7 @@ function AnalyticsContent({ management }: { management: boolean }) {
       <section className="insights">
         <AdminHeading
           title={tab === "business" ? "经营分析" : "创作分析"}
+          hideTitle
           description={
             tab === "business"
               ? undefined

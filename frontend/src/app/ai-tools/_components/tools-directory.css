@@ -32,7 +32,6 @@
 }
 .tool-directory-section-title {
   margin: 0 0 var(--tools-gap);
-  padding-inline: var(--tools-gap);
   color: var(--foreground);
   font-size: var(--ui-text-control);
   font-weight: var(--font-weight-medium);

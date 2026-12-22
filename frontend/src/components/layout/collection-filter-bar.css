@@ -8,11 +8,6 @@
   align-items: center;
   gap: var(--spacing);
 }
-[data-selection-toolbar][data-asset-batch] button[data-size="toolbar"] {
-  height: var(--toolbar-control-size);
-  font-size: var(--ui-text-control);
-  line-height: var(--ui-leading-control);
-}
 .collection-filter-bar
   > [data-slot="toggle-group"][data-density="toolbar"]
   [data-slot="toggle-group-item"] {
@@ -59,9 +54,6 @@
 .collection-filter-bar > [data-slot="button-group"][data-separated] {
   flex-wrap: wrap;
   gap: var(--spacing);
-}
-.collection-filter-bar button[data-variant="filter"] {
-  height: var(--toolbar-control-size);
 }
 .collection-filter-field {
   position: relative;

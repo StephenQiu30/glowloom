@@ -40,6 +40,7 @@ export function QualityPanel() {
     <>
       <AdminHeading
         title="解析质量"
+        hideTitle
         description="查看有权访问的项目。集数按当前草稿计算，导入按每个任务的最新状态计算。"
       />
       <form
@@ -117,6 +118,7 @@ export function MemoryPanel() {
     <>
       <AdminHeading
         title="记忆与上下文"
+        hideTitle
         description="仅显示摘要、显式偏好和最近的上下文用量。"
       />
       <div className="insights-metrics">

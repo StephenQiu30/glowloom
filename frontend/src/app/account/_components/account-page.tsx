@@ -107,10 +107,12 @@ function DeletionDuties({
 
 export function Settings({
   embedded = false,
+  inline = false,
   initialView = "home",
   onClose = () => {},
 }: {
   embedded?: boolean;
+  inline?: boolean;
   initialView?: string;
   onClose?: () => void;
 }) {
@@ -358,42 +360,44 @@ export function Settings({
   );
   return (
     <section className="account-settings-content" aria-busy={busy}>
-      <div className="flex h-8 items-center gap-2 pr-8">
-        {tab !== "home" && (
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label={tab === "password" ? "返回账号安全" : "返回账号设置"}
-            disabled={busy}
-            onClick={() => {
-              setError("");
-              if (avatarDraft !== null) {
-                avatarStore.invalidatePrefix(`me:${session.actor.id}`);
-              }
-              setAvatarDraft(null);
-              if (profile) {
-                setName(profile.display_name);
-                setBio(profile.bio ?? "");
-              }
-              setTab(tab === "password" ? "security" : "home");
-            }}
-          >
-            <ArrowLeft />
-          </Button>
-        )}
-        {!embedded && tab === "home" && (
-          <Button variant="ghost" size="icon" asChild>
-            <Link href="/account" aria-label="返回个人空间">
+      {(!inline || tab !== "home") && (
+        <div className="flex h-8 items-center gap-2 pr-8">
+          {tab !== "home" && (
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label={tab === "password" ? "返回账号安全" : "返回账号设置"}
+              disabled={busy}
+              onClick={() => {
+                setError("");
+                if (avatarDraft !== null) {
+                  avatarStore.invalidatePrefix(`me:${session.actor.id}`);
+                }
+                setAvatarDraft(null);
+                if (profile) {
+                  setName(profile.display_name);
+                  setBio(profile.bio ?? "");
+                }
+                setTab(tab === "password" ? "security" : "home");
+              }}
+            >
               <ArrowLeft />
-            </Link>
-          </Button>
-        )}
-        {embedded ? (
-          <DialogTitle>{title}</DialogTitle>
-        ) : (
-          <h1 className="text-base font-medium">{title}</h1>
-        )}
-      </div>
+            </Button>
+          )}
+          {!embedded && !inline && tab === "home" && (
+            <Button variant="ghost" size="icon" asChild>
+              <Link href="/account" aria-label="返回个人空间">
+                <ArrowLeft />
+              </Link>
+            </Button>
+          )}
+          {embedded ? (
+            <DialogTitle>{title}</DialogTitle>
+          ) : (
+            <h1 className="text-base font-medium">{title}</h1>
+          )}
+        </div>
+      )}
       <div className="flex flex-col gap-5">
         {error ? (
           <Alert role="alert">
@@ -800,7 +804,10 @@ export function Settings({
                 >
                   <p>
                     {item.current ? "当前设备 · " : ""}
-                    {item.device_summary || "设备摘要不可用"}
+                    {item.device_summary?.trim() ||
+                      (Number.isFinite(Date.parse(item.created_at))
+                        ? `登录于 ${new Date(item.created_at).toLocaleString("zh-CN")}`
+                        : "设备摘要不可用")}
                   </p>
                   <p>
                     最近活跃：

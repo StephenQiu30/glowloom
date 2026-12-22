@@ -492,8 +492,7 @@ export function PersonalHistoryList({
         已选择{selected.length}项内容
       </span>
       <Button
-        size="sm"
-        data-size="toolbar"
+        size="lg"
         variant="ghost"
         disabled={
           locked ||
@@ -513,8 +512,7 @@ export function PersonalHistoryList({
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button
-              size="sm"
-              data-size="toolbar"
+              size="lg"
               variant="ghost"
               disabled={locked || !canBatchDownload(selected, kind)}
             >
@@ -537,8 +535,7 @@ export function PersonalHistoryList({
         </DropdownMenu>
       ) : (
         <Button
-          size="sm"
-          data-size="toolbar"
+          size="lg"
           variant="ghost"
           disabled={locked || !canBatchDownload(selected, kind)}
           onClick={() => void download(selected)}
@@ -549,8 +546,7 @@ export function PersonalHistoryList({
       )}
       {(kind === "image" || kind === "video") && (
         <Button
-          size="sm"
-          data-size="toolbar"
+          size="lg"
           variant="ghost"
           disabled={locked || !canPublish}
           title={
@@ -565,8 +561,7 @@ export function PersonalHistoryList({
         </Button>
       )}
       <Button
-        size="sm"
-        data-size="toolbar"
+        size="lg"
         variant="ghost"
         disabled={locked || !canFavorite}
         title={
@@ -588,8 +583,7 @@ export function PersonalHistoryList({
           : "收藏"}
       </Button>
       <Button
-        size="sm"
-        data-size="toolbar"
+        size="lg"
         ref={batchToolbar}
         variant="ghost"
         disabled={locked}

@@ -67,7 +67,7 @@
   min-block-size: var(--layout-header-row);
   align-items: center;
   justify-content: flex-end;
-  padding: var(--layout-header-inset) var(--layout-header-inset)
+  padding: var(--layout-header-inset) var(--layout-content-x)
     var(--layout-header-bottom) var(--layout-content-x);
 }
 .application-loading-mobile-brand {
@@ -399,7 +399,7 @@
   gap: var(--product-toolbar-gap);
   min-block-size: var(--layout-header-row);
   flex: none;
-  padding: var(--layout-header-inset) var(--layout-header-inset)
+  padding: var(--layout-header-inset) var(--layout-content-x)
     var(--layout-header-bottom) var(--layout-content-x);
 }
 .product-header .product-header-location,
@@ -526,7 +526,7 @@
   @apply flex h-(--secondary-tab-height) flex-none items-center justify-start bg-transparent p-0;
   inline-size: max-content;
   max-inline-size: none;
-  gap: var(--secondary-tab-gap);
+  gap: var(--ui-tab-gap);
   overflow: visible;
 }
 .product-brand {
@@ -699,7 +699,7 @@
 .product-global-actions {
   position: absolute;
   inset-block-start: var(--product-floating-inset);
-  inset-inline-end: var(--product-floating-inset);
+  inset-inline-end: var(--layout-content-x);
   z-index: 10;
   width: max-content;
 }

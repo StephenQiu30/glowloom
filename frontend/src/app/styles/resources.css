@@ -6,8 +6,7 @@
   min-width: 0;
   flex-direction: column;
   gap: 24px;
-  padding: 24px 32px 40px;
-  min-height: calc(100dvh - 64px);
+  padding: 0;
 }
 .library-section-heading {
   display: flex;
@@ -67,7 +66,6 @@
 @media (max-width: 767px) {
   .media-library {
     gap: 16px;
-    padding: 16px 16px max(24px, env(safe-area-inset-bottom));
   }
   .library-upload-label {
     display: none;

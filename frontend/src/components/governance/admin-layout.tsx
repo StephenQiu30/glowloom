@@ -36,16 +36,19 @@ export function AdminWorkspace({ children }: { children: ReactNode }) {
 }
 export function AdminHeading({
   title,
+  hideTitle = false,
   description,
   children,
 }: {
   title: string;
+  hideTitle?: boolean;
   description?: ReactNode;
   children?: ReactNode;
 }) {
   return (
     <PageHeader
       title={title}
+      hideTitle={hideTitle}
       className="admin-heading"
       description={description}
     >

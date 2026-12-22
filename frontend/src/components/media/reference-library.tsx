@@ -494,6 +494,7 @@ function Library({
             ) : (
               <>
                 <Button
+                  size="lg"
                   className="max-md:min-h-11"
                   disabled={
                     !selection.length || selection.length > 200 || locked
@@ -503,7 +504,11 @@ function Library({
                     setConfirm(filter.trash ? "restore_items" : "recycle_items")
                   }
                 >
-                  {filter.trash ? <RotateCw /> : <Trash2 />}
+                  {filter.trash ? (
+                    <RotateCw data-icon="inline-start" />
+                  ) : (
+                    <Trash2 data-icon="inline-start" />
+                  )}
                   {filter.trash ? "恢复" : "移入回收站"}
                 </Button>
                 <Button
@@ -627,7 +632,7 @@ function Library({
                 {(filter.favorite || filter.trash || filter.folder) && (
                   <Button
                     variant="ghost"
-                    size="lg"
+                    size="sm"
                     className="max-sm:min-h-11"
                     disabled={locked}
                     onClick={() =>
@@ -675,7 +680,7 @@ function Library({
                     ) : (
                       <Button
                         variant="ghost"
-                        size="icon-lg"
+                        size="icon-sm"
                         aria-label="刷新素材"
                         disabled={locked}
                         onClick={reload}

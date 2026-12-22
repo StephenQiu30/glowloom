@@ -132,8 +132,8 @@ export function AssetFilterMenu({
         <DropdownMenuTrigger asChild>
           <Button
             variant={active ? "secondary" : "outline"}
-            size="sm"
-            data-size="toolbar"
+            size="lg"
+            data-variant="filter"
             data-active={active || undefined}
             disabled={disabled}
             aria-label={value.favorite ? "筛选资产：收藏" : "筛选资产"}
