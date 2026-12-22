@@ -167,6 +167,16 @@ export function canvasContentChanges(updates: unknown) {
   return changes;
 }
 
+// Public receipt metadata contains references only. Resolve content through
+// current Canvas authorization; never persist tool input or inferred diffs.
+function creationChange(revision: number, seq: number) {
+  return {version: 1, kind: 'create', revision, commit_seq: seq} as const;
+}
+
+export type CanvasSceneChange =
+  | ReturnType<typeof creationChange>
+  | Awaited<ReturnType<typeof verifySceneEdit>>;
+
 // An edit receipt contains only an operation count. Verify the original IDs
 // and submitted content against the authorized projection before announcing it.
 export async function verifySceneEdit(
@@ -202,9 +212,21 @@ export async function verifySceneEdit(
     )
       throw new Error('canvas_scene_unconfirmed');
   }
-  return changes.find(
-    item => item.title !== undefined || item.text !== undefined,
-  )!.node_id;
+  const targets = changes.flatMap(item => {
+    const fields = (['title', 'text'] as const).filter(
+      field => item[field] !== undefined,
+    );
+    return fields.length ? [{node_id: item.node_id, fields}] : [];
+  });
+  if (!targets.length) throw new Error('canvas_scene_unconfirmed');
+  return {
+    version: 1,
+    kind: 'update',
+    base_revision: previousRevision,
+    revision: previousRevision + 1,
+    commit_seq: previousSequence + 1,
+    targets,
+  } as const;
 }
 
 // Verify against the authorized Canvas projection, never against the model's answer.
@@ -214,7 +236,7 @@ export async function verifyScene(
   read: (ids: string[]) => Promise<unknown>,
 ) {
   const expected = submittedCards.parse(nodes);
-  const {cards} = await readScene(receipt, read);
+  const {cards, revision, seq} = await readScene(receipt, read);
   const byRef = new Map(expected.map(card => [card.ref, card]));
   if (
     cards.length !== expected.length ||
@@ -228,6 +250,7 @@ export async function verifyScene(
     })
   )
     throw new Error('canvas_scene_unconfirmed');
+  return creationChange(revision, seq);
 }
 
 export interface FrozenSceneSource {
@@ -251,11 +274,12 @@ export async function restoreScene(
     !/^[0-9a-f]{64}$/.test(digest)
   )
     throw new Error('canvas_scene_unconfirmed');
-  const {ids, cards, revision} = await readScene(receipt, read);
+  const {ids, cards, revision, seq} = await readScene(receipt, read);
   if (sceneProjectionDigest(cards) !== digest)
     throw new Error('canvas_scene_unconfirmed');
   return {
     canvas_id: source.canvas_id,
+    change: creationChange(revision, seq),
     created_node_ids: ids,
     created_count: ids.length,
     revision,

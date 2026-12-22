@@ -263,7 +263,11 @@ it('checks the scoped revision and reads the actual cards before publishing a sc
     undefined,
   );
   expect(published).toHaveBeenCalledWith(
-    expect.objectContaining({revision: 3, createdNodeIds: [node_id]}),
+    expect.objectContaining({
+      revision: 3,
+      createdNodeIds: [node_id],
+      change: {version: 1, kind: 'create', revision: 3, commit_seq: 2},
+    }),
   );
   expect(projectCanvasReadView({revision: '9007199254740992'}).revision).toBe(
     0,
@@ -311,6 +315,12 @@ it('recovers only the original projection without persisting text or accepting a
       .reverse(),
   }));
   const proof = await restoreScene(source, digest!, receipt, inspect);
+  expect(proof.change).toEqual({
+    version: 1,
+    kind: 'create',
+    revision: 9,
+    commit_seq: 7,
+  });
   expect(proof.created_node_ids).toEqual(
     receipt.created_nodes.map(n => n.node_id),
   );
@@ -437,9 +447,55 @@ describe('verified in-place canvas edits', () => {
       focusNodeId: node_id,
       createdNodeIds: [],
       createdCount: 0,
+      change: {
+        version: 1,
+        kind: 'update',
+        base_revision: 5,
+        revision: 6,
+        commit_seq: 5,
+        targets: [{node_id, fields: ['text']}],
+      },
       revision: 6,
     });
     expect(f.confirmed).toHaveBeenCalledTimes(1);
+  });
+
+  it('binds only verified content fields in input order without leaking text, layout or model-supplied actions', async () => {
+    const other = randomUUID(),
+      layout = randomUUID();
+    const f = fixture({
+      receipt: {operation_count: 3, change: {kind: 'create'}},
+      after: {
+        details: [
+          {id: other, title: '标题', text: '正文'},
+          detail,
+          {id: layout, title: '布局', text: ''},
+        ],
+      },
+    });
+    await f.read();
+    await f.patch({
+      expected_revision: 5,
+      updates: [
+        {node_id: layout, x: 100},
+        {node_id, text: detail.text},
+        {node_id: other, title: '标题', text: '正文'},
+      ],
+    });
+    const event = f.published.mock.calls[0]![0];
+    expect(event.focusNodeId).toBe(node_id);
+    expect(event.change).toEqual({
+      version: 1,
+      kind: 'update',
+      base_revision: 5,
+      revision: 6,
+      commit_seq: 5,
+      targets: [
+        {node_id, fields: ['text']},
+        {node_id: other, fields: ['title', 'text']},
+      ],
+    });
+    expect(JSON.stringify(event)).not.toMatch(/童年的声音|标题|正文|布局/);
   });
 
   it('refuses a stale or unauthorized edit before a write, without rebasing submitted text', async () => {

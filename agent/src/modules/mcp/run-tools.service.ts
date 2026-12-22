@@ -535,6 +535,7 @@ export async function openRunTools(options: RunToolOptions) {
       onCanvasSceneApplied: async sceneEvent => {
         const payload: Record<string, unknown> = {
           canvas_id: sceneEvent.canvasId,
+          ...(sceneEvent.change ? {change: sceneEvent.change} : {}),
           ...(sceneEvent.focusNodeId
             ? {focus_node_id: sceneEvent.focusNodeId}
             : {}),

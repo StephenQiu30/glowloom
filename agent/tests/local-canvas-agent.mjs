@@ -186,6 +186,10 @@ async function run() {
       [tools.scene],
     );
     assert.equal(tools.scene?.created_count, 2);
+    assert.equal(tools.scene.change.kind, 'create');
+    assert.equal(tools.scene.change.version, 1);
+    assert.equal(tools.scene.change.revision, tools.scene.revision);
+    assert.ok(tools.scene.change.commit_seq > 0);
     assert.equal(tools.scene.canvas_id, canvasId);
     assert.equal(operations.length, 2);
     const [{op}, confirmed] = operations;

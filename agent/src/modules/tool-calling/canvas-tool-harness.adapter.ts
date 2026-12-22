@@ -6,6 +6,7 @@ import {
   canvasRevision,
   verifyScene,
   verifySceneEdit,
+  type CanvasSceneChange,
   type FrozenSceneSource,
 } from './canvas-receipt.helper.js';
 import {createHash} from 'node:crypto';
@@ -78,6 +79,7 @@ export interface TaskProgressUpdate {
 }
 
 export interface CanvasSceneAppliedEvent {
+  change?: CanvasSceneChange;
   canvasId: string;
   focusNodeId?: string;
   createdNodeIds: string[];
@@ -708,7 +710,7 @@ export function wrapMcpToolsetWithHarness<T extends Record<string, unknown>>(
           parsedReceipt &&
           typeof parsedReceipt.canvas_id === 'string'
         ) {
-          let editedNode: string | undefined;
+          let change: CanvasSceneChange | undefined;
           if (requiresVerification) {
             const read = inspect?.execute?.bind(inspect);
             if (!read || parsedReceipt.canvas_id !== inspectedCanvas)
@@ -729,7 +731,7 @@ export function wrapMcpToolsetWithHarness<T extends Record<string, unknown>>(
             if (edit) {
               if (priorRevision === undefined || priorSequence === undefined)
                 throw new Error('canvas_scene_unconfirmed');
-              editedNode = await verifySceneEdit(
+              change = await verifySceneEdit(
                 parsedReceipt,
                 edit,
                 priorRevision,
@@ -737,10 +739,16 @@ export function wrapMcpToolsetWithHarness<T extends Record<string, unknown>>(
                 readNodes,
               );
             } else {
-              await verifyScene(parsedReceipt, effectiveInput.nodes, readNodes);
+              change = await verifyScene(
+                parsedReceipt,
+                effectiveInput.nodes,
+                readNodes,
+              );
             }
             inspectedSeq = canvasRevision(parsedReceipt.commit_seq);
           }
+          const editedNode =
+            change?.kind === 'update' ? change.targets[0]!.node_id : undefined;
           const createdNodes =
             !editedNode && Array.isArray(parsedReceipt.created_nodes)
               ? parsedReceipt.created_nodes
@@ -760,6 +768,7 @@ export function wrapMcpToolsetWithHarness<T extends Record<string, unknown>>(
               : createdNodes.length;
           const bounds = !editedNode && asRecord(parsedReceipt.bounds);
           await options.onCanvasSceneApplied?.({
+            ...(change ? {change} : {}),
             canvasId: parsedReceipt.canvas_id,
             ...(focusNodeId ? {focusNodeId} : {}),
             createdNodeIds: createdNodes,
