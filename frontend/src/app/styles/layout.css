@@ -332,6 +332,7 @@
   --toolbar-control-size: var(--ui-control-size-large);
 }
 [data-toolbar-density="navigation"] {
+  --toolbar-control-size: var(--ui-control-size-compact);
   --toolbar-group-padding: var(--product-toolbar-padding);
 }
 [data-toolbar-density="navigation"] .toolbar-group[data-appearance="surface"] {
@@ -339,16 +340,52 @@
   backdrop-filter: blur(20px);
   background: color-mix(in srgb, var(--card) 72%, transparent);
 }
-@media (width >= 768px) and (pointer: fine) {
-  .product-header-actions {
-    --toolbar-control-size: var(--ui-control-size-default);
+[data-toolbar-density="navigation"]
+  .toolbar-group[data-appearance="surface"]
+  .toolbar-group {
+  min-height: 0;
+  padding: 0;
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+[data-toolbar-density="navigation"]
+  .toolbar-group[data-appearance="surface"]
+  [data-slot="button"] {
+  height: var(--toolbar-control-size);
+  font-size: var(--ui-text-control);
+  line-height: var(--ui-leading-control);
+}
+[data-toolbar-density="navigation"]
+  .toolbar-group[data-appearance="surface"]
+  [data-slot="button"]
+  svg {
+  width: var(--product-toolbar-icon-size);
+  height: var(--product-toolbar-icon-size);
+}
+[data-toolbar-density="navigation"]
+  .toolbar-group[data-appearance="surface"]
+  [data-slot="button"][data-variant="outline"] {
+  background: transparent;
+
+  &:not(:focus-visible) {
+    border-color: transparent;
   }
-  .product-header-actions .toolbar-group {
-    --toolbar-control-size: var(--ui-control-size-compact);
+
+  &:is(
+      :hover,
+      :focus-visible,
+      [aria-expanded="true"],
+      [data-state="open"]
+    ):not(:disabled, [aria-disabled="true"]) {
+    background: var(--muted);
   }
-  .product-header-actions > [data-size="toolbar-icon"] {
-    --toolbar-control-size: var(--toolbar-group-height);
-  }
+}
+[data-toolbar-density="navigation"]
+  .toolbar-group[data-appearance="surface"]
+  [data-slot="button"]:is([data-size^="icon"], [data-size="toolbar-icon"]) {
+  width: var(--toolbar-control-size);
+  height: var(--toolbar-control-size);
 }
 .toolbar-group {
   display: inline-flex;
@@ -375,6 +412,7 @@
     --toolbar-control-size: var(--ui-control-size-touch);
   }
   [data-toolbar-density="navigation"] {
+    --toolbar-control-size: var(--ui-control-size-touch);
     --toolbar-group-padding: var(--product-toolbar-touch-padding);
   }
   .toolbar-group[data-appearance="surface"] {
@@ -528,6 +566,11 @@
 }
 .product-page-tools:not(:has(> :not([hidden], .product-page-tools-slot:empty))),
 .product-page-tools:has([data-toolbar-selection]) [data-toolbar-default],
+.product-content:has([data-toolbar-selection])
+  .product-header-actions
+  .toolbar-group:has(> [data-toolbar-default]):not(
+    :has(> :not([data-toolbar-default]))
+  ),
 .product-content:has([data-toolbar-selection])
   .product-header-actions
   [data-toolbar-default] {
@@ -684,38 +727,6 @@
 }
 .product-header-actions .product-page-action-group {
   flex-wrap: nowrap;
-  gap: 2px;
-  min-height: var(--ui-control-size-default);
-  padding: var(--product-toolbar-padding);
-  border-radius: var(--radius-control);
-  -webkit-backdrop-filter: blur(20px);
-  backdrop-filter: blur(20px);
-  background: color-mix(in srgb, var(--card) 72%, transparent);
-}
-.product-header-actions .product-page-action-group .toolbar-group {
-  min-height: 0;
-  padding: 0;
-  background: transparent;
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-}
-.product-header-actions .product-page-action-group [data-slot="button"] {
-  height: var(--ui-control-size-compact);
-  font-size: var(--ui-text-control);
-  line-height: var(--ui-leading-control);
-}
-.product-header-actions
-  .product-page-action-group
-  [data-slot="button"][data-size^="icon"],
-.product-header-actions
-  .product-page-action-group
-  [data-slot="button"][data-size="toolbar-icon"] {
-  width: var(--ui-control-size-compact);
-  height: var(--ui-control-size-compact);
-}
-.product-header-actions .product-page-action-group [data-slot="button"] svg {
-  inline-size: var(--product-toolbar-icon-size);
-  block-size: var(--product-toolbar-icon-size);
 }
 .product-header-actions [data-slot="button"] {
   transition-property: color, background-color, border-color, opacity;

@@ -13,7 +13,7 @@ import {
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
-import { Toolbar } from "@/components/ui/toolbar";
+import { Toolbar, ToolbarGroup } from "@/components/ui/toolbar";
 
 export const PageToolbarContext = createContext<HTMLElement | null | undefined>(
   undefined,
@@ -178,15 +178,27 @@ export function PageActionToolbar({
       {filters}
     </Toolbar>
   ) : null;
+  const useHeaderSlot = !local && Boolean(host) && !selection && Boolean(headerActionsHost);
   const actions = children ? (
-    <Toolbar
-      role="group"
-      aria-label={label}
-      className="product-page-action-group"
-      data-toolbar-selection={selection || undefined}
-    >
-      {children}
-    </Toolbar>
+    useHeaderSlot ? (
+      <ToolbarGroup
+        separated
+        role="group"
+        aria-label={label}
+        className="product-page-action-group"
+      >
+        {children}
+      </ToolbarGroup>
+    ) : (
+      <Toolbar
+        role="group"
+        aria-label={label}
+        className="product-page-action-group"
+        data-toolbar-selection={selection || undefined}
+      >
+        {children}
+      </Toolbar>
+    )
   ) : null;
   if (local || !host) {
     return queryControls ? (
@@ -197,8 +209,7 @@ export function PageActionToolbar({
       actions
     );
   }
-  const actionsSlot =
-    !selection && headerActionsHost ? "header-actions" : "actions";
+  const actionsSlot = useHeaderSlot ? "header-actions" : "actions";
   return (
     <>
       {queryControls && (
