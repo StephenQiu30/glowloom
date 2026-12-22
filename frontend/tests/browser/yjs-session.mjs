@@ -3,10 +3,9 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
-import { readSceneSnapshot } from "@glowloom/canvas/scene";
 
 export function readMessage(data) {
-  return Buffer.isBuffer(data) ? readSceneSnapshot(data) : JSON.parse(data);
+  return JSON.parse(data.toString());
 }
 
 export async function fixture(path) {
@@ -70,7 +69,7 @@ async function shapeNetwork(page, info) {
         void socket.close({ code: 1001 });
         return;
       }
-      assert.equal(new URL(socket.url()).searchParams.get("tldraw"), "1");
+      link.pending.clear();
       const server = socket.connectToServer();
       link.joins++;
       link.ready = false;
@@ -104,33 +103,23 @@ async function shapeNetwork(page, info) {
             }
             queue.shift();
             if (!out) {
-              if (
-                message.type === "yjs_snapshot" ||
-                message.type === "tldraw_resume"
-              )
+              if (message.type === "yjs_snapshot") {
                 link.actor = message.actor_id;
-              if (
-                message.type === "tldraw" &&
-                message.scene?.type === "connect"
-              ) {
                 link.ready = true;
-                link.roomAccess.push(
-                  message.scene.isReadonly ? "view" : "edit",
-                );
+              }
+              const permissions =
+                message.yjs_state?.document?.permissions ?? message.permissions;
+              if (permissions) {
+                const mode = permissions.write ? "edit" : "view";
+                if (link.roomAccess.at(-1) !== mode) link.roomAccess.push(mode);
               }
               if (message.type === "yjs_ack") {
+                link.acknowledgments++;
+                link.pending.delete(
+                  message.op_id ?? message.yjs_receipt?.updateId,
+                );
                 if (message.yjs_receipt?.status === "accepted") link.accepted++;
                 else link.rejected.push(message.yjs_receipt?.code);
-              }
-              if (message.type === "tldraw") {
-                for (const frame of message.scene.type === "data"
-                  ? message.scene.data
-                  : [message.scene]) {
-                  if (frame.type === "push_result") {
-                    link.acknowledgments++;
-                    link.pending.delete(frame.clientClock);
-                  }
-                }
               }
             }
             destination.send(data);
@@ -143,21 +132,17 @@ async function shapeNetwork(page, info) {
             console.error(
               out ? "OUT" : "IN",
               message.type,
-              message.scene?.type ?? message.body?.type,
-              message.scene?.type === "data"
-                ? message.scene.data.map((f) => [f.type, f.clientClock])
-                : undefined,
+              message.code,
               link.ready,
               link.pending.size,
             );
 
           if (out) {
             link.sent.push(Date.now());
-            const event =
-              message.type === "tldraw" ? message.body : message.scene;
-            if (event?.type === "connect") link.pending.clear();
-            if (event?.type === "push") link.pending.add(event.clientClock);
-            if (message.type === "tldraw_commit") link.submitted++;
+            if (message.type === "yjs_submit") {
+              link.submitted++;
+              link.pending.add(message.op_id);
+            }
           } else if (
             link.cutAfterCommit &&
             message.type === "yjs_ack" &&
@@ -217,12 +202,12 @@ export async function inspect(page) {
 
 export async function saved(client) {
   await client.page
-    .getByText("已保存", { exact: true })
+    .locator('[data-canvas-connection="connected"]')
     .first()
     .waitFor({ timeout: 15000 });
   await waitFor(
     () => client.link.ready && client.link.pending.size === 0,
-    "SDK acknowledgments",
+    "Yjs acknowledgments",
   );
 }
 
@@ -237,15 +222,30 @@ export async function openClient(browser, info, index, options = {}) {
     { maxRedirects: 0 },
   );
   assert.equal(login.status(), 303);
-  const client = { page, link: await shapeNetwork(page, info) };
+  const client = {
+    page,
+    actor: info.actors[index],
+    link: await shapeNetwork(page, info),
+  };
   await load(client, info);
   assert.equal(client.link.actor, info.actors[index]);
   return client;
 }
 
+export function fixtureUrl(info, actor) {
+  const target = new URL("/tests/browser/canvas.html", info.url);
+  target.search = new URLSearchParams({
+    project: info.projectID,
+    canvas: info.canvasID,
+    space: info.scopeID,
+    actor: actor,
+  }).toString();
+  return target;
+}
 export async function load(client, info) {
   client.link.ready = false;
-  await client.page.goto(info.url.href, {
+  const target = fixtureUrl(info, client.actor);
+  await client.page.goto(target.href, {
     waitUntil: "domcontentloaded",
     timeout: 60000,
   });
@@ -265,7 +265,7 @@ export async function move(page, id, dx, dy, steps = 3) {
 }
 
 // Measure painted screen positions, including transient frames *between*
-// releases and the next press. Persistent comparisons use SDK page space.
+// releases and the next press. Persistent comparisons use world coordinates.
 export async function trace(page, id) {
   await page.evaluate((css) => {
     const controller = new AbortController();

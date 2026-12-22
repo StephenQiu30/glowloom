@@ -6,6 +6,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { chromium } from "playwright";
 import {
   fixture,
+  fixtureUrl,
   readMessage,
   card,
   move,
@@ -13,13 +14,13 @@ import {
   trace,
   finishTrace,
   waitFor,
-} from "./tldraw-session.mjs";
+} from "./yjs-session.mjs";
 const info = await fixture(process.argv[2]);
 const browser = await chromium.launch({
   channel: process.env.PLAYWRIGHT_CHANNEL ?? "chrome",
 });
 // Exercise Chromium's native WebSocket, including compression, transport
-// failure and reconnect. Only opaque TCP bytes pass through the delay queue.
+// failure and reconnect. After the upgrade request, only opaque TCP bytes pass through the delay queue.
 // This local proxy accepts just the fixture origin and dies with the test.
 const relays = [];
 async function relay() {
@@ -80,7 +81,7 @@ async function relay() {
     source.on("close", () => clearTimeout(timer));
   }
   http.on("connect", (req, socket, head) => {
-    if (req.url !== upstream.host || Date.now() < stats.offlineUntil) {
+    if (req.url !== upstream.host) {
       socket.destroy();
       return;
     }
@@ -88,7 +89,7 @@ async function relay() {
       host: upstream.hostname.replace(/^\[|\]$/g, ""),
       port: +upstream.port || 80,
     });
-    connections.add(socket);
+
     const close = () => {
       connections.delete(socket);
       socket.destroy();
@@ -99,11 +100,35 @@ async function relay() {
       s.on("error", close);
     }
     server.on("connect", () => {
-      stats.opened++;
       socket.write("HTTP/1.1 200 Connection Established\r\n\r\n");
-      if (head.length) server.write(head);
-      pipe(socket, server, 0);
-      pipe(server, socket, 1);
+      // Only shape the Canvas upgrade. Cutting Vite's development socket
+      // would force a full navigation in the middle of the drag.
+      let header = head;
+      function classify(chunk) {
+        header = Buffer.concat([header, chunk]);
+        const end = header.indexOf("\r\n");
+        if (end < 0) {
+          if (header.length > 8192) close();
+          return;
+        }
+        socket.off("data", classify);
+        if (!header.toString("ascii", 0, end).includes(path)) {
+          server.write(header);
+          socket.pipe(server).pipe(socket);
+          return;
+        }
+        if (Date.now() < stats.offlineUntil) {
+          close();
+          return;
+        }
+        stats.opened++;
+        connections.add(socket);
+        server.write(header);
+        pipe(socket, server, 0);
+        pipe(server, socket, 1);
+      }
+      socket.on("data", classify);
+      if (head.length) classify(Buffer.alloc(0));
     });
   });
   http.listen(0, "127.0.0.1");
@@ -138,18 +163,18 @@ async function open(index, firstRemoteMove, coldKbps = 0) {
   const state = {
     joins: 0,
     ack: 0,
-    sdk: 0,
+    deltas: 0,
     actor: null,
     ready: false,
     errors: [],
     rtt: [],
-    resume: [],
+
     hydration: [],
     historyReads: 0,
     downloads: 0,
     binary: 0,
   };
-  const authored = new Map();
+
   page.on("pageerror", (err) => state.errors.push(err.message));
   page.on("websocket", (ws) => {
     if (!ws.url().includes(path)) return;
@@ -158,16 +183,15 @@ async function open(index, firstRemoteMove, coldKbps = 0) {
     const sent = new Map();
     ws.on("framesent", ({ payload }) => {
       const message = JSON.parse(payload.toString());
-      if (message.type === "tldraw_commit") {
+      if (message.type === "yjs_submit" || message.type === "yjs_resolve") {
         sent.set(message.op_id, Date.now());
-        authored.set(message.op_id, message.body.update);
       }
       if (message.type === "yjs_version") state.historyReads++;
     });
     ws.on("framereceived", ({ payload }) => {
       const message = readMessage(payload);
       if (Buffer.isBuffer(payload)) state.binary++;
-      if (message.type === "tldraw_loading") state.downloads++;
+      if (message.type === "yjs_delta") state.deltas++;
       if (
         firstRemoteMove &&
         message.yjs_delta?.updates?.some(
@@ -179,31 +203,14 @@ async function open(index, firstRemoteMove, coldKbps = 0) {
         firstRemoteMove();
         firstRemoteMove = null;
       }
-      if (message.type === "yjs_snapshot") state.actor = message.actor_id;
-      const own = message.yjs_delta?.updates?.filter((u) => u.ownUpdateId);
-      if (own?.some((u) => !authored.has(u.ownUpdateId)))
-        state.errors.push("peer update exposed as own");
-      if (message.type === "tldraw_resume")
-        state.resume.push({
-          own: own.length,
-          normalized: own.filter(
-            (u) => authored.get(u.ownUpdateId) !== u.update,
-          ).length,
-          updates: message.yjs_delta.updates.length,
+      if (message.type === "yjs_snapshot") {
+        state.actor = message.actor_id;
+        state.ready = true;
+        state.downloads++;
+        state.hydration.push({
+          at: Date.now(),
           bytes: Buffer.byteLength(payload),
         });
-      if (message.type === "tldraw") {
-        const { scene } = message;
-        if (scene.type === "connect") {
-          state.ready = true;
-          state.hydration.push({
-            mode: scene.hydrationType,
-            bytes: Buffer.byteLength(payload),
-            at: Date.now(),
-          });
-        }
-        for (const frame of scene.type === "data" ? scene.data : [scene])
-          if (frame.type === "push_result") state.sdk++;
       }
       if (
         message.type === "yjs_ack" &&
@@ -218,16 +225,14 @@ async function open(index, firstRemoteMove, coldKbps = 0) {
   });
   const reload = async (onVisible) => {
     state.ready = false;
-    await page.goto(info.url.href, { waitUntil: "domcontentloaded" });
+    await page.goto(fixtureUrl(info, info.actors[index]).href, {
+      waitUntil: "domcontentloaded",
+    });
     await card(page, info.nodeID).waitFor({
       timeout: onVisible ? 65000 : 22000,
     });
     if (onVisible) await onVisible();
-    await waitFor(() => state.ready, "SDK via raw TCP");
-    await page
-      .getByText("已保存", { exact: true })
-      .first()
-      .waitFor({ timeout: 20000 });
+    await waitFor(() => state.ready, "snapshot via raw TCP");
     assert.equal(state.actor, info.actors[index]);
   };
   if (coldKbps) {
@@ -237,13 +242,12 @@ async function open(index, firstRemoteMove, coldKbps = 0) {
     let target, visibleMs;
     await reload(async () => {
       visibleMs = Date.now() - started;
-      assert.equal(state.ready, false);
+
       const { x, y } = (await inspect(page))[id];
       target = { x: x + 30, y: y + 5 };
       await trace(page, id);
       for (let i = 0; i < 17; i++)
         await move(page, id, i % 2 ? -12 : 14, i % 2 ? -5 : 5, 1);
-      assert.equal(state.ready, false, "releases must precede SDK hydration");
     });
     const matches = async () => {
       const { x, y } = (await inspect(page))[id];
@@ -253,13 +257,13 @@ async function open(index, firstRemoteMove, coldKbps = 0) {
     await delay(800);
     assert.equal(state.joins, 1);
     assert.equal(state.downloads, 1);
-    assert.equal(state.binary, 1);
+    assert.equal(state.binary, 0);
     assert.deepEqual(state.errors, []);
     const sample = {
       name: "cold-drag",
       kbps: coldKbps,
       visibleMs,
-      sdkMs: state.hydration[0].at - started,
+      snapshotMs: state.hydration[0].at - started,
       receivedBytes: stats.bytes[1],
       ...(await finishTrace(page, 17)),
     };
@@ -325,36 +329,42 @@ async function exercise(count, emptyRoom = false) {
         );
       })
     ).every(Boolean);
-  await both(({ page }) =>
-    page
-      .getByText("已保存", { exact: true })
-      .first()
-      .waitFor({ timeout: 30000 }),
+  await both(({ state }) =>
+    waitFor(
+      () => state.ready && state.ack > 0,
+      "connected and accepted",
+      30000,
+    ),
   );
   await waitFor(matches, "both TCP peers converge", 25000);
-  await delay(500);
+  await both(({ page }) =>
+    page
+      .locator(
+        '[data-canvas-connection="connected"][data-canvas-dirty="false"]',
+      )
+      .waitFor({ timeout: 30000 }),
+  );
   const results = await both(async ({ page, stats, state }, i) => {
     assert.deepEqual(state.errors, []);
-    assert.ok(state.ack && state.sdk);
-    assert.equal(state.joins, i && !emptyRoom ? 1 : 2);
-    assert.equal(state.historyReads, 0);
-    assert.ok(state.rtt.some((ms) => ms >= stats.lag * 2 - 105));
+    assert.ok(state.ack && state.deltas);
+    assert.equal(state.downloads, i && !emptyRoom ? 1 : 2);
+    // One version read can verify a lost receipt behind a newer peer head.
+    assert.ok(state.historyReads <= 1);
+    assert.ok(
+      state.rtt.some((ms) => ms >= stats.lag * 2 - 105),
+      JSON.stringify({ i, state }),
+    );
     stats.kbps = stats.lag = 0;
     return {
       ack: state.ack,
-      sdk: state.sdk,
+      deltas: state.deltas,
       rttMs: state.rtt,
       ...(await finishTrace(page, i ? 65 : count)),
     };
   });
-  assert.equal(alice.state.resume.length, 1);
-  assert.equal(alice.state.resume[0].own, 1);
   const scene = alice.state.hydration.at(-1);
-  assert.equal(scene.mode, emptyRoom ? "wipe_all" : "wipe_presence");
-  if (emptyRoom) {
-    assert.equal(bob.state.resume.length, 1);
-    assert.equal(bob.state.hydration.at(-1).mode, "wipe_all");
-  }
+  assert.equal(alice.state.downloads, 2);
+  assert.equal(bob.state.downloads, emptyRoom ? 2 : 1);
   await both((c) => c.reload());
   await waitFor(matches, "reloaded TCP peers");
   console.log(
@@ -363,7 +373,7 @@ async function exercise(count, emptyRoom = false) {
       count,
       results,
       positions: ids.map((id) => target[id]),
-      resume: alice.state.resume[0],
+      snapshots: alice.state.downloads,
       sceneBytes: scene.bytes,
       reconnectMs: scene.at - interruptedAt,
       reloaded: true,

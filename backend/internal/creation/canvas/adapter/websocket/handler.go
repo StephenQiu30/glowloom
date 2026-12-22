@@ -123,9 +123,6 @@ type recoveryReport struct {
 	Pending        int    `json:"pending"`
 }
 type incoming struct {
-	Resume          *sceneCursor    `json:"resume,omitempty"`
-	SceneEpoch      uuid.UUID       `json:"scene_epoch,omitempty"`
-	Scene           json.RawMessage `json:"scene,omitempty"`
 	Recovery        *recoveryReport `json:"recovery,omitempty"`
 	Type            string          `json:"type"`
 	ProtocolVersion int             `json:"protocol_version"`
@@ -142,8 +139,6 @@ type yjsDeltaBatch struct {
 }
 
 type packet struct {
-	SceneEpoch        *uuid.UUID                    `json:"scene_epoch,omitempty"`
-	Scene             json.RawMessage               `json:"scene,omitempty"`
 	MovePreview       bool                          `json:"move_preview,omitempty"`
 	YjsDelta          *yjsDeltaBatch                `json:"yjs_delta,omitempty"`
 	EditorCapacity    *editorCapacity               `json:"editor_capacity,omitempty"`
@@ -185,16 +180,7 @@ func (h *Handler) serve(lifetime context.Context, c *gin.Context) {
 	if !ok {
 		return
 	}
-	options := websocket.AcceptOptions{InsecureSkipVerify: true, CompressionMode: websocket.CompressionDisabled}
-	wantsScene := c.Request.URL.Query().Get("tldraw") == "1"
-	binarySnapshot := wantsScene && c.Request.URL.Query().Get("binary_snapshot") == "1"
-	if wantsScene {
-		// An initial snapshot can be several MB. Small control messages and
-		// cursor samples do not need compression or a shared dictionary.
-		options.CompressionMode = websocket.CompressionNoContextTakeover
-		options.CompressionThreshold = 4096
-	}
-	conn, err := websocket.Accept(c.Writer, c.Request, &options)
+	conn, err := websocket.Accept(c.Writer, c.Request, &websocket.AcceptOptions{InsecureSkipVerify: true, CompressionMode: websocket.CompressionDisabled})
 	if err != nil {
 		return
 	}
@@ -220,7 +206,7 @@ func (h *Handler) serve(lifetime context.Context, c *gin.Context) {
 	readerDone := make(chan struct{})
 	var sendMu sync.Mutex
 	send := func(p packet) bool {
-		kind, body, err := p.encode(binarySnapshot)
+		body, err := json.Marshal(p)
 		if err != nil {
 			return false
 		}
@@ -233,13 +219,9 @@ func (h *Handler) serve(lifetime context.Context, c *gin.Context) {
 			_ = conn.Write(writeCtx, websocket.MessageText, body)
 			return false
 		}
-		writeTimeout := 5 * time.Second
-		if wantsScene && p.largeSnapshot() {
-			writeTimeout = sceneDownloadTimeout
-		}
-		writeCtx, stop := context.WithTimeout(ctx, writeTimeout)
+		writeCtx, stop := context.WithTimeout(ctx, 5*time.Second)
 		defer stop()
-		if err := conn.Write(writeCtx, kind, body); err != nil {
+		if err := conn.Write(writeCtx, websocket.MessageText, body); err != nil {
 			finish("write_failed", int(websocket.CloseStatus(err)))
 			return false
 		}
@@ -283,22 +265,6 @@ func (h *Handler) serve(lifetime context.Context, c *gin.Context) {
 			case <-ctx.Done():
 				return
 			default:
-				// Apply transport backpressure when a save or a short network
-				// stall delays the room. Never skip an SDK client clock.
-				if msg.Type == "tldraw" || msg.Type == "tldraw_commit" {
-					timer := time.NewTimer(2 * time.Second)
-					select {
-					case messages <- msg:
-						timer.Stop()
-						continue
-					case <-ctx.Done():
-						timer.Stop()
-						return
-					case <-timer.C:
-						finish("scene_backpressure", 0)
-						return
-					}
-				}
 				if !send(packet{Type: "error", OpID: msg.OpID, Status: 429, Code: "command_queue_full", Retryable: true}) {
 					finish("command_queue_full", 0)
 					return

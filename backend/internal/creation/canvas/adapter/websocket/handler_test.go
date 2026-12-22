@@ -1,10 +1,8 @@
 package websocket
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -22,33 +20,6 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 )
-
-func TestSnapshotFrameIsAtomicAndOptIn(t *testing.T) {
-	data := bytes.Repeat([]byte{0, '\n', '\r', 255}, sceneSnapshotThreshold/4)
-	state := application.YjsState{State: data, Document: application.DocumentDTO{Name: "场景\n🌏"}}
-	p := packet{Type: "yjs_snapshot", YjsState: &state, ActorID: uuid.New()}
-	kind, raw, err := p.encode(true)
-	if err != nil || kind != websocket.MessageBinary {
-		t.Fatalf("expected a binary snapshot, got %v, %v", kind, err)
-	}
-	metadata, payload, ok := bytes.Cut(raw, []byte{'\n'})
-	var header packet
-	if !ok || json.Unmarshal(metadata, &header) != nil || header.ActorID != p.ActorID || header.YjsState == nil ||
-		header.YjsState.Document.Name != state.Document.Name || header.YjsState.State != nil || !bytes.Equal(payload, data) {
-		t.Fatal("binary snapshot lost actor, metadata or original bytes")
-	}
-	for _, negotiated := range []bool{false, true} {
-		if negotiated {
-			state.State = data[:sceneSnapshotThreshold-1]
-		}
-		kind, text, err := p.encode(negotiated)
-		var decoded packet
-		if err != nil || kind != websocket.MessageText || json.Unmarshal(text, &decoded) != nil ||
-			decoded.YjsState == nil || !bytes.Equal(decoded.YjsState.State, state.State) || len(state.State) == 0 {
-			t.Fatal("legacy clients and small frames require the original text representation")
-		}
-	}
-}
 
 type stubYjsStore struct {
 	state      application.YjsState

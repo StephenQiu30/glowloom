@@ -17,6 +17,12 @@ const proseMirrorAliases = Object.fromEntries(
   }),
 );
 
+const qaPort = process.env.GLOWLOOM_CANVAS_QA_PORT;
+if (
+  qaPort &&
+  (!/^\d+$/.test(qaPort) || Number(qaPort) < 1 || Number(qaPort) > 65535)
+)
+  throw new Error("Invalid Canvas QA port");
 const config = {
   cacheDir: canvasFixtureCache("canvas"),
   root: path.resolve(import.meta.dirname, "../.."),
@@ -35,7 +41,16 @@ const config = {
       ),
     },
   },
-  server: { host: "127.0.0.1", port: 5198, strictPort: true },
+  server: {
+    ...(qaPort
+      ? {
+          proxy: { "/api": { target: "http://127.0.0.1:" + qaPort, ws: true } },
+        }
+      : {}),
+    host: "127.0.0.1",
+    port: 5198,
+    strictPort: true,
+  },
 };
 
 export default config;

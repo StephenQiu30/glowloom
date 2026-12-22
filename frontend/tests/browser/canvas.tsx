@@ -1,3 +1,6 @@
+import { SessionContext } from "@/components/auth/session";
+import { CanvasLocalDrafts } from "@/components/canvas-editor/controls/canvas-local-drafts.tsx";
+import { YjsPresence } from "@/components/canvas-editor/yjs-presence";
 import React, { useEffect, useState, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import { ThemeProvider } from "next-themes";
@@ -5,7 +8,6 @@ import { TooltipProvider } from "../../src/components/ui/tooltip";
 import { CanvasProviders } from "../../src/components/canvas/editor";
 import { serviceGraph } from "../../src/components/canvas/service-graph";
 import { CanvasYjsLiveSession } from "../../src/components/canvas/yjs-live-session";
-import { CanvasSceneSync } from "@/components/canvas-editor/tldraw/sync";
 import "../../src/app/globals.css";
 import "@/components/canvas-editor/node-styles.css";
 import CanvasPage from "@/components/canvas-editor/editor/canvas-editor.tsx";
@@ -27,10 +29,30 @@ const document = serviceGraph(
 );
 
 function LiveCanvasFixture({ scope }: { scope: Record<string, string> }) {
+  // The team fixture authenticates with a short-lived test cookie. Only
+  // populate the participant directory after the server verifies the actor.
+  const [session, setSession] = useState<API.EmailSessionView | null>(null);
+  useEffect(() => {
+    if (!window.document.cookie.includes("glowloom_qa_csrf=")) return;
+    const controller = new AbortController();
+    void fetch("/api/me", { signal: controller.signal, cache: "no-store" })
+      .then(async (response) => {
+        if (!response.ok) return;
+        const actor = await response.json();
+        if (actor.id === scope.actor)
+          setSession({
+            actor,
+            session_id: crypto.randomUUID(),
+          } as API.EmailSessionView);
+      })
+      .catch((error) => {
+        if (!controller.signal.aborted) console.error(error);
+      });
+    return () => controller.abort();
+  }, [scope.actor]);
   const [client] = useState(
     () =>
       new CanvasYjsLiveSession({
-        scene: new CanvasSceneSync(),
         canvasID: scope.canvas,
         projectID: scope.project,
         actorID: scope.actor,
@@ -38,11 +60,16 @@ function LiveCanvasFixture({ scope }: { scope: Record<string, string> }) {
         csrf: () =>
           window.document.cookie
             .split("; ")
-            .find((cookie) => cookie.startsWith("glowloom_csrf="))
-            ?.slice("glowloom_csrf=".length) ?? null,
+            .find((cookie) => /^glowloom_(?:qa_)?csrf=/.test(cookie))
+            ?.replace(/^glowloom_(?:qa_)?csrf=/, "") ?? null,
         // The QA fixture uses a real Access cookie and does not issue Refresh.
-        renew: async () => {
-          throw new Error("Fixture access expired");
+        renew: async (signal) => {
+          const response = await fetch("/api/me", {
+            signal,
+            cache: "no-store",
+          });
+          if (!response.ok || (await response.json()).id !== scope.actor)
+            throw new Error("Fixture access expired");
         },
       }),
   );
@@ -56,31 +83,68 @@ function LiveCanvasFixture({ scope }: { scope: Record<string, string> }) {
     client.getSnapshot,
   );
   return (
-    <main
-      className="h-dvh w-full"
-      data-canvas-connection={view.connected ? "connected" : "disconnected"}
-      data-canvas-writable={view.writable}
-    >
-      {view.document && (
-        <CanvasPage
-          documentIntegration={{
-            scene: client.scene,
-            projectId: scope.project,
-            getDocumentEpoch: client.getDocumentEpoch,
-            getWriteBase: client.getWriteBase,
-            initialState: view.document,
-            viewStateKey: "independent-canvas-fixture",
-            mediaEnabled: false,
-            canNavigate: true,
-            frozen: !view.writable,
-            admit: client.canAccept,
-            onChange: client.change,
-            textBinding: client.textBinding,
-            toolbar: () => null,
-          }}
-        />
-      )}
-    </main>
+    <SessionContext.Provider value={session}>
+      <main
+        className="h-dvh w-full"
+        data-canvas-connection={view.connected ? "connected" : "disconnected"}
+        data-canvas-writable={view.writable}
+        data-canvas-dirty={view.dirty}
+      >
+        {view.document && (
+          <CanvasPage
+            documentIntegration={{
+              presenceSource: client,
+              undo: {
+                canUndo: view.canUndo,
+                canRedo: view.canRedo,
+                undo: () => client.history("undo"),
+                redo: () => client.history("redo"),
+              },
+              presenceOverlay: (bounds, zoom, nodes, navigate) => (
+                <YjsPresence
+                  client={client}
+                  actorID={scope.actor}
+                  scopeID={scope.space}
+                  writable={view.writable}
+                  bounds={bounds}
+                  zoom={zoom}
+                  nodes={nodes}
+                  navigate={navigate}
+                />
+              ),
+              onCursor: client.setCursor,
+              onActivity: client.setActivity,
+              onMovePreview: client.setMovePreview,
+              projectId: scope.project,
+              getDocumentEpoch: client.getDocumentEpoch,
+              getWriteBase: client.getWriteBase,
+              initialState: view.document,
+              viewStateKey: "independent-canvas-fixture",
+              mediaEnabled: false,
+              canNavigate: true,
+              frozen: !view.writable,
+              admit: client.canAccept,
+              onChange: client.change,
+              textBinding: client.textBinding,
+              toolbar: () =>
+                view.recovery.length ? (
+                  <CanvasLocalDrafts
+                    sources={view.recovery}
+                    nodeName={() => undefined}
+                    remainingDrafts={view.recoveryRemaining}
+                    writable={view.writable && view.connected && !view.dirty}
+                    commitSeq={client.commitSeq}
+                    apply={(id, fields, seq) =>
+                      client.applyRecovery(id, fields, seq)
+                    }
+                    discard={client.discardRecovery}
+                  />
+                ) : null,
+            }}
+          />
+        )}
+      </main>
+    </SessionContext.Provider>
   );
 }
 

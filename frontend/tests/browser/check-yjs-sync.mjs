@@ -1,4 +1,4 @@
-// Run with node tests/browser/check-tldraw-sync.mjs <fresh browser-fixture.json>.
+// Run with node tests/browser/check-yjs-sync.mjs <fresh browser-fixture.json>.
 // The fixture must be the isolated two-account Go browserqa server.
 import assert from "node:assert/strict";
 import { setTimeout as delay } from "node:timers/promises";
@@ -15,7 +15,7 @@ import {
   trace,
   finishTrace,
   traceBinding,
-} from "./tldraw-session.mjs";
+} from "./yjs-session.mjs";
 
 const info = await fixture(process.argv[2]);
 const browser = await chromium.launch({
@@ -114,7 +114,7 @@ try {
   const initial = await inspect(a);
   const total = info.nodeCount ?? 3;
   await a
-    .getByLabel(`节点统计，共 ${total} 个节点`, { exact: true })
+    .locator("[data-canvas-world]")
     .waitFor({ state: "attached", timeout: 6000 });
   const mounted = await a.locator(".canvas-card-frame").count();
   if (total >= 1000) {
@@ -149,7 +149,7 @@ try {
     actors: clients.length,
     results: clients.map(({ link }) => ({
       commits: link.submitted,
-      sdkConfirmations: link.acknowledgments,
+      yjsConfirmations: link.acknowledgments,
       disconnects: link.cuts,
     })),
   });
@@ -303,7 +303,7 @@ async function exerciseRecovery(alice, bob, ref) {
   report("lost-ack", { ...recovered, position: point(last) });
 
   // Both grab the same node before either actor receives the other hint.
-  // The faster writer wins the first release. A newer gesture is retained.
+  // Conflicting placements require review before overriding the faster writer.
   Object.assign(alice.link, { delay: 310, jitter: 10 });
   Object.assign(bob.link, { delay: 160, jitter: 10 });
   const starts = await both(({ page }) => card(page, text).boundingBox());
@@ -326,8 +326,18 @@ async function exerciseRecovery(alice, bob, ref) {
   await move(a, text, 36, 7, 2);
   await move(a, text, -21, -4, 2);
   const winner = offset(last, 57, 15);
-  await converge({ [text]: winner });
   const race = await finishTrace(a, 3);
+  await converge({ [text]: offset(last, -36, 16) });
+  await a
+    .getByRole("button", { name: /修改冲突|本页草稿/ })
+    .first()
+    .click();
+  await a
+    .getByRole("button", { name: /恢复这项内容|恢复这组修改/ })
+    .first()
+    .click();
+  await converge({ [text]: winner });
+
   const conflicts = alice.link.rejected.slice(oldRejects);
   assert.ok(
     conflicts.includes("FIELD_CONFLICT"),

@@ -23,19 +23,15 @@ describe("Canvas 编辑器归属与运行时边界", () => {
     expect(require.resolve("@glowloom/canvas/session")).toMatch(
       /collaboration\/session\.js$/,
     );
-    expect(require.resolve("@glowloom/canvas/scene")).toMatch(
-      /collaboration\/scene\.js$/,
-    );
+
     expect(require.resolve("@glowloom/canvas/model")).toMatch(
       /document\/model\.js$/,
     );
   });
 
-  it("编辑器与宿主复用 tldraw、React、Tiptap、ProseMirror 和 Yjs 实例", () => {
+  it("编辑器与宿主复用 React、Tiptap、ProseMirror 和 Yjs 实例", () => {
     const editorRequire = createRequire(editorEntry);
     for (const dependency of [
-      "tldraw",
-      "@tldraw/sync",
       "react",
       "react-dom",
       "@tiptap/core",
@@ -112,7 +108,7 @@ describe("Canvas 编辑器归属与运行时边界", () => {
           }
           if (specifier.startsWith("@glowloom/canvas/")) {
             expect(specifier).toMatch(
-              /^@glowloom\/canvas\/(?:model|rich-text|service-document|session|recovery|scene)$/,
+              /^@glowloom\/canvas\/(?:model|rich-text|service-document|session|recovery)$/,
             );
           }
         }

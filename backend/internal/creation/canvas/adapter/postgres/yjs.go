@@ -112,7 +112,7 @@ func (s *Store) ReadYjsChanges(ctx context.Context, a identity.Principal, id uui
 		head.Writable = writable
 		cursor.Head = head
 		if validDeltaRange(cursor) {
-			deltas, err = readYjsDeltas(tx, a.ID, project, id, cursor)
+			deltas, err = readYjsDeltas(tx, project, id, cursor)
 		}
 		return err
 	})

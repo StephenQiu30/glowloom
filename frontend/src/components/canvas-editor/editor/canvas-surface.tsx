@@ -4,21 +4,18 @@ import {
   useLayoutEffect,
   useRef,
   useState,
-  useMemo,
   type ReactNode,
   type RefObject,
 } from "react";
-import { useQuickReactor } from "tldraw";
+
 import type { CanvasNodeData, ViewportTransform } from "../types/canvas";
 import {
   CanvasSceneController,
   SceneContext,
-  makeSceneStore,
-  nodeShapeId,
-  pageId,
-  replaceScene,
+  nodeLayer,
+  type PresenceSource,
   type SceneGraph,
-} from "../tldraw/scene";
+} from "./canvas-scene";
 import "./canvas-surface.css";
 
 export type CanvasScene = SceneGraph & {
@@ -26,7 +23,7 @@ export type CanvasScene = SceneGraph & {
   views: ReadonlyMap<string, ReactNode>;
   resized?: CanvasNodeData;
   readOnly: boolean;
-  sync?: import("../tldraw/sync").CanvasSceneSync;
+  presenceSource?: PresenceSource;
 };
 
 function Card({
@@ -40,25 +37,26 @@ function Card({
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
-  useQuickReactor(
-    "canvas card",
-    () => {
-      const el = ref.current;
-      const body = content.current;
-      if (!el || !body) return;
-      const shape = controller.getShape(nodeShapeId(id));
-      el.hidden = !shape;
-      if (!shape) return;
-      const sample = controller.getPreview(shape);
-      const point = sample?.position;
-      el.style.transform = `matrix(1, 0, 0, 1, ${shape.x}, ${shape.y})`;
-      el.style.width = `${sample?.width ?? shape.props.w}px`;
-      el.style.height = `${sample?.height ?? shape.props.h}px`;
-      body.toggleAttribute("data-peer-preview", Boolean(sample?.origin));
-      body.style.translate = point
-        ? `${point.x - shape.x}px ${point.y - shape.y}px`
-        : "";
-    },
+  useLayoutEffect(
+    () =>
+      controller.watch([id], () => {
+        const el = ref.current;
+        const body = content.current;
+        if (!el || !body) return;
+        const shape = controller.getNode(id);
+        el.hidden = !shape;
+        if (!shape) return;
+        el.style.zIndex = String(nodeLayer(shape));
+        const sample = controller.getPreview(shape);
+        const point = sample?.position;
+        el.style.transform = `matrix(1, 0, 0, 1, ${shape.position.x}, ${shape.position.y})`;
+        el.style.width = `${sample?.width ?? shape.width}px`;
+        el.style.height = `${sample?.height ?? shape.height}px`;
+        body.toggleAttribute("data-peer-preview", Boolean(sample?.origin));
+        body.style.translate = point
+          ? `${point.x - shape.position.x}px ${point.y - shape.position.y}px`
+          : "";
+      }),
     [id, controller],
   );
   return (
@@ -87,25 +85,9 @@ export function CanvasSurface({
     editor: { current: null },
   }));
   const scene = provided ?? empty;
-  const store = useMemo(
-    () => scene.sync?.store ?? makeSceneStore(),
-    [scene.sync],
-  );
-
-  const controller = useMemo(() => new CanvasSceneController(store), [store]);
-  const {
-    editor: editorRef,
-    sync,
-    nodes,
-    connections,
-    resized,
-    readOnly,
-  } = scene;
-  useLayoutEffect(() => {
-    if (!sync?.hydrated) {
-      replaceScene(store, { nodes, connections }, pageId);
-    }
-  }, [store, sync, nodes, connections]);
+  const [controller] = useState(() => new CanvasSceneController());
+  const { editor: editorRef, presenceSource, nodes, resized, readOnly } = scene;
+  useLayoutEffect(() => controller.project(nodes), [controller, nodes]);
   useLayoutEffect(() => {
     if (!readOnly) editorRef.current = controller;
     return () => {
@@ -114,13 +96,15 @@ export function CanvasSurface({
     };
   }, [controller, editorRef, readOnly]);
   useLayoutEffect(() => {
-    if (!sync) return;
-    const remove = sync.trackPreviews(controller.showPeers);
+    if (!presenceSource) return;
+    const refresh = () => controller.showPreviews(presenceSource.getPresence());
+    const remove = presenceSource.subscribePresence(refresh);
+    refresh();
     return () => {
       remove();
       controller.showPeers(new Map());
     };
-  }, [sync, controller, readOnly]);
+  }, [presenceSource, controller, readOnly]);
   useLayoutEffect(() => {
     if (!resized) return;
     controller.resize(resized);

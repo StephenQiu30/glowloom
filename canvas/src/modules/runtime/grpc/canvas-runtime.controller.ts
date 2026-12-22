@@ -1,5 +1,3 @@
-import type {Observable} from 'rxjs';
-import {SceneRooms} from '../engine/scene-room.js';
 import {status} from '@grpc/grpc-js';
 import {Controller, Inject, UseGuards} from '@nestjs/common';
 import {RpcException} from '@nestjs/microservices';
@@ -11,8 +9,6 @@ import {
   type ComputeRequest,
   type ComputeResponse,
   type HealthResponse,
-  type SceneRequest,
-  type SceneResponse,
 } from '../../../generated/proto/glowloom/canvas/runtime.js';
 import {
   MAX_RUNTIME_MESSAGE_BYTES,
@@ -25,7 +21,6 @@ import {
 export class CanvasRuntimeController implements GeneratedCanvasRuntimeController {
   constructor(
     @Inject(RuntimeService) private readonly runtime: RuntimeService,
-    @Inject(SceneRooms) private readonly scenes: SceneRooms,
   ) {}
 
   @UseGuards(RuntimeAuthGuard)
@@ -56,11 +51,6 @@ export class CanvasRuntimeController implements GeneratedCanvasRuntimeController
   @UseGuards(RuntimeAuthGuard)
   commands(request: ComputeRequest): Promise<ComputeResponse> {
     return this.compute('commands', request);
-  }
-
-  @UseGuards(RuntimeAuthGuard)
-  syncScene(requests: Observable<SceneRequest>): Observable<SceneResponse> {
-    return this.scenes.sync(requests);
   }
 
   checkHealth(): HealthResponse {

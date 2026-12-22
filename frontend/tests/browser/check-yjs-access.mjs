@@ -10,7 +10,7 @@ import {
   inspect,
   waitFor,
   saved,
-} from "./tldraw-session.mjs";
+} from "./yjs-session.mjs";
 
 const info = await fixture(process.argv[2]);
 assert.equal(info.teamAccess, true, "use a new, role-enabled QA fixture");
@@ -27,16 +27,20 @@ try {
   const changeRole = async (role, revision) => {
     const status = await owner.page.evaluate(
       async ({ team, admin, other, role, revision }) => {
-        const response = await fetch("/api/session");
+        const response = await fetch("/api/me");
         if (!response.ok) return response.status;
         const session = await response.json();
-        if (session.actor.id !== admin || !session.csrf_token)
+        const csrf = document.cookie
+          .split("; ")
+          .find((c) => c.startsWith("glowloom_qa_csrf="))
+          ?.slice("glowloom_qa_csrf=".length);
+        if (session.id !== admin || !csrf)
           throw new Error("incorrect QA owner");
         const update = await fetch(`/api/teams/${team}/members/${other}/role`, {
           method: "PATCH",
           headers: {
             "Content-Type": "application/json",
-            "X-CSRF-Token": session.csrf_token,
+            "X-CSRF-Token": csrf,
             "Idempotency-Key": crypto.randomUUID(),
           },
           body: JSON.stringify({

@@ -1,5 +1,5 @@
 "use client";
-import type { CanvasSceneController } from "../tldraw/scene";
+import type { CanvasSceneController } from "./canvas-scene";
 import { isShotVideo } from "@/components/canvas/lib/shot-video";
 import { canvasDetail } from "../lib/canvas-overview";
 import { CanvasOverview } from "./canvas-overview";
@@ -580,20 +580,6 @@ function InfiniteCanvasPage({
     },
     [],
   );
-  const publishScene = useCallback(
-    (nodes: CanvasNodeData[], connections: CanvasConnection[]) => {
-      const sync = integrationRef.current?.scene;
-      if (!sync) return;
-      sync.edit(
-        {
-          nodes: nodesStateRef.current,
-          connections: connectionsStateRef.current,
-        },
-        { nodes, connections },
-      );
-    },
-    [],
-  );
   const setNodes = useCallback(
     (
       next: SetStateAction<CanvasNodeData[]>,
@@ -617,12 +603,11 @@ function InfiniteCanvasPage({
               BigInt(pendingWriteBase.current.commitSeq)))
       )
         pendingWriteBase.current = writeBase;
-      publishScene(value, connectionsStateRef.current);
       nodesStateRef.current = value;
       setNodesState(value);
       return true;
     },
-    [admitGraph, warn, publishScene],
+    [admitGraph, warn],
   );
   const setConnections: Dispatch<SetStateAction<CanvasConnection[]>> =
     useCallback(
@@ -637,11 +622,10 @@ function InfiniteCanvasPage({
           if (issue) warn(issue);
           return;
         }
-        publishScene(nodesStateRef.current, value);
         connectionsStateRef.current = value;
         setConnectionsState(value);
       },
-      [admitGraph, warn, publishScene],
+      [admitGraph, warn],
     );
   const [selectedNodeIdsState, setSelectedNodeIds] = useState<Set<string>>(
     new Set(),
@@ -1058,7 +1042,6 @@ function InfiniteCanvasPage({
       const accepted = commitCanvasGraphResult(result, admit, (candidate) => {
         // The complete candidate has passed admission. React batches both state
         // writes; gesture and admission refs must see that same graph immediately.
-        publishScene(candidate.nodes, candidate.connections);
         nodesStateRef.current = candidate.nodes;
         connectionsStateRef.current = candidate.connections;
         nodesRef.current = candidate.nodes;
@@ -1073,7 +1056,7 @@ function InfiniteCanvasPage({
         );
       return accepted;
     },
-    [warn, publishScene],
+    [warn],
   );
   const applyConnectionGraph = useCallback(
     (result: CanvasGraphResult) =>
@@ -2995,7 +2978,7 @@ function InfiniteCanvasPage({
     const frame = requestAnimationFrame(() => {
       focusedLink.current = linkKey;
       if (linkedBatch && linkedBatch.length > 1) {
-        // The scene event may precede Yjs. Frame the committed card sizes once the whole batch arrives.
+        // The Agent receipt may precede Yjs. Frame the committed card sizes once the whole batch arrives.
         const batch = linkedBatch.map((id) => nodeById.get(id)!);
         setDialogNodeId(null);
         if (focusAnimRef.current) cancelAnimationFrame(focusAnimRef.current);
@@ -5514,7 +5497,7 @@ function InfiniteCanvasPage({
               nodes,
               connections,
               resized: resizedNode,
-              sync: documentIntegration?.scene,
+              presenceSource: documentIntegration?.presenceSource,
               readOnly: !!documentIntegration?.frozen,
               views: new Map(
                 visibleNodes.map((node) => {

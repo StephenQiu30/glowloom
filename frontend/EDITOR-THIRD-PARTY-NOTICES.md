@@ -1,9 +1,5 @@
 # Editor third-party notices
 
-## tldraw SDK
-
-The canvas editor, store and synchronization libraries use [tldraw SDK 5.7.0](https://github.com/tldraw/tldraw/tree/v5.7.0) under the [tldraw license](https://github.com/tldraw/tldraw/blob/v5.7.0/LICENSE.md). See [licensing and configuration](https://tldraw.dev/community/license) before deploying.
-
 ## Spatial index and mode menu
 
 The existing canvas spatial index and mode-menu adaptation retain their upstream MIT attribution here. Product requirements and naming are independent of this legal notice.

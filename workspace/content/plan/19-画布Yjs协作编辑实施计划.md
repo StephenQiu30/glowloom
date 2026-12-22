@@ -2,7 +2,7 @@
 
 协议 4 的记录仅用于追溯当时验证。当前联调遵循[设计17](../design/17-画布Yjs协作编辑设计.md#canvas-wire)。
 
-旧 OT 退役的测试继续覆盖旧协议拒绝、Yjs 原子接受与幂等、删除和版本恢复、权限撤销、运行时故障及断线查证。正式场景采用[设计17 的 tldraw 同步方案](../design/17-画布Yjs协作编辑设计.md#tldraw-scene)。
+旧 OT 退役的测试继续覆盖旧协议拒绝、Yjs 原子接受与幂等、删除和版本恢复、权限撤销、运行时故障及断线查证。正式场景采用[设计17 的 Yjs 同步方案](../design/17-画布Yjs协作编辑设计.md#tldraw-scene)。
 
 > 主 PRD：[09-画布协作编辑](../prd/09-画布协作编辑.md)。进度、阻塞与下一步见[BACKLOG](../../../BACKLOG.md)。
 
@@ -12,7 +12,7 @@
 
 ### 1. 交付能力
 
-tldraw 共享场景、Tiptap 与 Yjs 协作正文、稳定引用、个人撤销、在线状态、持久确认、断线恢复和历史版本恢复。
+Infinite Canvas 视口、Tiptap 与 Yjs 协作正文、稳定引用、个人撤销、在线状态、持久确认、断线恢复和历史版本恢复。
 
 ## 2. 前置条件与依赖
 
@@ -74,36 +74,28 @@ T-COL-09/10 共用服务合同，接口生成完成后接入 T-COL-11。PRD 验�
 
 <a id="tldraw-verification"></a>
 
-### 连续操作与 tldraw 场景验收（FR-COL-04、AC-COL-11～13）
+### Infinite Canvas 与 Yjs 协作验收
 
-**复现与判定**
+隔离 PostgreSQL、Go 测试路由和 Node 协作运行时使用同一测试画布。前端设置 GLOWLOOM_CANVAS_QA_PORT 为 TestYjsBrowserFixture 的回环监听端口，使用 tests/browser/canvas.vite.config.ts 启动 Vite 代理 /api 和 WebSocket，端口与 GLOWLOOM_BROWSER_QA_ORIGIN 对应。每个脚本使用新建的 browser-fixture.json，在 frontend 运行 node tests/browser/脚本名 browser-fixture.json。
 
-1. 单人新建 3D 导演台，拖动 5 px 松手并立即再次按下。迁移前记录到横坐标从 −48 到 −43 后回到 −48。迁移后第二次按下保持 −43。单独的常规快速拖动没有稳定复现这一分支。
-2. 两个账号打开同一团队画布。让乙看见甲的第一次移动后切断甲的连接，丢弃未送达的回执。甲反复拖回原点，乙同时移动另一节点。修复前整量重连在 256 kbps 下 30 秒未恢复。改成增量追赶后曾出现最长偏离 24 px，原因是 SDK 合并掉了相对旧坐标净变化为零的往返。另一次重现中旧回执早于握手到达，导致新落点提前冻结。保留本页明确的未提交落点，等 SDK 完成重连后再提交。
-3. 用浏览器动画帧采样松手后到下次按下前的卡片边界，偏差大于 1 CSS px 或节点卸载均判失败。同时记录拖动帧间隔和长任务，核对撤销、重做、两端刷新及数据库。帧间隔不代表端到端提交耗时。
-
-**本地重跑**
-
-使用独立测试库、回环地址和同源前端。按 [Canvas 服务说明](../../../canvas/README.md)构建并启动协作运行时。在 `backend` 设置隔离库 `GLOWLOOM_TEST_CANVAS_DB_DSN`、运行时地址 `GLOWLOOM_CANVAS_RUNTIME_URL` 和匹配的 `GLOWLOOM_COLLAB_RUNTIME_TOKEN`。用 `GLOWLOOM_BROWSER_QA_ADDR` 指定测试 API 的回环地址，`GLOWLOOM_BROWSER_QA_ORIGIN` 指向同源前端，`GLOWLOOM_BROWSER_QA_OUTPUT` 指向独立临时目录。由同源代理将 `/api/` 及 WebSocket Upgrade 交给测试 API。这个测试进程提供专用登录入口，禁止对外开放。
-
-```sh
-# backend
-go test -tags browserqa ./tests/canvas -run '^TestYjsBrowserFixture$' -count=1 -timeout 50m -v
-```
-
-在另一个终端进入 `frontend` 并读取同一目录中的清单。默认使用已安装的 Chrome。每种桌面用例使用新建的测试画布，结束后在临时目录创建 `stop-browser-fixture` 关闭测试进程。
-
-| 场景 | 命令与条件 |
+| 脚本 | 检查 |
 | --- | --- |
-| 默认 3 个节点 | `node tests/browser/check-tldraw-sync.mjs "$GLOWLOOM_BROWSER_QA_OUTPUT/browser-fixture.json"`。覆盖快拖、丢回执、同节点冲突、逐次撤销、多选平移、缩放、连线、并发正文和新建导演台 |
-| 移动触控 | `node tests/browser/check-tldraw-touch.mjs "$GLOWLOOM_BROWSER_QA_OUTPUT/browser-fixture.json"`。390 px 宽视口触控拖动与双指缩放 |
-| 2,000 节点 | 启动测试 API 时设 `GLOWLOOM_BROWSER_QA_NODES=2000`。重复桌面用例，核对挂载数、双人持续拖动与返回原点松手 |
-| 原生 WebSocket | 在另一张 2,000 节点画布运行 `node tests/browser/check-tldraw-wire.mjs "$GLOWLOOM_BROWSER_QA_OUTPUT/browser-fixture.json"`。浏览器通过两个独立回环 TCP 隧道连接同一服务，按方向限制吞吐量，队友收到实际更新后再断线 |
-| 房间重建 | 同上加 `--empty-room`。双方同时掉线 1.8 秒，房间被释放，重新加入时必须按完整场景恢复 |
-| 弱网首次打开 | 在 2,000 节点测试中运行 `node tests/browser/check-tldraw-wire.mjs "$GLOWLOOM_BROWSER_QA_OUTPUT/browser-fixture.json" --cold=128`，再以 `--cold=256` 重复。两种带宽均从建连开始限速，界面可见后立即松手 17 次，检查第一次 SDK 握手和刷新 |
-| 成员角色 | 新建测试进程时指定 `GLOWLOOM_BROWSER_QA_TEAM_ACCESS=true`，仅监听回环地址。启动后立即运行 `node tests/browser/check-tldraw-access.mjs "$GLOWLOOM_BROWSER_QA_OUTPUT/browser-fixture.json"`。测试管理员通过团队接口降权后恢复，核对原连接的读写与刷新 |
-| 成员与席位 | 在 `backend` 运行 `go test -race ./tests/canvas -run 'TestYjsProjectEditorCapacity|TestYjsTeamDowngrade|TestTldrawSocket'`。8 位成员占用编辑席位时，第 9 位只能读取，释放席位后复用原连接继续写入 |
-| 跨服务 | 沿用仓库独立画布集成环境运行 `go test -race -count=1 -run '^TestIndependentCanvas' ./tests/canvas`，使用业务库和独立画布库、Redis、Kafka 及真实 Chrome。验证创建、续写的两次回执和刷新后的 tldraw 卡片 |
+| check-yjs-sync.mjs | 单人快速松手、弱网双写、丢回执、同节点冲突和手动恢复、连线、并发正文、重开 |
+| check-yjs-touch.mjs | Chrome 触控拖动与取消 |
+| check-yjs-wire.mjs | 原生 WebSocket、断网与快照重连 |
+| check-yjs-access.mjs | 启用 GLOWLOOM_BROWSER_QA_TEAM_ACCESS 后检查权限变化 |
+
+独立库使用 TestIndependentCanvasDatabaseWritesAndDeliversYjs 检查 Pi 隔离模型通过真实 MCP 创建、续写及浏览器刷新。验收结果仅适用于测试环境。
+
+#### 2026-12-22 隔离浏览器实测
+
+使用 Chrome、两个测试账号、Vite 编辑器宿主、Go、Node 协作运行时和隔离 PostgreSQL。对 3 节点和 2,000 节点分别运行单人 41 次、双人各 65 次连续拖动。两组都未观察到超过 1 CSS px 的松手偏差或卡片卸载。2,000 节点初始视口挂载 6 张卡片。另用 Chrome 触控模拟完成 12 次拖动和双指缩放。
+
+- 3 节点测试覆盖丢回执、确认前撤销重做、同节点冲突后手动恢复、并发富文本、卡片与连线同步、独立视口及权限降级和恢复。
+- 原生 WebSocket 测试仅中断画布连接，保留开发服务器的热更新连接。每方向 256 kbps，甲连续松手 64 次和 113 次，乙各 65 次。两次重连收到快照耗时约 3.25 秒和 3.27 秒。两端清空待确认修改并重载后落点一致。
+- 独立库验证隔离模型经 Pi 和 Canvas MCP 创建并修改同一节点，核对两条回执及 Chrome 重载。存量恢复使用合成历史数据。未使用共享业务库、真实供应商或生产环境。
+
+#### 旧版场景同步的历史数据
 
 **2026-12-21 本地验收（UTC）**
 

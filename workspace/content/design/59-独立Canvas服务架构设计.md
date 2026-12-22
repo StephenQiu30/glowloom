@@ -51,7 +51,7 @@ flowchart LR
   Agent[Agent] -->|Canvas MCP| Canvas
   Agent -->|业务工具及运行授权| Backend
   Backend <-->|gRPC| Canvas
-  Canvas --> Yjs[私有协作运行时 Yjs 候选与 tldraw 房间]
+  Canvas --> Yjs[私有 Yjs 计算进程]
   Canvas --> DB[(Canvas PostgreSQL)]
   Canvas -->|已提交事件| Kafka[Kafka]
   Kafka -->|跨副本提醒| Canvas
@@ -91,10 +91,6 @@ flowchart LR
 ### 4.2 提交与实时协作
 
 Canvas 将 Yjs 候选、领域校验和授权复核收口到统一接受流程。短事务检查幂等身份、文档基线与权限，原子保存接受的变更、投影、修订、回执和 outbox。事务提交后才发送持久 ACK 及协作更新。同 ID 同请求查回原结果，同 ID 不同请求返回冲突。候选过期时重新读头并计算。
-
-浏览器场景与多人协作使用 tldraw SDK。Go 通过内部双向 gRPC `SyncScene` 将已授权的连接接入同一画布、同一 epoch 的 `TLSocketRoom`。SDK 处理时钟、差异、重连和临时成员状态。每个可见的持久修改都由 Go 已接受的修订驱动。最后一个客户端离开后可以释放房间。再次进入时依照数据库重建，不能跨房间复用内存时钟。
-
-当前运行时在进程内维护房间。多副本部署需按画布路由活动会话到同一房间，或先验证支持跨实例的房间存储和临时状态分发。事务 outbox 能追赶已提交内容，无法恢复未提交的指针轨迹。协议与失败处理见[设计17 场景同步](17-画布Yjs协作编辑设计.md#tldraw-scene)。
 
 部署入口同源转发 WebSocket 给 Canvas。目标协议统一传输增量，快照用于首连、实际缺段与 epoch 变化。订阅所在副本收到提交事件后，按已提交序号读回。已有事务 outbox 和 Kafka 同时供业务消费者及 Canvas 副本使用，进程内房间通知及心跳用于补齐。删除全量模式开关与旧协议分派。
 

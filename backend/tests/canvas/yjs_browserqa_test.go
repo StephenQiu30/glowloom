@@ -181,6 +181,7 @@ func TestYjsBrowserFixture(t *testing.T) {
 				index = 1
 			}
 			http.SetCookie(w, &http.Cookie{Name: "glowloom_session", Value: accounts[index].Token, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode})
+			http.SetCookie(w, &http.Cookie{Name: "glowloom_qa_csrf", Value: accounts[index].CSRFToken, Path: "/", SameSite: http.SameSiteLaxMode})
 			http.Redirect(w, r, origin+"/projects", http.StatusSeeOther)
 			return
 		}

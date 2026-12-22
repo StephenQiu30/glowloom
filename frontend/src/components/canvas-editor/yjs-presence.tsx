@@ -9,8 +9,8 @@ import {
   type CSSProperties,
 } from "react";
 import { createPortal } from "react-dom";
-import { useQuickReactor } from "tldraw";
-import { useSceneController, nodeShapeId } from "./tldraw/scene";
+
+import { useSceneController } from "./editor/canvas-scene";
 import { MousePointer2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -365,17 +365,16 @@ function PeerOutline({
 }) {
   const editor = useSceneController();
   const outline = useRef<HTMLDivElement>(null);
-  useQuickReactor(
-    "peer outline",
-    () => {
+  useLayoutEffect(() => {
+    const paint = () => {
       if (!outline.current) return;
-      const shape = editor?.getShape(nodeShapeId(node.id));
-      const preview = editor && shape && editor.getPreview(shape);
-      const point = preview?.position ?? shape ?? node.position;
+      const shape = editor?.getNode(node.id) ?? node;
+      const point = editor?.getPreview(shape)?.position ?? shape.position;
       outline.current.style.transform = `translate(${point.x}px, ${point.y}px)`;
-    },
-    [editor, node],
-  );
+    };
+    if (editor) return editor.watch([node.id], paint);
+    paint();
+  }, [editor, node]);
   return (
     <div
       ref={outline}

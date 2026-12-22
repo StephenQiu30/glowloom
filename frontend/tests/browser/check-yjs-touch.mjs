@@ -12,7 +12,7 @@ import {
   finishTrace,
   waitFor,
   load,
-} from "./tldraw-session.mjs";
+} from "./yjs-session.mjs";
 
 const info = await fixture(process.argv[2]);
 const browser = await chromium.launch({

@@ -33,7 +33,7 @@ export type LibraryCreation = {
   media?: import("../../canvas/runtime/components/assets/picker/asset-picker-modal").InsertAssetPayload;
 };
 export type CanvasDocumentIntegration = {
-  scene?: import("../tldraw/sync").CanvasSceneSync;
+  presenceSource?: import("../editor/canvas-scene").PresenceSource;
   takeLibraryCreation?: () => LibraryCreation | undefined;
   initialNodeID?: string;
   createdNodeIDs?: readonly string[];

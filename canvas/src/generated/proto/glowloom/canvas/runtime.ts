@@ -2,7 +2,7 @@
 // source: glowloom/canvas/runtime.proto
 
 /* eslint-disable */
-import type { Metadata, ServerDuplexStream, ServerUnaryCall } from "@grpc/grpc-js";
+import type { Metadata, ServerUnaryCall } from "@grpc/grpc-js";
 import { GrpcMethod, GrpcStreamMethod } from "@nestjs/microservices";
 import { Observable } from "rxjs";
 
@@ -28,73 +28,6 @@ export interface HealthResponse {
   status: string;
 }
 
-/**
- * Only the spatial projection crosses this boundary. Opaque business records,
- * rich text and media capabilities are never accepted over the SDK channel.
- */
-export interface SceneNode {
-  id: string;
-  kind: string;
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-  z: number;
-}
-
-export interface SceneEdge {
-  id: string;
-  source: string;
-  target: string;
-}
-
-export interface ScenePosition {
-  id: string;
-  x: number;
-  y: number;
-}
-
-export interface SceneCommit {
-  sequence: string;
-  nodes: SceneNode[];
-  edges: SceneEdge[];
-  positions: ScenePosition[];
-  removed_nodes: string[];
-  removed_edges: string[];
-  reset: boolean;
-  /**
-   * Optional matching SDK request from the committing connection. The
-   * projection above is authoritative even when the client diff disagrees.
-   */
-  author_push: Buffer;
-}
-
-export interface SceneJoin {
-  canvas_id: string;
-  epoch: string;
-  session_id: string;
-  actor_id: string;
-  client_id: string;
-  writable: boolean;
-  snapshot?: SceneCommit | undefined;
-}
-
-/** Trusted membership changes are independent of opaque browser SDK messages. */
-export interface SceneAccess {
-  writable: boolean;
-}
-
-export interface SceneRequest {
-  join?: SceneJoin | undefined;
-  commit?: SceneCommit | undefined;
-  client_json?: Buffer | undefined;
-  access?: SceneAccess | undefined;
-}
-
-export interface SceneResponse {
-  server_json: Buffer;
-}
-
 export const GLOWLOOM_CANVAS_PACKAGE_NAME = "glowloom.canvas";
 
 /** CanvasRuntime computes Yjs candidates. Only committed checkpoints are authoritative. */
@@ -117,10 +50,6 @@ export interface CanvasRuntimeClient {
   commands(request: ComputeRequest, metadata?: Metadata): Observable<ComputeResponse>;
 
   checkHealth(request: HealthRequest, metadata?: Metadata): Observable<HealthResponse>;
-
-  /** One authenticated editor per stream. Only the gateway can publish commits. */
-
-  syncScene(request: Observable<SceneRequest>, metadata?: Metadata): Observable<SceneResponse>;
 }
 
 /** CanvasRuntime computes Yjs candidates. Only committed checkpoints are authoritative. */
@@ -171,14 +100,6 @@ export interface CanvasRuntimeController {
     metadata?: Metadata,
     call?: ServerUnaryCall<HealthRequest, HealthResponse>,
   ): Promise<HealthResponse> | Observable<HealthResponse> | HealthResponse;
-
-  /** One authenticated editor per stream. Only the gateway can publish commits. */
-
-  syncScene(
-    request: Observable<SceneRequest>,
-    metadata?: Metadata,
-    call?: ServerDuplexStream<SceneRequest, SceneResponse>,
-  ): Observable<SceneResponse>;
 }
 
 export function CanvasRuntimeControllerMethods() {
@@ -197,7 +118,7 @@ export function CanvasRuntimeControllerMethods() {
       GrpcMethod("CanvasRuntime", method)(constructor.prototype[method], method, descriptor);
       Object.defineProperty(constructor.prototype, method, descriptor);
     }
-    const grpcStreamMethods: string[] = ["syncScene"];
+    const grpcStreamMethods: string[] = [];
     for (const method of grpcStreamMethods) {
       const descriptor: any = Reflect.getOwnPropertyDescriptor(constructor.prototype, method);
       GrpcStreamMethod("CanvasRuntime", method)(constructor.prototype[method], method, descriptor);

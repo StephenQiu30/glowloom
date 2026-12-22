@@ -1,8 +1,3 @@
-import { readSceneSnapshot, type SceneActivity } from "@glowloom/canvas/scene";
-import type {
-  CanvasSceneSync,
-  ScenePeer,
-} from "@/components/canvas-editor/tldraw/sync";
 import type { CanvasNodeData } from "@/components/canvas-editor/types/canvas.ts";
 import {
   applyCanvasNodeResize,
@@ -99,7 +94,13 @@ type State = {
   graphHash: string;
   document: API.DocumentDTO;
 };
-export type CanvasActivity = SceneActivity;
+export type CanvasActivity = {
+  kind: "select" | "move" | "resize" | "edit" | "connect";
+  nodeIds: string[];
+  positions?: CanvasNodeData["position"][];
+  /** Confirmed coordinates for the same ids, never an authorization. */
+  origins?: CanvasNodeData["position"][];
+};
 export type CanvasEditorCapacity = {
   count: number;
   limit: number;
@@ -135,7 +136,6 @@ type PositionDelta = {
   after: { x: number; y: number };
 };
 type YjsDelta = {
-  ownUpdateId?: string;
   positions?: PositionDelta[];
   commitSeq: string;
   fromRevision: string;
@@ -155,8 +155,6 @@ type YjsDeltaBatch = {
   updates: YjsDelta[];
 };
 type Packet = {
-  scene?: unknown;
-  scene_epoch?: string;
   yjs_delta?: YjsDeltaBatch;
   presence?: YjsPeer[];
   move_preview?: boolean;
@@ -256,10 +254,7 @@ function canReapplyInBackground(field: RecoveryField) {
 const isAccessRevocation = (packet: Packet) =>
   packet.type === "error" && (packet.status === 403 || packet.status === 404);
 function readPacket(data: unknown): Packet {
-  const value: unknown =
-    data instanceof ArrayBuffer
-      ? readSceneSnapshot(new Uint8Array(data))
-      : JSON.parse(String(data));
+  const value: unknown = JSON.parse(String(data));
   if (typeof value !== "object" || value === null || Array.isArray(value))
     throw problem("协作消息无效");
   const packet = value as Record<string, unknown>;
@@ -550,28 +545,6 @@ function sameEditorRow(
 
 /** One page-memory Y.Doc queue and one socket. Heartbeats resolve immutable originals. */
 export class CanvasYjsLiveSession {
-  get scene() {
-    return this.config.scene;
-  }
-  private members: YjsPeer[] = [];
-  private sdkPeers: ReadonlyMap<string, ScenePeer> = new Map();
-  private observeScene = (peers: ReadonlyMap<string, ScenePeer>) => {
-    const first = peers.size > 0 && !this.sdkPeers.size;
-    this.sdkPeers = peers;
-    this.setPeers(this.members);
-    if (first) this.publishPresence();
-  };
-  private publishPresence() {
-    if (!this.scene?.hydrated || !this.online) return false;
-    const activity = this.presenceActivity();
-    const origins = activity && this.moveOrigins(activity);
-    this.scene.updatePresence(
-      this.cursor,
-      activity && origins ? { ...activity, origins } : activity,
-    );
-    return true;
-  }
-  private lastControlTicket = 0;
   clientID: string = crypto.randomUUID();
   private readonly requestContext = getRequestContext();
   private journal: CanvasPendingJournal | null = null;
@@ -736,31 +709,9 @@ export class CanvasYjsLiveSession {
       : { ...peer, activity: undefined };
   };
   private setPeers(peers: YjsPeer[]) {
-    this.members = peers;
-    const samples = peers
+    const others = peers
       .filter((peer) => peer.clientId !== this.clientID)
-      .map((peer) => {
-        const sample = this.sdkPeers.get(peer.clientId);
-        if (!sample || sample.actor !== peer.actorId) return peer;
-        // Membership and write access come from the gateway. A stale SDK
-        // sample from a downgraded session cannot claim gesture priority.
-        const activity = sample.activity;
-        return {
-          ...peer,
-          cursor: sample.cursor,
-          activity:
-            activity && (peer.writable || activity.kind === "select")
-              ? activity
-              : undefined,
-          updatedAt: sample.stamp
-            ? new Date(sample.stamp).toISOString()
-            : peer.updatedAt,
-        };
-      });
-    // Card interpolation must wait for the SDK shape, which can arrive
-    // one frame after the corresponding business delta.
-    this.scene?.showPreviews(samples);
-    const others = samples.map(this.currentPeer);
+      .map(this.currentPeer);
     // Room snapshots also echo our own cursor. The server stamps each
     // changed cursor/activity and can enumerate the same room in any order.
     if (!this.disposed && others.length === this.peers.length) {
@@ -791,7 +742,6 @@ export class CanvasYjsLiveSession {
   setCursor = (cursor: { x: number; y: number } | null) => {
     if (this.cursor?.x === cursor?.x && this.cursor?.y === cursor?.y) return;
     this.cursor = cursor;
-    if (this.publishPresence()) return;
     this.schedulePresence();
   };
   setActivity = (activity: CanvasActivity | null) => {
@@ -816,7 +766,6 @@ export class CanvasYjsLiveSession {
       this.clearReleasedMove();
     this.activity = activity;
     this.notifyPresence();
-    if (this.publishPresence()) return;
     if (
       endPreview ||
       previous?.kind === "resize" ||
@@ -833,7 +782,6 @@ export class CanvasYjsLiveSession {
     if (!this.supportsMovePreview || this.activity?.kind !== "move") return;
     const first = !this.movePreview;
     this.movePreview = positions;
-    if (this.publishPresence()) return;
     if (first) this.prioritizePresence();
     else this.schedulePresence();
   };
@@ -891,7 +839,6 @@ export class CanvasYjsLiveSession {
       this.clearReleasedMove();
       this.schedulePresence();
     }, 5000);
-    if (this.publishPresence()) return;
     // A quick press can finish before the first throttled cursor tick.
     // Keep this volatile outline until the corresponding edit settles.
     clearTimeout(this.cursorTimer);
@@ -949,14 +896,6 @@ export class CanvasYjsLiveSession {
           ? { nodeId: hint.nodeId, seq: hint.seq }
           : undefined;
       const activity = this.presenceActivity();
-      const native = this.publishPresence();
-      if (
-        native &&
-        !operation &&
-        this.lastControlTicket === this.mediaFitTicket
-      )
-        return;
-      this.lastControlTicket = this.mediaFitTicket;
       if (activity && activity === this.releasedMove)
         this.lastReleaseSentAt = performance.now();
       this.socket.send(
@@ -964,10 +903,9 @@ export class CanvasYjsLiveSession {
           type: "yjs_presence",
           body: this.view.editorCapacity
             ? {
-                cursor: native ? null : this.cursor,
-                activity: native
-                  ? null
-                  : activity?.positions && this.view.editorCapacity.moveOrigins
+                cursor: this.cursor,
+                activity:
+                  activity?.positions && this.view.editorCapacity.moveOrigins
                     ? { ...activity, origins: this.moveOrigins(activity) }
                     : activity,
                 operation,
@@ -1086,7 +1024,6 @@ export class CanvasYjsLiveSession {
       csrf: () => string | null;
       renew: (signal: AbortSignal) => Promise<void>;
       socket?: (url: string) => WebSocket;
-      scene?: CanvasSceneSync;
       /** Dependency seam for isolated transport tests; production defaults to IndexedDB. */
       recoveryJournal?: CanvasPendingJournalFactory | false;
     },
@@ -2091,14 +2028,8 @@ export class CanvasYjsLiveSession {
                         : "连接中断",
       ...patch,
     };
-    this.scene?.settle(
-      !!session?.inFlight ||
-        !!session?.pending.length ||
-        this.gesture ||
-        !this.online,
-    );
     if (changedRows && this.peers.some((peer) => peer.activity?.origins))
-      this.setPeers(this.members);
+      this.setPeers(this.peers);
     this.refreshInputBindings();
     for (const listener of this.listeners) listener();
   }
@@ -2250,7 +2181,6 @@ export class CanvasYjsLiveSession {
     if (this.nodesWithoutLocalMedia.has(graph.nodes))
       this.nodesWithoutLocalMedia.add(nodes);
     const document = { ...graph, nodes };
-    if (local) this.scene?.edit(graph, document);
     this.rendered = { ...dto, nodes: rendered };
     projection.snapshot = {
       ...snapshot,
@@ -2644,33 +2574,13 @@ export class CanvasYjsLiveSession {
       location.origin,
     );
     url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
-    if (this.scene) {
-      url.searchParams.set("tldraw", "1");
-      url.searchParams.set("binary_snapshot", "1");
-    }
     url.searchParams.set("yjs_delta", "1");
     url.searchParams.set("yjs_positions", "1");
     url.searchParams.set("presence_echo", "0");
     const socket = this.config.socket?.(url.href) ?? new WebSocket(url);
-    if (this.scene) socket.binaryType = "arraybuffer";
     this.socket = socket;
     socket.onopen = () => {
       if (this.socket !== socket) return;
-      const head = this.session?.head;
-      // Resume only this page's confirmed projection. A journal from disk
-      // still needs the full permissioned snapshot and recovery checks.
-      const resume =
-        this.scene?.hydrated &&
-        !this.epochPending &&
-        head &&
-        head.contentRevision === this.dto?.revision
-          ? {
-              epoch: head.epoch,
-              commitSeq: head.commitSeq,
-              revision: head.contentRevision,
-              graphHash: head.graphHash,
-            }
-          : undefined;
       socket.send(
         JSON.stringify({
           type: "join",
@@ -2678,7 +2588,6 @@ export class CanvasYjsLiveSession {
           client_id: this.clientID,
           scope_id: this.config.scopeID,
           csrf_token: this.config.csrf(),
-          resume,
           ...(this.interruptedAt !== undefined
             ? {
                 recovery: {
@@ -2714,6 +2623,7 @@ export class CanvasYjsLiveSession {
     socket.onmessage = (event) => {
       if (this.socket !== socket || this.disposed) return;
       this.lastFrameAt = performance.now();
+      this.armDeadline();
       let packet: Packet;
       let writePermission: boolean | undefined;
       try {
@@ -2724,13 +2634,6 @@ export class CanvasYjsLiveSession {
           packet.actor_id !== this.config.actorID
         )
           throw problem("账号已变更");
-        // Browser WebSockets only expose a message once it has arrived
-        // in full. Bound the exemption to the next large authorized frame.
-        if (packet.type === "tldraw_loading") {
-          this.armDeadline(60_000);
-          return;
-        }
-        this.armDeadline();
         // A failed initial snapshot is followed by an immediate close. Read
         // the terminal frame even when the browser is already closing. A
         // rejected edit or version read must keep its own recovery path.
@@ -2770,17 +2673,12 @@ export class CanvasYjsLiveSession {
             [
               "heartbeat",
               "yjs_snapshot",
-              "tldraw_resume",
               "yjs_delta",
               "yjs_migration_required",
               "yjs_presence",
             ].includes(packet.type)
           )
             return;
-          if (packet.type === "tldraw") {
-            if (isOpen()) this.scene?.receive(packet.scene, packet.scene_epoch);
-            return;
-          }
           const mayWrite = () =>
             isOpen() &&
             writeRestrictionAtArrival === latestWriteRestriction &&
@@ -2825,9 +2723,6 @@ export class CanvasYjsLiveSession {
     socket.onclose = () => {
       if (this.socket !== socket || this.disposed) return;
       this.noteInterruption();
-      this.scene?.close();
-      this.sdkPeers = new Map();
-      this.lastControlTicket = 0;
       this.online = false;
       this.mediaFitTicket = 0;
       this.clearDeltaResync();
@@ -2859,12 +2754,12 @@ export class CanvasYjsLiveSession {
       this.interruptedAt - (this.lastFrameAt ?? this.interruptedAt),
     );
   }
-  private armDeadline(timeout = 20_000) {
+  private armDeadline() {
     clearTimeout(this.deadline);
     this.deadline = setTimeout(() => {
       this.closeReason = "watchdog";
       this.socket?.close();
-    }, timeout);
+    }, 20000);
   }
   private scheduleReconnect() {
     if (this.disposed || this.joinOverCapacity) return;
@@ -2886,9 +2781,6 @@ export class CanvasYjsLiveSession {
     clearTimeout(this.deadline);
     this.clearDeltaResync();
     const old = this.socket;
-    this.scene?.close();
-    this.sdkPeers = new Map();
-    this.lastControlTicket = 0;
     this.socket = null;
     this.supportsMovePreview = false;
     old?.close();
@@ -3080,21 +2972,14 @@ export class CanvasYjsLiveSession {
       return;
     }
     if (packet.type === "heartbeat") return packet.permissions?.write === true;
-    if (packet.type === "yjs_delta" || packet.type === "tldraw_resume") {
-      const resume = packet.type === "tldraw_resume";
+    if (packet.type === "yjs_delta") {
       const batch = packet.yjs_delta;
       if (
         !batch ||
         typeof batch.epoch !== "string" ||
         !revisionString(batch.fromSeq) ||
         !Array.isArray(batch.updates) ||
-        (!resume && batch.updates.length === 0) ||
-        (resume &&
-          (!this.scene ||
-            packet.actor_id !== this.config.actorID ||
-            packet.permissions?.read !== true ||
-            batch.epoch !== this.session?.head.epoch ||
-            batch.fromSeq !== this.session?.head.commitSeq)) ||
+        batch.updates.length === 0 ||
         batch.updates.length > 64
       )
         throw problem("画布协作增量无效");
@@ -3109,9 +2994,6 @@ export class CanvasYjsLiveSession {
           !delta.graphHash ||
           typeof delta.update !== "string" ||
           !delta.update ||
-          (delta.ownUpdateId !== undefined &&
-            (typeof delta.ownUpdateId !== "string" ||
-              delta.ownUpdateId.length !== 36)) ||
           ![delta.document.nodes, delta.document.edges].every(
             (items) =>
               Array.isArray(items) &&
@@ -3145,11 +3027,7 @@ export class CanvasYjsLiveSession {
         )
           throw problem("画布协作增量无效");
       }
-      if (resume && packet.permissions?.write !== true) return false;
-      return (
-        !batch.updates.length ||
-        batch.updates.at(-1)?.document.permissions?.write === true
-      );
+      return batch.updates.at(-1)?.document.permissions?.write === true;
     }
     if (
       packet.type !== "yjs_snapshot" &&
@@ -3226,38 +3104,15 @@ export class CanvasYjsLiveSession {
       });
       return;
     }
-    if (packet.type === "yjs_snapshot" || packet.type === "tldraw_resume") {
+    if (packet.type === "yjs_snapshot") {
       this.clearDeltaResync();
-      const epoch =
-        packet.type === "tldraw_resume"
-          ? packet.yjs_delta!.epoch
-          : packet.yjs_state!.epoch;
-      if (this.socket)
-        this.scene?.attach(
-          this.socket,
-          this.config.actorID,
-          this.clientID,
-          epoch,
-          this.observeScene,
-          () =>
-            this.permitted && this.session?.head.epoch === epoch
-              ? this.session.unconfirmedPlacements()
-              : undefined,
-          () => {
-            if (this.session?.pending.length) this.schedule();
-          },
-        );
+      const state = packet.yjs_state!;
+      this.dto = state.document;
       this.online = true;
       this.permitted = writePermission;
       this.failures = 0;
       this.interruptedAt = undefined;
       this.closeReason = "peer_close";
-      if (packet.type === "tldraw_resume") {
-        await this.receiveDeltas(packet.yjs_delta!, writePermission);
-        return;
-      }
-      const state = packet.yjs_state!;
-      this.dto = state.document;
       const initial: CommittedState = {
         epoch: state.epoch,
         commitSeq: state.commitSeq,
@@ -3444,7 +3299,6 @@ export class CanvasYjsLiveSession {
           contentRevision: document.revision,
           graphHash: update.graphHash,
           update: update.update,
-          ownUpdateId: update.ownUpdateId,
         },
         false,
       );
@@ -3544,23 +3398,9 @@ export class CanvasYjsLiveSession {
       }, 12000);
       this.pendingRPC = { id: update.updateId, resolve, reject, timer };
       try {
-        if (type === "yjs_submit" && this.scene) {
-          const pending = this.pendingRPC;
-          void this.scene
-            .submit(this.socket!, update)
-            .catch((cause: unknown) => {
-              if (this.pendingRPC === pending)
-                this.rejectRPC(
-                  cause instanceof Error
-                    ? cause
-                    : problem("画布离线，修改保留在本页"),
-                );
-            });
-        } else {
-          this.socket!.send(
-            JSON.stringify({ type, op_id: update.updateId, body: update }),
-          );
-        }
+        this.socket!.send(
+          JSON.stringify({ type, op_id: update.updateId, body: update }),
+        );
       } catch (cause) {
         clearTimeout(timer);
         this.pendingRPC = undefined;
@@ -3613,10 +3453,6 @@ export class CanvasYjsLiveSession {
       if (this.session === session) this.render();
       return;
     }
-    // An older receipt can beat the SDK connect response. Resolve it now,
-    // but keep the next drop pending until the SDK has rebased on the room.
-    // Freezing it early would erase a return-to-origin move from both diffs.
-    if (!session.inFlight && this.scene?.awaitingHandshake) return;
     if (!session.inFlight && Object.keys(session.textDrafts).length) return;
     this.draining = true;
     let completed = false;
@@ -4113,9 +3949,6 @@ export class CanvasYjsLiveSession {
     // as an unfinished gesture before the node acquires pointer capture.
     this.gesture = false;
     this.committingMove = true;
-    // One pointer release is one undoable placement, regardless of the
-    // time between presses and the number of writes in a network batch.
-    this.undoManager?.stopCapturing();
     try {
       if (!session.moveNodes(moves, base?.commitSeq))
         session.change(after, before, base?.commitSeq);
@@ -4751,7 +4584,6 @@ export class CanvasYjsLiveSession {
       }
     }
     manager.stopCapturing();
-    const previous = this.view.document;
     this.historyFrame = frame;
     try {
       applyCanvasHistory(this.session.doc, manager, direction, {
@@ -4762,8 +4594,6 @@ export class CanvasYjsLiveSession {
       this.historyFrame = null;
     }
     this.render();
-    if (previous && this.view.document)
-      this.scene?.edit(previous, this.view.document);
     this.schedule();
   }
   private requestVersionRead(request: VersionReadRequest): Promise<Packet> {
@@ -4842,9 +4672,6 @@ export class CanvasYjsLiveSession {
   };
   stop(reason?: "access_revoked") {
     if (this.disposed) return;
-    this.scene?.stop();
-    this.sdkPeers = new Map();
-    this.lastControlTicket = 0;
     if (reason === "access_revoked") {
       this.dto = null;
       this.draft = null;

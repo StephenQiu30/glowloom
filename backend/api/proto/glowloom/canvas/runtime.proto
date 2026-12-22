@@ -15,8 +15,6 @@ service CanvasRuntime {
   rpc Rename(ComputeRequest) returns (ComputeResponse);
   rpc Commands(ComputeRequest) returns (ComputeResponse);
   rpc CheckHealth(HealthRequest) returns (HealthResponse);
-  // One authenticated editor per stream. Only the gateway can publish commits.
-  rpc SyncScene(stream SceneRequest) returns (stream SceneResponse);
 }
 
 message ComputeRequest {
@@ -34,69 +32,4 @@ message HealthRequest {}
 
 message HealthResponse {
   string status = 1;
-}
-
-// Only the spatial projection crosses this boundary. Opaque business records,
-// rich text and media capabilities are never accepted over the SDK channel.
-message SceneNode {
-  string id = 1;
-  string kind = 2;
-  double x = 3;
-  double y = 4;
-  double width = 5;
-  double height = 6;
-  int32 z = 7;
-}
-
-message SceneEdge {
-  string id = 1;
-  string source = 2;
-  string target = 3;
-}
-
-message ScenePosition {
-  string id = 1;
-  double x = 2;
-  double y = 3;
-}
-
-message SceneCommit {
-  string sequence = 1;
-  repeated SceneNode nodes = 2;
-  repeated SceneEdge edges = 3;
-  repeated ScenePosition positions = 4;
-  repeated string removed_nodes = 5;
-  repeated string removed_edges = 6;
-  bool reset = 7;
-  // Optional matching SDK request from the committing connection. The
-  // projection above is authoritative even when the client diff disagrees.
-  bytes author_push = 8;
-}
-
-message SceneJoin {
-  string canvas_id = 1;
-  string epoch = 2;
-  string session_id = 3;
-  string actor_id = 4;
-  string client_id = 5;
-  bool writable = 6;
-  SceneCommit snapshot = 7;
-}
-
-// Trusted membership changes are independent of opaque browser SDK messages.
-message SceneAccess {
-  bool writable = 1;
-}
-
-message SceneRequest {
-  oneof event {
-    SceneJoin join = 1;
-    SceneCommit commit = 2;
-    bytes client_json = 3;
-    SceneAccess access = 4;
-  }
-}
-
-message SceneResponse {
-  bytes server_json = 1;
 }

@@ -34,7 +34,6 @@ import {
 } from "@/components/canvas-editor/lib/canvas-work-area.ts";
 import { createCanvasAssistantAdoption } from "./assistant/canvas-assistant-adoption";
 import { canvasSaveState } from "./lib/canvas-save-state";
-import { CanvasSceneSync } from "@/components/canvas-editor/tldraw/sync";
 import { CanvasYjsLiveSession } from "./yjs-live-session";
 import {
   CanvasGenerationPanel,
@@ -216,7 +215,6 @@ export function YjsCanvasWorkspace(
   const [client] = useState(
     () =>
       new CanvasYjsLiveSession({
-        scene: new CanvasSceneSync(),
         ...props,
         csrf: getCSRFToken,
         renew: async (signal) => {
@@ -750,7 +748,7 @@ function CollaborativeEditor({
         >
           <CanvasPage
             documentIntegration={{
-              scene: client.scene,
+              presenceSource: client,
               projectId: projectID,
               noteActor:
                 session?.actor.id === actorID

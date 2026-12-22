@@ -445,7 +445,7 @@ try {
       'Array.from(document.querySelectorAll(".canvas-card-frame [data-node-id]")).some(node => node.getAttribute("aria-label")?.includes("浏览器实时验收节点") && node.textContent.includes("远处响起汽笛声"))';
     await waitFor(
       () => evaluate(hasCommittedShape),
-      "tldraw to render the committed node",
+      "Infinite Canvas to render the committed node",
     );
     const oldTimeOrigin = await evaluate("performance.timeOrigin");
     await request("Page.reload");
@@ -457,7 +457,7 @@ try {
       "the editor to restore the same node on reload",
     );
     process.stdout.write(
-      "Chrome rendered the committed tldraw shape and restored it on reload.\n",
+      "Chrome rendered the committed canvas node and restored it on reload.\n",
     );
   }
 } catch (error) {

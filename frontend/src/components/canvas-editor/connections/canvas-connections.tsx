@@ -4,11 +4,11 @@ import {
   useState,
   useRef,
   useEffect,
+  useLayoutEffect,
   type MouseEvent as ReactMouseEvent,
 } from "react";
 
-import { useQuickReactor } from "tldraw";
-import { edgeBindingId, useSceneController } from "../tldraw/scene";
+import { useSceneController } from "../editor/canvas-scene";
 import { useConnectionFlow } from "./connection-flow-layer.tsx";
 import { CONNECTION_FLOW_BASE } from "./connection-flow-model.ts";
 
@@ -96,22 +96,16 @@ export const ConnectionPath = memo(function ConnectionPath({
 
   const editor = useSceneController();
   const group = useRef<SVGGElement>(null);
-  useQuickReactor(
-    "reference endpoints",
-    () => {
-      const el = group.current;
-      if (!editor || !el) return;
-      const binding = editor.store.get(edgeBindingId(connection.id));
-      const path =
-        binding?.typeName === "binding" && binding.type === "reference"
-          ? editor.path(binding)
-          : undefined;
-      el.style.visibility = path ? "" : "hidden";
-      if (!path) return;
-      for (const item of el.querySelectorAll("path"))
-        if (item.getAttribute("d") !== path) item.setAttribute("d", path);
-    },
-    [editor, connection.id, pathD],
+  useLayoutEffect(
+    () =>
+      editor?.watch([from.id, to.id], () => {
+        const el = group.current;
+        if (!el) return;
+        const path = editor.path(from, to);
+        for (const item of el.querySelectorAll("path"))
+          if (item.getAttribute("d") !== path) item.setAttribute("d", path);
+      }),
+    [editor, from, to],
   );
   return (
     <g
