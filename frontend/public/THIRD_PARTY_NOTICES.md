@@ -151,3 +151,8 @@ Quaternius Standard男女模型及Universal Animation Library Standard中的Stan
 逐帧WebM编码依赖未修改的 **mediabunny 1.62.1**，MPL-2.0；[完整许可](/licenses/mediabunny-MPL-2.0.txt)随应用提供。[上游源代码](https://github.com/Vanilagy/mediabunny)和[固定版本源码包](https://registry.npmjs.org/mediabunny/-/mediabunny-1.62.1.tgz)可获取该库对应源码；本项目未修改该依赖的源文件。
 
 导演台简模目录使用 Kenney Furniture Kit / Nature Kit 的32款 CC0 模型；转换清单、源文件与哈希见 `/director/catalog/manifest.json`，许可见 `/director/catalog/` 随附声明。
+
+## Infinite Canvas
+
+[Infinite Canvas v1.1.0](https://github.com/basketikun/infinite-canvas/tree/8f53e3604398534558bf799d9eeb67c7b6e80e0e)，Copyright (c) 2026 basketikun，[MIT 许可](/licenses/infinite-canvas.txt)。
+画布当前视口直接基于上游 packages/workbench/src/components/canvas/infinite-canvas.tsx 的 DOM 世界坐标变换与背景网格，在 editor/infinite-canvas.tsx 与 editor/canvas-surface.tsx 中接入织光手势、节点可见集和协作记录。此前派生代码的许可声明继续保留。

@@ -1,7 +1,7 @@
 "use client";
 
 import { sceneIndex, type SceneBox } from "@glowloom/canvas/scene";
-import { createContext, useContext, useRef, type ReactNode } from "react";
+import { createContext, useContext } from "react";
 import {
   atom,
   AtomMap,
@@ -10,12 +10,8 @@ import {
   createBindingId,
   createShapeId,
   createTLStore,
-  StateNode,
   transact,
-  useEditor,
-  useQuickReactor,
   T,
-  type Editor,
   type TLBinding,
   type TLPageId,
   type TLShape,
@@ -49,40 +45,6 @@ export const nodeShapeId = (id: string) => createShapeId(id);
 export const edgeBindingId = (id: string) => createBindingId(id);
 export const pageId = "page:page" as TLPageId;
 
-export const NodeViews = createContext<ReadonlyMap<string, ReactNode>>(
-  new Map(),
-);
-export const WorldLayers = createContext<ReactNode>(null);
-
-function NodeView({ id }: { id: string }) {
-  const node = useContext(NodeViews).get(id);
-  return node ? <ActiveCard id={id}>{node}</ActiveCard> : null;
-}
-
-function ActiveCard({ id, children }: { id: string; children: ReactNode }) {
-  const editor = useEditor();
-  const tool = canvasTool(editor);
-  const ref = useRef<HTMLDivElement>(null);
-  useQuickReactor(
-    "position captured card",
-    () => {
-      const el = ref.current;
-      if (!el) return;
-      const shape = editor.getShape(nodeShapeId(id));
-      const sample = shape && tool?.getPreview(shape);
-      const point = sample?.position;
-      el.toggleAttribute("data-peer-preview", Boolean(point && sample?.origin));
-      el.style.translate =
-        point && shape ? `${point.x - shape.x}px ${point.y - shape.y}px` : "";
-    },
-    [tool, id, editor],
-  );
-  return (
-    <div className="canvas-shape-content" ref={ref}>
-      {children}
-    </div>
-  );
-}
 export class GlowloomNode extends BaseBoxShapeUtil<NodeShape> {
   static override type = "glowloom" as const;
   static override props = {
@@ -93,13 +55,8 @@ export class GlowloomNode extends BaseBoxShapeUtil<NodeShape> {
   getDefaultProps() {
     return { w: 320, h: 320, kind: "text" };
   }
-  override canCull() {
-    // The host already filters cards by its spatial index, including active
-    // text editors and pointer captures that must survive leaving the screen.
-    return false;
-  }
-  component(shape: NodeShape) {
-    return <NodeView id={shape.id.slice("shape:".length)} />;
+  component() {
+    return null;
   }
   getIndicatorPath() {
     // The product draws the outline, ports and keyboard focus in the card.
@@ -112,26 +69,6 @@ export class Reference extends BindingUtil<ReferenceBinding> {
   static override props = {};
   getDefaultProps() {
     return {};
-  }
-
-  // Both visible and hit paths subscribe to the two bound records, including
-  // preview translations. No canvas-wide DOM scan or incident-edge cache.
-  path(binding: ReferenceBinding) {
-    const from = this.editor.getShape(binding.fromId);
-    const to = this.editor.getShape(binding.toId);
-    if (from?.type !== "glowloom" || to?.type !== "glowloom") return;
-    const tool = canvasTool(this.editor);
-    const source = tool?.getPreview(from);
-    const target = tool?.getPreview(to);
-    const start = source?.position ?? from;
-    const end = target?.position ?? to;
-    return canvasConnectionGeometry(
-      {
-        x: start.x + (source?.width ?? from.props.w),
-        y: start.y + (source?.height ?? from.props.h) / 2,
-      },
-      { x: end.x, y: end.y + (target?.height ?? to.props.h) / 2 },
-    ).path;
   }
 }
 
@@ -320,29 +257,43 @@ export type Preview = {
   height?: number;
 };
 
-class Idle extends StateNode {
-  static override id = "idle";
-}
+export const SceneContext = createContext<CanvasSceneController | null>(null);
+export const useSceneController = () => useContext(SceneContext);
 
-class Translating extends StateNode {
-  static override id = "translating";
+export class CanvasSceneController {
+  constructor(readonly store: TLStore) {}
   private session?: CanvasNodeDragSession;
-  override onEnter(session: CanvasNodeDragSession) {
-    this.session = session;
+  getShape(id: ReturnType<typeof nodeShapeId>) {
+    const record = this.store.get(id);
+    return record?.typeName === "shape" && record.type === "glowloom"
+      ? record
+      : undefined;
   }
-  override onCancel() {
-    this.parent.transition("idle");
-  }
-  override onExit() {
-    this.session?.cancel();
-    this.session = undefined;
-  }
-}
+  // Both visible and hit paths subscribe to the two bound records, including
+  // preview translations. No canvas-wide DOM scan or incident-edge cache.
+  path(binding: ReferenceBinding) {
+    const from = this.store.get(binding.fromId);
+    const to = this.store.get(binding.toId);
+    if (
+      from?.typeName !== "shape" ||
+      to?.typeName !== "shape" ||
+      from.type !== "glowloom" ||
+      to.type !== "glowloom"
+    )
+      return;
 
-export class CanvasTool extends StateNode {
-  static override id = "canvas";
-  static override initial = "idle";
-  static override children = () => [Idle, Translating];
+    const source = this.getPreview(from);
+    const target = this.getPreview(to);
+    const start = source?.position ?? from;
+    const end = target?.position ?? to;
+    return canvasConnectionGeometry(
+      {
+        x: start.x + (source?.width ?? from.props.w),
+        y: start.y + (source?.height ?? from.props.h) / 2,
+      },
+      { x: end.x, y: end.y + (target?.height ?? to.props.h) / 2 },
+    ).path;
+  }
   private held: ReadonlyMap<string, Position> = new Map();
   private remote: ReadonlyMap<string, Preview> = new Map();
   private samples = new AtomMap<string, Preview>("canvas preview");
@@ -352,18 +303,19 @@ export class CanvasTool extends StateNode {
     // settles the previous preview into the underlying shape.
     const held = this.held.get(id);
     if (held) return held;
-    const shape = this.editor.getShape(nodeShapeId(id));
+    const shape = this.getShape(nodeShapeId(id));
     return shape ? { x: shape.x, y: shape.y } : undefined;
   }
   beginTranslation(options: Omit<DragOptions, "scene" | "onEnd">) {
+    this.session?.cancel();
     const session = new CanvasNodeDragSession({
       ...options,
       scene: this,
       onEnd: () => {
-        if (this.getCurrent()?.getIsActive()) this.transition("idle");
+        this.session = undefined;
       },
     });
-    this.transition("translating", session);
+    this.session = session;
     return session;
   }
   getPreview(shape: TLShape) {
@@ -461,7 +413,8 @@ export class CanvasTool extends StateNode {
     if (this.motions.size && this.frame === undefined)
       this.frame = requestAnimationFrame(this.animate);
   };
-  override onExit() {
+  dispose() {
+    this.session?.cancel();
     if (this.frame !== undefined) cancelAnimationFrame(this.frame);
     this.frame = undefined;
     this.motions.clear();
@@ -471,7 +424,4 @@ export class CanvasTool extends StateNode {
   release = () => {
     this.preview(new Map());
   };
-}
-export function canvasTool(editor: Editor) {
-  return editor.getStateDescendant<CanvasTool>("canvas");
 }

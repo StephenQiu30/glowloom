@@ -22,7 +22,7 @@ Canvas 使用 Nest CLI Standard mode 并按 `agent/` 同款分层组织。`src/m
 
 `frontend/src/components/canvas-editor/` 维护编辑器源码。`frontend/src/components/canvas/` 负责账号与空间、业务适配及协作会话装配。正式 `/canvas` 通过 `YjsCanvasWorkspace` 使用编辑器与技能工作流。源码归属见[设计 10](../workspace/content/design/10-画布交互设计.md)。
 
-前端 `TldrawEditor` 与 `TLSyncClient` 和服务端 `@tldraw/sync-core` 使用同一版本。商业生产部署需先确认 [tldraw 许可](https://tldraw.dev/community/license)，构建前端时传入 `NEXT_PUBLIC_TLDRAW_LICENSE_KEY`。本地双账号和弱网验证见[计划19](../workspace/content/plan/19-画布Yjs协作编辑实施计划.md#tldraw-verification)。
+前端视口基于 [Infinite Canvas v1.1.0](https://github.com/basketikun/infinite-canvas/tree/v1.1.0)，直接渲染 DOM 节点。协作记录仍使用 tldraw Store，`TLSyncClient` 和服务端 `@tldraw/sync-core` 需保持版本一致。商业部署前仍需核对[剩余依赖许可](https://tldraw.dev/community/license)。本地双账号和弱网验证见[计划19](../workspace/content/plan/19-画布协作编辑实施计划.md#tldraw-verification)。
 
 场景升级先部署带 `SyncScene` 的 Canvas 服务，再部署前端。新前端的场景握手依赖新版服务，旧页面仍可使用原连接协议。若回退，先切回旧前端，待新协议连接退出后再回退服务。此次升级无需清空画布或迁移数据库。
 

@@ -194,10 +194,10 @@ export async function inspect(page) {
     Object.fromEntries(
       [
         ...document.querySelectorAll(
-          ".tl-shape [data-node-id][data-node-type]",
+          ".canvas-card-frame [data-node-id][data-node-type]",
         ),
       ].map((node) => {
-        const shape = node.closest(".tl-shape");
+        const shape = node.closest(".canvas-card-frame");
         const matrix = new DOMMatrixReadOnly(shape.style.transform);
 
         return [

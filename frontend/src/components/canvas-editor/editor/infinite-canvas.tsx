@@ -9,7 +9,7 @@ import React, {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
-import { CanvasSurface, type CanvasScene } from "../tldraw/surface";
+import { CanvasSurface, type CanvasScene } from "./canvas-surface";
 
 import {
   canvasThemes,
@@ -105,10 +105,14 @@ function pointerPoint(
   return { x: event.clientX, y: event.clientY };
 }
 
+// basketikun/infinite-canvas v1.1.0, MIT. Portal menus and inline widgets own their gestures.
+const navigationBoundary =
+  "[data-canvas-no-zoom],[role='dialog'],[role='alertdialog'],[role='menu'],[role='listbox']";
+
 function isNavigationTarget(target: Element) {
   return (
     !target.closest(
-      "[data-canvas-no-zoom],[data-canvas-no-pan],[data-connection-create-menu],input,textarea,select,button,a,[contenteditable='true']",
+      `${navigationBoundary},[data-canvas-no-pan],[data-connection-create-menu],input,textarea,select,button,a,[contenteditable='true']`,
     ) && !hasCanvasOverlay(target.ownerDocument)
   );
 }
@@ -619,7 +623,7 @@ export function InfiniteCanvas({
       if (
         hasCanvasOverlay(document) ||
         target?.closest(
-          '[data-canvas-no-zoom],[data-canvas-wheel-scroll],[data-slot="dialog-content"],[data-slot="popover-content"],[data-slot="dropdown-menu-content"],[data-slot="select-content"]',
+          `${navigationBoundary},[data-canvas-wheel-scroll],[data-slot="dialog-content"],[data-slot="popover-content"],[data-slot="dropdown-menu-content"],[data-slot="select-content"]`,
         )
       )
         return;

@@ -1,6 +1,5 @@
 "use client";
-import type { Editor } from "tldraw";
-import { canvasTool as getSceneTool } from "../tldraw/scene";
+import type { CanvasSceneController } from "../tldraw/scene";
 import { isShotVideo } from "@/components/canvas/lib/shot-video";
 import { canvasDetail } from "../lib/canvas-overview";
 import { CanvasOverview } from "./canvas-overview";
@@ -501,7 +500,7 @@ function InfiniteCanvasPage({
   const nodeRegistryVersion = useNodeRegistryVersion((state) => state.version);
   const router = useRouter();
   const containerRef = useRef<HTMLDivElement>(null);
-  const sdkEditor = useRef<Editor | null>(null);
+  const sceneController = useRef<CanvasSceneController | null>(null);
   const clipboardRef = useRef<CanvasClipboard | null>(null);
   const historyRef = useRef<{
     past: CanvasHistoryEntry[];
@@ -3293,7 +3292,7 @@ function InfiniteCanvasPage({
         )
       )
         return;
-      const scene = sdkEditor.current && getSceneTool(sdkEditor.current);
+      const scene = sceneController.current;
       if (!scene) return;
       target.setPointerCapture(event.pointerId);
       const session = scene.beginTranslation({
@@ -5511,10 +5510,9 @@ function InfiniteCanvasPage({
         <CanvasPreviewRenewal.Provider value={renewPreview}>
           <InfiniteCanvas
             scene={{
-              editor: sdkEditor,
+              editor: sceneController,
               nodes,
               connections,
-              selected: selectedNodeIds,
               resized: resizedNode,
               sync: documentIntegration?.scene,
               readOnly: !!documentIntegration?.frozen,

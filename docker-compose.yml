@@ -197,7 +197,6 @@ services:
       dockerfile: frontend/Dockerfile
       args:
         GLOWLOOM_BACKEND_ORIGIN: http://backend:8080
-        NEXT_PUBLIC_TLDRAW_LICENSE_KEY: ${NEXT_PUBLIC_TLDRAW_LICENSE_KEY:-}
     image: glowloom/frontend:latest
     depends_on:
       backend:

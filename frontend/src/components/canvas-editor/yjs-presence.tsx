@@ -9,8 +9,8 @@ import {
   type CSSProperties,
 } from "react";
 import { createPortal } from "react-dom";
-import { useMaybeEditor, useQuickReactor } from "tldraw";
-import { canvasTool, nodeShapeId } from "./tldraw/scene";
+import { useQuickReactor } from "tldraw";
+import { useSceneController, nodeShapeId } from "./tldraw/scene";
 import { MousePointer2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -363,14 +363,14 @@ function PeerOutline({
   color: string;
   selected: boolean;
 }) {
-  const editor = useMaybeEditor();
+  const editor = useSceneController();
   const outline = useRef<HTMLDivElement>(null);
   useQuickReactor(
     "peer outline",
     () => {
       if (!outline.current) return;
       const shape = editor?.getShape(nodeShapeId(node.id));
-      const preview = editor && shape && canvasTool(editor)?.getPreview(shape);
+      const preview = editor && shape && editor.getPreview(shape);
       const point = preview?.position ?? shape ?? node.position;
       outline.current.style.transform = `translate(${point.x}px, ${point.y}px)`;
     },

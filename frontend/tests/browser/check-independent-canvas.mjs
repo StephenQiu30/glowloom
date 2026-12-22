@@ -442,7 +442,7 @@ try {
     );
     assert.equal(result.status, 204, result.body);
     const hasCommittedShape =
-      'Array.from(document.querySelectorAll(".tl-shape [data-node-id]")).some(node => node.getAttribute("aria-label")?.includes("浏览器实时验收节点") && node.textContent.includes("远处响起汽笛声"))';
+      'Array.from(document.querySelectorAll(".canvas-card-frame [data-node-id]")).some(node => node.getAttribute("aria-label")?.includes("浏览器实时验收节点") && node.textContent.includes("远处响起汽笛声"))';
     await waitFor(
       () => evaluate(hasCommittedShape),
       "tldraw to render the committed node",

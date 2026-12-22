@@ -116,7 +116,7 @@ try {
   await a
     .getByLabel(`节点统计，共 ${total} 个节点`, { exact: true })
     .waitFor({ state: "attached", timeout: 6000 });
-  const mounted = await a.locator(".tl-shape").count();
+  const mounted = await a.locator(".canvas-card-frame").count();
   if (total >= 1000) {
     assert.ok(mounted < 50, "offscreen shapes should be virtualized");
     report("virtualization", { total, mounted });
@@ -188,7 +188,7 @@ async function trackLoop(ids) {
         target = null;
       };
       const observer = new MutationObserver(sample);
-      for (const part of [".tl-shape", ".canvas-shape-content"])
+      for (const part of [".canvas-card-frame", ".canvas-shape-content"])
         observer.observe(node.closest(part), { attributeFilter: ["style"] });
       addEventListener(
         "pointerdown",
