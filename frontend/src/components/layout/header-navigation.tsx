@@ -93,7 +93,7 @@ export function HeaderLinks({
           key={id}
           asChild
           variant={id === active ? "secondary" : "ghost"}
-          className="workspace-tab h-auto min-h-(--secondary-tab-height) shrink-0"
+          className="workspace-tab h-(--secondary-tab-height) shrink-0 px-3.5"
         >
           <Link
             href={href}
