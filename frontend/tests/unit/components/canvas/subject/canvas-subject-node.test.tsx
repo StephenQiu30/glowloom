@@ -1116,10 +1116,10 @@ it("移除音色回执迟到时，不抢走其他操作的焦点", async () => {
   expect(h.client.change).toHaveBeenCalledTimes(1);
 });
 it("音色名称为空时仍可移除辅助媒体，校验留在保存入口", async () => {
-  const { h, auxiliary, voice } = setupFilledSubject();
+  const { h, voice } = setupFilledSubject();
   fireEvent.click(screen.getByRole("button", { name: "编辑主体" }));
   const name = screen.getByRole("textbox", { name: "音色名称" });
-  const removeLabel = `移除辅助媒体 ${auxiliary.asset_id}`;
+  const removeLabel = "移除第 1 张辅助图片";
   fireEvent.change(name, { target: { value: "" } });
   fireEvent.click(screen.getByRole("button", { name: removeLabel }));
   expect(screen.queryByRole("button", { name: removeLabel })).toBeNull();
@@ -1256,4 +1256,107 @@ it("epoch变化时不提交卡片输入", async () => {
   await waitFor(() => expect(screen.getByRole("alert")).toBeTruthy());
   expect(h.client.change).not.toHaveBeenCalled();
   expect((input as HTMLInputElement).value).toBe("新名称");
+});
+
+it("资产和连线共用三张辅助图上限，旧主体仍能读出和移除所有已存辅助图", async () => {
+  const { h, primary, auxiliary } = setupFilledSubject();
+  const refs = [
+    auxiliary,
+    ...[5, 6, 7].map((i) => ({
+      ...auxiliary,
+      asset_id: "55555555-5555-4555-8555-55555555555" + i,
+    })),
+  ];
+  act(() =>
+    h.client.change({
+      ...h.client.getSnapshot().document!,
+      nodes: [
+        setSubjectConfig(h.current(), {
+          version: 1,
+          local: { description: "旧主体", primary, references: refs },
+        }),
+      ],
+    }),
+  );
+  expect(screen.queryByRole("button", { name: "添加辅助图片" })).toBeNull();
+  expect(
+    screen.getAllByRole("button", { name: /移除第 .* 张辅助图片/ }),
+  ).toHaveLength(4);
+  fireEvent.click(screen.getByRole("button", { name: "移除第 4 张辅助图片" }));
+  await waitFor(() =>
+    expect(subjectConfig(h.current()).local?.references).toHaveLength(3),
+  );
+  expect(screen.queryByRole("button", { name: "添加辅助图片" })).toBeNull();
+  await waitFor(() =>
+    expect(
+      screen
+        .getByRole("button", { name: "移除第 3 张辅助图片" })
+        .hasAttribute("disabled"),
+    ).toBe(false),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "移除第 3 张辅助图片" }));
+  await screen.findByRole("button", { name: "添加辅助图片" });
+});
+
+it("视频主体保留描述和播放能力，不能添加音色、辅助图片或开启角色造型", async () => {
+  const h = setup();
+  const primary = {
+    asset_id: "22222222-2222-4222-8222-222222222222",
+    asset_revision: 1,
+    kind: "video" as const,
+  };
+  api.preview.mockResolvedValue({
+    asset: {
+      id: primary.asset_id,
+      project_id: h.pid,
+      revision: 1,
+      kind: "video",
+    },
+    url: "https://fixture.example/flower.mp4",
+    expires_at: new Date(Date.now() + 60000).toISOString(),
+  });
+  act(() =>
+    h.client.change({
+      ...h.client.getSnapshot().document!,
+      nodes: [
+        setSubjectConfig(h.current(), {
+          version: 1,
+          local: { description: "春天", primary, references: [] },
+        }),
+      ],
+    }),
+  );
+  for (const name of ["添加辅助图片", "添加音色", "角色造型"])
+    expect(screen.queryByRole("button", { name })).toBeNull();
+  await screen.findByRole("button", { name: "播放主视频" });
+  fireEvent.click(screen.getByRole("button", { name: "移除主媒体并清除主体" }));
+  await waitFor(() =>
+    expect(subjectConfig(h.current())).toEqual({
+      version: 1,
+      local: { description: "春天", references: [] },
+    }),
+  );
+  expect(screen.getByRole("button", { name: "编辑主体描述" }).textContent).toBe(
+    "春天",
+  );
+});
+
+it("从画布选择竖图保留原图比例，修改描述只调整卡片高度", async () => {
+  const h = setupCanvasImageSelection();
+  api.preview.mockResolvedValue({
+    asset: { ...h.asset, width: 960, height: 1280 },
+    url: "https://fixture.example/sunset.png",
+    expires_at: new Date(Date.now() + 60000).toISOString(),
+  });
+  await chooseCanvasFromCard();
+  await waitFor(() => expect(h.client.change).toHaveBeenCalledTimes(1));
+  expect(h.current()).toMatchObject({ width: 487, height: 520 });
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  fireEvent.click(screen.getByRole("button", { name: "编辑主体描述" }));
+  const field = screen.getByRole("textbox", { name: "主体描述" });
+  fireEvent.change(field, { target: { value: "一\n二\n三" } });
+  fireEvent.keyDown(field, { key: "Enter" });
+  await waitFor(() =>
+    expect(h.current()).toMatchObject({ width: 487, height: 560 }),
+  );
 });

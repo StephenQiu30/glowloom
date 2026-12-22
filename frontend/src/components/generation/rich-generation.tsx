@@ -150,6 +150,7 @@ import type {
 } from "./reference-source";
 type Props = {
   reviewQuote?: boolean;
+  allowImageLayers?: boolean;
   adoptLabel?: string;
   projectID: string;
   seed: GenerationSeed;
@@ -164,6 +165,12 @@ type Props = {
   resumeOperationID?: string;
   inlineTaskName?: string;
   presentation?: "canvas" | "home" | "assistant" | "conversation";
+  promptPlaceholder?: string;
+  renderReferenceControls?: (options: {
+    session: ComposerSession;
+    draft: PromptDraft;
+    disabled: boolean;
+  }) => ReactNode;
   onComposerSession?: (session: ComposerSession | null) => void;
   onSkillShortcut?: () => void;
   onOperationReady?: (operationID: string, draftID: string) => void;
@@ -275,6 +282,7 @@ export function RichGeneration(props: Props) {
         const availableModels = modelsForCreation(
           catalog.models,
           props.seed.creationType,
+          { allowImageLayers: props.allowImageLayers },
         );
         let snapshot: SavedDraft;
         if (props.canvas) {
@@ -506,6 +514,7 @@ export function RichGeneration(props: Props) {
 }
 function EditorWorkspace({
   reviewQuote = false,
+  allowImageLayers = true,
   adoptLabel,
   projectID,
   seed,
@@ -517,6 +526,8 @@ function EditorWorkspace({
   referenceSources,
   subjectSources,
   presentation,
+  promptPlaceholder,
+  renderReferenceControls,
   onComposerSession,
   onOperationReady,
   handoffOnOperationReady,
@@ -608,7 +619,9 @@ function EditorWorkspace({
         { signal: controller.signal },
       );
       if (!controller.signal.aborted && inModelContext()) {
-        const available = modelsForCreation(result, seed.creationType);
+        const available = modelsForCreation(result, seed.creationType, {
+          allowImageLayers,
+        });
         catalog.current = available;
         setModels(available);
         setModelError("");
@@ -774,7 +787,29 @@ function EditorWorkspace({
     schedule();
     return () => clearTimeout(timeout);
   }, [activeQuote]);
-  const model = models.find(
+  // A reference-first composer may start with an entire subject before any model
+  // is selected. Keep the draft intact when no published mode accepts its media.
+  const matchReferences =
+    !!renderReferenceControls && draft.references.length > 0;
+  const modelChoices = matchReferences
+    ? models.filter((candidate) => {
+        const modelVersion = candidate.current_version?.id;
+        if (!modelVersion) return false;
+        const target = { ...draft, modelVersion };
+        const mode = referenceMode(target, candidate, directVideo);
+        return (
+          !!mode &&
+          !editorIssues({ ...target, mode }, candidate, {
+            referencesOnly: true,
+          }).length
+        );
+      })
+    : models;
+  const referenceProblem =
+    matchReferences && models.length && !modelChoices.length
+      ? "暂无支持当前参考的模型"
+      : undefined;
+  const model = modelChoices.find(
     (m) => m.current_version?.id === draft.modelVersion,
   );
   const issues = editorIssues(draft, model);
@@ -1335,7 +1370,7 @@ function EditorWorkspace({
     const request = session.beginModeSelection({ modelVersion: version, mode });
     const { isCurrent: inModelContext } = captureRequestContext();
     try {
-      const found = await findProjectModelVersion(
+      const fresh = await findProjectModelVersion(
         {
           project_id: projectID,
           capability: seed.reuse?.capability ?? seed.capability + ".generate",
@@ -1349,6 +1384,12 @@ function EditorWorkspace({
         session.cancelModeSelection();
         return;
       }
+      const found =
+        fresh && !allowImageLayers
+          ? modelsForCreation([fresh], seed.creationType, {
+              allowImageLayers,
+            })[0]
+          : fresh;
       // Apply fresh capability facts even when the requested mode is rejected.
       setModels((values) =>
         values.map((value) =>
@@ -1525,8 +1566,11 @@ function EditorWorkspace({
       : presentation === "canvas" && seed.capability === "video"
         ? "上传参考素材、输入文字或 @ 参考内容，描述你想生成的视频。"
         : undefined;
-  const shortcutHint =
-    presentation === "home" && directSkillKind ? typeHint : canvasHint;
+  const shortcutHint = promptPlaceholder
+    ? undefined
+    : presentation === "home" && directSkillKind
+      ? typeHint
+      : canvasHint;
   const [beforeMention, afterMention] = shortcutHint?.split("@") ?? [];
   const insertMention = () => {
     if (!session || session.composing || frozen || suspended) return;
@@ -1556,7 +1600,8 @@ function EditorWorkspace({
             "max-h-80 overflow-y-auto",
         )}
         placeholder={
-          seed.creationType === "music"
+          promptPlaceholder ??
+          (seed.creationType === "music"
             ? draft.mode === "music_song" &&
               draft.params.music_input === "lyrics"
               ? "填写歌词。"
@@ -1571,7 +1616,7 @@ function EditorWorkspace({
                     : "输入需要朗读的文字。"
                   : presentation === "assistant"
                     ? "描述任务，@ 引用素材"
-                    : (canvasHint ?? typeHint)
+                    : (canvasHint ?? typeHint))
         }
         placeholderContent={
           afterMention ? (
@@ -1747,10 +1792,17 @@ function EditorWorkspace({
         ]
       : undefined;
   const referenceControls =
-    session &&
-    (!textOnlyAudio ||
-      (presentation === "canvas" &&
-        (draft.references.length > 0 || !!canvas?.incomingSources?.length))) ? (
+    renderReferenceControls && session ? (
+      renderReferenceControls({
+        session,
+        draft,
+        disabled: frozen || suspended || pending,
+      })
+    ) : session &&
+      (!textOnlyAudio ||
+        (presentation === "canvas" &&
+          (draft.references.length > 0 ||
+            !!canvas?.incomingSources?.length))) ? (
       <ReferenceControls
         session={session}
         draft={draft}
@@ -2057,8 +2109,9 @@ function EditorWorkspace({
   ) : (
     <ModelPicker
       textTrigger={presentation === "canvas"}
-      mode={directVideo ? undefined : draft.mode}
-      models={models}
+      mode={directVideo || matchReferences ? undefined : draft.mode}
+      models={modelChoices}
+      unavailableLabel={referenceProblem}
       value={draft.modelVersion}
       disabled={frozen || !session}
       onOpen={() => void retryModels()}
@@ -2636,7 +2689,9 @@ function EditorWorkspace({
                     directCanvasSubmission
                       ? "生成"
                       : entryLayout && !canQuote
-                        ? (issues[0] ?? "请等待素材及费用可用")
+                        ? (referenceProblem ??
+                          issues[0] ??
+                          "请等待素材及费用可用")
                         : "检查费用并继续"
                   }
                   disabled={quoteDisabled}

@@ -18,6 +18,36 @@ const catalog = [
   mode_availability: [{ mode, available: true }],
   current_version: { id: mode, modes: [mode] },
 }));
+it("角色造型排除不处理描述的图层拆分，并保留原图片编辑器的完整模式", () => {
+  const model = {
+    available: true,
+    mode_availability: ["image_layers", "image2image"].map((mode) => ({
+      mode,
+      available: true,
+    })),
+    current_version: { id: "art", modes: ["image_layers", "image2image"] },
+  };
+  const [selected] = modelsForCreation([model], "image", {
+    allowImageLayers: false,
+  });
+  const draft = { ...emptyPromptDraft(), modelVersion: "art" };
+  expect(referenceMode(draft, selected)).toBe("image2image");
+  expect(referenceMode(draft, modelsForCreation([model], "image")[0])).toBe(
+    "image_layers",
+  );
+  expect(
+    modelsForCreation(
+      [
+        {
+          ...model,
+          mode_availability: [{ mode: "image_layers", available: true }],
+        },
+      ],
+      "image",
+      { allowImageLayers: false },
+    ),
+  ).toEqual([]);
+});
 it("相同媒体类型的语音和音乐、视频和数字人不会混入对方模型选择", () => {
   expect(modelsForCreation(catalog, "audio").map((m) => m.id)).toEqual([
     "text2audio",

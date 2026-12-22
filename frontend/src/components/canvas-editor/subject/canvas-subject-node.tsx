@@ -1,5 +1,6 @@
 "use client";
 import {
+  type CSSProperties,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -54,6 +55,9 @@ import {
   materializeSubject,
   localSubjectConfig,
   type CanvasSubjectConfig,
+  type SubjectLayout,
+  subjectReferenceRatio,
+  SUBJECT_REFERENCE_LIMIT,
   setSubjectConfig,
   subjectConfig,
   subjectNameLimit,
@@ -93,6 +97,7 @@ export function CanvasSubjectNode({
     voiceRecovery: SubjectNodeVoiceRecovery;
     initialSelection?: SubjectMediaSelection;
     focusVoice: boolean;
+    layout: SubjectLayout;
   } | null>(null);
   const voiceSession = useRef<{
     context: typeof context;
@@ -113,6 +118,11 @@ export function CanvasSubjectNode({
   const settingsButton = useRef<HTMLButtonElement>(null);
   const nameButton = useRef<HTMLButtonElement>(null);
   const descriptionButton = useRef<HTMLButtonElement>(null);
+  const descriptionField = useRef<HTMLTextAreaElement>(null);
+  const [imageSizes, setImageSizes] = useState<
+    Record<string, { width: number; height: number }>
+  >({});
+  const primaryAsset = useRef<API.AssetSummary | undefined>(undefined);
   const inlineFocus = useRef<{
     field: "title" | "description";
     epoch: string | null;
@@ -128,6 +138,7 @@ export function CanvasSubjectNode({
     field: "title" | "description";
     value: string;
     initial: string;
+    layout: SubjectLayout;
     title: string;
     config: CanvasSubjectConfig;
     submitted?: SubjectSaveFields;
@@ -236,6 +247,23 @@ export function CanvasSubjectNode({
   const canEdit =
     view.writable && !view.migration && (!subjectID || !!subject || !!local);
   const description = local?.description ?? subject?.description ?? "";
+  const imageSubject = local?.primary?.kind === "image";
+  const referenceSizes = local?.references.map(({ asset_id, binding_id }) => {
+    const bound = binding_id
+      ? subject?.references.find((media) => media.binding_id === binding_id)
+      : undefined;
+    return bound ?? { asset_id, ...imageSizes[asset_id] };
+  });
+  function currentLayout(): SubjectLayout {
+    return {
+      references: referenceSizes,
+      primary: local?.primary?.binding_id
+        ? subject?.primary
+        : primaryAsset.current,
+      description,
+      descriptionHeight: descriptionButton.current?.offsetHeight,
+    };
+  }
   function activeCardSignal() {
     const card = cardLifetime.current;
     if (card?.owner === owner && !card.signal.aborted && context.isCurrent())
@@ -269,6 +297,7 @@ export function CanvasSubjectNode({
       initialSelection:
         initialSelection === "dubbing" ? undefined : initialSelection,
       focusVoice: initialSelection === "dubbing",
+      layout: currentLayout(),
       voiceRecovery: session.recovery,
     });
   }
@@ -286,6 +315,7 @@ export function CanvasSubjectNode({
       field,
       initial,
       value: initial,
+      layout: currentLayout(),
       title: node!.title,
       config: structuredClone(config!),
       epoch: client.getDocumentEpoch(),
@@ -400,6 +430,15 @@ export function CanvasSubjectNode({
                   title: inline.field === "title" ? value : item.title,
                 },
                 nextConfig,
+                {
+                  previous: inline.layout,
+                  primary: inline.layout.primary,
+                  description: inline.layout.description,
+                  descriptionHeight:
+                    inline.field === "description"
+                      ? descriptionField.current?.offsetHeight
+                      : inline.layout.descriptionHeight,
+                },
               )
             : item,
         ),
@@ -472,7 +511,9 @@ export function CanvasSubjectNode({
       const target = graph.nodes.find((item) => item.id === nodeID);
       if (!target || canonical(subjectConfig(target)) !== canonical(config))
         throw new Error("主体已更新，请重新选择要移除的素材");
-      let nextConfig: CanvasSubjectConfig = { version: 1 };
+      let nextConfig: CanvasSubjectConfig = description
+        ? { version: 1, local: { description, references: [] } }
+        : { version: 1 };
       if (part) {
         const draft = materializeSubject(config, subject);
         if (part === "voice") delete draft.voice;
@@ -483,10 +524,13 @@ export function CanvasSubjectNode({
         nextConfig = localSubjectConfig(config, draft);
       }
       const epoch = client.getDocumentEpoch();
+      const previous = currentLayout();
       const next = reconcileSubjectSourceRelations(graph, {
         ...graph,
         nodes: graph.nodes.map((item) =>
-          item.id === nodeID ? setSubjectConfig(item, nextConfig) : item,
+          item.id === nodeID
+            ? setSubjectConfig(item, nextConfig, { previous, ...previous })
+            : item,
         ),
       });
       await saveSubjectGraph(signal, {
@@ -509,6 +553,7 @@ export function CanvasSubjectNode({
       className="canvas-subject-node"
       data-canvas-wheel-scroll
       data-filled={!!local?.primary}
+      data-primary={local?.primary?.kind}
       data-readonly={!canEdit}
       onMouseDown={(event) => {
         if (
@@ -527,7 +572,7 @@ export function CanvasSubjectNode({
           event.stopPropagation();
       }}
     >
-      {canEdit && local?.primary && (
+      {canEdit && imageSubject && (
         <div
           className="canvas-subject-style"
           role="toolbar"
@@ -621,7 +666,7 @@ export function CanvasSubjectNode({
                 interactive
               />
             </SubjectVoicePreview>
-          ) : local?.primary && canEdit ? (
+          ) : imageSubject && canEdit ? (
             <SubjectMediaMenu
               target="voice"
               triggerRef={voiceButton}
@@ -636,6 +681,7 @@ export function CanvasSubjectNode({
         <Textarea
           data-canvas-shortcuts-ignore
           aria-label="主体描述"
+          ref={descriptionField}
           placeholder="添加描述..."
           autoFocus
           rows={1}
@@ -671,6 +717,8 @@ export function CanvasSubjectNode({
             <SubjectNodeMedia
               scopeID={scopeID}
               media={local.primary}
+              assetRef={primaryAsset}
+              mainPreview
               config={config}
               projectID={projectID}
               label={name}
@@ -741,16 +789,45 @@ export function CanvasSubjectNode({
               </Button>
             )}
         </div>
-        {local?.primary && (
-          <div className="canvas-subject-references" aria-label="辅助媒体">
+        {local && (imageSubject || local.references.length > 0) && (
+          <div
+            className="canvas-subject-references"
+            aria-label="辅助媒体"
+            style={
+              {
+                "--reference-ratio": subjectReferenceRatio(referenceSizes),
+              } as CSSProperties
+            }
+          >
             {local.references.map((media, index) => (
-              <div key={media.asset_id}>
+              <div
+                key={media.asset_id}
+                onLoadCapture={(event) => {
+                  const image = event.target;
+                  if (
+                    !(image instanceof HTMLImageElement) ||
+                    media.binding_id ||
+                    !image.naturalWidth ||
+                    !image.naturalHeight
+                  )
+                    return;
+                  const width = image.naturalWidth,
+                    height = image.naturalHeight;
+                  setImageSizes((sizes) =>
+                    sizes[media.asset_id]?.width === width &&
+                    sizes[media.asset_id]?.height === height
+                      ? sizes
+                      : { ...sizes, [media.asset_id]: { width, height } },
+                  );
+                }}
+              >
                 <SubjectNodeMedia
                   scopeID={scopeID}
                   media={media}
                   config={config}
                   projectID={projectID}
                   label="辅助媒体"
+                  interactive={media.kind === "image"}
                 />
                 {canEdit && (
                   <Button
@@ -766,14 +843,16 @@ export function CanvasSubjectNode({
                 )}
               </div>
             ))}
-            {canEdit && local.references.length < 120 && (
-              <SubjectMediaMenu
-                target="reference"
-                triggerRef={canvasButton}
-                disabled={saving}
-                onChoose={openEditor}
-              />
-            )}
+            {canEdit &&
+              imageSubject &&
+              local.references.length < SUBJECT_REFERENCE_LIMIT && (
+                <SubjectMediaMenu
+                  target="reference"
+                  triggerRef={canvasButton}
+                  disabled={mediaBusy}
+                  onChoose={openEditor}
+                />
+              )}
           </div>
         )}
       </div>
@@ -830,6 +909,7 @@ export function CanvasSubjectNode({
           projectID={projectID}
           voiceRecovery={editing.voiceRecovery}
           initialSelection={editing.initialSelection}
+          layout={editing.layout}
           focusVoice={editing.focusVoice}
           onClose={() => {
             const signal = activeCardSignal();

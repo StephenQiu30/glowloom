@@ -22,6 +22,7 @@ export function canvasAssetBatch(
           subject_id: asset.subject.id,
           version_id: asset.subject.version_id,
         },
+        asset.subject,
       );
     }
     const node = {

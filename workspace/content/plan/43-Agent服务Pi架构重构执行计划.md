@@ -85,7 +85,7 @@
 
 ### T-AGV2-19 先验证三个入口的输入与回执
 
-**源码基线。** 生成区域选 Agent 会打开 `ConversationWorkspace`，普通生成走 `RichGeneration`。首页画布页签提供新建、最近画布和带输入的会话组件。已有画布侧栏查询本账号在当前作品的会话，传入 `projectID`、`canvasID` 与 `writable`。短剧项目创作页能把回复带入剧本草稿。未传画布时，共用提交代码固定申请私有画布，并将无画布回执视为待核。已绑定后才提交 Run，发送结果未知时可查原请求。三个入口的选区传递、逐项回执与跨页定位需按下表实测。[首页分支](https://github.com/StephenQiu30/glowloom/blob/5e6433f819ec038a81319194d365b1028cc8ac3f/frontend/src/app/_components/home-creation.tsx) · [普通生成与报价](https://github.com/StephenQiu30/glowloom/blob/5e6433f819ec038a81319194d365b1028cc8ac3f/frontend/src/components/generation/rich-generation.tsx) · [画布侧栏](https://github.com/StephenQiu30/glowloom/blob/5e6433f819ec038a81319194d365b1028cc8ac3f/frontend/src/components/canvas/assistant/canvas-conversation-panel.tsx) · [短剧创作页](https://github.com/StephenQiu30/glowloom/blob/5e6433f819ec038a81319194d365b1028cc8ac3f/frontend/src/app/short-drama/drama-project.tsx) · [会话提交与恢复](https://github.com/StephenQiu30/glowloom/blob/5e6433f819ec038a81319194d365b1028cc8ac3f/frontend/src/components/conversations/use-conversation.ts)
+**源码基线。** 生成区域选 Agent 会打开 `ConversationWorkspace`，普通生成走 `RichGeneration`。首页画布页签提供新建、最近画布和带输入的会话组件。已有画布侧栏查询本账号在当前作品的会话，传入 `projectID`、`canvasID` 与 `writable`。短剧项目创作页能把回复带入剧本草稿。需要交付画布且未传画布时，共用提交代码在发起空间新建并核对回执，再提交 Run。咨询与单独交付素材可不绑定画布。发送结果未知时可查原请求。三个入口的选区传递、逐项回执与跨页定位需按下表实测。[首页分支](https://github.com/StephenQiu30/glowloom/blob/5e6433f819ec038a81319194d365b1028cc8ac3f/frontend/src/app/_components/home-creation.tsx) · [普通生成与报价](https://github.com/StephenQiu30/glowloom/blob/5e6433f819ec038a81319194d365b1028cc8ac3f/frontend/src/components/generation/rich-generation.tsx) · [画布侧栏](https://github.com/StephenQiu30/glowloom/blob/5e6433f819ec038a81319194d365b1028cc8ac3f/frontend/src/components/canvas/assistant/canvas-conversation-panel.tsx) · [短剧创作页](https://github.com/StephenQiu30/glowloom/blob/5e6433f819ec038a81319194d365b1028cc8ac3f/frontend/src/app/short-drama/drama-project.tsx) · [会话提交与恢复](https://github.com/StephenQiu30/glowloom/blob/5e6433f819ec038a81319194d365b1028cc8ac3f/frontend/src/components/conversations/use-conversation.ts)
 
 **竞品观察。** 即梦首页画布页签显示空白新建与携带想法或参考开始两种起点，短剧工作室另有创作与制作界面。上述观察仅说明用户可选的起点，织光的目标归属、付费与运行组织依下列合同验收。[即梦入口观察](../research/09-即梦核心工作台与画布产品基线调研.md#jimeng-agent-entries) · [短剧工作室观察](../research/14-即梦短剧工作室功能与界面调研.md)
 
@@ -93,7 +93,7 @@
 
 | 实际入口与用例 | 前端至业务的改动与取证 | 原界面通过条件 |
 | --- | --- | --- |
-| 通用创作 · 生成区域 Agent 模式。用一张站台图问景别，另测仅要媒体和明确要求写入两张构图卡 | `home-creation.tsx` 保留主动选择的模式、提示、参考版本和预算。共用提交与 Go 受理允许咨询、仅交媒体时不绑定画布。核对原会话答复、模型用量或批准后的原素材。明确交付可编辑画布时冻结请求键和目标，未指定已有目标时使用作者私有画布。从业务回执取得两张卡各自的节点定位。对同一类型普通图片另走已有直接报价、确认和生成任务 | 无画布咨询仅交答复，媒体派发为零。仅要媒体时能从会话和素材历史找原任务。要求写卡后可从回执打开两张卡。普通图片可从原任务查看素材与费用，Agent Run 数为零。切换模式保留各自输入，已有待核任务仍可查询。 |
+| 通用创作 · 生成区域 Agent 模式。用一张站台图问景别，另测仅要媒体和明确要求写入两张构图卡 | `home-creation.tsx` 保留主动选择的模式、提示、参考版本和预算。共用提交与 Go 受理允许咨询、仅交媒体时不绑定画布。核对原会话答复、模型用量或批准后的原素材。明确交付可编辑画布时冻结请求键和目标，未指定已有目标时在当前空间新建画布。从业务回执取得两张卡各自的节点定位。对同一类型普通图片另走已有直接报价、确认和生成任务 | 无画布咨询仅交答复，媒体派发为零。仅要媒体时能从会话和素材历史找原任务。要求写卡后可从回执打开两张卡。普通图片可从原任务查看素材与费用，Agent Run 数为零。切换模式保留各自输入，已有待核任务仍可查询。 |
 | 通用创作 · 无限画布 Agent。依次空建、带指令新建、从已有画布选中一张卡修改 | 首页空建走新建画布命令。带指令时复用原创建键先得可写目标，再凭原输入键受理。侧栏提交已有目标、选中对象、预期修订和允许的改动，Go 在当前作品复核授权并返回原节点的新修订。重新进入侧栏时依作品和原任务查回执。 | 空建后模型与媒体计数均为零。丢失带指令创建的答复，恢复后仅一张新画布、一次原指令受理和一次首轮派发。已有画布上只改选中字段，手改冲突保留差异。只读账号尝试写入或目标失效时不新建替代画布。 |
 | 短剧制作 · 短剧工作室。选「站台告别」一场三镜，再回到镜二继续 | 从 `/short-drama` 进入实际项目。项目创作页把集／场、原文及主体版本、目标画布和所选交付范围交给同一会话受理。Go 把草稿回执与来源场次、目标对象及稳定镜头绑定。工作室和画布侧栏均读取这份映射。作者另行批准媒体时才走原单。 | 原项目内能从镜二到画布再回原集。三个镜头对应三张可编辑卡，手改镜二可从两处查回。拒绝单镜报价时新增媒体派发为零。真实媒体和完整工程按 P2、P3 各自验收。 |
 

@@ -43,7 +43,7 @@ jest.doMock("@/components/subjects/unified-editor", () => ({
 const { render, findFeedback } =
   require("../../../feedback") as typeof import("../../../feedback");
 import type { PageActionsRegistration } from "@/components/layout/page-toolbar";
-const { PageToolbarContext, PageActionsContext } =
+const { PageToolbarContext, PageActionsContext, HeaderActionsContext } =
   require("@/components/layout/page-toolbar") as typeof import("@/components/layout/page-toolbar");
 const { UnifiedSubjectLibrary } =
   require("@/components/subjects/unified-library") as typeof import("@/components/subjects/unified-library");
@@ -340,6 +340,9 @@ function HeaderLibraryHarness({
   const [host, setHost] = useState<HTMLDivElement | null>(null);
   const [actions, setActions] = useState<HTMLDivElement | null>(null);
   const [filters, setFilters] = useState<HTMLDivElement | null>(null);
+  const [headerActions, setHeaderActions] = useState<HTMLDivElement | null>(
+    null,
+  );
   const [registration, setPresentation] =
     useState<PageActionsRegistration | null>(null);
   return (
@@ -348,6 +351,7 @@ function HeaderLibraryHarness({
         <div ref={setHost} />
         <div ref={setFilters} />
         <div ref={setActions} />
+        <div ref={setHeaderActions} />
         {registration?.presentation !== "replace-base" ? (
           <button>账号菜单</button>
         ) : null}
@@ -355,19 +359,21 @@ function HeaderLibraryHarness({
       <PageActionsContext.Provider
         value={{ target: actions, filtersTarget: filters, setPresentation }}
       >
-        <PageToolbarContext.Provider value={host}>
-          <main>
-            {show ? (
-              <UnifiedSubjectLibrary
-                actorID={actorID}
-                scopeID={scopeID}
-                pageToolbar={!embedded}
-              />
-            ) : (
-              <h1>探索</h1>
-            )}
-          </main>
-        </PageToolbarContext.Provider>
+        <HeaderActionsContext.Provider value={headerActions}>
+          <PageToolbarContext.Provider value={host}>
+            <main>
+              {show ? (
+                <UnifiedSubjectLibrary
+                  actorID={actorID}
+                  scopeID={scopeID}
+                  pageToolbar={!embedded}
+                />
+              ) : (
+                <h1>探索</h1>
+              )}
+            </main>
+          </PageToolbarContext.Provider>
+        </HeaderActionsContext.Provider>
       </PageActionsContext.Provider>
     </>
   );

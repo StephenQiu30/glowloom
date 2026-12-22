@@ -1,6 +1,26 @@
 import { modelAvailableForMode } from "./model-availability";
 import { fieldsForMode } from "./contracts";
 import type { PromptDraft } from "./prompt-document";
+import { modelInputs, type ModelInput } from "./reference-source";
+import { referenceInputIssues } from "./editor-capabilities";
+
+function availableModes(model: API.ModelResponse) {
+  return (
+    model.current_version?.modes?.filter((mode) =>
+      modelAvailableForMode(model, mode),
+    ) ?? []
+  );
+}
+export function acceptsReferenceImages(model: API.ModelResponse, count: 1 | 2) {
+  if (!model.current_version?.id) return false;
+  const images: ModelInput[] = Array.from({ length: count }, () => ({
+    role: "reference_image",
+    mediaKind: "image",
+  }));
+  return availableModes(model).some(
+    (mode) => !referenceInputIssues(images, model, mode).length,
+  );
+}
 
 /** Resolve the provider mode from its declared input contract, not UI mode names. */
 export function referenceMode(
@@ -13,47 +33,11 @@ export function referenceMode(
     model.current_version.id !== draft.modelVersion
   )
     return draft.mode ?? null;
-  const roles = model.current_version.limits?.roles as
-    | Record<
-        string,
-        { types?: string[]; for_modes?: string[]; min_count?: number }
-      >
-    | undefined;
-  const modes =
-    model.current_version.modes?.filter((mode) =>
-      modelAvailableForMode(model, mode),
-    ) ?? [];
-  const inputs = new Map<string, Set<string>>();
-  for (const ref of draft.references) {
-    const sources = inputs.get(ref.role) ?? new Set<string>();
-    const media =
-      ref.source.kind === "subject" || ref.source.kind === "canvas_subject"
-        ? ref.source.media
-        : ref.source.kind === "media"
-          ? [ref.source]
-          : [];
-    for (const source of media)
-      sources.add(`${source.sourceId}/${source.sourceVersion}`);
-    inputs.set(ref.role, sources);
-  }
-  const eligible = modes.filter((mode) => {
-    if (
-      draft.references.some((ref) => {
-        const role = roles?.[ref.role];
-        return (
-          !model.input_roles?.includes(ref.role) ||
-          !role?.types?.includes(ref.mediaKind) ||
-          (role.for_modes && !role.for_modes.includes(mode))
-        );
-      })
-    )
-      return false;
-    return Object.entries(roles ?? {}).every(([name, role]) => {
-      if (!role.min_count || (role.for_modes && !role.for_modes.includes(mode)))
-        return true;
-      return (inputs.get(name)?.size ?? 0) >= role.min_count;
-    });
-  });
+  const modes = availableModes(model);
+  const inputs = modelInputs(draft.references);
+  const eligible = modes.filter(
+    (mode) => !referenceInputIssues(inputs, model, mode).length,
+  );
   if (
     draft.mode &&
     [

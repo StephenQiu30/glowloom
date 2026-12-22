@@ -262,7 +262,7 @@ export function useSubjectVoiceJob({
     setJob(null);
     await submit(op);
   }
-  async function begin() {
+  async function begin(browseOnly = false) {
     if (isActive(phaseRef.current)) return;
     const task = flight();
     change("options");
@@ -278,9 +278,15 @@ export function useSubjectVoiceJob({
       setOptions(result);
       if (!result.available) {
         change("unavailable");
-        setError(subjectVoiceError(result.reason));
+        setError(
+          browseOnly
+            ? "音色库暂不可用，请稍后重试。"
+            : subjectVoiceError(result.reason),
+        );
         return;
       }
+      // Browsing the voice catalogue is read-only, even for single-model spaces.
+      if (browseOnly) return;
       const model = result.models.length === 1 ? result.models[0] : null;
       if (model?.default_voice_key) {
         ++attempt.current;
@@ -298,9 +304,11 @@ export function useSubjectVoiceJob({
       if (task.current()) {
         change("unavailable");
         setError(
-          reason instanceof RequestError
-            ? subjectVoiceError(reason.code)
-            : "暂时无法读取语音配置，请重试。",
+          browseOnly
+            ? "音色库读取失败，请重试。"
+            : reason instanceof RequestError
+              ? subjectVoiceError(reason.code)
+              : "暂时无法读取语音配置，请重试。",
         );
       }
     }
@@ -373,7 +381,8 @@ export function useSubjectVoiceJob({
     job,
     error,
     active: isActive(phase),
-    begin,
+    begin: () => begin(),
+    browse: () => begin(true),
     generate,
     recover,
     retryOriginal,

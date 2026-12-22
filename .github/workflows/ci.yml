@@ -225,8 +225,8 @@ jobs:
         run: |
           pnpm run build
           report="$RUNNER_TEMP/agent-postgres.json"
-          pnpm test --runInBand --runTestsByPath tests/{session-approval,gateway-runtime,canvas-skill-runtime}.test.ts --json --outputFile="$report"
-          jq -e '.numPassedTestSuites == 3 and .numPendingTests == 0 and .numTodoTests == 0' "$report"
+          pnpm test --runInBand --runTestsByPath tests/{session-approval,gateway-runtime,media-dispatch,canvas-skill-runtime}.test.ts --json --outputFile="$report"
+          jq -e '.numPassedTestSuites == 4 and .numPendingTests == 0 and .numTodoTests == 0' "$report"
       - name: Check Agent and build the entry point used by Go tests
         if: env.FULL_REGRESSION == 'true'
         working-directory: agent
@@ -305,13 +305,34 @@ jobs:
             TestCreditCorrectionRestoresOriginalTeamAndBudgetsOnce
             TestCreditCorrectionHTTPReturnsPersonalCreditsWithoutTouchingLaterBudgets
             TestTextReleaseCrossProcess
+            TestPiReleaseCrossProcess
+            TestPiDispatchBindsAttemptAndPricesBeforeSend
+            TestPiDispatchUnknownRequiresSupplierEvidence
+            TestPiDispatchRequiresProofOfNoSend
+            TestPiDispatchRequiresReviewedToolCapability
+            TestPiDispatchKeepsHoldOnMissingDispatchIdentity
+            TestGatewayClientErrorClassification
+            TestGatewayMediaChunksAndAmbiguousFailure
+            TestMediaReleaseAdminCatalog
+            TestMediaReleaseSingleApprovalRequiresOriginalCap
+            TestMediaReleaseProviderReferences
+            TestMediaReleaseChannelSelectionCannotSetPrices
+            TestMediaReleaseCrossProcessSendEvidence
+            TestMediaReleaseContracts
+            TestMediaReleaseReconcilesMissingUsageWithOriginalEvidence
+            TestMediaReleaseRechecksAuthorityBeforeDebit
+            TestMediaReleaseProjectBudgetIncludesInFlightHolds
+            TestCaptureUsesOnlyTheOriginalAuthorization
+            TestReleasedSeedanceReviewedMinimums
+            TestReleasedSeedreamActualPixelsAndReferenceFees
+            TestReleasedMediaReceiptRejectsContradictoryCounters
             TestProvidersRejectWrongProfileBucket
             TestPresignGetRejectsUnsafeKeysAndUnboundedLifetime
           )
           test_pattern=$(IFS='|'; echo "${cases[*]}")
           report="$RUNNER_TEMP/backend-boundaries.jsonl"
           go test -race -count=1 -json -run "^($test_pattern)$" \
-            ./tests/{app,boundaries,db,deployment,identity,billing,media,objectstorage,agentbusiness,aigateway} | tee "$report" | jq -rj '
+            ./tests/{app,boundaries,db,deployment,identity,billing,media,objectstorage,agentbusiness,aigateway,agent/adapter/runtimeclient} | tee "$report" | jq -rj '
               select(.Action == "output" or .Action == "build-output") | .Output // empty
             '
           for name in "${cases[@]}"; do

@@ -4,6 +4,7 @@ import { isShotVideo } from "@/components/canvas/lib/shot-video";
 import { canvasDetail } from "../lib/canvas-overview";
 import { CanvasOverview } from "./canvas-overview";
 import { canvasAudioComposerForPersistence } from "../lib/canvas-audio-connection-capability.ts";
+import { createCanvasCharacter } from "../lib/canvas-character-creation.ts";
 import { canvasAssetBatch } from "../lib/canvas-asset-insertion.ts";
 import { setSubjectConfig } from "../subject/subject-node-state.ts";
 import { CinemaKitPicker } from "../cinema-kit/canvas-cinema-kit.tsx";
@@ -98,6 +99,7 @@ import type {
   PointerEvent as ReactPointerEvent,
 } from "react";
 import {
+  Activity,
   useCallback,
   useEffect,
   useEffectEvent,
@@ -2520,7 +2522,7 @@ function InfiniteCanvasPage({
   );
 
   const [mediaPick, setMediaPick] = useState<{
-    target: string;
+    target: string | null;
     kinds: string[];
   } | null>(null);
   const mediaPickResolver = useRef<
@@ -2538,12 +2540,14 @@ function InfiniteCanvasPage({
       if (
         signal.aborted ||
         integrationRef.current?.frozen ||
-        !nodesRef.current.some((node) => node.id === target)
+        (target !== null &&
+          !nodesRef.current.some((node) => node.id === target))
       )
         return Promise.resolve(null);
       setMediaPick({ target, kinds });
-      setReferencePickerNodeId(target);
-      setSelectedNodeIds(new Set([target]));
+      // The studio owns a transient selection without creating a draft node.
+      setReferencePickerNodeId(target ?? "character-studio");
+      if (target) setSelectedNodeIds(new Set([target]));
       setSelectedConnectionId(null);
       setDialogNodeId(null);
       return new Promise((resolve) => {
@@ -2561,7 +2565,8 @@ function InfiniteCanvasPage({
     if (
       !mediaPick ||
       (!documentIntegration?.frozen &&
-        nodes.some((node) => node.id === mediaPick.target))
+        (mediaPick.target === null ||
+          nodes.some((node) => node.id === mediaPick.target)))
     )
       return;
     const resolver = mediaPickResolver.current;
@@ -5032,9 +5037,11 @@ function InfiniteCanvasPage({
     if (document.activeElement === document.body)
       studioTrigger.current?.focus({ preventScroll: true });
   }, [characterStudioOpen]);
-  const renderCharacterStudio = frozen
-    ? undefined
-    : documentIntegration?.renderCharacterStudio;
+  const suspendStudio = documentIntegration?.suspendCharacterStudio;
+  const renderCharacterStudio =
+    frozen && !suspendStudio
+      ? undefined
+      : documentIntegration?.renderCharacterStudio;
   if (characterStudioOpen && !renderCharacterStudio)
     setCharacterStudioOpen(false);
   const openCharacterStudio = useCallback(
@@ -5045,6 +5052,30 @@ function InfiniteCanvasPage({
   const applyLibraryCreation = useCallback(
     (request: LibraryCreation) => {
       if (integrationRef.current?.frozen) return false;
+      if (request.character) {
+        const projectID = integrationRef.current?.projectId;
+        if (!projectID || !request.title || request.type !== "subject")
+          return false;
+        try {
+          const batch = createCanvasCharacter(
+            projectID,
+            request.title,
+            request.character,
+            nodesStateRef.current,
+            getCanvasCenter(),
+            request.entryID,
+          );
+          if (!appendGraph(batch)) return false;
+          revealCreatedNodes(batch.nodes);
+          setSelectedNodeIds(new Set([batch.subjectID]));
+          setSelectedConnectionId(null);
+          setDialogNodeId(null);
+          return true;
+        } catch (error) {
+          notifyError(error, "角色未添加");
+          return false;
+        }
+      }
       if (request.type === "subject" && request.entryID) {
         // One canvas node per library entry, linked by its stable ID even after renaming.
         const id = request.entryID;
@@ -5079,12 +5110,13 @@ function InfiniteCanvasPage({
                 ? {
                     local: {
                       description: "",
-                      references: [],
+                      references: request.references ?? [],
                       primary: request.primary,
                     },
                   }
                 : {}),
             },
+            subject ?? request.layout,
           );
           node.position = placeCanvasNode(center, node, nodesStateRef.current);
           if (!setNodes((previous) => [...previous, node])) {
@@ -5113,6 +5145,7 @@ function InfiniteCanvasPage({
       getCanvasCenter,
       message,
       createNode,
+      appendGraph,
       insertAssets,
       setNodes,
       revealCreatedNodes,
@@ -6137,14 +6170,18 @@ function InfiniteCanvasPage({
         ) : null}
 
         {characterStudioOpen && renderCharacterStudio && (
-          <CharacterStudioLayer
-            render={renderCharacterStudio}
-            onCreate={applyLibraryCreation}
-            onClose={() => {
-              returnToStudioTrigger.current = true;
-              setCharacterStudioOpen(false);
-            }}
-          />
+          <Activity mode={suspendStudio ? "hidden" : "visible"}>
+            <CanvasMediaSelectionContext.Provider value={selectCanvasMedia}>
+              <CharacterStudioLayer
+                render={renderCharacterStudio}
+                onCreate={applyLibraryCreation}
+                onClose={() => {
+                  returnToStudioTrigger.current = true;
+                  setCharacterStudioOpen(false);
+                }}
+              />
+            </CanvasMediaSelectionContext.Provider>
+          </Activity>
         )}
         <CanvasToolbar
           compactCreation={compactCreation}
@@ -6230,7 +6267,7 @@ function InfiniteCanvasPage({
           onCreateNode={createNode}
           studioTrigger={studioTrigger}
           onOpenCharacterStudio={
-            renderCharacterStudio ? openCharacterStudio : undefined
+            !frozen && renderCharacterStudio ? openCharacterStudio : undefined
           }
           layoutScope={layoutScope}
           onLayout={arrangeNodes}

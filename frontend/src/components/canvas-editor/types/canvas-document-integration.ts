@@ -25,6 +25,9 @@ export type CanvasMediaFitChange = {
 };
 
 export type LibraryCreation = {
+  character?: readonly import("../lib/canvas-character-creation").CharacterAsset[];
+  references?: import("../subject/subject-node-state").CanvasSubjectMedia[];
+  layout?: import("../subject/subject-node-state").SubjectLayout;
   entryID?: string;
   mediaBatch?: readonly import("../../canvas/runtime/components/assets/picker/asset-picker-modal").InsertAssetPayload[];
   type: string;
@@ -37,9 +40,9 @@ export type CanvasDocumentIntegration = {
   takeLibraryCreation?: () => LibraryCreation | undefined;
   initialNodeID?: string;
   createdNodeIDs?: readonly string[];
+  focusRequest?: string;
   noteActor?: import("../lib/canvas-sticky-note.ts").NoteActor;
   activityControls?: RefObject<CanvasActivityControls | null>;
-  focusRequest?: string;
   presenceOverlay?: (
     bounds: { left: number; top: number; right: number; bottom: number },
     zoom: number,
@@ -109,6 +112,8 @@ export type CanvasDocumentIntegration = {
   ) => ReactNode;
   canNavigate: boolean;
   frozen: boolean;
+  /** Keep an existing draft in memory only while renewing the same document. */
+  suspendCharacterStudio?: boolean;
   admit?: (state: CanvasEditorState) => boolean;
   admitConnectionGraph?: (state: CanvasEditorState) => boolean;
   resolveConnectionMedia?: (

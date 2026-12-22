@@ -2,6 +2,7 @@ import { isProjectID } from "@/components/projects/project";
 import type { UnifiedSubject } from "@/components/subjects/unified-contracts";
 import type { CanvasNodeData } from "../types/canvas.ts";
 import type { CanvasEditorState } from "../lib/canvas-document-adapter.ts";
+import { placeCanvasNode } from "../lib/canvas-work-area.ts";
 import { createCanvasNode } from "../lib/canvas-node-factory.ts";
 export type CanvasSubjectConfig = {
   version: 1;
@@ -27,30 +28,155 @@ export function subjectConfig(node: CanvasNodeData): CanvasSubjectConfig {
   return value as CanvasSubjectConfig;
 }
 const emptySubjectSize = { width: 352, height: 352 };
-const filledSubjectSize = { width: 459, height: 420 };
+export const SUBJECT_REFERENCE_LIMIT = 3;
+export type SubjectLayout = {
+  primary?: Pick<API.AssetSummary, "kind" | "width" | "height">;
+  references?: { asset_id: string; width?: number; height?: number }[];
+  description?: string;
+  descriptionHeight?: number;
+};
 
-function subjectSize(config?: CanvasSubjectConfig) {
-  return (config?.local ? config.local.primary : config?.subject_id)
-    ? filledSubjectSize
-    : emptySubjectSize;
+function descriptionExtra(text: string, height?: number) {
+  // The single-line heading is included in the base size. Only an active
+  // editor knows the height of soft wraps, e.g. when pasting a long line.
+  if (height) return Math.max(0, Math.min(40, height - 24));
+  return Math.min(2, text.split("\n", 3).length - 1) * 20;
+}
+
+export function subjectReferenceRatio(
+  references: SubjectLayout["references"] = [],
+) {
+  return Math.max(
+    1,
+    ...references.map(({ width, height }) =>
+      width &&
+      height &&
+      width > 0 &&
+      height > 0 &&
+      Number.isFinite(width / height)
+        ? Math.min(3, width / height)
+        : 1,
+    ),
+  );
+}
+
+function subjectSize(
+  config: CanvasSubjectConfig | undefined,
+  layout: SubjectLayout,
+) {
+  const local = config?.local;
+  if (!(local ? local.primary : config?.subject_id)) return emptySubjectSize;
+  const { primary, descriptionHeight } = layout;
+  const ratio =
+    primary?.width &&
+    primary.height &&
+    Number.isFinite(primary.width) &&
+    Number.isFinite(primary.height) &&
+    primary.width > 0 &&
+    primary.height > 0
+      ? primary.width / primary.height
+      : 1;
+  const mediaHeight = Math.round(Math.min(420, Math.max(320, 320 / ratio)));
+  const mediaWidth = Math.max(
+    120,
+    Math.min(640, Math.round(mediaHeight * ratio)),
+  );
+  const video = (local?.primary?.kind ?? primary?.kind) === "video";
+  const references = layout.references?.filter(
+    ({ asset_id }) =>
+      !local || local.references.some((item) => item.asset_id === asset_id),
+  );
+  const rail = video
+    ? 0
+    : Math.round(
+        Math.floor((mediaHeight - 4) / 3) * subjectReferenceRatio(references),
+      ) + 2;
+  return {
+    width: mediaWidth + rail + 32,
+    height:
+      mediaHeight +
+      100 +
+      descriptionExtra(
+        local?.description ?? layout.description ?? "",
+        descriptionHeight,
+      ),
+  };
+}
+
+// Moving a card the user has deliberately stacked (or placed in a group)
+// changes their layout. Resolve only overlaps introduced by fitting new media.
+function fitPosition(
+  node: CanvasNodeData,
+  size: { width: number; height: number },
+  occupied?: readonly CanvasNodeData[],
+) {
+  if (
+    !occupied?.length ||
+    node.metadata?.groupId ||
+    (size.width <= node.width && size.height <= node.height)
+  )
+    return node.position;
+  const { x, y } = node.position;
+  const others = occupied.filter((item) => item.id !== node.id);
+  const overlaps = (bounds: { width: number; height: number }) =>
+    others.some(
+      (item) =>
+        item.position.x < x + bounds.width &&
+        item.position.x + item.width > x &&
+        item.position.y < y + bounds.height &&
+        item.position.y + item.height > y,
+    );
+  if (overlaps(node) || !overlaps(size)) return node.position;
+  return placeCanvasNode(
+    { x: x + size.width / 2, y: y + size.height / 2 },
+    size,
+    others,
+  );
 }
 
 export function setSubjectConfig(
   node: CanvasNodeData,
   config: CanvasSubjectConfig,
+  layout: SubjectLayout & {
+    previous?: SubjectLayout;
+    occupied?: readonly CanvasNodeData[];
+  } = {},
 ): CanvasNodeData {
-  // Only expand or collapse the default card when the primary media changes.
-  // A manually resized card keeps its geometry, including on subsequent edits.
-  const before = subjectSize(
-    node.serviceData?.config?.subject as CanvasSubjectConfig | undefined,
-  );
-  const after = subjectSize(config);
+  const previous = node.serviceData?.config?.subject as
+    CanvasSubjectConfig | undefined;
+  const before = subjectSize(previous, layout.previous ?? {});
+  // Never use natural dimensions to overwrite an explicit resize. A change
+  // of the description alone keeps the current primary and all its geometry.
+  const sameMedia =
+    previous?.local?.primary?.asset_id === config.local?.primary?.asset_id &&
+    previous?.subject_id === config.subject_id &&
+    previous?.version_id === config.version_id;
+  const after = subjectSize(config, {
+    primary:
+      layout.primary ?? (sameMedia ? layout.previous?.primary : undefined),
+    references:
+      layout.references ??
+      (sameMedia ? layout.previous?.references : undefined),
+    description:
+      layout.description ??
+      (sameMedia ? layout.previous?.description : undefined),
+    descriptionHeight: layout.descriptionHeight,
+  });
+  // Cards saved before aspect-aware layout shared the same default rectangle.
+  // Only migrate it on the next explicit media or description edit.
+  const oldDefault =
+    node.width === 459 &&
+    node.height === 420 &&
+    (!sameMedia ||
+      previous?.local?.description !== config.local?.description ||
+      previous?.local?.references.length !== config.local?.references.length);
+  const autoSize =
+    oldDefault ||
+    (node.width === before.width && node.height === before.height);
   return {
     ...node,
-    ...(before !== after &&
-    node.width === before.width &&
-    node.height === before.height
-      ? after
+    ...(autoSize
+      ? { ...after, position: fitPosition(node, after, layout.occupied) }
       : {}),
     serviceData: {
       ...node.serviceData,
@@ -109,6 +235,7 @@ export function importCanvasSubjects(
     const next = setSubjectConfig(
       { ...base, title: subject.name },
       { version: 1, subject_id: subject.id, version_id: subject.version_id },
+      { ...subject, occupied: nodes },
     );
     nextX = next.position.x + next.width + 48;
     if (index === 0) nodes[nodes.indexOf(target)] = next;

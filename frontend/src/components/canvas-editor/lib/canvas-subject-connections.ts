@@ -6,6 +6,7 @@ import {
   materializeSubject,
   projectSubjectMedia,
   setSubjectConfig,
+  SUBJECT_REFERENCE_LIMIT,
   subjectConfig,
   subjectLocalMedia,
   type CanvasSubjectMedia,
@@ -151,7 +152,7 @@ export function connectCanvasSubjectSources(
     throw new Error("视频主来源不能追加辅助素材或音色");
   for (const item of remaining) {
     if (item.kind === "image") {
-      if (local.references.length >= 3)
+      if (local.references.length >= SUBJECT_REFERENCE_LIMIT)
         throw new Error("图片主体最多添加3个辅助来源");
       local.references.push(item);
     } else if (item.kind === "audio") {
@@ -166,13 +167,29 @@ export function connectCanvasSubjectSources(
     } else throw new Error("图片主来源只能追加图片辅助来源或音色");
   }
   if (
-    local.references.length > 3 ||
+    local.references.length > SUBJECT_REFERENCE_LIMIT ||
     (local.primary.kind === "video" && (local.references.length || local.voice))
   )
     throw new Error("当前主体素材组合超出连接容量，请先调整");
   const nextTarget = setSubjectConfig(
     target,
     localSubjectConfig(config, local),
+    {
+      primary:
+        resolved.find((entry) => entry.asset.id === local.primary?.asset_id)
+          ?.asset ?? pinnedSubject?.primary,
+      references: [
+        ...(pinnedSubject?.references ?? []),
+        ...media.map(({ asset_id, source_node_id }) => {
+          const asset = resolved.find(
+            (entry) => entry.sourceNodeId === source_node_id,
+          )?.asset;
+          return { asset_id, width: asset?.width, height: asset?.height };
+        }),
+      ],
+      previous: pinnedSubject,
+      occupied: state.nodes,
+    },
   );
   const edges = sourceIDs.map((sourceID): CanvasConnection => {
     const id = crypto.randomUUID();

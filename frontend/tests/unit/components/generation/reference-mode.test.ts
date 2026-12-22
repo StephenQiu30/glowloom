@@ -1,6 +1,8 @@
 import { Editor } from "@tiptap/core";
+import { editorIssues } from "@/components/generation/editor-capabilities";
 import {
   referenceMode,
+  acceptsReferenceImages,
   referenceGeneration,
   defaultGenerationDraft,
 } from "@/components/generation/reference-mode";
@@ -36,6 +38,54 @@ const model: API.ModelResponse = {
   },
   input_roles: ["reference_image"],
 };
+it("上传前按可用模式和实际图片数检查单图和双图造型", () => {
+  const imageModel: API.ModelResponse = {
+    ...model,
+    mode_availability: [{ mode: "image2image", available: true }],
+    current_version: {
+      id: "v2",
+      modes: ["image2image"],
+      limits: {
+        roles: {
+          reference_image: {
+            types: ["image"],
+            min_count: 1,
+            max_count: 1,
+            for_modes: ["image2image"],
+          },
+        },
+      },
+    },
+  };
+  expect(acceptsReferenceImages(imageModel, 1)).toBe(true);
+  expect(acceptsReferenceImages(imageModel, 2)).toBe(false);
+  expect(acceptsReferenceImages({ ...imageModel, available: false }, 1)).toBe(
+    false,
+  );
+  expect(
+    acceptsReferenceImages({ ...imageModel, mode_availability: [] }, 1),
+  ).toBe(false);
+  expect(acceptsReferenceImages({ ...imageModel, input_roles: [] }, 1)).toBe(
+    false,
+  );
+  expect(
+    acceptsReferenceImages(
+      {
+        ...imageModel,
+        current_version: {
+          ...imageModel.current_version,
+          limits: {
+            roles: {
+              reference_image: { types: ["image"], min_count: 1, max_count: 2 },
+              _total_images: 1,
+            },
+          },
+        },
+      },
+      2,
+    ),
+  ).toBe(false);
+});
 const binding: ReferenceBinding = {
   id: "image",
   role: "reference_image",
@@ -45,6 +95,115 @@ const binding: ReferenceBinding = {
   source: { kind: "media", sourceId: "asset", sourceVersion: "1" },
 };
 
+it.each(["subject", "canvas_subject"] as const)(
+  "固定角色 %s 按后端编译后的图片、音色及绑定计算，保留原始引用",
+  (kind) => {
+    const photo = {
+      sourceId: "photo",
+      sourceVersion: "2",
+      mediaKind: "image" as const,
+      ...(kind === "subject" ? { bindingId: "image-proof" } : {}),
+    };
+    const main: ReferenceBinding = {
+      ...binding,
+      role: "subject",
+      source: {
+        kind,
+        sourceId: "role",
+        sourceVersion: "7",
+        description: "守塔人",
+        media: [photo],
+      },
+    };
+    const draft = {
+      ...emptyPromptDraft(),
+      modelVersion: "v1",
+      mode: "reference",
+      references: [main],
+    };
+    const target: API.ModelResponse = {
+      ...model,
+      current_version: {
+        ...model.current_version,
+        param_schema: [],
+        limits: {
+          roles: {
+            reference_image: {
+              types: ["image"],
+              for_modes: ["reference"],
+              min_count: 1,
+              max_count: 1,
+            },
+          },
+        },
+      },
+    };
+    const before = JSON.stringify(draft);
+    expect(referenceMode(draft, target)).toBe("reference");
+    expect(editorIssues(draft, target, { allowEmptyPrompt: true })).toEqual([]);
+    expect(JSON.stringify(draft)).toBe(before);
+    if (main.source.kind !== "subject" && main.source.kind !== "canvas_subject")
+      throw new Error();
+    main.source.media.push({ ...photo });
+    expect(editorIssues(draft, target, { allowEmptyPrompt: true })).toEqual([]);
+    main.source.media.push({ ...photo, bindingId: "other-proof" });
+    expect(editorIssues(draft, target, { allowEmptyPrompt: true })).toContain(
+      "参考图片超出参考数量上限。",
+    );
+    main.source.media.splice(1, 2, {
+      sourceId: "voice",
+      sourceVersion: "3",
+      mediaKind: "audio",
+      bindingId: "audio-proof",
+    });
+    expect(referenceMode(draft, target)).toBeNull();
+    expect(
+      editorIssues(draft, target, { allowEmptyPrompt: true }).some((issue) =>
+        issue.includes("参考音频"),
+      ),
+    ).toBe(true);
+    const multi: API.ModelResponse = {
+      ...target,
+      input_roles: ["reference_image", "reference_audio"],
+      current_version: {
+        ...target.current_version,
+        limits: {
+          roles: {
+            ...target.current_version?.limits?.roles,
+            reference_audio: {
+              types: ["audio"],
+              for_modes: ["reference"],
+              max_count: 1,
+            },
+          },
+        },
+      },
+    };
+    expect(referenceMode(draft, multi)).toBe("reference");
+    expect(editorIssues(draft, multi, { allowEmptyPrompt: true })).toEqual([]);
+  },
+);
+it("无绑定的旧库引用不冒充已授权图片，显式指定的首帧角色不变", () => {
+  const ref: ReferenceBinding = {
+    ...binding,
+    role: "subject",
+    source: {
+      kind: "subject",
+      sourceId: "r",
+      sourceVersion: "1",
+      description: "",
+      media: [{ sourceId: "a", sourceVersion: "1", mediaKind: "image" }],
+    },
+  };
+  const draft = {
+    ...emptyPromptDraft(),
+    modelVersion: "v1",
+    references: [ref],
+  };
+  expect(referenceMode(draft, model)).toBeNull();
+  ref.role = "first_frame";
+  expect(referenceMode(draft, model)).toBeNull();
+});
 it("全能参考优先使用目录声明的统一模式，不推断模式别名", () => {
   const draft = { ...emptyPromptDraft(), modelVersion: "v1" };
   expect(referenceMode(draft, model)).toBe("words");

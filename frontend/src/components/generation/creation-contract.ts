@@ -29,9 +29,22 @@ const modes: Record<string, string[]> = {
 export function modelsForCreation(
   models: API.ModelResponse[],
   type?: GenerationSeed["creationType"],
+  { allowImageLayers = true } = {},
 ) {
   if (!type) return models.filter((model) => modelAvailableForMode(model));
-  return models.filter((model) =>
+  // Draft.Compile clears the prompt in layer extraction. A role design needs
+  // its description and should never default to that operation.
+  const choices =
+    type === "image" && !allowImageLayers
+      ? models.map((model) => ({
+          ...model,
+          mode_availability: model.mode_availability?.filter(
+            ({ mode }) =>
+              mode && modes.image.includes(mode) && mode !== "image_layers",
+          ),
+        }))
+      : models;
+  return choices.filter((model) =>
     availableModelModes(model).some((mode) => modes[type].includes(mode)),
   );
 }

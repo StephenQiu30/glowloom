@@ -8,52 +8,65 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import { RichGeneration } from "@/components/generation/rich-generation";
 import type { GenerationSeed } from "@/components/generation/generation-input";
-import {
-  emptyPromptDraft,
-  labelKind,
-} from "@/components/generation/prompt-document";
+import { CharacterReferences, characterDraft } from "./character-references";
+import type { ReferenceBinding } from "@/components/generation/prompt-document";
+import type { CanvasYjsLiveSession } from "@/components/canvas/yjs-live-session";
+import type { ComposerSession } from "@/components/generation/composer-session";
+import { localCanvasSubjectReference } from "@/components/canvas/lib/canvas-subject-source";
+import { subjectSaveMatches } from "./subject-save";
+import "./character-studio.css";
 import { mediaBinding } from "@/components/generation/reference-source";
 import type { UnifiedSubject } from "@/components/subjects/unified-contracts";
 import { unifiedSubjectBinding } from "@/components/subjects/unified-reference";
 import { useRequestDialogContext } from "@/hooks/use-request-dialog-context";
-import type { CanvasSubjectMedia } from "./subject-node-state";
+import type {
+  CanvasSubjectMedia,
+  SubjectLayout,
+  CanvasSubjectConfig,
+} from "./subject-node-state";
 
 export type CharacterSource =
-  { subject: UnifiedSubject } | { primary: CanvasSubjectMedia };
+  | { subject: UnifiedSubject }
+  | {
+      primary: CanvasSubjectMedia;
+      references?: CanvasSubjectMedia[];
+      layout?: SubjectLayout;
+      pin?: CanvasSubjectConfig;
+    };
 
-function characterSeed(source?: CharacterSource): GenerationSeed {
+export function characterSeed(
+  source?: CharacterSource,
+  localBinding?: ReferenceBinding,
+  prompt?: string,
+): GenerationSeed {
   const seed: GenerationSeed = {
     creationType: "image",
     capability: "image",
-    prompt: "",
+    prompt: prompt ?? "",
   };
   if (!source) return seed;
-  const composer = emptyPromptDraft();
-  const reference =
-    "subject" in source
-      ? unifiedSubjectBinding(source.subject)
-      : mediaBinding(
-          {
-            id: source.primary.asset_id,
-            revision: source.primary.asset_revision,
-            kind: source.primary.kind,
-          },
-          "reference_" + source.primary.kind,
-        );
-  composer.references.push(reference);
-  const kind = labelKind(reference);
-  composer.labelState.highWater[kind] = 1;
-  composer.labelState.allocations[reference.id] = {
-    labelKind: kind,
-    ordinal: 1,
-  };
-  composer.document.content[0].content = [
-    { type: "reference", attrs: { referenceId: reference.id } },
-  ];
-  return { ...seed, composer };
+  const bindings = localBinding
+    ? [localBinding]
+    : "subject" in source
+      ? [unifiedSubjectBinding(source.subject)]
+      : [source.primary, ...(source.references ?? [])].map((media) => {
+          if (media.binding_id) throw new Error("请先核验画布主体版本");
+          return mediaBinding(
+            {
+              id: media.asset_id,
+              revision: media.asset_revision,
+              kind: media.kind,
+            },
+            "reference_" + media.kind,
+          );
+        });
+  return { ...seed, composer: characterDraft(bindings, prompt) };
 }
 
 export function CharacterGenerationDialog({
+  client,
+  targetID,
+  prompt,
   projectID,
   scopeID,
   source,
@@ -62,6 +75,9 @@ export function CharacterGenerationDialog({
   onAdopt,
   onUseSource,
 }: {
+  client: CanvasYjsLiveSession;
+  targetID?: string;
+  prompt?: string;
   projectID: string;
   scopeID: string;
   source?: CharacterSource;
@@ -74,13 +90,57 @@ export function CharacterGenerationDialog({
     onClose,
     scopeID,
   );
-  const [seed] = useState(() => characterSeed(source));
+  const [initial] = useState(() => ({
+    source,
+    prompt,
+    epoch: client.getDocumentEpoch(),
+  }));
+  const pin =
+    initial.source && "pin" in initial.source ? initial.source.pin : undefined;
+  const [seed, setSeed] = useState(() =>
+    pin ? undefined : characterSeed(initial.source, undefined, initial.prompt),
+  );
+  const [picking, setPicking] = useState(false);
+  const composer = useRef<ComposerSession | null>(null);
   const [locked, setLocked] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const [error, setError] = useState("");
   const guard = useRef<(() => Promise<boolean>) | null>(null);
   const busy = useRef(false);
-  const title = source ? "角色造型" : "创建你的专属角色";
+  useEffect(() => {
+    if (!pin || !targetID || !current) return;
+    const controller = new AbortController();
+    const request = context.withSignal(controller.signal);
+    function check() {
+      if (!request.isCurrent() || client.getDocumentEpoch() !== initial.epoch)
+        throw new Error("画布已变化，请重新打开角色造型");
+    }
+    void client
+      .waitForSavedSnapshot(
+        check,
+        request.signal,
+        subjectSaveMatches(client, targetID, { config: pin }),
+      )
+      .then(({ document }) => {
+        check();
+        const revision = document.nodes?.find(
+          (n) => n.id === targetID,
+        )?.input_revision;
+        const binding = localCanvasSubjectReference(
+          document,
+          projectID,
+          document.id!,
+          targetID,
+          revision!,
+        );
+        setSeed(characterSeed(initial.source, binding, initial.prompt));
+      })
+      .catch(() => {
+        if (request.isCurrent())
+          setError("请等待当前主体保存完成后再打开角色造型");
+      });
+    return () => controller.abort();
+  }, [pin, targetID, current, context, client, initial, projectID]);
   useEffect(() => {
     if (!locked) return;
     const prevent = (event: BeforeUnloadEvent) => event.preventDefault();
@@ -111,7 +171,7 @@ export function CharacterGenerationDialog({
         );
     } finally {
       busy.current = false;
-      if (!signal.aborted && context.isCurrent()) setLeaving(false);
+      setLeaving(false);
     }
   }
   async function adopt(id: string, kind: string) {
@@ -138,21 +198,33 @@ export function CharacterGenerationDialog({
       await onAdopt(asset);
     } finally {
       busy.current = false;
-      if (!signal.aborted && context.isCurrent()) setLeaving(false);
+      setLeaving(false);
     }
   }
   if (!current || context.scopeID !== scopeID) return null;
   return (
     <Dialog
+      modal={false}
       open
       onOpenChange={(open) => {
-        if (!open) void leave(onClose);
+        if (!open && !picking) void leave(onClose);
       }}
     >
+      {!picking && (
+        <div
+          aria-hidden
+          className="canvas-character-backdrop"
+          onPointerDown={(e) => e.stopPropagation()}
+        />
+      )}
       <DialogContent
+        onEscapeKeyDown={(event) => {
+          if (picking) event.preventDefault();
+        }}
+        data-picking={picking}
         showCloseButton={false}
         aria-describedby={undefined}
-        className="canvas-character-dialog"
+        className="canvas-character-dialog canvas-character-create"
         data-canvas-no-zoom
         data-canvas-shortcuts-ignore
         onMouseDown={(event) => event.stopPropagation()}
@@ -182,24 +254,87 @@ export function CharacterGenerationDialog({
           </Button>
         </header>
         <section className="canvas-character-generation">
-          <DialogTitle>{title}</DialogTitle>
-          <RichGeneration
-            projectID={projectID}
-            seed={seed}
-            presentation="home"
-            reviewQuote
-            onLock={setLocked}
-            onCloseGuard={(fn) => {
-              guard.current = fn;
-            }}
-            onAdopt={adopt}
-            adoptLabel="添加到主体"
-          />
+          <svg
+            className="canvas-character-silhouette"
+            aria-hidden
+            viewBox="0 0 80 80"
+            fill="currentColor"
+          >
+            <g transform="rotate(31 40 40)">
+              <circle cx="42" cy="10" r="5.1" />
+              <path d="M39 14Q40 18 35 18L26 16 19 11 16 7Q14 5 14 9L15 13 24 20 34 24 34 33Q34 37 31 41L28 45 29 53 32 65 30 72Q30 74 33 73L37 69 35 55 35 49 40 45 44 53 44 60 49 72Q52 76 53 72L50 61 51 51 46 38 46 31 48 24 51 31 54 40Q55 44 57 41L56 32 54 24Q52 17 46 18L45 14Z" />
+            </g>
+          </svg>
+          <DialogTitle>创建你的专属角色</DialogTitle>
+          {seed ? (
+            <RichGeneration
+              allowImageLayers={false}
+              promptPlaceholder="补充角色外貌、服装或气质描述"
+              onComposerSession={(session) => {
+                composer.current = session;
+              }}
+              renderReferenceControls={(options) => (
+                <CharacterReferences
+                  {...options}
+                  client={client}
+                  targetID={targetID}
+                  scopeID={scopeID}
+                  projectID={projectID}
+                  getSignal={() => lifetime.current}
+                  pin={pin}
+                  onPicking={setPicking}
+                />
+              )}
+              projectID={projectID}
+              seed={seed}
+              presentation="home"
+              reviewQuote
+              onLock={setLocked}
+              onCloseGuard={(fn) => {
+                guard.current = fn;
+              }}
+              onAdopt={adopt}
+              adoptLabel="添加到主体"
+            />
+          ) : (
+            !error && <p role="status">正在核验主体素材…</p>
+          )}
           {source && onUseSource && (
             <Button
               variant="secondary"
               disabled={locked || leaving}
-              onClick={() => void leave(() => onUseSource(source))}
+              onClick={() => {
+                const draft = composer.current?.snapshot().draft;
+                if (
+                  !draft ||
+                  JSON.stringify(draft.references) ===
+                    JSON.stringify(seed?.composer?.references)
+                ) {
+                  void leave(() => onUseSource(source));
+                  return;
+                }
+                const images = draft.references.flatMap(
+                  ({ source: ref, mediaKind }) =>
+                    ref.kind === "media" && mediaKind === "image"
+                      ? [
+                          {
+                            asset_id: ref.sourceId,
+                            asset_revision: Number(ref.sourceVersion),
+                            kind: "image" as const,
+                          },
+                        ]
+                      : [],
+                );
+                if (
+                  !images.length ||
+                  images.length !== draft.references.length
+                ) {
+                  setError("请选择图片或一个固定版本的角色");
+                  return;
+                }
+                const [primary, ...references] = images;
+                void leave(() => onUseSource({ primary, references }));
+              }}
             >
               添加到画布
             </Button>

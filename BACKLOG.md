@@ -8,7 +8,7 @@
 | 供应商账号接入与高可用 | 隔离环境已验证批量接入、加型、轮换、独立主备和原单恢复。待完成共享环境升级、兼容端点自动目录与真实供应商生成及账单核对。 | [Plan10 账号级接入](workspace/content/plan/10-AI平台接入与预设管理实施计划.md#account-delivery) |
 | 首条真实云模型接入：方舟 Seedance | 校准运行镜像与数据库目录，验证一个获授权的 720p 文生视频型号。交付可选择的模型、原任务回执、可播放视频及按实际 Token 核对的流水。 | [Plan29 首条真实线路](workspace/content/plan/29-模型与供应商接入扩展实施计划.md#first-live-seedance) |
 | 内置模型预设覆盖 | 按型号与账号验证真实渠道，核对图像用量回执和即梦两款视频的采购账单，确认供应商对非整秒时长的计费口径。 | [模型采购计量与对账实施计划](workspace/content/plan/36-模型采购计量与对账实施计划.md) |
-| 团队固定身份、共享资源与积分 | 确认存量所有者、共享范围和历史起算，完成四种身份、只读撤权、成员调额、共享余额并发及原单结算联验。 | [用户系统计划](workspace/content/plan/01-用户系统执行总览.md#fixed-roles-plan) · [积分计划](workspace/content/plan/32-创作积分与会员权益实施计划.md#team-credit-plan) |
+| 团队固定身份、共享资源与积分 | 经授权后核对存量所有者、原私有资源与历史账务，完成受控升级、真实收费及生产验收。 | [用户系统计划](workspace/content/plan/01-用户系统执行总览.md#fixed-roles-plan) · [积分计划](workspace/content/plan/32-创作积分与会员权益实施计划.md#team-credit-plan) |
 | 创作积分与会员权益 | 按即梦同资格账号取证，补齐充值到账、商品期限、消费与异常明细，然后评审数据库与上线范围。 | [积分实施计划](workspace/content/plan/32-创作积分与会员权益实施计划.md) |
 | 资产工作台两级导航与游标续载 | 完成来源和筛选行的桌面与窄屏验收，生成历史按日合组，资产列表按游标滚动续载并取消每页控件。 | [Plan22](workspace/content/plan/22-资产对齐即梦实施计划.md#两级导航按日历史与游标续载) |
 | Go 域边界实施 | 本轮公共 API、Worker 的查询收敛已通过回归，覆盖 Evidence 对 Media／Task Runtime 和 Agent 对 Canvas／Gateway 的依赖。旧 Operation 历史、派单与 Catalog 诊断任务的处置按下方待办核对真实部署和历史回执。 | [工程规范](workspace/PROJECT.md#go-engineering-standards) · [Plan42 整改顺序](workspace/content/plan/42-Go模块化单体架构改造执行计划.md#go-standards-rollout) |

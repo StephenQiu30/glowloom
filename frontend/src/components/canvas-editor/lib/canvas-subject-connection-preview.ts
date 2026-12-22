@@ -2,6 +2,7 @@ import type { UnifiedSubject } from "@/components/subjects/unified-contracts";
 import type { CanvasNodeData } from "../types/canvas.ts";
 import {
   materializeSubject,
+  SUBJECT_REFERENCE_LIMIT,
   subjectConfig,
   subjectLocalMedia,
   type CanvasSubjectLocal,
@@ -81,7 +82,7 @@ export function assertCanvasSubjectSourcePreview(
   if (requiresSubjectValidation) {
     // A pinned library subject already has a primary. Its exact remaining
     // capacity is resolved asynchronously; it can never accept a second video.
-    if (videoCount || imageCount > 3 || audioCount > 1)
+    if (videoCount || imageCount > SUBJECT_REFERENCE_LIMIT || audioCount > 1)
       throw new Error("当前来源组合超出主体连接容量");
     return { requiresMediaValidation, requiresSubjectValidation };
   }
@@ -100,7 +101,7 @@ export function assertCanvasSubjectSourcePreview(
     if (
       local.references.length +
         remaining.filter((source) => source.type === "image").length >
-      3
+      SUBJECT_REFERENCE_LIMIT
     )
       throw new Error("图片主体最多添加3个辅助来源");
     if (

@@ -177,6 +177,7 @@ export function useProjectPreview(
   };
 
   return {
+    asset: grant?.asset,
     url,
     error,
     bindSource,

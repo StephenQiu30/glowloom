@@ -15,6 +15,19 @@ const editorRoot = resolve(frontendRoot, "src/components/canvas-editor");
 const editorEntry = resolve(editorRoot, "editor/canvas-editor.tsx");
 
 describe("Canvas 编辑器归属与运行时边界", () => {
+  it.each(["frontend", "canvas"])(
+    "%s 的锁文件不允许引入 tldraw SDK",
+    (service) => {
+      const lock = readFileSync(
+        resolve(root, service, "pnpm-lock.yaml"),
+        "utf8",
+      );
+      expect(lock).not.toMatch(
+        /(?:^|[\s'"/(])(?:@tldraw\/[^\s'":@]+|tldraw)(?=[@'":])/m,
+      );
+    },
+  );
+
   it("协作服务与浏览器编辑器使用分开的编译入口", () => {
     const config = JSON.parse(
       readFileSync(resolve(root, "canvas/tsconfig.json"), "utf8"),

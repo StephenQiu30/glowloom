@@ -24,12 +24,68 @@ export function mediaBinding(
   };
 }
 
+export type ModelInput = Pick<ReferenceBinding, "role" | "mediaKind"> & {
+  referenceID?: string;
+  pending?: boolean;
+};
+
+/** Match Draft.Compile in creation/prompt. Only project the input shape for
+ * local checks. Submit the original pinned reference and its authorizations. */
+export function modelInputs(
+  references: readonly ReferenceBinding[],
+): ModelInput[] {
+  const out: ModelInput[] = [];
+  const seen = new Set<string>();
+  for (const ref of references) {
+    const source = ref.source;
+    if (source.kind === "pending_upload") {
+      out.push({
+        role: ref.role,
+        mediaKind: ref.mediaKind,
+        referenceID: ref.id,
+        pending: true,
+      });
+      continue;
+    }
+    const media =
+      source.kind === "media"
+        ? [
+            {
+              sourceId: source.sourceId,
+              sourceVersion: source.sourceVersion,
+              mediaKind: ref.mediaKind,
+              bindingId: undefined,
+            },
+          ]
+        : source.media;
+    for (const item of media) {
+      const { sourceId, sourceVersion, mediaKind, bindingId } = item;
+      const role =
+        ref.role === "subject" &&
+        (bindingId || source.kind === "canvas_subject")
+          ? "reference_" + mediaKind
+          : ref.role;
+      const key = JSON.stringify([
+        role,
+        sourceId,
+        sourceVersion,
+        mediaKind,
+        bindingId ?? "",
+      ]);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push({ role, mediaKind, referenceID: ref.id });
+    }
+  }
+  return out;
+}
+
 /** Canvas geometry stays with its owner; only non-secret source identities cross this boundary. */
 export type CanvasMentionSource = {
+  textNode?: boolean;
   id: string;
   title: string;
   kind?: string;
-  textNode?: boolean;
   version?: string;
 };
 export type CanvasMentionContext = {

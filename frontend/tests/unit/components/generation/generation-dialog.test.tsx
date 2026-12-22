@@ -379,6 +379,92 @@ it.each(["image", "video"] as const)(
   },
 );
 
+it.each([
+  { capacity: 0, label: "暂无支持当前参考的模型" },
+  { capacity: 1, label: "暂无支持当前参考的模型" },
+  { capacity: 2, label: "真实模型" },
+])(
+  "角色造型按真实参考数量筛选模型且不丢弃草稿，容量 $capacity",
+  async ({ capacity, label }) => {
+    const catalog = await api.models();
+    const model = catalog.items[0];
+    if (capacity) {
+      model.input_roles = ["reference_image"];
+      model.current_version.limits.roles = {
+        reference_image: { types: ["image"], max_count: capacity },
+      };
+    }
+    catalog.items.unshift({
+      ...model,
+      id: project.id,
+      display_name: "图层拆分模型",
+      input_roles: ["reference_image"],
+      mode_availability: [{ mode: "image_layers", available: true }],
+      current_version: {
+        ...model.current_version,
+        id: project.id,
+        modes: ["image_layers"],
+        limits: { roles: { reference_image: { types: ["image"] } } },
+      },
+    });
+    api.models.mockResolvedValue(catalog);
+    const composer = emptyPromptDraft();
+    composer.document.content[0].content = [{ type: "text", text: "蓝外套" }];
+    for (const asset of [id, project.id]) {
+      const binding = mediaBinding(
+        { id: asset, kind: "image", revision: 3 },
+        "reference_image",
+      );
+      binding.order = composer.references.length;
+      composer.references.push(binding);
+      composer.labelState.allocations[binding.id] = {
+        labelKind: "image",
+        ordinal: (composer.labelState.highWater.image = binding.order + 1),
+      };
+    }
+    render(
+      <RichGeneration
+        projectID={project.id}
+        presentation="home"
+        seed={{
+          prompt: "",
+          capability: "image",
+          creationType: "image",
+          composer,
+        }}
+        allowImageLayers={false}
+        renderReferenceControls={({ session, draft }) => (
+          <button
+            onClick={() => session.removeReference(draft.references[0].id)}
+          >
+            参考 {draft.references.length}
+          </button>
+        )}
+      />,
+    );
+    const picker = await screen.findByRole("button", { name: "生成模型" });
+    expect(picker.textContent).toContain(label);
+    const two = screen.getByRole("button", { name: "参考 2" });
+    if (capacity < 2) {
+      expect(
+        screen
+          .getByRole("button", { name: "检查费用" })
+          .hasAttribute("disabled"),
+      ).toBe(true);
+      expect(api.estimate).not.toHaveBeenCalled();
+    }
+    fireEvent.click(two);
+    const one = await screen.findByRole("button", { name: "参考 1" });
+    if (!capacity) fireEvent.click(one);
+    await waitFor(() => expect(picker.textContent).not.toContain("暂无支持"));
+    expect(
+      screen.getByRole("textbox", { name: "创作提示词" }).textContent,
+    ).toContain("蓝外套");
+    expect(api.quote).not.toHaveBeenCalled();
+    expect(api.confirm).not.toHaveBeenCalled();
+  },
+);
+
 it("首页内联富文本保存正文且不提供放大弹窗，不触发报价", async () => {
   const onDraftReady = mockFn();
   api.drafts.mockResolvedValue({ items: [] });

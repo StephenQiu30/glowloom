@@ -199,3 +199,137 @@ it("采用主媒体时从原点展开辅助栏，移除后收起，手动调整�
     setSubjectConfig({ ...filled, height: 461 }, { version: 1 }),
   ).toMatchObject({ width: 459, height: 461 });
 });
+
+it.each([
+  ["image", 960, 1280, 487, 520],
+  ["image", 1280, 1280, 459, 420],
+  ["video", 1280, 720, 601, 420],
+] as const)(
+  "按 %s 的 %i × %i 原始比例排版，不把尺寸写入媒体绑定",
+  (kind, width, height, cardWidth, cardHeight) => {
+    const node = graph().nodes[0];
+    const media = { asset_id: subjects[0].id, asset_revision: 2, kind };
+    const primary = { kind, width, height };
+    const local = { description: "落日", primary: media, references: [] };
+    const filled = setSubjectConfig(node, { version: 1, local }, { primary });
+    expect(filled).toMatchObject({
+      width: cardWidth,
+      height: cardHeight,
+      position: node.position,
+    });
+    expect(subjectConfig(filled).local?.primary).toEqual(media);
+    const multiline = {
+      ...local,
+      description: "第一行\n第二行\n第三行\n最后一行",
+    };
+    const expanded = setSubjectConfig(
+      filled,
+      { version: 1, local: multiline },
+      { previous: { primary } },
+    );
+    expect(expanded).toMatchObject({
+      width: cardWidth,
+      height: cardHeight + 40,
+    });
+    expect(
+      setSubjectConfig(
+        expanded,
+        { version: 1, local },
+        { previous: { primary } },
+      ),
+    ).toMatchObject({ width: cardWidth, height: cardHeight });
+    expect(
+      setSubjectConfig(expanded, { version: 1 }, { previous: { primary } }),
+    ).toMatchObject({ width: 352, height: 352 });
+    const resized = { ...filled, width: cardWidth + 80 };
+    expect(
+      setSubjectConfig(resized, { version: 1 }, { previous: { primary } }),
+    ).toMatchObject({ width: resized.width, height: resized.height });
+  },
+);
+
+it("导入已有主体时以固定版本的主图比例与说明计算尺寸和间距", () => {
+  const original = graph();
+  const images = subjects.map((s) => ({
+    ...s,
+    description: "一\n二",
+    primary: { ...s.primary, kind: "image" as const, width: 960, height: 1280 },
+  }));
+  const { graph: next } = importCanvasSubjects(
+    original,
+    original.nodes[0].id,
+    images,
+  );
+  expect(next.nodes[0]).toMatchObject({ width: 487, height: 540 });
+  expect(next.nodes[1].position.x - next.nodes[0].position.x).toBe(487 + 48);
+});
+
+it("三视图改变辅助栏宽度，移除后恢复，编辑标题不挤压主图", () => {
+  const primary = { kind: "image" as const, width: 1024, height: 1536 };
+  const main = {
+    asset_id: subjects[0].id,
+    asset_revision: 1,
+    kind: "image" as const,
+  };
+  const wide = { ...main, asset_id: subjects[1].id, width: 1600, height: 900 };
+  const local = { primary: main, description: "", references: [] };
+  const config = { version: 1 as const, local };
+  const filled = setSubjectConfig(graph().nodes[0], config, { primary });
+  expect(filled).toMatchObject({ width: 452, height: 520 });
+  const withViews = {
+    version: 1 as const,
+    local: {
+      ...local,
+      references: [
+        { asset_id: wide.asset_id, asset_revision: 1, kind: wide.kind },
+      ],
+    },
+  };
+  const expanded = setSubjectConfig(filled, withViews, {
+    previous: { primary },
+    references: [wide],
+  });
+  expect(expanded).toMatchObject({ width: 559, height: 520 });
+  const previous = { primary, references: [wide] };
+  expect(
+    setSubjectConfig({ ...expanded, title: "新名称" }, withViews, { previous }),
+  ).toMatchObject({ width: 559, height: 520 });
+  expect(setSubjectConfig(expanded, config, { previous })).toMatchObject({
+    width: 452,
+    height: 520,
+  });
+});
+
+it("填入横向视频扩大空卡片时只移动当前主体，保留已分组或刻意叠放的布局", () => {
+  const node = graph().nodes[0];
+  const neighbor = {
+    ...createCanvasNode("image", { x: 0, y: 0 }),
+    position: { x: node.position.x + node.width + 60, y: node.position.y },
+  };
+  const primary = { kind: "video" as const, width: 960, height: 540 };
+  const media = {
+    kind: "video" as const,
+    asset_id: subjects[0].id,
+    asset_revision: 1,
+  };
+  const config = {
+    version: 1 as const,
+    local: { description: "", primary: media, references: [] },
+  };
+  const fit = (card: typeof node, other: typeof neighbor) =>
+    setSubjectConfig(card, config, { primary, occupied: [card, other] });
+  const wide = fit(node, neighbor);
+  expect(wide.width).toBe(601);
+  expect(wide.position.x + wide.width).toBe(neighbor.position.x - 60);
+  expect(wide.position.y).toBe(node.position.y);
+  expect(
+    fit({ ...node, metadata: { ...node.metadata, groupId: "group" } }, neighbor)
+      .position,
+  ).toEqual(node.position);
+  expect(fit(node, { ...neighbor, position: node.position }).position).toEqual(
+    node.position,
+  );
+  expect(fit({ ...node, width: 379 }, neighbor).position).toEqual(
+    node.position,
+  );
+});

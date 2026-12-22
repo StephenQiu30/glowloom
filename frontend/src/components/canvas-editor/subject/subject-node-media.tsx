@@ -1,7 +1,9 @@
 "use client";
 import Image from "next/image";
+import { useLayoutEffect, type RefObject } from "react";
 import {
   SubjectAudio,
+  SubjectVideo,
   UnifiedSubjectMedia,
 } from "@/components/subjects/unified-media";
 import { Button } from "@/components/ui/button";
@@ -20,6 +22,8 @@ export function SubjectNodeMedia({
   label,
   interactive = false,
   voicePreview = false,
+  assetRef,
+  mainPreview = false,
 }: {
   media: CanvasSubjectMedia;
   config: CanvasSubjectConfig;
@@ -28,6 +32,8 @@ export function SubjectNodeMedia({
   label: string;
   interactive?: boolean;
   voicePreview?: boolean;
+  assetRef?: RefObject<API.AssetSummary | undefined>;
+  mainPreview?: boolean;
 }) {
   if (media.binding_id && config.subject_id && config.version_id)
     return (
@@ -44,6 +50,7 @@ export function SubjectNodeMedia({
         label={label}
         interactive={interactive}
         voicePreview={voicePreview}
+        mainPreview={mainPreview}
       />
     );
   return (
@@ -56,6 +63,8 @@ export function SubjectNodeMedia({
         media.kind,
       ])}
       media={media}
+      assetRef={assetRef}
+      mainPreview={mainPreview}
       projectID={projectID}
       scopeID={scopeID}
       label={label}
@@ -66,6 +75,8 @@ export function SubjectNodeMedia({
 }
 function ProjectSubjectMedia({
   media,
+  assetRef,
+  mainPreview = false,
   projectID,
   scopeID,
   label,
@@ -78,19 +89,23 @@ function ProjectSubjectMedia({
   label: string;
   interactive: boolean;
   voicePreview: boolean;
+  assetRef?: RefObject<API.AssetSummary | undefined>;
+  mainPreview?: boolean;
 }) {
   const { context, current } = useRequestContextOwner(scopeID, scopeID);
   const available = current && context.scopeID === scopeID;
   const { asset_id, asset_revision, kind } = media;
-  const { url, error, bindSource, playback, fail, retry } = useProjectPreview(
-    context,
-    available,
-    projectID,
-    asset_id,
-    {
+  const { url, error, bindSource, playback, fail, retry, asset } =
+    useProjectPreview(context, available, projectID, asset_id, {
       expected: { revision: asset_revision, kind },
-    },
-  );
+    });
+  useLayoutEffect(() => {
+    if (!assetRef) return;
+    assetRef.current = asset;
+    return () => {
+      assetRef.current = undefined;
+    };
+  }, [assetRef, asset]);
   if (!available) return null;
   if (error) {
     const mediaName = kind === "image" ? "预览" : "播放";
@@ -130,6 +145,16 @@ function ProjectSubjectMedia({
         preload="metadata"
         aria-label={label}
         className="w-full"
+      />
+    );
+  if (kind === "video" && mainPreview)
+    return (
+      <SubjectVideo
+        key={url}
+        label={label}
+        url={url}
+        playback={playback}
+        onError={fail}
       />
     );
   if (kind === "video")

@@ -86,6 +86,30 @@ function setup() {
   return { ...hook, ready };
 }
 
+it("浏览音色库只读取选项，唯一默认音色也不发起生成", async () => {
+  const { result, ready } = setup();
+  await act(async () => {
+    await result.current.browse();
+  });
+  expect(result.current.phase).toBe("options");
+  expect(result.current.options?.models).toEqual([option]);
+  expect(api.create).not.toHaveBeenCalled();
+  expect(ready).not.toHaveBeenCalled();
+});
+it("浏览失败只提示读取失败，可以重新浏览", async () => {
+  api.options.mockRejectedValueOnce(new Error("offline"));
+  const { result } = setup();
+  await act(async () => {
+    await result.current.browse();
+  });
+  expect(result.current.error).toBe("音色库读取失败，请重试。");
+  await act(async () => {
+    await result.current.browse();
+  });
+  expect(result.current.error).toBe("");
+  expect(result.current.phase).toBe("options");
+  expect(api.create).not.toHaveBeenCalled();
+});
 it("唯一模型与明确默认音色一键创建真实任务，轮询正式audio后才采用", async () => {
   const { result, ready } = setup();
   await act(async () => {

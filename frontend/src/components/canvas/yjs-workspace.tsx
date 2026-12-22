@@ -806,6 +806,11 @@ function CollaborativeEditor({
               audioConnections,
               onChange: client.change,
               textBinding: client.textBinding,
+              suspendCharacterStudio:
+                !view.migration &&
+                !view.connected &&
+                !view.writable &&
+                !!client.getDocumentEpoch(),
               renderCharacterStudio: (onCreate, onClose) => (
                 <CharacterStudio
                   client={client}

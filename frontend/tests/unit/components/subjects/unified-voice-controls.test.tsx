@@ -28,6 +28,7 @@ function owner(phase: Owner["phase"]): Owner {
     error: "",
     active: true,
     begin: mockFn(),
+    browse: mockFn(),
     generate: mockFn(),
     recover: mockFn(),
     retryOriginal: mockFn(),

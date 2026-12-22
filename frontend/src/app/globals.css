@@ -116,6 +116,14 @@
   --canvas-reference-text-end: #141414;
   --canvas-reference-text-fill: #161616;
   --canvas-reference-foreground: #ffffff;
+  --canvas-character-backdrop: linear-gradient(
+    117deg,
+    #1e1e1d 0%,
+    #232322 21.43%,
+    #2a2a27 43.63%,
+    #393935 77.95%,
+    #424240 100%
+  );
   --canvas-text-cyan: #00cae0;
   --canvas-text-blue: #6d7cff;
   --canvas-text-purple: #be68ff;

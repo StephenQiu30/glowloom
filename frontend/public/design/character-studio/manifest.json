@@ -1,0 +1,31 @@
+{
+  "generator": "Built-in image_gen",
+  "prompt": "A finished landscape 3:2 photographic model sheet for an original fictional cinema character. Render THREE borderless rectangular photographs, a large vertical image on the LEFT using 40% of the canvas width and entire height, and two stacked landscape images on the RIGHT using 60% width and equally dividing the height. Three photographs of ONE AND THE SAME PERSON in the exact same clothes and styling on a seamless studio backdrop. LEFT: centered straight-on posed full length portrait, head to toe with visible shoes, natural arms at sides, subtle relaxed contrapposto, a little headroom. TOP RIGHT: head and shoulders close-up, face perfectly centered and looking straight into lens, whole head including hair visible. BOTTOM RIGHT: three equal-spaced standing full-length views in line, exact FRONT, SIDE PROFILE, BACK, shoes fully visible, neutral stance. High-end casting photography with soft directional daylight, natural unretouched skin texture, tack sharp fabric, professional editorial color grade. No text, no captions, no graphics, no visible borders, no margins and no logo. Subject: ",
+  "sheets": [
+    {
+      "id": "keeper",
+      "name": "灯塔守望者",
+      "brief": "A rugged Chinese lighthouse keeper, male, age 47, cropped black hair greying at temples, tanned skin and short salt-and-pepper stubble, strong calm eyes. He wears a thick deep navy cotton deck jacket open over a cream fisherman rib-knit sweater, charcoal work trousers, weathered brown lace-up boots. Cool mineral grey backdrop."
+    },
+    {
+      "id": "botanist",
+      "name": "温室花艺师",
+      "brief": "A charismatic young adult Chinese woman, age 28, fresh face, dark brown blunt bob and short wispy bangs, almond eyes, wears a soft sage-green gathered linen pinafore over ivory blouse with airy sleeves rolled above wrists, tan cropped wide trousers, brown leather loafers. Warm stone beige backdrop."
+    },
+    {
+      "id": "rider",
+      "name": "北境游侠",
+      "brief": "A young adult Chinese male, age 26, angular face, high long tied black ponytail and a few loose strands, refined serious eyes, a historical wuxia rider in a flowing oxblood-red outer coat with split skirt over black wrap tunic, leather wrist guards, dark sash, dark riding trousers and knee high boots. No weapons. Neutral taupe backdrop."
+    },
+    {
+      "id": "curator",
+      "name": "博物馆长",
+      "brief": "A poised Chinese woman aged 64, elegant and natural with delicate smile lines, thin eyebrows, silver hair in a precise low chignon, tiny stud earrings. She wears a deep teal long sleeved 1930s Chinese ankle length qipao with a subtle woven botanical pattern and black piping, low black heels. Warm medium gray backdrop."
+    },
+    {
+      "id": "reporter",
+      "name": "胶片摄影师",
+      "brief": "A young adult Chinese woman age 31, characterful freckles, loose black hair tied up into a slightly messy bun, vivid expressive gaze, 1980s photojournalist in a faded saffron yellow windbreaker over a striped cotton T-shirt, high waist washed indigo jeans and white sneakers. Worn leather camera strap and small vintage rangefinder camera at belt. Cool pearl gray backdrop."
+    }
+  ]
+}

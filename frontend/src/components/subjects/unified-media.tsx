@@ -5,6 +5,10 @@ import Image from "next/image";
 import {
   AudioLines,
   ImageIcon,
+  Maximize,
+  Minimize,
+  Volume2,
+  VolumeX,
   Pause,
   Play,
   RotateCw,
@@ -13,6 +17,7 @@ import {
 import { previewLibraryMediaAsset } from "@/api/media";
 import { getSubjectMedia, previewSubjectSource } from "@/api/subjects";
 import { Button } from "@/components/ui/button";
+import { Slider } from "@/components/ui/slider";
 import { useRequestContextOwner } from "@/hooks/use-request-context-owner";
 import { requirePreview } from "@/components/media/library";
 import type { SelectedSubjectMedia } from "./unified-contracts";
@@ -29,7 +34,7 @@ export type SubjectPreviewMedia = Pick<
 > &
   Partial<Pick<SelectedSubjectMedia, "file_name" | "mime_type">>;
 
-function voiceTime(seconds: number) {
+function mediaTime(seconds: number) {
   if (!Number.isFinite(seconds)) return "--:--";
   return [Math.floor(seconds / 60), Math.floor(seconds % 60)]
     .map((part) => String(part).padStart(2, "0"))
@@ -66,7 +71,7 @@ export function SubjectAudio({
   const updateTime = (element: HTMLAudioElement) => {
     if (voicePreview)
       setTime(
-        voiceTime(element.currentTime) + " / " + voiceTime(element.duration),
+        mediaTime(element.currentTime) + " / " + mediaTime(element.duration),
       );
   };
   const [playing, setPlaying] = useState(false);
@@ -131,17 +136,176 @@ export function SubjectAudio({
   );
 }
 
+/** A card preview is quiet on hover. Explicit playback can continue off the card. */
+export function SubjectVideo({
+  url,
+  label,
+  playback,
+  onError,
+}: {
+  url: string;
+  label: string;
+  playback?: ReturnType<typeof useProjectPreview>["playback"];
+  onError: () => void;
+}) {
+  const video = useRef<HTMLVideoElement>(null);
+  const container = useRef<HTMLDivElement>(null);
+  const hovering = useRef(false);
+  const [playing, setPlaying] = useState(false);
+  const [muted, setMuted] = useState(true);
+  const [time, setTime] = useState(0);
+  const [duration, setDuration] = useState(0);
+  const [fullscreen, setFullscreen] = useState(false);
+  const [message, setMessage] = useState("");
+  const bind = playback?.ref;
+  const attach = useCallback(
+    (element: HTMLVideoElement | null) => {
+      video.current = element;
+      const release = bind?.(element);
+      return () => {
+        video.current = null;
+        release?.();
+      };
+    },
+    [bind],
+  );
+  useEffect(() => {
+    const sync = () =>
+      setFullscreen(document.fullscreenElement === container.current);
+    document.addEventListener("fullscreenchange", sync);
+    return () => document.removeEventListener("fullscreenchange", sync);
+  }, []);
+  async function play(hover = false) {
+    const player = video.current;
+    if (!player || (hover && (!player.muted || !player.paused))) return;
+    hovering.current = hover;
+    setMessage("");
+    try {
+      await player.play();
+    } catch {
+      if (!hover && video.current === player)
+        setMessage("视频暂时无法播放，请重试");
+    }
+  }
+  function toggle() {
+    hovering.current = false;
+    if (video.current?.paused) void play();
+    else video.current?.pause();
+  }
+  async function toggleScreen() {
+    hovering.current = false;
+    try {
+      if (fullscreen) await document.exitFullscreen();
+      else await container.current?.requestFullscreen();
+    } catch {
+      setMessage("当前浏览器无法切换全屏");
+    }
+  }
+  return (
+    <div
+      ref={container}
+      className="canvas-subject-video"
+      data-canvas-no-zoom
+      data-canvas-shortcuts-ignore
+      onPointerEnter={(e) => {
+        if (e.pointerType === "mouse" && !fullscreen) void play(true);
+      }}
+      onPointerLeave={() => {
+        if (hovering.current && !fullscreen) video.current?.pause();
+        hovering.current = false;
+      }}
+    >
+      <video
+        ref={attach}
+        src={bind ? undefined : url}
+        muted={muted}
+        controlsList="nodownload"
+        playsInline
+        preload="metadata"
+        aria-label={label}
+        onPlay={() => setPlaying(true)}
+        onPause={() => setPlaying(false)}
+        onEnded={() => setPlaying(false)}
+        onClick={toggle}
+        onDoubleClick={(e) => e.stopPropagation()}
+        onSeeking={playback?.onSeeking}
+        onTimeUpdate={(e) => {
+          playback?.onTimeUpdate(e);
+          setTime(e.currentTarget.currentTime);
+        }}
+        onLoadedMetadata={(e) => {
+          playback?.onLoadedMetadata(e);
+          const seconds = e.currentTarget.duration;
+          setDuration(Number.isFinite(seconds) ? seconds : 0);
+          setTime(e.currentTarget.currentTime);
+        }}
+        onError={playback?.onError ?? onError}
+      />
+      <div className="canvas-subject-video-controls">
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          aria-label={playing ? "暂停主视频" : "播放主视频"}
+          onClick={toggle}
+        >
+          {playing ? <Pause /> : <Play />} {mediaTime(time)} /{" "}
+          {mediaTime(duration)}
+        </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          aria-label={muted ? "打开主视频声音" : "静音主视频"}
+          onClick={() => {
+            hovering.current = false;
+            setMuted(!muted);
+          }}
+        >
+          {muted ? <VolumeX /> : <Volume2 />}
+        </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          aria-label={fullscreen ? "退出主视频全屏" : "全屏播放主视频"}
+          onClick={() => void toggleScreen()}
+        >
+          {fullscreen ? <Minimize /> : <Maximize />}
+        </Button>
+        <Slider
+          aria-label="主视频进度"
+          min={0}
+          max={duration || 1}
+          step={0.01}
+          value={[time]}
+          disabled={!duration}
+          onValueChange={([value]) => {
+            if (video.current && Number.isFinite(value)) {
+              video.current.currentTime = value;
+              setTime(value);
+            }
+          }}
+        />
+      </div>
+      {message && <span role="status">{message}</span>}
+    </div>
+  );
+}
+
 export function UnifiedSubjectMedia({
   scopeID,
   media,
   label,
   interactive = false,
+  mainPreview = false,
   voicePreview = false,
 }: {
   scopeID: string | undefined;
   media: SubjectPreviewMedia;
   label: string;
   interactive?: boolean;
+  mainPreview?: boolean;
   voicePreview?: boolean;
 }) {
   const { context, current: active } = useRequestContextOwner(scopeID, scopeID);
@@ -269,6 +433,15 @@ export function UnifiedSubjectMedia({
         label={label}
         onError={failed}
         voicePreview={voicePreview}
+      />
+    );
+  if (media.kind === "video" && mainPreview)
+    return (
+      <SubjectVideo
+        key={current.url}
+        label={label}
+        url={current.url}
+        onError={failed}
       />
     );
   if (media.kind === "video")
