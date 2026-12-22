@@ -89,6 +89,7 @@ ORDER BY commit_seq`, project, id, epoch, seq, head.CommitSeq, maxYjsDeltaBytes)
 		var projection application.YjsProjectionDelta
 		if row.CommitSeq != seq+1 || len(row.UpdateBytes) == 0 || row.GraphHash == "" ||
 			json.Unmarshal(row.Projection, &projection) != nil || projection.FromRevision != revision ||
+			(seq == span.FromSeq && span.BaseHash != "" && projection.BaseHash != span.BaseHash) ||
 			projection.Document.ID != id || projection.Document.ProjectID != project ||
 			projection.Document.Revision != row.ContentRevision {
 			return nil, nil

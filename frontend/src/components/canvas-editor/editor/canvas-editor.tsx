@@ -571,7 +571,7 @@ function InfiniteCanvasPage({
     (nextNodes: CanvasNodeData[], nextConnections: CanvasConnection[]) => {
       const integration = integrationRef.current;
       if (!integration) return true;
-      if (integration.frozen) return false;
+      if (integration.frozen && !integration.openingMove) return false;
       return (
         integration.admit?.({
           ...integration.initialState,
@@ -692,6 +692,7 @@ function InfiniteCanvasPage({
   } = useCanvasViewState({
     key: documentIntegration?.viewStateKey,
     initial: initialProject,
+    opening: documentIntegration?.opening,
     size,
     hasRail: hasCreationRail,
     nodeById,
@@ -827,11 +828,20 @@ function InfiniteCanvasPage({
     }
   }, [composing, nodes, dialogNodeId]);
   const pressedCanvasPointers = useRef(new Set<number>());
-  const [pointerActive, setPointerActive] = useState(false);
+  // Paint the selected outline at press time, but don't mount a text editor,
+  // action bar and handles just to tear them down on the first drag frame.
+  // Controls already under the pointer must keep focus and pointer capture.
+  const [selectionBeforePress, setSelectionBeforePress] =
+    useState<ReadonlySet<string> | null>(null);
+  const pointerActive = selectionBeforePress !== null;
+  const deferNodeTools =
+    pointerActive &&
+    selectedNodes.length === 1 &&
+    !selectionBeforePress.has(selectedNodes[0].id);
   const releasePressedPointer = useCallback((pointerID: number) => {
     const pressed = pressedCanvasPointers.current;
     if (pressed.delete(pointerID) && pressed.size === 0)
-      setPointerActive(false);
+      setSelectionBeforePress(null);
   }, []);
   const measureMedia = useCanvasMediaSize(
     nodes,
@@ -1993,6 +2003,7 @@ function InfiniteCanvasPage({
   // The same selection drives the node actions, generator and assistant.
   // A second cached ID could keep actions attached to a previously selected video.
   const toolbarNode =
+    !deferNodeTools &&
     selectedNodes.length === 1 &&
     !selectionBox &&
     !(
@@ -3240,7 +3251,8 @@ function InfiniteCanvasPage({
         event.button !== 0 ||
         nodeDragRef.current ||
         selectionGestureRef.current ||
-        integrationRef.current?.frozen ||
+        (integrationRef.current?.frozen &&
+          !integrationRef.current.openingMove) ||
         !containerRef.current ||
         !(target instanceof Element) ||
         !event.currentTarget.contains(target) ||
@@ -3616,8 +3628,13 @@ function InfiniteCanvasPage({
   );
 
   useLayoutEffect(() => {
-    if (documentIntegration?.frozen) cancelNodeDrag();
-  }, [cancelNodeDrag, documentIntegration?.frozen]);
+    if (documentIntegration?.frozen && !documentIntegration.openingMove)
+      cancelNodeDrag();
+  }, [
+    cancelNodeDrag,
+    documentIntegration?.frozen,
+    documentIntegration?.openingMove,
+  ]);
 
   useLayoutEffect(() => {
     const gesture = nodeResizeRef.current;
@@ -3909,7 +3926,7 @@ function InfiniteCanvasPage({
       )
         setConnecting(null);
       pressedCanvasPointers.current.clear();
-      setPointerActive(false);
+      setSelectionBeforePress(null);
     };
     const handleFocusIn = (event: FocusEvent) => {
       if (
@@ -5420,7 +5437,8 @@ function InfiniteCanvasPage({
         clearPressClick(event.pointerId);
         if (!target.closest("[data-canvas-no-zoom]")) {
           const pressed = pressedCanvasPointers.current;
-          if (pressed.size === 0) setPointerActive(true);
+          if (pressed.size === 0)
+            setSelectionBeforePress(selectedNodeIdsRef.current);
           pressed.add(event.pointerId);
         }
       }}
@@ -5531,7 +5549,9 @@ function InfiniteCanvasPage({
               connections,
               resized: resizedNode,
               presenceSource: documentIntegration?.presenceSource,
-              readOnly: !!documentIntegration?.frozen,
+              readOnly:
+                !!documentIntegration?.frozen &&
+                !documentIntegration.openingMove,
               views: new Map(
                 visibleNodes.map((node) => {
                   const data = displayNode(node);
@@ -5541,6 +5561,7 @@ function InfiniteCanvasPage({
                     <CanvasNode
                       readOnly={documentIntegration?.frozen}
                       isSingleSelection={
+                        !deferNodeTools &&
                         selectedNodeIds.size === 1 &&
                         selectedNodeIds.has(node.id)
                       }

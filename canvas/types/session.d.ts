@@ -162,6 +162,7 @@ export type JournalWriter<G extends CanvasGraphShape = CanvasGraphShape> = {
 };
 declare const preparedSnapshot: unique symbol;
 export type PreparedSnapshot<G extends CanvasGraphShape> = {
+  readSnapshot(): CanvasSnapshot<G>;
   readonly [preparedSnapshot]: G;
   destroy(): void;
 };

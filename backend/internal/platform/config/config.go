@@ -30,6 +30,8 @@ type Config struct {
 	CanvasAuthorityOrigin          string
 	CanvasDBDSN                    string
 	CanvasHTTPAddr                 string
+	CanvasRoomID                   string
+	CanvasRoomPeers                string
 	CanvasGRPCAddr                 string
 	CanvasServiceToken             string
 	CanvasLifecycleOrigin          string
@@ -132,6 +134,8 @@ func Load() (Config, error) {
 		CanvasAuthorityOrigin:          strings.TrimSpace(v.GetString("GLOWLOOM_CANVAS_AUTHORITY_ORIGIN")),
 		CanvasDBDSN:                    strings.TrimSpace(v.GetString("GLOWLOOM_CANVAS_DB_DSN")),
 		CanvasHTTPAddr:                 strings.TrimSpace(v.GetString("GLOWLOOM_CANVAS_HTTP_ADDR")),
+		CanvasRoomID:                   strings.TrimSpace(v.GetString("GLOWLOOM_CANVAS_ROOM_ID")),
+		CanvasRoomPeers:                strings.TrimSpace(v.GetString("GLOWLOOM_CANVAS_ROOM_PEERS")),
 		CanvasGRPCAddr:                 strings.TrimSpace(v.GetString("GLOWLOOM_CANVAS_GRPC_ADDR")),
 		CanvasServiceToken:             strings.TrimSpace(v.GetString("GLOWLOOM_CANVAS_SERVICE_TOKEN")),
 		CanvasLifecycleOrigin:          strings.TrimSpace(v.GetString("GLOWLOOM_CANVAS_LIFECYCLE_ORIGIN")),

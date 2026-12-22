@@ -25,6 +25,8 @@ CREATE INDEX outbox_canvas_pending ON infra.outbox(next_attempt_at,create_time,i
 \ir schema/outbox-failures.sql
 \ir schema/canvas/graph.sql
 \ir schema/canvas/collaboration.sql
+\ir schema/canvas/room.sql
+GRANT SELECT,INSERT,UPDATE,DELETE ON canvas.room_lease TO glowloom_canvas;
 \ir schema/canvas/features.sql
 \ir schema/canvas/service.sql
 

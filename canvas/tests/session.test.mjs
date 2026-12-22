@@ -41,7 +41,13 @@ test('a large fresh join can yield without observing, editing or reusing partial
     assert.equal(await prepare(async () => ++step < stop), undefined);
     assert.equal(step, stop);
   }
+  const discarded = await prepare(async () => true);
+  discarded.destroy();
+  assert.throws(() => discarded.readSnapshot(), /INVALID_SNAPSHOT/);
   const prepared = await prepare(async () => true);
+  const beforePublish = prepared.readSnapshot();
+  assert.deepEqual(beforePublish, value);
+  beforePublish.title = '私有预览';
   assert.throws(
     () =>
       new CollaborationSession({
@@ -52,6 +58,7 @@ test('a large fresh join can yield without observing, editing or reusing partial
     /INVALID_SNAPSHOT/,
   );
   const session = new CollaborationSession({...options, prepared});
+  assert.throws(() => prepared.readSnapshot(), /INVALID_SNAPSHOT/);
   prepared.destroy();
   try {
     assert.deepEqual(session.snapshot, value);

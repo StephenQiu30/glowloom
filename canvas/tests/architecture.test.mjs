@@ -97,6 +97,7 @@ test('Canvas public exports stay inside the browser-compatible kernel', async ()
     '@tiptap/extension-text-align',
     '@tiptap/starter-kit',
     '@tiptap/y-tiptap',
+    'fzstd',
     'yjs',
   ]);
   const pending = [];

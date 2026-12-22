@@ -172,6 +172,7 @@ async function open(index, firstRemoteMove, coldKbps = 0) {
     hydration: [],
     historyReads: 0,
     downloads: 0,
+    resumes: 0,
     binary: 0,
   };
 
@@ -203,6 +204,12 @@ async function open(index, firstRemoteMove, coldKbps = 0) {
         firstRemoteMove();
         firstRemoteMove = null;
       }
+      if (message.type === "yjs_resume") {
+        state.ready = true;
+        state.actor = message.actor_id;
+        state.resumes++;
+        state.resumedAt = Date.now();
+      }
       if (message.type === "yjs_snapshot") {
         state.actor = message.actor_id;
         state.ready = true;
@@ -232,7 +239,11 @@ async function open(index, firstRemoteMove, coldKbps = 0) {
       timeout: onVisible ? 65000 : 22000,
     });
     if (onVisible) await onVisible();
-    await waitFor(() => state.ready, "snapshot via raw TCP");
+    await waitFor(
+      () => state.ready,
+      "snapshot via raw TCP",
+      coldKbps ? 150000 : 15000,
+    );
     assert.equal(state.actor, info.actors[index]);
   };
   if (coldKbps) {
@@ -257,7 +268,7 @@ async function open(index, firstRemoteMove, coldKbps = 0) {
     await delay(800);
     assert.equal(state.joins, 1);
     assert.equal(state.downloads, 1);
-    assert.equal(state.binary, 0);
+    assert.equal(state.binary, 1);
     assert.deepEqual(state.errors, []);
     const sample = {
       name: "cold-drag",
@@ -338,16 +349,22 @@ async function exercise(count, emptyRoom = false) {
   );
   await waitFor(matches, "both TCP peers converge", 25000);
   await both(({ page }) =>
-    page
-      .locator(
-        '[data-canvas-connection="connected"][data-canvas-dirty="false"]',
-      )
-      .waitFor({ timeout: 30000 }),
+    process.env.CANVAS_PRODUCTION_PAGE === "1"
+      ? page
+          .getByText("已保存", { exact: true })
+          .first()
+          .waitFor({ timeout: 30000 })
+      : page
+          .locator(
+            '[data-canvas-connection="connected"][data-canvas-dirty="false"]',
+          )
+          .waitFor({ timeout: 30000 }),
   );
   const results = await both(async ({ page, stats, state }, i) => {
     assert.deepEqual(state.errors, []);
     assert.ok(state.ack && state.deltas);
-    assert.equal(state.downloads, i && !emptyRoom ? 1 : 2);
+    assert.equal(state.downloads, 1);
+    assert.equal(state.resumes, i && !emptyRoom ? 0 : 1);
     // One version read can verify a lost receipt behind a newer peer head.
     assert.ok(state.historyReads <= 1);
     assert.ok(
@@ -363,8 +380,10 @@ async function exercise(count, emptyRoom = false) {
     };
   });
   const scene = alice.state.hydration.at(-1);
-  assert.equal(alice.state.downloads, 2);
-  assert.equal(bob.state.downloads, emptyRoom ? 2 : 1);
+  const snapshots = alice.state.downloads;
+  const resumes = alice.state.resumes;
+  assert.equal(alice.state.downloads, 1);
+  assert.equal(bob.state.downloads, 1);
   await both((c) => c.reload());
   await waitFor(matches, "reloaded TCP peers");
   console.log(
@@ -373,9 +392,10 @@ async function exercise(count, emptyRoom = false) {
       count,
       results,
       positions: ids.map((id) => target[id]),
-      snapshots: alice.state.downloads,
+      snapshots,
+      resumes,
       sceneBytes: scene.bytes,
-      reconnectMs: scene.at - interruptedAt,
+      reconnectMs: alice.state.resumedAt - interruptedAt,
       reloaded: true,
     }),
   );

@@ -1,3 +1,4 @@
+import { readCanvasSnapshot } from "@glowloom/canvas/snapshot";
 import type { CanvasNodeData } from "@/components/canvas-editor/types/canvas.ts";
 import {
   applyCanvasNodeResize,
@@ -154,7 +155,15 @@ type YjsDeltaBatch = {
   fromSeq: string;
   updates: YjsDelta[];
 };
+type SceneOpening = Pick<
+  State,
+  "epoch" | "commitSeq" | "graphHash" | "document"
+> & {
+  count: number;
+  movable: boolean;
+};
 type Packet = {
+  opening?: SceneOpening;
   yjs_delta?: YjsDeltaBatch;
   presence?: YjsPeer[];
   move_preview?: boolean;
@@ -189,6 +198,8 @@ export type YjsView = {
   migration: boolean;
   editorCapacity?: CanvasEditorCapacity;
   preparing?: boolean;
+  openingMove?: boolean;
+  openingCount?: number;
   message: string;
   phase: string;
   recovery: { sourceId: string; reason: string; fields: RecoveryField[] }[];
@@ -198,6 +209,11 @@ export type YjsView = {
 const problem = (code: string, definitive = false) =>
   Object.assign(new Error(code), { code, definitive });
 type Session = CollaborationSession<ServiceGraph>;
+type PreparedView = {
+  graph: CanvasEditorState;
+  projected: API.DocumentDTO;
+  snapshot: ReturnType<typeof serviceSnapshot>;
+};
 
 // Yield only during a large, clean first join. Small rooms and every delta
 // stay synchronous. A hidden tab must not block the socket waiting for rAF.
@@ -254,7 +270,10 @@ function canReapplyInBackground(field: RecoveryField) {
 const isAccessRevocation = (packet: Packet) =>
   packet.type === "error" && (packet.status === 403 || packet.status === 404);
 function readPacket(data: unknown): Packet {
-  const value: unknown = JSON.parse(String(data));
+  const value: unknown =
+    data instanceof ArrayBuffer
+      ? readCanvasSnapshot(new Uint8Array(data))
+      : JSON.parse(String(data));
   if (typeof value !== "object" || value === null || Array.isArray(value))
     throw problem("协作消息无效");
   const packet = value as Record<string, unknown>;
@@ -555,6 +574,7 @@ export class CanvasYjsLiveSession {
   private journalReady = false;
   private socket: WebSocket | null = null;
   private session: CollaborationSession<ServiceGraph> | null = null;
+  private opening?: SceneOpening & { moves: Positions[] };
   private inputGuards = new Map<string, () => boolean>();
   private inputBindings = new Map<
     string,
@@ -1024,6 +1044,15 @@ export class CanvasYjsLiveSession {
       csrf: () => string | null;
       renew: (signal: AbortSignal) => Promise<void>;
       socket?: (url: string) => WebSocket;
+      openingViewport?: () =>
+        | {
+            x: number;
+            y: number;
+            width: number;
+            height: number;
+            saved: boolean;
+          }
+        | undefined;
       /** Dependency seam for isolated transport tests; production defaults to IndexedDB. */
       recoveryJournal?: CanvasPendingJournalFactory | false;
     },
@@ -1957,6 +1986,7 @@ export class CanvasYjsLiveSession {
       }) ?? [];
     const hasLocalMedia = this.hasLocalMedia();
     const dirty =
+      !!this.opening?.moves.length ||
       (!!session &&
         (session.status !== "CLEAN" ||
           !!session.inFlight ||
@@ -1972,7 +2002,9 @@ export class CanvasYjsLiveSession {
     const changedRows = patch.dto && patch.dto.nodes !== this.view.dto?.nodes;
     this.view = {
       ...this.view,
-      preparing: false,
+      preparing: !!this.opening,
+      openingMove: !!this.opening?.movable && this.online,
+      openingCount: this.opening?.count,
       unsafeToLeave:
         !!this.closingDraftProtection ||
         this.gesture ||
@@ -2559,6 +2591,10 @@ export class CanvasYjsLiveSession {
   };
   private suspendWrites() {
     this.permitted = false;
+    if (this.opening?.movable) {
+      this.opening.movable = false;
+      this.emit();
+    }
     this.requestMediaFit(false);
     if (this.view.writable || this.view.connected !== this.online) this.emit();
   }
@@ -2574,12 +2610,28 @@ export class CanvasYjsLiveSession {
       location.origin,
     );
     url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+    url.searchParams.set("yjs_stream", "1");
+    url.searchParams.set("binary_snapshot", "1");
+    url.searchParams.set("snapshot_codec", "zstd");
     url.searchParams.set("yjs_delta", "1");
     url.searchParams.set("yjs_positions", "1");
     url.searchParams.set("presence_echo", "0");
     const socket = this.config.socket?.(url.href) ?? new WebSocket(url);
+    socket.binaryType = "arraybuffer";
     this.socket = socket;
     socket.onopen = () => {
+      const head = this.session?.head;
+      const resume =
+        !this.epochPending &&
+        head &&
+        head.contentRevision === this.dto?.revision
+          ? {
+              epoch: head.epoch,
+              commitSeq: head.commitSeq,
+              revision: head.contentRevision,
+              graphHash: head.graphHash,
+            }
+          : undefined;
       if (this.socket !== socket) return;
       socket.send(
         JSON.stringify({
@@ -2588,6 +2640,14 @@ export class CanvasYjsLiveSession {
           client_id: this.clientID,
           scope_id: this.config.scopeID,
           csrf_token: this.config.csrf(),
+          body:
+            !this.session &&
+            !this.storedRecovery &&
+            !this.opening &&
+            this.config.openingViewport
+              ? { viewport: this.config.openingViewport() }
+              : undefined,
+          resume,
           ...(this.interruptedAt !== undefined
             ? {
                 recovery: {
@@ -2634,6 +2694,19 @@ export class CanvasYjsLiveSession {
           packet.actor_id !== this.config.actorID
         )
           throw problem("账号已变更");
+        // Browser WebSockets only expose a message once it has arrived
+        // in full. Bound the exemption to the next large authorized frame.
+        if (packet.type === "yjs_loading") {
+          this.armDeadline(150_000);
+          if (
+            isOpen() &&
+            packet.actor_id === this.config.actorID &&
+            packet.opening
+          )
+            this.showOpening(packet.opening);
+          return;
+        }
+        this.armDeadline();
         // A failed initial snapshot is followed by an immediate close. Read
         // the terminal frame even when the browser is already closing. A
         // rejected edit or version read must keep its own recovery path.
@@ -2673,6 +2746,7 @@ export class CanvasYjsLiveSession {
             [
               "heartbeat",
               "yjs_snapshot",
+              "yjs_resume",
               "yjs_delta",
               "yjs_migration_required",
               "yjs_presence",
@@ -2690,22 +2764,29 @@ export class CanvasYjsLiveSession {
             state.state.length >= 1024 * 1024 &&
             !this.session &&
             !this.storedRecovery &&
-            !this.view.document
+            (!this.view.document || !!this.opening)
           ) {
             this.emit({ preparing: true, message: "" });
+            const resume = async () => {
+              await yieldDuringOpen();
+              return isOpen();
+            };
             const prepared =
               await CollaborationSession.prepareSnapshot<ServiceGraph>(
                 state.state,
-                async () => {
-                  await yieldDuringOpen();
-                  return isOpen();
-                },
+                resume,
               );
             if (!prepared) return;
             try {
-              // Access restrictions arriving between stages still take
-              // precedence. No later frame may overtake this snapshot.
-              if (isOpen()) await this.receive(packet, mayWrite(), prepared);
+              const view = await this.prepareView(
+                prepared,
+                state.document,
+                resume,
+              );
+              // Access restrictions arriving between stages take precedence.
+              // No later frame may overtake this snapshot.
+              if (view && isOpen())
+                await this.receive(packet, mayWrite(), prepared, view);
             } finally {
               prepared.destroy();
             }
@@ -2754,12 +2835,12 @@ export class CanvasYjsLiveSession {
       this.interruptedAt - (this.lastFrameAt ?? this.interruptedAt),
     );
   }
-  private armDeadline() {
+  private armDeadline(ms = 20000) {
     clearTimeout(this.deadline);
     this.deadline = setTimeout(() => {
       this.closeReason = "watchdog";
       this.socket?.close();
-    }, 20000);
+    }, ms);
   }
   private scheduleReconnect() {
     if (this.disposed || this.joinOverCapacity) return;
@@ -2972,14 +3053,14 @@ export class CanvasYjsLiveSession {
       return;
     }
     if (packet.type === "heartbeat") return packet.permissions?.write === true;
-    if (packet.type === "yjs_delta") {
+    if (packet.type === "yjs_delta" || packet.type === "yjs_resume") {
       const batch = packet.yjs_delta;
       if (
         !batch ||
         typeof batch.epoch !== "string" ||
         !revisionString(batch.fromSeq) ||
         !Array.isArray(batch.updates) ||
-        batch.updates.length === 0 ||
+        (packet.type === "yjs_delta" && batch.updates.length === 0) ||
         batch.updates.length > 64
       )
         throw problem("画布协作增量无效");
@@ -3027,6 +3108,8 @@ export class CanvasYjsLiveSession {
         )
           throw problem("画布协作增量无效");
       }
+      if (packet.type === "yjs_resume")
+        return packet.permissions?.write === true;
       return batch.updates.at(-1)?.document.permissions?.write === true;
     }
     if (
@@ -3045,10 +3128,57 @@ export class CanvasYjsLiveSession {
       throw problem("画布协作身份无效");
     return state.document.permissions?.write === true;
   }
+  // Build a complete view in private before adopting a cold snapshot. A
+  // restored draft or live delta must still go through the regular projection.
+  private async prepareView(
+    prepared: PreparedSnapshot<ServiceGraph>,
+    document: API.DocumentDTO,
+    resume: () => Promise<boolean>,
+  ): Promise<PreparedView | undefined> {
+    const snapshot = prepared.readSnapshot();
+    if (!(await resume())) return;
+    const projected = serviceProjection(
+      snapshot,
+      asShared(document),
+    ) as unknown as API.DocumentDTO;
+    if (!(await resume())) return;
+    const graph = serviceGraph(
+      projected,
+      this.config.canvasID,
+      this.config.projectID,
+    );
+    this.serializeRows(graph.nodes);
+    this.serializeRows(graph.connections);
+    if (!(await resume())) return;
+    return { graph, projected, snapshot };
+  }
+
+  private installView(session: Session, view: PreparedView, moves: Positions) {
+    const { doc, head } = session;
+    const { graph, projected, snapshot } = view;
+    const moved = moves.size > 0;
+    this.renderedWriteBase = { epoch: head.epoch, commitSeq: head.commitSeq };
+    this.rendered = moved
+      ? { ...projected, nodes: moveDTO(projected.nodes!, moves) }
+      : projected;
+    this.projection = {
+      doc,
+      revision: session.projectionRevision,
+      snapshot: moved ? moveSnapshotNodes(snapshot, moves) : snapshot,
+      draft: this.draft,
+    };
+    doc.on("afterTransaction", this.invalidateProjection);
+    this.emit({
+      document: moved ? this.moveEditorNodes(graph, moves) : graph,
+      dto: this.dto,
+    });
+  }
+
   private async receive(
     packet: Packet,
     writePermission: boolean,
     prepared?: PreparedSnapshot<ServiceGraph>,
+    view?: PreparedView,
   ) {
     if (packet.type === "error") {
       this.receiveError(packet);
@@ -3102,6 +3232,23 @@ export class CanvasYjsLiveSession {
         writable: false,
         phase: "待启用多人协作",
       });
+      return;
+    }
+    if (packet.type === "yjs_resume") {
+      this.clearDeltaResync();
+      this.online = true;
+      this.permitted = writePermission;
+      this.failures = 0;
+      this.interruptedAt = undefined;
+      this.closeReason = "peer_close";
+      if (!packet.yjs_delta!.updates.length && this.dto && packet.permissions) {
+        this.dto = {
+          ...this.dto,
+          permissions: { ...packet.permissions, write: writePermission },
+        };
+        this.emit({ dto: this.dto });
+      }
+      await this.receiveDeltas(packet.yjs_delta!, writePermission);
       return;
     }
     if (packet.type === "yjs_snapshot") {
@@ -3163,7 +3310,21 @@ export class CanvasYjsLiveSession {
           !session.parallelSubmission,
         );
       }
+      // Only the authorized full snapshot can become a write baseline.
+      // Replay every release before publishing the full graph, including
+      // drops made while the two replicas were decoding between frames.
+      const moved = new Map<string, CanvasNodeData["position"]>();
+      const skipped = this.finishOpening(
+        session,
+        state,
+        writePermission && freshJoin,
+        moved,
+      );
+      if (freshJoin && view && !this.draft && !this.gesture)
+        this.installView(session, view, moved);
       await this.finishStateUpdate(session, initial);
+      if (skipped)
+        this.emit({ message: "画布版本或权限已变化，加载期间的移动未保存" });
       return;
     }
     if (packet.type === "yjs_delta") {
@@ -3644,19 +3805,21 @@ export class CanvasYjsLiveSession {
     return { ...graph, nodes };
   }
   canAccept = (state: CanvasEditorState) =>
-    !!this.session &&
-    this.view.writable &&
-    this.session.pending.length < 128 &&
-    !canvasCapacityIssue(state.nodes.length, state.connections.length) &&
-    this.encoder.encode(
-      JSON.stringify({ ...state, nodes: [], connections: [] }),
-    ).byteLength +
-      this.arrayPayloadBytes(state.nodes, this.view.document?.nodes) +
-      this.arrayPayloadBytes(
-        state.connections,
-        this.view.document?.connections,
-      ) <
-      16 * 1024 * 1024;
+    this.opening
+      ? this.canMoveOpening(state)
+      : !!this.session &&
+        this.view.writable &&
+        this.session.pending.length < 128 &&
+        !canvasCapacityIssue(state.nodes.length, state.connections.length) &&
+        this.encoder.encode(
+          JSON.stringify({ ...state, nodes: [], connections: [] }),
+        ).byteLength +
+          this.arrayPayloadBytes(state.nodes, this.view.document?.nodes) +
+          this.arrayPayloadBytes(
+            state.connections,
+            this.view.document?.connections,
+          ) <
+          16 * 1024 * 1024;
 
   /** Expose durable media identity without changing the page-local upload preview. */
   connectionMediaNode = (node: CanvasNodeData): CanvasNodeData => {
@@ -3792,6 +3955,102 @@ export class CanvasYjsLiveSession {
       this.undoManager?.stopCapturing();
     }
   };
+  // The preface has no journal, content version or write authority. Only a
+  // root translation may enter this page-local queue. A complete document
+  // and the normal server checks are still required for any durable write.
+  private showOpening(data: SceneOpening) {
+    if (
+      this.session ||
+      this.storedRecovery ||
+      this.view.document ||
+      !data.epoch ||
+      !revisionString(data.commitSeq) ||
+      !data.graphHash ||
+      !Number.isSafeInteger(data.count) ||
+      data.document?.id !== this.config.canvasID ||
+      data.document.project_id !== this.config.projectID ||
+      data.document.permissions?.read !== true ||
+      !data.document.nodes?.length ||
+      data.document.nodes.length > 64 ||
+      data.count <= data.document.nodes.length
+    )
+      return;
+    let document: CanvasEditorState;
+    try {
+      document = serviceGraph(
+        data.document,
+        this.config.canvasID,
+        this.config.projectID,
+      );
+    } catch {
+      // Some node types need references outside the visible region.
+      // Fall back to the full snapshot without closing a valid socket.
+      return;
+    }
+    this.online = true;
+    this.opening = {
+      ...data,
+      movable:
+        data.movable === true &&
+        data.document.permissions?.write === true &&
+        !data.document.read_only_reason,
+      moves: [],
+    };
+    this.renderedWriteBase = { epoch: data.epoch, commitSeq: data.commitSeq };
+    this.emit({ document, dto: data.document, message: "" });
+  }
+
+  private canMoveOpening(state: CanvasEditorState) {
+    const graph = this.view.document;
+    return (
+      !!this.opening &&
+      this.opening.moves.length < 128 &&
+      this.view.openingMove === true &&
+      !!graph &&
+      state.connections === graph.connections &&
+      state.nodes.length === graph.nodes.length &&
+      state.nodes.every(
+        (node, i) =>
+          sameEditorRow(graph.nodes[i], node, true) &&
+          Number.isFinite(node.position.x) &&
+          Number.isFinite(node.position.y),
+      )
+    );
+  }
+
+  private finishOpening(
+    session: Session,
+    state: State,
+    writable: boolean,
+    applied: Map<string, CanvasNodeData["position"]>,
+  ) {
+    const opening = this.opening;
+    if (!opening) return false;
+    this.opening = undefined;
+    if (!opening.moves.length) return false;
+    if (
+      !writable ||
+      !opening.movable ||
+      opening.epoch !== state.epoch ||
+      opening.commitSeq !== state.commitSeq ||
+      opening.graphHash !== state.graphHash ||
+      opening.document.revision !== state.document.revision
+    )
+      return true;
+    this.committingMove = true;
+    try {
+      for (const moves of opening.moves) {
+        this.undoManager?.stopCapturing();
+        if (!session.moveNodes(moves, opening.commitSeq)) return true;
+        for (const [id, point] of moves) applied.set(id, point);
+      }
+    } finally {
+      this.committingMove = false;
+      this.undoManager?.stopCapturing();
+    }
+    return false;
+  }
+
   getWriteBase = () => this.renderedWriteBase;
   change = (
     state: CanvasEditorState,
@@ -3801,6 +4060,28 @@ export class CanvasYjsLiveSession {
     movedNodeIds?: ReadonlySet<string>,
   ) => {
     const graph = this.view.document;
+    if (this.opening) {
+      if (
+        stable &&
+        !resizeNodeIds.length &&
+        movedNodeIds?.size &&
+        graph &&
+        this.canMoveOpening(state)
+      ) {
+        const moves = new Map<string, CanvasNodeData["position"]>();
+        for (const [i, node] of state.nodes.entries()) {
+          const old = graph.nodes[i].position;
+          if (old.x === node.position.x && old.y === node.position.y) continue;
+          if (!movedNodeIds.has(node.id)) return;
+          moves.set(node.id, { ...node.position });
+        }
+        if (moves.size) {
+          this.opening.moves.push(moves);
+          this.emit({ document: state });
+        }
+      }
+      return;
+    }
     if (
       !resizeNodeIds.length &&
       !movedNodeIds?.size &&
@@ -4672,6 +4953,7 @@ export class CanvasYjsLiveSession {
   };
   stop(reason?: "access_revoked") {
     if (this.disposed) return;
+    this.opening = undefined;
     if (reason === "access_revoked") {
       this.dto = null;
       this.draft = null;

@@ -24,6 +24,8 @@ GRANT DELETE ON workspace.prompt_draft TO glowloom_app;
 GRANT UPDATE ON workspace.prompt_draft_receipt TO glowloom_app;
 
 \ir canvas/collaboration.sql
+\ir canvas/room.sql
+GRANT SELECT,INSERT,UPDATE,DELETE ON canvas.room_lease TO glowloom_app;
 GRANT SELECT,INSERT,DELETE ON canvas.collab_checkpoint TO glowloom_app;
 GRANT SELECT,INSERT,UPDATE ON canvas.collab_field_version TO glowloom_app;
 GRANT SELECT,INSERT,UPDATE ON canvas.collab_document TO glowloom_app;

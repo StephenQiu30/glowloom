@@ -167,6 +167,7 @@ func (s *YjsService) Head(ctx context.Context, a identity.Principal, id uuid.UUI
 // YjsDeltaRange binds the caller's projection and wire capabilities to the
 // exact head already observed by this connection.
 type YjsDeltaRange struct {
+	BaseHash              string
 	Epoch                 uuid.UUID
 	FromSeq, FromRevision Revision
 	Head                  YjsHead
@@ -175,6 +176,7 @@ type YjsDeltaRange struct {
 
 // YjsProjectionDelta carries the persisted graph changes for one accepted update.
 type YjsProjectionDelta struct {
+	BaseHash     string                  `json:"baseHash,omitempty"`
 	Positions    []domain.PositionChange `json:"positions,omitempty"`
 	FromRevision Revision                `json:"fromRevision"`
 	Document     DocumentDTO             `json:"document"`

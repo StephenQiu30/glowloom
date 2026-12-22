@@ -6567,3 +6567,70 @@ it("拖动中另一节点往返原点只更新协作时钟，保持拖动前的�
     client.getSnapshot().document!.nodes.find((n) => n.id === peer.id),
   ).toBe(peer);
 });
+
+it("首屏的移动只在完整快照版本匹配时提交", async () => {
+  const { client, sockets, state, actorID, nodeID } = setup(
+    true,
+    undefined,
+    undefined,
+    false,
+  );
+  sockets[0].receive({
+    type: "yjs_loading",
+    actor_id: actorID,
+    opening: {
+      epoch: state.epoch,
+      commitSeq: state.commitSeq,
+      graphHash: "b".repeat(64),
+      count: 2,
+      movable: true,
+      document: { ...state.document, nodes: state.document.nodes!.slice(0, 1) },
+    },
+  });
+  const opening = client.getSnapshot();
+  expect(opening.openingMove).toBe(true);
+  expect(opening.writable).toBe(false);
+  const graph = opening.document!;
+  client.change(
+    {
+      ...graph,
+      nodes: graph.nodes.map((n) => ({ ...n, position: { x: 24, y: 10 } })),
+    },
+    true,
+    [],
+    undefined,
+    new Set([nodeID]),
+  );
+  expect(client.getSnapshot().unsafeToLeave).toBe(true);
+  sockets[0].receive({
+    type: "yjs_snapshot",
+    actor_id: actorID,
+    yjs_state: state,
+  });
+  await retryAssertion(() => expect(client.getSnapshot().writable).toBe(true));
+  expect(client.getSnapshot().document!.nodes[0].position.x).toBe(0);
+  expect(sockets[0].sent.some((m) => m.type === "yjs_submit")).toBe(false);
+});
+it("空增量重连也必须应用最新的只读权限", async () => {
+  const { client, sockets, state, actorID } = setup();
+  await retryAssertion(() => expect(client.getSnapshot().writable).toBe(true));
+  sockets[0].close();
+  window.dispatchEvent(new Event("online"));
+  await retryAssertion(() => expect(sockets.length).toBe(2));
+  sockets[1].onopen?.();
+  expect(sockets[1].sent[0].resume).toEqual({
+    epoch: state.epoch,
+    commitSeq: "0",
+    revision: "1",
+    graphHash: state.graphHash,
+  });
+  sockets[1].receive({
+    type: "yjs_resume",
+    actor_id: actorID,
+    permissions: { read: true, write: false },
+    yjs_delta: { epoch: state.epoch, fromSeq: "0", updates: [] },
+  });
+  await retryAssertion(() => expect(client.getSnapshot().connected).toBe(true));
+  expect(client.getSnapshot().writable).toBe(false);
+  expect(client.getSnapshot().dto?.permissions?.write).toBe(false);
+});

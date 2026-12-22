@@ -123,7 +123,7 @@ func (s *Store) CommitPositions(ctx context.Context, a identity.Principal, b app
 			updated.Nodes = nil
 		}
 		updated.Edges = []domain.Edge{}
-		delta := &application.YjsProjectionDelta{FromRevision: b.Revision, Document: application.Snapshot(updated), Positions: c.Moves}
+		delta := &application.YjsProjectionDelta{BaseHash: b.GraphHash, FromRevision: b.Revision, Document: application.Snapshot(updated), Positions: c.Moves}
 		installed = true
 		return storeYjsReceipt(tx, a, id, input, result, delta)
 	})

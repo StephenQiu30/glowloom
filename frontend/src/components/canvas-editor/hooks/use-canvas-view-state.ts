@@ -31,6 +31,7 @@ import {
 export function useCanvasViewState({
   key,
   initial,
+  opening,
   size,
   focus,
   generator,
@@ -38,6 +39,7 @@ export function useCanvasViewState({
   hasRail,
 }: {
   key?: string;
+  opening?: boolean;
   initial: Pick<
     CanvasViewState,
     "viewport" | "backgroundMode" | "showImageInfo"
@@ -213,7 +215,7 @@ export function useCanvasViewState({
             isEmptyCanvasMedia(generator),
           );
       }
-    } else if (key && !loaded && initial.nodes.length) {
+    } else if (!opening && key && !loaded && initial.nodes.length) {
       viewport = openingViewport(initial.nodes, size, viewport, hasRail);
     }
     if (before.width && before.height) updateView({ viewport, size });
@@ -233,6 +235,7 @@ export function useCanvasViewState({
     key,
     loaded,
     initial,
+    opening,
   ]);
   useLayoutEffect(() => {
     const panel = latest.current.panel;

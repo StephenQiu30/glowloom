@@ -8,6 +8,7 @@ type SaveView = Pick<
   | "migration"
   | "recoveryRemaining"
   | "phase"
+  | "openingCount"
 > & {
   recovery: readonly unknown[];
   dto: Pick<API.DocumentDTO, "revision"> | null;
@@ -22,6 +23,11 @@ export function canvasSaveState(view: SaveView, revision: string) {
         view.dirty && view.phase === "保存结果未确认"
           ? view.phase
           : "连接已断开",
+    } as const;
+  if (view.openingCount)
+    return {
+      state: "pending",
+      label: view.dirty ? "移动待保存" : `正在载入 ${view.openingCount} 个节点`,
     } as const;
   if (view.migration)
     return { state: "pending", label: "等待启用协作" } as const;

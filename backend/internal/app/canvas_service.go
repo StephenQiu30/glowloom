@@ -20,6 +20,7 @@ import (
 	agentwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/agent"
 	canvaswire "github.com/StephenQiu30/glowloom-server/backend/internal/app/canvas"
 	pgcanvas "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/adapter/postgres"
+	canvaslive "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/adapter/websocket"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/adapter/yjsruntime"
 	canvasapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
 	canvaspb "github.com/StephenQiu30/glowloom-server/backend/internal/gen/canvas"
@@ -34,13 +35,13 @@ import (
 
 // NewIndependentCanvasRouter registers independent Canvas HTTP, live editing, and MCP routes.
 func NewIndependentCanvasRouter(ctx context.Context, database *gorm.DB, origin string, authority *canvaswire.AuthorityClient, runtime canvasapp.YjsCommandRuntime) *gin.Engine {
-	router, _, _ := independentRouter(ctx, database, origin, authority, runtime)
+	router, _, _ := independentRouter(ctx, database, origin, authority, runtime, nil)
 	return router
 }
-func independentRouter(ctx context.Context, database *gorm.DB, origin string, authority *canvaswire.AuthorityClient, runtime canvasapp.YjsCommandRuntime) (*gin.Engine, func(uuid.UUID), func()) {
+func independentRouter(ctx context.Context, database *gorm.DB, origin string, authority *canvaswire.AuthorityClient, runtime canvasapp.YjsCommandRuntime, rooms *canvaslive.RoomRouter) (*gin.Engine, func(uuid.UUID), func()) {
 	router := canvasHTTPRouter(database, origin)
 	store := pgcanvas.NewIndependentStore(database, nil)
-	live := canvaswire.NewIndependentLive(origin, store, runtime, authority)
+	live := canvaswire.NewIndependentLive(origin, store, runtime, authority).WithRooms(rooms)
 	api := router.Group("/api")
 	live.Register(ctx, api)
 	canvaswire.RegisterIndependentLocation(api, origin, store, authority)
@@ -142,7 +143,17 @@ AND to_regclass('canvas.mcp_call_receipt') IS NOT NULL AND NOT EXISTS (
 	)
 	runtime := yjsruntime.New(cfg.CanvasRuntimeURL, cfg.CanvasRuntimeToken)
 	defer closeResource("collaboration runtime connection", runtime.Close)
-	router, notify, notifyAll := independentRouter(ctx, connection.DB, cfg.PublicOrigin, authority, runtime)
+	roomStore := pgcanvas.NewIndependentStore(connection.DB, nil)
+	rooms, err := canvaslive.NewRoomRouter(ctx, roomStore, cfg.CanvasRoomID, cfg.CanvasRoomPeers)
+	if err != nil {
+		return err
+	}
+	if rooms != nil {
+		if err := roomStore.CheckRoomAccess(ctx); err != nil {
+			return fmt.Errorf("check Canvas room routing schema: %w", err)
+		}
+	}
+	router, notify, notifyAll := independentRouter(ctx, connection.DB, cfg.PublicOrigin, authority, runtime, rooms)
 	canvaspb.RegisterCanvasLifecycleServer(grpcServer, canvaswire.NewLifecycleServer(pgcanvas.NewServiceLifecycle(connection.DB), cfg.CanvasServiceToken).WithMutations(connection.DB, runtime).WithNotifications(notify).WithAuthorityInvalidationNotify(notifyAll))
 	defer grpcServer.Stop()
 	// WebSocket and Streamable HTTP MCP endpoints manage per-operation timeouts
@@ -190,7 +201,11 @@ AND to_regclass('canvas.mcp_call_receipt') IS NOT NULL AND NOT EXISTS (
 		}()
 		go func() {
 			defer close(liveRelayFinished)
-			canvaswire.RunCollaborationRelay(relayCtx, cfg.KafkaBrokers, notify, logger)
+			var invalidate func()
+			if rooms != nil {
+				invalidate = notifyAll
+			}
+			canvaswire.RunCollaborationRelay(relayCtx, cfg.KafkaBrokers, notify, invalidate, logger)
 		}()
 	}
 	go func() { result <- grpcServer.Serve(links) }()

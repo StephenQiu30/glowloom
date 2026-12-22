@@ -114,6 +114,9 @@ export type CanvasDocumentIntegration = {
   frozen: boolean;
   /** Keep an existing draft in memory only while renewing the same document. */
   suspendCharacterStudio?: boolean;
+  /** Partial, authorized opening view. Only root translations may be queued. */
+  opening?: boolean;
+  openingMove?: boolean;
   admit?: (state: CanvasEditorState) => boolean;
   admitConnectionGraph?: (state: CanvasEditorState) => boolean;
   resolveConnectionMedia?: (

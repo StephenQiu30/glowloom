@@ -365,6 +365,7 @@ func (s *Store) CommitYjs(ctx context.Context, a identity.Principal, base applic
 		var delta *application.YjsProjectionDelta
 		if seq != row.CommitSeq {
 			delta = yjsProjectionDelta(doc, updated)
+			delta.BaseHash = row.GraphHash
 			committed = updated
 		}
 		return storeYjsReceipt(tx, a, id, input, result, delta)

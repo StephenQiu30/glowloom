@@ -49,12 +49,16 @@ func ParseCollaborationCommittedDocumentID(key, value []byte) (uuid.UUID, bool) 
 // the latest Kafka offset and wakes local WebSocket watchers immediately.
 // Transient broker failures are retried with bounded backoff so local WebSockets
 // remain available and continue converging via heartbeat head checks.
-func RunCollaborationRelay(ctx context.Context, brokers string, notify func(uuid.UUID), logger *zap.Logger) {
+func RunCollaborationRelay(ctx context.Context, brokers string, notify func(uuid.UUID), invalidate func(), logger *zap.Logger) {
 	if notify == nil || brokers == "" {
 		return
 	}
 	if logger == nil {
 		logger = zap.NewNop()
+	}
+	topics := []string{CollaborationCommittedTopic}
+	if invalidate != nil {
+		topics = append(topics, AuthorityInvalidationTopic)
 	}
 	backoff := time.Second
 	for {
@@ -63,7 +67,7 @@ func RunCollaborationRelay(ctx context.Context, brokers string, notify func(uuid
 		}
 		conn, err := kafkaconn.Open(
 			brokers,
-			kgo.ConsumeTopics(CollaborationCommittedTopic),
+			kgo.ConsumeTopics(topics...),
 			kgo.ConsumeResetOffset(kgo.NewOffset().AtEnd()),
 			kgo.ClientID("glowloom-canvas-live-relay"),
 		)
@@ -76,7 +80,7 @@ func RunCollaborationRelay(ctx context.Context, brokers string, notify func(uuid
 			continue
 		}
 		backoff = time.Second
-		pollCollaborationRelay(ctx, conn.Client, notify, logger)
+		pollCollaborationRelay(ctx, conn.Client, notify, invalidate, logger)
 		conn.Close()
 		if ctx.Err() != nil {
 			return
@@ -88,7 +92,7 @@ func RunCollaborationRelay(ctx context.Context, brokers string, notify func(uuid
 	}
 }
 
-func pollCollaborationRelay(ctx context.Context, client *kgo.Client, notify func(uuid.UUID), logger *zap.Logger) {
+func pollCollaborationRelay(ctx context.Context, client *kgo.Client, notify func(uuid.UUID), invalidate func(), logger *zap.Logger) {
 	for {
 		fetches := client.PollFetches(ctx)
 		if ctx.Err() != nil {
@@ -104,11 +108,21 @@ func pollCollaborationRelay(ctx context.Context, client *kgo.Client, notify func
 			// Re-open consumer after transient metadata/partition errors.
 			return
 		}
+		// Every gateway is a separate consumer. A lifecycle RPC may land
+		// elsewhere. Coalesce invalidations and re-read actual authority.
+		changed := false
 		fetches.EachRecord(func(record *kgo.Record) {
+			if record.Topic == AuthorityInvalidationTopic {
+				changed = true
+				return
+			}
 			if docID, ok := ParseCollaborationCommittedDocumentID(record.Key, record.Value); ok {
 				notify(docID)
 			}
 		})
+		if changed && invalidate != nil {
+			invalidate()
+		}
 	}
 }
 

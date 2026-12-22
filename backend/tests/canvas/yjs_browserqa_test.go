@@ -44,7 +44,26 @@ func TestYjsBrowserFixture(t *testing.T) {
 	if origin == "" {
 		origin = "http://[::1]:1126"
 	}
-	cfg := identityfixture.Configure(t, config.Config{Env: "local", HTTPAddr: "127.0.0.1:8080", PublicOrigin: origin, CanvasRuntimeURL: os.Getenv("GLOWLOOM_CANVAS_RUNTIME_URL"), CanvasRuntimeToken: os.Getenv("GLOWLOOM_COLLAB_RUNTIME_TOKEN")})
+	cfg := config.Config{Env: "local", HTTPAddr: "127.0.0.1:8080", PublicOrigin: origin, CanvasRuntimeURL: os.Getenv("GLOWLOOM_CANVAS_RUNTIME_URL"), CanvasRuntimeToken: os.Getenv("GLOWLOOM_COLLAB_RUNTIME_TOKEN")}
+	if other := os.Getenv("GLOWLOOM_BROWSER_QA_PEER_ADDR"); other != "" {
+		own := os.Getenv("GLOWLOOM_BROWSER_QA_ADDR")
+		for _, addr := range []string{own, other} {
+			host, port, err := net.SplitHostPort(addr)
+			n, parseErr := strconv.ParseUint(port, 10, 16)
+			if err != nil || host != "127.0.0.1" || parseErr != nil || n == 0 {
+				t.Fatal("replica fixtures require explicit loopback listeners")
+			}
+		}
+		id := func(addr string) string { return "qa-" + strings.TrimPrefix(addr, "127.0.0.1:") }
+		cfg.IdentityKey = os.Getenv("GLOWLOOM_BROWSER_QA_PEER_KEY")
+		if cfg.IdentityKey == "" {
+			t.Fatal("replicas require a shared ephemeral QA key")
+		}
+		cfg.CanvasRoomID = id(own)
+		cfg.CanvasRoomPeers = id(own) + "=http://" + own + "," + id(other) + "=http://" + other
+	} else {
+		cfg = identityfixture.Configure(t, cfg)
+	}
 	if cfg.CanvasRuntimeURL == "" || len(cfg.CanvasRuntimeToken) < 32 {
 		t.Fatal("private QA runtime required")
 	}

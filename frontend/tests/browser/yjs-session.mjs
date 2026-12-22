@@ -1,3 +1,4 @@
+import { readCanvasSnapshot } from "@glowloom/canvas/snapshot";
 // Only for the loopback Go browserqa fixture. All frames go to the actual
 // authenticated socket. Network shaping here never fabricates an ACK or edit.
 import assert from "node:assert/strict";
@@ -5,6 +6,7 @@ import { readFile } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
 
 export function readMessage(data) {
+  if (Buffer.isBuffer(data) && data[0] !== 123) return readCanvasSnapshot(data);
   return JSON.parse(data.toString());
 }
 
@@ -103,7 +105,10 @@ async function shapeNetwork(page, info) {
             }
             queue.shift();
             if (!out) {
-              if (message.type === "yjs_snapshot") {
+              if (
+                message.type === "yjs_snapshot" ||
+                message.type === "yjs_resume"
+              ) {
                 link.actor = message.actor_id;
                 link.ready = true;
               }
@@ -233,6 +238,7 @@ export async function openClient(browser, info, index, options = {}) {
 }
 
 export function fixtureUrl(info, actor) {
+  if (process.env.CANVAS_PRODUCTION_PAGE === "1") return new URL(info.url);
   const target = new URL("/tests/browser/canvas.html", info.url);
   target.search = new URLSearchParams({
     project: info.projectID,

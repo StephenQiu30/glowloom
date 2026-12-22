@@ -16,6 +16,8 @@ import (
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 )
 
+const sceneDownloadTimeout = 150 * time.Second
+
 // WithYjs enables collaboration only when the private runtime is configured.
 func (h *Handler) WithYjs(service *application.YjsService) *Handler { h.yjs = service; return h }
 func (h *Handler) serveYjs(ctx context.Context, request *http.Request, conn *websocket.Conn, id uuid.UUID, join incoming, messages, cursors <-chan incoming, syncRequests <-chan struct{}, send func(packet) bool, finish func(string, int), log *slog.Logger) {
@@ -23,6 +25,8 @@ func (h *Handler) serveYjs(ctx context.Context, request *http.Request, conn *web
 		send(packet{Type: "error", Status: 422, Code: "invalid_join"})
 		return
 	}
+	var pingAfter time.Time
+	streaming := request.URL.Query().Get("yjs_stream") == "1"
 	incremental := request.URL.Query().Get("yjs_delta") == "1"
 	positions := request.URL.Query().Get("yjs_positions") == "1"
 	suppressEcho := request.URL.Query().Get("presence_echo") == "0"
@@ -186,7 +190,28 @@ func (h *Handler) serveYjs(ctx context.Context, request *http.Request, conn *web
 		if len(state.State) == 0 {
 			return send(packet{Type: "yjs_migration_required", YjsState: &state, ActorID: actor.ID})
 		}
-		if !send(packet{Type: "yjs_snapshot", YjsState: &state, ActorID: actor.ID}) {
+		initial := packet{Type: "yjs_snapshot", YjsState: &state, ActorID: actor.ID}
+		// Only a transport rejoin may resume. An explicit resync, a missing
+		// delta or a version restore must install a full authorized snapshot.
+		if lastSeq < 0 && streaming && incremental && join.Resume != nil {
+			batch, resumeErr := h.resumeScene(operationCtx, actor, state, join.Resume, positions)
+			if resumeErr != nil {
+				fail("", resumeErr)
+				return false
+			}
+			if batch != nil {
+				initial = packet{Type: "yjs_resume", YjsDelta: batch, Permissions: &state.Document.Permissions, ActorID: actor.ID}
+			}
+		}
+		if streaming && initial.largeSnapshot() {
+			// A WebSocket Pong cannot overtake the snapshot already in
+			// the TCP send queue. Retain the 5s authorization checks.
+			if !send(packet{Type: "yjs_loading", Opening: openingFor(state, join.Body), ActorID: actor.ID}) {
+				return false
+			}
+			pingAfter = time.Now().Add(sceneDownloadTimeout)
+		}
+		if !send(initial) {
 			return false
 		}
 		lastEpoch = state.Epoch
@@ -250,12 +275,14 @@ func (h *Handler) serveYjs(ctx context.Context, request *http.Request, conn *web
 				return
 			}
 		case <-ticker.C:
-			pingCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-			err := conn.Ping(pingCtx)
-			cancel()
-			if err != nil {
-				finish("ping_failed", int(websocket.CloseStatus(err)))
-				return
+			if !time.Now().Before(pingAfter) {
+				pingCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+				err := conn.Ping(pingCtx)
+				cancel()
+				if err != nil {
+					finish("ping_failed", int(websocket.CloseStatus(err)))
+					return
+				}
 			}
 			if !syncHead(false, true) {
 				return

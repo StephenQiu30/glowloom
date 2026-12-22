@@ -73,6 +73,7 @@ const SCOPE_KEYS = [
 // them. Never expose a half-loaded document to observers or the draft journal.
 const takeReplicas = Symbol('takeReplicas');
 type PreparedSnapshot<G extends CanvasGraphShape> = {
+  readSnapshot(): CanvasSnapshot<G>;
   [takeReplicas](update: string): {
     committed: Y.Doc;
     doc: Y.Doc;
@@ -214,6 +215,12 @@ export class CollaborationSession<
       const snapshot = readCanvasDocument<G>(doc);
       if (!(await resume())) return destroy();
       return {
+        // Build the initial editor projection between frames without exposing
+        // either mutable replica, or letting the view mutate the write base.
+        readSnapshot() {
+          if (!owned) throw problem('INVALID_SNAPSHOT');
+          return structuredClone(snapshot);
+        },
         [takeReplicas](expected) {
           if (!owned || expected !== update) throw problem('INVALID_SNAPSHOT');
           owned = false;

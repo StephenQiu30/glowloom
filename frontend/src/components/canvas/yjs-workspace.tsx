@@ -69,6 +69,7 @@ import CanvasPage from "@/components/canvas-editor/editor/canvas-editor.tsx";
 import { CanvasTopBar } from "@/components/canvas-editor/controls/canvas-top-bar.tsx";
 import { CanvasShareDialog } from "@/components/canvas-editor/controls/canvas-share-dialog";
 import { CanvasMediaContext } from "@/components/canvas-editor/lib/canvas-media-context.ts";
+import { readCanvasView } from "@/components/canvas-editor/lib/canvas-view-state.ts";
 import { canvasViewKey } from "@/components/canvas-editor/view-state.ts";
 import { isShotVideo } from "./lib/shot-video";
 import { getCSRFToken } from "@/lib/request";
@@ -215,6 +216,35 @@ export function YjsCanvasWorkspace(
   const [client] = useState(
     () =>
       new CanvasYjsLiveSession({
+        openingViewport: () => {
+          if (
+            props.initialNodeID ||
+            props.dramaView === "edit" ||
+            props.takeLibraryCreation
+          )
+            return;
+          try {
+            const key = canvasViewKey(
+              props.actorID,
+              props.scopeID,
+              props.projectID,
+              props.canvasID,
+            );
+            const record = readCanvasView(window.localStorage, key);
+            const { x, y, k } = record?.view.viewport ?? { x: 0, y: 0, k: 1 };
+            // A spatial hint for this download only. Never part of scene,
+            // presence, URLs or stored document data.
+            return {
+              x: -x / k,
+              y: -y / k,
+              width: window.innerWidth / k,
+              height: window.innerHeight / k,
+              saved: !!record,
+            };
+          } catch {
+            return;
+          }
+        },
         ...props,
         csrf: getCSRFToken,
         renew: async (signal) => {
@@ -798,6 +828,11 @@ function CollaborativeEditor({
               onTransferSelection: setTransfer,
               canNavigate: !view.unsafeToLeave,
               frozen: previewOnly || !view.writable || view.migration,
+              opening: !!view.openingCount,
+              openingMove:
+                !!view.openingMove &&
+                selectedSpace?.id === scopeID &&
+                selectedSpace.writable,
               admit: client.canAccept,
               admitConnectionGraph: client.canAcceptConnectionGraph,
               resolveConnectionMedia: client.connectionMediaNode,
@@ -944,6 +979,7 @@ function CollaborativeEditor({
                 dramaView ? null : (
                   <CanvasTopBar
                     {...controls}
+                    nodes={view.openingCount ? undefined : controls.nodes}
                     canvasID={canvasID}
                     projectID={projectID}
                     title={canvasTitle}

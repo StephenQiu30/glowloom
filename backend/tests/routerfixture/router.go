@@ -41,6 +41,11 @@ func (fixture) Register(socketLifetime context.Context, database *gorm.DB, cfg c
 	notifyCanvas := live.Notify
 	creator := pgcanvas.NewAssetCreationStore(database, AssetCreationAuthority)
 	canvasStore := workspaceCanvasStore(database)
+	rooms, err := canvaslive.NewRoomRouter(socketLifetime, canvasStore, cfg.CanvasRoomID, cfg.CanvasRoomPeers)
+	if err != nil {
+		panic(err)
+	}
+	live.WithRooms(rooms)
 	documentsHandler := canvashttp.NewHandler(canvasapp.NewService(canvasStore)).WithNotification(notifyCanvas)
 	if cfg.CanvasRuntimeURL != "" && len(cfg.CanvasRuntimeToken) >= 32 {
 		live.WithYjs(canvasapp.NewYjsService(canvasStore, yjsruntime.New(cfg.CanvasRuntimeURL, cfg.CanvasRuntimeToken)))

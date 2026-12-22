@@ -32,6 +32,9 @@ func (s projectAuthority) authorize(tx *gorm.DB, actor identity.Principal, id uu
 	if tx == nil || s.project == nil {
 		return application.ErrNotFound
 	}
+	if err := checkRoomFence(tx, id); err != nil {
+		return err
+	}
 	a := s.project(tx)
 	if a == nil {
 		return application.ErrNotFound
