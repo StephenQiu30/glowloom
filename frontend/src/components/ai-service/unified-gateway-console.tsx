@@ -302,7 +302,7 @@ export function UnifiedGatewayConsole({
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-6xl flex-col gap-5 px-4 py-6 sm:px-6">
+    <div className="admin-page">
       <h1 className="sr-only">AI 网关</h1>
 
       {/* TAB 1: PROVIDERS / CHANNELS */}
@@ -322,14 +322,13 @@ export function UnifiedGatewayConsole({
               <Button
                 type="button"
                 variant="outline"
-                size="sm"
                 onClick={() => void refreshAll()}
               >
-                <RefreshCw className="mr-1.5 size-4" />
+                <RefreshCw data-icon="inline-start" />
                 刷新
               </Button>
-              <Button type="button" size="sm" onClick={openAddChannel}>
-                <Plus className="mr-1.5 size-4" />
+              <Button type="button" onClick={openAddChannel}>
+                <Plus data-icon="inline-start" />
                 添加供应商
               </Button>
             </div>
@@ -483,14 +482,13 @@ export function UnifiedGatewayConsole({
               <Button
                 type="button"
                 variant="outline"
-                size="sm"
                 onClick={() => void refreshAll()}
               >
-                <RefreshCw className="mr-1.5 size-4" />
+                <RefreshCw data-icon="inline-start" />
                 刷新
               </Button>
-              <Button type="button" size="sm" onClick={openAddChannel}>
-                <Plus className="mr-1.5 size-4" />
+              <Button type="button" onClick={openAddChannel}>
+                <Plus data-icon="inline-start" />
                 添加供应商
               </Button>
             </div>
@@ -657,10 +655,9 @@ export function UnifiedGatewayConsole({
             <Button
               type="button"
               variant="outline"
-              size="sm"
               onClick={() => void requestsQuery.mutate()}
             >
-              <RefreshCw className="mr-1.5 size-4" />
+              <RefreshCw data-icon="inline-start" />
               刷新
             </Button>
           </div>

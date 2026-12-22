@@ -67,7 +67,8 @@
   min-block-size: var(--layout-header-row);
   align-items: center;
   justify-content: flex-end;
-  padding: var(--layout-header-inset) var(--layout-content-x)
+  padding: var(--layout-header-inset)
+    calc(var(--layout-content-x) + var(--layout-scrollbar-width, 15px))
     var(--layout-header-bottom) var(--layout-content-x);
 }
 .application-loading-mobile-brand {
@@ -165,6 +166,7 @@
 }
 .product-content {
   --product-floating-inset: var(--layout-header-inset);
+  --layout-scrollbar-width: 15px;
   position: relative;
   isolation: isolate;
   container: product-content / inline-size;
@@ -288,6 +290,9 @@
   background-clip: content-box;
 }
 @media (max-width: 767px) {
+  .product-content {
+    --layout-scrollbar-width: 0px;
+  }
   .product-main::-webkit-scrollbar {
     width: 0;
   }
@@ -399,7 +404,8 @@
   gap: var(--product-toolbar-gap);
   min-block-size: var(--layout-header-row);
   flex: none;
-  padding: var(--layout-header-inset) var(--layout-content-x)
+  padding: var(--layout-header-inset)
+    calc(var(--layout-content-x) + var(--layout-scrollbar-width))
     var(--layout-header-bottom) var(--layout-content-x);
 }
 .product-header .product-header-location,
@@ -699,7 +705,9 @@
 .product-global-actions {
   position: absolute;
   inset-block-start: var(--product-floating-inset);
-  inset-inline-end: var(--layout-content-x);
+  inset-inline-end: calc(
+    var(--layout-content-x) + var(--layout-scrollbar-width)
+  );
   z-index: 10;
   width: max-content;
 }
