@@ -14,6 +14,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { MediaPricingReview, canReviewMedia } from "./media-pricing-review";
 import { DirectTextReview } from "./direct-text-review";
 import { PublishedTerms } from "./model-routes-sheet";
 
@@ -87,7 +88,7 @@ export function ChannelPricingReview({
             积分 = {microsPerCredit / 1_000_000} 元。
           </DialogDescription>
         </DialogHeader>
-        <div className="min-h-0 overflow-y-auto overscroll-contain px-6">
+        <div className="min-h-0 overflow-y-auto overscroll-contain px-4 sm:px-6">
           {error ? (
             <p role="alert">暂时无法读取计费信息，请刷新重试。</p>
           ) : !data ? (
@@ -118,6 +119,7 @@ export function ChannelPricingReview({
                     {item.display_name || item.upstream_model_id}
                   </h3>
                   {route?.channel_preset_id === "volcengine_ark" &&
+                    !route.can_review_media &&
                     model?.capability === "video" &&
                     item.upstream_model_id && (
                       <ArkReference model={item.upstream_model_id} />
@@ -133,10 +135,19 @@ export function ChannelPricingReview({
                       本渠道尚未发布价格
                     </p>
                   )}
-                  {model?.enabled &&
-                  route?.can_review_text &&
-                  route.id &&
-                  !active ? (
+                  {model && route && !active && canReviewMedia(model, route) ? (
+                    <MediaPricingReview
+                      model={model}
+                      route={route}
+                      onPublished={() => {
+                        void mutate();
+                        void onSaved();
+                      }}
+                    />
+                  ) : model?.enabled &&
+                    route?.can_review_text &&
+                    route.id &&
+                    !active ? (
                     <DirectTextReview
                       route={route}
                       model={model}
@@ -159,7 +170,7 @@ export function ChannelPricingReview({
             })
           )}
         </div>
-        <DialogFooter className="shrink-0">
+        <DialogFooter className="shrink-0 flex-row justify-end">
           <Button
             variant="outline"
             disabled={isValidating}

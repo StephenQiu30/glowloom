@@ -109,6 +109,87 @@ describe("Unified AI Gateway Console (BeefTV-style)", () => {
       ],
     );
   });
+  it.each(["image", "video"])(
+    "reviews %s prices before publishing only the signed selection",
+    async (capability) => {
+      const confirmation = { proof: "signed", expires: 234 };
+      stubRequests((url) => {
+        if (url.endsWith("/models"))
+          return {
+            models: [
+              {
+                id: "m",
+                capability,
+                enabled: true,
+                configured_routes: [
+                  {
+                    channel_id: "ch",
+                    id: "candidate",
+                    enabled: true,
+                    channel_enabled: true,
+                    has_active_credential: true,
+                    channel_preset_id: "volcengine_ark",
+                    can_review_media: true,
+                    upstream_model_id: "model",
+                  },
+                ],
+              },
+            ],
+          };
+        if (url.endsWith("/preview"))
+          return {
+            confirmation,
+            example: "样本",
+            credits: 25,
+            purchase_micros: 2000000,
+            sale_micros: 2500000,
+            rates: [
+              {
+                metric:
+                  capability === "image"
+                    ? "image.output.0"
+                    : "video.output.720p",
+                purchase: "2",
+                sale: "2.5",
+              },
+            ],
+          };
+        if (url.endsWith("/confirm")) return { release_id: "published" };
+        return {};
+      });
+      renderWithSWR(
+        <ChannelPricingReview
+          channelID="ch"
+          selections={[{ upstream_model_id: "model" }]}
+          onClose={() => {}}
+          onSaved={() => {}}
+        />,
+      );
+      const quote = () =>
+        screen.findByRole("button", { name: "试算价格与积分" });
+      fireEvent.click(await quote());
+      expect(await screen.findByText("预计 25 积分")).toBeTruthy();
+      fireEvent.change(screen.getByLabelText("销售倍率"), {
+        target: { value: "1.25" },
+      });
+      expect(screen.queryByText("确认计费并发布")).toBeNull();
+      expect(calls.some((c) => c.url.endsWith("/confirm"))).toBe(false);
+      fireEvent.click(await quote());
+      fireEvent.click(
+        await screen.findByRole("button", { name: "确认计费并发布" }),
+      );
+      await waitFor(() =>
+        expect(
+          calls
+            .filter((c) => c.url.endsWith("/media-releases/confirm"))
+            .map((c) => c.body),
+        ).toEqual([confirmation]),
+      );
+      expect(
+        calls.filter((c) => c.url.endsWith("/preview")).at(-1)?.body,
+      ).toEqual({ model_id: "m", route_id: "candidate", multiplier: "1.25" });
+    },
+  );
   it("requires a fresh server preview before publishing a configured direct route", async () => {
     const confirmation = { proof: "signed-preview", expires: 123 };
     stubRequests((url) => {

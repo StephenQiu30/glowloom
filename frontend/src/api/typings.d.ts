@@ -5305,6 +5305,7 @@ declare namespace API {
   };
 
   type LogicalModelRoute = {
+    can_review_media?: boolean;
     can_review_text?: boolean;
     channel_api_format?: APIFormat;
     channel_base_url?: string;
@@ -5389,9 +5390,28 @@ declare namespace API {
 
   type MediaPinMediaKind = "audio" | "document" | "image" | "video";
 
+  type MediaRate = {
+    metric: string;
+    purchase: string;
+    sale: string;
+  };
+
   type MediaRef = {
     asset_id?: string;
     empty?: boolean;
+  };
+
+  type MediaRoutePreview = {
+    confirmation?: DirectConfirmation;
+    credits?: number;
+    example?: string;
+    free_references?: number;
+    modes?: string[];
+    observed?: string;
+    purchase_micros?: number;
+    rates?: MediaRate[];
+    sale_micros?: number;
+    source?: string;
   };
 
   type MediaSelection = {

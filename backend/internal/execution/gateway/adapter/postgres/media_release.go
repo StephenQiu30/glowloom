@@ -15,6 +15,15 @@ import (
 // readMediaContract reuses the reviewed preset compiler. It reads only the
 // frozen preset version and tariff, never the latest provider picker.
 func readMediaContract(tx *gorm.DB, revision uuid.UUID, release *domain.ModelRelease, mode string, approved []byte, route domain.Route, until time.Time) (domain.Model, json.RawMessage, releasePrice, releasePrice, error) {
+	m, driver, reference, err := compileMedia(tx, revision, mode, approved, route)
+	if err != nil {
+		return domain.Model{}, nil, releasePrice{}, releasePrice{}, err
+	}
+	sale, purchase, err := readMediaPrices(tx, reference, release, m.Price, until)
+	return m, driver, sale, purchase, err
+}
+
+func compileMedia(tx *gorm.DB, revision uuid.UUID, mode string, approved []byte, route domain.Route) (domain.Model, json.RawMessage, uuid.UUID, error) {
 	var empty domain.Model
 	var row struct {
 		ReferenceID uuid.UUID
@@ -39,12 +48,12 @@ func readMediaContract(tx *gorm.DB, revision uuid.UUID, release *domain.ModelRel
  AND m.payload->>'adapter_key'='volcengine_ark' AND m.payload->>'capability'=? AND m.payload->>'provider_model_id'=?
  AND v.payload->'config'->>'base_url'=?`, revision, mode+".generate", route.UpstreamModel, route.BaseURL).Scan(&row)
 	if q.Error != nil {
-		return empty, nil, releasePrice{}, releasePrice{}, q.Error
+		return empty, nil, uuid.Nil, q.Error
 	}
 	var preset accountPreset
 	var modes []string
 	if q.RowsAffected != 1 || json.Unmarshal(row.Document, &preset) != nil || json.Unmarshal(approved, &modes) != nil || len(modes) == 0 {
-		return empty, nil, releasePrice{}, releasePrice{}, domain.ErrUnavailable
+		return empty, nil, uuid.Nil, domain.ErrUnavailable
 	}
 	resolution := ""
 	if preset.VideoDefaults != nil {
@@ -52,23 +61,22 @@ func readMediaContract(tx *gorm.DB, revision uuid.UUID, release *domain.ModelRel
 	}
 	base, err := preset.price(resolution)
 	if err != nil {
-		return empty, nil, releasePrice{}, releasePrice{}, err
+		return empty, nil, uuid.Nil, err
 	}
 	// The release itself identifies the immutable source and both versions.
 	base.Source = nil
 	driver := preset.probeRoute()
 	m, err := preset.initialModel(driver, base)
 	if err != nil {
-		return empty, nil, releasePrice{}, releasePrice{}, domain.ErrUnavailable
+		return empty, nil, uuid.Nil, domain.ErrUnavailable
 	}
 	for i, mode := range modes {
 		if !slices.Contains(m.Modes, mode) || slices.Contains(modes[:i], mode) {
-			return empty, nil, releasePrice{}, releasePrice{}, domain.ErrUnavailable
+			return empty, nil, uuid.Nil, domain.ErrUnavailable
 		}
 	}
 	m.Modes = modes
-	sale, purchase, err := readMediaPrices(tx, row.ReferenceID, release, base, until)
-	return m, driver.DriverConfig, sale, purchase, err
+	return m, driver.DriverConfig, row.ReferenceID, nil
 }
 
 // An approval must cover every band exactly once with the right denominator.
@@ -114,13 +122,17 @@ func ReviewedMediaRates(ctx context.Context, db *gorm.DB, m domain.Model, route 
 	if m.Release == nil || m.Protocol != "media" || m.ID != route.ModelID {
 		return nil, domain.ErrInvalid
 	}
-	var items []struct{ Metric, Sale, Purchase string }
+	var items []MediaRate
 	if err := db.WithContext(ctx).Raw(`SELECT s.metric,s.rate::text AS sale,p.rate::text AS purchase
   FROM ai.tariff_item s JOIN ai.tariff_item p USING(metric,unit_quantity)
   WHERE s.tariff_version_id=? AND p.tariff_version_id=?
   ORDER BY split_part(s.metric,'.',2), nullif(substring(s.metric from '[.]([1-9][0-9]*)$'),'')::bigint NULLS LAST, s.metric`, m.Release.SaleVersionID, m.Release.PurchaseVersionID).Scan(&items).Error; err != nil {
 		return nil, err
 	}
+	return projectMediaRates(m, route.Purchase, items)
+}
+
+func projectMediaRates(m domain.Model, purchase domain.Price, items []MediaRate) ([]MediaRate, error) {
 	rates := make([]MediaRate, 0, len(items))
 	for _, item := range items {
 		if !m.PublishesMediaMetric(item.Metric) {
@@ -130,7 +142,7 @@ func ReviewedMediaRates(ctx context.Context, db *gorm.DB, m domain.Model, route 
 		if err != nil {
 			return nil, err
 		}
-		cost, err := route.Purchase.UnitCNY(item.Purchase)
+		cost, err := purchase.UnitCNY(item.Purchase)
 		if err != nil {
 			return nil, err
 		}
@@ -143,4 +155,8 @@ func ReviewedMediaRates(ctx context.Context, db *gorm.DB, m domain.Model, route 
 }
 
 // MediaRate pairs the sale and purchase rates for one approved meter.
-type MediaRate struct{ Metric, Sale, Purchase string }
+type MediaRate struct {
+	Metric   string `json:"metric" binding:"required"`
+	Sale     string `json:"sale" binding:"required"`
+	Purchase string `json:"purchase" binding:"required"`
+}

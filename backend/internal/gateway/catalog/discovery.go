@@ -151,7 +151,7 @@ func (d *Discoverer) fetchOpenAIModels(ctx context.Context, endpoint string, req
 // display-name aliases, cached models, manual entries or curated fallbacks.
 func (d *Discoverer) DirectModelList(ctx context.Context, presetID, baseURL, apiKey string) ([]byte, error) {
 	preset, ok := FindPreset(presetID)
-	if !ok || preset.APIFormat != model.APIFormatOpenAI || baseURL == "" || baseURL != preset.DefaultBaseURL || apiKey == "" {
+	if !ok || (preset.APIFormat != model.APIFormatOpenAI && preset.APIFormat != model.APIFormatVolcengineArk) || baseURL == "" || baseURL != preset.DefaultBaseURL || apiKey == "" {
 		return nil, model.ErrInvalid
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)

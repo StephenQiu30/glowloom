@@ -9,9 +9,10 @@ import (
 	"slices"
 	"time"
 
-	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+
+	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
 )
 
 // DirectReview uses mutually exclusive token counters. Amounts never come from the client.
@@ -54,6 +55,9 @@ type DirectPreview struct {
 }
 
 type directCandidate struct {
+	Mode                                                                               string
+	UpstreamRevisionID                                                                 uuid.UUID
+	Modes                                                                              []byte
 	CurrentReleaseID, CredentialID, ChannelID, ReferenceID                             uuid.UUID
 	SnapshotKey, SourceURL, Observed, ServiceTier, BaseURL, UpstreamID, KeyID, Binding string
 	ContextTokens, MaxOutputTokens                                                     int64
@@ -153,6 +157,19 @@ func (s *Store) PreviewDirect(ctx context.Context, in DirectReview, key []byte) 
 // ConfirmDirect checks the authenticated account outside the DB transaction,
 // then locks and revalidates the exact reviewed channel before switching releases.
 func (s *Store) ConfirmDirect(ctx context.Context, cmd DirectConfirmation, key []byte, discover func(context.Context, domain.Route) ([]string, error)) (uuid.UUID, error) {
+	return s.confirmRoute(ctx, cmd, key, discover, false)
+}
+
+// ConfirmMediaRoute checks the signed offer and account directory before switching releases.
+func (s *Store) ConfirmMediaRoute(ctx context.Context, cmd DirectConfirmation, key []byte, discover func(context.Context, domain.Route) ([]string, error)) (uuid.UUID, error) {
+	return s.confirmRoute(ctx, cmd, key, discover, true)
+}
+
+func (s *Store) confirmRoute(ctx context.Context, cmd DirectConfirmation, key []byte, discover func(context.Context, domain.Route) ([]string, error), media bool) (uuid.UUID, error) {
+	load, prefix := candidate, "direct-text:"
+	if media {
+		load, prefix = mediaCandidate, "direct-media:"
+	}
 	if len(key) != 32 || discover == nil {
 		return uuid.Nil, domain.ErrUnavailable
 	}
@@ -176,7 +193,7 @@ func (s *Store) ConfirmDirect(ctx context.Context, cmd DirectConfirmation, key [
 			}
 		}
 		var old struct{ ID uuid.UUID }
-		q := tx.Raw(`SELECT l.id FROM ai.model_release l JOIN ai.tariff_version t ON t.id=l.sale_version_id WHERE l.model_id=? AND l.published_by=? AND t.approval_ref=?`, in.ModelID, s.actor.ID, "direct-text:"+confirmation).Scan(&old)
+		q := tx.Raw(`SELECT l.id FROM ai.model_release l JOIN ai.tariff_version t ON t.id=l.sale_version_id WHERE l.model_id=? AND l.published_by=? AND t.approval_ref=?`, in.ModelID, s.actor.ID, prefix+confirmation).Scan(&old)
 		if q.Error != nil {
 			return q.Error
 		}
@@ -184,7 +201,7 @@ func (s *Store) ConfirmDirect(ctx context.Context, cmd DirectConfirmation, key [
 			result = old.ID
 			return nil
 		}
-		c, err := candidate(tx, in)
+		c, err := load(tx, in)
 		if err != nil {
 			return err
 		}
@@ -193,10 +210,17 @@ func (s *Store) ConfirmDirect(ctx context.Context, cmd DirectConfirmation, key [
 		}
 		if evidence == "" {
 			route = domain.Route{ID: in.RouteID, Supplier: c.ChannelID, Credential: c.CredentialID, Protocol: "chat", BaseURL: c.BaseURL, UpstreamModel: c.UpstreamID, KeyID: c.KeyID}
+			if media {
+				_, driver, _, err := compileMedia(tx, c.UpstreamRevisionID, c.Mode, c.Modes, route)
+				if err != nil {
+					return err
+				}
+				route.Protocol, route.DriverConfig = "media", driver
+			}
 			return tx.Raw("SELECT ciphertext FROM ai.channel_credential WHERE id=? AND channel_id=? AND key_id=?", c.CredentialID, c.ChannelID, c.KeyID).Row().Scan(&route.Ciphertext)
 		}
 		var ref ModelPublication
-		q = tx.Raw("SELECT * FROM ai.review_direct_text(?,?,?,?,?,?,?,?)", s.actor.ID, s.actor.SessionID, in.RouteID, c.CredentialID, c.ReferenceID, in.Multiplier, evidence, confirmation).Scan(&ref)
+		q = tx.Raw("SELECT * FROM ai.review_direct_route(?,?,?,?,?,?,?,?,?)", s.actor.ID, s.actor.SessionID, in.RouteID, c.CredentialID, c.ReferenceID, in.Multiplier, evidence, confirmation, media).Scan(&ref)
 		if q.Error != nil {
 			return q.Error
 		}
@@ -204,7 +228,12 @@ func (s *Store) ConfirmDirect(ctx context.Context, cmd DirectConfirmation, key [
 			return domain.ErrConflict
 		}
 		ref.ModelID, ref.PreviousID = in.ModelID, c.CurrentReleaseID
-		result, err = New(tx, s.actor, s.authorize).PublishTextRelease(ctx, ref)
+		store := New(tx, s.actor, s.authorize)
+		publish := store.PublishTextRelease
+		if media {
+			publish = store.PublishModelRelease
+		}
+		result, err = publish(ctx, ref)
 		return err
 	}
 	db := s.db.WithContext(ctx)

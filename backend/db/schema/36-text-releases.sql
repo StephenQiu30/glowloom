@@ -294,19 +294,55 @@ CREATE VIEW ai.direct_text_candidate AS
    AND ch.headers_json='{}' AND NOT (ch.retired_models_json @> jsonb_build_array(r.upstream_model_id));
 GRANT SELECT ON ai.direct_text_candidate TO glowloom_app,glowloom_execution;
 
+CREATE VIEW ai.direct_media_candidate AS
+ SELECT m.id AS model_id,m.active_revision_id AS revision_id,m.current_release_id,m.enabled AS model_enabled,
+        r.id AS route_id,r.channel_id,ch.base_url,r.upstream_model_id AS upstream_id,
+        c.id AS credential_id,c.key_fingerprint,c.key_id,coalesce(nullif(c.quota_group,''),c.id::text) AS quota_group,
+        c.max_concurrency,c.rpm_limit,m.updated_at AS model_changed,r.updated_at AS route_changed,
+        ch.updated_at AS channel_changed,c.updated_at AS credential_changed,
+        ref.upstream_revision_id,ref.reference_id,ref.snapshot_key,ref.source_url,ref.observed_at,
+        ref.valid_until,m.capability AS mode,ref.approved_modes
+ FROM ai.logical_model m
+ JOIN ai.logical_model_route r ON r.revision_id=m.active_revision_id AND r.enabled AND NOT r.upstream_delisted
+ JOIN ai.channel ch ON ch.id=r.channel_id AND ch.enabled AND ch.deleted_at IS NULL
+ JOIN LATERAL (
+   SELECT * FROM ai.channel_credential WHERE channel_id=ch.id AND state='active'
+   ORDER BY weight DESC,created_at,id LIMIT 1
+ ) c ON true
+
+ JOIN LATERAL (
+   SELECT v.id AS upstream_revision_id,t.id AS reference_id,v.snapshot_key,s.url AS source_url,s.observed_at,
+          coalesce(v.retire_at,timestamptz '9999-12-31 00:00:00+00') AS valid_until,
+          ARRAY(SELECT jsonb_array_elements_text(mp.payload->'modes')) AS approved_modes
+   FROM catalog.upstream_model u JOIN catalog.upstream_revision v ON v.upstream_model_id=u.id
+   JOIN catalog.media_profile p ON p.upstream_revision_id=v.id
+   JOIN catalog.model_preset mp USING(preset_version_id,model_key)
+   JOIN catalog.reference_tariff t ON t.id=p.reference_id AND t.service_tier='media' AND t.currency='CNY'
+   JOIN catalog.source_evidence s ON s.id=t.source_id AND s.kind='tariff'
+   WHERE u.provider='volcengine_ark' AND u.region='cn-beijing' AND NOT u.is_alias
+     AND u.protocol=r.protocol AND u.base_url=ch.base_url AND u.upstream_id=r.upstream_model_id
+     AND v.response_model=u.upstream_id AND mp.payload->>'lifecycle'='active'
+   ORDER BY s.observed_at DESC,v.id LIMIT 1
+ ) ref ON ref.valid_until>clock_timestamp()
+ WHERE m.capability IN ('image','video') AND m.archived_at IS NULL AND r.protocol='ark_'||m.capability
+   AND r.variants_json='[]' AND ch.preset_id='volcengine_ark' AND ch.api_format='volcengine_ark'
+   AND ch.base_url='https://ark.cn-beijing.volces.com/api/v3'
+   AND ch.headers_json='{}' AND NOT (ch.retired_models_json @> jsonb_build_array(r.upstream_model_id));
+GRANT SELECT ON ai.direct_media_candidate TO glowloom_app,glowloom_execution;
+
 -- No direct review-table INSERT grant. The caller authenticates the operator
 -- and verifies the live model listing before entering the publication transaction.
 -- The only writable commercial input is the approved sales multiplier.
-CREATE FUNCTION ai.review_direct_text(p_actor uuid,p_session uuid,p_route uuid,p_credential uuid,p_reference uuid,
- p_multiplier numeric,p_proof text,p_confirmation text)
+CREATE FUNCTION ai.review_direct_route(p_actor uuid,p_session uuid,p_route uuid,p_credential uuid,p_reference uuid,
+ p_multiplier numeric,p_proof text,p_confirmation text,p_media boolean)
 RETURNS TABLE(verification_id uuid,purchase_version_id uuid,sale_version_id uuid)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $review$
 DECLARE
- candidate ai.direct_text_candidate%ROWTYPE;
+ candidate record;
  spec uuid;
  version bigint;
  stamp timestamptz := clock_timestamp();
- approval text := 'direct-text:'||p_confirmation;
+ approval text := (CASE WHEN p_media THEN 'direct-media:' ELSE 'direct-text:' END)||p_confirmation;
 BEGIN
  IF p_multiplier IS NULL OR NOT (p_multiplier>0 AND p_multiplier<=1000000 AND scale(p_multiplier)<=6)
     OR p_proof IS NULL OR p_proof !~ '^[0-9a-f]{64}$'
@@ -315,6 +351,17 @@ BEGIN
  WHERE u.id=p_actor AND u.status='active' AND NOT u.is_delete AND u.platform_role='platform_admin'
  AND s.id=p_session AND s.revoked_at IS NULL AND s.absolute_expires_at>stamp FOR SHARE OF u,s;
  IF NOT FOUND THEN RETURN; END IF;
+ IF p_media THEN
+ SELECT * INTO candidate FROM ai.direct_media_candidate c
+ WHERE c.route_id=p_route AND c.credential_id=p_credential AND c.reference_id=p_reference AND c.model_enabled;
+ IF NOT FOUND THEN RETURN; END IF;
+ INSERT INTO ai.mode_spec(id,revision_id,upstream_revision_id,mode,driver_version,supports_stream,approved_modes)
+ VALUES(gen_random_uuid(),candidate.revision_id,candidate.upstream_revision_id,candidate.mode,
+        CASE candidate.mode WHEN 'image' THEN 'ark_image_pixels_v1' ELSE 'ark_video_tokens_v1' END,false,candidate.approved_modes)
+ ON CONFLICT (revision_id,mode) DO NOTHING;
+ SELECT id INTO spec FROM ai.mode_spec WHERE revision_id=candidate.revision_id AND mode=candidate.mode
+   AND upstream_revision_id=candidate.upstream_revision_id AND approved_modes=candidate.approved_modes AND max_supplement_credits=0;
+ ELSE
  SELECT * INTO candidate FROM ai.direct_text_candidate c
  WHERE c.route_id=p_route AND c.credential_id=p_credential AND c.reference_id=p_reference AND c.model_enabled;
  IF NOT FOUND THEN RETURN; END IF;
@@ -326,6 +373,7 @@ BEGIN
    AND upstream_revision_id=candidate.upstream_revision_id AND driver_version='deepseek_chat_text_v1'
    AND max_input_tokens=candidate.context_tokens AND max_output_tokens=candidate.max_output_tokens
    AND supports_stream=candidate.supports_stream AND NOT supports_pi_tools;
+ END IF;
  IF NOT FOUND THEN RETURN; END IF;
  verification_id := gen_random_uuid();
  purchase_version_id := gen_random_uuid();
@@ -344,5 +392,5 @@ BEGIN
  CROSS JOIN (VALUES (purchase_version_id),(sale_version_id)) v(id) WHERE i.reference_id=p_reference;
  RETURN NEXT;
 END $review$;
-REVOKE ALL ON FUNCTION ai.review_direct_text(uuid,uuid,uuid,uuid,uuid,numeric,text,text) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION ai.review_direct_text(uuid,uuid,uuid,uuid,uuid,numeric,text,text) TO glowloom_app,glowloom_execution;
+REVOKE ALL ON FUNCTION ai.review_direct_route(uuid,uuid,uuid,uuid,uuid,numeric,text,text,boolean) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION ai.review_direct_route(uuid,uuid,uuid,uuid,uuid,numeric,text,text,boolean) TO glowloom_app,glowloom_execution;

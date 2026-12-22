@@ -7,6 +7,9 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
+
+	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/application"
 
 	pg "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/postgres"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
@@ -20,28 +23,7 @@ const seedance20 = "doubao-seedance-2-0-260128"
 
 func mediaReviews(t *testing.T, upstream string, onlyModes ...string) *releaseFixture {
 	t.Helper()
-	f := newReleaseAccount(t)
-	f.name = "media-" + uuid.NewString()
-	ctx := t.Context()
-	var capability, driver string
-	var modes []byte
-	var revision, reference uuid.UUID
-	require.NoError(t, f.db.Raw(`SELECT split_part(m.payload->>'capability','.',1),m.payload->'modes',
- CASE WHEN p.image_tariff IS NULL THEN 'ark_video_tokens_v1' ELSE 'ark_image_pixels_v1' END,
- p.upstream_revision_id,p.reference_id FROM catalog.media_profile p
- JOIN catalog.model_preset m USING(preset_version_id,model_key)
- WHERE m.payload->>'provider_model_id'=?`, upstream).Row().Scan(&capability, &modes, &driver, &revision, &reference))
-	if len(onlyModes) > 0 {
-		var err error
-		modes, err = json.Marshal(onlyModes)
-		require.NoError(t, err)
-	}
-	ch, err := f.catalog.SaveChannel(ctx, catalog.SaveChannelInput{Name: f.name, PresetID: "volcengine_ark", APIFormat: "volcengine_ark",
-		BaseURL: "https://ark.cn-beijing.volces.com/api/v3", APIKey: "isolated-media-fixture", QuotaGroup: uuid.NewString(), MaxConcurrency: 2, RPMLimit: 20,
-		SelectedModels: []gwmodel.ChannelModelSelection{{UpstreamModelID: upstream, LogicalCode: f.name, Capability: gwmodel.Capability(capability), Protocol: gwmodel.Protocol("ark_" + capability), Enabled: true}}})
-	require.NoError(t, err)
-	f.cmd = pg.ModelPublication{VerificationID: uuid.New(), SaleVersionID: uuid.New(), PurchaseVersionID: uuid.New()}
-	require.NoError(t, f.db.Raw("SELECT id FROM ai.logical_model WHERE code=?", f.name).Row().Scan(&f.cmd.ModelID))
+	f, ch, capability, modes, driver, revision, reference := mediaChannel(t, upstream, onlyModes...)
 	exec := func(sql string, args ...any) {
 		t.Helper()
 		q := f.db.Exec(sql, args...)
@@ -197,4 +179,86 @@ func TestMediaReleaseChannelSelectionCannotSetPrices(t *testing.T) {
 	input.SelectedModels[0].Capability = gwmodel.CapabilityAudio
 	_, err = f.catalog.SaveChannel(ctx, input)
 	require.ErrorIs(t, err, gwmodel.ErrInvalid)
+}
+
+func mediaChannel(t *testing.T, upstream string, onlyModes ...string) (*releaseFixture, gwmodel.Channel, string, []byte, string, uuid.UUID, uuid.UUID) {
+	t.Helper()
+	f := newReleaseAccount(t)
+	f.name = "media-" + uuid.NewString()
+	ctx := t.Context()
+	var capability, driver string
+	var modes []byte
+	var revision, reference uuid.UUID
+	require.NoError(t, f.db.Raw(`SELECT split_part(m.payload->>'capability','.',1),m.payload->'modes',
+ CASE WHEN p.image_tariff IS NULL THEN 'ark_video_tokens_v1' ELSE 'ark_image_pixels_v1' END,
+ p.upstream_revision_id,p.reference_id FROM catalog.media_profile p
+ JOIN catalog.model_preset m USING(preset_version_id,model_key)
+ WHERE m.payload->>'provider_model_id'=?`, upstream).Row().Scan(&capability, &modes, &driver, &revision, &reference))
+	if len(onlyModes) > 0 {
+		var err error
+		modes, err = json.Marshal(onlyModes)
+		require.NoError(t, err)
+	}
+	ch, err := f.catalog.SaveChannel(ctx, catalog.SaveChannelInput{Name: f.name, PresetID: "volcengine_ark", APIFormat: "volcengine_ark",
+		BaseURL: "https://ark.cn-beijing.volces.com/api/v3", APIKey: "isolated-media-fixture", QuotaGroup: uuid.NewString(), MaxConcurrency: 2, RPMLimit: 20,
+		SelectedModels: []gwmodel.ChannelModelSelection{{UpstreamModelID: upstream, LogicalCode: f.name, Capability: gwmodel.Capability(capability), Protocol: gwmodel.Protocol("ark_" + capability), Enabled: true}}})
+	require.NoError(t, err)
+	f.cmd = pg.ModelPublication{VerificationID: uuid.New(), SaleVersionID: uuid.New(), PurchaseVersionID: uuid.New()}
+	require.NoError(t, f.db.Raw("SELECT id FROM ai.logical_model WHERE code=?", f.name).Row().Scan(&f.cmd.ModelID))
+	return f, ch, capability, modes, driver, revision, reference
+}
+
+func TestDirectMedia(t *testing.T) {
+	for _, upstream := range []string{seedreamPro, seedream55, "doubao-seedream-5-0-flash-260915", seedance20, "doubao-seedance-2-0-fast-260128", "doubao-seedance-2-0-mini-260615", "doubao-seedance-2-5-260628", "doubao-seedance-2-5-flash-261115"} {
+		t.Run(upstream, func(t *testing.T) {
+			f, ch, _, _, _, _, _ := mediaChannel(t, upstream)
+			ctx := t.Context()
+			var route uuid.UUID
+			require.NoError(t, f.db.Raw("SELECT id FROM ai.logical_model_route WHERE channel_id=?", ch.ID).Row().Scan(&route))
+			key := []byte(uuid.NewString()[:32])
+			in := pg.DirectReview{ModelID: f.cmd.ModelID, RouteID: route, Multiplier: "1.5"}
+			preview, err := f.store.PreviewMediaRoute(ctx, in, key)
+			require.NoError(t, err)
+			require.NotEmpty(t, preview.Rates)
+			require.Positive(t, preview.Credits)
+			require.Equal(t, preview.PurchaseMicros*3, preview.SaleMicros*2)
+			pending := f.adminModel(t)
+			require.False(t, pending.Available)
+			require.True(t, pending.ConfiguredRoutes[0].CanReviewMedia)
+			discover := func(_ context.Context, r domain.Route) ([]string, error) {
+				require.Equal(t, "media", r.Protocol)
+				endpoint, ok := application.KeyEndpointFor(r)
+				require.True(t, ok)
+				require.Equal(t, "volcengine_ark", endpoint.Provider)
+				return []string{upstream}, nil
+			}
+			tampered := preview.Confirmation
+			tampered.Review.Multiplier = "1"
+			_, err = f.store.ConfirmMediaRoute(ctx, tampered, key, discover)
+			require.ErrorIs(t, err, domain.ErrConflict)
+			_, err = f.store.ConfirmMediaRoute(ctx, preview.Confirmation, key, func(context.Context, domain.Route) ([]string, error) { return nil, nil })
+			require.ErrorIs(t, err, domain.ErrProviderKeyScope)
+			var id uuid.UUID
+			err = f.db.Connection(func(conn *gorm.DB) error {
+				conn = conn.Session(&gorm.Session{NewDB: true})
+				if err := conn.Exec("SET ROLE glowloom_app").Error; err != nil {
+					return err
+				}
+				defer func() { require.NoError(t, conn.Exec("RESET ROLE").Error) }()
+				store := pg.New(conn, f.actor, f.auth)
+				current, err := store.PreviewMediaRoute(ctx, in, key)
+				if err != nil {
+					return err
+				}
+				id, err = store.ConfirmMediaRoute(ctx, current.Confirmation, key, discover)
+				preview = current
+				return err
+			})
+			require.NoError(t, err)
+			require.True(t, f.adminModel(t).Available)
+			again, err := f.store.ConfirmMediaRoute(ctx, preview.Confirmation, key, discover)
+			require.NoError(t, err)
+			require.Equal(t, id, again)
+		})
+	}
 }

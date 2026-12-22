@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	catalogdomain "github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/domain"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -12,13 +11,16 @@ import (
 	"testing"
 	"time"
 
+	catalogdomain "github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/domain"
+
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
+
 	pg "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/postgres"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/gateway/catalog"
 	gwmodel "github.com/StephenQiu30/glowloom-server/backend/internal/gateway/model"
-	"github.com/google/uuid"
-	"github.com/stretchr/testify/require"
-	"gorm.io/gorm"
 )
 
 func TestDeepSeekDirect(t *testing.T) {
@@ -99,15 +101,19 @@ func checkDirect(t *testing.T, upstream string, example, peak int64) {
 		}
 		if data["stream"] == true {
 			w.Header().Set("Content-Type", "text/event-stream")
-			fmt.Fprintf(w, "data: {%s,\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"proof\"},\"finish_reason\":\"stop\"}]}\n\ndata: {%s,\"choices\":[],%s}\n\ndata: [DONE]\n\n", meta, meta, usage)
+			if _, err := fmt.Fprintf(w, "data: {%s,\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"proof\"},\"finish_reason\":\"stop\"}]}\n\ndata: {%s,\"choices\":[],%s}\n\ndata: [DONE]\n\n", meta, meta, usage); err != nil {
+				t.Errorf("write mock response: %v", err)
+			}
 		} else {
 			w.Header().Set("Content-Type", "application/json")
-			fmt.Fprintf(w, `{%s,"object":"chat.completion","choices":[{"index":0,"finish_reason":"stop","message":{"role":"assistant","content":"proof"}}],%s}`, meta, usage)
+			if _, err := fmt.Fprintf(w, `{%s,"object":"chat.completion","choices":[{"index":0,"finish_reason":"stop","message":{"role":"assistant","content":"proof"}}],%s}`, meta, usage); err != nil {
+				t.Errorf("write mock response: %v", err)
+			}
 		}
 	}))
 	defer srv.Close()
 	client := startReleaseAgent(ctx, t, dsn, srv.URL)
-	defer client.Close()
+	defer func() { require.NoError(t, client.Close()) }()
 	h := f.router(client)
 	for _, stream := range []bool{false, true} {
 		k := uuid.NewString()

@@ -98,6 +98,8 @@ func (h *Handler) RegisterWalletAndBilling(session *gin.RouterGroup) {
 	session.POST("/ai/admin/text-releases", h.publishTextRelease)
 	session.POST("/ai/admin/text-releases/preview", h.previewDirect)
 	session.POST("/ai/admin/text-releases/confirm", h.confirmDirect)
+	session.POST("/ai/admin/media-releases/preview", h.previewMediaRoute)
+	session.POST("/ai/admin/media-releases/confirm", h.confirmMediaRoute)
 	session.POST("/ai/admin/model-releases", h.publishModelRelease)
 }
 

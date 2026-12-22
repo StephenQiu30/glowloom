@@ -111,15 +111,56 @@ func (h *Handler) previewDirect(c *gin.Context) {
 // @Success 200 {object} map[string]string
 // @Router /api/ai/admin/text-releases/confirm [post]
 func (h *Handler) confirmDirect(c *gin.Context) {
+	h.confirmRoute(c, false)
+}
+
+// @Summary 核对方舟账号目录并发布图像或视频计价
+// @ID confirmMediaRoute
+// @Tags ai-gateway
+// @Accept json
+// @Produce json
+// @Param body body pg.DirectConfirmation true "确认"
+// @Success 200 {object} map[string]string
+// @Router /api/ai/admin/media-releases/confirm [post]
+func (h *Handler) confirmMediaRoute(c *gin.Context) { h.confirmRoute(c, true) }
+
+func (h *Handler) confirmRoute(c *gin.Context, media bool) {
 	var in pg.DirectConfirmation
 	if bindOnboarding(c, 4096, &in) != nil {
 		problem(c, domain.ErrInvalid)
 		return
 	}
-	id, err := h.store(identityhttp.Principal(c)).ConfirmDirect(c.Request.Context(), in, h.keyCheck.MACKey, h.keyCheck.Channel)
+	store := h.store(identityhttp.Principal(c))
+	confirm := store.ConfirmDirect
+	if media {
+		confirm = store.ConfirmMediaRoute
+	}
+	id, err := confirm(c.Request.Context(), in, h.keyCheck.MACKey, h.keyCheck.Channel)
 	if err != nil {
 		problem(c, err)
 		return
 	}
 	c.JSON(200, gin.H{"release_id": id})
+}
+
+// @Summary 试算方舟图像或视频采购价和销售积分
+// @ID previewMediaRoute
+// @Tags ai-gateway
+// @Accept json
+// @Produce json
+// @Param body body pg.DirectReview true "试算"
+// @Success 200 {object} pg.MediaRoutePreview
+// @Router /api/ai/admin/media-releases/preview [post]
+func (h *Handler) previewMediaRoute(c *gin.Context) {
+	var in pg.DirectReview
+	if bindOnboarding(c, 4096, &in) != nil {
+		problem(c, domain.ErrInvalid)
+		return
+	}
+	out, err := h.store(identityhttp.Principal(c)).PreviewMediaRoute(c.Request.Context(), in, h.keyCheck.MACKey)
+	if err != nil {
+		problem(c, err)
+		return
+	}
+	c.JSON(200, out)
 }

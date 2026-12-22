@@ -68,7 +68,8 @@ func ChannelAPIKey(keys ChannelKeys, route domain.Route) (string, error) {
 func DiscoverDirectChannel(keys ChannelKeys, discoverer *gwcatalog.Discoverer) func(context.Context, domain.Route) ([]string, error) {
 	return func(ctx context.Context, r domain.Route) ([]string, error) {
 		endpoint, ok := application.KeyEndpointFor(r)
-		if !ok || endpoint.Provider != "deepseek" || discoverer == nil {
+		arkMedia := r.Protocol == "media" && endpoint.Provider == "volcengine_ark"
+		if !ok || (endpoint.Provider != "deepseek" && !arkMedia) || discoverer == nil {
 			return nil, domain.ErrProviderKeyCheckUnsupported
 		}
 		key, err := ChannelAPIKey(keys, r)

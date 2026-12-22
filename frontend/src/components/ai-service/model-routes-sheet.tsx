@@ -27,14 +27,8 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { Switch } from "@/components/ui/switch";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+import { ModelUnitPrices, mediaPriceRows } from "./model-unit-prices";
+import { MediaPricingReview, canReviewMedia } from "./media-pricing-review";
 import { creationModeLabel } from "@/components/generation/creation-contract";
 import { releaseManaged } from "./gateway-labels";
 import { updateAiGatewayModel } from "@/api/aiGateway";
@@ -48,22 +42,6 @@ type RouteDraft = {
   weight: number;
   enabled: boolean;
 };
-
-function mediaRateLabel(metric: string, previous?: string, onlyLayers = false) {
-  const [kind, source, band] = metric.split(".");
-  if (kind === "video")
-    return `${band} · ${source === "reference" ? "含参考视频" : "无参考视频"}`;
-  if (metric === "image.reference") return "计费参考图";
-  const output = source === "layer" || onlyLayers ? "拆层" : "生成";
-  const lower = previous?.startsWith(`image.${source}.`)
-    ? previous.split(".")[2]
-    : undefined;
-  if (band === "0")
-    return lower ? `${output} > ${lower} 像素` : `${output} · 全部尺寸`;
-  return lower
-    ? `${output} > ${lower} 且 ≤ ${band} 像素`
-    : `${output} ≤ ${band} 像素`;
-}
 
 export function PublishedTerms({ model }: { model: API.LogicalModel }) {
   const chat = model.published_chat,
@@ -142,14 +120,7 @@ export function PublishedTerms({ model }: { model: API.LogicalModel }) {
           purchase: band.purchase?.[metric],
         })),
       )
-    : (media?.rates ?? []).map((rate, index, rates) => ({
-        ...rate,
-        label: mediaRateLabel(
-          rate.metric,
-          rates[index - 1]?.metric,
-          media?.modes?.length === 1 && media.modes[0] === "image_layers",
-        ),
-      }));
+    : mediaPriceRows(media ?? {});
   const image = model.capability === "image";
   return (
     <div className="space-y-4 text-sm">
@@ -181,37 +152,7 @@ export function PublishedTerms({ model }: { model: API.LogicalModel }) {
           )}
         </p>
       </div>
-      <section className="space-y-2">
-        <h3 className="font-medium">
-          单价（元 / {image ? "张" : "百万 Token"}）
-        </h3>
-        <Table
-          aria-label={
-            chat ? "文本模型单价" : image ? "图像模型单价" : "视频模型单价"
-          }
-        >
-          <TableHeader>
-            <TableRow>
-              <TableHead>计费项</TableHead>
-              <TableHead className="text-right">售价</TableHead>
-              <TableHead className="text-right">采购价</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {items.map(({ metric, label, sale, purchase }) => (
-              <TableRow key={metric}>
-                <TableCell className="whitespace-normal">{label}</TableCell>
-                <TableCell className="text-right tabular-nums">
-                  {sale ?? "—"}
-                </TableCell>
-                <TableCell className="text-right tabular-nums">
-                  {purchase ?? "—"}
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </section>
+      <ModelUnitPrices items={items} image={image} chat={!!chat} />
     </div>
   );
 }
@@ -367,6 +308,19 @@ export function ModelRoutesSheet({
                       }}
                     />
                   ))}
+              {model.configured_routes
+                ?.filter((r) => canReviewMedia(model, r))
+                .map((route) => (
+                  <MediaPricingReview
+                    key={route.id}
+                    model={model}
+                    route={route}
+                    onPublished={() => {
+                      onOpenChange(false);
+                      void onSaved();
+                    }}
+                  />
+                ))}
               <section className="flex flex-col gap-2 border-t pt-4 text-sm">
                 <h3 className="font-medium">积分结算</h3>
                 <p>

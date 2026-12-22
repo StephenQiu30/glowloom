@@ -367,6 +367,39 @@ export async function correctAdminCreditSettlement(
   );
 }
 
+/** 核对方舟账号目录并发布图像或视频计价 POST /api/ai/admin/media-releases/confirm */
+export async function confirmMediaRoute(
+  body: API.DirectConfirmation,
+  options?: RequestOptions,
+) {
+  return request<Record<string, any>>("/api/ai/admin/media-releases/confirm", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    data: body,
+    ...(options || {}),
+  });
+}
+
+/** 试算方舟图像或视频采购价和销售积分 POST /api/ai/admin/media-releases/preview */
+export async function previewMediaRoute(
+  body: API.DirectReview,
+  options?: RequestOptions,
+) {
+  return request<API.MediaRoutePreview>(
+    "/api/ai/admin/media-releases/preview",
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      data: body,
+      ...(options || {}),
+    },
+  );
+}
+
 /** 启用已核验的模型版本 POST /api/ai/admin/model-releases */
 export async function publishAiModelRelease(
   body: API.ModelPublication,

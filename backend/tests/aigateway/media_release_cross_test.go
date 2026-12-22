@@ -58,6 +58,8 @@ func TestMediaReleaseCrossProcess(t *testing.T) {
 		name, upstream, mode, params                 string
 		estimate, authorized, actual, micros, tokens int64
 	}{
+		{"direct-image", seedreamPro, "text2image", `{"size":"1K"}`, 3, 3, 3, 300000, 0},
+		{"direct-video", seedance20, "text2video", `{"duration":5,"resolution":"720p","ratio":"16:9"}`, 50, 50, 46, 4600000, 100000},
 		{"image", seedreamPro, "text2image", `{"size":"1K"}`, 3, 3, 3, 300000, 0},
 		{"layers", seedream55, "image_layers", `{"layer_size":"1K","max_layers":8}`, 11, 11, 4, 310000, 0},
 		{"supplement", seedance20, "text2video", `{"duration":5,"resolution":"720p","ratio":"16:9"}`, 50, 51, 51, 5060000, 110000},
@@ -70,7 +72,13 @@ func TestMediaReleaseCrossProcess(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
 			defer cancel()
-			f := mediaReviews(t, test.upstream, test.mode)
+			direct := test.name == "direct-image" || test.name == "direct-video"
+			var f *releaseFixture
+			if direct {
+				f, _, _, _, _, _, _ = mediaChannel(t, test.upstream)
+			} else {
+				f = mediaReviews(t, test.upstream, test.mode)
+			}
 			var available int64 = 5000
 			switch test.name {
 			case "supplement":
@@ -88,11 +96,25 @@ func TestMediaReleaseCrossProcess(t *testing.T) {
 				return page
 			}
 			require.Empty(t, list().Models)
-			m := f.publishMedia(ctx, t)
+			var m domain.Model
+			if direct {
+				route := f.adminModel(t).ConfiguredRoutes[0]
+				key := []byte(uuid.NewString()[:32])
+				preview, err := f.store.PreviewMediaRoute(ctx, pg.DirectReview{ModelID: f.cmd.ModelID, RouteID: route.ID, Multiplier: "1"}, key)
+				require.NoError(t, err)
+				f.release, err = f.store.ConfirmMediaRoute(ctx, preview.Confirmation, key, func(context.Context, domain.Route) ([]string, error) { return []string{test.upstream}, nil })
+				require.NoError(t, err)
+				m, _, err = pg.PreviewRelease(ctx, f.db, f.release)
+				require.NoError(t, err)
+				require.ElementsMatch(t, preview.Modes, m.Modes)
+			} else {
+				m = f.publishMedia(ctx, t)
+				require.Equal(t, []string{test.mode}, m.Modes)
+			}
 			page := list()
 			require.Len(t, page.Models, 1)
 			require.Equal(t, m.VersionID(), page.Models[0].CurrentVersion.ID)
-			require.Equal(t, []string{test.mode}, page.Models[0].CurrentVersion.Modes)
+			require.ElementsMatch(t, m.Modes, page.Models[0].CurrentVersion.Modes)
 			require.NotEmpty(t, page.Models[0].CurrentVersion.ParamSchema)
 			var submissions, polls atomic.Int32
 			video := m.VideoMetering != nil
@@ -401,8 +423,7 @@ func TestMediaReleaseCrossProcess(t *testing.T) {
   AND x.status=? AND x.provider_request_id=? AND x.raw_usage IS NOT NULL`, id, m.VersionID(), providerState, providerState, settled.Receipt.UpstreamID).Row().Scan(&count))
 			require.Equal(t, 1, count)
 			if test.name == "excess" {
-				// Three comparable deliveries (120k, 100k, 115k) change the next
-				// estimate. The formula is still 108k, not the approved quantity.
+				// Past receipts affect settlement only. The published 108k forecast remains stable.
 				require.NoError(t, f.db.Exec(`UPDATE ai.channel_credential SET state='active' WHERE id=(SELECT credential_id FROM ai.model_release WHERE id=?)`, m.VersionID()).Error)
 				for i := 2; i <= 4; i++ {
 					next, err := creation.Quote(ctx, f.actor, project, uuid.NewString(), input)
@@ -411,13 +432,13 @@ func TestMediaReleaseCrossProcess(t *testing.T) {
 					_, err = creation.Confirm(ctx, f.actor, project, id, "confirm-"+strconv.Itoa(i))
 					require.NoError(t, err)
 					if i == 4 {
-						require.Contains(t, string(next.QuoteDetail), `"estimated_tokens":115000`)
-						require.EqualValues(t, 53, record().Held)
+						require.Contains(t, string(next.QuoteDetail), `"estimated_tokens":108000`)
+						require.EqualValues(t, 50, record().Held)
 						var estimate, credits, ceiling int64
 						require.NoError(t, f.db.Raw("SELECT estimated_video_tokens,estimate_credits,max_credits FROM ai.quote_snapshot WHERE request_id=?", id).Row().Scan(&estimate, &credits, &ceiling))
-						require.EqualValues(t, 115000, estimate)
-						require.EqualValues(t, 53, credits)
-						require.EqualValues(t, 54, ceiling)
+						require.EqualValues(t, 108000, estimate)
+						require.EqualValues(t, 50, credits)
+						require.EqualValues(t, 51, ceiling)
 					}
 					_, err = creation.Execute(ctx, taskruntime.Job{Kind: pg.ExecutionKind, BusinessID: id.String()})
 					require.NoError(t, err)
@@ -427,9 +448,9 @@ func TestMediaReleaseCrossProcess(t *testing.T) {
 					require.Equal(t, "settled", record().State)
 					require.EqualValues(t, i, submissions.Load())
 				}
-				require.EqualValues(t, 54, record().Charged)
-				require.EqualValues(t, 2, record().Overage)
-				wallet(available-51-46-51-54, 0)
+				require.EqualValues(t, 51, record().Charged)
+				require.EqualValues(t, 5, record().Overage)
+				wallet(available-51-46-51-51, 0)
 			}
 			f.checkLedger(t)
 		})

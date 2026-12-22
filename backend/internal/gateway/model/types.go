@@ -325,6 +325,7 @@ type LogicalModelRoute struct {
 	ChannelBaseURL      string                `json:"channel_base_url,omitempty"`
 	HasActiveCredential bool                  `json:"has_active_credential"`
 	CanReviewText       bool                  `json:"can_review_text"`
+	CanReviewMedia      bool                  `json:"can_review_media"`
 	ChannelEnabled      bool                  `json:"channel_enabled"`
 	ChannelHeaders      map[string]string     `json:"-"`
 	ChannelExtra        map[string]any        `json:"-"`
