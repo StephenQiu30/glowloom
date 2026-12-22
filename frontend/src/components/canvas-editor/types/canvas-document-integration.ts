@@ -36,6 +36,10 @@ export type LibraryCreation = {
   media?: import("../../canvas/runtime/components/assets/picker/asset-picker-modal").InsertAssetPayload;
 };
 export type CanvasDocumentIntegration = {
+  plugins?: readonly import("@glowloom/canvas/editor").CanvasPlugin[];
+  onEditorMount?: (
+    editor: import("@glowloom/canvas/editor").Editor,
+  ) => void | (() => void);
   presenceSource?: import("../editor/canvas-scene").PresenceSource;
   takeLibraryCreation?: () => LibraryCreation | undefined;
   initialNodeID?: string;

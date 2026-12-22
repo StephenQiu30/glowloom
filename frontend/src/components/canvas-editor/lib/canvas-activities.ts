@@ -25,12 +25,7 @@ export const canvasActivityLabels: Record<CanvasActivity["kind"], string> = {
   connect: "正在连线",
 };
 
-export function activityPriority(peer: YjsPeer) {
-  if (peer.writable && peer.activity && peer.activity.kind !== "select")
-    return 3;
-  if (peer.writable) return peer.activity ? 2 : 1;
-  return peer.activity ? 1 : 0;
-}
+export { activityPriority } from "@glowloom/canvas/editor";
 
 // Positions are parallel to the original ids, including concurrently removed nodes.
 // A preview owns no content or hit targets. Never walk the document for presence.
@@ -86,23 +81,7 @@ export function activeConflict(
   });
 }
 
-export function presenceColors(writers: string[]) {
-  const colors = new Map<string, string>();
-  const occupied = new Set<number>();
-  // Sort the complete writer set, including self, so a name has the same color
-  // in everyone's toolbar, on the canvas and at the edge of the viewport.
-  for (const id of [...new Set(writers)].sort()) {
-    const preferred = (Number.parseInt(id.slice(0, 8), 16) || 0) % 8;
-    let index = preferred;
-    while (occupied.has(index)) {
-      index = (index + 1) % 8;
-      if (index === preferred) break;
-    }
-    occupied.add(index);
-    colors.set(id, `var(--canvas-presence-${index})`);
-  }
-  return (id: string) => colors.get(id) ?? "var(--muted-foreground)";
-}
+export { presenceColors } from "@glowloom/canvas/editor";
 
 // Intersect the ray to the active card with a rectangle inset for the
 // creation rail, title bar, footer and half the navigation button.

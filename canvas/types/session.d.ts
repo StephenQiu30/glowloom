@@ -231,6 +231,7 @@ export class CollaborationSession<
     baseSeq: string,
     sizes: ReadonlyMap<string, {width: number; height: number}>,
   ): boolean;
+  /** A supplied pointer-down base protects later drops against unseen competing placements. */
   moveNodes(
     moves: ReadonlyMap<string, {x: number; y: number}>,
     baseSeq?: string,

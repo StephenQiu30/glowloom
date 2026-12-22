@@ -18,7 +18,7 @@ async function listSourceFiles(dir) {
     const full = join(dir, entry.name);
     if (entry.isDirectory()) {
       files.push(...(await listSourceFiles(full)));
-    } else if (entry.isFile() && entry.name.endsWith('.ts')) {
+    } else if (entry.isFile() && /\.tsx?$/.test(entry.name)) {
       files.push(full);
     }
   }
@@ -49,10 +49,10 @@ test('Canvas controllers belong to their feature modules and source uses named e
           : join(sourceRoot, feature);
       assert.ok(files.includes(join(moduleDir, feature + '.module.ts')), rel);
     }
-    if (filename === 'index.ts') {
+    if (/^index\.tsx?$/.test(filename)) {
       violations.push(`${rel}: handwritten barrel index.ts is forbidden`);
     }
-    if (!/^[a-z0-9]+(?:-[a-z0-9]+)*(?:\.[a-z]+)*\.ts$/.test(filename)) {
+    if (!/^[a-z0-9]+(?:-[a-z0-9]+)*(?:\.[a-z]+)*\.tsx?$/.test(filename)) {
       violations.push(
         `${rel}: filename must use lowercase kebab-case with optional NestJS suffixes`,
       );
@@ -71,8 +71,10 @@ test('Canvas controllers belong to their feature modules and source uses named e
         );
       }
       if (
-        ['collaboration', 'document', 'protocol'].includes(segments[0]) &&
-        !/^(collaboration|document|protocol|\.\.\/types)\//.test(target)
+        ['collaboration', 'document', 'protocol', 'editor'].includes(
+          segments[0],
+        ) &&
+        !/^(collaboration|document|protocol|editor|\.\.\/types)\//.test(target)
       ) {
         violations.push(
           `${rel} -> ${target}: keep the browser kernel independent of server code`,
@@ -91,6 +93,10 @@ test('Canvas public exports stay inside the browser-compatible kernel', async ()
   const manifest = JSON.parse(
     await readFile(join(packageRoot, 'package.json'), 'utf8'),
   );
+  for (const file of ['canvas-sources.md', 'infinite-canvas.txt']) {
+    assert.ok(manifest.files.includes(file), file);
+    await readFile(join(packageRoot, file), 'utf8');
+  }
   const sharedPackages = new Set([
     '@tiptap/core',
     '@tiptap/extension-mention',
@@ -114,7 +120,7 @@ test('Canvas public exports stay inside the browser-compatible kernel', async ()
     const path = relative(packageRoot, file).split('\\').join('/');
     assert.match(
       path,
-      /^dist\/(?:collaboration|document|protocol)\/[^/]+\.js$/,
+      /^dist\/(?:collaboration|document|protocol|editor(?:\/(?:infinite-canvas|react))?)\/[^/]+\.js$/,
     );
 
     const source = await readFile(file, 'utf8');
@@ -122,6 +128,23 @@ test('Canvas public exports stay inside the browser-compatible kernel', async ()
     for (const {fileName} of importedFiles) {
       if (fileName.startsWith('./') || fileName.startsWith('../')) {
         pending.push(resolve(dirname(file), fileName));
+      } else if (
+        path.startsWith('dist/editor/react/') &&
+        [
+          'react',
+          'react/jsx-runtime',
+          'react-dom',
+          'react-dom/client',
+        ].includes(fileName)
+      ) {
+        continue;
+      } else if (path.startsWith('dist/editor/') && fileName === 'zod') {
+        continue;
+      } else if (
+        path === 'dist/editor/sync.js' &&
+        fileName === '@glowloom/canvas/model'
+      ) {
+        pending.push(resolve(packageRoot, manifest.exports['./model'].default));
       } else {
         assert.ok(sharedPackages.has(fileName), `${path} imports ${fileName}`);
       }

@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" href="data:," />
+    <title>双人画布 · Glowloom Canvas SDK</title>
+    <style>
+      :root {
+        font:
+          14px/1.5 system-ui,
+          sans-serif;
+        color: #222422;
+        background: #edeeec;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body,
+      h1,
+      p {
+        margin: 0;
+      }
+      #root {
+        height: 100dvh;
+        display: grid;
+        grid-template-rows: auto minmax(0, 1fr);
+      }
+      header {
+        padding: 18px 24px;
+        display: flex;
+        align-items: baseline;
+        gap: 14px;
+        flex-wrap: wrap;
+      }
+      h1 {
+        font-weight: 650;
+        font-size: 18px;
+        letter-spacing: -0.5px;
+      }
+      header p {
+        color: #626561;
+        font-size: 13px;
+      }
+      main {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 12px;
+        padding: 0 14px 14px;
+      }
+      section {
+        min-height: 0;
+        position: relative;
+        border: 1px solid #d1d4d0;
+        border-radius: 14px;
+        overflow: hidden;
+      }
+      nav {
+        position: absolute;
+        inset: 12px 12px auto;
+        display: flex;
+        gap: 2px;
+        align-items: center;
+        flex-wrap: wrap;
+        background: white;
+        padding: 6px;
+        border: 1px solid #dedfdd;
+        box-shadow: 0 3px 8px #252d2810;
+        border-radius: 10px;
+      }
+      nav strong {
+        display: flex;
+        align-items: center;
+        font-size: 13px;
+        padding: 0 9px;
+        gap: 7px;
+        margin-right: auto;
+      }
+      nav strong:before {
+        content: "";
+        height: 7px;
+        width: 7px;
+        background: var(--online, #adadad);
+        border-radius: 50%;
+      }
+      nav strong[data-online="true"] {
+        --online: #3e8a60;
+      }
+      nav button {
+        display: grid;
+        place-items: center;
+        color: inherit;
+        background: none;
+        height: 32px;
+        min-width: 32px;
+        border: 0;
+        border-radius: 6px;
+        cursor: pointer;
+      }
+      nav button:hover {
+        background: #f0f2ef;
+      }
+      nav button:disabled {
+        opacity: 0.28;
+        background: none;
+        cursor: default;
+      }
+      nav button:first-of-type {
+        color: #fff;
+        background: #242623;
+      }
+      button:focus-visible,
+      textarea:focus-visible {
+        outline: 2px solid Highlight;
+        outline-offset: 1px;
+      }
+      article {
+        background: #fff5c7;
+        border: 1px solid #e6dca9;
+        border-radius: 6px;
+        width: 100%;
+        height: 100%;
+        box-shadow: 0 4px 10px #58511e18;
+        padding: 12px 16px;
+        display: flex;
+        flex-direction: column;
+        cursor: grab;
+      }
+      article b {
+        font-size: 13px;
+        padding-bottom: 9px;
+        color: #6b6132;
+      }
+      textarea {
+        resize: none;
+        padding: 0;
+        flex: 1;
+        display: block;
+        background: transparent;
+        border: 0;
+        font: inherit;
+        font-size: 16px;
+        color: inherit;
+        width: 100%;
+        min-height: 0;
+        user-select: text;
+      }
+      output {
+        position: absolute;
+        left: 16px;
+        bottom: 12px;
+        pointer-events: none;
+        color: #5a615c;
+        background: white;
+        padding: 2px 7px;
+        font-size: 12px;
+        border-radius: 4px;
+      }
+      @media (max-width: 950px) {
+        main {
+          grid-template-columns: 1fr;
+          grid-template-rows: repeat(2, minmax(0, 1fr));
+          gap: 8px;
+          padding: 0 8px 8px;
+        }
+        header {
+          padding: 10px 14px;
+          gap: 4px 12px;
+        }
+        header p {
+          font-size: 12px;
+        }
+        nav {
+          inset: 6px 6px auto;
+          padding: 4px;
+          gap: 0;
+        }
+        nav strong {
+          padding: 0 5px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="./canvas-sdk.tsx"></script>
+  </body>
+</html>

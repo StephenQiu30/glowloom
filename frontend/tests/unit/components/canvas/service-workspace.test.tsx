@@ -40,12 +40,18 @@ jest.doMock("@/components/canvas/yjs-workspace", () => ({
   YjsCanvasWorkspace: ({
     actorID,
     scopeID,
-  }: {
+    plugins,
+    onEditorMount,
+  }: import("@/components/canvas/yjs-workspace").CanvasWorkspaceExtensions & {
     actorID: string;
     scopeID: string;
   }) => (
     <div>
       Yjs {actorID} {scopeID}
+      {plugins?.map((plugin) => (
+        <span key={plugin.id}>{plugin.id}</span>
+      ))}
+      {onEditorMount && <span>编辑器已绑定</span>}
     </div>
   ),
 }));
@@ -70,4 +76,16 @@ it("locates a canvas opened from a conversation without a destination project hi
   entry.delete("project_id");
   render(<ServiceCanvasWorkspace />);
   expect(await screen.findByText(`Yjs actor ${scopeID}`)).toBeTruthy();
+});
+
+it("正式入口完成空间定位后向同一 Yjs 工作区传入扩展和挂载回调", async () => {
+  render(
+    <ServiceCanvasWorkspace
+      plugins={[{ id: "storyboard" }]}
+      onEditorMount={() => {}}
+    />,
+  );
+  expect(await screen.findByText("storyboard")).toBeTruthy();
+  expect(screen.getByText("编辑器已绑定")).toBeTruthy();
+  expect(screen.getByText("Yjs actor " + scopeID)).toBeTruthy();
 });

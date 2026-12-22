@@ -188,7 +188,12 @@ const CanvasConversationPanel = dynamic(
   },
 );
 
-type ProjectCanvasOptions = {
+export type CanvasWorkspaceExtensions = Pick<
+  import("../canvas-editor/types/canvas-document-integration").CanvasDocumentIntegration,
+  "plugins" | "onEditorMount"
+>;
+
+type ProjectCanvasOptions = CanvasWorkspaceExtensions & {
   takeLibraryCreation?: import("../canvas-editor/types/canvas-document-integration").CanvasDocumentIntegration["takeLibraryCreation"];
   dramaView?: "canvas" | "edit";
   collaborationSlot?: HTMLElement | null;
@@ -202,17 +207,28 @@ type ProjectCanvasOptions = {
   onBusyChange?: (busy: boolean) => void;
 };
 
-export function YjsCanvasWorkspace(
-  props: ProjectCanvasOptions & {
-    sourceConversationHref?: string;
-    initialNodeID?: string;
-    initialAgentSession?: string;
-    canvasID: string;
-    projectID: string;
-    actorID: string;
-    scopeID: string;
-  },
-) {
+type WorkspaceProps = ProjectCanvasOptions & {
+  sourceConversationHref?: string;
+  initialNodeID?: string;
+  initialAgentSession?: string;
+  canvasID: string;
+  projectID: string;
+  actorID: string;
+  scopeID: string;
+};
+
+export function YjsCanvasWorkspace(props: WorkspaceProps) {
+  // Each room owns its connection, personal history, editor and plugin scopes.
+  const key = canvasViewKey(
+    props.actorID,
+    props.scopeID,
+    props.projectID,
+    props.canvasID,
+  );
+  return <ConnectedWorkspace key={key} {...props} />;
+}
+
+function ConnectedWorkspace(props: WorkspaceProps) {
   const [client] = useState(
     () =>
       new CanvasYjsLiveSession({
@@ -245,7 +261,10 @@ export function YjsCanvasWorkspace(
             return;
           }
         },
-        ...props,
+        actorID: props.actorID,
+        scopeID: props.scopeID,
+        projectID: props.projectID,
+        canvasID: props.canvasID,
         csrf: getCSRFToken,
         renew: async (signal) => {
           const session = await ensureSessionFresh(signal);
@@ -266,6 +285,8 @@ export function YjsCanvasWorkspace(
 }
 function CollaborativeEditor({
   client,
+  plugins,
+  onEditorMount,
   canvasID,
   projectID,
   actorID,
@@ -778,6 +799,8 @@ function CollaborativeEditor({
         >
           <CanvasPage
             documentIntegration={{
+              plugins,
+              onEditorMount,
               presenceSource: client,
               projectId: projectID,
               noteActor:

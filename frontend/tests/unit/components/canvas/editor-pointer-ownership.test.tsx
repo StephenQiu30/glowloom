@@ -48,6 +48,10 @@ function renderEditor(
   connections: CanvasEditorState["connections"] = [],
   withGenerator = false,
   renderCharacterStudio?: CanvasDocumentIntegration["renderCharacterStudio"],
+  extensions?: Pick<
+    CanvasDocumentIntegration,
+    "plugins" | "onEditorMount" | "undo" | "activityControls"
+  >,
 ) {
   const onChange =
     jest.fn<
@@ -75,6 +79,7 @@ function renderEditor(
       <CanvasProviders>
         <CanvasPage
           documentIntegration={{
+            ...extensions,
             initialState: state,
             viewStateKey,
             mediaEnabled: false,
@@ -133,7 +138,14 @@ function renderEditor(
     expect.anything(),
     true,
   ]);
-  return { admit, onChange, surface, onCursor, replaceDocument };
+  return {
+    admit,
+    onChange,
+    surface,
+    onCursor,
+    replaceDocument,
+    unmount: view.unmount,
+  };
 }
 
 it("退出角色造型室后焦点回到主体菜单按钮", async () => {
@@ -1719,4 +1731,135 @@ it("SDK 反向绑定跟随拖动预览，取消时恢复点击区域和可见线
     jest.advanceTimersByTime(24);
   });
   expect(paths()).toEqual([initial.path, initial.path]);
+});
+
+it("SDK 插件在业务画布上渲染并经过原有准入、协作保护和撤销入口", () => {
+  const node = {
+    id: "plugin-node",
+    type: "text" as const,
+    title: "草稿",
+    position: { x: 120, y: 135 },
+    width: 240,
+    height: 160,
+    metadata: { content: "草稿" },
+  };
+  let editor!: import("@glowloom/canvas/editor").Editor;
+  const undo = mockFn();
+  const redo = mockFn();
+  const blocked = mockFn(() => false);
+  const stopped = mockFn();
+  const ui = renderEditor([node], false, [], false, undefined, {
+    activityControls: { current: { blocked, locate: mockFn() } },
+    onEditorMount(instance) {
+      editor = instance;
+    },
+    undo: { undo, redo, canUndo: true, canRedo: true },
+    plugins: [
+      {
+        id: "example",
+        setup: () => () => stopped(),
+        nodes: [
+          {
+            type: "text",
+            component: ({ shape, isSelected, readOnly }) => (
+              <span data-testid="extension">
+                {[shape.x, isSelected, readOnly].join("/")}
+              </span>
+            ),
+          },
+        ],
+        commands: [
+          { id: "nudge", run: (e) => e.moveShapes(["plugin-node"], 10, 0) },
+        ],
+      },
+    ],
+  });
+  expect(screen.getByTestId("extension").textContent).toBe("120/false/false");
+  expect(Object.isFrozen(editor.getShape(node.id)?.props)).toBe(true);
+  expect(Object.isFrozen(node.metadata)).toBe(false);
+  act(() => {
+    editor.select(node.id);
+    editor.plugins.run("nudge");
+  });
+  expect(screen.getByTestId("extension").textContent).toBe("130/true/false");
+  expect(ui.admit).toHaveBeenCalled();
+  expect(ui.onChange.mock.lastCall?.[0].nodes[0].position.x).toBe(130);
+  expect(blocked).toHaveBeenCalledWith(new Set([node.id]), "geometry");
+  blocked.mockReturnValueOnce(true);
+  act(() => {
+    editor.plugins.run("nudge");
+  });
+  expect(editor.getShape(node.id)?.x).toBe(130);
+  ui.admit.mockReturnValueOnce(false);
+  expect(() =>
+    act(() => {
+      editor.plugins.run("nudge");
+    }),
+  ).toThrow("CANVAS_ADMISSION_REJECTED");
+  expect(editor.getShape(node.id)?.x).toBe(130);
+  act(() => {
+    editor.undo().redo();
+  });
+  expect(undo).toHaveBeenCalledTimes(1);
+  expect(redo).toHaveBeenCalledTimes(1);
+  ui.replaceDocument([node], true);
+  expect(editor.getState().readOnly).toBe(true);
+  expect(editor.getState().canUndo).toBe(false);
+  expect(() => editor.plugins.run("nudge")).toThrow("CANVAS_READ_ONLY");
+  expect(() => editor.plugins.run("glowloom.create", "text")).toThrow(
+    "CANVAS_READ_ONLY",
+  );
+  expect(() => editor.undo()).toThrow("CANVAS_READ_ONLY");
+  expect(() => editor.loadSnapshot({ version: 1, shapes: [] })).toThrow(
+    "Host owns",
+  );
+  ui.unmount();
+  expect(stopped).toHaveBeenCalledTimes(1);
+  expect(() => editor.plugins.run("nudge")).toThrow("Unknown command");
+  expect(() => editor.select(node.id)).toThrow("unmounted");
+});
+
+it("跨画布复用同名节点时，中止原插件并拒绝旧编辑器写入", () => {
+  const node = {
+    id: "shared-id",
+    type: "text" as const,
+    title: "原画布",
+    position: { x: 120, y: 135 },
+    width: 240,
+    height: 160,
+  };
+  const editors: import("@glowloom/canvas/editor").Editor[] = [];
+  const signals: AbortSignal[] = [];
+  const ui = renderEditor([node], false, [], false, undefined, {
+    plugins: [
+      {
+        id: "project",
+        setup({ signal }) {
+          signals.push(signal);
+        },
+        commands: [
+          { id: "project.nudge", run: (e) => e.moveShapes([node.id], 8, 0) },
+        ],
+      },
+    ],
+    onEditorMount(editor) {
+      editors.push(editor);
+    },
+  });
+  const old = editors.at(-1)!;
+  const previous = signals.at(-1)!;
+  ui.replaceDocument([{ ...node, title: "新画布" }], false, "next");
+  const current = editors.at(-1)!;
+  expect(current).not.toBe(old);
+  expect(previous.aborted).toBe(true);
+  expect(signals.at(-1)?.aborted).toBe(false);
+  expect(() => old.plugins.run("project.nudge")).toThrow("Unknown command");
+  expect(() => old.moveShapes([node.id], 15, 0)).toThrow("unmounted");
+  expect(current.getShape(node.id)).toMatchObject({ title: "新画布", x: 120 });
+  act(() => {
+    current.plugins.run("project.nudge");
+  });
+  expect(current.getShape(node.id)?.x).toBe(128);
+  ui.unmount();
+  expect(signals.every((s) => s.aborted)).toBe(true);
 });

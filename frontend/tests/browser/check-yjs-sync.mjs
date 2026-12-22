@@ -30,8 +30,19 @@ const world = async () => both((c) => inspect(c.page));
 const point = ({ x, y }) => [x, y];
 const same = (p, q) => p?.x === q.x && p?.y === q.y;
 const offset = (p, x, y) => ({ x: p.x + x, y: p.y + y });
-async function converge(expected) {
-  await both(saved);
+async function converge(expected, reviewing) {
+  await both(async (client) => {
+    if (client !== reviewing) return saved(client);
+    // An unresolved local draft intentionally suppresses the "saved" status.
+    await client.page
+      .getByRole("button", { name: /修改冲突|本页草稿/ })
+      .first()
+      .waitFor({ timeout: 15000 });
+    await waitFor(
+      () => client.link.ready && client.link.pending.size === 0,
+      "conflicting receipt",
+    );
+  });
   return waitFor(
     async () => {
       const pair = await world();
@@ -308,6 +319,7 @@ async function exerciseRecovery(alice, bob, ref) {
   Object.assign(bob.link, { delay: 160, jitter: 10 });
   const starts = await both(({ page }) => card(page, text).boundingBox());
   const oldRejects = alice.link.rejected.length;
+  const priorSubmissions = alice.link.submitted;
   await trace(a, text);
   await both(async ({ page }, i) => {
     const r = starts[i];
@@ -327,7 +339,12 @@ async function exerciseRecovery(alice, bob, ref) {
   await move(a, text, -21, -4, 2);
   const winner = offset(last, 57, 15);
   const race = await finishTrace(a, 3);
-  await converge({ [text]: offset(last, -36, 16) });
+  await converge({ [text]: offset(last, -36, 16) }, alice);
+  assert.equal(
+    alice.link.submitted,
+    priorSubmissions + 1,
+    "a stale gesture must wait for review",
+  );
   await a
     .getByRole("button", { name: /修改冲突|本页草稿/ })
     .first()
@@ -338,6 +355,11 @@ async function exerciseRecovery(alice, bob, ref) {
     .click();
   await converge({ [text]: winner });
 
+  assert.equal(
+    alice.link.submitted,
+    priorSubmissions + 2,
+    "review commits the last release once",
+  );
   const conflicts = alice.link.rejected.slice(oldRejects);
   assert.ok(
     conflicts.includes("FIELD_CONFLICT"),

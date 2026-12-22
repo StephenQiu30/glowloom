@@ -51,7 +51,11 @@ import {
 } from './recovery.js';
 
 type MediaSizes = ReadonlyMap<string, {width: number; height: number}>;
-type RootDrop = {id: string; position: {x: number; y: number}};
+type RootDrop = {
+  id: string;
+  position: {x: number; y: number};
+  capturedBase: string | undefined;
+};
 type LayoutField = 'placement' | 'size';
 const layoutField = (tx: Y.Transaction) =>
   tx.changed.values().next().value?.has('size') ? 'size' : 'placement';
@@ -590,7 +594,9 @@ export class CollaborationSession<
       throw problem('RECOVERY_REQUIRED');
     this.editBaseSeq = baseSeq;
     const entry = moves.size === 1 ? moves.entries().next().value : undefined;
-    this.dropping = entry ? {id: entry[0], position: {...entry[1]}} : undefined;
+    this.dropping = entry
+      ? {id: entry[0], position: {...entry[1]}, capturedBase: baseSeq}
+      : undefined;
     try {
       return applyNodePositions(this.doc, moves);
     } finally {
@@ -1470,15 +1476,24 @@ export class CollaborationSession<
             const snapshot = nodeBaseline(confirmed, target);
             if (!snapshot.graph.nodes.length) throw error;
             const later = this.pending.length ? this.pendingDrop : undefined;
+            // A later absolute command can be rebuilt. A gesture bound to
+            // the old screen must keep its guard, even after multiple drops.
+            // Retain the first preimage and only the final desired position.
+            const review =
+              later?.capturedBase !== undefined &&
+              BigInt(later.capturedBase) < BigInt(this.current.commitSeq);
+            const intents = review
+              ? this.inFlightIntents.map(intent => ({
+                  ...intent,
+                  generation: this.generation,
+                  after: {exists: true, value: {position: later.position}},
+                }))
+              : this.inFlightIntents;
             const doc = this.freshDocument();
-            const {unapplied} = acknowledgeIntents(
-              [],
-              this.inFlightIntents,
-              snapshot,
-            );
+            const {unapplied} = acknowledgeIntents([], intents, snapshot);
             this.generation++;
             this.recoverySources =
-              !later && unapplied.length
+              (!later || review) && unapplied.length
                 ? [
                     {
                       id: crypto.randomUUID(),
@@ -1489,11 +1504,8 @@ export class CollaborationSession<
                         reason: 'FIELD_CONFLICT',
                         originalRejected: true,
                         reviewPlacement: true,
-                        snapshot: applyReadableIntents(
-                          snapshot,
-                          this.inFlightIntents,
-                        ),
-                        intents: this.inFlightIntents,
+                        snapshot: applyReadableIntents(snapshot, intents),
+                        intents,
                         inFlight: request,
                         pending: [],
                       },
@@ -1517,18 +1529,20 @@ export class CollaborationSession<
             this.onDocumentReplaced?.(this);
             if (later) {
               // The rejected Yjs items are causal predecessors of all the
-              // old pending bytes. Recreate just the last absolute target on
-              // the verified head. The next flush gives it a new identity.
+              // old pending bytes. Only an unguarded or fresh command
+              // can be recreated on the verified head.
               this.intents = [];
               this.pending = [];
               this.pendingDrop = undefined;
               this.localLayout = undefined;
               this.pendingBaseSeq = undefined;
               this.lastAcceptedUpdate = undefined;
-              this.moveNodes(
-                new Map([[target, later.position]]),
-                this.current.commitSeq,
-              );
+              this.pendingPositions = undefined;
+              if (!review)
+                this.moveNodes(
+                  new Map([[target, later.position]]),
+                  this.current.commitSeq,
+                );
             }
             const protection = this.protect();
             this.changed(this, protection);

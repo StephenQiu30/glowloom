@@ -1,6 +1,6 @@
 import type { ComponentType, ReactElement } from "react";
 
-import type { CanvasOperation } from "../lib/canvas-operations.ts";
+import type { CanvasDocumentOp } from "@glowloom/canvas/editor";
 import type { CanvasTheme } from "../runtime/lib/theme.ts";
 import type {
   CanvasConnection,
@@ -16,7 +16,6 @@ export type CanvasNodeResource = {
   url?: string;
 };
 
-// AI generation capabilities injected by the host, reusing its model and credential configuration.
 // Node-specific buttons appended to the hover toolbar.
 export type CanvasNodeToolbarItem = {
   id: string;
@@ -45,8 +44,8 @@ export type CanvasNodeContext = {
   getConnections: () => CanvasConnection[];
   getUpstream: () => CanvasNodeData[];
   getDownstream: () => CanvasNodeData[];
-  // Canvas operations for nodes, connections, selection, viewport, and generation.
-  applyOps: (ops: CanvasOperation[]) => void;
+  // The document adapter validates the supported SDK operations.
+  applyOps: (ops: CanvasDocumentOp[]) => void;
   // Inter-node and inter-plugin communication.
   emit: (event: string, payload?: unknown) => void;
   on: (event: string, handler: (payload: unknown) => void) => () => void;
@@ -65,6 +64,7 @@ export type PluginStorage = {
 
 // Node-independent host capabilities constructed by the canvas page and injected into the render chain.
 export type CanvasPluginHost = {
+  events: import("@glowloom/canvas/editor").Editor["plugins"]["events"];
   getNode: (id: string) => CanvasNodeData | null;
   getNodes: () => CanvasNodeData[];
   getConnections: () => CanvasConnection[];
@@ -75,7 +75,7 @@ export type CanvasPluginHost = {
     patch: Partial<Pick<CanvasNodeData, "title" | "width" | "height">>,
   ) => void;
   updateMetadata: (nodeId: string, patch: CanvasNodeMetadata) => void;
-  applyOps: (ops: CanvasOperation[]) => void;
+  applyOps: (ops: CanvasDocumentOp[]) => void;
   // Opens or closes the custom panel below a specified node.
   openPanel: (nodeId: string) => void;
   closePanel: () => void;
@@ -114,25 +114,4 @@ export type CanvasNodeDefinition = {
   Panel?: ComponentType<{ ctx: CanvasNodeContext; onClose: () => void }>;
   toolbar?: (ctx: CanvasNodeContext) => CanvasNodeToolbarItem[];
   onDoubleClick?: (ctx: CanvasNodeContext) => boolean; // Return true when handled.
-};
-
-// Application capabilities available while a plugin starts.
-export type CanvasPluginApp = {
-  version: string;
-  emit: (event: string, payload?: unknown) => void;
-  on: (event: string, handler: (payload: unknown) => void) => () => void;
-  // Injects plugin styles and returns a cleanup function; the same key replaces previous styles.
-  injectCSS: (css: string, key?: string) => () => void;
-};
-
-// Default plugin package export.
-export type CanvasPlugin = {
-  id: string;
-  name: string;
-  version: string;
-  description?: string;
-  minAppVersion?: string;
-  css?: string; // Injected when enabled and removed when uninstalled or disabled.
-  nodes: CanvasNodeDefinition[];
-  setup?: (app: CanvasPluginApp) => void | (() => void);
 };

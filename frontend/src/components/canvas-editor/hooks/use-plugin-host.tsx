@@ -1,3 +1,4 @@
+import { canvasNodeIndex, canvasNeighbors } from "@glowloom/canvas/editor";
 import { Hand, MousePointer2, Puzzle } from "lucide-react";
 import {
   isValidElement,
@@ -9,7 +10,7 @@ import {
 } from "react";
 
 import { canvasThemes } from "../runtime/lib/theme.ts";
-import type { CanvasOperation } from "../lib/canvas-operations.ts";
+import type { Editor } from "@glowloom/canvas/editor";
 import { getNodeDefinition } from "../lib/node-registry.ts";
 import { buildNodeContext } from "../lib/plugin-node-context.ts";
 import type {
@@ -25,13 +26,13 @@ import type {
 type CanvasTheme = (typeof canvasThemes)[keyof typeof canvasThemes];
 
 type PluginHostParams = {
+  editor: Editor;
   theme: CanvasTheme;
   nodesRef: MutableRefObject<CanvasNodeData[]>;
   connectionsRef: MutableRefObject<CanvasConnection[]>;
   viewportRef: MutableRefObject<ViewportTransform>;
   setNodes: Dispatch<SetStateAction<CanvasNodeData[]>>;
   setDialogNodeId: Dispatch<SetStateAction<string | null>>;
-  applyCanvasOps: (ops?: CanvasOperation[]) => unknown;
 };
 
 /**
@@ -40,41 +41,44 @@ type PluginHostParams = {
  */
 export function usePluginHost(params: PluginHostParams) {
   const {
+    editor,
     theme,
     nodesRef,
     connectionsRef,
     viewportRef,
     setNodes,
     setDialogNodeId,
-    applyCanvasOps,
   } = params;
 
   const pluginHost = useMemo<CanvasPluginHost>(
     () => ({
-      getNode: (id) => nodesRef.current.find((node) => node.id === id) || null,
+      events: editor.plugins.events,
+      getNode: (id) => canvasNodeIndex(nodesRef.current).get(id)?.node ?? null,
       getNodes: () => nodesRef.current,
       getConnections: () => connectionsRef.current,
-      getUpstream: (nodeId) =>
-        connectionsRef.current
-          .filter((conn) => conn.toNodeId === nodeId)
-          .map((conn) =>
-            nodesRef.current.find((node) => node.id === conn.fromNodeId),
-          )
-          .filter((node): node is CanvasNodeData => Boolean(node)),
-      getDownstream: (nodeId) =>
-        connectionsRef.current
-          .filter((conn) => conn.fromNodeId === nodeId)
-          .map((conn) =>
-            nodesRef.current.find((node) => node.id === conn.toNodeId),
-          )
-          .filter((node): node is CanvasNodeData => Boolean(node)),
+      getUpstream: (id) =>
+        canvasNeighbors(
+          { nodes: nodesRef.current, connections: connectionsRef.current },
+          id,
+          "upstream",
+          "connection",
+        ),
+      getDownstream: (id) =>
+        canvasNeighbors(
+          { nodes: nodesRef.current, connections: connectionsRef.current },
+          id,
+          "downstream",
+          "connection",
+        ),
       updateNode: (nodeId, patch) =>
+        !editor.getState().readOnly &&
         setNodes((prev) =>
           prev.map((node) =>
             node.id === nodeId ? { ...node, ...patch } : node,
           ),
         ),
       updateMetadata: (nodeId, patch) =>
+        !editor.getState().readOnly &&
         setNodes((prev) =>
           prev.map((node) =>
             node.id === nodeId
@@ -82,11 +86,11 @@ export function usePluginHost(params: PluginHostParams) {
               : node,
           ),
         ),
-      applyOps: (ops) => applyCanvasOps(ops),
+      applyOps: (ops) => editor.transact(ops),
       openPanel: (nodeId) => setDialogNodeId(nodeId),
       closePanel: () => setDialogNodeId(null),
     }),
-    [applyCanvasOps, connectionsRef, nodesRef, setDialogNodeId, setNodes],
+    [editor, connectionsRef, nodesRef, setDialogNodeId, setNodes],
   );
 
   const renderPluginPanel = useCallback(

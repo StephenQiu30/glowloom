@@ -34,6 +34,7 @@ export const canvasFixtureOptimizeDeps = {
     "@tiptap/core",
     "@tiptap/pm",
     "yjs",
+    "y-protocols",
     "prosemirror-model",
     "prosemirror-state",
     "prosemirror-view",

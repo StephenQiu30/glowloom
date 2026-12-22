@@ -1,0 +1,57 @@
+// Adapted from basketikun/infinite-canvas @ 1eff1c6,
+// packages/workbench/src/pages/canvas/project.tsx, handleKeyDown.
+// Copyright (c) 2026 basketikun. MIT, see infinite-canvas.txt.
+import type {KeyboardEvent} from 'react';
+import type {Editor} from '../editor.js';
+import {isCanvasShortcut} from './keyboard.js';
+
+export function shortcut(editor: Editor, e: KeyboardEvent) {
+  if (!isCanvasShortcut(e.nativeEvent) || e.altKey) return;
+  const key = e.key.toLowerCase();
+  const mod = e.metaKey || e.ctrlKey;
+  const {readOnly, selection} = editor.getState();
+  if (
+    mod &&
+    key === 'c' &&
+    e.currentTarget.ownerDocument.getSelection()?.toString()
+  )
+    return;
+  if (mod && key === 'a') editor.selectAll();
+  else if (key === 'escape') editor.select();
+  else if (!mod && (key === 'v' || key === 'h'))
+    editor.setCurrentTool(key === 'v' ? 'select' : 'pan');
+  else if (!mod && e.shiftKey && e.code === 'Digit1') editor.zoomToFit();
+  else if (!mod && e.shiftKey && e.code === 'Digit2') editor.zoomToSelection();
+  else if (!readOnly && mod && (key === 'z' || key === 'y')) {
+    if (e.shiftKey || key === 'y') editor.redo();
+    else editor.undo();
+  } else if (!readOnly && !mod && selection.length && arrows.has(key)) {
+    const [dx, dy] = arrows.get(key)!;
+    const step = e.shiftKey ? 10 : 1;
+    editor.moveShapes(selection, dx * step, dy * step);
+  } else {
+    const command = mod
+      ? key === 'g' && e.shiftKey
+        ? 'canvas.ungroup'
+        : bindings.get(key)
+      : key === 'backspace' || key === 'delete'
+        ? 'canvas.delete'
+        : undefined;
+    if (!command || !editor.plugins.canRun(command)) return;
+    editor.plugins.run(command);
+  }
+  e.preventDefault();
+}
+
+const bindings = new Map([
+  ['g', 'canvas.group'],
+  ['d', 'canvas.duplicate'],
+  ['c', 'canvas.copy'],
+  ['v', 'canvas.paste'],
+]);
+const arrows = new Map<string, [number, number]>([
+  ['arrowup', [0, -1]],
+  ['arrowdown', [0, 1]],
+  ['arrowleft', [-1, 0]],
+  ['arrowright', [1, 0]],
+]);

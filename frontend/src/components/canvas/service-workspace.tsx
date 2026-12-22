@@ -8,9 +8,12 @@ import { isProjectID } from "@/components/projects/project";
 import { ContentState } from "@/components/layout/content-state";
 import { CanvasLoading } from "@/components/layout/loading-state";
 import { CanvasLocationGate } from "./canvas-location-gate";
-import { YjsCanvasWorkspace } from "./yjs-workspace";
+import {
+  YjsCanvasWorkspace,
+  type CanvasWorkspaceExtensions,
+} from "./yjs-workspace";
 
-function Entry() {
+function Entry({ plugins, onEditorMount }: CanvasWorkspaceExtensions) {
   const search = useSearchParams();
   const session = useOptionalSession();
   const space = useSpace();
@@ -39,6 +42,8 @@ function Entry() {
         <YjsCanvasWorkspace
           key={`${session.actor.id}/${location.scope_id}/${canvasID}`}
           canvasID={canvasID}
+          plugins={plugins}
+          onEditorMount={onEditorMount}
           sourceConversationHref={
             isProjectID(agentSession) &&
             isProjectID(search.get("agent_scope")) &&
@@ -62,11 +67,11 @@ function Entry() {
     </CanvasLocationGate>
   );
 }
-export function ServiceCanvasWorkspace() {
+export function ServiceCanvasWorkspace(extensions: CanvasWorkspaceExtensions) {
   return (
     <SessionGate loading={<CanvasLoading />}>
       <SpaceGate loading={<CanvasLoading />}>
-        <Entry />
+        <Entry {...extensions} />
       </SpaceGate>
     </SessionGate>
   );

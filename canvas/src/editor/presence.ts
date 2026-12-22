@@ -1,0 +1,157 @@
+import {z} from 'zod';
+import {readonlySnapshot} from './infinite-canvas/readonly-snapshot.js';
+import {positionSchema} from './infinite-canvas/schema.js';
+import type {Position} from './viewport.js';
+
+const dimension = z.number().finite().positive();
+const activitySchema = z.object({
+  resize: z
+    .object({
+      width: dimension,
+      height: dimension,
+      originWidth: dimension,
+      originHeight: dimension,
+    })
+    .optional(),
+  kind: z.enum(['select', 'move', 'resize', 'edit', 'connect']),
+  nodeIds: z.array(z.string().min(1)).max(100),
+  positions: z.array(positionSchema).max(100).optional(),
+  origins: z.array(positionSchema).max(100).optional(),
+});
+export type CanvasActivity = z.infer<typeof activitySchema>;
+export type CanvasPeer = {
+  clientId: string;
+  actorId: string;
+  cursor: Position | null;
+  activity?: CanvasActivity | undefined;
+  writable?: boolean | undefined;
+};
+export type PresenceSource = {
+  getPresence: () => readonly CanvasPeer[];
+  subscribePresence: (fn: () => void) => () => void;
+};
+export type CanvasPresence = PresenceSource & {
+  readonly actorId?: string;
+  setCursor: (p: Position | null) => void;
+  setActivity: (activity: CanvasActivity | null) => void;
+};
+type PresenceDelta = {added: number[]; updated: number[]; removed: number[]};
+export type AwarenessLike = {
+  clientID: number;
+  getStates(): ReadonlyMap<number, Record<string, unknown>>;
+  setLocalStateField(key: string, value: unknown): void;
+  on(event: 'change', listener: (delta: PresenceDelta) => void): void;
+  off(event: 'change', listener: (delta: PresenceDelta) => void): void;
+};
+const sample = z.object({
+  actorId: z.string().min(1).max(128),
+  cursor: positionSchema.nullable(),
+  writable: z.boolean(),
+  activity: activitySchema.optional(),
+});
+/** Ephemeral y-protocols awareness only. Never use peer claims to grant writes. */
+export function createAwarenessPresence(
+  awareness: AwarenessLike,
+  user: {actorId: string; writable: boolean},
+) {
+  const listeners = new Set<() => void>();
+  let peers: readonly CanvasPeer[] = Object.freeze([]);
+  let local = sample.parse({...user, cursor: null});
+  let closed = false;
+  const update = (delta?: PresenceDelta) => {
+    // Local pointer motion does not change the remote peer list.
+    if (
+      closed ||
+      (delta &&
+        delta.added.every(isSelf) &&
+        delta.updated.every(isSelf) &&
+        delta.removed.every(isSelf))
+    )
+      return;
+    const next: CanvasPeer[] = [];
+    for (const [id, state] of awareness.getStates()) {
+      if (id === awareness.clientID) continue;
+      const parsed = sample.safeParse(state.canvas);
+      if (parsed.success) next.push({...parsed.data, clientId: String(id)});
+    }
+    peers = readonlySnapshot(next) as readonly CanvasPeer[];
+    for (const fn of listeners) fn();
+  };
+  function isSelf(id: number) {
+    return id === awareness.clientID;
+  }
+  function publish(next: typeof local) {
+    if (closed) return;
+    local = sample.parse(next);
+    awareness.setLocalStateField('canvas', local);
+  }
+  publish(local);
+  awareness.on('change', update);
+  update();
+  return {
+    actorId: user.actorId,
+    getPresence: () => peers,
+    subscribePresence(fn: () => void) {
+      if (!closed) listeners.add(fn);
+      return () => {
+        listeners.delete(fn);
+      };
+    },
+    setCursor(cursor: Position | null) {
+      publish({...local, cursor});
+    },
+    setActivity(activity: CanvasActivity | null) {
+      publish({
+        ...local,
+        activity: activity
+          ? {
+              ...activity,
+              nodeIds: activity.nodeIds.slice(0, 100),
+              positions: activity.positions?.slice(0, 100),
+              origins: activity.origins?.slice(0, 100),
+            }
+          : undefined,
+      });
+    },
+    dispose() {
+      if (closed) return;
+      closed = true;
+      awareness.off('change', update);
+      peers = Object.freeze([]);
+      awareness.setLocalStateField('canvas', null);
+      for (const fn of listeners) fn();
+      listeners.clear();
+    },
+  };
+}
+
+export function presenceColors(
+  writers: string[],
+  fallback?: readonly string[],
+) {
+  const colors = new Map<string, string>();
+  const occupied = new Set<number>();
+  // Sort the complete writer set, including self, so a name has the same color
+  // in everyone's toolbar, on the canvas and at the edge of the viewport.
+  for (const id of [...new Set(writers)].sort()) {
+    const preferred = (Number.parseInt(id.slice(0, 8), 16) || 0) % 8;
+    let index = preferred;
+    while (occupied.has(index)) {
+      index = (index + 1) % 8;
+      if (index === preferred) break;
+    }
+    occupied.add(index);
+    colors.set(
+      id,
+      `var(--canvas-presence-${index}${fallback?.[index] ? ', ' + fallback[index] : ''})`,
+    );
+  }
+  return (id: string) => colors.get(id) ?? 'var(--muted-foreground)';
+}
+
+export function activityPriority(peer: CanvasPeer) {
+  if (peer.writable && peer.activity && peer.activity.kind !== 'select')
+    return 3;
+  if (peer.writable) return peer.activity ? 2 : 1;
+  return peer.activity ? 1 : 0;
+}

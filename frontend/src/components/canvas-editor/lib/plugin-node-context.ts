@@ -1,8 +1,4 @@
-import {
-  createPluginStorage,
-  emitCanvasEvent,
-  onCanvasEvent,
-} from "./canvas-event-bus.ts";
+import { createPluginStorage } from "./canvas-event-bus.ts";
 import { getNodePluginId } from "./node-registry.ts";
 import type { CanvasTheme } from "../runtime/lib/theme.ts";
 import type { CanvasNodeData } from "../types/canvas.ts";
@@ -33,8 +29,8 @@ export function buildNodeContext(
     getUpstream: () => host.getUpstream(node.id),
     getDownstream: () => host.getDownstream(node.id),
     applyOps: (ops) => host.applyOps(ops),
-    emit: (event, payload) => emitCanvasEvent(event, payload),
-    on: (event, handler) => onCanvasEvent(event, handler),
+    emit: (event, payload) => host.events.emit(event, payload),
+    on: (event, handler) => host.events.on(event, handler),
     openPanel: () => host.openPanel(node.id),
     closePanel: () => host.closePanel(),
     storage,

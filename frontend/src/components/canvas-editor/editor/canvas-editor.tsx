@@ -68,6 +68,7 @@ import { useCanvasViewState } from "../hooks/use-canvas-view-state.ts";
 import {
   compactNodeViewport,
   generatorViewport,
+  type CanvasViewState,
 } from "../lib/canvas-view-state.ts";
 import { createCanvasLayoutSelector } from "../lib/canvas-layout-index.ts";
 import {
@@ -293,7 +294,9 @@ import {
   type CanvasNodeDragSession,
   applyCanvasDragPositions,
 } from "../lib/canvas-node-drag.ts";
-import { useCanvasOperations } from "../hooks/use-canvas-operations.ts";
+import { CanvasProvider } from "@glowloom/canvas/react";
+import { useCanvasSdk } from "../hooks/use-canvas-sdk";
+import { toShape, canvasViewBounds } from "@glowloom/canvas/editor";
 import { usePluginHost } from "../hooks/use-plugin-host.tsx";
 import { uploadImage } from "@/components/canvas/runtime/lib/media/image-storage";
 
@@ -441,10 +444,27 @@ export default function CanvasPage({
     () => false,
   );
 
+  const owner =
+    documentIntegration?.viewStateKey ??
+    documentIntegration?.mediaContext?.canvasId ??
+    documentIntegration?.projectId ??
+    project?.id;
+  // Preserve only the dock layout on an in-place document switch. A saved
+  // view takes precedence. Node references, history and plugins start fresh.
+  const [dock, setDock] = useState<{
+    owner: typeof owner;
+    panel?: CanvasViewState["panel"];
+  }>({ owner });
+  if (dock.owner !== owner) {
+    const { width, tab, panelOpen } = useCanvasSidePanelStore.getState();
+    setDock({ owner, panel: { width, tab, open: panelOpen } });
+  }
   if (!mounted) return <CanvasRefreshShell />;
 
   return (
     <InfiniteCanvasPage
+      key={owner}
+      initialPanel={dock.panel}
       project={project}
       documentIntegration={documentIntegration}
     />
@@ -482,7 +502,9 @@ function CharacterStudioLayer({
 function InfiniteCanvasPage({
   project,
   documentIntegration,
+  initialPanel,
 }: {
+  initialPanel?: CanvasViewState["panel"];
   project?: CanvasContract.ProjectVO;
   documentIntegration?: CanvasDocumentIntegration;
 }) {
@@ -690,6 +712,7 @@ function InfiniteCanvasPage({
     backgroundError,
     retryBackground,
   } = useCanvasViewState({
+    initialPanel,
     key: documentIntegration?.viewStateKey,
     initial: initialProject,
     opening: documentIntegration?.opening,
@@ -1746,24 +1769,13 @@ function InfiniteCanvasPage({
     [screenToCanvas, backgroundMode, showImageInfo, documentIntegration],
   );
 
-  const viewportBounds = useMemo(() => {
-    const left = -viewport.x / viewport.k;
-    const top = -viewport.y / viewport.k;
-    return {
-      left,
-      top,
-      right: left + size.width / viewport.k,
-      bottom: top + size.height / viewport.k,
-    };
-  }, [size.height, size.width, viewport.k, viewport.x, viewport.y]);
+  const viewportBounds = useMemo(
+    () => canvasViewBounds(viewport, size, 0),
+    [viewport, size],
+  );
   const viewBounds = useMemo(
-    () => ({
-      left: viewportBounds.left - 280,
-      top: viewportBounds.top - 280,
-      right: viewportBounds.right + 280,
-      bottom: viewportBounds.bottom + 280,
-    }),
-    [viewportBounds],
+    () => canvasViewBounds(viewport, size),
+    [viewport, size],
   );
 
   const resizedNodeId = nodeResizePreview?.nodeId;
@@ -2229,29 +2241,6 @@ function InfiniteCanvasPage({
       ),
     [connectedNodesByNodeId, nodes, referencePickerNodeId],
   );
-  const applyCanvasOps = useCanvasOperations({
-    nodesRef,
-    connectionsRef,
-    selectedNodeIdsRef,
-    viewportRef,
-    setNodes,
-    setConnections,
-    setSelectedNodeIds,
-    setSelectedConnectionId,
-    setViewport,
-    setContextMenu,
-  });
-
-  const { pluginHost, renderPluginPanel, buildNodeToolbarItems } =
-    usePluginHost({
-      theme,
-      nodesRef,
-      connectionsRef,
-      viewportRef,
-      setNodes,
-      setDialogNodeId,
-      applyCanvasOps,
-    });
   const [cinemaCreate, setCinemaCreate] = useState<{
     kind: CinemaKind;
     position: Position;
@@ -3061,7 +3050,7 @@ function InfiniteCanvasPage({
     if (active && containerRef.current?.contains(active))
       containerRef.current.focus({ preventScroll: true });
   }, []);
-  const undoCanvas = useCallback(() => {
+  const undoHost = useCallback(() => {
     preserveHistoryFocus();
     if (integrationRef.current?.undo) {
       integrationRef.current.undo.undo();
@@ -3074,7 +3063,7 @@ function InfiniteCanvasPage({
     applyHistory(previous);
   }, [applyHistory, preserveHistoryFocus]);
 
-  const redoCanvas = useCallback(() => {
+  const redoHost = useCallback(() => {
     preserveHistoryFocus();
     if (integrationRef.current?.undo) {
       integrationRef.current.undo.redo();
@@ -3087,6 +3076,67 @@ function InfiniteCanvasPage({
     applyHistory(next);
   }, [applyHistory, preserveHistoryFocus]);
 
+  const sdk = useCanvasSdk({
+    tool: canvasTool,
+    setTool: setCanvasTool,
+    nodes,
+    connections,
+    selection: selectedNodeIds,
+    viewport,
+    size,
+    integration: documentIntegration,
+    history: historyState,
+    undo: undoHost,
+    redo: redoHost,
+    select: (ids) => {
+      selectedNodeIdsRef.current = ids;
+      setSelectedNodeIds(ids);
+      setSelectedConnectionId(null);
+    },
+    navigate: (next) => {
+      if (focusAnimRef.current) {
+        cancelAnimationFrame(focusAnimRef.current);
+        focusAnimRef.current = null;
+      }
+      setViewport(next);
+      setContextMenu(null);
+    },
+    currentGraph: () => ({
+      nodes: nodesStateRef.current,
+      connections: connectionsStateRef.current,
+    }),
+    commit: applyNodeGraph,
+    create: createNode,
+    remove: deleteNodes,
+    connect: (from, to) =>
+      connectNodes({ nodeId: from, handleType: "source" }, to),
+    removeConnection: deleteConnection,
+    group: groupSelection,
+    ungroup: ungroupSelection,
+    focus: focusNode,
+  });
+  const undoCanvas = useCallback(() => {
+    if (!integrationRef.current?.frozen) sdk.editor.undo();
+  }, [sdk.editor]);
+  const redoCanvas = useCallback(() => {
+    if (!integrationRef.current?.frozen) sdk.editor.redo();
+  }, [sdk.editor]);
+  const extensionNodes = sdk.editor.plugins.nodes;
+  useSyncExternalStore(
+    extensionNodes.subscribe,
+    extensionNodes.getVersion,
+    extensionNodes.getVersion,
+  );
+  const { pluginHost, renderPluginPanel, buildNodeToolbarItems } =
+    usePluginHost({
+      editor: sdk.editor,
+      theme,
+      nodesRef,
+      connectionsRef,
+      viewportRef,
+      setNodes,
+      setDialogNodeId,
+    });
   const draftChanged =
     nodes !== initialProject.nodes ||
     connections !== initialProject.connections ||
@@ -4057,7 +4107,7 @@ function InfiniteCanvasPage({
       (key === "v" || key === "h")
     ) {
       event.preventDefault();
-      setCanvasTool(key === "v" ? "select" : "pan");
+      sdk.editor.setCurrentTool(key === "v" ? "select" : "pan");
       return;
     }
 
@@ -5336,6 +5386,18 @@ function InfiniteCanvasPage({
 
   const renderNodeContentPanel = useCallback(
     (contentNode: CanvasNodeData) => {
+      const Extension = extensionNodes.getNodeDefinition(
+        contentNode.type,
+      )?.component;
+      if (Extension)
+        return (
+          <Extension
+            editor={sdk.editor}
+            shape={toShape(contentNode)}
+            isSelected={selectedNodeIds.has(contentNode.id)}
+            readOnly={!!documentIntegration?.frozen}
+          />
+        );
       if (containerKind(contentNode) === "stack")
         return (
           <CanvasStackCard
@@ -5403,6 +5465,8 @@ function InfiniteCanvasPage({
     },
     [
       nodes,
+      sdk.editor,
+      extensionNodes,
       documentIntegration,
       selectedNodeIds,
       selectCanvasMedia,
@@ -5413,7 +5477,7 @@ function InfiniteCanvasPage({
 
   if (!projectLoaded) return <CanvasRefreshShell />;
 
-  return (
+  const workspace = (
     <section
       data-canvas-workspace
       className="flex h-full min-h-0 flex-1 overflow-hidden"
@@ -5548,7 +5612,7 @@ function InfiniteCanvasPage({
               nodes,
               connections,
               resized: resizedNode,
-              presenceSource: documentIntegration?.presenceSource,
+
               readOnly:
                 !!documentIntegration?.frozen &&
                 !documentIntegration.openingMove,
@@ -5735,16 +5799,7 @@ function InfiniteCanvasPage({
             onViewportMotionChange={setViewportMoving}
             tool={canvasTool}
             backgroundMode={backgroundMode}
-            onViewportChange={(next) => {
-              // Any user-driven wheel/pan cancels an in-flight focus animation;
-              // otherwise the animation keeps overwriting the new viewport.
-              if (focusAnimRef.current) {
-                cancelAnimationFrame(focusAnimRef.current);
-                focusAnimRef.current = null;
-              }
-              setViewport(next);
-              setContextMenu(null);
-            }}
+            onViewportChange={(next) => sdk.editor.setCamera(next)}
             onBackgroundPointerDown={(event) => {
               if (!referencePickerNodeId) handleBackgroundPointerDown(event);
             }}
@@ -5768,7 +5823,8 @@ function InfiniteCanvasPage({
                 focusNode(nodeId, generator ? "generator" : "body");
                 return;
               }
-              if (node.type === "director") focusNode(nodeId);
+              if (node.type === "director")
+                sdk.editor.plugins.run("glowloom.focus", nodeId);
             }}
             onCanvasDoubleClick={(event) => {
               if (referencePickerNodeId || integrationRef.current?.frozen)
@@ -6009,7 +6065,11 @@ function InfiniteCanvasPage({
                     current.id === toolbarNode.id
                       ? {
                           ...current,
-                          metadata: { ...current.metadata, content, richText },
+                          metadata: {
+                            ...current.metadata,
+                            content,
+                            richText,
+                          },
                         }
                       : current,
                   ),
@@ -6205,6 +6265,7 @@ function InfiniteCanvasPage({
           </Activity>
         )}
         <CanvasToolbar
+          showPluginCommands
           compactCreation={compactCreation}
           bottomDockWidth={
             documentIntegration?.assistantPanelID ? size.width : undefined
@@ -6256,7 +6317,7 @@ function InfiniteCanvasPage({
           viewControls={
             <CanvasZoomControls
               canvasTool={canvasTool}
-              onCanvasToolChange={setCanvasTool}
+              onCanvasToolChange={(tool) => sdk.editor.setCurrentTool(tool)}
               scale={viewport.k}
               onScaleChange={setZoomScale}
               onFit={resetViewport}
@@ -6298,13 +6359,14 @@ function InfiniteCanvasPage({
           onUpload={uploadLocalAsset}
           onDelete={() => deleteNodes(new Set(selectedNodeIds))}
           onClear={() => setClearConfirmOpen(true)}
-          onCanvasToolChange={setCanvasTool}
+          onCanvasToolChange={(tool) => sdk.editor.setCurrentTool(tool)}
           onBackgroundModeChange={setBackgroundMode}
           onShowImageInfoChange={setShowImageInfo}
         />
 
         {contextMenu ? (
           <CanvasNodeContextMenu
+            showPluginCommands
             menu={contextMenu}
             onPopulateNode={
               contextMenuNode && isEmptyCanvasMedia(contextMenuNode)
@@ -6656,6 +6718,16 @@ function InfiniteCanvasPage({
         />
       </section>
     </section>
+  );
+  return (
+    <CanvasProvider
+      editor={sdk.editor}
+      plugins={sdk.plugins}
+      onMount={documentIntegration?.onEditorMount}
+      presence={documentIntegration?.presenceSource}
+    >
+      {workspace}
+    </CanvasProvider>
   );
 }
 

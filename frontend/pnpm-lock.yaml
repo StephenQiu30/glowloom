@@ -168,7 +168,7 @@ importers:
     dependencies:
       '@glowloom/canvas':
         specifier: file:../canvas
-        version: file:../canvas(@tiptap/suggestion@3.32.0(@floating-ui/dom@1.8.0)(@tiptap/core@3.32.0(@tiptap/pm@3.32.0))(@tiptap/pm@3.32.0))(prosemirror-model@1.25.12)(prosemirror-state@1.4.4)(prosemirror-view@1.42.6)(supports-color@7.2.0)(y-protocols@1.0.7(yjs@13.6.33))
+        version: file:../canvas(@tiptap/suggestion@3.32.0(@floating-ui/dom@1.8.0)(@tiptap/core@3.32.0(@tiptap/pm@3.32.0))(@tiptap/pm@3.32.0))(prosemirror-model@1.25.12)(prosemirror-state@1.4.4)(prosemirror-view@1.42.6)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(supports-color@7.2.0)(y-protocols@1.0.7(yjs@13.6.33))
       '@json-render/core':
         specifier: 0.24.0
         version: 0.24.0(zod@4.6.7)
@@ -404,6 +404,9 @@ importers:
       vite:
         specifier: 8.3.1
         version: 8.3.1(@types/node@24.13.6)(jiti@2.7.0)
+      y-protocols:
+        specifier: 1.0.7
+        version: 1.0.7(yjs@13.6.33)
 
 packages:
 
@@ -803,6 +806,14 @@ packages:
   '@glowloom/canvas@file:../canvas':
     resolution: {directory: ../canvas, type: directory}
     engines: {node: '>=24 <25'}
+    peerDependencies:
+      react: ^19.2.0
+      react-dom: ^19.2.0
+    peerDependenciesMeta:
+      react:
+        optional: true
+      react-dom:
+        optional: true
 
   '@grpc/grpc-js@1.14.7':
     resolution: {integrity: sha512-W4W/fcBMGRVtG6dW2c7cw2mnpS3hvbBd+oQXjh2iYFTZDk1JJmcNqkM5KSaPubQpamlUUurrlb7G1s9NJeERmQ==}
@@ -7163,7 +7174,7 @@ snapshots:
 
   '@floating-ui/utils@0.2.12': {}
 
-  '@glowloom/canvas@file:../canvas(@tiptap/suggestion@3.32.0(@floating-ui/dom@1.8.0)(@tiptap/core@3.32.0(@tiptap/pm@3.32.0))(@tiptap/pm@3.32.0))(prosemirror-model@1.25.12)(prosemirror-state@1.4.4)(prosemirror-view@1.42.6)(supports-color@7.2.0)(y-protocols@1.0.7(yjs@13.6.33))':
+  '@glowloom/canvas@file:../canvas(@tiptap/suggestion@3.32.0(@floating-ui/dom@1.8.0)(@tiptap/core@3.32.0(@tiptap/pm@3.32.0))(@tiptap/pm@3.32.0))(prosemirror-model@1.25.12)(prosemirror-state@1.4.4)(prosemirror-view@1.42.6)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(supports-color@7.2.0)(y-protocols@1.0.7(yjs@13.6.33))':
     dependencies:
       '@grpc/grpc-js': 1.14.7
       '@grpc/proto-loader': 0.8.1
@@ -7182,6 +7193,10 @@ snapshots:
       reflect-metadata: 0.2.2
       rxjs: 7.8.2
       yjs: 13.6.33
+      zod: 3.25.76
+    optionalDependencies:
+      react: 19.2.8
+      react-dom: 19.2.8(react@19.2.8)
     transitivePeerDependencies:
       - '@fastify/static'
       - '@fastify/view'

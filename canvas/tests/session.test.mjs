@@ -144,7 +144,11 @@ test('an automatic media fit can be recomputed after rejection without discardin
   }
 });
 test('simultaneous drops keep the accepted position until explicit recovery and undo back to that position', async () => {
-  for (const client of [51, 53]) {
+  for (const client of [51, 53, 50, 54]) {
+    // A second drag based on the old screen is not consent to overwrite an
+    // unseen peer. Retain the last release, independent of Yjs client order.
+    const repeated = client === 50 || client === 54;
+    const desired = repeated ? {x: 126, y: 30} : {x: 82, y: 17};
     const requests = [];
     const start = {
       title: 'same',
@@ -159,6 +163,10 @@ test('simultaneous drops keep the accepted position until explicit recovery and 
         submit: async request => {
           requests.push(request);
           if (requests.length === 1) {
+            if (repeated) {
+              f.session.moveNodes(new Map([['a', {x: 115, y: 29}]]), '0');
+              f.session.moveNodes(new Map([['a', desired]]), '0');
+            }
             let delta;
             f.server.once('update', bytes => {
               delta = binary(bytes);
@@ -206,7 +214,7 @@ test('simultaneous drops keep the accepted position until explicit recovery and 
     s.doc.clientID = client;
     let undo;
     try {
-      s.moveNodes(new Map([['a', {x: 82, y: 17}]]));
+      s.moveNodes(new Map([['a', {x: 82, y: 17}]]), '0');
       assert.equal(await s.flush(), null);
       assert.equal(s.status, 'CLEAN');
       assert.equal(s.protected, true);
@@ -222,13 +230,14 @@ test('simultaneous drops keep the accepted position until explicit recovery and 
       assert.equal(source.confirmed.update, undefined);
       assert.equal(source.sealed.reviewPlacement, true);
       assert.equal(source.sealed.snapshot.graph.nodes.length, 1);
-      assert.equal(source.sealed.snapshot.graph.nodes[0].position.x, 82);
+      assert.deepEqual(source.sealed.snapshot.graph.nodes[0].position, desired);
+      assert.equal(recovery.pending.length, 0);
       const fields = recoveryFields(source, s.committedSnapshot);
       assert.equal(fields.length, 1);
       assert.deepEqual(fields[0].current.value.position, {x: 37, y: 20});
-      assert.deepEqual(fields[0].after.value.position, {x: 82, y: 17});
+      assert.deepEqual(fields[0].after.value.position, desired);
       assert.deepEqual(fields[0].before.value.position, {x: 1, y: 1});
-      if (client === 53) {
+      if (client > 52) {
         const {transport, journal, scope} = s;
         s.destroy();
         s = new CollaborationSession({
@@ -254,13 +263,13 @@ test('simultaneous drops keep the accepted position until explicit recovery and 
         requests.map(v => v.guard.baseSeq),
         ['0', '1'],
       );
-      assert.deepEqual(s.snapshot.graph.nodes[0].position, {x: 82, y: 17});
+      assert.deepEqual(s.snapshot.graph.nodes[0].position, desired);
       assert.deepEqual(s.committedSnapshot, s.snapshot);
       assert.deepEqual(readCanvasDocument(f.server), s.snapshot);
       assert.equal(s.pending.length, 0);
       for (const [command, x] of [
         ['undo', 37],
-        ['redo', 82],
+        ['redo', desired.x],
       ]) {
         applyCanvasHistory(s.doc, undo, command, {
           epoch: s.head.epoch,

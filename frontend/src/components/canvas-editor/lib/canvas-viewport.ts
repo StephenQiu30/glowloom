@@ -1,37 +1,17 @@
 import { canvasFooterInset, canvasHeaderInset } from "./canvas-work-area.ts";
 // Attribution and source revision are recorded in /licenses/canvas-sources.md.
-import type {
-  CanvasNodeData,
-  Position,
-  ViewportTransform,
-} from "../types/canvas.ts";
+import type { CanvasNodeData, ViewportTransform } from "../types/canvas.ts";
 
-export const CANVAS_MIN_SCALE = 0.05;
-export const CANVAS_MAX_SCALE = 5;
-export const CANVAS_GRID_SIZE = 48;
-export const CANVAS_DOT_SPACING = 18;
-export const CANVAS_ZOOM_STEP = 1.2;
-
-export function canvasPoint(
-  point: Position,
-  viewport: ViewportTransform,
-): Position {
-  return {
-    x: (point.x - viewport.x) / viewport.k,
-    y: (point.y - viewport.y) / viewport.k,
-  };
-}
-
-export function zoomAt(
-  viewport: ViewportTransform,
-  point: Position,
-  scale: number,
-  destination = point,
-): ViewportTransform {
-  const k = Math.min(CANVAS_MAX_SCALE, Math.max(CANVAS_MIN_SCALE, scale));
-  const world = canvasPoint(point, viewport);
-  return { x: destination.x - world.x * k, y: destination.y - world.y * k, k };
-}
+import { CANVAS_MIN_SCALE, nodeBounds } from "@glowloom/canvas/editor";
+export {
+  CANVAS_MIN_SCALE,
+  CANVAS_MAX_SCALE,
+  CANVAS_GRID_SIZE,
+  CANVAS_DOT_SPACING,
+  CANVAS_ZOOM_STEP,
+  canvasPoint,
+  zoomAt,
+} from "@glowloom/canvas/editor";
 
 /** The editor size already excludes docked panels. Use the same space to lay out and frame nodes. */
 export function canvasFrame(
@@ -58,12 +38,7 @@ export function fitCanvasNodes(
   maxZoom = 1,
 ): ViewportTransform {
   if (!nodes.length) return { x: size.width / 2, y: size.height / 2, k: 1 };
-  const left = Math.min(...nodes.map((node) => node.position.x));
-  const top = Math.min(...nodes.map((node) => node.position.y));
-  const right = Math.max(...nodes.map((node) => node.position.x + node.width));
-  const bottom = Math.max(
-    ...nodes.map((node) => node.position.y + node.height),
-  );
+  const { left, top, right, bottom } = nodeBounds(nodes);
   const { leftInset, topInset, width, height } = canvasFrame(size, hasRail);
   const k = Math.max(
     CANVAS_MIN_SCALE,

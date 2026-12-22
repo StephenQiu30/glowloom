@@ -1,6 +1,7 @@
 import { SessionContext } from "@/components/auth/session";
 import { CanvasLocalDrafts } from "@/components/canvas-editor/controls/canvas-local-drafts.tsx";
 import { YjsPresence } from "@/components/canvas-editor/yjs-presence";
+import { definePlugin } from "@glowloom/canvas/react";
 import React, { useEffect, useState, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import { ThemeProvider } from "next-themes";
@@ -27,6 +28,32 @@ const document = serviceGraph(
   id,
   project,
 );
+
+// Opt-in extension for the authenticated two-account fixture. Exercise the
+// public plugin API without a global editor handle or a privileged test write.
+const extensions = [
+  definePlugin({
+    id: "fixture",
+    commands: [
+      {
+        id: "fixture.move",
+        title: "右移选中节点",
+        locations: ["canvas.contextMenu"],
+        enabled: (editor) =>
+          !editor.getState().readOnly && !!editor.getSelectedIds().length,
+        run: (editor) => editor.moveShapes(editor.getSelectedIds(), 24, 0),
+      },
+      {
+        id: "fixture.add",
+        title: "插入文本节点",
+        locations: ["canvas.toolbar"],
+        enabled: (editor) => !editor.getState().readOnly,
+        run: (editor) =>
+          editor.plugins.run("glowloom.create", "text", { x: 860, y: 450 }),
+      },
+    ],
+  }),
+];
 
 function LiveCanvasFixture({ scope }: { scope: Record<string, string> }) {
   // The team fixture authenticates with a short-lived test cookie. Only
@@ -93,6 +120,7 @@ function LiveCanvasFixture({ scope }: { scope: Record<string, string> }) {
         {view.document && (
           <CanvasPage
             documentIntegration={{
+              plugins: scope.sdk === "1" ? extensions : undefined,
               presenceSource: client,
               undo: {
                 canUndo: view.canUndo,

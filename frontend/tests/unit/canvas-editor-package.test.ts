@@ -28,6 +28,20 @@ describe("Canvas 编辑器归属与运行时边界", () => {
     },
   );
 
+  it("安装包和前端公开目录保留相同的画布许可和源码对照", () => {
+    const pkg = resolve(
+      dirname(require.resolve("@glowloom/canvas/editor")),
+      "../..",
+    );
+    for (const file of ["canvas-sources.md", "infinite-canvas.txt"]) {
+      const source = readFileSync(resolve(root, "canvas", file), "utf8");
+      expect(readFileSync(resolve(pkg, file), "utf8")).toBe(source);
+      expect(
+        readFileSync(resolve(frontendRoot, "public/licenses", file), "utf8"),
+      ).toBe(source);
+    }
+  });
+
   it("协作服务与浏览器编辑器使用分开的编译入口", () => {
     const config = JSON.parse(
       readFileSync(resolve(root, "canvas/tsconfig.json"), "utf8"),
@@ -43,6 +57,16 @@ describe("Canvas 编辑器归属与运行时边界", () => {
   });
 
   it("编辑器与宿主复用 React、Tiptap、ProseMirror 和 Yjs 实例", () => {
+    expect(require.resolve("@glowloom/canvas/editor")).toMatch(
+      /editor\/editor\.js$/,
+    );
+    expect(require.resolve("@glowloom/canvas/sync")).toMatch(
+      /editor\/sync\.js$/,
+    );
+    const sdkRequire = createRequire(require.resolve("@glowloom/canvas/react"));
+    for (const dep of ["react", "react-dom", "yjs"]) {
+      expect(sdkRequire.resolve(dep)).toBe(require.resolve(dep));
+    }
     const editorRequire = createRequire(editorEntry);
     for (const dependency of [
       "react",
@@ -121,7 +145,7 @@ describe("Canvas 编辑器归属与运行时边界", () => {
           }
           if (specifier.startsWith("@glowloom/canvas/")) {
             expect(specifier).toMatch(
-              /^@glowloom\/canvas\/(?:model|rich-text|service-document|session|recovery)$/,
+              /^@glowloom\/canvas\/(?:model|rich-text|service-document|session|recovery|editor|react|sync(?:\/react)?)$/,
             );
           }
         }

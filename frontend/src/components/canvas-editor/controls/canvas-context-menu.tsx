@@ -1,3 +1,4 @@
+import { CanvasPluginActions } from "./canvas-plugin-actions";
 import { useCanvasPreviewOnly } from "../lib/canvas-media-context.ts";
 import { useCreationDefinitions } from "./canvas-creation-catalog.ts";
 import { useRef } from "react";
@@ -20,6 +21,7 @@ import type { ContextMenuState } from "../types/canvas.ts";
 
 export function CanvasNodeContextMenu({
   menu,
+  showPluginCommands,
   canCaptureVideoFrame,
   frozen = false,
   canUndo = false,
@@ -47,6 +49,7 @@ export function CanvasNodeContextMenu({
   onEditConnection,
 }: {
   menu: ContextMenuState;
+  showPluginCommands?: boolean;
   canCaptureVideoFrame: boolean;
   frozen?: boolean;
   canUndo?: boolean;
@@ -224,6 +227,7 @@ export function CanvasNodeContextMenu({
               解散组
             </DropdownMenuItem>
           ) : null}
+          {showPluginCommands && <CanvasPluginActions surface="context" />}
           {menu.type !== "connection" ? (
             <>
               <DropdownMenuSeparator />

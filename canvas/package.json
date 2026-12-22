@@ -9,7 +9,8 @@
   "packageManager": "pnpm@12.4.2",
   "scripts": {
     "proto:generate": "protoc -I ../backend/api/proto --plugin=./node_modules/.bin/protoc-gen-ts_proto --ts_proto_out=src/generated/proto --ts_proto_opt=annotateFilesWithVersion=false,nestJs=true,addGrpcMetadata=true,esModuleInterop=true,importSuffix=.js,useOptionals=messages,snakeToCamel=false,env=node ../backend/api/proto/glowloom/canvas/runtime.proto",
-    "build": "nest build",
+    "build": "nest build && tsc -p tsconfig.editor.json",
+    "pack:sdk": "pnpm build && node scripts/pack-sdk.mjs",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "start": "nest start",
@@ -38,7 +39,8 @@
     "fzstd": "0.1.1",
     "reflect-metadata": "0.2.2",
     "rxjs": "7.8.2",
-    "yjs": "13.6.33"
+    "yjs": "13.6.33",
+    "zod": "3.25.76"
   },
   "devDependencies": {
     "@nestjs/cli": "11.0.24",
@@ -51,7 +53,11 @@
     "prettier": "3.9.9",
     "ts-proto": "2.25.0",
     "typescript": "6.0.3",
-    "typescript-eslint": "8.72.1"
+    "typescript-eslint": "8.72.1",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "react": "19.2.8",
+    "react-dom": "19.2.8"
   },
   "exports": {
     "./recovery": {
@@ -77,10 +83,40 @@
     "./snapshot": {
       "types": "./types/snapshot.d.ts",
       "default": "./dist/protocol/snapshot.js"
+    },
+    "./editor": {
+      "types": "./dist/editor/editor.d.ts",
+      "default": "./dist/editor/editor.js"
+    },
+    "./react": {
+      "types": "./dist/editor/react/canvas.d.ts",
+      "default": "./dist/editor/react/canvas.js"
+    },
+    "./sync": {
+      "types": "./dist/editor/sync.d.ts",
+      "default": "./dist/editor/sync.js"
+    },
+    "./sync/react": {
+      "types": "./dist/editor/react/use-sync.d.ts",
+      "default": "./dist/editor/react/use-sync.js"
     }
   },
   "files": [
     "dist",
-    "types"
-  ]
+    "types",
+    "canvas-sources.md",
+    "infinite-canvas.txt"
+  ],
+  "peerDependencies": {
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    },
+    "react-dom": {
+      "optional": true
+    }
+  }
 }

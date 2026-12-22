@@ -1,3 +1,4 @@
+import { CanvasPluginActions } from "./canvas-plugin-actions";
 import { useIsMobile } from "@/hooks/use-mobile";
 import {
   CanvasToolbarButton,
@@ -99,6 +100,7 @@ export type CanvasMoreControl = (options?: {
 }) => ReactNode;
 
 type CanvasToolbarProps = {
+  showPluginCommands?: boolean;
   header?: ReactNode | ((more: CanvasMoreControl) => ReactNode);
   viewControls?: ReactNode;
   bottomDockWidth?: number;
@@ -374,6 +376,7 @@ const CanvasCreationDock = memo(function CanvasCreationDock({
 
 export function CanvasToolbar({
   header,
+  showPluginCommands,
   viewControls,
   bottomDockWidth,
   compactCreation,
@@ -461,6 +464,7 @@ export function CanvasToolbar({
               >
                 复制项目
               </DropdownMenuItem>
+              {showPluginCommands && <CanvasPluginActions surface="menu" />}
             </DropdownMenuGroup>
           </DropdownMenuContent>
         </DropdownMenu>
@@ -581,6 +585,7 @@ export function CanvasToolbar({
               </CanvasGuideDialog>
             </div>
             <FieldGroup className="gap-2 px-2 py-1">
+              {showPluginCommands && <CanvasPluginActions surface="settings" />}
               {!appearanceInAccount && (
                 <Field orientation="horizontal">
                   <FieldLabel>主题</FieldLabel>

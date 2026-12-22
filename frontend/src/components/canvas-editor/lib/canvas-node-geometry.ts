@@ -12,18 +12,8 @@ import {
   type ConnectionHandle,
 } from "../types/canvas.ts";
 
-export function nodeBounds(nodes: CanvasNodeData[]) {
-  return nodes.reduce(
-    (acc, node) => ({
-      left: Math.min(acc.left, node.position.x),
-      top: Math.min(acc.top, node.position.y),
-      right: Math.max(acc.right, node.position.x + node.width),
-      bottom: Math.max(acc.bottom, node.position.y + node.height),
-    }),
-    { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity },
-  );
-}
-
+import { nodeBounds } from "@glowloom/canvas/editor";
+export { nodeBounds };
 function containsCenter(group: CanvasNodeData, node: CanvasNodeData) {
   const centerX = node.position.x + node.width / 2;
   const centerY = node.position.y + node.height / 2;

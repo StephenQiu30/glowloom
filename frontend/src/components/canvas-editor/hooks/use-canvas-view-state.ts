@@ -31,6 +31,7 @@ import {
 export function useCanvasViewState({
   key,
   initial,
+  initialPanel,
   opening,
   size,
   focus,
@@ -39,6 +40,7 @@ export function useCanvasViewState({
   hasRail,
 }: {
   key?: string;
+  initialPanel?: CanvasViewState["panel"];
   opening?: boolean;
   initial: Pick<
     CanvasViewState,
@@ -78,7 +80,7 @@ export function useCanvasViewState({
           showConnections: true,
           miniMap: false,
           snapToGrid: false,
-          panel: {
+          panel: initialPanel ?? {
             open: false,
             width: CANVAS_SIDE_PANEL_DEFAULT_WIDTH,
             tab: "canvas",

@@ -206,10 +206,11 @@ export async function inspect(page) {
 }
 
 export async function saved(client) {
-  await client.page
-    .locator('[data-canvas-connection="connected"]')
-    .first()
-    .waitFor({ timeout: 15000 });
+  const connected =
+    process.env.CANVAS_PRODUCTION_PAGE === "1"
+      ? client.page.locator('[data-canvas-sync="synced"]')
+      : client.page.locator('[data-canvas-connection="connected"]');
+  await connected.first().waitFor({ state: "attached", timeout: 15000 });
   await waitFor(
     () => client.link.ready && client.link.pending.size === 0,
     "Yjs acknowledgments",
@@ -246,6 +247,7 @@ export function fixtureUrl(info, actor) {
     space: info.scopeID,
     actor: actor,
   }).toString();
+  if (info.sdk) target.searchParams.set("sdk", "1");
   return target;
 }
 export async function load(client, info) {

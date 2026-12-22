@@ -1,0 +1,180 @@
+import * as Y from 'yjs';
+import {
+  applyCanvasChanges,
+  createCanvasDocument,
+  readCanvasDocument,
+  readMovedNodes,
+  type CanvasSnapshot,
+} from '@glowloom/canvas/model';
+import {
+  CanvasSession,
+  validateGraph,
+  type SharedGraph,
+} from './infinite-canvas/session.js';
+import type {
+  CanvasGraph,
+  CanvasNodeData,
+  CanvasNodeMetadata,
+} from './infinite-canvas/schema.js';
+import {positionSchema} from './infinite-canvas/schema.js';
+export {createAwarenessPresence} from './presence.js';
+export * from './websocket.js';
+
+// Standalone projects use the existing Canvas Yjs structure. The marker keeps
+// these generic nodes out of the Go-authorized production document protocol.
+const format = 'infinite-canvas/1';
+type Row = Omit<CanvasNodeData, 'metadata'> & {
+  parameters: {values: CanvasNodeMetadata};
+};
+type Graph = {
+  schemaVersion: 2;
+  format: typeof format;
+  nodes: Row[];
+  connections: CanvasGraph['connections'];
+};
+function encode(
+  graph: CanvasGraph,
+  before?: CanvasGraph,
+  source?: Graph,
+): Graph {
+  return {
+    schemaVersion: 2,
+    format,
+    connections: graph.connections,
+    nodes: graph.nodes.map((row, i) => {
+      // Keep the exact baseline object for the existing model's fast path.
+      if (before?.nodes[i] === row && source?.nodes[i]) return source.nodes[i];
+      const {metadata, ...node} = row;
+      return {...node, parameters: {values: metadata ?? {}}};
+    }),
+  };
+}
+/** Initialize once on the authority. Peers hydrate the same binary document. */
+export function createYjsDocument(
+  initial: CanvasGraph = {nodes: [], connections: []},
+) {
+  return createCanvasDocument({
+    title: '',
+    graph: encode(validateGraph(initial)),
+  });
+}
+type Projection = {source: CanvasSnapshot<Graph>; graph: CanvasGraph};
+function read(
+  doc: Y.Doc,
+  previous?: Projection,
+  tx?: Y.Transaction,
+): Projection {
+  if (previous && tx) {
+    const slots: number[] = [];
+    const source = readMovedNodes(doc, tx, previous.source, slots);
+    if (source) {
+      const nodes = previous.graph.nodes.slice();
+      for (const index of slots) {
+        nodes[index] = {
+          ...nodes[index]!,
+          position: positionSchema.parse(source.graph.nodes[index]!.position),
+        };
+      }
+      return {source, graph: {nodes, connections: previous.graph.connections}};
+    }
+  }
+  const source = readCanvasDocument<Graph>(doc);
+  const {graph} = source;
+  if (graph.schemaVersion !== 2 || graph.format !== format)
+    throw new Error('Not an Infinite Canvas SDK document');
+  // A concurrent deletion can race with grouping or connecting. Hide orphaned
+  // references in the projection without emitting repair writes from observers.
+  const types = new Map(graph.nodes.map(node => [node.id, node.type]));
+  const nodes = graph.nodes.map(({parameters, ...node}) => {
+    const metadata = {...parameters.values};
+    if (metadata.groupId && types.get(metadata.groupId) !== 'group')
+      delete metadata.groupId;
+    return {...node, metadata};
+  });
+  const pairs = new Set<string>();
+  const connections = graph.connections.filter(edge => {
+    if (!types.has(edge.fromNodeId) || !types.has(edge.toNodeId)) return false;
+    const pair = JSON.stringify([edge.fromNodeId, edge.toNodeId]);
+    if (pairs.has(pair)) return false;
+    pairs.add(pair);
+    return true;
+  });
+  return {source, graph: validateGraph({nodes, connections})};
+}
+
+/** Works with an already synchronized Y.Doc. The caller owns the provider and doc. */
+export function createYjsStore(
+  doc: Y.Doc,
+  options: {readOnly?: boolean; onError?: (error: unknown) => void} = {},
+) {
+  if (doc.isDestroyed) throw new Error('Canvas store is closed');
+  const initial = read(doc);
+  const origin = Symbol('canvas editor');
+  const manager = new Y.UndoManager(doc.getMap('canvas'), {
+    trackedOrigins: new Set([origin]),
+    captureTimeout: 0,
+  });
+  let current = initial;
+  let invalid = false;
+  const bridge: SharedGraph = {
+    read() {
+      return current.graph;
+    },
+    get blocked() {
+      return invalid;
+    },
+    subscribe(listener) {
+      function update(
+        _bytes: Uint8Array,
+        _origin: unknown,
+        _doc: Y.Doc,
+        tx: Y.Transaction,
+      ) {
+        try {
+          current = read(doc, invalid ? undefined : current, tx);
+          invalid = false;
+        } catch (error) {
+          // The provider has already applied this update. Freeze the last
+          // validated snapshot until a complete, valid state arrives.
+          invalid = true;
+          listener();
+          if (options.onError) options.onError(error);
+          else console.error('Invalid Canvas update', error);
+          return;
+        }
+        listener();
+      }
+      doc.on('update', update);
+      return () => {
+        doc.off('update', update);
+        doc.off('destroy', store.dispose);
+        manager.destroy();
+      };
+    },
+    commit(before, after) {
+      applyCanvasChanges(
+        doc,
+        // Diff against the actual wire graph. Two concurrent identical
+        // edges project as one, so deleting it must also remove its twin.
+        current.source,
+        {title: '', graph: encode(after, before, current.source.graph)},
+        origin,
+      );
+    },
+    undo() {
+      manager.undo();
+    },
+    redo() {
+      manager.redo();
+    },
+    get canUndo() {
+      return manager.canUndo();
+    },
+    get canRedo() {
+      return manager.canRedo();
+    },
+  };
+  const store = new CanvasSession(options, bridge);
+  doc.on('destroy', store.dispose);
+  return store;
+}

@@ -1,3 +1,4 @@
+import { resizeHandleLayout } from "@glowloom/canvas/react";
 import { useCanvasPreviewOnly } from "../lib/canvas-media-context.ts";
 import {
   generatorInsets,
@@ -2041,52 +2042,6 @@ function BatchFrame({
     </div>
   );
 }
-const resizeHandles: {
-  handle: CanvasResizeHandle;
-  label: string;
-  cursor: string;
-}[] = [
-  {
-    handle: "top-left",
-    label: "左上角",
-    cursor: "nwse-resize",
-  },
-  {
-    handle: "top",
-    label: "上边",
-    cursor: "ns-resize",
-  },
-  {
-    handle: "top-right",
-    label: "右上角",
-    cursor: "nesw-resize",
-  },
-  {
-    handle: "right",
-    label: "右边",
-    cursor: "ew-resize",
-  },
-  {
-    handle: "bottom-right",
-    label: "右下角",
-    cursor: "nwse-resize",
-  },
-  {
-    handle: "bottom",
-    label: "下边",
-    cursor: "ns-resize",
-  },
-  {
-    handle: "bottom-left",
-    label: "左下角",
-    cursor: "nesw-resize",
-  },
-  {
-    handle: "left",
-    label: "左边",
-    cursor: "ew-resize",
-  },
-];
 function ResizeHandles({
   scale,
   onPointerDown,
@@ -2101,72 +2056,50 @@ function ResizeHandles({
 }) {
   // Hot zones stay in screen pixels while the node body follows canvas zoom.
   const unit = 1 / Math.max(scale, 0.01);
-  return resizeHandles.map(({ handle, label, cursor }) => {
-    const corner = handle.includes("-");
-    const horizontal = handle === "top" || handle === "bottom";
-    const position: React.CSSProperties = corner
-      ? {
-          [handle.includes("left") ? "left" : "right"]: -16 * unit,
-          [handle.includes("top") ? "top" : "bottom"]: -16 * unit,
-          width: 24 * unit,
-          height: 24 * unit,
-        }
-      : horizontal
-        ? {
-            left: 12 * unit,
-            right: 12 * unit,
-            [handle]: -9 * unit,
-            width: "auto",
-            height: 10 * unit,
-          }
-        : {
-            top: 12 * unit,
-            bottom: 12 * unit,
-            [handle]: -9 * unit,
-            width: 10 * unit,
-            height: "auto",
-          };
-    return (
-      <Button
-        key={handle}
-        variant="ghost"
-        size="icon-lg"
-        aria-label={`调整节点大小：${label}`}
-        title={`拖动或方向键调整${label}${handle.includes("-") ? "" : "；Enter 重置该方向尺寸"}`}
-        data-canvas-no-pan
-        data-canvas-resize-handle
-        className="canvas-node-resize absolute z-50"
-        style={{ ...position, cursor }}
-        onPointerDown={(event) => {
-          event.stopPropagation();
-          if (event.button === 0) onPointerDown(event, handle);
-        }}
-        onClick={(event) => event.stopPropagation()}
-        onDoubleClick={(event) => event.stopPropagation()}
-        onKeyDown={(event) => onKeyDown(event, handle)}
-      >
-        {handle === "bottom-right" && (
-          <svg
-            aria-hidden="true"
-            viewBox="0 0 16 16"
-            className="canvas-node-resize-mark"
-            style={{
-              width: 16 * unit,
-              height: 16 * unit,
-              right: 22 * unit,
-              bottom: 22 * unit,
-            }}
-          >
-            <path
-              d="M4 12 12 4M8 12 12 8"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.2"
-              strokeLinecap="round"
-            />
-          </svg>
-        )}
-      </Button>
-    );
-  });
+  return resizeHandleLayout(scale).map(
+    ({ handle, label, cursor, position }) => {
+      return (
+        <Button
+          key={handle}
+          variant="ghost"
+          size="icon-lg"
+          aria-label={`调整节点大小：${label}`}
+          title={`拖动或方向键调整${label}${handle.includes("-") ? "" : "；Enter 重置该方向尺寸"}`}
+          data-canvas-no-pan
+          data-canvas-resize-handle
+          className="canvas-node-resize absolute z-50"
+          style={{ ...position, cursor }}
+          onPointerDown={(event) => {
+            event.stopPropagation();
+            if (event.button === 0) onPointerDown(event, handle);
+          }}
+          onClick={(event) => event.stopPropagation()}
+          onDoubleClick={(event) => event.stopPropagation()}
+          onKeyDown={(event) => onKeyDown(event, handle)}
+        >
+          {handle === "bottom-right" && (
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 16 16"
+              className="canvas-node-resize-mark"
+              style={{
+                width: 16 * unit,
+                height: 16 * unit,
+                right: 22 * unit,
+                bottom: 22 * unit,
+              }}
+            >
+              <path
+                d="M4 12 12 4M8 12 12 8"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.2"
+                strokeLinecap="round"
+              />
+            </svg>
+          )}
+        </Button>
+      );
+    },
+  );
 }
