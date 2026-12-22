@@ -67,6 +67,7 @@ import {
 } from "@/api/identity";
 import { useReadBoundary } from "@/components/governance/use-read-boundary";
 import { AvatarEditor } from "@/components/account/avatar-editor";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
   Confirmation,
   type ConfirmAction,
@@ -304,18 +305,32 @@ function TeamAdministration() {
     {
       id: "name",
       header: "团队",
-      cell: ({ row }) => (
-        <div className="flex min-w-0 flex-col gap-1">
-          <span className="break-words whitespace-normal">
-            {row.original.name}
-          </span>
-          {mobile ? (
-            <span className="text-xs text-muted-foreground">
-              {row.original.member_count ?? 0} 位成员
-            </span>
-          ) : null}
-        </div>
-      ),
+      cell: ({ row }) => {
+        const teamName = row.original.name?.trim() || "团队";
+        return (
+          <div className="flex min-w-0 items-center gap-3 text-left">
+            <Avatar className="size-9" aria-hidden="true">
+              <AvatarImage
+                src={row.original.avatar_url || undefined}
+                alt={teamName}
+              />
+              <AvatarFallback>
+                {Array.from(teamName)[0]?.toLocaleUpperCase() || "织"}
+              </AvatarFallback>
+            </Avatar>
+            <div className="flex min-w-0 flex-col gap-1">
+              <span className="break-words whitespace-normal">
+                {row.original.name}
+              </span>
+              {mobile ? (
+                <span className="text-xs text-muted-foreground">
+                  {row.original.member_count ?? 0} 位成员
+                </span>
+              ) : null}
+            </div>
+          </div>
+        );
+      },
     },
     {
       id: "admins",

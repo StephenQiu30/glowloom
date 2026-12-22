@@ -85,10 +85,10 @@ func (t *teamTx) RequireRecentAuthentication() error {
 }
 func (t *teamTx) Spaces() ([]application.Space, error) {
 	spaces := []application.Space{}
-	err := t.db.Raw(`SELECT s.id,s.kind,NULL::uuid AS team_id,'个人空间' AS name,'owner' AS role,true AS writable,'' AS read_only_reason FROM workspace.creation_scope s WHERE s.kind='personal' AND s.owner_user_id=?
+	err := t.db.Raw(`SELECT s.id,s.kind,NULL::uuid AS team_id,'个人空间' AS name,'owner' AS role,true AS writable,'' AS read_only_reason,u.avatar_asset_id AS avatar_id FROM workspace.creation_scope s JOIN identity."user" u ON u.id=s.owner_user_id WHERE s.kind='personal' AND s.owner_user_id=?
 UNION ALL
 SELECT s.id,s.kind,t.id AS team_id,t.name,m.role,(t.status='active' AND NOT t.governance_blocked AND m.role <> 'viewer') AS writable,
-CASE WHEN t.governance_blocked THEN 'governance_blocked' WHEN t.status='archived' THEN 'archived' WHEN m.role='viewer' THEN 'viewer' ELSE '' END AS read_only_reason
+CASE WHEN t.governance_blocked THEN 'governance_blocked' WHEN t.status='archived' THEN 'archived' WHEN m.role='viewer' THEN 'viewer' ELSE '' END AS read_only_reason,t.avatar_asset_id AS avatar_id
 FROM workspace.creation_scope s JOIN workspace.team t ON t.id=s.team_id JOIN workspace.team_member m ON m.team_id=t.id WHERE s.kind='team' AND m.user_id=? AND m.status='active' AND t.status IN ('active','archived') ORDER BY kind,id`, t.actor.ID, t.actor.ID).Scan(&spaces).Error
 	return spaces, err
 }

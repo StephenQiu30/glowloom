@@ -51,7 +51,11 @@ export function TeamDirectory({
                     onSelect(team.team_id);
                   }}
                 >
-                  <SpaceAvatar small name={team.name} />
+                  <SpaceAvatar
+                    small
+                    name={team.name}
+                    avatarUrl={team.avatar_url}
+                  />
                   <ItemContent className="min-w-0">
                     <ItemTitle className="max-w-full">
                       <span className="truncate">{team.name}</span>

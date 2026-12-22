@@ -49,14 +49,21 @@ type TeamCursorSigner interface {
 
 // TeamDirectory serves filtered current membership and removed-member history.
 type TeamDirectory struct {
-	store  TeamStore
-	signer TeamCursorSigner
-	now    func() time.Time
+	store      TeamStore
+	signer     TeamCursorSigner
+	avatarURLs AvatarURLResolver
+	now        func() time.Time
 }
 
 // NewTeamDirectory injects the existing transaction store, cursor key and clock.
 func NewTeamDirectory(store TeamStore, signer TeamCursorSigner, now func() time.Time) *TeamDirectory {
 	return &TeamDirectory{store: store, signer: signer, now: now}
+}
+
+// WithAvatarURLs binds a batch avatar URL resolver for member directory reads.
+func (s *TeamDirectory) WithAvatarURLs(resolve AvatarURLResolver) *TeamDirectory {
+	s.avatarURLs = resolve
+	return s
 }
 
 func normalizeMemberFilter(f MemberFilter) (MemberFilter, error) {
@@ -133,6 +140,18 @@ func (s *TeamDirectory) List(ctx context.Context, actor identity.Principal, id u
 		page.Items = values
 		return nil
 	})
+	if err == nil && s.avatarURLs != nil && len(page.Items) > 0 {
+		ids := make([]*uuid.UUID, len(page.Items))
+		for i := range page.Items {
+			ids[i] = page.Items[i].AvatarID
+		}
+		urls := resolveBoundAvatarURLs(ctx, s.avatarURLs, ids)
+		for i := range page.Items {
+			if page.Items[i].AvatarID != nil {
+				page.Items[i].AvatarURL = urls[*page.Items[i].AvatarID]
+			}
+		}
+	}
 	return page, err
 }
 

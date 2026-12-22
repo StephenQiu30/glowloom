@@ -35,6 +35,32 @@ var (
 	ErrInvalidTeam = errors.New("invalid team input")
 )
 
+// AvatarURLResolver resolves short-lived preview URLs for a batch of bound avatar asset IDs.
+// Unavailable assets are omitted from the returned map so list and detail reads stay resilient.
+type AvatarURLResolver func(context.Context, []uuid.UUID) map[uuid.UUID]string
+
+func resolveBoundAvatarURLs(ctx context.Context, resolver AvatarURLResolver, assetIDs []*uuid.UUID) map[uuid.UUID]string {
+	if resolver == nil || len(assetIDs) == 0 {
+		return nil
+	}
+	seen := make(map[uuid.UUID]struct{}, len(assetIDs))
+	ids := make([]uuid.UUID, 0, len(assetIDs))
+	for _, id := range assetIDs {
+		if id == nil || *id == uuid.Nil {
+			continue
+		}
+		if _, ok := seen[*id]; ok {
+			continue
+		}
+		seen[*id] = struct{}{}
+		ids = append(ids, *id)
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	return resolver(ctx, ids)
+}
+
 // Team contains current team facts; transports must omit the physical storage ID.
 type Team struct {
 	ID, ScopeID, PhysicalScopeID          uuid.UUID
@@ -43,6 +69,7 @@ type Team struct {
 	InvitationEnabled, GovernanceBlocked  bool
 	CreatedAt                             time.Time
 	AvatarID                              *uuid.UUID
+	AvatarURL                             string
 }
 
 // TeamMember contains the role-appropriate directory projection.
@@ -50,6 +77,7 @@ type TeamMember struct {
 	UserID                uuid.UUID
 	DisplayName, Role     string
 	AvatarID              *uuid.UUID
+	AvatarURL             string
 	Email, Status, Source *string
 	Revision              *int64
 	JoinedAt              time.Time
@@ -113,6 +141,8 @@ type Space struct {
 	ID               uuid.UUID
 	Kind, Name, Role string
 	TeamID           *uuid.UUID
+	AvatarID         *uuid.UUID
+	AvatarURL        string
 	Writable         bool
 	ReadOnlyReason   string
 }
@@ -134,6 +164,18 @@ func (s *Teams) Spaces(ctx context.Context, actor identity.Principal) (SpaceDire
 		result = SpaceDirectory{Items: items, TeamCreationEnabled: tx.CreationEnabled()}
 		return nil
 	})
+	if err == nil && s.avatarURLs != nil && len(result.Items) > 0 {
+		ids := make([]*uuid.UUID, len(result.Items))
+		for i := range result.Items {
+			ids[i] = result.Items[i].AvatarID
+		}
+		urls := resolveBoundAvatarURLs(ctx, s.avatarURLs, ids)
+		for i := range result.Items {
+			if result.Items[i].AvatarID != nil {
+				result.Items[i].AvatarURL = urls[*result.Items[i].AvatarID]
+			}
+		}
+	}
 	return result, err
 }
 
@@ -196,12 +238,19 @@ type TeamStore interface {
 
 // Teams implements team creation, directories and membership lifecycle.
 type Teams struct {
-	store TeamStore
-	now   func() time.Time
+	store      TeamStore
+	now        func() time.Time
+	avatarURLs AvatarURLResolver
 }
 
 // NewTeams injects the existing team store and server clock.
 func NewTeams(store TeamStore, now func() time.Time) *Teams { return &Teams{store: store, now: now} }
+
+// WithAvatarURLs binds a batch avatar URL resolver for team and space projections.
+func (s *Teams) WithAvatarURLs(resolve AvatarURLResolver) *Teams {
+	s.avatarURLs = resolve
+	return s
+}
 
 func validTeamText(text string, minimum, maximum int) bool {
 	if !utf8.ValidString(text) || utf8.RuneCountInString(text) < minimum || utf8.RuneCountInString(text) > maximum {
@@ -275,6 +324,9 @@ func (s *Teams) CreateWithAvatar(ctx context.Context, actor identity.Principal, 
 func (s *Teams) Read(ctx context.Context, actor identity.Principal, id uuid.UUID) (Team, error) {
 	var result Team
 	err := s.store.TeamTransaction(ctx, actor, s.now, func(tx TeamTx) error { var err error; result, err = tx.LoadTeam(id); return err })
+	if err == nil && result.AvatarID != nil && s.avatarURLs != nil {
+		result.AvatarURL = resolveBoundAvatarURLs(ctx, s.avatarURLs, []*uuid.UUID{result.AvatarID})[*result.AvatarID]
+	}
 	return result, err
 }
 

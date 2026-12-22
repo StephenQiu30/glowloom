@@ -18,6 +18,7 @@ type PlatformTeam struct {
 	ID                 uuid.UUID  `json:"id"`
 	Name               string     `json:"name"`
 	AvatarID           *uuid.UUID `json:"avatar_asset_id"`
+	AvatarURL          string     `json:"avatar_url,omitempty"`
 	CreatedBy          uuid.UUID  `json:"created_by"`
 	Status             string     `json:"status"`
 	ResumeStatus       *string    `json:"resume_status"`
@@ -53,15 +54,23 @@ type PlatformTeamPage struct {
 
 // PlatformTeams governs team lifecycle without becoming a team member.
 type PlatformTeams struct {
-	store  TeamStore
-	signer TeamCursorSigner
-	now    func() time.Time
+	store      TeamStore
+	signer     TeamCursorSigner
+	avatarURLs AvatarURLResolver
+	now        func() time.Time
 }
 
 // NewPlatformTeams injects current identity checks, signing and the clock.
 func NewPlatformTeams(store TeamStore, signer TeamCursorSigner, now func() time.Time) *PlatformTeams {
 	return &PlatformTeams{store: store, signer: signer, now: now}
 }
+
+// WithAvatarURLs binds a batch avatar URL resolver for platform team list and detail reads.
+func (s *PlatformTeams) WithAvatarURLs(resolve AvatarURLResolver) *PlatformTeams {
+	s.avatarURLs = resolve
+	return s
+}
+
 func (s *PlatformTeams) Read(ctx context.Context, a identity.Principal, id uuid.UUID) (PlatformTeam, error) {
 	var out PlatformTeam
 	err := s.store.TeamTransaction(ctx, a, s.now, func(tx TeamTx) error {
@@ -72,6 +81,9 @@ func (s *PlatformTeams) Read(ctx context.Context, a identity.Principal, id uuid.
 		out, err = tx.LoadPlatformTeam(id)
 		return err
 	})
+	if err == nil && out.AvatarID != nil && s.avatarURLs != nil {
+		out.AvatarURL = resolveBoundAvatarURLs(ctx, s.avatarURLs, []*uuid.UUID{out.AvatarID})[*out.AvatarID]
+	}
 	return out, err
 }
 func (s *PlatformTeams) signature(a identity.Principal, f PlatformTeamFilter, payload string) []byte {
@@ -139,6 +151,18 @@ func (s *PlatformTeams) List(ctx context.Context, a identity.Principal, f Platfo
 		page.Items = items
 		return nil
 	})
+	if err == nil && s.avatarURLs != nil && len(page.Items) > 0 {
+		ids := make([]*uuid.UUID, len(page.Items))
+		for i := range page.Items {
+			ids[i] = page.Items[i].AvatarID
+		}
+		urls := resolveBoundAvatarURLs(ctx, s.avatarURLs, ids)
+		for i := range page.Items {
+			if page.Items[i].AvatarID != nil {
+				page.Items[i].AvatarURL = urls[*page.Items[i].AvatarID]
+			}
+		}
+	}
 	return page, err
 }
 

@@ -6024,6 +6024,7 @@ declare namespace API {
   type PlatformTeam = {
     administrator_count?: number;
     avatar_asset_id?: string;
+    avatar_url?: string;
     created_at?: string;
     created_by?: string;
     governance_blocked?: boolean;
@@ -8278,6 +8279,7 @@ declare namespace API {
   };
 
   type SpaceView = {
+    avatar_url?: string;
     id: string;
     kind: string;
     name: string;
@@ -8989,6 +8991,7 @@ declare namespace API {
   type TeamMemberView = {
     access_available?: boolean;
     avatar_asset_id: string;
+    avatar_url?: string;
     display_name: string;
     email?: string;
     joined_at?: string;
@@ -9020,6 +9023,7 @@ declare namespace API {
 
   type TeamView = {
     avatar_asset_id?: string;
+    avatar_url?: string;
     capabilities: string[];
     governance_blocked: boolean;
     id: string;

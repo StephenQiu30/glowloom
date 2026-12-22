@@ -25,7 +25,6 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   getTeamCredits,
   listTeamMembers,
-  teamMemberAvatar,
   removeTeamMember,
   restoreTeamMember,
   suspendTeamMember,
@@ -33,7 +32,7 @@ import {
   proposeTransfer,
 } from "@/api/identity";
 import { useOptionalSession } from "@/components/auth/session";
-import { BoundAvatar } from "@/components/account/avatar-editor";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import type { ConfirmAction } from "@/components/governance/confirmation";
 import { authErrorMessage } from "@/components/auth/contracts";
 import { Button } from "@/components/ui/button";
@@ -250,17 +249,15 @@ export function MemberDirectory({
       cell: ({ row: { original: m } }) => (
         <div className="flex min-w-0 items-center gap-2 text-left">
           <div className="hidden md:block">
-            <BoundAvatar
-              key={m.avatar_asset_id || "default"}
-              decorative
-              label={m.display_name}
-              size="menu"
-              assetID={m.avatar_asset_id}
-              cacheKey={`team-member:${team.id}:${m.user_id}`}
-              load={(signal) =>
-                teamMemberAvatar({ id: team.id, uid: m.user_id }, { signal })
-              }
-            />
+            <Avatar className="size-9" aria-hidden="true">
+              <AvatarImage
+                src={m.avatar_url || undefined}
+                alt={m.display_name}
+              />
+              <AvatarFallback>
+                {Array.from(m.display_name.trim())[0] || "织"}
+              </AvatarFallback>
+            </Avatar>
           </div>
           <div className="min-w-0">
             <div

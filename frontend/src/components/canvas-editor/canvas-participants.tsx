@@ -97,7 +97,12 @@ type Context = DirectoryContext &
     writable?: boolean;
     localActivity?: CanvasActivity | null;
   };
-type Person = { id: string; name: string; assetID: string };
+type Person = {
+  id: string;
+  name: string;
+  assetID: string;
+  avatarURL?: string;
+};
 
 // Cursor labels and gesture badges mount and unmount throughout a drag.
 // Keep directory revalidation with the roster, keyed by membership and scope.
@@ -133,6 +138,7 @@ function useParticipantDirectory(context: DirectoryContext | null) {
               id: member.user_id,
               name: member.display_name,
               assetID: member.avatar_asset_id,
+              avatarURL: member.avatar_url,
             };
         }
         cursor = page.next_cursor || undefined;
@@ -165,7 +171,7 @@ export function useCanvasParticipant(
       }
     : (!profile.error && profile.data?.[id]) || { id, name: "", assetID: "" };
   const avatar = useSWR(
-    loadAvatar && person.assetID
+    loadAvatar && person.assetID && (self || !person.avatarURL)
       ? [
           "canvas-participant-avatar",
           context.actor.id,
@@ -204,7 +210,12 @@ export function useCanvasParticipant(
           : "在线",
     name: person.name.trim() || (self ? "我" : "协作者"),
     self,
-    url: !avatar.error ? avatar.data?.url : undefined,
+    url:
+      !self && person.avatarURL
+        ? person.avatarURL
+        : !avatar.error
+          ? avatar.data?.url
+          : undefined,
     loading: !self && profile.isLoading,
     unavailable:
       !self &&

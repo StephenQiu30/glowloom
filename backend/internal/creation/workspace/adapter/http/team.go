@@ -88,6 +88,7 @@ type TeamView struct {
 	ID                 uuid.UUID  `json:"id" binding:"required"`
 	Name               string     `json:"name" binding:"required"`
 	AvatarID           *uuid.UUID `json:"avatar_asset_id"`
+	AvatarURL          string     `json:"avatar_url,omitempty"`
 	Status             string     `json:"status" binding:"required"`
 	GovernanceBlocked  bool       `json:"governance_blocked" binding:"required"`
 	Revision           string     `json:"revision" binding:"required"`
@@ -104,6 +105,7 @@ type SpaceView struct {
 	Kind           string     `json:"kind" binding:"required"`
 	TeamID         *uuid.UUID `json:"team_id" binding:"required"`
 	Name           string     `json:"name" binding:"required"`
+	AvatarURL      string     `json:"avatar_url,omitempty"`
 	Role           string     `json:"role" binding:"required"`
 	Writable       bool       `json:"writable" binding:"required"`
 	ReadOnlyReason string     `json:"read_only_reason,omitempty" enums:"viewer,archived,governance_blocked"`
@@ -114,6 +116,7 @@ type TeamMemberView struct {
 	UserID             uuid.UUID  `json:"user_id" binding:"required"`
 	DisplayName        string     `json:"display_name" binding:"required"`
 	AvatarID           *uuid.UUID `json:"avatar_asset_id" binding:"required"`
+	AvatarURL          string     `json:"avatar_url,omitempty"`
 	Role               string     `json:"role" binding:"required"`
 	Email              *string    `json:"email,omitempty"`
 	Status             *string    `json:"status,omitempty"`
@@ -147,7 +150,7 @@ func teamView(team application.Team) TeamView {
 	if team.ActorRole == application.TeamOwner && team.Status == "archived" && !team.GovernanceBlocked {
 		caps = append(caps, "team:restore")
 	}
-	return TeamView{AvatarID: team.AvatarID, ID: team.ID, Name: team.Name, Status: team.Status, GovernanceBlocked: team.GovernanceBlocked, Revision: strconv.FormatInt(team.Revision, 10), MembershipRevision: strconv.FormatInt(team.MemberRevision, 10), Role: team.ActorRole, MemberCount: team.MemberCount, InvitationEnabled: team.InvitationEnabled, Capabilities: caps}
+	return TeamView{AvatarID: team.AvatarID, AvatarURL: team.AvatarURL, ID: team.ID, Name: team.Name, Status: team.Status, GovernanceBlocked: team.GovernanceBlocked, Revision: strconv.FormatInt(team.Revision, 10), MembershipRevision: strconv.FormatInt(team.MemberRevision, 10), Role: team.ActorRole, MemberCount: team.MemberCount, InvitationEnabled: team.InvitationEnabled, Capabilities: caps}
 }
 func teamProblem(c *gin.Context, err error) {
 	status, code := 500, "internal_error"
@@ -202,7 +205,7 @@ func (h *TeamHandler) spaces(c *gin.Context) {
 	}
 	items := make([]SpaceView, 0, len(values.Items))
 	for _, v := range values.Items {
-		items = append(items, SpaceView{v.ID, v.Kind, v.TeamID, v.Name, v.Role, v.Writable, v.ReadOnlyReason})
+		items = append(items, SpaceView{ID: v.ID, Kind: v.Kind, TeamID: v.TeamID, Name: v.Name, AvatarURL: v.AvatarURL, Role: v.Role, Writable: v.Writable, ReadOnlyReason: v.ReadOnlyReason})
 	}
 	c.JSON(200, SpacePageView{Items: items, TeamCreationEnabled: values.TeamCreationEnabled})
 }
@@ -326,7 +329,7 @@ func (h *TeamHandler) members(c *gin.Context) {
 	c.JSON(200, TeamMemberPageView{MemberCount: page.MemberCount, Items: items, NextCursor: page.NextCursor, AsOf: page.AsOf})
 }
 func teamMemberView(v application.TeamMember) TeamMemberView {
-	row := TeamMemberView{UserID: v.UserID, DisplayName: v.DisplayName, AvatarID: v.AvatarID, Role: v.Role, Email: v.Email, Status: v.Status, Source: v.Source, AccessAvailable: v.AccessAvailable, LastTeamActivityAt: v.LastTeamActivityAt}
+	row := TeamMemberView{UserID: v.UserID, DisplayName: v.DisplayName, AvatarID: v.AvatarID, AvatarURL: v.AvatarURL, Role: v.Role, Email: v.Email, Status: v.Status, Source: v.Source, AccessAvailable: v.AccessAvailable, LastTeamActivityAt: v.LastTeamActivityAt}
 	if v.Revision != nil {
 		revision := strconv.FormatInt(*v.Revision, 10)
 		row.Revision = &revision

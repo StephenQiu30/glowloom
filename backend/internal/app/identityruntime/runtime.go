@@ -113,7 +113,7 @@ func RegisterSelf(database *gorm.DB, auth *identityapp.Auth, cfg config.Config, 
 		logos := pgmedia.NewProviderLogoStore(database, mediawire.NewAvatarActorAccess, mediawire.NewStorageCleanupRoutes)
 		mediahttp.NewProviderLogoHandler(mediaapp.NewRoutedProviderLogoService(logos, routedObjects, now), mediaapp.NewProviderLogoQuery(logos, routedObjects, now, cfg.ObjectStorage.Access.PreviewTTL), resolveMediaActor).Register(group)
 		sessions.Register(group)
-		platformUserAvatarURLs := func(ctx context.Context, assets []uuid.UUID) map[uuid.UUID]string {
+		boundAvatarURLs := func(ctx context.Context, assets []uuid.UUID) map[uuid.UUID]string {
 			ttl := cfg.ObjectStorage.Access.PreviewTTL
 			if ttl < time.Second || ttl > 15*time.Minute {
 				return nil
@@ -138,7 +138,7 @@ func RegisterSelf(database *gorm.DB, auth *identityapp.Auth, cfg config.Config, 
 			}
 			return urls
 		}
-		http.NewPlatformDirectoryHandler(identityapp.NewPlatformDirectory(pgidentity.NewPlatformDirectoryStore(database), protector, now).WithAvatarURLs(platformUserAvatarURLs)).Register(group)
+		http.NewPlatformDirectoryHandler(identityapp.NewPlatformDirectory(pgidentity.NewPlatformDirectoryStore(database), protector, now).WithAvatarURLs(boundAvatarURLs)).Register(group)
 		exportStore := pgidentity.NewDirectoryExportStore(database, mediawire.NewIdentityExportLedger)
 		var exportService *identityapp.DirectoryExport
 		exportObjects := mediaobjects.NewRoutedIdentityExportObjects(registry, exportStore)
@@ -148,10 +148,10 @@ func RegisterSelf(database *gorm.DB, auth *identityapp.Auth, cfg config.Config, 
 		invitations.Register(group)
 		teams := pgworkspace.NewTeamProfileStore(database, func(tx *gorm.DB) workspaceapp.TeamActorAccess { return pgidentity.NewTeamActorStore(tx, protector) }, func(tx *gorm.DB) workspaceapp.TeamAvatarAccess { return pgmedia.NewAvatarAccess(tx) })
 		teams.WithCredits(func(tx *gorm.DB) workspaceapp.TeamCreditBook { return pggateway.NewTeamCreditBook(tx) })
-		teamService := workspaceapp.NewTeams(teams, now)
-		workspacehttp.NewTeamHandler(teamService, workspaceapp.NewTeamDirectory(teams, protector, now)).Register(group)
+		teamService := workspaceapp.NewTeams(teams, now).WithAvatarURLs(boundAvatarURLs)
+		workspacehttp.NewTeamHandler(teamService, workspaceapp.NewTeamDirectory(teams, protector, now).WithAvatarURLs(boundAvatarURLs)).Register(group)
 		workspacehttp.NewTeamLifecycleHandler(teamService).Register(group)
-		workspacehttp.NewPlatformTeamHandler(workspaceapp.NewPlatformTeams(teams, protector, now)).Register(group)
+		workspacehttp.NewPlatformTeamHandler(workspaceapp.NewPlatformTeams(teams, protector, now).WithAvatarURLs(boundAvatarURLs)).Register(group)
 		teamAvatars := workspaceapp.NewRoutedTeamAvatars(teams, routedObjects, now, cfg.ObjectStorage.Access.PreviewTTL)
 		workspacehttp.NewTeamAvatarHandler(teamAvatars).Register(group)
 		http.NewEventHandler(identityapp.NewEventQuery(pgidentity.NewEventStore(database), protector, now)).Register(group)

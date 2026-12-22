@@ -14,9 +14,9 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useVisibleRefresh } from "@/hooks/use-visible-refresh";
-import { getTeam, leaveTeam, teamAvatar } from "@/api/identity";
+import { getTeam, leaveTeam } from "@/api/identity";
 import { archiveTeam, restoreTeam, updateTeamSettings } from "@/api/workspace";
-import { BoundAvatar } from "@/components/account/avatar-editor";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { authErrorMessage } from "@/components/auth/contracts";
 import {
   Confirmation,
@@ -303,14 +303,12 @@ export function TeamDetails({
         ) : (
           <div className="flex min-w-0 items-center gap-3">
             {team && (
-              <BoundAvatar
-                assetID={team.avatar_asset_id}
-                cacheKey={`team:${id}`}
-                load={(signal) => teamAvatar({ id }, { signal })}
-                label={title}
-                size="compact"
-                decorative
-              />
+              <Avatar className="size-12" aria-hidden="true">
+                <AvatarImage src={team.avatar_url || undefined} alt={title} />
+                <AvatarFallback>
+                  {Array.from(title.trim())[0] || "织"}
+                </AvatarFallback>
+              </Avatar>
             )}
             <div className="grid min-w-0 gap-0.5">
               <h2 className="truncate text-base font-medium" title={title}>

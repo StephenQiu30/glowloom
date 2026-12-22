@@ -45,7 +45,7 @@ function SpaceOption({
       textValue={name}
       className={styles.option}
     >
-      <SpaceAvatar name={name} />
+      <SpaceAvatar name={name} avatarUrl={space.avatar_url} />
       <span className="flex min-w-0 flex-col">
         <span className="truncate">{name}</span>
         <span className={styles.caption}>{detail}</span>
@@ -115,6 +115,7 @@ export function SidebarSpaceMenu({
           >
             <SpaceAvatar
               name={selected?.kind === "team" ? label : account}
+              avatarUrl={selected?.avatar_url}
               small
             />
             {!compact && (
