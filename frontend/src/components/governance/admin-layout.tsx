@@ -3,10 +3,7 @@ import { IconAction } from "@/components/ui/icon-action";
 import { X } from "lucide-react";
 import type { ReactNode } from "react";
 import { PageHeader } from "@/components/layout/page-header";
-import {
-  PageActionToolbar,
-  PageToolbar,
-} from "@/components/layout/page-toolbar";
+import { PageActionToolbar } from "@/components/layout/page-toolbar";
 import { ToolbarGroup } from "@/components/ui/toolbar";
 
 /** Selected actions occupy the same space as the default page actions. */
@@ -15,16 +12,6 @@ export function SelectionToolbar({ children }: { children: ReactNode }) {
     <ToolbarGroup appearance="plain" data-toolbar-default className="flex-wrap">
       {children}
     </ToolbarGroup>
-  );
-}
-
-export function AdminHeaderTitle({ title }: { title: string }) {
-  return (
-    <PageToolbar portal>
-      <span className="truncate text-[15px] font-medium text-foreground">
-        {title}
-      </span>
-    </PageToolbar>
   );
 }
 

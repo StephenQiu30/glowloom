@@ -8,10 +8,7 @@ import {
   isPlatformAdmin,
   PLATFORM_ADMIN_ROLE,
 } from "@/components/auth/platform-role";
-import {
-  AdminHeaderTitle,
-  SelectionToolbar,
-} from "@/components/governance/admin-layout";
+import { SelectionToolbar } from "@/components/governance/admin-layout";
 import { IconAction } from "@/components/ui/icon-action";
 import { CopyValue } from "@/components/insights/shared";
 import {
@@ -314,7 +311,6 @@ function UserAdministration() {
     );
   return (
     <div className="admin-page user-directory">
-      <AdminHeaderTitle title="用户管理" />
       <h1 className="sr-only">用户管理</h1>
       <PageActionToolbar
         label="用户目录操作"

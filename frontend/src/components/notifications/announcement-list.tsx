@@ -7,10 +7,7 @@ import { PageActionToolbar } from "@/components/layout/page-toolbar";
 import dynamic from "next/dynamic";
 import { ButtonGroup } from "@/components/ui/button-group";
 import { isPlatformAdmin } from "@/components/auth/platform-role";
-import {
-  AdminHeaderTitle,
-  SelectionToolbar,
-} from "@/components/governance/admin-layout";
+import { SelectionToolbar } from "@/components/governance/admin-layout";
 import { usePageSelection } from "@/components/governance/use-page-selection";
 import { IconAction } from "@/components/ui/icon-action";
 import {
@@ -140,7 +137,6 @@ export function AnnouncementList() {
   return (
     <PageLayout screen="platform/notifications" hideSearch>
       <div className="admin-page">
-        <AdminHeaderTitle title="通知管理" />
         <h1 className="sr-only">通知管理</h1>
         <PageActionToolbar
           label="通知管理工具栏"

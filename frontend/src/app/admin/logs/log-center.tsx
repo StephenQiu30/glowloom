@@ -19,7 +19,6 @@ import { useOptionalSession } from "@/components/auth/session";
 import { EventList } from "./event-list";
 import { IssueInvestigations, SampleComparison } from "./investigation";
 import { PageLayout } from "@/components/layout/page-layout";
-import { AdminHeaderTitle } from "@/components/governance/admin-layout";
 import { HeaderNavigation } from "@/components/layout/header-navigation";
 import { Button } from "@/components/ui/button";
 import {
@@ -285,7 +284,6 @@ function Workspace({
     <PageLayout screen="platform/logs" hideSearch>
       <section className="grid w-full min-w-0 gap-4">
         <h1 className="sr-only">日志与诊断</h1>
-        {!showLogTabs && <AdminHeaderTitle title="日志与诊断" />}
         {showingLogData && (
           <PageActionToolbar
             label="日志服务工具栏"
