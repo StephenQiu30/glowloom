@@ -646,7 +646,10 @@ export function UnifiedGatewayConsole({
                   placeholder="筛选模型 ID…"
                   className="w-44 max-w-48"
                 />
-                <Select value={reqStateFilter} onValueChange={setReqStateFilter}>
+                <Select
+                  value={reqStateFilter}
+                  onValueChange={setReqStateFilter}
+                >
                   <SelectTrigger className="w-32">
                     <SelectValue />
                   </SelectTrigger>

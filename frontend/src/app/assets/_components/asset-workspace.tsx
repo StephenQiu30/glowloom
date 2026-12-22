@@ -9,7 +9,10 @@ import { useSpace } from "@/components/spaces/space-context";
 import { useLoginDialog } from "@/components/layout/basic-layout";
 import { PageHeader } from "@/components/layout/page-header";
 import { PageLayout } from "@/components/layout/page-layout";
-import { PageActionToolbar, PageToolbar } from "@/components/layout/page-toolbar";
+import {
+  PageActionToolbar,
+  PageToolbar,
+} from "@/components/layout/page-toolbar";
 import { ProductInlineSearch } from "@/components/layout/product-inline-search";
 import { HeaderNavigation } from "@/components/layout/header-navigation";
 import { ContentState } from "@/components/layout/content-state";
