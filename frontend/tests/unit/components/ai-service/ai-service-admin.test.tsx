@@ -261,7 +261,7 @@ describe("Unified AI Gateway Console (BeefTV-style)", () => {
               auth_mode: "api_key",
               supports_live_fetch: true,
               supports_manual_models: true,
-              curated_models: [],
+              curated_models: [{ id: "preset-only", display_name: "内置模型" }],
             },
           ],
         };
@@ -323,6 +323,11 @@ describe("Unified AI Gateway Console (BeefTV-style)", () => {
 
     // Step 1: Enter API Key and click 获取模型
     const keyInput = await screen.findByLabelText("API Key");
+    expect(screen.queryByText("内置模型")).toBeNull();
+    expect(screen.queryByText(/保存接入/)).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "获取模型" }).hasAttribute("disabled"),
+    ).toBe(true);
     fireEvent.change(keyInput, { target: { value: "sk-or-test-1234" } });
     fireEvent.click(screen.getByRole("button", { name: /获取模型/ }));
 
@@ -335,6 +340,11 @@ describe("Unified AI Gateway Console (BeefTV-style)", () => {
         "参考价 · USD / 百万 Token · 输入 0.0125 · 缓存 0.00025 · 输出 0.075",
       ),
     ).toBeTruthy();
+    fireEvent.change(keyInput, { target: { value: "sk-replacement" } });
+    expect(screen.queryByText("Claude Sonnet 4")).toBeNull();
+    expect(screen.queryByText(/保存接入/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "获取模型" }));
+    fireEvent.click(await screen.findByText("Claude Sonnet 4"));
     // Save channel
     fireEvent.click(screen.getByRole("button", { name: /保存接入/ }));
     await waitFor(() => {
@@ -345,7 +355,7 @@ describe("Unified AI Gateway Console (BeefTV-style)", () => {
       expect(post?.body).not.toHaveProperty("selected_models.0.purchase_price");
       expect(post?.body).toMatchObject({
         preset_id: "openrouter",
-        api_key: "sk-or-test-1234",
+        api_key: "sk-replacement",
         selected_models: [
           expect.objectContaining({
             upstream_model_id: "anthropic/claude-sonnet-4",

@@ -3,7 +3,7 @@ package catalog
 import (
 	"context"
 	"encoding/json"
-	"errors"
+
 	"fmt"
 	"io"
 	"net/http"
@@ -30,7 +30,7 @@ type DiscoveryRequest struct {
 // DiscoveryResponse returns verified connectivity status and all selectable models.
 type DiscoveryResponse struct {
 	Verified             bool                 `json:"verified"`
-	Source               string               `json:"source"` // live | curated_fallback | auth_only
+	Source               string               `json:"source"` // live | auth_only
 	Warning              string               `json:"warning,omitempty"`
 	SupportsManualModels bool                 `json:"supports_manual_models"`
 	Models               []model.CatalogModel `json:"models"`
@@ -49,7 +49,7 @@ func NewDiscoverer(client *adapter.FencedClient) *Discoverer {
 	return &Discoverer{Client: client}
 }
 
-// FetchModels validates credentials and returns live + curated models for any official or custom provider.
+// FetchModels returns only models listed by the current connection.
 func (d *Discoverer) FetchModels(ctx context.Context, req DiscoveryRequest) (DiscoveryResponse, error) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
@@ -76,15 +76,11 @@ func (d *Discoverer) FetchModels(ctx context.Context, req DiscoveryRequest) (Dis
 		return DiscoveryResponse{}, fmt.Errorf("%w: api_key or ak/sk credential is required", model.ErrInvalid)
 	}
 
-	// Non-listing media providers return curated catalog after checking required credentials.
+	// A credential alone cannot prove model access.
 	switch format {
 	case model.APIFormatVolcengineSpeech, model.APIFormatVolcengineMusic, model.APIFormatVolcengineAvatar, model.APIFormatVolcengineMotion:
 		return DiscoveryResponse{
-			Verified:             true,
-			Source:               "curated_fallback",
-			Warning:              "该服务商不提供在线模型列表接口，已展示内置常用模型，也可手动补充模型 ID",
-			SupportsManualModels: true,
-			Models:               cloneCurated(preset),
+			Source: "auth_only", Warning: "该供应商不支持获取目录，请手动添加模型 ID。", SupportsManualModels: true, Models: []model.CatalogModel{},
 		}, nil
 	}
 
@@ -109,33 +105,14 @@ func (d *Discoverer) FetchModels(ctx context.Context, req DiscoveryRequest) (Dis
 	}
 
 	if err != nil {
-		// Auth rejections (401/403) must fail fast so the operator fixes the API key immediately.
-		var upErr *adapter.UpstreamError
-		if isAuthError(err, &upErr) {
-			return DiscoveryResponse{}, err
-		}
-		// If a known preset has curated models (e.g. BytePlus / Vercel where /models may be restricted),
-		// gracefully return the curated catalog with a clear notice instead of dead-ending onboarding.
-		if hasPreset && len(preset.CuratedModels) > 0 {
-			return DiscoveryResponse{
-				Verified:             false,
-				Source:               "curated_fallback",
-				Warning:              fmt.Sprintf("在线拉取目录失败（%s），已回退展示内置目录，仍可直接勾选或手动添加", err.Error()),
-				SupportsManualModels: true,
-				Models:               cloneCurated(preset),
-			}, nil
-		}
 		return DiscoveryResponse{}, err
 	}
-
-	// Merge curated models that might not appear in /models (e.g., media models on Ark/Vercel/OpenAI)
-	// while keeping live models first and deduplicated.
-	merged := mergeLiveAndCurated(req.PresetID, format, models, preset.CuratedModels)
+	sort.SliceStable(models, func(i, j int) bool { return models[i].ID < models[j].ID })
 	return DiscoveryResponse{
 		Verified:             true,
 		Source:               "live",
 		SupportsManualModels: true,
-		Models:               merged,
+		Models:               models,
 	}, nil
 }
 
@@ -407,48 +384,6 @@ func applyExtraHeaders(req *http.Request, headers map[string]string) {
 		}
 		req.Header.Set(key, strings.TrimSpace(v))
 	}
-}
-
-func mergeLiveAndCurated(presetID string, format model.APIFormat, live, curated []model.CatalogModel) []model.CatalogModel {
-	out := make([]model.CatalogModel, 0, len(live)+len(curated))
-	seen := make(map[string]struct{}, len(live)+len(curated))
-	for _, m := range live {
-		seen[strings.ToLower(m.ID)] = struct{}{}
-		out = append(out, m)
-	}
-	for _, c := range curated {
-		if _, ok := seen[strings.ToLower(c.ID)]; ok {
-			continue
-		}
-		out = append(out, EnrichCatalogModel(presetID, format, c))
-	}
-	sort.SliceStable(out, func(i, j int) bool {
-		if out[i].Source != out[j].Source {
-			return out[i].Source == "live"
-		}
-		return out[i].ID < out[j].ID
-	})
-	return out
-}
-
-func cloneCurated(preset model.ProviderPreset) []model.CatalogModel {
-	out := make([]model.CatalogModel, 0, len(preset.CuratedModels))
-	for _, m := range preset.CuratedModels {
-		out = append(out, EnrichCatalogModel(preset.ID, preset.APIFormat, m))
-	}
-	return out
-}
-
-func isAuthError(err error, target **adapter.UpstreamError) bool {
-	if err == nil {
-		return false
-	}
-	var up *adapter.UpstreamError
-	if errors.As(err, &up) {
-		*target = up
-		return up.StatusCode == http.StatusUnauthorized || up.StatusCode == http.StatusForbidden
-	}
-	return false
 }
 
 func containsFold(items []string, needle string) bool {

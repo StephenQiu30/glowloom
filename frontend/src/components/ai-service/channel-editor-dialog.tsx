@@ -1,15 +1,8 @@
 "use client";
 
 import { ChannelPricingReview } from "./channel-pricing-review";
-import { useMemo, useState } from "react";
-import {
-  ArrowLeft,
-  Check,
-  ChevronDown,
-  Plus,
-  RefreshCw,
-  Search,
-} from "lucide-react";
+import { useMemo, useRef, useState } from "react";
+import { ArrowLeft, ChevronDown, Plus, Search } from "lucide-react";
 import { toast } from "@/components/feedback/notification";
 import { modelBrand, ProviderLogo } from "@/components/providers/provider-logo";
 import { Badge } from "@/components/ui/badge";
@@ -30,7 +23,14 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
-import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { cn } from "cn";
+import {
+  FieldSet,
+  FieldLegend,
+  Field,
+  FieldGroup,
+  FieldLabel,
+} from "@/components/ui/field";
 import { Label } from "@/components/ui/label";
 import {
   Empty,
@@ -185,7 +185,6 @@ export function ChannelEditorDialog({
     API.ProviderPreset | undefined
   >(initialPreset);
 
-  // Connection fields (minimal BeefTV style: API Key + optional BaseURL/AK-SK)
   const [name, setName] = useState(
     initialChannel?.name ?? initialPreset?.name ?? "",
   );
@@ -205,7 +204,6 @@ export function ChannelEditorDialog({
   );
   const [advancedOpen, setAdvancedOpen] = useState(false);
 
-  // Catalog & Model Selection (BeefTV ModelServiceCatalogStep)
   const [catalogModels, setCatalogModels] = useState<API.CatalogModel[]>(() => {
     const fromExisting: API.CatalogModel[] = (
       initialChannel?.selected_models ?? []
@@ -217,12 +215,7 @@ export function ChannelEditorDialog({
       protocol: m.protocol,
       source: "configured",
     }));
-    const curated = initialPreset?.curated_models ?? [];
-    const seen = new Set(fromExisting.map((m) => (m.id ?? "").toLowerCase()));
-    return [
-      ...fromExisting,
-      ...curated.filter((c) => !seen.has((c.id ?? "").toLowerCase())),
-    ];
+    return fromExisting;
   });
   const [selectedMap, setSelectedMap] = useState<
     Record<string, API.ChannelModelSelection>
@@ -286,33 +279,57 @@ export function ChannelEditorDialog({
   const isCustom = selectedPreset?.id === "compatible";
   const isAKSK = selectedPreset?.auth_mode === "ak_sk";
 
+  const requestID = useRef(0);
+  const [loaded, setLoaded] = useState(false);
+  const [manualOnly, setManualOnly] = useState(false);
+  const ready =
+    !!baseURL.trim() &&
+    (isAKSK
+      ? (isEdit && !accessKeyID.trim() && !secretKey.trim()) ||
+        (!!accessKeyID.trim() && !!secretKey.trim())
+      : isEdit || !!apiKey.trim());
+  const largeCatalog = catalogModels.length > 6;
+  const showModels = loaded || (isEdit && catalogModels.length > 0);
+
+  function resetDiscovery() {
+    requestID.current++;
+    setFetching(false);
+    setLoaded(false);
+    setManualOnly(false);
+    setFetchNotice("");
+    setModelSearch("");
+    setCapabilityFilter("all");
+    setOnlySelected(false);
+    setManualModelID("");
+    setManualCap("chat");
+    if (!isEdit) {
+      setCatalogModels([]);
+      setSelectedMap({});
+    } else {
+      setCatalogModels((prev) =>
+        prev.filter((item) => !!selectedMap[item.id ?? ""]),
+      );
+    }
+  }
+
   function choosePreset(preset: API.ProviderPreset) {
     setSelectedPreset(preset);
     setName(preset.id === "compatible" ? "" : (preset.name ?? ""));
     setBaseURL(preset.default_base_url ?? "");
     setApiFormat(preset.api_format ?? "openai");
-    setCatalogModels(preset.curated_models ?? []);
-    setSelectedMap({});
-    setFetchNotice("");
+    resetDiscovery();
+    setApiKey("");
+    setSecretKey("");
+    setAccessKeyID("");
+    setAllowPrivate(false);
+    setAdvancedOpen(false);
     setStep(1);
   }
 
   async function handleFetchModels() {
-    if (!isEdit) {
-      if (isAKSK && (!accessKeyID.trim() || !secretKey.trim())) {
-        toast.error("请先填写 Access Key ID 和 Secret Key");
-        return;
-      }
-      if (!isAKSK && !apiKey.trim()) {
-        toast.error("请先填写 API Key");
-        return;
-      }
-    }
-    if (!baseURL.trim()) {
-      toast.error("请先填写接口地址（Base URL）");
-      return;
-    }
-
+    if (!ready || saving || fetching) return;
+    resetDiscovery();
+    const current = requestID.current;
     setFetching(true);
     setFetchNotice("");
     try {
@@ -329,14 +346,25 @@ export function ChannelEditorDialog({
         },
         { timeout: 30_000 },
       );
-      const discovered = res.models ?? [];
+      if (current !== requestID.current) return;
+
+      const discovered =
+        res.source === "live" && res.verified ? (res.models ?? []) : [];
+      const manual =
+        res.source === "auth_only" ||
+        (isCustom &&
+          res.verified === true &&
+          !discovered.length &&
+          res.supports_manual_models === true);
+      setManualOnly(manual);
+      setLoaded(manual || discovered.length > 0);
       // Merge newly fetched models while preserving any manually added or already selected models.
       setCatalogModels((prev) => {
         const byID = new Map<string, API.CatalogModel>();
         for (const m of discovered) {
           if (m.id) byID.set(m.id.toLowerCase(), m);
         }
-        for (const old of prev) {
+        for (const old of isEdit ? prev : []) {
           if (
             old.id &&
             selectedMap[old.id] &&
@@ -347,19 +375,16 @@ export function ChannelEditorDialog({
         }
         return Array.from(byID.values());
       });
-      if (res.warning) {
-        setFetchNotice(res.warning);
-      } else {
-        setFetchNotice(
-          `连接成功，已拉取 ${discovered.length} 个可用模型，勾选即可启用`,
-        );
-      }
+      if (manual) setFetchNotice(res.warning || "请手动添加模型 ID。");
+      else if (!discovered.length)
+        setFetchNotice("未获取到模型，请检查密钥与模型权限。");
     } catch (err) {
+      if (current !== requestID.current) return;
       const msg =
         err instanceof Error ? err.message : "获取模型失败，请检查地址与密钥";
       toast.error(msg);
     } finally {
-      setFetching(false);
+      if (current === requestID.current) setFetching(false);
     }
   }
 
@@ -411,20 +436,13 @@ export function ChannelEditorDialog({
   }
 
   async function handleSave() {
-    if (!baseURL.trim()) {
-      toast.error("请填写接口地址（Base URL）");
+    if (
+      !ready ||
+      fetching ||
+      saving ||
+      (!isEdit && (!loaded || !selectedCount))
+    )
       return;
-    }
-    if (!isEdit) {
-      if (isAKSK && (!accessKeyID.trim() || !secretKey.trim())) {
-        toast.error("请填写 Access Key ID 和 Secret Key");
-        return;
-      }
-      if (!isAKSK && !apiKey.trim()) {
-        toast.error("请填写 API Key");
-        return;
-      }
-    }
     setSaving(true);
     try {
       const payload: API.SaveChannelInput = {
@@ -475,7 +493,14 @@ export function ChannelEditorDialog({
     );
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex h-[min(90dvh,var(--container-3xl))] min-h-0 flex-col overflow-hidden sm:max-w-3xl [@media(max-height:28rem)]:overflow-y-auto">
+      <DialogContent
+        className={cn(
+          "flex max-h-[90dvh] min-h-0 flex-col overflow-hidden [@media(max-height:28rem)]:overflow-y-auto",
+          step === 0 || largeCatalog || manualOnly || (isCustom && step === 1)
+            ? "sm:max-w-3xl"
+            : "sm:max-w-md",
+        )}
+      >
         <DialogHeader className="shrink-0 pr-8">
           <div className="flex items-center gap-2">
             {step === 1 && !isEdit && (
@@ -483,7 +508,11 @@ export function ChannelEditorDialog({
                 type="button"
                 variant="ghost"
                 size="icon-sm"
-                onClick={() => setStep(0)}
+                disabled={saving}
+                onClick={() => {
+                  resetDiscovery();
+                  setStep(0);
+                }}
                 aria-label="返回选择供应商"
               >
                 <ArrowLeft />
@@ -507,7 +536,7 @@ export function ChannelEditorDialog({
               <DialogDescription>
                 {step === 0
                   ? "选择供应商或接入 OpenAI 兼容服务。"
-                  : "配置连接信息，选择要接入的模型。"}
+                  : "获取模型后，勾选并核价。"}
               </DialogDescription>
             </div>
           </div>
@@ -579,7 +608,7 @@ export function ChannelEditorDialog({
           <div className="-m-1 min-h-0 grow overflow-y-auto overscroll-contain p-1 [@media(max-height:28rem)]:shrink-0">
             <div className="flex min-w-0 flex-col gap-5">
               {/* Step 1A: Minimal Credential Input */}
-              <FieldGroup className="gap-3 rounded-lg border p-4">
+              <FieldGroup className="gap-3">
                 {isCustom && (
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <Field className="min-w-0 gap-1.5">
@@ -597,7 +626,13 @@ export function ChannelEditorDialog({
                       <FieldLabel htmlFor="gw-channel-format">
                         接口协议
                       </FieldLabel>
-                      <Select value={apiFormat} onValueChange={setApiFormat}>
+                      <Select
+                        value={apiFormat}
+                        onValueChange={(v) => {
+                          resetDiscovery();
+                          setApiFormat(v);
+                        }}
+                      >
                         <SelectTrigger id="gw-channel-format">
                           <SelectValue />
                         </SelectTrigger>
@@ -627,7 +662,10 @@ export function ChannelEditorDialog({
                     <Input
                       id="gw-channel-baseurl"
                       value={baseURL}
-                      onChange={(e) => setBaseURL(e.target.value)}
+                      onChange={(e) => {
+                        resetDiscovery();
+                        setBaseURL(e.target.value);
+                      }}
                       placeholder="https://api.example.com/v1"
                     />
                   </Field>
@@ -642,7 +680,10 @@ export function ChannelEditorDialog({
                         type="password"
                         autoComplete="new-password"
                         value={accessKeyID}
-                        onChange={(e) => setAccessKeyID(e.target.value)}
+                        onChange={(e) => {
+                          resetDiscovery();
+                          setAccessKeyID(e.target.value);
+                        }}
                         placeholder={
                           isEdit ? "留空保持现有密钥不变" : "填写 Access Key ID"
                         }
@@ -655,7 +696,10 @@ export function ChannelEditorDialog({
                         type="password"
                         autoComplete="new-password"
                         value={secretKey}
-                        onChange={(e) => setSecretKey(e.target.value)}
+                        onChange={(e) => {
+                          resetDiscovery();
+                          setSecretKey(e.target.value);
+                        }}
                         placeholder={
                           isEdit
                             ? "留空保持现有密钥不变"
@@ -685,7 +729,10 @@ export function ChannelEditorDialog({
                         type="password"
                         autoComplete="new-password"
                         value={apiKey}
-                        onChange={(e) => setApiKey(e.target.value)}
+                        onChange={(e) => {
+                          resetDiscovery();
+                          setApiKey(e.target.value);
+                        }}
                         placeholder={
                           isEdit
                             ? "留空使用已保存密钥，或粘贴新 Key 追加"
@@ -693,42 +740,14 @@ export function ChannelEditorDialog({
                         }
                         className="sm:flex-1"
                       />
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        onClick={handleFetchModels}
-                        disabled={fetching}
-                      >
-                        {fetching ? (
-                          <Spinner data-icon="inline-start" />
-                        ) : (
-                          <RefreshCw data-icon="inline-start" />
-                        )}
-                        获取模型
-                      </Button>
                     </div>
                   </Field>
                 )}
 
-                {isAKSK && (
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="sm"
-                    onClick={handleFetchModels}
-                    disabled={fetching}
-                  >
-                    {fetching ? (
-                      <Spinner data-icon="inline-start" />
-                    ) : (
-                      <RefreshCw data-icon="inline-start" />
-                    )}
-                    加载可用模型
-                  </Button>
-                )}
-
                 {fetchNotice && (
-                  <p className="text-xs text-muted-foreground">{fetchNotice}</p>
+                  <p role="status" className="text-xs text-muted-foreground">
+                    {fetchNotice}
+                  </p>
                 )}
 
                 {/* Collapsible Advanced Settings */}
@@ -768,7 +787,10 @@ export function ChannelEditorDialog({
                           <Input
                             id="gw-adv-url"
                             value={baseURL}
-                            onChange={(e) => setBaseURL(e.target.value)}
+                            onChange={(e) => {
+                              resetDiscovery();
+                              setBaseURL(e.target.value);
+                            }}
                           />
                         </Field>
                       </div>
@@ -808,177 +830,203 @@ export function ChannelEditorDialog({
                       <Switch
                         id="gw-private"
                         checked={allowPrivate}
-                        onCheckedChange={setAllowPrivate}
+                        onCheckedChange={(v) => {
+                          resetDiscovery();
+                          setAllowPrivate(v);
+                        }}
                       />
                     </div>
                   </CollapsibleContent>
                 </Collapsible>
               </FieldGroup>
 
-              {/* Step 1B: BeefTV ModelServiceCatalogStep */}
-              <div className="flex flex-col gap-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <span className="text-sm font-medium">
-                      选择要接入的模型
-                    </span>
-                    <Badge variant="secondary">已选 {selectedCount}</Badge>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => setOnlySelected((v) => !v)}
-                    >
-                      {onlySelected ? "显示全部" : "仅看已选"}
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => selectModels(filteredModels, true)}
-                      disabled={filteredModels.length === 0}
-                    >
-                      全选当前
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => selectModels(filteredModels, false)}
-                      disabled={selectedCount === 0}
-                    >
-                      清空
-                    </Button>
-                  </div>
-                </div>
-
-                <CatalogFilters
-                  label="搜索模型 ID 或名称"
-                  groupLabel="模型能力"
-                  search={modelSearch}
-                  onSearch={setModelSearch}
-                  options={CAPABILITY_TABS}
-                  value={capabilityFilter}
-                  onFilter={setCapabilityFilter}
-                />
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-[minmax(0,1fr)_auto_auto]">
-                  <Input
-                    value={manualModelID}
-                    onChange={(e) => setManualModelID(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") {
-                        e.preventDefault();
-                        handleAddManualModel();
-                      }
-                    }}
-                    aria-label="上游模型 ID"
-                    placeholder="输入上游模型 ID"
-                    className="col-span-2 sm:col-span-1"
-                  />
-                  <Select
-                    value={manualCap}
-                    onValueChange={(v) =>
-                      setManualCap(v as API.GatewayCapability)
-                    }
-                  >
-                    <SelectTrigger
-                      aria-label="模型能力"
-                      className="w-full sm:w-24"
-                    >
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectGroup>
-                        <SelectItem value="chat">对话</SelectItem>
-                        <SelectItem value="image">图片</SelectItem>
-                        <SelectItem value="video">视频</SelectItem>
-                        <SelectItem value="audio">音频</SelectItem>
-                        <SelectItem value="embedding">向量</SelectItem>
-                      </SelectGroup>
-                    </SelectContent>
-                  </Select>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={handleAddManualModel}
-                    disabled={!manualModelID.trim()}
-                  >
-                    <Plus data-icon="inline-start" />
-                    添加
-                  </Button>
-                </div>
-
-                <div className="divide-y rounded-lg border">
-                  {filteredModels.length === 0 ? (
-                    <div className="p-6 text-center text-xs text-muted-foreground">
-                      暂无匹配模型。填写 API Key
-                      后点击「获取模型」，或在上方直接输入模型 ID 添加。
-                    </div>
-                  ) : (
-                    filteredModels.map((item) => {
-                      const itemID = item.id ?? "";
-                      const checked = Boolean(selectedMap[itemID]);
-                      const ctxLabel = formatContext(item.context_window);
-                      const reference = textReference(item.price_reference);
-                      return (
-                        <Label
-                          key={itemID}
-                          className="flex cursor-pointer items-center gap-3 px-3.5 py-2.5 hover:bg-muted/40"
-                        >
-                          <Checkbox
-                            checked={checked}
-                            onCheckedChange={(v) =>
-                              selectModels([item], Boolean(v))
-                            }
-                          />
-                          <ProviderLogo
-                            iconOnly
-                            adapterKey={modelBrand(
-                              item.logical_code,
-                              selectedPreset?.icon ?? selectedPreset?.id,
-                            )}
-                          />
-                          <div className="min-w-0 flex-1">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <span className="text-sm font-medium wrap-anywhere">
-                                {item.display_name || itemID}
-                              </span>
-                              <Badge variant="outline" className="text-[11px]">
-                                {item.capability
-                                  ? (capabilityLabels[item.capability] ??
-                                    item.capability)
-                                  : "—"}
-                              </Badge>
-                              {ctxLabel && (
-                                <Badge
-                                  variant="secondary"
-                                  className="text-[11px]"
-                                >
-                                  {ctxLabel}
-                                </Badge>
-                              )}
-                            </div>
-                            <div className="text-xs wrap-anywhere text-muted-foreground">
-                              {item.id}
-                            </div>
-                            {reference && (
-                              <div className="text-xs text-muted-foreground">
-                                {reference}
-                              </div>
-                            )}
+              {showModels && (
+                <FieldSet
+                  className="min-w-0 gap-3"
+                  disabled={saving || fetching}
+                >
+                  <FieldLegend className="sr-only">选择模型</FieldLegend>
+                  {catalogModels.length > 0 && (
+                    <>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <Badge variant="secondary">
+                            已选 {selectedCount} / {catalogModels.length}
+                          </Badge>
+                        </div>
+                        {largeCatalog && (
+                          <div className="flex items-center gap-2">
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => setOnlySelected((v) => !v)}
+                            >
+                              {onlySelected ? "显示全部" : "仅看已选"}
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => selectModels(filteredModels, true)}
+                              disabled={filteredModels.length === 0}
+                            >
+                              全选当前
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => setSelectedMap({})}
+                              disabled={selectedCount === 0}
+                            >
+                              清空
+                            </Button>
                           </div>
-                          {checked && (
-                            <Check className="size-4 shrink-0 text-foreground" />
+                        )}
+                      </div>
+
+                      {largeCatalog && (
+                        <CatalogFilters
+                          label="搜索模型 ID 或名称"
+                          groupLabel="模型能力"
+                          search={modelSearch}
+                          onSearch={setModelSearch}
+                          options={CAPABILITY_TABS.filter(
+                            (tab) =>
+                              tab.id === "all" ||
+                              catalogModels.some(
+                                (m) => m.capability === tab.id,
+                              ),
                           )}
-                        </Label>
-                      );
-                    })
+                          value={capabilityFilter}
+                          onFilter={setCapabilityFilter}
+                        />
+                      )}
+                    </>
                   )}
-                </div>
-              </div>
+                  {(manualOnly || isCustom) && (
+                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-[minmax(0,1fr)_auto_auto]">
+                      <Input
+                        value={manualModelID}
+                        onChange={(e) => setManualModelID(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            handleAddManualModel();
+                          }
+                        }}
+                        aria-label="上游模型 ID"
+                        placeholder="输入上游模型 ID"
+                        className="col-span-2 sm:col-span-1"
+                      />
+                      <Select
+                        value={manualCap}
+                        onValueChange={(v) =>
+                          setManualCap(v as API.GatewayCapability)
+                        }
+                      >
+                        <SelectTrigger
+                          aria-label="模型能力"
+                          className="w-full sm:w-24"
+                        >
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectGroup>
+                            <SelectItem value="chat">对话</SelectItem>
+                            <SelectItem value="image">图片</SelectItem>
+                            <SelectItem value="video">视频</SelectItem>
+                            <SelectItem value="audio">音频</SelectItem>
+                            <SelectItem value="embedding">向量</SelectItem>
+                          </SelectGroup>
+                        </SelectContent>
+                      </Select>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={handleAddManualModel}
+                        disabled={!manualModelID.trim()}
+                      >
+                        <Plus data-icon="inline-start" />
+                        添加
+                      </Button>
+                    </div>
+                  )}
+
+                  {catalogModels.length > 0 && (
+                    <div className="divide-y rounded-lg border">
+                      {filteredModels.length === 0 ? (
+                        <Empty>
+                          <EmptyHeader>
+                            <EmptyTitle>暂无匹配模型</EmptyTitle>
+                          </EmptyHeader>
+                        </Empty>
+                      ) : (
+                        filteredModels.map((item) => {
+                          const itemID = item.id ?? "";
+                          const checked = Boolean(selectedMap[itemID]);
+                          const ctxLabel = formatContext(item.context_window);
+                          const reference = textReference(item.price_reference);
+                          return (
+                            <Label
+                              key={itemID}
+                              className="flex cursor-pointer items-center gap-3 px-3.5 py-2.5 hover:bg-muted/40"
+                            >
+                              <Checkbox
+                                checked={checked}
+                                onCheckedChange={(v) =>
+                                  selectModels([item], Boolean(v))
+                                }
+                              />
+                              <ProviderLogo
+                                iconOnly
+                                adapterKey={modelBrand(
+                                  item.logical_code,
+                                  selectedPreset?.icon ?? selectedPreset?.id,
+                                )}
+                              />
+                              <div className="min-w-0 flex-1">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="text-sm font-medium wrap-anywhere">
+                                    {item.display_name || itemID}
+                                  </span>
+                                  <Badge
+                                    variant="outline"
+                                    className="text-[11px]"
+                                  >
+                                    {item.capability
+                                      ? (capabilityLabels[item.capability] ??
+                                        item.capability)
+                                      : "—"}
+                                  </Badge>
+                                  {ctxLabel && (
+                                    <Badge
+                                      variant="secondary"
+                                      className="text-[11px]"
+                                    >
+                                      {ctxLabel}
+                                    </Badge>
+                                  )}
+                                </div>
+                                <div className="text-xs wrap-anywhere text-muted-foreground">
+                                  {item.id}
+                                </div>
+                                {reference && (
+                                  <div className="text-xs text-muted-foreground">
+                                    {reference}
+                                  </div>
+                                )}
+                              </div>
+                            </Label>
+                          );
+                        })
+                      )}
+                    </div>
+                  )}
+                </FieldSet>
+              )}
             </div>
           </div>
         )}
@@ -992,11 +1040,30 @@ export function ChannelEditorDialog({
             取消
           </Button>
           {step === 1 && (
-            <Button type="button" onClick={handleSave} disabled={saving}>
-              {saving && <Spinner data-icon="inline-start" />}
-              {selectedCount ? "保存接入并核价" : "保存配置"}（{selectedCount}{" "}
-              个模型）
-            </Button>
+            <>
+              {(!loaded || isEdit) && (
+                <Button
+                  type="button"
+                  variant={isEdit ? "outline" : "default"}
+                  onClick={handleFetchModels}
+                  disabled={!ready || fetching || saving}
+                >
+                  {fetching && <Spinner data-icon="inline-start" />}获取模型
+                </Button>
+              )}
+              {(loaded || isEdit) && (
+                <Button
+                  type="button"
+                  onClick={handleSave}
+                  disabled={
+                    saving || fetching || !ready || (!selectedCount && !isEdit)
+                  }
+                >
+                  {saving && <Spinner data-icon="inline-start" />}
+                  {isEdit && !selectedCount ? "保存配置" : "保存接入并核价"}
+                </Button>
+              )}
+            </>
           )}
         </DialogFooter>
       </DialogContent>

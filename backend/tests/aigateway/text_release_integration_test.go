@@ -640,25 +640,18 @@ func TestTextReleaseReferenceIsolation(t *testing.T) {
 	// Clocks past the public retirement date must see an empty listing.
 	var active bool
 	require.NoError(t, db.Raw("SELECT retire_at>clock_timestamp() FROM catalog.upstream_revision WHERE id='c7448f85-7e52-4673-a2e2-cf832c415405'").Row().Scan(&active))
-	presets, err := store.ProviderPresets(ctx)
+	refs, err := store.ModelReferences(ctx, catalog.DiscoveryRequest{PresetID: "openai"}, []gwmodel.CatalogModel{{ID: "gpt-4o", Source: "live"}})
 	require.NoError(t, err)
 	found := false
-	for _, p := range presets {
-		if p.ID != "openai" {
-			continue
-		}
-		for _, m := range p.CuratedModels {
-			if m.ID != "gpt-4o" {
-				continue
-			}
-			require.False(t, found)
-			found = true
-			require.NotNil(t, m.PriceReference)
-			require.Equal(t, "USD", m.PriceReference.Currency)
-			require.Equal(t, 1.25, m.PriceReference.CachedPerMillion)
-			require.Equal(t, 128000, m.ContextWindow)
-			require.Equal(t, 16384, m.MaxOutputTokens)
-		}
+	for _, m := range refs {
+		require.Equal(t, "gpt-4o", m.ID)
+		require.False(t, found)
+		found = true
+		require.NotNil(t, m.PriceReference)
+		require.Equal(t, "USD", m.PriceReference.Currency)
+		require.Equal(t, 1.25, m.PriceReference.CachedPerMillion)
+		require.Equal(t, 128000, m.ContextWindow)
+		require.Equal(t, 16384, m.MaxOutputTokens)
 	}
 	require.Equal(t, active, found)
 	for _, req := range []catalog.DiscoveryRequest{{PresetID: "openrouter"}, {PresetID: "openai", BaseURL: "https://other.invalid/v1"}, {PresetID: "openai", Headers: map[string]string{"test": "no"}}} {

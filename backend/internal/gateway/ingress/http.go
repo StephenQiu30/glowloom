@@ -191,10 +191,9 @@ type GatewayRequestLogsResponse struct {
 // @Success 200 {object} GatewayPresetsResponse
 // @Router /api/ai/admin/presets [get]
 func (h *HTTPHandler) listPresets(c *gin.Context) {
-	presets, err := h.Service.Store.ProviderPresets(c.Request.Context())
-	if err != nil {
-		writeError(c, err)
-		return
+	presets := catalog.BuiltinPresets()
+	for i := range presets {
+		presets[i].CuratedModels = nil
 	}
 	c.JSON(http.StatusOK, GatewayPresetsResponse{Presets: presets})
 }

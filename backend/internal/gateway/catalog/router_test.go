@@ -16,6 +16,10 @@ import (
 
 func TestDiscoverOpenAICompatibleAndNonListingPresets(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") == "Bearer sk-down" {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
 		if r.Header.Get("Authorization") != "Bearer sk-live-key" {
 			w.WriteHeader(http.StatusUnauthorized)
 			_, _ = w.Write([]byte(`{"error":{"message":"invalid api key"}}`))
@@ -65,7 +69,15 @@ func TestDiscoverOpenAICompatibleAndNonListingPresets(t *testing.T) {
 		t.Fatalf("expected 401 auth error")
 	}
 
-	// Non-listing provider (volcengine_music AK/SK) must return curated models + manual support.
+	req := catalog.DiscoveryRequest{PresetID: "deepseek", BaseURL: srv.URL, Secret: model.CredentialSecret{APIKey: "sk-live-key"}, AllowPrivate: true}
+	if live, e := disc.FetchModels(context.Background(), req); e != nil || len(live.Models) != 2 {
+		t.Fatalf("unexpected preset additions: %+v %v", live, e)
+	}
+	req.Secret.APIKey = "sk-down"
+	if down, e := disc.FetchModels(context.Background(), req); e == nil || len(down.Models) != 0 {
+		t.Fatalf("failed discovery leaked models: %+v %v", down, e)
+	}
+
 	musicRes, err := disc.FetchModels(context.Background(), catalog.DiscoveryRequest{
 		PresetID:  "volcengine_music",
 		APIFormat: model.APIFormatVolcengineMusic,
@@ -74,8 +86,8 @@ func TestDiscoverOpenAICompatibleAndNonListingPresets(t *testing.T) {
 	if err != nil {
 		t.Fatalf("music discovery: %v", err)
 	}
-	if !musicRes.SupportsManualModels || len(musicRes.Models) == 0 {
-		t.Fatalf("expected curated models and manual support for volcengine_music")
+	if !musicRes.SupportsManualModels || musicRes.Verified || len(musicRes.Models) != 0 {
+		t.Fatalf("expected manual support only for volcengine_music")
 	}
 }
 

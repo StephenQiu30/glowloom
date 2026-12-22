@@ -9,25 +9,10 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/gateway/model"
 )
 
-// ProviderPresets keeps connection templates in Go. Reviewed models and
-// their capabilities come from the versioned upstream catalog.
-func (s *Store) ProviderPresets(ctx context.Context) ([]model.ProviderPreset, error) {
-	presets := BuiltinPresets()
-	for i := range presets {
-		p := &presets[i]
-		var err error
-		p.CuratedModels, err = s.ModelReferences(ctx, DiscoveryRequest{PresetID: p.ID, APIFormat: p.APIFormat, BaseURL: p.DefaultBaseURL}, p.CuratedModels)
-		if err != nil {
-			return nil, err
-		}
-	}
-	return presets, nil
-}
-
 // ModelReferences only enriches the matching official host and exact model ID.
 // Reference prices are display metadata. Admission never reads PriceSpec.
 func (s *Store) ModelReferences(ctx context.Context, req DiscoveryRequest, models []model.CatalogModel) ([]model.CatalogModel, error) {
-	if s == nil || s.db == nil || len(req.Headers) > 0 || req.PresetID != "openai" && req.PresetID != "deepseek" && req.PresetID != "volcengine_ark" {
+	if len(models) == 0 || s == nil || s.db == nil || len(req.Headers) > 0 || req.PresetID != "openai" && req.PresetID != "deepseek" && req.PresetID != "volcengine_ark" {
 		return models, nil
 	}
 	preset, ok := FindPreset(req.PresetID)
@@ -76,13 +61,14 @@ func (s *Store) ModelReferences(ctx context.Context, req DiscoveryRequest, model
 	}
 	for _, r := range rows {
 		index := slices.IndexFunc(models, func(m model.CatalogModel) bool { return m.ID == r.UpstreamID })
-		if r.Retired {
-			if index >= 0 {
-				models = append(models[:index], models[index+1:]...)
-			}
+		if index < 0 {
 			continue
 		}
-		ref := model.CatalogModel{ID: r.UpstreamID, LogicalCode: CanonicalLogicalCode(req.PresetID, r.UpstreamID), DisplayName: r.DisplayName, Icon: preset.Icon, Protocol: r.Protocol, Source: "curated"}
+		if r.Retired {
+			models = append(models[:index], models[index+1:]...)
+			continue
+		}
+		ref := model.CatalogModel{ID: r.UpstreamID, LogicalCode: CanonicalLogicalCode(req.PresetID, r.UpstreamID), DisplayName: r.DisplayName, Icon: preset.Icon, Protocol: r.Protocol, Source: models[index].Source}
 		switch r.Protocol {
 		case model.ProtocolOpenAIChat:
 			ref.Capability = model.CapabilityChat
@@ -111,13 +97,9 @@ func (s *Store) ModelReferences(ctx context.Context, req DiscoveryRequest, model
 		default:
 			continue
 		}
-		if index < 0 {
-			models = append(models, ref)
-			continue
-		}
 		// A live listing proves discoverability only. It does not create a route,
 		// grant permission, set a procurement rate or publish a sale price.
-		ref.Source = models[index].Source
+
 		models[index] = ref
 	}
 	return models, nil

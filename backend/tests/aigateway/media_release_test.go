@@ -127,23 +127,19 @@ func TestMediaReleaseAdminCatalog(t *testing.T) {
 func TestMediaReleaseProviderReferences(t *testing.T) {
 	ctx := t.Context()
 	store := catalog.NewStore(database(t), nil)
-	presets, err := store.ProviderPresets(ctx)
+	var listed []gwmodel.CatalogModel
+	for _, id := range []string{seedreamPro, seedream55, "doubao-seedream-5-0-flash-260915", seedance20, "doubao-seedance-2-0-fast-260128", "doubao-seedance-2-0-mini-260615", "doubao-seedance-2-5-260628", "doubao-seedance-2-5-flash-261115"} {
+		listed = append(listed, gwmodel.CatalogModel{ID: id, Source: "live"})
+	}
+	refs, err := store.ModelReferences(ctx, catalog.DiscoveryRequest{PresetID: "volcengine_ark"}, listed)
 	require.NoError(t, err)
 	seen := map[string]gwmodel.CatalogModel{}
-	for _, p := range presets {
-		if p.ID != "volcengine_ark" {
-			continue
-		}
-		for _, item := range p.CuratedModels {
-			if item.Capability != gwmodel.CapabilityVideo && item.Capability != gwmodel.CapabilityImage {
-				continue
-			}
-			require.NotContains(t, seen, item.ID)
-			seen[item.ID] = item
-			require.Equal(t, gwmodel.Protocol("ark_"+string(item.Capability)), item.Protocol)
-			require.Nil(t, item.PriceReference, "the text price DTO cannot express media tiers")
-			require.NotEmpty(t, item.CapabilitySpec["modes"])
-		}
+	for _, item := range refs {
+		require.NotContains(t, seen, item.ID)
+		seen[item.ID] = item
+		require.Equal(t, gwmodel.Protocol("ark_"+string(item.Capability)), item.Protocol)
+		require.Nil(t, item.PriceReference, "the text price DTO cannot express media tiers")
+		require.NotEmpty(t, item.CapabilitySpec["modes"])
 	}
 	require.Len(t, seen, 8)
 	require.Equal(t, "volcengine/seedance-2.0", seen[seedance20].LogicalCode)
@@ -157,7 +153,7 @@ func TestMediaReleaseProviderReferences(t *testing.T) {
 			require.Equal(t, []gwmodel.CatalogModel{live}, models)
 			continue
 		}
-		require.Len(t, models, 8)
+		require.Len(t, models, 1)
 		require.Equal(t, gwmodel.CapabilityImage, models[0].Capability)
 		require.Equal(t, "live", models[0].Source)
 	}
