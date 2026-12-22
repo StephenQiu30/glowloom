@@ -340,9 +340,9 @@ function UserAdministration() {
                 });
               }}
             >
-              <Toolbar>
+              <Toolbar className="flex-wrap">
                 <Input
-                  className="w-44 sm:w-52"
+                  className="basis-44 grow sm:max-w-52"
                   type="search"
                   autoComplete="off"
                   disabled={locked}

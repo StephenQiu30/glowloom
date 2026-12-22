@@ -12,6 +12,7 @@ describe("ProviderLogo", () => {
       ["volcengine_avatar", "/brand/providers/jimeng.svg"],
       ["volcengine_motion", "/brand/providers/jimeng.svg"],
       ["volcengine_speech", "/brand/providers/doubao.svg"],
+      ["gemini", "/brand/providers/gemini.svg"],
       ["deepseek", "/brand/providers/deepseek.svg"],
       ["byteplus", "/brand/providers/byteplus.svg"],
     ];
@@ -22,6 +23,17 @@ describe("ProviderLogo", () => {
       expect(img).toBeTruthy();
       expect(img?.getAttribute("src")).toBe(expectedSrc);
     }
+  });
+
+  it("Anthropic 使用随主题变化的标识，兼容服务使用插头图标", () => {
+    const { container, rerender } = render(
+      <ProviderLogo adapterKey="anthropic" iconOnly />,
+    );
+    expect(container.querySelector("span")?.style.maskImage).toContain(
+      "anthropic.svg",
+    );
+    rerender(<ProviderLogo adapterKey="compatible" iconOnly />);
+    expect(container.querySelector(".lucide-plug")).toBeTruthy();
   });
 
   it("未知适配器正确回退到通用地球图标", () => {

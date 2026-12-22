@@ -127,6 +127,17 @@ describe("Unified AI Gateway Console (BeefTV-style)", () => {
     const addBtn = await screen.findByRole("button", { name: /添加供应商/ });
     fireEvent.click(addBtn);
 
+    const search = await screen.findByRole("searchbox", { name: "搜索供应商" });
+    fireEvent.change(search, { target: { value: "no-match-xyz" } });
+    expect(screen.getByText("未找到供应商")).toBeTruthy();
+    fireEvent.change(search, { target: { value: "" } });
+    fireEvent.click(screen.getByRole("radio", { name: "聚合平台" }));
+    expect(
+      screen
+        .getByRole("radio", { name: "聚合平台" })
+        .getAttribute("aria-checked"),
+    ).toBe("true");
+
     // Step 0: Pick OpenRouter card
     const orCard = await screen.findByText("OpenRouter");
     fireEvent.click(orCard);

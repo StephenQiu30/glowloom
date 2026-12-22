@@ -372,12 +372,10 @@
     border-color: transparent;
   }
 
-  &:is(
-      :hover,
-      :focus-visible,
-      [aria-expanded="true"],
-      [data-state="open"]
-    ):not(:disabled, [aria-disabled="true"]) {
+  &:is(:hover, :focus-visible, [aria-expanded="true"], [data-state="open"]):not(
+      :disabled,
+      [aria-disabled="true"]
+    ) {
     background: var(--muted);
   }
 }
@@ -457,7 +455,12 @@
   min-width: 0;
   align-items: center;
 }
+/* Keep page actions level with the first query row when more filters open. */
+.product-header:has(> .product-header-toolbar > [data-table-filters]) {
+  align-items: start;
+}
 .product-header-toolbar > [data-table-filters] {
+  padding-block: var(--product-toolbar-padding);
   min-width: 0;
   max-inline-size: 100%;
   flex-wrap: nowrap;
@@ -539,6 +542,16 @@
     flex: 1 0 auto;
     align-items: center;
     gap: var(--product-toolbar-gap);
+  }
+  &:has(> .product-page-filters > [data-table-filters]) {
+    flex-wrap: wrap;
+    & > .product-page-filters {
+      flex: 1 1 var(--container-sm);
+    }
+    & > .product-page-filters > [data-table-filters] {
+      flex: 1;
+      flex-wrap: wrap;
+    }
   }
   & > .product-page-tools {
     max-inline-size: none;

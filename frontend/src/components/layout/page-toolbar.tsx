@@ -128,11 +128,7 @@ export function PageToolbar({
   portal: boolean;
   children: ReactNode;
   slot?:
-    | "navigation"
-    | "header-filters"
-    | "actions"
-    | "filters"
-    | "header-actions";
+    "navigation" | "header-filters" | "actions" | "filters" | "header-actions";
   presentation?: PageActionsRegistration["presentation"];
 }) {
   const navigation = useContext(PageToolbarContext);
@@ -174,8 +170,10 @@ export function PageToolbar({
 
 /** Keep page-level tabs beside actions while retaining the parent Tabs context. */
 export function PageFilterTabs({ children }: { children: ReactNode }) {
+  const header = useContext(PageToolbarContext);
+  const actions = useContext(HeaderActionsContext);
   return (
-    <PageToolbar portal slot="filters">
+    <PageToolbar portal slot={header && actions ? "navigation" : "filters"}>
       <div className="product-page-tabs">{children}</div>
     </PageToolbar>
   );

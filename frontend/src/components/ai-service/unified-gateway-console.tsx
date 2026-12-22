@@ -36,6 +36,11 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import {
+  InputGroup,
+  InputGroupInput,
+  InputGroupAddon,
+} from "@/components/ui/input-group";
+import {
   Select,
   SelectContent,
   SelectItem,
@@ -312,15 +317,18 @@ export function UnifiedGatewayConsole({
           <PageActionToolbar
             label="供应商管理工具栏"
             filters={
-              <div className="relative min-w-60 sm:w-80">
-                <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-                <Input
+              <InputGroup className="min-w-0 max-w-xs flex-auto basis-44">
+                <InputGroupInput
+                  type="search"
+                  aria-label="搜索供应商名称或接口地址"
+                  placeholder="搜索供应商名称或接口地址"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  placeholder="搜索供应商名称或接口地址…"
-                  className="pl-9"
                 />
-              </div>
+                <InputGroupAddon>
+                  <Search aria-hidden />
+                </InputGroupAddon>
+              </InputGroup>
             }
           >
             <Button
@@ -455,15 +463,18 @@ export function UnifiedGatewayConsole({
             label="模型与路由工具栏"
             filters={
               <>
-                <div className="relative min-w-56">
-                  <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-                  <Input
+                <InputGroup className="min-w-0 max-w-xs flex-auto basis-44">
+                  <InputGroupInput
+                    type="search"
+                    aria-label="搜索模型名称、统一 ID 或供应商"
+                    placeholder="搜索模型名称、统一 ID 或供应商"
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
-                    placeholder="搜索模型名称、统一 ID 或供应商…"
-                    className="pl-9"
                   />
-                </div>
+                  <InputGroupAddon>
+                    <Search aria-hidden />
+                  </InputGroupAddon>
+                </InputGroup>
                 <Select
                   value={capFilter}
                   onValueChange={(v) =>
@@ -637,7 +648,7 @@ export function UnifiedGatewayConsole({
                 <Input
                   value={reqIDQuery}
                   onChange={(e) => setReqIDQuery(e.target.value)}
-                  placeholder="按请求 ID 精确查询（支持自动去空格）"
+                  placeholder="按请求 ID 精确查询"
                   className="w-64 max-w-xs"
                 />
                 <Input

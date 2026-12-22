@@ -162,7 +162,7 @@ it("mounts secondary tabs alongside page actions and removes both on navigation"
 });
 
 it("顶栏无一级导航时将搜索筛选合并到顶栏同一行，有一级导航时保留在次级栏", () => {
-  function ShellFixture({ withNav }: { withNav: boolean }) {
+  function ShellFixture({ withNav }: { withNav: boolean | "tabs" }) {
     const [navHost, setNavHost] = useState<HTMLDivElement | null>(null);
     const [actionsHost, setActionsHost] = useState<HTMLDivElement | null>(null);
     return (
@@ -179,10 +179,14 @@ it("顶栏无一级导航时将搜索筛选合并到顶栏同一行，有一级�
         <PageToolsProvider>
           <HeaderActionsContext.Provider value={actionsHost}>
             <PageToolbarContext.Provider value={navHost}>
-              {withNav && (
-                <PageToolbar portal slot="navigation">
-                  <button type="button">一级导航</button>
-                </PageToolbar>
+              {withNav === "tabs" ? (
+                <PageFilterTabs>模型与路由</PageFilterTabs>
+              ) : (
+                withNav && (
+                  <PageToolbar portal slot="navigation">
+                    <button type="button">一级导航</button>
+                  </PageToolbar>
+                )
               )}
               <PageActionToolbar
                 label="页面操作"
@@ -205,9 +209,9 @@ it("顶栏无一级导航时将搜索筛选合并到顶栏同一行，有一级�
   expect(header.contains(refresh)).toBe(true);
 
   rerender(<ShellFixture withNav />);
-  expect(header.contains(screen.getByRole("button", { name: "一级导航" }))).toBe(
-    true,
-  );
+  expect(
+    header.contains(screen.getByRole("button", { name: "一级导航" })),
+  ).toBe(true);
   expect(
     header.contains(screen.getByRole("searchbox", { name: "邮箱或显示名" })),
   ).toBe(false);
@@ -216,4 +220,16 @@ it("顶栏无一级导航时将搜索筛选合并到顶栏同一行，有一级�
       .getByRole("searchbox", { name: "邮箱或显示名" })
       .closest(".product-page-bar"),
   ).not.toBeNull();
+
+  rerender(<ShellFixture withNav="tabs" />);
+  expect(header.contains(screen.getByText("模型与路由"))).toBe(true);
+  expect(header.contains(screen.getByRole("button", { name: "刷新" }))).toBe(
+    true,
+  );
+  expect(header.contains(screen.getByRole("searchbox"))).toBe(false);
+  rerender(<ShellFixture withNav={false} />);
+  expect(header.contains(screen.getByRole("searchbox"))).toBe(true);
+  expect(
+    document.querySelector(".product-page-filters")?.childElementCount,
+  ).toBe(0);
 });

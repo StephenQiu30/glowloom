@@ -1,8 +1,8 @@
 # 供应商标识来源
 
-本目录八个SVG统一取自Iconfont公开图标（2026-11-13获取），保留原始矢量内容。标识仅用于识别供应商，不表示品牌方背书；品牌和图标权利归对应权利人，不将这些素材声明为MIT。图标ID及上传者ID便于回溯原资源。
+下表八个 SVG统一取自Iconfont公开图标（2026-11-13获取），保留原始矢量内容。标识仅用于识别供应商，不表示品牌方背书；品牌和图标权利归对应权利人，不将这些素材声明为MIT。图标ID及上传者ID便于回溯原资源。
 
-所有文件本地提供，页面不请求第三方CDN。OpenAI、OpenRouter、Vercel单色图标沿用前景色遮罩适配明暗主题，其余保留原色。
+所有文件本地提供，页面不请求第三方CDN。OpenAI、OpenRouter、Anthropic、Vercel单色图标沿用前景色遮罩适配明暗主题，其余保留原色。
 
 | 文件             | Iconfont图标ID／上传者ID | 来源图标库                                                        | SHA-256                                                            |
 | ---------------- | ------------------------ | ----------------------------------------------------------------- | ------------------------------------------------------------------ |
@@ -14,3 +14,5 @@
 | `deepseek.svg`   | 43694179／9994981        | [Iconfont](https://www.iconfont.cn/collections/detail?cid=707148) | `b88aa45bfe13fd60a365e3ea7732f266ef72324fffb910aab39f3d06d33c1cf6` |
 | `byteplus.svg`   | 45835661／10299233       | [Iconfont](https://www.iconfont.cn/collections/detail?cid=515020) | `19142a3c9be98c1e0ed4107f9413204e9bcad2ce851d9277e79d8ef65907ad04` |
 | `vercel.svg`     | 38949624／5161263        | [Iconfont](https://www.iconfont.cn/collections/detail?cid=226859) | `7f74d24bfc2633896b1b08d3b540207fc170e8e83979203f7b04d775edeccf14` |
+
+另有两个标识取自 Lobe Icons 的静态 SVG 包 [Anthropic](https://lobehub.com/icons/anthropic)（anthropic.svg）和 [Gemini](https://lobehub.com/icons/gemini)（gemini-color.svg）。

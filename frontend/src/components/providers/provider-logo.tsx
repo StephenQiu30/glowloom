@@ -5,10 +5,12 @@ import useSWR from "swr";
 import { getProviderLogo } from "@/api/media";
 import { useOptionalSession } from "@/components/auth/session";
 import { Avatar, AvatarImage, AvatarFallback } from "@/components/ui/avatar";
-import { Globe } from "lucide-react";
+import { Globe, Plug } from "lucide-react";
 import { cn } from "cn";
 
 const logos: Record<string, string> = {
+  anthropic: "/brand/providers/anthropic.svg",
+  gemini: "/brand/providers/gemini.svg",
   openrouter: "/brand/providers/openrouter.svg",
   openai: "/brand/providers/openai.svg",
   volcengine_ark: "/brand/providers/volcengine.svg",
@@ -36,12 +38,10 @@ function BuiltinProviderLogo({
   const source =
     logoKey && Object.hasOwn(logos, logoKey) ? logos[logoKey] : undefined;
   if (!source) {
+    const Icon = logoKey === "compatible" ? Plug : Globe;
     return (
       <span className="inline-flex min-w-0 items-center gap-1">
-        <Globe
-          aria-hidden="true"
-          className={cn("size-5 shrink-0", className)}
-        />
+        <Icon aria-hidden="true" className={cn("size-5 shrink-0", className)} />
         {!iconOnly && (
           <span className="truncate">
             {metadata?.display_name ?? adapterKey ?? "其他服务"}
@@ -52,6 +52,7 @@ function BuiltinProviderLogo({
   }
 
   if (
+    logoKey === "anthropic" ||
     logoKey === "openrouter" ||
     logoKey === "openai" ||
     logoKey === "vercel"

@@ -5,7 +5,6 @@ import {
   ArrowLeft,
   Check,
   ChevronDown,
-  Loader2,
   Plus,
   RefreshCw,
   Search,
@@ -29,11 +28,32 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Spinner } from "@/components/ui/spinner";
+import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Label } from "@/components/ui/label";
-import { ScrollArea } from "@/components/ui/scroll-area";
+import {
+  Empty,
+  EmptyHeader,
+  EmptyTitle,
+  EmptyDescription,
+} from "@/components/ui/empty";
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupInput,
+} from "@/components/ui/input-group";
+import {
+  Item,
+  ItemContent,
+  ItemTitle,
+  ItemDescription,
+  ItemMedia,
+} from "@/components/ui/item";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import {
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
   SelectTrigger,
   SelectValue,
@@ -62,6 +82,60 @@ const CAPABILITY_TABS: { id: "all" | API.GatewayCapability; label: string }[] =
     { id: "audio", label: "音频" },
     { id: "embedding", label: "向量" },
   ];
+
+function CatalogFilters<T extends string>({
+  label,
+  groupLabel,
+  search,
+  onSearch,
+  options,
+  value,
+  onFilter,
+}: {
+  label: string;
+  groupLabel: string;
+  search: string;
+  onSearch: (text: string) => void;
+  options: readonly { id: T; label: string }[];
+  value: T;
+  onFilter: (value: T) => void;
+}) {
+  return (
+    <div className="flex min-w-0 shrink-0 flex-wrap items-center gap-3">
+      <InputGroup className="min-w-0 flex-[1_1_14rem]">
+        <InputGroupInput
+          type="search"
+          aria-label={label}
+          placeholder={label}
+          value={search}
+          onChange={(e) => onSearch(e.target.value)}
+        />
+        <InputGroupAddon>
+          <Search aria-hidden />
+        </InputGroupAddon>
+      </InputGroup>
+      <ToggleGroup
+        type="single"
+        size="sm"
+        variant="outline"
+        spacing={1}
+        aria-label={groupLabel}
+        value={value}
+        onValueChange={(next) => {
+          const selected = options.find((o) => o.id === next);
+          if (selected) onFilter(selected.id);
+        }}
+        className="max-w-full flex-wrap"
+      >
+        {options.map((option) => (
+          <ToggleGroupItem key={option.id} value={option.id}>
+            {option.label}
+          </ToggleGroupItem>
+        ))}
+      </ToggleGroup>
+    </div>
+  );
+}
 
 function formatContext(tokens?: number): string | null {
   if (!tokens || tokens <= 0) return null;
@@ -386,8 +460,8 @@ export function ChannelEditorDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[88vh] flex-col gap-0 p-0 sm:max-w-2xl">
-        <DialogHeader className="border-b px-6 py-4">
+      <DialogContent className="flex h-[min(90dvh,var(--container-3xl))] min-h-0 flex-col overflow-hidden sm:max-w-3xl [@media(max-height:28rem)]:overflow-y-auto">
+        <DialogHeader className="shrink-0 pr-8">
           <div className="flex items-center gap-2">
             {step === 1 && !isEdit && (
               <Button
@@ -397,10 +471,17 @@ export function ChannelEditorDialog({
                 onClick={() => setStep(0)}
                 aria-label="返回选择供应商"
               >
-                <ArrowLeft className="size-4" />
+                <ArrowLeft />
               </Button>
             )}
-            <div>
+            {step === 1 && selectedPreset && (
+              <ProviderLogo
+                adapterKey={selectedPreset.icon ?? selectedPreset.id}
+                iconOnly
+                className="size-7"
+              />
+            )}
+            <div className="flex min-w-0 flex-col gap-1.5 wrap-anywhere">
               <DialogTitle>
                 {isEdit
                   ? `配置供应商 · ${initialChannel?.name}`
@@ -410,134 +491,137 @@ export function ChannelEditorDialog({
               </DialogTitle>
               <DialogDescription>
                 {step === 0
-                  ? "选择官方供应商、聚合平台，或接入任意 OpenAI 兼容中转站。"
-                  : "填写 API Key，一键拉取并勾选想要开放的模型即可立即可用。"}
+                  ? "选择供应商或接入 OpenAI 兼容服务。"
+                  : "配置连接信息，选择要接入的模型。"}
               </DialogDescription>
             </div>
           </div>
         </DialogHeader>
 
         {step === 0 ? (
-          <div className="flex flex-1 flex-col gap-4 overflow-hidden p-6">
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-              <div className="relative flex-1">
-                <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-                <Input
-                  value={presetSearch}
-                  onChange={(e) => setPresetSearch(e.target.value)}
-                  placeholder="搜索 OpenRouter、OpenAI、Anthropic、火山方舟、中转…"
-                  className="pl-9"
-                />
-              </div>
-              <div className="flex flex-wrap gap-1">
-                {CATEGORY_TABS.map((tab) => (
-                  <Button
-                    key={tab.id}
-                    type="button"
-                    size="sm"
-                    variant={presetCategory === tab.id ? "default" : "outline"}
-                    onClick={() => setPresetCategory(tab.id)}
-                  >
-                    {tab.label}
-                  </Button>
-                ))}
-              </div>
+          <>
+            <CatalogFilters
+              label="搜索供应商"
+              groupLabel="供应商分类"
+              search={presetSearch}
+              onSearch={setPresetSearch}
+              options={CATEGORY_TABS}
+              value={presetCategory}
+              onFilter={setPresetCategory}
+            />
+            <div className="-m-1 min-h-0 grow overflow-y-auto overscroll-contain p-1 [@media(max-height:28rem)]:shrink-0">
+              {filteredPresets.length ? (
+                <ul className="grid gap-2.5 sm:grid-cols-2">
+                  {filteredPresets.map((preset) => (
+                    <li key={preset.id} className="min-w-0">
+                      <Item
+                        asChild
+                        variant="outline"
+                        className="h-full flex-nowrap gap-3 text-left whitespace-normal"
+                      >
+                        <Button
+                          variant="ghost"
+                          type="button"
+                          onClick={() => choosePreset(preset)}
+                        >
+                          <ItemMedia className="size-10 rounded-lg bg-muted">
+                            <ProviderLogo
+                              adapterKey={preset.icon ?? preset.id}
+                              iconOnly
+                              className="size-6"
+                            />
+                          </ItemMedia>
+                          <ItemContent className="min-w-0 wrap-anywhere">
+                            <ItemTitle className="max-w-full flex-wrap overflow-visible">
+                              {preset.name}
+                              {preset.category === "aggregator" && (
+                                <Badge variant="secondary">聚合</Badge>
+                              )}
+                              {preset.auth_mode === "ak_sk" && (
+                                <Badge variant="outline">AK/SK</Badge>
+                              )}
+                            </ItemTitle>
+                            <ItemDescription className="line-clamp-none text-pretty">
+                              {preset.subtitle}
+                            </ItemDescription>
+                          </ItemContent>
+                        </Button>
+                      </Item>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <Empty>
+                  <EmptyHeader>
+                    <EmptyTitle>未找到供应商</EmptyTitle>
+                    <EmptyDescription>请更换关键词或分类。</EmptyDescription>
+                  </EmptyHeader>
+                </Empty>
+              )}
             </div>
-
-            <ScrollArea className="max-h-[52vh] pr-2">
-              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                {filteredPresets.map((preset) => (
-                  <Button
-                    variant="outline"
-                    key={preset.id}
-                    type="button"
-                    onClick={() => choosePreset(preset)}
-                    className="h-auto items-start gap-3 p-3.5 text-left whitespace-normal"
-                  >
-                    <ProviderLogo
-                      adapterKey={preset.icon}
-                      iconOnly
-                      className="mt-0.5 size-6 shrink-0"
-                    />
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
-                        <span className="truncate font-medium">
-                          {preset.name}
-                        </span>
-                        {preset.category === "aggregator" && (
-                          <Badge variant="secondary" className="text-[11px]">
-                            聚合
-                          </Badge>
-                        )}
-                        {preset.auth_mode === "ak_sk" && (
-                          <Badge variant="outline" className="text-[11px]">
-                            AK/SK
-                          </Badge>
-                        )}
-                      </div>
-                      <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">
-                        {preset.subtitle}
-                      </p>
-                    </div>
-                  </Button>
-                ))}
-              </div>
-            </ScrollArea>
-          </div>
+          </>
         ) : (
-          <ScrollArea className="flex-1 px-6 py-4">
-            <div className="flex flex-col gap-5">
+          <div className="-m-1 min-h-0 grow overflow-y-auto overscroll-contain p-1 [@media(max-height:28rem)]:shrink-0">
+            <div className="flex min-w-0 flex-col gap-5">
               {/* Step 1A: Minimal Credential Input */}
-              <div className="space-y-3 rounded-lg border p-4">
+              <FieldGroup className="gap-3 rounded-lg border p-4">
                 {isCustom && (
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    <div className="space-y-1.5">
-                      <Label htmlFor="gw-channel-name">服务名称</Label>
+                    <Field className="min-w-0 gap-1.5">
+                      <FieldLabel htmlFor="gw-channel-name">
+                        服务名称
+                      </FieldLabel>
                       <Input
                         id="gw-channel-name"
                         value={name}
                         onChange={(e) => setName(e.target.value)}
                         placeholder="如：我的中转站 / 自建 vLLM"
                       />
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label htmlFor="gw-channel-format">接口协议</Label>
+                    </Field>
+                    <Field className="min-w-0 gap-1.5">
+                      <FieldLabel htmlFor="gw-channel-format">
+                        接口协议
+                      </FieldLabel>
                       <Select value={apiFormat} onValueChange={setApiFormat}>
                         <SelectTrigger id="gw-channel-format">
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
-                          <SelectItem value="openai">
-                            OpenAI 兼容 (/v1)
-                          </SelectItem>
-                          <SelectItem value="anthropic">
-                            Anthropic Messages
-                          </SelectItem>
-                          <SelectItem value="gemini">Google Gemini</SelectItem>
+                          <SelectGroup>
+                            <SelectItem value="openai">
+                              OpenAI 兼容 (/v1)
+                            </SelectItem>
+                            <SelectItem value="anthropic">
+                              Anthropic Messages
+                            </SelectItem>
+                            <SelectItem value="gemini">
+                              Google Gemini
+                            </SelectItem>
+                          </SelectGroup>
                         </SelectContent>
                       </Select>
-                    </div>
+                    </Field>
                   </div>
                 )}
 
                 {isCustom && (
-                  <div className="space-y-1.5">
-                    <Label htmlFor="gw-channel-baseurl">
+                  <Field className="min-w-0 gap-1.5">
+                    <FieldLabel htmlFor="gw-channel-baseurl">
                       接口地址（Base URL）
-                    </Label>
+                    </FieldLabel>
                     <Input
                       id="gw-channel-baseurl"
                       value={baseURL}
                       onChange={(e) => setBaseURL(e.target.value)}
                       placeholder="https://api.example.com/v1"
                     />
-                  </div>
+                  </Field>
                 )}
 
                 {isAKSK ? (
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    <div className="space-y-1.5">
-                      <Label htmlFor="gw-ak">Access Key ID</Label>
+                    <Field className="min-w-0 gap-1.5">
+                      <FieldLabel htmlFor="gw-ak">Access Key ID</FieldLabel>
                       <Input
                         id="gw-ak"
                         type="password"
@@ -548,9 +632,9 @@ export function ChannelEditorDialog({
                           isEdit ? "留空保持现有密钥不变" : "填写 Access Key ID"
                         }
                       />
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label htmlFor="gw-sk">Secret Access Key</Label>
+                    </Field>
+                    <Field className="min-w-0 gap-1.5">
+                      <FieldLabel htmlFor="gw-sk">Secret Access Key</FieldLabel>
                       <Input
                         id="gw-sk"
                         type="password"
@@ -563,12 +647,12 @@ export function ChannelEditorDialog({
                             : "填写 Secret Access Key"
                         }
                       />
-                    </div>
+                    </Field>
                   </div>
                 ) : (
-                  <div className="space-y-1.5">
+                  <Field className="min-w-0 gap-1.5">
                     <div className="flex items-center justify-between">
-                      <Label htmlFor="gw-apikey">API Key</Label>
+                      <FieldLabel htmlFor="gw-apikey">API Key</FieldLabel>
                       {selectedPreset?.keys_url && (
                         <a
                           href={selectedPreset.keys_url}
@@ -580,7 +664,7 @@ export function ChannelEditorDialog({
                         </a>
                       )}
                     </div>
-                    <div className="flex gap-2">
+                    <div className="flex flex-col gap-2 sm:flex-row">
                       <Input
                         id="gw-apikey"
                         type="password"
@@ -590,9 +674,9 @@ export function ChannelEditorDialog({
                         placeholder={
                           isEdit
                             ? "留空使用已保存密钥，或粘贴新 Key 追加"
-                            : `粘贴 ${selectedPreset?.name ?? ""} API Key`
+                            : `粘贴 API Key`
                         }
-                        className="flex-1"
+                        className="sm:flex-1"
                       />
                       <Button
                         type="button"
@@ -601,14 +685,14 @@ export function ChannelEditorDialog({
                         disabled={fetching}
                       >
                         {fetching ? (
-                          <Loader2 className="mr-1.5 size-4 animate-spin" />
+                          <Spinner data-icon="inline-start" />
                         ) : (
-                          <RefreshCw className="mr-1.5 size-4" />
+                          <RefreshCw data-icon="inline-start" />
                         )}
                         获取模型
                       </Button>
                     </div>
-                  </div>
+                  </Field>
                 )}
 
                 {isAKSK && (
@@ -620,9 +704,9 @@ export function ChannelEditorDialog({
                     disabled={fetching}
                   >
                     {fetching ? (
-                      <Loader2 className="mr-1.5 size-4 animate-spin" />
+                      <Spinner data-icon="inline-start" />
                     ) : (
-                      <RefreshCw className="mr-1.5 size-4" />
+                      <RefreshCw data-icon="inline-start" />
                     )}
                     加载可用模型
                   </Button>
@@ -639,45 +723,46 @@ export function ChannelEditorDialog({
                       variant="ghost"
                       size="sm"
                       type="button"
-                      className="h-auto whitespace-normal"
+                      className="group w-full justify-between"
                     >
+                      高级配置
                       <ChevronDown
-                        className={`size-3.5 transition-transform ${advancedOpen ? "rotate-180" : ""}`}
+                        data-icon="inline-end"
+                        className="transition-transform group-data-[state=open]:rotate-180"
                       />
-                      高级配置（自定义名称、代理地址、并发/RPM 限额）
                     </Button>
                   </CollapsibleTrigger>
-                  <CollapsibleContent className="mt-3 space-y-3 border-t pt-3">
+                  <CollapsibleContent className="mt-3 flex flex-col gap-3">
                     {!isCustom && (
                       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                        <div className="space-y-1">
-                          <Label htmlFor="gw-adv-name" className="text-xs">
+                        <Field className="min-w-0 gap-1.5">
+                          <FieldLabel htmlFor="gw-adv-name" className="text-xs">
                             自定义显示名称
-                          </Label>
+                          </FieldLabel>
                           <Input
                             id="gw-adv-name"
                             value={name}
                             onChange={(e) => setName(e.target.value)}
                             placeholder={selectedPreset?.name}
                           />
-                        </div>
-                        <div className="space-y-1">
-                          <Label htmlFor="gw-adv-url" className="text-xs">
+                        </Field>
+                        <Field className="min-w-0 gap-1.5">
+                          <FieldLabel htmlFor="gw-adv-url" className="text-xs">
                             自定义 Base URL
-                          </Label>
+                          </FieldLabel>
                           <Input
                             id="gw-adv-url"
                             value={baseURL}
                             onChange={(e) => setBaseURL(e.target.value)}
                           />
-                        </div>
+                        </Field>
                       </div>
                     )}
-                    <div className="grid grid-cols-2 gap-3">
-                      <div className="space-y-1">
-                        <Label htmlFor="gw-conc" className="text-xs">
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <Field className="min-w-0 gap-1.5">
+                        <FieldLabel htmlFor="gw-conc" className="text-xs">
                           并发上限
-                        </Label>
+                        </FieldLabel>
                         <Input
                           id="gw-conc"
                           type="number"
@@ -685,11 +770,11 @@ export function ChannelEditorDialog({
                           value={maxConcurrency}
                           onChange={(e) => setMaxConcurrency(e.target.value)}
                         />
-                      </div>
-                      <div className="space-y-1">
-                        <Label htmlFor="gw-rpm" className="text-xs">
+                      </Field>
+                      <Field className="min-w-0 gap-1.5">
+                        <FieldLabel htmlFor="gw-rpm" className="text-xs">
                           每分钟请求上限 (RPM)
-                        </Label>
+                        </FieldLabel>
                         <Input
                           id="gw-rpm"
                           type="number"
@@ -697,13 +782,13 @@ export function ChannelEditorDialog({
                           value={rpmLimit}
                           onChange={(e) => setRpmLimit(e.target.value)}
                         />
-                      </div>
+                      </Field>
                     </div>
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <Label htmlFor="gw-private" className="text-xs">
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="min-w-0 wrap-anywhere">
+                        <FieldLabel htmlFor="gw-private" className="text-xs">
                           允许内网 / 本机端点（仅限自建 Ollama / vLLM）
-                        </Label>
+                        </FieldLabel>
                       </div>
                       <Switch
                         id="gw-private"
@@ -713,10 +798,10 @@ export function ChannelEditorDialog({
                     </div>
                   </CollapsibleContent>
                 </Collapsible>
-              </div>
+              </FieldGroup>
 
               {/* Step 1B: BeefTV ModelServiceCatalogStep */}
-              <div className="space-y-3">
+              <div className="flex flex-col gap-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <span className="text-sm font-medium">
@@ -754,35 +839,16 @@ export function ChannelEditorDialog({
                   </div>
                 </div>
 
-                <div className="flex flex-col gap-2 sm:flex-row">
-                  <div className="relative flex-1">
-                    <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-                    <Input
-                      value={modelSearch}
-                      onChange={(e) => setModelSearch(e.target.value)}
-                      placeholder="搜索模型 ID 或名称…"
-                      className="pl-9"
-                    />
-                  </div>
-                  <div className="flex flex-wrap gap-1">
-                    {CAPABILITY_TABS.map((t) => (
-                      <Button
-                        key={t.id}
-                        type="button"
-                        size="sm"
-                        variant={
-                          capabilityFilter === t.id ? "default" : "outline"
-                        }
-                        onClick={() => setCapabilityFilter(t.id)}
-                      >
-                        {t.label}
-                      </Button>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Inline manual model ID fallback (BeefTV style) */}
-                <div className="flex gap-2">
+                <CatalogFilters
+                  label="搜索模型 ID 或名称"
+                  groupLabel="模型能力"
+                  search={modelSearch}
+                  onSearch={setModelSearch}
+                  options={CAPABILITY_TABS}
+                  value={capabilityFilter}
+                  onFilter={setCapabilityFilter}
+                />
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-[minmax(0,1fr)_auto_auto]">
                   <Input
                     value={manualModelID}
                     onChange={(e) => setManualModelID(e.target.value)}
@@ -792,8 +858,9 @@ export function ChannelEditorDialog({
                         handleAddManualModel();
                       }
                     }}
-                    placeholder="列表里没有？直接输入上游模型 ID 手动添加（如 gpt-5 / claude-sonnet-4）"
-                    className="flex-1 text-xs"
+                    aria-label="上游模型 ID"
+                    placeholder="输入上游模型 ID"
+                    className="col-span-2 sm:col-span-1"
                   />
                   <Select
                     value={manualCap}
@@ -801,15 +868,20 @@ export function ChannelEditorDialog({
                       setManualCap(v as API.GatewayCapability)
                     }
                   >
-                    <SelectTrigger className="w-24 text-xs">
+                    <SelectTrigger
+                      aria-label="模型能力"
+                      className="w-full sm:w-24"
+                    >
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="chat">对话</SelectItem>
-                      <SelectItem value="image">图片</SelectItem>
-                      <SelectItem value="video">视频</SelectItem>
-                      <SelectItem value="audio">音频</SelectItem>
-                      <SelectItem value="embedding">向量</SelectItem>
+                      <SelectGroup>
+                        <SelectItem value="chat">对话</SelectItem>
+                        <SelectItem value="image">图片</SelectItem>
+                        <SelectItem value="video">视频</SelectItem>
+                        <SelectItem value="audio">音频</SelectItem>
+                        <SelectItem value="embedding">向量</SelectItem>
+                      </SelectGroup>
                     </SelectContent>
                   </Select>
                   <Button
@@ -819,12 +891,12 @@ export function ChannelEditorDialog({
                     onClick={handleAddManualModel}
                     disabled={!manualModelID.trim()}
                   >
-                    <Plus className="mr-1 size-3.5" />
+                    <Plus data-icon="inline-start" />
                     添加
                   </Button>
                 </div>
 
-                <div className="max-h-64 divide-y overflow-y-auto rounded-lg border">
+                <div className="divide-y rounded-lg border">
                   {filteredModels.length === 0 ? (
                     <div className="p-6 text-center text-xs text-muted-foreground">
                       暂无匹配模型。填写 API Key
@@ -848,8 +920,8 @@ export function ChannelEditorDialog({
                             }
                           />
                           <div className="min-w-0 flex-1">
-                            <div className="flex items-center gap-2">
-                              <span className="truncate text-sm font-medium">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-sm font-medium wrap-anywhere">
                                 {item.display_name || itemID}
                               </span>
                               <Badge variant="outline" className="text-[11px]">
@@ -867,7 +939,7 @@ export function ChannelEditorDialog({
                                 </Badge>
                               )}
                             </div>
-                            <div className="truncate text-xs text-muted-foreground">
+                            <div className="text-xs wrap-anywhere text-muted-foreground">
                               {item.id}
                             </div>
                             {reference && (
@@ -886,10 +958,10 @@ export function ChannelEditorDialog({
                 </div>
               </div>
             </div>
-          </ScrollArea>
+          </div>
         )}
 
-        <DialogFooter className="border-t px-6 py-3.5">
+        <DialogFooter className="shrink-0">
           <Button
             type="button"
             variant="outline"
@@ -899,7 +971,7 @@ export function ChannelEditorDialog({
           </Button>
           {step === 1 && (
             <Button type="button" onClick={handleSave} disabled={saving}>
-              {saving && <Loader2 className="mr-1.5 size-4 animate-spin" />}
+              {saving && <Spinner data-icon="inline-start" />}
               保存接入（{selectedCount} 个模型）
             </Button>
           )}
