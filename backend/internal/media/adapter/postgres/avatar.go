@@ -109,6 +109,67 @@ func (s *AvatarAccess) ReadBoundAvatar(ctx context.Context, id uuid.UUID) (domai
 	tx := s.db.WithContext(ctx)
 	return avatarObjectRef(tx, eligibleAvatarQuery(tx, id).Where("personal_actor_id IS NOT NULL"))
 }
+
+// ReadBoundAvatars batch-loads normalized avatar locations for a set of bound asset IDs.
+// Missing or ineligible assets are omitted from the returned map.
+func (s *AvatarAccess) ReadBoundAvatars(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]domain.ObjectRef, error) {
+	out := make(map[uuid.UUID]domain.ObjectRef)
+	if len(ids) == 0 {
+		return out, nil
+	}
+	tx := s.db.WithContext(ctx)
+	var rows []assetRow
+	err := tx.Model(&assetRow{}).
+		Where("id IN ? AND project_id IS NULL AND personal_actor_id IS NOT NULL AND kind = ? AND origin = ? AND status = ? AND moderation_status = ? AND NOT is_delete",
+			ids, string(domain.KindImage), string(domain.OriginUpload), string(domain.StatusReady), string(domain.ModerationPassed)).
+		Where("mime_type = ? AND codec = ? AND byte_size BETWEEN ? AND ? AND width BETWEEN ? AND ? AND height BETWEEN ? AND ? AND duration_ms IS NULL",
+			"image/png", "png", 1, application.AvatarOutputMaxBytes, 1, application.AvatarOutputMaxDimension, 1, application.AvatarOutputMaxDimension).
+		Where("moderation_detail->'avatar'->>'method' = ? AND moderation_detail->'avatar'->>'version' = ?", "server_reencode_png", "1").
+		Find(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+	if len(rows) == 0 {
+		return out, nil
+	}
+	locationIDs := make([]uuid.UUID, 0, len(rows))
+	for _, row := range rows {
+		if row.ObjectLocationID != nil && *row.ObjectLocationID != uuid.Nil {
+			locationIDs = append(locationIDs, *row.ObjectLocationID)
+		}
+	}
+	if len(locationIDs) == 0 {
+		return out, nil
+	}
+	var locRows []objectLocationRow
+	if err := tx.Where("id IN ?", locationIDs).Find(&locRows).Error; err != nil {
+		return nil, err
+	}
+	locations := make(map[uuid.UUID]domain.ObjectLocation, len(locRows))
+	for _, loc := range locRows {
+		d := loc.domain()
+		if d.Ref.Validate() == nil {
+			locations[d.ID] = d
+		}
+	}
+	for i := range rows {
+		row := &rows[i]
+		if row.ObjectLocationID == nil {
+			continue
+		}
+		loc, ok := locations[*row.ObjectLocationID]
+		if !ok || loc.Ref.Key != row.ObjectKey {
+			continue
+		}
+		row.location = &loc
+		asset := row.domain()
+		if asset.Validate() != nil || !asset.ObjectLocation.Readable(asset.ObjectKey) {
+			continue
+		}
+		out[row.ID] = asset.ObjectLocation.Ref
+	}
+	return out, nil
+}
 func avatarObjectRef(tx, query *gorm.DB) (domain.ObjectRef, error) {
 	row, err := readEligibleAvatar(tx, query)
 	if err != nil {

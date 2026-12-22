@@ -31,6 +31,7 @@ type UserSummary struct {
 	Verified                                 bool
 	EmailVerifiedAt                          *time.Time
 	AvatarAssetID                            *uuid.UUID
+	AvatarURL                                string
 	ActiveTeamCount                          int
 	Revision                                 int64
 	CreatedAt                                time.Time
@@ -76,16 +77,57 @@ type DirectorySigner interface {
 	Digest(string, uuid.UUID, string) []byte
 }
 
+// UserAvatarURLResolver resolves short-lived preview URLs for a batch of bound avatar asset IDs.
+// Unavailable assets are omitted from the returned map so directory reads stay resilient.
+type UserAvatarURLResolver func(context.Context, []uuid.UUID) map[uuid.UUID]string
+
 // PlatformDirectory validates directory queries and enforces cursor binding.
 type PlatformDirectory struct {
-	store  PlatformDirectoryStore
-	signer DirectorySigner
-	now    func() time.Time
+	store      PlatformDirectoryStore
+	signer     DirectorySigner
+	avatarURLs UserAvatarURLResolver
+	now        func() time.Time
 }
 
 // NewPlatformDirectory constructs PlatformDirectory with explicit caller-supplied dependencies.
 func NewPlatformDirectory(store PlatformDirectoryStore, signer DirectorySigner, now func() time.Time) *PlatformDirectory {
 	return &PlatformDirectory{store: store, signer: signer, now: now}
+}
+
+// WithAvatarURLs binds a batch avatar URL resolver for directory list and detail projections.
+func (d *PlatformDirectory) WithAvatarURLs(resolve UserAvatarURLResolver) *PlatformDirectory {
+	d.avatarURLs = resolve
+	return d
+}
+
+func (d *PlatformDirectory) attachAvatarURLs(ctx context.Context, items []UserSummary) {
+	if d == nil || d.avatarURLs == nil || len(items) == 0 {
+		return
+	}
+	seen := make(map[uuid.UUID]struct{}, len(items))
+	ids := make([]uuid.UUID, 0, len(items))
+	for _, item := range items {
+		if item.AvatarAssetID == nil || *item.AvatarAssetID == uuid.Nil {
+			continue
+		}
+		if _, ok := seen[*item.AvatarAssetID]; ok {
+			continue
+		}
+		seen[*item.AvatarAssetID] = struct{}{}
+		ids = append(ids, *item.AvatarAssetID)
+	}
+	if len(ids) == 0 {
+		return
+	}
+	urls := d.avatarURLs(ctx, ids)
+	for i := range items {
+		if items[i].AvatarAssetID == nil {
+			continue
+		}
+		if u := urls[*items[i].AvatarAssetID]; u != "" {
+			items[i].AvatarURL = u
+		}
+	}
 }
 
 func normalizeDirectoryFilter(f DirectoryFilter) (DirectoryFilter, error) {
@@ -177,6 +219,7 @@ func (d *PlatformDirectory) List(ctx context.Context, actor Principal, filter Di
 		cursor := payload + "." + base64.RawURLEncoding.EncodeToString(d.cursorDigest(actor, f, payload))
 		page.NextCursor = &cursor
 	}
+	d.attachAvatarURLs(ctx, page.Items)
 	return page, nil
 }
 
@@ -185,5 +228,12 @@ func (d *PlatformDirectory) Detail(ctx context.Context, actor Principal, id uuid
 	if id == uuid.Nil {
 		return UserDetail{}, ErrInvalidDirectoryFilter
 	}
-	return d.store.ReadUserDetail(ctx, actor, id, d.now)
+	detail, err := d.store.ReadUserDetail(ctx, actor, id, d.now)
+	if err != nil {
+		return UserDetail{}, err
+	}
+	if detail.User.AvatarAssetID != nil && *detail.User.AvatarAssetID != uuid.Nil && d.avatarURLs != nil {
+		detail.User.AvatarURL = d.avatarURLs(ctx, []uuid.UUID{*detail.User.AvatarAssetID})[*detail.User.AvatarAssetID]
+	}
+	return detail, nil
 }

@@ -37,6 +37,7 @@ type PlatformUserView struct {
 	EmailVerifiedAt *time.Time `json:"email_verified_at" binding:"required"`
 	DisplayName     string     `json:"display_name" binding:"required"`
 	AvatarAssetID   *uuid.UUID `json:"avatar_asset_id" binding:"required"`
+	AvatarURL       string     `json:"avatar_url,omitempty"`
 	Status          string     `json:"status" binding:"required"`
 	PlatformRole    string     `json:"platform_role" binding:"required"`
 	Revision        string     `json:"revision" binding:"required"`
@@ -68,7 +69,7 @@ type PlatformUserDetailView struct {
 }
 
 func platformUserView(u application.UserSummary) PlatformUserView {
-	return PlatformUserView{ID: u.ID, Email: u.Email, EmailVerifiedAt: u.EmailVerifiedAt, DisplayName: u.DisplayName, AvatarAssetID: u.AvatarAssetID, Status: u.Status, PlatformRole: u.PlatformRole, Revision: strconv.FormatInt(u.Revision, 10), CreateTime: u.CreatedAt, LastLoginAt: u.LastLoginAt, ActiveTeamCount: u.ActiveTeamCount}
+	return PlatformUserView{ID: u.ID, Email: u.Email, EmailVerifiedAt: u.EmailVerifiedAt, DisplayName: u.DisplayName, AvatarAssetID: u.AvatarAssetID, AvatarURL: u.AvatarURL, Status: u.Status, PlatformRole: u.PlatformRole, Revision: strconv.FormatInt(u.Revision, 10), CreateTime: u.CreatedAt, LastLoginAt: u.LastLoginAt, ActiveTeamCount: u.ActiveTeamCount}
 }
 
 func parseDirectoryFilter(raw string) (application.DirectoryFilter, error) {

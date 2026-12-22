@@ -6100,6 +6100,7 @@ declare namespace API {
   type PlatformUserView = {
     active_team_count: number;
     avatar_asset_id: string;
+    avatar_url?: string;
     create_time: string;
     display_name: string;
     email: string;

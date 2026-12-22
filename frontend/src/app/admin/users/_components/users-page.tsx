@@ -71,6 +71,7 @@ import {
 import { useEffect, useId, useRef, useState } from "react";
 import { PageLayout } from "@/components/layout/page-layout";
 import { listPlatformUsers, getPlatformUser } from "@/api/identity";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { RequestError } from "@/lib/request";
 import { authErrorMessage } from "@/components/auth/contracts";
 import { useSession } from "@/components/auth/session";
@@ -237,27 +238,42 @@ function UserAdministration() {
     {
       id: "identity",
       header: "用户",
-      cell: ({ row }) => (
-        <div className="flex min-w-0 flex-col gap-1 max-md:min-w-24">
-          <span className="break-words whitespace-normal">
-            {row.original.display_name}
-            {row.original.id === session.actor.id ? " · 当前账号" : ""}
-          </span>
-          <span
-            className="text-xs break-all whitespace-normal text-muted-foreground max-md:max-w-24 max-md:truncate"
-            title={row.original.email}
-          >
-            {row.original.email}
-          </span>
-          {mobile && (
-            <span className="text-xs text-muted-foreground">
-              {isPlatformAdmin(row.original.platform_role)
-                ? "平台管理员"
-                : "创作者"}
-            </span>
-          )}
-        </div>
-      ),
+      cell: ({ row }) => {
+        const user = row.original;
+        const avatarLabel = user.display_name.trim() || user.email || "头像";
+        return (
+          <div className="flex min-w-0 items-center gap-3 text-left max-md:min-w-28">
+            <Avatar className="size-9" aria-hidden="true">
+              <AvatarImage
+                src={user.avatar_url || undefined}
+                alt={avatarLabel}
+              />
+              <AvatarFallback>
+                {Array.from(avatarLabel.trim())[0] || "织"}
+              </AvatarFallback>
+            </Avatar>
+            <div className="flex min-w-0 flex-col gap-1">
+              <span className="break-words whitespace-normal">
+                {user.display_name}
+                {user.id === session.actor.id ? " · 当前账号" : ""}
+              </span>
+              <span
+                className="text-xs break-all whitespace-normal text-muted-foreground max-md:max-w-24 max-md:truncate"
+                title={user.email}
+              >
+                {user.email}
+              </span>
+              {mobile && (
+                <span className="text-xs text-muted-foreground">
+                  {isPlatformAdmin(user.platform_role)
+                    ? "平台管理员"
+                    : "创作者"}
+                </span>
+              )}
+            </div>
+          </div>
+        );
+      },
     },
     {
       id: "role",
@@ -705,12 +721,35 @@ function UserAdministration() {
 
           {detail ? (
             <div className="flex flex-col gap-3">
-              <h2 className="text-xl font-medium break-words">
-                {detail.user.display_name}
-              </h2>
-              <p className="text-sm break-all text-muted-foreground">
-                {detail.user.email}
-              </p>
+              <div className="flex items-center gap-3">
+                <Avatar className="size-12" aria-hidden="true">
+                  <AvatarImage
+                    src={detail.user.avatar_url || undefined}
+                    alt={
+                      detail.user.display_name.trim() ||
+                      detail.user.email ||
+                      "头像"
+                    }
+                  />
+                  <AvatarFallback>
+                    {Array.from(
+                      (
+                        detail.user.display_name.trim() ||
+                        detail.user.email ||
+                        ""
+                      ).trim(),
+                    )[0] || "织"}
+                  </AvatarFallback>
+                </Avatar>
+                <div className="flex min-w-0 flex-1 flex-col gap-1">
+                  <h2 className="text-xl font-medium break-words">
+                    {detail.user.display_name}
+                  </h2>
+                  <p className="text-sm break-all text-muted-foreground">
+                    {detail.user.email}
+                  </p>
+                </div>
+              </div>
               <div className="flex gap-2">
                 <Badge variant="secondary">
                   {{ active: "启用", disabled: "已禁用", deleted: "已注销" }[

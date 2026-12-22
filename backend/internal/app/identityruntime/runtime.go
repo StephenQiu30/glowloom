@@ -113,7 +113,32 @@ func RegisterSelf(database *gorm.DB, auth *identityapp.Auth, cfg config.Config, 
 		logos := pgmedia.NewProviderLogoStore(database, mediawire.NewAvatarActorAccess, mediawire.NewStorageCleanupRoutes)
 		mediahttp.NewProviderLogoHandler(mediaapp.NewRoutedProviderLogoService(logos, routedObjects, now), mediaapp.NewProviderLogoQuery(logos, routedObjects, now, cfg.ObjectStorage.Access.PreviewTTL), resolveMediaActor).Register(group)
 		sessions.Register(group)
-		http.NewPlatformDirectoryHandler(identityapp.NewPlatformDirectory(pgidentity.NewPlatformDirectoryStore(database), protector, now)).Register(group)
+		platformUserAvatarURLs := func(ctx context.Context, assets []uuid.UUID) map[uuid.UUID]string {
+			ttl := cfg.ObjectStorage.Access.PreviewTTL
+			if ttl < time.Second || ttl > 15*time.Minute {
+				return nil
+			}
+			refs, err := pgmedia.NewAvatarAccess(database).ReadBoundAvatars(ctx, assets)
+			if err != nil || len(refs) == 0 {
+				return nil
+			}
+			currentNow := now().UTC()
+			signCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+			defer cancel()
+			urls := make(map[uuid.UUID]string, len(refs))
+			for assetID, ref := range refs {
+				if ref.Validate() != nil {
+					continue
+				}
+				grant, err := routedObjects.PresignGet(signCtx, ref, ttl)
+				if err != nil || grant.URL == "" || !grant.ExpiresAt.After(currentNow) || grant.ExpiresAt.After(currentNow.Add(ttl+5*time.Second)) || grant.ExpiresAt.After(currentNow.Add(15*time.Minute)) {
+					continue
+				}
+				urls[assetID] = grant.URL
+			}
+			return urls
+		}
+		http.NewPlatformDirectoryHandler(identityapp.NewPlatformDirectory(pgidentity.NewPlatformDirectoryStore(database), protector, now).WithAvatarURLs(platformUserAvatarURLs)).Register(group)
 		exportStore := pgidentity.NewDirectoryExportStore(database, mediawire.NewIdentityExportLedger)
 		var exportService *identityapp.DirectoryExport
 		exportObjects := mediaobjects.NewRoutedIdentityExportObjects(registry, exportStore)

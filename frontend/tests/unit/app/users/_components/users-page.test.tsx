@@ -354,3 +354,45 @@ it("确认单项删除成功后关闭详情并刷新目录", async () => {
   expect(deleted).toBe(true);
   await within(directory).findByText("已注销");
 });
+
+it("用户目录与账号详情直接展示列表返回的头像，无头像时展示默认头像且不产生额外请求", async () => {
+  const withAvatar = {
+    id: "user-with-avatar",
+    display_name: "StephenQiu",
+    email: "stephen@example.invalid",
+    avatar_asset_id: "asset-avatar-1",
+    avatar_url: "https://cdn.example.invalid/avatar-1.png",
+    status: "active",
+    platform_role: "platform_admin",
+    revision: "1",
+    active_team_count: 1,
+  };
+  const withoutAvatar = {
+    id: "user-without-avatar",
+    display_name: "林澈",
+    email: "linche@example.invalid",
+    avatar_asset_id: null,
+    status: "active",
+    platform_role: "creator",
+    revision: "1",
+    active_team_count: 0,
+  };
+  mockedFunction(request).mockImplementation(async (path) => {
+    if (path === "/api/platform/users") {
+      return { items: [withAvatar, withoutAvatar], next_cursor: null };
+    }
+    if (path === "/api/platform/users/user-without-avatar") {
+      return { user: withoutAvatar, teams: [], allowed_actions: [] };
+    }
+    throw new Error(`unexpected path: ${path}`);
+  });
+  render(<UserDirectory />);
+  const directory = await screen.findByRole("table", { name: "用户目录" });
+  expect(request).toHaveBeenCalledTimes(1);
+  expect(within(directory).getByText("林")).toBeTruthy();
+
+  fireEvent.click(screen.getByRole("button", { name: "查看 林澈" }));
+  const sheet = within(await screen.findByRole("dialog", { name: "账号详情" }));
+  expect(sheet.getByText("林")).toBeTruthy();
+  expect(request).toHaveBeenCalledTimes(2);
+});
