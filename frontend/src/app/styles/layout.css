@@ -684,16 +684,38 @@
 }
 .product-header-actions .product-page-action-group {
   flex-wrap: nowrap;
-  gap: var(--product-toolbar-gap);
+  gap: 2px;
+  min-height: var(--ui-control-size-default);
+  padding: var(--product-toolbar-padding);
+  border-radius: var(--radius-control);
+  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: blur(20px);
+  background: color-mix(in srgb, var(--card) 72%, transparent);
+}
+.product-header-actions .product-page-action-group .toolbar-group {
+  min-height: 0;
+  padding: 0;
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
 .product-header-actions .product-page-action-group [data-slot="button"] {
-  height: var(--toolbar-group-height);
+  height: var(--ui-control-size-compact);
+  font-size: var(--ui-text-control);
+  line-height: var(--ui-leading-control);
 }
 .product-header-actions
   .product-page-action-group
-  [data-slot="button"][data-size^="icon"] {
-  width: var(--toolbar-group-height);
-  height: var(--toolbar-group-height);
+  [data-slot="button"][data-size^="icon"],
+.product-header-actions
+  .product-page-action-group
+  [data-slot="button"][data-size="toolbar-icon"] {
+  width: var(--ui-control-size-compact);
+  height: var(--ui-control-size-compact);
+}
+.product-header-actions .product-page-action-group [data-slot="button"] svg {
+  inline-size: var(--product-toolbar-icon-size);
+  block-size: var(--product-toolbar-icon-size);
 }
 .product-header-actions [data-slot="button"] {
   transition-property: color, background-color, border-color, opacity;
