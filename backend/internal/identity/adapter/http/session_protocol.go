@@ -166,6 +166,9 @@ func (h *EmailAuthHandler) authenticateRequest(c *gin.Context, activity applicat
 		}
 		return h.auth.CurrentAccess(c.Request.Context(), access, csrf, activity)
 	}
+	if h.auth.SessionSecurityEnabled() {
+		return application.AuthResult{}, application.ErrSessionInvalid
+	}
 	legacy := cookies[sessionCookie]
 	if legacy == "" {
 		return application.AuthResult{}, application.ErrSessionInvalid

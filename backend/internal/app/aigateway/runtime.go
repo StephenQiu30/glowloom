@@ -128,21 +128,19 @@ func New(database *gorm.DB, cfg config.Config) (*Runtime, error) {
 		}
 		r.Channels = gwcatalog.NewStore(database, keyring).WithPublication(PublicationReader(database))
 	}
-	if cfg.AgentVideoMeteringEnabled {
+	if cfg.AgentOrigin != "" {
 		meter, err := runtimeclient.NewVideoTokenMeter(cfg.AgentOrigin, cfg.AgentServiceToken)
 		if err != nil {
 			return nil, err
 		}
 		r.VideoTokenMeter = meter
-	}
-	if cfg.AgentOrigin != "" {
 		gw, err := runtimeclient.NewGatewayClient(cfg.AgentOrigin, cfg.AgentServiceToken)
 		if err != nil {
 			return nil, err
 		}
 		r.AgentGateway = gw
 	}
-	if cfg.CredentialPrivateKeyPEM != "" || cfg.CredentialPrivateKeyFile != "" {
+	if cfg.CredentialPrivateKeyPEM != "" {
 		private, err := cfg.CredentialPrivateBytes()
 		if err != nil {
 			return nil, err
@@ -162,7 +160,7 @@ func New(database *gorm.DB, cfg config.Config) (*Runtime, error) {
 		}
 		r.Provider = dispatch
 	}
-	if cfg.CredentialPublicKeyPEM != "" || cfg.CredentialPublicKeyFile != "" {
+	if cfg.CredentialPublicKeyPEM != "" {
 		public, err := cfg.CredentialPublicBytes()
 		if err != nil {
 			return nil, err

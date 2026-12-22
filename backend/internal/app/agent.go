@@ -45,7 +45,6 @@ type AgentBoundaryOptions struct {
 	CanvasAuthority                                       func(agentwireCanvasGrants) canvaspb.CanvasAuthorityServer
 	MediaObjects                                          media.ObjectReader
 	DocumentExtractor                                     script.SourceExtractor
-	CreditOperationSagaEnabled                            bool
 }
 
 type agentwireCanvasGrants interface {
@@ -62,7 +61,6 @@ func registerAgentBoundary(ctx context.Context, router *gin.Engine, api, protect
 	boundary := agentwire.NewBoundary(database, options.Model)
 	boundary.WithGateway(options.Gateway)
 	boundary.WithProjectDefinitions(options.Definitions)
-	boundary.WithCreditOperationSaga(options.CreditOperationSagaEnabled)
 	boundary.WithDocumentExtractor(options.DocumentExtractor)
 	boundary.Capabilities.ModelRecover = options.ModelRecover
 	if options.SourceObjects != nil {

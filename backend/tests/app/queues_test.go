@@ -17,7 +17,6 @@ func TestResolveWorkerQueuesPreservesCombinedRoleSelection(t *testing.T) {
 	}{
 		{name: "without signing capability", value: "auto", want: "flow,media"},
 		{name: "with inline key", value: "auto", cfg: config.Config{CredentialPrivateKeyPEM: "configured-key"}, want: "flow,media,provider"},
-		{name: "with key file", value: "auto", cfg: config.Config{CredentialPrivateKeyFile: "/operator/key.pem"}, want: "flow,media,provider"},
 		{name: "blank key is not capability", value: "auto", cfg: config.Config{CredentialPrivateKeyPEM: "  "}, want: "flow,media"},
 		{name: "old worker default", want: "flow"},
 		{name: "explicit queues are canonical", value: "media,flow", want: "flow,media"},

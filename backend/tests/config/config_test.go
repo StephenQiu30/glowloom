@@ -66,14 +66,14 @@ func TestLoadDefaults(t *testing.T) {
 }
 
 func TestCredentialSealingConfigurationRequiresPublicKeyAndIdentity(t *testing.T) {
-	t.Setenv("GLOWLOOM_CREDENTIAL_PUBLIC_KEY_FILE", "/configured/public.pem")
+	t.Setenv("GLOWLOOM_CREDENTIAL_PUBLIC_KEY_PEM", "-----BEGIN PUBLIC KEY-----")
 	t.Setenv("GLOWLOOM_CREDENTIAL_KEY_ID", "")
 	if _, err := config.Load(); !errors.Is(err, config.ErrInvalid) {
 		t.Fatalf("incomplete public key configuration accepted: %v", err)
 	}
 	t.Setenv("GLOWLOOM_CREDENTIAL_KEY_ID", "agent-key-1")
 	cfg, err := config.Load()
-	if err != nil || cfg.CredentialPublicKeyFile != "/configured/public.pem" || cfg.CredentialKeyID != "agent-key-1" {
+	if err != nil || cfg.CredentialPublicKeyPEM != "-----BEGIN PUBLIC KEY-----" || cfg.CredentialKeyID != "agent-key-1" {
 		t.Fatalf("public key configuration not loaded: %v", err)
 	}
 }

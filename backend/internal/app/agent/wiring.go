@@ -38,8 +38,7 @@ type Boundary struct {
 	mediaObjects               media.ObjectReader
 	documentExtractor          script.SourceExtractor
 	sourceObjects              script.PrivateObjects
-	sourceOwner                *script.SourceService
-	creditOperationSagaEnabled bool
+	sourceOwner           *script.SourceService
 }
 
 // WithCanvasNotification wakes collaboration subscribers after a committed tool write.
@@ -81,14 +80,6 @@ func (b *Boundary) WithCanvasBindings(reader CanvasBindingReader) *Boundary {
 func (b *Boundary) WithDocumentExtractor(extractor script.SourceExtractor) *Boundary {
 	if b != nil {
 		b.documentExtractor = extractor
-	}
-	return b
-}
-
-// WithCreditOperationSaga enables event-driven freezes for Agent confirmations.
-func (b *Boundary) WithCreditOperationSaga(enabled bool) *Boundary {
-	if b != nil {
-		b.creditOperationSagaEnabled = enabled
 	}
 	return b
 }

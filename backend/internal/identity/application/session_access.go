@@ -32,6 +32,9 @@ func (a *Auth) sessionVerificationReady() bool {
 	return a.emailReady() && a.security != nil && a.security.codec != nil && a.security.coordinator != nil
 }
 func (a *Auth) sessionIssuanceEnabled() bool { return a.security != nil }
+
+// SessionSecurityEnabled reports whether unified JWT/refresh session security is active.
+func (a *Auth) SessionSecurityEnabled() bool { return a != nil && a.security != nil }
 func randomSessionToken() (string, []byte, error) {
 	b := make([]byte, 32)
 	if _, err := rand.Read(b); err != nil {

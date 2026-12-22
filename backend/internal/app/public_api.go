@@ -379,7 +379,7 @@ func newBusinessRouter(logger *zap.Logger, ready ReadyCheck, tp trace.TracerProv
 		context.AfterFunc(socketLifetime, func() { _ = localRuntime.Close() })
 		agentCanvasRuntime = localRuntime
 	}
-	agentOptions := AgentBoundaryOptions{Definitions: definitions, Gateway: gatewayRuntime, DocumentExtractor: documentExtractor, Origin: cfg.AgentOrigin, ServiceToken: cfg.AgentServiceToken, BusinessToken: cfg.AgentBusinessToken, BusinessGRPCAddr: cfg.AgentBusinessGRPCAddr, MediaObjects: subjectObjects.Routed, SourceObjects: scriptobjects.NewRoutedStorage(registry, pgmedia.NewStorageRoutes(database)), CanvasRuntime: agentCanvasRuntime, CanvasNotify: notifyCanvas, CreditOperationSagaEnabled: cfg.CreditOperationSagaEnabled}
+	agentOptions := AgentBoundaryOptions{Definitions: definitions, Gateway: gatewayRuntime, DocumentExtractor: documentExtractor, Origin: cfg.AgentOrigin, ServiceToken: cfg.AgentServiceToken, BusinessToken: cfg.AgentBusinessToken, BusinessGRPCAddr: cfg.AgentBusinessGRPCAddr, MediaObjects: subjectObjects.Routed, SourceObjects: scriptobjects.NewRoutedStorage(registry, pgmedia.NewStorageRoutes(database)), CanvasRuntime: agentCanvasRuntime, CanvasNotify: notifyCanvas}
 	if gatewayRuntime.Provider != nil {
 		agentOptions.Model = gatewayRuntime.AgentModel
 		agentOptions.ModelRecover = gatewayRuntime.AgentRecover

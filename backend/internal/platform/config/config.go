@@ -22,7 +22,6 @@ var ErrInvalid = errors.New("invalid configuration")
 type Config struct {
 	AgentOrigin                    string
 	AgentServiceToken              string
-	AgentVideoMeteringEnabled      bool
 	AgentBusinessToken             string
 	AgentBusinessGRPCAddr          string
 	CanvasRuntimeURL               string
@@ -52,10 +51,8 @@ type Config struct {
 	ObjectStorage                  *ObjectStorageConfig
 	CredentialPublicKeyPEM         string `json:"-" yaml:"-"`
 	CredentialPrivateKeyPEM        string `json:"-" yaml:"-"`
-	CredentialPublicKeyFile        string
 	CredentialKeyID                string
 	CredentialRequestMACKey        string
-	CredentialPrivateKeyFile       string
 	GatewayMasterKeys              string `json:"-" yaml:"-"`
 	GatewayAllowPrivateNetwork     bool
 	VideoDepthPythonPath           string
@@ -81,7 +78,6 @@ type Config struct {
 	CreditCommandRequestsPerMinute int
 	CreditCommandMaxAmountMicros   int64
 	CreditCommandMaxDailyMicros    int64
-	CreditOperationSagaEnabled     bool
 	CreditServiceCallers           []CreditServiceCaller
 }
 
@@ -128,7 +124,6 @@ func Load() (Config, error) {
 	cfg := Config{
 		AgentOrigin:                    strings.TrimSpace(v.GetString("GLOWLOOM_AGENT_ORIGIN")),
 		AgentServiceToken:              strings.TrimSpace(v.GetString("GLOWLOOM_AGENT_SERVICE_TOKEN")),
-		AgentVideoMeteringEnabled:      v.GetBool("GLOWLOOM_AGENT_VIDEO_METERING_ENABLED"),
 		AgentBusinessToken:             strings.TrimSpace(v.GetString("GLOWLOOM_AGENT_BUSINESS_TOKEN")),
 		AgentBusinessGRPCAddr:          strings.TrimSpace(v.GetString("GLOWLOOM_AGENT_BUSINESS_GRPC_ADDR")),
 		CanvasRuntimeURL:               strings.TrimSpace(v.GetString("GLOWLOOM_CANVAS_RUNTIME_URL")),
@@ -154,10 +149,8 @@ func Load() (Config, error) {
 		KafkaBrokers:                   strings.TrimSpace(v.GetString("GLOWLOOM_KAFKA_BROKERS")),
 		CredentialPublicKeyPEM:         v.GetString("GLOWLOOM_CREDENTIAL_PUBLIC_KEY_PEM"),
 		CredentialPrivateKeyPEM:        v.GetString("GLOWLOOM_CREDENTIAL_PRIVATE_KEY_PEM"),
-		CredentialPublicKeyFile:        strings.TrimSpace(v.GetString("GLOWLOOM_CREDENTIAL_PUBLIC_KEY_FILE")),
 		CredentialKeyID:                strings.TrimSpace(v.GetString("GLOWLOOM_CREDENTIAL_KEY_ID")),
 		CredentialRequestMACKey:        strings.TrimSpace(v.GetString("GLOWLOOM_CREDENTIAL_REQUEST_MAC_KEY")),
-		CredentialPrivateKeyFile:       strings.TrimSpace(v.GetString("GLOWLOOM_CREDENTIAL_PRIVATE_KEY_FILE")),
 		GatewayMasterKeys:              strings.TrimSpace(v.GetString("GLOWLOOM_GATEWAY_MASTER_KEYS")),
 		GatewayAllowPrivateNetwork:     v.GetBool("GLOWLOOM_GATEWAY_ALLOW_PRIVATE_NETWORK"),
 		VideoDepthPythonPath:           strings.TrimSpace(v.GetString("GLOWLOOM_VIDEO_DEPTH_PYTHON_PATH")),
@@ -186,7 +179,6 @@ func Load() (Config, error) {
 		CreditCommandRequestsPerMinute: v.GetInt("GLOWLOOM_CREDIT_COMMANDS_PER_MINUTE"),
 		CreditCommandMaxAmountMicros:   v.GetInt64("GLOWLOOM_CREDIT_MAX_AMOUNT_MICROS"),
 		CreditCommandMaxDailyMicros:    v.GetInt64("GLOWLOOM_CREDIT_MAX_DAILY_AMOUNT_MICROS"),
-		CreditOperationSagaEnabled:     v.GetBool("GLOWLOOM_CREDIT_OPERATION_SAGA_ENABLED"),
 	}
 	callers, err := parseCreditServiceCallers(v.GetString("GLOWLOOM_CREDIT_SERVICE_CALLERS_JSON"))
 	if err != nil {
@@ -233,7 +225,7 @@ func (c Config) validate() error {
 	if n := len(c.MetricsToken); n != 0 && (n < 32 || n > 256) {
 		return fmt.Errorf("%w: metrics token must contain 32 to 256 bytes", ErrInvalid)
 	}
-	if c.CredentialPublicKeyPEM != "" && c.CredentialPublicKeyFile != "" || c.CredentialPrivateKeyPEM != "" && c.CredentialPrivateKeyFile != "" || len(c.CredentialPublicKeyPEM) > 16384 || len(c.CredentialPrivateKeyPEM) > 16384 {
+	if len(c.CredentialPublicKeyPEM) > 16384 || len(c.CredentialPrivateKeyPEM) > 16384 {
 		return fmt.Errorf("%w: conflicting or oversized credential key source", ErrInvalid)
 	}
 	if c.CanvasRuntimeURL != "" || c.CanvasRuntimeToken != "" {
@@ -317,7 +309,7 @@ func (c Config) validate() error {
 			return fmt.Errorf("%w: video depth requires the verified mps device profile", ErrInvalid)
 		}
 	}
-	if (c.CredentialPublicKeyFile == "" && c.CredentialPublicKeyPEM == "") != (c.CredentialKeyID == "") || len(c.CredentialKeyID) > 128 {
+	if (c.CredentialPublicKeyPEM == "") != (c.CredentialKeyID == "") || len(c.CredentialKeyID) > 128 {
 		return fmt.Errorf("%w: credential public key file and key ID must be configured together", ErrInvalid)
 	}
 	if !validEnvs[c.Env] {

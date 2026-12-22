@@ -3,50 +3,34 @@ package config
 import (
 	"fmt"
 	"io"
-	"os"
 	"strings"
 )
 
-func credentialBytes(value, path string) ([]byte, error) {
-	if value != "" && path != "" {
-		return nil, fmt.Errorf("%w: choose PEM environment or explicit legacy key file", ErrInvalid)
-	}
-	if value != "" {
-		value = strings.TrimSpace(strings.ReplaceAll(value, `\n`, "\n"))
-		if len(value) > 16384 || value == "" {
-			return nil, fmt.Errorf("%w: credential PEM exceeds input budget", ErrInvalid)
-		}
-		return []byte(value), nil
-	}
-	if path == "" {
+func credentialBytes(value string) ([]byte, error) {
+	if value == "" {
 		return nil, fmt.Errorf("%w: credential PEM environment is required", ErrInvalid)
 	}
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, fmt.Errorf("%w: cannot open explicitly configured legacy credential key", ErrInvalid)
+	value = strings.TrimSpace(strings.ReplaceAll(value, `\n`, "\n"))
+	if len(value) > 16384 || value == "" {
+		return nil, fmt.Errorf("%w: credential PEM exceeds input budget", ErrInvalid)
 	}
-	defer func() { _ = f.Close() }()
-	raw, err := io.ReadAll(io.LimitReader(f, 16385))
-	if err != nil || len(raw) > 16384 || len(raw) == 0 {
-		return nil, fmt.Errorf("%w: credential key unreadable or oversized", ErrInvalid)
-	}
-	return raw, nil
+	return []byte(value), nil
 }
 
-// CredentialPublicBytes resolves unified env PEM or an explicit old file.
+// CredentialPublicBytes resolves the configured public PEM environment variable.
 func (c Config) CredentialPublicBytes() ([]byte, error) {
-	return credentialBytes(c.CredentialPublicKeyPEM, c.CredentialPublicKeyFile)
+	return credentialBytes(c.CredentialPublicKeyPEM)
 }
 
 // CredentialPrivateBytes returns worker-only sealed-credential key material.
 // Callers must clear the returned bytes; it never enters workflow payloads.
 func (c Config) CredentialPrivateBytes() ([]byte, error) {
-	return credentialBytes(c.CredentialPrivateKeyPEM, c.CredentialPrivateKeyFile)
+	return credentialBytes(c.CredentialPrivateKeyPEM)
 }
 
-// HasCredentialPrivateKey reports whether the provider worker has an explicit key source.
+// HasCredentialPrivateKey reports whether the provider worker has an explicit PEM key.
 func (c Config) HasCredentialPrivateKey() bool {
-	return strings.TrimSpace(c.CredentialPrivateKeyPEM) != "" || strings.TrimSpace(c.CredentialPrivateKeyFile) != ""
+	return strings.TrimSpace(c.CredentialPrivateKeyPEM) != ""
 }
 
 // Format prevents process configuration from exposing any env credentials.
