@@ -2599,7 +2599,7 @@ declare namespace API {
 
   type DiscoveryResponse = {
     models?: CatalogModel[];
-    /** live | curated_fallback | auth_only */
+    /** live | auth_only */
     source?: string;
     supports_manual_models?: boolean;
     verified?: boolean;
