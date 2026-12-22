@@ -10,12 +10,19 @@ import (
 	app "github.com/StephenQiu30/glowloom-server/backend/internal/agent/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
 	pgcanvas "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/adapter/postgres"
+	billing "github.com/StephenQiu30/glowloom-server/backend/internal/execution/billing/domain"
 	pggateway "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/postgres"
 )
 
 // NewBusinessStore binds Agent's consumer ports to the owning adapters.
 func NewBusinessStore(db *gorm.DB, access func(*gorm.DB) app.ControlAccess, now func() time.Time) *pgagent.Store {
-	return pgagent.NewStore(db, access, now, pggateway.AgentCostProjection).WithGoalSource(pgcanvas.LiveGoalNode).WithCreativeBrief(validateProduct)
+	return pgagent.NewStore(db, access, now, pggateway.AgentCostProjection).WithWalletAvailability(func(tx *gorm.DB, a domain.Admission) (int64, error) {
+		credits, err := pggateway.AvailableCredits(tx.Statement.Context, tx, a.Scope.ScopeID, a.Scope.ActorID, a.Scope.ProjectID, a.RootRunID)
+		if err != nil {
+			return 0, err
+		}
+		return min(max(credits, 0), 9007199254740991/billing.MicrosPerCredit) * billing.MicrosPerCredit, nil
+	}).WithGoalSource(pgcanvas.LiveGoalNode).WithCreativeBrief(validateProduct)
 }
 
 // BindOperationCostInTransaction records the original run-owned execution for a receipt.

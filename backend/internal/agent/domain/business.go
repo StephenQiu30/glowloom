@@ -61,8 +61,17 @@ type Authority struct {
 	Barrier                   bool      `json:"barrier"`
 	Terminal                  bool      `json:"terminal"`
 	ReservedMicros            int64     `json:"reserved_micros"`
+	WalletAvailableMicros     int64     `json:"-"`
 	CostProjectionUnavailable bool      `json:"-"`
 	Current                   *Decision `json:"current,omitempty"`
+}
+
+// UsesWallet requires the server-frozen marker. Historical zero authorizations stay closed.
+func (a Admission) UsesWallet() bool {
+	var selection struct {
+		Wallet bool `json:"wallet"`
+	}
+	return a.BudgetMicros == 0 && json.Unmarshal(a.ModelSelection, &selection) == nil && selection.Wallet
 }
 
 // GrantRequest identifies the runtime ownership window requesting a capability.

@@ -404,7 +404,7 @@ func TestPublicGoalReplayAfterSourceDeletionReusesOriginalRoot(t *testing.T) {
 	router := gin.New()
 	protected := router.Group("/api", func(c *gin.Context) { c.Set("principal", actor) })
 	agenthttp.NewPublicHandler(b.Store, b.Store, runtime).WithCanvasAccess(b.CheckCanvas).WithConversationInputs(goalInputFreezer{uuid.New()}).Register(protected)
-	input := agenthttp.StartRequest{RequestID: requestID, Input: json.RawMessage(`{"prompt":"one shot"}`), Manifest: json.RawMessage(`{"model_key":"isolated"}`), BudgetMicros: 100, GoalContract: domain.GoalContract{Kind: domain.GoalProduction, Source: &source}}
+	input := agenthttp.StartRequest{RequestID: requestID, Input: json.RawMessage(`{"prompt":"one shot"}`), Manifest: json.RawMessage(`{"model_key":"isolated"}`), GoalContract: domain.GoalContract{Kind: domain.GoalProduction, Source: &source}}
 	call := func() *httptest.ResponseRecorder {
 		raw, err := json.Marshal(input)
 		if err != nil {
@@ -425,6 +425,9 @@ func TestPublicGoalReplayAfterSourceDeletionReusesOriginalRoot(t *testing.T) {
 	original, err := b.Store.CurrentAuthority(t.Context(), domain.RootRunID(sid, requestID))
 	if err != nil {
 		t.Fatal(err)
+	}
+	if !original.UsesWallet() {
+		t.Fatal("new runs must use wallet admission")
 	}
 	changeGoalSource(t, business, g, source.CanvasID, source.Revision, "delete-lost-forward-source", canvasdomain.Operation{Type: "delete_node", NodeID: source.NodeID})
 	if out := call(); out.Code != 202 {

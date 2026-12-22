@@ -66,12 +66,7 @@ export function ConversationProduction({
   const validCost =
     cost?.currency === "CNY" &&
     cost.unit === "micros" &&
-    [
-      cost.authorized_limit,
-      cost.pending_commitment,
-      cost.settled_charge,
-      cost.remaining,
-    ].every(
+    [cost.pending_commitment, cost.settled_charge].every(
       (value) =>
         typeof value === "number" && Number.isSafeInteger(value) && value >= 0,
     );
@@ -82,10 +77,8 @@ export function ConversationProduction({
     <div className="space-y-3">
       {validCost && (
         <p className="text-xs text-muted-foreground">
-          本轮上限 {money(Number(cost!.authorized_limit))} · 已结算{" "}
-          {money(Number(cost!.settled_charge))} · 待结算{" "}
-          {money(Number(cost!.pending_commitment))} · 剩余{" "}
-          {money(Number(cost!.remaining))}
+          已结算 {money(Number(cost!.settled_charge))} · 待结算{" "}
+          {money(Number(cost!.pending_commitment))}
         </p>
       )}
       {deliveries.map((item) => (

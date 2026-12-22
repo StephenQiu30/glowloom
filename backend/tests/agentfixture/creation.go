@@ -75,10 +75,11 @@ func FundTextModel(t *testing.T, db *gorm.DB, scope domain.Scope, fundingID uuid
 		}
 		return nil
 	}
-	store := gatewaypg.New(db, actor, auth).WithRunLimit(func(_ context.Context, tx *gorm.DB, id uuid.UUID) (int64, error) {
+	store := gatewaypg.New(db, actor, auth).WithRunLimit(func(_ context.Context, tx *gorm.DB, id uuid.UUID) (*int64, error) {
 		var limit int64
 		err := tx.Raw(`SELECT budget_micros FROM agent_business.run_authorization WHERE root_run_id=?`, id).Scan(&limit).Error
-		return limit / 100000, err
+		limit /= 100000
+		return &limit, err
 	})
 	price := gateway.Price{Output: 100000000000, Currency: "CNY", FX: "1", Multiplier: "1", Discount: "1"}
 	model := gateway.Model{ID: uuid.New(), Name: "cost-" + uuid.NewString(), Protocol: "chat", Price: price, MaxInput: 8192, MaxOutput: 1000, PurchaseCap: 100000000}

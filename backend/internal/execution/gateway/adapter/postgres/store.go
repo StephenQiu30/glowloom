@@ -389,10 +389,11 @@ func (s *Store) admitPrepared(ctx context.Context, call domain.Call) (applicatio
 			return err
 		}
 		if !verification {
-			if err := s.syncRunLimit(ctx, tx, call); err != nil {
+			budgetCall := call // Preserve the root ID on the durable request.
+			if err := s.syncRunLimit(ctx, tx, &budgetCall); err != nil {
 				return err
 			}
-			if _, err := budgetChange(tx, call, reservation, 0); err != nil {
+			if _, err := budgetChange(tx, budgetCall, reservation, 0); err != nil {
 				return err
 			}
 			r = tx.Exec("UPDATE ai.account SET available=?,held=?,version=version+1 WHERE scope_id=? AND version=?", account.Available-reservation, account.Held+reservation, call.Scope, account.Version)
@@ -486,7 +487,9 @@ func budgetChange(tx *gorm.DB, call domain.Call, hold, spent int64) (budgetUse, 
 	if err := tx.Raw("SELECT id,limit_credits,held,spent FROM ai.budget WHERE scope_id=? AND id IN ? ORDER BY id FOR UPDATE", call.Scope, ids).Scan(&rows).Error; err != nil {
 		return budgetUse{}, err
 	}
-	if call.Run != uuid.Nil {
+	// Only new holds require a run budget. Wallet-backed settlements retain
+	// their run identity but have no run budget row.
+	if hold > 0 && call.Run != uuid.Nil {
 		found := false
 		for _, row := range rows {
 			if row.ID == call.Run {

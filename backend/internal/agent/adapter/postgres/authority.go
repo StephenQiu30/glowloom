@@ -17,22 +17,30 @@ import (
 
 // Store persists Go-owned Agent authority, grants and permanent business receipts.
 type Store struct {
-	db            *gorm.DB
-	access        func(*gorm.DB) app.ControlAccess
-	now           func() time.Time
-	validator     func(*gorm.DB) app.DecisionValidator
-	verifyReceipt func(*gorm.DB, domain.Authority, domain.CallReceipt) error
-	canvasGrants  bool
-	goalSource    GoalSource
-	flowSource    FlowSourceValidator
-	turnaround    TurnaroundValidator
-	brief         BriefValidator
-	costSource    CostProjection
+	db              *gorm.DB
+	access          func(*gorm.DB) app.ControlAccess
+	now             func() time.Time
+	validator       func(*gorm.DB) app.DecisionValidator
+	verifyReceipt   func(*gorm.DB, domain.Authority, domain.CallReceipt) error
+	canvasGrants    bool
+	goalSource      GoalSource
+	flowSource      FlowSourceValidator
+	turnaround      TurnaroundValidator
+	brief           BriefValidator
+	costSource      CostProjection
+	walletAvailable func(*gorm.DB, domain.Admission) (int64, error)
 }
 
 // NewStore injects the database and current access owner for Agent business facts.
 func NewStore(db *gorm.DB, access func(*gorm.DB) app.ControlAccess, now func() time.Time, cost CostProjection) *Store {
 	return &Store{db: db, access: access, now: now, costSource: cost}
+}
+
+// WithWalletAvailability reads the Gateway balance without reserving it.
+func (s *Store) WithWalletAvailability(read func(*gorm.DB, domain.Admission) (int64, error)) *Store {
+	copy := *s
+	copy.walletAvailable = read
+	return &copy
 }
 
 // ForCanvasGrants limits grant acceptance and issuance to the Canvas audience.
@@ -144,6 +152,12 @@ func (s *Store) load(tx *gorm.DB, rid uuid.UUID) (domain.Authority, error) {
 			if err = tx.Exec(`UPDATE agent_business.run_authorization SET reserved_micros=? WHERE root_run_id=?`, a.ReservedMicros, a.RootRunID).Error; err != nil {
 				return a, err
 			}
+		}
+	}
+	if a.UsesWallet() && s.walletAvailable != nil && !a.CostProjectionUnavailable {
+		a.WalletAvailableMicros, err = s.walletAvailable(tx, a.Admission)
+		if err != nil {
+			return a, err
 		}
 	}
 	return a, nil
@@ -287,6 +301,10 @@ func grantExpiry(now, lease time.Time) (time.Time, error) {
 func spendableMicros(a domain.Authority) int64 {
 	if a.CostProjectionUnavailable {
 		return 0
+	}
+	if a.UsesWallet() {
+		// The wallet already excludes held and settled credits.
+		return max(int64(0), a.WalletAvailableMicros)
 	}
 	return max(int64(0), a.BudgetMicros-a.ReservedMicros)
 }
@@ -619,7 +637,7 @@ func (s *Store) Quiesce(ctx context.Context, rid uuid.UUID, in domain.QuiescedRe
 		if active > 0 {
 			return domain.ErrBlocked
 		}
-		if a.ReservedMicros > a.BudgetMicros {
+		if !a.UsesWallet() && a.ReservedMicros > a.BudgetMicros {
 			return domain.ErrBudget
 		}
 		g, err = s.issue(tx, a, in.ContinuationID, in.OwnerEpoch, expiry)

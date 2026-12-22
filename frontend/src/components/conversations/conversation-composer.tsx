@@ -5,8 +5,6 @@ import {
   EmptyStateSuggestion,
 } from "@/components/ui/assistant-ui/elements/empty-state";
 import { Badge } from "@/components/ui/badge";
-import { Label } from "@/components/ui/label";
-import { Input } from "@/components/ui/input";
 import {
   ComposerBar,
   ComposerToolbar,
@@ -426,29 +424,6 @@ export function ConversationComposer({
       }
     />
   );
-  const limitField = authorized && !c.denied && c.runLimit && (
-    <div className="grid min-w-0 gap-1">
-      <Label className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-        本轮费用上限（元）
-        <Input
-          inputMode="decimal"
-          autoComplete="off"
-          className="h-8 w-24 text-sm tabular-nums max-md:h-11"
-          aria-label="本轮费用上限（元）"
-          value={c.runLimit.text}
-          maxLength={14}
-          aria-invalid={!c.runLimit.valid}
-          disabled={c.phase !== "idle" || !!c.active}
-          onChange={(e) => c.runLimit.change(e.target.value)}
-        />
-      </Label>
-      {!c.runLimit.valid && (
-        <p className="text-xs text-destructive" role="alert">
-          请输入大于 0 且不超过 100 万的金额，最多 6 位小数。
-        </p>
-      )}
-    </div>
-  );
   const preferencesLabel = drama ? "模型与偏好" : "创作设置";
   const preferences = (
     <Popover>
@@ -509,7 +484,6 @@ export function ConversationComposer({
             c.changeSettings({ ...c.settings, mediaPreferences })
           }
         />
-        {!c.runLimit?.inline && limitField}
         {projectSetting}
       </PopoverContent>
     </Popover>
@@ -588,8 +562,7 @@ export function ConversationComposer({
               unknown ||
               submitting ||
               c.active ||
-              !!c.quote ||
-              (!!c.runLimit && !c.runLimit.valid))) ||
+              !!c.quote)) ||
           undefined
         }
         aria-label="创作输入"
@@ -616,7 +589,6 @@ export function ConversationComposer({
             </Button>
           </div>
         ) : null}
-        {c.runLimit?.inline && limitField}
         {c.creationFlow?.flow && (
           <div className="mb-2 flex min-w-0 items-center gap-1">
             <Button

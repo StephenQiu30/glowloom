@@ -21,8 +21,12 @@ import (
 )
 
 func TestAgentThreeProtocolsToolHistoryOriginalRecoveryAndSingleBudgetProjection(t *testing.T) {
-	for _, protocol := range []string{"chat", "responses", "messages"} {
-		t.Run(protocol, func(t *testing.T) {
+	for _, name := range []string{"chat", "responses", "messages", "wallet"} {
+		t.Run(name, func(t *testing.T) {
+			protocol, budget := name, 2000000
+			if name == "wallet" {
+				protocol, budget = "chat", 0
+			}
 			db, store, m, a := fixture(t)
 			require.NoError(t, db.Exec(`UPDATE identity."user" SET email_key=?,email_verified_at=clock_timestamp() WHERE id=?`, a.ID.String()+"@example.invalid", a.ID).Error)
 			m.ID = uuid.New()
@@ -36,9 +40,9 @@ func TestAgentThreeProtocolsToolHistoryOriginalRecoveryAndSingleBudgetProjection
 			scope := agent.Scope{ActorID: a.ID, OrgID: a.OrgID, ScopeID: a.ScopeID, ProjectID: pid}
 			scopeRaw, _ := json.Marshal(scope)
 			input, _ := json.Marshal(map[string]any{"model_key": m.Name, "release_id": m.ID.String(), "max_tokens": 100, "tools": []any{map[string]any{"name": "lookup", "parameters": json.RawMessage(`{"type":"object"}`)}}, "messages": json.RawMessage(`[{"role":"user","content":"query"},{"role":"assistant","content":null,"tool_calls":[{"id":"prior","type":"function","function":{"name":"lookup","arguments":"{\"text\":\"tool_result\"}"}}]},{"role":"tool","tool_call_id":"prior","content":"original tool result"}]`)})
-			selection, _ := json.Marshal(map[string]any{"model_key": m.Name, "release_id": m.ID.String(), "max_tokens": 100})
+			selection, _ := json.Marshal(map[string]any{"model_key": m.Name, "release_id": m.ID.String(), "max_tokens": 100, "wallet": name == "wallet"})
 			const maximum = int64(1000000)
-			require.NoError(t, db.Exec(`INSERT INTO agent_business.run_authorization(root_run_id,session_id,submission_id,request_id,content_hash,scope,budget_micros,owner_epoch,model_selection) VALUES(?,?,?,?,?,?::jsonb,2000000,1,?::jsonb)`, root, uuid.New(), segment, uuid.New(), agent.Hash(input), string(scopeRaw), string(selection)).Error)
+			require.NoError(t, db.Exec(`INSERT INTO agent_business.run_authorization(root_run_id,session_id,submission_id,request_id,content_hash,scope,budget_micros,owner_epoch,model_selection) VALUES(?,?,?,?,?,?::jsonb,?,1,?::jsonb)`, root, uuid.New(), segment, uuid.New(), agent.Hash(input), string(scopeRaw), budget, string(selection)).Error)
 			require.NoError(t, db.Exec(`INSERT INTO agent_business.execution_grant(grant_id,root_run_id,submission_id,owner_epoch,authorization_revision,expires_at) VALUES(?,?,?,1,1,clock_timestamp()+interval '1 hour')`, uuid.New(), root, segment).Error)
 			require.NoError(t, db.Exec(`INSERT INTO agent_business.call_receipt(receipt_id,root_run_id,submission_id,task_id,call_id,checkpoint_id,attempt,contract_version,input_hash,kind,name,max_micros,status) VALUES(?,?,?,'task','call','checkpoint',1,'v1',?,'model','model',?,'in_flight')`, id, root, segment, agent.Hash(input), maximum).Error)
 			var sends atomic.Int64
@@ -111,6 +115,14 @@ func TestAgentThreeProtocolsToolHistoryOriginalRecoveryAndSingleBudgetProjection
 			require.EqualValues(t, 100000, reserved)
 			var money struct{ Available, Held, Spent int64 }
 			require.NoError(t, db.Raw("SELECT available,held,(SELECT sum(spent_delta) FROM ai.money_event WHERE scope_id=?) AS spent FROM ai.account WHERE scope_id=?", a.ScopeID, a.ScopeID).Scan(&money).Error)
+			if name == "wallet" {
+				authority, err := agentwire.NewBusinessStore(db, agentwire.ProvideControlAccess, time.Now).CurrentAuthority(t.Context(), root)
+				require.NoError(t, err)
+				require.EqualValues(t, 9900000, authority.WalletAvailableMicros)
+			}
+			var hasBudget bool
+			require.NoError(t, db.Raw("SELECT EXISTS (SELECT 1 FROM ai.budget WHERE scope_id=? AND id=?)", a.ScopeID, root).Scan(&hasBudget).Error)
+			require.Equal(t, name != "wallet", hasBudget)
 			require.EqualValues(t, 99, money.Available)
 			require.Zero(t, money.Held)
 			require.EqualValues(t, 1, money.Spent)

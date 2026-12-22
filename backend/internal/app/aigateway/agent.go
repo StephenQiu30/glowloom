@@ -417,12 +417,16 @@ func agentResult(record domain.Record, model, protocol string) (agent.CallResult
 }
 
 // ApprovedRunLimit reads the caller's authoritative approval; no credits are issued here.
-func ApprovedRunLimit(ctx context.Context, tx *gorm.DB, id uuid.UUID) (int64, error) {
-	var amount int64
-	if err := tx.WithContext(ctx).Raw("SELECT budget_micros FROM agent_business.run_authorization WHERE root_run_id=? AND NOT terminal AND NOT barrier FOR SHARE", id).Row().Scan(&amount); err != nil {
-		return 0, domain.ErrForbidden
+func ApprovedRunLimit(ctx context.Context, tx *gorm.DB, id uuid.UUID) (*int64, error) {
+	var a agent.Admission
+	if err := tx.WithContext(ctx).Raw("SELECT budget_micros, model_selection FROM agent_business.run_authorization WHERE root_run_id=? AND NOT terminal AND NOT barrier FOR SHARE", id).Row().Scan(&a.BudgetMicros, &a.ModelSelection); err != nil {
+		return nil, domain.ErrForbidden
 	}
-	return amount / billingdomain.MicrosPerCredit, nil
+	if a.UsesWallet() {
+		return nil, nil
+	}
+	limit := a.BudgetMicros / billingdomain.MicrosPerCredit
+	return &limit, nil
 }
 
 func sameAgentParams(a, b map[string]json.RawMessage) bool {

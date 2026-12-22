@@ -535,7 +535,7 @@ type StartRequest struct {
 	QuotedFrom                *app.QuoteRef       `json:"quoted_from,omitempty"`
 	RetryOfRunID              *uuid.UUID          `json:"retry_of_run_id,omitempty"`
 	Manifest                  json.RawMessage     `json:"manifest" swaggertype:"object"`
-	BudgetMicros              int64               `json:"budget_micros"`
+	BudgetMicros              *int64              `json:"budget_micros,omitempty" swaggerignore:"true"` // Legacy clients only.
 	CanvasID                  *uuid.UUID          `json:"canvas_id,omitempty"`
 }
 
@@ -564,7 +564,7 @@ func (h *PublicHandler) Start(c *gin.Context) {
 		return
 	}
 	var manifest map[string]any
-	if in.RequestID == uuid.Nil || in.ExpectedExecutionRevision < 0 || in.ExpectedExecutionRevision > 9007199254740991 || len(in.Input) == 0 || json.Unmarshal(in.Manifest, &manifest) != nil || manifest == nil || in.BudgetMicros <= 0 || in.BudgetMicros > 1_000_000_000_000 {
+	if in.RequestID == uuid.Nil || in.ExpectedExecutionRevision < 0 || in.ExpectedExecutionRevision > 9007199254740991 || len(in.Input) == 0 || json.Unmarshal(in.Manifest, &manifest) != nil || manifest == nil || in.BudgetMicros != nil && (*in.BudgetMicros <= 0 || *in.BudgetMicros > 1_000_000_000_000) {
 		send(c, nil, domain.ErrInvalid)
 		return
 	}
@@ -769,6 +769,10 @@ func (h *PublicHandler) Start(c *gin.Context) {
 		}
 	}
 
+	var legacyBudget int64
+	if in.BudgetMicros != nil {
+		legacyBudget = *in.BudgetMicros
+	}
 	if in.RetryOfRunID != nil {
 		if release, ok := manifest["release_id"].(string); !ok || release != model.ReleaseID.String() {
 			send(c, nil, domain.ErrConflict)
@@ -777,6 +781,24 @@ func (h *PublicHandler) Start(c *gin.Context) {
 		if err := h.checkRetrySupport(c.Request.Context(), scope, sid, rid, *in.RetryOfRunID); err != nil {
 			send(c, nil, err)
 			return
+		}
+		original, err := h.store.ReadAuthority(c.Request.Context(), identityhttp.Principal(c), scope.ProjectID, *in.RetryOfRunID)
+		if err != nil {
+			send(c, nil, err)
+			return
+		}
+		if original.SessionID != sid {
+			send(c, nil, domain.ErrNotFound)
+			return
+		}
+		if !original.UsesWallet() {
+			if original.BudgetMicros <= 0 {
+				send(c, nil, domain.ErrBlocked)
+				return
+			}
+			if legacyBudget == 0 || legacyBudget > original.BudgetMicros {
+				legacyBudget = original.BudgetMicros
+			}
 		}
 	}
 	manifest["release_id"] = model.ReleaseID.String()
@@ -802,13 +824,14 @@ func (h *PublicHandler) Start(c *gin.Context) {
 		CreativeBrief    *uuid.UUID               `json:"creative_brief_id,omitempty"`
 		MediaPins        app.MediaSelections      `json:"media_pins,omitempty"`
 		SourceSegment    *app.VideoSegment        `json:"source_segment,omitempty"`
-	}{selection.ModelKey, selection.Params, selection.MaxTokens, model.ReleaseID, preferences, shots, flowSource, selection.Turnaround, selection.CreativeBrief, frozen.MediaPins, segment})
+		Wallet           bool                     `json:"wallet,omitempty"`
+	}{selection.ModelKey, selection.Params, selection.MaxTokens, model.ReleaseID, preferences, shots, flowSource, selection.Turnaround, selection.CreativeBrief, frozen.MediaPins, segment, legacyBudget == 0})
 	if marshalErr != nil {
 		send(c, nil, domain.ErrInvalid)
 		return
 	}
 	hash := domain.ContentHash(in)
-	if err = h.store.AdmitRun(c.Request.Context(), domain.Admission{RootRunID: rid, SessionID: sid, SubmissionID: domain.SubmissionID(rid), RequestID: in.RequestID, ContentHash: hash, Scope: scope, BudgetMicros: in.BudgetMicros, GoalContract: in.GoalContract, SkillPins: pins.Skills, ModelSelection: modelSelection}); err != nil {
+	if err = h.store.AdmitRun(c.Request.Context(), domain.Admission{RootRunID: rid, SessionID: sid, SubmissionID: domain.SubmissionID(rid), RequestID: in.RequestID, ContentHash: hash, Scope: scope, BudgetMicros: legacyBudget, GoalContract: in.GoalContract, SkillPins: pins.Skills, ModelSelection: modelSelection}); err != nil {
 		send(c, nil, err)
 		return
 	}

@@ -10,7 +10,7 @@ import (
 )
 
 // RunLimit reads a live caller-owned authorization, after account locking and before new funds admission.
-type RunLimit func(context.Context, *gorm.DB, uuid.UUID) (int64, error)
+type RunLimit func(context.Context, *gorm.DB, uuid.UUID) (*int64, error)
 
 // WithRunLimit binds a worker's current approved limit. It grants no scope or send authority.
 func (s *Store) WithRunLimit(limit RunLimit) *Store {
@@ -18,14 +18,20 @@ func (s *Store) WithRunLimit(limit RunLimit) *Store {
 	bound.runLimit = limit
 	return &bound
 }
-func (s *Store) syncRunLimit(ctx context.Context, tx *gorm.DB, call domain.Call) error {
+func (s *Store) syncRunLimit(ctx context.Context, tx *gorm.DB, call *domain.Call) error {
 	if s.runLimit == nil || call.Run == uuid.Nil {
 		return nil
 	}
-	limit, err := s.runLimit(ctx, tx, call.Run)
+	approved, err := s.runLimit(ctx, tx, call.Run)
 	if err != nil {
 		return err
 	}
+	// Wallet-backed runs still pass account, member and project admission.
+	if approved == nil {
+		call.Run = uuid.Nil
+		return nil
+	}
+	limit := *approved
 	if limit < 0 {
 		return domain.ErrBudget
 	}

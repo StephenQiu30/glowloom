@@ -57,10 +57,10 @@ it("shows the server credit estimate and keeps billing rules collapsed", () => {
   expect(screen.queryByText(/¥0.000001/)).toBeNull();
   const detail = screen.getByRole("button", { name: "费用说明" });
   expect(detail.getAttribute("aria-expanded")).toBe("false");
-  expect(screen.queryByText(/预留金额不代表最终实扣或费用上限/)).toBeNull();
+  expect(screen.queryByText(/预留金额仅供参考，最终按实际用量结算/)).toBeNull();
   fireEvent.click(detail);
   expect(screen.getByText(/¥0.000001/)).toBeTruthy();
-  expect(screen.getByText(/预留金额不代表最终实扣或费用上限/)).toBeTruthy();
+  expect(screen.getByText(/预留金额仅供参考，最终按实际用量结算/)).toBeTruthy();
   expect(screen.getByText("每张图片")).toBeTruthy();
 });
 it("keeps missing and unit-only amounts unknown rather than free", () => {
@@ -168,7 +168,7 @@ it("shows the video Token estimate and the independently confirmed cap", () => {
   fireEvent.click(screen.getByRole("button", { name: "费用说明" }));
   expect(screen.getByText("每百万视频 Token")).toBeTruthy();
   expect(screen.getByText("93600")).toBeTruthy();
-  expect(screen.queryByText(/不代表最终实扣或费用上限/)).toBeNull();
+  expect(screen.queryByText(/最终按实际用量结算/)).toBeNull();
 });
 
 it("labels the image authorization cap as the maximum debit", () => {

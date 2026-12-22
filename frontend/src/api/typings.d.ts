@@ -8353,7 +8353,6 @@ declare namespace API {
   type SplitSetOrigin = "sources" | "rules" | "manual";
 
   type StartRequest = {
-    budget_micros?: number;
     canvas_id?: string;
     expected_execution_revision?: number;
     goal_contract?: GoalContract;

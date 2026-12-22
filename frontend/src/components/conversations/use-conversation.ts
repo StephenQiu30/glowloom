@@ -52,7 +52,6 @@ import {
   mergeMessages,
   mergeRun,
   readCanvasSceneApplied,
-  readRunLimitMicros,
   readIntentClassified,
   readMemoryUpdate,
   readMessageParts,
@@ -164,8 +163,6 @@ export interface ConversationOptions {
   writable?: boolean;
   independent?: boolean;
   initialDraft?: PromptDraft;
-  /** The home page owns unsent limits across mode switches, for this page only. */
-  draftLimit?: { text?: string; change: (text?: string) => void };
   goalContract?: API.GoalContract;
   onDraftChange?: (draft: PromptDraft) => void;
   onAccepted?: (sessionID: string, canvasID?: string) => void;
@@ -222,9 +219,6 @@ interface PendingInput {
   title: string;
   sent: boolean;
 }
-// The public run contract still requires an execution limit. Keep the existing
-// default when starting a run; retries use the original accepted limit.
-const defaultRunLimitMicros = 1_000_000;
 
 const defaultSettings = (): ConversationSettings => ({
   skills: [],
@@ -338,7 +332,6 @@ export function useConversation({
   writable = true,
   independent,
   initialDraft,
-  draftLimit,
   goalContract,
   onDraftChange,
   onAccepted,
@@ -420,20 +413,6 @@ export function useConversation({
   );
   const shotProduction =
     canvasDraft?.task === "produce" ? canvasDraft.selection : undefined;
-  const limitKey =
-    identity + "/" + JSON.stringify(characterSheet ?? shotProduction ?? null);
-  const [limitInput, setLimitInput] = useState<{ key: string; text: string }>();
-  const limitText =
-    draftLimit?.text ??
-    (limitInput?.key === limitKey
-      ? limitInput.text
-      : String(defaultRunLimitMicros / 1e6));
-  function changeLimit(text?: string) {
-    if (draftLimit) draftLimit.change(text);
-    else
-      setLimitInput(text === undefined ? undefined : { key: limitKey, text });
-  }
-  const runLimit = readRunLimitMicros(limitText);
   const canvasSelection =
     requestedSelection ?? (shotProduction ? undefined : canvasDraft?.selection);
   const shotField =
@@ -691,8 +670,6 @@ export function useConversation({
     )
       return { allowed: false, reason: "分镜数须为 1 到 100 的整数" };
     if (mentionError) return { allowed: false, reason: mentionError };
-    if (!runLimit)
-      return { allowed: false, reason: "请填写有效的本轮费用上限" };
     const input = draftText(draft).trim();
     if (input === "@")
       return { allowed: false, reason: "请选择要引用的节点或素材" };
@@ -1367,7 +1344,6 @@ export function useConversation({
         receipt.root_run_id === old.activeRunID ? old.controlFeedback : null,
     }));
     if (!command.body.retry_of_run_id) {
-      changeLimit();
       creationFlow.clear();
       if (canonical(latestDraft.current) === canonical(command.draft)) {
         canvasDraft?.clear();
@@ -1495,7 +1471,7 @@ export function useConversation({
     if (flight.current || !writable || !current()) return;
     let command = pending.current;
     if (!command) {
-      if (!allowed.allowed || !model || !runLimit) return;
+      if (!allowed.allowed || !model) return;
       const frozen = structuredClone(draft),
         requestKey = crypto.randomUUID();
       const frozenCanvasID = state.session ? state.session.canvas_id : canvasID;
@@ -1524,7 +1500,6 @@ export function useConversation({
             activeRun?.snapshot.state.execution_revision ??
             state.session?.execution_revision ??
             0,
-          budget_micros: runLimit,
           manifest: {
             model_key: model.key,
             ...(autoMode ? { planning_mode: "auto" } : {}),
@@ -2048,10 +2023,6 @@ export function useConversation({
             activeRun?.snapshot.state.execution_revision ??
             state.session?.execution_revision ??
             previous.state.execution_revision,
-          budget_micros:
-            typeof previous.manifest.max_micros === "number"
-              ? previous.manifest.max_micros
-              : defaultRunLimitMicros,
           manifest: previous.manifest,
           ...(previous.manifest.goal_contract
             ? {
@@ -2103,12 +2074,6 @@ export function useConversation({
     model,
     autoMode,
     referenceModel: automatic?.referenceModel ?? model,
-    runLimit: {
-      text: limitText,
-      valid: !!runLimit,
-      inline: !!characterSheet || !!shotProduction,
-      change: changeLimit,
-    },
     methodFixed: !!requiredPin || !!creationFlow.flow,
     creationFlow:
       canvasID && authorized && !independent ? creationFlow : undefined,

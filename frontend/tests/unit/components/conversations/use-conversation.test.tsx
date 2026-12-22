@@ -392,7 +392,7 @@ it("submits a frozen full draft once on double click and clears only after admis
   );
   expect(result.current.draft.document.content[0]?.content ?? []).toEqual([]);
 });
-it("三视图清单只使用本轮明确输入的费用上限，受理后恢复默认值", async () => {
+it("三视图只提交一次且无需填写金额", async () => {
   const pins = [sid, rid].map((entry_id) => ({
     entry_id,
     version_id: pid,
@@ -408,23 +408,14 @@ it("三视图清单只使用本轮明确输入的费用上限，受理后恢复�
     }),
   );
   await waitFor(() => expect(result.current.canSend).toBe(true));
-  expect(result.current.runLimit.text).toBe("1");
-  for (const invalid of ["0", "-2", "1.0000001", "1e6", "", "1000000.000001"]) {
-    act(() => result.current.runLimit.change(invalid));
-    expect(result.current.canSend).toBe(false);
-  }
-  await act(() => result.current.send());
-  expect(calls.start).not.toHaveBeenCalled();
-  act(() => result.current.runLimit.change("2.000003"));
   await act(async () => {
     await Promise.all([result.current.send(), result.current.send()]);
   });
   expect(calls.start).toHaveBeenCalledTimes(1);
+  expect(calls.start.mock.calls[0]![1]).not.toHaveProperty("budget_micros");
   expect(calls.start.mock.calls[0]![1]).toMatchObject({
-    budget_micros: 2_000_003,
     manifest: { character_turnaround: pins },
   });
-  expect(result.current.runLimit.text).toBe("1");
 });
 it("freezes media preferences independently from the planning model", async () => {
   const { result } = renderHook(() =>
@@ -1807,7 +1798,6 @@ it("首页仅在新建画布时提供当前项目的画布编排技能，并绑�
   const { result } = open(true);
   await waitFor(() => expect(result.current.skills).toEqual([common, scene]));
   act(() => result.current.changeSettings({ modelKey: null, skills: [pin] }));
-  act(() => result.current.runLimit.change("0.20"));
   expect(calls.create).not.toHaveBeenCalled();
   await waitFor(() => expect(result.current.canSend).toBe(true));
   await act(() => result.current.send());
@@ -1818,7 +1808,6 @@ it("首页仅在新建画布时提供当前项目的画布编排技能，并绑�
   expect(calls.start).toHaveBeenCalledTimes(1);
   expect(calls.start.mock.calls[0]![1]).toMatchObject({
     canvas_id: reviewCanvas,
-    budget_micros: 200000,
     manifest: {
       planning_mode: "auto",
       builtin_skills: [{ name: pin.builtin_name, digest: pin.resource_hash }],
@@ -1826,7 +1815,7 @@ it("首页仅在新建画布时提供当前项目的画布编排技能，并绑�
   });
 });
 
-it("新建画布沿用画布的自动规划和技能目录，绑定受理画布与本轮预算", async () => {
+it("新建画布沿用画布的自动规划和技能目录，绑定受理画布", async () => {
   const skill = {
     skill_id: rid,
     version: "1",
@@ -1886,7 +1875,6 @@ it("新建画布沿用画布的自动规划和技能目录，绑定受理画布�
       modelKey: null,
     }),
   );
-  act(() => result.current.runLimit.change("0.10"));
   expect(calls.create).not.toHaveBeenCalled();
   await act(() => result.current.send());
   expect(calls.create.mock.calls[0]![1]).toMatchObject({
@@ -1894,7 +1882,6 @@ it("新建画布沿用画布的自动规划和技能目录，绑定受理画布�
   });
   expect(calls.start.mock.calls[0]![1]).toMatchObject({
     canvas_id: reviewCanvas,
-    budget_micros: 100000,
     manifest: { planning_mode: "auto", model_key: model.key, skills: [pin] },
   });
   expect(onAccepted).toHaveBeenCalledWith(sid, reviewCanvas);
@@ -1905,7 +1892,6 @@ it("新建画布沿用画布的自动规划和技能目录，绑定受理画布�
     skills: [pin],
   });
   expect(settings.get(pid)).toMatchObject({ modelKey: "chat-only" });
-  expect(result.current.runLimit.text).toBe("1");
 });
 
 it("画布规划模式跟随草稿，不覆盖其他画布或独立会话的手选模型", async () => {

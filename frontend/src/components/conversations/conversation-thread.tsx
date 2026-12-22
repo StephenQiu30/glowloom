@@ -871,7 +871,7 @@ export function ConversationThread({
                       ) : null}
                       {state.failure?.code === "agent_budget_exceeded" && (
                         <p className="text-sm text-muted-foreground">
-                          报价超出本轮可用预算，未提交生成。请减少任务或调整本轮费用上限后重新报价。
+                          未提交生成，请核对报价后重试。
                         </p>
                       )}
                       {state.failure?.code === "operation_not_admitted" && (

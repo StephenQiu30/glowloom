@@ -151,9 +151,6 @@ function ScopedHomeCreation({ initialType }: { initialType: CreationType }) {
     agent: conversationMemory?.readDraft("/new"),
     canvas: conversationMemory?.readDraft("/canvas/new"),
   }));
-  const [limits, setLimits] = useState<Partial<Record<CreationMode, string>>>(
-    {},
-  );
   const [empty] = useState(emptyPromptDraft);
   const inputKey = `${subjectScope}/home-input:${inputType}`;
   const homeDraft = inputs[inputType] ?? empty;
@@ -381,11 +378,6 @@ function ScopedHomeCreation({ initialType }: { initialType: CreationType }) {
                   independent
                   initialDraft={homeDraft}
                   onDraftChange={inputRecovery.change}
-                  draftLimit={{
-                    text: limits[mode],
-                    change: (text) =>
-                      setLimits((current) => ({ ...current, [mode]: text })),
-                  }}
                   embedded
                   createCanvas={mode === "canvas"}
                   homeGeneration={mode === "generate"}

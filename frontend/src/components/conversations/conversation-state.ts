@@ -75,14 +75,6 @@ export function readTurnaroundTargets(
   return value;
 }
 
-// Match the Go run ceiling without rounding a decimal up to the next micro.
-export function readRunLimitMicros(text: string) {
-  if (!/^(?:0|[1-9]\d{0,6})(?:\.\d{1,6})?$/.test(text)) return;
-  const [yuan, part = ""] = text.split(".");
-  const limit = Number(yuan) * 1_000_000 + Number(part.padEnd(6, "0"));
-  return limit > 0 && limit <= 1_000_000_000_000 ? limit : undefined;
-}
-
 export function readOperationBatch(proposal: unknown) {
   if (!record(proposal)) return;
   const candidate = proposal.candidate;
