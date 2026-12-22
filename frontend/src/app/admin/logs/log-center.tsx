@@ -4,7 +4,14 @@ import { IconAction } from "@/components/ui/icon-action";
 import { PageActionToolbar } from "@/components/layout/page-toolbar";
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Search, Link2, Download, RefreshCw } from "lucide-react";
+import {
+  Search,
+  Link2,
+  Download,
+  RefreshCw,
+  MoreHorizontal,
+  ArrowUpRight,
+} from "lucide-react";
 import { readLogCenter, exportLogCenter } from "@/api/logCenter";
 import dynamic from "next/dynamic";
 import { isPlatformAdmin } from "@/components/auth/platform-role";
@@ -15,6 +22,13 @@ import { PageLayout } from "@/components/layout/page-layout";
 import { AdminHeaderTitle } from "@/components/governance/admin-layout";
 import { HeaderNavigation } from "@/components/layout/header-navigation";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
@@ -349,21 +363,35 @@ function Workspace({
               </Button>
             )}
             {data && (
-              <>
-                <Button asChild variant="ghost">
-                  <Link href="/admin/analytics?view=api">接口调用分析</Link>
-                </Button>
-                <Button variant="ghost" onClick={share}>
-                  <Link2 data-icon="inline-start" />
-                  复制复查链接
-                </Button>
-                {["platform", "oncall"].includes(data.role) && (
-                  <Button variant="ghost" onClick={download}>
-                    <Download data-icon="inline-start" />
-                    导出本页
-                  </Button>
-                )}
-              </>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <IconAction
+                    variant="outline"
+                    label="更多日志操作"
+                    icon={MoreHorizontal}
+                  />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuGroup>
+                    <DropdownMenuItem asChild>
+                      <Link href="/admin/analytics?view=api">
+                        <ArrowUpRight />
+                        接口调用分析
+                      </Link>
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onSelect={share}>
+                      <Link2 />
+                      复制复查链接
+                    </DropdownMenuItem>
+                    {["platform", "oncall"].includes(data.role) && (
+                      <DropdownMenuItem onSelect={download}>
+                        <Download />
+                        导出本页
+                      </DropdownMenuItem>
+                    )}
+                  </DropdownMenuGroup>
+                </DropdownMenuContent>
+              </DropdownMenu>
             )}
           </PageActionToolbar>
         )}

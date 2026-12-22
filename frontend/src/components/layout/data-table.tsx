@@ -162,7 +162,10 @@ export function DataTable<TData extends RowData>({
                 <TableHead
                   key={header.id}
                   scope="col"
-                  className={columnClass(header.column.columnDef.meta, "head")}
+                  className={cn(
+                    "first:pl-0 last:pr-0",
+                    columnClass(header.column.columnDef.meta, "head"),
+                  )}
                 >
                   {header.isPlaceholder ? null : (
                     <table.FlexRender header={header} />
@@ -193,7 +196,10 @@ export function DataTable<TData extends RowData>({
                 {row.getVisibleCells().map((cell) => (
                   <TableCell
                     key={cell.id}
-                    className={columnClass(cell.column.columnDef.meta, "cell")}
+                    className={cn(
+                      "first:pl-0 last:pr-0",
+                      columnClass(cell.column.columnDef.meta, "cell"),
+                    )}
                   >
                     <table.FlexRender cell={cell} />
                   </TableCell>
