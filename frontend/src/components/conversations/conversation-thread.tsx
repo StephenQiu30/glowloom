@@ -23,6 +23,7 @@ import {
   DropdownMenuGroup,
   DropdownMenuItem,
 } from "@/components/ui/dropdown-menu";
+import { SceneControls, continueSceneDraft } from "./scene-controls";
 import { Ellipsis, Copy, LayoutGrid, Quote, RefreshCw } from "lucide-react";
 import {
   Card,
@@ -747,27 +748,58 @@ export function ConversationThread({
                           执行恢复已暂停，请核对原任务记录后再继续。
                         </p>
                       )}
-                      {canvasScene && canvasScene.createdCount > 0 && (
-                        <Card size="sm">
-                          <CardContent className="flex flex-wrap items-center justify-between gap-2">
-                            <span
-                              role="status"
-                              className="flex items-center gap-2"
-                            >
-                              <LayoutGrid aria-hidden />
-                              已自动同步 {canvasScene.createdCount} 个节点到画布
-                            </span>
-                            {onOpenCanvasScene && (
-                              <Button
-                                size="sm"
-                                variant="secondary"
-                                onClick={() => onOpenCanvasScene(canvasScene)}
+                      {canvasScene?.ui &&
+                      c.canvasMentions?.canvasID === canvasScene.canvasId ? (
+                        <SceneControls
+                          scene={canvasScene}
+                          canvas={c.canvasMentions}
+                          focus={onOpenCanvasScene}
+                          resume={
+                            writable &&
+                            c.canStartSubmission &&
+                            c.phase === "idle" &&
+                            !c.draft.references.length &&
+                            !c.draft.document.content.some(
+                              (p) => p.content?.length,
+                            )
+                              ? (node) => {
+                                  c.changeDraft(
+                                    continueSceneDraft(
+                                      c.draft,
+                                      canvasScene.canvasId,
+                                      node,
+                                    ),
+                                  );
+                                  onQuoteSelected?.();
+                                }
+                              : undefined
+                          }
+                        />
+                      ) : (
+                        canvasScene &&
+                        canvasScene.createdCount > 0 && (
+                          <Card size="sm">
+                            <CardContent className="flex flex-wrap items-center justify-between gap-2">
+                              <span
+                                role="status"
+                                className="flex items-center gap-2"
                               >
-                                在画布中查看
-                              </Button>
-                            )}
-                          </CardContent>
-                        </Card>
+                                <LayoutGrid aria-hidden />
+                                已自动同步 {canvasScene.createdCount}{" "}
+                                个节点到画布
+                              </span>
+                              {onOpenCanvasScene && (
+                                <Button
+                                  size="sm"
+                                  variant="secondary"
+                                  onClick={() => onOpenCanvasScene(canvasScene)}
+                                >
+                                  在画布中查看
+                                </Button>
+                              )}
+                            </CardContent>
+                          </Card>
+                        )
                       )}
                       {questionID ? (
                         <RunInteractionCard

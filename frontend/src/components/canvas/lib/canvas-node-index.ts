@@ -75,6 +75,7 @@ export function canvasNodeDirectory(nodes: readonly CanvasNodeData[]) {
     const names = canvasDisplayNames(nodes);
     index.mentions = nodes.map((node) => ({
       id: node.id,
+      textNode: node.type === "text",
       kind: canvasNodeTypeLabel(node.type, node),
       title: names.get(node.id)!,
       version: node.serviceData?.content_version,

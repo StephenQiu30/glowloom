@@ -169,6 +169,12 @@ importers:
       '@glowloom/canvas':
         specifier: file:../canvas
         version: file:../canvas(@tiptap/suggestion@3.32.0(@floating-ui/dom@1.8.0)(@tiptap/core@3.32.0(@tiptap/pm@3.32.0))(@tiptap/pm@3.32.0))(prosemirror-model@1.25.12)(prosemirror-state@1.4.4)(prosemirror-view@1.42.6)(supports-color@7.2.0)(y-protocols@1.0.7(yjs@13.6.33))
+      '@json-render/core':
+        specifier: 0.24.0
+        version: 0.24.0(zod@4.6.7)
+      '@json-render/react':
+        specifier: 0.24.0
+        version: 0.24.0(react@19.2.8)(zod@4.6.7)
       '@pdf-lib/fontkit':
         specifier: ^1.1.1
         version: 1.1.1
@@ -325,6 +331,9 @@ importers:
       yjs:
         specifier: 13.6.33
         version: 13.6.33
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
       zustand:
         specifier: ^5.0.15
         version: 5.0.16(@types/react@19.3.0)(immer@11.2.7)(react@19.2.8)(use-sync-external-store@1.7.0(react@19.2.8))
@@ -1130,6 +1139,16 @@ packages:
 
   '@js-sdsl/ordered-map@4.4.2':
     resolution: {integrity: sha512-iUKgm52T8HOE/makSxjqoWhe95ZJA1/G1sYsGev2JDKUSS14KAgg1LHb+Ba+IPow0xflbnSkOsZcO08C7w1gYw==}
+
+  '@json-render/core@0.24.0':
+    resolution: {integrity: sha512-RoKG8fNTXJ2ovwT1tvb3f6xyjDrzqZo9LTelZZoYnssuMA50oxTlWyBgjWJNy4TP+C/iFNNaI/Qcv/JPS7Te1w==}
+    peerDependencies:
+      zod: ^4.0.0
+
+  '@json-render/react@0.24.0':
+    resolution: {integrity: sha512-xDz/yA3Uyw1d+dZXRWpXOT84+xBt7qF6DiNZtFVGk5sCXiPElfgaq1ixv260G1/kD3duGupctr4hs+tLpOA1RQ==}
+    peerDependencies:
+      react: ^18.0.0 || ^19.0.0
 
   '@lukeed/csprng@1.1.0':
     resolution: {integrity: sha512-Z7C/xXCiGWsg0KuKsHTKJxbWhpI3Vs5GwLfOean7MGyVFGqdRgBbAjOCh6u4bbjPc/8MJ2pZmK/0DLdCbivLDA==}
@@ -7275,6 +7294,10 @@ snapshots:
       '@tiptap/pm': 3.32.0
       '@tiptap/starter-kit': 3.32.0
       '@tiptap/y-tiptap': 3.0.10(prosemirror-model@1.25.12)(prosemirror-state@1.4.4)(prosemirror-view@1.42.6)(y-protocols@1.0.7(yjs@13.6.33))(yjs@13.6.33)
+      '@tldraw/sync-core': 5.7.0
+      '@tldraw/tlschema': 5.7.0
+      '@tldraw/utils': 5.7.0
+      '@tldraw/validate': 5.7.0
       fastify: 5.12.8
       reflect-metadata: 0.2.2
       rxjs: 7.8.2
@@ -7287,6 +7310,7 @@ snapshots:
       - '@tiptap/suggestion'
       - amqp-connection-manager
       - amqplib
+      - bufferutil
       - cache-manager
       - class-transformer
       - class-validator
@@ -7298,6 +7322,7 @@ snapshots:
       - prosemirror-state
       - prosemirror-view
       - supports-color
+      - utf-8-validate
       - y-protocols
 
   '@grpc/grpc-js@1.14.7':
@@ -7668,6 +7693,17 @@ snapshots:
       '@jridgewell/sourcemap-codec': 1.6.0
 
   '@js-sdsl/ordered-map@4.4.2': {}
+
+  '@json-render/core@0.24.0(zod@4.6.7)':
+    dependencies:
+      zod: 4.6.7
+
+  '@json-render/react@0.24.0(react@19.2.8)(zod@4.6.7)':
+    dependencies:
+      '@json-render/core': 0.24.0(zod@4.6.7)
+      react: 19.2.8
+    transitivePeerDependencies:
+      - zod
 
   '@lukeed/csprng@1.1.0': {}
 

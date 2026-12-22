@@ -74,3 +74,4 @@ export function referenceRoleLabel(role: string) {
     )[role] ?? role
   );
 }
+  textNode?: boolean;

@@ -1,3 +1,4 @@
+import { readSceneSurface } from "./scene-surface";
 import { isProjectID } from "@/components/projects/project";
 import { modelAvailableForMode } from "@/components/generation/model-availability";
 import type { PromptDraft } from "@/components/generation/prompt-document";
@@ -544,6 +545,8 @@ export function mergeMessages(
   );
 }
 export interface ConversationCanvasSceneSync {
+  ui?: ReturnType<typeof readSceneSurface>;
+  focusRequest?: string;
   canvasId: string;
   focusNodeId?: string;
   createdNodeIds: string[];
@@ -569,6 +572,7 @@ export function readCanvasSceneApplied(
       ? data.created_count
       : createdNodeIds.length;
   return {
+    ui: readSceneSurface(data),
     canvasId: data.canvas_id,
     ...(focusNodeId ? { focusNodeId } : {}),
     createdNodeIds,

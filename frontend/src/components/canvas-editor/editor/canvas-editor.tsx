@@ -2974,9 +2974,11 @@ function InfiniteCanvasPage({
   const focusedLink = useRef<string | undefined>(undefined);
   const linkedNode = documentIntegration?.initialNodeID;
   const linkedBatch = documentIntegration?.createdNodeIDs;
-  const linkKey = linkedBatch?.length
-    ? JSON.stringify([linkedNode, ...linkedBatch])
-    : linkedNode;
+  const linkKey =
+    documentIntegration?.focusRequest ??
+    (linkedBatch?.length
+      ? JSON.stringify([linkedNode, ...linkedBatch])
+      : linkedNode);
   const linkedShotVideo = linkedNode && isShotVideo(nodeById.get(linkedNode));
   useEffect(() => {
     if (!linkedNode) {

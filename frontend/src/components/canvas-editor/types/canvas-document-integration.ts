@@ -40,6 +40,7 @@ export type CanvasDocumentIntegration = {
   noteActor?: import("../lib/canvas-sticky-note.ts").NoteActor;
   activityControls?: RefObject<CanvasActivityControls | null>;
   presenceOverlay?: (
+  focusRequest?: string;
     bounds: { left: number; top: number; right: number; bottom: number },
     zoom: number,
     nodes: ReadonlyMap<string, CanvasNodeData>,

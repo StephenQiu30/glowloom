@@ -288,6 +288,7 @@ export function CanvasConversationPanel({
               onSessionTitleChange={setSessionTitle}
               onAccepted={(id) => setSession(id)}
               onCanvasSceneApplied={onCanvasSceneApplied}
+              onOpenCanvasScene={onCanvasSceneApplied}
               ownerKey={`${actorID}/${scopeID}`}
               projectID={projectID}
               canvasID={canvasID}

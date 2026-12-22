@@ -532,6 +532,7 @@ function CollaborativeEditor({
   const effectiveInitialNodeID =
     sceneFocus.base === initialNodeID
       ? (sceneFocus.nodeID ?? initialNodeID)
+    focusRequest?: string;
       : initialNodeID;
   useEffect(() => {
     onBusyChange?.(view.unsafeToLeave);
@@ -771,6 +772,10 @@ function CollaborativeEditor({
                   ? takeLibraryCreation
                   : undefined,
               viewStateKey: canvasViewKey(
+              focusRequest:
+                sceneFocus.base === initialNodeID
+                  ? sceneFocus.focusRequest
+                  : undefined,
                 actorID,
                 scopeID,
                 projectID,
@@ -1060,7 +1065,10 @@ function CollaborativeEditor({
                 setSceneFocus({
                   base: initialNodeID,
                   nodeID: scene.focusNodeId,
-                  createdNodeIDs: scene.createdNodeIds,
+                  focusRequest: scene.focusRequest,
+                  createdNodeIDs: scene.focusRequest
+                    ? undefined
+                    : scene.createdNodeIds,
                 });
               }
             }}

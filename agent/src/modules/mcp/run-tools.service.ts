@@ -1,3 +1,4 @@
+import {sceneSurface} from './scene-surface.js';
 import {bindSegmentReview} from './video-segment.helper.js';
 import {isBillableTool} from '../tool-calling/billable-tool.policy.js';
 import type {Logger} from 'pino';
@@ -535,7 +536,15 @@ export async function openRunTools(options: RunToolOptions) {
       onCanvasSceneApplied: async sceneEvent => {
         const payload: Record<string, unknown> = {
           canvas_id: sceneEvent.canvasId,
-          ...(sceneEvent.change ? {change: sceneEvent.change} : {}),
+          ...(sceneEvent.change
+            ? {
+                change: sceneEvent.change,
+                surface: sceneSurface(
+                  sceneEvent.change,
+                  sceneEvent.createdNodeIds,
+                ),
+              }
+            : {}),
           ...(sceneEvent.focusNodeId
             ? {focus_node_id: sceneEvent.focusNodeId}
             : {}),
@@ -783,7 +792,7 @@ export async function openRunTools(options: RunToolOptions) {
         const receipt = await goMcpSession.readCanvasReceipt(operation, signal);
         if (operation.receiptId && receipt.receipt_id !== operation.receiptId)
           throw new Error('canvas_scene_unconfirmed');
-        const payload = await restoreScene(
+        const restored = await restoreScene(
           source,
           operation.sceneDigest,
           receipt.result,
@@ -798,6 +807,10 @@ export async function openRunTools(options: RunToolOptions) {
           },
         );
         await authorize();
+        const payload = {
+          ...restored,
+          surface: sceneSurface(restored.change, restored.created_node_ids),
+        };
         if (!announced) await options.emit('canvas.scene.applied', payload);
         persistedCanvasScene = payload;
         return {receiptId: receipt.receipt_id, count: payload.created_count};
