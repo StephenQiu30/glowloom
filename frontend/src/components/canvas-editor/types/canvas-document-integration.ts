@@ -40,7 +40,7 @@ export type CanvasDocumentIntegration = {
   onEditorMount?: (
     editor: import("@glowloom/canvas").Editor,
   ) => void | (() => void);
-  presenceSource?: import("../editor/canvas-scene").PresenceSource;
+  presenceSource?: import("@glowloom/canvas").CanvasPresence;
   takeLibraryCreation?: () => LibraryCreation | undefined;
   initialNodeID?: string;
   createdNodeIDs?: readonly string[];

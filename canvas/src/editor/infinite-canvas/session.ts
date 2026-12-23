@@ -70,7 +70,78 @@ export function validateGraph(graph: CanvasGraph) {
   ]);
 }
 export type StoreOptions = {initial?: CanvasGraph; readOnly?: boolean};
+export type CanvasHost = {
+  readOnly: boolean;
+  viewport: ViewportTransform;
+  navigate: (viewport: ViewportTransform) => void;
+  admit: (
+    graph: CanvasGraph,
+    operations: readonly CanvasDocumentOp[],
+  ) => boolean | 'blocked';
+  history?:
+    | {canUndo: boolean; canRedo: boolean; undo: () => void; redo: () => void}
+    | undefined;
+};
+
 export class CanvasSession implements CanvasStore {
+  private host?: CanvasHost;
+  private detached = false;
+  private lastEdit = -Infinity;
+  // The host owns DTO conversion and admission. Raw document references stay
+  // with the owner; Editor and plugin reads always use immutable snapshots.
+  static bindDocument(initial: CanvasGraph) {
+    const store = new CanvasSession();
+    store.document = initial;
+    store.snapshot = store.state(initial, [], store.snapshot.viewport);
+    return {
+      store,
+      read: () => store.document,
+      attach() {
+        store.detached = false;
+        return () => {
+          store.detached = true;
+        };
+      },
+      configure(host: CanvasHost) {
+        const previous = store.snapshot;
+        store.host = host;
+        const view = host.viewport;
+        const next = store.state(store.document, previous.selection, view);
+        if (
+          previous.readOnly !== next.readOnly ||
+          previous.canUndo !== next.canUndo ||
+          previous.canRedo !== next.canRedo ||
+          previous.viewport.x !== view.x ||
+          previous.viewport.y !== view.y ||
+          previous.viewport.k !== view.k
+        ) {
+          store.snapshot = next;
+          store.publish();
+        }
+      },
+      project(graph: CanvasGraph, source: 'edit' | 'remote' | 'preview') {
+        if (source === 'remote') store.history = {past: [], future: []};
+        if (
+          store.document.nodes === graph.nodes &&
+          store.document.connections === graph.connections &&
+          source !== 'remote'
+        )
+          return;
+        if (source === 'edit' && !store.host?.history) {
+          const now = performance.now();
+          if (now - store.lastEdit > 180) store.remember();
+          store.lastEdit = now;
+        } else if (source === 'remote') store.lastEdit = -Infinity;
+        store.install(graph);
+      },
+    };
+  }
+  private remember() {
+    this.history = {
+      past: [...this.history.past.slice(-49), this.document],
+      future: [],
+    };
+  }
   private document: CanvasGraph;
   private snapshot: CanvasState;
   private history: {past: CanvasGraph[]; future: CanvasGraph[]} = {
@@ -117,21 +188,30 @@ export class CanvasSession implements CanvasStore {
     viewport: ViewportTransform,
     tool = this.snapshot.tool,
   ): CanvasState {
-    const readOnly = this.readOnly || !!this.shared?.blocked;
+    const readOnly =
+      this.readOnly || !!this.shared?.blocked || !!this.host?.readOnly;
+    const history = this.host?.history ?? this.shared;
     return Object.freeze({
-      ...graph,
+      get nodes() {
+        return readonlySnapshot(graph.nodes) as CanvasGraph['nodes'];
+      },
+      get connections() {
+        return readonlySnapshot(
+          graph.connections,
+        ) as CanvasGraph['connections'];
+      },
       tool,
       selection: Object.freeze(selection),
       viewport: Object.freeze(viewport),
       readOnly,
-      canUndo:
-        !readOnly && (this.shared?.canUndo ?? this.history.past.length > 0),
+      canUndo: !readOnly && (history?.canUndo ?? this.history.past.length > 0),
       canRedo:
-        !readOnly && (this.shared?.canRedo ?? this.history.future.length > 0),
+        !readOnly && (history?.canRedo ?? this.history.future.length > 0),
     });
   }
   getSnapshot = () => this.snapshot;
   private active() {
+    if (this.detached) throw new Error('Canvas unmounted');
     if (this.closed) throw new Error('Canvas store is closed');
   }
   subscribe = (listener: () => void) => {
@@ -177,7 +257,9 @@ export class CanvasSession implements CanvasStore {
     viewport = this.snapshot.viewport,
     tool = this.snapshot.tool,
   ) {
-    this.document = readonlySnapshot(graph) as CanvasGraph;
+    this.document = this.host
+      ? graph
+      : (readonlySnapshot(graph) as CanvasGraph);
     this.snapshot = this.state(this.document, selection, viewport, tool);
     this.publish();
   }
@@ -191,7 +273,10 @@ export class CanvasSession implements CanvasStore {
   transact(ops: CanvasDocumentOp[], options: TransactionOptions = {}) {
     this.active();
     if (ops.length) this.writable();
-    if (this.shared && ops.some(op => op.type === 'replace_graph'))
+    if (
+      (this.host || this.shared) &&
+      ops.some(op => op.type === 'replace_graph')
+    )
       throw new Error('SHARED_DOCUMENT_REPLACEMENT_FORBIDDEN');
     const before = this.snapshot;
     const graph = ops.length ? transaction(this.document, ops) : this.document;
@@ -232,14 +317,19 @@ export class CanvasSession implements CanvasStore {
         );
         return;
       }
-      this.history = {
-        past: [...this.history.past.slice(-49), this.document],
-        future: [],
-      };
+      if (this.host) {
+        const accepted = this.host.admit(graph, ops);
+        if (accepted === 'blocked') return;
+        if (!accepted) throw new Error('CANVAS_ADMISSION_REJECTED');
+        this.lastEdit = -Infinity;
+      }
+      if (!this.host?.history) this.remember();
     }
+    if (this.host && viewport !== before.viewport) this.host.navigate(viewport);
     this.install(graph, selection, viewport, tool);
   }
   reset(graph: CanvasGraph) {
+    if (this.host) throw new Error('Host owns document replacement');
     this.writable();
     if (this.shared) throw new Error('SHARED_DOCUMENT_REPLACEMENT_FORBIDDEN');
     const next = validateGraph(graph);
@@ -259,6 +349,12 @@ export class CanvasSession implements CanvasStore {
       this.refresh();
       return;
     }
+    if (this.host?.history) {
+      if (direction === 'past') this.host.history.undo();
+      else this.host.history.redo();
+      return;
+    }
+    this.lastEdit = -Infinity;
     const target = this.history[direction].at(-1);
     if (!target) return;
     this.history =
@@ -271,7 +367,7 @@ export class CanvasSession implements CanvasStore {
             past: [...this.history.past.slice(-49), this.document],
             future: this.history.future.slice(0, -1),
           };
-    this.install(target);
+    this.install(target, this.host ? [] : undefined);
   }
   undo() {
     this.restore('past');

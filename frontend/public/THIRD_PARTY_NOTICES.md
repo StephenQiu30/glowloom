@@ -155,4 +155,4 @@ Quaternius Standard男女模型及Universal Animation Library Standard中的Stan
 ## Infinite Canvas
 
 [Infinite Canvas v1.1.0](https://github.com/basketikun/infinite-canvas/tree/8f53e3604398534558bf799d9eeb67c7b6e80e0e)，Copyright (c) 2026 basketikun，[MIT 许可](/licenses/infinite-canvas.txt)。
-画布当前视口直接基于上游 packages/workbench/src/components/canvas/infinite-canvas.tsx 的 DOM 世界坐标变换与背景网格，在 editor/infinite-canvas.tsx 与 editor/canvas-surface.tsx 中接入织光手势、节点可见集和协作记录。此前派生代码的许可声明继续保留。
+画布当前视口直接基于上游 packages/workbench/src/components/canvas/infinite-canvas.tsx 的 DOM 世界坐标变换与背景网格，在 editor/workspace-stage.tsx 与 editor/canvas-surface.tsx 中接入织光手势、节点可见集和协作记录。此前派生代码的许可声明继续保留。

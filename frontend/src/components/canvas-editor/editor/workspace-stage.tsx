@@ -2,7 +2,7 @@
 
 import { createPortal } from "react-dom";
 import {
-  InfiniteCanvas as CanvasViewport,
+  type InfiniteCanvas,
   type InfiniteCanvasProps,
 } from "@glowloom/canvas";
 import { CanvasSurface, type CanvasScene } from "./canvas-surface";
@@ -10,9 +10,9 @@ import { canvasThemes } from "../runtime/lib/theme.ts";
 import { useThemeStore } from "@/components/canvas/runtime/store/use-theme-store";
 import { Minimap } from "../controls/canvas-mini-map.tsx";
 import type { CanvasNodeData } from "../types/canvas.ts";
-export type { CanvasViewportInput } from "@glowloom/canvas";
 
 type Props = Omit<InfiniteCanvasProps, "renderMinimap"> & {
+  Viewport: typeof InfiniteCanvas;
   scene?: CanvasScene;
   minimap?: {
     nodes: CanvasNodeData[];
@@ -20,10 +20,16 @@ type Props = Omit<InfiniteCanvasProps, "renderMinimap"> & {
     layer: HTMLElement;
   };
 };
-export function InfiniteCanvas({ scene, minimap, children, ...props }: Props) {
+export function WorkspaceStage({
+  Viewport,
+  scene,
+  minimap,
+  children,
+  ...props
+}: Props) {
   const theme = canvasThemes[useThemeStore((state) => state.theme)];
   return (
-    <CanvasViewport
+    <Viewport
       {...props}
       className="outline-none focus-visible:ring-1 focus-visible:ring-ring/40 focus-visible:ring-inset"
       palette={{ ...theme.canvas, dotPattern: "var(--canvas-dot-pattern)" }}
@@ -43,6 +49,6 @@ export function InfiniteCanvas({ scene, minimap, children, ...props }: Props) {
       }
     >
       <CanvasSurface scene={scene}>{children}</CanvasSurface>
-    </CanvasViewport>
+    </Viewport>
   );
 }

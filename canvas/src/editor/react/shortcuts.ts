@@ -5,8 +5,28 @@ import type {KeyboardEvent} from 'react';
 import type {Editor} from '../editor.js';
 import {isCanvasShortcut} from './keyboard.js';
 
+export function editorShortcut(
+  editor: Editor,
+  e: Pick<
+    KeyboardEvent,
+    'key' | 'metaKey' | 'ctrlKey' | 'shiftKey' | 'altKey' | 'preventDefault'
+  >,
+) {
+  if (e.altKey) return false;
+  const key = e.key.toLowerCase(),
+    mod = e.metaKey || e.ctrlKey;
+  if (!mod && !e.shiftKey && (key === 'v' || key === 'h'))
+    editor.setCurrentTool(key === 'v' ? 'select' : 'pan');
+  else if (mod && !editor.getState().readOnly && (key === 'z' || key === 'y')) {
+    if (e.shiftKey || key === 'y') editor.redo();
+    else editor.undo();
+  } else return false;
+  e.preventDefault();
+  return true;
+}
 export function shortcut(editor: Editor, e: KeyboardEvent) {
   if (!isCanvasShortcut(e.nativeEvent) || e.altKey) return;
+  if (editorShortcut(editor, e)) return;
   const key = e.key.toLowerCase();
   const mod = e.metaKey || e.ctrlKey;
   const {readOnly, selection} = editor.getState();
@@ -18,14 +38,9 @@ export function shortcut(editor: Editor, e: KeyboardEvent) {
     return;
   if (mod && key === 'a') editor.selectAll();
   else if (key === 'escape') editor.select();
-  else if (!mod && (key === 'v' || key === 'h'))
-    editor.setCurrentTool(key === 'v' ? 'select' : 'pan');
   else if (!mod && e.shiftKey && e.code === 'Digit1') editor.zoomToFit();
   else if (!mod && e.shiftKey && e.code === 'Digit2') editor.zoomToSelection();
-  else if (!readOnly && mod && (key === 'z' || key === 'y')) {
-    if (e.shiftKey || key === 'y') editor.redo();
-    else editor.undo();
-  } else if (!readOnly && !mod && selection.length && arrows.has(key)) {
+  else if (!readOnly && !mod && selection.length && arrows.has(key)) {
     const [dx, dy] = arrows.get(key)!;
     const step = e.shiftKey ? 10 : 1;
     editor.moveShapes(selection, dx * step, dy * step);

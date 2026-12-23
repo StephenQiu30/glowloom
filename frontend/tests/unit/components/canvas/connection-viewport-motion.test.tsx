@@ -10,8 +10,9 @@ jest.doMock("@/components/canvas/runtime/store/use-theme-store", () => ({
     select({ theme: "dark" }),
 }));
 
-const { InfiniteCanvas } =
-  require("@/components/canvas-editor/editor/infinite-canvas.tsx") as typeof import("@/components/canvas-editor/editor/infinite-canvas.tsx");
+import { InfiniteCanvas } from "@glowloom/canvas";
+const { WorkspaceStage } =
+  require("@/components/canvas-editor/editor/workspace-stage.tsx") as typeof import("@/components/canvas-editor/editor/workspace-stage.tsx");
 
 afterEach(() => {
   cleanup();
@@ -26,7 +27,8 @@ it("suspends wheel motion until 150ms idle plus the next frame and cancels on un
   stubGlobal("cancelAnimationFrame", (id: number) => clearTimeout(id));
   const moving = mockFn();
   const view = render(
-    <InfiniteCanvas
+    <WorkspaceStage
+      Viewport={InfiniteCanvas}
       containerRef={createRef()}
       viewport={{ x: 0, y: 0, k: 1 }}
       tool="select"
@@ -34,7 +36,7 @@ it("suspends wheel motion until 150ms idle plus the next frame and cancels on un
       onViewportMotionChange={moving}
     >
       {null}
-    </InfiniteCanvas>,
+    </WorkspaceStage>,
   );
   const canvas = view.getByLabelText("创作画布");
   fireEvent.wheel(canvas, {
@@ -56,14 +58,15 @@ it("suspends wheel motion until 150ms idle plus the next frame and cancels on un
 });
 it.each([0.5, 1, 2])("keeps a one-screen-pixel line at zoom %s", (k) => {
   const view = render(
-    <InfiniteCanvas
+    <WorkspaceStage
+      Viewport={InfiniteCanvas}
       containerRef={createRef()}
       viewport={{ x: 0, y: 0, k }}
       tool="select"
       onViewportChange={mockFn()}
     >
       {null}
-    </InfiniteCanvas>,
+    </WorkspaceStage>,
   );
   const root = view.getByLabelText("创作画布");
   expect(

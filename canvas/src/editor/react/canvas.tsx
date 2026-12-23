@@ -43,6 +43,7 @@ import {ShapeFrame} from './shape-frame.js';
 import {TextShape, DefaultToolbar} from './default-ui.js';
 export {TextShape, DefaultToolbar};
 import {shortcut} from './shortcuts.js';
+export {editorShortcut} from './shortcuts.js';
 import {
   DefaultContextMenu,
   ContextMenuLayer,
@@ -84,6 +85,7 @@ export type CanvasProps = Omit<ProviderProps, 'editor' | 'presence'> & {
   label?: string;
   backgroundMode?: InfiniteCanvasProps['backgroundMode'];
   components?: {
+    renderStage?: (Viewport: typeof InfiniteCanvas) => React.ReactNode;
     Toolbar?: ComponentType | null;
     ContextMenu?: ComponentType<ContextMenuProps> | null;
     InFrontOfCanvas?: ComponentType;
@@ -129,12 +131,20 @@ function MountedCanvas({
   return (
     <CanvasProvider
       editor={editor}
-      plugins={[actions, ...(plugins ?? [])]}
+      plugins={
+        props.components?.renderStage
+          ? (plugins ?? [])
+          : [actions, ...(plugins ?? [])]
+      }
       shapeUtils={shapeUtils}
       presence={presence}
       onMount={onMount}
     >
-      <Stage {...props} presence={presence} />
+      {props.components?.renderStage ? (
+        props.components.renderStage(InfiniteCanvas)
+      ) : (
+        <Stage {...props} presence={presence} />
+      )}
       {children}
     </CanvasProvider>
   );

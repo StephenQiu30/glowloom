@@ -10,8 +10,9 @@ jest.doMock("@/components/canvas/runtime/store/use-theme-store", () => ({
     select({ theme: "dark" }),
 }));
 
-const { InfiniteCanvas } =
-  require("@/components/canvas-editor/editor/infinite-canvas.tsx") as typeof import("@/components/canvas-editor/editor/infinite-canvas.tsx");
+import { InfiniteCanvas } from "@glowloom/canvas";
+const { WorkspaceStage } =
+  require("@/components/canvas-editor/editor/workspace-stage.tsx") as typeof import("@/components/canvas-editor/editor/workspace-stage.tsx");
 
 afterEach(() => {
   cleanup();
@@ -38,7 +39,8 @@ function renderTouchViewport(tool: "select" | "pan" = "select") {
   const deselect = mockFn();
   const background = mockFn();
   const view = render(
-    <InfiniteCanvas
+    <WorkspaceStage
+      Viewport={InfiniteCanvas}
       containerRef={createRef()}
       viewport={{ x: 20, y: 30, k: 1 }}
       tool={tool}
@@ -49,7 +51,7 @@ function renderTouchViewport(tool: "select" | "pan" = "select") {
       onCanvasDeselect={deselect}
     >
       <textarea data-canvas-no-zoom />
-    </InfiniteCanvas>,
+    </WorkspaceStage>,
   );
   return {
     ...view,
@@ -162,14 +164,15 @@ it("平移由单一指针持有，松手消费终点并取消待处理帧", () =
   jest.useFakeTimers();
   const change = mockFn();
   const { getByLabelText } = render(
-    <InfiniteCanvas
+    <WorkspaceStage
+      Viewport={InfiniteCanvas}
       containerRef={createRef()}
       viewport={{ x: 20, y: 30, k: 1 }}
       tool="pan"
       onViewportChange={change}
     >
       {null}
-    </InfiniteCanvas>,
+    </WorkspaceStage>,
   );
   const surface = getByLabelText("创作画布");
   fireEvent.pointerDown(surface, {
@@ -204,7 +207,8 @@ it.each(["pointercancel", "lostpointercapture", "blur", "Escape"])(
     const preview = mockFn();
     const deselect = mockFn();
     const { getByLabelText } = render(
-      <InfiniteCanvas
+      <WorkspaceStage
+        Viewport={InfiniteCanvas}
         containerRef={createRef()}
         viewport={{ x: 20, y: 30, k: 1 }}
         tool="pan"
@@ -213,7 +217,7 @@ it.each(["pointercancel", "lostpointercapture", "blur", "Escape"])(
         onCanvasDeselect={deselect}
       >
         {null}
-      </InfiniteCanvas>,
+      </WorkspaceStage>,
     );
     const surface = getByLabelText("创作画布");
     fireEvent.pointerDown(surface, {
@@ -245,14 +249,15 @@ it.each(["pointercancel", "lostpointercapture", "blur", "Escape"])(
 it("浮层出现时结束正在进行的平移并恢复起点", async () => {
   const change = mockFn();
   const view = render(
-    <InfiniteCanvas
+    <WorkspaceStage
+      Viewport={InfiniteCanvas}
       containerRef={createRef()}
       viewport={{ x: 20, y: 30, k: 1 }}
       tool="pan"
       onViewportChange={change}
     >
       {null}
-    </InfiniteCanvas>,
+    </WorkspaceStage>,
   );
   const surface = view.getByLabelText("创作画布");
   fireEvent.pointerDown(surface, {
@@ -281,14 +286,15 @@ it("滚轮待提交时开始平移，先前排队的视口仍能提交", () => {
   jest.useFakeTimers();
   const change = mockFn();
   const view = render(
-    <InfiniteCanvas
+    <WorkspaceStage
+      Viewport={InfiniteCanvas}
       containerRef={createRef()}
       viewport={{ x: 20, y: 30, k: 1 }}
       tool="pan"
       onViewportChange={change}
     >
       {null}
-    </InfiniteCanvas>,
+    </WorkspaceStage>,
   );
   const surface = view.getByLabelText("创作画布");
   fireEvent.wheel(surface, { deltaX: 12, deltaY: 24 });
@@ -309,14 +315,15 @@ it("卸载正式画布时释放指针捕获并取消待提交帧", () => {
   jest.useFakeTimers();
   const change = mockFn();
   const view = render(
-    <InfiniteCanvas
+    <WorkspaceStage
+      Viewport={InfiniteCanvas}
       containerRef={createRef()}
       viewport={{ x: 20, y: 30, k: 1 }}
       tool="pan"
       onViewportChange={change}
     >
       {null}
-    </InfiniteCanvas>,
+    </WorkspaceStage>,
   );
   const surface = view.getByLabelText("创作画布");
   surface.hasPointerCapture = mockFn(() => true);
@@ -338,14 +345,15 @@ it("滚轮缩放固定指针下的世界坐标，输入区域不触发缩放", (
   jest.useFakeTimers();
   const change = mockFn();
   const { getByLabelText, getByRole } = render(
-    <InfiniteCanvas
+    <WorkspaceStage
+      Viewport={InfiniteCanvas}
       containerRef={createRef()}
       viewport={{ x: 20, y: 30, k: 1 }}
       tool="select"
       onViewportChange={change}
     >
       <textarea data-canvas-no-zoom />
-    </InfiniteCanvas>,
+    </WorkspaceStage>,
   );
   fireEvent.wheel(getByLabelText("创作画布"), {
     deltaY: -100,
@@ -366,14 +374,15 @@ it("普通触控板平移，Shift滚轮横移，不改缩放比例", () => {
   jest.useFakeTimers();
   const change = mockFn();
   const { getByLabelText } = render(
-    <InfiniteCanvas
+    <WorkspaceStage
+      Viewport={InfiniteCanvas}
       containerRef={createRef()}
       viewport={{ x: 20, y: 30, k: 2 }}
       tool="select"
       onViewportChange={change}
     >
       {null}
-    </InfiniteCanvas>,
+    </WorkspaceStage>,
   );
   const surface = getByLabelText("创作画布");
   fireEvent.wheel(surface, { deltaX: 12, deltaY: 24 });
@@ -385,7 +394,8 @@ it("普通触控板平移，Shift滚轮横移，不改缩放比例", () => {
 });
 it("菜单和工具按钮的空格操作不被画布平移快捷键吞掉", () => {
   render(
-    <InfiniteCanvas
+    <WorkspaceStage
+      Viewport={InfiniteCanvas}
       containerRef={createRef()}
       viewport={{ x: 0, y: 0, k: 1 }}
       tool="select"
@@ -397,7 +407,7 @@ it("菜单和工具按钮的空格操作不被画布平移快捷键吞掉", () =
           菜单项
         </div>
       </div>
-    </InfiniteCanvas>,
+    </WorkspaceStage>,
   );
   for (const element of [
     document.querySelector("button")!,

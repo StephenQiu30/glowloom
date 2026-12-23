@@ -24,9 +24,9 @@ Canvas 使用 Nest CLI Standard mode 并按 `agent/` 同款分层组织。`src/m
 
 如需复核上游，准备包含表中两个提交的 Infinite Canvas Git 仓库，在织光仓库根目录运行 `node canvas/scripts/verify-infinite-canvas.mjs /path/to/infinite-canvas`。该检查比对上游原始文件与许可，确认本地适配文件存在。适配行为由编辑器和协作测试验证。
 
-正式 `/canvas` 由前端的 [YjsCanvasWorkspace](../frontend/src/components/canvas/yjs-workspace.tsx) 装配。前端 [canvas-editor](../frontend/src/components/canvas-editor/) 维护产品界面、节点、交互策略及业务接入。[宿主适配器](../frontend/src/components/canvas-editor/hooks/use-canvas-sdk.ts) 把当前图、视口、选择和个人历史提供给 SDK。节点、连线和协作者轮廓共享同一局部预览。业务 Yjs 会话仍是持久位置的来源。
+正式 `/canvas` 由 [YjsCanvasWorkspace](../frontend/src/components/canvas/yjs-workspace.tsx) 调用 `useSync({session: client})` 管理业务会话。[CanvasEditor](../frontend/src/components/canvas-editor/editor/canvas-editor.tsx) 使用 `CanvasSession.bindDocument` 绑定业务图，向 SDK 的 `Canvas` 传入同一 Store 上的 Editor。[业务插件](../frontend/src/components/canvas-editor/hooks/use-workspace-plugin.ts) 提供命令与准入规则，协作时使用会话的个人撤销历史。
 
-升级时先切换到使用 Yjs 协议的前端，确认旧连接退出后再移除旧服务。回退时先恢复兼容服务，再恢复旧前端。保留原有数据库、历史和文档。
+`components.renderStage` 接收 SDK 的视口组件。正式页面通过[工作区舞台](../frontend/src/components/canvas-editor/editor/workspace-stage.tsx) 组合业务节点、手势和小地图。省略此插槽时使用 SDK 内置界面。
 
 React、Tiptap、ProseMirror、Yjs 的实例一致性由前端包边界测试检查。服务 Dockerfile 使用协作运行时代码与私有 RPC 合同；前端 UI 由 Next.js 编译。来源清单记录最初导入的历史路径，许可见前端声明。
 
@@ -309,7 +309,7 @@ export const insertText = definePlugin({
 ```
 
 - 业务节点可以通过 `nodes` 替换已知类型的显示。新增可持久化的业务类型需要相应的数据合同和准入支持。注册一个 React 组件不会扩展服务端白名单。
-- 移动、单独改标题、删除、解组、选择、视口、撤销和重做走宿主能力。业务创建、分组、连接及定位使用 `glowloom.create(type, position?)`、`glowloom.group()`、`glowloom.connect(from, to)`、`glowloom.focus(id)`。这些是传给 `editor.plugins.run` 的命令名和参数。宿主每次只接受一个受支持的文档操作，批量移动可使用 `moveShapes`。整图替换、任意属性覆盖等请求会被拒绝。
+- 移动、改标题、删除、解组、选择、视口、撤销和重做走 SDK Editor。业务创建、分组、连接及定位使用 `glowloom.create(type, position?)`、`glowloom.group()`、`glowloom.connect(from, to)`、`glowloom.focus(id)`。这些是传给 `editor.plugins.run` 的命令名和参数。同一事务的文档操作合并后一次准入，拒绝时整批不生效。插件不能替换整张业务图。
 - 正式画布通过 `useSync({session: client})` 管理页面会话。页面负责业务节点、草稿、冲突恢复和保存提示。`CanvasChannel` 管理官方 Provider 的创建与销毁。认证回调每次生成入房请求。Go 校验后，Node 将连接加入共享只读房间。
 - 网络中断由 Hocuspocus 自动重连。只有身份过期、通道终止或页面恢复需要重新校验凭据。光标、选区与预览由 Awareness 合并发送，SDK 只为远端变化刷新成员。成员权限取自 Go。
 - `CanvasCommitQueue` 在同一轮微任务中合并调度，由 `CollaborationSession.flush()` 冻结提交、查证原请求并处理回执。只读状态只查证已经发出的请求。切换版本时，`archiveFor()` 在本地日志写入期间检测草稿变化，保留新编辑。业务端决定恢复哪些字段。

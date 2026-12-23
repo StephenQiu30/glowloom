@@ -11,8 +11,9 @@ jest.doMock("@/components/canvas/runtime/store/use-theme-store", () => ({
     select({ theme: "dark" }),
 }));
 
-const { InfiniteCanvas } =
-  require("@/components/canvas-editor/editor/infinite-canvas.tsx") as typeof import("@/components/canvas-editor/editor/infinite-canvas.tsx");
+import { InfiniteCanvas } from "@glowloom/canvas";
+const { WorkspaceStage } =
+  require("@/components/canvas-editor/editor/workspace-stage.tsx") as typeof import("@/components/canvas-editor/editor/workspace-stage.tsx");
 
 afterEach(cleanup);
 
@@ -20,7 +21,8 @@ function surface(children: ReactNode, tool: "select" | "pan" = "select") {
   const node = mockFn();
   const background = mockFn();
   const view = render(
-    <InfiniteCanvas
+    <WorkspaceStage
+      Viewport={InfiniteCanvas}
       containerRef={createRef()}
       viewport={{ x: 0, y: 0, k: 0.5 }}
       tool={tool}
@@ -29,7 +31,7 @@ function surface(children: ReactNode, tool: "select" | "pan" = "select") {
       onCanvasDoubleClick={background}
     >
       {children}
-    </InfiniteCanvas>,
+    </WorkspaceStage>,
   );
   return {
     ...view,
@@ -172,7 +174,8 @@ it("ignores React portals outside the canvas DOM", () => {
 it("does not reinterpret a node as blank canvas when node focus is unavailable", () => {
   const background = mockFn();
   render(
-    <InfiniteCanvas
+    <WorkspaceStage
+      Viewport={InfiniteCanvas}
       containerRef={createRef()}
       viewport={{ x: 0, y: 0, k: 1 }}
       tool="select"
@@ -180,7 +183,7 @@ it("does not reinterpret a node as blank canvas when node focus is unavailable",
       onCanvasDoubleClick={background}
     >
       <div data-node-id="director">引用选择中的节点</div>
-    </InfiniteCanvas>,
+    </WorkspaceStage>,
   );
   fireEvent.doubleClick(screen.getByText("引用选择中的节点"));
   expect(background).not.toHaveBeenCalled();

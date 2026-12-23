@@ -1733,6 +1733,50 @@ it("SDK 反向绑定跟随拖动预览，取消时恢复点击区域和可见线
   expect(paths()).toEqual([initial.path, initial.path]);
 });
 
+it("正式画布与独立编辑器共用原子事务，失败不会留下部分变更", () => {
+  const node = {
+    id: "batch-node",
+    type: "text" as const,
+    title: "初始",
+    position: { x: 120, y: 135 },
+    width: 240,
+    height: 160,
+  };
+  let editor!: import("@glowloom/canvas").Editor;
+  const ui = renderEditor([node], false, [], false, undefined, {
+    onEditorMount(instance) {
+      editor = instance;
+    },
+  });
+  const ops: import("@glowloom/canvas").CanvasDocumentOp[] = [
+    { type: "update_node", id: node.id, patch: { title: "更新" } },
+    { type: "move_nodes", items: [{ id: node.id, dx: 20, dy: 5 }] },
+  ];
+  ui.admit.mockClear();
+  act(() => {
+    editor.transact(ops, { selection: [node.id] });
+  });
+  expect(ui.admit).toHaveBeenCalledTimes(1);
+  expect(editor.getShape(node.id)).toMatchObject({
+    title: "更新",
+    x: 140,
+    y: 140,
+  });
+  expect(editor.getSelectedIds()).toEqual([node.id]);
+  expect(ui.onChange.mock.lastCall?.[0].nodes[0]).toMatchObject({
+    title: "更新",
+    position: { x: 140, y: 140 },
+  });
+  expect(() =>
+    editor.transact([
+      ...ops,
+      { type: "update_node", id: "missing", patch: { title: "失败" } },
+    ]),
+  ).toThrow("NODE_NOT_FOUND");
+  expect(editor.getShape(node.id)?.x).toBe(140);
+  ui.unmount();
+});
+
 it("SDK 插件在业务画布上渲染并经过原有准入、协作保护和撤销入口", () => {
   const node = {
     id: "plugin-node",
