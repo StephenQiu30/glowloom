@@ -5,7 +5,7 @@ status: draft
 
 # Agent 意图识别与工具调用及任务编排架构设计
 
-> **状态**：2026-12-11 · 架构设计评审稿增补；能力边界与持久恢复方案待评审、实施。
+> **状态**：**2026-12-23 已由 [设计48 · Pi-Native 架构收口](48-Agent服务Pi架构与技术选型设计.md#pi-native-core) 替代外置编排方案**（原 2026-12-11 设计的外置 `IntentRouterService`、正则工具硬裁剪、`TaskPlannerService`、`TaskOrchestratorService` 本地 DAG 与 `CriticGateService` 已决定物理移除，改由 Pi 原生有状态 `Agent` + 统一 `delegate` 工具 + Temporal 纯长任务边界承接；本页仅保留权限只收不放、资源预算硬顶与 A2A 远程审稿合同供对照，详见[调研32](../research/32-Pi官方源码与开源生态深度对照调研.md)与[Plan43 §Pi-Native 重构路线](../plan/43-Agent服务Pi架构重构执行计划.md#pi-native-rebuild)）。
 > **关联文档**：[需求38 · Agent 意图识别与工具调用及任务编排需求](../requirement/38-Agent意图识别与工具调用及任务编排需求.md) · [PRD39 · Agent 意图识别与工具调用及任务编排](../prd/39-Agent意图识别与工具调用及任务编排.md#orch-ac) · [设计57 · Agent 模式视频媒体生产闭环与 Skill 运行时治理](57-Agent模式视频媒体生产闭环与Skill运行时治理架构设计.md) · [设计48 · Agent 服务 Pi 架构与技术选型](48-Agent服务Pi架构与技术选型设计.md) · [设计49 · 短剧领域 Agent 与六阶段工作流](49-AI短剧制作三层Agent与六阶段Workflow设计.md) · [设计53 · Agent 推理链路与工具调用及 MCP 与项目取证](53-Agent推理链路与工具调用及MCP与RAG协同设计.md) · [设计55 · Agent 短期记忆与长期记忆架构设计](55-Agent短期记忆与长期记忆架构设计.md)
 
 本设计承接需求38的意图、工具、DAG 与恢复规格，以及新增的四模块与主子 Agent 协作规格。感知、决策、记忆、执行是运行职责。意图路由、工具监督、任务编排和交付核验是这些模块内的能力。§4.9–§4.10 定义目标接口与调用方向，现有代码和迁移验收见 Plan48。

@@ -5,21 +5,33 @@ status: migrating
 
 # Agent 服务 Pi 架构与技术选型设计
 
-> 关联需求：[需求33 · Agent服务架构重构与技术选型](../requirement/33-Agent服务架构重构与技术选型需求.md) · [需求19 · 完整创作Agent与Skill多Agent](../requirement/19-完整创作Agent与Skill多Agent需求.md) · 关联设计：[产品入口合同](24-产品总览与交付边界设计.md#agent-entry-io) · [Go模块化单体](47-Go模块化单体架构与RPC集成设计.md) · [AI短剧制作编排](49-AI短剧制作三层Agent与六阶段Workflow设计.md) · [项目上下文与剧本出场关系](50-创作项目知识库设计.md) · [推理链/Tool Calling/MCP与项目取证](53-Agent推理链路与工具调用及MCP与RAG协同设计.md) · [AI运行时网关与Prisma数据层](54-Agent服务AI运行时网关与Prisma数据层设计.md) · 关联调研：[调研01](../research/01-Agent服务架构与技术选型调研.md) · [调研12](../research/12-Agent与项目RAG产品方向决策报告.md) · 评审状态：已确认（2026-12-03 全量定型，并吸收原设计 32 通用创作运行合同）
+> 关联需求：[需求33 · Agent服务架构重构与技术选型](../requirement/33-Agent服务架构重构与技术选型需求.md) · [需求19 · 完整创作Agent与Skill多Agent](../requirement/19-完整创作Agent与Skill多Agent需求.md) · 关联设计：[产品入口合同](24-产品总览与交付边界设计.md#agent-entry-io) · [Go模块化单体](47-Go模块化单体架构与RPC集成设计.md) · [AI短剧制作编排](49-AI短剧制作三层Agent与六阶段Workflow设计.md) · [项目上下文与剧本出场关系](50-创作项目知识库设计.md) · [推理链/Tool Calling/MCP与项目取证](53-Agent推理链路与工具调用及MCP与RAG协同设计.md) · [AI运行时网关与Prisma数据层](54-Agent服务AI运行时网关与Prisma数据层设计.md) · 关联调研：[调研32 · Pi官方源码与开源生态深度对照调研](../research/32-Pi官方源码与开源生态深度对照调研.md) · [调研01](../research/01-Agent服务架构与技术选型调研.md) · [调研12](../research/12-Agent与项目RAG产品方向决策报告.md) · 评审状态：**2026-12-23 Pi-Native 全量定型**（彻底转向 Pi 原生能力，移除冗余自研编排与双轨适配层）
 
 各运行时、协议及 Tool 的选型和变更遵循[项目 Agent 协作与协议规范](../../PROJECT.md#agent-protocol-standards)。
 
-**2026-12-19 评审入口**　[BeefTV 的原单与作品恢复](../research/21-对话Agent生图与生视频的BeefTV源码对照调研.md#beef-execution-review) · [服务分工](#agent-service-owners) · [故障交接](#agent-failure-handoff) · [逐项交付](#agent-production-contract) · [产品验收](../prd/34-Agent服务架构重构与技术选型.md#agent-ownership-acceptance) · [分阶段处置](../plan/43-Agent服务Pi架构重构执行计划.md#agent-migration-stages)。现行拓扑见[总体架构](../../ARCHITECTURE.md#creative-agent-architecture)。本节以下以迁移目标为准，服务切换与开放范围按各阶段的实际证据判断。
+**2026-12-23 Pi-Native 收口入口**　[Pi 源码对照调研](../research/32-Pi官方源码与开源生态深度对照调研.md) · [Pi-Native 核心原则与删减清单](#pi-native-core) · [原生输入输出与事件流](#pi-native-io) · [服务分工](#agent-service-owners) · [故障交接](#agent-failure-handoff) · [逐项交付](#agent-production-contract) · [产品验收](../prd/34-Agent服务架构重构与技术选型.md#pi-native-acceptance) · [Pi-Native 重构计划](../plan/43-Agent服务Pi架构重构执行计划.md#pi-native-rebuild)。现行拓扑见[总体架构](../../ARCHITECTURE.md#creative-agent-architecture)。
 
 ## 1. 设计目标、约束与对应规格
 
 ### 1.1 目标与交付定位
 
-织光在一个 **Node.js 24 + TypeScript strict ESM + NestJS 12** 服务内运行混合传输层（Fastify 5 探针 `:4401` + `@nestjs/microservices` `ts-proto` 强类型双向 gRPC `:4402`），统一承接**通用创作**（首页生成区域 Agent 模式、无限画布 Agent）与**短剧制作**（短剧工作室）两组、三个入口的主 Agent 运行、领域专家委派、模型调用与长流程编排：
+织光在一个 **Node.js 24 + TypeScript strict ESM + NestJS 12** 服务内运行混合传输层（Fastify 5 探针 `:4401` + `@nestjs/microservices` `ts-proto` 强类型双向 gRPC `:4402`），统一承接**通用创作**（首页生成区域 Agent 模式、无限画布 Agent）与**短剧制作**（短剧工作室）两组、三个入口的主 Agent 运行、子 Agent 委派、模型调用与长流程编排：
 
-1. **通用主 Agent**　以 `@earendil-works/pi-agent-core` 运行主角色与按需委派的专业角色，经服务内 Vercel AI SDK 及适配器执行推理。声明式 Skill 与交付策略按授权目录和版本装配。旧引擎只按存量运行收尾条件处理。
-2. **跨服务协议**　Go 与 Agent 使用强类型 gRPC。Agent 通过官方 MCP SDK 访问 Go Backend 的业务工具和独立 Go Canvas 的画布工具。分工及鉴权见[服务边界](#agent-service-owners)。
-3. **长任务恢复**　Temporal 管理持久等待、步骤放行与恢复。Backend 处理业务任务、回调和核账，Canvas 保存画布效果。业务方提交后由宿主验证回执。
+1. **彻底 Pi-Native 的主 Agent 内核**　以 `@earendil-works/pi-agent-core` 的**有状态 `Agent` 类**（而非裸 `runAgentLoop` 闭包）运行主角色与按需委派的子 Agent；直接使用 `@earendil-works/pi-ai` 作为对话、思考链与工具调用的唯一多供应商协议层；复用 Pi 原生 `AgentMessage` 树形持久化、`Compaction`、`steer()`/`followUp()`/`continue()`、`runToolCall`、增量 `SystemMessage` 与原生增量事件流。**彻底退出外置正则意图路由、工具硬裁剪、本地 DAG 规划器、Critic 二次改写及双轨 AI SDK 适配层，不保留历史兼容实现。**
+2. **跨服务协议**　Go 与 Agent 使用强类型 gRPC。Agent 通过官方 MCP SDK 访问 Go Backend 的业务工具和独立 Go Canvas 的画布工具，直接封装为 Pi 标准 `AgentTool` 并通过 Pi `beforeToolCall`/`afterToolCall` Hooks 实施权限、预算与回执核验。分工及鉴权见[服务边界](#agent-service-owners)。
+3. **长任务恢复**　Temporal **仅**负责真正需要跨进程持久等待的场景（创作者付费审批 Signal、异步媒体供应商回调、多集短剧长流程与显式提交的 `creation_flow`）。Backend 处理业务任务、回调和核账，Canvas 保存画布效果。
+
+<a id="pi-native-core"></a>
+
+### 1.1.1 Pi-Native 架构铁律与物理清理清单（2026-12-23 定型）
+
+基于[调研32](../research/32-Pi官方源码与开源生态深度对照调研.md)对 `earendil-works/pi` 官方源码与 OpenClaw 嵌入实践的对照，确立五条不可违背的收口原则：
+
+1. **凡 Pi 原生已有，一律不自研**：`Agent` 状态机、消息类型与思考签名保真、工具并发/串行执行、流式事件、运行中 `steer`/`followUp`、断点 `continue`、上下文压缩与溢出重试、渐进式 Skill 加载全部采用 Pi 原生实现。
+2. **零外置硬编排**：取消 `IntentRouterService` 正则+LLM 意图分类、取消 `ToolOrchestratorService` 按域正则硬裁剪、取消 `TaskPlannerService` + `TaskOrchestratorService` 本地 DAG、取消 `CriticGateService` 二次改写、取消 `canvas-delivery.workflow.ts` 独立拓扑器。日常多步推理交给主 Pi `Agent` 在清晰工具/Skill 空间内自主完成；跨进程持久步骤直连 Temporal。
+3. **单轨模型协议层**：对话、思考链与工具调用统一经 `@earendil-works/pi-ai` 单轨 `StreamFn` 接入 `GatewayOrchestratorService`（保留 Go 渠道选路、受控 `OutboundHttp`、Prisma 派发幂等与 `SettleDispatch` 核账）；彻底删除 `pi-stream.adapter.ts` 与 `pi-gateway.adapter.ts` 中的 Vercel AI SDK 双重消息转换与 `WeakMap` 签名绕路。
+4. **Pi 内核零领域硬编码**：彻底拆分 1,296 行 `pi-producer.service.ts`，将画布预读/确认、预算护栏、重复读熔断、写入未知保护抽象为可插拔的 Pi Hooks（`prepareRequest` / `transformContext` / `beforeToolCall` / `afterToolCall` / `finishTurn`），不再在内核写死 `canvas_inspect` / `canvas_create_scene` 或中文回复文案。
+5. **统一子 Agent 委派**：删除 `plan-delegation.service.ts` 双轨，所有本地专家与远程只读审查（A2A）统一封装为标准 Pi `AgentTool`（`delegate`），内部拉起受限工具与共享预算的 Pi `Agent`，通过 `onUpdate`（`tool_execution_update`）全链路流式回传进度。
 
 ### 1.2 对应规格与跨设计分工
 
@@ -90,8 +102,8 @@ status: migrating
 | --- | --- | --- | --- |
 | 服务工程与通信 | NestJS 12 + Fastify 5（`:4401` 探针）+ `ts-proto` 强类型双向 gRPC（`:4402`）+ `undici` + Zod v4 | 放弃 Express、OpenAPI 内部 HTTP 隧道、`class-validator` 与 `@nestjs/axios`；消除四套生成链与弱类型 `payload_json` | 若需对外暴露非 Go 代理的公开 HTTP 端点再评估 |
 | ORM 与数据层 | Prisma 7（`@prisma/client` + `@prisma/adapter-pg` + `pg.Pool`），严格镜像 `backend/db/schema.sql` 且禁用 `prisma migrate` | 放弃 Kysely 及双套访问层并存：统一为社区成熟单轨 ORM，并发锁原语通过强类型 `$queryRaw` 封装在 Repository 内部（详见[设计54](54-Agent服务AI运行时网关与Prisma数据层设计.md)） | 以 CI 核验 `schema.prisma` 与 `schema.sql` 零漂移 |
-| 运行时与 MCP | `@earendil-works/pi-agent-core` + Vercel AI SDK Core + 官方 `@modelcontextprotocol/sdk` | **2026-12-03 彻底移除 Mastra**（`@mastra/core`/`mcp`/`pg`/`langfuse` 及 `agent.mastra_*` 遗留表）：上述组合已完整覆盖且强于 Mastra 的全部能力，避免第三方黑盒状态耦合 | 仅当同模型/同预算/同题盲评证明新框架（如 AI SDK `ToolLoopAgent` / LangGraph.js）具备显著收益时复评 |
-| 长任务编排 | Temporal（Workflow 沙箱与 NestJS DI 物理隔离） | 放弃实验性 `pi-durable` 与数据库自研租约循环：Temporal 原生提供确定性历史重放、Signal/Update 审批唤醒、持久计时器与跨进程恢复 | 运维成本与部署拓扑按实际负载复核 |
+| 运行时与模型协议 | `@earendil-works/pi-agent-core`（有状态 `Agent` + `runToolCall` + `CustomAgentMessages`）+ `@earendil-works/pi-ai`（多供应商 LLM 协议、ThinkingLevel、Handoff、overflow、FauxProvider）+ 官方 `@modelcontextprotocol/sdk` | **2026-12-03 彻底移除 Mastra；2026-12-23 彻底移除 Vercel AI SDK 对话双轨、两套 `StreamFn` 适配器与外置本地 DAG/意图路由层**：消除双重消息转换、签名黑魔法与 4 套并存编排，让 Pi 真正成为唯一 Agent 内核 | 仅当媒体/向量直连供应商缺少 `pi-ai` 支持时，在媒体子模块内局部保留独立 HTTP/SDK 调用，严禁回渗对话 Agent 链路 |
+| 长任务编排 | Temporal（Workflow 沙箱与 NestJS DI 物理隔离），仅承接跨进程持久等待 | 放弃实验性 `pi-durable` 双轨调度与本地 `TaskOrchestrator`/`canvas-delivery.workflow` 重复编排：吸收 `pi-durable` 的不可变 `Entry`/树形 Session 持久化模型落入 PG，跨进程审批与异步回调唯一归 Temporal | 运维成本与部署拓扑按实际负载复核 |
 | Skill 体系 | `resources/skills/` Git 真源 → Go PG 运行时唯一目录 → Dev 热覆盖 + `DeliveryStrategyRegistry` | **彻底删除 `agent/capabilities/` 与 `domain.json` 双轨目录**：消除代码与配置重复、多副本漂移以及业务 Skill 名称硬编码 | 新增跨组织市场分发计费时扩展 PG 元数据字段 |
 | 项目资料 | Go 按主体、集场和原词查询 | 禁止另建项目知识副本或用相似度判断出场 | 对照双向清单与原句 |
 
@@ -173,8 +185,8 @@ flowchart TB
 | --- | --- | --- |
 | 服务框架与通信 | NestJS 12、Node.js 24、TS strict ESM、Fastify 5（`:4401` 探针）、`@nestjs/microservices` + `ts-proto (nestJs=true)` + `@grpc/grpc-js`（`:4402`）、`undici`、Zod v4 | 禁用 `class-validator`/Mastra/`@nestjs/axios`。出站 HTTP 全部收口至 `OutboundHttpModule`（SSRF 防护、超时、W3C `traceparent` 透传、Zod 校验），全仓禁止裸 `fetch`。 |
 | MCP 协议层 | 官方 `@modelcontextprotocol/sdk`（`Client` + `StreamableHTTPClientTransport`） | 消费 Go 内部 MCP（画布操控与取证）及受控外部 MCP；支持 `structuredContent`、命名空间隔离（`mcp__<server>__<tool>`）、连接复用与本地只读二次校验。 |
-| 模型网关与思考链 | Vercel AI SDK Core（`ai`）、`@ai-sdk/*`、`wrapLanguageModel`、`GatewayModule`、`ReasoningModule` | 统一 LLM / Embedding / 多模态调用、受控出站（`maxRetries: 0`）、号池选路与跨供应商思考链（Anthropic Extended Thinking、OpenAI Reasoning、Gemini Thinking、DeepSeek `reasoning_content`），详见[设计54](54-Agent服务AI运行时网关与Prisma数据层设计.md)。 |
-| 多 Agent 与长流程 | `@earendil-works/pi-agent-core`、Temporal TypeScript SDK | 短任务与单轮委派由 Pi 直接执行；跨进程恢复、HITL 审批、画布 DAG、异步媒体回调、大剧本知识解析均走 Temporal（`workflows/` 严禁导入 NestJS、Prisma 或任何 I/O）。 |
+| 模型协议与网关 | `@earendil-works/pi-ai`（多供应商流式协议、ThinkingLevel/Budgets、跨模型 Handoff、overflow 检测、`FauxProvider`）+ `GatewayModule`（Go 选路、派发幂等、用量结算） | 对话、思考链与工具调用单轨走 `pi-ai`，关闭自动重试（`maxRetries: 0`）由网关统一控制选路与配额；彻底移除对话链路中的 Vercel AI SDK 双重包装与 `pi-stream.adapter.ts`；出站经 `OutboundHttpModule` 受控代理。 |
+| 多 Agent 与长流程 | `@earendil-works/pi-agent-core`（有状态 `Agent`、`steer`/`followUp`/`continue`、`runToolCall`、Hooks）、Temporal TypeScript SDK | 单轮/多步推理、工具循环、Skill 加载、子 Agent 委派、上下文压缩全部由 Pi `Agent` 原生执行；**仅**跨进程人工付费审批、异步媒体回调与显式长流程交由 Temporal（`workflows/` 严禁导入 NestJS、Prisma 或任何 I/O）。 |
 | 持久化与缓存 | PostgreSQL 18（受限 `agent` schema）、**Prisma 7（`@prisma/client` + `@prisma/adapter-pg`）**、`pg`、Redis（`ioredis`） | 唯一 DDL 真源仍为 `backend/db/schema.sql`（严禁 `prisma migrate` 与运行时 DDL），`agent/prisma/schema.prisma` 严格镜像 `agent.*` 表：会话、Run、事件投影、公开消息（含 `kind='reasoning'`）、控制收件箱、`context_summaries`、`user_preferences`、`context_manifests`、`gateway_dispatches`、`gateway_attempts`。 |
 | 项目上下文 | Go 读取 PostgreSQL 的业务关系与原文 | Agent 只经受权工具按任务范围阅读，不直连业务库 |
 | 动态 Skill 与交付 | `agentskills.io` 标准 `SKILL.md` + `metadata['glowloom.*']` + `DeliveryStrategyRegistry` | 零硬编码 Skill 名称；交付写回按声明的 `glowloom.delivery` 策略分发。 |
@@ -205,23 +217,38 @@ flowchart TB
 
 <a id="agent-gateway-support"></a>
 <a id="ai-runtime-ownership-review"></a>
+<a id="pi-native-io"></a>
 
-### 4.4 AI 运行时网关与 Pi ↔ Vercel AI SDK 接线
+### 4.4 Pi-Native 模型协议接入、输入输出与事件流合同
 
-按 [需求33 SRC-AGV2-06](../requirement/33-Agent服务架构重构与技术选型需求.md#src-agv2-06) 确立的四方清晰职责：
+按 [需求33 SRC-AGV2-06](../requirement/33-Agent服务架构重构与技术选型需求.md#src-agv2-06) 确立的四方清晰职责不变（Go 模型目录与定价、Agent 网关选路与计量、产品统一入口、Go 积分钱包唯一记账），**底层接线彻底收口为单轨 Pi-Native**：
 
-| 边界 | 权威职责 |
-| --- | --- |
-| Go 模型接入与目录（`ai-service` / `model-onboarding`） | 管理供应商、连接与密钥生命周期（加密落库、轮换、吊销）、模型预设、能力与计价合同版本；按可信回执发布可用模型并签发绑定版本与报价快照的调用凭据 |
-| Agent AI 运行时网关（`GatewayModule`） | 读取获授权的模型与计价快照，经 Vercel AI SDK 执行选路、预估、预算校验、模型派发、可信用量归集与结算编排；严禁在日志、事件或前端暴露明文凭据 |
-| 产品调用入口 | 画布、工作台、对话与公开 SDK 共用运行时网关；普通生成以稳定业务操作 ID 直接受理，不强绑定对话 Run |
-| Go 积分钱包（[设计36](36-创作积分账户与权益设计.md)） | 唯一写入余额、冻结、实扣、释放与流水；以稳定业务身份受理幂等命令并返回原回执 |
+1. **单轨 `pi-ai` `StreamFn`（消除双轨适配器）**：
+   - `GatewayOrchestratorService` 直接基于 `@earendil-works/pi-ai` Provider 工厂构建模型调用，向 Pi `Agent` 注入唯一 `StreamFn`。
+   - 保留 Go `ResolveDispatchPlan` 渠道选路、受控 `OutboundHttp`、Prisma `gateway_dispatches`/`gateway_attempts` 幂等落库、`SettleDispatch` 精确计量与 `maxRetries: 0`；**物理删除** `pi-stream.adapter.ts` 与 `pi-gateway.adapter.ts` 中 `Pi Message ↔ AI SDK ModelMessage` 的双重转换及 `WeakMap` 签名透传。
+   - 思考链直接使用 `pi-ai` 原生 `ThinkingLevel` / `ThinkingBudgets` 与 `ThinkingContent.thinkingSignature` / `ToolCall.thoughtSignature`（同轮自动保真，跨供应商 Handoff 原生兼容）。
+   - 单元测试与确定性回归直接使用 `pi-ai` 内置 `FauxProvider`。
 
-**Pi 与 Vercel AI SDK 接线约束**：
-- 宿主向 Producer 与每个委派专家注入同一受权网关的 `streamFn`（独立 Agent 服务内优先通过 `pi-gateway.adapter.ts` 接入 `GatewayOrchestratorService`，未配置 gRPC 或显式设 `GLOWLOOM_PI_USE_ORCHESTRATOR=false` 时回退 `pi-stream.adapter.ts` + `createGatewayModel`），单次调用产生一个模型步骤，关闭 SDK 层自动重试（由宿主/网关统一控制尝试次数与预算，防止重试叠加）。
-- 支持供应商增量、取消与可信用量的已验收线路启用 `streamText` 在 Pi 内传递文本与推理增量，公开事件只展示正文和角色进度；未达流式验收标准的线路保持非流式 `generateText` 封装为 Pi 事件。
-- 适配层严格校验 `tool_call_id` 匹配、同一工具提议单次执行、取消信号穿透上游、错误终态以及缺失用量时转入待对账状态（[计价与对账合同](40-模型号池与路由设计.md#procurement-metering)）。
-- 异步媒体由 Backend 沿批准的原操作管理。业务方持久化回执后通知原等待点。通知缺失时由持久计时器触发只读查证，等待期间释放执行资源。
+2. **原生输入合同（支持运行中介入与结构化多模态）**：
+   - 输入统一承载为 Pi `AgentMessage`（`TextContent` + `ImageContent` + 受权业务引用 `CustomAgentMessages`）。
+   - 运行态支持三种原生投递语义：`prompt()`（空闲启动新轮）、`steer()`（运行中插话纠偏，在当前工具批结束后立即注入模型上下文）、`followUp()`（追问排队，本轮自然结束后自动衔接）；通过单会话 Lane Queue（按 `session_id` 串行化）避免并发写竞争。
+   - 支持从历史树指定 `entry_id` 原位分支（Fork/Branch）与 `continue()` 无损续跑。
+
+3. **原生输出与线性增量事件流合同（Wire Delta-Only）**：
+   - Agent 内部事件直接对齐 Pi `AgentEvent` / `AgentSessionEvent`：`agent_start` → `turn_start` → `message_start` → `message_update`（`text_delta` / `thinking_delta` / `toolcall_start` / `toolcall_delta` / `toolcall_end`）→ `message_end` → `tool_execution_start` → `tool_execution_update`（含子 Agent 与长工具实时进度）→ `tool_execution_end` → `turn_end` → `agent_end` → `agent_settled`。
+   - gRPC `StreamRunEvents` 与前端 SSE 仅做薄字段投影与脱敏，保持 delta-only 线性传输（不重复发送全量 `partial` 快照）；主 Agent 与 `delegate` 子 Agent **100% 全链路流式**。
+   - 工具结果严格分离模型可见 `content`、UI 渲染 `details` 与程序化校验 `structuredContent`（均原生属于 `AgentToolResult`）。
+
+4. **原生树形持久化与安全 Compaction**：
+   - 在 PG `agent` schema 中持久化 Pi `SessionEntry` 树（`id` / `parent_id` / `entry_type`：`message` / `compaction` / `branch_summary` / `custom`，不破坏原有表权限约束），`SystemMessage` 采用增量 `sections` + `toolsAdded`/`toolsRemoved` 维持 Prompt Cache 前缀稳定。
+   - `Compaction` 经 `transformContext` / `prepareNextTurn` 与 `isContextOverflow` 自动触发：按 `keepRecentTokens` 反向定位切分点，**绝不拆散 `toolCall` 与对应 `toolResult`**，生成不可变 `CompactionEntry` 后重建上下文；压缩与原文共存，审计不丢历史。
+
+5. **标准 Hook 替代内核硬编码**：
+   - `prepareRequest`：核验租约、执行修订、预算与实时授权，注入权威上下文快照；
+   - `beforeToolCall`：统一校验工具权限、角色交集、参数约束、预算上限、重复失败读熔断与写入未知保护；
+   - `afterToolCall`：记录操作回执、统一输出截断保护、提取 `structuredContent` 与媒体引用；
+   - `finishTurn`：检测审批挂起（交接 Temporal）或明确终止条件，不硬编码领域回复文案；
+   - 程序化预读/校验工具统一经 `runToolCall` 执行，确保与模型调用经过完全一致的审计与权限钩子。
 
 ### 4.5 持久化、静态 Schema 与 Temporal 确定性恢复
 

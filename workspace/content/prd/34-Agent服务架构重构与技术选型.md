@@ -1,18 +1,18 @@
 # Agent 服务架构重构与技术选型
 
-主设计：[设计48](../design/48-Agent服务Pi架构与技术选型设计.md#agent-stack-contract)。Pi 驱动角色，Vercel AI SDK 执行模型网关调用，Temporal 编排需要持久等待的长任务。[从头设计的确认](../requirement/33-Agent服务架构重构与技术选型需求.md#src-agv2-11) · [Pi 确认](../requirement/33-Agent服务架构重构与技术选型需求.md#src-agv2-08) · [网关确认](../requirement/33-Agent服务架构重构与技术选型需求.md#src-agv2-09) · [长任务确认与 Mastra 评估](../requirement/33-Agent服务架构重构与技术选型需求.md#src-agv2-10)
+主设计：[设计48](../design/48-Agent服务Pi架构与技术选型设计.md#agent-stack-contract) · 源码对照调研：[调研32 · Pi官方源码与开源生态深度对照调研](../research/32-Pi官方源码与开源生态深度对照调研.md)。**2026-12-23 Pi-Native 全量收口**：彻底以 `@earendil-works/pi-agent-core`（有状态 `Agent`）与 `@earendil-works/pi-ai`（统一 LLM 协议与事件流）为唯一 Agent 与对话模型内核，**不再自研冗余编排层、不再维护双轨适配层、不保留不合适的历史兼容实现**；Temporal 仅承接跨进程人工付费审批与异步媒体长流程。[从头设计的确认](../requirement/33-Agent服务架构重构与技术选型需求.md#src-agv2-11) · [Pi 确认](../requirement/33-Agent服务架构重构与技术选型需求.md#src-agv2-08) · [网关确认](../requirement/33-Agent服务架构重构与技术选型需求.md#src-agv2-09) · [长任务确认与 Mastra 评估](../requirement/33-Agent服务架构重构与技术选型需求.md#src-agv2-10)
 
-本次补充按[需求33 的服务分工要求](../requirement/33-Agent服务架构重构与技术选型需求.md#src-agv2-16)和[BeefTV 恢复对照](../research/21-对话Agent生图与生视频的BeefTV源码对照调研.md#beef-execution-review)验收。[Plan43 总顺序](../plan/43-Agent服务Pi架构重构执行计划.md#agent-migration-stages)列出前置、退出与回退。
+本次升级同步承接 [2026-12-23 Pi-Native 重构验收](#pi-native-acceptance)、[需求33 的服务分工要求](../requirement/33-Agent服务架构重构与技术选型需求.md#src-agv2-16) 和 [BeefTV 恢复对照](../research/21-对话Agent生图与生视频的BeefTV源码对照调研.md#beef-execution-review)。[Plan43 执行顺序](../plan/43-Agent服务Pi架构重构执行计划.md#pi-native-rebuild)列出物理删除清单、分阶段重构与放行门槛。
 
 ## 1. 产品目标与成功指标
 
-创作者可以发起、审阅和修改同一次任务的结果。质量以跨集证据准确、建议可采用、断线及重试不重复交付为准。
+创作者可以像使用顶级原生 Agent 产品一样流畅地发起、实时介入、审阅和修改同一次任务的结果：全链路实时流式反馈、运行中随时纠偏或追问、跨轮完整记住工具调用与思考上下文、断线及重启无损续跑，且不重复交付或扣费。
 
 ### 1. 目标与边界
 
-新服务在同一创作入口下以 Pi 执行对话、专家委派和受权工具。请求内完成的短任务可以直接答复；等待创作者审批、异步媒体回执或跨进程继续的任务由 Temporal 记录并推进。创作者可在私有画布查询原操作、当前状态和实际结果。[创作业务范围](19-完整创作Agent与Skill多Agent.md)
-
-目标网关归 Agent 服务，Vercel AI SDK Provider 按已发布线路执行模型请求。Go 发布模型目录与价格、核验项目授权、写入作品及钱包。普通画布生成可独立于对话执行。[网关职责](../design/48-Agent服务Pi架构与技术选型设计.md#ai-runtime-ownership-review)
+1. **彻底 Pi-Native，消除冗余链路**：首页生成区 Agent 模式、无限画布 Agent 与短剧工作室共用同一个有状态 Pi `Agent` 内核与 `@earendil-works/pi-ai` 协议层。移除外置正则意图分类、工具硬裁剪、本地 DAG 规划器、二次改写审查器以及双轨 LLM 适配器，不再保留不合适的历史兼容代码。
+2. **原生输入输出体验（I/O 合同升级）**：输入支持文本、多模态参考、运行中插话纠偏（`steer`）与追问排队（`followUp`）；输出全链路流式透出正文增量、思考链增量、工具调用参数与工具/子 Agent 实时执行进度（`tool_execution_update`），消除计划步“黑屏等待”。
+3. **清晰的服务边界**：短对话、多步工具循环、按需 Skill 加载、子 Agent 委派与上下文压缩全部由 Pi 原生能力承接；跨进程人工付费审批、异步媒体回调与多集长流水线交给 Temporal；Go Backend 与 Go Canvas 坚守身份、权限、定价、正式作品、画布修订与积分钱包权威。[创作业务范围](19-完整创作Agent与Skill多Agent.md) · [网关职责](../design/48-Agent服务Pi架构与技术选型设计.md#ai-runtime-ownership-review)
 
 ## 2. 目标用户、使用场景和关键旅程
 
@@ -44,6 +44,7 @@
 
 - 不引入独立第三方重型 LLM 网关中间件（如 LiteLLM Python 容器）作为强制依赖。
 - 不在 `agent/` 容器内提供代码沙箱或第三方脚本执行能力。
+- **不保留冗余的历史兼容实现**：彻底清理双轨 LLM 适配层（Vercel AI SDK 对话适配与 `pi-stream.adapter`）、外置正则意图硬裁剪、本地 `TaskPlanner`/`TaskOrchestrator`/`CriticGate` 编排层、独立 `canvas-delivery.workflow` 执行器及 `pi-producer` 硬编码领域逻辑。
 - 本轮知识库整理与评审通过，不代表代码重构、数据库变更、真实收费调用或生产发布已完成。
 
 ## 4. 功能行为、业务规则、关键状态和异常
@@ -62,6 +63,18 @@
 作者在画布可编排一至六个相互依赖的步骤，提交前可修改顺序和方法。有最终交付时，各分支须在同一个交付步骤汇合。改动流程不能改变已提交的任务。单图报价需要作者当轮明确范围，重开后保留原报价、原决定与前序成果。
 
 ## 5. 可观察的产品验收条件
+
+<a id="pi-native-acceptance"></a>
+
+### AC-AGV2-23～27　Pi-Native 原生能力与输入输出体验验收（2026-12-23 新增）
+
+| 验收 ID | 场景与用户动作 | 可观察通过条件 |
+| --- | --- | --- |
+| AC-AGV2-23 · 全链路流式 I/O | 在生成区、画布或短剧工作室发起含多步工具调用与子 Agent 委派的任务 | 首字与思考链实时流式输出；工具调用开始、参数进度、工具/子 Agent 中间进度（`tool_execution_update`）与结果回执均实时可见；委派子任务不再黑屏等待至整步结束；明确区分单轮结束与彻底空闲（`agent_settled`） |
+| AC-AGV2-24 · 运行中纠偏与追问 | Agent 正在执行多步工具或长回复时，创作者直接发送补充指令（如「别改第三镜，只改景别」或追加下一步要求） | 系统通过 Pi 原生 `steer`（当前工具批后立即生效）或 `followUp`（本轮结束后自动衔接）处理，无需手工取消重跑；不丢失前序已完成工具结果，不重复发起已生效写操作 |
+| AC-AGV2-25 · 结构化 Transcript 与无损续跑 | 进行含多次工具取证、画布修改与思考链的多轮对话；在窗口超限触发压缩或页面刷新/进程重启后继续追问 | 历史完整保留 `AgentMessage` 树（`toolCall`/`toolResult`/`thinking`/附件引用）；自动压缩绝不拆散工具调用与结果对；支持从指定历史节点原位分支重试（Fork/Branch）而不破坏原记录；续跑复用完整上下文而非截断纯文本拼接 |
+| AC-AGV2-26 · 零外置硬裁剪与自然推理 | 创作者用非常规自然语言表达跨领域复合诉求（如同时查剧本伏笔、改画布节点并给生图建议），不手动勾选任何 Skill | 不再因正则意图分类误判导致合法工具不可见；主 Agent 在受权工具与渐进式 Skill 目录内自主决策、按需委派子 Agent；相比旧 4 层编排链路，端到端额外规划/审查 LLM 往返归零 |
+| AC-AGV2-27 · 零冗余双轨与硬编码清理 | 审计 `agent/src/` 代码与运行轨迹 | 对话与推理单轨经 `@earendil-works/pi-ai` + 有状态 Pi `Agent` 执行；双轨 `StreamFn` 适配器、外置 `IntentRouter`/`TaskPlanner`/`TaskOrchestrator`/`CriticGate`、`canvas-delivery.workflow` 与内核画布硬编码均已物理删除，AST 边界测试与全量验收通过 |
 
 <a id="agent-entry-acceptance"></a>
 
