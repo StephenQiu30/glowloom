@@ -107,7 +107,12 @@ test('Canvas public exports stay inside the browser-compatible kernel', async ()
     'yjs',
   ]);
   const pending = [];
-  for (const entry of Object.values(manifest.exports)) {
+  for (const [key, entry] of Object.entries(manifest.exports)) {
+    if (key === './sync/server') {
+      assert.equal(entry.default, './dist/server/hocuspocus.js');
+      await readFile(resolve(packageRoot, entry.types), 'utf8');
+      continue;
+    }
     await readFile(resolve(packageRoot, entry.types), 'utf8');
     pending.push(resolve(packageRoot, entry.default));
   }
@@ -139,8 +144,8 @@ test('Canvas public exports stay inside the browser-compatible kernel', async ()
       ) {
         continue;
       } else if (
-        path === 'dist/editor/scheduled-socket.js' &&
-        ['lib0/encoding', 'lib0/decoding'].includes(fileName)
+        path === 'dist/editor/hocuspocus.js' &&
+        fileName === '@hocuspocus/provider'
       ) {
         continue;
       } else if (path.startsWith('dist/editor/') && fileName === 'zod') {

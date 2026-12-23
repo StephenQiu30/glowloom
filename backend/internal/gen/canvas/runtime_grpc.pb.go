@@ -26,6 +26,7 @@ const (
 	CanvasRuntime_Rename_FullMethodName           = "/glowloom.canvas.CanvasRuntime/Rename"
 	CanvasRuntime_Commands_FullMethodName         = "/glowloom.canvas.CanvasRuntime/Commands"
 	CanvasRuntime_CheckHealth_FullMethodName      = "/glowloom.canvas.CanvasRuntime/CheckHealth"
+	CanvasRuntime_Hocuspocus_FullMethodName       = "/glowloom.canvas.CanvasRuntime/Hocuspocus"
 	CanvasRuntime_SyncScene_FullMethodName        = "/glowloom.canvas.CanvasRuntime/SyncScene"
 )
 
@@ -44,6 +45,7 @@ type CanvasRuntimeClient interface {
 	Rename(ctx context.Context, in *ComputeRequest, opts ...grpc.CallOption) (*ComputeResponse, error)
 	Commands(ctx context.Context, in *ComputeRequest, opts ...grpc.CallOption) (*ComputeResponse, error)
 	CheckHealth(ctx context.Context, in *HealthRequest, opts ...grpc.CallOption) (*HealthResponse, error)
+	Hocuspocus(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[CollaborationFrame, CollaborationFrame], error)
 	// One authenticated editor per stream. Only the gateway can publish commits.
 	SyncScene(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[SceneRequest, SceneResponse], error)
 }
@@ -126,9 +128,22 @@ func (c *canvasRuntimeClient) CheckHealth(ctx context.Context, in *HealthRequest
 	return out, nil
 }
 
+func (c *canvasRuntimeClient) Hocuspocus(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[CollaborationFrame, CollaborationFrame], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &CanvasRuntime_ServiceDesc.Streams[0], CanvasRuntime_Hocuspocus_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[CollaborationFrame, CollaborationFrame]{ClientStream: stream}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type CanvasRuntime_HocuspocusClient = grpc.BidiStreamingClient[CollaborationFrame, CollaborationFrame]
+
 func (c *canvasRuntimeClient) SyncScene(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[SceneRequest, SceneResponse], error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	stream, err := c.cc.NewStream(ctx, &CanvasRuntime_ServiceDesc.Streams[0], CanvasRuntime_SyncScene_FullMethodName, cOpts...)
+	stream, err := c.cc.NewStream(ctx, &CanvasRuntime_ServiceDesc.Streams[1], CanvasRuntime_SyncScene_FullMethodName, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -154,6 +169,7 @@ type CanvasRuntimeServer interface {
 	Rename(context.Context, *ComputeRequest) (*ComputeResponse, error)
 	Commands(context.Context, *ComputeRequest) (*ComputeResponse, error)
 	CheckHealth(context.Context, *HealthRequest) (*HealthResponse, error)
+	Hocuspocus(grpc.BidiStreamingServer[CollaborationFrame, CollaborationFrame]) error
 	// One authenticated editor per stream. Only the gateway can publish commits.
 	SyncScene(grpc.BidiStreamingServer[SceneRequest, SceneResponse]) error
 	mustEmbedUnimplementedCanvasRuntimeServer()
@@ -186,6 +202,9 @@ func (UnimplementedCanvasRuntimeServer) Commands(context.Context, *ComputeReques
 }
 func (UnimplementedCanvasRuntimeServer) CheckHealth(context.Context, *HealthRequest) (*HealthResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method CheckHealth not implemented")
+}
+func (UnimplementedCanvasRuntimeServer) Hocuspocus(grpc.BidiStreamingServer[CollaborationFrame, CollaborationFrame]) error {
+	return status.Error(codes.Unimplemented, "method Hocuspocus not implemented")
 }
 func (UnimplementedCanvasRuntimeServer) SyncScene(grpc.BidiStreamingServer[SceneRequest, SceneResponse]) error {
 	return status.Error(codes.Unimplemented, "method SyncScene not implemented")
@@ -337,6 +356,13 @@ func _CanvasRuntime_CheckHealth_Handler(srv interface{}, ctx context.Context, de
 	return interceptor(ctx, in, info, handler)
 }
 
+func _CanvasRuntime_Hocuspocus_Handler(srv interface{}, stream grpc.ServerStream) error {
+	return srv.(CanvasRuntimeServer).Hocuspocus(&grpc.GenericServerStream[CollaborationFrame, CollaborationFrame]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type CanvasRuntime_HocuspocusServer = grpc.BidiStreamingServer[CollaborationFrame, CollaborationFrame]
+
 func _CanvasRuntime_SyncScene_Handler(srv interface{}, stream grpc.ServerStream) error {
 	return srv.(CanvasRuntimeServer).SyncScene(&grpc.GenericServerStream[SceneRequest, SceneResponse]{ServerStream: stream})
 }
@@ -381,6 +407,12 @@ var CanvasRuntime_ServiceDesc = grpc.ServiceDesc{
 		},
 	},
 	Streams: []grpc.StreamDesc{
+		{
+			StreamName:    "Hocuspocus",
+			Handler:       _CanvasRuntime_Hocuspocus_Handler,
+			ServerStreams: true,
+			ClientStreams: true,
+		},
 		{
 			StreamName:    "SyncScene",
 			Handler:       _CanvasRuntime_SyncScene_Handler,

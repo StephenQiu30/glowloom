@@ -1,4 +1,5 @@
-import { readCanvasSnapshot } from "@glowloom/canvas/snapshot";
+import { MessageType } from "@hocuspocus/provider";
+import { createDecoder, readVarUint, readVarString } from "lib0/decoding";
 // Only for the loopback Go browserqa fixture. All frames go to the actual
 // authenticated socket. Network shaping here never fabricates an ACK or edit.
 import assert from "node:assert/strict";
@@ -6,8 +7,12 @@ import { readFile } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
 
 export function readMessage(data) {
-  if (Buffer.isBuffer(data) && data[0] !== 123) return readCanvasSnapshot(data);
-  return JSON.parse(data.toString());
+  if (!Buffer.isBuffer(data)) return JSON.parse(data);
+  if (data.length === 1) return {};
+  const decoder = createDecoder(data);
+  readVarString(decoder); // Provider document name.
+  if (readVarUint(decoder) !== MessageType.Stateless) return {};
+  return JSON.parse(readVarString(decoder));
 }
 
 export async function fixture(path) {

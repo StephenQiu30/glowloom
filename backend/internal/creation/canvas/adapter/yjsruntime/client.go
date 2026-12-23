@@ -240,3 +240,12 @@ func (c *Client) compute(ctx context.Context, action string, input any, updateBy
 	}
 	return nil
 }
+
+// Hocuspocus binds one private transport stream to the gateway's route.
+func (c *Client) Hocuspocus(ctx context.Context, room string) (canvaspb.CanvasRuntime_HocuspocusClient, error) {
+	client, err := c.runtimeClient()
+	if err != nil {
+		return nil, err
+	}
+	return client.Hocuspocus(metadata.NewOutgoingContext(ctx, metadata.Pairs("authorization", "Bearer "+c.token, "canvas-room", room)))
+}

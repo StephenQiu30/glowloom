@@ -93,6 +93,19 @@ try {
   };
   await request("Runtime.enable");
   await request("Log.enable");
+  if (mode !== "product") {
+    await request("Page.enable");
+    await request("Page.addScriptToEvaluateOnNewDocument", {
+      source: `window.liveSockets = [];
+        window.WebSocket = class extends WebSocket {
+          constructor(...args) {
+            super(...args);
+            if (new URL(this.url).searchParams.get("hocuspocus") === "1")
+              window.liveSockets.push(this);
+          }
+        };`,
+    });
+  }
   await request("Page.navigate", { url: start });
   if (mode === "product") {
     await waitFor(
@@ -424,6 +437,21 @@ try {
         ),
       "the production Canvas transport to connect",
     );
+    assert.equal(await evaluate("liveSockets.length"), 1);
+    await evaluate(`liveSockets[0].close();
+      const peer = document.createElement("iframe");
+      peer.id = "peer";
+      peer.src = location.href;
+      document.body.append(peer);
+      true`);
+    await waitFor(
+      () =>
+        evaluate(`liveSockets.length === 2 &&
+        [document,document.querySelector("#peer").contentDocument].every(
+          doc => doc?.querySelector('[data-canvas-connection="connected"]')
+        )`),
+      "one Hocuspocus reconnect and a second editor",
+    );
     const locationAllowed = await evaluate(`(async () => {
     const scope = new URLSearchParams(location.search);
     const response = await fetch("/api/canvas-locations/" + scope.get("canvas"));
@@ -441,10 +469,13 @@ try {
       `fetch(${JSON.stringify(origin + "/__canvas-browser/commit")}, { method: "POST" }).then(async (res) => ({status: res.status, body: await res.text()}))`,
     );
     assert.equal(result.status, 204, result.body);
-    const hasCommittedShape =
-      'Array.from(document.querySelectorAll(".canvas-card-frame [data-node-id]")).some(node => node.getAttribute("aria-label")?.includes("浏览器实时验收节点") && node.textContent.includes("远处响起汽笛声"))';
+    const hasCommittedShape = (doc = "document") =>
+      `Array.from(${doc}.querySelectorAll(".canvas-card-frame [data-node-id]")).some(node => node.getAttribute("aria-label")?.includes("浏览器实时验收节点") && node.textContent.includes("远处响起汽笛声"))`;
     await waitFor(
-      () => evaluate(hasCommittedShape),
+      () =>
+        evaluate(
+          `(${hasCommittedShape()}) && (${hasCommittedShape('document.querySelector("#peer").contentDocument')})`,
+        ),
       "Infinite Canvas to render the committed node",
     );
     const oldTimeOrigin = await evaluate("performance.timeOrigin");
@@ -452,7 +483,7 @@ try {
     await waitFor(
       () =>
         evaluate(
-          `performance.timeOrigin !== ${oldTimeOrigin} && ${hasCommittedShape}`,
+          `performance.timeOrigin !== ${oldTimeOrigin} && ${hasCommittedShape()}`,
         ),
       "the editor to restore the same node on reload",
     );

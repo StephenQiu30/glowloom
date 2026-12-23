@@ -54,6 +54,7 @@ const sample = z.object({
 export function createAwarenessPresence(
   awareness: AwarenessLike,
   user: {actorId: string; writable: boolean},
+  providerBatches = false,
 ) {
   const listeners = new Set<() => void>();
   let peers: readonly CanvasPeer[] = Object.freeze([]);
@@ -91,7 +92,7 @@ export function createAwarenessPresence(
     if (closed) return;
     local = sample.parse(next);
     const delay = nextSend - performance.now();
-    if (delay > 0 && (local.cursor || local.activity))
+    if (!providerBatches && delay > 0 && (local.cursor || local.activity))
       scheduler.schedule(delay);
     else {
       scheduler.cancel();

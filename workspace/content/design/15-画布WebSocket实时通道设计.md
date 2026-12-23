@@ -43,7 +43,7 @@ status: active
 
 #### 7.1 连接与授权
 
-独立 Go Canvas 接收浏览器 WebSocket 连接，内部 Yjs 进程只计算候选，见[设计17工程边界](17-画布Yjs协作编辑设计.md#70-工程边界与部署建议)。每个画布会话维护一个有效连接，绑定用户、项目、文档、协议版本和epoch。握手检查会话、Origin、项目权限与文档状态；连接生命周期内持续检查授权。跨项目切换释放旧连接、监听和临时状态。
+独立 Go Canvas 接收浏览器 WebSocket 连接，内部 Node 进程处理 Hocuspocus 帧并计算 Yjs 候选，见[设计17工程边界](17-画布Yjs协作编辑设计.md#70-工程边界与部署建议)。每个画布会话维护一个有效连接，绑定用户、项目、文档、协议版本和epoch。握手检查会话、Origin、项目权限与文档状态；连接生命周期内持续检查授权。跨项目切换释放旧连接、监听和临时状态。
 
 #### 7.2 初始化与同步
 
@@ -111,7 +111,11 @@ presence承载在线成员、光标、选择与拖动预览，按文档授权隔
 
 ### 9. Yjs 接线
 
-浏览器经同源 WebSocket 接入独立 Canvas。版本、快照、提交、查证与恢复遵循[设计17 的协作协议](17-画布Yjs协作编辑设计.md#canvas-wire)。不支持的版本返回 `unsupported_protocol_version`，连接恢复后先查原回执。
+浏览器经同源 WebSocket 接入独立 Canvas。正式页面通过 SDK 的 `openHocuspocusChannel` 请求 `hocuspocus=1`。Go 将浏览器帧经已鉴权的私有 gRPC 双向流交给官方 Hocuspocus Server。每条流仅允许路径指定的画布，控制文档只读且按连接隔离。Provider 用 Stateless 消息承载版本 5 的命令和授权结果。Go 在 join 时验证身份、空间和 CSRF，再按会话投递快照、增量、在线状态和回执。独立 SDK 房间使用的 Database 扩展不参与正式文档写入。
+
+正式通道的快照使用 JSON 和 Base64，沿用 WebSocket 压缩。旧版 Go 客户端仍可协商二进制快照。部署时先升级同一镜像内的服务端，再更新前端。
+
+版本、快照、提交、查证与恢复遵循[设计17 的协作协议](17-画布Yjs协作编辑设计.md#canvas-wire)。不支持的版本返回 `unsupported_protocol_version`，连接恢复后先查原回执。
 
 #### 9.1 历史与在线光标消息
 

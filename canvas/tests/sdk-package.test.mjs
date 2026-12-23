@@ -7,7 +7,7 @@ import {tmpdir} from 'node:os';
 import {fileURLToPath} from 'node:url';
 import ts from 'typescript';
 
-test('standalone SDK archive contains all browser entrypoints and notices with no server modules', async t => {
+test('standalone SDK isolates optional Hocuspocus entrypoints and excludes the product runtime', async t => {
   const root = fileURLToPath(new URL('../', import.meta.url));
   const output = await mkdtemp(join(tmpdir(), 'canvas-sdk-test-'));
   t.after(() => rm(output, {recursive: true, force: true}));
@@ -24,7 +24,17 @@ test('standalone SDK archive contains all browser entrypoints and notices with n
     './react',
     './sync',
     './sync/react',
+    './sync/hocuspocus',
+    './sync/server',
   ]);
+  for (const name of [
+    '@hocuspocus/provider',
+    '@hocuspocus/server',
+    '@hocuspocus/extension-database',
+  ]) {
+    assert.equal(pkg.peerDependenciesMeta[name].optional, true);
+    assert.equal(pkg.dependencies[name], undefined);
+  }
   const host = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
   for (const id of Object.keys(pkg.exports)) {
     assert.deepEqual(pkg.exports[id], host.exports[id]);
@@ -50,6 +60,13 @@ test('standalone SDK archive contains all browser entrypoints and notices with n
     const source = await readFile(file, 'utf8');
     for (const {fileName} of ts.preProcessFile(source, true, true)
       .importedFiles) {
+      if (fileName.startsWith('@hocuspocus/')) {
+        const entry =
+          fileName === '@hocuspocus/provider'
+            ? './sync/hocuspocus'
+            : './sync/server';
+        assert.equal(file, join(dir, pkg.exports[entry].default));
+      }
       if (fileName.startsWith('.')) pending.push(join(file, '..', fileName));
       else if (fileName.startsWith(pkg.name + '/'))
         assert.ok(pkg.exports['.' + fileName.slice(pkg.name.length)]);

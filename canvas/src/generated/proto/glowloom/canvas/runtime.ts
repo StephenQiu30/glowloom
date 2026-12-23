@@ -10,6 +10,12 @@ export const protobufPackage = "glowloom.canvas";
 
 export const protobufFileName = "glowloom/canvas/runtime.proto";
 
+/** Browser wire frames and Go-authorized stateless messages are distinct. */
+export interface CollaborationFrame {
+  wire: Buffer;
+  payload: string;
+}
+
 export interface ComputeRequest {
   payload_json: Buffer;
   update_bytes: Buffer;
@@ -118,6 +124,8 @@ export interface CanvasRuntimeClient {
 
   checkHealth(request: HealthRequest, metadata?: Metadata): Observable<HealthResponse>;
 
+  hocuspocus(request: Observable<CollaborationFrame>, metadata?: Metadata): Observable<CollaborationFrame>;
+
   /** One authenticated editor per stream. Only the gateway can publish commits. */
 
   syncScene(request: Observable<SceneRequest>, metadata?: Metadata): Observable<SceneResponse>;
@@ -172,6 +180,12 @@ export interface CanvasRuntimeController {
     call?: ServerUnaryCall<HealthRequest, HealthResponse>,
   ): Promise<HealthResponse> | Observable<HealthResponse> | HealthResponse;
 
+  hocuspocus(
+    request: Observable<CollaborationFrame>,
+    metadata?: Metadata,
+    call?: ServerDuplexStream<CollaborationFrame, CollaborationFrame>,
+  ): Observable<CollaborationFrame>;
+
   /** One authenticated editor per stream. Only the gateway can publish commits. */
 
   syncScene(
@@ -197,7 +211,7 @@ export function CanvasRuntimeControllerMethods() {
       GrpcMethod("CanvasRuntime", method)(constructor.prototype[method], method, descriptor);
       Object.defineProperty(constructor.prototype, method, descriptor);
     }
-    const grpcStreamMethods: string[] = ["syncScene"];
+    const grpcStreamMethods: string[] = ["hocuspocus", "syncScene"];
     for (const method of grpcStreamMethods) {
       const descriptor: any = Reflect.getOwnPropertyDescriptor(constructor.prototype, method);
       GrpcStreamMethod("CanvasRuntime", method)(constructor.prototype[method], method, descriptor);

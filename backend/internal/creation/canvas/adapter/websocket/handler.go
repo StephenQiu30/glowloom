@@ -33,6 +33,7 @@ type ResolveAdmission func(context.Context, *http.Request, uuid.UUID, uuid.UUID,
 
 // Handler owns only bounded connection notification hints, never document data.
 type Handler struct {
+	transport       HocuspocusRuntime
 	rooms           *RoomRouter
 	presence        map[uuid.UUID]*presenceRoom
 	projectPresence map[uuid.UUID]*projectPresence
@@ -196,7 +197,8 @@ func (h *Handler) serve(lifetime context.Context, c *gin.Context) {
 func (h *Handler) accept(lifetime context.Context, c *gin.Context, id uuid.UUID) {
 	options := websocket.AcceptOptions{InsecureSkipVerify: true, CompressionMode: websocket.CompressionDisabled}
 	streaming := c.Request.URL.Query().Get("yjs_stream") == "1"
-	binarySnapshot := streaming && c.Request.URL.Query().Get("binary_snapshot") == "1"
+	useHocuspocus := c.Query("hocuspocus") == "1"
+	binarySnapshot := !useHocuspocus && streaming && c.Request.URL.Query().Get("binary_snapshot") == "1"
 	compressedSnapshot := binarySnapshot && c.Request.URL.Query().Get("snapshot_codec") == "zstd"
 	if streaming {
 		// An initial snapshot can be several MB. Small control messages and
@@ -228,6 +230,18 @@ func (h *Handler) accept(lifetime context.Context, c *gin.Context, id uuid.UUID)
 	cursors := make(chan incoming, 1)
 	syncRequests := make(chan struct{}, 1)
 	readerDone := make(chan struct{})
+	read, write := conn.Read, conn.Write
+	drain := func() {}
+	if useHocuspocus {
+		if h.transport == nil {
+			return
+		}
+		stream, err := h.transport.Hocuspocus(ctx, id.String())
+		if err != nil {
+			return
+		}
+		read, write, drain = bridge(ctx, cancel, conn, stream)
+	}
 	var sendMu sync.Mutex
 	send := func(p packet) bool {
 		kind, body, err := p.encode(binarySnapshot)
@@ -236,11 +250,12 @@ func (h *Handler) accept(lifetime context.Context, c *gin.Context, id uuid.UUID)
 		}
 		sendMu.Lock()
 		defer sendMu.Unlock()
-		if len(body) > 16<<20 {
+		// Leave space for the routing key and gRPC envelope.
+		if len(body) > 16<<20 || (useHocuspocus && len(body) > (16<<20)-1024) {
 			body = []byte(`{"type":"error","status":413,"code":"canvas_capacity_exceeded","retryable":false}`)
 			writeCtx, stop := context.WithTimeout(ctx, 5*time.Second)
 			defer stop()
-			_ = conn.Write(writeCtx, websocket.MessageText, body)
+			_ = write(writeCtx, websocket.MessageText, body)
 			return false
 		}
 		if compressedSnapshot && kind == websocket.MessageBinary {
@@ -252,7 +267,7 @@ func (h *Handler) accept(lifetime context.Context, c *gin.Context, id uuid.UUID)
 		}
 		writeCtx, stop := context.WithTimeout(ctx, writeTimeout)
 		defer stop()
-		if err := conn.Write(writeCtx, kind, body); err != nil {
+		if err := write(writeCtx, kind, body); err != nil {
 			finish("write_failed", int(websocket.CloseStatus(err)))
 			return false
 		}
@@ -262,7 +277,7 @@ func (h *Handler) accept(lifetime context.Context, c *gin.Context, id uuid.UUID)
 		defer close(readerDone)
 		defer cancel()
 		for {
-			kind, body, err := conn.Read(ctx)
+			kind, body, err := read(ctx)
 			if err != nil {
 				if ctx.Err() == nil {
 					finish("peer_read_ended", int(websocket.CloseStatus(err)))
@@ -313,6 +328,7 @@ func (h *Handler) accept(lifetime context.Context, c *gin.Context, id uuid.UUID)
 		_ = conn.CloseNow()
 		<-readerDone
 	}()
+	defer drain()
 	timer := time.NewTimer(10 * time.Second)
 	defer timer.Stop()
 	var join incoming

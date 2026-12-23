@@ -1,3 +1,4 @@
+import { openHocuspocusChannel } from "@glowloom/canvas/sync/hocuspocus";
 import { createPresenceScheduler, reconnectDelay } from "@glowloom/canvas/sync";
 import { readCanvasSnapshot } from "@glowloom/canvas/snapshot";
 import type { CanvasNodeData } from "@/components/canvas-editor/types/canvas.ts";
@@ -573,7 +574,8 @@ export class CanvasYjsLiveSession {
   private sealedOriginalMissing = false;
   private journalLifecycle = 0;
   private journalReady = false;
-  private socket: WebSocket | null = null;
+  private socket: WebSocket | ReturnType<typeof openHocuspocusChannel> | null =
+    null;
   private session: CollaborationSession<ServiceGraph> | null = null;
   private opening?: SceneOpening & { moves: Positions[] };
   private inputGuards = new Map<string, () => boolean>();
@@ -2608,15 +2610,17 @@ export class CanvasYjsLiveSession {
     );
     url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
     url.searchParams.set("yjs_stream", "1");
-    url.searchParams.set("binary_snapshot", "1");
-    url.searchParams.set("snapshot_codec", "zstd");
+    url.searchParams.set("hocuspocus", "1");
     url.searchParams.set("yjs_delta", "1");
     url.searchParams.set("yjs_positions", "1");
     url.searchParams.set("presence_echo", "0");
-    const socket = this.config.socket?.(url.href) ?? new WebSocket(url);
-    socket.binaryType = "arraybuffer";
+    const socket =
+      this.config.socket?.(url.href) ??
+      openHocuspocusChannel(url.href, this.config.canvasID);
+    if ("binaryType" in socket) socket.binaryType = "arraybuffer";
     this.socket = socket;
     socket.onopen = () => {
+      this.armDeadline();
       const head = this.session?.head;
       const resume =
         !this.epochPending &&
@@ -2677,7 +2681,7 @@ export class CanvasYjsLiveSession {
       !this.disposed &&
       socket.readyState === WebSocket.OPEN;
     let latestWriteRestriction: symbol | undefined;
-    socket.onmessage = (event) => {
+    socket.onmessage = (event: { data: unknown }) => {
       if (this.socket !== socket || this.disposed) return;
       this.lastFrameAt = performance.now();
       this.armDeadline();
@@ -2793,14 +2797,17 @@ export class CanvasYjsLiveSession {
         })
         .catch(rejectFrame);
     };
-    socket.onerror = () => {
-      if (this.socket !== socket) return;
-      this.closeReason = "socket_error";
-      socket.close();
-    };
+    if ("onerror" in socket)
+      socket.onerror = () => {
+        if (this.socket !== socket) return;
+        this.closeReason = "socket_error";
+        socket.close();
+      };
     socket.onclose = () => {
       if (this.socket !== socket || this.disposed) return;
       this.noteInterruption();
+      latestWriteRestriction = Symbol();
+      this.supportsMovePreview = false;
       this.online = false;
       this.mediaFitTicket = 0;
       this.clearDeltaResync();
@@ -2821,7 +2828,7 @@ export class CanvasYjsLiveSession {
             }
           : { editorCapacity: undefined },
       );
-      this.scheduleReconnect();
+      if (socket.readyState !== WebSocket.CONNECTING) this.scheduleReconnect();
     };
     this.armDeadline();
   }

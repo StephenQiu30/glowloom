@@ -1,5 +1,5 @@
 import type {CanvasStore, CanvasPresence} from './editor.js';
-import type {CanvasConnector} from './websocket.js';
+import type {CanvasConnector} from './room.js';
 import * as Y from 'yjs';
 import {
   applyCanvasChanges,
@@ -22,7 +22,11 @@ import {positionSchema} from './infinite-canvas/schema.js';
 import {createAwarenessPresence} from './presence.js';
 export {createAwarenessPresence};
 export {createPresenceScheduler, reconnectDelay} from './scheduling.js';
-export * from './websocket.js';
+export {
+  type CanvasConnector,
+  type CanvasConnectionRequest,
+  type CanvasRoom,
+} from './room.js';
 
 // Standalone projects use the existing Canvas Yjs structure. The marker keeps
 // these generic nodes out of the Go-authorized production document protocol.
@@ -201,6 +205,7 @@ export type SyncState =
   | {status: 'error'; error: unknown; retry: () => void}
   | {
       status: 'ready';
+      hasUnsyncedChanges?: boolean;
       connectionStatus?: 'online' | 'reconnecting';
       store: CanvasStore;
       presence: CanvasPresence | undefined;
@@ -253,15 +258,20 @@ export function createSyncSession(
         const room = await connect({roomId, actorId, signal});
         if (signal.aborted) return room.dispose?.();
         close = () => room.dispose?.();
+        const canWrite = writable && !room.readOnly;
         store = createYjsStore(room.doc, {
-          readOnly: !writable,
+          readOnly: !canWrite,
           ...(onError && {onError}),
         });
         if (room.awareness)
-          presence = createAwarenessPresence(room.awareness, {
-            actorId,
-            writable,
-          });
+          presence = createAwarenessPresence(
+            room.awareness,
+            {
+              actorId,
+              writable: canWrite,
+            },
+            room.providerBatchesPresence,
+          );
         const ready = {status: 'ready', store, presence} as const;
         const {connection} = room;
         if (!connection) return emit(ready);
@@ -270,7 +280,20 @@ export function createSyncSession(
           const connectionStatus = connection.status();
           if (connectionStatus === 'closed')
             fail(new Error('Canvas room closed'));
-          else emit({...ready, connectionStatus});
+          else {
+            const pending = connection.pending?.();
+            if (
+              snapshot.status === 'ready' &&
+              snapshot.connectionStatus === connectionStatus &&
+              snapshot.hasUnsyncedChanges === pending
+            )
+              return;
+            emit({
+              ...ready,
+              connectionStatus,
+              ...(pending !== undefined && {hasUnsyncedChanges: pending}),
+            });
+          }
         };
         unsubscribe = connection.subscribe(publish);
         if (signal.aborted) unsubscribe();

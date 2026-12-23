@@ -48,7 +48,8 @@ func (fixture) Register(socketLifetime context.Context, database *gorm.DB, cfg c
 	live.WithRooms(rooms)
 	documentsHandler := canvashttp.NewHandler(canvasapp.NewService(canvasStore)).WithNotification(notifyCanvas)
 	if cfg.CanvasRuntimeURL != "" && len(cfg.CanvasRuntimeToken) >= 32 {
-		live.WithYjs(canvasapp.NewYjsService(canvasStore, yjsruntime.New(cfg.CanvasRuntimeURL, cfg.CanvasRuntimeToken)))
+		runtime := yjsruntime.New(cfg.CanvasRuntimeURL, cfg.CanvasRuntimeToken)
+		live.WithHocuspocus(runtime).WithYjs(canvasapp.NewYjsService(canvasStore, runtime))
 	}
 	live.Register(socketLifetime, socketRoutes)
 	documentsHandler.RegisterLocation(identityProtected)

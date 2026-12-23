@@ -25,6 +25,7 @@
   "dependencies": {
     "@grpc/grpc-js": "^1.14.7",
     "@grpc/proto-loader": "^0.8.1",
+    "@hocuspocus/server": "4.11.0",
     "@nestjs/common": "11.2.12",
     "@nestjs/core": "11.2.12",
     "@nestjs/microservices": "11.2.12",
@@ -37,28 +38,30 @@
     "@tiptap/y-tiptap": "3.0.10",
     "fastify": "5.12.8",
     "fzstd": "0.1.1",
-    "lib0": "0.2.119",
     "reflect-metadata": "0.2.2",
     "rxjs": "7.8.2",
+    "y-protocols": "1.0.7",
     "yjs": "13.6.33",
     "zod": "3.25.76"
   },
   "devDependencies": {
+    "@hocuspocus/extension-database": "4.11.0",
+    "@hocuspocus/provider": "4.11.0",
     "@nestjs/cli": "11.0.24",
     "@nestjs/schematics": "11.1.0",
     "@tiptap/extension-collaboration": "3.32.0",
     "@types/node": "24.19.2",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
     "ajv": "8.20.0",
     "eslint": "10.14.0",
     "happy-dom": "20.14.5",
     "prettier": "3.9.9",
+    "react": "19.2.8",
+    "react-dom": "19.2.8",
     "ts-proto": "2.25.0",
     "typescript": "6.0.3",
-    "typescript-eslint": "8.72.1",
-    "@types/react": "19.3.0",
-    "@types/react-dom": "19.3.0",
-    "react": "19.2.8",
-    "react-dom": "19.2.8"
+    "typescript-eslint": "8.72.1"
   },
   "exports": {
     "./recovery": {
@@ -100,6 +103,14 @@
     "./sync/react": {
       "types": "./dist/editor/react/use-sync.d.ts",
       "default": "./dist/editor/react/use-sync.js"
+    },
+    "./sync/hocuspocus": {
+      "types": "./dist/editor/hocuspocus.d.ts",
+      "default": "./dist/editor/hocuspocus.js"
+    },
+    "./sync/server": {
+      "types": "./dist/server/hocuspocus.d.ts",
+      "default": "./dist/server/hocuspocus.js"
     }
   },
   "files": [
@@ -110,13 +121,25 @@
   ],
   "peerDependencies": {
     "react": "^19.2.0",
-    "react-dom": "^19.2.0"
+    "react-dom": "^19.2.0",
+    "@hocuspocus/provider": "^4.11.0",
+    "@hocuspocus/server": "^4.11.0",
+    "@hocuspocus/extension-database": "^4.11.0"
   },
   "peerDependenciesMeta": {
     "react": {
       "optional": true
     },
     "react-dom": {
+      "optional": true
+    },
+    "@hocuspocus/provider": {
+      "optional": true
+    },
+    "@hocuspocus/server": {
+      "optional": true
+    },
+    "@hocuspocus/extension-database": {
       "optional": true
     }
   }

@@ -22,7 +22,6 @@ import (
 	pgcanvas "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/adapter/postgres"
 	canvaslive "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/adapter/websocket"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/adapter/yjsruntime"
-	canvasapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
 	canvaspb "github.com/StephenQiu30/glowloom-server/backend/internal/gen/canvas"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/config"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
@@ -34,11 +33,11 @@ import (
 )
 
 // NewIndependentCanvasRouter registers independent Canvas HTTP, live editing, and MCP routes.
-func NewIndependentCanvasRouter(ctx context.Context, database *gorm.DB, origin string, authority *canvaswire.AuthorityClient, runtime canvasapp.YjsCommandRuntime) *gin.Engine {
+func NewIndependentCanvasRouter(ctx context.Context, database *gorm.DB, origin string, authority *canvaswire.AuthorityClient, runtime canvaswire.LiveRuntime) *gin.Engine {
 	router, _, _ := independentRouter(ctx, database, origin, authority, runtime, nil)
 	return router
 }
-func independentRouter(ctx context.Context, database *gorm.DB, origin string, authority *canvaswire.AuthorityClient, runtime canvasapp.YjsCommandRuntime, rooms *canvaslive.RoomRouter) (*gin.Engine, func(uuid.UUID), func()) {
+func independentRouter(ctx context.Context, database *gorm.DB, origin string, authority *canvaswire.AuthorityClient, runtime canvaswire.LiveRuntime, rooms *canvaslive.RoomRouter) (*gin.Engine, func(uuid.UUID), func()) {
 	router := canvasHTTPRouter(database, origin)
 	store := pgcanvas.NewIndependentStore(database, nil)
 	live := canvaswire.NewIndependentLive(origin, store, runtime, authority).WithRooms(rooms)

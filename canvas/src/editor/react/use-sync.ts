@@ -11,7 +11,7 @@ export type {
   CanvasConnectionRequest,
   CanvasRoom,
   CanvasConnector,
-} from '../websocket.js';
+} from '../room.js';
 
 /** One owner per room. Existing hosts keep their own snapshot and document format. */
 export function useSync<T>(options: {session: SyncSession<T>}): T;

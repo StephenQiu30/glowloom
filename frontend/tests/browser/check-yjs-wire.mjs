@@ -183,7 +183,7 @@ async function open(index, firstRemoteMove, coldKbps = 0) {
     state.ready = false;
     const sent = new Map();
     ws.on("framesent", ({ payload }) => {
-      const message = JSON.parse(payload.toString());
+      const message = readMessage(payload);
       if (message.type === "yjs_submit" || message.type === "yjs_resolve") {
         sent.set(message.op_id, Date.now());
       }
@@ -191,7 +191,8 @@ async function open(index, firstRemoteMove, coldKbps = 0) {
     });
     ws.on("framereceived", ({ payload }) => {
       const message = readMessage(payload);
-      if (Buffer.isBuffer(payload)) state.binary++;
+      if (Buffer.isBuffer(payload) && message.type === "yjs_snapshot")
+        state.binary++;
       if (message.type === "yjs_delta") state.deltas++;
       if (
         firstRemoteMove &&

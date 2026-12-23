@@ -1,4 +1,6 @@
-import {status} from '@grpc/grpc-js';
+import type {Observable} from 'rxjs';
+import {collaboration} from './hocuspocus.js';
+import {status, type Metadata} from '@grpc/grpc-js';
 import {Controller, Inject, UseGuards} from '@nestjs/common';
 import {RpcException} from '@nestjs/microservices';
 import {classifyRuntimeError} from '../../../common/errors/runtime.errors.js';
@@ -6,6 +8,7 @@ import {RuntimeAuthGuard} from '../../../common/guards/runtime-auth.guard.js';
 import {
   CanvasRuntimeControllerMethods,
   type CanvasRuntimeController as GeneratedCanvasRuntimeController,
+  type CollaborationFrame,
   type ComputeRequest,
   type ComputeResponse,
   type HealthResponse,
@@ -51,6 +54,11 @@ export class CanvasRuntimeController implements GeneratedCanvasRuntimeController
   @UseGuards(RuntimeAuthGuard)
   commands(request: ComputeRequest): Promise<ComputeResponse> {
     return this.compute('commands', request);
+  }
+
+  @UseGuards(RuntimeAuthGuard)
+  hocuspocus(request: Observable<CollaborationFrame>, metadata: Metadata) {
+    return collaboration(request, String(metadata.get('canvas-room')[0] ?? ''));
   }
 
   // The published RPC descriptor must survive older clients and rolling upgrades.

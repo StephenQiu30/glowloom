@@ -15,8 +15,15 @@ service CanvasRuntime {
   rpc Rename(ComputeRequest) returns (ComputeResponse);
   rpc Commands(ComputeRequest) returns (ComputeResponse);
   rpc CheckHealth(HealthRequest) returns (HealthResponse);
+  rpc Hocuspocus(stream CollaborationFrame) returns (stream CollaborationFrame);
   // One authenticated editor per stream. Only the gateway can publish commits.
   rpc SyncScene(stream SceneRequest) returns (stream SceneResponse);
+}
+
+// Browser wire frames and Go-authorized stateless messages are distinct.
+message CollaborationFrame {
+  bytes wire = 1;
+  string payload = 2;
 }
 
 message ComputeRequest {

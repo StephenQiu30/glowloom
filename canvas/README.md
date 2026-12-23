@@ -74,7 +74,7 @@ React、Tiptap、ProseMirror、Yjs 的实例一致性由前端包边界测试检
 
 ### 安装到独立项目
 
-在织光仓库根目录运行 `pnpm --dir canvas pack:sdk`，得到 `canvas/artifacts/glowloom-canvas-0.1.0.tgz`。独立包只公开 `/editor`、`/react`、`/sync`、`/sync/react` 四个入口。业务字段、表单联动和请求由前端页面处理。同步内部复用现有 Yjs 文档模型。压缩包提供 ESM 与类型声明，包含 Infinite Canvas 的许可和源码对照。独立应用可直接从本地文件安装，无需启动 NestJS。
+在织光仓库根目录运行 `pnpm --dir canvas pack:sdk`，得到 `canvas/artifacts/glowloom-canvas-0.1.0.tgz`。独立包公开 `/editor`、`/react`、`/sync`、`/sync/react`，以及可选的 `/sync/hocuspocus` 和 Node 专用的 `/sync/server`。业务字段、表单联动和请求由前端页面处理。同步内部复用现有 Yjs 文档模型。压缩包提供 ESM 与类型声明，包含 Infinite Canvas 的许可和源码对照。独立应用可直接从本地文件安装，无需启动 NestJS。
 
 ```sh
 pnpm add ./glowloom-canvas-0.1.0.tgz react@19.2.8 react-dom@19.2.8 yjs@13.6.33
@@ -177,71 +177,48 @@ export function SharedBoard(options: SyncOptions) {
 
 直接传入同步状态时，Canvas 等待首次同步，失败显示重连按钮，成功后自动绑定 store 和在线成员。需要自定义加载和失败界面时，可按下例读取状态。非 React 应用可以从 `@glowloom/canvas/sync` 调用 `createSyncSession(options)`，先订阅 `subscribe`，调用 `start()` 打开，使用 `getSnapshot()` 读取状态，离开时取消订阅并 `stop()`。
 
-已有标准 [y-websocket](https://github.com/yjs/y-websocket) 房间时，安装 `pnpm add y-websocket@3.1.0`，传入官方类和基础地址。连接器只负责接入客户端。房间 ID 编码为一个路径段，地址中不放令牌。生产部署使用 WSS，在服务端验证登录凭证、Origin、房间及写权限。`actorId` 用于显示，`writable` 只限制当前客户端。织光正式画布有独立的鉴权和回执协议，不能将它的地址交给标准 Yjs provider。
+#### Hocuspocus 协作服务
+
+独立项目可以使用官方 Hocuspocus 4.11。客户端安装 `@hocuspocus/provider@4.11.0`，Node 宿主安装 `@hocuspocus/server@4.11.0` 和 `@hocuspocus/extension-database@4.11.0`。两端都安装 `y-protocols@1.0.7` 和 `yjs@13.6.33`。这些可选入口不会在加载普通画布时启动服务。
 
 ```tsx
-'use client';
-import {Canvas} from '@glowloom/canvas/react';
-import {useSync} from '@glowloom/canvas/sync/react';
-import {createWebSocketConnector} from '@glowloom/canvas/sync';
-import {WebsocketProvider} from 'y-websocket';
+import {createHocuspocusConnector} from '@glowloom/canvas/sync/hocuspocus';
+import {HocuspocusProviderWebsocket} from '@hocuspocus/provider';
 
-const connect = createWebSocketConnector(
-  WebsocketProvider,
-  'wss://example.com/boards',
-);
+// 在宿主会话开始时创建一次，退出账号时先卸载各画布，再 socket.destroy()。
+const socket = new HocuspocusProviderWebsocket({url: collaborationUrl});
+const connect = createHocuspocusConnector({
+  key: tenantId,
+  socket,
+  token: ({roomId, signal}) => getRoomToken(roomId, signal),
+});
 
-export function Room(props: {
-  roomId: string;
-  actorId: string;
-  writable: boolean;
-}) {
-  const sync = useSync({...props, connect});
-  if (sync.status === 'loading') return <span role="status">正在同步</span>;
-  if (sync.status === 'error')
-    return <button onClick={sync.retry}>重新连接</button>;
-  return (
-    <div style={{height: '75vh'}}>
-      {sync.connectionStatus === 'reconnecting' && (
-        <span role="status">正在重连</span>
-      )}
-      <Canvas store={sync.store} presence={sync.presence} />
-    </div>
-  );
-}
+// 在每个房间组件内调用
+const sync = useSync({roomId, actorId, writable, connect});
+return <Canvas store={sync} />;
 ```
 
-#### 同一页面连接多个房间
+单房间可以传 `url` 代替 `socket`，由 Provider 管理连接。用同一连接接入多房间时，单个房间的退出、拒绝或重试只释放自己的订阅。切换租户时更换 key 和连接。使用全局唯一的房间名，例如按租户和文档 ID 组合。key 仅用于客户端区分会话。鉴权和存储都要检查真实租户与房间的映射。
 
-每个房间挂载一个调用 `useSync` 的组件，多个组件可以共用一个连接器。若房间分布在不同实例，传入宿主的 `resolve`，它负责按房间选择地址和刷新登录凭据。下面的 `lookup` 由使用端实现，返回不含房间 ID 的 WebSocket 基础地址。相同租户和房间的所有地址必须指向同一份文档。
+```ts
+import {createCanvasServer} from '@glowloom/canvas/sync/server';
 
-```tsx
-import {WebsocketProvider} from 'y-websocket';
-import {
-  createWebSocketConnector,
-  type CanvasConnectionRequest,
-} from '@glowloom/canvas/sync';
-
-export function roomConnector(
-  scope: string,
-  lookup: (request: CanvasConnectionRequest) => Promise<string>,
-) {
-  return createWebSocketConnector(WebsocketProvider, {
-    key: scope,
-    resolve: lookup,
-  });
-}
+const server = createCanvasServer({
+  port: 1234,
+  authorize: ({documentName, token, requestHeaders}) =>
+    verifyRoomAccess(documentName, token, requestHeaders),
+  database: {
+    fetch: ({documentName}) => loadOrCreateCanvasBytes(documentName),
+    store: ({documentName, state}) => saveCanvasBytes(documentName, state),
+  },
+});
+await server.listen();
 ```
 
-- `key` 标识租户或路由范围，不能放凭据。相同房间 ID 切换租户时必须换 key。独立会话各自持有文档、在线状态、历史和取消信号。
-- 首次接入、断线重拨和页面缓存恢复都重新执行动态解析。宿主可根据 `roomId` 与 `actorId` 调用业务接口，并将 `signal` 交给请求。每次解析和每次握手默认分别限时 15 秒。取消后晚到结果无效。默认将 fetch 的 TypeError 和超时视为临时故障，使用端可传 shouldRetry(error) 区分服务不可用和权限拒绝。首次解析最多额外重试 3 次，已接入的房间遇到临时故障会保留文档并持续退避重试。权限拒绝请抛出普通 Error 或让 shouldRetry 返回 false。服务端永久关闭也不会自动重试。
-- 地址解析不能替代服务端鉴权。访问被撤销时，宿主服务须终止已有连接并拒绝后续写入。需要自定义握手、签名参数或不同协议时，直接传入宿主实现的 `connect`，由宿主管理传输。
-
-#### 高频同步与重连
-
-标准连接器立即发送首笔编辑，连续编辑约每 33 毫秒用 Y.mergeUpdates 合并发送。积累到 64 条或 64 KiB 时提前发送。握手和控制消息直发。主动关闭时尝试发送剩余更新，异常断线时依赖同一份内存文档在重连后补齐差异。关闭页面前仍应等待宿主的持久化确认。
-
-光标和拖动预览只发送最新状态。自定义传输可从 `@glowloom/canvas/sync` 导入 `createPresenceScheduler(send)`，用 `schedule(delayMs)` 合并通知、`cancel()` 取消待发送状态。持久变更不能用此方式丢弃中间操作。`reconnectDelay(failures, baseMs, capMs)` 提供带抖动的指数退避，宿主保留原有的认证、额度、业务回执和重试判断。
+- 上例中的凭据、校验和存储函数由宿主实现。授权返回 `'read-write'`、`'readonly'` 或 `false`。宿主校验 Origin 和身份，生产使用 WSS。客户端声明的 actorId 和 writable 不授予权限。在线撤权时，宿主应更新访问规则，使用官方 `beforeHandleMessage` 拒绝旧连接写入，并关闭受影响订阅。`server.hocuspocus.closeConnections(roomId)` 会关闭该房间全部用户的订阅。
+- 新房间由宿主一次性保存 `Y.encodeStateAsUpdate(createYjsDocument())` 的二进制结果。后续读取原始字节，不能每次从 JSON 新建文档。数据缺失会拒绝载入。只将独立 SDK 文档接入此服务。织光业务图继续由 Go 校验、存储并发送回执。
+- Provider 负责握手、重连、Awareness 及批量发送。默认 `flushDelay` 为 33 毫秒，交互优先可设为 20，传 false 关闭官方批处理。令牌获取失败、权限改变或房间被关闭时可通过同步状态的 retry 重进。网络重连保留内存文档，终止会话会释放文档。
+- `connectionStatus` 表示连接情况，`hasUnsyncedChanges` 表示 Provider 仍有待确认更新。两者都不证明数据库写入成功。只有宿主持久化回执可以作为已保存依据。
 
 #### 文档初始化与恢复
 
@@ -317,7 +294,7 @@ export const insertText = definePlugin({
 
 - 业务节点可以通过 `nodes` 替换已知类型的显示。新增可持久化的业务类型需要相应的数据合同和准入支持。注册一个 React 组件不会扩展服务端白名单。
 - 移动、单独改标题、删除、解组、选择、视口、撤销和重做走宿主能力。业务创建、分组、连接及定位使用 `glowloom.create(type, position?)`、`glowloom.group()`、`glowloom.connect(from, to)`、`glowloom.focus(id)`。这些是传给 `editor.plugins.run` 的命令名和参数。宿主每次只接受一个受支持的文档操作，批量移动可使用 `moveShapes`。整图替换、任意属性覆盖等请求会被拒绝。
-- 正式画布通过 `useSync({session: client})` 托管已有的 `CanvasYjsLiveSession`。页面保留保存提示、权限变化、业务节点及冲突恢复，继续使用现有的 WebSocket 会话、Go Canvas 鉴权与持久化、Node 候选计算和个人历史。编辑器状态在宿主提交 React 更新后发布，服务端确认以现有协作会话为准。账号或画布变化时重新绑定编辑器，原插件失效。
+- 正式画布通过 `useSync({session: client})` 托管已有的 `CanvasYjsLiveSession`。页面保留保存提示、权限变化、业务节点及冲突恢复，SDK 的 `openHocuspocusChannel` 通过官方 Provider 的 Stateless 消息发送业务命令并接收私有回执。Go 负责项目鉴权、写入与投递，Node 处理 Hocuspocus 帧和 Yjs 候选计算。仅在 Go 持久接受后显示已保存。编辑器状态在宿主提交 React 更新后发布，服务端确认以现有协作会话为准。账号或画布变化时重新绑定编辑器，原插件失效。
 
 ### 本地验证
 

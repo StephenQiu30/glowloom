@@ -9,10 +9,17 @@ import {fileURLToPath} from 'node:url';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const manifest = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
 const {name, version, type, peerDependencies, peerDependenciesMeta} = manifest;
-const entries = ['./editor', './react', './sync', './sync/react'];
+const entries = [
+  './editor',
+  './react',
+  './sync',
+  './sync/react',
+  './sync/hocuspocus',
+  './sync/server',
+];
 const dependencies = Object.fromEntries(
   Object.entries(manifest.dependencies).filter(
-    ([id]) => id.startsWith('@tiptap/') || id === 'lib0' || id === 'zod',
+    ([id]) => id.startsWith('@tiptap/') || id === 'zod',
   ),
 );
 dependencies['@tiptap/suggestion'] = dependencies['@tiptap/core'];
@@ -34,6 +41,8 @@ try {
     'canvas-sources.md',
     'infinite-canvas.txt',
     'dist/editor',
+    'dist/server/hocuspocus.js',
+    'dist/server/hocuspocus.d.ts',
     ...['canonical', 'layer-board', 'model', 'rich-text-schema'].flatMap(id => [
       'dist/document/' + id + '.js',
       'dist/document/' + id + '.js.map',

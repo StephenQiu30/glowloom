@@ -21,6 +21,59 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+// Browser wire frames and Go-authorized stateless messages are distinct.
+type CollaborationFrame struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Wire          []byte                 `protobuf:"bytes,1,opt,name=wire,proto3" json:"wire,omitempty"`
+	Payload       string                 `protobuf:"bytes,2,opt,name=payload,proto3" json:"payload,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CollaborationFrame) Reset() {
+	*x = CollaborationFrame{}
+	mi := &file_glowloom_canvas_runtime_proto_msgTypes[0]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CollaborationFrame) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CollaborationFrame) ProtoMessage() {}
+
+func (x *CollaborationFrame) ProtoReflect() protoreflect.Message {
+	mi := &file_glowloom_canvas_runtime_proto_msgTypes[0]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CollaborationFrame.ProtoReflect.Descriptor instead.
+func (*CollaborationFrame) Descriptor() ([]byte, []int) {
+	return file_glowloom_canvas_runtime_proto_rawDescGZIP(), []int{0}
+}
+
+func (x *CollaborationFrame) GetWire() []byte {
+	if x != nil {
+		return x.Wire
+	}
+	return nil
+}
+
+func (x *CollaborationFrame) GetPayload() string {
+	if x != nil {
+		return x.Payload
+	}
+	return ""
+}
+
 type ComputeRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	PayloadJson   []byte                 `protobuf:"bytes,1,opt,name=payload_json,json=payloadJson,proto3" json:"payload_json,omitempty"`
@@ -31,7 +84,7 @@ type ComputeRequest struct {
 
 func (x *ComputeRequest) Reset() {
 	*x = ComputeRequest{}
-	mi := &file_glowloom_canvas_runtime_proto_msgTypes[0]
+	mi := &file_glowloom_canvas_runtime_proto_msgTypes[1]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -43,7 +96,7 @@ func (x *ComputeRequest) String() string {
 func (*ComputeRequest) ProtoMessage() {}
 
 func (x *ComputeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_glowloom_canvas_runtime_proto_msgTypes[0]
+	mi := &file_glowloom_canvas_runtime_proto_msgTypes[1]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -56,7 +109,7 @@ func (x *ComputeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ComputeRequest.ProtoReflect.Descriptor instead.
 func (*ComputeRequest) Descriptor() ([]byte, []int) {
-	return file_glowloom_canvas_runtime_proto_rawDescGZIP(), []int{0}
+	return file_glowloom_canvas_runtime_proto_rawDescGZIP(), []int{1}
 }
 
 func (x *ComputeRequest) GetPayloadJson() []byte {
@@ -84,7 +137,7 @@ type ComputeResponse struct {
 
 func (x *ComputeResponse) Reset() {
 	*x = ComputeResponse{}
-	mi := &file_glowloom_canvas_runtime_proto_msgTypes[1]
+	mi := &file_glowloom_canvas_runtime_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -96,7 +149,7 @@ func (x *ComputeResponse) String() string {
 func (*ComputeResponse) ProtoMessage() {}
 
 func (x *ComputeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_glowloom_canvas_runtime_proto_msgTypes[1]
+	mi := &file_glowloom_canvas_runtime_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -109,7 +162,7 @@ func (x *ComputeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ComputeResponse.ProtoReflect.Descriptor instead.
 func (*ComputeResponse) Descriptor() ([]byte, []int) {
-	return file_glowloom_canvas_runtime_proto_rawDescGZIP(), []int{1}
+	return file_glowloom_canvas_runtime_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *ComputeResponse) GetPayloadJson() []byte {
@@ -141,7 +194,7 @@ type HealthRequest struct {
 
 func (x *HealthRequest) Reset() {
 	*x = HealthRequest{}
-	mi := &file_glowloom_canvas_runtime_proto_msgTypes[2]
+	mi := &file_glowloom_canvas_runtime_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -153,7 +206,7 @@ func (x *HealthRequest) String() string {
 func (*HealthRequest) ProtoMessage() {}
 
 func (x *HealthRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_glowloom_canvas_runtime_proto_msgTypes[2]
+	mi := &file_glowloom_canvas_runtime_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -166,7 +219,7 @@ func (x *HealthRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HealthRequest.ProtoReflect.Descriptor instead.
 func (*HealthRequest) Descriptor() ([]byte, []int) {
-	return file_glowloom_canvas_runtime_proto_rawDescGZIP(), []int{2}
+	return file_glowloom_canvas_runtime_proto_rawDescGZIP(), []int{3}
 }
 
 type HealthResponse struct {
@@ -178,7 +231,7 @@ type HealthResponse struct {
 
 func (x *HealthResponse) Reset() {
 	*x = HealthResponse{}
-	mi := &file_glowloom_canvas_runtime_proto_msgTypes[3]
+	mi := &file_glowloom_canvas_runtime_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -190,7 +243,7 @@ func (x *HealthResponse) String() string {
 func (*HealthResponse) ProtoMessage() {}
 
 func (x *HealthResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_glowloom_canvas_runtime_proto_msgTypes[3]
+	mi := &file_glowloom_canvas_runtime_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -203,7 +256,7 @@ func (x *HealthResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HealthResponse.ProtoReflect.Descriptor instead.
 func (*HealthResponse) Descriptor() ([]byte, []int) {
-	return file_glowloom_canvas_runtime_proto_rawDescGZIP(), []int{3}
+	return file_glowloom_canvas_runtime_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *HealthResponse) GetStatus() string {
@@ -230,7 +283,7 @@ type SceneNode struct {
 
 func (x *SceneNode) Reset() {
 	*x = SceneNode{}
-	mi := &file_glowloom_canvas_runtime_proto_msgTypes[4]
+	mi := &file_glowloom_canvas_runtime_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -242,7 +295,7 @@ func (x *SceneNode) String() string {
 func (*SceneNode) ProtoMessage() {}
 
 func (x *SceneNode) ProtoReflect() protoreflect.Message {
-	mi := &file_glowloom_canvas_runtime_proto_msgTypes[4]
+	mi := &file_glowloom_canvas_runtime_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -255,7 +308,7 @@ func (x *SceneNode) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SceneNode.ProtoReflect.Descriptor instead.
 func (*SceneNode) Descriptor() ([]byte, []int) {
-	return file_glowloom_canvas_runtime_proto_rawDescGZIP(), []int{4}
+	return file_glowloom_canvas_runtime_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *SceneNode) GetId() string {
@@ -318,7 +371,7 @@ type SceneEdge struct {
 
 func (x *SceneEdge) Reset() {
 	*x = SceneEdge{}
-	mi := &file_glowloom_canvas_runtime_proto_msgTypes[5]
+	mi := &file_glowloom_canvas_runtime_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -330,7 +383,7 @@ func (x *SceneEdge) String() string {
 func (*SceneEdge) ProtoMessage() {}
 
 func (x *SceneEdge) ProtoReflect() protoreflect.Message {
-	mi := &file_glowloom_canvas_runtime_proto_msgTypes[5]
+	mi := &file_glowloom_canvas_runtime_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -343,7 +396,7 @@ func (x *SceneEdge) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SceneEdge.ProtoReflect.Descriptor instead.
 func (*SceneEdge) Descriptor() ([]byte, []int) {
-	return file_glowloom_canvas_runtime_proto_rawDescGZIP(), []int{5}
+	return file_glowloom_canvas_runtime_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *SceneEdge) GetId() string {
@@ -378,7 +431,7 @@ type ScenePosition struct {
 
 func (x *ScenePosition) Reset() {
 	*x = ScenePosition{}
-	mi := &file_glowloom_canvas_runtime_proto_msgTypes[6]
+	mi := &file_glowloom_canvas_runtime_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -390,7 +443,7 @@ func (x *ScenePosition) String() string {
 func (*ScenePosition) ProtoMessage() {}
 
 func (x *ScenePosition) ProtoReflect() protoreflect.Message {
-	mi := &file_glowloom_canvas_runtime_proto_msgTypes[6]
+	mi := &file_glowloom_canvas_runtime_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -403,7 +456,7 @@ func (x *ScenePosition) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ScenePosition.ProtoReflect.Descriptor instead.
 func (*ScenePosition) Descriptor() ([]byte, []int) {
-	return file_glowloom_canvas_runtime_proto_rawDescGZIP(), []int{6}
+	return file_glowloom_canvas_runtime_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *ScenePosition) GetId() string {
@@ -445,7 +498,7 @@ type SceneCommit struct {
 
 func (x *SceneCommit) Reset() {
 	*x = SceneCommit{}
-	mi := &file_glowloom_canvas_runtime_proto_msgTypes[7]
+	mi := &file_glowloom_canvas_runtime_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -457,7 +510,7 @@ func (x *SceneCommit) String() string {
 func (*SceneCommit) ProtoMessage() {}
 
 func (x *SceneCommit) ProtoReflect() protoreflect.Message {
-	mi := &file_glowloom_canvas_runtime_proto_msgTypes[7]
+	mi := &file_glowloom_canvas_runtime_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -470,7 +523,7 @@ func (x *SceneCommit) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SceneCommit.ProtoReflect.Descriptor instead.
 func (*SceneCommit) Descriptor() ([]byte, []int) {
-	return file_glowloom_canvas_runtime_proto_rawDescGZIP(), []int{7}
+	return file_glowloom_canvas_runtime_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *SceneCommit) GetSequence() string {
@@ -544,7 +597,7 @@ type SceneJoin struct {
 
 func (x *SceneJoin) Reset() {
 	*x = SceneJoin{}
-	mi := &file_glowloom_canvas_runtime_proto_msgTypes[8]
+	mi := &file_glowloom_canvas_runtime_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -556,7 +609,7 @@ func (x *SceneJoin) String() string {
 func (*SceneJoin) ProtoMessage() {}
 
 func (x *SceneJoin) ProtoReflect() protoreflect.Message {
-	mi := &file_glowloom_canvas_runtime_proto_msgTypes[8]
+	mi := &file_glowloom_canvas_runtime_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -569,7 +622,7 @@ func (x *SceneJoin) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SceneJoin.ProtoReflect.Descriptor instead.
 func (*SceneJoin) Descriptor() ([]byte, []int) {
-	return file_glowloom_canvas_runtime_proto_rawDescGZIP(), []int{8}
+	return file_glowloom_canvas_runtime_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *SceneJoin) GetCanvasId() string {
@@ -631,7 +684,7 @@ type SceneAccess struct {
 
 func (x *SceneAccess) Reset() {
 	*x = SceneAccess{}
-	mi := &file_glowloom_canvas_runtime_proto_msgTypes[9]
+	mi := &file_glowloom_canvas_runtime_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -643,7 +696,7 @@ func (x *SceneAccess) String() string {
 func (*SceneAccess) ProtoMessage() {}
 
 func (x *SceneAccess) ProtoReflect() protoreflect.Message {
-	mi := &file_glowloom_canvas_runtime_proto_msgTypes[9]
+	mi := &file_glowloom_canvas_runtime_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -656,7 +709,7 @@ func (x *SceneAccess) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SceneAccess.ProtoReflect.Descriptor instead.
 func (*SceneAccess) Descriptor() ([]byte, []int) {
-	return file_glowloom_canvas_runtime_proto_rawDescGZIP(), []int{9}
+	return file_glowloom_canvas_runtime_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *SceneAccess) GetWritable() bool {
@@ -681,7 +734,7 @@ type SceneRequest struct {
 
 func (x *SceneRequest) Reset() {
 	*x = SceneRequest{}
-	mi := &file_glowloom_canvas_runtime_proto_msgTypes[10]
+	mi := &file_glowloom_canvas_runtime_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -693,7 +746,7 @@ func (x *SceneRequest) String() string {
 func (*SceneRequest) ProtoMessage() {}
 
 func (x *SceneRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_glowloom_canvas_runtime_proto_msgTypes[10]
+	mi := &file_glowloom_canvas_runtime_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -706,7 +759,7 @@ func (x *SceneRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SceneRequest.ProtoReflect.Descriptor instead.
 func (*SceneRequest) Descriptor() ([]byte, []int) {
-	return file_glowloom_canvas_runtime_proto_rawDescGZIP(), []int{10}
+	return file_glowloom_canvas_runtime_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *SceneRequest) GetEvent() isSceneRequest_Event {
@@ -789,7 +842,7 @@ type SceneResponse struct {
 
 func (x *SceneResponse) Reset() {
 	*x = SceneResponse{}
-	mi := &file_glowloom_canvas_runtime_proto_msgTypes[11]
+	mi := &file_glowloom_canvas_runtime_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -801,7 +854,7 @@ func (x *SceneResponse) String() string {
 func (*SceneResponse) ProtoMessage() {}
 
 func (x *SceneResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_glowloom_canvas_runtime_proto_msgTypes[11]
+	mi := &file_glowloom_canvas_runtime_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -814,7 +867,7 @@ func (x *SceneResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SceneResponse.ProtoReflect.Descriptor instead.
 func (*SceneResponse) Descriptor() ([]byte, []int) {
-	return file_glowloom_canvas_runtime_proto_rawDescGZIP(), []int{11}
+	return file_glowloom_canvas_runtime_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *SceneResponse) GetServerJson() []byte {
@@ -828,7 +881,10 @@ var File_glowloom_canvas_runtime_proto protoreflect.FileDescriptor
 
 const file_glowloom_canvas_runtime_proto_rawDesc = "" +
 	"\n" +
-	"\x1dglowloom/canvas/runtime.proto\x12\x0fglowloom.canvas\"V\n" +
+	"\x1dglowloom/canvas/runtime.proto\x12\x0fglowloom.canvas\"B\n" +
+	"\x12CollaborationFrame\x12\x12\n" +
+	"\x04wire\x18\x01 \x01(\fR\x04wire\x12\x18\n" +
+	"\apayload\x18\x02 \x01(\tR\apayload\"V\n" +
 	"\x0eComputeRequest\x12!\n" +
 	"\fpayload_json\x18\x01 \x01(\fR\vpayloadJson\x12!\n" +
 	"\fupdate_bytes\x18\x02 \x01(\fR\vupdateBytes\"s\n" +
@@ -888,7 +944,7 @@ const file_glowloom_canvas_runtime_proto_rawDesc = "" +
 	"\x05event\"0\n" +
 	"\rSceneResponse\x12\x1f\n" +
 	"\vserver_json\x18\x01 \x01(\fR\n" +
-	"serverJson2\x93\x05\n" +
+	"serverJson2\xef\x05\n" +
 	"\rCanvasRuntime\x12O\n" +
 	"\n" +
 	"Initialize\x12\x1f.glowloom.canvas.ComputeRequest\x1a .glowloom.canvas.ComputeResponse\x12L\n" +
@@ -897,7 +953,9 @@ const file_glowloom_canvas_runtime_proto_rawDesc = "" +
 	"\x10PreparePositions\x12\x1f.glowloom.canvas.ComputeRequest\x1a .glowloom.canvas.ComputeResponse\x12K\n" +
 	"\x06Rename\x12\x1f.glowloom.canvas.ComputeRequest\x1a .glowloom.canvas.ComputeResponse\x12M\n" +
 	"\bCommands\x12\x1f.glowloom.canvas.ComputeRequest\x1a .glowloom.canvas.ComputeResponse\x12N\n" +
-	"\vCheckHealth\x12\x1e.glowloom.canvas.HealthRequest\x1a\x1f.glowloom.canvas.HealthResponse\x12N\n" +
+	"\vCheckHealth\x12\x1e.glowloom.canvas.HealthRequest\x1a\x1f.glowloom.canvas.HealthResponse\x12Z\n" +
+	"\n" +
+	"Hocuspocus\x12#.glowloom.canvas.CollaborationFrame\x1a#.glowloom.canvas.CollaborationFrame(\x010\x01\x12N\n" +
 	"\tSyncScene\x12\x1d.glowloom.canvas.SceneRequest\x1a\x1e.glowloom.canvas.SceneResponse(\x010\x01BNZLgithub.com/StephenQiu30/glowloom-server/backend/internal/gen/canvas;canvaspbb\x06proto3"
 
 var (
@@ -912,47 +970,50 @@ func file_glowloom_canvas_runtime_proto_rawDescGZIP() []byte {
 	return file_glowloom_canvas_runtime_proto_rawDescData
 }
 
-var file_glowloom_canvas_runtime_proto_msgTypes = make([]protoimpl.MessageInfo, 12)
+var file_glowloom_canvas_runtime_proto_msgTypes = make([]protoimpl.MessageInfo, 13)
 var file_glowloom_canvas_runtime_proto_goTypes = []any{
-	(*ComputeRequest)(nil),  // 0: glowloom.canvas.ComputeRequest
-	(*ComputeResponse)(nil), // 1: glowloom.canvas.ComputeResponse
-	(*HealthRequest)(nil),   // 2: glowloom.canvas.HealthRequest
-	(*HealthResponse)(nil),  // 3: glowloom.canvas.HealthResponse
-	(*SceneNode)(nil),       // 4: glowloom.canvas.SceneNode
-	(*SceneEdge)(nil),       // 5: glowloom.canvas.SceneEdge
-	(*ScenePosition)(nil),   // 6: glowloom.canvas.ScenePosition
-	(*SceneCommit)(nil),     // 7: glowloom.canvas.SceneCommit
-	(*SceneJoin)(nil),       // 8: glowloom.canvas.SceneJoin
-	(*SceneAccess)(nil),     // 9: glowloom.canvas.SceneAccess
-	(*SceneRequest)(nil),    // 10: glowloom.canvas.SceneRequest
-	(*SceneResponse)(nil),   // 11: glowloom.canvas.SceneResponse
+	(*CollaborationFrame)(nil), // 0: glowloom.canvas.CollaborationFrame
+	(*ComputeRequest)(nil),     // 1: glowloom.canvas.ComputeRequest
+	(*ComputeResponse)(nil),    // 2: glowloom.canvas.ComputeResponse
+	(*HealthRequest)(nil),      // 3: glowloom.canvas.HealthRequest
+	(*HealthResponse)(nil),     // 4: glowloom.canvas.HealthResponse
+	(*SceneNode)(nil),          // 5: glowloom.canvas.SceneNode
+	(*SceneEdge)(nil),          // 6: glowloom.canvas.SceneEdge
+	(*ScenePosition)(nil),      // 7: glowloom.canvas.ScenePosition
+	(*SceneCommit)(nil),        // 8: glowloom.canvas.SceneCommit
+	(*SceneJoin)(nil),          // 9: glowloom.canvas.SceneJoin
+	(*SceneAccess)(nil),        // 10: glowloom.canvas.SceneAccess
+	(*SceneRequest)(nil),       // 11: glowloom.canvas.SceneRequest
+	(*SceneResponse)(nil),      // 12: glowloom.canvas.SceneResponse
 }
 var file_glowloom_canvas_runtime_proto_depIdxs = []int32{
-	4,  // 0: glowloom.canvas.SceneCommit.nodes:type_name -> glowloom.canvas.SceneNode
-	5,  // 1: glowloom.canvas.SceneCommit.edges:type_name -> glowloom.canvas.SceneEdge
-	6,  // 2: glowloom.canvas.SceneCommit.positions:type_name -> glowloom.canvas.ScenePosition
-	7,  // 3: glowloom.canvas.SceneJoin.snapshot:type_name -> glowloom.canvas.SceneCommit
-	8,  // 4: glowloom.canvas.SceneRequest.join:type_name -> glowloom.canvas.SceneJoin
-	7,  // 5: glowloom.canvas.SceneRequest.commit:type_name -> glowloom.canvas.SceneCommit
-	9,  // 6: glowloom.canvas.SceneRequest.access:type_name -> glowloom.canvas.SceneAccess
-	0,  // 7: glowloom.canvas.CanvasRuntime.Initialize:input_type -> glowloom.canvas.ComputeRequest
-	0,  // 8: glowloom.canvas.CanvasRuntime.Prepare:input_type -> glowloom.canvas.ComputeRequest
-	0,  // 9: glowloom.canvas.CanvasRuntime.Materialize:input_type -> glowloom.canvas.ComputeRequest
-	0,  // 10: glowloom.canvas.CanvasRuntime.PreparePositions:input_type -> glowloom.canvas.ComputeRequest
-	0,  // 11: glowloom.canvas.CanvasRuntime.Rename:input_type -> glowloom.canvas.ComputeRequest
-	0,  // 12: glowloom.canvas.CanvasRuntime.Commands:input_type -> glowloom.canvas.ComputeRequest
-	2,  // 13: glowloom.canvas.CanvasRuntime.CheckHealth:input_type -> glowloom.canvas.HealthRequest
-	10, // 14: glowloom.canvas.CanvasRuntime.SyncScene:input_type -> glowloom.canvas.SceneRequest
-	1,  // 15: glowloom.canvas.CanvasRuntime.Initialize:output_type -> glowloom.canvas.ComputeResponse
-	1,  // 16: glowloom.canvas.CanvasRuntime.Prepare:output_type -> glowloom.canvas.ComputeResponse
-	1,  // 17: glowloom.canvas.CanvasRuntime.Materialize:output_type -> glowloom.canvas.ComputeResponse
-	1,  // 18: glowloom.canvas.CanvasRuntime.PreparePositions:output_type -> glowloom.canvas.ComputeResponse
-	1,  // 19: glowloom.canvas.CanvasRuntime.Rename:output_type -> glowloom.canvas.ComputeResponse
-	1,  // 20: glowloom.canvas.CanvasRuntime.Commands:output_type -> glowloom.canvas.ComputeResponse
-	3,  // 21: glowloom.canvas.CanvasRuntime.CheckHealth:output_type -> glowloom.canvas.HealthResponse
-	11, // 22: glowloom.canvas.CanvasRuntime.SyncScene:output_type -> glowloom.canvas.SceneResponse
-	15, // [15:23] is the sub-list for method output_type
-	7,  // [7:15] is the sub-list for method input_type
+	5,  // 0: glowloom.canvas.SceneCommit.nodes:type_name -> glowloom.canvas.SceneNode
+	6,  // 1: glowloom.canvas.SceneCommit.edges:type_name -> glowloom.canvas.SceneEdge
+	7,  // 2: glowloom.canvas.SceneCommit.positions:type_name -> glowloom.canvas.ScenePosition
+	8,  // 3: glowloom.canvas.SceneJoin.snapshot:type_name -> glowloom.canvas.SceneCommit
+	9,  // 4: glowloom.canvas.SceneRequest.join:type_name -> glowloom.canvas.SceneJoin
+	8,  // 5: glowloom.canvas.SceneRequest.commit:type_name -> glowloom.canvas.SceneCommit
+	10, // 6: glowloom.canvas.SceneRequest.access:type_name -> glowloom.canvas.SceneAccess
+	1,  // 7: glowloom.canvas.CanvasRuntime.Initialize:input_type -> glowloom.canvas.ComputeRequest
+	1,  // 8: glowloom.canvas.CanvasRuntime.Prepare:input_type -> glowloom.canvas.ComputeRequest
+	1,  // 9: glowloom.canvas.CanvasRuntime.Materialize:input_type -> glowloom.canvas.ComputeRequest
+	1,  // 10: glowloom.canvas.CanvasRuntime.PreparePositions:input_type -> glowloom.canvas.ComputeRequest
+	1,  // 11: glowloom.canvas.CanvasRuntime.Rename:input_type -> glowloom.canvas.ComputeRequest
+	1,  // 12: glowloom.canvas.CanvasRuntime.Commands:input_type -> glowloom.canvas.ComputeRequest
+	3,  // 13: glowloom.canvas.CanvasRuntime.CheckHealth:input_type -> glowloom.canvas.HealthRequest
+	0,  // 14: glowloom.canvas.CanvasRuntime.Hocuspocus:input_type -> glowloom.canvas.CollaborationFrame
+	11, // 15: glowloom.canvas.CanvasRuntime.SyncScene:input_type -> glowloom.canvas.SceneRequest
+	2,  // 16: glowloom.canvas.CanvasRuntime.Initialize:output_type -> glowloom.canvas.ComputeResponse
+	2,  // 17: glowloom.canvas.CanvasRuntime.Prepare:output_type -> glowloom.canvas.ComputeResponse
+	2,  // 18: glowloom.canvas.CanvasRuntime.Materialize:output_type -> glowloom.canvas.ComputeResponse
+	2,  // 19: glowloom.canvas.CanvasRuntime.PreparePositions:output_type -> glowloom.canvas.ComputeResponse
+	2,  // 20: glowloom.canvas.CanvasRuntime.Rename:output_type -> glowloom.canvas.ComputeResponse
+	2,  // 21: glowloom.canvas.CanvasRuntime.Commands:output_type -> glowloom.canvas.ComputeResponse
+	4,  // 22: glowloom.canvas.CanvasRuntime.CheckHealth:output_type -> glowloom.canvas.HealthResponse
+	0,  // 23: glowloom.canvas.CanvasRuntime.Hocuspocus:output_type -> glowloom.canvas.CollaborationFrame
+	12, // 24: glowloom.canvas.CanvasRuntime.SyncScene:output_type -> glowloom.canvas.SceneResponse
+	16, // [16:25] is the sub-list for method output_type
+	7,  // [7:16] is the sub-list for method input_type
 	7,  // [7:7] is the sub-list for extension type_name
 	7,  // [7:7] is the sub-list for extension extendee
 	0,  // [0:7] is the sub-list for field type_name
@@ -963,7 +1024,7 @@ func file_glowloom_canvas_runtime_proto_init() {
 	if File_glowloom_canvas_runtime_proto != nil {
 		return
 	}
-	file_glowloom_canvas_runtime_proto_msgTypes[10].OneofWrappers = []any{
+	file_glowloom_canvas_runtime_proto_msgTypes[11].OneofWrappers = []any{
 		(*SceneRequest_Join)(nil),
 		(*SceneRequest_Commit)(nil),
 		(*SceneRequest_ClientJson)(nil),
@@ -975,7 +1036,7 @@ func file_glowloom_canvas_runtime_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_glowloom_canvas_runtime_proto_rawDesc), len(file_glowloom_canvas_runtime_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   12,
+			NumMessages:   13,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
