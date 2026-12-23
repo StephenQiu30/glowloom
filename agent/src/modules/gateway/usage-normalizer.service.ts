@@ -66,11 +66,15 @@ export class OpenAIChatReceipt {
       ? u.prompt_cache_hit_tokens
       : input.cached_tokens;
     const missed = u.prompt_cache_miss_tokens;
+    const tiered = this.model === 'gpt-6-luna' || this.model === 'gpt-6.2-sol';
+    const write = input.cache_write_tokens ?? 0;
+    const reasoning = output.reasoning_tokens ?? 0;
     const rawRecord: Record<string, unknown> = {
       model: this.model,
       service_tier: this.tier,
       prompt_tokens: count(u.prompt_tokens),
       cached_tokens: count(cached),
+      ...(tiered ? {cache_write_tokens: count(write)} : {}),
       ...(this.deepSeek ? {cache_miss_tokens: count(missed)} : {}),
       completion_tokens: count(u.completion_tokens),
       total_tokens: count(u.total_tokens),
@@ -91,14 +95,18 @@ export class OpenAIChatReceipt {
           cached + missed !== u.prompt_tokens ||
           (input.cached_tokens !== undefined &&
             input.cached_tokens !== cached))) ||
-      (input.cache_write_tokens ?? 0) !== 0 ||
-      (output.reasoning_tokens ?? 0) !== 0
+      !isTokenCount(write) ||
+      !isTokenCount(reasoning) ||
+      reasoning > u.completion_tokens ||
+      cached + write > u.prompt_tokens ||
+      (!tiered && (write !== 0 || reasoning !== 0))
     ) {
       return {normalized: normalizer.missingUsage(), rawRecord};
     }
     const {normalized} = normalizer.normalizeLanguageUsage({
       inputTokens: u.prompt_tokens,
       cachedInputTokens: cached,
+      inputTokenDetails: {cacheReadTokens: cached, cacheWriteTokens: write},
       outputTokens: u.completion_tokens,
       totalTokens: u.total_tokens,
     });

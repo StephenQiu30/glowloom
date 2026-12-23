@@ -1,0 +1,119 @@
+import {z} from 'zod';
+import type {Prisma, PrismaClient} from '../../generated/prisma/client.js';
+import {AgentError} from '../../common/errors/agent.errors.js';
+import type {InteractionScope} from '../hitl/interaction.helper.js';
+import type {PiLiveInput} from '../pi/pi-conversation.helper.js';
+import {activeLease} from './run-runtime.repository.js';
+import type {RunEvent} from './session.types.js';
+
+import {runInputSchema, type RunInput} from './run-input.types.js';
+const queued = runInputSchema.extend({root_run_id: z.uuid()});
+const unavailable = () =>
+  new AgentError(
+    'revision_conflict',
+    '当前创作已不能接收补充，请保留输入。',
+    409,
+  );
+
+/**
+ * Enqueue under the same row lock as completion. Existing run events are the
+ * cross-process inbox and the replay record. No permission/approval mutations.
+ */
+export class RunInputRepository {
+  constructor(
+    private readonly db: PrismaClient,
+    private readonly insert: (
+      tx: Prisma.TransactionClient,
+      runId: string,
+      event: string,
+      data: Record<string, unknown>,
+    ) => Promise<RunEvent>,
+  ) {}
+
+  submit(scope: InteractionScope, value: RunInput, replayOnly: boolean) {
+    const {runId, sessionId, actorId, orgId, scopeId, projectId} = scope;
+    const input = runInputSchema.parse(value);
+    return this.db.$transaction(async tx => {
+      const [run] = await tx.$queryRaw<Array<{accepting: boolean}>>`
+        SELECT (r.status='running' AND r.lease_until > clock_timestamp()
+          AND r.workflow_run_id IS NULL AND r.accepted_revision=s.execution_revision
+          AND r.used_model_requests < r.max_model_requests
+          AND NOT EXISTS (SELECT 1 FROM agent.service_control_inbox c
+            WHERE c.root_run_id=r.id AND c.receipt IS NULL)) AS accepting
+        FROM agent.service_runs r JOIN agent.service_sessions s ON s.id=r.session_id
+        WHERE r.id=${runId}::uuid AND s.id=${sessionId}::uuid AND s.archived_at IS NULL
+          AND s.actor_id=${actorId}::uuid AND s.org_id=${orgId}::uuid
+          AND s.project_id=${projectId}::uuid AND s.scope_id=${scopeId}::uuid
+        FOR UPDATE OF r`;
+      if (!run) throw new AgentError('run_not_found', '未找到当前创作', 404);
+      const rows = await tx.serviceRunEvent.findMany({
+        where: {runId, eventType: 'run.input.queued'},
+        select: {payload: true, seq: true},
+      });
+      for (const row of rows) {
+        const saved = queued.parse(row.payload);
+        if (saved.request_id !== input.request_id) continue;
+        if (
+          saved.attempt !== input.attempt ||
+          saved.mode !== input.mode ||
+          saved.content !== input.content
+        ) {
+          throw new AgentError(
+            'idempotency_conflict',
+            '补充请求内容不一致',
+            409,
+          );
+        }
+        return {sequence: Number(row.seq)};
+      }
+      if (replayOnly || !run.accepting || rows.length >= 16)
+        throw unavailable();
+      const boundary = await tx.serviceRunEvent.findFirst({
+        where: {
+          runId,
+          eventType: {in: ['run.input.opened', 'run.input.closed']},
+        },
+        select: {eventType: true, payload: true},
+        orderBy: {seq: 'desc'},
+      });
+      if (
+        boundary?.eventType !== 'run.input.opened' ||
+        z.object({attempt: z.uuid()}).parse(boundary.payload).attempt !==
+          input.attempt
+      )
+        throw unavailable();
+      const event = await this.insert(tx, runId, 'run.input.queued', {
+        root_run_id: runId,
+        ...input,
+      });
+      return {sequence: event.seq, event};
+    });
+  }
+
+  async read(
+    runId: string,
+    ownerId: string,
+    attempt: string,
+    after: number,
+  ): Promise<PiLiveInput[]> {
+    const rows = await this.db.$queryRaw<
+      Array<{seq: bigint; payload: unknown; created_at: Date}>
+    >`
+      SELECT e.seq,e.payload,e.created_at
+      FROM agent.service_run_events e JOIN agent.service_runs r ON r.id=e.run_id
+      WHERE r.id=${runId}::uuid AND ${activeLease(ownerId)}
+        AND e.event_type='run.input.queued' AND e.seq>${BigInt(after)}
+        AND e.payload->>'attempt'=${attempt}
+      ORDER BY e.seq`;
+    return rows.map(row => {
+      const input = queued.parse(row.payload);
+      return {
+        seq: Number(row.seq),
+        requestId: input.request_id,
+        mode: input.mode,
+        content: input.content,
+        timestamp: row.created_at.getTime(),
+      };
+    });
+  }
+}

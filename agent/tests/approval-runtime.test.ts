@@ -1,3 +1,4 @@
+import {fixtureProvider} from './pi-provider-fixture.js';
 import {createHash, randomUUID} from 'node:crypto';
 import {once} from 'node:events';
 import {createServer} from 'node:http';
@@ -180,7 +181,7 @@ const dsn = process.env.GLOWLOOM_TEST_APPROVAL_DB_DSN;
     const stubErrors: unknown[] = [];
 
     // The HTTP boundary below represents Go's frozen quote, grant and operation ledger.
-    // Retain it while replacing both the SessionService and the Temporal worker.
+    // Retain it while replacing the SessionService and its PostgreSQL recovery worker.
     const business = createServer(async (req, res) => {
       function reply(status: number, body: unknown) {
         res.writeHead(status, {'content-type': 'application/json'});
@@ -350,15 +351,14 @@ const dsn = process.env.GLOWLOOM_TEST_APPROVAL_DB_DSN;
     const services: SessionService[] = [];
     try {
       const agentTeam = createAgentTeam({
-        gatewayConfig: config,
+        defaultModel: config.defaultModel,
+        defaultStreamFactory: fixtureProvider(config),
         skills,
 
         prompts: promptRegistry,
         pipelines: new PipelineRegistry(),
       });
-      async function openService(
-        mode: 'start-outage' | 'signal-outage' | 'normal',
-      ) {
+      async function openService(mode: 'start-outage' | 'normal') {
         const realApproval = new BusinessApproval(config);
         const approval =
           mode === 'start-outage'
@@ -371,19 +371,10 @@ const dsn = process.env.GLOWLOOM_TEST_APPROVAL_DB_DSN;
                 lookupConfirmation:
                   realApproval.lookupConfirmation.bind(realApproval),
               }
-            : mode === 'signal-outage'
-              ? {
-                  ...realApproval,
-                  prepare: realApproval.prepare.bind(realApproval),
-                  confirm: async () => {
-                    throw new Error('simulated delivery interruption');
-                  },
-                  lookupConfirmation:
-                    realApproval.lookupConfirmation.bind(realApproval),
-                }
-              : realApproval;
+            : realApproval;
+        const store = new SessionStore(storage.db);
         const service = new SessionService({
-          store: new SessionStore(storage.db),
+          store,
           agentTeam,
           logger,
           skills,
@@ -397,7 +388,7 @@ const dsn = process.env.GLOWLOOM_TEST_APPROVAL_DB_DSN;
         if (mode !== 'start-outage') {
           service.startRecovery();
         }
-        return {service};
+        return {service, store};
       }
       const first = await openService('start-outage');
       const session = await first.service.createSession({
@@ -435,7 +426,7 @@ const dsn = process.env.GLOWLOOM_TEST_APPROVAL_DB_DSN;
       });
       runId = z.uuid().parse(accepted.root_run_id);
       await first.service.stopRecovery();
-      const second = await openService('signal-outage');
+      const second = await openService('normal');
       await retryAssertion(
         async () => {
           const view = await second.service.getRun(identity, runId);
@@ -462,10 +453,15 @@ const dsn = process.env.GLOWLOOM_TEST_APPROVAL_DB_DSN;
         payload: {decision_id: decisionId},
       };
       approved = true;
-      await expect(
-        second.service.applyDecision(decision),
-      ).rejects.toMatchObject({statusCode: 503});
+      // Simulate loss of the process between the durable inbox commit and
+      // activation. A failure *after* confirm is an unknown write, and must
+      // only be reconciled, never dispatched again.
       await second.service.stopRecovery();
+      await second.store.recordDecision(decision);
+      await expect(
+        second.store.decisionReceipt(decision),
+      ).rejects.toMatchObject({statusCode: 503});
+      expect(confirmCount).toBe(0);
       const last = await openService('normal');
       await retryAssertion(
         async () => {

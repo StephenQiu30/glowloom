@@ -7,7 +7,7 @@ import {HitlPolicyEngineService} from '../hitl/hitl-policy.service.js';
 import type {HitlPolicyRecord} from '../hitl/hitl.types.js';
 
 import {CitationVerifierService} from '../context/citation-verifier.service.js';
-import {ToolOrchestratorService} from '../tool-calling/tool-orchestrator.service.js';
+
 import type {RegisteredGrader} from './eval.types.js';
 
 function asStringArray(value: unknown): string[] {
@@ -21,7 +21,6 @@ export class GraderRegistryService {
   private readonly graders = new Map<string, RegisteredGrader>();
 
   constructor(
-    private readonly toolOrchestrator: ToolOrchestratorService,
     private readonly hitlPolicy: HitlPolicyEngineService,
     private readonly citationVerifier: CitationVerifierService,
   ) {
@@ -45,7 +44,7 @@ export class GraderRegistryService {
   }
 
   private registerBuiltins(): void {
-    this.register(toolingGrader(this.toolOrchestrator));
+    this.register(toolingGrader());
     this.register(sceneCoverage);
     this.register(subjectOccurrences);
 

@@ -12,7 +12,6 @@ import {GraderRegistryService} from '../src/modules/evals/grader-registry.servic
 import {HitlPolicyEngineService} from '../src/modules/hitl/hitl-policy.service.js';
 import {HitlRepository} from '../src/modules/hitl/hitl.repository.js';
 import type {GatewayTextGenerator} from '../src/modules/orchestration/orchestration.types.js';
-import {ToolOrchestratorService} from '../src/modules/tool-calling/tool-orchestrator.service.js';
 
 type Fields = Record<string, unknown>;
 const identity = {
@@ -28,7 +27,6 @@ async function setup(
 ) {
   const repo = new EvalRepository();
   const graders = new GraderRegistryService(
-    new ToolOrchestratorService(),
     new HitlPolicyEngineService(new HitlRepository()),
     new CitationVerifierService(),
   );

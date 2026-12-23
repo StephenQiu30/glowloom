@@ -1,9 +1,17 @@
+import type {JsonObject} from '@earendil-works/pi-ai';
 import {it, expect, jest} from '@jest/globals';
 import {randomUUID} from 'node:crypto';
 import {z} from 'zod';
 import {createAgentTeam} from '../src/modules/pi/pi-team.service.js';
 import type {GatewayOrchestratorService} from '../src/modules/gateway/gateway-orchestrator.service.js';
-import type {GatewayTextInput} from '../src/modules/gateway/gateway.types.js';
+import {
+  assistantMessage,
+  piModelFromKey,
+} from '../src/modules/pi/pi-gateway.adapter.js';
+import type {
+  GatewayTextInput,
+  GatewayTextResult,
+} from '../src/modules/gateway/gateway.types.js';
 import {ToolOrchestratorService} from '../src/modules/tool-calling/tool-orchestrator.service.js';
 import {
   skillWorkspace,
@@ -48,12 +56,10 @@ const call = {toolName: 'fixture', toolCallId: 'tc', input: {key: 'a'}};
 const opts = {maxSteps: 6, abortSignal: new AbortController().signal};
 function fixture(effect: string, execute: () => Promise<unknown>) {
   return {
-    local: {
-      fixture: {
-        inputSchema: z.object({key: z.string()}),
-        mcp: {_meta: {effect, roles: ['producer']}},
-        execute,
-      },
+    fixture: {
+      inputSchema: z.object({key: z.string()}),
+      mcp: {_meta: {effect, roles: ['producer']}},
+      execute,
     },
   };
 }
@@ -65,14 +71,39 @@ async function producer(
     prompts,
     skills: new SkillRegistry(),
     pipelines: new PipelineRegistry([]),
-    gatewayConfig: {
-      defaultModel: 'local',
-      businessOrigin: 'http://127.0.0.1',
-      businessToken: 'test',
-    },
+    defaultModel: 'local',
   });
   team.attachGatewayOrchestrator!({
-    generateText,
+    async generateText(req: GatewayTextInput) {
+      let emitted = false;
+      const result = (await generateText({
+        ...req,
+        onAssistantMessage: message => {
+          emitted = true;
+          req.onAssistantMessage?.(message);
+        },
+      })) as GatewayTextResult;
+      if (!emitted) {
+        const message = assistantMessage(piModelFromKey('local'));
+        message.stopReason =
+          result.finishReason === 'tool-calls'
+            ? 'toolUse'
+            : result.finishReason === 'length'
+              ? 'length'
+              : 'stop';
+        if (result.text)
+          message.content.push({type: 'text', text: result.text});
+        for (const call of result.toolCalls)
+          message.content.push({
+            type: 'toolCall',
+            id: call.toolCallId,
+            name: call.toolName,
+            arguments: call.input as JsonObject,
+          });
+        req.onAssistantMessage?.(message);
+      }
+      return result;
+    },
   } as unknown as GatewayOrchestratorService);
   return team.createScopedProducer(
     identity,
@@ -112,7 +143,7 @@ it('does not execute a valid-looking write from a truncated response', async () 
     return {...done, finishReason: 'length', toolCalls: [call]};
   });
   const write = jest.fn(async () => ({}));
-  await worker.generate('probe', {...opts, toolsets: fixture('write', write)});
+  await worker.generate('probe', {...opts, tools: fixture('write', write)});
   expect(write).not.toHaveBeenCalled();
 });
 it('stops repeated identical observations before exhausting turns', async () => {
@@ -123,7 +154,7 @@ it('stops repeated identical observations before exhausting turns', async () => 
   }));
   const read = jest.fn(async () => ({value: 'unchanged'}));
   await expect(
-    worker.generate('probe', {...opts, toolsets: fixture('read', read)}),
+    worker.generate('probe', {...opts, tools: fixture('read', read)}),
   ).rejects.toThrow(/no_progress/);
   expect(read.mock.calls.length).toBeLessThan(opts.maxSteps);
 });
@@ -154,7 +185,7 @@ it('does not resubmit a rejected read, but allows one with corrected arguments',
       .mockResolvedValue({value: 'b'});
     const result = worker.generate('请核对依据', {
       ...opts,
-      toolsets: fixture('read', read),
+      tools: fixture('read', read),
     });
     if (fix) await expect(result).resolves.toMatchObject({text: 'ok'});
     else await expect(result).rejects.toThrow(/no_progress/);
@@ -165,7 +196,7 @@ it('does not resubmit a rejected read, but allows one with corrected arguments',
 it('records MCP error results as failed', async () => {
   const onTelemetry = jest.fn();
   const tools = new ToolOrchestratorService().superviseToolset(
-    fixture('read', async () => ({isError: true})).local,
+    fixture('read', async () => ({isError: true})),
     {onTelemetry},
   );
   await tools.fixture.execute();
@@ -213,7 +244,7 @@ it('stops on an uncertain write even if the model would propose it again', async
     throw new Error('timeout');
   });
   await expect(
-    worker.generate('write', {...opts, toolsets: fixture('write', write)}),
+    worker.generate('write', {...opts, tools: fixture('write', write)}),
   ).rejects.toThrow('write_receipt_unconfirmed');
   expect(write).toHaveBeenCalledTimes(1);
 });
@@ -260,7 +291,7 @@ it('keeps native assistant metadata only in the same tool conversation', async (
   });
   await worker.generate('test', {
     ...opts,
-    toolsets: fixture('read', async () => ({})),
+    tools: fixture('read', async () => ({})),
   });
   expect(JSON.stringify(requests[1]?.messages)).toContain('fixtureSig');
   await worker.generate('new', opts);
@@ -303,13 +334,13 @@ it('narrows active Skill grants and preserves explicit empty scopes across persi
     await skillWorkspace([review]),
   );
   const tools = {
-    ...fixture('write', async () => ({})).local,
+    ...fixture('write', async () => ({})),
     lookup: {
-      ...fixture('read', async () => ({})).local.fixture,
+      ...fixture('read', async () => ({})).fixture,
       mcp: {_meta: {effect: 'read', roles: ['producer', 'qa']}},
     },
   };
-  await worker.generate('probe', {...opts, toolsets: {local: tools}});
+  await worker.generate('probe', {...opts, tools: tools});
   expect(seen[0]!.tools?.map(t => t.name)).toContain('fixture');
   expect(seen[1]!.tools?.map(t => t.name)).not.toContain('fixture');
   expect(seen[1]!.tools?.map(t => t.name)).toContain('lookup');

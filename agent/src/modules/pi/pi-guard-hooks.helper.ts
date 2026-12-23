@@ -2,13 +2,11 @@ import {createHash} from 'node:crypto';
 import type {AgentOptions, AgentTool} from '@earendil-works/pi-agent-core';
 import {z} from 'zod';
 import type {SkillSummary} from '../skill/skill-definition.loader.js';
+import type {ToolDelivery} from '../tool-calling/tool-delivery.helper.js';
+import {isReference} from '../tool-calling/reference-content.helper.js';
 import type {PiAgentRole} from './pi-runtime.types.js';
 import type {RunLoopBudget} from './run-loop-budget.service.js';
-import {
-  stableReadKey,
-  truncateToolText,
-  type SceneDeliveryState,
-} from './pi-tool-bridge.helper.js';
+import {stableReadKey, truncateToolText} from './pi-tool-bridge.helper.js';
 
 export interface PiSharedCounters {
   writeUnknown: boolean;
@@ -19,11 +17,8 @@ export interface PiSharedCounters {
 export interface PiGuardHooksInput {
   role: PiAgentRole;
   signal: AbortSignal;
-  available: AgentTool[];
   skillList: readonly SkillSummary[];
-  sceneSkills: readonly SkillSummary[];
-  scene: SceneDeliveryState;
-  canFinishScene: boolean;
+  delivery: ToolDelivery<SkillSummary>;
   readNames: ReadonlySet<string>;
   maxTotalTurns: number;
   localMaxSteps: number;
@@ -43,8 +38,7 @@ export interface PiGuardHooksResult {
     | 'finishTurn'
     | 'prepareNextTurnWithContext'
   >;
-  getLocalTurns: () => number;
-  getSceneReply: () => string | undefined;
+  getReceiptReply: () => string | undefined;
   isRejectedRepeat: () => boolean;
   getFatalError: () => unknown;
 }
@@ -61,8 +55,7 @@ export function createPiGuardHooks(
     role,
     signal,
     skillList,
-    sceneSkills,
-    scene,
+    delivery,
     readNames,
     maxTotalTurns,
     localMaxSteps,
@@ -73,8 +66,7 @@ export function createPiGuardHooks(
     onSkillActivated,
   } = input;
 
-  let canFinishScene = input.canFinishScene;
-  let sceneReply: string | undefined;
+  let receiptReply: string | undefined;
   let activeTools: AgentTool[] | undefined;
   let localTurns = 0;
   let lastRead = '';
@@ -83,9 +75,7 @@ export function createPiGuardHooks(
   let fatalError: unknown;
   const rejectedReads = new Set<string>();
 
-  const isLookup = (name: string) =>
-    readNames.has(name) &&
-    !/(?:^|_)(?:poll|wait|status|operation_task)(?:_|$)/.test(name);
+  const isLookup = (name: string) => readNames.has(name);
 
   const fail = (error: Error): never => {
     fatalError = error;
@@ -93,25 +83,9 @@ export function createPiGuardHooks(
   };
 
   const hooks: PiGuardHooksResult['hooks'] = {
-    finishTurn({message, toolResults}) {
-      const receipt = scene.confirmed;
-      if (!canFinishScene || !receipt) return;
-      canFinishScene = false;
-      const [result] = toolResults;
-      if (
-        message.stopReason !== 'toolUse' ||
-        toolResults.length !== 1 ||
-        !result ||
-        result.isError ||
-        result.toolCallId !== receipt.toolCallId
-      ) {
-        return;
-      }
-      signal.throwIfAborted();
-      sceneReply = receipt.createdCount
-        ? `已在画布新增 ${receipt.createdCount} 个节点。`
-        : '已更新画布中的原节点。';
-      return {action: 'end'};
+    finishTurn({message}) {
+      // A truncated tool batch may contain complete-looking, unsafe arguments.
+      if (message.stopReason === 'length') return {action: 'end'};
     },
 
     prepareNextTurnWithContext({context}) {
@@ -140,12 +114,29 @@ export function createPiGuardHooks(
       if (runBudget && !runBudget.takeTurn()) {
         fail(new Error('Pi run exhausted its shared turn limit'));
       }
+      receiptReply = undefined;
       counters.totalTurns += 1;
       localTurns += 1;
     },
 
     async beforeToolCall(ctx) {
       signal.throwIfAborted();
+      const calls = ctx.assistantMessage.content.filter(
+        block => block.type === 'toolCall',
+      );
+      if (
+        ctx.assistantMessage.stopReason !== 'toolUse' ||
+        new Set(calls.map(call => call.id)).size !== calls.length
+      ) {
+        fatalError = new Error(
+          'Model tool arguments are incomplete or ambiguous',
+        );
+        return {
+          block: true,
+          terminate: true,
+          reason: '工具请求不完整，已取消本批操作。',
+        };
+      }
       if (counters.writeUnknown) {
         return {
           block: true,
@@ -179,7 +170,7 @@ export function createPiGuardHooks(
         };
       }
       // Secondary guard: experts may never invoke nested delegations.
-      if (role !== 'producer' && ctx.toolCall.name.startsWith('delegate_')) {
+      if (role !== 'producer' && ctx.toolCall.name === 'delegate') {
         return {
           block: true,
           reason: '领域专家不允许再次委派其他专家。',
@@ -193,20 +184,14 @@ export function createPiGuardHooks(
         };
       }
       counters.totalToolCalls += 1;
-      if (
-        ctx.toolCall.name === 'canvas_create_scene' &&
-        sceneSkills.length &&
-        !scene.required
-      ) {
-        if (sceneSkills.length > 1 || activeTools) {
-          return {
-            block: true,
-            reason: '先调用 skill_activate 选择匹配的画布编排技能。',
-          };
-        }
-        const skill = sceneSkills[0]!;
-        await onSkillActivated?.(skill.name);
-        activeTools = applySkill(skill) ?? activeTools;
+      const activation = delivery.implicitSkill(
+        ctx.toolCall.name,
+        !!activeTools,
+      );
+      if (activation?.reason) return {block: true, reason: activation.reason};
+      if (activation?.skill) {
+        await onSkillActivated?.(activation.skill.name);
+        activeTools = applySkill(activation.skill) ?? activeTools;
       }
       return undefined;
     },
@@ -240,8 +225,19 @@ export function createPiGuardHooks(
         lastRead = '';
         repeatedReads = 0;
       }
-      if (/^(?:glowloom_)?media_reference_inspect$/.test(name)) {
-        return undefined;
+      if (isReference(name)) return;
+      const reply = delivery.receipt(
+        ctx.toolCall.id,
+        !ctx.isError &&
+          ctx.assistantMessage.stopReason === 'toolUse' &&
+          ctx.assistantMessage.content.filter(part => part.type === 'toolCall')
+            .length === 1,
+      );
+      if (reply) {
+        signal.throwIfAborted();
+        receiptReply = reply;
+        // End the batch, not the run. Pi still drains steering and follow-ups.
+        return {terminate: true};
       }
       const bounded = truncateToolText(rawText, name);
       if (bounded !== rawText) {
@@ -255,8 +251,7 @@ export function createPiGuardHooks(
 
   return {
     hooks,
-    getLocalTurns: () => localTurns,
-    getSceneReply: () => sceneReply,
+    getReceiptReply: () => receiptReply,
     isRejectedRepeat: () => rejectedRepeat,
     getFatalError: () => fatalError,
   };

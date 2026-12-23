@@ -22,7 +22,6 @@ const measurements = new Set([
   'hasCanvasScene',
   'planStepCount',
   'replanCount',
-  'criticAdjusted',
 ]);
 const status = new Set([
   'completed',

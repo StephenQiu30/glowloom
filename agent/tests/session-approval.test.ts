@@ -1,3 +1,4 @@
+import {fixtureProvider} from './pi-provider-fixture.js';
 import {randomUUID} from 'node:crypto';
 import {z} from 'zod';
 import {SessionPlanService} from '../src/modules/session/session-plan.service.js';
@@ -293,7 +294,8 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
         defaultModel: 'test-model',
       };
       team = createAgentTeam({
-        gatewayConfig: config,
+        defaultModel: config.defaultModel,
+        defaultStreamFactory: fixtureProvider(config),
         skills,
 
         prompts: new PromptRegistry(undefined, logger),
@@ -1777,7 +1779,7 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
         .spyOn(team, 'createScopedProducer')
         .mockResolvedValueOnce({
           async generate(_goal, options) {
-            const tools = options.toolsets?.glowloom;
+            const tools = options.tools;
             expect(tools?.glowloom_operation_confirm).toBeUndefined();
             expect(tools?.glowloom_operation_batch_confirm).toBeUndefined();
             const tool = batch

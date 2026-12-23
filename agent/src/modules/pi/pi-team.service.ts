@@ -3,13 +3,9 @@ import type {Api, Model} from '@earendil-works/pi-ai';
 import type {RunIdentityHeaders} from '../../infrastructure/go-business/run-identity.types.js';
 import type {DomainExpert} from '../skill/skill-domains.loader.js';
 import type {GatewayOrchestratorService} from '../gateway/gateway-orchestrator.service.js';
-import type {
-  CreateGatewayModelOptions,
-  GatewayProviderConfig,
-} from '../gateway/gateway.types.js';
+import type {CreateGatewayModelOptions} from '../gateway/gateway.types.js';
 import type {ReasoningEffort} from '../reasoning/reasoning.types.js';
 import {
-  createDirectPiStreamFn,
   createOrchestratorStreamFn,
   piModelFromKey,
 } from './pi-gateway.adapter.js';
@@ -38,12 +34,12 @@ import type {ToolPolicyService} from '../tool-calling/tool-policy.service.js';
 
 export type DefaultStreamFactory = (
   identity: RunIdentityHeaders,
-  options: CreateGatewayModelOptions | string | undefined,
+  options: CreateGatewayModelOptions | undefined,
   input: ScopedPiStreamFactoryInput,
 ) => {descriptor: Model<Api>; streamFn: StreamFn};
 
 export interface AgentTeamOptions {
-  gatewayConfig: GatewayProviderConfig;
+  defaultModel: string;
   prompts: PromptRegistry;
   skills: SkillRegistry;
   pipelines: PipelineRegistry;
@@ -57,6 +53,7 @@ export interface ScopedProducerExtraOptions {
   sharedInstructions?: string;
   reasoningEffort?: ReasoningEffort;
   reasoningBudgetTokens?: number;
+  maxOutputTokens?: number;
 }
 
 export class CanvasNodeExecutionError extends Error {
@@ -80,7 +77,7 @@ export interface AgentTeam {
   createScopedProducer(
     identity: RunIdentityHeaders,
     prompts: PromptSnapshot,
-    modelOptions?: CreateGatewayModelOptions | string,
+    modelOptions?: CreateGatewayModelOptions,
     workspace?: SkillWorkspace,
     stageOnly?: boolean,
     experts?: readonly DomainExpert[],
@@ -126,18 +123,13 @@ export function createAgentTeam(options: AgentTeamOptions): AgentTeam {
     async createScopedProducer(
       identity: RunIdentityHeaders,
       prompts: PromptSnapshot,
-      modelOptions?: CreateGatewayModelOptions | string,
+      modelOptions?: CreateGatewayModelOptions,
       workspace?: SkillWorkspace,
       stageOnly?: boolean,
       experts?: readonly DomainExpert[],
       scopedExtra?: ScopedProducerExtraOptions,
     ): Promise<ScopedPiProducer> {
-      const normalizedModelOptions: CreateGatewayModelOptions =
-        typeof modelOptions === 'string'
-          ? {modelKey: modelOptions}
-          : (modelOptions ?? {});
-      const modelKey =
-        normalizedModelOptions.modelKey ?? options.gatewayConfig.defaultModel;
+      const modelKey = modelOptions?.modelKey ?? options.defaultModel;
       const orchestrator = gatewayOrchestrator;
 
       const streamFactory = (input: ScopedPiStreamFactoryInput) => {
@@ -167,31 +159,21 @@ export function createAgentTeam(options: AgentTeamOptions): AgentTeam {
               ...(scopedExtra?.reasoningEffort
                 ? {reasoningEffort: scopedExtra.reasoningEffort}
                 : {}),
+              ...(scopedExtra?.maxOutputTokens !== undefined
+                ? {maxOutputTokens: scopedExtra.maxOutputTokens}
+                : {}),
               ...(scopedExtra?.reasoningBudgetTokens !== undefined
                 ? {reasoningBudgetTokens: scopedExtra.reasoningBudgetTokens}
                 : {}),
-              ...(normalizedModelOptions.reserveModelRequest
+              ...(modelOptions?.reserveModelRequest
                 ? {
-                    reserveModelRequest:
-                      normalizedModelOptions.reserveModelRequest,
+                    reserveModelRequest: modelOptions.reserveModelRequest,
                   }
                 : {}),
             }),
           };
         }
-        return createDirectPiStreamFn(
-          options.gatewayConfig,
-          modelKey,
-          input.stepMs,
-          {
-            'X-Agent-Audience': 'business',
-            'X-Actor-ID': identity.actorId,
-            'X-Org-ID': identity.orgId,
-            'X-Scope-ID': identity.scopeId,
-            'X-Project-ID': identity.projectId,
-            ...(identity.runId ? {'X-Run-ID': identity.runId} : {}),
-          },
-        );
+        throw new Error('agent_gateway_unavailable');
       };
 
       return createScopedPiProducer({

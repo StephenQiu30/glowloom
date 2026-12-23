@@ -37,7 +37,7 @@ export interface PlanDelegationOptions {
     | 'onEvent'
     | 'currentCanvasId'
     | 'maxInputTokens'
-    | 'modelSettings'
+    | 'timeout'
   >;
   waitingApproval: () => boolean;
   journal: (
@@ -146,9 +146,9 @@ export function createPlanDelegation(options: PlanDelegationOptions) {
         maxTotalTurns: 8,
         maxExpertSteps: 4,
         maxToolSteps: 12,
-        streaming: false,
+        streaming: true,
         abortSignal: signal,
-        toolsets: {glowloom: execution.tools},
+        tools: execution.tools,
       });
       if (options.waitingApproval()) return waiting;
       if (!result.truncated) validateAssignedResult();

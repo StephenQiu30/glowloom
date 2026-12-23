@@ -3,7 +3,8 @@ import {isBillableTool} from './billable-tool.policy.js';
 
 export type MediaRead = 'draft' | 'estimate' | 'status' | 'pause';
 
-export type TurnLimit = MediaRead | 'canvas-draft' | 'media-only';
+export type TurnLimit =
+  MediaRead | 'canvas-draft' | 'canvas-patch' | 'media-only';
 
 export function permitsCanvasWrite(limit?: TurnLimit) {
   return !limit || limit === 'canvas-draft';
@@ -17,6 +18,13 @@ export function turnLimit(goal: string): TurnLimit | undefined {
     '',
   );
   const text = unquoted.replace(/\s+/gu, '');
+  // Asking about a past result alone grants no new write.
+  if (
+    /^(?:上次|刚才|之前)(?:那个|那个结果|的结果|那次)(?:呢|怎么样了)?[？?。]*$/u.test(
+      text,
+    )
+  )
+    return 'draft';
   if (!text && goal.trim()) return 'draft';
   if (
     /^(?:先|请|麻烦|请先)?(?:停一下|暂停|停止|取消)(?:生成|任务|一下|执行|制作)?(?:[。！!，,；;]|$)/u.test(
@@ -96,7 +104,23 @@ export function turnLimit(goal: string): TurnLimit | undefined {
       ))
   )
     return 'draft';
-  if (noCanvas.test(text))
+  // A ban on *new* nodes still permits an explicit, in-place text edit.
+  // Do not enable host delivery, a new scene, media or other writes.
+  const edit = text.replace(
+    /(?:不要|不许|别|禁止|不用|无需|不)(?:再)?(?:新建|新增|添加)节点/gu,
+    '',
+  );
+  if (
+    edit !== text &&
+    !makingMedia &&
+    !noCanvas.test(edit) &&
+    !/(?:不|别|禁止|暂停|能否|可否|怎么|如何|是否|[?？])/u.test(edit) &&
+    /(?:在原(?:有)?节点(?:上|中|里)?(?:增加|补充|续写|补写|追加|修改|更新)|(?:修改|更新|续写|补写)(?:已有|原有|原)节点)/u.test(
+      edit,
+    )
+  )
+    return 'canvas-patch';
+  if (noCanvas.test(text) || edit !== text)
     return (makingMedia || !!single) && !noPurchase.test(text)
       ? 'media-only'
       : 'draft';
@@ -218,6 +242,10 @@ export function allowedInTurn(
   if (effect === 'billable' || isBillableTool(key) || limit === 'pause')
     return false;
   if (!limit) return true;
+  if (limit === 'canvas-patch')
+    return key === 'canvas_patch_nodes'
+      ? effect === 'write'
+      : effect === 'read' && !key.startsWith('operation_');
   if (
     limit === 'canvas-draft' &&
     ['canvas_create_scene', 'canvas_append_drafts'].includes(key)
@@ -250,11 +278,21 @@ const textScene = z.object({
     .min(1)
     .refine(nodes => nodes.some(node => node.kind !== 'group')),
 });
+const textPatch = z.strictObject({
+  canvas_id: z.uuid().optional(),
+  expected_revision: z.number().int().nonnegative(),
+  updates: z
+    .array(z.strictObject({node_id: z.uuid(), text: z.string().trim().min(1)}))
+    .min(1),
+});
+
 export function permitsTurnInput(
   limit: TurnLimit | undefined,
   name: string,
   input: unknown,
 ) {
+  if (limit === 'canvas-patch' && name === 'canvas_patch_nodes')
+    return textPatch.safeParse(input).success;
   return (
     limit !== 'canvas-draft' ||
     name !== 'canvas_create_scene' ||

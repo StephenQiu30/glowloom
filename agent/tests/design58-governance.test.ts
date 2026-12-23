@@ -13,7 +13,6 @@ import {HitlPolicyEngineService} from '../src/modules/hitl/hitl-policy.service.j
 import {HitlRepository} from '../src/modules/hitl/hitl.repository.js';
 import type {GatewayTextGenerator} from '../src/modules/orchestration/orchestration.types.js';
 import {CitationVerifierService} from '../src/modules/context/citation-verifier.service.js';
-import {ToolOrchestratorService} from '../src/modules/tool-calling/tool-orchestrator.service.js';
 
 describe('Design 58 M1: Unified HITL Kernel (Policy, Interrupts, Checkpoint & Resume)', () => {
   it('enforces Tier 2 hard guardrails across all modes and rejects Tier 2 auto-approval config', async () => {
@@ -213,7 +212,6 @@ describe('Design 58 M3: Dynamic Zero-Hardcoded Evals Engine', () => {
     const hitlRepo = new HitlRepository();
     const hitlPolicy = new HitlPolicyEngineService(hitlRepo);
     const graders = new GraderRegistryService(
-      new ToolOrchestratorService(),
       hitlPolicy,
       new CitationVerifierService(),
     );

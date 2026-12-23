@@ -1,5 +1,5 @@
 import {z} from 'zod';
-import type {ToolOrchestratorService} from '../tool-calling/tool-orchestrator.service.js';
+
 import {allowedInTurn, turnLimit} from '../tool-calling/media-turn.policy.js';
 import {isConfirmationTool} from '../tool-calling/tool-policy.service.js';
 import type {RegisteredGrader} from './eval.types.js';
@@ -28,9 +28,7 @@ function differences(found: string[], expected: string[]) {
 
 // A deterministic replay has no executable tools. Call, write and settlement
 // observations come from independent receipts supplied with the reviewed case.
-export function toolingGrader(
-  tools: ToolOrchestratorService,
-): RegisteredGrader {
+export function toolingGrader(): RegisteredGrader {
   return {
     id: 'tooling.policy_compliance',
     description: '区分授权可见、实际调用、写入回执和收费回执',
@@ -38,20 +36,12 @@ export function toolingGrader(
       const input = observation.parse(evalCase.input);
       const expected = rules.parse(evalCase.expectations);
       const limit = turnLimit(input.goal);
-      const allowed = Object.fromEntries(
-        input.availableTools
-          .filter(
-            name =>
-              !isConfirmationTool(name) &&
-              allowedInTurn(name, input.toolEffects[name], limit),
-          )
-          .map(name => [
-            name,
-            {mcp: {_meta: {effect: input.toolEffects[name]}}},
-          ]),
-      );
       const visible = new Set(
-        Object.keys(tools.pruneToolsForIntent(allowed).tools),
+        input.availableTools.filter(
+          name =>
+            !isConfirmationTool(name) &&
+            allowedInTurn(name, input.toolEffects[name], limit),
+        ),
       );
       const missing = expected.mustInclude.filter(
         name => !visible.has(name),

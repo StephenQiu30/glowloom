@@ -309,11 +309,12 @@ export class GatewayOrchestratorService {
         };
       } catch (error: unknown) {
         const failure = classifyFailure(error);
-        // A local classification deadline is not evidence of an unhealthy provider.
+        // A caller deadline is not evidence of an unhealthy provider.
         if (!(
-          input.purpose === 'intent' &&
           failure.errorCode === 'provider_outcome_unknown' &&
-          (deadlineSignal.aborted || Date.now() >= deadlineAt)
+          (input.signal?.aborted ||
+            deadlineSignal.aborted ||
+            Date.now() >= deadlineAt)
         ))
           await this.routeSelector.recordFailure(
             candidate,
@@ -481,6 +482,17 @@ export class GatewayOrchestratorService {
       let invalidCall = false;
       let finalMessage: AssistantMessage | undefined;
       for await (const event of eventStream) {
+        // Pi's own event carries the content index, partial blocks and tool
+        // deltas. Convert to protobuf frames only for external gateway clients.
+        if (
+          input.onPiProgress &&
+          event.type !== 'done' &&
+          event.type !== 'error'
+        ) {
+          if (event.type !== 'start') emittedAnyChunk = true;
+          input.onPiProgress(event);
+          continue;
+        }
         if (event.type === 'text_delta' && event.delta) {
           emittedAnyChunk = true;
           yield {
@@ -532,7 +544,6 @@ export class GatewayOrchestratorService {
       const {normalized, rawRecord} = receipt
         ? receipt.read(providerRequestId, this.usageNormalizer)
         : normalizePiUsage(finalMessage.usage, this.usageNormalizer);
-      input.onAssistantMessage?.(finalMessage);
       const finishReason = mapPiStopReasonToFinishReason(
         finalMessage.stopReason,
       );
@@ -552,6 +563,7 @@ export class GatewayOrchestratorService {
         skipBridgeSettlement: Boolean(input.preResolvedPlan),
       });
 
+      input.onAssistantMessage?.(finalMessage);
       yield {
         dispatchId: dispatch.id,
         attemptId,

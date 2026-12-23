@@ -36,7 +36,7 @@ const result = z.object({
   }),
 });
 const source = z.object({reference: z.string()});
-const isReference = (name: string) =>
+export const isReference = (name: string) =>
   /^(?:glowloom_)?media_reference_inspect$/.test(name);
 
 // Only project an owner receipt that answers this tool call. An arbitrary MCP result

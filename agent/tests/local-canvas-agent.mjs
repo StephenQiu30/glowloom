@@ -162,7 +162,7 @@ async function run() {
       workspace: automatic ? await skillWorkspace(packages) : undefined,
     });
     const goal = env.GLOWLOOM_TEST_CANVAS_GOAL;
-    const exposed = tools.forTurn(undefined).forProducer('producer');
+    const exposed = tools.forProducer('producer');
     const activated = [];
     const result = await producer.generate(goal, {
       currentCanvasId: canvasId,
@@ -170,9 +170,9 @@ async function run() {
       maxSteps: 8,
       maxToolSteps: 8,
       abortSignal: signal,
-      toolsets: {glowloom: exposed},
+      tools: exposed,
       onEvent: event => {
-        if (event.type === 'tool.start') calls.push(event.toolName);
+        if (event.type === 'tool_execution_start') calls.push(event.toolName);
       },
     });
     const reply = await deliverReply(result.text, delivery, {

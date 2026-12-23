@@ -1,3 +1,4 @@
+import {RunInputRepository} from './run-input.repository.js';
 import {asRecord, sessionScope} from './session-data.helper.js';
 import {
   SessionViewRepository,
@@ -64,6 +65,7 @@ interface RunTransitionOptions {
   errorCode?: string | null;
   expectedErrorCode?: string;
   assistantText?: string;
+  messageId?: string;
   reasoningText?: string;
   appliedDecisionId?: string;
 }
@@ -134,6 +136,7 @@ async function insertMessage(
   runId: string,
   kind: string,
   content: string,
+  messageId: string = randomUUID(),
 ): Promise<PublicMessageView> {
   const last = await trx.servicePublicMessage.findFirst({
     where: {runId},
@@ -141,7 +144,6 @@ async function insertMessage(
     orderBy: {seq: 'desc'},
   });
   const nextSeq = last ? Number(last.seq) + 1 : 1;
-  const messageId = randomUUID();
   await trx.servicePublicMessage.create({
     data: {
       runId,
@@ -165,6 +167,7 @@ async function insertMessage(
 }
 
 export class SessionStore {
+  readonly inputs: RunInputRepository;
   readonly views: SessionViewRepository;
   readonly runtime: RunRuntimeRepository;
   readonly checkpoints: PlanCheckpointRepository;
@@ -176,6 +179,7 @@ export class SessionStore {
       maxToolSteps: number;
     },
   ) {
+    this.inputs = new RunInputRepository(db, insertEvent);
     this.views = new SessionViewRepository(db);
     this.runtime = new RunRuntimeRepository(db);
     this.checkpoints = new PlanCheckpointRepository(db, insertEvent);
@@ -646,7 +650,21 @@ export class SessionStore {
               root_run_id: runId,
             });
           }
+          // A retry branches from the original parent, not from its discarded answer.
+          const [parent] = await trx.$queryRaw<Array<{parent: string | null}>>`
+            SELECT CASE WHEN original.payload ? 'parent_run_id'
+              THEN original.payload->>'parent_run_id'
+              ELSE (SELECT id::text FROM agent.service_runs prior
+                WHERE prior.session_id=r.session_id AND prior.status='completed'
+                AND prior.accepted_revision < coalesce(retry.accepted_revision,r.accepted_revision)
+                ORDER BY prior.accepted_revision DESC LIMIT 1)
+              END AS parent
+            FROM agent.service_runs r
+            LEFT JOIN agent.service_runs retry ON retry.id=r.retry_of_run_id AND retry.session_id=r.session_id
+            LEFT JOIN agent.service_run_events original ON original.run_id=retry.id AND original.event_type='run.accepted'
+            WHERE r.id=${runId}::uuid`;
           const acceptedEvent = await insertEvent(trx, runId, 'run.accepted', {
+            parent_run_id: parent?.parent ?? null,
             root_run_id: runId,
             main_agent_role: 'producer',
             session_id: input.sessionId,
@@ -1379,7 +1397,13 @@ export class SessionStore {
       : options.assistantText;
     if (assistantText !== undefined) {
       messageParts.push(
-        await insertMessage(trx, runId, 'assistant', assistantText),
+        await insertMessage(
+          trx,
+          runId,
+          'assistant',
+          assistantText,
+          options.messageId,
+        ),
       );
     }
     if (messageParts.length > 0) {

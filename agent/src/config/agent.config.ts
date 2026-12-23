@@ -76,15 +76,6 @@ const envSchema = z.object({
     .max(60000)
     .default(5000),
   GLOWLOOM_AGENT_DEFAULT_MODEL: z.string().default('gpt-4o-mini'),
-  GLOWLOOM_AGENT_GATEWAY_PROTOCOL: z
-    .enum([
-      'openai-compatible',
-      'openai',
-      'openai-responses',
-      'anthropic',
-      'google',
-    ])
-    .default('openai-compatible'),
   GLOWLOOM_AGENT_STEP_TIMEOUT_MS: z.coerce
     .number()
     .int()
@@ -110,6 +101,11 @@ const envSchema = z.object({
     .max(200)
     .default(32),
   GLOWLOOM_REDIS_URL: z.string().optional(),
+  GLOWLOOM_PI_HARNESS_SQLITE_PATH: z.preprocess(
+    value =>
+      typeof value === 'string' && value.trim() === '' ? undefined : value,
+    z.string().optional(),
+  ),
   LANGFUSE_BASE_URL: z.preprocess(
     value =>
       typeof value === 'string' && value.trim() === '' ? undefined : value,
@@ -141,12 +137,13 @@ export interface AgentConfig {
   leaseMs: number;
   recoveryPollMs: number;
   defaultModel: string;
-  gatewayProtocol: z.infer<typeof envSchema>['GLOWLOOM_AGENT_GATEWAY_PROTOCOL'];
+
   stepTimeoutMs: number;
   chunkTimeoutMs: number;
   maxModelRequests: number;
   maxToolSteps: number;
   redisUrl?: string;
+  piHarnessSqlitePath?: string;
   langfuse?: {
     baseUrl: string;
     publicKey: string;
@@ -211,12 +208,14 @@ export function loadConfig(env: NodeJS.ProcessEnv): AgentConfig {
     leaseMs: parsed.GLOWLOOM_AGENT_LEASE_MS,
     recoveryPollMs: parsed.GLOWLOOM_AGENT_RECOVERY_POLL_MS,
     defaultModel: parsed.GLOWLOOM_AGENT_DEFAULT_MODEL,
-    gatewayProtocol: parsed.GLOWLOOM_AGENT_GATEWAY_PROTOCOL,
     stepTimeoutMs: parsed.GLOWLOOM_AGENT_STEP_TIMEOUT_MS,
     chunkTimeoutMs: parsed.GLOWLOOM_AGENT_CHUNK_TIMEOUT_MS,
     maxModelRequests: parsed.GLOWLOOM_AGENT_MAX_MODEL_REQUESTS,
     maxToolSteps: parsed.GLOWLOOM_AGENT_MAX_TOOL_STEPS,
     ...(parsed.GLOWLOOM_REDIS_URL ? {redisUrl: parsed.GLOWLOOM_REDIS_URL} : {}),
+    ...(parsed.GLOWLOOM_PI_HARNESS_SQLITE_PATH
+      ? {piHarnessSqlitePath: parsed.GLOWLOOM_PI_HARNESS_SQLITE_PATH}
+      : {}),
     ...(hasLangfuse
       ? {
           langfuse: {

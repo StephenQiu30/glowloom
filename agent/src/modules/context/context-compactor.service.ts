@@ -124,6 +124,7 @@ export class ContextCompactorService {
   compactInLoopMessages(
     messages: readonly Message[],
     maxInputTokens: number,
+    activePrompt?: Message,
   ): {
     messages: Message[];
     foldedToolResults: number;
@@ -186,79 +187,36 @@ export class ContextCompactorService {
           /^(?:glowloom_)?media_reference_inspect$/.test(m.toolName)),
     );
 
-    if (totalTokens > maxInputTokens && hasProtectedImageRef) {
+    // Only drop complete historical turns. Keep the current request and
+    // calls with all their results. Never synthesize a user turn to describe trimming.
+    const start = result.findIndex(message => message.role === 'user');
+    // Steering and follow-up are user messages too. They cannot serve as
+    // cut points: the original request still constrains the same run.
+    const boundary = activePrompt
+      ? result.indexOf(activePrompt)
+      : result.length - 1;
+    let cut = start;
+    if (start >= 0 && totalTokens > maxInputTokens) {
+      let remaining = totalTokens;
+      for (let i = start + 1; i <= boundary; i++) {
+        remaining -= costs[i - 1]!;
+        if (result[i]!.role !== 'user' || result[i - 1]?.role === 'user')
+          continue;
+        cut = i;
+        totalTokens = remaining;
+        if (remaining <= maxInputTokens) break;
+      }
+    }
+    if (totalTokens > maxInputTokens) {
       throw new AgentError(
         'invalid_request',
-        '参考内容超出当前模型的上下文，请减少素材或缩短文档。',
+        hasProtectedImageRef
+          ? '参考内容超出当前模型的上下文，请减少素材或缩短文档。'
+          : '当前请求超出模型的上下文，请缩短输入或减少工具结果。',
       );
     }
-
-    // Tool-pair-safe atomic turn trimming: if still over budget after folding
-    // oversized tool results, drop oldest complete turns while preserving the
-    // leading system message and never splitting an assistant(toolCall) from
-    // its matching toolResult messages.
-    let trimmedMessages = 0;
-    if (
-      totalTokens > maxInputTokens &&
-      result.length > PROTECTED_TAIL_MESSAGES + 1
-    ) {
-      const headStart = result[0]?.role === 'system' ? 1 : 0;
-      const maxCut = Math.max(
-        headStart,
-        result.length - PROTECTED_TAIL_MESSAGES,
-      );
-      // Find the earliest safe cut boundary (a `user` message or a non-toolResult
-      // message not preceded by an assistant toolCall batch) that brings tokens
-      // within budget.
-      let cut = headStart;
-      let droppedTokens = 0;
-      const isSafeBoundary = (idx: number) => {
-        const msg = result[idx];
-        if (!msg) return false;
-        if (msg.role === 'toolResult') return false;
-        const prev = idx > headStart ? result[idx - 1] : undefined;
-        if (
-          prev?.role === 'assistant' &&
-          prev.content.some(part => part.type === 'toolCall')
-        ) {
-          return false;
-        }
-        return true;
-      };
-
-      let bestSafeCut = headStart;
-      for (let i = headStart; i < maxCut; i += 1) {
-        droppedTokens += costs[i]!;
-        const candidate = i + 1;
-        if (isSafeBoundary(candidate)) {
-          bestSafeCut = candidate;
-          if (totalTokens - droppedTokens <= maxInputTokens) {
-            cut = candidate;
-            break;
-          }
-        }
-      }
-      if (cut === headStart && bestSafeCut > headStart) {
-        cut = bestSafeCut;
-      }
-
-      if (cut > headStart) {
-        trimmedMessages = cut - headStart;
-        const compactedNotice: Message = {
-          role: 'user',
-          content: `[上下文自动压缩：已安全折叠早期 ${trimmedMessages} 条历史消息以适配模型窗口，工具调用对保持完整]`,
-          timestamp: Date.now(),
-        };
-        const head = headStart > 0 ? [result[0]!] : [];
-        const tail = result.slice(cut);
-        return {
-          messages: [...head, compactedNotice, ...tail],
-          foldedToolResults,
-          trimmedMessages,
-        };
-      }
-    }
-
+    const trimmedMessages = cut - start;
+    if (trimmedMessages) result.splice(start, trimmedMessages);
     return {messages: result, foldedToolResults, trimmedMessages};
   }
 

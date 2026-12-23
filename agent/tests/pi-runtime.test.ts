@@ -1,16 +1,15 @@
+import {fixtureProvider} from './pi-provider-fixture.js';
+import {historyAssistant} from '../src/modules/pi/pi-history.helper.js';
 import {resourceDirectory} from '../src/config/agent.config.js';
 import {z} from 'zod';
 import {createAssistantMessageEventStream} from '@earendil-works/pi-ai';
 import type {StreamFn} from '@earendil-works/pi-agent-core';
-import {
-  assistantMessage,
-  createDirectPiStreamFn,
-} from '../src/modules/pi/pi-gateway.adapter.js';
+import {assistantMessage} from '../src/modules/pi/pi-gateway.adapter.js';
 import {PromptRegistry} from '../src/infrastructure/observability/prompt-registry.service.js';
 import {createAgentLogger} from '../src/infrastructure/observability/agent-logger.factory.js';
 import {
   createScopedPiProducer,
-  type PiRuntimeEvent,
+  type PiDelegationEvent,
 } from '../src/modules/pi/pi-producer.service.js';
 import {RunLoopBudget} from '../src/modules/pi/run-loop-budget.service.js';
 import {createCanvasMcpClient} from '../src/infrastructure/go-business/business-mcp.client.js';
@@ -41,16 +40,11 @@ const prompts = await new PromptRegistry(
 const reserve = () => Promise.resolve({allowed: true, used: 1, max: 8});
 function makeStreamFactory(reserveModelRequest = reserve) {
   return ({stepMs}: {stepMs: number}) => {
-    const direct = createDirectPiStreamFn(
-      {
-        businessOrigin: 'http://gateway.test',
-        businessToken: 'test-token',
-        defaultModel: 'test-model',
-      },
-      'test-model',
-      stepMs,
-      {'X-Glowloom-Run-Id': identity.runId},
-    );
+    const direct = fixtureProvider({
+      businessOrigin: 'http://gateway.test',
+      businessToken: 'test-token',
+      defaultModel: 'test-model',
+    })(identity, undefined, {stepMs});
     const streamFn: StreamFn = async (descriptor, transcript, opts) => {
       const budget = await reserveModelRequest();
       if (!budget.allowed) {
@@ -169,7 +163,7 @@ afterEach(() => {
   restoreGlobals();
 });
 
-describe('Pi creative runtime with the Vercel gateway', () => {
+describe('Pi creative runtime with a local HTTP provider', () => {
   it('reports the verified in-place edit without requesting a summary or reserving another turn', async () => {
     const canvasId = '02104d0f-a3e2-4a52-9024-106aece108ee';
     const id = '0c707756-d541-4267-9891-2100cf308811';
@@ -248,7 +242,7 @@ describe('Pi creative runtime with the Vercel gateway', () => {
       requireCanvasScene: true,
       maxSteps: 1,
       runBudget: new RunLoopBudget(1, 2),
-      toolsets: {glowloom: tools},
+      tools: tools,
     });
     expect(result.text).toBe('已更新画布中的原节点。');
     expect(reqs).toHaveLength(1);
@@ -365,15 +359,13 @@ describe('Pi creative runtime with the Vercel gateway', () => {
             },
           }
         : {}),
-      toolsets: {
-        glowloom:
-          mode === 'unverified'
-            ? tools
-            : wrapMcpToolsetWithHarness(tools, {
-                runId: identity.runId,
-                onCanvasSceneApplied: publish,
-              }),
-      },
+      tools:
+        mode === 'unverified'
+          ? tools
+          : wrapMcpToolsetWithHarness(tools, {
+              runId: identity.runId,
+              onCanvasSceneApplied: publish,
+            }),
     });
     return {requests, write, publish, result};
   }
@@ -430,13 +422,11 @@ describe('Pi creative runtime with the Vercel gateway', () => {
     };
     let data: object = before;
     const inspect = mockFn(async () => ({structuredContent: data}));
-    const toolsets = {
-      glowloom: {
-        canvas_inspect: {
-          inputSchema: z.object({}),
-          execute: inspect,
-          mcp: {_meta: {effect: 'read', roles: ['producer']}},
-        },
+    const tools = {
+      canvas_inspect: {
+        inputSchema: z.object({}),
+        execute: inspect,
+        mcp: {_meta: {effect: 'read', roles: ['producer']}},
       },
     };
     const runtime = createScopedPiProducer({
@@ -450,7 +440,7 @@ describe('Pi creative runtime with the Vercel gateway', () => {
       ...defaultOptions,
       currentCanvasId: canvas_id,
       requireCanvasScene: true,
-      toolsets,
+      tools,
     };
     for (const invalid of [
       {writable: false},
@@ -548,16 +538,14 @@ describe('Pi creative runtime with the Vercel gateway', () => {
         });
         const result = await producer.generate('请把这个想法放到画布上', {
           ...defaultOptions,
-          toolsets: {
-            glowloom: wrapMcpToolsetWithHarness(tools, {
-              runId,
-              onCanvasSceneApplied: event => {
-                events.push(...event.createdNodeIds);
-                revision = event.revision;
-                canvasId = event.canvasId;
-              },
-            }),
-          },
+          tools: wrapMcpToolsetWithHarness(tools, {
+            runId,
+            onCanvasSceneApplied: event => {
+              events.push(...event.createdNodeIds);
+              revision = event.revision;
+              canvasId = event.canvasId;
+            },
+          }),
         });
         expect(
           requests[0]?.tools?.map(({function: tool}) => tool.name),
@@ -576,18 +564,16 @@ describe('Pi creative runtime with the Vercel gateway', () => {
           currentCanvasId: canvasId!,
           maxSteps: 2,
           requireCanvasScene: true,
-          toolsets: {
-            glowloom: wrapMcpToolsetWithHarness(tools, {
-              runId,
-              verifyScene: true,
-              onCanvasSceneApplied: event => {
-                expect(event.createdNodeIds).toEqual([]);
-                expect(event.createdCount).toBe(0);
-                expect(event.revision).toBe(revision! + 1);
-                edits.push(event.focusNodeId!);
-              },
-            }),
-          },
+          tools: wrapMcpToolsetWithHarness(tools, {
+            runId,
+            verifyScene: true,
+            onCanvasSceneApplied: event => {
+              expect(event.createdNodeIds).toEqual([]);
+              expect(event.createdCount).toBe(0);
+              expect(event.revision).toBe(revision! + 1);
+              edits.push(event.focusNodeId!);
+            },
+          }),
         });
         expect(
           requests[2]?.messages.findLast(m => m.role === 'user')?.content,
@@ -608,6 +594,9 @@ describe('Pi creative runtime with the Vercel gateway', () => {
       prompts,
       stageOnly: false,
       sharedInstructions: '本集限定',
+      experts: [
+        {id: 'reviewer', role: 'continuity_reviewer', instructions: '核对道具'},
+      ],
       workspace: undefined,
     });
     const read = mockFn(async () => ({evidence: 'EP01:SHOT03'}));
@@ -616,8 +605,8 @@ describe('Pi creative runtime with the Vercel gateway', () => {
     const requests = gateway((_body, turn) => {
       if (turn === 1)
         return {
-          name: 'delegate_continuity_reviewer',
-          args: {task: '核对道具'},
+          name: 'delegate',
+          args: {expert: 'reviewer', task: '核对道具'},
         };
       if (turn === 2) return {name: 'canvas_change', args: {}};
       if (turn === 3) return {name: 'project_read', args: {episode: 1}};
@@ -626,26 +615,24 @@ describe('Pi creative runtime with the Vercel gateway', () => {
     const result = await producer.generate('复核第二集', {
       ...defaultOptions,
       history: [
-        {role: 'user', content: '首集设定'},
-        {role: 'assistant', content: '道具为旧镜'},
+        {role: 'user', content: '首集设定', timestamp: 1},
+        historyAssistant('道具为旧镜', 2, 'fixture'),
       ],
-      toolsets: {
-        glowloom: {
-          canvas_change: {
-            ...unsafeTool,
-            mcp: {_meta: {effect: 'write', roles: ['producer', 'qa']}},
-          },
-          project_publish: {
-            ...unsafeTool,
-            mcp: {_meta: {effect: 'billable', roles: ['production']}},
-          },
-          unclassified_tool: unsafeTool,
-          project_read: {
-            mcp: {_meta: {effect: 'read', roles: ['producer', 'qa']}},
-            description: '项目证据',
-            inputSchema: z.object({episode: z.number()}),
-            execute: read,
-          },
+      tools: {
+        canvas_change: {
+          ...unsafeTool,
+          mcp: {_meta: {effect: 'write', roles: ['producer', 'qa']}},
+        },
+        project_publish: {
+          ...unsafeTool,
+          mcp: {_meta: {effect: 'billable', roles: ['production']}},
+        },
+        unclassified_tool: unsafeTool,
+        project_read: {
+          mcp: {_meta: {effect: 'read', roles: ['producer', 'qa']}},
+          description: '项目证据',
+          inputSchema: z.object({episode: z.number()}),
+          execute: read,
         },
       },
     });
@@ -710,17 +697,15 @@ describe('Pi creative runtime with the Vercel gateway', () => {
       });
       await runtime.generate('整理设定资产', {
         ...defaultOptions,
-        toolsets: {
-          glowloom: {
-            glowloom_subject_list: tool('read'),
-            glowloom_media_submit_image: tool('billable'),
-            glowloom_operation_quote: tool('write'),
-            glowloom_operation_propose: tool('write'),
-            glowloom_operation_batch_quote: tool('write'),
-            glowloom_operation_batch_propose: tool('write'),
-            glowloom_operation_confirm: tool('write'),
-            glowloom_operation_batch_confirm: tool('write'),
-          },
+        tools: {
+          glowloom_subject_list: tool('read'),
+          glowloom_media_submit_image: tool('billable'),
+          glowloom_operation_quote: tool('write'),
+          glowloom_operation_propose: tool('write'),
+          glowloom_operation_batch_quote: tool('write'),
+          glowloom_operation_batch_propose: tool('write'),
+          glowloom_operation_confirm: tool('write'),
+          glowloom_operation_batch_confirm: tool('write'),
         },
       });
       const visible = requests[0]?.tools?.map(t => t.function.name) ?? [];
@@ -754,20 +739,19 @@ describe('Pi creative runtime with the Vercel gateway', () => {
         stageOnly: true,
         workspace: undefined,
       });
-      await expect(
-        runtime.generate('更新分镜', {
-          ...defaultOptions,
-          toolsets: {
-            glowloom: {
-              canvas_update: {
-                mcp: {_meta: {roles: ['producer'], effect: 'write'}},
-                inputSchema: z.object({}),
-                execute,
-              },
-            },
+      const result = runtime.generate('更新分镜', {
+        ...defaultOptions,
+        tools: {
+          canvas_update: {
+            mcp: {_meta: {roles: ['producer'], effect: 'write'}},
+            inputSchema: z.object({}),
+            execute,
           },
-        }),
-      ).rejects.toThrow('incomplete or ambiguous');
+        },
+      });
+      if (finishReason === 'length')
+        await expect(result).rejects.toThrow('agent_output_truncated');
+      else await expect(result).rejects.toThrow('incomplete or ambiguous');
       expect(requests).toHaveLength(1);
       expect(execute).not.toHaveBeenCalled();
     },
@@ -798,12 +782,12 @@ describe('Pi creative runtime with the Vercel gateway', () => {
           }
         : '完成',
     );
-    expect(await stage.generate('跨集评估', defaultOptions)).toEqual({
+    expect(await stage.generate('跨集评估', defaultOptions)).toMatchObject({
       text: '完成',
     });
-    expect(
-      requests[0]?.tools?.some(t => t.function.name.startsWith('delegate_')),
-    ).toBe(false);
+    expect(requests[0]?.tools?.some(t => t.function.name === 'delegate')).toBe(
+      false,
+    );
     expect(requests[1]?.messages.at(-1)?.content).toContain('FIXTURE-CHECK');
   });
 
@@ -828,7 +812,7 @@ describe('Pi creative runtime with the Vercel gateway', () => {
     });
     await expect(
       stage.generate('核查', {...defaultOptions, onSkillActivated}),
-    ).resolves.toEqual({text: '完成'});
+    ).resolves.toMatchObject({text: '完成'});
     expect(onSkillActivated.mock.calls).toEqual([[skill.name]]);
   });
 
@@ -890,25 +874,23 @@ describe('Pi creative runtime with the Vercel gateway', () => {
       expect(
         await stage.generate(`核对第三镜的原任务 ${operationId}`, {
           ...defaultOptions,
-          toolsets: {
-            glowloom: filterToolsByAllowlist(
-              {
-                glowloom_operation_task: {
-                  inputSchema: z.object({operation_id: z.uuid()}),
-                  mcp: {_meta: {effect: 'read', roles: ['producer', 'qa']}},
-                  execute: read,
-                },
-                glowloom_operation_quote: {
-                  inputSchema: z.object({}),
-                  mcp: {_meta: {effect: 'write', roles: ['producer']}},
-                  execute: quote,
-                },
+          tools: filterToolsByAllowlist(
+            {
+              glowloom_operation_task: {
+                inputSchema: z.object({operation_id: z.uuid()}),
+                mcp: {_meta: {effect: 'read', roles: ['producer', 'qa']}},
+                execute: read,
               },
-              skill.allowedTools,
-            ),
-          },
+              glowloom_operation_quote: {
+                inputSchema: z.object({}),
+                mcp: {_meta: {effect: 'write', roles: ['producer']}},
+                execute: quote,
+              },
+            },
+            skill.allowedTools,
+          ),
         }),
-      ).toEqual({text: result});
+      ).toMatchObject({text: result});
       expect(read).toHaveBeenCalledTimes(1);
       expect(read).toHaveBeenCalledWith(
         {operation_id: operationId},
@@ -949,52 +931,36 @@ describe('Pi creative runtime with the Vercel gateway', () => {
 });
 
 describe('assigned Pi sub-agents', () => {
-  it.each(['none', 'read', 'invalid'] as const)(
-    'requires current tool evidence for an automatic operator (%s)',
-    async mode => {
-      const runtime = createScopedPiProducer({
-        streamFactory: makeStreamFactory(),
-        prompts,
-        stageOnly: false,
-        experts: [],
-        workspace: undefined,
-      });
-      const events: PiRuntimeEvent[] = [];
-      const requests = gateway((_body, turn) => {
-        if (turn === 1)
-          return {name: 'delegate_tool_operator', args: {task: '核对画布内容'}};
-        if (turn === 2 && mode !== 'none')
-          return {name: 'canvas_inspect', args: {}};
-        return '已核对';
-      });
-      await runtime.generate('核对画布', {
-        ...defaultOptions,
-        includeToolOperator: true,
-        onEvent: event => {
-          events.push(event);
-        },
-        toolsets: {
-          glowloom: {
-            canvas_inspect: {
-              inputSchema: z.object({}),
-              mcp: {_meta: {roles: ['producer'], effect: 'read'}},
-              execute: async () =>
-                mode === 'read' ? {revision: 2, nodes: []} : {isError: true},
-            },
-          },
-        },
-      });
-      expect(requests[1]?.tools?.map(t => t.function.name)).toEqual([
-        'canvas_inspect',
-      ]);
-      expect(
-        events.find(event => event.type === 'delegation.end'),
-      ).toMatchObject({
-        role: 'tool_operator',
-        status: mode === 'read' ? 'completed' : 'failed',
-      });
-    },
-  );
+  it('never constructs delegate tools from default prompts, and rejects unlisted experts', async () => {
+    const events: PiDelegationEvent[] = [];
+    const requests = gateway((_body, turn) =>
+      turn === 1
+        ? {name: 'delegate', args: {expert: 'unknown', task: '核对画布内容'}}
+        : '未委派',
+    );
+    const scoped = {
+      streamFactory: makeStreamFactory(),
+      prompts,
+      stageOnly: false,
+      workspace: undefined,
+    };
+    await createScopedPiProducer({
+      ...scoped,
+      experts: [
+        {id: 'writer', role: 'scriptwriter', instructions: '只读核对角色。'},
+      ],
+    }).generate('核对画布', {
+      ...defaultOptions,
+      recordDelegation: async event => {
+        events.push(event);
+      },
+    });
+    expect(requests[0]?.tools?.map(t => t.function.name)).toEqual(['delegate']);
+    expect(requests).toHaveLength(2);
+    expect(events).toHaveLength(0);
+    await createScopedPiProducer(scoped).generate('继续', defaultOptions);
+    expect(requests[2]?.tools ?? []).toHaveLength(0);
+  });
   it.each(['skill_activate', 'canvas_create_scene'])(
     'requires a verified scene after %s without replaying a write',
     async entry => {
@@ -1039,12 +1005,10 @@ describe('assigned Pi sub-agents', () => {
         runtime.generate('创建画布', {
           ...defaultOptions,
           onSkillActivated: activated,
-          toolsets: {
-            glowloom: {
-              canvas_inspect: tool('read'),
-              canvas_create_scene: {...tool('write'), execute: dispatch},
-              project_read: tool('read'),
-            },
+          tools: {
+            canvas_inspect: tool('read'),
+            canvas_create_scene: {...tool('write'), execute: dispatch},
+            project_read: tool('read'),
           },
         }),
       ).rejects.toThrow('canvas_scene_unconfirmed');
@@ -1070,7 +1034,7 @@ describe('assigned Pi sub-agents', () => {
       stageOnly: false,
       workspace: undefined,
     });
-    const events: PiRuntimeEvent[] = [];
+    const events: PiDelegationEvent[] = [];
     await expect(
       runtime.generate('核对证据', {
         ...defaultOptions,
@@ -1083,7 +1047,9 @@ describe('assigned Pi sub-agents', () => {
         validateAssignedResult() {
           throw new Error('plan_step_evidence_unconfirmed');
         },
-        onEvent: event => events.push(event),
+        recordDelegation: async event => {
+          events.push(event);
+        },
       }),
     ).rejects.toThrow('plan_step_evidence_unconfirmed');
     expect(events.filter(e => e.type === 'delegation.end')).toEqual([
@@ -1101,7 +1067,7 @@ describe('assigned Pi sub-agents', () => {
       producerInstructions: '主 Agent 独有的交付要求',
       sharedInstructions: '授权的分集引用',
     });
-    const events: PiRuntimeEvent[] = [];
+    const events: PiDelegationEvent[] = [];
     const runBudget = new RunLoopBudget(2, 3);
     const options = {
       ...defaultOptions,
@@ -1112,7 +1078,9 @@ describe('assigned Pi sub-agents', () => {
         delegationId: 'subtask-review',
         stepId: 'step-review',
       },
-      onEvent: (event: PiRuntimeEvent) => events.push(event),
+      recordDelegation: async (event: PiDelegationEvent) => {
+        events.push(event);
+      },
     };
     expect((await runtime.generate('核对角色出场', options)).text).toBe(
       '核对完成',
@@ -1124,8 +1092,8 @@ describe('assigned Pi sub-agents', () => {
       '主 Agent 独有的交付要求',
     );
     expect(
-      requests[0]?.tools?.some(({function: tool}) =>
-        tool.name.startsWith('delegate_'),
+      requests[0]?.tools?.some(
+        ({function: tool}) => tool.name === 'delegate',
       ) ?? false,
     ).toBe(false);
     expect(events).toContainEqual({

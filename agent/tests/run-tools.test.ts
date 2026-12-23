@@ -146,18 +146,7 @@ it.each([
   });
   const run = await openRunTools({...options, goal});
   try {
-    const turn = run.forTurn({
-      primaryDomain: 'knowledge_research',
-      secondaryDomains: [],
-      complexity: 'tool_loop',
-      source: 'rule',
-      needsClarification: false,
-      confidence: 0.88,
-      missingSlots: [],
-      recommendedSkills: [],
-      rationale: 'test',
-    });
-    for (const set of [turn.forPlan(), turn.forProducer('p')]) {
+    for (const set of [run.modelTools, run.forProducer('p')]) {
       expect(Object.keys(set)).not.toEqual(
         expect.arrayContaining(['glowloom_operation_quote']),
       );
@@ -196,9 +185,7 @@ it.each([
     const run = await openRunTools({...options, goal});
     try {
       expect(run.mediaRead).toBeUndefined();
-      expect(run.forTurn(undefined).forPlan()).toHaveProperty(
-        'operation_propose',
-      );
+      expect(run.modelTools).toHaveProperty('operation_propose');
       expect(run.availableNames).not.toContain('glowloom_operation_confirm');
     } finally {
       await run.close();
@@ -273,7 +260,7 @@ it('revalidates reads before a retry and reports domain failure only after exhau
   execute.mockRejectedValueOnce(new Error('timeout'));
   const run = await openRunTools({...options, domain, reauthorize});
   try {
-    const tools = run.forTurn(undefined).forProducer('p');
+    const tools = run.forProducer('p');
     await expect(invoke(tools.lookup)).resolves.toMatchObject({status: 'ok'});
     expect(run.failure).toBeUndefined();
     expect(reserve).toHaveBeenCalledTimes(2);
@@ -296,9 +283,9 @@ it('does not retry after revocation during backoff', async () => {
   execute.mockRejectedValueOnce(new Error('timeout'));
   const run = await openRunTools({...options, domain, reauthorize});
   try {
-    await expect(
-      invoke(run.forTurn(undefined).forPlan().lookup),
-    ).rejects.toMatchObject({code: 'domain_access_revoked'});
+    await expect(invoke(run.modelTools.lookup)).rejects.toMatchObject({
+      code: 'domain_access_revoked',
+    });
     expect(execute).toHaveBeenCalledTimes(1);
     expect(reserve).toHaveBeenCalledTimes(1);
   } finally {
@@ -420,11 +407,10 @@ it.each([
           : {}),
       });
       try {
-        const turn = run.forTurn(undefined);
         for (const set of [
           run.modelTools,
-          turn.forProducer('expert'),
-          turn.forPlan(),
+          run.forProducer('expert'),
+          run.modelTools,
           run.forSkill(skill, 'a'),
           run.discoveredTools,
           run.internalTools,
@@ -570,22 +556,11 @@ it('does not issue a scene with hidden media bindings under a text-only request'
   }
 });
 
-it('uses read-only tools on an uncertain route, even if the planner asks for writes', async () => {
+it('restricts a past-result question to reads for both producer and planner', async () => {
   const {options} = canvasFixture();
   const run = await openRunTools({...options, goal: '上次那个呢'});
   try {
-    const turn = run.forTurn({
-      primaryDomain: 'qa_chat',
-      secondaryDomains: [],
-      complexity: 'tool_loop',
-      confidence: 0.65,
-      source: 'rule',
-      needsClarification: false,
-      recommendedSkills: [],
-      missingSlots: [],
-      rationale: 'rule_default_qa_candidate',
-    });
-    for (const t of [turn.forProducer('worker'), turn.forPlan()]) {
+    for (const t of [run.forProducer('worker'), run.modelTools]) {
       expect(t).toHaveProperty('canvas_inspect');
       expect(
         Object.keys(t).some(x => /create_scene|quote|propose|commands/.test(x)),
@@ -711,7 +686,7 @@ it('pins the approved second image through single quoting and handoff, never fro
     ).rejects.toThrow();
     expect(submit).not.toHaveBeenCalled();
     expect(handOff).not.toHaveBeenCalled();
-    const producer = run.forTurn(undefined).forProducer('make-video');
+    const producer = run.forProducer('make-video');
     await invoke(producer.glowloom_operation_quote, input);
     expect(submit.mock.calls[0]?.[0]).toEqual({
       ...input,
@@ -1045,20 +1020,8 @@ it.each([
       for (const tools of [
         run.modelTools,
         run.discoveredTools,
-        run.forTurn(undefined).forPlan(),
-        run
-          .forTurn({
-            primaryDomain: 'qa_chat',
-            secondaryDomains: [],
-            complexity: 'direct',
-            confidence: 0.95,
-            source: 'rule',
-            needsClarification: false,
-            recommendedSkills: [],
-            missingSlots: [],
-            rationale: 'question',
-          })
-          .forProducer('pinned-shots'),
+        run.modelTools,
+        run.forProducer('pinned-shots'),
       ])
         expect(Object.keys(tools).sort()).toEqual(names);
       expect('glowloom_canvas_selection_read' in run.internalTools).toBe(
@@ -1208,7 +1171,6 @@ it.each([
       explicitlySelected: true,
     });
     try {
-      const turn = run.forTurn(undefined);
       const names = [
         'glowloom_operation_batch_quote',
         'glowloom_operation_batch_propose',
@@ -1218,8 +1180,8 @@ it.each([
         run.modelTools,
         run.internalTools,
         run.discoveredTools,
-        turn.forPlan(),
-        turn.forProducer('main'),
+        run.modelTools,
+        run.forProducer('main'),
         run.forSkill(skill, 'draft'),
       ]) {
         for (const name of names) expect(scoped).not.toHaveProperty(name);
@@ -1227,7 +1189,7 @@ it.each([
       expect(run.limit).toBe('media-only');
       expect(run.single).toEqual({ratio: '9:16'});
       const q = run.modelTools.glowloom_operation_quote;
-      const propose = turn.forPlan().glowloom_operation_propose;
+      const propose = run.modelTools.glowloom_operation_propose;
       const request = {
         capability: 'image.generate',
         mode: 'text2image',

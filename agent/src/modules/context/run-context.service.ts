@@ -1,8 +1,6 @@
 import type {Logger} from 'pino';
-import type {IntentClassification} from '../../common/intent.types.js';
 import type {RunIdentityHeaders} from '../../infrastructure/go-business/run-identity.types.js';
 import type {AgentRunTracer} from '../../infrastructure/observability/prompt-registry.service.js';
-import type {GatewayProtocol} from '../gateway/gateway.types.js';
 import {ReasoningPolicyService} from '../reasoning/reasoning-policy.service.js';
 import {ReasoningSanitizerService} from '../reasoning/reasoning-sanitizer.service.js';
 import type {DomainSnapshot} from '../skill/skill-domains.loader.js';
@@ -53,7 +51,6 @@ interface ContextOptions extends ReturnType<typeof createContextServices> {
   modelWindow?: number;
   outputLimit?: number;
   modelKey: string | undefined;
-  modelProtocol: GatewayProtocol | undefined;
   promptDigest: string;
   packages: readonly PinnedSkill[];
   domain: DomainSnapshot | undefined;
@@ -161,7 +158,7 @@ export class RunContext {
       pkg => pins.get(pkg.name) === pkg.digest,
     );
     const eligibleNames = new Set(available.map(pkg => pkg.name));
-    const routerSkillCandidates = available.map(pkg => ({
+    const availableSkills = available.map(pkg => ({
       skillId: pkg.name,
       name: pkg.name,
       title: pkg.runtime.title ?? pkg.catalogTitle ?? pkg.name,
@@ -175,7 +172,7 @@ export class RunContext {
 
     return {
       rawHistory,
-      routerSkillCandidates,
+      availableSkills,
       packages: explicitlySelected
         ? packages
         : packages.filter(pkg => eligibleNames.has(pkg.name)),
@@ -186,10 +183,9 @@ export class RunContext {
     goal: string,
     question: string,
     snapshot: Awaited<ReturnType<RunContext['load']>>,
-    intentClassification: IntentClassification | undefined,
     missing: readonly string[],
   ) {
-    const {rawHistory, routerSkillCandidates} = snapshot;
+    const {rawHistory, availableSkills} = snapshot;
     const {
       identity: mcpIdentity,
       sessionId,
@@ -198,7 +194,6 @@ export class RunContext {
       packages,
       explicitlySelected,
       modelKey,
-      modelProtocol,
       project: projectMemorySnapshot,
       trace: runTracer,
       draftInstructions,
@@ -211,6 +206,7 @@ export class RunContext {
     const recentHistory = rawHistory.map(turn => ({
       role: turn.role,
       kind: turn.role,
+      ...(turn.messages ? {messages: turn.messages} : {}),
       content: turn.content,
     }));
     const preRetrieveStart = new Date();
@@ -245,10 +241,6 @@ export class RunContext {
             .filter(Boolean)
             .join('\n\n')
         : '');
-    const recommendedSkillHint =
-      intentClassification?.recommendedSkills.length && !explicitlySelected
-        ? `意图路由推荐参考技能：${intentClassification.recommendedSkills.join('、')}`
-        : '';
     const reasoningEffort =
       domain?.reasoningEffort ??
       (isEvidenceReview
@@ -256,43 +248,42 @@ export class RunContext {
         : domain?.contract.output.type === 'canvas-cards'
           ? 'medium'
           : 'low');
-    const resolvedReasoning = this.options.reasoningPolicy.resolve({
-      protocol: modelProtocol ?? 'openai-compatible',
+    const contextWindow =
+      this.options.modelWindow ??
+      this.options.tokenBudget.resolveContextWindow(modelKey);
+    const {budgetTokens} = this.options.reasoningPolicy.resolve({
       effort: reasoningEffort,
     });
+    const reasoningBudgetTokens = Math.min(
+      budgetTokens,
+      Math.floor(contextWindow / 8),
+    );
     const budgetedSkillInventoryText =
-      !explicitlySelected &&
-      intentClassification?.complexity !== 'direct' &&
-      routerSkillCandidates.length > 0
-        ? (() => {
-            const recommendedSet = new Set(
-              intentClassification?.recommendedSkills ?? [],
-            );
-            const ordered = [
-              ...routerSkillCandidates.filter(s => recommendedSet.has(s.name)),
-              ...routerSkillCandidates.filter(s => !recommendedSet.has(s.name)),
-            ].slice(0, 16);
-            return [
-              '可用的固定版本 Skill（需要详细方法时按需调用 skill_activate / skill_read）：',
-              ...ordered.map(
+      !explicitlySelected && availableSkills.length > 0
+        ? [
+            '可用的固定版本 Skill（需要详细方法时按需调用 skill_activate / skill_read）：',
+            ...availableSkills
+              .slice(0, 16)
+              .map(
                 s =>
                   `- ${s.name}: ${s.description.replace(/\s+/g, ' ').slice(0, 120)}`,
               ),
-            ].join('\n');
-          })()
+          ].join('\n')
         : undefined;
 
     const common = {
       runId,
       modelKey: modelKey ?? 'default',
       budget: {
-        contextWindow:
-          this.options.modelWindow ??
-          this.options.tokenBudget.resolveContextWindow(modelKey),
-        reservedOutputTokens: this.options.outputLimit ?? 8_192,
-        reasoningBudgetTokens: resolvedReasoning.budgetTokens,
+        contextWindow,
+        // Reserve a bounded share on short-context models. Pass this same
+        // ceiling to the dispatch plan, which can further lower it.
+        reservedOutputTokens:
+          this.options.outputLimit ??
+          Math.min(8_192, Math.floor(contextWindow / 4)),
+        reasoningBudgetTokens,
       },
-      systemInstructions: recommendedSkillHint,
+      systemInstructions: '',
       ...(skillInstructions
         ? {activeSkillInstructions: skillInstructions}
         : {}),
@@ -327,9 +318,7 @@ export class RunContext {
     const context = baseInstructions
       ? this.options.assembler.assemble({
           ...common,
-          systemInstructions: [baseInstructions, recommendedSkillHint]
-            .filter(Boolean)
-            .join('\n\n'),
+          systemInstructions: baseInstructions,
         })
       : shared;
     this.lastManifest = context.manifest;
@@ -374,7 +363,7 @@ export class RunContext {
       sharedInstructions: shared.systemPrompt,
       baseInstructions,
       reasoningEffort,
-      resolvedReasoning,
+      reasoningBudgetTokens,
       persistContextAudit,
     };
   }

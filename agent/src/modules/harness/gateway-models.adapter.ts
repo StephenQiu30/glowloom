@@ -1,0 +1,126 @@
+import {
+  createAssistantMessageEventStream,
+  type Api,
+  type AssistantMessageEventStream,
+  type Model,
+  type SimpleStreamOptions,
+  type TranscriptContext,
+} from '@earendil-works/pi-ai';
+import type {Provider} from '@earendil-works/pi-ai/models';
+import type {GatewayOrchestratorService} from '../gateway/gateway-orchestrator.service.js';
+import type {GatewayDispatchIdentity} from '../gateway/gateway.types.js';
+import {
+  createOrchestratorStreamFn,
+  piModelFromKey,
+} from '../pi/pi-gateway.adapter.js';
+import type {ReasoningEffort} from '../reasoning/reasoning.types.js';
+
+export const GLOWLOOM_PROVIDER_ID = 'glowloom';
+
+export interface GlowloomModelBindingContext {
+  identity: GatewayDispatchIdentity;
+  runId: string;
+  stepMs?: number;
+  chunkMs?: number;
+  reasoningEffort?: ReasoningEffort;
+  reasoningBudgetTokens?: number;
+}
+
+function mapPiReasoning(
+  reasoning: SimpleStreamOptions['reasoning'],
+): ReasoningEffort | undefined {
+  if (!reasoning) return undefined;
+  if (reasoning === 'minimal' || reasoning === 'low') return 'low';
+  if (reasoning === 'medium') return 'medium';
+  return 'high';
+}
+
+/**
+ * Registers Glowloom's `GatewayOrchestratorService` as a first-class `pi-ai`
+ * `Provider` inside `Models` so every `GenerationTask` and `CompactionTask`
+ * executed by the official `@earendil-works/pi-durable` `Harness` flows through
+ * Go route selection, Prisma dispatch idempotency, controlled outbound HTTP,
+ * and exact `SettleDispatch` billing.
+ */
+export function createGlowloomModelsProvider(
+  orchestrator: GatewayOrchestratorService,
+  resolveContext: (
+    modelId: string,
+    sessionId?: string,
+  ) => GlowloomModelBindingContext,
+  initialModelKeys: readonly string[] = ['gpt-4o-mini'],
+): Provider<Api> & {registerModel(modelKey: string): Model<Api>} {
+  const catalog = new Map<string, Model<Api>>();
+
+  const registerModel = (modelKey: string): Model<Api> => {
+    const existing = catalog.get(modelKey);
+    if (existing) return existing;
+    const base = piModelFromKey(modelKey);
+    const model: Model<Api> = {
+      ...base,
+      provider: GLOWLOOM_PROVIDER_ID,
+    };
+    catalog.set(modelKey, model);
+    return model;
+  };
+
+  for (const key of initialModelKeys) {
+    registerModel(key);
+  }
+
+  const dispatch = (
+    model: Model<Api>,
+    transcript: TranscriptContext,
+    options?: SimpleStreamOptions,
+  ): AssistantMessageEventStream => {
+    const bindingCtx = resolveContext(model.id, options?.sessionId);
+    const reasoningEffort =
+      mapPiReasoning(options?.reasoning) ?? bindingCtx.reasoningEffort;
+    const streamFn = createOrchestratorStreamFn(orchestrator, {
+      identity: bindingCtx.identity,
+      modelKey: model.id,
+      runId: bindingCtx.runId,
+      stepMs: bindingCtx.stepMs ?? 120_000,
+      ...(bindingCtx.chunkMs !== undefined
+        ? {chunkMs: bindingCtx.chunkMs}
+        : {}),
+      streaming: true,
+      ...(reasoningEffort ? {reasoningEffort} : {}),
+      ...(bindingCtx.reasoningBudgetTokens !== undefined
+        ? {reasoningBudgetTokens: bindingCtx.reasoningBudgetTokens}
+        : {}),
+    });
+    const out = createAssistantMessageEventStream();
+    void (async () => {
+      try {
+        const inner = await streamFn(model, transcript, options);
+        for await (const event of inner) {
+          out.push(event);
+        }
+      } finally {
+        out.end();
+      }
+    })();
+    return out;
+  };
+
+  return {
+    id: GLOWLOOM_PROVIDER_ID,
+    name: 'Glowloom Gateway',
+    auth: {
+      apiKey: {
+        name: 'Glowloom Gateway',
+        resolve: async () => ({
+          auth: {apiKey: 'glowloom-gateway-internal'},
+          source: 'env',
+        }),
+      },
+    },
+    registerModel,
+    getModels: () => [...catalog.values()],
+    stream: (model, transcript, options) =>
+      dispatch(model, transcript, options as SimpleStreamOptions | undefined),
+    streamSimple: (model, transcript, options) =>
+      dispatch(model, transcript, options),
+  };
+}

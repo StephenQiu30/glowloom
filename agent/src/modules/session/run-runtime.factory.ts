@@ -1,4 +1,3 @@
-import type {Agent} from '@earendil-works/pi-agent-core';
 import {WaitingForCreator} from '../../common/errors/agent.errors.js';
 import {permitsCanvasWrite} from '../tool-calling/media-turn.policy.js';
 import {RootAgent} from '../agent/root-agent.service.js';
@@ -49,7 +48,6 @@ import {ToolPolicyService} from '../tool-calling/tool-policy.service.js';
 import type {PipelineRegistry} from '../orchestration/pipelines/pipeline-engine.service.js';
 import type {PromptRegistry} from '../../infrastructure/observability/prompt-registry.service.js';
 import type {BusinessMcpConfig} from '../../infrastructure/go-business/business-mcp.client.js';
-import type {GatewayProtocol} from '../gateway/gateway.types.js';
 import type {RunEventBus} from './session-event-bus.service.js';
 
 export function runIdentity(input: StartRunInput, runId: string) {
@@ -80,7 +78,7 @@ interface RuntimeDependencies {
   ownerId: string;
   store: Pick<
     SessionStore,
-    'runtime' | 'checkpoints' | 'appendEvent' | 'interactions'
+    'runtime' | 'checkpoints' | 'appendEvent' | 'interactions' | 'inputs'
   >;
   approvals: Pick<SessionApprovalService, 'enabled' | 'handOff'>;
   manager: McpSessionManagerService;
@@ -110,7 +108,6 @@ interface RunSetup {
   gateway: GatewayTextGenerator | undefined;
   summarizer: SessionSummarizerService | undefined;
   onPhase: (phase: string) => void;
-  onAgentReady?: (agent: Agent) => void;
 }
 
 export type RunRuntime = Awaited<ReturnType<RunRuntimeFactory['open']>>;
@@ -137,7 +134,6 @@ export class RunRuntimeFactory {
     gateway,
     summarizer,
     onPhase,
-    onAgentReady,
   }: RunSetup) {
     const {
       store,
@@ -188,11 +184,6 @@ export class RunRuntimeFactory {
       typeof input.manifest.model_key === 'string'
         ? input.manifest.model_key
         : undefined;
-    const modelProtocol =
-      typeof input.manifest.model_protocol === 'string'
-        ? (input.manifest.model_protocol as GatewayProtocol)
-        : undefined;
-
     const identity = {...mcpIdentity, sessionId: input.sessionId};
     const {signal} = controller;
     const emit = (name: string, data: Record<string, unknown>) =>
@@ -200,7 +191,7 @@ export class RunRuntimeFactory {
     let approvalHandedOff = false;
     const {
       publish: publishEphemeralEvent,
-      onEvent: handlePiRuntimeEvent,
+      onEvent: observeAgent,
       reasoning: reasoningProgress,
     } = createRunProgress(runId, this.options.eventBus);
     const shotProduction = input.manifest.shot_production !== undefined;
@@ -315,7 +306,6 @@ export class RunRuntimeFactory {
       onPhase('tools.prepare');
       const modelOptions = {
         ...(modelKey ? {modelKey} : {}),
-        ...(modelProtocol ? {protocol: modelProtocol} : {}),
         reserveModelRequest: async () => {
           await authorize();
           return store.runtime.reserveModelRequest(runId, ownerId);
@@ -396,7 +386,6 @@ export class RunRuntimeFactory {
         sessionId: input.sessionId,
         signal,
         modelKey,
-        modelProtocol,
         promptDigest: prompts.producer.digest,
         packages,
         domain,
@@ -504,8 +493,32 @@ export class RunRuntimeFactory {
           : undefined,
         waitingApproval: () => approvalHandedOff,
         recordDelegation,
-        onEvent: handlePiRuntimeEvent,
-        ...(onAgentReady ? {onAgentReady} : {}),
+        onEvent: observeAgent,
+        ...(!flow &&
+        !graph &&
+        !delivery.draftTarget &&
+        !delivery.storyboard &&
+        !shotChange
+          ? {
+              liveInputs: {
+                open: attempt => emit('run.input.opened', {attempt}),
+                read: (attempt, after) =>
+                  approvalHandedOff || signal.aborted
+                    ? Promise.resolve([])
+                    : store.inputs.read(runId, ownerId, attempt, after),
+                included: (attempt, messageId, ids) =>
+                  emit('run.input.included', {
+                    attempt,
+                    message_id: messageId,
+                    request_ids: ids,
+                  }),
+                close: async attempt => {
+                  if (!approvalHandedOff && !signal.aborted)
+                    await emit('run.input.closed', {attempt});
+                },
+              },
+            }
+          : {}),
         currentCanvasId,
         emit,
         publish: publishEphemeralEvent,

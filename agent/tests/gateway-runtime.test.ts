@@ -331,6 +331,35 @@ describe('AI Runtime Gateway (Design 54)', () => {
   });
 
   describe('UsageNormalizerService', () => {
+    it('separates GPT-6 cache writes and counts reasoning within completion tokens', () => {
+      for (const model of ['gpt-6-luna', 'gpt-6.2-sol']) {
+        const receipt = new OpenAIChatReceipt();
+        receipt.observe({
+          id: 'fixture',
+          model,
+          service_tier: 'default',
+          usage: {
+            prompt_tokens: 1000,
+            prompt_tokens_details: {
+              cached_tokens: 200,
+              cache_write_tokens: 300,
+            },
+            completion_tokens: 400,
+            completion_tokens_details: {reasoning_tokens: 100},
+            total_tokens: 1400,
+          },
+        });
+        const result = receipt.read('fixture', new UsageNormalizerService());
+        expect(result.normalized).toMatchObject({
+          source: 'provider_usage',
+          cachedInputTokens: 200,
+          cacheWriteTokens: 300,
+          outputTokens: 400,
+          totalTokens: 1400,
+        });
+        expect(result.rawRecord.cache_write_tokens).toBe(300);
+      }
+    });
     it('uses the actual Standard receipt and discards untrusted response content', () => {
       const normalizer = new UsageNormalizerService();
       const usage = {
@@ -469,7 +498,6 @@ describe('AI Runtime Gateway (Design 54)', () => {
         await expect(
           gateway.generateText({
             identity: {actorId: 'actor', orgId: 'org', scopeId: 'scope'},
-            purpose: 'intent',
             timeoutMs: 1000,
             requestId: 'request',
             idempotencyKey: 'test',
@@ -496,7 +524,7 @@ describe('AI Runtime Gateway (Design 54)', () => {
       },
     );
 
-    it('keeps the main channel available after a classifier deadline without releasing uncertain usage', async () => {
+    it('keeps the main channel available after a caller deadline without releasing uncertain usage', async () => {
       const server = await startMockServer(() => {});
       const selector = new RouteSelectorService();
       const candidate = makeCandidate({baseUrl: server.url});
@@ -522,7 +550,6 @@ describe('AI Runtime Gateway (Design 54)', () => {
         await expect(
           gateway.generateText({
             identity: {actorId: 'actor', orgId: 'org', scopeId: 'scope'},
-            purpose: 'intent',
             timeoutMs: 1000,
             requestId: 'request',
             idempotencyKey: 'test',

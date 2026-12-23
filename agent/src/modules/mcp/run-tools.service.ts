@@ -13,7 +13,6 @@ import {
   singleImageLimit,
   turnLimit,
 } from '../tool-calling/media-turn.policy.js';
-import type {IntentClassification} from '../../common/intent.types.js';
 import type {BudgetReservation} from '../../common/run-budget.types.js';
 import type {RunIdentityHeaders} from '../../infrastructure/go-business/run-identity.types.js';
 import type {
@@ -460,7 +459,9 @@ export async function openRunTools(options: RunToolOptions) {
         if (!permitsTurnInput(limit, name, input))
           throw new DomainError(
             'domain_access_revoked',
-            '本轮只允许创建文字草稿。',
+            limit === 'canvas-patch'
+              ? '本轮只允许更新原节点的文字。'
+              : '本轮只允许创建文字草稿。',
           );
       },
       runId,
@@ -587,7 +588,11 @@ export async function openRunTools(options: RunToolOptions) {
     });
 
     const mediaRead =
-      limit === 'canvas-draft' || limit === 'media-only' ? undefined : limit;
+      limit === 'canvas-draft' ||
+      limit === 'canvas-patch' ||
+      limit === 'media-only'
+        ? undefined
+        : limit;
     const baseTools = bindApprovalTools(
       withinTurn(rawTools),
       options,
@@ -712,44 +717,6 @@ export async function openRunTools(options: RunToolOptions) {
       const tools = forMethod(skill, exposed);
       return withReceipts(tools, 'canvas:' + nodeId);
     }
-    function forTurn(intentClassification: IntentClassification | undefined) {
-      const uncertain =
-        !explicitlySelected &&
-        !limit &&
-        intentClassification &&
-        (intentClassification.needsClarification ||
-          intentClassification.primaryDomain === 'qa_chat');
-      const turnTools = uncertain
-        ? Object.fromEntries(
-            Object.entries(modelTools).filter(([key, t]) =>
-              allowedInTurn(key, resolveToolEffect(t), 'draft'),
-            ),
-          )
-        : modelTools;
-      const prunedToolset =
-        intentClassification &&
-        !mediaRead &&
-        !options.shotProduction &&
-        !single &&
-        !options.characterSheet
-          ? options.supervisor.pruneToolsForIntent(
-              turnTools,
-              intentClassification,
-            )
-          : {
-              tools: turnTools,
-              totalBefore: Object.keys(modelTools).length,
-              totalAfter: Object.keys(modelTools).length,
-              prunedCount: 0,
-            };
-      return {
-        exposedCount: prunedToolset.totalAfter,
-        prunedCount: prunedToolset.prunedCount,
-        forProducer: (stepId: string) =>
-          withReceipts(prunedToolset.tools, stepId),
-        forPlan: () => turnTools,
-      };
-    }
     return {
       authorize,
       async activate(skill: PinnedSkill) {
@@ -769,7 +736,7 @@ export async function openRunTools(options: RunToolOptions) {
       evidence,
       hasCanvasMcpTools,
       forSkill,
-      forTurn,
+      forProducer: (stepId: string) => withReceipts(modelTools, stepId),
       availableNames: Object.keys(modelTools),
       get failure() {
         return failedDomainTool;

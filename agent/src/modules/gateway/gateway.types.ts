@@ -1,4 +1,8 @@
-import type {AssistantMessage, Message} from '@earendil-works/pi-ai';
+import type {
+  AssistantMessage,
+  AssistantMessageEvent,
+  Message,
+} from '@earendil-works/pi-ai';
 import type {
   GatewayAttemptStatus,
   GatewayDispatchStatus,
@@ -21,19 +25,8 @@ export type GatewayProviderProtocol =
   | 'openai-compatible'
   | 'ark-embedding';
 
-export type GatewayProtocol =
-  'openai-compatible' | 'openai' | 'openai-responses' | 'anthropic' | 'google';
-
-export interface GatewayProviderConfig {
-  businessOrigin: string;
-  businessToken: string;
-  defaultModel: string;
-  protocol?: GatewayProtocol;
-}
-
 export interface CreateGatewayModelOptions {
   modelKey?: string;
-  protocol?: GatewayProtocol;
   reserveModelRequest?: () => Promise<{
     allowed: boolean;
     used: number;
@@ -107,6 +100,9 @@ export interface GatewayToolCallResult {
 
 export interface GatewayTextInput {
   /** In-memory only. Never serialize native assistant parts to public frames. */
+  onPiProgress?: (
+    event: Exclude<AssistantMessageEvent, {type: 'done' | 'error'}>,
+  ) => void;
   onAssistantMessage?: (message: AssistantMessage) => void;
   identity: GatewayDispatchIdentity;
   requestId: string;
@@ -129,7 +125,6 @@ export interface GatewayTextInput {
   parallelToolCalls?: boolean;
   reasoningEffort?: ReasoningEffort;
   reasoningBudgetTokens?: number;
-  purpose?: 'intent';
   timeoutMs?: number;
   signal?: AbortSignal;
   preResolvedPlan?: GatewayDispatchPlan;

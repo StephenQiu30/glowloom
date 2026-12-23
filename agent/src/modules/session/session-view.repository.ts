@@ -330,7 +330,7 @@ export class SessionViewRepository {
     const [events, messages, pending] = await Promise.all([
       this.db.serviceRunEvent.findMany({
         where: {runId: row.id},
-        orderBy: {seq: 'asc'},
+        orderBy: {seq: 'desc'},
         take: 100,
       }),
       this.db.servicePublicMessage.findMany({
@@ -352,8 +352,22 @@ export class SessionViewRepository {
       ? approvalProposalSchema.parse(pending.payload)
       : undefined;
 
-    const lastSeq =
-      events.length > 0 ? String(events[events.length - 1]!.seq) : '0';
+    // A subscriber must resume at the latest committed event, even on long runs.
+    // Preserve earlier inputs outside the bounded activity window for the transcript.
+    const lastSeq = String(events[0]?.seq ?? 0);
+    events.reverse();
+    if (events.length === 100) {
+      events.unshift(
+        ...(await this.db.serviceRunEvent.findMany({
+          where: {
+            runId: row.id,
+            seq: {lt: events[0]!.seq},
+            eventType: {startsWith: 'run.input.'},
+          },
+          orderBy: {seq: 'asc'},
+        })),
+      );
+    }
 
     return {
       root_run_id: row.id,

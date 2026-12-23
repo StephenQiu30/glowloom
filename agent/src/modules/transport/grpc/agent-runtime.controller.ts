@@ -1,3 +1,4 @@
+import {runInputSchema} from '../../session/run-input.types.js';
 import {
   Controller,
   Inject,
@@ -30,6 +31,8 @@ import {
   type GetCurrentSubmissionRequest,
   type GetMessageRequest,
   type GetRunRequest,
+  type SubmitRunInputRequest,
+  type SubmitRunInputResponse,
   type GetRunInteractionRequest,
   type RespondRunInteractionRequest,
   type RunInteractionResponse,
@@ -344,6 +347,53 @@ export class AgentRuntimeController implements GeneratedAgentRuntimeController {
       const run = await this.service.getRun(identity, request.run_id ?? '');
       return toPayloadResponse(200, run);
     });
+  }
+
+  @UseGuards(ServiceAuthGuard)
+  async submitRunInput(
+    request: SubmitRunInputRequest,
+  ): Promise<SubmitRunInputResponse> {
+    const failure = (status_code: number, error_code: string) => ({
+      status_code,
+      error_code,
+      run_id: '',
+      request_id: '',
+      attempt: '',
+      sequence: 0,
+    });
+    try {
+      const scope = interactionScope.safeParse({
+        ...parseIdentity(request.identity),
+        sessionId: request.session_id,
+        runId: request.run_id,
+      });
+      const input = runInputSchema.safeParse({
+        attempt: request.attempt,
+        request_id: request.request_id,
+        mode: request.mode,
+        content: request.content,
+      });
+      if (!scope.success || !input.success)
+        return failure(422, 'invalid_request');
+      if (!this.service.submitRunInput) return failure(503, 'unavailable');
+      const sequence = await this.service.submitRunInput(
+        scope.data,
+        input.data,
+        request.replay_only === true,
+      );
+      return {
+        status_code: 202,
+        error_code: '',
+        run_id: scope.data.runId,
+        request_id: input.data.request_id,
+        attempt: input.data.attempt,
+        sequence,
+      };
+    } catch (error) {
+      if (error instanceof AgentError)
+        return failure(error.statusCode, error.code);
+      throw error;
+    }
   }
 
   private async interaction(

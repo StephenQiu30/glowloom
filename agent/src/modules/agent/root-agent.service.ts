@@ -1,3 +1,4 @@
+import type {PiTurn} from '../pi/pi-conversation.helper.js';
 import type {RunIdentityHeaders} from '../../infrastructure/go-business/run-identity.types.js';
 import type {
   AgentRunTracer,
@@ -13,7 +14,6 @@ import type {CreateGatewayModelOptions} from '../gateway/gateway.types.js';
 import type {RunTools} from '../mcp/run-tools.service.js';
 import type {
   GatewayTextGenerator,
-  IntentClassification,
   TaskPlanSnapshot,
 } from '../orchestration/orchestration.types.js';
 import {PlanCapabilities} from '../orchestration/plan-capabilities.service.js';
@@ -71,7 +71,12 @@ interface RootOptions {
   context: Pick<RunContext, 'load' | 'assemble' | 'constraints'>;
   tools: Pick<
     RunTools,
-    'availableNames' | 'forSkill' | 'forTurn' | 'missing' | 'evidence'
+    | 'availableNames'
+    | 'forSkill'
+    | 'modelTools'
+    | 'forProducer'
+    | 'missing'
+    | 'evidence'
   > & {
     limit?: RunTools['limit'];
     activate?: RunTools['activate'];
@@ -89,13 +94,12 @@ interface RootOptions {
   waitingApproval: () => boolean;
   recordDelegation: PlanDelegationOptions['recordDelegation'];
   onEvent: NonNullable<GenerateOptions['onEvent']>;
-  onAgentReady?: GenerateOptions['onAgentReady'];
+  liveInputs?: GenerateOptions['liveInputs'];
   currentCanvasId: string | undefined;
   emit: (name: string, data: Record<string, unknown>) => Promise<void>;
   publish: (name: string, data: Record<string, unknown>) => void;
 }
 type TurnContext = Awaited<ReturnType<RunContext['assemble']>>;
-type TurnTools = ReturnType<RunTools['forTurn']>;
 
 // One instance per Run. Decisions and generation share quotas across scenes and plan steps.
 export class RootAgent {
@@ -104,15 +108,11 @@ export class RootAgent {
     GenerateOptions,
     'onSkillActivated' | 'onSkillReferenceRead'
   >;
+  turns?: PiTurn[];
+  truncated = false;
   phase = 'prepare';
   plan: TaskPlanSnapshot | undefined;
-  intent: IntentClassification | undefined;
   failedPlan = false;
-  criticAdjusted = false;
-
-  get intentSummary() {
-    return this.intent && publicIntent(this.intent, this.options.packages);
-  }
   constructor(private readonly options: RootOptions) {
     const {packages, emit} = options;
     this.skillUsage = {
@@ -184,20 +184,20 @@ export class RootAgent {
         producerInstructions: turn.baseInstructions,
         sharedInstructions: turn.sharedInstructions,
         reasoningEffort: turn.reasoningEffort,
-        reasoningBudgetTokens: turn.resolvedReasoning.budgetTokens,
+        reasoningBudgetTokens: turn.reasoningBudgetTokens,
+        maxOutputTokens: turn.context.manifest.budget.reservedOutputTokens,
       },
     );
   }
 
   private generation(turn: TurnContext) {
-    const {onEvent, onAgentReady, currentCanvasId, timeout} = this.options;
+    const {onEvent, currentCanvasId, timeout} = this.options;
     return {
       ...this.skillUsage,
       onEvent,
-      ...(onAgentReady ? {onAgentReady} : {}),
       ...(currentCanvasId ? {currentCanvasId} : {}),
       maxInputTokens: turn.context.manifest.budget.availableInputTokens,
-      modelSettings: {timeout, ...turn.resolvedReasoning.providerOptions},
+      timeout,
     };
   }
 
@@ -205,7 +205,6 @@ export class RootAgent {
     question: string,
     plan: TaskPlanSnapshot,
     turn: TurnContext,
-    scoped: TurnTools,
   ) {
     const {
       identity,
@@ -221,7 +220,6 @@ export class RootAgent {
       trace,
     } = this.options;
     const {evidence} = tools;
-    const orchestrationAudit = turn.context.manifest.orchestration;
     this.plan = plan;
     this.phase = 'plan.execute';
     let shared: ReturnType<RootAgent['createProducer']> | undefined;
@@ -270,18 +268,13 @@ export class RootAgent {
       capabilities: new PlanCapabilities(
         policy,
         turn.packages,
-        scoped.forPlan(),
+        tools.modelTools,
       ),
     }).catch((error: unknown) => {
       this.plan = progress.current ?? plan;
       throw error;
     });
     this.plan = dagResult.plan;
-    if (orchestrationAudit) {
-      orchestrationAudit.taskPlanId = dagResult.plan.planId;
-      orchestrationAudit.planStepCount = dagResult.plan.steps.length;
-      orchestrationAudit.replanCount = dagResult.plan.replanCount;
-    }
     if (dagResult.status === 'waiting_approval' || waitingApproval()) {
       turn.persistContextAudit();
       return '';
@@ -325,7 +318,6 @@ export class RootAgent {
 
   private async generatePi(
     turn: TurnContext,
-    scoped: TurnTools,
     delegated?: PiSubAgentAssignment,
   ) {
     const {
@@ -361,6 +353,7 @@ export class RootAgent {
     const generated = await producer.generate(context.userPrompt, {
       ...(reviewFrames ? {reviewFrames} : {}),
       runBudget: budget,
+      patchOnly: this.options.tools.limit === 'canvas-patch',
       requireCanvasScene:
         permitsCanvasWrite(this.options.tools.limit) &&
         explicitlySelected &&
@@ -377,15 +370,10 @@ export class RootAgent {
             },
           }
         : {}),
-      includeToolOperator: Boolean(
-        !this.options.tools.limit &&
-        !assignment &&
-        !explicitlySelected &&
-        this.intent?.complexity === 'tool_loop' &&
-        scoped.exposedCount > 1,
-      ),
-
       ...this.generation(turn),
+      ...(!assignment && this.options.liveInputs
+        ? {liveInputs: this.options.liveInputs}
+        : {}),
       recordDelegation,
       includeSkillInventory: false,
       maxSteps: 8,
@@ -395,13 +383,25 @@ export class RootAgent {
       streaming: true,
       history: context.history,
       abortSignal: signal,
-      toolsets: {
-        glowloom: scoped.forProducer(assignment?.delegationId ?? 'producer'),
-      },
+      tools: this.options.tools.forProducer(
+        assignment?.delegationId ?? 'producer',
+      ),
     });
     turn.persistContextAudit();
-    if (generated.truncated && !waitingApproval())
+    if (
+      generated.truncated &&
+      !waitingApproval() &&
+      (assignment || this.options.hasDeliveryTarget || !generated.text.trim())
+    )
       throw new Error('agent_output_truncated');
+    if (!assignment && generated.turns) {
+      this.truncated = Boolean(generated.truncated);
+      this.turns = generated.turns.map(({text, ...metadata}, index) =>
+        text && index < generated.turns!.length - 1
+          ? {...metadata, text}
+          : metadata,
+      );
+    }
     return generated.text ?? '';
   }
 
@@ -423,15 +423,28 @@ export class RootAgent {
     this.phase = 'context.load';
     const snapshot = await runContext.load();
     const question = this.options.goal.trim() || goal;
+    // No target can be inferred from an isolated edit verb. Reuse the
+    // creator-interaction checkpoint before spending a model request.
+    if (
+      this.options.clarify &&
+      !this.options.creatorReply &&
+      !delegated &&
+      !explicitlySelected &&
+      !this.options.hasMediaPins &&
+      !this.options.hasSelection &&
+      !snapshot.rawHistory.length &&
+      /^(?:请|麻烦)?(?:帮我|给我)?(?:改写|重写|续写|润色|翻译)(?:一下)?[。？！!?]*$/u.test(
+        question,
+      )
+    )
+      return this.options.clarify('请补充要处理的原文或选中对应内容。');
     this.phase = 'context.assemble';
     const turn = await runContext.assemble(
       goal,
       question,
       snapshot,
-      undefined,
       tools.missing,
     );
-    const scoped = tools.forTurn(undefined);
     if (
       explicitlySelected &&
       !this.options.flow &&
@@ -450,8 +463,8 @@ export class RootAgent {
       ? undefined
       : this.selectPlan(question, !!delegated);
     return plan
-      ? this.executePlan(question, plan, turn, scoped)
-      : this.generatePi(turn, scoped, delegated);
+      ? this.executePlan(question, plan, turn)
+      : this.generatePi(turn, delegated);
   }
 
   generateScene(goal: string, sequence: number) {
@@ -504,7 +517,7 @@ export class RootAgent {
           },
         );
 
-        const toolsets = tools.forSkill(skill, node.id);
+        const stageTools = tools.forSkill(skill, node.id);
         const context = upstream.map(result => ({
           node: result.title,
           content: result.text,
@@ -532,10 +545,9 @@ export class RootAgent {
             recordDelegation,
             onEvent,
             abortSignal: AbortSignal.any([parentSignal, signal]),
-            modelSettings: {timeout},
-            ...(Object.keys(toolsets).length
-              ? {toolsets: {glowloom: toolsets}}
-              : {}),
+            timeout,
+            streaming: true,
+            tools: stageTools,
           },
         );
         if (result.truncated) throw new Error('workflow_node_output_truncated');
@@ -556,29 +568,4 @@ export class RootAgent {
       parentSignal,
     );
   }
-}
-
-export function publicIntent(
-  intent: IntentClassification,
-  packages: readonly Pick<PinnedSkill, 'name' | 'digest'>[] = [],
-) {
-  const candidates = new Map(packages.map(p => [p.name, p.digest]));
-  const pins =
-    intent.source === 'explicit'
-      ? []
-      : [...new Set(intent.recommendedSkills)]
-          .flatMap(name => {
-            const digest = candidates.get(name);
-            return digest ? [{name, digest}] : [];
-          })
-          .slice(0, 3);
-  return {
-    ...(pins.length ? {recommended_pins: pins} : {}),
-    primary_domain: intent.primaryDomain,
-    secondary_domains: intent.secondaryDomains,
-    complexity: intent.complexity,
-    confidence: intent.confidence,
-    source: intent.source,
-    recommended_skills: intent.recommendedSkills,
-  };
 }

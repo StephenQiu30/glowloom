@@ -1,3 +1,4 @@
+import type {RunInput} from './run-input.types.js';
 import type {
   UserPreferenceView,
   UpsertUserPreferenceInput,
@@ -120,6 +121,11 @@ import type {
   InteractionView,
 } from '../hitl/interaction.helper.js';
 export interface AgentApplication {
+  submitRunInput?(
+    scope: InteractionScope,
+    input: RunInput,
+    replayOnly: boolean,
+  ): Promise<number>;
   runInteraction?(
     scope: InteractionScope,
     response?: InteractionResponse,

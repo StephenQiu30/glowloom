@@ -135,7 +135,28 @@ export interface GetMessageRequest {
 /**
  * Non-financial interactions belong to the running session. An answer never
  * carries a proposal, an operation ID, a tool grant or a payment instruction.
+ * A live text submission has no authority to approve or restart a job.
  */
+export interface SubmitRunInputRequest {
+  identity?: Identity | undefined;
+  session_id: string;
+  run_id: string;
+  attempt: string;
+  request_id: string;
+  mode: string;
+  content: string;
+  replay_only: boolean;
+}
+
+export interface SubmitRunInputResponse {
+  status_code: number;
+  error_code: string;
+  run_id: string;
+  request_id: string;
+  attempt: string;
+  sequence: number;
+}
+
 export interface GetRunInteractionRequest {
   identity?: Identity | undefined;
   run_id: string;
@@ -811,6 +832,8 @@ export interface AgentRuntimeClient {
 
   getMessage(request: GetMessageRequest, metadata?: Metadata): Observable<MessagePayloadResponse>;
 
+  submitRunInput(request: SubmitRunInputRequest, metadata?: Metadata): Observable<SubmitRunInputResponse>;
+
   getRunInteraction(request: GetRunInteractionRequest, metadata?: Metadata): Observable<RunInteractionResponse>;
 
   respondRunInteraction(request: RespondRunInteractionRequest, metadata?: Metadata): Observable<RunInteractionResponse>;
@@ -911,6 +934,12 @@ export interface AgentRuntimeController {
     call?: ServerUnaryCall<GetMessageRequest, MessagePayloadResponse>,
   ): Promise<MessagePayloadResponse> | Observable<MessagePayloadResponse> | MessagePayloadResponse;
 
+  submitRunInput(
+    request: SubmitRunInputRequest,
+    metadata?: Metadata,
+    call?: ServerUnaryCall<SubmitRunInputRequest, SubmitRunInputResponse>,
+  ): Promise<SubmitRunInputResponse> | Observable<SubmitRunInputResponse> | SubmitRunInputResponse;
+
   getRunInteraction(
     request: GetRunInteractionRequest,
     metadata?: Metadata,
@@ -976,6 +1005,7 @@ export function AgentRuntimeControllerMethods() {
       "getSubmission",
       "listMessages",
       "getMessage",
+      "submitRunInput",
       "getRunInteraction",
       "respondRunInteraction",
       "applyDecision",

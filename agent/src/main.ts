@@ -41,6 +41,10 @@ import {ContextMemoryRepository} from './modules/context/context-memory.reposito
 import {ContextCompactorService} from './modules/context/context-compactor.service.js';
 import {TokenBudgetService} from './modules/context/token-budget.service.js';
 import {GatewayOrchestratorService} from './modules/gateway/gateway-orchestrator.service.js';
+import {createModels} from '@earendil-works/pi-ai/models';
+import {createGlowloomModelsProvider} from './modules/harness/gateway-models.adapter.js';
+import {createSubagentExtension} from './modules/harness/glowloom-extensions.factory.js';
+import {PiHarnessService} from './modules/harness/pi-harness.service.js';
 import {ToolPolicyService} from './modules/tool-calling/tool-policy.service.js';
 import type {DirectCreationAdmission} from './modules/transport/grpc/agent-runtime.controller.js';
 
@@ -227,12 +231,7 @@ export async function bootstrapAgentProcess(
     }
     eventBus = createEventBus(config.redisUrl, logger);
     const agentTeam = createAgentTeam({
-      gatewayConfig: {
-        businessOrigin: config.businessOrigin,
-        businessToken: config.businessToken,
-        defaultModel: config.defaultModel,
-        protocol: config.gatewayProtocol,
-      },
+      defaultModel: config.defaultModel,
       prompts,
       skills,
       pipelines,
@@ -303,6 +302,40 @@ export async function bootstrapAgentProcess(
           const gatewayOrchestrator = nestApp.get(GatewayOrchestratorService);
           agentTeam.attachGatewayOrchestrator?.(gatewayOrchestrator);
           session.attachGatewayOrchestrator(gatewayOrchestrator);
+
+          const piHarness = nestApp.get(PiHarnessService);
+          if (!piHarness.isOpen) {
+            const models = createModels();
+            models.setProvider(
+              createGlowloomModelsProvider(
+                gatewayOrchestrator,
+                (_modelId, sessionId) => ({
+                  identity: {
+                    actorId: 'system',
+                    orgId: 'default',
+                    scopeId: sessionId ?? 'default',
+                    projectId: 'default',
+                    runId: sessionId ?? 'harness',
+                  },
+                  runId: sessionId ?? 'harness',
+                  stepMs: config.stepTimeoutMs,
+                  chunkMs: config.chunkTimeoutMs,
+                }),
+                [config.defaultModel],
+              ),
+            );
+            await piHarness.open({
+              models,
+              ...(config.piHarnessSqlitePath
+                ? {sqlitePath: config.piHarnessSqlitePath}
+                : {}),
+              extensions: [createSubagentExtension()],
+              onReport: report => {
+                logger.warn({report}, 'Pi Durable Harness diagnostic report');
+              },
+            });
+          }
+          session.attachPiHarness(piHarness);
         }
         if (dbBundle) {
           session.attachContextMemory(new ContextMemoryRepository(dbBundle.db));

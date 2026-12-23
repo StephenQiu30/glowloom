@@ -1,3 +1,4 @@
+import {fixtureProvider} from './pi-provider-fixture.js';
 import {McpSessionManagerService} from '../src/modules/mcp/mcp-session.service.js';
 import {ContextAssemblerService} from '../src/modules/context/context-assembler.service.js';
 import {ReasoningSanitizerService} from '../src/modules/reasoning/reasoning-sanitizer.service.js';
@@ -221,7 +222,8 @@ afterAll(async () => {
       })),
     });
     const team = createAgentTeam({
-      gatewayConfig: gateway,
+      defaultModel: gateway.defaultModel,
+      defaultStreamFactory: fixtureProvider(gateway),
       prompts: new PromptRegistry(undefined, logger),
       skills,
       pipelines,
@@ -638,7 +640,34 @@ afterAll(async () => {
     }
   });
 
-  it.each(['帮我改写', '你好'])(
+  it('asks for the missing original once without calling the model when no input or history is present', async () => {
+    const {identity, session} = await createSession();
+    const accepted = await service.startRun({
+      identity,
+      sessionId: session.id,
+      requestId: randomUUID(),
+      expectedExecutionRevision: 0,
+      goal: '帮我改写',
+      manifest: {model_key: 'test-model'},
+    });
+    await retryAssertion(
+      async () => {
+        const snapshot = await service.getRun(
+          identity,
+          String(accepted.root_run_id),
+        );
+        expect(
+          snapshot.events.filter(
+            event => event.event_type === 'interaction.requested',
+          ),
+        ).toHaveLength(1);
+      },
+      {timeout: 6000},
+    );
+    expect(requests).toHaveLength(0);
+  });
+
+  it.each(['帮我改写这段文字：灯塔亮了。', '你好'])(
     'routes %s through Pi without a redundant planning turn',
     async goal => {
       const {identity, session} = await createSession();

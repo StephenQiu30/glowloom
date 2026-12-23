@@ -1,4 +1,5 @@
 import {Injectable} from '@nestjs/common';
+import type {Message} from '@earendil-works/pi-ai';
 
 // Public progress is derived from the active role, never from provider thinking bytes.
 export class ReasoningProgress {
@@ -71,6 +72,7 @@ const SENSITIVE_PATTERNS: readonly RegExp[] = [
 ];
 
 export interface PublicHistoryTurn {
+  messages?: readonly Message[];
   role: 'user' | 'assistant';
   kind?: string;
   content: string;
@@ -102,10 +104,14 @@ export class ReasoningSanitizerService {
 
   stripReasoningFromCrossTurnHistory(
     turns: readonly PublicHistoryTurn[],
-  ): Array<{role: 'user' | 'assistant'; content: string}> {
+  ): PublicHistoryTurn[] {
     return turns
       .filter(turn => turn.kind !== 'reasoning' && turn.content.trim() !== '')
-      .map(turn => ({role: turn.role, content: turn.content}));
+      .map(turn => ({
+        role: turn.role,
+        content: turn.content,
+        ...(turn.messages ? {messages: turn.messages} : {}),
+      }));
   }
 
   extractInlineThinkBlocks(text: string): {

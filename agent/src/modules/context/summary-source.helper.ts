@@ -1,4 +1,5 @@
 import {createHash} from 'node:crypto';
+import type {Message} from '@earendil-works/pi-ai';
 import {
   evaluateMemoryWriteHygiene,
   normalizeMemoryText,
@@ -37,6 +38,7 @@ export function memorySourceRevision(source?: {
 }
 
 export type HistoryTurn = {
+  messages?: readonly Message[];
   role: 'user' | 'assistant';
   content: string;
   sequence?: number;

@@ -4,7 +4,7 @@ import type {ToolResultMessage} from '@earendil-works/pi-ai';
 import {
   referenceResult,
   projectReferenceFrames,
-} from '../src/modules/pi/reference-content.helper.js';
+} from '../src/modules/tool-calling/reference-content.helper.js';
 import {ContextCompactorService} from '../src/modules/context/context-compactor.service.js';
 import {TokenBudgetService} from '../src/modules/context/token-budget.service.js';
 

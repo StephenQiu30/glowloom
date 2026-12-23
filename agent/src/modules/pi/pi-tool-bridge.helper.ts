@@ -7,14 +7,10 @@ import {
   canReplayRead,
   resolveToolEffect,
 } from '../tool-calling/tool-policy.service.js';
-import {referenceResult} from './reference-content.helper.js';
+import {referenceResult} from '../tool-calling/reference-content.helper.js';
+import type {ToolDelivery} from '../tool-calling/tool-delivery.helper.js';
 
 export const MAX_TOOL_RESULT_CHARS = 24_000;
-
-export interface SceneDeliveryState {
-  required: boolean;
-  confirmed?: {toolCallId: string; createdCount: number};
-}
 
 interface ExecutableTool {
   description?: string;
@@ -39,25 +35,6 @@ export function truncateToolText(text: string, toolName: string): string {
   return `${head}\n\n...[工具 ${toolName} 输出共 ${text.length} 字符，已安全截断中间部分；如需更多请缩小查询范围或分页读取]...\n\n${tail}`;
 }
 
-export function extractProviderOptions(
-  modelSettings: Record<string, unknown> | undefined,
-): Record<string, unknown> | undefined {
-  if (!modelSettings) return undefined;
-  const options: Record<string, unknown> = {};
-  for (const key of [
-    'anthropic',
-    'openai',
-    'google',
-    'openaiCompatible',
-  ] as const) {
-    const value = modelSettings[key];
-    if (value && typeof value === 'object' && !Array.isArray(value)) {
-      options[key] = value;
-    }
-  }
-  return Object.keys(options).length > 0 ? options : undefined;
-}
-
 export function stableReadKey(name: string, args: unknown): string {
   const stable = JSON.stringify([name, args], (_, v: unknown) =>
     v && typeof v === 'object' && !Array.isArray(v)
@@ -74,7 +51,7 @@ export function stableReadKey(name: string, args: unknown): string {
 export function buildPiTools(
   toolset: Record<string, unknown>,
   onWriteUnknown?: () => void,
-  scene?: SceneDeliveryState,
+  delivery?: Pick<ToolDelivery, 'instructionsFor' | 'executionContext'>,
 ): AgentTool[] {
   const tools: AgentTool[] = [];
   for (const [name, resource] of Object.entries(toolset)) {
@@ -99,32 +76,35 @@ export function buildPiTools(
     tools.push({
       name,
       label: name,
-      description: tool.description ?? name,
+      description: [tool.description ?? name, delivery?.instructionsFor(name)]
+        .filter(Boolean)
+        .map(text => truncateToolText(text!, name))
+        .join('\n'),
       parameters,
       executionMode,
-      async execute(id, input, signal) {
+      async execute(id, input, signal, onUpdate) {
         signal?.throwIfAborted();
         if (tool.requireApproval) {
           throw new Error('This tool requires a creator approval');
         }
-        const result = await tool
-          .execute(input, {
+        onUpdate?.({content: [], details: {stage: 'executing'}});
+        let result: unknown;
+        try {
+          result = await tool.execute(input, {
             toolCallId: id,
-            ...(scene?.required &&
-            /^(?:glowloom_)?canvas_(?:create_scene|patch_nodes)$/.test(name)
-              ? {
-                  confirmScene: (createdCount: number) => {
-                    scene.confirmed = {toolCallId: id, createdCount};
-                  },
-                }
-              : {}),
+            ...delivery?.executionContext(name, id),
             ...(signal ? {abortSignal: signal} : {}),
-          })
-          .catch((error: unknown) => {
-            // An execution exception is not a confirmed tool rejection. Stop the entire generation.
-            if (effect === 'write') onWriteUnknown?.();
-            throw error;
           });
+        } catch {
+          if (effect === 'write') onWriteUnknown?.();
+          signal?.throwIfAborted();
+          throw new Error(
+            effect === 'write'
+              ? '写入结果待核实，请勿重试。'
+              : '无法完成工具调用。',
+          );
+        }
+        onUpdate?.({content: [], details: {stage: 'checking'}});
         const reference = referenceResult(name, input, result);
         if (reference) return reference;
         const rawText =
@@ -164,17 +144,4 @@ export function collectAssistantText(messages: readonly Message[]): string {
       .join(''),
   );
   return visible + filter.flush();
-}
-
-export function collectReasoning(messages: readonly Message[]): string {
-  const chunks: string[] = [];
-  for (const message of messages) {
-    if (message.role !== 'assistant') continue;
-    for (const part of message.content) {
-      if (part.type === 'thinking' && part.thinking.trim().length > 0) {
-        chunks.push(part.thinking.trim());
-      }
-    }
-  }
-  return chunks.join('\n\n');
 }

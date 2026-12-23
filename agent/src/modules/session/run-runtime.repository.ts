@@ -1,3 +1,4 @@
+import {restorePiHistory, type PiHistoryRow} from '../pi/pi-history.helper.js';
 import {Prisma, type PrismaClient} from '../../generated/prisma/client.js';
 import {AgentError} from '../../common/errors/agent.errors.js';
 import {promptSnapshotSchema} from '../../infrastructure/observability/prompt-registry.service.js';
@@ -104,47 +105,55 @@ export class RunRuntimeRepository {
     return rows[0];
   }
 
-  async conversationHistory(
-    runId: string,
-    includeCurrent = false,
-  ): Promise<
-    Array<{role: 'user' | 'assistant'; content: string; sequence: number}>
-  > {
-    const rows = await this.db.$queryRaw<
-      Array<{goal: string; content: string; revision: bigint}>
-    >`
+  async conversationHistory(runId: string, includeCurrent = false) {
+    const rows = await this.db.$queryRaw<PiHistoryRow[]>`
+      WITH RECURSIVE branch AS (
+        SELECT r.id, r.session_id, r.accepted_revision, 0 AS depth
+        FROM agent.service_runs r JOIN agent.service_sessions s ON s.id=r.session_id
+        WHERE r.id=${runId}::uuid AND s.archived_at IS NULL
+        UNION ALL
+        SELECT p.id,p.session_id,p.accepted_revision,b.depth+1 FROM branch b
+        LEFT JOIN agent.service_run_events anchor ON anchor.run_id=b.id AND anchor.event_type='run.accepted'
+        JOIN LATERAL (
+          SELECT prior.id,prior.session_id,prior.accepted_revision FROM agent.service_runs prior
+          WHERE prior.session_id=b.session_id AND prior.status='completed'
+            AND prior.accepted_revision < b.accepted_revision
+            AND (NOT coalesce(anchor.payload ? 'parent_run_id',false)
+              OR prior.id=(anchor.payload->>'parent_run_id')::uuid)
+          ORDER BY prior.accepted_revision DESC LIMIT 1
+        ) p ON true WHERE b.depth < 8
+      )
       SELECT previous.accepted_revision revision,
-       left(coalesce(previous.input->>'plain_text',previous.goal),2048) goal,
-       left(string_agg(reply.content,'' ORDER BY reply.seq,reply.part_index),4096) content
-      FROM agent.service_runs AS current
-      INNER JOIN agent.service_sessions s ON s.id=current.session_id AND s.archived_at IS NULL
-      INNER JOIN agent.service_runs AS previous ON previous.session_id=current.session_id
-      INNER JOIN agent.service_public_messages AS reply ON reply.run_id=previous.id AND reply.kind='assistant'
-      WHERE current.id=${runId}::uuid AND previous.status='completed'
-       AND (previous.accepted_revision < current.accepted_revision OR (${includeCurrent} AND previous.id=current.id))
+        previous.created_at AS created, reply.replied,
+        previous.manifest->>'model_key' AS model,
+        left(coalesce(previous.input->>'plain_text',previous.goal),8192) goal,
+        left(reply.content,16384) content,
+        finished.payload->'pi_turns' AS transcript,
+        coalesce((SELECT jsonb_agg(jsonb_build_object(
+          'request_id',q.payload->>'request_id', 'content',q.payload->>'content',
+          'message_id',ack.payload->>'message_id','timestamp',floor(extract(epoch from q.created_at)*1000)))
+          FROM agent.service_run_events q JOIN agent.service_run_events ack
+            ON ack.run_id=q.run_id AND ack.event_type='run.input.included'
+            AND ack.payload->>'attempt'=q.payload->>'attempt'
+            AND (ack.payload->'request_ids') ? (q.payload->>'request_id')
+          WHERE q.run_id=previous.id AND q.event_type='run.input.queued'),'[]'::jsonb) AS inputs
+      FROM branch b
+      JOIN agent.service_runs previous ON previous.id=b.id
+      JOIN agent.service_runs current ON current.id=${runId}::uuid
+      LEFT JOIN agent.service_run_events finished ON finished.run_id=previous.id AND finished.event_type='run.completed'
+      JOIN LATERAL (
+        SELECT string_agg(m.content,'' ORDER BY m.seq,m.part_index) content, max(m.created_at) replied
+        FROM agent.service_public_messages m WHERE m.run_id=previous.id AND m.kind='assistant'
+      ) reply ON reply.content IS NOT NULL
+      WHERE (${includeCurrent} OR b.depth>0) AND previous.status='completed'
        AND coalesce(previous.input->>'project_memory_version',previous.manifest->>'project_memory_version')
          IS NOT DISTINCT FROM coalesce(current.input->>'project_memory_version',current.manifest->>'project_memory_version')
        AND coalesce(previous.input->>'project_evidence_version',previous.manifest->>'project_evidence_version')
          IS NOT DISTINCT FROM coalesce(current.input->>'project_evidence_version',current.manifest->>'project_evidence_version')
-       AND NOT EXISTS (SELECT 1 FROM agent.service_run_events e WHERE e.run_id=previous.id
-        AND e.event_type='run.completed' AND e.payload ? 'memory_updates')
-      GROUP BY previous.id
-      ORDER BY previous.accepted_revision DESC
-      LIMIT 8
+       AND NOT coalesce(finished.payload ? 'memory_updates',false)
+      ORDER BY b.depth LIMIT 8
     `;
-    // Positions must remain stable after the bounded history window advances.
-    return rows.reverse().flatMap(row => [
-      {
-        role: 'user' as const,
-        content: row.goal,
-        sequence: Number(row.revision) * 2 - 1,
-      },
-      {
-        role: 'assistant' as const,
-        content: row.content,
-        sequence: Number(row.revision) * 2,
-      },
-    ]);
+    return rows.reverse().flatMap(restorePiHistory);
   }
 
   async renewLease(

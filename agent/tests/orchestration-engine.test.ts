@@ -1,3 +1,4 @@
+import {ToolPolicyService} from '../src/modules/tool-calling/tool-policy.service.js';
 import {describe, expect, it, jest} from '@jest/globals';
 import {
   buildPlanFromPipeline,
@@ -143,23 +144,19 @@ describe('Pi-Native Plan DAG helper, TaskOrchestrator, and ToolOrchestrator', ()
     ).toBeUndefined();
   });
 
-  it('exposes all authorized tools without regex domain hard-pruning unless stepAllowedTools is set', () => {
-    const toolOrchestrator = new ToolOrchestratorService();
+  it('narrows authorized tools to the explicit step allowlist', () => {
     const authorized = {
       glowloom_catalog_models: {mcp: {_meta: {effect: 'read'}}},
       glowloom_canvas_create_scene: {mcp: {_meta: {effect: 'write'}}},
       glowloom_read_project_evidence: {mcp: {_meta: {effect: 'read'}}},
     };
-
-    const full = toolOrchestrator.pruneToolsForIntent(authorized);
-    expect(full.prunedCount).toBe(0);
-    expect(Object.keys(full.tools)).toEqual(Object.keys(authorized));
-
-    const scoped = toolOrchestrator.pruneToolsForIntent(authorized, undefined, [
-      'catalog_models',
-    ]);
-    expect(Object.keys(scoped.tools)).toEqual(['glowloom_catalog_models']);
-    expect(scoped.prunedCount).toBe(2);
+    const scoped = new ToolPolicyService().filterStepTools(authorized, {
+      role: 'producer',
+      kind: 'retrieve',
+      allowedTools: ['catalog_models'],
+    });
+    expect(Object.keys(scoped)).toEqual(['glowloom_catalog_models']);
+    expect(Object.keys(authorized)).toHaveLength(3);
   });
 
   it('retries transient read errors up to 2 times and never retries write errors', async () => {

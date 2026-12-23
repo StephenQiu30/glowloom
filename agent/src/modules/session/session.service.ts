@@ -1,4 +1,4 @@
-import type {Agent} from '@earendil-works/pi-agent-core';
+import type {RunInput} from './run-input.types.js';
 import {InputIssue} from '../context/input-observation.helper.js';
 import {ReviewAgentClient} from '../delegation/review-agent.client.js';
 import {
@@ -63,6 +63,13 @@ import {
   deliverEpisode,
 } from '../delivery/run-delivery.service.js';
 import {CanvasNodeExecutionError} from '../pi/pi-team.service.js';
+import type {EntryId, PiHarnessService} from '../harness/pi-harness.service.js';
+import {
+  runPiHarnessTurn,
+  type ParkedHarnessApprovalRef,
+  type PiHarnessTurnInput,
+  type PiHarnessTurnResult,
+} from '../harness/pi-harness-turn.adapter.js';
 import type {SkillRegistry} from '../skill/skill-definition.loader.js';
 import type {SessionStore} from './session.repository.js';
 import type {
@@ -97,7 +104,6 @@ export interface SessionServiceOptions extends RunRuntimeOptions {
 export class SessionService implements AgentApplication {
   private readonly ownerId = `agent-${randomUUID()}`;
   private readonly activeControllers = new Map<string, AbortController>();
-  private readonly activeAgents = new Map<string, Agent>();
   private readonly approvals: SessionApprovalService;
   private readonly recovery: SessionRecoveryService;
 
@@ -110,6 +116,11 @@ export class SessionService implements AgentApplication {
   private sessionSummarizer: SessionSummarizerService | undefined;
   private gatewayOrchestrator: GatewayTextGenerator | undefined;
   private contextMemory: ContextMemoryRepository | undefined;
+  private piHarness: PiHarnessService | undefined;
+  private readonly parkedHarnessApprovals = new Map<
+    string,
+    ParkedHarnessApprovalRef
+  >();
 
   attachSessionSummarizer(provider: SessionSummarizerService): void {
     this.sessionSummarizer = provider;
@@ -121,6 +132,72 @@ export class SessionService implements AgentApplication {
 
   attachContextMemory(repository: ContextMemoryRepository): void {
     this.contextMemory = repository;
+  }
+
+  attachPiHarness(harness: PiHarnessService): void {
+    this.piHarness = harness;
+  }
+
+  async executeHarnessTurn(
+    input: PiHarnessTurnInput,
+  ): Promise<PiHarnessTurnResult> {
+    if (!this.piHarness?.isOpen) {
+      throw new AgentError(
+        'internal_error',
+        'Pi Durable Harness is not open on this Agent instance',
+        503,
+      );
+    }
+    try {
+      return await runPiHarnessTurn(this.piHarness, {
+        ...input,
+        onApprovalRequested: notice => {
+          this.parkedHarnessApprovals.set(input.runId, {
+            taskId: notice.taskId,
+            key: notice.key,
+          });
+          input.onApprovalRequested?.(notice);
+        },
+        onProjectedEvent: async event => {
+          this.options.eventBus.publish({
+            id: `${input.runId}:${Date.now()}`,
+            seq: 0,
+            runId: input.runId,
+            event: `harness.${event.type}`,
+            data: event as unknown as Record<string, unknown>,
+          });
+          await input.onProjectedEvent?.(event);
+        },
+      });
+    } finally {
+      this.parkedHarnessApprovals.delete(input.runId);
+    }
+  }
+
+  compactHarnessSession(sessionKey: string, instructions?: string) {
+    if (!this.piHarness?.isOpen) {
+      throw new AgentError(
+        'internal_error',
+        'Pi Durable Harness is not open on this Agent instance',
+        503,
+      );
+    }
+    return this.piHarness.compact(sessionKey, instructions);
+  }
+
+  forkHarnessSession(
+    sourceSessionKey: string,
+    targetSessionKey: string,
+    atEntryId: EntryId,
+  ) {
+    if (!this.piHarness?.isOpen) {
+      throw new AgentError(
+        'internal_error',
+        'Pi Durable Harness is not open on this Agent instance',
+        503,
+      );
+    }
+    return this.piHarness.fork(sourceSessionKey, targetSessionKey, atEntryId);
   }
 
   constructor(private readonly options: SessionServiceOptions) {
@@ -494,67 +571,50 @@ export class SessionService implements AgentApplication {
     return this.options.store.views.getMessage(identity, runId, messageId);
   }
 
-  applyDecision(input: ApplyDecisionInput) {
-    if (input.action === 'steer' || input.action === 'follow_up') {
-      const text =
-        typeof input.payload.content === 'string'
-          ? input.payload.content.trim()
-          : typeof input.payload.text === 'string'
-            ? input.payload.text.trim()
-            : '';
-      if (!text) {
-        throw new AgentError(
-          'invalid_request',
-          'steer/follow_up requires non-empty content',
-        );
-      }
-      const delivered =
-        input.action === 'steer'
-          ? this.steerRun(input.runId, text)
-          : this.followUpRun(input.runId, text);
-      return Promise.resolve({
-        decision_id: input.decisionId,
-        root_run_id: input.runId,
-        action: input.action,
-        status: delivered ? 'applied' : 'ignored',
-        authorization_revision: input.authorizationRevision,
+  async applyDecision(input: ApplyDecisionInput) {
+    const parked = this.parkedHarnessApprovals.get(input.runId);
+    if (parked && this.piHarness?.isOpen) {
+      this.parkedHarnessApprovals.delete(input.runId);
+      const reason =
+        typeof input.payload.reason === 'string'
+          ? input.payload.reason
+          : undefined;
+      await this.piHarness.deliverApprovalSignal(parked.taskId, parked.key, {
+        approved: input.action === 'approve',
+        decisionId: input.decisionId,
+        ...(reason ? {reason} : {}),
       });
     }
     return this.approvals.applyDecision(input);
   }
 
-  /** Inject a live steering message into an active stateful Pi Agent run. */
-  steerRun(runId: string, content: string): boolean {
-    const agent = this.activeAgents.get(runId);
-    if (!agent) return false;
-    agent.steer({role: 'user', content, timestamp: Date.now()});
-    void this.options.eventBus
-      .publish({
-        id: `live:steer:${Date.now()}`,
-        seq: 0,
-        runId,
-        event: 'run.steered',
-        data: {root_run_id: runId, content},
-      })
-      .catch(() => {});
-    return true;
-  }
-
-  /** Queue a follow-up message on an active stateful Pi Agent run. */
-  followUpRun(runId: string, content: string): boolean {
-    const agent = this.activeAgents.get(runId);
-    if (!agent) return false;
-    agent.followUp({role: 'user', content, timestamp: Date.now()});
-    void this.options.eventBus
-      .publish({
-        id: `live:followup:${Date.now()}`,
-        seq: 0,
-        runId,
-        event: 'run.followup_queued',
-        data: {root_run_id: runId, content},
-      })
-      .catch(() => {});
-    return true;
+  async submitRunInput(
+    scope: InteractionScope,
+    input: RunInput,
+    replayOnly: boolean,
+  ) {
+    const result = await this.options.store.inputs.submit(
+      scope,
+      input,
+      replayOnly,
+    );
+    if (!replayOnly && this.piHarness?.isOpen) {
+      const forward =
+        input.mode === 'steer'
+          ? this.piHarness.steer(
+              scope.sessionId,
+              input.content,
+              input.request_id,
+            )
+          : this.piHarness.followUp(
+              scope.sessionId,
+              input.content,
+              input.request_id,
+            );
+      await forward.catch(() => undefined);
+    }
+    if (result.event) await this.publishEvents([result.event]);
+    return result.sequence;
   }
 
   listRunEventsAfter(
@@ -706,9 +766,6 @@ export class SessionService implements AgentApplication {
         onPhase: current => {
           phase = current;
         },
-        onAgentReady: agent => {
-          this.activeAgents.set(runId, agent);
-        },
       });
       const {
         root,
@@ -767,11 +824,7 @@ export class SessionService implements AgentApplication {
       const generated = graph
         ? await root.runCanvas(graph, userGoal)
         : await root.generate(userGoal);
-      const {
-        plan: lastTaskPlan,
-        intent: lastIntentClassification,
-        criticAdjusted: lastCriticAdjusted,
-      } = root;
+      const lastTaskPlan = root.plan;
       const persistedCanvasScene = tools.scene;
       if (signal.aborted) return;
 
@@ -791,6 +844,12 @@ export class SessionService implements AgentApplication {
         'completed',
         'run.completed',
         {
+          ...(root.turns?.length
+            ? {
+                pi_turns: {version: 1, items: root.turns},
+                ...(root.truncated ? {truncated: true} : {}),
+              }
+            : {}),
           ...(evidence.sources.length
             ? {project_evidence: evidence.sources}
             : {}),
@@ -801,13 +860,15 @@ export class SessionService implements AgentApplication {
           Object.values(runtime.observation).some(Boolean)
             ? {input_observation: runtime.observation}
             : {}),
-          ...(lastIntentClassification ? {intent: root.intentSummary} : {}),
           ...(lastTaskPlan ? {task_plan: planProgress(lastTaskPlan)} : {}),
           ...details,
         },
         {
           leaseOwner: this.ownerId,
           assistantText,
+          ...(root.turns?.length
+            ? {messageId: root.turns.at(-1)!.messageId}
+            : {}),
           ...(reasoningProgress.summary()
             ? {reasoningText: reasoningProgress.summary()}
             : {}),
@@ -818,7 +879,6 @@ export class SessionService implements AgentApplication {
       runTracer?.recordScore?.('evidence_hit_count', evidence.sources.length);
       if (lastTaskPlan) {
         runTracer?.recordScore?.('replan_count', lastTaskPlan.replanCount);
-        runTracer?.recordScore?.('critic_adjusted', lastCriticAdjusted ? 1 : 0);
       }
       await this.publishEvents(completedEvents);
       runTracer?.finish({
@@ -826,18 +886,11 @@ export class SessionService implements AgentApplication {
         evidenceCount: evidence.sources.length,
         memoryUpdateCount: memoryUpdates.length,
         hasCanvasScene: Boolean(persistedCanvasScene),
-        ...(lastIntentClassification
-          ? {
-              intentDomain: lastIntentClassification.primaryDomain,
-              intentComplexity: lastIntentClassification.complexity,
-            }
-          : {}),
         ...(lastTaskPlan
           ? {
               taskPlanId: lastTaskPlan.planId,
               planStepCount: lastTaskPlan.steps.length,
               replanCount: lastTaskPlan.replanCount,
-              criticAdjusted: lastCriticAdjusted,
             }
           : {}),
       });
@@ -862,6 +915,7 @@ export class SessionService implements AgentApplication {
           : cause instanceof Error &&
               [
                 'agent_no_progress',
+                'agent_output_truncated',
                 'plan_step_write_receipt_unconfirmed',
               ].includes(cause.message)
             ? cause.message
@@ -932,7 +986,6 @@ export class SessionService implements AgentApplication {
     } finally {
       clearInterval(leaseTimer);
       this.activeControllers.delete(runId);
-      this.activeAgents.delete(runId);
       await runtime?.tools.close();
     }
   }

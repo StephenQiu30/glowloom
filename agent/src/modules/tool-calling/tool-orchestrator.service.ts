@@ -1,6 +1,5 @@
 import {Injectable} from '@nestjs/common';
 import {ZodError} from 'zod';
-import type {IntentClassification} from '../../common/intent.types.js';
 import {setTimeout as delay} from 'node:timers/promises';
 import {
   canReplayRead,
@@ -22,17 +21,6 @@ export interface ToolTelemetryEvent {
   retryCount: number;
   ok: boolean;
   errorCategory?: ToolErrorCategory;
-}
-
-export interface PrunedToolsetResult<T> {
-  tools: Record<string, T>;
-  totalBefore: number;
-  totalAfter: number;
-  prunedCount: number;
-}
-
-function canonicalName(name: string): string {
-  return name.replace(/^glowloom_/, '');
 }
 
 export function classifyToolError(error: unknown): ToolErrorCategory {
@@ -58,15 +46,6 @@ export function classifyToolError(error: unknown): ToolErrorCategory {
     return 'conflict_error';
   }
   if (
-    msg.includes('validation') ||
-    msg.includes('invalid_argument') ||
-    msg.includes('invalid input') ||
-    msg.includes('zod') ||
-    msg.includes('required')
-  ) {
-    return 'validation_error';
-  }
-  if (
     msg.includes('timeout') ||
     msg.includes('timed out') ||
     msg.includes('etimedout') ||
@@ -87,51 +66,12 @@ export function classifyToolError(error: unknown): ToolErrorCategory {
 /**
  * Intent-Scoped Tool Pruning & Supervised Execution Layer (Design 56 §4.2):
  *
- * 1. Prunes authorized tools to the minimal domain subset (`BaseAuthorized ∩ DomainAllowed`),
- *    strictly shrinking and never expanding `ToolPolicyService` 4-way permissions.
- * 2. Supervises tool execution with read-only exponential backoff retry (max 2),
+ * Supervises tool execution with read-only exponential backoff retry (max 2),
  *    zero blind retries on write tools, structured validation self-repair hints,
  *    and unified latency/category telemetry.
  */
 @Injectable()
 export class ToolOrchestratorService {
-  pruneToolsForIntent<T>(
-    authorizedTools: Record<string, T>,
-    _classification?: IntentClassification,
-    stepAllowedTools?: readonly string[],
-  ): PrunedToolsetResult<T> {
-    const entries = Object.entries(authorizedTools);
-    const totalBefore = entries.length;
-    if (totalBefore === 0) {
-      return {tools: {}, totalBefore: 0, totalAfter: 0, prunedCount: 0};
-    }
-
-    // Only explicit step allowlists narrow the toolset; never regex-prune
-    // authorized tools based on guessed intent domains.
-    if (stepAllowedTools !== undefined) {
-      const allowSet = new Set(stepAllowedTools.map(canonicalName));
-      const scoped = Object.fromEntries(
-        entries.filter(
-          ([name]) => allowSet.has(name) || allowSet.has(canonicalName(name)),
-        ),
-      );
-      const totalAfter = Object.keys(scoped).length;
-      return {
-        tools: scoped,
-        totalBefore,
-        totalAfter,
-        prunedCount: totalBefore - totalAfter,
-      };
-    }
-
-    return {
-      tools: {...authorizedTools},
-      totalBefore,
-      totalAfter: totalBefore,
-      prunedCount: 0,
-    };
-  }
-
   superviseToolset<T extends Record<string, unknown>>(
     toolset: T,
     options: {
@@ -239,14 +179,12 @@ export class ToolOrchestratorService {
                 errorCategory: category,
               });
               if (category === 'validation_error') {
-                const detail =
-                  error instanceof ZodError
-                    ? error.issues
-                        .map(i => `${i.path.join('.') || 'root'}: ${i.message}`)
-                        .join('; ')
-                    : error instanceof Error
-                      ? error.message
-                      : String(error);
+                // Only a typed pre-dispatch schema error permits correction.
+                // Never reflect database, transport or third-party exceptions.
+                if (!(error instanceof ZodError)) throw error;
+                const detail = error.issues
+                  .map(i => `${i.path.join('.') || 'root'}: ${i.code}`)
+                  .join('; ');
                 return {
                   isError: true,
                   status: 'validation_error',

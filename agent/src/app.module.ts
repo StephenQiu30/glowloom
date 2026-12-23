@@ -9,6 +9,7 @@ import {DeliveryModule} from './modules/delivery/delivery.module.js';
 import type {PromptRegistry} from './infrastructure/observability/prompt-registry.service.js';
 import {GatewayModule} from './modules/gateway/gateway.module.js';
 import {GovernanceModule} from './modules/governance/governance.module.js';
+import {HarnessModule} from './modules/harness/harness.module.js';
 import {HitlModule} from './modules/hitl/hitl.module.js';
 import {McpModule} from './modules/mcp/mcp.module.js';
 import {SessionSummarizerService} from './modules/context/session-summarizer.service.js';
@@ -44,6 +45,7 @@ export class AppModule {
         DeliveryModule,
         ToolCallingModule,
         McpModule,
+        HarnessModule,
         HitlModule,
         GovernanceModule.register({
           serviceToken: options.serviceToken,

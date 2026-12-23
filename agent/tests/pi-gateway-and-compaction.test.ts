@@ -1,3 +1,5 @@
+import {createRunProgress} from '../src/modules/session/run-progress.helper.js';
+import type {GatewayTextInput} from '../src/modules/gateway/gateway.types.js';
 import {createDelegationRecorder} from '../src/modules/session/delegation-recorder.helper.js';
 import type {RunEvent} from '../src/modules/session/session.types.js';
 import {describe, expect, it, jest} from '@jest/globals';
@@ -24,7 +26,7 @@ import {
 } from '../src/modules/pi/pi-gateway.adapter.js';
 import {
   createScopedPiProducer,
-  type PiRuntimeEvent,
+  type PiDelegationEvent,
   type ScopedPiStreamFactoryInput,
 } from '../src/modules/pi/pi-producer.service.js';
 
@@ -151,12 +153,22 @@ function createStubStreamFactory(
   });
 }
 
+function publicEvents() {
+  const frames: Array<{event: string; data: Record<string, unknown>}> = [];
+  const {onEvent} = createRunProgress('run', {
+    publish: async frame => {
+      frames.push(frame);
+    },
+  });
+  return {frames, onEvent};
+}
+
 describe('Pi runtime completeness, gateway adapter, and context compaction', () => {
-  it('forwards providerOptions, streams CoT & text deltas via onEvent, and returns collected reasoning', async () => {
-    let seenProviderOptions: unknown;
+  it('projects native Pi chunks by content index and never returns private reasoning', async () => {
+    let seen: ScopedPiStreamFactoryInput | undefined;
     const descriptor = piModelFromKey('test-model');
     const streamFactory = (input: ScopedPiStreamFactoryInput) => {
-      seenProviderOptions = input.providerOptions;
+      seen = input;
       return {
         descriptor,
         streamFn: (model => {
@@ -217,7 +229,7 @@ describe('Pi runtime completeness, gateway adapter, and context compaction', () 
       };
     };
 
-    const events: PiRuntimeEvent[] = [];
+    const {frames, onEvent} = publicEvents();
     const producer = createScopedPiProducer({
       streamFactory,
       prompts,
@@ -230,24 +242,29 @@ describe('Pi runtime completeness, gateway adapter, and context compaction', () 
       maxSteps: 4,
       streaming: true,
       abortSignal: new AbortController().signal,
-      modelSettings: {
-        timeout: {stepMs: 10_000, chunkMs: 5_000},
-        anthropic: {thinking: {type: 'enabled', budgetTokens: 4096}},
-      },
-      onEvent: event => events.push(event),
+      timeout: {stepMs: 10_000, chunkMs: 5_000},
+      onEvent,
     });
 
-    expect(seenProviderOptions).toEqual({
-      anthropic: {thinking: {type: 'enabled', budgetTokens: 4096}},
-    });
+    expect(seen).toEqual({stepMs: 10_000, chunkMs: 5_000, streaming: true});
     expect(result.text).toBe('未提前泄露。');
-    expect(result.reasoning).toContain('先核对第4集戒指刻字');
-    expect(events.map(e => e.type)).toEqual([
-      'reasoning.start',
-      'reasoning.delta',
-      'reasoning.end',
-      'text.delta',
-      'text.delta',
+    expect(JSON.stringify([frames, result])).not.toContain(
+      '先核对第4集戒指刻字',
+    );
+    expect(frames.map(frame => frame.event)).toEqual([
+      'assistant.reasoning.start',
+      'assistant.reasoning.delta',
+      'assistant.reasoning.end',
+      'assistant.text.delta',
+      'assistant.text.delta',
+    ]);
+    expect(
+      frames
+        .slice(-2)
+        .map(frame => [frame.data.content_index, frame.data.offset]),
+    ).toEqual([
+      [1, 0],
+      [1, 3],
     ]);
   });
 
@@ -303,8 +320,8 @@ describe('Pi runtime completeness, gateway adapter, and context compaction', () 
           return {
             toolCalls: ['writer', 'reviewer'].map(id => ({
               id,
-              name: 'delegate_' + id,
-              arguments: {task: '复核角色设定'},
+              name: 'delegate',
+              arguments: {expert: id, task: '复核角色设定'},
             })),
             stopReason: 'toolUse',
           };
@@ -352,13 +369,11 @@ describe('Pi runtime completeness, gateway adapter, and context compaction', () 
         recordDelegation,
         maxSteps: 6,
         abortSignal: new AbortController().signal,
-        toolsets: {
-          glowloom: {
-            script_tool: {
-              mcp: {_meta: {effect, roles: ['scriptwriter']}},
-              inputSchema: z.object({}),
-              execute: async () => 'ok',
-            },
+        tools: {
+          script_tool: {
+            mcp: {_meta: {effect, roles: ['scriptwriter']}},
+            inputSchema: z.object({}),
+            execute: async () => 'ok',
           },
         },
       });
@@ -412,7 +427,7 @@ describe('Pi runtime completeness, gateway adapter, and context compaction', () 
         },
       }),
     ).rejects.toThrow('offline');
-    const records: PiRuntimeEvent[] = [];
+    const records: PiDelegationEvent[] = [];
     await expect(
       producer.generate('复核', {
         ...opts,
@@ -430,7 +445,7 @@ describe('Pi runtime completeness, gateway adapter, and context compaction', () 
     expect(turnFn).not.toHaveBeenCalled();
   });
 
-  it('reports truncated expert work and an empty producer continuation as incomplete', async () => {
+  it('never invents a continuation or spends another turn after length truncation', async () => {
     let calls = 0;
     const producer = createScopedPiProducer({
       streamFactory: createStubStreamFactory(async () => {
@@ -453,7 +468,7 @@ describe('Pi runtime completeness, gateway adapter, and context compaction', () 
         role: 'continuity_reviewer',
         delegationId: 'review',
       },
-      onEvent: e => {
+      recordDelegation: async e => {
         events.push(e);
       },
     });
@@ -462,10 +477,10 @@ describe('Pi runtime completeness, gateway adapter, and context compaction', () 
       expect.objectContaining({type: 'delegation.end', isError: true}),
     );
     expect((await producer.generate('总结', opts)).truncated).toBe(true);
-    expect(calls).toBe(3);
+    expect(calls).toBe(2);
   });
 
-  it('executes read tools in parallel, truncates oversized tool output, isolates producerInstructions from experts, and recovers from length truncation', async () => {
+  it('executes read tools in parallel, truncates oversized tool output, isolates producerInstructions from experts, and returns truncated text for explicit continuation', async () => {
     let callNum = 0;
     const seenSystems: string[] = [];
     const streamFactory = createStubStreamFactory(async transcript => {
@@ -495,8 +510,11 @@ describe('Pi runtime completeness, gateway adapter, and context compaction', () 
           toolCalls: [
             {
               id: 'tc-del',
-              name: 'delegate_continuity_reviewer',
-              arguments: {task: '复核道具连续性'},
+              name: 'delegate',
+              arguments: {
+                expert: 'continuity_reviewer',
+                task: '复核道具连续性',
+              },
             },
           ],
           stopReason: 'toolUse',
@@ -508,13 +526,12 @@ describe('Pi runtime completeness, gateway adapter, and context compaction', () 
         return {text: '专家核查：无冲突 [E1]', stopReason: 'stop'};
       }
 
-      // Turn 4: Producer stops with length (triggers automatic continuation)
+      // Turn 4: Producer stops with length
       if (callNum === 4) {
         return {text: '结论前半段：', stopReason: 'length'};
       }
 
-      // Turn 5: Continuation completes cleanly
-      return {text: '无冲突 [E1]。', stopReason: 'stop'};
+      throw new Error('unexpected automatic continuation');
     });
 
     let activeReads = 0;
@@ -552,16 +569,15 @@ describe('Pi runtime completeness, gateway adapter, and context compaction', () 
       maxTotalTurns: 12,
       maxExpertSteps: 4,
       abortSignal: new AbortController().signal,
-      toolsets: {
-        glowloom: {
-          read_a: makeReadTool(true),
-          read_b: makeReadTool(false),
-        },
+      tools: {
+        read_a: makeReadTool(true),
+        read_b: makeReadTool(false),
       },
     });
 
     expect(peakParallelReads).toBe(2);
-    expect(result.text).toBe('结论前半段：无冲突 [E1]。');
+    expect(result).toMatchObject({text: '结论前半段：', truncated: true});
+    expect(callNum).toBe(4);
     // Producer system prompt has both producerInstructions & sharedInstructions
     expect(seenSystems[0]).toContain('ONLY_PRODUCER_JSON_CONTRACT');
     expect(seenSystems[0]).toContain('SHARED_EVIDENCE_E1');
@@ -572,19 +588,21 @@ describe('Pi runtime completeness, gateway adapter, and context compaction', () 
 
   it('bridges GatewayOrchestratorService into Pi via PiGatewayAdapter (streaming and buffered)', async () => {
     const orchestrator = {
-      async *streamText() {
-        yield {
-          dispatchId: 'd1',
-          attemptId: 'a1',
-          frameType: 'reasoning_delta',
-          reasoningDelta: '网关思考中',
-        };
-        yield {
-          dispatchId: 'd1',
-          attemptId: 'a1',
-          frameType: 'text_delta',
-          textDelta: '来自独立网关的流式回复',
-        };
+      async *streamText(input: GatewayTextInput) {
+        const partial = assistantMessage(piModelFromKey('local'));
+        const delta = '来自独立网关的流式回复';
+        partial.content.push(
+          {type: 'thinking', thinking: '网关思考中'},
+          {type: 'text', text: delta},
+        );
+        input.onPiProgress?.({type: 'start', partial});
+        input.onPiProgress?.({
+          type: 'text_delta',
+          partial,
+          delta,
+          contentIndex: 1,
+        });
+        input.onAssistantMessage?.(partial);
         yield {
           dispatchId: 'd1',
           attemptId: 'a1',
@@ -601,7 +619,13 @@ describe('Pi runtime completeness, gateway adapter, and context compaction', () 
           },
         };
       },
-      async generateText() {
+      async generateText(input: GatewayTextInput) {
+        const msg = assistantMessage(piModelFromKey('local'));
+        msg.content.push(
+          {type: 'thinking', thinking: '非流式思考'},
+          {type: 'text', text: '来自独立网关的非流式回复'},
+        );
+        input.onAssistantMessage?.(msg);
         return {
           dispatchId: 'd2',
           attemptId: 'a2',
@@ -654,7 +678,7 @@ describe('Pi runtime completeness, gateway adapter, and context compaction', () 
       abortSignal: new AbortController().signal,
     });
     expect(streamed.text).toBe('来自独立网关的流式回复');
-    expect(streamed.reasoning).toBe('网关思考中');
+    expect(JSON.stringify(streamed)).not.toContain('网关思考中');
 
     const buffered = await producer.generate('测试非流式网关', {
       maxSteps: 3,
@@ -662,7 +686,7 @@ describe('Pi runtime completeness, gateway adapter, and context compaction', () 
       abortSignal: new AbortController().signal,
     });
     expect(buffered.text).toBe('来自独立网关的非流式回复');
-    expect(buffered.reasoning).toBe('非流式思考');
+    expect(JSON.stringify(buffered)).not.toContain('非流式思考');
   });
 
   it('folds oversized historical tool results in-loop and persists idempotent session summaries', async () => {
@@ -727,62 +751,128 @@ describe('Pi runtime completeness, gateway adapter, and context compaction', () 
     expect(saveContextSummary).toHaveBeenCalledTimes(1);
   });
 
-  it('exposes the stateful Pi Agent via onAgentReady and supports live steer() mid-run', async () => {
-    let turns = 0;
-    const seenUserTexts: string[] = [];
-    let liveAgent: import('@earendil-works/pi-agent-core').Agent | undefined;
+  it('drains durable steering before follow-up through Pi and acknowledges only projected turns', async () => {
+    const seen: string[] = [];
+    const included: string[][] = [];
+    const {frames: progress, onEvent} = publicEvents();
+    let read = false;
+    let ready = false;
     const producer = createScopedPiProducer({
       streamFactory: createStubStreamFactory(async transcript => {
-        turns += 1;
-        const users = transcript.messages
-          .filter(m => m.role === 'user')
-          .map(m => (typeof m.content === 'string' ? m.content : ''));
-        seenUserTexts.push(users.at(-1) ?? '');
-        if (turns === 1) {
+        const last = transcript.messages.findLast(m => m.role === 'user');
+        seen.push(String(last?.content));
+        expect(included).toHaveLength(Math.max(0, seen.length - 2));
+        if (seen.length === 1) {
           return {
             toolCalls: [{id: 'tc-1', name: 'read_info', arguments: {}}],
             stopReason: 'toolUse',
           };
         }
-        return {
-          text: `已按纠偏完成：${users.at(-1) ?? ''}`,
-          stopReason: 'stop',
-        };
+        return {text: '回答' + seen.length, stopReason: 'stop'};
       }),
       prompts,
       workspace: undefined,
       stageOnly: false,
       experts: [],
     });
-
-    const result = await producer.generate('初始任务：生成四镜', {
+    const close = jest.fn(async () => {});
+    const result = await producer.generate('四镜', {
       maxSteps: 4,
       abortSignal: new AbortController().signal,
-      onAgentReady: agent => {
-        liveAgent = agent;
-      },
-      toolsets: {
-        glowloom: {
-          read_info: {
-            mcp: {_meta: {effect: 'read', roles: ['producer']}},
-            inputSchema: z.object({}),
-            async execute() {
-              liveAgent?.steer({
-                role: 'user',
-                content: '改令：改成两镜夜景',
-                timestamp: Date.now(),
-              });
-              return 'read-ok';
+      onEvent,
+      liveInputs: {
+        open: async () => {},
+        read: async () => {
+          if (!ready || read) return [];
+          read = true;
+          return [
+            {
+              seq: 4,
+              requestId: 'after',
+              mode: 'follow_up',
+              content: '再写声音',
+              timestamp: 123,
             },
+            {
+              seq: 5,
+              requestId: 'now',
+              mode: 'steer',
+              content: '改成两镜夜景',
+              timestamp: 124,
+            },
+          ];
+        },
+        included: async (_attempt, _messageId, ids) => {
+          included.push(ids);
+        },
+        close,
+      },
+      tools: {
+        read_info: {
+          mcp: {_meta: {effect: 'read', roles: ['producer']}},
+          inputSchema: z.object({}),
+          async execute() {
+            ready = true;
+            return 'private-read-result';
           },
         },
       },
     });
+    expect(seen).toEqual(['四镜', '改成两镜夜景', '再写声音']);
+    expect(included).toEqual([['now'], ['after']]);
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(result.text).toBe('回答3');
+    expect(
+      progress.map(e => e.event).filter(t => t.startsWith('tool.')),
+    ).toEqual([
+      'tool.started',
+      'tool.progress',
+      'tool.progress',
+      'tool.completed',
+    ]);
+    expect(JSON.stringify(progress)).not.toContain('private-read-result');
+    expect(JSON.stringify(result.turns)).not.toContain('private-read-result');
+    expect(result.turns?.map(t => t.inputIds)).toEqual([
+      [],
+      ['now'],
+      ['after'],
+    ]);
+    expect(result.turns?.[0]?.tools).toEqual([
+      {id: 'tc-1', name: 'read_info', isError: false},
+    ]);
+  });
 
-    expect(liveAgent).toBeDefined();
-    expect(turns).toBe(2);
-    expect(seenUserTexts).toEqual(['初始任务：生成四镜', '改令：改成两镜夜景']);
-    expect(result.text).toBe('已按纠偏完成：改令：改成两镜夜景');
+  it('keeps the original request when an active run receives later user messages', () => {
+    const compactor = new ContextCompactorService(new TokenBudgetService());
+    const goal: Message = {
+      role: 'user',
+      content: '只允许改文字'.repeat(500),
+      timestamp: 1,
+    };
+    const messages: Message[] = [
+      goal,
+      {
+        ...assistantMessage(piModelFromKey('test')),
+        content: [{type: 'text', text: '已确认'}],
+      },
+      {role: 'user', content: '加一句旁白', timestamp: 2},
+    ];
+    expect(() =>
+      compactor.compactInLoopMessages(messages, 100, goal),
+    ).toThrow();
+    expect(
+      compactor.compactInLoopMessages(messages, 100, messages[2]).messages,
+    ).toEqual(messages.slice(2));
+  });
+
+  it('rejects overflowing protected context instead of synthesizing a user message', () => {
+    const compactor = new ContextCompactorService(new TokenBudgetService());
+    expect(() =>
+      compactor.compactInLoopMessages(
+        [{role: 'user', content: '内容'.repeat(4000), timestamp: 1}],
+        100,
+      ),
+    ).toThrow();
   });
 
   it('compacts long histories atomically without splitting assistant(toolCall) and toolResult pairs', () => {
@@ -824,6 +914,9 @@ describe('Pi runtime completeness, gateway adapter, and context compaction', () 
 
     const compacted = compactor.compactInLoopMessages(messages, 400);
     expect(compacted.trimmedMessages).toBeGreaterThan(0);
+    expect(
+      compacted.messages.every(message => messages.includes(message)),
+    ).toBe(true);
 
     // Every toolResult in compacted messages MUST have its matching toolCall in an earlier assistant message.
     const seenCalls = new Set<string>();

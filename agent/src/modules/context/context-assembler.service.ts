@@ -1,5 +1,5 @@
+import type {Message} from '@earendil-works/pi-ai';
 import {Injectable} from '@nestjs/common';
-import type {OrchestrationAuditSummary} from '../../common/intent.types.js';
 import {ReasoningSanitizerService} from '../reasoning/reasoning-sanitizer.service.js';
 import type {PublicHistoryTurn} from '../reasoning/reasoning-sanitizer.service.js';
 import {
@@ -78,12 +78,11 @@ export interface ContextManifest {
   droppedHistoryCount: number;
   droppedEvidenceCount: number;
   droppedCrossSessionCount: number;
-  orchestration?: OrchestrationAuditSummary;
 }
 
 export interface AssembledContext {
   systemPrompt: string;
-  history: Array<{role: 'user' | 'assistant'; content: string}>;
+  history: Message[];
   userPrompt: string;
   manifest: ContextManifest;
 }
@@ -204,21 +203,39 @@ export class ContextAssemblerService {
       this.reasoningSanitizer.stripReasoningFromCrossTurnHistory(
         input.recentHistory ?? [],
       );
-    const keptReversed: Array<{role: 'user' | 'assistant'; content: string}> =
-      [];
+    const keptReversed: Message[][] = [];
     let droppedHistoryCount = 0;
-    for (let i = cleanHistory.length - 1; i >= 0; i -= 1) {
-      const turn = cleanHistory[i]!;
-      const cost = this.tokenBudget.estimateTokens(turn.content);
-      if (usedTokens + cost <= budget.availableInputTokens) {
-        keptReversed.push(turn);
-        usedTokens += cost;
-      } else {
+    for (let i = cleanHistory.length - 1; i > 0; i -= 2) {
+      const user = cleanHistory[i - 1]!;
+      const reply = cleanHistory[i]!;
+      if (
+        user.role !== 'user' ||
+        reply.role !== 'assistant' ||
+        !user.messages?.length ||
+        !reply.messages?.length
+      ) {
+        droppedHistoryCount += 2;
+        continue;
+      }
+      const pair = [...user.messages, ...reply.messages];
+      const cost = pair.reduce(
+        (sum, msg) =>
+          sum +
+          this.tokenBudget.estimateTokens(
+            typeof msg.content === 'string'
+              ? msg.content
+              : JSON.stringify(msg.content),
+          ),
+        0,
+      );
+      if (usedTokens + cost > budget.availableInputTokens) {
         droppedHistoryCount += i + 1;
         break;
       }
+      keptReversed.push(pair);
+      usedTokens += cost;
     }
-    const history = keptReversed.reverse();
+    const history = keptReversed.reverse().flat();
 
     // L2-B Cross-session episodic memory: strictly capped at min(8% window, 1200 tokens)
     // and allocated only from remaining budget so it never displaces [E1] or recent turns.

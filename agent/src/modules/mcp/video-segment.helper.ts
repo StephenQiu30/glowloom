@@ -1,5 +1,5 @@
 import {runIdentifier} from '../../infrastructure/identity/run-identifier.helper.js';
-import {referenceResult} from '../pi/reference-content.helper.js';
+import {referenceResult} from '../tool-calling/reference-content.helper.js';
 import {type DomainSnapshot} from '../skill/skill-domains.loader.js';
 import {
   executable,

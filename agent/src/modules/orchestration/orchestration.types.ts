@@ -1,14 +1,14 @@
-import type {IntentDomain} from '../../common/intent.types.js';
-export type {
-  IntentDomain,
-  IntentClassification,
-  ExecutionComplexity,
-  OrchestrationAuditSummary,
-} from '../../common/intent.types.js';
 import type {BudgetReservation} from '../../common/run-budget.types.js';
 import type {GatewayDispatchIdentity} from '../gateway/gateway.types.js';
 
-export type OrchestratorMode = 'auto' | 'rule_only' | 'off';
+export type PlanStepDomain =
+  | 'qa_chat'
+  | 'knowledge_research'
+  | 'canvas_design'
+  | 'script_creation'
+  | 'media_generation'
+  | 'memory_preference'
+  | 'composite_workflow';
 
 export type PlanStepKind =
   'retrieve' | 'reason' | 'tool' | 'delegate' | 'review' | 'approval';
@@ -39,7 +39,7 @@ export interface TaskPlanStep {
   title: string;
   kind: PlanStepKind;
   role: PlanStepRole;
-  domain: IntentDomain;
+  domain: PlanStepDomain;
   dependsOn: string[];
   allowedTools: string[];
   optional: boolean;
@@ -70,7 +70,6 @@ export interface GatewayTextGenerator {
     maxOutputTokens?: number;
     temperature?: number;
     reasoningEffort?: 'none' | 'low' | 'medium' | 'high';
-    purpose?: 'intent';
     reserveModelRequest?: () => Promise<BudgetReservation>;
     timeoutMs?: number;
     signal?: AbortSignal;

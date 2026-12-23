@@ -43,11 +43,16 @@ export class SessionPlanService implements PlanProgress {
 
   current: TaskPlanSnapshot | undefined;
 
-  journal(): OperationJournal {
+  // An authored step already owns its frozen row. Only unplanned tools
+  // use the separate run journal; the two ordinals must never compete.
+  journal(planId: string, version: number, stepId: string): OperationJournal {
     return (operation, receiptId) =>
-      this.options.repository.recordRunOperation(
+      this.options.repository.recordOperation(
         this.options.runId,
         this.options.owner,
+        planId,
+        version,
+        stepId,
         operation,
         receiptId,
       );

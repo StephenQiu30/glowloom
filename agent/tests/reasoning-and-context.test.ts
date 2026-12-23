@@ -1,3 +1,4 @@
+import {historyAssistant} from '../src/modules/pi/pi-history.helper.js';
 import {describe, expect, it, jest} from '@jest/globals';
 import {FsSkillProvider} from '../src/modules/skill/providers/fs-skill.provider.js';
 import {SkillParserService} from '../src/modules/skill/skill-parser.service.js';
@@ -31,7 +32,6 @@ function createContext(
     sessionId: 'session',
     signal: new AbortController().signal,
     modelKey: undefined,
-    modelProtocol: undefined,
     modelWindow: 16384,
     outputLimit: 512,
     promptDigest: 'a'.repeat(64),
@@ -70,7 +70,7 @@ describe('ReasoningModule, ContextModule & ToolCallingModule', () => {
     for (let i = 0; i < 3; i++) {
       expect(await context.load()).toMatchObject({
         packages: [],
-        routerSkillCandidates: [],
+        availableSkills: [],
       });
     }
   });
@@ -78,13 +78,7 @@ describe('ReasoningModule, ContextModule & ToolCallingModule', () => {
     const discover = jest.fn(async () => []);
     const context = createContext(discover, [], true);
     const snapshot = await context.load();
-    const turn = await context.assemble(
-      'goal',
-      'goal',
-      snapshot,
-      undefined,
-      [],
-    );
+    const turn = await context.assemble('goal', 'goal', snapshot, []);
     expect(discover).not.toHaveBeenCalled();
     expect(turn.context.systemPrompt).toContain('ONLY_PRODUCER_DELIVERY');
     expect(turn.sharedInstructions).not.toContain('ONLY_PRODUCER_DELIVERY');
@@ -96,38 +90,19 @@ describe('ReasoningModule, ContextModule & ToolCallingModule', () => {
     expect(turn.context.systemPrompt).toContain('SHARED_PROJECT_RULE');
   });
 
-  it('maps unified reasoning effort across Anthropic, OpenAI, Google, and OpenAI-compatible providers', () => {
+  it('reserves a Pi thinking budget without synthetic provider fields', () => {
     const policy = new ReasoningPolicyService();
-
-    const anthropic = policy.resolve({
-      protocol: 'anthropic',
+    expect(policy.resolve({effort: 'high'})).toEqual({
       effort: 'high',
+      budgetTokens: 10240,
     });
-    expect(anthropic.providerOptions.anthropic).toEqual({
-      thinking: {type: 'enabled', budgetTokens: 10240},
-    });
-
-    const openai = policy.resolve({
-      protocol: 'openai-responses',
-      effort: 'medium',
-    });
-    expect(openai.providerOptions.openai).toEqual({
-      reasoningEffort: 'medium',
-      reasoningSummary: 'auto',
-    });
-
-    const google = policy.resolve({
-      protocol: 'google',
+    expect(policy.resolve({effort: 'low', budgetTokens: 2048})).toEqual({
       effort: 'low',
       budgetTokens: 2048,
     });
-    expect(google.providerOptions.google).toEqual({
-      thinkingConfig: {thinkingBudget: 2048, includeThoughts: true},
-    });
-
-    const none = policy.resolve({protocol: 'anthropic', effort: 'none'});
-    expect(none.budgetTokens).toBe(0);
-    expect(none.providerOptions).toEqual({});
+    expect(
+      policy.resolve({effort: 'none', budgetTokens: 2048}).budgetTokens,
+    ).toBe(0);
   });
 
   it('redacts secrets for collapsible UI reasoning and strips reasoning blocks across turns', () => {
@@ -190,9 +165,18 @@ describe('ReasoningModule, ContextModule & ToolCallingModule', () => {
         },
       ],
       recentHistory: [
-        {role: 'user', content: '检查铜铃连续性'},
+        {
+          role: 'user',
+          content: '检查铜铃连续性',
+          messages: [{role: 'user', content: '检查铜铃连续性', timestamp: 1}],
+        },
         {role: 'assistant', kind: 'reasoning', content: '不应进入下轮历史'},
-        {role: 'assistant', kind: 'text', content: '已检查第1集。'},
+        {
+          role: 'assistant',
+          kind: 'text',
+          content: '已检查第1集。',
+          messages: [historyAssistant('已检查第1集。', 2, 'fixture')],
+        },
       ],
       currentGoal: '核对第2集第3镜是否矛盾',
     });
@@ -201,9 +185,9 @@ describe('ReasoningModule, ContextModule & ToolCallingModule', () => {
     expect(result.systemPrompt).toContain('[E1]');
     expect(result.systemPrompt).toContain('[#1-6]');
     expect(result.history).toHaveLength(2);
-    expect(
-      result.history.some(m => m.content.includes('不应进入下轮历史')),
-    ).toBe(false);
+    expect(JSON.stringify(result.history).includes('不应进入下轮历史')).toBe(
+      false,
+    );
     expect(result.manifest.includedEvidenceCitations).toEqual(['E1']);
     expect(result.manifest.includedSummaryIds).toEqual(['sum-1']);
   });
