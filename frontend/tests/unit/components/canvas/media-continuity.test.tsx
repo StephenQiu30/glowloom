@@ -192,7 +192,7 @@ it("共享素材的解码尺寸留在本页，轮到本连接才分批校正边�
       });
       return { rows, measure };
     },
-    { initialProps: { idle: true, ticket: 0 } },
+    { initialProps: { idle: true, ticket: undefined as number | undefined } },
   );
   const step = () =>
     act(() => {

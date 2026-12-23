@@ -205,7 +205,7 @@ function Stage({
   const ref = useRef<HTMLDivElement>(null);
   const [controller] = useState(() => new CanvasProjection<CanvasNodeData>());
   useProjection(controller, nodes);
-  const {press, pressResize, page, marquee, guides, input} = useSelection(
+  const {press, pressResize, page, marquee, input} = useSelection(
     ref,
     controller,
     presence,
@@ -419,30 +419,20 @@ function Stage({
             }}
           />
         )}
-        {guides.map(g => (
-          <div
-            key={g.axis + g.position}
-            style={{
-              position: 'absolute',
-              pointerEvents: 'none',
-              background: 'Highlight',
-              zIndex: 4,
-              ...(g.axis === 'x'
-                ? {
-                    left: g.position,
-                    top: g.start,
-                    width: 1 / viewport.k,
-                    height: g.end - g.start,
-                  }
-                : {
-                    top: g.position,
-                    left: g.start,
-                    height: 1 / viewport.k,
-                    width: g.end - g.start,
-                  }),
-            }}
-          />
-        ))}
+        <svg
+          data-canvas-drag-guides=""
+          aria-hidden="true"
+          style={{
+            position: 'absolute',
+            inset: 0,
+            width: 1,
+            height: 1,
+            overflow: 'visible',
+            pointerEvents: 'none',
+            color: 'Highlight',
+            zIndex: 4,
+          }}
+        />
         {OnTheCanvas && <OnTheCanvas />}
         <PeerLayer
           self={presence?.actorId}

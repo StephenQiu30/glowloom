@@ -1,10 +1,10 @@
 import {
   CanvasNodeDragSession,
   applyCanvasDragPositions,
-} from "@/components/canvas-editor/lib/canvas-node-drag.ts";
+} from "@glowloom/canvas";
 import { canvasWheelViewport, canvasPoint } from "@glowloom/canvas";
 import { createCanvasLayoutSelector } from "@/components/canvas-editor/lib/canvas-layout-index.ts";
-import { canvasAlignment } from "@/components/canvas-editor/lib/canvas-alignment.ts";
+import { canvasAlignment } from "@glowloom/canvas";
 import {
   canvasIncidentConnections,
   createVisibleConnectionSelector,
@@ -169,7 +169,9 @@ it("按画布顺序拖动，重排与删除后不沿用原节点的索引", () =
     scale: 1,
     snap: false,
   });
+  session.refresh([...nodes, node("gone", 500, 80)]);
   const positions = session.finish({ x: 310, y: -80 })!;
+  expect(positions.has("gone")).toBe(false);
   const moved = applyCanvasDragPositions(nodes, positions, layout);
   expect(moved[0].position).toEqual({ x: 310, y: -80 });
   expect(moved[1].position).toEqual({ x: 390, y: -80 });

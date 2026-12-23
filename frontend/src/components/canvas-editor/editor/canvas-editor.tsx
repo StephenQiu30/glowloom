@@ -294,7 +294,7 @@ import {
 import {
   type CanvasNodeDragSession,
   applyCanvasDragPositions,
-} from "../lib/canvas-node-drag.ts";
+} from "@glowloom/canvas";
 import { useWorkspacePlugin } from "../hooks/use-workspace-plugin";
 import { usePluginHost } from "../hooks/use-plugin-host.tsx";
 import { uploadImage } from "@/components/canvas/runtime/lib/media/image-storage";
@@ -528,7 +528,7 @@ function CanvasWorkspace({
         awaitingMousePress: boolean;
         repeatedPress?: boolean;
         releaseTimer?: number;
-        session: CanvasNodeDragSession;
+        session: CanvasNodeDragSession<CanvasNodeData>;
         writeBase?: CanvasWriteBaseline;
       })
     | null
@@ -545,7 +545,8 @@ function CanvasWorkspace({
     rect: CanvasResizeRect;
   } | null>(null);
   const isNodeResizing = nodeResizePreview !== null;
-  const releasedDragSessionRef = useRef<CanvasNodeDragSession | null>(null);
+  const releasedDragSessionRef =
+    useRef<CanvasNodeDragSession<CanvasNodeData> | null>(null);
 
   const effectiveConfig = useEffectiveConfig();
   const { account } = useAccount();
@@ -3241,8 +3242,30 @@ function CanvasWorkspace({
         start: { x: event.clientX, y: event.clientY },
         scale: viewportRef.current.k,
         snap: snapToGridRef.current,
-        onPreview: integrationRef.current?.onMovePreview,
-        onDropTarget: setDropTargetGroupId,
+        onEnd: () => setDropTargetGroupId(null),
+        onPreview(positions, nodes) {
+          integrationRef.current?.onMovePreview?.(positions);
+          const layout = layoutRef.current;
+          const groups = (
+            layout.nodes === nodes ? layout.groups : nodes
+          ).filter(
+            (node) =>
+              node.type === CanvasNodeType.Group && !dragIds.has(node.id),
+          );
+          if (!groups.length) {
+            setDropTargetGroupId(null);
+            return;
+          }
+          const moving =
+            layout.nodes === nodes
+              ? layout.select(dragIds)
+              : nodes.filter((node) => dragIds.has(node.id));
+          const target = findGroupDropTarget(dragIds, [
+            ...groups,
+            ...applyCanvasDragPositions(moving, positions),
+          ]);
+          setDropTargetGroupId(target?.id ?? null);
+        },
       });
       nodeDragRef.current = {
         target,

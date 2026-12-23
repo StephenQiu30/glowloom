@@ -363,3 +363,10 @@ export type {
 } from './presence.js';
 export {presenceColors, activityPriority} from './presence.js';
 export * from './infinite-canvas/resize.js';
+
+export {
+  CanvasNodeDragSession,
+  applyCanvasDragPositions,
+  type DragOptions,
+} from './drag.js';
+export {canvasAlignment} from './infinite-canvas/alignment-guides.js';

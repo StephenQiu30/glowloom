@@ -15,10 +15,7 @@ import type {
   Position,
 } from '../editor.js';
 import {CANVAS_DRAG_THRESHOLD} from '../viewport.js';
-import {
-  computeNodeAlignment,
-  type AlignmentGuide,
-} from '../infinite-canvas/alignment-guides.js';
+import {CanvasNodeDragSession} from '../drag.js';
 import {useEditor} from './provider.js';
 import {startResize, resizedRect} from './resize-handles.js';
 import {
@@ -33,7 +30,7 @@ type Drag = {
   start: Position;
   selection: readonly string[];
   before: readonly string[];
-  initial: Map<string, Position> | null;
+  translation?: CanvasNodeDragSession<CanvasNodeData>;
   resize?: ReturnType<typeof startResize>;
 };
 const point = (event: PointerEvent | Pointer) => ({
@@ -57,7 +54,6 @@ export function useSelection(
   const editor = useEditor();
   const drag = useRef<Drag | null>(null);
   const [marquee, setMarquee] = useState<ReturnType<typeof box>>();
-  const [guides, setGuides] = useState<AlignmentGuide[]>([]);
   const page = useCallback(
     (p: Position) => {
       const rect = ref.current!.getBoundingClientRect();
@@ -69,8 +65,8 @@ export function useSelection(
     const current = drag.current;
     if (!current) return;
     drag.current = null;
+    current.translation?.cancel();
     controller.release();
-    setGuides([]);
     setMarquee(undefined);
     if (ref.current?.hasPointerCapture?.(current.id))
       ref.current.releasePointerCapture(current.id);
@@ -79,7 +75,8 @@ export function useSelection(
   const cancel = useCallback(() => {
     const current = release();
     if (!current) return;
-    if (!current.initial) editor.select(...current.before);
+    if (!current.translation && !current.resize)
+      editor.select(...current.before);
     presence?.setActivity({
       kind: 'select',
       nodeIds: [...editor.getSelectedIds()],
@@ -108,7 +105,6 @@ export function useSelection(
       start: point(e),
       selection,
       before: selection,
-      initial: new Map([[node.id, node.position]]),
       resize,
     };
   }
@@ -125,7 +121,7 @@ export function useSelection(
     const selection = editor.getSelectedIds();
     const next = new Set(selection);
     const additive = e.shiftKey || e.metaKey || e.ctrlKey;
-    let initial: Map<string, Position> | null = null;
+    let translation: Drag['translation'];
     if (nodeId) {
       if (additive && next.has(nodeId)) {
         next.delete(nodeId);
@@ -137,15 +133,30 @@ export function useSelection(
       editor.select(...next);
       if (editor.getState().readOnly) return;
       const nodes = editor.getState().nodes;
-      initial = new Map(
-        nodes
-          .filter(
-            n =>
-              next.has(n.id) ||
-              (!!n.metadata?.groupId && next.has(n.metadata.groupId)),
-          )
-          .map(n => [n.id, n.position]),
-      );
+      const movedIds = new Set(next);
+      for (const node of nodes)
+        if (node.metadata?.groupId && next.has(node.metadata.groupId))
+          movedIds.add(node.id);
+      translation = new CanvasNodeDragSession({
+        container: ref.current,
+        nodes,
+        scene: controller,
+        movedIds,
+        start: point(e),
+        scale: editor.getCamera().k,
+        snap: !e.altKey,
+        gridSize: 0,
+        alignmentDistance: scale => 6 / Math.max(0.25, scale),
+        onPreview(positions) {
+          const nodeIds = [...positions.keys()];
+          presence?.setActivity({
+            kind: 'move',
+            nodeIds,
+            origins: nodeIds.map(id => translation!.initialPositions.get(id)!),
+            positions: [...positions.values()],
+          });
+        },
+      });
     } else if (!additive) editor.select();
     ref.current.setPointerCapture(e.pointerId);
     drag.current = {
@@ -153,20 +164,20 @@ export function useSelection(
       start: point(e),
       before: selection,
       selection: nodeId || additive ? selection : [],
-      initial,
+      ...(translation && {translation}),
     };
   }
   useEffect(() => {
-    function move(event: PointerEvent) {
+    function move(event: PointerEvent, finishing = false) {
       const current = drag.current;
       if (!current || event.pointerId !== current.id || !ref.current) return;
-      const {start, initial, selection} = current;
+      const {start, resize, selection, translation} = current;
       const {nodes, viewport, readOnly} = editor.getState();
       const dx = event.clientX - start.x,
         dy = event.clientY - start.y;
       const moved =
         Math.max(Math.abs(dx), Math.abs(dy)) > CANVAS_DRAG_THRESHOLD;
-      if (!initial) {
+      if (!translation && !resize) {
         const rect = box(page(start), page(point(event)));
         const selected = new Set(selection);
         if (moved)
@@ -183,17 +194,20 @@ export function useSelection(
         editor.select(...selected);
         return;
       }
-      if (!moved || readOnly) {
+      if (readOnly) {
+        cancel();
+        return;
+      }
+      if (resize && !moved) {
         controller.release();
-        setGuides([]);
         presence?.setActivity({
           kind: 'select',
           nodeIds: [...editor.getSelectedIds()],
         });
         return;
       }
-      if (current.resize) {
-        const {node, initial: geometry} = current.resize;
+      if (resize) {
+        const {node, initial: geometry} = resize;
         const latest = canvasNodeIndex(nodes).get(node.id)?.node;
         if (
           !latest ||
@@ -203,11 +217,7 @@ export function useSelection(
           cancel();
           return;
         }
-        const rect = resizedRect(
-          current.resize,
-          dx / viewport.k,
-          dy / viewport.k,
-        );
+        const rect = resizedRect(resize, dx / viewport.k, dy / viewport.k);
         const next = applyCanvasNodeResize(latest, rect);
         controller.resize(next);
         presence?.setActivity({
@@ -224,32 +234,37 @@ export function useSelection(
         });
         return {rect, id: node.id, changed: next !== latest};
       }
-      const result = computeNodeAlignment(
-        nodes,
-        initial,
-        dx / viewport.k,
-        dy / viewport.k,
-        viewport.k,
-        event.altKey,
-      );
-      setGuides(result.guides);
-      const positions = new Map<string, Position>();
-      for (const [id, p] of initial) {
-        const latest = editor.getShape(id);
-        if (!latest || latest.x !== p.x || latest.y !== p.y) {
+      if (!translation) return;
+      const index = canvasNodeIndex(nodes);
+      for (const [id, origin] of translation.initialPositions) {
+        const node = index.get(id)?.node;
+        if (
+          !node ||
+          node.position.x !== origin.x ||
+          node.position.y !== origin.y
+        ) {
           cancel();
           return;
         }
-        positions.set(id, {x: p.x + result.dx, y: p.y + result.dy});
       }
-      controller.preview(positions);
-      presence?.setActivity({
-        kind: 'move',
-        nodeIds: [...initial.keys()],
-        origins: [...initial.values()],
-        positions: [...positions.values()],
-      });
-      return result;
+      translation.refresh(nodes);
+      if (!finishing) {
+        translation.move(point(event), viewport.k, !event.altKey);
+        return;
+      }
+      const positions = translation.finish(
+        point(event),
+        viewport.k,
+        !event.altKey,
+      );
+      if (!positions?.size) return;
+      const id = positions.keys().next().value!;
+      const origin = translation.initialPositions.get(id)!;
+      const target = positions.get(id)!;
+      return {dx: target.x - origin.x, dy: target.y - origin.y};
+    }
+    function onMove(event: PointerEvent) {
+      move(event);
     }
     function finish(event: PointerEvent) {
       const current = drag.current;
@@ -260,17 +275,21 @@ export function useSelection(
         cancel();
         return;
       }
-      const delta = move(event);
+      const delta = move(event, true);
       if (!drag.current) return;
       drag.current = null;
       try {
         if (delta && 'rect' in delta) {
           if (delta.changed) editor.updateShape(delta.id, delta.rect);
-        } else if (delta && current.initial)
-          editor.moveShapes([...current.initial.keys()], delta.dx, delta.dy);
+        } else if (delta && current.translation && (delta.dx || delta.dy)) {
+          editor.moveShapes(
+            [...current.translation.initialPositions.keys()],
+            delta.dx,
+            delta.dy,
+          );
+        }
       } finally {
         controller.release();
-        setGuides([]);
         setMarquee(undefined);
         presence?.setActivity({
           kind: 'select',
@@ -281,14 +300,14 @@ export function useSelection(
     function escape(e: KeyboardEvent) {
       if (e.key === 'Escape' && !e.isComposing) cancel();
     }
-    window.addEventListener('pointermove', move);
+    window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', finish);
     window.addEventListener('pointercancel', finish);
     window.addEventListener('lostpointercapture', finish);
     window.addEventListener('keydown', escape);
     window.addEventListener('blur', cancel);
     return () => {
-      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', finish);
       window.removeEventListener('pointercancel', finish);
       window.removeEventListener('lostpointercapture', finish);
@@ -303,7 +322,6 @@ export function useSelection(
     press,
     pressResize,
     marquee,
-    guides,
     page,
     input: {
       onPointerOwnerChange: ignoreOwner,

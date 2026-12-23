@@ -471,7 +471,8 @@ export class CanvasYjsLiveSession {
       this.dto !== this.view.dto ||
       !base ||
       base.epoch !== session.head.epoch ||
-      (ticket !== undefined && (!ticket || ticket !== this.mediaFitTicket))
+      !ticket ||
+      ticket !== this.mediaFitTicket
     )
       return false;
     const nodes = graph.nodes.slice();

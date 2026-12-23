@@ -1,10 +1,10 @@
 "use client";
 import { createContext, useContext } from "react";
-import { CanvasProjection } from "@glowloom/canvas";
 import {
+  CanvasProjection,
   CanvasNodeDragSession,
   type DragOptions,
-} from "../lib/canvas-node-drag";
+} from "@glowloom/canvas";
 import type { CanvasConnection, CanvasNodeData } from "../types/canvas";
 
 export type SceneGraph = {
@@ -24,14 +24,15 @@ export const SceneContext = createContext<CanvasSceneController | null>(null);
 export const useSceneController = () => useContext(SceneContext);
 
 export class CanvasSceneController extends CanvasProjection<CanvasNodeData> {
-  private session?: CanvasNodeDragSession;
-  beginTranslation(options: Omit<DragOptions, "scene" | "onEnd">) {
+  private session?: CanvasNodeDragSession<CanvasNodeData>;
+  beginTranslation(options: Omit<DragOptions<CanvasNodeData>, "scene">) {
     this.session?.cancel();
     const session = new CanvasNodeDragSession({
       ...options,
       scene: this,
       onEnd: () => {
         this.session = undefined;
+        options.onEnd?.();
       },
     });
     this.session = session;
@@ -40,6 +41,7 @@ export class CanvasSceneController extends CanvasProjection<CanvasNodeData> {
 
   cancelDrag() {
     this.session?.cancel();
+    this.session = undefined;
   }
   override dispose() {
     this.cancelDrag();

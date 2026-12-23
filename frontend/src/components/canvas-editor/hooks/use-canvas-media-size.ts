@@ -202,13 +202,9 @@ export function useCanvasMediaSize(
         release();
         return;
       }
-      // A server predating turns has no ticket field. Keep compatibility
-      // with its normal write validation and the same batch size.
-      if (ticket !== undefined) {
-        const mine = request(true);
-        requested.current = !!mine;
-        if (!mine || ticket !== mine) return;
-      }
+      const mine = request(true);
+      requested.current = !!mine;
+      if (!mine || ticket !== mine) return;
       if (apply) {
         if (!apply(corrections)) {
           // Do not repeatedly request a turn for an inadmissible batch.
