@@ -2337,6 +2337,38 @@ html:has(.canvas-controls-layout, .canvas-refresh-shell) {
     var(--popover) 55%,
     var(--background)
   );
+  --canvas-generator-panel: var(--canvas-generator-surface);
+  --canvas-generator-composer: color-mix(
+    in srgb,
+    var(--foreground) 4%,
+    var(--canvas-generator-surface)
+  );
+  --canvas-generator-audio-composer: var(--canvas-generator-composer);
+  --canvas-generator-foreground: var(--foreground);
+  --canvas-generator-muted-foreground: var(--muted-foreground);
+  --canvas-generator-subtle-foreground: var(--muted-foreground);
+  --canvas-generator-secondary-foreground: var(--muted-foreground);
+  --canvas-generator-control-hover: color-mix(
+    in srgb,
+    var(--foreground) 9%,
+    var(--canvas-generator-surface)
+  );
+}
+.dark .canvas-formal-generator {
+  --canvas-generator-panel: var(--canvas-director-background);
+  --canvas-generator-composer: color-mix(
+    in srgb,
+    var(--canvas-reference-text-start) 72%,
+    transparent
+  );
+  --canvas-generator-audio-composer: var(--canvas-reference-toolbar);
+  --canvas-generator-foreground: var(--canvas-tool-foreground);
+  --canvas-generator-muted-foreground: var(--canvas-tool-muted-foreground);
+  --canvas-generator-subtle-foreground: var(--canvas-tool-subtle-foreground);
+  --canvas-generator-secondary-foreground: var(
+    --canvas-tool-secondary-foreground
+  );
+  --canvas-generator-control-hover: var(--canvas-director-secondary);
 }
 .canvas-formal-generator .canvas-generator-loading {
   border: 0;

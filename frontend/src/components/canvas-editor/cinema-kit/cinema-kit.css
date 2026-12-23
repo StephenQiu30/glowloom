@@ -514,7 +514,7 @@
 .cinema-kit-bar [data-cinema-hide] {
   height: 44px;
   border-radius: 12px;
-  color: var(--canvas-tool-muted-foreground);
+  color: var(--canvas-generator-muted-foreground);
 }
 .cinema-kit-bar .cinema-kit-option {
   min-width: 0;
@@ -530,10 +530,10 @@
 }
 .cinema-kit-entry[data-configured] .cinema-kit-option,
 .cinema-kit-bar button:is(:hover, :focus-visible) {
-  color: var(--canvas-tool-foreground);
+  color: var(--canvas-generator-foreground);
 }
 .cinema-kit-bar [data-cinema-hide]:hover {
-  background-color: var(--canvas-director-secondary);
+  background-color: var(--canvas-generator-control-hover);
 }
 .cinema-tool-mark {
   display: flex;
@@ -555,7 +555,7 @@
 }
 .cinema-tool-mark[data-kind="palette"] {
   padding: 1px;
-  border: 1px solid var(--canvas-tool-muted-foreground);
+  border: 1px solid var(--canvas-generator-muted-foreground);
   background: linear-gradient(
       to right,
       var(--cinema-preview-sky) 0 45%,
@@ -569,11 +569,11 @@
   flex: 1;
 }
 .cinema-tool-mark:is([data-kind="style"], [data-kind="motion"]) {
-  border: 2px solid var(--canvas-tool-muted-foreground);
+  border: 2px solid var(--canvas-generator-muted-foreground);
   border-bottom-width: 5px;
   width: 22px;
   height: 21px;
-  box-shadow: 2px -2px var(--canvas-tool-secondary-foreground);
+  box-shadow: 2px -2px var(--canvas-generator-secondary-foreground);
 }
 @media (max-width: 767px), (pointer: coarse) {
   .cinema-kit-bar [data-cinema-hide],

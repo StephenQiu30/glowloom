@@ -682,7 +682,6 @@ function CollaborativeEditor({
       </CanvasMediaContext.Provider>
     );
   }
-  const ordinaryCanvas = dto.kind !== "short_drama";
   const teamInviteID =
     selectedSpace?.id === scopeID &&
     isTeamManager(selectedSpace.role) &&
@@ -1009,19 +1008,15 @@ function CollaborativeEditor({
                     canDeleteCanvas={false}
                     canRenameCanvas={view.writable && !view.dirty}
                     canSwitchCanvas={!view.unsafeToLeave}
-                    renderAccount={
-                      ordinaryCanvas
-                        ? (compact) => (
-                            <CanvasAccountControls
-                              notificationInMenu
-                              compact={compact}
-                              scopeID={scopeID}
-                              canNavigate={!view.unsafeToLeave}
-                              onHome={controls.onHome}
-                            />
-                          )
-                        : undefined
-                    }
+                    renderAccount={(compact) => (
+                      <CanvasAccountControls
+                        notificationInMenu
+                        compact={compact}
+                        scopeID={scopeID}
+                        canNavigate={!view.unsafeToLeave}
+                        onHome={controls.onHome}
+                      />
+                    )}
                     teamInviteID={teamInviteID}
                     canShare={view.writable}
                     onDeleteProject={() => {}}

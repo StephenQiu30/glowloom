@@ -2,7 +2,7 @@
   [data-presentation="canvas"]:has(
     > [data-slot="collapsible-content"]:not([hidden])
   ) {
-  background: var(--canvas-director-background);
+  background: var(--canvas-generator-panel);
   border-radius: 1.25rem;
 }
 
@@ -11,11 +11,7 @@
   gap: 0;
   border: 0;
   border-radius: 20px;
-  background: color-mix(
-    in srgb,
-    var(--canvas-reference-text-start) 72%,
-    transparent
-  );
+  background: var(--canvas-generator-composer);
   box-shadow: none;
   backdrop-filter: blur(28px);
   padding: 16px;
@@ -23,7 +19,7 @@
 
 .generator[data-capability="audio"] [data-slot="composer-bar"] {
   min-height: 204px;
-  background: var(--canvas-reference-toolbar);
+  background: var(--canvas-generator-audio-composer);
 }
 
 .generator [data-slot="composer-attachments"] {
@@ -52,13 +48,13 @@
 
 .generator [data-creation-editor="prompt"],
 .generator :global(.prompt-inline-hint) {
-  color: var(--canvas-tool-foreground);
+  color: var(--canvas-generator-foreground);
   font-family: var(--canvas-ui-font);
 }
 
 .generator :global(.prompt-inline-hint),
 .generator [data-creation-editor="prompt"]::before {
-  color: var(--canvas-tool-subtle-foreground);
+  color: var(--canvas-generator-subtle-foreground);
 }
 
 .actions {
@@ -68,11 +64,11 @@
 }
 
 .actions button {
-  color: var(--canvas-tool-muted-foreground);
+  color: var(--canvas-generator-muted-foreground);
 }
 
 .actions button:is(:hover, :focus-visible) {
-  color: var(--canvas-tool-foreground);
+  color: var(--canvas-generator-foreground);
 }
 
 .actions [data-cinema-show] {
