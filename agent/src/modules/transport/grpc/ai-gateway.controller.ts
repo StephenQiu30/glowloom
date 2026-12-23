@@ -11,7 +11,7 @@ import {ImageResponseError} from '../../gateway/image-gateway.service.js';
 import {GatewayDispatchRepository} from '../../gateway/gateway-dispatch.repository.js';
 import {RpcException} from '@nestjs/microservices';
 import * as grpc from '@grpc/grpc-js';
-import type {ModelMessage} from 'ai';
+import type {GatewayMessage} from '../../gateway/gateway.types.js';
 import {HttpClientService} from '../../../infrastructure/http/http-client.service.js';
 import {RouteSelectorService} from '../../gateway/route-selector.service.js';
 import {
@@ -373,7 +373,10 @@ export class AiGatewayController implements AiRuntimeGatewayController {
         message: 'AI_GATEWAY_ORCHESTRATOR_UNAVAILABLE',
       });
     }
-    const messages = parseJsonBytes<ModelMessage[]>(request.messages_json, []);
+    const messages = parseJsonBytes<GatewayMessage[]>(
+      request.messages_json,
+      [],
+    );
     const tools: GatewayToolSpec[] = (request.tools ?? []).map(t => ({
       name: t.name,
       ...(t.description ? {description: t.description} : {}),
@@ -455,7 +458,10 @@ export class AiGatewayController implements AiRuntimeGatewayController {
       });
     }
     const orchestrator = this.orchestrator;
-    const messages = parseJsonBytes<ModelMessage[]>(request.messages_json, []);
+    const messages = parseJsonBytes<GatewayMessage[]>(
+      request.messages_json,
+      [],
+    );
     const tools: GatewayToolSpec[] = (request.tools ?? []).map(t => ({
       name: t.name,
       ...(t.description ? {description: t.description} : {}),

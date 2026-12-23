@@ -1,8 +1,3 @@
-import {
-  experimental_startVideo as startVideo,
-  experimental_getVideoStatus as getVideoStatus,
-  generateSpeech,
-} from 'ai';
 import {z} from 'zod';
 import type {GatewayMediaRequest} from '../../generated/proto/glowloom/agent/runtime.js';
 import {readReceipt, runGatewayImage} from './image-gateway.service.js';
@@ -88,11 +83,6 @@ export async function runGatewayMedia(
     );
   let native: Receipt | undefined;
   let sent = false;
-  const response = {
-    timestamp: new Date(),
-    modelId: r.model_id,
-    headers: {},
-  };
   async function request(
     path: string,
     headers: Record<string, string>,
@@ -123,12 +113,6 @@ export async function runGatewayMedia(
     if (!result.ok) throw new Error('Provider error');
     return receipt.toString();
   }
-  const shared = {
-    specificationVersion: 'v4',
-    provider: r.adapter,
-    modelId: r.model_id,
-  } as const;
-  const options = {maxRetries: 0, abortSignal: signal};
   try {
     if (r.operation === 'audio.generate') {
       if (
@@ -142,14 +126,13 @@ export async function runGatewayMedia(
         throw new Error('Invalid speech resource');
       if (omni && payload.model !== r.model_id)
         throw new Error('Invalid audio model');
-      const params = omni
-        ? {
-            text: z.string().min(1).parse(payload.text_prompt),
-            speaker: undefined,
-          }
-        : z
-            .object({text: z.string().min(1), speaker: z.string().min(1)})
-            .parse(payload.req_params);
+      if (omni) {
+        z.string().min(1).parse(payload.text_prompt);
+      } else {
+        z.object({text: z.string().min(1), speaker: z.string().min(1)}).parse(
+          payload.req_params,
+        );
+      }
       const headers: Record<string, string> = {
         'X-Api-Key': r.api_key,
         'X-Api-Request-Id': z.uuid().parse(r.request_id),
@@ -158,26 +141,15 @@ export async function runGatewayMedia(
         headers['X-Api-Resource-Id'] = r.model_id;
         headers['X-Control-Require-Usage-Tokens-Return'] = '*';
       }
-      await generateSpeech({
-        ...options,
-        text: params.text,
-        ...(params.speaker ? {voice: params.speaker} : {}),
-        outputFormat: 'mp3',
-        model: {
-          ...shared,
-          async doGenerate() {
-            const raw = await request(
-              omni ? '/tts/create' : '/tts/unidirectional/sse',
-              headers,
-            );
-            const audio = omni
-              ? z.object({audio: z.string().min(1)}).parse(JSON.parse(raw))
-                  .audio
-              : speechBytes(raw);
-            return {audio, warnings: [], response};
-          },
-        },
-      });
+      const raw = await request(
+        omni ? '/tts/create' : '/tts/unidirectional/sse',
+        headers,
+      );
+      if (omni) {
+        z.object({audio: z.string().min(1)}).parse(JSON.parse(raw));
+      } else {
+        speechBytes(raw);
+      }
     } else if (r.operation === 'video.generate') {
       const adapter = z
         .enum([
@@ -195,97 +167,39 @@ export async function runGatewayMedia(
       if (adapter === 'volcengine_ark' && !r.task_id && r.request_id) {
         headers['X-Client-Request-Id'] = z.uuid().parse(r.request_id);
       }
-      const model = {
-        ...shared,
-        maxVideosPerCall: 1,
-        async doStart() {
-          if (
-            r.task_id ||
-            (query ? payload.req_key : payload.model) !== r.model_id
-          )
-            throw new Error('Invalid video model');
-          const reply = videoReply.parse(
-            JSON.parse(await request(start, headers)),
+      if (r.task_id) {
+        const id = task.parse(r.task_id);
+        if (query && (payload.task_id !== id || payload.req_key !== r.model_id))
+          throw new Error('Invalid video query');
+        const reply = videoReply.parse(
+          JSON.parse(await request(query ?? start + '/' + id, headers, !query)),
+        );
+        if (
+          query
+            ? reply.data?.task_id && reply.data.task_id !== id
+            : reply.id !== id
+        )
+          throw new Error('Task mismatch');
+        const status = reply.status ?? reply.data?.status ?? '';
+        if (['done', 'succeeded', 'completed'].includes(status)) {
+          z.url().parse(
+            reply.content?.video_url ??
+              reply.unsigned_urls?.[0] ??
+              reply.data?.video_url,
           );
-          return {
-            operation: task.parse(query ? reply.data?.task_id : reply.id),
-            warnings: [],
-            response,
-          };
-        },
-        async doStatus({operation}: {operation: unknown}) {
-          const id = task.parse(operation);
-          if (
-            query &&
-            (payload.task_id !== id || payload.req_key !== r.model_id)
-          )
-            throw new Error('Invalid video query');
-          const reply = videoReply.parse(
-            JSON.parse(
-              await request(query ?? start + '/' + id, headers, !query),
-            ),
-          );
-          if (
-            query
-              ? reply.data?.task_id && reply.data.task_id !== id
-              : reply.id !== id
-          )
-            throw new Error('Task mismatch');
-          const status = reply.status ?? reply.data?.status ?? '';
-          if (['done', 'succeeded', 'completed'].includes(status)) {
-            const url = z
-              .url()
-              .parse(
-                reply.content?.video_url ??
-                  reply.unsigned_urls?.[0] ??
-                  reply.data?.video_url,
-              );
-            return {
-              status: 'completed' as const,
-              videos: [{type: 'url' as const, url, mediaType: 'video/mp4'}],
-              warnings: [],
-              response,
-            };
-          }
-          if (
-            [
-              'queued',
-              'pending',
-              'running',
-              'in_progress',
-              'processing',
-              'generating',
-              'in_queue',
-            ].includes(status)
-          )
-            return {status: 'pending' as const, response};
-          return {
-            status: 'error' as const,
-            error: 'Video unavailable',
-            response,
-          };
-        },
-      };
-      if (r.task_id)
-        await getVideoStatus(model, {
-          ...options,
-          operation: task.parse(r.task_id),
-        });
-      else {
-        const prompt =
-          adapter === 'volcengine_ark'
-            ? z
-                .array(
-                  z.object({type: z.string(), text: z.string().optional()}),
-                )
-                .parse(payload.content)
-                .find(x => x.type === 'text')?.text
-            : payload.prompt;
-        await startVideo({
-          ...options,
-          model,
-          prompt: typeof prompt === 'string' ? prompt : '',
-        });
+        }
+      } else {
+        if ((query ? payload.req_key : payload.model) !== r.model_id)
+          throw new Error('Invalid video model');
+        if (adapter === 'volcengine_ark') {
+          z.array(
+            z.object({type: z.string(), text: z.string().optional()}),
+          ).parse(payload.content);
+        }
+        const reply = videoReply.parse(
+          JSON.parse(await request(start, headers)),
+        );
+        task.parse(query ? reply.data?.task_id : reply.id);
       }
     } else throw new Error('Invalid operation');
   } catch (error) {

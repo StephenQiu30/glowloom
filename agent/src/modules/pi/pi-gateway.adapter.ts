@@ -4,12 +4,11 @@ import {
   createAssistantMessageEventStream,
   getCurrentSystemPrompt,
   getCurrentTools,
+  type AssistantMessage,
   type JsonObject,
-  type Message,
   type Model,
   type ToolCall,
 } from '@earendil-works/pi-ai';
-import type {AssistantModelMessage, ModelMessage} from 'ai';
 import {runIdentifier} from '../../infrastructure/identity/run-identifier.helper.js';
 import type {GatewayOrchestratorService} from '../gateway/gateway-orchestrator.service.js';
 import type {
@@ -34,84 +33,6 @@ export interface PiGatewayBinding {
     used: number;
     max: number;
   }>;
-}
-
-function toAiSdkMessages(
-  messages: readonly Message[],
-  native: WeakMap<Message, AssistantModelMessage>,
-): ModelMessage[] {
-  const out: ModelMessage[] = [];
-  for (const message of messages) {
-    if (message.role === 'system') continue;
-    if (message.role === 'user') {
-      if (typeof message.content === 'string') {
-        out.push({role: 'user', content: message.content});
-      } else {
-        out.push({
-          role: 'user',
-          content: message.content.map(part =>
-            part.type === 'text'
-              ? {type: 'text' as const, text: part.text}
-              : {
-                  type: 'file' as const,
-                  mediaType: part.mimeType,
-                  data: part.data,
-                },
-          ),
-        });
-      }
-    } else if (message.role === 'assistant') {
-      const original = native.get(message);
-      if (original) {
-        out.push(original);
-        continue;
-      }
-      const parts: Array<
-        | {type: 'text'; text: string}
-        | {type: 'reasoning'; text: string}
-        | {
-            type: 'tool-call';
-            toolCallId: string;
-            toolName: string;
-            input: JsonObject;
-          }
-      > = [];
-      for (const part of message.content) {
-        if (part.type === 'text') {
-          parts.push({type: 'text', text: part.text});
-        } else if (part.type === 'thinking') {
-          parts.push({type: 'reasoning', text: part.thinking});
-        } else if (part.type === 'toolCall') {
-          parts.push({
-            type: 'tool-call',
-            toolCallId: part.id,
-            toolName: part.name,
-            input: part.arguments,
-          });
-        }
-      }
-      out.push({role: 'assistant', content: parts});
-    } else {
-      const text = message.content
-        .map(part => (part.type === 'text' ? part.text : ''))
-        .join('\n');
-      out.push({
-        role: 'tool',
-        content: [
-          {
-            type: 'tool-result',
-            toolCallId: message.toolCallId,
-            toolName: message.toolName,
-            output: {
-              type: message.isError ? 'error-text' : 'text',
-              value: text,
-            },
-          },
-        ],
-      });
-    }
-  }
-  return out;
 }
 
 function mapFinishReason(raw: string): 'stop' | 'toolUse' | 'length' {
@@ -183,7 +104,6 @@ export function createOrchestratorStreamFn(
   binding: PiGatewayBinding,
 ): StreamFn {
   let stepSeq = 0;
-  const native = new WeakMap<Message, AssistantModelMessage>();
   const scope = binding.delegationId
     ? 'delegate:' +
       createHash('sha256')
@@ -211,10 +131,7 @@ export function createOrchestratorStreamFn(
     }
 
     stepSeq += 1;
-    let original: AssistantModelMessage | undefined;
-    const retain = (message: Message) => {
-      if (original) native.set(message, original);
-    };
+    let nativeMessage: AssistantMessage | undefined;
     let commonInput: Parameters<GatewayOrchestratorService['generateText']>[0];
     try {
       const systemPrompt = getCurrentSystemPrompt(transcript.messages);
@@ -225,13 +142,13 @@ export function createOrchestratorStreamFn(
           inputSchema: tool.parameters as Record<string, unknown>,
         }),
       );
-      const messages = toAiSdkMessages(transcript.messages, native);
+      const messages = transcript.messages.filter(m => m.role !== 'system');
       const requestId = deriveStepRequestId(binding.runId, stepSeq, scope);
       const idempotencyKey = `pi-run/${binding.runId}/${scope}step/${stepSeq}`;
 
       commonInput = {
         onAssistantMessage: message => {
-          original = message;
+          nativeMessage = message;
         },
         identity: binding.identity,
         requestId,
@@ -347,18 +264,18 @@ export function createOrchestratorStreamFn(
           }
 
           if (!finishReason) throw new Error('missing_gateway_finish');
-          retain(message);
+          const finalMessage = nativeMessage ?? message;
           if (
             finishReason === 'stop' &&
-            message.content.some(part => part.type === 'toolCall')
+            finalMessage.content.some(part => part.type === 'toolCall')
           ) {
             finishReason = 'toolUse';
           }
-          message.stopReason = finishReason;
+          finalMessage.stopReason = finishReason;
           eventStream.push({
             type: 'done',
-            reason: message.stopReason,
-            message,
+            reason: finalMessage.stopReason,
+            message: finalMessage,
           });
         } catch (error: unknown) {
           pushOrchestratorError(eventStream, descriptor, error, streamSignal);
@@ -392,11 +309,15 @@ export function createOrchestratorStreamFn(
       message.usage.cacheRead = result.usage.cachedInputTokens;
       message.usage.cacheWrite = result.usage.cacheWriteTokens;
       message.usage.totalTokens = result.usage.totalTokens;
-      retain(message);
+      const finalMessage = nativeMessage ?? message;
       const finish = mapFinishReason(result.finishReason);
-      message.stopReason =
+      finalMessage.stopReason =
         finish === 'stop' && result.toolCalls.length ? 'toolUse' : finish;
-      eventStream.push({type: 'done', reason: message.stopReason, message});
+      eventStream.push({
+        type: 'done',
+        reason: finalMessage.stopReason,
+        message: finalMessage,
+      });
     } catch (error: unknown) {
       pushOrchestratorError(eventStream, descriptor, error, signal);
     }

@@ -11,7 +11,7 @@ status: migrating
 
 ### 1.1 目标与独立服务定位
 
-将 **`agent` 建设为完全独立运行、独立部署、独立扩缩容的 Node.js 24 纯 TypeScript 服务（镜像 `glowloom/agent`）**，移除 NestJS 框架壳子（直接采用原生 **Fastify 5** + 原生 **`@grpc/grpc-js` + `ts-proto`** + 显式组合根），以 **Prisma 7（`@prisma/client` + `@prisma/adapter-pg`）** 作为唯一 ORM 数据访问层，并以 **`@earendil-works/pi-ai`（对话/推理/工具）+ 受控 `undici`（媒体/向量直连）** 构成极简、无双轨转换的**AI 运行时网关（`GatewayModule`）**：
+将 **`agent` 建设为完全独立运行、独立部署、独立扩缩容的 Node.js 24 TypeScript 服务（镜像 `glowloom/agent`）**，保留 **NestJS 12** 作为极薄的 Fastify 5 + `ts-proto` gRPC 传输外壳，以 **Prisma 7（`@prisma/client` + `@prisma/adapter-pg`）** 作为唯一 ORM 数据访问层，并以 **`@earendil-works/pi-ai`（对话/推理/工具）+ 受控 `undici`（媒体/向量直连）** 构成极简、无双轨转换的**AI 运行时网关（`GatewayModule`）**：
 
 1. **独立服务边界（零耦合部署与运行）**：
    - `agent/` 拥有独立的 `package.json`、冻结锁文件、`Dockerfile`（只读根文件系统）、环境变量命名空间与 CI/CD 门禁，仅通过强类型双向 gRPC（`:4402`）和受控内部 MCP 与 Go Backend 及独立 Go Canvas 交互，通过 Fastify 5（`:4401`）暴露探针（`/healthz`、`/readyz`），不向浏览器直接暴露端口。
@@ -32,7 +32,7 @@ status: migrating
   - **项目资料读取**按 [设计50](../design/50-创作项目知识库设计.md#subject-occurrence) 查询，不创建嵌入请求、用量或项目检索账单。通用模型能力与历史结算独立保留。
 - **代码与目录规范硬约束**：
   - 严格遵循 **Google TypeScript Style Guide**（Strict ESM、NodeNext `.js` 相对扩展名、具名导出、`import type`、单引号、`PascalCase`/`lowerCamelCase`/`kebab-case`、接口无 `I` 前缀、禁 `any`、禁手写 `index.ts` barrel、禁无职责 `utils`）。
-  - **纯 TypeScript 显式装配规范（移除 NestJS）**：采用显式构造函数与工厂函数组装依赖（`main.ts` 组合根），彻底移除 `@nestjs/*`、`reflect-metadata`、`rxjs`、装饰器元数据与空壳 `*.module.ts`；HTTP 路由直用 Fastify 5，gRPC 直用 `@grpc/grpc-js` + `ts-proto` 标准服务端生成，参数校验统一使用 Zod v4。
+  - **NestJS 12 极薄传输外壳规范**：NestJS 仅承接 Fastify 5 HTTP 与 `ts-proto` gRPC 路由、Guard、Filter 与模块装配；参数校验统一使用 Zod v4，禁用 `class-validator`/`class-transformer`/Swagger/`@nestjs/axios`。
   - **零 Temporal 沙箱依赖**：2026-12-23 已决定物理移除 Temporal，不再维护 `workflows/` 沙箱目录与 `workflows.cjs` 打包。
   - **出站网络统一收口**：全仓除 `OutboundHttpService`（基于 `undici`）外严禁裸调全局 `fetch()`。
 

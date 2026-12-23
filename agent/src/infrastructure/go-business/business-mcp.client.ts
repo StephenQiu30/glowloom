@@ -7,7 +7,6 @@ import {
 } from './operation-receipt.client.js';
 import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import {jsonSchema} from 'ai';
 import {z} from 'zod';
 import {HttpClientService} from '../http/http-client.service.js';
 import type {RunIdentityHeaders} from './run-identity.types.js';
@@ -37,7 +36,7 @@ export interface BusinessMcpConfig extends BusinessClientConfig {
 
 export interface McpExecutableTool {
   description?: string;
-  inputSchema: ReturnType<typeof jsonSchema>;
+  inputSchema: Record<string, unknown>;
   mcp: {
     annotations?: Record<string, unknown>;
     _meta?: Record<string, unknown>;
@@ -183,9 +182,7 @@ export class OfficialMcpClient {
                 : {type: 'object', properties: {}};
             allTools[key] = {
               ...(tool.description ? {description: tool.description} : {}),
-              inputSchema: jsonSchema(
-                rawSchema as Parameters<typeof jsonSchema>[0],
-              ),
+              inputSchema: rawSchema as Record<string, unknown>,
               mcp: {
                 ...(tool.annotations
                   ? {

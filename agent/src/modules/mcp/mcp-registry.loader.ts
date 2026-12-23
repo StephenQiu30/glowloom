@@ -6,6 +6,7 @@ import {
   type MCPClient,
   type McpExecutableTool,
 } from '../../infrastructure/go-business/business-mcp.client.js';
+import {resolveJsonSchema} from '../../common/json-schema.helper.js';
 import {
   DomainError,
   domainToolName,
@@ -131,7 +132,7 @@ export class McpServiceRegistry {
           );
         }
         dependency.inputSchema = domainToolInputSchema.parse(
-          await resource.inputSchema.jsonSchema,
+          resolveJsonSchema(resource.inputSchema),
         );
       }
     } finally {

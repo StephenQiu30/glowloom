@@ -2,7 +2,6 @@ import {createHash} from 'node:crypto';
 import {isUtf8} from 'node:buffer';
 import {readFile, readdir} from 'node:fs/promises';
 import path from 'node:path';
-import {jsonSchema} from 'ai';
 import {parse, parseDocument} from 'yaml';
 import {
   BUILTIN_SKILL_DIRECTORY,
@@ -441,14 +440,14 @@ export function createSkillTools(
     skill_activate: {
       description:
         'Load the full pinned SKILL.md instructions and file list for an available Skill.',
-      inputSchema: jsonSchema({
+      inputSchema: {
         type: 'object',
         properties: {
           name: {type: 'string', description: 'Exact Skill name'},
         },
         required: ['name'],
         additionalProperties: false,
-      }),
+      },
       async execute(input: unknown) {
         const {name} = activateInputSchema.parse(input);
         const list = await skills.list();
@@ -468,7 +467,7 @@ export function createSkillTools(
     skill_read: {
       description:
         'Read a pinned UTF-8 reference file or template inside an active Skill package.',
-      inputSchema: jsonSchema({
+      inputSchema: {
         type: 'object',
         properties: {
           skillName: {type: 'string', description: 'Exact Skill name'},
@@ -479,7 +478,7 @@ export function createSkillTools(
         },
         required: ['skillName', 'path'],
         additionalProperties: false,
-      }),
+      },
       async execute(input: unknown) {
         const {skillName, path: relPath} =
           readSkillFileInputSchema.parse(input);

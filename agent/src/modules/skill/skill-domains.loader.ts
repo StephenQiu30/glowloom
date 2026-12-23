@@ -1,7 +1,7 @@
 import {reasoningEffortSchema} from '../reasoning/reasoning.types.js';
 import {createHash} from 'node:crypto';
 import {z} from 'zod';
-import {asSchema} from 'ai';
+import {resolveJsonSchema} from '../../common/json-schema.helper.js';
 import {isBillableTool} from '../tool-calling/billable-tool.policy.js';
 import {draftCardKind, parseDraftResult} from './skill-draft-result.parser.js';
 
@@ -342,8 +342,7 @@ export async function domainTools<T>(
       typeof resource === 'object' &&
       'inputSchema' in resource &&
       resource.inputSchema
-        ? await asSchema(resource.inputSchema as Parameters<typeof asSchema>[0])
-            .jsonSchema
+        ? resolveJsonSchema(resource.inputSchema)
         : undefined;
     const expected = {
       $schema: 'https://json-schema.org/draft/2020-12/schema',

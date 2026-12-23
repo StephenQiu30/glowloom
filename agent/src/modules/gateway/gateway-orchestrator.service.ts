@@ -1,14 +1,7 @@
 import {classifyFailure} from './gateway-failure.adapter.js';
 import {status as grpcStatus} from '@grpc/grpc-js';
 import {Inject, Injectable, Optional} from '@nestjs/common';
-import {
-  embedMany,
-  generateText,
-  jsonSchema,
-  streamText,
-  tool,
-  type ToolSet,
-} from 'ai';
+import type {AssistantMessage, Usage as PiUsage} from '@earendil-works/pi-ai';
 import {createHash, randomUUID} from 'node:crypto';
 import type {
   GatewayAttemptStatus,
@@ -27,12 +20,10 @@ import {
   type GatewayEmbeddingInput,
   type GatewayEmbeddingResult,
   type GatewayNormalizedUsage,
-  type GatewayProviderProtocol,
   type GatewayStreamFrameEvent,
   type GatewayTextInput,
   type GatewayTextResult,
   type GatewayToolCallResult,
-  type GatewayToolSpec,
 } from './gateway.types.js';
 import {ProviderFactoryService} from './provider-factory.service.js';
 import {RouteSelectorService} from './route-selector.service.js';
@@ -42,40 +33,59 @@ import {
 } from './usage-normalizer.service.js';
 
 const MAX_SAFE_FALLBACK_ATTEMPTS = 2;
-// OpenAI expects max_completion_tokens. DeepSeek accepts max_tokens through the compatible SDK.
-function textGenerationOptions(
-  receipt: OpenAIChatReceipt | undefined,
-  maxOutputTokens: number | undefined,
-  options: ReturnType<ReasoningPolicyService['resolve']>['providerOptions'],
-) {
-  if (receipt) {
-    if (!maxOutputTokens)
-      throw new AgentError(
-        'provider_pre_send_failed',
-        'Missing completion limit',
-        503,
-      );
-    if (receipt.deepSeek) return {maxOutputTokens};
-    return {
-      providerOptions: {
-        openai: {
-          serviceTier: 'default',
-          store: false,
-          maxCompletionTokens: maxOutputTokens,
-        },
-      },
-    };
+
+function mapPiStopReasonToFinishReason(
+  stopReason: AssistantMessage['stopReason'],
+): string {
+  if (stopReason === 'toolUse') return 'tool-calls';
+  return stopReason;
+}
+
+function normalizePiUsage(
+  usage: PiUsage | undefined,
+  normalizer: UsageNormalizerService,
+): {normalized: GatewayNormalizedUsage; rawRecord: Record<string, unknown>} {
+  if (!usage) {
+    return {normalized: normalizer.missingUsage(), rawRecord: {}};
+  }
+  const inputTokens =
+    (usage.input ?? 0) + (usage.cacheRead ?? 0) + (usage.cacheWrite ?? 0);
+  const outputTokens = usage.output ?? 0;
+  const totalTokens = usage.totalTokens || inputTokens + outputTokens;
+  if (totalTokens <= 0 && inputTokens <= 0 && outputTokens <= 0) {
+    return {normalized: normalizer.missingUsage(), rawRecord: {}};
   }
   return {
-    ...(maxOutputTokens !== undefined ? {maxOutputTokens} : {}),
-    ...(Object.keys(options).length > 0
-      ? {
-          providerOptions: options as NonNullable<
-            Parameters<typeof generateText>[0]['providerOptions']
-          >,
-        }
-      : {}),
+    normalized: {
+      inputTokens,
+      cachedInputTokens: usage.cacheRead ?? 0,
+      cacheWriteTokens: usage.cacheWrite ?? 0,
+      outputTokens,
+      reasoningTokens: usage.reasoning ?? 0,
+      totalTokens,
+      source: 'provider_usage',
+    },
+    rawRecord: {
+      input: usage.input,
+      output: usage.output,
+      cacheRead: usage.cacheRead,
+      cacheWrite: usage.cacheWrite,
+      ...(usage.reasoning !== undefined ? {reasoning: usage.reasoning} : {}),
+      totalTokens,
+    },
   };
+}
+
+function extractHeaderRequestId(
+  headers: Record<string, string | string[] | undefined> | undefined,
+): string | undefined {
+  if (!headers) return undefined;
+  for (const key of ['x-request-id', 'request-id', 'x-tt-logid']) {
+    const val = headers[key];
+    if (typeof val === 'string' && val.trim()) return val.trim();
+    if (Array.isArray(val) && val[0]?.trim()) return val[0].trim();
+  }
+  return undefined;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -86,21 +96,6 @@ function sha256Json(value: unknown): string {
   return createHash('sha256').update(JSON.stringify(value)).digest('hex');
 }
 
-function mapProtocolForReasoning(
-  protocol: GatewayProviderProtocol,
-):
-  'openai' | 'openai-responses' | 'anthropic' | 'google' | 'openai-compatible' {
-  if (protocol === 'openai-chat') return 'openai';
-  if (protocol === 'ark-embedding') {
-    throw new AgentError(
-      'invalid_request',
-      'Ark embedding channels cannot serve text generation',
-      400,
-    );
-  }
-  return protocol;
-}
-
 function validArguments(
   input: unknown,
   invalid?: boolean,
@@ -108,20 +103,6 @@ function validArguments(
   return (
     !invalid && !!input && typeof input === 'object' && !Array.isArray(input)
   );
-}
-
-function buildAiSdkTools(
-  specs: readonly GatewayToolSpec[] | undefined,
-): ToolSet | undefined {
-  if (!specs || specs.length === 0) return undefined;
-  const tools: ToolSet = {};
-  for (const spec of specs) {
-    tools[spec.name] = tool({
-      ...(spec.description ? {description: spec.description} : {}),
-      inputSchema: jsonSchema(spec.inputSchema),
-    });
-  }
-  return tools;
 }
 
 /**
@@ -189,64 +170,93 @@ export class GatewayOrchestratorService {
       const deadlineSignal = AbortSignal.timeout(remainingMs);
       let dispatchedToNetwork = false;
       try {
-        const model = this.providerFactory.createLanguageModel({
-          ...(input.parallelToolCalls !== undefined
-            ? {parallelToolCalls: input.parallelToolCalls}
-            : {}),
-          candidate,
-          identity: input.identity,
-          timeoutMs: remainingMs,
-          ...(input.reserveModelRequest
-            ? {reserveModelRequest: input.reserveModelRequest}
-            : {}),
-        });
-        const reasoning = this.reasoningPolicy.resolve({
-          protocol: mapProtocolForReasoning(candidate.protocol),
-          effort,
-          ...(input.reasoningBudgetTokens !== undefined
-            ? {budgetTokens: input.reasoningBudgetTokens}
-            : {}),
-        });
-        const sdkTools = buildAiSdkTools(input.tools);
-
-        await this.markDispatched(attemptId);
-        dispatchedToNetwork = true;
-
+        if (candidate.protocol === 'ark-embedding') {
+          throw new AgentError(
+            'invalid_request',
+            'Ark embedding channels cannot serve text generation',
+            400,
+          );
+        }
         const maxOutputTokens = plan.maxOutputTokens ?? input.maxOutputTokens;
         const receipt = candidate.textDriver
           ? new OpenAIChatReceipt(
               candidate.textDriver === 'deepseek_chat_text_v1',
             )
           : undefined;
-        const result = await generateText({
-          model,
-          ...(input.systemPrompt ? {system: input.systemPrompt} : {}),
+        if (receipt && !maxOutputTokens) {
+          throw new AgentError(
+            'provider_pre_send_failed',
+            'Missing completion limit',
+            503,
+          );
+        }
+        let headerRequestId: string | undefined;
+        let streamEventId: string | undefined;
+        let transportError: unknown;
+
+        const eventStream = await this.providerFactory.streamText({
+          candidate,
+          identity: input.identity,
+          ...(input.systemPrompt ? {systemPrompt: input.systemPrompt} : {}),
           messages: input.messages,
-          ...(sdkTools ? {tools: sdkTools} : {}),
-          ...input.sampling,
-          ...textGenerationOptions(
-            receipt,
-            maxOutputTokens,
-            reasoning.providerOptions,
-          ),
+          ...(input.tools ? {tools: input.tools} : {}),
+          ...(maxOutputTokens !== undefined ? {maxOutputTokens} : {}),
           ...(input.temperature !== undefined
             ? {temperature: input.temperature}
             : {}),
-          ...(receipt ? {include: {responseBody: true}} : {}),
-          maxRetries: 0,
-          abortSignal: input.signal
+          ...(input.sampling ? {sampling: input.sampling} : {}),
+          ...(input.parallelToolCalls !== undefined
+            ? {parallelToolCalls: input.parallelToolCalls}
+            : {}),
+          reasoningEffort: effort,
+          ...(input.reasoningBudgetTokens !== undefined
+            ? {reasoningBudgetTokens: input.reasoningBudgetTokens}
+            : {}),
+          timeoutMs: remainingMs,
+          signal: input.signal
             ? AbortSignal.any([input.signal, deadlineSignal])
             : deadlineSignal,
+          ...(input.reserveModelRequest
+            ? {reserveModelRequest: input.reserveModelRequest}
+            : {}),
+          onResponse: resp => {
+            headerRequestId ??= extractHeaderRequestId(resp.headers);
+          },
+          onProviderStreamEvent: raw => {
+            receipt?.observe(raw);
+            if (!streamEventId && isRecord(raw) && typeof raw.id === 'string') {
+              streamEventId = raw.id;
+            }
+          },
+          onTransportError: err => {
+            transportError ??= err;
+          },
         });
 
-        const providerRequestId = result.response?.id;
-        receipt?.observe(result.response?.body);
+        await this.markDispatched(attemptId);
+        dispatchedToNetwork = true;
+
+        const finalMessage = await eventStream.result();
+        if (
+          finalMessage.stopReason === 'error' ||
+          finalMessage.stopReason === 'aborted'
+        ) {
+          if (transportError) throw transportError;
+          throw new Error(
+            finalMessage.errorMessage ||
+              `Model ended with ${finalMessage.stopReason}`,
+          );
+        }
+
+        const providerRequestId =
+          finalMessage.responseId || streamEventId || headerRequestId;
         const {normalized, rawRecord} = receipt
           ? receipt.read(providerRequestId, this.usageNormalizer)
-          : this.usageNormalizer.normalizeLanguageUsage(
-              result.totalUsage ?? result.usage,
-              result.providerMetadata,
-            );
+          : normalizePiUsage(finalMessage.usage, this.usageNormalizer);
+
+        const finishReason = mapPiStopReasonToFinishReason(
+          finalMessage.stopReason,
+        );
         const settlementStatus = await this.settleAndFinalize({
           identity: input.identity,
           dispatchId: dispatch.id,
@@ -256,28 +266,32 @@ export class GatewayOrchestratorService {
           attemptStatus: 'succeeded',
           dispatchStatus: 'succeeded',
           ...(providerRequestId ? {providerRequestId} : {}),
-          finishReason: String(result.finishReason ?? 'stop'),
+          finishReason,
           usage: normalized,
           rawUsage: rawRecord,
           terminalDispatch: true,
           skipBridgeSettlement: Boolean(input.preResolvedPlan),
         });
 
-        const native = result.response?.messages?.findLast(
-          m => m.role === 'assistant',
-        );
-        if (native) input.onAssistantMessage?.(native);
+        input.onAssistantMessage?.(finalMessage);
+        const text = finalMessage.content
+          .flatMap(part => (part.type === 'text' ? [part.text] : []))
+          .join('');
+        const reasoningText = finalMessage.content
+          .flatMap(part => (part.type === 'thinking' ? [part.thinking] : []))
+          .join('');
         const toolCalls: GatewayToolCallResult[] = [];
         let invalidCall = false;
-        for (const tc of result.toolCalls ?? []) {
-          if (tc.providerExecuted || !validArguments(tc.input, tc.invalid)) {
+        for (const part of finalMessage.content) {
+          if (part.type !== 'toolCall') continue;
+          if (!validArguments(part.arguments)) {
             invalidCall = true;
             break;
           }
           toolCalls.push({
-            toolCallId: tc.toolCallId,
-            toolName: tc.toolName,
-            input: tc.input,
+            toolCallId: part.id,
+            toolName: part.name,
+            input: part.arguments,
           });
         }
 
@@ -285,12 +299,10 @@ export class GatewayOrchestratorService {
           dispatchId: dispatch.id,
           attemptId,
           ...(providerRequestId ? {providerRequestId} : {}),
-          text: result.text ?? '',
-          reasoning: result.reasoningText ?? '',
+          text,
+          reasoning: reasoningText,
           toolCalls: invalidCall ? [] : toolCalls,
-          finishReason: invalidCall
-            ? 'error'
-            : String(result.finishReason ?? 'stop'),
+          finishReason: invalidCall ? 'error' : finishReason,
           usage: normalized,
           rawUsage: rawRecord,
           settlementStatus,
@@ -401,80 +413,92 @@ export class GatewayOrchestratorService {
     let emittedAnyChunk = false;
 
     try {
-      const model = this.providerFactory.createLanguageModel({
-        ...(input.parallelToolCalls !== undefined
-          ? {parallelToolCalls: input.parallelToolCalls}
-          : {}),
-        candidate,
-        identity: input.identity,
-        timeoutMs: deadlineMs,
-        ...(input.reserveModelRequest
-          ? {reserveModelRequest: input.reserveModelRequest}
-          : {}),
-      });
-      const reasoning = this.reasoningPolicy.resolve({
-        protocol: mapProtocolForReasoning(candidate.protocol),
-        effort: input.reasoningEffort ?? 'none',
-        ...(input.reasoningBudgetTokens !== undefined
-          ? {budgetTokens: input.reasoningBudgetTokens}
-          : {}),
-      });
-      const sdkTools = buildAiSdkTools(input.tools);
-
-      await this.markDispatched(attemptId);
-
+      if (candidate.protocol === 'ark-embedding') {
+        throw new AgentError(
+          'invalid_request',
+          'Ark embedding channels cannot serve text generation',
+          400,
+        );
+      }
       const maxOutputTokens = plan.maxOutputTokens ?? input.maxOutputTokens;
       const receipt = candidate.textDriver
         ? new OpenAIChatReceipt(
             candidate.textDriver === 'deepseek_chat_text_v1',
           )
         : undefined;
-      const stream = streamText({
-        model,
-        ...(input.systemPrompt ? {system: input.systemPrompt} : {}),
+      if (receipt && !maxOutputTokens) {
+        throw new AgentError(
+          'provider_pre_send_failed',
+          'Missing completion limit',
+          503,
+        );
+      }
+      let headerRequestId: string | undefined;
+      let streamEventId: string | undefined;
+      let transportError: unknown;
+
+      const eventStream = await this.providerFactory.streamText({
+        candidate,
+        identity: input.identity,
+        ...(input.systemPrompt ? {systemPrompt: input.systemPrompt} : {}),
         messages: input.messages,
-        ...(sdkTools ? {tools: sdkTools} : {}),
-        ...input.sampling,
-        ...textGenerationOptions(
-          receipt,
-          maxOutputTokens,
-          reasoning.providerOptions,
-        ),
+        ...(input.tools ? {tools: input.tools} : {}),
+        ...(maxOutputTokens !== undefined ? {maxOutputTokens} : {}),
         ...(input.temperature !== undefined
           ? {temperature: input.temperature}
           : {}),
-        ...(receipt ? {include: {rawChunks: true}} : {}),
-        maxRetries: 0,
-        abortSignal: input.signal
+        ...(input.sampling ? {sampling: input.sampling} : {}),
+        ...(input.parallelToolCalls !== undefined
+          ? {parallelToolCalls: input.parallelToolCalls}
+          : {}),
+        reasoningEffort: input.reasoningEffort ?? 'none',
+        ...(input.reasoningBudgetTokens !== undefined
+          ? {reasoningBudgetTokens: input.reasoningBudgetTokens}
+          : {}),
+        timeoutMs: deadlineMs,
+        signal: input.signal
           ? AbortSignal.any([input.signal, AbortSignal.timeout(deadlineMs)])
           : AbortSignal.timeout(deadlineMs),
+        ...(input.reserveModelRequest
+          ? {reserveModelRequest: input.reserveModelRequest}
+          : {}),
+        onResponse: resp => {
+          headerRequestId ??= extractHeaderRequestId(resp.headers);
+        },
+        onProviderStreamEvent: raw => {
+          receipt?.observe(raw);
+          if (!streamEventId && isRecord(raw) && typeof raw.id === 'string') {
+            streamEventId = raw.id;
+          }
+        },
+        onTransportError: err => {
+          transportError ??= err;
+        },
       });
 
+      await this.markDispatched(attemptId);
+
       let invalidCall = false;
-      for await (const part of stream.fullStream) {
-        if (part.type === 'raw') {
-          receipt?.observe(part.rawValue);
-        } else if (part.type === 'text-delta') {
+      let finalMessage: AssistantMessage | undefined;
+      for await (const event of eventStream) {
+        if (event.type === 'text_delta' && event.delta) {
           emittedAnyChunk = true;
           yield {
             dispatchId: dispatch.id,
             attemptId,
             frameType: 'text_delta',
-            textDelta: part.text,
+            textDelta: event.delta,
           };
-        } else if (part.type === 'reasoning-delta') {
+        } else if (event.type === 'thinking_delta' && event.delta) {
           emittedAnyChunk = true;
           yield {
             dispatchId: dispatch.id,
             attemptId,
             frameType: 'reasoning_delta',
-            reasoningDelta: part.text,
+            reasoningDelta: event.delta,
           };
-        } else if (part.type === 'tool-call') {
-          if (
-            part.providerExecuted ||
-            !validArguments(part.input, part.invalid)
-          ) {
+        } else if (event.type === 'toolcall_end') {
+          if (!validArguments(event.toolCall.arguments)) {
             invalidCall = true;
             continue;
           }
@@ -484,36 +508,34 @@ export class GatewayOrchestratorService {
             attemptId,
             frameType: 'tool_call',
             toolCall: {
-              toolCallId: part.toolCallId,
-              toolName: part.toolName,
-              input: part.input,
+              toolCallId: event.toolCall.id,
+              toolName: event.toolCall.name,
+              input: event.toolCall.arguments,
             },
           };
-        } else if (part.type === 'error') {
-          throw part.error instanceof Error
-            ? part.error
-            : new Error(String(part.error));
+        } else if (event.type === 'done') {
+          finalMessage = event.message;
+        } else if (event.type === 'error') {
+          if (transportError) throw transportError;
+          throw new Error(
+            event.error.errorMessage ||
+              `Model stream ended with ${event.reason}`,
+          );
         }
       }
 
-      const [usageRaw, responseMeta, finishReason, providerMetadata] =
-        await Promise.all([
-          stream.totalUsage,
-          stream.response,
-          stream.finishReason,
-          stream.providerMetadata,
-        ]);
+      if (!finalMessage) {
+        throw new Error('Model stream ended without a final message');
+      }
+      const providerRequestId =
+        finalMessage.responseId || streamEventId || headerRequestId;
       const {normalized, rawRecord} = receipt
-        ? receipt.read(responseMeta?.id, this.usageNormalizer)
-        : this.usageNormalizer.normalizeLanguageUsage(
-            usageRaw,
-            providerMetadata,
-          );
-      const native = responseMeta?.messages?.findLast(
-        m => m.role === 'assistant',
+        ? receipt.read(providerRequestId, this.usageNormalizer)
+        : normalizePiUsage(finalMessage.usage, this.usageNormalizer);
+      input.onAssistantMessage?.(finalMessage);
+      const finishReason = mapPiStopReasonToFinishReason(
+        finalMessage.stopReason,
       );
-      if (native) input.onAssistantMessage?.(native);
-      const providerRequestId = responseMeta?.id;
       const settlementStatus = await this.settleAndFinalize({
         identity: input.identity,
         dispatchId: dispatch.id,
@@ -523,7 +545,7 @@ export class GatewayOrchestratorService {
         attemptStatus: 'succeeded',
         dispatchStatus: 'succeeded',
         ...(providerRequestId ? {providerRequestId} : {}),
-        finishReason: String(finishReason ?? 'stop'),
+        finishReason,
         usage: normalized,
         rawUsage: rawRecord,
         terminalDispatch: true,
@@ -534,7 +556,7 @@ export class GatewayOrchestratorService {
         dispatchId: dispatch.id,
         attemptId,
         frameType: 'finish',
-        finishReason: invalidCall ? 'error' : String(finishReason ?? 'stop'),
+        finishReason: invalidCall ? 'error' : finishReason,
         ...(providerRequestId ? {providerRequestId} : {}),
         usage: normalized,
         rawUsage: rawRecord,
@@ -657,8 +679,10 @@ export class GatewayOrchestratorService {
     });
 
     try {
-      const model = this.providerFactory.createEmbeddingModel({
+      await this.markDispatched(attemptId);
+      const result = await this.providerFactory.embedValues({
         candidate,
+        values: input.values,
         timeoutMs: deadlineMs,
         ...(plan.embeddingDimensions !== undefined
           ? {embeddingDimensions: plan.embeddingDimensions}
@@ -669,12 +693,6 @@ export class GatewayOrchestratorService {
         ...(plan.embeddingInstruction
           ? {embeddingInstruction: plan.embeddingInstruction}
           : {}),
-      });
-      await this.markDispatched(attemptId);
-      const result = await embedMany({
-        model,
-        values: [...input.values],
-        maxRetries: 0,
         abortSignal: input.signal
           ? AbortSignal.any([input.signal, AbortSignal.timeout(deadlineMs)])
           : AbortSignal.timeout(deadlineMs),
@@ -863,7 +881,9 @@ export class GatewayOrchestratorService {
         message =>
           Array.isArray(message.content) &&
           message.content.some(
-            part => part.type === 'image' || part.type === 'file',
+            part =>
+              (part as {type?: string}).type === 'image' ||
+              (part as {type?: string}).type === 'file',
           ),
       ),
       ...(input.maxOutputTokens !== undefined

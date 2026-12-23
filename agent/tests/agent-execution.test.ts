@@ -259,13 +259,31 @@ it('keeps native assistant metadata only in the same tool conversation', async (
     if (requests.length > 1) return done;
     req.onAssistantMessage?.({
       role: 'assistant',
+      api: 'glowloom-gateway',
+      provider: 'test',
+      model: 'test-model',
+      stopReason: 'toolUse',
+      timestamp: Date.now(),
+      usage: {
+        input: 0,
+        output: 0,
+        cacheRead: 0,
+        cacheWrite: 0,
+        totalTokens: 0,
+        cost: {input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0},
+      },
       content: [
         {
-          type: 'reasoning',
-          text: 'fixture',
-          providerOptions: {test: {signature: 'fixtureSig'}},
+          type: 'thinking',
+          thinking: 'fixture',
+          thinkingSignature: 'fixtureSig',
         },
-        {type: 'tool-call', ...call},
+        {
+          type: 'toolCall',
+          id: call.toolCallId,
+          name: call.toolName,
+          arguments: {...call.input},
+        },
       ],
     });
     return {

@@ -1,10 +1,17 @@
-import type {AssistantModelMessage, ModelMessage} from 'ai';
+import type {AssistantMessage, Message} from '@earendil-works/pi-ai';
 import type {
   GatewayAttemptStatus,
   GatewayDispatchStatus,
   GatewaySettlementStatus,
 } from './dispatch-status.types.js';
 import type {ReasoningEffort} from '../reasoning/reasoning.types.js';
+
+export type GatewayWireMessage = {
+  role: 'system' | 'user' | 'assistant' | 'tool';
+  content: string | ReadonlyArray<Record<string, unknown>>;
+};
+
+export type GatewayMessage = Message | GatewayWireMessage;
 
 export type GatewayProviderProtocol =
   | 'openai-chat'
@@ -80,13 +87,13 @@ export interface GatewayToolCallResult {
 
 export interface GatewayTextInput {
   /** In-memory only. Never serialize native assistant parts to public frames. */
-  onAssistantMessage?: (message: AssistantModelMessage) => void;
+  onAssistantMessage?: (message: AssistantMessage) => void;
   identity: GatewayDispatchIdentity;
   requestId: string;
   idempotencyKey: string;
   modelKey: string;
   systemPrompt?: string;
-  messages: ModelMessage[];
+  messages: GatewayMessage[];
   tools?: readonly GatewayToolSpec[];
   maxOutputTokens?: number;
   temperature?: number;

@@ -24,7 +24,7 @@ import {
   type Message,
   type Model,
 } from '@earendil-works/pi-ai';
-import {asSchema} from 'ai';
+import {resolveJsonSchema} from '../../common/json-schema.helper.js';
 import {observeStepToolExecution} from '../tool-calling/step-execution.service.js';
 import {z} from 'zod';
 import {type PromptSnapshot} from '../../infrastructure/observability/prompt-registry.service.js';
@@ -222,7 +222,7 @@ interface SceneDelivery {
 
 interface ExecutableTool {
   description?: string;
-  inputSchema: Parameters<typeof asSchema>[0];
+  inputSchema: unknown;
   requireApproval?: boolean;
   execute(
     input: unknown,
@@ -296,7 +296,7 @@ async function piTools(
       throw new Error(`Missing schema for ${name}`);
     }
     const tool = resource as ExecutableTool;
-    const parameters = await asSchema(tool.inputSchema).jsonSchema;
+    const parameters = resolveJsonSchema(tool.inputSchema);
     const effect = resolveToolEffect(resource);
     const executionMode = canReplayRead(name, resource)
       ? 'parallel'

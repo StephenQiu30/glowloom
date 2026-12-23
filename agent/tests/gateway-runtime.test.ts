@@ -593,27 +593,37 @@ describe('AI Runtime Gateway (Design 54)', () => {
       let backupHits = 0;
       const backupServer = await startMockServer((req, res) => {
         backupHits += 1;
-        res.writeHead(200, {'Content-Type': 'application/json'});
-        res.end(
-          JSON.stringify({
+        res.writeHead(200, {'Content-Type': 'text/event-stream'});
+        res.write(
+          `data: ${JSON.stringify({
             id: 'chatcmpl-backup-1',
-            object: 'chat.completion',
+            object: 'chat.completion.chunk',
             created: 1700000000,
             model: 'test-model',
             choices: [
               {
                 index: 0,
-                message: {role: 'assistant', content: 'fallback ok'},
-                finish_reason: 'stop',
+                delta: {role: 'assistant', content: 'fallback ok'},
+                finish_reason: null,
               },
             ],
+          })}\n\n`,
+        );
+        res.write(
+          `data: ${JSON.stringify({
+            id: 'chatcmpl-backup-1',
+            object: 'chat.completion.chunk',
+            created: 1700000000,
+            model: 'test-model',
+            choices: [{index: 0, delta: {}, finish_reason: 'stop'}],
             usage: {
               prompt_tokens: 12,
               completion_tokens: 6,
               total_tokens: 18,
             },
-          }),
+          })}\n\n`,
         );
+        res.end('data: [DONE]\n\n');
       });
 
       const closedPrimaryUrl = await allocateClosedLocalUrl();
@@ -763,9 +773,9 @@ describe('AI Runtime Gateway (Design 54)', () => {
         let raw = '';
         for await (const chunk of req) raw += String(chunk);
         body = JSON.parse(raw) as Record<string, unknown>;
-        res.setHeader('Content-Type', 'application/json');
+        res.setHeader('Content-Type', 'text/event-stream');
         res.end(
-          JSON.stringify({
+          `data: ${JSON.stringify({
             candidates: [
               {
                 finishReason: 'STOP',
@@ -777,7 +787,7 @@ describe('AI Runtime Gateway (Design 54)', () => {
               candidatesTokenCount: 3,
               totalTokenCount: 7,
             },
-          }),
+          })}\n\n`,
         );
       });
       const gateway = new GatewayOrchestratorService(
@@ -820,23 +830,33 @@ describe('AI Runtime Gateway (Design 54)', () => {
         let raw = '';
         for await (const chunk of req) raw += String(chunk);
         sent = JSON.parse(raw) as Record<string, unknown>;
-        res.writeHead(200, {'Content-Type': 'application/json'});
-        res.end(
-          JSON.stringify({
+        res.writeHead(200, {'Content-Type': 'text/event-stream'});
+        res.write(
+          `data: ${JSON.stringify({
             id: 'chatcmpl-preresolved-1',
-            object: 'chat.completion',
+            object: 'chat.completion.chunk',
             created: 1700000000,
             model: 'test-model',
             choices: [
               {
                 index: 0,
-                message: {role: 'assistant', content: 'cutover ok'},
-                finish_reason: 'stop',
+                delta: {role: 'assistant', content: 'cutover ok'},
+                finish_reason: null,
               },
             ],
-            usage: {prompt_tokens: 9, completion_tokens: 4, total_tokens: 13},
-          }),
+          })}\n\n`,
         );
+        res.write(
+          `data: ${JSON.stringify({
+            id: 'chatcmpl-preresolved-1',
+            object: 'chat.completion.chunk',
+            created: 1700000000,
+            model: 'test-model',
+            choices: [{index: 0, delta: {}, finish_reason: 'stop'}],
+            usage: {prompt_tokens: 9, completion_tokens: 4, total_tokens: 13},
+          })}\n\n`,
+        );
+        res.end('data: [DONE]\n\n');
       });
 
       const resolveMock = jest.fn(async () => {

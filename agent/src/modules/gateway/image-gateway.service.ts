@@ -1,6 +1,3 @@
-import {createOpenAI} from '@ai-sdk/openai';
-import {createOpenAICompatible} from '@ai-sdk/openai-compatible';
-import {generateImage} from 'ai';
 import {z} from 'zod';
 import type {GatewayMediaRequest} from '../../generated/proto/glowloom/agent/runtime.js';
 
@@ -28,6 +25,17 @@ const payloadSchema = z
   })
   .catchall(z.json());
 
+const imageReceiptSchema = z.object({
+  data: z
+    .array(
+      z.object({
+        b64_json: z.string().min(1).optional(),
+        url: z.string().min(1).optional(),
+      }),
+    )
+    .length(1),
+});
+
 // Go validates model parameters before dispatch and settles the original usage
 // buckets. SDK-normalized token totals alone cannot reconstruct image billing.
 export async function runGatewayImage(
@@ -52,73 +60,48 @@ export async function runGatewayImage(
   const {model, prompt, n, ...params} = payloadSchema.parse(
     JSON.parse(Buffer.from(request.payload).toString('utf8')),
   );
-  let receipt: Buffer | undefined;
-  let responseError: ImageResponseError | undefined;
-  let requestId = '';
-  let sent = false;
-  const transport: typeof fetch = async (url, init) => {
-    if (
-      sent ||
-      String(url) !== baseURL + '/images/generations' ||
-      init?.method !== 'POST'
-    )
-      throw new Error('Unexpected image request');
-    sent = true;
-    const body = JSON.parse(String(init.body)) as Record<string, unknown>;
-    if (adapter === 'volcengine_ark') delete body.n;
-    const path = adapter === 'openrouter' ? '/images' : '/images/generations';
-    const headers = new Headers(init.headers);
-    if (adapter === 'volcengine_ark' && request.request_id) {
-      headers.set('X-Client-Request-Id', z.uuid().parse(request.request_id));
-    }
-    const response = await controlled(baseURL + path, {
-      ...init,
-      headers,
-      body: JSON.stringify(body),
-    });
-    responseError = new ImageResponseError(
-      response.status,
-      response.headers.get('x-request-id') ??
-        response.headers.get('x-tt-logid'),
-    );
-    if (!response.ok || !response.body) {
-      await response.body?.cancel();
-      throw responseError;
-    }
-    receipt = await readReceipt(response.body, 64 << 20);
-    requestId =
-      response.headers.get('x-request-id') ??
-      response.headers.get('x-tt-logid') ??
-      '';
-    return new Response(new Uint8Array(receipt), {
-      headers: {'content-type': 'application/json'},
-    });
-  };
-  const options = {baseURL, apiKey: request.api_key, fetch: transport};
-  const imageModel =
-    adapter === 'openai'
-      ? createOpenAI(options).image(model)
-      : createOpenAICompatible({...options, name: 'compatible'}).imageModel(
-          model,
-        );
-  const {size, ...rest} = params;
-  const result = await generateImage({
-    model: imageModel,
+  const body: Record<string, unknown> = {
+    model,
     prompt,
-    n: n ?? 1,
-    maxRetries: 0,
-    abortSignal: signal,
-    ...(adapter === 'openai' && typeof size === 'string'
-      ? {size: size as `${number}x${number}`}
-      : {}),
-    providerOptions:
-      adapter === 'openai' ? {openai: rest} : {compatible: params},
-  }).catch((error: unknown) => {
-    // The SDK may wrap a transport error. Never log its body or headers.
-    throw responseError ?? error;
+    ...(adapter === 'volcengine_ark' ? {} : {n: n ?? 1}),
+    ...params,
+  };
+  const path = adapter === 'openrouter' ? '/images' : '/images/generations';
+  const headers: Record<string, string> = {
+    'content-type': 'application/json',
+    Authorization: `Bearer ${request.api_key}`,
+  };
+  if (adapter === 'volcengine_ark' && request.request_id) {
+    headers['X-Client-Request-Id'] = z.uuid().parse(request.request_id);
+  }
+  const response = await controlled(baseURL + path, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(body),
+    signal,
   });
-  if (!receipt || result.images.length !== 1)
-    throw responseError ?? new Error('Missing image receipt');
+  const responseError = new ImageResponseError(
+    response.status,
+    response.headers.get('x-request-id') ?? response.headers.get('x-tt-logid'),
+  );
+  if (!response.ok || !response.body) {
+    await response.body?.cancel();
+    throw responseError;
+  }
+  const receipt = await readReceipt(response.body, 64 << 20);
+  const requestId =
+    response.headers.get('x-request-id') ??
+    response.headers.get('x-tt-logid') ??
+    '';
+  const parsed = imageReceiptSchema.safeParse(
+    JSON.parse(receipt.toString('utf8')),
+  );
+  if (
+    !parsed.success ||
+    (!parsed.data.data[0]?.b64_json && !parsed.data.data[0]?.url)
+  ) {
+    throw responseError;
+  }
   return {receipt, requestId};
 }
 
