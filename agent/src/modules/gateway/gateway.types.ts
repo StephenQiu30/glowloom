@@ -21,6 +21,26 @@ export type GatewayProviderProtocol =
   | 'openai-compatible'
   | 'ark-embedding';
 
+export type GatewayProtocol =
+  'openai-compatible' | 'openai' | 'openai-responses' | 'anthropic' | 'google';
+
+export interface GatewayProviderConfig {
+  businessOrigin: string;
+  businessToken: string;
+  defaultModel: string;
+  protocol?: GatewayProtocol;
+}
+
+export interface CreateGatewayModelOptions {
+  modelKey?: string;
+  protocol?: GatewayProtocol;
+  reserveModelRequest?: () => Promise<{
+    allowed: boolean;
+    used: number;
+    max: number;
+  }>;
+}
+
 export interface GatewayDispatchIdentity {
   actorId: string;
   orgId: string;

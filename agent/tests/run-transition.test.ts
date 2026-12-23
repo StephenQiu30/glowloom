@@ -27,9 +27,9 @@ it('rejects invalid persisted states and prevents reopening terminal runs', () =
   expect(() => assertRunTransition(['queued'], 'completed', {})).toThrow();
 });
 
-it('permits late approval reconciliation only with a Temporal decision and the original unknown outcome', () => {
+it('permits late approval reconciliation only with an approval decision and the original unknown outcome', () => {
   const options = {
-    temporal: true,
+    approval: true,
     appliedDecisionId: 'decision',
     expectedErrorCode: 'execution_outcome_unknown',
   };
@@ -38,7 +38,7 @@ it('permits late approval reconciliation only with a Temporal decision and the o
       assertRunTransition(['failed'], target, options),
     ).not.toThrow();
     for (const invalid of [
-      {...options, temporal: false},
+      {...options, approval: false},
       {...options, appliedDecisionId: ''},
       {...options, expectedErrorCode: 'cancelled'},
     ]) {

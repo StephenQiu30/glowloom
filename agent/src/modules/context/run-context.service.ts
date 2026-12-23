@@ -2,7 +2,7 @@ import type {Logger} from 'pino';
 import type {IntentClassification} from '../../common/intent.types.js';
 import type {RunIdentityHeaders} from '../../infrastructure/go-business/run-identity.types.js';
 import type {AgentRunTracer} from '../../infrastructure/observability/prompt-registry.service.js';
-import type {GatewayProtocol} from '../gateway/business-gateway.provider.js';
+import type {GatewayProtocol} from '../gateway/gateway.types.js';
 import {ReasoningPolicyService} from '../reasoning/reasoning-policy.service.js';
 import {ReasoningSanitizerService} from '../reasoning/reasoning-sanitizer.service.js';
 import type {DomainSnapshot} from '../skill/skill-domains.loader.js';

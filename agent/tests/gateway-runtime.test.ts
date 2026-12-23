@@ -26,7 +26,6 @@ import {
   UsageNormalizerService,
 } from '../src/modules/gateway/usage-normalizer.service.js';
 import {ReasoningPolicyService} from '../src/modules/reasoning/reasoning-policy.service.js';
-import {gatewayStream, piModel} from '../src/modules/pi/pi-stream.adapter.js';
 
 function makeCandidate(
   overrides: Partial<GatewayCandidateChannel> = {},
@@ -997,67 +996,6 @@ describe('AI Runtime Gateway (Design 54)', () => {
       } finally {
         await sseServer.close();
       }
-    });
-  });
-
-  describe('Pi gatewayStream real-time streaming mode', () => {
-    it('emits thinking_delta and text_delta when streaming is enabled', async () => {
-      const fakeModel = {
-        modelId: 'stream-model',
-        provider: 'anthropic',
-        doStream: async () => ({
-          stream: new ReadableStream({
-            start(controller) {
-              controller.enqueue({
-                type: 'reasoning-delta',
-                id: 'r1',
-                delta: 'Step 1. ',
-                providerMetadata: {anthropic: {signature: 'sig-123'}},
-              });
-              controller.enqueue({
-                type: 'text-delta',
-                id: 't1',
-                delta: 'Final answer',
-              });
-              controller.enqueue({
-                type: 'finish',
-                finishReason: {unified: 'stop', raw: 'end_turn'},
-                usage: {
-                  inputTokens: {
-                    total: 20,
-                    noCache: 20,
-                    cacheRead: 0,
-                    cacheWrite: 0,
-                  },
-                  outputTokens: {total: 10},
-                },
-              });
-              controller.close();
-            },
-          }),
-        }),
-      } as unknown as Parameters<typeof gatewayStream>[0];
-
-      const streamFn = gatewayStream(fakeModel, 10_000, {streaming: true});
-      const descriptor = piModel(fakeModel);
-      const stream = await streamFn(descriptor, {
-        messages: [{role: 'user', content: 'hi', timestamp: Date.now()}],
-      } as unknown as Parameters<typeof streamFn>[1]);
-
-      const events: string[] = [];
-      let finalText = '';
-      for await (const event of stream) {
-        events.push(event.type);
-        if (event.type === 'done') {
-          const textPart = event.message.content.find(p => p.type === 'text');
-          if (textPart && textPart.type === 'text') {
-            finalText = textPart.text;
-          }
-        }
-      }
-
-      expect(events).toEqual(['start', 'thinking_delta', 'text_delta', 'done']);
-      expect(finalText).toBe('Final answer');
     });
   });
 });

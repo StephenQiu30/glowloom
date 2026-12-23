@@ -18,13 +18,10 @@ import {SessionService} from '../src/modules/session/session.service.js';
 import {SessionStore} from '../src/modules/session/session.repository.js';
 import {SkillRegistry} from '../src/modules/skill/skill-definition.loader.js';
 import {runIdentifier} from '../src/infrastructure/identity/run-identifier.helper.js';
-import type {TemporalRunGateway} from '../src/modules/orchestration/temporal/session-workflow.contracts.js';
-import {connectTemporalRuns} from '../src/modules/orchestration/temporal/temporal-worker.runtime.js';
 
 import {expect, it} from '@jest/globals';
 
 import {retryAssertion} from './test-mocks.js';
-import {workflowBundle} from './fixtures/workflow-bundle.js';
 
 function allocateFreePort(): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -103,9 +100,8 @@ async function runtimeRpc(
 }
 
 const dsn = process.env.GLOWLOOM_TEST_APPROVAL_DB_DSN;
-const address = process.env.GLOWLOOM_TEST_TEMPORAL_ADDRESS;
 
-(!dsn || !address ? it.skip : it).each([
+(!dsn ? it.skip : it).each([
   {batch: false, loseConfirmationReply: false},
   {batch: false, loseConfirmationReply: true},
   {batch: true, loseConfirmationReply: true},
@@ -113,10 +109,8 @@ const address = process.env.GLOWLOOM_TEST_TEMPORAL_ADDRESS;
 ])(
   'recovers the original quote across worker outages (batch=$batch, lost confirmation=$loseConfirmationReply, replaced member=$replacedMember)',
   async ({batch, loseConfirmationReply, replacedMember}) => {
-    if (!address || !dsn)
-      throw new Error(
-        'An isolated Temporal server and PostgreSQL test database are required',
-      );
+    if (!dsn)
+      throw new Error('An isolated PostgreSQL test database is required');
     const url = new URL(dsn);
     if (
       url.hostname !== '127.0.0.1' ||
@@ -353,13 +347,7 @@ const address = process.env.GLOWLOOM_TEST_TEMPORAL_ADDRESS;
     const skills = new SkillRegistry();
     const logger = createAgentLogger('error');
     const promptRegistry = new PromptRegistry(undefined, logger);
-    const runtimeConfig = {
-      address,
-      namespace: process.env.GLOWLOOM_TEST_TEMPORAL_NAMESPACE ?? 'default',
-      taskQueue: 'approval-pg-' + randomUUID(),
-    };
     const services: SessionService[] = [];
-    const workers: Awaited<ReturnType<typeof connectTemporalRuns>>[] = [];
     try {
       const agentTeam = createAgentTeam({
         gatewayConfig: config,
@@ -371,21 +359,29 @@ const address = process.env.GLOWLOOM_TEST_TEMPORAL_ADDRESS;
       async function openService(
         mode: 'start-outage' | 'signal-outage' | 'normal',
       ) {
-        const runtime = await connectTemporalRuns(
-          runtimeConfig,
-          workflowBundle,
-        );
-        workers.push(runtime);
-        const unavailable = async () => {
-          throw new Error('simulated delivery interruption');
-        };
-        const temporal: TemporalRunGateway = {
-          start: mode === 'start-outage' ? unavailable : runtime.gateway.start,
-          signalDecision:
-            mode === 'signal-outage'
-              ? unavailable
-              : runtime.gateway.signalDecision,
-        };
+        const realApproval = new BusinessApproval(config);
+        const approval =
+          mode === 'start-outage'
+            ? {
+                ...realApproval,
+                prepare: async () => {
+                  throw new Error('simulated delivery interruption');
+                },
+                confirm: realApproval.confirm.bind(realApproval),
+                lookupConfirmation:
+                  realApproval.lookupConfirmation.bind(realApproval),
+              }
+            : mode === 'signal-outage'
+              ? {
+                  ...realApproval,
+                  prepare: realApproval.prepare.bind(realApproval),
+                  confirm: async () => {
+                    throw new Error('simulated delivery interruption');
+                  },
+                  lookupConfirmation:
+                    realApproval.lookupConfirmation.bind(realApproval),
+                }
+              : realApproval;
         const service = new SessionService({
           store: new SessionStore(storage.db),
           agentTeam,
@@ -395,15 +391,13 @@ const address = process.env.GLOWLOOM_TEST_TEMPORAL_ADDRESS;
           mcpConfig: config,
           leaseMs: 30_000,
           recoveryPollMs: 100,
-          temporal,
-          approval: new BusinessApproval(config),
+          approval,
         });
         services.push(service);
         if (mode !== 'start-outage') {
-          await runtime.startWorker(service);
           service.startRecovery();
         }
-        return {service, runtime};
+        return {service};
       }
       const first = await openService('start-outage');
       const session = await first.service.createSession({
@@ -441,7 +435,6 @@ const address = process.env.GLOWLOOM_TEST_TEMPORAL_ADDRESS;
       });
       runId = z.uuid().parse(accepted.root_run_id);
       await first.service.stopRecovery();
-      await first.runtime.close();
       const second = await openService('signal-outage');
       await retryAssertion(
         async () => {
@@ -473,7 +466,6 @@ const address = process.env.GLOWLOOM_TEST_TEMPORAL_ADDRESS;
         second.service.applyDecision(decision),
       ).rejects.toMatchObject({statusCode: 503});
       await second.service.stopRecovery();
-      await second.runtime.close();
       const last = await openService('normal');
       await retryAssertion(
         async () => {
@@ -524,7 +516,6 @@ const address = process.env.GLOWLOOM_TEST_TEMPORAL_ADDRESS;
       expect(hideReceiptReads).toBe(0);
     } finally {
       await Promise.all(services.map(service => service.stopRecovery()));
-      await Promise.all(workers.map(worker => worker.close()));
       await Promise.all([
         storage.close(),
         promptRegistry.shutdown(),

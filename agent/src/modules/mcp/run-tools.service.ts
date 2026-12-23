@@ -4,6 +4,7 @@ import {isBillableTool} from '../tool-calling/billable-tool.policy.js';
 import type {Logger} from 'pino';
 import {referenceRevisionChoice} from '../tool-calling/reference-revision.policy.js';
 import {AgentError} from '../../common/errors/agent.errors.js';
+import {resolveJsonSchema} from '../../common/json-schema.helper.js';
 import {
   allowedInTurn,
   permitsCanvasWrite,
@@ -133,7 +134,7 @@ export async function pinRunTools(
           session?.tools[tool.name] ?? session?.tools['glowloom_' + tool.name];
         if (advertised) {
           tool.inputSchema = domainToolInputSchema.parse(
-            await advertised.inputSchema.jsonSchema,
+            await resolveJsonSchema(advertised.inputSchema),
           );
           const advertisedEffect = resolveToolEffect(advertised);
           if (
@@ -199,7 +200,7 @@ function bindApprovalTools(
         if (!options.handOff)
           throw new AgentError(
             'internal_error',
-            'Temporal is unavailable for approval workflows',
+            'Approval service is unavailable for approval workflows',
             503,
           );
         options.signal.throwIfAborted();

@@ -2,7 +2,15 @@ import {createDelegationRecorder} from '../src/modules/session/delegation-record
 import type {RunEvent} from '../src/modules/session/session.types.js';
 import {describe, expect, it, jest} from '@jest/globals';
 import {z} from 'zod';
-import type {Message} from '@earendil-works/pi-ai';
+import {
+  createAssistantMessageEventStream,
+  getCurrentSystemPrompt,
+  type AssistantMessage,
+  type JsonObject,
+  type Message,
+  type ToolCall,
+} from '@earendil-works/pi-ai';
+import type {StreamFn} from '@earendil-works/pi-agent-core';
 import {PromptRegistry} from '../src/infrastructure/observability/prompt-registry.service.js';
 import {createAgentLogger} from '../src/infrastructure/observability/agent-logger.factory.js';
 import type {ContextMemoryRepository} from '../src/modules/context/context-memory.repository.js';
@@ -10,95 +18,208 @@ import {ContextCompactorService} from '../src/modules/context/context-compactor.
 import {TokenBudgetService} from '../src/modules/context/token-budget.service.js';
 import type {GatewayOrchestratorService} from '../src/modules/gateway/gateway-orchestrator.service.js';
 import {
+  assistantMessage,
   createOrchestratorStreamFn,
   piModelFromKey,
 } from '../src/modules/pi/pi-gateway.adapter.js';
 import {
   createScopedPiProducer,
   type PiRuntimeEvent,
+  type ScopedPiStreamFactoryInput,
 } from '../src/modules/pi/pi-producer.service.js';
-import {
-  gatewayStream,
-  piModel,
-  type GatewayModel,
-} from '../src/modules/pi/pi-stream.adapter.js';
 
 const prompts = await new PromptRegistry(
   undefined,
   createAgentLogger('error'),
 ).snapshot();
 
-function createStubModel(
-  handlers: {
-    doGenerate?: GatewayModel['doGenerate'];
-    doStream?: GatewayModel['doStream'];
-  },
+interface StubTurnResult {
+  text?: string;
+  thinking?: string;
+  toolCalls?: Array<{
+    id: string;
+    name: string;
+    arguments: JsonObject;
+  }>;
+  stopReason?: 'stop' | 'length' | 'toolUse' | 'error';
+  errorMessage?: string;
+}
+
+function createStubStreamFactory(
+  handler: (
+    transcript: Parameters<StreamFn>[1],
+    input: ScopedPiStreamFactoryInput,
+  ) => Promise<StubTurnResult> | StubTurnResult,
   modelId = 'test-model',
-): GatewayModel {
-  return {
-    specificationVersion: 'v3',
-    provider: 'test-provider',
-    modelId,
-    supportedUrls: {},
-    doGenerate:
-      handlers.doGenerate ??
-      (async () => {
-        throw new Error('doGenerate not stubbed');
-      }),
-    doStream:
-      handlers.doStream ??
-      (async () => {
-        throw new Error('doStream not stubbed');
-      }),
-  } as unknown as GatewayModel;
+) {
+  const descriptor = piModelFromKey(modelId);
+  return (input: ScopedPiStreamFactoryInput) => ({
+    descriptor,
+    streamFn: ((model, transcript) => {
+      const eventStream = createAssistantMessageEventStream();
+      void (async () => {
+        try {
+          const turn = await handler(transcript, input);
+          const msg: AssistantMessage = assistantMessage(model);
+          msg.stopReason =
+            turn.stopReason ?? (turn.toolCalls?.length ? 'toolUse' : 'stop');
+          eventStream.push({type: 'start', partial: msg});
+          if (turn.thinking) {
+            const idx = msg.content.length;
+            msg.content.push({type: 'thinking', thinking: turn.thinking});
+            eventStream.push({
+              type: 'thinking_start',
+              contentIndex: idx,
+              partial: msg,
+            });
+            eventStream.push({
+              type: 'thinking_delta',
+              contentIndex: idx,
+              delta: turn.thinking,
+              partial: msg,
+            });
+            eventStream.push({
+              type: 'thinking_end',
+              contentIndex: idx,
+              content: turn.thinking,
+              partial: msg,
+            });
+          }
+          if (turn.text !== undefined) {
+            const idx = msg.content.length;
+            msg.content.push({type: 'text', text: turn.text});
+            eventStream.push({
+              type: 'text_start',
+              contentIndex: idx,
+              partial: msg,
+            });
+            eventStream.push({
+              type: 'text_delta',
+              contentIndex: idx,
+              delta: turn.text,
+              partial: msg,
+            });
+            eventStream.push({
+              type: 'text_end',
+              contentIndex: idx,
+              content: turn.text,
+              partial: msg,
+            });
+          }
+          for (const tc of turn.toolCalls ?? []) {
+            const idx = msg.content.length;
+            const call: ToolCall = {
+              type: 'toolCall',
+              id: tc.id,
+              name: tc.name,
+              arguments: tc.arguments,
+            };
+            msg.content.push(call);
+            eventStream.push({
+              type: 'toolcall_start',
+              contentIndex: idx,
+              partial: msg,
+            });
+            eventStream.push({
+              type: 'toolcall_end',
+              contentIndex: idx,
+              toolCall: call,
+              partial: msg,
+            });
+          }
+          if (msg.stopReason === 'error') {
+            msg.errorMessage = turn.errorMessage ?? 'stub error';
+            eventStream.push({type: 'error', reason: 'error', error: msg});
+          } else {
+            eventStream.push({
+              type: 'done',
+              reason: msg.stopReason as 'stop' | 'length' | 'toolUse',
+              message: msg,
+            });
+          }
+        } catch (err) {
+          const msg = assistantMessage(model);
+          msg.stopReason = 'error';
+          msg.errorMessage = err instanceof Error ? err.message : String(err);
+          eventStream.push({type: 'error', reason: 'error', error: msg});
+        } finally {
+          eventStream.end();
+        }
+      })();
+      return eventStream;
+    }) as StreamFn,
+  });
 }
 
 describe('Pi runtime completeness, gateway adapter, and context compaction', () => {
   it('forwards providerOptions, streams CoT & text deltas via onEvent, and returns collected reasoning', async () => {
     let seenProviderOptions: unknown;
-    const model = createStubModel({
-      async doStream(req) {
-        seenProviderOptions = req.providerOptions;
-        const stream = new ReadableStream({
-          start(controller) {
-            controller.enqueue({
-              type: 'reasoning-delta',
-              id: 'r1',
+    const descriptor = piModelFromKey('test-model');
+    const streamFactory = (input: ScopedPiStreamFactoryInput) => {
+      seenProviderOptions = input.providerOptions;
+      return {
+        descriptor,
+        streamFn: (model => {
+          const eventStream = createAssistantMessageEventStream();
+          void (async () => {
+            const msg = assistantMessage(model);
+            eventStream.push({type: 'start', partial: msg});
+            msg.content.push({
+              type: 'thinking',
+              thinking: '先核对第4集戒指刻字',
+            });
+            eventStream.push({
+              type: 'thinking_start',
+              contentIndex: 0,
+              partial: msg,
+            });
+            eventStream.push({
+              type: 'thinking_delta',
+              contentIndex: 0,
               delta: '先核对第4集戒指刻字',
+              partial: msg,
             });
-            controller.enqueue({
-              type: 'text-delta',
-              id: 't1',
+            eventStream.push({
+              type: 'thinking_end',
+              contentIndex: 0,
+              content: '先核对第4集戒指刻字',
+              partial: msg,
+            });
+            msg.content.push({type: 'text', text: '未提前泄露。'});
+            eventStream.push({
+              type: 'text_start',
+              contentIndex: 1,
+              partial: msg,
+            });
+            eventStream.push({
+              type: 'text_delta',
+              contentIndex: 1,
               delta: '未提前',
+              partial: msg,
             });
-            controller.enqueue({
-              type: 'text-delta',
-              id: 't1',
+            eventStream.push({
+              type: 'text_delta',
+              contentIndex: 1,
               delta: '泄露。',
+              partial: msg,
             });
-            controller.enqueue({
-              type: 'finish',
-              finishReason: {unified: 'stop', raw: 'stop'},
-              usage: {
-                inputTokens: {
-                  total: 20,
-                  noCache: 20,
-                  cacheRead: 0,
-                  cacheWrite: 0,
-                },
-                outputTokens: {total: 10, text: 6, reasoning: 4},
-              },
+            eventStream.push({
+              type: 'text_end',
+              contentIndex: 1,
+              content: '未提前泄露。',
+              partial: msg,
             });
-            controller.close();
-          },
-        });
-        return {stream} as Awaited<ReturnType<GatewayModel['doStream']>>;
-      },
-    });
+            eventStream.push({type: 'done', reason: 'stop', message: msg});
+            eventStream.end();
+          })();
+          return eventStream;
+        }) as StreamFn,
+      };
+    };
 
     const events: PiRuntimeEvent[] = [];
     const producer = createScopedPiProducer({
-      model,
+      streamFactory,
       prompts,
       workspace: undefined,
       stageOnly: false,
@@ -130,15 +251,27 @@ describe('Pi runtime completeness, gateway adapter, and context compaction', () 
     ]);
   });
 
-  it('encodes non-streaming doGenerate failures into StreamFn error events instead of rejecting', async () => {
-    const model = createStubModel({
-      async doGenerate() {
+  it('encodes orchestrator generateText failures into StreamFn error events instead of rejecting', async () => {
+    const failingOrchestrator = {
+      async generateText() {
         throw new Error('upstream gateway 502');
       },
+    } as unknown as GatewayOrchestratorService;
+    const streamFn = createOrchestratorStreamFn(failingOrchestrator, {
+      identity: {
+        actorId: 'actor-1',
+        orgId: 'org-1',
+        scopeId: 'scope-1',
+        projectId: 'proj-1',
+        runId: 'run-1',
+      },
+      modelKey: 'test-model',
+      runId: 'run-1',
+      stepMs: 5_000,
+      streaming: false,
     });
-    const streamFn = gatewayStream(model, 5_000, {streaming: false});
     const stream = await streamFn(
-      piModel(model),
+      piModelFromKey('test-model'),
       {
         messages: [{role: 'user', content: 'hi', timestamp: 1}],
       } as Parameters<typeof streamFn>[1],
@@ -158,39 +291,28 @@ describe('Pi runtime completeness, gateway adapter, and context compaction', () 
       let calls = 0,
         active = 0,
         peak = 0;
-      const model = createStubModel({
-        async doGenerate() {
-          const call = ++calls;
-          if (call === 2 || call === 3) {
-            active++;
-            peak = Math.max(peak, active);
-            await new Promise(resolve => setTimeout(resolve, 20));
-            active--;
-          }
+      const streamFactory = createStubStreamFactory(async () => {
+        const call = ++calls;
+        if (call === 2 || call === 3) {
+          active++;
+          peak = Math.max(peak, active);
+          await new Promise(resolve => setTimeout(resolve, 20));
+          active--;
+        }
+        if (call === 1) {
           return {
-            content:
-              call === 1
-                ? ['writer', 'reviewer'].map(id => ({
-                    type: 'tool-call',
-                    toolCallId: id,
-                    toolName: 'delegate_' + id,
-                    input: JSON.stringify({task: '复核角色设定'}),
-                  }))
-                : [{type: 'text', text: '完成'}],
-            finishReason:
-              call === 1
-                ? {unified: 'tool-calls', raw: 'tool_calls'}
-                : {unified: 'stop', raw: 'stop'},
-            usage: {
-              inputTokens: {total: 10, noCache: 10},
-              outputTokens: {total: 5},
-            },
-            warnings: [],
-          } as unknown as Awaited<ReturnType<GatewayModel['doGenerate']>>;
-        },
+            toolCalls: ['writer', 'reviewer'].map(id => ({
+              id,
+              name: 'delegate_' + id,
+              arguments: {task: '复核角色设定'},
+            })),
+            stopReason: 'toolUse',
+          };
+        }
+        return {text: '完成', stopReason: 'stop'};
       });
       const producer = createScopedPiProducer({
-        model,
+        streamFactory,
         prompts,
         workspace: undefined,
         stageOnly: false,
@@ -265,9 +387,9 @@ describe('Pi runtime completeness, gateway adapter, and context compaction', () 
   );
 
   it('does not invoke the expert if recording fails or cancellation arrives during dispatch', async () => {
-    const generate = jest.fn<GatewayModel['doGenerate']>();
+    const turnFn = jest.fn(async () => ({text: 'never'}));
     const producer = createScopedPiProducer({
-      model: createStubModel({doGenerate: generate}),
+      streamFactory: createStubStreamFactory(turnFn),
       prompts,
       workspace: undefined,
       stageOnly: false,
@@ -305,28 +427,19 @@ describe('Pi runtime completeness, gateway adapter, and context compaction', () 
       status: 'cancelled',
       isError: true,
     });
-    expect(generate).not.toHaveBeenCalled();
+    expect(turnFn).not.toHaveBeenCalled();
   });
 
   it('reports truncated expert work and an empty producer continuation as incomplete', async () => {
     let calls = 0;
-    const model = createStubModel({
-      async doGenerate() {
-        const empty = ++calls === 3;
-        const reason = empty ? 'stop' : 'length';
-        return {
-          content: [{type: 'text', text: empty ? ' ' : '部分结论'}],
-          finishReason: {unified: reason, raw: reason},
-          usage: {
-            inputTokens: {total: 10, noCache: 10},
-            outputTokens: {total: 5},
-          },
-          warnings: [],
-        } as unknown as Awaited<ReturnType<GatewayModel['doGenerate']>>;
-      },
-    });
     const producer = createScopedPiProducer({
-      model,
+      streamFactory: createStubStreamFactory(async () => {
+        const empty = ++calls === 3;
+        return {
+          text: empty ? ' ' : '部分结论',
+          stopReason: empty ? 'stop' : 'length',
+        };
+      }),
       prompts,
       workspace: undefined,
       stageOnly: false,
@@ -355,100 +468,53 @@ describe('Pi runtime completeness, gateway adapter, and context compaction', () 
   it('executes read tools in parallel, truncates oversized tool output, isolates producerInstructions from experts, and recovers from length truncation', async () => {
     let callNum = 0;
     const seenSystems: string[] = [];
-    const model = createStubModel({
-      async doGenerate(req) {
-        callNum += 1;
-        const sys = req.prompt.find(m => m.role === 'system');
-        seenSystems.push(typeof sys?.content === 'string' ? sys.content : '');
+    const streamFactory = createStubStreamFactory(async transcript => {
+      callNum += 1;
+      seenSystems.push(getCurrentSystemPrompt(transcript.messages) ?? '');
 
-        // Turn 1: Producer triggers 2 read tools in parallel
-        if (callNum === 1) {
-          return {
-            content: [
-              {
-                type: 'tool-call',
-                toolCallId: 'tc-r1',
-                toolName: 'read_a',
-                input: '{}',
-              },
-              {
-                type: 'tool-call',
-                toolCallId: 'tc-r2',
-                toolName: 'read_b',
-                input: '{}',
-              },
-            ],
-            finishReason: {unified: 'tool-calls', raw: 'tool_calls'},
-            usage: {
-              inputTokens: {total: 10, noCache: 10},
-              outputTokens: {total: 5},
-            },
-            warnings: [],
-          } as unknown as Awaited<ReturnType<GatewayModel['doGenerate']>>;
-        }
-
-        // Turn 2: Producer delegates to continuity_reviewer
-        if (callNum === 2) {
-          // Verify oversized tool output from read_a was truncated safely.
-          const toolMsgs = req.prompt.filter(m => m.role === 'tool');
-          const serialized = JSON.stringify(toolMsgs);
-          expect(serialized).toContain('已安全截断中间部分');
-
-          return {
-            content: [
-              {
-                type: 'tool-call',
-                toolCallId: 'tc-del',
-                toolName: 'delegate_continuity_reviewer',
-                input: JSON.stringify({task: '复核道具连续性'}),
-              },
-            ],
-            finishReason: {unified: 'tool-calls', raw: 'tool_calls'},
-            usage: {
-              inputTokens: {total: 15, noCache: 15},
-              outputTokens: {total: 5},
-            },
-            warnings: [],
-          } as unknown as Awaited<ReturnType<GatewayModel['doGenerate']>>;
-        }
-
-        // Turn 3: Expert responds (must NOT contain producerInstructions)
-        if (callNum === 3) {
-          return {
-            content: [{type: 'text', text: '专家核查：无冲突 [E1]'}],
-            finishReason: {unified: 'stop', raw: 'stop'},
-            usage: {
-              inputTokens: {total: 15, noCache: 15},
-              outputTokens: {total: 8},
-            },
-            warnings: [],
-          } as unknown as Awaited<ReturnType<GatewayModel['doGenerate']>>;
-        }
-
-        // Turn 4: Producer stops with length (triggers automatic continuation)
-        if (callNum === 4) {
-          return {
-            content: [{type: 'text', text: '结论前半段：'}],
-            finishReason: {unified: 'length', raw: 'length'},
-            usage: {
-              inputTokens: {total: 20, noCache: 20},
-              outputTokens: {total: 10},
-            },
-            warnings: [],
-          } as unknown as Awaited<ReturnType<GatewayModel['doGenerate']>>;
-        }
-
-        // Turn 5: Continuation completes cleanly
+      // Turn 1: Producer triggers 2 read tools in parallel
+      if (callNum === 1) {
         return {
-          content: [{type: 'text', text: '无冲突 [E1]。'}],
-          finishReason: {unified: 'stop', raw: 'stop'},
-          usage: {
-            inputTokens: {total: 22, noCache: 22},
-            outputTokens: {total: 6},
-          },
-          warnings: [],
-        } as unknown as Awaited<ReturnType<GatewayModel['doGenerate']>>;
-      },
+          toolCalls: [
+            {id: 'tc-r1', name: 'read_a', arguments: {}},
+            {id: 'tc-r2', name: 'read_b', arguments: {}},
+          ],
+          stopReason: 'toolUse',
+        };
+      }
+
+      // Turn 2: Producer delegates to continuity_reviewer
+      if (callNum === 2) {
+        const toolMsgs = transcript.messages.filter(
+          m => m.role === 'toolResult',
+        );
+        const serialized = JSON.stringify(toolMsgs);
+        expect(serialized).toContain('已安全截断中间部分');
+
+        return {
+          toolCalls: [
+            {
+              id: 'tc-del',
+              name: 'delegate_continuity_reviewer',
+              arguments: {task: '复核道具连续性'},
+            },
+          ],
+          stopReason: 'toolUse',
+        };
+      }
+
+      // Turn 3: Expert responds (must NOT contain producerInstructions)
+      if (callNum === 3) {
+        return {text: '专家核查：无冲突 [E1]', stopReason: 'stop'};
+      }
+
+      // Turn 4: Producer stops with length (triggers automatic continuation)
+      if (callNum === 4) {
+        return {text: '结论前半段：', stopReason: 'length'};
+      }
+
+      // Turn 5: Continuation completes cleanly
+      return {text: '无冲突 [E1]。', stopReason: 'stop'};
     });
 
     let activeReads = 0;
@@ -466,7 +532,7 @@ describe('Pi runtime completeness, gateway adapter, and context compaction', () 
     });
 
     const producer = createScopedPiProducer({
-      model,
+      streamFactory,
       prompts,
       producerInstructions: 'ONLY_PRODUCER_JSON_CONTRACT',
       sharedInstructions: 'SHARED_EVIDENCE_E1',
@@ -559,12 +625,11 @@ describe('Pi runtime completeness, gateway adapter, and context compaction', () 
     } as unknown as GatewayOrchestratorService;
 
     const producer = createScopedPiProducer({
-      model: createStubModel({}),
       prompts,
       workspace: undefined,
       stageOnly: false,
       experts: [],
-      customStreamFactory: ({stepMs, streaming}) => ({
+      streamFactory: ({stepMs, streaming}) => ({
         descriptor: piModelFromKey('claude-sonnet-4'),
         streamFn: createOrchestratorStreamFn(orchestrator, {
           identity: {

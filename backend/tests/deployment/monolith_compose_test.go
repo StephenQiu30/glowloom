@@ -91,7 +91,7 @@ func TestComposeUsesSeparateInfrastructureEntryPoint(t *testing.T) {
 	if !applications.GetBool("networks.default.external") || applications.GetString("networks.default.name") != environment.GetString("networks.default.name") {
 		t.Fatal("applications must join the network owned by the infrastructure project")
 	}
-	for _, service := range []string{"postgres", "redis", "kafka", "temporal"} {
+	for _, service := range []string{"postgres", "redis", "kafka"} {
 		path := "services." + service
 		if !environment.IsSet(path) || applications.IsSet(path) {
 			t.Errorf("%s must run only in the infrastructure project", service)

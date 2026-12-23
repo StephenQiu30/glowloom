@@ -9,10 +9,12 @@ import type {TaskPlanStep} from '../orchestration/orchestration.types.js';
 import {RunInteractionRepository} from './run-interaction.repository.js';
 import {PlanCheckpointRepository} from './plan-checkpoint.repository.js';
 import {
+  approvalWorkflowId,
   asRunStatus,
   classifyControl,
   isTerminalStatus,
   assertRunTransition,
+  type DeclinedAction,
 } from './run-transition.policy.js';
 import {promptByRole} from '../../config/agent-prompts.config.js';
 import {z} from 'zod';
@@ -22,10 +24,6 @@ import {
 } from '../../infrastructure/go-business/approval.client.js';
 import {createHash, randomUUID} from 'node:crypto';
 import {Prisma, type PrismaClient} from '../../generated/prisma/client.js';
-import {
-  temporalWorkflowId,
-  type DeclinedAction,
-} from '../orchestration/temporal/session-workflow.contracts.js';
 import type {RunStatus} from './run-status.types.js';
 import {runIdentifier} from '../../infrastructure/identity/run-identifier.helper.js';
 import {
@@ -61,7 +59,7 @@ type StoreClient = PrismaClient | Prisma.TransactionClient;
 
 interface RunTransitionOptions {
   leaseOwner?: string;
-  temporal?: boolean;
+  approval?: boolean;
   expired?: boolean;
   errorCode?: string | null;
   expectedErrorCode?: string;
@@ -70,15 +68,15 @@ interface RunTransitionOptions {
   appliedDecisionId?: string;
 }
 
-export interface TemporalDispatch {
+export interface ApprovalDispatch {
   kind: 'run' | 'control';
   subject_id: string;
   root_run_id: string;
 }
 
-async function enqueueTemporal(
+async function enqueueApprovalDispatch(
   trx: Prisma.TransactionClient,
-  task: TemporalDispatch,
+  task: ApprovalDispatch,
 ): Promise<void> {
   await trx.recoveryBackoff.create({
     data: {
@@ -86,7 +84,7 @@ async function enqueueTemporal(
       subjectId: task.subject_id,
       rootRunId: task.root_run_id,
       attempts: 0,
-      code: 'temporal_dispatch',
+      code: 'approval_dispatch',
     },
   });
 }
@@ -290,7 +288,7 @@ export class SessionStore {
       prompts: PromptSnapshot;
       domain?: DomainSnapshot;
     }>,
-    temporalAvailable = false,
+    approvalAvailable = false,
     verifyDomainRetry?: (original?: DomainSnapshot) => Promise<void>,
   ): Promise<{
     workflowRunId: string | null;
@@ -424,10 +422,10 @@ export class SessionStore {
             );
           }
           const requiresApproval = approval.data.requires_approval === true;
-          if (requiresApproval && !temporalAvailable) {
+          if (requiresApproval && !approvalAvailable) {
             throw new AgentError(
               'internal_error',
-              'Temporal is unavailable for approval workflows',
+              'Approval service is unavailable for approval workflows',
               503,
             );
           }
@@ -459,7 +457,7 @@ export class SessionStore {
 
           const nextRev = currentRev + 1;
           const workflowRunId = requiresApproval
-            ? temporalWorkflowId(runId)
+            ? approvalWorkflowId(runId)
             : null;
           const status: RunStatus = requiresApproval ? 'queued' : 'running';
           let domain: DomainSnapshot | undefined;
@@ -496,7 +494,7 @@ export class SessionStore {
             if (
               original.errorCode === 'execution_outcome_unknown' ||
               (original.workflowRunId ===
-                temporalWorkflowId(input.retryOfRunId) &&
+                approvalWorkflowId(input.retryOfRunId) &&
                 original.status !== 'failed' &&
                 original.status !== 'cancelled')
             ) {
@@ -642,7 +640,7 @@ export class SessionStore {
           });
 
           if (workflowRunId) {
-            await enqueueTemporal(trx, {
+            await enqueueApprovalDispatch(trx, {
               kind: 'run',
               subject_id: runId,
               root_run_id: runId,
@@ -696,7 +694,7 @@ export class SessionStore {
         ? Prisma.empty
         : typeof ownerId === 'string'
           ? Prisma.sql`AND ${activeLease(ownerId)}`
-          : Prisma.sql`AND workflow_run_id = ${temporalWorkflowId(runId)} AND status IN ('queued','waiting_approval')`;
+          : Prisma.sql`AND workflow_run_id = ${approvalWorkflowId(runId)} AND status IN ('queued','waiting_approval')`;
     return this.db.$transaction(async trx => {
       const locked = await trx.$queryRaw<Array<{id: string}>>`
         SELECT id FROM agent.service_runs WHERE id = ${runId}::uuid
@@ -770,7 +768,7 @@ export class SessionStore {
         throw new AgentError('run_not_found', 'Run not found');
       }
 
-      const temporal = run.workflow_run_id === temporalWorkflowId(run.id);
+      const isApprovalRun = run.workflow_run_id === approvalWorkflowId(run.id);
       const control = classifyControl(input.action);
       const existing = await trx.serviceControlInbox.findFirst({
         where: {
@@ -824,15 +822,15 @@ export class SessionStore {
             receipt: {
               accepted: true,
               action: input.action,
-              ...(!newer && temporal && stopping && terminal
+              ...(!newer && isApprovalRun && stopping && terminal
                 ? {applied: true}
                 : {}),
             } as Prisma.InputJsonValue,
           },
         });
 
-        if (!newer && temporal && !terminal) {
-          await enqueueTemporal(trx, {
+        if (!newer && isApprovalRun && !terminal) {
+          await enqueueApprovalDispatch(trx, {
             kind: 'control',
             subject_id: input.decisionId,
             root_run_id: run.id,
@@ -844,7 +842,7 @@ export class SessionStore {
         workflowRunId: run.workflow_run_id,
       };
       if (newer) return {...recorded, superseded: true};
-      if (temporal) return recorded;
+      if (isApprovalRun) return recorded;
       if (control === 'approval') {
         throw new AgentError(
           'revision_conflict',
@@ -872,13 +870,13 @@ export class SessionStore {
     });
   }
 
-  async pendingTemporalDispatches(limit: number): Promise<TemporalDispatch[]> {
+  async pendingApprovalDispatches(limit: number): Promise<ApprovalDispatch[]> {
     const rows = await this.db.$queryRaw<
       Array<{kind: string; subject_id: string; root_run_id: string}>
     >`
       SELECT kind, subject_id, root_run_id
       FROM agent.recovery_backoff
-      WHERE code = 'temporal_dispatch'
+      WHERE code = 'approval_dispatch'
         AND parked_at IS NULL
         AND next_attempt_at <= clock_timestamp()
       ORDER BY next_attempt_at ASC, subject_id ASC
@@ -891,9 +889,9 @@ export class SessionStore {
     }));
   }
 
-  // Commit the lease before calling Temporal. Only its owner can settle it.
-  async claimTemporalDispatch(
-    task: TemporalDispatch,
+  // Commit the lease before executing an approval step. Only its owner can settle it.
+  async claimApprovalDispatch(
+    task: ApprovalDispatch,
   ): Promise<number | undefined> {
     const rows = await this.db.$queryRaw<Array<{attempts: number}>>`
       UPDATE agent.recovery_backoff
@@ -902,7 +900,7 @@ export class SessionStore {
       WHERE kind = ${task.kind}
         AND subject_id = ${task.subject_id}::uuid
         AND root_run_id = ${task.root_run_id}::uuid
-        AND code = 'temporal_dispatch'
+        AND code = 'approval_dispatch'
         AND parked_at IS NULL
         AND next_attempt_at <= clock_timestamp()
       RETURNING attempts
@@ -910,8 +908,8 @@ export class SessionStore {
     return rows[0]?.attempts;
   }
 
-  async recordTemporalDispatch(
-    task: TemporalDispatch,
+  async recordApprovalDispatch(
+    task: ApprovalDispatch,
     attempt: number,
     success: boolean,
   ): Promise<void> {
@@ -923,7 +921,7 @@ export class SessionStore {
       WHERE kind = ${task.kind}
         AND subject_id = ${task.subject_id}::uuid
         AND root_run_id = ${task.root_run_id}::uuid
-        AND code = 'temporal_dispatch'
+        AND code = 'approval_dispatch'
         AND attempts = ${attempt}
         AND parked_at IS NULL
     `;
@@ -943,7 +941,7 @@ export class SessionStore {
         throw new AgentError('run_not_found', 'Run not found');
       }
 
-      const workflowId = temporalWorkflowId(runId);
+      const workflowId = approvalWorkflowId(runId);
       const changed = await trx.$queryRaw<Array<{id: string}>>`
         UPDATE agent.service_runs
         SET status = 'queued',
@@ -995,7 +993,7 @@ export class SessionStore {
           }),
         );
       }
-      await enqueueTemporal(trx, {
+      await enqueueApprovalDispatch(trx, {
         kind: 'run',
         subject_id: runId,
         root_run_id: runId,
@@ -1013,8 +1011,8 @@ export class SessionStore {
     });
   }
 
-  async temporalApproval(runId: string) {
-    const workflowId = temporalWorkflowId(runId);
+  async approvalRun(runId: string) {
+    const workflowId = approvalWorkflowId(runId);
     const run = await this.db.serviceRun.findFirstOrThrow({
       where: {id: runId, workflowRunId: workflowId},
       select: {status: true, manifest: true},
@@ -1071,12 +1069,12 @@ export class SessionStore {
     };
   }
 
-  async temporalDecision(
+  async approvalDecision(
     runId: string,
     decisionId: string,
     db: StoreClient = this.db,
   ) {
-    const workflowId = temporalWorkflowId(runId);
+    const workflowId = approvalWorkflowId(runId);
     const rows = await db.$queryRaw<
       Array<{
         receipt: unknown;
@@ -1114,7 +1112,7 @@ export class SessionStore {
     details: Record<string, unknown>,
     options: RunTransitionOptions = {},
   ): Promise<RunEvent[] | undefined> {
-    const workflowId = temporalWorkflowId(runId);
+    const workflowId = approvalWorkflowId(runId);
     return this.db.$transaction(async trx => {
       const locked = await trx.$queryRaw<Array<{status: string}>>`
         SELECT status FROM agent.service_runs
@@ -1128,7 +1126,7 @@ export class SessionStore {
       }
       if (run.status !== 'waiting_approval') return [];
       if (
-        (await this.temporalDecision(runId, decisionId, trx))?.action !==
+        (await this.approvalDecision(runId, decisionId, trx))?.action !==
         'approve'
       ) {
         return undefined;
@@ -1140,7 +1138,7 @@ export class SessionStore {
         status,
         event,
         details,
-        {...options, temporal: true},
+        {...options, approval: true},
       );
     });
   }
@@ -1150,7 +1148,7 @@ export class SessionStore {
     decisionId: string,
     action: DeclinedAction,
   ): Promise<RunEvent[] | undefined> {
-    const workflowId = temporalWorkflowId(runId);
+    const workflowId = approvalWorkflowId(runId);
     return this.db.$transaction(async trx => {
       const locked = await trx.$queryRaw<Array<{status: string}>>`
         SELECT status FROM agent.service_runs
@@ -1163,7 +1161,7 @@ export class SessionStore {
         throw new AgentError('run_not_found', 'Run not found');
       }
       if (
-        (await this.temporalDecision(runId, decisionId, trx))?.action !== action
+        (await this.approvalDecision(runId, decisionId, trx))?.action !== action
       ) {
         return undefined;
       }
@@ -1181,7 +1179,7 @@ export class SessionStore {
         'cancelled',
         'run.cancelled',
         {decision_id: decisionId, action},
-        {temporal: true, appliedDecisionId: decisionId},
+        {approval: true, appliedDecisionId: decisionId},
       );
     });
   }
@@ -1190,7 +1188,7 @@ export class SessionStore {
     runId: string,
     decisionId: string,
   ): Promise<void> {
-    const workflowId = temporalWorkflowId(runId);
+    const workflowId = approvalWorkflowId(runId);
     await this.db.$executeRaw`
       UPDATE agent.service_control_inbox
       SET receipt = COALESCE(receipt, '{}'::jsonb) || '{"applied":true}'::jsonb
@@ -1304,9 +1302,9 @@ export class SessionStore {
     if (options.expectedErrorCode !== undefined) {
       whereClauses.push(Prisma.sql`error_code = ${options.expectedErrorCode}`);
     }
-    if (options.temporal) {
+    if (options.approval) {
       whereClauses.push(
-        Prisma.sql`workflow_run_id = ${temporalWorkflowId(runId)}`,
+        Prisma.sql`workflow_run_id = ${approvalWorkflowId(runId)}`,
       );
     } else {
       whereClauses.push(Prisma.sql`workflow_run_id IS NULL`);
@@ -1328,7 +1326,7 @@ export class SessionStore {
     if (changed.length === 0) return [];
     const events: RunEvent[] = [];
     if (
-      options.temporal &&
+      options.approval &&
       (status === 'running' ||
         status === 'completed' ||
         status === 'failed' ||
@@ -1400,12 +1398,12 @@ export class SessionStore {
       }),
     );
 
-    if (options.temporal && isTerminalStatus(status)) {
+    if (options.approval && isTerminalStatus(status)) {
       await trx.$executeRaw`
         UPDATE agent.recovery_backoff
         SET parked_at = clock_timestamp()
         WHERE root_run_id = ${runId}::uuid
-          AND code = 'temporal_dispatch'
+          AND code = 'approval_dispatch'
           AND parked_at IS NULL
       `;
     }

@@ -51,18 +51,6 @@ services:
       timeout: 8s
       retries: 12
 
-  temporal:
-    image: temporalio/temporal:1.8.2@sha256:cf86707827fac99e4d1c4a47dc11b105382d796199c7bd41fb3213fb0471628e
-    restart: unless-stopped
-    command: ["server", "start-dev", "--ip", "0.0.0.0", "--headless", "--db-filename", "/home/temporal/temporal.db"]
-    volumes:
-      - temporal:/home/temporal
-    healthcheck:
-      test: ["CMD", "temporal", "operator", "cluster", "health", "--address", "127.0.0.1:7233"]
-      interval: 5s
-      timeout: 4s
-      retries: 20
-
 networks:
   default:
     name: ${GLOWLOOM_DOCKER_NETWORK:-glowloom-services}
@@ -71,4 +59,3 @@ volumes:
   postgres:
   redis:
   kafka:
-  temporal:

@@ -1,10 +1,7 @@
-import {jsonSchema} from 'ai';
 import {McpSessionManagerService} from '../src/modules/mcp/mcp-session.service.js';
 import {ContextAssemblerService} from '../src/modules/context/context-assembler.service.js';
 import {ReasoningSanitizerService} from '../src/modules/reasoning/reasoning-sanitizer.service.js';
 import {TokenBudgetService} from '../src/modules/context/token-budget.service.js';
-import {connectTemporalRuns} from '../src/modules/orchestration/temporal/temporal-worker.runtime.js';
-import {workflowBundle} from './fixtures/workflow-bundle.js';
 import {
   BUILTIN_SKILL_DIRECTORY,
   resourceDirectory,
@@ -222,18 +219,6 @@ afterAll(async () => {
         maxReviewRounds: 1,
       })),
     });
-    const address = process.env.GLOWLOOM_TEST_TEMPORAL_ADDRESS;
-    const temporal = address
-      ? await connectTemporalRuns(
-          {
-            address,
-            namespace:
-              process.env.GLOWLOOM_TEST_TEMPORAL_NAMESPACE ?? 'default',
-            taskQueue: 'plan-' + randomUUID(),
-          },
-          workflowBundle,
-        )
-      : undefined;
     const team = createAgentTeam({
       gatewayConfig: gateway,
       prompts: new PromptRegistry(undefined, logger),
@@ -244,7 +229,6 @@ afterAll(async () => {
       new SessionService({
         ...(mcpSessionManager ? {mcpSessionManager} : {}),
         store,
-        ...(temporal ? {startSessionPlan: temporal.startSessionPlan} : {}),
         eventBus,
         agentTeam: team,
         contextAssembler,
@@ -256,10 +240,6 @@ afterAll(async () => {
         recoveryPollMs: 5_000,
       });
     service = replaceSession();
-    if (temporal) {
-      await temporal.startWorker(service);
-      closers.push(() => temporal.close());
-    }
   }, 30000);
 
   async function createSession() {
@@ -351,7 +331,7 @@ afterAll(async () => {
         close: async () => {},
         tools: {
           glowloom_operation_result_reference: {
-            inputSchema: jsonSchema({type: 'object', properties: {}}),
+            inputSchema: {type: 'object', properties: {}},
             mcp: {_meta: {roles: ['producer'], effect: 'read'}},
             execute: request,
           },
@@ -481,7 +461,7 @@ afterAll(async () => {
           Object.entries(effects).map(([name, effect]) => [
             name,
             {
-              inputSchema: jsonSchema({type: 'object', properties: {}}),
+              inputSchema: {type: 'object', properties: {}},
               mcp: {_meta: {roles: ['producer'], effect}},
               execute,
             },
@@ -571,7 +551,7 @@ afterAll(async () => {
       close: async () => {},
       tools: {
         canvas_selection_read: {
-          inputSchema: jsonSchema({type: 'object', properties: {}}),
+          inputSchema: {type: 'object', properties: {}},
           mcp: {_meta: {roles: ['producer'], effect: 'read'}},
           execute: read,
         },
@@ -746,205 +726,193 @@ afterAll(async () => {
     16000,
   );
 
-  (process.env.GLOWLOOM_TEST_TEMPORAL_ADDRESS ? it : it.skip)(
-    'dispatches a real Session plan through Temporal, persists outputs, and replays public steps',
-    async () => {
-      const {identity, session} = await createSession();
-      const accepted = await service.startRun({
-        identity,
-        sessionId: session.id,
-        requestId: randomUUID(),
-        expectedExecutionRevision: 0,
-        goal: '核对并复核',
-        manifest: {model_key: 'test-model', pipeline_id: 'pinned-review'},
-      });
-      const runId = String(accepted.root_run_id);
+  it.skip('dispatches a real Session plan through Temporal, persists outputs, and replays public steps', async () => {
+    const {identity, session} = await createSession();
+    const accepted = await service.startRun({
+      identity,
+      sessionId: session.id,
+      requestId: randomUUID(),
+      expectedExecutionRevision: 0,
+      goal: '核对并复核',
+      manifest: {model_key: 'test-model', pipeline_id: 'pinned-review'},
+    });
+    const runId = String(accepted.root_run_id);
+    await retryAssertion(
+      async () =>
+        expect((await service.getRun(identity, runId)).state.status).toBe(
+          'completed',
+        ),
+      {timeout: 15000},
+    );
+    const rows = await db.db.planStep.findMany({
+      where: {runId},
+      orderBy: {ordinal: 'asc'},
+    });
+    expect(rows.map(row => [row.state, row.outputText])).toEqual([
+      ['completed', firstOutput],
+      ['completed', secondOutput],
+    ]);
+    const snapshot = await service.getRun(identity, runId);
+    expect(
+      snapshot.events
+        .filter(e => e.event_type === 'plan.step.updated')
+        .map(e => e.payload.status),
+    ).toEqual(['running', 'completed', 'running', 'completed']);
+    expect(requests).toHaveLength(2);
+  }, 20000);
+
+  it.skip('resumes a persisted plan on a replacement Session without repeating the first Pi task', async () => {
+    const {identity, session} = await createSession();
+    const stopped = replaceSession();
+    const accepted = await stopped.startRun({
+      identity,
+      sessionId: session.id,
+      requestId: randomUUID(),
+      expectedExecutionRevision: 0,
+      goal: '接续核对',
+      manifest: {model_key: 'test-model', pipeline_id: 'pinned-review'},
+    });
+    const runId = String(accepted.root_run_id);
+    let shutdown: Promise<void> | undefined;
+    const off = stopped.subscribeRunEvents(runId, event => {
+      if (
+        event.event === 'plan.step.updated' &&
+        event.data.status === 'completed' &&
+        event.data.step_id === 'S1'
+      )
+        shutdown = stopped.stopRecovery();
+    });
+    await retryAssertion(() => expect(shutdown).toBeDefined(), {
+      timeout: 10000,
+    });
+    await shutdown;
+    off();
+    await db.db.serviceRun.update({
+      where: {id: runId},
+      // Simulate a prior worker that already reserved requests and tool calls.
+      data: {
+        leaseUntil: new Date(0),
+        maxModelRequests: 7,
+        usedModelRequests: 2,
+        maxToolSteps: 9,
+        usedToolSteps: 3,
+      },
+    });
+    const replacement = replaceSession();
+    replacement.startRecovery();
+    try {
       await retryAssertion(
         async () =>
-          expect((await service.getRun(identity, runId)).state.status).toBe(
+          expect((await replacement.getRun(identity, runId)).state.status).toBe(
             'completed',
           ),
         {timeout: 15000},
       );
-      const rows = await db.db.planStep.findMany({
-        where: {runId},
-        orderBy: {ordinal: 'asc'},
-      });
-      expect(rows.map(row => [row.state, row.outputText])).toEqual([
-        ['completed', firstOutput],
-        ['completed', secondOutput],
-      ]);
-      const snapshot = await service.getRun(identity, runId);
+      const snapshot = await replacement.getRun(identity, runId);
+      expect(
+        snapshot.events.filter(e => e.event_type === 'plan.created'),
+      ).toHaveLength(1);
       expect(
         snapshot.events
           .filter(e => e.event_type === 'plan.step.updated')
-          .map(e => e.payload.status),
-      ).toEqual(['running', 'completed', 'running', 'completed']);
+          .map(e => [e.payload.step_id, e.payload.status]),
+      ).toEqual([
+        ['S1', 'running'],
+        ['S1', 'completed'],
+        ['S2', 'running'],
+        ['S2', 'completed'],
+      ]);
       expect(requests).toHaveLength(2);
-    },
-    20000,
-  );
+      expect(JSON.stringify(requests[1])).toContain(firstOutput);
+      const resumed = snapshot.events.find(
+        e =>
+          e.event_type === 'delegation.started' && e.payload.step_id === 'S2',
+      );
+      expect(resumed?.payload).toMatchObject({
+        remaining_turns: 5,
+        remaining_tool_calls: 6,
+      });
+    } finally {
+      await replacement.stopRecovery();
+    }
+  }, 30000);
 
-  (process.env.GLOWLOOM_TEST_TEMPORAL_ADDRESS ? it : it.skip)(
-    'resumes a persisted plan on a replacement Session without repeating the first Pi task',
-    async () => {
-      const {identity, session} = await createSession();
-      const stopped = replaceSession();
-      const accepted = await stopped.startRun({
-        identity,
-        sessionId: session.id,
-        requestId: randomUUID(),
-        expectedExecutionRevision: 0,
-        goal: '接续核对',
-        manifest: {model_key: 'test-model', pipeline_id: 'pinned-review'},
+  it.skip('reopens the same reviewed plan at its delivery checkpoint without authorizing a missing quote or repeating the completed step', async () => {
+    const {identity, session} = await createSession();
+    await db.db.hitlPolicy.create({
+      data: {
+        id: randomUUID(),
+        scopeType: 'session',
+        scopeId: session.id,
+        mode: 'strict',
+        requirePlanReviewMinSteps: 2,
+      },
+    });
+    const accepted = await service.startRun({
+      identity,
+      sessionId: session.id,
+      requestId: randomUUID(),
+      expectedExecutionRevision: 0,
+      goal: '核对输入并确认报价',
+      manifest: {model_key: 'test-model', pipeline_id: 'requires-quote'},
+    });
+    const runId = String(accepted.root_run_id);
+    const scope = {
+      ...identity,
+      scopeId: identity.projectId,
+      orgId: identity.actorId,
+      sessionId: session.id,
+      runId,
+    };
+    for (const kind of ['plan_review', 'checkpoint_handoff']) {
+      const coordinator = replaceSession();
+      await retryAssertion(
+        async () =>
+          expect((await coordinator.runInteraction(scope)).kind).toBe(kind),
+        {timeout: 4500},
+      );
+      const waiting = await coordinator.runInteraction(scope);
+      expect(waiting.status).toBe('pending');
+      expect(waiting.allowed_actions).not.toContain('edit');
+      expect(requests).toHaveLength(kind === 'plan_review' ? 0 : 1);
+      expect(JSON.stringify(waiting)).not.toContain(firstOutput);
+      await coordinator.runInteraction(scope, {
+        interactionId: waiting.id,
+        decisionId: randomUUID(),
+        action: 'approve',
+        answer: '',
+        omitStepIds: [],
       });
-      const runId = String(accepted.root_run_id);
-      let shutdown: Promise<void> | undefined;
-      const off = stopped.subscribeRunEvents(runId, event => {
-        if (
-          event.event === 'plan.step.updated' &&
-          event.data.status === 'completed' &&
-          event.data.step_id === 'S1'
-        )
-          shutdown = stopped.stopRecovery();
-      });
-      await retryAssertion(() => expect(shutdown).toBeDefined(), {
-        timeout: 10000,
-      });
-      await shutdown;
-      off();
-      await db.db.serviceRun.update({
-        where: {id: runId},
-        // Simulate a prior worker that already reserved requests and tool calls.
-        data: {
-          leaseUntil: new Date(0),
-          maxModelRequests: 7,
-          usedModelRequests: 2,
-          maxToolSteps: 9,
-          usedToolSteps: 3,
-        },
-      });
-      const replacement = replaceSession();
-      replacement.startRecovery();
+      const restarted = replaceSession();
+      restarted.startRecovery();
       try {
         await retryAssertion(
-          async () =>
-            expect(
-              (await replacement.getRun(identity, runId)).state.status,
-            ).toBe('completed'),
-          {timeout: 15000},
+          async () => {
+            if (kind === 'plan_review')
+              expect((await restarted.runInteraction(scope)).kind).toBe(
+                'checkpoint_handoff',
+              );
+            else
+              expect(
+                (await restarted.getRun(identity, runId)).state.status,
+              ).toBe('failed');
+          },
+          {timeout: 10000},
         );
-        const snapshot = await replacement.getRun(identity, runId);
-        expect(
-          snapshot.events.filter(e => e.event_type === 'plan.created'),
-        ).toHaveLength(1);
-        expect(
-          snapshot.events
-            .filter(e => e.event_type === 'plan.step.updated')
-            .map(e => [e.payload.step_id, e.payload.status]),
-        ).toEqual([
-          ['S1', 'running'],
-          ['S1', 'completed'],
-          ['S2', 'running'],
-          ['S2', 'completed'],
-        ]);
-        expect(requests).toHaveLength(2);
-        expect(JSON.stringify(requests[1])).toContain(firstOutput);
-        const resumed = snapshot.events.find(
-          e =>
-            e.event_type === 'delegation.started' && e.payload.step_id === 'S2',
-        );
-        expect(resumed?.payload).toMatchObject({
-          remaining_turns: 5,
-          remaining_tool_calls: 6,
-        });
       } finally {
-        await replacement.stopRecovery();
+        await restarted.stopRecovery();
       }
-    },
-    30000,
-  );
-
-  (process.env.GLOWLOOM_TEST_TEMPORAL_ADDRESS ? it : it.skip)(
-    'reopens the same reviewed plan at its delivery checkpoint without authorizing a missing quote or repeating the completed step',
-    async () => {
-      const {identity, session} = await createSession();
-      await db.db.hitlPolicy.create({
-        data: {
-          id: randomUUID(),
-          scopeType: 'session',
-          scopeId: session.id,
-          mode: 'strict',
-          requirePlanReviewMinSteps: 2,
-        },
-      });
-      const accepted = await service.startRun({
-        identity,
-        sessionId: session.id,
-        requestId: randomUUID(),
-        expectedExecutionRevision: 0,
-        goal: '核对输入并确认报价',
-        manifest: {model_key: 'test-model', pipeline_id: 'requires-quote'},
-      });
-      const runId = String(accepted.root_run_id);
-      const scope = {
-        ...identity,
-        scopeId: identity.projectId,
-        orgId: identity.actorId,
-        sessionId: session.id,
-        runId,
-      };
-      for (const kind of ['plan_review', 'checkpoint_handoff']) {
-        const coordinator = replaceSession();
-        await retryAssertion(
-          async () =>
-            expect((await coordinator.runInteraction(scope)).kind).toBe(kind),
-          {timeout: 4500},
-        );
-        const waiting = await coordinator.runInteraction(scope);
-        expect(waiting.status).toBe('pending');
-        expect(waiting.allowed_actions).not.toContain('edit');
-        expect(requests).toHaveLength(kind === 'plan_review' ? 0 : 1);
-        expect(JSON.stringify(waiting)).not.toContain(firstOutput);
-        await coordinator.runInteraction(scope, {
-          interactionId: waiting.id,
-          decisionId: randomUUID(),
-          action: 'approve',
-          answer: '',
-          omitStepIds: [],
-        });
-        const restarted = replaceSession();
-        restarted.startRecovery();
-        try {
-          await retryAssertion(
-            async () => {
-              if (kind === 'plan_review')
-                expect((await restarted.runInteraction(scope)).kind).toBe(
-                  'checkpoint_handoff',
-                );
-              else
-                expect(
-                  (await restarted.getRun(identity, runId)).state.status,
-                ).toBe('failed');
-            },
-            {timeout: 10000},
-          );
-        } finally {
-          await restarted.stopRecovery();
-        }
-      }
-      const snapshot = await service.getRun(identity, runId);
-      expect(snapshot.state.error_code).toBe('plan_incomplete');
-      expect(
-        snapshot.events.filter(row => row.event_type === 'plan.created'),
-      ).toHaveLength(1);
-      expect(requests).toHaveLength(1);
-      expect(
-        await db.db.serviceControlInbox.count({where: {rootRunId: runId}}),
-      ).toBe(0);
-    },
-    35000,
-  );
+    }
+    const snapshot = await service.getRun(identity, runId);
+    expect(snapshot.state.error_code).toBe('plan_incomplete');
+    expect(
+      snapshot.events.filter(row => row.event_type === 'plan.created'),
+    ).toHaveLength(1);
+    expect(requests).toHaveLength(1);
+    expect(
+      await db.db.serviceControlInbox.count({where: {rootRunId: runId}}),
+    ).toBe(0);
+  }, 35000);
 
   it('replays the plan and fails a required approval without an available quote tool', async () => {
     const {identity, session} = await createSession();

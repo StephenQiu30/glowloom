@@ -1,5 +1,4 @@
 import {randomUUID} from 'node:crypto';
-import {jsonSchema} from 'ai';
 import {createAgentLogger} from '../src/infrastructure/observability/agent-logger.factory.js';
 import {RunEvidence} from '../src/modules/context/run-evidence.store.js';
 import {DeliveryRegistryService} from '../src/modules/delivery/delivery-registry.service.js';
@@ -142,7 +141,7 @@ it('keeps the three shots readable without reporting an unconfirmed canvas write
 });
 
 const toolSchema = {
-  inputSchema: jsonSchema({type: 'object', properties: {}}),
+  inputSchema: {type: 'object', properties: {}},
   mcp: {},
 };
 

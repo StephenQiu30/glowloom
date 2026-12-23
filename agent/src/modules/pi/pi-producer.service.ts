@@ -19,6 +19,7 @@ import {
 } from '@earendil-works/pi-agent-core';
 import {
   createInitialSystemMessage,
+  type Api,
   type AssistantMessage,
   type JsonValue,
   type Message,
@@ -36,13 +37,7 @@ import {
   canReplayRead,
   resolveToolEffect,
 } from '../tool-calling/tool-policy.service.js';
-import {
-  assistantMessage,
-  gatewayStream,
-  piModel,
-  type GatewayModel,
-  type GatewayProviderOptions,
-} from './pi-stream.adapter.js';
+import {assistantMessage} from './pi-gateway.adapter.js';
 
 import type {RunLoopBudget} from './run-loop-budget.service.js';
 
@@ -116,11 +111,10 @@ export interface ScopedPiStreamFactoryInput {
   stepMs: number;
   chunkMs?: number;
   streaming?: boolean;
-  providerOptions?: GatewayProviderOptions;
+  providerOptions?: Record<string, unknown>;
 }
 
 export interface ScopedPiOptions {
-  model: GatewayModel;
   prompts: PromptSnapshot;
   /** Producer-only instructions (output schema / delivery contract) isolated from delegated experts. */
   producerInstructions?: string | undefined;
@@ -131,12 +125,10 @@ export interface ScopedPiOptions {
   experts?: readonly DomainExpert[] | undefined;
   toolPolicy?: ToolPolicyService | undefined;
   contextCompactor?: ContextCompactorService | undefined;
-  customStreamFactory?:
-    | ((input: ScopedPiStreamFactoryInput) => {
-        descriptor: Model<'glowloom-gateway'>;
-        streamFn: StreamFn;
-      })
-    | undefined;
+  streamFactory: (input: ScopedPiStreamFactoryInput) => {
+    descriptor: Model<Api>;
+    streamFn: StreamFn;
+  };
 }
 
 export interface GenerateOptions {
@@ -245,7 +237,7 @@ function truncateToolText(text: string, toolName: string): string {
 
 function extractProviderOptions(
   modelSettings: Record<string, unknown> | undefined,
-): GatewayProviderOptions | undefined {
+): Record<string, unknown> | undefined {
   if (!modelSettings) return undefined;
   const options: Record<string, unknown> = {};
   for (const key of [
@@ -259,9 +251,7 @@ function extractProviderOptions(
       options[key] = value;
     }
   }
-  return Object.keys(options).length > 0
-    ? (options as GatewayProviderOptions)
-    : undefined;
+  return Object.keys(options).length > 0 ? options : undefined;
 }
 
 function readKey(name: string, args: unknown) {
@@ -422,22 +412,13 @@ export function createScopedPiProducer(
       const providerOptions = extractProviderOptions(options.modelSettings);
 
       const createStream = (delegationId?: string) =>
-        runtime.customStreamFactory
-          ? runtime.customStreamFactory({
-              ...(delegationId ? {delegationId} : {}),
-              stepMs,
-              ...(chunkMs !== undefined ? {chunkMs} : {}),
-              streaming,
-              ...(providerOptions ? {providerOptions} : {}),
-            })
-          : {
-              descriptor: piModel(runtime.model),
-              streamFn: gatewayStream(runtime.model, stepMs, {
-                streaming,
-                ...(chunkMs !== undefined ? {chunkMs} : {}),
-                ...(providerOptions ? {providerOptions} : {}),
-              }),
-            };
+        runtime.streamFactory({
+          ...(delegationId ? {delegationId} : {}),
+          stepMs,
+          ...(chunkMs !== undefined ? {chunkMs} : {}),
+          streaming,
+          ...(providerOptions ? {providerOptions} : {}),
+        });
 
       const {descriptor, streamFn} = createStream(
         options.delegation?.delegationId,

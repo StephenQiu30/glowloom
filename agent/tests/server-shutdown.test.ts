@@ -4,20 +4,15 @@ import {describe, expect, it, jest} from '@jest/globals';
 const stopRecovery = jest.fn(async () => {});
 const startRecovery = jest.fn();
 const closeDatabase = jest.fn(async () => {});
-const closeWorker = jest.fn(async () => {});
 const closeHybrid = jest.fn(async () => {});
 const attachSessionSummarizer = jest.fn();
 const startMicroservices = jest.fn(async () => {});
 const markDraining = jest.fn();
 const logInfo = jest.fn();
-const stages = ['connection', 'worker', 'hybrid'] as const;
+const stages = ['hybrid'] as const;
 type Stage = (typeof stages)[number];
 let pauseStartup: (stage: Stage) => Promise<void>;
 
-const startWorker = jest.fn(async () => {
-  await pauseStartup('worker');
-  return {done: Promise.resolve()};
-});
 const mockCreateApp = jest.fn(async () => {
   await pauseStartup('hybrid');
   return {
@@ -40,7 +35,6 @@ jest.unstable_mockModule('../src/config/agent.config.js', () => ({
   BUILTIN_SKILL_DIRECTORY: 'unused-skill-directory',
   resourceDirectory: (name: string) => name,
   loadConfig: () => ({
-    temporal: {},
     skillDirectories: [],
     skillLocalOverride: true,
     pipelineDirectories: [],
@@ -132,15 +126,6 @@ jest.unstable_mockModule('../src/modules/session/session.service.js', () => ({
     stopRecovery = stopRecovery;
   },
 }));
-jest.unstable_mockModule(
-  '../src/modules/orchestration/temporal/temporal-worker.runtime.js',
-  () => ({
-    connectTemporalRuns: async () => {
-      await pauseStartup('connection');
-      return {startWorker, close: closeWorker};
-    },
-  }),
-);
 
 const signals = ['SIGTERM', 'SIGINT'] as const;
 
@@ -169,28 +154,17 @@ describe('Agent NestJS hybrid shutdown during startup', () => {
         process.emit('SIGTERM');
         process.emit('SIGINT');
         await Promise.resolve();
-        expect(closeWorker).not.toHaveBeenCalled();
         expect(closeDatabase).not.toHaveBeenCalled();
 
         release.resolve();
         await launching;
 
-        const workerStarted = stage === 'worker' ? 1 : 0;
-        const hybridStarted = stage === 'connection' ? 0 : 1;
-        if (workerStarted) {
-          expect(attachSessionSummarizer).toHaveBeenCalledTimes(1);
-          expect(
-            attachSessionSummarizer.mock.invocationCallOrder[0],
-          ).toBeLessThan(startWorker.mock.invocationCallOrder[0]!);
-        }
         expect(startMicroservices).not.toHaveBeenCalled();
         expect(startRecovery).not.toHaveBeenCalled();
-        expect(stopRecovery).toHaveBeenCalledTimes(hybridStarted);
-        expect(startWorker).toHaveBeenCalledTimes(workerStarted);
-        expect(closeWorker).toHaveBeenCalledTimes(1);
+        expect(stopRecovery).toHaveBeenCalledTimes(1);
         expect(closeDatabase).toHaveBeenCalledTimes(1);
-        expect(mockCreateApp).toHaveBeenCalledTimes(hybridStarted);
-        expect(closeHybrid).toHaveBeenCalledTimes(hybridStarted);
+        expect(mockCreateApp).toHaveBeenCalledTimes(1);
+        expect(closeHybrid).toHaveBeenCalledTimes(1);
         expect(logInfo).not.toHaveBeenCalledWith(
           expect.anything(),
           'Glowloom Agent NestJS hybrid service listening',

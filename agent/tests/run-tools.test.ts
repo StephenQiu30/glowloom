@@ -5,7 +5,6 @@ import {
   restorePinnedSkill,
 } from '../src/modules/skill/skill-definition.loader.js';
 import {expect, it, jest} from '@jest/globals';
-import {jsonSchema} from 'ai';
 import {createAgentLogger} from '../src/infrastructure/observability/agent-logger.factory.js';
 import {
   openRunTools,
@@ -44,7 +43,7 @@ function setup() {
     .fn<NonNullable<Parameters<typeof openRunTools>[0]['handOff']>>()
     .mockResolvedValue(undefined);
   const tool = {
-    inputSchema: jsonSchema(schema),
+    inputSchema: schema,
     mcp: {_meta: {effect: 'read', roles: ['producer']}},
     execute,
   };
@@ -127,7 +126,7 @@ it.each([
 ])('keeps %s read-only in both the producer and the plan', async goal => {
   const {options, execute} = setup();
   const read = {
-    inputSchema: jsonSchema(schema),
+    inputSchema: schema,
     mcp: {_meta: {effect: 'read', roles: ['producer']}},
     execute,
   };
@@ -359,7 +358,7 @@ function canvasFixture() {
       Object.entries(effects).map(([key, effect]) => [
         key,
         {
-          inputSchema: jsonSchema(schema),
+          inputSchema: schema,
           mcp: {_meta: {effect, roles: ['producer']}},
           execute: fixture.execute,
         },
@@ -630,7 +629,7 @@ function imageFollowup(goal = '用第二张做五秒视频', state = 'matched') 
   options.goal = goal;
   options.canReviewImage = true;
   const read = {
-    inputSchema: jsonSchema(schema),
+    inputSchema: schema,
     mcp: {_meta: {effect: 'read', roles: ['producer']}},
     execute: lookup,
   };
@@ -1021,7 +1020,7 @@ it.each([
         ].map(key => [
           'glowloom_' + key,
           {
-            inputSchema: jsonSchema(schema),
+            inputSchema: schema,
             mcp: {
               _meta: {
                 effect: /quote|propose|confirm|create/.test(key)
@@ -1076,7 +1075,7 @@ it('binds inspection to the chosen asset, revision and kind before dispatch', as
   const {options, execute, close} = setup();
   const id = randomUUID();
   const read = {
-    inputSchema: jsonSchema(schema),
+    inputSchema: schema,
     mcp: {_meta: {effect: 'read', roles: ['producer']}},
     execute,
   };

@@ -1,6 +1,18 @@
 import {AgentError} from '../../common/errors/agent.errors.js';
 import type {RunStatus} from './run-status.types.js';
 
+export type DeclinedAction = 'reject' | 'cancel' | 'stop';
+export type ApprovalDecision = 'approve' | DeclinedAction | 'ignore';
+
+/**
+ * Marker stored in `service_runs.workflow_run_id` for approval-managed runs.
+ * Preserves the historical `temporal:<runId>` prefix checked by Go's public
+ * conversation adapter (`backend/internal/agent/adapter/http/public.go`).
+ */
+export function approvalWorkflowId(runId: string): string {
+  return `temporal:${runId}`;
+}
+
 const next: Record<RunStatus, readonly RunStatus[]> = {
   queued: ['waiting_approval', 'failed', 'cancelled'],
   running: ['waiting_approval', 'completed', 'failed', 'cancelled'],
@@ -24,7 +36,7 @@ export function assertRunTransition(
   from: readonly RunStatus[],
   to: RunStatus,
   options: {
-    temporal?: boolean;
+    approval?: boolean;
     expectedErrorCode?: string;
     appliedDecisionId?: string;
   },
@@ -34,7 +46,7 @@ export function assertRunTransition(
     if (
       status === 'failed' &&
       (to === 'completed' || to === 'failed') &&
-      options.temporal &&
+      options.approval &&
       options.appliedDecisionId &&
       options.expectedErrorCode === 'execution_outcome_unknown'
     )

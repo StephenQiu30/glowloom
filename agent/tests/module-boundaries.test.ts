@@ -109,7 +109,7 @@ function findCycles(importsByFile: ReadonlyMap<string, readonly string[]>) {
   return cycles;
 }
 
-it('enforces NestJS 5-layer boundaries, kebab-case role naming, and Temporal sandbox purity', () => {
+it('enforces NestJS 5-layer boundaries, kebab-case role naming, and banned legacy SDKs', () => {
   const files = readdirSync(sourceRoot, {encoding: 'utf8', recursive: true})
     .filter(file => file.endsWith('.ts'))
     .sort();
@@ -139,8 +139,16 @@ it('enforces NestJS 5-layer boundaries, kebab-case role naming, and Temporal san
     }
     const source = readFileSync(path.join(sourceRoot, file), 'utf8');
     const {importedFiles} = ts.preProcessFile(source, true, true);
-    const isTemporalWorkflow = file.includes('/temporal/workflows/');
     for (const {fileName} of importedFiles) {
+      if (
+        fileName === 'ai' ||
+        fileName.startsWith('@ai-sdk/') ||
+        fileName.startsWith('@temporalio/')
+      ) {
+        violations.push(
+          `${file} -> ${fileName}: Vercel AI SDK and Temporal have been removed; use @earendil-works/pi-ai / pi-agent-core and PostgreSQL recovery`,
+        );
+      }
       if (
         file.endsWith('.policy.ts') &&
         !fileName.startsWith('.') &&
@@ -148,18 +156,6 @@ it('enforces NestJS 5-layer boundaries, kebab-case role naming, and Temporal san
       ) {
         violations.push(
           `${file} -> ${fileName}: keep policy decisions independent of runtime clients`,
-        );
-      }
-      const sandbox =
-        isTemporalWorkflow ||
-        (file.includes('/temporal/') && file.endsWith('.contracts.ts'));
-      if (
-        sandbox &&
-        !fileName.startsWith('.') &&
-        fileName !== '@temporalio/workflow'
-      ) {
-        violations.push(
-          `${file} -> ${fileName}: Temporal workflows may only import the workflow SDK and deterministic local contracts`,
         );
       }
       for (const [driver, directory] of driverOwners) {
@@ -181,17 +177,6 @@ it('enforces NestJS 5-layer boundaries, kebab-case role naming, and Temporal san
           `${file} -> ${fileName}: local import must resolve inside src`,
         );
         continue;
-      }
-      if (
-        sandbox &&
-        !(
-          target.startsWith('modules/orchestration/temporal/') &&
-          (target.endsWith('.contracts.ts') || target.includes('/workflows/'))
-        )
-      ) {
-        violations.push(
-          `${file} -> ${target}: move external I/O to a Temporal activity`,
-        );
       }
       if (
         owner === 'modules' &&

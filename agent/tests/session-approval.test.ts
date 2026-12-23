@@ -87,8 +87,8 @@ const {SkillRegistry} =
   await import('../src/modules/skill/skill-definition.loader.js');
 const {runIdentifier} =
   await import('../src/infrastructure/identity/run-identifier.helper.js');
-const {temporalWorkflowId} =
-  await import('../src/modules/orchestration/temporal/session-workflow.contracts.js');
+const {approvalWorkflowId} =
+  await import('../src/modules/session/run-transition.policy.js');
 
 function batchCandidate(batchId: string) {
   return {
@@ -268,12 +268,6 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
     let store: SessionStore;
     let team: ReturnType<typeof createAgentTeam>;
     let createCoordinator: () => SessionService;
-    const temporal = {
-      start: jest
-        .fn<(id: string) => Promise<void>>()
-        .mockResolvedValue(undefined),
-      signalDecision: mockFn(async () => {}),
-    };
     const approval = {
       prepare: jest.fn<BusinessApproval['prepare']>(),
       confirm: jest.fn<BusinessApproval['confirm']>(),
@@ -309,7 +303,6 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
           store,
           agentTeam: team,
           eventBus: new InMemoryEventBus(),
-          temporal,
           approval,
           skills,
           logger,
@@ -332,7 +325,7 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
         workflow_run_id: 'legacy-' + id,
       }));
       const pending = jest
-        .spyOn(store, 'pendingTemporalDispatches')
+        .spyOn(store, 'pendingApprovalDispatches')
         .mockResolvedValue([]);
       const claim = jest
         .spyOn(store.runtime, 'claimExpiredRuns')
@@ -356,49 +349,51 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
         transition.mockRestore();
       }
     });
-    it('scans expired leases while a Temporal retry is still pending', async () => {
+    it('scans expired leases while an approval retry is still pending', async () => {
       const coordinator = createCoordinator();
-      const waiting = Promise.withResolvers<void>();
+      const waiting = Promise.withResolvers<'ready' | 'closed'>();
       const runId = randomUUID();
       const pending = jest
-        .spyOn(store, 'pendingTemporalDispatches')
+        .spyOn(store, 'pendingApprovalDispatches')
         .mockResolvedValue([
           {kind: 'run', subject_id: runId, root_run_id: runId},
         ]);
       const acquire = jest
-        .spyOn(store, 'claimTemporalDispatch')
+        .spyOn(store, 'claimApprovalDispatch')
         .mockResolvedValue(1);
       const settle = jest
-        .spyOn(store, 'recordTemporalDispatch')
+        .spyOn(store, 'recordApprovalDispatch')
         .mockResolvedValue(undefined);
       const leases = jest
         .spyOn(store.runtime, 'claimExpiredRuns')
         .mockResolvedValue([]);
-      temporal.start.mockReturnValueOnce(waiting.promise);
+      const markWaiting = jest
+        .spyOn(coordinator, 'markWaiting')
+        .mockReturnValueOnce(waiting.promise);
       try {
         coordinator.startRecovery();
         coordinator.startRecovery();
         await retryAssertion(
-          async () => expect(temporal.start).toHaveBeenCalledWith(runId),
+          async () => expect(markWaiting).toHaveBeenCalledWith(runId),
           {timeout: 600},
         );
         expect(leases).toHaveBeenCalledTimes(1);
         expect(acquire).toHaveBeenCalledTimes(1);
         expect(settle).not.toHaveBeenCalled();
       } finally {
-        waiting.resolve();
+        waiting.resolve('ready');
         await coordinator.stopRecovery();
         pending.mockRestore();
         acquire.mockRestore();
         settle.mockRestore();
         leases.mockRestore();
-        temporal.start.mockClear();
+        markWaiting.mockRestore();
       }
     });
     it('does not process a late lease scan after shutdown', async () => {
       const coordinator = createCoordinator();
       const pending = jest
-        .spyOn(store, 'pendingTemporalDispatches')
+        .spyOn(store, 'pendingApprovalDispatches')
         .mockResolvedValue([]);
       const scan =
         Promise.withResolvers<
@@ -494,38 +489,17 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
           signal: new AbortController().signal,
           emit: async () => {},
           publish: async () => {},
-          start: async () => ({
-            result: async () => 'failed' as const,
-            cancel: async () => {},
-          }),
         });
         await progress.activate(plan, caps);
+        await repository.freeze(owner, plan, {
+          runId,
+          planId,
+          version: 1,
+          nodes: steps.map(s => ({id: s.stepId, digest: 'digest-' + s.stepId})),
+        });
         const row = await db.db.planStep.findFirstOrThrow({
           where: {runId, stepId: 'S2'},
         });
-        const dispatch = {
-          runId,
-          projectId,
-          planId,
-          version: 1,
-          node: {
-            id: 'S2',
-            digest: row.capabilityDigest,
-            after: [],
-            readOnly: true,
-          },
-        };
-        expect(
-          await repository.poll({...dispatch, projectId: randomUUID()}),
-        ).toBe('failed');
-        expect(await repository.released(runId, owner, planId, 1)).toEqual([]);
-        await repository.poll(dispatch);
-        expect(await repository.released(runId, owner, planId, 1)).toEqual([
-          'S2',
-        ]);
-        await expect(progress.released!(planId, 1)).rejects.toThrow(
-          'plan_dispatch_stopped',
-        );
         await db.db.serviceRun.update({
           where: {id: runId},
           data: {leaseUntil: new Date(0)},
@@ -533,17 +507,11 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
         const taken = await repository.reclaim(runId, replacement, 30000);
         expect(taken?.plan.planId).toBe(planId);
         await expect(
-          repository.released(runId, owner, planId, 1),
-        ).rejects.toThrow('plan_dispatch_stopped');
-        await expect(
           repository.transition(runId, owner, plan, {
             ...steps[1]!,
             status: 'running',
           }),
         ).rejects.toThrow('plan_lease_lost');
-        expect(
-          await repository.released(runId, replacement, planId, 1),
-        ).toEqual(['S2']);
         await db.db.planStep.create({
           data: {
             runId,
@@ -556,10 +524,6 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
             capabilityDigest: row.capabilityDigest,
           },
         });
-        expect(await repository.poll(dispatch)).toBe('failed');
-        await expect(
-          repository.released(runId, replacement, planId, 1),
-        ).rejects.toThrow('plan_dispatch_stopped');
         await expect(
           repository.transition(runId, replacement, plan, {
             ...steps[1]!,
@@ -689,31 +653,31 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
           ...where,
           kind: task.kind,
           rootRunId: runId,
-          code: 'temporal_dispatch',
+          code: 'approval_dispatch',
           nextAttemptAt: new Date(0),
         },
       });
       expect(
-        await store.claimTemporalDispatch({...task, root_run_id: randomUUID()}),
+        await store.claimApprovalDispatch({...task, root_run_id: randomUUID()}),
       ).toBeUndefined();
       const claims = await Promise.all(
-        Array.from({length: 8}, () => store.claimTemporalDispatch(task)),
+        Array.from({length: 8}, () => store.claimApprovalDispatch(task)),
       );
       expect(claims.filter(Boolean)).toEqual([1]);
       await expire();
-      expect(await store.claimTemporalDispatch(task)).toBe(2);
-      await store.recordTemporalDispatch(task, 1, true);
-      await store.recordTemporalDispatch(task, 1, false);
+      expect(await store.claimApprovalDispatch(task)).toBe(2);
+      await store.recordApprovalDispatch(task, 1, true);
+      await store.recordApprovalDispatch(task, 1, false);
       expect(
         await db.db.recoveryBackoff.findFirstOrThrow({where}),
       ).toMatchObject({attempts: 2, parkedAt: null});
-      await store.recordTemporalDispatch(task, 2, false);
-      expect(await store.claimTemporalDispatch(task)).toBeUndefined();
+      await store.recordApprovalDispatch(task, 2, false);
+      expect(await store.claimApprovalDispatch(task)).toBeUndefined();
       await expire();
-      expect(await store.claimTemporalDispatch(task)).toBe(3);
-      await store.recordTemporalDispatch(task, 3, true);
+      expect(await store.claimApprovalDispatch(task)).toBe(3);
+      await store.recordApprovalDispatch(task, 3, true);
       await expire();
-      expect(await store.claimTemporalDispatch(task)).toBeUndefined();
+      expect(await store.claimApprovalDispatch(task)).toBeUndefined();
     });
 
     it('acknowledges a delayed approval superseded by stop without reopening the run', async () => {
@@ -1834,18 +1798,20 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
         const runId = z
           .uuid()
           .parse((await service.startRun(input)).root_run_id);
-        await retryAssertion(() =>
-          expect(temporal.start).toHaveBeenCalledWith(runId),
+        await retryAssertion(async () =>
+          expect(
+            (await service.getRun(input.identity, runId)).state.workflow_run_id,
+          ).toBe(approvalWorkflowId(runId)),
         );
         expect(originalPropose).not.toHaveBeenCalled();
-        expect(await store.temporalApproval(runId)).toEqual({
+        expect(await store.approvalRun(runId)).toEqual({
           status: 'queued',
           target,
           canvasRevision: 17,
         });
         expect(
           (await service.getRun(input.identity, runId)).state.workflow_run_id,
-        ).toBe(temporalWorkflowId(runId));
+        ).toBe(approvalWorkflowId(runId));
         expect((await service.startRun(input)).root_run_id).toBe(runId);
         expect(turn).toHaveBeenCalledTimes(1);
         const quote = {
@@ -2012,11 +1978,9 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
           retryOfRunId: runId,
           expectedExecutionRevision: 1,
         };
-        const starts = temporal.start.mock.calls.length;
         await expect(service.startRun(retry)).rejects.toMatchObject({
           statusCode: 409,
         });
-        expect(temporal.start.mock.calls.length).toBe(starts);
         expect(
           (await service.getRun(input.identity, runId)).state,
         ).toMatchObject({

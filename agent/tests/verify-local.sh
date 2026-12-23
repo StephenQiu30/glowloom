@@ -5,7 +5,7 @@ set -euo pipefail
 umask 077
 root="$(cd "$(dirname "$0")/../.." && pwd -P)"
 cd "$root"
-for cmd in go node pnpm initdb pg_ctl psql createdb temporal redis-server ffprobe ffmpeg; do
+for cmd in go node pnpm initdb pg_ctl psql createdb redis-server ffprobe ffmpeg; do
   command -v "$cmd" >/dev/null || { echo "Missing $cmd" >&2; exit 2; }
 done
 for service in agent canvas frontend; do
@@ -69,7 +69,7 @@ fi
 ports=$(node --input-type=module <<'JS'
 import {createServer} from 'node:net';
 const ports = [];
-for(const n of [19000,0,0,0,0]){
+for(const n of [19000,0,0]){
   const server=createServer();
   await new Promise((resolve,reject)=>server.once('error', reject).listen(n, '127.0.0.1', resolve));
   if (!n) ports.push(server.address().port);
@@ -78,7 +78,7 @@ for(const n of [19000,0,0,0,0]){
 console.log(ports.join(' '));
 JS
 )
-read -r PGPORT redis_port temporal_port temporal_http <<<"$ports"
+read -r PGPORT redis_port <<<"$ports"
 export PGPORT PGHOST=127.0.0.1 PGUSER=postgres PGDATABASE=postgres
 PGPASSWORD=$(node -p "require('node:crypto').randomBytes(24).toString('hex')")
 export PGPASSWORD
@@ -123,7 +123,6 @@ export GLOWLOOM_TEST_TEXT_AGENT_DATABASE_URL="$agent/glowloom_ai_rebuild_test?ss
 export GLOWLOOM_TEST_AI_REBUILD_DSN="$admin/glowloom_ai_rebuild_test?sslmode=disable"
 export GLOWLOOM_TEST_CANVAS_DB_DSN="$admin/glowloom_reference?sslmode=disable"
 export GLOWLOOM_TEST_CANVAS_SERVICE_DB_DSN="postgres://canvas_service_runtime:$PGPASSWORD@$PGHOST:$PGPORT/canvas_service_test?sslmode=disable&options=-c%20role%3Dglowloom_canvas"
-export GLOWLOOM_TEST_TEMPORAL_ADDRESS="127.0.0.1:$temporal_port"
 export GLOWLOOM_TEST_GATEWAY_REDIS_URL="redis://127.0.0.1:$redis_port/1"
 export GLOWLOOM_TEST_CANVAS_REDIS_URL="redis://127.0.0.1:$redis_port/0"
 export GLOWLOOM_TEST_AGENT_ENTRYPOINT="$root/agent/dist/src/main.js" GLOWLOOM_TEST_AGENT_MCP_INTEROP=1
@@ -151,8 +150,6 @@ start_fixture() {
 }
 start_fixture 19000 "$temp/cos"
 start_fixture "$redis_port" redis-server --bind 127.0.0.1 --port "$redis_port" --dir "$temp" --save '' --appendonly no
-start_fixture "$temporal_port" temporal server start-dev --ip 127.0.0.1 --port "$temporal_port" \
-  --http-port "$temporal_http" --headless --log-level warn --db-filename "$temp/temporal.db"
 
 pnpm --dir canvas run build
 pnpm --dir agent run build

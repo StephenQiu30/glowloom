@@ -1,6 +1,11 @@
 import {resourceDirectory} from '../src/config/agent.config.js';
 import {z} from 'zod';
-import {createGatewayModel} from '../src/modules/gateway/business-gateway.provider.js';
+import {createAssistantMessageEventStream} from '@earendil-works/pi-ai';
+import type {StreamFn} from '@earendil-works/pi-agent-core';
+import {
+  assistantMessage,
+  createDirectPiStreamFn,
+} from '../src/modules/pi/pi-gateway.adapter.js';
 import {PromptRegistry} from '../src/infrastructure/observability/prompt-registry.service.js';
 import {createAgentLogger} from '../src/infrastructure/observability/agent-logger.factory.js';
 import {
@@ -34,16 +39,35 @@ const prompts = await new PromptRegistry(
   createAgentLogger('error'),
 ).snapshot();
 const reserve = () => Promise.resolve({allowed: true, used: 1, max: 8});
-function model(reserveModelRequest = reserve) {
-  return createGatewayModel(
-    {
-      businessOrigin: 'http://gateway.test',
-      businessToken: 'test-token',
-      defaultModel: 'test-model',
-    },
-    identity,
-    {reserveModelRequest},
-  );
+function makeStreamFactory(reserveModelRequest = reserve) {
+  return ({stepMs}: {stepMs: number}) => {
+    const direct = createDirectPiStreamFn(
+      {
+        businessOrigin: 'http://gateway.test',
+        businessToken: 'test-token',
+        defaultModel: 'test-model',
+      },
+      'test-model',
+      stepMs,
+      {'X-Glowloom-Run-Id': identity.runId},
+    );
+    const streamFn: StreamFn = async (descriptor, transcript, opts) => {
+      const budget = await reserveModelRequest();
+      if (!budget.allowed) {
+        const errStream = createAssistantMessageEventStream();
+        const msg = assistantMessage(descriptor);
+        msg.stopReason = 'error';
+        msg.errorMessage = `Model request budget exhausted (${budget.used}/${budget.max})`;
+        errStream.push({type: 'error', reason: 'error', error: msg});
+        return errStream;
+      }
+      return direct.streamFn(descriptor, transcript, opts);
+    };
+    return {
+      descriptor: direct.descriptor,
+      streamFn,
+    };
+  };
 }
 
 interface RequestBody {
@@ -85,7 +109,7 @@ function gateway(
     const body = JSON.parse(String(init.body)) as RequestBody;
     requests.push(body);
     const answer = reply(body, requests.length);
-    const message =
+    const delta =
       typeof answer === 'string'
         ? {role: 'assistant', content: answer}
         : {
@@ -93,6 +117,7 @@ function gateway(
             content: null,
             tool_calls: [answer, ...(answer.also ? [answer.also] : [])].map(
               (call, index) => ({
+                index,
                 id: 'call-' + requests.length + (index ? '-' + index : ''),
                 type: 'function',
                 function: {
@@ -102,20 +127,36 @@ function gateway(
               }),
             ),
           };
-    return Response.json({
-      model: 'test-model',
-      id: 'res-' + requests.length,
-      choices: [
-        {
-          index: 0,
-          message,
-          finish_reason:
-            typeof answer === 'string'
-              ? 'stop'
-              : (answer.finishReason ?? 'tool_calls'),
-        },
-      ],
-      usage: {prompt_tokens: 10, completion_tokens: 5, total_tokens: 15},
+    const sse = [
+      `data: ${JSON.stringify({
+        model: 'test-model',
+        id: 'res-' + requests.length,
+        object: 'chat.completion.chunk',
+        created: 1700000000,
+        choices: [{index: 0, delta, finish_reason: null}],
+      })}\n\n`,
+      `data: ${JSON.stringify({
+        model: 'test-model',
+        id: 'res-' + requests.length,
+        object: 'chat.completion.chunk',
+        created: 1700000000,
+        choices: [
+          {
+            index: 0,
+            delta: {},
+            finish_reason:
+              typeof answer === 'string'
+                ? 'stop'
+                : (answer.finishReason ?? 'tool_calls'),
+          },
+        ],
+        usage: {prompt_tokens: 10, completion_tokens: 5, total_tokens: 15},
+      })}\n\n`,
+      'data: [DONE]\n\n',
+    ].join('');
+    return new Response(sse, {
+      status: 200,
+      headers: {'content-type': 'text/event-stream'},
     });
   });
   return requests;
@@ -185,7 +226,7 @@ describe('Pi creative runtime with the Vercel gateway', () => {
       {runId: identity.runId, verifyScene: true},
     );
     const runtime = createScopedPiProducer({
-      model: model(),
+      streamFactory: makeStreamFactory(),
       prompts,
       stageOnly: false,
       workspace: undefined,
@@ -292,7 +333,7 @@ describe('Pi creative runtime with the Vercel gateway', () => {
       },
     };
     const runtime = createScopedPiProducer({
-      model: model(),
+      streamFactory: makeStreamFactory(),
       prompts,
       stageOnly: false,
       workspace: undefined,
@@ -399,7 +440,7 @@ describe('Pi creative runtime with the Vercel gateway', () => {
       },
     };
     const runtime = createScopedPiProducer({
-      model: model(),
+      streamFactory: makeStreamFactory(),
       prompts,
       stageOnly: false,
       workspace: undefined,
@@ -500,7 +541,7 @@ describe('Pi creative runtime with the Vercel gateway', () => {
           return '原卡已更新';
         }, true);
         const producer = createScopedPiProducer({
-          model: model(),
+          streamFactory: makeStreamFactory(),
           prompts,
           stageOnly: false,
           workspace: undefined,
@@ -563,7 +604,7 @@ describe('Pi creative runtime with the Vercel gateway', () => {
   it('delegates to the pinned reviewer, dispatches only the scoped tool and carries its receipt back to the producer', async () => {
     const reserveModel = mockFn(reserve);
     const producer = createScopedPiProducer({
-      model: model(reserveModel),
+      streamFactory: makeStreamFactory(reserveModel),
       prompts,
       stageOnly: false,
       sharedInstructions: '本集限定',
@@ -657,7 +698,7 @@ describe('Pi creative runtime with the Vercel gateway', () => {
     async stageOnly => {
       const requests = gateway(() => '角色主形象和场景参考待采用');
       const runtime = createScopedPiProducer({
-        model: model(),
+        streamFactory: makeStreamFactory(),
         prompts,
         stageOnly,
         workspace: undefined,
@@ -708,7 +749,7 @@ describe('Pi creative runtime with the Vercel gateway', () => {
         finishReason,
       }));
       const runtime = createScopedPiProducer({
-        model: model(),
+        streamFactory: makeStreamFactory(),
         prompts,
         stageOnly: true,
         workspace: undefined,
@@ -740,7 +781,7 @@ describe('Pi creative runtime with the Vercel gateway', () => {
     ).find(s => s.name === 'fixture-review')!;
     const workspace = await skillWorkspace([skill]);
     const stage = createScopedPiProducer({
-      model: model(),
+      streamFactory: makeStreamFactory(),
       prompts,
       stageOnly: true,
       sharedInstructions: skill.instructions,
@@ -773,7 +814,7 @@ describe('Pi creative runtime with the Vercel gateway', () => {
       ]).discover()
     ).find(({name}) => name === 'fixture-review')!;
     const stage = createScopedPiProducer({
-      model: model(),
+      streamFactory: makeStreamFactory(),
       prompts,
       stageOnly: true,
       workspace: await skillWorkspace([skill]),
@@ -803,7 +844,7 @@ describe('Pi creative runtime with the Vercel gateway', () => {
         ]).discover()
       ).find(({name}) => name === 'fixture-review')!;
       const stage = createScopedPiProducer({
-        model: model(),
+        streamFactory: makeStreamFactory(),
         prompts,
         stageOnly: true,
         sharedInstructions: skill.instructions,
@@ -887,17 +928,20 @@ describe('Pi creative runtime with the Vercel gateway', () => {
       workspace: undefined,
     };
     await expect(
-      createScopedPiProducer({...runtime, model: model()}).generate('核查', {
+      createScopedPiProducer({
+        ...runtime,
+        streamFactory: makeStreamFactory(),
+      }).generate('核查', {
         ...defaultOptions,
         maxSteps: 1,
       }),
     ).rejects.toThrow('turn limit');
     expect(requests).toHaveLength(1);
     await expect(
-      createScopedPiProducer({...runtime, model: model(denied)}).generate(
-        '核查',
-        defaultOptions,
-      ),
+      createScopedPiProducer({
+        ...runtime,
+        streamFactory: makeStreamFactory(denied),
+      }).generate('核查', defaultOptions),
     ).rejects.toThrow('budget exhausted');
     expect(denied).toHaveBeenCalledTimes(1);
     expect(requests).toHaveLength(1);
@@ -909,7 +953,7 @@ describe('assigned Pi sub-agents', () => {
     'requires current tool evidence for an automatic operator (%s)',
     async mode => {
       const runtime = createScopedPiProducer({
-        model: model(),
+        streamFactory: makeStreamFactory(),
         prompts,
         stageOnly: false,
         experts: [],
@@ -970,7 +1014,7 @@ describe('assigned Pi sub-agents', () => {
         },
       });
       const runtime = createScopedPiProducer({
-        model: model(),
+        streamFactory: makeStreamFactory(),
         prompts,
         stageOnly: false,
         experts: [],
@@ -1021,7 +1065,7 @@ describe('assigned Pi sub-agents', () => {
   it('records a failed delegation when a specialist claims completion without evidence', async () => {
     gateway(() => '核对完成');
     const runtime = createScopedPiProducer({
-      model: model(),
+      streamFactory: makeStreamFactory(),
       prompts,
       stageOnly: false,
       workspace: undefined,
@@ -1050,7 +1094,7 @@ describe('assigned Pi sub-agents', () => {
   it('uses the assigned specialist role and shares the root budget with later steps', async () => {
     const requests = gateway(() => '核对完成');
     const runtime = createScopedPiProducer({
-      model: model(),
+      streamFactory: makeStreamFactory(),
       prompts,
       stageOnly: false,
       workspace: undefined,

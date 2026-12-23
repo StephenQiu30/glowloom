@@ -9,7 +9,7 @@ import {
   createPlanDelegation,
   type PlanDelegationOptions,
 } from '../delegation/plan-delegation.service.js';
-import type {CreateGatewayModelOptions} from '../gateway/business-gateway.provider.js';
+import type {CreateGatewayModelOptions} from '../gateway/gateway.types.js';
 import type {RunTools} from '../mcp/run-tools.service.js';
 import {CriticGateService} from '../orchestration/critic-gate.service.js';
 import {IntentRouterService} from '../orchestration/intent-router.service.js';

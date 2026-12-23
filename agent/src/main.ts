@@ -37,7 +37,6 @@ import {SessionService} from './modules/session/session.service.js';
 import {SessionStore} from './modules/session/session.repository.js';
 import type {AgentApplication} from './modules/session/session.types.js';
 import {SkillRegistry} from './modules/skill/skill-definition.loader.js';
-import {connectTemporalRuns} from './modules/orchestration/temporal/temporal-worker.runtime.js';
 import {ContextMemoryRepository} from './modules/context/context-memory.repository.js';
 import {ContextCompactorService} from './modules/context/context-compactor.service.js';
 import {TokenBudgetService} from './modules/context/token-budget.service.js';
@@ -173,7 +172,6 @@ export async function bootstrapAgentProcess(
   let dbBundle: ReturnType<typeof createPrismaDatabaseBundle> | undefined;
   let quotaRedis: ReturnType<typeof createRedisClient> | undefined;
   let eventBus: ReturnType<typeof createEventBus> | undefined;
-  let temporal: Awaited<ReturnType<typeof connectTemporalRuns>> | undefined;
   let businessGrpc: BusinessGrpcClient | undefined;
   let service: SessionService | undefined;
   let hybridServer: AgentHybridServer | undefined;
@@ -242,11 +240,6 @@ export async function bootstrapAgentProcess(
       contextCompactor: new ContextCompactorService(new TokenBudgetService()),
     });
 
-    if (config.temporal) {
-      temporal = await connectTemporalRuns(config.temporal);
-      if (closing) return;
-    }
-
     const session = new SessionService({
       store: new SessionStore(dbBundle.db, {
         maxModelRequests: config.maxModelRequests,
@@ -254,13 +247,7 @@ export async function bootstrapAgentProcess(
       }),
       eventBus,
       agentTeam,
-      ...(temporal
-        ? {
-            temporal: temporal.gateway,
-            startSessionPlan: temporal.startSessionPlan,
-            approval: new BusinessApproval(config),
-          }
-        : {}),
+      approval: new BusinessApproval(config),
       ...(config.reviewRegistryFile
         ? {reviewRegistryFile: config.reviewRegistryFile}
         : {}),
@@ -321,20 +308,6 @@ export async function bootstrapAgentProcess(
           session.attachContextMemory(new ContextMemoryRepository(dbBundle.db));
         }
         session.attachSessionSummarizer(nestApp.get(SessionSummarizerService));
-        // Starting a worker immediately claims old jobs, even before this
-        // instance accepts RPCs. Install every execution dependency first.
-        if (temporal) {
-          const worker = await temporal.startWorker(session);
-          void worker.done.catch((error: unknown) => {
-            logger.error(
-              {err: error instanceof Error ? error.message : String(error)},
-              'Temporal Worker stopped',
-            );
-            process.exitCode = 1;
-            onSignal();
-          });
-          startupSignal.throwIfAborted();
-        }
       },
     });
     if (closing) {
@@ -351,7 +324,6 @@ export async function bootstrapAgentProcess(
         skillLocalOverride: config.skillLocalOverride,
         pipelines: pipelines.list().map(p => p.id),
         langfuseEnabled: Boolean(config.langfuse),
-        temporalEnabled: Boolean(temporal),
         redisEnabled: Boolean(config.redisUrl),
       },
       'Glowloom Agent NestJS hybrid service listening',
@@ -374,13 +346,7 @@ export async function bootstrapAgentProcess(
         await startup.catch(() => undefined);
         const shutdown = await Promise.allSettled([
           hybridServer?.close(),
-          (async () => {
-            try {
-              await service?.stopRecovery();
-            } finally {
-              await temporal?.close();
-            }
-          })(),
+          service?.stopRecovery(),
         ]);
         quotaRedis?.disconnect();
         businessGrpc?.close();

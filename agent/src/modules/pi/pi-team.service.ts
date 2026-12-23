@@ -1,14 +1,22 @@
+import type {StreamFn} from '@earendil-works/pi-agent-core';
+import type {Api, Model} from '@earendil-works/pi-ai';
 import type {RunIdentityHeaders} from '../../infrastructure/go-business/run-identity.types.js';
 import type {DomainExpert} from '../skill/skill-domains.loader.js';
 import type {GatewayOrchestratorService} from '../gateway/gateway-orchestrator.service.js';
+import type {
+  CreateGatewayModelOptions,
+  GatewayProviderConfig,
+} from '../gateway/gateway.types.js';
 import type {ReasoningEffort} from '../reasoning/reasoning.types.js';
 import {
+  createDirectPiStreamFn,
   createOrchestratorStreamFn,
   piModelFromKey,
 } from './pi-gateway.adapter.js';
 import {
   createScopedPiProducer,
   type ScopedPiProducer,
+  type ScopedPiStreamFactoryInput,
 } from './pi-producer.service.js';
 import {
   canvasStageStepId,
@@ -16,11 +24,6 @@ import {
   type CanvasStageRunner,
   type CanvasWorkflow,
 } from '../orchestration/pipelines/canvas-delivery.workflow.js';
-import {
-  createGatewayModel,
-  type CreateGatewayModelOptions,
-  type GatewayProviderConfig,
-} from '../gateway/business-gateway.provider.js';
 import type {
   PromptRegistry,
   PromptSnapshot,
@@ -33,6 +36,12 @@ import type {PipelineRegistry} from '../orchestration/pipelines/pipeline-engine.
 import type {ContextCompactorService} from '../context/context-compactor.service.js';
 import type {ToolPolicyService} from '../tool-calling/tool-policy.service.js';
 
+export type DefaultStreamFactory = (
+  identity: RunIdentityHeaders,
+  options: CreateGatewayModelOptions | string | undefined,
+  input: ScopedPiStreamFactoryInput,
+) => {descriptor: Model<Api>; streamFn: StreamFn};
+
 export interface AgentTeamOptions {
   gatewayConfig: GatewayProviderConfig;
   prompts: PromptRegistry;
@@ -40,10 +49,7 @@ export interface AgentTeamOptions {
   pipelines: PipelineRegistry;
   toolPolicy?: ToolPolicyService;
   contextCompactor?: ContextCompactorService;
-  defaultModelFactory?: (
-    identity: RunIdentityHeaders,
-    options?: CreateGatewayModelOptions | string,
-  ) => ReturnType<typeof createGatewayModel>;
+  defaultStreamFactory?: DefaultStreamFactory;
 }
 
 export interface ScopedProducerExtraOptions {
@@ -84,13 +90,6 @@ export interface AgentTeam {
 
 export function createAgentTeam(options: AgentTeamOptions): AgentTeam {
   let gatewayOrchestrator: GatewayOrchestratorService | undefined;
-
-  const modelFactory =
-    options.defaultModelFactory ??
-    ((
-      identity: RunIdentityHeaders,
-      modelOptions?: CreateGatewayModelOptions | string,
-    ) => createGatewayModel(options.gatewayConfig, identity, modelOptions));
 
   return {
     snapshotPrompts: () => options.prompts.snapshot(),
@@ -139,13 +138,63 @@ export function createAgentTeam(options: AgentTeamOptions): AgentTeam {
           : (modelOptions ?? {});
       const modelKey =
         normalizedModelOptions.modelKey ?? options.gatewayConfig.defaultModel;
-      const useOrchestrator = Boolean(
-        gatewayOrchestrator && !options.defaultModelFactory,
-      );
       const orchestrator = gatewayOrchestrator;
 
+      const streamFactory = (input: ScopedPiStreamFactoryInput) => {
+        if (options.defaultStreamFactory) {
+          return options.defaultStreamFactory(identity, modelOptions, input);
+        }
+        if (orchestrator) {
+          return {
+            descriptor: piModelFromKey(modelKey),
+            streamFn: createOrchestratorStreamFn(orchestrator, {
+              identity: {
+                actorId: identity.actorId,
+                orgId: identity.orgId,
+                scopeId: identity.scopeId,
+                projectId: identity.projectId,
+                ...(identity.sessionId ? {sessionId: identity.sessionId} : {}),
+                ...(identity.runId ? {runId: identity.runId} : {}),
+              },
+              modelKey,
+              runId: identity.runId ?? 'ephemeral',
+              ...(input.delegationId ? {delegationId: input.delegationId} : {}),
+              stepMs: input.stepMs,
+              ...(input.chunkMs !== undefined ? {chunkMs: input.chunkMs} : {}),
+              ...(input.streaming !== undefined
+                ? {streaming: input.streaming}
+                : {}),
+              ...(scopedExtra?.reasoningEffort
+                ? {reasoningEffort: scopedExtra.reasoningEffort}
+                : {}),
+              ...(scopedExtra?.reasoningBudgetTokens !== undefined
+                ? {reasoningBudgetTokens: scopedExtra.reasoningBudgetTokens}
+                : {}),
+              ...(normalizedModelOptions.reserveModelRequest
+                ? {
+                    reserveModelRequest:
+                      normalizedModelOptions.reserveModelRequest,
+                  }
+                : {}),
+            }),
+          };
+        }
+        return createDirectPiStreamFn(
+          options.gatewayConfig,
+          modelKey,
+          input.stepMs,
+          {
+            'X-Agent-Audience': 'business',
+            'X-Actor-ID': identity.actorId,
+            'X-Org-ID': identity.orgId,
+            'X-Scope-ID': identity.scopeId,
+            'X-Project-ID': identity.projectId,
+            ...(identity.runId ? {'X-Run-ID': identity.runId} : {}),
+          },
+        );
+      };
+
       return createScopedPiProducer({
-        model: modelFactory(identity, modelOptions),
         prompts,
         ...(scopedExtra?.producerInstructions !== undefined
           ? {producerInstructions: scopedExtra.producerInstructions}
@@ -160,51 +209,7 @@ export function createAgentTeam(options: AgentTeamOptions): AgentTeam {
         ...(options.contextCompactor
           ? {contextCompactor: options.contextCompactor}
           : {}),
-        ...(useOrchestrator && orchestrator
-          ? {
-              customStreamFactory: ({
-                stepMs,
-                chunkMs,
-                streaming,
-                delegationId,
-              }) => ({
-                descriptor: piModelFromKey(modelKey),
-                streamFn: createOrchestratorStreamFn(orchestrator, {
-                  identity: {
-                    actorId: identity.actorId,
-                    orgId: identity.orgId,
-                    scopeId: identity.scopeId,
-                    projectId: identity.projectId,
-                    ...(identity.sessionId
-                      ? {sessionId: identity.sessionId}
-                      : {}),
-                    ...(identity.runId ? {runId: identity.runId} : {}),
-                  },
-                  modelKey,
-                  runId: identity.runId ?? 'ephemeral',
-                  ...(delegationId ? {delegationId} : {}),
-                  stepMs,
-                  ...(chunkMs !== undefined ? {chunkMs} : {}),
-                  ...(streaming !== undefined ? {streaming} : {}),
-                  ...(scopedExtra?.reasoningEffort
-                    ? {reasoningEffort: scopedExtra.reasoningEffort}
-                    : {}),
-                  ...(scopedExtra?.reasoningBudgetTokens !== undefined
-                    ? {
-                        reasoningBudgetTokens:
-                          scopedExtra.reasoningBudgetTokens,
-                      }
-                    : {}),
-                  ...(normalizedModelOptions.reserveModelRequest
-                    ? {
-                        reserveModelRequest:
-                          normalizedModelOptions.reserveModelRequest,
-                      }
-                    : {}),
-                }),
-              }),
-            }
-          : {}),
+        streamFactory,
       });
     },
   };

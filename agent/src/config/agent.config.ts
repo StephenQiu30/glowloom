@@ -31,18 +31,6 @@ function directoryList(name?: string) {
     ]);
 }
 
-function optionalAbsoluteFile(name: string) {
-  return z.preprocess(
-    value =>
-      typeof value === 'string' && value.trim() === '' ? undefined : value,
-    z
-      .string()
-      .trim()
-      .refine(path.isAbsolute, `Use an absolute ${name} path`)
-      .optional(),
-  );
-}
-
 const envSchema = z.object({
   GLOWLOOM_AGENT_REVIEW_REGISTRY_FILE: z
     .string()
@@ -74,27 +62,6 @@ const envSchema = z.object({
   GLOWLOOM_AGENT_BUSINESS_TOKEN: z
     .string()
     .min(32, 'GLOWLOOM_AGENT_BUSINESS_TOKEN must be at least 32 chars'),
-  GLOWLOOM_AGENT_TEMPORAL_ADDRESS: z.string().trim().default(''),
-  GLOWLOOM_AGENT_TEMPORAL_NAMESPACE: z
-    .string()
-    .trim()
-    .min(1)
-    .default('default'),
-  GLOWLOOM_AGENT_TEMPORAL_TASK_QUEUE: z
-    .string()
-    .trim()
-    .min(1)
-    .default('glowloom-agent'),
-  GLOWLOOM_AGENT_TEMPORAL_TLS_CA_FILE: optionalAbsoluteFile(
-    'Temporal CA certificate',
-  ),
-  GLOWLOOM_AGENT_TEMPORAL_TLS_CERT_FILE: optionalAbsoluteFile(
-    'Temporal client certificate',
-  ),
-  GLOWLOOM_AGENT_TEMPORAL_TLS_KEY_FILE: optionalAbsoluteFile(
-    'Temporal client key',
-  ),
-  GLOWLOOM_AGENT_TEMPORAL_TLS_SERVER_NAME: z.string().trim().default(''),
   GLOWLOOM_AGENT_POOL_MAX: z.coerce.number().int().min(1).max(64).default(12),
   GLOWLOOM_AGENT_LEASE_MS: z.coerce
     .number()
@@ -170,17 +137,6 @@ export interface AgentConfig {
   canvasMcpOrigin?: string;
   businessGrpcAddr?: string;
   businessToken: string;
-  temporal?: {
-    address: string;
-    namespace: string;
-    taskQueue: string;
-    tls?: {
-      caFile?: string;
-      clientCertFile?: string;
-      clientKeyFile?: string;
-      serverNameOverride?: string;
-    };
-  };
   poolMax: number;
   leaseMs: number;
   recoveryPollMs: number;
@@ -214,20 +170,6 @@ function parseHostPort(addr: string): {host: string; port: number} {
 
 export function loadConfig(env: NodeJS.ProcessEnv): AgentConfig {
   const parsed = envSchema.parse(env);
-  const clientCertificate = parsed.GLOWLOOM_AGENT_TEMPORAL_TLS_CERT_FILE;
-  const clientKey = parsed.GLOWLOOM_AGENT_TEMPORAL_TLS_KEY_FILE;
-  if (Boolean(clientCertificate) !== Boolean(clientKey))
-    throw new Error(
-      'Temporal TLS client certificate and key must be configured together',
-    );
-  const hasTemporalTlsSettings = Boolean(
-    parsed.GLOWLOOM_AGENT_TEMPORAL_TLS_CA_FILE ||
-    clientCertificate ||
-    clientKey ||
-    parsed.GLOWLOOM_AGENT_TEMPORAL_TLS_SERVER_NAME,
-  );
-  if (hasTemporalTlsSettings && !parsed.GLOWLOOM_AGENT_TEMPORAL_ADDRESS)
-    throw new Error('Temporal TLS settings require a Temporal address');
 
   const {host: httpHost, port: httpPort} = parseHostPort(
     parsed.GLOWLOOM_AGENT_HTTP_ADDR,
@@ -236,21 +178,6 @@ export function loadConfig(env: NodeJS.ProcessEnv): AgentConfig {
     Boolean(parsed.LANGFUSE_BASE_URL) &&
     Boolean(parsed.LANGFUSE_PUBLIC_KEY) &&
     Boolean(parsed.LANGFUSE_SECRET_KEY);
-  const temporalTls = {
-    ...(parsed.GLOWLOOM_AGENT_TEMPORAL_TLS_CA_FILE
-      ? {caFile: parsed.GLOWLOOM_AGENT_TEMPORAL_TLS_CA_FILE}
-      : {}),
-    ...(parsed.GLOWLOOM_AGENT_TEMPORAL_TLS_CERT_FILE
-      ? {clientCertFile: parsed.GLOWLOOM_AGENT_TEMPORAL_TLS_CERT_FILE}
-      : {}),
-    ...(parsed.GLOWLOOM_AGENT_TEMPORAL_TLS_KEY_FILE
-      ? {clientKeyFile: parsed.GLOWLOOM_AGENT_TEMPORAL_TLS_KEY_FILE}
-      : {}),
-    ...(parsed.GLOWLOOM_AGENT_TEMPORAL_TLS_SERVER_NAME
-      ? {serverNameOverride: parsed.GLOWLOOM_AGENT_TEMPORAL_TLS_SERVER_NAME}
-      : {}),
-  };
-  const hasTemporalTls = Object.keys(temporalTls).length > 0;
 
   return {
     ...(parsed.GLOWLOOM_AGENT_REVIEW_REGISTRY_FILE
@@ -280,16 +207,6 @@ export function loadConfig(env: NodeJS.ProcessEnv): AgentConfig {
       ? {businessGrpcAddr: parsed.GLOWLOOM_AGENT_BUSINESS_GRPC_ADDR}
       : {}),
     businessToken: parsed.GLOWLOOM_AGENT_BUSINESS_TOKEN,
-    ...(parsed.GLOWLOOM_AGENT_TEMPORAL_ADDRESS
-      ? {
-          temporal: {
-            address: parsed.GLOWLOOM_AGENT_TEMPORAL_ADDRESS,
-            namespace: parsed.GLOWLOOM_AGENT_TEMPORAL_NAMESPACE,
-            taskQueue: parsed.GLOWLOOM_AGENT_TEMPORAL_TASK_QUEUE,
-            ...(hasTemporalTls ? {tls: temporalTls} : {}),
-          },
-        }
-      : {}),
     poolMax: parsed.GLOWLOOM_AGENT_POOL_MAX,
     leaseMs: parsed.GLOWLOOM_AGENT_LEASE_MS,
     recoveryPollMs: parsed.GLOWLOOM_AGENT_RECOVERY_POLL_MS,

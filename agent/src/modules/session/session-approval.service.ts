@@ -6,14 +6,12 @@ import {
   type ApprovalTarget,
 } from '../../infrastructure/go-business/approval.client.js';
 import {
-  temporalWorkflowId,
+  approvalWorkflowId,
+  type ApprovalDecision,
   type DeclinedAction,
-  type TemporalDecision,
-  type TemporalRunGateway,
-  type TemporalRunActivities,
-} from '../orchestration/temporal/session-workflow.contracts.js';
+} from './run-transition.policy.js';
 import type {Logger} from 'pino';
-import type {SessionStore, TemporalDispatch} from './session.repository.js';
+import type {ApprovalDispatch, SessionStore} from './session.repository.js';
 import type {
   ApplyDecisionInput,
   Identity,
@@ -25,24 +23,24 @@ export type ApprovalClient = Pick<
   BusinessApproval,
   'prepare' | 'confirm' | 'lookupConfirmation'
 >;
+
 interface ApprovalOptions {
   store: Pick<
     SessionStore,
     | 'views'
-    | 'temporalApproval'
+    | 'approvalRun'
     | 'recordDecision'
     | 'decisionReceipt'
     | 'acknowledgeStoppedRun'
-    | 'claimTemporalDispatch'
-    | 'recordTemporalDispatch'
-    | 'pendingTemporalDispatches'
+    | 'claimApprovalDispatch'
+    | 'recordApprovalDispatch'
+    | 'pendingApprovalDispatches'
     | 'handOffApproval'
     | 'transitionRun'
-    | 'temporalDecision'
+    | 'approvalDecision'
     | 'finishDeclinedRun'
     | 'transitionCurrentApproval'
   >;
-  temporal: TemporalRunGateway | undefined;
   approval: ApprovalClient | undefined;
   logger: Logger;
   publish: (events: RunEvent[]) => Promise<void>;
@@ -50,15 +48,15 @@ interface ApprovalOptions {
 }
 
 // Go owns the quote and confirmation. Only the recorded decision can advance the Run.
-export class SessionApprovalService implements TemporalRunActivities {
+export class SessionApprovalService {
   constructor(private readonly options: ApprovalOptions) {}
 
   get enabled() {
-    return Boolean(this.options.approval && this.options.temporal);
+    return Boolean(this.options.approval);
   }
 
   start(runId: string) {
-    return this.dispatchTemporal({
+    return this.dispatchApproval({
       kind: 'run',
       root_run_id: runId,
       subject_id: runId,
@@ -90,10 +88,10 @@ export class SessionApprovalService implements TemporalRunActivities {
       !this.options.approval ||
       view.state.status !== 'failed' ||
       view.state.error_code !== 'execution_outcome_unknown' ||
-      view.state.workflow_run_id !== temporalWorkflowId(runId)
+      view.state.workflow_run_id !== approvalWorkflowId(runId)
     )
       return view;
-    const run = await this.options.store.temporalApproval(runId);
+    const run = await this.options.store.approvalRun(runId);
     if (run.status !== 'failed')
       return this.options.store.views.getRun(identity, runId);
     const decisionId = run.uncertainDecisionId;
@@ -116,7 +114,7 @@ export class SessionApprovalService implements TemporalRunActivities {
   private async reconcileConfirmation(
     runId: string,
     decisionId: string,
-    run: Awaited<ReturnType<SessionStore['temporalApproval']>>,
+    run: Awaited<ReturnType<SessionStore['approvalRun']>>,
     late = false,
   ): Promise<boolean> {
     const {approval, logger} = this.options;
@@ -155,8 +153,8 @@ export class SessionApprovalService implements TemporalRunActivities {
       await this.options.publish(recorded.stopEvents);
       return this.options.store.decisionReceipt(input);
     }
-    if (recorded.workflowRunId === temporalWorkflowId(input.runId)) {
-      await this.dispatchTemporal({
+    if (recorded.workflowRunId === approvalWorkflowId(input.runId)) {
+      await this.dispatchApproval({
         kind: 'control',
         root_run_id: input.runId,
         subject_id: input.decisionId,
@@ -172,51 +170,78 @@ export class SessionApprovalService implements TemporalRunActivities {
   }
 
   async retryPending(signal: AbortSignal) {
-    if (!this.options.temporal) return;
-    const tasks = await this.options.store.pendingTemporalDispatches(32);
+    if (!this.options.approval) return;
+    const tasks = await this.options.store.pendingApprovalDispatches(32);
     if (signal.aborted) return;
     await Promise.all(
       tasks.map(async task => {
         try {
-          await this.dispatchTemporal(task, signal);
+          await this.dispatchApproval(task, signal);
         } catch (err) {
           this.options.logger.warn(
             {err, runId: task.root_run_id, kind: task.kind},
-            'Temporal dispatch storage failure',
+            'Approval dispatch storage failure',
           );
         }
       }),
     );
   }
 
-  private async dispatchTemporal(
-    task: TemporalDispatch,
+  private async dispatchApproval(
+    task: ApprovalDispatch,
     signal?: AbortSignal,
   ): Promise<void> {
-    const gateway = this.options.temporal;
-    if (!gateway) return;
-    const attempt = await this.options.store.claimTemporalDispatch(task);
+    if (!this.options.approval) return;
+    const attempt = await this.options.store.claimApprovalDispatch(task);
     if (attempt === undefined) return;
     if (signal?.aborted) {
-      await this.options.store.recordTemporalDispatch(task, attempt, false);
+      await this.options.store.recordApprovalDispatch(task, attempt, false);
       return;
     }
     try {
-      if (task.kind === 'run') await gateway.start(task.root_run_id);
-      else await gateway.signalDecision(task.root_run_id, task.subject_id);
+      if (task.kind === 'run') {
+        await this.markWaiting(task.root_run_id);
+      } else {
+        const action = await this.resolveDecision(
+          task.root_run_id,
+          task.subject_id,
+        );
+        if (action === 'approve') {
+          try {
+            await this.executeApprovedRun(
+              task.root_run_id,
+              task.subject_id,
+              signal,
+            );
+          } catch (error: unknown) {
+            if (signal?.aborted) throw error;
+            await this.markExecutionUncertain(
+              task.root_run_id,
+              task.subject_id,
+              true,
+            );
+          }
+        } else if (action !== 'ignore') {
+          await this.finishDeclinedRun(
+            task.root_run_id,
+            task.subject_id,
+            action,
+          );
+        }
+      }
     } catch (error: unknown) {
       this.options.logger.warn(
         {err: error, runId: task.root_run_id, kind: task.kind},
-        'Temporal dispatch pending retry',
+        'Approval dispatch pending retry',
       );
-      await this.options.store.recordTemporalDispatch(task, attempt, false);
+      await this.options.store.recordApprovalDispatch(task, attempt, false);
       return;
     }
-    await this.options.store.recordTemporalDispatch(task, attempt, true);
+    await this.options.store.recordApprovalDispatch(task, attempt, true);
   }
 
   async markWaiting(runId: string): Promise<'ready' | 'closed'> {
-    const run = await this.options.store.temporalApproval(runId);
+    const run = await this.options.store.approvalRun(runId);
     if (run.status !== 'queued')
       return run.status === 'waiting_approval' ? 'ready' : 'closed';
     if (!this.options.approval)
@@ -233,8 +258,8 @@ export class SessionApprovalService implements TemporalRunActivities {
           ['queued'],
           'waiting_approval',
           'approval.required',
-          {workflow_run_id: temporalWorkflowId(runId), ...proposal},
-          {temporal: true},
+          {workflow_run_id: approvalWorkflowId(runId), ...proposal},
+          {approval: true},
         ),
       );
       return 'ready';
@@ -247,7 +272,7 @@ export class SessionApprovalService implements TemporalRunActivities {
           'failed',
           'run.failed',
           {code: error.proposalCode, ...run.target},
-          {temporal: true, errorCode: error.proposalCode},
+          {approval: true, errorCode: error.proposalCode},
         ),
       );
       return 'closed';
@@ -257,8 +282,8 @@ export class SessionApprovalService implements TemporalRunActivities {
   async resolveDecision(
     runId: string,
     decisionId: string,
-  ): Promise<TemporalDecision> {
-    const decision = await this.options.store.temporalDecision(
+  ): Promise<ApprovalDecision> {
+    const decision = await this.options.store.approvalDecision(
       runId,
       decisionId,
     );
@@ -295,7 +320,7 @@ export class SessionApprovalService implements TemporalRunActivities {
       throw new Error('Missing business approval service');
     signal?.throwIfAborted();
     const {target, canvasRevision} =
-      await this.options.store.temporalApproval(runId);
+      await this.options.store.approvalRun(runId);
     const started = await this.options.store.transitionCurrentApproval(
       runId,
       decisionId,
@@ -337,7 +362,7 @@ export class SessionApprovalService implements TemporalRunActivities {
         'run.failed',
         {decision_id: decisionId, code},
         {
-          temporal: true,
+          approval: true,
           appliedDecisionId: decisionId,
           errorCode: code,
           ...(late ? {expectedErrorCode: 'execution_outcome_unknown'} : {}),
@@ -360,7 +385,7 @@ export class SessionApprovalService implements TemporalRunActivities {
         'run.completed',
         {decision_id: decisionId, ...confirmation},
         {
-          temporal: true,
+          approval: true,
           ...(late
             ? {
                 expectedErrorCode: 'execution_outcome_unknown',
@@ -384,7 +409,7 @@ export class SessionApprovalService implements TemporalRunActivities {
   ): Promise<'pending' | 'superseded' | void> {
     if (!this.options.approval)
       throw new Error('Missing business approval service');
-    const run = await this.options.store.temporalApproval(runId);
+    const run = await this.options.store.approvalRun(runId);
     if (run.status === 'waiting_approval') {
       if ((await this.resolveDecision(runId, decisionId)) !== 'approve')
         return 'superseded';
@@ -426,7 +451,7 @@ export class SessionApprovalService implements TemporalRunActivities {
           code: 'execution_outcome_unknown',
         },
         {
-          temporal: true,
+          approval: true,
           errorCode: 'execution_outcome_unknown',
           appliedDecisionId: decisionId,
         },

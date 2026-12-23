@@ -4,7 +4,10 @@ import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {fileURLToPath} from 'node:url';
 import {skillWorkspace} from '../dist/src/modules/skill/skill-definition.loader.js';
-import {createOpenAICompatible} from '@ai-sdk/openai-compatible';
+import {
+  buildPiModelForCandidate,
+  streamPiProvider,
+} from '../dist/src/modules/gateway/pi-ai-model.adapter.js';
 import {z} from 'zod';
 import {createAgentLogger} from '../dist/src/infrastructure/observability/agent-logger.factory.js';
 import {PromptRegistry} from '../dist/src/infrastructure/observability/prompt-registry.service.js';
@@ -124,19 +127,35 @@ async function run() {
       allowPrivateNetwork: true,
       timeoutMs: 120000,
     });
-    const local = createOpenAICompatible({
-      name: 'local',
+    const descriptor = buildPiModelForCandidate({
+      channelId: 'local',
+      providerId: 'local',
+      protocol: 'openai-compatible',
+      baseUrl: origin.parse(env.GLOWLOOM_TEST_LOCAL_MODEL_ORIGIN) + '/v1',
+      upstreamModelId: z.string().min(1).parse(env.GLOWLOOM_TEST_LOCAL_MODEL),
       apiKey: 'local-only',
-      baseURL: origin.parse(env.GLOWLOOM_TEST_LOCAL_MODEL_ORIGIN) + '/v1',
-      fetch: async (...args) => {
-        modelCalls++;
-        return modelFetch(...args);
-      },
+      credentialVersion: 'local',
+      purchaseRevision: '0',
+      priority: 1,
+      quotaGroupId: 'local',
+      maxConcurrency: 1,
+      rpmLimit: 0,
+      allowPrivateNetwork: true,
     });
     const producer = createScopedPiProducer({
-      model: local.chatModel(
-        z.string().min(1).parse(env.GLOWLOOM_TEST_LOCAL_MODEL),
-      ),
+      streamFactory: () => ({
+        descriptor,
+        streamFn: (m, transcript, opts) =>
+          streamPiProvider(m, transcript, {
+            ...opts,
+            apiKey: 'local-only',
+            maxRetries: 0,
+            fetch: async (...args) => {
+              modelCalls++;
+              return modelFetch(...args);
+            },
+          }),
+      }),
       prompts: await new PromptRegistry(undefined, logger).snapshot(),
       experts: [],
       stageOnly: false,

@@ -9,11 +9,6 @@ import type {
   TaskPlanSnapshot,
   TaskPlanStep,
 } from '../orchestration/orchestration.types.js';
-import type {
-  DispatchState,
-  SessionPlanDispatch,
-  StepDispatch,
-} from '../orchestration/temporal/temporal.contracts.js';
 import {asRecord} from './session-data.helper.js';
 import {
   planProgress,
@@ -78,7 +73,12 @@ export class PlanCheckpointRepository {
   async freeze(
     owner: string,
     plan: TaskPlanSnapshot,
-    dispatch: SessionPlanDispatch,
+    dispatch: {
+      runId: string;
+      planId: string;
+      version: number;
+      nodes: Array<{id: string; digest: string}>;
+    },
   ) {
     const {runId, planId, version, nodes} = dispatch;
     return this.db.$transaction(async tx => {
@@ -137,54 +137,6 @@ export class PlanCheckpointRepository {
         }),
       ];
     });
-  }
-
-  // Temporal only releases a frozen slot. It never reissues a model or owner command.
-  async poll({
-    runId,
-    projectId,
-    planId,
-    version,
-    node,
-  }: StepDispatch): Promise<DispatchState | undefined> {
-    const row = await this.db.planStep.findFirst({
-      where: {
-        runId,
-        planId,
-        version,
-        stepId: node.id,
-        capabilityDigest: node.digest,
-        run: {session: {projectId}, steps: {none: {version: {gt: version}}}},
-      },
-      select: {state: true, run: {select: {status: true, workflowRunId: true}}},
-    });
-    if (!row) return 'failed';
-    if (
-      row.state === 'completed' ||
-      row.state === 'skipped' ||
-      row.state === 'failed' ||
-      row.state === 'waiting_approval'
-    )
-      return row.state;
-    if (
-      row.run.status !== 'running' ||
-      row.run.workflowRunId?.startsWith('temporal:')
-    )
-      return 'failed';
-    if (row.state === 'pending')
-      await this.db.planStep.updateMany({
-        where: {
-          runId,
-          planId,
-          version,
-          stepId: node.id,
-          capabilityDigest: node.digest,
-          state: 'pending',
-          run: {status: 'running', steps: {none: {version: {gt: version}}}},
-        },
-        data: {state: 'ready', updatedAt: new Date()},
-      });
-    return undefined;
   }
 
   // No result text or authority crosses this read. The conditional transition

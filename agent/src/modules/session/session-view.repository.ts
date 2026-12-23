@@ -7,8 +7,11 @@ import type {
 } from '../../generated/prisma/client.js';
 import {AgentError} from '../../common/errors/agent.errors.js';
 import {approvalProposalSchema} from '../../infrastructure/go-business/approval.client.js';
-import {temporalWorkflowId} from '../orchestration/temporal/session-workflow.contracts.js';
-import {asRunStatus, isTerminalStatus} from './run-transition.policy.js';
+import {
+  approvalWorkflowId,
+  asRunStatus,
+  isTerminalStatus,
+} from './run-transition.policy.js';
 import {asRecord, sessionScope} from './session-data.helper.js';
 import type {
   Identity,
@@ -337,7 +340,7 @@ export class SessionViewRepository {
       }),
 
       row.status === 'waiting_approval' &&
-      row.workflowRunId === temporalWorkflowId(row.id)
+      row.workflowRunId === approvalWorkflowId(row.id)
         ? this.db.serviceRunEvent.findFirst({
             where: {runId: row.id, eventType: 'approval.required'},
             select: {payload: true},

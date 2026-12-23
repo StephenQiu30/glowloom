@@ -81,11 +81,11 @@ export class SessionRecoveryService {
     if (this.timer || this.stopped) return;
     const tick = () => {
       if (this.stopped) return;
-      // Temporal dispatch and non-Temporal leases have disjoint owners.
+      // Approval dispatch and normal run leases have disjoint owners.
       this.dispatch ??= this.options
         .retryPending(this.shutdown.signal)
         .catch((err: unknown) =>
-          this.options.logger.warn({err}, 'Temporal dispatch scan failed'),
+          this.options.logger.warn({err}, 'Approval dispatch scan failed'),
         )
         .finally(() => {
           this.dispatch = undefined;

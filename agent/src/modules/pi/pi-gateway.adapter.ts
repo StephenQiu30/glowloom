@@ -4,6 +4,7 @@ import {
   createAssistantMessageEventStream,
   getCurrentSystemPrompt,
   getCurrentTools,
+  type Api,
   type AssistantMessage,
   type JsonObject,
   type Model,
@@ -13,10 +14,109 @@ import {runIdentifier} from '../../infrastructure/identity/run-identifier.helper
 import type {GatewayOrchestratorService} from '../gateway/gateway-orchestrator.service.js';
 import type {
   GatewayDispatchIdentity,
+  GatewayProviderConfig,
   GatewayToolSpec,
 } from '../gateway/gateway.types.js';
+import {
+  buildPiModelForCandidate,
+  streamPiProvider,
+} from '../gateway/pi-ai-model.adapter.js';
 import type {ReasoningEffort} from '../reasoning/reasoning.types.js';
-import {assistantMessage} from './pi-stream.adapter.js';
+
+export function assistantMessage(model: Model<string>): AssistantMessage {
+  return {
+    role: 'assistant',
+    api: model.api,
+    provider: model.provider,
+    model: model.id,
+    content: [],
+    stopReason: 'stop',
+    timestamp: Date.now(),
+    usage: {
+      input: 0,
+      output: 0,
+      cacheRead: 0,
+      cacheWrite: 0,
+      totalTokens: 0,
+      cost: {input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0},
+    },
+  };
+}
+
+export function createDirectPiStreamFn(
+  config: GatewayProviderConfig,
+  modelKey: string,
+  stepMs: number,
+  extraHeaders?: Record<string, string>,
+): {descriptor: Model<Api>; streamFn: StreamFn} {
+  const protocol =
+    config.protocol === 'anthropic'
+      ? 'anthropic'
+      : config.protocol === 'google'
+        ? 'google'
+        : config.protocol === 'openai-responses'
+          ? 'openai-responses'
+          : 'openai-compatible';
+  const baseUrl = `${config.businessOrigin.replace(/\/+$/, '')}/api/ai`;
+  const descriptor = buildPiModelForCandidate({
+    channelId: 'direct',
+    providerId: 'glowloom-business',
+    protocol,
+    baseUrl,
+    upstreamModelId: modelKey,
+    apiKey: config.businessToken,
+    credentialVersion: 'direct',
+    purchaseRevision: '0',
+    priority: 1,
+    quotaGroupId: 'direct',
+    maxConcurrency: 1,
+    rpmLimit: 0,
+    allowPrivateNetwork: true,
+    ...(extraHeaders ? {extraHeaders} : {}),
+  });
+  const streamFn: StreamFn = (model, transcript, options) => {
+    const timeout = AbortSignal.timeout(stepMs);
+    const signal = options?.signal
+      ? AbortSignal.any([options.signal, timeout])
+      : timeout;
+    const rawStream = streamPiProvider(model, transcript, {
+      ...options,
+      apiKey: config.businessToken,
+      maxRetries: 0,
+      ...(extraHeaders ? {headers: extraHeaders} : {}),
+      signal,
+    });
+    const out = createAssistantMessageEventStream();
+    void (async () => {
+      try {
+        for await (const event of rawStream) {
+          if (
+            event.type === 'done' &&
+            event.reason !== 'toolUse' &&
+            event.message.content.some(part => part.type === 'toolCall')
+          ) {
+            pushOrchestratorError(
+              out,
+              model,
+              new Error(
+                `Model returned tool calls with finish reason "${event.reason}" — tool arguments are incomplete or ambiguous`,
+              ),
+              signal,
+            );
+            return;
+          }
+          out.push(event);
+        }
+      } catch (error: unknown) {
+        pushOrchestratorError(out, model, error, signal);
+      } finally {
+        out.end();
+      }
+    })();
+    return out;
+  };
+  return {descriptor, streamFn};
+}
 
 export interface PiGatewayBinding {
   identity: GatewayDispatchIdentity;

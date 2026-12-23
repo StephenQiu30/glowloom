@@ -10,7 +10,6 @@ import type {UserPreferencesService} from '../context/user-preferences.service.j
 import {openRunTools, type RunTools} from '../mcp/run-tools.service.js';
 import type {McpSessionManagerService} from '../mcp/mcp-session.service.js';
 import type {McpServiceRegistry} from '../mcp/mcp-registry.loader.js';
-import type {StartSessionPlan} from '../orchestration/temporal/temporal.contracts.js';
 import type {
   GatewayTextGenerator,
   TaskPlanSnapshot,
@@ -49,7 +48,7 @@ import {ToolPolicyService} from '../tool-calling/tool-policy.service.js';
 import type {PipelineRegistry} from '../orchestration/pipelines/pipeline-engine.service.js';
 import type {PromptRegistry} from '../../infrastructure/observability/prompt-registry.service.js';
 import type {BusinessMcpConfig} from '../../infrastructure/go-business/business-mcp.client.js';
-import type {GatewayProtocol} from '../gateway/business-gateway.provider.js';
+import type {GatewayProtocol} from '../gateway/gateway.types.js';
 import type {RunEventBus} from './session-event-bus.service.js';
 
 export function runIdentity(input: StartRunInput, runId: string) {
@@ -65,7 +64,6 @@ export function runIdentity(input: StartRunInput, runId: string) {
 
 export interface RunRuntimeOptions {
   eventBus: RunEventBus;
-  startSessionPlan?: StartSessionPlan;
   agentTeam: AgentTeam;
   mcpConfig: BusinessMcpConfig;
   reviewRegistryFile?: string;
@@ -160,8 +158,7 @@ export class RunRuntimeFactory {
       : undefined;
     if (
       flow &&
-      (!this.options.startSessionPlan ||
-        spec?.source.canvas_id !== canvasId ||
+      (spec?.source.canvas_id !== canvasId ||
         (resumedPlan && resumedPlan.planId !== flow.plan.planId))
     )
       throw new DomainError('domain_contract_mismatch', '无法接续原流程。');
@@ -445,7 +442,6 @@ export class RunRuntimeFactory {
             }
           : {}),
         repository: store.checkpoints,
-        start: this.options.startSessionPlan,
         runId,
         owner: ownerId,
         projectId: identity.projectId,

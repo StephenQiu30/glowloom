@@ -15,7 +15,6 @@ import {
   type InteractionResume,
 } from '../hitl/interaction.helper.js';
 import {SessionRecoveryService} from './session-recovery.service.js';
-import type {StepDispatch} from '../orchestration/temporal/temporal.contracts.js';
 import {planProgress} from './plan-progress.helper.js';
 import type {ContextAssemblerService} from '../context/context-assembler.service.js';
 import type {ContextMemoryRepository} from '../context/context-memory.repository.js';
@@ -51,10 +50,9 @@ import {
   type ApprovalClient,
 } from './session-approval.service.js';
 import {
-  temporalWorkflowId,
+  approvalWorkflowId,
   type DeclinedAction,
-  type TemporalRunGateway,
-} from '../orchestration/temporal/session-workflow.contracts.js';
+} from './run-transition.policy.js';
 import {
   AgentError,
   WaitingForCreator,
@@ -82,7 +80,6 @@ import type {
 
 export interface SessionServiceOptions extends RunRuntimeOptions {
   store: SessionStore;
-  temporal?: TemporalRunGateway;
   approval?: ApprovalClient;
   mcpRegistryFile?: string;
   skills: SkillRegistry;
@@ -127,7 +124,6 @@ export class SessionService implements AgentApplication {
   constructor(private readonly options: SessionServiceOptions) {
     this.approvals = new SessionApprovalService({
       store: options.store,
-      temporal: options.temporal,
       approval: options.approval,
       logger: options.logger,
       publish: events => this.publishEvents(events),
@@ -146,11 +142,9 @@ export class SessionService implements AgentApplication {
       resumeInteraction: (id, input, resume) => {
         void this.executeRun(id, input, undefined, resume.plan, resume);
       },
-      resume: options.startSessionPlan
-        ? (runId, input, plan) => {
-            void this.executeRun(runId, input, undefined, plan);
-          }
-        : undefined,
+      resume: (runId, input, plan) => {
+        void this.executeRun(runId, input, undefined, plan);
+      },
     });
     this.mcpServices = new McpServiceRegistry(options.mcpRegistryFile);
     this.dynamicSkills =
@@ -287,8 +281,6 @@ export class SessionService implements AgentApplication {
       );
     const graph = parsedWorkflow.data;
     const flow = readCreationFlow(input.manifest);
-    if (flow && !this.options.startSessionPlan)
-      throw new AgentError('internal_error', '持久流程调度尚未就绪。', 503);
     if (
       input.manifest.builtin_skills !== undefined &&
       (graph || input.manifest.skill_names !== undefined)
@@ -376,7 +368,7 @@ export class SessionService implements AgentApplication {
 
     if (admitted.acceptedEvent)
       await this.publishEvents([admitted.acceptedEvent]);
-    if (admitted.workflowRunId === temporalWorkflowId(admitted.runId)) {
+    if (admitted.workflowRunId === approvalWorkflowId(admitted.runId)) {
       await this.approvals.start(admitted.runId);
     } else if (!admitted.deduplicated) {
       void this.executeRun(admitted.runId, input, admitted.domain);
@@ -533,10 +525,6 @@ export class SessionService implements AgentApplication {
       controller.abort();
     this.activeControllers.clear();
     await stopped;
-  }
-
-  pollSessionStep(input: StepDispatch) {
-    return this.options.store.checkpoints.poll(input);
   }
 
   private async publishEvents(events: RunEvent[]): Promise<void> {
