@@ -44,7 +44,7 @@
 
 - 不引入独立第三方重型 LLM 网关中间件（如 LiteLLM Python 容器）作为强制依赖。
 - 不在 `agent/` 容器内提供代码沙箱或第三方脚本执行能力。
-- **不保留冗余的历史兼容实现与重型编排设施**：彻底移除 Temporal（含 `@temporalio/*`、沙箱 Worker 与 Temporal Server 运维依赖）、双轨 LLM 适配层（Vercel AI SDK 对话适配与 `pi-stream.adapter`）、外置正则意图硬裁剪、本地 `TaskPlanner`/`TaskOrchestrator`/`CriticGate` 编排层、独立 `canvas-delivery.workflow` 执行器、`pi-producer` 硬编码领域逻辑以及配套的自定义意图/计划树前端组件。
+- **不保留冗余的历史兼容实现与重型框架/编排设施**：彻底移除 **NestJS 框架壳子（`@nestjs/*`、`reflect-metadata`、`rxjs` 与 `*.module.ts` 样板）**、**Vercel AI SDK（`ai` + 4 个 `@ai-sdk/*`）**、**Temporal（4 个 `@temporalio/*`、沙箱 Worker 与 Temporal Server 运维依赖）**、双轨 LLM 适配层（`pi-stream.adapter`、`business-gateway.provider`）、外置正则意图硬裁剪、本地 `TaskPlanner`/`TaskOrchestrator`/`CriticGate` 编排层、独立 `canvas-delivery.workflow` 执行器、`pi-producer` 硬编码领域逻辑以及配套的自定义意图/计划树前端组件。
 - 本轮知识库整理与评审通过，不代表代码重构、数据库变更、真实收费调用或生产发布已完成。
 
 ## 4. 功能行为、业务规则、关键状态和异常
