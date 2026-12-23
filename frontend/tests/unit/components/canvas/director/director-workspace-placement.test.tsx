@@ -167,27 +167,30 @@ function mount(
     },
     getSnapshot: () => view,
     getDocumentEpoch: () => epoch,
-    retainedDirector: () => null,
-    retainDirector: mockFn(),
-    discardRetainedDirector: mockFn(),
+    director: {
+      read: () => null,
+      retain: mockFn(),
+      discard: mockFn(),
+      change: mockFn(
+        (
+          _id: string,
+          next: API.DirectorConfig,
+          baseline: API.DirectorConfig,
+          expectedEpoch: string,
+        ) => {
+          if (!writable || epoch !== expectedEpoch || baseline !== config)
+            throw new Error("场景版本冲突");
+          config = next;
+          notify();
+        },
+      ),
+    },
+
     waitForSaved: mockFn(async () => ({
       nodes: [
         { id: "director", config: { director: structuredClone(config) } },
       ],
     })),
-    changeDirector: mockFn(
-      (
-        _id: string,
-        next: API.DirectorConfig,
-        baseline: API.DirectorConfig,
-        expectedEpoch: string,
-      ) => {
-        if (!writable || epoch !== expectedEpoch || baseline !== config)
-          throw new Error("场景版本冲突");
-        config = next;
-        notify();
-      },
-    ),
   };
   const workspace = (owner: typeof client) => (
     <CanvasDirectorWorkspace
@@ -345,7 +348,7 @@ it("returns focus to the project picker button after cancel without starting pla
   const picker = within(screen.getByRole("dialog", { name: "参考素材" }));
   fireEvent.click(picker.getByRole("button", { name: "取消" }));
   await waitFor(() => expect(document.activeElement === choose).toBe(true));
-  expect(client.changeDirector).not.toHaveBeenCalled();
+  expect(client.director.change).not.toHaveBeenCalled();
 });
 
 it("keeps a disabled director control from leaking gestures to the card", async () => {
@@ -394,7 +397,7 @@ it("keeps the interactive director workspace isolated from canvas gestures", asy
 it("stages an uploaded model, places it once at the ground coordinate and records undo/redo", async () => {
   const { client, scene } = mount();
   await importModel();
-  expect(client.changeDirector).not.toHaveBeenCalled();
+  expect(client.director.change).not.toHaveBeenCalled();
   expect(client.waitForSaved).not.toHaveBeenCalled();
   expect(undo().disabled).toBe(true);
   expect(captured.viewport!.placement).toBeTruthy();
@@ -403,7 +406,7 @@ it("stages an uploaded model, places it once at the ground coordinate and record
     place([3, 0.5, 7]);
     place([3, 0.5, 7]);
   });
-  expect(client.changeDirector).toHaveBeenCalledTimes(1);
+  expect(client.director.change).toHaveBeenCalledTimes(1);
   expect(scene().objects[0]).toMatchObject({
     kind: "actor",
     asset_id: model.id,
@@ -422,7 +425,7 @@ it("cancels uploaded-model placement without inserting or removing its asset", a
   fireEvent.click(screen.getByRole("button", { name: "取消" }));
   expect(captured.viewport!.placement).toBeUndefined();
   expect(scene().objects).toEqual([]);
-  expect(client.changeDirector).not.toHaveBeenCalled();
+  expect(client.director.change).not.toHaveBeenCalled();
 });
 
 it.each(["epoch", "mode", "readonly"] as const)(
@@ -432,7 +435,7 @@ it.each(["epoch", "mode", "readonly"] as const)(
     fireEvent.click(screen.getByRole("button", { name: "导入本地角色" }));
     changeScope(scope);
     await expect(captured.importer!.onAdd(model)).rejects.toThrow();
-    expect(client.changeDirector).not.toHaveBeenCalled();
+    expect(client.director.change).not.toHaveBeenCalled();
     expect(captured.viewport!.placement).toBeUndefined();
   },
 );
@@ -460,7 +463,7 @@ it("换代后视口收到当前正式场景，不会重读旧待放置模型", a
   expect(captured.viewport!.placement).toBeUndefined();
   expect(captured.viewport!.scene).toEqual(scene());
   expect(captured.viewport!.scene.objects).toEqual([]);
-  expect(client.changeDirector).not.toHaveBeenCalled();
+  expect(client.director.change).not.toHaveBeenCalled();
 });
 
 it("queues project models as actors and preserves remaining assets when placement is cancelled", async () => {
@@ -473,7 +476,7 @@ it("queues project models as actors and preserves remaining assets when placemen
     ]),
   );
   expect(screen.queryByTestId("asset-picker")).toBeNull();
-  expect(client.changeDirector).not.toHaveBeenCalled();
+  expect(client.director.change).not.toHaveBeenCalled();
   act(() => captured.viewport!.onPlace!([1, 0, 2]));
   expect(scene().objects).toHaveLength(1);
   expect(scene().objects[0].kind).toBe("actor");
@@ -495,7 +498,7 @@ it("places a project multi-selection in separate undoable transactions", async (
   );
   act(() => captured.viewport!.onPlace!([1, 0, 2]));
   act(() => captured.viewport!.onPlace!([3, 0, 4]));
-  expect(client.changeDirector).toHaveBeenCalledTimes(2);
+  expect(client.director.change).toHaveBeenCalledTimes(2);
   expect(scene().objects.map((object) => object.transform.position)).toEqual([
     [1, 0, 2],
     [3, 0, 4],
@@ -516,7 +519,7 @@ it("places a flat background as a billboard, with no panorama mutation", async (
   fireEvent.click(screen.getByRole("button", { name: "添加背景" }));
   fireEvent.click(screen.getByRole("button", { name: "从项目选择" }));
   await act(async () => captured.picker!.onAdd([{ ...model, kind: "image" }]));
-  expect(client.changeDirector).not.toHaveBeenCalled();
+  expect(client.director.change).not.toHaveBeenCalled();
   act(() => captured.viewport!.onPlace!([2, 1, 3]));
   expect(scene().objects[0]).toMatchObject({
     kind: "billboard",
@@ -532,7 +535,7 @@ it("rejects a mixed-project batch before staging any object", async () => {
   await expect(
     captured.picker!.onAdd([model, { ...model, project_id: "other-project" }]),
   ).rejects.toThrow("素材归属");
-  expect(client.changeDirector).not.toHaveBeenCalled();
+  expect(client.director.change).not.toHaveBeenCalled();
   expect(captured.viewport!.placement).toBeUndefined();
 });
 
@@ -554,7 +557,7 @@ it.each(["epoch", "mode", "readonly"] as const)(
     fireEvent.click(screen.getByRole("button", { name: "从项目选择角色" }));
     changeScope(scope);
     await expect(captured.picker!.onAdd([model])).rejects.toThrow();
-    expect(client.changeDirector).not.toHaveBeenCalled();
+    expect(client.director.change).not.toHaveBeenCalled();
   },
 );
 
@@ -571,7 +574,7 @@ it("saves a panorama directly with undo, without creating a ground-placement obj
   );
   fireEvent.click(screen.getByRole("button", { name: "从项目选择" }));
   await act(async () => captured.picker!.onAdd([{ ...model, kind: "image" }]));
-  expect(client.changeDirector).toHaveBeenCalledTimes(1);
+  expect(client.director.change).toHaveBeenCalledTimes(1);
   expect(scene().panorama?.asset_id).toBe(model.id);
   expect(captured.viewport!.placement).toBeUndefined();
   fireEvent.click(undo());
@@ -614,7 +617,7 @@ it.each(["billboard", "panorama"] as const)(
     fireEvent.click(screen.getByRole("button", { name: "背景甲" }));
     fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
     await act(async () => pending.resolve({ asset: imageAssets[0] }));
-    expect(client.changeDirector).not.toHaveBeenCalled();
+    expect(client.director.change).not.toHaveBeenCalled();
     expect(scene().panorama).toBeUndefined();
     expect(captured.viewport!.placement).toBeUndefined();
     expect(previewSignal()?.aborted).toBe(true);
@@ -629,7 +632,7 @@ it("only applies the latest canvas background selection when responses arrive ou
   fireEvent.click(screen.getByRole("button", { name: "背景乙" }));
   await act(async () => second.resolve({ asset: imageAssets[1] }));
   await act(async () => first.resolve({ asset: imageAssets[0] }));
-  expect(client.changeDirector).toHaveBeenCalledTimes(1);
+  expect(client.director.change).toHaveBeenCalledTimes(1);
   expect(scene().panorama?.asset_id).toBe(imageAssets[1].id);
   expect(previewSignal()?.aborted).toBe(true);
   fireEvent.click(undo());
@@ -644,7 +647,7 @@ it.each(["epoch", "mode", "readonly"] as const)(
     fireEvent.click(screen.getByRole("button", { name: "背景甲" }));
     changeScope(scope);
     await act(async () => pending.reject(new Error("过期请求失败")));
-    expect(client.changeDirector).not.toHaveBeenCalled();
+    expect(client.director.change).not.toHaveBeenCalled();
     expect(screen.queryByText("过期请求失败")).toBeNull();
     expect(previewSignal()?.aborted).toBe(true);
   },
@@ -656,7 +659,7 @@ it("cancels canvas background loading on unmount", async () => {
   fireEvent.click(screen.getByRole("button", { name: "背景甲" }));
   unmount();
   await act(async () => pending.resolve({ asset: imageAssets[0] }));
-  expect(client.changeDirector).not.toHaveBeenCalled();
+  expect(client.director.change).not.toHaveBeenCalled();
   expect(previewSignal()?.aborted).toBe(true);
 });
 it("keeps an active canvas background failure retryable", async () => {
@@ -669,7 +672,7 @@ it("keeps an active canvas background failure retryable", async () => {
   const retry = pendingPreview();
   fireEvent.click(screen.getByRole("button", { name: "背景甲" }));
   await act(async () => retry.resolve({ asset: imageAssets[0] }));
-  expect(client.changeDirector).toHaveBeenCalledTimes(1);
+  expect(client.director.change).toHaveBeenCalledTimes(1);
   expect(scene().panorama?.asset_id).toBe(imageAssets[0].id);
 });
 
@@ -739,13 +742,13 @@ it.each(["model", "panorama"] as const)(
     fireEvent.click(pick);
     expect(captured.preview).toHaveBeenCalledTimes(2);
     await act(async () => old.resolve(projectAssetPreview(asset)));
-    expect(client.changeDirector).not.toHaveBeenCalled();
+    expect(client.director.change).not.toHaveBeenCalled();
     expect(captured.viewport!.placement).toBeUndefined();
     changeScope("conflict");
     await act(async () => current.resolve(projectAssetPreview(asset)));
     if (kind === "model") act(() => captured.viewport!.onPlace!([1, 0, 2]));
-    expect(client.changeDirector).toHaveBeenCalledTimes(1);
-    expect(client.changeDirector.mock.calls[0][3]).toBe("new-epoch");
+    expect(client.director.change).toHaveBeenCalledTimes(1);
+    expect(client.director.change.mock.calls[0][3]).toBe("new-epoch");
     expect(scene().background).toBe("#ffffff");
     expect(
       kind === "model"
@@ -769,7 +772,7 @@ it("同代次开始预设放置会取消旧项目选择，迟到回执不抢占"
   await act(async () => old.resolve(projectAssetPreview(asset)));
   expect(captured.viewport!.placement).toBe(staged);
   act(() => captured.viewport!.onPlace!([1, 0, 2]));
-  expect(client.changeDirector).toHaveBeenCalledTimes(1);
+  expect(client.director.change).toHaveBeenCalledTimes(1);
   expect(scene().objects[0].name).toBe("男性 · 标准");
   expect(scene().objects[0].asset_id).toBeUndefined();
 });
@@ -830,8 +833,8 @@ it.each(["epoch", "client"] as const)(
     await act(async () => {
       captured.viewport!.onPlace!([0, 0, 0]);
     });
-    expect(client.changeDirector).toHaveBeenCalledTimes(1);
-    expect(client.changeDirector.mock.calls[0][3]).toBe(
+    expect(client.director.change).toHaveBeenCalledTimes(1);
+    expect(client.director.change.mock.calls[0][3]).toBe(
       retirement === "epoch" ? "new-epoch" : "opening-epoch",
     );
   },
@@ -849,7 +852,7 @@ it("取消已有放置时终止后续在途的项目核验", async () => {
   expect(signal?.aborted).toBe(true);
   await act(async () => pending.resolve(projectAssetPreview(asset)));
   expect(captured.viewport!.placement).toBeUndefined();
-  expect(client.changeDirector).not.toHaveBeenCalled();
+  expect(client.director.change).not.toHaveBeenCalled();
 });
 
 async function selectedModelWithMotion() {
@@ -897,7 +900,7 @@ it("换代后即使正式对象完全相同，旧动作帧也不能重新写入�
 
 it("保存姿势在动态读取期间换代时，不能把旧姿势交给新场景", async () => {
   const { changeScope, client, scene } = await selectedModelWithMotion();
-  client.changeDirector.mockClear();
+  client.director.change.mockClear();
   const save = screen.getByRole("button", { name: "保存姿势为片段" });
   expect((save as HTMLButtonElement).disabled).toBe(false);
   fireEvent.click(save);
@@ -905,6 +908,6 @@ it("保存姿势在动态读取期间换代时，不能把旧姿势交给新场�
   await act(async () => {
     await import("@/components/canvas-editor/director/director-motion-library-runtime.ts");
   });
-  expect(client.changeDirector).not.toHaveBeenCalled();
+  expect(client.director.change).not.toHaveBeenCalled();
   expect(scene().objects[0].motion_library ?? []).toEqual([]);
 });

@@ -244,8 +244,14 @@ function Fixture() {
       setGraph(next);
       listeners.current.forEach((listener) => listener());
     },
-    changeInput: () => true,
-    bindInputComposer: () => () => {},
+    inputs: {
+      change: () => true,
+      bind: () => () => {},
+      prepare: async () => {
+        throw new Error("隔离布局验收不创建生成任务");
+      },
+    },
+
     waitForSaved: async (check?: () => void) => check?.(),
     waitForSavedSnapshot: async (
       check: () => void,
@@ -264,9 +270,6 @@ function Fixture() {
       };
       if (!matches(receipt)) throw new Error("隔离回执与主体不匹配");
       return receipt;
-    },
-    prepareInput: async () => {
-      throw new Error("隔离布局验收不创建生成任务");
     },
   } as unknown as CanvasYjsLiveSession).current;
   const Shell = inspectToolbar ? NotificationProvider : PassThrough;

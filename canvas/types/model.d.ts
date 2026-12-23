@@ -55,6 +55,16 @@ export function applyCommandCanvasChanges<G extends CanvasGraphShape>(
   before: CanvasSnapshot<G>,
   after: CanvasSnapshot<G>,
 ): void;
+export function canvasHistoryFrame<G extends CanvasGraphShape>(
+  manager: Y.UndoManager,
+  direction: 'undo' | 'redo',
+): {before: CanvasSnapshot<G>; after: CanvasSnapshot<G>} | undefined;
+export function recordCanvasHistory<G extends CanvasGraphShape>(
+  manager: Y.UndoManager,
+  before: CanvasSnapshot<G>,
+  after: CanvasSnapshot<G>,
+  apply: () => void,
+): void;
 export function canvasUndoManager(doc: Y.Doc): Y.UndoManager;
 export type CanvasRestoration = {
   id: string;

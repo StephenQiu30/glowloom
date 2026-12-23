@@ -1,3 +1,4 @@
+import {CanvasTextBindings} from '../dist/collaboration/text-bindings.js';
 import type * as Y from 'yjs';
 import type {
   CanvasGraphShape,
@@ -251,6 +252,7 @@ export class CollaborationSession<
     before?: CanvasSnapshot<G>,
   ): Promise<() => void>;
   setForms(forms: Record<string, unknown>): void;
+  readonly text: CanvasTextBindings;
   setTextDraft(
     nodeId: string,
     document: CanvasTextDraft | null,
@@ -279,6 +281,11 @@ export class CollaborationSession<
   record(): RecoveryRecord<G>;
   persist(): Promise<RecoveryRecord<G>>;
   protect(): Promise<boolean>;
+  archiveFor(
+    initial: CommittedState,
+    current: () => boolean,
+    originalOutcome?: 'NOT_FOUND',
+  ): Promise<RecoveryRecord<G> | undefined>;
   flush(options?: {
     automatic?: boolean;
     queryOnly?: boolean;

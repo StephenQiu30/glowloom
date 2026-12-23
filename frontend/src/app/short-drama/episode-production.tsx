@@ -1137,30 +1137,23 @@ function EpisodeWorkspace({
                 </Button>
                 {preview.export_revision && data.continuity ? (
                   <TimelineExport
-                    client={{
-                      prepareTimeline: async (nodeID) => {
-                        const fresh = await assembleAgentEpisodeTimeline(
-                          params,
-                          {
-                            continuity: data.continuity!,
-                            commands,
-                          },
-                        );
-                        if (
-                          fresh.timeline_node_id !== nodeID ||
-                          fresh.digest !== preview.digest ||
-                          fresh.export_revision !== preview.export_revision ||
-                          !fresh.export_revision
-                        )
-                          throw new Error(
-                            "剪辑或采用素材已变化，请重新核对整集",
-                          );
-                        return {
-                          canvas_id: canvasID,
-                          node_id: nodeID,
-                          revision: fresh.export_revision,
-                        };
-                      },
+                    prepare={async (nodeID) => {
+                      const fresh = await assembleAgentEpisodeTimeline(params, {
+                        continuity: data.continuity!,
+                        commands,
+                      });
+                      if (
+                        fresh.timeline_node_id !== nodeID ||
+                        fresh.digest !== preview.digest ||
+                        fresh.export_revision !== preview.export_revision ||
+                        !fresh.export_revision
+                      )
+                        throw new Error("剪辑或采用素材已变化，请重新核对整集");
+                      return {
+                        canvas_id: canvasID,
+                        node_id: nodeID,
+                        revision: fresh.export_revision,
+                      };
                     }}
                     nodeID={preview.timeline_node_id}
                     canvasID={canvasID}
@@ -1213,34 +1206,30 @@ function EpisodeWorkspace({
                     </Button>
                     {cut.export_revision && data.continuity && (
                       <TimelineExport
-                        client={{
-                          prepareTimeline: async (nodeID) => {
-                            const fresh = await assembleSample(
-                              params,
-                              {
-                                commands,
-                                continuity: data.continuity!,
-                                sample,
-                              },
-                              canvasID,
-                              undefined,
-                              "check",
-                            );
-                            if (
-                              fresh.timeline_node_id !== nodeID ||
-                              !fresh.export_revision ||
-                              fresh.export_revision !== cut.export_revision ||
-                              fresh.digest !== cut.digest
-                            )
-                              throw new Error(
-                                "样片或采用素材已变化，请重新核对",
-                              );
-                            return {
-                              canvas_id: canvasID,
-                              node_id: nodeID,
-                              revision: fresh.export_revision,
-                            };
-                          },
+                        prepare={async (nodeID) => {
+                          const fresh = await assembleSample(
+                            params,
+                            {
+                              commands,
+                              continuity: data.continuity!,
+                              sample,
+                            },
+                            canvasID,
+                            undefined,
+                            "check",
+                          );
+                          if (
+                            fresh.timeline_node_id !== nodeID ||
+                            !fresh.export_revision ||
+                            fresh.export_revision !== cut.export_revision ||
+                            fresh.digest !== cut.digest
+                          )
+                            throw new Error("样片或采用素材已变化，请重新核对");
+                          return {
+                            canvas_id: canvasID,
+                            node_id: nodeID,
+                            revision: fresh.export_revision,
+                          };
                         }}
                         projectID={projectID}
                         canvasID={canvasID}

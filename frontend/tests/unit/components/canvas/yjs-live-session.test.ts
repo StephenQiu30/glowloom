@@ -32,15 +32,7 @@ jest.doMock("@/api/media", () => ({
   ...jest.requireActual<typeof import("@/api/media")>("@/api/media"),
 }));
 
-jest.doMock("@/components/canvas/publish-media", () => ({
-  ...jest.requireActual<typeof import("@/components/canvas/publish-media")>(
-    "@/components/canvas/publish-media",
-  ),
-}));
-
 const mediaAPI = require("@/api/media") as typeof import("@/api/media");
-const publishMedia =
-  require("@/components/canvas/publish-media") as typeof import("@/components/canvas/publish-media");
 import type { CanvasPendingStore } from "@/components/canvas-editor/lib/canvas-yjs-pending-journal.ts";
 const { openCanvasPendingJournal } =
   require("@/components/canvas-editor/lib/canvas-yjs-pending-journal.ts") as typeof import("@/components/canvas-editor/lib/canvas-yjs-pending-journal.ts");
@@ -80,7 +72,10 @@ class Socket extends EventEmitter {
   }
   isAuthenticated = false;
   states = new Map<number, Record<string, unknown>>();
-  awareness = { getStates: () => this.states };
+  awareness = Object.assign(new EventEmitter(), {
+    clientID: 0,
+    getStates: () => this.states,
+  });
   samples: unknown[] = [];
   setAwarenessField(_key: string, value: unknown) {
     this.samples.push(value);
@@ -179,7 +174,7 @@ function setup(
     scopeID,
     csrf: () => "csrf",
     renew,
-    channel: (_url, _room, token) => {
+    provider: (_url, _room, token) => {
       const socket = new Socket(token);
       sockets.push(socket);
       return socket;
@@ -285,7 +280,7 @@ it("生成完成用正文绑定原子替换文字，只提交一次，其他节�
     expect(client.getSnapshot().document).not.toBeNull(),
   );
   const socket = sockets[0];
-  const before = client.textBinding(nodeID);
+  const before = client.inputs.textBinding(nodeID);
   const neighbour = client.getSnapshot().document!.nodes[1];
   const text = "晨雾缓缓散开\n远处的山逐渐清晰";
   const result = applyCanvasOperationResult(
@@ -305,7 +300,7 @@ it("生成完成用正文绑定原子替换文字，只提交一次，其他节�
   void result.catch(() => {});
   expect(client.getSnapshot().document!.nodes[1]).toBe(neighbour);
   expect(client.getSnapshot().document!.nodes[0].metadata?.content).toBe(text);
-  expect(client.textBinding(nodeID)).toBe(before);
+  expect(client.inputs.textBinding(nodeID)).toBe(before);
   await retryAssertion(() =>
     expect(socket.sent.filter((row) => row.type === "yjs_submit")).toHaveLength(
       1,
@@ -582,10 +577,10 @@ it.each([
       );
       const { sourceId, fields } = view.recovery[0];
       await expect(
-        client.applyRecovery(sourceId, fields, "0"),
+        client.recovery.apply(sourceId, fields, "0"),
       ).rejects.toThrow();
       expect(submissions()).toHaveLength(1);
-      await client.applyRecovery(sourceId, fields, "1");
+      await client.recovery.apply(sourceId, fields, "1");
       await retryAssertion(() => expect(submissions()).toHaveLength(2));
       expect(submissions()[1].body).toMatchObject({ reviewSeq: "1" });
       current.destroy();
@@ -1236,7 +1231,8 @@ it("captures a live composition reader before a remote deletion rebuilds the doc
       ],
     },
   }));
-  const unregister = client.textBinding(nodeID)!.registerDraftReader!(reader);
+  const unregister =
+    client.inputs.textBinding(nodeID)!.registerDraftReader!(reader);
   const remote = new Y.Doc();
   Y.applyUpdate(remote, Buffer.from(state.state, "base64"));
   (remote.getMap("canvas").get("nodes") as Y.Map<unknown>).delete(nodeID);
@@ -1259,10 +1255,10 @@ it("captures a live composition reader before a remote deletion rebuilds the doc
   const source = client.getSnapshot().recovery[0];
   expect(source.fields[0].copyRequired).toBe(true);
   await expect(
-    client.applyRecovery(source.sourceId, source.fields, "1"),
+    client.recovery.apply(source.sourceId, source.fields, "1"),
   ).rejects.toThrow("RECOVERY_COPY_REQUIRED");
   expect(client.getSnapshot().recovery).toHaveLength(1);
-  await client.applyRecovery(
+  await client.recovery.apply(
     source.sourceId,
     source.fields.map((field) => ({ ...field, copyNode: true })),
     "1",
@@ -1340,8 +1336,8 @@ it("keeps rejected input private, recovers only reviewed fields under a fresh im
       },
     ],
   };
-  const binding = client.textBinding(nodeID)!;
-  expect(client.textBinding(nodeID)).toBe(binding);
+  const binding = client.inputs.textBinding(nodeID)!;
+  expect(client.inputs.textBinding(nodeID)).toBe(binding);
   prosemirrorJSONToYXmlFragment(richTextSchema, changedBody, binding.fragment);
   binding.markChanged();
   await retryAssertion(() =>
@@ -1378,9 +1374,9 @@ it("keeps rejected input private, recovers only reviewed fields under a fresh im
     content: changedBody,
   });
   await expect(
-    client.applyRecovery(source.sourceId, source.fields, "9"),
+    client.recovery.apply(source.sourceId, source.fields, "9"),
   ).rejects.toThrow("服务器内容已变化");
-  await client.applyRecovery(source.sourceId, source.fields, "0");
+  await client.recovery.apply(source.sourceId, source.fields, "0");
   await retryAssertion(() =>
     expect(sockets[0].sent.filter((p) => p.type === "yjs_submit")).toHaveLength(
       2,
@@ -1560,7 +1556,7 @@ it("已落地的增量撤下旧预览，迟到的指针不能再次拦住接拖"
       editor_capacity: { count: 2, limit: 8, waiting: false },
       presence: [{ actorId: actorID, clientId, writable: true }],
     });
-    socket.emit("awarenessChange");
+    socket.awareness.emit("change", { added: [], updated: [1], removed: [] });
   };
   presence(0, 1);
   await retryAssertion(() =>
@@ -1661,7 +1657,9 @@ it.each([false, true])(
       expect(client.getSnapshot().document).not.toBeNull(),
     );
     if (editText) {
-      const text = client.textBinding(nodeID)!.fragment.get(0) as Y.XmlElement;
+      const text = client.inputs
+        .textBinding(nodeID)!
+        .fragment.get(0) as Y.XmlElement;
       (text.get(0) as Y.XmlText).insert(0, "中文");
       await retryAssertion(() => expect(client.getSnapshot().dirty).toBe(true));
     }
@@ -1991,20 +1989,22 @@ it("prepareInput never initializes a missing draft or commits unfinished body in
   await retryAssertion(() =>
     expect(client.getSnapshot().document).not.toBeNull(),
   );
-  const reader = client.textBinding(nodeID)!.registerDraftReader!(() => ({
-    schemaVersion: 1,
-    content: {
-      type: "doc",
-      content: [
-        { type: "paragraph", content: [{ type: "text", text: "正在输入" }] },
-      ],
-    },
-  }));
-  await expect(client.prepareInput(nodeID)).rejects.toThrow();
+  const reader = client.inputs.textBinding(nodeID)!.registerDraftReader!(
+    () => ({
+      schemaVersion: 1,
+      content: {
+        type: "doc",
+        content: [
+          { type: "paragraph", content: [{ type: "text", text: "正在输入" }] },
+        ],
+      },
+    }),
+  );
+  await expect(client.inputs.prepare(nodeID)).rejects.toThrow();
   expect(
     client.getSnapshot().document!.nodes[0].serviceData!.config?.draft,
   ).toBeUndefined();
-  expect(client.changeInput(nodeID, emptyPromptDraft(), true)).toBe(false);
+  expect(client.inputs.change(nodeID, emptyPromptDraft(), true)).toBe(false);
   expect(sockets[0].sent.filter((p) => p.type === "yjs_submit")).toHaveLength(
     0,
   );
@@ -2017,9 +2017,9 @@ it("prepareInput waits for the sole save queue and accepts Go zero fields and JS
   );
   const input = emptyPromptDraft();
   input.document.content[0].content = [{ type: "text", text: "已确认输入" }];
-  f.client.changeInput(f.nodeID, input);
+  f.client.inputs.change(f.nodeID, input);
   let done = false;
-  const pointer = f.client.prepareInput(f.nodeID).then((v) => {
+  const pointer = f.client.inputs.prepare(f.nodeID).then((v) => {
     done = true;
     return v;
   });
@@ -2053,7 +2053,7 @@ it("prepareInput rejects absent authoritative input revision rather than substit
   await retryAssertion(() =>
     expect(client.getSnapshot().document).not.toBeNull(),
   );
-  await expect(client.prepareInput(nodeID)).rejects.toThrow(
+  await expect(client.inputs.prepare(nodeID)).rejects.toThrow(
     "生成输入的保存版本尚未确认",
   );
 });
@@ -2064,13 +2064,13 @@ it("prepareInput rejects an input change while its original save is pending", as
   );
   const a = emptyPromptDraft();
   a.document.content[0].content = [{ type: "text", text: "A" }];
-  client.changeInput(nodeID, a);
-  const rejected = expect(client.prepareInput(nodeID)).rejects.toThrow(
+  client.inputs.change(nodeID, a);
+  const rejected = expect(client.inputs.prepare(nodeID)).rejects.toThrow(
     "生成输入已变化",
   );
   const b = structuredClone(a);
   b.document.content[0].content = [{ type: "text", text: "B" }];
-  client.changeInput(nodeID, b);
+  client.inputs.change(nodeID, b);
   await rejected;
 });
 it("创作面板初始化可等待双击松手，普通保存校验仍拒绝进行中的手势", async () => {
@@ -2094,15 +2094,15 @@ it("prepareInput refuses offline and an active body gesture without modifying th
     expect(client.getSnapshot().document).not.toBeNull(),
   );
   client.change(client.getSnapshot().document!, false);
-  await expect(client.prepareInput(nodeID)).rejects.toThrow();
+  await expect(client.inputs.prepare(nodeID)).rejects.toThrow();
   const changed = emptyPromptDraft();
   changed.document.content[0].content = [
     { type: "text", text: "gesture input" },
   ];
-  expect(client.changeInput(nodeID, changed)).toBe(false);
+  expect(client.inputs.change(nodeID, changed)).toBe(false);
   client.change(client.getSnapshot().document!, true);
   sockets[0].destroy();
-  await expect(client.prepareInput(nodeID)).rejects.toThrow();
+  await expect(client.inputs.prepare(nodeID)).rejects.toThrow();
 });
 
 function createInputComposer(f: ReturnType<typeof setup>) {
@@ -2169,8 +2169,8 @@ it("an unchanged read-only boot emits no draft and no write", async () => {
   await retryAssertion(() =>
     expect(f.client.getSnapshot().writable).toBe(false),
   );
-  expect(f.client.changeInput(f.nodeID, emptyPromptDraft())).toBe(true);
-  expect(f.client.readInputDraft(f.nodeID)).toBeNull();
+  expect(f.client.inputs.change(f.nodeID, emptyPromptDraft())).toBe(true);
+  expect(f.client.inputs.read(f.nodeID)).toBeNull();
   expect(f.sockets[0].sent.filter((p) => p.type === "yjs_submit")).toHaveLength(
     0,
   );
@@ -2182,16 +2182,18 @@ it("opening a resource without a saved composer does not create an undo frame or
     expect(f.client.getSnapshot().document).not.toBeNull(),
   );
   const composer = createInputComposer(f);
-  const unbind = f.client.bindInputComposer(f.nodeID, composer);
-  expect(f.client.changeInput(f.nodeID, emptyPromptDraft())).toBe(true);
-  expect(f.client.readInputDraft(f.nodeID)).toBeNull();
+  const unbind = f.client.inputs.bind(f.nodeID, composer);
+  expect(f.client.inputs.change(f.nodeID, emptyPromptDraft())).toBe(true);
+  expect(f.client.inputs.read(f.nodeID)).toBeNull();
   expect(f.client.getSnapshot().canUndo).toBe(false);
   expect(f.sockets[0].sent.filter((p) => p.type === "yjs_submit")).toHaveLength(
     0,
   );
   composer.editor.commands.insertContent("实际用户输入");
-  expect(f.client.changeInput(f.nodeID, composer.snapshot().draft)).toBe(true);
-  expect(f.client.readInputDraft(f.nodeID)).toBeNull();
+  expect(f.client.inputs.change(f.nodeID, composer.snapshot().draft)).toBe(
+    true,
+  );
+  expect(f.client.inputs.read(f.nodeID)).toBeNull();
   unbind();
 });
 
@@ -2201,10 +2203,10 @@ it("deleting a clean empty resource with its composer open does not retain a pha
     expect(f.client.getSnapshot().document).not.toBeNull(),
   );
   const composer = createInputComposer(f);
-  const unbind = f.client.bindInputComposer(f.nodeID, composer);
+  const unbind = f.client.inputs.bind(f.nodeID, composer);
   remoteInput(f, "", true);
   unbind();
-  expect(f.client.readInputDraft(f.nodeID)).toBeNull();
+  expect(f.client.inputs.read(f.nodeID)).toBeNull();
   expect(f.client.getSnapshot().recovery).toHaveLength(0);
 });
 
@@ -2228,7 +2230,7 @@ it("opening a model-prefilled composer and deleting its node never creates priva
     ),
   );
   composers.push(composer);
-  const unbind = f.client.bindInputComposer(f.nodeID, composer, null);
+  const unbind = f.client.inputs.bind(f.nodeID, composer, null);
   await expect(f.client.waitForSaved()).resolves.toMatchObject({
     revision: "1",
   });
@@ -2237,7 +2239,7 @@ it("opening a model-prefilled composer and deleting its node never creates priva
     expect(f.client.getSnapshot().document?.nodes).toHaveLength(0),
   );
   unbind();
-  expect(f.client.readInputDraft(f.nodeID)).toBeNull();
+  expect(f.client.inputs.read(f.nodeID)).toBeNull();
   expect(f.client.getSnapshot().unsafeToLeave).toBe(false);
   expect(f.sockets[0].sent.filter((p) => p.type === "yjs_submit")).toHaveLength(
     0,
@@ -2250,8 +2252,8 @@ it("只保存目标节点的提示词，保留其他节点、连接及独立的�
     expect(f.client.getSnapshot().document).not.toBeNull(),
   );
   const before = f.client.getSnapshot().document!;
-  const binding = f.client.textBinding(f.nodeID);
-  expect(f.client.changeInput(f.nodeID, emptyPromptDraft(), true)).toBe(true);
+  const binding = f.client.inputs.textBinding(f.nodeID);
+  expect(f.client.inputs.change(f.nodeID, emptyPromptDraft(), true)).toBe(true);
   const after = f.client.getSnapshot().document!;
   expect(after.nodes[0]).not.toBe(before.nodes[0]);
   expect(after.nodes[0].serviceData?.config?.draft?.composer).toEqual(
@@ -2259,7 +2261,7 @@ it("只保存目标节点的提示词，保留其他节点、连接及独立的�
   );
   expect(after.nodes[1]).toBe(before.nodes[1]);
   expect(after.connections).toBe(before.connections);
-  expect(f.client.textBinding(f.nodeID)).toBe(binding);
+  expect(f.client.inputs.textBinding(f.nodeID)).toBe(binding);
   expect(before.nodes[0].serviceData?.config?.draft).toBeUndefined();
 });
 
@@ -2268,7 +2270,7 @@ it("quote preparation can explicitly materialize an empty input", async () => {
   await retryAssertion(() =>
     expect(f.client.getSnapshot().document).not.toBeNull(),
   );
-  expect(f.client.changeInput(f.nodeID, emptyPromptDraft(), true)).toBe(true);
+  expect(f.client.inputs.change(f.nodeID, emptyPromptDraft(), true)).toBe(true);
   expect(
     f.client.getSnapshot().document?.nodes[0].serviceData?.config?.draft
       ?.composer,
@@ -2284,8 +2286,8 @@ it("input guards and pending uploads reject generation without creating a write"
   await retryAssertion(() =>
     expect(f.client.getSnapshot().document).not.toBeNull(),
   );
-  const remove = f.client.registerInputGuard(f.nodeID, () => false);
-  await expect(f.client.prepareInput(f.nodeID)).rejects.toThrow();
+  const remove = f.client.inputs.registerGuard(f.nodeID, () => false);
+  await expect(f.client.inputs.prepare(f.nodeID)).rejects.toThrow();
   remove();
   const draft = emptyPromptDraft();
   draft.references.push({
@@ -2302,8 +2304,8 @@ it("input guards and pending uploads reject generation without creating a write"
   });
   draft.labelState.allocations.upload = { labelKind: "image", ordinal: 1 };
   draft.labelState.highWater.image = 1;
-  f.client.changeInput(f.nodeID, draft);
-  await expect(f.client.prepareInput(f.nodeID)).rejects.toThrow(
+  f.client.inputs.change(f.nodeID, draft);
+  await expect(f.client.inputs.prepare(f.nodeID)).rejects.toThrow(
     "参考素材尚未上传完成",
   );
 });
@@ -2314,7 +2316,7 @@ it("stop promptly rejects a save waiter", async () => {
   );
   const draft = emptyPromptDraft();
   draft.document.content[0].content = [{ type: "text", text: "pending" }];
-  f.client.changeInput(f.nodeID, draft);
+  f.client.inputs.change(f.nodeID, draft);
   const pending = expect(f.client.waitForSaved()).rejects.toThrow();
   f.client.stop();
   await pending;
@@ -2329,14 +2331,14 @@ it("a bound clean composer applies remote input in place with an authoritative t
   composer.editor.on("transaction", ({ transaction }) =>
     transactions.push(!!transaction.getMeta("composer-authoritative")),
   );
-  f.client.bindInputComposer(f.nodeID, composer);
+  f.client.inputs.bind(f.nodeID, composer);
   remoteInput(f, "remote text");
   await retryAssertion(() =>
     expect(composer.editor.getText()).toBe("remote text"),
   );
   expect(transactions).toContain(true);
-  expect(f.client.readInputDraft(f.nodeID)).toBeNull();
-  await expect(f.client.prepareInput(f.nodeID)).resolves.toMatchObject({
+  expect(f.client.inputs.read(f.nodeID)).toBeNull();
+  await expect(f.client.inputs.prepare(f.nodeID)).resolves.toMatchObject({
     canvas_revision: 2,
     input_revision: 2,
   });
@@ -2349,7 +2351,7 @@ it.each(["server", "local"] as const)(
       expect(f.client.getSnapshot().document).not.toBeNull(),
     );
     const composer = createInputComposer(f);
-    f.client.bindInputComposer(f.nodeID, composer);
+    f.client.inputs.bind(f.nodeID, composer);
     composer.editor.view.dom.dispatchEvent(
       new CompositionEvent("compositionstart", { bubbles: true }),
     );
@@ -2363,25 +2365,25 @@ it.each(["server", "local"] as const)(
       ),
     );
     expect(composer.editor.getText()).toBe("本页输入");
-    expect(JSON.stringify(f.client.readInputDraft(f.nodeID)?.draft)).toContain(
+    expect(JSON.stringify(f.client.inputs.read(f.nodeID)?.draft)).toContain(
       "本页输入",
     );
-    expect(() => f.client.resolveInputDraft(f.nodeID, choice)).toThrow(
+    expect(() => f.client.inputs.resolve(f.nodeID, choice)).toThrow(
       "请先结束输入法编辑",
     );
-    await expect(f.client.prepareInput(f.nodeID)).rejects.toThrow();
+    await expect(f.client.inputs.prepare(f.nodeID)).rejects.toThrow();
     composer.editor.view.dom.dispatchEvent(
       new CompositionEvent("compositionend", { bubbles: true }),
     );
     await retryAssertion(() => expect(composer.composing).toBe(false));
-    expect(f.client.changeInput(f.nodeID, composer.snapshot().draft)).toBe(
+    expect(f.client.inputs.change(f.nodeID, composer.snapshot().draft)).toBe(
       false,
     );
-    expect(f.client.resolveInputDraft(f.nodeID, choice)).toBe(true);
+    expect(f.client.inputs.resolve(f.nodeID, choice)).toBe(true);
     expect(composer.editor.getText()).toBe(
       choice === "server" ? "远端输入" : "本页输入",
     );
-    expect(f.client.readInputDraft(f.nodeID)).toBeNull();
+    expect(f.client.inputs.read(f.nodeID)).toBeNull();
     if (choice === "local")
       await retryAssertion(() =>
         expect(f.sockets[0].sent.some((p) => p.type === "yjs_submit")).toBe(
@@ -2402,7 +2404,7 @@ it.each(["delete", "revoke"])(
       expect(f.client.getSnapshot().document).not.toBeNull(),
     );
     const composer = createInputComposer(f);
-    const unbind = f.client.bindInputComposer(f.nodeID, composer);
+    const unbind = f.client.inputs.bind(f.nodeID, composer);
     composer.editor.commands.insertContent("本页未同步");
     if (action === "delete") remoteInput(f, "", true);
     else
@@ -2415,15 +2417,15 @@ it.each(["delete", "revoke"])(
     );
     unbind();
     if (action === "delete") {
-      expect(
-        JSON.stringify(f.client.readInputDraft(f.nodeID)?.draft),
-      ).toContain("本页未同步");
-      expect(() => f.client.resolveInputDraft(f.nodeID, "local")).toThrow();
+      expect(JSON.stringify(f.client.inputs.read(f.nodeID)?.draft)).toContain(
+        "本页未同步",
+      );
+      expect(() => f.client.inputs.resolve(f.nodeID, "local")).toThrow();
     } else {
       expect(composer.editor.getText()).toBe("本页未同步");
-      expect(f.client.readInputDraft(f.nodeID)).toBeNull();
+      expect(f.client.inputs.read(f.nodeID)).toBeNull();
     }
-    await expect(f.client.prepareInput(f.nodeID)).rejects.toThrow();
+    await expect(f.client.inputs.prepare(f.nodeID)).rejects.toThrow();
   },
 );
 it("ACK before DTO waits for the matching authority revision, sharing one save among callers", async () => {
@@ -2433,13 +2435,13 @@ it("ACK before DTO waits for the matching authority revision, sharing one save a
   );
   const draft = emptyPromptDraft();
   draft.document.content[0].content = [{ type: "text", text: "confirmed" }];
-  f.client.changeInput(f.nodeID, draft);
+  f.client.inputs.change(f.nodeID, draft);
   let resolved = false;
-  const first = f.client.prepareInput(f.nodeID).then((value) => {
+  const first = f.client.inputs.prepare(f.nodeID).then((value) => {
     resolved = true;
     return value;
   });
-  const second = f.client.prepareInput(f.nodeID);
+  const second = f.client.inputs.prepare(f.nodeID);
   await retryAssertion(() =>
     expect(f.sockets[0].sent.some((p) => p.type === "yjs_submit")).toBe(true),
   );
@@ -2484,15 +2486,15 @@ it("UNKNOWN acknowledgement and permission loss reject a waiting quote without a
   );
   const draft = emptyPromptDraft();
   draft.document.content[0].content = [{ type: "text", text: "unknown" }];
-  f.client.changeInput(f.nodeID, draft);
-  const pending = expect(f.client.prepareInput(f.nodeID)).rejects.toThrow();
+  f.client.inputs.change(f.nodeID, draft);
+  const pending = expect(f.client.inputs.prepare(f.nodeID)).rejects.toThrow();
   await retryAssertion(() =>
     expect(f.sockets[0].sent.some((p) => p.type === "yjs_submit")).toBe(true),
   );
   f.sockets[0].receive({ type: "error", status: 503, code: "unavailable" });
   await pending;
   expect(f.client.getSnapshot().phase).toBe("保存结果未确认");
-  await expect(f.client.prepareInput(f.nodeID)).rejects.toThrow();
+  await expect(f.client.inputs.prepare(f.nodeID)).rejects.toThrow();
   f.sockets[0].receive({
     type: "heartbeat",
     permissions: { read: true, write: false },
@@ -2504,8 +2506,8 @@ it("UNKNOWN acknowledgement and permission loss reject a waiting quote without a
   changed.document.content[0].content = [
     { type: "text", text: "after revoke" },
   ];
-  expect(f.client.changeInput(f.nodeID, changed)).toBe(false);
-  expect(JSON.stringify(f.client.readInputDraft(f.nodeID))).toContain(
+  expect(f.client.inputs.change(f.nodeID, changed)).toBe(false);
+  expect(JSON.stringify(f.client.inputs.read(f.nodeID))).toContain(
     "after revoke",
   );
   expect(f.sockets[0].sent.filter((p) => p.type === "yjs_submit")).toHaveLength(
@@ -2518,7 +2520,7 @@ it("epoch replacement rejects a pending quote and retains IME input in recovery"
     expect(f.client.getSnapshot().document).not.toBeNull(),
   );
   const composer = createInputComposer(f);
-  f.client.bindInputComposer(f.nodeID, composer);
+  f.client.inputs.bind(f.nodeID, composer);
   composer.editor.view.dom.dispatchEvent(
     new CompositionEvent("compositionstart", { bubbles: true }),
   );
@@ -2542,7 +2544,7 @@ it("epoch replacement rejects a pending quote and retains IME input in recovery"
   expect(JSON.stringify(f.client.getSnapshot().recovery)).toContain(
     "旧版本本页稿",
   );
-  await expect(f.client.prepareInput(f.nodeID)).rejects.toThrow();
+  await expect(f.client.inputs.prepare(f.nodeID)).rejects.toThrow();
   expect(composer.editor.getText()).toBe("旧版本本页稿");
   expect(f.sockets[0].sent.filter((p) => p.type === "yjs_submit")).toHaveLength(
     0,
@@ -2554,13 +2556,13 @@ it("unmount protects the visible IME DOM before a ProseMirror transaction", asyn
     expect(f.client.getSnapshot().document).not.toBeNull(),
   );
   const composer = createInputComposer(f);
-  const unbind = f.client.bindInputComposer(f.nodeID, composer);
+  const unbind = f.client.inputs.bind(f.nodeID, composer);
   composer.editor.view.dom.dispatchEvent(
     new CompositionEvent("compositionstart", { bubbles: true }),
   );
   composer.editor.view.dom.querySelector("p")!.textContent = "正在候选中的文字";
   unbind();
-  expect(JSON.stringify(f.client.readInputDraft(f.nodeID)?.draft)).toContain(
+  expect(JSON.stringify(f.client.inputs.read(f.nodeID)?.draft)).toContain(
     "正在候选中的文字",
   );
   expect(f.sockets[0].sent.filter((p) => p.type === "yjs_submit")).toHaveLength(
@@ -2573,11 +2575,13 @@ it("a changed bound composer cannot quote the older input before onChange runs",
     expect(f.client.getSnapshot().document).not.toBeNull(),
   );
   const composer = createInputComposer(f);
-  f.client.bindInputComposer(f.nodeID, composer);
+  f.client.inputs.bind(f.nodeID, composer);
   composer.editor.commands.insertContent("尚未交给画布的输入");
-  await expect(f.client.prepareInput(f.nodeID)).rejects.toThrow();
-  expect(f.client.changeInput(f.nodeID, composer.snapshot().draft)).toBe(true);
-  const pointer = f.client.prepareInput(f.nodeID);
+  await expect(f.client.inputs.prepare(f.nodeID)).rejects.toThrow();
+  expect(f.client.inputs.change(f.nodeID, composer.snapshot().draft)).toBe(
+    true,
+  );
+  const pointer = f.client.inputs.prepare(f.nodeID);
   await acceptInputUpdate(f);
   await expect(pointer).resolves.toMatchObject({
     canvas_revision: 2,
@@ -2589,12 +2593,12 @@ it("input changes after a clean wait resolves still invalidate the prepared poin
   await retryAssertion(() =>
     expect(f.client.getSnapshot().document).not.toBeNull(),
   );
-  const pending = f.client.prepareInput(f.nodeID);
+  const pending = f.client.inputs.prepare(f.nodeID);
   const draft = emptyPromptDraft();
   draft.document.content[0].content = [
     { type: "text", text: "changed in this turn" },
   ];
-  f.client.changeInput(f.nodeID, draft);
+  f.client.inputs.change(f.nodeID, draft);
   await expect(pending).rejects.toThrow();
 });
 
@@ -2627,7 +2631,7 @@ it("timeline legacy import normalization does not cause a false CAS conflict", a
   const before = liveTimeline(f);
   expect(before.imported_assets).toEqual([before.clips[0].asset_id]);
   expect(() =>
-    f.client.changeTimeline(
+    f.client.timeline.change(
       f.nodeID,
       { ...before, aspect_ratio: "1:1" },
       before,
@@ -2646,18 +2650,18 @@ it("timeline CAS rejects stale edits without overwriting the current shared conf
   );
   const before = liveTimeline(f),
     next = { ...before, aspect_ratio: "1:1" };
-  f.client.changeTimeline(f.nodeID, next, before);
+  f.client.timeline.change(f.nodeID, next, before);
   expect(() =>
-    f.client.changeTimeline(f.nodeID, { ...before, fps: 60 }, before),
+    f.client.timeline.change(f.nodeID, { ...before, fps: 60 }, before),
   ).toThrow("其他协作者");
   expect(liveTimeline(f).aspect_ratio).toBe("1:1");
   expect(liveTimeline(f).fps).toBe(30);
-  expect(f.client.retainedTimeline(f.nodeID)?.fps).toBe(60);
-  await expect(f.client.prepareTimeline(f.nodeID)).rejects.toThrow(
+  expect(f.client.timeline.read(f.nodeID)?.fps).toBe(60);
+  await expect(f.client.timeline.prepare(f.nodeID)).rejects.toThrow(
     "保留的时间线编辑",
   );
-  f.client.discardRetainedTimeline(f.nodeID);
-  expect(f.client.retainedTimeline(f.nodeID)).toBeNull();
+  f.client.timeline.discard(f.nodeID);
+  expect(f.client.timeline.read(f.nodeID)).toBeNull();
 });
 
 it("keeps timeline history independent per node and from canvas history", async () => {
@@ -2681,30 +2685,30 @@ it("keeps timeline history independent per node and from canvas history", async 
     );
   const initial = read(a),
     initialB = read(b);
-  f.client.changeTimeline(a, { ...initial, aspect_ratio: "1:1" }, initial);
-  f.client.changeTimeline(b, { ...read(b), aspect_ratio: "9:16" }, read(b));
+  f.client.timeline.change(a, { ...initial, aspect_ratio: "1:1" }, initial);
+  f.client.timeline.change(b, { ...read(b), aspect_ratio: "9:16" }, read(b));
   expect(f.client.getSnapshot().canUndo).toBe(false);
-  expect(f.client.timelineHistoryState(a)).toEqual({
+  expect(f.client.timeline.historyState(a)).toEqual({
     canUndo: true,
     canRedo: false,
   });
-  f.client.timelineHistory(a, "undo");
+  f.client.timeline.history(a, "undo");
   expect(read(a)).toEqual(initial);
   expect(read(b).aspect_ratio).toBe("9:16");
-  expect(f.client.timelineHistoryState(a)).toEqual({
+  expect(f.client.timeline.historyState(a)).toEqual({
     canUndo: false,
     canRedo: true,
   });
-  f.client.timelineHistory(a, "redo");
+  f.client.timeline.history(a, "redo");
   expect(read(a).aspect_ratio).toBe("1:1");
-  f.client.timelineHistory(b, "undo");
+  f.client.timeline.history(b, "undo");
   expect(read(b)).toEqual(initialB);
-  f.client.timelineHistory(a, "undo");
-  f.client.changeTimeline(a, { ...initial, fps: 60 }, initial);
-  expect(f.client.timelineHistoryState(a).canRedo).toBe(false);
-  expect(f.client.timelineHistoryState(b).canRedo).toBe(true);
+  f.client.timeline.history(a, "undo");
+  f.client.timeline.change(a, { ...initial, fps: 60 }, initial);
+  expect(f.client.timeline.historyState(a).canRedo).toBe(false);
+  expect(f.client.timeline.historyState(b).canRedo).toBe(true);
   f.client.stop();
-  expect(f.client.timelineHistoryState(a)).toEqual({
+  expect(f.client.timeline.historyState(a)).toEqual({
     canUndo: false,
     canRedo: false,
   });
@@ -2721,16 +2725,16 @@ it("records each completed timeline gesture separately even within the 500 ms ca
     id: before.clips[0].id,
     at: 1000,
   });
-  f.client.changeTimeline(f.nodeID, first, before);
+  f.client.timeline.change(f.nodeID, first, before);
   const second = editTimeline(first, {
     type: "split",
     id: first.clips[0].id,
     at: 1000,
   });
-  f.client.changeTimeline(f.nodeID, second, first);
-  f.client.timelineHistory(f.nodeID, "undo");
+  f.client.timeline.change(f.nodeID, second, first);
+  f.client.timeline.history(f.nodeID, "undo");
   expect(liveTimeline(f)).toEqual(first);
-  f.client.timelineHistory(f.nodeID, "undo");
+  f.client.timeline.history(f.nodeID, "undo");
   expect(liveTimeline(f)).toEqual(before);
 });
 
@@ -2774,19 +2778,19 @@ it("timeline removal and its local undo restore the clip and native source relat
   );
   const before = liveTimeline(f);
   const edgeID = f.client.getSnapshot().document!.connections[0].id;
-  f.client.changeTimeline(
+  f.client.timeline.change(
     f.nodeID,
     editTimeline(before, { type: "remove", id: before.clips[0].id }),
     before,
   );
   expect(liveTimeline(f).clips).toEqual([]);
   expect(f.client.getSnapshot().document!.connections).toEqual([]);
-  f.client.timelineHistory(f.nodeID, "undo");
+  f.client.timeline.history(f.nodeID, "undo");
   expect(liveTimeline(f)).toEqual(before);
   expect(
     f.client.getSnapshot().document!.connections.map((edge) => edge.id),
   ).toEqual([edgeID]);
-  f.client.timelineHistory(f.nodeID, "redo");
+  f.client.timeline.history(f.nodeID, "redo");
   expect(liveTimeline(f).clips).toEqual([]);
   expect(f.client.getSnapshot().document!.connections).toEqual([]);
 });
@@ -2805,11 +2809,11 @@ it("refuses timeline writes after permission loss while preserving the unaccepte
     expect(f.client.getSnapshot().writable).toBe(false),
   );
   const next = { ...before, aspect_ratio: "1:1" };
-  expect(() => f.client.changeTimeline(f.nodeID, next, before)).toThrow(
+  expect(() => f.client.timeline.change(f.nodeID, next, before)).toThrow(
     "不可编辑",
   );
   expect(liveTimeline(f)).toEqual(before);
-  expect(f.client.retainedTimeline(f.nodeID)).toEqual(next);
+  expect(f.client.timeline.read(f.nodeID)).toEqual(next);
   expect(f.sockets[0].sent.some((packet) => packet.type === "yjs_submit")).toBe(
     false,
   );
@@ -2821,7 +2825,11 @@ it("timeline undo never overwrites a later collaborator's accepted timeline conf
     expect(f.client.getSnapshot().document).not.toBeNull(),
   );
   const before = liveTimeline(f);
-  f.client.changeTimeline(f.nodeID, { ...before, aspect_ratio: "1:1" }, before);
+  f.client.timeline.change(
+    f.nodeID,
+    { ...before, aspect_ratio: "1:1" },
+    before,
+  );
   await retryAssertion(() =>
     expect(
       f.sockets[0].sent.some((packet) => packet.type === "yjs_submit"),
@@ -2857,7 +2865,7 @@ it("timeline undo never overwrites a later collaborator's accepted timeline conf
     },
   });
   await retryAssertion(() => expect(liveTimeline(f).aspect_ratio).toBe("9:16"));
-  f.client.timelineHistory(f.nodeID, "undo");
+  f.client.timeline.history(f.nodeID, "undo");
   expect(liveTimeline(f).aspect_ratio).toBe("9:16");
   remote.destroy();
 });
@@ -2867,13 +2875,13 @@ it("timeline freeze waits for accepted authority and normalizes Go null optional
     expect(f.client.getSnapshot().document).not.toBeNull(),
   );
   const before = liveTimeline(f);
-  f.client.changeTimeline(
+  f.client.timeline.change(
     f.nodeID,
     { ...before, aspect_ratio: "9:16" },
     before,
   );
   let finished = false;
-  const pointer = f.client.prepareTimeline(f.nodeID).then((value) => {
+  const pointer = f.client.timeline.prepare(f.nodeID).then((value) => {
     finished = true;
     return value;
   });
@@ -2901,11 +2909,11 @@ it("timeline changes during save invalidate the frozen export intention", async 
   );
   const before = liveTimeline(f),
     next = { ...before, aspect_ratio: "1:1" };
-  f.client.changeTimeline(f.nodeID, next, before);
-  const rejected = expect(f.client.prepareTimeline(f.nodeID)).rejects.toThrow(
+  f.client.timeline.change(f.nodeID, next, before);
+  const rejected = expect(f.client.timeline.prepare(f.nodeID)).rejects.toThrow(
     "时间线已变化",
   );
-  f.client.changeTimeline(f.nodeID, { ...next, fps: 60 }, next);
+  f.client.timeline.change(f.nodeID, { ...next, fps: 60 }, next);
   await rejected;
 });
 it.each(["unknown", "epoch", "permission"])(
@@ -2916,13 +2924,13 @@ it.each(["unknown", "epoch", "permission"])(
       expect(f.client.getSnapshot().document).not.toBeNull(),
     );
     const before = liveTimeline(f);
-    f.client.changeTimeline(
+    f.client.timeline.change(
       f.nodeID,
       { ...before, aspect_ratio: "1:1" },
       before,
     );
     const rejected = expect(
-      f.client.prepareTimeline(f.nodeID),
+      f.client.timeline.prepare(f.nodeID),
     ).rejects.toThrow();
     await retryAssertion(() =>
       expect(f.sockets[0].sent.some((p) => p.type === "yjs_submit")).toBe(true),
@@ -2945,7 +2953,7 @@ it.each(["unknown", "epoch", "permission"])(
         },
       });
     await rejected;
-    await expect(f.client.prepareTimeline(f.nodeID)).rejects.toThrow();
+    await expect(f.client.timeline.prepare(f.nodeID)).rejects.toThrow();
     expect(
       f.sockets[0].sent.filter((p) => p.type === "yjs_submit"),
     ).toHaveLength(1);
@@ -2957,11 +2965,13 @@ it("timeline freeze refuses empty timelines and absent timeline nodes", async ()
     expect(f.client.getSnapshot().document).not.toBeNull(),
   );
   const before = liveTimeline(f);
-  f.client.changeTimeline(f.nodeID, { ...before, clips: [] }, before);
-  await expect(f.client.prepareTimeline(f.nodeID)).rejects.toThrow(
+  f.client.timeline.change(f.nodeID, { ...before, clips: [] }, before);
+  await expect(f.client.timeline.prepare(f.nodeID)).rejects.toThrow(
     "请先添加素材",
   );
-  await expect(f.client.prepareTimeline(crypto.randomUUID())).rejects.toThrow();
+  await expect(
+    f.client.timeline.prepare(crypto.randomUUID()),
+  ).rejects.toThrow();
 });
 
 it("document epoch identity changes on same-ID restoration and is unavailable after stop", async () => {
@@ -3006,9 +3016,9 @@ it("director edits use an atomic scene CAS and retain a rejected concurrent inte
   );
   const before = liveDirector(f),
     next = editDirector(before, { type: "add-object", primitive: "box" });
-  f.client.changeDirector(f.nodeID, next, before, f.client.getDocumentEpoch());
+  f.client.director.change(f.nodeID, next, before, f.client.getDocumentEpoch());
   expect(() =>
-    f.client.changeDirector(
+    f.client.director.change(
       f.nodeID,
       { ...before, background: "#ffffff" },
       before,
@@ -3016,9 +3026,9 @@ it("director edits use an atomic scene CAS and retain a rejected concurrent inte
     ),
   ).toThrow("其他协作者");
   expect(liveDirector(f).objects).toHaveLength(1);
-  expect(f.client.retainedDirector(f.nodeID)?.background).toBe("#ffffff");
-  f.client.discardRetainedDirector(f.nodeID);
-  expect(f.client.retainedDirector(f.nodeID)).toBeNull();
+  expect(f.client.director.read(f.nodeID)?.background).toBe("#ffffff");
+  f.client.director.discard(f.nodeID);
+  expect(f.client.director.read(f.nodeID)).toBeNull();
 });
 it("director scene save is accepted on the original queue and survives authoritative readback", async () => {
   const f = directorFixture();
@@ -3027,7 +3037,7 @@ it("director scene save is accepted on the original queue and survives authorita
   );
   const before = liveDirector(f),
     next = editDirector(before, { type: "add-light", light: "point" });
-  f.client.changeDirector(f.nodeID, next, before, f.client.getDocumentEpoch());
+  f.client.director.change(f.nodeID, next, before, f.client.getDocumentEpoch());
   const saved = f.client.waitForSaved();
   await acceptInputUpdate(f);
   await expect(saved).resolves.toMatchObject({ revision: "2" });
@@ -3057,7 +3067,7 @@ it("director gesture from an old epoch cannot write identical restored scene con
     expect(f.client.getDocumentEpoch()).toBe(replacement),
   );
   expect(() =>
-    f.client.changeDirector(
+    f.client.director.change(
       f.nodeID,
       { ...before, background: "#ffffff" },
       before,
@@ -3083,7 +3093,7 @@ it("director permission loss refuses transform writes without submitting", async
     expect(f.client.getSnapshot().writable).toBe(false),
   );
   expect(() =>
-    f.client.changeDirector(
+    f.client.director.change(
       f.nodeID,
       { ...before, mode: "dynamic" },
       before,
@@ -3269,15 +3279,15 @@ it("undoes audio clip deletion and automatic lane cleanup as one timeline histor
       { asset: { id: crypto.randomUUID(), kind: "audio", duration_ms: 7000 } },
     ],
   });
-  f.client.changeTimeline(f.nodeID, added, before);
+  f.client.timeline.change(f.nodeID, added, before);
   const savedAdded = liveTimeline(f);
   const clip = savedAdded.clips.find((item) => item.kind === "audio")!;
   const removed = editTimeline(savedAdded, { type: "remove", id: clip.id });
-  f.client.changeTimeline(f.nodeID, removed, savedAdded);
+  f.client.timeline.change(f.nodeID, removed, savedAdded);
   expect(liveTimeline(f).tracks).toHaveLength(1);
-  f.client.timelineHistory(f.nodeID, "undo");
+  f.client.timeline.history(f.nodeID, "undo");
   expect(liveTimeline(f)).toEqual(savedAdded);
-  f.client.timelineHistory(f.nodeID, "redo");
+  f.client.timeline.history(f.nodeID, "redo");
   expect(liveTimeline(f)).toEqual(removed);
 });
 
@@ -4071,52 +4081,30 @@ it("ordinary upload edits can publish a ready subset, so connection admission re
 it("connection media projection rejects unfinished local bytes and strips only a matching completed receipt preview", async () => {
   const f = await connectionFixture();
   const ordinary = f.candidate.nodes[0];
-  expect(f.client.connectionMediaNode(ordinary)).toBe(ordinary);
+  expect(f.client.media.connectionNode(ordinary)).toBe(ordinary);
   const upload = createCanvasNode(
     "image",
     { x: 0, y: 0 },
     { content: "blob:preview", status: "success", naturalWidth: 640 },
   );
-  expect(() => f.client.connectionMediaNode(upload)).toThrow();
+  expect(() => f.client.media.connectionNode(upload)).toThrow();
   const asset: API.AssetSummary = {
     id: crypto.randomUUID(),
     project_id: f.state.document.project_id,
     revision: 1,
     kind: "image",
   };
+  stubGlobal(
+    "fetch",
+    mockFn().mockResolvedValue({
+      blob: async () => new Blob(["pixels"], { type: "image/png" }),
+    }),
+  );
   jest
-    .spyOn(publishMedia, "publishCanvasMedia")
-    .mockImplementation(async (state, _projectID, receipts) => {
-      receipts.set(upload.id, {
-        source: "blob:preview",
-        key: "receipt",
-        asset,
-      });
-      return {
-        ...state,
-        nodes: state.nodes.map((node) => ({
-          ...node,
-          documentData: {
-            id: node.id,
-            type: node.type,
-            title: node.title,
-            position: node.position,
-            width: node.width,
-            height: node.height,
-            zIndex: 1,
-            nodeTypeVersion: 1,
-            fileReferences: [
-              {
-                referenceKey: asset.id!,
-                fileId: asset.id!,
-                version: "1",
-                purpose: "CONTENT",
-              },
-            ],
-          },
-        })),
-      };
-    });
+    .spyOn(mediaAPI, "uploadMediaAsset")
+    .mockResolvedValueOnce({ asset } as Awaited<
+      ReturnType<typeof mediaAPI.uploadMediaAsset>
+    >);
   const graph = f.client.getSnapshot().document!;
   f.client.change({ ...graph, nodes: [...graph.nodes, upload] }, true);
   await retryAssertion(() =>
@@ -4134,19 +4122,19 @@ it("connection media projection rejects unfinished local bytes and strips only a
     ...ready,
     metadata: { ...ready.metadata, naturalWidth: 640 },
   };
-  const projected = f.client.connectionMediaNode(withDisplayMetadata);
+  const projected = f.client.media.connectionNode(withDisplayMetadata);
   expect(ready.metadata?.content).toBe("blob:preview");
   expect(projected.metadata?.content).toBeUndefined();
   expect(projected.documentData).toBe(ready.documentData);
   expect(projected.metadata?.naturalWidth).toBe(640);
   expect(() =>
-    f.client.connectionMediaNode({
+    f.client.media.connectionNode({
       ...ready,
       metadata: { ...ready.metadata, content: "blob:replacement" },
     }),
   ).toThrow();
   expect(() =>
-    f.client.connectionMediaNode({
+    f.client.media.connectionNode({
       ...ready,
       documentData: { ...ready.documentData!, fileReferences: [] },
     }),
@@ -4224,7 +4212,7 @@ async function durableSessionFixture(
           },
         };
       },
-      channel: (_url, _room, token) => {
+      provider: (_url, _room, token) => {
         const socket = new Socket(token);
         sockets.push(socket);
         return socket;
@@ -4642,7 +4630,7 @@ it("revocation protects an attached composer draft and hides it from the closed 
   const f = await durableSessionFixture();
   const { client, sockets } = await f.open();
   const composer = createInputComposer(f);
-  const unbind = client.bindInputComposer(f.nodeID, composer);
+  const unbind = client.inputs.bind(f.nodeID, composer);
   composer.editor.commands.insertContent("失权前的未提交输入");
   expect([...f.records.values()]).toHaveLength(0);
   const blocked = f.pauseWrites();
@@ -4655,9 +4643,9 @@ it("revocation protects an attached composer draft and hides it from the closed 
     expect(f.activeLeases()).toBe(1);
     expect(client.getSnapshot().unsafeToLeave).toBe(true);
     unbind();
-    client.retainInputDraft(f.nodeID, composer.snapshot().draft);
+    client.inputs.retain(f.nodeID, composer.snapshot().draft);
     expect(client.getSnapshot().inputDrafts).toEqual({});
-    expect(client.readInputDraft(f.nodeID)).toBeNull();
+    expect(client.inputs.read(f.nodeID)).toBeNull();
   } finally {
     blocked.release();
   }
@@ -4671,7 +4659,7 @@ it("revocation still closes the canvas and warns when a local draft cannot be pr
   const f = await durableSessionFixture();
   const { client, sockets } = await f.open();
   const composer = createInputComposer(f);
-  client.bindInputComposer(f.nodeID, composer);
+  client.inputs.bind(f.nodeID, composer);
   composer.editor.commands.insertContent("持久化失败的输入");
   f.failWrites();
   sockets[0].receive({ type: "error", status: 403, code: "forbidden" });
@@ -4687,24 +4675,25 @@ it("revocation still closes the canvas and warns when a local draft cannot be pr
 it("revocation closes the connection before notifying presence even if a draft reader throws", async () => {
   const f = await durableSessionFixture(true);
   const { client, sockets } = await f.open();
-  const unregister = client.textBinding(f.nodeID)!.registerDraftReader!(() => {
-    throw new Error("fixture draft reader failure");
-  });
-  const otherNode = f.state.document.nodes![1].id!;
-  const unregisterOther = client.textBinding(otherNode)!.registerDraftReader!(
-    () => ({
-      schemaVersion: 1,
-      content: {
-        type: "doc",
-        content: [
-          {
-            type: "paragraph",
-            content: [{ type: "text", text: "另一个草稿可保留" }],
-          },
-        ],
-      },
-    }),
+  const unregister = client.inputs.textBinding(f.nodeID)!.registerDraftReader!(
+    () => {
+      throw new Error("fixture draft reader failure");
+    },
   );
+  const otherNode = f.state.document.nodes![1].id!;
+  const unregisterOther = client.inputs.textBinding(otherNode)!
+    .registerDraftReader!(() => ({
+    schemaVersion: 1,
+    content: {
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          content: [{ type: "text", text: "另一个草稿可保留" }],
+        },
+      ],
+    },
+  }));
   const snapshots: ReturnType<typeof client.getSnapshot>[] = [];
   const unsubscribe = client.subscribePresence(() =>
     snapshots.push(client.getSnapshot()),
@@ -5008,15 +4997,14 @@ it.each([false, true])(
     const f = await durableSessionFixture();
     const { client, sockets } = await f.open();
     let text = "归档开始前的草稿";
-    const unregister = client.textBinding(f.nodeID)!.registerDraftReader!(
-      () => ({
-        schemaVersion: 1,
-        content: {
-          type: "doc",
-          content: [{ type: "paragraph", content: [{ type: "text", text }] }],
-        },
-      }),
-    );
+    const unregister = client.inputs.textBinding(f.nodeID)!
+      .registerDraftReader!(() => ({
+      schemaVersion: 1,
+      content: {
+        type: "doc",
+        content: [{ type: "paragraph", content: [{ type: "text", text }] }],
+      },
+    }));
     const epoch = crypto.randomUUID();
     const latestEpoch = superseded ? crypto.randomUUID() : epoch;
     const blocked = f.pauseWrites(epoch);
@@ -5352,11 +5340,11 @@ it("audio input connection guard rejects target-local edits without blocking an 
     expect(f.client.getSnapshot().document).not.toBeNull(),
   );
   const composer = createInputComposer(f);
-  f.client.bindInputComposer(f.nodeID, composer);
-  f.client.registerInputGuard(crypto.randomUUID(), () => false);
-  expect(f.client.canAcceptAudioConnectionInput(f.nodeID)).toBe(true);
+  f.client.inputs.bind(f.nodeID, composer);
+  f.client.inputs.registerGuard(crypto.randomUUID(), () => false);
+  expect(f.client.inputs.canAcceptAudioConnection(f.nodeID)).toBe(true);
   composer.editor.commands.insertContent("尚未提交的音频指令");
-  expect(f.client.canAcceptAudioConnectionInput(f.nodeID)).toBe(false);
+  expect(f.client.inputs.canAcceptAudioConnection(f.nodeID)).toBe(false);
   expect(f.sockets[0].sent.some((p) => p.type === "yjs_submit")).toBe(false);
 });
 it("audio input connection guard refuses composition and pending mode selection", async () => {
@@ -5365,31 +5353,31 @@ it("audio input connection guard refuses composition and pending mode selection"
     expect(f.client.getSnapshot().document).not.toBeNull(),
   );
   const composer = createInputComposer(f);
-  f.client.bindInputComposer(f.nodeID, composer);
+  f.client.inputs.bind(f.nodeID, composer);
   composer.beginModeSelection({ mode: "audio", modelVersion: "audio-test" });
-  expect(f.client.canAcceptAudioConnectionInput(f.nodeID)).toBe(false);
+  expect(f.client.inputs.canAcceptAudioConnection(f.nodeID)).toBe(false);
   composer.cancelModeSelection();
-  expect(f.client.canAcceptAudioConnectionInput(f.nodeID)).toBe(true);
+  expect(f.client.inputs.canAcceptAudioConnection(f.nodeID)).toBe(true);
   composer.editor.view.dom.dispatchEvent(
     new CompositionEvent("compositionstart", { bubbles: true }),
   );
-  expect(f.client.canAcceptAudioConnectionInput(f.nodeID)).toBe(false);
+  expect(f.client.inputs.canAcceptAudioConnection(f.nodeID)).toBe(false);
 });
 it("audio input connection guard refuses missing, retained, and readonly targets", async () => {
   const f = inputFixture();
   await retryAssertion(() =>
     expect(f.client.getSnapshot().document).not.toBeNull(),
   );
-  expect(f.client.canAcceptAudioConnectionInput(crypto.randomUUID())).toBe(
+  expect(f.client.inputs.canAcceptAudioConnection(crypto.randomUUID())).toBe(
     false,
   );
-  const remove = f.client.registerInputGuard(f.nodeID, () => false);
-  expect(f.client.canAcceptAudioConnectionInput(f.nodeID)).toBe(false);
+  const remove = f.client.inputs.registerGuard(f.nodeID, () => false);
+  expect(f.client.inputs.canAcceptAudioConnection(f.nodeID)).toBe(false);
   remove();
-  f.client.retainInputDraft(f.nodeID, emptyPromptDraft());
-  expect(f.client.canAcceptAudioConnectionInput(f.nodeID)).toBe(false);
-  f.client.resolveInputDraft(f.nodeID, "server");
-  expect(f.client.canAcceptAudioConnectionInput(f.nodeID)).toBe(true);
+  f.client.inputs.retain(f.nodeID, emptyPromptDraft());
+  expect(f.client.inputs.canAcceptAudioConnection(f.nodeID)).toBe(false);
+  f.client.inputs.resolve(f.nodeID, "server");
+  expect(f.client.inputs.canAcceptAudioConnection(f.nodeID)).toBe(true);
   f.sockets[0].receive({
     type: "heartbeat",
     permissions: { read: true, write: false },
@@ -5397,7 +5385,7 @@ it("audio input connection guard refuses missing, retained, and readonly targets
   await retryAssertion(() =>
     expect(f.client.getSnapshot().writable).toBe(false),
   );
-  expect(f.client.canAcceptAudioConnectionInput(f.nodeID)).toBe(false);
+  expect(f.client.inputs.canAcceptAudioConnection(f.nodeID)).toBe(false);
 });
 it("a durable rejection after reopening retains review and permits an explicitly approved replacement operation", async () => {
   const f = await durableSessionFixture(),
@@ -5438,7 +5426,7 @@ it("a durable rejection after reopening retains review and permits an explicitly
     false,
   );
   const recovery = reopened.client.getSnapshot().recovery[0];
-  await reopened.client.applyRecovery(
+  await reopened.client.recovery.apply(
     recovery.sourceId,
     recovery.fields,
     reopened.client.commitSeq,
@@ -5787,7 +5775,7 @@ it("断开视频素材时同步清除边绑定和标签，继续编辑不恢复�
   ]);
   const edited = structuredClone(read());
   edited.document.content[0].content!.push({ type: "text", text: "继续编辑" });
-  expect(f.client.changeInput(f.nodeID, edited)).toBe(true);
+  expect(f.client.inputs.change(f.nodeID, edited)).toBe(true);
   expect(current().connections).toEqual([]);
   expect(read()).toEqual(edited);
 });

@@ -66,7 +66,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Download, ChevronDown, X } from "lucide-react";
 import { TaskStatusIcon } from "@/components/feedback/task-status-icon";
-import type { CanvasYjsLiveSession } from "@/components/canvas/yjs-live-session";
+import type { TimelineEdits } from "./timeline-edits";
 
 import {
   artifactKind,
@@ -134,7 +134,7 @@ export type TimelineExportDelivery = {
   fileName: string;
 };
 type ExportProps = {
-  client: Pick<CanvasYjsLiveSession, "prepareTimeline">;
+  prepare: TimelineEdits["prepare"];
   nodeID: string;
   canvasID: string;
   projectID: string;
@@ -158,7 +158,7 @@ export function TimelineExport(props: ExportProps) {
   );
 }
 function TimelineExportSession({
-  client,
+  prepare,
   nodeID,
   canvasID,
   projectID,
@@ -434,7 +434,7 @@ function TimelineExportSession({
         intent.current = {
           key: crypto.randomUUID(),
           input: {
-            ...(await client.prepareTimeline(nodeID)),
+            ...(await prepare(nodeID)),
             output_kind: kind,
             settings: {
               file_name: name,

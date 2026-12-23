@@ -310,7 +310,10 @@ export const insertText = definePlugin({
 
 - 业务节点可以通过 `nodes` 替换已知类型的显示。新增可持久化的业务类型需要相应的数据合同和准入支持。注册一个 React 组件不会扩展服务端白名单。
 - 移动、单独改标题、删除、解组、选择、视口、撤销和重做走宿主能力。业务创建、分组、连接及定位使用 `glowloom.create(type, position?)`、`glowloom.group()`、`glowloom.connect(from, to)`、`glowloom.focus(id)`。这些是传给 `editor.plugins.run` 的命令名和参数。宿主每次只接受一个受支持的文档操作，批量移动可使用 `moveShapes`。整图替换、任意属性覆盖等请求会被拒绝。
-- 正式画布通过 `useSync({session: client})` 管理页面会话。页面负责业务节点、草稿、冲突恢复和保存提示。`openHocuspocusChannel(url, name, token)` 返回官方 Provider。认证回调每次生成入房请求。Go 校验后，Node 将连接加入共享只读房间。光标、选区与预览走 Awareness。业务提交和回执走 Stateless，只有 Go 持久化成功才能显示已保存。
+- 正式画布通过 `useSync({session: client})` 管理页面会话。页面负责业务节点、草稿、冲突恢复和保存提示。`CanvasChannel` 管理官方 Provider 的创建与销毁。认证回调每次生成入房请求。Go 校验后，Node 将连接加入共享只读房间。
+- 网络中断由 Hocuspocus 自动重连。只有身份过期、通道终止或页面恢复需要重新校验凭据。光标、选区与预览由 Awareness 合并发送，SDK 只为远端变化刷新成员。成员权限取自 Go。
+- `CanvasCommitQueue` 在同一轮微任务中合并调度，由 `CollaborationSession.flush()` 冻结提交、查证原请求并处理回执。只读状态只查证已经发出的请求。切换版本时，`archiveFor()` 在本地日志写入期间检测草稿变化，保留新编辑。业务端决定恢复哪些字段。
+- `onMessage` 同步检查撤权，返回的异步操作按接收顺序执行。跨连接异步任务通过 `current()` 检查是否还能更新视图。业务提交和回执走 Stateless，`CanvasRequests` 按请求 ID 处理响应、超时和取消。只有 Go 持久化成功才能显示已保存。
 
 ### 本地验证
 

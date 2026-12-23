@@ -2437,3 +2437,42 @@ test('while checking a lost receipt, allow incremental peer positions only outsi
     f.server.destroy();
   }
 });
+
+test('commit queue coalesces notifications and only queries an outstanding write after permission loss', async () => {
+  const {CanvasCommitQueue} = await import('@glowloom/canvas');
+  const calls = [];
+  const session = {
+    pending: [{}],
+    status: 'DIRTY',
+    textDrafts: {},
+    async flush(options) {
+      calls.push(options);
+    },
+  };
+  const queue = new CanvasCommitQueue({
+    state: () => ({
+      session,
+      online: true,
+      writable: false,
+      paused: false,
+      replacing: false,
+    }),
+    accepted() {},
+    render() {},
+    failed(_, cause) {
+      throw cause;
+    },
+  });
+  queue.schedule();
+  await Promise.resolve();
+  assert.deepEqual(calls, []);
+  session.inFlight = {updateId: 'original'};
+  queue.schedule();
+  queue.schedule();
+  await Promise.resolve();
+  session.status = 'CLEAN';
+  session.inFlight = null;
+  await Promise.resolve();
+  assert.deepEqual(calls, [{queryOnly: true}]);
+  assert.equal(queue.busy, false);
+});

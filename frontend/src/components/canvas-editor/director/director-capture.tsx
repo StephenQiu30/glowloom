@@ -21,16 +21,15 @@ import { ProjectMediaPreview } from "@/components/media/project-media";
 import { mediaError } from "@/components/media/library";
 import { readProjectMediaPreview } from "@/components/media/project-preview";
 import { isProjectID } from "@/components/projects/project";
-import type { CanvasYjsLiveSession } from "@/components/canvas/yjs-live-session";
 import {
-  readDirector,
-  directorFingerprint,
-  type Director,
-} from "./director-model.ts";
+  directorOutputEdit,
+  type CommitDirectorOutput,
+} from "./director-output";
+import type { CanvasYjsLiveSession } from "@/components/canvas/yjs-live-session";
+import { type Director } from "./director-model.ts";
 import {
   activeDirectorScene,
   migrateDirectorDocument,
-  replaceDirectorScene,
 } from "./director-workspaces.ts";
 import { addDirectorOutputs } from "./director-output-nodes.ts";
 // Saved gallery names may still carry the pre-transcode WebM extension.
@@ -63,37 +62,6 @@ type Capture = {
   asset?: API.AssetSummary;
   next?: API.DirectorConfig;
 };
-export function bindDirectorOutput(
-  scene: Director,
-  shotID: string,
-  output: Required<Omit<API.DirectorScreenshot, "kind">> & { kind?: string },
-  asset: API.AssetSummary,
-  projectID: string,
-): Director {
-  if (
-    !isProjectID(asset.id) ||
-    asset.project_id !== projectID ||
-    asset.kind !== (output.kind || "image") ||
-    output.asset_id !== asset.id
-  )
-    throw new Error("图片上传回执不匹配");
-  const next = readDirector(scene),
-    shot = next.shots.find((s) => s.id === shotID);
-  if (!shot) throw new Error("拍摄镜头已不存在");
-  if (
-    (shot.screenshots?.length ?? 0) >= 64 ||
-    next.shots.reduce((total, s) => total + (s.screenshots?.length ?? 0), 0) >=
-      512
-  )
-    throw new Error("镜头素材数量已达上限");
-  if (
-    next.shots.some((s) => s.screenshots?.some((item) => item.id === output.id))
-  )
-    throw new Error("拍摄结果已存在");
-  shot.screenshots = [...(shot.screenshots ?? []), output];
-  return readDirector(next);
-}
-export const bindDirectorCapture = bindDirectorOutput;
 export function DirectorCapture({
   client,
   nodeID,
@@ -111,11 +79,7 @@ export function DirectorCapture({
   scene: Director;
   capture: (() => Promise<Blob>) | null;
   disabled: boolean;
-  onCommit?: (
-    next: API.DirectorConfig,
-    baseline: API.DirectorConfig,
-    epoch: string,
-  ) => boolean | undefined;
+  onCommit?: CommitDirectorOutput;
   onPause: () => void;
   onError: (message: string) => void;
 }) {
@@ -139,41 +103,24 @@ export function DirectorCapture({
   useEffect(() => {
     if (pendingURL) return () => URL.revokeObjectURL(pendingURL);
   }, [pendingURL]);
-  function guard(baseline: API.DirectorConfig, epoch: string) {
-    if (
-      !alive.current ||
-      client.getDocumentEpoch() !== epoch ||
-      !client.getSnapshot().writable ||
-      directorFingerprint(
-        client.getSnapshot().document?.nodes.find((n) => n.id === nodeID)
-          ?.serviceData?.config?.director,
-      ) !== directorFingerprint(baseline)
-    )
-      throw new Error("场景或画布版本已变化，请重新拍摄");
-  }
+  const output = () =>
+    directorOutputEdit(
+      client,
+      nodeID,
+      projectID,
+      () => alive.current,
+      "重新拍摄",
+      onCommit,
+    );
   async function shoot() {
+    const { guard, prepare } = output();
     if (active.current || disabled || !capture) return;
     active.current = true;
     setBusy(true);
     setError("");
     onPause();
     try {
-      const epoch = client.getDocumentEpoch();
-      if (!epoch || client.retainedDirector(nodeID))
-        throw new Error("请先处理尚未保存的场景编辑");
-      const baseline = client
-        .getSnapshot()
-        .document?.nodes.find((n) => n.id === nodeID)?.serviceData
-        ?.config?.director;
-      if (
-        !baseline ||
-        directorFingerprint(
-          activeDirectorScene(migrateDirectorDocument(baseline)),
-        ) !== directorFingerprint(scene)
-      )
-        throw new Error("场景已变化，请重新拍摄");
-      await client.waitForSaved(() => guard(baseline, epoch));
-      guard(baseline, epoch);
+      const { epoch, baseline } = await prepare(scene);
       const blob = await capture();
       guard(baseline, epoch);
       if (blob.type !== "image/png" || !blob.size)
@@ -201,6 +148,7 @@ export function DirectorCapture({
     }
   }
   async function publish() {
+    const { guard, commit, confirm } = output();
     if (active.current || !pending || !reviewed || !loaded) return;
     active.current = true;
     setBusy(true);
@@ -209,8 +157,7 @@ export function DirectorCapture({
     requests.current.add(controller);
     try {
       if (pending.next) {
-        guard(pending.next, pending.epoch);
-        await client.waitForSaved(() => guard(pending.next!, pending.epoch));
+        await confirm(pending.next, pending.epoch);
         if (alive.current) setPending(null);
         return;
       }
@@ -239,33 +186,17 @@ export function DirectorCapture({
             current?.id === pending.id ? { ...current, asset } : current,
           );
       }
-      guard(pending.baseline, pending.epoch);
-      const document = migrateDirectorDocument(pending.baseline);
-      const next = replaceDirectorScene(
-        document,
-        bindDirectorCapture(
-          activeDirectorScene(document),
-          pending.shotID,
-          {
-            id: pending.id,
-            asset_id: asset.id!,
-            name: pending.name,
-            created_at: pending.createdAt,
-          },
-          asset,
-          projectID,
-        ),
-      );
-      if (onCommit) {
-        if (!onCommit(next, pending.baseline, pending.epoch))
-          throw new Error("镜头素材未写入场景，请处理恢复稿");
-      } else
-        client.changeDirector(nodeID, next, pending.baseline, pending.epoch);
+      const next = commit(pending, asset, {
+        id: pending.id,
+        asset_id: asset.id!,
+        name: pending.name,
+        created_at: pending.createdAt,
+      });
       if (alive.current)
         setPending((current) =>
           current?.id === pending.id ? { ...current, next } : current,
         );
-      await client.waitForSaved(() => guard(next, pending.epoch));
+      await confirm(next, pending.epoch);
       if (alive.current) setPending(null);
     } catch (cause) {
       if (alive.current)

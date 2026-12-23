@@ -110,8 +110,7 @@ it.each([
       },
       getSnapshot: () => snapshot,
       getDocumentEpoch: () => epoch,
-      retainedDirector: () => null,
-      changeDirector: mockFn(),
+      director: { read: () => null, change: mockFn() },
     };
     render(
       <CanvasDirectorWorkspace
@@ -138,7 +137,7 @@ it.each([
     expect(captured.viewport!.time).toBeCloseTo(1.5);
     act(() => frame!(3500));
     expect(captured.viewport!.time).toBeCloseTo(3.5);
-    expect(client.changeDirector).not.toHaveBeenCalled();
+    expect(client.director.change).not.toHaveBeenCalled();
     if (restore) {
       act(() => {
         epoch = "restored";
@@ -152,6 +151,6 @@ it.each([
     expect(captured.viewport!.scene.shots[0].duration).toBe(1);
     expect(captured.viewport!.scene.cameras[0].keyframes).toEqual([]);
     expect(captured.viewport!.time).toBeLessThanOrEqual(1);
-    expect(client.changeDirector).not.toHaveBeenCalled();
+    expect(client.director.change).not.toHaveBeenCalled();
   },
 );

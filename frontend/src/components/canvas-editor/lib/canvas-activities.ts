@@ -1,7 +1,5 @@
-import type {
-  CanvasActivity,
-  YjsPeer,
-} from "@/components/canvas/yjs-live-session";
+import type { CanvasActivity } from "@glowloom/canvas";
+import type { YjsPeer } from "@/components/canvas/canvas-live-packet";
 import type { CanvasNodeData } from "../types/canvas";
 import { canvasNodeTypeLabel } from "../search/canvas-node-search-state";
 

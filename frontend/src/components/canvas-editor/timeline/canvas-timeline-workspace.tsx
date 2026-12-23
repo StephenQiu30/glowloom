@@ -318,7 +318,7 @@ function TimelineWorkspace({
     >([]),
     [targetTrack, setTargetTrack] = useState<string | undefined>(),
     [retainedEdit, setRetainedEdit] = useState<Timeline | null>(() =>
-      client.retainedTimeline(nodeID),
+      client.timeline.read(nodeID),
     );
   const scope = `${projectID}/${canvasID}/${nodeID}`,
     identity = useRef(scope);
@@ -566,7 +566,7 @@ function TimelineWorkspace({
   function save(next: Timeline, expected = timeline) {
     if (!expected) return;
     try {
-      client.changeTimeline(nodeID, next, expected);
+      client.timeline.change(nodeID, next, expected);
       setRetainedEdit(null);
     } catch (cause) {
       setRetainedEdit(next);
@@ -621,7 +621,7 @@ function TimelineWorkspace({
         throw new Error("画布已切换或不可编辑，请重新导入");
       const current = currentNode.serviceData?.config?.timeline;
       const before = readTimeline(current);
-      client.changeTimeline(
+      client.timeline.change(
         nodeID,
         editTimeline(
           before,
@@ -754,7 +754,7 @@ function TimelineWorkspace({
       : null;
   function changeHistory(direction: "undo" | "redo") {
     setClipVolume(null);
-    client.timelineHistory(nodeID, direction);
+    client.timeline.history(nodeID, direction);
   }
   const cuttable =
     !!selectedClip &&
@@ -795,7 +795,7 @@ function TimelineWorkspace({
         size="icon"
         data-size="toolbar-icon"
         aria-label="撤销"
-        disabled={readOnly || !client.timelineHistoryState(nodeID).canUndo}
+        disabled={readOnly || !client.timeline.historyState(nodeID).canUndo}
         onClick={() => changeHistory("undo")}
       >
         <Undo2 />
@@ -805,7 +805,7 @@ function TimelineWorkspace({
         size="icon"
         data-size="toolbar-icon"
         aria-label="重做"
-        disabled={readOnly || !client.timelineHistoryState(nodeID).canRedo}
+        disabled={readOnly || !client.timeline.historyState(nodeID).canRedo}
         onClick={() => changeHistory("redo")}
       >
         <Redo2 />
@@ -1076,7 +1076,7 @@ function TimelineWorkspace({
       <TimelineExport
         compact={compact}
         suspended={suspended}
-        client={client}
+        prepare={client.timeline.prepare}
         nodeID={nodeID}
         canvasID={canvasID}
         projectID={projectID}
@@ -1266,7 +1266,7 @@ function TimelineWorkspace({
             variant="ghost"
             size="sm"
             onClick={() => {
-              client.discardRetainedTimeline(nodeID);
+              client.timeline.discard(nodeID);
               setRetainedEdit(null);
             }}
           >

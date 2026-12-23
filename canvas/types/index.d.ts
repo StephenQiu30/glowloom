@@ -8,3 +8,5 @@ export * from './recovery.js';
 export * from './session.js';
 export * from './service-document.js';
 export * from './rich-text-schema.js';
+export {CanvasRequests} from '../dist/editor/requests.js';
+export {CanvasCommitQueue} from '../dist/editor/commit-queue.js';

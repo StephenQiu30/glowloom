@@ -71,7 +71,7 @@ export function createCanvasDomainConnector(
         return {
           id,
           assetID: canvasConnectionMediaAssetId(
-            client.connectionMediaNode(node),
+            client.media.connectionNode(node),
           ),
           identity: contentIdentity(node),
         };
@@ -126,7 +126,7 @@ export function createCanvasDomainConnector(
           if (
             !node ||
             contentIdentity(node) !== source.identity ||
-            canvasConnectionMediaAssetId(client.connectionMediaNode(node)) !==
+            canvasConnectionMediaAssetId(client.media.connectionNode(node)) !==
               source.assetID
           )
             throw new Error("来源素材已变化，请重新连接");
@@ -145,7 +145,7 @@ export function createCanvasDomainConnector(
         const prepared = {
           ...current,
           nodes: current.nodes.map((node) =>
-            sourceIDs.has(node.id) ? client.connectionMediaNode(node) : node,
+            sourceIDs.has(node.id) ? client.media.connectionNode(node) : node,
           ),
         };
         const graph = request.newTarget

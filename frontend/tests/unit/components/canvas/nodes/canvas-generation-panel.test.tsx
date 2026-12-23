@@ -117,9 +117,12 @@ function setup(
   const client = {
     beginResultRead: CanvasYjsLiveSession.prototype.beginResultRead,
     requestContext: getRequestContext(),
-    changeInput,
-    bindInputComposer: () => () => {},
-    prepareInput,
+    inputs: {
+      change: changeInput,
+      bind: () => () => {},
+      prepare: prepareInput,
+    },
+
     subscribe: () => () => {},
     getDocumentEpoch: () => state.epoch,
     getSnapshot: () => state,

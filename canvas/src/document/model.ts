@@ -656,6 +656,49 @@ export function canvasUndoManager(doc: Y.Doc): Y.UndoManager {
   });
 }
 
+type HistoryFrame<G extends CanvasGraphShape> = {
+  before: CanvasSnapshot<G>;
+  after: CanvasSnapshot<G>;
+};
+
+const frameKey = Symbol('canvas-frame');
+
+export function canvasHistoryFrame<G extends CanvasGraphShape>(
+  manager: Y.UndoManager,
+  direction: 'undo' | 'redo',
+): HistoryFrame<G> | undefined {
+  const stack = direction === 'undo' ? manager.undoStack : manager.redoStack;
+  return stack.at(-1)?.meta.get(frameKey);
+}
+
+// Only structural edits require the original graph for dependency checks.
+export function recordCanvasHistory<G extends CanvasGraphShape>(
+  manager: Y.UndoManager,
+  before: CanvasSnapshot<G>,
+  after: CanvasSnapshot<G>,
+  apply: () => void,
+) {
+  const structural = (['nodes', 'connections'] as const).some(key => {
+    const next = after.graph[key];
+    const prior = before.graph[key];
+    return (
+      prior.length !== next.length ||
+      prior.some((item, index) => item.id !== next[index]?.id)
+    );
+  });
+  if (!structural) return apply();
+  manager.stopCapturing();
+  const remember = ({stackItem}: {stackItem: {meta: Map<unknown, unknown>}}) =>
+    stackItem.meta.set(frameKey, {before, after});
+  manager.on('stack-item-added', remember);
+  try {
+    apply();
+  } finally {
+    manager.off('stack-item-added', remember);
+    manager.stopCapturing();
+  }
+}
+
 /** Explicit entity restoration is a protocol fact inside the same frozen binary batch. */
 export function applyCanvasHistory(
   doc: Y.Doc,
@@ -675,7 +718,12 @@ export function applyCanvasHistory(
     connections: new Set(keys('connections')),
   };
   manager.stopCapturing();
+  const frame = canvasHistoryFrame(manager, direction);
+  const opposite = direction === 'undo' ? manager.redoStack : manager.undoStack;
+  const previous = opposite.at(-1);
   manager[direction]();
+  const added = opposite.at(-1);
+  if (frame && added && added !== previous) added.meta.set(frameKey, frame);
   const restored: {nodes: string[]; connections: string[]} = {
     nodes: [],
     connections: [],

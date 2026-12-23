@@ -8,3 +8,5 @@ export * from '../collaboration/recovery.js';
 export * from '../document/model.js';
 export * from '../document/projection.js';
 export * from '../document/rich-text-schema.js';
+export {CanvasRequests} from './requests.js';
+export {CanvasCommitQueue} from './commit-queue.js';

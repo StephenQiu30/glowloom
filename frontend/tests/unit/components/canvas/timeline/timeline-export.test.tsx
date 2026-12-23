@@ -1,7 +1,6 @@
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { webcrypto } from "node:crypto";
 import { Blob as NodeBlob } from "node:buffer";
-import type { CanvasYjsLiveSession } from "@/components/canvas/yjs-live-session";
 
 import { afterEach, expect, it, jest } from "@jest/globals";
 
@@ -87,7 +86,7 @@ function mount(
   });
   render(
     <TimelineExport
-      client={{ prepareTimeline } as unknown as CanvasYjsLiveSession}
+      prepare={prepareTimeline}
       projectID={projectID}
       canvasID={canvasID}
       nodeID={nodeID}
@@ -461,7 +460,7 @@ it("compact canvas export keeps an accessible icon entry without the full editor
     <TimelineExport
       compact
       hasVisual
-      client={{} as CanvasYjsLiveSession}
+      prepare={mockFn()}
       projectID={projectID}
       canvasID={canvasID}
       nodeID={nodeID}
@@ -574,15 +573,11 @@ it("keeps the enabled cancellation notice inside the fullscreen modal pointer an
         <DialogTitle>时间线全屏</DialogTitle>
         <DialogDescription>编辑时间线</DialogDescription>
         <TimelineExport
-          client={
-            {
-              prepareTimeline: async () => ({
-                canvas_id: canvasID,
-                node_id: nodeID,
-                revision: 9,
-              }),
-            } as unknown as CanvasYjsLiveSession
-          }
+          prepare={async () => ({
+            canvas_id: canvasID,
+            node_id: nodeID,
+            revision: 9,
+          })}
           projectID={projectID}
           canvasID={canvasID}
           nodeID={nodeID}
@@ -620,7 +615,7 @@ it.each(["running", "succeeded"] as const)(
     api.getMediaExport.mockImplementation(async () => latest);
     api.cancelMediaExport.mockResolvedValue(undefined);
     const props = {
-      client: {} as CanvasYjsLiveSession,
+      prepare: mockFn(),
       projectID,
       canvasID,
       nodeID,
@@ -1007,7 +1002,7 @@ function restoreCut(disabled = false) {
   const prepareTimeline = mockFn();
   render(
     <TimelineExport
-      client={{ prepareTimeline }}
+      prepare={prepareTimeline}
       projectID={projectID}
       canvasID={canvasID}
       nodeID={nodeID}

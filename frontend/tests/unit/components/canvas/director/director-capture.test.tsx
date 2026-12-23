@@ -46,7 +46,8 @@ const { activeDirectorScene, migrateDirectorDocument } =
   require("@/components/canvas-editor/director/director-workspaces.ts") as typeof import("@/components/canvas-editor/director/director-workspaces.ts");
 const { getRequestContext, setCreationScope } =
   require("@/lib/request") as typeof import("@/lib/request");
-const { DirectorCapture, DirectorGallery, bindDirectorCapture } =
+import { bindDirectorOutput } from "@/components/canvas-editor/director/director-output";
+const { DirectorCapture, DirectorGallery } =
   require("@/components/canvas-editor/director/director-capture.tsx") as typeof import("@/components/canvas-editor/director/director-capture.tsx");
 import type { Director } from "@/components/canvas-editor/director/director-model.ts";
 const { emptyDirectorConfig, newDirectorShot } =
@@ -88,7 +89,12 @@ function mount(withHistory = false) {
     epoch = "epoch-1";
   const client = {
     getDocumentEpoch: () => epoch,
-    retainedDirector: () => null,
+    director: {
+      read: () => null,
+      change: mockFn((_id: string, next: Director) => {
+        current = next;
+      }),
+    },
     getSnapshot: () => ({
       writable: true,
       document: {
@@ -98,9 +104,6 @@ function mount(withHistory = false) {
     waitForSaved: mockFn(async (check?: () => void) => {
       check?.();
       return { revision: "2" };
-    }),
-    changeDirector: mockFn((_id: string, next: Director) => {
-      current = next;
     }),
   };
   const capture = mockFn().mockResolvedValue(
@@ -156,14 +159,14 @@ it("binds only the exact authorized image and rejects duplicate, malformed or mi
   const scene = emptyDirectorConfig(),
     shot = scene.active_shot_id,
     image = output();
-  const next = bindDirectorCapture(scene, shot, image, asset(), projectID);
+  const next = bindDirectorOutput(scene, shot, image, asset(), projectID);
   expect(next.shots[0].screenshots).toEqual([image]);
   expect(scene.shots[0].screenshots).toBeUndefined();
   expect(() =>
-    bindDirectorCapture(next, shot, image, asset(), projectID),
+    bindDirectorOutput(next, shot, image, asset(), projectID),
   ).toThrow("已存在");
   expect(() =>
-    bindDirectorCapture(scene, crypto.randomUUID(), image, asset(), projectID),
+    bindDirectorOutput(scene, crypto.randomUUID(), image, asset(), projectID),
   ).toThrow("不存在");
   for (const wrong of [
     { ...asset(), project_id: crypto.randomUUID() },
@@ -171,10 +174,10 @@ it("binds only the exact authorized image and rejects duplicate, malformed or mi
     { ...asset(), id: crypto.randomUUID() },
   ])
     expect(() =>
-      bindDirectorCapture(scene, shot, image, wrong, projectID),
+      bindDirectorOutput(scene, shot, image, wrong, projectID),
     ).toThrow("回执不匹配");
   expect(() =>
-    bindDirectorCapture(
+    bindDirectorOutput(
       scene,
       shot,
       { ...image, created_at: "yesterday" },
@@ -213,7 +216,7 @@ it("waits for accepted scene, requires image review, uploads once and saves dura
   expect(api.uploadMediaAsset.mock.calls[0][1]).toEqual({
     local_review_confirmed: true,
   });
-  expect(f.client.changeDirector).toHaveBeenCalledTimes(1);
+  expect(f.client.director.change).toHaveBeenCalledTimes(1);
   expect(
     activeDirectorScene(migrateDirectorDocument(f.getCurrent())).shots[0]
       .screenshots?.[0].asset_id,
@@ -248,7 +251,7 @@ it.each(["epoch", "scene"])(
     fireEvent.click(screen.getByRole("button", { name: "保存到镜头素材" }));
     await screen.findByText("场景或画布版本已变化，请重新拍摄");
     expect(api.uploadMediaAsset).not.toHaveBeenCalled();
-    expect(f.client.changeDirector).not.toHaveBeenCalled();
+    expect(f.client.director.change).not.toHaveBeenCalled();
   },
 );
 
@@ -588,7 +591,7 @@ it("rejects a foreign upload result without binding it to the scene", async () =
   await shootAndReview();
   fireEvent.click(screen.getByRole("button", { name: "保存到镜头素材" }));
   await screen.findByText("图片上传回执不匹配");
-  expect(f.client.changeDirector).not.toHaveBeenCalled();
+  expect(f.client.director.change).not.toHaveBeenCalled();
 });
 
 it("routes output through workspace history and preserves upload receipt on rejected commit", async () => {
@@ -598,13 +601,13 @@ it("routes output through workspace history and preserves upload receipt on reje
   await shootAndReview();
   fireEvent.click(screen.getByRole("button", { name: "保存到镜头素材" }));
   await screen.findByText("镜头素材未写入场景，请处理恢复稿");
-  expect(f.client.changeDirector).not.toHaveBeenCalled();
+  expect(f.client.director.change).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "保存到镜头素材" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(api.uploadMediaAsset).toHaveBeenCalledTimes(1);
   expect(f.onCommit).toHaveBeenCalledTimes(2);
   expect(f.onCommit.mock.calls[1][0]).toEqual(f.onCommit.mock.calls[0][0]);
-  expect(f.client.changeDirector).not.toHaveBeenCalled();
+  expect(f.client.director.change).not.toHaveBeenCalled();
 });
 
 it.each([

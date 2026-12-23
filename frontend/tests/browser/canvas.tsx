@@ -145,7 +145,7 @@ function LiveCanvasFixture({ scope }: { scope: Record<string, string> }) {
               frozen: !view.writable,
               admit: client.canAccept,
               onChange: client.change,
-              textBinding: client.textBinding,
+              textBinding: client.inputs.textBinding,
               toolbar: () =>
                 view.recovery.length ? (
                   <CanvasLocalDrafts
@@ -154,10 +154,8 @@ function LiveCanvasFixture({ scope }: { scope: Record<string, string> }) {
                     remainingDrafts={view.recoveryRemaining}
                     writable={view.writable && view.connected && !view.dirty}
                     commitSeq={client.commitSeq}
-                    apply={(id, fields, seq) =>
-                      client.applyRecovery(id, fields, seq)
-                    }
-                    discard={client.discardRecovery}
+                    apply={client.recovery.apply}
+                    discard={client.recovery.discard}
                   />
                 ) : null,
             }}

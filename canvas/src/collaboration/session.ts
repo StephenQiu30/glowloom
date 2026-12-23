@@ -1,3 +1,4 @@
+import {CanvasTextBindings} from './text-bindings.js';
 import * as Y from 'yjs';
 import type {
   CanvasGraphShape,
@@ -351,6 +352,7 @@ export class CollaborationSession<
               : 'CLEAN';
       }
     } catch (error) {
+      this.text.clear();
       this.doc.destroy();
       this.committed.destroy();
       throw error;
@@ -775,6 +777,7 @@ export class CollaborationSession<
     this.changed(this);
   }
 
+  readonly text = new CanvasTextBindings(this);
   setTextDraft(
     nodeId: string,
     document: CanvasTextDraft | null,
@@ -1083,6 +1086,39 @@ export class CollaborationSession<
     this.generation++;
     this.protected = false;
     return true;
+  }
+
+  /** Preserve edits made while a replacement baseline is being journaled. */
+  async archiveFor(
+    initial: CommittedState,
+    current: () => boolean,
+    originalOutcome?: 'NOT_FOUND',
+  ): Promise<RecoveryRecord<G> | undefined> {
+    this.text.capture();
+    while (!this.closed && current()) {
+      const record = this.record();
+      if (originalOutcome) {
+        record.sealed = {
+          ...(record.sealed ?? {
+            reason: 'ORIGINAL_NOT_FOUND',
+            snapshot: record.snapshot,
+            inFlight: record.inFlight,
+            pending: record.pending,
+            intents: [...record.inFlightIntents, ...record.intents],
+          }),
+          originalOutcome,
+        };
+        record.inFlight = null;
+        record.acceptedReceipt = null;
+      }
+      const recovery = archiveRecovery(record, initial);
+
+      if (this.storage === 'journal') await this.journal.put(recovery);
+      if (this.closed || !current()) return;
+      this.text.capture();
+      if (record.generation === this.generation && !this.closed && current())
+        return recovery;
+    }
   }
 
   async flush(
@@ -1523,6 +1559,7 @@ export class CollaborationSession<
             this.parallelUpdate = null;
             this.status = 'CLEAN';
             this.protected = false;
+            this.text.clear();
             this.doc.destroy();
             this.doc = doc;
             this.watch(confirmed);
@@ -1702,6 +1739,7 @@ export class CollaborationSession<
       }
       await this.protect();
       if (this.sealed && this.protected) {
+        this.text.clear();
         this.doc.destroy();
         this.doc = this.freshDocument();
         this.pending = [];
@@ -1743,6 +1781,7 @@ export class CollaborationSession<
           !unknown || rejection.originalOutcome === 'REJECTED';
         this.status = this.sealed.originalRejected ? 'REJECTED' : 'UNKNOWN';
         if (await this.protect()) {
+          this.text.clear();
           this.doc.destroy();
           this.doc = this.freshDocument();
           this.pending = [];
@@ -1938,6 +1977,7 @@ export class CollaborationSession<
     this.closed = true;
     clearTimeout(this.refreshTimer);
     this.positionLog = undefined;
+    this.text.clear();
     this.doc.destroy();
     this.committed.destroy();
   }

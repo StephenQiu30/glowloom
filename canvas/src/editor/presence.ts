@@ -44,6 +44,20 @@ export type AwarenessLike = {
   on(event: 'change', listener: (delta: PresenceDelta) => void): void;
   off(event: 'change', listener: (delta: PresenceDelta) => void): void;
 };
+// Both editable Y.Doc rooms and server-authorized command rooms consume the
+// official Awareness delta. Local pointer motion never needs a remote scan.
+export function watchRemotePresence(
+  awareness: Omit<AwarenessLike, 'setLocalStateField'>,
+  changed: () => void,
+) {
+  const remote = (id: number) => id !== awareness.clientID;
+  const update = ({added, updated, removed}: PresenceDelta) => {
+    if (added.some(remote) || updated.some(remote) || removed.some(remote))
+      changed();
+  };
+  awareness.on('change', update);
+  return () => awareness.off('change', update);
+}
 const sample = z.object({
   actorId: z.string().min(1).max(128),
   cursor: positionSchema.nullable(),
@@ -60,16 +74,8 @@ export function createAwarenessPresence(
   let peers: readonly CanvasPeer[] = Object.freeze([]);
   let local = sample.parse({...user, cursor: null});
   let closed = false;
-  const update = (delta?: PresenceDelta) => {
-    // Local pointer motion does not change the remote peer list.
-    if (
-      closed ||
-      (delta &&
-        delta.added.every(isSelf) &&
-        delta.updated.every(isSelf) &&
-        delta.removed.every(isSelf))
-    )
-      return;
+  const update = () => {
+    if (closed) return;
     const next: CanvasPeer[] = [];
     for (const [id, state] of awareness.getStates()) {
       if (id === awareness.clientID) continue;
@@ -79,9 +85,6 @@ export function createAwarenessPresence(
     peers = readonlySnapshot(next) as readonly CanvasPeer[];
     for (const fn of listeners) fn();
   };
-  function isSelf(id: number) {
-    return id === awareness.clientID;
-  }
   let nextSend = 0;
   const scheduler = createPresenceScheduler(send);
   function send() {
@@ -100,7 +103,7 @@ export function createAwarenessPresence(
     }
   }
   awareness.setLocalStateField('canvas', local);
-  awareness.on('change', update);
+  const unsubscribe = watchRemotePresence(awareness, update);
   update();
   return {
     actorId: user.actorId,
@@ -131,7 +134,7 @@ export function createAwarenessPresence(
       if (closed) return;
       closed = true;
       scheduler.cancel();
-      awareness.off('change', update);
+      unsubscribe();
       peers = Object.freeze([]);
       awareness.setLocalStateField('canvas', null);
       for (const fn of listeners) fn();
@@ -169,4 +172,19 @@ export function activityPriority(peer: CanvasPeer) {
     return 3;
   if (peer.writable) return peer.activity ? 2 : 1;
   return peer.activity ? 1 : 0;
+}
+
+const roomSample = sample.omit({writable: true}).extend({
+  clientId: z.string().min(1).max(128),
+  updatedAt: z.string(),
+});
+
+/** Only the server stamps actor and client identities in a command room. */
+export function readRoomPresence(states: Iterable<Record<string, unknown>>) {
+  const peers = new Map<string, z.infer<typeof roomSample>>();
+  for (const state of states) {
+    const parsed = roomSample.safeParse(state.canvas);
+    if (parsed.success) peers.set(parsed.data.clientId, parsed.data);
+  }
+  return peers;
 }

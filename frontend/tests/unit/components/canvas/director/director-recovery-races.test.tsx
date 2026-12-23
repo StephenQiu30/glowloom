@@ -33,9 +33,7 @@ function deferred<T>() {
 }
 function client() {
   return {
-    retainedDirector: mockFn(() => null),
-    retainDirector: mockFn(),
-    discardRetainedDirector: mockFn(),
+    director: { read: mockFn(() => null), retain: mockFn(), discard: mockFn() },
   } as unknown as CanvasYjsLiveSession;
 }
 function draft(revision: number) {

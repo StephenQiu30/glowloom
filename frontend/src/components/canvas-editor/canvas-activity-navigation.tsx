@@ -5,10 +5,8 @@ import { createPortal } from "react-dom";
 import { ArrowRight, Undo2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import type {
-  CanvasYjsLiveSession,
-  YjsPeer,
-} from "@/components/canvas/yjs-live-session";
+import type { CanvasYjsLiveSession } from "@/components/canvas/yjs-live-session";
+import type { YjsPeer } from "@/components/canvas/canvas-live-packet";
 import {
   ParticipantMark,
   useCanvasParticipant,

@@ -116,3 +116,24 @@ export function projectChangedNodes(
     document: { ...graph, nodes: editorRows },
   };
 }
+
+export function withNodeConfig(
+  graph: import("@/components/canvas-editor/lib/canvas-document-adapter").CanvasEditorState,
+  id: string,
+  patch: { director: API.DirectorConfig } | { timeline: API.TimelineConfig },
+) {
+  return {
+    ...graph,
+    nodes: graph.nodes.map((node) =>
+      node.id === id
+        ? {
+            ...node,
+            serviceData: {
+              ...node.serviceData!,
+              config: { ...node.serviceData!.config, ...patch },
+            },
+          }
+        : node,
+    ),
+  };
+}

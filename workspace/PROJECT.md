@@ -19,7 +19,7 @@ description: Glowloom 的工程工具链、运行约定、数据契约与质量�
 
 Agent 创作与运行架构见[设计48](./content/design/48-Agent服务Pi架构与技术选型设计.md#agent-stack-contract)，运行网关与 Prisma 数据层见[设计54](./content/design/54-Agent服务AI运行时网关与Prisma数据层设计.md)。
 
-`canvas/` 维护私有包 `@glowloom/canvas` 与 Canvas 镜像内的 Yjs CRDT 进程。Yjs 提供前后端同构的协作内核，并通过私有 gRPC 计算候选，不包含 React/Next/Three.js 等浏览器 UI 源码或前端 peerDependencies，也不直接访问数据库；Go 拥有鉴权、接受、WebSocket 广播与持久化权威。全部画布浏览器编辑器 UI 统一归位 `frontend/src/components/canvas-editor/`（与 `frontend/src/components/canvas/` 同属 `frontend/` 唯一 UI 权威），单向消费 `@glowloom/canvas/{recovery,session,journal,wire,model,rich-text,service-document}` 纯内核子路径，不再维护 `canvas/editor/` 与 `@glowloom/canvas-host` 反向别名。
+`canvas/` 维护私有包 `@glowloom/canvas` 和 Node.js 协作服务。浏览器从包根入口使用通用编辑器、React 组件、同步和历史能力。共享 Yjs 文档内核独立于 React 和业务页面。Hocuspocus 负责实时连接与同步，Node.js 通过私有 gRPC 提供候选计算，Go 负责鉴权、持久化和接受回执。正式画布的业务投影、媒体上传、生成输入、导演和时间线编辑归 `frontend/src/components/canvas/` 与 `frontend/src/components/canvas-editor/`。
 
 Go 入口为 `backend/cmd/glowloom`。Backend 和独立 Canvas 分别使用 `--role=all` 与 `--role=canvas`。跨服务 gRPC 合同在 `backend/api/proto/glowloom/`，Canvas 分为 authority、lifecycle 和 runtime，Agent 使用 runtime。通过 Buf 和各服务生成命令同步绑定。
 

@@ -150,14 +150,16 @@ function setup(audio = false, emptyAudioLane = true, compact = false) {
     },
     getSnapshot: () => view,
     getDocumentEpoch: () => epoch,
-    retainedTimeline: () => null,
-    timelineHistoryState: () => ({ canUndo: true, canRedo: true }),
-    timelineHistory: mockFn(),
-    changeTimeline: mockFn((_id: string, next: Timeline) => {
-      if (!view.writable) throw new Error("不可编辑");
-      timeline = next;
-      publish();
-    }),
+    timeline: {
+      read: () => null,
+      historyState: () => ({ canUndo: true, canRedo: true }),
+      history: mockFn(),
+      change: mockFn((_id: string, next: Timeline) => {
+        if (!view.writable) throw new Error("不可编辑");
+        timeline = next;
+        publish();
+      }),
+    },
   };
   function publish(writable = view.writable) {
     view = {
@@ -213,7 +215,7 @@ it("filters only the timeline asset library without changing the track", () => {
   expect(asset()).toBeNull();
   expect(f.ui.getByText("暂无匹配素材")).toBeTruthy();
   expect(f.read().clips).toHaveLength(1);
-  expect(f.client.changeTimeline).not.toHaveBeenCalled();
+  expect(f.client.timeline.change).not.toHaveBeenCalled();
 
   fireEvent.change(search, { target: { value: " 片段 " } });
   expect(asset()).not.toBeNull();
@@ -224,9 +226,9 @@ it("disables deletion after the selected clip has been removed", () => {
   fireEvent.click(remove);
   expect(f.read().clips).toHaveLength(0);
   expect((remove as HTMLButtonElement).disabled).toBe(true);
-  f.client.changeTimeline.mockClear();
+  f.client.timeline.change.mockClear();
   fireEvent.click(remove);
-  expect(f.client.changeTimeline).not.toHaveBeenCalled();
+  expect(f.client.timeline.change).not.toHaveBeenCalled();
 });
 it("keeps one dropped batch open through multiple completions and exposes invalid files", async () => {
   const f = setup();
@@ -285,17 +287,17 @@ it("rejects a dropped batch receipt after permission or epoch changes", async ()
       latest().onUploaded(asset, { signal: new AbortController().signal }),
     ).rejects.toThrow("恢复到其他版本");
   });
-  expect(f.client.changeTimeline).not.toHaveBeenCalled();
+  expect(f.client.timeline.change).not.toHaveBeenCalled();
 });
 it("routes undo from a focused timeline slider to this node and blocks read-only undo", () => {
   const f = setup();
   const slider = f.ui.getByRole("slider", { name: /右边缘裁剪/ });
   fireEvent.keyDown(slider, { key: "z", ctrlKey: true });
-  expect(f.client.timelineHistory).toHaveBeenCalledWith(f.nodeID, "undo");
+  expect(f.client.timeline.history).toHaveBeenCalledWith(f.nodeID, "undo");
   f.setWritable(false);
-  f.client.timelineHistory.mockClear();
+  f.client.timeline.history.mockClear();
   fireEvent.keyDown(f.clip, { key: "z", metaKey: true });
-  expect(f.client.timelineHistory).not.toHaveBeenCalled();
+  expect(f.client.timeline.history).not.toHaveBeenCalled();
 });
 it("previews trim without saving and cancels on Escape, pointer cancellation and permission loss", () => {
   const f = setup();
@@ -305,13 +307,13 @@ it("previews trim without saving and cancels on Escape, pointer cancellation and
     fireEvent.pointerDown(handle, { clientX: 100, pointerId: 1 });
     fireEvent.pointerMove(handle, { clientX: 78.6, pointerId: 1 });
     expect(f.shell.style.width).not.toBe(initial);
-    expect(f.client.changeTimeline).not.toHaveBeenCalled();
+    expect(f.client.timeline.change).not.toHaveBeenCalled();
     if (cancellation === "Escape") fireEvent.keyDown(handle, { key: "Escape" });
     else if (cancellation === "pointer")
       fireEvent.pointerCancel(handle, { pointerId: 1 });
     else f.setWritable(false);
     expect(f.shell.style.width).toBe(initial);
-    expect(f.client.changeTimeline).not.toHaveBeenCalled();
+    expect(f.client.timeline.change).not.toHaveBeenCalled();
   }
 });
 it("commits one scaled trim and refuses a gesture captured before epoch replacement", async () => {
@@ -328,13 +330,13 @@ it("commits one scaled trim and refuses a gesture captured before epoch replacem
   fireEvent.pointerDown(handle, { clientX: 100, pointerId: 1 });
   fireEvent.pointerMove(handle, { clientX: 89.3, pointerId: 1 });
   fireEvent.pointerUp(handle, { clientX: 89.3, pointerId: 1 });
-  expect(f.client.changeTimeline).toHaveBeenCalledTimes(1);
+  expect(f.client.timeline.change).toHaveBeenCalledTimes(1);
   expect(f.read().clips[0].duration_ms).toBe(3000);
   handle = f.ui.getByRole("slider", { name: /右边缘裁剪/ });
   fireEvent.pointerDown(handle, { clientX: 100, pointerId: 2 });
   f.replaceEpoch();
   fireEvent.pointerUp(handle, { clientX: 89.3, pointerId: 2 });
-  expect(f.client.changeTimeline).toHaveBeenCalledTimes(1);
+  expect(f.client.timeline.change).toHaveBeenCalledTimes(1);
   expect(await screen.findByText(/画布已恢复到其他版本/)).toBeTruthy();
 });
 it("moves audio into the hovered audio lane using canvas-scaled pointer coordinates", () => {
@@ -364,7 +366,7 @@ it("moves audio into the hovered audio lane using canvas-scaled pointer coordina
     track_id: destination,
     start_ms: 1000,
   });
-  expect(f.client.changeTimeline).toHaveBeenCalledTimes(1);
+  expect(f.client.timeline.change).toHaveBeenCalledTimes(1);
 });
 
 it("addresses the playhead in one-second keyboard steps within the real duration and keeps node history", () => {
@@ -389,11 +391,11 @@ it("addresses the playhead in one-second keyboard steps within the real duration
   expect(playhead.getAttribute("aria-valuenow")).toBe("0");
   fireEvent.keyDown(playhead, { key: "z", metaKey: true });
   fireEvent.keyDown(playhead, { key: "z", ctrlKey: true, shiftKey: true });
-  expect(f.client.timelineHistory.mock.calls).toEqual([
+  expect(f.client.timeline.history.mock.calls).toEqual([
     [f.nodeID, "undo"],
     [f.nodeID, "redo"],
   ]);
-  expect(f.client.changeTimeline).not.toHaveBeenCalled();
+  expect(f.client.timeline.change).not.toHaveBeenCalled();
 });
 
 it.each([6, 25])(
@@ -424,13 +426,13 @@ it.each([6, 25])(
     });
     expect(f.ui.queryByRole("button", { name: "添加音频轨" })).toBeNull();
     if (offset === 6) {
-      expect(f.client.changeTimeline).toHaveBeenCalledTimes(1);
+      expect(f.client.timeline.change).toHaveBeenCalledTimes(1);
       expect(f.read().clips[0].track_id).not.toBe(original.clips[0].track_id);
       expect(f.read().clips[0].start_ms).toBe(0);
       expect(f.read().tracks).toHaveLength(2);
       expect(f.read().tracks[0]).toEqual(original.tracks[0]);
     } else {
-      expect(f.client.changeTimeline).not.toHaveBeenCalled();
+      expect(f.client.timeline.change).not.toHaveBeenCalled();
       expect(f.read()).toEqual(original);
     }
   },
@@ -450,7 +452,7 @@ it("does not start an audio boundary creation gesture while read-only", () => {
   fireEvent.pointerDown(f.clip, { clientX: 100, clientY: 110, pointerId: 1 });
   fireEvent.pointerMove(f.clip, { clientX: 100, clientY: 138, pointerId: 1 });
   fireEvent.pointerUp(f.clip, { clientX: 100, clientY: 138, pointerId: 1 });
-  expect(f.client.changeTimeline).not.toHaveBeenCalled();
+  expect(f.client.timeline.change).not.toHaveBeenCalled();
   expect(f.read()).toEqual(original);
 });
 
@@ -501,7 +503,7 @@ it("toggles player fullscreen through the real API contract and reflects externa
   });
   act(() => api.change(null));
   expect(f.ui.getByRole("button", { name: "全屏播放" })).toBeTruthy();
-  expect(f.client.changeTimeline).not.toHaveBeenCalled();
+  expect(f.client.timeline.change).not.toHaveBeenCalled();
 });
 it.each(["before", "after"])(
   "keeps the editor open when Escape arrives %s fullscreenchange",
@@ -558,7 +560,7 @@ it.each(["button", "keyboard"])(
     fireEvent.keyDown(slider, { key: "Home" });
     expect(f.read().clips[0].volume).toBe(0);
     expect(slider.getAttribute("aria-valuenow")).toBe("0");
-    f.client.timelineHistory.mockImplementation(() =>
+    f.client.timeline.history.mockImplementation(() =>
       f.replaceTimeline(original),
     );
     if (mode === "keyboard")
@@ -658,12 +660,12 @@ it("includes viewport scrolling in trim distance and cancels on lost capture", (
   fireEvent.pointerUp(handle, { clientX: 150, pointerId: 31 });
   expect(f.read().clips[0].source_start_ms).toBe(500);
   expect(f.read().clips[0].duration_ms).toBe(3500);
-  const count = f.client.changeTimeline.mock.calls.length;
+  const count = f.client.timeline.change.mock.calls.length;
   fireEvent.pointerDown(handle, { clientX: 150, pointerId: 32 });
   fireEvent.pointerMove(handle, { clientX: 160, pointerId: 32 });
   fireEvent.lostPointerCapture(handle, { pointerId: 32 });
   fireEvent.pointerUp(handle, { clientX: 160, pointerId: 32 });
-  expect(f.client.changeTimeline).toHaveBeenCalledTimes(count);
+  expect(f.client.timeline.change).toHaveBeenCalledTimes(count);
 });
 
 it.each(["trim", "drag"] as const)(
@@ -700,8 +702,8 @@ it.each(["trim", "drag"] as const)(
     expect(shell.style.transform).toBe("");
     fireEvent.pointerUp(target, { clientX: 78.6, pointerId: 7 });
     expect(f.read().clips[0].duration_ms).toBe(4000);
-    expect(f.client.changeTimeline).not.toHaveBeenCalled();
-    expect(f.client.timelineHistory).not.toHaveBeenCalled();
+    expect(f.client.timeline.change).not.toHaveBeenCalled();
+    expect(f.client.timeline.history).not.toHaveBeenCalled();
     fireEvent.keyDown(document, { key: "Escape", code: "Escape" });
     expect(f.ui.queryByRole("dialog", { name: "时间线" })).toBeNull();
   },
@@ -731,10 +733,10 @@ it("retains one audio drag snap inside twelve pixels and commits only on release
   expect(f.shell.style.transform).toBe("translate(42.8px, 0px)");
   fireEvent.pointerMove(f.clip, f.point(1.5));
   expect(f.shell.style.transform).toBe("translate(42.8px, 0px)");
-  expect(f.client.changeTimeline).not.toHaveBeenCalled();
+  expect(f.client.timeline.change).not.toHaveBeenCalled();
   fireEvent.pointerUp(f.clip, f.point(1.5));
   expect(f.read().clips[0].start_ms).toBe(2000);
-  expect(f.client.changeTimeline).toHaveBeenCalledTimes(1);
+  expect(f.client.timeline.change).toHaveBeenCalledTimes(1);
 });
 it.each(["Escape", "pointer", "permission", "capture"])(
   "discards audio snap state on %s before a new gesture",
@@ -753,12 +755,12 @@ it.each(["Escape", "pointer", "permission", "capture"])(
     }
     expect(f.shell.style.transform).toBe("");
     fireEvent.pointerUp(f.clip, f.point(1.5));
-    expect(f.client.changeTimeline).not.toHaveBeenCalled();
+    expect(f.client.timeline.change).not.toHaveBeenCalled();
     fireEvent.pointerDown(f.clip, f.point(0));
     fireEvent.pointerMove(f.clip, f.point(1.5));
     fireEvent.pointerUp(f.clip, f.point(1.5));
     expect(f.read().clips[0].start_ms).toBe(1500);
-    expect(f.client.changeTimeline).toHaveBeenCalledTimes(1);
+    expect(f.client.timeline.change).toHaveBeenCalledTimes(1);
   },
 );
 
@@ -788,8 +790,8 @@ it.each([0.5, 1, 2])(
     fireEvent.pointerUp(ruler, { clientX: 64 + 42.8 * scale, pointerId: 3 });
     fireEvent.pointerMove(ruler, { clientX: 64 + 64.2 * scale, pointerId: 3 });
     expect(Number(playhead.getAttribute("aria-valuenow"))).toBeCloseTo(2000);
-    expect(f.client.changeTimeline).not.toHaveBeenCalled();
-    expect(f.client.timelineHistory).not.toHaveBeenCalled();
+    expect(f.client.timeline.change).not.toHaveBeenCalled();
+    expect(f.client.timeline.history).not.toHaveBeenCalled();
   },
 );
 it("pauses ruler seeking, clamps bounds and restores the initial position on Escape", () => {
@@ -814,7 +816,7 @@ it("pauses ruler seeking, clamps bounds and restores the initial position on Esc
   expect(playhead.getAttribute("aria-valuenow")).toBe("1000");
   fireEvent.pointerUp(ruler, { clientX: 1000, pointerId: 4 });
   expect(playhead.getAttribute("aria-valuenow")).toBe("1000");
-  expect(f.client.changeTimeline).not.toHaveBeenCalled();
+  expect(f.client.timeline.change).not.toHaveBeenCalled();
 });
 
 it("retries only failed authorization reads without pausing healthy preview playback", () => {
@@ -850,7 +852,7 @@ it("retries only failed authorization reads without pausing healthy preview play
   const preview = mockedFunction(TimelinePreview).mock.calls.at(-1)![0];
   expect(preview.playing).toBe(true);
   expect(preview.media[healthyID]).toBe(healthy);
-  expect(f.client.changeTimeline).not.toHaveBeenCalled();
+  expect(f.client.timeline.change).not.toHaveBeenCalled();
 });
 it("offers a scoped retry for media element failures and drops stale failure state after replacement", () => {
   const f = setup();
@@ -872,7 +874,7 @@ it("offers a scoped retry for media element failures and drops stale failure sta
   mediaState.media = { [assetID]: { ...source, retryGeneration: 2 } };
   act(() => f.replaceTimeline(f.read()));
   expect(f.ui.queryByText("无法播放：测试片段")).toBeNull();
-  expect(f.client.changeTimeline).not.toHaveBeenCalled();
+  expect(f.client.timeline.change).not.toHaveBeenCalled();
 });
 
 it("全屏打开时暂停紧凑实例的预览读取，关闭后原实例恢复", () => {
@@ -891,7 +893,7 @@ it("全屏打开时暂停紧凑实例的预览读取，关闭后原实例恢复"
     true,
   );
   expect(mediaState.retry).not.toHaveBeenCalled();
-  expect(f.client.changeTimeline).not.toHaveBeenCalled();
+  expect(f.client.timeline.change).not.toHaveBeenCalled();
 });
 
 it("紧凑时间线提供三类素材来源，空画布来源不改时间线", async () => {
@@ -904,10 +906,10 @@ it("紧凑时间线提供三类素材来源，空画布来源不改时间线", a
     within(menu).getByRole("menuitem", { name: "从资产库添加" }),
   ).toBeTruthy();
   const before = JSON.stringify(f.read());
-  f.client.changeTimeline.mockClear();
+  f.client.timeline.change.mockClear();
   fireEvent.click(within(menu).getByRole("menuitem", { name: "从画布选择" }));
   expect(JSON.stringify(f.read())).toBe(before);
-  expect(f.client.changeTimeline).not.toHaveBeenCalled();
+  expect(f.client.timeline.change).not.toHaveBeenCalled();
 });
 
 it.each(["Escape", "button"])(
@@ -926,6 +928,6 @@ it.each(["Escape", "button"])(
       );
     await waitFor(() => expect(document.activeElement).toBe(entry));
     expect(screen.queryByRole("dialog", { name: "时间线" })).toBeNull();
-    expect(f.client.changeTimeline).not.toHaveBeenCalled();
+    expect(f.client.timeline.change).not.toHaveBeenCalled();
   },
 );

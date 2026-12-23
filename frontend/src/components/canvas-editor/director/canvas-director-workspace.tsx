@@ -552,7 +552,7 @@ function DirectorWorkspace({
     const restoresRetained =
       retained && directorFingerprint(next) === directorFingerprint(retained);
     try {
-      client.changeDirector(nodeID, next, baseline, epoch);
+      client.director.change(nodeID, next, baseline, epoch);
       if (record && epoch)
         history.record(
           migrateDirectorDocument(baseline),
@@ -1164,7 +1164,7 @@ function DirectorWorkspace({
             size="sm"
             disabled={readOnly}
             onClick={() => {
-              if (client.retainedDirector(nodeID)) {
+              if (client.director.read(nodeID)) {
                 setError("请先处理保留的场景编辑");
                 return;
               }

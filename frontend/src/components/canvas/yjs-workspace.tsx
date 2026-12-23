@@ -827,12 +827,12 @@ function CollaborativeEditor({
                 selectedSpace.writable,
               admit: client.canAccept,
               admitConnectionGraph: client.canAcceptConnectionGraph,
-              resolveConnectionMedia: client.connectionMediaNode,
+              resolveConnectionMedia: client.media.connectionNode,
               connectDomain: domainConnector.connect,
               beginImageDerivation: client.beginImageDerivation,
               audioConnections,
               onChange: client.change,
-              textBinding: client.textBinding,
+              textBinding: client.inputs.textBinding,
               suspendCharacterStudio:
                 !view.migration &&
                 !view.connected &&
@@ -1054,10 +1054,8 @@ function CollaborativeEditor({
                               view.writable && view.connected && !view.dirty
                             }
                             commitSeq={client.commitSeq}
-                            apply={(id, fields, seq) =>
-                              client.applyRecovery(id, fields, seq)
-                            }
-                            discard={client.discardRecovery}
+                            apply={client.recovery.apply}
+                            discard={client.recovery.discard}
                           />
                         )}
                       </div>

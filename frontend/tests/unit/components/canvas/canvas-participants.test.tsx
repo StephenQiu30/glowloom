@@ -1,3 +1,4 @@
+import type { CanvasActivity } from "@glowloom/canvas";
 import {
   act,
   cleanup,
@@ -11,11 +12,8 @@ import { Activity, createRef, StrictMode, Suspense } from "react";
 import type { CanvasActivityControls } from "@/components/canvas-editor/lib/canvas-activities";
 import { mutate, SWRConfig } from "swr";
 import type { CanvasNodeData } from "@/components/canvas-editor/types/canvas";
-import type {
-  CanvasActivity,
-  CanvasYjsLiveSession,
-  YjsPeer,
-} from "@/components/canvas/yjs-live-session";
+import type { CanvasYjsLiveSession } from "@/components/canvas/yjs-live-session";
+import type { YjsPeer } from "@/components/canvas/canvas-live-packet";
 
 import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
 

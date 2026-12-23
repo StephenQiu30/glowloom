@@ -24,17 +24,15 @@ import {
   SelectTrigger,
 } from "@/components/ui/select";
 
-import { directorFingerprint, type Director } from "./director-model.ts";
-import {
-  activeDirectorScene,
-  migrateDirectorDocument,
-  replaceDirectorScene,
-} from "./director-workspaces.ts";
-import { bindDirectorOutput } from "./director-capture.tsx";
+import type { Director } from "./director-model";
 import type {
   DirectorVideoExporter,
   DirectorVideoOptions,
 } from "./director-video-output.ts";
+import {
+  directorOutputEdit,
+  type CommitDirectorOutput,
+} from "./director-output";
 import type { CanvasYjsLiveSession } from "@/components/canvas/yjs-live-session";
 type Pending = {
   file: File;
@@ -97,11 +95,7 @@ export function DirectorVideoDialog({
   scene: Director;
   exporter: DirectorVideoExporter | null;
   disabled: boolean;
-  onCommit?: (
-    next: API.DirectorConfig,
-    baseline: API.DirectorConfig,
-    epoch: string,
-  ) => boolean | undefined;
+  onCommit?: CommitDirectorOutput;
   onBusy: (busy: boolean) => void;
 }) {
   const shot = scene.shots.find((item) => item.id === scene.active_shot_id)!;
@@ -141,21 +135,16 @@ export function DirectorVideoDialog({
     },
     [url],
   );
-  function guard(baseline: API.DirectorConfig, epoch: string) {
-    const view = client.getSnapshot();
-    if (
-      !alive.current ||
-      client.getDocumentEpoch() !== epoch ||
-      !view.writable ||
-      view.migration ||
-      directorFingerprint(
-        view.document?.nodes.find((n) => n.id === nodeID)?.serviceData?.config
-          ?.director,
-      ) !== directorFingerprint(baseline)
-    )
-      throw new Error("场景或画布版本已变化，请重新导出");
-  }
   async function run(publish: boolean) {
+    const { guard, prepare, commit, confirm } = directorOutputEdit(
+      client,
+      nodeID,
+      projectID,
+      () => alive.current,
+      "重新导出",
+      onCommit,
+    );
+
     if (active.current || disabled || !exporter) return;
     active.current = true;
     setBusy(true);
@@ -168,8 +157,7 @@ export function DirectorVideoDialog({
         if (!pending || !reviewed || !loaded)
           throw new Error("请先查看并确认视频");
         if (pending.next) {
-          guard(pending.next, pending.epoch);
-          await client.waitForSaved(() => guard(pending.next!, pending.epoch));
+          await confirm(pending.next, pending.epoch);
           setPending(null);
           return;
         }
@@ -194,48 +182,18 @@ export function DirectorVideoDialog({
             throw new Error("视频上传回执无效");
           if (alive.current) setPending({ ...pending, asset });
         }
-        guard(pending.baseline, pending.epoch);
-        const document = migrateDirectorDocument(pending.baseline);
-        const next = replaceDirectorScene(
-          document,
-          bindDirectorOutput(
-            activeDirectorScene(document),
-            pending.shotID,
-            {
-              id: pending.id,
-              asset_id: asset.id!,
-              name: pending.file.name,
-              created_at: pending.created,
-              kind: "video",
-            },
-            asset,
-            projectID,
-          ),
-        );
-        if (onCommit) {
-          if (!onCommit(next, pending.baseline, pending.epoch))
-            throw new Error("镜头素材未写入场景，请处理恢复稿");
-        } else
-          client.changeDirector(nodeID, next, pending.baseline, pending.epoch);
+        const next = commit(pending, asset, {
+          id: pending.id,
+          asset_id: asset.id!,
+          name: pending.file.name,
+          created_at: pending.created,
+          kind: "video",
+        });
         if (alive.current) setPending({ ...pending, asset, next });
-        await client.waitForSaved(() => guard(next, pending.epoch));
+        await confirm(next, pending.epoch);
         if (alive.current) setPending(null);
       } else {
-        const baseline = client
-            .getSnapshot()
-            .document?.nodes.find((n) => n.id === nodeID)?.serviceData
-            ?.config?.director,
-          epoch = client.getDocumentEpoch();
-        if (
-          !baseline ||
-          !epoch ||
-          client.retainedDirector(nodeID) ||
-          directorFingerprint(
-            activeDirectorScene(migrateDirectorDocument(baseline)),
-          ) !== directorFingerprint(scene)
-        )
-          throw new Error("请先保存当前场景");
-        await client.waitForSaved(() => guard(baseline, epoch));
+        const { epoch, baseline } = await prepare(scene);
         setProgress(0);
         const blob = await exporter(options, request.signal, (value) => {
           guard(baseline, epoch);

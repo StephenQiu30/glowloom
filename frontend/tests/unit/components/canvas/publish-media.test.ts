@@ -3,6 +3,7 @@ import type { CanvasEditorState } from "@/components/canvas-editor/lib/canvas-do
 import { afterEach, describe, expect, it, jest } from "@jest/globals";
 
 import {
+  retryAssertion,
   resetTestMocks,
   mockFn,
   restoreGlobals,
@@ -18,7 +19,7 @@ jest.doMock("@/components/media/library", () => ({
 }));
 
 import type { CanvasMediaReceipt } from "@/components/canvas/publish-media";
-const { publishCanvasMedia } =
+const { publishCanvasMedia, CanvasMediaUploads } =
   require("@/components/canvas/publish-media") as typeof import("@/components/canvas/publish-media");
 const { serviceGraph } =
   require("@/components/canvas/service-graph") as typeof import("@/components/canvas/service-graph");
@@ -66,23 +67,28 @@ it("部分上传失败及图提交重试复用原请求身份和成功素材", a
     .mockResolvedValueOnce({ asset: assets[0] })
     .mockRejectedValueOnce(new Error("network"));
   await expect(
-    publishCanvasMedia(state, project, receipts, signal),
+    publishCanvasMedia(state.nodes, project, receipts, signal),
   ).rejects.toThrow("network");
   const retryKey = upload.mock.calls[1][3]?.headers?.["Idempotency-Key"];
   expect(retryKey).toBeTruthy();
 
   upload.mockResolvedValueOnce({ asset: assets[1] });
-  const result = await publishCanvasMedia(state, project, receipts, signal);
+  const result = await publishCanvasMedia(
+    state.nodes,
+    project,
+    receipts,
+    signal,
+  );
   expect(upload).toHaveBeenCalledTimes(3);
   expect(upload.mock.calls[2][3]?.headers?.["Idempotency-Key"]).toBe(retryKey);
-  expect(result.nodes.map((n) => n.documentData?.fileReferences)).toEqual(
+  expect(result.map((n) => n.documentData?.fileReferences)).toEqual(
     assets.map(({ id }) => [
       { referenceKey: id, fileId: id, version: "2", purpose: "CONTENT" },
     ]),
   );
-  expect(await publishCanvasMedia(state, project, receipts, signal)).toEqual(
-    result,
-  );
+  expect(
+    await publishCanvasMedia(state.nodes, project, receipts, signal),
+  ).toEqual(result);
   expect(upload).toHaveBeenCalledTimes(3);
 });
 
@@ -93,7 +99,12 @@ it("拒绝跨项目回执，取消后的迟到成功仅保留回执", async () =
     asset: { ...assets[0], project_id: "other" },
   });
   await expect(
-    publishCanvasMedia(single, project, receipts, new AbortController().signal),
+    publishCanvasMedia(
+      single.nodes,
+      project,
+      receipts,
+      new AbortController().signal,
+    ),
   ).rejects.toThrow("素材上传回执无效");
   expect(receipts.get("a")?.asset).toBeUndefined();
   const abort = new AbortController();
@@ -102,7 +113,7 @@ it("拒绝跨项目回执，取消后的迟到成功仅保留回执", async () =
     return { asset: assets[0] };
   });
   await expect(
-    publishCanvasMedia(single, project, receipts, abort.signal),
+    publishCanvasMedia(single.nodes, project, receipts, abort.signal),
   ).rejects.toMatchObject({
     name: "AbortError",
   });
@@ -154,8 +165,13 @@ describe("画布本地素材发布", () => {
     });
     const receipts = new Map();
     const signal = new AbortController().signal;
-    const result = await publishCanvasMedia(state, project, receipts, signal);
-    expect(result.nodes[0].documentData!.fileReferences).toEqual([
+    const result = await publishCanvasMedia(
+      state.nodes,
+      project,
+      receipts,
+      signal,
+    );
+    expect(result[0].documentData!.fileReferences).toEqual([
       {
         referenceKey: project,
         fileId: canvas,
@@ -163,8 +179,45 @@ describe("画布本地素材发布", () => {
         purpose: "CONTENT",
       },
     ]);
-    await publishCanvasMedia(state, project, receipts, signal);
+    await publishCanvasMedia(state.nodes, project, receipts, signal);
     expect(upload).toHaveBeenCalledTimes(1);
     expect(fetch).toHaveBeenCalledTimes(1);
   });
+});
+
+it("旧上传迟到不能清除同一节点的新上传或覆盖新素材", async () => {
+  const { state, project, assets } = derivedImages();
+  const first = Promise.withResolvers<{ asset: API.AssetSummary }>(),
+    second = Promise.withResolvers<{ asset: API.AssetSummary }>();
+  upload.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+  let draft = { ...state, nodes: [state.nodes[0]] };
+  const retry = mockFn();
+  const queue = new CanvasMediaUploads(
+    () => project,
+    (apply) => {
+      draft = apply(draft);
+    },
+    retry,
+  );
+  queue.sync(draft, true);
+  await retryAssertion(() => expect(upload).toHaveBeenCalledTimes(1));
+  draft = {
+    ...draft,
+    nodes: [{ ...state.nodes[0], metadata: { content: "blob:replacement" } }],
+  };
+  queue.sync(draft, true);
+  await retryAssertion(() => expect(upload).toHaveBeenCalledTimes(2));
+  first.resolve({ asset: assets[0] });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(queue.pending).toBe(1);
+  expect(retry).not.toHaveBeenCalled();
+  expect(draft.nodes[0].documentData).toBeUndefined();
+  second.resolve({ asset: assets[1] });
+  await retryAssertion(() => expect(queue.pending).toBe(0));
+  expect(
+    queue.connectionNode(draft.nodes[0]).documentData?.fileReferences?.[0]
+      .fileId,
+  ).toBe(assets[1].id);
+  expect(retry).toHaveBeenCalledTimes(1);
+  queue.dispose();
 });

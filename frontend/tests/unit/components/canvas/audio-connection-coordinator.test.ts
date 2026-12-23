@@ -93,8 +93,8 @@ function fixture() {
     getSnapshot: () => ({ document: graph, writable, inputDrafts }),
     getDocumentEpoch: () => epoch,
     canAcceptConnectionGraph: () => ready && writable,
-    canAcceptAudioConnectionInput: () => inputReady,
-    connectionMediaNode: (node: CanvasNodeData) => node,
+    inputs: { canAcceptAudioConnection: () => inputReady },
+    media: { connectionNode: (node: CanvasNodeData) => node },
     change,
     waitForSaved,
   } as unknown as CanvasYjsLiveSession;

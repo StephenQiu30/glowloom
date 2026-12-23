@@ -216,11 +216,11 @@ export function CanvasGenerationPanel({
     contextKey: `${canvasID}/${nodeID}`,
     readOnly: !view.writable || view.migration,
     draft: input,
-    onChange: (draft) => client.changeInput(nodeID, draft),
+    onChange: (draft) => client.inputs.change(nodeID, draft),
     onSession: (session, initialDraft) => {
       editor.current = session;
       // Binding also guards IME and keeps the authoritative draft in this editor.
-      const dispose = client.bindInputComposer(nodeID, session, initialDraft);
+      const dispose = client.inputs.bind(nodeID, session, initialDraft);
       const pending = returnSelectionRef?.current;
       if (returnSelectionRef && pending) {
         returnSelectionRef.current = null;
@@ -259,9 +259,9 @@ export function CanvasGenerationPanel({
     },
     flush: async (draft) => {
       if (editor.current?.composing) throw new Error("请先完成当前输入法组合");
-      if (!client.changeInput(nodeID, draft, true))
+      if (!client.inputs.change(nodeID, draft, true))
         throw new Error("生成输入尚未保存");
-      return client.prepareInput(nodeID);
+      return client.inputs.prepare(nodeID);
     },
     referenceSources: references,
     onStartReferenceSelection:
@@ -290,7 +290,7 @@ export function CanvasGenerationPanel({
         !graph.connections.some(
           (edge) => edge.id === edgeID && edge.toNodeId === nodeID,
         ) ||
-        !client.canAcceptAudioConnectionInput(nodeID)
+        !client.inputs.canAcceptAudioConnection(nodeID)
       )
         return false;
       const next = {
@@ -464,7 +464,7 @@ export function CanvasGenerationPanel({
                 label: "恢复本页草稿",
                 onClick: () => {
                   try {
-                    client.resolveInputDraft(nodeID, "local");
+                    client.inputs.resolve(nodeID, "local");
                     setRecoveryError("");
                   } catch (cause) {
                     setRecoveryError(
@@ -479,7 +479,7 @@ export function CanvasGenerationPanel({
           retained && view.writable
             ? {
                 label: "使用已保存版本",
-                onClick: () => client.resolveInputDraft(nodeID, "server"),
+                onClick: () => client.inputs.resolve(nodeID, "server"),
               }
             : undefined
         }
@@ -663,7 +663,7 @@ export function CanvasGenerationPanel({
                 );
               if (!current.adoptDraft(draft))
                 throw new Error("提示词未能写入当前节点。");
-              if (!client.changeInput(nodeID, draft, true))
+              if (!client.inputs.change(nodeID, draft, true))
                 throw new Error("生成输入尚未保存，请检查节点草稿。");
               setSkillTarget(null);
             }}

@@ -1,3 +1,5 @@
+import {Server} from '@hocuspocus/server';
+import {CanvasChannel, CanvasRequests} from '@glowloom/canvas';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {setTimeout as wait} from 'node:timers/promises';
@@ -201,4 +203,106 @@ test('shared transport isolates same-room subscriptions and cancelled token requ
   assert.equal(grants, 3);
   assert.equal(rooms[1].connection.status(), 'online');
   assert.equal(rooms[2].connection.status(), 'online');
+});
+
+test('command rooms order host replies, ignore local awareness and keep credentials scoped', async t => {
+  const server = new Server({
+    address: '127.0.0.1',
+    port: 0,
+    quiet: true,
+    async onAuthenticate({token, connectionConfig}) {
+      connectionConfig.readOnly = true;
+      return {actor: token};
+    },
+    async beforeHandleAwareness({states, context}) {
+      for (const [id, state] of states)
+        if (state.canvas)
+          states.set(id, {
+            canvas: {
+              ...state.canvas,
+              actorId: context.actor,
+              clientId: context.actor,
+              updatedAt: '1',
+            },
+          });
+    },
+    async onStateless({connection, payload}) {
+      connection.sendStateless(payload);
+    },
+  });
+  await server.listen();
+  const rooms = [],
+    errors = [],
+    applied = [],
+    gate = Promise.withResolvers();
+  t.after(async () => {
+    gate.resolve();
+    for (const room of rooms) room.close();
+    await server.destroy();
+  });
+  const updates = new Map();
+  for (const actor of ['alice', 'bob']) {
+    rooms.push(
+      new CanvasChannel({
+        url: 'ws://127.0.0.1:' + server.address.port,
+        roomId: 'one',
+        token: () => actor,
+        onMessage: payload => async current => {
+          const {seq} = JSON.parse(payload);
+          if (seq === 1) await gate.promise;
+          if (current()) applied.push([actor, seq]);
+        },
+        onAuthenticationFailed: reason => errors.push(reason),
+        onError: error => errors.push(error),
+        onPresence: () => updates.set(actor, (updates.get(actor) ?? 0) + 1),
+        onRetire() {},
+        onDisconnect() {},
+      }),
+    );
+  }
+  await until(() => rooms.every(room => room.connected));
+  const [a, b] = rooms;
+  a.send({seq: 1});
+  a.send({seq: 2});
+  const local = updates.get('alice');
+  a.publishPresence({
+    cursor: {x: 4, y: 9},
+    activity: {kind: 'select', nodeIds: ['node']},
+  });
+  assert.equal(updates.get('alice'), local);
+  await until(() => b.presence().get('alice')?.cursor?.x === 4);
+  assert.equal(b.presence().get('alice').actorId, 'alice');
+  assert.deepEqual(applied, []);
+  gate.resolve();
+  await until(() => applied.length === 2);
+  assert.deepEqual(applied, [
+    ['alice', 1],
+    ['alice', 2],
+  ]);
+  a.close();
+  await until(() => !b.presence().has('alice'));
+  assert.throws(() => a.send({seq: 3}), /disconnected/);
+  assert.deepEqual(errors, []);
+});
+
+test('pending host requests settle once and release IDs on timeout, send failure and cancellation', async () => {
+  const pending = new CanvasRequests();
+  const request = (send = () => {}) =>
+    pending.request('one', send, 10, () => new Error('timed out'));
+  const first = request();
+  await assert.rejects(request(), /Duplicate/);
+  assert.equal(pending.resolve('one', 42), true);
+  assert.equal(pending.resolve('one', 43), false);
+  assert.equal(await first, 42);
+  await assert.rejects(
+    request(() => {
+      throw new Error('send failed');
+    }),
+    /send failed/,
+  );
+  await assert.rejects(request(), /timed out/);
+  const last = request();
+  pending.cancel(new Error('closed'));
+  await assert.rejects(last, /closed/);
+  assert.equal(pending.size, 0);
 });

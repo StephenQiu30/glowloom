@@ -63,7 +63,7 @@ it("uses all shot durations for sequence export and keeps manual overrides edita
       },
     }),
     getDocumentEpoch: () => "epoch",
-    retainedDirector: () => null,
+    director: { read: () => null },
     waitForSaved: mockFn().mockResolvedValue(undefined),
   } as unknown as CanvasYjsLiveSession;
   render(

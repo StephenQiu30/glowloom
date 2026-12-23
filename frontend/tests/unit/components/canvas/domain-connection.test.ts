@@ -66,7 +66,7 @@ function fixture() {
     getSnapshot: () => ({ document: graph, writable }),
     getDocumentEpoch: () => epoch,
     canAcceptConnectionGraph: () => writable && connectionReady,
-    connectionMediaNode: (node: CanvasNodeData) => node,
+    media: { connectionNode: (node: CanvasNodeData) => node },
     change,
     waitForSaved,
   } as unknown as CanvasYjsLiveSession;

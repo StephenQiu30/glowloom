@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 
 import {
   usePresence,
+  type CanvasActivity,
   PeerOutline,
   type PeerCursor,
   layoutCursorLabels,
@@ -32,11 +33,8 @@ import {
   type OutsideActivity,
 } from "./canvas-activity-navigation";
 import type { CanvasNodeData } from "./types/canvas";
-import type {
-  CanvasActivity,
-  CanvasYjsLiveSession,
-  YjsPeer,
-} from "@/components/canvas/yjs-live-session";
+import type { CanvasYjsLiveSession } from "@/components/canvas/yjs-live-session";
+import type { YjsPeer } from "@/components/canvas/canvas-live-packet";
 
 type ParticipantContext = NonNullable<
   ReturnType<typeof useCanvasParticipantContext>

@@ -2,24 +2,32 @@ import { uploadMediaAsset } from "@/api/media";
 import { validateUpload } from "@/components/media/library";
 import { isProjectID } from "@/components/projects/project";
 import type { CanvasEditorState } from "@/components/canvas-editor/lib/canvas-document-adapter.ts";
+import type { CanvasNodeData } from "@/components/canvas-editor/types/canvas";
+const concurrency = 2;
+export const localSource = (node: CanvasEditorState["nodes"][number]) =>
+  ["image", "video", "audio"].includes(node.type) &&
+  /^(blob:|data:)/.test(node.metadata?.content ?? "")
+    ? node.metadata!.content
+    : undefined;
+
 export type CanvasMediaReceipt = {
   source: string;
   key: string;
   asset?: API.AssetSummary;
 };
 export async function publishCanvasMedia(
-  state: CanvasEditorState,
+  images: CanvasNodeData[],
   projectID: string,
   receipts: Map<string, CanvasMediaReceipt>,
   signal: AbortSignal,
-): Promise<CanvasEditorState> {
+): Promise<CanvasNodeData[]> {
   signal.throwIfAborted();
   const nodes = [];
-  const concurrency = 2;
-  for (let i = 0; i < state.nodes.length; i += concurrency) {
+
+  for (let i = 0; i < images.length; i += concurrency) {
     signal.throwIfAborted();
     const received = await Promise.allSettled(
-      state.nodes
+      images
         .slice(i, i + concurrency)
         .map((node) => publishNodeMedia(node, projectID, receipts, signal)),
     );
@@ -29,7 +37,7 @@ export async function publishCanvasMedia(
       nodes.push(result.value);
     }
   }
-  return { ...state, nodes };
+  return nodes;
 }
 
 async function publishNodeMedia(
@@ -38,20 +46,17 @@ async function publishNodeMedia(
   receipts: Map<string, CanvasMediaReceipt>,
   signal: AbortSignal,
 ) {
-  const source = node.metadata?.content;
+  const source = localSource(node);
   if (
-    !["image", "video", "audio"].includes(node.type) ||
-    (node.documentData?.fileReferences?.some(
-      (ref) => ref.purpose === "CONTENT",
-    ) &&
-      !source?.startsWith("data:") &&
-      !source?.startsWith("blob:")) ||
-    !source
-  ) {
+    !source &&
+    (!["image", "video", "audio"].includes(node.type) ||
+      !node.metadata?.content ||
+      node.documentData?.fileReferences?.some(
+        (ref) => ref.purpose === "CONTENT",
+      ))
+  )
     return node;
-  }
-  if (!source.startsWith("data:") && !source.startsWith("blob:"))
-    throw new Error("请从项目参考素材目录选择已授权的媒体");
+  if (!source) throw new Error("请从项目参考素材目录选择已授权的媒体");
   let receipt = receipts.get(node.id);
   if (!receipt || receipt.source !== source) {
     receipt = { source, key: crypto.randomUUID() };
@@ -115,4 +120,174 @@ async function publishNodeMedia(
       ],
     },
   };
+}
+export class CanvasMediaUploads {
+  imageBatch(
+    signal: AbortSignal,
+    check: () => void,
+    subscribe: (listener: () => void) => () => void,
+  ) {
+    const receipts = new Map<string, CanvasMediaReceipt>();
+    return async (images: CanvasNodeData[]) => {
+      check();
+      if (
+        !images.length ||
+        images.some((image) => image.type !== "image" || !localSource(image)) ||
+        new Set(images.map((image) => image.id)).size !== images.length
+      )
+        throw new Error("派生图片批次无效");
+      const origin = new AbortController();
+      const uploadSignal = AbortSignal.any([signal, origin.signal]);
+      const unsubscribe = subscribe(() => {
+        try {
+          check();
+        } catch (error) {
+          origin.abort(error);
+        }
+      });
+      try {
+        return await publishCanvasMedia(
+          images,
+          this.projectID(),
+          receipts,
+          uploadSignal,
+        );
+      } finally {
+        unsubscribe();
+        uploadSignal.throwIfAborted();
+      }
+    };
+  }
+  constructor(
+    private readonly projectID: () => string,
+    private readonly update: (
+      apply: (state: CanvasEditorState) => CanvasEditorState,
+    ) => void,
+    private readonly retry: () => void,
+  ) {}
+  private receipts = new Map<string, CanvasMediaReceipt>();
+  private uploads = new Map<
+    string,
+    { source: string; abort: AbortController }
+  >();
+  private uploadErrors = new Map<string, string>();
+  private readonly nodesWithoutLocalMedia = new WeakSet<CanvasNodeData[]>();
+
+  private hasReceipt(node: CanvasNodeData, source: string) {
+    const receipt = this.receipts.get(node.id);
+    const id = receipt?.asset?.id;
+    return (
+      receipt?.source === source &&
+      !!id &&
+      node.documentData?.fileReferences?.some(
+        (ref) => ref.purpose === "CONTENT" && ref.fileId === id,
+      )
+    );
+  }
+  hasLocalMedia(draft: CanvasEditorState | null) {
+    const nodes = draft?.nodes;
+    if (!nodes || this.nodesWithoutLocalMedia.has(nodes)) return false;
+    // Receipts can change without an editor update. Only cache immutable
+    // rows with no local sources, never an upload's approval status.
+    let local = false;
+    for (const node of nodes) {
+      const source = localSource(node);
+      if (!source) continue;
+      local = true;
+      if (!this.hasReceipt(node, source)) return true;
+    }
+    if (!local) this.nodesWithoutLocalMedia.add(nodes);
+    return false;
+  }
+  /** Expose durable media identity without changing the page-local upload preview. */
+  connectionNode = (node: CanvasNodeData): CanvasNodeData => {
+    const source = localSource(node);
+    if (!source) return node;
+    if (!this.hasReceipt(node, source)) throw new Error("来源素材尚未上传完成");
+    const metadata = { ...node.metadata };
+    delete metadata.content;
+    return { ...node, metadata };
+  };
+
+  inherit(before: CanvasNodeData[], after: CanvasNodeData[]) {
+    if (this.nodesWithoutLocalMedia.has(before))
+      this.nodesWithoutLocalMedia.add(after);
+  }
+  get pending() {
+    return this.uploads.size;
+  }
+  get failed() {
+    return this.uploadErrors.size;
+  }
+  clearErrors() {
+    this.uploadErrors.clear();
+  }
+  dispose() {
+    for (const upload of this.uploads.values()) upload.abort.abort();
+    this.uploads.clear();
+    this.receipts.clear();
+    this.clearErrors();
+  }
+  sync(state: CanvasEditorState, online: boolean) {
+    if (this.uploads.size || this.uploadErrors.size) {
+      const current = new Map(
+        state.nodes.map((node) => [node.id, localSource(node)]),
+      );
+      for (const [id, upload] of this.uploads)
+        if (current.get(id) !== upload.source) {
+          upload.abort.abort();
+          this.uploads.delete(id);
+        }
+      for (const [id, source] of this.uploadErrors)
+        if (current.get(id) !== source) this.uploadErrors.delete(id);
+    }
+    const blocked = new Set<string>();
+    for (const node of state.nodes) {
+      const source = localSource(node);
+      if (!source) continue;
+      if (this.hasReceipt(node, source)) continue;
+      blocked.add(node.id);
+      if (
+        online &&
+        this.uploads.size < concurrency &&
+        !this.uploads.has(node.id) &&
+        !this.uploadErrors.has(node.id)
+      ) {
+        const abort = new AbortController();
+        this.uploads.set(node.id, { source, abort });
+        void publishNodeMedia(
+          node,
+          this.projectID(),
+          this.receipts,
+          abort.signal,
+        )
+          .then((result) => {
+            if (abort.signal.aborted) return;
+            this.update((draft) => ({
+              ...draft,
+              nodes: draft.nodes.map((current) =>
+                current.id === node.id && localSource(current) === source
+                  ? {
+                      ...current,
+                      documentData: {
+                        ...(current.documentData ?? result.documentData!),
+                        fileReferences: result.documentData?.fileReferences,
+                      },
+                    }
+                  : current,
+              ),
+            }));
+          })
+          .catch(() => {
+            if (!abort.signal.aborted) this.uploadErrors.set(node.id, source);
+          })
+          .finally(() => {
+            if (this.uploads.get(node.id)?.abort !== abort) return;
+            this.uploads.delete(node.id);
+            this.retry();
+          });
+      }
+    }
+    return blocked;
+  }
 }

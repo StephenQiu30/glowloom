@@ -1,3 +1,4 @@
+import type { CanvasActivity } from "@glowloom/canvas";
 import { expect, it, jest } from "@jest/globals";
 import {
   activityTargets,
@@ -6,10 +7,7 @@ import {
   presenceColors,
 } from "@/components/canvas-editor/lib/canvas-activities";
 import type { CanvasNodeData } from "@/components/canvas-editor/types/canvas";
-import type {
-  CanvasActivity,
-  YjsPeer,
-} from "@/components/canvas/yjs-live-session";
+import type { YjsPeer } from "@/components/canvas/canvas-live-packet";
 
 const node: CanvasNodeData = {
   id: "moving",

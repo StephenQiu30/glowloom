@@ -47,7 +47,7 @@ export function useDirectorRecovery(
   nodeID: string,
 ) {
   const [retained, setRetained] = useState<API.DirectorConfig | null>(() =>
-    client.retainedDirector(nodeID),
+    client.director.read(nodeID),
   );
   const [status, setStatus] = useState("正在检查恢复稿");
   const [ready, setReady] = useState(false);
@@ -83,11 +83,11 @@ export function useDirectorRecovery(
           setRetained((local) =>
             current.generation
               ? local
-              : (client.retainedDirector(nodeID) ?? draft),
+              : (client.director.read(nodeID) ?? draft),
           );
           setStatus("发现未提交的恢复稿，保留30天");
         } else {
-          if (!current.generation) setRetained(client.retainedDirector(nodeID));
+          if (!current.generation) setRetained(client.director.read(nodeID));
           setStatus("");
         }
       })
@@ -121,7 +121,7 @@ export function useDirectorRecovery(
       )
         return;
       const generation = ++current.generation;
-      client.retainDirector(nodeID, next);
+      client.director.retain(nodeID, next);
       setRetained(next);
       setStatus("正在备份未提交编辑");
       current.queue = current.queue
@@ -180,7 +180,7 @@ export function useDirectorRecovery(
       );
     if (current.revision === removedRevision) current.revision = 0;
     if (current.active && current.generation === generation) {
-      client.discardRetainedDirector(nodeID);
+      client.director.discard(nodeID);
       setRetained(null);
       setStatus("");
     }

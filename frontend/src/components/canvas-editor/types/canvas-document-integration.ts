@@ -63,8 +63,7 @@ export type CanvasDocumentIntegration = {
     selection: import("../lib/canvas-clipboard.ts").CanvasClipboard,
   ) => void;
   onActivity?: (
-    activity:
-      import("@/components/canvas/yjs-live-session").CanvasActivity | null,
+    activity: import("@glowloom/canvas").CanvasActivity | null,
   ) => void;
   onMovePreview?: (
     positions: ReadonlyMap<string, CanvasNodeData["position"]>,

@@ -1,6 +1,6 @@
 "use client";
 
-import { usePresence } from "@glowloom/canvas";
+import { usePresence, type CanvasActivity } from "@glowloom/canvas";
 import { useId, useState } from "react";
 import { cn } from "cn";
 import useSWR from "swr";
@@ -44,12 +44,11 @@ import {
   SheetTitle,
   SheetTrigger,
 } from "@/components/ui/sheet";
+import type { CanvasYjsLiveSession } from "@/components/canvas/yjs-live-session";
 import type {
-  CanvasActivity,
   CanvasEditorCapacity,
-  CanvasYjsLiveSession,
   YjsPeer,
-} from "@/components/canvas/yjs-live-session";
+} from "@/components/canvas/canvas-live-packet";
 
 import {
   activityPriority,

@@ -2,6 +2,13 @@ import {
   HocuspocusProvider,
   type HocuspocusProviderWebsocket,
 } from '@hocuspocus/provider';
+import {
+  readRoomPresence,
+  watchRemotePresence,
+  type AwarenessLike,
+  type CanvasActivity,
+  type CanvasPeer,
+} from './presence.js';
 import {syncInterval} from './scheduling.js';
 import {
   waitForRoom,
@@ -119,11 +126,7 @@ export function createHocuspocusConnector(options: Options): CanvasConnector {
 
 // Stateless messages carry commands whose acceptance requires a host receipt.
 // The provider's own sync status is never a persistence acknowledgement.
-export function openHocuspocusChannel(
-  url: string,
-  name: string,
-  token: () => string,
-) {
+function createProvider(url: string, name: string, token: () => string) {
   const provider = new HocuspocusProvider({
     url,
     name,
@@ -134,4 +137,165 @@ export function openHocuspocusChannel(
   });
   provider.on('destroy', () => provider.document.destroy());
   return provider;
+}
+type Provider = Pick<
+  HocuspocusProvider,
+  | 'isAuthenticated'
+  | 'isAttached'
+  | 'setAwarenessField'
+  | 'sendStateless'
+  | 'destroy'
+> & {
+  readonly awareness: Omit<AwarenessLike, 'setLocalStateField'> | null;
+  on(
+    event: 'disconnect' | 'destroy' | 'authenticated',
+    listener: () => void,
+  ): void;
+  on(event: 'stateless', listener: (message: {payload: string}) => void): void;
+  on(
+    event: 'authenticationFailed',
+    listener: (message: {reason: string}) => void,
+  ): void;
+};
+
+export type CanvasProviderFactory = (
+  url: string,
+  roomId: string,
+  token: () => string,
+) => Provider;
+type ChannelOptions = {
+  url: string;
+  roomId: string;
+  token: () => string;
+  provider?: CanvasProviderFactory;
+  // A host may require a command deadline even while transport pings succeed.
+  timeoutMs?: number;
+  onTimeout?: () => void;
+  onAuthenticationFailed: (reason: string) => void;
+  onPresence: () => void;
+  onDisconnect: () => void;
+  onRetire: () => void;
+  onError: (error: unknown) => void;
+  onMessage: (
+    payload: string,
+  ) => void | ((current: () => boolean) => Promise<void>);
+};
+
+/** One provider per authenticated room. Hocuspocus owns network retries and batching. */
+export class CanvasChannel {
+  private readonly provider: Provider;
+  private deadline?: ReturnType<typeof setTimeout>;
+  private generation = 0;
+  private retired = false;
+  private interrupted = false;
+  private queue = Promise.resolve();
+  private readonly unwatch?: () => void;
+  constructor(private readonly options: ChannelOptions) {
+    const provider = (options.provider ?? createProvider)(
+      options.url,
+      options.roomId,
+      options.token,
+    );
+    this.provider = provider;
+    provider.on('authenticated', () => {
+      if (this.retired) return;
+      this.interrupted = false;
+      this.expectMessage();
+    });
+    provider.on('authenticationFailed', ({reason}) => {
+      if (this.retired) return;
+      try {
+        options.onAuthenticationFailed(reason);
+      } finally {
+        this.retire();
+      }
+    });
+    if (provider.awareness)
+      this.unwatch = watchRemotePresence(provider.awareness, () => {
+        if (this.connected) options.onPresence();
+      });
+    provider.on('stateless', ({payload}) => {
+      if (this.retired) return;
+      const generation = this.generation;
+      this.expectMessage();
+      try {
+        // Admission (including revocation) is synchronous. Apply accepted frames in order.
+        const apply = options.onMessage(payload);
+        if (apply)
+          this.queue = this.queue
+            .then(() =>
+              apply(() => this.connected && generation === this.generation),
+            )
+            .catch(error => this.fail(error, generation));
+      } catch (error) {
+        this.fail(error, generation);
+      }
+    });
+    provider.on('disconnect', () => this.interrupt());
+    provider.on('destroy', () => this.retire(false));
+    this.expectMessage();
+  }
+  get connected() {
+    return this.active && !this.interrupted && this.provider.isAuthenticated;
+  }
+  get active() {
+    return !this.retired && this.provider.isAttached;
+  }
+  expectMessage(ms = this.options.timeoutMs) {
+    clearTimeout(this.deadline);
+    if (ms && !this.retired)
+      this.deadline = setTimeout(() => {
+        this.options.onTimeout?.();
+        this.retire();
+      }, ms);
+  }
+  send(message: object) {
+    if (!this.connected) throw new Error('Canvas is disconnected');
+    this.provider.sendStateless(JSON.stringify(message));
+  }
+  publishPresence(sample: {
+    cursor: CanvasPeer['cursor'];
+    activity: CanvasActivity | null;
+  }) {
+    if (this.connected) this.provider.setAwarenessField('canvas', sample);
+  }
+  presence() {
+    return readRoomPresence(
+      this.provider.awareness?.getStates().values() ?? [],
+    );
+  }
+  afterMessages(callback: () => void) {
+    this.queue = this.queue.then(callback);
+  }
+  private fail(error: unknown, generation: number) {
+    if (this.retired || generation !== this.generation) return;
+    try {
+      this.options.onError(error);
+    } finally {
+      this.retire();
+    }
+  }
+  private interrupt() {
+    if (this.interrupted || this.retired) return;
+    this.interrupted = true;
+    this.generation++;
+    clearTimeout(this.deadline);
+    this.options.onDisconnect();
+  }
+  private retire(destroy = true) {
+    if (this.retired) return;
+    this.interrupt();
+    this.dispose(destroy);
+    this.options.onRetire();
+  }
+  close() {
+    this.dispose(true);
+  }
+  private dispose(destroy: boolean) {
+    if (this.retired) return;
+    this.retired = true;
+    clearTimeout(this.deadline);
+    this.unwatch?.();
+    if (destroy && this.provider.isAttached) this.provider.destroy();
+  }
 }

@@ -108,7 +108,8 @@ export function createCanvasAudioConnector(
         throw new Error("音频目标已变化");
       if (
         view.inputDrafts?.[target.id] ||
-        (!request.newTarget && !client.canAcceptAudioConnectionInput(target.id))
+        (!request.newTarget &&
+          !client.inputs.canAcceptAudioConnection(target.id))
       )
         throw new Error("请先保存或恢复音频节点的生成草稿");
       const candidates = [...before.nodes, ...newSources];
@@ -164,7 +165,7 @@ export function createCanvasAudioConnector(
           client.getDocumentEpoch() !== epoch ||
           currentView.inputDrafts?.[target.id] ||
           (!request.newTarget &&
-            !client.canAcceptAudioConnectionInput(target.id))
+            !client.inputs.canAcceptAudioConnection(target.id))
         )
           throw new Error("画布权限、版本或生成输入已变化，请重新连接");
         for (const source of sources) {
@@ -236,7 +237,7 @@ export function createCanvasAudioConnector(
           client.getDocumentEpoch() !== epoch ||
           !client.canAcceptConnectionGraph(candidate) ||
           (!request.newTarget &&
-            !client.canAcceptAudioConnectionInput(target.id))
+            !client.inputs.canAcceptAudioConnection(target.id))
         )
           throw new Error("画布已变化或素材尚未就绪，请重新连接");
         client.change(candidate, true);
