@@ -1,6 +1,10 @@
 package domain
 
-import "github.com/google/uuid"
+import (
+	"strings"
+
+	"github.com/google/uuid"
+)
 
 // Validate checks the stable request fields before any state is read.
 func (in DecisionInput) Validate() error {
@@ -9,6 +13,11 @@ func (in DecisionInput) Validate() error {
 	}
 	switch in.Action {
 	case "approve", "reject", "pause", "resume", "stop":
+		return nil
+	case "steer", "follow_up":
+		if strings.TrimSpace(in.Content) == "" {
+			return ErrInvalid
+		}
 		return nil
 	default:
 		return ErrInvalid

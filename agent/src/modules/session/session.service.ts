@@ -528,6 +528,15 @@ export class SessionService implements AgentApplication {
     const agent = this.activeAgents.get(runId);
     if (!agent) return false;
     agent.steer({role: 'user', content, timestamp: Date.now()});
+    void this.options.eventBus
+      .publish({
+        id: `live:steer:${Date.now()}`,
+        seq: 0,
+        runId,
+        event: 'run.steered',
+        data: {root_run_id: runId, content},
+      })
+      .catch(() => {});
     return true;
   }
 
@@ -536,6 +545,15 @@ export class SessionService implements AgentApplication {
     const agent = this.activeAgents.get(runId);
     if (!agent) return false;
     agent.followUp({role: 'user', content, timestamp: Date.now()});
+    void this.options.eventBus
+      .publish({
+        id: `live:followup:${Date.now()}`,
+        seq: 0,
+        runId,
+        event: 'run.followup_queued',
+        data: {root_run_id: runId, content},
+      })
+      .catch(() => {});
     return true;
   }
 

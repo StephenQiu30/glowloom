@@ -80,12 +80,3 @@ export interface GatewayTextGenerator {
     usage?: {source: 'provider_usage' | 'missing'; totalTokens: number};
   }>;
 }
-
-export function resolveOrchestratorMode(
-  env: NodeJS.ProcessEnv = process.env,
-): OrchestratorMode {
-  const raw = env.GLOWLOOM_AGENT_ORCHESTRATOR_MODE?.trim().toLowerCase();
-  if (raw === 'off' || raw === 'false') return 'off';
-  if (raw === 'rule_only' || raw === 'rule') return 'rule_only';
-  return 'auto';
-}

@@ -392,7 +392,7 @@ export class RootAgent {
       maxTotalTurns: 20,
       maxExpertSteps: 6,
       maxToolSteps: 32,
-      streaming: process.env.GLOWLOOM_PI_STREAMING !== 'false',
+      streaming: true,
       history: context.history,
       abortSignal: signal,
       toolsets: {
