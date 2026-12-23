@@ -267,7 +267,7 @@ CREATE VIEW ai.direct_text_candidate AS
         c.max_concurrency,c.rpm_limit,m.updated_at AS model_changed,r.updated_at AS route_changed,
         ch.updated_at AS channel_changed,c.updated_at AS credential_changed,
         ref.upstream_revision_id,ref.reference_id,ref.service_tier,ref.snapshot_key,ref.source_url,ref.observed_at,
-        ref.context_tokens,ref.max_output_tokens,ref.supports_stream,ref.valid_until
+        ref.currency,ref.driver,ref.context_tokens,ref.max_output_tokens,ref.supports_stream,ref.valid_until
  FROM ai.logical_model m
  JOIN ai.logical_model_route r ON r.revision_id=m.active_revision_id AND r.enabled AND NOT r.upstream_delisted
  JOIN ai.channel ch ON ch.id=r.channel_id AND ch.enabled AND ch.deleted_at IS NULL
@@ -278,19 +278,23 @@ CREATE VIEW ai.direct_text_candidate AS
  JOIN LATERAL (
    SELECT v.id AS upstream_revision_id,t.id AS reference_id,t.service_tier,v.snapshot_key,s.url AS source_url,
           s.observed_at,p.context_tokens,p.max_output_tokens,p.supports_stream,
-          least(v.retire_at,timestamptz '2028-01-01 00:00:00+08') AS valid_until
+          t.currency,CASE WHEN u.provider='openai' THEN 'openai_chat_text_v1' ELSE 'deepseek_chat_text_v1' END AS driver,
+          CASE WHEN u.provider='openai' THEN v.retire_at ELSE least(v.retire_at,timestamptz '2028-01-01 00:00:00+08') END AS valid_until
    FROM catalog.upstream_model u
    JOIN catalog.upstream_revision v ON v.upstream_model_id=u.id
    JOIN catalog.source_evidence d ON d.id=v.source_id
    JOIN catalog.text_profile p ON p.upstream_revision_id=v.id
-   JOIN catalog.reference_tariff t ON t.upstream_revision_id=v.id AND t.service_tier='deepseek_cn_through_2027' AND t.currency='CNY'
+   JOIN catalog.reference_tariff t ON t.upstream_revision_id=v.id AND (
+    (u.provider='deepseek' AND u.region='cn' AND t.service_tier='deepseek_cn_through_2027' AND t.currency='CNY')
+    OR (u.provider='openai' AND u.region='global' AND v.retire_at IS NOT NULL AND t.service_tier='standard' AND t.currency='USD'))
    JOIN catalog.source_evidence s ON s.id=t.source_id AND s.kind='tariff'
-   WHERE u.provider=ch.preset_id AND u.region='cn' AND u.protocol=r.protocol
+   WHERE u.provider=ch.preset_id AND u.protocol=r.protocol
      AND u.base_url=ch.base_url AND u.upstream_id=r.upstream_model_id
    ORDER BY d.observed_at DESC,s.observed_at DESC,v.id,t.id LIMIT 1
  ) ref ON ref.valid_until>clock_timestamp()
  WHERE m.capability='chat' AND m.archived_at IS NULL AND r.protocol='openai_chat' AND r.variants_json='[]'
-   AND ch.preset_id='deepseek' AND ch.api_format='openai' AND ch.base_url='https://api.deepseek.com/v1'
+   AND ch.api_format='openai' AND ((ch.preset_id='deepseek' AND ch.base_url='https://api.deepseek.com/v1')
+    OR (ch.preset_id='openai' AND ch.base_url='https://api.openai.com/v1'))
    AND ch.headers_json='{}' AND NOT (ch.retired_models_json @> jsonb_build_array(r.upstream_model_id));
 GRANT SELECT ON ai.direct_text_candidate TO glowloom_app,glowloom_execution;
 
@@ -334,11 +338,12 @@ GRANT SELECT ON ai.direct_media_candidate TO glowloom_app,glowloom_execution;
 -- and verifies the live model listing before entering the publication transaction.
 -- The only writable commercial input is the approved sales multiplier.
 CREATE FUNCTION ai.review_direct_route(p_actor uuid,p_session uuid,p_route uuid,p_credential uuid,p_reference uuid,
- p_multiplier numeric,p_proof text,p_confirmation text,p_media boolean)
+ p_multiplier numeric,p_proof text,p_confirmation text,p_media boolean,p_fx numeric)
 RETURNS TABLE(verification_id uuid,purchase_version_id uuid,sale_version_id uuid)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $review$
 DECLARE
  candidate record;
+ cur text := 'CNY';
  spec uuid;
  version bigint;
  stamp timestamptz := clock_timestamp();
@@ -352,6 +357,7 @@ BEGIN
  AND s.id=p_session AND s.revoked_at IS NULL AND s.absolute_expires_at>stamp FOR SHARE OF u,s;
  IF NOT FOUND THEN RETURN; END IF;
  IF p_media THEN
+ IF p_fx IS DISTINCT FROM 1 THEN RETURN; END IF;
  SELECT * INTO candidate FROM ai.direct_media_candidate c
  WHERE c.route_id=p_route AND c.credential_id=p_credential AND c.reference_id=p_reference AND c.model_enabled;
  IF NOT FOUND THEN RETURN; END IF;
@@ -365,12 +371,14 @@ BEGIN
  SELECT * INTO candidate FROM ai.direct_text_candidate c
  WHERE c.route_id=p_route AND c.credential_id=p_credential AND c.reference_id=p_reference AND c.model_enabled;
  IF NOT FOUND THEN RETURN; END IF;
+ cur := candidate.currency;
+ IF p_fx IS NULL OR NOT (p_fx>0 AND p_fx<=1000000 AND scale(p_fx)<=6) OR (cur='CNY' AND p_fx<>1) THEN RETURN; END IF;
  INSERT INTO ai.mode_spec(id,revision_id,upstream_revision_id,mode,driver_version,max_input_tokens,max_output_tokens,supports_stream)
- VALUES(gen_random_uuid(),candidate.revision_id,candidate.upstream_revision_id,'chat','deepseek_chat_text_v1',
+ VALUES(gen_random_uuid(),candidate.revision_id,candidate.upstream_revision_id,'chat',candidate.driver,
         candidate.context_tokens,candidate.max_output_tokens,candidate.supports_stream)
  ON CONFLICT (revision_id,mode) DO NOTHING;
  SELECT id INTO spec FROM ai.mode_spec WHERE revision_id=candidate.revision_id AND mode='chat'
-   AND upstream_revision_id=candidate.upstream_revision_id AND driver_version='deepseek_chat_text_v1'
+   AND upstream_revision_id=candidate.upstream_revision_id AND driver_version=candidate.driver
    AND max_input_tokens=candidate.context_tokens AND max_output_tokens=candidate.max_output_tokens
    AND supports_stream=candidate.supports_stream AND NOT supports_pi_tools;
  END IF;
@@ -385,12 +393,12 @@ BEGIN
  SELECT coalesce(max(version_no),0)+1 INTO version FROM ai.tariff_version WHERE mode_spec_id=spec;
  INSERT INTO ai.tariff_version(id,side,mode_spec_id,verification_id,reference_id,version_no,valid_from,
     valid_until,currency,fx,multiplier,discount,approval_ref)
- VALUES(purchase_version_id,'purchase',NULL,verification_id,p_reference,version,stamp,candidate.valid_until,'CNY',1,1,1,approval),
-       (sale_version_id,'sale',spec,NULL,p_reference,version,stamp,candidate.valid_until,'CNY',1,p_multiplier,1,approval);
+ VALUES(purchase_version_id,'purchase',NULL,verification_id,p_reference,version,stamp,candidate.valid_until,cur,p_fx,1,1,approval),
+       (sale_version_id,'sale',spec,NULL,p_reference,version,stamp,candidate.valid_until,cur,p_fx,p_multiplier,1,approval);
  INSERT INTO ai.tariff_item(tariff_version_id,metric,unit_quantity,rate)
  SELECT v.id,i.metric,i.unit_quantity,i.rate FROM catalog.reference_item i
  CROSS JOIN (VALUES (purchase_version_id),(sale_version_id)) v(id) WHERE i.reference_id=p_reference;
  RETURN NEXT;
 END $review$;
-REVOKE ALL ON FUNCTION ai.review_direct_route(uuid,uuid,uuid,uuid,uuid,numeric,text,text,boolean) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION ai.review_direct_route(uuid,uuid,uuid,uuid,uuid,numeric,text,text,boolean) TO glowloom_app,glowloom_execution;
+REVOKE ALL ON FUNCTION ai.review_direct_route(uuid,uuid,uuid,uuid,uuid,numeric,text,text,boolean,numeric) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION ai.review_direct_route(uuid,uuid,uuid,uuid,uuid,numeric,text,text,boolean,numeric) TO glowloom_app,glowloom_execution;

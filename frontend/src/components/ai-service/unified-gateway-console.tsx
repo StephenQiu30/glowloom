@@ -546,7 +546,35 @@ export function UnifiedGatewayConsole({
                   </TableRow>
                 ) : (
                   filteredModels.map((m, mIdx) => {
-                    const activeRoutes = m.configured_routes ?? m.routes ?? [];
+                    const activeRoutes = (
+                      m.configured_routes ??
+                      m.routes ??
+                      []
+                    ).filter(
+                      (r) =>
+                        r.enabled !== false &&
+                        r.channel_enabled !== false &&
+                        r.has_active_credential !== false &&
+                        !r.upstream_delisted,
+                    );
+                    const meter =
+                      m.capability === "image"
+                        ? "按张计费"
+                        : m.capability === "video"
+                          ? "视频 Token"
+                          : "按 Token 计费";
+                    const pricing =
+                      m.published_chat || m.published_media
+                        ? meter
+                        : !activeRoutes.length
+                          ? "待连接"
+                          : activeRoutes.some(
+                                (r) => r.can_review_text || r.can_review_media,
+                              )
+                            ? m.enabled
+                              ? meter + " · 待核价"
+                              : "待启用"
+                            : "规则待适配";
                     return (
                       <TableRow key={m.id || m.code || mIdx}>
                         <TableCell>
@@ -620,13 +648,7 @@ export function UnifiedGatewayConsole({
                         <TableCell>
                           <span className="text-xs text-muted-foreground">
                             {releaseManaged(m)
-                              ? m.published_chat || m.published_media
-                                ? m.capability === "image"
-                                  ? "按张计费"
-                                  : "按 Token 计费"
-                                : activeRoutes.some((r) => r.can_review_text)
-                                  ? "按 Token · 待核价"
-                                  : "暂无生效价"
+                              ? pricing
                               : m.pricing_mode
                                 ? (pricingModeLabels[m.pricing_mode] ??
                                   m.pricing_mode)

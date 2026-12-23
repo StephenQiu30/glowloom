@@ -161,7 +161,14 @@ export function ChannelPricingReview({
                     managed &&
                     !active && (
                       <p className="text-sm">
-                        请在「模型与路由」核对线路和计费规则。核验通过前，此渠道不参与调用。
+                        {!model?.enabled
+                          ? "模型已停用，请先启用。"
+                          : !route.enabled ||
+                              !route.channel_enabled ||
+                              !route.has_active_credential ||
+                              route.upstream_delisted
+                            ? "请检查渠道、密钥及上游授权。"
+                            : "计费规则待适配，暂不能发布。"}
                       </p>
                     )
                   )}

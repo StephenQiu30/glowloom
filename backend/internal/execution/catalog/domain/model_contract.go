@@ -18,12 +18,12 @@ type ParameterContract struct {
 // IsSeedanceTokenModel identifies the exact reviewed video SKUs. Model-name
 // prefixes must not grant new versions a pricing or estimation contract.
 func IsSeedanceTokenModel(model string) bool {
-	return slices.Contains([]string{"doubao-seedance-2-0-260128", "doubao-seedance-2-0-fast-260128", "doubao-seedance-2-0-mini-260615", "doubao-seedance-2-5-260628", "doubao-seedance-2-5-flash-261115"}, model)
+	return slices.Contains([]string{"doubao-seedance-2-0-260128", "doubao-seedance-2-0-fast-260128", "doubao-seedance-2-0-mini-260615", "doubao-seedance-2-6-261215", "doubao-seedance-2-5-260628", "doubao-seedance-2-5-flash-261115"}, model)
 }
 
-// IsSeedance25Model identifies the SKUs that require adaptive video geometry.
-func IsSeedance25Model(model string) bool {
-	return model == "doubao-seedance-2-5-260628" || model == "doubao-seedance-2-5-flash-261115"
+// UsesAdaptiveSeedanceGeometry identifies the SKUs that require adaptive video geometry.
+func UsesAdaptiveSeedanceGeometry(model string) bool {
+	return model == "doubao-seedance-2-6-261215" || model == "doubao-seedance-2-5-260628" || model == "doubao-seedance-2-5-flash-261115"
 }
 
 // IsArkImageGroupModel identifies the installed Seedream group-generation SKU.
@@ -65,7 +65,7 @@ func SupportsReleaseMedia(adapter, capability string, version ModelVersion) bool
 			case "text2video", "image2video", "omni_reference", "avatar", "motion":
 				return false
 			case "video_edit", "video_extend":
-				return adapter != "volcengine_ark" || !IsSeedance25Model(version.ProviderModelID)
+				return adapter != "volcengine_ark" || !UsesAdaptiveSeedanceGeometry(version.ProviderModelID)
 			default:
 				return true
 			}
@@ -102,8 +102,11 @@ func ModelParameterContract(model string) (map[string]ParameterContract, bool) {
 	if IsSeedanceTokenModel(model) {
 		maxDuration := int64(15000)
 		resolutions := []string{"480p", "720p", "1080p", "4k"}
-		if IsSeedance25Model(model) {
+		if UsesAdaptiveSeedanceGeometry(model) {
 			maxDuration = 30000
+			if model == "doubao-seedance-2-6-261215" {
+				resolutions = resolutions[1:]
+			}
 		}
 		if model == "doubao-seedance-2-0-fast-260128" || model == "doubao-seedance-2-0-mini-260615" || model == "doubao-seedance-2-5-flash-261115" {
 			resolutions = []string{"480p", "720p"}

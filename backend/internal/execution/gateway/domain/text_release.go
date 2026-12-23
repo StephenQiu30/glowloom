@@ -78,7 +78,19 @@ func (m Model) validRelease() bool {
 		case ArkImagePixels:
 			return m.Capability == "image.generate" && m.Price.MediaTariff != nil && m.Price.MediaTariff.Meter == ArkImagePixels && m.VideoMetering == nil
 		case ArkVideoTokens:
-			return m.Capability == "video.generate" && m.VideoMetering != nil && m.VideoMetering.ReferenceTable != nil && len(m.Price.VideoRates) > 0
+			if m.Capability != "video.generate" || m.VideoMetering == nil || len(m.Price.VideoRates) == 0 {
+				return false
+			}
+			if m.VideoMetering.ReferenceTable != nil {
+				return true
+			}
+			// Without a reviewed floor, admit only modes with no video input.
+			for _, mode := range m.Modes {
+				if mode != "text2video" && mode != "image2video" {
+					return false
+				}
+			}
+			return len(m.Modes) > 0 && m.VideoMetering.MaxReferenceSeconds == 0
 		}
 		return false
 	}

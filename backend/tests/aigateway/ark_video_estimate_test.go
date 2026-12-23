@@ -29,6 +29,9 @@ func TestArkVideoEstimateMatchesOfficialPricing(t *testing.T) {
 		reference, output, count       int64
 		want                           string
 	}{
+		{"2.6 720p", "doubao-seedance-2-6-261215", "720p", "16:9", 0, 5, 1, "7.56"},
+		{"2.6 1080p", "doubao-seedance-2-6-261215", "1080p", "16:9", 0, 5, 1, "18.71"},
+		{"2.6 4k", "doubao-seedance-2-6-261215", "4k", "16:9", 0, 5, 1, "30.13"},
 		{"console screenshot", standard, "720p", "16:9", 5, 15, 1, "22.68"},
 		{"console long reference", standard, "720p", "16:9", 15, 15, 1, "27.22"},
 		{"console fractional threshold", standard, "720p", "16:9", 2, 4, 1, "6.35"},
@@ -70,6 +73,14 @@ func TestArkVideoEstimateMatchesOfficialPricing(t *testing.T) {
 		func(in *domain.ArkVideoEstimateInput) { in.OutputSeconds = 16 },
 		func(in *domain.ArkVideoEstimateInput) { in.Count = 0 },
 		func(in *domain.ArkVideoEstimateInput) { in.Model = "unknown" },
+		func(in *domain.ArkVideoEstimateInput) {
+			in.Model = "doubao-seedance-2-6-261215"
+			in.ReferenceSeconds = 5
+		},
+		func(in *domain.ArkVideoEstimateInput) {
+			in.Model = "doubao-seedance-2-6-261215"
+			in.Resolution = "480p"
+		},
 	} {
 		invalid := in
 		change(&invalid)

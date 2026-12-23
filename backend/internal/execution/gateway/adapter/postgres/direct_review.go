@@ -17,6 +17,7 @@ import (
 
 // DirectReview uses mutually exclusive token counters. Amounts never come from the client.
 type DirectReview struct {
+	FX         string    `json:"fx,omitempty"`
 	ModelID    uuid.UUID `json:"model_id"`
 	RouteID    uuid.UUID `json:"route_id"`
 	Multiplier string    `json:"multiplier"`
@@ -55,6 +56,7 @@ type DirectPreview struct {
 }
 
 type directCandidate struct {
+	Currency                                                                           string
 	Mode                                                                               string
 	UpstreamRevisionID                                                                 uuid.UUID
 	Modes                                                                              []byte
@@ -71,7 +73,7 @@ func candidate(tx *gorm.DB, in DirectReview) (directCandidate, error) {
  t.input_rate::text input,t.cached_rate::text cached,t.output_rate::text output,
  o.input_rate::text off_input,o.cached_rate::text off_cached,o.output_rate::text off_output
  FROM ai.direct_text_candidate d JOIN catalog.reference_tariff t ON t.id=d.reference_id
- JOIN catalog.reference_tariff o ON o.upstream_revision_id=t.upstream_revision_id AND o.source_id=t.source_id AND o.currency=t.currency AND o.service_tier='off_peak'
+ LEFT JOIN catalog.reference_tariff o ON o.upstream_revision_id=t.upstream_revision_id AND o.source_id=t.source_id AND o.currency=t.currency AND o.service_tier='off_peak'
  WHERE d.model_id=? AND d.route_id=? AND d.model_enabled`, in.ModelID, in.RouteID).Scan(&c)
 	if q.Error != nil {
 		return c, q.Error
@@ -90,7 +92,7 @@ func (c directCandidate) example(in DirectReview, off bool) (BandExample, error)
 	if err != nil {
 		return b, err
 	}
-	if t.OffPeak == nil {
+	if off && t.OffPeak == nil {
 		return b, domain.ErrUnavailable
 	}
 	if off {
@@ -98,7 +100,7 @@ func (c directCandidate) example(in DirectReview, off bool) (BandExample, error)
 	}
 	t.Schedule = ""
 	t.OffPeak = nil
-	p := domain.Price{Currency: "CNY", Multiplier: "1", FX: "1", Discount: "1", TextTariff: t}
+	p := domain.Price{Currency: c.Currency, Multiplier: "1", FX: in.FX, Discount: "1", TextTariff: t}
 	u := domain.Usage{Input: in.Input + in.Cached, CacheRead: in.Cached, Output: in.Output}
 	if b.Purchase, err = p.FlatTextCNY(); err != nil {
 		return b, err
@@ -137,6 +139,12 @@ func (s *Store) PreviewDirect(ctx context.Context, in DirectReview, key []byte) 
 		if err != nil {
 			return err
 		}
+		if c.Currency == "CNY" && in.FX == "" {
+			in.FX = "1"
+		}
+		if !saleFactor.MatchString(in.FX) || (c.Currency == "CNY" && in.FX != "1") {
+			return domain.ErrInvalid
+		}
 		if !saleFactor.MatchString(in.Multiplier) || in.Input < 0 || in.Cached < 0 || in.Output < 0 || in.Output > c.MaxOutputTokens || in.Input > c.ContextTokens || in.Cached > c.ContextTokens || in.Input+in.Cached < 1 || in.Input+in.Cached+in.Output > c.ContextTokens {
 			return domain.ErrInvalid
 		}
@@ -144,8 +152,10 @@ func (s *Store) PreviewDirect(ctx context.Context, in DirectReview, key []byte) 
 		if out.Peak, err = c.example(in, false); err != nil {
 			return err
 		}
-		if out.OffPeak, err = c.example(in, true); err != nil {
-			return err
+		if c.ServiceTier != "standard" {
+			if out.OffPeak, err = c.example(in, true); err != nil {
+				return err
+			}
 		}
 		expires := time.Now().Add(10 * time.Minute).Unix()
 		out.Confirmation = DirectConfirmation{in, expires, s.signReview(key, in, expires, c)}
@@ -220,7 +230,11 @@ func (s *Store) confirmRoute(ctx context.Context, cmd DirectConfirmation, key []
 			return tx.Raw("SELECT ciphertext FROM ai.channel_credential WHERE id=? AND channel_id=? AND key_id=?", c.CredentialID, c.ChannelID, c.KeyID).Row().Scan(&route.Ciphertext)
 		}
 		var ref ModelPublication
-		q = tx.Raw("SELECT * FROM ai.review_direct_route(?,?,?,?,?,?,?,?,?)", s.actor.ID, s.actor.SessionID, in.RouteID, c.CredentialID, c.ReferenceID, in.Multiplier, evidence, confirmation, media).Scan(&ref)
+		fx := in.FX
+		if media {
+			fx = "1"
+		}
+		q = tx.Raw("SELECT * FROM ai.review_direct_route(?,?,?,?,?,?,?,?,?,?)", s.actor.ID, s.actor.SessionID, in.RouteID, c.CredentialID, c.ReferenceID, in.Multiplier, evidence, confirmation, media, fx).Scan(&ref)
 		if q.Error != nil {
 			return q.Error
 		}

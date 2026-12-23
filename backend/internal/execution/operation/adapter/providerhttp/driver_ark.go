@@ -162,7 +162,7 @@ func (d *VolcengineArkDriver) Submit(ctx context.Context, c *Client, input appli
 		}
 		payload["thinking"] = map[string]string{"type": mode}
 	}
-	seedance25 := input.Config.AdapterKey == "volcengine_ark" && catalogdomain.IsSeedance25Model(input.ModelID)
+	seedance25 := input.Config.AdapterKey == "volcengine_ark" && catalogdomain.UsesAdaptiveSeedanceGeometry(input.ModelID)
 	if seedance25 && input.Capability == "video.generate" {
 		switch input.Mode {
 		case "image2video":

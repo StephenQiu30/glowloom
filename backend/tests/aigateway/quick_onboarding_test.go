@@ -27,6 +27,7 @@ func TestSeedancePresetsCheckKeyAndEnableWithoutGeneratingOrCharging(t *testing.
 		{"ark-video", "doubao-seedance-2-0-260128"},
 		{"ark-video-25-flash", "doubao-seedance-2-5-flash-261115"},
 		{"ark-video-25", "doubao-seedance-2-5-260628"},
+		{"ark-video-26", "doubao-seedance-2-6-261215"},
 	} {
 		t.Run(item.key, func(t *testing.T) {
 			db, fixtureStore, _, actor := fixture(t)

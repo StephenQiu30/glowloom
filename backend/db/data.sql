@@ -155,6 +155,7 @@ $model_presets$
 {"slug":"volcengine-ark","ordinal":28,"model":{"adapter_key":"volcengine_ark","capability":"video.generate","display_name":"Seedance 2.0 Fast","execution":{"expected_max_ms":600000,"limits":{"max_outputs":1,"roles":{"_total_images":9,"first_frame":{"max_count":1,"min_count":1,"types":["image"],"for_modes":["image2video"]},"last_frame":{"max_count":1,"types":["image"],"for_modes":["image2video"]},"reference_image":{"max_count":9,"types":["image"],"for_modes":["omni_reference"]},"subject":{"max_count":9,"types":["image"],"for_modes":["omni_reference"]},"_total_videos":3,"reference_video":{"max_count":3,"types":["video"],"for_modes":["omni_reference"]},"_total_audios":3,"reference_audio":{"max_count":3,"types":["audio"],"for_modes":["omni_reference"]}}},"param_schema":[{"field":"duration_ms","label":"视频时长（毫秒）","component":"input","type":"integer","min":4000,"max":15000,"step":1000,"default":5000},{"field":"resolution","label":"分辨率","component":"select","type":"string","enum":["480p","720p"],"default":"720p"},{"field":"aspect_ratio","label":"画面比例","component":"select","type":"string","enum":["16:9","9:16","1:1"],"default":"16:9"}],"supports_query":true},"key":"ark-video-fast","lifecycle":"active","modes":["text2video","image2video","omni_reference"],"provider_model_id":"doubao-seedance-2-0-fast-260128","requires_model_selection":false,"reviewed_at":"2026-10-28","source_url":"https://docs.volcengine.com/docs/ark/model-list?lang=zh","metering_strategy":"seedance_video_tokens_v1"},"preset_version_id":"6da07a13-0000-4000-8000-000000000001"},
 {"slug":"volcengine-ark","ordinal":29,"model":{"adapter_key":"volcengine_ark","capability":"video.generate","display_name":"Seedance 2.0 Mini","execution":{"expected_max_ms":600000,"limits":{"max_outputs":1,"roles":{"_total_images":9,"first_frame":{"max_count":1,"min_count":1,"types":["image"],"for_modes":["image2video"]},"last_frame":{"max_count":1,"types":["image"],"for_modes":["image2video"]},"reference_image":{"max_count":9,"types":["image"],"for_modes":["omni_reference"]},"subject":{"max_count":9,"types":["image"],"for_modes":["omni_reference"]},"_total_videos":3,"reference_video":{"max_count":3,"types":["video"],"for_modes":["omni_reference"]},"_total_audios":3,"reference_audio":{"max_count":3,"types":["audio"],"for_modes":["omni_reference"]}}},"param_schema":[{"field":"duration_ms","label":"视频时长（毫秒）","component":"input","type":"integer","min":4000,"max":15000,"step":1000,"default":5000},{"field":"resolution","label":"分辨率","component":"select","type":"string","enum":["480p","720p"],"default":"720p"},{"field":"aspect_ratio","label":"画面比例","component":"select","type":"string","enum":["16:9","9:16","1:1"],"default":"16:9"}],"supports_query":true},"key":"ark-video-mini","lifecycle":"active","modes":["text2video","image2video","omni_reference"],"provider_model_id":"doubao-seedance-2-0-mini-260615","requires_model_selection":false,"reviewed_at":"2026-10-28","source_url":"https://docs.volcengine.com/docs/ark/model-list?lang=zh","metering_strategy":"seedance_video_tokens_v1"},"preset_version_id":"6da07a13-0000-4000-8000-000000000001"},
 {"slug":"volcengine-ark","ordinal":23,"model":{"adapter_key":"volcengine_ark","capability":"image.generate","display_name":"Seedream 5.0 Lite","execution":{"expected_max_ms":120000,"limits":{"max_outputs":1,"roles":{"_total_images":8,"reference_image":{"max_count":8,"types":["image"],"for_modes":["image2image"]},"subject":{"max_count":8,"types":["image"],"for_modes":["image2image"]}}},"param_schema":[{"field":"size","label":"图像尺寸","component":"select","type":"string","enum":["2K","4K"],"default":"2K"}],"supports_query":false},"key":"ark-image-lite-50","lifecycle":"retired","max_outputs":1,"modes":["text2image","image2image"],"provider_model_id":"doubao-seedream-5-0-260128","requires_model_selection":false,"reviewed_at":"2026-12-09","source_url":"https://docs.volcengine.com/docs/ark/model-deprecation-notice?lang=zh","metering_strategy":"unverified_metering_v1"},"preset_version_id":"6da07a14-0000-4000-8000-000000000001"},
+{"slug":"volcengine-ark","ordinal":35,"model":{"adapter_key":"volcengine_ark","capability":"video.generate","display_name":"Seedance 2.6","execution":{"expected_max_ms":600000,"limits":{"max_outputs":1,"roles":{"first_frame":{"max_count":1,"min_count":1,"types":["image"],"for_modes":["image2video"]},"last_frame":{"max_count":1,"types":["image"],"for_modes":["image2video"]}}},"param_schema":[{"field":"duration_ms","label":"视频时长（毫秒）","component":"input","type":"integer","min":4000,"max":30000,"step":1000,"default":5000,"for_modes":["text2video","image2video"]},{"field":"resolution","label":"分辨率","component":"select","type":"string","enum":["720p","1080p","4k"],"default":"720p"},{"field":"aspect_ratio","label":"画面比例","component":"select","type":"string","for_modes":["text2video"],"enum":["16:9","9:16","1:1","4:3","3:4","21:9"],"default":"16:9"},{"field":"generate_audio","label":"生成声音","component":"switch","type":"boolean","default":true},{"field":"watermark","label":"视频水印","component":"switch","type":"boolean","default":false}],"supports_query":true},"key":"ark-video-26","lifecycle":"active","modes":["text2video","image2video"],"provider_model_id":"doubao-seedance-2-6-261215","requires_model_selection":false,"reviewed_at":"2026-12-22","source_url":"https://docs.volcengine.com/docs/ark/model-list?lang=zh","metering_strategy":"seedance_video_tokens_v1"},"preset_version_id":"6da07a14-0000-4000-8000-000000000001"},
 {"slug":"volcengine-ark","ordinal":26,"model":{"adapter_key":"volcengine_ark","capability":"video.generate","display_name":"Seedance 2.5","execution":{"expected_max_ms":600000,"limits":{"max_outputs":1,"roles":{"_total_images":30,"_total_videos":10,"_total_audios":10,"first_frame":{"max_count":1,"min_count":1,"types":["image"],"for_modes":["image2video"]},"last_frame":{"max_count":1,"types":["image"],"for_modes":["image2video"]},"reference_image":{"max_count":30,"types":["image"],"for_modes":["omni_reference","video_edit","video_extend"]},"reference_video":{"max_count":10,"types":["video"],"for_modes":["omni_reference","video_edit","video_extend"]},"reference_audio":{"max_count":10,"types":["audio"],"for_modes":["omni_reference","video_edit","video_extend"]},"subject":{"max_count":30,"types":["image","video","audio"],"for_modes":["omni_reference"]}}},"param_schema":[{"field":"duration_ms","label":"视频时长（毫秒）","component":"input","type":"integer","min":4000,"max":30000,"step":1000,"default":5000,"for_modes":["text2video","image2video","omni_reference","video_extend"]},{"field":"resolution","label":"分辨率","component":"select","type":"string","enum":["480p","720p","1080p","4k"],"default":"720p"},{"field":"aspect_ratio","label":"画面比例","component":"select","type":"string","for_modes":["text2video","omni_reference"],"enum":["16:9","9:16","1:1","4:3","3:4","21:9"],"default":"16:9"},{"field":"generate_audio","label":"生成声音","component":"switch","type":"boolean","default":true},{"field":"watermark","label":"视频水印","component":"switch","type":"boolean","default":false}],"supports_query":true},"key":"ark-video-25","lifecycle":"active","modes":["text2video","image2video","omni_reference","video_edit","video_extend"],"provider_model_id":"doubao-seedance-2-5-260628","requires_model_selection":false,"reviewed_at":"2026-10-28","source_url":"https://docs.volcengine.com/docs/ark/model-list?lang=zh","metering_strategy":"seedance_video_tokens_v1"},"preset_version_id":"6da07a14-0000-4000-8000-000000000001"},
 {"slug":"volcengine-ark","ordinal":27,"model":{"adapter_key":"volcengine_ark","capability":"video.generate","display_name":"Seedance 2.0","execution":{"expected_max_ms":600000,"limits":{"max_outputs":1,"roles":{"_total_images":9,"first_frame":{"max_count":1,"min_count":1,"types":["image"],"for_modes":["image2video"]},"last_frame":{"max_count":1,"types":["image"],"for_modes":["image2video"]},"reference_image":{"max_count":9,"types":["image"],"for_modes":["omni_reference"]},"subject":{"max_count":9,"types":["image"],"for_modes":["omni_reference"]},"_total_videos":3,"reference_video":{"max_count":3,"types":["video"],"for_modes":["omni_reference"]},"_total_audios":3,"reference_audio":{"max_count":3,"types":["audio"],"for_modes":["omni_reference"]}}},"param_schema":[{"field":"duration_ms","label":"视频时长（毫秒）","component":"input","type":"integer","min":4000,"max":15000,"step":1000,"default":5000},{"field":"resolution","label":"分辨率","component":"select","type":"string","enum":["480p","720p","1080p","4k"],"default":"720p"},{"field":"aspect_ratio","label":"画面比例","component":"select","type":"string","enum":["16:9","9:16","1:1"],"default":"16:9"},{"field":"generate_audio","label":"生成声音","component":"switch","type":"boolean","default":true},{"field":"watermark","label":"视频水印","component":"switch","type":"boolean","default":false}],"supports_query":true},"key":"ark-video","lifecycle":"active","modes":["text2video","image2video","omni_reference"],"provider_model_id":"doubao-seedance-2-0-260128","requires_model_selection":false,"reviewed_at":"2026-10-28","source_url":"https://docs.volcengine.com/docs/ark/model-list?lang=zh","metering_strategy":"seedance_video_tokens_v1"},"preset_version_id":"6da07a14-0000-4000-8000-000000000001"},
 {"slug":"volcengine-ark","ordinal":28,"model":{"adapter_key":"volcengine_ark","capability":"video.generate","display_name":"Seedance 2.0 Fast","execution":{"expected_max_ms":600000,"limits":{"max_outputs":1,"roles":{"_total_images":9,"first_frame":{"max_count":1,"min_count":1,"types":["image"],"for_modes":["image2video"]},"last_frame":{"max_count":1,"types":["image"],"for_modes":["image2video"]},"reference_image":{"max_count":9,"types":["image"],"for_modes":["omni_reference"]},"subject":{"max_count":9,"types":["image"],"for_modes":["omni_reference"]},"_total_videos":3,"reference_video":{"max_count":3,"types":["video"],"for_modes":["omni_reference"]},"_total_audios":3,"reference_audio":{"max_count":3,"types":["audio"],"for_modes":["omni_reference"]}}},"param_schema":[{"field":"duration_ms","label":"视频时长（毫秒）","component":"input","type":"integer","min":4000,"max":15000,"step":1000,"default":5000},{"field":"resolution","label":"分辨率","component":"select","type":"string","enum":["480p","720p"],"default":"720p"},{"field":"aspect_ratio","label":"画面比例","component":"select","type":"string","enum":["16:9","9:16","1:1"],"default":"16:9"},{"field":"generate_audio","label":"生成声音","component":"switch","type":"boolean","default":true},{"field":"watermark","label":"视频水印","component":"switch","type":"boolean","default":false}],"supports_query":true},"key":"ark-video-fast","lifecycle":"active","modes":["text2video","image2video","omni_reference"],"provider_model_id":"doubao-seedance-2-0-fast-260128","requires_model_selection":false,"reviewed_at":"2026-10-28","source_url":"https://docs.volcengine.com/docs/ark/model-list?lang=zh","metering_strategy":"seedance_video_tokens_v1"},"preset_version_id":"6da07a14-0000-4000-8000-000000000001"},
@@ -233,6 +234,9 @@ WITH sources AS (
     UNION ALL SELECT 'volcengine_ark', 'doubao-seedance-2-0-260128', 'CNY', ark,
            ARRAY['每百万视频 Token（无视频参考 / 有视频参考）',
                  '480p / 720p：¥46 / ¥28；1080p：¥51 / ¥31；4K：¥26 / ¥16'], NULL, NULL, NULL FROM sources
+    UNION ALL SELECT 'volcengine_ark', 'doubao-seedance-2-6-261215', 'CNY', 'https://docs.volcengine.com/docs/ark/model-pricing',
+           ARRAY['正式生成，每百万视频 Token（无视频参考 / 有视频参考）',
+                 '720p：¥70 / ¥42；1080p：¥77 / ¥46；4K：¥31 / ¥19','仅开放文生视频及首尾帧'], NULL, NULL, NULL FROM sources
     UNION ALL SELECT 'volcengine_ark', 'doubao-seedance-2-5-260628', 'CNY', ark,
            ARRAY['正式生成，每百万视频 Token（无视频参考 / 有视频参考）',
                  '480p / 720p：¥70 / ¥42；1080p：¥77 / ¥46；4K：¥31 / ¥19', 'Draft 样片与正式生成分开计费'], NULL, NULL, NULL FROM sources
@@ -634,6 +638,9 @@ WITH dimensions(resolution, base_width, base_height, four_width, four_height, sq
            ('doubao-seedance-2-0-260128', 15, '720p', 46, 28),
            ('doubao-seedance-2-0-260128', 15, '1080p', 51, 31),
            ('doubao-seedance-2-0-260128', 15, '4k', 26, 16),
+           ('doubao-seedance-2-6-261215', 30, '720p', 70, 42),
+           ('doubao-seedance-2-6-261215', 30, '1080p', 77, 46),
+           ('doubao-seedance-2-6-261215', 30, '4k', 31, 19),
            ('doubao-seedance-2-5-260628', 30, '480p', 70, 42),
            ('doubao-seedance-2-5-260628', 30, '720p', 70, 42),
            ('doubao-seedance-2-5-260628', 30, '1080p', 77, 46),
@@ -679,11 +686,13 @@ WITH dimensions(resolution, base_width, base_height, four_width, four_height, sq
            ('2.5', '4k', '21:9', ARRAY[1360837,1749648,1944053,2332864,2721675,2916080,3304891,3693702,3888107,4276918,4665728,4860134,5248944,5637755,5832160,6220971,6609782,6804187,7192998,7581808,7776214,8165024,8553835,8748240,9137051,9525862,9720267])
 ), floors AS (
     SELECT series,resolution,jsonb_object_agg(ratio,tokens) AS ratios FROM minimums GROUP BY series,resolution
+    -- No reference-video modes until the independent 2.6 minimum table is verified.
+
 ), profiles AS (
     SELECT model_id, jsonb_build_object(
         'frames_per_second', 24, 'pixels_per_token', 1024,
         'reference_floor_numerator', 2, 'reference_floor_denominator', 3,
-        'min_reference_seconds', 2, 'max_reference_seconds', max_seconds,
+        'min_reference_seconds', CASE WHEN model_id='doubao-seedance-2-6-261215' THEN 0 ELSE 2 END, 'max_reference_seconds', CASE WHEN model_id='doubao-seedance-2-6-261215' THEN 0 ELSE max_seconds END,
         'min_output_seconds', 4, 'max_output_seconds', max_seconds,
         'reference_table', jsonb_build_object('version','seedance-' || floors.series || '-20261221',
             'values',jsonb_object_agg(rate.resolution,floors.ratios)),
@@ -695,7 +704,7 @@ WITH dimensions(resolution, base_width, base_height, four_width, four_height, sq
     ) AS estimate
     FROM model_rates rate
     JOIN dimensions size USING (resolution)
-    JOIN floors ON floors.resolution=rate.resolution AND floors.series=CASE
+    LEFT JOIN floors ON floors.resolution=rate.resolution AND floors.series=CASE
         WHEN model_id LIKE 'doubao-seedance-2-0-%' THEN '2.0'
         WHEN model_id LIKE 'doubao-seedance-2-5-%' THEN '2.5' END
     CROSS JOIN LATERAL (
@@ -710,12 +719,13 @@ WITH dimensions(resolution, base_width, base_height, four_width, four_height, sq
                      ('4:3', four_width, four_height), ('3:4', four_height, four_width),
                      ('1:1', square, square), ('21:9', wide_width, wide_height)) AS pixels(ratio, w, h)
     ) geometry
+    WHERE floors.series IS NOT NULL OR model_id='doubao-seedance-2-6-261215'
     GROUP BY model_id, max_seconds,floors.series
 )
 UPDATE catalog.model_price_preset price
-SET video_estimate = profiles.estimate,
+SET video_estimate = CASE WHEN profiles.estimate->>'max_reference_seconds'='0' THEN profiles.estimate-'reference_table' ELSE profiles.estimate END,
     official_price = jsonb_build_object('unit','per_million_video_tokens','resolutions',profiles.estimate->'resolutions'),
-    official_price_observed_on = DATE '2026-11-27'
+    official_price_observed_on = CASE WHEN profiles.model_id='doubao-seedance-2-6-261215' THEN DATE '2026-12-22' ELSE DATE '2026-11-27' END
 FROM profiles
 WHERE price.adapter_key = 'volcengine_ark' AND price.provider_model_id = profiles.model_id;
 
@@ -733,7 +743,8 @@ WHERE p.adapter_key = 'volcengine_ark'
       'doubao-seedance-2-0-fast-260128',
       'doubao-seedance-2-0-260128',
       'doubao-seedance-2-5-flash-261115',
-      'doubao-seedance-2-5-260628'
+      'doubao-seedance-2-5-260628',
+      'doubao-seedance-2-6-261215'
   );
 
 -- https://www.volcengine.com/docs/82379/1330310 (2026-11-13), images/minute.
@@ -874,7 +885,7 @@ BEGIN
  WHERE m.preset_version_id=v AND m.payload->>'lifecycle'='active'
  AND p.adapter_key='volcengine_ark' AND p.currency='CNY' AND p.official_price_observed_on IS NOT NULL
  AND ((m.payload->>'capability'='image.generate' AND p.gateway_media_tariff->>'meter'='ark_image_pixels_v1')
-   OR (m.payload->>'capability'='video.generate' AND p.video_estimate ? 'reference_table' AND p.quick_onboarding IS NOT NULL))
+   OR (m.payload->>'capability'='video.generate' AND (p.video_estimate ? 'reference_table' OR p.video_estimate->>'max_reference_seconds'='0') AND p.quick_onboarding IS NOT NULL))
  LOOP
   spec_id := ('c7448f85-7e52-4673-a2e2-cf832c416' || lpad(media.ordinal::text,3,'0'))::uuid;
   parameter_id := ('c7448f85-7e52-4673-a2e2-cf832c417' || lpad(media.ordinal::text,3,'0'))::uuid;

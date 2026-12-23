@@ -41,7 +41,7 @@ func (p ArkQuickOnboarding) SeedanceDraft(key, name string, profile ArkVideoEsti
 		return Model{}, Price{}, MediaInput{}, ErrInvalid
 	}
 	modes := []string{"text2video"}
-	adaptive := catalog.IsSeedance25Model(name)
+	adaptive := catalog.UsesAdaptiveSeedanceGeometry(name)
 	if catalog.IsSeedanceTokenModel(name) {
 		modes = append(modes, "image2video")
 	}

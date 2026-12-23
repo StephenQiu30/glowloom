@@ -324,6 +324,7 @@ type LogicalModelRoute struct {
 	ChannelAPIFormat    APIFormat             `json:"channel_api_format,omitempty"`
 	ChannelBaseURL      string                `json:"channel_base_url,omitempty"`
 	HasActiveCredential bool                  `json:"has_active_credential"`
+	ReviewCurrency      string                `json:"review_currency,omitempty"`
 	CanReviewText       bool                  `json:"can_review_text"`
 	CanReviewMedia      bool                  `json:"can_review_media"`
 	ChannelEnabled      bool                  `json:"channel_enabled"`

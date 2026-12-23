@@ -2591,6 +2591,7 @@ declare namespace API {
 
   type DirectReview = {
     cached_input?: number;
+    fx?: string;
     model_id?: string;
     multiplier?: string;
     output?: number;
@@ -5321,6 +5322,7 @@ declare namespace API {
     priority?: number;
     protocol?: Protocol;
     purchase_price?: PriceSpec;
+    review_currency?: string;
     revision_id?: string;
     updated_at?: string;
     upstream_delisted?: boolean;

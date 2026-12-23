@@ -683,3 +683,36 @@ func TestTextReleaseAdminHTTP(t *testing.T) {
 	require.NoError(t, f.db.Exec(`UPDATE identity."user" SET platform_epoch=platform_epoch+1 WHERE id=?`, f.actor.ID).Error)
 	require.Equal(t, 403, publish(string(raw)).Code)
 }
+
+func TestOpenAIDirect(t *testing.T) {
+	f := newReleaseAccount(t)
+	ctx, db := t.Context(), f.db
+	_, err := f.catalog.SaveChannel(ctx, catalog.SaveChannelInput{
+		Name: f.name, PresetID: "openai", APIFormat: "openai", BaseURL: "https://api.openai.com/v1",
+		APIKey: "isolated-text-fixture", QuotaGroup: uuid.NewString(), MaxConcurrency: 1, RPMLimit: 10,
+		SelectedModels: []gwmodel.ChannelModelSelection{{LogicalCode: f.name, UpstreamModelID: "gpt-4o", Capability: "chat", Enabled: true, Protocol: "openai_chat"}},
+	})
+	require.NoError(t, err)
+	f.cmd = pg.ModelPublication{VerificationID: uuid.New(), SaleVersionID: uuid.New(), PurchaseVersionID: uuid.New()}
+	require.NoError(t, db.Raw("SELECT id FROM ai.logical_model WHERE code=?", f.name).Row().Scan(&f.cmd.ModelID))
+
+	r := f.adminModel(t).ConfiguredRoutes[0]
+	require.True(t, r.CanReviewText)
+	key := []byte(uuid.NewString()[:32])
+	in := pg.DirectReview{ModelID: f.cmd.ModelID, RouteID: r.ID, Multiplier: "1.5", Input: 10000, Cached: 2000, Output: 1000}
+	_, err = f.store.PreviewDirect(ctx, in, key)
+	require.ErrorIs(t, err, domain.ErrInvalid)
+	in.FX = "7"
+	preview, err := f.store.PreviewDirect(ctx, in, key)
+	require.NoError(t, err)
+	require.EqualValues(t, 262500, preview.Peak.PurchaseMicros)
+	require.EqualValues(t, 393750, preview.Peak.SaleMicros)
+	discover := func(context.Context, domain.Route) ([]string, error) { return []string{"gpt-4o"}, nil }
+	bad := preview.Confirmation
+	bad.Review.FX = "8"
+	_, err = f.store.ConfirmDirect(ctx, bad, key, discover)
+	require.ErrorIs(t, err, domain.ErrConflict)
+	_, err = f.store.ConfirmDirect(ctx, preview.Confirmation, key, discover)
+	require.NoError(t, err)
+	require.True(t, f.adminModel(t).Available)
+}

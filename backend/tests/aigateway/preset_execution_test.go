@@ -321,7 +321,7 @@ func (f *presetExecution) respond(req *http.Request) (*http.Response, error) {
 			require.Equal(t, true, body["generate_audio"])
 			require.Equal(t, false, body["watermark"])
 		}
-		if catalog.IsSeedance25Model(f.upstream) {
+		if catalog.UsesAdaptiveSeedanceGeometry(f.upstream) {
 			switch f.mode {
 			case "image2video":
 				require.Equal(t, "adaptive", body["ratio"])

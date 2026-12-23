@@ -286,7 +286,7 @@ func (c *Client) mediaRequest(ctx context.Context, d application.Dispatch, confi
 	}
 	// The installed Ark driver forces adaptive for this native model/mode.
 	// Refuse a conflicting confirmed ratio before resolving or sending inputs.
-	if config.AdapterKey == "volcengine_ark" && catalog.IsSeedance25Model(d.Route.UpstreamModel) && in.Capability == "video.generate" &&
+	if config.AdapterKey == "volcengine_ark" && catalog.UsesAdaptiveSeedanceGeometry(d.Route.UpstreamModel) && in.Capability == "video.generate" &&
 		(in.Mode == "image2video" || in.Mode == "video_edit" || in.Mode == "video_extend") {
 		for _, name := range []string{"ratio", "aspect_ratio"} {
 			if value, present := in.Params[name]; present && value != "adaptive" {

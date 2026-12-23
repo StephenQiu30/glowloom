@@ -64,7 +64,7 @@ func (f *releaseFixture) publishMedia(ctx context.Context, t *testing.T) domain.
 }
 
 func TestMediaReleaseContracts(t *testing.T) {
-	for _, model := range []string{seedreamPro, seedream55, "doubao-seedream-5-0-flash-260915", seedance20, "doubao-seedance-2-0-fast-260128", "doubao-seedance-2-0-mini-260615", "doubao-seedance-2-5-260628", "doubao-seedance-2-5-flash-261115"} {
+	for _, model := range []string{seedreamPro, seedream55, "doubao-seedream-5-0-flash-260915", seedance20, "doubao-seedance-2-0-fast-260128", "doubao-seedance-2-0-mini-260615", "doubao-seedance-2-5-260628", "doubao-seedance-2-5-flash-261115", "doubao-seedance-2-6-261215"} {
 		t.Run(model, func(t *testing.T) {
 			f := mediaReviews(t, model)
 			_, err := f.store.PublishTextRelease(t.Context(), f.cmd)
@@ -73,7 +73,10 @@ func TestMediaReleaseContracts(t *testing.T) {
 			require.NotEmpty(t, m.Parameters)
 			require.Equal(t, model, m.Release.ResponseModel)
 			require.Positive(t, m.PurchaseCap)
-			if m.VideoMetering != nil {
+			if model == "doubao-seedance-2-6-261215" {
+				require.ElementsMatch(t, []string{"text2video", "image2video"}, m.Modes)
+				require.Nil(t, m.VideoMetering.ReferenceTable)
+			} else if m.VideoMetering != nil {
 				require.NotEmpty(t, m.VideoMetering.ReferenceTable.Version)
 			}
 		})
@@ -128,7 +131,7 @@ func TestMediaReleaseProviderReferences(t *testing.T) {
 	ctx := t.Context()
 	store := catalog.NewStore(database(t), nil)
 	var listed []gwmodel.CatalogModel
-	for _, id := range []string{seedreamPro, seedream55, "doubao-seedream-5-0-flash-260915", seedance20, "doubao-seedance-2-0-fast-260128", "doubao-seedance-2-0-mini-260615", "doubao-seedance-2-5-260628", "doubao-seedance-2-5-flash-261115"} {
+	for _, id := range []string{seedreamPro, seedream55, "doubao-seedream-5-0-flash-260915", seedance20, "doubao-seedance-2-0-fast-260128", "doubao-seedance-2-0-mini-260615", "doubao-seedance-2-5-260628", "doubao-seedance-2-5-flash-261115", "doubao-seedance-2-6-261215"} {
 		listed = append(listed, gwmodel.CatalogModel{ID: id, Source: "live"})
 	}
 	refs, err := store.ModelReferences(ctx, catalog.DiscoveryRequest{PresetID: "volcengine_ark"}, listed)
@@ -141,7 +144,7 @@ func TestMediaReleaseProviderReferences(t *testing.T) {
 		require.Nil(t, item.PriceReference, "the text price DTO cannot express media tiers")
 		require.NotEmpty(t, item.CapabilitySpec["modes"])
 	}
-	require.Len(t, seen, 8)
+	require.Len(t, seen, 9)
 	require.Equal(t, "volcengine/seedance-2.0", seen[seedance20].LogicalCode)
 	require.Equal(t, "volcengine/seedream-5.5", seen[seedream55].LogicalCode)
 	require.Equal(t, "Seedream 5.0 Pro", seen[seedreamPro].DisplayName)
@@ -205,7 +208,7 @@ func mediaChannel(t *testing.T, upstream string, onlyModes ...string) (*releaseF
 }
 
 func TestDirectMedia(t *testing.T) {
-	for _, upstream := range []string{seedreamPro, seedream55, "doubao-seedream-5-0-flash-260915", seedance20, "doubao-seedance-2-0-fast-260128", "doubao-seedance-2-0-mini-260615", "doubao-seedance-2-5-260628", "doubao-seedance-2-5-flash-261115"} {
+	for _, upstream := range []string{seedreamPro, seedream55, "doubao-seedream-5-0-flash-260915", seedance20, "doubao-seedance-2-0-fast-260128", "doubao-seedance-2-0-mini-260615", "doubao-seedance-2-5-260628", "doubao-seedance-2-5-flash-261115", "doubao-seedance-2-6-261215"} {
 		t.Run(upstream, func(t *testing.T) {
 			f, ch, _, _, _, _, _ := mediaChannel(t, upstream)
 			ctx := t.Context()
@@ -217,6 +220,9 @@ func TestDirectMedia(t *testing.T) {
 			require.NoError(t, err)
 			require.NotEmpty(t, preview.Rates)
 			require.Positive(t, preview.Credits)
+			if upstream == "doubao-seedance-2-6-261215" {
+				require.EqualValues(t, 7560000, preview.PurchaseMicros)
+			}
 			require.Equal(t, preview.PurchaseMicros*3, preview.SaleMicros*2)
 			pending := f.adminModel(t)
 			require.False(t, pending.Available)

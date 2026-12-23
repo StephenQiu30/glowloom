@@ -102,12 +102,12 @@ func validateRoute(model domain.Model, route domain.Route, concurrency, rpm int)
 		}
 		if meter := model.VideoMetering; meter != nil {
 			limits := catalog.SeedanceReferences(route.UpstreamModel)
-			if meter.AdaptiveInputs != catalog.IsSeedance25Model(route.UpstreamModel) ||
+			if meter.AdaptiveInputs != catalog.UsesAdaptiveSeedanceGeometry(route.UpstreamModel) ||
 				limits.Image > 0 && (meter.References == nil || *meter.References != limits) {
 				return domain.ErrInvalid
 			}
 		}
-		if config.AdapterKey == "volcengine_ark" && catalog.IsSeedance25Model(route.UpstreamModel) && model.VideoMetering == nil {
+		if config.AdapterKey == "volcengine_ark" && catalog.UsesAdaptiveSeedanceGeometry(route.UpstreamModel) && model.VideoMetering == nil {
 			return domain.ErrInvalid
 		}
 		for name := range model.Parameters {

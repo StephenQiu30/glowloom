@@ -72,9 +72,9 @@ export function PublishedTerms({ model }: { model: API.LogicalModel }) {
                     ? "路由停用"
                     : candidate.has_active_credential === false
                       ? "无有效密钥"
-                      : candidate.can_review_text
+                      : candidate.can_review_text || candidate.can_review_media
                         ? "待核价"
-                        : "待核对"}
+                        : "规则待适配"}
             </Badge>
           </div>
         ))}
