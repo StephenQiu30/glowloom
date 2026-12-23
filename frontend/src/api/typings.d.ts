@@ -1999,6 +1999,7 @@ declare namespace API {
   type DecisionInput = {
     action?: string;
     candidate_hash?: string;
+    content?: string;
     expected_authorization_revision?: number;
     proposal_id?: string;
     request_id?: string;
