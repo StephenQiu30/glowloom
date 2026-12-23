@@ -726,4 +726,62 @@ describe('Pi runtime completeness, gateway adapter, and context compaction', () 
     });
     expect(saveContextSummary).toHaveBeenCalledTimes(1);
   });
+
+  it('exposes the stateful Pi Agent via onAgentReady and supports live steer() mid-run', async () => {
+    let turns = 0;
+    const seenUserTexts: string[] = [];
+    let liveAgent: import('@earendil-works/pi-agent-core').Agent | undefined;
+    const producer = createScopedPiProducer({
+      streamFactory: createStubStreamFactory(async transcript => {
+        turns += 1;
+        const users = transcript.messages
+          .filter(m => m.role === 'user')
+          .map(m => (typeof m.content === 'string' ? m.content : ''));
+        seenUserTexts.push(users.at(-1) ?? '');
+        if (turns === 1) {
+          return {
+            toolCalls: [{id: 'tc-1', name: 'read_info', arguments: {}}],
+            stopReason: 'toolUse',
+          };
+        }
+        return {
+          text: `已按纠偏完成：${users.at(-1) ?? ''}`,
+          stopReason: 'stop',
+        };
+      }),
+      prompts,
+      workspace: undefined,
+      stageOnly: false,
+      experts: [],
+    });
+
+    const result = await producer.generate('初始任务：生成四镜', {
+      maxSteps: 4,
+      abortSignal: new AbortController().signal,
+      onAgentReady: agent => {
+        liveAgent = agent;
+      },
+      toolsets: {
+        glowloom: {
+          read_info: {
+            mcp: {_meta: {effect: 'read', roles: ['producer']}},
+            inputSchema: z.object({}),
+            async execute() {
+              liveAgent?.steer({
+                role: 'user',
+                content: '改令：改成两镜夜景',
+                timestamp: Date.now(),
+              });
+              return 'read-ok';
+            },
+          },
+        },
+      },
+    });
+
+    expect(liveAgent).toBeDefined();
+    expect(turns).toBe(2);
+    expect(seenUserTexts).toEqual(['初始任务：生成四镜', '改令：改成两镜夜景']);
+    expect(result.text).toBe('已按纠偏完成：改令：改成两镜夜景');
+  });
 });
