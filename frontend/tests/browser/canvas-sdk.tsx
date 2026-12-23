@@ -18,6 +18,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { useSync } from "@glowloom/canvas/sync/react";
+import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import * as Y from "yjs";
 import {
@@ -215,15 +216,16 @@ function Board({
     roomId: "storyboard",
     actorId,
     writable: true,
-    connect: () => ({ doc: awareness.doc, awareness }),
+    connect: () => {
+      // Count connection attempts, including those disposed during development replay.
+      const root = document.documentElement;
+      root.dataset.joins = String(Number(root.dataset.joins ?? 0) + 1);
+      return { doc: awareness.doc, awareness };
+    },
   });
-  if (room.status === "error")
-    return <button onClick={room.retry}>重新连接</button>;
-  if (room.status === "loading") return <span role="status">正在同步</span>;
   return (
     <Canvas
-      store={room.store}
-      presence={room.presence}
+      store={room}
       plugins={plugins}
       backgroundMode="dots"
       components={{ Toolbar }}
@@ -235,7 +237,7 @@ function Board({
 }
 const root = createRoot(document.getElementById("root")!);
 root.render(
-  <>
+  <StrictMode>
     <header>
       <h1>双人分镜板</h1>
       <p>拖动标题移动便签，按住 Shift 多选。两边各自撤销。</p>
@@ -248,7 +250,7 @@ root.render(
         <Board actorId="小夏" awareness={right} />
       </section>
     </main>
-  </>,
+  </StrictMode>,
 );
 function dispose() {
   root.unmount();

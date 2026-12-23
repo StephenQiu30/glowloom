@@ -171,12 +171,11 @@ import {useSync, type SyncOptions} from '@glowloom/canvas/sync/react';
 
 export function SharedBoard(options: SyncOptions) {
   const sync = useSync(options);
-  if (sync.status === 'loading') return <span role="status">正在同步</span>;
-  if (sync.status === 'error')
-    return <button onClick={sync.retry}>重新连接</button>;
-  return <Canvas store={sync.store} presence={sync.presence} />;
+  return <Canvas store={sync} />;
 }
 ```
+
+直接传入同步状态时，Canvas 等待首次同步，失败显示重连按钮，成功后自动绑定 store 和在线成员。需要自定义加载和失败界面时，可按下例读取状态。非 React 应用可以从 `@glowloom/canvas/sync` 调用 `createSyncSession(options)`，先订阅 `subscribe`，调用 `start()` 打开，使用 `getSnapshot()` 读取状态，离开时取消订阅并 `stop()`。
 
 已有标准 [y-websocket](https://github.com/yjs/y-websocket) 房间时，安装 `pnpm add y-websocket@3.1.0`，传入官方类和基础地址。连接器只负责接入客户端。房间 ID 编码为一个路径段，地址中不放令牌。生产部署使用 WSS，在服务端验证登录凭证、Origin、房间及写权限。`actorId` 用于显示，`writable` 只限制当前客户端。织光正式画布有独立的鉴权和回执协议，不能将它的地址交给标准 Yjs provider。
 
@@ -211,6 +210,40 @@ export function Room(props: {
   );
 }
 ```
+
+#### 同一页面连接多个房间
+
+每个房间挂载一个调用 `useSync` 的组件，多个组件可以共用一个连接器。若房间分布在不同实例，传入宿主的 `resolve`，它负责按房间选择地址和刷新登录凭据。下面的 `lookup` 由使用端实现，返回不含房间 ID 的 WebSocket 基础地址。相同租户和房间的所有地址必须指向同一份文档。
+
+```tsx
+import {WebsocketProvider} from 'y-websocket';
+import {
+  createWebSocketConnector,
+  type CanvasConnectionRequest,
+} from '@glowloom/canvas/sync';
+
+export function roomConnector(
+  scope: string,
+  lookup: (request: CanvasConnectionRequest) => Promise<string>,
+) {
+  return createWebSocketConnector(WebsocketProvider, {
+    key: scope,
+    resolve: lookup,
+  });
+}
+```
+
+- `key` 标识租户或路由范围，不能放凭据。相同房间 ID 切换租户时必须换 key。独立会话各自持有文档、在线状态、历史和取消信号。
+- 首次接入、断线重拨和页面缓存恢复都重新执行动态解析。宿主可根据 `roomId` 与 `actorId` 调用业务接口，并将 `signal` 交给请求。每次解析和每次握手默认分别限时 15 秒。取消后晚到结果无效。默认将 fetch 的 TypeError 和超时视为临时故障，使用端可传 shouldRetry(error) 区分服务不可用和权限拒绝。首次解析最多额外重试 3 次，已接入的房间遇到临时故障会保留文档并持续退避重试。权限拒绝请抛出普通 Error 或让 shouldRetry 返回 false。服务端永久关闭也不会自动重试。
+- 地址解析不能替代服务端鉴权。访问被撤销时，宿主服务须终止已有连接并拒绝后续写入。需要自定义握手、签名参数或不同协议时，直接传入宿主实现的 `connect`，由宿主管理传输。
+
+#### 高频同步与重连
+
+标准连接器立即发送首笔编辑，连续编辑约每 33 毫秒用 Y.mergeUpdates 合并发送。积累到 64 条或 64 KiB 时提前发送。握手和控制消息直发。主动关闭时尝试发送剩余更新，异常断线时依赖同一份内存文档在重连后补齐差异。关闭页面前仍应等待宿主的持久化确认。
+
+光标和拖动预览只发送最新状态。自定义传输可从 `@glowloom/canvas/sync` 导入 `createPresenceScheduler(send)`，用 `schedule(delayMs)` 合并通知、`cancel()` 取消待发送状态。持久变更不能用此方式丢弃中间操作。`reconnectDelay(failures, baseMs, capMs)` 提供带抖动的指数退避，宿主保留原有的认证、额度、业务回执和重试判断。
+
+#### 文档初始化与恢复
 
 服务端先用下方种子初始化房间。连接器关闭跨标签页广播，首次同步默认等 15 秒。短暂掉线保留同一文档，provider 重连后继续同步。永久关闭会释放文档，未送达的修改没有持久保证。正常离页时主动通知离开，强制断线后的在线标记由房间服务移除，可能延迟至 Awareness 过期。在线状态不代表已持久化。自定义传输可通过 `connect.key` 区分同名房间的不同端点，也可返回 `connection.status()` 和 `connection.subscribe()` 报告状态。
 
@@ -253,7 +286,15 @@ export function openBoard(
 
 独立文档使用 `infinite-canvas/1` 标记，拒绝整图覆盖和织光业务文档。普通 `props.text` 按属性合并，同时修改同一字段不保证逐字符合并。织光业务富文本继续使用已有的 Tiptap / Yjs 绑定。
 
+### 复用已有协作会话
+
+已有房间服务可以实现 `SyncSession<T>`。只需提供 `start()`、`stop()`、`subscribe(notify)` 和 `getSnapshot()`。快照变化时替换引用并通知订阅者。使用 `const view = useSync({session})` 读取原类型的快照。每个房间实例只挂载一次这个 Hook，子组件使用同一个会话。按账号、空间和房间确定实例，重渲染保持引用稳定，切换时创建新实例。构造期间不要连接网络。组件卸载时 Hook 关闭会话。
+
+`usePresence(source)` 可供画布外的成员列表和画布内的光标层共用。数据源提供稳定的 `subscribePresence` 和 `getPresence`，可选 `getLocalActivity`。Hook 保留扩展成员字段。在线信息独立更新，不触发文档提交。宿主仍负责服务端鉴权和持久化确认。
+
 ### 为织光现有画布加功能
+
+织光的正式画布和短剧场景封面使用 frontend 的 `createCanvasSession` 统一读取 CSRF 和校验续期账号。它们各自创建会话，权限、素材、任务等业务逻辑保留在使用端。
 
 在客户端组件中向 `ServiceCanvasWorkspace` 或 `YjsCanvasWorkspace` 传入 `plugins` 和 `onEditorMount`。例如下面的命令同时出现在“更多画布操作”和右键菜单里。
 
@@ -276,7 +317,7 @@ export const insertText = definePlugin({
 
 - 业务节点可以通过 `nodes` 替换已知类型的显示。新增可持久化的业务类型需要相应的数据合同和准入支持。注册一个 React 组件不会扩展服务端白名单。
 - 移动、单独改标题、删除、解组、选择、视口、撤销和重做走宿主能力。业务创建、分组、连接及定位使用 `glowloom.create(type, position?)`、`glowloom.group()`、`glowloom.connect(from, to)`、`glowloom.focus(id)`。这些是传给 `editor.plugins.run` 的命令名和参数。宿主每次只接受一个受支持的文档操作，批量移动可使用 `moveShapes`。整图替换、任意属性覆盖等请求会被拒绝。
-- 正式画布继续使用现有的 WebSocket 会话、Go Canvas 鉴权与持久化、Node 候选计算和个人历史。编辑器状态在宿主提交 React 更新后发布，服务端确认以现有协作会话为准。账号或画布变化时重新绑定编辑器，原插件失效。
+- 正式画布通过 `useSync({session: client})` 托管已有的 `CanvasYjsLiveSession`。页面保留保存提示、权限变化、业务节点及冲突恢复，继续使用现有的 WebSocket 会话、Go Canvas 鉴权与持久化、Node 候选计算和个人历史。编辑器状态在宿主提交 React 更新后发布，服务端确认以现有协作会话为准。账号或画布变化时重新绑定编辑器，原插件失效。
 
 ### 本地验证
 

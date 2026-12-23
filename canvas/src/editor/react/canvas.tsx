@@ -1,4 +1,5 @@
 'use client';
+import type {SyncState} from '../sync.js';
 import {
   useCallback,
   useLayoutEffect,
@@ -63,7 +64,7 @@ export {
 
 export type CanvasProps = Omit<ProviderProps, 'editor' | 'presence'> & {
   editor?: Editor;
-  store?: CanvasStore;
+  store?: CanvasStore | SyncState;
   presence?: CanvasPresence | undefined;
   hideUi?: boolean;
   label?: string;
@@ -75,7 +76,28 @@ export type CanvasProps = Omit<ProviderProps, 'editor' | 'presence'> & {
     OnTheCanvas?: ComponentType;
   };
 };
-export function Canvas({
+export function Canvas(props: CanvasProps) {
+  const {store} = props;
+  if (props.editor && store) throw new Error('Pass either editor or store');
+  if (store && 'status' in store) {
+    if (store.status === 'loading') return <span role="status">正在同步</span>;
+    if (store.status === 'error')
+      return (
+        <button type="button" onClick={store.retry}>
+          重新连接
+        </button>
+      );
+    return (
+      <MountedCanvas
+        {...props}
+        store={store.store}
+        presence={props.presence ?? store.presence}
+      />
+    );
+  }
+  return <MountedCanvas {...props} store={store} />;
+}
+function MountedCanvas({
   editor: provided,
   store,
   plugins,
@@ -84,8 +106,7 @@ export function Canvas({
   presence,
   children,
   ...props
-}: CanvasProps) {
-  if (provided && store) throw new Error('Pass either editor or store');
+}: Omit<CanvasProps, 'store'> & {store: CanvasStore | undefined}) {
   const editor = useMemo(
     () => provided ?? (store ? createEditor({store}) : createEditor()),
     [provided, store],

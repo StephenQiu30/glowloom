@@ -208,6 +208,9 @@ importers:
       fzstd:
         specifier: 0.1.1
         version: 0.1.1
+      lib0:
+        specifier: 0.2.119
+        version: 0.2.119
       reflect-metadata:
         specifier: 0.2.2
         version: 0.2.2

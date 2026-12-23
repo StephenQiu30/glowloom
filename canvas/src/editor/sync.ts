@@ -1,3 +1,5 @@
+import type {CanvasStore, CanvasPresence} from './editor.js';
+import type {CanvasConnector} from './websocket.js';
 import * as Y from 'yjs';
 import {
   applyCanvasChanges,
@@ -17,7 +19,9 @@ import type {
   CanvasNodeMetadata,
 } from './infinite-canvas/schema.js';
 import {positionSchema} from './infinite-canvas/schema.js';
-export {createAwarenessPresence} from './presence.js';
+import {createAwarenessPresence} from './presence.js';
+export {createAwarenessPresence};
+export {createPresenceScheduler, reconnectDelay} from './scheduling.js';
 export * from './websocket.js';
 
 // Standalone projects use the existing Canvas Yjs structure. The marker keeps
@@ -177,4 +181,119 @@ export function createYjsStore(
   const store = new CanvasSession(options, bridge);
   doc.on('destroy', store.dispose);
   return store;
+}
+
+export interface SyncSession<T> {
+  getSnapshot(): T;
+  subscribe(notify: () => void): () => void;
+  start(): void;
+  stop(): void;
+}
+export type SyncOptions = {
+  roomId: string;
+  actorId: string;
+  writable: boolean;
+  connect: CanvasConnector;
+  onError?: (error: unknown) => void;
+};
+export type SyncState =
+  | {status: 'loading'}
+  | {status: 'error'; error: unknown; retry: () => void}
+  | {
+      status: 'ready';
+      connectionStatus?: 'online' | 'reconnecting';
+      store: CanvasStore;
+      presence: CanvasPresence | undefined;
+    };
+
+/** A single room, including reconnection and presence, usable without React. */
+export function createSyncSession(
+  options: SyncOptions,
+): SyncSession<SyncState> {
+  const {roomId, actorId, writable, connect, onError} = options;
+  const listeners = new Set<() => void>();
+  let snapshot: SyncState = {status: 'loading'};
+  let release: (() => void) | undefined;
+  function emit(next: SyncState) {
+    snapshot = next;
+    for (const notify of listeners) notify();
+  }
+  function start() {
+    if (release) return;
+    const controller = new AbortController();
+    const {signal} = controller;
+    let close: (() => void) | undefined;
+    let store: ReturnType<typeof createYjsStore> | undefined;
+    let presence: ReturnType<typeof createAwarenessPresence> | undefined;
+    let unsubscribe: (() => void) | undefined;
+    function dispose() {
+      if (signal.aborted) return;
+      controller.abort();
+      unsubscribe?.();
+      presence?.dispose();
+      store?.dispose();
+      close?.();
+    }
+    release = dispose;
+    function fail(error: unknown) {
+      if (signal.aborted) return;
+      dispose();
+      emit({
+        status: 'error',
+        error,
+        retry() {
+          if (release !== dispose) return;
+          release = undefined;
+          start();
+        },
+      });
+    }
+    async function open() {
+      try {
+        const room = await connect({roomId, actorId, signal});
+        if (signal.aborted) return room.dispose?.();
+        close = () => room.dispose?.();
+        store = createYjsStore(room.doc, {
+          readOnly: !writable,
+          ...(onError && {onError}),
+        });
+        if (room.awareness)
+          presence = createAwarenessPresence(room.awareness, {
+            actorId,
+            writable,
+          });
+        const ready = {status: 'ready', store, presence} as const;
+        const {connection} = room;
+        if (!connection) return emit(ready);
+        const publish = () => {
+          if (signal.aborted) return;
+          const connectionStatus = connection.status();
+          if (connectionStatus === 'closed')
+            fail(new Error('Canvas room closed'));
+          else emit({...ready, connectionStatus});
+        };
+        unsubscribe = connection.subscribe(publish);
+        if (signal.aborted) unsubscribe();
+        else publish();
+      } catch (error) {
+        fail(error);
+      }
+    }
+    if (snapshot.status !== 'loading') emit({status: 'loading'});
+    if (!signal.aborted) void open();
+  }
+  return {
+    start,
+    stop() {
+      const dispose = release;
+      release = undefined;
+      dispose?.();
+      if (snapshot.status !== 'loading') emit({status: 'loading'});
+    },
+    getSnapshot: () => snapshot,
+    subscribe(notify) {
+      listeners.add(notify);
+      return () => listeners.delete(notify);
+    },
+  };
 }

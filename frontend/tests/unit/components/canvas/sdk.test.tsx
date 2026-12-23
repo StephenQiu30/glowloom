@@ -16,6 +16,7 @@ import {
   createEditor,
   definePlugin,
   useEditor,
+  usePresence,
   useValue,
   mountCanvas,
   type Editor,
@@ -209,7 +210,7 @@ it("框选中途离开协作房间不会在挂载下一张画布时写回已关�
     clientY: 400,
   });
   expect(oldEditor.getSelectedIds()).toEqual([]);
-  // useSync drops the old provider in a layout cleanup, ahead of passive effects.
+  // A provider may close before the gesture cleanup runs.
   first.dispose();
   a.destroy();
   const next = createEditor();
@@ -245,6 +246,9 @@ it("Awareness 过滤无效远端状态，并在卸载后清理光标且保留宿
   expect(self.getPresence()).toBe(snapshot);
   expect(Object.isFrozen(snapshot[0]?.cursor)).toBe(true);
   expect(changed).not.toHaveBeenCalled();
+  const participants = renderHook(() => usePresence(self));
+  expect(participants.result.current.peers).toBe(snapshot);
+  expect(participants.result.current.localActivity).toBeNull();
   const view = render(<Canvas presence={self} hideUi />);
   expect(
     view.container.querySelector("[data-peer-cursor]")?.textContent,
@@ -256,6 +260,8 @@ it("Awareness 过滤无效远端状态，并在卸载后清理光标且保留宿
   });
   act(send);
   expect(changed).toHaveBeenCalledTimes(1);
+  expect(participants.result.current.peers).toHaveLength(0);
+  participants.unmount();
   off();
   expect(view.container.querySelector("[data-peer-cursor]")).toBeNull();
   view.unmount();
@@ -490,4 +496,87 @@ it("useSync 断线期间保留个人编辑，永久关闭时退出，换服务�
   expect(notify).toBeUndefined();
   hook.unmount();
   expect(disposed).toHaveBeenCalledTimes(2);
+});
+
+it("useSync 直接托管现有会话，切房先退出旧房间，重渲染不重复开启", async () => {
+  const events: string[] = [];
+  function room(name: string) {
+    const changes = new Set<() => void>();
+    let view = { name, connected: false, dirty: true };
+    return {
+      changes,
+      start() {
+        events.push("start " + name);
+      },
+      stop() {
+        events.push("stop " + name);
+      },
+      getSnapshot() {
+        return view;
+      },
+      subscribe(notify: () => void) {
+        changes.add(notify);
+        return () => changes.delete(notify);
+      },
+      online() {
+        view = { ...view, connected: true };
+        changes.forEach((notify) => notify());
+      },
+    };
+  }
+  const a = room("A"),
+    b = room("B");
+  const hook = renderHook(({ session }) => useSync({ session }), {
+    initialProps: { session: a },
+    wrapper: StrictMode,
+  });
+  await waitFor(() => expect(events).toEqual(["start A"]));
+  hook.rerender({ session: a });
+  expect(a.changes.size).toBe(1);
+  act(() => a.online());
+  expect(hook.result.current).toEqual({
+    name: "A",
+    connected: true,
+    dirty: true,
+  });
+  hook.rerender({ session: b });
+  expect(hook.result.current).toBe(b.getSnapshot());
+  expect(a.changes.size).toBe(0);
+  await waitFor(() => expect(events).toEqual(["start A", "stop A", "start B"]));
+  act(() => a.online());
+  expect(hook.result.current).toBe(b.getSnapshot());
+  hook.unmount();
+  expect(b.changes.size).toBe(0);
+  expect(events).toEqual(["start A", "stop A", "start B", "stop B"]);
+});
+
+it("Canvas 直接接收 useSync 的状态，失败重试前不创建可编辑的空画布", async () => {
+  const doc = createYjsDocument();
+  const mounted = jest.fn<(editor: Editor) => void>();
+  let opens = 0;
+  function Room() {
+    const sync = useSync({
+      actorId: "a",
+      roomId: "room",
+      writable: false,
+      connect: () => {
+        if (++opens === 1) throw new Error("offline");
+        return { doc };
+      },
+    });
+    return <Canvas store={sync} onMount={mounted} />;
+  }
+  const ui = render(<Room />);
+  expect(screen.getByRole("status").textContent).toBe("正在同步");
+  const retry = await screen.findByRole("button", { name: "重新连接" });
+  expect(mounted).not.toHaveBeenCalled();
+  fireEvent.click(retry);
+  await waitFor(() => expect(mounted).toHaveBeenCalledTimes(1));
+  const editor = mounted.mock.calls[0]![0];
+  expect(editor.getState().readOnly).toBe(true);
+  ui.rerender(<Room />);
+  expect(opens).toBe(2);
+  ui.unmount();
+  expect(doc.isDestroyed).toBe(false);
+  doc.destroy();
 });

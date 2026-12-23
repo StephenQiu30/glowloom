@@ -1,3 +1,4 @@
+import {createPresenceScheduler, syncInterval} from './scheduling.js';
 import {z} from 'zod';
 import {readonlySnapshot} from './infinite-canvas/readonly-snapshot.js';
 import {positionSchema} from './infinite-canvas/schema.js';
@@ -80,12 +81,24 @@ export function createAwarenessPresence(
   function isSelf(id: number) {
     return id === awareness.clientID;
   }
+  let nextSend = 0;
+  const scheduler = createPresenceScheduler(send);
+  function send() {
+    nextSend = performance.now() + syncInterval;
+    awareness.setLocalStateField('canvas', local);
+  }
   function publish(next: typeof local) {
     if (closed) return;
     local = sample.parse(next);
-    awareness.setLocalStateField('canvas', local);
+    const delay = nextSend - performance.now();
+    if (delay > 0 && (local.cursor || local.activity))
+      scheduler.schedule(delay);
+    else {
+      scheduler.cancel();
+      send();
+    }
   }
-  publish(local);
+  awareness.setLocalStateField('canvas', local);
   awareness.on('change', update);
   update();
   return {
@@ -116,6 +129,7 @@ export function createAwarenessPresence(
     dispose() {
       if (closed) return;
       closed = true;
+      scheduler.cancel();
       awareness.off('change', update);
       peers = Object.freeze([]);
       awareness.setLocalStateField('canvas', null);

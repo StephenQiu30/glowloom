@@ -35,6 +35,7 @@ async function open(options) {
   }
   await page.goto(url.href);
   await page.locator('[data-online="true"]').nth(1).waitFor();
+  assert.equal(await page.locator("html").getAttribute("data-joins"), "2");
   return page;
 }
 const note = (side, id = "start") =>

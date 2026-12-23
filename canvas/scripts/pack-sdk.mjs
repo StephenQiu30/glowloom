@@ -12,7 +12,7 @@ const {name, version, type, peerDependencies, peerDependenciesMeta} = manifest;
 const entries = ['./editor', './react', './sync', './sync/react'];
 const dependencies = Object.fromEntries(
   Object.entries(manifest.dependencies).filter(
-    ([id]) => id.startsWith('@tiptap/') || id === 'zod',
+    ([id]) => id.startsWith('@tiptap/') || id === 'lib0' || id === 'zod',
   ),
 );
 dependencies['@tiptap/suggestion'] = dependencies['@tiptap/core'];

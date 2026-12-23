@@ -1,6 +1,7 @@
 "use client";
 
-import { useId, useState, useSyncExternalStore } from "react";
+import { usePresence } from "@glowloom/canvas/react";
+import { useId, useState } from "react";
 import { cn } from "cn";
 import useSWR from "swr";
 import { getScopeGeneration, getSessionGeneration } from "@/lib/request";
@@ -482,16 +483,7 @@ export function CanvasParticipants({
   showSelf?: boolean;
   compact?: boolean;
 }) {
-  const peers = useSyncExternalStore(
-    client.subscribePresence,
-    client.getPresence,
-    client.getPresence,
-  );
-  const localActivity = useSyncExternalStore(
-    client.subscribePresence,
-    client.getLocalActivity,
-    client.getLocalActivity,
-  );
+  const { peers, localActivity } = usePresence(client);
   const context = useCanvasParticipantContext(
     actorID,
     scopeID,

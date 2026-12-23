@@ -1,3 +1,4 @@
+import { createPresenceScheduler, reconnectDelay } from "@glowloom/canvas/sync";
 import { readCanvasSnapshot } from "@glowloom/canvas/snapshot";
 import type { CanvasNodeData } from "@/components/canvas-editor/types/canvas.ts";
 import {
@@ -682,7 +683,9 @@ export class CanvasYjsLiveSession {
   private deadline?: ReturnType<typeof setTimeout>;
   private peers: YjsPeer[] = [];
   private presenceListeners = new Set<() => void>();
-  private cursorTimer?: ReturnType<typeof setTimeout>;
+  private readonly presenceScheduler = createPresenceScheduler(() =>
+    this.sendPresence(),
+  );
   private mediaFitTicket = 0;
   private mediaFitSequence = 0;
   private operationSequence = 0;
@@ -808,8 +811,7 @@ export class CanvasYjsLiveSession {
   // Coalesce the first real motion in this turn. Later frames use the
   // ordinary cursor cadence. A same-turn release still supersedes both.
   private prioritizePresence() {
-    clearTimeout(this.cursorTimer);
-    this.cursorTimer = undefined;
+    this.presenceScheduler.cancel();
     this.schedulePresence(0);
   }
   private presenceActivity(): CanvasActivity | null {
@@ -861,8 +863,7 @@ export class CanvasYjsLiveSession {
     }, 5000);
     // A quick press can finish before the first throttled cursor tick.
     // Keep this volatile outline until the corresponding edit settles.
-    clearTimeout(this.cursorTimer);
-    this.cursorTimer = undefined;
+    this.presenceScheduler.cancel();
     // During rapid re-grabs only the last preview can survive the server's
     // 80 ms mailbox. This rate limit never delays the durable Yjs queue.
     const wait = this.lastReleaseSentAt + 80 - performance.now();
@@ -984,11 +985,7 @@ export class CanvasYjsLiveSession {
     );
   };
   private schedulePresence(delay = 100) {
-    if (this.disposed || this.cursorTimer) return;
-    this.cursorTimer = setTimeout(() => {
-      this.cursorTimer = undefined;
-      this.sendPresence();
-    }, delay);
+    if (!this.disposed) this.presenceScheduler.schedule(delay);
   }
   private deltaResyncTimer?: ReturnType<typeof setTimeout>;
   private versionReads = new Map<
@@ -2852,8 +2849,8 @@ export class CanvasYjsLiveSession {
     const hidden =
       typeof document !== "undefined" && document.visibilityState === "hidden";
     const delay = hidden
-      ? Math.min(10000 * 2 ** this.failures, 120000)
-      : Math.min(1000 * 2 ** this.failures, 30000);
+      ? reconnectDelay(this.failures, 10000, 120000)
+      : reconnectDelay(this.failures, 1000, 30000);
     this.reconnectTimer = setTimeout(() => void this.reconnect(true), delay);
   }
   private async reconnect(renew: boolean) {
@@ -5015,8 +5012,7 @@ export class CanvasYjsLiveSession {
     this.journal = null;
     this.journalReady = false;
     this.disposed = true;
-    clearTimeout(this.cursorTimer);
-    this.cursorTimer = undefined;
+    this.presenceScheduler.cancel();
     this.mediaFitTicket = 0;
     this.cursor = null;
     this.activity = null;

@@ -1,15 +1,10 @@
 "use client";
 
-import {
-  useLayoutEffect,
-  useMemo,
-  useState,
-  useSyncExternalStore,
-  type CSSProperties,
-} from "react";
+import { useLayoutEffect, useMemo, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 
 import {
+  usePresence,
   PeerOutline,
   type PeerCursor,
   layoutCursorLabels,
@@ -242,16 +237,7 @@ export function YjsPresence({
       }
     return active;
   }, [nodes, tasks]);
-  const peers = useSyncExternalStore(
-    client.subscribePresence,
-    client.getPresence,
-    client.getPresence,
-  );
-  const localActivity = useSyncExternalStore(
-    client.subscribePresence,
-    client.getLocalActivity,
-    client.getLocalActivity,
-  );
+  const { peers, localActivity } = usePresence(client);
   const context = useCanvasParticipantContext(
     actorID,
     scopeID,

@@ -7,7 +7,6 @@ import {
   useMemo,
   useRef,
   useState,
-  useSyncExternalStore,
   type CSSProperties,
   type Ref,
 } from "react";
@@ -34,7 +33,12 @@ import {
 } from "@/components/canvas-editor/lib/canvas-work-area.ts";
 import { createCanvasAssistantAdoption } from "./assistant/canvas-assistant-adoption";
 import { canvasSaveState } from "./lib/canvas-save-state";
-import { CanvasYjsLiveSession } from "./yjs-live-session";
+import { useSync } from "@glowloom/canvas/sync/react";
+import type { CanvasYjsLiveSession } from "./yjs-live-session";
+import {
+  createCanvasSession,
+  type CanvasSessionScope,
+} from "./create-canvas-session";
 import {
   CanvasGenerationPanel,
   type CanvasPromptSelection,
@@ -72,10 +76,8 @@ import { CanvasMediaContext } from "@/components/canvas-editor/lib/canvas-media-
 import { readCanvasView } from "@/components/canvas-editor/lib/canvas-view-state.ts";
 import { canvasViewKey } from "@/components/canvas-editor/view-state.ts";
 import { isShotVideo } from "./lib/shot-video";
-import { getCSRFToken } from "@/lib/request";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useOptionalSession } from "@/components/auth/session";
-import { ensureSessionFresh } from "@/components/auth/session-renewal";
 import { WorkspaceAccountControls } from "@/components/account/workspace-account-controls";
 import { OptionSelect } from "@/components/ui/option-select";
 import { Button } from "@/components/ui/button";
@@ -207,15 +209,12 @@ type ProjectCanvasOptions = CanvasWorkspaceExtensions & {
   onBusyChange?: (busy: boolean) => void;
 };
 
-type WorkspaceProps = ProjectCanvasOptions & {
-  sourceConversationHref?: string;
-  initialNodeID?: string;
-  initialAgentSession?: string;
-  canvasID: string;
-  projectID: string;
-  actorID: string;
-  scopeID: string;
-};
+type WorkspaceProps = ProjectCanvasOptions &
+  CanvasSessionScope & {
+    sourceConversationHref?: string;
+    initialNodeID?: string;
+    initialAgentSession?: string;
+  };
 
 export function YjsCanvasWorkspace(props: WorkspaceProps) {
   // Each room owns its connection, personal history, editor and plugin scopes.
@@ -225,58 +224,46 @@ export function YjsCanvasWorkspace(props: WorkspaceProps) {
     props.projectID,
     props.canvasID,
   );
-  return <ConnectedWorkspace key={key} {...props} />;
+  return <ConnectedWorkspace key={key} {...props} viewStateKey={key} />;
 }
 
-function ConnectedWorkspace(props: WorkspaceProps) {
-  const [client] = useState(
-    () =>
-      new CanvasYjsLiveSession({
-        openingViewport: () => {
-          if (
-            props.initialNodeID ||
-            props.dramaView === "edit" ||
-            props.takeLibraryCreation
-          )
-            return;
-          try {
-            const key = canvasViewKey(
-              props.actorID,
-              props.scopeID,
-              props.projectID,
-              props.canvasID,
-            );
-            const record = readCanvasView(window.localStorage, key);
-            const { x, y, k } = record?.view.viewport ?? { x: 0, y: 0, k: 1 };
-            // A spatial hint for this download only. Never part of scene,
-            // presence, URLs or stored document data.
-            return {
-              x: -x / k,
-              y: -y / k,
-              width: window.innerWidth / k,
-              height: window.innerHeight / k,
-              saved: !!record,
-            };
-          } catch {
-            return;
-          }
-        },
-        actorID: props.actorID,
-        scopeID: props.scopeID,
-        projectID: props.projectID,
-        canvasID: props.canvasID,
-        csrf: getCSRFToken,
-        renew: async (signal) => {
-          const session = await ensureSessionFresh(signal);
-          if (session.actor.id !== props.actorID)
-            throw new Error("画布账号已变更");
-        },
-      }),
+type RoomProps = WorkspaceProps & { viewStateKey: string };
+
+function ConnectedWorkspace(props: RoomProps) {
+  const [client] = useState(() =>
+    createCanvasSession({
+      openingViewport: () => {
+        if (
+          props.initialNodeID ||
+          props.dramaView === "edit" ||
+          props.takeLibraryCreation
+        )
+          return;
+        try {
+          const record = readCanvasView(
+            window.localStorage,
+            props.viewStateKey,
+          );
+          const { x, y, k } = record?.view.viewport ?? { x: 0, y: 0, k: 1 };
+          // A spatial hint for this download only. Never part of scene,
+          // presence, URLs or stored document data.
+          return {
+            x: -x / k,
+            y: -y / k,
+            width: window.innerWidth / k,
+            height: window.innerHeight / k,
+            saved: !!record,
+          };
+        } catch {
+          return;
+        }
+      },
+      actorID: props.actorID,
+      scopeID: props.scopeID,
+      projectID: props.projectID,
+      canvasID: props.canvasID,
+    }),
   );
-  useEffect(() => {
-    client.start();
-    return () => client.stop();
-  }, [client]);
   return (
     <CanvasProviders>
       <CollaborativeEditor client={client} {...props} />
@@ -301,21 +288,9 @@ function CollaborativeEditor({
   projectAssistant,
   onCanvasMentionsChange,
   onBusyChange,
-}: ProjectCanvasOptions & {
-  sourceConversationHref?: string;
-  initialNodeID?: string;
-  initialAgentSession?: string;
-  client: CanvasYjsLiveSession;
-  canvasID: string;
-  projectID: string;
-  actorID: string;
-  scopeID: string;
-}) {
-  const view = useSyncExternalStore(
-    client.subscribe,
-    client.getSnapshot,
-    client.getSnapshot,
-  );
+  viewStateKey,
+}: RoomProps & { client: CanvasYjsLiveSession }) {
+  const view = useSync({ session: client });
   const session = useOptionalSession();
   const canvasTitle = useProjectCanvasTitle(
     projectID,
@@ -825,12 +800,7 @@ function CollaborativeEditor({
                 sceneFocus.base === initialNodeID
                   ? sceneFocus.focusRequest
                   : undefined,
-              viewStateKey: canvasViewKey(
-                actorID,
-                scopeID,
-                projectID,
-                canvasID,
-              ),
+              viewStateKey,
               mediaContext,
               mediaEnabled: true,
               mediaFit: {

@@ -3,6 +3,7 @@ import test from 'node:test';
 import * as Y from 'yjs';
 import {createEditor} from '@glowloom/canvas/editor';
 import {
+  createSyncSession,
   createYjsDocument,
   createYjsStore,
   createWebSocketConnector,
@@ -227,7 +228,9 @@ test('the y-websocket bridge waits for the server and cleans up failed, cancelle
       super();
       assert.equal(url, 'wss://boards.invalid/live');
       assert.equal(name, encodeURIComponent('灯光/场 1'));
-      assert.deepEqual(options, {connect: false, disableBc: true});
+      assert.equal(options.connect, false);
+      assert.equal(options.disableBc, true);
+      assert.ok(options.WebSocketPolyfill.prototype instanceof WebSocket);
       this.doc = doc;
       providers.push(this);
     }
@@ -293,4 +296,296 @@ test('the y-websocket bridge waits for the server and cleans up failed, cancelle
   assert.ok(providers.every(item => item.destroyed === 1));
   assert.equal(refreshes, 2);
   assert.equal(room.doc.isDestroyed, true);
+});
+
+test('headless sync owns one connection and ignores stale retry after stop', async t => {
+  const doc = createYjsDocument();
+  t.after(() => doc.destroy());
+  let attempts = 0;
+  let released = 0;
+  const session = createSyncSession({
+    actorId: 'alice',
+    roomId: 'shared',
+    writable: true,
+    connect({signal}) {
+      attempts++;
+      if (attempts === 1) throw new Error('unavailable');
+      return {
+        doc,
+        dispose() {
+          assert.ok(signal.aborted);
+          released++;
+        },
+      };
+    },
+  });
+  const states = [];
+  const off = session.subscribe(() =>
+    states.push(session.getSnapshot().status),
+  );
+  session.start();
+  const first = session.getSnapshot();
+  assert.equal(first.status, 'error');
+  first.retry();
+  session.start();
+  await Promise.resolve();
+  const ready = session.getSnapshot();
+  assert.equal(ready.status, 'ready');
+  assert.equal(attempts, 2);
+  const editor = createEditor({store: ready.store});
+  editor.createShape({id: 'note', type: 'note'});
+  session.stop();
+  first.retry();
+  session.stop();
+  assert.equal(attempts, 2);
+  assert.equal(released, 1);
+  assert.throws(() => editor.undo(), /closed/);
+  assert.deepEqual(states, ['error', 'loading', 'ready', 'loading']);
+  off();
+  session.start();
+  await Promise.resolve();
+  assert.equal(session.getSnapshot().store.getSnapshot().nodes[0].id, 'note');
+  session.stop();
+  assert.equal(released, 2);
+  assert.equal(states.length, 4);
+});
+
+test('one connector routes concurrent rooms independently, reauthorizes reconnects and never opens a denied room', async t => {
+  const calls = [];
+  const providers = [];
+  class Provider extends EventEmitter {
+    shouldConnect = false;
+    wsUnsuccessfulReconnects = 0;
+    awareness = {clientID: 0, getStates: () => new Map()};
+    constructor(url, name, doc) {
+      super();
+      this.serverUrl = url;
+      this.name = name;
+      this.doc = doc;
+      this.urls = [];
+      providers.push(this);
+    }
+    connect() {
+      this.urls.push(this.serverUrl + '/' + this.name);
+      this.shouldConnect = true;
+      this.synced = true;
+      this.emit('sync');
+    }
+    drop() {
+      this.emit('connection-close');
+      this.synced = false;
+      this.emit('sync');
+      assert.equal(this.shouldConnect, false);
+    }
+    destroy() {
+      this.shouldConnect = false;
+    }
+  }
+  let rejectA = false;
+  const connect = createWebSocketConnector(Provider, {
+    key: 'team',
+    async resolve({roomId, actorId, signal}) {
+      signal.throwIfAborted();
+      calls.push([actorId, roomId]);
+      if (roomId === 'blocked' || (roomId === 'A' && rejectA))
+        throw Error('access denied');
+      return 'wss://boards.invalid/' + roomId + '/' + calls.length;
+    },
+  });
+  const enter = roomId =>
+    connect({roomId, actorId: 'artist', signal: new AbortController().signal});
+  await assert.rejects(enter('blocked'), /access denied/);
+  assert.equal(providers.length, 0);
+  const [a, b] = await Promise.all([enter('A'), enter('B')]);
+  t.after(() => {
+    a.dispose();
+    b.dispose();
+  });
+  assert.notEqual(a.doc, b.doc);
+  const [one, two] = providers;
+  const statuses = [];
+  const changed = () =>
+    new Promise(resolve => {
+      const off = a.connection.subscribe(() => {
+        statuses.push(a.connection.status());
+        off();
+        resolve();
+      });
+    });
+  one.drop();
+  assert.equal(a.connection.status(), 'reconnecting');
+  await changed();
+  assert.deepEqual(one.urls, [
+    'wss://boards.invalid/A/2/A',
+    'wss://boards.invalid/A/4/A',
+  ]);
+  assert.equal(one.doc, a.doc);
+  rejectA = true;
+  one.drop();
+  await changed();
+  assert.deepEqual(statuses, ['online', 'closed']);
+  assert.equal(one.urls.length, 2);
+  a.dispose();
+  assert.equal(b.connection.status(), 'online');
+  assert.deepEqual(two.urls, ['wss://boards.invalid/B/3/B']);
+  assert.equal(b.doc.isDestroyed, false);
+  assert.equal(one.eventNames().length, 0);
+});
+
+test('cancelling a pending endpoint lookup prevents late socket creation', async () => {
+  const abort = new AbortController();
+  let pending;
+  let created = 0;
+  const connect = createWebSocketConnector(
+    class {
+      constructor() {
+        created++;
+      }
+    },
+    {
+      key: 'other',
+      resolve: ({signal}) =>
+        new Promise(resolve => {
+          pending = {signal, resolve};
+        }),
+    },
+  );
+  const attempt = connect({roomId: 'slow', actorId: 'a', signal: abort.signal});
+  abort.abort();
+  await assert.rejects(attempt, {name: 'AbortError'});
+  assert.ok(pending.signal.aborted);
+  pending.resolve('wss://boards.invalid');
+  await Promise.resolve();
+  assert.equal(created, 0);
+});
+
+test('batching preserves distinct edits, immediate control frames and the final update on close', async () => {
+  const {scheduledSocket} = await import('../dist/editor/scheduled-socket.js');
+  const encoding = await import('lib0/encoding');
+  const decoding = await import('lib0/decoding');
+  class Socket {
+    static OPEN = 1;
+    readyState = 1;
+    sent = [];
+    send(bytes) {
+      this.sent.push(bytes);
+    }
+    close() {
+      this.readyState = 3;
+    }
+  }
+  const Batch = scheduledSocket(Socket);
+  const ws = new Batch();
+  const source = new Y.Doc(),
+    peer = new Y.Doc();
+  source.on('update', bytes => {
+    const enc = encoding.createEncoder();
+    encoding.writeVarUint(enc, 0);
+    encoding.writeVarUint(enc, 2);
+    encoding.writeVarUint8Array(enc, bytes);
+    ws.send(encoding.toUint8Array(enc));
+  });
+  const map = source.getMap();
+  map.set('a', 1);
+  map.set('b', 2);
+  map.set('c', 3);
+  map.delete('a');
+  const control = Uint8Array.of(0, 0);
+  ws.send(control);
+  assert.equal(ws.sent[1], control);
+  ws.close();
+  assert.equal(ws.sent.length, 3);
+  for (const frame of [ws.sent[0], ws.sent[2]])
+    Y.applyUpdate(
+      peer,
+      decoding.readVarUint8Array(decoding.createDecoder(frame.subarray(2))),
+    );
+  assert.deepEqual(peer.getMap().toJSON(), {b: 2, c: 3});
+  source.destroy();
+  peer.destroy();
+});
+
+test('abort during host backoff prevents a new request', async () => {
+  let calls = 0;
+  const controller = new AbortController();
+  const connect = createWebSocketConnector(null, {
+    key: 'test',
+    resolve() {
+      calls++;
+      throw Error('unavailable');
+    },
+    shouldRetry: () => true,
+  });
+  const join = connect({roomId: 'a', actorId: 'b', signal: controller.signal});
+  await new Promise(done => setTimeout(done, 5));
+  controller.abort();
+  await assert.rejects(join, {name: 'AbortError'});
+  assert.equal(calls, 1);
+});
+
+test('cursor burst sends leading and latest states and cancels pending motion on dispose', async () => {
+  const {createAwarenessPresence} = await import('@glowloom/canvas/sync');
+  const states = [];
+  const presence = createAwarenessPresence(
+    {
+      clientID: 1,
+      getStates: () => new Map(),
+      on() {},
+      off() {},
+      setLocalStateField(_, value) {
+        states.push(value?.cursor?.x);
+      },
+    },
+    {actorId: 'a', writable: true},
+  );
+  for (let x = 1; x <= 10; x++) presence.setCursor({x, y: 0});
+  await new Promise(done => setTimeout(done, 55));
+  assert.deepEqual(states, [undefined, 1, 10]);
+  presence.setCursor({x: 11, y: 0});
+  presence.dispose();
+  await new Promise(done => setTimeout(done, 45));
+  assert.equal(states.at(-1), undefined);
+});
+
+test('stalled resync restarts the socket without replacing the document', async t => {
+  t.mock.timers.enable({apis: ['setTimeout']});
+  const sockets = [];
+  class Provider extends EventEmitter {
+    wsUnsuccessfulReconnects = 0;
+    attempts = 0;
+    awareness = {clientID: 1, getStates: () => new Map()};
+    constructor(_base, _name, doc) {
+      super();
+      sockets.push(this);
+      this.doc = doc;
+    }
+    connect() {
+      this.attempts++;
+      if (this.attempts === 2) return;
+      this.synced = true;
+      this.emit('sync');
+    }
+    disconnect() {
+      this.emit('connection-close');
+      this.synced = false;
+      this.emit('sync');
+    }
+    destroy() {}
+  }
+  const room = await createWebSocketConnector(
+    Provider,
+    'wss://boards.invalid',
+    {timeoutMs: 500},
+  )({roomId: 'a', actorId: 'test', signal: new AbortController().signal});
+  const [socket] = sockets;
+  socket.disconnect();
+  t.mock.timers.tick(201);
+  assert.equal(socket.attempts, 2);
+  assert.equal(room.connection.status(), 'reconnecting');
+  t.mock.timers.tick(500);
+  t.mock.timers.tick(201);
+  assert.equal(socket.attempts, 3);
+  assert.equal(socket.doc, room.doc);
+  assert.equal(room.connection.status(), 'online');
+  room.dispose();
 });

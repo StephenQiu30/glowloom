@@ -1,9 +1,8 @@
-import { ensureSessionFresh } from "@/components/auth/session-renewal";
+import type { CanvasSessionScope } from "@/components/canvas/create-canvas-session";
 import { createCanvasNode } from "@/components/canvas-editor/lib/canvas-node-factory";
 import { setSubjectConfig } from "@/components/canvas-editor/subject/subject-node-state";
 import type { CanvasSubjectMedia } from "@/components/canvas-editor/subject/subject-node-state";
 import type { CanvasYjsLiveSession } from "@/components/canvas/yjs-live-session";
-import { getCSRFToken } from "@/lib/request";
 
 function waitForWritableCanvas(
   client: CanvasYjsLiveSession,
@@ -32,26 +31,14 @@ function waitForWritableCanvas(
 }
 
 export async function saveLibrarySceneCover(
-  scope: {
-    actorID: string;
-    scopeID: string;
-    projectID: string;
-    canvasID: string;
-  },
+  scope: CanvasSessionScope,
   scene: { id: string; title: string; image: CanvasSubjectMedia },
   signal: AbortSignal,
 ) {
-  const { CanvasYjsLiveSession } =
-    await import("@/components/canvas/yjs-live-session");
+  const { createCanvasSession } =
+    await import("@/components/canvas/create-canvas-session");
   signal.throwIfAborted();
-  const client = new CanvasYjsLiveSession({
-    ...scope,
-    csrf: getCSRFToken,
-    renew: async (renewSignal) => {
-      const session = await ensureSessionFresh(renewSignal);
-      if (session.actor.id !== scope.actorID) throw new Error("画布账号已变更");
-    },
-  });
+  const client = createCanvasSession(scope);
   try {
     client.start();
     await waitForWritableCanvas(client, signal);

@@ -138,6 +138,11 @@ test('Canvas public exports stay inside the browser-compatible kernel', async ()
         ].includes(fileName)
       ) {
         continue;
+      } else if (
+        path === 'dist/editor/scheduled-socket.js' &&
+        ['lib0/encoding', 'lib0/decoding'].includes(fileName)
+      ) {
+        continue;
       } else if (path.startsWith('dist/editor/') && fileName === 'zod') {
         continue;
       } else {

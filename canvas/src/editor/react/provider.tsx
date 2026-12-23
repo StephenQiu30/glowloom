@@ -14,6 +14,7 @@ import type {
   CanvasPlugin,
   ShapeUtil,
   CanvasPeer,
+  CanvasActivity,
   PresenceSource,
   LayoutNode,
   CanvasProjection,
@@ -27,6 +28,26 @@ export function useEditor() {
   const editor = useContext(EditorContext);
   if (!editor) throw new Error('useEditor requires a CanvasProvider');
   return editor;
+}
+const noActivity = () => null;
+
+/** For participants outside CanvasProvider as well as overlays with richer peer records. */
+export function usePresence<Peer extends CanvasPeer>(source: {
+  subscribePresence: PresenceSource['subscribePresence'];
+  getPresence: () => readonly Peer[];
+  getLocalActivity?: () => CanvasActivity | null;
+}) {
+  const peers = useSyncExternalStore(
+    source.subscribePresence,
+    source.getPresence,
+    none,
+  );
+  const localActivity = useSyncExternalStore(
+    source.getLocalActivity ? source.subscribePresence : idle,
+    source.getLocalActivity ?? noActivity,
+    noActivity,
+  );
+  return {peers, localActivity};
 }
 export function usePeers(): readonly CanvasPeer[] {
   const presence = useContext(PresenceContext);
