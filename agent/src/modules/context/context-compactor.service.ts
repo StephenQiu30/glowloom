@@ -124,9 +124,17 @@ export class ContextCompactorService {
   compactInLoopMessages(
     messages: readonly Message[],
     maxInputTokens: number,
-  ): {messages: Message[]; foldedToolResults: number} {
+  ): {
+    messages: Message[];
+    foldedToolResults: number;
+    trimmedMessages: number;
+  } {
     if (messages.length === 0 || maxInputTokens <= 0) {
-      return {messages: [...messages], foldedToolResults: 0};
+      return {
+        messages: [...messages],
+        foldedToolResults: 0,
+        trimmedMessages: 0,
+      };
     }
 
     const costs = messages.map(
@@ -141,7 +149,11 @@ export class ContextCompactorService {
     );
     let totalTokens = costs.reduce((sum, n) => sum + n, 0);
     if (totalTokens <= maxInputTokens) {
-      return {messages: [...messages], foldedToolResults: 0};
+      return {
+        messages: [...messages],
+        foldedToolResults: 0,
+        trimmedMessages: 0,
+      };
     }
 
     const result = [...messages];
@@ -164,24 +176,90 @@ export class ContextCompactorService {
       }
     }
 
-    if (
-      totalTokens > maxInputTokens &&
-      result.some(
-        m =>
-          (m.role === 'user' &&
-            typeof m.content !== 'string' &&
-            m.content.some(p => p.type === 'image')) ||
-          (m.role === 'toolResult' &&
-            !m.isError &&
-            /^(?:glowloom_)?media_reference_inspect$/.test(m.toolName)),
-      )
-    ) {
+    const hasProtectedImageRef = result.some(
+      m =>
+        (m.role === 'user' &&
+          typeof m.content !== 'string' &&
+          m.content.some(p => p.type === 'image')) ||
+        (m.role === 'toolResult' &&
+          !m.isError &&
+          /^(?:glowloom_)?media_reference_inspect$/.test(m.toolName)),
+    );
+
+    if (totalTokens > maxInputTokens && hasProtectedImageRef) {
       throw new AgentError(
         'invalid_request',
         '参考内容超出当前模型的上下文，请减少素材或缩短文档。',
       );
     }
-    return {messages: result, foldedToolResults};
+
+    // Tool-pair-safe atomic turn trimming: if still over budget after folding
+    // oversized tool results, drop oldest complete turns while preserving the
+    // leading system message and never splitting an assistant(toolCall) from
+    // its matching toolResult messages.
+    let trimmedMessages = 0;
+    if (
+      totalTokens > maxInputTokens &&
+      result.length > PROTECTED_TAIL_MESSAGES + 1
+    ) {
+      const headStart = result[0]?.role === 'system' ? 1 : 0;
+      const maxCut = Math.max(
+        headStart,
+        result.length - PROTECTED_TAIL_MESSAGES,
+      );
+      // Find the earliest safe cut boundary (a `user` message or a non-toolResult
+      // message not preceded by an assistant toolCall batch) that brings tokens
+      // within budget.
+      let cut = headStart;
+      let droppedTokens = 0;
+      const isSafeBoundary = (idx: number) => {
+        const msg = result[idx];
+        if (!msg) return false;
+        if (msg.role === 'toolResult') return false;
+        const prev = idx > headStart ? result[idx - 1] : undefined;
+        if (
+          prev?.role === 'assistant' &&
+          prev.content.some(part => part.type === 'toolCall')
+        ) {
+          return false;
+        }
+        return true;
+      };
+
+      let bestSafeCut = headStart;
+      for (let i = headStart; i < maxCut; i += 1) {
+        droppedTokens += costs[i]!;
+        const candidate = i + 1;
+        if (isSafeBoundary(candidate)) {
+          bestSafeCut = candidate;
+          if (totalTokens - droppedTokens <= maxInputTokens) {
+            cut = candidate;
+            break;
+          }
+        }
+      }
+      if (cut === headStart && bestSafeCut > headStart) {
+        cut = bestSafeCut;
+      }
+
+      if (cut > headStart) {
+        trimmedMessages = cut - headStart;
+        const compactedNotice: Message = {
+          role: 'user',
+          content: `[上下文自动压缩：已安全折叠早期 ${trimmedMessages} 条历史消息以适配模型窗口，工具调用对保持完整]`,
+          timestamp: Date.now(),
+        };
+        const head = headStart > 0 ? [result[0]!] : [];
+        const tail = result.slice(cut);
+        return {
+          messages: [...head, compactedNotice, ...tail],
+          foldedToolResults,
+          trimmedMessages,
+        };
+      }
+    }
+
+    return {messages: result, foldedToolResults, trimmedMessages};
   }
 
   async compactSessionIfNeeded(

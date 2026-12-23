@@ -784,4 +784,57 @@ describe('Pi runtime completeness, gateway adapter, and context compaction', () 
     expect(seenUserTexts).toEqual(['初始任务：生成四镜', '改令：改成两镜夜景']);
     expect(result.text).toBe('已按纠偏完成：改令：改成两镜夜景');
   });
+
+  it('compacts long histories atomically without splitting assistant(toolCall) and toolResult pairs', () => {
+    const compactor = new ContextCompactorService(new TokenBudgetService());
+    const descriptor = piModelFromKey('test-model');
+    const makeAssistantCall = (id: string): Message => {
+      const msg = assistantMessage(descriptor);
+      msg.content.push({
+        type: 'toolCall',
+        id,
+        name: 'read_evidence',
+        arguments: {q: '长查询内容'.repeat(20)},
+      });
+      return msg;
+    };
+    const makeToolResult = (id: string): Message => ({
+      role: 'toolResult',
+      toolCallId: id,
+      toolName: 'read_evidence',
+      content: [{type: 'text', text: '证据正文片段。'.repeat(60)}],
+      isError: false,
+      timestamp: 1,
+    });
+
+    const messages: Message[] = [
+      {role: 'user', content: '第1轮：核对角色设定。'.repeat(30), timestamp: 1},
+      makeAssistantCall('tc-1'),
+      makeToolResult('tc-1'),
+      {role: 'user', content: '第2轮：核对场景道具。'.repeat(30), timestamp: 2},
+      makeAssistantCall('tc-2'),
+      makeToolResult('tc-2'),
+      {role: 'user', content: '第3轮：核对时间线。'.repeat(30), timestamp: 3},
+      makeAssistantCall('tc-3'),
+      makeToolResult('tc-3'),
+      {role: 'user', content: '最新追问1', timestamp: 4},
+      {role: 'user', content: '最新追问2', timestamp: 5},
+      {role: 'user', content: '最新追问3', timestamp: 6},
+    ];
+
+    const compacted = compactor.compactInLoopMessages(messages, 400);
+    expect(compacted.trimmedMessages).toBeGreaterThan(0);
+
+    // Every toolResult in compacted messages MUST have its matching toolCall in an earlier assistant message.
+    const seenCalls = new Set<string>();
+    for (const msg of compacted.messages) {
+      if (msg.role === 'assistant') {
+        for (const part of msg.content) {
+          if (part.type === 'toolCall') seenCalls.add(part.id);
+        }
+      } else if (msg.role === 'toolResult') {
+        expect(seenCalls.has(msg.toolCallId)).toBe(true);
+      }
+    }
+  });
 });

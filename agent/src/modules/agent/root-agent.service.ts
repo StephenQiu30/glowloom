@@ -89,6 +89,7 @@ interface RootOptions {
   waitingApproval: () => boolean;
   recordDelegation: PlanDelegationOptions['recordDelegation'];
   onEvent: NonNullable<GenerateOptions['onEvent']>;
+  onAgentReady?: GenerateOptions['onAgentReady'];
   currentCanvasId: string | undefined;
   emit: (name: string, data: Record<string, unknown>) => Promise<void>;
   publish: (name: string, data: Record<string, unknown>) => void;
@@ -189,10 +190,11 @@ export class RootAgent {
   }
 
   private generation(turn: TurnContext) {
-    const {onEvent, currentCanvasId, timeout} = this.options;
+    const {onEvent, onAgentReady, currentCanvasId, timeout} = this.options;
     return {
       ...this.skillUsage,
       onEvent,
+      ...(onAgentReady ? {onAgentReady} : {}),
       ...(currentCanvasId ? {currentCanvasId} : {}),
       maxInputTokens: turn.context.manifest.budget.availableInputTokens,
       modelSettings: {timeout, ...turn.resolvedReasoning.providerOptions},
@@ -331,7 +333,6 @@ export class RootAgent {
       identity,
       recordDelegation,
       budget,
-      gateway,
       waitingApproval,
       explicitlySelected,
     } = this.options;
@@ -391,9 +392,7 @@ export class RootAgent {
       maxTotalTurns: 20,
       maxExpertSteps: 6,
       maxToolSteps: 32,
-      streaming:
-        process.env.GLOWLOOM_PI_STREAMING === 'true' ||
-        (Boolean(gateway) && process.env.GLOWLOOM_PI_STREAMING !== 'false'),
+      streaming: process.env.GLOWLOOM_PI_STREAMING !== 'false',
       history: context.history,
       abortSignal: signal,
       toolsets: {

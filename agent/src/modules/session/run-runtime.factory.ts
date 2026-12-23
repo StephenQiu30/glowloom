@@ -1,3 +1,4 @@
+import type {Agent} from '@earendil-works/pi-agent-core';
 import {WaitingForCreator} from '../../common/errors/agent.errors.js';
 import {permitsCanvasWrite} from '../tool-calling/media-turn.policy.js';
 import {RootAgent} from '../agent/root-agent.service.js';
@@ -109,6 +110,7 @@ interface RunSetup {
   gateway: GatewayTextGenerator | undefined;
   summarizer: SessionSummarizerService | undefined;
   onPhase: (phase: string) => void;
+  onAgentReady?: (agent: Agent) => void;
 }
 
 export type RunRuntime = Awaited<ReturnType<RunRuntimeFactory['open']>>;
@@ -135,6 +137,7 @@ export class RunRuntimeFactory {
     gateway,
     summarizer,
     onPhase,
+    onAgentReady,
   }: RunSetup) {
     const {
       store,
@@ -502,6 +505,7 @@ export class RunRuntimeFactory {
         waitingApproval: () => approvalHandedOff,
         recordDelegation,
         onEvent: handlePiRuntimeEvent,
+        ...(onAgentReady ? {onAgentReady} : {}),
         currentCanvasId,
         emit,
         publish: publishEphemeralEvent,

@@ -1,3 +1,4 @@
+import type {Agent} from '@earendil-works/pi-agent-core';
 import {InputIssue} from '../context/input-observation.helper.js';
 import {ReviewAgentClient} from '../delegation/review-agent.client.js';
 import {
@@ -96,6 +97,7 @@ export interface SessionServiceOptions extends RunRuntimeOptions {
 export class SessionService implements AgentApplication {
   private readonly ownerId = `agent-${randomUUID()}`;
   private readonly activeControllers = new Map<string, AbortController>();
+  private readonly activeAgents = new Map<string, Agent>();
   private readonly approvals: SessionApprovalService;
   private readonly recovery: SessionRecoveryService;
 
@@ -493,7 +495,48 @@ export class SessionService implements AgentApplication {
   }
 
   applyDecision(input: ApplyDecisionInput) {
+    if (input.action === 'steer' || input.action === 'follow_up') {
+      const text =
+        typeof input.payload.content === 'string'
+          ? input.payload.content.trim()
+          : typeof input.payload.text === 'string'
+            ? input.payload.text.trim()
+            : '';
+      if (!text) {
+        throw new AgentError(
+          'invalid_request',
+          'steer/follow_up requires non-empty content',
+        );
+      }
+      const delivered =
+        input.action === 'steer'
+          ? this.steerRun(input.runId, text)
+          : this.followUpRun(input.runId, text);
+      return Promise.resolve({
+        decision_id: input.decisionId,
+        root_run_id: input.runId,
+        action: input.action,
+        status: delivered ? 'applied' : 'ignored',
+        authorization_revision: input.authorizationRevision,
+      });
+    }
     return this.approvals.applyDecision(input);
+  }
+
+  /** Inject a live steering message into an active stateful Pi Agent run. */
+  steerRun(runId: string, content: string): boolean {
+    const agent = this.activeAgents.get(runId);
+    if (!agent) return false;
+    agent.steer({role: 'user', content, timestamp: Date.now()});
+    return true;
+  }
+
+  /** Queue a follow-up message on an active stateful Pi Agent run. */
+  followUpRun(runId: string, content: string): boolean {
+    const agent = this.activeAgents.get(runId);
+    if (!agent) return false;
+    agent.followUp({role: 'user', content, timestamp: Date.now()});
+    return true;
   }
 
   listRunEventsAfter(
@@ -644,6 +687,9 @@ export class SessionService implements AgentApplication {
         summarizer: this.sessionSummarizer,
         onPhase: current => {
           phase = current;
+        },
+        onAgentReady: agent => {
+          this.activeAgents.set(runId, agent);
         },
       });
       const {
@@ -868,6 +914,7 @@ export class SessionService implements AgentApplication {
     } finally {
       clearInterval(leaseTimer);
       this.activeControllers.delete(runId);
+      this.activeAgents.delete(runId);
       await runtime?.tools.close();
     }
   }
