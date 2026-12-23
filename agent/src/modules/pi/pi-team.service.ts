@@ -1,4 +1,4 @@
-import type {StreamFn} from '@earendil-works/pi-agent-core';
+import type {StreamFn} from './pi-runtime.types.js';
 import type {Api, Model} from '@earendil-works/pi-ai';
 import type {RunIdentityHeaders} from '../../infrastructure/go-business/run-identity.types.js';
 import type {DomainExpert} from '../skill/skill-domains.loader.js';

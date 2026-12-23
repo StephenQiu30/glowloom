@@ -12,7 +12,7 @@ import {
   type Message,
   type ToolCall,
 } from '@earendil-works/pi-ai';
-import type {StreamFn} from '@earendil-works/pi-agent-core';
+import type {StreamFn} from '../src/modules/pi/pi-runtime.types.js';
 import {PromptRegistry} from '../src/infrastructure/observability/prompt-registry.service.js';
 import {createAgentLogger} from '../src/infrastructure/observability/agent-logger.factory.js';
 import type {ContextMemoryRepository} from '../src/modules/context/context-memory.repository.js';

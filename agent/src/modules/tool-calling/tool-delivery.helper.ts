@@ -1,4 +1,4 @@
-import type {AgentTool} from '@earendil-works/pi-agent-core';
+import type {AgentTool} from '../../common/pi-contract.types.js';
 import {canvasSceneContext} from './canvas-receipt.helper.js';
 import {resolveToolEffect} from './tool-policy.service.js';
 

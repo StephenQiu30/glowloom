@@ -7,6 +7,7 @@ import {
   type TranscriptContext,
 } from '@earendil-works/pi-ai';
 import type {Provider} from '@earendil-works/pi-ai/models';
+import {AGENT_RUNTIME_DEFAULTS} from '../../config/agent-defaults.config.js';
 import type {GatewayOrchestratorService} from '../gateway/gateway-orchestrator.service.js';
 import type {GatewayDispatchIdentity} from '../gateway/gateway.types.js';
 import {
@@ -42,14 +43,33 @@ function mapPiReasoning(
  * Go route selection, Prisma dispatch idempotency, controlled outbound HTTP,
  * and exact `SettleDispatch` billing.
  */
+export interface GlowloomModelsProviderOptions {
+  initialModelKeys?: readonly string[];
+  defaultStepMs?: number;
+  defaultContextWindow?: number;
+  defaultMaxTokens?: number;
+}
+
 export function createGlowloomModelsProvider(
   orchestrator: GatewayOrchestratorService,
   resolveContext: (
     modelId: string,
     sessionId?: string,
   ) => GlowloomModelBindingContext,
-  initialModelKeys: readonly string[] = ['gpt-4o-mini'],
+  optionsOrInitialModels?: readonly string[] | GlowloomModelsProviderOptions,
 ): Provider<Api> & {registerModel(modelKey: string): Model<Api>} {
+  const opts: GlowloomModelsProviderOptions = Array.isArray(
+    optionsOrInitialModels,
+  )
+    ? {initialModelKeys: optionsOrInitialModels}
+    : ((optionsOrInitialModels as GlowloomModelsProviderOptions | undefined) ??
+      {});
+  const defaultStepMs =
+    opts.defaultStepMs ?? AGENT_RUNTIME_DEFAULTS.stepTimeoutMs;
+  const defaultContextWindow =
+    opts.defaultContextWindow ?? AGENT_RUNTIME_DEFAULTS.modelContextWindow;
+  const defaultMaxTokens =
+    opts.defaultMaxTokens ?? AGENT_RUNTIME_DEFAULTS.modelMaxTokens;
   const catalog = new Map<string, Model<Api>>();
 
   const registerModel = (modelKey: string): Model<Api> => {
@@ -59,12 +79,14 @@ export function createGlowloomModelsProvider(
     const model: Model<Api> = {
       ...base,
       provider: GLOWLOOM_PROVIDER_ID,
+      contextWindow: base.contextWindow || defaultContextWindow,
+      maxTokens: base.maxTokens || defaultMaxTokens,
     };
     catalog.set(modelKey, model);
     return model;
   };
 
-  for (const key of initialModelKeys) {
+  for (const key of opts.initialModelKeys ?? []) {
     registerModel(key);
   }
 
@@ -80,7 +102,7 @@ export function createGlowloomModelsProvider(
       identity: bindingCtx.identity,
       modelKey: model.id,
       runId: bindingCtx.runId,
-      stepMs: bindingCtx.stepMs ?? 120_000,
+      stepMs: bindingCtx.stepMs ?? defaultStepMs,
       ...(bindingCtx.chunkMs !== undefined
         ? {chunkMs: bindingCtx.chunkMs}
         : {}),

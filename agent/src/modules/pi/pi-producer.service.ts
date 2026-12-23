@@ -1,7 +1,8 @@
 import {createHash} from 'node:crypto';
-import {type AgentTool, type StreamFn} from '@earendil-works/pi-agent-core';
+import type {AgentTool, StreamFn} from './pi-runtime.types.js';
 import {type Api, type Message, type Model} from '@earendil-works/pi-ai';
 import {z} from 'zod';
+import {AGENT_RUNTIME_DEFAULTS} from '../../config/agent-defaults.config.js';
 import {promptByRole} from '../../config/agent-prompts.config.js';
 import type {PromptSnapshot} from '../../infrastructure/observability/prompt-registry.service.js';
 import {ContextCompactorService} from '../context/context-compactor.service.js';
@@ -145,7 +146,8 @@ export function createScopedPiProducer(
         totalToolCalls: 0,
       };
 
-      const {stepMs = 120000, chunkMs} = options.timeout ?? {};
+      const {stepMs = AGENT_RUNTIME_DEFAULTS.stepTimeoutMs, chunkMs} =
+        options.timeout ?? {};
       const streaming = options.streaming ?? false;
 
       const createStream = (delegationId?: string) =>

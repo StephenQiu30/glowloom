@@ -577,4 +577,160 @@ describe('Official Pi Durable Harness (@earendil-works/pi-durable)', () => {
       await service.close();
     }
   });
+
+  it('isolates concurrent multi-session tool extensions and auto-creates nested SQLite storage paths', async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'pi-harness-nested-'));
+    const nestedSqlitePath = path.join(dir, 'deep', 'nested', 'harness.sqlite');
+    const models = createScriptedModels([
+      fauxAssistantMessage(fauxToolCall('tool_a', {}), {stopReason: 'toolUse'}),
+      fauxAssistantMessage(fauxToolCall('tool_b', {}), {stopReason: 'toolUse'}),
+      fauxAssistantMessage('A done'),
+      fauxAssistantMessage('B done'),
+    ]);
+
+    const service = new PiHarnessService();
+    await service.open({models, sqlitePath: nestedSqlitePath});
+    try {
+      let aCalls = 0;
+      let bCalls = 0;
+      const [resA, resB] = await Promise.all([
+        runPiHarnessTurn(service, {
+          sessionKey: 'sess-iso-a',
+          runId: 'run-iso-a',
+          goal: 'Run A',
+          modelKey: 'faux-1',
+          providerId: 'faux',
+          toolset: {
+            tool_a: {
+              description: 'Only for session A',
+              inputSchema: z.object({}),
+              execute: async () => {
+                aCalls += 1;
+                return 'ok-a';
+              },
+            },
+          },
+        }),
+        runPiHarnessTurn(service, {
+          sessionKey: 'sess-iso-b',
+          runId: 'run-iso-b',
+          goal: 'Run B',
+          modelKey: 'faux-1',
+          providerId: 'faux',
+          toolset: {
+            tool_b: {
+              description: 'Only for session B',
+              inputSchema: z.object({}),
+              execute: async () => {
+                bCalls += 1;
+                return 'ok-b';
+              },
+            },
+          },
+        }),
+      ]);
+
+      expect(resA.status).toBe('done');
+      expect(resB.status).toBe('done');
+      expect(aCalls).toBe(1);
+      expect(bCalls).toBe(1);
+    } finally {
+      await service.close();
+      await rm(dir, {recursive: true, force: true});
+    }
+  });
+
+  it('registers arbitrary models dynamically and forwards bound tenant identity without hardcoded defaults', async () => {
+    const observedIdentities: unknown[] = [];
+    const orchestrator = {
+      async *streamText(input: {
+        identity: unknown;
+        modelKey: string;
+        onAssistantMessage?: (msg: unknown) => void;
+      }) {
+        observedIdentities.push({
+          identity: input.identity,
+          modelKey: input.modelKey,
+        });
+        input.onAssistantMessage?.({
+          role: 'assistant',
+          api: 'glowloom-gateway',
+          provider: GLOWLOOM_PROVIDER_ID,
+          model: input.modelKey,
+          content: [{type: 'text', text: `dynamic:${input.modelKey}`}],
+          stopReason: 'stop',
+          timestamp: Date.now(),
+          usage: {
+            input: 5,
+            output: 3,
+            cacheRead: 0,
+            cacheWrite: 0,
+            totalTokens: 8,
+            cost: {input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0},
+          },
+        });
+        yield {
+          dispatchId: 'd-dyn',
+          attemptId: 'a-dyn',
+          frameType: 'finish',
+          finishReason: 'stop',
+        };
+      },
+    } as unknown as GatewayOrchestratorService;
+
+    const service = new PiHarnessService();
+    const provider = createGlowloomModelsProvider(
+      orchestrator,
+      (_modelId, sessionId) => {
+        const ctx = service.resolveSessionContext(sessionId);
+        if (!ctx) throw new Error('missing_bound_identity');
+        return ctx;
+      },
+      {initialModelKeys: []},
+    );
+    const models = createModels();
+    models.setProvider(provider);
+
+    await service.open({
+      models,
+      registerModel: key => {
+        provider.registerModel(key);
+      },
+    });
+    try {
+      const result = await runPiHarnessTurn(service, {
+        sessionKey: 'sess-tenant-42',
+        runId: 'run-tenant-42',
+        goal: '动态模型测试',
+        modelKey: 'gemini-2.5-pro',
+        dispatchContext: {
+          identity: {
+            actorId: 'user-42',
+            orgId: 'org-acme',
+            scopeId: 'scope-9',
+            projectId: 'proj-9',
+            runId: 'run-tenant-42',
+          },
+          runId: 'run-tenant-42',
+        },
+      });
+
+      expect(result.status).toBe('done');
+      expect(result.text).toBe('dynamic:gemini-2.5-pro');
+      expect(observedIdentities).toEqual([
+        {
+          modelKey: 'gemini-2.5-pro',
+          identity: {
+            actorId: 'user-42',
+            orgId: 'org-acme',
+            scopeId: 'scope-9',
+            projectId: 'proj-9',
+            runId: 'run-tenant-42',
+          },
+        },
+      ]);
+    } finally {
+      await service.close();
+    }
+  });
 });

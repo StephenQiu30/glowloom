@@ -1,4 +1,5 @@
 import {z} from 'zod';
+import {AGENT_RUNTIME_DEFAULTS} from '../../config/agent-defaults.config.js';
 
 export interface PiLiveInput {
   seq: number;
@@ -30,7 +31,7 @@ export const piTurnSchema = z.object({
       }),
     )
     .max(64),
-  text: z.string().max(8192).optional(),
+  text: z.string().max(AGENT_RUNTIME_DEFAULTS.maxTurnTextChars).optional(),
 });
 
 export type PiTurn = z.infer<typeof piTurnSchema>;

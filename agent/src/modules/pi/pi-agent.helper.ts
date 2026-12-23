@@ -2,8 +2,9 @@ import {createHash, randomUUID} from 'node:crypto';
 import type {
   AgentEvent,
   AgentTool,
+  ObserveAgent,
   StreamFn,
-} from '@earendil-works/pi-agent-core';
+} from './pi-runtime.types.js';
 import {
   createAssistantMessageEventStream,
   isContextOverflow,
@@ -38,6 +39,7 @@ import {
   type UserInput,
 } from '@earendil-works/pi-durable';
 import {z} from 'zod';
+import {AGENT_RUNTIME_DEFAULTS} from '../../config/agent-defaults.config.js';
 import {AgentError} from '../../common/errors/agent.errors.js';
 import type {ContextCompactorService} from '../context/context-compactor.service.js';
 import {
@@ -46,7 +48,6 @@ import {
 } from '../tool-calling/reference-content.helper.js';
 import type {PiLiveInputs, PiTurn} from './pi-conversation.helper.js';
 import type {PiGuardHooksInput} from './pi-guard-hooks.helper.js';
-import type {ObserveAgent} from './pi-runtime.types.js';
 import {
   collectAssistantText,
   stableReadKey,
@@ -168,8 +169,9 @@ export async function runPiAgent(input: PiExecution) {
 
   const normalizedModel: Model<Api> = {
     ...descriptor,
-    contextWindow: descriptor.contextWindow || 128_000,
-    maxTokens: descriptor.maxTokens || 8192,
+    contextWindow:
+      descriptor.contextWindow || AGENT_RUNTIME_DEFAULTS.modelContextWindow,
+    maxTokens: descriptor.maxTokens || AGENT_RUNTIME_DEFAULTS.modelMaxTokens,
   };
 
   const activeConversation: {current?: Conversation} = {};
@@ -420,7 +422,10 @@ export async function runPiAgent(input: PiExecution) {
               new Error('plan_step_write_receipt_unconfirmed'),
             );
           }
-          if (rejectedRepeat || repeatedReads >= 3) {
+          if (
+            rejectedRepeat ||
+            repeatedReads >= AGENT_RUNTIME_DEFAULTS.maxRepeatedReads
+          ) {
             throw triggerFatal(new Error('agent_no_progress'));
           }
           if (counters.totalTurns + 1 > maxTotalTurns) {
@@ -504,7 +509,9 @@ export async function runPiAgent(input: PiExecution) {
               inputIds: turnInputIds,
               stop: message.stopReason,
               tools: [],
-              ...(text ? {text: text.slice(0, 8192)} : {}),
+              ...(text
+                ? {text: text.slice(0, AGENT_RUNTIME_DEFAULTS.maxTurnTextChars)}
+                : {}),
             });
             emitObserve({
               type: 'turn_end',

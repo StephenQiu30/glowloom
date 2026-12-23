@@ -3,7 +3,7 @@ import {historyAssistant} from '../src/modules/pi/pi-history.helper.js';
 import {resourceDirectory} from '../src/config/agent.config.js';
 import {z} from 'zod';
 import {createAssistantMessageEventStream} from '@earendil-works/pi-ai';
-import type {StreamFn} from '@earendil-works/pi-agent-core';
+import type {StreamFn} from '../src/modules/pi/pi-runtime.types.js';
 import {assistantMessage} from '../src/modules/pi/pi-gateway.adapter.js';
 import {PromptRegistry} from '../src/infrastructure/observability/prompt-registry.service.js';
 import {createAgentLogger} from '../src/infrastructure/observability/agent-logger.factory.js';

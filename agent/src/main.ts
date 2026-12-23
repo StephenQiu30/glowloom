@@ -306,26 +306,34 @@ export async function bootstrapAgentProcess(
           const piHarness = nestApp.get(PiHarnessService);
           if (!piHarness.isOpen) {
             const models = createModels();
-            models.setProvider(
-              createGlowloomModelsProvider(
-                gatewayOrchestrator,
-                (_modelId, sessionId) => ({
-                  identity: {
-                    actorId: 'system',
-                    orgId: 'default',
-                    scopeId: sessionId ?? 'default',
-                    projectId: 'default',
-                    runId: sessionId ?? 'harness',
-                  },
-                  runId: sessionId ?? 'harness',
-                  stepMs: config.stepTimeoutMs,
-                  chunkMs: config.chunkTimeoutMs,
-                }),
-                [config.defaultModel],
-              ),
+            const gatewayProvider = createGlowloomModelsProvider(
+              gatewayOrchestrator,
+              (_modelId, sessionId) => {
+                const bound = piHarness.resolveSessionContext(sessionId);
+                if (!bound) {
+                  throw new Error(
+                    `Missing bound GatewayDispatchIdentity for Pi Harness session "${sessionId ?? 'unknown'}"`,
+                  );
+                }
+                return {
+                  ...bound,
+                  stepMs: bound.stepMs ?? config.stepTimeoutMs,
+                  chunkMs: bound.chunkMs ?? config.chunkTimeoutMs,
+                };
+              },
+              {
+                initialModelKeys: [config.defaultModel],
+                defaultStepMs: config.stepTimeoutMs,
+                defaultContextWindow: config.piHarnessDefaultContextWindow,
+                defaultMaxTokens: config.piHarnessDefaultMaxTokens,
+              },
             );
+            models.setProvider(gatewayProvider);
             await piHarness.open({
               models,
+              registerModel: key => {
+                gatewayProvider.registerModel(key);
+              },
               ...(config.piHarnessSqlitePath
                 ? {sqlitePath: config.piHarnessSqlitePath}
                 : {}),

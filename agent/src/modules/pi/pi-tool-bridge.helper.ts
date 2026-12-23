@@ -1,5 +1,5 @@
 import {createHash} from 'node:crypto';
-import type {AgentTool} from '@earendil-works/pi-agent-core';
+import type {AgentTool} from './pi-runtime.types.js';
 import type {JsonValue, Message} from '@earendil-works/pi-ai';
 import {resolveJsonSchema} from '../../common/json-schema.helper.js';
 import {InlineThinkingFilter} from '../reasoning/reasoning-sanitizer.service.js';

@@ -1,6 +1,9 @@
 import {BACKGROUND_CONTEXT} from '@earendil-works/chord/context';
 import type {EntryId, Extension, TaskId} from '@earendil-works/pi-durable';
-import {GLOWLOOM_PROVIDER_ID} from './gateway-models.adapter.js';
+import {
+  GLOWLOOM_PROVIDER_ID,
+  type GlowloomModelBindingContext,
+} from './gateway-models.adapter.js';
 import {
   createApprovalGateExtension,
   createGlowloomToolsExtension,
@@ -18,12 +21,14 @@ export interface PiHarnessTurnInput {
   goal: string;
   modelKey: string;
   providerId?: string;
+  dispatchContext?: GlowloomModelBindingContext;
   instructions?: string;
   toolset?: Record<string, unknown>;
   requiresApproval?: (
     toolName: string,
     args: Record<string, unknown>,
   ) => boolean;
+  approvalTtlMs?: number;
   onApprovalRequested?: (notice: PendingApprovalNotice) => void;
   onProjectedEvent?: (event: HarnessProjectedEvent) => void | Promise<void>;
   abortSignal?: AbortSignal;
@@ -74,12 +79,20 @@ export async function runPiHarnessTurn(
       createApprovalGateExtension({
         name: `glowloom-run-approval-${input.runId}`,
         requiresApproval: input.requiresApproval,
+        ...(input.approvalTtlMs !== undefined
+          ? {ttlMs: input.approvalTtlMs}
+          : {}),
         onApprovalRequested: notice => {
           parkedApprovals.push(notice);
           input.onApprovalRequested?.(notice);
         },
       }),
     );
+  }
+
+  harness.ensureModel(input.modelKey);
+  if (input.dispatchContext) {
+    harness.bindSessionContext(input.sessionKey, input.dispatchContext);
   }
 
   for (const ext of transientExtensions) {
@@ -151,6 +164,9 @@ export async function runPiHarnessTurn(
     };
   } finally {
     input.abortSignal?.removeEventListener('abort', onAbort);
+    if (input.dispatchContext) {
+      harness.unbindSessionContext(input.sessionKey);
+    }
     await watch.stop().catch(() => undefined);
     for (const ext of transientExtensions) {
       harness.uninstallExtension(ext);

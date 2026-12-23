@@ -143,10 +143,12 @@ it('enforces NestJS 5-layer boundaries, kebab-case role naming, and banned legac
       if (
         fileName === 'ai' ||
         fileName.startsWith('@ai-sdk/') ||
-        fileName.startsWith('@temporalio/')
+        fileName.startsWith('@temporalio/') ||
+        fileName === '@earendil-works/pi-agent-core' ||
+        fileName.startsWith('@earendil-works/pi-agent-core/')
       ) {
         violations.push(
-          `${file} -> ${fileName}: Vercel AI SDK and Temporal have been removed; use @earendil-works/pi-ai / pi-agent-core and PostgreSQL recovery`,
+          `${file} -> ${fileName}: Vercel AI SDK, Temporal, and bare pi-agent-core have been removed; use @earendil-works/pi-ai and @earendil-works/pi-durable Harness`,
         );
       }
       if (
@@ -177,6 +179,22 @@ it('enforces NestJS 5-layer boundaries, kebab-case role naming, and banned legac
           `${file} -> ${fileName}: local import must resolve inside src`,
         );
         continue;
+      }
+      if (
+        owner === 'modules' &&
+        (file.startsWith('modules/harness/') ||
+          file.startsWith('modules/gateway/')) &&
+        (target.startsWith('modules/agent/') ||
+          target.startsWith('modules/delivery/') ||
+          target.startsWith('modules/orchestration/') ||
+          target.startsWith('modules/session/') ||
+          target.startsWith('modules/evals/') ||
+          target.startsWith('modules/governance/') ||
+          /(?:canvas|storyboard|episode)/i.test(path.basename(target)))
+      ) {
+        violations.push(
+          `${file} -> ${target}: modules/harness and modules/gateway must stay domain-free general-purpose platform layers`,
+        );
       }
       if (
         owner === 'modules' &&

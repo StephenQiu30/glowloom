@@ -18,12 +18,16 @@ import {
   type ToolRegistration,
 } from '@earendil-works/pi-durable';
 import {bool, obj, opt, str} from '@earendil-works/pi-schema';
+import {AGENT_RUNTIME_DEFAULTS} from '../../config/agent-defaults.config.js';
 import {resolveJsonSchema} from '../../common/json-schema.helper.js';
 import {truncateToolText} from '../pi/pi-tool-bridge.helper.js';
 import {canReplayRead} from '../tool-calling/tool-policy.service.js';
 import {extractAssistantText} from './harness-event-projector.helper.js';
 
-const APPROVAL_TTL_MS = 24 * 60 * 60 * 1000;
+const DEFAULT_EXPIRED_MESSAGE =
+  'Approval timed out; operation was not executed.';
+const DEFAULT_REJECTED_MESSAGE =
+  'Approval was declined; operation was not executed.';
 
 /**
  * Durable signal carrying a creator's approval decision from Go Backend / UI
@@ -55,6 +59,8 @@ export interface ApprovalGateExtensionOptions {
   ) => boolean;
   onApprovalRequested?: (notice: PendingApprovalNotice) => void;
   ttlMs?: number;
+  expiredMessage?: string;
+  rejectedMessage?: string;
 }
 
 function stableArgsDigest(
@@ -82,7 +88,9 @@ function stableArgsDigest(
 export function createApprovalGateExtension(
   options: ApprovalGateExtensionOptions,
 ): Extension {
-  const ttlMs = options.ttlMs ?? APPROVAL_TTL_MS;
+  const ttlMs = options.ttlMs ?? AGENT_RUNTIME_DEFAULTS.approvalTtlMs;
+  const expiredMessage = options.expiredMessage ?? DEFAULT_EXPIRED_MESSAGE;
+  const rejectedMessage = options.rejectedMessage ?? DEFAULT_REJECTED_MESSAGE;
   return defineExtension({
     name: options.name ?? 'glowloom-approval-gate',
     hooks: [
@@ -115,11 +123,11 @@ export function createApprovalGateExtension(
             };
           }
           if (state.kind === 'expired') {
-            return {block: '审批已超时，操作未执行。'};
+            return {block: expiredMessage};
           }
           if (!state.value.approved) {
             return {
-              block: state.value.reason ?? '创作者已拒绝本次操作。',
+              block: state.value.reason ?? rejectedMessage,
             };
           }
           return undefined;
@@ -247,19 +255,45 @@ async function readAssistantAnswerText(
  * `requestId: "subagent:" + api.taskId`, publishes `details.conversationId` for
  * live UI attachment, and cascades abort automatically.
  */
+export interface SubagentExtensionOptions {
+  name?: string;
+  toolName?: string;
+  description?: string;
+  taskDescription?: string;
+  instructionsDescription?: string;
+}
+
 export function createSubagentExtension(
-  name = 'glowloom-subagent',
-  description = '将独立子任务委派给受限子 Agent 执行并返回最终结论。',
+  nameOrOptions: string | SubagentExtensionOptions = {},
+  legacyDescription?: string,
 ): Extension {
+  const opts: SubagentExtensionOptions =
+    typeof nameOrOptions === 'string'
+      ? {
+          name: nameOrOptions,
+          ...(legacyDescription ? {description: legacyDescription} : {}),
+        }
+      : nameOrOptions;
+  const name = opts.name ?? 'glowloom-subagent';
+  const toolName = opts.toolName ?? 'delegate_subagent';
+  const description =
+    opts.description ??
+    'Delegate an independent subtask to a scoped child agent and return its final answer.';
+  const taskDescription =
+    opts.taskDescription ?? 'Clear objective for the delegated subtask';
+  const instructionsDescription =
+    opts.instructionsDescription ??
+    'Optional role or delivery constraints for the child agent';
+
   const subagentExt: Extension = defineExtension({
     name,
     tools: [
       defineTool({
-        name: 'delegate_subagent',
+        name: toolName,
         description,
         parameters: obj({
-          task: str({description: '明确的子任务目标'}),
-          instructions: opt(str({description: '可选的额外角色或交付约束'})),
+          task: str({description: taskDescription}),
+          instructions: opt(str({description: instructionsDescription})),
         }),
         replay: 'safe',
         execute: async (args, api, callContext) => {

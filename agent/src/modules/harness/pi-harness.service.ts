@@ -7,7 +7,6 @@ import {
   createRegistry,
   defineDoc,
   Harness,
-  MemoryStorage,
   type AgentChange,
   type CompactionResult,
   type Conversation,
@@ -26,11 +25,15 @@ import {
   type TaskId,
   type UsageState,
 } from '@earendil-works/pi-durable';
-import {openNodeSqliteStorage} from '@earendil-works/pi-durable/storage/sqlite/node';
 import {ApprovalDecisionSignal} from './glowloom-extensions.factory.js';
+import type {GlowloomModelBindingContext} from './gateway-models.adapter.js';
 import {extractAssistantText} from './harness-event-projector.helper.js';
+import {
+  openHarnessStorage,
+  type HarnessStorageConfig,
+} from './harness-storage.factory.js';
 
-export type {EntryId, TaskId};
+export type {EntryId, HarnessStorageConfig, TaskId};
 
 /**
  * Durable session-scoped map linking external Glowloom `sessionId` UUIDs to
@@ -50,9 +53,11 @@ export interface PiHarnessOpenOptions {
   models: Models;
   sqlitePath?: string;
   storage?: Storage;
+  storageConfig?: HarnessStorageConfig;
   extensions?: readonly Extension[];
   settings?: HarnessSettings;
   onReport?: (report: Report) => void;
+  registerModel?: (modelKey: string) => void;
 }
 
 export interface SubmitHarnessInput {
@@ -85,6 +90,11 @@ export class PiHarnessService implements OnModuleDestroy {
     string,
     Promise<Conversation>
   >();
+  private readonly sessionContexts = new Map<
+    string,
+    GlowloomModelBindingContext
+  >();
+  private registerModelFn: ((modelKey: string) => void) | undefined;
 
   get isOpen(): boolean {
     return this.harness !== undefined;
@@ -98,6 +108,33 @@ export class PiHarnessService implements OnModuleDestroy {
     return this.baseExtensions;
   }
 
+  ensureModel(modelKey: string): void {
+    this.registerModelFn?.(modelKey);
+  }
+
+  bindSessionContext(
+    sessionKey: string,
+    context: GlowloomModelBindingContext,
+  ): void {
+    this.sessionContexts.set(sessionKey, context);
+  }
+
+  unbindSessionContext(sessionKey: string): void {
+    this.sessionContexts.delete(sessionKey);
+  }
+
+  resolveSessionContext(
+    sessionKey?: string,
+  ): GlowloomModelBindingContext | undefined {
+    if (sessionKey && this.sessionContexts.has(sessionKey)) {
+      return this.sessionContexts.get(sessionKey);
+    }
+    if (this.sessionContexts.size === 1) {
+      return this.sessionContexts.values().next().value;
+    }
+    return undefined;
+  }
+
   async open(
     options: PiHarnessOpenOptions,
     ctx: Context = BACKGROUND_CONTEXT,
@@ -106,15 +143,19 @@ export class PiHarnessService implements OnModuleDestroy {
       throw new Error('PiHarnessService is already open');
     }
     this.baseExtensions.length = 0;
+    this.registerModelFn = options.registerModel;
     for (const ext of options.extensions ?? []) {
       this.registry.install(ext);
       this.baseExtensions.push(ext);
     }
-    const storage =
-      options.storage ??
-      (options.sqlitePath
-        ? await openNodeSqliteStorage(options.sqlitePath)
-        : new MemoryStorage());
+    const storageConfig: HarnessStorageConfig =
+      options.storageConfig ??
+      (options.storage
+        ? {kind: 'custom', storage: options.storage}
+        : options.sqlitePath
+          ? {kind: 'sqlite', path: options.sqlitePath}
+          : {kind: 'memory'});
+    const storage = await openHarnessStorage(storageConfig);
 
     this.harness = await Harness.open(
       storage,
@@ -136,8 +177,10 @@ export class PiHarnessService implements OnModuleDestroy {
   async close(ctx: Context = BACKGROUND_CONTEXT): Promise<void> {
     const active = this.harness;
     this.harness = undefined;
+    this.registerModelFn = undefined;
     this.conversationIdCache.clear();
     this.pendingConversations.clear();
+    this.sessionContexts.clear();
     if (active) {
       await active.close(ctx);
     }

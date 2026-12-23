@@ -1,5 +1,5 @@
 import {createHash, randomUUID} from 'node:crypto';
-import type {StreamFn} from '@earendil-works/pi-agent-core';
+import type {StreamFn} from './pi-runtime.types.js';
 import {
   createAssistantMessageEventStream,
   getCurrentSystemPrompt,

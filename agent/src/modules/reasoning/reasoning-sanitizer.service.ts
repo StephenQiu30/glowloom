@@ -1,22 +1,28 @@
 import {Injectable} from '@nestjs/common';
 import type {Message} from '@earendil-works/pi-ai';
 
+export const DEFAULT_ROLE_PROGRESS_LABELS: Readonly<Record<string, string>> = {
+  continuity_reviewer: '核对原文与连续性',
+  tool_operator: '核对可用工具与执行条件',
+  scriptwriter: '整理剧本与创作要求',
+  asset_director: '核对素材与美术要求',
+  production: '处理创作步骤',
+  workflow_worker: '处理创作步骤',
+};
+
+const DEFAULT_PROGRESS_LABEL = '分析目标与上下文';
+
 // Public progress is derived from the active role, never from provider thinking bytes.
 export class ReasoningProgress {
   private readonly labels = new Set<string>();
+  constructor(
+    private readonly roleLabels: Readonly<
+      Record<string, string>
+    > = DEFAULT_ROLE_PROGRESS_LABELS,
+    private readonly defaultLabel: string = DEFAULT_PROGRESS_LABEL,
+  ) {}
   next(role: string) {
-    const label =
-      role === 'continuity_reviewer'
-        ? '核对原文与连续性'
-        : role === 'tool_operator'
-          ? '核对可用工具与执行条件'
-          : role === 'scriptwriter'
-            ? '整理剧本与创作要求'
-            : role === 'asset_director'
-              ? '核对素材与美术要求'
-              : role === 'production' || role === 'workflow_worker'
-                ? '处理创作步骤'
-                : '分析创作目标与上下文';
+    const label = this.roleLabels[role] ?? this.defaultLabel;
     if (this.labels.has(label)) return;
     this.labels.add(label);
     return label;

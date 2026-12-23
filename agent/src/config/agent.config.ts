@@ -1,6 +1,7 @@
 import {findPackageJSON} from 'node:module';
 import path from 'node:path';
 import {z} from 'zod';
+import {AGENT_RUNTIME_DEFAULTS} from './agent-defaults.config.js';
 
 export const BUILTIN_SKILL_DIRECTORY = 'resources/skills';
 
@@ -81,13 +82,19 @@ const envSchema = z.object({
     .int()
     .min(5000)
     .max(600000)
-    .default(120000),
+    .default(AGENT_RUNTIME_DEFAULTS.stepTimeoutMs),
   GLOWLOOM_AGENT_CHUNK_TIMEOUT_MS: z.coerce
     .number()
     .int()
     .min(5000)
     .max(300000)
-    .default(45000),
+    .default(AGENT_RUNTIME_DEFAULTS.chunkTimeoutMs),
+  GLOWLOOM_AGENT_MAX_REPEATED_READS: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(20)
+    .default(AGENT_RUNTIME_DEFAULTS.maxRepeatedReads),
   GLOWLOOM_AGENT_MAX_MODEL_REQUESTS: z.coerce
     .number()
     .int()
@@ -106,6 +113,24 @@ const envSchema = z.object({
       typeof value === 'string' && value.trim() === '' ? undefined : value,
     z.string().optional(),
   ),
+  GLOWLOOM_PI_HARNESS_APPROVAL_TTL_MS: z.coerce
+    .number()
+    .int()
+    .min(1000)
+    .max(7 * 24 * 60 * 60 * 1000)
+    .default(AGENT_RUNTIME_DEFAULTS.approvalTtlMs),
+  GLOWLOOM_PI_HARNESS_DEFAULT_CONTEXT_WINDOW: z.coerce
+    .number()
+    .int()
+    .min(1024)
+    .max(4_000_000)
+    .default(AGENT_RUNTIME_DEFAULTS.modelContextWindow),
+  GLOWLOOM_PI_HARNESS_DEFAULT_MAX_TOKENS: z.coerce
+    .number()
+    .int()
+    .min(256)
+    .max(1_000_000)
+    .default(AGENT_RUNTIME_DEFAULTS.modelMaxTokens),
   LANGFUSE_BASE_URL: z.preprocess(
     value =>
       typeof value === 'string' && value.trim() === '' ? undefined : value,
@@ -140,10 +165,14 @@ export interface AgentConfig {
 
   stepTimeoutMs: number;
   chunkTimeoutMs: number;
+  maxRepeatedReads: number;
   maxModelRequests: number;
   maxToolSteps: number;
   redisUrl?: string;
   piHarnessSqlitePath?: string;
+  piHarnessApprovalTtlMs: number;
+  piHarnessDefaultContextWindow: number;
+  piHarnessDefaultMaxTokens: number;
   langfuse?: {
     baseUrl: string;
     publicKey: string;
@@ -210,12 +239,17 @@ export function loadConfig(env: NodeJS.ProcessEnv): AgentConfig {
     defaultModel: parsed.GLOWLOOM_AGENT_DEFAULT_MODEL,
     stepTimeoutMs: parsed.GLOWLOOM_AGENT_STEP_TIMEOUT_MS,
     chunkTimeoutMs: parsed.GLOWLOOM_AGENT_CHUNK_TIMEOUT_MS,
+    maxRepeatedReads: parsed.GLOWLOOM_AGENT_MAX_REPEATED_READS,
     maxModelRequests: parsed.GLOWLOOM_AGENT_MAX_MODEL_REQUESTS,
     maxToolSteps: parsed.GLOWLOOM_AGENT_MAX_TOOL_STEPS,
     ...(parsed.GLOWLOOM_REDIS_URL ? {redisUrl: parsed.GLOWLOOM_REDIS_URL} : {}),
     ...(parsed.GLOWLOOM_PI_HARNESS_SQLITE_PATH
       ? {piHarnessSqlitePath: parsed.GLOWLOOM_PI_HARNESS_SQLITE_PATH}
       : {}),
+    piHarnessApprovalTtlMs: parsed.GLOWLOOM_PI_HARNESS_APPROVAL_TTL_MS,
+    piHarnessDefaultContextWindow:
+      parsed.GLOWLOOM_PI_HARNESS_DEFAULT_CONTEXT_WINDOW,
+    piHarnessDefaultMaxTokens: parsed.GLOWLOOM_PI_HARNESS_DEFAULT_MAX_TOKENS,
     ...(hasLangfuse
       ? {
           langfuse: {
