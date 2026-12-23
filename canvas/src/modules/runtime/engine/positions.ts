@@ -1,4 +1,3 @@
-import {createHash, type Hash} from 'node:crypto';
 import * as Y from 'yjs';
 import {RuntimeError} from '../../../common/errors/runtime.errors.js';
 import {canonicalJson} from '../../../document/canonical.js';
@@ -6,11 +5,19 @@ import {validateCanvasRoots} from '../../../document/canvas-roots.js';
 import {readCanvasDocument} from '../../../document/model.js';
 import {digest} from './admission.js';
 import {decodeBinary} from './candidate.js';
+import {CanonicalHashIndex, HASH_BLOCK_SIZE} from './canonical-hash-index.js';
 import {projectTextEdit, textTransaction, type TextEdit} from './text-edit.js';
-
-type Row = Record<string, unknown>;
-type Point = {x: number; y: number};
-type Dimensions = {width: number; height: number};
+import {
+  type Dimensions,
+  type LayoutRow as Row,
+  type Point,
+  type Replacements,
+  exactDeletions,
+  isLayoutRow as isRow,
+  parseDimensions as dimensions,
+  parseLayoutReplacements as replacements,
+  parsePoint as point,
+} from './yjs-layout-batch.js';
 type Change<T> = {id: string; before: T; after: T};
 type Binding = {
   documentId: string;
@@ -36,8 +43,6 @@ export type PositionResult = {
   nextId?: string;
 };
 const invalid = () => new RuntimeError('INVALID_POSITION_CHECKPOINT', true);
-const isRow = (v: unknown): v is Row =>
-  !!v && typeof v === 'object' && !Array.isArray(v);
 const uuid = (id: unknown): id is string =>
   typeof id === 'string' &&
   /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id);
@@ -65,52 +70,16 @@ const key = (v: Binding) =>
     v.checkpointId,
     v.graphHash,
   ].join('/');
-const blockSize = 32;
-const blocksPerPrefix = 16;
 const maxState = 8 << 20;
-const maxPositions = 32;
-const maxSizes = 100;
 const maxDelta = 8192;
 const maxFolded = 512 << 10;
 const maxTail = 128;
 const maxRetained = 8 << 20;
 const maxEntries = 4;
 
-function point(value: unknown): Point {
-  if (
-    !isRow(value) ||
-    Object.keys(value).length !== 2 ||
-    typeof value.x !== 'number' ||
-    typeof value.y !== 'number' ||
-    !Number.isFinite(value.x) ||
-    !Number.isFinite(value.y)
-  )
-    throw invalid();
-  return {x: value.x, y: value.y};
-}
-
-function dimensions(value: unknown): Dimensions {
-  if (
-    !isRow(value) ||
-    Object.keys(value).length !== 2 ||
-    typeof value.width !== 'number' ||
-    typeof value.height !== 'number' ||
-    !(value.width >= 40 && value.width <= 2000) ||
-    !(value.height >= 40 && value.height <= 2000)
-  )
-    throw invalid();
-  return {width: value.width, height: value.height};
-}
-
-// Each prefix is the SHA-256 state before a group of blocks. A placement
-// only invalidates subsequent states. Hash the exact remaining canonical
-// bytes, without changing the durable hash format or retaining old versions.
 class PlacementIndex {
-  private readonly prefixes: Hash[];
-  private readonly suffix;
-  private readonly blocks: Buffer[] = [];
+  private readonly hashIndex: CanonicalHashIndex;
   private readonly nodes: Row[];
-  private readonly encoded: string[];
   private readonly byId = new Map<string, number>();
   private readonly connected = new Set<string>();
   constructor(
@@ -128,36 +97,14 @@ class PlacementIndex {
       this.connected.add(String(edge.toNodeId));
     }
     this.nodes.forEach((n, i) => this.byId.set(String(n.id), i));
-    this.encoded = this.nodes.map(canonicalJson);
     const empty = canonicalJson({
       ...snapshot,
       graph: {...snapshot.graph, nodes: []},
     });
-    const marker = '"nodes":[]';
-    const start = empty.indexOf(marker);
-    if (start < 0 || start !== empty.lastIndexOf(marker)) throw invalid();
-    const offset = start + marker.length - 1;
-    this.prefixes = [createHash('sha256').update(empty.slice(0, offset))];
-    this.suffix = empty.slice(offset);
-    for (let i = 0; i < this.nodes.length; i += blockSize) this.rebuild(i);
-  }
-  private rebuild(i: number) {
-    const start = i - (i % blockSize);
-    const keep = Math.floor(start / blockSize / blocksPerPrefix) + 1;
-    if (this.prefixes.length > keep) this.prefixes.length = keep;
-    this.blocks[start / blockSize] = Buffer.from(
-      (start ? ',' : '') +
-        this.encoded.slice(start, start + blockSize).join(','),
-    );
+    this.hashIndex = new CanonicalHashIndex(this.nodes, empty);
   }
   hash() {
-    const last = this.prefixes.length - 1;
-    const hash = this.prefixes[last]!.copy();
-    for (let i = last * blocksPerPrefix; i < this.blocks.length; i++) {
-      hash.update(this.blocks[i]!);
-      if ((i + 1) % blocksPerPrefix === 0) this.prefixes.push(hash.copy());
-    }
-    return hash.update(this.suffix).digest('hex');
+    return this.hashIndex.hash();
   }
   private rootNode(target: unknown) {
     if (!(target instanceof Y.Map)) throw invalid();
@@ -176,7 +123,7 @@ class PlacementIndex {
   }
   private updateRow(index: number, next: Row) {
     this.nodes[index] = next;
-    this.encoded[index] = canonicalJson(next);
+    this.hashIndex.setEncoded(index, canonicalJson(next));
   }
   private moved({node, id, index, old}: IndexedNode): Change<Point> {
     const placement = node.get('placement');
@@ -273,7 +220,7 @@ class PlacementIndex {
     const edit = projectTextEdit(this.doc, tx, old);
     if (!edit) throw invalid();
     this.updateRow(index, edit.next);
-    this.rebuild(index);
+    this.hashIndex.rebuild(index);
     this.bytes += bytes.byteLength;
     return {text: edit.text};
   }
@@ -327,93 +274,15 @@ class PlacementIndex {
       const row = this.rootNode(target);
       if (batch.field === 'size') sizes.push(this.fitted(row));
       else moves.push(this.moved(row));
-      dirty.add(Math.floor(row.index / blockSize));
+      dirty.add(Math.floor(row.index / HASH_BLOCK_SIZE));
     }
-    for (const block of dirty) this.rebuild(block * blockSize);
+    for (const block of dirty) this.hashIndex.rebuild(block * HASH_BLOCK_SIZE);
     this.bytes += bytes.byteLength;
     return sizes.length ? {sizes} : {moves};
   }
 }
 
 type IndexedNode = {node: Y.Map<unknown>; id: string; index: number; old: Row};
-type Replacements = {
-  field: 'size' | 'placement';
-  roots: Y.ID[];
-  client: number;
-  start: number;
-  end: number;
-  origins: Set<string>;
-};
-function exactDeletions(
-  clients: Map<number, {clock: number; len: number}[]>,
-  origins: Set<string>,
-) {
-  const remaining = new Set(origins);
-  for (const [client, ranges] of clients) {
-    for (const range of ranges) {
-      if (range.len < 1 || range.len > remaining.size) return false;
-      for (let i = 0; i < range.len; i++)
-        if (!remaining.delete(client + '/' + (range.clock + i))) return false;
-    }
-  }
-  return remaining.size === 0;
-}
-
-// Only contiguous assignments from one writer are eligible. Every origin
-// must be removed once, and each replacement chain has one terminal value.
-function replacements(bytes: Uint8Array): Replacements | undefined {
-  const decoded = Y.decodeUpdate(bytes);
-  const first = decoded.structs[0];
-  if (!first || decoded.structs.length > maxSizes) return;
-  let field: Replacements['field'] | undefined;
-  const {client, clock: start} = first.id;
-  const origins = new Set<string>();
-  const roots: Y.ID[] = [];
-  let end = start;
-  for (const item of decoded.structs) {
-    if (
-      !(item instanceof Y.Item) ||
-      !(item.content instanceof Y.ContentAny) ||
-      item.length !== 1 ||
-      !item.origin ||
-      item.rightOrigin ||
-      item.id.client !== client ||
-      item.id.clock !== end ||
-      (item.origin.client === client && item.origin.clock >= end)
-    )
-      return;
-    const value: unknown = item.content.getContent()[0];
-    if (!isRow(value)) return;
-    field ??= Object.hasOwn(value, 'position') ? 'placement' : 'size';
-    if (field === 'placement') {
-      if (
-        decoded.structs.length > maxPositions ||
-        Object.keys(value).some(k => k !== 'position' && k !== 'parentId') ||
-        (value.parentId !== undefined && value.parentId !== null)
-      )
-        return;
-      point(value.position);
-    } else if (
-      Object.hasOwn(value, 'width') &&
-      Object.hasOwn(value, 'height')
-    ) {
-      dimensions(value);
-    } else return;
-    if (item.origin.client !== client || item.origin.clock < start)
-      roots.push(item.origin);
-    origins.add(item.origin.client + '/' + item.origin.clock);
-    end++;
-  }
-  if (
-    !field ||
-    !roots.length ||
-    (field === 'size' && roots.length !== decoded.structs.length) ||
-    origins.size !== decoded.structs.length ||
-    !exactDeletions(decoded.ds.clients, origins)
-  )
-    return;
-  return {field, roots, client, start, end, origins};
-}
 
 // A candidate consumes its base and is only addressable by a fresh server ID
 // after the store commits it. A race, rejection, eviction or restart cannot
