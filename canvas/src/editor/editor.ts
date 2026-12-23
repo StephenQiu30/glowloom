@@ -6,7 +6,20 @@ import {
   type CanvasStore,
   type TransactionOptions,
 } from './infinite-canvas/session.js';
-import {copyFragment, pasteFragment} from './infinite-canvas/clipboard.js';
+export {
+  captureCanvasSelection,
+  cloneCanvasFragment,
+} from './infinite-canvas/clipboard.js';
+export {
+  buildCanvasSpatialIndex,
+  canvasNodeBounds,
+  intersects as canvasBoundsIntersect,
+  type CanvasSpatialBounds,
+} from './spatial-index.js';
+import {
+  captureCanvasSelection,
+  pasteFragment,
+} from './infinite-canvas/clipboard.js';
 import type {CanvasGraph} from './infinite-canvas/schema.js';
 import {canvasNodeIndex} from './infinite-canvas/graph-index.js';
 import {nodeBounds, collectGroupMemberNodes} from './infinite-canvas/groups.js';
@@ -21,6 +34,7 @@ import {createPlugins} from './plugins.js';
 import {
   CANVAS_ZOOM_STEP,
   canvasPoint,
+  fitCanvasBounds,
   zoomAt,
   type Position,
   type ViewportTransform,
@@ -33,7 +47,7 @@ export {
   canvasNodeIndex,
 } from './infinite-canvas/graph-index.js';
 export {canvasViewBounds, visibleCanvas} from './infinite-canvas/visible.js';
-export {nodeBounds} from './infinite-canvas/groups.js';
+export {getGroupWrapRect, nodeBounds} from './infinite-canvas/groups.js';
 export {createNodeRegistry} from './infinite-canvas/node-registry.js';
 export {createCanvasEvents} from './infinite-canvas/events.js';
 export {readonlySnapshot};
@@ -242,7 +256,8 @@ export class Editor {
     ]);
   }
   copyShapes(ids: readonly string[] = this.getSelectedIds()) {
-    return copyFragment(this.getState(), ids);
+    const {nodes, connections} = this.getState();
+    return captureCanvasSelection(nodes, connections, new Set(ids));
   }
   pasteShapes(fragment: CanvasGraph, position?: Position) {
     if (!fragment.nodes.length) return this;
@@ -317,20 +332,13 @@ export class Editor {
   }
   private fit(nodes: readonly CanvasNodeData[], padding: number) {
     if (!nodes.length || !this.size.width || !this.size.height) return this;
-    const {left, top, right, bottom} = nodeBounds(nodes);
-    const {width, height} = this.size;
-    const k = Math.min(
-      1,
-      (width - padding * 2) / (right - left),
-      (height - padding * 2) / (bottom - top),
-    );
     return this.setCamera(
-      zoomAt(
-        {x: 0, y: 0, k: 1},
-        {x: (left + right) / 2, y: (top + bottom) / 2},
-        k,
-        {x: width / 2, y: height / 2},
-      ),
+      fitCanvasBounds(nodeBounds(nodes), {
+        leftInset: padding,
+        topInset: padding,
+        width: this.size.width - padding * 2,
+        height: this.size.height - padding * 2,
+      }),
     );
   }
 }

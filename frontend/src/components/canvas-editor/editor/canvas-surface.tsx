@@ -12,10 +12,13 @@ import {
   CanvasSceneController,
   SceneContext,
   nodeLayer,
-  type PresenceSource,
   type SceneGraph,
 } from "./canvas-scene";
-import { ShapeFrame, useProjection } from "@glowloom/canvas";
+import {
+  type PresenceSource,
+  ShapeFrame,
+  useProjection,
+} from "@glowloom/canvas";
 import "./canvas-surface.css";
 
 export type CanvasScene = SceneGraph & {

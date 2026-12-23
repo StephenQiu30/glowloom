@@ -13,7 +13,7 @@ import {
 } from "../types/canvas.ts";
 
 import { nodeBounds } from "@glowloom/canvas";
-export { nodeBounds };
+
 function containsCenter(group: CanvasNodeData, node: CanvasNodeData) {
   const centerX = node.position.x + node.width / 2;
   const centerY = node.position.y + node.height / 2;
@@ -96,25 +96,6 @@ export function snapNodesIntoGroup(
   });
 }
 
-export const GROUP_WRAP_PADDING = 24;
-export const GROUP_WRAP_TOP_PADDING = 52;
-
-export function collectGroupMemberNodes(
-  selectedIds: Set<string>,
-  nodes: CanvasNodeData[],
-) {
-  return selectedContainerRoots(nodes, selectedIds);
-}
-export function getGroupWrapRect(members: CanvasNodeData[]) {
-  const bounds = nodeBounds(members);
-  return {
-    x: bounds.left - GROUP_WRAP_PADDING,
-    y: bounds.top - GROUP_WRAP_TOP_PADDING,
-    width: bounds.right - bounds.left + GROUP_WRAP_PADDING * 2,
-    height:
-      bounds.bottom - bounds.top + GROUP_WRAP_TOP_PADDING + GROUP_WRAP_PADDING,
-  };
-}
 export function canGroupSelectedNodes(
   selected: Set<string>,
   nodes: CanvasNodeData[],

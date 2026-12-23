@@ -1,14 +1,5 @@
 import { CanvasNodeType, type CanvasNodeData } from "../types/canvas.ts";
 
-export {
-  type CanvasResizeHandle,
-  type CanvasResizeRect,
-  canvasNodeResizeRect,
-  nodeHasResizeGeometry,
-  applyCanvasNodeResize,
-  resizeCanvasNode,
-} from "@glowloom/canvas";
-
 export function canvasNodeAspectRatio(node: CanvasNodeData): number {
   return (
     (node.metadata?.naturalWidth || node.width) /

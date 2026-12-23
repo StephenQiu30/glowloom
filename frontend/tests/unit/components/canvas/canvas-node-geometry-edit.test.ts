@@ -1,4 +1,4 @@
-import { resizeCanvasNode } from "@/components/canvas-editor/lib/canvas-node-resize.ts";
+import { resizeCanvasNode } from "@glowloom/canvas";
 
 import { describe, expect, it } from "@jest/globals";
 

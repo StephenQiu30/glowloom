@@ -11,10 +11,8 @@ import {
 } from "@/components/canvas-editor/subject/subject-node-state.ts";
 import type { CanvasEditorState } from "@/components/canvas-editor/lib/canvas-document-adapter.ts";
 import type { UnifiedSubject } from "@/components/subjects/unified-contracts";
-import {
-  captureCanvasSelection,
-  instantiateCanvasClipboard,
-} from "@/components/canvas-editor/lib/canvas-clipboard.ts";
+import { captureCanvasSelection } from "@glowloom/canvas";
+import { instantiateCanvasClipboard } from "@/components/canvas-editor/lib/canvas-clipboard.ts";
 
 import { describe, expect, it } from "@jest/globals";
 

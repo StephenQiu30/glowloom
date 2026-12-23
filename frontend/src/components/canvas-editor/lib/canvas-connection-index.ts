@@ -1,7 +1,9 @@
 import type { CanvasConnection, CanvasNodeData } from "../types/canvas.ts";
-import { canvasConnectionBounds } from "./canvas-connection-geometry.ts";
+import {
+  canvasConnectionBounds,
+  type CanvasSpatialBounds,
+} from "@glowloom/canvas";
 import type { CanvasLayout } from "./canvas-layout-index.ts";
-import type { CanvasSpatialBounds } from "./canvas-spatial-index.ts";
 
 type Edges = readonly CanvasConnection[];
 type Visible = {

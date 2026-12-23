@@ -32,14 +32,12 @@ import {
   serviceSnapshot,
   serviceProjection,
   type ServiceGraph,
-} from "@glowloom/canvas";
-import type { CanvasNodeData } from "@/components/canvas-editor/types/canvas.ts";
-import {
   applyCanvasNodeResize,
   canvasNodeResizeRect,
   nodeHasResizeGeometry,
   type CanvasResizeRect,
-} from "@/components/canvas-editor/lib/canvas-node-resize.ts";
+} from "@glowloom/canvas";
+import type { CanvasNodeData } from "@/components/canvas-editor/types/canvas.ts";
 import { getNodeResizeRatio } from "@/components/canvas-editor/lib/node-registry.ts";
 import {
   openCanvasPendingJournal,

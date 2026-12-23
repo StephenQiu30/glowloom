@@ -8,11 +8,8 @@ import {
   MEDIA_HEADING_INSET,
   SHEET_ACTION_SPACE,
 } from "./canvas-work-area.ts";
-import {
-  CANVAS_MAX_SCALE,
-  CANVAS_MIN_SCALE,
-  fitCanvasNodes,
-} from "./canvas-viewport.ts";
+import { CANVAS_MAX_SCALE, CANVAS_MIN_SCALE } from "@glowloom/canvas";
+import { fitCanvasNodes } from "./canvas-viewport.ts";
 import {
   CANVAS_SIDE_PANEL_MIN_WIDTH,
   CANVAS_SIDE_PANEL_MAX_WIDTH,

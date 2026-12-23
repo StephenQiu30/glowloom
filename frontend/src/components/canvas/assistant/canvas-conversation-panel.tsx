@@ -1,8 +1,7 @@
 "use client";
 
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { hasCanvasOverlay } from "@/components/canvas-editor/lib/canvas-keyboard";
-import { isImeComposing } from "@/components/canvas-editor/runtime/lib/keyboard-event";
+import { hasCanvasOverlay, isImeComposing } from "@glowloom/canvas";
 import {
   GripHorizontal,
   Minimize2,

@@ -2,8 +2,7 @@ import {
   CanvasNodeDragSession,
   applyCanvasDragPositions,
 } from "@/components/canvas-editor/lib/canvas-node-drag.ts";
-import { canvasWheelViewport } from "@/components/canvas-editor/lib/canvas-wheel.ts";
-import { canvasPoint } from "@/components/canvas-editor/lib/canvas-viewport.ts";
+import { canvasWheelViewport, canvasPoint } from "@glowloom/canvas";
 import { createCanvasLayoutSelector } from "@/components/canvas-editor/lib/canvas-layout-index.ts";
 import { canvasAlignment } from "@/components/canvas-editor/lib/canvas-alignment.ts";
 import {

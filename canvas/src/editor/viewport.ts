@@ -1,5 +1,28 @@
 // Adapted from Glowloom's Infinite Canvas implementation. See canvas-sources.md.
 // Pinch geometry comes from the existing Glowloom pointer implementation.
+import type {CanvasSpatialBounds} from './spatial-index.js';
+
+export function fitCanvasBounds(
+  {left, top, right, bottom}: CanvasSpatialBounds,
+  {
+    leftInset,
+    topInset,
+    width,
+    height,
+  }: {leftInset: number; topInset: number; width: number; height: number},
+  maxZoom = 1,
+): ViewportTransform {
+  return zoomAt(
+    {x: 0, y: 0, k: 1},
+    {x: (left + right) / 2, y: (top + bottom) / 2},
+    Math.min(
+      maxZoom,
+      width / (right - left || 1),
+      height / (bottom - top || 1),
+    ),
+    {x: leftInset + width / 2, y: topInset + height / 2},
+  );
+}
 export type Position = {x: number; y: number};
 export type ViewportTransform = Position & {k: number};
 export const CANVAS_MIN_SCALE = 0.05;

@@ -4,7 +4,7 @@ import type {
   Position,
 } from "../types/canvas.ts";
 import { selectedContainerRoots } from "./canvas-containers.ts";
-import { nodeBounds } from "./canvas-node-geometry.ts";
+import { nodeBounds } from "@glowloom/canvas";
 import {
   CANVAS_NODE_GAP,
   NODE_HEADING_OFFSET,

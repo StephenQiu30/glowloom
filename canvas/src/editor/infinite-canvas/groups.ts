@@ -54,7 +54,7 @@ export function collectGroupMemberNodes(
   );
 }
 
-export function getGroupWrapRect(members: CanvasNodeData[]) {
+export function getGroupWrapRect(members: Parameters<typeof nodeBounds>[0]) {
   const bounds = nodeBounds(members);
   return {
     x: bounds.left - GROUP_WRAP_PADDING,

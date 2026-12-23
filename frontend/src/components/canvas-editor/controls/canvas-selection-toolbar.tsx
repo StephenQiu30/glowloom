@@ -32,7 +32,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 
 import { canvasThemes } from "../runtime/lib/theme.ts";
-import { nodeBounds } from "../lib/canvas-node-geometry.ts";
+import { nodeBounds } from "@glowloom/canvas";
 import { useThemeStore } from "@/components/canvas/runtime/store/use-theme-store";
 import type { CanvasNodeData, ViewportTransform } from "../types/canvas.ts";
 

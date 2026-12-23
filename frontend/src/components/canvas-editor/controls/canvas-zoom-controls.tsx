@@ -22,7 +22,7 @@ import {
   CANVAS_MAX_SCALE,
   CANVAS_MIN_SCALE,
   CANVAS_ZOOM_STEP,
-} from "../lib/canvas-viewport.ts";
+} from "@glowloom/canvas";
 
 export const CanvasZoomControls = memo(function CanvasZoomControls({
   canvasTool = "select",

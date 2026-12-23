@@ -10,7 +10,7 @@ import {
 import { canvasThemes } from "../runtime/lib/theme.ts";
 import { getNodeDefinition } from "../lib/node-registry.ts";
 import { useThemeStore } from "@/components/canvas/runtime/store/use-theme-store";
-import { canvasPoint } from "../lib/canvas-viewport.ts";
+import { canvasPoint } from "@glowloom/canvas";
 import { overviewPaths } from "../lib/canvas-overview";
 import {
   type CanvasNodeData,

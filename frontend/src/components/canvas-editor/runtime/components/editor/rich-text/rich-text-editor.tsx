@@ -11,7 +11,11 @@ import Placeholder from "@tiptap/extension-placeholder";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { history } from "@tiptap/pm/history";
 import { DOMParser as ProseMirrorDOMParser } from "@tiptap/pm/model";
-import { type NodeTextBinding, persistentRichText } from "@glowloom/canvas";
+import {
+  type NodeTextBinding,
+  persistentRichText,
+  isImeComposing,
+} from "@glowloom/canvas";
 import {
   NodeViewWrapper,
   ReactNodeViewRenderer,
@@ -89,10 +93,7 @@ import {
 } from "@/components/ui/popover";
 import { MediaPreview } from "@/components/canvas/runtime/components/generation/workspace/media-preview";
 import { PreviewImage } from "@/components/canvas/runtime/components/media/preview-image";
-import {
-  isImeComposing,
-  isPlainEnterKey,
-} from "../../../lib/keyboard-event.ts";
+import { isPlainEnterKey } from "../../../lib/keyboard-event.ts";
 import { cn } from "cn";
 import {
   documentForText,

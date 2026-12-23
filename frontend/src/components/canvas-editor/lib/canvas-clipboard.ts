@@ -1,3 +1,4 @@
+import { cloneCanvasFragment } from "@glowloom/canvas";
 import type {
   CanvasNodeData,
   CanvasConnection,
@@ -9,50 +10,19 @@ export type CanvasClipboard = {
   connections: CanvasConnection[];
 };
 
-/** Capture immutable content, including descendants of selected groups. */
-export function captureCanvasSelection(
-  nodes: CanvasNodeData[],
-  connections: CanvasConnection[],
-  selected: Set<string>,
-): CanvasClipboard {
-  const ids = new Set(selected);
-  let changed = true;
-  while (changed) {
-    changed = false;
-    for (const node of nodes) {
-      if (
-        node.metadata?.groupId &&
-        ids.has(node.metadata.groupId) &&
-        !ids.has(node.id)
-      ) {
-        ids.add(node.id);
-        changed = true;
-      }
-    }
-  }
-  return structuredClone({
-    nodes: nodes.filter((node) => ids.has(node.id)),
-    connections: connections.filter(
-      (edge) => ids.has(edge.fromNodeId) && ids.has(edge.toNodeId),
-    ),
-  });
-}
-
 /** IDs and parents are target-local; fixed media references retain their identity. */
 export function instantiateCanvasClipboard(
   clipboard: CanvasClipboard,
   offset: Position,
   newID: () => string = () => crypto.randomUUID(),
 ): CanvasClipboard {
-  const copy = structuredClone(clipboard);
-  const ids = new Map(copy.nodes.map((node) => [node.id, newID()]));
-  for (const node of copy.nodes) {
-    node.id = ids.get(node.id)!;
+  const { nodes, connections, ids } = cloneCanvasFragment(
+    clipboard,
+    offset,
+    newID,
+  );
+  for (const node of nodes) {
     node.title = `${node.title} 副本`;
-    node.position.x += offset.x;
-    node.position.y += offset.y;
-    if (node.metadata?.groupId)
-      node.metadata.groupId = ids.get(node.metadata.groupId);
     if (node.documentData) {
       node.documentData.id = node.id;
       node.documentData.parentId = node.metadata?.groupId;
@@ -92,13 +62,8 @@ export function instantiateCanvasClipboard(
     }
     delete node.referenceProjection;
   }
-  copy.connections = copy.connections.flatMap((edge) => {
-    const from = ids.get(edge.fromNodeId),
-      to = ids.get(edge.toNodeId);
-    if (!from || !to) return [];
-    edge.id = newID();
-    edge.fromNodeId = from;
-    edge.toNodeId = to;
+  for (const edge of connections) {
+    const { fromNodeId: from, toNodeId: to } = edge;
     if (edge.documentData) {
       edge.documentData.id = edge.id;
       edge.documentData.fromNodeId = from;
@@ -109,7 +74,6 @@ export function instantiateCanvasClipboard(
       edge.serviceData.source_node_id = from;
       edge.serviceData.target_node_id = to;
     }
-    return [edge];
-  });
-  return copy;
+  }
+  return { nodes, connections };
 }

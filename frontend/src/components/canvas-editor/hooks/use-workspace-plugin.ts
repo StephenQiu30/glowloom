@@ -11,7 +11,13 @@ import {
 import type { CanvasGraphResult } from "../lib/canvas-graph-commit";
 import type { CanvasDocumentIntegration } from "../types/canvas-document-integration";
 import { isRegisteredNodeType } from "../lib/node-registry";
+import type { CanvasClipboard } from "../lib/canvas-clipboard";
 type Bindings = {
+  captureSelection: (nodeId?: string) => CanvasClipboard;
+  insertFragment: (
+    fragment: CanvasClipboard,
+    target: Position | "duplicate" | undefined,
+  ) => void;
   model: ReturnType<typeof CanvasSession.bindDocument>;
   viewport: ViewportTransform;
   size: { width: number; height: number };
@@ -23,7 +29,23 @@ type Bindings = {
   group: () => void;
   focus: (id: string) => void;
 };
+function position(at: unknown): Position | undefined {
+  if (at === undefined) return;
+  if (
+    !at ||
+    typeof at !== "object" ||
+    !("x" in at) ||
+    !("y" in at) ||
+    typeof at.x !== "number" ||
+    typeof at.y !== "number" ||
+    !Number.isFinite(at.x) ||
+    !Number.isFinite(at.y)
+  )
+    throw new Error("Invalid position");
+  return { x: at.x, y: at.y };
+}
 function workspacePlugin(initial: Bindings) {
+  let clipboard: CanvasClipboard | undefined;
   let host = initial;
   const { store, configure, read } = initial.model;
   const editor = createEditor({ store });
@@ -72,28 +94,47 @@ function workspacePlugin(initial: Bindings) {
   const commands: CanvasPlugin = {
     id: "glowloom",
     setup() {
-      return initial.model.attach();
+      const detach = initial.model.attach();
+      return () => {
+        clipboard = undefined;
+        detach();
+      };
     },
     commands: [
+      {
+        id: "canvas.copy",
+        enabled: (e) => e.getSelectedIds().length > 0,
+        run: () => {
+          clipboard = host.captureSelection();
+        },
+      },
+      {
+        id: "canvas.paste",
+        enabled: (e) => !e.getState().readOnly && !!clipboard?.nodes.length,
+        run: (_, at) => {
+          if (clipboard) host.insertFragment(clipboard, position(at));
+        },
+      },
+      {
+        id: "canvas.duplicate",
+        enabled: (e, id) =>
+          !e.getState().readOnly &&
+          (id === undefined
+            ? e.getSelectedIds().length > 0
+            : typeof id === "string" && canvasNodeIndex(read().nodes).has(id)),
+        run: (_, id) =>
+          host.insertFragment(
+            host.captureSelection(typeof id === "string" ? id : undefined),
+            "duplicate",
+          ),
+      },
       {
         id: "glowloom.create",
         run: (_, type, at) => {
           writable();
           if (typeof type !== "string" || !isRegisteredNodeType(type))
             throw new Error("Unsupported canvas node");
-          if (at === undefined) return host.create(type);
-          if (
-            !at ||
-            typeof at !== "object" ||
-            !("x" in at) ||
-            !("y" in at) ||
-            typeof at.x !== "number" ||
-            typeof at.y !== "number" ||
-            !Number.isFinite(at.x) ||
-            !Number.isFinite(at.y)
-          )
-            throw new Error("Invalid position");
-          return host.create(type, { x: at.x, y: at.y });
+          return host.create(type, position(at));
         },
       },
       {

@@ -1,6 +1,6 @@
 import { cn } from "cn";
 import { Spinner } from "@/components/ui/spinner";
-import { CANVAS_DOT_SPACING } from "../lib/canvas-viewport.ts";
+import { CANVAS_DOT_SPACING } from "@glowloom/canvas";
 
 export function CanvasPending({
   message,

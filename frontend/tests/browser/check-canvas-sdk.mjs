@@ -49,6 +49,23 @@ const isAt = async (locator, position) => {
     JSON.stringify({ actual, position }),
   );
 };
+// Remote document updates and React rendering can finish after the local key event.
+async function waitForRemoteBox(locator, position) {
+  const handle = await locator.elementHandle();
+  await locator.page().waitForFunction(
+    ({ element, x, y, width, height }) => {
+      const box = element.getBoundingClientRect();
+      return (
+        Math.abs(box.x - x) < 1 &&
+        Math.abs(box.y - y) < 1 &&
+        (width === undefined || box.width === width) &&
+        (height === undefined || box.height === height)
+      );
+    },
+    { element: handle, ...position },
+  );
+  await isAt(locator, position);
+}
 const inputs = (page) => [
   page.getByRole("region", { name: "小林" }),
   page.getByRole("region", { name: "小夏" }),
@@ -87,7 +104,10 @@ try {
   await page.mouse.wheel(0, 100);
   await page.mouse.up();
   await bob.locator("[data-peer-preview]").waitFor({ state: "detached" });
-  await isAt(note(bob), { x: remote.x + 38, y: remote.y + 43 });
+  await waitForRemoteBox(note(bob), {
+    x: remote.x + 38,
+    y: remote.y + 43,
+  });
   await isAt(outline, await note(bob).boundingBox());
   assert.notEqual(await edge(bob).getAttribute("d"), curve);
   assert.equal(
@@ -96,9 +116,12 @@ try {
   );
   await page.keyboard.press("Control+z");
   await isAt(note(alice), before);
-  await isAt(note(bob), remote);
+  await waitForRemoteBox(note(bob), remote);
   await page.keyboard.press("Control+Shift+z");
-  await isAt(note(bob), { x: remote.x + 38, y: remote.y + 43 });
+  await waitForRemoteBox(note(bob), {
+    x: remote.x + 38,
+    y: remote.y + 43,
+  });
   const input = note(bob).locator("textarea");
   await input.fill("另一位作者留下的文字");
   await input.press("End");
@@ -108,7 +131,7 @@ try {
     "另一位作者留下的文",
   );
   await button(alice, "撤销").click();
-  await isAt(note(bob), remote);
+  await waitForRemoteBox(note(bob), remote);
   assert.equal(await input.inputValue(), "另一位作者留下的文");
   await note(alice).locator("b").click();
   await note(alice, "end")
@@ -186,12 +209,14 @@ try {
     await bob.locator("[data-peer-preview]").waitFor({ state: "detached" });
   }
   await resize(false);
+  await waitForRemoteBox(note(bob), startRect);
   assert.deepEqual(await note(bob).boundingBox(), startRect);
   await resize(true);
   const larger = await note(bob).boundingBox();
   assert.equal(larger.width, startRect.width + 40);
   assert.equal(larger.height, startRect.height + 18);
   await page.keyboard.press("Control+z");
+  await waitForRemoteBox(note(bob), startRect);
   assert.deepEqual(await note(bob).boundingBox(), startRect);
   await page.close();
   const mobile = await open({

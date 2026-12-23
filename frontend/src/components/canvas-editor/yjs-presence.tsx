@@ -11,6 +11,7 @@ import {
   layoutCursorLabels,
   visibleNode,
   cursorMetrics,
+  activityPriority,
 } from "@glowloom/canvas";
 import { useSceneController } from "./editor/canvas-scene";
 import { MousePointer2 } from "lucide-react";
@@ -21,7 +22,6 @@ import {
   useCanvasParticipantContext,
 } from "./canvas-participants";
 import {
-  activityPriority,
   activityTargets,
   activityTargetName,
   canvasActivityLabels,

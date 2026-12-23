@@ -30,18 +30,32 @@ import {
   type NoteSetting,
 } from "../lib/canvas-sticky-note.ts";
 import { canvasConnectionHandles } from "../constants/canvas-input-ports.ts";
-import { hasCanvasOverlay, isCanvasShortcut } from "../lib/canvas-keyboard.ts";
-import { isImeComposing } from "../runtime/lib/keyboard-event.ts";
-import { useCanvasGestureClicks } from "./use-canvas-gesture-clicks.ts";
 import {
+  hasCanvasOverlay,
+  isCanvasShortcut,
+  isImeComposing,
   applyCanvasNodeResize,
-  canvasNodeAspectRatio,
   canvasNodeResizeRect,
   nodeHasResizeGeometry,
   resizeCanvasNode,
   type CanvasResizeHandle,
   type CanvasResizeRect,
-} from "../lib/canvas-node-resize.ts";
+  getGroupWrapRect,
+  nodeBounds,
+  captureCanvasSelection,
+  CANVAS_ZOOM_STEP,
+  canvasPoint,
+  zoomAt,
+  Canvas,
+  CanvasSession,
+  editorShortcut,
+  InfiniteCanvas,
+  type CanvasViewportInput,
+  toShape,
+  canvasViewBounds,
+} from "@glowloom/canvas";
+import { useCanvasGestureClicks } from "./use-canvas-gesture-clicks.ts";
+import { canvasNodeAspectRatio } from "../lib/canvas-node-resize.ts";
 import {
   containerKind,
   containerDescendantIDs,
@@ -159,7 +173,6 @@ import {
   ConnectionPath,
 } from "../connections/canvas-connections.tsx";
 import {
-  captureCanvasSelection,
   instantiateCanvasClipboard,
   type CanvasClipboard,
 } from "../lib/canvas-clipboard.ts";
@@ -248,12 +261,9 @@ import {
   applyUngroupSelection,
   canGroupSelectedNodes,
   canUngroupSelectedNodes,
-  collectGroupMemberNodes,
   findContainingGroupId,
   findGroupDropTarget,
   getConnectionTargetAnchor,
-  getGroupWrapRect,
-  nodeBounds,
   normalizeConnection,
   snapNodesIntoGroup,
 } from "../lib/canvas-node-geometry.ts";
@@ -270,13 +280,7 @@ import {
   captureVideoFrame,
   type VideoFramePosition,
 } from "../lib/canvas-video-frame.ts";
-import {
-  CANVAS_ZOOM_STEP,
-  canvasFrame,
-  canvasPoint,
-  fitCanvasNodes,
-  zoomAt,
-} from "../lib/canvas-viewport.ts";
+import { canvasFrame, fitCanvasNodes } from "../lib/canvas-viewport.ts";
 import {
   getNodeDefinition,
   getNodeResizeRatio,
@@ -291,15 +295,6 @@ import {
   type CanvasNodeDragSession,
   applyCanvasDragPositions,
 } from "../lib/canvas-node-drag.ts";
-import {
-  Canvas,
-  CanvasSession,
-  editorShortcut,
-  InfiniteCanvas,
-  type CanvasViewportInput,
-  toShape,
-  canvasViewBounds,
-} from "@glowloom/canvas";
 import { useWorkspacePlugin } from "../hooks/use-workspace-plugin";
 import { usePluginHost } from "../hooks/use-plugin-host.tsx";
 import { uploadImage } from "@/components/canvas/runtime/lib/media/image-storage";
@@ -527,7 +522,6 @@ function CanvasWorkspace({
   const router = useRouter();
   const containerRef = useRef<HTMLDivElement>(null);
   const sceneController = useRef<CanvasSceneController | null>(null);
-  const clipboardRef = useRef<CanvasClipboard | null>(null);
 
   const nodeDragRef = useRef<
     | (CanvasPointerCapture & {
@@ -2386,7 +2380,7 @@ function CanvasWorkspace({
   const groupSelection = useCallback(() => {
     if (integrationRef.current?.frozen) return;
     const selectedIds = selectedNodeIdsRef.current;
-    const members = collectGroupMemberNodes(selectedIds, nodesRef.current);
+    const members = selectedContainerRoots(nodesRef.current, selectedIds);
     if (members.length < 2) return;
     const rect = getGroupWrapRect(members);
     const created = createCanvasNode(CanvasNodeType.Group, {
@@ -2414,7 +2408,7 @@ function CanvasWorkspace({
   const stackSelection = useCallback(() => {
     if (integrationRef.current?.frozen) return;
     const selected = selectedNodeIdsRef.current,
-      members = collectGroupMemberNodes(selected, nodesRef.current);
+      members = selectedContainerRoots(nodesRef.current, selected);
     if (members.length < 2) return;
     const bounds = getGroupWrapRect(members);
     const stack = {
@@ -2647,97 +2641,53 @@ function CanvasWorkspace({
     setClearConfirmOpen(false);
   }, [deselectCanvas, setConnections, setNodes]);
 
-  const duplicateNode = useCallback(
-    (nodeId: string) => {
-      if (integrationRef.current?.frozen) return;
-      const selected = selectedNodeIdsRef.current.has(nodeId)
-        ? selectedNodeIdsRef.current
-        : new Set([nodeId]);
-      const snapshot = captureCanvasSelection(
-        nodesRef.current,
-        connectionsRef.current,
-        selected,
-      );
-      if (!snapshot.nodes.length) return;
-      const next = instantiateCanvasClipboard(snapshot, { x: 36, y: 36 });
-      if (!appendGraph(next)) return;
-      setSelectedNodeIds(
-        new Set(
-          selectedContainerRoots(
-            next.nodes,
-            new Set(next.nodes.map((node) => node.id)),
-          ).map((node) => node.id),
-        ),
-      );
-      setSelectedConnectionId(null);
-      setDialogNodeId(
-        next.nodes.length === 1 && next.nodes[0].type !== CanvasNodeType.Group
-          ? next.nodes[0].id
-          : null,
-      );
-    },
-    [appendGraph, setSelectedNodeIds],
-  );
-
-  const copySelectedNodes = useCallback(() => {
-    const snapshot = captureCanvasSelection(
-      nodesRef.current,
-      connectionsRef.current,
-      selectedNodeIdsRef.current,
+  function captureSelection(nodeId?: string) {
+    const { nodes, connections } = currentGraph();
+    const selected = visibleContainerSelection(
+      nodes,
+      new Set(model.store.getSnapshot().selection),
     );
-    if (snapshot.nodes.length) clipboardRef.current = snapshot;
-  }, []);
+    return captureCanvasSelection(
+      nodes,
+      connections,
+      nodeId && !selected.has(nodeId) ? new Set([nodeId]) : selected,
+    );
+  }
 
-  const pasteCopiedNodes = useCallback(
-    (position?: Position) => {
-      if (integrationRef.current?.frozen) return false;
-      const clipboard = clipboardRef.current;
-      if (!clipboard?.nodes.length) return false;
-
-      const center = position ?? getCanvasCenter();
+  function insertFragment(
+    clipboard: CanvasClipboard,
+    target: Position | "duplicate" | undefined,
+  ) {
+    if (integrationRef.current?.frozen || !clipboard.nodes.length) return;
+    let offset = { x: 36, y: 36 };
+    if (target !== "duplicate") {
       const bounds = nodeBounds(clipboard.nodes);
-      const target = placeCanvasNode(
-        center,
+      const placed = placeCanvasNode(
+        target ?? getCanvasCenter(),
         {
           width: bounds.right - bounds.left,
           height: bounds.bottom - bounds.top,
         },
-        position ? [] : currentGraph().nodes,
+        target ? [] : currentGraph().nodes,
       );
-      const dx = target.x - bounds.left;
-      const dy = target.y - bounds.top;
-      const { nodes: pastedNodes, connections: nextConnections } =
-        instantiateCanvasClipboard(clipboard, { x: dx, y: dy });
-
-      if (!appendGraph({ nodes: pastedNodes, connections: nextConnections }))
-        return true;
-      setSelectedNodeIds(
-        new Set(
-          selectedContainerRoots(
-            pastedNodes,
-            new Set(pastedNodes.map((node) => node.id)),
-          ).map((node) => node.id),
-        ),
-      );
-      setSelectedConnectionId(null);
-      setContextMenu(null);
-      setDialogNodeId(
-        pastedNodes.length !== 1 ||
-          pastedNodes[0]?.type === CanvasNodeType.Group
-          ? null
-          : pastedNodes[0]?.id || null,
-      );
-      if (!position) revealCreatedNodes(pastedNodes);
-      return true;
-    },
-    [
-      getCanvasCenter,
-      currentGraph,
-      appendGraph,
-      setSelectedNodeIds,
-      revealCreatedNodes,
-    ],
-  );
+      offset = { x: placed.x - bounds.left, y: placed.y - bounds.top };
+    }
+    const next = instantiateCanvasClipboard(clipboard, offset);
+    if (!appendGraph(next)) return;
+    const roots = selectedContainerRoots(
+      next.nodes,
+      new Set(next.nodes.map((node) => node.id)),
+    );
+    setSelectedNodeIds(new Set(roots.map((node) => node.id)));
+    setSelectedConnectionId(null);
+    setContextMenu(null);
+    setDialogNodeId(
+      next.nodes.length === 1 && next.nodes[0].type !== CanvasNodeType.Group
+        ? next.nodes[0].id
+        : null,
+    );
+    if (!target) revealCreatedNodes(next.nodes);
+  }
 
   const visitActivity = useCallback(
     (next: ViewportTransform) => {
@@ -3017,6 +2967,8 @@ function CanvasWorkspace({
   }, []);
 
   const sdk = useWorkspacePlugin({
+    captureSelection,
+    insertFragment,
     model,
     viewport,
     size,
@@ -4054,8 +4006,6 @@ function CanvasWorkspace({
       preserveHistoryFocus();
     if (editorShortcut(sdk.editor, event)) return;
 
-    if (isModifierShortcut && key === "c" && window.getSelection()?.toString())
-      return;
     if (
       event.shiftKey &&
       !isModifierShortcut &&
@@ -4137,24 +4087,11 @@ function CanvasWorkspace({
       return;
     }
 
-    if (isModifierShortcut && !event.altKey && key === "c") {
-      event.preventDefault();
-      copySelectedNodes();
-      return;
-    }
-
     if (isModifierShortcut && !event.altKey && key === "v") {
       event.preventDefault();
-      if (!pasteCopiedNodes()) void pasteSystemClipboard();
-      return;
-    }
-
-    if (isModifierShortcut && !event.altKey && key === "d") {
-      const selected = [...selectedNodeIdsRef.current];
-      if (selected.length > 0) {
-        event.preventDefault();
-        duplicateNode(selected[0]);
-      }
+      void pasteSystemClipboard().catch((error) =>
+        notifyError(error, "粘贴失败"),
+      );
       return;
     }
 
@@ -6353,11 +6290,7 @@ function CanvasWorkspace({
             onTransfer={
               documentIntegration?.onTransferSelection
                 ? () => {
-                    const selection = captureCanvasSelection(
-                      nodesRef.current,
-                      connectionsRef.current,
-                      selectedNodeIdsRef.current,
-                    );
+                    const selection = captureSelection();
                     if (selection.nodes.length)
                       documentIntegration.onTransferSelection?.(selection);
                     setContextMenu(null);
@@ -6365,14 +6298,18 @@ function CanvasWorkspace({
                 : undefined
             }
             onCopy={() => {
-              copySelectedNodes();
+              if (sdk.editor.plugins.canRun("canvas.copy"))
+                sdk.editor.plugins.run("canvas.copy");
               setContextMenu(null);
             }}
             onPaste={() => {
               if (integrationRef.current?.frozen) return;
-              if (
-                !pasteCopiedNodes(screenToCanvas(contextMenu.x, contextMenu.y))
-              ) {
+              if (sdk.editor.plugins.canRun("canvas.paste")) {
+                sdk.editor.plugins.run(
+                  "canvas.paste",
+                  screenToCanvas(contextMenu.x, contextMenu.y),
+                );
+              } else {
                 void pasteSystemClipboard().catch((error) =>
                   notifyError(error, "粘贴失败"),
                 );
@@ -6416,7 +6353,7 @@ function CanvasWorkspace({
             onDuplicate={() => {
               if (contextMenu.type !== "node" || integrationRef.current?.frozen)
                 return;
-              duplicateNode(contextMenu.nodeId);
+              sdk.editor.plugins.run("canvas.duplicate", contextMenu.nodeId);
               setContextMenu(null);
             }}
             onGroup={groupSelection}

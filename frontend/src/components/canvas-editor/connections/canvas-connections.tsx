@@ -14,7 +14,7 @@ import { CONNECTION_FLOW_BASE } from "./connection-flow-model.ts";
 
 import { canvasThemes } from "../runtime/lib/theme.ts";
 import { useThemeStore } from "@/components/canvas/runtime/store/use-theme-store";
-import { canvasConnectionGeometry } from "../lib/canvas-connection-geometry.ts";
+import { canvasConnectionGeometry } from "@glowloom/canvas";
 import type {
   CanvasConnection,
   CanvasNodeData,

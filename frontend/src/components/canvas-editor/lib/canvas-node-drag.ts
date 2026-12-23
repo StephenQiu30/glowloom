@@ -1,8 +1,5 @@
 // Attribution and source revision are recorded in /licenses/canvas-sources.md.
-import {
-  CANVAS_DRAG_GRID_SIZE,
-  CANVAS_DRAG_THRESHOLD,
-} from "../constants/canvas-drag.ts";
+import { CANVAS_DRAG_GRID_SIZE } from "../constants/canvas-drag.ts";
 import {
   CanvasNodeType,
   type CanvasNodeData,
@@ -10,7 +7,8 @@ import {
 } from "../types/canvas.ts";
 import { canvasAlignment, hasCanvasAlignment } from "./canvas-alignment.ts";
 import type { CanvasLayout } from "./canvas-layout-index.ts";
-import { findGroupDropTarget, nodeBounds } from "./canvas-node-geometry.ts";
+import { CANVAS_DRAG_THRESHOLD, nodeBounds } from "@glowloom/canvas";
+import { findGroupDropTarget } from "./canvas-node-geometry.ts";
 
 export type DragOptions = {
   onEnd?: () => void;

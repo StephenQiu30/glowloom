@@ -1,6 +1,11 @@
 "use client";
 
-import { usePresence, type CanvasActivity } from "@glowloom/canvas";
+import {
+  usePresence,
+  type CanvasActivity,
+  activityPriority,
+  presenceColors,
+} from "@glowloom/canvas";
 import { useId, useState } from "react";
 import { cn } from "cn";
 import useSWR from "swr";
@@ -51,11 +56,9 @@ import type {
 } from "@/components/canvas/canvas-live-packet";
 
 import {
-  activityPriority,
   activityTargets,
   activityTargetName,
   canvasActivityLabels,
-  presenceColors,
   type ActivityNodes,
   type CanvasActivityControls,
 } from "./lib/canvas-activities";

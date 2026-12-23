@@ -1,4 +1,4 @@
-// Third-party attribution: frontend/EDITOR-THIRD-PARTY-NOTICES.md.
+// Third-party attribution: frontend/public/THIRD_PARTY_NOTICES.md.
 export type CanvasSpatialBounds = {
   left: number;
   top: number;
@@ -36,10 +36,10 @@ export function buildCanvasSpatialIndex<T>(
   const largeEntryIndexes: number[] = [];
   const validEntries: CanvasSpatialIndexEntry<T>[] = [];
 
-  entries.forEach((entry) => {
+  entries.forEach(entry => {
     const bounds = normalizeBounds(entry.bounds);
     if (!bounds || !entry.id) return;
-    const index = validEntries.push({ ...entry, bounds }) - 1;
+    const index = validEntries.push({...entry, bounds}) - 1;
     const minColumn = Math.floor(bounds.left / normalizedCellSize);
     const maxColumn = Math.floor(
       (bounds.right - Number.EPSILON) / normalizedCellSize,
@@ -94,23 +94,23 @@ export function buildCanvasSpatialIndex<T>(
           for (let column = minColumn; column <= maxColumn; column += 1) {
             buckets
               .get(`${column}:${row}`)
-              ?.forEach((index) => candidateIndexes.add(index));
+              ?.forEach(index => candidateIndexes.add(index));
           }
         }
       }
-      largeEntryIndexes.forEach((index) => candidateIndexes.add(index));
+      largeEntryIndexes.forEach(index => candidateIndexes.add(index));
       return [...candidateIndexes]
         .sort((left, right) => left - right)
-        .map((index) => validEntries[index])
-        .filter((entry) => intersects(entry.bounds, normalizedBounds))
+        .map(index => validEntries[index]!)
+        .filter(entry => intersects(entry.bounds, normalizedBounds))
         .slice(0, resultLimit ?? validEntries.length)
-        .map((entry) => entry.value);
+        .map(entry => entry.value);
     },
   };
 }
 
 export function canvasNodeBounds(node: {
-  position: { x: number; y: number };
+  position: {x: number; y: number};
   width: number;
   height: number;
 }): CanvasSpatialBounds {
@@ -126,14 +126,14 @@ function normalizeBounds(
   bounds: CanvasSpatialBounds | undefined,
 ): CanvasSpatialBounds | null {
   if (!bounds) return null;
-  const { left, top, right, bottom } = bounds;
+  const {left, top, right, bottom} = bounds;
   if (
     ![left, top, right, bottom].every(Number.isFinite) ||
     right <= left ||
     bottom <= top
   )
     return null;
-  return { left, top, right, bottom };
+  return {left, top, right, bottom};
 }
 
 export function intersects(

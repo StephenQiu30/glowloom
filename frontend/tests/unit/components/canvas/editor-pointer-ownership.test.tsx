@@ -6,7 +6,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { canvasConnectionGeometry } from "@/components/canvas-editor/lib/canvas-connection-geometry";
+import { canvasConnectionGeometry } from "@glowloom/canvas";
 import { createPortal } from "react-dom";
 import type {
   CanvasDocumentIntegration,
@@ -1892,9 +1892,19 @@ it("跨画布复用同名节点时，中止原插件并拒绝旧编辑器写入"
   });
   const old = editors.at(-1)!;
   const previous = signals.at(-1)!;
+  expect(old.plugins.canRun("canvas.paste")).toBe(false);
+  act(() => {
+    old.select(node.id);
+    old.plugins.run("canvas.copy");
+    old.plugins.run("canvas.paste", { x: 500, y: 400 });
+  });
+  expect(old.getSnapshot().shapes).toHaveLength(2);
+  expect(old.getSnapshot().shapes[1].title).toBe("原画布 副本");
+  expect(old.plugins.canRun("canvas.paste")).toBe(true);
   ui.replaceDocument([{ ...node, title: "新画布" }], false, "next");
   const current = editors.at(-1)!;
   expect(current).not.toBe(old);
+  expect(current.plugins.canRun("canvas.paste")).toBe(false);
   expect(previous.aborted).toBe(true);
   expect(signals.at(-1)?.aborted).toBe(false);
   expect(() => old.plugins.run("project.nudge")).toThrow("Unknown command");

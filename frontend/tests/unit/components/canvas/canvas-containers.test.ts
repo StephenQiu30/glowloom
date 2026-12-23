@@ -10,10 +10,8 @@ import {
   applyGroupSelection,
   applyUngroupSelection,
 } from "@/components/canvas-editor/lib/canvas-node-geometry.ts";
-import {
-  captureCanvasSelection,
-  instantiateCanvasClipboard,
-} from "@/components/canvas-editor/lib/canvas-clipboard.ts";
+import { captureCanvasSelection } from "@glowloom/canvas";
+import { instantiateCanvasClipboard } from "@/components/canvas-editor/lib/canvas-clipboard.ts";
 import { removeCanvasReferences } from "@/components/canvas-editor/lib/canvas-reference-state.ts";
 
 import { expect, it } from "@jest/globals";

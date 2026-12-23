@@ -2,16 +2,7 @@ import { canvasFooterInset, canvasHeaderInset } from "./canvas-work-area.ts";
 // Attribution and source revision are recorded in /licenses/canvas-sources.md.
 import type { CanvasNodeData, ViewportTransform } from "../types/canvas.ts";
 
-import { CANVAS_MIN_SCALE, nodeBounds } from "@glowloom/canvas";
-export {
-  CANVAS_MIN_SCALE,
-  CANVAS_MAX_SCALE,
-  CANVAS_GRID_SIZE,
-  CANVAS_DOT_SPACING,
-  CANVAS_ZOOM_STEP,
-  canvasPoint,
-  zoomAt,
-} from "@glowloom/canvas";
+import { fitCanvasBounds, nodeBounds } from "@glowloom/canvas";
 
 /** The editor size already excludes docked panels. Use the same space to lay out and frame nodes. */
 export function canvasFrame(
@@ -38,19 +29,9 @@ export function fitCanvasNodes(
   maxZoom = 1,
 ): ViewportTransform {
   if (!nodes.length) return { x: size.width / 2, y: size.height / 2, k: 1 };
-  const { left, top, right, bottom } = nodeBounds(nodes);
-  const { leftInset, topInset, width, height } = canvasFrame(size, hasRail);
-  const k = Math.max(
-    CANVAS_MIN_SCALE,
-    Math.min(
-      maxZoom,
-      width / (right - left || 1),
-      height / (bottom - top || 1),
-    ),
+  return fitCanvasBounds(
+    nodeBounds(nodes),
+    canvasFrame(size, hasRail),
+    maxZoom,
   );
-  return {
-    x: leftInset + width / 2 - ((left + right) / 2) * k,
-    y: topInset + height / 2 - ((top + bottom) / 2) * k,
-    k,
-  };
 }

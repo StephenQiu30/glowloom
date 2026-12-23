@@ -1,10 +1,9 @@
-import type { CanvasActivity } from "@glowloom/canvas";
+import { type CanvasActivity, presenceColors } from "@glowloom/canvas";
 import { expect, it, jest } from "@jest/globals";
 import {
   activityTargets,
   activeConflict,
   outsideIndicator,
-  presenceColors,
 } from "@/components/canvas-editor/lib/canvas-activities";
 import type { CanvasNodeData } from "@/components/canvas-editor/types/canvas";
 import type { YjsPeer } from "@/components/canvas/canvas-live-packet";

@@ -8,7 +8,7 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
-import { isImeComposing } from "../runtime/lib/keyboard-event.ts";
+import { isImeComposing } from "@glowloom/canvas";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import { toast } from "@/components/feedback/notification";
 import styles from "./canvas-generation-panel.module.css";

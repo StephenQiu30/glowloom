@@ -20,6 +20,16 @@ export function editorShortcut(
   else if (mod && !editor.getState().readOnly && (key === 'z' || key === 'y')) {
     if (e.shiftKey || key === 'y') editor.redo();
     else editor.undo();
+  } else if (mod && clipboardCommands.has(key)) {
+    if (
+      key === 'c' &&
+      typeof window !== 'undefined' &&
+      window.getSelection()?.toString()
+    )
+      return false;
+    const command = clipboardCommands.get(key)!;
+    if (!editor.plugins.canRun(command)) return false;
+    editor.plugins.run(command);
   } else return false;
   e.preventDefault();
   return true;
@@ -30,12 +40,6 @@ export function shortcut(editor: Editor, e: KeyboardEvent) {
   const key = e.key.toLowerCase();
   const mod = e.metaKey || e.ctrlKey;
   const {readOnly, selection} = editor.getState();
-  if (
-    mod &&
-    key === 'c' &&
-    e.currentTarget.ownerDocument.getSelection()?.toString()
-  )
-    return;
   if (mod && key === 'a') editor.selectAll();
   else if (key === 'escape') editor.select();
   else if (!mod && e.shiftKey && e.code === 'Digit1') editor.zoomToFit();
@@ -46,9 +50,11 @@ export function shortcut(editor: Editor, e: KeyboardEvent) {
     editor.moveShapes(selection, dx * step, dy * step);
   } else {
     const command = mod
-      ? key === 'g' && e.shiftKey
-        ? 'canvas.ungroup'
-        : bindings.get(key)
+      ? key === 'g'
+        ? e.shiftKey
+          ? 'canvas.ungroup'
+          : 'canvas.group'
+        : undefined
       : key === 'backspace' || key === 'delete'
         ? 'canvas.delete'
         : undefined;
@@ -58,8 +64,7 @@ export function shortcut(editor: Editor, e: KeyboardEvent) {
   e.preventDefault();
 }
 
-const bindings = new Map([
-  ['g', 'canvas.group'],
+const clipboardCommands = new Map([
   ['d', 'canvas.duplicate'],
   ['c', 'canvas.copy'],
   ['v', 'canvas.paste'],

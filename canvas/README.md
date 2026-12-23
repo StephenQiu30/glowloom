@@ -310,6 +310,7 @@ export const insertText = definePlugin({
 
 - 业务节点可以通过 `nodes` 替换已知类型的显示。新增可持久化的业务类型需要相应的数据合同和准入支持。注册一个 React 组件不会扩展服务端白名单。
 - 移动、改标题、删除、解组、选择、视口、撤销和重做走 SDK Editor。业务创建、分组、连接及定位使用 `glowloom.create(type, position?)`、`glowloom.group()`、`glowloom.connect(from, to)`、`glowloom.focus(id)`。这些是传给 `editor.plugins.run` 的命令名和参数。同一事务的文档操作合并后一次准入，拒绝时整批不生效。插件不能替换整张业务图。
+- 快捷键与菜单共用 `canvas.copy`、`canvas.paste`、`canvas.duplicate`。SDK 的 `captureCanvasSelection` 收集分组后代和内部连线，`cloneCanvasFragment` 生成新 ID、偏移坐标并返回映射。工作区插件按编辑器实例保存剪贴板，页面用映射更新媒体、导演和时间线引用，切换画布时清空剪贴板。
 - 正式画布通过 `useSync({session: client})` 管理页面会话。页面负责业务节点、草稿、冲突恢复和保存提示。`CanvasChannel` 管理官方 Provider 的创建与销毁。认证回调每次生成入房请求。Go 校验后，Node 将连接加入共享只读房间。
 - 网络中断由 Hocuspocus 自动重连。只有身份过期、通道终止或页面恢复需要重新校验凭据。光标、选区与预览由 Awareness 合并发送，SDK 只为远端变化刷新成员。成员权限取自 Go。
 - `CanvasCommitQueue` 在同一轮微任务中合并调度，由 `CollaborationSession.flush()` 冻结提交、查证原请求并处理回执。只读状态只查证已经发出的请求。切换版本时，`archiveFor()` 在本地日志写入期间检测草稿变化，保留新编辑。业务端决定恢复哪些字段。

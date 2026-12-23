@@ -1,4 +1,11 @@
-import { resizeHandleLayout } from "@glowloom/canvas";
+import {
+  resizeHandleLayout,
+  isImeComposing,
+  canvasNodeResizeRect,
+  resizeCanvasNode,
+  type CanvasResizeHandle,
+  type CanvasResizeRect,
+} from "@glowloom/canvas";
 import { useCanvasPreviewOnly } from "../lib/canvas-media-context.ts";
 import {
   generatorInsets,
@@ -24,7 +31,6 @@ import { useBoundReferences } from "@/components/canvas/hooks/use-bound-referenc
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { cn } from "cn";
-import { isImeComposing } from "../runtime/lib/keyboard-event.ts";
 import type { CanvasMediaDimensions } from "../hooks/use-canvas-media-size.ts";
 import { PreviewImage } from "@/components/canvas/runtime/components/media/preview-image";
 import { Button } from "@/components/ui/button";
@@ -115,12 +121,6 @@ import { documentText } from "../runtime/components/editor/lib/rich-text-documen
 import { RichTextContent } from "../runtime/components/editor/rich-text/rich-text-content.tsx";
 import type { RichTextDocument } from "../runtime/components/editor/types/rich-text.ts";
 
-import {
-  canvasNodeResizeRect,
-  resizeCanvasNode,
-  type CanvasResizeHandle,
-  type CanvasResizeRect,
-} from "../lib/canvas-node-resize.ts";
 import { getNodeSpec } from "../constants/canvas.ts";
 const selectionBlue = "var(--ring)";
 

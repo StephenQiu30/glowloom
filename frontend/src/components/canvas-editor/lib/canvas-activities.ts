@@ -1,4 +1,4 @@
-import type { CanvasActivity } from "@glowloom/canvas";
+import { type CanvasActivity } from "@glowloom/canvas";
 import type { YjsPeer } from "@/components/canvas/canvas-live-packet";
 import type { CanvasNodeData } from "../types/canvas";
 import { canvasNodeTypeLabel } from "../search/canvas-node-search-state";
@@ -22,8 +22,6 @@ export const canvasActivityLabels: Record<CanvasActivity["kind"], string> = {
   edit: "正在编辑",
   connect: "正在连线",
 };
-
-export { activityPriority } from "@glowloom/canvas";
 
 // Positions are parallel to the original ids, including concurrently removed nodes.
 // A preview owns no content or hit targets. Never walk the document for presence.
@@ -78,8 +76,6 @@ export function activeConflict(
     });
   });
 }
-
-export { presenceColors } from "@glowloom/canvas";
 
 // Intersect the ray to the active card with a rectangle inset for the
 // creation rail, title bar, footer and half the navigation button.

@@ -1,8 +1,6 @@
 import { createCanvasNode } from "@/components/canvas-editor/lib/canvas-node-factory.ts";
-import {
-  captureCanvasSelection,
-  instantiateCanvasClipboard,
-} from "@/components/canvas-editor/lib/canvas-clipboard.ts";
+import { captureCanvasSelection } from "@glowloom/canvas";
+import { instantiateCanvasClipboard } from "@/components/canvas-editor/lib/canvas-clipboard.ts";
 
 import { describe, it, expect } from "@jest/globals";
 

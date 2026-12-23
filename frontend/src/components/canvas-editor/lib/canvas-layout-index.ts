@@ -7,9 +7,9 @@ import {
 import {
   buildCanvasSpatialIndex,
   canvasNodeBounds,
-  intersects,
+  canvasBoundsIntersect,
   type CanvasSpatialBounds,
-} from "./canvas-spatial-index.ts";
+} from "@glowloom/canvas";
 
 function buildLayout(nodes: CanvasNodeData[]) {
   const nodeOrder = new Map<string, number>();
@@ -133,7 +133,8 @@ export function createCanvasLayoutSelector() {
         if (!layout.changed.size) return slots.map((i) => nodes[i]);
         const current = slots.filter((i) => !layout.changed.has(i));
         for (const i of layout.changed) {
-          if (intersects(canvasNodeBounds(nodes[i]), bounds)) current.push(i);
+          if (canvasBoundsIntersect(canvasNodeBounds(nodes[i]), bounds))
+            current.push(i);
         }
         return current.sort((a, b) => a - b).map((i) => nodes[i]);
       },

@@ -1,6 +1,7 @@
 // Adapted from basketikun/infinite-canvas @ 1eff1c6,
 // packages/workbench/src/pages/canvas/project.tsx, viewBounds and visibleConnections.
 // Copyright (c) 2026 basketikun. MIT, see infinite-canvas.txt.
+import {canvasNodeBounds, intersects} from '../spatial-index.js';
 import type {ViewportTransform} from '../viewport.js';
 import {canvasConnectionBounds} from '../connection-geometry.js';
 import type {CanvasState} from './session.js';
@@ -37,11 +38,7 @@ export function visibleCanvas(
   const pinned = selection.length <= 12 ? new Set(selection) : undefined;
   const visibleNodes = nodes.filter(
     node =>
-      pinned?.has(node.id) ||
-      (node.position.x + node.width > viewBounds.left &&
-        node.position.x < viewBounds.right &&
-        node.position.y + node.height > viewBounds.top &&
-        node.position.y < viewBounds.bottom),
+      pinned?.has(node.id) || intersects(canvasNodeBounds(node), viewBounds),
   );
   const nodeById = canvasNodeIndex(nodes);
   const visibleConnections = connections.filter(connection => {
@@ -54,12 +51,7 @@ export function visibleCanvas(
       {x: from.position.x + from.width, y: from.position.y + from.height / 2},
       {x: to.position.x, y: to.position.y + to.height / 2},
     );
-    return (
-      bounds.right > viewBounds.left &&
-      bounds.left < viewBounds.right &&
-      bounds.bottom > viewBounds.top &&
-      bounds.top < viewBounds.bottom
-    );
+    return intersects(bounds, viewBounds);
   });
   return {nodes: visibleNodes, connections: visibleConnections};
 }
