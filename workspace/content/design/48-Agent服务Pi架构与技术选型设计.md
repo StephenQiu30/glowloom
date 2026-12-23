@@ -27,7 +27,7 @@ status: migrating
 
 基于[调研32](../research/32-Pi官方源码与开源生态深度对照调研.md)对 `earendil-works/pi` 官方源码与 OpenClaw 嵌入实践的对照，确立五条不可违背的收口原则：
 
-1. **凡 Pi 原生已有，一律不自研**：`Agent` 状态机、消息类型与思考签名保真、工具并发/串行执行、流式事件、运行中 `steer`/`followUp`、断点 `continue`、上下文压缩与溢出重试、渐进式 Skill 加载全部采用 Pi 原生实现。
+1. **凡 Pi 原生已有，一律不自研**：`Agent` 状态机、消息类型与思考签名保真、工具并发/串行执行、流式事件、运行中 `steer`/`followUp`、断点 `continue`优先使用 Core 原生实现。压缩和渐进式 Skill 加载复用 coding-agent 的公开能力，溢出重试按业务预算单独判定。
 2. **零外置硬编排**：取消 `IntentRouterService` 正则+LLM 意图分类、取消 `ToolOrchestratorService` 按域正则硬裁剪、取消 `TaskPlannerService` + `TaskOrchestratorService` 本地 DAG、取消 `CriticGateService` 二次改写、取消 `canvas-delivery.workflow.ts` 独立拓扑器。日常多步推理交给主 Pi `Agent` 在清晰工具/Skill 空间内自主完成；跨进程持久步骤直连 Temporal。
 3. **单轨模型协议层**：对话、思考链与工具调用统一经 `@earendil-works/pi-ai` 单轨 `StreamFn` 接入 `GatewayOrchestratorService`（保留 Go 渠道选路、受控 `OutboundHttp`、Prisma 派发幂等与 `SettleDispatch` 核账）；彻底删除 `pi-stream.adapter.ts` 与 `pi-gateway.adapter.ts` 中的 Vercel AI SDK 双重消息转换与 `WeakMap` 签名绕路。
 4. **Pi 内核零领域硬编码**：彻底拆分 1,296 行 `pi-producer.service.ts`，将画布预读/确认、预算护栏、重复读熔断、写入未知保护抽象为可插拔的 Pi Hooks（`prepareRequest` / `transformContext` / `beforeToolCall` / `afterToolCall` / `finishTurn`），不再在内核写死 `canvas_inspect` / `canvas_create_scene` 或中文回复文案。
@@ -185,7 +185,7 @@ flowchart TB
 | --- | --- | --- |
 | 服务框架与通信 | NestJS 12、Node.js 24、TS strict ESM、Fastify 5（`:4401` 探针）、`@nestjs/microservices` + `ts-proto (nestJs=true)` + `@grpc/grpc-js`（`:4402`）、`undici`、Zod v4 | 禁用 `class-validator`/Mastra/`@nestjs/axios`。出站 HTTP 全部收口至 `OutboundHttpModule`（SSRF 防护、超时、W3C `traceparent` 透传、Zod 校验），全仓禁止裸 `fetch`。 |
 | MCP 协议层 | 官方 `@modelcontextprotocol/sdk`（`Client` + `StreamableHTTPClientTransport`） | 消费 Go 内部 MCP（画布操控与取证）及受控外部 MCP；支持 `structuredContent`、命名空间隔离（`mcp__<server>__<tool>`）、连接复用与本地只读二次校验。 |
-| 模型协议与网关 | `@earendil-works/pi-ai`（多供应商流式协议、ThinkingLevel/Budgets、跨模型 Handoff、overflow 检测、`FauxProvider`）+ `GatewayModule`（Go 选路、派发幂等、用量结算） | 对话、思考链与工具调用单轨走 `pi-ai`，关闭自动重试（`maxRetries: 0`）由网关统一控制选路与配额；彻底移除对话链路中的 Vercel AI SDK 双重包装与 `pi-stream.adapter.ts`；出站经 `OutboundHttpModule` 受控代理。 |
+| 模型协议与网关 | `@earendil-works/pi-ai`（多供应商流式协议、ThinkingLevel/Budgets、跨模型 Handoff、overflow 检测、`fauxProvider()`）+ `GatewayModule`（Go 选路、派发幂等、用量结算） | 对话、思考链与工具调用单轨走 `pi-ai`，关闭自动重试（`maxRetries: 0`）由网关统一控制选路与配额；彻底移除对话链路中的 Vercel AI SDK 双重包装与 `pi-stream.adapter.ts`；出站经 `OutboundHttpModule` 受控代理。 |
 | 多 Agent 与长流程 | `@earendil-works/pi-agent-core`（有状态 `Agent`、`steer`/`followUp`/`continue`、`runToolCall`、Hooks）、Temporal TypeScript SDK | 单轮/多步推理、工具循环、Skill 加载、子 Agent 委派、上下文压缩全部由 Pi `Agent` 原生执行；**仅**跨进程人工付费审批、异步媒体回调与显式长流程交由 Temporal（`workflows/` 严禁导入 NestJS、Prisma 或任何 I/O）。 |
 | 持久化与缓存 | PostgreSQL 18（受限 `agent` schema）、**Prisma 7（`@prisma/client` + `@prisma/adapter-pg`）**、`pg`、Redis（`ioredis`） | 唯一 DDL 真源仍为 `backend/db/schema.sql`（严禁 `prisma migrate` 与运行时 DDL），`agent/prisma/schema.prisma` 严格镜像 `agent.*` 表：会话、Run、事件投影、公开消息（含 `kind='reasoning'`）、控制收件箱、`context_summaries`、`user_preferences`、`context_manifests`、`gateway_dispatches`、`gateway_attempts`。 |
 | 项目上下文 | Go 读取 PostgreSQL 的业务关系与原文 | Agent 只经受权工具按任务范围阅读，不直连业务库 |
@@ -226,22 +226,22 @@ flowchart TB
 1. **单轨 `pi-ai` `StreamFn`（消除双轨适配器）**：
    - `GatewayOrchestratorService` 直接基于 `@earendil-works/pi-ai` Provider 工厂构建模型调用，向 Pi `Agent` 注入唯一 `StreamFn`。
    - 保留 Go `ResolveDispatchPlan` 渠道选路、受控 `OutboundHttp`、Prisma `gateway_dispatches`/`gateway_attempts` 幂等落库、`SettleDispatch` 精确计量与 `maxRetries: 0`；**物理删除** `pi-stream.adapter.ts` 与 `pi-gateway.adapter.ts` 中 `Pi Message ↔ AI SDK ModelMessage` 的双重转换及 `WeakMap` 签名透传。
-   - 思考链直接使用 `pi-ai` 原生 `ThinkingLevel` / `ThinkingBudgets` 与 `ThinkingContent.thinkingSignature` / `ToolCall.thoughtSignature`（同轮自动保真，跨供应商 Handoff 原生兼容）。
-   - 单元测试与确定性回归直接使用 `pi-ai` 内置 `FauxProvider`。
+   - 思考链直接使用 `pi-ai` 原生 `ThinkingLevel` / `ThinkingBudgets` 与 `ThinkingContent.thinkingSignature` / `ToolCall.thoughtSignature`（同轮按协议保真，跨供应商投影逐对验证）。
+   - 单元测试与确定性回归直接使用 `pi-ai` 内置 `fauxProvider()`。
 
 2. **原生输入合同（支持运行中介入与结构化多模态）**：
    - 输入统一承载为 Pi `AgentMessage`（`TextContent` + `ImageContent` + 受权业务引用 `CustomAgentMessages`）。
-   - 运行态支持三种原生投递语义：`prompt()`（空闲启动新轮）、`steer()`（运行中插话纠偏，在当前工具批结束后立即注入模型上下文）、`followUp()`（追问排队，本轮自然结束后自动衔接）；通过单会话 Lane Queue（按 `session_id` 串行化）避免并发写竞争。
-   - 支持从历史树指定 `entry_id` 原位分支（Fork/Branch）与 `continue()` 无损续跑。
+   - 运行态支持三种原生投递语义：`prompt()`（空闲启动新轮）、`steer()`（运行中插话纠偏，在 Pi 下一次取队列时进入上下文）、`followUp()`（追问排队，本轮自然结束后自动衔接）；通过单会话 Lane Queue（按 `session_id` 串行化）避免并发写竞争。
+   - 支持从历史树指定 `entry_id` 原位分支（Fork/Branch）与满足消息前置条件的 `continue()` 续跑。
 
 3. **原生输出与线性增量事件流合同（Wire Delta-Only）**：
-   - Agent 内部事件直接对齐 Pi `AgentEvent` / `AgentSessionEvent`：`agent_start` → `turn_start` → `message_start` → `message_update`（`text_delta` / `thinking_delta` / `toolcall_start` / `toolcall_delta` / `toolcall_end`）→ `message_end` → `tool_execution_start` → `tool_execution_update`（含子 Agent 与长工具实时进度）→ `tool_execution_end` → `turn_end` → `agent_end` → `agent_settled`。
-   - gRPC `StreamRunEvents` 与前端 SSE 仅做薄字段投影与脱敏，保持 delta-only 线性传输（不重复发送全量 `partial` 快照）；主 Agent 与 `delegate` 子 Agent **100% 全链路流式**。
-   - 工具结果严格分离模型可见 `content`、UI 渲染 `details` 与程序化校验 `structuredContent`（均原生属于 `AgentToolResult`）。
+   - Core 通过 subscribe 观察消息块、工具及 turn 事件。agent_end 是最后一个循环事件，等待 waitForIdle() 后再检查业务结果。只有 coding-agent 的 AgentSession 提供 agent_settled。Core 模式禁止依赖该事件。
+   - 模型流和工具进度在服务端按权限投影。只有允许展示的正文、阶段摘要和业务卡片可进入 gRPC 和 SSE。无流式能力时如实显示等待并一次提交结果，不拆字模拟。
+   - 工具结果严格分离模型可见 `content`、UI 渲染 `details` 与程序化校验 `structuredContent`（均属于 `AgentToolResult`）。持久化前按白名单提取效果 ID 和核验状态，与 toolCallId 关联。ToolResultMessage 不含 structuredContent 或 terminate，恢复时重新查询业务回执。details 进入 UI 前也必须脱敏。
 
 4. **原生树形持久化与安全 Compaction**：
    - 在 PG `agent` schema 中持久化 Pi `SessionEntry` 树（`id` / `parent_id` / `entry_type`：`message` / `compaction` / `branch_summary` / `custom`，不破坏原有表权限约束），`SystemMessage` 采用增量 `sections` + `toolsAdded`/`toolsRemoved` 维持 Prompt Cache 前缀稳定。
-   - `Compaction` 经 `transformContext` / `prepareNextTurn` 与 `isContextOverflow` 自动触发：按 `keepRecentTokens` 反向定位切分点，**绝不拆散 `toolCall` 与对应 `toolResult`**，生成不可变 `CompactionEntry` 后重建上下文；压缩与原文共存，审计不丢历史。
+   - 宿主通过 `transformContext` / `prepareNextTurn` 检查窗口，识别 isContextOverflow 后按 §4.7 决定是否调用官方压缩函数：按 `keepRecentTokens` 反向定位切分点，**绝不拆散 `toolCall` 与对应 `toolResult`**，生成不可变 `CompactionEntry` 后重建上下文；压缩与原文共存，审计不丢历史。
 
 5. **标准 Hook 替代内核硬编码**：
    - `prepareRequest`：核验租约、执行修订、预算与实时授权，注入权威上下文快照；
@@ -249,6 +249,32 @@ flowchart TB
    - `afterToolCall`：记录操作回执、统一输出截断保护、提取 `structuredContent` 与媒体引用；
    - `finishTurn`：检测审批挂起（交接 Temporal）或明确终止条件，不硬编码领域回复文案；
    - 程序化预读/校验工具统一经 `runToolCall` 执行，确保与模型调用经过完全一致的审计与权限钩子。
+
+<a id="pi-runtime-contract"></a>
+
+#### 4.4.1 运行实例、消息和持久化的分工
+
+以[固定版本实测](../research/32-Pi官方源码与开源生态深度对照调研.md#pi-source-audit)为准。这里只定义目标。SRC-AGV2-09 记录的 Vercel AI SDK 是现有调用基线，切换文本协议须同步修订设计54并通过渠道验证。媒体与向量供应商不随对话循环迁移。
+
+1. **实例归属**。现有会话仓储以空间、项目、会话、分支和活动 Run 校验写权。同一分支只有一个活动执行者。用条件更新拒绝过期执行者。按活动 Run 创建 Agent，从当前分支恢复消息。禁止跨租户复用可变状态。工作结束解除订阅，释放队列和引用。子任务继承更小的权限、剩余预算、取消信号和目标版本。
+2. **输入**。沿用 prepareRunInput 校验 manifest，给输入分配稳定 request_id，保留正文与引用位置。CustomAgentMessages 仅保存引用身份、版本与用途。transformContext 重验权限并裁剪，convertToLlm 最后投影。图片按实际模型能力转 ImageContent，视频与音频经授权工具返回帧、转写或明确不支持。禁止将媒体 URL 冒充模型已读取内容。
+3. **控制**。普通空闲请求用 prompt。活动时接收纠偏、排队或停止，按操作 ID 去重，写入与 Run 同事务的控制记录，转交持有者调用 steer、followUp 或 abort。控制通道不能排在整个 prompt Promise 后。只有投影到具体请求且派发获确认才标已纳入。关停竞态下未消费的输入保留待处理，不自动产生下一笔费用。不同报价须重新批准。
+4. **发模**。prepareRequest 核验取消、预算与未知写入，接着按授权路由创建唯一 StreamFn。沿用 resolvePlan、claimDispatch、markDispatched、settleAndFinalize。流式和一次性互斥。中途无最终用量不得按零结算。摘要、专家和溢出重试同样占预算，不得在 SDK 或测试入口另发请求。
+5. **工具**。MCP 声明只规范化一次。Pi 校验参数并执行 beforeToolCall，业务端再查权限、修订和幂等键。只读操作可并行，混合批按 Pi 顺序执行。afterToolCall 校验结构和回执。独立调用 runToolCall 返回 isError 也要区分未发出、拒绝和结果未知。单次已核验画布写入可由 finishTurn 收尾，未核验、已取消、混合任务均不得套用。
+6. **恢复**。持久消息以父条目定位分支，记录 schema、来源、调用 ID、效果 ID 和授权引用。只保留协议需要且策略允许的签名，禁止将原始思考作为展示或长期记忆。旧纯文本只能作为可读历史，不能合成工具成功或批准。压缩从完整轮次切分，保留未决调用与对应结果，摘要也带来源并在撤权时失效。编排只使用公开的压缩函数，禁用默认文件会话、终端工具和本机密钥发现。
+
+| 中断位置 | 下一步 | 禁止行为 |
+| --- | --- | --- |
+| 末条为用户消息或已核对的完整工具结果 | 复核授权、预算、未派发记录后调用 continue | 再追加相同 prompt |
+| 末条为 assistant，因长度中断 | 标记截断，用户确认继续后新增有来源的输入 | 直接 continue 或伪造用户消息 |
+| 外部写入已派发但未收回执 | 按原效果身份查询，核实后补入唯一结果 | 重跑工具或根据模型文本推断成功 |
+| 工具完成，审批或媒体仍等待 | 由 Temporal 和原业务单处理，UI 展示等待 | 以 agent_end 结束订单 |
+
+#### 4.4.2 浏览器如何合并输出
+
+保留现有 session/run-progress.helper.ts 的临时事件与持久序列分工。以 run_id、attempt、message_id、contentIndex 区分内容块，工具加 toolCallId，委派加 delegationId。临时事件按块内偏移去重，发现缺口读取权威快照。持久事件按服务端 seq 续读，临时 seq=0 不更新游标。终态以同一消息 ID 替换预览，丢弃旧尝试的迟到帧。不得逐帧持久化完整 partial。
+
+conversation-state.ts 只归并一次。assistant-ui 负责消息、输入、停止和重试。scene-controls 与 run-interaction-card 只渲染服务端允许的 json-render 组件和动作。点击提交交互 ID 与版本，服务器复验后返回新状态。未知组件退回可读摘要。模型不能提供可执行代码、审批凭证或任意跳转。工具参数分片只作内部解析，收到完整参数并校验后才派发。
 
 ### 4.5 持久化、静态 Schema 与 Temporal 确定性恢复
 
@@ -461,7 +487,7 @@ Go 控制投递与 Agent 的 Temporal 投递各自原子领取 30 秒租约。�
 | SRS ID | 设计章节或决策 | 技术保证与验证通过条件 | 对应 PRD 或 Plan |
 | --- | --- | --- | --- |
 | `FR-AGV2-01`、`FR-AGV2-02` | §4.1、§4.3、§4.8 | NestJS 12 + Fastify 5 + `ts-proto` 双向 gRPC + 官方 `@modelcontextprotocol/sdk` 全链路贯通；AST 边界测试通过（零 Mastra、零 `capabilities/`、零裸 `fetch`、零硬编码 Skill 名） | [PRD34](../prd/34-Agent服务架构重构与技术选型.md) · [Plan43](../plan/43-Agent服务Pi架构重构执行计划.md) |
-| `FR-AGV2-03`、`SRC-AGV2-06` | §4.2、§4.4 | AI 运行时网关以 Vercel AI SDK 统一调度理解与媒体线路，思考链同轮保真/跨轮剥离/`reasoningTokens` 计量准确；Seedance 720p 单镜隔离验证报价、派发、用量与钱包核销一致 | [PRD34](../prd/34-Agent服务架构重构与技术选型.md) · [Plan43](../plan/43-Agent服务Pi架构重构执行计划.md#ai-runtime-gateway-rollout) |
+| `FR-AGV2-03`、`SRC-AGV2-06` | §4.2、§4.4 | 对话网关以 pi-ai 调用已验证线路，媒体按原授权路径处理，思考链同轮保真/跨轮剥离/`reasoningTokens` 计量准确；Seedance 720p 单镜隔离验证报价、派发、用量与钱包核销一致 | [PRD34](../prd/34-Agent服务架构重构与技术选型.md) · [Plan43](../plan/43-Agent服务Pi架构重构执行计划.md#ai-runtime-gateway-rollout) |
 | `FR-AGV2-04`、`FR-AGV2-05` | §4.5、§4.10、§5 | 无运行时 DDL 通过受限 `agent` 角色启动；分别在审批未送达、Activity 派发未返回、素材待绑镜三处注入故障并制造并发竞争与旧历史重放，验证一次派发、一次有效核销与单一画布绑定 | [PRD34](../prd/34-Agent服务架构重构与技术选型.md) · [Plan43](../plan/43-Agent服务Pi架构重构执行计划.md#batch-approval-acceptance) |
 | `FR-AGV2-06`～`14` | §2.1、§4.6、§4.7、§4.10 | 三入口分别联验：生成区无画布答复与显式转画布、画布空新建零调用与带词幂等建画布、短剧「一场三镜」双向定位与手改冲突差异恢复；上下文压缩与撤权阻断零越权泄漏 | [PRD34](../prd/34-Agent服务架构重构与技术选型.md#agent-contract-acceptance) · [Plan44](../plan/44-AI短剧制作多Agent编排执行计划.md) |
 | `NFR-AGV2-01`、`NFR-AGV2-02` | §4.9、§5 | 全链路 W3C `traceparent` 串联 Go / Agent / Temporal / Langfuse；短剧与商品广告同题验证同一套授权、审批与交付合同，离线/隔离真库/真供应商证据分列记录 | [PRD19](../prd/19-完整创作Agent与Skill多Agent.md) · [Plan43](../plan/43-Agent服务Pi架构重构执行计划.md) |

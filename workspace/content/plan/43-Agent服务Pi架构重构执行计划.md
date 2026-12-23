@@ -8,7 +8,7 @@
 
 ## 2. 前置条件与依赖
 
-当前复核版本为 `d4e7a3748`。先读[工程基线与失败项](#agent-baseline-20261219)和[隔离反例](../research/21-对话Agent生图与生视频的BeefTV源码对照调研.md#glowloom-execution-review)。后续以每次验收的实际提交、环境和用例作为结论。
+早期复核版本为 `d4e7a3748`。先读[工程基线与失败项](#agent-baseline-20261219)和[隔离反例](../research/21-对话Agent生图与生视频的BeefTV源码对照调研.md#glowloom-execution-review)。后续以每次验收的实际提交、环境和用例作为结论。
 
 **早期取样。** 基线取 2026-12-02 主仓 `5e6433f`。默认镜像中登记的是提案提问和素材核查，既有固定名称分镜 Skill 的跨服务测试临时安装了测试包。正式短剧产物尚需从默认包发现、正常请求和实际画布验收。[源码对照](../research/15-Drawcast与火宝短剧的Agent画布接入调研.md)
 
@@ -29,12 +29,34 @@
 
 | 阶段与任务 | 核心改造范围（做什么） | 物理删除目标（不留历史兼容） | 退出条件与验证门禁 |
 | --- | --- | --- | --- |
-| **Phase A · `T-AGV2-29` 单轨 `pi-ai` 模型网关** | `GatewayOrchestratorService` 对话/推理/工具调用直连 `@earendil-works/pi-ai` Provider 工厂，提供唯一 `StreamFn`；复用 Go 选路、受控 `OutboundHttp`、Prisma 派发幂等与 `SettleDispatch` 结算；单测统一迁移至 `pi-ai` `FauxProvider` | 删除 `modules/pi/pi-stream.adapter.ts`（488行）、`modules/gateway/business-gateway.provider.ts`（121行）以及 `pi-gateway.adapter.ts` 中的 AI SDK 双向转换与 `WeakMap` 签名绕路 | `AC-AGV2-27`；对话链路零 `@ai-sdk/*` 与 `ai` 双向转换；Anthropic/OpenAI/Google/DeepSeek 思考链签名同轮保真、跨模型 Handoff 与用量核销单测通过 |
+| **Phase A · `T-AGV2-29` 单轨 `pi-ai` 模型网关** | `GatewayOrchestratorService` 对话/推理/工具调用直连 `@earendil-works/pi-ai` Provider 工厂，提供唯一 `StreamFn`；复用 Go 选路、受控 `OutboundHttp`、Prisma 派发幂等与 `SettleDispatch` 结算；单测统一迁移至 `pi-ai` `fauxProvider()` | 删除 `modules/pi/pi-stream.adapter.ts`（488行）、`modules/gateway/business-gateway.provider.ts`（121行）以及 `pi-gateway.adapter.ts` 中的 AI SDK 双向转换与 `WeakMap` 签名绕路 | `AC-AGV2-27`；对话链路零 `@ai-sdk/*` 与 `ai` 双向转换；Anthropic/OpenAI/Google/DeepSeek 思考链签名同轮保真、跨模型 Handoff 与用量核销单测通过 |
 | **Phase B · `T-AGV2-30` 有状态 Pi `Agent` 内核化与 Hook 抽离** | 用 `pi-agent-core` 的有状态 `Agent` 类取代裸 `runAgentLoop` 闭包；将预算护栏、重复读熔断、写入未知保护、画布回执校验拆为可组合的标准 Hooks（`prepareRequest` / `beforeToolCall` / `afterToolCall` / `finishTurn`）；程序化预读统一经 `runToolCall` 执行 | 彻底拆解并删除 1,296 行 `modules/pi/pi-producer.service.ts` 大闭包及内核中的 `canvas_inspect`/`canvas_create_scene` 硬编码与中文短路文案 | `AC-AGV2-27`；`modules/pi/` 零领域工具名硬编码；`module-boundaries.test.ts` 通过；单步/多步工具循环并发与串行模式回归绿灯 |
 | **Phase C · `T-AGV2-31` 原生 `AgentMessage` 树形持久化与安全 Compaction** | 在 PG `agent` schema 中持久化 Pi `SessionEntry` 树（`id`/`parent_id`/`message`/`compaction`/`branch_summary`/`custom`）与增量 `SystemMessage`（`sections` + `toolsAdded`/`toolsRemoved`）；通过 `transformContext` / `prepareNextTurn` 与 `isContextOverflow` 实现工具对原子保护的原生 Compaction；支持 `continue()` 无损续跑与原位分支 | 删除纯文本 `toPiHistory` 重建逻辑与旧版线性折叠代码（精简 `context-compactor.service.ts`、`context-assembler.service.ts` 冗余路径） | `AC-AGV2-25`；跨轮完整保留 `toolCall`/`toolResult`/`thinking`/`structuredContent`；窗口溢出自动压缩不拆散工具对；重启后 `continue()` 续跑与分支重试通过 |
 | **Phase D · `T-AGV2-32` 删除冗余编排层并收口单主 Agent + 统一 Sub-Agent + Temporal** | 日常多步推理与工具循环完全收口到主 Pi `Agent`；本地专家与远程只读审查（A2A）统一封装为单一 `delegate` `AgentTool`（内部起独立受限 Pi `Agent`，经 `onUpdate` 实时流式透传进度）；显式 `creation_flow`、付费审批与异步媒体回调直连 Temporal | **物理删除**：`orchestration/intent-router.service.ts`（398行）、`orchestration/task-planner.service.ts`（522行）、`orchestration/task-orchestrator.service.ts`（394行）、`orchestration/critic-gate.service.ts`（150行）、`orchestration/pipelines/canvas-delivery.workflow.ts`（191行）、`delegation/plan-delegation.service.ts`（161行）以及 `tool-calling/tool-orchestrator.service.ts`（400行）中的正则工具硬裁剪；精简 `root-agent.service.ts`（736行 → 轻量宿主装配） | `AC-AGV2-26`、`AC-AGV2-27`；全仓删减冗余编排代码 > 3,000 行；跨领域自然语言诉求零正则误裁；委派子任务 100% 流式输出；Temporal 审批/恢复用例零回归 |
-| **Phase E · `T-AGV2-33` 原生流式 I/O、Steer / FollowUp 与三入口全量验收** | 打通 Pi 原生增量事件流（`message_update` 含 `toolcall_delta`/`thinking_delta`、`tool_execution_update`、`agent_settled`）至 gRPC `StreamRunEvents`、Go SSE 与前端；接入单会话 Lane Queue 与运行中 `steer()` / `followUp()` 接口；补齐三入口端到端验证与同题质量对比 | 删除自造 `PiRuntimeEvent` 二次包装与计划路径 `streaming: false` 分支 | `AC-AGV2-23`、`AC-AGV2-24` 及 `AC-AGV2-18`～`22` 全量回归；`pnpm --dir agent test:local` 与 `go test ./tests/agentboundary/...` 全绿 |
+| **Phase E · `T-AGV2-33` 原生流式 I/O、Steer / FollowUp 与三入口全量验收** | 将正文增量、授权工具进度和 waitForIdle() 后核对的业务状态投影至 gRPC `StreamRunEvents`、Go SSE 与前端；接入单会话 Lane Queue 与运行中 `steer()` / `followUp()` 接口；补齐三入口端到端验证与同题质量对比 | 删除自造 `PiRuntimeEvent` 二次包装与计划路径 `streaming: false` 分支 | `AC-AGV2-23`、`AC-AGV2-24` 及 `AC-AGV2-18`～`22` 全量回归；`pnpm --dir agent test:local` 与 `go test ./tests/agentboundary/...` 全绿 |
 | **Phase F · `T-AGV2-34` / `T-AGV2-35` 规范同步与真实模型质量复验** | 同步更新 [设计53](../design/53-Agent推理链路与工具调用及MCP与RAG协同设计.md)、[设计54](../design/54-Agent服务AI运行时网关与Prisma数据层设计.md)、[设计55](../design/55-Agent短期记忆与长期记忆架构设计.md) 与 [设计56](../design/56-Agent意图识别与工具调用及任务编排架构设计.md) 中已废止的旧编排章节；在真实模型线路上执行首字延迟、工具准确率与创作质量复验 | 清理已废弃的专项计划/测试夹具与过期环境变量开关（如 `GLOWLOOM_PI_USE_ORCHESTRATOR`、`GLOWLOOM_PI_STREAMING` 兼容分支） | `pnpm --dir workspace test`、`pnpm --dir agent lint/typecheck/build/test`、`go test ./internal/agent/...` 全绿；真实线路复验报告入档 |
+
+<a id="pi-proof"></a>
+
+### T-AGV2-29～35 的实施依赖和验收记录
+
+以[设计48 运行合同](../design/48-Agent服务Pi架构与技术选型设计.md#pi-runtime-contract)为准。先完成基线，再按下表验证。旧阶段表中 Vercel 文本协议、Mastra MCP 和默认非流式方案仅解释历史记录，不作为新实现或回退路径。T-34 的合同同步必须在各自接口切换前完成。
+
+| 工作包 | 首个可独立验收的改动 | 失败注入与删除条件 | 对应验收 |
+| --- | --- | --- | --- |
+| 29 网关 | 在 pi-team 的同一注入点分别接 fauxProvider 与受控 HTTP 测试服务。对照 provider-factory、gateway-orchestrator 的渠道和账务输入 | 各渠道覆盖文本、交错工具、图片、取消、429、流中断、缓存用量。核对实际 HTTP 次数、请求身份、受理与结算。不能注入受控网络或禁止重试的线路不得切换。迁移所有调用者后删除双适配和测试专用模型分支 | 23、27 |
+| 30 循环 | 先跑纯文本、只读工具、单次画布写入三条路径，逐个迁移 pi-producer 中的 hook | 只读混合写入、取消、超限、未知回执、无进展。每个调用有结果或明确待核对。确认单写无总结调用，多步任务不提前结束。删除手工第二轮伪用户提示和直接 inspector.execute | 24、27 |
+| 31 历史 | 先验证现有仓储可否保存带版本的消息与父条目。存量数据在隔离副本演练，前后对比会话、顺序、附件和回执 | 压缩切点落入工具批、同名素材撤权、摘要失败、写入后宕机、切换模型、分支冲突。历史文本只读展示，不推造缺失签名。成功后删除 toPiHistory 和旧压缩分支 | 25 |
+| 32 编排 | 沿 root-agent 的路由、buildPlan、execute 和 critic.verify 逐一迁走策略。先迁确定性校验、来源检查、授权与效果核对，再删除默认规划和复审 | 三入口混合任务、无技能、工具拒绝、子任务超时、远端只读权限。核查依赖注入、评测器、测试和工作流注册。旧在途任务按原版本排空，未核对的外部效果禁止重派 | 26、27 |
+| 33 交互 | 在传输两端和 conversation-state 共用一组录制序列，接通 composer 的三个投递动作与停止。子任务通过 onUpdate 提交摘要 | 注入首字前纠偏、准备请求后纠偏、两个浏览器同时发送、重复片段、旧尝试迟到、终态丢失。刷新前后逐条比对正文、进度、引用、画布修订、审批与作品 ID | 23～25 |
+| 34 合同 | 检查需求33、设计53～56、事件 schema、生成客户端和评测工具。更新调用点与错误码，列明已下线入口 | 对运行时代码和依赖图检查旧入口零引用。第三方导出与历史文档不计入残留。外部协议变更走兼容性检查，无需维持已退役的执行器 | 27 |
+| 35 体验 | 首页新建验收画布写两镜，第二窗口手改一处，原会话纠偏并只续写另一镜，再从第二镜进入图片和视频报价。短剧工作室另测场次定位 | 刷新、服务重启后核对原单。隔离模型、真实模型、付费媒体分别记录。真实收费和生产验收另行授权。只读历史不算新建和续写成功 | 23～27 |
+
+**基线与比较方法**。迁移前基线 4be97334d。执行 agent 下的 `pnpm test --runInBand --runTestsByPath tests/pi-runtime.test.ts tests/pi-gateway-and-compaction.test.ts tests/gateway-runtime.test.ts tests/agent-execution.test.ts`。现有 72 通过、2 环境跳过，详见[实测](../research/32-Pi官方源码与开源生态深度对照调研.md#pi-source-audit)。新功能尚待实施。先用相同工具录制、引用版本、模型、预算、网络与提示对比，再用隔离账号实测。禁止把同一真实写入同时送往新旧系统。
+
+每个样本记录提交、环境、入口、模型版本、首个有效反馈耗时、首字、最终交付时间、模型调用分项、输入输出用量、重复事件数、授权结果和原单 ID。按场景列成功数与总数、P50/P95 和失败原因，小样本列原值。无写入任务零业务副作用。重复扣费、重复写入、越权、原始推理外泄或虚报完成任一出现即阻断。默认外置规划调用必须归零。质量按同题盲评核对引用准确、目标命中和手改保留，耗时或质量退化须定位并复验。
+
+**失败处置**。停止新入口受理，保留已派发请求、控制序列、批准和回执。仅在旧发布能读取现有格式且不会重新派发时回退发布，否则冻结写入并向前修复。禁止长期双写、两套模型循环或异常时自动切换旧执行器。
 
 <a id="agent-migration-stages"></a>
 
