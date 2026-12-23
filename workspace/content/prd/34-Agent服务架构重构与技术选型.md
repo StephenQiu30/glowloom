@@ -1,6 +1,6 @@
 # Agent 服务架构重构与技术选型
 
-主设计：[设计48](../design/48-Agent服务Pi架构与技术选型设计.md#agent-stack-contract) · 源码对照调研：[调研32 · Pi官方源码与开源生态深度对照调研](../research/32-Pi官方源码与开源生态深度对照调研.md)。**2026-12-23 Pi 原生能力重构目标**：彻底以 `@earendil-works/pi-agent-core`（有状态 `Agent`）与 `@earendil-works/pi-ai`（统一 LLM 协议与事件流）为唯一 Agent 与对话模型内核，**不再自研冗余编排层、不再维护双轨适配层、不保留不合适的历史兼容实现**；Temporal 仅承接跨进程人工付费审批与异步媒体长流程。[从头设计的确认](../requirement/33-Agent服务架构重构与技术选型需求.md#src-agv2-11) · [Pi 确认](../requirement/33-Agent服务架构重构与技术选型需求.md#src-agv2-08) · [网关确认](../requirement/33-Agent服务架构重构与技术选型需求.md#src-agv2-09) · [长任务确认与 Mastra 评估](../requirement/33-Agent服务架构重构与技术选型需求.md#src-agv2-10)
+主设计：[设计48](../design/48-Agent服务Pi架构与技术选型设计.md#agent-stack-contract) · 源码对照调研：[调研32 · Pi官方源码与开源生态深度对照调研](../research/32-Pi官方源码与开源生态深度对照调研.md)。**2026-12-23 Pi 原生能力重构目标（彻底移除 Temporal）**：所有智能体运行与交互体验完全基于 `@earendil-works/pi-agent-core`（有状态 `Agent`）与 `@earendil-works/pi-ai`（统一 LLM 协议与事件流）打造，大幅削减自研代码与前端组件维护成本；**物理移除 Temporal、外置冗余编排层与双轨适配层，不保留不合适的历史兼容实现**；审批挂起、租约接管与退避核对统一收口到 PostgreSQL 单一状态真源与 Go 业务原单。[从头设计的确认](../requirement/33-Agent服务架构重构与技术选型需求.md#src-agv2-11) · [Pi 确认](../requirement/33-Agent服务架构重构与技术选型需求.md#src-agv2-08) · [网关确认](../requirement/33-Agent服务架构重构与技术选型需求.md#src-agv2-09) · [长任务确认与 Mastra 评估](../requirement/33-Agent服务架构重构与技术选型需求.md#src-agv2-10)
 
 本次升级同步承接 [2026-12-23 Pi-Native 重构验收](#pi-native-acceptance)、[需求33 的服务分工要求](../requirement/33-Agent服务架构重构与技术选型需求.md#src-agv2-16) 和 [BeefTV 恢复对照](../research/21-对话Agent生图与生视频的BeefTV源码对照调研.md#beef-execution-review)。[Plan43 执行顺序](../plan/43-Agent服务Pi架构重构执行计划.md#pi-native-rebuild)列出物理删除清单、分阶段重构与放行门槛。
 
@@ -10,9 +10,9 @@
 
 ### 1. 目标与边界
 
-1. **彻底 Pi-Native，消除冗余链路**：首页生成区 Agent 模式、无限画布 Agent 与短剧工作室共用同一个有状态 Pi `Agent` 内核与 `@earendil-works/pi-ai` 协议层。移除外置正则意图分类、工具硬裁剪、本地 DAG 规划器、二次改写审查器以及双轨 LLM 适配器，不再保留不合适的历史兼容代码。
+1. **彻底 Pi-Native，最小化自研与组件维护成本**：首页生成区 Agent 模式、无限画布 Agent 与短剧工作室的后端运行与前端体验全部基于 Pi 原生模型（`Agent` 状态机、`pi-ai` 协议、标准内容块与事件流）打造，前端直接薄映射到 `assistant-ui` 通用对话组件；移除外置正则意图分类、工具硬裁剪、本地 DAG 规划器、二次改写审查器、双轨 LLM 适配器以及冗余自定义计划/意图 UI 组件，不保留不合适的历史兼容代码。
 2. **原生输入输出体验（I/O 合同升级）**：输入支持文本、多模态参考、运行中插话纠偏（`steer`）与追问排队（`followUp`）；输出全链路流式透出正文增量、安全阶段摘要、工具名称与授权目标与工具/子 Agent 实时执行进度（`tool_execution_update`），消除计划步“黑屏等待”。
-3. **清晰的服务边界**：短对话、多步工具循环、按需 Skill 加载、子 Agent 委派与上下文压缩全部由 Pi 原生能力承接；跨进程人工付费审批、异步媒体回调与多集长流水线交给 Temporal；Go Backend 与 Go Canvas 坚守身份、权限、定价、正式作品、画布修订与积分钱包权威。[创作业务范围](19-完整创作Agent与Skill多Agent.md) · [网关职责](../design/48-Agent服务Pi架构与技术选型设计.md#ai-runtime-ownership-review)
+3. **极简三件套边界（Pi + PostgreSQL + Go，移除 Temporal）**：对话、多步工具循环、按需 Skill 加载、子 Agent 委派与上下文压缩全部由 Pi 原生能力承接；付费审批挂起、租约恢复与退避核对统一收口到 PostgreSQL 单一状态真源（不再维护 Temporal Server 与沙箱 Worker）；Go Backend 与 Go Canvas 坚守身份、权限、定价、异步媒体任务、正式作品、画布修订与积分钱包权威。[创作业务范围](19-完整创作Agent与Skill多Agent.md) · [网关职责](../design/48-Agent服务Pi架构与技术选型设计.md#ai-runtime-ownership-review)
 
 ## 2. 目标用户、使用场景和关键旅程
 
@@ -44,7 +44,7 @@
 
 - 不引入独立第三方重型 LLM 网关中间件（如 LiteLLM Python 容器）作为强制依赖。
 - 不在 `agent/` 容器内提供代码沙箱或第三方脚本执行能力。
-- **不保留冗余的历史兼容实现**：彻底清理双轨 LLM 适配层（Vercel AI SDK 对话适配与 `pi-stream.adapter`）、外置正则意图硬裁剪、本地 `TaskPlanner`/`TaskOrchestrator`/`CriticGate` 编排层、独立 `canvas-delivery.workflow` 执行器及 `pi-producer` 硬编码领域逻辑。
+- **不保留冗余的历史兼容实现与重型编排设施**：彻底移除 Temporal（含 `@temporalio/*`、沙箱 Worker 与 Temporal Server 运维依赖）、双轨 LLM 适配层（Vercel AI SDK 对话适配与 `pi-stream.adapter`）、外置正则意图硬裁剪、本地 `TaskPlanner`/`TaskOrchestrator`/`CriticGate` 编排层、独立 `canvas-delivery.workflow` 执行器、`pi-producer` 硬编码领域逻辑以及配套的自定义意图/计划树前端组件。
 - 本轮知识库整理与评审通过，不代表代码重构、数据库变更、真实收费调用或生产发布已完成。
 
 ## 4. 功能行为、业务规则、关键状态和异常
@@ -74,7 +74,7 @@
 | AC-AGV2-24 · 纠偏、追问与停止 | 在模型首字前、工具执行中、提交后分别发送「只改第二镜」，排队「再写旁白」，再测停止 | 可选「补充当前要求」和「接着做」，分别显示等待、已纳入、未采用。纠偏最早在下一次可用请求生效。已提交项给出原回执，不承诺撤回。停止后不自动执行排队项，可编辑重发 |
 | AC-AGV2-25 · 恢复与分支 | 刷新、切换窗口、重启服务、撤销素材权限、压缩后追问，再从旧回复创建分支 | 原会话顺序不变，调用与结果成对。新分支不复用付款授权。撤权素材不再展示或入模。未知写入先查原单，截断正文保留并允许用户明确继续 |
 | AC-AGV2-26 · 复合任务 | 不选技能，让助手查剧本、只更新所选卡、给出图片建议 | 可按授权取证并定位原卡。只有明确要求才写入。建议不触发媒体派发。默认路径额外分类、规划、审查模型请求均为零 |
-| AC-AGV2-27 · 删除重复路径 | 对照调用轨迹、导入关系与故障回放 | 对话只走一个 Pi Agent 和一个网关模型入口。无双适配、默认本地 DAG、二次改写或静默旧路径回退。预算、权限、来源、版本和审批检查仍生效 |
+| AC-AGV2-27 · 删除重复路径与极简栈 | 对照调用轨迹、导入关系、部署拓扑与故障回放 | 对话只走一个 Pi Agent 和一个网关模型入口，前端直接消费 Pi 原生流与通用组件。无 Temporal 依赖、无双适配、无默认本地 DAG、无二次改写或静默旧路径回退。审批挂起/重启恢复、预算、权限、来源与版本检查由 PG 单一真源与 Go 权威完整生效 |
 
 ### 同一份输入在各入口的行为
 
