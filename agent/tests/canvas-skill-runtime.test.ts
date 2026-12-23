@@ -126,6 +126,7 @@ afterAll(async () => {
             content: null,
             tool_calls: [
               {
+                index: 0,
                 id: randomUUID(),
                 type: 'function',
                 function: {
@@ -139,14 +140,14 @@ afterAll(async () => {
             role: 'assistant',
             content: text.includes(emptyTask) ? '   ' : output,
           };
-      response.writeHead(200, {'Content-Type': 'application/json'}).end(
-        JSON.stringify({
+      response.writeHead(200, {'Content-Type': 'text/event-stream'}).end(
+        `data: ${JSON.stringify({
           id: randomUUID(),
           model: body.model,
           choices: [
             {
               index: 0,
-              message,
+              delta: message,
               finish_reason: invoke ? 'tool_calls' : 'stop',
             },
           ],
@@ -155,7 +156,7 @@ afterAll(async () => {
             completion_tokens: 20,
             total_tokens: 50,
           },
-        }),
+        })}\n\ndata: [DONE]\n\n`,
       );
     }).listen(0, '127.0.0.1');
     closers.push(async () => {
@@ -637,12 +638,9 @@ afterAll(async () => {
     }
   });
 
-  it.each([
-    {goal: '帮我改写', calls: 0},
-    {goal: '你好', calls: 1},
-  ])(
-    'routes $goal without redundant model or context work',
-    async ({goal, calls}) => {
+  it.each(['帮我改写', '你好'])(
+    'routes %s through Pi without a redundant planning turn',
+    async goal => {
       const {identity, session} = await createSession();
       const accepted = await service.startRun({
         identity,
@@ -653,60 +651,6 @@ afterAll(async () => {
         manifest: {model_key: 'test-model'},
       });
       const id = String(accepted.root_run_id);
-      if (!calls) {
-        const scope = {
-          ...identity,
-          orgId: identity.actorId,
-          scopeId: identity.projectId,
-          sessionId: session.id,
-          runId: id,
-        };
-        await retryAssertion(
-          async () =>
-            expect((await service.runInteraction(scope)).kind).toBe(
-              'clarification',
-            ),
-          {timeout: 3000},
-        );
-        const open = await service.runInteraction(scope);
-        expect(open.allowed_actions).toEqual(['provide_input', 'cancel']);
-        expect(requests).toHaveLength(0);
-        expect(assemble).not.toHaveBeenCalled();
-        const decision = {
-          interactionId: open.id,
-          decisionId: randomUUID(),
-          action: 'provide_input' as const,
-          answer: '请把月光照进书房改成第一人称',
-          omitStepIds: [],
-        };
-        const next = replaceSession();
-        const receipts = await Promise.all([
-          next.runInteraction(scope, decision),
-          service.runInteraction(scope, decision),
-        ]);
-        expect(receipts[0]).toEqual(receipts[1]);
-        await expect(
-          next.runInteraction(scope, {...decision, answer: '改写别的内容'}),
-        ).rejects.toMatchObject({code: 'conflict'});
-        await expect(
-          next.runInteraction({...scope, actorId: randomUUID()}),
-        ).rejects.toMatchObject({code: 'not_found'});
-        next.startRecovery();
-        try {
-          await retryAssertion(
-            async () =>
-              expect((await service.getRun(identity, id)).state.status).toBe(
-                'completed',
-              ),
-            {timeout: 5500},
-          );
-        } finally {
-          await next.stopRecovery();
-        }
-        expect(JSON.stringify(requests[0]?.messages)).toContain(
-          decision.answer,
-        );
-      }
       await retryAssertion(
         async () =>
           expect((await service.getRun(identity, id)).state.status).toBe(
@@ -714,8 +658,8 @@ afterAll(async () => {
           ),
         {timeout: 6000},
       );
-      expect(requests).toHaveLength(calls || 1);
-      expect(assemble).toHaveBeenCalledTimes(calls || 1);
+      expect(requests).toHaveLength(1);
+      expect(assemble).toHaveBeenCalledTimes(1);
       const snapshot = await service.getRun(identity, id);
       expect(
         snapshot.events.filter(event =>
@@ -726,7 +670,7 @@ afterAll(async () => {
     16000,
   );
 
-  it.skip('dispatches a real Session plan through Temporal, persists outputs, and replays public steps', async () => {
+  it('dispatches a pinned Session plan, persists outputs, and replays public steps', async () => {
     const {identity, session} = await createSession();
     const accepted = await service.startRun({
       identity,
@@ -761,7 +705,7 @@ afterAll(async () => {
     expect(requests).toHaveLength(2);
   }, 20000);
 
-  it.skip('resumes a persisted plan on a replacement Session without repeating the first Pi task', async () => {
+  it('resumes a persisted plan on a replacement Session without repeating the first Pi task', async () => {
     const {identity, session} = await createSession();
     const stopped = replaceSession();
     const accepted = await stopped.startRun({
@@ -837,7 +781,7 @@ afterAll(async () => {
     }
   }, 30000);
 
-  it.skip('reopens the same reviewed plan at its delivery checkpoint without authorizing a missing quote or repeating the completed step', async () => {
+  it('reopens the same reviewed plan at its delivery checkpoint without authorizing a missing quote or repeating the completed step', async () => {
     const {identity, session} = await createSession();
     await db.db.hitlPolicy.create({
       data: {

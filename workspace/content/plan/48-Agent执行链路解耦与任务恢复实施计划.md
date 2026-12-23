@@ -188,7 +188,7 @@ Agent 本地 lint、格式、类型、构建通过。隔离 PostgreSQL、Tempora
 - [业务 MCP 互操作](../../../backend/tests/agent/adapter/http/mcp_interop_test.go)使用构建后的 Agent 和 Go HTTP 测试服务。两个独立 Node 进程恢复相同步骤，协商 MCP 2025-11-25 后取得相同调用标识。首次丢弃 Go 响应，Agent 通过原 GET 路径查回回执。第二次直接收到回执，合计仅查询一次。复跑时先在 agent 执行 `pnpm build`，再在 backend 执行 `GLOWLOOM_TEST_AGENT_MCP_INTEROP=1 go test -race -count=1 ./tests/agent/adapter/http`。此处 Go 使用内存回执，数据库去重另测。
 - [会话恢复](../../../agent/tests/canvas-skill-runtime.test.ts)在隔离 Temporal 和 PostgreSQL 中完成首步后停止 Session，替换实例从原计划继续，受控网关记录两次 Pi 请求，第二次包含首步原输出。另用受限数据库角色验证中断写入只回查一次已确认回执，不能据此重跑或完成 Pi 步骤。空库加载完整 schema 后可读取私有步骤表。
 - [跨进程审稿](../../../agent/tests/review-agent.test.ts)用独立 HTTP 子进程验证丢包、取消、回查与拒绝条件。[检查点接管](../../../agent/tests/session-approval.test.ts)验证只读审稿独占新租约，保留原任务与证据，拒绝改绑。两组隔离测试分别取证，未接入真实远端审核服务。
-- [只读计划运行时](../../../agent/tests/temporal-approval.test.ts)连接隔离 Temporal，读取函数使用受控结果引用。首个 Worker 完成取证、复核时报错，替换后复核复用原引用，两步分别执行一次和两次。相同身份替换项目或节点被拒绝，已完成计划重连保持原执行 ID。非引用结果直接失败，取消传到 Activity。待接入可按 Run 查验权限和结果的业务读取函数。
+- [当时的只读计划测试](https://github.com/StephenQiu30/glowloom/blob/c231dcd38aa1744f23ada472d397edd4d9be342e/agent/tests/temporal-approval.test.ts)连接隔离 Temporal，读取函数使用受控结果引用。首个 Worker 完成取证、复核时报错，替换后复核复用原引用，两步分别执行一次和两次。相同身份替换项目或节点被拒绝，已完成计划重连保持原执行 ID。非引用结果直接失败，取消传到 Activity。待接入可按 Run 查验权限和结果的业务读取函数。
 - [Worker 重启](../../../agent/tests/resource-restart.test.ts)在审批等待时替换进程和资源版本，原任务继续读取 v1 Skill、附件和提示，新任务读取 v2。受控 Activity 验证环、重复节点、缺失依赖和错误版本均零派发，错误节点结果被拒绝，安全读取失败后重试一次成功，未知写入仅调用一次且未启动后续写入。
 - [人工决定](../../../agent/tests/session-approval.test.ts)在受限 PostgreSQL 角色下并发提交不同编辑，只有一个决定生效。重复提交返回首次决定，协调器重建后读取原内容。内存仓储的同键换参和迟到订阅也已回归。
 - [调度用例](../../../agent/tests/orchestration-engine.test.ts)验证缺结果不写、加载原结果只执行剩余步骤、进度保存异常不触发重复执行。[会话集成](../../../agent/tests/canvas-skill-runtime.test.ts)验证缺报价能力不报成功、Skill 指令注入和文件读取分开记账。Skill 使用事件不代表计费或作品交付。
@@ -291,7 +291,7 @@ Agent 本地 lint、格式、类型、构建通过。隔离 PostgreSQL、Tempora
 
 与感知、记忆、执行先对齐观察、快照、决策与回执结构。使用受控 Pi 模型、假执行接口、可预置时钟和预算，联合验收依赖 Plan49、51 和 52 的相关分支。
 
-现有迁移入口见 [IntentRouter](../../../agent/src/modules/orchestration/intent-router.service.ts)、[TaskPlanner](../../../agent/src/modules/orchestration/task-planner.service.ts)、[Pi Producer](../../../agent/src/modules/pi/pi-producer.service.ts)、[Pi 回归](../../../agent/tests/pi-runtime.test.ts)。
+现有迁移入口见 [主 Agent](../../../agent/src/modules/agent/root-agent.service.ts)、[计划执行](../../../agent/src/modules/orchestration/plan-execution.service.ts)、[Pi Producer](../../../agent/src/modules/pi/pi-producer.service.ts)、[Pi 回归](../../../agent/tests/pi-runtime.test.ts)。
 
 | 任务 ID | 前置与实施动作 | 交付与退出条件 | 对应验收 |
 | --- | --- | --- | --- |
@@ -323,7 +323,7 @@ Agent 本地 lint、格式、类型、构建通过。隔离 PostgreSQL、Tempora
 
 消费 Plan50 的模式、行动、计划输出，同时以稳定能力合同与领域 owner 开发隔离测试。长 DAG 依赖已具备原操作查询和幂等写的 owner、隔离 Temporal 和 Go 回执接口。
 
-现有迁移入口见 [工具监督](../../../agent/src/modules/tool-calling/tool-orchestrator.service.ts)、[Go 组合入口](../../../backend/internal/app/agent/wiring.go)、[DAG Workflow 定义](../../../agent/src/modules/orchestration/temporal/workflows/stage-dag.workflow.ts)、[DAG 回归](../../../agent/tests/orchestration-engine.test.ts)。
+现有迁移入口见 [工具监督](../../../agent/src/modules/tool-calling/tool-orchestrator.service.ts)、[Go 组合入口](../../../backend/internal/app/agent/wiring.go)、[会话计划](../../../agent/src/modules/session/session-plan.service.ts)、[检查点仓储](../../../agent/src/modules/session/plan-checkpoint.repository.ts)、[会话恢复测试](../../../agent/tests/canvas-skill-runtime.test.ts)、[DAG 回归](../../../agent/tests/orchestration-engine.test.ts)。
 
 | 任务 ID | 前置与实施动作 | 交付与退出条件 | 对应验收 |
 | --- | --- | --- | --- |

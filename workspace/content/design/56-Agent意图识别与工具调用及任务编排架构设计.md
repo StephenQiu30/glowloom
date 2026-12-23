@@ -369,11 +369,13 @@ gRPC 管理 Run、授权上下文与模型/计费控制；MCP 暴露模型可调
 
 <a id="session-release-contract"></a>
 
+> 以下为原调度方案的历史记录。当前静态计划由[会话计划服务](../../../agent/src/modules/session/session-plan.service.ts)冻结步骤和能力摘要，[检查点仓储](../../../agent/src/modules/session/plan-checkpoint.repository.ts)按租约与版本保存输出。[会话恢复服务](../../../agent/src/modules/session/session-recovery.service.ts)接管过期租约，复用已完成步骤的结果。验收见[真实数据库测试](../../../agent/tests/canvas-skill-runtime.test.ts)。
+
 **会话执行边界。** 启用 Temporal 时，`sessionPlanWorkflow` 唯一决定可放行步骤。Activity 核验冻结摘要、放行并等待结果，持有效租约的 Session 执行 Pi 与实际工具。Session 不再独立选择另一批就绪步骤。只读可并行，同目标写入串行。无 Temporal 的本地调度只能在准入时选定。禁止故障时切换调度者重放在途写入。每次最多六个技术步骤，与制作阶段数及镜头数分别计量。
 
 **持久步骤领取。** 沿用 [Temporal TypeScript SDK](https://github.com/temporalio/sdk-typescript) 的 Workflow、Activity 与 Worker，仓库锁定 1.28.0。项目在既有计划检查点上增加以下约束，工作流名称、输入摘要、Activity 参数、事件及业务幂等键保持原合同。
 
-1. [工作流](../../../agent/src/modules/orchestration/temporal/workflows/stage-dag.workflow.ts)按冻结依赖放行，Activity 校验项目、运行、计划、版本、步骤及能力摘要，只将已放行的槽位从 `pending` 改为 `ready`。旧版本不能放行新计划的步骤。
+1. [工作流](https://github.com/StephenQiu30/glowloom/blob/c231dcd38aa1744f23ada472d397edd4d9be342e/agent/src/modules/orchestration/temporal/workflows/stage-dag.workflow.ts)按冻结依赖放行，Activity 校验项目、运行、计划、版本、步骤及能力摘要，只将已放行的槽位从 `pending` 改为 `ready`。旧版本不能放行新计划的步骤。
 2. [会话](../../../agent/src/modules/session/session-plan.service.ts)只读取当次租约下当前版本的 `ready` 标识。[执行器](../../../agent/src/modules/orchestration/task-orchestrator.service.ts)验证身份、依赖和只读并行条件，不能自行补齐同层的其他步骤。领取在 [检查点事务](../../../agent/src/modules/session/plan-checkpoint.repository.ts)中核对数据库时间、租约和原状态后完成。结果与操作回执仍归原步骤。
 3. 步骤重复、未知、依赖不满足或读写混发时拒绝整次放行。工作流终止、换主或重规划后，旧领取失败。只读步骤失败可按原规则有限重规划，未知写入先向业务所有者查原操作。回退先暂停新长计划，由兼容 Worker 处理原历史，禁止切到本地重新执行。
 

@@ -84,8 +84,6 @@ interface RootOptions {
   progress: PlanProgress &
     Pick<PlanDelegationOptions, 'journal'> & {
       readonly current: TaskPlanSnapshot | undefined;
-      settle(): Promise<void>;
-      finish(): Promise<void>;
     };
   remote: PlanDelegationOptions['remote'];
   waitingApproval: () => boolean;
@@ -283,7 +281,6 @@ export class RootAgent {
       orchestrationAudit.replanCount = dagResult.plan.replanCount;
     }
     if (dagResult.status === 'waiting_approval' || waitingApproval()) {
-      await progress.settle();
       turn.persistContextAudit();
       return '';
     }
@@ -298,12 +295,10 @@ export class RootAgent {
             step.status === 'skipped'),
       )
     ) {
-      await progress.settle();
       this.failedPlan = true;
       turn.persistContextAudit();
       throw new Error('Required plan step incomplete');
     }
-    await progress.finish();
     if (flow) {
       turn.persistContextAudit();
       const saved = new Map(dagResult.stepOutputs.map(o => [o.stepId, o.text]));

@@ -79,6 +79,8 @@ const {InMemoryEventBus} =
   await import('../src/modules/session/session-event-bus.service.js');
 const {HttpClientService} =
   await import('../src/infrastructure/http/http-client.service.js');
+const {SessionApprovalService} =
+  await import('../src/modules/session/session-approval.service.js');
 const {SessionService} =
   await import('../src/modules/session/session.service.js');
 const {SessionStore, hashContent} =
@@ -368,7 +370,7 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
         .spyOn(store.runtime, 'claimExpiredRuns')
         .mockResolvedValue([]);
       const markWaiting = jest
-        .spyOn(coordinator, 'markWaiting')
+        .spyOn(SessionApprovalService.prototype, 'markWaiting')
         .mockReturnValueOnce(waiting.promise);
       try {
         coordinator.startRecovery();
@@ -454,7 +456,7 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
       };
     }
 
-    it('rejects stale workflow releases across a lease change, replan and failed workflow', async () => {
+    it('rejects altered capabilities, stale leases and superseded plan versions', async () => {
       const input = await draft(),
         owner = randomUUID(),
         replacement = randomUUID(),
@@ -465,7 +467,6 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
       }));
       try {
         const repository = store.checkpoints;
-        const projectId = input.identity.projectId;
         const steps: TaskPlanSnapshot['steps'] = ['S1', 'S2'].map(stepId => ({
           stepId,
           kind: 'review',
@@ -485,18 +486,21 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
           repository,
           owner,
           runId,
-          projectId,
           signal: new AbortController().signal,
-          emit: async () => {},
           publish: async () => {},
         });
         await progress.activate(plan, caps);
-        await repository.freeze(owner, plan, {
-          runId,
-          planId,
-          version: 1,
-          nodes: steps.map(s => ({id: s.stepId, digest: 'digest-' + s.stepId})),
-        });
+        await expect(
+          repository.freeze(owner, plan, {
+            runId,
+            planId,
+            version: 1,
+            nodes: steps.map(s => ({
+              id: s.stepId,
+              digest: 'digest-' + s.stepId,
+            })),
+          }),
+        ).rejects.toThrow('plan_capability_changed');
         const row = await db.db.planStep.findFirstOrThrow({
           where: {runId, stepId: 'S2'},
         });
@@ -1626,6 +1630,15 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
     it('leaves a waiting Run unchanged when a newer decision replaces a decline', async () => {
       const input = await draft();
       const operationId = randomUUID();
+      approval.prepare.mockImplementationOnce(async runId => ({
+        root_run_id: runId,
+        proposal_id: randomUUID(),
+        candidate_hash: 'a'.repeat(64),
+        authorization_revision: 2,
+        canvas_revision: 0,
+        quote_micros: 1,
+        candidate: {operation_id: operationId},
+      }));
       const runId = z.uuid().parse(
         (
           await service.startRun({
@@ -1637,15 +1650,6 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
           })
         ).root_run_id,
       );
-      approval.prepare.mockResolvedValueOnce({
-        root_run_id: runId,
-        proposal_id: randomUUID(),
-        candidate_hash: 'a'.repeat(64),
-        authorization_revision: 2,
-        canvas_revision: 0,
-        quote_micros: 1,
-        candidate: {operation_id: operationId},
-      });
       expect(await service.markWaiting(runId)).toBe('ready');
       const reject = {
         identity: input.identity,
@@ -1694,6 +1698,15 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
     it('never dispatches an approval superseded before the durable running transition', async () => {
       const input = await draft();
       const operationId = randomUUID();
+      approval.prepare.mockImplementationOnce(async runId => ({
+        root_run_id: runId,
+        proposal_id: randomUUID(),
+        candidate_hash: 'a'.repeat(64),
+        authorization_revision: 2,
+        canvas_revision: 0,
+        quote_micros: 1,
+        candidate: {operation_id: operationId},
+      }));
       const runId = z.uuid().parse(
         (
           await service.startRun({
@@ -1705,15 +1718,6 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
           })
         ).root_run_id,
       );
-      approval.prepare.mockResolvedValueOnce({
-        root_run_id: runId,
-        proposal_id: randomUUID(),
-        candidate_hash: 'a'.repeat(64),
-        authorization_revision: 2,
-        canvas_revision: 0,
-        quote_micros: 1,
-        candidate: {operation_id: operationId},
-      });
       expect(await service.markWaiting(runId)).toBe('ready');
       const approve = {
         identity: input.identity,
@@ -1795,6 +1799,17 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
           },
         });
       try {
+        const quoteFor = (runId: string) => ({
+          root_run_id: runId,
+          proposal_id: proposalId,
+          authorization_revision: 2,
+          candidate_hash: 'a'.repeat(64),
+          canvas_revision: 17,
+          quote_micros: 400,
+          budget_micros: 400,
+          candidate,
+        });
+        approval.prepare.mockImplementationOnce(async id => quoteFor(id));
         const runId = z
           .uuid()
           .parse((await service.startRun(input)).root_run_id);
@@ -1805,7 +1820,7 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
         );
         expect(originalPropose).not.toHaveBeenCalled();
         expect(await store.approvalRun(runId)).toEqual({
-          status: 'queued',
+          status: 'waiting_approval',
           target,
           canvasRevision: 17,
         });
@@ -1814,18 +1829,7 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
         ).toBe(approvalWorkflowId(runId));
         expect((await service.startRun(input)).root_run_id).toBe(runId);
         expect(turn).toHaveBeenCalledTimes(1);
-        const quote = {
-          root_run_id: runId,
-          proposal_id: proposalId,
-          authorization_revision: 2,
-          candidate_hash: 'a'.repeat(64),
-          canvas_revision: 17,
-          quote_micros: 400,
-          budget_micros: 400,
-          candidate,
-        };
-        approval.prepare.mockResolvedValueOnce(quote);
-        expect(await service.markWaiting(runId)).toBe('ready');
+        const quote = quoteFor(runId);
         expect(approval.prepare).toHaveBeenCalledWith(runId, target, 17);
         expect(
           (await service.getRun(input.identity, runId)).state,
@@ -1859,10 +1863,6 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
         await expect(
           service.applyDecision({...stop, action: 'pause'}),
         ).rejects.toMatchObject({code: 'invalid_request'});
-        await expect(service.applyDecision(stop)).rejects.toMatchObject({
-          statusCode: 503,
-        });
-        await service.finishDeclinedRun(runId, stop.decisionId, 'stop');
         const applied = await service.applyDecision(stop);
         expect(applied).toMatchObject({
           status: 'applied',
@@ -1904,16 +1904,8 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
         approval.confirm.mockClear();
         const input = await draft();
         const batchId = randomUUID();
-        const runId = z.uuid().parse(
-          (
-            await service.startRun({
-              ...input,
-              manifest: {requires_approval: true, approval_batch_id: batchId},
-            })
-          ).root_run_id,
-        );
         const candidate = batchCandidate(batchId);
-        approval.prepare.mockResolvedValueOnce({
+        approval.prepare.mockImplementationOnce(async runId => ({
           proposal_id: randomUUID(),
           root_run_id: runId,
           candidate_hash: 'a'.repeat(64),
@@ -1922,7 +1914,15 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
           quote_micros: 400,
           budget_micros: 400,
           candidate,
-        });
+        }));
+        const runId = z.uuid().parse(
+          (
+            await service.startRun({
+              ...input,
+              manifest: {requires_approval: true, approval_batch_id: batchId},
+            })
+          ).root_run_id,
+        );
         await service.markWaiting(runId);
         const foreignId = randomUUID();
         await service.markExecutionUncertain(runId, foreignId);
@@ -1937,9 +1937,7 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
           authorizationRevision: 3,
           payload: {},
         };
-        await expect(service.applyDecision(decision)).rejects.toMatchObject({
-          statusCode: 503,
-        });
+        await store.recordDecision(decision);
         approval.confirm.mockRejectedValueOnce(
           new Error('confirmation reply lost'),
         );
@@ -2018,6 +2016,18 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
         const current = () =>
           service.getCurrentSubmission(input.identity, input.sessionId);
         expect((await current()).unresolved_run_ids).toEqual([runId]);
+        const nextBatchId = randomUUID();
+        if (outcome === 'newer')
+          approval.prepare.mockImplementationOnce(async id => ({
+            proposal_id: randomUUID(),
+            root_run_id: id,
+            candidate_hash: 'b'.repeat(64),
+            authorization_revision: 2,
+            canvas_revision: 17,
+            quote_micros: 400,
+            budget_micros: 400,
+            candidate: batchCandidate(nextBatchId),
+          }));
         const newer =
           outcome === 'newer'
             ? await service.startRun({
@@ -2026,7 +2036,7 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
                 expectedExecutionRevision: 1,
                 manifest: {
                   requires_approval: true,
-                  approval_batch_id: randomUUID(),
+                  approval_batch_id: nextBatchId,
                 },
               })
             : undefined;
@@ -2059,7 +2069,9 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
           service.getSession(input.identity, input.sessionId),
           service.getRun(input.identity, runId),
         ]);
-        expect(views[0].run?.state.status).toBe(newer ? 'queued' : 'completed');
+        expect(views[0].run?.state.status).toBe(
+          newer ? 'waiting_approval' : 'completed',
+        );
         expect((await current()).unresolved_run_ids).toEqual(
           newer ? [newer.root_run_id] : [],
         );
@@ -2193,6 +2205,9 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
       async code => {
         const input = await draft();
         const operationId = randomUUID();
+        approval.prepare.mockRejectedValueOnce(
+          new ApprovalProposalError('rejected by Go', code),
+        );
         const runId = z.uuid().parse(
           (
             await service.startRun({
@@ -2203,9 +2218,6 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
               },
             })
           ).root_run_id,
-        );
-        approval.prepare.mockRejectedValueOnce(
-          new ApprovalProposalError('rejected by Go', code),
         );
         expect(await service.markWaiting(runId)).toBe('closed');
         expect(await service.markWaiting(runId)).toBe('closed');

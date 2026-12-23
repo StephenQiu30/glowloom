@@ -3,7 +3,7 @@ import type {ReviewWait} from '../delegation/review-state.helper.js';
 import type {ReviewCheckpoint} from '../delegation/review-agent.client.js';
 import type {PlanProgress} from '../orchestration/plan-execution.service.js';
 import type {PlanCapabilities} from '../orchestration/plan-capabilities.service.js';
-import {planProgress, planStepProgress} from './plan-progress.helper.js';
+
 import {createHash} from 'node:crypto';
 import type {
   TaskPlanStep,
@@ -32,10 +32,8 @@ interface SessionPlanOptions {
   repository: PlanCheckpointRepository;
   runId: string;
   owner: string;
-  projectId: string;
   signal: AbortSignal;
   publish: (events: RunEvent[]) => Promise<void>;
-  emit: (name: string, data: Record<string, unknown>) => Promise<void>;
 }
 
 export class SessionPlanService implements PlanProgress {
@@ -44,7 +42,6 @@ export class SessionPlanService implements PlanProgress {
   constructor(private readonly options: SessionPlanOptions) {}
 
   current: TaskPlanSnapshot | undefined;
-  readonly durable = false;
 
   journal(): OperationJournal {
     return (operation, receiptId) =>
@@ -189,27 +186,61 @@ export class SessionPlanService implements PlanProgress {
         }
       }
     }
-    return this.options.emit('plan.created', planProgress(plan));
+    const {repository, owner, runId, publish} = this.options;
+    await publish(
+      await repository.freeze(owner, plan, {
+        runId,
+        planId: plan.planId,
+        version: plan.version,
+        nodes,
+      }),
+    );
   }
 
-  get released() {
-    return undefined;
-  }
-
-  async update(plan: TaskPlanSnapshot, step: TaskPlanStep) {
+  async update(plan: TaskPlanSnapshot, step: TaskPlanStep, output?: string) {
     this.current = plan;
-    return this.options.emit('plan.step.updated', {
-      plan_id: plan.planId,
-      version: plan.version,
-      ...planStepProgress(step),
-    });
+    const {review, repository, owner, runId, publish} = this.options;
+    if (step.status === 'waiting_approval') return;
+    if (
+      step.status === 'running' &&
+      review &&
+      this.writeSteps.has(step.stepId) &&
+      plan.steps.some(s => s.status === 'completed') &&
+      !(
+        review.interaction?.plan?.planId === plan.planId &&
+        review.interaction.plan.version === plan.version &&
+        review.interaction.ready?.includes(step.stepId)
+      ) &&
+      evaluateHitlGate({policy: review.policy, isMilestoneCheckpoint: true})
+        .decision === 'interrupt'
+    ) {
+      await review.pause({
+        kind: 'checkpoint_handoff',
+        plan: {
+          ...plan,
+          steps: plan.steps.map(s =>
+            s.stepId === step.stepId ? {...s, status: 'pending'} : s,
+          ),
+        },
+        fingerprints: this.fingerprints,
+        ready: [step.stepId],
+        title: '前置步骤已完成，请核对下一阶段',
+      });
+    }
+    await publish(
+      await repository.transition(runId, owner, plan, step, output),
+    );
   }
 
-  async load() {
-    return undefined;
+  async load(planId: string, version: number, stepId: string) {
+    const row = await this.options.repository.state(
+      this.options.runId,
+      planId,
+      version,
+      stepId,
+    );
+    return row.state === 'completed'
+      ? (row.outputText ?? undefined)
+      : undefined;
   }
-
-  async settle() {}
-
-  async finish() {}
 }

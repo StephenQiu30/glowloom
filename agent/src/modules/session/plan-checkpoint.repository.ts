@@ -390,9 +390,9 @@ export class PlanCheckpointRepository {
       await this.lock(tx, runId, owner);
       const states =
         step.status === 'running'
-          ? ['ready']
+          ? ['pending', 'ready']
           : step.status === 'skipped'
-            ? ['ready', 'running']
+            ? ['pending', 'ready', 'running']
             : ['running'];
       const changed = await tx.planStep.updateMany({
         where: {

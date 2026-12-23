@@ -30,7 +30,12 @@ import {
 } from './provider.js';
 import {PeerLayer} from './peers.js';
 export {PeerOutline} from './peers.js';
-export * from './cursor-layout.js';
+export {
+  type PeerCursor,
+  cursorMetrics,
+  visibleNode,
+  layoutCursorLabels,
+} from './cursor-layout.js';
 import {ShapeResizeHandles} from './resize-handles.js';
 export {resizeHandleLayout} from './resize-handles.js';
 import {useSelection} from './use-selection.js';
@@ -46,21 +51,30 @@ import {
 export {DefaultContextMenu, type ContextMenuProps};
 import {canvasNodeActions} from '../infinite-canvas/node-actions.js';
 
-export * from './provider.js';
-export * from './keyboard.js';
-export * from './infinite-canvas.js';
-export * from './shape-frame.js';
 export {
-  definePlugin,
-  defineCommand,
-  type CanvasCommand,
-  createEditor,
-  type ShapeUtil,
-  type ShapeProps,
-  type CanvasPlugin,
-  type Editor,
-  type Position,
-} from '../editor.js';
+  useEditor,
+  usePresence,
+  usePeers,
+  useValue,
+  useCommands,
+  type ProviderProps,
+  CanvasProvider,
+  useProjection,
+} from './provider.js';
+export {
+  isImeComposing,
+  hasCanvasOverlay,
+  isCanvasKeyboardTarget,
+  isCanvasShortcut,
+} from './keyboard.js';
+export {
+  type MinimapProjection,
+  type CanvasBackgroundMode,
+  type CanvasViewportInput,
+  type InfiniteCanvasProps,
+  InfiniteCanvas,
+} from './infinite-canvas.js';
+export {ShapeFrame} from './shape-frame.js';
 
 export type CanvasProps = Omit<ProviderProps, 'editor' | 'presence'> & {
   editor?: Editor;

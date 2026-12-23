@@ -444,10 +444,8 @@ export class RunRuntimeFactory {
         repository: store.checkpoints,
         runId,
         owner: ownerId,
-        projectId: identity.projectId,
         signal,
         publish: publishEvents,
-        emit,
       });
       const root = new RootAgent({
         ...(referenceQuestion ? {referenceQuestion} : {}),
@@ -491,17 +489,16 @@ export class RunRuntimeFactory {
         signal,
         trace: runTracer,
         progress,
-        remote:
-          progress.durable && this.options.reviewRegistryFile
-            ? {
-                client: new ReviewAgentClient(this.options.reviewRegistryFile),
-                checkpoint: progress.review.bind(progress),
-                pause: progress.pauseRemote.bind(progress),
-                loadReply: (id: string) =>
-                  store.interactions.reviewReply(runId, id),
-                reserveTool,
-              }
-            : undefined,
+        remote: this.options.reviewRegistryFile
+          ? {
+              client: new ReviewAgentClient(this.options.reviewRegistryFile),
+              checkpoint: progress.review.bind(progress),
+              pause: progress.pauseRemote.bind(progress),
+              loadReply: (id: string) =>
+                store.interactions.reviewReply(runId, id),
+              reserveTool,
+            }
+          : undefined,
         waitingApproval: () => approvalHandedOff,
         recordDelegation,
         onEvent: handlePiRuntimeEvent,

@@ -1,4 +1,3 @@
-'use client';
 export * from './editor.js';
 export * from './react/canvas.js';
 export * from './sync.js';

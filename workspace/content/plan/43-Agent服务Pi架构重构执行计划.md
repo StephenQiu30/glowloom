@@ -228,7 +228,7 @@ pnpm --dir agent test:local
 | --- | --- | --- |
 | 0、1 | [三入口同源读取](../../../backend/tests/agentboundary/project_evidence_test.go)、[动作与工具范围](../../../agent/tests/run-tools.test.ts)、[执行中撤权](../../../backend/tests/agentboundary/flow_access_test.go) | 公开对话、画布、工作室每次只读取指定原文一次。成员读后退出，原授权不能提交卡片，作品与账本不变，快照及事件均拒绝。暂停、只问和显式空权限不能被方法、引文或委派扩大 |
 | 2 | [原清单与媒体](53-Agent媒体制作与原单恢复实施计划.md#media-local-acceptance)、[记忆与偏好](51-Agent记忆模块实施计划.md#memory-local-acceptance) | 压缩、切换方法及重启后按原位置和版本找回。缺少可用版本须重新选择，不能凭摘要发起任务。旧偏好回执不得覆盖新编辑 |
-| 3 | [画布写回与接管](../../../backend/tests/agentboundary/creation_flow_test.go)、[等待报价与补投](../../../backend/tests/agentboundary/flow_approval_test.go)、[Temporal 历史回放](../../../agent/tests/temporal-approval.test.ts) | 流程图、依赖输出、方法摘要、运行与报价保持原身份。写入后丢响应查原回执。在等待批准和决定已保存但未投递时分别重启 Agent，重复批准只产生一个请求，决定回执为已应用，步骤与整轮终态一致。按游标续读事件。回放仅覆盖本地历史 |
+| 3 | [画布写回与接管](../../../backend/tests/agentboundary/creation_flow_test.go)、[等待报价与补投](../../../backend/tests/agentboundary/flow_approval_test.go)、[Temporal 历史回放](https://github.com/StephenQiu30/glowloom/blob/c231dcd38aa1744f23ada472d397edd4d9be342e/agent/tests/temporal-approval.test.ts) | 流程图、依赖输出、方法摘要、运行与报价保持原身份。写入后丢响应查原回执。在等待批准和决定已保存但未投递时分别重启 Agent，重复批准只产生一个请求，决定回执为已应用，步骤与整轮终态一致。按游标续读事件。回放仅覆盖本地历史 |
 | 4A、4B | [短剧、采用和工程](44-AI短剧制作多Agent编排执行计划.md#studio-local-acceptance)、[双账号采用](../../../backend/tests/canvas/agent_result_adoption_test.go) | 修改第三镜时保护其他镜头、轨道和人工输入。八选二与十镜序列分别核对订单、采用和工件。第二账号移动无关节点可合并，同一媒体改动冲突，失权读写被拒绝 |
 | 5 | [声明式发布](../../../backend/tests/agentboundary/publication_test.go)、[远端审查](../../../backend/tests/agentboundary/remote_review_test.go)、[商品广告](../../../backend/tests/agentboundary/product_export_test.go)、[治理](47-Agent自治知识库、HITL与动态Evals后台治理实施计划.md#governance-local-acceptance) | 作者与使用者分离，按原版本读静态附件。受控远端服务按原任务查回。商品跨项目只读获准资料，换包装后只改中间镜。故障样本须脱敏和审查，治理操作不能批准付费 |
 
@@ -387,7 +387,7 @@ T-AGV2-13 以「跨集评审后批准一个付费镜头」贯通长任务。选�
 2. 用 Go 的 `tests/agentboundary` 复验创作者 HTTP 入口、组织范围、gRPC、Pi 网关调用和事件重连。用 `tests/agentbusiness` 复验真实数据库中原提案、隔离屏障和决定回执。上述用例使用测试模型或业务响应。
 3. 按预先登记的评测规则保存双方实际作品、原始答案、引文和独评表。跨集审稿分开计算分类正确率与必要证据完整率。解析事实 F1 与检索指标由 AG-05、AG-07 在同一作品、同一修订上补齐。是否采纳修改由创作专家盲评。原创夹具用于校验评分规则，真实作品质量仍需已获授权的剧本与封存标注。
 
-**控制恢复复验（2026-12-02）。** 隔离 PostgreSQL 与 Temporal 下，五个新增用例通过，覆盖普通停止的半完成记录重投、稳定回执、终态保留，以及旧拒绝被新版决定取代后继续等待和执行。用变更前的 Workflow 生成一份实际拒绝历史，新版 Workflow 成功重放。[会话回归](../../../agent/tests/session-approval.test.ts) · [Temporal 回归](../../../agent/tests/temporal-approval.test.ts)
+**控制恢复复验（2026-12-02）。** 隔离 PostgreSQL 与 Temporal 下，五个新增用例通过，覆盖普通停止的半完成记录重投、稳定回执、终态保留，以及旧拒绝被新版决定取代后继续等待和执行。用变更前的 Workflow 生成一份实际拒绝历史，新版 Workflow 成功重放。[会话回归](../../../agent/tests/session-approval.test.ts) · [当时的 Temporal 回归](https://github.com/StephenQiu30/glowloom/blob/c231dcd38aa1744f23ada472d397edd4d9be342e/agent/tests/temporal-approval.test.ts)
 
 **批准替代回归。** 新批准生效和活动触发前读取更新决定时，共用 Run 行锁校验并写入 `approval.accepted`。尚未派发且已被取代的决定不会调用 Go；Workflow 继续等待并应用新版决定。已经起步的旧确认仍按原回执核对，不重复派发。回归覆盖 Activity 直接返回替代状态、丢失答复后回查、被替代的停止指令和历史重放。已关闭且业务状态仍未结束的历史 Workflow 不会由此次修复自动重开；部署时如发现该类记录，需使用原业务标识核对 Go 回执再处理。
 
