@@ -31,10 +31,6 @@ func DefaultNodeSize(kind string) (width, height float64) {
 
 // Footprint measures an existing node without rewriting its saved geometry.
 func (n Node) Footprint() (width, height float64) {
-	if n.NodeType == NodeTypeTimeline && n.Width == nil && n.Height == nil {
-		// Matches the editor's historical projection for older Yjs snapshots.
-		return 640, 360
-	}
 	width, height = DefaultNodeSize(n.NodeType)
 	if n.Width != nil && *n.Width > 0 {
 		width = *n.Width

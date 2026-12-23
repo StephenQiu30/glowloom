@@ -344,7 +344,7 @@ function Fixture() {
                               canvasID={canvasID}
                               canSwitchCanvas={!syncing}
                               onRenameProject={() => {}}
-                              onDeleteProject={() => {}}
+
                               renderAccount={(compact) => (
                                 <WorkspaceAccountControls
                                   notificationInMenu

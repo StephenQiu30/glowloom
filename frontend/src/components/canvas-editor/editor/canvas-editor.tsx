@@ -58,7 +58,6 @@ import { useCanvasGestureClicks } from "./use-canvas-gesture-clicks.ts";
 import { canvasNodeAspectRatio } from "../lib/canvas-node-resize.ts";
 import {
   containerKind,
-  containerDescendantIDs,
   hiddenContainerMemberIDs,
   selectedContainerRoots,
   visibleContainerSelection,
@@ -223,7 +222,6 @@ import {
 import { CanvasSidePanel } from "./canvas-side-panel.tsx";
 import { useCanvasSidePanelStore } from "../store/use-canvas-side-panel-store.ts";
 import { CanvasToolbar } from "../controls/canvas-toolbar.tsx";
-import { CanvasTopBar } from "../controls/canvas-top-bar.tsx";
 import { CanvasZoomControls } from "../controls/canvas-zoom-controls.tsx";
 import {
   ConnectionFlowProvider,
@@ -288,9 +286,13 @@ import {
   useNodeRegistryVersion,
 } from "../lib/node-registry.ts";
 import {
+  canvasBoundsBetween,
+  canvasBoundsIntersect,
   canvasIncidentConnections,
+  canvasNodeBounds,
+  canvasSubtreeIDs,
   createVisibleConnectionSelector,
-} from "../lib/canvas-connection-index.ts";
+} from "@glowloom/canvas";
 import {
   type CanvasNodeDragSession,
   applyCanvasDragPositions,
@@ -429,11 +431,9 @@ function nodeMatchesResize(
 }
 
 export default function CanvasPage({
-  project,
   documentIntegration,
 }: {
-  project?: CanvasContract.ProjectVO;
-  documentIntegration?: CanvasDocumentIntegration;
+  documentIntegration: CanvasDocumentIntegration;
 }) {
   const mounted = useSyncExternalStore(
     subscribeToMount,
@@ -442,10 +442,9 @@ export default function CanvasPage({
   );
 
   const owner =
-    documentIntegration?.viewStateKey ??
-    documentIntegration?.mediaContext?.canvasId ??
-    documentIntegration?.projectId ??
-    project?.id;
+    documentIntegration.viewStateKey ??
+    documentIntegration.mediaContext?.canvasId ??
+    documentIntegration.projectId;
   // Preserve only the dock layout on an in-place document switch. A saved
   // view takes precedence. Node references, history and plugins start fresh.
   const [dock, setDock] = useState<{
@@ -462,7 +461,6 @@ export default function CanvasPage({
     <CanvasWorkspace
       key={owner}
       initialPanel={dock.panel}
-      project={project}
       documentIntegration={documentIntegration}
     />
   );
@@ -497,24 +495,15 @@ function CharacterStudioLayer({
 }
 
 function CanvasWorkspace({
-  project,
   documentIntegration,
   initialPanel,
 }: {
   initialPanel?: CanvasViewState["panel"];
-  project?: CanvasContract.ProjectVO;
-  documentIntegration?: CanvasDocumentIntegration;
+  documentIntegration: CanvasDocumentIntegration;
 }) {
   const isMobile = useIsMobile();
-  const [initialProject] = useState(() => {
-    if (documentIntegration) return documentIntegration.initialState;
-    if (!project) throw new Error("缺少画布数据");
-    return project.graph as unknown as Pick<
-      import("../types/canvas-project.ts").CanvasProject,
-      "nodes" | "connections" | "backgroundMode" | "showImageInfo" | "viewport"
-    >;
-  });
-  const { message, modal } = useAppFeedback();
+  const [initialDocument] = useState(() => documentIntegration.initialState);
+  const { message } = useAppFeedback();
   const warn = message.warning;
 
   // Subscribe to the registry version so plugin registration changes rerender the canvas.
@@ -557,12 +546,11 @@ function CanvasWorkspace({
   const [assetsRevision, setAssetsRevision] = useState(0);
   const [assetNavigationSlot, setAssetNavigationSlot] =
     useState<HTMLDivElement | null>(null);
-  const currentProject = project;
   const theme = canvasThemes[useThemeStore((state) => state.theme)];
   const [model] = useState(() =>
     CanvasSession.bindDocument({
-      nodes: initialProject.nodes,
-      connections: initialProject.connections,
+      nodes: initialDocument.nodes,
+      connections: initialDocument.connections,
     }),
   );
   const currentGraph = model.read as () => CanvasGraphResult;
@@ -592,7 +580,6 @@ function CanvasWorkspace({
   const admitGraph = useCallback(
     (nextNodes: CanvasNodeData[], nextConnections: CanvasConnection[]) => {
       const integration = integrationRef.current;
-      if (!integration) return true;
       if (integration.frozen && !integration.openingMove) return false;
       return (
         integration.admit?.({
@@ -729,7 +716,7 @@ function CanvasWorkspace({
   } = useCanvasViewState({
     initialPanel,
     key: documentIntegration?.viewStateKey,
-    initial: initialProject,
+    initial: initialDocument,
     opening: documentIntegration?.opening,
     size,
     hasRail: hasCreationRail,
@@ -799,11 +786,16 @@ function CanvasWorkspace({
     useState<PendingConnectionCreate | null>(null);
   const [mouseWorld, setMouseWorld] = useState<Position>({ x: 0, y: 0 });
   const [selectionBox, setSelectionBox] = useState<SelectionBox | null>(null);
+  const selectionBounds =
+    selectionBox &&
+    canvasBoundsBetween(
+      { x: selectionBox.startWorldX, y: selectionBox.startWorldY },
+      { x: selectionBox.currentWorldX, y: selectionBox.currentWorldY },
+    );
   const assetPanelOwner =
-    documentIntegration?.viewStateKey ??
-    documentIntegration?.mediaContext?.canvasId ??
-    documentIntegration?.projectId ??
-    project?.id;
+    documentIntegration.viewStateKey ??
+    documentIntegration.mediaContext?.canvasId ??
+    documentIntegration.projectId;
   const [assetReference, setAssetReference] = useState<{
     owner: typeof assetPanelOwner;
     nodeId: string;
@@ -888,13 +880,12 @@ function CanvasWorkspace({
     nodeOrder,
     documentIntegration?.mediaFit,
   );
-  const savedViewport = initialProject.viewport;
-  const incomingDocument = documentIntegration?.initialState;
+  const savedViewport = initialDocument.viewport;
+  const incomingDocument = documentIntegration.initialState;
   const receivedDocument = useRef(incomingDocument);
   const applyingRemote = useRef<CanvasRemoteApplication | undefined>(undefined);
   useLayoutEffect(() => {
-    if (!incomingDocument || receivedDocument.current === incomingDocument)
-      return;
+    if (receivedDocument.current === incomingDocument) return;
     receivedDocument.current = incomingDocument;
     const replacement = {
       ...incomingDocument,
@@ -934,8 +925,8 @@ function CanvasWorkspace({
     const state = {
       nodes,
       connections,
-      backgroundMode: initialProject.backgroundMode,
-      showImageInfo: initialProject.showImageInfo,
+      backgroundMode: initialDocument.backgroundMode,
+      showImageInfo: initialDocument.showImageInfo,
       viewport: savedViewport,
     };
     const stable = !composing && !pointerActive;
@@ -949,8 +940,8 @@ function CanvasWorkspace({
   }, [
     nodes,
     connections,
-    initialProject.backgroundMode,
-    initialProject.showImageInfo,
+    initialDocument.backgroundMode,
+    initialDocument.showImageInfo,
     savedViewport,
     composing,
     isNodeDragging,
@@ -1909,6 +1900,7 @@ function CanvasWorkspace({
             viewBounds,
             draggingNodeIds,
             resizedNode,
+            spatialIndex.hiddenContainerMembers,
           )
         : [],
     [
@@ -1993,7 +1985,7 @@ function CanvasWorkspace({
   const stackGallery = useMemo(() => {
     const container = stackGalleryID ? nodeById.get(stackGalleryID) : undefined;
     if (!container || containerKind(container) !== "stack") return null;
-    const descendants = containerDescendantIDs(nodes, container.id);
+    const descendants = canvasSubtreeIDs(nodes, [container.id]);
     return {
       container,
       members: nodes.filter(
@@ -2319,10 +2311,7 @@ function CanvasWorkspace({
   const deleteNodes = useCallback(
     (ids: Set<string>) => {
       if (!ids.size) return;
-      const allIds = new Set(ids);
-      for (const id of ids)
-        for (const child of containerDescendantIDs(nodesRef.current, id))
-          allIds.add(child);
+      const allIds = canvasSubtreeIDs(nodesRef.current, ids);
       if (!nodesRef.current.some((node) => allIds.has(node.id))) return;
       if (
         integrationRef.current?.activityControls?.current?.blocked(
@@ -2378,10 +2367,20 @@ function CanvasWorkspace({
     [setConnections, setNodes, setSelectedNodeIds],
   );
 
+  const readSelection = useCallback(
+    () =>
+      visibleContainerSelection(
+        currentGraph().nodes,
+        new Set(model.store.getSnapshot().selection),
+      ),
+    [currentGraph, model],
+  );
+
   const groupSelection = useCallback(() => {
     if (integrationRef.current?.frozen) return;
-    const selectedIds = selectedNodeIdsRef.current;
-    const members = selectedContainerRoots(nodesRef.current, selectedIds);
+    const selectedIds = readSelection();
+    const graph = currentGraph();
+    const members = selectedContainerRoots(graph.nodes, selectedIds);
     if (members.length < 2) return;
     const rect = getGroupWrapRect(members);
     const created = createCanvasNode(CanvasNodeType.Group, {
@@ -2390,8 +2389,8 @@ function CanvasWorkspace({
     });
     const result = applyGroupSelection(
       selectedIds,
-      nodesRef.current,
-      connectionsRef.current,
+      graph.nodes,
+      graph.connections,
       {
         ...created,
         position: { x: rect.x, y: rect.y },
@@ -2404,7 +2403,7 @@ function CanvasWorkspace({
     setSelectedConnectionId(null);
     setDialogNodeId(null);
     setContextMenu(null);
-  }, [applyNodeGraph, setSelectedNodeIds]);
+  }, [applyNodeGraph, currentGraph, readSelection, setSelectedNodeIds]);
 
   const stackSelection = useCallback(() => {
     if (integrationRef.current?.frozen) return;
@@ -2430,22 +2429,21 @@ function CanvasWorkspace({
   }, [setNodes, setSelectedNodeIds]);
 
   const ungroupSelection = useCallback(
-    (ids?: Set<string>) => {
+    (id?: string) => {
       if (integrationRef.current?.frozen) return;
+      const { nodes, connections } = currentGraph();
       const result = applyUngroupSelection(
-        ids || selectedNodeIdsRef.current,
-        nodesRef.current,
-        connectionsRef.current,
+        id ? new Set([id]) : readSelection(),
+        nodes,
+        connections,
       );
-      if (!result) return;
-      setNodes(result.nodes);
-      setConnections(result.connections);
+      if (!result || !applyNodeGraph(result)) return;
       setSelectedNodeIds(new Set(result.selectedIds));
       setSelectedConnectionId(null);
       setDialogNodeId(null);
       setContextMenu(null);
     },
-    [setConnections, setNodes, setSelectedNodeIds],
+    [applyNodeGraph, currentGraph, readSelection, setSelectedNodeIds],
   );
 
   const deleteConnection = useCallback(
@@ -2644,10 +2642,7 @@ function CanvasWorkspace({
 
   function captureSelection(nodeId?: string) {
     const { nodes, connections } = currentGraph();
-    const selected = visibleContainerSelection(
-      nodes,
-      new Set(model.store.getSnapshot().selection),
-    );
+    const selected = readSelection();
     return captureCanvasSelection(
       nodes,
       connections,
@@ -2989,10 +2984,26 @@ function CanvasWorkspace({
     connect: (from, to) =>
       connectNodes({ nodeId: from, handleType: "source" }, to),
 
+    canGroup: () =>
+      canGroupSelectedNodes(readSelection(), currentGraph().nodes),
     group: groupSelection,
+    canUngroup: (id) =>
+      canUngroupSelectedNodes(
+        id ? new Set([id]) : readSelection(),
+        currentGraph().nodes,
+      ),
+    ungroup: ungroupSelection,
 
     focus: focusNode,
   });
+  function runGroupCommand() {
+    if (sdk.editor.plugins.canRun("canvas.group"))
+      sdk.editor.plugins.run("canvas.group");
+  }
+  function runUngroupCommand(id?: string) {
+    if (sdk.editor.plugins.canRun("canvas.ungroup", id))
+      sdk.editor.plugins.run("canvas.ungroup", id);
+  }
   const undoCanvas = useCallback(() => {
     if (!integrationRef.current?.frozen) {
       preserveHistoryFocus();
@@ -3021,52 +3032,19 @@ function CanvasWorkspace({
       setNodes,
       setDialogNodeId,
     });
-  const draftChanged =
-    nodes !== initialProject.nodes ||
-    connections !== initialProject.connections ||
-    backgroundMode !== initialProject.backgroundMode ||
-    showImageInfo !== initialProject.showImageInfo ||
-    viewport !== initialProject.viewport;
-  useEffect(() => {
-    if (!draftChanged || documentIntegration) return;
-    const protect = (event: BeforeUnloadEvent) => {
-      event.preventDefault();
-      event.returnValue = "";
-    };
-    window.addEventListener("beforeunload", protect);
-    return () => window.removeEventListener("beforeunload", protect);
-  }, [draftChanged, documentIntegration]);
-  const confirmLeave = modal.confirm;
   const showError = message.error;
   const navigate = useCallback(
     (href: string) => {
-      const workspace = integrationRef.current;
-      if (workspace) {
-        if (workspace.canNavigate) router.push(href);
-        else showError("请先保存画布或处理待确认的命令");
-        return;
-      }
-      if (draftChanged)
-        confirmLeave({
-          title: "离开画布预览？",
-          content: "节点编辑尚未保存，离开后会丢失。",
-          okText: "确认离开",
-          onOk: () => router.push(href),
-        });
-      else router.push(href);
+      if (integrationRef.current.canNavigate) router.push(href);
+      else showError("请先保存画布或处理待确认的命令");
     },
-    [confirmLeave, draftChanged, router, showError],
+    [router, showError],
   );
   const goHome = useCallback(() => navigate("/"), [navigate]);
   const createAndOpenProject = useCallback(
     () => navigate("/assets?view=canvas"),
     [navigate],
   );
-  const deleteCurrentProject = () => {
-    message.info("请从项目空间打开已保存的画布");
-  };
-  const exportCurrentProject = () => message.info("项目导出尚未开放");
-
   const handleBackgroundPointerDown = useCallback(
     (event: ReactPointerEvent<HTMLDivElement>) => {
       if (
@@ -3212,18 +3190,7 @@ function CanvasWorkspace({
           ? selected.nodes
           : selectNodeByEvent(event, nodeId).nextSelected;
       pendingSelectionRef.current = null;
-      const dragIds = new Set(nextSelected);
-      const layout = layoutRef.current;
-      const selectedNodes =
-        layout.nodes === currentNodes
-          ? layout.select(nextSelected)
-          : currentNodes.filter((node) => nextSelected.has(node.id));
-      for (const node of selectedNodes) {
-        if (node.type === CanvasNodeType.Group) {
-          for (const id of containerDescendantIDs(currentNodes, node.id))
-            dragIds.add(id);
-        }
-      }
+      const dragIds = canvasSubtreeIDs(currentNodes, nextSelected);
       if (
         integrationRef.current?.activityControls?.current?.blocked(
           dragIds,
@@ -3662,27 +3629,32 @@ function CanvasWorkspace({
         world.y === currentSelection.currentWorldY
       )
         return;
-      const rectX = Math.min(currentSelection.startWorldX, world.x);
-      const rectY = Math.min(currentSelection.startWorldY, world.y);
-      const rectW = Math.abs(world.x - currentSelection.startWorldX);
-      const rectH = Math.abs(world.y - currentSelection.startWorldY);
+      const bounds = canvasBoundsBetween(
+        { x: currentSelection.startWorldX, y: currentSelection.startWorldY },
+        world,
+      );
       const nextSelected = new Set<string>(
         currentSelection.additive
           ? currentSelection.initialSelectedNodeIds
           : [],
       );
 
-      const hidden = hiddenContainerMemberIDs(nodesRef.current);
-      nodesRef.current.forEach((node) => {
-        if (hidden.has(node.id)) return;
-        const intersects =
-          rectX < node.position.x + node.width &&
-          rectX + rectW > node.position.x &&
-          rectY < node.position.y + node.height &&
-          rectY + rectH > node.position.y;
-
-        if (intersects) nextSelected.add(node.id);
-      });
+      const nodes = nodesRef.current;
+      const layout = layoutRef.current;
+      const hidden =
+        layout.nodes === nodes
+          ? layout.hiddenContainerMembers
+          : hiddenContainerMemberIDs(nodes);
+      const inside =
+        layout.nodes === nodes &&
+        bounds.left < bounds.right &&
+        bounds.top < bounds.bottom
+          ? layout.query(bounds)
+          : nodes.filter((node) =>
+              canvasBoundsIntersect(bounds, canvasNodeBounds(node)),
+            );
+      for (const node of inside)
+        if (!hidden.has(node.id)) nextSelected.add(node.id);
 
       const nextSelectionBox = {
         ...currentSelection,
@@ -4093,23 +4065,6 @@ function CanvasWorkspace({
       return;
     }
 
-    if (isModifierShortcut && !event.altKey && key === "g") {
-      if (event.shiftKey) {
-        if (
-          canUngroupSelectedNodes(selectedNodeIdsRef.current, nodesRef.current)
-        ) {
-          event.preventDefault();
-          ungroupSelection();
-        }
-        return;
-      }
-      if (canGroupSelectedNodes(selectedNodeIdsRef.current, nodesRef.current)) {
-        event.preventDefault();
-        groupSelection();
-      }
-      return;
-    }
-
     if (isModifierShortcut && !event.altKey && key === "v") {
       event.preventDefault();
       void pasteSystemClipboard().catch((error) =>
@@ -4484,10 +4439,7 @@ function CanvasWorkspace({
 
   const selectedDownloadMembers = useCallback(
     (currentNodes: CanvasNodeData[], selectedIDs: Set<string>) => {
-      const ids = new Set(selectedIDs);
-      for (const id of selectedIDs)
-        for (const member of containerDescendantIDs(currentNodes, id))
-          ids.add(member);
+      const ids = canvasSubtreeIDs(currentNodes, selectedIDs);
       return currentNodes.filter(
         (node) => ids.has(node.id) && !containerKind(node),
       );
@@ -5841,24 +5793,14 @@ function CanvasWorkspace({
               </svg>
             </ConnectionFlowProvider>
 
-            {selectionBox ? (
+            {selectionBounds ? (
               <svg
                 className="pointer-events-none absolute z-[100] overflow-visible"
                 style={{
-                  left: Math.min(
-                    selectionBox.startWorldX,
-                    selectionBox.currentWorldX,
-                  ),
-                  top: Math.min(
-                    selectionBox.startWorldY,
-                    selectionBox.currentWorldY,
-                  ),
-                  width: Math.abs(
-                    selectionBox.currentWorldX - selectionBox.startWorldX,
-                  ),
-                  height: Math.abs(
-                    selectionBox.currentWorldY - selectionBox.startWorldY,
-                  ),
+                  left: selectionBounds.left,
+                  top: selectionBounds.top,
+                  width: selectionBounds.right - selectionBounds.left,
+                  height: selectionBounds.bottom - selectionBounds.top,
                 }}
               >
                 <rect
@@ -6049,7 +5991,7 @@ function CanvasWorkspace({
             onRetry={(node) => void handleRetryNode(node)}
             onToggleFreeResize={(node) => toggleNodeFreeResize(node.id)}
             onDelete={(node) => deleteNodes(new Set([node.id]))}
-            onUngroup={(node) => ungroupSelection(new Set([node.id]))}
+            onUngroup={(node) => runUngroupCommand(node.id)}
           />
         </div>
 
@@ -6070,7 +6012,7 @@ function CanvasWorkspace({
               )}
               viewport={viewport}
               readOnly={!!documentIntegration?.frozen}
-              onRelease={() => ungroupSelection(new Set([selectedNodes[0].id]))}
+              onRelease={() => runUngroupCommand(selectedNodes[0].id)}
               onLayout={(mode) => {
                 if (integrationRef.current?.frozen) return;
                 const container = selectedNodes[0];
@@ -6124,9 +6066,9 @@ function CanvasWorkspace({
             showToolbar={!movingNodes && !isNodeResizing}
             canGroup={canGroupSelection}
             canUngroup={canUngroupSelection}
-            onGroup={groupSelection}
+            onGroup={runGroupCommand}
             onStack={stackSelection}
-            onUngroup={ungroupSelection}
+            onUngroup={() => runUngroupCommand()}
             readOnly={documentIntegration?.frozen}
             onDownload={() => downloadSelection(selectedNodeIdsRef.current)}
             onConnectStart={
@@ -6176,46 +6118,21 @@ function CanvasWorkspace({
             documentIntegration?.assistantPanelID ? size.width : undefined
           }
           header={(renderMore) =>
-            documentIntegration ? (
-              documentIntegration.toolbar({
-                nodes,
-                renderMore,
-                assetNavigationSlot,
-                compact: size.width > 0 ? size.width < 768 : undefined,
-                onFocusNode: focusNode,
-                canUndo: historyState.canUndo,
-                canRedo: historyState.canRedo,
-                onHome: goHome,
-                onProjects: createAndOpenProject,
-                onCreateProject: createAndOpenProject,
-                onExportProject: exportCurrentProject,
-                onImportImage: () => handleUploadRequest(),
-                onUndo: undoCanvas,
-                onRedo: redoCanvas,
-              })
-            ) : (
-              <CanvasTopBar
-                nodes={nodes}
-                renderMore={renderMore}
-                assetNavigationSlot={assetNavigationSlot}
-                compact={size.width > 0 ? size.width < 768 : undefined}
-                onFocusNode={focusNode}
-                title={currentProject?.title || "未命名画布"}
-                onRenameProject={() => {
-                  message.info("请从项目空间打开已保存的画布");
-                }}
-                canUndo={historyState.canUndo}
-                canRedo={historyState.canRedo}
-                onHome={goHome}
-                onProjects={createAndOpenProject}
-                onCreateProject={createAndOpenProject}
-                onDeleteProject={deleteCurrentProject}
-                onExportProject={exportCurrentProject}
-                onImportImage={() => handleUploadRequest()}
-                onUndo={undoCanvas}
-                onRedo={redoCanvas}
-              />
-            )
+            documentIntegration.toolbar({
+              nodes,
+              renderMore,
+              assetNavigationSlot,
+              compact: size.width > 0 ? size.width < 768 : undefined,
+              onFocusNode: focusNode,
+              canUndo: historyState.canUndo,
+              canRedo: historyState.canRedo,
+              onHome: goHome,
+              onProjects: createAndOpenProject,
+              onCreateProject: createAndOpenProject,
+              onImportImage: () => handleUploadRequest(),
+              onUndo: undoCanvas,
+              onRedo: redoCanvas,
+            })
           }
           viewControls={
             <CanvasZoomControls
@@ -6379,8 +6296,8 @@ function CanvasWorkspace({
               sdk.editor.plugins.run("canvas.duplicate", contextMenu.nodeId);
               setContextMenu(null);
             }}
-            onGroup={groupSelection}
-            onUngroup={ungroupSelection}
+            onGroup={runGroupCommand}
+            onUngroup={() => runUngroupCommand()}
             onDelete={() => {
               if (integrationRef.current?.frozen) return;
               if (contextMenu.type === "node") {

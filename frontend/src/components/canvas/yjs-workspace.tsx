@@ -975,7 +975,7 @@ function CollaborativeEditor({
                     canvasID={canvasID}
                     projectID={projectID}
                     title={canvasTitle}
-                    canDeleteCanvas={false}
+
                     canRenameCanvas={view.writable && !view.dirty}
                     canSwitchCanvas={!view.unsafeToLeave}
                     renderAccount={(compact) => (
@@ -989,7 +989,7 @@ function CollaborativeEditor({
                     )}
                     teamInviteID={teamInviteID}
                     canShare={view.writable}
-                    onDeleteProject={() => {}}
+
                     onRenameProject={() => void openProjectAction("rename")}
                     onCopyProject={
                       canCopyProject

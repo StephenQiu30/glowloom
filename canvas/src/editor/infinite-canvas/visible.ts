@@ -3,7 +3,7 @@
 // Copyright (c) 2026 basketikun. MIT, see infinite-canvas.txt.
 import {canvasNodeBounds, intersects} from '../spatial-index.js';
 import type {ViewportTransform} from '../viewport.js';
-import {canvasConnectionBounds} from '../connection-geometry.js';
+import {canvasConnectionInView} from '../connection-visibility.js';
 import type {CanvasState} from './session.js';
 import {canvasNodeIndex} from './graph-index.js';
 
@@ -46,12 +46,7 @@ export function visibleCanvas(
     const to = nodeById.get(connection.toNodeId)?.node;
     if (!from || !to) return false;
     if (pinned?.has(from.id) || pinned?.has(to.id)) return true;
-    // The control-point hull must use the renderer's actual curve offset.
-    const bounds = canvasConnectionBounds(
-      {x: from.position.x + from.width, y: from.position.y + from.height / 2},
-      {x: to.position.x, y: to.position.y + to.height / 2},
-    );
-    return intersects(bounds, viewBounds);
+    return canvasConnectionInView(from, to, viewBounds);
   });
   return {nodes: visibleNodes, connections: visibleConnections};
 }

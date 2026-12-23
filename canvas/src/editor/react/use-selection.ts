@@ -14,6 +14,11 @@ import type {
   CanvasNodeData,
   Position,
 } from '../editor.js';
+import {
+  canvasBoundsBetween,
+  canvasNodeBounds,
+  intersects,
+} from '../spatial-index.js';
 import {CANVAS_DRAG_THRESHOLD} from '../viewport.js';
 import {CanvasNodeDragSession} from '../drag.js';
 import {useEditor} from './provider.js';
@@ -23,6 +28,7 @@ import {
   applyCanvasNodeResize,
   nodeHasResizeGeometry,
 } from '../infinite-canvas/resize.js';
+import {canvasSubtreeIDs} from '../infinite-canvas/groups.js';
 import {canvasNodeIndex} from '../infinite-canvas/graph-index.js';
 
 type Drag = {
@@ -37,15 +43,6 @@ const point = (event: PointerEvent | Pointer) => ({
   x: event.clientX,
   y: event.clientY,
 });
-function box(start: Position, end: Position) {
-  return {
-    left: Math.min(start.x, end.x),
-    top: Math.min(start.y, end.y),
-    width: Math.abs(start.x - end.x),
-    height: Math.abs(start.y - end.y),
-  };
-}
-
 export function useSelection(
   ref: RefObject<HTMLDivElement | null>,
   controller: CanvasProjection<CanvasNodeData>,
@@ -53,7 +50,8 @@ export function useSelection(
 ) {
   const editor = useEditor();
   const drag = useRef<Drag | null>(null);
-  const [marquee, setMarquee] = useState<ReturnType<typeof box>>();
+  const [marquee, setMarquee] =
+    useState<ReturnType<typeof canvasBoundsBetween>>();
   const page = useCallback(
     (p: Position) => {
       const rect = ref.current!.getBoundingClientRect();
@@ -133,10 +131,7 @@ export function useSelection(
       editor.select(...next);
       if (editor.getState().readOnly) return;
       const nodes = editor.getState().nodes;
-      const movedIds = new Set(next);
-      for (const node of nodes)
-        if (node.metadata?.groupId && next.has(node.metadata.groupId))
-          movedIds.add(node.id);
+      const movedIds = canvasSubtreeIDs(nodes, next);
       translation = new CanvasNodeDragSession({
         container: ref.current,
         nodes,
@@ -178,17 +173,11 @@ export function useSelection(
       const moved =
         Math.max(Math.abs(dx), Math.abs(dy)) > CANVAS_DRAG_THRESHOLD;
       if (!translation && !resize) {
-        const rect = box(page(start), page(point(event)));
+        const rect = canvasBoundsBetween(page(start), page(point(event)));
         const selected = new Set(selection);
         if (moved)
           for (const node of nodes) {
-            if (
-              rect.left < node.position.x + node.width &&
-              rect.left + rect.width > node.position.x &&
-              rect.top < node.position.y + node.height &&
-              rect.top + rect.height > node.position.y
-            )
-              selected.add(node.id);
+            if (intersects(rect, canvasNodeBounds(node))) selected.add(node.id);
           }
         setMarquee(moved ? rect : undefined);
         editor.select(...selected);

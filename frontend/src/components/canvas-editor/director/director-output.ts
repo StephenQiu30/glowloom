@@ -7,7 +7,7 @@ import {
 } from "./director-model";
 import {
   activeDirectorScene,
-  migrateDirectorDocument,
+  validateDirectorDocument,
   replaceDirectorScene,
 } from "./director-workspaces";
 export function bindDirectorOutput(
@@ -80,7 +80,7 @@ export function directorOutputEdit(
     if (
       !baseline ||
       directorFingerprint(
-        activeDirectorScene(migrateDirectorDocument(baseline)),
+        activeDirectorScene(validateDirectorDocument(baseline)),
       ) !== directorFingerprint(scene)
     )
       throw new Error("场景已变化，请" + retry);
@@ -98,7 +98,7 @@ export function directorOutputEdit(
     output: Parameters<typeof bindDirectorOutput>[2],
   ) {
     guard(baseline, epoch);
-    const document = migrateDirectorDocument(baseline);
+    const document = validateDirectorDocument(baseline);
     const next = replaceDirectorScene(
       document,
       bindDirectorOutput(

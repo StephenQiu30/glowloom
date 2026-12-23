@@ -1,3 +1,4 @@
+import { createDirectorDocument } from "@/components/canvas-editor/director/director-workspaces.ts";
 import { render, findFeedback } from "../../../../feedback";
 import { cleanup, fireEvent, screen } from "@testing-library/react";
 import { DirectorVideoDialog } from "@/components/canvas-editor/director/director-video-dialog.tsx";
@@ -54,12 +55,20 @@ it("uses all shot durations for sequence export and keeps manual overrides edita
     name: "第二镜头",
     duration: 1,
   });
+  const persisted = createDirectorDocument(scene);
   const exporter = mockFn().mockRejectedValue(new Error("test export stopped"));
   const client = {
     getSnapshot: () => ({
       writable: true,
       document: {
-        nodes: [{ id: "node", serviceData: { config: { director: scene } } }],
+        nodes: [
+          {
+            id: "node",
+            serviceData: {
+              config: { director: persisted },
+            },
+          },
+        ],
       },
     }),
     getDocumentEpoch: () => "epoch",

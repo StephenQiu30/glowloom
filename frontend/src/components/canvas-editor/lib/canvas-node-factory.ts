@@ -1,7 +1,6 @@
 import { adjacentNodeCenter } from "./canvas-work-area.ts";
 import { emptyLayerBoard, withLayerBoard } from "../layers/layer-document";
-import { migrateDirectorDocument } from "../director/director-workspaces.ts";
-import { emptyDirectorConfig } from "../director/director-model.ts";
+import { createDirectorDocument } from "../director/director-workspaces.ts";
 import { emptyTimelineConfig } from "../timeline/timeline-model.ts";
 import { getNodeSpec, NODE_SPECS } from "../constants/canvas.ts";
 import { semanticNodeTitles } from "./canvas-node-defaults.ts";
@@ -68,7 +67,7 @@ export function createCanvasNode(
             node_type: "director",
             node_action: "tool",
             config: {
-              director: migrateDirectorDocument(emptyDirectorConfig()),
+              director: createDirectorDocument(),
             },
           },
         }

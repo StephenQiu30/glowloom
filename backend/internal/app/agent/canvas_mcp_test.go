@@ -275,10 +275,11 @@ func TestAgentGridAlignsVariableCardsAndPreservesEditableSizes(t *testing.T) {
 	require.Equal(t, []float64{320, 320, customWidth, 320, 320, 560, 315}, []float64{a.Width, a.Height, b.Width, image.Width, image.Height, video.Width, video.Height})
 }
 
-func TestAgentTimelineDistinguishesLegacyAndNewFootprints(t *testing.T) {
+func TestAgentTimelineUsesStoredFootprint(t *testing.T) {
 	w, h := canvasdomain.TimelineSize()
 	require.Equal(t, []float64{1200, 208}, []float64{*w, *h})
-	legacy := canvasdomain.Node{NodeType: canvasdomain.NodeTypeTimeline}
+	oldWidth, oldHeight := 640.0, 360.0
+	legacy := canvasdomain.Node{NodeType: canvasdomain.NodeTypeTimeline, Width: &oldWidth, Height: &oldHeight}
 	require.Equal(t, canvasBox{w: 640, h: 360}, nodeBox(legacy))
 	legacy.Width, legacy.Height = w, h
 	require.Equal(t, canvasBox{w: 1200, h: 208}, nodeBox(legacy))
@@ -289,11 +290,11 @@ func TestAgentPlacementRespectsNegativeCoordinatesAndMissingSizes(t *testing.T) 
 		{NodeType: canvasdomain.NodeTypeVideo, X: -700, Y: -900},
 		{NodeType: canvasdomain.NodeTypeTimeline, X: -1100, Y: -620},
 	}
-	require.Equal(t, canvasBounds{MinX: -1100, MinY: -900, MaxX: -140, MaxY: -260}, computeDocumentBounds(nodes))
+	require.Equal(t, canvasBounds{MinX: -1100, MinY: -900, MaxX: 100, MaxY: -412}, computeDocumentBounds(nodes))
 	x, y := canvasAnchor(nodes, "auto_right", 320, 320)
-	require.Equal(t, []float64{-20, -900}, []float64{x, y})
+	require.Equal(t, []float64{220, -900}, []float64{x, y})
 	x, y = canvasAnchor(nodes, "auto_below", 320, 320)
-	require.Equal(t, []float64{-1100, -140}, []float64{x, y})
+	require.Equal(t, []float64{-1100, -292}, []float64{x, y})
 	require.Nil(t, nodes[0].Width)
 	require.Nil(t, nodes[1].Height)
 }

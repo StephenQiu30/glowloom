@@ -12,6 +12,7 @@ export {
 } from './infinite-canvas/clipboard.js';
 export {
   buildCanvasSpatialIndex,
+  canvasBoundsBetween,
   canvasNodeBounds,
   intersects as canvasBoundsIntersect,
   type CanvasSpatialBounds,
@@ -44,10 +45,15 @@ export * from './viewport.js';
 export * from './plugins.js';
 export {
   canvasNeighbors,
+  canvasIncidentConnections,
   canvasNodeIndex,
 } from './infinite-canvas/graph-index.js';
 export {canvasViewBounds, visibleCanvas} from './infinite-canvas/visible.js';
-export {getGroupWrapRect, nodeBounds} from './infinite-canvas/groups.js';
+export {
+  canvasSubtreeIDs,
+  getGroupWrapRect,
+  nodeBounds,
+} from './infinite-canvas/groups.js';
 export {createNodeRegistry} from './infinite-canvas/node-registry.js';
 export {createCanvasEvents} from './infinite-canvas/events.js';
 export {readonlySnapshot};
@@ -370,3 +376,4 @@ export {
   type DragOptions,
 } from './drag.js';
 export {canvasAlignment} from './infinite-canvas/alignment-guides.js';
+export {createVisibleConnectionSelector} from './connection-visibility.js';

@@ -241,3 +241,35 @@ export function setGroupMembers(
     emptyGroupIds(updated, previousGroupIds),
   );
 }
+
+type CanvasTreeNode = Pick<CanvasNodeData, 'id'> & {
+  metadata?: {groupId?: string | undefined} | undefined;
+};
+
+const childrenBySnapshot = new WeakMap<
+  readonly CanvasTreeNode[],
+  Map<string, string[]>
+>();
+
+export function canvasSubtreeIDs(
+  nodes: readonly CanvasTreeNode[],
+  roots: Iterable<string>,
+) {
+  let children = childrenBySnapshot.get(nodes);
+  if (!children) {
+    children = new Map();
+    for (const node of nodes) {
+      const parent = node.metadata?.groupId;
+      if (!parent) continue;
+      const list = children.get(parent);
+      if (list) list.push(node.id);
+      else children.set(parent, [node.id]);
+    }
+    childrenBySnapshot.set(nodes, children);
+  }
+  // Set iteration includes appended children and visits each ID only once.
+  const ids = new Set(roots);
+  for (const id of ids)
+    for (const child of children.get(id) ?? []) ids.add(child);
+  return ids;
+}

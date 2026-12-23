@@ -5,8 +5,8 @@ type ReadonlyCanvasNode = {readonly id: string};
 type ReadonlyCanvasConnection = Readonly<CanvasConnection>;
 type NodeEntry = {node: ReadonlyCanvasNode; order: number};
 type Adjacency = {
-  upstream: Map<string, string[]>;
-  downstream: Map<string, string[]>;
+  upstream: Map<string, number[]>;
+  downstream: Map<string, number[]>;
 };
 
 // 节点位置变化只替换节点快照，同一份连线仍可复用邻接表。
@@ -30,14 +30,46 @@ export function canvasNodeIndex<T extends ReadonlyCanvasNode>(
   return index as ReadonlyMap<string, {node: T; order: number}>;
 }
 
-function addNeighbor(
-  index: Map<string, string[]>,
-  id: string,
-  neighbor: string,
+function addEdge(index: Map<string, number[]>, id: string, slot: number) {
+  const slots = index.get(id);
+  if (slots) slots.push(slot);
+  else index.set(id, [slot]);
+}
+
+function edgeIndex(edges: readonly ReadonlyCanvasConnection[]) {
+  let adjacency = edgesBySnapshot.get(edges);
+  if (!adjacency) {
+    const upstream = new Map<string, number[]>();
+    const downstream = new Map<string, number[]>();
+    edges.forEach((edge, slot) => {
+      addEdge(upstream, edge.toNodeId, slot);
+      addEdge(downstream, edge.fromNodeId, slot);
+    });
+    adjacency = {upstream, downstream};
+    edgesBySnapshot.set(edges, adjacency);
+  }
+  return adjacency;
+}
+
+export function addIncidentConnections(
+  slots: Set<number>,
+  edges: readonly ReadonlyCanvasConnection[],
+  ids: Iterable<string>,
 ) {
-  const list = index.get(id);
-  if (list) list.push(neighbor);
-  else index.set(id, [neighbor]);
+  const {upstream, downstream} = edgeIndex(edges);
+  for (const id of ids) {
+    for (const slot of upstream.get(id) ?? []) slots.add(slot);
+    for (const slot of downstream.get(id) ?? []) slots.add(slot);
+  }
+}
+
+export function canvasIncidentConnections<C extends ReadonlyCanvasConnection>(
+  edges: readonly C[],
+  ids: Iterable<string>,
+) {
+  const slots = new Set<number>();
+  addIncidentConnections(slots, edges, ids);
+  return [...slots].sort((a, b) => a - b).map(slot => edges[slot]!);
 }
 
 export function canvasNeighbors<T extends ReadonlyCanvasNode>(
@@ -49,16 +81,11 @@ export function canvasNeighbors<T extends ReadonlyCanvasNode>(
   direction: keyof Adjacency,
   order: 'connection' | 'node',
 ) {
-  let adjacency = edgesBySnapshot.get(graph.connections);
-  if (!adjacency) {
-    adjacency = {upstream: new Map(), downstream: new Map()};
-    for (const edge of graph.connections) {
-      addNeighbor(adjacency.upstream, edge.toNodeId, edge.fromNodeId);
-      addNeighbor(adjacency.downstream, edge.fromNodeId, edge.toNodeId);
-    }
-    edgesBySnapshot.set(graph.connections, adjacency);
-  }
-  const neighbors = adjacency[direction].get(nodeId);
+  const slots = edgeIndex(graph.connections)[direction].get(nodeId);
+  const neighbors = slots?.map(slot => {
+    const edge = graph.connections[slot]!;
+    return direction === 'upstream' ? edge.fromNodeId : edge.toNodeId;
+  });
   if (!neighbors) return [];
   const index = canvasNodeIndex(graph.nodes);
   const entries: {node: T; order: number}[] = [];

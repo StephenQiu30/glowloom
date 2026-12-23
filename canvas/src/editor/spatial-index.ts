@@ -1,3 +1,4 @@
+import type {Position} from './viewport.js';
 // Third-party attribution: frontend/public/THIRD_PARTY_NOTICES.md.
 export type CanvasSpatialBounds = {
   left: number;
@@ -5,6 +6,18 @@ export type CanvasSpatialBounds = {
   right: number;
   bottom: number;
 };
+
+export function canvasBoundsBetween(
+  start: Position,
+  end: Position,
+): CanvasSpatialBounds {
+  return {
+    left: Math.min(start.x, end.x),
+    top: Math.min(start.y, end.y),
+    right: Math.max(start.x, end.x),
+    bottom: Math.max(start.y, end.y),
+  };
+}
 
 export type CanvasSpatialIndexEntry<T> = {
   id: string;

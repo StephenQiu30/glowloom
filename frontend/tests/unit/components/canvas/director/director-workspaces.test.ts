@@ -5,7 +5,7 @@ import {
 } from "@/components/canvas-editor/director/director-model.ts";
 import {
   activeDirectorScene,
-  migrateDirectorDocument,
+  createDirectorDocument,
   replaceDirectorScene,
   switchDirectorWorkspace,
   validateDirectorDocument,
@@ -16,36 +16,15 @@ import { describe, expect, it } from "@jest/globals";
 const populated = () =>
   editDirector(emptyDirectorConfig(), { type: "add-object", primitive: "box" });
 describe("independent director workspaces", () => {
-  it("migrates a legacy document deterministically across repeated reads", () => {
-    const source = populated();
-    expect(migrateDirectorDocument(source)).toEqual(
-      migrateDirectorDocument(source),
-    );
-  });
-  it("preserves hidden legacy animation while keeping the static workspace active", () => {
-    const source = populated();
-    source.objects[0].keyframes = [
-      {
-        id: crypto.randomUUID(),
-        time: 2,
-        transform: directorTransform([6, 0, 0]),
-        easing: "linear",
-      },
-    ];
-    const document = migrateDirectorDocument(source);
-    expect(document.version).toBe(2);
-    expect(document.mode).toBe("static");
-    expect(document.workspaces.dynamic.objects[0].keyframes).toEqual(
-      source.objects[0].keyframes,
-    );
-    expect(document.workspaces.static.objects[0].keyframes).toEqual([]);
-    expect(source.version).toBe(1);
+  it("rejects a flat persisted scene and accepts a newly created document", () => {
+    expect(() => validateDirectorDocument(populated())).toThrow();
+    const document = createDirectorDocument(populated());
     expect(
       validateDirectorDocument(JSON.parse(JSON.stringify(document))),
     ).toEqual(document);
   });
   it("switches without copying and edits only the active workspace", () => {
-    const document = migrateDirectorDocument(populated());
+    const document = createDirectorDocument(populated());
     const dynamic = switchDirectorWorkspace(document, "dynamic", false, 0);
     expect(activeDirectorScene(dynamic).objects).toEqual([]);
     const edited = replaceDirectorScene(
@@ -59,7 +38,7 @@ describe("independent director workspaces", () => {
     expect(edited.workspaces.dynamic.objects[0].primitive).toBe("sphere");
   });
   it("syncs layout while preserving dynamic animation and rejecting missing referenced objects", () => {
-    let document = migrateDirectorDocument(populated());
+    let document = createDirectorDocument(populated());
     document = switchDirectorWorkspace(document, "dynamic", true, 0);
     document.workspaces.dynamic.objects[0].keyframes = [
       {
@@ -81,7 +60,7 @@ describe("independent director workspaces", () => {
   });
   it("freezes the requested frame and strips animation only from the static snapshot", () => {
     const document = switchDirectorWorkspace(
-      migrateDirectorDocument(populated()),
+      createDirectorDocument(populated()),
       "dynamic",
       true,
       0,
@@ -106,7 +85,7 @@ describe("independent director workspaces", () => {
     expect(frozen.workspaces.dynamic).toEqual(document.workspaces.dynamic);
   });
   it("rejects malformed inactive scenes, unknown versions and mixed legacy fields", () => {
-    const document = migrateDirectorDocument(populated());
+    const document = createDirectorDocument(populated());
     document.workspaces.dynamic.cameras = [];
     expect(() => validateDirectorDocument(document)).toThrow();
     expect(() =>
@@ -114,7 +93,7 @@ describe("independent director workspaces", () => {
     ).toThrow();
     expect(() =>
       validateDirectorDocument({
-        ...migrateDirectorDocument(populated()),
+        ...createDirectorDocument(populated()),
         objects: [],
       }),
     ).toThrow();
@@ -123,7 +102,7 @@ describe("independent director workspaces", () => {
 
 it("rejects synchronization that would remove an animated camera without a shot", () => {
   let document = switchDirectorWorkspace(
-    migrateDirectorDocument(populated()),
+    createDirectorDocument(populated()),
     "dynamic",
     true,
     0,

@@ -1,3 +1,4 @@
+import { createDirectorDocument } from "@/components/canvas-editor/director/director-workspaces.ts";
 import {
   act,
   cleanup,
@@ -97,7 +98,12 @@ it.each([
       migration: false,
       document: {
         nodes: [
-          { id: "director", serviceData: { config: { director: scene } } },
+          {
+            id: "director",
+            serviceData: {
+              config: { director: createDirectorDocument(scene) },
+            },
+          },
         ],
       },
     };

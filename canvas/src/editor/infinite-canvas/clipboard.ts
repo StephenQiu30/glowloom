@@ -2,7 +2,7 @@
 // packages/workbench/src/lib/canvas/clipboard.ts. MIT, see infinite-canvas.txt.
 // Copyright (c) 2026 basketikun. Media, task state and prompt tokens stay in the host.
 import type {CanvasDocumentOp} from './apply.js';
-import {nodeBounds} from './groups.js';
+import {canvasSubtreeIDs, nodeBounds} from './groups.js';
 
 import type {
   CanvasGraph,
@@ -23,18 +23,7 @@ export function captureCanvasSelection<
   connections: readonly C[],
   selected: ReadonlySet<string>,
 ) {
-  const children = new Map<string, string[]>();
-  for (const node of nodes) {
-    const parent = node.metadata?.groupId;
-    if (!parent) continue;
-    const list = children.get(parent);
-    if (list) list.push(node.id);
-    else children.set(parent, [node.id]);
-  }
-  // A Set iterator visits appended IDs once, including descendants in reverse draw order.
-  const ids = new Set(selected);
-  for (const id of ids)
-    for (const child of children.get(id) ?? []) ids.add(child);
+  const ids = canvasSubtreeIDs(nodes, selected);
   const copy = structuredClone({
     nodes: nodes.filter(node => ids.has(node.id)),
     connections: connections.filter(

@@ -201,7 +201,6 @@ function Fixture() {
                         nodes={graph.nodes}
                         saveControl={<span>已保存</span>}
                         onRenameProject={() => {}}
-                        onDeleteProject={() => {}}
                       />
                     ),
                   }}

@@ -61,8 +61,7 @@ function topBarProps() {
     onHome: mockFn(),
     onProjects: mockFn(),
     onCreateProject: mockFn(),
-    onDeleteProject: mockFn(),
-    onExportProject: mockFn(),
+
     onImportImage: mockFn(),
     onUndo: mockFn(),
     onRedo: mockFn(),

@@ -47,15 +47,10 @@ function sceneFor(document: DirectorDocument, mode: DirectorMode): Director {
     mode,
   });
 }
-/** Validates both workspaces without upgrading a caller's CAS baseline. */
+/** Validates the persisted director document and both of its workspaces. */
 export function validateDirectorDocument(
   value: API.DirectorConfig | undefined,
-): API.DirectorConfig {
-  if (value?.version === 1) {
-    if (value.workspaces != null)
-      throw new Error("旧导演台不能包含双工作区数据");
-    return readDirector(value);
-  }
+): DirectorDocument {
   if (
     !value ||
     value.version !== 2 ||
@@ -97,52 +92,21 @@ function stripAnimation(scene: Director) {
   }
   for (const camera of scene.cameras) camera.keyframes = [];
 }
-function initialWorkspace(id: string, mode: DirectorMode): DirectorSceneData {
-  const scene = emptyDirectorConfig();
-  // Stable IDs make repeated legacy reads and CAS/history comparisons identical.
-  const derive = (salt: bigint) =>
-    id.slice(0, 24) +
-    (BigInt(`0x${id.slice(24)}`) ^ salt).toString(16).padStart(12, "0");
-  scene.cameras[0].id = derive(
-    mode === "static" ? BigInt("0x646972000001") : BigInt("0x646972000002"),
-  );
-  scene.shots[0].id = derive(
-    mode === "static" ? BigInt("0x646972000003") : BigInt("0x646972000004"),
-  );
-  scene.shots[0].camera_id = scene.cameras[0].id;
-  scene.active_shot_id = scene.shots[0].id;
-  return sceneData(scene);
-}
-export function migrateDirectorDocument(
-  value: API.DirectorConfig | undefined,
+export function createDirectorDocument(
+  scene: Director = emptyDirectorConfig(),
 ): DirectorDocument {
-  const checked = validateDirectorDocument(value);
-  if (checked.version === 2) return checked as DirectorDocument;
-  const legacy = readDirector(checked),
-    mode = legacy.mode === "dynamic" ? "dynamic" : "static";
-  const document: DirectorDocument = {
-    id: legacy.id,
-    title: legacy.title,
+  const mode = scene.mode === "dynamic" ? "dynamic" : "static";
+  const empty = sceneData(emptyDirectorConfig());
+  return validateDirectorDocument({
+    id: scene.id,
+    title: scene.title,
     version: 2,
     mode,
     workspaces: {
-      static: initialWorkspace(legacy.id, "static"),
-      dynamic: initialWorkspace(legacy.id, "dynamic"),
+      static: mode === "static" ? sceneData(scene) : empty,
+      dynamic: mode === "dynamic" ? sceneData(scene) : empty,
     },
-  };
-  document.workspaces[mode] = sceneData(legacy);
-  if (
-    mode === "static" &&
-    (legacy.objects.some(hasMotion) ||
-      legacy.cameras.some((camera) => camera.keyframes.length))
-  ) {
-    document.workspaces.dynamic = sceneData(legacy);
-    // Legacy static mode did not evaluate animation: preserve its visible pose,
-    // while retaining every hidden animation in the dynamic workspace.
-    stripAnimation(legacy);
-    document.workspaces.static = sceneData(legacy);
-  }
-  return document;
+  });
 }
 export function activeDirectorScene(document: DirectorDocument): Director {
   return sceneFor(document, document.mode);
@@ -155,7 +119,7 @@ export function replaceDirectorScene(
   if (scene.id !== document.id || scene.mode !== document.mode)
     throw new Error("场景或工作区已切换");
   next.workspaces[document.mode] = sceneData(readDirector(scene));
-  return validateDirectorDocument(next) as DirectorDocument;
+  return validateDirectorDocument(next);
 }
 export function freezeDirectorScene(
   scene: Director,
@@ -283,5 +247,5 @@ export function switchDirectorWorkspace(
     next.workspaces.dynamic = sceneData(source);
   }
   next.mode = mode;
-  return validateDirectorDocument(next) as DirectorDocument;
+  return validateDirectorDocument(next);
 }

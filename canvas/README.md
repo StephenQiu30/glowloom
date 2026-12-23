@@ -70,6 +70,14 @@ React、Tiptap、ProseMirror、Yjs 的实例一致性由前端包边界测试检
 
 现有库切换前核对项目创建回执、邀请链接、授权失效触发器、生成输出序号和回收围栏。切换时解除项目主画布指向旧库的外键，归档旧 schema 并撤销应用账号访问权。恢复写入之后，不可直接切回归档库，必须先对账新增写入。Kafka 应按当前生产者的完整 topic 名建置并检查消费者积压。
 
+## 导演台文档和节点尺寸迁移
+
+部署严格读取的新前端前，先核对独立 Canvas 数据库。存在旧数据时，备份数据库，停止写入并结束未完成的项目复制。保持用于计算迁移结果的 Canvas Node 运行时可用。
+
+在 `backend` 设置 `GLOWLOOM_CANVAS_DB_DSN`、`GLOWLOOM_CANVAS_RUNTIME_URL` 和 `GLOWLOOM_COLLAB_RUNTIME_TOKEN` 后运行 `go run ./cmd/glowloom canvas-migrate-editor`。默认执行全流程并回滚。确认目标库和输出数量后，可在停写期间加 `-commit`。提交后再运行一次无参数命令，预期四项变更计数均为零。
+
+迁移保留节点身份、已有尺寸和历史版本 ID。旧时间线缺少两个尺寸时保存原显示尺寸 640 × 360。导演台转换为版本 2，静态场景中隐藏的动画进入动态工作区。当前协作状态通过现有运行时重新生成并开启新代次，历史版本和恢复稿同步转换。通过正式页面确认打开、编辑和恢复后再恢复正常流量。
+
 ## 浏览器编辑器 SDK
 
 ### 安装到独立项目
@@ -309,7 +317,7 @@ export const insertText = definePlugin({
 ```
 
 - 业务节点可以通过 `nodes` 替换已知类型的显示。新增可持久化的业务类型需要相应的数据合同和准入支持。注册一个 React 组件不会扩展服务端白名单。
-- 移动、改标题、删除、解组、选择、视口、撤销和重做走 SDK Editor。业务创建、分组、连接及定位使用 `glowloom.create(type, position?)`、`glowloom.group()`、`glowloom.connect(from, to)`、`glowloom.focus(id)`。这些是传给 `editor.plugins.run` 的命令名和参数。同一事务的文档操作合并后一次准入，拒绝时整批不生效。插件不能替换整张业务图。
+- 移动、改标题、删除、选择、视口、撤销和重做走 SDK Editor。分组和解组使用 `canvas.group` 和 `canvas.ungroup`，由工作区插件处理堆叠等业务规则。业务创建、连接及定位使用 `glowloom.create(type, position?)`、`glowloom.connect(from, to)`、`glowloom.focus(id)`。这些是传给 `editor.plugins.run` 的命令名和参数。同一事务的文档操作合并后一次准入，拒绝时整批不生效。插件不能替换整张业务图。
 - 快捷键与菜单共用 `canvas.copy`、`canvas.paste`、`canvas.duplicate`。SDK 的 `captureCanvasSelection` 收集分组后代和内部连线，`cloneCanvasFragment` 生成新 ID、偏移坐标并返回映射。工作区插件按编辑器实例保存剪贴板，页面用映射更新媒体、导演和时间线引用，切换画布时清空剪贴板。
 - 正式画布通过 `useSync({session: client})` 管理页面会话。页面负责业务节点、草稿、冲突恢复和保存提示。`CanvasChannel` 管理官方 Provider 的创建与销毁。认证回调每次生成入房请求。Go 校验后，Node 将连接加入共享只读房间。
 - 网络中断由 Hocuspocus 自动重连。只有身份过期、通道终止或页面恢复需要重新校验凭据。光标、选区与预览由 Awareness 合并发送，SDK 只为远端变化刷新成员。成员权限取自 Go。

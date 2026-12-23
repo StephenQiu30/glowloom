@@ -17,7 +17,7 @@ import {
 import type { CanvasYjsLiveSession } from "@/components/canvas/yjs-live-session";
 import {
   activeDirectorScene,
-  migrateDirectorDocument,
+  validateDirectorDocument,
 } from "./director-workspaces.ts";
 import "./director.css";
 
@@ -70,7 +70,7 @@ function DirectorCard({ client, nodeID, onExpand }: CanvasDirectorProps) {
     ?.serviceData?.config?.director;
   const parsed = useMemo(() => {
     try {
-      const document = migrateDirectorDocument(raw);
+      const document = validateDirectorDocument(raw);
       return { scene: activeDirectorScene(document), document, error: "" };
     } catch (cause) {
       return {

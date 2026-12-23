@@ -19,8 +19,8 @@ jest.doMock("@/api/canvases", () => ({
   deleteDirectorRecovery: api.remove,
 }));
 
-const { emptyDirectorConfig } =
-  require("@/components/canvas-editor/director/director-model.ts") as typeof import("@/components/canvas-editor/director/director-model.ts");
+const { createDirectorDocument } =
+  require("@/components/canvas-editor/director/director-workspaces.ts") as typeof import("@/components/canvas-editor/director/director-workspaces.ts");
 const { useDirectorRecovery } =
   require("@/components/canvas/director/director-recovery") as typeof import("@/components/canvas/director/director-recovery");
 
@@ -37,7 +37,7 @@ function client() {
   } as unknown as CanvasYjsLiveSession;
 }
 function draft(revision: number) {
-  return { revision, director: emptyDirectorConfig() };
+  return { revision, director: createDirectorDocument() };
 }
 beforeEach(() => {
   stubGlobal("crypto", webcrypto);
@@ -135,7 +135,7 @@ it("preserves a newer local retained edit when an older discard response arrives
     await Promise.resolve();
     await Promise.resolve();
   });
-  const newer = emptyDirectorConfig();
+  const newer = createDirectorDocument();
   await act(async () => {
     hook.result.current.retain(newer, newer, "epoch");
     await new Promise((resolve) => setTimeout(resolve, 20));

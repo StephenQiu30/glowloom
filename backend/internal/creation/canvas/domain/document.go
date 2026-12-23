@@ -225,6 +225,13 @@ func applyOne(doc *Document, c Command) error {
 			if n.InputRevision != 0 || n.ID == uuid.Nil || nodeIndex(doc, n.ID) >= 0 || !validTitle(n.Title) || !coordinate(n.X) || !coordinate(n.Y) || !dimension(n.NodeType, n.Width) || !dimension(n.NodeType, n.Height) || !validConfig(n.NodeType, n.Config) || !validZIndex(n.ZIndex) {
 				return ErrInvalidCommand
 			}
+			width, height := DefaultNodeSize(n.NodeType)
+			if n.Width == nil {
+				n.Width = &width
+			}
+			if n.Height == nil {
+				n.Height = &height
+			}
 			if IsDraft(n) || n.NodeType == NodeTypeSubject {
 				n.InputRevision = 1
 			}

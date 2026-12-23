@@ -27,6 +27,11 @@ func main() {
 }
 
 func run() error {
+	if len(os.Args) > 1 && os.Args[1] == "canvas-migrate-editor" {
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		return migrateCanvasEditor(ctx, os.Args[2:])
+	}
 	if len(os.Args) > 1 && os.Args[1] == "storage" {
 		return storageoperator.Run(os.Args[2:])
 	}

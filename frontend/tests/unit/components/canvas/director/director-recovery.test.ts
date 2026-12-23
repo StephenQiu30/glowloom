@@ -1,11 +1,11 @@
-import { emptyDirectorConfig } from "@/components/canvas-editor/director/director-model.ts";
+import { createDirectorDocument } from "@/components/canvas-editor/director/director-workspaces.ts";
 import { parseDirectorRecoveryFile } from "@/components/canvas/director/director-recovery";
 
 import { describe, expect, it } from "@jest/globals";
 
 describe("director recovery files", () => {
   it("restores only a validated scene for its exact canvas and node", () => {
-    const director = emptyDirectorConfig();
+    const director = createDirectorDocument();
     const value = JSON.stringify({
       version: 1,
       canvas_id: "canvas",

@@ -34,9 +34,7 @@ import {
   Search,
   UserRound,
   Forward,
-  Download,
   Plus,
-  Trash2,
 } from "lucide-react";
 import { CanvasNodeSearch } from "../search/canvas-node-search.tsx";
 import { CanvasHistoryDialog } from "../history/canvas-history-dialog.tsx";
@@ -64,12 +62,9 @@ export function CanvasTopBar({
   projectID,
   onRenameProject,
   onCopyProject,
-  onExportProject,
-  exportingProject,
   onHome,
   onProjects,
   onCreateProject,
-  onDeleteProject,
   saveControl,
   participantsControl,
   teamInviteID,
@@ -82,7 +77,6 @@ export function CanvasTopBar({
   onCreatePersonalProject,
   onProjectCanvases,
   canSwitchCanvas = true,
-  canDeleteCanvas = true,
   canRenameCanvas = true,
   projectCanvas = false,
   projectPath,
@@ -99,9 +93,6 @@ export function CanvasTopBar({
   onHome: () => void;
   onProjects: () => void;
   onCreateProject: () => void;
-  onDeleteProject: () => void;
-  onExportProject: () => void;
-  exportingProject?: boolean;
   onImportImage: () => void;
   onOpenPlugins?: () => void;
   onUndo: () => void;
@@ -117,7 +108,6 @@ export function CanvasTopBar({
   onCreatePersonalProject?: () => void;
   onProjectCanvases?: () => void;
   canSwitchCanvas?: boolean;
-  canDeleteCanvas?: boolean;
   canRenameCanvas?: boolean;
   projectCanvas?: boolean;
   projectPath?: string;
@@ -296,16 +286,6 @@ export function CanvasTopBar({
               <Pencil />
               重命名画布
             </DropdownMenuItem>
-            {!previewOnly && (
-              <DropdownMenuItem
-                className="h-9"
-                disabled={exportingProject}
-                onSelect={onExportProject}
-              >
-                <Download />
-                导出画布
-              </DropdownMenuItem>
-            )}
             {renderMore && projectActions && (
               <DropdownMenuItem
                 className="h-9"
@@ -343,16 +323,6 @@ export function CanvasTopBar({
               >
                 <Plus />
                 新建画布
-              </DropdownMenuItem>
-            )}
-            {canDeleteCanvas && (
-              <DropdownMenuItem
-                className="h-9"
-                variant="destructive"
-                onSelect={onDeleteProject}
-              >
-                <Trash2 />
-                删除当前画布
               </DropdownMenuItem>
             )}
           </DropdownMenuGroup>

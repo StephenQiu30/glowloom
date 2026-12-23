@@ -410,7 +410,10 @@ function Stage({
           <div
             data-canvas-marquee=""
             style={{
-              ...marquee,
+              left: marquee.left,
+              top: marquee.top,
+              width: marquee.right - marquee.left,
+              height: marquee.bottom - marquee.top,
               position: 'absolute',
               border: '1px solid Highlight',
               background: 'color-mix(in srgb, Highlight 12%, transparent)',

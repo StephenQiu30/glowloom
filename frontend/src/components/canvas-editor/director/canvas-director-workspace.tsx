@@ -79,7 +79,7 @@ import {
 } from "./director-model.ts";
 import {
   activeDirectorScene,
-  migrateDirectorDocument,
+  validateDirectorDocument,
   replaceDirectorScene,
   switchDirectorWorkspace,
   type DirectorMode,
@@ -272,7 +272,7 @@ function DirectorWorkspace({
       ?.director;
   const parsed = useMemo(() => {
     try {
-      const document = migrateDirectorDocument(raw);
+      const document = validateDirectorDocument(raw);
       return { scene: activeDirectorScene(document), document, error: "" };
     } catch (error) {
       return {
@@ -555,8 +555,8 @@ function DirectorWorkspace({
       client.director.change(nodeID, next, baseline, epoch);
       if (record && epoch)
         history.record(
-          migrateDirectorDocument(baseline),
-          migrateDirectorDocument(next),
+          validateDirectorDocument(baseline),
+          validateDirectorDocument(next),
           epoch,
         );
       setHistoryVersion((v) => v + 1);
@@ -598,7 +598,7 @@ function DirectorWorkspace({
     if (!baseline) return;
     try {
       return saveDocument(
-        replaceDirectorScene(migrateDirectorDocument(baseline), next),
+        replaceDirectorScene(validateDirectorDocument(baseline), next),
         baseline,
         epoch,
       );
@@ -619,7 +619,7 @@ function DirectorWorkspace({
       !current.writable ||
       current.migration ||
       !config ||
-      migrateDirectorDocument(config).mode !== scope.mode
+      validateDirectorDocument(config).mode !== scope.mode
     )
       throw new Error("画布版本、工作区或权限已变化，请重新选择素材");
     return config;
@@ -630,7 +630,7 @@ function DirectorWorkspace({
       const epoch = client.getDocumentEpoch();
       if (!epoch) throw new Error("画布当前不可编辑");
       const change = history.prepare(
-        migrateDirectorDocument(raw),
+        validateDirectorDocument(raw),
         epoch,
         action,
       );
@@ -816,7 +816,7 @@ function DirectorWorkspace({
     scope: ProjectAssetScope,
   ) {
     const baseline = importBaseline(scope);
-    const next = activeDirectorScene(migrateDirectorDocument(baseline));
+    const next = activeDirectorScene(validateDirectorDocument(baseline));
     if (!assets.length) throw new Error("请选择素材");
     if (scope.objectKind === "panorama" && assets.length !== 1)
       throw new Error("请选择一张全景图片");
@@ -1618,7 +1618,7 @@ function DirectorWorkspace({
                         remaining,
                         document: baseline,
                         scene: activeDirectorScene(
-                          migrateDirectorDocument(baseline),
+                          validateDirectorDocument(baseline),
                         ),
                       }
                     : null,
@@ -2728,7 +2728,9 @@ function DirectorWorkspace({
               !asset.id
             )
               throw new Error("模型归属不匹配");
-            const next = activeDirectorScene(migrateDirectorDocument(baseline));
+            const next = activeDirectorScene(
+              validateDirectorDocument(baseline),
+            );
             setPlacement({
               object: {
                 id: localImport.objectID,

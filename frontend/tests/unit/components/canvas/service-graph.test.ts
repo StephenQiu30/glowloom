@@ -465,22 +465,25 @@ it("preserves typed stack/background, nested membership and group metadata throu
   ).toEqual(changed);
 });
 
-it("opens legacy assembled timelines without mutating Yjs or accepting partial sizes", () => {
+it("requires persisted dimensions, including for migrated timeline nodes", () => {
   const dto = document();
   const item = dto.nodes![0];
   item.node_type = "timeline";
   item.node_action = "tool";
   delete item.width;
   delete item.height;
+  expect(() => serviceGraph(dto, canvas, project)).toThrow(
+    "画布节点身份或尺寸无效",
+  );
+  item.height = 360;
+  expect(() => serviceGraph(dto, canvas, project)).toThrow(
+    "画布节点身份或尺寸无效",
+  );
+  item.width = 640;
   expect(serviceGraph(dto, canvas, project).nodes[0]).toMatchObject({
     width: 640,
     height: 360,
   });
-  expect(item.width).toBeUndefined();
-  item.height = 100;
-  expect(() => serviceGraph(dto, canvas, project)).toThrow(
-    "画布节点身份或尺寸无效",
-  );
 });
 
 it.each([
@@ -492,16 +495,15 @@ it.each([
   ["director", 480, 320],
   ["cinema_studio", 400, 280],
 ] as const)(
-  "uses the room's legacy %s footprint without a size write",
+  "round-trips the stored %s footprint without a size write",
   (kind, width, height) => {
     const dto = document();
     const original = dto.nodes![0];
     original.node_type = kind;
-    delete original.width;
-    delete original.height;
+    original.width = width;
+    original.height = height;
     const state = serviceGraph(dto, canvas, project);
     expect(state.nodes[0]).toMatchObject({ width, height });
     expect(serviceDocumentFromEditor(dto, state)).toEqual(dto);
-    expect(original.width).toBeUndefined();
   },
 );

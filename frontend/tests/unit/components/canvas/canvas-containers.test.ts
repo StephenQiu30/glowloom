@@ -3,14 +3,13 @@ import {
   containerKind,
   createContainer,
   releaseContainers,
-  containerDescendantIDs,
   hiddenContainerMemberIDs,
 } from "@/components/canvas-editor/lib/canvas-containers.ts";
 import {
   applyGroupSelection,
   applyUngroupSelection,
 } from "@/components/canvas-editor/lib/canvas-node-geometry.ts";
-import { captureCanvasSelection } from "@glowloom/canvas";
+import { canvasSubtreeIDs, captureCanvasSelection } from "@glowloom/canvas";
 import { instantiateCanvasClipboard } from "@/components/canvas-editor/lib/canvas-clipboard.ts";
 import { removeCanvasReferences } from "@/components/canvas-editor/lib/canvas-reference-state.ts";
 
@@ -45,7 +44,7 @@ it("nested grouping keeps the inner container and never reparents selected desce
     outer = node("group");
   const result = createContainer(
     [inner, child, other],
-    new Set([inner.id, child.id, other.id]),
+    new Set([outer.id, inner.id, child.id, other.id]),
     outer,
     "group",
   );
@@ -53,8 +52,8 @@ it("nested grouping keeps the inner container and never reparents selected desce
   expect(result.find((n) => n.id === child.id)?.metadata?.groupId).toBe(
     inner.id,
   );
-  expect(containerDescendantIDs(result, outer.id)).toEqual(
-    new Set([inner.id, child.id, other.id]),
+  expect(canvasSubtreeIDs(result, [outer.id])).toEqual(
+    new Set([outer.id, inner.id, child.id, other.id]),
   );
   const released = releaseContainers(result, new Set([outer.id]));
   expect(
@@ -103,7 +102,7 @@ it("copies a nested stack with distinct container identities and the same fixed 
   expect(new Set(copied.nodes.map((n) => n.id)).size).toBe(5);
   const copiedStack = copied.nodes.find((n) => containerKind(n) === "stack")!;
   expect(copiedStack.id).not.toBe(inner.id);
-  expect(containerDescendantIDs(copied.nodes, copiedStack.id).size).toBe(2);
+  expect(canvasSubtreeIDs(copied.nodes, [copiedStack.id]).size).toBe(3);
   expect(hiddenContainerMemberIDs(copied.nodes).size).toBe(2);
   expect(
     copied.nodes.find((n) => n.title.startsWith(a.title) && n.type === "text")
@@ -161,10 +160,7 @@ it("keeps the internal edge through grouping, copying and releasing members, and
   expect(ungrouped.connections).toEqual([edge]);
   expect(
     removeCanvasReferences(grouped.nodes, grouped.connections, {
-      nodeIds: new Set([
-        group.id,
-        ...containerDescendantIDs(grouped.nodes, group.id),
-      ]),
+      nodeIds: canvasSubtreeIDs(grouped.nodes, [group.id]),
     }),
   ).toEqual({ nodes: [], connections: [] });
 });

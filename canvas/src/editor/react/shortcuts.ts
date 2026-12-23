@@ -20,15 +20,20 @@ export function editorShortcut(
   else if (mod && !editor.getState().readOnly && (key === 'z' || key === 'y')) {
     if (e.shiftKey || key === 'y') editor.redo();
     else editor.undo();
-  } else if (mod && clipboardCommands.has(key)) {
+  } else if (mod) {
     if (
       key === 'c' &&
       typeof window !== 'undefined' &&
       window.getSelection()?.toString()
     )
       return false;
-    const command = clipboardCommands.get(key)!;
-    if (!editor.plugins.canRun(command)) return false;
+    const command =
+      key === 'g'
+        ? e.shiftKey
+          ? 'canvas.ungroup'
+          : 'canvas.group'
+        : clipboardCommands.get(key);
+    if (!command || !editor.plugins.canRun(command)) return false;
     editor.plugins.run(command);
   } else return false;
   e.preventDefault();
@@ -49,17 +54,13 @@ export function shortcut(editor: Editor, e: KeyboardEvent) {
     const step = e.shiftKey ? 10 : 1;
     editor.moveShapes(selection, dx * step, dy * step);
   } else {
-    const command = mod
-      ? key === 'g'
-        ? e.shiftKey
-          ? 'canvas.ungroup'
-          : 'canvas.group'
-        : undefined
-      : key === 'backspace' || key === 'delete'
-        ? 'canvas.delete'
-        : undefined;
-    if (!command || !editor.plugins.canRun(command)) return;
-    editor.plugins.run(command);
+    if (
+      mod ||
+      (key !== 'backspace' && key !== 'delete') ||
+      !editor.plugins.canRun('canvas.delete')
+    )
+      return;
+    editor.plugins.run('canvas.delete');
   }
   e.preventDefault();
 }

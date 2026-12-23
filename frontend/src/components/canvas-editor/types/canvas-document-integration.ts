@@ -110,7 +110,7 @@ export type CanvasDocumentIntegration = {
       React.ComponentProps<
         typeof import("../controls/canvas-top-bar.tsx").CanvasTopBar
       >,
-      "title" | "onRenameProject" | "onDeleteProject"
+      "title" | "onRenameProject"
     >,
   ) => ReactNode;
   canNavigate: boolean;

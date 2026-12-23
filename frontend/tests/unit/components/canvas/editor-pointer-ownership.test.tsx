@@ -1917,3 +1917,46 @@ it("跨画布复用同名节点时，中止原插件并拒绝旧编辑器写入"
   ui.unmount();
   expect(signals.every((s) => s.aborted)).toBe(true);
 });
+
+it("正式画布的编组快捷键和解组命令经过同一业务准入", () => {
+  const nodes = ["left", "right"].map((id, index) => ({
+    id,
+    type: "text" as const,
+    title: id,
+    position: { x: index * 240, y: 40 },
+    width: 160,
+    height: 120,
+  }));
+  let editor!: import("@glowloom/canvas").Editor;
+  const { surface, admit, onChange } = renderEditor(
+    nodes,
+    false,
+    [],
+    false,
+    undefined,
+    {
+      onEditorMount: (instance) => {
+        editor = instance;
+      },
+    },
+  );
+  act(() => {
+    editor.select("left", "right");
+  });
+  fireEvent.keyDown(surface, { key: "g", ctrlKey: true });
+  const parent = editor.getSelectedIds()[0];
+  expect(editor.getShape(parent)?.type).toBe("group");
+  expect(onChange.mock.lastCall?.[0].nodes).toHaveLength(3);
+
+  admit.mockReturnValueOnce(false);
+  act(() => {
+    editor.plugins.run("canvas.ungroup", parent);
+  });
+  expect(editor.getSelectedIds()).toEqual([parent]);
+  expect(editor.getShape(parent)?.type).toBe("group");
+
+  fireEvent.keyDown(surface, { key: "G", ctrlKey: true, shiftKey: true });
+  expect(editor.getSelectedIds()).toEqual(["left", "right"]);
+  expect(editor.getShape(parent)).toBeUndefined();
+  expect(onChange.mock.lastCall?.[0].nodes).toHaveLength(2);
+});

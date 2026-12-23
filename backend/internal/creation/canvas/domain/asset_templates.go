@@ -102,8 +102,9 @@ func directorStageNode(documentID uuid.UUID, template SystemAssetTemplate) Node 
 		}},
 		ActiveShotID: shotID,
 	}
+	document := NewDirectorDocument(scene)
 	return Node{
 		ID: id("node"), Title: template.Name, NodeType: NodeTypeDirector, NodeAction: NodeActionTool,
-		Width: &width, Height: &height, Config: NodeConfig{Director: &scene},
+		Width: &width, Height: &height, Config: NodeConfig{Director: &document},
 	}
 }

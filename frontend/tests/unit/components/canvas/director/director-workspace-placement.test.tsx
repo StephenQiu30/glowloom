@@ -104,7 +104,8 @@ const { directorTransform, emptyDirectorConfig } =
   require("@/components/canvas-editor/director/director-model.ts") as typeof import("@/components/canvas-editor/director/director-model.ts");
 const {
   activeDirectorScene,
-  migrateDirectorDocument,
+  createDirectorDocument,
+  validateDirectorDocument,
   switchDirectorWorkspace,
 } =
   require("@/components/canvas-editor/director/director-workspaces.ts") as typeof import("@/components/canvas-editor/director/director-workspaces.ts");
@@ -134,7 +135,7 @@ function mount(
   > &
     Pick<RenderOptions, "wrapper"> = {},
 ) {
-  let config: API.DirectorConfig = migrateDirectorDocument(
+  let config: API.DirectorConfig = createDirectorDocument(
     emptyDirectorConfig(),
   );
   let epoch = "opening-epoch";
@@ -216,7 +217,7 @@ function mount(
         config = next;
         notify();
       }),
-    scene: () => activeDirectorScene(migrateDirectorDocument(config)),
+    scene: () => activeDirectorScene(validateDirectorDocument(config)),
     changeScope: (
       scope: "epoch" | "mode" | "readonly" | "conflict",
       afterPublish?: () => void,
@@ -225,14 +226,14 @@ function mount(
         if (scope === "epoch") epoch = "new-epoch";
         if (scope === "mode")
           config = switchDirectorWorkspace(
-            migrateDirectorDocument(config),
+            validateDirectorDocument(config),
             "dynamic",
             false,
             0,
           );
         if (scope === "readonly") writable = false;
         if (scope === "conflict") {
-          const concurrent = migrateDirectorDocument(config);
+          const concurrent = validateDirectorDocument(config);
           concurrent.workspaces.static.background = "#ffffff";
           config = concurrent;
         }

@@ -29,7 +29,7 @@ import type { CanvasYjsLiveSession } from "@/components/canvas/yjs-live-session"
 import { type Director } from "./director-model.ts";
 import {
   activeDirectorScene,
-  migrateDirectorDocument,
+  validateDirectorDocument,
 } from "./director-workspaces.ts";
 import { addDirectorOutputs } from "./director-output-nodes.ts";
 // Saved gallery names may still carry the pre-transcode WebM extension.
@@ -296,7 +296,7 @@ function galleryDirectorConfig(
 function readGalleryScene(config: API.DirectorConfig | undefined) {
   if (!config) return null;
   try {
-    return activeDirectorScene(migrateDirectorDocument(config));
+    return activeDirectorScene(validateDirectorDocument(config));
   } catch {
     return null;
   }

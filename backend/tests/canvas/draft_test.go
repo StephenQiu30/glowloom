@@ -48,7 +48,7 @@ func TestM1DraftInputsAdvanceOnlyOnContent(t *testing.T) {
 				t.Fatal("movement changed input or mutated original", err)
 			}
 			resized, err := domain.Apply(moved, []domain.Command{{Type: "ResizeNodes", Sizes: []domain.Size{{ID: node.ID, Width: 400, Height: 260}}}})
-			if err != nil || inputRevision(t, resized.Nodes[0]) != 1 || *resized.Nodes[0].Width != 400 || moved.Nodes[0].Width != nil {
+			if err != nil || inputRevision(t, resized.Nodes[0]) != 1 || *resized.Nodes[0].Width != 400 || *moved.Nodes[0].Width != *doc.Nodes[0].Width {
 				t.Fatal("resizing changed input or mutated original", err)
 			}
 			var config domain.NodeConfig

@@ -1,3 +1,9 @@
+import {
+  activeDirectorScene,
+  createDirectorDocument,
+  replaceDirectorScene,
+  validateDirectorDocument,
+} from "@/components/canvas-editor/director/director-workspaces.ts";
 import { EventEmitter } from "node:events";
 import { removeCanvasReferences } from "@/components/canvas-editor/lib/canvas-reference-state";
 import { canvasNodeDirectory } from "@/components/canvas/lib/canvas-node-index";
@@ -42,9 +48,10 @@ const { serviceDocumentFromEditor } =
   require("@/components/canvas/service-graph") as typeof import("@/components/canvas/service-graph");
 const { createCanvasNode } =
   require("@/components/canvas-editor/lib/canvas-node-factory.ts") as typeof import("@/components/canvas-editor/lib/canvas-node-factory.ts");
-const { createContainer, containerDescendantIDs } =
+import { canvasSubtreeIDs } from "@glowloom/canvas";
+const { createContainer } =
   require("@/components/canvas-editor/lib/canvas-containers.ts") as typeof import("@/components/canvas-editor/lib/canvas-containers.ts");
-const { emptyDirectorConfig, editDirector, readDirector } =
+const { editDirector } =
   require("@/components/canvas-editor/director/director-model.ts") as typeof import("@/components/canvas-editor/director/director-model.ts");
 const { emptyTimelineConfig, editTimeline, readTimeline } =
   require("@/components/canvas-editor/timeline/timeline-model.ts") as typeof import("@/components/canvas-editor/timeline/timeline-model.ts");
@@ -3002,11 +3009,11 @@ function directorFixture() {
   return setup(false, undefined, (document) => {
     document.nodes![0].node_type = "director";
     document.nodes![0].node_action = "tool";
-    document.nodes![0].config = { director: emptyDirectorConfig() };
+    document.nodes![0].config = { director: createDirectorDocument() };
   });
 }
 const liveDirector = (f: ReturnType<typeof setup>) =>
-  readDirector(
+  validateDirectorDocument(
     f.client.getSnapshot().document!.nodes[0].serviceData!.config!.director,
   );
 it("director edits use an atomic scene CAS and retain a rejected concurrent intention", async () => {
@@ -3015,18 +3022,31 @@ it("director edits use an atomic scene CAS and retain a rejected concurrent inte
     expect(f.client.getSnapshot().document).not.toBeNull(),
   );
   const before = liveDirector(f),
-    next = editDirector(before, { type: "add-object", primitive: "box" });
+    next = replaceDirectorScene(
+      before,
+      editDirector(activeDirectorScene(before), {
+        type: "add-object",
+        primitive: "box",
+      }),
+    );
   f.client.director.change(f.nodeID, next, before, f.client.getDocumentEpoch());
   expect(() =>
     f.client.director.change(
       f.nodeID,
-      { ...before, background: "#ffffff" },
+      replaceDirectorScene(before, {
+        ...activeDirectorScene(before),
+        background: "#ffffff",
+      }),
       before,
       f.client.getDocumentEpoch(),
     ),
   ).toThrow("其他协作者");
-  expect(liveDirector(f).objects).toHaveLength(1);
-  expect(f.client.director.read(f.nodeID)?.background).toBe("#ffffff");
+  expect(activeDirectorScene(liveDirector(f)).objects).toHaveLength(1);
+  expect(
+    activeDirectorScene(
+      validateDirectorDocument(f.client.director.read(f.nodeID) ?? undefined),
+    ).background,
+  ).toBe("#ffffff");
   f.client.director.discard(f.nodeID);
   expect(f.client.director.read(f.nodeID)).toBeNull();
 });
@@ -3036,12 +3056,18 @@ it("director scene save is accepted on the original queue and survives authorita
     expect(f.client.getSnapshot().document).not.toBeNull(),
   );
   const before = liveDirector(f),
-    next = editDirector(before, { type: "add-light", light: "point" });
+    scene = editDirector(activeDirectorScene(before), {
+      type: "add-light",
+      light: "point",
+    }),
+    next = replaceDirectorScene(before, scene);
   f.client.director.change(f.nodeID, next, before, f.client.getDocumentEpoch());
   const saved = f.client.waitForSaved();
   await acceptInputUpdate(f);
   await expect(saved).resolves.toMatchObject({ revision: "2" });
-  expect(liveDirector(f).lights[0].id).toBe(next.lights[0].id);
+  expect(activeDirectorScene(liveDirector(f)).lights[0].id).toBe(
+    scene.lights[0].id,
+  );
   expect(f.sockets[0].sent.filter((p) => p.type === "yjs_submit")).toHaveLength(
     1,
   );
@@ -3069,12 +3095,17 @@ it("director gesture from an old epoch cannot write identical restored scene con
   expect(() =>
     f.client.director.change(
       f.nodeID,
-      { ...before, background: "#ffffff" },
+      replaceDirectorScene(before, {
+        ...activeDirectorScene(before),
+        background: "#ffffff",
+      }),
       before,
       epoch,
     ),
   ).toThrow("其他版本");
-  expect(liveDirector(f).background).toBe(before.background);
+  expect(activeDirectorScene(liveDirector(f)).background).toBe(
+    activeDirectorScene(before).background,
+  );
   expect(f.sockets[0].sent.filter((p) => p.type === "yjs_submit")).toHaveLength(
     0,
   );
@@ -3149,11 +3180,8 @@ it("preserves a typed stack, child geometry and links through delete undo redo",
   ).toEqual(original.map((n) => n.id).sort());
   client.history("redo");
   const restored = client.getSnapshot().document!;
-  expect(containerDescendantIDs(restored.nodes, stack.id).size).toBe(2);
-  const ids = new Set([
-    stack.id,
-    ...containerDescendantIDs(restored.nodes, stack.id),
-  ]);
+  expect(canvasSubtreeIDs(restored.nodes, [stack.id]).size).toBe(3);
+  const ids = canvasSubtreeIDs(restored.nodes, [stack.id]);
   client.change(
     {
       ...restored,

@@ -8,7 +8,7 @@ import { canvasAlignment } from "@glowloom/canvas";
 import {
   canvasIncidentConnections,
   createVisibleConnectionSelector,
-} from "@/components/canvas-editor/lib/canvas-connection-index.ts";
+} from "@glowloom/canvas";
 import type { CanvasNodeData } from "@/components/canvas-editor/types/canvas.ts";
 
 import { afterEach, expect, it, jest } from "@jest/globals";
@@ -111,7 +111,16 @@ it("只重算受影响的连线，包含端点都在视口外、松手回退、�
     { ...nodes[0], metadata: { groupId: stack.id } },
     ...nodes.slice(1),
   ]);
-  expect(visible(edges, hidden, view, new Set(["a"]))).toEqual([]);
+  expect(
+    visible(
+      edges,
+      hidden,
+      view,
+      new Set(["a"]),
+      undefined,
+      hidden.hiddenContainerMembers,
+    ),
+  ).toEqual([]);
 });
 
 it("视口不变时不读无关连线，旧节点快照和连线顺序保持独立", () => {

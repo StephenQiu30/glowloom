@@ -26,7 +26,10 @@ type Bindings = {
   admit: (graph: CanvasGraphResult) => boolean;
   create: (type: string, position?: Position) => string | undefined;
   connect: (from: string, to: string) => void;
+  canGroup: () => boolean;
   group: () => void;
+  canUngroup: (id?: string) => boolean;
+  ungroup: (id?: string) => void;
   focus: (id: string) => void;
 };
 function position(at: unknown): Position | undefined {
@@ -138,11 +141,17 @@ function workspacePlugin(initial: Bindings) {
         },
       },
       {
-        id: "glowloom.group",
-        run: () => {
-          writable();
-          host.group();
-        },
+        id: "canvas.group",
+        enabled: (editor) => !editor.getState().readOnly && host.canGroup(),
+        run: () => host.group(),
+      },
+      {
+        id: "canvas.ungroup",
+        enabled: (editor, id) =>
+          !editor.getState().readOnly &&
+          (id === undefined || typeof id === "string") &&
+          host.canUngroup(id),
+        run: (_, id) => host.ungroup(typeof id === "string" ? id : undefined),
       },
       {
         id: "glowloom.connect",

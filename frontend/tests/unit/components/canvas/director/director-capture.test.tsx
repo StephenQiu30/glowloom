@@ -42,7 +42,11 @@ jest.doMock("next/image", () => ({
 
 const { render } =
   require("../../../../feedback") as typeof import("../../../../feedback");
-const { activeDirectorScene, migrateDirectorDocument } =
+const {
+  activeDirectorScene,
+  createDirectorDocument,
+  validateDirectorDocument,
+} =
   require("@/components/canvas-editor/director/director-workspaces.ts") as typeof import("@/components/canvas-editor/director/director-workspaces.ts");
 const { getRequestContext, setCreationScope } =
   require("@/lib/request") as typeof import("@/lib/request");
@@ -85,7 +89,7 @@ function mount(withHistory = false) {
     },
   );
   const baseline = emptyDirectorConfig();
-  let current = baseline,
+  let current: API.DirectorConfig = createDirectorDocument(baseline),
     epoch = "epoch-1";
   const client = {
     getDocumentEpoch: () => epoch,
@@ -136,7 +140,7 @@ function mount(withHistory = false) {
     setEpoch: (value: string) => {
       epoch = value;
     },
-    setCurrent: (value: Director) => {
+    setCurrent: (value: API.DirectorConfig) => {
       current = value;
     },
   };
@@ -218,7 +222,7 @@ it("waits for accepted scene, requires image review, uploads once and saves dura
   });
   expect(f.client.director.change).toHaveBeenCalledTimes(1);
   expect(
-    activeDirectorScene(migrateDirectorDocument(f.getCurrent())).shots[0]
+    activeDirectorScene(validateDirectorDocument(f.getCurrent())).shots[0]
       .screenshots?.[0].asset_id,
   ).toBe(assetID);
   expect(f.client.waitForSaved).toHaveBeenCalledTimes(2);
@@ -247,7 +251,11 @@ it.each(["epoch", "scene"])(
     const f = mount();
     await shootAndReview();
     if (kind === "epoch") f.setEpoch("epoch-2");
-    else f.setCurrent({ ...f.getCurrent(), background: "#ffffff" });
+    else {
+      const edited = validateDirectorDocument(f.getCurrent());
+      edited.workspaces[edited.mode].background = "#ffffff";
+      f.setCurrent(edited);
+    }
     fireEvent.click(screen.getByRole("button", { name: "保存到镜头素材" }));
     await screen.findByText("场景或画布版本已变化，请重新拍摄");
     expect(api.uploadMediaAsset).not.toHaveBeenCalled();
@@ -269,7 +277,7 @@ function gallery() {
         id: nodeID,
         position: { x: 0, y: 0 },
         width: 300,
-        serviceData: { config: { director: scene } },
+        serviceData: { config: { director: createDirectorDocument(scene) } },
       },
     ],
     edges: [],
@@ -328,12 +336,14 @@ function gallery() {
     removeShotAsset: () => {
       const changed = structuredClone(scene);
       delete changed.shots[0].screenshots;
-      document.nodes[0].serviceData.config.director = changed;
+      document.nodes[0].serviceData.config.director =
+        createDirectorDocument(changed);
       for (const listener of [...listeners]) listener();
     },
     switchShot: (index: number, rerender = true) => {
       const selected = { ...scene, active_shot_id: scene.shots[index].id };
-      document.nodes[0].serviceData.config.director = selected;
+      document.nodes[0].serviceData.config.director =
+        createDirectorDocument(selected);
       for (const listener of [...listeners]) listener();
       if (rerender) view.rerender(element(selected));
     },

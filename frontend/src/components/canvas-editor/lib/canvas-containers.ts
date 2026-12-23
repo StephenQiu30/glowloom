@@ -1,3 +1,4 @@
+import { canvasSubtreeIDs } from "@glowloom/canvas";
 import type { CanvasNodeData } from "../types/canvas.ts";
 export type ContainerKind = "group" | "stack";
 export type ContainerBackground =
@@ -8,34 +9,12 @@ export function containerKind(node: CanvasNodeData): ContainerKind | null {
     ? "stack"
     : "group";
 }
-export function containerDescendantIDs(
-  nodes: CanvasNodeData[],
-  id: string,
-): Set<string> {
-  const ids = new Set<string>();
-  let changed = true;
-  while (changed) {
-    changed = false;
-    for (const node of nodes) {
-      const parent = node.metadata?.groupId;
-      if (
-        node.id !== id &&
-        parent &&
-        (parent === id || ids.has(parent)) &&
-        !ids.has(node.id)
-      ) {
-        ids.add(node.id);
-        changed = true;
-      }
-    }
-  }
-  return ids;
-}
 export function hiddenContainerMemberIDs(nodes: CanvasNodeData[]): Set<string> {
   const ids = new Set<string>();
   for (const node of nodes)
     if (containerKind(node) === "stack")
-      for (const id of containerDescendantIDs(nodes, node.id)) ids.add(id);
+      for (const id of canvasSubtreeIDs(nodes, [node.id]))
+        if (id !== node.id) ids.add(id);
   return ids;
 }
 export function selectedContainerRoots(
