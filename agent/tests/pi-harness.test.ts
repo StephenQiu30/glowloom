@@ -1,7 +1,7 @@
 import {mkdtemp, rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
-import {afterAll, beforeAll, describe, expect, it} from '@jest/globals';
+import {describe, expect, it} from '@jest/globals';
 import {BACKGROUND_CONTEXT} from '@earendil-works/chord/context';
 import {
   createAssistantMessageEventStream,
@@ -124,21 +124,6 @@ function createScriptedModels(
 }
 
 describe('Official Pi Durable Harness (@earendil-works/pi-durable)', () => {
-  // Jest's `jest-environment-node` exposes host-realm `globalThis.structuredClone`,
-  // which returns objects/arrays with host prototypes inside Jest's VM realm and
-  // trips `@earendil-works/chord`'s strict same-realm `copyJson` prototype check
-  // (called by `pi-ai`'s `validateToolArguments`). Keep clones in-realm during tests.
-  const origStructuredClone = globalThis.structuredClone;
-  beforeAll(() => {
-    globalThis.structuredClone = (<T>(value: T): T =>
-      value === undefined
-        ? value
-        : (JSON.parse(JSON.stringify(value)) as T)) as typeof structuredClone;
-  });
-  afterAll(() => {
-    globalThis.structuredClone = origStructuredClone;
-  });
-
   it('bridges GatewayOrchestratorService into Pi Models and streams through Conversation.watch()', async () => {
     const orchestrator = {
       async *streamText(input: {onAssistantMessage?: (msg: unknown) => void}) {

@@ -1,32 +1,57 @@
-import {randomUUID} from 'node:crypto';
-import {
-  Agent,
-  runToolCall,
-  type AgentTool,
-  type StreamFn,
+import {createHash, randomUUID} from 'node:crypto';
+import type {
+  AgentEvent,
+  AgentTool,
+  StreamFn,
 } from '@earendil-works/pi-agent-core';
 import {
-  createInitialSystemMessage,
+  createAssistantMessageEventStream,
   isContextOverflow,
   type Api,
+  type AssistantMessage,
   type Message,
   type Model,
+  type SimpleStreamOptions,
+  type ToolResultMessage,
+  type TranscriptContext,
   type UserMessage,
 } from '@earendil-works/pi-ai';
+import {createModels, type Provider} from '@earendil-works/pi-ai/models';
+import {BACKGROUND_CONTEXT} from '@earendil-works/chord/context';
+import type {JsonValue} from '@earendil-works/chord/json';
+import {
+  AssistantEntry,
+  createRegistry,
+  defineExtension,
+  defineTool,
+  GenerationTask,
+  Harness,
+  hook,
+  MemoryStorage,
+  ToolResultEntry,
+  ToolTask,
+  UserEntry,
+  type Conversation,
+  type Submission,
+  type ToolExecutionResult,
+  type ToolRegistration,
+  type UserInput,
+} from '@earendil-works/pi-durable';
+import {z} from 'zod';
 import {AgentError} from '../../common/errors/agent.errors.js';
 import type {ContextCompactorService} from '../context/context-compactor.service.js';
-import {projectReferenceFrames} from '../tool-calling/reference-content.helper.js';
 import {
-  createPiConversation,
-  type PiLiveInputs,
-} from './pi-conversation.helper.js';
-import {assistantMessage} from './pi-gateway.adapter.js';
-import {
-  createPiGuardHooks,
-  type PiGuardHooksInput,
-} from './pi-guard-hooks.helper.js';
+  isReference,
+  projectReferenceFrames,
+} from '../tool-calling/reference-content.helper.js';
+import type {PiLiveInputs, PiTurn} from './pi-conversation.helper.js';
+import type {PiGuardHooksInput} from './pi-guard-hooks.helper.js';
 import type {ObserveAgent} from './pi-runtime.types.js';
-import {collectAssistantText} from './pi-tool-bridge.helper.js';
+import {
+  collectAssistantText,
+  stableReadKey,
+  truncateToolText,
+} from './pi-tool-bridge.helper.js';
 
 interface PiExecution {
   descriptor: Model<Api>;
@@ -45,12 +70,42 @@ interface PiExecution {
   observe?: ObserveAgent | undefined;
 }
 
-// The same native Agent drives a user conversation and a delegated step.
-// The caller supplies scoped tools, delivery rules and budgets, never a second loop.
+function toStrictJson<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value)) as T;
+}
+
+function toSafeJsonValue(value: unknown): JsonValue | undefined {
+  if (value === undefined) return undefined;
+  try {
+    return JSON.parse(JSON.stringify(value)) as JsonValue;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Single-track official `@earendil-works/pi-durable` `Harness` execution engine.
+ * Drives user turns, canvas stages, and delegated steps through the official
+ * durable `Harness` (`GenerationTask`, `ToolTask`, `InboxDoc`, `Extension` hooks)
+ * rather than an in-memory bare `pi-agent-core` loop.
+ */
 export async function runPiAgent(input: PiExecution) {
   const {descriptor, previous, available, delegationId} = input;
-  const {counters, runBudget, maxToolSteps, role, signal, delivery} =
-    input.guard;
+  const {
+    counters,
+    runBudget,
+    maxToolSteps,
+    maxTotalTurns,
+    localMaxSteps,
+    role,
+    signal,
+    delivery,
+    skillList,
+    readNames,
+    applySkill,
+    onSkillActivated,
+  } = input.guard;
+
   signal.throwIfAborted();
   const prepared = await delivery.prepare(
     input.task,
@@ -60,116 +115,668 @@ export async function runPiAgent(input: PiExecution) {
       if (
         counters.totalToolCalls >= maxToolSteps ||
         (runBudget && !runBudget.takeToolCall())
-      )
+      ) {
         throw new Error('Pi run exhausted its shared tool limit');
+      }
       counters.totalToolCalls++;
-      const outcome = await runToolCall(
-        {type: 'toolCall', id: randomUUID(), name: tool.name, arguments: args},
-        {
-          tools: [tool],
-          assistantMessage: assistantMessage(descriptor),
-          context: {messages: previous, tools: [tool]},
-          signal,
-        },
-      );
-      signal.throwIfAborted();
-      return outcome.isError ? undefined : outcome.result.details;
+      try {
+        const result = await tool.execute(randomUUID(), args, signal);
+        signal.throwIfAborted();
+        return result.details;
+      } catch {
+        signal.throwIfAborted();
+        return undefined;
+      }
     },
   );
-  const system = createInitialSystemMessage(
-    [input.instructions, prepared.instructions].filter(Boolean).join('\n\n'),
-    available,
-  );
-  const initial = system ? [system, ...previous] : [...previous];
-  const prompt: UserMessage = {
-    role: 'user',
-    content: input.frames
-      ? [{type: 'text', text: prepared.task}, ...input.frames]
-      : prepared.task,
-    timestamp: Date.now(),
-  };
-  const guard = createPiGuardHooks(input.guard);
-  const conversation = createPiConversation(input.liveInputs);
-  const agent = new Agent({
-    initialState: {model: descriptor, tools: available, messages: initial},
-    streamFn: input.streamFn,
-    toolExecution: 'parallel',
-    transformContext: async messages =>
-      input.maxInputTokens
-        ? input.compactor.compactInLoopMessages(
-            messages as Message[],
-            input.maxInputTokens,
-            prompt,
-          ).messages
-        : messages,
-    convertToLlm: messages => {
-      const projected = projectReferenceFrames(messages as Message[]);
-      conversation.project(projected);
-      return projected;
-    },
-    ...guard.hooks,
-  });
-  const unsubscribe = agent.subscribe(async (event, nativeSignal) => {
-    await conversation.observe(agent, event, nativeSignal);
+
+  const attempt = randomUUID();
+  let messageId = randomUUID();
+  let liveCursor = 0;
+  let liveOpened = false;
+  const liveRequestIdsByContent = new Map<string, string[]>();
+  const pendingLiveIds: string[] = [];
+  let projectedLiveIds: string[] = [];
+  const turns: PiTurn[] = [];
+
+  let receiptReply: string | undefined;
+  let activeTools: AgentTool[] | undefined;
+  let localTurns = 0;
+  let lastRead = '';
+  let repeatedReads = 0;
+  let rejectedRepeat = false;
+  let fatalError: unknown;
+  let lastAssistant: AssistantMessage | undefined;
+  let terminateRound = false;
+  const rejectedReads = new Set<string>();
+
+  const isLookup = (name: string) => readNames.has(name);
+
+  const emitObserve = (event: AgentEvent) => {
     try {
       input.observe?.(event, {
         role,
         ...(delegationId ? {delegationId} : {}),
-        attempt: conversation.attempt,
-        messageId: conversation.messageId,
+        attempt,
+        messageId,
         visible: input.visible,
       });
     } catch {
       // A disconnected viewer cannot change execution or its receipts.
     }
+  };
+
+  const normalizedModel: Model<Api> = {
+    ...descriptor,
+    contextWindow: descriptor.contextWindow || 128_000,
+    maxTokens: descriptor.maxTokens || 8192,
+  };
+
+  const activeConversation: {current?: Conversation} = {};
+  const liveSubmissions: Submission[] = [];
+
+  const triggerFatal = (err: Error) => {
+    if (!fatalError) fatalError = err;
+    void activeConversation.current
+      ?.abort(BACKGROUND_CONTEXT)
+      .catch(() => undefined);
+    return err;
+  };
+
+  const dispatchStream = (
+    model: Model<Api>,
+    transcript: TranscriptContext,
+    options?: SimpleStreamOptions,
+  ) => {
+    const out = createAssistantMessageEventStream();
+    void (async () => {
+      try {
+        if (fatalError) {
+          out.push({
+            type: 'error',
+            reason: 'aborted',
+            error: {
+              role: 'assistant',
+              api: model.api,
+              provider: model.provider,
+              model: model.id,
+              content: [],
+              stopReason: 'aborted',
+              errorMessage:
+                fatalError instanceof Error
+                  ? fatalError.message
+                  : String(fatalError),
+              timestamp: Date.now(),
+              usage: {
+                input: 0,
+                output: 0,
+                cacheRead: 0,
+                cacheWrite: 0,
+                totalTokens: 0,
+                cost: {
+                  input: 0,
+                  output: 0,
+                  cacheRead: 0,
+                  cacheWrite: 0,
+                  total: 0,
+                },
+              },
+            },
+          });
+          return;
+        }
+        const filteredTranscript: TranscriptContext = activeTools
+          ? (() => {
+              const allowed = new Set(activeTools.map(t => t.name));
+              return {
+                ...transcript,
+                messages: transcript.messages.map(msg =>
+                  msg.role === 'system' && msg.toolsAdded
+                    ? {
+                        ...msg,
+                        toolsAdded: msg.toolsAdded.filter(t =>
+                          allowed.has(t.name),
+                        ),
+                      }
+                    : msg,
+                ),
+              };
+            })()
+          : transcript;
+        const inner = await input.streamFn(model, filteredTranscript, options);
+        for await (const event of inner) {
+          if (event.type === 'start') {
+            emitObserve({type: 'message_start', message: event.partial});
+          } else if (
+            event.type === 'text_delta' ||
+            event.type === 'thinking_delta' ||
+            event.type === 'toolcall_delta'
+          ) {
+            emitObserve({
+              type: 'message_update',
+              message: event.partial,
+              assistantMessageEvent: event,
+            });
+          } else if (event.type === 'done') {
+            emitObserve({type: 'message_end', message: event.message});
+          } else if (event.type === 'error') {
+            emitObserve({type: 'message_end', message: event.error});
+          }
+          out.push(event);
+        }
+      } finally {
+        out.end();
+      }
+    })();
+    return out;
+  };
+
+  const provider: Provider<Api> = {
+    id: normalizedModel.provider,
+    name: normalizedModel.provider,
+    auth: {
+      apiKey: {
+        name: normalizedModel.provider,
+        resolve: async () => ({
+          auth: {apiKey: 'glowloom-internal'},
+          source: 'env',
+        }),
+      },
+    },
+    getModels: () => [normalizedModel],
+    stream: (model, transcript, options) =>
+      dispatchStream(
+        model,
+        transcript,
+        options as SimpleStreamOptions | undefined,
+      ),
+    streamSimple: (model, transcript, options) =>
+      dispatchStream(model, transcript, options),
+  };
+
+  const models = createModels();
+  models.setProvider(provider);
+
+  const drainLiveInputs = async () => {
+    const conversation = activeConversation.current;
+    if (!input.liveInputs || !conversation || signal.aborted) return;
+    for (const item of await input.liveInputs.read(attempt, liveCursor)) {
+      if (item.seq <= liveCursor) continue;
+      liveCursor = item.seq;
+      const bucket = liveRequestIdsByContent.get(item.content) ?? [];
+      bucket.push(item.requestId);
+      liveRequestIdsByContent.set(item.content, bucket);
+      pendingLiveIds.push(item.requestId);
+      const sub = await conversation
+        .submit(
+          {
+            type: 'input',
+            content: item.content,
+            requestId: item.requestId,
+            whenBusy: item.mode === 'steer' ? 'steer' : 'followUp',
+          },
+          BACKGROUND_CONTEXT,
+        )
+        .catch(() => undefined);
+      if (sub) liveSubmissions.push(sub);
+    }
+  };
+
+  const harnessTools: ToolRegistration[] = available.map(
+    tool =>
+      defineTool({
+        name: tool.name,
+        description: tool.description,
+        parameters: toStrictJson(tool.parameters as Record<string, unknown>),
+        ...(tool.executionMode ? {executionMode: tool.executionMode} : {}),
+        execute: async (args, api) => {
+          const callId = api.callId;
+          emitObserve({
+            type: 'tool_execution_start',
+            toolCallId: callId,
+            toolName: tool.name,
+            args,
+          });
+          try {
+            const result = await tool.execute(
+              callId,
+              args,
+              signal,
+              partialResult => {
+                emitObserve({
+                  type: 'tool_execution_update',
+                  toolCallId: callId,
+                  toolName: tool.name,
+                  args,
+                  partialResult,
+                });
+              },
+            );
+            const isError =
+              (result as {isError?: boolean}).isError === true ||
+              (typeof result.details === 'object' &&
+                result.details !== null &&
+                'isError' in result.details &&
+                (result.details as {isError?: boolean}).isError === true);
+            emitObserve({
+              type: 'tool_execution_end',
+              toolCallId: callId,
+              toolName: tool.name,
+              result,
+              isError,
+            });
+            const safeDetails = toSafeJsonValue(result.details);
+            return {
+              output: toStrictJson(result.content),
+              ...(safeDetails !== undefined ? {details: safeDetails} : {}),
+              isError,
+            };
+          } catch (error) {
+            const message =
+              error instanceof Error ? error.message : String(error);
+            const errResult = {
+              content: [{type: 'text' as const, text: message}],
+              details: {},
+            };
+            emitObserve({
+              type: 'tool_execution_end',
+              toolCallId: callId,
+              toolName: tool.name,
+              result: errResult,
+              isError: true,
+            });
+            return {
+              output: [{type: 'text', text: message}],
+              isError: true,
+            };
+          }
+        },
+      }) as ToolRegistration,
+  );
+
+  const promptContent: UserInput = input.frames
+    ? [{type: 'text', text: prepared.task}, ...input.frames]
+    : prepared.task;
+
+  const promptMessageForCompactor: UserMessage = {
+    role: 'user',
+    content: promptContent,
+    timestamp: Date.now(),
+  };
+
+  const guardExtension = defineExtension({
+    name: `glowloom-run-${attempt}`,
+    tools: harnessTools,
+    hooks: [
+      hook(GenerationTask, {
+        beforeRequest: async request => {
+          signal.throwIfAborted();
+          messageId = randomUUID();
+          terminateRound = false;
+          emitObserve({type: 'turn_start'});
+
+          if (counters.writeUnknown) {
+            throw triggerFatal(
+              new Error('plan_step_write_receipt_unconfirmed'),
+            );
+          }
+          if (rejectedRepeat || repeatedReads >= 3) {
+            throw triggerFatal(new Error('agent_no_progress'));
+          }
+          if (counters.totalTurns + 1 > maxTotalTurns) {
+            throw triggerFatal(new Error('Pi agent exhausted its turn limit'));
+          }
+          if (localTurns + 1 > localMaxSteps) {
+            throw triggerFatal(
+              new Error(
+                role === 'producer'
+                  ? 'Pi agent exhausted its turn limit'
+                  : `Pi expert ${role} exhausted its step budget`,
+              ),
+            );
+          }
+          if (runBudget && !runBudget.takeTurn()) {
+            throw triggerFatal(
+              new Error('Pi run exhausted its shared turn limit'),
+            );
+          }
+          receiptReply = undefined;
+          counters.totalTurns += 1;
+          localTurns += 1;
+
+          const compacted = input.maxInputTokens
+            ? input.compactor.compactInLoopMessages(
+                request.messages as Message[],
+                input.maxInputTokens,
+                promptMessageForCompactor,
+              ).messages
+            : (request.messages as Message[]);
+
+          const projected = projectReferenceFrames(compacted);
+          if (pendingLiveIds.length > 0) {
+            const seen = new Set<string>();
+            for (const msg of projected) {
+              if (msg.role === 'user' && typeof msg.content === 'string') {
+                const ids = liveRequestIdsByContent.get(msg.content);
+                if (ids) {
+                  for (const id of ids) {
+                    if (pendingLiveIds.includes(id)) seen.add(id);
+                  }
+                }
+              }
+            }
+            projectedLiveIds = [...seen];
+          } else {
+            projectedLiveIds = [];
+          }
+
+          return {messages: projected};
+        },
+        afterResponse: async message => {
+          lastAssistant = message;
+          if (
+            message.stopReason === 'stop' &&
+            message.content.some(block => block.type === 'toolCall')
+          ) {
+            triggerFatal(
+              new Error('Model tool arguments are incomplete or ambiguous'),
+            );
+            return;
+          }
+          if (
+            message.stopReason === 'stop' ||
+            message.stopReason === 'toolUse' ||
+            message.stopReason === 'length'
+          ) {
+            const turnInputIds = [...projectedLiveIds];
+            if (turnInputIds.length > 0 && input.liveInputs) {
+              await input.liveInputs.included(attempt, messageId, turnInputIds);
+              for (const id of turnInputIds) {
+                const idx = pendingLiveIds.indexOf(id);
+                if (idx >= 0) pendingLiveIds.splice(idx, 1);
+              }
+              projectedLiveIds = [];
+            }
+            const text = collectAssistantText([message]).trim();
+            turns.push({
+              messageId,
+              timestamp: message.timestamp,
+              inputIds: turnInputIds,
+              stop: message.stopReason,
+              tools: [],
+              ...(text ? {text: text.slice(0, 8192)} : {}),
+            });
+            emitObserve({
+              type: 'turn_end',
+              message,
+              toolResults: [],
+            });
+          }
+          await drainLiveInputs();
+        },
+      }),
+      hook(ToolTask, {
+        beforeTool: async call => {
+          signal.throwIfAborted();
+          if (counters.writeUnknown) {
+            terminateRound = true;
+            return {block: '写入结果待核实'};
+          }
+          if (
+            activeTools &&
+            !activeTools.some(tool => tool.name === call.name)
+          ) {
+            return {block: '当前 Skill 不允许调用该工具'};
+          }
+          if (
+            isLookup(call.name) &&
+            rejectedReads.has(stableReadKey(call.name, call.arguments))
+          ) {
+            rejectedRepeat = true;
+            terminateRound = true;
+            return {block: '相同读取已失败，请修改参数或重新选择来源。'};
+          }
+          if (counters.totalToolCalls + 1 > maxToolSteps) {
+            terminateRound = true;
+            return {
+              block:
+                '已达到本轮工具调用次数上限，请基于现有授权证据直接给出结论并说明缺口。',
+            };
+          }
+          if (role !== 'producer' && call.name === 'delegate') {
+            return {block: '领域专家不允许再次委派其他专家。'};
+          }
+          if (runBudget && !runBudget.takeToolCall()) {
+            terminateRound = true;
+            return {block: '已达到当前任务共享工具调用上限。'};
+          }
+          counters.totalToolCalls += 1;
+          const activation = delivery.implicitSkill(call.name, !!activeTools);
+          if (activation?.reason) {
+            return {block: activation.reason};
+          }
+          if (activation?.skill) {
+            await onSkillActivated?.(activation.skill.name);
+            activeTools = applySkill(activation.skill) ?? activeTools;
+          }
+          return undefined;
+        },
+        afterTool: async (call, result): Promise<ToolExecutionResult> => {
+          const isError = result.isError === true;
+          turns[turns.length - 1]?.tools.push({
+            id: call.id,
+            name: call.name,
+            isError,
+          });
+
+          const rawText = (result.output ?? [])
+            .map(part => (part.type === 'text' ? part.text : ''))
+            .join('\n');
+
+          if (call.name === 'skill_activate' && !isError) {
+            const selected = z
+              .object({name: z.string().trim()})
+              .safeParse(call.arguments);
+            if (selected.success) {
+              const skill = skillList.find(
+                item => item.name === selected.data.name,
+              );
+              if (skill) activeTools = applySkill(skill) ?? activeTools;
+            }
+          }
+
+          if (isError && isLookup(call.name)) {
+            rejectedReads.add(stableReadKey(call.name, call.arguments));
+          }
+
+          const toolCallsInRound =
+            lastAssistant?.content.filter(part => part.type === 'toolCall')
+              .length ?? 0;
+
+          if (isLookup(call.name) && toolCallsInRound === 1) {
+            const key = createHash('sha256')
+              .update(
+                JSON.stringify([call.name, call.arguments, isError, rawText]),
+              )
+              .digest('hex');
+            repeatedReads = key === lastRead ? repeatedReads + 1 : 1;
+            lastRead = key;
+          } else {
+            lastRead = '';
+            repeatedReads = 0;
+          }
+
+          if (!isReference(call.name)) {
+            const reply = delivery.receipt(
+              call.id,
+              !isError &&
+                lastAssistant?.stopReason === 'toolUse' &&
+                toolCallsInRound === 1,
+            );
+            if (reply) {
+              signal.throwIfAborted();
+              receiptReply = reply;
+              return {
+                ...result,
+                control: {...result.control, terminate: true},
+              };
+            }
+          }
+
+          const bounded = truncateToolText(rawText, call.name);
+          const nextResult: ToolExecutionResult =
+            bounded !== rawText
+              ? {
+                  ...result,
+                  output: [{type: 'text', text: bounded}],
+                }
+              : result;
+
+          if (terminateRound) {
+            return {
+              ...nextResult,
+              control: {...nextResult.control, terminate: true},
+            };
+          }
+          await drainLiveInputs();
+          return nextResult;
+        },
+      }),
+    ],
   });
-  const cancel = () => agent.abort();
+
+  const registry = createRegistry();
+  registry.install(guardExtension);
+
+  const harness = await Harness.open(
+    new MemoryStorage(),
+    {
+      models,
+      registry,
+      settings: {
+        retry: {maxRetries: 0},
+      },
+    },
+    BACKGROUND_CONTEXT,
+  );
+  harness.resume();
+
+  const instructions = [input.instructions, prepared.instructions]
+    .filter(Boolean)
+    .join('\n\n');
+
+  const conversation = await harness.createConversation(
+    {
+      ownership: {kind: 'ownerless'},
+      agent: {
+        model: {
+          provider: normalizedModel.provider,
+          modelId: normalizedModel.id,
+        },
+        ...(instructions ? {instructions} : {}),
+        extensions: [guardExtension],
+      },
+    },
+    BACKGROUND_CONTEXT,
+  );
+  activeConversation.current = conversation;
+
+  // Seed prior conversation turns into the durable Harness transcript.
+  if (previous.length > 0) {
+    await conversation.commit(async tx => {
+      for (const msg of previous) {
+        if (msg.role === 'user') {
+          await tx.appendEntry(UserEntry, conversation.id, {
+            model: [toStrictJson(msg)],
+          });
+        } else if (msg.role === 'assistant') {
+          await tx.appendEntry(AssistantEntry, conversation.id, {
+            model: [toStrictJson(msg)],
+          });
+        } else if (msg.role === 'toolResult') {
+          await tx.appendEntry(ToolResultEntry, conversation.id, {
+            model: [toStrictJson(msg as ToolResultMessage)],
+            data: {diagnostics: []},
+          });
+        }
+      }
+    }, BACKGROUND_CONTEXT);
+  }
+
+  const cancel = () => {
+    void conversation.abort(BACKGROUND_CONTEXT).catch(() => undefined);
+  };
   signal.addEventListener('abort', cancel, {once: true});
+
   try {
     signal.throwIfAborted();
-    await agent.prompt(prompt);
+    if (input.liveInputs) {
+      await input.liveInputs.open(attempt);
+      liveOpened = true;
+      await drainLiveInputs();
+    }
+    emitObserve({type: 'agent_start'});
+
+    const submission = await conversation.submit(
+      {
+        type: 'input',
+        content: promptContent,
+      },
+      BACKGROUND_CONTEXT,
+    );
+    await submission.wait(BACKGROUND_CONTEXT);
+    while (liveSubmissions.length > 0 && !signal.aborted && !fatalError) {
+      const nextSub = liveSubmissions.shift()!;
+      await nextSub.wait(BACKGROUND_CONTEXT);
+    }
+
     signal.throwIfAborted();
-    const fatal = guard.getFatalError();
-    if (fatal) throw fatal;
-    if (counters.writeUnknown)
+    if (fatalError) throw fatalError;
+    if (counters.writeUnknown) {
       throw new Error('plan_step_write_receipt_unconfirmed');
-    if (guard.isRejectedRepeat()) throw new Error('agent_no_progress');
-    const last = agent.state.messages
-      .slice(initial.length)
-      .findLast(m => m.role === 'assistant');
-    if (!last) throw new Error('Incomplete Pi response: missing');
-    const reply = guard.getReceiptReply();
-    if (last.stopReason === 'error' && isContextOverflow(last)) {
+    }
+    if (rejectedRepeat) throw new Error('agent_no_progress');
+    if (!lastAssistant) throw new Error('Incomplete Pi response: missing');
+
+    const reply = receiptReply;
+    if (
+      lastAssistant.stopReason === 'error' &&
+      isContextOverflow(lastAssistant)
+    ) {
       throw new AgentError(
         'invalid_request',
         '模型上下文已满，请缩短输入或减少参考素材。',
       );
     }
     if (
-      last.stopReason !== 'stop' &&
-      last.stopReason !== 'length' &&
-      !(reply && last.stopReason === 'toolUse')
-    )
+      lastAssistant.stopReason !== 'stop' &&
+      lastAssistant.stopReason !== 'length' &&
+      !(reply && lastAssistant.stopReason === 'toolUse')
+    ) {
       throw new Error(
-        last.errorMessage ?? `Incomplete Pi response: ${last.stopReason}`,
+        lastAssistant.errorMessage ??
+          `Incomplete Pi response: ${lastAssistant.stopReason}`,
       );
+    }
     delivery.verify();
-    const text = reply ?? collectAssistantText([last]);
-    if (!text.trim())
+    const text = reply ?? collectAssistantText([lastAssistant]);
+    if (!text.trim()) {
       throw new Error(
-        last.stopReason === 'length'
+        lastAssistant.stopReason === 'length'
           ? 'agent_output_truncated'
           : 'Pi agent produced no text',
       );
+    }
     return {
       text,
-      truncated: last.stopReason === 'length',
-      turns: conversation.turns,
+      truncated: lastAssistant.stopReason === 'length',
+      turns,
     };
   } finally {
     signal.removeEventListener('abort', cancel);
-    unsubscribe();
-    agent.clearAllQueues();
-    await conversation.close();
+    if (liveOpened && input.liveInputs) {
+      await input.liveInputs.close(attempt).catch(() => undefined);
+    }
+    await harness.close(BACKGROUND_CONTEXT).catch(() => undefined);
   }
 }
