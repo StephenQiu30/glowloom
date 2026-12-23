@@ -10,7 +10,6 @@ import {
 } from "@/components/auth/platform-role";
 import { SelectionToolbar } from "@/components/governance/admin-layout";
 import { IconAction } from "@/components/ui/icon-action";
-import { CopyValue } from "@/components/insights/shared";
 import {
   Search,
   FunnelX,
@@ -27,7 +26,6 @@ import {
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { ContentState } from "@/components/layout/content-state";
 import { DirectoryTools } from "@/components/directory/directory-tools";
-import { UserActions } from "./user-actions";
 import { AccountGovernanceLists } from "./account-governance-lists";
 import {
   Confirmation,
@@ -52,12 +50,6 @@ import {
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
 import { useIsMobile } from "@/hooks/use-mobile";
-import {
-  Sheet,
-  SheetHeader,
-  SheetTitle,
-  SheetContent,
-} from "@/components/ui/sheet";
 
 import {
   Select,
@@ -72,6 +64,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { PageLayout } from "@/components/layout/page-layout";
 import { listPlatformUsers, getPlatformUser } from "@/api/identity";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { UserDetailDialog } from "./user-detail-dialog";
 import { RequestError } from "@/lib/request";
 import { authErrorMessage } from "@/components/auth/contracts";
 import { useSession } from "@/components/auth/session";
@@ -702,92 +695,14 @@ function UserAdministration() {
         </Button>
       ) : null}
       {!forbidden ? <BatchDialog key={batch.generation} batch={batch} /> : null}
-      <Sheet
-        open={Boolean(detail)}
-        onOpenChange={(open) => {
-          if (!open) {
-            flight.current?.abort();
-            setDetail(null);
-          }
+      <UserDetailDialog
+        detail={detail}
+        onClose={() => {
+          flight.current?.abort();
+          setDetail(null);
         }}
-      >
-        <SheetContent
-          aria-describedby={undefined}
-          className="admin-detail overflow-y-auto p-6 data-[side=right]:w-full data-[side=right]:sm:max-w-[560px]"
-        >
-          <SheetHeader className="p-0">
-            <SheetTitle>账号详情</SheetTitle>
-          </SheetHeader>
-
-          {detail ? (
-            <div className="flex flex-col gap-3">
-              <div className="flex items-center gap-3">
-                <Avatar className="size-12" aria-hidden="true">
-                  <AvatarImage
-                    src={detail.user.avatar_url || undefined}
-                    alt={
-                      detail.user.display_name.trim() ||
-                      detail.user.email ||
-                      "头像"
-                    }
-                  />
-                  <AvatarFallback>
-                    {Array.from(
-                      (
-                        detail.user.display_name.trim() ||
-                        detail.user.email ||
-                        ""
-                      ).trim(),
-                    )[0] || "织"}
-                  </AvatarFallback>
-                </Avatar>
-                <div className="flex min-w-0 flex-1 flex-col gap-1">
-                  <h2 className="text-xl font-medium break-words">
-                    {detail.user.display_name}
-                  </h2>
-                  <p className="text-sm break-all text-muted-foreground">
-                    {detail.user.email}
-                  </p>
-                </div>
-              </div>
-              <div className="flex gap-2">
-                <Badge variant="secondary">
-                  {{ active: "启用", disabled: "已禁用", deleted: "已注销" }[
-                    detail.user.status
-                  ] ?? detail.user.status}
-                </Badge>
-                <Badge variant="outline">
-                  邮箱{detail.user.email_verified_at ? "已验证" : "未验证"}
-                </Badge>
-              </div>
-              <dl className="text-sm">
-                <CopyValue label="账号 ID" value={detail.user.id} />
-              </dl>
-              <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-4 py-4 text-sm">
-                <dt className="text-muted-foreground">平台角色</dt>
-                <dd className="text-right">
-                  {isPlatformAdmin(detail.user.platform_role)
-                    ? "平台管理员"
-                    : "创作者"}
-                </dd>
-                <dt className="text-muted-foreground">注册日期</dt>
-                <dd className="text-right">
-                  {detail.user.create_time
-                    ? new Date(detail.user.create_time).toLocaleDateString()
-                    : "—"}
-                </dd>
-                <dt className="text-muted-foreground">最近登录</dt>
-                <dd className="text-right">
-                  {detail.user.last_login_at
-                    ? new Date(detail.user.last_login_at).toLocaleString()
-                    : "—"}
-                </dd>
-              </dl>
-              <UserActions detail={detail} onAction={setAction} />
-            </div>
-          ) : null}
-        </SheetContent>
-      </Sheet>
+        onAction={setAction}
+      />
       <Confirmation
         key={action?.title ?? "closed"}
         action={action}

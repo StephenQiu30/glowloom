@@ -1,8 +1,26 @@
 "use client";
 import { accountActionRestriction } from "@/components/governance/action-restrictions";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
+import {
+  Field,
+  FieldGroup,
+  FieldLabel,
+  FieldLegend,
+  FieldSet,
+} from "@/components/ui/field";
 import { useId, useState } from "react";
+import type { LucideIcon } from "lucide-react";
+import {
+  Ban,
+  CircleCheck,
+  KeyRound,
+  LockKeyholeOpen,
+  LogOut,
+  RefreshCw,
+  ShieldCheck,
+  ShieldOff,
+  Trash2,
+} from "lucide-react";
 import {
   platformDisable,
   platformDeleteUser,
@@ -16,16 +34,16 @@ import {
 } from "@/api/identity";
 import type { ConfirmAction } from "@/components/governance/confirmation";
 import { Button } from "@/components/ui/button";
-const labels: Record<string, string> = {
-  disable: "禁用账号",
-  delete: "删除账号",
-  enable: "启用账号",
-  unlock: "解除登录锁定",
-  revoke_sessions: "撤销全部会话",
-  profile_reset: "重置公开资料",
-  revoke_admin: "撤销平台管理员",
-  password_reset: "发送密码恢复通知",
-  propose_admin: "提议平台管理员授权",
+const labels: Record<string, { label: string; icon: LucideIcon }> = {
+  disable: { label: "禁用账号", icon: Ban },
+  delete: { label: "删除账号", icon: Trash2 },
+  enable: { label: "启用账号", icon: CircleCheck },
+  unlock: { label: "解除登录锁定", icon: LockKeyholeOpen },
+  revoke_sessions: { label: "撤销全部会话", icon: LogOut },
+  profile_reset: { label: "重置公开资料", icon: RefreshCw },
+  revoke_admin: { label: "撤销平台管理员", icon: ShieldOff },
+  password_reset: { label: "发送密码恢复通知", icon: KeyRound },
+  propose_admin: { label: "提议平台管理员授权", icon: ShieldCheck },
 };
 export function UserActions({
   detail,
@@ -42,12 +60,12 @@ export function UserActions({
     onAction({
       title: simple
         ? `${kind === "delete" ? "删除" : "禁用"}${detail.user.display_name}？`
-        : labels[kind],
+        : labels[kind].label,
       confirmLabel: simple
         ? kind === "delete"
           ? "删除"
           : "禁用"
-        : labels[kind],
+        : labels[kind].label,
       destructive: kind === "delete" || kind === "revoke_admin",
       successMessage: kind === "delete" ? "账号已删除" : undefined,
       effect:
@@ -107,40 +125,53 @@ export function UserActions({
       : detail.allowed_actions.filter((a) => a in labels);
   return (
     <section className="grid gap-3">
-      <h3>可用管理操作</h3>
+      <h3 className="text-sm font-medium">可用管理操作</h3>
       {actions.includes("profile_reset") ? (
-        <FieldGroup>
-          <Field orientation="horizontal">
-            <Checkbox
-              id={`${id}-name`}
-              checked={resetName}
-              onCheckedChange={(value) => setResetName(value === true)}
-            />
-            <FieldLabel htmlFor={`${id}-name`}>重置显示名</FieldLabel>
-          </Field>
-          <Field orientation="horizontal">
-            <Checkbox
-              id={`${id}-avatar`}
-              checked={resetAvatar}
-              onCheckedChange={(value) => setResetAvatar(value === true)}
-            />
-            <FieldLabel htmlFor={`${id}-avatar`}>重置头像</FieldLabel>
-          </Field>
-        </FieldGroup>
+        <FieldSet className="gap-2">
+          <FieldLegend variant="label">重置内容</FieldLegend>
+          <FieldGroup className="gap-1">
+            <Field orientation="horizontal">
+              <Checkbox
+                id={`${id}-name`}
+                checked={resetName}
+                onCheckedChange={(value) => setResetName(value === true)}
+              />
+              <FieldLabel htmlFor={`${id}-name`}>显示名</FieldLabel>
+            </Field>
+            <Field orientation="horizontal">
+              <Checkbox
+                id={`${id}-avatar`}
+                checked={resetAvatar}
+                onCheckedChange={(value) => setResetAvatar(value === true)}
+              />
+              <FieldLabel htmlFor={`${id}-avatar`}>头像</FieldLabel>
+            </Field>
+          </FieldGroup>
+        </FieldSet>
       ) : null}
-      <div className="flex flex-wrap gap-2">
-        {actions.map((a) => (
-          <Button
-            key={a}
-            variant={
-              a === "delete" || a === "revoke_admin" ? "destructive" : "outline"
-            }
-            disabled={a === "profile_reset" && !resetName && !resetAvatar}
-            onClick={() => choose(a)}
-          >
-            {labels[a]}
-          </Button>
-        ))}
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+        {actions.map((action) => {
+          const { label, icon: Icon } = labels[action];
+          return (
+            <Button
+              key={action}
+              size="default"
+              variant={
+                action === "delete" || action === "revoke_admin"
+                  ? "destructive"
+                  : "outline"
+              }
+              className="w-full justify-start"
+              disabled={
+                action === "profile_reset" && !resetName && !resetAvatar
+              }
+              onClick={() => choose(action)}
+            >
+              <Icon data-icon="inline-start" />
+              {label}
+            </Button>
+          );
+        })}
       </div>
       {detail.blocked_actions?.delete && detail.user.status !== "deleted" ? (
         <p className="text-sm text-muted-foreground">
