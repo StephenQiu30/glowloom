@@ -734,4 +734,86 @@ describe("Unified AI Gateway Console (BeefTV-style)", () => {
     expect(await screen.findByText("请求链路详情")).toBeTruthy();
     expect(await screen.findByText(/首字 210 ms/)).toBeTruthy();
   });
+
+  it("registers a custom catalog tariff for an unseeded OpenAI image model and enters pricing review", async () => {
+    let registered = false;
+    stubRequests((url, method) => {
+      if (url.endsWith("/api/ai/admin/catalog-tariffs") && method === "POST") {
+        registered = true;
+        return {
+          upstream_revision_id: "rev-custom-1",
+          reference_id: "ref-custom-1",
+        };
+      }
+      if (url.endsWith("/api/ai/admin/models")) {
+        return {
+          models: [
+            {
+              id: "img-2",
+              name: "gpt-image-2",
+              code: "openai/gpt-image-2",
+              capability: "image",
+              enabled: true,
+              configured_routes: [
+                {
+                  id: "rt-img-2",
+                  channel_id: "ch-openai",
+                  channel_name: "OpenAI",
+                  channel_preset_id: "openai",
+                  channel_api_format: "openai",
+                  channel_enabled: true,
+                  enabled: true,
+                  has_active_credential: true,
+                  protocol: "openai_image",
+                  upstream_model_id: "gpt-image-2",
+                  can_review_media: registered,
+                  review_currency: registered ? "USD" : "",
+                },
+              ],
+            },
+          ],
+        };
+      }
+      return {};
+    });
+
+    renderWithSWR(
+      <ChannelPricingReview
+        channelID="ch-openai"
+        selections={[{ upstream_model_id: "gpt-image-2" }]}
+        onClose={() => {}}
+        onSaved={() => {}}
+      />,
+    );
+
+    expect(await screen.findByText("填写模型规格与计费")).toBeTruthy();
+    fireEvent.change(
+      screen.getByLabelText("文本输入单价（USD / 百万 Token）"),
+      { target: { value: "5" } },
+    );
+    fireEvent.change(
+      screen.getByLabelText("图像输出单价（USD / 百万 Token）"),
+      { target: { value: "30" } },
+    );
+    fireEvent.click(screen.getByRole("button", { name: "保存规格并进入试算" }));
+
+    await waitFor(() => {
+      const post = calls.find(
+        (c) =>
+          c.url.endsWith("/api/ai/admin/catalog-tariffs") &&
+          c.method === "POST",
+      );
+      expect(post?.body).toMatchObject({
+        route_id: "rt-img-2",
+        currency: "USD",
+        input_rate: "5",
+        output_rate: "30",
+        image_sizes: ["1024x1024", "1536x1024", "1024x1536"],
+        max_outputs: 1,
+      });
+    });
+    expect(
+      await screen.findByRole("button", { name: "试算价格与积分" }),
+    ).toBeTruthy();
+  });
 });

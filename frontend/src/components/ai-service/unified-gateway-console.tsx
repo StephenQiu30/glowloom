@@ -912,7 +912,9 @@ export function UnifiedGatewayConsole({
             modelTrigger.current.focus();
           }
         }}
-        model={editingModel}
+        model={
+          models.find((item) => item.id === editingModel?.id) ?? editingModel
+        }
         open={Boolean(editingModel)}
         onOpenChange={(v) => {
           if (!v) setEditingModel(undefined);

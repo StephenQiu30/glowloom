@@ -47,6 +47,10 @@ import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 import { ModelUnitPrices, mediaPriceRows } from "./model-unit-prices";
 import { MediaPricingReview, canReviewMedia } from "./media-pricing-review";
+import {
+  CustomCatalogTariffForm,
+  customTariffKind,
+} from "./custom-catalog-tariff-form";
 import { creationModeLabel } from "@/components/generation/creation-contract";
 import { releaseManaged } from "./gateway-labels";
 import { updateAiGatewayModel } from "@/api/aiGateway";
@@ -302,7 +306,7 @@ export function ModelRoutesSheet({
           <DialogDescription>
             <code className="text-xs break-all">{model.code}</code>
             {managed
-              ? " · 线路和价格随审核版本发布。"
+              ? " · 配置该模型的规格、线路与计费。"
               : " · 优先调用数值较小的线路，同优先级按权重分配。"}
           </DialogDescription>
         </DialogHeader>
@@ -363,6 +367,18 @@ export function ModelRoutesSheet({
                       onPublished={() => {
                         onOpenChange(false);
                         void onSaved();
+                      }}
+                    />
+                  ))}
+                {model.configured_routes
+                  ?.filter((r) => customTariffKind(model, r) !== null)
+                  .map((route) => (
+                    <CustomCatalogTariffForm
+                      key={route.id}
+                      model={model}
+                      route={route}
+                      onRegistered={async () => {
+                        await onSaved();
                       }}
                     />
                   ))}

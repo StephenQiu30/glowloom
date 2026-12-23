@@ -164,3 +164,25 @@ func (h *Handler) previewMediaRoute(c *gin.Context) {
 	}
 	c.JSON(200, out)
 }
+
+// @Summary 为未收录模型录入官方或协议计费目录
+// @ID registerCatalogTariff
+// @Tags ai-gateway
+// @Accept json
+// @Produce json
+// @Param body body pg.RegisterCatalogTariffInput true "自定义模型计费目录"
+// @Success 200 {object} pg.RegisterCatalogTariffResult
+// @Router /api/ai/admin/catalog-tariffs [post]
+func (h *Handler) registerCatalogTariff(c *gin.Context) {
+	var in pg.RegisterCatalogTariffInput
+	if bindOnboarding(c, 4096, &in) != nil {
+		problem(c, domain.ErrInvalid)
+		return
+	}
+	out, err := h.store(identityhttp.Principal(c)).RegisterCatalogTariff(c.Request.Context(), in)
+	if err != nil {
+		problem(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, out)
+}

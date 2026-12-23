@@ -43,6 +43,10 @@ import { Spinner } from "@/components/ui/spinner";
 import { MediaPricingReview, canReviewMedia } from "./media-pricing-review";
 import { DirectTextReview } from "./direct-text-review";
 import { PublishedTerms } from "./model-routes-sheet";
+import {
+  CustomCatalogTariffForm,
+  customTariffKind,
+} from "./custom-catalog-tariff-form";
 
 // Fixed comparison scenario only. Never derive a sale price from rounded CNY.
 const example = {
@@ -248,6 +252,18 @@ export function ChannelPricingReview({
                           onPublished={() => {
                             void mutate();
                             void onSaved();
+                          }}
+                        />
+                      ) : model &&
+                        route &&
+                        !active &&
+                        customTariffKind(model, route) ? (
+                        <CustomCatalogTariffForm
+                          model={model}
+                          route={route}
+                          onRegistered={async () => {
+                            await mutate();
+                            await onSaved();
                           }}
                         />
                       ) : (

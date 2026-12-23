@@ -291,23 +291,26 @@ CREATE VIEW ai.direct_text_candidate AS
  JOIN LATERAL (
    SELECT v.id AS upstream_revision_id,t.id AS reference_id,t.service_tier,v.snapshot_key,s.url AS source_url,
           s.observed_at,p.context_tokens,p.max_output_tokens,p.supports_stream,
-          t.currency,CASE WHEN u.provider='openai' THEN 'openai_chat_text_v1' ELSE 'deepseek_chat_text_v1' END AS driver,
-          CASE WHEN t.service_tier='standard_context' THEN coalesce(v.retire_at,timestamptz '9999-12-31 00:00:00+00') WHEN u.provider='openai' THEN v.retire_at ELSE least(v.retire_at,timestamptz '2028-01-01 00:00:00+08') END AS valid_until
+          t.currency,CASE WHEN u.provider='deepseek' THEN 'deepseek_chat_text_v1' ELSE 'openai_chat_text_v1' END AS driver,
+          CASE WHEN t.service_tier='standard_context' THEN coalesce(v.retire_at,timestamptz '9999-12-31 00:00:00+00')
+               WHEN u.region='custom' THEN coalesce(v.retire_at,timestamptz '9999-12-31 00:00:00+00')
+               WHEN u.provider='openai' THEN v.retire_at
+               ELSE least(v.retire_at,timestamptz '2028-01-01 00:00:00+08') END AS valid_until
    FROM catalog.upstream_model u
    JOIN catalog.upstream_revision v ON v.upstream_model_id=u.id
    JOIN catalog.source_evidence d ON d.id=v.source_id
    JOIN catalog.text_profile p ON p.upstream_revision_id=v.id
    JOIN catalog.reference_tariff t ON t.upstream_revision_id=v.id AND (
     (u.provider='deepseek' AND u.region='cn' AND t.service_tier='deepseek_cn_through_2027' AND t.currency='CNY')
-    OR (u.provider='openai' AND u.region='global' AND ((v.retire_at IS NOT NULL AND t.service_tier='standard') OR t.service_tier='standard_context') AND t.currency='USD'))
+    OR (u.provider='openai' AND u.region='global' AND ((v.retire_at IS NOT NULL AND t.service_tier='standard') OR t.service_tier='standard_context') AND t.currency='USD')
+    OR (u.region='custom' AND t.service_tier='standard'))
    JOIN catalog.source_evidence s ON s.id=t.source_id AND s.kind='tariff'
    WHERE u.provider=ch.preset_id AND u.protocol=r.protocol
      AND u.base_url=ch.base_url AND u.upstream_id=r.upstream_model_id
-   ORDER BY d.observed_at DESC,s.observed_at DESC,v.id,t.id LIMIT 1
+   ORDER BY d.observed_at DESC,s.observed_at DESC,v.snapshot_key DESC,v.id,t.id LIMIT 1
  ) ref ON ref.valid_until>clock_timestamp()
  WHERE m.capability='chat' AND m.archived_at IS NULL AND r.protocol='openai_chat' AND r.variants_json='[]'
-   AND ch.api_format='openai' AND ((ch.preset_id='deepseek' AND ch.base_url='https://api.deepseek.com/v1')
-    OR (ch.preset_id='openai' AND ch.base_url='https://api.openai.com/v1'))
+   AND ch.api_format IN ('openai','volcengine_ark')
    AND ch.headers_json='{}' AND NOT (ch.retired_models_json @> jsonb_build_array(r.upstream_model_id));
 GRANT SELECT ON ai.direct_text_candidate TO glowloom_app,glowloom_execution;
 
@@ -340,10 +343,11 @@ CREATE VIEW ai.direct_media_candidate AS
     (u.provider='volcengine_ark' AND u.region='cn-beijing' AND t.currency='CNY' AND r.protocol='ark_'||m.capability
       AND ch.api_format='volcengine_ark' AND ch.base_url='https://ark.cn-beijing.volces.com/api/v3')
     OR (u.provider='openai' AND u.region='global' AND t.currency='USD' AND r.protocol='openai_image' AND m.capability='image'
-      AND ch.api_format='openai' AND ch.base_url='https://api.openai.com/v1'))
+      AND ch.api_format='openai' AND ch.base_url='https://api.openai.com/v1')
+    OR u.region='custom')
      AND u.protocol=r.protocol AND u.base_url=ch.base_url AND u.upstream_id=r.upstream_model_id
      AND v.response_model=u.upstream_id AND mp.payload->>'lifecycle'='active'
-   ORDER BY s.observed_at DESC,v.id LIMIT 1
+   ORDER BY s.observed_at DESC,v.snapshot_key DESC,v.id LIMIT 1
  ) ref ON ref.valid_until>clock_timestamp()
  WHERE m.capability IN ('image','video') AND m.archived_at IS NULL AND r.variants_json='[]'
    AND ch.headers_json='{}' AND NOT (ch.retired_models_json @> jsonb_build_array(r.upstream_model_id));
@@ -417,3 +421,321 @@ BEGIN
 END $review$;
 REVOKE ALL ON FUNCTION ai.review_direct_route(uuid,uuid,uuid,uuid,uuid,numeric,text,text,boolean,numeric) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION ai.review_direct_route(uuid,uuid,uuid,uuid,uuid,numeric,text,text,boolean,numeric) TO glowloom_app,glowloom_execution;
+
+-- Controlled admin entry point for registering model specs and pricing for
+-- models not yet present in the built-in catalog seeds (or updating them).
+CREATE FUNCTION ai.register_catalog_tariff(
+ p_actor uuid, p_session uuid, p_route uuid, p_currency text, p_source_url text,
+ p_input_rate numeric, p_cached_rate numeric, p_output_rate numeric,
+ p_context_tokens bigint, p_max_output_tokens bigint, p_supports_stream boolean,
+ p_per_image_rate numeric,
+ p_image_sizes text[], p_max_outputs integer,
+ p_video_resolutions text[], p_min_duration integer, p_max_duration integer, p_video_rate numeric
+) RETURNS TABLE(upstream_revision_id uuid, reference_id uuid)
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $catalog_entry$
+DECLARE
+ target record;
+ stamp timestamptz := clock_timestamp();
+ today date := (stamp AT TIME ZONE 'UTC')::date;
+ snap text := 'custom-' || to_char(stamp AT TIME ZONE 'UTC', 'YYYYMMDDHH24MISSMS') || '-' || substr(gen_random_uuid()::text, 1, 6);
+ model_ev uuid := gen_random_uuid();
+ param_ev uuid := gen_random_uuid();
+ tariff_ev uuid := gen_random_uuid();
+ up_model uuid;
+ up_rev uuid := gen_random_uuid();
+ ref_id uuid := gen_random_uuid();
+ v_source text;
+ v_preset_ver uuid;
+ v_model_key text;
+ v_ordinal integer;
+ v_payload jsonb;
+ v_tariff jsonb;
+ v_video_est jsonb;
+ v_video_def jsonb;
+ v_res_obj jsonb;
+ v_sizes jsonb;
+ v_res_list text[];
+ v_res text;
+ v_max_out integer := greatest(1, least(coalesce(p_max_outputs, 1), 8));
+ v_min_dur integer := greatest(1, least(coalesce(p_min_duration, 4), 30));
+ v_max_dur integer;
+ v_region text;
+BEGIN
+ IF p_currency IS NULL OR p_currency NOT IN ('USD','CNY') THEN
+  RETURN;
+ END IF;
+ PERFORM 1 FROM identity."user" u JOIN identity.user_session s ON s.account_id=u.id
+ WHERE u.id=p_actor AND u.status='active' AND NOT u.is_delete AND u.platform_role='platform_admin'
+ AND s.id=p_session AND s.revoked_at IS NULL AND s.absolute_expires_at>stamp FOR SHARE OF u,s;
+ IF NOT FOUND THEN RETURN; END IF;
+
+ SELECT m.id AS model_id, m.name AS model_name, m.capability,
+        r.id AS route_id, r.protocol, r.upstream_model_id,
+        ch.preset_id, ch.api_format, ch.base_url
+ INTO target
+ FROM ai.logical_model m
+ JOIN ai.logical_model_route r ON r.revision_id=m.active_revision_id
+ JOIN ai.channel ch ON ch.id=r.channel_id
+ WHERE r.id=p_route AND m.archived_at IS NULL AND ch.deleted_at IS NULL;
+ IF NOT FOUND OR target.base_url NOT LIKE 'https://%' THEN RETURN; END IF;
+
+ v_source := coalesce(nullif(btrim(p_source_url), ''), target.base_url);
+ IF v_source NOT LIKE 'https://%' THEN RETURN; END IF;
+
+ IF target.capability='chat' AND target.protocol='openai_chat' THEN
+  IF p_input_rate IS NULL OR p_cached_rate IS NULL OR p_output_rate IS NULL
+     OR p_input_rate<=0 OR p_cached_rate<=0 OR p_output_rate<=0
+     OR greatest(p_input_rate,p_cached_rate,p_output_rate)>=100000000
+     OR p_context_tokens IS NULL OR p_context_tokens<=0
+     OR p_max_output_tokens IS NULL OR p_max_output_tokens<1 OR p_max_output_tokens>p_context_tokens THEN
+   RETURN;
+  END IF;
+  INSERT INTO catalog.source_evidence(id,kind,url,observed_at,locator) VALUES
+   (model_ev,'model',v_source,today,'admin-custom:'||target.upstream_model_id||':'||snap),
+   (param_ev,'parameters',v_source,today,'admin-custom:'||target.upstream_model_id||':'||snap),
+   (tariff_ev,'tariff',v_source,today,'admin-custom:'||target.upstream_model_id||':'||snap);
+  SELECT id INTO up_model FROM catalog.upstream_model
+  WHERE provider=target.preset_id AND protocol=target.protocol
+    AND base_url=target.base_url AND region='custom' AND upstream_id=target.upstream_model_id;
+  IF up_model IS NULL THEN
+   up_model := gen_random_uuid();
+   INSERT INTO catalog.upstream_model(id,provider,protocol,region,upstream_id,display_name,base_url,is_alias)
+   VALUES(up_model,target.preset_id,target.protocol,'custom',target.upstream_model_id,
+          coalesce(nullif(btrim(target.model_name),''),target.upstream_model_id),target.base_url,false);
+  END IF;
+  INSERT INTO catalog.upstream_revision(id,upstream_model_id,snapshot_key,source_id,response_model)
+  VALUES(up_rev,up_model,snap,model_ev,target.upstream_model_id);
+  INSERT INTO catalog.text_profile(upstream_revision_id,context_tokens,max_output_tokens,supports_stream,
+   supports_tools,supports_images,parameter_source_id,temperature_min,temperature_max,top_p_min,top_p_max,max_stop_sequences)
+  VALUES(up_rev,p_context_tokens,p_max_output_tokens,coalesce(p_supports_stream,true),false,false,param_ev,0,2,0,1,4);
+  INSERT INTO catalog.reference_tariff(id,upstream_revision_id,source_id,service_tier,currency,input_rate,cached_rate,output_rate)
+  VALUES(ref_id,up_rev,tariff_ev,'standard',p_currency,p_input_rate,p_cached_rate,p_output_rate);
+  upstream_revision_id := up_rev;
+  reference_id := ref_id;
+  RETURN NEXT;
+  RETURN;
+ END IF;
+
+ IF target.capability='image' THEN
+  IF p_per_image_rate IS NOT NULL AND p_per_image_rate>0 AND p_per_image_rate<100000000 THEN
+   v_tariff := jsonb_build_object(
+    'meter','ark_image_pixels_v1',
+    'image',jsonb_build_object(
+     'free_reference_images',0,
+     'reference_unit_price','0',
+     'tiers',jsonb_build_array(jsonb_build_object('max_pixels',0,'unit_price',p_per_image_rate::text))
+    )
+   );
+  ELSIF p_input_rate IS NOT NULL AND p_output_rate IS NOT NULL
+        AND p_input_rate>0 AND p_output_rate>0 AND greatest(p_input_rate,p_output_rate)<100000000 THEN
+   v_tariff := jsonb_build_object(
+    'meter','image_tokens_v1',
+    'unit_price',p_input_rate::text,
+    'unit_size',1000000,
+    'output_token_price',p_output_rate::text
+   );
+  ELSE
+   RETURN;
+  END IF;
+
+  SELECT id INTO v_preset_ver FROM catalog.provider_preset_version
+  WHERE payload->'config'->>'base_url'=target.base_url
+  ORDER BY id LIMIT 1;
+  IF v_preset_ver IS NULL THEN
+   v_preset_ver := CASE WHEN target.preset_id='volcengine_ark'
+    THEN '6da07a14-0000-4000-8000-000000000001'::uuid
+    ELSE '6da07a11-0000-4000-8000-000000000009'::uuid END;
+  END IF;
+  v_region := 'custom';
+  IF p_image_sizes IS NOT NULL AND cardinality(p_image_sizes)>0 THEN
+   v_sizes := to_jsonb(p_image_sizes);
+  ELSE
+   v_sizes := '["1024x1024","1536x1024","1024x1536"]'::jsonb;
+  END IF;
+
+  INSERT INTO catalog.source_evidence(id,kind,url,observed_at,locator) VALUES
+   (model_ev,'model',v_source,today,'admin-custom:'||target.upstream_model_id||':'||snap),
+   (param_ev,'parameters',v_source,today,'admin-custom:'||target.upstream_model_id||':'||snap),
+   (tariff_ev,'tariff',v_source,today,'admin-custom:'||target.upstream_model_id||':'||snap);
+
+  SELECT id INTO up_model FROM catalog.upstream_model
+  WHERE provider=target.preset_id AND protocol=target.protocol
+    AND base_url=target.base_url AND region=v_region AND upstream_id=target.upstream_model_id;
+  IF up_model IS NULL THEN
+   up_model := gen_random_uuid();
+   INSERT INTO catalog.upstream_model(id,provider,protocol,region,upstream_id,display_name,base_url,is_alias)
+   VALUES(up_model,target.preset_id,target.protocol,v_region,target.upstream_model_id,
+          coalesce(nullif(btrim(target.model_name),''),target.upstream_model_id),target.base_url,false);
+  END IF;
+
+  SELECT model_key INTO v_model_key FROM catalog.model_preset
+  WHERE preset_version_id=v_preset_ver
+    AND payload->>'adapter_key'=target.preset_id
+    AND payload->>'provider_model_id'=target.upstream_model_id
+    AND payload->>'capability'='image.generate'
+  LIMIT 1;
+  IF v_model_key IS NULL THEN
+   v_model_key := 'custom-' || substr(md5(v_preset_ver::text || ':' || target.upstream_model_id), 1, 16);
+   SELECT coalesce(max(ordinal), 0) + 1 INTO v_ordinal FROM catalog.model_preset WHERE preset_version_id=v_preset_ver;
+   v_payload := jsonb_build_object(
+    'key', v_model_key,
+    'adapter_key', target.preset_id,
+    'capability', 'image.generate',
+    'display_name', coalesce(nullif(btrim(target.model_name),''),target.upstream_model_id),
+    'provider_model_id', target.upstream_model_id,
+    'lifecycle', 'active',
+    'modes', jsonb_build_array('text2image'),
+    'max_outputs', v_max_out,
+    'requires_model_selection', false,
+    'source_url', v_source,
+    'reviewed_at', to_char(today, 'YYYY-MM-DD'),
+    'metering_strategy', CASE WHEN v_tariff->>'meter'='image_tokens_v1' THEN 'image_token_buckets_v1' ELSE 'image_pixels_v1' END,
+    'execution', jsonb_build_object(
+     'expected_max_ms', 120000,
+     'supports_query', false,
+     'limits', jsonb_build_object('max_outputs', v_max_out),
+     'param_schema', CASE WHEN v_tariff->>'meter'='image_tokens_v1' THEN
+       jsonb_build_array(
+        jsonb_build_object('field','size','label','图像尺寸','component','select','type','string','default',v_sizes->>0,'enum',v_sizes),
+        jsonb_build_object('field','quality','label','画质','component','select','type','string','default','medium','enum',jsonb_build_array('low','medium','high'))
+       )
+     ELSE
+       jsonb_build_array(
+        jsonb_build_object('field','size','label','图像尺寸','component','select','type','string','default',v_sizes->>0,'enum',v_sizes)
+       )
+     END
+    )
+   );
+   INSERT INTO catalog.model_preset(preset_version_id,model_key,ordinal,payload,content_hash)
+   VALUES(v_preset_ver,v_model_key,v_ordinal,v_payload,encode(sha256(convert_to(v_payload::text,'UTF8')),'hex'));
+  END IF;
+
+  INSERT INTO catalog.upstream_revision(id,upstream_model_id,snapshot_key,source_id,response_model)
+  VALUES(up_rev,up_model,snap,model_ev,target.upstream_model_id);
+  INSERT INTO catalog.reference_tariff(id,upstream_revision_id,source_id,service_tier,currency)
+  VALUES(ref_id,up_rev,tariff_ev,'media',p_currency);
+  INSERT INTO catalog.media_profile(upstream_revision_id,preset_version_id,model_key,parameter_source_id,reference_id,image_tariff)
+  VALUES(up_rev,v_preset_ver,v_model_key,param_ev,ref_id,v_tariff);
+  upstream_revision_id := up_rev;
+  reference_id := ref_id;
+  RETURN NEXT;
+  RETURN;
+ END IF;
+
+ IF target.capability='video' THEN
+  IF p_video_rate IS NULL OR p_video_rate<=0 OR p_video_rate>=100000000 THEN
+   RETURN;
+  END IF;
+  v_max_dur := greatest(v_min_dur, least(coalesce(p_max_duration, 12), 30));
+  v_res_list := ARRAY(
+   SELECT DISTINCT x FROM unnest(coalesce(p_video_resolutions, ARRAY['720p','1080p'])) AS x
+   WHERE x IN ('480p','720p','1080p','4k')
+  );
+  IF cardinality(v_res_list)=0 THEN
+   v_res_list := ARRAY['720p'];
+  END IF;
+
+  SELECT jsonb_object_agg(r, jsonb_build_object(
+   'cny_per_million_without_video', p_video_rate::text,
+   'cny_per_million_with_video', p_video_rate::text,
+   'geometries', CASE r
+    WHEN '480p' THEN '{"16:9":{"width":854,"height":480},"9:16":{"width":480,"height":854},"4:3":{"width":640,"height":480},"3:4":{"width":480,"height":640},"1:1":{"width":640,"height":640},"21:9":{"width":960,"height":416}}'::jsonb
+    WHEN '720p' THEN '{"16:9":{"width":1280,"height":720},"9:16":{"width":720,"height":1280},"4:3":{"width":960,"height":720},"3:4":{"width":720,"height":960},"1:1":{"width":960,"height":960},"21:9":{"width":1440,"height":624}}'::jsonb
+    WHEN '1080p' THEN '{"16:9":{"width":1920,"height":1080},"9:16":{"width":1080,"height":1920},"4:3":{"width":1440,"height":1080},"3:4":{"width":1080,"height":1440},"1:1":{"width":1440,"height":1440},"21:9":{"width":2160,"height":928}}'::jsonb
+    ELSE '{"16:9":{"width":3840,"height":2160},"9:16":{"width":2160,"height":3840},"4:3":{"width":2880,"height":2160},"3:4":{"width":2160,"height":2880},"1:1":{"width":2880,"height":2880},"21:9":{"width":4320,"height":1856}}'::jsonb
+   END
+  )) INTO v_res_obj FROM unnest(v_res_list) AS r;
+
+  v_res := CASE WHEN '720p' = ANY(v_res_list) THEN '720p' ELSE v_res_list[1] END;
+  v_video_est := jsonb_build_object(
+   'frames_per_second', 24,
+   'pixels_per_token', 1024,
+   'min_reference_seconds', 0,
+   'max_reference_seconds', 0,
+   'min_output_seconds', v_min_dur,
+   'max_output_seconds', v_max_dur,
+   'resolutions', v_res_obj
+  );
+  v_video_def := jsonb_build_object(
+   'resolution', v_res,
+   'ratio', '16:9',
+   'test_duration_seconds', greatest(v_min_dur, least(5, v_max_dur)),
+   'test_prompt', '固定机位，窗边的白色陶瓷杯冒着蒸汽，背景虚化，自然日光。',
+   'concurrency', 2,
+   'rpm', 30
+  );
+
+  SELECT id INTO v_preset_ver FROM catalog.provider_preset_version
+  WHERE payload->'config'->>'base_url'=target.base_url
+  ORDER BY id LIMIT 1;
+  IF v_preset_ver IS NULL THEN
+   v_preset_ver := '6da07a14-0000-4000-8000-000000000001'::uuid;
+  END IF;
+  v_region := 'custom';
+
+  INSERT INTO catalog.source_evidence(id,kind,url,observed_at,locator) VALUES
+   (model_ev,'model',v_source,today,'admin-custom:'||target.upstream_model_id||':'||snap),
+   (param_ev,'parameters',v_source,today,'admin-custom:'||target.upstream_model_id||':'||snap),
+   (tariff_ev,'tariff',v_source,today,'admin-custom:'||target.upstream_model_id||':'||snap);
+
+  SELECT id INTO up_model FROM catalog.upstream_model
+  WHERE provider=target.preset_id AND protocol=target.protocol
+    AND base_url=target.base_url AND region=v_region AND upstream_id=target.upstream_model_id;
+  IF up_model IS NULL THEN
+   up_model := gen_random_uuid();
+   INSERT INTO catalog.upstream_model(id,provider,protocol,region,upstream_id,display_name,base_url,is_alias)
+   VALUES(up_model,target.preset_id,target.protocol,v_region,target.upstream_model_id,
+          coalesce(nullif(btrim(target.model_name),''),target.upstream_model_id),target.base_url,false);
+  END IF;
+
+  SELECT model_key INTO v_model_key FROM catalog.model_preset
+  WHERE preset_version_id=v_preset_ver
+    AND payload->>'adapter_key'=target.preset_id
+    AND payload->>'provider_model_id'=target.upstream_model_id
+    AND payload->>'capability'='video.generate'
+  LIMIT 1;
+  IF v_model_key IS NULL THEN
+   v_model_key := 'custom-' || substr(md5(v_preset_ver::text || ':' || target.upstream_model_id), 1, 16);
+   SELECT coalesce(max(ordinal), 0) + 1 INTO v_ordinal FROM catalog.model_preset WHERE preset_version_id=v_preset_ver;
+   v_payload := jsonb_build_object(
+    'key', v_model_key,
+    'adapter_key', target.preset_id,
+    'capability', 'video.generate',
+    'display_name', coalesce(nullif(btrim(target.model_name),''),target.upstream_model_id),
+    'provider_model_id', target.upstream_model_id,
+    'lifecycle', 'active',
+    'modes', jsonb_build_array('text2video','image2video'),
+    'max_outputs', 1,
+    'requires_model_selection', false,
+    'source_url', v_source,
+    'reviewed_at', to_char(today, 'YYYY-MM-DD'),
+    'metering_strategy', 'seedance_video_tokens_v1',
+    'execution', jsonb_build_object(
+     'expected_max_ms', 300000,
+     'supports_query', true,
+     'limits', jsonb_build_object('max_outputs', 1),
+     'param_schema', jsonb_build_array(
+      jsonb_build_object('field','resolution','label','分辨率','component','select','type','string','default',v_res,'enum',to_jsonb(v_res_list)),
+      jsonb_build_object('field','ratio','label','宽高比','component','select','type','string','default','16:9','enum',jsonb_build_array('16:9','9:16','4:3','3:4','1:1','21:9')),
+      jsonb_build_object('field','duration','label','时长（秒）','component','input','type','integer','default',greatest(v_min_dur, least(5, v_max_dur)),'min',v_min_dur,'max',v_max_dur)
+     )
+    )
+   );
+   INSERT INTO catalog.model_preset(preset_version_id,model_key,ordinal,payload,content_hash)
+   VALUES(v_preset_ver,v_model_key,v_ordinal,v_payload,encode(sha256(convert_to(v_payload::text,'UTF8')),'hex'));
+  END IF;
+
+  INSERT INTO catalog.upstream_revision(id,upstream_model_id,snapshot_key,source_id,response_model)
+  VALUES(up_rev,up_model,snap,model_ev,target.upstream_model_id);
+  INSERT INTO catalog.reference_tariff(id,upstream_revision_id,source_id,service_tier,currency)
+  VALUES(ref_id,up_rev,tariff_ev,'media',p_currency);
+  INSERT INTO catalog.media_profile(upstream_revision_id,preset_version_id,model_key,parameter_source_id,reference_id,video_estimate,video_defaults)
+  VALUES(up_rev,v_preset_ver,v_model_key,param_ev,ref_id,v_video_est,v_video_def);
+  upstream_revision_id := up_rev;
+  reference_id := ref_id;
+  RETURN NEXT;
+  RETURN;
+ END IF;
+END $catalog_entry$;
+REVOKE ALL ON FUNCTION ai.register_catalog_tariff(uuid,uuid,uuid,text,text,numeric,numeric,numeric,bigint,bigint,boolean,numeric,text[],integer,text[],integer,integer,numeric) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION ai.register_catalog_tariff(uuid,uuid,uuid,text,text,numeric,numeric,numeric,bigint,bigint,boolean,numeric,text[],integer,text[],integer,integer,numeric) TO glowloom_app,glowloom_execution;

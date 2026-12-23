@@ -7284,6 +7284,30 @@ declare namespace API {
     references?: ReferenceInput[];
   };
 
+  type RegisterCatalogTariffInput = {
+    cached_rate?: string;
+    context_tokens?: number;
+    currency?: string;
+    image_sizes?: string[];
+    input_rate?: string;
+    max_duration?: number;
+    max_output_tokens?: number;
+    max_outputs?: number;
+    min_duration?: number;
+    output_rate?: string;
+    per_image_rate?: string;
+    route_id?: string;
+    source_url?: string;
+    supports_stream?: boolean;
+    video_rate?: string;
+    video_resolutions?: string[];
+  };
+
+  type RegisterCatalogTariffResult = {
+    reference_id?: string;
+    upstream_revision_id?: string;
+  };
+
   type RegisteredGraderInfo = {
     description: string;
     id: string;

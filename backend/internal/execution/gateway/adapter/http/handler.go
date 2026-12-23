@@ -94,6 +94,7 @@ func (h *Handler) RegisterWalletAndBilling(session *gin.RouterGroup) {
 	session.POST("/ai/admin/text-releases/confirm", h.confirmDirect)
 	session.POST("/ai/admin/media-releases/preview", h.previewMediaRoute)
 	session.POST("/ai/admin/media-releases/confirm", h.confirmMediaRoute)
+	session.POST("/ai/admin/catalog-tariffs", h.registerCatalogTariff)
 	session.POST("/ai/admin/model-releases", h.publishModelRelease)
 }
 

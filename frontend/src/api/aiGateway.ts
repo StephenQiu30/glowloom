@@ -33,6 +33,24 @@ export async function setAiProjectBudget(
   });
 }
 
+/** 为未收录模型录入官方或协议计费目录 POST /api/ai/admin/catalog-tariffs */
+export async function registerCatalogTariff(
+  body: API.RegisterCatalogTariffInput,
+  options?: RequestOptions,
+) {
+  return request<API.RegisterCatalogTariffResult>(
+    "/api/ai/admin/catalog-tariffs",
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      data: body,
+      ...(options || {}),
+    },
+  );
+}
+
 /** 获取所有已接入供应商渠道 GET /api/ai/admin/channels */
 export async function listAiGatewayChannels(options?: RequestOptions) {
   return request<API.GatewayChannelsResponse>("/api/ai/admin/channels", {
