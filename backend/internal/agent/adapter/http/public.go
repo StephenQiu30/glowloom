@@ -139,6 +139,7 @@ func (h *PublicHandler) Register(g *gin.RouterGroup) {
 	g.POST("/projects/:pid/agent/sessions/:sid/runs", h.Start)
 	g.GET("/projects/:pid/agent/sessions/:sid/runs/:rid", h.Run)
 	g.GET("/projects/:pid/agent/sessions/:sid/runs/:rid/interaction", h.RunInteraction)
+	g.POST("/projects/:pid/agent/sessions/:sid/runs/:rid/inputs", h.SubmitRunInput)
 	g.POST("/projects/:pid/agent/sessions/:sid/runs/:rid/interaction", h.RespondRunInteraction)
 	g.POST("/projects/:pid/agent/sessions/:sid/runs/:rid/commands", h.Command)
 	g.GET("/projects/:pid/agent/sessions/:sid/runs/:rid/events", h.Events)

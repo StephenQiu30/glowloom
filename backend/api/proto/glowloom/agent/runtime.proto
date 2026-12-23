@@ -23,6 +23,7 @@ service AgentRuntime {
   rpc ListMessages(ListMessagesRequest) returns (MessagePayloadResponse);
   rpc GetMessage(GetMessageRequest) returns (MessagePayloadResponse);
 
+  rpc SubmitRunInput(SubmitRunInputRequest) returns (SubmitRunInputResponse);
   rpc GetRunInteraction(GetRunInteractionRequest) returns (RunInteractionResponse);
   rpc RespondRunInteraction(RespondRunInteractionRequest) returns (RunInteractionResponse);
   rpc ApplyDecision(ApplyDecisionRequest) returns (DecisionPayloadResponse);
@@ -173,6 +174,27 @@ message GetMessageRequest {
 
 // Non-financial interactions belong to the running session. An answer never
 // carries a proposal, an operation ID, a tool grant or a payment instruction.
+// A live text submission has no authority to approve or restart a job.
+message SubmitRunInputRequest {
+  Identity identity = 1;
+  string session_id = 2;
+  string run_id = 3;
+  string attempt = 4;
+  string request_id = 5;
+  string mode = 6;
+  string content = 7;
+  bool replay_only = 8;
+}
+
+message SubmitRunInputResponse {
+  int32 status_code = 1;
+  string error_code = 2;
+  string run_id = 3;
+  string request_id = 4;
+  string attempt = 5;
+  int64 sequence = 6;
+}
+
 message GetRunInteractionRequest {
   Identity identity = 1;
   string run_id = 2;

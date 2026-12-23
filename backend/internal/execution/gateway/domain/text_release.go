@@ -75,6 +75,8 @@ func (m Model) validRelease() bool {
 			return false
 		}
 		switch r.Driver {
+		case ImageTokens:
+			return m.Capability == "image.generate" && m.Price.MediaTariff != nil && m.Price.MediaTariff.Meter == ImageTokens && len(m.Modes) == 1 && m.Modes[0] == "text2image" && m.VideoMetering == nil
 		case ArkImagePixels:
 			return m.Capability == "image.generate" && m.Price.MediaTariff != nil && m.Price.MediaTariff.Meter == ArkImagePixels && m.VideoMetering == nil
 		case ArkVideoTokens:
@@ -109,6 +111,9 @@ func (m Model) validRelease() bool {
 // Cache reads are included in the input total.
 func (m Model) CheckTextUsage(u Usage, quote TextQuote) error {
 	expected := Usage{Input: u.Input, CacheRead: u.CacheRead, Output: u.Output}
+	if m.Price.TextTariff != nil && len(m.Price.TextTariff.Tiers) == 2 {
+		expected.CacheWrite = u.CacheWrite
+	}
 	if m.Price.TextTariff != nil && m.Price.TextTariff.Schedule != "" {
 		expected.BillingStartedAt, expected.BillingReceivedAt = u.BillingStartedAt, u.BillingReceivedAt
 		if _, err := m.Price.TextTariff.offPeak(u); err != nil {
@@ -139,11 +144,23 @@ func (p Price) TextMetrics(u Usage) (map[string]int64, error) {
 		}
 	}
 	q := u.TextUnits()
+	if len(p.TextTariff.Tiers) == 2 {
+		if u.Input >= p.TextTariff.Tiers[1].FromInput {
+			prefix = "long."
+		}
+		return map[string]int64{prefix + "input": q.Input, prefix + "cached_input": q.CacheRead, prefix + "cache_write": q.CacheWrite, prefix + "output": q.Output}, nil
+	}
 	return map[string]int64{prefix + "input": q.Input, prefix + "cached_input": q.CacheRead, prefix + "output": q.Output}, nil
 }
 
 // TextUnitPrices is an exact per-million CNY projection, never a billing input.
 type TextUnitPrices struct {
+	CacheWrite  string `json:"cache_write,omitempty"`
+	LongFrom    int64  `json:"long_from,omitempty"`
+	LongInput   string `json:"long_input,omitempty"`
+	LongCached  string `json:"long_cached,omitempty"`
+	LongWrite   string `json:"long_write,omitempty"`
+	LongOutput  string `json:"long_output,omitempty"`
 	Input       string `json:"input"`
 	CachedInput string `json:"cached_input"`
 	Output      string `json:"output"`
@@ -152,10 +169,26 @@ type TextUnitPrices struct {
 // FlatTextCNY projects a validated single-band release for catalog display.
 // No rounding to micro-units or credits until real usage is aggregated.
 func (p Price) FlatTextCNY() (TextUnitPrices, error) {
-	if p.Validate() != nil || p.TextTariff == nil || len(p.TextTariff.Tiers) != 1 || p.TextTariff.OffPeak != nil {
+	if p.Validate() != nil || p.TextTariff == nil || len(p.TextTariff.Tiers) > 2 || p.TextTariff.OffPeak != nil {
 		return TextUnitPrices{}, ErrInvalid
 	}
-	return p.textUnitPrices(p.TextTariff.Tiers[0].TextRates)
+	out, err := p.textUnitPrices(p.TextTariff.Tiers[0].TextRates)
+	if err != nil || len(p.TextTariff.Tiers) != 2 {
+		return out, err
+	}
+	long := p.TextTariff.Tiers[1]
+	out.LongFrom = long.FromInput
+	second, err := p.textUnitPrices(long.TextRates)
+	if err != nil {
+		return out, err
+	}
+	out.LongInput, out.LongCached, out.LongOutput = second.Input, second.CachedInput, second.Output
+	out.CacheWrite, err = p.UnitCNY(p.TextTariff.Tiers[0].CacheWrite)
+	if err != nil {
+		return out, err
+	}
+	out.LongWrite, err = p.UnitCNY(long.CacheWrite)
+	return out, err
 }
 
 // TextBandsCNY projects both reviewed windows without choosing a price by display time.

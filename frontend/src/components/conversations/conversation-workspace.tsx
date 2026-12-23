@@ -1,4 +1,5 @@
 "use client";
+import { RunInputComposer,appendConversationDraft } from "./run-input-composer";
 import { mediaBinding } from "@/components/generation/reference-source";
 import { readProjectMediaPreview } from "@/components/media/project-preview";
 import { useSpaceSwitchGuard } from "@/components/spaces/space-switch-guard";
@@ -149,8 +150,8 @@ export function ConversationWorkspace({
   homeGeneration?: boolean;
 }) {
   const c = useConversation({ ...options, independent });
-  // A creator question is a known, durable wait. Keep other unresolved runs
-  // and all submission/transport errors visible.
+  // An outstanding submission with a healthy live owner is expected. Keep
+  // other unresolved runs and every transport/submission error visible.
   const currentRun = c.activeRunID
     ? c.runMap[c.activeRunID]?.snapshot
     : undefined;
@@ -161,8 +162,10 @@ export function ConversationWorkspace({
         e.event_type === "interaction.requested" ||
         e.event_type === "interaction.resolved",
     )?.event_type === "interaction.requested";
+  const running = currentRun?.state.status === "running" &&
+    currentRun.execution_available && c.connection==="connected";
   const unresolved = c.unresolved.some(
-    (id) => !waiting || id !== currentRun?.root_run_id,
+    id=>id!==currentRun?.root_run_id || !(waiting||running),
   );
   const sceneDelivery = c.activeRunID
     ? c.runMap[c.activeRunID]?.snapshot.events?.findLast(
@@ -200,17 +203,6 @@ export function ConversationWorkspace({
     homeGeneration ||
     canvasStart;
   const authorized = options.enabled && options.writable !== false && !c.denied;
-  const lastId = c.summaries.at(-1)?.root_run_id;
-  const last = lastId ? c.runMap?.[lastId] : undefined;
-  const showNext =
-    hasMessages &&
-    last?.snapshot.state.status === "completed" &&
-    !last.snapshot.history_incomplete &&
-    !c.active &&
-    !c.methodFixed &&
-    c.phase === "idle" &&
-    !c.skillCatalogError &&
-    !alternateComposer;
   const choices =
     authorized &&
     !c.skillsLoading &&
@@ -219,16 +211,7 @@ export function ConversationWorkspace({
       ? c.skills.filter(isVersionedSkill).filter((skill) => skill.enabled)
       : [];
   const homeEntry = homeGeneration || canvasStart;
-  const suggestedSkills = showNext
-    ? (last.intent?.recommended_pins ?? [])
-        .flatMap(({ name, digest }) => {
-          const matches = choices.filter(
-            (s) => s.builtin_name === name && s.resource_hash === digest,
-          );
-          return matches.length === 1 ? matches : [];
-        })
-        .filter((item, i, all) => all.indexOf(item) === i)
-    : !hasMessages &&
+  const suggestedSkills = !hasMessages &&
         (homeEntry || panel === "canvas" || options.generationKind)
       ? choices.slice(
           0,
@@ -415,10 +398,10 @@ export function ConversationWorkspace({
       aria-label="推荐技能"
       className={cn(
         "max-w-full",
-        (panel !== "canvas" || showNext) && "mt-3",
+        panel !== "canvas" && "mt-3",
         homeEntry &&
           "mt-4 [scrollbar-width:none] flex-nowrap justify-center-safe overflow-x-auto overscroll-x-contain [&>button]:shrink-0",
-        panel === "canvas" && !showNext && "w-full max-w-80",
+        panel === "canvas" &&  "w-full max-w-80",
       )}
     >
       {retrySkills && (
@@ -441,7 +424,7 @@ export function ConversationWorkspace({
               "max-w-full truncate aria-pressed:bg-accent pointer-coarse:min-h-11",
               (panel === "canvas" || homeEntry) &&
                 "h-9 border-foreground/5 bg-foreground/[0.04] py-0 hover:bg-foreground/[0.08] dark:bg-foreground/[0.04] dark:hover:bg-foreground/[0.08]",
-              panel === "canvas" && !showNext && "px-5",
+              panel === "canvas" &&  "px-5",
             )}
             aria-pressed={selected}
             disabled={c.active || c.phase !== "idle"}
@@ -462,7 +445,7 @@ export function ConversationWorkspace({
           </EmptyStateSuggestion>
         );
       })}
-      {homeEntry && !showNext && choices.length > suggestedSkills.length && (
+      {homeEntry &&  choices.length > suggestedSkills.length && (
         <EmptyStateSuggestion
           index={suggestedSkills.length}
           className="h-9 py-0 pointer-coarse:min-h-11"
@@ -618,21 +601,7 @@ export function ConversationWorkspace({
                   paragraph.content[0].text === prompt,
               );
               if (!hasStarter) {
-                c.changeDraft({
-                  ...c.draft,
-                  document: {
-                    ...c.draft.document,
-                    content: [
-                      ...(content.some((paragraph) => paragraph.content?.length)
-                        ? content
-                        : []),
-                      {
-                        type: "paragraph",
-                        content: [{ type: "text", text: prompt }],
-                      },
-                    ],
-                  },
-                });
+                appendConversationDraft(c,prompt);
               }
             }
             composer.current?.focusPrompt();
@@ -734,7 +703,6 @@ export function ConversationWorkspace({
             />
           </FieldSet>
         )}
-        {showNext && skillSuggestions}
         {options.writable === false ? (
           <p className="px-4 pb-4 text-sm text-muted-foreground">
             {panel ? "当前画布为只读。" : "当前空间为只读。"}
@@ -742,6 +710,7 @@ export function ConversationWorkspace({
           </p>
         ) : (
           (alternateComposer?.(projectActions, settingsTriggerId) ?? (
+            <RunInputComposer key={identity} enabled={authorized && !waiting} conversation={c} projectID={options.projectID}>
             <ConversationComposer
               drama={!!options.studioContext}
               key={identity}
@@ -776,6 +745,7 @@ export function ConversationWorkspace({
               homeGeneration={homeGeneration || standalone}
               textReference={textReference}
             />
+            </RunInputComposer>
           ))
         )}
         {!hasMessages && homeEntry && panel !== "canvas" && skillSuggestions}

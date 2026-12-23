@@ -453,3 +453,54 @@ func TestJimengOriginalVideoDurationBillsOnceAndKeepsSupplierInvoiceSeparate(t *
 		})
 	}
 }
+
+func TestReleasedCreationQuote(t *testing.T) {
+	f := mediaReviews(t, "doubao-seedance-2-6-261215")
+	ctx := t.Context()
+	m := f.publishMedia(ctx, t)
+	project := entrypointProject(t, f.db, f.actor)
+	version, mode := m.VersionID().String(), "text2video"
+	c := aigateway.Creation{Runtime: &aigateway.Runtime{DB: f.db}, Authorize: f.auth}
+	for _, tc := range []struct {
+		res, credits string
+		tokens       int64
+	}{{"720p", "76", 108000}, {"1080p", "188", 243000}, {"4k", "302", 972000}} {
+		d := prompt.Draft{SchemaVersion: 1, ModelVersion: &version, Mode: &mode, Params: map[string]any{"duration": float64(5), "resolution": tc.res, "ratio": "16:9"}, Document: prompt.Document{Type: "doc", Content: []prompt.Paragraph{{Type: "paragraph"}}}, References: []prompt.Reference{}, LabelState: prompt.LabelState{HighWater: map[string]int64{"image": 0, "video": 0, "audio": 0, "subject": 0}, Allocations: map[string]prompt.LabelAllocation{}}}
+		e, err := c.Estimate(ctx, f.actor, project, d)
+		require.NoError(t, err)
+		require.Equal(t, tc.credits, e.Credits)
+		require.Equal(t, fmt.Sprint(tc.tokens), e.Quantity)
+		params, err := json.Marshal(d.Params)
+		require.NoError(t, err)
+		q, err := c.Quote(ctx, f.actor, project, uuid.NewString(), operationhttp.QuoteItemRequest{ModelKey: m.Name, Capability: m.Capability, Mode: mode, Prompt: "Fixture", Params: params, OutputCount: 1})
+		require.NoError(t, err)
+		require.Contains(t, string(q.QuoteDetail), `"reserved_credits":"`+tc.credits+`"`)
+		require.Contains(t, string(q.QuoteDetail), fmt.Sprintf(`"estimated_tokens":%d`, tc.tokens))
+	}
+}
+
+func verifyImageQuote(t *testing.T, f *releaseFixture, m domain.Model) {
+	t.Helper()
+	ctx := t.Context()
+	project := entrypointProject(t, f.db, f.actor)
+	version, mode := m.VersionID().String(), "text2image"
+	c := aigateway.Creation{Runtime: &aigateway.Runtime{DB: f.db}, Authorize: f.auth}
+	d := prompt.Draft{SchemaVersion: 1, ModelVersion: &version, Mode: &mode, Params: map[string]any{"size": "1024x1024", "quality": "medium"}, Document: prompt.Document{Type: "doc", Content: []prompt.Paragraph{{Type: "paragraph"}}}, References: []prompt.Reference{}, LabelState: prompt.LabelState{HighWater: map[string]int64{"image": 0, "video": 0, "audio": 0, "subject": 0}, Allocations: map[string]prompt.LabelAllocation{}}}
+	e, err := c.Estimate(ctx, f.actor, project, d)
+	require.NoError(t, err)
+
+	require.Equal(t, "estimate", e.Kind)
+	params, err := json.Marshal(d.Params)
+	require.NoError(t, err)
+	q, err := c.Quote(ctx, f.actor, project, uuid.NewString(), operationhttp.QuoteItemRequest{ModelKey: m.Name, Capability: m.Capability, Mode: mode, Prompt: "Fixture", Params: params, OutputCount: 1})
+	require.NoError(t, err)
+	require.Contains(t, string(q.QuoteDetail), `"reserved_credits":"`+e.Credits+`"`)
+}
+
+func verifyTextQuote(t *testing.T, f *releaseFixture, m domain.Model) {
+	t.Helper()
+	c := aigateway.Creation{Runtime: &aigateway.Runtime{DB: f.db}, Authorize: f.auth}
+	q, err := c.Quote(t.Context(), f.actor, entrypointProject(t, f.db, f.actor), uuid.NewString(), operationhttp.QuoteItemRequest{ModelKey: m.Name, Capability: "text.generate", Mode: "text_to_text", Prompt: "Fixture", Params: json.RawMessage(`{"max_tokens":100}`), OutputCount: 1})
+	require.NoError(t, err)
+	require.Positive(t, q.QuoteMicros)
+}

@@ -626,52 +626,14 @@ it("图片示例可翻页，选择示例只写入当前模式，其他模式有�
   }
 });
 
-it("只为最近完成的对话提供仍可用的原版推荐，点选不自动发送", () => {
-  const method = {
-    ...featured,
-    builtin_name: "material-check",
-    resource_hash: "d".repeat(64),
-    name: "素材说明核查",
-    role: "continuity_reviewer",
-  };
-  const opts = {
-    summaries: [{ root_run_id: "run" }] as ConversationController["summaries"],
-    runMap: {
-      run: {
-        snapshot: { state: { status: "completed" } },
-        intent: {
-          recommended_pins: [
-            { name: method.builtin_name, digest: method.resource_hash },
-          ],
-        },
-      },
-    } as unknown as ConversationController["runMap"],
-    skills: [featured, method],
-  };
-  const c = setup(opts);
-  const view = render(<ConversationWorkspace {...props} sessionID="one" />);
-  expect(screen.queryByText(featured.name)).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: method.name }));
-  expect(c.changeSettings).toHaveBeenCalledWith({
-    skills: [
-      expect.objectContaining({
-        builtin_name: method.builtin_name,
-        resource_hash: method.resource_hash,
-      }),
-    ],
+it("对话完成后保持原有技能，不自动推荐或切换", () => {
+  const c = setup({
+    summaries: [{root_run_id:"run"}] as ConversationController["summaries"],
+    runMap:{run:{snapshot:{state:{status:"completed"}}}} as unknown as ConversationController["runMap"],
+    skills:[featured],
   });
+  render(<ConversationWorkspace {...props} sessionID="one" />);
+  expect(screen.queryByRole("group",{name:"推荐技能"})).toBeNull();
+  expect(c.changeSettings).not.toHaveBeenCalled();
   expect(c.send).not.toHaveBeenCalled();
-  expect(c.changeDraft).not.toHaveBeenCalled();
-  for (const state of [
-    { skills: [{ ...method, resource_hash: "e".repeat(64) }] },
-    { skills: [] },
-    { skills: [{ ...method, enabled: false }] },
-    { methodFixed: true },
-    { active: true },
-    { denied: true },
-  ]) {
-    setup({ ...opts, ...state });
-    view.rerender(<ConversationWorkspace {...props} sessionID="one" />);
-    expect(screen.queryByRole("group", { name: "推荐技能" })).toBeNull();
-  }
 });

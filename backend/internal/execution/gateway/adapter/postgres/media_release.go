@@ -41,11 +41,11 @@ func compileMedia(tx *gorm.DB, revision uuid.UUID, mode string, approved []byte,
  FROM catalog.media_profile f
  JOIN catalog.provider_preset_version v ON v.id=f.preset_version_id
  JOIN catalog.model_preset m ON m.preset_version_id=v.id AND m.model_key=f.model_key
- JOIN catalog.reference_tariff t ON t.id=f.reference_id AND t.service_tier='media' AND t.currency='CNY'
+ JOIN catalog.reference_tariff t ON t.id=f.reference_id AND t.service_tier='media'
  JOIN catalog.source_evidence e ON e.id=t.source_id AND e.kind='tariff'
  JOIN catalog.source_evidence params ON params.id=f.parameter_source_id AND params.kind='parameters'
  WHERE f.upstream_revision_id=? AND m.payload->>'lifecycle'='active'
- AND m.payload->>'adapter_key'='volcengine_ark' AND m.payload->>'capability'=? AND m.payload->>'provider_model_id'=?
+ AND m.payload->>'adapter_key' IN ('volcengine_ark','openai') AND m.payload->>'capability'=? AND m.payload->>'provider_model_id'=?
  AND v.payload->'config'->>'base_url'=?`, revision, mode+".generate", route.UpstreamModel, route.BaseURL).Scan(&row)
 	if q.Error != nil {
 		return empty, nil, uuid.Nil, q.Error
@@ -83,21 +83,21 @@ func compileMedia(tx *gorm.DB, revision uuid.UUID, mode string, approved []byte,
 // Commercial discounts and markup are attached to the version, not its units.
 func readMediaPrices(tx *gorm.DB, reference uuid.UUID, r *domain.ModelRelease, base domain.Price, until time.Time) (releasePrice, releasePrice, error) {
 	var rows []struct {
-		ID                   uuid.UUID
-		ValidUntil           time.Time
-		VersionNo            int64
-		Multiplier, Discount string
+		ID                       uuid.UUID
+		ValidUntil               time.Time
+		VersionNo                int64
+		Multiplier, Discount, FX string
 	}
-	q := tx.Raw(`SELECT t.id,t.version_no,t.valid_until,t.multiplier::text,t.discount::text
+	q := tx.Raw(`SELECT t.id,t.version_no,t.valid_until,t.fx::text AS fx,t.multiplier::text,t.discount::text
  FROM ai.tariff_version t
- WHERE t.id IN (?,?) AND t.reference_id=? AND t.currency='CNY' AND t.fx=1
+ WHERE t.id IN (?,?) AND t.reference_id=? AND t.currency=? AND (t.currency='USD' OR t.fx=1)
  AND t.valid_from<=clock_timestamp() AND t.valid_until>?
  AND EXISTS(SELECT 1 FROM ai.tariff_item WHERE tariff_version_id=t.id)
  AND NOT EXISTS (
     SELECT 1 FROM (SELECT metric,rate,unit_quantity FROM catalog.reference_item WHERE reference_id=?) expected
     FULL JOIN (SELECT metric,rate,unit_quantity FROM ai.tariff_item WHERE tariff_version_id=t.id) actual USING(metric)
     WHERE expected.rate IS DISTINCT FROM actual.rate OR expected.unit_quantity IS DISTINCT FROM actual.unit_quantity)`,
-		r.SaleVersionID, r.PurchaseVersionID, reference, until, reference).Scan(&rows)
+		r.SaleVersionID, r.PurchaseVersionID, reference, base.Currency, until, reference).Scan(&rows)
 	if q.Error != nil {
 		return releasePrice{}, releasePrice{}, q.Error
 	}
@@ -107,6 +107,7 @@ func readMediaPrices(tx *gorm.DB, reference uuid.UUID, r *domain.ModelRelease, b
 	prices := make(map[uuid.UUID]releasePrice, 2)
 	for _, row := range rows {
 		price := base
+		price.FX = row.FX
 		price.Multiplier, price.Discount = row.Multiplier, row.Discount
 		if price.Validate() != nil {
 			return releasePrice{}, releasePrice{}, domain.ErrUnavailable

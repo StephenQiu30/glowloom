@@ -247,7 +247,6 @@ func compareReviewRoutes(t *testing.T, client *http.Client, base, question strin
 		}
 	}
 	const expert = "material-check"
-	var offered string
 	for _, route := range []string{"", "proposal-questions", expert} {
 		label := route
 		if label == "" {
@@ -261,10 +260,6 @@ func compareReviewRoutes(t *testing.T, client *http.Client, base, question strin
 			if route != "" {
 				digest := methods[route]
 				require.Len(t, digest, 64)
-				if route == expert {
-					require.Equal(t, digest, offered)
-					digest = offered
-				}
 				manifest["builtin_skills"] = []map[string]string{{"name": route, "digest": digest}}
 			}
 			body := map[string]any{"request_id": uuid.NewString(), "expected_execution_revision": 0, "canvas_id": canvasID, "input": boundaryDraft(question), "budget_micros": 1000000, "manifest": manifest}
@@ -278,21 +273,11 @@ func compareReviewRoutes(t *testing.T, client *http.Client, base, question strin
 			for _, event := range snap.Events {
 				switch event.EventType {
 				case "run.completed":
-					if route != "" {
-						continue
-					}
-					raw, err := json.Marshal(event.Payload["intent"])
-					require.NoError(t, err)
-					var intent struct {
-						Pins []struct{ Name, Digest string } `json:"recommended_pins"`
-					}
-					require.NoError(t, json.Unmarshal(raw, &intent))
-					for _, pin := range intent.Pins {
-						if pin.Name == expert {
-							offered = pin.Digest
-						}
-					}
-					require.Equal(t, methods[expert], offered, "intent %s", raw)
+					// Pi sees the approved catalogue directly. No classifier may inject a pin.
+					require.NotContains(t, event.Payload, "intent")
+				case "skill.applied":
+					require.NotEmpty(t, route)
+					require.Equal(t,methods[route],event.Payload["skill_digest"])
 				case "delegation.started":
 					started++
 					require.Equal(t, "material_check_expert", event.Payload["expert_id"])

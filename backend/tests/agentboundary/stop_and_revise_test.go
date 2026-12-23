@@ -157,6 +157,16 @@ func TestStopBeforeRevisingCanvas(t *testing.T) {
 }
 func isolatedCanvasMCP(t *testing.T, env nodeEnvironment, boundary *agentwire.Boundary, scope domain.Scope, notify func(uuid.UUID)) (*gorm.DB, *canvaswire.LifecycleClient) {
 	t.Helper()
+	return serveCanvasMCP(t, env, boundary, scope, notify, nil)
+}
+
+type liveCanvasRoutes struct {
+	authorize canvaswire.ProjectSocketAuthority
+	bind      func(*gorm.DB, canvaswire.LiveRuntime, *canvaswire.AuthorityClient) func(uuid.UUID)
+}
+
+func serveCanvasMCP(t *testing.T, env nodeEnvironment, boundary *agentwire.Boundary, scope domain.Scope, notify func(uuid.UUID), live *liveCanvasRoutes) (*gorm.DB, *canvaswire.LifecycleClient) {
+	t.Helper()
 	ctx := t.Context()
 	dsn := requiredDSN(t, "GLOWLOOM_TEST_CANVAS_SERVICE_DB_DSN")
 	db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{})
@@ -167,7 +177,9 @@ func isolatedCanvasMCP(t *testing.T, env nodeEnvironment, boundary *agentwire.Bo
 	var safe bool
 	require.NoError(t, db.Raw("SELECT current_user='glowloom_canvas' AND NOT EXISTS(SELECT FROM pg_namespace WHERE nspname IN ('agent','workspace','media','identity','agent_business'))").Row().Scan(&safe))
 	require.True(t, safe, "use a restricted Canvas-only database")
-	require.NoError(t, env.db.Exec("UPDATE workspace.project SET independent_canvas=true,initial_canvas_id=? WHERE id=?", *scope.CanvasID, scope.ProjectID).Error)
+	if scope.CanvasID != nil {
+		require.NoError(t, env.db.Exec("UPDATE workspace.project SET independent_canvas=true,initial_canvas_id=? WHERE id=?", *scope.CanvasID, scope.ProjectID).Error)
+	}
 	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", "127.0.0.1:0")
 	require.NoError(t, err)
 	rpc := grpc.NewServer()
@@ -177,7 +189,11 @@ func isolatedCanvasMCP(t *testing.T, env nodeEnvironment, boundary *agentwire.Bo
 	t.Cleanup(server.Close)
 	runtime := canvasfixture.RuntimeClient(t)
 	pb.RegisterCanvasLifecycleServer(rpc, canvaswire.NewLifecycleServer(pgcanvas.NewServiceLifecycle(db), lifecycleToken).WithMutations(db, runtime))
-	pb.RegisterCanvasAuthorityServer(rpc, canvaswire.NewAuthorityServer(boundary.Store, nil, authToken, server.URL).WithGrantProjectAuthority(canvaswire.WorkspaceGrantProjectAuthority(env.db)).WithMediaFacts(env.db))
+	socketServer := canvaswire.NewAuthorityServer(boundary.Store, nil, authToken, server.URL).WithGrantProjectAuthority(canvaswire.WorkspaceGrantProjectAuthority(env.db)).WithMediaFacts(env.db)
+	if live != nil {
+		socketServer.WithProjectSocketAuthority(live.authorize)
+	}
+	pb.RegisterCanvasAuthorityServer(rpc, socketServer)
 	go func() { _ = rpc.Serve(listener) }()
 	t.Cleanup(rpc.Stop)
 	origin := "grpc://" + listener.Addr().String()
@@ -187,10 +203,22 @@ func isolatedCanvasMCP(t *testing.T, env nodeEnvironment, boundary *agentwire.Bo
 	lifecycle, err := canvaswire.NewLifecycleClient(origin, lifecycleToken)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = lifecycle.Close() })
-	state, err := lifecycle.RegisterProject(ctx, canvas.ProjectRegistration{OperationID: uuid.New(), ProjectID: scope.ProjectID, CanvasID: *scope.CanvasID, OrgID: scope.OrgID, ScopeID: scope.ScopeID, Name: "再看一遍"})
-	require.NoError(t, err)
-	require.Equal(t, canvas.ProjectRegistered, state)
+	if scope.CanvasID != nil {
+		state, err := lifecycle.RegisterProject(ctx, canvas.ProjectRegistration{OperationID: uuid.New(), ProjectID: scope.ProjectID, CanvasID: *scope.CanvasID, OrgID: scope.OrgID, ScopeID: scope.ScopeID, Name: "再看一遍"})
+		require.NoError(t, err)
+		require.Equal(t, canvas.ProjectRegistered, state)
+	}
 	boundary.WithCanvasBindings(lifecycle)
+	if live != nil {
+		signal := live.bind(db, runtime, authority)
+		observer := notify
+		notify = func(id uuid.UUID) {
+			signal(id)
+			if observer != nil {
+				observer(id)
+			}
+		}
+	}
 	api.Any("/internal/canvas-mcp", gin.WrapH(agentwire.NewIndependentCanvasMCP(db, authority, runtime, notify)))
 	t.Setenv("GLOWLOOM_AGENT_CANVAS_MCP_ORIGIN", server.URL)
 	return db, lifecycle

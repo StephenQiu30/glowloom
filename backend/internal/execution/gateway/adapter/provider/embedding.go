@@ -59,14 +59,14 @@ func (c *Client) sendEmbedding(ctx context.Context, d application.Dispatch, key 
 		if json.Unmarshal(reply.Usage.Buckets, &details) != nil {
 			return out, domain.ErrUnknown
 		}
-		text, err := count(details, "text_tokens", true)
+		text, err := domain.UsageCount(details, "text_tokens", true)
 		if err != nil || text != reply.Usage.PromptTokens {
 			return out, domain.ErrUnknown
 		}
 		// A text-only purchase cannot settle non-text input at the text rate.
 		delete(details, "text_tokens")
 		for bucket := range details {
-			n, err := count(details, bucket, true)
+			n, err := domain.UsageCount(details, bucket, true)
 			if err != nil || n != 0 {
 				return out, domain.ErrUnknown
 			}

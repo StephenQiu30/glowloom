@@ -235,6 +235,12 @@ type ChannelModelSelection struct {
 
 // TextRatesCNY uses decimal strings per million tokens.
 type TextRatesCNY struct {
+	CacheWrite  string `json:"cache_write,omitempty"`
+	LongFrom    int64  `json:"long_from,omitempty"`
+	LongInput   string `json:"long_input,omitempty"`
+	LongCached  string `json:"long_cached,omitempty"`
+	LongWrite   string `json:"long_write,omitempty"`
+	LongOutput  string `json:"long_output,omitempty"`
 	Input       string `json:"input"`
 	CachedInput string `json:"cached_input"`
 	Output      string `json:"output"`

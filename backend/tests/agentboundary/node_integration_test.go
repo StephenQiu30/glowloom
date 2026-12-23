@@ -394,7 +394,7 @@ func TestNodeProductionGRPCBoundary(t *testing.T) {
 	case <-entered:
 	case <-time.After(15 * time.Second):
 		body := requestJSON(t, client, "GET", runURL, nil, nil, 200)
-		t.Fatalf("production Mastra Agent never reached Go model capability; snapshot=%s", body)
+		t.Fatalf("production Pi Agent never reached Go model capability; snapshot=%s", body)
 	}
 	afterReorder.Store(true)
 	var repeated runtimeclient.AcceptedRun
@@ -423,7 +423,7 @@ func TestNodeProductionGRPCBoundary(t *testing.T) {
 	releaseModel()
 	final := waitState(t, client, runURL, "completed")
 	if models.Load() != 2 || tools.Load() != 1 {
-		t.Fatalf("expected two Mastra model calls and one tool: state=%+v model=%d tool=%d", final.State, models.Load(), tools.Load())
+		t.Fatalf("expected two Pi model calls and one tool: state=%+v model=%d tool=%d", final.State, models.Load(), tools.Load())
 	}
 	if !bytes.Contains(requestJSON(t, client, "GET", runURL, nil, nil, 200), []byte("Boundary fixture completed")) {
 		t.Fatal("public run snapshot omitted the committed final answer")
@@ -666,7 +666,7 @@ func (env nodeEnvironment) startEndpoints(t *testing.T, businessOrigin, runtimeT
 	processContext, cancelProcess := context.WithCancel(context.WithoutCancel(t.Context()))
 	cmd := exec.CommandContext(processContext, env.binary, "--enable-source-maps", env.entrypoint)
 	cmd.Dir = env.dir
-	cmd.Env = append(os.Environ(), "GLOWLOOM_AGENT_HTTP_ADDR="+addr, "GLOWLOOM_AGENT_GRPC_ADDR="+grpcAddr, "GLOWLOOM_AGENT_DB_DSN="+env.dsn, "GLOWLOOM_AGENT_BUSINESS_ORIGIN="+businessOrigin, "GLOWLOOM_AGENT_SERVICE_TOKEN="+runtimeToken, "GLOWLOOM_AGENT_BUSINESS_TOKEN="+businessToken, "GLOWLOOM_AGENT_POOL_MAX=4", "GLOWLOOM_AGENT_LEASE_MS=10000", "GLOWLOOM_LOG_LEVEL=error")
+	cmd.Env = append(os.Environ(), "GLOWLOOM_AGENT_BUSINESS_GRPC_ADDR="+env.servePiDispatch(t, businessOrigin, businessToken), "GLOWLOOM_AGENT_HTTP_ADDR="+addr, "GLOWLOOM_AGENT_GRPC_ADDR="+grpcAddr, "GLOWLOOM_AGENT_DB_DSN="+env.dsn, "GLOWLOOM_AGENT_BUSINESS_ORIGIN="+businessOrigin, "GLOWLOOM_AGENT_SERVICE_TOKEN="+runtimeToken, "GLOWLOOM_AGENT_BUSINESS_TOKEN="+businessToken, "GLOWLOOM_AGENT_POOL_MAX=4", "GLOWLOOM_AGENT_LEASE_MS=10000", "GLOWLOOM_LOG_LEVEL=error")
 	logs := &lockedLog{}
 	cmd.Stdout, cmd.Stderr = logs, logs
 	if err := cmd.Start(); err != nil {

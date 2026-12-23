@@ -21,6 +21,8 @@ export function mediaPriceRows({
 }
 
 function mediaRateLabel(metric: string, previous?: string, onlyLayers = false) {
+  if (metric === "input") return "文本输入";
+  if (metric === "output") return "图像输出";
   const [kind, source, band] = metric.split(".");
   if (kind === "video")
     return `${band} · ${source === "reference" ? "含参考视频" : "无参考视频"}`;
@@ -51,36 +53,42 @@ export function ModelUnitPrices({
   chat?: boolean;
 }) {
   return (
-    <section className="space-y-2">
+    <section className="flex flex-col gap-2">
       <h3 className="font-medium">
-        单价（元 / {image ? "张" : "百万 Token"}）
+        单价（元 /{" "}
+        {image && !items.some((item) => item.metric === "input")
+          ? "张"
+          : "百万 Token"}
+        ）
       </h3>
-      <Table
-        aria-label={
-          chat ? "文本模型单价" : image ? "图像模型单价" : "视频模型单价"
-        }
-      >
-        <TableHeader>
-          <TableRow>
-            <TableHead>计费项</TableHead>
-            <TableHead className="text-right">售价</TableHead>
-            <TableHead className="text-right">采购价</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {items.map(({ metric, label, sale, purchase }) => (
-            <TableRow key={metric}>
-              <TableCell className="whitespace-normal">{label}</TableCell>
-              <TableCell className="text-right tabular-nums">
-                {sale ?? "—"}
-              </TableCell>
-              <TableCell className="text-right tabular-nums">
-                {purchase ?? "—"}
-              </TableCell>
+      <div className="overflow-hidden rounded-lg border">
+        <Table
+          aria-label={
+            chat ? "文本模型单价" : image ? "图像模型单价" : "视频模型单价"
+          }
+        >
+          <TableHeader>
+            <TableRow>
+              <TableHead>计费项</TableHead>
+              <TableHead className="text-right">售价</TableHead>
+              <TableHead className="text-right">采购价</TableHead>
             </TableRow>
-          ))}
-        </TableBody>
-      </Table>
+          </TableHeader>
+          <TableBody>
+            {items.map(({ metric, label, sale, purchase }) => (
+              <TableRow key={metric}>
+                <TableCell className="whitespace-normal">{label}</TableCell>
+                <TableCell className="text-right tabular-nums">
+                  {sale ?? "—"}
+                </TableCell>
+                <TableCell className="text-right tabular-nums">
+                  {purchase ?? "—"}
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </div>
     </section>
   );
 }

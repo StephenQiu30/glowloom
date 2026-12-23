@@ -1,8 +1,6 @@
 package domain
 
 import (
-	"strings"
-
 	"github.com/google/uuid"
 )
 
@@ -13,11 +11,6 @@ func (in DecisionInput) Validate() error {
 	}
 	switch in.Action {
 	case "approve", "reject", "pause", "resume", "stop":
-		return nil
-	case "steer", "follow_up":
-		if strings.TrimSpace(in.Content) == "" {
-			return ErrInvalid
-		}
 		return nil
 	default:
 		return ErrInvalid

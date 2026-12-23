@@ -381,7 +381,7 @@ func mediaReceipt(d application.Dispatch, result operation.GenerationResult) (do
 		}
 		if tariff := d.Call.Model.Price.MediaTariff; tariff != nil {
 			if tariff.UsesAuthorizedCeiling() {
-				usage, actualErr := imageUsage(tariff.Meter, result.Usage)
+				usage, actualErr := domain.ImageUsage(tariff.Meter, result.Usage)
 				if actualErr != nil {
 					receipt.PurchasePending = true
 					return receipt, nil

@@ -196,7 +196,9 @@ ORDER BY r.created_at DESC LIMIT 21`, call.Model.ID, modelReleaseID(call.Model),
 func (s *Store) catalogueImageCost(ctx context.Context, model domain.Model, size, quality string) (int64, error) {
 	price := model.Price
 	adapter, upstream := "", ""
-	if price.Source != nil {
+	if model.Release != nil && model.Release.Driver == domain.ImageTokens {
+		adapter, upstream = "openai", model.Release.ResponseModel
+	} else if price.Source != nil {
 		adapter, upstream = price.Source.Adapter, price.Source.Upstream
 	}
 	var rows []struct{ Data []byte }

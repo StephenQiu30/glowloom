@@ -55,7 +55,7 @@ func TestPublicBuiltinSkillUsesPrivateCanvasAndPinnedRuntime(t *testing.T) {
 				}
 			}
 			for _, tool := range model.Tools {
-				if strings.HasPrefix(tool.Name, "delegate_") || strings.HasPrefix(tool.Name, "glowloom_") {
+				if tool.Name == "delegate" || strings.HasPrefix(tool.Name, "glowloom_") {
 					return domain.CallResult{}, fmt.Errorf("unexpected project tool in text-only method: %s", tool.Name)
 				}
 			}

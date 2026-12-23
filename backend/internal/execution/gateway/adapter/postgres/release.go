@@ -143,6 +143,10 @@ func loadPlan(tx *gorm.DB, id uuid.UUID, use planUse) (domain.Model, domain.Rout
         AND v.base_url='https://api.deepseek.com/v1' AND NOT s.supports_pi_tools))
     AND s.max_input_tokens<=p.context_tokens AND s.max_output_tokens<=p.max_output_tokens
     AND (NOT s.supports_stream OR p.supports_stream) AND (NOT s.supports_pi_tools OR p.supports_tools))
+ OR (s.mode='image' AND s.driver_version='image_tokens_v1' AND upstream.provider='openai'
+    AND upstream.protocol='openai_image' AND upstream.region='global' AND NOT upstream.is_alias
+    AND u.response_model=v.upstream_id AND ch.api_format='openai' AND ch.preset_id='openai'
+    AND v.base_url='https://api.openai.com/v1')
  OR (s.mode IN ('image','video') AND upstream.provider='volcengine_ark'
     AND upstream.protocol='ark_'||s.mode AND upstream.region='cn-beijing' AND NOT upstream.is_alias
     AND u.response_model=v.upstream_id AND ch.api_format='volcengine_ark'

@@ -492,6 +492,28 @@ export async function subscribeAgentEvents(
   );
 }
 
+/** 纠偏当前创作或排队追问 POST /api/projects/${param0}/agent/sessions/${param1}/runs/${param2}/inputs */
+export async function submitRunInput(
+  // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
+  params: API.submitRunInputParams,
+  body: API.RunInput,
+  options?: RequestOptions,
+) {
+  const { pid: param0, sid: param1, rid: param2, ...queryParams } = params;
+  return request<any>(
+    `/api/projects/${param0}/agent/sessions/${param1}/runs/${param2}/inputs`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      params: { ...queryParams },
+      data: body,
+      ...(options || {}),
+    },
+  );
+}
+
 /** 读取运行中的补充或审核请求 GET /api/projects/${param0}/agent/sessions/${param1}/runs/${param2}/interaction */
 export async function getRunInteraction(
   // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)

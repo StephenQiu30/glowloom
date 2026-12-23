@@ -4,10 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -38,22 +36,19 @@ func (p admissionOnlyProvider) Send(context.Context, gatewayapp.Dispatch, func(j
 func publicApprovalEnvironment(t *testing.T) (nodeEnvironment, identity.Principal, domain.Scope) {
 	t.Helper()
 	env := boundaryEnvironment(t)
-	approvalWorkerQueue(t)
 	actor, project := agentfixture.CreationProject(t, env.db)
 	scope := domain.Scope{ActorID: actor.ID, OrgID: actor.OrgID, ScopeID: actor.ScopeID, ProjectID: project}
 	return env, actor, scope
 }
 
-func approvalWorkerQueue(t *testing.T) {
+func servePublicApproval(t *testing.T, env nodeEnvironment, actor identity.Principal, scope domain.Scope, boundary *agentwire.Boundary, routes ...func(*gin.RouterGroup)) (*http.Client, string, func()) {
 	t.Helper()
-	address := os.Getenv("GLOWLOOM_TEST_TEMPORAL_ADDRESS")
-	host, _, err := net.SplitHostPort(address)
-	require.NoError(t, err, "GLOWLOOM_TEST_TEMPORAL_ADDRESS must specify the isolated Temporal server")
-	require.Contains(t, []string{"127.0.0.1", "localhost", "::1"}, host)
-	t.Setenv("GLOWLOOM_AGENT_TEMPORAL_ADDRESS", address)
-	t.Setenv("GLOWLOOM_AGENT_TEMPORAL_TASK_QUEUE", "boundary-batch-"+uuid.NewString())
+	return serveAgentAPI(t,env,scope,boundary,func(g *gin.RouterGroup){
+      g.Use(func(c *gin.Context){c.Set("principal",actor)})
+  },routes...)
 }
-func servePublicApproval(t *testing.T, env nodeEnvironment, actor identity.Principal, scope domain.Scope, boundary *agentwire.Boundary) (*http.Client, string, func()) {
+
+func serveAgentAPI(t *testing.T, env nodeEnvironment, scope domain.Scope, boundary *agentwire.Boundary, configure func(*gin.RouterGroup), routes ...func(*gin.RouterGroup)) (*http.Client, string, func()) {
 	t.Helper()
 	runtimeToken, businessToken := uuid.NewString(), uuid.NewString()
 	router := gin.New()
@@ -70,9 +65,13 @@ func servePublicApproval(t *testing.T, env nodeEnvironment, actor identity.Princ
 	stopRelay := func() { cancel(); <-done }
 	t.Cleanup(stopRelay)
 	publicRouter := gin.New()
-	group := publicRouter.Group("/api", func(c *gin.Context) { c.Set("principal", actor) })
-	agenthttp.NewPublicHandler(boundary.Store, boundary.Store, client).WithTurnarounds(boundary).WithConversationInputs(quotedFixture{fixtureInputs{scope: scope}, client}).WithCanvasAccess(boundary.CheckCanvas).Register(group)
+	group := publicRouter.Group("/api")
+  configure(group)
+	agenthttp.NewPublicHandler(boundary.Store, boundary.Store, client).WithTurnarounds(boundary).WithConversationInputs(quotedFixture{fixtureInputs{scope: scope}, client}).WithCanvasAccess(boundary.CheckCanvas).WithPrivateCanvas(boundary.CreatePersonalCanvas).WithControlStatus(boundary.Store).Register(group)
 	agenthttp.RegisterSkillManagement(group, boundary.Store, client.ListBuiltinSkills)
+	for _, register := range routes {
+		register(group)
+	}
 	agenthttp.RegisterAdminGovernance(group, httpOrigin, runtimeToken, boundary.Store)
 	public := httptest.NewServer(publicRouter)
 	t.Cleanup(public.Close)
@@ -110,7 +109,7 @@ func (in modelInput) call(n int32, tool string, arguments any) (domain.CallResul
 	return domain.CallResult{}, fmt.Errorf("missing advertised tool %s", tool)
 }
 
-func TestPublicBatchApprovalThroughPiAndTemporal(t *testing.T) {
+func TestPublicBatchApprovalThroughPiAndControlInbox(t *testing.T) {
 	env, actor, scope := publicApprovalEnvironment(t)
 	_, model := agentfixture.FundTextModel(t, env.db, scope, uuid.New())
 	runtimeDB := agentfixture.BusinessDatabase(t, env.adminURL)
@@ -145,7 +144,7 @@ func TestPublicBatchApprovalThroughPiAndTemporal(t *testing.T) {
 			tool = "operation_batch_propose"
 			arguments = quote
 		default:
-			return domain.CallResult{}, fmt.Errorf("model continued after Temporal handoff")
+			return domain.CallResult{}, fmt.Errorf("model continued after approval handoff")
 		}
 		return in.call(n, tool, arguments)
 	}).WithGateway(&aigateway.Runtime{DB: runtimeDB, Provider: admissionOnlyProvider{t}})

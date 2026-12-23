@@ -18,41 +18,6 @@ import (
 	operation "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
 )
 
-func imageUsage(meter string, raw json.RawMessage) (domain.Usage, error) {
-	var fields map[string]json.RawMessage
-	if json.Unmarshal(raw, &fields) != nil {
-		return domain.Usage{}, domain.ErrUnknown
-	}
-	if meter == domain.ReportedImageAmount {
-		var cost json.Number
-		if json.Unmarshal(fields["cost"], &cost) != nil || cost == "" {
-			return domain.Usage{}, domain.ErrUnknown
-		}
-		return domain.Usage{ProviderAmount: cost}, nil
-	}
-	input, inputErr := count(fields, "input_tokens", true)
-	output, outputErr := count(fields, "output_tokens", true)
-	total, totalErr := count(fields, "total_tokens", false)
-	if inputErr != nil || outputErr != nil || totalErr != nil || input <= 0 || output <= 0 ||
-		fields["total_tokens"] != nil && total != input+output ||
-		fields["input_tokens_details"] != nil && !imageTokenDetails(fields["input_tokens_details"], input, false) ||
-		fields["output_tokens_details"] != nil && !imageTokenDetails(fields["output_tokens_details"], output, true) {
-		return domain.Usage{}, domain.ErrUnknown
-	}
-	return domain.Usage{Input: input, Output: output}, nil
-}
-
-func imageTokenDetails(raw json.RawMessage, expected int64, imageOutput bool) bool {
-	var fields map[string]json.RawMessage
-	if json.Unmarshal(raw, &fields) != nil {
-		return false
-	}
-	text, textErr := count(fields, "text_tokens", true)
-	image, imageErr := count(fields, "image_tokens", true)
-	return textErr == nil && imageErr == nil && text+image == expected &&
-		(!imageOutput && image == 0 || imageOutput && text == 0)
-}
-
 // The AI SDK image contract exposes the Vercel generation ID for accounting.
 const vercelImageOrigin = "https://ai-gateway.vercel.sh"
 

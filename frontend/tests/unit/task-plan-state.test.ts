@@ -4,40 +4,11 @@ import {
   mergeRun,
   readCompletedOperationIds,
   orderedBatchOperationIds,
-  readIntentClassified,
   readTaskPlan,
   type ConversationRun,
 } from "@/components/conversations/conversation-state";
 
-describe("conversation task plan & intent state", () => {
-  it("parses intent.classified payloads safely", () => {
-    expect(
-      readIntentClassified({
-        primary_domain: "composite_workflow",
-        secondary_domains: ["knowledge_research", "canvas_design"],
-        complexity: "planned_dag",
-        confidence: 0.9,
-        source: "rule",
-        recommended_skills: ["continuity-audit"],
-      }),
-    ).toEqual({
-      primary_domain: "composite_workflow",
-      secondary_domains: ["knowledge_research", "canvas_design"],
-      complexity: "planned_dag",
-      confidence: 0.9,
-      source: "rule",
-      recommended_skills: ["continuity-audit"],
-    });
-
-    expect(readIntentClassified({ primary_domain: "" })).toBeUndefined();
-    expect(
-      readIntentClassified({
-        primary_domain: "qa_chat",
-        complexity: "unknown",
-      }),
-    ).toBeUndefined();
-  });
-
+describe("conversation task plan state", () => {
   it("parses plan.created and applies plan.step.updated transitions", () => {
     const plan = readTaskPlan({
       plan_id: "plan:abc123",
@@ -90,7 +61,7 @@ describe("conversation task plan & intent state", () => {
     expect(unchanged).toBe(updated);
   });
 
-  it("preserves live intent and taskPlan across mergeRun snapshot refreshes", () => {
+  it("preserves the live task plan across mergeRun snapshot refreshes", () => {
     const baseSnapshot: API.RunSnapshot = {
       root_run_id: "run-1",
       session_id: "sess-1",
@@ -112,14 +83,6 @@ describe("conversation task plan & intent state", () => {
     const current: ConversationRun = {
       snapshot: baseSnapshot,
       messages: [],
-      intent: {
-        primary_domain: "composite_workflow",
-        secondary_domains: ["knowledge_research", "canvas_design"],
-        complexity: "planned_dag",
-        confidence: 0.9,
-        source: "rule",
-        recommended_skills: [],
-      },
       taskPlan: {
         plan_id: "plan:abc",
         version: 1,
@@ -143,7 +106,6 @@ describe("conversation task plan & intent state", () => {
       state: { status: "running", execution_revision: 2 },
     });
 
-    expect(merged.intent).toEqual(current.intent);
     expect(merged.taskPlan).toEqual(current.taskPlan);
     const restored = mergeRun(undefined, {
       ...baseSnapshot,

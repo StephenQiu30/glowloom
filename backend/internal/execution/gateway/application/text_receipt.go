@@ -32,6 +32,7 @@ func MeterTextReceipt(d Dispatch, result TextEvidence) (domain.Receipt, error) {
 		// Match all nullable supplier fields against the normalized RPC. A
 		// missing cached-input counter cannot be decoded as a billable zero.
 		var evidence struct {
+			Write  *int64 `json:"cache_write_tokens"`
 			Model  string `json:"model"`
 			Tier   string `json:"service_tier"`
 			Input  *int64 `json:"prompt_tokens"`
@@ -52,7 +53,7 @@ func MeterTextReceipt(d Dispatch, result TextEvidence) (domain.Receipt, error) {
 				evidence.Missed == nil || *evidence.Missed != usage.Input-usage.CacheRead)) ||
 			(release.Driver != domain.DeepSeekChatTextV1 && evidence.Tier != "default") ||
 			(evidence.Model != route.UpstreamModel && evidence.Model != release.ResponseModel) ||
-			evidence.Input == nil || evidence.Cached == nil || evidence.Output == nil || evidence.Total == nil ||
+			(usage.CacheWrite != 0 && evidence.Write == nil) || (evidence.Write != nil && *evidence.Write != usage.CacheWrite) || evidence.Input == nil || evidence.Cached == nil || evidence.Output == nil || evidence.Total == nil ||
 			*evidence.Input != usage.Input || *evidence.Cached != usage.CacheRead || *evidence.Output != usage.Output ||
 			*evidence.Total != result.Total || *evidence.Total != usage.Input+usage.Output {
 			return domain.Receipt{}, domain.ErrUnknown

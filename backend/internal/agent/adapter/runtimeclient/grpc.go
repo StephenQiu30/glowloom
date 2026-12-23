@@ -337,6 +337,20 @@ func (g *grpcTransport) request(ctx context.Context, operation string, params ma
 		}
 		return jsonResponse(resp.GetStatusCode(), resp.GetPayloadJson()), nil
 
+	case "submitRunInput":
+		in, ok := body.(RunInput)
+		if !ok {
+			return nil, fmt.Errorf("invalid live input")
+		}
+		res, callErr := client.SubmitRunInput(outCtx, &agentpb.SubmitRunInputRequest{
+			Identity: id, RunId: params["rid"], SessionId: params["sid"],
+			RequestId: in.RequestID.String(), Attempt: in.Attempt.String(),
+			Mode: in.Mode, Content: in.Content, ReplayOnly: in.ReplayOnly,
+		})
+		if callErr != nil {
+			return nil, fmt.Errorf("submit live input: %w", callErr)
+		}
+		return runInputResult(res, params["rid"], in)
 	case "getRunInteraction":
 		res, callErr := client.GetRunInteraction(outCtx, &agentpb.GetRunInteractionRequest{Identity: id, RunId: params["rid"], SessionId: params["sid"]})
 		if callErr != nil {

@@ -17,6 +17,7 @@ import (
 
 // DirectReview uses mutually exclusive token counters. Amounts never come from the client.
 type DirectReview struct {
+	Write      int64     `json:"cache_write,omitempty"`
 	FX         string    `json:"fx,omitempty"`
 	ModelID    uuid.UUID `json:"model_id"`
 	RouteID    uuid.UUID `json:"route_id"`
@@ -70,7 +71,7 @@ type directCandidate struct {
 func candidate(tx *gorm.DB, in DirectReview) (directCandidate, error) {
 	var c directCandidate
 	q := tx.Raw(`SELECT d.*,to_char(d.observed_at,'YYYY-MM-DD') observed,to_jsonb(d)::text binding,
- t.input_rate::text input,t.cached_rate::text cached,t.output_rate::text output,
+ t.text_tiers,t.input_rate::text input,t.cached_rate::text cached,t.output_rate::text output,
  o.input_rate::text off_input,o.cached_rate::text off_cached,o.output_rate::text off_output
  FROM ai.direct_text_candidate d JOIN catalog.reference_tariff t ON t.id=d.reference_id
  LEFT JOIN catalog.reference_tariff o ON o.upstream_revision_id=t.upstream_revision_id AND o.source_id=t.source_id AND o.currency=t.currency AND o.service_tier='off_peak'
@@ -101,7 +102,7 @@ func (c directCandidate) example(in DirectReview, off bool) (BandExample, error)
 	t.Schedule = ""
 	t.OffPeak = nil
 	p := domain.Price{Currency: c.Currency, Multiplier: "1", FX: in.FX, Discount: "1", TextTariff: t}
-	u := domain.Usage{Input: in.Input + in.Cached, CacheRead: in.Cached, Output: in.Output}
+	u := domain.Usage{Input: in.Input + in.Cached + in.Write, CacheWrite: in.Write, CacheRead: in.Cached, Output: in.Output}
 	if b.Purchase, err = p.FlatTextCNY(); err != nil {
 		return b, err
 	}
@@ -145,14 +146,14 @@ func (s *Store) PreviewDirect(ctx context.Context, in DirectReview, key []byte) 
 		if !saleFactor.MatchString(in.FX) || (c.Currency == "CNY" && in.FX != "1") {
 			return domain.ErrInvalid
 		}
-		if !saleFactor.MatchString(in.Multiplier) || in.Input < 0 || in.Cached < 0 || in.Output < 0 || in.Output > c.MaxOutputTokens || in.Input > c.ContextTokens || in.Cached > c.ContextTokens || in.Input+in.Cached < 1 || in.Input+in.Cached+in.Output > c.ContextTokens {
+		if !saleFactor.MatchString(in.Multiplier) || in.Input < 0 || in.Cached < 0 || in.Output < 0 || in.Output > c.MaxOutputTokens || in.Input > c.ContextTokens || in.Cached > c.ContextTokens || in.Write < 0 || in.Write > c.ContextTokens || (in.Write > 0 && c.ServiceTier != "standard_context") || in.Input+in.Cached+in.Write < 1 || in.Input+in.Cached+in.Write+in.Output > c.ContextTokens {
 			return domain.ErrInvalid
 		}
 		out = DirectPreview{Source: c.SourceURL, Observed: c.Observed, Snapshot: c.SnapshotKey, Context: c.ContextTokens, MaxOutput: c.MaxOutputTokens, ValidUntil: c.ValidUntil}
 		if out.Peak, err = c.example(in, false); err != nil {
 			return err
 		}
-		if c.ServiceTier != "standard" {
+		if c.ServiceTier != "standard_context" && c.ServiceTier != "standard" {
 			if out.OffPeak, err = c.example(in, true); err != nil {
 				return err
 			}
@@ -231,7 +232,7 @@ func (s *Store) confirmRoute(ctx context.Context, cmd DirectConfirmation, key []
 		}
 		var ref ModelPublication
 		fx := in.FX
-		if media {
+		if media && c.Currency == "CNY" {
 			fx = "1"
 		}
 		q = tx.Raw("SELECT * FROM ai.review_direct_route(?,?,?,?,?,?,?,?,?,?)", s.actor.ID, s.actor.SessionID, in.RouteID, c.CredentialID, c.ReferenceID, in.Multiplier, evidence, confirmation, media, fx).Scan(&ref)

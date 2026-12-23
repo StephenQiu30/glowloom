@@ -39,6 +39,8 @@ CREATE TABLE catalog.reference_tariff (
  source_id uuid NOT NULL REFERENCES catalog.source_evidence,
  service_tier text NOT NULL, currency text NOT NULL CHECK(currency IN ('USD','CNY')),
  input_rate numeric, cached_rate numeric, output_rate numeric,
+ text_tiers jsonb,
+ CHECK ((service_tier='standard_context')=(text_tiers IS NOT NULL)) ,
  CHECK (CASE WHEN service_tier='media' THEN num_nonnulls(input_rate,cached_rate,output_rate)=0
         ELSE num_nonnulls(input_rate,cached_rate,output_rate)=3 AND input_rate>0 AND cached_rate>0 AND output_rate>0
         AND greatest(input_rate,cached_rate,output_rate)<100000000 END),
@@ -68,7 +70,7 @@ CREATE TABLE ai.mode_spec (
  max_supplement_credits bigint NOT NULL DEFAULT 0 CHECK(max_supplement_credits BETWEEN 0 AND 92233720368547),
  CHECK ((mode='chat' AND max_supplement_credits=0 AND (driver_version='openai_chat_text_v1' OR (driver_version='deepseek_chat_text_v1' AND NOT supports_pi_tools)) AND cardinality(approved_modes)=0
          AND max_input_tokens IS NOT NULL AND max_input_tokens>0 AND max_output_tokens IS NOT NULL AND max_output_tokens>0)
-     OR ((mode,driver_version) IN (('image','ark_image_pixels_v1'),('video','ark_video_tokens_v1'))
+     OR ((mode,driver_version) IN (('image','ark_image_pixels_v1'),('image','image_tokens_v1'),('video','ark_video_tokens_v1'))
          AND NOT supports_stream AND NOT supports_pi_tools AND max_input_tokens IS NULL AND max_output_tokens IS NULL
          AND cardinality(approved_modes)>0 AND array_position(approved_modes,NULL) IS NULL)),
  UNIQUE(revision_id,mode), UNIQUE(id,revision_id)
@@ -102,7 +104,7 @@ CREATE TABLE ai.tariff_version (
 );
 -- Use the same disjoint dimensions for commercial rates and evidence.
 CREATE DOMAIN ai.meter_metric AS text CHECK (
- VALUE IN ('input','cached_input','output','off_peak.input','off_peak.cached_input','off_peak.output','image.reference')
+ VALUE IN ('input','cached_input','output','cache_write','long.input','long.cached_input','long.cache_write','long.output','off_peak.input','off_peak.cached_input','off_peak.output','image.reference')
  OR VALUE ~ '^image[.](output|layer)[.](0|[1-9][0-9]{0,9})$'
  OR VALUE ~ '^video[.](output|reference)[.](480p|720p|1080p|4k)$');
 -- Reference lines are a read projection. The approved copies below remain
@@ -113,6 +115,12 @@ CREATE VIEW catalog.reference_item AS
  (VALUES ('input',t.input_rate),('cached_input',t.cached_rate),('output',t.output_rate)) line(metric,rate)
  WHERE t.service_tier IN ('standard','deepseek_cn_through_2027')
  UNION ALL
+ SELECT t.id,((CASE WHEN tier.n=1 THEN '' ELSE 'long.' END)||line.metric)::ai.meter_metric,1000000,line.rate::numeric
+ FROM catalog.reference_tariff t CROSS JOIN LATERAL jsonb_array_elements(t.text_tiers) WITH ORDINALITY tier(item,n)
+ CROSS JOIN LATERAL (VALUES ('input',tier.item->>'input'),('cached_input',tier.item->>'cache_read'),
+   ('cache_write',tier.item->>'cache_write'),('output',tier.item->>'output')) line(metric,rate)
+ WHERE t.service_tier='standard_context'
+ UNION ALL
  SELECT t.id,('off_peak.'||line.metric)::ai.meter_metric,1000000,line.rate
  FROM catalog.reference_tariff t JOIN catalog.reference_tariff o ON
  (o.upstream_revision_id,o.currency,o.source_id)=(t.upstream_revision_id,t.currency,t.source_id)
@@ -120,7 +128,12 @@ CREATE VIEW catalog.reference_item AS
  WHERE t.service_tier='deepseek_cn_through_2027' AND o.service_tier='off_peak'
  UNION ALL
  SELECT reference_id,'image.reference'::ai.meter_metric,1,(image_tariff#>>'{image,reference_unit_price}')::numeric
- FROM catalog.media_profile WHERE image_tariff IS NOT NULL
+ FROM catalog.media_profile WHERE image_tariff->>'meter'='ark_image_pixels_v1'
+ UNION ALL
+ SELECT reference_id,line.metric::ai.meter_metric,1000000,line.rate::numeric
+ FROM catalog.media_profile CROSS JOIN LATERAL
+ (VALUES ('input',image_tariff->>'unit_price'),('output',image_tariff->>'output_token_price')) line(metric,rate)
+ WHERE image_tariff->>'meter'='image_tokens_v1'
  UNION ALL
  SELECT p.reference_id,('image.' || group_rate.name || '.' || (item->>'max_pixels'))::ai.meter_metric,1,(item->>'unit_price')::numeric
  FROM catalog.media_profile p CROSS JOIN LATERAL
@@ -279,14 +292,14 @@ CREATE VIEW ai.direct_text_candidate AS
    SELECT v.id AS upstream_revision_id,t.id AS reference_id,t.service_tier,v.snapshot_key,s.url AS source_url,
           s.observed_at,p.context_tokens,p.max_output_tokens,p.supports_stream,
           t.currency,CASE WHEN u.provider='openai' THEN 'openai_chat_text_v1' ELSE 'deepseek_chat_text_v1' END AS driver,
-          CASE WHEN u.provider='openai' THEN v.retire_at ELSE least(v.retire_at,timestamptz '2028-01-01 00:00:00+08') END AS valid_until
+          CASE WHEN t.service_tier='standard_context' THEN coalesce(v.retire_at,timestamptz '9999-12-31 00:00:00+00') WHEN u.provider='openai' THEN v.retire_at ELSE least(v.retire_at,timestamptz '2028-01-01 00:00:00+08') END AS valid_until
    FROM catalog.upstream_model u
    JOIN catalog.upstream_revision v ON v.upstream_model_id=u.id
    JOIN catalog.source_evidence d ON d.id=v.source_id
    JOIN catalog.text_profile p ON p.upstream_revision_id=v.id
    JOIN catalog.reference_tariff t ON t.upstream_revision_id=v.id AND (
     (u.provider='deepseek' AND u.region='cn' AND t.service_tier='deepseek_cn_through_2027' AND t.currency='CNY')
-    OR (u.provider='openai' AND u.region='global' AND v.retire_at IS NOT NULL AND t.service_tier='standard' AND t.currency='USD'))
+    OR (u.provider='openai' AND u.region='global' AND ((v.retire_at IS NOT NULL AND t.service_tier='standard') OR t.service_tier='standard_context') AND t.currency='USD'))
    JOIN catalog.source_evidence s ON s.id=t.source_id AND s.kind='tariff'
    WHERE u.provider=ch.preset_id AND u.protocol=r.protocol
      AND u.base_url=ch.base_url AND u.upstream_id=r.upstream_model_id
@@ -305,7 +318,7 @@ CREATE VIEW ai.direct_media_candidate AS
         c.max_concurrency,c.rpm_limit,m.updated_at AS model_changed,r.updated_at AS route_changed,
         ch.updated_at AS channel_changed,c.updated_at AS credential_changed,
         ref.upstream_revision_id,ref.reference_id,ref.snapshot_key,ref.source_url,ref.observed_at,
-        ref.valid_until,m.capability AS mode,ref.approved_modes
+        ref.currency,ref.valid_until,m.capability AS mode,ref.approved_modes
  FROM ai.logical_model m
  JOIN ai.logical_model_route r ON r.revision_id=m.active_revision_id AND r.enabled AND NOT r.upstream_delisted
  JOIN ai.channel ch ON ch.id=r.channel_id AND ch.enabled AND ch.deleted_at IS NULL
@@ -315,22 +328,24 @@ CREATE VIEW ai.direct_media_candidate AS
  ) c ON true
 
  JOIN LATERAL (
-   SELECT v.id AS upstream_revision_id,t.id AS reference_id,v.snapshot_key,s.url AS source_url,s.observed_at,
+   SELECT v.id AS upstream_revision_id,t.currency,t.id AS reference_id,v.snapshot_key,s.url AS source_url,s.observed_at,
           coalesce(v.retire_at,timestamptz '9999-12-31 00:00:00+00') AS valid_until,
           ARRAY(SELECT jsonb_array_elements_text(mp.payload->'modes')) AS approved_modes
    FROM catalog.upstream_model u JOIN catalog.upstream_revision v ON v.upstream_model_id=u.id
    JOIN catalog.media_profile p ON p.upstream_revision_id=v.id
    JOIN catalog.model_preset mp USING(preset_version_id,model_key)
-   JOIN catalog.reference_tariff t ON t.id=p.reference_id AND t.service_tier='media' AND t.currency='CNY'
+   JOIN catalog.reference_tariff t ON t.id=p.reference_id AND t.service_tier='media'
    JOIN catalog.source_evidence s ON s.id=t.source_id AND s.kind='tariff'
-   WHERE u.provider='volcengine_ark' AND u.region='cn-beijing' AND NOT u.is_alias
+   WHERE u.provider=ch.preset_id AND NOT u.is_alias AND (
+    (u.provider='volcengine_ark' AND u.region='cn-beijing' AND t.currency='CNY' AND r.protocol='ark_'||m.capability
+      AND ch.api_format='volcengine_ark' AND ch.base_url='https://ark.cn-beijing.volces.com/api/v3')
+    OR (u.provider='openai' AND u.region='global' AND t.currency='USD' AND r.protocol='openai_image' AND m.capability='image'
+      AND ch.api_format='openai' AND ch.base_url='https://api.openai.com/v1'))
      AND u.protocol=r.protocol AND u.base_url=ch.base_url AND u.upstream_id=r.upstream_model_id
      AND v.response_model=u.upstream_id AND mp.payload->>'lifecycle'='active'
    ORDER BY s.observed_at DESC,v.id LIMIT 1
  ) ref ON ref.valid_until>clock_timestamp()
- WHERE m.capability IN ('image','video') AND m.archived_at IS NULL AND r.protocol='ark_'||m.capability
-   AND r.variants_json='[]' AND ch.preset_id='volcengine_ark' AND ch.api_format='volcengine_ark'
-   AND ch.base_url='https://ark.cn-beijing.volces.com/api/v3'
+ WHERE m.capability IN ('image','video') AND m.archived_at IS NULL AND r.variants_json='[]'
    AND ch.headers_json='{}' AND NOT (ch.retired_models_json @> jsonb_build_array(r.upstream_model_id));
 GRANT SELECT ON ai.direct_media_candidate TO glowloom_app,glowloom_execution;
 
@@ -357,13 +372,13 @@ BEGIN
  AND s.id=p_session AND s.revoked_at IS NULL AND s.absolute_expires_at>stamp FOR SHARE OF u,s;
  IF NOT FOUND THEN RETURN; END IF;
  IF p_media THEN
- IF p_fx IS DISTINCT FROM 1 THEN RETURN; END IF;
+
  SELECT * INTO candidate FROM ai.direct_media_candidate c
  WHERE c.route_id=p_route AND c.credential_id=p_credential AND c.reference_id=p_reference AND c.model_enabled;
  IF NOT FOUND THEN RETURN; END IF;
  INSERT INTO ai.mode_spec(id,revision_id,upstream_revision_id,mode,driver_version,supports_stream,approved_modes)
  VALUES(gen_random_uuid(),candidate.revision_id,candidate.upstream_revision_id,candidate.mode,
-        CASE candidate.mode WHEN 'image' THEN 'ark_image_pixels_v1' ELSE 'ark_video_tokens_v1' END,false,candidate.approved_modes)
+        CASE WHEN candidate.currency='USD' THEN 'image_tokens_v1' WHEN candidate.mode='image' THEN 'ark_image_pixels_v1' ELSE 'ark_video_tokens_v1' END,false,candidate.approved_modes)
  ON CONFLICT (revision_id,mode) DO NOTHING;
  SELECT id INTO spec FROM ai.mode_spec WHERE revision_id=candidate.revision_id AND mode=candidate.mode
    AND upstream_revision_id=candidate.upstream_revision_id AND approved_modes=candidate.approved_modes AND max_supplement_credits=0;
@@ -371,8 +386,6 @@ BEGIN
  SELECT * INTO candidate FROM ai.direct_text_candidate c
  WHERE c.route_id=p_route AND c.credential_id=p_credential AND c.reference_id=p_reference AND c.model_enabled;
  IF NOT FOUND THEN RETURN; END IF;
- cur := candidate.currency;
- IF p_fx IS NULL OR NOT (p_fx>0 AND p_fx<=1000000 AND scale(p_fx)<=6) OR (cur='CNY' AND p_fx<>1) THEN RETURN; END IF;
  INSERT INTO ai.mode_spec(id,revision_id,upstream_revision_id,mode,driver_version,max_input_tokens,max_output_tokens,supports_stream)
  VALUES(gen_random_uuid(),candidate.revision_id,candidate.upstream_revision_id,'chat',candidate.driver,
         candidate.context_tokens,candidate.max_output_tokens,candidate.supports_stream)
@@ -383,6 +396,8 @@ BEGIN
    AND supports_stream=candidate.supports_stream AND NOT supports_pi_tools;
  END IF;
  IF NOT FOUND THEN RETURN; END IF;
+ cur := candidate.currency;
+ IF p_fx IS NULL OR NOT (p_fx>0 AND p_fx<=1000000 AND scale(p_fx)<=6) OR (cur='CNY' AND p_fx<>1) THEN RETURN; END IF;
  verification_id := gen_random_uuid();
  purchase_version_id := gen_random_uuid();
  sale_version_id := gen_random_uuid();

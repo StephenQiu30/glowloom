@@ -716,3 +716,53 @@ func TestOpenAIDirect(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, f.adminModel(t).Available)
 }
+
+func TestContextDirect(t *testing.T) {
+	for _, sku := range []string{"gpt-6-luna", "gpt-6.2-sol"} {
+		t.Run(sku, func(t *testing.T) {
+			f := newReleaseAccount(t)
+			ctx, db := t.Context(), f.db
+			_, err := f.catalog.SaveChannel(ctx, catalog.SaveChannelInput{
+				Name: f.name, PresetID: "openai", APIFormat: "openai", BaseURL: "https://api.openai.com/v1",
+				APIKey: "isolated-text-fixture", QuotaGroup: uuid.NewString(), MaxConcurrency: 1, RPMLimit: 10,
+				SelectedModels: []gwmodel.ChannelModelSelection{{LogicalCode: f.name, UpstreamModelID: sku, Capability: "chat", Enabled: true, Protocol: "openai_chat"}},
+			})
+			require.NoError(t, err)
+			f.cmd = pg.ModelPublication{VerificationID: uuid.New(), SaleVersionID: uuid.New(), PurchaseVersionID: uuid.New()}
+			require.NoError(t, db.Raw("SELECT id FROM ai.logical_model WHERE code=?", f.name).Row().Scan(&f.cmd.ModelID))
+
+			r := f.adminModel(t).ConfiguredRoutes[0]
+			require.True(t, r.CanReviewText)
+			key := []byte(uuid.NewString()[:32])
+
+			in := pg.DirectReview{ModelID: f.cmd.ModelID, RouteID: r.ID, Multiplier: "1", FX: "7", Input: 270000, Cached: 1000, Write: 1000, Output: 1000}
+			short, err := f.store.PreviewDirect(ctx, in, key)
+			require.NoError(t, err)
+			require.EqualValues(t, 272001, short.Peak.Sale.LongFrom)
+			in.Input++
+			preview, err := f.store.PreviewDirect(ctx, in, key)
+			require.NoError(t, err)
+			require.Greater(t, preview.Peak.SaleMicros, short.Peak.SaleMicros)
+			discover := func(context.Context, domain.Route) ([]string, error) { return []string{sku}, nil }
+			bad := preview.Confirmation
+			bad.Review.FX = "8"
+			_, err = f.store.ConfirmDirect(ctx, bad, key, discover)
+			require.ErrorIs(t, err, domain.ErrConflict)
+			release, err := f.store.ConfirmDirect(ctx, preview.Confirmation, key, discover)
+			require.NoError(t, err)
+			require.True(t, f.adminModel(t).Available)
+
+			m, _, err := pg.PreviewRelease(ctx, f.db, release)
+			require.NoError(t, err)
+			u := domain.Usage{Input: 272001, CacheRead: 1000, CacheWrite: 1000, Output: 1000}
+			amount, err := m.Price.Cost(u)
+			require.NoError(t, err)
+			require.Equal(t, preview.Peak.SaleMicros, amount)
+			metrics, err := m.Price.TextMetrics(u)
+			require.NoError(t, err)
+			require.EqualValues(t, 270001, metrics["long.input"])
+			require.EqualValues(t, 1000, metrics["long.cache_write"])
+			verifyTextQuote(t, f, m)
+		})
+	}
+}

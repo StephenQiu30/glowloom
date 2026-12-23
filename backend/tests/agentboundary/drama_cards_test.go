@@ -63,7 +63,7 @@ func testShippedSceneCards(t *testing.T, custom int) {
 			return domain.CallResult{}, err
 		}
 		for _, tool := range model.Tools {
-			if strings.HasPrefix(tool.Name, "glowloom_") || strings.HasPrefix(tool.Name, "delegate_") {
+			if strings.HasPrefix(tool.Name, "glowloom_") || tool.Name == "delegate" {
 				return domain.CallResult{}, fmt.Errorf("unexpected model tool %s", tool.Name)
 			}
 		}

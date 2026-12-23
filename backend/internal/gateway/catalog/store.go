@@ -572,7 +572,7 @@ func (s *Store) ListLogicalModels(ctx context.Context, onlyAvailable bool) ([]mo
 		ChannelEnabled   bool
 		ActiveCreds      int
 		ReviewCurrency   string
-		CanReviewMedia   bool
+		MediaCurrency    string
 		UpstreamModelID  string
 		Protocol         string
 		VariantsJSON     []byte
@@ -590,7 +590,7 @@ func (s *Store) ListLogicalModels(ctx context.Context, onlyAvailable bool) ([]mo
 		       (ch.enabled AND ch.deleted_at IS NULL) AS channel_enabled,
 		       (SELECT count(*) FROM ai.channel_credential cr WHERE cr.channel_id = ch.id AND cr.state = 'active') AS active_creds,
 		       (SELECT currency FROM ai.direct_text_candidate d WHERE d.route_id=r.id) AS review_currency,
-		       EXISTS (SELECT FROM ai.direct_media_candidate d WHERE d.route_id=r.id) AS can_review_media,
+		       (SELECT currency FROM ai.direct_media_candidate d WHERE d.route_id=r.id) AS media_currency,
 		       r.upstream_model_id, r.protocol, r.variants_json, r.priority, r.weight, r.enabled,
 		       r.upstream_delisted, r.purchase_price_json AS purchase_json, r.created_at, r.updated_at
 		FROM ai.logical_model_route r
@@ -634,7 +634,10 @@ func (s *Store) ListLogicalModels(ctx context.Context, onlyAvailable bool) ([]mo
 			rt.HasActiveCredential = rr.ActiveCreds > 0
 			rt.CanReviewText = rr.ReviewCurrency != ""
 			rt.ReviewCurrency = rr.ReviewCurrency
-			rt.CanReviewMedia = rr.CanReviewMedia
+			rt.CanReviewMedia = rr.MediaCurrency != ""
+			if rt.CanReviewMedia {
+				rt.ReviewCurrency = rr.MediaCurrency
+			}
 			// Only the admin query sees candidates. They cannot grant execution.
 			if !onlyAvailable {
 				models[idx].ConfiguredRoutes = append(models[idx].ConfiguredRoutes, rt)

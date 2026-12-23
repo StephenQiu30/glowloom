@@ -1,10 +1,17 @@
 "use client";
 
 import { useState } from "react";
-import { KeyRound, Loader2, Plus, RotateCw } from "lucide-react";
+import { KeyRound, Plus, RotateCw } from "lucide-react";
 import { toast } from "@/components/feedback/notification";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardAction,
+  CardContent,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 import {
   Dialog,
   DialogContent,
@@ -12,15 +19,23 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import {
+  Empty,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@/components/ui/empty";
+import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import {
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Spinner } from "@/components/ui/spinner";
 import {
   addAiGatewayChannelCredential,
   updateAiGatewayChannelCredential,
@@ -125,19 +140,24 @@ export function CredentialManagerDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4">
-          <div className="divide-y rounded-lg border">
-            {credentials.length === 0 ? (
-              <p className="p-4 text-center text-xs text-muted-foreground">
-                暂无密钥记录
-              </p>
-            ) : (
-              credentials.map((cred) => (
+        <div className="flex flex-col gap-4">
+          {credentials.length === 0 ? (
+            <Empty className="border">
+              <EmptyHeader>
+                <EmptyMedia variant="icon">
+                  <KeyRound />
+                </EmptyMedia>
+                <EmptyTitle>暂无密钥记录</EmptyTitle>
+              </EmptyHeader>
+            </Empty>
+          ) : (
+            <div className="divide-y rounded-lg border">
+              {credentials.map((cred) => (
                 <div
                   key={cred.id}
                   className="flex flex-wrap items-center justify-between gap-2 p-3"
                 >
-                  <div className="min-w-0">
+                  <div className="flex min-w-0 flex-col gap-0.5">
                     <div className="flex items-center gap-2">
                       <span className="text-sm font-medium">{cred.name}</span>
                       <code className="rounded bg-muted px-1.5 py-0.5 text-xs">
@@ -147,12 +167,11 @@ export function CredentialManagerDialog({
                         variant={
                           cred.state === "active" ? "default" : "secondary"
                         }
-                        className="text-[11px]"
                       >
                         {cred.state ? stateLabels[cred.state] : "—"}
                       </Badge>
                     </div>
-                    <p className="mt-0.5 text-xs text-muted-foreground">
+                    <p className="text-xs text-muted-foreground tabular-nums">
                       并发 {cred.max_concurrency} · RPM {cred.rpm_limit} · 权重{" "}
                       {cred.weight}
                     </p>
@@ -165,7 +184,7 @@ export function CredentialManagerDialog({
                       disabled={busy || !cred.id}
                       onClick={() => cred.id && setRotateTargetID(cred.id)}
                     >
-                      <RotateCw className="mr-1 size-3.5" />
+                      <RotateCw data-icon="inline-start" />
                       轮换
                     </Button>
                     <Select
@@ -179,90 +198,116 @@ export function CredentialManagerDialog({
                         )
                       }
                     >
-                      <SelectTrigger className="h-8 w-24 text-xs">
+                      <SelectTrigger size="sm" className="w-24">
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="active">启用</SelectItem>
-                        <SelectItem value="draining">排空</SelectItem>
-                        <SelectItem value="disabled">停用</SelectItem>
+                        <SelectGroup>
+                          <SelectItem value="active">启用</SelectItem>
+                          <SelectItem value="draining">排空</SelectItem>
+                          <SelectItem value="disabled">停用</SelectItem>
+                        </SelectGroup>
                       </SelectContent>
                     </Select>
                   </div>
                 </div>
-              ))
-            )}
-          </div>
+              ))}
+            </div>
+          )}
 
-          <div className="space-y-3 rounded-lg border p-3.5">
-            <div className="flex items-center justify-between">
-              <span className="text-sm font-medium">
+          <Card size="sm">
+            <CardHeader>
+              <CardTitle>
                 {rotateTargetID ? "轮换选中密钥" : "添加新密钥到号池"}
-              </span>
+              </CardTitle>
               {rotateTargetID && (
+                <CardAction>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setRotateTargetID("")}
+                  >
+                    改为新增
+                  </Button>
+                </CardAction>
+              )}
+            </CardHeader>
+            <CardContent className="flex flex-col gap-3">
+              <FieldGroup className="gap-3">
+                <Field>
+                  <FieldLabel htmlFor="cred-name" className="text-xs">
+                    备注名（可选）
+                  </FieldLabel>
+                  <Input
+                    id="cred-name"
+                    value={newName}
+                    onChange={(e) => setNewName(e.target.value)}
+                    placeholder="如：团队主 Key / 备用 Key 2"
+                  />
+                </Field>
+                {isAKSK ? (
+                  <div className="grid grid-cols-2 gap-2">
+                    <Field>
+                      <FieldLabel htmlFor="cred-ak" className="sr-only">
+                        Access Key ID
+                      </FieldLabel>
+                      <Input
+                        id="cred-ak"
+                        type="password"
+                        autoComplete="new-password"
+                        value={newAK}
+                        onChange={(e) => setNewAK(e.target.value)}
+                        placeholder="Access Key ID"
+                      />
+                    </Field>
+                    <Field>
+                      <FieldLabel htmlFor="cred-sk" className="sr-only">
+                        Secret Access Key
+                      </FieldLabel>
+                      <Input
+                        id="cred-sk"
+                        type="password"
+                        autoComplete="new-password"
+                        value={newSK}
+                        onChange={(e) => setNewSK(e.target.value)}
+                        placeholder="Secret Access Key"
+                      />
+                    </Field>
+                  </div>
+                ) : (
+                  <Field>
+                    <FieldLabel htmlFor="cred-api-key" className="sr-only">
+                      API Key
+                    </FieldLabel>
+                    <Input
+                      id="cred-api-key"
+                      type="password"
+                      autoComplete="new-password"
+                      value={newKey}
+                      onChange={(e) => setNewKey(e.target.value)}
+                      placeholder="粘贴新 API Key"
+                    />
+                  </Field>
+                )}
+              </FieldGroup>
+              <div>
                 <Button
                   type="button"
-                  variant="ghost"
                   size="sm"
-                  onClick={() => setRotateTargetID("")}
+                  disabled={busy}
+                  onClick={handleAddOrRotate}
                 >
-                  改为新增
+                  {busy ? (
+                    <Spinner data-icon="inline-start" />
+                  ) : (
+                    <Plus data-icon="inline-start" />
+                  )}
+                  {rotateTargetID ? "确认轮换" : "添加密钥"}
                 </Button>
-              )}
-            </div>
-            <div className="space-y-2">
-              <div className="space-y-1">
-                <Label htmlFor="cred-name" className="text-xs">
-                  备注名（可选）
-                </Label>
-                <Input
-                  id="cred-name"
-                  value={newName}
-                  onChange={(e) => setNewName(e.target.value)}
-                  placeholder="如：团队主 Key / 备用 Key 2"
-                />
               </div>
-              {isAKSK ? (
-                <div className="grid grid-cols-2 gap-2">
-                  <Input
-                    type="password"
-                    autoComplete="new-password"
-                    value={newAK}
-                    onChange={(e) => setNewAK(e.target.value)}
-                    placeholder="Access Key ID"
-                  />
-                  <Input
-                    type="password"
-                    autoComplete="new-password"
-                    value={newSK}
-                    onChange={(e) => setNewSK(e.target.value)}
-                    placeholder="Secret Access Key"
-                  />
-                </div>
-              ) : (
-                <Input
-                  type="password"
-                  autoComplete="new-password"
-                  value={newKey}
-                  onChange={(e) => setNewKey(e.target.value)}
-                  placeholder="粘贴新 API Key"
-                />
-              )}
-            </div>
-            <Button
-              type="button"
-              size="sm"
-              disabled={busy}
-              onClick={handleAddOrRotate}
-            >
-              {busy ? (
-                <Loader2 className="mr-1.5 size-3.5 animate-spin" />
-              ) : (
-                <Plus className="mr-1.5 size-3.5" />
-              )}
-              {rotateTargetID ? "确认轮换" : "添加密钥"}
-            </Button>
-          </div>
+            </CardContent>
+          </Card>
         </div>
       </DialogContent>
     </Dialog>

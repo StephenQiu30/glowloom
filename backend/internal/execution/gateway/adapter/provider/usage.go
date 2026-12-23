@@ -18,20 +18,6 @@ func Usage(protocol string, raw []byte) (domain.Usage, error) {
 	}
 	return usageFields(protocol, fields)
 }
-func count(fields map[string]json.RawMessage, key string, required bool) (int64, error) {
-	raw, ok := fields[key]
-	if !ok {
-		if required {
-			return 0, domain.ErrUnknown
-		}
-		return 0, nil
-	}
-	var n int64
-	if string(raw) == "null" || json.Unmarshal(raw, &n) != nil || n < 0 || n > 1<<40 {
-		return 0, domain.ErrUnknown
-	}
-	return n, nil
-}
 func usageFields(protocol string, f map[string]json.RawMessage) (domain.Usage, error) {
 	var u domain.Usage
 	var err error
@@ -39,20 +25,20 @@ func usageFields(protocol string, f map[string]json.RawMessage) (domain.Usage, e
 	if protocol != "chat" {
 		in, out = "input_tokens", "output_tokens"
 	}
-	u.Input, err = count(f, in, true)
+	u.Input, err = domain.UsageCount(f, in, true)
 	if err != nil {
 		return u, err
 	}
-	u.Output, err = count(f, out, true)
+	u.Output, err = domain.UsageCount(f, out, true)
 	if err != nil {
 		return u, err
 	}
 	if protocol == "messages" {
-		u.CacheRead, err = count(f, "cache_read_input_tokens", false)
+		u.CacheRead, err = domain.UsageCount(f, "cache_read_input_tokens", false)
 		if err != nil {
 			return u, err
 		}
-		u.CacheWrite, err = count(f, "cache_creation_input_tokens", false)
+		u.CacheWrite, err = domain.UsageCount(f, "cache_creation_input_tokens", false)
 		if err != nil {
 			return u, err
 		}
@@ -69,17 +55,17 @@ func usageFields(protocol string, f map[string]json.RawMessage) (domain.Usage, e
 				return u, domain.ErrUnknown
 			}
 			_, cachePresent = details["cached_tokens"]
-			u.CacheRead, err = count(details, "cached_tokens", false)
+			u.CacheRead, err = domain.UsageCount(details, "cached_tokens", false)
 			if err != nil {
 				return u, err
 			}
-			u.CacheWrite, err = count(details, "cache_write_tokens", false)
+			u.CacheWrite, err = domain.UsageCount(details, "cache_write_tokens", false)
 			if err != nil {
 				return u, err
 			}
 		}
 		if _, ok := f["prompt_cache_hit_tokens"]; ok {
-			hit, err := count(f, "prompt_cache_hit_tokens", false)
+			hit, err := domain.UsageCount(f, "prompt_cache_hit_tokens", false)
 			if err != nil || cachePresent && hit != u.CacheRead {
 				return u, domain.ErrUnknown
 			}
@@ -95,7 +81,7 @@ func usageFields(protocol string, f map[string]json.RawMessage) (domain.Usage, e
 		if json.Unmarshal(raw, &details) != nil {
 			return u, domain.ErrUnknown
 		}
-		u.Reasoning, err = count(details, "reasoning_tokens", false)
+		u.Reasoning, err = domain.UsageCount(details, "reasoning_tokens", false)
 		if err != nil {
 			return u, err
 		}

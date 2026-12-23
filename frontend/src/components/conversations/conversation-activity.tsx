@@ -1,5 +1,6 @@
 "use client";
 
+import {toolActivity} from "./conversation-live";
 import { useState } from "react";
 import { Marker, MarkerContent } from "@/components/ui/marker";
 import { GenerationLoader } from "@/components/ui/assistant-ui/elements/loading-state";
@@ -161,6 +162,16 @@ export function ConversationActivity({
       });
     }
   }
+  if (phase==="running" && streaming?.activeTools.length) {
+    for(const tool of streaming.activeTools) {
+      const activity=toolActivity(tool.name);
+      const label = tool.stage === "checking" ? "正在核对工具结果" :
+        tool.stage === "delegating" ? "正在交给专家处理" :
+        activity ? `正在${activity}` : "正在执行工具";
+      entries.push({id:tool.id,kind:"tool",label,content:label});
+    }
+    if(streaming.activeTools.length>1) title=`正在处理 ${streaming.activeTools.length} 项任务`;
+  }
   if (!entries.length && phase === "running") {
     if (streaming?.activeDelegations.length) {
       for (const item of streaming.activeDelegations) {
@@ -168,9 +179,7 @@ export function ConversationActivity({
         entries.push({ id: item.id, kind: "tool", label, content: label });
       }
     } else {
-      const label = streaming?.activeTools.length
-        ? "正在调用工具…"
-        : streaming?.reasoningActive
+      const label = streaming?.reasoningActive
           ? "正在创作…"
           : undefined;
       if (hasReply && !label && state.status === "running") return null;

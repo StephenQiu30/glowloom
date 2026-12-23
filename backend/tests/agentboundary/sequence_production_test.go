@@ -201,7 +201,6 @@ var sequenceColors = []cutColor{
 
 func (s *chapterStudio) produceTen(t *testing.T, live app.SceneTimeline) []app.EpisodeTakeChoice {
 	t.Helper()
-	approvalWorkerQueue(t)
 	scope := domain.Scope{ActorID: s.actor.ID, OrgID: s.actor.OrgID, ScopeID: s.actor.ScopeID, ProjectID: s.project, CanvasID: &s.canvas}
 	ledger, _ := agentfixture.FundTextModel(t, s.admin, scope, uuid.New())
 	require.NoError(t, ledger.Grant(t.Context(), scope.ScopeID, "ten/"+uuid.NewString(), 1500))

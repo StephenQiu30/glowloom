@@ -396,6 +396,9 @@ func (p Price) ImageUnitCNY(pixels int64, layers bool) (string, error) {
 // PublishesMediaMetric limits the displayed price list to the approved modes.
 // The tariff itself must still be complete, including inactive bands.
 func (m Model) PublishesMediaMetric(metric string) bool {
+	if m.Price.MediaTariff != nil && m.Price.MediaTariff.Meter == ImageTokens {
+		return metric == "input" || metric == "output"
+	}
 	has := func(mode string) bool { return slices.Contains(m.Modes, mode) }
 	if m.VideoMetering != nil {
 		switch {
@@ -469,6 +472,12 @@ func (m Model) MediaUnits(in MediaInput, u Usage) (map[string]int64, error) {
 		return map[string]int64{metric + u.VideoResolution: u.Output}, nil
 	}
 	tariff := m.Price.MediaTariff
+	if tariff != nil && tariff.Meter == ImageTokens {
+		if in.Mode != "text2image" || in.OutputCount != 1 || len(in.References) > 0 || u.Input <= 0 || u.Output <= 0 || u != (Usage{Input: u.Input, Output: u.Output}) {
+			return nil, ErrUnknown
+		}
+		return map[string]int64{"input": u.Input, "output": u.Output}, nil
+	}
 	if tariff == nil || tariff.Image == nil {
 		return nil, ErrUnknown
 	}

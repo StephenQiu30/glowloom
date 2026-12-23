@@ -32,6 +32,7 @@ const (
 	AgentRuntime_GetSubmission_FullMethodName         = "/glowloom.agent.AgentRuntime/GetSubmission"
 	AgentRuntime_ListMessages_FullMethodName          = "/glowloom.agent.AgentRuntime/ListMessages"
 	AgentRuntime_GetMessage_FullMethodName            = "/glowloom.agent.AgentRuntime/GetMessage"
+	AgentRuntime_SubmitRunInput_FullMethodName        = "/glowloom.agent.AgentRuntime/SubmitRunInput"
 	AgentRuntime_GetRunInteraction_FullMethodName     = "/glowloom.agent.AgentRuntime/GetRunInteraction"
 	AgentRuntime_RespondRunInteraction_FullMethodName = "/glowloom.agent.AgentRuntime/RespondRunInteraction"
 	AgentRuntime_ApplyDecision_FullMethodName         = "/glowloom.agent.AgentRuntime/ApplyDecision"
@@ -62,6 +63,7 @@ type AgentRuntimeClient interface {
 	GetSubmission(ctx context.Context, in *GetSubmissionRequest, opts ...grpc.CallOption) (*RunPayloadResponse, error)
 	ListMessages(ctx context.Context, in *ListMessagesRequest, opts ...grpc.CallOption) (*MessagePayloadResponse, error)
 	GetMessage(ctx context.Context, in *GetMessageRequest, opts ...grpc.CallOption) (*MessagePayloadResponse, error)
+	SubmitRunInput(ctx context.Context, in *SubmitRunInputRequest, opts ...grpc.CallOption) (*SubmitRunInputResponse, error)
 	GetRunInteraction(ctx context.Context, in *GetRunInteractionRequest, opts ...grpc.CallOption) (*RunInteractionResponse, error)
 	RespondRunInteraction(ctx context.Context, in *RespondRunInteractionRequest, opts ...grpc.CallOption) (*RunInteractionResponse, error)
 	ApplyDecision(ctx context.Context, in *ApplyDecisionRequest, opts ...grpc.CallOption) (*DecisionPayloadResponse, error)
@@ -210,6 +212,16 @@ func (c *agentRuntimeClient) GetMessage(ctx context.Context, in *GetMessageReque
 	return out, nil
 }
 
+func (c *agentRuntimeClient) SubmitRunInput(ctx context.Context, in *SubmitRunInputRequest, opts ...grpc.CallOption) (*SubmitRunInputResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(SubmitRunInputResponse)
+	err := c.cc.Invoke(ctx, AgentRuntime_SubmitRunInput_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *agentRuntimeClient) GetRunInteraction(ctx context.Context, in *GetRunInteractionRequest, opts ...grpc.CallOption) (*RunInteractionResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(RunInteractionResponse)
@@ -319,6 +331,7 @@ type AgentRuntimeServer interface {
 	GetSubmission(context.Context, *GetSubmissionRequest) (*RunPayloadResponse, error)
 	ListMessages(context.Context, *ListMessagesRequest) (*MessagePayloadResponse, error)
 	GetMessage(context.Context, *GetMessageRequest) (*MessagePayloadResponse, error)
+	SubmitRunInput(context.Context, *SubmitRunInputRequest) (*SubmitRunInputResponse, error)
 	GetRunInteraction(context.Context, *GetRunInteractionRequest) (*RunInteractionResponse, error)
 	RespondRunInteraction(context.Context, *RespondRunInteractionRequest) (*RunInteractionResponse, error)
 	ApplyDecision(context.Context, *ApplyDecisionRequest) (*DecisionPayloadResponse, error)
@@ -375,6 +388,9 @@ func (UnimplementedAgentRuntimeServer) ListMessages(context.Context, *ListMessag
 }
 func (UnimplementedAgentRuntimeServer) GetMessage(context.Context, *GetMessageRequest) (*MessagePayloadResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method GetMessage not implemented")
+}
+func (UnimplementedAgentRuntimeServer) SubmitRunInput(context.Context, *SubmitRunInputRequest) (*SubmitRunInputResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method SubmitRunInput not implemented")
 }
 func (UnimplementedAgentRuntimeServer) GetRunInteraction(context.Context, *GetRunInteractionRequest) (*RunInteractionResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method GetRunInteraction not implemented")
@@ -655,6 +671,24 @@ func _AgentRuntime_GetMessage_Handler(srv interface{}, ctx context.Context, dec 
 	return interceptor(ctx, in, info, handler)
 }
 
+func _AgentRuntime_SubmitRunInput_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SubmitRunInputRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentRuntimeServer).SubmitRunInput(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AgentRuntime_SubmitRunInput_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentRuntimeServer).SubmitRunInput(ctx, req.(*SubmitRunInputRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _AgentRuntime_GetRunInteraction_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(GetRunInteractionRequest)
 	if err := dec(in); err != nil {
@@ -850,6 +884,10 @@ var AgentRuntime_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "GetMessage",
 			Handler:    _AgentRuntime_GetMessage_Handler,
+		},
+		{
+			MethodName: "SubmitRunInput",
+			Handler:    _AgentRuntime_SubmitRunInput_Handler,
 		},
 		{
 			MethodName: "GetRunInteraction",

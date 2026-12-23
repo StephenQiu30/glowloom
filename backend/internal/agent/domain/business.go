@@ -103,7 +103,6 @@ type DecisionInput struct {
 	ExpectedAuthorizationRevision int64     `json:"expected_authorization_revision"`
 	ProposalID                    uuid.UUID `json:"proposal_id,omitempty"`
 	CandidateHash                 string    `json:"candidate_hash,omitempty"`
-	Content                       string    `json:"content,omitempty"`
 }
 
 // Decision is an accepted business control decision with its stable identity.

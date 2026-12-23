@@ -73,10 +73,7 @@ func TestMediaReleaseContracts(t *testing.T) {
 			require.NotEmpty(t, m.Parameters)
 			require.Equal(t, model, m.Release.ResponseModel)
 			require.Positive(t, m.PurchaseCap)
-			if model == "doubao-seedance-2-6-261215" {
-				require.ElementsMatch(t, []string{"text2video", "image2video"}, m.Modes)
-				require.Nil(t, m.VideoMetering.ReferenceTable)
-			} else if m.VideoMetering != nil {
+			if m.VideoMetering != nil {
 				require.NotEmpty(t, m.VideoMetering.ReferenceTable.Version)
 			}
 		})
@@ -261,6 +258,34 @@ func TestDirectMedia(t *testing.T) {
 			again, err := f.store.ConfirmMediaRoute(ctx, preview.Confirmation, key, discover)
 			require.NoError(t, err)
 			require.Equal(t, id, again)
+		})
+	}
+}
+
+func TestOpenAIImageDirect(t *testing.T) {
+	for _, id := range []string{"gpt-image-2.5-flare", "gpt-image-2.5-sunburst", "gpt-image-2.6-flare", "gpt-image-2.6-sunburst"} {
+		t.Run(id, func(t *testing.T) {
+			f := newReleaseAccount(t)
+			ctx := t.Context()
+			_, err := f.catalog.SaveChannel(ctx, catalog.SaveChannelInput{Name: f.name, PresetID: "openai", APIFormat: "openai", BaseURL: "https://api.openai.com/v1", APIKey: "fixture-image", QuotaGroup: uuid.NewString(), MaxConcurrency: 1, RPMLimit: 10, SelectedModels: []gwmodel.ChannelModelSelection{{LogicalCode: f.name, UpstreamModelID: id, Capability: "image", Enabled: true, Protocol: "openai_image"}}})
+			require.NoError(t, err)
+			require.NoError(t, f.db.Raw("SELECT id FROM ai.logical_model WHERE code=?", f.name).Row().Scan(&f.cmd.ModelID))
+			r := f.adminModel(t).ConfiguredRoutes[0]
+			require.True(t, r.CanReviewMedia)
+			require.Equal(t, "USD", r.ReviewCurrency)
+			key := []byte(uuid.NewString()[:32])
+			in := pg.DirectReview{ModelID: f.cmd.ModelID, RouteID: r.ID, Multiplier: "1.5", FX: "7"}
+			preview, err := f.store.PreviewMediaRoute(ctx, in, key)
+			require.NoError(t, err)
+			require.EqualValues(t, 213500, preview.PurchaseMicros)
+			require.EqualValues(t, 320250, preview.SaleMicros)
+			release, err := f.store.ConfirmMediaRoute(ctx, preview.Confirmation, key, func(context.Context, domain.Route) ([]string, error) { return []string{id}, nil })
+			require.NoError(t, err)
+			m, _, err := pg.PreviewRelease(ctx, f.db, release)
+			require.NoError(t, err)
+			require.Equal(t, "7", m.Price.FX)
+			verifyImageQuote(t, f, m)
+			require.True(t, f.adminModel(t).Available)
 		})
 	}
 }

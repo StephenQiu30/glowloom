@@ -35,7 +35,7 @@ func registerChatFixture(router *gin.Engine, token string, store app.BusinessSto
 			return
 		}
 		var chat gateway.CanonicalChatRequest
-		if err := c.ShouldBindJSON(&chat); err != nil || chat.Stream || len(chat.Messages) == 0 {
+		if err := c.ShouldBindJSON(&chat); err != nil || len(chat.Messages) == 0 {
 			c.Status(http.StatusBadRequest)
 			return
 		}
@@ -61,7 +61,7 @@ func registerChatFixture(router *gin.Engine, token string, store app.BusinessSto
 			c.Status(http.StatusBadGateway)
 			return
 		}
-		writeChatFixtureResponse(c, id, chat.Model, receipt.Result)
+		writeChatFixtureResponse(c, id, chat.Model, receipt.Result, chat.Stream)
 	})
 }
 
@@ -99,7 +99,7 @@ func chatFixtureInput(chat gateway.CanonicalChatRequest, raw json.RawMessage) (j
 		"release_id": selection.ReleaseID, "params": selection.Params, "max_tokens": selection.MaxTokens})
 }
 
-func writeChatFixtureResponse(c *gin.Context, id, model string, raw json.RawMessage) {
+func writeChatFixtureResponse(c *gin.Context, id, model string, raw json.RawMessage, stream bool) {
 	var resp struct {
 		Output string        `json:"output"`
 		Usage  gateway.Usage `json:"usage"`
@@ -122,6 +122,26 @@ func writeChatFixtureResponse(c *gin.Context, id, model string, raw json.RawMess
 			calls = append(calls, gateway.ToolCall{ID: call.ID, Type: "function", Function: gateway.ToolCallFunction{Name: call.Name, Arguments: string(call.Arguments)}})
 		}
 		msg["tool_calls"] = calls
+	}
+	if stream {
+		c.Header("Content-Type", "text/event-stream")
+		chunk := func(delta gin.H, finish any, usage any) {
+			data, _ := json.Marshal(gin.H{"id": id, "object": "chat.completion.chunk", "model": model, "created": time.Now().Unix(),
+				"choices": []gin.H{{"index": 0, "delta": delta, "finish_reason": finish}}, "usage": usage})
+			_, _ = c.Writer.WriteString("data: " + string(data) + "\n\n")
+			c.Writer.Flush()
+		}
+		if calls, ok := msg["tool_calls"].([]gateway.ToolCall); ok {
+			withIndex := make([]gin.H, len(calls))
+			for i, call := range calls {
+				withIndex[i] = gin.H{"index": i, "id": call.ID, "type": call.Type, "function": call.Function}
+			}
+			msg["tool_calls"] = withIndex
+		}
+		chunk(msg, nil, nil)
+		chunk(gin.H{}, reason, gin.H{"prompt_tokens": resp.Usage.InputTokens, "completion_tokens": resp.Usage.OutputTokens, "total_tokens": resp.Usage.InputTokens + resp.Usage.OutputTokens})
+		_, _ = c.Writer.WriteString("data: [DONE]\n\n")
+		return
 	}
 	c.JSON(http.StatusOK, gin.H{"id": id, "object": "chat.completion", "model": model, "created": time.Now().Unix(),
 		"choices": []gin.H{{"index": 0, "message": msg, "finish_reason": reason}},

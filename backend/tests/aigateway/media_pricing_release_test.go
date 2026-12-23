@@ -17,7 +17,7 @@ func TestReleasedSeedanceReviewedMinimums(t *testing.T) {
 	for _, tc := range []struct {
 		upstream                  string
 		maxSeconds, width, height int64
-	}{{seedance20, 15, 864, 496}, {"doubao-seedance-2-5-260628", 30, 854, 480}} {
+	}{{seedance20, 15, 864, 496}, {"doubao-seedance-2-5-260628", 30, 854, 480}, {"doubao-seedance-2-6-261215", 30, 0, 0}} {
 		f := mediaReviews(t, tc.upstream)
 		m := f.publishMedia(t.Context(), t)
 		v := m.VideoMetering
@@ -26,6 +26,10 @@ func TestReleasedSeedanceReviewedMinimums(t *testing.T) {
 		require.EqualValues(t, 1024, v.PixelsPerToken)
 		for _, res := range []string{"480p", "720p", "1080p", "4k"} {
 			for _, ratio := range []string{"16:9", "4:3", "1:1", "21:9"} {
+				if res == "480p" && tc.width == 0 {
+					require.NotContains(t, v.Resolutions, res)
+					continue
+				}
 				size := v.Resolutions[res][ratio]
 				for s := int64(4); s <= tc.maxSeconds; s++ {
 					got, err := v.ReferenceTable.Minimum(res, ratio, s)
@@ -38,6 +42,20 @@ func TestReleasedSeedanceReviewedMinimums(t *testing.T) {
 				_, err := v.ReferenceTable.Minimum(res, ratio, tc.maxSeconds+1)
 				require.ErrorIs(t, err, domain.ErrInvalid)
 			}
+		}
+		if tc.upstream == "doubao-seedance-2-6-261215" {
+			in := domain.MediaInput{Model: m.Name, Mode: "omni_reference", Params: map[string]any{"resolution": "720p", "duration": float64(15), "ratio": "16:9"}, References: []domain.Reference{{Role: "reference_video", DurationMS: 5000}}}
+			terms, err := m.VideoTokenTerms(in)
+			require.NoError(t, err)
+			qty, err := terms.Estimate()
+			require.NoError(t, err)
+			require.EqualValues(t, 540000, qty)
+			amount, err := m.Price.Cost(in.VideoUsage(qty))
+			require.NoError(t, err)
+			require.EqualValues(t, 22680000, amount)
+			credits, err := domain.Credits(amount)
+			require.NoError(t, err)
+			require.EqualValues(t, 227, credits)
 		}
 		if tc.upstream != seedance20 {
 			continue
@@ -58,7 +76,7 @@ func TestReleasedSeedanceReviewedMinimums(t *testing.T) {
 			require.Equal(t, sample.micros, micros)
 		}
 	}
-	require.Equal(t, 624, cells)
+	require.Equal(t, 948, cells)
 }
 
 func TestReleasedSeedanceNeedsCompletionTokens(t *testing.T) {

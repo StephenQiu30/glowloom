@@ -581,6 +581,7 @@ export function readCanvasSceneApplied(
 }
 export interface ConversationStreamingTool {
   id: string;
+  stage?: "executing"|"checking"|"delegating";
   name: string;
 }
 export interface ConversationStreamingDelegation {
@@ -591,9 +592,14 @@ export interface ConversationStreamingDelegation {
 export interface ConversationStreamingState {
   reasoning: string;
   reasoningActive: boolean;
-  text: string;
+  messages: {id:string; blocks:string[]}[];
   activeTools: ConversationStreamingTool[];
+  completedActivities?: string[];
   activeDelegations: ConversationStreamingDelegation[];
+}
+function rememberCompletion(base:ConversationStreamingState,id:string) {
+  if(base.completedActivities?.includes(id))return base;
+  return {...base,completedActivities:[...(base.completedActivities??[]).slice(-255),id]};
 }
 export function applyStreamingEvent(
   current: ConversationStreamingState | undefined,
@@ -603,7 +609,7 @@ export function applyStreamingEvent(
   const base: ConversationStreamingState = current ?? {
     reasoning: "",
     reasoningActive: false,
-    text: "",
+    messages: [],
     activeTools: [],
     activeDelegations: [],
   };
@@ -628,36 +634,46 @@ export function applyStreamingEvent(
       };
     case "assistant.reasoning.end":
       return { ...base, reasoningActive: false };
-    case "assistant.text.delta":
-      if (typeof data.delta !== "string" || !data.delta) return undefined;
-      return { ...base, text: `${base.text}${data.delta}` };
-    case "tool.started": {
-      if (
-        typeof data.tool_call_id !== "string" ||
-        !data.tool_call_id ||
-        typeof data.tool_name !== "string" ||
-        !data.tool_name
-      )
-        return undefined;
-      if (base.activeTools.some((item) => item.id === data.tool_call_id))
-        return base;
-      return {
-        ...base,
-        activeTools: [
-          ...base.activeTools,
-          { id: data.tool_call_id, name: data.tool_name },
-        ],
-      };
+    case "assistant.text.delta": {
+      const { message_id: id, content_index: index, offset, delta } = data;
+      if (!nonBlank(id) || !nonNegativeInteger(index) || index > 1024 ||
+          !nonNegativeInteger(offset) || typeof delta !== "string" || !delta) return;
+      const messages = [...base.messages];
+      const i = messages.findIndex(item => item.id === id);
+      const blocks = [...(messages[i]?.blocks ?? [])];
+      const prefix = blocks[index] ?? "";
+      // Offsets refer to the visible UTF-16 block. Never splice a replay or a
+      // gap into the answer. A reconnect gets the final committed message.
+      if (prefix.length !== offset) return base;
+      blocks[index] = prefix + delta;
+      messages[i < 0 ? messages.length : i] = {id,blocks};
+      return {...base,messages};
     }
+    case "tool.started":
+    case "tool.progress":
     case "tool.completed": {
-      if (typeof data.tool_call_id !== "string" || !data.tool_call_id)
-        return undefined;
-      return {
-        ...base,
-        activeTools: base.activeTools.filter(
-          (item) => item.id !== data.tool_call_id,
-        ),
-      };
+      if(!nonBlank(data.tool_call_id)) return;
+      const id = JSON.stringify([data.attempt, data.message_id, data.delegation_id, data.tool_call_id]);
+      if(base.completedActivities?.includes(id)) return base;
+      const activeTools = [...base.activeTools];
+      const i = activeTools.findIndex(item => item.id === id);
+      if(eventName === "tool.completed") {
+        if(i>=0)activeTools.splice(i,1);
+        return rememberCompletion({...base,activeTools},id);
+      }
+      if(i<0) {
+        if(!nonBlank(data.tool_name)) return base;
+        activeTools.push({id,name:data.tool_name});
+      }
+      if(eventName==="tool.progress") {
+        const stage=data.stage;
+        if(stage!=="executing" && stage!=="checking" && stage!=="delegating") return base;
+        const position=i<0?activeTools.length-1:i;
+        const item=activeTools[position]!;
+        if(item.stage==="checking"||item.stage===stage)return base;
+        activeTools[position]={...item,stage};
+      }
+      return {...base, activeTools};
     }
     case "delegation.started": {
       if (
@@ -667,7 +683,7 @@ export function applyStreamingEvent(
         !data.role
       )
         return undefined;
-      if (base.activeDelegations.some((item) => item.id === data.delegation_id))
+      if (base.completedActivities?.includes("expert:"+data.delegation_id) || base.activeDelegations.some((item) => item.id === data.delegation_id))
         return base;
       return {
         ...base,
@@ -685,7 +701,7 @@ export function applyStreamingEvent(
       if (typeof data.delegation_id !== "string" || !data.delegation_id)
         return undefined;
       return {
-        ...base,
+        ...rememberCompletion(base,"expert:"+data.delegation_id),
         activeDelegations: base.activeDelegations.filter(
           (item) => item.id !== data.delegation_id,
         ),
@@ -753,16 +769,6 @@ export function readMemoryUpdates(value: unknown): ConversationMemoryUpdate[] {
   return out;
 }
 
-export interface ConversationIntentSummary {
-  primary_domain: string;
-  secondary_domains: string[];
-  complexity: "direct" | "tool_loop" | "planned_dag";
-  confidence: number;
-  source: "explicit" | "rule" | "llm" | "fallback";
-  recommended_skills: string[];
-  recommended_pins?: { name: string; digest: string }[];
-}
-
 export type ConversationTaskPlanStepStatus =
   | "pending"
   | "running"
@@ -805,58 +811,6 @@ function readStringList(value: unknown): string[] {
     (item): item is string =>
       typeof item === "string" && item.trim().length > 0,
   );
-}
-
-export function readIntentClassified(
-  value: unknown,
-): ConversationIntentSummary | undefined {
-  if (!record(value)) return undefined;
-  if (!nonBlank(value.primary_domain)) return undefined;
-  const complexity =
-    value.complexity === "direct" ||
-    value.complexity === "tool_loop" ||
-    value.complexity === "planned_dag"
-      ? value.complexity
-      : undefined;
-  const source =
-    value.source === "explicit" ||
-    value.source === "rule" ||
-    value.source === "llm" ||
-    value.source === "fallback"
-      ? value.source
-      : "rule";
-  if (!complexity) return undefined;
-  const names = readStringList(value.recommended_skills);
-  const pins =
-    source !== "explicit" && Array.isArray(value.recommended_pins)
-      ? value.recommended_pins
-          .slice(0, 3)
-          .flatMap((p) =>
-            record(p) &&
-            typeof p.name === "string" &&
-            names.includes(p.name) &&
-            typeof p.digest === "string" &&
-            /^[a-f0-9]{64}$/.test(p.digest)
-              ? [{ name: p.name, digest: p.digest }]
-              : [],
-          )
-      : [];
-  const confidence =
-    typeof value.confidence === "number" &&
-    Number.isFinite(value.confidence) &&
-    value.confidence >= 0 &&
-    value.confidence <= 1
-      ? value.confidence
-      : 0.7;
-  return {
-    primary_domain: value.primary_domain,
-    secondary_domains: readStringList(value.secondary_domains),
-    complexity,
-    confidence,
-    source,
-    recommended_skills: names,
-    ...(pins.length ? { recommended_pins: pins } : {}),
-  };
 }
 
 function readTaskPlanStep(
@@ -1025,7 +979,6 @@ export interface ConversationRun {
   streaming?: ConversationStreamingState;
   lastCanvasScene?: ConversationCanvasSceneSync;
   memoryUpdates?: ConversationMemoryUpdate[];
-  intent?: ConversationIntentSummary;
   taskPlan?: ConversationTaskPlan;
 }
 export function evidenceHidden(snapshot: API.RunSnapshot) {
@@ -1072,18 +1025,8 @@ export function mergeRun(
       : incoming.state;
   let taskPlan = current?.taskPlan;
   let lastCanvasScene = current?.lastCanvasScene;
-  let intent = current?.intent;
   if (fresh) {
     for (const { event_type, payload } of incoming.events ?? []) {
-      if (
-        event_type === "intent.classified" ||
-        event_type === "run.completed"
-      ) {
-        intent =
-          readIntentClassified(
-            event_type === "run.completed" ? payload.intent : payload,
-          ) ?? intent;
-      }
       if (event_type === "canvas.scene.applied") {
         lastCanvasScene = readCanvasSceneApplied(payload) ?? lastCanvasScene;
       } else if (event_type === "plan.step.updated") {
@@ -1123,7 +1066,6 @@ export function mergeRun(
     ...(current?.memoryUpdates?.length
       ? { memoryUpdates: current.memoryUpdates }
       : {}),
-    ...(intent ? { intent } : {}),
     ...(taskPlan ? { taskPlan } : {}),
   };
 }

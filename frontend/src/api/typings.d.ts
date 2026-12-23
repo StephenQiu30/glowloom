@@ -1999,7 +1999,6 @@ declare namespace API {
   type DecisionInput = {
     action?: string;
     candidate_hash?: string;
-    content?: string;
     expected_authorization_revision?: number;
     proposal_id?: string;
     request_id?: string;
@@ -2590,6 +2589,7 @@ declare namespace API {
   };
 
   type DirectReview = {
+    cache_write?: number;
     cached_input?: number;
     fx?: string;
     model_id?: string;
@@ -7689,6 +7689,20 @@ declare namespace API {
     idOrSlug: string;
   };
 
+  type RunInput = {
+    attempt: string;
+    content: string;
+    mode: "steer" | "follow_up";
+    request_id: string;
+  };
+
+  type RunInputReceipt = {
+    attempt: string;
+    request_id: string;
+    run_id: string;
+    sequence: number;
+  };
+
   type RunInteraction = {
     allowed_actions: string[];
     decision_id?: string;
@@ -8737,6 +8751,15 @@ declare namespace API {
     submission?: Submission;
   };
 
+  type submitRunInputParams = {
+    /** 项目 UUID */
+    pid: string;
+    /** 会话 UUID */
+    sid: string;
+    /** 运行 UUID */
+    rid: string;
+  };
+
   type subscribeAgentEventsParams = {
     /** 项目UUID */
     pid: string;
@@ -9123,8 +9146,14 @@ declare namespace API {
   };
 
   type TextRatesCNY = {
+    cache_write?: string;
     cached_input?: string;
     input?: string;
+    long_cached?: string;
+    long_from?: number;
+    long_input?: string;
+    long_output?: string;
+    long_write?: string;
     output?: string;
   };
 
@@ -9141,8 +9170,14 @@ declare namespace API {
   };
 
   type TextUnitPrices = {
+    cache_write?: string;
     cached_input?: string;
     input?: string;
+    long_cached?: string;
+    long_from?: number;
+    long_input?: string;
+    long_output?: string;
+    long_write?: string;
     output?: string;
   };
 

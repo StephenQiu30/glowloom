@@ -85,7 +85,7 @@ type SeedanceReferenceLimits struct {
 // SeedanceReferences reports the accepted Seedance media reference limits.
 func SeedanceReferences(model string) SeedanceReferenceLimits {
 	switch model {
-	case "doubao-seedance-2-5-260628":
+	case "doubao-seedance-2-5-260628", "doubao-seedance-2-6-261215":
 		return SeedanceReferenceLimits{Image: 30, Video: 10, Audio: 10}
 	case "doubao-seedance-2-5-flash-261115":
 		return SeedanceReferenceLimits{Image: 10, Video: 5, Audio: 5}

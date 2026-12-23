@@ -3,17 +3,20 @@
 import { useMemo, useRef, useState } from "react";
 import useSWR from "swr";
 import {
+  AlertCircleIcon,
+  Eye,
   KeyRound,
   Layers,
-  Loader2,
   Plus,
   RefreshCw,
   Search,
   Settings2,
+  SlidersHorizontal,
   Trash2,
 } from "lucide-react";
 import { toast } from "@/components/feedback/notification";
 import { modelBrand, ProviderLogo } from "@/components/providers/provider-logo";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -29,11 +32,21 @@ import { PageActionToolbar } from "@/components/layout/page-toolbar";
 import { Button } from "@/components/ui/button";
 import {
   Card,
+  CardAction,
   CardContent,
   CardDescription,
+  CardFooter,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@/components/ui/empty";
 import { Input } from "@/components/ui/input";
 import {
   InputGroup,
@@ -43,17 +56,19 @@ import {
 import {
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
 import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-} from "@/components/ui/sheet";
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 import {
   Table,
@@ -346,26 +361,30 @@ export function UnifiedGatewayConsole({
           </PageActionToolbar>
 
           {channelsQuery.isLoading ? (
-            <div className="flex items-center justify-center py-16 text-sm text-muted-foreground">
-              <Loader2 className="mr-2 size-4 animate-spin" />
+            <div className="flex items-center justify-center gap-2 py-16 text-sm text-muted-foreground">
+              <Spinner />
               正在加载供应商配置…
             </div>
           ) : filteredChannels.length === 0 ? (
-            <Card>
-              <CardHeader className="items-center py-12 text-center">
-                <Layers className="mb-2 size-8 text-muted-foreground" />
-                <CardTitle className="text-base">尚未接入任何供应商</CardTitle>
-                <CardDescription>
+            <Empty className="border py-12">
+              <EmptyHeader>
+                <EmptyMedia variant="icon">
+                  <Layers />
+                </EmptyMedia>
+                <EmptyTitle>尚未接入任何供应商</EmptyTitle>
+                <EmptyDescription>
                   支持 OpenRouter、OpenAI、Anthropic、Google
                   Gemini、DeepSeek、火山方舟及任意 OpenAI 兼容中转，填 API Key
                   勾选模型即可使用。
-                </CardDescription>
-                <Button type="button" className="mt-4" onClick={openAddChannel}>
-                  <Plus className="mr-1.5 size-4" />
+                </EmptyDescription>
+              </EmptyHeader>
+              <EmptyContent>
+                <Button type="button" onClick={openAddChannel}>
+                  <Plus data-icon="inline-start" />
                   立即添加供应商
                 </Button>
-              </CardHeader>
-            </Card>
+              </EmptyContent>
+            </Empty>
           ) : (
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
               {filteredChannels.map((ch) => {
@@ -373,26 +392,24 @@ export function UnifiedGatewayConsole({
                   (c) => c.state === "active",
                 );
                 return (
-                  <Card key={ch.id} className="flex flex-col justify-between">
-                    <CardHeader className="pb-3">
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="flex min-w-0 items-center gap-3">
-                          <ProviderLogo
-                            adapterKey={ch.preset_id}
-                            logoAssetID={ch.logo_asset_id}
-                            logoUrl={ch.logo_url}
-                            iconOnly
-                            className="size-7 shrink-0"
-                          />
-                          <div className="min-w-0">
-                            <CardTitle className="truncate text-base">
-                              {ch.name}
-                            </CardTitle>
-                            <CardDescription className="truncate text-xs">
-                              {ch.base_url}
-                            </CardDescription>
-                          </div>
+                  <Card key={ch.id} className="justify-between">
+                    <CardHeader>
+                      <div className="flex min-w-0 items-center gap-3">
+                        <ProviderLogo
+                          adapterKey={ch.preset_id}
+                          logoAssetID={ch.logo_asset_id}
+                          logoUrl={ch.logo_url}
+                          iconOnly
+                          className="size-7 shrink-0"
+                        />
+                        <div className="min-w-0">
+                          <CardTitle className="truncate">{ch.name}</CardTitle>
+                          <CardDescription className="truncate text-xs">
+                            {ch.base_url}
+                          </CardDescription>
                         </div>
+                      </div>
+                      <CardAction>
                         <Switch
                           checked={ch.enabled}
                           onCheckedChange={(v) =>
@@ -400,56 +417,54 @@ export function UnifiedGatewayConsole({
                           }
                           aria-label={`切换 ${ch.name} 启停状态`}
                         />
-                      </div>
+                      </CardAction>
                     </CardHeader>
-                    <CardContent className="space-y-3 pt-0">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <Badge variant="secondary">
-                          已启用 {ch.model_count} 个模型
-                        </Badge>
-                        <Badge variant="outline">
-                          {activeCreds.length} 把可用 Key
-                        </Badge>
-                        {activeCreds.slice(0, 2).map((cr) => (
-                          <code
-                            key={cr.id}
-                            className="rounded bg-muted px-1.5 py-0.5 text-[11px]"
-                          >
-                            ••••{cr.key_last4 || "****"}
-                          </code>
-                        ))}
-                      </div>
-                      <div className="flex flex-wrap items-center gap-2 border-t pt-3">
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          onClick={() => openEditChannel(ch)}
+                    <CardContent className="flex flex-wrap items-center gap-1.5">
+                      <Badge variant="secondary">
+                        已启用 {ch.model_count} 个模型
+                      </Badge>
+                      <Badge variant="outline">
+                        {activeCreds.length} 把可用 Key
+                      </Badge>
+                      {activeCreds.slice(0, 2).map((cr) => (
+                        <code
+                          key={cr.id}
+                          className="rounded bg-muted px-1.5 py-0.5 text-xs"
                         >
-                          <Settings2 className="mr-1.5 size-3.5" />
-                          配置模型
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          onClick={() => setCredChannel(ch)}
-                        >
-                          <KeyRound className="mr-1.5 size-3.5" />
-                          管理密钥
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          className="ml-auto text-destructive hover:text-destructive"
-                          onClick={() => setDeletingChannel(ch)}
-                        >
-                          <Trash2 className="mr-1 size-3.5" />
-                          删除
-                        </Button>
-                      </div>
+                          ••••{cr.key_last4 || "****"}
+                        </code>
+                      ))}
                     </CardContent>
+                    <CardFooter className="flex-wrap gap-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => openEditChannel(ch)}
+                      >
+                        <Settings2 data-icon="inline-start" />
+                        配置模型
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setCredChannel(ch)}
+                      >
+                        <KeyRound data-icon="inline-start" />
+                        管理密钥
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="ml-auto text-destructive hover:text-destructive"
+                        onClick={() => setDeletingChannel(ch)}
+                      >
+                        <Trash2 data-icon="inline-start" />
+                        删除
+                      </Button>
+                    </CardFooter>
                   </Card>
                 );
               })}
@@ -487,12 +502,14 @@ export function UnifiedGatewayConsole({
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="all">全部能力</SelectItem>
-                    <SelectItem value="chat">对话</SelectItem>
-                    <SelectItem value="image">图片</SelectItem>
-                    <SelectItem value="video">视频</SelectItem>
-                    <SelectItem value="audio">音频</SelectItem>
-                    <SelectItem value="embedding">向量</SelectItem>
+                    <SelectGroup>
+                      <SelectItem value="all">全部能力</SelectItem>
+                      <SelectItem value="chat">对话</SelectItem>
+                      <SelectItem value="image">图片</SelectItem>
+                      <SelectItem value="video">视频</SelectItem>
+                      <SelectItem value="audio">音频</SelectItem>
+                      <SelectItem value="embedding">向量</SelectItem>
+                    </SelectGroup>
                   </SelectContent>
                 </Select>
               </>
@@ -559,7 +576,19 @@ export function UnifiedGatewayConsole({
                     );
                     const meter =
                       m.capability === "image"
-                        ? "按张计费"
+                        ? (
+                            m.published_media
+                              ? m.published_media.rates?.some(
+                                  (item) => item.metric === "input",
+                                )
+                              : activeRoutes.some(
+                                  (r) =>
+                                    r.can_review_media &&
+                                    r.review_currency === "USD",
+                                )
+                          )
+                          ? "图像 Token"
+                          : "按张计费"
                         : m.capability === "video"
                           ? "视频 Token"
                           : "按 Token 计费";
@@ -682,6 +711,7 @@ export function UnifiedGatewayConsole({
                               setEditingModel(m);
                             }}
                           >
+                            <SlidersHorizontal data-icon="inline-start" />
                             路由与定价
                           </Button>
                         </TableCell>
@@ -722,13 +752,15 @@ export function UnifiedGatewayConsole({
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="all">全部状态</SelectItem>
-                    <SelectItem value="settled">已完成</SelectItem>
-                    <SelectItem value="pending">处理中</SelectItem>
-                    <SelectItem value="received">已收到回执</SelectItem>
-                    <SelectItem value="released">已释放</SelectItem>
-                    <SelectItem value="failed">失败</SelectItem>
-                    <SelectItem value="unknown">待核对</SelectItem>
+                    <SelectGroup>
+                      <SelectItem value="all">全部状态</SelectItem>
+                      <SelectItem value="settled">已完成</SelectItem>
+                      <SelectItem value="pending">处理中</SelectItem>
+                      <SelectItem value="received">已收到回执</SelectItem>
+                      <SelectItem value="released">已释放</SelectItem>
+                      <SelectItem value="failed">失败</SelectItem>
+                      <SelectItem value="unknown">待核对</SelectItem>
+                    </SelectGroup>
                   </SelectContent>
                 </Select>
               </>
@@ -834,6 +866,7 @@ export function UnifiedGatewayConsole({
                             if (row.id) void openRequestDetail(row.id);
                           }}
                         >
+                          <Eye data-icon="inline-start" />
                           查看链路
                         </Button>
                       </TableCell>
@@ -911,14 +944,14 @@ export function UnifiedGatewayConsole({
         </AlertDialogContent>
       </AlertDialog>
 
-      <Sheet
+      <Dialog
         open={Boolean(selectedRequest)}
         onOpenChange={(v) => {
           if (!v) setSelectedRequest(undefined);
         }}
       >
-        <SheetContent
-          className="overflow-y-auto data-[side=right]:w-full data-[side=right]:sm:max-w-xl"
+        <DialogContent
+          className="flex max-h-[90dvh] min-h-0 flex-col overflow-hidden sm:max-w-2xl"
           onCloseAutoFocus={(event) => {
             if (requestTrigger.current?.isConnected) {
               event.preventDefault();
@@ -926,83 +959,87 @@ export function UnifiedGatewayConsole({
             }
           }}
         >
-          <SheetHeader className="border-b pb-4">
-            <SheetTitle>请求链路详情</SheetTitle>
-            <SheetDescription>
+          <DialogHeader className="shrink-0 pr-8">
+            <DialogTitle>请求链路详情</DialogTitle>
+            <DialogDescription>
               <code className="text-xs">{selectedRequest?.id}</code>
-            </SheetDescription>
-          </SheetHeader>
+            </DialogDescription>
+          </DialogHeader>
           {selectedRequest && (
-            <div className="space-y-4 px-4 pb-4 [overflow-wrap:anywhere]">
-              <div className="grid grid-cols-2 gap-3 rounded-lg border p-3.5 text-xs">
-                <div>
-                  <span className="text-muted-foreground">模型：</span>
-                  <code>{selectedRequest.model_code}</code>
-                </div>
-                <div>
-                  <span className="text-muted-foreground">状态：</span>
-                  {selectedRequest.state
-                    ? (stateLabels[selectedRequest.state] ??
-                      selectedRequest.state)
-                    : "—"}
-                </div>
-                <div>
-                  <span className="text-muted-foreground">总耗时：</span>
-                  {selectedRequest.total_latency_ms} ms
-                </div>
-                <RequestCredits request={selectedRequest} />
-              </div>
-              {selectedRequest.error_message && (
-                <div className="rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-xs">
-                  <div className="font-medium">
-                    错误：{selectedRequest.error_code}
-                  </div>
-                  <p className="mt-1 break-all text-muted-foreground">
-                    {selectedRequest.error_message}
-                  </p>
-                </div>
-              )}
-              <div className="space-y-2">
-                <div className="text-sm font-medium">上游尝试记录</div>
-                {(selectedRequest.attempts ?? []).map((att) => (
-                  <div
-                    key={att.id}
-                    className="space-y-1.5 rounded-lg border p-3 text-xs"
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className="font-medium">
-                        #{att.attempt_no} · {att.channel_name || "未知渠道"}
-                        {att.protocol ? ` (${att.protocol})` : ""}
-                      </span>
-                      <Badge variant="outline" className="text-[11px]">
-                        {att.state
-                          ? (stateLabels[att.state] ?? att.state)
-                          : "—"}
-                      </Badge>
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain py-1">
+              <div className="flex flex-col gap-4 wrap-anywhere">
+                <Card size="sm" className="shrink-0">
+                  <CardContent className="grid grid-cols-2 gap-3 text-xs">
+                    <div>
+                      <span className="text-muted-foreground">模型：</span>
+                      <code>{selectedRequest.model_code}</code>
                     </div>
-                    <div className="text-muted-foreground">
-                      上游模型：<code>{att.resolved_upstream_model}</code> ·
-                      耗时 {att.latency_ms} ms
-                      {(att.ttft_ms ?? 0) > 0
-                        ? ` · 首字 ${att.ttft_ms} ms`
-                        : ""}
+                    <div>
+                      <span className="text-muted-foreground">状态：</span>
+                      {selectedRequest.state
+                        ? (stateLabels[selectedRequest.state] ??
+                          selectedRequest.state)
+                        : "—"}
                     </div>
-                    <AttemptUsage
-                      attempt={att}
-                      capability={selectedRequest.capability}
-                    />
-                    {att.failure_message && (
-                      <div className="break-all text-destructive">
-                        {att.failure_code}: {att.failure_message}
-                      </div>
-                    )}
-                  </div>
-                ))}
+                    <div className="tabular-nums">
+                      <span className="text-muted-foreground">总耗时：</span>
+                      {selectedRequest.total_latency_ms} ms
+                    </div>
+                    <RequestCredits request={selectedRequest} />
+                  </CardContent>
+                </Card>
+                {selectedRequest.error_message && (
+                  <Alert variant="destructive" className="shrink-0">
+                    <AlertCircleIcon />
+                    <AlertTitle>错误：{selectedRequest.error_code}</AlertTitle>
+                    <AlertDescription className="break-all">
+                      {selectedRequest.error_message}
+                    </AlertDescription>
+                  </Alert>
+                )}
+                <div className="flex flex-col gap-2">
+                  <div className="text-sm font-medium">上游尝试记录</div>
+                  {(selectedRequest.attempts ?? []).map((att) => (
+                    <Card key={att.id} size="sm" className="shrink-0">
+                      <CardHeader>
+                        <CardTitle className="text-xs">
+                          #{att.attempt_no} · {att.channel_name || "未知渠道"}
+                          {att.protocol ? ` (${att.protocol})` : ""}
+                        </CardTitle>
+                        <CardAction>
+                          <Badge variant="outline">
+                            {att.state
+                              ? (stateLabels[att.state] ?? att.state)
+                              : "—"}
+                          </Badge>
+                        </CardAction>
+                      </CardHeader>
+                      <CardContent className="flex flex-col gap-1.5 text-xs">
+                        <div className="text-muted-foreground tabular-nums">
+                          上游模型：<code>{att.resolved_upstream_model}</code> ·
+                          耗时 {att.latency_ms} ms
+                          {(att.ttft_ms ?? 0) > 0
+                            ? ` · 首字 ${att.ttft_ms} ms`
+                            : ""}
+                        </div>
+                        <AttemptUsage
+                          attempt={att}
+                          capability={selectedRequest.capability}
+                        />
+                        {att.failure_message && (
+                          <div className="break-all text-destructive">
+                            {att.failure_code}: {att.failure_message}
+                          </div>
+                        )}
+                      </CardContent>
+                    </Card>
+                  ))}
+                </div>
               </div>
             </div>
           )}
-        </SheetContent>
-      </Sheet>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

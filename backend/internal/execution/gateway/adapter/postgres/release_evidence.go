@@ -68,7 +68,13 @@ func usageEvidence(tx *gorm.DB, request, attempt uuid.UUID, m domain.Model, rece
 		if json.Unmarshal(raw, &input) != nil {
 			return domain.ErrUnknown
 		}
-		measured, meterErr := application.MeterArkMedia(m, input, result)
+		var measured domain.Usage
+		var meterErr error
+		if m.Release.Driver == domain.ImageTokens {
+			measured, meterErr = domain.ImageUsage(domain.ImageTokens, result.Usage)
+		} else {
+			measured, meterErr = application.MeterArkMedia(m, input, result)
+		}
 		if receipt.PurchasePending {
 			if meterErr == nil || receipt.Usage != (domain.Usage{}) || receipt.PurchaseMicros != 0 {
 				return domain.ErrUnknown

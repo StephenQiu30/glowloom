@@ -876,12 +876,12 @@ it("shows live activity and the streaming reply without exposing reasoning or in
   c.runMap.old!.streaming = {
     reasoning: "正在比对人物小传与当前场次",
     reasoningActive: true,
-    text: "这里是正在生成的回复内容",
+    messages: [{id:"m1",blocks:["这里是正在生成的回复内容"]}],
     activeTools: [{ id: "tc-1", name: "search_project_evidence" }],
     activeDelegations: [],
   };
   render(<ConversationThread conversation={c} projectID="project" writable />);
-  expect(screen.getByText(/^正在调用工具…?$/)).toBeTruthy();
+  expect(screen.getByText(/^正在检索项目资料…?$/)).toBeTruthy();
   expect(screen.queryByText(/search_project_evidence/)).toBeNull();
   expect(screen.queryByText("正在比对人物小传与当前场次")).toBeNull();
   expect(screen.getByText("这里是正在生成的回复内容")).toBeTruthy();
@@ -990,7 +990,7 @@ it("uses the step status and public output summary in the short-drama thread", (
   run.streaming = {
     reasoning: "内部推理片段",
     reasoningActive: false,
-    text: "",
+    messages: [],
     activeTools: [],
     activeDelegations: [],
   };

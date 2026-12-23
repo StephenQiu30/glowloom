@@ -257,8 +257,8 @@ it("accumulates ephemeral streaming reasoning, text, tools, and delegation and c
   expect(streaming).toEqual({
     reasoning: "先检索角色设定",
     reasoningActive: true,
-    text: "",
-    activeTools: [{ id: "tc-1", name: "search_project_evidence" }],
+    messages: [],
+    activeTools: [{ id: JSON.stringify([null,null,null,"tc-1"]), name: "search_project_evidence" }],
     activeDelegations: [
       {
         id: "del-1",
@@ -275,12 +275,13 @@ it("accumulates ephemeral streaming reasoning, text, tools, and delegation and c
   });
   streaming = applyStreamingEvent(streaming, "assistant.reasoning.end", {});
   streaming = applyStreamingEvent(streaming, "assistant.text.delta", {
-    delta: "已为你整理好第一场方案。",
+    message_id:"m1",content_index:0,offset:0,delta: "已为你整理好第一场方案。",
   });
   expect(streaming).toEqual({
     reasoning: "先检索角色设定",
     reasoningActive: false,
-    text: "已为你整理好第一场方案。",
+    messages: [{id:"m1",blocks:["已为你整理好第一场方案。"]}],
+    completedActivities:[JSON.stringify([null,null,null,"tc-1"]),"expert:del-1"],
     activeTools: [],
     activeDelegations: [],
   });
@@ -301,25 +302,13 @@ it("accumulates ephemeral streaming reasoning, text, tools, and delegation and c
     messages: [],
     streaming,
   };
-  const pin = { name: "material-check", digest: "d".repeat(64) };
   const completed = mergeRun(runningRun, {
     ...runningRun.snapshot,
     snapshot_cursor: "2:0",
     events: [
       {
         event_type: "run.completed",
-        payload: {
-          intent: {
-            primary_domain: "canvas_design",
-            complexity: "tool_loop",
-            source: "rule",
-            recommended_skills: ["material-check"],
-            recommended_pins: [
-              pin,
-              { name: "withdrawn", digest: "f".repeat(64) },
-            ],
-          },
-        },
+        payload: {},
       },
     ] as API.RunSnapshot["events"],
     state: { status: "completed", execution_revision: 2 },
@@ -330,7 +319,6 @@ it("accumulates ephemeral streaming reasoning, text, tools, and delegation and c
     state: { status: "waiting_approval", execution_revision: 2 },
   });
   expect(late.snapshot.state.status).toBe("completed");
-  expect(late.intent?.recommended_pins).toEqual([pin]);
   expect(late.snapshot.snapshot_cursor).toBe("2:0");
 });
 

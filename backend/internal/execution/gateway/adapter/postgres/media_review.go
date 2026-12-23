@@ -66,6 +66,13 @@ func (s *Store) PreviewMediaRoute(ctx context.Context, in DirectReview, key []by
 			return domain.ErrConflict
 		}
 		purchase := m.Price
+		if c.Currency == "CNY" && in.FX == "" {
+			in.FX = "1"
+		}
+		if c.Currency != purchase.Currency || !saleFactor.MatchString(in.FX) || c.Currency == "CNY" && in.FX != "1" {
+			return domain.ErrInvalid
+		}
+		purchase.FX = in.FX
 		sale := purchase
 		sale.Multiplier = in.Multiplier
 		if sale.Validate() != nil {
@@ -82,7 +89,8 @@ func (s *Store) PreviewMediaRoute(ctx context.Context, in DirectReview, key []by
 			return err
 		}
 		var usage domain.Usage
-		if m.VideoMetering != nil {
+		switch {
+		case m.VideoMetering != nil:
 			input := domain.MediaInput{Mode: "text2video", Params: map[string]any{"resolution": "720p", "ratio": "16:9", "duration": float64(5)}}
 			terms, err := m.VideoTokenTerms(input)
 			if err != nil {
@@ -94,7 +102,10 @@ func (s *Store) PreviewMediaRoute(ctx context.Context, in DirectReview, key []by
 			}
 			usage = input.VideoUsage(tokens)
 			out.Example = fmt.Sprintf("720p · 16:9 · 5 秒 · 无参考视频 · %d Token", tokens)
-		} else {
+		case purchase.MediaTariff != nil && purchase.MediaTariff.Meter == domain.ImageTokens:
+			usage = domain.Usage{Input: 100, Output: 1000}
+			out.Example = "文本输入 100 Token、图像输出 1000 Token"
+		default:
 			if purchase.MediaTariff == nil || purchase.MediaTariff.Image == nil {
 				return domain.ErrUnavailable
 			}
