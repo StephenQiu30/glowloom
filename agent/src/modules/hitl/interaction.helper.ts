@@ -4,7 +4,7 @@ import {
   type ReviewWait,
 } from '../delegation/review-state.helper.js';
 import {AgentError} from '../../common/errors/agent.errors.js';
-import {validateDagPlan} from '../orchestration/task-planner.service.js';
+import {validateDagPlan} from '../orchestration/plan-dag.helper.js';
 import type {TaskPlanSnapshot} from '../orchestration/orchestration.types.js';
 import {
   interruptActionSchema,

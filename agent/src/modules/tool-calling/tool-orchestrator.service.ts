@@ -1,9 +1,6 @@
 import {Injectable} from '@nestjs/common';
 import {ZodError} from 'zod';
-import type {
-  IntentClassification,
-  IntentDomain,
-} from '../../common/intent.types.js';
+import type {IntentClassification} from '../../common/intent.types.js';
 import {setTimeout as delay} from 'node:timers/promises';
 import {
   canReplayRead,
@@ -34,93 +31,8 @@ export interface PrunedToolsetResult<T> {
   prunedCount: number;
 }
 
-const MEMORY_TOOL_NAMES = new Set([
-  'remember_user_preference',
-  'forget_user_preference',
-]);
-
-const RESEARCH_TOOL_PATTERNS = [
-  /project_evidence/,
-  /script_workspace/,
-  /script_sources/,
-  /script_.*read/,
-  /episode_.*read/,
-  /episode_plan/,
-  /subject_/,
-  /bible_/,
-  /media_list/,
-  /media_.*inspect/,
-  /canvas_inspect/,
-];
-
-const CANVAS_TOOL_PATTERNS = [
-  /^canvas_/,
-  /media_list/,
-  /media_.*inspect/,
-  /subject_/,
-  /project_evidence/,
-];
-
-const SCRIPT_TOOL_PATTERNS = [
-  /script_/,
-  /episode_/,
-  /shot_/,
-  /bible_/,
-  /storyboard_/,
-  /project_evidence/,
-  /canvas_draft/,
-  /canvas_append_drafts/,
-  /canvas_inspect/,
-  /append_canvas_drafts/,
-  /subject_/,
-];
-
-const MEDIA_TOOL_PATTERNS = [
-  /catalog_models/,
-  /media_/,
-  /subject_/,
-  /operation_quote/,
-  /operation_propose/,
-  /operation_batch_quote/,
-  /operation_batch_propose/,
-  /operation_task/,
-  /canvas_inspect/,
-  /canvas_get/,
-  /canvas_list/,
-  /canvas_commands/,
-  /script_workspace/,
-  /model_/,
-];
-
 function canonicalName(name: string): string {
   return name.replace(/^glowloom_/, '');
-}
-
-function matchesAny(name: string, patterns: readonly RegExp[]): boolean {
-  const canonical = canonicalName(name);
-  return patterns.some(re => re.test(name) || re.test(canonical));
-}
-
-function isToolAllowedForDomain(name: string, domain: IntentDomain): boolean {
-  const canonical = canonicalName(name);
-  if (MEMORY_TOOL_NAMES.has(canonical)) return true;
-
-  switch (domain) {
-    case 'qa_chat':
-      return false;
-    case 'memory_preference':
-      return false;
-    case 'knowledge_research':
-      return matchesAny(name, RESEARCH_TOOL_PATTERNS);
-    case 'canvas_design':
-      return matchesAny(name, CANVAS_TOOL_PATTERNS);
-    case 'script_creation':
-      return matchesAny(name, SCRIPT_TOOL_PATTERNS);
-    case 'media_generation':
-      return matchesAny(name, MEDIA_TOOL_PATTERNS);
-    case 'composite_workflow':
-      return true;
-  }
 }
 
 export function classifyToolError(error: unknown): ToolErrorCategory {
@@ -185,7 +97,7 @@ export function classifyToolError(error: unknown): ToolErrorCategory {
 export class ToolOrchestratorService {
   pruneToolsForIntent<T>(
     authorizedTools: Record<string, T>,
-    classification: IntentClassification,
+    _classification?: IntentClassification,
     stepAllowedTools?: readonly string[],
   ): PrunedToolsetResult<T> {
     const entries = Object.entries(authorizedTools);
@@ -194,7 +106,8 @@ export class ToolOrchestratorService {
       return {tools: {}, totalBefore: 0, totalAfter: 0, prunedCount: 0};
     }
 
-    // Explicit step allowlist takes highest precedence (within authorizedTools).
+    // Only explicit step allowlists narrow the toolset; never regex-prune
+    // authorized tools based on guessed intent domains.
     if (stepAllowedTools !== undefined) {
       const allowSet = new Set(stepAllowedTools.map(canonicalName));
       const scoped = Object.fromEntries(
@@ -211,56 +124,11 @@ export class ToolOrchestratorService {
       };
     }
 
-    // When explicit Skill, composite_workflow, or uncertain default candidate (non-direct qa_chat),
-    // keep the full authorized set so non-Chinese or generic prompts never lose required tools.
-    if (
-      classification.source === 'explicit' ||
-      classification.primaryDomain === 'composite_workflow' ||
-      (classification.primaryDomain === 'qa_chat' &&
-        classification.complexity !== 'direct')
-    ) {
-      return {
-        tools: {...authorizedTools},
-        totalBefore,
-        totalAfter: totalBefore,
-        prunedCount: 0,
-      };
-    }
-
-    const activeDomains: IntentDomain[] = [
-      classification.primaryDomain,
-      ...classification.secondaryDomains,
-    ];
-    const keepSafeCrossRead =
-      classification.confidence < 0.75 &&
-      classification.complexity !== 'direct';
-
-    const keptEntries = entries.filter(([name, resource]) => {
-      if (activeDomains.some(domain => isToolAllowedForDomain(name, domain))) {
-        return true;
-      }
-      if (keepSafeCrossRead) {
-        const effect = resolveToolEffect(resource);
-        const canonical = canonicalName(name);
-        if (
-          effect === 'read' &&
-          (canonical === 'search_project_evidence' ||
-            canonical === 'read_project_evidence' ||
-            canonical === 'canvas_inspect')
-        ) {
-          return true;
-        }
-      }
-      return false;
-    });
-
-    const tools = Object.fromEntries(keptEntries);
-    const totalAfter = keptEntries.length;
     return {
-      tools,
+      tools: {...authorizedTools},
       totalBefore,
-      totalAfter,
-      prunedCount: totalBefore - totalAfter,
+      totalAfter: totalBefore,
+      prunedCount: 0,
     };
   }
 

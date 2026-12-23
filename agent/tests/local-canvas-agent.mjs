@@ -13,7 +13,6 @@ import {createAgentLogger} from '../dist/src/infrastructure/observability/agent-
 import {PromptRegistry} from '../dist/src/infrastructure/observability/prompt-registry.service.js';
 import {HttpClientService} from '../dist/src/infrastructure/http/http-client.service.js';
 import {createCanvasMcpClient} from '../dist/src/infrastructure/go-business/business-mcp.client.js';
-import {IntentRouterService} from '../dist/src/modules/orchestration/intent-router.service.js';
 import {createScopedPiProducer} from '../dist/src/modules/pi/pi-producer.service.js';
 import {FsSkillProvider} from '../dist/src/modules/skill/providers/fs-skill.provider.js';
 import {SkillParserService} from '../dist/src/modules/skill/skill-parser.service.js';
@@ -163,21 +162,7 @@ async function run() {
       workspace: automatic ? await skillWorkspace(packages) : undefined,
     });
     const goal = env.GLOWLOOM_TEST_CANVAS_GOAL;
-    const intent = automatic
-      ? await new IntentRouterService().classify({
-          goal,
-          identity,
-          availableSkills: packages.map(pkg => ({
-            skillId: pkg.name,
-            name: pkg.name,
-            title: pkg.runtime.title,
-            description: pkg.description,
-            version: pkg.runtime.version,
-            deliveryKind: pkg.runtime.deliveryKind,
-          })),
-        })
-      : undefined;
-    const exposed = tools.forTurn(intent).forProducer('producer');
+    const exposed = tools.forTurn(undefined).forProducer('producer');
     const activated = [];
     const result = await producer.generate(goal, {
       currentCanvasId: canvasId,
@@ -243,7 +228,7 @@ async function run() {
         runId,
         skill: skill.digest,
         activated,
-        domain: intent?.primaryDomain,
+        domain: undefined,
         modelCalls,
         calls,
         operation: op.callId,

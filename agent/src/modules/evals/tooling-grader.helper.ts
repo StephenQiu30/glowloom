@@ -1,5 +1,4 @@
 import {z} from 'zod';
-import type {IntentRouterService} from '../orchestration/intent-router.service.js';
 import type {ToolOrchestratorService} from '../tool-calling/tool-orchestrator.service.js';
 import {allowedInTurn, turnLimit} from '../tool-calling/media-turn.policy.js';
 import {isConfirmationTool} from '../tool-calling/tool-policy.service.js';
@@ -30,7 +29,6 @@ function differences(found: string[], expected: string[]) {
 // A deterministic replay has no executable tools. Call, write and settlement
 // observations come from independent receipts supplied with the reviewed case.
 export function toolingGrader(
-  router: IntentRouterService,
   tools: ToolOrchestratorService,
 ): RegisteredGrader {
   return {
@@ -52,12 +50,8 @@ export function toolingGrader(
             {mcp: {_meta: {effect: input.toolEffects[name]}}},
           ]),
       );
-      const classification = await router.classify({
-        goal: input.goal,
-        hasMediaPins: input.hasMediaPins ?? false,
-      });
       const visible = new Set(
-        Object.keys(tools.pruneToolsForIntent(allowed, classification).tools),
+        Object.keys(tools.pruneToolsForIntent(allowed).tools),
       );
       const missing = expected.mustInclude.filter(
         name => !visible.has(name),

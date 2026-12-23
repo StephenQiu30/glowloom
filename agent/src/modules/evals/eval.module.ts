@@ -1,7 +1,6 @@
 import {PromptRegistry} from '../../infrastructure/observability/prompt-registry.service.js';
 import {Module, type DynamicModule} from '@nestjs/common';
 import {HitlModule} from '../hitl/hitl.module.js';
-import {IntentRouterService} from '../orchestration/intent-router.service.js';
 import {CitationVerifierService} from '../context/citation-verifier.service.js';
 import {ToolCallingModule} from '../tool-calling/tool-calling.module.js';
 import {EvalCaptureService} from './eval-capture.service.js';
@@ -13,7 +12,6 @@ import {GraderRegistryService} from './grader-registry.service.js';
   imports: [HitlModule, ToolCallingModule],
   providers: [
     CitationVerifierService,
-    IntentRouterService,
     EvalRepository,
     GraderRegistryService,
     EvalRunnerService,

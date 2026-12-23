@@ -5,7 +5,6 @@ import {createAgentTeam} from '../src/modules/pi/pi-team.service.js';
 import type {GatewayOrchestratorService} from '../src/modules/gateway/gateway-orchestrator.service.js';
 import type {GatewayTextInput} from '../src/modules/gateway/gateway.types.js';
 import {ToolOrchestratorService} from '../src/modules/tool-calling/tool-orchestrator.service.js';
-import {CriticGateService} from '../src/modules/orchestration/critic-gate.service.js';
 import {
   skillWorkspace,
   pinnedSkillSchema,
@@ -173,40 +172,6 @@ it('records MCP error results as failed', async () => {
   expect(onTelemetry).toHaveBeenCalledWith(
     expect.objectContaining({ok: false}),
   );
-});
-it('keeps the unseen draft tail and skipped step visible after a critic response', async () => {
-  const critic = new CriticGateService({
-    generateText: async () => ({text: 'adjusted '.repeat(10)}),
-  });
-  const res = await critic.verify({
-    draftReply: 'A'.repeat(2200) + 'TAIL',
-    goal: 'fixture',
-    allowedCitations: [],
-    identity,
-    modelKey: 'fixture',
-    confirmedConstraints: ['test'],
-    plan: {
-      version: 1,
-      planId: 'p',
-      replanCount: 0,
-      steps: [
-        {
-          stepId: 'S1',
-          title: 'test',
-          status: 'skipped',
-          dependsOn: [],
-          role: 'producer',
-          goal: 'test',
-          kind: 'reason',
-          optional: true,
-          allowedTools: [],
-          domain: 'qa_chat',
-        },
-      ],
-    },
-  });
-  expect(res.text).toContain('TAIL');
-  expect(res.text).toContain('已跳过');
 });
 it('binds external skill tools to their server and rejects ambiguous ownership', () => {
   const parse = (servers: string) =>

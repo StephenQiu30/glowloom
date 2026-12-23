@@ -1,7 +1,7 @@
 import {WaitingForCreator} from '../../common/errors/agent.errors.js';
 import {Injectable} from '@nestjs/common';
 import type {TaskPlanSnapshot, TaskPlanStep} from './orchestration.types.js';
-import {TaskPlannerService, validateDagPlan} from './task-planner.service.js';
+import {replanDegradedStep, validateDagPlan} from './plan-dag.helper.js';
 
 export interface StepExecutionOutput {
   text: string;
@@ -68,7 +68,7 @@ export interface TaskOrchestrationResult {
  */
 @Injectable()
 export class TaskOrchestratorService {
-  constructor(private readonly planner: TaskPlannerService) {}
+  constructor() {}
 
   async executePlan(input: {
     plan: TaskPlanSnapshot;
@@ -330,12 +330,10 @@ export class TaskOrchestratorService {
       if (failedStep) {
         const mayRecover = canRecover(failedStep);
         const replanned = mayRecover
-          ? await this.planner.replanRemaining({
+          ? replanDegradedStep({
               originalPlan: currentPlan,
               failedStepId: failedStep.stepId,
               errorMessage: failedStep.errorCode ?? 'step_failed',
-              goal: input.goal,
-              availableToolNames: input.availableToolNames,
             })
           : undefined;
         if (replanned) {

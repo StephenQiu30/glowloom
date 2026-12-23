@@ -10,7 +10,6 @@ import {
   type TaskStepRunner,
   type StepExecutionOutput,
 } from './task-orchestrator.service.js';
-import type {TaskPlannerService} from './task-planner.service.js';
 
 export interface PlanProgress {
   released?: ReleasedSteps | undefined;
@@ -35,7 +34,6 @@ export type PlanStepRequest = Parameters<TaskStepRunner>[0] &
 
 export async function executeTaskPlan(input: {
   plan: TaskPlanSnapshot;
-  planner: TaskPlannerService;
   goal: string;
   signal: AbortSignal;
   capabilities: PlanCapabilities;
@@ -44,7 +42,7 @@ export async function executeTaskPlan(input: {
   trace?: Pick<AgentRunTracer, 'recordSpan'> | undefined;
   runStep: (request: PlanStepRequest) => Promise<StepExecutionOutput>;
 }) {
-  const {capabilities, progress, plan, planner, signal, goal} = input;
+  const {capabilities, progress, plan, signal, goal} = input;
   const activate = async (snapshot: TaskPlanSnapshot) => {
     signal.throwIfAborted();
     capabilities.prepare(snapshot);
@@ -59,7 +57,7 @@ export async function executeTaskPlan(input: {
     await progress.activate(snapshot, capabilities);
   };
   await activate(plan);
-  return new TaskOrchestratorService(planner).executePlan({
+  return new TaskOrchestratorService().executePlan({
     plan,
     signal,
     goal,

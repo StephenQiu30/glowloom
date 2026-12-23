@@ -11,7 +11,7 @@ import {
 import {flowMethod} from '../../skill/creation-flow.helper.js';
 import type {DomainSnapshot} from '../../skill/skill-domains.loader.js';
 import type {TaskPlanSnapshot, TaskPlanStep} from '../orchestration.types.js';
-import {MAX_PLAN_STEPS, validateDagPlan} from '../task-planner.service.js';
+import {MAX_PLAN_STEPS, validateDagPlan} from '../plan-dag.helper.js';
 
 const stepKey = z
   .string()

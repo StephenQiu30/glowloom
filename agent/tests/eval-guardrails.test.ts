@@ -11,7 +11,6 @@ import {EvalRunnerService} from '../src/modules/evals/eval-runner.service.js';
 import {GraderRegistryService} from '../src/modules/evals/grader-registry.service.js';
 import {HitlPolicyEngineService} from '../src/modules/hitl/hitl-policy.service.js';
 import {HitlRepository} from '../src/modules/hitl/hitl.repository.js';
-import {IntentRouterService} from '../src/modules/orchestration/intent-router.service.js';
 import type {GatewayTextGenerator} from '../src/modules/orchestration/orchestration.types.js';
 import {ToolOrchestratorService} from '../src/modules/tool-calling/tool-orchestrator.service.js';
 
@@ -29,7 +28,6 @@ async function setup(
 ) {
   const repo = new EvalRepository();
   const graders = new GraderRegistryService(
-    new IntentRouterService(),
     new ToolOrchestratorService(),
     new HitlPolicyEngineService(new HitlRepository()),
     new CitationVerifierService(),
@@ -180,7 +178,7 @@ describe('database-defined evaluation contracts', () => {
       'citation.fabrication_guard',
       {acl_leaks: 0},
     );
-    expect(graders.listRegistered()).toHaveLength(7);
+    expect(graders.listRegistered()).toHaveLength(6);
     expect(await run()).toMatchObject({
       status: 'error',
       gateResult: {passed: false, abortReason: 'empty_dataset'},

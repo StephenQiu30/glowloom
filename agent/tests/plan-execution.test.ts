@@ -3,7 +3,6 @@ import {partialDelivery} from '../src/modules/session/plan-progress.helper.js';
 import {ToolPolicyService} from '../src/modules/tool-calling/tool-policy.service.js';
 import {PlanCapabilities} from '../src/modules/orchestration/plan-capabilities.service.js';
 import {executeTaskPlan} from '../src/modules/orchestration/plan-execution.service.js';
-import {TaskPlannerService} from '../src/modules/orchestration/task-planner.service.js';
 import type {
   TaskPlanSnapshot,
   TaskPlanStep,
@@ -97,7 +96,6 @@ it('keeps a non-replayable read out of parallel dispatch and automatic replan', 
   });
   const result = await executeTaskPlan({
     plan: snapshot([step]),
-    planner: new TaskPlannerService(),
     capabilities: caps,
     signal: new AbortController().signal,
     goal: 'read once',
@@ -116,7 +114,6 @@ it('does not start an executor or replan when the previously required grant is m
   const outcome = await executeTaskPlan({
     trace: {recordSpan},
     plan: snapshot([step]),
-    planner: new TaskPlannerService(),
     goal: 'read',
     signal: new AbortController().signal,
     capabilities: new PlanCapabilities(new ToolPolicyService(), [], tools),
@@ -157,7 +154,6 @@ it('rebuilds scopes when a failed read is replaced and ignores trace failures', 
   const calls: string[][] = [];
   const result = await executeTaskPlan({
     plan: snapshot([task()]),
-    planner: new TaskPlannerService(),
     goal: 'check',
     signal: new AbortController().signal,
     capabilities: new PlanCapabilities(new ToolPolicyService(), [], tools),
@@ -189,7 +185,6 @@ it('does not duplicate a completed action after a progress store failure', async
     plan: snapshot([
       task({kind: 'tool', allowedTools: ['save'], requiresWrite: true}),
     ]),
-    planner: new TaskPlannerService(),
     goal: 'save',
     signal: new AbortController().signal,
     capabilities: new PlanCapabilities(new ToolPolicyService(), [], tools),
@@ -215,7 +210,6 @@ function dispatched(steps: TaskPlanStep[], releases: Array<string[] | Error>) {
   });
   const result = executeTaskPlan({
     plan: snapshot(steps),
-    planner: new TaskPlannerService(),
     goal: 'review',
     signal: new AbortController().signal,
     capabilities: new PlanCapabilities(new ToolPolicyService(), [], tools),

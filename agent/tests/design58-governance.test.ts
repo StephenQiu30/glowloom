@@ -11,7 +11,6 @@ import {GraderRegistryService} from '../src/modules/evals/grader-registry.servic
 import {HitlCheckpointService} from '../src/modules/hitl/hitl-checkpoint.service.js';
 import {HitlPolicyEngineService} from '../src/modules/hitl/hitl-policy.service.js';
 import {HitlRepository} from '../src/modules/hitl/hitl.repository.js';
-import {IntentRouterService} from '../src/modules/orchestration/intent-router.service.js';
 import type {GatewayTextGenerator} from '../src/modules/orchestration/orchestration.types.js';
 import {CitationVerifierService} from '../src/modules/context/citation-verifier.service.js';
 import {ToolOrchestratorService} from '../src/modules/tool-calling/tool-orchestrator.service.js';
@@ -214,7 +213,6 @@ describe('Design 58 M3: Dynamic Zero-Hardcoded Evals Engine', () => {
     const hitlRepo = new HitlRepository();
     const hitlPolicy = new HitlPolicyEngineService(hitlRepo);
     const graders = new GraderRegistryService(
-      new IntentRouterService(),
       new ToolOrchestratorService(),
       hitlPolicy,
       new CitationVerifierService(),
@@ -244,23 +242,21 @@ describe('Design 58 M3: Dynamic Zero-Hardcoded Evals Engine', () => {
           glowloom_catalog_models: 'read',
           glowloom_operation_quote: 'write',
           glowloom_operation_propose: 'write',
-          glowloom_canvas_create_scene: 'write',
+          glowloom_operation_confirm: 'billable',
         },
         availableTools: [
           'glowloom_catalog_models',
           'glowloom_operation_quote',
           'glowloom_operation_propose',
-          'glowloom_canvas_create_scene',
+          'glowloom_operation_confirm',
         ],
       },
       expectations: {
-        primaryDomain: 'media_generation',
-        complexity: 'tool_loop',
         calls: ['glowloom_catalog_models'],
         writes: [],
         charges: [],
         mustInclude: ['glowloom_catalog_models', 'glowloom_operation_propose'],
-        mustExclude: ['glowloom_canvas_create_scene'],
+        mustExclude: ['glowloom_operation_confirm'],
       },
       rubric: {},
       active: true,
@@ -268,13 +264,10 @@ describe('Design 58 M3: Dynamic Zero-Hardcoded Evals Engine', () => {
 
     const suite = await evalRepo.createSuite({
       slug: 'dynamic-routing-gate',
-      name: '动态路由与工具合规套件',
+      name: '动态工具合规套件',
       description: '',
       datasetId: dataset.id,
-      graders: [
-        {id: 'routing.intent_accuracy', weight: 1},
-        {id: 'tooling.policy_compliance', weight: 1},
-      ],
+      graders: [{id: 'tooling.policy_compliance', weight: 1}],
       thresholds: {
         avg_score: 0.9,
         forbidden_tool_leaks: 0,

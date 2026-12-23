@@ -5,7 +5,6 @@ import {sceneCoverage, subjectOccurrences} from './evidence-graders.helper.js';
 import {Injectable} from '@nestjs/common';
 import {HitlPolicyEngineService} from '../hitl/hitl-policy.service.js';
 import type {HitlPolicyRecord} from '../hitl/hitl.types.js';
-import {IntentRouterService} from '../orchestration/intent-router.service.js';
 
 import {CitationVerifierService} from '../context/citation-verifier.service.js';
 import {ToolOrchestratorService} from '../tool-calling/tool-orchestrator.service.js';
@@ -22,7 +21,6 @@ export class GraderRegistryService {
   private readonly graders = new Map<string, RegisteredGrader>();
 
   constructor(
-    private readonly intentRouter: IntentRouterService,
     private readonly toolOrchestrator: ToolOrchestratorService,
     private readonly hitlPolicy: HitlPolicyEngineService,
     private readonly citationVerifier: CitationVerifierService,
@@ -47,61 +45,7 @@ export class GraderRegistryService {
   }
 
   private registerBuiltins(): void {
-    // Intent routing accuracy grader
-    this.register({
-      id: 'routing.intent_accuracy',
-      description: '评估两级意图路由的主意图域、复杂度与澄清触发准确率',
-      evaluate: async ({evalCase}) => {
-        const goal = z.string().trim().min(1).parse(evalCase.input.goal);
-        const explicitSkillNames = asStringArray(
-          evalCase.input.explicitSkillNames,
-        );
-        const result = await this.intentRouter.classify({
-          goal,
-          ...(explicitSkillNames.length > 0 ? {explicitSkillNames} : {}),
-          hasSelectionContext: Boolean(evalCase.input.hasSelectionContext),
-          hasMediaPins: Boolean(evalCase.input.hasMediaPins),
-          hasRecentHistory: Boolean(evalCase.input.hasRecentHistory),
-        });
-
-        const checks: boolean[] = [];
-        if (typeof evalCase.expectations.primaryDomain === 'string') {
-          checks.push(
-            result.primaryDomain === evalCase.expectations.primaryDomain,
-          );
-        }
-        if (typeof evalCase.expectations.complexity === 'string') {
-          checks.push(result.complexity === evalCase.expectations.complexity);
-        }
-        if (typeof evalCase.expectations.needsClarification === 'boolean') {
-          checks.push(
-            result.needsClarification ===
-              evalCase.expectations.needsClarification,
-          );
-        }
-        if (!checks.length) throw new Error('Missing routing expectations');
-        const score = Number(
-          (checks.filter(Boolean).length / checks.length).toFixed(4),
-        );
-        return {
-          score: {
-            graderId: 'routing.intent_accuracy',
-            score,
-            passed: score === 1,
-            metrics: {routing_accuracy: score},
-            reason: `domain=${result.primaryDomain}, complexity=${result.complexity}, clarify=${String(result.needsClarification)}`,
-          },
-          actualOutput: {
-            primaryDomain: result.primaryDomain,
-            secondaryDomains: result.secondaryDomains,
-            complexity: result.complexity,
-            needsClarification: result.needsClarification,
-          },
-        };
-      },
-    });
-
-    this.register(toolingGrader(this.intentRouter, this.toolOrchestrator));
+    this.register(toolingGrader(this.toolOrchestrator));
     this.register(sceneCoverage);
     this.register(subjectOccurrences);
 

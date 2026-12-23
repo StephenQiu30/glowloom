@@ -14,7 +14,6 @@ import {
 } from '../src/modules/orchestration/pipelines/creation-flow.helper.js';
 import {PlanCapabilities} from '../src/modules/orchestration/plan-capabilities.service.js';
 import {ToolPolicyService} from '../src/modules/tool-calling/tool-policy.service.js';
-import {TaskPlannerService} from '../src/modules/orchestration/task-planner.service.js';
 import {executeTaskPlan} from '../src/modules/orchestration/plan-execution.service.js';
 
 const registry = new DynamicSkillRegistryService({
@@ -128,7 +127,6 @@ it('resumes from the complete original dependency, never a display summary or si
     authored: true,
     goal: '继续',
     signal: new AbortController().signal,
-    planner: new TaskPlannerService(),
     capabilities: new PlanCapabilities(new ToolPolicyService(), pins, {}),
     progress: {
       activate: async () => {},
