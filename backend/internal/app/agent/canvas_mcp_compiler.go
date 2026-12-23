@@ -1,10 +1,8 @@
 package agent
 
 import (
-	"encoding/json"
 	"fmt"
 	"math"
-	"regexp"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -12,253 +10,7 @@ import (
 	"github.com/google/uuid"
 
 	canvasdomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/domain"
-	prompt "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/domain"
 )
-
-const (
-	canvasMCPMaxSceneNodes  = 60
-	canvasMCPMaxSceneOps    = 100
-	canvasMCPMaxInspectList = 200
-)
-
-var (
-	canvasRefPattern      = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,48}$`)
-	stickyNoteColors      = []string{"neutral", "cyan", "indigo", "purple", "orange", "yellow"}
-	stickyNoteFontSizes   = []string{"auto", "small", "body", "title", "large"}
-	sceneAllowedNodeKinds = []string{"text", "sticky_note", "group", "image", "video", "audio"}
-)
-
-type canvasValidationIssue struct {
-	Path    string `json:"path"`
-	Code    string `json:"code"`
-	Message string `json:"message"`
-}
-
-type canvasValidationReport struct {
-	OK       bool                    `json:"ok"`
-	Code     string                  `json:"code"`
-	Errors   []canvasValidationIssue `json:"errors,omitempty"`
-	Warnings []canvasValidationIssue `json:"warnings,omitempty"`
-}
-
-type canvasBounds struct {
-	MinX  float64 `json:"min_x"`
-	MinY  float64 `json:"min_y"`
-	MaxX  float64 `json:"max_x"`
-	MaxY  float64 `json:"max_y"`
-	Empty bool    `json:"empty"`
-}
-
-type canvasSceneNodeSpec struct {
-	Ref          string   `json:"ref"`
-	Kind         string   `json:"kind"`
-	Title        string   `json:"title"`
-	Text         string   `json:"text,omitempty"`
-	Format       string   `json:"format,omitempty"`
-	Color        string   `json:"color,omitempty"`
-	FontSize     string   `json:"font_size,omitempty"`
-	MediaAssetID string   `json:"media_asset_id,omitempty"`
-	ParentRef    string   `json:"parent_ref,omitempty"`
-	X            *float64 `json:"x,omitempty"`
-	Y            *float64 `json:"y,omitempty"`
-	Width        *float64 `json:"width,omitempty"`
-	Height       *float64 `json:"height,omitempty"`
-}
-
-type resolvedCanvasEdge struct {
-	fromID uuid.UUID
-	toID   uuid.UUID
-	fromIx int
-	toIx   int
-}
-
-type canvasSceneEdgeSpec struct {
-	From string `json:"from"`
-	To   string `json:"to"`
-}
-
-type canvasCreateSceneInput struct {
-	CanvasID         *uuid.UUID            `json:"canvas_id,omitempty"`
-	OperationID      string                `json:"operation_id,omitempty"`
-	ExpectedRevision *int64                `json:"expected_revision,omitempty"`
-	Placement        string                `json:"placement,omitempty"`
-	Layout           string                `json:"layout,omitempty"`
-	Columns          int                   `json:"columns,omitempty"`
-	Nodes            []canvasSceneNodeSpec `json:"nodes"`
-	Edges            []canvasSceneEdgeSpec `json:"edges,omitempty"`
-}
-
-type canvasCreatedNodeReceipt struct {
-	Ref      string     `json:"ref"`
-	NodeID   uuid.UUID  `json:"node_id"`
-	Kind     string     `json:"kind"`
-	Title    string     `json:"title"`
-	ParentID *uuid.UUID `json:"parent_id,omitempty"`
-	X        float64    `json:"x"`
-	Y        float64    `json:"y"`
-	Width    float64    `json:"width"`
-	Height   float64    `json:"height"`
-}
-
-type canvasCreatedEdgeReceipt struct {
-	EdgeID       uuid.UUID `json:"edge_id"`
-	SourceNodeID uuid.UUID `json:"source_node_id"`
-	TargetNodeID uuid.UUID `json:"target_node_id"`
-}
-
-type compiledCanvasScene struct {
-	Operations   []canvasdomain.Operation
-	CreatedNodes []canvasCreatedNodeReceipt
-	CreatedEdges []canvasCreatedEdgeReceipt
-	Bounds       canvasBounds
-	Warnings     []canvasValidationIssue
-}
-
-type canvasPatchNodeSpec struct {
-	NodeID        uuid.UUID `json:"node_id"`
-	Title         *string   `json:"title,omitempty"`
-	Text          *string   `json:"text,omitempty"`
-	Format        *string   `json:"format,omitempty"`
-	Color         *string   `json:"color,omitempty"`
-	FontSize      *string   `json:"font_size,omitempty"`
-	X             *float64  `json:"x,omitempty"`
-	Y             *float64  `json:"y,omitempty"`
-	Width         *float64  `json:"width,omitempty"`
-	Height        *float64  `json:"height,omitempty"`
-	ParentID      *string   `json:"parent_id,omitempty"`
-	ClearParentID bool      `json:"clear_parent_id,omitempty"`
-}
-
-type canvasPatchNodesInput struct {
-	CanvasID         *uuid.UUID            `json:"canvas_id,omitempty"`
-	OperationID      string                `json:"operation_id,omitempty"`
-	ExpectedRevision int64                 `json:"expected_revision"`
-	Updates          []canvasPatchNodeSpec `json:"updates,omitempty"`
-	AddEdges         []canvasSceneEdgeSpec `json:"add_edges,omitempty"`
-	RemoveEdgeIDs    []uuid.UUID           `json:"remove_edge_ids,omitempty"`
-}
-
-type canvasDeleteElementsInput struct {
-	CanvasID         *uuid.UUID  `json:"canvas_id,omitempty"`
-	OperationID      string      `json:"operation_id,omitempty"`
-	ExpectedRevision int64       `json:"expected_revision"`
-	NodeIDs          []uuid.UUID `json:"node_ids,omitempty"`
-	EdgeIDs          []uuid.UUID `json:"edge_ids,omitempty"`
-}
-
-type mediaAssetVerifier func(assetID uuid.UUID, expectedKind string) error
-
-func canvasSceneNodeID(commandID uuid.UUID, ref string) uuid.UUID {
-	return uuid.NewSHA1(commandID, []byte("node:"+ref))
-}
-
-func canvasSceneEdgeID(commandID, fromID, toID uuid.UUID) uuid.UUID {
-	return uuid.NewSHA1(commandID, []byte("edge:"+fromID.String()+"->"+toID.String()))
-}
-
-func stickyNoteDocumentJSON(text string) json.RawMessage {
-	type textSpan struct {
-		Type string `json:"type"`
-		Text string `json:"text"`
-	}
-	type paragraph struct {
-		Type    string     `json:"type"`
-		Content []textSpan `json:"content,omitempty"`
-	}
-	type docNode struct {
-		Type    string      `json:"type"`
-		Content []paragraph `json:"content"`
-	}
-	type richDoc struct {
-		SchemaVersion int     `json:"schemaVersion"`
-		Content       docNode `json:"content"`
-	}
-	lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
-	paragraphs := make([]paragraph, 0, len(lines))
-	for _, line := range lines {
-		if line == "" {
-			paragraphs = append(paragraphs, paragraph{Type: "paragraph"})
-		} else {
-			paragraphs = append(paragraphs, paragraph{
-				Type:    "paragraph",
-				Content: []textSpan{{Type: "text", Text: line}},
-			})
-		}
-	}
-	if len(paragraphs) == 0 {
-		paragraphs = []paragraph{{Type: "paragraph"}}
-	}
-	raw, _ := json.Marshal(richDoc{
-		SchemaVersion: 1,
-		Content: docNode{
-			Type:    "doc",
-			Content: paragraphs,
-		},
-	})
-	return raw
-}
-
-func buildStickyNoteEditorConfig(text, color, fontSize string) *canvasdomain.EditorConfig {
-	if color == "" {
-		color = "yellow"
-	}
-	if fontSize == "" {
-		fontSize = "auto"
-	}
-	colorRaw, _ := json.Marshal(color)
-	fontRaw, _ := json.Marshal(fontSize)
-	cfg := &canvasdomain.EditorConfig{
-		SchemaVersion: 1,
-		Parameters: &canvasdomain.EditorParameters{
-			Mode: "MANUAL",
-			Values: map[string]json.RawMessage{
-				"color":    colorRaw,
-				"fontSize": fontRaw,
-			},
-		},
-	}
-	if strings.TrimSpace(text) != "" {
-		cfg.Document = stickyNoteDocumentJSON(text)
-	}
-	return cfg
-}
-
-func extractNodeTextPreview(node canvasdomain.Node, maxRunes int) string {
-	var raw string
-	switch {
-	case node.Config.Text != nil:
-		raw = *node.Config.Text
-	case node.NodeType == canvasdomain.NodeTypeText && node.Config.Composer != nil:
-		raw = promptText(node.Config.Composer.Document)
-	case node.NodeType == canvasdomain.NodeTypeStickyNote && node.Config.Editor != nil && len(node.Config.Editor.Document) > 0:
-		var doc struct {
-			Content struct {
-				Content []struct {
-					Content []struct {
-						Text string `json:"text"`
-					} `json:"content"`
-				} `json:"content"`
-			} `json:"content"`
-		}
-		if json.Unmarshal(node.Config.Editor.Document, &doc) == nil {
-			lines := make([]string, 0, len(doc.Content.Content))
-			for _, p := range doc.Content.Content {
-				var b strings.Builder
-				for _, span := range p.Content {
-					b.WriteString(span.Text)
-				}
-				lines = append(lines, b.String())
-			}
-			raw = strings.Join(lines, "\n")
-		}
-	}
-	raw = strings.TrimSpace(raw)
-	if maxRunes <= 0 || utf8.RuneCountInString(raw) <= maxRunes {
-		return raw
-	}
-	runes := []rune(raw)
-	return string(runes[:maxRunes]) + "…"
-}
 
 func compileCanvasCreateScene(
 	doc canvasdomain.Document,
@@ -401,18 +153,81 @@ func compileCanvasCreateScene(
 		}
 	}
 
-	// Resolve and validate parent_ref (new group ref OR existing group UUID)
-	parentOf := make(map[int]*uuid.UUID, len(input.Nodes))
-	parentRefIdx := make(map[int]int, len(input.Nodes))
-	for i, spec := range input.Nodes {
+	parentOf, parentRefIdx := resolveSceneParents(input.Nodes, refToIndex, refToID, existingByID, addErr)
+	resolvedEdges := resolveSceneEdges(doc.Edges, input.Edges, refToIndex, refToID, refToKind, existingByID, addErr)
+
+	if len(errorsList) > 0 {
+		return compiledCanvasScene{}, &canvasValidationReport{
+			OK:       false,
+			Code:     "scene_validation_failed",
+			Errors:   errorsList,
+			Warnings: warningsList,
+		}
+	}
+
+	boxes, layoutErr := layoutCanvasSceneBoxes(doc.Nodes, input, placement, layout, columns, parentOf, parentRefIdx, existingByID, resolvedEdges, addErr, addWarn)
+	if layoutErr {
+		return compiledCanvasScene{}, &canvasValidationReport{
+			OK:       false,
+			Code:     "scene_validation_failed",
+			Errors:   errorsList,
+			Warnings: warningsList,
+		}
+	}
+
+	ops, receipts, edgeReceipts, sceneBounds := emitCanvasSceneOperations(
+		input.Nodes,
+		boxes,
+		maxZ,
+		commandID,
+		refToID,
+		parentOf,
+		parentRefIdx,
+		mediaIDs,
+		resolvedEdges,
+	)
+
+	// Pre-flight dry-run against Go domain ApplyOperations so invalid invariants return structured errors.
+	if _, err := canvasdomain.ApplyOperations(doc, ops); err != nil {
+		return compiledCanvasScene{}, &canvasValidationReport{
+			OK:   false,
+			Code: "domain_validation_failed",
+			Errors: []canvasValidationIssue{{
+				Path:    "scene",
+				Code:    "domain_invariant_rejected",
+				Message: fmt.Sprintf("画布领域校验未通过：%v", err),
+			}},
+			Warnings: warningsList,
+		}
+	}
+
+	return compiledCanvasScene{
+		Operations:   ops,
+		CreatedNodes: receipts,
+		CreatedEdges: edgeReceipts,
+		Bounds:       sceneBounds,
+		Warnings:     warningsList,
+	}, nil
+}
+
+func resolveSceneParents(
+	nodes []canvasSceneNodeSpec,
+	refToIndex map[string]int,
+	refToID map[string]uuid.UUID,
+	existingByID map[uuid.UUID]canvasdomain.Node,
+	addErr func(path, code, msg string),
+) (map[int]*uuid.UUID, map[int]int) {
+	parentOf := make(map[int]*uuid.UUID, len(nodes))
+	parentRefIdx := make(map[int]int, len(nodes))
+	for i, spec := range nodes {
 		parentRefIdx[i] = -1
 		if strings.TrimSpace(spec.ParentRef) == "" {
 			continue
 		}
 		path := fmt.Sprintf("nodes[%d].parent_ref", i)
 		if pIdx, ok := refToIndex[spec.ParentRef]; ok {
-			if input.Nodes[pIdx].Kind != canvasdomain.NodeTypeGroup {
-				addErr(path, "parent_not_group", fmt.Sprintf("parent_ref %q 指向的节点类型为 %s，必须指向 group 分组容器。", spec.ParentRef, input.Nodes[pIdx].Kind))
+			if nodes[pIdx].Kind != canvasdomain.NodeTypeGroup {
+				addErr(path, "parent_not_group", fmt.Sprintf("parent_ref %q 指向的节点类型为 %s，必须指向 group 分组容器。", spec.ParentRef, nodes[pIdx].Kind))
 				continue
 			}
 			if pIdx == i {
@@ -439,8 +254,7 @@ func compileCanvasCreateScene(
 		}
 	}
 
-	// Cycle check among newly created groups
-	visitState := make([]uint8, len(input.Nodes))
+	visitState := make([]uint8, len(nodes))
 	var checkCycle func(idx int) bool
 	checkCycle = func(idx int) bool {
 		if visitState[idx] == 1 {
@@ -458,13 +272,23 @@ func compileCanvasCreateScene(
 		visitState[idx] = 2
 		return false
 	}
-	for i := range input.Nodes {
+	for i := range nodes {
 		if checkCycle(i) {
 			addErr(fmt.Sprintf("nodes[%d].parent_ref", i), "parent_cycle", "检测到分组嵌套循环，请修正 parent_ref。")
 		}
 	}
+	return parentOf, parentRefIdx
+}
 
-	// Validate edges
+func resolveSceneEdges(
+	existingEdges []canvasdomain.Edge,
+	edges []canvasSceneEdgeSpec,
+	refToIndex map[string]int,
+	refToID map[string]uuid.UUID,
+	refToKind map[string]string,
+	existingByID map[uuid.UUID]canvasdomain.Node,
+	addErr func(path, code, msg string),
+) []resolvedCanvasEdge {
 	resolveEndpoint := func(token string) (uuid.UUID, string, bool) {
 		if id, ok := refToID[token]; ok {
 			return id, refToKind[token], true
@@ -477,15 +301,15 @@ func compileCanvasCreateScene(
 		return uuid.Nil, "", false
 	}
 
-	existingEdgePairs := make(map[string]bool, len(doc.Edges))
-	for _, e := range doc.Edges {
+	existingEdgePairs := make(map[string]bool, len(existingEdges))
+	for _, e := range existingEdges {
 		if len(e.Binding) == 0 {
 			existingEdgePairs[e.SourceNodeID.String()+"->"+e.TargetNodeID.String()] = true
 		}
 	}
-	seenEdgePairs := make(map[string]bool, len(input.Edges))
-	resolvedEdges := make([]resolvedCanvasEdge, 0, len(input.Edges))
-	for i, edge := range input.Edges {
+	seenEdgePairs := make(map[string]bool, len(edges))
+	resolvedEdges := make([]resolvedCanvasEdge, 0, len(edges))
+	for i, edge := range edges {
 		path := fmt.Sprintf("edges[%d]", i)
 		fromID, fromKind, fromOK := resolveEndpoint(edge.From)
 		toID, toKind, toOK := resolveEndpoint(edge.To)
@@ -522,16 +346,21 @@ func compileCanvasCreateScene(
 		}
 		resolvedEdges = append(resolvedEdges, resolvedCanvasEdge{fromID: fromID, toID: toID, fromIx: fromIx, toIx: toIx})
 	}
+	return resolvedEdges
+}
 
-	if len(errorsList) > 0 {
-		return compiledCanvasScene{}, &canvasValidationReport{
-			OK:       false,
-			Code:     "scene_validation_failed",
-			Errors:   errorsList,
-			Warnings: warningsList,
-		}
-	}
-
+func layoutCanvasSceneBoxes(
+	existingNodes []canvasdomain.Node,
+	input canvasCreateSceneInput,
+	placement, layout string,
+	columns int,
+	parentOf map[int]*uuid.UUID,
+	parentRefIdx map[int]int,
+	existingByID map[uuid.UUID]canvasdomain.Node,
+	resolvedEdges []resolvedCanvasEdge,
+	addErr func(path, code, msg string),
+	addWarn func(path, code, msg string),
+) ([]canvasBox, bool) {
 	boxes := make([]canvasBox, len(input.Nodes))
 	for i, spec := range input.Nodes {
 		w, h := newCardSize(spec.Kind, spec.Text)
@@ -554,7 +383,7 @@ func compileCanvasCreateScene(
 			if input.Nodes[i].Kind == canvasdomain.NodeTypeGroup {
 				continue
 			}
-			for _, old := range doc.Nodes {
+			for _, old := range existingNodes {
 				if old.NodeType != canvasdomain.NodeTypeGroup && boxes[i].overlaps(nodeBox(old)) {
 					addWarn(fmt.Sprintf("nodes[%d]", i), "manual_overlap_detected", fmt.Sprintf("手动放置的 %q 与已有节点重叠。", input.Nodes[i].Ref))
 					break
@@ -564,113 +393,125 @@ func compileCanvasCreateScene(
 				if input.Nodes[j].Kind == canvasdomain.NodeTypeGroup {
 					continue
 				}
-				a, b := boxes[i], boxes[j]
-				if a.overlaps(b) {
+				if boxes[i].overlaps(boxes[j]) {
 					addWarn(fmt.Sprintf("nodes[%d]", j), "manual_overlap_detected", fmt.Sprintf("手动坐标导致 %q 与 %q 存在重叠，建议改用自动布局或拉开间距。", input.Nodes[i].Ref, input.Nodes[j].Ref))
 				}
 			}
 		}
-	} else {
-		// Plan each existing parent independently. Its children must neither
-		// displace top-level nodes nor inherit positions from unrelated groups.
-		childrenOf := make(map[int][]int)
-		roots := make(map[uuid.UUID][]int)
-		var parents []uuid.UUID
-		for i := range input.Nodes {
-			if p := parentRefIdx[i]; p >= 0 {
-				childrenOf[p] = append(childrenOf[p], i)
-			} else {
-				var parent uuid.UUID
-				if parentOf[i] != nil {
-					parent = *parentOf[i]
-				}
-				if len(roots[parent]) == 0 {
-					parents = append(parents, parent)
-				}
-				roots[parent] = append(roots[parent], i)
-			}
-		}
+		return boxes, false
+	}
 
-		shiftSubtree := func(idx int, dx, dy float64) {
-			var dfs func(int)
-			dfs = func(cur int) {
-				boxes[cur].x += dx
-				boxes[cur].y += dy
-				for _, ch := range childrenOf[cur] {
-					dfs(ch)
-				}
+	// Plan each existing parent independently. Its children must neither
+	// displace top-level nodes nor inherit positions from unrelated groups.
+	childrenOf := make(map[int][]int)
+	roots := make(map[uuid.UUID][]int)
+	var parents []uuid.UUID
+	for i := range input.Nodes {
+		if p := parentRefIdx[i]; p >= 0 {
+			childrenOf[p] = append(childrenOf[p], i)
+		} else {
+			var parent uuid.UUID
+			if parentOf[i] != nil {
+				parent = *parentOf[i]
 			}
-			dfs(idx)
-		}
-
-		arrangeSiblings := func(members []int, cols int) (float64, float64) {
-			cards := make([]canvasBox, len(members))
-			for i, idx := range members {
-				cards[i] = boxes[idx]
+			if len(roots[parent]) == 0 {
+				parents = append(parents, parent)
 			}
-			var width, height float64
-			if layout == "grid" {
-				width, height = arrangeGrid(cards, cols)
-			} else {
-				layers := flowLayers(members, parentRefIdx, resolvedEdges)
-				width, height = arrangeFlow(cards, layers, layout == "flow_horizontal")
-			}
-			for i, idx := range members {
-				shiftSubtree(idx, cards[i].x-boxes[idx].x, cards[i].y-boxes[idx].y)
-			}
-			return width, height
-		}
-
-		var layoutSet func(members []int) (float64, float64)
-		layoutSet = func(members []int) (float64, float64) {
-			if len(members) == 0 {
-				return 0, 0
-			}
-			// Recursively layout any child groups first so their (w, h) are accurate
-			for _, idx := range members {
-				if len(childrenOf[idx]) > 0 {
-					cw, ch := layoutSet(childrenOf[idx])
-					boxes[idx].w = math.Max(boxes[idx].w, cw+canvasMCPGroupPadding*2)
-					boxes[idx].h = math.Max(boxes[idx].h, ch+canvasMCPGroupPadding+canvasMCPGroupHeader)
-					// Shift children into group interior relative to group (0,0)
-					for _, ch := range childrenOf[idx] {
-						shiftSubtree(ch, canvasMCPGroupPadding, canvasMCPGroupHeader)
-					}
-				}
-			}
-
-			return arrangeSiblings(members, columns)
-		}
-
-		for _, parent := range parents {
-			members := roots[parent]
-			width, height := layoutSet(members)
-			var x, y float64
-			if parent == uuid.Nil {
-				x, y = canvasAnchor(doc.Nodes, placement, width, height)
-			} else {
-				var fits bool
-				x, y, fits = groupSlot(existingByID[parent], existingByID, width, height)
-				if !fits && layout == "grid" && input.Columns == 0 {
-					for cols := min(columns, len(members)) - 1; cols > 0 && !fits; cols-- {
-						width, height = arrangeSiblings(members, cols)
-						x, y, fits = groupSlot(existingByID[parent], existingByID, width, height)
-					}
-				}
-				if !fits {
-					addErr(fmt.Sprintf("nodes[%d].parent_ref", members[0]), "group_space_exhausted", "已有分组没有足够空位。请减少列数、缩小本批节点，或改用新分组。")
-					return compiledCanvasScene{}, &canvasValidationReport{OK: false, Code: "scene_validation_failed", Errors: errorsList, Warnings: warningsList}
-				}
-			}
-			for _, idx := range members {
-				shiftSubtree(idx, x, y)
-			}
+			roots[parent] = append(roots[parent], i)
 		}
 	}
 
+	shiftSubtree := func(idx int, dx, dy float64) {
+		var dfs func(int)
+		dfs = func(cur int) {
+			boxes[cur].x += dx
+			boxes[cur].y += dy
+			for _, ch := range childrenOf[cur] {
+				dfs(ch)
+			}
+		}
+		dfs(idx)
+	}
+
+	arrangeSiblings := func(members []int, cols int) (float64, float64) {
+		cards := make([]canvasBox, len(members))
+		for i, idx := range members {
+			cards[i] = boxes[idx]
+		}
+		var width, height float64
+		if layout == "grid" {
+			width, height = arrangeGrid(cards, cols)
+		} else {
+			layers := flowLayers(members, parentRefIdx, resolvedEdges)
+			width, height = arrangeFlow(cards, layers, layout == "flow_horizontal")
+		}
+		for i, idx := range members {
+			shiftSubtree(idx, cards[i].x-boxes[idx].x, cards[i].y-boxes[idx].y)
+		}
+		return width, height
+	}
+
+	var layoutSet func(members []int) (float64, float64)
+	layoutSet = func(members []int) (float64, float64) {
+		if len(members) == 0 {
+			return 0, 0
+		}
+		// Recursively layout any child groups first so their (w, h) are accurate
+		for _, idx := range members {
+			if len(childrenOf[idx]) > 0 {
+				cw, ch := layoutSet(childrenOf[idx])
+				boxes[idx].w = math.Max(boxes[idx].w, cw+canvasMCPGroupPadding*2)
+				boxes[idx].h = math.Max(boxes[idx].h, ch+canvasMCPGroupPadding+canvasMCPGroupHeader)
+				// Shift children into group interior relative to group (0,0)
+				for _, ch := range childrenOf[idx] {
+					shiftSubtree(ch, canvasMCPGroupPadding, canvasMCPGroupHeader)
+				}
+			}
+		}
+		return arrangeSiblings(members, columns)
+	}
+
+	for _, parent := range parents {
+		members := roots[parent]
+		width, height := layoutSet(members)
+		var x, y float64
+		if parent == uuid.Nil {
+			x, y = canvasAnchor(existingNodes, placement, width, height)
+		} else {
+			var fits bool
+			x, y, fits = groupSlot(existingByID[parent], existingByID, width, height)
+			if !fits && layout == "grid" && input.Columns == 0 {
+				for cols := min(columns, len(members)) - 1; cols > 0 && !fits; cols-- {
+					width, height = arrangeSiblings(members, cols)
+					x, y, fits = groupSlot(existingByID[parent], existingByID, width, height)
+				}
+			}
+			if !fits {
+				addErr(fmt.Sprintf("nodes[%d].parent_ref", members[0]), "group_space_exhausted", "已有分组没有足够空位。请减少列数、缩小本批节点，或改用新分组。")
+				return nil, true
+			}
+		}
+		for _, idx := range members {
+			shiftSubtree(idx, x, y)
+		}
+	}
+	return boxes, false
+}
+
+func emitCanvasSceneOperations(
+	nodes []canvasSceneNodeSpec,
+	boxes []canvasBox,
+	maxZ int32,
+	commandID uuid.UUID,
+	refToID map[string]uuid.UUID,
+	parentOf map[int]*uuid.UUID,
+	parentRefIdx map[int]int,
+	mediaIDs map[int]uuid.UUID,
+	resolvedEdges []resolvedCanvasEdge,
+) ([]canvasdomain.Operation, []canvasCreatedNodeReceipt, []canvasCreatedEdgeReceipt, canvasBounds) {
 	// Ensure groups are emitted before their children so validParents holds incrementally and z_index orders cleanly
-	orderedIndices := make([]int, 0, len(input.Nodes))
-	emitted := make([]bool, len(input.Nodes))
+	orderedIndices := make([]int, 0, len(nodes))
+	emitted := make([]bool, len(nodes))
 	var emitOrder func(int)
 	emitOrder = func(idx int) {
 		if emitted[idx] {
@@ -682,16 +523,16 @@ func compileCanvasCreateScene(
 		emitted[idx] = true
 		orderedIndices = append(orderedIndices, idx)
 	}
-	for i := range input.Nodes {
+	for i := range nodes {
 		emitOrder(i)
 	}
 
-	ops := make([]canvasdomain.Operation, 0, len(input.Nodes)+len(resolvedEdges))
-	receipts := make([]canvasCreatedNodeReceipt, 0, len(input.Nodes))
+	ops := make([]canvasdomain.Operation, 0, len(nodes)+len(resolvedEdges))
+	receipts := make([]canvasCreatedNodeReceipt, 0, len(nodes))
 	sceneBounds := canvasBounds{MinX: math.Inf(1), MinY: math.Inf(1), MaxX: math.Inf(-1), MaxY: math.Inf(-1)}
 
 	for orderPos, idx := range orderedIndices {
-		spec := input.Nodes[idx]
+		spec := nodes[idx]
 		b := boxes[idx]
 		w, h := b.w, b.h
 		x, y := b.x, b.y
@@ -781,375 +622,5 @@ func compileCanvasCreateScene(
 		})
 	}
 
-	// Pre-flight dry-run against Go domain ApplyOperations so invalid invariants return structured errors.
-	if _, err := canvasdomain.ApplyOperations(doc, ops); err != nil {
-		return compiledCanvasScene{}, &canvasValidationReport{
-			OK:   false,
-			Code: "domain_validation_failed",
-			Errors: []canvasValidationIssue{{
-				Path:    "scene",
-				Code:    "domain_invariant_rejected",
-				Message: fmt.Sprintf("画布领域校验未通过：%v", err),
-			}},
-			Warnings: warningsList,
-		}
-	}
-
-	return compiledCanvasScene{
-		Operations:   ops,
-		CreatedNodes: receipts,
-		CreatedEdges: edgeReceipts,
-		Bounds:       sceneBounds,
-		Warnings:     warningsList,
-	}, nil
-}
-
-// The live editor migrates text nodes to a composer. Its storage format and
-// reference bindings are independent of the plain/markdown MCP input.
-func canvasTextPatchValues(config canvasdomain.NodeConfig, update canvasPatchNodeSpec) (json.RawMessage, json.RawMessage) {
-	before := canvasdomain.NodeConfig{
-		Text: config.Text, Format: config.Format, FormatVersion: config.FormatVersion,
-		Composer: config.Composer, RichText: config.RichText,
-	}
-	// Match the legacy normalization used by the field's compare-and-set.
-	if before.Text != nil && before.Format == "" {
-		before.Format, before.FormatVersion = "plain", 1
-	}
-	after := before
-	if before.Composer != nil {
-		if update.Text != nil && *update.Text != promptText(before.Composer.Document) {
-			next := *before.Composer
-			next.Document = prompt.NewTextDraft(*update.Text).Document
-			after.Composer, after.RichText = &next, nil
-		}
-	} else {
-		if update.Text != nil {
-			after.Text = update.Text
-		}
-		if update.Format != nil {
-			after.Format = *update.Format
-		}
-	}
-	expected, _ := json.Marshal(before)
-	value, _ := json.Marshal(after)
-	return expected, value
-}
-
-func compileCanvasPatchOperations(
-	doc canvasdomain.Document,
-	input canvasPatchNodesInput,
-	commandID uuid.UUID,
-) ([]canvasdomain.Operation, *canvasValidationReport) {
-	var errorsList []canvasValidationIssue
-	addErr := func(path, code, msg string) {
-		errorsList = append(errorsList, canvasValidationIssue{Path: path, Code: code, Message: msg})
-	}
-
-	if len(input.Updates) == 0 && len(input.AddEdges) == 0 && len(input.RemoveEdgeIDs) == 0 {
-		addErr("updates", "patch_empty", "至少需要提供 updates、add_edges 或 remove_edge_ids 中的一项。")
-	}
-
-	nodesByID := make(map[uuid.UUID]canvasdomain.Node, len(doc.Nodes))
-	for _, n := range doc.Nodes {
-		nodesByID[n.ID] = n
-	}
-	edgesByID := make(map[uuid.UUID]canvasdomain.Edge, len(doc.Edges))
-	existingPairs := make(map[string]bool, len(doc.Edges))
-	for _, e := range doc.Edges {
-		edgesByID[e.ID] = e
-		if len(e.Binding) == 0 {
-			existingPairs[e.SourceNodeID.String()+"->"+e.TargetNodeID.String()] = true
-		}
-	}
-
-	ops := make([]canvasdomain.Operation, 0, len(input.Updates)*2+len(input.AddEdges)+len(input.RemoveEdgeIDs))
-	trueVal := true
-
-	for i, upd := range input.Updates {
-		path := fmt.Sprintf("updates[%d]", i)
-		node, ok := nodesByID[upd.NodeID]
-		if !ok {
-			addErr(path+".node_id", "node_not_found", fmt.Sprintf("画布中不存在节点 %s。", upd.NodeID))
-			continue
-		}
-		if upd.Title != nil {
-			title := strings.TrimSpace(*upd.Title)
-			if title == "" || utf8.RuneCountInString(title) > 128 {
-				addErr(path+".title", "invalid_title", "title 不能为空且长度须在 1~128 字符以内。")
-			} else {
-				val, _ := json.Marshal(title)
-				ops = append(ops, canvasdomain.Operation{
-					Type:   "set",
-					NodeID: node.ID,
-					Path:   []string{"title"},
-					Value:  val,
-				})
-			}
-		}
-		if upd.X != nil || upd.Y != nil {
-			nx, ny := node.X, node.Y
-			if upd.X != nil {
-				nx = *upd.X
-			}
-			if upd.Y != nil {
-				ny = *upd.Y
-			}
-			val, _ := json.Marshal(map[string]float64{"x": nx, "y": ny})
-			ops = append(ops, canvasdomain.Operation{
-				Type:   "set",
-				NodeID: node.ID,
-				Path:   []string{"position"},
-				Value:  val,
-			})
-		}
-		if upd.Width != nil || upd.Height != nil {
-			ew, eh := node.Footprint()
-			if upd.Width != nil {
-				ew = *upd.Width
-			}
-			if upd.Height != nil {
-				eh = *upd.Height
-			}
-			val, _ := json.Marshal(map[string]float64{"width": ew, "height": eh})
-			ops = append(ops, canvasdomain.Operation{
-				Type:   "set",
-				NodeID: node.ID,
-				Path:   []string{"size"},
-				Value:  val,
-			})
-		}
-		if upd.ClearParentID {
-			ops = append(ops, canvasdomain.Operation{
-				Type:   "set",
-				NodeID: node.ID,
-				Path:   []string{"parent_id"},
-				Value:  json.RawMessage("null"),
-			})
-		} else if upd.ParentID != nil {
-			pid, err := uuid.Parse(strings.TrimSpace(*upd.ParentID))
-			if err != nil || pid == uuid.Nil {
-				addErr(path+".parent_id", "invalid_parent_id", "parent_id 必须是有效的 UUID。")
-			} else if parent, exists := nodesByID[pid]; !exists || parent.NodeType != canvasdomain.NodeTypeGroup {
-				addErr(path+".parent_id", "parent_not_group", "parent_id 必须指向当前画布中已有的 group 分组节点。")
-			} else {
-				val, _ := json.Marshal(pid)
-				ops = append(ops, canvasdomain.Operation{
-					Type:   "set",
-					NodeID: node.ID,
-					Path:   []string{"parent_id"},
-					Value:  val,
-				})
-			}
-		}
-
-		if upd.Text != nil || upd.Format != nil || upd.Color != nil || upd.FontSize != nil {
-			switch node.NodeType {
-			case canvasdomain.NodeTypeText:
-				if upd.Color != nil || upd.FontSize != nil {
-					addErr(path, "sticky_fields_on_text", "color 与 font_size 仅适用于 sticky_note 节点。")
-					continue
-				}
-				if upd.Text != nil && utf8.RuneCountInString(*upd.Text) > 10000 {
-					addErr(path+".text", "text_too_long", "text 节点正文不能超过 10000 字符。")
-					continue
-				}
-				if upd.Format != nil && *upd.Format != "markdown" && *upd.Format != "plain" {
-					addErr(path+".format", "invalid_format", "format 仅支持 markdown 或 plain。")
-					continue
-				}
-				expectedRaw, afterRaw := canvasTextPatchValues(node.Config, upd)
-				ops = append(ops, canvasdomain.Operation{
-					Type:           "set",
-					NodeID:         node.ID,
-					Path:           []string{"config", "text_content"},
-					ExpectedExists: &trueVal,
-					Expected:       expectedRaw,
-					Value:          afterRaw,
-				})
-			case canvasdomain.NodeTypeStickyNote:
-				color := "yellow"
-				fontSize := "auto"
-				currentText := extractNodeTextPreview(node, 0)
-				if node.Config.Editor != nil && node.Config.Editor.Parameters != nil {
-					if raw, ok := node.Config.Editor.Parameters.Values["color"]; ok {
-						_ = json.Unmarshal(raw, &color)
-					}
-					if raw, ok := node.Config.Editor.Parameters.Values["fontSize"]; ok {
-						_ = json.Unmarshal(raw, &fontSize)
-					}
-				}
-				if upd.Color != nil {
-					if !slices.Contains(stickyNoteColors, *upd.Color) {
-						addErr(path+".color", "invalid_sticky_color", fmt.Sprintf("便签颜色仅支持：%s。", strings.Join(stickyNoteColors, ", ")))
-						continue
-					}
-					color = *upd.Color
-				}
-				if upd.FontSize != nil {
-					if !slices.Contains(stickyNoteFontSizes, *upd.FontSize) {
-						addErr(path+".font_size", "invalid_font_size", fmt.Sprintf("便签字号仅支持：%s。", strings.Join(stickyNoteFontSizes, ", ")))
-						continue
-					}
-					fontSize = *upd.FontSize
-				}
-				if upd.Text != nil {
-					if utf8.RuneCountInString(*upd.Text) > 2000 {
-						addErr(path+".text", "sticky_note_too_long", "sticky_note 正文不能超过 2000 字符。")
-						continue
-					}
-					currentText = *upd.Text
-				}
-				nextEditor := buildStickyNoteEditorConfig(currentText, color, fontSize)
-				expectedExists := node.Config.Editor != nil
-				var expectedRaw json.RawMessage
-				if expectedExists {
-					expectedRaw, _ = json.Marshal(node.Config.Editor)
-				}
-				afterRaw, _ := json.Marshal(nextEditor)
-				ops = append(ops, canvasdomain.Operation{
-					Type:           "set",
-					NodeID:         node.ID,
-					Path:           []string{"config", "editor"},
-					ExpectedExists: &expectedExists,
-					Expected:       expectedRaw,
-					Value:          afterRaw,
-				})
-			default:
-				addErr(path, "unsupported_content_patch", fmt.Sprintf("节点类型 %s 不支持文本或便签样式修改。", node.NodeType))
-			}
-		}
-	}
-
-	for i, edgeID := range input.RemoveEdgeIDs {
-		if _, ok := edgesByID[edgeID]; !ok {
-			addErr(fmt.Sprintf("remove_edge_ids[%d]", i), "edge_not_found", fmt.Sprintf("未找到连线 %s。", edgeID))
-			continue
-		}
-		ops = append(ops, canvasdomain.Operation{
-			Type:   "disconnect",
-			NodeID: edgeID,
-		})
-	}
-
-	for i, edge := range input.AddEdges {
-		path := fmt.Sprintf("add_edges[%d]", i)
-		fromID, errF := uuid.Parse(edge.From)
-		toID, errT := uuid.Parse(edge.To)
-		fromNode, okF := nodesByID[fromID]
-		toNode, okT := nodesByID[toID]
-		if errF != nil || !okF {
-			addErr(path+".from", "edge_endpoint_not_found", fmt.Sprintf("连线起点 %q 不存在。", edge.From))
-			continue
-		}
-		if errT != nil || !okT {
-			addErr(path+".to", "edge_endpoint_not_found", fmt.Sprintf("连线终点 %q 不存在。", edge.To))
-			continue
-		}
-		if fromID == toID {
-			addErr(path, "edge_self_loop", "节点不能连接到自身。")
-			continue
-		}
-		if fromNode.NodeType == canvasdomain.NodeTypeStickyNote || toNode.NodeType == canvasdomain.NodeTypeStickyNote {
-			addErr(path, "sticky_note_cannot_connect", "便签节点（sticky_note）不支持连线。")
-			continue
-		}
-		pair := fromID.String() + "->" + toID.String()
-		if existingPairs[pair] {
-			addErr(path, "duplicate_edge", fmt.Sprintf("连线 %s -> %s 已存在。", fromID, toID))
-			continue
-		}
-		existingPairs[pair] = true
-		ops = append(ops, canvasdomain.Operation{
-			Type: "connect",
-			Edge: &canvasdomain.Edge{
-				ID:           canvasSceneEdgeID(commandID, fromID, toID),
-				EdgeType:     "annotation",
-				SourceNodeID: fromID,
-				TargetNodeID: toID,
-			},
-		})
-	}
-
-	if len(ops) > canvasMCPMaxSceneOps {
-		addErr("updates", "operation_limit_exceeded", fmt.Sprintf("单次增量修改生成的原子操作数不能超过 %d（当前 %d）。", canvasMCPMaxSceneOps, len(ops)))
-	}
-	if len(errorsList) > 0 {
-		return nil, &canvasValidationReport{OK: false, Code: "patch_validation_failed", Errors: errorsList}
-	}
-	if _, err := canvasdomain.ApplyOperations(doc, ops); err != nil {
-		return nil, &canvasValidationReport{
-			OK:   false,
-			Code: "domain_validation_failed",
-			Errors: []canvasValidationIssue{{
-				Path:    "patch",
-				Code:    "domain_invariant_rejected",
-				Message: fmt.Sprintf("增量修改校验未通过：%v", err),
-			}},
-		}
-	}
-	return ops, nil
-}
-
-func compileCanvasDeleteOperations(
-	doc canvasdomain.Document,
-	input canvasDeleteElementsInput,
-) ([]canvasdomain.Operation, *canvasValidationReport) {
-	var errorsList []canvasValidationIssue
-	addErr := func(path, code, msg string) {
-		errorsList = append(errorsList, canvasValidationIssue{Path: path, Code: code, Message: msg})
-	}
-	if len(input.NodeIDs) == 0 && len(input.EdgeIDs) == 0 {
-		addErr("node_ids", "delete_empty", "至少需要提供 node_ids 或 edge_ids 中的一项。")
-	}
-	if len(input.NodeIDs)+len(input.EdgeIDs) > canvasMCPMaxSceneOps {
-		addErr("node_ids", "operation_limit_exceeded", fmt.Sprintf("单次最多删除 %d 个元素。", canvasMCPMaxSceneOps))
-	}
-	nodesByID := make(map[uuid.UUID]bool, len(doc.Nodes))
-	for _, n := range doc.Nodes {
-		nodesByID[n.ID] = true
-	}
-	edgesByID := make(map[uuid.UUID]bool, len(doc.Edges))
-	for _, e := range doc.Edges {
-		edgesByID[e.ID] = true
-	}
-	ops := make([]canvasdomain.Operation, 0, len(input.EdgeIDs)+len(input.NodeIDs))
-	seenEdge := make(map[uuid.UUID]bool)
-	for i, id := range input.EdgeIDs {
-		if seenEdge[id] {
-			continue
-		}
-		seenEdge[id] = true
-		if !edgesByID[id] {
-			addErr(fmt.Sprintf("edge_ids[%d]", i), "edge_not_found", fmt.Sprintf("画布中不存在连线 %s。", id))
-			continue
-		}
-		ops = append(ops, canvasdomain.Operation{Type: "disconnect", NodeID: id})
-	}
-	seenNode := make(map[uuid.UUID]bool)
-	for i, id := range input.NodeIDs {
-		if seenNode[id] {
-			continue
-		}
-		seenNode[id] = true
-		if !nodesByID[id] {
-			addErr(fmt.Sprintf("node_ids[%d]", i), "node_not_found", fmt.Sprintf("画布中不存在节点 %s。", id))
-			continue
-		}
-		ops = append(ops, canvasdomain.Operation{Type: "delete_node", NodeID: id})
-	}
-	if len(errorsList) > 0 {
-		return nil, &canvasValidationReport{OK: false, Code: "delete_validation_failed", Errors: errorsList}
-	}
-	if _, err := canvasdomain.ApplyOperations(doc, ops); err != nil {
-		return nil, &canvasValidationReport{
-			OK:   false,
-			Code: "domain_validation_failed",
-			Errors: []canvasValidationIssue{{
-				Path:    "delete",
-				Code:    "domain_invariant_rejected",
-				Message: fmt.Sprintf("删除校验未通过：%v", err),
-			}},
-		}
-	}
-	return ops, nil
+	return ops, receipts, edgeReceipts, sceneBounds
 }

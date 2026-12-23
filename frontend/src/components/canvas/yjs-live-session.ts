@@ -1,4 +1,5 @@
 import { CanvasAccess } from "./canvas-access";
+import { CanvasPresenceCoordinator } from "./canvas-presence-coordinator";
 import { CanvasRecovery, backgroundConflictCodes } from "./canvas-recovery";
 import {
   isAccessRevocation,
@@ -6,7 +7,6 @@ import {
   revisionString,
   packetWritePermission,
   type CanvasEditorCapacity,
-  type YjsPeer,
   type State,
   type SceneOpening,
   type YjsDeltaBatch,
@@ -210,7 +210,7 @@ export class CanvasYjsLiveSession {
     () => ({
       view: this.view,
       dto: this.dto,
-      activity: this.activity,
+      activity: this.presence.getLocalActivity(),
       gesture: this.gesture,
       draftArchivePending: this.draftArchivePending,
       media: this.media,
@@ -235,225 +235,32 @@ export class CanvasYjsLiveSession {
     "peer_close";
   private lastGap = 0;
 
-  private peers: YjsPeer[] = [];
-  private presenceListeners = new Set<() => void>();
-  private mediaFitTicket = 0;
-  private mediaFitSequence = 0;
-  private operationSequence = 0;
-  private cursor: { x: number; y: number } | null = null;
-  private activity: CanvasActivity | null = null;
-  private movePreview?: ReadonlyMap<string, CanvasNodeData["position"]>;
-  private releasedMove?: CanvasActivity;
-  private releaseTimer?: ReturnType<typeof setTimeout>;
-  subscribePresence = (listener: () => void) => {
-    this.presenceListeners.add(listener);
-    return () => {
-      this.presenceListeners.delete(listener);
-    };
-  };
-  getPresence = () => this.peers;
-  getLocalActivity = () => this.activity;
-  private moveOrigins(activity: CanvasActivity) {
-    const rows = this.dto?.nodes;
-    if (!rows || activity.kind !== "move" || !activity.positions) return;
-    const slots = canvasNodeSlots(rows);
-    const origins: CanvasNodeData["position"][] = [];
-    for (const id of activity.nodeIds) {
-      const i = slots.get(id);
-      const row = i === undefined ? undefined : rows[i];
-      if (!row || row.id !== id || row.x == null || row.y == null) return;
-      origins.push({ x: row.x, y: row.y });
-    }
-    return origins;
-  }
-  // The cursor mailbox and ordered document stream advance independently.
-  // A late sample must not bring back a ghost or block a fresh drag.
-  private currentPeer = (peer: YjsPeer) => {
-    const activity = peer.activity;
-    if (activity?.kind !== "move" || !activity.origins) return peer;
-    const current = this.moveOrigins(activity);
-    return current?.every(
-      (p, i) =>
-        p.x === activity.origins?.[i]?.x && p.y === activity.origins?.[i]?.y,
-    )
-      ? peer
-      : { ...peer, activity: undefined };
-  };
-  private members: YjsPeer[] = [];
-  private refreshPeers() {
-    const samples = this.channel?.presence();
-    this.setPeers(
-      this.members.map((member) => {
-        const sample = samples?.get(member.clientId);
-        if (!sample || sample.actorId !== member.actorId)
-          return { ...member, cursor: null };
-        return {
-          ...member,
-          cursor: sample.cursor,
-          updatedAt: sample.updatedAt,
-          activity:
-            member.writable || sample.activity?.kind === "select"
-              ? sample.activity
-              : undefined,
-        };
-      }),
-    );
-  }
-  private setPeers(peers: YjsPeer[]) {
-    const others = peers
-      .filter((peer) => peer.clientId !== this.clientID)
-      .map(this.currentPeer);
-    // Seat snapshots and Awareness arrive independently and may reorder peers.
-    if (!this.disposed && others.length === this.peers.length) {
-      const previous = new Map(this.peers.map((peer) => [peer.clientId, peer]));
-      if (
-        others.every((peer) => {
-          const old = previous.get(peer.clientId);
-          return (
-            old &&
-            old.actorId === peer.actorId &&
-            old.cursor?.x === peer.cursor?.x &&
-            old.cursor?.y === peer.cursor?.y &&
-            old.joinedAt === peer.joinedAt &&
-            old.updatedAt === peer.updatedAt &&
-            old.activity?.kind === peer.activity?.kind &&
-            old.operation?.seq === peer.operation?.seq &&
-            old.writable === peer.writable
-          );
-        })
-      )
-        return;
-    }
-    this.peers = others;
-    this.notifyPresence();
-  }
-  private notifyPresence() {
-    for (const listener of this.presenceListeners) listener();
-  }
-  setCursor = (cursor: { x: number; y: number } | null) => {
-    if (this.cursor?.x === cursor?.x && this.cursor?.y === cursor?.y) return;
-    this.cursor = cursor;
-    this.publishPresence();
-  };
-  setActivity = (activity: CanvasActivity | null) => {
-    const previous = this.activity;
-    if (
-      previous === activity ||
-      (previous &&
-        activity &&
-        previous.kind === activity.kind &&
-        previous.nodeIds.length === activity.nodeIds.length &&
-        previous.nodeIds.every((id, index) => id === activity.nodeIds[index]))
-    )
-      return;
-    this.movePreview = undefined;
-    if (
-      this.releasedMove &&
-      (!activity ||
-        (activity.kind !== "move" && activity.kind !== "select") ||
-        !activity.nodeIds.some((id) => this.releasedMove!.nodeIds.includes(id)))
-    )
-      this.clearReleasedMove();
-    this.activity = activity;
-    this.notifyPresence();
-    this.publishPresence();
-  };
-  setMovePreview = (
-    positions: ReadonlyMap<string, CanvasNodeData["position"]>,
-  ) => {
-    if (this.activity?.kind !== "move") return;
-    this.movePreview = positions;
-    this.publishPresence();
-  };
-  private presenceActivity(): CanvasActivity | null {
-    const activity = this.activity;
-    const preview = this.movePreview;
-    if (
-      this.releasedMove &&
-      !preview &&
-      (!activity || activity.kind === "select" || activity.kind === "move")
-    )
-      return this.releasedMove;
-    if (activity?.kind !== "move") return activity;
-    if (!preview) return { kind: "select", nodeIds: activity.nodeIds };
-    const positions = activity.nodeIds.map((id) => preview.get(id));
-    return positions.every((point) => point !== undefined)
-      ? { ...activity, positions }
-      : activity;
-  }
-  private clearReleasedMove() {
-    clearTimeout(this.releaseTimer);
-    this.releaseTimer = undefined;
-    this.releasedMove = undefined;
-  }
-  private publishReleasedMove(
-    moves: ReadonlyMap<string, CanvasNodeData["position"]>,
-  ) {
-    if (
-      !this.access.online ||
-      !this.view.editorCapacity ||
-      !this.access.permitted ||
-      !this.channel?.connected
-    )
-      return;
-    const nodeIds = Array.from(moves.keys()).slice(0, 12);
-    const positions = nodeIds.map((id) => moves.get(id)!);
-    if (
-      !positions.length ||
-      positions.some(({ x, y }) => Math.abs(x) > 1e7 || Math.abs(y) > 1e7)
-    )
-      return;
-    this.clearReleasedMove();
-    this.movePreview = undefined;
-    this.releasedMove = { kind: "move", nodeIds, positions };
-    this.releaseTimer = setTimeout(() => {
-      this.clearReleasedMove();
-      this.publishPresence();
-    }, 5000);
-    // A quick press can finish before the first throttled cursor tick.
-    this.publishPresence();
-  }
-  /** Coordinate only passive corrections after decoding. Explicit resize
-   * and drag still use the ordinary immediate editing path. */
-  requestMediaFit = (needed: boolean) => {
-    if (
-      !this.access.online ||
-      this.disposed ||
-      this.view.editorCapacity?.mediaFit === undefined
-    ) {
-      this.mediaFitTicket = 0;
-      return 0;
-    }
-    const request = needed && this.view.writable;
-    if (request !== !!this.mediaFitTicket) {
-      if (request)
-        this.mediaFitSequence = (this.mediaFitSequence % 0xffff_ffff) + 1;
-      this.mediaFitTicket = request ? this.mediaFitSequence : 0;
-      this.sendSeat();
-    }
-    return this.mediaFitTicket;
-  };
-  notifyOperation = (nodeId: string) => {
-    if (this.access.online && this.view.writable)
-      this.sendSeat({ nodeId, seq: ++this.operationSequence });
-  };
-  private sendSeat(operation?: { nodeId: string; seq: number }) {
-    if (this.access.online && this.channel?.connected)
-      this.channel.send({
-        type: "yjs_presence",
-        body: { mediaFit: this.mediaFitTicket, operation },
-      });
-  }
-  private publishPresence() {
-    if (!this.access.online || !this.channel?.connected) return;
-    const activity = this.presenceActivity();
-    this.channel.publishPresence({
-      cursor: this.cursor,
-      activity: activity?.positions
-        ? { ...activity, origins: this.moveOrigins(activity) }
-        : activity,
+  private createPresenceCoordinator() {
+    return new CanvasPresenceCoordinator({
+      clientID: () => this.clientID,
+      disposed: () => this.disposed,
+      online: () => this.access.online,
+      permitted: () => this.access.permitted,
+      writable: () => this.view.writable,
+      editorCapacity: () => this.view.editorCapacity,
+      channel: () => this.channel,
+      dtoNodes: () => this.dto?.nodes,
     });
   }
+  private readonly presence = this.createPresenceCoordinator();
+  subscribePresence = (listener: () => void) =>
+    this.presence.subscribe(listener);
+  getPresence = () => this.presence.getPeers();
+  getLocalActivity = () => this.presence.getLocalActivity();
+  setCursor = (cursor: { x: number; y: number } | null) =>
+    this.presence.setCursor(cursor);
+  setActivity = (activity: CanvasActivity | null) =>
+    this.presence.setActivity(activity);
+  setMovePreview = (
+    positions: ReadonlyMap<string, CanvasNodeData["position"]>,
+  ) => this.presence.setMovePreview(positions);
+  requestMediaFit = (needed: boolean) => this.presence.requestMediaFit(needed);
+  notifyOperation = (nodeId: string) => this.presence.notifyOperation(nodeId);
   fitMedia = (changes: readonly CanvasMediaFitChange[]) => {
     const session = this.session;
     const graph = this.view.document;
@@ -472,7 +279,7 @@ export class CanvasYjsLiveSession {
       !base ||
       base.epoch !== session.head.epoch ||
       !ticket ||
-      ticket !== this.mediaFitTicket
+      ticket !== this.presence.mediaFitTicket
     )
       return false;
     const nodes = graph.nodes.slice();
@@ -724,15 +531,15 @@ export class CanvasYjsLiveSession {
   private emit(patch: Partial<YjsView> = {}) {
     const session = this.session;
     if (
-      this.releasedMove &&
+      this.presence.hasReleasedMove &&
       (!this.access.online ||
         !this.access.permitted ||
         !session ||
         session.sealed ||
         (!session.inFlight && !session.pending.length))
     ) {
-      this.clearReleasedMove();
-      if (this.access.online) this.publishPresence();
+      this.presence.clearReleasedMove();
+      if (this.access.online) this.presence.publish();
     }
     const inputDrafts = this.inputs.drafts();
     const activeRecoveryID = session?.recoverySelection?.sourceId;
@@ -817,8 +624,7 @@ export class CanvasYjsLiveSession {
                         : "连接中断",
       ...patch,
     };
-    if (changedRows && this.peers.some((peer) => peer.activity?.origins))
-      this.setPeers(this.peers);
+    if (changedRows) this.presence.reconcilePeerOrigins();
     this.inputs.refresh();
     for (const listener of this.listeners) listener();
   }
@@ -1047,7 +853,7 @@ export class CanvasYjsLiveSession {
         }
       },
       onPresence: () => {
-        if (this.access.online) this.refreshPeers();
+        if (this.access.online) this.presence.refreshPeers();
       },
       onError: (cause) =>
         this.emit({
@@ -1154,10 +960,8 @@ export class CanvasYjsLiveSession {
       onDisconnect: () => {
         this.noteInterruption();
         this.access.disconnected();
-        this.mediaFitTicket = 0;
         this.clearBaselineRequest();
-        this.members = [];
-        this.setPeers([]);
+        this.presence.resetOnDisconnect();
         const cause = problem("连接中断，原提交等待查证");
         this.writes.cancel(cause);
         channel.afterMessages(() => {
@@ -1361,8 +1165,7 @@ export class CanvasYjsLiveSession {
       return;
     }
     if (packet.type === "yjs_presence") {
-      this.members = packet.presence ?? [];
-      this.refreshPeers();
+      this.presence.setMembers(packet.presence ?? []);
       const capacity = packet.editor_capacity;
       const previous = this.view.editorCapacity;
       if (
@@ -1372,14 +1175,10 @@ export class CanvasYjsLiveSession {
           capacity.waiting !== previous?.waiting ||
           capacity.mediaFit !== previous?.mediaFit)
       ) {
-        if (
-          previous?.mediaFit &&
-          previous.mediaFit === this.mediaFitTicket &&
-          !capacity.mediaFit
-        )
-          this.mediaFitTicket = 0;
+        if (!capacity.mediaFit)
+          this.presence.clearMediaFitIfMatches(previous?.mediaFit);
         this.emit({ editorCapacity: capacity });
-        if (!previous) this.publishPresence();
+        if (!previous) this.presence.publish();
       }
       return;
     }
@@ -1967,7 +1766,7 @@ export class CanvasYjsLiveSession {
       this.session?.pending.length &&
       this.view.document
     )
-      this.publishReleasedMove(
+      this.presence.publishReleasedMove(
         new Map(
           this.view.document.nodes
             .filter((node) => movedNodeIds.has(node.id))
@@ -2096,7 +1895,7 @@ export class CanvasYjsLiveSession {
     projection.snapshot = after;
     projection.revision = session.projectionRevision;
     projection.draft = this.projection.draft = document;
-    this.publishReleasedMove(moves);
+    this.presence.publishReleasedMove(moves);
     this.emit({ document });
     return true;
   }
@@ -2659,11 +2458,7 @@ export class CanvasYjsLiveSession {
     this.journal = null;
     this.journalReady = false;
     this.disposed = true;
-    this.mediaFitTicket = 0;
-    this.cursor = null;
-    this.activity = null;
-    this.movePreview = undefined;
-    this.clearReleasedMove();
+    this.presence.resetOnDispose();
     this.versionReads.cancel(problem("Canvas closed"));
     this.access.stop();
     this.clearBaselineRequest();
@@ -2690,8 +2485,7 @@ export class CanvasYjsLiveSession {
           }
         : { editorCapacity: undefined },
     );
-    this.members = [];
-    this.setPeers([]);
+    this.presence.clearPeersAfterDispose();
     // A removed membership is also a scope change. A retired socket must
     // never refresh the destination of a newer space or account switch.
     if (reason === "access_revoked" && this.requestContext.isCurrent())
