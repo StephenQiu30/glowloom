@@ -64,7 +64,9 @@ func (h *Handler) WithAdmission(resolve ResolveAdmission) *Handler {
 // Register binds socket lifetimes to the API role rather than hijacked requests.
 func (h *Handler) Register(lifetime context.Context, group *gin.RouterGroup) {
 	group.GET("/canvases/:id/live", func(c *gin.Context) { h.serve(lifetime, c) })
-	group.GET("/internal/canvases/:id/commands", func(c *gin.Context) { h.commands(lifetime, c) })
+	if len(h.runtimeToken) >= 32 {
+		group.GET("/internal/canvases/:id/commands", func(c *gin.Context) { h.commands(lifetime, c) })
+	}
 }
 
 // Notify wakes current subscribers after an external commit. A missed hint is
