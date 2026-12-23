@@ -79,14 +79,9 @@ func newLiveFixture(t *testing.T, lifetime ...context.Context) liveFixture {
 }
 func (f liveFixture) dial(t *testing.T) *websocket.Conn {
 	t.Helper()
-	return f.dialQuery(t, "")
-}
-
-func (f liveFixture) dialQuery(t *testing.T, query string) *websocket.Conn {
-	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-	conn, resp, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(f.server.URL, "http")+"/api/canvases/"+f.doc.ID.String()+"/live"+query, &websocket.DialOptions{HTTPHeader: http.Header{"Origin": {liveOrigin}, "Cookie": {"glowloom_session=" + f.auth.Token}}})
+	conn, resp, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(f.server.URL, "http")+"/api/internal/canvases/"+f.doc.ID.String()+"/commands", &websocket.DialOptions{HTTPHeader: http.Header{"X-Canvas-Runtime": {canvasfixture.RuntimeToken}, "Origin": {liveOrigin}, "Cookie": {"glowloom_session=" + f.auth.Token}}})
 	if resp != nil && resp.Body != nil {
 		defer func() { _ = resp.Body.Close() }()
 	}

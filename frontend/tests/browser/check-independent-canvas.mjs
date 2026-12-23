@@ -100,7 +100,7 @@ try {
         window.WebSocket = class extends WebSocket {
           constructor(...args) {
             super(...args);
-            if (new URL(this.url).searchParams.get("hocuspocus") === "1")
+            if (new URL(this.url).pathname.endsWith("/live"))
               window.liveSockets.push(this);
           }
         };`,

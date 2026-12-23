@@ -1,6 +1,26 @@
-import { openHocuspocusChannel } from "@glowloom/canvas/sync/hocuspocus";
-import { createPresenceScheduler, reconnectDelay } from "@glowloom/canvas/sync";
-import { readCanvasSnapshot } from "@glowloom/canvas/snapshot";
+import {
+  openHocuspocusChannel,
+  reconnectDelay,
+  CollaborationSession,
+  type CommittedState,
+  type PreparedSnapshot,
+  type DurableReceipt,
+  type FrozenUpdate,
+  type RecoveryRecord,
+  archiveRecovery,
+  recoveryFields,
+  type RecoveryField,
+  nodeTextBinding,
+  canvasUndoManager,
+  applyCanvasHistory,
+  type NodeTextBinding,
+  type CanvasTextDraft,
+  serviceSnapshot,
+  serviceProjection,
+  type ServiceDocument,
+  type ServiceGraph,
+  richTextSchema,
+} from "@glowloom/canvas";
 import type { CanvasNodeData } from "@/components/canvas-editor/types/canvas.ts";
 import {
   applyCanvasNodeResize,
@@ -16,35 +36,8 @@ import {
   type CanvasPendingJournalFactory,
 } from "@/components/canvas-editor/lib/canvas-yjs-pending-journal.ts";
 import { reconcileTimelineConnections } from "@/components/canvas-editor/lib/canvas-timeline-connections.ts";
-import {
-  CollaborationSession,
-  type CommittedState,
-  type PreparedSnapshot,
-  type DurableReceipt,
-  type FrozenUpdate,
-  type RecoveryRecord,
-} from "@glowloom/canvas/session";
-import {
-  archiveRecovery,
-  recoveryFields,
-  type RecoveryField,
-} from "@glowloom/canvas/recovery";
-import {
-  nodeTextBinding,
-  canvasUndoManager,
-  applyCanvasHistory,
-  type NodeTextBinding,
-  type CanvasTextDraft,
-} from "@glowloom/canvas/model";
-import {
-  serviceSnapshot,
-  serviceProjection,
-  type ServiceDocument,
-  type ServiceGraph,
-} from "@glowloom/canvas/service-document";
 import type * as Y from "yjs";
 import { prosemirrorJSONToYXmlFragment } from "@tiptap/y-tiptap";
-import { richTextSchema } from "@glowloom/canvas/rich-text";
 import type { Transaction } from "@tiptap/pm/state";
 import { DOMParser as PromptDOMParser } from "@tiptap/pm/model";
 import type { ComposerSession } from "@/components/generation/composer-session";
@@ -108,10 +101,7 @@ export type CanvasEditorCapacity = {
   count: number;
   limit: number;
   waiting: boolean;
-  /** Absent on older servers. Nonzero echoes the requesting page's turn. */
   mediaFit?: number;
-  operationHints?: boolean;
-  moveOrigins?: boolean;
 };
 export type YjsPeer = {
   actorId: string;
@@ -168,7 +158,6 @@ type Packet = {
   opening?: SceneOpening;
   yjs_delta?: YjsDeltaBatch;
   presence?: YjsPeer[];
-  move_preview?: boolean;
   editor_capacity?: CanvasEditorCapacity;
   yjs_versions?: YjsVersion[];
   document?: API.DocumentDTO;
@@ -271,11 +260,30 @@ function canReapplyInBackground(field: RecoveryField) {
 
 const isAccessRevocation = (packet: Packet) =>
   packet.type === "error" && (packet.status === 403 || packet.status === 404);
-function readPacket(data: unknown): Packet {
-  const value: unknown =
-    data instanceof ArrayBuffer
-      ? readCanvasSnapshot(new Uint8Array(data))
-      : JSON.parse(String(data));
+type Channel = Pick<
+  ReturnType<typeof openHocuspocusChannel>,
+  | "isAuthenticated"
+  | "isAttached"
+  | "setAwarenessField"
+  | "sendStateless"
+  | "destroy"
+> & {
+  readonly awareness: {
+    getStates(): ReadonlyMap<number, Record<string, unknown>>;
+  } | null;
+  on(
+    event: "authenticationFailed",
+    handler: (event: { reason: string }) => void,
+  ): void;
+  on(
+    event: "authenticated" | "awarenessChange" | "disconnect" | "destroy",
+    handler: () => void,
+  ): void;
+  on(event: "stateless", handler: (event: { payload: string }) => void): void;
+};
+
+function readPacket(data: string): Packet {
+  const value: unknown = JSON.parse(data);
   if (typeof value !== "object" || value === null || Array.isArray(value))
     throw problem("协作消息无效");
   const packet = value as Record<string, unknown>;
@@ -574,8 +582,7 @@ export class CanvasYjsLiveSession {
   private sealedOriginalMissing = false;
   private journalLifecycle = 0;
   private journalReady = false;
-  private socket: WebSocket | ReturnType<typeof openHocuspocusChannel> | null =
-    null;
+  private socket: Channel | null = null;
   private session: CollaborationSession<ServiceGraph> | null = null;
   private opening?: SceneOpening & { moves: Positions[] };
   private inputGuards = new Map<string, () => boolean>();
@@ -675,8 +682,7 @@ export class CanvasYjsLiveSession {
   private failures = 0;
   private interruptedAt?: number;
   private lastFrameAt?: number;
-  private closeReason:
-    "peer_close" | "watchdog" | "socket_error" | "access_expired" =
+  private closeReason: "peer_close" | "watchdog" | "access_expired" =
     "peer_close";
   private lastGap = 0;
 
@@ -685,20 +691,14 @@ export class CanvasYjsLiveSession {
   private deadline?: ReturnType<typeof setTimeout>;
   private peers: YjsPeer[] = [];
   private presenceListeners = new Set<() => void>();
-  private readonly presenceScheduler = createPresenceScheduler(() =>
-    this.sendPresence(),
-  );
   private mediaFitTicket = 0;
   private mediaFitSequence = 0;
   private operationSequence = 0;
-  private operationHint?: { nodeId: string; seq: number; until: number };
   private cursor: { x: number; y: number } | null = null;
   private activity: CanvasActivity | null = null;
-  private supportsMovePreview = false;
   private movePreview?: ReadonlyMap<string, CanvasNodeData["position"]>;
   private releasedMove?: CanvasActivity;
   private releaseTimer?: ReturnType<typeof setTimeout>;
-  private lastReleaseSentAt = -Infinity;
   subscribePresence = (listener: () => void) => {
     this.presenceListeners.add(listener);
     return () => {
@@ -733,6 +733,30 @@ export class CanvasYjsLiveSession {
       ? peer
       : { ...peer, activity: undefined };
   };
+  private members: YjsPeer[] = [];
+  private refreshPeers() {
+    const samples = new Map<string, YjsPeer>();
+    for (const state of this.socket?.awareness?.getStates().values() ?? []) {
+      const sample = state.canvas as YjsPeer | undefined;
+      if (sample?.clientId) samples.set(sample.clientId, sample);
+    }
+    this.setPeers(
+      this.members.map((member) => {
+        const sample = samples.get(member.clientId);
+        if (!sample || sample.actorId !== member.actorId)
+          return { ...member, cursor: null };
+        return {
+          ...member,
+          cursor: sample.cursor,
+          updatedAt: sample.updatedAt,
+          activity:
+            member.writable || sample.activity?.kind === "select"
+              ? sample.activity
+              : undefined,
+        };
+      }),
+    );
+  }
   private setPeers(peers: YjsPeer[]) {
     const others = peers
       .filter((peer) => peer.clientId !== this.clientID)
@@ -752,6 +776,7 @@ export class CanvasYjsLiveSession {
             old.joinedAt === peer.joinedAt &&
             old.updatedAt === peer.updatedAt &&
             old.activity?.kind === peer.activity?.kind &&
+            old.operation?.seq === peer.operation?.seq &&
             old.writable === peer.writable
           );
         })
@@ -767,7 +792,7 @@ export class CanvasYjsLiveSession {
   setCursor = (cursor: { x: number; y: number } | null) => {
     if (this.cursor?.x === cursor?.x && this.cursor?.y === cursor?.y) return;
     this.cursor = cursor;
-    this.schedulePresence();
+    this.publishPresence();
   };
   setActivity = (activity: CanvasActivity | null) => {
     const previous = this.activity;
@@ -780,7 +805,6 @@ export class CanvasYjsLiveSession {
         previous.nodeIds.every((id, index) => id === activity.nodeIds[index]))
     )
       return;
-    const endPreview = !!this.movePreview;
     this.movePreview = undefined;
     if (
       this.releasedMove &&
@@ -791,42 +815,25 @@ export class CanvasYjsLiveSession {
       this.clearReleasedMove();
     this.activity = activity;
     this.notifyPresence();
-    if (
-      endPreview ||
-      previous?.kind === "resize" ||
-      previous?.kind === "edit" ||
-      activity?.kind === "resize" ||
-      activity?.kind === "edit"
-    )
-      this.prioritizePresence();
-    else this.schedulePresence();
+    this.publishPresence();
   };
   setMovePreview = (
     positions: ReadonlyMap<string, CanvasNodeData["position"]>,
   ) => {
-    if (!this.supportsMovePreview || this.activity?.kind !== "move") return;
-    const first = !this.movePreview;
+    if (this.activity?.kind !== "move") return;
     this.movePreview = positions;
-    if (first) this.prioritizePresence();
-    else this.schedulePresence();
+    this.publishPresence();
   };
-  // Coalesce the first real motion in this turn. Later frames use the
-  // ordinary cursor cadence. A same-turn release still supersedes both.
-  private prioritizePresence() {
-    this.presenceScheduler.cancel();
-    this.schedulePresence(0);
-  }
   private presenceActivity(): CanvasActivity | null {
     const activity = this.activity;
     const preview = this.movePreview;
     if (
-      this.supportsMovePreview &&
       this.releasedMove &&
       !preview &&
       (!activity || activity.kind === "select" || activity.kind === "move")
     )
       return this.releasedMove;
-    if (!this.supportsMovePreview || activity?.kind !== "move") return activity;
+    if (activity?.kind !== "move") return activity;
     if (!preview) return { kind: "select", nodeIds: activity.nodeIds };
     const positions = activity.nodeIds.map((id) => preview.get(id));
     return positions.every((point) => point !== undefined)
@@ -842,11 +849,10 @@ export class CanvasYjsLiveSession {
     moves: ReadonlyMap<string, CanvasNodeData["position"]>,
   ) {
     if (
-      !this.supportsMovePreview ||
       !this.online ||
       !this.view.editorCapacity ||
       !this.permitted ||
-      this.socket?.readyState !== WebSocket.OPEN
+      !this.socket?.isAuthenticated
     )
       return;
     const nodeIds = Array.from(moves.keys()).slice(0, 12);
@@ -861,16 +867,10 @@ export class CanvasYjsLiveSession {
     this.releasedMove = { kind: "move", nodeIds, positions };
     this.releaseTimer = setTimeout(() => {
       this.clearReleasedMove();
-      this.schedulePresence();
+      this.publishPresence();
     }, 5000);
     // A quick press can finish before the first throttled cursor tick.
-    // Keep this volatile outline until the corresponding edit settles.
-    this.presenceScheduler.cancel();
-    // During rapid re-grabs only the last preview can survive the server's
-    // 80 ms mailbox. This rate limit never delays the durable Yjs queue.
-    const wait = this.lastReleaseSentAt + 80 - performance.now();
-    if (wait > 0) this.schedulePresence(Math.ceil(wait));
-    else this.sendPresence();
+    this.publishPresence();
   }
   /** Coordinate only passive corrections after decoding. Explicit resize
    * and drag still use the ordinary immediate editing path. */
@@ -888,56 +888,32 @@ export class CanvasYjsLiveSession {
       if (request)
         this.mediaFitSequence = (this.mediaFitSequence % 0xffff_ffff) + 1;
       this.mediaFitTicket = request ? this.mediaFitSequence : 0;
-      this.schedulePresence(0);
+      this.sendSeat();
     }
     return this.mediaFitTicket;
   };
   notifyOperation = (nodeId: string) => {
-    if (
-      !this.online ||
-      !this.view.writable ||
-      !this.view.editorCapacity?.operationHints
-    )
-      return;
-    // A subsequent pointer event can replace the whole message in the
-    // server's one-slot mailbox. Carry the hint through that short burst.
-    this.operationHint = {
-      nodeId,
-      seq: ++this.operationSequence,
-      until: performance.now() + 500,
-    };
-    this.prioritizePresence();
+    if (this.online && this.view.writable)
+      this.sendSeat({ nodeId, seq: ++this.operationSequence });
   };
-  private sendPresence() {
-    if (this.online && this.socket?.readyState === WebSocket.OPEN) {
-      const hint = this.operationHint;
-      const operation =
-        hint &&
-        this.view.writable &&
-        this.view.editorCapacity?.operationHints &&
-        performance.now() < hint.until
-          ? { nodeId: hint.nodeId, seq: hint.seq }
-          : undefined;
-      const activity = this.presenceActivity();
-      if (activity && activity === this.releasedMove)
-        this.lastReleaseSentAt = performance.now();
-      this.socket.send(
+  private sendSeat(operation?: { nodeId: string; seq: number }) {
+    if (this.online && this.socket?.isAuthenticated)
+      this.socket.sendStateless(
         JSON.stringify({
           type: "yjs_presence",
-          body: this.view.editorCapacity
-            ? {
-                cursor: this.cursor,
-                activity:
-                  activity?.positions && this.view.editorCapacity.moveOrigins
-                    ? { ...activity, origins: this.moveOrigins(activity) }
-                    : activity,
-                operation,
-                ...(this.mediaFitTicket && { mediaFit: this.mediaFitTicket }),
-              }
-            : { cursor: this.cursor },
+          body: { mediaFit: this.mediaFitTicket, operation },
         }),
       );
-    }
+  }
+  private publishPresence() {
+    if (!this.online || !this.socket?.isAuthenticated) return;
+    const activity = this.presenceActivity();
+    this.socket.setAwarenessField("canvas", {
+      cursor: this.cursor,
+      activity: activity?.positions
+        ? { ...activity, origins: this.moveOrigins(activity) }
+        : activity,
+    });
   }
   fitMedia = (changes: readonly CanvasMediaFitChange[]) => {
     const session = this.session;
@@ -986,9 +962,6 @@ export class CanvasYjsLiveSession {
       session.fitMedia(base.commitSeq, sizes)
     );
   };
-  private schedulePresence(delay = 100) {
-    if (!this.disposed) this.presenceScheduler.schedule(delay);
-  }
   private deltaResyncTimer?: ReturnType<typeof setTimeout>;
   private versionReads = new Map<
     string,
@@ -1042,7 +1015,7 @@ export class CanvasYjsLiveSession {
       scopeID: string;
       csrf: () => string | null;
       renew: (signal: AbortSignal) => Promise<void>;
-      socket?: (url: string) => WebSocket;
+      channel?: (url: string, name: string, token: () => string) => Channel;
       openingViewport?: () =>
         | {
             x: number;
@@ -1812,7 +1785,7 @@ export class CanvasYjsLiveSession {
             session !== originalSession ||
             session?.head.epoch !== originalEpoch ||
             !this.online ||
-            this.socket?.readyState !== WebSocket.OPEN ||
+            !this.socket?.isAuthenticated ||
             !this.view.writable ||
             !session ||
             this.epochPending ||
@@ -1845,7 +1818,7 @@ export class CanvasYjsLiveSession {
               throw problem("画布保存结果尚未确认");
           } else if (requestedRevision !== contentRevision) {
             requestedRevision = contentRevision;
-            this.socket?.send(JSON.stringify({ type: "sync" }));
+            this.socket?.sendStateless(JSON.stringify({ type: "sync" }));
           }
         } catch (error) {
           finish(error instanceof Error ? error : problem("保存确认失败"));
@@ -1948,7 +1921,7 @@ export class CanvasYjsLiveSession {
         (!session.inFlight && !session.pending.length))
     ) {
       this.clearReleasedMove();
-      if (this.online) this.schedulePresence();
+      if (this.online) this.publishPresence();
     }
     const inputDrafts = session
       ? Object.fromEntries(
@@ -2568,11 +2541,7 @@ export class CanvasYjsLiveSession {
     this.connect();
   }
   private resume = () => {
-    if (
-      !this.online &&
-      !this.disposed &&
-      this.socket?.readyState !== WebSocket.CONNECTING
-    ) {
+    if (!this.online && !this.disposed && !this.socket?.isAttached) {
       this.failures = 0;
       void this.reconnect(true);
     }
@@ -2609,18 +2578,7 @@ export class CanvasYjsLiveSession {
       location.origin,
     );
     url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
-    url.searchParams.set("yjs_stream", "1");
-    url.searchParams.set("hocuspocus", "1");
-    url.searchParams.set("yjs_delta", "1");
-    url.searchParams.set("yjs_positions", "1");
-    url.searchParams.set("presence_echo", "0");
-    const socket =
-      this.config.socket?.(url.href) ??
-      openHocuspocusChannel(url.href, this.config.canvasID);
-    if ("binaryType" in socket) socket.binaryType = "arraybuffer";
-    this.socket = socket;
-    socket.onopen = () => {
-      this.armDeadline();
+    const join = () => {
       const head = this.session?.head;
       const resume =
         !this.epochPending &&
@@ -2633,39 +2591,58 @@ export class CanvasYjsLiveSession {
               graphHash: head.graphHash,
             }
           : undefined;
-      if (this.socket !== socket) return;
-      socket.send(
-        JSON.stringify({
-          type: "join",
-          protocol_version: 5,
-          client_id: this.clientID,
-          scope_id: this.config.scopeID,
-          csrf_token: this.config.csrf(),
-          body:
-            !this.session &&
-            !this.storedRecovery &&
-            !this.opening &&
-            this.config.openingViewport
-              ? { viewport: this.config.openingViewport() }
-              : undefined,
-          resume,
-          ...(this.interruptedAt !== undefined
-            ? {
-                recovery: {
-                  reason: this.closeReason,
-                  elapsed_ms: Math.round(
-                    performance.now() - this.interruptedAt,
-                  ),
-                  last_frame_age_ms: this.lastGap,
-                  pending:
-                    (this.session?.pending.length ?? 0) +
-                    (this.session?.inFlight ? 1 : 0),
-                },
-              }
-            : {}),
-        }),
-      );
+      return JSON.stringify({
+        type: "join",
+        protocol_version: 5,
+        client_id: this.clientID,
+        scope_id: this.config.scopeID,
+        csrf_token: this.config.csrf(),
+        body:
+          !this.session &&
+          !this.storedRecovery &&
+          !this.opening &&
+          this.config.openingViewport
+            ? { viewport: this.config.openingViewport() }
+            : undefined,
+        resume,
+        ...(this.interruptedAt !== undefined
+          ? {
+              recovery: {
+                reason: this.closeReason,
+                elapsed_ms: Math.round(performance.now() - this.interruptedAt),
+                last_frame_age_ms: this.lastGap,
+                pending:
+                  (this.session?.pending.length ?? 0) +
+                  (this.session?.inFlight ? 1 : 0),
+              },
+            }
+          : {}),
+      });
     };
+    const socket = (this.config.channel ?? openHocuspocusChannel)(
+      url.href,
+      this.config.canvasID,
+      join,
+    );
+    this.socket = socket;
+    socket.on("authenticated", () => this.armDeadline());
+    socket.on("authenticationFailed", ({ reason }) => {
+      if (this.socket !== socket || this.disposed) return;
+      try {
+        const error = readPacket(reason);
+        if (error.type === "error") {
+          if (error.status === 413) this.joinOverCapacity = true;
+          this.receiveError(error);
+        }
+      } catch {
+        this.emit({ message: "协作服务暂时不可用" });
+      }
+      if (this.socket === socket && socket.isAttached) socket.destroy();
+    });
+    socket.on("awarenessChange", () => {
+      if (this.socket === socket && !this.disposed && this.online)
+        this.refreshPeers();
+    });
     const rejectFrame = (cause: unknown) => {
       if (this.socket !== socket || this.disposed) return;
       try {
@@ -2673,22 +2650,22 @@ export class CanvasYjsLiveSession {
           message: cause instanceof Error ? cause.message : "协作消息无效",
         });
       } finally {
-        socket.close();
+        socket.destroy();
       }
     };
     const isOpen = () =>
       this.socket === socket &&
       !this.disposed &&
-      socket.readyState === WebSocket.OPEN;
+      socket.isAttached &&
+      socket.isAuthenticated;
     let latestWriteRestriction: symbol | undefined;
-    socket.onmessage = (event: { data: unknown }) => {
+    socket.on("stateless", ({ payload }: { payload: string }) => {
       if (this.socket !== socket || this.disposed) return;
       this.lastFrameAt = performance.now();
-      this.armDeadline();
       let packet: Packet;
       let writePermission: boolean | undefined;
       try {
-        packet = readPacket(event.data);
+        packet = readPacket(payload);
         if (
           packet.actor_id !== undefined &&
           packet.actor_id !== "00000000-0000-0000-0000-000000000000" &&
@@ -2721,7 +2698,7 @@ export class CanvasYjsLiveSession {
           this.joinOverCapacity = true;
           clearTimeout(this.reconnectTimer);
           this.receiveError(packet);
-          socket.close();
+          socket.destroy();
           return;
         }
         if (!isOpen()) return;
@@ -2743,7 +2720,7 @@ export class CanvasYjsLiveSession {
         .then(async () => {
           if (this.socket !== socket || this.disposed) return;
           if (
-            socket.readyState !== WebSocket.OPEN &&
+            !isOpen() &&
             [
               "heartbeat",
               "yjs_snapshot",
@@ -2796,21 +2773,15 @@ export class CanvasYjsLiveSession {
           await this.receive(packet, mayWrite());
         })
         .catch(rejectFrame);
-    };
-    if ("onerror" in socket)
-      socket.onerror = () => {
-        if (this.socket !== socket) return;
-        this.closeReason = "socket_error";
-        socket.close();
-      };
-    socket.onclose = () => {
+    });
+    const interrupted = () => {
       if (this.socket !== socket || this.disposed) return;
       this.noteInterruption();
       latestWriteRestriction = Symbol();
-      this.supportsMovePreview = false;
       this.online = false;
       this.mediaFitTicket = 0;
       this.clearDeltaResync();
+      this.members = [];
       this.setPeers([]);
       clearTimeout(this.deadline);
       const cause = problem("连接中断，原提交等待查证");
@@ -2828,8 +2799,15 @@ export class CanvasYjsLiveSession {
             }
           : { editorCapacity: undefined },
       );
-      if (socket.readyState !== WebSocket.CONNECTING) this.scheduleReconnect();
     };
+    // A network disconnect keeps the same provider and retries automatically.
+    socket.on("disconnect", interrupted);
+    socket.on("destroy", () => {
+      if (this.socket !== socket || this.disposed) return;
+      interrupted();
+      // Let already queued receipts and history responses finish in order.
+      this.scheduleRenewal();
+    });
     this.armDeadline();
   }
   private noteInterruption() {
@@ -2843,15 +2821,13 @@ export class CanvasYjsLiveSession {
     clearTimeout(this.deadline);
     this.deadline = setTimeout(() => {
       this.closeReason = "watchdog";
-      this.socket?.close();
+      this.socket?.destroy();
     }, ms);
   }
-  private scheduleReconnect() {
+  private scheduleRenewal() {
     if (this.disposed || this.joinOverCapacity) return;
     clearTimeout(this.reconnectTimer);
-    // A server-only outage does not dispatch the browser's online event.
-    // Retry the connection without replacing any pending business transaction.
-    // Pace hidden tabs gently (Excalidraw-style) to avoid reconnect storms.
+    // Only a retired provider or a failed credential renewal reaches this path.
     this.failures = Math.min(this.failures + 1, 5);
     const hidden =
       typeof document !== "undefined" && document.visibilityState === "hidden";
@@ -2867,8 +2843,7 @@ export class CanvasYjsLiveSession {
     this.clearDeltaResync();
     const old = this.socket;
     this.socket = null;
-    this.supportsMovePreview = false;
-    old?.close();
+    if (old?.isAttached) old.destroy();
     this.online = false;
     const cause = problem("正在重新确认原提交");
     this.rejectRPC(cause);
@@ -2906,7 +2881,7 @@ export class CanvasYjsLiveSession {
           cause.status === 0 ||
           cause.status >= 500 ||
           [408, 429].includes(cause.status);
-        if (retryable) this.scheduleReconnect();
+        if (retryable) this.scheduleRenewal();
         return;
       } finally {
         this.renewal = null;
@@ -3189,8 +3164,8 @@ export class CanvasYjsLiveSession {
       return;
     }
     if (packet.type === "yjs_presence") {
-      this.supportsMovePreview = packet.move_preview === true;
-      this.setPeers(packet.presence ?? []);
+      this.members = packet.presence ?? [];
+      this.refreshPeers();
       const capacity = packet.editor_capacity;
       const previous = this.view.editorCapacity;
       if (
@@ -3198,8 +3173,6 @@ export class CanvasYjsLiveSession {
         (capacity.count !== previous?.count ||
           capacity.limit !== previous?.limit ||
           capacity.waiting !== previous?.waiting ||
-          capacity.operationHints !== previous?.operationHints ||
-          capacity.moveOrigins !== previous?.moveOrigins ||
           capacity.mediaFit !== previous?.mediaFit)
       ) {
         if (
@@ -3209,7 +3182,7 @@ export class CanvasYjsLiveSession {
         )
           this.mediaFitTicket = 0;
         this.emit({ editorCapacity: capacity });
-        if (!previous) this.schedulePresence();
+        if (!previous) this.publishPresence();
       }
       return;
     }
@@ -3375,18 +3348,18 @@ export class CanvasYjsLiveSession {
   }
   private requestDeltaResync() {
     if (this.deltaResyncRequested) return;
-    if (this.socket?.readyState === WebSocket.OPEN) {
+    if (this.socket?.isAuthenticated) {
       this.deltaResyncRequested = true;
       this.deltaResyncTimer = setTimeout(() => {
         this.deltaResyncTimer = undefined;
         if (this.deltaResyncRequested && !this.disposed) {
           this.deltaResyncRequested = false;
-          if (this.socket?.readyState === WebSocket.OPEN) {
-            this.socket.send(JSON.stringify({ type: "sync" }));
+          if (this.socket?.isAuthenticated) {
+            this.socket.sendStateless(JSON.stringify({ type: "sync" }));
           }
         }
       }, 5000);
-      this.socket.send(JSON.stringify({ type: "sync" }));
+      this.socket.sendStateless(JSON.stringify({ type: "sync" }));
     }
   }
   private async receiveDeltas(batch: YjsDeltaBatch, writePermission: boolean) {
@@ -3554,7 +3527,7 @@ export class CanvasYjsLiveSession {
     type: string,
     update: FrozenUpdate,
   ): Promise<DurableReceipt | null> {
-    if (!this.online || this.socket?.readyState !== WebSocket.OPEN)
+    if (!this.online || !this.socket?.isAuthenticated)
       return Promise.reject(problem("画布离线，修改保留在本页"));
     if (this.pendingRPC) return Promise.reject(problem("原提交尚未确认"));
     return new Promise((resolve, reject) => {
@@ -3563,7 +3536,7 @@ export class CanvasYjsLiveSession {
       }, 12000);
       this.pendingRPC = { id: update.updateId, resolve, reject, timer };
       try {
-        this.socket!.send(
+        this.socket!.sendStateless(
           JSON.stringify({ type, op_id: update.updateId, body: update }),
         );
       } catch (cause) {
@@ -3628,8 +3601,8 @@ export class CanvasYjsLiveSession {
         this.emit({ message: "" });
         // Accepted bytes can still lose a single-value intent. Request the
         // recovery baseline immediately, even if no peer makes another edit.
-        if (session.sealed && this.socket?.readyState === WebSocket.OPEN)
-          this.socket.send(JSON.stringify({ type: "sync" }));
+        if (session.sealed && this.socket?.isAuthenticated)
+          this.socket.sendStateless(JSON.stringify({ type: "sync" }));
       }
     } catch (cause) {
       if (!this.disposed && this.session === session) {
@@ -3651,8 +3624,8 @@ export class CanvasYjsLiveSession {
           !this.online ||
           (cause instanceof Error &&
             cause.message === "回执超时，等待心跳查证");
-        if (session.sealed && this.socket?.readyState === WebSocket.OPEN)
-          this.socket.send(JSON.stringify({ type: "sync" }));
+        if (session.sealed && this.socket?.isAuthenticated)
+          this.socket.sendStateless(JSON.stringify({ type: "sync" }));
         else if (!retrying)
           this.emit({
             message: cause instanceof Error ? cause.message : "保存尚未确认",
@@ -4882,7 +4855,7 @@ export class CanvasYjsLiveSession {
     this.schedule();
   }
   private requestVersionRead(request: VersionReadRequest): Promise<Packet> {
-    if (!this.online || this.socket?.readyState !== WebSocket.OPEN)
+    if (!this.online || !this.socket?.isAuthenticated)
       return Promise.reject(problem("Canvas is disconnected"));
     const id = crypto.randomUUID();
     return new Promise((resolve, reject) => {
@@ -4892,7 +4865,7 @@ export class CanvasYjsLiveSession {
       }, 12000);
       this.versionReads.set(id, { resolve, reject, timer });
       try {
-        this.socket!.send(JSON.stringify({ ...request, op_id: id }));
+        this.socket!.sendStateless(JSON.stringify({ ...request, op_id: id }));
       } catch (cause) {
         clearTimeout(timer);
         this.versionReads.delete(id);
@@ -5019,15 +4992,11 @@ export class CanvasYjsLiveSession {
     this.journal = null;
     this.journalReady = false;
     this.disposed = true;
-    this.presenceScheduler.cancel();
     this.mediaFitTicket = 0;
     this.cursor = null;
     this.activity = null;
-    this.operationHint = undefined;
     this.movePreview = undefined;
     this.clearReleasedMove();
-    this.lastReleaseSentAt = -Infinity;
-    this.supportsMovePreview = false;
     for (const read of this.versionReads.values()) {
       clearTimeout(read.timer);
       read.reject(problem("Canvas closed"));
@@ -5043,7 +5012,7 @@ export class CanvasYjsLiveSession {
     }
     const socket = this.socket;
     this.socket = null;
-    socket?.close();
+    if (socket?.isAttached) socket.destroy();
     this.rejectRPC(problem("页面已关闭"));
     for (const upload of this.uploads.values()) upload.abort.abort();
     this.uploads.clear();
@@ -5068,6 +5037,7 @@ export class CanvasYjsLiveSession {
           }
         : { editorCapacity: undefined },
     );
+    this.members = [];
     this.setPeers([]);
     // A removed membership is also a scope change. A retired socket must
     // never refresh the destination of a newer space or account switch.

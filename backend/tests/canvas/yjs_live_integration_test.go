@@ -54,7 +54,7 @@ func readYjsUntil(t *testing.T, socket *websocket.Conn, accept func(yjsPacket) b
 }
 func TestYjsTwoAccountsThreeSocketsPresenceRevocationAndNoBusinessWrites(t *testing.T) {
 	address := canvasfixture.RuntimeURL(t)
-	first, second, team, node := newTeamLiveFixtures(t, func(cfg *config.Config) {
+	first, second, team, _ := newTeamLiveFixtures(t, func(cfg *config.Config) {
 		cfg.CanvasRuntimeURL = address
 		cfg.CanvasRuntimeToken = canvasfixture.RuntimeToken
 	})
@@ -74,19 +74,10 @@ func TestYjsTwoAccountsThreeSocketsPresenceRevocationAndNoBusinessWrites(t *test
 		liveSend(t, socket, map[string]any{"type": "join", "protocol_version": 5, "client_id": clients[i], "scope_id": f.actor.ScopeID, "csrf_token": f.auth.CSRFToken})
 		readYjsUntil(t, socket, func(p yjsPacket) bool { return p.Type == "yjs_snapshot" })
 	}
-	readYjsUntil(t, sockets[0], func(p yjsPacket) bool { return p.Type == "yjs_presence" && len(p.Presence) == 3 })
-	liveSend(t, sockets[1], map[string]any{"type": "yjs_presence", "body": map[string]any{"cursor": map[string]any{"x": 125, "y": 240}, "activity": map[string]any{"kind": "move", "nodeIds": []string{node.String()}}}})
-	observed := readYjsUntil(t, sockets[2], func(p yjsPacket) bool {
-		for _, peer := range p.Presence {
-			if peer.ClientID == clients[1] && peer.Cursor != nil {
-				return true
-			}
-		}
-		return false
-	})
-	for _, peer := range observed.Presence {
-		if peer.ClientID == clients[1] && (peer.ActorID != second.actor.ID || peer.Cursor.X != 125 || peer.Cursor.Y != 240 || !peer.Writable || peer.Activity == nil || peer.Activity.Kind != "move" || !slices.Equal(peer.Activity.NodeIDs, []string{node.String()})) {
-			t.Fatal("incorrect presence identity, position, or activity")
+	joined := readYjsUntil(t, sockets[0], func(p yjsPacket) bool { return p.Type == "yjs_presence" && len(p.Presence) == 3 })
+	for _, peer := range joined.Presence {
+		if peer.ClientID == clients[1] && (peer.ActorID != second.actor.ID || !peer.Writable) {
+			t.Fatal("incorrect admitted peer")
 		}
 	}
 	current, err := service.Load(t.Context(), first.actor, first.doc.ID)
@@ -116,7 +107,7 @@ func TestYjsProjectEditorCapacityKeepsReadersAndFencesWrites(t *testing.T) {
 	})
 	join := func(f liveFixture) (*websocket.Conn, uuid.UUID, canvas.YjsState) {
 		t.Helper()
-		socket := f.dialQuery(t, "?yjs_delta=1")
+		socket := f.dial(t)
 		client := uuid.New()
 		liveSend(t, socket, map[string]any{"type": "join", "protocol_version": 5, "client_id": client, "scope_id": f.actor.ScopeID, "csrf_token": f.auth.CSRFToken})
 		snapshot := readYjsUntil(t, socket, func(p yjsPacket) bool { return p.Type == "yjs_snapshot" })
@@ -254,24 +245,24 @@ func TestYjsPrivateCanvasResponsesAreNotCacheable(t *testing.T) {
 	}
 }
 
-func TestYjsOptInDeltaPrecedesReceiptAndMissingHistoryFallsBack(t *testing.T) {
+func TestYjsDeltaPrecedesReceiptAndMissingHistoryFallsBack(t *testing.T) {
 	address := canvasfixture.RuntimeURL(t)
 	first, second, _, node := newTeamLiveFixtures(t, func(cfg *config.Config) {
 		cfg.CanvasRuntimeURL = address
 		cfg.CanvasRuntimeToken = canvasfixture.RuntimeToken
 	})
 	service := canvas.NewYjsService(canvasStore(first.db), canvasfixture.RuntimeClient(t))
-	writer, reader, legacy := first.dialQuery(t, "?yjs_delta=1"), second.dialQuery(t, "?yjs_delta=1"), first.dial(t)
+	writer, reader := first.dial(t), second.dial(t)
 	client := uuid.New()
-	for i, f := range []liveFixture{first, second, first} {
+	for i, f := range []liveFixture{first, second} {
 		id := uuid.New()
 		if i == 0 {
 			id = client
 		}
-		liveSend(t, []*websocket.Conn{writer, reader, legacy}[i], map[string]any{"type": "join", "protocol_version": 5, "client_id": id, "scope_id": f.actor.ScopeID, "csrf_token": f.auth.CSRFToken})
+		liveSend(t, []*websocket.Conn{writer, reader}[i], map[string]any{"type": "join", "protocol_version": 5, "client_id": id, "scope_id": f.actor.ScopeID, "csrf_token": f.auth.CSRFToken})
 	}
 	initial := readYjsUntil(t, writer, func(p yjsPacket) bool { return p.Type == "yjs_snapshot" }).State
-	for _, socket := range []*websocket.Conn{reader, legacy} {
+	for _, socket := range []*websocket.Conn{reader} {
 		readYjsUntil(t, socket, func(p yjsPacket) bool { return p.Type == "yjs_snapshot" })
 	}
 	input := yjsEdit(t, initial, node, "连续增量", false)
@@ -287,10 +278,8 @@ func TestYjsOptInDeltaPrecedesReceiptAndMissingHistoryFallsBack(t *testing.T) {
 		}
 	}
 	readYjsUntil(t, writer, func(p yjsPacket) bool { return p.Type == "yjs_ack" })
-	full := readYjsUntil(t, legacy, func(p yjsPacket) bool { return p.Type == "yjs_snapshot" })
-	if full.State.CommitSeq != initial.CommitSeq+1 {
-		t.Fatal("legacy snapshot did not advance")
-	}
+	liveSend(t, writer, map[string]any{"type": "sync"})
+	full := readYjsUntil(t, writer, func(p yjsPacket) bool { return p.Type == "yjs_snapshot" })
 	legacyInput := yjsEdit(t, full.State, node, "升级前的接受回执", false)
 	legacyInput.SessionID = client
 	if _, err := service.Submit(t.Context(), first.actor, first.doc.ID, legacyInput); err != nil {
@@ -343,7 +332,7 @@ func TestYjsTeamDowngradeStopsLiveWritesButPausePreservesEditing(t *testing.T) {
 	require.NoError(t, err)
 	join := func() (*websocket.Conn, uuid.UUID, canvas.YjsState) {
 		t.Helper()
-		socket, client := member.dialQuery(t, "?yjs_delta=1"), uuid.New()
+		socket, client := member.dial(t), uuid.New()
 		liveSend(t, socket, map[string]any{"type": "join", "protocol_version": 5, "client_id": client, "scope_id": member.actor.ScopeID, "csrf_token": member.auth.CSRFToken})
 		return socket, client, readYjsUntil(t, socket, func(p yjsPacket) bool { return p.Type == "yjs_snapshot" }).State
 	}

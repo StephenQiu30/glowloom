@@ -1,6 +1,6 @@
 import type { ComponentType, ReactElement } from "react";
 
-import type { CanvasDocumentOp } from "@glowloom/canvas/editor";
+import type { CanvasDocumentOp } from "@glowloom/canvas";
 import type { CanvasTheme } from "../runtime/lib/theme.ts";
 import type {
   CanvasConnection,
@@ -64,7 +64,7 @@ export type PluginStorage = {
 
 // Node-independent host capabilities constructed by the canvas page and injected into the render chain.
 export type CanvasPluginHost = {
-  events: import("@glowloom/canvas/editor").Editor["plugins"]["events"];
+  events: import("@glowloom/canvas").Editor["plugins"]["events"];
   getNode: (id: string) => CanvasNodeData | null;
   getNodes: () => CanvasNodeData[];
   getConnections: () => CanvasConnection[];

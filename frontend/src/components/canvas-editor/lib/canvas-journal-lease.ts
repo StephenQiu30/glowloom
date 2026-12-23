@@ -1,4 +1,4 @@
-import type { CollaborationScope } from "@glowloom/canvas/session";
+import type { CollaborationScope } from "@glowloom/canvas";
 
 /** Epoch changes must not let another window take the same live editing session. */
 export function claimCanvasJournal(

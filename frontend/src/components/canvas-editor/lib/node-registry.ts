@@ -1,4 +1,4 @@
-import { createNodeRegistry } from "@glowloom/canvas/editor";
+import { createNodeRegistry } from "@glowloom/canvas";
 import { Puzzle } from "lucide-react";
 import { createElement, isValidElement } from "react";
 import { useNodeRegistryVersion } from "../store/use-node-registry-store.ts";

@@ -4,8 +4,8 @@ import {
   type PositionRecord,
   type CollaborationScope,
   type RecoveryRecord,
-} from "@glowloom/canvas/session";
-import type { ServiceGraph } from "@glowloom/canvas/service-document";
+  type ServiceGraph,
+} from "@glowloom/canvas";
 import { claimCanvasJournal } from "./canvas-journal-lease.ts";
 
 type Record = RecoveryRecord<ServiceGraph>;

@@ -47,7 +47,7 @@ func TestYjsTwoAccountsGuardConflictingWritesAndRetryOriginal(t *testing.T) {
 	clientA, clientB := uuid.New(), uuid.New()
 	join := func(f liveFixture, client uuid.UUID, protocol int) (*websocket.Conn, canvas.YjsState) {
 		t.Helper()
-		socket := f.dialQuery(t, "?yjs_delta=1")
+		socket := f.dial(t)
 		liveSend(t, socket, map[string]any{"type": "join", "protocol_version": protocol, "client_id": client, "scope_id": f.actor.ScopeID, "csrf_token": f.auth.CSRFToken})
 		p := readYjsUntil(t, socket, func(p yjsPacket) bool { return p.Type == "yjs_snapshot" })
 		return socket, p.State
@@ -152,7 +152,7 @@ func TestYjsTwoAccountsGuardConflictingWritesAndRetryOriginal(t *testing.T) {
 
 	_ = a.Close(websocket.StatusNormalClosure, "retry accepted update")
 	_ = b.Close(websocket.StatusNormalClosure, "retry rejected update")
-	retired := first.dialQuery(t, "?yjs_delta=1")
+	retired := first.dial(t)
 	liveSend(t, retired, map[string]any{"type": "join", "protocol_version": 4, "client_id": clientA, "scope_id": first.actor.ScopeID, "csrf_token": first.auth.CSRFToken})
 	if denied := readYjsUntil(t, retired, func(p yjsPacket) bool { return p.Type == "error" }); denied.Code != "unsupported_protocol_version" {
 		t.Fatal("expected retired protocol rejection, got", denied.Code)

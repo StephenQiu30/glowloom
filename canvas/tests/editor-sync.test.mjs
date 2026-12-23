@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as Y from 'yjs';
-import {createEditor} from '@glowloom/canvas/editor';
+import {createEditor} from '@glowloom/canvas';
 import {
   createSyncSession,
   createYjsDocument,
   createYjsStore,
-} from '@glowloom/canvas/sync';
-import {createCanvasDocument} from '@glowloom/canvas/model';
+} from '@glowloom/canvas';
+import {createCanvasDocument} from '@glowloom/canvas';
 function sync(a, b) {
   const left = Y.encodeStateAsUpdate(a, Y.encodeStateVector(b));
   const right = Y.encodeStateAsUpdate(b, Y.encodeStateVector(a));
@@ -260,7 +260,7 @@ test('headless sync owns one connection and ignores stale retry after stop', asy
 });
 
 test('cursor burst sends leading and latest states and cancels pending motion on dispose', async () => {
-  const {createAwarenessPresence} = await import('@glowloom/canvas/sync');
+  const {createAwarenessPresence} = await import('@glowloom/canvas');
   const states = [];
   const presence = createAwarenessPresence(
     {

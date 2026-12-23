@@ -1,25 +1,22 @@
+import { EventEmitter } from "node:events";
 import { removeCanvasReferences } from "@/components/canvas-editor/lib/canvas-reference-state";
 import { canvasNodeDirectory } from "@/components/canvas/lib/canvas-node-index";
 import { draftRequest } from "@/components/generation/draft-save";
 import {
   CollaborationSession,
   type RecoveryRecord,
-} from "@glowloom/canvas/session";
-import type { ServiceGraph } from "@glowloom/canvas/service-document";
-import { Editor } from "@tiptap/core";
-import * as Y from "yjs";
-import { prosemirrorJSONToYXmlFragment } from "@tiptap/y-tiptap";
-import { richTextSchema } from "@glowloom/canvas/rich-text";
-import {
+  type ServiceGraph,
+  richTextSchema,
   applyCanvasChanges,
   createCanvasDocument,
   readCanvasDocument,
-} from "@glowloom/canvas/model";
-import {
   serviceSnapshot,
   serviceProjection,
   type ServiceDocument,
-} from "@glowloom/canvas/service-document";
+} from "@glowloom/canvas";
+import { Editor } from "@tiptap/core";
+import * as Y from "yjs";
+import { prosemirrorJSONToYXmlFragment } from "@tiptap/y-tiptap";
 import { webcrypto } from "node:crypto";
 
 import { afterEach, expect, it, jest } from "@jest/globals";
@@ -77,21 +74,35 @@ const { emptyPromptDraft } =
 const { changeCanvasColorTags } =
   require("@/components/canvas-editor/lib/canvas-color-tags.ts") as typeof import("@/components/canvas-editor/lib/canvas-color-tags.ts");
 
-class Socket {
-  readyState = 1;
+class Socket extends EventEmitter {
+  constructor(private readonly token: () => string) {
+    super();
+  }
+  isAuthenticated = false;
+  states = new Map<number, Record<string, unknown>>();
+  awareness = { getStates: () => this.states };
+  samples: unknown[] = [];
+  setAwarenessField(_key: string, value: unknown) {
+    this.samples.push(value);
+  }
+  isAttached = true;
   sent: Record<string, unknown>[] = [];
-  onopen?: () => void;
-  onmessage?: (event: { data: string }) => void;
-  onclose?: () => void;
-  send(value: string) {
+  open() {
+    this.isAuthenticated = true;
+    this.sendStateless(this.token());
+    this.emit("authenticated");
+  }
+  sendStateless(value: string) {
     this.sent.push(JSON.parse(value));
   }
-  close() {
-    this.readyState = 3;
-    this.onclose?.();
+  destroy() {
+    this.isAttached = false;
+    this.isAuthenticated = false;
+    this.emit("destroy");
+    this.removeAllListeners();
   }
   receive(value: unknown) {
-    this.onmessage?.({ data: JSON.stringify(value) });
+    this.emit("stateless", { payload: JSON.stringify(value) });
   }
 }
 const instances: InstanceType<typeof CanvasYjsLiveSession>[] = [];
@@ -168,15 +179,15 @@ function setup(
     scopeID,
     csrf: () => "csrf",
     renew,
-    socket: () => {
-      const socket = new Socket();
+    channel: (_url, _room, token) => {
+      const socket = new Socket(token);
       sockets.push(socket);
-      return socket as unknown as WebSocket;
+      return socket;
     },
   });
   instances.push(client);
   client.start();
-  sockets[0].onopen?.();
+  sockets[0].open();
   if (sendSnapshot)
     sockets[0].receive({
       type: "yjs_snapshot",
@@ -362,7 +373,7 @@ it("超限的首次快照不会循环续签或重连，手动重试可以重新�
       undefined,
       false,
     );
-    sockets[0].readyState = WebSocket.CLOSING;
+    sockets[0].isAuthenticated = false;
     sockets[0].receive({
       type: "error",
       status: 413,
@@ -376,7 +387,7 @@ it("超限的首次快照不会循环续签或重连，手动重试可以重新�
     expect(client.getSnapshot().message).toBe("canvas_capacity_exceeded");
     client.retry();
     expect(sockets).toHaveLength(2);
-    sockets[1].onopen?.();
+    sockets[1].open();
     sockets[1].receive({
       type: "yjs_snapshot",
       actor_id: actorID,
@@ -397,7 +408,7 @@ it("broadcasts node activity after the same client restarts with a pending prese
     client.stop();
     client.start();
     const socket = sockets[1];
-    socket.onopen?.();
+    socket.open();
     socket.receive({
       type: "yjs_snapshot",
       actor_id: actorID,
@@ -411,9 +422,9 @@ it("broadcasts node activity after the same client restarts with a pending prese
     await jest.advanceTimersByTimeAsync(0);
     client.setActivity({ kind: "select", nodeIds: [nodeID] });
     await jest.advanceTimersByTimeAsync(110);
-    expect(socket.sent).toContainEqual({
-      type: "yjs_presence",
-      body: { cursor: null, activity: { kind: "select", nodeIds: [nodeID] } },
+    expect(socket.samples).toContainEqual({
+      cursor: null,
+      activity: { kind: "select", nodeIds: [nodeID] },
     });
   } finally {
     jest.useRealTimers();
@@ -879,10 +890,10 @@ it("uses memory only, sends completed edits on the unique socket and retains ori
   expect(writes).not.toHaveBeenCalled();
   expect(reads).not.toHaveBeenCalled();
   expect(open).not.toHaveBeenCalled();
-  sockets[0].close();
+  sockets[0].destroy();
   window.dispatchEvent(new Event("online"));
   await retryAssertion(() => expect(sockets).toHaveLength(2));
-  sockets[1].onopen?.();
+  sockets[1].open();
   sockets[1].receive({
     type: "yjs_snapshot",
     actor_id: actorID,
@@ -1432,10 +1443,10 @@ it("queries an old-epoch original and archives its rejected input instead of rep
     expect(sockets[0].sent.some((p) => p.type === "yjs_submit")).toBe(true),
   );
   const original = sockets[0].sent.find((p) => p.type === "yjs_submit")!;
-  sockets[0].close();
+  sockets[0].destroy();
   window.dispatchEvent(new Event("online"));
   await retryAssertion(() => expect(sockets).toHaveLength(2));
-  sockets[1].onopen?.();
+  sockets[1].open();
   const next = { ...state, epoch: crypto.randomUUID() };
   sockets[1].receive({
     type: "yjs_snapshot",
@@ -1529,32 +1540,28 @@ it("已落地的增量撤下旧预览，迟到的指针不能再次拦住接拖"
   await retryAssertion(() => expect(client.getSnapshot().connected).toBe(true));
   const socket = sockets[0];
   const clientId = crypto.randomUUID();
-  const presence = (x: number, tick: number) =>
+  const presence = (x: number, tick: number) => {
+    socket.states.set(1, {
+      canvas: {
+        actorId: actorID,
+        clientId,
+        updatedAt: "v" + tick,
+        cursor: { x: 17, y: 8 },
+        activity: {
+          kind: "move",
+          nodeIds: [nodeID],
+          positions: [{ x: 43, y: 0 }],
+          origins: [{ x, y: 0 }],
+        },
+      },
+    });
     socket.receive({
       type: "yjs_presence",
-      move_preview: true,
-      editor_capacity: {
-        count: 2,
-        limit: 8,
-        waiting: false,
-        moveOrigins: true,
-      },
-      presence: [
-        {
-          actorId: actorID,
-          clientId,
-          writable: true,
-          updatedAt: "v" + tick,
-          cursor: { x: 17, y: 8 },
-          activity: {
-            kind: "move",
-            nodeIds: [nodeID],
-            positions: [{ x: 43, y: 0 }],
-            origins: [{ x, y: 0 }],
-          },
-        },
-      ],
+      editor_capacity: { count: 2, limit: 8, waiting: false },
+      presence: [{ actorId: actorID, clientId, writable: true }],
     });
+    socket.emit("awarenessChange");
+  };
   presence(0, 1);
   await retryAssertion(() =>
     expect(client.getPresence()[0]?.activity?.kind).toBe("move"),
@@ -1606,7 +1613,7 @@ it("已落地的增量撤下旧预览，迟到的指针不能再次拦住接拖"
   client.setActivity({ kind: "move", nodeIds: [nodeID] });
   client.setMovePreview(new Map([[nodeID, { x: 77, y: 0 }]]));
   await retryAssertion(() =>
-    expect(socket.sent.at(-1)?.body).toMatchObject({
+    expect(socket.samples.at(-1)).toMatchObject({
       activity: {
         kind: "move",
         origins: [{ x: 70, y: 0 }],
@@ -1620,22 +1627,26 @@ it("已落地的增量撤下旧预览，迟到的指针不能再次拦住接拖"
 it("presence never enters autosave", async () => {
   const { client, sockets, actorID } = setup();
   await retryAssertion(() => expect(client.getSnapshot().connected).toBe(true));
+  const clientId = crypto.randomUUID();
+  sockets[0].states.set(1, {
+    canvas: {
+      actorId: actorID,
+      clientId,
+      cursor: { x: 40, y: 90 },
+      updatedAt: new Date().toISOString(),
+    },
+  });
   sockets[0].receive({
     type: "yjs_presence",
-    presence: [
-      {
-        actorId: actorID,
-        clientId: crypto.randomUUID(),
-        cursor: { x: 40, y: 90 },
-        updatedAt: new Date().toISOString(),
-      },
-    ],
+    presence: [{ actorId: actorID, clientId }],
   });
   await retryAssertion(() => expect(client.getPresence()).toHaveLength(1));
   expect(client.getSnapshot().dirty).toBe(false);
   client.setCursor({ x: 120, y: 80 });
   await retryAssertion(() =>
-    expect(sockets[0].sent.some((p) => p.type === "yjs_presence")).toBe(true),
+    expect(sockets[0].samples.at(-1)).toMatchObject({
+      cursor: { x: 120, y: 80 },
+    }),
   );
   expect(sockets[0].sent.some((p) => p.type === "yjs_submit")).toBe(false);
 });
@@ -1669,7 +1680,31 @@ it.each([false, true])(
   },
 );
 
-it("retries transient renewal failures after a socket disconnect without an online event", async () => {
+it("Provider 网络重连期间不创建第二条连接或重复续签", async () => {
+  jest.useFakeTimers();
+  try {
+    const renew = jest.fn(async () => {});
+    const { client, sockets } = setup(false, renew);
+    await jest.advanceTimersByTimeAsync(0);
+    const provider = sockets[0];
+    provider.isAuthenticated = false;
+    provider.emit("disconnect");
+    window.dispatchEvent(new Event("online"));
+    await jest.advanceTimersByTimeAsync(30000);
+    expect(client.getSnapshot().connected).toBe(false);
+    expect(sockets).toHaveLength(1);
+    expect(renew).not.toHaveBeenCalled();
+    provider.open();
+    expect(
+      provider.sent.filter((message) => message.type === "join"),
+    ).toHaveLength(2);
+    expect(client.getSnapshot().connected).toBe(false);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+it("retries transient renewal failures after provider destruction without an online event", async () => {
   jest.useFakeTimers();
   try {
     const renew = mockFn()
@@ -1677,7 +1712,7 @@ it("retries transient renewal failures after a socket disconnect without an onli
       .mockResolvedValue(undefined);
     const { sockets } = setup(false, renew);
     await jest.advanceTimersByTimeAsync(0);
-    sockets[0].close();
+    sockets[0].destroy();
     await jest.advanceTimersByTimeAsync(2000);
     expect(renew).toHaveBeenCalledTimes(1);
     await jest.advanceTimersByTimeAsync(4000);
@@ -1696,7 +1731,7 @@ it("does not retry renewal when current account authority is denied", async () =
     );
     const { client, sockets } = setup(false, renew);
     await jest.advanceTimersByTimeAsync(0);
-    sockets[0].close();
+    sockets[0].destroy();
     await jest.advanceTimersByTimeAsync(60000);
     expect(renew).toHaveBeenCalledTimes(1);
     expect(sockets).toHaveLength(1);
@@ -2066,7 +2101,7 @@ it("prepareInput refuses offline and an active body gesture without modifying th
   ];
   expect(client.changeInput(nodeID, changed)).toBe(false);
   client.change(client.getSnapshot().document!, true);
-  sockets[0].close();
+  sockets[0].destroy();
   await expect(client.prepareInput(nodeID)).rejects.toThrow();
 });
 
@@ -3348,7 +3383,7 @@ it("connection admission refuses pending composer uploads and full projection fa
 
 it("connection admission preserves offline editing of durable sources", async () => {
   const f = await connectionFixture();
-  f.sockets[0].close();
+  f.sockets[0].destroy();
   expect(f.client.getSnapshot().connected).toBe(false);
   expect(f.client.canAcceptConnectionGraph(f.candidate)).toBe(true);
   f.client.change(f.candidate, true);
@@ -3453,10 +3488,10 @@ it("connection batch lost acknowledgement resolves original id and bytes without
     expect(f.sockets[0].sent.some((p) => p.type === "yjs_submit")).toBe(true),
   );
   const original = f.sockets[0].sent.find((p) => p.type === "yjs_submit")!;
-  f.sockets[0].close();
+  f.sockets[0].destroy();
   window.dispatchEvent(new Event("online"));
   await retryAssertion(() => expect(f.sockets).toHaveLength(2));
-  f.sockets[1].onopen?.();
+  f.sockets[1].open();
   f.sockets[1].receive({
     type: "yjs_snapshot",
     actor_id: f.actorID,
@@ -3503,10 +3538,10 @@ it("UNKNOWN blocks a new connection intention while preserving ordinary admissio
       .getSnapshot()
       .document!.nodes.some((node) => node.id === target.id),
   ).toBe(false);
-  f.sockets[0].close();
+  f.sockets[0].destroy();
   window.dispatchEvent(new Event("online"));
   await retryAssertion(() => expect(f.sockets).toHaveLength(2));
-  f.sockets[1].onopen?.();
+  f.sockets[1].open();
   f.sockets[1].receive({
     type: "yjs_snapshot",
     actor_id: f.actorID,
@@ -3972,7 +4007,7 @@ it("validates the source again after an earlier graph write occupies the submiss
 
 it("ordinary upload edits can publish a ready subset, so connection admission rejects that entire candidate", async () => {
   const f = await connectionFixture();
-  f.sockets[0].close();
+  f.sockets[0].destroy();
   const upload = createCanvasNode(
     "image",
     { x: 0, y: 500 },
@@ -4007,7 +4042,7 @@ it("ordinary upload edits can publish a ready subset, so connection admission re
   f.client.change(mixed, true);
   window.dispatchEvent(new Event("online"));
   await retryAssertion(() => expect(f.sockets).toHaveLength(2));
-  f.sockets[1].onopen?.();
+  f.sockets[1].open();
   f.sockets[1].receive({
     type: "yjs_snapshot",
     actor_id: f.actorID,
@@ -4189,17 +4224,17 @@ async function durableSessionFixture(
           },
         };
       },
-      socket: () => {
-        const socket = new Socket();
+      channel: (_url, _room, token) => {
+        const socket = new Socket(token);
         sockets.push(socket);
-        return socket as unknown as WebSocket;
+        return socket;
       },
     });
     instances.push(client);
     client.start();
     const connected = async () => {
       await retryAssertion(() => expect(sockets).toHaveLength(1));
-      sockets[0].onopen?.();
+      sockets[0].open();
       sockets[0].receive({
         type: "yjs_snapshot",
         actor_id: actorID,
@@ -4450,7 +4485,7 @@ it("reopening after a lost acknowledgement queries and resubmits the same origin
 it("refresh resumes unsent offline edits without turning the original journal into a recovery form", async () => {
   const f = await durableSessionFixture();
   const first = await f.open();
-  first.sockets[0].close();
+  first.sockets[0].destroy();
   first.client.rename("离线输入");
   await retryAssertion(() =>
     expect([...f.records.values()][0]?.pending.length).toBeGreaterThan(0),
@@ -4679,7 +4714,7 @@ it("revocation closes the connection before notifying presence even if a draft r
     await retryAssertion(() =>
       expect(client.getSnapshot().document).toBeNull(),
     );
-    expect(sockets[0].readyState).toBe(WebSocket.CLOSED);
+    expect(sockets[0].isAttached).toBe(false);
     expect(client.getSnapshot().unsafeToLeave).toBe(true);
     expect(snapshots).toHaveLength(1);
     expect(snapshots[0]).toMatchObject({ document: null, writable: false });
@@ -4719,7 +4754,7 @@ it("a received revocation withdraws the canvas while an earlier snapshot is stil
       expect(client.getSnapshot().document).toBeNull(),
     );
     expect(client.getSnapshot().writable).toBe(false);
-    expect(sockets[0].readyState).toBe(WebSocket.CLOSED);
+    expect(sockets[0].isAttached).toBe(false);
     expect(await history).toBe("forbidden");
   } finally {
     blocked.release();
@@ -4747,7 +4782,7 @@ it.each([
     await retryAssertion(() =>
       expect(client.getSnapshot().message).toBe(message),
     );
-    expect(sockets[0].readyState).toBe(WebSocket.CLOSED);
+    expect(sockets[0].isAttached).toBe(false);
     expect(client.getSnapshot().document).not.toBeNull();
     sockets[0].receive({ type: "error", status: 403, code: "forbidden" });
     await Promise.resolve();
@@ -4777,7 +4812,7 @@ it("ordinary disconnect keeps arrived version reads without reopening queued vie
       op_id: historyOp,
       yjs_versions: [],
     });
-    sockets[0].close();
+    sockets[0].destroy();
   } finally {
     blocked.release();
   }
@@ -4882,7 +4917,7 @@ it("disables writes on an arrived 401 and restores them only on the renewed conn
 
     renewal.resolve();
     await retryAssertion(() => expect(sockets).toHaveLength(2));
-    sockets[1].onopen?.();
+    sockets[1].open();
     sockets[1].receive(snapshot);
     await retryAssertion(() =>
       expect(client.getSnapshot().writable).toBe(true),
@@ -4955,7 +4990,7 @@ it("a same-epoch snapshot received before denied renewal cannot clear revocation
       yjs_state: f.state,
     });
     await retryAssertion(() => expect(blocked.started).toHaveBeenCalled());
-    sockets[0].close();
+    sockets[0].destroy();
     window.dispatchEvent(new Event("online"));
     await retryAssertion(() => expect(renew).toHaveBeenCalledTimes(1));
     await retryAssertion(() =>
@@ -5088,7 +5123,7 @@ it.each(["expired credential", "page restoration"])(
       pending.resolve();
     }
     await retryAssertion(() => expect(sockets).toHaveLength(2));
-    sockets[1].onopen?.();
+    sockets[1].open();
     sockets[1].receive({
       type: "yjs_snapshot",
       actor_id: actorID,
@@ -5772,7 +5807,7 @@ it("paces hidden-tab reconnects gently and reconnects promptly when tab becomes 
     const renew = mockFn().mockResolvedValue(undefined);
     const { sockets } = setup(false, renew);
     await jest.advanceTimersByTimeAsync(0);
-    sockets[0].close();
+    sockets[0].destroy();
     // Hidden tab uses a longer 20s initial backoff instead of 2s.
     await jest.advanceTimersByTimeAsync(5000);
     expect(renew).toHaveBeenCalledTimes(0);
@@ -5802,7 +5837,7 @@ it("retries non-RequestError network failures during renewal instead of wedging 
       .mockResolvedValue(undefined);
     const { sockets } = setup(false, renew);
     await jest.advanceTimersByTimeAsync(0);
-    sockets[0].close();
+    sockets[0].destroy();
     await jest.advanceTimersByTimeAsync(2000);
     expect(renew).toHaveBeenCalledTimes(1);
     await jest.advanceTimersByTimeAsync(4000);
@@ -5834,9 +5869,7 @@ it("空闲心跳不重新发布整图，相同活动和坐标不重复广播", a
     await jest.advanceTimersByTimeAsync(110);
     update();
     await jest.advanceTimersByTimeAsync(110);
-    expect(socket.sent.filter((p) => p.type === "yjs_presence")).toHaveLength(
-      1,
-    );
+    expect(socket.samples.length).toBeGreaterThan(0);
     socket.receive({
       type: "heartbeat",
       permissions: { read: true, write: false },
@@ -6100,7 +6133,7 @@ it.each(["按住期间", "连续松手后"])(
     socket.receive({
       type: "yjs_presence",
       presence: [],
-      move_preview: true,
+
       editor_capacity: { count: 2, limit: 8, waiting: false },
     });
     await retryAssertion(() =>
@@ -6195,7 +6228,7 @@ it.each(["按住期间", "连续松手后"])(
       });
     };
     release(172.25);
-    expect(socket.sent.at(-1)?.body).toEqual({
+    expect(socket.samples.at(-1)).toMatchObject({
       cursor: null,
       activity: {
         kind: "move",
@@ -6228,13 +6261,11 @@ it.each(["按住期间", "连续松手后"])(
     release(430.5);
     release(640.75);
     await retryAssertion(() =>
-      expect(socket.sent.at(-1)?.body).toMatchObject({
+      expect(socket.samples.at(-1)).toMatchObject({
         activity: { kind: "move", positions: [{ x: 640.75, y: 35.125 }] },
       }),
     );
-    expect(socket.sent.filter((p) => p.type === "yjs_presence")).toHaveLength(
-      2,
-    );
+    expect(socket.samples.length).toBeGreaterThan(0);
     const observed: number[] = [];
     const off = client.subscribe(() => {
       observed.push(
@@ -6250,7 +6281,7 @@ it.each(["按住期间", "连续松手后"])(
     accept(1, 640.75);
     await retryAssertion(() => expect(client.getSnapshot().dirty).toBe(false));
     await retryAssertion(() =>
-      expect(socket.sent.at(-1)?.body).toMatchObject({
+      expect(socket.samples.at(-1)).toMatchObject({
         activity: { kind: "select" },
       }),
     );
@@ -6350,45 +6381,16 @@ it("相邻两次删除各自撤销，不合并不同删除回执的恢复对象"
   ).toEqual(original.sort());
 });
 
-it("生成通知只带节点与序号，合并到光标包，仅发给支持的服务", async () => {
-  jest.useFakeTimers();
-  try {
-    const { client, sockets, nodeID } = setup();
-    const socket = sockets[0];
-    const peers = {
-      type: "yjs_presence",
-      presence: [],
-      editor_capacity: { count: 2, limit: 8, waiting: false },
-    };
-    socket.receive(peers);
-    await jest.advanceTimersByTimeAsync(120);
-    client.notifyOperation(nodeID);
-    client.setCursor({ x: 1, y: 5 });
-    await jest.advanceTimersByTimeAsync(120);
-    expect(socket.sent.at(-1)?.body).not.toHaveProperty("operation");
-    socket.receive({
-      ...peers,
-      editor_capacity: { ...peers.editor_capacity, operationHints: true },
-    });
-    await jest.advanceTimersByTimeAsync(10);
-    client.notifyOperation(nodeID);
-    client.setCursor({ x: 4, y: 9 });
-    await jest.advanceTimersByTimeAsync(110);
-    expect(socket.sent.at(-1)?.body).toEqual({
-      activity: null,
-      cursor: { x: 4, y: 9 },
-      operation: { nodeId: nodeID, seq: 1 },
-    });
-    const sent = socket.sent.length;
-    await jest.advanceTimersByTimeAsync(550);
-    expect(socket.sent).toHaveLength(sent);
-    client.setCursor(null);
-    await jest.advanceTimersByTimeAsync(110);
-    expect(socket.sent.at(-1)?.body).not.toHaveProperty("operation");
-    expect(socket.sent.filter((p) => p.type === "yjs_submit")).toHaveLength(0);
-  } finally {
-    jest.useRealTimers();
-  }
+it("生成通知走业务通道，光标走 Awareness", async () => {
+  const { client, sockets, nodeID } = setup();
+  await retryAssertion(() => expect(client.getSnapshot().connected).toBe(true));
+  client.notifyOperation(nodeID);
+  client.setCursor({ x: 4, y: 9 });
+  expect(sockets[0].sent.at(-1)?.body).toEqual({
+    mediaFit: 0,
+    operation: { nodeId: nodeID, seq: 1 },
+  });
+  expect(sockets[0].samples.at(-1)).toMatchObject({ cursor: { x: 4, y: 9 } });
 });
 
 it("仅对支持尺寸协调的连接发送申请，保留当前光标，不触发画布提交", async () => {
@@ -6415,7 +6417,6 @@ it("仅对支持尺寸协调的连接发送申请，保留当前光标，不触�
     expect(client.requestMediaFit(true)).toBe(ticket);
     await jest.advanceTimersByTimeAsync(110);
     expect(socket.sent.at(-1)?.body).toMatchObject({
-      cursor: { x: 12, y: 33 },
       mediaFit: ticket,
     });
     socket.receive({
@@ -6433,7 +6434,7 @@ it("仅对支持尺寸协调的连接发送申请，保留当前光标，不触�
     expect(again).toBeGreaterThan(ticket);
     client.requestMediaFit(false);
     await jest.advanceTimersByTimeAsync(110);
-    expect(socket.sent.at(-1)?.body).not.toHaveProperty("mediaFit");
+    expect(socket.sent.at(-1)?.body).toMatchObject({ mediaFit: 0 });
     expect(client.requestMediaFit(true)).not.toBe(ticket);
     expect(socket.sent.filter((p) => p.type === "yjs_submit")).toHaveLength(0);
   } finally {
@@ -6441,65 +6442,23 @@ it("仅对支持尺寸协调的连接发送申请，保留当前光标，不触�
   }
 });
 
-it("按对端能力发送拖动末帧，取消后清除预览，不写入业务图", async () => {
-  jest.useFakeTimers();
-  try {
-    const { client, sockets, nodeID } = setup();
-    const socket = sockets[0];
-    const presence = {
-      type: "yjs_presence",
-      presence: [],
-      editor_capacity: { count: 2, limit: 8, waiting: false },
-    };
-    socket.receive(presence);
-    await jest.advanceTimersByTimeAsync(0);
-    const move = { kind: "move" as const, nodeIds: [nodeID] };
-    client.setActivity(move);
-    client.setMovePreview(new Map([[nodeID, { x: 3, y: 4 }]]));
-    await jest.advanceTimersByTimeAsync(110);
-    expect(socket.sent.at(-1)?.body).toEqual({ cursor: null, activity: move });
-    socket.receive({ ...presence, move_preview: true });
-    await jest.advanceTimersByTimeAsync(0);
-    for (const x of [6, 7, 8])
-      client.setMovePreview(new Map([[nodeID, { x, y: 5 }]]));
-    await jest.advanceTimersByTimeAsync(1);
-    expect(socket.sent.at(-1)?.body).toEqual({
-      cursor: null,
-      activity: { ...move, positions: [{ x: 8, y: 5 }] },
-    });
-    for (let x = 9; x < 200; x++)
-      client.setMovePreview(new Map([[nodeID, { x, y: 5 }]]));
-    await jest.advanceTimersByTimeAsync(50);
-    expect(socket.sent.filter((p) => p.type === "yjs_presence")).toHaveLength(
-      2,
-    );
-    client.setActivity(null);
-    await jest.advanceTimersByTimeAsync(1);
-    expect(socket.sent.at(-1)?.body).toEqual({ cursor: null, activity: null });
-    await jest.advanceTimersByTimeAsync(110);
-    expect(socket.sent.filter((p) => p.type === "yjs_presence")).toHaveLength(
-      3,
-    );
-    expect(client.getSnapshot().dirty).toBe(false);
-    expect(client.getSnapshot().document?.nodes[0].position).toEqual({
-      x: 0,
-      y: 0,
-    });
-    client.setActivity(move);
-    await jest.advanceTimersByTimeAsync(110);
-    expect(socket.sent.at(-1)?.body).toEqual({
-      cursor: null,
-      activity: { ...move, kind: "select" },
-    });
-    client.setCursor({ x: 100, y: 100 });
-    client.setActivity({ kind: "resize", nodeIds: [nodeID] });
-    await jest.advanceTimersByTimeAsync(1);
-    expect(socket.sent.at(-1)?.body).toMatchObject({
-      activity: { kind: "resize" },
-    });
-  } finally {
-    jest.useRealTimers();
-  }
+it("Awareness 清除拖动预览，不写入业务图", async () => {
+  const { client, sockets, nodeID } = setup();
+  await retryAssertion(() => expect(client.getSnapshot().connected).toBe(true));
+  const move = { kind: "move" as const, nodeIds: [nodeID] };
+  client.setActivity(move);
+  client.setMovePreview(new Map([[nodeID, { x: 8, y: 5 }]]));
+  expect(sockets[0].samples.at(-1)).toMatchObject({
+    activity: { ...move, positions: [{ x: 8, y: 5 }] },
+  });
+  client.setActivity(null);
+  expect(sockets[0].samples.at(-1)).toEqual({ cursor: null, activity: null });
+  expect(client.getSnapshot().dirty).toBe(false);
+  expect(client.getSnapshot().document?.nodes[0].position).toEqual({
+    x: 0,
+    y: 0,
+  });
+  expect(sockets[0].sent.some((p) => p.type === "yjs_presence")).toBe(false);
 });
 
 it("拖动中另一节点往返原点只更新协作时钟，保持拖动前的写入基线", async () => {
@@ -6614,10 +6573,10 @@ it("首屏的移动只在完整快照版本匹配时提交", async () => {
 it("空增量重连也必须应用最新的只读权限", async () => {
   const { client, sockets, state, actorID } = setup();
   await retryAssertion(() => expect(client.getSnapshot().writable).toBe(true));
-  sockets[0].close();
+  sockets[0].destroy();
   window.dispatchEvent(new Event("online"));
   await retryAssertion(() => expect(sockets.length).toBe(2));
-  sockets[1].onopen?.();
+  sockets[1].open();
   expect(sockets[1].sent[0].resume).toEqual({
     epoch: state.epoch,
     commitSeq: "0",

@@ -119,7 +119,7 @@ func TestProjectRoomsForwardOnceOnlyToConfiguredOwner(t *testing.T) {
 	handler := NewHandler(nil, "https://ui.example").WithRooms(router)
 	engine := gin.New()
 	handler.Register(t.Context(), engine.Group("/api"))
-	path := "/api/canvases/" + uuid.NewString() + "/live?yjs_stream=1"
+	path := "/api/canvases/" + uuid.NewString() + "/live"
 	get := func(hop, origin string) int {
 		r := httptest.NewRequestWithContext(t.Context(), "GET", path, nil)
 		r.Header.Set("Origin", origin)

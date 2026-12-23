@@ -33,7 +33,7 @@ import {
 } from "@/components/canvas-editor/lib/canvas-work-area.ts";
 import { createCanvasAssistantAdoption } from "./assistant/canvas-assistant-adoption";
 import { canvasSaveState } from "./lib/canvas-save-state";
-import { useSync } from "@glowloom/canvas/sync/react";
+import { useSync } from "@glowloom/canvas";
 import type { CanvasYjsLiveSession } from "./yjs-live-session";
 import {
   createCanvasSession,

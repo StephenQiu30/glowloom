@@ -1,0 +1,11 @@
+'use client';
+export * from './editor.js';
+export * from './react/canvas.js';
+export * from './sync.js';
+export {useSync} from './react/use-sync.js';
+export * from './hocuspocus.js';
+export * from '../collaboration/session.js';
+export * from '../collaboration/recovery.js';
+export * from '../document/model.js';
+export * from '../document/projection.js';
+export * from '../document/rich-text-schema.js';

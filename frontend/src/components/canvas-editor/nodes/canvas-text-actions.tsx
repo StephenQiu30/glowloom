@@ -30,7 +30,7 @@ import type {
   ViewportTransform,
 } from "../types/canvas.ts";
 import type { RichTextDocument } from "../runtime/components/editor/types/rich-text.ts";
-import type { NodeTextBinding } from "@glowloom/canvas/model";
+import type { NodeTextBinding } from "@glowloom/canvas";
 import { useBoundReferences } from "@/components/canvas/hooks/use-bound-references";
 
 export function CanvasTextActions({

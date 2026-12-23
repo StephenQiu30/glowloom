@@ -119,48 +119,19 @@ export function createHocuspocusConnector(options: Options): CanvasConnector {
 
 // Stateless messages carry commands whose acceptance requires a host receipt.
 // The provider's own sync status is never a persistence acknowledgement.
-export function openHocuspocusChannel(url: string, name: string) {
-  let closed = false;
-  const channel = {
-    readyState: 0,
-    onopen: undefined as (() => void) | undefined,
-    onclose: undefined as (() => void) | undefined,
-    onmessage: undefined as ((event: {data: string}) => void) | undefined,
-    send(payload: string) {
-      if (channel.readyState !== 1) throw new Error('Channel closed');
-      provider.sendStateless(payload);
-    },
-    close() {
-      if (closed) return;
-      closed = true;
-      channel.readyState = 3;
-      provider.destroy();
-      provider.document.destroy();
-      channel.onclose?.();
-    },
-  };
+export function openHocuspocusChannel(
+  url: string,
+  name: string,
+  token: () => string,
+) {
   const provider = new HocuspocusProvider({
     url,
     name,
-    awareness: null,
-    // A host may be streaming a large initial snapshot.
+    token,
+    flushDelay: Math.round(syncInterval),
+    // The host owns the shorter join and snapshot deadlines.
     messageReconnectTimeout: 180000,
-    onSynced({state}) {
-      if (state && !closed && channel.readyState !== 1) {
-        channel.readyState = 1;
-        channel.onopen?.();
-      }
-    },
-    onStateless({payload}) {
-      if (!closed) channel.onmessage?.({data: payload});
-    },
-    onAuthenticationFailed: () => channel.close(),
-    onDisconnect() {
-      if (!closed) {
-        channel.readyState = 0;
-        channel.onclose?.();
-      }
-    },
   });
-  return channel;
+  provider.on('destroy', () => provider.document.destroy());
+  return provider;
 }

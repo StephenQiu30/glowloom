@@ -1,4 +1,4 @@
-import { isImeComposing } from "@glowloom/canvas/react";
+import { isImeComposing } from "@glowloom/canvas";
 export { isImeComposing };
 type KeyboardEventLike = Parameters<typeof isImeComposing>[0];
 

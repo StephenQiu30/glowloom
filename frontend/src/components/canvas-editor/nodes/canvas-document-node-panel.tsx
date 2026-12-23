@@ -42,7 +42,7 @@ export function CanvasDocumentNodePanel({
   onStartReferenceSelection?: (nodeId: string) => void;
   pendingForm?: CanvasPendingForms[string];
   onPendingForm?: (form: CanvasPendingForms[string] | undefined) => void;
-  collaboration?: import("@glowloom/canvas/model").NodeTextBinding;
+  collaboration?: import("@glowloom/canvas").NodeTextBinding;
 }) {
   const previews = useCanvasReferencePreviews(mentionReferences);
   const [expanded, setExpanded] = useState(false);

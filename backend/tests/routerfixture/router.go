@@ -3,6 +3,7 @@ package routerfixture
 
 import (
 	"context"
+	"os"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app"
 
@@ -49,6 +50,9 @@ func (fixture) Register(socketLifetime context.Context, database *gorm.DB, cfg c
 	documentsHandler := canvashttp.NewHandler(canvasapp.NewService(canvasStore)).WithNotification(notifyCanvas)
 	if cfg.CanvasRuntimeURL != "" && len(cfg.CanvasRuntimeToken) >= 32 {
 		runtime := yjsruntime.New(cfg.CanvasRuntimeURL, cfg.CanvasRuntimeToken)
+		if endpoint := os.Getenv("GLOWLOOM_BROWSER_QA_RUNTIME_ADDR"); endpoint != "" {
+			runtime.WithCollaborationAddress(endpoint)
+		}
 		live.WithHocuspocus(runtime).WithYjs(canvasapp.NewYjsService(canvasStore, runtime))
 	}
 	live.Register(socketLifetime, socketRoutes)

@@ -1,4 +1,4 @@
-import { resizeHandleLayout } from "@glowloom/canvas/react";
+import { resizeHandleLayout } from "@glowloom/canvas";
 import { useCanvasPreviewOnly } from "../lib/canvas-media-context.ts";
 import {
   generatorInsets,
@@ -136,7 +136,7 @@ type CanvasNodeProps = {
     document: RichTextDocument,
     nodeID: string,
   ) => boolean;
-  collaboration?: import("@glowloom/canvas/model").NodeTextBinding;
+  collaboration?: import("@glowloom/canvas").NodeTextBinding;
   data: CanvasNodeData;
   scale: number;
   isSelected: boolean;
@@ -218,7 +218,7 @@ type CanvasNodeProps = {
 type NodeContentRendererProps = {
   readOnly?: boolean;
   acceptContent?: (value: string, document: RichTextDocument) => boolean;
-  collaboration?: import("@glowloom/canvas/model").NodeTextBinding;
+  collaboration?: import("@glowloom/canvas").NodeTextBinding;
   node: CanvasNodeData;
   theme: (typeof canvasThemes)[keyof typeof canvasThemes];
   isEditingContent: boolean;

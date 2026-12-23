@@ -16,7 +16,7 @@ import {
   viewportSchema,
   toolSchema,
   type CanvasTool,
-} from "@glowloom/canvas/editor";
+} from "@glowloom/canvas";
 import type { CanvasGraphResult } from "../lib/canvas-graph-commit";
 import { containerDescendantIDs } from "../lib/canvas-containers";
 import { applyCanvasDragPositions } from "../lib/canvas-node-drag";

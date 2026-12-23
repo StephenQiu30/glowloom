@@ -45,12 +45,6 @@ test('Canvas gRPC enforces Bearer auth, bounded payloads, and one admission gate
   );
   const meta = new grpc.Metadata();
   meta.add('authorization', `Bearer ${token}`);
-  // Keep the published wire contract without starting a second sync engine.
-  const retired = client.SyncScene(meta, {deadline: Date.now() + 3000});
-  const rejected = once(retired, 'error');
-  retired.end({});
-  const [error] = await rejected;
-  assert.equal(error.code, grpc.status.UNIMPLEMENTED);
   const call = (name, data, metadata = meta) =>
     new Promise((resolve, reject) =>
       client[name](data, metadata, (err, resp) =>

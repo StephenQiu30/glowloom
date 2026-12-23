@@ -4,13 +4,13 @@ import { createPortal } from "react-dom";
 import {
   InfiniteCanvas as CanvasViewport,
   type InfiniteCanvasProps,
-} from "@glowloom/canvas/react";
+} from "@glowloom/canvas";
 import { CanvasSurface, type CanvasScene } from "./canvas-surface";
 import { canvasThemes } from "../runtime/lib/theme.ts";
 import { useThemeStore } from "@/components/canvas/runtime/store/use-theme-store";
 import { Minimap } from "../controls/canvas-mini-map.tsx";
 import type { CanvasNodeData } from "../types/canvas.ts";
-export type { CanvasViewportInput } from "@glowloom/canvas/react";
+export type { CanvasViewportInput } from "@glowloom/canvas";
 
 type Props = Omit<InfiniteCanvasProps, "renderMinimap"> & {
   scene?: CanvasScene;

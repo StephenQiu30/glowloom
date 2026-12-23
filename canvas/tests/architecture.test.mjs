@@ -103,12 +103,11 @@ test('Canvas public exports stay inside the browser-compatible kernel', async ()
     '@tiptap/extension-text-align',
     '@tiptap/starter-kit',
     '@tiptap/y-tiptap',
-    'fzstd',
     'yjs',
   ]);
   const pending = [];
   for (const [key, entry] of Object.entries(manifest.exports)) {
-    if (key === './sync/server') {
+    if (key === './server') {
       assert.equal(entry.default, './dist/server/hocuspocus.js');
       await readFile(resolve(packageRoot, entry.types), 'utf8');
       continue;

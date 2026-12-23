@@ -1,4 +1,4 @@
 export {
   canvasConnectionGeometry,
   canvasConnectionBounds,
-} from "@glowloom/canvas/editor";
+} from "@glowloom/canvas";

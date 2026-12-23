@@ -10,8 +10,9 @@ import {
   within,
 } from "@testing-library/react";
 import { StrictMode } from "react";
-import { useSync, type CanvasRoom } from "@glowloom/canvas/sync/react";
 import {
+  useSync,
+  type CanvasRoom,
   Canvas,
   createEditor,
   definePlugin,
@@ -20,12 +21,10 @@ import {
   useValue,
   mountCanvas,
   type Editor,
-} from "@glowloom/canvas/react";
-import {
   createAwarenessPresence,
   createYjsDocument,
   createYjsStore,
-} from "@glowloom/canvas/sync";
+} from "@glowloom/canvas";
 import {
   Awareness,
   applyAwarenessUpdate,

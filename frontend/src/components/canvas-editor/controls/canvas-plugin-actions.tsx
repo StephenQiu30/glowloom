@@ -1,6 +1,6 @@
 "use client";
 
-import { useCommands } from "@glowloom/canvas/react";
+import { useCommands } from "@glowloom/canvas";
 import { Button } from "@/components/ui/button";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { notifyError } from "@/components/canvas/runtime/components/feedback/error-notification";

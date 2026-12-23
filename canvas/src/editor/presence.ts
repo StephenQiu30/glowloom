@@ -5,7 +5,7 @@ import {positionSchema} from './infinite-canvas/schema.js';
 import type {Position} from './viewport.js';
 
 const dimension = z.number().finite().positive();
-const activitySchema = z.object({
+export const activitySchema = z.object({
   resize: z
     .object({
       width: dimension,

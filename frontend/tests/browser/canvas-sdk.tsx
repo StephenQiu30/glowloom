@@ -5,8 +5,9 @@ import {
   useValue,
   usePeers,
   type ShapeProps,
-} from "@glowloom/canvas/react";
-import { createYjsDocument } from "@glowloom/canvas/sync";
+  createYjsDocument,
+  useSync,
+} from "@glowloom/canvas";
 import {
   Plus,
   Undo2,
@@ -17,7 +18,6 @@ import {
   Scan,
   Trash2,
 } from "lucide-react";
-import { useSync } from "@glowloom/canvas/sync/react";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import * as Y from "yjs";

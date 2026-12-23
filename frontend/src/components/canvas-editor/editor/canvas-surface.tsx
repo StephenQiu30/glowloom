@@ -15,7 +15,7 @@ import {
   type PresenceSource,
   type SceneGraph,
 } from "./canvas-scene";
-import { ShapeFrame, useProjection } from "@glowloom/canvas/react";
+import { ShapeFrame, useProjection } from "@glowloom/canvas";
 import "./canvas-surface.css";
 
 export type CanvasScene = SceneGraph & {

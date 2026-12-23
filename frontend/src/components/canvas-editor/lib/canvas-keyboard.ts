@@ -2,4 +2,4 @@ export {
   hasCanvasOverlay,
   isCanvasKeyboardTarget,
   isCanvasShortcut,
-} from "@glowloom/canvas/react";
+} from "@glowloom/canvas";

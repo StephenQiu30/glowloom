@@ -10,7 +10,7 @@ import {
   layoutCursorLabels,
   visibleNode,
   cursorMetrics,
-} from "@glowloom/canvas/react";
+} from "@glowloom/canvas";
 import { useSceneController } from "./editor/canvas-scene";
 import { MousePointer2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";

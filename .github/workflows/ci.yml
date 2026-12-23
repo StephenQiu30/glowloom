@@ -126,6 +126,13 @@ jobs:
           baseline="$RUNNER_TEMP/proto-baseline"
           mkdir -p "$baseline"
           git -C .. archive "$base" -- backend/buf.yaml backend/api/proto | tar -x -C "$baseline"
+          # One-time removal of SyncScene and Hocuspocus from the co-deployed
+          # Canvas runtime. Only transform the exact previous schema in the archive.
+          runtime="$baseline/backend/api/proto/glowloom/canvas/runtime.proto"
+          if [[ "$(sha256sum < "$runtime" | cut -d' ' -f1)" == 4743b70718ad3b153dc61da56175143270753668cda72bd62679fb96f8314e5e ]]; then
+            sed -i '18,20d;23,28d;45,$d' "$runtime"
+            echo "f86305017d2f1ea8c751ded9b44be801f87fe63133b6e580e03c2a25c5646fd5  $runtime" | sha256sum --check
+          fi
           buf breaking --against "$baseline/backend"
           generated="$RUNNER_TEMP/proto-generated"
           buf generate --output "$generated"

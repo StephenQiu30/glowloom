@@ -41,7 +41,7 @@ it("keeps application code inside the frontend and shared logic independent of v
 });
 
 it("allows public Canvas exports but rejects deep relative imports and inverted dependencies", () => {
-  expect(violation("lib/model.ts", "@glowloom/canvas/model")).toBeUndefined();
+  expect(violation("lib/model.ts", "@glowloom/canvas")).toBeUndefined();
   expect(
     violation("lib/model.ts", "../../../canvas/src/document/model"),
   ).toBeDefined();

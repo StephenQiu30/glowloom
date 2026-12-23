@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -21,11 +22,13 @@ const RuntimeToken = "isolated-test-runtime-token-32-bytes"
 // RuntimeClient connects Go tests to the production Canvas gRPC adapter.
 func RuntimeClient(t testing.TB) *yjsruntime.Client {
 	t.Helper()
-	return yjsruntime.New(RuntimeURL(t), RuntimeToken)
+	address, listener := runtimeEndpoints(t)
+	return yjsruntime.New(address, RuntimeToken).WithCollaborationAddress(listener)
 }
 
 // RuntimeURL starts the built Canvas gRPC adapter on an ephemeral port.
-func RuntimeURL(t testing.TB) string {
+func RuntimeURL(t testing.TB) string { address, _ := runtimeEndpoints(t); return address }
+func runtimeEndpoints(t testing.TB) (string, string) {
 	t.Helper()
 	_, file, _, ok := runtime.Caller(0)
 	if !ok {
@@ -41,11 +44,11 @@ func RuntimeURL(t testing.TB) string {
 	}
 	const script = `
 import { startCanvasHybridServer } from './dist/main.js';
-await startCanvasHybridServer({
+const server=await startCanvasHybridServer({
   token: process.argv[1], maxConcurrent: 4, host: '127.0.0.1',
   port: 0, grpcAddress: process.argv[2],
 });
-console.log('grpc://' + process.argv[2]);
+console.log('grpc://' + process.argv[2]+' '+new URL(server.httpAddress).host);
 `
 	ctx, cancel := context.WithCancel(t.Context())
 	t.Cleanup(cancel)
@@ -69,5 +72,6 @@ console.log('grpc://' + process.argv[2]);
 		stop()
 		t.Fatalf("Canvas runtime did not start: context=%v, output=%v, stderr=%s", ctx.Err(), scanner.Err(), stderr.String())
 	}
-	return scanner.Text()
+	grpcAddress, httpAddress, _ := strings.Cut(scanner.Text(), " ")
+	return grpcAddress, httpAddress
 }

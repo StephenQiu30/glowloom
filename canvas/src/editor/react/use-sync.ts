@@ -1,4 +1,5 @@
 'use client';
+import {createHocuspocusConnector} from '../hocuspocus.js';
 import {useEffectEvent, useEffect, useMemo, useSyncExternalStore} from 'react';
 import {
   createSyncSession,
@@ -13,12 +14,33 @@ export type {
   CanvasConnector,
 } from '../room.js';
 
-/** One owner per room. Existing hosts keep their own snapshot and document format. */
+type RemoteRoom = Omit<SyncOptions, 'connect' | 'writable'> & {
+  url: string;
+  token: string | Parameters<typeof createHocuspocusConnector>[0]['token'];
+  writable?: boolean;
+};
 export function useSync<T>(options: {session: SyncSession<T>}): T;
-export function useSync(options: SyncOptions): SyncState;
+export function useSync(options: SyncOptions | RemoteRoom): SyncState;
 export function useSync<T>(
-  options: SyncOptions | {session: SyncSession<T>},
+  input: SyncOptions | RemoteRoom | {session: SyncSession<T>},
 ): T | SyncState {
+  const options =
+    'url' in input
+      ? {
+          roomId: input.roomId,
+          actorId: input.actorId,
+          writable: input.writable ?? true,
+          ...(input.onError && {onError: input.onError}),
+          connect: createHocuspocusConnector({
+            url: input.url,
+            key: input.url,
+            token:
+              typeof input.token === 'string'
+                ? () => String(input.token)
+                : input.token,
+          }),
+        }
+      : input;
   const host = 'session' in options ? options.session : undefined;
   const config = 'connect' in options ? options : undefined;
   const open = useEffectEvent(

@@ -134,7 +134,7 @@ WHERE v.document_id=? AND v.commit_seq>0
 	if err != nil {
 		t.Fatal(err)
 	}
-	rangeRequest := canvas.YjsDeltaRange{Epoch: initial.Epoch, FromRevision: initial.Document.Revision, Head: headAtTwo, Positions: true}
+	rangeRequest := canvas.YjsDeltaRange{Epoch: initial.Epoch, FromRevision: initial.Document.Revision, Head: headAtTwo}
 	t.Run("cursor uses one authorized head", func(t *testing.T) {
 		var lookups atomic.Int32
 		const callback = "test:count-canvas-bindings"
@@ -179,16 +179,6 @@ WHERE v.document_id=? AND v.commit_seq>0
 	for i, d := range compact {
 		if len(d.Positions) != 1 || d.Positions[0].ID != node || d.Positions[0].Before.X != float64(i) || d.Positions[0].After.X != float64(i+1) || len(d.Document.Nodes) != 0 || len(d.Document.Edges) != 0 {
 			t.Fatalf("unexpected payload for position %d", i)
-		}
-	}
-	rangeRequest.Positions = false
-	legacy, err := service.Deltas(ctx, actor, id, rangeRequest)
-	if err != nil || len(legacy) != 2 {
-		t.Fatalf("legacy delta: %v", err)
-	}
-	for i, d := range legacy {
-		if len(d.Positions) != 0 || len(d.Document.Nodes) != 1 || d.Document.Nodes[0].ID != node || d.Document.Nodes[0].X != float64(i+1) || d.Document.Nodes[0].Config.Text == nil {
-			t.Fatalf("wrong legacy projection for step %d", i+1)
 		}
 	}
 	var totals struct{ Count, Bytes, JSONBytes int64 }
@@ -335,7 +325,7 @@ func checkPositionBatch(t *testing.T, size int) {
 		t.Fatalf("batch acceptance: %s %s %v", got.Status, got.Code, err)
 	}
 	head, deltas, err := service.Changes(ctx, actor, doc.ID, canvas.YjsDeltaRange{
-		Epoch: initial.Epoch, FromSeq: initial.CommitSeq, FromRevision: initial.Document.Revision, Positions: true,
+		Epoch: initial.Epoch, FromSeq: initial.CommitSeq, FromRevision: initial.Document.Revision,
 	})
 	if err != nil || head.CommitSeq != initial.CommitSeq+1 || len(deltas) != 1 || len(deltas[0].Positions) != want || len(deltas[0].Document.Nodes) != 0 {
 		t.Fatalf("batch delta: %d updates, %v", len(deltas), err)

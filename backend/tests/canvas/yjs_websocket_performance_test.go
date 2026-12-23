@@ -22,11 +22,6 @@ func TestYjsWebSocketSnapshotPerformance(t *testing.T) {
 		t.Skip("set GLOWLOOM_CANVAS_PERF=1 with a dedicated isolated PostgreSQL DSN")
 	}
 	const count = 12
-	incremental := os.Getenv("GLOWLOOM_CANVAS_WS_DELTA") == "1"
-	query, editPacket := "", "yjs_snapshot"
-	if incremental {
-		query, editPacket = "?yjs_delta=1", "yjs_delta"
-	}
 	for _, size := range []int{50, 200, 2000} {
 		for repeat := range 3 {
 			t.Run(fmt.Sprintf("%d/%d", size, repeat), func(t *testing.T) {
@@ -42,7 +37,7 @@ func TestYjsWebSocketSnapshotPerformance(t *testing.T) {
 				var sockets [3]*websocket.Conn
 				var clients [3]uuid.UUID
 				for i := range sockets {
-					sockets[i] = f.dialQuery(t, query)
+					sockets[i] = f.dial(t)
 					sockets[i].SetReadLimit(16 << 20)
 					clients[i] = uuid.New()
 					liveSend(t, sockets[i], map[string]any{"type": "join", "protocol_version": 5, "client_id": clients[i], "scope_id": f.actor.ScopeID, "csrf_token": f.auth.CSRFToken})
@@ -76,9 +71,9 @@ func TestYjsWebSocketSnapshotPerformance(t *testing.T) {
 				edits := make([]snapshotFanoutSample, 0, count)
 				for i, update := range updates {
 					update.Epoch, update.SessionID, update.UpdateID = initial.Epoch, clients[0], uuid.New()
-					edits = append(edits, measureSnapshotFanout(t, sockets, update, initial.CommitSeq+canvas.Revision(i+1), editPacket))
+					edits = append(edits, measureSnapshotFanout(t, sockets, update, initial.CommitSeq+canvas.Revision(i+1), "yjs_delta"))
 				}
-				encoded, err := json.Marshal(map[string]any{"nodes": size, "incremental": incremental, "repeat": repeat, "load_ms": loads, "sync": syncs, "drag": edits})
+				encoded, err := json.Marshal(map[string]any{"nodes": size, "repeat": repeat, "load_ms": loads, "sync": syncs, "drag": edits})
 				if err != nil {
 					t.Fatal(err)
 				}

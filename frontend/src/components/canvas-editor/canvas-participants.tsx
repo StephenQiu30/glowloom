@@ -1,6 +1,6 @@
 "use client";
 
-import { usePresence } from "@glowloom/canvas/react";
+import { usePresence } from "@glowloom/canvas";
 import { useId, useState } from "react";
 import { cn } from "cn";
 import useSWR from "swr";

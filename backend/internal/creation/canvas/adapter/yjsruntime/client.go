@@ -26,11 +26,11 @@ const maxRuntimeMessageBytes = 16 << 20
 
 // Client has no credentials or addresses supplied by canvas clients.
 type Client struct {
-	target, token string
-	mu            sync.Mutex
-	conn          *grpc.ClientConn
-	client        canvaspb.CanvasRuntimeClient
-	closed        bool
+	target, token, collaborationAddress string
+	mu                                  sync.Mutex
+	conn                                *grpc.ClientConn
+	client                              canvaspb.CanvasRuntimeClient
+	closed                              bool
 }
 
 // New constructs a private runtime client with bounded requests.
@@ -39,7 +39,7 @@ func New(base, token string) *Client {
 	if !valid {
 		target = ""
 	}
-	return &Client{target: target, token: token}
+	return &Client{target: target, token: token, collaborationAddress: "127.0.0.1:4400"}
 }
 
 // Close releases the pooled gRPC connection to the private runtime.
@@ -241,11 +241,11 @@ func (c *Client) compute(ctx context.Context, action string, input any, updateBy
 	return nil
 }
 
-// Hocuspocus binds one private transport stream to the gateway's route.
-func (c *Client) Hocuspocus(ctx context.Context, room string) (canvaspb.CanvasRuntime_HocuspocusClient, error) {
-	client, err := c.runtimeClient()
-	if err != nil {
-		return nil, err
-	}
-	return client.Hocuspocus(metadata.NewOutgoingContext(ctx, metadata.Pairs("authorization", "Bearer "+c.token, "canvas-room", room)))
+// WithCollaborationAddress selects the private Node listener before serving.
+func (c *Client) WithCollaborationAddress(address string) *Client {
+	c.collaborationAddress = address
+	return c
 }
+
+// CollaborationEndpoint returns server-owned routing information.
+func (c *Client) CollaborationEndpoint() (string, string) { return c.collaborationAddress, c.token }

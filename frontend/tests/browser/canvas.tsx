@@ -1,14 +1,13 @@
 import { SessionContext } from "@/components/auth/session";
 import { CanvasLocalDrafts } from "@/components/canvas-editor/controls/canvas-local-drafts.tsx";
 import { YjsPresence } from "@/components/canvas-editor/yjs-presence";
-import { definePlugin } from "@glowloom/canvas/react";
+import { definePlugin, useSync } from "@glowloom/canvas";
 import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { ThemeProvider } from "next-themes";
 import { TooltipProvider } from "../../src/components/ui/tooltip";
 import { CanvasProviders } from "../../src/components/canvas/editor";
 import { serviceGraph } from "../../src/components/canvas/service-graph";
-import { useSync } from "@glowloom/canvas/sync/react";
 import { CanvasYjsLiveSession } from "../../src/components/canvas/yjs-live-session";
 import "../../src/app/globals.css";
 import "@/components/canvas-editor/node-styles.css";

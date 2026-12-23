@@ -1,4 +1,8 @@
-import { canvasNodeIndex, canvasNeighbors } from "@glowloom/canvas/editor";
+import {
+  canvasNodeIndex,
+  canvasNeighbors,
+  type Editor,
+} from "@glowloom/canvas";
 import { Hand, MousePointer2, Puzzle } from "lucide-react";
 import {
   isValidElement,
@@ -10,7 +14,6 @@ import {
 } from "react";
 
 import { canvasThemes } from "../runtime/lib/theme.ts";
-import type { Editor } from "@glowloom/canvas/editor";
 import { getNodeDefinition } from "../lib/node-registry.ts";
 import { buildNodeContext } from "../lib/plugin-node-context.ts";
 import type {

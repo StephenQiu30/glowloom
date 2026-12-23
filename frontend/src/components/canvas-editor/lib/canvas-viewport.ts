@@ -2,7 +2,7 @@ import { canvasFooterInset, canvasHeaderInset } from "./canvas-work-area.ts";
 // Attribution and source revision are recorded in /licenses/canvas-sources.md.
 import type { CanvasNodeData, ViewportTransform } from "../types/canvas.ts";
 
-import { CANVAS_MIN_SCALE, nodeBounds } from "@glowloom/canvas/editor";
+import { CANVAS_MIN_SCALE, nodeBounds } from "@glowloom/canvas";
 export {
   CANVAS_MIN_SCALE,
   CANVAS_MAX_SCALE,
@@ -11,7 +11,7 @@ export {
   CANVAS_ZOOM_STEP,
   canvasPoint,
   zoomAt,
-} from "@glowloom/canvas/editor";
+} from "@glowloom/canvas";
 
 /** The editor size already excludes docked panels. Use the same space to lay out and frame nodes. */
 export function canvasFrame(

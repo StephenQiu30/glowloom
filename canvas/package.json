@@ -25,6 +25,7 @@
   "dependencies": {
     "@grpc/grpc-js": "^1.14.7",
     "@grpc/proto-loader": "^0.8.1",
+    "@hocuspocus/provider": "4.11.0",
     "@hocuspocus/server": "4.11.0",
     "@nestjs/common": "11.2.12",
     "@nestjs/core": "11.2.12",
@@ -37,22 +38,22 @@
     "@tiptap/starter-kit": "3.32.0",
     "@tiptap/y-tiptap": "3.0.10",
     "fastify": "5.12.8",
-    "fzstd": "0.1.1",
     "reflect-metadata": "0.2.2",
     "rxjs": "7.8.2",
+    "ws": "8.22.0",
     "y-protocols": "1.0.7",
     "yjs": "13.6.33",
     "zod": "3.25.76"
   },
   "devDependencies": {
     "@hocuspocus/extension-database": "4.11.0",
-    "@hocuspocus/provider": "4.11.0",
     "@nestjs/cli": "11.0.24",
     "@nestjs/schematics": "11.1.0",
     "@tiptap/extension-collaboration": "3.32.0",
     "@types/node": "24.19.2",
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
+    "@types/ws": "8.18.2",
     "ajv": "8.20.0",
     "eslint": "10.14.0",
     "happy-dom": "20.14.5",
@@ -64,51 +65,11 @@
     "typescript-eslint": "8.72.1"
   },
   "exports": {
-    "./recovery": {
-      "types": "./types/recovery.d.ts",
-      "default": "./dist/collaboration/recovery.js"
+    ".": {
+      "types": "./types/index.d.ts",
+      "default": "./dist/editor/sdk.js"
     },
-    "./session": {
-      "types": "./types/session.d.ts",
-      "default": "./dist/collaboration/session.js"
-    },
-    "./model": {
-      "types": "./types/model.d.ts",
-      "default": "./dist/document/model.js"
-    },
-    "./rich-text": {
-      "types": "./types/rich-text-schema.d.ts",
-      "default": "./dist/document/rich-text-schema.js"
-    },
-    "./service-document": {
-      "types": "./types/service-document.d.ts",
-      "default": "./dist/document/projection.js"
-    },
-    "./snapshot": {
-      "types": "./types/snapshot.d.ts",
-      "default": "./dist/protocol/snapshot.js"
-    },
-    "./editor": {
-      "types": "./dist/editor/editor.d.ts",
-      "default": "./dist/editor/editor.js"
-    },
-    "./react": {
-      "types": "./dist/editor/react/canvas.d.ts",
-      "default": "./dist/editor/react/canvas.js"
-    },
-    "./sync": {
-      "types": "./dist/editor/sync.d.ts",
-      "default": "./dist/editor/sync.js"
-    },
-    "./sync/react": {
-      "types": "./dist/editor/react/use-sync.d.ts",
-      "default": "./dist/editor/react/use-sync.js"
-    },
-    "./sync/hocuspocus": {
-      "types": "./dist/editor/hocuspocus.d.ts",
-      "default": "./dist/editor/hocuspocus.js"
-    },
-    "./sync/server": {
+    "./server": {
       "types": "./dist/server/hocuspocus.d.ts",
       "default": "./dist/server/hocuspocus.js"
     }
@@ -120,22 +81,12 @@
     "infinite-canvas.txt"
   ],
   "peerDependencies": {
-    "react": "^19.2.0",
-    "react-dom": "^19.2.0",
-    "@hocuspocus/provider": "^4.11.0",
+    "@hocuspocus/extension-database": "^4.11.0",
     "@hocuspocus/server": "^4.11.0",
-    "@hocuspocus/extension-database": "^4.11.0"
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
   },
   "peerDependenciesMeta": {
-    "react": {
-      "optional": true
-    },
-    "react-dom": {
-      "optional": true
-    },
-    "@hocuspocus/provider": {
-      "optional": true
-    },
     "@hocuspocus/server": {
       "optional": true
     },

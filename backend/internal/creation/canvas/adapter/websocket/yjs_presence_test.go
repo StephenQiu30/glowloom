@@ -20,8 +20,8 @@ func TestOperationHintIsVolatileAndWritableOnly(t *testing.T) {
 	hint := &operationHint{NodeID: uuid.New(), Seq: 1}
 	check := func(want *operationHint) {
 		t.Helper()
-		peers, capability := h.presenceSnapshot(room, page)
-		if !capability.OperationHints || len(peers) != 1 || peers[0].Operation != want {
+		peers, _ := h.presenceSnapshot(room, page)
+		if len(peers) != 1 || peers[0].Operation != want {
 			t.Fatalf("unexpected operation hint: %+v", peers)
 		}
 	}
@@ -29,7 +29,7 @@ func TestOperationHintIsVolatileAndWritableOnly(t *testing.T) {
 		return h.updatePresence(room, actor, page, wake, &presenceInput{Operation: in})
 	}
 	if !send(hint) {
-		t.Fatal("a reader may send cursor updates")
+		t.Fatal("a reader may send hint updates")
 	}
 	check(nil)
 	if !h.setPresenceWritable(room, page, wake, true) || !send(hint) {
@@ -76,11 +76,11 @@ func TestMediaFitWaitsForTheCurrentWritablePage(t *testing.T) {
 	}
 	request := func(p page, ticket uint32) {
 		t.Helper()
-		if !h.updatePresence(room, p.actor, p.id, p.wake, &presenceInput{MediaFit: ticket, suppressEcho: true}) {
+		if !h.updatePresence(room, p.actor, p.id, p.wake, &presenceInput{MediaFit: ticket}) {
 			t.Fatal("request")
 		}
 	}
-	// Only changes to the request bypass cursor echo suppression.
+	// Only changes to the request bypass hint echo suppression.
 	select {
 	case <-a.wake:
 	default:
@@ -94,7 +94,7 @@ func TestMediaFitWaitsForTheCurrentWritablePage(t *testing.T) {
 	request(a, 7)
 	select {
 	case <-a.wake:
-		t.Fatal("ordinary cursor echoed")
+		t.Fatal("ordinary hint echoed")
 	default:
 	}
 	request(b, 8)
@@ -295,15 +295,9 @@ func TestPresenceHeartbeatOnlyPublishesVisibilityChanges(t *testing.T) {
 		t.Fatal("idle heartbeat woke the room")
 	default:
 	}
-	h.updatePresence(room, actor, client, wake, &presenceInput{Cursor: &Cursor{X: 1}})
-	select {
-	case <-wake:
-	default:
-		t.Fatal("missed cursor update")
-	}
 }
 
-func TestPresenceSelfEchoOptOutStillNotifiesSiblingTab(t *testing.T) {
+func TestPresenceExcludesSenderStillNotifiesSiblingTab(t *testing.T) {
 	h := &Handler{}
 	room, project, actor, client := uuid.New(), uuid.New(), uuid.New(), uuid.New()
 	wake, _, leave, _ := h.joinPresence(room, project, actor, client)
@@ -312,8 +306,8 @@ func TestPresenceSelfEchoOptOutStillNotifiesSiblingTab(t *testing.T) {
 	defer closeOther()
 	<-wake
 	<-other
-	if !h.updatePresence(room, actor, client, wake, &presenceInput{Cursor: &Cursor{X: 1}, suppressEcho: true}) {
-		t.Fatal("cursor rejected")
+	if !h.updatePresence(room, actor, client, wake, &presenceInput{Operation: &operationHint{NodeID: uuid.New(), Seq: 1}}) {
+		t.Fatal("hint rejected")
 	}
 	if len(wake) != 0 || len(other) != 1 {
 		t.Fatal("only the originating socket should skip the echo")
@@ -323,15 +317,15 @@ func TestPresenceSelfEchoOptOutStillNotifiesSiblingTab(t *testing.T) {
 	}
 }
 
-func TestPresenceExpiryAndSupersededCursor(t *testing.T) {
+func TestPresenceExpiryAndSupersededHint(t *testing.T) {
 	h := &Handler{}
 	room, project, actor, client := uuid.New(), uuid.New(), uuid.New(), uuid.New()
 	old, _, closeOld, _ := h.joinPresence(room, project, actor, client)
 	defer closeOld()
 	current, _, leave, _ := h.joinPresence(room, project, actor, client)
 	defer leave()
-	if h.updatePresence(room, actor, client, old, &presenceInput{Cursor: &Cursor{X: 9}}) {
-		t.Fatal("stale connection replaced the active cursor")
+	if h.updatePresence(room, actor, client, old, &presenceInput{Operation: &operationHint{NodeID: uuid.New(), Seq: 1}}) {
+		t.Fatal("stale connection replaced the active hint")
 	}
 	other, second := uuid.New(), uuid.New()
 	wake, _, closeSecond, _ := h.joinPresence(room, project, other, second)
@@ -357,60 +351,5 @@ func TestPresenceExpiryAndSupersededCursor(t *testing.T) {
 	}
 	if peers, _ := h.presenceSnapshot(room, second); len(peers) != 2 {
 		t.Fatal("returning peer missing")
-	}
-}
-
-func TestMovePreviewBoundToTargets(t *testing.T) {
-	activity := &presenceActivity{Kind: "move", NodeIDs: []string{"a", "b"}, Positions: []Cursor{{X: 2}, {Y: -3}}}
-	input := presenceInput{Activity: activity}
-	if !input.valid() {
-		t.Fatal("valid preview rejected")
-	}
-	activity.Kind = "select"
-	if input.valid() {
-		t.Fatal("positions allowed outside movement")
-	}
-	activity.Kind = "move"
-	activity.Positions = activity.Positions[:1]
-	if input.valid() {
-		t.Fatal("incomplete preview accepted")
-	}
-	activity.Positions = append(activity.Positions, Cursor{X: 1e8})
-	if input.valid() {
-		t.Fatal("invalid coordinate accepted")
-	}
-}
-
-func TestMovePreviewOriginOnlyWithMatchingCoordinates(t *testing.T) {
-	for _, tt := range []struct {
-		suffix string
-		valid  bool
-	}{
-		{`,"positions":[{"x":100,"y":200}],"origins":[{"x":0,"y":0}]`, true},
-		{`,"origins":[{"x":1,"y":2}]`, false},
-		{`,"positions":[{"x":3,"y":4}],"origins":[]`, false},
-		{`,"positions":[{"x":3,"y":4}],"origins":[{"x":1e8,"y":5}]`, false},
-		{`,"positions":[{"x":3,"y":4}],"origins":[{"x":3}]`, false},
-	} {
-		body := `{"activity":{"kind":"move","nodeIds":["a"]` + tt.suffix + `}}`
-		var input presenceInput
-		if valid := decodeYjsBody([]byte(body), &input) && input.valid(); valid != tt.valid {
-			t.Errorf("valid=%v, want %v: %s", valid, tt.valid, tt.suffix)
-		}
-	}
-}
-
-func TestMovePreviewRequiresExplicitWorldCoordinates(t *testing.T) {
-	for _, point := range []string{"null", "{}", `{"x":1}`, `{"x":null,"y":2}`, `{"x":3,"y":4,"other":0}`} {
-		var input presenceInput
-		body := `{"activity":{"kind":"move","nodeIds":["a"],"positions":[` + point + `]}}`
-		if decodeYjsBody([]byte(body), &input) && input.valid() {
-			t.Fatalf("invalid preview point was treated as a position: %s", point)
-		}
-	}
-	var input presenceInput
-	body := `{"cursor":null,"activity":{"kind":"move","nodeIds":["a"],"positions":[{"x":0,"y":0}]}}`
-	if !decodeYjsBody([]byte(body), &input) || !input.valid() || input.Cursor != nil || input.Activity.Positions[0] != (Cursor{}) {
-		t.Fatal("explicit origin or cleared cursor rejected")
 	}
 }

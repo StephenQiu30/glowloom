@@ -1,10 +1,8 @@
 package websocket
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -22,6 +20,8 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 )
+
+const testRuntimeToken = "local-test-012345678901234567890123456789"
 
 type stubYjsStore struct {
 	state      application.YjsState
@@ -97,12 +97,13 @@ func TestYjsSubmitResolvesOnceAndNotifiesPeersBeforeSenderCatchup(t *testing.T) 
 			}
 		},
 	}
+	h.runtimeToken = testRuntimeToken
 	h.WithYjs(application.NewYjsService(store, nil)).Register(t.Context(), router.Group("/api"))
 	server.Start()
 	defer server.Close()
 	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)
 	defer cancel()
-	conn, resp, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(server.URL, "http")+"/api/canvases/"+doc.String()+"/live?yjs_delta=1", &websocket.DialOptions{HTTPHeader: http.Header{"Origin": []string{origin}}})
+	conn, resp, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(server.URL, "http")+"/api/internal/canvases/"+doc.String()+"/commands", &websocket.DialOptions{HTTPHeader: http.Header{"X-Canvas-Runtime": {testRuntimeToken}, "Origin": []string{origin}}})
 	if resp != nil && resp.Body != nil {
 		defer func() { _ = resp.Body.Close() }()
 	}
@@ -154,7 +155,7 @@ func TestYjsSubmitResolvesOnceAndNotifiesPeersBeforeSenderCatchup(t *testing.T) 
 	}
 }
 
-func TestYjsSocketCursorNoAuthStormAndSurvivesTransient503(t *testing.T) {
+func TestYjsSocketNoAuthStormAndSurvivesTransient503(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	docID := uuid.New()
 	projectID := uuid.New()
@@ -183,15 +184,8 @@ func TestYjsSocketCursorNoAuthStormAndSurvivesTransient503(t *testing.T) {
 
 	var authCalls atomic.Int32
 	var authErr atomic.Pointer[error]
-	var holdNext atomic.Bool
-	entered, resume := make(chan struct{}), make(chan struct{})
-	defer close(resume)
 	authFn := func(_ context.Context, _ *http.Request, _, _ uuid.UUID, _ string) (identity.Principal, bool, error) {
 		authCalls.Add(1)
-		if holdNext.Swap(false) {
-			close(entered)
-			<-resume
-		}
 		if ep := authErr.Load(); ep != nil && *ep != nil {
 			return identity.Principal{}, false, *ep
 		}
@@ -203,12 +197,13 @@ func TestYjsSocketCursorNoAuthStormAndSurvivesTransient503(t *testing.T) {
 	srv := httptest.NewUnstartedServer(router)
 	origin := "http://" + srv.Listener.Addr().String()
 	handler = NewHandler(authFn, origin).WithYjs(application.NewYjsService(store, nil))
+	handler.runtimeToken = testRuntimeToken
 	handler.Register(t.Context(), router.Group("/api"))
 	srv.Start()
 	t.Cleanup(srv.Close)
 
-	wsURL := "ws" + strings.TrimPrefix(srv.URL, "http") + "/api/canvases/" + docID.String() + "/live?yjs_delta=1"
-	headers := http.Header{"Origin": []string{origin}}
+	wsURL := "ws" + strings.TrimPrefix(srv.URL, "http") + "/api/internal/canvases/" + docID.String() + "/commands"
+	headers := http.Header{"X-Canvas-Runtime": {testRuntimeToken}, "Origin": []string{origin}}
 	conn, resp, err := websocket.Dial(t.Context(), wsURL, &websocket.DialOptions{HTTPHeader: headers})
 	if resp != nil && resp.Body != nil {
 		defer func() { _ = resp.Body.Close() }()
@@ -245,80 +240,7 @@ func TestYjsSocketCursorNoAuthStormAndSurvivesTransient503(t *testing.T) {
 
 	readType("yjs_snapshot")
 	readType("heartbeat")
-	if !readType("yjs_presence").MovePreview {
-		t.Fatal("missing drag preview capability")
-	}
-	callsAfterJoin := authCalls.Load()
-
-	// Send cursor updates and confirm they do not invoke authorize() or presence auth.
-	if err := wsjson.Write(t.Context(), conn, map[string]any{
-		"type": "yjs_presence",
-		"body": presenceInput{
-			Cursor:   &Cursor{X: 10, Y: 20},
-			Activity: &presenceActivity{Kind: "move", NodeIDs: []string{"n"}, Positions: []Cursor{{X: 200, Y: 100}}},
-		},
-	}); err != nil {
-		t.Fatal(err)
-	}
-	moving := readType("yjs_presence")
-	if len(moving.Presence) != 1 || moving.Presence[0].Activity == nil || len(moving.Presence[0].Activity.Positions) != 1 || moving.Presence[0].Activity.Positions[0] != (Cursor{X: 200, Y: 100}) {
-		t.Fatalf("missing move preview: %+v", moving.Presence)
-	}
-	// A release in the cursor rate-limit window must eventually clear the preview.
-	if err := wsjson.Write(t.Context(), conn, map[string]any{"type": "yjs_presence", "body": presenceInput{}}); err != nil {
-		t.Fatal(err)
-	}
-	cleared := readType("yjs_presence")
-	if len(cleared.Presence) != 1 || cleared.Presence[0].Activity != nil || cleared.Presence[0].Cursor != nil {
-		t.Fatalf("stale move preview: %+v", cleared.Presence)
-	}
-	if got := authCalls.Load(); got != callsAfterJoin {
-		t.Fatalf("cursor/presence triggered %d extra authorize calls, want 0", got-callsAfterJoin)
-	}
-
-	// An operation waiting for an external service must not hold up the last
-	// coordinates of the next release. Only already-admitted presence may pass.
-	holdNext.Store(true)
-	if err := wsjson.Write(t.Context(), conn, map[string]any{"type": "sync"}); err != nil {
-		t.Fatal(err)
-	}
-	select {
-	case <-entered:
-	case <-time.After(2 * time.Second):
-		t.Fatal("command did not start")
-	}
-	observer := uuid.New()
-	wake, _, leave, ok := handler.joinPresence(docID, projectID, actorID, observer)
-	if !ok {
-		t.Fatal("observer could not join")
-	}
-	defer leave()
-	<-wake
-	end := Cursor{X: 792.3125, Y: 468.421875}
-	if err := wsjson.Write(t.Context(), conn, map[string]any{
-		"type": "yjs_presence",
-		"body": presenceInput{Activity: &presenceActivity{Kind: "move", NodeIDs: []string{"n"}, Positions: []Cursor{end}}},
-	}); err != nil {
-		t.Fatal(err)
-	}
-	select {
-	case <-wake:
-		peers, _ := handler.presenceSnapshot(docID, observer)
-		seen := false
-		for _, peer := range peers {
-			if peer.Activity != nil && len(peer.Activity.Positions) == 1 && peer.Activity.Positions[0] == end {
-				seen = true
-			}
-		}
-		if !seen {
-			t.Fatal("missing final position during blocked command")
-		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("preview waited behind a durable command")
-	}
-	resume <- struct{}{}
-	readType("heartbeat")
-
+	readType("yjs_presence")
 	// Send a burst of 5 messages without closing the socket via command_queue_full.
 	for range 5 {
 		if err := wsjson.Write(t.Context(), conn, map[string]any{
@@ -404,33 +326,6 @@ func TestOriginAllowedAndNotifyAll(t *testing.T) {
 		case <-ch:
 		case <-time.After(time.Second):
 			t.Fatalf("NotifyAll did not wake watcher %s", name)
-		}
-	}
-}
-
-func TestSnapshotFrameIsAtomicAndOptIn(t *testing.T) {
-	data := bytes.Repeat([]byte{0, '\n', '\r', 255}, sceneSnapshotThreshold/4)
-	state := application.YjsState{State: data, Document: application.DocumentDTO{Name: "场景\n🌏"}}
-	p := packet{Type: "yjs_snapshot", YjsState: &state, ActorID: uuid.New()}
-	kind, raw, err := p.encode(true)
-	if err != nil || kind != websocket.MessageBinary {
-		t.Fatalf("expected a binary snapshot, got %v, %v", kind, err)
-	}
-	metadata, payload, ok := bytes.Cut(raw, []byte{'\n'})
-	var header packet
-	if !ok || json.Unmarshal(metadata, &header) != nil || header.ActorID != p.ActorID || header.YjsState == nil ||
-		header.YjsState.Document.Name != state.Document.Name || header.YjsState.State != nil || !bytes.Equal(payload, data) {
-		t.Fatal("binary snapshot lost actor, metadata or original bytes")
-	}
-	for _, negotiated := range []bool{false, true} {
-		if negotiated {
-			state.State = data[:sceneSnapshotThreshold-1]
-		}
-		kind, text, err := p.encode(negotiated)
-		var decoded packet
-		if err != nil || kind != websocket.MessageText || json.Unmarshal(text, &decoded) != nil ||
-			decoded.YjsState == nil || !bytes.Equal(decoded.YjsState.State, state.State) || len(state.State) == 0 {
-			t.Fatal("legacy clients and small frames require the original text representation")
 		}
 	}
 }

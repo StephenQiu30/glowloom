@@ -1743,7 +1743,7 @@ it("SDK 插件在业务画布上渲染并经过原有准入、协作保护和撤
     height: 160,
     metadata: { content: "草稿" },
   };
-  let editor!: import("@glowloom/canvas/editor").Editor;
+  let editor!: import("@glowloom/canvas").Editor;
   const undo = mockFn();
   const redo = mockFn();
   const blocked = mockFn(() => false);
@@ -1828,7 +1828,7 @@ it("跨画布复用同名节点时，中止原插件并拒绝旧编辑器写入"
     width: 240,
     height: 160,
   };
-  const editors: import("@glowloom/canvas/editor").Editor[] = [];
+  const editors: import("@glowloom/canvas").Editor[] = [];
   const signals: AbortSignal[] = [];
   const ui = renderEditor([node], false, [], false, undefined, {
     plugins: [

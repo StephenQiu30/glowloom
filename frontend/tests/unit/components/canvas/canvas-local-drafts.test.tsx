@@ -5,7 +5,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import type { RecoveryField } from "@glowloom/canvas/recovery";
+import type { RecoveryField } from "@glowloom/canvas";
 import { CanvasLocalDrafts } from "@/components/canvas-editor/controls/canvas-local-drafts.tsx";
 
 import { afterEach, expect, it } from "@jest/globals";

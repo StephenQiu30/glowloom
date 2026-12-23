@@ -29,10 +29,7 @@ describe("Canvas 编辑器归属与运行时边界", () => {
   );
 
   it("安装包和前端公开目录保留相同的画布许可和源码对照", () => {
-    const pkg = resolve(
-      dirname(require.resolve("@glowloom/canvas/editor")),
-      "../..",
-    );
+    const pkg = resolve(dirname(require.resolve("@glowloom/canvas")), "../..");
     for (const file of ["canvas-sources.md", "infinite-canvas.txt"]) {
       const source = readFileSync(resolve(root, "canvas", file), "utf8");
       expect(readFileSync(resolve(pkg, file), "utf8")).toBe(source);
@@ -47,23 +44,11 @@ describe("Canvas 编辑器归属与运行时边界", () => {
       readFileSync(resolve(root, "canvas/tsconfig.json"), "utf8"),
     );
     expect(config.include).toEqual(["src"]);
-    expect(require.resolve("@glowloom/canvas/session")).toMatch(
-      /collaboration\/session\.js$/,
-    );
-
-    expect(require.resolve("@glowloom/canvas/model")).toMatch(
-      /document\/model\.js$/,
-    );
+    expect(require.resolve("@glowloom/canvas")).toMatch(/editor\/sdk\.js$/);
   });
 
   it("编辑器与宿主复用 React、Tiptap、ProseMirror 和 Yjs 实例", () => {
-    expect(require.resolve("@glowloom/canvas/editor")).toMatch(
-      /editor\/editor\.js$/,
-    );
-    expect(require.resolve("@glowloom/canvas/sync")).toMatch(
-      /editor\/sync\.js$/,
-    );
-    const sdkRequire = createRequire(require.resolve("@glowloom/canvas/react"));
+    const sdkRequire = createRequire(require.resolve("@glowloom/canvas"));
     for (const dep of ["react", "react-dom", "yjs"]) {
       expect(sdkRequire.resolve(dep)).toBe(require.resolve(dep));
     }
@@ -143,11 +128,7 @@ describe("Canvas 编辑器归属与运行时边界", () => {
             expect(path.startsWith("..") || isAbsolute(path)).toBe(false);
             expect(path).not.toMatch(/^(?:app|server)\//);
           }
-          if (specifier.startsWith("@glowloom/canvas/")) {
-            expect(specifier).toMatch(
-              /^@glowloom\/canvas\/(?:model|rich-text|service-document|session|recovery|editor|react|sync(?:\/react)?)$/,
-            );
-          }
+          expect(specifier.startsWith("@glowloom/canvas/")).toBe(false);
         }
         ts.forEachChild(node, visit);
       };

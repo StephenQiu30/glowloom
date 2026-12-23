@@ -9,17 +9,12 @@ import {fileURLToPath} from 'node:url';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const manifest = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
 const {name, version, type, peerDependencies, peerDependenciesMeta} = manifest;
-const entries = [
-  './editor',
-  './react',
-  './sync',
-  './sync/react',
-  './sync/hocuspocus',
-  './sync/server',
-];
+const entries = ['.', './server'];
 const dependencies = Object.fromEntries(
   Object.entries(manifest.dependencies).filter(
-    ([id]) => id.startsWith('@tiptap/') || id === 'zod',
+    ([id]) =>
+      id.startsWith('@tiptap/') ||
+      ['zod', 'y-protocols', '@hocuspocus/provider'].includes(id),
   ),
 );
 dependencies['@tiptap/suggestion'] = dependencies['@tiptap/core'];
@@ -43,10 +38,10 @@ try {
     'dist/editor',
     'dist/server/hocuspocus.js',
     'dist/server/hocuspocus.d.ts',
-    ...['canonical', 'layer-board', 'model', 'rich-text-schema'].flatMap(id => [
-      'dist/document/' + id + '.js',
-      'dist/document/' + id + '.js.map',
-    ]),
+    'dist/document',
+    'dist/protocol',
+    'dist/collaboration',
+    'types',
   ])
     await cp(join(root, file), join(staging, file), {recursive: true});
   await writeFile(

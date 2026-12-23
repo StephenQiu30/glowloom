@@ -2,85 +2,62 @@ package websocket
 
 import (
 	"context"
-	"sync"
-	"time"
+	"crypto/subtle"
+	"net"
+	"net/http"
+	"net/http/httputil"
+	"net/url"
+	"strconv"
+	"strings"
 
-	"github.com/coder/websocket"
-
-	canvaspb "github.com/StephenQiu30/glowloom-server/backend/internal/gen/canvas"
+	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 )
 
-// HocuspocusRuntime opens a private provider stream for a single route.
+// HocuspocusRuntime locates the co-deployed private Node listener.
 type HocuspocusRuntime interface {
-	Hocuspocus(context.Context, string) (canvaspb.CanvasRuntime_HocuspocusClient, error)
+	CollaborationEndpoint() (string, string)
 }
 
-// WithHocuspocus enables the SDK transport on the live gateway.
-func (h *Handler) WithHocuspocus(runtime HocuspocusRuntime) *Handler { h.transport = runtime; return h }
+// WithHocuspocus configures the private collaboration endpoint for live rooms.
+func (h *Handler) WithHocuspocus(runtime HocuspocusRuntime) *Handler {
+	h.endpoint, h.runtimeToken = runtime.CollaborationEndpoint()
+	return h
+}
 
-type readFrame func(context.Context) (websocket.MessageType, []byte, error)
-type writeFrame func(context.Context, websocket.MessageType, []byte) error
+// Route the upgrade once. Only Node handles the public socket protocol.
+func (h *Handler) collaborate(lifetime context.Context, c *gin.Context, id uuid.UUID) {
+	local, ok := c.Request.Context().Value(http.LocalAddrContextKey).(*net.TCPAddr)
+	if !ok || h.endpoint == "" || len(h.runtimeToken) < 32 || !strings.EqualFold(c.GetHeader("Upgrade"), "websocket") {
+		c.AbortWithStatus(http.StatusServiceUnavailable)
+		return
+	}
+	ctx, cancel := context.WithCancel(c.Request.Context())
+	defer cancel()
+	stop := context.AfterFunc(lifetime, cancel)
+	defer stop()
+	proxy := httputil.ReverseProxy{Rewrite: func(pr *httputil.ProxyRequest) {
+		pr.Out.URL = &url.URL{Scheme: "http", Host: h.endpoint, Path: "/live/" + id.String()}
+		pr.Out.Host = h.endpoint
+		pr.Out.Header.Set("X-Canvas-Runtime", h.runtimeToken)
+		pr.Out.Header.Set("X-Canvas-Command-Port", strconv.Itoa(local.Port))
+	}}
+	proxy.ServeHTTP(c.Writer, c.Request.WithContext(ctx))
+}
 
-// Only the private runtime may decode browser frames into gateway commands.
-// Serialize both producers because gRPC permits one concurrent sender.
-func bridge(ctx context.Context, cancel context.CancelFunc, conn *websocket.Conn, stream canvaspb.CanvasRuntime_HocuspocusClient) (readFrame, writeFrame, func()) {
-	var mu sync.Mutex
-	var closing bool
-	go func() {
-		defer cancel()
-		for {
-			kind, wire, err := conn.Read(ctx)
-			if err != nil || kind != websocket.MessageBinary || len(wire) == 0 {
-				return
-			}
-			mu.Lock()
-			if closing {
-				mu.Unlock()
-				return
-			}
-			err = stream.Send(&canvaspb.CollaborationFrame{Wire: wire})
-			mu.Unlock()
-			if err != nil {
-				return
-			}
-		}
-	}()
-	read := func(ctx context.Context) (websocket.MessageType, []byte, error) {
-		for {
-			frame, err := stream.Recv()
-			if err != nil {
-				return 0, nil, err
-			}
-			if len(frame.Wire) == 0 {
-				return websocket.MessageText, []byte(frame.Payload), nil
-			}
-			writeCtx, stop := context.WithTimeout(ctx, sceneDownloadTimeout)
-			err = conn.Write(writeCtx, websocket.MessageBinary, frame.Wire)
-			stop()
-			if err != nil {
-				return 0, nil, err
-			}
-		}
+// The private command stream accepts only the local collaboration service.
+// The end user's credentials and project rights are still checked on join and commit.
+func (h *Handler) commands(ctx context.Context, c *gin.Context) {
+	host, _, err := net.SplitHostPort(c.Request.RemoteAddr)
+	if err != nil || !net.ParseIP(host).IsLoopback() || len(h.runtimeToken) < 32 || subtle.ConstantTimeCompare([]byte(c.GetHeader("X-Canvas-Runtime")), []byte(h.runtimeToken)) != 1 || !originAllowed(c.GetHeader("Origin"), h.origin) {
+		c.AbortWithStatus(http.StatusForbidden)
+		return
 	}
-	write := func(ctx context.Context, _ websocket.MessageType, body []byte) error {
-		stop := context.AfterFunc(ctx, cancel)
-		defer stop()
-		mu.Lock()
-		defer mu.Unlock()
-		if closing {
-			return context.Canceled
-		}
-		return stream.Send(&canvaspb.CollaborationFrame{Payload: string(body)})
+	id, err := uuid.Parse(c.Param("id"))
+	if err != nil || id == uuid.Nil {
+		c.AbortWithStatus(http.StatusBadRequest)
+		return
 	}
-	drain := func() {
-		// Deliver the final denial/receipt before the public socket is closed.
-		timer := time.AfterFunc(2*time.Second, cancel)
-		defer timer.Stop()
-		mu.Lock()
-		closing = true
-		_ = stream.CloseSend()
-		mu.Unlock()
-		<-ctx.Done()
-	}
-	return read, write, drain
+	c.Request.Header.Del("X-Canvas-Runtime")
+	h.accept(ctx, c, id)
 }

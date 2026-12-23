@@ -1,7 +1,7 @@
 "use client";
 import { createContext, useContext } from "react";
-import { CanvasProjection } from "@glowloom/canvas/editor";
-export type { PresenceSource, Preview } from "@glowloom/canvas/editor";
+import { CanvasProjection } from "@glowloom/canvas";
+export type { PresenceSource, Preview } from "@glowloom/canvas";
 import {
   CanvasNodeDragSession,
   type DragOptions,

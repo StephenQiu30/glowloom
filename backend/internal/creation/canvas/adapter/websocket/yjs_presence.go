@@ -1,9 +1,6 @@
 package websocket
 
 import (
-	"context"
-	"errors"
-	"math"
 	"time"
 
 	"github.com/google/uuid"
@@ -18,9 +15,7 @@ type editorCapacity struct {
 	Waiting bool `json:"waiting"`
 	// Echo only this connection's ticket when it is first to fit media
 	// bounds. Zero advertises support, never a grant of write permission.
-	MediaFit       uint32 `json:"mediaFit"`
-	OperationHints bool   `json:"operationHints,omitempty"`
-	MoveOrigins    bool   `json:"moveOrigins,omitempty"`
+	MediaFit uint32 `json:"mediaFit"`
 }
 
 // A hint invalidates the node's generation summary. Peers must resolve
@@ -30,51 +25,19 @@ type operationHint struct {
 	Seq    uint32    `json:"seq"`
 }
 
-type presenceActivity struct {
-	Kind      string   `json:"kind"`
-	NodeIDs   []string `json:"nodeIds"`
-	Positions []Cursor `json:"positions,omitempty"`
-	Origins   []Cursor `json:"origins,omitempty"`
-}
-
 type presenceInput struct {
-	Cursor       *Cursor           `json:"cursor"`
-	Activity     *presenceActivity `json:"activity"`
-	MediaFit     uint32            `json:"mediaFit,omitempty"`
-	Operation    *operationHint    `json:"operation,omitempty"`
-	suppressEcho bool
+	MediaFit  uint32         `json:"mediaFit,omitempty"`
+	Operation *operationHint `json:"operation,omitempty"`
 }
 
 // Presence is a bounded ephemeral session value, never a business revision.
 type Presence struct {
-	ActorID   uuid.UUID         `json:"actorId"`
-	ClientID  uuid.UUID         `json:"clientId"`
-	Cursor    *Cursor           `json:"cursor"`
-	Writable  bool              `json:"writable"`
-	Activity  *presenceActivity `json:"activity,omitempty"`
-	Operation *operationHint    `json:"operation,omitempty"`
-	JoinedAt  time.Time         `json:"joinedAt"`
-	UpdatedAt time.Time         `json:"updatedAt"`
-}
-
-// Cursor uses canvas world coordinates, independent of each viewer's camera.
-type Cursor struct {
-	X float64 `json:"x"`
-	Y float64 `json:"y"`
-}
-
-// UnmarshalJSON rejects omitted or null axes. A null cursor still clears
-// the pointer because the enclosing input holds a *Cursor.
-func (cursor *Cursor) UnmarshalJSON(data []byte) error {
-	var point struct {
-		X *float64 `json:"x"`
-		Y *float64 `json:"y"`
-	}
-	if !decodeYjsBody(data, &point) || point.X == nil || point.Y == nil {
-		return errors.New("invalid canvas world coordinates")
-	}
-	cursor.X, cursor.Y = *point.X, *point.Y
-	return nil
+	ActorID   uuid.UUID      `json:"actorId"`
+	ClientID  uuid.UUID      `json:"clientId"`
+	Writable  bool           `json:"writable"`
+	Operation *operationHint `json:"operation,omitempty"`
+	JoinedAt  time.Time      `json:"joinedAt"`
+	UpdatedAt time.Time      `json:"updatedAt"`
 }
 
 type presenceEntry struct {
@@ -215,9 +178,6 @@ func (room *presenceRoom) setWritable(client uuid.UUID, eligible bool) bool {
 	if !writable {
 		entry.fitTicket = 0
 	}
-	if !writable && entry.Activity != nil && entry.Activity.Kind != "select" {
-		entry.Activity = nil
-	}
 	room.peers[client] = entry
 	if count != len(editors) {
 		for _, sibling := range room.project.rooms {
@@ -247,30 +207,6 @@ func notifyPresenceExcept(room *presenceRoom, skip chan struct{}) {
 
 // A one-slot mailbox coalesces drag samples during the cooldown. Never keep a
 // backlog of intermediate coordinates ahead of a release or cancellation.
-func (h *Handler) consumePresence(ctx context.Context, id, actor, client uuid.UUID, wake chan struct{}, cursors <-chan incoming, suppressEcho bool, send func(packet) bool) {
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case msg, ok := <-cursors:
-			if !ok || ctx.Err() != nil {
-				return
-			}
-			input := presenceInput{suppressEcho: suppressEcho}
-			if !decodeYjsBody(msg.Body, &input) || !h.updatePresence(id, actor, client, wake, &input) {
-				if !send(packet{Type: "error", Status: 422, Code: "invalid_presence"}) {
-					return
-				}
-			}
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(80 * time.Millisecond):
-		}
-	}
-}
-
 func (h *Handler) updatePresence(id, actor, client uuid.UUID, wake chan struct{}, input *presenceInput) bool {
 	if input != nil && !input.valid() {
 		return false
@@ -299,7 +235,7 @@ func (h *Handler) updatePresence(id, actor, client uuid.UUID, wake chan struct{}
 	entry.lastSeen, entry.expired = now, false
 	if input != nil {
 		// A decode on two pages can discover the same stale aspect ratio.
-		// Queue only pages that actually have corrections. Cursor updates
+		// Queue only pages that actually have corrections. Other updates
 		// keep their place and neither a heartbeat nor a reader can join.
 		if entry.Writable && entry.fitTicket != input.MediaFit {
 			entry.fitTicket = input.MediaFit
@@ -311,13 +247,8 @@ func (h *Handler) updatePresence(id, actor, client uuid.UUID, wake chan struct{}
 			}
 		}
 		entry.UpdatedAt = now
-		entry.Cursor = input.Cursor
-		entry.Activity = input.Activity
 		if entry.Writable {
 			entry.Operation = input.Operation
-		}
-		if !entry.Writable && entry.Activity != nil && entry.Activity.Kind != "select" {
-			entry.Activity = nil
 		}
 		changed = true
 	} else {
@@ -336,7 +267,7 @@ func (h *Handler) updatePresence(id, actor, client uuid.UUID, wake chan struct{}
 		// The origin already painted the gesture. Other tabs (including the
 		// same account) still receive it, and membership changes reach all.
 		var skip chan struct{}
-		if input != nil && input.suppressEcho && !fitChanged {
+		if input != nil && !fitChanged {
 			skip = wake
 		}
 		notifyPresenceExcept(room, skip)
@@ -344,51 +275,9 @@ func (h *Handler) updatePresence(id, actor, client uuid.UUID, wake chan struct{}
 	return true
 }
 
-func (cursor Cursor) valid() bool {
-	return math.Abs(cursor.X) <= 1e7 && math.Abs(cursor.Y) <= 1e7
-}
-
 func (input presenceInput) valid() bool {
 	if hint := input.Operation; hint != nil && (hint.NodeID == uuid.Nil || hint.Seq == 0) {
 		return false
-	}
-	if input.Cursor != nil && !input.Cursor.valid() {
-		return false
-	}
-	activity := input.Activity
-	if activity == nil {
-		return true
-	}
-	switch activity.Kind {
-	case "select", "move", "resize", "edit", "connect":
-	default:
-		return false
-	}
-	if len(activity.NodeIDs) == 0 || len(activity.NodeIDs) > 12 {
-		return false
-	}
-	if activity.Origins != nil && activity.Positions == nil {
-		return false
-	}
-	for _, points := range [][]Cursor{activity.Positions, activity.Origins} {
-		if points == nil {
-			continue
-		}
-		if activity.Kind != "move" || len(points) != len(activity.NodeIDs) {
-			return false
-		}
-		for _, point := range points {
-			if !point.valid() {
-				return false
-			}
-		}
-	}
-	seen := make(map[string]struct{}, len(activity.NodeIDs))
-	for _, id := range activity.NodeIDs {
-		if _, duplicate := seen[id]; id == "" || len(id) > 128 || duplicate {
-			return false
-		}
-		seen[id] = struct{}{}
 	}
 	return true
 }
@@ -397,7 +286,7 @@ func (h *Handler) presenceSnapshot(id, client uuid.UUID) ([]Presence, editorCapa
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	peers := []Presence{}
-	capacity := editorCapacity{Limit: projectEditorLimit, OperationHints: true, MoveOrigins: true}
+	capacity := editorCapacity{Limit: projectEditorLimit}
 	if room := h.presence[id]; room != nil {
 		capacity.Count = len(room.project.editors)
 		capacity.Waiting = room.peers[client].waiting

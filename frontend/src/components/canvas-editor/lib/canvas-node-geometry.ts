@@ -12,7 +12,7 @@ import {
   type ConnectionHandle,
 } from "../types/canvas.ts";
 
-import { nodeBounds } from "@glowloom/canvas/editor";
+import { nodeBounds } from "@glowloom/canvas";
 export { nodeBounds };
 function containsCenter(group: CanvasNodeData, node: CanvasNodeData) {
   const centerX = node.position.x + node.width / 2;

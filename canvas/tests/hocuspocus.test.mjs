@@ -6,10 +6,10 @@ import {mkdtemp, rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {HocuspocusProviderWebsocket} from '@hocuspocus/provider';
-import {createCanvasServer} from '@glowloom/canvas/sync/server';
-import {createHocuspocusConnector} from '@glowloom/canvas/sync/hocuspocus';
-import {createYjsDocument, createSyncSession} from '@glowloom/canvas/sync';
-import {createEditor} from '@glowloom/canvas/editor';
+import {createCanvasServer} from '@glowloom/canvas/server';
+import {createHocuspocusConnector} from '@glowloom/canvas';
+import {createYjsDocument, createSyncSession} from '@glowloom/canvas';
+import {createEditor} from '@glowloom/canvas';
 import {encodeStateAsUpdate} from 'yjs';
 
 async function until(predicate) {

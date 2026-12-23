@@ -3,7 +3,7 @@ import {
   serviceSnapshot,
   type ServiceDocument,
   type ServiceGraph,
-} from "@glowloom/canvas/service-document";
+} from "@glowloom/canvas";
 import type { CanvasEditorState } from "@/components/canvas-editor/lib/canvas-document-adapter.ts";
 import { serviceDocumentFromEditor, serviceGraph } from "../service-graph";
 import { canvasNodeSlots, replaceNodeRows } from "./canvas-node-index";

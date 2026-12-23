@@ -294,9 +294,8 @@ import {
   type CanvasNodeDragSession,
   applyCanvasDragPositions,
 } from "../lib/canvas-node-drag.ts";
-import { CanvasProvider } from "@glowloom/canvas/react";
+import { CanvasProvider, toShape, canvasViewBounds } from "@glowloom/canvas";
 import { useCanvasSdk } from "../hooks/use-canvas-sdk";
-import { toShape, canvasViewBounds } from "@glowloom/canvas/editor";
 import { usePluginHost } from "../hooks/use-plugin-host.tsx";
 import { uploadImage } from "@/components/canvas/runtime/lib/media/image-storage";
 

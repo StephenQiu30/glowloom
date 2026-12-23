@@ -7,7 +7,7 @@ import {tmpdir} from 'node:os';
 import {fileURLToPath} from 'node:url';
 import ts from 'typescript';
 
-test('standalone SDK isolates optional Hocuspocus entrypoints and excludes the product runtime', async t => {
+test('standalone SDK exposes one client and isolates the Node server and excludes the product runtime', async t => {
   const root = fileURLToPath(new URL('../', import.meta.url));
   const output = await mkdtemp(join(tmpdir(), 'canvas-sdk-test-'));
   t.after(() => rm(output, {recursive: true, force: true}));
@@ -19,19 +19,9 @@ test('standalone SDK isolates optional Hocuspocus entrypoints and excludes the p
   execFileSync('tar', ['-xzf', archive, '-C', output]);
   const dir = join(output, 'package');
   const pkg = JSON.parse(await readFile(join(dir, 'package.json'), 'utf8'));
-  assert.deepEqual(Object.keys(pkg.exports), [
-    './editor',
-    './react',
-    './sync',
-    './sync/react',
-    './sync/hocuspocus',
-    './sync/server',
-  ]);
-  for (const name of [
-    '@hocuspocus/provider',
-    '@hocuspocus/server',
-    '@hocuspocus/extension-database',
-  ]) {
+  assert.deepEqual(Object.keys(pkg.exports), ['.', './server']);
+  assert.ok(pkg.dependencies['@hocuspocus/provider']);
+  for (const name of ['@hocuspocus/server', '@hocuspocus/extension-database']) {
     assert.equal(pkg.peerDependenciesMeta[name].optional, true);
     assert.equal(pkg.dependencies[name], undefined);
   }
@@ -61,11 +51,15 @@ test('standalone SDK isolates optional Hocuspocus entrypoints and excludes the p
     for (const {fileName} of ts.preProcessFile(source, true, true)
       .importedFiles) {
       if (fileName.startsWith('@hocuspocus/')) {
-        const entry =
-          fileName === '@hocuspocus/provider'
-            ? './sync/hocuspocus'
-            : './sync/server';
-        assert.equal(file, join(dir, pkg.exports[entry].default));
+        assert.equal(
+          file,
+          join(
+            dir,
+            fileName === '@hocuspocus/provider'
+              ? 'dist/editor/hocuspocus.js'
+              : pkg.exports['./server'].default,
+          ),
+        );
       }
       if (fileName.startsWith('.')) pending.push(join(file, '..', fileName));
       else if (fileName.startsWith(pkg.name + '/'))

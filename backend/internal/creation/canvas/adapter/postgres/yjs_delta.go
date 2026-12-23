@@ -101,9 +101,6 @@ ORDER BY commit_seq`, project, id, epoch, seq, head.CommitSeq, maxYjsDeltaBytes)
 	if revision != head.Revision {
 		return nil, nil
 	}
-	if !span.Positions {
-		return expandPositionDeltas(tx, id, head, batch)
-	}
 	return batch, nil
 }
 
@@ -140,63 +137,4 @@ func changedYjsEntities[T any](before, after []T, id func(T) uuid.UUID) ([]T, []
 		}
 	}
 	return changed, removed
-}
-
-// Clients predating yjs_positions need a complete changed node. Only expand
-// pure moves against the same head. Mixed histories or races use the usual
-// authorized snapshot fallback rather than borrowing newer content.
-func expandPositionDeltas(tx *gorm.DB, id uuid.UUID, head application.YjsHead, batch []application.YjsDelta) ([]application.YjsDelta, error) {
-	var ids []uuid.UUID
-	pure := true
-	for _, delta := range batch {
-		if len(delta.Positions) == 0 {
-			pure = false
-		}
-		for _, m := range delta.Positions {
-			ids = append(ids, m.ID)
-		}
-	}
-	if len(ids) == 0 {
-		return batch, nil
-	}
-	if !pure {
-		return nil, nil
-	}
-	doc := domain.Document{ID: id, SchemaVersion: application.SchemaVersion}
-	if err := loadPositionNodes(tx, &doc, ids, false); err != nil {
-		return nil, err
-	}
-	row, err := loadYjsRow(tx, id, false)
-	if err != nil {
-		return nil, err
-	}
-	if row.Epoch != head.Epoch || row.CommitSeq != int64(head.CommitSeq) {
-		return nil, nil
-	}
-	nodes := make(map[uuid.UUID]application.NodeDTO, len(doc.Nodes))
-	for _, n := range application.Snapshot(doc).Nodes {
-		nodes[n.ID] = n
-	}
-	budget := maxYjsDeltaBytes
-	for i := range batch {
-		d := &batch[i]
-		for _, m := range d.Positions {
-			n, ok := nodes[m.ID]
-			if !ok {
-				return nil, nil
-			}
-			n.X, n.Y = m.After.X, m.After.Y
-			d.Document.Nodes = append(d.Document.Nodes, n)
-		}
-		d.Positions = nil
-		data, err := json.Marshal(d)
-		if err != nil {
-			return nil, err
-		}
-		budget -= len(data)
-		if budget < 0 {
-			return nil, nil
-		}
-	}
-	return batch, nil
 }

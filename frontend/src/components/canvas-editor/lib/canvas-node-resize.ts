@@ -7,7 +7,7 @@ export {
   nodeHasResizeGeometry,
   applyCanvasNodeResize,
   resizeCanvasNode,
-} from "@glowloom/canvas/editor";
+} from "@glowloom/canvas";
 
 export function canvasNodeAspectRatio(node: CanvasNodeData): number {
   return (

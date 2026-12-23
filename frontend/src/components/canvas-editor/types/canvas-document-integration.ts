@@ -2,7 +2,7 @@ import type { ReactNode, Ref, RefObject } from "react";
 import type { CanvasActivityControls } from "../lib/canvas-activities";
 import type { CanvasEditorState } from "../lib/canvas-document-adapter.ts";
 import type { CanvasPendingForms } from "./canvas-recovery.ts";
-import type { NodeTextBinding } from "@glowloom/canvas/model";
+import type { NodeTextBinding } from "@glowloom/canvas";
 import type { CanvasNodeData, ViewportTransform } from "./canvas.ts";
 
 export type BeginCanvasImageDerivation = (
@@ -36,9 +36,9 @@ export type LibraryCreation = {
   media?: import("../../canvas/runtime/components/assets/picker/asset-picker-modal").InsertAssetPayload;
 };
 export type CanvasDocumentIntegration = {
-  plugins?: readonly import("@glowloom/canvas/editor").CanvasPlugin[];
+  plugins?: readonly import("@glowloom/canvas").CanvasPlugin[];
   onEditorMount?: (
-    editor: import("@glowloom/canvas/editor").Editor,
+    editor: import("@glowloom/canvas").Editor,
   ) => void | (() => void);
   presenceSource?: import("../editor/canvas-scene").PresenceSource;
   takeLibraryCreation?: () => LibraryCreation | undefined;

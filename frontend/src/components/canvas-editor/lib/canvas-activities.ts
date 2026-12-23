@@ -25,7 +25,7 @@ export const canvasActivityLabels: Record<CanvasActivity["kind"], string> = {
   connect: "正在连线",
 };
 
-export { activityPriority } from "@glowloom/canvas/editor";
+export { activityPriority } from "@glowloom/canvas";
 
 // Positions are parallel to the original ids, including concurrently removed nodes.
 // A preview owns no content or hit targets. Never walk the document for presence.
@@ -81,7 +81,7 @@ export function activeConflict(
   });
 }
 
-export { presenceColors } from "@glowloom/canvas/editor";
+export { presenceColors } from "@glowloom/canvas";
 
 // Intersect the ray to the active card with a rectangle inset for the
 // creation rail, title bar, footer and half the navigation button.

@@ -4,7 +4,7 @@ import type { CSSProperties } from "react";
 import { useLayoutEffect, useRef } from "react";
 import type { Editor } from "@tiptap/core";
 import { useEditorState } from "@tiptap/react";
-import type { NodeTextBinding } from "@glowloom/canvas/model";
+import type { NodeTextBinding } from "@glowloom/canvas";
 import {
   Bold,
   Italic,

@@ -171,7 +171,6 @@ type YjsDeltaRange struct {
 	Epoch                 uuid.UUID
 	FromSeq, FromRevision Revision
 	Head                  YjsHead
-	Positions             bool
 }
 
 // YjsProjectionDelta carries the persisted graph changes for one accepted update.

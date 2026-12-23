@@ -178,14 +178,15 @@ func runCanvasMCP(t *testing.T, localModel bool) {
 	authority, err := canvaswire.NewAuthorityClient("grpc://"+lis.Addr().String(), authorityToken)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = authority.Close() })
+	nodeRuntime := canvasfixture.RuntimeClient(t)
 	privateRuntime := &pausingCanvasRuntime{
-		YjsCommandRuntime: canvasfixture.RuntimeClient(t), prepared: make(chan struct{}), resume: make(chan struct{}),
+		YjsCommandRuntime: nodeRuntime, prepared: make(chan struct{}), resume: make(chan struct{}),
 	}
 	// The migration rehearsal needs a source document and a legacy Canvas tool receipt.
 	legacy := gin.New()
 	legacy.Use(httpapi.Middleware(liveOrigin))
 	live := canvaslive.NewHandler(authority.AuthorizeSocket, liveOrigin).WithYjs(canvasapp.NewYjsService(canvasStore(db), privateRuntime))
-	live.Register(ctx, legacy.Group("/api"))
+	live.WithHocuspocus(nodeRuntime).Register(ctx, legacy.Group("/api"))
 	writer := agentwire.NewBoundary(db, nil).WithCanvasRuntime(privateRuntime).WithCanvasNotification(live.Notify)
 	writer.Store = writer.Store.ForCanvasGrants()
 	var creates, inspections, lookups atomic.Int32
@@ -238,7 +239,7 @@ func runCanvasMCP(t *testing.T, localModel bool) {
 	t.Cleanup(func() { _ = wrongAudience.Close() })
 	_, err = wrongAudience.ResolveCanvasGrant(ctx, credential.GrantID)
 	require.Error(t, err)
-	wsURL := "ws" + strings.TrimPrefix(server.URL, "http") + "/api/canvases/" + canvasID.String() + "/live?yjs_delta=1"
+	wsURL := "ws" + strings.TrimPrefix(server.URL, "http") + "/api/internal/canvases/" + canvasID.String() + "/commands"
 	socket := dialCanvasService(ctx, t, wsURL, cookies.Header)
 	liveSend(t, socket, map[string]any{"type": "join", "protocol_version": canvasapp.ProtocolVersion, "client_id": uuid.New(), "scope_id": actor.ScopeID, "csrf_token": login.CSRFToken})
 	joined := readYjsUntil(t, socket, func(packet yjsPacket) bool { return packet.Type == "yjs_snapshot" })

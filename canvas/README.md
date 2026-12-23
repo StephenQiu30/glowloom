@@ -2,7 +2,7 @@
 
 提供 Yjs 业务文档、Tiptap 绑定、增量接受、个人撤销、本地恢复日志、重连查证和历史恢复。
 
-Compose 的 `canvas` 镜像同时运行 Go Canvas 和 Node 协作服务。Go 负责鉴权、持久化、事件投递和 MCP，通过内部 `grpc://127.0.0.1:4402` 调用候选计算。前端从 `@glowloom/canvas` 的共享子路径使用同一数据合同。
+Compose 的 `canvas` 镜像同时运行 Go Canvas 和 Node 协作服务。Go 负责鉴权、持久化、事件投递和 MCP，通过内部 `grpc://127.0.0.1:4402` 调用候选计算。前端从 `@glowloom/canvas` 根入口使用同一数据合同。
 
 本地 Backend 的 api、worker、relay、all 角色启动时必须配置 `GLOWLOOM_CANVAS_LIFECYCLE_ORIGIN` 和独立服务凭据。Compose 已配置服务地址。
 
@@ -14,7 +14,7 @@ Compose 的 `canvas` 镜像同时运行 Go Canvas 和 Node 协作服务。Go 负
 
 ## NestJS 运行时开发
 
-Canvas 使用 Nest CLI Standard mode 并按 `agent/` 同款分层组织。`src/main.ts` 启动应用，`AppModule` 装配 `ConfigModule`、`HealthModule` 和 `RuntimeModule`。`src/config/` 校验配置，`src/common/` 维护守卫与错误分类。`src/modules/runtime/grpc/` 中的 Controller 通过 `RuntimeService` 调用 `engine/` 中的无状态 Yjs 候选计算。`src/modules/health/` 提供 HTTP 健康探针。前后端共享的文档、会话及编解码分别位于 `src/document/`、`src/collaboration/`、`src/protocol/`。规范见 [项目工程规范](../workspace/PROJECT.md#nestjs-服务)。
+Canvas 使用 Nest CLI Standard mode 并按 `agent/` 同款分层组织。`src/main.ts` 启动应用，`AppModule` 装配 `ConfigModule`、`HealthModule`、`CollaborationModule` 和 `RuntimeModule`。`src/config/` 校验配置，`src/common/` 维护守卫与错误分类。`src/modules/runtime/grpc/` 中的 Controller 通过 `RuntimeService` 调用 `engine/` 中的无状态 Yjs 候选计算。`src/modules/health/` 提供 HTTP 健康探针。前后端共享的文档、会话及编解码分别位于 `src/document/`、`src/collaboration/`、`src/protocol/`。规范见 [项目工程规范](../workspace/PROJECT.md#nestjs-服务)。
 
 在 `canvas/` 设置 `GLOWLOOM_COLLAB_RUNTIME_TOKEN` 后运行 `pnpm dev`。新增功能用 `pnpm exec nest generate module modules/<feature>`，再按需生成 Controller 或 Service。RPC 定义使用 `pnpm proto:generate` 生成 TypeScript 绑定。运行 `pnpm lint`、`pnpm format:check`、`pnpm typecheck` 和 `pnpm test` 验证改动。
 
@@ -74,7 +74,7 @@ React、Tiptap、ProseMirror、Yjs 的实例一致性由前端包边界测试检
 
 ### 安装到独立项目
 
-在织光仓库根目录运行 `pnpm --dir canvas pack:sdk`，得到 `canvas/artifacts/glowloom-canvas-0.1.0.tgz`。独立包公开 `/editor`、`/react`、`/sync`、`/sync/react`，以及可选的 `/sync/hocuspocus` 和 Node 专用的 `/sync/server`。业务字段、表单联动和请求由前端页面处理。同步内部复用现有 Yjs 文档模型。压缩包提供 ESM 与类型声明，包含 Infinite Canvas 的许可和源码对照。独立应用可直接从本地文件安装，无需启动 NestJS。
+运行 `pnpm --dir canvas pack:sdk` 生成 `canvas/artifacts/glowloom-canvas-0.1.0.tgz`。浏览器从 `@glowloom/canvas` 导入组件、编辑器、插件与同步能力。只有 Node 宿主需要从 `@glowloom/canvas/server` 导入服务工厂。两者由同一工程构建。
 
 ```sh
 pnpm add ./glowloom-canvas-0.1.0.tgz react@19.2.8 react-dom@19.2.8 yjs@13.6.33
@@ -84,16 +84,11 @@ pnpm add y-protocols@1.0.7
 
 ### 挂载 React 画布
 
-容器需要有明确尺寸。最简用法是 `<Canvas />`。可从 `@glowloom/canvas/editor` 单独导入 `createEditor`、图操作和类型，React 组件与 Hook 从 `@glowloom/canvas/react` 导入。浏览器宿主需要同一份 React 和 React DOM 19.2。
+容器需要有明确尺寸。最简用法是 `<Canvas />`。浏览器宿主需要同一份 React 和 React DOM 19.2。
 
 ```tsx
 'use client';
-import {
-  Canvas,
-  definePlugin,
-  useEditor,
-  useValue,
-} from '@glowloom/canvas/react';
+import {Canvas, definePlugin, useEditor, useValue} from '@glowloom/canvas';
 
 const notes = definePlugin({
   id: 'notes',
@@ -166,8 +161,8 @@ React 可以直接使用 `useSync` 管理生命周期。宿主的 `connect` 在�
 
 ```tsx
 'use client';
-import {Canvas} from '@glowloom/canvas/react';
-import {useSync, type SyncOptions} from '@glowloom/canvas/sync/react';
+import {Canvas} from '@glowloom/canvas';
+import {useSync, type SyncOptions} from '@glowloom/canvas';
 
 export function SharedBoard(options: SyncOptions) {
   const sync = useSync(options);
@@ -175,14 +170,35 @@ export function SharedBoard(options: SyncOptions) {
 }
 ```
 
-直接传入同步状态时，Canvas 等待首次同步，失败显示重连按钮，成功后自动绑定 store 和在线成员。需要自定义加载和失败界面时，可按下例读取状态。非 React 应用可以从 `@glowloom/canvas/sync` 调用 `createSyncSession(options)`，先订阅 `subscribe`，调用 `start()` 打开，使用 `getSnapshot()` 读取状态，离开时取消订阅并 `stop()`。
+直接传入同步状态时，Canvas 等待首次同步，失败显示重连按钮，成功后自动绑定 store 和在线成员。需要自定义加载和失败界面时，可按下例读取状态。非 React 应用可以从 `@glowloom/canvas` 调用 `createSyncSession(options)`，先订阅 `subscribe`，调用 `start()` 打开，使用 `getSnapshot()` 读取状态，离开时取消订阅并 `stop()`。
 
 #### Hocuspocus 协作服务
 
-独立项目可以使用官方 Hocuspocus 4.11。客户端安装 `@hocuspocus/provider@4.11.0`，Node 宿主安装 `@hocuspocus/server@4.11.0` 和 `@hocuspocus/extension-database@4.11.0`。两端都安装 `y-protocols@1.0.7` 和 `yjs@13.6.33`。这些可选入口不会在加载普通画布时启动服务。
+单房间只需传入地址、房间、用户及凭证。服务端决定访问权限。凭证回调在重新认证时读取最新值。
 
 ```tsx
-import {createHocuspocusConnector} from '@glowloom/canvas/sync/hocuspocus';
+import {Canvas, useSync} from '@glowloom/canvas';
+
+function Board({
+  roomId,
+  actorId,
+  url,
+  token,
+}: {
+  roomId: string;
+  actorId: string;
+  url: string;
+  token: () => Promise<string>;
+}) {
+  const store = useSync({roomId, actorId, url, token});
+  return <Canvas store={store} />;
+}
+```
+
+共享连接时可显式安装 `@hocuspocus/provider@4.11.0` 并传入 socket。独立 Node 宿主安装 `@hocuspocus/server@4.11.0` 和 `@hocuspocus/extension-database@4.11.0`。
+
+```tsx
+import {createHocuspocusConnector} from '@glowloom/canvas';
 import {HocuspocusProviderWebsocket} from '@hocuspocus/provider';
 
 // 在宿主会话开始时创建一次，退出账号时先卸载各画布，再 socket.destroy()。
@@ -201,7 +217,7 @@ return <Canvas store={sync} />;
 单房间可以传 `url` 代替 `socket`，由 Provider 管理连接。用同一连接接入多房间时，单个房间的退出、拒绝或重试只释放自己的订阅。切换租户时更换 key 和连接。使用全局唯一的房间名，例如按租户和文档 ID 组合。key 仅用于客户端区分会话。鉴权和存储都要检查真实租户与房间的映射。
 
 ```ts
-import {createCanvasServer} from '@glowloom/canvas/sync/server';
+import {createCanvasServer} from '@glowloom/canvas/server';
 
 const server = createCanvasServer({
   port: 1234,
@@ -229,7 +245,7 @@ await server.listen();
 ```ts
 import * as Y from 'yjs';
 import {Awareness} from 'y-protocols/awareness';
-import {createYjsStore, createAwarenessPresence} from '@glowloom/canvas/sync';
+import {createYjsStore, createAwarenessPresence} from '@glowloom/canvas';
 
 export function openBoard(
   initial: Uint8Array,
@@ -276,7 +292,7 @@ export function openBoard(
 在客户端组件中向 `ServiceCanvasWorkspace` 或 `YjsCanvasWorkspace` 传入 `plugins` 和 `onEditorMount`。例如下面的命令同时出现在“更多画布操作”和右键菜单里。
 
 ```ts
-import {definePlugin} from '@glowloom/canvas/react';
+import {definePlugin} from '@glowloom/canvas';
 
 export const insertText = definePlugin({
   id: 'storyboard',
@@ -294,7 +310,7 @@ export const insertText = definePlugin({
 
 - 业务节点可以通过 `nodes` 替换已知类型的显示。新增可持久化的业务类型需要相应的数据合同和准入支持。注册一个 React 组件不会扩展服务端白名单。
 - 移动、单独改标题、删除、解组、选择、视口、撤销和重做走宿主能力。业务创建、分组、连接及定位使用 `glowloom.create(type, position?)`、`glowloom.group()`、`glowloom.connect(from, to)`、`glowloom.focus(id)`。这些是传给 `editor.plugins.run` 的命令名和参数。宿主每次只接受一个受支持的文档操作，批量移动可使用 `moveShapes`。整图替换、任意属性覆盖等请求会被拒绝。
-- 正式画布通过 `useSync({session: client})` 托管已有的 `CanvasYjsLiveSession`。页面保留保存提示、权限变化、业务节点及冲突恢复，SDK 的 `openHocuspocusChannel` 通过官方 Provider 的 Stateless 消息发送业务命令并接收私有回执。Go 负责项目鉴权、写入与投递，Node 处理 Hocuspocus 帧和 Yjs 候选计算。仅在 Go 持久接受后显示已保存。编辑器状态在宿主提交 React 更新后发布，服务端确认以现有协作会话为准。账号或画布变化时重新绑定编辑器，原插件失效。
+- 正式画布通过 `useSync({session: client})` 管理页面会话。页面负责业务节点、草稿、冲突恢复和保存提示。`openHocuspocusChannel(url, name, token)` 返回官方 Provider。认证回调每次生成入房请求。Go 校验后，Node 将连接加入共享只读房间。光标、选区与预览走 Awareness。业务提交和回执走 Stateless，只有 Go 持久化成功才能显示已保存。
 
 ### 本地验证
 

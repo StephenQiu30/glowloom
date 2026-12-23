@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { GitFork } from "lucide-react";
-import type { RecoveryField } from "@glowloom/canvas/recovery";
+import type { RecoveryField } from "@glowloom/canvas";
 import { toast } from "@/components/feedback/notification";
 import { Button } from "@/components/ui/button";
 import {

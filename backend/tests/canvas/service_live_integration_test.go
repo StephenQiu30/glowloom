@@ -174,7 +174,7 @@ func TestIndependentCanvasDatabaseWritesAndDeliversYjs(t *testing.T) {
 	cookies.Header.Set("Origin", origin)
 	cookies.AddCookie(&http.Cookie{Name: "glowloom_access", Value: login.AccessToken})
 	cookies.AddCookie(&http.Cookie{Name: "glowloom_csrf", Value: login.CSRFToken})
-	socketURL := "ws" + strings.TrimPrefix(origin, "http") + "/api/canvases/" + project.CanvasID.String() + "/live?yjs_delta=1"
+	socketURL := "ws" + strings.TrimPrefix(origin, "http") + "/api/internal/canvases/" + project.CanvasID.String() + "/commands"
 	socket := dialCanvasService(ctx, t, socketURL, cookies.Header)
 	liveSend(t, socket, map[string]any{"type": "join", "protocol_version": canvasapp.ProtocolVersion, "client_id": uuid.New(), "scope_id": actor.ScopeID, "csrf_token": login.CSRFToken})
 	joined := readYjsUntil(t, socket, func(packet yjsPacket) bool { return packet.Type == "yjs_snapshot" || packet.Type == "error" })
@@ -260,6 +260,8 @@ func TestIndependentCanvasDatabaseWritesAndDeliversYjs(t *testing.T) {
 
 func dialCanvasService(ctx context.Context, t *testing.T, address string, headers http.Header) *websocket.Conn {
 	t.Helper()
+	headers = headers.Clone()
+	headers.Set("X-Canvas-Runtime", canvasfixture.RuntimeToken)
 	socket, _, err := websocket.Dial(ctx, address, &websocket.DialOptions{HTTPHeader: headers}) //nolint:bodyclose // Dial owns the handshake body.
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = socket.CloseNow() })
