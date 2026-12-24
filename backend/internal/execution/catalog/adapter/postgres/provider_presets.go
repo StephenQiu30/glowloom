@@ -14,12 +14,33 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/adapter/presetvalidation"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/domain"
 	identityapp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
+
+type providerPresetInsertRow struct {
+	ID       uuid.UUID  `gorm:"column:id"`
+	Slug     string     `gorm:"column:slug"`
+	Origin   string     `gorm:"column:origin"`
+	ParentID *uuid.UUID `gorm:"column:parent_id"`
+}
+
+func (providerPresetInsertRow) TableName() string { return "catalog.provider_preset" }
+
+type providerPresetVersionInsertRow struct {
+	ID          uuid.UUID        `gorm:"column:id"`
+	PresetID    uuid.UUID        `gorm:"column:preset_id"`
+	VersionNo   int              `gorm:"column:version_no"`
+	Payload     platformdb.JSONB `gorm:"column:payload;type:jsonb"`
+	ContentHash string           `gorm:"column:content_hash"`
+}
+
+func (providerPresetVersionInsertRow) TableName() string { return "catalog.provider_preset_version" }
 
 func requirePlatformCatalogAdmin(tx *gorm.DB, actors ActorAccessFactory, actor identityapp.Principal) error {
 	if actors == nil || actors(tx) == nil {
@@ -50,14 +71,17 @@ func catalogRequest[T any](ctx context.Context, db *gorm.DB, actors ActorAccessF
 			return err
 		}
 		lockKey := actor.ID.String() + "/" + action + "/" + target.String() + "/" + requestID.String()
-		if err := tx.Exec(`SELECT pg_advisory_xact_lock(hashtextextended(?,0))`, lockKey).Error; err != nil {
+		if err := advisoryXactLock(tx, lockKey); err != nil {
 			return err
 		}
 		var receipt struct {
 			Fingerprint string
-			Result      []byte
+			Result      platformdb.JSONB
 		}
-		r := tx.Raw(`SELECT fingerprint,result FROM catalog.config_request WHERE actor_id=? AND action=? AND target_id=? AND request_id=?`, actor.ID, action, target, requestID).Scan(&receipt)
+		r := tx.Table("catalog.config_request").
+			Select("fingerprint, result").
+			Where("actor_id = ? AND action = ? AND target_id = ? AND request_id = ?", actor.ID, action, target, requestID).
+			Scan(&receipt)
 		if r.Error != nil {
 			return r.Error
 		}
@@ -75,7 +99,14 @@ func catalogRequest[T any](ctx context.Context, db *gorm.DB, actors ActorAccessF
 		if err != nil {
 			return err
 		}
-		if err := tx.Exec(`INSERT INTO catalog.config_request(actor_id,action,target_id,request_id,fingerprint,result) VALUES(?,?,?,?,?,?::jsonb)`, actor.ID, action, target, requestID, fingerprint, string(data)).Error; err != nil {
+		if err := tx.Create(&configRequestInsertRow{
+			ActorID:     actor.ID,
+			Action:      action,
+			TargetID:    target,
+			RequestID:   requestID,
+			Fingerprint: fingerprint,
+			Result:      platformdb.JSONB(data),
+		}).Error; err != nil {
 			return err
 		}
 		if !audit {
@@ -86,7 +117,12 @@ func catalogRequest[T any](ctx context.Context, db *gorm.DB, actors ActorAccessF
 		if err != nil {
 			return err
 		}
-		return tx.Exec(`INSERT INTO infra.outbox(id,topic,partition_key,payload) VALUES(?,'glowloom.audit.recorded',?,?::jsonb)`, eventID, actor.OrgID.String(), string(event)).Error
+		return tx.Create(&outboxInsertRow{
+			ID:           eventID,
+			Topic:        "glowloom.audit.recorded",
+			PartitionKey: actor.OrgID.String(),
+			Payload:      platformdb.JSONB(event),
+		}).Error
 	})
 	if err != nil {
 		return output, fmt.Errorf("catalog %s: %w", action, mapPresetConflict(err))
@@ -110,7 +146,7 @@ type presetRow struct {
 	Revision                    int64
 	Version                     int
 	UpdatedAt                   time.Time
-	Payload                     []byte
+	Payload                     platformdb.JSONB
 }
 
 func (row presetRow) preset() (domain.Preset, error) {
@@ -119,13 +155,15 @@ func (row presetRow) preset() (domain.Preset, error) {
 	return p, err
 }
 
-const presetSelect = `SELECT p.id,p.slug,p.origin,p.parent_id,p.archived,p.emergency_disabled,p.revision,p.update_time AS updated_at,
- v.id AS version_id,v.version_no AS version,v.payload FROM catalog.provider_preset p
- JOIN LATERAL(SELECT * FROM catalog.provider_preset_version WHERE preset_id=p.id ORDER BY version_no DESC LIMIT 1) v ON true`
+func presetQuery(tx *gorm.DB) *gorm.DB {
+	return tx.Table("catalog.provider_preset AS p").
+		Select("p.id, p.slug, p.origin, p.parent_id, p.archived, p.emergency_disabled, p.revision, p.update_time AS updated_at, v.id AS version_id, v.version_no AS version, v.payload").
+		Joins("JOIN LATERAL (SELECT * FROM catalog.provider_preset_version WHERE preset_id = p.id ORDER BY version_no DESC LIMIT 1) v ON true")
+}
 
 func readPreset(tx *gorm.DB, id uuid.UUID) (domain.Preset, error) {
 	var row presetRow
-	r := tx.Raw(presetSelect+` WHERE p.id=?`, id).Scan(&row)
+	r := presetQuery(tx).Where("p.id = ?", id).Scan(&row)
 	if r.Error != nil {
 		return domain.Preset{}, r.Error
 	}
@@ -148,7 +186,7 @@ func (s *Store) ListPresets(ctx context.Context, actor identityapp.Principal) ([
 			return err
 		}
 		var rows []presetRow
-		if err := tx.Raw(presetSelect + ` ORDER BY p.origin,p.slug LIMIT 200`).Scan(&rows).Error; err != nil {
+		if err := presetQuery(tx).Order("p.origin, p.slug").Limit(200).Scan(&rows).Error; err != nil {
 			return err
 		}
 		for _, row := range rows {
@@ -179,7 +217,11 @@ func (s *Store) SavePreset(ctx context.Context, actor identityapp.Principal, inp
 			id = uuid.New()
 			if input.ParentID != nil {
 				var present int
-				r := tx.Raw(`SELECT 1 FROM catalog.provider_preset WHERE id=? AND NOT archived AND NOT emergency_disabled FOR SHARE`, *input.ParentID).Scan(&present)
+				r := tx.Table("catalog.provider_preset").
+					Select("1").
+					Where("id = ? AND NOT archived AND NOT emergency_disabled", *input.ParentID).
+					Clauses(clause.Locking{Strength: "SHARE"}).
+					Scan(&present)
 				if r.Error != nil {
 					return domain.Preset{}, r.Error
 				}
@@ -187,18 +229,31 @@ func (s *Store) SavePreset(ctx context.Context, actor identityapp.Principal, inp
 					return domain.Preset{}, application.ErrPresetUnavailable
 				}
 			}
-			if err := tx.Exec(`INSERT INTO catalog.provider_preset(id,slug,origin,parent_id) VALUES(?,?,'custom',?)`, id, input.Slug, input.ParentID).Error; err != nil {
+			if err := tx.Create(&providerPresetInsertRow{
+				ID:       id,
+				Slug:     input.Slug,
+				Origin:   "custom",
+				ParentID: input.ParentID,
+			}).Error; err != nil {
 				return domain.Preset{}, err
 			}
 		} else {
-			r := tx.Exec(`UPDATE catalog.provider_preset SET revision=revision+1,update_time=now() WHERE id=? AND slug=? AND origin='custom' AND revision=? AND NOT archived AND NOT emergency_disabled`, id, input.Slug, input.ExpectedRevision)
+			r := tx.Table("catalog.provider_preset").
+				Where("id = ? AND slug = ? AND origin = 'custom' AND revision = ? AND NOT archived AND NOT emergency_disabled", id, input.Slug, input.ExpectedRevision).
+				Updates(map[string]any{
+					"revision":    gorm.Expr("revision + 1"),
+					"update_time": gorm.Expr("now()"),
+				})
 			if r.Error != nil {
 				return domain.Preset{}, r.Error
 			}
 			if r.RowsAffected != 1 {
 				return domain.Preset{}, application.ErrPresetConflict
 			}
-			if err := tx.Raw(`SELECT COALESCE(max(version_no),0)+1 FROM catalog.provider_preset_version WHERE preset_id=?`, id).Scan(&version).Error; err != nil {
+			if err := tx.Table("catalog.provider_preset_version").
+				Select("COALESCE(max(version_no), 0) + 1").
+				Where("preset_id = ?", id).
+				Scan(&version).Error; err != nil {
 				return domain.Preset{}, err
 			}
 		}
@@ -207,7 +262,13 @@ func (s *Store) SavePreset(ctx context.Context, actor identityapp.Principal, inp
 			return domain.Preset{}, err
 		}
 		versionID := uuid.New()
-		if err := tx.Exec(`INSERT INTO catalog.provider_preset_version(id,preset_id,version_no,payload,content_hash) VALUES(?,?,?,?::jsonb,?)`, versionID, id, version, string(payload), input.Document.Digest()).Error; err != nil {
+		if err := tx.Create(&providerPresetVersionInsertRow{
+			ID:          versionID,
+			PresetID:    id,
+			VersionNo:   version,
+			Payload:     platformdb.JSONB(payload),
+			ContentHash: input.Document.Digest(),
+		}).Error; err != nil {
 			return domain.Preset{}, err
 		}
 		if err := copyModelPresets(tx, id, versionID, input.Document); err != nil {
@@ -220,7 +281,14 @@ func (s *Store) SavePreset(ctx context.Context, actor identityapp.Principal, inp
 // SetPresetState does not alter connections already pinned to immutable versions.
 func (s *Store) SetPresetState(ctx context.Context, actor identityapp.Principal, id uuid.UUID, input application.PresetStateInput) (domain.Preset, error) {
 	return catalogMutation(ctx, s.db, s.actors, actor, "preset.state", id, input.RequestID, input, func(tx *gorm.DB) (domain.Preset, error) {
-		r := tx.Exec(`UPDATE catalog.provider_preset SET archived=?,emergency_disabled=?,revision=revision+1,update_time=now() WHERE id=? AND revision=?`, input.Archived, input.EmergencyDisabled, id, input.ExpectedRevision)
+		r := tx.Table("catalog.provider_preset").
+			Where("id = ? AND revision = ?", id, input.ExpectedRevision).
+			Updates(map[string]any{
+				"archived":           input.Archived,
+				"emergency_disabled": input.EmergencyDisabled,
+				"revision":           gorm.Expr("revision + 1"),
+				"update_time":        gorm.Expr("now()"),
+			})
 		if r.Error != nil {
 			return domain.Preset{}, r.Error
 		}
@@ -234,8 +302,16 @@ func (s *Store) SetPresetState(ctx context.Context, actor identityapp.Principal,
 // ConnectPreset atomically creates the disabled provider and its initial snapshot.
 func (s *Store) ConnectPreset(ctx context.Context, actor identityapp.Principal, id uuid.UUID, input application.ConnectPresetInput) (application.PresetConnection, error) {
 	return catalogMutation(ctx, s.db, s.actors, actor, "preset.connect", id, input.RequestID, input, func(tx *gorm.DB) (application.PresetConnection, error) {
-		var row struct{ Payload []byte }
-		r := tx.Raw(`SELECT v.payload FROM catalog.provider_preset p JOIN catalog.provider_preset_version v ON v.preset_id=p.id WHERE p.id=? AND v.id=? AND NOT p.archived AND NOT p.emergency_disabled AND (NOT ? OR v.version_no=(SELECT max(latest.version_no) FROM catalog.provider_preset_version latest WHERE latest.preset_id=p.id)) FOR SHARE OF p`, id, input.VersionID, input.SelectedModelsOnly).Scan(&row)
+		var row struct{ Payload platformdb.JSONB }
+		latestSub := tx.Table("catalog.provider_preset_version AS latest").
+			Select("max(latest.version_no)").
+			Where("latest.preset_id = p.id")
+		r := tx.Table("catalog.provider_preset AS p").
+			Select("v.payload").
+			Joins("JOIN catalog.provider_preset_version v ON v.preset_id = p.id").
+			Where("p.id = ? AND v.id = ? AND NOT p.archived AND NOT p.emergency_disabled AND (NOT ? OR v.version_no = (?))", id, input.VersionID, input.SelectedModelsOnly, latestSub).
+			Clauses(clause.Locking{Strength: "SHARE", Table: clause.Table{Name: "p"}}).
+			Scan(&row)
 		if r.Error != nil {
 			return application.PresetConnection{}, r.Error
 		}
@@ -311,7 +387,17 @@ func (s *Store) ConnectPreset(ctx context.Context, actor identityapp.Principal, 
 			return application.PresetConnection{}, err
 		}
 		providerID, configID := uuid.New(), uuid.New()
-		if err := tx.Exec(`INSERT INTO catalog.provider(id,key,name,adapter_key,region,status,concurrency_limit,rate_limit_per_min,logo_asset_id) VALUES(?,?,?,?,?,'disabled',?,?,?)`, providerID, input.Key, input.Name, config.AdapterKey, config.Region, config.ConcurrencyLimit, config.RateLimitPerMin, input.LogoAssetID).Error; err != nil {
+		if err := tx.Table("catalog.provider").Create(map[string]any{
+			"id":                 providerID,
+			"key":                input.Key,
+			"name":               input.Name,
+			"adapter_key":        config.AdapterKey,
+			"region":             config.Region,
+			"status":             "disabled",
+			"concurrency_limit":  config.ConcurrencyLimit,
+			"rate_limit_per_min": config.RateLimitPerMin,
+			"logo_asset_id":      input.LogoAssetID,
+		}).Error; err != nil {
 			return application.PresetConnection{}, err
 		}
 		payload, err := json.Marshal(config)
@@ -319,10 +405,19 @@ func (s *Store) ConnectPreset(ctx context.Context, actor identityapp.Principal, 
 			return application.PresetConnection{}, err
 		}
 		hash := sha256.Sum256(payload)
-		if err := tx.Exec(`INSERT INTO catalog.provider_config_version(id,provider_id,preset_version_id,version_no,config,content_hash) VALUES(?,?,?,1,?::jsonb,?)`, configID, providerID, input.VersionID, string(payload), hex.EncodeToString(hash[:])).Error; err != nil {
+		if err := tx.Create(&providerConfigVersionInsertRow{
+			ID:              configID,
+			ProviderID:      providerID,
+			PresetVersionID: &input.VersionID,
+			VersionNo:       1,
+			Config:          platformdb.JSONB(payload),
+			ContentHash:     hex.EncodeToString(hash[:]),
+		}).Error; err != nil {
 			return application.PresetConnection{}, err
 		}
-		if err := tx.Exec(`UPDATE catalog.provider SET current_config_version_id=? WHERE id=?`, configID, providerID).Error; err != nil {
+		if err := tx.Table("catalog.provider").
+			Where("id = ?", providerID).
+			Update("current_config_version_id", configID).Error; err != nil {
 			return application.PresetConnection{}, err
 		}
 		if input.SelectedModelsOnly {

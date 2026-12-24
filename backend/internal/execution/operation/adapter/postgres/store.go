@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/domain"
@@ -161,15 +162,11 @@ func (s *Store) FindBatch(ctx context.Context, actor identityapp.Principal, proj
 		if err := s.requireProject(tx, actor, projectID, false); err != nil {
 			return err
 		}
-		result := tx.Raw(`
-			SELECT b.id, b.project_id, b.kind, b.scope, b.status,
-			       b.total_count, b.succeeded_count, b.failed_count,
-			       b.unknown_count, b.quote_total_micros
-			FROM operation.batch AS b
-			JOIN workspace.project AS p ON p.id = b.project_id
-			WHERE b.id = ?::uuid AND b.project_id = ?::uuid AND p.org_id = ?::uuid
-			  AND NOT b.is_delete AND NOT p.is_delete
-		`, batchID.String(), projectID.String(), actor.OrgID.String()).Scan(&row)
+		result := tx.Table("operation.batch AS b").
+			Select("b.id, b.project_id, b.kind, b.scope, b.status, b.total_count, b.succeeded_count, b.failed_count, b.unknown_count, b.quote_total_micros").
+			Joins("JOIN workspace.project AS p ON p.id = b.project_id").
+			Where("b.id = ? AND b.project_id = ? AND p.org_id = ? AND NOT b.is_delete AND NOT p.is_delete", batchID, projectID, actor.OrgID).
+			Scan(&row)
 		if result.Error != nil {
 			return fmt.Errorf("read batch: %w", result.Error)
 		}
@@ -201,19 +198,11 @@ func (s *Store) FindOperation(ctx context.Context, actor identityapp.Principal, 
 		if err := s.requireProject(tx, actor, projectID, false); err != nil {
 			return err
 		}
-		result := tx.Raw(`
-			SELECT o.id, o.project_id, o.batch_id, o.target_type, o.target_id,
-			       o.target_key, o.target_version_no, o.capability, o.mode,
-			       o.model_profile_version_id, o.price_rule_version_id, o.params,
-			       o.output_count, o.input_hash, o.origin, o.status, o.quote_micros,
-			       o.quote_detail, o.quote_expires_at, o.reused_from_id,
-			       o.force_regenerate, o.reservation_id, o.confirmed_at,
-			       o.settled_micros, o.region, o.create_time, o.source_context
-			FROM operation.operation AS o
-			JOIN workspace.project AS p ON p.id = o.project_id
-			WHERE o.id = ?::uuid AND o.project_id = ?::uuid AND p.org_id = ?::uuid
-			  AND NOT o.is_delete AND NOT p.is_delete
-		`, operationID.String(), projectID.String(), actor.OrgID.String()).Scan(&row)
+		result := tx.Table("operation.operation AS o").
+			Select("o.id, o.project_id, o.batch_id, o.target_type, o.target_id, o.target_key, o.target_version_no, o.capability, o.mode, o.model_profile_version_id, o.price_rule_version_id, o.params, o.output_count, o.input_hash, o.origin, o.status, o.quote_micros, o.quote_detail, o.quote_expires_at, o.reused_from_id, o.force_regenerate, o.reservation_id, o.confirmed_at, o.settled_micros, o.region, o.create_time, o.source_context").
+			Joins("JOIN workspace.project AS p ON p.id = o.project_id").
+			Where("o.id = ? AND o.project_id = ? AND p.org_id = ? AND NOT o.is_delete AND NOT p.is_delete", operationID, projectID, actor.OrgID).
+			Scan(&row)
 		if result.Error != nil {
 			return fmt.Errorf("read operation: %w", result.Error)
 		}
@@ -251,26 +240,23 @@ func (s *Store) FindOperationInputs(ctx context.Context, actor identityapp.Princ
 			return err
 		}
 		var visible int
-		result := tx.Raw(`
-			SELECT 1 FROM operation.operation AS o
-			JOIN workspace.project AS p ON p.id = o.project_id
-			WHERE o.id = ?::uuid AND o.project_id = ?::uuid AND p.org_id = ?::uuid
-			  AND NOT o.is_delete AND NOT p.is_delete
-			FOR SHARE OF o, p
-		`, operationID.String(), projectID.String(), actor.OrgID.String()).Scan(&visible)
+		result := tx.Table("operation.operation AS o").
+			Select("1").
+			Joins("JOIN workspace.project AS p ON p.id = o.project_id").
+			Where("o.id = ? AND o.project_id = ? AND p.org_id = ? AND NOT o.is_delete AND NOT p.is_delete", operationID, projectID, actor.OrgID).
+			Clauses(clause.Locking{Strength: "SHARE", Table: clause.Table{Name: "o, p", Raw: true}}).
+			Scan(&visible)
 		if result.Error != nil {
 			return fmt.Errorf("check operation input scope: %w", result.Error)
 		}
 		if result.RowsAffected != 1 {
 			return ErrNotFound
 		}
-		result = tx.Raw(`
-			SELECT i.id, i.operation_id, i.seq_no, i.role, i.ref_type,
-			       i.ref_id, i.ref_version, i.text_value, i.media_asset_id, i.mask_asset_id
-			FROM operation.operation_input AS i
-			WHERE i.operation_id = ?::uuid AND NOT i.is_delete
-			ORDER BY i.seq_no
-		`, operationID.String()).Scan(&rows)
+		result = tx.Table("operation.operation_input AS i").
+			Select("i.id, i.operation_id, i.seq_no, i.role, i.ref_type, i.ref_id, i.ref_version, i.text_value, i.media_asset_id, i.mask_asset_id").
+			Where("i.operation_id = ? AND NOT i.is_delete", operationID).
+			Order("i.seq_no").
+			Scan(&rows)
 		if result.Error != nil {
 			return fmt.Errorf("read operation inputs: %w", result.Error)
 		}

@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	auditapp "github.com/StephenQiu30/glowloom-server/backend/internal/audit/application"
 	billingapp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/billing/application"
@@ -18,6 +19,7 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/domain"
 	identityapp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 	inbox "github.com/StephenQiu30/glowloom-server/backend/internal/infra/inbox/application"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
 
 // QuoteStaleError carries the ordered reasons observed while the quote is locked.
@@ -69,20 +71,21 @@ func (s *Store) confirmSingleQuote(ctx context.Context, actor identityapp.Princi
 			return err
 		}
 		var row operationRow
-		read := tx.Raw(`
-			SELECT o.id, o.project_id, o.batch_id, o.target_type, o.target_id,
-			       o.target_key, o.target_version_no, o.capability, o.mode,
-			       o.model_profile_version_id, o.price_rule_version_id, o.params,
-			       o.output_count, o.input_hash, o.origin, o.status, o.quote_micros,
-			       o.quote_detail, o.quote_expires_at, o.reused_from_id,
-			       o.force_regenerate, o.reservation_id, o.confirmed_at,
-			       o.settled_micros, o.region, o.create_time, o.source_context
-			FROM operation.operation AS o
-			JOIN workspace.project AS p ON p.id = o.project_id
-			WHERE o.id = ?::uuid AND o.project_id = ?::uuid AND p.org_id = ?::uuid
-			  AND p.status = 'active' AND NOT p.is_delete AND NOT o.is_delete
-			FOR UPDATE OF o FOR SHARE OF p
-		`, input.OperationID.String(), input.ProjectID.String(), actor.OrgID.String()).Scan(&row)
+		read := tx.Table("operation.operation AS o").
+			Select(`o.id, o.project_id, o.batch_id, o.target_type, o.target_id,
+				o.target_key, o.target_version_no, o.capability, o.mode,
+				o.model_profile_version_id, o.price_rule_version_id, o.params,
+				o.output_count, o.input_hash, o.origin, o.status, o.quote_micros,
+				o.quote_detail, o.quote_expires_at, o.reused_from_id,
+				o.force_regenerate, o.reservation_id, o.confirmed_at,
+				o.settled_micros, o.region, o.create_time, o.source_context`).
+			Joins("JOIN workspace.project AS p ON p.id = o.project_id").
+			Where("o.id = ? AND o.project_id = ? AND p.org_id = ? AND p.status = 'active' AND NOT p.is_delete AND NOT o.is_delete", input.OperationID, input.ProjectID, actor.OrgID).
+			Clauses(
+				clause.Locking{Strength: "UPDATE", Table: clause.Table{Name: "o"}},
+				clause.Locking{Strength: "SHARE", Table: clause.Table{Name: "p"}},
+			).
+			Scan(&row)
 		if read.Error != nil {
 			return fmt.Errorf("lock quote to confirm: %w", read.Error)
 		}
@@ -134,11 +137,13 @@ func (s *Store) confirmSingleQuote(ctx context.Context, actor identityapp.Princi
 			return err
 		}
 		if len(reasons) > 0 {
-			write := tx.Exec(`
-				UPDATE operation.operation
-				SET status = 'expired', failure_code = ?, update_time = ?
-				WHERE id = ?::uuid AND project_id = ?::uuid AND status = 'quoted'
-			`, reasons[0], confirmedAt, quoted.ID.String(), quoted.ProjectID.String())
+			write := tx.Table("operation.operation").
+				Where("id = ? AND project_id = ? AND status = 'quoted'", quoted.ID, quoted.ProjectID).
+				Updates(map[string]any{
+					"status":       "expired",
+					"failure_code": reasons[0],
+					"update_time":  confirmedAt,
+				})
 			if write.Error != nil {
 				return fmt.Errorf("expire stale quote: %w", write.Error)
 			}
@@ -152,11 +157,11 @@ func (s *Store) confirmSingleQuote(ctx context.Context, actor identityapp.Princi
 			return err
 		}
 		var model struct{ ModelKey string }
-		read = tx.Raw(`
-			SELECT m.model_key FROM catalog.model_profile_version AS v
-			JOIN catalog.model_profile AS m ON m.id = v.model_profile_id
-			WHERE v.id = ?::uuid AND NOT v.is_delete AND NOT m.is_delete
-		`, quoted.ModelProfileVersionID.String()).Scan(&model)
+		read = tx.Table("catalog.model_profile_version AS v").
+			Select("m.model_key").
+			Joins("JOIN catalog.model_profile AS m ON m.id = v.model_profile_id").
+			Where("v.id = ? AND NOT v.is_delete AND NOT m.is_delete", *quoted.ModelProfileVersionID).
+			Scan(&model)
 		if read.Error != nil {
 			return fmt.Errorf("read confirmation model key: %w", read.Error)
 		}
@@ -169,10 +174,14 @@ func (s *Store) confirmSingleQuote(ctx context.Context, actor identityapp.Princi
 		}
 		if !commercial {
 			// Administrative trials have their own frozen and rechecked supplier ceiling.
-			if err := tx.Raw(`SELECT EXISTS(SELECT 1 FROM operation.provider_trial WHERE operation_id=? AND actor_id=?)`,
-				quoted.ID, actor.ID).Row().Scan(&commercial); err != nil {
+			var trialCount int64
+			if err := tx.Table("operation.provider_trial").
+				Where("operation_id = ? AND actor_id = ?", quoted.ID, actor.ID).
+				Limit(1).
+				Count(&trialCount).Error; err != nil {
 				return err
 			}
+			commercial = trialCount > 0
 		}
 		var costs application.QuoteCostDetail
 		if len(quoted.QuoteDetail) != 0 {
@@ -206,15 +215,17 @@ func (s *Store) confirmSingleQuote(ctx context.Context, actor identityapp.Princi
 		if len(reasons) > 0 {
 			return &QuoteStaleError{Reasons: reasons}
 		}
-		write := tx.Exec(`
-			UPDATE operation.operation
-			SET status = 'confirmed', reservation_id = ?::uuid,
-			    confirmed_at = ?, confirmed_by = ?::uuid,
-			    provider_request_key = ?, workflow_id = ?, update_time = ?
-			WHERE id = ?::uuid AND project_id = ?::uuid AND status = 'quoted'
-		`, reserve.ReservationID.String(), confirmedAt, actor.ID.String(),
-			"lv-"+quoted.ID.String(), "operation/"+quoted.ID.String(), confirmedAt,
-			quoted.ID.String(), quoted.ProjectID.String())
+		write := tx.Table("operation.operation").
+			Where("id = ? AND project_id = ? AND status = 'quoted'", quoted.ID, quoted.ProjectID).
+			Updates(map[string]any{
+				"status":               "confirmed",
+				"reservation_id":       reserve.ReservationID,
+				"confirmed_at":         confirmedAt,
+				"confirmed_by":         actor.ID,
+				"provider_request_key": "lv-" + quoted.ID.String(),
+				"workflow_id":          "operation/" + quoted.ID.String(),
+				"update_time":          confirmedAt,
+			})
 		if write.Error != nil {
 			return fmt.Errorf("confirm quoted operation: %w", write.Error)
 		}
@@ -222,7 +233,9 @@ func (s *Store) confirmSingleQuote(ctx context.Context, actor identityapp.Princi
 			return domain.ErrQuoteNotConfirmable
 		}
 		if submissionID != nil {
-			if err := tx.Exec(`UPDATE operation.prompt_submission SET state='accepted' WHERE id=?`, *submissionID).Error; err != nil {
+			if err := tx.Table("operation.prompt_submission").
+				Where("id = ?", *submissionID).
+				Update("state", "accepted").Error; err != nil {
 				return err
 			}
 		}
@@ -239,10 +252,12 @@ func (s *Store) confirmSingleQuote(ctx context.Context, actor identityapp.Princi
 					return fmt.Errorf("validate confirmation audit: %w", err)
 				}
 			}
-			write = tx.Exec(`
-				INSERT INTO infra.outbox (id, topic, partition_key, payload)
-				VALUES (?::uuid, ?, ?, ?::jsonb)
-			`, event.ID.String(), event.Topic, event.PartitionKey, string(event.Payload))
+			write = tx.Table("infra.outbox").Create(map[string]any{
+				"id":            event.ID,
+				"topic":         event.Topic,
+				"partition_key": event.PartitionKey,
+				"payload":       platformdb.JSONB(event.Payload),
+			})
 			if write.Error != nil {
 				return fmt.Errorf("insert confirmation event: %w", write.Error)
 			}

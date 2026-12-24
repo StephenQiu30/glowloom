@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
@@ -35,10 +36,11 @@ func (s *Store) CheckSubmissionInputs(ctx context.Context, operationID uuid.UUID
 			return err
 		}
 		var operation struct{ ProjectID uuid.UUID }
-		result := tx.Raw(`
-			SELECT project_id FROM operation.operation
-			WHERE id = ?::uuid AND NOT is_delete FOR SHARE
-		`, operationID.String()).Scan(&operation)
+		result := tx.Table("operation.operation").
+			Select("project_id").
+			Where("id = ? AND NOT is_delete", operationID).
+			Clauses(clause.Locking{Strength: "SHARE"}).
+			Scan(&operation)
 		if result.Error != nil {
 			return fmt.Errorf("read submission operation: %w", result.Error)
 		}
@@ -59,12 +61,11 @@ func (s *Store) checkWorkflowInputsForSubmission(tx *gorm.DB, operationID, proje
 		actor = actors[0]
 	}
 	var inputs []operationInputRow
-	result := tx.Raw(`
-		SELECT id,operation_id,seq_no,role,ref_type,ref_id,ref_version,text_value,media_asset_id,mask_asset_id
-		FROM operation.operation_input
-		WHERE operation_id = ?::uuid AND NOT is_delete
-		ORDER BY seq_no
-	`, operationID.String()).Scan(&inputs)
+	result := tx.Table("operation.operation_input").
+		Select("id, operation_id, seq_no, role, ref_type, ref_id, ref_version, text_value, media_asset_id, mask_asset_id").
+		Where("operation_id = ? AND NOT is_delete", operationID).
+		Order("seq_no").
+		Scan(&inputs)
 	if result.Error != nil {
 		return fmt.Errorf("read frozen submission media: %w", result.Error)
 	}
@@ -106,12 +107,11 @@ func (s *Store) checkWorkflowInputsForSubmission(tx *gorm.DB, operationID, proje
 			ConsentRecordID    *uuid.UUID
 			SHA256             *string
 		}
-		result = tx.Raw(`
-			SELECT status, moderation_status, contains_real_person, consent_record_id, sha256
-			FROM media.media_asset
-			WHERE id = ?::uuid AND project_id = ?::uuid AND NOT is_delete
-			FOR SHARE
-		`, id.String(), projectID.String()).Scan(&asset)
+		result = tx.Table("media.media_asset").
+			Select("status, moderation_status, contains_real_person, consent_record_id, sha256").
+			Where("id = ? AND project_id = ? AND NOT is_delete", id, projectID).
+			Clauses(clause.Locking{Strength: "SHARE"}).
+			Scan(&asset)
 		if result.Error != nil {
 			return fmt.Errorf("lock frozen submission asset: %w", result.Error)
 		}

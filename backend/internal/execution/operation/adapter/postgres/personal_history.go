@@ -106,9 +106,8 @@ func (s *Store) ListPersonalHistory(ctx context.Context, actor identityapp.Princ
 	var page application.PersonalHistoryPage
 	err := db.ReadSnapshot(ctx, s.db, func(tx *gorm.DB) error {
 		page = application.PersonalHistoryPage{Items: []application.PersonalHistoryItem{}}
-		query, args := personalHistorySQL(actor, input)
-		var rows []personalHistoryRow
-		if err := tx.Raw(query, args...).Scan(&rows).Error; err != nil {
+		rows, err := readPersonalHistoryRowsCTE(tx, actor, input)
+		if err != nil {
 			return fmt.Errorf("read personal operation history: %w", err)
 		}
 		authorized := make(map[uuid.UUID]bool)
@@ -152,20 +151,8 @@ func (s *Store) ListPersonalHistory(ctx context.Context, actor identityapp.Princ
 		if len(ids) == 0 {
 			return nil
 		}
-		var outputs []struct {
-			OperationID        uuid.UUID
-			Output             application.PersonalHistoryOutput `gorm:"embedded"`
-			SuperResolution    bool
-			FrameInterpolation bool
-		}
-		cte, args := personalHistoryCTE(actor)
-		filter, filterArgs := personalOutputFilter(input, "candidate")
-		if filter != "" {
-			filter = " AND (candidate.capability LIKE 'video.%' OR (" + strings.TrimPrefix(filter, " AND ") + "))"
-		}
-		args = append(args, ids)
-		args = append(args, filterArgs...)
-		if err := tx.Raw(cte+`SELECT candidate.* FROM history_outputs candidate WHERE candidate.operation_id IN ? AND candidate.id IS NOT NULL`+filter+` ORDER BY candidate.operation_id,candidate.sequence,candidate.id`, args...).Scan(&outputs).Error; err != nil {
+		outputs, err := readPersonalHistoryOutputsCTE(tx, actor, input, ids)
+		if err != nil {
 			return fmt.Errorf("read personal history outputs: %w", err)
 		}
 
@@ -193,3 +180,34 @@ func (s *Store) ListPersonalHistory(ctx context.Context, actor identityapp.Princ
 }
 
 var _ application.PersonalHistoryStore = (*Store)(nil)
+
+// readPersonalHistoryRowsCTE executes the personal history multi-CTE query using
+// CROSS JOIN LATERAL jsonb_array_elements, which GORM query builders cannot express.
+func readPersonalHistoryRowsCTE(tx *gorm.DB, actor identityapp.Principal, input application.PersonalHistoryInput) ([]personalHistoryRow, error) {
+	query, args := personalHistorySQL(actor, input)
+	var rows []personalHistoryRow
+	err := tx.Raw(query, args...).Scan(&rows).Error
+	return rows, err
+}
+
+type personalHistoryOutputRow struct {
+	OperationID        uuid.UUID
+	Output             application.PersonalHistoryOutput `gorm:"embedded"`
+	SuperResolution    bool
+	FrameInterpolation bool
+}
+
+// readPersonalHistoryOutputsCTE executes the personal history outputs multi-CTE query
+// using CROSS JOIN LATERAL jsonb_array_elements, which GORM query builders cannot express.
+func readPersonalHistoryOutputsCTE(tx *gorm.DB, actor identityapp.Principal, input application.PersonalHistoryInput, ids []uuid.UUID) ([]personalHistoryOutputRow, error) {
+	var outputs []personalHistoryOutputRow
+	cte, args := personalHistoryCTE(actor)
+	filter, filterArgs := personalOutputFilter(input, "candidate")
+	if filter != "" {
+		filter = " AND (candidate.capability LIKE 'video.%' OR (" + strings.TrimPrefix(filter, " AND ") + "))"
+	}
+	args = append(args, ids)
+	args = append(args, filterArgs...)
+	err := tx.Raw(cte+`SELECT candidate.* FROM history_outputs candidate WHERE candidate.operation_id IN ? AND candidate.id IS NOT NULL`+filter+` ORDER BY candidate.operation_id,candidate.sequence,candidate.id`, args...).Scan(&outputs).Error
+	return outputs, err
+}

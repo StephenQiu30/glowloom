@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/domain"
@@ -31,10 +32,11 @@ func (s *Store) MarkQueuedWorkflowOperationCancelling(ctx context.Context, batch
 			Status            string
 			CancelRequestedAt *time.Time
 		}
-		read := tx.Raw(`
-			SELECT project_id, status, cancel_requested_at FROM operation.batch
-			WHERE id = ?::uuid AND NOT is_delete FOR UPDATE
-		`, batchID.String()).Scan(&batch)
+		read := tx.Table("operation.batch").
+			Select("project_id, status, cancel_requested_at").
+			Where("id = ? AND NOT is_delete", batchID).
+			Clauses(clause.Locking{Strength: "UPDATE"}).
+			Scan(&batch)
 		if read.Error != nil {
 			return fmt.Errorf("lock batch cancellation intent: %w", read.Error)
 		}
@@ -47,10 +49,11 @@ func (s *Store) MarkQueuedWorkflowOperationCancelling(ctx context.Context, batch
 			ReservationID *uuid.UUID
 			WorkflowID    *string
 		}
-		read = tx.Raw(`
-			SELECT status, reservation_id, workflow_id FROM operation.operation
-			WHERE id = ?::uuid AND batch_id = ?::uuid AND project_id = ?::uuid AND NOT is_delete FOR UPDATE
-		`, operationID.String(), batchID.String(), batch.ProjectID.String()).Scan(&item)
+		read = tx.Table("operation.operation").
+			Select("status, reservation_id, workflow_id").
+			Where("id = ? AND batch_id = ? AND project_id = ? AND NOT is_delete", operationID, batchID, batch.ProjectID).
+			Clauses(clause.Locking{Strength: "UPDATE"}).
+			Scan(&item)
 		if read.Error != nil {
 			return fmt.Errorf("lock queued batch child: %w", read.Error)
 		}
@@ -58,13 +61,14 @@ func (s *Store) MarkQueuedWorkflowOperationCancelling(ctx context.Context, batch
 			item.WorkflowID == nil || *item.WorkflowID != "operation/"+operationID.String() {
 			return application.ErrInvalidWorkflowBatch
 		}
-		var called bool
-		if err := tx.Raw(`SELECT EXISTS (
-			SELECT 1 FROM operation.provider_call WHERE operation_id = ?::uuid AND NOT is_delete
-		)`, operationID.String()).Scan(&called).Error; err != nil {
+		var callCount int64
+		if err := tx.Table("operation.provider_call").
+			Where("operation_id = ? AND NOT is_delete", operationID).
+			Limit(1).
+			Count(&callCount).Error; err != nil {
 			return fmt.Errorf("check queued child provider calls: %w", err)
 		}
-		if called {
+		if callCount > 0 {
 			return nil
 		}
 		switch domain.Status(item.Status) {

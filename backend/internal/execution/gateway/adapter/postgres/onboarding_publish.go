@@ -7,9 +7,11 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
 
 type onboardingAdmission func(context.Context, *gorm.DB, domain.Call) error
@@ -75,7 +77,7 @@ func (s *Store) PublishVerified(ctx context.Context, id uuid.UUID) error {
 		}
 		if err = checkPrevious(tx, row, work.Model); err != nil {
 			if errors.Is(err, domain.ErrConflict) {
-				return tx.Exec("UPDATE ai.onboarding SET state='stale' WHERE id=?", id).Error
+				return tx.Table("ai.onboarding").Where("id=?", id).Update("state", "stale").Error
 			}
 			return err
 		}
@@ -95,11 +97,11 @@ func (s *Store) PublishVerified(ctx context.Context, id uuid.UUID) error {
 				return domain.ErrBudget
 			}
 			if work.Model.Protocol == "media" {
-				var archived bool
-				if err := tx.Raw("SELECT EXISTS(SELECT 1 FROM ai.output WHERE request_id=? AND state IN ('pending','ready'))", call.ID).Row().Scan(&archived); err != nil {
+				var count int64
+				if err := tx.Table("ai.output").Where("request_id=? AND state IN ('pending','ready')", call.ID).Limit(1).Count(&count).Error; err != nil {
 					return err
 				}
-				if !archived {
+				if count == 0 {
 					return domain.ErrUnknown
 				}
 			}
@@ -117,7 +119,12 @@ func activateOnboarding(tx *gorm.DB, row onboardingRow, work OnboardingWork) err
 	// Check and hold the precise credential and route through alias activation.
 	route := work.Input.Route
 	var eligible struct{ ID uuid.UUID }
-	q := tx.Raw("SELECT r.id FROM ai.route r JOIN ai.credential c ON c.id=r.credential_id WHERE r.id=? AND r.deleted_at IS NULL AND r.model_id=? AND NOT r.enabled AND c.state='active' FOR UPDATE OF r FOR SHARE OF c", route.ID, work.Model.ID).Scan(&eligible)
+	q := tx.Table("ai.route AS r").
+		Select("r.id").
+		Joins("JOIN ai.credential c ON c.id=r.credential_id").
+		Where("r.id=? AND r.deleted_at IS NULL AND r.model_id=? AND NOT r.enabled AND c.state='active'", route.ID, work.Model.ID).
+		Clauses(clause.Locking{Strength: "UPDATE", Table: clause.Table{Name: "r", Raw: true}, Options: "FOR SHARE OF c"}).
+		Scan(&eligible)
 	if q.Error != nil {
 		return q.Error
 	}
@@ -125,32 +132,41 @@ func activateOnboarding(tx *gorm.DB, row onboardingRow, work OnboardingWork) err
 		return domain.ErrUnavailable
 	}
 	if work.Input.Replacement != uuid.Nil {
-		changed := tx.Exec("UPDATE ai.route SET enabled=false WHERE id=? AND model_id=? AND enabled", work.Input.Replacement, work.Model.ID)
+		changed := tx.Table("ai.route").Where("id=? AND model_id=? AND enabled", work.Input.Replacement, work.Model.ID).Update("enabled", false)
 		if changed.Error != nil {
 			return changed.Error
 		}
 		if changed.RowsAffected != 1 {
-			return tx.Exec("UPDATE ai.onboarding SET state='stale' WHERE id=?", id).Error
+			return tx.Table("ai.onboarding").Where("id=?", id).Update("state", "stale").Error
 		}
 	}
 	if row.PreviousModelID != nil && *row.PreviousModelID != work.Model.ID {
-		if err := tx.Exec("UPDATE ai.model SET enabled=false WHERE id=? AND enabled", *row.PreviousModelID).Error; err != nil {
+		if err := tx.Table("ai.model").Where("id=? AND enabled", *row.PreviousModelID).Update("enabled", false).Error; err != nil {
 			return err
 		}
 	}
-	if err := tx.Exec("UPDATE ai.model SET enabled=true,draft=false WHERE id=?", work.Model.ID).Error; err != nil {
+	if err := tx.Table("ai.model").Where("id=?", work.Model.ID).Updates(map[string]any{"enabled": true, "draft": false}).Error; err != nil {
 		return err
 	}
-	if err := tx.Exec("UPDATE ai.route SET enabled=true WHERE id=?", id).Error; err != nil {
+	if err := tx.Table("ai.route").Where("id=?", id).Update("enabled", true).Error; err != nil {
 		return err
 	}
 	if work.Input.CredentialRoute == uuid.Nil && work.Model.PresetKey != "" && route.Credential != uuid.NewSHA1(id, []byte("credential")) {
-		if err := tx.Exec(`INSERT INTO ai.supplier_binding(account_id,preset_key,route_id,state) VALUES(?,?,?,'active')
-         ON CONFLICT(account_id,preset_key) DO UPDATE SET route_id=EXCLUDED.route_id,state='active'`, route.Supplier, work.Model.PresetKey, id).Error; err != nil {
+		if err := tx.Table("ai.supplier_binding").
+			Clauses(clause.OnConflict{
+				Columns:   []clause.Column{{Name: "account_id"}, {Name: "preset_key"}},
+				DoUpdates: clause.Assignments(map[string]any{"route_id": gorm.Expr("EXCLUDED.route_id"), "state": "active"}),
+			}).
+			Create(map[string]any{
+				"account_id": route.Supplier,
+				"preset_key": work.Model.PresetKey,
+				"route_id":   id,
+				"state":      "active",
+			}).Error; err != nil {
 			return err
 		}
 	}
-	return tx.Exec("UPDATE ai.onboarding SET state='active' WHERE id=?", id).Error
+	return tx.Table("ai.onboarding").Where("id=?", id).Update("state", "active").Error
 }
 
 // RollbackOnboarding stops this verified route and restores a still-qualified predecessor.
@@ -180,7 +196,7 @@ func (s *Store) RollbackOnboarding(ctx context.Context, id uuid.UUID) error {
 		if err := lockOnboardingModels(tx, row); err != nil {
 			return err
 		}
-		disabled := tx.Exec("UPDATE ai.route SET enabled=false WHERE id=? AND enabled", id)
+		disabled := tx.Table("ai.route").Where("id=? AND enabled", id).Update("enabled", false)
 		if disabled.Error != nil {
 			return disabled.Error
 		}
@@ -199,12 +215,16 @@ func (s *Store) RollbackOnboarding(ctx context.Context, id uuid.UUID) error {
 			return err
 		}
 		if !remaining {
-			if err := tx.Exec("UPDATE ai.model SET enabled=false WHERE id=?", work.Model.ID).Error; err != nil {
+			if err := tx.Table("ai.model").Where("id=?", work.Model.ID).Update("enabled", false).Error; err != nil {
 				return err
 			}
 			if row.PreviousModelID != nil && *row.PreviousModelID != work.Model.ID {
-				var previous struct{ Document []byte }
-				q := tx.Raw("SELECT document FROM ai.model WHERE id=? AND NOT draft FOR UPDATE", *row.PreviousModelID).Scan(&previous)
+				var previous struct{ Document platformdb.JSONB }
+				q := tx.Table("ai.model").
+					Select("document").
+					Where("id=? AND NOT draft", *row.PreviousModelID).
+					Clauses(clause.Locking{Strength: "UPDATE"}).
+					Scan(&previous)
 				if q.Error != nil {
 					return q.Error
 				}
@@ -215,32 +235,43 @@ func (s *Store) RollbackOnboarding(ctx context.Context, id uuid.UUID) error {
 						return err
 					}
 					if ok {
-						if err := tx.Exec("UPDATE ai.model SET enabled=true WHERE id=?", model.ID).Error; err != nil {
+						if err := tx.Table("ai.model").Where("id=?", model.ID).Update("enabled", true).Error; err != nil {
 							return err
 						}
 					}
 				}
 			}
 		}
-		return tx.Exec("UPDATE ai.onboarding SET state='rolled_back' WHERE id=?", id).Error
+		return tx.Table("ai.onboarding").Where("id=?", id).Update("state", "rolled_back").Error
 	})
 }
 
 func enableEligibleRoute(tx *gorm.DB, model domain.Model, id uuid.UUID) (bool, error) {
-	var row struct{ Document []byte }
-	q := tx.Raw("SELECT r.document FROM ai.route r JOIN ai.credential c ON c.id=r.credential_id WHERE r.id=? AND r.deleted_at IS NULL AND r.model_id=? AND c.state='active' FOR UPDATE OF r FOR SHARE OF c", id, model.ID).Scan(&row)
+	var row struct{ Document platformdb.JSONB }
+	q := tx.Table("ai.route AS r").
+		Select("r.document").
+		Joins("JOIN ai.credential c ON c.id=r.credential_id").
+		Where("r.id=? AND r.deleted_at IS NULL AND r.model_id=? AND c.state='active'", id, model.ID).
+		Clauses(clause.Locking{Strength: "UPDATE", Table: clause.Table{Name: "r", Raw: true}, Options: "FOR SHARE OF c"}).
+		Scan(&row)
 	if q.Error != nil || q.RowsAffected != 1 {
 		return false, q.Error
 	}
 	if !withinPurchaseCap(model, row.Document) {
 		return false, nil
 	}
-	return true, tx.Exec("UPDATE ai.route SET enabled=true WHERE id=?", id).Error
+	return true, tx.Table("ai.route").Where("id=?", id).Update("enabled", true).Error
 }
 
 func qualifiedRoute(tx *gorm.DB, model domain.Model) (bool, error) {
-	var routes []struct{ Document []byte }
-	err := tx.Raw("SELECT r.document FROM ai.route r JOIN ai.credential c ON c.id=r.credential_id WHERE r.model_id=? AND r.enabled AND c.state='active' ORDER BY r.id FOR SHARE OF r,c", model.ID).Scan(&routes).Error
+	var routes []struct{ Document platformdb.JSONB }
+	err := tx.Table("ai.route AS r").
+		Select("r.document").
+		Joins("JOIN ai.credential c ON c.id=r.credential_id").
+		Where("r.model_id=? AND r.enabled AND c.state='active'", model.ID).
+		Order("r.id").
+		Clauses(clause.Locking{Strength: "SHARE", Table: clause.Table{Name: "r,c", Raw: true}}).
+		Scan(&routes).Error
 	for _, route := range routes {
 		if withinPurchaseCap(model, route.Document) {
 			return true, err
@@ -259,5 +290,11 @@ func withinPurchaseCap(model domain.Model, document []byte) bool {
 }
 
 func lockOnboardingModels(tx *gorm.DB, row onboardingRow) error {
-	return tx.Exec("SELECT id FROM ai.model WHERE id IN (?,?) ORDER BY id FOR UPDATE", row.ModelID, row.PreviousModelID).Error
+	var rows []struct{ ID uuid.UUID }
+	return tx.Table("ai.model").
+		Select("id").
+		Where("id IN (?,?)", row.ModelID, row.PreviousModelID).
+		Order("id").
+		Clauses(clause.Locking{Strength: "UPDATE"}).
+		Scan(&rows).Error
 }

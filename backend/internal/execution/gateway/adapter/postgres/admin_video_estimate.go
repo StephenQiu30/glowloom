@@ -8,6 +8,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
 
 // EstimateArkVideo reads the reviewed public price without opening a route or touching any wallet.
@@ -17,9 +18,11 @@ func (s *Store) EstimateArkVideo(ctx context.Context, in domain.ArkVideoEstimate
 		if err := s.check(ctx, tx, s.actor.ScopeID, uuid.Nil, true); err != nil {
 			return err
 		}
-		var row struct{ Profile []byte }
-		result := tx.Raw(`SELECT video_estimate AS profile FROM catalog.model_price_preset
-WHERE adapter_key = 'volcengine_ark' AND provider_model_id = ? AND video_estimate IS NOT NULL`, in.Model).Scan(&row)
+		var row struct{ Profile platformdb.JSONB }
+		result := tx.Table("catalog.model_price_preset").
+			Select("video_estimate AS profile").
+			Where("adapter_key = ? AND provider_model_id = ? AND video_estimate IS NOT NULL", "volcengine_ark", in.Model).
+			Scan(&row)
 		if result.Error != nil {
 			return result.Error
 		}

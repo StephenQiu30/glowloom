@@ -11,8 +11,10 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
 
 // DirectReview uses mutually exclusive token counters. Amounts never come from the client.
@@ -60,7 +62,7 @@ type directCandidate struct {
 	Currency                                                                           string
 	Mode                                                                               string
 	UpstreamRevisionID                                                                 uuid.UUID
-	Modes                                                                              []byte
+	Modes                                                                              platformdb.JSONB
 	CurrentReleaseID, CredentialID, ChannelID, ReferenceID                             uuid.UUID
 	SnapshotKey, SourceURL, Observed, ServiceTier, BaseURL, UpstreamID, KeyID, Binding string
 	ContextTokens, MaxOutputTokens                                                     int64
@@ -70,12 +72,14 @@ type directCandidate struct {
 
 func candidate(tx *gorm.DB, in DirectReview) (directCandidate, error) {
 	var c directCandidate
-	q := tx.Raw(`SELECT d.*,to_char(d.observed_at,'YYYY-MM-DD') observed,to_jsonb(d)::text binding,
+	q := tx.Table("ai.direct_text_candidate AS d").
+		Select(`d.*,to_char(d.observed_at,'YYYY-MM-DD') observed,to_jsonb(d)::text binding,
  t.text_tiers,t.input_rate::text input,t.cached_rate::text cached,t.output_rate::text output,
- o.input_rate::text off_input,o.cached_rate::text off_cached,o.output_rate::text off_output
- FROM ai.direct_text_candidate d JOIN catalog.reference_tariff t ON t.id=d.reference_id
- LEFT JOIN catalog.reference_tariff o ON o.upstream_revision_id=t.upstream_revision_id AND o.source_id=t.source_id AND o.currency=t.currency AND o.service_tier='off_peak'
- WHERE d.model_id=? AND d.route_id=? AND d.model_enabled`, in.ModelID, in.RouteID).Scan(&c)
+ o.input_rate::text off_input,o.cached_rate::text off_cached,o.output_rate::text off_output`).
+		Joins("JOIN catalog.reference_tariff t ON t.id=d.reference_id").
+		Joins("LEFT JOIN catalog.reference_tariff o ON o.upstream_revision_id=t.upstream_revision_id AND o.source_id=t.source_id AND o.currency=t.currency AND o.service_tier='off_peak'").
+		Where("d.model_id=? AND d.route_id=? AND d.model_enabled", in.ModelID, in.RouteID).
+		Scan(&c)
 	if q.Error != nil {
 		return c, q.Error
 	}
@@ -195,7 +199,14 @@ func (s *Store) confirmRoute(ctx context.Context, cmd DirectConfirmation, key []
 		}
 		if evidence != "" {
 			var locked struct{ ID uuid.UUID }
-			q := tx.Raw(`SELECT m.id FROM ai.logical_model m JOIN ai.logical_model_route r ON r.revision_id=m.active_revision_id JOIN ai.channel ch ON ch.id=r.channel_id JOIN ai.channel_credential c ON c.channel_id=ch.id WHERE m.id=? AND r.id=? AND c.id=? FOR UPDATE OF m FOR SHARE OF r,ch,c`, in.ModelID, in.RouteID, route.Credential).Scan(&locked)
+			q := tx.Table("ai.logical_model AS m").
+				Select("m.id").
+				Joins("JOIN ai.logical_model_route r ON r.revision_id=m.active_revision_id").
+				Joins("JOIN ai.channel ch ON ch.id=r.channel_id").
+				Joins("JOIN ai.channel_credential c ON c.channel_id=ch.id").
+				Where("m.id=? AND r.id=? AND c.id=?", in.ModelID, in.RouteID, route.Credential).
+				Clauses(clause.Locking{Strength: "UPDATE", Table: clause.Table{Name: "m", Raw: true}, Options: "FOR SHARE OF r,ch,c"}).
+				Scan(&locked)
 			if q.Error != nil {
 				return q.Error
 			}
@@ -204,7 +215,11 @@ func (s *Store) confirmRoute(ctx context.Context, cmd DirectConfirmation, key []
 			}
 		}
 		var old struct{ ID uuid.UUID }
-		q := tx.Raw(`SELECT l.id FROM ai.model_release l JOIN ai.tariff_version t ON t.id=l.sale_version_id WHERE l.model_id=? AND l.published_by=? AND t.approval_ref=?`, in.ModelID, s.actor.ID, prefix+confirmation).Scan(&old)
+		q := tx.Table("ai.model_release AS l").
+			Select("l.id").
+			Joins("JOIN ai.tariff_version t ON t.id=l.sale_version_id").
+			Where("l.model_id=? AND l.published_by=? AND t.approval_ref=?", in.ModelID, s.actor.ID, prefix+confirmation).
+			Scan(&old)
 		if q.Error != nil {
 			return q.Error
 		}
@@ -228,14 +243,19 @@ func (s *Store) confirmRoute(ctx context.Context, cmd DirectConfirmation, key []
 				}
 				route.Protocol, route.DriverConfig = "media", driver
 			}
-			return tx.Raw("SELECT ciphertext FROM ai.channel_credential WHERE id=? AND channel_id=? AND key_id=?", c.CredentialID, c.ChannelID, c.KeyID).Row().Scan(&route.Ciphertext)
+			return tx.Table("ai.channel_credential").
+				Select("ciphertext").
+				Where("id=? AND channel_id=? AND key_id=?", c.CredentialID, c.ChannelID, c.KeyID).
+				Row().Scan(&route.Ciphertext)
 		}
 		var ref ModelPublication
 		fx := in.FX
 		if media && c.Currency == "CNY" {
 			fx = "1"
 		}
-		q = tx.Raw("SELECT * FROM ai.review_direct_route(?,?,?,?,?,?,?,?,?,?)", s.actor.ID, s.actor.SessionID, in.RouteID, c.CredentialID, c.ReferenceID, in.Multiplier, evidence, confirmation, media, fx).Scan(&ref)
+		q = tx.Table("ai.review_direct_route(?,?,?,?,?,?,?,?,?,?)", s.actor.ID, s.actor.SessionID, in.RouteID, c.CredentialID, c.ReferenceID, in.Multiplier, evidence, confirmation, media, fx).
+			Select("*").
+			Scan(&ref)
 		if q.Error != nil {
 			return q.Error
 		}

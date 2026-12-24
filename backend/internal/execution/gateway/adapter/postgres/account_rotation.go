@@ -8,8 +8,10 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
 
 // RotateAccount switches all serving bindings atomically. In-flight attempts retain their original credential.
@@ -23,17 +25,22 @@ func (s *Store) RotateAccount(ctx context.Context, id, previous uuid.UUID, key s
 	var probe domain.Route
 	var unchanged bool
 	var a managedAccount
-	var routes []struct{ Document []byte }
+	var routes []struct{ Document platformdb.JSONB }
 	var fp string
 	load := func(tx *gorm.DB) error {
 		if err := s.check(ctx, tx, s.actor.ScopeID, uuid.Nil, true); err != nil {
 			return err
 		}
-		if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtextextended(?,0))", "ai/account/"+id.String()).Error; err != nil {
+		if err := advisoryLock(tx, "ai/account/"+id.String()); err != nil {
 			return err
 		}
 		a = managedAccount{}
-		q := tx.Raw(`SELECT a.*,c.state FROM ai.supplier_account a JOIN ai.credential c ON c.id=a.credential_id WHERE a.id=? FOR UPDATE OF a,c`, id).Scan(&a)
+		q := tx.Table("ai.supplier_account AS a").
+			Select("a.*,c.state").
+			Joins("JOIN ai.credential c ON c.id=a.credential_id").
+			Where("a.id=?", id).
+			Clauses(clause.Locking{Strength: "UPDATE", Table: clause.Table{Name: "a,c", Raw: true}}).
+			Scan(&a)
 		if q.Error != nil {
 			return q.Error
 		}
@@ -56,7 +63,13 @@ func (s *Store) RotateAccount(ctx context.Context, id, previous uuid.UUID, key s
 			return err
 		}
 		routes = nil
-		if err := tx.Raw(`SELECT rc.document FROM ai.route r JOIN ai.route_current rc ON rc.id=r.id WHERE r.credential_id=? AND r.enabled AND r.deleted_at IS NULL ORDER BY r.id FOR UPDATE OF r`, previous).Scan(&routes).Error; err != nil {
+		if err := tx.Table("ai.route AS r").
+			Select("rc.document").
+			Joins("JOIN ai.route_current rc ON rc.id=r.id").
+			Where("r.credential_id=? AND r.enabled AND r.deleted_at IS NULL", previous).
+			Order("r.id").
+			Clauses(clause.Locking{Strength: "UPDATE", Table: clause.Table{Name: "r", Raw: true}}).
+			Scan(&routes).Error; err != nil {
 			return err
 		}
 		return nil
@@ -73,7 +86,12 @@ func (s *Store) RotateAccount(ctx context.Context, id, previous uuid.UUID, key s
 			}
 		} else {
 			var first string
-			if err := tx.Raw("SELECT preset_key FROM ai.supplier_binding WHERE account_id=? ORDER BY preset_key LIMIT 1", id).Row().Scan(&first); err != nil {
+			if err := tx.Table("ai.supplier_binding").
+				Select("preset_key").
+				Where("account_id=?", id).
+				Order("preset_key").
+				Limit(1).
+				Row().Scan(&first); err != nil {
 				return err
 			}
 			docs, err := readModelPresetDocuments(tx, first, true)
@@ -120,7 +138,11 @@ func (s *Store) RotateAccount(ctx context.Context, id, previous uuid.UUID, key s
 			return err
 		}
 		var quota struct{ Concurrency, RPM int }
-		if err := tx.Raw("SELECT concurrency,requests_per_minute AS rpm FROM ai.quota WHERE name=? FOR UPDATE", a.QuotaGroup).Scan(&quota).Error; err != nil {
+		if err := tx.Table("ai.quota").
+			Select("concurrency,requests_per_minute AS rpm").
+			Where("name=?", a.QuotaGroup).
+			Clauses(clause.Locking{Strength: "UPDATE"}).
+			Scan(&quota).Error; err != nil {
 			return err
 		}
 		credential := uuid.New()
@@ -131,7 +153,13 @@ func (s *Store) RotateAccount(ctx context.Context, id, previous uuid.UUID, key s
 		if len(cipher) == 0 || keyID == "" {
 			return domain.ErrUnavailable
 		}
-		if err := tx.Exec("INSERT INTO ai.credential(id,supplier_id,key_id,ciphertext,state) VALUES(?,?,?,?,'active')", credential, id, keyID, cipher).Error; err != nil {
+		if err := tx.Table("ai.credential").Create(map[string]any{
+			"id":          credential,
+			"supplier_id": id,
+			"key_id":      keyID,
+			"ciphertext":  cipher,
+			"state":       "active",
+		}).Error; err != nil {
 			return err
 		}
 		for _, r := range serving {
@@ -140,16 +168,23 @@ func (s *Store) RotateAccount(ctx context.Context, id, previous uuid.UUID, key s
 			if err := insertRoute(tx, r, nil, "", quota.Concurrency, quota.RPM, true); err != nil {
 				return err
 			}
-			if err := tx.Exec("UPDATE ai.route SET enabled=false WHERE id=?", old).Error; err != nil {
+			if err := tx.Table("ai.route").Where("id=?", old).Update("enabled", false).Error; err != nil {
 				return err
 			}
-			if err := tx.Exec("UPDATE ai.supplier_binding SET route_id=? WHERE account_id=? AND route_id=?", r.ID, id, old).Error; err != nil {
+			if err := tx.Table("ai.supplier_binding").Where("account_id=? AND route_id=?", id, old).Update("route_id", r.ID).Error; err != nil {
 				return err
 			}
 		}
-		if err := tx.Exec("UPDATE ai.credential SET state='draining' WHERE id=?", previous).Error; err != nil {
+		if err := tx.Table("ai.credential").Where("id=?", previous).Update("state", "draining").Error; err != nil {
 			return err
 		}
-		return tx.Exec("UPDATE ai.supplier_account SET credential_id=?,fingerprint=?,model_grants=?::jsonb,verified_at=clock_timestamp() WHERE id=?", credential, fp, string(mustJSON(grants)), id).Error
+		return tx.Table("ai.supplier_account").
+			Where("id=?", id).
+			Updates(map[string]any{
+				"credential_id": credential,
+				"fingerprint":   fp,
+				"model_grants":  platformdb.MarshalJSONB(grants, "[]"),
+				"verified_at":   gorm.Expr("clock_timestamp()"),
+			}).Error
 	})
 }

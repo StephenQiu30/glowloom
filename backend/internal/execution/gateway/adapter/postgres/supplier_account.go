@@ -11,10 +11,12 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	catalog "github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/domain"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
 
 // AccountSelection pins the displayed tariff when one is available.
@@ -51,7 +53,7 @@ type accountPreset struct {
 type managedAccount struct {
 	ID, CredentialID                                        uuid.UUID
 	Provider, BaseURL, Name, Fingerprint, QuotaGroup, State string
-	ModelGrants                                             []byte
+	ModelGrants                                             platformdb.JSONB
 }
 type accountProbe func(context.Context, domain.Route, string) ([]string, error)
 type storedAccountProbe func(context.Context, domain.Route) ([]string, error)
@@ -100,7 +102,7 @@ func (s *Store) OnboardAccount(ctx context.Context, in AccountOnboarding, secret
 		slices.SortFunc(ordered, func(i, j int) int {
 			return strings.Compare(presets[in.Presets[i].Key].Name, presets[in.Presets[j].Key].Name)
 		})
-		if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtextextended(?,0))", "ai/account/"+in.ID.String()).Error; err != nil {
+		if err := advisoryLock(tx, "ai/account/"+in.ID.String()); err != nil {
 			return err
 		}
 		account, err := openSupplierAccount(tx, in, presets[in.Presets[0].Key], proof)
@@ -127,7 +129,12 @@ func (s *Store) OnboardAccount(ctx context.Context, in AccountOnboarding, secret
 
 func openSupplierAccount(tx *gorm.DB, in AccountOnboarding, p accountPreset, proof discoveryEvidence) (managedAccount, error) {
 	var a managedAccount
-	q := tx.Raw(`SELECT a.*,c.state FROM ai.supplier_account a JOIN ai.credential c ON c.id=a.credential_id WHERE a.id=? FOR UPDATE OF a FOR SHARE OF c`, in.ID).Scan(&a)
+	q := tx.Table("ai.supplier_account AS a").
+		Select("a.*,c.state").
+		Joins("JOIN ai.credential c ON c.id=a.credential_id").
+		Where("a.id=?", in.ID).
+		Clauses(clause.Locking{Strength: "UPDATE", Table: clause.Table{Name: "a", Raw: true}, Options: "FOR SHARE OF c"}).
+		Scan(&a)
 	if q.Error != nil {
 		return a, q.Error
 	}
@@ -135,8 +142,13 @@ func openSupplierAccount(tx *gorm.DB, in AccountOnboarding, p accountPreset, pro
 		if a.State != "active" || a.Provider != p.Adapter || a.BaseURL != p.BaseURL || a.CredentialID != proof.Credential {
 			return a, domain.ErrConflict
 		}
-		a.ModelGrants = mustJSON(proof.Grants)
-		return a, tx.Exec("UPDATE ai.supplier_account SET model_grants=?::jsonb,verified_at=clock_timestamp() WHERE id=?", string(a.ModelGrants), a.ID).Error
+		a.ModelGrants = platformdb.MarshalJSONB(proof.Grants, "[]")
+		return a, tx.Table("ai.supplier_account").
+			Where("id=?", a.ID).
+			Updates(map[string]any{
+				"model_grants": a.ModelGrants,
+				"verified_at":  gorm.Expr("clock_timestamp()"),
+			}).Error
 	}
 	if proof.Fingerprint == "" || strings.TrimSpace(in.Name) == "" {
 		return a, domain.ErrInvalid
@@ -145,19 +157,39 @@ func openSupplierAccount(tx *gorm.DB, in AccountOnboarding, p accountPreset, pro
 		return a, err
 	}
 	group := "account/" + in.ID.String()
-	a = managedAccount{ID: in.ID, Name: strings.TrimSpace(in.Name), Provider: p.Adapter, BaseURL: p.BaseURL, CredentialID: proof.Credential, QuotaGroup: group, ModelGrants: mustJSON(proof.Grants)}
-	if err := tx.Exec("INSERT INTO ai.quota(name,concurrency,requests_per_minute) VALUES(?,?,?) ON CONFLICT DO NOTHING", group, p.Concurrency, p.RPM).Error; err != nil {
+	a = managedAccount{ID: in.ID, Name: strings.TrimSpace(in.Name), Provider: p.Adapter, BaseURL: p.BaseURL, CredentialID: proof.Credential, QuotaGroup: group, ModelGrants: platformdb.MarshalJSONB(proof.Grants, "[]")}
+	if err := tx.Table("ai.quota").
+		Clauses(clause.OnConflict{DoNothing: true}).
+		Create(map[string]any{
+			"name":                group,
+			"concurrency":         p.Concurrency,
+			"requests_per_minute": p.RPM,
+		}).Error; err != nil {
 		return a, err
 	}
 	cipher, keyID := proof.Sealed, proof.KeyID
 	if len(cipher) == 0 || keyID == "" {
 		return a, domain.ErrInvalid
 	}
-	if err := tx.Exec("INSERT INTO ai.credential(id,supplier_id,key_id,ciphertext,state) VALUES(?,?,?,?,'active')", a.CredentialID, a.ID, keyID, cipher).Error; err != nil {
+	if err := tx.Table("ai.credential").Create(map[string]any{
+		"id":          a.CredentialID,
+		"supplier_id": a.ID,
+		"key_id":      keyID,
+		"ciphertext":  cipher,
+		"state":       "active",
+	}).Error; err != nil {
 		return a, err
 	}
-	return a, tx.Exec(`INSERT INTO ai.supplier_account(id,name,provider,base_url,credential_id,quota_group,fingerprint,model_grants)
- VALUES(?,?,?,?,?,?,?,?::jsonb)`, a.ID, a.Name, a.Provider, a.BaseURL, a.CredentialID, group, proof.Fingerprint, string(a.ModelGrants)).Error
+	return a, tx.Table("ai.supplier_account").Create(map[string]any{
+		"id":            a.ID,
+		"name":          a.Name,
+		"provider":      a.Provider,
+		"base_url":      a.BaseURL,
+		"credential_id": a.CredentialID,
+		"quota_group":   group,
+		"fingerprint":   proof.Fingerprint,
+		"model_grants":  a.ModelGrants,
+	}).Error
 }
 
 func (p accountPreset) probeRoute() domain.Route {
@@ -183,14 +215,14 @@ func accountFingerprint(provider, baseURL, key string, macKey []byte) (string, e
 }
 
 func reserveAccountFingerprint(tx *gorm.DB, fingerprint string) error {
-	if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtextextended(?,0))", "ai/account-key/"+fingerprint).Error; err != nil {
+	if err := advisoryLock(tx, "ai/account-key/"+fingerprint); err != nil {
 		return err
 	}
-	var exists bool
-	if err := tx.Raw("SELECT EXISTS(SELECT 1 FROM ai.supplier_account WHERE fingerprint=?)", fingerprint).Row().Scan(&exists); err != nil {
+	var count int64
+	if err := tx.Table("ai.supplier_account").Where("fingerprint=?", fingerprint).Limit(1).Count(&count).Error; err != nil {
 		return err
 	}
-	if exists {
+	if count > 0 {
 		return domain.ErrConflict
 	}
 	return nil
@@ -201,13 +233,18 @@ func reserveAccountFingerprint(tx *gorm.DB, fingerprint string) error {
 func approvedRouteCredential(tx *gorm.DB, in application.Onboarding) (uuid.UUID, error) {
 	r := in.Route
 	var result struct{ CredentialID uuid.UUID }
-	q := tx.Raw(`SELECT c.id AS credential_id FROM ai.route r JOIN ai.onboarding o ON o.id=r.id AND o.state='active'
- JOIN ai.credential c ON c.id=r.credential_id AND c.state='active'
- WHERE r.id=? AND r.enabled AND r.deleted_at IS NULL AND c.supplier_id=? AND r.quota_group=?
+	driver := platformdb.MarshalJSONB(r.DriverConfig, "{}")
+	q := tx.Table("ai.route AS r").
+		Select("c.id AS credential_id").
+		Joins("JOIN ai.onboarding o ON o.id=r.id AND o.state='active'").
+		Joins("JOIN ai.credential c ON c.id=r.credential_id AND c.state='active'").
+		Where(`r.id=? AND r.enabled AND r.deleted_at IS NULL AND c.supplier_id=? AND r.quota_group=?
  AND r.document->>'base_url'=? AND r.document->>'protocol'=?
  AND r.document->'driver_config'->>'adapter_key' IS NOT DISTINCT FROM (?::jsonb)->>'adapter_key'
- AND r.document->'driver_config'->>'region' IS NOT DISTINCT FROM (?::jsonb)->>'region'
- FOR SHARE OF r,c,o`, in.CredentialRoute, r.Supplier, r.Group, r.BaseURL, r.Protocol, string(mustJSON(r.DriverConfig)), string(mustJSON(r.DriverConfig))).Scan(&result)
+ AND r.document->'driver_config'->>'region' IS NOT DISTINCT FROM (?::jsonb)->>'region'`,
+			in.CredentialRoute, r.Supplier, r.Group, r.BaseURL, r.Protocol, driver, driver).
+		Clauses(clause.Locking{Strength: "SHARE", Table: clause.Table{Name: "r,c,o", Raw: true}}).
+		Scan(&result)
 	if q.Error != nil {
 		return uuid.Nil, q.Error
 	}

@@ -10,6 +10,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
 
 // readMediaContract reuses the reviewed preset compiler. It reads only the
@@ -27,9 +28,10 @@ func compileMedia(tx *gorm.DB, revision uuid.UUID, mode string, approved []byte,
 	var empty domain.Model
 	var row struct {
 		ReferenceID uuid.UUID
-		Document    []byte
+		Document    platformdb.JSONB
 	}
-	q := tx.Raw(`SELECT f.reference_id,jsonb_build_object(
+	q := tx.Table("catalog.media_profile AS f").
+		Select(`f.reference_id,jsonb_build_object(
     'key',v.id::text||'/'||m.model_key,'onboarding_name',m.payload->>'display_name',
     'adapter',m.payload->>'adapter_key','upstream',m.payload->>'provider_model_id',
     'base_url',v.payload->'config'->>'base_url','account_driver',v.payload->'config',
@@ -37,16 +39,16 @@ func compileMedia(tx *gorm.DB, revision uuid.UUID, mode string, approved []byte,
     'fields',m.payload->'execution'->'param_schema','account_video_defaults',f.video_defaults,
     'quick_onboarding',f.video_defaults,'video_estimate',f.video_estimate,'media_tariff',f.image_tariff,
     'price_current',true,'price_fx','1','currency',t.currency,
-    'price_source_url',e.url,'price_observed_on',e.observed_at) AS document
- FROM catalog.media_profile f
- JOIN catalog.provider_preset_version v ON v.id=f.preset_version_id
- JOIN catalog.model_preset m ON m.preset_version_id=v.id AND m.model_key=f.model_key
- JOIN catalog.reference_tariff t ON t.id=f.reference_id AND t.service_tier='media'
- JOIN catalog.source_evidence e ON e.id=t.source_id AND e.kind='tariff'
- JOIN catalog.source_evidence params ON params.id=f.parameter_source_id AND params.kind='parameters'
- WHERE f.upstream_revision_id=? AND m.payload->>'lifecycle'='active'
+    'price_source_url',e.url,'price_observed_on',e.observed_at) AS document`).
+		Joins("JOIN catalog.provider_preset_version v ON v.id=f.preset_version_id").
+		Joins("JOIN catalog.model_preset m ON m.preset_version_id=v.id AND m.model_key=f.model_key").
+		Joins("JOIN catalog.reference_tariff t ON t.id=f.reference_id AND t.service_tier='media'").
+		Joins("JOIN catalog.source_evidence e ON e.id=t.source_id AND e.kind='tariff'").
+		Joins("JOIN catalog.source_evidence params ON params.id=f.parameter_source_id AND params.kind='parameters'").
+		Where(`f.upstream_revision_id=? AND m.payload->>'lifecycle'='active'
  AND m.payload->>'adapter_key' IN ('volcengine_ark','openai') AND m.payload->>'capability'=? AND m.payload->>'provider_model_id'=?
- AND v.payload->'config'->>'base_url'=?`, revision, mode+".generate", route.UpstreamModel, route.BaseURL).Scan(&row)
+ AND v.payload->'config'->>'base_url'=?`, revision, mode+".generate", route.UpstreamModel, route.BaseURL).
+		Scan(&row)
 	if q.Error != nil {
 		return empty, nil, uuid.Nil, q.Error
 	}
@@ -88,16 +90,17 @@ func readMediaPrices(tx *gorm.DB, reference uuid.UUID, r *domain.ModelRelease, b
 		VersionNo                int64
 		Multiplier, Discount, FX string
 	}
-	q := tx.Raw(`SELECT t.id,t.version_no,t.valid_until,t.fx::text AS fx,t.multiplier::text,t.discount::text
- FROM ai.tariff_version t
- WHERE t.id IN (?,?) AND t.reference_id=? AND t.currency=? AND (t.currency='USD' OR t.fx=1)
+	q := tx.Table("ai.tariff_version AS t").
+		Select("t.id,t.version_no,t.valid_until,t.fx::text AS fx,t.multiplier::text,t.discount::text").
+		Where(`t.id IN (?,?) AND t.reference_id=? AND t.currency=? AND (t.currency='USD' OR t.fx=1)
  AND t.valid_from<=clock_timestamp() AND t.valid_until>?
  AND EXISTS(SELECT 1 FROM ai.tariff_item WHERE tariff_version_id=t.id)
  AND NOT EXISTS (
     SELECT 1 FROM (SELECT metric,rate,unit_quantity FROM catalog.reference_item WHERE reference_id=?) expected
     FULL JOIN (SELECT metric,rate,unit_quantity FROM ai.tariff_item WHERE tariff_version_id=t.id) actual USING(metric)
     WHERE expected.rate IS DISTINCT FROM actual.rate OR expected.unit_quantity IS DISTINCT FROM actual.unit_quantity)`,
-		r.SaleVersionID, r.PurchaseVersionID, reference, base.Currency, until, reference).Scan(&rows)
+			r.SaleVersionID, r.PurchaseVersionID, reference, base.Currency, until, reference).
+		Scan(&rows)
 	if q.Error != nil {
 		return releasePrice{}, releasePrice{}, q.Error
 	}
@@ -124,10 +127,12 @@ func ReviewedMediaRates(ctx context.Context, db *gorm.DB, m domain.Model, route 
 		return nil, domain.ErrInvalid
 	}
 	var items []MediaRate
-	if err := db.WithContext(ctx).Raw(`SELECT s.metric,s.rate::text AS sale,p.rate::text AS purchase
-  FROM ai.tariff_item s JOIN ai.tariff_item p USING(metric,unit_quantity)
-  WHERE s.tariff_version_id=? AND p.tariff_version_id=?
-  ORDER BY split_part(s.metric,'.',2), nullif(substring(s.metric from '[.]([1-9][0-9]*)$'),'')::bigint NULLS LAST, s.metric`, m.Release.SaleVersionID, m.Release.PurchaseVersionID).Scan(&items).Error; err != nil {
+	if err := db.WithContext(ctx).Table("ai.tariff_item AS s").
+		Select("s.metric,s.rate::text AS sale,p.rate::text AS purchase").
+		Joins("JOIN ai.tariff_item p USING(metric,unit_quantity)").
+		Where("s.tariff_version_id=? AND p.tariff_version_id=?", m.Release.SaleVersionID, m.Release.PurchaseVersionID).
+		Order("split_part(s.metric,'.',2), nullif(substring(s.metric from '[.]([1-9][0-9]*)$'),'')::bigint NULLS LAST, s.metric").
+		Scan(&items).Error; err != nil {
 		return nil, err
 	}
 	return projectMediaRates(m, route.Purchase, items)

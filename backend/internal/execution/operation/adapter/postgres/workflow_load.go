@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/domain"
@@ -32,17 +33,16 @@ func (s *Store) LoadWorkflowOperation(ctx context.Context, operationID uuid.UUID
 			Operation          operationRow `gorm:"embedded"`
 			ProviderRequestKey *string
 		}
-		result := tx.Raw(`
-			SELECT id, project_id, batch_id, target_type, target_id, target_key,
-			       target_version_no, capability, mode, model_profile_version_id,
-			       price_rule_version_id, params, output_count, input_hash, origin,
-			       status, quote_micros, quote_detail, quote_expires_at, reused_from_id,
-			       force_regenerate, reservation_id, confirmed_at, settled_micros,
-			       region, create_time, provider_request_key
-			FROM operation.operation
-			WHERE id = ?::uuid AND NOT is_delete
-			FOR SHARE
-		`, operationID.String()).Scan(&row)
+		result := tx.Table("operation.operation").
+			Select(`id, project_id, batch_id, target_type, target_id, target_key,
+				target_version_no, capability, mode, model_profile_version_id,
+				price_rule_version_id, params, output_count, input_hash, origin,
+				status, quote_micros, quote_detail, quote_expires_at, reused_from_id,
+				force_regenerate, reservation_id, confirmed_at, settled_micros,
+				region, create_time, provider_request_key`).
+			Where("id = ? AND NOT is_delete", operationID).
+			Clauses(clause.Locking{Strength: "SHARE"}).
+			Scan(&row)
 		if result.Error != nil {
 			return fmt.Errorf("read workflow operation: %w", result.Error)
 		}
@@ -75,13 +75,11 @@ func (s *Store) LoadWorkflowOperation(ctx context.Context, operationID uuid.UUID
 			}
 		}
 		var inputs []operationInputRow
-		result = tx.Raw(`
-			SELECT id, operation_id, seq_no, role, ref_type, ref_id, ref_version,
-			       text_value, media_asset_id, mask_asset_id
-			FROM operation.operation_input
-			WHERE operation_id = ?::uuid AND NOT is_delete
-			ORDER BY seq_no
-		`, operationID.String()).Scan(&inputs)
+		result = tx.Table("operation.operation_input").
+			Select("id, operation_id, seq_no, role, ref_type, ref_id, ref_version, text_value, media_asset_id, mask_asset_id").
+			Where("operation_id = ? AND NOT is_delete", operationID).
+			Order("seq_no").
+			Scan(&inputs)
 		if result.Error != nil {
 			return fmt.Errorf("read frozen workflow inputs: %w", result.Error)
 		}
@@ -102,13 +100,11 @@ func (s *Store) LoadWorkflowOperation(ctx context.Context, operationID uuid.UUID
 			ModerationStatus string
 			ModerationReason *string
 		}
-		result = tx.Raw(`
-			SELECT id, seq_no, kind, media_asset_id, json_payload,
-			       moderation_status, moderation_reason
-			FROM operation.operation_output
-			WHERE operation_id = ?::uuid AND project_id = ?::uuid AND NOT is_delete
-			ORDER BY seq_no
-		`, operationID.String(), loaded.Operation.ProjectID.String()).Scan(&outputs)
+		result = tx.Table("operation.operation_output").
+			Select("id, seq_no, kind, media_asset_id, json_payload, moderation_status, moderation_reason").
+			Where("operation_id = ? AND project_id = ? AND NOT is_delete", operationID, loaded.Operation.ProjectID).
+			Order("seq_no").
+			Scan(&outputs)
 		if result.Error != nil {
 			return fmt.Errorf("read workflow outputs: %w", result.Error)
 		}
@@ -121,17 +117,19 @@ func (s *Store) LoadWorkflowOperation(ctx context.Context, operationID uuid.UUID
 			})
 		}
 		var latest struct{ ProviderTaskID *string }
-		result = tx.Raw(`
-			SELECT detail ->> 'provider_task_id' AS provider_task_id
-			FROM operation.operation_event
-			WHERE operation_id = ?::uuid
-			  AND detail ? 'provider_task_id' AND NOT is_delete
-			ORDER BY create_time DESC, id DESC LIMIT 1
-		`, operationID.String()).Scan(&latest)
+		result = tx.Table("operation.operation_event").
+			Select("detail ->> 'provider_task_id' AS provider_task_id").
+			Where("operation_id = ? AND detail ? 'provider_task_id' AND NOT is_delete", operationID).
+			Order("create_time DESC, id DESC").
+			Limit(1).
+			Scan(&latest)
 		if result.Error != nil {
 			return fmt.Errorf("read workflow provider task: %w", result.Error)
 		}
-		if err := tx.Raw(`SELECT COALESCE(MAX(attempt),0) FROM operation.provider_call WHERE operation_id=? AND action='query' AND NOT is_delete`, operationID).Scan(&loaded.LastQueryAttempt).Error; err != nil {
+		if err := tx.Table("operation.provider_call").
+			Select("COALESCE(MAX(attempt), 0)").
+			Where("operation_id = ? AND action = ? AND NOT is_delete", operationID, "query").
+			Scan(&loaded.LastQueryAttempt).Error; err != nil {
 			return err
 		}
 		loaded.ProviderTaskID = latest.ProviderTaskID

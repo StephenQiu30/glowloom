@@ -7,9 +7,11 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
 
 // ModelPublication only references immutable reviews. No caller-supplied rate,
@@ -46,8 +48,11 @@ func (s *Store) publishModelRelease(ctx context.Context, in ModelPublication, ca
 			Code             string
 			CurrentReleaseID uuid.UUID
 		}
-		q := tx.Raw(`SELECT code,current_release_id FROM ai.logical_model WHERE id=? AND capability IN ?
- AND archived_at IS NULL AND enabled FOR UPDATE`, in.ModelID, capabilities).Scan(&row)
+		q := tx.Table("ai.logical_model").
+			Select("code,current_release_id").
+			Where("id=? AND capability IN ? AND archived_at IS NULL AND enabled", in.ModelID, capabilities).
+			Clauses(clause.Locking{Strength: "UPDATE"}).
+			Scan(&row)
 		if q.Error != nil {
 			return q.Error
 		}
@@ -57,21 +62,51 @@ func (s *Store) publishModelRelease(ctx context.Context, in ModelPublication, ca
 		if row.CurrentReleaseID != in.PreviousID {
 			return domain.ErrConflict
 		}
-		q = tx.Exec(`INSERT INTO ai.model_release(id,model_id,revision_id,mode_spec_id,sale_version_id,
- verification_id,purchase_version_id,route_id,credential_id,quota_group,supersedes_id,published_by)
- SELECT ?,r.logical_model_id,r.id,s.id,sale.id,v.id,purchase.id,v.route_id,v.credential_id,v.quota_group,?,?
- FROM ai.route_verification v JOIN ai.mode_spec s ON s.id=v.mode_spec_id
- JOIN ai.logical_model_revision r ON r.id=s.revision_id
- JOIN ai.tariff_version sale ON sale.mode_spec_id=s.id AND sale.id=?
- JOIN ai.tariff_version purchase ON purchase.verification_id=v.id AND purchase.id=?
- WHERE v.id=? AND r.logical_model_id=?`, id, nullable(in.PreviousID), s.actor.ID, in.SaleVersionID, in.PurchaseVersionID, in.VerificationID, in.ModelID)
+		var rel struct {
+			ModelID           uuid.UUID `gorm:"column:logical_model_id"`
+			RevisionID        uuid.UUID `gorm:"column:revision_id"`
+			ModeSpecID        uuid.UUID `gorm:"column:mode_spec_id"`
+			SaleVersionID     uuid.UUID `gorm:"column:sale_version_id"`
+			VerificationID    uuid.UUID `gorm:"column:verification_id"`
+			PurchaseVersionID uuid.UUID `gorm:"column:purchase_version_id"`
+			RouteID           uuid.UUID `gorm:"column:route_id"`
+			CredentialID      uuid.UUID `gorm:"column:credential_id"`
+			QuotaGroup        string    `gorm:"column:quota_group"`
+		}
+		q = tx.Table("ai.route_verification AS v").
+			Select("r.logical_model_id,r.id AS revision_id,s.id AS mode_spec_id,sale.id AS sale_version_id,v.id AS verification_id,purchase.id AS purchase_version_id,v.route_id,v.credential_id,v.quota_group").
+			Joins("JOIN ai.mode_spec s ON s.id=v.mode_spec_id").
+			Joins("JOIN ai.logical_model_revision r ON r.id=s.revision_id").
+			Joins("JOIN ai.tariff_version sale ON sale.mode_spec_id=s.id AND sale.id=?", in.SaleVersionID).
+			Joins("JOIN ai.tariff_version purchase ON purchase.verification_id=v.id AND purchase.id=?", in.PurchaseVersionID).
+			Where("v.id=? AND r.logical_model_id=?", in.VerificationID, in.ModelID).
+			Scan(&rel)
 		if q.Error != nil {
 			return q.Error
 		}
 		if q.RowsAffected != 1 {
 			return domain.ErrUnavailable
 		}
-		if err := tx.Exec("UPDATE ai.logical_model SET current_release_id=?,updated_at=clock_timestamp() WHERE id=?", id, in.ModelID).Error; err != nil {
+		if err := tx.Table("ai.model_release").Create(map[string]any{
+			"id":                  id,
+			"model_id":            rel.ModelID,
+			"revision_id":         rel.RevisionID,
+			"mode_spec_id":        rel.ModeSpecID,
+			"sale_version_id":     rel.SaleVersionID,
+			"verification_id":     rel.VerificationID,
+			"purchase_version_id": rel.PurchaseVersionID,
+			"route_id":            rel.RouteID,
+			"credential_id":       rel.CredentialID,
+			"quota_group":         rel.QuotaGroup,
+			"supersedes_id":       nullable(in.PreviousID),
+			"published_by":        s.actor.ID,
+		}).Error; err != nil {
+			return err
+		}
+		if err := tx.Table("ai.logical_model").Where("id=?", in.ModelID).Updates(map[string]any{
+			"current_release_id": id,
+			"updated_at":         gorm.Expr("clock_timestamp()"),
+		}).Error; err != nil {
 			return err
 		}
 		_, _, err := loadPlan(tx, id, planPublish)
@@ -106,7 +141,7 @@ func loadPlan(tx *gorm.DB, id uuid.UUID, use planUse) (domain.Model, domain.Rout
 	var row struct {
 		MaxSupplementCredits                                                                                        int64
 		Mode, DriverVersion                                                                                         string
-		ApprovedModes                                                                                               []byte
+		ApprovedModes                                                                                               platformdb.JSONB
 		Limits                                                                                                      domain.ChatLimits `gorm:"embedded"`
 		ModelID, ModeSpecID, SaleVersionID, PurchaseVersionID, RouteID, ChannelID, CredentialID, UpstreamRevisionID uuid.UUID
 		Code, BaseURL, UpstreamID, ResponseModel, QuotaGroup, KeyID                                                 string
@@ -118,24 +153,25 @@ func loadPlan(tx *gorm.DB, id uuid.UUID, use planUse) (domain.Model, domain.Rout
 		Ciphertext                                                                                                  []byte
 	}
 	until := time.Now().Add(m.DispatchWindow())
-	query := `SELECT l.model_id,l.mode_spec_id,l.sale_version_id,l.purchase_version_id,l.route_id,
+	cols := `l.model_id,l.mode_spec_id,l.sale_version_id,l.purchase_version_id,l.route_id,
  s.mode,s.driver_version,s.max_supplement_credits,to_jsonb(s.approved_modes) AS approved_modes,v.channel_id,v.credential_id,v.base_url,v.upstream_id,u.response_model,v.quota_group,m.code,c.key_id,
  c.max_concurrency,c.rpm_limit AS rpm,r.priority,s.max_input_tokens,s.max_output_tokens,s.supports_stream,s.supports_pi_tools,
  least(v.expires_at,u.retire_at) AS valid_until,p.context_tokens,s.upstream_revision_id,p.temperature_min,p.temperature_max,p.top_p_min,p.top_p_max,p.max_stop_sequences`
 	if use == planAdmission {
-		query += ",c.ciphertext"
+		cols += ",c.ciphertext"
 	}
-	query += ` FROM ai.model_release l
- JOIN ai.logical_model m ON m.id=l.model_id AND m.current_release_id=l.id AND m.active_revision_id=l.revision_id AND m.enabled AND m.archived_at IS NULL
- JOIN ai.mode_spec s ON s.id=l.mode_spec_id
- LEFT JOIN catalog.text_profile p ON p.upstream_revision_id=s.upstream_revision_id
- JOIN catalog.upstream_revision u ON u.id=s.upstream_revision_id
- JOIN catalog.upstream_model upstream ON upstream.id=u.upstream_model_id
- JOIN ai.route_verification v ON v.id=l.verification_id
- JOIN ai.logical_model_route r ON r.id=l.route_id AND r.revision_id=l.revision_id AND r.enabled AND NOT r.upstream_delisted
- JOIN ai.channel ch ON ch.id=r.channel_id AND ch.id=v.channel_id AND ch.enabled AND ch.deleted_at IS NULL
- JOIN ai.channel_credential c ON c.id=l.credential_id AND c.channel_id=ch.id AND c.state='active'
- WHERE l.id=? AND m.capability=s.mode
+	q := tx.Table("ai.model_release AS l").
+		Select(cols).
+		Joins("JOIN ai.logical_model m ON m.id=l.model_id AND m.current_release_id=l.id AND m.active_revision_id=l.revision_id AND m.enabled AND m.archived_at IS NULL").
+		Joins("JOIN ai.mode_spec s ON s.id=l.mode_spec_id").
+		Joins("LEFT JOIN catalog.text_profile p ON p.upstream_revision_id=s.upstream_revision_id").
+		Joins("JOIN catalog.upstream_revision u ON u.id=s.upstream_revision_id").
+		Joins("JOIN catalog.upstream_model upstream ON upstream.id=u.upstream_model_id").
+		Joins("JOIN ai.route_verification v ON v.id=l.verification_id").
+		Joins("JOIN ai.logical_model_route r ON r.id=l.route_id AND r.revision_id=l.revision_id AND r.enabled AND NOT r.upstream_delisted").
+		Joins("JOIN ai.channel ch ON ch.id=r.channel_id AND ch.id=v.channel_id AND ch.enabled AND ch.deleted_at IS NULL").
+		Joins("JOIN ai.channel_credential c ON c.id=l.credential_id AND c.channel_id=ch.id AND c.state='active'").
+		Where(`l.id=? AND m.capability=s.mode
  AND upstream.base_url=v.base_url AND ch.headers_json='{}' AND ch.base_url=v.base_url
  AND ((s.mode='chat' AND upstream.protocol='openai_chat' AND ch.api_format='openai'
     AND ((s.driver_version=? AND upstream.provider='openai' AND upstream.region='global' AND v.base_url='https://api.openai.com/v1')
@@ -154,11 +190,12 @@ func loadPlan(tx *gorm.DB, id uuid.UUID, use planUse) (domain.Model, domain.Rout
  AND r.protocol=upstream.protocol AND r.upstream_model_id=upstream.upstream_id AND v.upstream_id=r.upstream_model_id
  AND NOT (ch.retired_models_json @> jsonb_build_array(v.upstream_id))
  AND c.key_fingerprint=v.key_fingerprint AND coalesce(nullif(c.quota_group,''),c.id::text)=v.quota_group
- AND v.verified_at<=clock_timestamp() AND v.expires_at>? AND (u.retire_at IS NULL OR u.retire_at>?)`
+ AND v.verified_at<=clock_timestamp() AND v.expires_at>? AND (u.retire_at IS NULL OR u.retire_at>?)`,
+			id, domain.OpenAIChatTextV1, domain.DeepSeekChatTextV1, until, until)
 	if use != planPreview {
-		query += " FOR SHARE OF m,r,ch,c"
+		q = q.Clauses(clause.Locking{Strength: "SHARE", Table: clause.Table{Name: "m,r,ch,c", Raw: true}})
 	}
-	q := tx.Raw(query, id, domain.OpenAIChatTextV1, domain.DeepSeekChatTextV1, until, until).Scan(&row)
+	q = q.Scan(&row)
 	if q.Error != nil {
 		return m, route, q.Error
 	}

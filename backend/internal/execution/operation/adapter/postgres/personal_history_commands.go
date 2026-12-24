@@ -9,9 +9,11 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
 
 // ApplyPersonalHistoryCommand changes only the actor's view. Neither execution
@@ -37,7 +39,7 @@ func (s *Store) ApplyPersonalHistoryCommand(ctx context.Context, a identity.Prin
 		// All personal edits in one space share this lock, so overlapping result and
 		// whole-record CAS operations cannot deadlock or lose aggregate revisions.
 		lock := "history:" + a.ID.String() + ":" + a.OrgID.String() + ":" + a.ScopeID.String()
-		if err := tx.Exec(`SELECT pg_advisory_xact_lock(hashtextextended(?,0))`, lock).Error; err != nil {
+		if err := advisoryLockByHash(tx, lock); err != nil {
 			return err
 		}
 		authorized := map[uuid.UUID]bool{}
@@ -52,7 +54,10 @@ func (s *Store) ApplyPersonalHistoryCommand(ctx context.Context, a identity.Prin
 			RequestHash string
 			Response    json.RawMessage
 		}
-		read := tx.Raw(`SELECT request_hash,response FROM operation.personal_history_command_receipt WHERE actor_id=? AND org_id=? AND scope_id=? AND request_id=?`, a.ID, a.OrgID, a.ScopeID, key).Scan(&saved)
+		read := tx.Table("operation.personal_history_command_receipt").
+			Select("request_hash, response").
+			Where("actor_id = ? AND org_id = ? AND scope_id = ? AND request_id = ?", a.ID, a.OrgID, a.ScopeID, key).
+			Scan(&saved)
 		if read.Error != nil {
 			return read.Error
 		}
@@ -85,12 +90,35 @@ func (s *Store) ApplyPersonalHistoryCommand(ctx context.Context, a identity.Prin
 		if err != nil {
 			return err
 		}
-		return tx.Exec(`INSERT INTO operation.personal_history_command_receipt(actor_id,org_id,scope_id,request_id,request_hash,response)VALUES(?,?,?,?,?,?::jsonb)`, a.ID, a.OrgID, a.ScopeID, key, hash, string(encoded)).Error
+		return tx.Table("operation.personal_history_command_receipt").Create(map[string]any{
+			"actor_id":     a.ID,
+			"org_id":       a.OrgID,
+			"scope_id":     a.ScopeID,
+			"request_id":   key,
+			"request_hash": hash,
+			"response":     platformdb.JSONB(encoded),
+		}).Error
 	})
 	return receipt, err
 }
 
 func (s *Store) personalHistoryAuthority(tx *gorm.DB, a identity.Principal, id uuid.UUID) (bool, error) {
+	projectID, found, err := readPersonalHistoryAuthorityProjectCTE(tx, a, id)
+	if err != nil {
+		return false, fmt.Errorf("authorize personal history change: %w", err)
+	}
+	if !found {
+		return false, nil
+	}
+	if err := s.requirePublicProject(tx, a, projectID, false); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// readPersonalHistoryAuthorityProjectCTE uses the personalOperationIDs CTE with
+// CROSS JOIN LATERAL jsonb_array_elements, which GORM query builders cannot express.
+func readPersonalHistoryAuthorityProjectCTE(tx *gorm.DB, a identity.Principal, id uuid.UUID) (uuid.UUID, bool, error) {
 	var row struct{ ProjectID uuid.UUID }
 	query := personalOperationIDs + `SELECT o.project_id FROM operation.operation o
  JOIN personal_operation_ids initiated ON initiated.operation_id=o.id::text
@@ -98,29 +126,30 @@ func (s *Store) personalHistoryAuthority(tx *gorm.DB, a identity.Principal, id u
  WHERE o.id=? AND p.org_id=? AND p.owner_scope_id=? AND p.status IN ('active','archived')
  AND NOT p.is_delete AND NOT o.is_delete AND o.origin IN ('pipeline','batch','canvas','agent') FOR SHARE OF o,p`
 	read := tx.Raw(query, a.ID, a.OrgID, a.ID, a.OrgID, a.ID, a.OrgID, id, a.OrgID, a.ScopeID).Scan(&row)
-	if read.Error != nil {
-		return false, fmt.Errorf("authorize personal history change: %w", read.Error)
-	}
-	if read.RowsAffected != 1 {
-		return false, nil
-	}
-	if err := s.requirePublicProject(tx, a, row.ProjectID, false); err != nil {
-		return false, err
-	}
-	return true, nil
+	return row.ProjectID, read.RowsAffected == 1, read.Error
 }
 
 func (s *Store) personalHistoryTarget(tx *gorm.DB, a identity.Principal, in application.PersonalHistoryCommand, target application.PersonalHistoryTarget) (application.PersonalHistoryCommandResult, error) {
 	result := application.PersonalHistoryCommandResult{OperationID: target.OperationID, OutputID: target.OutputID, Code: "not_found", AffectedOutputIDs: []uuid.UUID{}}
-	identityArgs := []any{a.ID, a.OrgID, a.ScopeID, target.OperationID}
-	if err := tx.Exec(`INSERT INTO operation.personal_history_record(actor_id,org_id,scope_id,operation_id)VALUES(?,?,?,?)ON CONFLICT DO NOTHING`, identityArgs...).Error; err != nil {
+	if err := tx.Table("operation.personal_history_record").
+		Clauses(clause.OnConflict{DoNothing: true}).
+		Create(map[string]any{
+			"actor_id":     a.ID,
+			"org_id":       a.OrgID,
+			"scope_id":     a.ScopeID,
+			"operation_id": target.OperationID,
+		}).Error; err != nil {
 		return result, err
 	}
 	var record struct {
 		Revision int64
 		Deleted  bool
 	}
-	if err := tx.Raw(`SELECT revision,(deleted_at IS NOT NULL) AS deleted FROM operation.personal_history_record WHERE actor_id=? AND org_id=? AND scope_id=? AND operation_id=? FOR UPDATE`, identityArgs...).Scan(&record).Error; err != nil {
+	if err := tx.Table("operation.personal_history_record").
+		Select("revision, (deleted_at IS NOT NULL) AS deleted").
+		Where("actor_id = ? AND org_id = ? AND scope_id = ? AND operation_id = ?", a.ID, a.OrgID, a.ScopeID, target.OperationID).
+		Clauses(clause.Locking{Strength: "UPDATE"}).
+		Scan(&record).Error; err != nil {
 		return result, err
 	}
 	result.Revision = record.Revision
@@ -136,17 +165,17 @@ func (s *Store) personalHistoryTarget(tx *gorm.DB, a identity.Principal, in appl
 		Favorite bool
 		Deleted  bool
 	}
-	query := `SELECT output.id,COALESCE(meta.revision,0) AS revision,COALESCE(meta.favorite,false) AS favorite,(meta.deleted_at IS NOT NULL) AS deleted
- FROM operation.operation_output output JOIN operation.operation op ON op.id=output.operation_id AND op.project_id=output.project_id
- LEFT JOIN operation.personal_history_output meta ON meta.output_id=output.id AND meta.operation_id=op.id AND meta.actor_id=? AND meta.org_id=? AND meta.scope_id=?
- WHERE output.operation_id=? AND NOT output.is_delete`
-	args := append([]any{}, identityArgs...)
+	q := tx.Table("operation.operation_output AS output").
+		Select("output.id, COALESCE(meta.revision, 0) AS revision, COALESCE(meta.favorite, false) AS favorite, (meta.deleted_at IS NOT NULL) AS deleted").
+		Joins("JOIN operation.operation AS op ON op.id = output.operation_id AND op.project_id = output.project_id").
+		Joins("LEFT JOIN operation.personal_history_output AS meta ON meta.output_id = output.id AND meta.operation_id = op.id AND meta.actor_id = ? AND meta.org_id = ? AND meta.scope_id = ?", a.ID, a.OrgID, a.ScopeID).
+		Where("output.operation_id = ? AND NOT output.is_delete", target.OperationID)
 	if target.OutputID != nil {
-		query += ` AND output.id=?`
-		args = append(args, *target.OutputID)
+		q = q.Where("output.id = ?", *target.OutputID)
 	}
-	query += ` ORDER BY output.id FOR SHARE OF output,op`
-	if err := tx.Raw(query, args...).Scan(&outputs).Error; err != nil {
+	if err := q.Order("output.id").
+		Clauses(clause.Locking{Strength: "SHARE", Table: clause.Table{Name: "output, op", Raw: true}}).
+		Scan(&outputs).Error; err != nil {
 		return result, err
 	}
 	if target.OutputID != nil {
@@ -174,7 +203,12 @@ func (s *Store) personalHistoryTarget(tx *gorm.DB, a identity.Principal, in appl
 		return result, nil
 	}
 	if target.OutputID == nil && in.Action == "delete" {
-		if err := tx.Exec(`UPDATE operation.personal_history_record SET deleted_at=now(),revision=revision+1 WHERE actor_id=? AND org_id=? AND scope_id=? AND operation_id=?`, identityArgs...).Error; err != nil {
+		if err := tx.Table("operation.personal_history_record").
+			Where("actor_id = ? AND org_id = ? AND scope_id = ? AND operation_id = ?", a.ID, a.OrgID, a.ScopeID, target.OperationID).
+			Updates(map[string]any{
+				"deleted_at": gorm.Expr("now()"),
+				"revision":   gorm.Expr("revision + 1"),
+			}).Error; err != nil {
 			return result, err
 		}
 		result.Revision = record.Revision + 1
@@ -196,10 +230,29 @@ func (s *Store) personalHistoryTarget(tx *gorm.DB, a identity.Principal, in appl
 			if deleted {
 				favorite = false
 			}
-			updateArgs := append(append([]any{}, identityArgs...), out.ID, favorite, deleted)
-			if err := tx.Exec(`INSERT INTO operation.personal_history_output(actor_id,org_id,scope_id,operation_id,output_id,favorite,deleted_at,revision)
- VALUES(?,?,?,?,?,?,CASE WHEN ? THEN now() ELSE NULL END,1)
- ON CONFLICT(actor_id,org_id,scope_id,operation_id,output_id)DO UPDATE SET favorite=EXCLUDED.favorite,deleted_at=EXCLUDED.deleted_at,revision=personal_history_output.revision+1`, updateArgs...).Error; err != nil {
+			var deletedAt any
+			if deleted {
+				deletedAt = gorm.Expr("now()")
+			}
+			if err := tx.Table("operation.personal_history_output").
+				Clauses(clause.OnConflict{
+					Columns: []clause.Column{{Name: "actor_id"}, {Name: "org_id"}, {Name: "scope_id"}, {Name: "operation_id"}, {Name: "output_id"}},
+					DoUpdates: clause.Assignments(map[string]any{
+						"favorite":   gorm.Expr("EXCLUDED.favorite"),
+						"deleted_at": gorm.Expr("EXCLUDED.deleted_at"),
+						"revision":   gorm.Expr("personal_history_output.revision + 1"),
+					}),
+				}).
+				Create(map[string]any{
+					"actor_id":     a.ID,
+					"org_id":       a.OrgID,
+					"scope_id":     a.ScopeID,
+					"operation_id": target.OperationID,
+					"output_id":    out.ID,
+					"favorite":     favorite,
+					"deleted_at":   deletedAt,
+					"revision":     1,
+				}).Error; err != nil {
 				return result, err
 			}
 			result.AffectedOutputIDs = append(result.AffectedOutputIDs, out.ID)
@@ -207,7 +260,9 @@ func (s *Store) personalHistoryTarget(tx *gorm.DB, a identity.Principal, in appl
 				result.Revision = out.Revision + 1
 			}
 		}
-		if err := tx.Exec(`UPDATE operation.personal_history_record SET revision=revision+1 WHERE actor_id=? AND org_id=? AND scope_id=? AND operation_id=?`, identityArgs...).Error; err != nil {
+		if err := tx.Table("operation.personal_history_record").
+			Where("actor_id = ? AND org_id = ? AND scope_id = ? AND operation_id = ?", a.ID, a.OrgID, a.ScopeID, target.OperationID).
+			UpdateColumn("revision", gorm.Expr("revision + 1")).Error; err != nil {
 			return result, err
 		}
 		if target.OutputID == nil {

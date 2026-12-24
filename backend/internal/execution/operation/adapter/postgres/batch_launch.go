@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
 )
@@ -35,11 +36,10 @@ func (s *Store) AcquireBatchLaunch(ctx context.Context, batchID, operationID uui
 			ModelProfileVersionID *uuid.UUID
 			ReusedFromID          *uuid.UUID
 		}
-		read := tx.Raw(`
-			SELECT project_id, batch_id, model_profile_version_id, reused_from_id
-			FROM operation.operation
-			WHERE id = ?::uuid AND NOT is_delete
-		`, operationID.String()).Scan(&item)
+		read := tx.Table("operation.operation").
+			Select("project_id, batch_id, model_profile_version_id, reused_from_id").
+			Where("id = ? AND NOT is_delete", operationID).
+			Scan(&item)
 		if read.Error != nil {
 			return fmt.Errorf("read batch launch member: %w", read.Error)
 		}
@@ -56,13 +56,12 @@ func (s *Store) AcquireBatchLaunch(ctx context.Context, batchID, operationID uui
 				ID               uuid.UUID
 				ConcurrencyLimit int
 			}
-			read = tx.Raw(`
-				SELECT p.id, p.concurrency_limit FROM catalog.model_profile_version AS v
-				JOIN catalog.model_profile AS m ON m.id = v.model_profile_id
-				JOIN catalog.provider AS p ON p.id = m.provider_id
-				WHERE v.id = ?::uuid AND NOT v.is_delete AND NOT m.is_delete
-				  AND NOT p.is_delete AND p.status = 'active'
-			`, item.ModelProfileVersionID.String()).Scan(&provider)
+			read = tx.Table("catalog.model_profile_version AS v").
+				Select("p.id, p.concurrency_limit").
+				Joins("JOIN catalog.model_profile AS m ON m.id = v.model_profile_id").
+				Joins("JOIN catalog.provider AS p ON p.id = m.provider_id").
+				Where("v.id = ? AND NOT v.is_delete AND NOT m.is_delete AND NOT p.is_delete AND p.status = 'active'", *item.ModelProfileVersionID).
+				Scan(&provider)
 			if read.Error != nil {
 				return fmt.Errorf("read batch provider capacity: %w", read.Error)
 			}
@@ -70,14 +69,13 @@ func (s *Store) AcquireBatchLaunch(ctx context.Context, batchID, operationID uui
 				return application.ErrWorkflowModelUnavailable
 			}
 			providerID = &provider.ID
-			if err := tx.Exec(`SELECT pg_advisory_xact_lock(hashtextextended(?::text, 0))`,
-				provider.ID.String()).Error; err != nil {
+			if err := advisoryLockByHash(tx, provider.ID.String()); err != nil {
 				return fmt.Errorf("lock batch provider admission: %w", err)
 			}
-			read = tx.Raw(`
-				SELECT concurrency_limit FROM catalog.provider
-				WHERE id = ?::uuid AND NOT is_delete AND status = 'active'
-			`, provider.ID.String()).Scan(&providerLimit)
+			read = tx.Table("catalog.provider").
+				Select("concurrency_limit").
+				Where("id = ? AND NOT is_delete AND status = 'active'", provider.ID).
+				Scan(&providerLimit)
 			if read.Error != nil {
 				return fmt.Errorf("recheck batch provider capacity: %w", read.Error)
 			}
@@ -86,10 +84,11 @@ func (s *Store) AcquireBatchLaunch(ctx context.Context, batchID, operationID uui
 			}
 		}
 		var project struct{ ID uuid.UUID }
-		read = tx.Raw(`
-			SELECT id FROM workspace.project
-			WHERE id = ?::uuid AND NOT is_delete FOR UPDATE
-		`, item.ProjectID.String()).Scan(&project)
+		read = tx.Table("workspace.project").
+			Select("id").
+			Where("id = ? AND NOT is_delete", item.ProjectID).
+			Clauses(clause.Locking{Strength: "UPDATE"}).
+			Scan(&project)
 		if read.Error != nil {
 			return fmt.Errorf("lock batch project capacity: %w", read.Error)
 		}
@@ -102,10 +101,11 @@ func (s *Store) AcquireBatchLaunch(ctx context.Context, batchID, operationID uui
 			CancelRequestedAt *time.Time
 			Scope             string
 		}
-		read = tx.Raw(`
-			SELECT status, paused_reason, cancel_requested_at,scope::text AS scope FROM operation.batch
-			WHERE id = ?::uuid AND project_id = ?::uuid AND NOT is_delete FOR UPDATE
-		`, batchID.String(), item.ProjectID.String()).Scan(&batch)
+		read = tx.Table("operation.batch").
+			Select("status, paused_reason, cancel_requested_at, scope::text AS scope").
+			Where("id = ? AND project_id = ? AND NOT is_delete", batchID, item.ProjectID).
+			Clauses(clause.Locking{Strength: "UPDATE"}).
+			Scan(&batch)
 		if read.Error != nil {
 			return fmt.Errorf("lock batch launch state: %w", read.Error)
 		}
@@ -118,10 +118,11 @@ func (s *Store) AcquireBatchLaunch(ctx context.Context, batchID, operationID uui
 			ReservationID *uuid.UUID
 			WorkflowID    *string
 		}
-		read = tx.Raw(`
-			SELECT status, reservation_id, workflow_id FROM operation.operation
-			WHERE id = ?::uuid AND batch_id = ?::uuid AND NOT is_delete FOR UPDATE
-		`, operationID.String(), batchID.String()).Scan(&operation)
+		read = tx.Table("operation.operation").
+			Select("status, reservation_id, workflow_id").
+			Where("id = ? AND batch_id = ? AND NOT is_delete", operationID, batchID).
+			Clauses(clause.Locking{Strength: "UPDATE"}).
+			Scan(&operation)
 		if read.Error != nil {
 			return fmt.Errorf("lock batch launch operation: %w", read.Error)
 		}
@@ -133,9 +134,11 @@ func (s *Store) AcquireBatchLaunch(ctx context.Context, batchID, operationID uui
 			return application.ErrInvalidWorkflowBatch
 		}
 		var existing struct{ State string }
-		read = tx.Raw(`
-			SELECT state FROM operation.batch_launch WHERE operation_id = ?::uuid FOR UPDATE
-		`, operationID.String()).Scan(&existing)
+		read = tx.Table("operation.batch_launch").
+			Select("state").
+			Where("operation_id = ?", operationID).
+			Clauses(clause.Locking{Strength: "UPDATE"}).
+			Scan(&existing)
 		if read.Error != nil {
 			return fmt.Errorf("read existing batch launch: %w", read.Error)
 		}
@@ -165,12 +168,11 @@ func (s *Store) AcquireBatchLaunch(ctx context.Context, batchID, operationID uui
 				Active int64
 				Limit  *int
 			}
-			if err := tx.Raw(`
-				SELECT count(*) AS active, min((b.scope->>'concurrency')::integer) AS "limit"
-				FROM operation.batch_launch l JOIN operation.batch b ON b.id=l.batch_id
-				WHERE l.project_id=? AND l.state='active'
-				  AND b.scope->>'canvas_id'=? AND b.scope->>'node_id'=?
-			`, item.ProjectID, frozenScope.CanvasID.String(), frozenScope.NodeID.String()).Scan(&source).Error; err != nil {
+			if err := tx.Table("operation.batch_launch AS l").
+				Select(`count(*) AS active, min((b.scope->>'concurrency')::integer) AS "limit"`).
+				Joins("JOIN operation.batch AS b ON b.id = l.batch_id").
+				Where("l.project_id = ? AND l.state = 'active' AND b.scope->>'canvas_id' = ? AND b.scope->>'node_id' = ?", item.ProjectID, frozenScope.CanvasID.String(), frozenScope.NodeID.String()).
+				Scan(&source).Error; err != nil {
 				return fmt.Errorf("count saved canvas batch capacity: %w", err)
 			}
 			limit := frozenScope.Concurrency
@@ -185,10 +187,9 @@ func (s *Store) AcquireBatchLaunch(ctx context.Context, batchID, operationID uui
 			}
 		}
 		var activeProject int64
-		if err := tx.Raw(`
-			SELECT count(*) FROM operation.batch_launch
-			WHERE project_id = ?::uuid AND state = 'active'
-		`, item.ProjectID.String()).Scan(&activeProject).Error; err != nil {
+		if err := tx.Table("operation.batch_launch").
+			Where("project_id = ? AND state = 'active'", item.ProjectID).
+			Count(&activeProject).Error; err != nil {
 			return fmt.Errorf("count active project batch launches: %w", err)
 		}
 		if activeProject >= 20 {
@@ -196,21 +197,22 @@ func (s *Store) AcquireBatchLaunch(ctx context.Context, batchID, operationID uui
 		}
 		if providerID != nil {
 			var activeProvider int64
-			if err := tx.Raw(`
-				SELECT count(*) FROM operation.batch_launch
-				WHERE provider_id = ?::uuid AND state = 'active'
-			`, providerID.String()).Scan(&activeProvider).Error; err != nil {
+			if err := tx.Table("operation.batch_launch").
+				Where("provider_id = ? AND state = 'active'", *providerID).
+				Count(&activeProvider).Error; err != nil {
 				return fmt.Errorf("count active provider batch launches: %w", err)
 			}
 			if activeProvider >= int64(providerLimit) {
 				return nil
 			}
 		}
-		insert := tx.Exec(`
-			INSERT INTO operation.batch_launch
-			  (operation_id, batch_id, project_id, provider_id, state)
-			VALUES (?::uuid, ?::uuid, ?::uuid, ?::uuid, 'active')
-		`, operationID.String(), batchID.String(), item.ProjectID.String(), providerID)
+		insert := tx.Table("operation.batch_launch").Create(map[string]any{
+			"operation_id": operationID,
+			"batch_id":     batchID,
+			"project_id":   item.ProjectID,
+			"provider_id":  providerID,
+			"state":        "active",
+		})
 		if insert.Error != nil {
 			return fmt.Errorf("reserve batch launch slot: %w", insert.Error)
 		}
@@ -232,31 +234,25 @@ func (s *Store) ReleaseBatchLaunchInTransaction(ctx context.Context, tx *gorm.DB
 	if s == nil || s.db == nil || tx == nil || operationID == uuid.Nil {
 		return application.ErrInvalidWorkflowBatch
 	}
-	result := tx.WithContext(ctx).Exec(`
-		UPDATE operation.batch_launch AS l
-		SET state = 'done', released_at = now()
-		WHERE l.operation_id = ?::uuid AND l.state = 'active'
-		  AND EXISTS (
-		    SELECT 1 FROM operation.operation AS o
-		    WHERE o.id = l.operation_id
-		      AND o.status IN ('completed', 'failed', 'cancelled')
-		      AND o.settled_micros IS NOT NULL
-		  )
-	`, operationID.String())
+	result := tx.WithContext(ctx).Table("operation.batch_launch AS l").
+		Where("l.operation_id = ? AND l.state = 'active'", operationID).
+		Where("EXISTS (SELECT 1 FROM operation.operation AS o WHERE o.id = l.operation_id AND o.status IN ('completed', 'failed', 'cancelled') AND o.settled_micros IS NOT NULL)").
+		Updates(map[string]any{
+			"state":       "done",
+			"released_at": gorm.Expr("now()"),
+		})
 	if result.Error != nil {
 		return fmt.Errorf("release batch launch slot: %w", result.Error)
 	}
 	if result.RowsAffected == 0 {
-		var stillActive bool
-		if err := tx.WithContext(ctx).Raw(`
-			SELECT EXISTS (
-			  SELECT 1 FROM operation.batch_launch
-			  WHERE operation_id = ?::uuid AND state = 'active'
-			)
-		`, operationID.String()).Scan(&stillActive).Error; err != nil {
+		var activeCount int64
+		if err := tx.WithContext(ctx).Table("operation.batch_launch").
+			Where("operation_id = ? AND state = 'active'", operationID).
+			Limit(1).
+			Count(&activeCount).Error; err != nil {
 			return fmt.Errorf("check unreleased batch launch slot: %w", err)
 		}
-		if stillActive {
+		if activeCount > 0 {
 			return application.ErrInvalidWorkflowBatch
 		}
 	}

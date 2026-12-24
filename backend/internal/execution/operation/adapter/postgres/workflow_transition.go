@@ -12,9 +12,11 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/domain"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
 
 var (
@@ -44,13 +46,11 @@ func (s *Store) TransitionWorkflowOperation(ctx context.Context, input applicati
 			}
 		}
 		var row workflowTransitionRow
-		result := tx.Raw(`
-			SELECT id, project_id, batch_id, target_type, target_id, status,
-			       provider_request_key
-			FROM operation.operation
-			WHERE id = ?::uuid AND NOT is_delete
-			FOR UPDATE
-		`, input.OperationID.String()).Scan(&row)
+		result := tx.Table("operation.operation").
+			Select("id, project_id, batch_id, target_type, target_id, status, provider_request_key").
+			Where("id = ? AND NOT is_delete", input.OperationID).
+			Clauses(clause.Locking{Strength: "UPDATE"}).
+			Scan(&row)
 		if result.Error != nil {
 			return fmt.Errorf("lock workflow operation: %w", result.Error)
 		}
@@ -64,13 +64,12 @@ func (s *Store) TransitionWorkflowOperation(ctx context.Context, input applicati
 			}
 			if input.ProviderTaskID != nil {
 				var recorded struct{ ProviderTaskID *string }
-				result = tx.Raw(`
-					SELECT detail ->> 'provider_task_id' AS provider_task_id
-					FROM operation.operation_event
-					WHERE operation_id = ?::uuid AND to_status = ?
-					  AND detail ? 'provider_task_id' AND NOT is_delete
-					ORDER BY create_time DESC, id DESC LIMIT 1
-				`, input.OperationID.String(), string(input.To)).Scan(&recorded)
+				result = tx.Table("operation.operation_event").
+					Select("detail ->> 'provider_task_id' AS provider_task_id").
+					Where("operation_id = ? AND to_status = ? AND detail ? 'provider_task_id' AND NOT is_delete", input.OperationID, string(input.To)).
+					Order("create_time DESC, id DESC").
+					Limit(1).
+					Scan(&recorded)
 				if result.Error != nil {
 					return fmt.Errorf("read replay provider task: %w", result.Error)
 				}
@@ -92,7 +91,10 @@ func (s *Store) TransitionWorkflowOperation(ctx context.Context, input applicati
 		}
 		if input.To == domain.StatusSucceeded && current != domain.StatusSubmitted {
 			var present int
-			r := tx.Raw(`SELECT 1 FROM operation.provider_result WHERE operation_id=? AND result->>'state'='succeeded'`, input.OperationID).Scan(&present)
+			r := tx.Table("operation.provider_result").
+				Select("1").
+				Where("operation_id = ? AND result->>'state' = 'succeeded'", input.OperationID).
+				Scan(&present)
 			if r.Error != nil {
 				return r.Error
 			}
@@ -112,13 +114,17 @@ func (s *Store) TransitionWorkflowOperation(ctx context.Context, input applicati
 			}
 			requestKey = input.ProviderRequestKey
 		}
-		result = tx.Exec(`
-			UPDATE operation.operation
-			SET status = ?, provider_request_key = ?,
-			    started_at = CASE WHEN ? = 'submitting' THEN COALESCE(started_at, now()) ELSE started_at END,
-			    update_time = now()
-			WHERE id = ?::uuid AND status = ? AND NOT is_delete
-		`, string(input.To), requestKey, string(input.To), input.OperationID.String(), row.Status)
+		updates := map[string]any{
+			"status":               string(input.To),
+			"provider_request_key": requestKey,
+			"update_time":          gorm.Expr("now()"),
+		}
+		if input.To == domain.StatusSubmitting {
+			updates["started_at"] = gorm.Expr("COALESCE(started_at, now())")
+		}
+		result = tx.Table("operation.operation").
+			Where("id = ? AND status = ? AND NOT is_delete", input.OperationID, row.Status).
+			Updates(updates)
 		if result.Error != nil {
 			return fmt.Errorf("transition workflow operation: %w", result.Error)
 		}
@@ -211,11 +217,14 @@ func appendWorkflowTransition(tx *gorm.DB, row workflowTransitionRow, from domai
 		return fmt.Errorf("encode private transition detail: %w", err)
 	}
 	eventID := uuid.New()
-	result := tx.Exec(`
-		INSERT INTO operation.operation_event
-		  (id, operation_id, from_status, to_status, reason, detail)
-		VALUES (?::uuid, ?::uuid, ?, ?, ?, ?::jsonb)
-	`, eventID.String(), row.ID.String(), string(from), string(input.To), input.Reason, string(privateDetail))
+	result := tx.Table("operation.operation_event").Create(map[string]any{
+		"id":           eventID,
+		"operation_id": row.ID,
+		"from_status":  string(from),
+		"to_status":    string(input.To),
+		"reason":       input.Reason,
+		"detail":       platformdb.JSONB(privateDetail),
+	})
 	if result.Error != nil {
 		return fmt.Errorf("insert operation transition event: %w", result.Error)
 	}
@@ -234,10 +243,12 @@ func appendWorkflowTransition(tx *gorm.DB, row workflowTransitionRow, from domai
 	if err != nil {
 		return fmt.Errorf("encode operation status event: %w", err)
 	}
-	result = tx.Exec(`
-		INSERT INTO infra.outbox (id, topic, partition_key, payload)
-		VALUES (?::uuid, ?, ?, ?::jsonb)
-	`, eventID.String(), topic, row.ProjectID.String(), string(payload))
+	result = tx.Table("infra.outbox").Create(map[string]any{
+		"id":            eventID,
+		"topic":         topic,
+		"partition_key": row.ProjectID.String(),
+		"payload":       platformdb.JSONB(payload),
+	})
 	if result.Error != nil {
 		return fmt.Errorf("insert operation status outbox: %w", result.Error)
 	}
@@ -258,10 +269,12 @@ func appendWorkflowSpecialEvent[Data any](tx *gorm.DB, row workflowTransitionRow
 	if err != nil {
 		return err
 	}
-	result := tx.Exec(`
-		INSERT INTO infra.outbox (id, topic, partition_key, payload)
-		VALUES (?::uuid, ?, ?, ?::jsonb)
-	`, eventID.String(), topic, row.ProjectID.String(), string(payload))
+	result := tx.Table("infra.outbox").Create(map[string]any{
+		"id":            eventID,
+		"topic":         topic,
+		"partition_key": row.ProjectID.String(),
+		"payload":       platformdb.JSONB(payload),
+	})
 	if result.Error != nil {
 		return fmt.Errorf("insert operation event %s: %w", topic, result.Error)
 	}
@@ -274,18 +287,24 @@ func appendWorkflowSpecialEvent[Data any](tx *gorm.DB, row workflowTransitionRow
 func encodeWorkflowEvent[Data any](tx *gorm.DB, row workflowTransitionRow, eventID uuid.UUID, topic string, data Data) ([]byte, error) {
 	var project struct{ OrgID uuid.UUID }
 	var recipient struct{ ConfirmedBy *uuid.UUID }
-	if err := tx.Raw(`SELECT confirmed_by FROM operation.operation WHERE id=?`, row.ID).Scan(&recipient).Error; err != nil {
+	if err := tx.Table("operation.operation").Select("confirmed_by").Where("id = ?", row.ID).Scan(&recipient).Error; err != nil {
 		return nil, fmt.Errorf("read operation notification recipient: %w", err)
 	}
 	var owner string
-	if err := tx.Raw(`SELECT infra.runtime_owner()`).Scan(&owner).Error; err != nil {
+	if err := tx.Table("(SELECT 1) AS _").Select("infra.runtime_owner()").Scan(&owner).Error; err != nil {
 		return nil, err
 	}
 	var result *gorm.DB
 	if owner == "execution" {
-		result = tx.Raw(`SELECT (snapshot->>'org_id')::uuid AS org_id FROM operation.frozen_input_acceptance WHERE operation_id=? AND snapshot->>'project_id'=?`, row.ID, row.ProjectID.String()).Scan(&project)
+		result = tx.Table("operation.frozen_input_acceptance").
+			Select("(snapshot->>'org_id')::uuid AS org_id").
+			Where("operation_id = ? AND snapshot->>'project_id' = ?", row.ID, row.ProjectID.String()).
+			Scan(&project)
 	} else {
-		result = tx.Raw(`SELECT org_id FROM workspace.project WHERE id = ?::uuid`, row.ProjectID).Scan(&project)
+		result = tx.Table("workspace.project").
+			Select("org_id").
+			Where("id = ?", row.ProjectID).
+			Scan(&project)
 	}
 	if result.Error != nil {
 		return nil, fmt.Errorf("read workflow event organization: %w", result.Error)

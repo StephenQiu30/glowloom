@@ -7,9 +7,11 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/domain"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
 
 // ErrInvalidFinalizationInput means the operation cannot be closed safely.
@@ -41,12 +43,11 @@ func (s *Store) PrepareFinalizationInTransaction(ctx context.Context, tx *gorm.D
 		Status        string
 		SettledMicros *int64
 	}
-	result := tx.WithContext(ctx).Raw(`
-		SELECT project_id, reservation_id, status, settled_micros
-		FROM operation.operation
-		WHERE id = ?::uuid AND NOT is_delete
-		FOR UPDATE
-	`, input.OperationID.String()).Scan(&row)
+	result := tx.WithContext(ctx).Table("operation.operation").
+		Select("project_id, reservation_id, status, settled_micros").
+		Where("id = ? AND NOT is_delete", input.OperationID).
+		Clauses(clause.Locking{Strength: "UPDATE"}).
+		Scan(&row)
 	if result.Error != nil {
 		return application.FinalizePreparation{}, fmt.Errorf("lock operation for finalization: %w", result.Error)
 	}
@@ -90,13 +91,11 @@ func (s *Store) FinalizeInTransaction(ctx context.Context, tx *gorm.DB, input ap
 		return nil
 	}
 	var row workflowTransitionRow
-	result := tx.WithContext(ctx).Raw(`
-		SELECT id, project_id, batch_id, target_type, target_id, status,
-		       provider_request_key
-		FROM operation.operation
-		WHERE id = ?::uuid AND NOT is_delete
-		FOR UPDATE
-	`, input.OperationID.String()).Scan(&row)
+	result := tx.WithContext(ctx).Table("operation.operation").
+		Select("id, project_id, batch_id, target_type, target_id, status, provider_request_key").
+		Where("id = ? AND NOT is_delete", input.OperationID).
+		Clauses(clause.Locking{Strength: "UPDATE"}).
+		Scan(&row)
 	if result.Error != nil {
 		return fmt.Errorf("read operation finalization metadata: %w", result.Error)
 	}
@@ -104,13 +103,21 @@ func (s *Store) FinalizeInTransaction(ctx context.Context, tx *gorm.DB, input ap
 		return ErrInvalidFinalizationInput
 	}
 	from := domain.Status(row.Status)
-	result = tx.WithContext(ctx).Exec(`
-		UPDATE operation.operation
-		SET status = ?, settled_micros = ?, finished_at = now(),
-		    failure_code = NULLIF(?, ''), retryable = ?, update_time = now()
-		WHERE id = ?::uuid AND status = ? AND settled_micros IS NULL AND NOT is_delete
-	`, string(input.To), input.SettledMicros, input.FailureCode, input.Retryable,
-		input.OperationID.String(), row.Status)
+	var failureCode *string
+	if input.FailureCode != "" {
+		v := input.FailureCode
+		failureCode = &v
+	}
+	result = tx.WithContext(ctx).Table("operation.operation").
+		Where("id = ? AND status = ? AND settled_micros IS NULL AND NOT is_delete", input.OperationID, row.Status).
+		Updates(map[string]any{
+			"status":         string(input.To),
+			"settled_micros": input.SettledMicros,
+			"finished_at":    gorm.Expr("now()"),
+			"failure_code":   failureCode,
+			"retryable":      input.Retryable,
+			"update_time":    gorm.Expr("now()"),
+		})
 	if result.Error != nil {
 		return fmt.Errorf("finalize workflow operation: %w", result.Error)
 	}
@@ -128,13 +135,41 @@ func (s *Store) FinalizeInTransaction(ctx context.Context, tx *gorm.DB, input ap
 		return err
 	}
 	if input.To == domain.StatusCompleted {
-		if err := tx.WithContext(ctx).Exec(`INSERT INTO catalog.model_validation(id,release_id,credential_id,adapter_version,mode,input_digest,operation_id,status,evidence,completed_at)
-       SELECT ?,b.release_id,cb.credential_id,'ai-provider-v1',op.mode,op.input_hash,op.id,'succeeded','{"kind":"real_provider"}'::jsonb,now()
-       FROM operation.operation op JOIN operation.provider_trial trial ON trial.operation_id=op.id
-       JOIN operation.provider_binding b ON b.operation_id=op.id JOIN operation.provider_credential_binding cb ON cb.operation_id=op.id
-       JOIN operation.provider_result result ON result.operation_id=op.id AND result.result->>'state'='succeeded'
-       WHERE op.id=? ON CONFLICT(operation_id) DO NOTHING`, uuid.New(), input.OperationID).Error; err != nil {
-			return err
+		var validation struct {
+			ReleaseID    uuid.UUID
+			CredentialID uuid.UUID
+			Mode         string
+			InputDigest  string
+			OperationID  uuid.UUID
+		}
+		found := tx.WithContext(ctx).Table("operation.operation AS op").
+			Select("b.release_id, cb.credential_id, op.mode, op.input_hash AS input_digest, op.id AS operation_id").
+			Joins("JOIN operation.provider_trial AS trial ON trial.operation_id = op.id").
+			Joins("JOIN operation.provider_binding AS b ON b.operation_id = op.id").
+			Joins("JOIN operation.provider_credential_binding AS cb ON cb.operation_id = op.id").
+			Joins("JOIN operation.provider_result AS result ON result.operation_id = op.id AND result.result->>'state' = 'succeeded'").
+			Where("op.id = ?", input.OperationID).
+			Scan(&validation)
+		if found.Error != nil {
+			return found.Error
+		}
+		if found.RowsAffected == 1 {
+			if err := tx.WithContext(ctx).Table("catalog.model_validation").
+				Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "operation_id"}}, DoNothing: true}).
+				Create(map[string]any{
+					"id":              uuid.New(),
+					"release_id":      validation.ReleaseID,
+					"credential_id":   validation.CredentialID,
+					"adapter_version": "ai-provider-v1",
+					"mode":            validation.Mode,
+					"input_digest":    validation.InputDigest,
+					"operation_id":    validation.OperationID,
+					"status":          "succeeded",
+					"evidence":        platformdb.JSONB(`{"kind":"real_provider"}`),
+					"completed_at":    gorm.Expr("now()"),
+				}).Error; err != nil {
+				return err
+			}
 		}
 	}
 	if err := appendWorkflowTerminalEvent(tx.WithContext(ctx), row, input); err != nil {

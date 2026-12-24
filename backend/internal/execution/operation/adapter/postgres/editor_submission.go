@@ -11,12 +11,14 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	promptapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/application"
 	promptdomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/domain"
 	catalogapp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
 	identityapp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
 
 func (s *Store) lockEditorOwner(ctx context.Context, tx *gorm.DB, a identityapp.Principal, p uuid.UUID, owner promptdomain.InputOwner) (application.SubmissionCurrent, error) {
@@ -24,14 +26,24 @@ func (s *Store) lockEditorOwner(ctx context.Context, tx *gorm.DB, a identityapp.
 	if s.editorInputs == nil || !owner.Valid() {
 		return out, application.ErrInvalidFreeQuote
 	}
-	if err := tx.Exec(`INSERT INTO operation.prompt_submission_slot(actor_id,project_id,owner_key) VALUES(?,?,?) ON CONFLICT DO NOTHING`, a.ID, p, owner.Key()).Error; err != nil {
+	if err := tx.Table("operation.prompt_submission_slot").
+		Clauses(clause.OnConflict{DoNothing: true}).
+		Create(map[string]any{
+			"actor_id":   a.ID,
+			"project_id": p,
+			"owner_key":  owner.Key(),
+		}).Error; err != nil {
 		return out, err
 	}
 	var slot struct {
 		Epoch        int64
 		SubmissionID *uuid.UUID
 	}
-	if err := tx.Raw(`SELECT epoch,submission_id FROM operation.prompt_submission_slot WHERE actor_id=? AND project_id=? AND owner_key=? FOR UPDATE`, a.ID, p, owner.Key()).Scan(&slot).Error; err != nil {
+	if err := tx.Table("operation.prompt_submission_slot").
+		Select("epoch, submission_id").
+		Where("actor_id = ? AND project_id = ? AND owner_key = ?", a.ID, p, owner.Key()).
+		Clauses(clause.Locking{Strength: "UPDATE"}).
+		Scan(&slot).Error; err != nil {
 		return out, err
 	}
 	if err := s.editorInputs(tx).AuthorizeInputOwner(ctx, a, p, owner); err != nil {
@@ -54,7 +66,10 @@ func readEditorSubmission(tx *gorm.DB, a identityapp.Principal, p, id uuid.UUID)
 		InputSource, Snapshot, Quote []byte
 		State                        string
 	}
-	r := tx.Raw(`SELECT id,operation_id,confirm_key,epoch,input_source,snapshot,quote,state FROM operation.prompt_submission WHERE id=? AND actor_id=? AND project_id=?`, id, a.ID, p).Scan(&row)
+	r := tx.Table("operation.prompt_submission").
+		Select("id, operation_id, confirm_key, epoch, input_source, snapshot, quote, state").
+		Where("id = ? AND actor_id = ? AND project_id = ?", id, a.ID, p).
+		Scan(&row)
 	if r.Error != nil {
 		return application.Submission{}, r.Error
 	}
@@ -115,10 +130,28 @@ func recordEditorSubmission(tx *gorm.DB, a identityapp.Principal, p uuid.UUID, s
 	if err != nil {
 		return err
 	}
-	if err := tx.Exec(`INSERT INTO operation.prompt_submission(id,actor_id,project_id,owner_key,epoch,operation_id,confirm_key,input_source,snapshot,quote,state,target_content_version) VALUES(?,?,?,?,?,?,?,?::jsonb,?::jsonb,?::jsonb,'quoted',?)`, id, a.ID, p, source.Owner().Key(), epoch+1, result.OperationID, key, string(rawSource), string(rawDraft), string(rawQuote), targetContentVersion).Error; err != nil {
+	if err := tx.Table("operation.prompt_submission").Create(map[string]any{
+		"id":                     id,
+		"actor_id":               a.ID,
+		"project_id":             p,
+		"owner_key":              source.Owner().Key(),
+		"epoch":                  epoch + 1,
+		"operation_id":           result.OperationID,
+		"confirm_key":            key,
+		"input_source":           platformdb.JSONB(rawSource),
+		"snapshot":               platformdb.JSONB(rawDraft),
+		"quote":                  platformdb.JSONB(rawQuote),
+		"state":                  "quoted",
+		"target_content_version": targetContentVersion,
+	}).Error; err != nil {
 		return err
 	}
-	return tx.Exec(`UPDATE operation.prompt_submission_slot SET epoch=?,submission_id=? WHERE actor_id=? AND project_id=? AND owner_key=?`, epoch+1, id, a.ID, p, source.Owner().Key()).Error
+	return tx.Table("operation.prompt_submission_slot").
+		Where("actor_id = ? AND project_id = ? AND owner_key = ?", a.ID, p, source.Owner().Key()).
+		Updates(map[string]any{
+			"epoch":         epoch + 1,
+			"submission_id": id,
+		}).Error
 }
 func (s *Store) compileEditorInput(ctx context.Context, tx *gorm.DB, input application.CreateFreeQuoteInput, d promptdomain.Draft) (application.CreateFreeQuoteInput, []promptdomain.ReferenceMapping, error) {
 	if d.ModelVersion == nil || d.Mode == nil {
@@ -187,7 +220,10 @@ func (s *Store) compileEditorInput(ctx context.Context, tx *gorm.DB, input appli
 // lockEditorConfirmation serializes confirmation with discard and validates the current saved intent.
 func (s *Store) lockEditorConfirmation(ctx context.Context, tx *gorm.DB, a identityapp.Principal, input application.ConfirmSingleQuoteInput) (*uuid.UUID, error) {
 	var identity struct{ ID uuid.UUID }
-	r := tx.Raw(`SELECT id FROM operation.prompt_submission WHERE operation_id=?`, input.OperationID).Scan(&identity)
+	r := tx.Table("operation.prompt_submission").
+		Select("id").
+		Where("operation_id = ?", input.OperationID).
+		Scan(&identity)
 	if r.Error != nil {
 		return nil, r.Error
 	}
@@ -228,7 +264,7 @@ func (s *Store) ResolveSubmission(ctx context.Context, a identityapp.Principal, 
 		if err := s.requireProject(tx, a, in.ProjectID, true); err != nil {
 			return err
 		}
-		if err := tx.Exec(`SELECT pg_advisory_xact_lock(69360,hashtext(?))`, a.ID.String()+":"+in.Key.String()).Error; err != nil {
+		if err := advisoryLockPair(tx, 69360, a.ID.String()+":"+in.Key.String()); err != nil {
 			return err
 		}
 		sub, err := readEditorSubmission(tx, a, in.ProjectID, in.ID)
@@ -246,7 +282,10 @@ func (s *Store) ResolveSubmission(ctx context.Context, a identityapp.Principal, 
 			RequestHash string
 			Response    []byte
 		}
-		r := tx.Raw(`SELECT request_hash,response FROM operation.prompt_resolution_receipt WHERE actor_id=? AND request_key=?`, a.ID, in.Key).Scan(&receipt)
+		r := tx.Table("operation.prompt_resolution_receipt").
+			Select("request_hash, response").
+			Where("actor_id = ? AND request_key = ?", a.ID, in.Key).
+			Scan(&receipt)
 		if r.Error != nil {
 			return r.Error
 		}
@@ -263,7 +302,11 @@ func (s *Store) ResolveSubmission(ctx context.Context, a identityapp.Principal, 
 			Status        string
 			ReservationID *uuid.UUID
 		}
-		r = tx.Raw(`SELECT status,reservation_id FROM operation.operation WHERE id=? FOR UPDATE`, sub.OperationID).Scan(&op)
+		r = tx.Table("operation.operation").
+			Select("status, reservation_id").
+			Where("id = ?", sub.OperationID).
+			Clauses(clause.Locking{Strength: "UPDATE"}).
+			Scan(&op)
 		if r.Error != nil {
 			return r.Error
 		}
@@ -277,7 +320,13 @@ func (s *Store) ResolveSubmission(ctx context.Context, a identityapp.Principal, 
 			if op.Status != "quoted" && op.Status != "expired" {
 				return application.ErrSubmissionEpoch
 			}
-			if err := tx.Exec(`UPDATE operation.operation SET status='expired',failure_code='quote_discarded',update_time=now() WHERE id=?`, sub.OperationID).Error; err != nil {
+			if err := tx.Table("operation.operation").
+				Where("id = ?", sub.OperationID).
+				Updates(map[string]any{
+					"status":       "expired",
+					"failure_code": "quote_discarded",
+					"update_time":  gorm.Expr("now()"),
+				}).Error; err != nil {
 				return err
 			}
 		} else if op.ReservationID == nil && op.Status != "expired" {
@@ -286,18 +335,33 @@ func (s *Store) ResolveSubmission(ctx context.Context, a identityapp.Principal, 
 		if current.Epoch >= math.MaxInt64-1 {
 			return application.ErrSubmissionEpoch
 		}
-		if err := tx.Exec(`UPDATE operation.prompt_submission SET state='closed',resolution=? WHERE id=?`, in.Action, in.ID).Error; err != nil {
+		if err := tx.Table("operation.prompt_submission").
+			Where("id = ?", in.ID).
+			Updates(map[string]any{
+				"state":      "closed",
+				"resolution": in.Action,
+			}).Error; err != nil {
 			return err
 		}
 		out.Epoch = current.Epoch + 1
-		if err := tx.Exec(`UPDATE operation.prompt_submission_slot SET epoch=?,submission_id=NULL WHERE actor_id=? AND project_id=? AND owner_key=?`, out.Epoch, a.ID, in.ProjectID, sub.InputSource.Owner().Key()).Error; err != nil {
+		if err := tx.Table("operation.prompt_submission_slot").
+			Where("actor_id = ? AND project_id = ? AND owner_key = ?", a.ID, in.ProjectID, sub.InputSource.Owner().Key()).
+			Updates(map[string]any{
+				"epoch":         out.Epoch,
+				"submission_id": nil,
+			}).Error; err != nil {
 			return err
 		}
 		body, err := json.Marshal(out)
 		if err != nil {
 			return fmt.Errorf("encode submission resolution: %w", err)
 		}
-		return tx.Exec(`INSERT INTO operation.prompt_resolution_receipt(actor_id,request_key,request_hash,response) VALUES(?,?,?,?::jsonb)`, a.ID, in.Key, fingerprint, string(body)).Error
+		return tx.Table("operation.prompt_resolution_receipt").Create(map[string]any{
+			"actor_id":     a.ID,
+			"request_key":  in.Key,
+			"request_hash": fingerprint,
+			"response":     platformdb.JSONB(body),
+		}).Error
 	})
 	return out, err
 }

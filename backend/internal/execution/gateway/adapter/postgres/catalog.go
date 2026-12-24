@@ -12,8 +12,10 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
 
 // PublishModel adds an immutable version and atomically replaces its live alias.
@@ -27,11 +29,11 @@ func (s *Store) PublishModel(ctx context.Context, m domain.Model) error {
 			return err
 		}
 		// Serializes initial publication and replacement for the same alias.
-		if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtextextended(?,0))", "ai-model/"+m.Name).Error; err != nil {
+		if err := advisoryLock(tx, "ai-model/"+m.Name); err != nil {
 			return err
 		}
-		var prior struct{ Document []byte }
-		r := tx.Raw("SELECT document FROM ai.model WHERE id=?", m.ID).Scan(&prior)
+		var prior struct{ Document platformdb.JSONB }
+		r := tx.Table("ai.model").Select("document").Where("id=?", m.ID).Scan(&prior)
 		if r.Error != nil {
 			return r.Error
 		}
@@ -44,10 +46,17 @@ func (s *Store) PublishModel(ctx context.Context, m domain.Model) error {
 			}
 			return nil
 		}
-		if err := tx.Exec("UPDATE ai.model SET enabled=false WHERE name=? AND document->>'protocol'=? AND enabled", m.Name, m.Protocol).Error; err != nil {
+		if err := tx.Table("ai.model").
+			Where("name=? AND document->>'protocol'=? AND enabled", m.Name, m.Protocol).
+			Update("enabled", false).Error; err != nil {
 			return err
 		}
-		return tx.Exec("INSERT INTO ai.model(id,name,document,enabled) VALUES(?,?,?::jsonb,true)", m.ID, m.Name, string(raw)).Error
+		return tx.Table("ai.model").Create(map[string]any{
+			"id":       m.ID,
+			"name":     m.Name,
+			"document": platformdb.JSONB(raw),
+			"enabled":  true,
+		}).Error
 	})
 }
 
@@ -60,8 +69,12 @@ func (s *Store) PublishRoute(ctx context.Context, route domain.Route, ciphertext
 		if err := s.check(ctx, tx, s.actor.ScopeID, uuid.Nil, true); err != nil {
 			return err
 		}
-		var m struct{ Document []byte }
-		r := tx.Raw("SELECT document FROM ai.model WHERE id=? AND enabled FOR SHARE", route.ModelID).Scan(&m)
+		var m struct{ Document platformdb.JSONB }
+		r := tx.Table("ai.model").
+			Select("document").
+			Where("id=? AND enabled", route.ModelID).
+			Clauses(clause.Locking{Strength: "SHARE"}).
+			Scan(&m)
 		if r.Error != nil {
 			return r.Error
 		}
@@ -126,21 +139,33 @@ func decodeRouteDriver(raw json.RawMessage, out *catalog.ProviderConfig) error {
 }
 
 func insertRoute(tx *gorm.DB, route domain.Route, ciphertext []byte, keyID string, concurrency, rpm int, enabled bool) error {
-	if err := tx.Exec("INSERT INTO ai.quota(name,concurrency,requests_per_minute) VALUES(?,?,?) ON CONFLICT DO NOTHING", route.Group, concurrency, rpm).Error; err != nil {
+	if err := tx.Table("ai.quota").
+		Clauses(clause.OnConflict{DoNothing: true}).
+		Create(map[string]any{
+			"name":                route.Group,
+			"concurrency":         concurrency,
+			"requests_per_minute": rpm,
+		}).Error; err != nil {
 		return err
 	}
-	if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtextextended(?,0))", "ai-credential/"+route.Credential.String()).Error; err != nil {
+	if err := advisoryLock(tx, "ai-credential/"+route.Credential.String()); err != nil {
 		return err
 	}
 	var other int64
-	if err := tx.Raw("SELECT count(*) FROM ai.route WHERE credential_id=? AND quota_group<>?", route.Credential, route.Group).Scan(&other).Error; err != nil {
+	if err := tx.Table("ai.route").
+		Where("credential_id=? AND quota_group<>?", route.Credential, route.Group).
+		Count(&other).Error; err != nil {
 		return err
 	}
 	if other > 0 {
 		return domain.ErrConflict
 	}
 	var count int
-	r := tx.Raw("SELECT 1 FROM ai.quota WHERE name=? AND concurrency=? AND requests_per_minute=? FOR UPDATE", route.Group, concurrency, rpm).Scan(&count)
+	r := tx.Table("ai.quota").
+		Select("1").
+		Where("name=? AND concurrency=? AND requests_per_minute=?", route.Group, concurrency, rpm).
+		Clauses(clause.Locking{Strength: "UPDATE"}).
+		Scan(&count)
 	if r.Error != nil {
 		return r.Error
 	}
@@ -152,7 +177,10 @@ func insertRoute(tx *gorm.DB, route domain.Route, ciphertext []byte, keyID strin
 			Ciphertext []byte
 			KeyID      string
 		}
-		if err := tx.Raw("SELECT ciphertext,key_id FROM ai.credential WHERE id=? AND supplier_id=?", route.Credential, route.Supplier).Scan(&prior).Error; err != nil {
+		if err := tx.Table("ai.credential").
+			Select("ciphertext,key_id").
+			Where("id=? AND supplier_id=?", route.Credential, route.Supplier).
+			Scan(&prior).Error; err != nil {
 			return err
 		}
 		ciphertext = prior.Ciphertext
@@ -161,7 +189,15 @@ func insertRoute(tx *gorm.DB, route domain.Route, ciphertext []byte, keyID strin
 			return domain.ErrInvalid
 		}
 	}
-	if err := tx.Exec("INSERT INTO ai.credential(id,supplier_id,key_id,ciphertext,state) VALUES(?,?,?,?,'active') ON CONFLICT DO NOTHING", route.Credential, route.Supplier, keyID, ciphertext).Error; err != nil {
+	if err := tx.Table("ai.credential").
+		Clauses(clause.OnConflict{DoNothing: true}).
+		Create(map[string]any{
+			"id":          route.Credential,
+			"supplier_id": route.Supplier,
+			"key_id":      keyID,
+			"ciphertext":  ciphertext,
+			"state":       "active",
+		}).Error; err != nil {
 		return err
 	}
 	var existing struct {
@@ -169,18 +205,44 @@ func insertRoute(tx *gorm.DB, route domain.Route, ciphertext []byte, keyID strin
 		KeyID      string
 		Ciphertext []byte
 	}
-	if err := tx.Raw("SELECT supplier_id,key_id,ciphertext FROM ai.credential WHERE id=? FOR SHARE", route.Credential).Scan(&existing).Error; err != nil {
+	if err := tx.Table("ai.credential").
+		Select("supplier_id,key_id,ciphertext").
+		Where("id=?", route.Credential).
+		Clauses(clause.Locking{Strength: "SHARE"}).
+		Scan(&existing).Error; err != nil {
 		return err
 	}
 	if existing.SupplierID != route.Supplier || existing.KeyID != keyID || !bytes.Equal(existing.Ciphertext, ciphertext) {
 		return domain.ErrConflict
 	}
 	if enabled {
-		if err := tx.Exec("UPDATE ai.route SET enabled=false WHERE model_id=? AND credential_id=? AND enabled", route.ModelID, route.Credential).Error; err != nil {
+		if err := tx.Table("ai.route").
+			Where("model_id=? AND credential_id=? AND enabled", route.ModelID, route.Credential).
+			Update("enabled", false).Error; err != nil {
 			return err
 		}
 	}
-	r = tx.Exec("INSERT INTO ai.route(id,model_id,credential_id,quota_group,priority,document,enabled) SELECT ?,?,?,?,?,?::jsonb,? WHERE NOT EXISTS (SELECT 1 FROM ai.onboarding WHERE id=? AND deleted_at IS NOT NULL) ON CONFLICT DO NOTHING", route.ID, route.ModelID, route.Credential, route.Group, route.Priority, string(mustJSON(route)), enabled, route.ID)
+	var retired int64
+	if err := tx.Table("ai.onboarding").
+		Where("id=? AND deleted_at IS NOT NULL", route.ID).
+		Limit(1).
+		Count(&retired).Error; err != nil {
+		return err
+	}
+	if retired > 0 {
+		return domain.ErrConflict
+	}
+	r = tx.Table("ai.route").
+		Clauses(clause.OnConflict{DoNothing: true}).
+		Create(map[string]any{
+			"id":            route.ID,
+			"model_id":      route.ModelID,
+			"credential_id": route.Credential,
+			"quota_group":   route.Group,
+			"priority":      route.Priority,
+			"document":      platformdb.MarshalJSONB(route, "{}"),
+			"enabled":       enabled,
+		})
 	if r.Error != nil {
 		return r.Error
 	}
@@ -199,7 +261,7 @@ func (s *Store) CredentialState(ctx context.Context, id uuid.UUID, state string)
 		if err := s.check(ctx, tx, s.actor.ScopeID, uuid.Nil, true); err != nil {
 			return err
 		}
-		r := tx.Exec("UPDATE ai.credential SET state=? WHERE id=? AND state<>'revoked'", state, id)
+		r := tx.Table("ai.credential").Where("id=? AND state<>'revoked'", id).Update("state", state)
 		if r.Error != nil {
 			return r.Error
 		}
@@ -218,7 +280,11 @@ func (s *Store) Wallet(ctx context.Context, scope uuid.UUID) (map[string]any, er
 			return err
 		}
 		var a struct{ Available, Held, Version int64 }
-		if err := tx.Raw("SELECT available,held,version FROM ai.account WHERE scope_id=? FOR SHARE", scope).Scan(&a).Error; err != nil {
+		if err := tx.Table("ai.account").
+			Select("available,held,version").
+			Where("scope_id=?", scope).
+			Clauses(clause.Locking{Strength: "SHARE"}).
+			Scan(&a).Error; err != nil {
 			return err
 		}
 		var events []struct {
@@ -232,7 +298,12 @@ func (s *Store) Wallet(ctx context.Context, scope uuid.UUID) (map[string]any, er
 			return err
 		}
 		if allowed {
-			if err := tx.Raw("SELECT id,request_id,kind,available_delta,held_delta,spent_delta FROM ai.money_event WHERE scope_id=? ORDER BY created_at,id LIMIT 100", scope).Scan(&events).Error; err != nil {
+			if err := tx.Table("ai.money_event").
+				Select("id,request_id,kind,available_delta,held_delta,spent_delta").
+				Where("scope_id=?", scope).
+				Order("created_at,id").
+				Limit(100).
+				Scan(&events).Error; err != nil {
 				return err
 			}
 		}
@@ -269,14 +340,13 @@ func (s *Store) Bills(ctx context.Context, scope uuid.UUID) ([]domain.Record, er
 		if err != nil {
 			return err
 		}
-		query := "SELECT id FROM ai.request WHERE scope_id=? AND EXISTS(SELECT 1 FROM ai.hold WHERE request_id=ai.request.id)"
-		args := []any{scope}
+		q := tx.Table("ai.request").
+			Select("id").
+			Where("scope_id=? AND EXISTS(SELECT 1 FROM ai.hold WHERE request_id=ai.request.id)", scope)
 		if !allowed {
-			query += " AND actor_id=?"
-			args = append(args, s.actor.ID)
+			q = q.Where("actor_id=?", s.actor.ID)
 		}
-		query += " ORDER BY created_at DESC,id DESC LIMIT 100"
-		if err := tx.Raw(query, args...).Scan(&ids).Error; err != nil {
+		if err := q.Order("created_at DESC,id DESC").Limit(100).Scan(&ids).Error; err != nil {
 			return err
 		}
 		for _, id := range ids {

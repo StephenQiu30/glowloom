@@ -12,6 +12,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	auditapp "github.com/StephenQiu30/glowloom-server/backend/internal/audit/application"
 	billingapp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/billing/application"
@@ -20,6 +21,7 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/domain"
 	identityapp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 	inbox "github.com/StephenQiu30/glowloom-server/backend/internal/infra/inbox/application"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
 
 // ConfirmBatchQuote confirms only the still valid, selected children. The first
@@ -149,9 +151,12 @@ func (s *Store) confirmBatchQuote(ctx context.Context, actor identityapp.Princip
 			selected = append(selected, quoted)
 		}
 		if len(selected) == 0 {
-			write := tx.Exec(`UPDATE operation.batch SET status = 'expired', update_time = ?
-				WHERE id = ?::uuid AND project_id = ?::uuid AND status = 'quoted'`,
-				at, input.BatchID.String(), input.ProjectID.String())
+			write := tx.Table("operation.batch").
+				Where("id = ? AND project_id = ? AND status = 'quoted'", input.BatchID, input.ProjectID).
+				Updates(map[string]any{
+					"status":      "expired",
+					"update_time": at,
+				})
 			if write.Error != nil {
 				return fmt.Errorf("expire empty batch: %w", write.Error)
 			}
@@ -172,10 +177,11 @@ func (s *Store) confirmBatchQuote(ctx context.Context, actor identityapp.Princip
 				return application.ErrInvalidConfirmBatchQuote
 			}
 			var model struct{ ModelKey string }
-			read := tx.Raw(`SELECT m.model_key FROM catalog.model_profile_version AS v
-				JOIN catalog.model_profile AS m ON m.id = v.model_profile_id
-				WHERE v.id = ?::uuid AND NOT v.is_delete AND NOT m.is_delete`,
-				quoted.ModelProfileVersionID.String()).Scan(&model)
+			read := tx.Table("catalog.model_profile_version AS v").
+				Select("m.model_key").
+				Joins("JOIN catalog.model_profile AS m ON m.id = v.model_profile_id").
+				Where("v.id = ? AND NOT v.is_delete AND NOT m.is_delete", *quoted.ModelProfileVersionID).
+				Scan(&model)
 			if read.Error != nil {
 				return fmt.Errorf("read batch model key: %w", read.Error)
 			}
@@ -202,14 +208,17 @@ func (s *Store) confirmBatchQuote(ctx context.Context, actor identityapp.Princip
 			}
 			lastReserve = reserve
 			total += *quoted.QuoteMicros
-			write := tx.Exec(`UPDATE operation.operation
-				SET status = 'confirmed', reservation_id = ?::uuid,
-				    confirmed_at = ?, confirmed_by = ?::uuid,
-				    provider_request_key = ?, workflow_id = ?, update_time = ?
-				WHERE id = ?::uuid AND project_id = ?::uuid AND status = 'quoted'`,
-				reserve.ReservationID.String(), at, actor.ID.String(),
-				"lv-"+quoted.ID.String(), "operation/"+quoted.ID.String(), at,
-				quoted.ID.String(), input.ProjectID.String())
+			write := tx.Table("operation.operation").
+				Where("id = ? AND project_id = ? AND status = 'quoted'", quoted.ID, input.ProjectID).
+				Updates(map[string]any{
+					"status":               "confirmed",
+					"reservation_id":       reserve.ReservationID,
+					"confirmed_at":         at,
+					"confirmed_by":         actor.ID,
+					"provider_request_key": "lv-" + quoted.ID.String(),
+					"workflow_id":          "operation/" + quoted.ID.String(),
+					"update_time":          at,
+				})
 			if write.Error != nil {
 				return fmt.Errorf("confirm batch operation: %w", write.Error)
 			}
@@ -232,12 +241,15 @@ func (s *Store) confirmBatchQuote(ctx context.Context, actor identityapp.Princip
 				return &QuoteStaleError{Reasons: reasons}
 			}
 		}
-		write := tx.Exec(`UPDATE operation.batch
-			SET status = 'confirmed', total_count = ?, quote_total_micros = ?,
-			    workflow_id = ?, update_time = ?
-			WHERE id = ?::uuid AND project_id = ?::uuid AND status = 'quoted'`,
-			len(selected), total, "batch/"+input.BatchID.String(), at,
-			input.BatchID.String(), input.ProjectID.String())
+		write := tx.Table("operation.batch").
+			Where("id = ? AND project_id = ? AND status = 'quoted'", input.BatchID, input.ProjectID).
+			Updates(map[string]any{
+				"status":             "confirmed",
+				"total_count":        len(selected),
+				"quote_total_micros": total,
+				"workflow_id":        "batch/" + input.BatchID.String(),
+				"update_time":        at,
+			})
 		if write.Error != nil {
 			return fmt.Errorf("confirm batch: %w", write.Error)
 		}
@@ -257,9 +269,12 @@ func (s *Store) confirmBatchQuote(ctx context.Context, actor identityapp.Princip
 					return fmt.Errorf("validate batch audit: %w", err)
 				}
 			}
-			write = tx.Exec(`INSERT INTO infra.outbox (id, topic, partition_key, payload)
-				VALUES (?::uuid, ?, ?, ?::jsonb)`,
-				event.ID.String(), event.Topic, event.PartitionKey, string(event.Payload))
+			write = tx.Table("infra.outbox").Create(map[string]any{
+				"id":            event.ID,
+				"topic":         event.Topic,
+				"partition_key": event.PartitionKey,
+				"payload":       platformdb.JSONB(event.Payload),
+			})
 			if write.Error != nil {
 				return fmt.Errorf("insert batch event: %w", write.Error)
 			}
@@ -346,9 +361,12 @@ func (s *Store) persistStaleBatchQuotes(ctx context.Context, actor identityapp.P
 			})
 		}
 		if remaining == 0 {
-			write := tx.Exec(`UPDATE operation.batch SET status = 'expired', update_time = ?
-				WHERE id = ?::uuid AND project_id = ?::uuid AND status = 'quoted'`,
-				at, input.BatchID.String(), input.ProjectID.String())
+			write := tx.Table("operation.batch").
+				Where("id = ? AND project_id = ? AND status = 'quoted'", input.BatchID, input.ProjectID).
+				Updates(map[string]any{
+					"status":      "expired",
+					"update_time": at,
+				})
 			if write.Error != nil {
 				return fmt.Errorf("expire batch after rollback: %w", write.Error)
 			}
@@ -363,13 +381,15 @@ func (s *Store) lockBatchQuotes(tx *gorm.DB, actor identityapp.Principal, input 
 		return nil, err
 	}
 	var batch batchRow
-	read := tx.Raw(`SELECT b.id, b.project_id, b.kind, b.scope, b.status,
-		b.total_count, b.succeeded_count, b.failed_count, b.unknown_count, b.quote_total_micros
-		FROM operation.batch AS b JOIN workspace.project AS p ON p.id = b.project_id
-		WHERE b.id = ?::uuid AND b.project_id = ?::uuid AND p.org_id = ?::uuid
-		  AND p.status = 'active' AND NOT p.is_delete AND NOT b.is_delete
-		FOR UPDATE OF b FOR SHARE OF p`,
-		input.BatchID.String(), input.ProjectID.String(), actor.OrgID.String()).Scan(&batch)
+	read := tx.Table("operation.batch AS b").
+		Select("b.id, b.project_id, b.kind, b.scope, b.status, b.total_count, b.succeeded_count, b.failed_count, b.unknown_count, b.quote_total_micros").
+		Joins("JOIN workspace.project AS p ON p.id = b.project_id").
+		Where("b.id = ? AND b.project_id = ? AND p.org_id = ? AND p.status = 'active' AND NOT p.is_delete AND NOT b.is_delete", input.BatchID, input.ProjectID, actor.OrgID).
+		Clauses(
+			clause.Locking{Strength: "UPDATE", Table: clause.Table{Name: "b"}},
+			clause.Locking{Strength: "SHARE", Table: clause.Table{Name: "p"}},
+		).
+		Scan(&batch)
 	if read.Error != nil {
 		return nil, fmt.Errorf("lock quoted batch: %w", read.Error)
 	}
@@ -386,14 +406,16 @@ func (s *Store) lockBatchQuotes(tx *gorm.DB, actor identityapp.Principal, input 
 		return nil, fmt.Errorf("lock batch billing admission: %w", err)
 	}
 	var rows []operationRow
-	read = tx.Raw(`SELECT id, project_id, batch_id, target_type, target_id,
-		target_key, target_version_no, capability, mode, model_profile_version_id,
-		price_rule_version_id, params, output_count, input_hash, origin, status,
-		quote_micros, quote_detail, quote_expires_at, failure_code, reused_from_id,
-		force_regenerate, reservation_id, confirmed_at, settled_micros, region, create_time
-		FROM operation.operation
-		WHERE project_id = ?::uuid AND batch_id = ?::uuid AND NOT is_delete
-		ORDER BY id FOR UPDATE`, input.ProjectID.String(), input.BatchID.String()).Scan(&rows)
+	read = tx.Table("operation.operation").
+		Select(`id, project_id, batch_id, target_type, target_id,
+			target_key, target_version_no, capability, mode, model_profile_version_id,
+			price_rule_version_id, params, output_count, input_hash, origin, status,
+			quote_micros, quote_detail, quote_expires_at, failure_code, reused_from_id,
+			force_regenerate, reservation_id, confirmed_at, settled_micros, region, create_time`).
+		Where("project_id = ? AND batch_id = ? AND NOT is_delete", input.ProjectID, input.BatchID).
+		Order("id").
+		Clauses(clause.Locking{Strength: "UPDATE"}).
+		Scan(&rows)
 	if read.Error != nil {
 		return nil, fmt.Errorf("lock batch operations: %w", read.Error)
 	}
@@ -423,10 +445,13 @@ func (s *Store) batchQuoteFreshness(ctx context.Context, tx *gorm.DB, actor iden
 }
 
 func expireBatchQuote(tx *gorm.DB, quoted domain.Operation, reason string, at time.Time) error {
-	write := tx.Exec(`UPDATE operation.operation
-		SET status = 'expired', failure_code = ?, update_time = ?
-		WHERE id = ?::uuid AND project_id = ?::uuid AND status = 'quoted'`,
-		reason, at, quoted.ID.String(), quoted.ProjectID.String())
+	write := tx.Table("operation.operation").
+		Where("id = ? AND project_id = ? AND status = 'quoted'", quoted.ID, quoted.ProjectID).
+		Updates(map[string]any{
+			"status":       "expired",
+			"failure_code": reason,
+			"update_time":  at,
+		})
 	if write.Error != nil {
 		return fmt.Errorf("expire batch quote: %w", write.Error)
 	}

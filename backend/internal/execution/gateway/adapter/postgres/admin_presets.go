@@ -22,7 +22,8 @@ func modelPresetDocuments(tx *gorm.DB, key string) ([]json.RawMessage, error) {
 
 func readModelPresetDocuments(tx *gorm.DB, key string, forAccount bool) ([]json.RawMessage, error) {
 	var rows []struct{ Document []byte }
-	err := tx.Raw(`SELECT jsonb_build_object(
+	err := tx.Table("catalog.provider_preset AS p").
+		Select(`jsonb_build_object(
  'key',v.id::text || '/' || m.model_key, 'provider',v.payload->>'name',
  'adapter',m.payload->>'adapter_key','base_url',v.payload->'config'->>'base_url',
  'name',m.payload->>'display_name','upstream',m.payload->>'provider_model_id',
@@ -78,11 +79,10 @@ func readModelPresetDocuments(tx *gorm.DB, key string, forAccount bool) ([]json.
      THEN trim_scale((price.official_price->>'input_cache_write')::numeric * 1000000000000) END,
    'output',(tariff.rule->>'output_micros_per_1k')::numeric * 1000
  )) END) || CASE WHEN ? THEN jsonb_build_object('account_driver',v.payload->'config','account_video_defaults',price.quick_onboarding)
- ELSE '{}'::jsonb END AS document
- FROM catalog.provider_preset p
- JOIN LATERAL (SELECT id,payload FROM catalog.provider_preset_version WHERE preset_id=p.id
- ORDER BY version_no DESC LIMIT 1) v ON true
- JOIN LATERAL (
+ ELSE '{}'::jsonb END AS document`, forAccount).
+		Joins(`JOIN LATERAL (SELECT id,payload FROM catalog.provider_preset_version WHERE preset_id=p.id
+ ORDER BY version_no DESC LIMIT 1) v ON true`).
+		Joins(`JOIN LATERAL (
    SELECT model_key,ordinal,payload FROM catalog.model_preset WHERE preset_version_id=v.id
    UNION ALL
    -- Project the installed retrieval protocol without changing frozen generation catalogues.
@@ -91,13 +91,13 @@ func readModelPresetDocuments(tx *gorm.DB, key string, forAccount bool) ([]json.
      'capability',?::text,'modes','[]'::jsonb,'lifecycle','active','requires_model_selection',false)
    FROM catalog.model_price_preset ep WHERE p.origin='builtin' AND p.slug='volcengine-ark'
    AND v.payload->'config'->>'base_url'=? AND ep.adapter_key=v.payload->'config'->>'adapter_key' AND ep.provider_model_id=?
- ) m ON true
- LEFT JOIN catalog.model_equivalence eq ON eq.preset_version_id=v.id AND eq.model_key=m.model_key
- LEFT JOIN catalog.starter_model starter ON starter.adapter_key=m.payload->>'adapter_key'
- AND starter.provider_model_id=m.payload->>'provider_model_id' AND p.origin='builtin'
- LEFT JOIN catalog.model_price_preset price ON price.adapter_key=m.payload->>'adapter_key'
- AND price.provider_model_id=m.payload->>'provider_model_id'
- LEFT JOIN LATERAL (
+ ) m ON true`, domain.EmbeddingCapability, domain.EmbeddingBaseURL, domain.EmbeddingModel).
+		Joins("LEFT JOIN catalog.model_equivalence eq ON eq.preset_version_id=v.id AND eq.model_key=m.model_key").
+		Joins(`LEFT JOIN catalog.starter_model starter ON starter.adapter_key=m.payload->>'adapter_key'
+ AND starter.provider_model_id=m.payload->>'provider_model_id' AND p.origin='builtin'`).
+		Joins(`LEFT JOIN catalog.model_price_preset price ON price.adapter_key=m.payload->>'adapter_key'
+ AND price.provider_model_id=m.payload->>'provider_model_id'`).
+		Joins(`LEFT JOIN LATERAL (
   SELECT proc.unit,proc.rule,proc.currency,proc.source_url,proc.id,proc.fx_rate_to_cny::text AS fx,
          (snapshot.source_fetched_at AT TIME ZONE 'UTC')::date AS observed_on
   FROM catalog.model_price_candidate snapshot
@@ -110,27 +110,28 @@ func readModelPresetDocuments(tx *gorm.DB, key string, forAccount bool) ([]json.
   AND NOT proc.is_delete AND proc.effective_from<=now() AND proc.reviewed_at<=now()
   AND proc.currency IN ('CNY','USD') AND proc.source_url IS NOT NULL
   ORDER BY proc.effective_from DESC,proc.reviewed_at DESC,proc.id LIMIT 1
- ) reviewed ON true
- CROSS JOIN LATERAL (SELECT
+ ) reviewed ON true`).
+		Joins(`CROSS JOIN LATERAL (SELECT
   COALESCE(reviewed.unit,price.unit) AS unit,COALESCE(reviewed.rule,price.rule) AS rule,
   COALESCE(reviewed.currency::text,price.currency) AS currency,
   COALESCE(reviewed.source_url,price.source_url) AS source_url,
   (reviewed.unit IS NOT NULL OR price.executable_until IS NULL OR price.executable_until>=CURRENT_DATE) AS current
- ) tariff
- LEFT JOIN LATERAL (
+ ) tariff`).
+		Joins(`LEFT JOIN LATERAL (
   SELECT rate_to_cny,observed_on,source_url
   FROM catalog.currency_conversion_reference
   WHERE currency=tariff.currency AND observed_on<=CURRENT_DATE
   ORDER BY observed_on DESC LIMIT 1
- ) conversion ON true
- WHERE NOT p.archived AND NOT p.emergency_disabled
+ ) conversion ON true`).
+		Where(`NOT p.archived AND NOT p.emergency_disabled
  AND m.payload->>'adapter_key'=v.payload->'config'->>'adapter_key'
  AND m.payload->>'lifecycle' IN ('active','alias')
  AND m.payload->>'provider_model_id'<>''
  AND m.payload->>'requires_model_selection'='false'
  AND (m.payload->>'capability'<>'audio.generate' OR m.payload->>'adapter_key' IN ('volcengine_speech','volcengine_ark'))
- AND (?='' OR v.id::text || '/' || m.model_key=?)
- ORDER BY starter.ordinal NULLS LAST,p.slug,m.ordinal,m.model_key`, forAccount, domain.EmbeddingCapability, domain.EmbeddingBaseURL, domain.EmbeddingModel, key, key).Scan(&rows).Error
+ AND (?='' OR v.id::text || '/' || m.model_key=?)`, key, key).
+		Order("starter.ordinal NULLS LAST,p.slug,m.ordinal,m.model_key").
+		Scan(&rows).Error
 	if err != nil {
 		return nil, err
 	}

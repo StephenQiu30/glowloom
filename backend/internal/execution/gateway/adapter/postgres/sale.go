@@ -8,9 +8,11 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
 
 // SaleChange changes the price of an existing release without replacing its routes.
@@ -80,12 +82,13 @@ func (s *Store) ModelSale(ctx context.Context, id uuid.UUID, change SaleChange, 
 			return err
 		}
 		if publish {
-			if err := tx.Exec("SELECT id FROM ai.model WHERE id=? FOR UPDATE", id).Error; err != nil {
+			var locked struct{ ID uuid.UUID }
+			if err := tx.Table("ai.model").Select("id").Where("id=?", id).Clauses(clause.Locking{Strength: "UPDATE"}).Scan(&locked).Error; err != nil {
 				return err
 			}
 		}
-		var row struct{ Document []byte }
-		q := tx.Raw("SELECT document FROM ai.available_model WHERE id=?", id).Scan(&row)
+		var row struct{ Document platformdb.JSONB }
+		q := tx.Table("ai.available_model").Select("document").Where("id=?", id).Scan(&row)
 		if q.Error != nil {
 			return q.Error
 		}
@@ -111,8 +114,12 @@ func (s *Store) ModelSale(ctx context.Context, id uuid.UUID, change SaleChange, 
 			return nil
 		}
 		model.SaleVersion++
-		return tx.Exec("INSERT INTO ai.model_sale(model_id,version,price,actor_id) VALUES(?,?,?::jsonb,?)",
-			id, model.SaleVersion, string(mustJSON(next)), s.actor.ID).Error
+		return tx.Table("ai.model_sale").Create(map[string]any{
+			"model_id": id,
+			"version":  model.SaleVersion,
+			"price":    platformdb.MarshalJSONB(next, "{}"),
+			"actor_id": s.actor.ID,
+		}).Error
 	})
 	return model, err
 }
@@ -124,8 +131,12 @@ func checkCallSale(tx *gorm.DB, call domain.Call, verification, useQuote bool) e
 		Enabled bool
 		Matches bool
 	}
-	model := string(mustJSON(call.Model))
-	q := tx.Raw("SELECT enabled, document=?::jsonb AS matches FROM ai.model WHERE id=? FOR SHARE", model, call.Model.ID).Scan(&row)
+	model := platformdb.MarshalJSONB(call.Model, "{}")
+	q := tx.Table("ai.model").
+		Select("enabled, document=?::jsonb AS matches", model).
+		Where("id=?", call.Model.ID).
+		Clauses(clause.Locking{Strength: "SHARE"}).
+		Scan(&row)
 	if q.Error != nil {
 		return q.Error
 	}
@@ -140,7 +151,7 @@ func checkCallSale(tx *gorm.DB, call domain.Call, verification, useQuote bool) e
 	}
 	var current bool
 	if row.Enabled {
-		if err := tx.Raw("SELECT document=?::jsonb FROM ai.model_current WHERE id=?", model, call.Model.ID).Row().Scan(&current); err != nil {
+		if err := tx.Table("ai.model_current").Select("document=?::jsonb", model).Where("id=?", call.Model.ID).Row().Scan(&current); err != nil {
 			return err
 		}
 	}
@@ -148,12 +159,15 @@ func checkCallSale(tx *gorm.DB, call domain.Call, verification, useQuote bool) e
 		return nil
 	}
 	if useQuote {
-		if err := tx.Raw(`SELECT EXISTS(SELECT 1 FROM ai.quote WHERE id=? AND scope_id=? AND actor_id=? AND input_hash=?
- AND contract->'Model'=?::jsonb AND contract->>'Origin' IS DISTINCT FROM ?
- AND expires_at>clock_timestamp())`, call.ID, call.Scope, call.Actor, call.Hash, model, application.OnboardingOrigin).Row().Scan(&current); err != nil {
+		var count int64
+		if err := tx.Table("ai.quote").
+			Where("id=? AND scope_id=? AND actor_id=? AND input_hash=? AND contract->'Model'=?::jsonb AND contract->>'Origin' IS DISTINCT FROM ? AND expires_at>clock_timestamp()",
+				call.ID, call.Scope, call.Actor, call.Hash, model, application.OnboardingOrigin).
+			Limit(1).
+			Count(&count).Error; err != nil {
 			return err
 		}
-		if current {
+		if count > 0 {
 			return nil
 		}
 	}
@@ -167,14 +181,16 @@ func (s *Store) PublishRoutePurchase(ctx context.Context, id uuid.UUID, change S
 		if err := s.check(ctx, tx, s.actor.ScopeID, uuid.Nil, true); err != nil {
 			return err
 		}
-		if err := tx.Exec("SELECT id FROM ai.route WHERE id=? AND deleted_at IS NULL FOR UPDATE", id).Error; err != nil {
+		var locked struct{ ID uuid.UUID }
+		if err := tx.Table("ai.route").Select("id").Where("id=? AND deleted_at IS NULL", id).Clauses(clause.Locking{Strength: "UPDATE"}).Scan(&locked).Error; err != nil {
 			return err
 		}
-		var row struct{ Route, Model []byte }
-		q := tx.Raw(`SELECT r.document AS route,m.document AS model FROM ai.route_current r
- JOIN ai.model m ON m.id=r.model_id
- WHERE r.id=? AND r.deleted_at IS NULL
- AND NOT EXISTS (SELECT 1 FROM ai.onboarding o WHERE o.id=r.id AND o.state='verifying')`, id).Scan(&row)
+		var row struct{ Route, Model platformdb.JSONB }
+		q := tx.Table("ai.route_current AS r").
+			Select("r.document AS route,m.document AS model").
+			Joins("JOIN ai.model m ON m.id=r.model_id").
+			Where("r.id=? AND r.deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM ai.onboarding o WHERE o.id=r.id AND o.state='verifying')", id).
+			Scan(&row)
 		if q.Error != nil {
 			return q.Error
 		}
@@ -201,8 +217,12 @@ func (s *Store) PublishRoutePurchase(ctx context.Context, id uuid.UUID, change S
 			return domain.ErrBudget
 		}
 		route.PurchaseVersion++
-		return tx.Exec("INSERT INTO ai.route_purchase(route_id,version,price,actor_id) VALUES(?,?,?::jsonb,?)",
-			id, route.PurchaseVersion, string(mustJSON(route.Purchase)), s.actor.ID).Error
+		return tx.Table("ai.route_purchase").Create(map[string]any{
+			"route_id": id,
+			"version":  route.PurchaseVersion,
+			"price":    platformdb.MarshalJSONB(route.Purchase, "{}"),
+			"actor_id": s.actor.ID,
+		}).Error
 	})
 	return route, err
 }

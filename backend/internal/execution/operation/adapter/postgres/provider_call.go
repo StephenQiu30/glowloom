@@ -13,9 +13,11 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	catalogdomain "github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/domain"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
 
 type providerCallRow struct {
@@ -59,10 +61,11 @@ func (s *Store) RecordManualNotExecuted(ctx context.Context, input application.M
 			ProjectID uuid.UUID
 			Status    string
 		}
-		result := tx.Raw(`
-			SELECT project_id, status FROM operation.operation
-			WHERE id = ?::uuid AND NOT is_delete FOR UPDATE
-		`, input.OperationID.String()).Scan(&op)
+		result := tx.Table("operation.operation").
+			Select("project_id, status").
+			Where("id = ? AND NOT is_delete", input.OperationID).
+			Clauses(clause.Locking{Strength: "UPDATE"}).
+			Scan(&op)
 		if result.Error != nil {
 			return fmt.Errorf("lock manual provider operation: %w", result.Error)
 		}
@@ -76,11 +79,10 @@ func (s *Store) RecordManualNotExecuted(ctx context.Context, input application.M
 			return err
 		}
 		var previous []struct{ Detail []byte }
-		if err := tx.Raw(`
-			SELECT detail FROM operation.operation_event
-			WHERE operation_id = ?::uuid AND to_status = 'manual'
-			  AND reason = ? AND NOT is_delete
-		`, input.OperationID.String(), manualNotExecutedReason).Scan(&previous).Error; err != nil {
+		if err := tx.Table("operation.operation_event").
+			Select("detail").
+			Where("operation_id = ? AND to_status = 'manual' AND reason = ? AND NOT is_delete", input.OperationID, manualNotExecutedReason).
+			Scan(&previous).Error; err != nil {
 			return fmt.Errorf("read manual resolution replay: %w", err)
 		}
 		if len(previous) > 0 {
@@ -105,11 +107,14 @@ func (s *Store) RecordManualNotExecuted(ctx context.Context, input application.M
 		if err != nil {
 			return fmt.Errorf("encode manual resolution evidence: %w", err)
 		}
-		result = tx.Exec(`
-			INSERT INTO operation.operation_event
-			  (id, operation_id, from_status, to_status, reason, detail)
-			VALUES (?::uuid, ?::uuid, 'manual', 'manual', ?, ?::jsonb)
-		`, uuid.NewString(), input.OperationID.String(), manualNotExecutedReason, string(detail))
+		result = tx.Table("operation.operation_event").Create(map[string]any{
+			"id":           uuid.New(),
+			"operation_id": input.OperationID,
+			"from_status":  "manual",
+			"to_status":    "manual",
+			"reason":       manualNotExecutedReason,
+			"detail":       platformdb.JSONB(detail),
+		})
 		if result.Error != nil {
 			return fmt.Errorf("record manual provider resolution: %w", result.Error)
 		}
@@ -130,23 +135,20 @@ func (s *Store) CheckManualNotExecuted(ctx context.Context, operationID uuid.UUI
 		return application.ErrInvalidProviderCall
 	}
 	var present int
-	result := s.db.WithContext(ctx).Raw(`
-		SELECT 1 FROM operation.operation_event AS e
-		JOIN operation.operation AS o ON o.id = e.operation_id
-		WHERE e.operation_id = ?::uuid AND o.status = 'manual'
-		  AND e.to_status = 'manual' AND e.reason = ?
-		  AND NOT e.is_delete AND NOT o.is_delete
-		  AND NOT EXISTS (
-		    SELECT 1 FROM operation.provider_call AS c
-		    WHERE c.project_id = o.project_id AND c.operation_id = o.id AND NOT c.is_delete
-		      AND (c.cost_micros > 0
-		        OR c.action = 'submit' AND c.response_summary ->> 'state' = 'completed'
-		        OR c.action = 'query' AND c.response_summary ->> 'state'
-		           IN ('succeeded', 'failed', 'confirmed_not_exist')
-		        OR c.action = 'cancel' AND c.response_summary ->> 'state' = 'cancelled')
-		  )
-		LIMIT 1
-	`, operationID.String(), manualNotExecutedReason).Scan(&present)
+	result := s.db.WithContext(ctx).Table("operation.operation_event AS e").
+		Select("1").
+		Joins("JOIN operation.operation AS o ON o.id = e.operation_id").
+		Where("e.operation_id = ? AND o.status = 'manual' AND e.to_status = 'manual' AND e.reason = ? AND NOT e.is_delete AND NOT o.is_delete", operationID, manualNotExecutedReason).
+		Where(`NOT EXISTS (
+			SELECT 1 FROM operation.provider_call AS c
+			WHERE c.project_id = o.project_id AND c.operation_id = o.id AND NOT c.is_delete
+			  AND (c.cost_micros > 0
+			    OR (c.action = 'submit' AND c.response_summary ->> 'state' = 'completed')
+			    OR (c.action = 'query' AND c.response_summary ->> 'state' IN ('succeeded', 'failed', 'confirmed_not_exist'))
+			    OR (c.action = 'cancel' AND c.response_summary ->> 'state' = 'cancelled'))
+		)`).
+		Limit(1).
+		Scan(&present)
 	if result.Error != nil {
 		return fmt.Errorf("check manual provider resolution: %w", result.Error)
 	}
@@ -177,12 +179,11 @@ func (s *Store) BeginProviderCall(ctx context.Context, input application.BeginPr
 			PriceRuleVersionID    *uuid.UUID
 			Region                *string
 		}
-		result := tx.Raw(`
-			SELECT project_id, status, provider_request_key, model_profile_version_id,
-			       price_rule_version_id, region
-			FROM operation.operation
-			WHERE id = ?::uuid AND NOT is_delete FOR UPDATE
-		`, input.OperationID.String()).Scan(&op)
+		result := tx.Table("operation.operation").
+			Select("project_id, status, provider_request_key, model_profile_version_id, price_rule_version_id, region").
+			Where("id = ? AND NOT is_delete", input.OperationID).
+			Clauses(clause.Locking{Strength: "UPDATE"}).
+			Scan(&op)
 		if result.Error != nil {
 			return fmt.Errorf("lock operation before provider call: %w", result.Error)
 		}
@@ -190,14 +191,10 @@ func (s *Store) BeginProviderCall(ctx context.Context, input application.BeginPr
 			return ErrNotFound
 		}
 		var previous []providerCallRow
-		if err := tx.Raw(`
-			SELECT id, create_time::text AS create_time, outcome, provider_task_id,
-			       request_summary, request_key, model_profile_version_id,
-			       price_rule_version_id, response_summary, usage, cost_micros
-			FROM operation.provider_call
-			WHERE project_id = ?::uuid AND operation_id = ?::uuid
-			  AND action = ? AND attempt = ? AND NOT is_delete
-		`, op.ProjectID.String(), input.OperationID.String(), input.Action, input.Attempt).Scan(&previous).Error; err != nil {
+		if err := tx.Table("operation.provider_call").
+			Select("id, create_time::text AS create_time, outcome, provider_task_id, request_summary, request_key, model_profile_version_id, price_rule_version_id, response_summary, usage, cost_micros").
+			Where("project_id = ? AND operation_id = ? AND action = ? AND attempt = ? AND NOT is_delete", op.ProjectID, input.OperationID, input.Action, input.Attempt).
+			Scan(&previous).Error; err != nil {
 			return fmt.Errorf("read provider call replay: %w", err)
 		}
 		if len(previous) != 0 {
@@ -239,12 +236,12 @@ func (s *Store) BeginProviderCall(ctx context.Context, input application.BeginPr
 				return application.ErrInvalidProviderCall
 			}
 			var task struct{ ProviderTaskID *string }
-			if err := tx.Raw(`
-				SELECT detail ->> 'provider_task_id' AS provider_task_id
-				FROM operation.operation_event
-				WHERE operation_id = ?::uuid AND detail ? 'provider_task_id' AND NOT is_delete
-				ORDER BY create_time DESC, id DESC LIMIT 1
-			`, input.OperationID.String()).Scan(&task).Error; err != nil {
+			if err := tx.Table("operation.operation_event").
+				Select("detail ->> 'provider_task_id' AS provider_task_id").
+				Where("operation_id = ? AND detail ? 'provider_task_id' AND NOT is_delete", input.OperationID).
+				Order("create_time DESC, id DESC").
+				Limit(1).
+				Scan(&task).Error; err != nil {
 				return fmt.Errorf("read cancel provider task: %w", err)
 			}
 			if !sameOptionalString(task.ProviderTaskID, input.ProviderTaskID) {
@@ -256,13 +253,12 @@ func (s *Store) BeginProviderCall(ctx context.Context, input application.BeginPr
 			AdapterKey     string
 			SupportsCancel bool
 		}
-		result = tx.Raw(`
-			SELECT p.key AS provider_key, p.adapter_key, v.supports_cancel
-			FROM catalog.model_profile_version AS v
-			JOIN catalog.model_profile AS m ON m.id = v.model_profile_id
-			JOIN catalog.provider AS p ON p.id = m.provider_id
-			WHERE v.id = ?::uuid AND NOT v.is_delete AND NOT m.is_delete AND NOT p.is_delete
-		`, op.ModelProfileVersionID.String()).Scan(&provider)
+		result = tx.Table("catalog.model_profile_version AS v").
+			Select("p.key AS provider_key, p.adapter_key, v.supports_cancel").
+			Joins("JOIN catalog.model_profile AS m ON m.id = v.model_profile_id").
+			Joins("JOIN catalog.provider AS p ON p.id = m.provider_id").
+			Where("v.id = ? AND NOT v.is_delete AND NOT m.is_delete AND NOT p.is_delete", *op.ModelProfileVersionID).
+			Scan(&provider)
 		if result.Error != nil {
 			return fmt.Errorf("read provider call model: %w", result.Error)
 		}
@@ -282,16 +278,21 @@ func (s *Store) BeginProviderCall(ctx context.Context, input application.BeginPr
 		if err != nil {
 			return fmt.Errorf("encode provider call summary: %w", err)
 		}
-		result = tx.Exec(`
-			INSERT INTO operation.provider_call
-			  (id, project_id, operation_id, attempt, action, provider_key,
-			   provider_task_id, request_summary, outcome, region, request_key,
-			   model_profile_version_id, price_rule_version_id)
-			VALUES (?::uuid, ?::uuid, ?::uuid, ?, ?, ?, ?, ?::jsonb, 'unknown', ?, ?, ?::uuid, ?::uuid)
-		`, uuid.NewString(), op.ProjectID.String(), input.OperationID.String(),
-			input.Attempt, input.Action, provider.ProviderKey, input.ProviderTaskID,
-			string(summary), *op.Region, *op.ProviderRequestKey,
-			op.ModelProfileVersionID.String(), op.PriceRuleVersionID)
+		result = tx.Table("operation.provider_call").Create(map[string]any{
+			"id":                       uuid.New(),
+			"project_id":               op.ProjectID,
+			"operation_id":             input.OperationID,
+			"attempt":                  input.Attempt,
+			"action":                   input.Action,
+			"provider_key":             provider.ProviderKey,
+			"provider_task_id":         input.ProviderTaskID,
+			"request_summary":          platformdb.JSONB(summary),
+			"outcome":                  "unknown",
+			"region":                   *op.Region,
+			"request_key":              *op.ProviderRequestKey,
+			"model_profile_version_id": *op.ModelProfileVersionID,
+			"price_rule_version_id":    *op.PriceRuleVersionID,
+		})
 		if result.Error != nil {
 			return fmt.Errorf("begin provider call: %w", result.Error)
 		}
@@ -321,11 +322,11 @@ func (s *Store) CompleteProviderCall(ctx context.Context, input application.Comp
 			Mode                  string
 			Params                []byte
 		}
-		result := tx.Raw(`
-			SELECT project_id, provider_request_key, status, model_profile_version_id, price_rule_version_id,
-			       mode, params::text AS params FROM operation.operation
-			WHERE id = ?::uuid AND NOT is_delete FOR UPDATE
-		`, input.OperationID.String()).Scan(&op)
+		result := tx.Table("operation.operation").
+			Select("project_id, provider_request_key, status, model_profile_version_id, price_rule_version_id, mode, params::text AS params").
+			Where("id = ? AND NOT is_delete", input.OperationID).
+			Clauses(clause.Locking{Strength: "UPDATE"}).
+			Scan(&op)
 		if result.Error != nil {
 			return fmt.Errorf("lock operation for provider result: %w", result.Error)
 		}
@@ -333,16 +334,11 @@ func (s *Store) CompleteProviderCall(ctx context.Context, input application.Comp
 			return ErrNotFound
 		}
 		var calls []providerCallRow
-		if err := tx.Raw(`
-			SELECT id, create_time::text AS create_time, outcome, provider_task_id,
-			       request_summary, request_key, model_profile_version_id,
-			       price_rule_version_id, dispatch_started_at, receipt,
-			       response_summary, usage, cost_micros, procurement_cost_micros
-			FROM operation.provider_call
-			WHERE project_id = ?::uuid AND operation_id = ?::uuid
-			  AND action = ? AND attempt = ? AND NOT is_delete
-			FOR UPDATE
-		`, op.ProjectID.String(), input.OperationID.String(), input.Action, input.Attempt).Scan(&calls).Error; err != nil {
+		if err := tx.Table("operation.provider_call").
+			Select("id, create_time::text AS create_time, outcome, provider_task_id, request_summary, request_key, model_profile_version_id, price_rule_version_id, dispatch_started_at, receipt, response_summary, usage, cost_micros, procurement_cost_micros").
+			Where("project_id = ? AND operation_id = ? AND action = ? AND attempt = ? AND NOT is_delete", op.ProjectID, input.OperationID, input.Action, input.Attempt).
+			Clauses(clause.Locking{Strength: "UPDATE"}).
+			Scan(&calls).Error; err != nil {
 			return fmt.Errorf("lock provider call result: %w", err)
 		}
 		if len(calls) != 1 {
@@ -393,13 +389,12 @@ func (s *Store) CompleteProviderCall(ctx context.Context, input application.Comp
 			input.ProviderTaskID = call.ProviderTaskID
 		}
 		var adapter struct{ AdapterKey string }
-		result = tx.Raw(`
-			SELECT p.adapter_key
-			FROM catalog.model_profile_version AS v
-			JOIN catalog.model_profile AS m ON m.id = v.model_profile_id
-			JOIN catalog.provider AS p ON p.id = m.provider_id
-			WHERE v.id = ?::uuid
-		`, op.ModelProfileVersionID.String()).Scan(&adapter)
+		result = tx.Table("catalog.model_profile_version AS v").
+			Select("p.adapter_key").
+			Joins("JOIN catalog.model_profile AS m ON m.id = v.model_profile_id").
+			Joins("JOIN catalog.provider AS p ON p.id = m.provider_id").
+			Where("v.id = ?", *op.ModelProfileVersionID).
+			Scan(&adapter)
 		if result.Error != nil {
 			return fmt.Errorf("read provider adapter for result: %w", result.Error)
 		}
@@ -519,13 +514,11 @@ func (s *Store) CompleteProviderCall(ctx context.Context, input application.Comp
 				return err
 			}
 			var previous []providerCallRow
-			if err := tx.Raw(`
-				SELECT id, provider_task_id, usage, cost_micros FROM operation.provider_call
-				WHERE project_id = ?::uuid AND operation_id = ?::uuid AND (create_time,id) < (?::timestamptz,?::uuid)
-				  AND action IN ('query', 'cancel')
-				  AND (response_summary ->> 'state' IN ('succeeded', 'failed', 'cancelled') OR response_summary#>>'{supplier_observation,original,state}'='succeeded')
-				  AND cost_micros IS NOT NULL AND NOT is_delete
-			`, op.ProjectID.String(), input.OperationID.String(), call.CreateTime, call.ID.String()).Scan(&previous).Error; err != nil {
+			if err := tx.Table("operation.provider_call").
+				Select("id, provider_task_id, usage, cost_micros").
+				Where("project_id = ? AND operation_id = ? AND (create_time, id) < (?::timestamptz, ?) AND action IN ('query', 'cancel') AND cost_micros IS NOT NULL AND NOT is_delete", op.ProjectID, input.OperationID, call.CreateTime, call.ID).
+				Where("(response_summary ->> 'state' IN ('succeeded', 'failed', 'cancelled') OR response_summary#>>'{supplier_observation,original,state}' = 'succeeded')").
+				Scan(&previous).Error; err != nil {
 				return fmt.Errorf("read prior provider charge: %w", err)
 			}
 			if len(previous) != 0 {
@@ -634,7 +627,12 @@ func priceProviderUsageAtRoute(tx *gorm.DB, operationID uuid.UUID, modelVersionI
 	var route providerUsageRoute
 	if frozenRoute != nil {
 		route = *frozenRoute
-	} else if err := tx.Raw(`SELECT COALESCE(retry.procurement_price_id,d.procurement_price_id) AS procurement_id,r.model_version_id AS version_id FROM operation.route_delivery d LEFT JOIN operation.route_retry retry ON retry.operation_id=d.operation_id JOIN catalog.model_release r ON r.id=COALESCE(retry.release_id,d.release_id) WHERE d.operation_id=?`, operationID).Scan(&route).Error; err != nil {
+	} else if err := tx.Table("operation.route_delivery AS d").
+		Select("COALESCE(retry.procurement_price_id, d.procurement_price_id) AS procurement_id, r.model_version_id AS version_id").
+		Joins("LEFT JOIN operation.route_retry AS retry ON retry.operation_id = d.operation_id").
+		Joins("JOIN catalog.model_release AS r ON r.id = COALESCE(retry.release_id, d.release_id)").
+		Where("d.operation_id = ?", operationID).
+		Scan(&route).Error; err != nil {
 		return 0, nil, err
 	}
 	if route.ProcurementID != uuid.Nil {
@@ -657,14 +655,11 @@ func priceProviderUsageAtRoute(tx *gorm.DB, operationID uuid.UUID, modelVersionI
 
 func readFrozenUsagePrice(tx *gorm.DB, modelVersionID, priceID uuid.UUID) (catalogdomain.PriceRuleVersion, error) {
 	var price catalogdomain.PriceRuleVersion
-	result := tx.Raw(`
-		SELECT p.id, p.model_profile_id AS model_id, p.version_no, p.unit,
-		       p.rule, p.currency, p.fx_rate_to_cny::text AS fx_rate_to_cny,
-		       p.effective_from
-		FROM catalog.price_rule_version AS p
-		JOIN catalog.model_profile_version AS v ON v.model_profile_id = p.model_profile_id
-		WHERE p.id = ?::uuid AND v.id = ?::uuid
-	`, priceID, modelVersionID).Scan(&price)
+	result := tx.Table("catalog.price_rule_version AS p").
+		Select("p.id, p.model_profile_id AS model_id, p.version_no, p.unit, p.rule, p.currency, p.fx_rate_to_cny::text AS fx_rate_to_cny, p.effective_from").
+		Joins("JOIN catalog.model_profile_version AS v ON v.model_profile_id = p.model_profile_id").
+		Where("p.id = ? AND v.id = ?", priceID, modelVersionID).
+		Scan(&price)
 	if result.Error != nil {
 		return price, fmt.Errorf("read frozen provider price: %w", result.Error)
 	}
@@ -695,10 +690,11 @@ func (s *Store) ProviderCostInTransaction(ctx context.Context, tx *gorm.DB, oper
 		return application.ProviderCost{}, application.ErrInvalidProviderCall
 	}
 	var op providerCostOperation
-	result := tx.WithContext(ctx).Raw(`
-		SELECT project_id, status, reused_from_id FROM operation.operation
-		WHERE id = ?::uuid AND NOT is_delete FOR UPDATE
-	`, operationID.String()).Scan(&op)
+	result := tx.WithContext(ctx).Table("operation.operation").
+		Select("project_id, status, reused_from_id").
+		Where("id = ? AND NOT is_delete", operationID).
+		Clauses(clause.Locking{Strength: "UPDATE"}).
+		Scan(&op)
 	if result.Error != nil {
 		return application.ProviderCost{}, fmt.Errorf("lock provider cost operation: %w", result.Error)
 	}
@@ -726,40 +722,39 @@ func readProviderCost(ctx context.Context, tx *gorm.DB, operationID uuid.UUID, o
 		CostMicros     *int64
 		ProviderTaskID *string
 	}
-	if err := tx.WithContext(ctx).Raw(`
-		SELECT c.action, c.outcome, COALESCE(c.response_summary ->> 'state', '') AS state,
-               c.response_summary->>'price_contract'='mock_free' AS mock_free,
-               c.cost_micros, c.provider_task_id,
-               c.action='query' AND c.outcome='unknown' AND c.cost_micros IS NULL
-               AND COALESCE(c.response_summary->>'state','') IN ('','unknown') AND EXISTS (
-                 SELECT 1 FROM operation.operation o
-                 JOIN operation.provider_call s ON s.operation_id=o.id AND s.project_id=o.project_id
-                   AND s.action='submit' AND s.attempt=1 AND NOT s.is_delete
-                 JOIN operation.provider_result pr ON pr.operation_id=o.id
-                 JOIN operation.provider_call terminal ON terminal.operation_id=o.id AND terminal.project_id=o.project_id
-                   AND terminal.action='query' AND terminal.outcome='ok' AND NOT terminal.is_delete
-                   AND terminal.response_summary->>'state'='succeeded' AND terminal.cost_micros>=0
-                 WHERE o.id=c.operation_id AND NOT o.is_delete
-                   AND s.dispatch_started_at IS NOT NULL AND s.request_summary->>'dispatch_contract'='v1'
-                   AND s.outcome='ok' AND s.response_summary->>'state'='accepted' AND s.cost_micros=0
-                   AND s.request_key=o.provider_request_key AND c.request_key=s.request_key AND terminal.request_key=s.request_key
-                   AND s.model_profile_version_id=o.model_profile_version_id
-                   AND c.model_profile_version_id=s.model_profile_version_id AND terminal.model_profile_version_id=s.model_profile_version_id
-                   AND s.price_rule_version_id=o.price_rule_version_id
-                   AND c.price_rule_version_id=s.price_rule_version_id AND terminal.price_rule_version_id=s.price_rule_version_id
-                   AND c.provider_task_id=s.provider_task_id AND terminal.provider_task_id=s.provider_task_id
-                   AND s.provider_task_id<>'' AND terminal.attempt>c.attempt AND terminal.create_time>=c.create_time
-                   AND pr.result->>'state'='succeeded' AND pr.result->>'task_id'=s.provider_task_id
-                   AND pr.result->'identity'->>'operation_id'=o.id::text AND pr.result->'identity'->>'project_id'=o.project_id::text
-                   AND pr.result->'identity'->>'request_key'=s.request_key
-                   AND pr.result->'identity'->>'model_profile_version_id'=s.model_profile_version_id::text
-                   AND pr.result->'identity'->>'price_rule_version_id'=s.price_rule_version_id::text
-                   AND pr.result->'identity'->>'action'='submit' AND pr.result->'identity'->>'attempt'='1'
-               ) AS covered_read
-        FROM operation.provider_call c
-        WHERE c.project_id = ?::uuid AND c.operation_id = ?::uuid AND NOT c.is_delete
-        ORDER BY c.create_time, c.attempt
-	`, op.ProjectID.String(), operationID.String()).Scan(&calls).Error; err != nil {
+	if err := tx.WithContext(ctx).Table("operation.provider_call AS c").
+		Select(`c.action, c.outcome, COALESCE(c.response_summary ->> 'state', '') AS state,
+			c.response_summary->>'price_contract' = 'mock_free' AS mock_free,
+			c.cost_micros, c.provider_task_id,
+			c.action = 'query' AND c.outcome = 'unknown' AND c.cost_micros IS NULL
+			AND COALESCE(c.response_summary->>'state', '') IN ('', 'unknown') AND EXISTS (
+				SELECT 1 FROM operation.operation o
+				JOIN operation.provider_call s ON s.operation_id = o.id AND s.project_id = o.project_id
+					AND s.action = 'submit' AND s.attempt = 1 AND NOT s.is_delete
+				JOIN operation.provider_result pr ON pr.operation_id = o.id
+				JOIN operation.provider_call terminal ON terminal.operation_id = o.id AND terminal.project_id = o.project_id
+					AND terminal.action = 'query' AND terminal.outcome = 'ok' AND NOT terminal.is_delete
+					AND terminal.response_summary->>'state' = 'succeeded' AND terminal.cost_micros >= 0
+				WHERE o.id = c.operation_id AND NOT o.is_delete
+					AND s.dispatch_started_at IS NOT NULL AND s.request_summary->>'dispatch_contract' = 'v1'
+					AND s.outcome = 'ok' AND s.response_summary->>'state' = 'accepted' AND s.cost_micros = 0
+					AND s.request_key = o.provider_request_key AND c.request_key = s.request_key AND terminal.request_key = s.request_key
+					AND s.model_profile_version_id = o.model_profile_version_id
+					AND c.model_profile_version_id = s.model_profile_version_id AND terminal.model_profile_version_id = s.model_profile_version_id
+					AND s.price_rule_version_id = o.price_rule_version_id
+					AND c.price_rule_version_id = s.price_rule_version_id AND terminal.price_rule_version_id = s.price_rule_version_id
+					AND c.provider_task_id = s.provider_task_id AND terminal.provider_task_id = s.provider_task_id
+					AND s.provider_task_id <> '' AND terminal.attempt > c.attempt AND terminal.create_time >= c.create_time
+					AND pr.result->>'state' = 'succeeded' AND pr.result->>'task_id' = s.provider_task_id
+					AND pr.result->'identity'->>'operation_id' = o.id::text AND pr.result->'identity'->>'project_id' = o.project_id::text
+					AND pr.result->'identity'->>'request_key' = s.request_key
+					AND pr.result->'identity'->>'model_profile_version_id' = s.model_profile_version_id::text
+					AND pr.result->'identity'->>'price_rule_version_id' = s.price_rule_version_id::text
+					AND pr.result->'identity'->>'action' = 'submit' AND pr.result->'identity'->>'attempt' = '1'
+			) AS covered_read`).
+		Where("c.project_id = ? AND c.operation_id = ? AND NOT c.is_delete", op.ProjectID, operationID).
+		Order("c.create_time, c.attempt").
+		Scan(&calls).Error; err != nil {
 		return application.ProviderCost{}, fmt.Errorf("read provider charge evidence: %w", err)
 	}
 	cost := application.ProviderCost{}
@@ -798,9 +793,14 @@ func readProviderCost(ctx context.Context, tx *gorm.DB, operationID uuid.UUID, o
 		if op.Status == "manual" {
 			return application.ProviderCost{}, application.ErrManualResolutionUnverified
 		}
-		if err := tx.Raw(`SELECT EXISTS(SELECT 1 FROM operation.provider_result WHERE operation_id=? AND result->>'state'='succeeded')`, operationID).Scan(&managedCompletion).Error; err != nil {
+		var managedCount int64
+		if err := tx.Table("operation.provider_result").
+			Where("operation_id = ? AND result->>'state' = 'succeeded'", operationID).
+			Limit(1).
+			Count(&managedCount).Error; err != nil {
 			return application.ProviderCost{}, err
 		}
+		managedCompletion = managedCount > 0
 	}
 	if completedSubmission && (unknownCost || !managedCompletion) {
 		if op.Status == "manual" {
@@ -818,11 +818,11 @@ func readProviderCost(ctx context.Context, tx *gorm.DB, operationID uuid.UUID, o
 	if unknownCost || (unknownSubmission || acceptedSubmission) && !conclusiveResolution {
 		if op.Status == "manual" || op.Status == "failed" || op.Status == "cancelled" || op.Status == "completed" {
 			var present int
-			result := tx.WithContext(ctx).Raw(`
-				SELECT 1 FROM operation.operation_event
-				WHERE operation_id = ?::uuid AND to_status = 'manual'
-				  AND reason = ? AND NOT is_delete LIMIT 1
-			`, operationID.String(), manualNotExecutedReason).Scan(&present)
+			result := tx.WithContext(ctx).Table("operation.operation_event").
+				Select("1").
+				Where("operation_id = ? AND to_status = 'manual' AND reason = ? AND NOT is_delete", operationID, manualNotExecutedReason).
+				Limit(1).
+				Scan(&present)
 			if result.Error != nil {
 				return application.ProviderCost{}, fmt.Errorf("read manual charge evidence: %w", result.Error)
 			}
@@ -868,7 +868,10 @@ func managedBillableUsage(tx *gorm.DB, operationID, priceID uuid.UUID, raw []byt
 		Unit string
 		Rule []byte
 	}
-	if err := tx.Raw(`SELECT unit,rule::text AS rule FROM catalog.price_rule_version WHERE id=?`, priceID).Scan(&price).Error; err != nil {
+	if err := tx.Table("catalog.price_rule_version").
+		Select("unit, rule::text AS rule").
+		Where("id = ?", priceID).
+		Scan(&price).Error; err != nil {
 		return nil, err
 	}
 	keys := map[string][]string{"per_request": {"billable_requests"}, "per_image": {"output_count"}, "per_second": {"billed_duration_ms"}, "per_1k_tokens": {"input_tokens", "output_tokens"}, "per_1k_chars": {"character_count"}}[price.Unit]
@@ -907,11 +910,16 @@ func managedBillableUsage(tx *gorm.DB, operationID, priceID uuid.UUID, raw []byt
 	}
 	if fields["reference_scope"] != nil {
 		var frozen struct{ Count *int64 }
-		if err := tx.Raw(`SELECT (quote_detail->>'reference_image_count')::bigint AS count FROM operation.operation WHERE id=?`, operationID).Scan(&frozen).Error; err != nil {
+		if err := tx.Table("operation.operation").
+			Select("(quote_detail->>'reference_image_count')::bigint AS count").
+			Where("id = ?", operationID).
+			Scan(&frozen).Error; err != nil {
 			return nil, err
 		}
 		var count int64
-		if err := tx.Raw(`SELECT count(*) FROM operation.operation_input WHERE operation_id=? AND media_asset_id IS NOT NULL AND NOT is_delete`, operationID).Scan(&count).Error; err != nil {
+		if err := tx.Table("operation.operation_input").
+			Where("operation_id = ? AND media_asset_id IS NOT NULL AND NOT is_delete", operationID).
+			Count(&count).Error; err != nil {
 			return nil, err
 		}
 		if frozen.Count == nil || *frozen.Count != count {

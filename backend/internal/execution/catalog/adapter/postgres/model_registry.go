@@ -10,11 +10,23 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/domain"
 	identityapp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
+
+type modelProfileInsertRow struct {
+	ID          uuid.UUID `gorm:"column:id"`
+	ModelKey    string    `gorm:"column:model_key"`
+	ProviderID  uuid.UUID `gorm:"column:provider_id"`
+	Capability  string    `gorm:"column:capability"`
+	DisplayName string    `gorm:"column:display_name"`
+}
+
+func (modelProfileInsertRow) TableName() string { return "catalog.model_profile" }
 
 var (
 	// ErrCapabilityKeyExists means the stable capability key is already used.
@@ -48,12 +60,13 @@ func (s *Store) CreateCapabilityForAdmin(ctx context.Context, actor identityapp.
 		if err := s.requirePlatformAdmin(tx, actor); err != nil {
 			return err
 		}
-		result := tx.Exec(`
-			INSERT INTO catalog.capability (id, key, output_type, modes, input_roles)
-			VALUES (?::uuid, ?, ?, ARRAY(SELECT jsonb_array_elements_text(?::jsonb)),
-			        ARRAY(SELECT jsonb_array_elements_text(?::jsonb)))
-		`, capability.ID.String(), capability.Key, string(capability.OutputType),
-			string(modes), string(roles))
+		result := tx.Table("catalog.capability").Create(map[string]any{
+			"id":          capability.ID,
+			"key":         capability.Key,
+			"output_type": string(capability.OutputType),
+			"modes":       gorm.Expr("ARRAY(SELECT jsonb_array_elements_text(?::jsonb))", string(modes)),
+			"input_roles": gorm.Expr("ARRAY(SELECT jsonb_array_elements_text(?::jsonb))", string(roles)),
+		})
 		if isUniqueViolation(result.Error, "capability_key_key") {
 			return ErrCapabilityKeyExists
 		}
@@ -80,17 +93,32 @@ func (s *Store) CreateModelForAdmin(ctx context.Context, actor identityapp.Princ
 }
 
 func createModelInTx(tx *gorm.DB, model domain.ModelProfile) error {
-	result := tx.Exec(`
-			INSERT INTO catalog.model_profile
-			  (id, model_key, provider_id, capability, display_name)
-			SELECT ?::uuid, ?, ?::uuid, ?, ?
-			WHERE EXISTS (
-			  SELECT 1 FROM catalog.provider WHERE id = ?::uuid AND status <> 'archived' AND NOT is_delete FOR SHARE
-			) AND EXISTS (
-			  SELECT 1 FROM catalog.capability WHERE key = ? AND NOT is_delete
-			)
-		`, model.ID.String(), model.Key, model.ProviderID.String(), model.Capability,
-		model.DisplayName, model.ProviderID.String(), model.Capability)
+	var providerFound int
+	pRes := tx.Table("catalog.provider").
+		Select("1").
+		Where("id = ? AND status <> 'archived' AND NOT is_delete", model.ProviderID).
+		Clauses(clause.Locking{Strength: "SHARE"}).
+		Scan(&providerFound)
+	if pRes.Error != nil {
+		return fmt.Errorf("check provider for model: %w", pRes.Error)
+	}
+	var capFound int64
+	if err := tx.Table("catalog.capability").
+		Where("key = ? AND NOT is_delete", model.Capability).
+		Limit(1).
+		Count(&capFound).Error; err != nil {
+		return fmt.Errorf("check capability for model: %w", err)
+	}
+	if pRes.RowsAffected != 1 || capFound == 0 {
+		return ErrModelSourceUnavailable
+	}
+	result := tx.Create(&modelProfileInsertRow{
+		ID:          model.ID,
+		ModelKey:    model.Key,
+		ProviderID:  model.ProviderID,
+		Capability:  model.Capability,
+		DisplayName: model.DisplayName,
+	})
 	if isUniqueViolation(result.Error, "model_profile_model_key_key") {
 		return ErrModelKeyExists
 	}
@@ -114,11 +142,10 @@ func (s *Store) FindModelForAdmin(ctx context.Context, actor identityapp.Princip
 			return err
 		}
 		var row modelProfileRow
-		result := tx.Raw(`
-			SELECT id, model_key, provider_id, capability, display_name, status,
-			       current_version_id, revision, create_time, update_time
-			FROM catalog.model_profile WHERE id = ?::uuid AND NOT is_delete
-		`, modelID.String()).Scan(&row)
+		result := tx.Table("catalog.model_profile").
+			Select("id, model_key, provider_id, capability, display_name, status, current_version_id, revision, create_time, update_time").
+			Where("id = ? AND NOT is_delete", modelID).
+			Scan(&row)
 		if result.Error != nil {
 			return fmt.Errorf("read model profile: %w", result.Error)
 		}
@@ -170,10 +197,9 @@ func appendModelVersionInTx(tx *gorm.DB, version domain.ModelVersion, expectedRe
 		return err
 	}
 	var count int64
-	if err := tx.Raw(`
-			SELECT count(*) FROM catalog.model_profile_version
-			WHERE model_profile_id = ?::uuid
-		`, version.ModelID.String()).Scan(&count).Error; err != nil {
+	if err := tx.Table("catalog.model_profile_version").
+		Where("model_profile_id = ?", version.ModelID).
+		Count(&count).Error; err != nil {
 		return fmt.Errorf("count model versions: %w", err)
 	}
 	if int64(version.VersionNo) != count+1 {
@@ -183,13 +209,11 @@ func appendModelVersionInTx(tx *gorm.DB, version domain.ModelVersion, expectedRe
 		ModesSupported bool
 		RolesSupported bool
 	}
-	check := tx.Raw(`
-		SELECT ARRAY(SELECT jsonb_array_elements_text(?::jsonb)) <@ c.modes AS modes_supported,
-		       ARRAY(SELECT jsonb_array_elements_text(?::jsonb)) <@ c.input_roles AS roles_supported
-		FROM catalog.capability AS c
-		JOIN catalog.provider AS p ON p.id = ?::uuid AND NOT p.is_delete
-		WHERE c.key = ? AND NOT c.is_delete
-	`, string(modes), string(roles), row.ProviderID.String(), row.Capability).Scan(&supported)
+	check := tx.Table("catalog.capability AS c").
+		Select("ARRAY(SELECT jsonb_array_elements_text(?::jsonb)) <@ c.modes AS modes_supported, ARRAY(SELECT jsonb_array_elements_text(?::jsonb)) <@ c.input_roles AS roles_supported", string(modes), string(roles)).
+		Joins("JOIN catalog.provider AS p ON p.id = ? AND NOT p.is_delete", row.ProviderID).
+		Where("c.key = ? AND NOT c.is_delete", row.Capability).
+		Scan(&supported)
 	if check.Error != nil {
 		return fmt.Errorf("check model capabilities: %w", check.Error)
 	}
@@ -199,18 +223,22 @@ func appendModelVersionInTx(tx *gorm.DB, version domain.ModelVersion, expectedRe
 	if !supported.ModesSupported || !supported.RolesSupported {
 		return domain.ErrInvalidModelVersion
 	}
-	result := tx.Exec(`
-			INSERT INTO catalog.model_profile_version
-			  (id, model_profile_id, version_no, provider_model_id, modes, limits,
-			   param_schema, supports_query, supports_cancel, supports_callback,
-			   expected_max_ms, moderation, queue, create_by)
-			VALUES (?::uuid, ?::uuid, ?, ?, ARRAY(SELECT jsonb_array_elements_text(?::jsonb)), ?::jsonb, ?::jsonb,
-			        ?, ?, ?, ?, ?, ?, ?::uuid)
-	`, version.ID.String(), version.ModelID.String(), version.VersionNo,
-		version.ProviderModelID, string(modes), string(version.Limits),
-		string(version.ParamSchema), version.SupportsQuery, version.SupportsCancel,
-		version.SupportsCallback, version.ExpectedMaxMS, string(version.Moderation),
-		version.Queue, version.CreateBy.String())
+	result := tx.Table("catalog.model_profile_version").Create(map[string]any{
+		"id":                version.ID,
+		"model_profile_id":  version.ModelID,
+		"version_no":        version.VersionNo,
+		"provider_model_id": version.ProviderModelID,
+		"modes":             gorm.Expr("ARRAY(SELECT jsonb_array_elements_text(?::jsonb))", string(modes)),
+		"limits":            platformdb.JSONB(version.Limits),
+		"param_schema":      platformdb.JSONB(version.ParamSchema),
+		"supports_query":    version.SupportsQuery,
+		"supports_cancel":   version.SupportsCancel,
+		"supports_callback": version.SupportsCallback,
+		"expected_max_ms":   version.ExpectedMaxMS,
+		"moderation":        string(version.Moderation),
+		"queue":             version.Queue,
+		"create_by":         version.CreateBy,
+	})
 	if isUniqueViolation(result.Error, "uq_model_profile_version") {
 		return ErrModelVersionConflict
 	}
@@ -220,11 +248,13 @@ func appendModelVersionInTx(tx *gorm.DB, version domain.ModelVersion, expectedRe
 	if err := requireOneRow(result, "insert model version"); err != nil {
 		return err
 	}
-	result = tx.Exec(`
-			UPDATE catalog.model_profile
-			SET current_version_id = ?::uuid, revision = revision + 1, update_time = now()
-			WHERE id = ?::uuid AND revision = ? AND NOT is_delete
-	`, version.ID.String(), version.ModelID.String(), expectedRevision)
+	result = tx.Table("catalog.model_profile").
+		Where("id = ? AND revision = ? AND NOT is_delete", version.ModelID, expectedRevision).
+		Updates(map[string]any{
+			"current_version_id": version.ID,
+			"revision":           gorm.Expr("revision + 1"),
+			"update_time":        gorm.Expr("now()"),
+		})
 	if result.Error != nil {
 		return fmt.Errorf("advance model version: %w", result.Error)
 	}
@@ -244,7 +274,10 @@ func setModelStatusInTx(tx *gorm.DB, model domain.ModelProfile, status domain.Mo
 	if status == domain.ModelActive && model.Status != domain.ModelArchived {
 		// Real providers can only be activated through verified release publication.
 		var adapter string
-		if err := tx.Raw(`SELECT adapter_key FROM catalog.provider WHERE id=?`, model.ProviderID).Scan(&adapter).Error; err != nil {
+		if err := tx.Table("catalog.provider").
+			Select("adapter_key").
+			Where("id = ?", model.ProviderID).
+			Scan(&adapter).Error; err != nil {
 			return err
 		}
 		if domain.IsManagedCloud(adapter) {
@@ -253,32 +286,32 @@ func setModelStatusInTx(tx *gorm.DB, model domain.ModelProfile, status domain.Mo
 		if model.CurrentVersionID == uuid.Nil {
 			return domain.ErrModelNotPublishable
 		}
-		var readiness struct {
-			HasVersion bool
-			HasPrice   bool
-		}
-		if err := tx.Raw(`
-			SELECT EXISTS (
-			  SELECT 1 FROM catalog.model_profile_version
-			  WHERE id = ?::uuid AND model_profile_id = ?::uuid AND NOT is_delete
-			) AS has_version,
-			EXISTS (
-			  SELECT 1 FROM catalog.price_rule_version
-			  WHERE model_profile_id = ?::uuid AND effective_from <= now() AND NOT is_delete
-			) AS has_price
-		`, model.CurrentVersionID.String(), modelID.String(), modelID.String()).Scan(&readiness).Error; err != nil {
+		var versionCount int64
+		if err := tx.Table("catalog.model_profile_version").
+			Where("id = ? AND model_profile_id = ? AND NOT is_delete", model.CurrentVersionID, modelID).
+			Limit(1).
+			Count(&versionCount).Error; err != nil {
 			return fmt.Errorf("check model publication readiness: %w", err)
 		}
-		publishable = readiness.HasVersion && readiness.HasPrice
+		var priceCount int64
+		if err := tx.Table("catalog.price_rule_version").
+			Where("model_profile_id = ? AND effective_from <= now() AND NOT is_delete", modelID).
+			Limit(1).
+			Count(&priceCount).Error; err != nil {
+			return fmt.Errorf("check model publication readiness: %w", err)
+		}
+		publishable = versionCount > 0 && priceCount > 0
 	}
 	if err := model.SetStatus(status, publishable); err != nil {
 		return err
 	}
-	result := tx.Exec(`
-		UPDATE catalog.model_profile
-		SET status = ?, revision = revision + 1, update_time = now()
-		WHERE id = ?::uuid AND revision = ? AND NOT is_delete
-	`, string(status), modelID.String(), expectedRevision)
+	result := tx.Table("catalog.model_profile").
+		Where("id = ? AND revision = ? AND NOT is_delete", modelID, expectedRevision).
+		Updates(map[string]any{
+			"status":      string(status),
+			"revision":    gorm.Expr("revision + 1"),
+			"update_time": gorm.Expr("now()"),
+		})
 	if result.Error != nil {
 		return fmt.Errorf("set model status: %w", result.Error)
 	}
@@ -318,7 +351,10 @@ func (row modelProfileRow) model() domain.ModelProfile {
 
 func lockModelProfile(tx *gorm.DB, modelID uuid.UUID) (modelProfileRow, error) {
 	var row modelProfileRow
-	result := tx.Raw(adminModelSelect+` WHERE id = ?::uuid AND NOT is_delete FOR UPDATE`, modelID.String()).Scan(&row)
+	result := adminModelQuery(tx).
+		Where("m.id = ? AND NOT m.is_delete", modelID).
+		Clauses(clause.Locking{Strength: "UPDATE"}).
+		Scan(&row)
 	if result.Error != nil {
 		return modelProfileRow{}, fmt.Errorf("lock model profile: %w", result.Error)
 	}

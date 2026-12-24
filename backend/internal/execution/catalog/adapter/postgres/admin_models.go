@@ -11,16 +11,17 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/application"
-	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/domain"
 	identityapp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
 
-const adminModelSelect = `SELECT m.id,m.model_key,m.provider_id,m.capability,m.display_name,m.status,
-m.current_version_id,m.revision,m.create_time,m.update_time,
-(SELECT p.adapter_key FROM catalog.provider p WHERE p.id=m.provider_id AND NOT p.is_delete) AS provider_adapter_key,
-(SELECT p.logo_asset_id FROM catalog.provider p WHERE p.id=m.provider_id AND NOT p.is_delete) AS provider_logo_asset_id
-FROM catalog.model_profile m`
+func adminModelQuery(tx *gorm.DB) *gorm.DB {
+	return tx.Table("catalog.model_profile AS m").
+		Select(`m.id, m.model_key, m.provider_id, m.capability, m.display_name, m.status,
+			m.current_version_id, m.revision, m.create_time, m.update_time,
+			(SELECT p.adapter_key FROM catalog.provider p WHERE p.id = m.provider_id AND NOT p.is_delete) AS provider_adapter_key,
+			(SELECT p.logo_asset_id FROM catalog.provider p WHERE p.id = m.provider_id AND NOT p.is_delete) AS provider_logo_asset_id`)
+}
 
 func createdModel(row modelProfileRow) application.CreatedModel {
 	m := row.model()
@@ -38,47 +39,43 @@ func (s *Store) ListAdminModels(ctx context.Context, actor identityapp.Principal
 		if err := s.requirePlatformAdmin(tx, actor); err != nil {
 			return err
 		}
-		query := `WITH models AS (SELECT provider.adapter_key AS provider_adapter_key,provider.logo_asset_id AS provider_logo_asset_id,m.id,m.model_key,m.provider_id,m.capability,m.display_name,m.status,m.current_version_id,m.revision,m.create_time,m.update_time,
-			EXISTS(SELECT 1 FROM catalog.model_release r WHERE r.model_id=m.id AND r.status IN ('active','retired')) AS has_publication,
-			EXISTS(SELECT 1 FROM catalog.price_rule_version p WHERE p.model_profile_id=m.id AND NOT p.is_delete) AS has_price
-			FROM catalog.model_profile m LEFT JOIN catalog.provider provider ON provider.id=m.provider_id AND NOT provider.is_delete WHERE NOT m.is_delete) SELECT * FROM models AS m WHERE TRUE`
-		args := []any{}
+		var modelsSub *gorm.DB
 		if input.PricingReview {
-			query = adminPresetPricingQuery
-			args = append(args, domain.ManagedCloudAdapters())
+			modelsSub = adminPresetPricingSubquery(tx)
+		} else {
+			modelsSub = tx.Table("catalog.model_profile AS m").
+				Select(`provider.adapter_key AS provider_adapter_key, provider.logo_asset_id AS provider_logo_asset_id, m.id, m.model_key, m.provider_id, m.capability, m.display_name, m.status, m.current_version_id, m.revision, m.create_time, m.update_time,
+					EXISTS(SELECT 1 FROM catalog.model_release r WHERE r.model_id = m.id AND r.status IN ('active', 'retired')) AS has_publication,
+					EXISTS(SELECT 1 FROM catalog.price_rule_version p WHERE p.model_profile_id = m.id AND NOT p.is_delete) AS has_price`).
+				Joins("LEFT JOIN catalog.provider provider ON provider.id = m.provider_id AND NOT provider.is_delete").
+				Where("NOT m.is_delete")
 		}
+		base := tx.Table("(?) AS m", modelsSub)
 		if input.BillingStatus != "" {
-			query += ` AND m.billing_status=?`
-			args = append(args, input.BillingStatus)
+			base = base.Where("m.billing_status = ?", input.BillingStatus)
 		}
 		if input.ProviderID != uuid.Nil {
-			query += ` AND m.provider_id=?`
-			args = append(args, input.ProviderID)
+			base = base.Where("m.provider_id = ?", input.ProviderID)
 		}
 		if input.Name != "" {
-			query += ` AND (strpos(lower(m.display_name), lower(?)) > 0 OR strpos(lower(m.model_key), lower(?)) > 0 OR m.id::text=lower(?) OR EXISTS(SELECT 1 FROM catalog.model_profile_version search_version WHERE search_version.id=m.current_version_id AND search_version.provider_model_id=? AND NOT search_version.is_delete))`
-			args = append(args, input.Name, input.Name, input.Name, input.Name)
+			base = base.Where("(strpos(lower(m.display_name), lower(?)) > 0 OR strpos(lower(m.model_key), lower(?)) > 0 OR m.id::text = lower(?) OR EXISTS(SELECT 1 FROM catalog.model_profile_version search_version WHERE search_version.id = m.current_version_id AND search_version.provider_model_id = ? AND NOT search_version.is_delete))",
+				input.Name, input.Name, input.Name, input.Name)
 		}
 		if input.Capability != "" {
-			query += ` AND m.capability = ?`
-			args = append(args, input.Capability)
+			base = base.Where("m.capability = ?", input.Capability)
 		}
 		if input.After != nil {
-			query += ` AND (model_key,id)>(?,?::uuid)`
-			args = append(args, input.After.Key, input.After.ID)
+			base = base.Where("(model_key, id) > (?, ?)", input.After.Key, input.After.ID)
 		}
 		// Scan stable bounded candidate batches until the filtered page is full.
 		// Filtering is before page truncation; no unavailable row consumes a slot.
-		baseQuery, baseArgs := query, append([]any{}, args...)
 		var scanAfter *application.ModelCatalogCursor
 		more := false
 		for {
-			batchQuery, batchArgs := baseQuery, append([]any{}, baseArgs...)
+			batch := base.Session(&gorm.Session{})
 			if scanAfter != nil {
-				batchQuery += ` AND (model_key,id)>(?,?::uuid)`
-				batchArgs = append(batchArgs, scanAfter.Key, scanAfter.ID)
+				batch = batch.Where("(model_key, id) > (?, ?)", scanAfter.Key, scanAfter.ID)
 			}
-			batchQuery += ` ORDER BY model_key,id LIMIT 200`
 			var rows []struct {
 				Model                                      modelProfileRow `gorm:"embedded"`
 				HasPublication, HasPrice                   bool
@@ -86,7 +83,7 @@ func (s *Store) ListAdminModels(ctx context.Context, actor identityapp.Principal
 				ProcurementReady, SaleReady, SalePublished bool
 				BillingStatus                              string
 			}
-			if err := tx.Raw(batchQuery, batchArgs...).Scan(&rows).Error; err != nil {
+			if err := batch.Order("model_key, id").Limit(200).Scan(&rows).Error; err != nil {
 				return fmt.Errorf("read admin models: %w", err)
 			}
 			ids := make([]uuid.UUID, 0, len(rows))
@@ -173,7 +170,9 @@ func (s *Store) ReadAdminModel(ctx context.Context, actor identityapp.Principal,
 			return err
 		}
 		var model modelProfileRow
-		row := tx.Raw(adminModelSelect+` WHERE id=?::uuid AND NOT is_delete`, id).Scan(&model)
+		row := adminModelQuery(tx).
+			Where("m.id = ? AND NOT m.is_delete", id).
+			Scan(&model)
 		if row.Error != nil {
 			return fmt.Errorf("read admin model: %w", row.Error)
 		}
@@ -186,8 +185,11 @@ func (s *Store) ReadAdminModel(ctx context.Context, actor identityapp.Principal,
 			return err
 		}
 		result.Model.ModelAvailability = availability[id]
-		var candidate struct{ Snapshot []byte }
-		if err := tx.Raw(`SELECT candidate_snapshot AS snapshot FROM catalog.model_profile WHERE id=?`, id).Scan(&candidate).Error; err != nil {
+		var candidate struct{ Snapshot platformdb.JSONB }
+		if err := tx.Table("catalog.model_profile").
+			Select("candidate_snapshot AS snapshot").
+			Where("id = ?", id).
+			Scan(&candidate).Error; err != nil {
 			return fmt.Errorf("read model candidate: %w", err)
 		}
 		if len(candidate.Snapshot) > 0 {
@@ -196,10 +198,12 @@ func (s *Store) ReadAdminModel(ctx context.Context, actor identityapp.Principal,
 			}
 		}
 		var versions []adminVersionRow
-		if err := tx.Raw(`SELECT id,version_no,provider_model_id,to_jsonb(modes)::text AS modes,
-limits::text AS limits,param_schema::text AS param_schema,supports_query,supports_cancel,supports_callback,
-expected_max_ms,moderation,queue,create_time FROM catalog.model_profile_version
-WHERE model_profile_id=?::uuid AND NOT is_delete ORDER BY version_no DESC LIMIT 1001`, id).Scan(&versions).Error; err != nil {
+		if err := tx.Table("catalog.model_profile_version").
+			Select("id, version_no, provider_model_id, to_jsonb(modes)::text AS modes, limits::text AS limits, param_schema::text AS param_schema, supports_query, supports_cancel, supports_callback, expected_max_ms, moderation, queue, create_time").
+			Where("model_profile_id = ? AND NOT is_delete", id).
+			Order("version_no DESC").
+			Limit(1001).
+			Scan(&versions).Error; err != nil {
 			return fmt.Errorf("read admin model versions: %w", err)
 		}
 		if len(versions) > 1000 {
@@ -221,15 +225,15 @@ WHERE model_profile_id=?::uuid AND NOT is_delete ORDER BY version_no DESC LIMIT 
 				var preset struct {
 					Currency, SourceURL, ReferenceLines string
 					Unit                                *string
-					Rule, OfficialPrice                 []byte
+					Rule, OfficialPrice                 platformdb.JSONB
 					OfficialPriceObservedOn             string
 				}
-				read := tx.Raw(`SELECT currency, source_url, reference_lines::text AS reference_lines,
-  official_price, official_price_observed_on::text AS official_price_observed_on,
-  CASE WHEN available THEN rule END AS rule, CASE WHEN available THEN unit END AS unit
-FROM (SELECT *, executable_until IS NULL OR executable_until > (now() AT TIME ZONE 'Asia/Shanghai')::date AS available
-      FROM catalog.model_price_preset) AS pricing WHERE adapter_key=? AND provider_model_id=?`,
-					selection.Model.AdapterKey, providerModelID).Scan(&preset)
+				pricingSub := tx.Table("catalog.model_price_preset").
+					Select("*, executable_until IS NULL OR executable_until > (now() AT TIME ZONE 'Asia/Shanghai')::date AS available")
+				read := tx.Table("(?) AS pricing", pricingSub).
+					Select("currency, source_url, reference_lines::text AS reference_lines, official_price, official_price_observed_on::text AS official_price_observed_on, CASE WHEN available THEN rule END AS rule, CASE WHEN available THEN unit END AS unit").
+					Where("adapter_key = ? AND provider_model_id = ?", selection.Model.AdapterKey, providerModelID).
+					Scan(&preset)
 				if read.Error != nil {
 					return fmt.Errorf("read model price preset: %w", read.Error)
 				}
@@ -248,9 +252,12 @@ FROM (SELECT *, executable_until IS NULL OR executable_until > (now() AT TIME ZO
 			}
 		}
 		var prices []adminPriceRow
-		if err := tx.Raw(`SELECT id,version_no,unit,rule::text AS rule,currency::text AS currency,
-source_url,reviewed_at,fx_rate_to_cny::text AS fx_rate_to_cny,effective_from,create_time FROM catalog.price_rule_version
-WHERE model_profile_id=?::uuid AND NOT is_delete ORDER BY version_no DESC LIMIT 1001`, id).Scan(&prices).Error; err != nil {
+		if err := tx.Table("catalog.price_rule_version").
+			Select("id, version_no, unit, rule::text AS rule, currency::text AS currency, source_url, reviewed_at, fx_rate_to_cny::text AS fx_rate_to_cny, effective_from, create_time").
+			Where("model_profile_id = ? AND NOT is_delete", id).
+			Order("version_no DESC").
+			Limit(1001).
+			Scan(&prices).Error; err != nil {
 			return fmt.Errorf("read admin prices: %w", err)
 		}
 		if len(prices) > 1000 {
@@ -266,10 +273,12 @@ WHERE model_profile_id=?::uuid AND NOT is_delete ORDER BY version_no DESC LIMIT 
 			}
 			if selection.Model.AdapterKey != "" && providerModelID != "" {
 				var candidates []adminPriceCandidateRow
-				if err := tx.Raw(`SELECT id,provider_model_id,source_url,source_hash,parser_version,source_fetched_at,
-					currency::text AS currency,unit,rule::text AS rule,source_pricing::text AS source_pricing,status
-					FROM catalog.model_price_candidate WHERE adapter_key=? AND provider_model_id=?
-					ORDER BY source_fetched_at DESC,id DESC LIMIT 21`, selection.Model.AdapterKey, providerModelID).Scan(&candidates).Error; err != nil {
+				if err := tx.Table("catalog.model_price_candidate").
+					Select("id, provider_model_id, source_url, source_hash, parser_version, source_fetched_at, currency::text AS currency, unit, rule::text AS rule, source_pricing::text AS source_pricing, status").
+					Where("adapter_key = ? AND provider_model_id = ?", selection.Model.AdapterKey, providerModelID).
+					Order("source_fetched_at DESC, id DESC").
+					Limit(21).
+					Scan(&candidates).Error; err != nil {
 					return fmt.Errorf("read model price candidates: %w", err)
 				}
 				if len(candidates) > 20 {
@@ -289,14 +298,17 @@ WHERE model_profile_id=?::uuid AND NOT is_delete ORDER BY version_no DESC LIMIT 
 	})
 	if err == nil && result.Candidate != nil && result.Candidate.Model.AdapterKey != "" {
 		var candidates []adminPriceCandidateRow
-		queryErr := s.db.WithContext(ctx).Raw(`SELECT id,provider_model_id,source_url,source_hash,parser_version,source_fetched_at,
-			currency::text AS currency,unit,rule::text AS rule,source_pricing::text AS source_pricing,status
-		FROM catalog.model_price_candidate
-		WHERE adapter_key=? AND provider_model_id=(
-			SELECT provider_model_id FROM catalog.model_profile_version
-			WHERE model_profile_id=?::uuid AND NOT is_delete ORDER BY version_no DESC LIMIT 1)
-		ORDER BY source_fetched_at DESC,id DESC LIMIT 21`,
-			result.Candidate.Model.AdapterKey, id.String()).Scan(&candidates).Error
+		latestModelIDSub := s.db.WithContext(ctx).Table("catalog.model_profile_version").
+			Select("provider_model_id").
+			Where("model_profile_id = ? AND NOT is_delete", id).
+			Order("version_no DESC").
+			Limit(1)
+		queryErr := s.db.WithContext(ctx).Table("catalog.model_price_candidate").
+			Select("id, provider_model_id, source_url, source_hash, parser_version, source_fetched_at, currency::text AS currency, unit, rule::text AS rule, source_pricing::text AS source_pricing, status").
+			Where("adapter_key = ? AND provider_model_id = (?)", result.Candidate.Model.AdapterKey, latestModelIDSub).
+			Order("source_fetched_at DESC, id DESC").
+			Limit(21).
+			Scan(&candidates).Error
 		if queryErr != nil {
 			return result, fmt.Errorf("read model price candidates: %w", queryErr)
 		}
@@ -329,7 +341,12 @@ func (s *Store) ListAdminCapabilities(ctx context.Context, actor identityapp.Pri
 			ID                                 uuid.UUID
 			Key, OutputType, Modes, InputRoles string
 		}
-		if err := tx.Raw(`SELECT id,key,output_type,to_jsonb(modes)::text AS modes,to_jsonb(input_roles)::text AS input_roles FROM catalog.capability WHERE NOT is_delete ORDER BY key LIMIT 1001`).Scan(&rows).Error; err != nil {
+		if err := tx.Table("catalog.capability").
+			Select("id, key, output_type, to_jsonb(modes)::text AS modes, to_jsonb(input_roles)::text AS input_roles").
+			Where("NOT is_delete").
+			Order("key").
+			Limit(1001).
+			Scan(&rows).Error; err != nil {
 			return fmt.Errorf("read capabilities: %w", err)
 		}
 		if len(rows) > 1000 {

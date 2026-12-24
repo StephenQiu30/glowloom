@@ -6,6 +6,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
 )
@@ -31,7 +32,12 @@ func (s *Store) DeleteRoutes(ctx context.Context, ids []uuid.UUID) error {
 			ID    uuid.UUID
 			State string
 		}
-		if err := tx.Raw("SELECT id,state FROM ai.onboarding WHERE id IN ? ORDER BY id FOR UPDATE", ids).Scan(&candidates).Error; err != nil {
+		if err := tx.Table("ai.onboarding").
+			Select("id,state").
+			Where("id IN ?", ids).
+			Order("id").
+			Clauses(clause.Locking{Strength: "UPDATE"}).
+			Scan(&candidates).Error; err != nil {
 			return err
 		}
 		for _, row := range candidates {
@@ -41,7 +47,12 @@ func (s *Store) DeleteRoutes(ctx context.Context, ids []uuid.UUID) error {
 			found[row.ID] = true
 		}
 		var routes []uuid.UUID
-		if err := tx.Raw("SELECT id FROM ai.route WHERE id IN ? ORDER BY id FOR UPDATE", ids).Scan(&routes).Error; err != nil {
+		if err := tx.Table("ai.route").
+			Select("id").
+			Where("id IN ?", ids).
+			Order("id").
+			Clauses(clause.Locking{Strength: "UPDATE"}).
+			Scan(&routes).Error; err != nil {
 			return err
 		}
 		for _, id := range routes {
@@ -52,9 +63,20 @@ func (s *Store) DeleteRoutes(ctx context.Context, ids []uuid.UUID) error {
 				return ErrRouteNotFound
 			}
 		}
-		if err := tx.Exec("UPDATE ai.onboarding SET deleted_at=transaction_timestamp(),deleted_by=? WHERE id IN ? AND deleted_at IS NULL", s.actor.ID, ids).Error; err != nil {
+		if err := tx.Table("ai.onboarding").
+			Where("id IN ? AND deleted_at IS NULL", ids).
+			Updates(map[string]any{
+				"deleted_at": gorm.Expr("transaction_timestamp()"),
+				"deleted_by": s.actor.ID,
+			}).Error; err != nil {
 			return err
 		}
-		return tx.Exec("UPDATE ai.route SET enabled=false,deleted_at=transaction_timestamp(),deleted_by=? WHERE id IN ? AND deleted_at IS NULL", s.actor.ID, ids).Error
+		return tx.Table("ai.route").
+			Where("id IN ? AND deleted_at IS NULL", ids).
+			Updates(map[string]any{
+				"enabled":    false,
+				"deleted_at": gorm.Expr("transaction_timestamp()"),
+				"deleted_by": s.actor.ID,
+			}).Error
 	})
 }

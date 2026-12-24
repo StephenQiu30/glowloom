@@ -10,10 +10,12 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/domain"
 	identityapp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
 
 // instantiatePresetModels shares the connection's outer transaction and receipt.
@@ -51,13 +53,17 @@ func connectionPresetDocument(tx *gorm.DB, config application.ConnectionConfig) 
 	if config.PresetVersionID == uuid.Nil {
 		return domain.PresetDocument{SchemaVersion: 1, Config: config.Config}, nil
 	}
-	var payload []byte
-	err := tx.Raw(`SELECT payload FROM catalog.provider_preset_version WHERE id=?`, config.PresetVersionID).Row().Scan(&payload)
-	if err != nil {
+	var row struct {
+		Payload platformdb.JSONB
+	}
+	if err := tx.Table("catalog.provider_preset_version").
+		Select("payload").
+		Where("id = ?", config.PresetVersionID).
+		Take(&row).Error; err != nil {
 		return domain.PresetDocument{}, err
 	}
 	var document domain.PresetDocument
-	if err := json.Unmarshal(payload, &document); err != nil {
+	if err := json.Unmarshal(row.Payload, &document); err != nil {
 		return domain.PresetDocument{}, err
 	}
 	document.Config = config.Config
@@ -70,7 +76,11 @@ func (s *Store) AddPresetModel(ctx context.Context, actor identityapp.Principal,
 	return catalogMutation(ctx, s.db, s.actors, actor, "model.preset.add", id, input.RequestID, input, func(tx *gorm.DB) (application.CreatedModel, error) {
 		var empty application.CreatedModel
 		var provider struct{ ID uuid.UUID }
-		r := tx.Raw(`SELECT id FROM catalog.provider WHERE id=? AND status<>'archived' AND NOT is_delete FOR UPDATE`, id).Scan(&provider)
+		r := tx.Table("catalog.provider").
+			Select("id").
+			Where("id = ? AND status <> 'archived' AND NOT is_delete", id).
+			Clauses(clause.Locking{Strength: "UPDATE"}).
+			Scan(&provider)
 		if r.Error != nil {
 			return empty, r.Error
 		}
@@ -84,24 +94,30 @@ func (s *Store) AddPresetModel(ctx context.Context, actor identityapp.Principal,
 		if config.ID != input.ConfigID {
 			return empty, application.ErrPresetConflict
 		}
-		var credential bool
-		if err := tx.Raw(`SELECT EXISTS(SELECT 1 FROM catalog.provider_credential WHERE provider_id=? AND status='active' AND NOT is_delete AND (?::uuid IS NULL OR id=?))`, id, input.CredentialID, input.CredentialID).Row().Scan(&credential); err != nil {
+		var credentialCount int64
+		credQ := tx.Table("catalog.provider_credential").
+			Where("provider_id = ? AND status = 'active' AND NOT is_delete", id)
+		if input.CredentialID != nil {
+			credQ = credQ.Where("id = ?", *input.CredentialID)
+		}
+		if err := credQ.Limit(1).Count(&credentialCount).Error; err != nil {
 			return empty, err
 		}
-		if !credential {
+		if credentialCount == 0 {
 			return empty, application.ErrCredentialNotFound
 		}
 		if input.DirectoryCheckID != nil {
-			var current bool
-			if err := tx.Raw(`SELECT EXISTS(SELECT 1 FROM catalog.provider_check check_run
- JOIN catalog.provider_credential c ON c.id=check_run.credential_id AND c.provider_id=check_run.provider_id AND c.status='active' AND NOT c.is_delete
- JOIN catalog.model_candidate candidate ON candidate.check_id=check_run.id
- WHERE check_run.id=? AND check_run.provider_id=? AND check_run.config_version_id=? AND check_run.credential_id=?
- AND check_run.kind='discovery' AND check_run.status='completed' AND check_run.discovery_result IN ('ok','partial')
- AND candidate.provider_model_id=?)`, input.DirectoryCheckID, id, config.ID, input.CredentialID, strings.TrimSpace(input.CustomModelID)).Scan(&current).Error; err != nil {
+			var currentCount int64
+			if err := tx.Table("catalog.provider_check AS check_run").
+				Joins("JOIN catalog.provider_credential c ON c.id = check_run.credential_id AND c.provider_id = check_run.provider_id AND c.status = 'active' AND NOT c.is_delete").
+				Joins("JOIN catalog.model_candidate candidate ON candidate.check_id = check_run.id").
+				Where("check_run.id = ? AND check_run.provider_id = ? AND check_run.config_version_id = ? AND check_run.credential_id = ? AND check_run.kind = 'discovery' AND check_run.status = 'completed' AND check_run.discovery_result IN ('ok', 'partial') AND candidate.provider_model_id = ?",
+					input.DirectoryCheckID, id, config.ID, input.CredentialID, strings.TrimSpace(input.CustomModelID)).
+				Limit(1).
+				Count(&currentCount).Error; err != nil {
 				return empty, err
 			}
-			if !current {
+			if currentCount == 0 {
 				return empty, application.ErrPresetConflict
 			}
 		}
@@ -127,11 +143,16 @@ func (s *Store) AddPresetModel(ctx context.Context, actor identityapp.Principal,
 			return empty, domain.ErrInvalidPreset
 		}
 		var existing modelProfileRow
-		r = tx.Raw(adminModelSelect+` WHERE provider_id=? AND capability=? AND NOT is_delete
-			AND (candidate_snapshot->'model'->>'provider_model_id'=? OR current_version_id IN
-				(SELECT id FROM catalog.model_profile_version WHERE provider_model_id=? AND NOT is_delete))
-			ORDER BY (current_version_id IS NOT NULL) DESC, create_time, id LIMIT 1 FOR UPDATE`,
-			id, candidate.Capability, candidate.ProviderModelID, candidate.ProviderModelID).Scan(&existing)
+		versionSub := tx.Table("catalog.model_profile_version").
+			Select("id").
+			Where("provider_model_id = ? AND NOT is_delete", candidate.ProviderModelID)
+		r = adminModelQuery(tx).
+			Where("m.provider_id = ? AND m.capability = ? AND NOT m.is_delete AND (m.candidate_snapshot->'model'->>'provider_model_id' = ? OR m.current_version_id IN (?))",
+				id, candidate.Capability, candidate.ProviderModelID, versionSub).
+			Order("(m.current_version_id IS NOT NULL) DESC, m.create_time, m.id").
+			Limit(1).
+			Clauses(clause.Locking{Strength: "UPDATE"}).
+			Scan(&existing)
 		if r.Error != nil {
 			return empty, r.Error
 		}
@@ -190,7 +211,9 @@ func createPresetCandidate(tx *gorm.DB, providerID uuid.UUID, catalogVersion str
 	if err != nil {
 		return uuid.Nil, err
 	}
-	return id, tx.Exec(`UPDATE catalog.model_profile SET candidate_snapshot=?::jsonb WHERE id=?`, string(snapshot), id).Error
+	return id, tx.Table("catalog.model_profile").
+		Where("id = ?", id).
+		Update("candidate_snapshot", platformdb.JSONB(snapshot)).Error
 }
 
 func resolveAddModelCandidate(config domain.ProviderConfig, catalog domain.ModelCandidateCatalog, input application.AddPresetModelInput) (domain.ModelCandidatePreset, error) {

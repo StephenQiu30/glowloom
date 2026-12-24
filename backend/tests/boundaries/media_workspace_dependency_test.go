@@ -73,17 +73,17 @@ func TestOperationWorkflowUsesCatalogAndBilling(t *testing.T) {
 func TestOperationDeliveryUsesMediaAssetFacts(t *testing.T) {
 	// Keep the known references for other contracts until their callers migrate.
 	remaining := map[string][]string{
-		"create_free_quote.go": {"FROM media.media_asset"},
+		"create_free_quote.go": {"media.media_asset"},
 		"history_publication.go": {
 			"JOIN media.media_asset asset ON asset.id=output.media_asset_id AND asset.project_id=op.project_id",
-			"JOIN media.media_asset a ON a.id=w.media_asset_id AND a.project_id=p.id AND output.media_asset_id=a.id AND NOT a.is_delete AND a.status='ready' AND a.moderation_status='passed'",
-			"LEFT JOIN media.object_location location ON location.id=a.object_location_id",
+			"JOIN media.media_asset AS a ON a.id = w.media_asset_id AND a.project_id = p.id AND output.media_asset_id = a.id AND NOT a.is_delete AND a.status = 'ready' AND a.moderation_status = 'passed'",
+			"LEFT JOIN media.object_location AS location ON location.id = a.object_location_id",
 		},
-		"managed_binding.go":        {"SELECT object_key FROM media.media_asset WHERE id=? AND project_id=? AND status='ready' AND moderation_status IN ('passed','skipped') AND NOT is_delete"},
+		"managed_binding.go":        {"media.media_asset"},
 		"personal_history_facts.go": {"LEFT JOIN media.media_asset asset ON asset.id=output.media_asset_id AND asset.project_id=candidate_op.project_id"},
 		"project_media.go":          {"media.object_location", "JOIN media.media_asset AS a ON a.id = i.media_asset_id AND a.project_id = o.project_id"},
-		"public_query.go":           {"FROM operation.operation_output output JOIN media.media_asset asset ON asset.id=output.media_asset_id AND asset.project_id=output.project_id"},
-		"workflow_consent.go":       {"FROM media.media_asset"},
+		"public_query.go":           {"JOIN media.media_asset AS asset ON asset.id = output.media_asset_id AND asset.project_id = output.project_id"},
+		"workflow_consent.go":       {"media.media_asset"},
 	}
 	dir := filepath.Join(serviceLayoutRoot(t), "internal/execution/operation/adapter/postgres")
 	paths, err := filepath.Glob(filepath.Join(dir, "*.go"))

@@ -11,6 +11,7 @@ import (
 	catalog "github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/domain"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
 
 const quickOnboardingPrefix = "quick-ark/"
@@ -36,21 +37,22 @@ func (s *Store) PrepareFromPreset(ctx context.Context, req domain.QuickOnboardin
 		}
 		var row struct {
 			Upstream                      string
-			Driver, Estimate, QuickPreset []byte
+			Driver, Estimate, QuickPreset platformdb.JSONB
 		}
-		result := tx.Raw(`SELECT m.payload->>'provider_model_id' AS upstream,
-		 v.payload->'config' AS driver, price.video_estimate AS estimate, price.quick_onboarding AS quick_preset
-		 FROM catalog.provider_preset p
-		 JOIN LATERAL (SELECT id,payload FROM catalog.provider_preset_version WHERE preset_id=p.id ORDER BY version_no DESC LIMIT 1) v ON true
-		 JOIN catalog.model_preset m ON m.preset_version_id=v.id
-		 JOIN catalog.model_price_preset price ON price.adapter_key=m.payload->>'adapter_key'
-		  AND price.provider_model_id=m.payload->>'provider_model_id'
-		 WHERE v.id=? AND m.model_key=? AND p.origin='builtin' AND NOT p.archived AND NOT p.emergency_disabled
+		result := tx.Table("catalog.provider_preset AS p").
+			Select(`m.payload->>'provider_model_id' AS upstream,
+		 v.payload->'config' AS driver, price.video_estimate AS estimate, price.quick_onboarding AS quick_preset`).
+			Joins("JOIN LATERAL (SELECT id,payload FROM catalog.provider_preset_version WHERE preset_id=p.id ORDER BY version_no DESC LIMIT 1) v ON true").
+			Joins("JOIN catalog.model_preset m ON m.preset_version_id=v.id").
+			Joins(`JOIN catalog.model_price_preset price ON price.adapter_key=m.payload->>'adapter_key'
+		  AND price.provider_model_id=m.payload->>'provider_model_id'`).
+			Where(`v.id=? AND m.model_key=? AND p.origin='builtin' AND NOT p.archived AND NOT p.emergency_disabled
 		  AND price.adapter_key='volcengine_ark' AND price.currency='CNY'
 		  AND price.quick_onboarding IS NOT NULL AND price.video_estimate IS NOT NULL
 		  AND m.payload->>'capability'='video.generate' AND m.payload->'modes' @> '["text2video"]'::jsonb
 		  AND m.payload->>'lifecycle' IN ('active','alias') AND m.payload->>'requires_model_selection'='false'`,
-			presetVersion, modelKey).Scan(&row)
+				presetVersion, modelKey).
+			Scan(&row)
 		if result.Error != nil {
 			return result.Error
 		}
@@ -79,18 +81,20 @@ func (s *Store) PrepareFromPreset(ctx context.Context, req domain.QuickOnboardin
 		var existing []struct {
 			ID           uuid.UUID
 			Scope        uuid.UUID
-			Model, Route []byte
+			Model, Route platformdb.JSONB
 		}
-		result = tx.Raw(`SELECT o.id,m.document AS model,o.document->'route' AS route,(o.document->>'scope_id')::uuid AS scope
-		 FROM ai.onboarding o JOIN ai.model m ON m.id=o.model_id
-		 WHERE m.name=? AND m.document->>'preset_key'=? AND o.deleted_at IS NULL AND o.document->'route'->>'group' LIKE ?
+		result = tx.Table("ai.onboarding AS o").
+			Select("o.id,m.document AS model,o.document->'route' AS route,(o.document->>'scope_id')::uuid AS scope").
+			Joins("JOIN ai.model m ON m.id=o.model_id").
+			Where(`m.name=? AND m.document->>'preset_key'=? AND o.deleted_at IS NULL AND o.document->'route'->>'group' LIKE ?
 		  AND (m.document - ARRAY['id','price','purchase_cap'])=(?::jsonb - ARRAY['id','price','purchase_cap'])
 		  AND o.document->'route'->>'upstream_model'=? AND o.document->'route'->>'base_url'=?
 		  AND (o.state='verifying' OR (o.state='active' AND `+activeOnboardingRoute+`)
 		   OR (o.state='prepared' AND o.document->>'scope_id'=? AND o.document->>'project_id'=?
-               AND o.document->'plan'->>'method' IN (?,?)))
-		 ORDER BY CASE o.state WHEN 'active' THEN 0 WHEN 'verifying' THEN 1 ELSE 2 END,
-		  o.created_at,o.id`, model.Name, req.PresetKey, quickOnboardingPrefix+"%", string(mustJSON(model)), row.Upstream, config.BaseURL, req.ScopeID.String(), req.ProjectID.String(), application.ArkKeyVerification, application.ReadOnlyKeyVerification).Scan(&existing)
+               AND o.document->'plan'->>'method' IN (?,?)))`,
+				model.Name, req.PresetKey, quickOnboardingPrefix+"%", platformdb.MarshalJSONB(model, "{}"), row.Upstream, config.BaseURL, req.ScopeID.String(), req.ProjectID.String(), application.ArkKeyVerification, application.ReadOnlyKeyVerification).
+			Order("CASE o.state WHEN 'active' THEN 0 WHEN 'verifying' THEN 1 ELSE 2 END, o.created_at, o.id").
+			Scan(&existing)
 		if result.Error != nil {
 			return result.Error
 		}
@@ -125,7 +129,7 @@ func (s *Store) PrepareFromPreset(ctx context.Context, req domain.QuickOnboardin
 			return err
 		}
 		// A rolled-back release can be verified again using the same immutable terms.
-		if err := tx.Exec("UPDATE ai.model SET draft=true WHERE id=? AND NOT enabled AND NOT draft", model.ID).Error; err != nil {
+		if err := tx.Table("ai.model").Where("id=? AND NOT enabled AND NOT draft", model.ID).Update("draft", true).Error; err != nil {
 			return err
 		}
 		candidate = uuid.New()

@@ -29,9 +29,10 @@ type MediaRoutePreview struct {
 
 func mediaCandidate(tx *gorm.DB, in DirectReview) (directCandidate, error) {
 	var c directCandidate
-	q := tx.Raw(`SELECT d.*,to_char(d.observed_at,'YYYY-MM-DD') observed,to_jsonb(d)::text binding,
- to_jsonb(d.approved_modes) AS modes FROM ai.direct_media_candidate d
- WHERE d.model_id=? AND d.route_id=? AND d.model_enabled`, in.ModelID, in.RouteID).Scan(&c)
+	q := tx.Table("ai.direct_media_candidate AS d").
+		Select("d.*,to_char(d.observed_at,'YYYY-MM-DD') observed,to_jsonb(d)::text binding,to_jsonb(d.approved_modes) AS modes").
+		Where("d.model_id=? AND d.route_id=? AND d.model_enabled", in.ModelID, in.RouteID).
+		Scan(&c)
 	if q.Error != nil {
 		return c, q.Error
 	}
@@ -80,7 +81,11 @@ func (s *Store) PreviewMediaRoute(ctx context.Context, in DirectReview, key []by
 		}
 		out.Source, out.Observed, out.Modes = c.SourceURL, c.Observed, m.Modes
 		var rows []MediaRate
-		if err := tx.Raw(`SELECT metric,rate::text AS sale,rate::text AS purchase FROM catalog.reference_item WHERE reference_id=? ORDER BY split_part(metric,'.',2), nullif(substring(metric from '[.]([1-9][0-9]*)$'),'')::bigint NULLS LAST, metric`, ref).Scan(&rows).Error; err != nil {
+		if err := tx.Table("catalog.reference_item").
+			Select("metric,rate::text AS sale,rate::text AS purchase").
+			Where("reference_id=?", ref).
+			Order("split_part(metric,'.',2), nullif(substring(metric from '[.]([1-9][0-9]*)$'),'')::bigint NULLS LAST, metric").
+			Scan(&rows).Error; err != nil {
 			return err
 		}
 		m.Price = sale

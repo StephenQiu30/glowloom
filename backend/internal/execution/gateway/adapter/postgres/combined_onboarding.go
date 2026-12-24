@@ -40,14 +40,17 @@ func (s *Store) PrepareModelOnboarding(ctx context.Context, in application.Prepa
 		if err := s.check(ctx, tx, in.Scope, in.Project, false); err != nil {
 			return err
 		}
-		if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtextextended(?,0))", "ai-prepare/"+in.Route.ID.String()).Error; err != nil {
+		if err := advisoryLock(tx, "ai-prepare/"+in.Route.ID.String()); err != nil {
 			return err
 		}
 		var existing struct {
 			Hash    string
 			Retired bool
 		}
-		prior := tx.Raw("SELECT COALESCE(document->>'preparation_hash','') AS hash,deleted_at IS NOT NULL AS retired FROM ai.onboarding WHERE id=?", in.Route.ID).Scan(&existing)
+		prior := tx.Table("ai.onboarding").
+			Select("COALESCE(document->>'preparation_hash','') AS hash,deleted_at IS NOT NULL AS retired").
+			Where("id=?", in.Route.ID).
+			Scan(&existing)
 		if prior.Error != nil {
 			return prior.Error
 		}

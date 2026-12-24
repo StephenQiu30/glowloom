@@ -12,6 +12,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 
@@ -20,7 +21,7 @@ import (
 	identityapp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 )
 
-const publicTaskSelect = `SELECT o.id, o.project_id, o.batch_id, o.capability, o.mode,
+const publicTaskColumns = `o.id, o.project_id, o.batch_id, o.capability, o.mode,
  COALESCE(m.model_key,'') AS model_key, COALESCE(m.display_name,'') AS model_name,
  COALESCE(o.target_type,'') AS target_type, o.target_id, o.origin, o.status,
  o.quote_micros, o.settled_micros, o.failure_code, (SELECT c.response_summary->>'failure_code' FROM operation.provider_call c
@@ -28,9 +29,16 @@ const publicTaskSelect = `SELECT o.id, o.project_id, o.batch_id, o.capability, o
  EXISTS(SELECT 1 FROM operation.operation_event AS e WHERE e.operation_id=o.id
    AND e.reason='user_cancel_requested' AND NOT e.is_delete) AS cancel_requested,
  o.create_time, o.update_time, o.started_at, o.finished_at,o.source_context::text AS source_json`
+const publicTaskSelect = `SELECT ` + publicTaskColumns
 const publicTaskJoin = ` FROM operation.operation AS o
  LEFT JOIN catalog.model_profile_version AS v ON v.id=o.model_profile_version_id
  LEFT JOIN catalog.model_profile AS m ON m.id=v.model_profile_id`
+
+func publicTaskBaseQuery(tx *gorm.DB) *gorm.DB {
+	return tx.Table("operation.operation AS o").
+		Joins("LEFT JOIN catalog.model_profile_version AS v ON v.id = o.model_profile_version_id").
+		Joins("LEFT JOIN catalog.model_profile AS m ON m.id = v.model_profile_id")
+}
 
 type publicTaskDetailRow struct {
 	Summary               publicTaskRow `gorm:"embedded"`
@@ -90,8 +98,11 @@ func (s *Store) requirePublicProject(tx *gorm.DB, actor identityapp.Principal, p
 		return err
 	}
 	var found int
-	r := tx.Raw(`SELECT 1 FROM workspace.project WHERE id=?::uuid AND org_id=?::uuid
- AND NOT is_delete AND (NOT ? OR status='active') FOR SHARE`, projectID, actor.OrgID, active).Scan(&found)
+	r := tx.Table("workspace.project").
+		Select("1").
+		Where("id = ? AND org_id = ? AND NOT is_delete AND (NOT ? OR status = 'active')", projectID, actor.OrgID, active).
+		Clauses(clause.Locking{Strength: "SHARE"}).
+		Scan(&found)
 	if r.Error != nil {
 		return fmt.Errorf("check public task project: %w", r.Error)
 	}
@@ -115,34 +126,32 @@ func (s *Store) ListPublicTasks(ctx context.Context, actor identityapp.Principal
 		if err := s.requirePublicProject(tx, actor, input.ProjectID, false); err != nil {
 			return err
 		}
-		selection := publicTaskSelect
+		selection := publicTaskColumns
 		if input.CanvasID != nil {
-			selection += `,(SELECT left(i.text_value,240) FROM operation.operation_input i WHERE i.operation_id=o.id AND i.role='prompt' AND NOT i.is_delete ORDER BY i.seq_no LIMIT 1) AS canvas_prompt_preview`
+			selection += `, (SELECT left(i.text_value, 240) FROM operation.operation_input i WHERE i.operation_id = o.id AND i.role = 'prompt' AND NOT i.is_delete ORDER BY i.seq_no LIMIT 1) AS canvas_prompt_preview`
 		}
-		query := selection + publicTaskJoin + ` WHERE o.project_id=?::uuid AND NOT o.is_delete AND ` + agentOwnerPredicate + `
- AND (?='' OR o.status=?) AND (?='' OR o.capability=?) AND (?='' OR m.model_key=?) AND (?='' OR o.origin=?)`
-		args := []any{input.ProjectID, actor.ID, input.Status, input.Status, input.Capability, input.Capability, input.ModelKey, input.ModelKey, input.Origin, input.Origin}
+		q := publicTaskBaseQuery(tx).
+			Select(selection).
+			Where("o.project_id = ? AND NOT o.is_delete AND "+agentOwnerPredicate, input.ProjectID, actor.ID).
+			Where("(? = '' OR o.status = ?) AND (? = '' OR o.capability = ?) AND (? = '' OR m.model_key = ?) AND (? = '' OR o.origin = ?)",
+				input.Status, input.Status, input.Capability, input.Capability, input.ModelKey, input.ModelKey, input.Origin, input.Origin)
 		for _, field := range []struct {
 			name string
 			id   *uuid.UUID
 		}{{"canvas_id", input.CanvasID}, {"node_id", input.NodeID}, {"row_id", input.RowID}} {
 			if field.id != nil {
-				query += ` AND o.source_context->>'` + field.name + `'=?`
-				args = append(args, field.id.String())
+				q = q.Where("o.source_context->>'"+field.name+"' = ?", field.id.String())
 			}
 		}
 		// Canvas history lists executions; node/row restoration also needs unconfirmed quotes.
 		if input.CanvasID != nil && input.NodeID == nil && input.Status == "" {
-			query += " AND o.status NOT IN ('draft','quoted','expired')"
+			q = q.Where("o.status NOT IN ('draft', 'quoted', 'expired')")
 		}
 		if input.After != nil {
-			query += ` AND (o.create_time,o.id)<(?,?::uuid)`
-			args = append(args, input.After.CreateTime, input.After.ID)
+			q = q.Where("(o.create_time, o.id) < (?, ?)", input.After.CreateTime, input.After.ID)
 		}
-		query += ` ORDER BY o.create_time DESC,o.id DESC LIMIT ?`
-		args = append(args, input.Limit+1)
 		var rows []publicTaskRow
-		if err := tx.Raw(query, args...).Scan(&rows).Error; err != nil {
+		if err := q.Order("o.create_time DESC, o.id DESC").Limit(input.Limit + 1).Scan(&rows).Error; err != nil {
 			return fmt.Errorf("read public task page: %w", err)
 		}
 		for _, row := range rows {
@@ -171,9 +180,12 @@ func (s *Store) ListPublicTasks(ctx context.Context, actor identityapp.Principal
 					OperationID, AssetID uuid.UUID
 					Kind                 string
 				}
-				if err := tx.Raw(`SELECT output.operation_id, asset.id AS asset_id, asset.kind
-     FROM operation.operation_output output JOIN media.media_asset asset ON asset.id=output.media_asset_id AND asset.project_id=output.project_id
-     WHERE output.operation_id IN ? AND output.project_id=? AND output.moderation_status='passed' AND NOT output.is_delete AND NOT asset.is_delete ORDER BY output.operation_id,output.seq_no`, ids, input.ProjectID).Scan(&results).Error; err != nil {
+				if err := tx.Table("operation.operation_output AS output").
+					Select("output.operation_id, asset.id AS asset_id, asset.kind").
+					Joins("JOIN media.media_asset AS asset ON asset.id = output.media_asset_id AND asset.project_id = output.project_id").
+					Where("output.operation_id IN ? AND output.project_id = ? AND output.moderation_status = 'passed' AND NOT output.is_delete AND NOT asset.is_delete", ids, input.ProjectID).
+					Order("output.operation_id, output.seq_no").
+					Scan(&results).Error; err != nil {
 					return fmt.Errorf("read canvas results: %w", err)
 				}
 				for _, result := range results {
@@ -199,8 +211,10 @@ func (s *Store) ReadPublicTask(ctx context.Context, actor identityapp.Principal,
 			return err
 		}
 		var task publicTaskDetailRow
-		row := tx.Raw(publicTaskSelect+`,o.params::text AS params,o.output_count,o.quote_detail::text AS quote_detail,
- o.quote_expires_at,o.reused_from_id,o.prompt_preparation::text AS prompt_preparation_json, (SELECT ps.target_content_version::text FROM operation.prompt_submission ps WHERE ps.operation_id=o.id AND ps.project_id=o.project_id) AS target_content_version`+publicTaskJoin+` WHERE o.id=?::uuid AND o.project_id=?::uuid AND NOT o.is_delete AND `+agentOwnerPredicate, operationID, projectID, actor.ID).Scan(&task)
+		row := publicTaskBaseQuery(tx).
+			Select(publicTaskColumns+`, o.params::text AS params, o.output_count, o.quote_detail::text AS quote_detail, o.quote_expires_at, o.reused_from_id, o.prompt_preparation::text AS prompt_preparation_json, (SELECT ps.target_content_version::text FROM operation.prompt_submission ps WHERE ps.operation_id = o.id AND ps.project_id = o.project_id) AS target_content_version`).
+			Where("o.id = ? AND o.project_id = ? AND NOT o.is_delete AND "+agentOwnerPredicate, operationID, projectID, actor.ID).
+			Scan(&task)
 		if row.Error != nil {
 			return fmt.Errorf("read public task: %w", row.Error)
 		}
@@ -214,7 +228,10 @@ func (s *Store) ReadPublicTask(ctx context.Context, actor identityapp.Principal,
 		}
 		result.TargetContentVersion = task.TargetContentVersion
 		var editorSnapshot struct{ Snapshot, Quote []byte }
-		if err := tx.Raw(`SELECT snapshot,quote FROM operation.prompt_submission WHERE operation_id=? AND project_id=? AND actor_id=?`, operationID, projectID, actor.ID).Scan(&editorSnapshot).Error; err != nil {
+		if err := tx.Table("operation.prompt_submission").
+			Select("snapshot, quote").
+			Where("operation_id = ? AND project_id = ? AND actor_id = ?", operationID, projectID, actor.ID).
+			Scan(&editorSnapshot).Error; err != nil {
 			return err
 		}
 		if len(editorSnapshot.Snapshot) > 0 {
@@ -245,8 +262,11 @@ func (s *Store) ReadPublicTask(ctx context.Context, actor identityapp.Principal,
 		if len(result.QuoteDetail) == 0 {
 			result.QuoteDetail = json.RawMessage(`{}`)
 		}
-		if err := tx.Raw(`SELECT seq_no AS sequence,role,text_value AS text,media_asset_id,mask_asset_id
- FROM operation.operation_input WHERE operation_id=?::uuid AND NOT is_delete ORDER BY seq_no`, operationID).Scan(&result.Inputs).Error; err != nil {
+		if err := tx.Table("operation.operation_input").
+			Select("seq_no AS sequence, role, text_value AS text, media_asset_id, mask_asset_id").
+			Where("operation_id = ? AND NOT is_delete", operationID).
+			Order("seq_no").
+			Scan(&result.Inputs).Error; err != nil {
 			return fmt.Errorf("read public task inputs: %w", err)
 		}
 		if result.PromptPreparation != nil {
@@ -300,7 +320,10 @@ func (s *Store) ReadPublicTask(ctx context.Context, actor identityapp.Principal,
 			return row.Kind == domain.OutputKindMedia && row.Moderation == "passed" && !row.Deleted
 		}) {
 			var subtitle struct{ Value []byte }
-			if err := tx.Raw(`SELECT result->'subtitle' AS value FROM operation.provider_result WHERE operation_id=?`, operationID).Scan(&subtitle).Error; err != nil {
+			if err := tx.Table("operation.provider_result").
+				Select("result->'subtitle' AS value").
+				Where("operation_id = ?", operationID).
+				Scan(&subtitle).Error; err != nil {
 				return err
 			}
 			if len(subtitle.Value) > 0 && string(subtitle.Value) != "null" {
@@ -311,8 +334,12 @@ func (s *Store) ReadPublicTask(ctx context.Context, actor identityapp.Principal,
 				result.AudioSubtitle = &value
 			}
 		}
-		if err := tx.Raw(`SELECT id,from_status,to_status,reason,create_time FROM operation.operation_event
- WHERE operation_id=?::uuid AND NOT is_delete ORDER BY create_time,id LIMIT 1000`, operationID).Scan(&result.Events).Error; err != nil {
+		if err := tx.Table("operation.operation_event").
+			Select("id, from_status, to_status, reason, create_time").
+			Where("operation_id = ? AND NOT is_delete", operationID).
+			Order("create_time, id").
+			Limit(1000).
+			Scan(&result.Events).Error; err != nil {
 			return fmt.Errorf("read public task history: %w", err)
 		}
 		return nil
@@ -332,9 +359,10 @@ func (s *Store) ReadPublicBatch(ctx context.Context, actor identityapp.Principal
 			return err
 		}
 		var batch publicBatchRow
-		row := tx.Raw(`SELECT id,project_id,kind,status,total_count,succeeded_count,failed_count,unknown_count,
- quote_total_micros,paused_reason,cancel_requested_at FROM operation.batch
- WHERE id=?::uuid AND project_id=?::uuid AND NOT is_delete`, batchID, projectID).Scan(&batch)
+		row := tx.Table("operation.batch").
+			Select("id, project_id, kind, status, total_count, succeeded_count, failed_count, unknown_count, quote_total_micros, paused_reason, cancel_requested_at").
+			Where("id = ? AND project_id = ? AND NOT is_delete", batchID, projectID).
+			Scan(&batch)
 		if row.Error != nil {
 			return fmt.Errorf("read public batch: %w", row.Error)
 		}
@@ -345,7 +373,12 @@ func (s *Store) ReadPublicBatch(ctx context.Context, actor identityapp.Principal
 		result.TotalCount, result.SucceededCount, result.FailedCount, result.UnknownCount = batch.TotalCount, batch.SucceededCount, batch.FailedCount, batch.UnknownCount
 		result.QuoteTotalMicros, result.PausedReason, result.CancelRequestedAt = batch.QuoteTotalMicros, batch.PausedReason, batch.CancelRequestedAt
 		var rows []publicTaskRow
-		if err := tx.Raw(publicTaskSelect+publicTaskJoin+` WHERE o.batch_id=?::uuid AND o.project_id=?::uuid AND NOT o.is_delete ORDER BY o.create_time,o.id LIMIT 301`, batchID, projectID).Scan(&rows).Error; err != nil {
+		if err := publicTaskBaseQuery(tx).
+			Select(publicTaskColumns).
+			Where("o.batch_id = ? AND o.project_id = ? AND NOT o.is_delete", batchID, projectID).
+			Order("o.create_time, o.id").
+			Limit(301).
+			Scan(&rows).Error; err != nil {
 			return fmt.Errorf("read public batch items: %w", err)
 		}
 		for _, row := range rows {

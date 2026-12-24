@@ -10,6 +10,7 @@ import (
 
 	catalog "github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/domain"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
 
 // PreviewMediaCredits uses the normalized request, published sale rules and
@@ -142,8 +143,10 @@ func (s *Store) previewDrivenVideo(ctx context.Context, call domain.Call) (domai
 			continue
 		}
 		var facts struct{ DurationMS int64 }
-		q := s.db.WithContext(ctx).Raw(`SELECT duration_ms FROM media.media_asset
-			WHERE id=? AND project_id=? AND status='ready' AND NOT is_delete AND duration_ms>0`, ref.ID, call.Project).Scan(&facts)
+		q := s.db.WithContext(ctx).Table("media.media_asset").
+			Select("duration_ms").
+			Where("id=? AND project_id=? AND status='ready' AND NOT is_delete AND duration_ms>0", ref.ID, call.Project).
+			Scan(&facts)
 		if q.Error != nil || facts.DurationMS == 0 {
 			return estimate, q.Error
 		}
@@ -160,19 +163,22 @@ func (s *Store) previewDrivenVideo(ctx context.Context, call domain.Call) (domai
 }
 
 func (s *Store) observedImageCost(ctx context.Context, call domain.Call, in domain.MediaInput) (int64, error) {
-	var recent []struct{ Usage json.RawMessage }
-	query := s.db.WithContext(ctx).Raw(`
-SELECT COALESCE(e.evidence->'usage',a.receipt->'usage') AS usage
-FROM ai.request r JOIN ai.quote q ON q.id=r.id
-JOIN ai.attempt a ON a.request_id=r.id
-LEFT JOIN ai.reconciliation e ON e.request_id=r.id AND e.attempt_id=a.id
-WHERE r.model_id=? AND r.release_id IS NOT DISTINCT FROM ? AND r.state='settled' AND a.state='received'
+	var recent []struct{ Usage platformdb.JSONB }
+	query := s.db.WithContext(ctx).Table("ai.request AS r").
+		Select("COALESCE(e.evidence->'usage',a.receipt->'usage') AS usage").
+		Joins("JOIN ai.quote q ON q.id=r.id").
+		Joins("JOIN ai.attempt a ON a.request_id=r.id").
+		Joins("LEFT JOIN ai.reconciliation e ON e.request_id=r.id AND e.attempt_id=a.id").
+		Where(`r.model_id=? AND r.release_id IS NOT DISTINCT FROM ? AND r.state='settled' AND a.state='received'
   AND a.receipt->'usage' IS NOT NULL
   AND q.contract->'Raw'->>'mode'=?
   AND q.contract->'Raw'->>'output_count'=?
   AND COALESCE(q.contract->'Raw'->'params','{}'::jsonb)=?::jsonb
-  AND jsonb_array_length(COALESCE(q.contract->'Raw'->'references','[]'::jsonb))=?
-ORDER BY r.created_at DESC LIMIT 21`, call.Model.ID, modelReleaseID(call.Model), in.Mode, strconv.Itoa(in.OutputCount), string(mustJSON(in.Params)), len(in.References)).Scan(&recent)
+  AND jsonb_array_length(COALESCE(q.contract->'Raw'->'references','[]'::jsonb))=?`,
+			call.Model.ID, modelReleaseID(call.Model), in.Mode, strconv.Itoa(in.OutputCount), platformdb.MarshalJSONB(in.Params, "{}"), len(in.References)).
+		Order("r.created_at DESC").
+		Limit(21).
+		Scan(&recent)
 	if query.Error != nil {
 		return 0, query.Error
 	}
@@ -201,16 +207,16 @@ func (s *Store) catalogueImageCost(ctx context.Context, model domain.Model, size
 	} else if price.Source != nil {
 		adapter, upstream = price.Source.Adapter, price.Source.Upstream
 	}
-	var rows []struct{ Data []byte }
-	q := s.db.WithContext(ctx).Raw(`
-SELECT p.official_price->'image_estimate_micros' AS data
-FROM catalog.model_price_preset p
-WHERE p.currency=? AND p.official_price->'image_estimate_micros' IS NOT NULL
+	var rows []struct{ Data platformdb.JSONB }
+	q := s.db.WithContext(ctx).Table("catalog.model_price_preset AS p").
+		Select("p.official_price->'image_estimate_micros' AS data").
+		Where(`p.currency=? AND p.official_price->'image_estimate_micros' IS NOT NULL
   AND (p.adapter_key=? AND p.provider_model_id=? OR (?='' OR ?='') AND EXISTS (
     SELECT 1 FROM ai.route_current r WHERE r.model_id=? AND r.enabled AND r.deleted_at IS NULL
     AND r.document->'driver_config'->>'adapter_key'=p.adapter_key
     AND r.document->>'upstream_model'=p.provider_model_id
-  ))`, price.Currency, adapter, upstream, adapter, upstream, model.ID).Scan(&rows)
+  ))`, price.Currency, adapter, upstream, adapter, upstream, model.ID).
+		Scan(&rows)
 	if q.Error != nil {
 		return 0, q.Error
 	}

@@ -9,6 +9,7 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
 	operation "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
 
 func saveQuoteSnapshot(tx *gorm.DB, call domain.Call, org uuid.UUID) error {
@@ -24,13 +25,27 @@ func saveQuoteSnapshot(tx *gorm.DB, call domain.Call, org uuid.UUID) error {
 		if err != nil {
 			return err
 		}
-		return tx.Exec(`INSERT INTO ai.quote_snapshot(request_id,org_id,release_id,max_credits,estimate_credits,estimated_video_tokens)
-    VALUES(?,?,?,?,?,NULLIF(?::bigint,0))`, call.ID, org, modelReleaseID(call.Model), authorized, call.MediaEstimate.Credits, tokens).Error
+		return tx.Table("ai.quote_snapshot").Create(map[string]any{
+			"request_id":             call.ID,
+			"org_id":                 org,
+			"release_id":             modelReleaseID(call.Model),
+			"max_credits":            authorized,
+			"estimate_credits":       call.MediaEstimate.Credits,
+			"estimated_video_tokens": gorm.Expr("NULLIF(?::bigint,0)", tokens),
+		}).Error
 	}
 
 	q := call.TextQuote
-	return tx.Exec(`INSERT INTO ai.quote_snapshot(request_id,org_id,release_id,max_credits,input_bound,output_limit,estimated_micros,uses_tools)
- VALUES (?,?,?,?,?,?,?,?)`, call.ID, org, modelReleaseID(call.Model), call.Limit, q.InputBound, q.OutputLimit, q.EstimatedMicros, q.UsesTools).Error
+	return tx.Table("ai.quote_snapshot").Create(map[string]any{
+		"request_id":       call.ID,
+		"org_id":           org,
+		"release_id":       modelReleaseID(call.Model),
+		"max_credits":      call.Limit,
+		"input_bound":      q.InputBound,
+		"output_limit":     q.OutputLimit,
+		"estimated_micros": q.EstimatedMicros,
+		"uses_tools":       q.UsesTools,
+	}).Error
 }
 
 // usageEvidence is atomic with the original receipt. Pending media still
@@ -42,13 +57,15 @@ func usageEvidence(tx *gorm.DB, request, attempt uuid.UUID, m domain.Model, rece
 		if m.Protocol == "media" || receipt.AgentDispatchID != "" || receipt.AgentAttemptID != "" {
 			return domain.ErrUnknown
 		}
-		var reconciled bool
-		if err := tx.Raw(`SELECT EXISTS(SELECT 1 FROM ai.reconciliation WHERE request_id=? AND attempt_id=?
-            AND evidence->>'not_charged'='false' AND evidence->>'reference'=? AND evidence->'usage'=?::jsonb)`,
-			request, attempt, receipt.UpstreamID, string(mustJSON(receipt.Usage))).Row().Scan(&reconciled); err != nil {
+		var count int64
+		if err := tx.Table("ai.reconciliation").
+			Where("request_id=? AND attempt_id=? AND evidence->>'not_charged'='false' AND evidence->>'reference'=? AND evidence->'usage'=?::jsonb",
+				request, attempt, receipt.UpstreamID, platformdb.MarshalJSONB(receipt.Usage, "{}")).
+			Limit(1).
+			Count(&count).Error; err != nil {
 			return err
 		}
-		if !reconciled {
+		if count == 0 {
 			return domain.ErrUnknown
 		}
 	}
@@ -60,8 +77,8 @@ func usageEvidence(tx *gorm.DB, request, attempt uuid.UUID, m domain.Model, rece
 			(m.VideoMetering == nil && (result.ProviderLogID != receipt.UpstreamID || receipt.DeliveryFailed)) {
 			return domain.ErrUnknown
 		}
-		var raw []byte
-		if err := tx.Raw("SELECT contract->'Raw' FROM ai.quote WHERE id=?", request).Row().Scan(&raw); err != nil {
+		var raw platformdb.JSONB
+		if err := tx.Table("ai.quote").Select("contract->'Raw'").Where("id=?", request).Row().Scan(&raw); err != nil {
 			return err
 		}
 		var input domain.MediaInput
@@ -91,7 +108,10 @@ func usageEvidence(tx *gorm.DB, request, attempt uuid.UUID, m domain.Model, rece
 		return writeUsageFacts(tx, attempt, m, receipt.UpstreamID, digest, units, receipt.DeliveryFailed)
 	}
 	var quote domain.TextQuote
-	q := tx.Raw("SELECT input_bound,output_limit,estimated_micros FROM ai.quote_snapshot WHERE request_id=?", request).Scan(&quote)
+	q := tx.Table("ai.quote_snapshot").
+		Select("input_bound,output_limit,estimated_micros").
+		Where("request_id=?", request).
+		Scan(&quote)
 	if q.Error != nil {
 		return q.Error
 	}
@@ -108,6 +128,7 @@ func usageEvidence(tx *gorm.DB, request, attempt uuid.UUID, m domain.Model, rece
 
 // Keep fractional unit prices until the request total is rounded. A billed
 // supplier failure has a purchase line only and never a customer charge.
+// Uses a data-modifying CTE (WITH ... INSERT RETURNING ... INSERT) to insert usage_fact and charge_line atomically; GORM cannot express data-modifying CTEs.
 func writeUsageFacts(tx *gorm.DB, attempt uuid.UUID, m domain.Model, reference, digest string, units map[string]int64, purchaseOnly bool) error {
 	if m.Release == nil || reference == "" || len(units) == 0 {
 		return domain.ErrUnknown
@@ -123,7 +144,7 @@ func writeUsageFacts(tx *gorm.DB, attempt uuid.UUID, m domain.Model, reference, 
  INSERT INTO ai.charge_line(attempt_id,metric,side,tariff_version_id,raw_amount)
  SELECT f.attempt_id,f.metric,v.side,v.id,f.quantity*i.rate*CASE i.unit_quantity WHEN 1 THEN 1 ELSE 0.000001 END
  FROM facts f JOIN ai.tariff_item i ON i.metric=f.metric JOIN ai.tariff_version v ON v.id=i.tariff_version_id
- WHERE v.id IN ?`, attempt, reference, digest, string(mustJSON(units)), sides)
+ WHERE v.id IN ?`, attempt, reference, digest, platformdb.MarshalJSONB(units, "{}"), sides)
 	if rows.Error != nil {
 		return rows.Error
 	}
@@ -137,9 +158,12 @@ func writeUsageFacts(tx *gorm.DB, attempt uuid.UUID, m domain.Model, reference, 
 // Once a quote exists for this key, its identity, expiry and price are binding.
 func checkReleaseConfirmation(tx *gorm.DB, call domain.Call) error {
 	var matches bool
-	q := tx.Raw(`SELECT id=? AND actor_id=? AND input_hash=? AND expires_at>clock_timestamp()
- AND contract->'Model'=?::jsonb AND contract->>'Origin'=? AND contract->>'Project'=? AND contract->>'Run'=? FROM ai.quote WHERE scope_id=? AND idempotency_key=?`,
-		call.ID, call.Actor, call.Hash, string(mustJSON(call.Model)), call.Origin, call.Project.String(), call.Run.String(), call.Scope, call.Key).Scan(&matches)
+	q := tx.Table("ai.quote").
+		Select(`id=? AND actor_id=? AND input_hash=? AND expires_at>clock_timestamp()
+ AND contract->'Model'=?::jsonb AND contract->>'Origin'=? AND contract->>'Project'=? AND contract->>'Run'=?`,
+			call.ID, call.Actor, call.Hash, platformdb.MarshalJSONB(call.Model, "{}"), call.Origin, call.Project.String(), call.Run.String()).
+		Where("scope_id=? AND idempotency_key=?", call.Scope, call.Key).
+		Scan(&matches)
 	if q.Error != nil {
 		return q.Error
 	}

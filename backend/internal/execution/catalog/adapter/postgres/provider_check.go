@@ -10,10 +10,23 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/application"
 	identityapp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
+
+type modelCandidateInsertRow struct {
+	ID              uuid.UUID        `gorm:"column:id"`
+	CheckID         uuid.UUID        `gorm:"column:check_id"`
+	ProviderModelID string           `gorm:"column:provider_model_id"`
+	DisplayName     string           `gorm:"column:display_name"`
+	Capability      string           `gorm:"column:capability"`
+	Metadata        platformdb.JSONB `gorm:"column:metadata;type:jsonb"`
+}
+
+func (modelCandidateInsertRow) TableName() string { return "catalog.model_candidate" }
 
 func recordProviderCheck(tx *gorm.DB, observation application.CredentialTestObservation) error {
 	if observation.AuthResult == "" {
@@ -30,14 +43,36 @@ func recordProviderCheck(tx *gorm.DB, observation application.CredentialTestObse
 	if observation.AuthResult != "ok" && observation.AuthResult != "unsupported" {
 		status = "failed"
 	}
-	r := tx.Exec(`UPDATE catalog.provider_check SET status=?,auth_result=?,adapter_result=?,discovery_result=?,completed_at=?,model_result=?,task_id=?,http_status=?,elapsed_ms=? WHERE id=? AND provider_id=? AND credential_id=?`, status, observation.AuthResult, observation.AdapterResult, observation.DiscoveryResult, observation.TestedAt, observation.ModelResult, observation.TaskID, observation.HTTPStatus, observation.ElapsedMS, observation.TestID, observation.ProviderID, observation.CredentialID)
+	r := tx.Table("catalog.provider_check").
+		Where("id = ? AND provider_id = ? AND credential_id = ?", observation.TestID, observation.ProviderID, observation.CredentialID).
+		Updates(map[string]any{
+			"status":           status,
+			"auth_result":      observation.AuthResult,
+			"adapter_result":   observation.AdapterResult,
+			"discovery_result": observation.DiscoveryResult,
+			"completed_at":     observation.TestedAt,
+			"model_result":     observation.ModelResult,
+			"task_id":          observation.TaskID,
+			"http_status":      observation.HTTPStatus,
+			"elapsed_ms":       observation.ElapsedMS,
+		})
 	if r.Error != nil {
 		return r.Error
 	}
 	if r.RowsAffected != 1 {
 		return application.ErrInvalidCredentialTest
 	}
-	if err := tx.Exec(`UPDATE catalog.provider_check original SET status=?,auth_result=?,model_result=?,completed_at=? FROM catalog.provider_check query WHERE query.id=? AND query.kind='model_query' AND original.id=query.parent_check_id AND original.config_version_id=query.config_version_id AND original.credential_id=query.credential_id AND original.task_id=query.task_id`, status, observation.AuthResult, observation.ModelResult, observation.TestedAt, observation.TestID).Error; err != nil {
+	querySub := tx.Table("catalog.provider_check AS query").
+		Select("1").
+		Where("query.id = ? AND query.kind = 'model_query' AND catalog.provider_check.id = query.parent_check_id AND catalog.provider_check.config_version_id = query.config_version_id AND catalog.provider_check.credential_id = query.credential_id AND catalog.provider_check.task_id = query.task_id", observation.TestID)
+	if err := tx.Table("catalog.provider_check").
+		Where("EXISTS (?)", querySub).
+		Updates(map[string]any{
+			"status":       status,
+			"auth_result":  observation.AuthResult,
+			"model_result": observation.ModelResult,
+			"completed_at": observation.TestedAt,
+		}).Error; err != nil {
 		return err
 	}
 	for _, candidate := range observation.Candidates {
@@ -46,11 +81,32 @@ func recordProviderCheck(tx *gorm.DB, observation application.CredentialTestObse
 		if candidate.ProviderModelID == "" || len(candidate.ProviderModelID) > 256 || len(candidate.DisplayName) > 300 || len(candidate.Metadata) > 2048 || !json.Valid(candidate.Metadata) || !supportedCapability && !unclassifiedDiscovery {
 			return application.ErrInvalidCredentialTest
 		}
-		if err := tx.Exec(`INSERT INTO catalog.model_candidate(id,check_id,provider_model_id,display_name,capability,metadata) VALUES(?,?,?,?,?,?::jsonb) ON CONFLICT(check_id,provider_model_id,capability) DO NOTHING`, uuid.New(), observation.TestID, candidate.ProviderModelID, candidate.DisplayName, candidate.Capability, string(candidate.Metadata)).Error; err != nil {
+		if err := tx.Clauses(clause.OnConflict{
+			Columns: []clause.Column{
+				{Name: "check_id"},
+				{Name: "provider_model_id"},
+				{Name: "capability"},
+			},
+			DoNothing: true,
+		}).Create(&modelCandidateInsertRow{
+			ID:              uuid.New(),
+			CheckID:         observation.TestID,
+			ProviderModelID: candidate.ProviderModelID,
+			DisplayName:     candidate.DisplayName,
+			Capability:      candidate.Capability,
+			Metadata:        platformdb.JSONB(candidate.Metadata),
+		}).Error; err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func providerCheckQuery(tx *gorm.DB) *gorm.DB {
+	return tx.Table("catalog.provider_check AS check_run").
+		Joins("JOIN catalog.provider p ON p.id = check_run.provider_id").
+		Joins("LEFT JOIN catalog.provider_credential credential ON credential.id = check_run.credential_id").
+		Joins("LEFT JOIN catalog.model_profile model ON model.id = check_run.model_id")
 }
 
 // ReadProviderCheck returns safe evidence and bounded discovery candidates.
@@ -60,10 +116,13 @@ func (s *Store) ReadProviderCheck(ctx context.Context, actor identityapp.Princip
 		if err := requirePlatformCatalogAdmin(tx, s.actors, actor); err != nil {
 			return err
 		}
-		r := tx.Raw(`SELECT check_run.*,check_run.create_time AS created_at,
- (p.current_config_version_id=check_run.config_version_id AND NOT p.is_delete AND
- (check_run.kind='reachability' OR (credential.status='active' AND NOT credential.is_delete)) AND
- (check_run.model_id IS NULL OR (model.current_version_id=check_run.model_version_id AND NOT model.is_delete))) AS current FROM catalog.provider_check check_run JOIN catalog.provider p ON p.id=check_run.provider_id LEFT JOIN catalog.provider_credential credential ON credential.id=check_run.credential_id LEFT JOIN catalog.model_profile model ON model.id=check_run.model_id WHERE check_run.id=?`, id).Scan(&result)
+		r := providerCheckQuery(tx).
+			Select(`check_run.*, check_run.create_time AS created_at,
+				(p.current_config_version_id = check_run.config_version_id AND NOT p.is_delete AND
+				(check_run.kind = 'reachability' OR (credential.status = 'active' AND NOT credential.is_delete)) AND
+				(check_run.model_id IS NULL OR (model.current_version_id = check_run.model_version_id AND NOT model.is_delete))) AS current`).
+			Where("check_run.id = ?", id).
+			Scan(&result)
 		if r.Error != nil {
 			return r.Error
 		}
@@ -72,9 +131,14 @@ func (s *Store) ReadProviderCheck(ctx context.Context, actor identityapp.Princip
 		}
 		var rows []struct {
 			ProviderModelID, DisplayName, Capability string
-			Metadata                                 []byte
+			Metadata                                 platformdb.JSONB
 		}
-		if err := tx.Raw(`SELECT provider_model_id,display_name,capability,metadata FROM catalog.model_candidate WHERE check_id=? ORDER BY capability,provider_model_id LIMIT 600`, id).Scan(&rows).Error; err != nil {
+		if err := tx.Table("catalog.model_candidate").
+			Select("provider_model_id, display_name, capability, metadata").
+			Where("check_id = ?", id).
+			Order("capability, provider_model_id").
+			Limit(600).
+			Scan(&rows).Error; err != nil {
 			return err
 		}
 		result.Candidates = []application.ModelCandidate{}
@@ -89,10 +153,27 @@ func (s *Store) ReadProviderCheck(ctx context.Context, actor identityapp.Princip
 // FailProviderCheck closes only the exact worker-owned request without exposing errors.
 func (s *Store) FailProviderCheck(ctx context.Context, id, actor, provider, credential uuid.UUID) error {
 	return taskruntime.Transaction(ctx, s.db, func(tx *gorm.DB) error {
-		if err := tx.Exec(`UPDATE catalog.provider_check SET status='failed',error_code='check_interrupted',model_result=CASE WHEN kind='model_access' AND dispatch_started_at IS NOT NULL THEN 'unknown' ELSE model_result END,completed_at=now() WHERE id=? AND actor_id=? AND provider_id=? AND credential_id IS NOT DISTINCT FROM NULLIF(?::uuid,'00000000-0000-0000-0000-000000000000'::uuid) AND status IN ('pending','running')`, id, actor, provider, credential).Error; err != nil {
+		if err := tx.Table("catalog.provider_check").
+			Where("id = ? AND actor_id = ? AND provider_id = ? AND credential_id IS NOT DISTINCT FROM NULLIF(?::uuid, '00000000-0000-0000-0000-000000000000'::uuid) AND status IN ('pending', 'running')", id, actor, provider, credential).
+			Updates(map[string]any{
+				"status":       "failed",
+				"error_code":   "check_interrupted",
+				"model_result": gorm.Expr("CASE WHEN kind = 'model_access' AND dispatch_started_at IS NOT NULL THEN 'unknown' ELSE model_result END"),
+				"completed_at": gorm.Expr("now()"),
+			}).Error; err != nil {
 			return err
 		}
-		return tx.Exec(`UPDATE catalog.provider_check original SET status='failed',model_result='unknown',error_code='check_interrupted',completed_at=now() FROM catalog.provider_check query WHERE query.id=? AND query.actor_id=? AND query.provider_id=? AND query.credential_id=? AND query.kind='model_query' AND query.parent_check_id=original.id AND original.status='running'`, id, actor, provider, credential).Error
+		querySub := tx.Table("catalog.provider_check AS query").
+			Select("1").
+			Where("query.id = ? AND query.actor_id = ? AND query.provider_id = ? AND query.credential_id = ? AND query.kind = 'model_query' AND query.parent_check_id = catalog.provider_check.id", id, actor, provider, credential)
+		return tx.Table("catalog.provider_check").
+			Where("status = 'running' AND EXISTS (?)", querySub).
+			Updates(map[string]any{
+				"status":       "failed",
+				"model_result": "unknown",
+				"error_code":   "check_interrupted",
+				"completed_at": gorm.Expr("now()"),
+			}).Error
 	})
 }
 
@@ -104,25 +185,35 @@ func (s *Store) ListProviderChecks(ctx context.Context, actor identityapp.Princi
 			return err
 		}
 		var found int
-		r := tx.Raw(`SELECT 1 FROM catalog.provider WHERE id=? AND NOT is_delete`, id).Scan(&found)
+		r := tx.Table("catalog.provider").
+			Select("1").
+			Where("id = ? AND NOT is_delete", id).
+			Scan(&found)
 		if r.Error != nil {
 			return r.Error
 		}
 		if r.RowsAffected != 1 {
 			return application.ErrProviderNotFound
 		}
-		err := tx.Raw(`SELECT check_run.*,check_run.create_time AS created_at,
- (p.current_config_version_id=check_run.config_version_id AND NOT p.is_delete AND
- (check_run.kind='reachability' OR (credential.status='active' AND NOT credential.is_delete)) AND
- (check_run.model_id IS NULL OR (model.current_version_id=check_run.model_version_id AND NOT model.is_delete))) AS current FROM catalog.provider_check check_run JOIN catalog.provider p ON p.id=check_run.provider_id
- LEFT JOIN catalog.provider_credential credential ON credential.id=check_run.credential_id LEFT JOIN catalog.model_profile model ON model.id=check_run.model_id
- WHERE check_run.provider_id=? ORDER BY check_run.create_time DESC,check_run.id DESC LIMIT 21 OFFSET ?`, id, offset).Scan(&page.Items).Error
-		if err := tx.Raw(`SELECT DISTINCT ON (check_run.kind,check_run.model_id) check_run.*,check_run.create_time AS created_at,true AS current
- FROM catalog.provider_check check_run JOIN catalog.provider p ON p.id=check_run.provider_id AND NOT p.is_delete AND p.current_config_version_id=check_run.config_version_id
- LEFT JOIN catalog.provider_credential credential ON credential.id=check_run.credential_id LEFT JOIN catalog.model_profile model ON model.id=check_run.model_id
- WHERE check_run.provider_id=? AND (check_run.kind='reachability' OR (credential.status='active' AND NOT credential.is_delete))
- AND (check_run.model_id IS NULL OR (model.current_version_id=check_run.model_version_id AND NOT model.is_delete))
- ORDER BY check_run.kind,check_run.model_id,check_run.create_time DESC,check_run.id DESC LIMIT 70`, id).Scan(&page.CurrentChecks).Error; err != nil {
+		err := providerCheckQuery(tx).
+			Select(`check_run.*, check_run.create_time AS created_at,
+				(p.current_config_version_id = check_run.config_version_id AND NOT p.is_delete AND
+				(check_run.kind = 'reachability' OR (credential.status = 'active' AND NOT credential.is_delete)) AND
+				(check_run.model_id IS NULL OR (model.current_version_id = check_run.model_version_id AND NOT model.is_delete))) AS current`).
+			Where("check_run.provider_id = ?", id).
+			Order("check_run.create_time DESC, check_run.id DESC").
+			Limit(21).
+			Offset(offset).
+			Scan(&page.Items).Error
+		if err := tx.Table("catalog.provider_check AS check_run").
+			Select("DISTINCT ON (check_run.kind, check_run.model_id) check_run.*, check_run.create_time AS created_at, true AS current").
+			Joins("JOIN catalog.provider p ON p.id = check_run.provider_id AND NOT p.is_delete AND p.current_config_version_id = check_run.config_version_id").
+			Joins("LEFT JOIN catalog.provider_credential credential ON credential.id = check_run.credential_id").
+			Joins("LEFT JOIN catalog.model_profile model ON model.id = check_run.model_id").
+			Where("check_run.provider_id = ? AND (check_run.kind = 'reachability' OR (credential.status = 'active' AND NOT credential.is_delete)) AND (check_run.model_id IS NULL OR (model.current_version_id = check_run.model_version_id AND NOT model.is_delete))", id).
+			Order("check_run.kind, check_run.model_id, check_run.create_time DESC, check_run.id DESC").
+			Limit(70).
+			Scan(&page.CurrentChecks).Error; err != nil {
 			return err
 		}
 		if len(page.Items) > 20 {
@@ -141,7 +232,12 @@ func (s *Store) EndProviderCheckTracking(ctx context.Context, actor identityapp.
 		return application.ProviderCheck{}, application.ErrInvalidCredentialTest
 	}
 	return catalogMutation(ctx, s.db, s.actors, actor, "provider.check.end_tracking", id, request, map[string]string{"note": note}, func(tx *gorm.DB) (application.ProviderCheck, error) {
-		r := tx.Exec(`UPDATE catalog.provider_check SET tracking_ended_at=COALESCE(tracking_ended_at,now()),tracking_note=? WHERE id=? AND kind='model_access' AND model_result='unknown' AND status NOT IN ('pending','running') AND task_id=''`, note, id)
+		r := tx.Table("catalog.provider_check").
+			Where("id = ? AND kind = 'model_access' AND model_result = 'unknown' AND status NOT IN ('pending', 'running') AND task_id = ''", id).
+			Updates(map[string]any{
+				"tracking_ended_at": gorm.Expr("COALESCE(tracking_ended_at, now())"),
+				"tracking_note":     note,
+			})
 		if r.Error != nil {
 			return application.ProviderCheck{}, r.Error
 		}
@@ -159,12 +255,16 @@ func (s *Store) ListProviderTestModels(ctx context.Context, actor identityapp.Pr
 		if err := s.requirePlatformAdmin(tx, actor); err != nil {
 			return err
 		}
-		return tx.Raw(`SELECT DISTINCT ON (m.id) m.id,m.current_version_id AS version_id,r.id AS release_id,m.display_name,v.provider_model_id,m.capability,m.status,
- (r.upstream_cost<>'{}'::jsonb OR m.candidate_snapshot IS NULL) AS requires_trial
- FROM catalog.model_profile m JOIN catalog.model_profile_version v ON v.id=m.current_version_id AND NOT v.is_delete
- JOIN catalog.model_release r ON r.model_id=m.id AND r.model_version_id=v.id AND r.status IN ('draft','active')
- JOIN catalog.provider p ON p.id=m.provider_id AND p.current_config_version_id=r.config_version_id AND NOT p.is_delete
- WHERE m.provider_id=? AND m.status<>'archived' AND NOT m.is_delete ORDER BY m.id,(r.id=m.active_release_id) DESC,r.create_time DESC LIMIT 64`, id).Scan(&models).Error
+		return tx.Table("catalog.model_profile AS m").
+			Select(`DISTINCT ON (m.id) m.id, m.current_version_id AS version_id, r.id AS release_id, m.display_name, v.provider_model_id, m.capability, m.status,
+				(r.upstream_cost <> '{}'::jsonb OR m.candidate_snapshot IS NULL) AS requires_trial`).
+			Joins("JOIN catalog.model_profile_version v ON v.id = m.current_version_id AND NOT v.is_delete").
+			Joins("JOIN catalog.model_release r ON r.model_id = m.id AND r.model_version_id = v.id AND r.status IN ('draft', 'active')").
+			Joins("JOIN catalog.provider p ON p.id = m.provider_id AND p.current_config_version_id = r.config_version_id AND NOT p.is_delete").
+			Where("m.provider_id = ? AND m.status <> 'archived' AND NOT m.is_delete", id).
+			Order("m.id, (r.id = m.active_release_id) DESC, r.create_time DESC").
+			Limit(64).
+			Scan(&models).Error
 	})
 	return models, err
 }

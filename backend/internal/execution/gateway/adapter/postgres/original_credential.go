@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
 )
@@ -16,16 +17,22 @@ func originalCredential(tx *gorm.DB, route *domain.Route, published, forSend boo
 	}
 	var q *gorm.DB
 	if published {
-		q = tx.Raw(`SELECT c.key_id,c.ciphertext,c.state,c.max_concurrency AS concurrency,c.rpm_limit AS rpm
- FROM ai.channel_credential c JOIN ai.route_verification v ON v.credential_id=c.id AND v.key_fingerprint=c.key_fingerprint
- WHERE c.id=? AND c.channel_id=? AND v.route_id=? AND v.upstream_id=? AND v.base_url=? AND v.quota_group=?
- AND c.key_id=? AND c.state IN ('active','draining') LIMIT 1`, route.Credential, route.Supplier, route.ID, route.UpstreamModel, route.BaseURL, route.Group, route.KeyID).Scan(&key)
+		q = tx.Table("ai.channel_credential AS c").
+			Select("c.key_id,c.ciphertext,c.state,c.max_concurrency AS concurrency,c.rpm_limit AS rpm").
+			Joins("JOIN ai.route_verification v ON v.credential_id=c.id AND v.key_fingerprint=c.key_fingerprint").
+			Where("c.id=? AND c.channel_id=? AND v.route_id=? AND v.upstream_id=? AND v.base_url=? AND v.quota_group=? AND c.key_id=? AND c.state IN ('active','draining')",
+				route.Credential, route.Supplier, route.ID, route.UpstreamModel, route.BaseURL, route.Group, route.KeyID).
+			Limit(1).
+			Scan(&key)
 	} else {
-		sql := `SELECT k.key_id,k.ciphertext,k.state,q.concurrency,q.requests_per_minute AS rpm FROM ai.credential k JOIN ai.quota q ON q.name=? WHERE k.id=?`
+		q = tx.Table("ai.credential AS k").
+			Select("k.key_id,k.ciphertext,k.state,q.concurrency,q.requests_per_minute AS rpm").
+			Joins("JOIN ai.quota q ON q.name=?", route.Group).
+			Where("k.id=?", route.Credential)
 		if forSend {
-			sql += " FOR SHARE OF k"
+			q = q.Clauses(clause.Locking{Strength: "SHARE", Table: clause.Table{Name: "k", Raw: true}})
 		}
-		q = tx.Raw(sql, route.Group, route.Credential).Scan(&key)
+		q = q.Scan(&key)
 	}
 	if q.Error != nil {
 		return q.Error

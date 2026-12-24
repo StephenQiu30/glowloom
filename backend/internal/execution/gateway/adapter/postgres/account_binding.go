@@ -5,9 +5,11 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
 
 func bindAccountPreset(tx *gorm.DB, a managedAccount, p accountPreset, sel AccountSelection, granted bool) (AccountBinding, error) {
@@ -16,8 +18,12 @@ func bindAccountPreset(tx *gorm.DB, a managedAccount, p accountPreset, sel Accou
 		RouteID   uuid.UUID
 		Available bool
 	}
-	q := tx.Raw(`SELECT b.route_id,(r.enabled AND m.enabled AND r.deleted_at IS NULL) AS available FROM ai.supplier_binding b
- JOIN ai.route r ON r.id=b.route_id JOIN ai.model m ON m.id=r.model_id WHERE b.account_id=? AND b.preset_key=?`, a.ID, p.Key).Scan(&prior)
+	q := tx.Table("ai.supplier_binding AS b").
+		Select("b.route_id,(r.enabled AND m.enabled AND r.deleted_at IS NULL) AS available").
+		Joins("JOIN ai.route r ON r.id=b.route_id").
+		Joins("JOIN ai.model m ON m.id=r.model_id").
+		Where("b.account_id=? AND b.preset_key=?", a.ID, p.Key).
+		Scan(&prior)
 	if q.Error != nil {
 		return result, q.Error
 	}
@@ -37,8 +43,17 @@ func bindAccountPreset(tx *gorm.DB, a managedAccount, p accountPreset, sel Accou
 		result.State = state
 		result.RouteID = route
 	}
-	return result, tx.Exec(`INSERT INTO ai.supplier_binding(account_id,preset_key,route_id,state) VALUES(?,?,?,?)
- ON CONFLICT(account_id,preset_key) DO UPDATE SET route_id=EXCLUDED.route_id,state=EXCLUDED.state`, a.ID, p.Key, result.RouteID, result.State).Error
+	return result, tx.Table("ai.supplier_binding").
+		Clauses(clause.OnConflict{
+			Columns:   []clause.Column{{Name: "account_id"}, {Name: "preset_key"}},
+			DoUpdates: clause.AssignmentColumns([]string{"route_id", "state"}),
+		}).
+		Create(map[string]any{
+			"account_id": a.ID,
+			"preset_key": p.Key,
+			"route_id":   result.RouteID,
+			"state":      result.State,
+		}).Error
 }
 
 func publishAccountPreset(tx *gorm.DB, a managedAccount, p accountPreset, snapshot string) (string, *uuid.UUID, error) {
@@ -76,11 +91,14 @@ func publishAccountPreset(tx *gorm.DB, a managedAccount, p accountPreset, snapsh
 			if p.LogicalName == "" || !samePublishedCapabilities(live, model) {
 				return "configuration_required", nil, nil
 			}
-			var approved bool
-			if err := tx.Raw("SELECT EXISTS(SELECT 1 FROM catalog.model_equivalence WHERE preset_version_id::text||'/'||model_key=? AND logical_name=?)", live.PresetKey, p.LogicalName).Row().Scan(&approved); err != nil {
+			var approvedCount int64
+			if err := tx.Table("catalog.model_equivalence").
+				Where("preset_version_id::text||'/'||model_key=? AND logical_name=?", live.PresetKey, p.LogicalName).
+				Limit(1).
+				Count(&approvedCount).Error; err != nil {
 				return "", nil, err
 			}
-			if !approved {
+			if approvedCount == 0 {
 				return "configuration_required", nil, nil
 			}
 		}
@@ -89,7 +107,11 @@ func publishAccountPreset(tx *gorm.DB, a managedAccount, p accountPreset, snapsh
 	route.Supplier, route.Credential, route.Group = a.ID, a.CredentialID, a.QuotaGroup
 	route.ID, route.ModelID, route.Purchase = uuid.New(), model.ID, purchase
 	var quota struct{ Concurrency, RPM int }
-	if err := tx.Raw("SELECT concurrency,requests_per_minute AS rpm FROM ai.quota WHERE name=? FOR UPDATE", a.QuotaGroup).Scan(&quota).Error; err != nil {
+	if err := tx.Table("ai.quota").
+		Select("concurrency,requests_per_minute AS rpm").
+		Where("name=?", a.QuotaGroup).
+		Clauses(clause.Locking{Strength: "UPDATE"}).
+		Scan(&quota).Error; err != nil {
 		return "", nil, err
 	}
 	if p.bindContract(&model, route) != nil || validateRoute(model, route, quota.Concurrency, quota.RPM) != nil || application.ValidateKeyOnlyModel(application.Onboarding{Route: route}, model) != nil {
@@ -100,7 +122,12 @@ func publishAccountPreset(tx *gorm.DB, a managedAccount, p accountPreset, snapsh
 		return "configuration_required", nil, nil
 	}
 	if live.ID == uuid.Nil {
-		if err := tx.Exec("INSERT INTO ai.model(id,name,document,enabled) VALUES(?,?,?::jsonb,true)", model.ID, model.Name, string(mustJSON(model))).Error; err != nil {
+		if err := tx.Table("ai.model").Create(map[string]any{
+			"id":       model.ID,
+			"name":     model.Name,
+			"document": platformdb.MarshalJSONB(model, "{}"),
+			"enabled":  true,
+		}).Error; err != nil {
 			return "", nil, err
 		}
 	}

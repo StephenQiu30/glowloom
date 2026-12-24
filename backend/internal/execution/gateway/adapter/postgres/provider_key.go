@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
@@ -25,11 +26,14 @@ func keyOnlyPlan() application.OnboardingPlan {
 }
 
 func requireConfirmedKey(tx *gorm.DB, id uuid.UUID, fingerprint string) error {
-	var same bool
-	if err := tx.Raw(`SELECT EXISTS(SELECT 1 FROM ai.onboarding WHERE id=? AND state='active' AND key_check_fingerprint=?)`, id, fingerprint).Row().Scan(&same); err != nil {
+	var count int64
+	if err := tx.Table("ai.onboarding").
+		Where("id=? AND state='active' AND key_check_fingerprint=?", id, fingerprint).
+		Limit(1).
+		Count(&count).Error; err != nil {
 		return err
 	}
-	if !same {
+	if count == 0 {
 		return domain.ErrConflict
 	}
 	return nil
@@ -89,7 +93,10 @@ func (s *Store) ConfirmProviderAccess(ctx context.Context, id uuid.UUID, credits
 		if row.State == "active" {
 			active = true
 			var legacy bool
-			if err := tx.Raw("SELECT key_check_fingerprint=? FROM ai.onboarding WHERE id=?", accountFingerprint, id).Row().Scan(&legacy); err != nil {
+			if err := tx.Table("ai.onboarding").
+				Select("key_check_fingerprint=?", accountFingerprint).
+				Where("id=?", id).
+				Row().Scan(&legacy); err != nil {
 				return err
 			}
 			if legacy {
@@ -121,16 +128,28 @@ func (s *Store) verifyKeyOnce(ctx context.Context, endpoint application.KeyEndpo
 	defer cancel()
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		// Hold only the per-key advisory lock during the bounded read.
-		if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtextextended(?,0))", "ai/provider-key/"+fingerprint).Error; err != nil {
+		if err := advisoryLock(tx, "ai/provider-key/"+fingerprint); err != nil {
 			return err
 		}
-		var exists bool
-		if err := tx.Raw("SELECT EXISTS(SELECT 1 FROM ai.provider_key_verification WHERE fingerprint=? AND verified_at>=clock_timestamp()-interval '5 minutes')", fingerprint).Row().Scan(&exists); err != nil || exists {
+		var count int64
+		if err := tx.Table("ai.provider_key_verification").
+			Where("fingerprint=? AND verified_at>=clock_timestamp()-interval '5 minutes'", fingerprint).
+			Limit(1).
+			Count(&count).Error; err != nil || count > 0 {
 			return err
 		}
 		if err := verify(ctx); err != nil {
 			return err
 		}
-		return tx.Exec("INSERT INTO ai.provider_key_verification(fingerprint,provider,base_url) VALUES(?,?,?) ON CONFLICT(fingerprint) DO UPDATE SET verified_at=clock_timestamp()", fingerprint, endpoint.Provider, endpoint.BaseURL).Error
+		return tx.Table("ai.provider_key_verification").
+			Clauses(clause.OnConflict{
+				Columns:   []clause.Column{{Name: "fingerprint"}},
+				DoUpdates: clause.Assignments(map[string]any{"verified_at": gorm.Expr("clock_timestamp()")}),
+			}).
+			Create(map[string]any{
+				"fingerprint": fingerprint,
+				"provider":    endpoint.Provider,
+				"base_url":    endpoint.BaseURL,
+			}).Error
 	})
 }

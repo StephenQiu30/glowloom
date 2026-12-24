@@ -106,14 +106,14 @@ func (s *Store) RegisterCatalogTariff(ctx context.Context, in RegisterCatalogTar
 		if err := s.check(ctx, tx, s.actor.ScopeID, uuid.Nil, true); err != nil {
 			return err
 		}
-		q := tx.Raw(
-			`SELECT upstream_revision_id, reference_id FROM ai.register_catalog_tariff(?,?,?,?,?,?,?,?,?,?,?,?,?::text[],?,?::text[],?,?,?)`,
+		q := tx.Table(
+			"ai.register_catalog_tariff(?,?,?,?,?,?,?,?,?,?,?,?,?::text[],?,?::text[],?,?,?)",
 			s.actor.ID, s.actor.SessionID, in.RouteID, cur, src,
 			inputRate, cachedRate, outputRate,
 			nullablePosInt(in.ContextTokens), nullablePosInt(in.MaxOutputTokens), stream, perImageRate,
 			pgTextArray(in.ImageSizes), nullablePosInt(int64(in.MaxOutputs)),
 			pgTextArray(in.VideoResolutions), nullablePosInt(int64(in.MinDuration)), nullablePosInt(int64(in.MaxDuration)), videoRate,
-		).Scan(&out)
+		).Select("upstream_revision_id, reference_id").Scan(&out)
 		if q.Error != nil {
 			return q.Error
 		}
