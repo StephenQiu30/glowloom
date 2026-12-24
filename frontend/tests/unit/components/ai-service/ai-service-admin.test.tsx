@@ -202,13 +202,54 @@ describe("Unified AI Gateway Console", () => {
     await waitFor(() =>
       expect(calls.filter((c) => c.method === "PUT")).toEqual([
         {
-          url: "/api/ai/admin/models/id1",
+          url: "/api/ai/admin/models/batch-enabled",
           method: "PUT",
-          body: { enabled: true },
+          body: { ids: ["id1"], enabled: true },
         },
       ]),
     );
   });
+  it.each([
+    ["启用", true],
+    ["停用", false],
+  ] as const)(
+    "submits %s once for the entire selection",
+    async (verb, enabled) => {
+      stubRequests((url) =>
+        url.endsWith("/models")
+          ? {
+              models: ["a", "b"].map((id) => ({
+                id,
+                name: id,
+                code: id,
+                enabled: !enabled,
+                can_toggle: true,
+              })),
+            }
+          : {},
+      );
+      renderWithSWR(<UnifiedGatewayConsole actorID="admin-1" entry="models" />);
+      await screen.findByRole("checkbox", { name: "选择 a" });
+      fireEvent.click(
+        await screen.findByRole("checkbox", { name: "全选当前页" }),
+      );
+      const click = async (name: string) =>
+        fireEvent.click(await screen.findByRole("button", { name }));
+      await click(verb);
+      await click("取消");
+      expect(calls.filter((c) => c.method === "PUT")).toHaveLength(0);
+      await click(verb);
+      await click(`${verb} 2 个模型`);
+      await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+      expect(calls.filter((c) => c.method === "PUT")).toEqual([
+        {
+          url: "/api/ai/admin/models/batch-enabled",
+          method: "PUT",
+          body: { ids: ["a", "b"], enabled },
+        },
+      ]);
+    },
+  );
   it("cancels bulk deletion and retries the entire selection in one request", async () => {
     const { RequestError } =
       jest.requireActual<typeof import("@/lib/request")>("@/lib/request");

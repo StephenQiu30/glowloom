@@ -8,11 +8,16 @@ import {
   type DataTableColumn,
 } from "@/components/layout/data-table";
 import { SelectionBar } from "@/components/governance/admin-layout";
-import { BatchDialog } from "@/components/governance/batch-dialog";
 import {
-  useBatchOperation,
-  type BatchAction,
-} from "@/components/governance/use-batch-operation";
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { ButtonGroup } from "@/components/ui/button-group";
 import { Switch } from "@/components/ui/switch";
@@ -23,8 +28,13 @@ import {
   TooltipContent,
 } from "@/components/ui/tooltip";
 import { modelBrand, ProviderLogo } from "@/components/providers/provider-logo";
-import { type GatewayLogicalModel as Model } from "@/api/gatewayAdmin";
-import { updateAiGatewayModel } from "@/api/aiGateway";
+import {
+  type GatewayLogicalModel as Model,
+  batchDeleteGatewayModels,
+  deleteGatewayModel,
+  setGatewayModelsEnabled,
+} from "@/api/gatewayAdmin";
+
 import { toast } from "@/components/feedback/notification";
 import { TariffPriceDisplay } from "./currency-price";
 import {
@@ -61,32 +71,12 @@ type Kind = keyof typeof verbs;
 function skipReason({ m }: Row, kind: Kind) {
   return kind === "enable" ? m.enable_skip_reason : m.disable_skip_reason;
 }
-function modelAction(kind: Kind): BatchAction<Row> {
-  const verb = verbs[kind];
-  return {
-    title: "批量" + verb + "模型",
-    simpleConfirmation: true,
-    effect:
-      kind === "disable"
-        ? "停用后，用户将无法选择这些模型。"
-        : "启用后，用户可以选择这些模型。",
-    destructive: kind !== "enable",
-    confirmLabel: (count) => verb + " " + count + " 个模型",
-    label: ({ m }) => m.code || m.name || m.id!,
-    prepare: async (row) => ({
-      row,
-      skip: skipReason(row, kind),
-    }),
-    execute: async ({ id }, _, signal) => {
-      await updateAiGatewayModel(
-        { id },
-        { enabled: kind === "enable" },
-        { signal },
-      );
-      return { message: "已" + verb };
-    },
-  };
-}
+const effects = {
+  enable: "启用后，用户可以选择这些模型。",
+  disable: "停用后，用户将无法选择这些模型。",
+  remove:
+    "删除后会归档所选模型并停用其路由，不影响历史调用记录与已结算积分账单。",
+};
 export function ModelTable({
   models,
   loading,
@@ -94,7 +84,6 @@ export function ModelTable({
   pagination,
   refresh,
   onEdit,
-  onDelete,
   onToggle,
 }: {
   models: Model[];
@@ -109,7 +98,6 @@ export function ModelTable({
   loading: boolean;
   refresh: () => Promise<void>;
   onEdit: (model: Model, trigger: HTMLButtonElement) => void;
-  onDelete: (models: Model[]) => void;
   onToggle: (model: Model, value: boolean) => Promise<void>;
 }) {
   const rows = models.map(modelRow);
@@ -117,12 +105,37 @@ export function ModelTable({
   const ids = new Set(selection.map((row) => row.id));
   const selected = rows.filter((row) => row.id && ids.has(row.id));
   if (selected.length !== selection.length) setSelection(selected);
-  const batch = useBatchOperation<Row>((succeeded) => {
-    const done = new Set(succeeded);
-    setSelection((prev) => prev.filter((row) => !done.has(row.id!)));
-    void refresh().catch(() => toast.error("刷新失败，请重新加载模型列表。"));
-  });
-  const locked = failed || loading || batch.busy || batch.unresolved;
+  const [pending, setPending] = useState<{
+    kind: Kind | "remove";
+    targets: Row[];
+  }>();
+  const [saving, setSaving] = useState(false);
+  const locked = failed || loading || saving;
+  const verb =
+    pending?.kind === "remove" ? "删除" : pending && verbs[pending.kind];
+  const count = pending?.targets.length ?? 0;
+  const singleDelete = pending?.kind === "remove" && count === 1;
+  async function confirm() {
+    if (!pending || saving) return;
+    const targets = pending.targets.map((row) => row.id!);
+    setSaving(true);
+    try {
+      if (pending.kind === "remove") {
+        if (singleDelete) await deleteGatewayModel(targets[0]);
+        else await batchDeleteGatewayModels(targets);
+      } else await setGatewayModelsEnabled(targets, pending.kind === "enable");
+      setPending(undefined);
+      setSelection((prev) => prev.filter((row) => !targets.includes(row.id!)));
+      toast.success(`已${verb} ${count} 个模型`);
+      await refresh().catch(() =>
+        toast.error("刷新失败，请重新加载模型列表。"),
+      );
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : `${verb}失败`);
+    } finally {
+      setSaving(false);
+    }
+  }
   const columns: DataTableColumn<Row>[] = [
     {
       id: "model",
@@ -293,7 +306,9 @@ export function ModelTable({
                 size="icon"
 
                 aria-label={`删除模型 · ${m.name}`}
-                onClick={() => onDelete([m])}
+                onClick={() =>
+                  setPending({ kind: "remove", targets: [modelRow(m)] })
+                }
               >
                 <Trash2 />
               </Button>
@@ -321,7 +336,12 @@ export function ModelTable({
               disabled={
                 locked || !selected.some((row) => !skipReason(row, kind))
               }
-              onClick={() => void batch.prepare(selected, modelAction(kind))}
+              onClick={() =>
+                setPending({
+                  kind,
+                  targets: selected.filter((row) => !skipReason(row, kind)),
+                })
+              }
             >
               {verbs[kind]}
             </Button>
@@ -330,7 +350,7 @@ export function ModelTable({
             size="sm"
             variant="destructive"
             disabled={locked}
-            onClick={() => onDelete(selected.map((row) => row.m))}
+            onClick={() => setPending({ kind: "remove", targets: selected })}
           >
             删除
           </Button>
@@ -358,7 +378,40 @@ export function ModelTable({
         disabled={locked}
         pending={loading}
       />
-      <BatchDialog key={batch.generation} batch={batch} />
+      <AlertDialog
+        open={!!pending}
+        onOpenChange={(open) => {
+          if (!open && !saving) setPending(undefined);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {singleDelete
+                ? `确认删除模型「${pending.targets[0].m.name}」？`
+                : `确认${verb} ${count} 个模型？`}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {pending && effects[pending.kind]}
+              {pending && pending.kind !== "remove" && count < selected.length
+                ? `其余 ${selected.length - count} 个模型保持不变。`
+                : ""}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={saving}>取消</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={saving}
+              onClick={(event) => {
+                event.preventDefault();
+                void confirm();
+              }}
+            >
+              {singleDelete ? "确认删除" : `${verb} ${count} 个模型`}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </>
   );
 }

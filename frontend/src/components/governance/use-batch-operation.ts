@@ -88,8 +88,7 @@ export function useBatchOperation<T extends { id?: string }>(
   const unresolved = entries.some((e) => e.status === "unknown");
   const showResult = Boolean(
     action &&
-    (!action.compact ||
-      busy ||
+    (busy ||
       error ||
       entries.some((e) => ["failed", "unknown"].includes(e.status))),
   );

@@ -38,6 +38,7 @@ describe("批量操作生命周期", () => {
     const settled = mockFn();
     const { result } = renderHook(() => useBatchOperation<Row>(settled));
     await act(() => result.current.prepare([{ id: "a", revision: 1 }], a));
+    expect(result.current.showResult).toBe(false);
     let run!: Promise<void>;
     act(() => {
       run = result.current.run("reason", "");
@@ -45,11 +46,13 @@ describe("批量操作生命周期", () => {
     });
     await waitFor(() => expect(a.execute).toHaveBeenCalledTimes(1));
     act(() => result.current.setOpen(false));
+    expect(result.current.showResult).toBe(true);
     await act(async () => {
       finish({ message: "完成" });
       await run;
     });
     expect(result.current.open).toBe(false);
+    expect(result.current.showResult).toBe(false);
     expect(result.current.entries[0].status).toBe("success");
     expect(settled).toHaveBeenCalledWith(["a"]);
   });

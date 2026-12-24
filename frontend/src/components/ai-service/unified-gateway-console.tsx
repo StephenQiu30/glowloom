@@ -95,8 +95,6 @@ import {
 } from "@/api/aiGateway";
 import {
   type GatewayLogicalModel,
-  batchDeleteGatewayModels,
-  deleteGatewayModel,
   getAiGatewayRequestSummary,
   getGatewayBillingConfig,
 } from "@/api/gatewayAdmin";
@@ -207,10 +205,6 @@ export function UnifiedGatewayConsole({
   const [editingModel, setEditingModel] = useState<
     API.LogicalModel | undefined
   >(undefined);
-  const [deletingModels, setDeletingModels] = useState<GatewayLogicalModel[]>(
-    [],
-  );
-  const [deleting, setDeleting] = useState(false);
 
   // Requests tab state
   const [reqIDQuery, setReqIDQuery] = useState("");
@@ -289,24 +283,6 @@ export function UnifiedGatewayConsole({
   function openEditChannel(ch: API.Channel) {
     setEditingChannel(ch);
     setEditorOpen(true);
-  }
-
-  async function confirmDeleteModel() {
-    if (deleting || !deletingModels.length || deletingModels.some((m) => !m.id))
-      return;
-    setDeleting(true);
-    try {
-      if (deletingModels.length === 1)
-        await deleteGatewayModel(deletingModels[0].id!);
-      else await batchDeleteGatewayModels(deletingModels.map((m) => m.id!));
-      toast.success(`已删除 ${deletingModels.length} 个模型`);
-      setDeletingModels([]);
-      await refreshAll();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "删除模型失败");
-    } finally {
-      setDeleting(false);
-    }
   }
 
   async function toggleChannelEnabled(ch: API.Channel, enabled: boolean) {
@@ -614,7 +590,6 @@ export function UnifiedGatewayConsole({
               modelTrigger.current = trigger;
               setEditingModel(m);
             }}
-            onDelete={setDeletingModels}
             onToggle={toggleModelEnabled}
           />
         </>
@@ -884,40 +859,6 @@ export function UnifiedGatewayConsole({
         }}
         onSaved={refreshAll}
       />
-
-      <AlertDialog
-        open={deletingModels.length > 0}
-        onOpenChange={(v) => {
-          if (!v && !deleting) setDeletingModels([]);
-        }}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              {deletingModels.length === 1
-                ? `确认删除模型「${deletingModels[0].name}」？`
-                : `确认删除所选的 ${deletingModels.length} 个模型？`}
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              删除后会归档所选模型并停用其路由，不影响历史调用记录与已结算积分账单。
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={deleting}>取消</AlertDialogCancel>
-            <AlertDialogAction
-              disabled={deleting}
-              onClick={(event) => {
-                event.preventDefault();
-                void confirmDeleteModel();
-              }}
-            >
-              {deletingModels.length === 1
-                ? "确认删除"
-                : `删除 ${deletingModels.length} 个模型`}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
 
       <AlertDialog
         open={Boolean(deletingChannel)}

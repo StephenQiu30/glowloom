@@ -684,14 +684,14 @@ function UserAdministration() {
           />
         </>
       ) : null}
-      {batch.showResult ? (
+      {batch.showResult && !batch.open ? (
         <Button
           variant="outline"
           className="self-start"
           ref={registerResultTrigger}
           onClick={() => batch.setOpen(true)}
         >
-          {batch.action?.compact ? "处理未完成的操作" : "查看批量操作结果"}
+          处理未完成的操作
         </Button>
       ) : null}
       {!forbidden ? <BatchDialog key={batch.generation} batch={batch} /> : null}

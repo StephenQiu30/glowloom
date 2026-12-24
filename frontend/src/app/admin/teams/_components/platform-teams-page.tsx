@@ -762,14 +762,14 @@ function TeamAdministration() {
           />
         </>
       ) : null}
-      {batch.action ? (
+      {batch.showResult && !batch.open ? (
         <Button
           ref={registerResultTrigger}
           variant="outline"
           className="self-start"
           onClick={() => batch.setOpen(true)}
         >
-          查看团队批量结果
+          处理未完成的操作
         </Button>
       ) : null}
       <BatchDialog key={batch.generation} batch={batch} />

@@ -135,3 +135,53 @@ func TestGatewayBatchDelete(t *testing.T) {
 	require.Equal(t, 204, remove(y, x))
 	check(0)
 }
+
+func TestGatewayBatchEnabled(t *testing.T) {
+	a, b := newRelease(t), newRelease(t)
+	router := gin.New()
+	h := ingress.HTTPHandler{Service: &ingress.Service{Store: a.catalog}, AuthorizeAdmin: func(*gin.Context) error { return nil }}
+	h.RegisterAdmin(router.Group("/api"))
+	put := func(enabled any, ids ...uuid.UUID) int {
+		data, err := json.Marshal(gin.H{"ids": ids, "enabled": enabled})
+		require.NoError(t, err)
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodPut, "/api/ai/admin/models/batch-enabled", strings.NewReader(string(data)))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+		return w.Code
+	}
+	x, y := a.cmd.ModelID, b.cmd.ModelID
+	check := func(enabled bool) {
+		t.Helper()
+		for _, f := range []*releaseFixture{a, b} {
+			page, err := a.catalog.ListModelPage(t.Context(), catalog.ModelQuery{Page: 1, PageSize: 10, Search: f.name})
+			require.NoError(t, err)
+			require.Len(t, page.Models, 1)
+			require.Equal(t, enabled, page.Models[0].Enabled)
+			require.Equal(t, enabled, page.Models[0].Available)
+		}
+	}
+	oversize := make([]uuid.UUID, 51)
+	for i := range oversize {
+		oversize[i] = uuid.New()
+	}
+	require.Equal(t, 400, put(false, oversize...))
+	require.Equal(t, 400, put(nil, x, y))
+	require.Equal(t, 400, put(false))
+	require.Equal(t, 400, put(false, x, x))
+	require.Equal(t, 400, put(false, x, uuid.Nil))
+	require.Equal(t, 404, put(false, x, uuid.New()))
+	check(true)
+	require.Equal(t, 204, put(false, y, x))
+	require.Equal(t, 204, put(false, x, y))
+	check(false)
+	require.Equal(t, 204, put(true, x, y))
+	check(true)
+	require.Equal(t, 204, put(false, x, y))
+	page, err := b.catalog.ListModelPage(t.Context(), catalog.ModelQuery{Page: 1, PageSize: 10, Search: b.name})
+	require.NoError(t, err)
+	require.Len(t, page.Models[0].ActiveRoutes, 1)
+	require.NoError(t, b.db.Exec("UPDATE ai.logical_model_route SET enabled=false WHERE id=?", page.Models[0].ActiveRoutes[0].ID).Error)
+	require.Equal(t, 400, put(true, x, y))
+	check(false)
+}

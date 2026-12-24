@@ -537,3 +537,19 @@ func (h *HTTPHandler) callAgentSmokeTest(ctx context.Context, ch model.Channel, 
 	}
 	return out, nil
 }
+
+func (h *HTTPHandler) batchSetModelsEnabled(c *gin.Context) {
+	var body struct {
+		IDs     []uuid.UUID `json:"ids"`
+		Enabled *bool       `json:"enabled"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil || body.Enabled == nil {
+		writeError(c, model.ErrInvalid)
+		return
+	}
+	if err := h.Service.Store.SetLogicalModelsEnabled(c.Request.Context(), body.IDs, *body.Enabled); err != nil {
+		writeError(c, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
+}

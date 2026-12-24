@@ -183,6 +183,14 @@ export async function updateGatewayModel(
   });
 }
 
+export async function setGatewayModelsEnabled(ids: string[], enabled: boolean) {
+  return request<void>("/api/ai/admin/models/batch-enabled", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    data: { ids, enabled },
+  });
+}
+
 export async function batchDeleteGatewayModels(ids: string[]) {
   return request<void>("/api/ai/admin/models/batch-delete", {
     method: "POST",

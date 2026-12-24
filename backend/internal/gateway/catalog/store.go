@@ -976,18 +976,7 @@ func (s *Store) UpdateLogicalModel(ctx context.Context, modelID uuid.UUID, in Up
 		}
 		// Validate the resulting route and price under the same lock, including combined edits.
 		if in.Enabled != nil && *in.Enabled {
-			store := *s
-			store.db = tx
-			rows, err := store.loadLogicalModels(ctx, store.logicalModels(ctx).Where("m.id = ?", modelID), false)
-			if err != nil {
-				return err
-			}
-			if len(rows) != 1 {
-				return model.ErrNotFound
-			}
-			if !rows[0].Available {
-				return fmt.Errorf("%w: %s", model.ErrInvalid, rows[0].ToggleBlockedReason)
-			}
+			return s.validateEnabledModels(ctx, tx, []uuid.UUID{modelID})
 		}
 		return nil
 	})
@@ -1181,25 +1170,8 @@ func (s *Store) DeleteLogicalModel(ctx context.Context, modelID uuid.UUID) error
 }
 
 func (s *Store) DeleteLogicalModels(ctx context.Context, ids []uuid.UUID) error {
-	if len(ids) == 0 || len(ids) > 50 {
-		return model.ErrInvalid
-	}
-	seen := make(map[uuid.UUID]bool, len(ids))
-	for _, id := range ids {
-		if id == uuid.Nil || seen[id] {
-			return model.ErrInvalid
-		}
-		seen[id] = true
-	}
-	now := time.Now().UTC()
-	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var rows []logicalModelRecord
-		if err := tx.Select("id", "active_revision_id").Clauses(clause.Locking{Strength: "UPDATE"}).Where("id IN ? AND archived_at IS NULL", ids).Order("id").Find(&rows).Error; err != nil {
-			return err
-		}
-		if len(rows) != len(ids) {
-			return model.ErrNotFound
-		}
+	return s.withLockedModels(ctx, ids, func(tx *gorm.DB, rows []logicalModelRecord) error {
+		now := time.Now().UTC()
 		var revisions []uuid.UUID
 		for _, row := range rows {
 			if row.ActiveRevisionID != nil {
@@ -1876,4 +1848,63 @@ func nonNilVariants(v []model.ChannelModelVariant) []model.ChannelModelVariant {
 		return []model.ChannelModelVariant{}
 	}
 	return v
+}
+
+func (s *Store) validateEnabledModels(ctx context.Context, tx *gorm.DB, ids []uuid.UUID) error {
+	store := *s
+	store.db = tx
+	rows, err := store.loadLogicalModels(ctx, store.logicalModels(ctx).Where("m.id IN ?", ids), false)
+	if err != nil {
+		return err
+	}
+	if len(rows) != len(ids) {
+		return model.ErrNotFound
+	}
+	for _, row := range rows {
+		if !row.Available {
+			return fmt.Errorf("%w: %s", model.ErrInvalid, row.ToggleBlockedReason)
+		}
+	}
+	return nil
+}
+
+func (s *Store) SetLogicalModelsEnabled(ctx context.Context, ids []uuid.UUID, enabled bool) error {
+	return s.withLockedModels(ctx, ids, func(tx *gorm.DB, rows []logicalModelRecord) error {
+		for _, row := range rows {
+			if row.ActiveRevisionID == nil {
+				return model.ErrNotFound
+			}
+		}
+		if err := tx.Model(&logicalModelRecord{}).Where("id IN ? AND enabled <> ?", ids, enabled).Updates(map[string]any{"enabled": enabled, "updated_at": time.Now().UTC()}).Error; err != nil {
+			return err
+		}
+		if enabled {
+			return s.validateEnabledModels(ctx, tx, ids)
+		}
+		return nil
+	})
+}
+
+func (s *Store) withLockedModels(ctx context.Context, ids []uuid.UUID, apply func(*gorm.DB, []logicalModelRecord) error) error {
+	if len(ids) == 0 || len(ids) > 50 {
+		return model.ErrInvalid
+	}
+	seen := make(map[uuid.UUID]bool, len(ids))
+	for _, id := range ids {
+		if id == uuid.Nil || seen[id] {
+			return model.ErrInvalid
+		}
+		seen[id] = true
+	}
+
+	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var rows []logicalModelRecord
+		if err := tx.Select("id", "active_revision_id").Clauses(clause.Locking{Strength: "UPDATE"}).Where("id IN ? AND archived_at IS NULL", ids).Order("id").Find(&rows).Error; err != nil {
+			return err
+		}
+		if len(rows) != len(ids) {
+			return model.ErrNotFound
+		}
+		return apply(tx, rows)
+	})
 }
