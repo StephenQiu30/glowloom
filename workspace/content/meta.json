@@ -2,12 +2,11 @@
   "title": "织光知识库",
   "pages": [
     "index",
-    "requirement",
-    "prd",
-    "design",
-    "plan",
+    "01-ai-gateway",
+    "02-agent-runtime",
+    "03-canvas-service",
+    "04-backend-core",
     "operations",
-    "research",
     "templates"
   ]
 }

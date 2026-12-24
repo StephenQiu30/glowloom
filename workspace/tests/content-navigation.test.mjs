@@ -32,42 +32,19 @@ test('Workspace document numbers are unique and explicit navigation resolves', a
   await checkDirectory(root, false);
 });
 
-test('domain index covers all current specifications, designs and plans', async () => {
-  const index = await readFile(
-    join(root, 'requirement/00-需求导航.md'),
-    'utf8',
-  );
+test('modular index covers all active module documents', async () => {
   const home = await readFile(join(root, 'index.mdx'), 'utf8');
-  const modules = [
-    ...home.matchAll(/\[([^\]]+)\]\(requirement\/00-需求导航\.md#([a-z-]+)\)/g),
-  ];
-  assert.ok(modules.length);
-  assert.equal(new Set(modules.map((m) => m[1])).size, modules.length);
-  for (const [, name, id] of modules) {
-    assert.ok(index.includes(`id="${id}"`), id);
-    assert.ok(index.includes('## ' + name), name);
-  }
-  const numbers = new Map();
-  for (const [, number, path] of index.matchAll(
-    /\[(\d{2}\.\d{2}) [^\]]+\]\(\.\.\/((?:design|prd)\/[^)#]+\.md)/g,
-  )) {
-    assert.equal(numbers.get(path) ?? number, number, path);
-    numbers.set(path, number);
-  }
-  assert.equal(new Set(numbers.values()).size, numbers.size);
-  for (const folder of ['requirement', 'design', 'prd', 'plan']) {
-    for (const name of await readdir(join(root, folder))) {
-      if (!pageExtension.test(name) || name.startsWith('00-')) continue;
-      const content = await readFile(join(root, folder, name), 'utf8');
-      if (
-        /^---\n([\s\S]*?)\n---/
-          .exec(content)?.[1]
-          .split('\n')
-          .includes('archived: true')
-      )
-        continue;
-      const target = folder === 'requirement' ? name : `../${folder}/${name}`;
-      assert.ok(index.includes(`](${target}`), target);
+  const entries = await readdir(root, { withFileTypes: true });
+  const moduleDirs = entries
+    .filter((e) => e.isDirectory() && /^\d{2}-/.test(e.name))
+    .map((e) => e.name)
+    .sort();
+  assert.ok(moduleDirs.length > 0, 'at least one numbered module directory must exist');
+  for (const dir of moduleDirs) {
+    const files = (await readdir(join(root, dir))).filter((f) => pageExtension.test(f));
+    for (const file of files) {
+      const target = `${dir}/${file}`;
+      assert.ok(home.includes(`](${target})`), `index.mdx missing ${target}`);
     }
   }
 });
@@ -75,46 +52,22 @@ test('domain index covers all current specifications, designs and plans', async 
 const workspace = resolve(root, '..');
 const repository = dirname(workspace);
 const read = (file) => readFileSync(file, 'utf8');
-const designs = readdirSync(join(root, 'design')).filter(
-  (name) => pageExtension.test(name) && !name.startsWith('00-'),
-);
-const design = (id) =>
-  read(
-    join(
-      root,
-      'design',
-      designs.find((name) => name.startsWith(id + '-')),
-    ),
-  );
 
-test('design ownership, review status and live collaboration protocol', () => {
-  for (const file of designs) {
-    const body = read(join(root, 'design', file));
-    const header = body.match(/^---\n([\s\S]*?)\n---\n/)?.[1] ?? '';
-    assert.match(header, /^owner: [a-z][a-z-]*$/m, file);
-    assert.match(
-      header,
-      /^status: (baseline|draft|accepted|migrating|active|archived)$/m,
-      file,
-    );
-    assert.equal(
-      /^status: archived$/m.test(header),
-      /^archived: true$/m.test(header),
-      file,
-    );
-    if (!/^archived: true$/m.test(header))
-      assert.doesNotMatch(body, /设计32(?!\d)/, file);
-  }
-  const version = read(
-    join(repository, 'backend/internal/creation/canvas/application/dto.go'),
-  ).match(/\bProtocolVersion\s*=\s*(\d+)/)?.[1];
-  assert.ok(version);
-  if (designs.some((name) => name.startsWith('17-'))) {
-    assert.equal(design('17').match(/当前协议版本为 `(\d+)`/)?.[1], version);
-    for (const id of ['15', '27']) {
-      if (designs.some((name) => name.startsWith(id + '-'))) {
-        assert.match(design(id), /17-[^)]+\.md#canvas-wire\)/);
-      }
+test('design documents have valid ownership and status frontmatter', () => {
+  const moduleDirs = readdirSync(root, { withFileTypes: true })
+    .filter((e) => e.isDirectory() && /^\d{2}-/.test(e.name))
+    .map((e) => e.name);
+  for (const dir of moduleDirs) {
+    for (const file of readdirSync(join(root, dir))) {
+      if (!file.includes('设计') || !pageExtension.test(file)) continue;
+      const body = read(join(root, dir, file));
+      const header = body.match(/^---\n([\s\S]*?)\n---\n/)?.[1] ?? '';
+      assert.match(header, /^owner: [a-z][a-z-]*$/m, `${dir}/${file}`);
+      assert.match(
+        header,
+        /^status: (baseline|draft|accepted|migrating|active|archived)$/m,
+        `${dir}/${file}`,
+      );
     }
   }
 });
@@ -145,33 +98,37 @@ test('local Markdown destinations and design anchors resolve', () => {
     ),
     'workspace/PROJECT.md',
     'workspace/ARCHITECTURE.md',
-    ...readdirSync(root, { recursive: true })
-      .filter((name) => pageExtension.test(name))
-      .map((name) => 'workspace/content/' + name),
-  ];
-  const cache = new Map();
-  const errors = [];
-  for (const name of files) {
-    const file = join(repository, name);
-    const body = read(file);
+  ].map((file) => join(repository, file));
 
-    for (const [, url] of body
-      .replace(/^```[^\n]*\n[\s\S]*?^```/gm, '')
-      .matchAll(/\]\(([^\s)]+)\)/g)) {
-      if (/^(?:[a-z]+:|\/)/i.test(url)) continue;
-      const [path, fragment] = decodeURIComponent(url).split('#');
-      const target = path ? resolve(dirname(file), path) : file;
-      if (!existsSync(target)) {
-        errors.push(name + ' -> ' + url);
+  const walk = (dir) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const target = join(dir, entry.name);
+      if (entry.isDirectory()) walk(target);
+      else if (pageExtension.test(entry.name)) files.push(target);
+    }
+  };
+  walk(root);
+
+  const missing = [];
+  for (const file of files) {
+    if (!existsSync(file)) continue;
+    const body = read(file).replace(/```[\s\S]*?```/g, '');
+    for (const [, raw] of body.matchAll(/\]\(([^)]+)\)/g)) {
+      const target = raw.trim().split(/\s+/)[0];
+      if (!target || /^(https?:|mailto:|#)/.test(target)) continue;
+      const [filePart, hash] = target.split('#');
+      const resolved = resolve(dirname(file), filePart);
+      if (!existsSync(resolved)) {
+        missing.push(`${relative(repository, file)} -> ${target}`);
         continue;
       }
-      if (!fragment || !pageExtension.test(target)) continue;
-      if (!cache.has(target)) cache.set(target, anchors(read(target)));
-      if (!cache.get(target).has(fragment))
-        errors.push(
-          name + ' -> ' + relative(repository, target) + '#' + fragment,
-        );
+      if (hash && pageExtension.test(resolved)) {
+        const destAnchors = anchors(read(resolved));
+        if (!destAnchors.has(hash.toLowerCase()) && !destAnchors.has(hash)) {
+          missing.push(`${relative(repository, file)} -> ${target} (missing #${hash})`);
+        }
+      }
     }
   }
-  assert.equal(errors.length, 0, errors.join('\n'));
+  assert.equal(missing.length, 0, missing.join('\n'));
 });

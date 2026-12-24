@@ -9,7 +9,7 @@ description: Glowloom 的工程工具链、运行约定、数据契约与质量�
 
 ## 1. 当前阶段与文件职责
 
-业务规则从[领域索引](content/requirement/00-需求导航.md)查阅。运行拓扑及迁移边界由[总体架构](ARCHITECTURE.md)维护。
+业务规则从[领域索引](content/index.mdx)查阅。运行拓扑及迁移边界由[总体架构](ARCHITECTURE.md)维护。
 
 [文档索引](./content/index.mdx)按领域组织需求、设计、验收和证据。按[编写规范](./content/templates/05-编写规范.md)更新现有专题。BACKLOG 维护当前进度、优先级与阻塞。调研保留来源、适用版本与边界，设计采纳及产品验收各有独立记录。AGENTS 维护长期协作规则，根 DESIGN 维护共享视觉与交互。产品范围沿[产品规格](archive/legacy-docs/requirement/01-产品范围.md)与[总 PRD](archive/legacy-docs/prd/10-产品总览与交付边界.md)核对。
 
@@ -17,7 +17,7 @@ description: Glowloom 的工程工具链、运行约定、数据契约与质量�
 
 新增实现先查标准库、框架原语和仓库已有实现。请求标识、通用错误响应、公共协议校验复用 `backend/internal/platform/httpapi`，请求级横切行为由中间件处理，接口参数和业务规则由所属模块维护。前端复用现有请求层、状态工具和 shadcn 组件。已有实现覆盖不了合同且复用收益明确时，选用职责明确、持续维护的依赖，核对版本、许可证和维护状态。内部复用放在最小共同拥有者下，以职责命名。
 
-Agent 创作与运行架构见[设计48](./content/design/48-Agent服务Pi架构与技术选型设计.md#agent-stack-contract)，运行网关与 Prisma 数据层见[设计54](./content/design/54-Agent服务AI运行时网关与Prisma数据层设计.md)。
+Agent 创作与运行架构见[设计48](content/02-agent-runtime/01-Pi架构与技术选型设计.md#agent-stack-contract)，运行网关与 Prisma 数据层见[设计54](content/02-agent-runtime/02-AI运行时网关与Prisma数据层设计.md)。
 
 `canvas/` 维护私有包 `@glowloom/canvas` 和 Node.js 协作服务。浏览器从包根入口使用通用编辑器、React 组件、同步和历史能力。共享 Yjs 文档内核独立于 React 和业务页面。Hocuspocus 负责实时连接与同步，Node.js 通过私有 gRPC 提供候选计算，Go 负责鉴权、持久化和接受回执。正式画布的业务投影、媒体上传、生成输入、导演和时间线编辑归 `frontend/src/components/canvas/` 与 `frontend/src/components/canvas-editor/`。
 
@@ -37,7 +37,7 @@ CSS 由使用范围决定归属。`globals.css` 管理基础样式、主题和�
 
 ### Go、Gin 与 GORM
 
-Go 源码以 [Google Go Style Guide](https://google.github.io/styleguide/go/guide) 为编码基线，歧义参考 [Style Decisions](https://google.github.io/styleguide/go/decisions)。HTTP 工程遵循 Gin 官方合同，数据库适配遵循 GORM 官方合同。仓库的模块化单体、所有权、目录和依赖方向由[设计47](./content/design/47-Go模块化单体架构与RPC集成设计.md)维护。Gin、GORM 与驱动版本以 `backend/go.mod` 为准。
+Go 源码以 [Google Go Style Guide](https://google.github.io/styleguide/go/guide) 为编码基线，歧义参考 [Style Decisions](https://google.github.io/styleguide/go/decisions)。HTTP 工程遵循 Gin 官方合同，数据库适配遵循 GORM 官方合同。仓库的模块化单体、所有权、目录和依赖方向由[设计47](content/04-backend-core/01-Go模块化单体架构与RPC集成设计.md)维护。Gin、GORM 与驱动版本以 `backend/go.mod` 为准。
 
 | 层            | 工程要求                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

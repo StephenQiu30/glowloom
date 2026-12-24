@@ -5,7 +5,7 @@ status: migrating
 
 # Agent 服务 AI 运行时网关与 Prisma 数据层设计
 
-> 关联需求：[需求33 · Agent服务架构重构与技术选型](../../archive/legacy-docs/requirement/33-Agent服务架构重构与技术选型需求.md#src-agv2-06) · [需求04 · AI平台接入与预设管理](../../archive/legacy-ai-gateway/requirement/04-AI平台接入与预设管理需求.md#src-ai-53) · [需求26 · 模型号池与多供应商路由](../../archive/legacy-ai-gateway/requirement/26-模型号池与多供应商路由需求.md) · 关联设计：[Agent服务Pi架构](48-Agent服务Pi架构与技术选型设计.md#ai-runtime-ownership-review) · [AI平台接入与统一模型网关](../../archive/legacy-ai-gateway/design/07-AI平台接入市场调研与架构设计.md#ai-gateway) · [模型号池与采购计量](../../archive/legacy-ai-gateway/design/40-模型号池与路由设计.md) · [推理链/Tool Calling/MCP与项目取证](../../archive/legacy-docs/design/53-Agent推理链路与工具调用及MCP与RAG协同设计.md) · 关联规范：[项目工程规范](../../PROJECT.md) · 评审状态：**2026-12-23 技术选型重定型**（对话/推理/工具全面切换至 `@earendil-works/pi-ai`，媒体/向量直连受控 `undici`，彻底移除 Vercel AI SDK 与 Temporal）
+> 关联需求：[需求33 · Agent服务架构重构与技术选型](../../archive/legacy-docs/requirement/33-Agent服务架构重构与技术选型需求.md#src-agv2-06) · [需求04 · AI平台接入与预设管理](../../archive/legacy-ai-gateway/requirement/04-AI平台接入与预设管理需求.md#src-ai-53) · [需求26 · 模型号池与多供应商路由](../../archive/legacy-ai-gateway/requirement/26-模型号池与多供应商路由需求.md) · 关联设计：[Agent服务Pi架构](01-Pi架构与技术选型设计.md#ai-runtime-ownership-review) · [AI平台接入与统一模型网关](../../archive/legacy-ai-gateway/design/07-AI平台接入市场调研与架构设计.md#ai-gateway) · [模型号池与采购计量](../../archive/legacy-ai-gateway/design/40-模型号池与路由设计.md) · [推理链/Tool Calling/MCP与项目取证](../../archive/legacy-docs/design/53-Agent推理链路与工具调用及MCP与RAG协同设计.md) · 关联规范：[项目工程规范](../../PROJECT.md) · 评审状态：**2026-12-23 技术选型重定型**（对话/推理/工具全面切换至 `@earendil-works/pi-ai`，媒体/向量直连受控 `undici`，彻底移除 Vercel AI SDK 与 Temporal）
 
 ## 1. 设计目标、约束与对应规格
 
@@ -26,7 +26,7 @@ status: migrating
 ### 1.2 对应规格与工程硬约束
 
 - **承接规格**：[需求33](../../archive/legacy-docs/requirement/33-Agent服务架构重构与技术选型需求.md) `FR-AGV2-01`～`06`、`SRC-AGV2-06`/`07`；[需求04](../../archive/legacy-ai-gateway/requirement/04-AI平台接入与预设管理需求.md) `FR-AI-71`～`81`、`SRC-AI-53`；[需求26](../../archive/legacy-ai-gateway/requirement/26-模型号池与多供应商路由需求.md) `FR-POOL-04`～`09`。
-- **Go × Agent 权威分工**（沿用[设计48 §4.4](48-Agent服务Pi架构与技术选型设计.md#ai-runtime-ownership-review)）：
+- **Go × Agent 权威分工**（沿用[设计48 §4.4](01-Pi架构与技术选型设计.md#ai-runtime-ownership-review)）：
   - **Go 持有**：模型目录、供应商连接、加密 API Key、模型发布与计价合同版本、项目权限校验、唯一积分钱包（余额/冻结/核销/释放流水）。
   - **Agent 网关持有**：运行态幂等派发记录（`agent.gateway_dispatches`）、逐次上游尝试轨迹（`agent.gateway_attempts`）、Redis 共享配额与渠道冷却、Vercel AI SDK 多 Provider 协议执行、Prompt Cache/思考链中间件、可信用量归一化。业务媒体任务、钱包及正式输出仍由 Backend 持有。
   - **项目资料读取**按 [设计50](../../archive/legacy-docs/design/50-创作项目知识库设计.md#subject-occurrence) 查询，不创建嵌入请求、用量或项目检索账单。通用模型能力与历史结算独立保留。
@@ -42,7 +42,7 @@ status: migrating
 
 ### 同一次创作的三类调用
 
-按[服务分工](48-Agent服务Pi架构与技术选型设计.md#agent-service-owners)分开记录下表的身份。**一次模型推理、一次批准和一次供应商尝试的数量可能各不相同。** 当前 RPC 以 `backend/api/proto/glowloom/agent/runtime.proto` 为准。统一网关是接入方向，每种模型按已验证发布能力分别开放。
+按[服务分工](01-Pi架构与技术选型设计.md#agent-service-owners)分开记录下表的身份。**一次模型推理、一次批准和一次供应商尝试的数量可能各不相同。** 当前 RPC 以 `backend/api/proto/glowloom/agent/runtime.proto` 为准。统一网关是接入方向，每种模型按已验证发布能力分别开放。
 
 | 调用方与目的 | 谁先落记录 | 结果与恢复边界 |
 | --- | --- | --- |
@@ -125,7 +125,7 @@ Agent 生成提案从原报价读取发布版本、预占和授权上限。新�
 
 ### 4.1 独立 Agent 服务的 Google TS + NestJS 12 标准目录组织
 
-通用目录与模块依赖见[设计48](48-Agent服务Pi架构与技术选型设计.md#agent-resource-layout)，NestJS 规范见[PROJECT](../../PROJECT.md#nestjs-服务)。网关由 `transport/grpc` 接收调用，`modules/gateway` 处理选路、派发、用量归一与回执，`infrastructure/prisma` 管理数据库连接。恢复先核对原派发身份和供应商回执。
+通用目录与模块依赖见[设计48](01-Pi架构与技术选型设计.md#agent-resource-layout)，NestJS 规范见[PROJECT](../../PROJECT.md#nestjs-服务)。网关由 `transport/grpc` 接收调用，`modules/gateway` 处理选路、派发、用量归一与回执，`infrastructure/prisma` 管理数据库连接。恢复先核对原派发身份和供应商回执。
 
 ### 4.2 Prisma 7 数据层规范与防漂移约束
 
@@ -218,4 +218,4 @@ Agent 生成提案从原报价读取发布版本、预占和授权上限。新�
 | `FR-AGV2-03`、`SRC-AGV2-06`、`FR-AI-71`～`76` | §2.1、§4.4、§4.5 | 通过隔离库 + 合成供应商验证 OpenAI Chat/Responses、Anthropic Messages、Google 与 OpenAI-Compatible 非流/真流式、思考链同轮保真与 `reasoningTokens` 拆解；验证 `maxRetries: 0`、私网 IP/DNS 重绑定/30x 跨目标重定向拦截全通过 | [PRD20](../../archive/legacy-ai-gateway/prd/20-模型与供应商接入扩展.md#ai-gateway) · [Plan43](../../archive/legacy-docs/plan/43-Agent服务Pi架构重构执行计划.md#ai-runtime-gateway-rollout) |
 | `FR-POOL-04`～`09`、`FR-AI-77`～`81` | §4.3、§4.5、§5 | 注入双供应商/共享配额耗尽/发送前崩溃/发送后断流/缺 usage/重复结算回调与并发同幂等键异参请求：验证零未知补发、唯一冻结核销、`unknown` 留待对账、日志与 Langfuse 零明文 Key 泄漏 | [PRD26](../../archive/legacy-ai-gateway/prd/26-模型号池接入与路由.md) · [Plan29](../../archive/legacy-ai-gateway/plan/29-模型与供应商接入扩展实施计划.md#model-onboarding-acceptance) |
 
-[返回设计导航](00-设计导航.md)
+[返回设计导航](../index.mdx)

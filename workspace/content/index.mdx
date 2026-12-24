@@ -1,13 +1,33 @@
 ---
 title: Glowloom Workspace
-description: 织光（Glowloom）当前活跃的需求、架构设计、产品验收与实施计划文档中心
+description: 织光（Glowloom）模块化架构设计、需求、验收与实施文档中心
 ---
 
-# Glowloom 文档中心
+# Glowloom 模块化文档中心
 
-本目录仅保留**当前活跃且生效**的核心架构与重构文档，所有历史阶段文档已归档至 `workspace/archive/`，避免旧方案对现行实现造成干扰。
+外层按**编号业务模块（`01-*`、`02-*`…）**组织，每个模块内统一沿 `需求规格 → 架构设计 → 产品与验收 → 实施计划` 自包含闭环；历史文档已归档至 `workspace/archive/`。
 
-## 当前活跃模块
+## 01 · AI 网关与动态计费
 
-- [AI 网关与动态计费](requirement/00-需求导航.md#ai-gateway)
-- [核心服务架构](requirement/00-需求导航.md#core-architecture)
+- [01 · 需求规格](01-ai-gateway/01-需求规格.md)
+- [02 · 架构设计](01-ai-gateway/02-架构设计.md)
+- [03 · 产品与验收](01-ai-gateway/03-产品与验收.md)
+- [04 · 实施计划](01-ai-gateway/04-实施计划.md)
+
+## 02 · Agent 运行时服务
+
+- [01 · Pi 架构与技术选型设计](02-agent-runtime/01-Pi架构与技术选型设计.md)
+- [02 · AI 运行时网关与 Prisma 数据层设计](02-agent-runtime/02-AI运行时网关与Prisma数据层设计.md)
+
+## 03 · 独立 Canvas 服务
+
+- [01 · 独立 Canvas 服务架构设计](03-canvas-service/01-独立Canvas服务架构设计.md)
+
+## 04 · Go 核心服务与 RPC
+
+- [01 · Go 模块化单体架构与 RPC 集成设计](04-backend-core/01-Go模块化单体架构与RPC集成设计.md)
+
+## 运维与模板
+
+- [部署运维导航](operations/00-部署运维导航.md)
+- [文档模板导航](templates/00-模板导航.md)

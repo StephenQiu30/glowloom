@@ -43,7 +43,7 @@ cd glowloom
 
 1. 可用的 PostgreSQL 18、Redis、Kafka、Temporal 与对象存储。项目资料由 Go 读取，Skill 与个人记忆在授权范围内做本地词法匹配。
 2. 按 [.env.example](.env.example) 填写依赖连接、身份与 Access 会话密钥、Agent 服务凭据、Canvas 的三个服务令牌及受限 DSN。模型接入还需要凭据加密与请求 MAC 密钥。
-3. 业务空库由管理员加载 [schema.sql](backend/db/schema.sql)，独立 Canvas 空库加载 [canvas.sql](backend/db/canvas.sql)。已有画布按[独立 Canvas 数据搬迁方案](workspace/content/design/59-独立Canvas服务架构设计.md)离线搬迁并核对后再连接新库。
+3. 业务空库由管理员加载 [schema.sql](backend/db/schema.sql)，独立 Canvas 空库加载 [canvas.sql](backend/db/canvas.sql)。已有画布按[独立 Canvas 数据搬迁方案](workspace/content/03-canvas-service/01-独立Canvas服务架构设计.md)离线搬迁并核对后再连接新库。
 
 发布随仓库维护的内置技能时，构建 Agent 并通过有权写入技能目录的运维连接执行离线同步。运行中的 Agent 动态读取已发布版本，创作入口根据项目上下文解析和锁定版本。
 
@@ -92,7 +92,7 @@ docker compose up -d --build --no-deps --wait frontend
 
 日常检查用 `docker compose ps`。基础设施状态用 `docker compose -f docker-compose-env.yml ps` 检查。两个项目通过 `GLOWLOOM_DOCKER_NETWORK` 指定的私有网络通信，基础设施维护独立的持久卷。
 
-独立 Canvas 的生产启动仍受服务端限制。公网切换条件见[独立 Canvas 发布设计](workspace/content/design/59-独立Canvas服务架构设计.md)。
+独立 Canvas 的生产启动仍受服务端限制。公网切换条件见[独立 Canvas 发布设计](workspace/content/03-canvas-service/01-独立Canvas服务架构设计.md)。
 
 <details>
 <summary>配置、数据库初始化与运行注意事项</summary>
@@ -169,7 +169,7 @@ canvas/        独立服务镜像与 Yjs 同构内核，启动 Go Canvas 与 Nes
 workspace/     官方 Fumadocs 知识库（正文在 content/）
 ```
 
-GitHub 仓库现名为 `StephenQiu30/glowloom`。后端保留根单 Go module `github.com/StephenQiu30/glowloom-server/backend`，唯一入口为 `backend/cmd/glowloom`，按 [设计47](workspace/content/design/47-Go模块化单体架构与RPC集成设计.md) 组织模块化单体目录：
+GitHub 仓库现名为 `StephenQiu30/glowloom`。后端保留根单 Go module `github.com/StephenQiu30/glowloom-server/backend`，唯一入口为 `backend/cmd/glowloom`，按 [设计47](workspace/content/04-backend-core/01-Go模块化单体架构与RPC集成设计.md) 组织模块化单体目录：
 
 ```text
 backend/
@@ -188,7 +188,7 @@ backend/
 | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
 | [文档索引](workspace/content/index.mdx)                                                                                                            | 从产品范围进入各主题文档       |
 | [总体架构设计](workspace/ARCHITECTURE.md) | 服务拓扑、业务职责和数据边界 |
-| [产品总览](workspace/archive/legacy-docs/design/24-产品总览与交付边界设计.md) · [设计导航](workspace/content/design/00-设计导航.md)                                 | 能力范围、技术方案与交付边界   |
+| [产品总览](workspace/archive/legacy-docs/design/24-产品总览与交付边界设计.md) · [设计导航](workspace/content/index.mdx)                                 | 能力范围、技术方案与交付边界   |
 | [工作台与创作入口](workspace/archive/legacy-docs/design/09-统一顶栏与阶段入口设计.md) · [多参考编辑器](workspace/archive/legacy-docs/design/06-多参考提示词编辑器调研与设计.md) | 创作流程与交互合同             |
 | [AI 接入](workspace/archive/legacy-ai-gateway/design/07-AI平台接入市场调研与架构设计.md)                                                                                  | 供应商与模型接入方案           |
 | [用户系统](workspace/archive/legacy-docs/prd/01-用户系统.md) · [需求与软件规格](workspace/archive/legacy-docs/requirement/02-用户系统需求.md)                                       | 账号、权限及验收规则           |
