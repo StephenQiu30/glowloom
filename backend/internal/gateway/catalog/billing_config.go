@@ -12,6 +12,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/gateway/model"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/gateway/pricing"
@@ -21,37 +22,23 @@ import (
 // Falls back to defaults (1 credit = 0.1 CNY, 1 USD = 8 CNY, multiplier 1.1)
 // if the table has not been seeded yet.
 func (s *Store) GetBillingConfig(ctx context.Context) (model.BillingConfig, error) {
-	var row struct {
-		MicrosPerCredit       int64
-		USDToCNYRate          string
-		DefaultSaleMultiplier string
-		UpdatedBy             *uuid.UUID
-		UpdatedAt             *time.Time
-	}
-	res := s.db.WithContext(ctx).Raw(`
-		SELECT micros_per_credit,
-		       trim_scale(usd_to_cny_rate)::text AS usd_to_cny_rate,
-		       trim_scale(default_sale_multiplier)::text AS default_sale_multiplier,
-		       updated_by, updated_at
-		FROM ai.gateway_billing_config
-		WHERE id = 1
-	`).Scan(&row)
-	if res.Error != nil {
-		// Graceful fallback if migration hasn't been applied in isolated legacy test DBs.
-		if strings.Contains(res.Error.Error(), "gateway_billing_config") {
+	var rec billingConfigRecord
+	err := s.db.WithContext(ctx).
+		Where("id = ?", 1).
+		Take(&rec).Error
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) || strings.Contains(err.Error(), "gateway_billing_config") {
 			return pricing.DefaultBillingConfig(), nil
 		}
-		return model.BillingConfig{}, res.Error
+		return model.BillingConfig{}, err
 	}
-	if res.RowsAffected == 0 {
-		return pricing.DefaultBillingConfig(), nil
-	}
+	updatedAt := rec.UpdatedAt
 	return model.BillingConfig{
-		MicrosPerCredit:       row.MicrosPerCredit,
-		USDToCNYRate:          row.USDToCNYRate,
-		DefaultSaleMultiplier: row.DefaultSaleMultiplier,
-		UpdatedBy:             row.UpdatedBy,
-		UpdatedAt:             row.UpdatedAt,
+		MicrosPerCredit:       rec.MicrosPerCredit,
+		USDToCNYRate:          trimDecimalString(rec.USDToCNYRate),
+		DefaultSaleMultiplier: trimDecimalString(rec.DefaultSaleMultiplier),
+		UpdatedBy:             rec.UpdatedBy,
+		UpdatedAt:             &updatedAt,
 	}, nil
 }
 
@@ -66,15 +53,26 @@ func (s *Store) UpdateBillingConfig(ctx context.Context, usdToCNYRate, defaultMu
 		return model.BillingConfig{}, fmt.Errorf("%w: default_sale_multiplier must be positive", model.ErrInvalid)
 	}
 
-	err := s.db.WithContext(ctx).Exec(`
-		INSERT INTO ai.gateway_billing_config (id, micros_per_credit, usd_to_cny_rate, default_sale_multiplier, updated_by, updated_at)
-		VALUES (1, ?, ?::numeric, ?::numeric, ?, clock_timestamp())
-		ON CONFLICT (id) DO UPDATE SET
-			usd_to_cny_rate = EXCLUDED.usd_to_cny_rate,
-			default_sale_multiplier = EXCLUDED.default_sale_multiplier,
-			updated_by = EXCLUDED.updated_by,
-			updated_at = clock_timestamp()
-	`, pricing.DefaultMicrosPerCredit, fxStr, multStr, actorID).Error
+	now := time.Now().UTC()
+	rec := billingConfigRecord{
+		ID:                    1,
+		MicrosPerCredit:       pricing.DefaultMicrosPerCredit,
+		USDToCNYRate:          fxStr,
+		DefaultSaleMultiplier: multStr,
+		UpdatedBy:             actorID,
+		UpdatedAt:             now,
+	}
+	err := s.db.WithContext(ctx).
+		Clauses(clause.OnConflict{
+			Columns: []clause.Column{{Name: "id"}},
+			DoUpdates: clause.Assignments(map[string]any{
+				"usd_to_cny_rate":         fxStr,
+				"default_sale_multiplier": multStr,
+				"updated_by":              actorID,
+				"updated_at":              now,
+			}),
+		}).
+		Create(&rec).Error
 	if err != nil {
 		return model.BillingConfig{}, err
 	}
@@ -179,21 +177,25 @@ func (s *Store) GetRequestAnalyticsSummary(ctx context.Context, modelFilter, sta
 		TotalMarginMicros   int64
 		AvgLatencyMS        int64
 	}
-	err := s.db.WithContext(ctx).Raw(`
-		SELECT count(*) AS total_requests,
-		       count(*) FILTER (WHERE r.state = 'settled') AS succeeded_requests,
-		       count(*) FILTER (WHERE r.state IN ('failed', 'released', 'unknown')) AS failed_requests,
-		       COALESCE(sum(r.charged_credits), 0) AS total_charged_credits,
-		       COALESCE(sum(r.sale_micros), 0) AS total_sale_micros,
-		       COALESCE(sum(r.purchase_micros), 0) AS total_purchase_micros,
-		       COALESCE(sum(r.margin_micros), 0) AS total_margin_micros,
-		       COALESCE(round(avg(r.total_latency_ms))::bigint, 0) AS avg_latency_ms
-		FROM ai.gateway_request r
-		WHERE (? = '' OR r.model_code ILIKE '%' || ? || '%')
-		  AND (? = '' OR r.state = ?)
-	`, strings.TrimSpace(modelFilter), strings.TrimSpace(modelFilter), strings.TrimSpace(stateFilter), strings.TrimSpace(stateFilter)).Scan(&row).Error
-	if err != nil {
-		// Graceful fallback if new columns are missing in an unmigrated DB.
+	q := s.db.WithContext(ctx).
+		Model(&gatewayRequestRecord{}).
+		Select(
+			"count(*) AS total_requests",
+			"count(*) FILTER (WHERE state = 'settled') AS succeeded_requests",
+			"count(*) FILTER (WHERE state IN ('failed', 'released', 'unknown')) AS failed_requests",
+			"COALESCE(sum(charged_credits), 0) AS total_charged_credits",
+			"COALESCE(sum(sale_micros), 0) AS total_sale_micros",
+			"COALESCE(sum(purchase_micros), 0) AS total_purchase_micros",
+			"COALESCE(sum(margin_micros), 0) AS total_margin_micros",
+			"COALESCE(round(avg(total_latency_ms))::bigint, 0) AS avg_latency_ms",
+		)
+	if mf := strings.TrimSpace(modelFilter); mf != "" {
+		q = q.Where("model_code ILIKE ?", "%"+mf+"%")
+	}
+	if sf := strings.TrimSpace(stateFilter); sf != "" {
+		q = q.Where("state = ?", sf)
+	}
+	if err := q.Scan(&row).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return model.RequestAnalyticsSummary{}, nil
 		}
@@ -218,70 +220,51 @@ func (s *Store) GetRequestAnalyticsSummary(ctx context.Context, modelFilter, sta
 
 // GetChannelAndCredential fetches a channel and one decrypted credential for lightweight testing.
 func (s *Store) GetChannelAndCredential(ctx context.Context, channelID, credID uuid.UUID) (model.Channel, model.Credential, model.CredentialSecret, error) {
-	var chRow struct {
-		ID        uuid.UUID
-		Slug      string
-		Name      string
-		PresetID  string
-		APIFormat string
-		BaseURL   string
-		Enabled   bool
-		Headers   []byte
-	}
-	res := s.db.WithContext(ctx).Raw(`
-		SELECT id, slug, name, preset_id, api_format, base_url, enabled, headers_json AS headers
-		FROM ai.channel
-		WHERE id = ? AND deleted_at IS NULL
-	`, channelID).Scan(&chRow)
-	if res.Error != nil {
-		return model.Channel{}, model.Credential{}, model.CredentialSecret{}, res.Error
-	}
-	if res.RowsAffected == 0 {
-		return model.Channel{}, model.Credential{}, model.CredentialSecret{}, model.ErrNotFound
+	var chRec channelRecord
+	err := s.db.WithContext(ctx).
+		Where("id = ? AND deleted_at IS NULL", channelID).
+		Take(&chRec).Error
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return model.Channel{}, model.Credential{}, model.CredentialSecret{}, model.ErrNotFound
+		}
+		return model.Channel{}, model.Credential{}, model.CredentialSecret{}, err
 	}
 	ch := model.Channel{
-		ID:        chRow.ID,
-		Slug:      chRow.Slug,
-		Name:      chRow.Name,
-		PresetID:  chRow.PresetID,
-		APIFormat: model.APIFormat(chRow.APIFormat),
-		BaseURL:   chRow.BaseURL,
-		Enabled:   chRow.Enabled,
+		ID:        chRec.ID,
+		Slug:      chRec.Slug,
+		Name:      chRec.Name,
+		PresetID:  chRec.PresetID,
+		APIFormat: model.APIFormat(chRec.APIFormat),
+		BaseURL:   chRec.BaseURL,
+		Enabled:   chRec.Enabled,
 	}
-	_ = json.Unmarshal(chRow.Headers, &ch.Headers)
+	_ = json.Unmarshal(chRec.HeadersJSON, &ch.Headers)
 
-	var crRow struct {
-		ID             uuid.UUID
-		ChannelID      uuid.UUID
-		Name           string
-		KeyLast4       string
-		KeyFingerprint string
-		KeyID          string
-		Ciphertext     []byte
-		State          string
+	var crRec channelCredentialRecord
+	crQuery := s.db.WithContext(ctx).
+		Where("channel_id = ?", channelID)
+	if credID != uuid.Nil {
+		crQuery = crQuery.Where("id = ?", credID)
 	}
-	crRes := s.db.WithContext(ctx).Raw(`
-		SELECT id, channel_id, name, key_last4, key_fingerprint, key_id, ciphertext, state
-		FROM ai.channel_credential
-		WHERE channel_id = ? AND (?::uuid = '00000000-0000-0000-0000-000000000000'::uuid OR id = ?)
-		ORDER BY CASE WHEN state = 'active' THEN 0 ELSE 1 END, created_at ASC
-		LIMIT 1
-	`, channelID, credID, credID).Scan(&crRow)
-	if crRes.Error != nil {
-		return model.Channel{}, model.Credential{}, model.CredentialSecret{}, crRes.Error
-	}
-	if crRes.RowsAffected == 0 {
-		return model.Channel{}, model.Credential{}, model.CredentialSecret{}, model.ErrNotFound
+	err = crQuery.
+		Order("CASE WHEN state = 'active' THEN 0 ELSE 1 END, created_at ASC").
+		Take(&crRec).Error
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return model.Channel{}, model.Credential{}, model.CredentialSecret{}, model.ErrNotFound
+		}
+		return model.Channel{}, model.Credential{}, model.CredentialSecret{}, err
 	}
 	cred := model.Credential{
-		ID:             crRow.ID,
-		ChannelID:      crRow.ChannelID,
-		Name:           crRow.Name,
-		KeyLast4:       crRow.KeyLast4,
-		KeyFingerprint: crRow.KeyFingerprint,
-		KeyID:          crRow.KeyID,
-		Ciphertext:     crRow.Ciphertext,
-		State:          model.CredentialState(crRow.State),
+		ID:             crRec.ID,
+		ChannelID:      crRec.ChannelID,
+		Name:           crRec.Name,
+		KeyLast4:       crRec.KeyLast4,
+		KeyFingerprint: crRec.KeyFingerprint,
+		KeyID:          crRec.KeyID,
+		Ciphertext:     crRec.Ciphertext,
+		State:          model.CredentialState(crRec.State),
 	}
 	secret, err := s.UnsealCredential(cred)
 	if err != nil {
@@ -292,50 +275,44 @@ func (s *Store) GetChannelAndCredential(ctx context.Context, channelID, credID u
 
 // MarkCredentialVerified records the latest successful verification timestamp on a credential.
 func (s *Store) MarkCredentialVerified(ctx context.Context, credID uuid.UUID) error {
-	return s.db.WithContext(ctx).Exec(`
-		UPDATE ai.channel_credential SET last_verified_at = clock_timestamp(), updated_at = clock_timestamp() WHERE id = ?
-	`, credID).Error
+	now := time.Now().UTC()
+	return s.db.WithContext(ctx).
+		Model(&channelCredentialRecord{}).
+		Where("id = ?", credID).
+		Updates(map[string]any{
+			"last_verified_at": now,
+			"updated_at":       now,
+		}).Error
 }
 
 // GetRouteTarget resolves a single route and its active channel + credential for on-demand smoke testing.
 func (s *Store) GetRouteTarget(ctx context.Context, routeID uuid.UUID) (model.LogicalModelRoute, model.Channel, model.CredentialSecret, error) {
-	var row struct {
-		ID              uuid.UUID
-		RevisionID      uuid.UUID
-		ChannelID       uuid.UUID
-		UpstreamModelID string
-		Protocol        string
-		Priority        int
-		Weight          int
-		Enabled         bool
+	var rtRec logicalModelRouteRecord
+	err := s.db.WithContext(ctx).
+		Where("id = ?", routeID).
+		Take(&rtRec).Error
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return model.LogicalModelRoute{}, model.Channel{}, model.CredentialSecret{}, model.ErrNotFound
+		}
+		return model.LogicalModelRoute{}, model.Channel{}, model.CredentialSecret{}, err
 	}
-	res := s.db.WithContext(ctx).Raw(`
-		SELECT id, revision_id, channel_id, upstream_model_id, protocol, priority, weight, enabled
-		FROM ai.logical_model_route
-		WHERE id = ?
-	`, routeID).Scan(&row)
-	if res.Error != nil {
-		return model.LogicalModelRoute{}, model.Channel{}, model.CredentialSecret{}, res.Error
-	}
-	if res.RowsAffected == 0 {
-		return model.LogicalModelRoute{}, model.Channel{}, model.CredentialSecret{}, model.ErrNotFound
-	}
-	ch, _, secret, err := s.GetChannelAndCredential(ctx, row.ChannelID, uuid.Nil)
+	ch, _, secret, err := s.GetChannelAndCredential(ctx, rtRec.ChannelID, uuid.Nil)
 	if err != nil {
 		return model.LogicalModelRoute{}, model.Channel{}, model.CredentialSecret{}, err
 	}
 	rt := model.LogicalModelRoute{
-		ID:              row.ID,
-		RevisionID:      row.RevisionID,
-		ChannelID:       row.ChannelID,
+		ID:              rtRec.ID,
+		RevisionID:      rtRec.RevisionID,
+		ChannelID:       rtRec.ChannelID,
 		ChannelName:     ch.Name,
 		ChannelPresetID: ch.PresetID,
 		ChannelBaseURL:  ch.BaseURL,
-		UpstreamModelID: row.UpstreamModelID,
-		Protocol:        model.Protocol(row.Protocol),
-		Priority:        row.Priority,
-		Weight:          row.Weight,
-		Enabled:         row.Enabled,
+		UpstreamModelID: rtRec.UpstreamModelID,
+		Protocol:        model.Protocol(rtRec.Protocol),
+		Priority:        rtRec.Priority,
+		Weight:          rtRec.Weight,
+		Enabled:         rtRec.Enabled,
 	}
 	return rt, ch, secret, nil
 }

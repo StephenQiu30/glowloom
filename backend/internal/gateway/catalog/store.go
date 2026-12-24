@@ -10,13 +10,14 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	gwcrypto "github.com/StephenQiu30/glowloom-server/backend/internal/gateway/crypto"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/gateway/model"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/gateway/pricing"
 )
 
-// Store manages PostgreSQL persistence for the unified AI Gateway tables.
+// Store manages PostgreSQL persistence for the unified AI Gateway tables via GORM.
 type Store struct {
 	db          *gorm.DB
 	keyring     *gwcrypto.Keyring
@@ -34,7 +35,7 @@ func NewStore(db *gorm.DB, keyring *gwcrypto.Keyring) *Store {
 	return &Store{db: db, keyring: keyring}
 }
 
-// SaveChannelInput carries the BeefTV-aligned one-shot channel + credentials + selected models payload.
+// SaveChannelInput carries the one-shot channel + credentials + selected models payload.
 type SaveChannelInput struct {
 	ID             uuid.UUID                     `json:"id,omitempty"`
 	Name           string                        `json:"name"`
@@ -59,30 +60,11 @@ type SaveChannelInput struct {
 
 // ListChannels returns all non-deleted channels with masked credentials and active selected models.
 func (s *Store) ListChannels(ctx context.Context) ([]model.Channel, error) {
-	var rows []struct {
-		ID          uuid.UUID
-		Slug        string
-		Name        string
-		PresetID    string
-		APIFormat   string
-		BaseURL     string
-		LogoAssetID *uuid.UUID
-		Enabled     bool
-		SortOrder   int
-		HeadersJSON []byte
-		RetiredJSON []byte
-		ExtraConfig []byte
-		CreatedAt   time.Time
-		UpdatedAt   time.Time
-	}
-	err := s.db.WithContext(ctx).Raw(`
-		SELECT id, slug, name, preset_id, api_format, base_url, logo_asset_id, enabled,
-		       sort_order, headers_json, retired_models_json, extra_config, created_at, updated_at
-		FROM ai.channel
-		WHERE deleted_at IS NULL
-		ORDER BY sort_order ASC, created_at ASC
-	`).Scan(&rows).Error
-	if err != nil {
+	var rows []channelRecord
+	if err := s.db.WithContext(ctx).
+		Where("deleted_at IS NULL").
+		Order("sort_order ASC, created_at ASC").
+		Find(&rows).Error; err != nil {
 		return nil, err
 	}
 
@@ -103,7 +85,7 @@ func (s *Store) ListChannels(ctx context.Context) ([]model.Channel, error) {
 			UpdatedAt:   r.UpdatedAt,
 		}
 		_ = json.Unmarshal(r.HeadersJSON, &ch.Headers)
-		_ = json.Unmarshal(r.RetiredJSON, &ch.RetiredModels)
+		_ = json.Unmarshal(r.RetiredModelsJSON, &ch.RetiredModels)
 		_ = json.Unmarshal(r.ExtraConfig, &ch.ExtraConfig)
 		idxByID[ch.ID] = len(channels)
 		channels = append(channels, ch)
@@ -113,28 +95,11 @@ func (s *Store) ListChannels(ctx context.Context) ([]model.Channel, error) {
 	}
 
 	// Load credentials (masked only; ciphertext never serialized to JSON).
-	var creds []struct {
-		ID             uuid.UUID
-		ChannelID      uuid.UUID
-		Name           string
-		KeyLast4       string
-		KeyFingerprint string
-		KeyID          string
-		QuotaGroup     string
-		MaxConcurrency int
-		RPMLimit       int
-		Weight         int
-		State          string
-		LastVerifiedAt *time.Time
-		CreatedAt      time.Time
-		UpdatedAt      time.Time
-	}
-	if err := s.db.WithContext(ctx).Raw(`
-		SELECT id, channel_id, name, key_last4, key_fingerprint, key_id, quota_group,
-		       max_concurrency, rpm_limit, weight, state, last_verified_at, created_at, updated_at
-		FROM ai.channel_credential
-		ORDER BY created_at ASC
-	`).Scan(&creds).Error; err != nil {
+	var creds []channelCredentialRecord
+	if err := s.db.WithContext(ctx).
+		Omit("ciphertext").
+		Order("created_at ASC").
+		Find(&creds).Error; err != nil {
 		return nil, err
 	}
 	for _, cr := range creds {
@@ -172,14 +137,18 @@ func (s *Store) ListChannels(ctx context.Context) ([]model.Channel, error) {
 		VariantsJSON    []byte
 		PurchaseJSON    []byte
 	}
-	if err := s.db.WithContext(ctx).Raw(`
-		SELECT r.channel_id, r.upstream_model_id, m.code AS logical_code, m.name AS display_name,
-		       m.capability, r.protocol, r.enabled, r.priority, r.weight, r.variants_json, r.purchase_price_json AS purchase_json
-		FROM ai.logical_model_route r
-		JOIN ai.logical_model_revision rev ON rev.id = r.revision_id
-		JOIN ai.logical_model m ON m.active_revision_id = rev.id AND m.archived_at IS NULL
-		ORDER BY r.priority ASC, r.upstream_model_id ASC
-	`).Scan(&routes).Error; err != nil {
+	if err := s.db.WithContext(ctx).
+		Table("ai.logical_model_route AS r").
+		Select(
+			"r.channel_id", "r.upstream_model_id", "m.code AS logical_code", "m.name AS display_name",
+			"m.capability", "r.protocol", "r.enabled", "r.priority", "r.weight",
+			"r.variants_json", "r.purchase_price_json AS purchase_json",
+		).
+		Joins("JOIN ai.logical_model_revision rev ON rev.id = r.revision_id").
+		Joins("JOIN ai.logical_model m ON m.active_revision_id = rev.id AND m.archived_at IS NULL").
+		Where("r.upstream_delisted = ?", false).
+		Order("r.priority ASC, r.upstream_model_id ASC").
+		Scan(&routes).Error; err != nil {
 		return nil, err
 	}
 	for _, rt := range routes {
@@ -223,15 +192,18 @@ func (s *Store) GetChannelSecret(ctx context.Context, channelID uuid.UUID) (mode
 		KeyID       string
 		Ciphertext  []byte
 	}
-	q := s.db.WithContext(ctx).Raw(`
-		SELECT ch.id, ch.name, ch.preset_id, ch.api_format, ch.base_url, ch.headers_json, ch.extra_config,
-		       cr.id AS cred_id, cr.key_id, cr.ciphertext
-		FROM ai.channel ch
-		JOIN ai.channel_credential cr ON cr.channel_id = ch.id AND cr.state = 'active'
-		WHERE ch.id = ? AND ch.deleted_at IS NULL
-		ORDER BY cr.weight DESC, cr.created_at ASC
-		LIMIT 1
-	`, channelID).Scan(&row)
+	q := s.db.WithContext(ctx).
+		Table("ai.channel AS ch").
+		Select(
+			"ch.id", "ch.name", "ch.preset_id", "ch.api_format", "ch.base_url",
+			"ch.headers_json", "ch.extra_config",
+			"cr.id AS cred_id", "cr.key_id", "cr.ciphertext",
+		).
+		Joins("JOIN ai.channel_credential cr ON cr.channel_id = ch.id AND cr.state = ?", string(model.CredentialActive)).
+		Where("ch.id = ? AND ch.deleted_at IS NULL", channelID).
+		Order("cr.weight DESC, cr.created_at ASC").
+		Limit(1).
+		Scan(&row)
 	if q.Error != nil {
 		return model.Channel{}, model.CredentialSecret{}, q.Error
 	}
@@ -255,7 +227,7 @@ func (s *Store) GetChannelSecret(ctx context.Context, channelID uuid.UUID) (mode
 }
 
 // SaveChannel atomically creates or updates a Channel, seals any new credential,
-// and syncs all selected models into logical_model + revision + route (BeefTV one-shot save).
+// and syncs all selected models into logical_model + revision + route.
 func (s *Store) SaveChannel(ctx context.Context, in SaveChannelInput) (model.Channel, error) {
 	preset, hasPreset := FindPreset(in.PresetID)
 	presetID := strings.TrimSpace(in.PresetID)
@@ -300,27 +272,51 @@ func (s *Store) SaveChannel(ctx context.Context, in SaveChannelInput) (model.Cha
 		return model.Channel{}, fmt.Errorf("%w: api_key (or ak/sk) is required when creating a channel", model.ErrInvalid)
 	}
 
-	headersJSON, _ := json.Marshal(nonNilStringMap(in.Headers))
-	retiredJSON, _ := json.Marshal(nonNilStringSlice(in.RetiredModels))
-	extraJSON, _ := json.Marshal(nonNilAnyMap(in.ExtraConfig))
+	headersJSON := marshalJSONB(nonNilStringMap(in.Headers), "{}")
+	retiredJSON := marshalJSONB(nonNilStringSlice(in.RetiredModels), "[]")
+	extraJSON := marshalJSONB(nonNilAnyMap(in.ExtraConfig), "{}")
+	now := time.Now().UTC()
 
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if isCreate {
-			slug := fmt.Sprintf("%s-%s", sanitizeSlug(presetID), channelID.String()[:8])
-			if err := tx.Exec(`
-				INSERT INTO ai.channel(id, slug, name, preset_id, api_format, base_url, logo_asset_id, enabled, sort_order, headers_json, retired_models_json, extra_config)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?::jsonb, ?::jsonb)
-			`, channelID, slug, name, presetID, string(apiFormat), baseURL, in.LogoAssetID, enabled, in.SortOrder, string(headersJSON), string(retiredJSON), string(extraJSON)).Error; err != nil {
+			rec := channelRecord{
+				ID:                channelID,
+				Slug:              fmt.Sprintf("%s-%s", sanitizeSlug(presetID), channelID.String()[:8]),
+				Name:              name,
+				PresetID:          presetID,
+				APIFormat:         string(apiFormat),
+				BaseURL:           baseURL,
+				LogoAssetID:       in.LogoAssetID,
+				Enabled:           enabled,
+				SortOrder:         in.SortOrder,
+				HeadersJSON:       headersJSON,
+				RetiredModelsJSON: retiredJSON,
+				ExtraConfig:       extraJSON,
+				CreatedAt:         now,
+				UpdatedAt:         now,
+			}
+			if err := tx.Create(&rec).Error; err != nil {
 				return err
 			}
 		} else {
-			q := tx.Exec(`
-				UPDATE ai.channel
-				SET name = ?, preset_id = ?, api_format = ?, base_url = ?, logo_asset_id = COALESCE(?, logo_asset_id),
-				    enabled = ?, sort_order = ?, headers_json = ?::jsonb, retired_models_json = ?::jsonb,
-				    extra_config = ?::jsonb, updated_at = clock_timestamp()
-				WHERE id = ? AND deleted_at IS NULL
-			`, name, presetID, string(apiFormat), baseURL, in.LogoAssetID, enabled, in.SortOrder, string(headersJSON), string(retiredJSON), string(extraJSON), channelID)
+			updates := map[string]any{
+				"name":                name,
+				"preset_id":           presetID,
+				"api_format":          string(apiFormat),
+				"base_url":            baseURL,
+				"enabled":             enabled,
+				"sort_order":          in.SortOrder,
+				"headers_json":        headersJSON,
+				"retired_models_json": retiredJSON,
+				"extra_config":        extraJSON,
+				"updated_at":          now,
+			}
+			if in.LogoAssetID != nil {
+				updates["logo_asset_id"] = in.LogoAssetID
+			}
+			q := tx.Model(&channelRecord{}).
+				Where("id = ? AND deleted_at IS NULL", channelID).
+				Updates(updates)
 			if q.Error != nil {
 				return q.Error
 			}
@@ -329,7 +325,6 @@ func (s *Store) SaveChannel(ctx context.Context, in SaveChannelInput) (model.Cha
 			}
 		}
 
-		// Seal and insert new credential if secret material was provided.
 		if !secret.IsEmpty() {
 			if err := s.insertCredentialTx(tx, channelID, CredentialInput{
 				Name:           in.CredentialName,
@@ -343,7 +338,6 @@ func (s *Store) SaveChannel(ctx context.Context, in SaveChannelInput) (model.Cha
 			}
 		}
 
-		// Disable routes on this channel not present in SelectedModels (when SelectedModels is provided).
 		if in.SelectedModels != nil {
 			keepUpstream := make(map[string]bool, len(in.SelectedModels))
 			for _, sel := range in.SelectedModels {
@@ -356,19 +350,23 @@ func (s *Store) SaveChannel(ctx context.Context, in SaveChannelInput) (model.Cha
 					return err
 				}
 			}
-			// Disable any previously enabled routes on this channel that were unchecked.
-			var existing []struct {
-				ID              uuid.UUID
-				UpstreamModelID string
-			}
-			if err := tx.Raw(`SELECT id, upstream_model_id FROM ai.logical_model_route WHERE channel_id = ? AND enabled = true`, channelID).Scan(&existing).Error; err != nil {
+			var existing []logicalModelRouteRecord
+			if err := tx.Select("id", "upstream_model_id").
+				Where("channel_id = ? AND enabled = ?", channelID, true).
+				Find(&existing).Error; err != nil {
 				return err
 			}
+			var disableIDs []uuid.UUID
 			for _, ex := range existing {
 				if !keepUpstream[ex.UpstreamModelID] {
-					if err := tx.Exec(`UPDATE ai.logical_model_route SET enabled = false, updated_at = clock_timestamp() WHERE id = ?`, ex.ID).Error; err != nil {
-						return err
-					}
+					disableIDs = append(disableIDs, ex.ID)
+				}
+			}
+			if len(disableIDs) > 0 {
+				if err := tx.Model(&logicalModelRouteRecord{}).
+					Where("id IN ?", disableIDs).
+					Updates(map[string]any{"enabled": false, "updated_at": now}).Error; err != nil {
+					return err
 				}
 			}
 		}
@@ -393,18 +391,35 @@ func (s *Store) SaveChannel(ctx context.Context, in SaveChannelInput) (model.Cha
 
 // DeleteChannel soft-deletes a channel and disables its credentials and routes.
 func (s *Store) DeleteChannel(ctx context.Context, channelID uuid.UUID) error {
+	now := time.Now().UTC()
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		q := tx.Exec(`UPDATE ai.channel SET enabled = false, deleted_at = clock_timestamp(), updated_at = clock_timestamp() WHERE id = ? AND deleted_at IS NULL`, channelID)
+		q := tx.Model(&channelRecord{}).
+			Where("id = ? AND deleted_at IS NULL", channelID).
+			Updates(map[string]any{
+				"enabled":    false,
+				"deleted_at": now,
+				"updated_at": now,
+			})
 		if q.Error != nil {
 			return q.Error
 		}
 		if q.RowsAffected == 0 {
 			return model.ErrNotFound
 		}
-		if err := tx.Exec(`UPDATE ai.channel_credential SET state = 'disabled', updated_at = clock_timestamp() WHERE channel_id = ?`, channelID).Error; err != nil {
+		if err := tx.Model(&channelCredentialRecord{}).
+			Where("channel_id = ?", channelID).
+			Updates(map[string]any{
+				"state":      string(model.CredentialDisabled),
+				"updated_at": now,
+			}).Error; err != nil {
 			return err
 		}
-		return tx.Exec(`UPDATE ai.logical_model_route SET enabled = false, updated_at = clock_timestamp() WHERE channel_id = ?`, channelID).Error
+		return tx.Model(&logicalModelRouteRecord{}).
+			Where("channel_id = ?", channelID).
+			Updates(map[string]any{
+				"enabled":    false,
+				"updated_at": now,
+			}).Error
 	})
 }
 
@@ -418,7 +433,7 @@ type CredentialInput struct {
 	Weight         int                    `json:"weight"`
 }
 
-// AddCredential appends a new active key to an existing channel (Magpie multi-key pool).
+// AddCredential appends a new active key to an existing channel (multi-key pool).
 // If rotateFrom is non-nil, the previous key is transitioned to 'draining' in the same transaction.
 func (s *Store) AddCredential(ctx context.Context, channelID uuid.UUID, in CredentialInput, rotateFrom *uuid.UUID) (model.Credential, error) {
 	if in.Secret.IsEmpty() {
@@ -426,8 +441,10 @@ func (s *Store) AddCredential(ctx context.Context, channelID uuid.UUID, in Crede
 	}
 	var createdID uuid.UUID
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var exists int
-		if err := tx.Raw(`SELECT count(*) FROM ai.channel WHERE id = ? AND deleted_at IS NULL`, channelID).Scan(&exists).Error; err != nil {
+		var exists int64
+		if err := tx.Model(&channelRecord{}).
+			Where("id = ? AND deleted_at IS NULL", channelID).
+			Count(&exists).Error; err != nil {
 			return err
 		}
 		if exists == 0 {
@@ -439,7 +456,12 @@ func (s *Store) AddCredential(ctx context.Context, channelID uuid.UUID, in Crede
 			return err
 		}
 		if rotateFrom != nil && *rotateFrom != uuid.Nil {
-			if err := tx.Exec(`UPDATE ai.channel_credential SET state = 'draining', updated_at = clock_timestamp() WHERE id = ? AND channel_id = ?`, *rotateFrom, channelID).Error; err != nil {
+			if err := tx.Model(&channelCredentialRecord{}).
+				Where("id = ? AND channel_id = ?", *rotateFrom, channelID).
+				Updates(map[string]any{
+					"state":      string(model.CredentialDraining),
+					"updated_at": time.Now().UTC(),
+				}).Error; err != nil {
 				return err
 			}
 		}
@@ -448,15 +470,30 @@ func (s *Store) AddCredential(ctx context.Context, channelID uuid.UUID, in Crede
 	if err != nil {
 		return model.Credential{}, err
 	}
-	var out model.Credential
-	var stateStr string
-	err = s.db.WithContext(ctx).Raw(`
-		SELECT id, channel_id, name, key_last4, key_fingerprint, key_id, quota_group,
-		       max_concurrency, rpm_limit, weight, state, last_verified_at, created_at, updated_at
-		FROM ai.channel_credential WHERE id = ?
-	`, createdID).Row().Scan(&out.ID, &out.ChannelID, &out.Name, &out.KeyLast4, &out.KeyFingerprint, &out.KeyID, &out.QuotaGroup, &out.MaxConcurrency, &out.RPMLimit, &out.Weight, &stateStr, &out.LastVerifiedAt, &out.CreatedAt, &out.UpdatedAt)
-	out.State = model.CredentialState(stateStr)
-	return out, err
+
+	var rec channelCredentialRecord
+	if err := s.db.WithContext(ctx).
+		Omit("ciphertext").
+		Where("id = ?", createdID).
+		Take(&rec).Error; err != nil {
+		return model.Credential{}, err
+	}
+	return model.Credential{
+		ID:             rec.ID,
+		ChannelID:      rec.ChannelID,
+		Name:           rec.Name,
+		KeyLast4:       rec.KeyLast4,
+		KeyFingerprint: rec.KeyFingerprint,
+		KeyID:          rec.KeyID,
+		QuotaGroup:     rec.QuotaGroup,
+		MaxConcurrency: rec.MaxConcurrency,
+		RPMLimit:       rec.RPMLimit,
+		Weight:         rec.Weight,
+		State:          model.CredentialState(rec.State),
+		LastVerifiedAt: rec.LastVerifiedAt,
+		CreatedAt:      rec.CreatedAt,
+		UpdatedAt:      rec.UpdatedAt,
+	}, nil
 }
 
 // UpdateCredential updates mutable settings (name, state, weight, concurrency, rpm, quota_group) on a key.
@@ -464,17 +501,29 @@ func (s *Store) UpdateCredential(ctx context.Context, channelID, credID uuid.UUI
 	if state != "" && state != model.CredentialActive && state != model.CredentialDraining && state != model.CredentialDisabled {
 		return fmt.Errorf("%w: invalid credential state %q", model.ErrInvalid, state)
 	}
-	q := s.db.WithContext(ctx).Exec(`
-		UPDATE ai.channel_credential
-		SET name = CASE WHEN ? <> '' THEN ? ELSE name END,
-		    state = CASE WHEN ? <> '' THEN ? ELSE state END,
-		    weight = CASE WHEN ? > 0 THEN ? ELSE weight END,
-		    max_concurrency = CASE WHEN ? > 0 THEN ? ELSE max_concurrency END,
-		    rpm_limit = CASE WHEN ? > 0 THEN ? ELSE rpm_limit END,
-		    quota_group = CASE WHEN ? <> '' THEN ? ELSE quota_group END,
-		    updated_at = clock_timestamp()
-		WHERE id = ? AND channel_id = ?
-	`, name, name, string(state), string(state), weight, weight, maxConc, maxConc, rpm, rpm, quotaGroup, quotaGroup, credID, channelID)
+	updates := map[string]any{"updated_at": time.Now().UTC()}
+	if name != "" {
+		updates["name"] = name
+	}
+	if state != "" {
+		updates["state"] = string(state)
+	}
+	if weight > 0 {
+		updates["weight"] = weight
+	}
+	if maxConc > 0 {
+		updates["max_concurrency"] = maxConc
+	}
+	if rpm > 0 {
+		updates["rpm_limit"] = rpm
+	}
+	if quotaGroup != "" {
+		updates["quota_group"] = quotaGroup
+	}
+	q := s.db.WithContext(ctx).
+		Model(&channelCredentialRecord{}).
+		Where("id = ? AND channel_id = ?", credID, channelID).
+		Updates(updates)
 	if q.Error != nil {
 		return q.Error
 	}
@@ -487,39 +536,41 @@ func (s *Store) UpdateCredential(ctx context.Context, channelID, credID uuid.UUI
 // ListLogicalModels returns all active logical models with their routes (1 row per logical model).
 func (s *Store) ListLogicalModels(ctx context.Context, onlyAvailable bool) ([]model.LogicalModel, error) {
 	var rows []struct {
-		ID                 uuid.UUID
-		Code               string
-		Name               string
-		Icon               string
-		Description        string
-		Capability         string
-		Enabled            bool
-		SortOrder          int
-		ActiveRevisionID   *uuid.UUID
-		LegacyJSON         []byte
-		PricingMode        string
-		SaleMultiplier     *string
+		ID               uuid.UUID
+		Code             string
+		Name             string
+		Icon             string
+		Description      string
+		Capability       string
+		Enabled          bool
+		SortOrder        int
+		ActiveRevisionID *uuid.UUID
+		LegacyJSON       []byte
+		PricingMode      string
+		SaleMultiplier   *string
 		SalePriceJSON    []byte
 		SaleTariffJSON   []byte
 		PricingReady     bool
-		CapSpecJSON        []byte
-		DefaultOptsJSON    []byte
-		CreatedAt          time.Time
-		UpdatedAt          time.Time
+		CapSpecJSON      []byte
+		DefaultOptsJSON  []byte
+		CreatedAt        time.Time
+		UpdatedAt        time.Time
 	}
-	err := s.db.WithContext(ctx).Raw(`
-		SELECT m.id, m.code, m.name, m.icon, m.description, m.capability, m.enabled, m.sort_order,
-		       m.active_revision_id, m.legacy_model_ids_json AS legacy_json, m.pricing_mode,
-		       trim_scale(m.sale_multiplier)::text AS sale_multiplier,
-		       m.sale_price_json, m.sale_tariff_json, m.pricing_ready,
-		       COALESCE(rev.capability_spec_json, '{}'::jsonb) AS cap_spec_json,
-		       COALESCE(rev.default_options_json, '{}'::jsonb) AS default_opts_json,
-		       m.created_at, m.updated_at
-		FROM ai.logical_model m
-		LEFT JOIN ai.logical_model_revision rev ON rev.id = m.active_revision_id
-		WHERE m.archived_at IS NULL
-		ORDER BY m.sort_order ASC, m.code ASC
-	`).Scan(&rows).Error
+	err := s.db.WithContext(ctx).
+		Table("ai.logical_model AS m").
+		Select(
+			"m.id", "m.code", "m.name", "m.icon", "m.description", "m.capability", "m.enabled", "m.sort_order",
+			"m.active_revision_id", "m.legacy_model_ids_json AS legacy_json", "m.pricing_mode",
+			"m.sale_multiplier::text AS sale_multiplier",
+			"m.sale_price_json", "m.sale_tariff_json", "m.pricing_ready",
+			"COALESCE(rev.capability_spec_json, '{}'::jsonb) AS cap_spec_json",
+			"COALESCE(rev.default_options_json, '{}'::jsonb) AS default_opts_json",
+			"m.created_at", "m.updated_at",
+		).
+		Joins("LEFT JOIN ai.logical_model_revision rev ON rev.id = m.active_revision_id").
+		Where("m.archived_at IS NULL").
+		Order("m.sort_order ASC, m.code ASC").
+		Scan(&rows).Error
 	if err != nil {
 		return nil, err
 	}
@@ -532,22 +583,22 @@ func (s *Store) ListLogicalModels(ctx context.Context, onlyAvailable bool) ([]mo
 			mode = model.PricingCatalogDefault
 		}
 		lm := model.LogicalModel{
-			ID:                 r.ID,
-			Code:               r.Code,
-			Name:               r.Name,
-			Icon:               r.Icon,
-			Description:        r.Description,
-			Capability:         model.Capability(r.Capability),
-			Enabled:            r.Enabled,
-			SortOrder:          r.SortOrder,
-			ActiveRevisionID:   r.ActiveRevisionID,
+			ID:               r.ID,
+			Code:             r.Code,
+			Name:             r.Name,
+			Icon:             r.Icon,
+			Description:      r.Description,
+			Capability:       model.Capability(r.Capability),
+			Enabled:          r.Enabled,
+			SortOrder:        r.SortOrder,
+			ActiveRevisionID: r.ActiveRevisionID,
 			PricingMode:      mode,
 			PricingReady:     r.PricingReady,
-			CreatedAt:          r.CreatedAt,
-			UpdatedAt:          r.UpdatedAt,
+			CreatedAt:        r.CreatedAt,
+			UpdatedAt:        r.UpdatedAt,
 		}
 		if r.SaleMultiplier != nil {
-			lm.SaleMultiplier = *r.SaleMultiplier
+			lm.SaleMultiplier = trimDecimalString(*r.SaleMultiplier)
 		}
 		_ = json.Unmarshal(r.LegacyJSON, &lm.LegacyModelIDs)
 		_ = json.Unmarshal(r.CapSpecJSON, &lm.CapabilitySpec)
@@ -574,7 +625,25 @@ func (s *Store) ListLogicalModels(ctx context.Context, onlyAvailable bool) ([]mo
 		models = append(models, lm)
 	}
 
-	// Load all routes for active revisions along with channel active credential count.
+	// Count active credentials per channel in one GORM query.
+	var credCounts []struct {
+		ChannelID   uuid.UUID
+		ActiveCreds int
+	}
+	if err := s.db.WithContext(ctx).
+		Model(&channelCredentialRecord{}).
+		Select("channel_id, count(*) AS active_creds").
+		Where("state = ?", string(model.CredentialActive)).
+		Group("channel_id").
+		Scan(&credCounts).Error; err != nil {
+		return nil, err
+	}
+	activeCredsByChannel := make(map[uuid.UUID]int, len(credCounts))
+	for _, cc := range credCounts {
+		activeCredsByChannel[cc.ChannelID] = cc.ActiveCreds
+	}
+
+	// Load all non-delisted routes for active revisions.
 	var rRows []struct {
 		ID               uuid.UUID
 		RevisionID       uuid.UUID
@@ -584,7 +653,6 @@ func (s *Store) ListLogicalModels(ctx context.Context, onlyAvailable bool) ([]mo
 		ChannelAPIFormat string
 		ChannelBaseURL   string
 		ChannelEnabled   bool
-		ActiveCreds      int
 		UpstreamModelID  string
 		Protocol         string
 		VariantsJSON     []byte
@@ -596,18 +664,21 @@ func (s *Store) ListLogicalModels(ctx context.Context, onlyAvailable bool) ([]mo
 		CreatedAt        time.Time
 		UpdatedAt        time.Time
 	}
-	err = s.db.WithContext(ctx).Raw(`
-		SELECT r.id, r.revision_id, r.channel_id, ch.name AS channel_name, ch.preset_id AS channel_preset_id,
-		       ch.api_format AS channel_api_format, ch.base_url AS channel_base_url,
-		       (ch.enabled AND ch.deleted_at IS NULL) AS channel_enabled,
-		       (SELECT count(*) FROM ai.channel_credential cr WHERE cr.channel_id = ch.id AND cr.state = 'active') AS active_creds,
-		       r.upstream_model_id, r.protocol, r.variants_json, r.priority, r.weight, r.enabled,
-		       r.upstream_delisted, r.purchase_price_json AS purchase_json, r.created_at, r.updated_at
-		FROM ai.logical_model_route r
-		JOIN ai.channel ch ON ch.id = r.channel_id
-		WHERE r.upstream_delisted = false
-		ORDER BY r.priority ASC, r.weight DESC, r.created_at ASC
-	`).Scan(&rRows).Error
+	err = s.db.WithContext(ctx).
+		Table("ai.logical_model_route AS r").
+		Select(
+			"r.id", "r.revision_id", "r.channel_id",
+			"ch.name AS channel_name", "ch.preset_id AS channel_preset_id",
+			"ch.api_format AS channel_api_format", "ch.base_url AS channel_base_url",
+			"(ch.enabled AND ch.deleted_at IS NULL) AS channel_enabled",
+			"r.upstream_model_id", "r.protocol", "r.variants_json", "r.priority", "r.weight",
+			"r.enabled", "r.upstream_delisted", "r.purchase_price_json AS purchase_json",
+			"r.created_at", "r.updated_at",
+		).
+		Joins("JOIN ai.channel ch ON ch.id = r.channel_id").
+		Where("r.upstream_delisted = ?", false).
+		Order("r.priority ASC, r.weight DESC, r.created_at ASC").
+		Scan(&rRows).Error
 	if err != nil {
 		return nil, err
 	}
@@ -618,6 +689,7 @@ func (s *Store) ListLogicalModels(ctx context.Context, onlyAvailable bool) ([]mo
 		if !ok {
 			continue
 		}
+		activeCreds := activeCredsByChannel[rr.ChannelID]
 		rt := model.LogicalModelRoute{
 			ID:                  rr.ID,
 			RevisionID:          rr.RevisionID,
@@ -627,7 +699,7 @@ func (s *Store) ListLogicalModels(ctx context.Context, onlyAvailable bool) ([]mo
 			ChannelAPIFormat:    model.APIFormat(rr.ChannelAPIFormat),
 			ChannelBaseURL:      rr.ChannelBaseURL,
 			ChannelEnabled:      rr.ChannelEnabled,
-			HasActiveCredential: rr.ActiveCreds > 0,
+			HasActiveCredential: activeCreds > 0,
 			UpstreamModelID:     rr.UpstreamModelID,
 			Protocol:            model.Protocol(rr.Protocol),
 			Priority:            rr.Priority,
@@ -651,7 +723,7 @@ func (s *Store) ListLogicalModels(ctx context.Context, onlyAvailable bool) ([]mo
 		}
 		models[idx].Routes = append(models[idx].Routes, rt)
 		models[idx].ConfiguredRoutes = append(models[idx].ConfiguredRoutes, rt)
-		if rt.Enabled && rt.ChannelEnabled && rr.ActiveCreds > 0 && !rt.UpstreamDelisted {
+		if rt.Enabled && rt.ChannelEnabled && activeCreds > 0 && !rt.UpstreamDelisted {
 			hasHealthyRoute[idx] = true
 		}
 	}
@@ -721,46 +793,42 @@ type RoutePatchInput struct {
 	PurchasePrice *model.PriceSpec            `json:"purchase_price,omitempty"`
 }
 
-// UpdateLogicalModel updates logical model metadata, global Switch, unified pricing, and route ordering for all capabilities.
+// UpdateLogicalModel updates logical model metadata, global Switch, unified pricing, and route ordering.
 func (s *Store) UpdateLogicalModel(ctx context.Context, modelID uuid.UUID, in UpdateLogicalModelInput) error {
+	now := time.Now().UTC()
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var row struct {
-			ActiveRevisionID *uuid.UUID
-			Capability       model.Capability
-			PricingMode      string
-			SaleTariffJSON   []byte
-		}
-		if err := tx.Raw(`SELECT active_revision_id, capability, pricing_mode, sale_tariff_json FROM ai.logical_model WHERE id=? AND archived_at IS NULL FOR UPDATE`, modelID).Scan(&row).Error; err != nil {
+		var lmRec logicalModelRecord
+		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("id = ? AND archived_at IS NULL", modelID).
+			Take(&lmRec).Error
+		if err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return model.ErrNotFound
+			}
 			return err
 		}
-		activeRevID := row.ActiveRevisionID
-		if activeRevID == nil {
+		if lmRec.ActiveRevisionID == nil {
 			return model.ErrNotFound
 		}
+		activeRevID := *lmRec.ActiveRevisionID
+
+		updates := map[string]any{"updated_at": now}
 		if in.Name != nil {
-			if err := tx.Exec(`UPDATE ai.logical_model SET name = ?, updated_at = clock_timestamp() WHERE id = ?`, strings.TrimSpace(*in.Name), modelID).Error; err != nil {
-				return err
-			}
+			updates["name"] = strings.TrimSpace(*in.Name)
 		}
 		if in.Description != nil {
-			if err := tx.Exec(`UPDATE ai.logical_model SET description = ?, updated_at = clock_timestamp() WHERE id = ?`, strings.TrimSpace(*in.Description), modelID).Error; err != nil {
-				return err
-			}
+			updates["description"] = strings.TrimSpace(*in.Description)
 		}
 		if in.Enabled != nil {
-			if err := tx.Exec(`UPDATE ai.logical_model SET enabled = ?, updated_at = clock_timestamp() WHERE id = ?`, *in.Enabled, modelID).Error; err != nil {
-				return err
-			}
+			updates["enabled"] = *in.Enabled
 		}
 		if in.SortOrder != nil {
-			if err := tx.Exec(`UPDATE ai.logical_model SET sort_order = ?, updated_at = clock_timestamp() WHERE id = ?`, *in.SortOrder, modelID).Error; err != nil {
-				return err
-			}
+			updates["sort_order"] = *in.SortOrder
 		}
 
 		pricingChanged := in.PricingMode != nil || in.SaleMultiplier != nil || in.SaleTariff != nil || in.SalePrice != nil
 		if pricingChanged {
-			effMode := model.PricingMode(row.PricingMode)
+			effMode := model.PricingMode(lmRec.PricingMode)
 			if in.PricingMode != nil {
 				effMode = *in.PricingMode
 			}
@@ -768,10 +836,10 @@ func (s *Store) UpdateLogicalModel(ctx context.Context, modelID uuid.UUID, in Up
 			if in.SaleTariff != nil {
 				effTariff = in.SaleTariff
 			} else if in.SalePrice != nil {
-				effTariff = TariffFromPriceSpec(row.Capability, in.SalePrice)
-			} else if len(row.SaleTariffJSON) > 2 {
+				effTariff = TariffFromPriceSpec(model.Capability(lmRec.Capability), in.SalePrice)
+			} else if len(lmRec.SaleTariffJSON) > 2 {
 				var existing model.TariffSpec
-				if json.Unmarshal(row.SaleTariffJSON, &existing) == nil && existing.Kind != "" {
+				if json.Unmarshal(lmRec.SaleTariffJSON, &existing) == nil && existing.Kind != "" {
 					effTariff = &existing
 				}
 			}
@@ -781,67 +849,51 @@ func (s *Store) UpdateLogicalModel(ctx context.Context, modelID uuid.UUID, in Up
 					effTariff.Multiplier = multStr
 				}
 				if multStr == "" {
-					if err := tx.Exec(`UPDATE ai.logical_model SET sale_multiplier = NULL WHERE id = ?`, modelID).Error; err != nil {
-						return err
-					}
+					updates["sale_multiplier"] = nil
 				} else {
-					if err := tx.Exec(`UPDATE ai.logical_model SET sale_multiplier = ?::numeric WHERE id = ?`, multStr, modelID).Error; err != nil {
-						return err
-					}
+					updates["sale_multiplier"] = multStr
 				}
 			}
-			tariffJSON := "{}"
-			if effTariff != nil {
-				raw, _ := json.Marshal(effTariff)
-				tariffJSON = string(raw)
-			}
-			ready := pricing.IsPricingReady(effMode, effTariff)
-			if err := tx.Exec(`
-				UPDATE ai.logical_model
-				SET pricing_mode = ?,
-				    sale_tariff_json = ?::jsonb,
-				    pricing_ready = ?,
-				    updated_at = clock_timestamp()
-				WHERE id = ?
-			`, string(effMode), tariffJSON, ready, modelID).Error; err != nil {
-				return err
-			}
+			updates["pricing_mode"] = string(effMode)
+			updates["sale_tariff_json"] = marshalJSONB(effTariff, "{}")
+			updates["pricing_ready"] = pricing.IsPricingReady(effMode, effTariff)
 		}
 		if in.SalePrice != nil {
-			raw, _ := json.Marshal(in.SalePrice)
-			if err := tx.Exec(`UPDATE ai.logical_model SET sale_price_json = ?::jsonb, updated_at = clock_timestamp() WHERE id = ?`, string(raw), modelID).Error; err != nil {
+			updates["sale_price_json"] = marshalJSONB(in.SalePrice, "{}")
+		}
+		if len(updates) > 1 {
+			if err := tx.Model(&logicalModelRecord{}).Where("id = ?", modelID).Updates(updates).Error; err != nil {
 				return err
 			}
 		}
+
 		if in.DefaultOptions != nil {
-			raw, _ := json.Marshal(in.DefaultOptions)
-			if err := tx.Exec(`UPDATE ai.logical_model_revision SET default_options_json = ?::jsonb WHERE id = ?`, string(raw), *activeRevID).Error; err != nil {
+			if err := tx.Model(&logicalModelRevisionRecord{}).
+				Where("id = ?", activeRevID).
+				Update("default_options_json", marshalJSONB(in.DefaultOptions, "{}")).Error; err != nil {
 				return err
 			}
 		}
+
 		for _, rp := range in.Routes {
 			w := rp.Weight
 			if w <= 0 {
 				w = 100
 			}
-			vJSON, _ := json.Marshal(nonNilVariants(rp.Variants))
+			routeUpdates := map[string]any{
+				"priority":      rp.Priority,
+				"weight":        w,
+				"enabled":       rp.Enabled,
+				"variants_json": marshalJSONB(nonNilVariants(rp.Variants), "[]"),
+				"updated_at":    now,
+			}
 			if rp.PurchasePrice != nil {
-				pJSON, _ := json.Marshal(rp.PurchasePrice)
-				if err := tx.Exec(`
-					UPDATE ai.logical_model_route
-					SET priority = ?, weight = ?, enabled = ?, variants_json = ?::jsonb, purchase_price_json = ?::jsonb, updated_at = clock_timestamp()
-					WHERE id = ? AND revision_id = ?
-				`, rp.Priority, w, rp.Enabled, string(vJSON), string(pJSON), rp.ID, *activeRevID).Error; err != nil {
-					return err
-				}
-			} else {
-				if err := tx.Exec(`
-					UPDATE ai.logical_model_route
-					SET priority = ?, weight = ?, enabled = ?, variants_json = ?::jsonb, updated_at = clock_timestamp()
-					WHERE id = ? AND revision_id = ?
-				`, rp.Priority, w, rp.Enabled, string(vJSON), rp.ID, *activeRevID).Error; err != nil {
-					return err
-				}
+				routeUpdates["purchase_price_json"] = marshalJSONB(rp.PurchasePrice, "{}")
+			}
+			if err := tx.Model(&logicalModelRouteRecord{}).
+				Where("id = ? AND revision_id = ?", rp.ID, activeRevID).
+				Updates(routeUpdates).Error; err != nil {
+				return err
 			}
 		}
 		return nil
@@ -879,144 +931,138 @@ func (s *Store) AddModelRoute(ctx context.Context, modelID uuid.UUID, in AddMode
 		enabled = *in.Enabled
 	}
 
-	var createdRow struct {
-		ID uuid.UUID
-	}
+	var savedRoute logicalModelRouteRecord
+	var chRec channelRecord
+	now := time.Now().UTC()
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var mRow struct {
-			ActiveRevisionID *uuid.UUID
-			Capability       model.Capability
+		var lmRec logicalModelRecord
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("id = ? AND archived_at IS NULL", modelID).
+			Take(&lmRec).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return model.ErrNotFound
+			}
+			return err
 		}
-		res := tx.Raw(`SELECT active_revision_id, capability FROM ai.logical_model WHERE id = ? AND archived_at IS NULL FOR UPDATE`, modelID).Scan(&mRow)
-		if res.Error != nil {
-			return res.Error
-		}
-		if res.RowsAffected == 0 || mRow.ActiveRevisionID == nil {
+		if lmRec.ActiveRevisionID == nil {
 			return model.ErrNotFound
 		}
 
-		var chRow struct {
-			ID        uuid.UUID
-			PresetID  string
-			APIFormat model.APIFormat
-		}
-		chRes := tx.Raw(`SELECT id, preset_id, api_format FROM ai.channel WHERE id = ? AND deleted_at IS NULL`, in.ChannelID).Scan(&chRow)
-		if chRes.Error != nil {
-			return chRes.Error
-		}
-		if chRes.RowsAffected == 0 {
-			return model.ErrNotFound
+		if err := tx.Where("id = ? AND deleted_at IS NULL", in.ChannelID).
+			Take(&chRec).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return model.ErrNotFound
+			}
+			return err
 		}
 
 		proto := in.Protocol
 		if proto == "" {
-			proto = DefaultProtocolFor(chRow.PresetID, chRow.APIFormat, mRow.Capability)
+			proto = DefaultProtocolFor(chRec.PresetID, model.APIFormat(chRec.APIFormat), model.Capability(lmRec.Capability))
 		}
 
-		return tx.Raw(`
-			INSERT INTO ai.logical_model_route(
-				id, revision_id, channel_id, upstream_model_id, protocol,
-				priority, weight, enabled, upstream_delisted
-			)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, false)
-			ON CONFLICT (revision_id, channel_id, upstream_model_id) DO UPDATE SET
-				protocol = EXCLUDED.protocol,
-				priority = EXCLUDED.priority,
-				weight = EXCLUDED.weight,
-				enabled = EXCLUDED.enabled,
-				upstream_delisted = false,
-				updated_at = clock_timestamp()
-			RETURNING id
-		`, uuid.New(), *mRow.ActiveRevisionID, in.ChannelID, upID, string(proto), in.Priority, weight, enabled).Scan(&createdRow).Error
+		rec := logicalModelRouteRecord{
+			ID:                uuid.New(),
+			RevisionID:        *lmRec.ActiveRevisionID,
+			ChannelID:         in.ChannelID,
+			UpstreamModelID:   upID,
+			Protocol:          string(proto),
+			VariantsJSON:      []byte("[]"),
+			Priority:          in.Priority,
+			Weight:            weight,
+			Enabled:           enabled,
+			UpstreamDelisted:  false,
+			PurchasePriceJSON: []byte("{}"),
+			CreatedAt:         now,
+			UpdatedAt:         now,
+		}
+		if err := tx.Clauses(clause.OnConflict{
+			Columns: []clause.Column{
+				{Name: "revision_id"},
+				{Name: "channel_id"},
+				{Name: "upstream_model_id"},
+			},
+			DoUpdates: clause.Assignments(map[string]any{
+				"protocol":          string(proto),
+				"priority":          in.Priority,
+				"weight":            weight,
+				"enabled":           enabled,
+				"upstream_delisted": false,
+				"updated_at":        now,
+			}),
+		}).Create(&rec).Error; err != nil {
+			return err
+		}
+
+		return tx.Where("revision_id = ? AND channel_id = ? AND upstream_model_id = ?", *lmRec.ActiveRevisionID, in.ChannelID, upID).
+			Take(&savedRoute).Error
 	})
 	if err != nil {
 		return model.LogicalModelRoute{}, err
 	}
-	createdID := createdRow.ID
 
-	var rr struct {
-		ID               uuid.UUID
-		RevisionID       uuid.UUID
-		ChannelID        uuid.UUID
-		ChannelName      string
-		ChannelPresetID  string
-		ChannelAPIFormat string
-		ChannelBaseURL   string
-		ChannelEnabled   bool
-		ActiveCreds      int
-		UpstreamModelID  string
-		Protocol         string
-		Priority         int
-		Weight           int
-		Enabled          bool
-		UpstreamDelisted bool
-		CreatedAt        time.Time
-		UpdatedAt        time.Time
-	}
-	err = s.db.WithContext(ctx).Raw(`
-		SELECT r.id, r.revision_id, r.channel_id, ch.name AS channel_name, ch.preset_id AS channel_preset_id,
-		       ch.api_format AS channel_api_format, ch.base_url AS channel_base_url,
-		       (ch.enabled AND ch.deleted_at IS NULL) AS channel_enabled,
-		       (SELECT count(*) FROM ai.channel_credential cr WHERE cr.channel_id = ch.id AND cr.state = 'active') AS active_creds,
-		       r.upstream_model_id, r.protocol, r.priority, r.weight, r.enabled,
-		       r.upstream_delisted, r.created_at, r.updated_at
-		FROM ai.logical_model_route r
-		JOIN ai.channel ch ON ch.id = r.channel_id
-		WHERE r.id = ?
-	`, createdID).Scan(&rr).Error
-	if err != nil {
+	var activeCreds int64
+	if err := s.db.WithContext(ctx).
+		Model(&channelCredentialRecord{}).
+		Where("channel_id = ? AND state = ?", chRec.ID, string(model.CredentialActive)).
+		Count(&activeCreds).Error; err != nil {
 		return model.LogicalModelRoute{}, err
 	}
+
 	return model.LogicalModelRoute{
-		ID:                  rr.ID,
-		RevisionID:          rr.RevisionID,
-		ChannelID:           rr.ChannelID,
-		ChannelName:         rr.ChannelName,
-		ChannelPresetID:     rr.ChannelPresetID,
-		ChannelAPIFormat:    model.APIFormat(rr.ChannelAPIFormat),
-		ChannelBaseURL:      rr.ChannelBaseURL,
-		ChannelEnabled:      rr.ChannelEnabled,
-		HasActiveCredential: rr.ActiveCreds > 0,
-		UpstreamModelID:     rr.UpstreamModelID,
-		Protocol:            model.Protocol(rr.Protocol),
-		Priority:            rr.Priority,
-		Weight:              rr.Weight,
-		Enabled:             rr.Enabled,
-		UpstreamDelisted:    rr.UpstreamDelisted,
-		CreatedAt:           rr.CreatedAt,
-		UpdatedAt:           rr.UpdatedAt,
+		ID:                  savedRoute.ID,
+		RevisionID:          savedRoute.RevisionID,
+		ChannelID:           savedRoute.ChannelID,
+		ChannelName:         chRec.Name,
+		ChannelPresetID:     chRec.PresetID,
+		ChannelAPIFormat:    model.APIFormat(chRec.APIFormat),
+		ChannelBaseURL:      chRec.BaseURL,
+		ChannelEnabled:      chRec.Enabled && chRec.DeletedAt == nil,
+		HasActiveCredential: activeCreds > 0,
+		UpstreamModelID:     savedRoute.UpstreamModelID,
+		Protocol:            model.Protocol(savedRoute.Protocol),
+		Priority:            savedRoute.Priority,
+		Weight:              savedRoute.Weight,
+		Enabled:             savedRoute.Enabled,
+		UpstreamDelisted:    savedRoute.UpstreamDelisted,
+		CreatedAt:           savedRoute.CreatedAt,
+		UpdatedAt:           savedRoute.UpdatedAt,
 	}, nil
 }
 
 // DeleteModelRoute removes an unreferenced route from a logical model, or delists it if historical requests reference it.
 func (s *Store) DeleteModelRoute(ctx context.Context, modelID, routeID uuid.UUID) error {
+	now := time.Now().UTC()
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var mRow struct {
-			ActiveRevisionID *uuid.UUID
-		}
-		res := tx.Raw(`SELECT active_revision_id FROM ai.logical_model WHERE id = ? AND archived_at IS NULL FOR UPDATE`, modelID).Scan(&mRow)
-		if res.Error != nil {
-			return res.Error
-		}
-		if res.RowsAffected == 0 || mRow.ActiveRevisionID == nil {
-			return model.ErrNotFound
-		}
-		revID := *mRow.ActiveRevisionID
-		var refCount int64
-		if err := tx.Raw(`
-			SELECT (
-				(SELECT count(*) FROM ai.gateway_request WHERE route_id = ?) +
-				(SELECT count(*) FROM ai.gateway_attempt WHERE route_id = ?)
-			)
-		`, routeID, routeID).Scan(&refCount).Error; err != nil {
+		var lmRec logicalModelRecord
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("id = ? AND archived_at IS NULL", modelID).
+			Take(&lmRec).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return model.ErrNotFound
+			}
 			return err
 		}
-		if refCount > 0 {
-			q := tx.Exec(`
-				UPDATE ai.logical_model_route
-				SET enabled = false, upstream_delisted = true, updated_at = clock_timestamp()
-				WHERE id = ? AND revision_id = ?
-			`, routeID, revID)
+		if lmRec.ActiveRevisionID == nil {
+			return model.ErrNotFound
+		}
+		revID := *lmRec.ActiveRevisionID
+
+		var reqRefs, attRefs int64
+		if err := tx.Model(&gatewayRequestRecord{}).Where("route_id = ?", routeID).Count(&reqRefs).Error; err != nil {
+			return err
+		}
+		if err := tx.Model(&gatewayAttemptRecord{}).Where("route_id = ?", routeID).Count(&attRefs).Error; err != nil {
+			return err
+		}
+		if reqRefs+attRefs > 0 {
+			q := tx.Model(&logicalModelRouteRecord{}).
+				Where("id = ? AND revision_id = ?", routeID, revID).
+				Updates(map[string]any{
+					"enabled":           false,
+					"upstream_delisted": true,
+					"updated_at":        now,
+				})
 			if q.Error != nil {
 				return q.Error
 			}
@@ -1025,7 +1071,7 @@ func (s *Store) DeleteModelRoute(ctx context.Context, modelID, routeID uuid.UUID
 			}
 			return nil
 		}
-		q := tx.Exec(`DELETE FROM ai.logical_model_route WHERE id = ? AND revision_id = ?`, routeID, revID)
+		q := tx.Where("id = ? AND revision_id = ?", routeID, revID).Delete(&logicalModelRouteRecord{})
 		if q.Error != nil {
 			return q.Error
 		}
@@ -1038,30 +1084,33 @@ func (s *Store) DeleteModelRoute(ctx context.Context, modelID, routeID uuid.UUID
 
 // DeleteLogicalModel archives a logical model and disables its active routes without affecting historical billing records.
 func (s *Store) DeleteLogicalModel(ctx context.Context, modelID uuid.UUID) error {
+	now := time.Now().UTC()
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var row struct {
-			ActiveRevisionID *uuid.UUID
-		}
-		res := tx.Raw(`SELECT active_revision_id FROM ai.logical_model WHERE id = ? AND archived_at IS NULL FOR UPDATE`, modelID).Scan(&row)
-		if res.Error != nil {
-			return res.Error
-		}
-		if res.RowsAffected == 0 {
-			return model.ErrNotFound
-		}
-		if err := tx.Exec(`
-			UPDATE ai.logical_model
-			SET enabled = false, archived_at = clock_timestamp(), updated_at = clock_timestamp()
-			WHERE id = ?
-		`, modelID).Error; err != nil {
+		var lmRec logicalModelRecord
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("id = ? AND archived_at IS NULL", modelID).
+			Take(&lmRec).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return model.ErrNotFound
+			}
 			return err
 		}
-		if row.ActiveRevisionID != nil {
-			if err := tx.Exec(`
-				UPDATE ai.logical_model_route
-				SET enabled = false, updated_at = clock_timestamp()
-				WHERE revision_id = ?
-			`, *row.ActiveRevisionID).Error; err != nil {
+		if err := tx.Model(&logicalModelRecord{}).
+			Where("id = ?", modelID).
+			Updates(map[string]any{
+				"enabled":     false,
+				"archived_at": now,
+				"updated_at":  now,
+			}).Error; err != nil {
+			return err
+		}
+		if lmRec.ActiveRevisionID != nil {
+			if err := tx.Model(&logicalModelRouteRecord{}).
+				Where("revision_id = ?", *lmRec.ActiveRevisionID).
+				Updates(map[string]any{
+					"enabled":    false,
+					"updated_at": now,
+				}).Error; err != nil {
 				return err
 			}
 		}
@@ -1113,17 +1162,19 @@ func (s *Store) LoadModelCandidates(ctx context.Context, modelCode string) (mode
 		CapSpecJSON      []byte
 		DefaultOptsJSON  []byte
 	}
-	q := s.db.WithContext(ctx).Raw(`
-		SELECT m.id, m.code, m.name, m.icon, m.capability, m.enabled, m.active_revision_id,
-		       m.pricing_mode, m.sale_price_json,
-		       COALESCE(rev.capability_spec_json, '{}'::jsonb) AS cap_spec_json,
-		       COALESCE(rev.default_options_json, '{}'::jsonb) AS default_opts_json
-		FROM ai.logical_model m
-		LEFT JOIN ai.logical_model_revision rev ON rev.id = m.active_revision_id
-		WHERE m.archived_at IS NULL AND m.enabled = true
-		  AND (m.code = ? OR m.legacy_model_ids_json ? ?)
-		LIMIT 1
-	`, code, code).Scan(&mRow)
+	q := s.db.WithContext(ctx).
+		Table("ai.logical_model AS m").
+		Select(
+			"m.id", "m.code", "m.name", "m.icon", "m.capability", "m.enabled",
+			"m.active_revision_id", "m.pricing_mode", "m.sale_price_json",
+			"COALESCE(rev.capability_spec_json, '{}'::jsonb) AS cap_spec_json",
+			"COALESCE(rev.default_options_json, '{}'::jsonb) AS default_opts_json",
+		).
+		Joins("LEFT JOIN ai.logical_model_revision rev ON rev.id = m.active_revision_id").
+		Where("m.archived_at IS NULL AND m.enabled = ?", true).
+		Where("m.code = ? OR m.legacy_model_ids_json ? ?", code, code).
+		Limit(1).
+		Scan(&mRow)
 	if q.Error != nil {
 		return model.LogicalModel{}, nil, q.Error
 	}
@@ -1167,19 +1218,23 @@ func (s *Store) LoadModelCandidates(ctx context.Context, modelCode string) (mode
 		RPMLimit         int
 		CredWeight       int
 	}
-	err := s.db.WithContext(ctx).Raw(`
-		SELECT r.id AS route_id, ch.id AS channel_id, ch.name AS channel_name, ch.preset_id AS channel_preset_id,
-		       ch.api_format AS channel_api_format, ch.base_url AS channel_base_url,
-		       ch.headers_json AS channel_headers, ch.extra_config AS channel_extra,
-		       r.upstream_model_id, r.protocol, r.variants_json, r.priority, r.weight AS route_weight,
-		       cr.id AS cred_id, cr.name AS cred_name, cr.key_last4, cr.key_id, cr.ciphertext,
-		       cr.quota_group, cr.max_concurrency, cr.rpm_limit, cr.weight AS cred_weight
-		FROM ai.logical_model_route r
-		JOIN ai.channel ch ON ch.id = r.channel_id AND ch.enabled = true AND ch.deleted_at IS NULL
-		JOIN ai.channel_credential cr ON cr.channel_id = ch.id AND cr.state = 'active'
-		WHERE r.revision_id = ? AND r.enabled = true AND r.upstream_delisted = false
-		ORDER BY r.priority ASC, r.weight DESC, cr.weight DESC
-	`, *mRow.ActiveRevisionID).Scan(&cRows).Error
+	err := s.db.WithContext(ctx).
+		Table("ai.logical_model_route AS r").
+		Select(
+			"r.id AS route_id", "ch.id AS channel_id", "ch.name AS channel_name",
+			"ch.preset_id AS channel_preset_id", "ch.api_format AS channel_api_format",
+			"ch.base_url AS channel_base_url", "ch.headers_json AS channel_headers",
+			"ch.extra_config AS channel_extra", "r.upstream_model_id", "r.protocol",
+			"r.variants_json", "r.priority", "r.weight AS route_weight",
+			"cr.id AS cred_id", "cr.name AS cred_name", "cr.key_last4", "cr.key_id",
+			"cr.ciphertext", "cr.quota_group", "cr.max_concurrency", "cr.rpm_limit",
+			"cr.weight AS cred_weight",
+		).
+		Joins("JOIN ai.channel ch ON ch.id = r.channel_id AND ch.enabled = true AND ch.deleted_at IS NULL").
+		Joins("JOIN ai.channel_credential cr ON cr.channel_id = ch.id AND cr.state = ?", string(model.CredentialActive)).
+		Where("r.revision_id = ? AND r.enabled = ? AND r.upstream_delisted = ?", *mRow.ActiveRevisionID, true, false).
+		Order("r.priority ASC, r.weight DESC, cr.weight DESC").
+		Scan(&cRows).Error
 	if err != nil {
 		return model.LogicalModel{}, nil, err
 	}
@@ -1229,53 +1284,86 @@ func (s *Store) UnsealCredential(cred model.Credential) (model.CredentialSecret,
 
 // RecordRequestStart inserts an audit row in ai.gateway_request.
 func (s *Store) RecordRequestStart(ctx context.Context, reqID uuid.UUID, scopeID, actorID, projectID, runID *uuid.UUID, origin, idempKey, modelCode string, revID *uuid.UUID, capability model.Capability, stream bool) error {
-	return s.db.WithContext(ctx).Exec(`
-		INSERT INTO ai.gateway_request(id, scope_id, actor_id, project_id, run_id, origin, idempotency_key, model_code, revision_id, capability, stream, state)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'sending')
-	`, reqID, scopeID, actorID, projectID, runID, origin, idempKey, modelCode, revID, string(capability), stream).Error
+	now := time.Now().UTC()
+	rec := gatewayRequestRecord{
+		ID:               reqID,
+		ScopeID:          scopeID,
+		ActorID:          actorID,
+		ProjectID:        projectID,
+		RunID:            runID,
+		Origin:           origin,
+		IdempotencyKey:   idempKey,
+		ModelCode:        modelCode,
+		RevisionID:       revID,
+		Capability:       string(capability),
+		Stream:           stream,
+		State:            "sending",
+		UsageSummaryJSON: []byte("{}"),
+		CreatedAt:        now,
+		UpdatedAt:        now,
+	}
+	return s.db.WithContext(ctx).Create(&rec).Error
 }
 
 // RecordAttempt inserts or updates an attempt audit record.
 func (s *Store) RecordAttempt(ctx context.Context, a model.AttemptRecord) error {
-	usageJSON, _ := json.Marshal(a.Usage)
-	if len(usageJSON) == 0 || string(usageJSON) == "null" {
-		usageJSON = []byte("{}")
+	rec := gatewayAttemptRecord{
+		ID:                    a.ID,
+		RequestID:             a.RequestID,
+		AttemptNo:             a.AttemptNo,
+		ChannelID:             a.ChannelID,
+		ChannelName:           a.ChannelName,
+		RouteID:               a.RouteID,
+		CredentialID:          a.CredentialID,
+		ResolvedUpstreamModel: a.ResolvedUpstreamModel,
+		Protocol:              a.Protocol,
+		UpstreamRequestID:     a.UpstreamRequestID,
+		UpstreamTaskID:        a.UpstreamTaskID,
+		State:                 a.State,
+		FailureCode:           a.FailureCode,
+		FailureMessage:        a.FailureMessage,
+		LatencyMS:             a.LatencyMS,
+		TTFTMS:                a.TTFTMS,
+		UsageJSON:             marshalJSONB(a.Usage, "{}"),
+		PurchaseMicros:        a.PurchaseMicros,
+		StartedAt:             a.StartedAt,
+		FinishedAt:            a.FinishedAt,
 	}
-	return s.db.WithContext(ctx).Exec(`
-		INSERT INTO ai.gateway_attempt(
-			id, request_id, attempt_no, channel_id, channel_name, route_id, credential_id,
-			resolved_upstream_model, protocol, upstream_request_id, upstream_task_id,
-			state, failure_code, failure_message, latency_ms, ttft_ms, usage_json, purchase_micros,
-			started_at, finished_at
-		)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?)
-		ON CONFLICT (request_id, attempt_no) DO UPDATE SET
-			upstream_request_id = EXCLUDED.upstream_request_id,
-			upstream_task_id = EXCLUDED.upstream_task_id,
-			state = EXCLUDED.state,
-			failure_code = EXCLUDED.failure_code,
-			failure_message = EXCLUDED.failure_message,
-			latency_ms = EXCLUDED.latency_ms,
-			ttft_ms = EXCLUDED.ttft_ms,
-			usage_json = EXCLUDED.usage_json,
-			purchase_micros = EXCLUDED.purchase_micros,
-			finished_at = EXCLUDED.finished_at
-	`, a.ID, a.RequestID, a.AttemptNo, a.ChannelID, a.ChannelName, a.RouteID, a.CredentialID,
-		a.ResolvedUpstreamModel, a.Protocol, a.UpstreamRequestID, a.UpstreamTaskID,
-		a.State, a.FailureCode, a.FailureMessage, a.LatencyMS, a.TTFTMS, string(usageJSON), a.PurchaseMicros,
-		a.StartedAt, a.FinishedAt).Error
+	return s.db.WithContext(ctx).
+		Clauses(clause.OnConflict{
+			Columns: []clause.Column{{Name: "request_id"}, {Name: "attempt_no"}},
+			DoUpdates: clause.Assignments(map[string]any{
+				"upstream_request_id": rec.UpstreamRequestID,
+				"upstream_task_id":    rec.UpstreamTaskID,
+				"state":               rec.State,
+				"failure_code":        rec.FailureCode,
+				"failure_message":     rec.FailureMessage,
+				"latency_ms":          rec.LatencyMS,
+				"ttft_ms":             rec.TTFTMS,
+				"usage_json":          rec.UsageJSON,
+				"purchase_micros":     rec.PurchaseMicros,
+				"finished_at":         rec.FinishedAt,
+			}),
+		}).
+		Create(&rec).Error
 }
 
 // FinalizeRequest updates the terminal state and latency of ai.gateway_request.
 func (s *Store) FinalizeRequest(ctx context.Context, reqID uuid.UUID, state, errCode, errMsg string, latencyMS int, charged int64) error {
-	return s.db.WithContext(ctx).Exec(`
-		UPDATE ai.gateway_request
-		SET state = ?, error_code = ?, error_message = ?, total_latency_ms = ?, charged_credits = ?, updated_at = clock_timestamp()
-		WHERE id = ?
-	`, state, errCode, errMsg, latencyMS, charged, reqID).Error
+	return s.db.WithContext(ctx).
+		Model(&gatewayRequestRecord{}).
+		Where("id = ?", reqID).
+		Updates(map[string]any{
+			"state":            state,
+			"error_code":       errCode,
+			"error_message":    errMsg,
+			"total_latency_ms": latencyMS,
+			"charged_credits":  charged,
+			"updated_at":       time.Now().UTC(),
+		}).Error
 }
 
-// ListRequests queries the indexed ai.gateway_request log (most recent 100, or filtered by id/model/state).
+// ListRequests queries the indexed ai.gateway_request_history log (most recent 100, or filtered by id/model/state).
 func (s *Store) ListRequests(ctx context.Context, filterID *uuid.UUID, modelFilter, stateFilter string) ([]model.RequestLogRecord, error) {
 	var rows []struct {
 		ID             uuid.UUID
@@ -1293,23 +1381,28 @@ func (s *Store) ListRequests(ctx context.Context, filterID *uuid.UUID, modelFilt
 		Channels       string
 		Credits        *model.RequestCredits `gorm:"embedded"`
 	}
-	err := s.db.WithContext(ctx).Raw(`
-		SELECT r.id, r.created_at, r.model_code, r.capability, r.origin, r.stream, r.state,
-		       r.charged_credits, r.error_code, r.error_message, r.total_latency_ms,
-         c.reserved_micros/100000 AS reserved, c.authorized_credits AS authorized,
-         c.held_micros/100000 AS held, c.released_micros/100000 AS released,
-         c.extra_charged, c.overage_credits AS overage,
-		       COALESCE((SELECT count(*) FROM ai.gateway_attempt_history a WHERE a.request_id = r.id), 0) AS attempt_count,
-		       COALESCE((SELECT string_agg(DISTINCT a.channel_name, ', ') FROM ai.gateway_attempt_history a WHERE a.request_id = r.id AND a.channel_name <> ''), '') AS channels
-		FROM ai.gateway_request_history r
-  LEFT JOIN ai.call_cost c ON c.request_id = r.id
-		WHERE (?::uuid IS NULL OR r.id = ?)
-		  AND (? = '' OR r.model_code ILIKE '%' || ? || '%')
-		  AND (? = '' OR r.state = ?)
-		ORDER BY r.created_at DESC, r.id DESC
-		LIMIT 100
-	`, filterID, filterID, strings.TrimSpace(modelFilter), strings.TrimSpace(modelFilter), strings.TrimSpace(stateFilter), strings.TrimSpace(stateFilter)).Scan(&rows).Error
-	if err != nil {
+	q := s.db.WithContext(ctx).
+		Table("ai.gateway_request_history AS r").
+		Select(
+			"r.id", "r.created_at", "r.model_code", "r.capability", "r.origin", "r.stream", "r.state",
+			"r.charged_credits", "r.error_code", "r.error_message", "r.total_latency_ms",
+			"c.reserved_micros/100000 AS reserved", "c.authorized_credits AS authorized",
+			"c.held_micros/100000 AS held", "c.released_micros/100000 AS released",
+			"c.extra_charged", "c.overage_credits AS overage",
+			"COALESCE((SELECT count(*) FROM ai.gateway_attempt_history a WHERE a.request_id = r.id), 0) AS attempt_count",
+			"COALESCE((SELECT string_agg(DISTINCT a.channel_name, ', ') FROM ai.gateway_attempt_history a WHERE a.request_id = r.id AND a.channel_name <> ''), '') AS channels",
+		).
+		Joins("LEFT JOIN ai.call_cost c ON c.request_id = r.id")
+	if filterID != nil {
+		q = q.Where("r.id = ?", *filterID)
+	}
+	if mf := strings.TrimSpace(modelFilter); mf != "" {
+		q = q.Where("r.model_code ILIKE ?", "%"+mf+"%")
+	}
+	if sf := strings.TrimSpace(stateFilter); sf != "" {
+		q = q.Where("r.state = ?", sf)
+	}
+	if err := q.Order("r.created_at DESC, r.id DESC").Limit(100).Scan(&rows).Error; err != nil {
 		return nil, err
 	}
 	out := make([]model.RequestLogRecord, 0, len(rows))
@@ -1344,37 +1437,12 @@ func (s *Store) GetRequestDetail(ctx context.Context, id uuid.UUID) (model.Reque
 		return model.RequestLogRecord{}, model.ErrNotFound
 	}
 	rec := items[0]
-	var aRows []struct {
-		ID                    uuid.UUID
-		RequestID             uuid.UUID
-		AttemptNo             int
-		ChannelID             *uuid.UUID
-		ChannelName           string
-		RouteID               *uuid.UUID
-		CredentialID          *uuid.UUID
-		ResolvedUpstreamModel string
-		Protocol              string
-		UpstreamRequestID     string
-		UpstreamTaskID        string
-		State                 string
-		FailureCode           string
-		FailureMessage        string
-		LatencyMS             int
-		TTFTMS                int
-		UsageJSON             []byte
-		PurchaseMicros        int64
-		StartedAt             time.Time
-		FinishedAt            *time.Time
-	}
-	if err := s.db.WithContext(ctx).Raw(`
-		SELECT id, request_id, attempt_no, channel_id, channel_name, route_id, credential_id,
-		       resolved_upstream_model, protocol, upstream_request_id, upstream_task_id,
-		       state, failure_code, failure_message, latency_ms, ttft_ms, usage_json,
-		       purchase_micros, started_at, finished_at
-		FROM ai.gateway_attempt_history
-		WHERE request_id = ?
-		ORDER BY attempt_no ASC
-	`, id).Scan(&aRows).Error; err != nil {
+	var aRows []gatewayAttemptRecord
+	if err := s.db.WithContext(ctx).
+		Table("ai.gateway_attempt_history").
+		Where("request_id = ?", id).
+		Order("attempt_no ASC").
+		Find(&aRows).Error; err != nil {
 		return model.RequestLogRecord{}, err
 	}
 	for _, a := range aRows {
@@ -1436,16 +1504,25 @@ func (s *Store) insertCredentialWithIDTx(tx *gorm.DB, channelID, credID uuid.UUI
 	if weight <= 0 {
 		weight = 100
 	}
-	fp := s.keyring.Fingerprint(channelID.String(), in.Secret)
-	last4 := gwcrypto.MaskLast4(in.Secret)
 	now := time.Now().UTC()
-	return tx.Exec(`
-		INSERT INTO ai.channel_credential(
-			id, channel_id, name, key_last4, key_fingerprint, key_id, ciphertext,
-			quota_group, max_concurrency, rpm_limit, weight, state, last_verified_at
-		)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)
-	`, credID, channelID, name, last4, fp, keyID, ciphertext, strings.TrimSpace(in.QuotaGroup), maxConc, rpm, weight, now).Error
+	rec := channelCredentialRecord{
+		ID:             credID,
+		ChannelID:      channelID,
+		Name:           name,
+		KeyLast4:       gwcrypto.MaskLast4(in.Secret),
+		KeyFingerprint: s.keyring.Fingerprint(channelID.String(), in.Secret),
+		KeyID:          keyID,
+		Ciphertext:     ciphertext,
+		QuotaGroup:     strings.TrimSpace(in.QuotaGroup),
+		MaxConcurrency: maxConc,
+		RPMLimit:       rpm,
+		Weight:         weight,
+		State:          string(model.CredentialActive),
+		LastVerifiedAt: &now,
+		CreatedAt:      now,
+		UpdatedAt:      now,
+	}
+	return tx.Create(&rec).Error
 }
 
 func (s *Store) upsertChannelModelRouteTx(tx *gorm.DB, channelID uuid.UUID, presetID string, format model.APIFormat, sel model.ChannelModelSelection) error {
@@ -1468,49 +1545,55 @@ func (s *Store) upsertChannelModelRouteTx(tx *gorm.DB, channelID uuid.UUID, pres
 		displayName = enriched.DisplayName
 	}
 
-	var existing struct {
-		Capability       model.Capability
-		ID               uuid.UUID
-		ActiveRevisionID *uuid.UUID
-		PricingReady     bool
-		ArchivedAt       *time.Time
-	}
-	q := tx.Raw(`SELECT id, capability, active_revision_id, pricing_ready, archived_at FROM ai.logical_model WHERE code = ? LIMIT 1`, code).Scan(&existing)
-	if q.Error != nil {
-		return q.Error
+	var existing logicalModelRecord
+	err := tx.Where("code = ?", code).Take(&existing).Error
+	notFound := errors.Is(err, gorm.ErrRecordNotFound)
+	if err != nil && !notFound {
+		return err
 	}
 
 	autoTariff := TariffFromPriceSpec(capType, sel.PurchasePrice)
-	autoTariffJSON := "{}"
-	autoReady := false
-	if autoTariff != nil {
-		if raw, err := json.Marshal(autoTariff); err == nil {
-			autoTariffJSON = string(raw)
-		}
-		autoReady = pricing.IsPricingReady(model.PricingCatalogDefault, autoTariff)
-	}
+	autoTariffJSON := marshalJSONB(autoTariff, "{}")
+	autoReady := autoTariff != nil && pricing.IsPricingReady(model.PricingCatalogDefault, autoTariff)
+	now := time.Now().UTC()
 
 	var revID uuid.UUID
 	switch {
-	case q.RowsAffected == 0:
+	case notFound:
 		lmID := uuid.New()
 		revID = uuid.New()
 		icon := presetID
 		if p, ok := FindPreset(presetID); ok {
 			icon = p.Icon
 		}
-		capSpecJSON, _ := json.Marshal(nonNilAnyMap(sel.CapabilitySpec))
-		defOptsJSON, _ := json.Marshal(nonNilAnyMap(sel.DefaultOptions))
-		if err := tx.Exec(`
-			INSERT INTO ai.logical_model(id, code, name, icon, capability, enabled, active_revision_id, pricing_mode, sale_tariff_json, pricing_ready)
-			VALUES (?, ?, ?, ?, ?, true, ?, 'catalog_default', ?::jsonb, ?)
-		`, lmID, code, displayName, icon, string(capType), revID, autoTariffJSON, autoReady).Error; err != nil {
+		lmRec := logicalModelRecord{
+			ID:                 lmID,
+			Code:               code,
+			Name:               displayName,
+			Icon:               icon,
+			Capability:         string(capType),
+			Enabled:            true,
+			ActiveRevisionID:   &revID,
+			LegacyModelIDsJSON: []byte("[]"),
+			PricingMode:        string(model.PricingCatalogDefault),
+			SalePriceJSON:      []byte("{}"),
+			SaleTariffJSON:     autoTariffJSON,
+			PricingReady:       autoReady,
+			CreatedAt:          now,
+			UpdatedAt:          now,
+		}
+		if err := tx.Create(&lmRec).Error; err != nil {
 			return err
 		}
-		if err := tx.Exec(`
-			INSERT INTO ai.logical_model_revision(id, logical_model_id, version, capability_spec_json, default_options_json)
-			VALUES (?, ?, 1, ?::jsonb, ?::jsonb)
-		`, revID, lmID, string(capSpecJSON), string(defOptsJSON)).Error; err != nil {
+		revRec := logicalModelRevisionRecord{
+			ID:                 revID,
+			LogicalModelID:     lmID,
+			Version:            1,
+			CapabilitySpecJSON: marshalJSONB(nonNilAnyMap(sel.CapabilitySpec), "{}"),
+			DefaultOptionsJSON: marshalJSONB(nonNilAnyMap(sel.DefaultOptions), "{}"),
+			CreatedAt:          now,
+		}
+		if err := tx.Create(&revRec).Error; err != nil {
 			return err
 		}
 	case existing.ArchivedAt != nil:
@@ -1519,45 +1602,62 @@ func (s *Store) upsertChannelModelRouteTx(tx *gorm.DB, channelID uuid.UUID, pres
 			revID = *existing.ActiveRevisionID
 		} else {
 			revID = uuid.New()
-			if err := tx.Exec(`
-				INSERT INTO ai.logical_model_revision(id, logical_model_id, version) VALUES (?, ?, 1)
-			`, revID, existing.ID).Error; err != nil {
+			revRec := logicalModelRevisionRecord{
+				ID:                 revID,
+				LogicalModelID:     existing.ID,
+				Version:            1,
+				CapabilitySpecJSON: []byte("{}"),
+				DefaultOptionsJSON: []byte("{}"),
+				CreatedAt:          now,
+			}
+			if err := tx.Create(&revRec).Error; err != nil {
 				return err
 			}
 		}
-		if err := tx.Exec(`
-			UPDATE ai.logical_model
-			SET archived_at = NULL,
-			    enabled = true,
-			    name = ?,
-			    capability = ?,
-			    active_revision_id = ?,
-			    sale_tariff_json = CASE WHEN NOT pricing_ready AND ? THEN ?::jsonb ELSE sale_tariff_json END,
-			    pricing_ready = CASE WHEN NOT pricing_ready AND ? THEN true ELSE pricing_ready END,
-			    updated_at = clock_timestamp()
-			WHERE id = ?
-		`, displayName, string(capType), revID, autoReady, autoTariffJSON, autoReady, existing.ID).Error; err != nil {
+		restoreUpdates := map[string]any{
+			"archived_at":        nil,
+			"enabled":            true,
+			"name":               displayName,
+			"capability":         string(capType),
+			"active_revision_id": revID,
+			"updated_at":         now,
+		}
+		if !existing.PricingReady && autoReady {
+			restoreUpdates["sale_tariff_json"] = autoTariffJSON
+			restoreUpdates["pricing_ready"] = true
+		}
+		if err := tx.Model(&logicalModelRecord{}).Where("id = ?", existing.ID).Updates(restoreUpdates).Error; err != nil {
 			return err
 		}
-	case existing.Capability != capType:
+	case model.Capability(existing.Capability) != capType:
 		return model.ErrInvalid
 	case existing.ActiveRevisionID != nil:
 		revID = *existing.ActiveRevisionID
 		if !existing.PricingReady && autoReady {
-			_ = tx.Exec(`
-				UPDATE ai.logical_model
-				SET sale_tariff_json = ?::jsonb, pricing_ready = true, updated_at = clock_timestamp()
-				WHERE id = ? AND NOT pricing_ready
-			`, autoTariffJSON, existing.ID).Error
+			_ = tx.Model(&logicalModelRecord{}).
+				Where("id = ? AND pricing_ready = ?", existing.ID, false).
+				Updates(map[string]any{
+					"sale_tariff_json": autoTariffJSON,
+					"pricing_ready":    true,
+					"updated_at":       now,
+				}).Error
 		}
 	default:
 		revID = uuid.New()
-		if err := tx.Exec(`
-			INSERT INTO ai.logical_model_revision(id, logical_model_id, version) VALUES (?, ?, 1)
-		`, revID, existing.ID).Error; err != nil {
+		revRec := logicalModelRevisionRecord{
+			ID:                 revID,
+			LogicalModelID:     existing.ID,
+			Version:            1,
+			CapabilitySpecJSON: []byte("{}"),
+			DefaultOptionsJSON: []byte("{}"),
+			CreatedAt:          now,
+		}
+		if err := tx.Create(&revRec).Error; err != nil {
 			return err
 		}
-		if err := tx.Exec(`UPDATE ai.logical_model SET active_revision_id = ? WHERE id = ?`, revID, existing.ID).Error; err != nil {
+		if err := tx.Model(&logicalModelRecord{}).
+			Where("id = ?", existing.ID).
+			Update("active_revision_id", revID).Error; err != nil {
 			return err
 		}
 	}
@@ -1566,28 +1666,47 @@ func (s *Store) upsertChannelModelRouteTx(tx *gorm.DB, channelID uuid.UUID, pres
 	if weight <= 0 {
 		weight = 100
 	}
-	variantsJSON, _ := json.Marshal(nonNilVariants(sel.Variants))
+	variantsJSON := marshalJSONB(nonNilVariants(sel.Variants), "[]")
 	purchaseJSON := []byte("{}")
 	if sel.PurchasePrice != nil {
-		purchaseJSON, _ = json.Marshal(sel.PurchasePrice)
+		purchaseJSON = marshalJSONB(sel.PurchasePrice, "{}")
 	}
 
-	return tx.Exec(`
-		INSERT INTO ai.logical_model_route(
-			id, revision_id, channel_id, upstream_model_id, protocol, variants_json,
-			priority, weight, enabled, upstream_delisted, purchase_price_json
-		)
-		VALUES (?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, false, ?::jsonb)
-		ON CONFLICT (revision_id, channel_id, upstream_model_id) DO UPDATE SET
-			protocol = EXCLUDED.protocol,
-			variants_json = EXCLUDED.variants_json,
-			priority = EXCLUDED.priority,
-			weight = EXCLUDED.weight,
-			enabled = EXCLUDED.enabled,
-			upstream_delisted = false,
-			purchase_price_json = CASE WHEN EXCLUDED.purchase_price_json <> '{}'::jsonb THEN EXCLUDED.purchase_price_json ELSE ai.logical_model_route.purchase_price_json END,
-			updated_at = clock_timestamp()
-	`, uuid.New(), revID, channelID, upID, string(proto), string(variantsJSON), sel.Priority, weight, sel.Enabled, string(purchaseJSON)).Error
+	rtRec := logicalModelRouteRecord{
+		ID:                uuid.New(),
+		RevisionID:        revID,
+		ChannelID:         channelID,
+		UpstreamModelID:   upID,
+		Protocol:          string(proto),
+		VariantsJSON:      variantsJSON,
+		Priority:          sel.Priority,
+		Weight:            weight,
+		Enabled:           sel.Enabled,
+		UpstreamDelisted:  false,
+		PurchasePriceJSON: purchaseJSON,
+		CreatedAt:         now,
+		UpdatedAt:         now,
+	}
+	conflictUpdates := map[string]any{
+		"protocol":          string(proto),
+		"variants_json":     variantsJSON,
+		"priority":          sel.Priority,
+		"weight":            weight,
+		"enabled":           sel.Enabled,
+		"upstream_delisted": false,
+		"updated_at":        now,
+	}
+	if sel.PurchasePrice != nil {
+		conflictUpdates["purchase_price_json"] = purchaseJSON
+	}
+	return tx.Clauses(clause.OnConflict{
+		Columns: []clause.Column{
+			{Name: "revision_id"},
+			{Name: "channel_id"},
+			{Name: "upstream_model_id"},
+		},
+		DoUpdates: clause.Assignments(conflictUpdates),
+	}).Create(&rtRec).Error
 }
 
 func buildSecret(apiKey, ak, sk string, format model.APIFormat) model.CredentialSecret {
