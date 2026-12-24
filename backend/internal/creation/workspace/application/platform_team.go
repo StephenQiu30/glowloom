@@ -15,6 +15,7 @@ import (
 
 // PlatformTeam contains governance metadata only, never a scope or content identifier.
 type PlatformTeam struct {
+	BatchActions       []string   `json:"batch_actions,omitempty" gorm:"-"`
 	ID                 uuid.UUID  `json:"id"`
 	Name               string     `json:"name"`
 	AvatarID           *uuid.UUID `json:"avatar_asset_id"`
@@ -148,6 +149,14 @@ func (s *PlatformTeams) List(ctx context.Context, a identity.Principal, f Platfo
 			cursor := payload + "." + base64.RawURLEncoding.EncodeToString(s.signature(a, f, payload))
 			page.NextCursor = &cursor
 		}
+		for i := range items {
+			switch items[i].Status {
+			case "suspended":
+				items[i].BatchActions = []string{"restore"}
+			case "active", "archived":
+				items[i].BatchActions = []string{"suspend"}
+			}
+		}
 		page.Items = items
 		return nil
 	})
@@ -176,8 +185,14 @@ func (s *PlatformTeams) Restore(ctx context.Context, a identity.Principal, id uu
 	return s.change(ctx, a, id, v, reason, false)
 }
 func (s *PlatformTeams) change(ctx context.Context, a identity.Principal, id uuid.UUID, v int64, reason string, suspend bool) error {
+	return s.ChangeBatch(ctx, a, []identity.BatchTarget{{ID: id, Revision: v}}, reason, suspend)
+}
+
+// ChangeBatch applies the same lifecycle and audit rules as individual team changes.
+func (s *PlatformTeams) ChangeBatch(ctx context.Context, a identity.Principal, targets []identity.BatchTarget, reason string, suspend bool) error {
+	ordered, err := identity.LockOrder(targets)
 	reason = strings.TrimSpace(reason)
-	if id == uuid.Nil || v < 1 || !validTeamText(reason, 5, 500) {
+	if err != nil || !validTeamText(reason, 5, 500) {
 		return ErrInvalidTeam
 	}
 	return s.store.TeamTransaction(ctx, a, s.now, func(tx TeamTx) error {
@@ -188,35 +203,43 @@ func (s *PlatformTeams) change(ctx context.Context, a identity.Principal, id uui
 		if err := tx.RequireRecentAuthentication(); err != nil {
 			return err
 		}
-		team, err := tx.LoadPlatformTeam(id)
-		if err != nil {
-			return err
-		}
-		if team.Revision != v {
-			return ErrTeamRevisionConflict
-		}
-		action := "team.platform_restored"
-		if suspend {
-			if team.Status == "suspended" {
-				return ErrTeamStateConflict
+		for _, item := range ordered {
+			if err := changePlatformTeam(tx, item.ID, item.Revision, reason, suspend, now); err != nil {
+				return err
 			}
-			prior := team.Status
-			team.ResumeStatus = &prior
-			team.Status = "suspended"
-			action = "team.platform_suspended"
-		} else {
-			if team.Status != "suspended" || team.ResumeStatus == nil {
-				return ErrTeamStateConflict
-			}
-			team.Status = *team.ResumeStatus
-			team.ResumeStatus = nil
 		}
-		team.Revision++
-		if err := tx.SavePlatformTeam(team, v, now); err != nil {
-			return err
-		}
-		return tx.AppendTeamEvent(id, nil, action, reason, now)
+		return nil
 	})
+}
+func changePlatformTeam(tx TeamTx, id uuid.UUID, v int64, reason string, suspend bool, now time.Time) error {
+	team, err := tx.LoadPlatformTeam(id)
+	if err != nil {
+		return err
+	}
+	if team.Revision != v {
+		return ErrTeamRevisionConflict
+	}
+	action := "team.platform_restored"
+	if suspend {
+		if team.Status == "suspended" {
+			return ErrTeamStateConflict
+		}
+		prior := team.Status
+		team.ResumeStatus = &prior
+		team.Status = "suspended"
+		action = "team.platform_suspended"
+	} else {
+		if team.Status != "suspended" || team.ResumeStatus == nil {
+			return ErrTeamStateConflict
+		}
+		team.Status = *team.ResumeStatus
+		team.ResumeStatus = nil
+	}
+	team.Revision++
+	if err := tx.SavePlatformTeam(team, v, now); err != nil {
+		return err
+	}
+	return tx.AppendTeamEvent(id, nil, action, reason, now)
 }
 
 // TeamProfileInput distinguishes omitted and explicitly removed avatar bindings.

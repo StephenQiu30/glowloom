@@ -186,7 +186,6 @@ function TeamAdministration() {
   const { registerResultTrigger, ...batch } =
     useBatchOperation<API.PlatformTeam>((ids) => {
       setSelected((rows) => rows.filter((r) => !ids.includes(r.id!)));
-      setReload((n) => n + 1);
     });
   const avatarDeferred = useRef<{
     resolve: () => void;
@@ -711,7 +710,20 @@ function TeamAdministration() {
                 variant="outline"
                 disabled={locked}
                 onClick={() =>
-                  void batch.prepare(selected, teamBatchAction(kind))
+                  void batch.prepare(
+                    selected,
+                    teamBatchAction(kind, {
+                      params: {
+                        ...filters,
+                        limit: pageSize,
+                        cursor: cursors.at(-1) || undefined,
+                      },
+                      apply: (updated) => {
+                        setPage(updated ?? null);
+                        setError(updated ? "" : "操作已完成，请刷新列表。");
+                      },
+                    }),
+                  )
                 }
                 label={kind === "restore" ? "恢复团队" : "停用团队"}
               />

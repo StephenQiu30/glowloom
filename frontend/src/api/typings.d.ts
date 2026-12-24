@@ -538,6 +538,13 @@ declare namespace API {
     label?: string;
   };
 
+  type BatchRequest = {
+    action?: string;
+    password?: string;
+    reason?: string;
+    targets?: BatchTarget[];
+  };
+
   type BatchResult = {
     items?: ItemResult[];
   };
@@ -563,6 +570,12 @@ declare namespace API {
     id?: string;
     input_node_ids?: string[];
     prompt?: string;
+  };
+
+  type BatchTarget = {
+    expected_revision?: string;
+    id?: string;
+    request_id?: string;
   };
 
   type BibleDetail = {
@@ -6108,6 +6121,7 @@ declare namespace API {
   };
 
   type PlatformTeam = {
+    batch_actions?: string[];
     administrator_count?: number;
     avatar_asset_id?: string;
     avatar_url?: string;
@@ -6185,6 +6199,8 @@ declare namespace API {
   };
 
   type PlatformUserView = {
+    batch_blocked?: Record<string, string>;
+    batch_actions?: string[];
     active_team_count: number;
     avatar_asset_id: string;
     avatar_url?: string;
@@ -9018,6 +9034,13 @@ declare namespace API {
     asset_id?: string;
     expires_at?: string;
     url?: string;
+  };
+
+  type TeamBatchRequest = {
+    action?: string;
+    password?: string;
+    reason?: string;
+    targets?: BatchTarget[];
   };
 
   type TeamCreateRequest = {

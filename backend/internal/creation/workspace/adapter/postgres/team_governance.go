@@ -178,15 +178,15 @@ func (g *TeamGovernance) lockTransfer(team, source, target uuid.UUID, takeover b
 
 // Policy changes take the same team lock. Ordinary transfers check twice.
 func (g *TeamGovernance) ownerPolicy(team, target uuid.UUID) (uuid.UUID, billing.MemberCredit, error) {
-	var scope uuid.UUID
+	var scope struct{ ID uuid.UUID }
 	if g.credits == nil {
-		return scope, billing.MemberCredit{}, identity.ErrGovernanceConflict
+		return scope.ID, billing.MemberCredit{}, identity.ErrGovernanceConflict
 	}
 	if err := g.db.Table("workspace.creation_scope").Select("id").Where("kind = ? AND team_id = ?", "team", team).Take(&scope).Error; err != nil {
-		return scope, billing.MemberCredit{}, err
+		return scope.ID, billing.MemberCredit{}, err
 	}
-	policy, err := g.credits.OwnerPolicy(scope, target)
-	return scope, policy, err
+	policy, err := g.credits.OwnerPolicy(scope.ID, target)
+	return scope.ID, policy, err
 }
 
 // Only a confirmed platform takeover can clear restrictions. Reuse the

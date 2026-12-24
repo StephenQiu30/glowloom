@@ -59,7 +59,6 @@ describe("批量操作生命周期", () => {
   it("未知结果恢复保持原 ID、版本和原因，成功项不会再次执行", async () => {
     const a = action();
     a.execute = mockFn()
-      .mockResolvedValueOnce({ message: "完成" })
       .mockRejectedValueOnce(new RequestError("network", 0))
       .mockResolvedValue({ message: "完成" });
     const { result } = renderHook(() => useBatchOperation<Row>(() => {}));
@@ -80,13 +79,13 @@ describe("批量操作生命周期", () => {
     );
     expect(result.current.entries).toHaveLength(2);
     await act(() => result.current.run("不应替换原始原因", "", true));
-    expect(a.execute).toHaveBeenCalledTimes(3);
-    expect(mockedFunction(a.execute).mock.calls[2][0]).toMatchObject({
+    expect(a.execute).toHaveBeenCalledTimes(2);
+    expect(mockedFunction(a.execute).mock.calls[1][0][1]).toMatchObject({
       id: "b",
       requestId: key,
       row: { revision: 3 },
     });
-    expect(mockedFunction(a.execute).mock.calls[2][1]).toBe("原始原因");
+    expect(mockedFunction(a.execute).mock.calls[1][1]).toBe("原始原因");
   });
   it("失败项重新读取后需再次确认并生成新 ID", async () => {
     const a = action();
@@ -193,7 +192,7 @@ it("精简操作失败保留恢复入口，未知结果查回执后关闭且不�
   expect(result.current.showResult).toBe(false);
   expect(a.execute).toHaveBeenCalledTimes(1);
   expect(a.recover).toHaveBeenCalledWith(
-    expect.objectContaining({ requestId: key }),
+    [expect.objectContaining({ requestId: key })],
     expect.any(AbortSignal),
   );
 });

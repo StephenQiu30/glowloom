@@ -11,8 +11,7 @@ const { userBatchAction } =
   require("@/components/governance/batch-actions") as typeof import("@/components/governance/batch-actions");
 const { teamBatchAction } =
   require("@/app/admin/teams/_components/team-batch-actions") as typeof import("@/app/admin/teams/_components/team-batch-actions");
-const { request, RequestError } =
-  require("@/lib/request") as typeof import("@/lib/request");
+const { request } = require("@/lib/request") as typeof import("@/lib/request");
 
 afterEach(() => {
   resetTestMocks();
@@ -25,96 +24,118 @@ const row = {
   status: "active",
 } as API.PlatformUserView;
 const signal = new AbortController().signal;
-it("删除预检跳过自己、已删除及待交接账号，拒绝陈旧版本", async () => {
+it("按服务端权限跳过当前账号和待交接账号，不逐条读取", async () => {
   const action = userBatchAction("delete", "self");
   expect(
     (await action.prepare({ ...row, id: "self" }, signal, false)).skip,
   ).toContain("当前");
+  expect(
+    (
+      await action.prepare(
+        { ...row, batch_blocked: { delete: "deletion_duties" } },
+        signal,
+        false,
+      )
+    ).skip,
+  ).toContain("交接");
   expect(request).not.toHaveBeenCalled();
-  mockedFunction(request).mockResolvedValue({
-    user: row,
-    allowed_actions: [],
-    blocked_actions: { delete: "deletion_duties" },
-  });
-  expect((await action.prepare(row, signal, false)).skip).toContain("交接");
-  mockedFunction(request).mockResolvedValue({
-    user: { ...row, status: "deleted" },
-    allowed_actions: [],
-    blocked_actions: { delete: "account_deleted" },
-  });
-  expect((await action.prepare(row, signal, false)).skip).toBe("账号已删除");
-  mockedFunction(request).mockResolvedValue({
-    user: { ...row, revision: "4" },
-    allowed_actions: ["delete"],
-  });
-  await expect(action.prepare(row, signal, false)).rejects.toMatchObject({
-    code: "revision_conflict",
-  });
-  expect((await action.prepare(row, signal, true)).row.revision).toBe("4");
 });
-it("批量删除只发送版本和原请求标识，回执必须绑定动作及目标", async () => {
-  const action = userBatchAction("delete", "self");
-  const entry = {
-    id: row.id,
-    row,
-    label: "Target",
-    requestId: "original-key",
-    status: "ready" as const,
-    message: "",
-  };
-  expect(action).toMatchObject({
-    reason: false,
-    password: false,
-    compact: true,
-    destructive: true,
-  });
-  mockedFunction(request).mockResolvedValue(undefined);
-  await action.execute(entry, "", signal);
-  expect(request).toHaveBeenCalledWith(
-    "/api/platform/users/target/delete",
-    expect.objectContaining({
-      method: "POST",
-      data: { expected_revision: "3" },
-      headers: { "Idempotency-Key": "original-key" },
-    }),
-  );
-  mockedFunction(request).mockResolvedValue({
-    request_id: "original-key",
-    target_id: "other",
-    action: "delete",
-  });
-  await expect(action.recover!(entry, signal)).rejects.toBeInstanceOf(
-    RequestError,
-  );
-  mockedFunction(request).mockResolvedValue({
-    request_id: "original-key",
-    target_id: "target",
-    action: "delete",
-  });
-  expect(await action.recover!(entry, signal)).toMatchObject({
-    message: expect.stringContaining("成功回执"),
-  });
-});
-it("团队批量操作仅调用团队合同，不复用账号删除或重放策略", async () => {
-  const action = teamBatchAction("suspend"),
-    team = { id: "team", revision: "7", name: "产品", status: "active" };
-  mockedFunction(request).mockResolvedValue(team);
-  await action.prepare(team, signal, false);
-  await action.execute(
-    {
-      id: "team",
-      row: team,
-      label: "产品",
-      requestId: "unused",
-      status: "ready",
-      message: "",
-    },
-    "团队停用原因",
-    signal,
-  );
-  expect(mockedFunction(request).mock.calls.map(([url]) => url)).toEqual([
-    "/api/platform/teams/team",
-    "/api/platform/teams/team/suspend",
-  ]);
-  expect(action.recover).toBeUndefined();
-});
+it.each(["enable", "disable", "delete", "revoke_sessions"] as const)(
+  "用户 %s 每批一个请求",
+  async (kind) => {
+    const action = userBatchAction(kind, "self");
+    const entries = await Promise.all(
+      ["a", "b"].map(async (id) => {
+        const p = await action.prepare(
+          { ...row, id, batch_actions: [kind] },
+          signal,
+          false,
+        );
+        expect(p.skip).toBeUndefined();
+        return {
+          id,
+          row: p.row,
+          label: id,
+          status: "ready" as const,
+          message: "",
+          requestId: "key-" + id,
+        };
+      }),
+    );
+    expect(request).not.toHaveBeenCalled();
+    await action.execute(entries, "", signal, action.password ? "proof" : "");
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(request).toHaveBeenCalledWith(
+      "/api/platform/users/batch",
+      expect.objectContaining({
+        method: "POST",
+        data: {
+          action: kind,
+          ...(action.password ? { password: "proof" } : {}),
+          targets: ["a", "b"].map((id) => ({
+            id,
+            expected_revision: "3",
+            request_id: "key-" + id,
+          })),
+        },
+      }),
+    );
+    mockedFunction(request).mockClear();
+    await action.recover!(entries, signal);
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(request).toHaveBeenCalledWith(
+      "/api/platform/users/batch-receipts",
+      expect.objectContaining({
+        data: expect.objectContaining({ action: kind }),
+      }),
+    );
+  },
+);
+it.each(["suspend", "restore"] as const)(
+  "团队 %s 每批一个请求",
+  async (kind) => {
+    const action = teamBatchAction(kind);
+    const entries = await Promise.all(
+      ["a", "b"].map(async (id) => {
+        const p = await action.prepare(
+          {
+            id,
+            name: id,
+            revision: "2",
+            batch_actions: [kind],
+          } as API.PlatformTeam,
+          signal,
+          false,
+        );
+        expect(p.skip).toBeUndefined();
+        return {
+          id,
+          row: p.row,
+          label: id,
+          status: "ready" as const,
+          message: "",
+          requestId: "key-" + id,
+        };
+      }),
+    );
+    expect(request).not.toHaveBeenCalled();
+    await action.execute(entries, "admin reason", signal, "proof");
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(request).toHaveBeenCalledWith(
+      "/api/platform/teams/batch",
+      expect.objectContaining({
+        method: "POST",
+        data: {
+          action: kind,
+          reason: "admin reason",
+          password: "proof",
+          targets: ["a", "b"].map((id) => ({
+            id,
+            expected_revision: "2",
+            request_id: "key-" + id,
+          })),
+        },
+      }),
+    );
+  },
+);

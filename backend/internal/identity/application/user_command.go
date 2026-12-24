@@ -27,15 +27,24 @@ func userCommandHash(target uuid.UUID, revision int64, reason, action string) st
 
 // ExecuteUserCommand preserves individual authorization and revision boundaries during bulk work.
 func (s *Governance) ExecuteUserCommand(ctx context.Context, actor Principal, target uuid.UUID, revision int64, reason, action string, key uuid.UUID) error {
-	if key == uuid.Nil || target == actor.ID {
-		return ErrInvalidGovernance
+	return s.ExecuteUserBatch(ctx, actor, []BatchTarget{{ID: target, Revision: revision, RequestID: key}}, reason, action)
+}
+
+// ExecuteUserBatch commits user changes, command receipts and audit events together.
+func (s *Governance) ExecuteUserBatch(ctx context.Context, actor Principal, targets []BatchTarget, reason, action string) error {
+	keys := map[uuid.UUID]bool{}
+	for _, item := range targets {
+		if item.ID == actor.ID || item.RequestID == uuid.Nil || keys[item.RequestID] {
+			return ErrInvalidGovernance
+		}
+		keys[item.RequestID] = true
 	}
 	switch action {
 	case "disable", "enable", "revoke_sessions", "delete":
 	default:
 		return ErrInvalidGovernance
 	}
-	return s.mutateUser(ctx, actor, target, revision, reason, UserGovernanceChange{Action: action, RequestID: key})
+	return s.mutateAccounts(ctx, actor, targets, reason, UserGovernanceChange{Action: action}, nil)
 }
 
 // UserCommandReceipt reads only the actor's original command under current platform authority.
@@ -59,4 +68,27 @@ func (s *Governance) UserCommandReceipt(ctx context.Context, actor Principal, ta
 		return nil
 	})
 	return out, err
+}
+
+// CheckBatchReceipts verifies every receipt under the current administrator's authority.
+func (s *Governance) CheckBatchReceipts(ctx context.Context, actor Principal, targets []BatchTarget, action string) error {
+	ordered, err := LockOrder(targets)
+	if err != nil {
+		return err
+	}
+	return s.store.GovernanceTransaction(ctx, actor, false, s.now, func(tx GovernanceTx) error {
+		if err := tx.RequirePlatform(); err != nil {
+			return err
+		}
+		for _, item := range ordered {
+			r, found, err := tx.ReadUserCommand(item.RequestID)
+			if err != nil {
+				return err
+			}
+			if !found || r.TargetID != item.ID || r.Action != action || r.RequestID != item.RequestID {
+				return domain.ErrUserNotFound
+			}
+		}
+		return nil
+	})
 }

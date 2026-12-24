@@ -456,17 +456,24 @@ func (h *EmailAuthHandler) reauthenticate(c *gin.Context) {
 	if !httpapi.Decode(c, &input) {
 		return
 	}
+	if h.VerifyPassword(c, input.Password) {
+		c.Status(204)
+	}
+}
+
+// VerifyPassword shares session-specific password verification with batch commands.
+func (h *EmailAuthHandler) VerifyPassword(c *gin.Context, password string) bool {
 	var err error
 	if result, ok := c.MustGet("email_session").(application.AuthResult); ok && result.Session.ProtocolVersion == 2 {
-		err = h.auth.ReauthenticateCurrent(c.Request.Context(), Principal(c), input.Password)
+		err = h.auth.ReauthenticateCurrent(c.Request.Context(), Principal(c), password)
 	} else {
-		err = h.auth.Reauthenticate(c.Request.Context(), cookieToken(c), input.Password)
+		err = h.auth.Reauthenticate(c.Request.Context(), cookieToken(c), password)
 	}
 	if err != nil {
 		emailAuthProblem(c, err)
-		return
+		return false
 	}
-	c.Status(204)
+	return true
 }
 
 // @Summary changePassword

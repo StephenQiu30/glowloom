@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { RequestError } from "@/lib/request";
-import { reauthenticate } from "@/api/identity";
+
 import { authErrorMessage } from "@/components/auth/contracts";
 import { toast } from "@/components/feedback/notification";
 import {
@@ -25,12 +25,13 @@ export type BatchAction<T> = {
     refresh: boolean,
   ) => Promise<{ row: T; skip?: string }>;
   execute: (
-    entry: BatchEntry<T>,
+    entries: BatchEntry<T>[],
     reason: string,
     signal: AbortSignal,
+    password: string,
   ) => Promise<BatchOutcome>;
   recover?: (
-    entry: BatchEntry<T>,
+    entries: BatchEntry<T>[],
     signal: AbortSignal,
   ) => Promise<BatchOutcome | undefined>;
 };
@@ -46,7 +47,11 @@ export function useBatchOperation<T extends { id?: string }>(
   const [generation, setGeneration] = useState(0);
   const [denied, setDenied] = useState(false);
   function checkAuthority(error: unknown) {
-    if (error instanceof RequestError && [401, 403].includes(error.status))
+    if (
+      error instanceof RequestError &&
+      error.code !== "invalid_credentials" &&
+      [401, 403].includes(error.status)
+    )
       setDenied(true);
   }
   const lock = useRef(false);
@@ -189,8 +194,6 @@ export function useBatchOperation<T extends { id?: string }>(
     flight.current = c;
     const succeeded: string[] = [];
     try {
-      if (action.password)
-        await reauthenticate({ password }, { signal: c.signal });
       if (!replay) savedReason.current = reason.trim();
       setSubmitted(true);
       const work = entries.map((e) =>
@@ -201,14 +204,14 @@ export function useBatchOperation<T extends { id?: string }>(
       const results = new Map(work.map((entry) => [entry.id, entry]));
       await executeBatch(
         work,
-        async (entry) => {
-          // Replayed writes retain the frozen request identity, revision and reason.
-          if (!replay) {
-            const p = await action.prepare(entry.row, c.signal, false);
-            if (p.skip) return { status: "skipped", message: p.skip };
-          }
+        async (targets) => {
           try {
-            return await action.execute(entry, savedReason.current, c.signal);
+            return await action.execute(
+              targets,
+              savedReason.current,
+              c.signal,
+              action.password ? password : "",
+            );
           } catch (error) {
             checkAuthority(error);
             throw error;
@@ -242,43 +245,34 @@ export function useBatchOperation<T extends { id?: string }>(
     setError("");
     const c = new AbortController();
     flight.current = c;
-    const succeeded: string[] = [];
-    const results = new Map(entries.map((entry) => [entry.id, entry]));
+    const unknown = entries.filter((e) => e.status === "unknown");
     try {
-      for (const entry of entries.filter((e) => e.status === "unknown")) {
-        try {
-          const result = await action.recover(entry, c.signal);
-          if (c.signal.aborted) break;
-          if (result) {
-            results.set(entry.id, {
-              ...entry,
-              status: result.status ?? "success",
-              message: result.message,
-            });
-            setEntries((list) =>
-              list.map((e) =>
-                e.id === entry.id
-                  ? {
-                      ...e,
-                      status: result.status ?? "success",
-                      message: result.message,
-                    }
-                  : e,
-              ),
-            );
-            succeeded.push(entry.id);
-          } else
-            setError(
-              "尚未找到成功回执。可继续查询，或使用原请求安全恢复；不会新建请求标识。",
-            );
-        } catch (e) {
-          if (!c.signal.aborted) {
-            checkAuthority(e);
-            setError(authErrorMessage(e));
-          }
-        }
+      if (!unknown.length) return;
+      const result = await action.recover(unknown, c.signal);
+      if (c.signal.aborted) return;
+      if (!result) {
+        setError("尚未找到成功回执。可继续查询或使用原请求恢复。");
+        return;
       }
-      if (!c.signal.aborted) settle([...results.values()], succeeded);
+      const updated = entries.map((e) =>
+        e.status === "unknown"
+          ? {
+              ...e,
+              status: result.status ?? ("success" as const),
+              message: result.message,
+            }
+          : e,
+      );
+      setEntries(updated);
+      settle(
+        updated,
+        unknown.map((e) => e.id),
+      );
+    } catch (e) {
+      if (!c.signal.aborted) {
+        checkAuthority(e);
+        setError(authErrorMessage(e));
+      }
     } finally {
       lock.current = false;
       if (!c.signal.aborted) setBusy(false);

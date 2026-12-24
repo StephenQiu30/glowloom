@@ -18,15 +18,16 @@ const item = (
   status,
   message: "",
 });
-it("continues after a known failure, never reruns successful or unknown records", async () => {
+it("fails the transaction together, never reruns successful or unknown records", async () => {
   const entries = [
     item("done", "success"),
     item("lost", "unknown"),
     item("stale"),
     item("good"),
   ];
-  const run = mockFn(async (entry: BatchEntry<{ id: string }>) => {
-    if (entry.id === "stale") throw new RequestError("revision_conflict", 409);
+  const run = mockFn(async (entry: BatchEntry<{ id: string }>[]) => {
+    if (entry[0].id === "stale")
+      throw new RequestError("revision_conflict", 409);
     return { message: "已保存" };
   });
   const changed: BatchEntry<{ id: string }>[] = [];
@@ -36,10 +37,12 @@ it("continues after a known failure, never reruns successful or unknown records"
     (e) => changed.push(e),
     new AbortController().signal,
   );
-  expect(run.mock.calls.map(([e]) => e.id)).toEqual(["stale", "good"]);
+  expect(
+    run.mock.calls.map(([e]) => e.map((row: { id: string }) => row.id)),
+  ).toEqual([["stale", "good"]]);
   expect(
     changed.filter((e) => e.status !== "running").map((e) => e.status),
-  ).toEqual(["failed", "success"]);
+  ).toEqual(["failed", "failed"]);
 });
 it("network uncertainty keeps the same request identity and is not counted as failure", async () => {
   const changed: BatchEntry<{ id: string }>[] = [];
@@ -68,5 +71,5 @@ it("stops queued writes when authorization is lost", async () => {
     new AbortController().signal,
   );
   expect(run).toHaveBeenCalledTimes(1);
-  expect(changed.at(-1)).toMatchObject({ id: "b", status: "skipped" });
+  expect(changed.at(-1)).toMatchObject({ id: "b", status: "failed" });
 });

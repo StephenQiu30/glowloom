@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -152,82 +153,100 @@ func (s *Governance) mutateUser(ctx context.Context, actor Principal, target uui
 }
 
 func (s *Governance) mutateUserPrepared(ctx context.Context, actor Principal, target uuid.UUID, revision int64, reason string, change UserGovernanceChange, prepare func(GovernanceTx, domain.User, time.Time) error) error {
+	return s.mutateAccounts(ctx, actor, []BatchTarget{{ID: target, Revision: revision, RequestID: change.RequestID}}, reason, change, prepare)
+}
+
+func (s *Governance) mutateAccounts(ctx context.Context, actor Principal, targets []BatchTarget, reason string, change UserGovernanceChange, prepare func(GovernanceTx, domain.User, time.Time) error) error {
 	reason = strings.TrimSpace(reason)
 	simple := change.Action == "disable" || change.Action == "delete"
-	if simple && target == actor.ID {
+	if simple && slices.ContainsFunc(targets, func(t BatchTarget) bool { return t.ID == actor.ID }) {
 		return ErrInvalidGovernance
 	}
 	if simple && reason == "" {
 		// A structured action supplies audit context without an arbitrary form field.
 		reason = "platform account " + change.Action
 	}
-	if target == uuid.Nil || revision < 1 || !validGovernanceReason(reason) {
+	if !validGovernanceReason(reason) {
 		return ErrInvalidGovernance
+	}
+	ordered, err := LockOrder(targets)
+	if err != nil {
+		return err
 	}
 	return s.store.GovernanceTransaction(ctx, actor, !simple, s.now, func(tx GovernanceTx) error {
 		now := s.now().UTC()
 		if err := tx.RequirePlatform(); err != nil {
 			return err
 		}
-		var receipt UserCommandReceipt
-		if change.RequestID != uuid.Nil {
-			var found bool
-			var err error
-			receipt, found, err = tx.ReadUserCommand(change.RequestID)
-			if err != nil {
+		for _, item := range ordered {
+			change.RequestID = item.RequestID
+			if err := s.applyAccountCommand(tx, item.ID, item.Revision, reason, change, prepare, now); err != nil {
 				return err
 			}
-			hash := userCommandHash(target, revision, reason, change.Action)
-			if found {
-				if receipt.RequestHash != hash {
-					return ErrGovernanceConflict
-				}
-				return nil
-			}
-			receipt = UserCommandReceipt{RequestID: change.RequestID, TargetID: target, Action: change.Action, RequestHash: hash}
-		}
-		u, err := tx.User(target)
-		if err != nil {
-			return err
-		}
-		if u.Revision != revision {
-			return domain.ErrRevisionConflict
-		}
-		if u.Status == domain.StatusDisabled && change.Action != "enable" && change.Action != "revoke_admin" && change.Action != "profile_reset" && change.Action != "delete" {
-			return ErrGovernanceConflict
-		}
-		if change.Action == "enable" && u.Status != domain.StatusDisabled {
-			return ErrGovernanceConflict
-		}
-		if change.Action == "revoke_admin" && u.PlatformRole != "platform_admin" {
-			return ErrGovernanceConflict
-		}
-		if (change.Action == "disable" || change.Action == "delete" || change.Action == "revoke_admin") && u.PlatformRole == "platform_admin" && u.Status == domain.StatusActive && !u.EmailVerifiedAt.IsZero() {
-			n, err := tx.AvailablePlatformAdmins()
-			if err != nil {
-				return err
-			}
-			if n <= 1 {
-				return ErrLastPlatformAdmin
-			}
-		}
-		if change.Action == "unlock" {
-			if s.protector == nil {
-				return ErrRegistrationUnavailable
-			}
-			change.LoginGuardKey = hex.EncodeToString(s.protector.Digest("login_guard", uuid.Nil, u.Email))
-		}
-		if prepare != nil {
-			return prepare(tx, u, now)
-		}
-		if err := s.applyGovernanceChange(tx, u, change, reason, now); err != nil {
-			return err
-		}
-		if change.RequestID != uuid.Nil {
-			return tx.SaveUserCommand(receipt, now)
 		}
 		return nil
 	})
+}
+
+func (s *Governance) applyAccountCommand(tx GovernanceTx, target uuid.UUID, revision int64, reason string, change UserGovernanceChange, prepare func(GovernanceTx, domain.User, time.Time) error, now time.Time) error {
+	var receipt UserCommandReceipt
+	if change.RequestID != uuid.Nil {
+		var found bool
+		var err error
+		receipt, found, err = tx.ReadUserCommand(change.RequestID)
+		if err != nil {
+			return err
+		}
+		hash := userCommandHash(target, revision, reason, change.Action)
+		if found {
+			if receipt.RequestHash != hash {
+				return ErrGovernanceConflict
+			}
+			return nil
+		}
+		receipt = UserCommandReceipt{RequestID: change.RequestID, TargetID: target, Action: change.Action, RequestHash: hash}
+	}
+	u, err := tx.User(target)
+	if err != nil {
+		return err
+	}
+	if u.Revision != revision {
+		return domain.ErrRevisionConflict
+	}
+	if u.Status == domain.StatusDisabled && change.Action != "enable" && change.Action != "revoke_admin" && change.Action != "profile_reset" && change.Action != "delete" {
+		return ErrGovernanceConflict
+	}
+	if change.Action == "enable" && u.Status != domain.StatusDisabled {
+		return ErrGovernanceConflict
+	}
+	if change.Action == "revoke_admin" && u.PlatformRole != "platform_admin" {
+		return ErrGovernanceConflict
+	}
+	if (change.Action == "disable" || change.Action == "delete" || change.Action == "revoke_admin") && u.PlatformRole == "platform_admin" && u.Status == domain.StatusActive && !u.EmailVerifiedAt.IsZero() {
+		n, err := tx.AvailablePlatformAdmins()
+		if err != nil {
+			return err
+		}
+		if n <= 1 {
+			return ErrLastPlatformAdmin
+		}
+	}
+	if change.Action == "unlock" {
+		if s.protector == nil {
+			return ErrRegistrationUnavailable
+		}
+		change.LoginGuardKey = hex.EncodeToString(s.protector.Digest("login_guard", uuid.Nil, u.Email))
+	}
+	if prepare != nil {
+		return prepare(tx, u, now)
+	}
+	if err := s.applyGovernanceChange(tx, u, change, reason, now); err != nil {
+		return err
+	}
+	if change.RequestID != uuid.Nil {
+		return tx.SaveUserCommand(receipt, now)
+	}
+	return nil
 }
 
 func (s *Governance) applyGovernanceChange(tx GovernanceTx, user domain.User, change UserGovernanceChange, reason string, now time.Time) error {

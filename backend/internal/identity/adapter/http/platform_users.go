@@ -32,18 +32,20 @@ func (h *PlatformDirectoryHandler) Register(group *gin.RouterGroup) {
 
 // PlatformUserView excludes credentials and private creation data from the directory.
 type PlatformUserView struct {
-	ID              uuid.UUID  `json:"id" binding:"required"`
-	Email           string     `json:"email" binding:"required"`
-	EmailVerifiedAt *time.Time `json:"email_verified_at" binding:"required"`
-	DisplayName     string     `json:"display_name" binding:"required"`
-	AvatarAssetID   *uuid.UUID `json:"avatar_asset_id" binding:"required"`
-	AvatarURL       string     `json:"avatar_url,omitempty"`
-	Status          string     `json:"status" binding:"required"`
-	PlatformRole    string     `json:"platform_role" binding:"required"`
-	Revision        string     `json:"revision" binding:"required"`
-	CreateTime      time.Time  `json:"create_time" binding:"required"`
-	LastLoginAt     *time.Time `json:"last_login_at" binding:"required"`
-	ActiveTeamCount int        `json:"active_team_count" binding:"required"`
+	BatchBlocked    map[string]string `json:"batch_blocked,omitempty"`
+	BatchActions    []string          `json:"batch_actions,omitempty"`
+	ID              uuid.UUID         `json:"id" binding:"required"`
+	Email           string            `json:"email" binding:"required"`
+	EmailVerifiedAt *time.Time        `json:"email_verified_at" binding:"required"`
+	DisplayName     string            `json:"display_name" binding:"required"`
+	AvatarAssetID   *uuid.UUID        `json:"avatar_asset_id" binding:"required"`
+	AvatarURL       string            `json:"avatar_url,omitempty"`
+	Status          string            `json:"status" binding:"required"`
+	PlatformRole    string            `json:"platform_role" binding:"required"`
+	Revision        string            `json:"revision" binding:"required"`
+	CreateTime      time.Time         `json:"create_time" binding:"required"`
+	LastLoginAt     *time.Time        `json:"last_login_at" binding:"required"`
+	ActiveTeamCount int               `json:"active_team_count" binding:"required"`
 }
 
 // PlatformUserPageView returns a bounded directory page and stable cursor.
@@ -69,7 +71,7 @@ type PlatformUserDetailView struct {
 }
 
 func platformUserView(u application.UserSummary) PlatformUserView {
-	return PlatformUserView{ID: u.ID, Email: u.Email, EmailVerifiedAt: u.EmailVerifiedAt, DisplayName: u.DisplayName, AvatarAssetID: u.AvatarAssetID, AvatarURL: u.AvatarURL, Status: u.Status, PlatformRole: u.PlatformRole, Revision: strconv.FormatInt(u.Revision, 10), CreateTime: u.CreatedAt, LastLoginAt: u.LastLoginAt, ActiveTeamCount: u.ActiveTeamCount}
+	return PlatformUserView{BatchActions: u.BatchActions, BatchBlocked: u.BatchBlocked, ID: u.ID, Email: u.Email, EmailVerifiedAt: u.EmailVerifiedAt, DisplayName: u.DisplayName, AvatarAssetID: u.AvatarAssetID, AvatarURL: u.AvatarURL, Status: u.Status, PlatformRole: u.PlatformRole, Revision: strconv.FormatInt(u.Revision, 10), CreateTime: u.CreatedAt, LastLoginAt: u.LastLoginAt, ActiveTeamCount: u.ActiveTeamCount}
 }
 
 func parseDirectoryFilter(raw string) (application.DirectoryFilter, error) {
@@ -159,16 +161,23 @@ func (h *PlatformDirectoryHandler) list(c *gin.Context) {
 		directoryProblem(c, err)
 		return
 	}
-	page, err := h.directory.List(c.Request.Context(), Principal(c), f)
+	out, err := h.page(c, f)
 	if err != nil {
 		directoryProblem(c, err)
 		return
+	}
+	c.JSON(200, out)
+}
+func (h *PlatformDirectoryHandler) page(c *gin.Context, f application.DirectoryFilter) (PlatformUserPageView, error) {
+	page, err := h.directory.List(c.Request.Context(), Principal(c), f)
+	if err != nil {
+		return PlatformUserPageView{}, err
 	}
 	items := make([]PlatformUserView, 0, len(page.Items))
 	for _, u := range page.Items {
 		items = append(items, platformUserView(u))
 	}
-	c.JSON(200, PlatformUserPageView{Items: items, NextCursor: page.NextCursor, AsOf: page.AsOf})
+	return PlatformUserPageView{Items: items, NextCursor: page.NextCursor, AsOf: page.AsOf}, nil
 }
 
 // @Summary getPlatformUser

@@ -1,17 +1,11 @@
 import { accountActionRestriction } from "./action-restrictions";
-import {
-  getPlatformUser,
-  platformDisable,
-  platformDeleteUser,
-  platformEnable,
-  platformRevokeSessions,
-  getUserGovernanceReceipt,
-} from "@/api/identity";
-import { RequestError } from "@/lib/request";
+import { executeUserBatch } from "@/api/identity";
+import { submitBatch, recoverAccounts, type BatchPage } from "./batch-request";
 import type { BatchAction } from "./use-batch-operation";
 export function userBatchAction(
   kind: "enable" | "disable" | "revoke_sessions" | "delete",
   actorID: string,
+  page?: BatchPage<API.PlatformUserPageView>,
 ): BatchAction<API.PlatformUserView> {
   const titles = {
     enable: "启用账号",
@@ -34,56 +28,27 @@ export function userBatchAction(
     compact: kind === "disable" || kind === "delete",
     destructive: kind === "delete",
     label: (r) => `${r.display_name} · ${r.email}`,
-    prepare: async (row, signal, refresh) => {
-      if (row.id === actorID)
-        return { row, skip: "不能对当前管理员账号执行批量操作" };
-      const detail = await getPlatformUser({ id: row.id }, { signal });
-      if (!refresh && detail.user.revision !== row.revision)
-        throw new RequestError("revision_conflict", 409);
-      return {
-        row: refresh ? detail.user : row,
-        skip: detail.allowed_actions.includes(kind)
-          ? undefined
-          : accountActionRestriction(detail.blocked_actions?.[kind]),
-      };
-    },
-    execute: async (entry, reason, signal) => {
-      if (kind === "delete") {
-        await platformDeleteUser(
-          { id: entry.id },
-          { expected_revision: entry.row.revision },
-          { signal, headers: { "Idempotency-Key": entry.requestId } },
-        );
-        return { message: "账号已删除" };
-      }
-      await {
-        enable: platformEnable,
-        disable: platformDisable,
-        revoke_sessions: platformRevokeSessions,
-      }[kind](
-        { id: entry.id },
-        { expected_revision: entry.row.revision, reason },
-        { signal, headers: { "Idempotency-Key": entry.requestId } },
+    prepare: async (row) => ({
+      row,
+      skip:
+        row.id === actorID
+          ? "不能对当前管理员账号执行批量操作"
+          : row.batch_actions?.includes(kind)
+            ? undefined
+            : accountActionRestriction(row.batch_blocked?.[kind]),
+    }),
+    execute: async (entries, reason, signal, password) => {
+      await submitBatch(
+        executeUserBatch,
+        kind,
+        entries,
+        signal,
+        page,
+        reason,
+        password,
       );
-      return { message: "操作已完成" };
+      return { message: kind === "delete" ? "账号已删除" : "操作已完成" };
     },
-    recover: async (entry, signal) => {
-      try {
-        const r = await getUserGovernanceReceipt(
-          { id: entry.id, request: entry.requestId },
-          { signal },
-        );
-        if (
-          r.action !== kind ||
-          r.target_id !== entry.id ||
-          r.request_id !== entry.requestId
-        )
-          throw new RequestError("request_unconfirmed");
-        return { message: "已找到原操作成功回执" };
-      } catch (e) {
-        if (e instanceof RequestError && e.status === 404) return;
-        throw e;
-      }
-    },
+    recover: (entries, signal) => recoverAccounts(kind, entries, signal, page),
   };
 }

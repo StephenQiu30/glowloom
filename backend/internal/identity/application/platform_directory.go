@@ -26,6 +26,10 @@ type DirectoryFilter struct {
 
 // UserSummary is a directory projection, never a persisted user or session.
 type UserSummary struct {
+	BatchBlocked                             map[string]string `gorm:"-" json:"-"`
+	AvailableAdmins                          int64             `json:"-"`
+	DeletionDuties                           bool              `json:"-"`
+	BatchActions                             []string          `gorm:"-" json:"-"`
 	ID                                       uuid.UUID
 	Email, DisplayName, Status, PlatformRole string
 	Verified                                 bool

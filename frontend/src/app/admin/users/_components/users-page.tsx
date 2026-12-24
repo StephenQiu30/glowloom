@@ -134,8 +134,6 @@ function UserAdministration() {
   const { registerResultTrigger, registerFallbackTrigger, ...batch } =
     useBatchOperation<API.PlatformUserView>((ids) => {
       setSelectedUsers((rows) => rows.filter((r) => !ids.includes(r.id)));
-      setPending(true);
-      setRetry((n) => n + 1);
     });
   const locked = pending || forbidden || batch.busy || batch.unresolved;
   const refreshDisabled = pending || batch.busy || batch.unresolved;
@@ -621,7 +619,17 @@ function UserAdministration() {
                   onClick={() =>
                     void batch.prepare(
                       selectedInPage,
-                      userBatchAction(kind, session.actor.id),
+                      userBatchAction(kind, session.actor.id, {
+                        params: {
+                          ...filters,
+                          limit: pageSize,
+                          cursor: cursors.at(-1) || undefined,
+                        },
+                        apply: (updated) => {
+                          setPage(updated ?? null);
+                          setError(updated ? "" : "操作已完成，请刷新列表。");
+                        },
+                      }),
                     )
                   }
                   label={

@@ -242,3 +242,48 @@ func (h *PlatformTeamHandler) lifecycle(c *gin.Context, suspend bool) {
 	}
 	c.Status(204)
 }
+
+func (h *PlatformTeamHandler) RegisterBatch(g *gin.RouterGroup, auth *identityhttp.EmailAuthHandler) {
+	g.POST("/platform/teams/batch", func(c *gin.Context) {
+		h.executeTeamBatch(c, auth)
+	})
+}
+
+// @Summary executeTeamBatch
+// @Tags identity
+// @ID executeTeamBatch
+// @Accept json
+// @Param request body TeamBatchRequest true "Versioned targets"
+// @Success 200 {object} application.PlatformTeamPage
+// @Success 204
+// @Router /api/platform/teams/batch [post]
+func (h *PlatformTeamHandler) executeTeamBatch(c *gin.Context, auth *identityhttp.EmailAuthHandler) {
+	c.Header("Cache-Control", "no-store")
+	var in TeamBatchRequest
+	if !httpapi.Decode(c, &in) {
+		return
+	}
+	if in.Action != "suspend" && in.Action != "restore" {
+		teamProblem(c, application.ErrInvalidTeam)
+		return
+	}
+	if !auth.VerifyPassword(c, in.Password) {
+		return
+	}
+	if err := h.service.ChangeBatch(c.Request.Context(), identityhttp.Principal(c), in.Targets, in.Reason, in.Action == "suspend"); err != nil {
+		teamProblem(c, err)
+		return
+	}
+	// Return the same filtered page without a second client request.
+	if c.Request.URL.RawQuery != "" {
+		if f, err := platformTeamFilter(c.Request.URL.RawQuery); err == nil {
+			if out, err := h.service.List(c.Request.Context(), identityhttp.Principal(c), f); err == nil {
+				c.JSON(200, out)
+				return
+			}
+		}
+	}
+	c.Status(204)
+}
+
+type TeamBatchRequest identityhttp.BatchRequest

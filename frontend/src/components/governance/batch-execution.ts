@@ -28,45 +28,25 @@ export function uncertain(error: unknown) {
     error.status === 408
   );
 }
-// Writes remain sequential: later records may depend on authority affected by earlier ones.
+// A transaction has one outcome for every submitted row. Skipped rows stay untouched.
 export async function executeBatch<T>(
   entries: BatchEntry<T>[],
-  run: (entry: BatchEntry<T>) => Promise<BatchOutcome>,
+  run: (entries: BatchEntry<T>[]) => Promise<BatchOutcome>,
   update: (entry: BatchEntry<T>) => void,
   signal: AbortSignal,
 ) {
-  let forbidden = false;
-  for (const entry of entries) {
-    if (signal.aborted) break;
-    if (entry.status !== "ready") continue;
-    if (forbidden) {
-      update({
-        ...entry,
-        status: "skipped",
-        message: "权限已失效，未发送此项操作。",
-      });
-      continue;
-    }
-    update({ ...entry, status: "running", message: "正在处理…" });
-    try {
-      const result = await run(entry);
-      if (!signal.aborted)
-        update({
-          ...entry,
-          status: result.status ?? "success",
-          message: result.message,
-        });
-    } catch (error) {
-      if (signal.aborted) break;
-      forbidden =
-        error instanceof RequestError && [401, 403].includes(error.status);
-      update({
-        ...entry,
-        status: uncertain(error) ? "unknown" : "failed",
-        message: uncertain(error)
-          ? "响应未确认，请查询回执或使用原请求标识恢复。"
-          : authErrorMessage(error),
-      });
-    }
+  const ready = entries.filter((e) => e.status === "ready");
+  if (!ready.length || signal.aborted) return;
+  function publish(status: BatchStatus, message: string) {
+    if (!signal.aborted)
+      for (const entry of ready) update({ ...entry, status, message });
+  }
+  publish("running", "正在处理…");
+  try {
+    const result = await run(ready);
+    publish(result.status ?? "success", result.message);
+  } catch (error) {
+    if (uncertain(error)) publish("unknown", "响应未确认，请先核实操作结果。");
+    else publish("failed", authErrorMessage(error));
   }
 }

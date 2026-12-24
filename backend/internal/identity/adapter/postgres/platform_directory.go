@@ -34,7 +34,9 @@ func lockPlatformReader(tx *gorm.DB, actor application.Principal, clock func() t
 
 // Team membership is correlated, so multiple teams cannot duplicate user rows.
 const availableTeamsSQL = `(SELECT count(*) FROM workspace.team_member tm JOIN workspace.team team ON team.id=tm.team_id WHERE tm.user_id=u.id AND tm.status='active' AND team.status<>'suspended')`
-const directoryProjection = `u.id,coalesce(u.email_key,'') AS email,u.display_name,CASE WHEN u.is_delete THEN 'deleted' ELSE u.status END AS status,u.platform_role,u.email_verified_at IS NOT NULL AS verified,u.email_verified_at,u.avatar_asset_id,u.revision,u.create_time AS created_at,u.last_login_at,` + availableTeamsSQL + ` AS active_team_count`
+const directoryProjection = `u.id,coalesce(u.email_key,'') AS email,u.display_name,CASE WHEN u.is_delete THEN 'deleted' ELSE u.status END AS status,u.platform_role,u.email_verified_at IS NOT NULL AS verified,u.email_verified_at,u.avatar_asset_id,u.revision,u.create_time AS created_at,u.last_login_at,` + availableTeamsSQL + ` AS active_team_count,
+ (SELECT count(*) FROM identity."user" WHERE platform_role='platform_admin' AND status='active' AND email_verified_at IS NOT NULL AND NOT is_delete) AS available_admins,
+ EXISTS (SELECT 1 FROM workspace.team_member AS m WHERE m.user_id = u.id AND m.status = 'active' AND (m.role = 'team_owner' OR (m.role = 'team_admin' AND NOT EXISTS (SELECT 1 FROM workspace.team_member other JOIN identity."user" u ON u.id = other.user_id WHERE other.team_id = m.team_id AND other.user_id <> m.user_id AND other.role IN ('team_admin','team_owner') AND other.status = 'active' AND u.status = 'active' AND NOT u.is_delete AND u.email_verified_at IS NOT NULL)))) AS deletion_duties`
 
 func directoryQuery(tx *gorm.DB) *gorm.DB {
 	return tx.Table(`identity."user" AS u`).Select(directoryProjection)
@@ -60,6 +62,18 @@ func (s *PlatformDirectoryStore) ReadDirectory(ctx context.Context, actor applic
 		}
 		return nil
 	})
+	for i := range items {
+		actions, blocked := directoryActions(items[i], actor)
+		items[i].BatchBlocked = blocked
+		for _, action := range actions {
+			switch action {
+			case "disable", "delete", "revoke_sessions", "enable":
+				if items[i].ID != actor.ID {
+					items[i].BatchActions = append(items[i].BatchActions, action)
+				}
+			}
+		}
+	}
 	return items, err
 }
 
@@ -79,67 +93,17 @@ func (s *PlatformDirectoryStore) ReadUserDetail(ctx context.Context, actor appli
 		}
 		// Actions advertise eligible workflows; submission rechecks authority and CAS.
 		u := detail.User
-		detail.AllowedActions = []string{}
-		detail.BlockedActions = map[string]string{}
-		if u.Status == "deleted" {
-			detail.BlockedActions["delete"] = "account_deleted"
-		}
-		if u.Status == "active" || u.Status == "disabled" {
-			detail.AllowedActions = append(detail.AllowedActions, "profile_reset")
-			if u.Verified {
-				detail.AllowedActions = append(detail.AllowedActions, "password_reset")
-			}
-			var admins int64
-			if err := tx.Table(`identity."user"`).
-				Where("platform_role = ? AND status = ? AND email_verified_at IS NOT NULL AND NOT is_delete", "platform_admin", "active").
-				Count(&admins).Error; err != nil {
+		detail.AllowedActions, detail.BlockedActions = directoryActions(u, actor)
+		if u.Status == "active" && u.PlatformRole == "creator" && u.Verified && u.ID != actor.ID {
+			var pendingCount int64
+			if err := tx.Table("identity.authority_proposal").
+				Where("kind = ? AND target_user_id = ? AND status = ? AND expires_at > ?", "platform_grant", u.ID, "pending", clock().UTC()).
+				Limit(1).
+				Count(&pendingCount).Error; err != nil {
 				return err
 			}
-			last := u.PlatformRole == "platform_admin" && u.Status == "active" && u.Verified && admins <= 1
-			if last {
-				detail.BlockedActions["delete"] = "last_platform_admin"
-				detail.BlockedActions["disable"] = "last_platform_admin"
-			}
-			if u.ID == actor.ID {
-				detail.BlockedActions["delete"] = "current_account"
-				detail.BlockedActions["disable"] = "current_account"
-			}
-			if u.Status == "disabled" {
-				detail.AllowedActions = append(detail.AllowedActions, "enable")
-			} else {
-				detail.AllowedActions = append(detail.AllowedActions, "unlock", "revoke_sessions")
-				if !last && u.ID != actor.ID {
-					detail.AllowedActions = append(detail.AllowedActions, "disable")
-				}
-				if u.PlatformRole == "creator" && u.Verified && u.ID != actor.ID {
-					var pendingCount int64
-					if err := tx.Table("identity.authority_proposal").
-						Where("kind = ? AND target_user_id = ? AND status = ? AND expires_at > ?", "platform_grant", u.ID, "pending", clock().UTC()).
-						Limit(1).
-						Count(&pendingCount).Error; err != nil {
-						return err
-					}
-					if pendingCount == 0 {
-						detail.AllowedActions = append(detail.AllowedActions, "propose_admin")
-					}
-				}
-			}
-			if u.PlatformRole == "platform_admin" && !last {
-				detail.AllowedActions = append(detail.AllowedActions, "revoke_admin")
-			}
-			if !last && u.ID != actor.ID {
-				var dutyCount int64
-				if err := tx.Table("workspace.team_member AS m").
-					Where(`m.user_id = ? AND m.status = 'active' AND (m.role = 'team_owner' OR (m.role = 'team_admin' AND NOT EXISTS (SELECT 1 FROM workspace.team_member other JOIN identity."user" u ON u.id = other.user_id WHERE other.team_id = m.team_id AND other.user_id <> m.user_id AND other.role IN ('team_admin','team_owner') AND other.status = 'active' AND u.status = 'active' AND NOT u.is_delete AND u.email_verified_at IS NOT NULL)))`, u.ID).
-					Limit(1).
-					Count(&dutyCount).Error; err != nil {
-					return err
-				}
-				if dutyCount == 0 {
-					detail.AllowedActions = append(detail.AllowedActions, "delete")
-				} else {
-					detail.BlockedActions["delete"] = "deletion_duties"
-				}
+			if pendingCount == 0 {
+				detail.AllowedActions = append(detail.AllowedActions, "propose_admin")
 			}
 		}
 		if err := tx.Table("workspace.team_member").Select("team_id,role,status").Where("user_id=?", id).Order("team_id").Scan(&detail.Teams).Error; err != nil {
@@ -179,4 +143,48 @@ func filteredDirectory(tx *gorm.DB, f application.DirectoryFilter, asOf time.Tim
 		q = q.Where("u.create_time<?", *f.To)
 	}
 	return q
+}
+
+func directoryActions(u application.UserSummary, actor application.Principal) ([]string, map[string]string) {
+	var detail application.UserDetail
+	detail.AllowedActions = []string{}
+	detail.BlockedActions = map[string]string{}
+	if u.Status == "deleted" {
+		detail.BlockedActions["delete"] = "account_deleted"
+	}
+	if u.Status == "active" || u.Status == "disabled" {
+		detail.AllowedActions = append(detail.AllowedActions, "profile_reset")
+		if u.Verified {
+			detail.AllowedActions = append(detail.AllowedActions, "password_reset")
+		}
+		last := u.PlatformRole == "platform_admin" && u.Status == "active" && u.Verified && u.AvailableAdmins <= 1
+		if last {
+			detail.BlockedActions["delete"] = "last_platform_admin"
+			detail.BlockedActions["disable"] = "last_platform_admin"
+		}
+		if u.ID == actor.ID {
+			detail.BlockedActions["delete"] = "current_account"
+			detail.BlockedActions["disable"] = "current_account"
+		}
+		if u.Status == "disabled" {
+			detail.AllowedActions = append(detail.AllowedActions, "enable")
+		} else {
+			detail.AllowedActions = append(detail.AllowedActions, "unlock", "revoke_sessions")
+			if !last && u.ID != actor.ID {
+				detail.AllowedActions = append(detail.AllowedActions, "disable")
+			}
+
+		}
+		if u.PlatformRole == "platform_admin" && !last {
+			detail.AllowedActions = append(detail.AllowedActions, "revoke_admin")
+		}
+		if !last && u.ID != actor.ID {
+			if !u.DeletionDuties {
+				detail.AllowedActions = append(detail.AllowedActions, "delete")
+			} else {
+				detail.BlockedActions["delete"] = "deletion_duties"
+			}
+		}
+	}
+	return detail.AllowedActions, detail.BlockedActions
 }

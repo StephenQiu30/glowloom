@@ -209,12 +209,19 @@ it("批量全选排除已注销和当前账号，确认前不发送删除", asyn
   ].map((user) => ({
     email: `${user.id}@example.invalid`,
     platform_role: user.id === "self" ? "platform_admin" : "creator",
+    batch_actions: ["delete"],
     revision: "1",
     ...user,
   }));
   const deleted = new Set<string>();
   mockedFunction(request).mockImplementation(async (path, options) => {
-    if (path === "/api/platform/users") {
+    if (path === "/api/platform/users/batch") {
+      for (const item of options?.data.targets) deleted.add(item.id);
+    }
+    if (
+      path === "/api/platform/users" ||
+      path === "/api/platform/users/batch"
+    ) {
       return {
         items: users.map((user) =>
           deleted.has(user.id) ? { ...user, status: "deleted" } : user,
@@ -263,10 +270,11 @@ it("批量全选排除已注销和当前账号，确认前不发送删除", asyn
   expect(writes()).toHaveLength(0);
   fireEvent.click(screen.getByRole("button", { name: "删除" }));
   await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
-  expect(writes().map(([path]) => path)).toEqual([
-    "/api/platform/users/active/delete",
-    "/api/platform/users/disabled/delete",
+  expect(mockedFunction(request).mock.calls.map(([path]) => path)).toEqual([
+    "/api/platform/users",
+    "/api/platform/users/batch",
   ]);
+  expect(writes().map(([path]) => path)).toEqual(["/api/platform/users/batch"]);
   await waitFor(() =>
     expect(
       screen.getByRole("checkbox", { name: /选择 Active/ }),

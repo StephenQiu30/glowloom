@@ -1,14 +1,14 @@
+import { executeTeamBatch } from "@/api/identity";
 import {
-  platformTeam,
-  restorePlatformTeam,
-  suspendPlatformTeam,
-} from "@/api/identity";
-import { RequestError } from "@/lib/request";
+  submitBatch,
+  type BatchPage,
+} from "@/components/governance/batch-request";
 import type { BatchAction } from "@/components/governance/use-batch-operation";
 
 // Only team lifecycle commands belong here; global account state is never changed.
 export function teamBatchAction(
   kind: "restore" | "suspend",
+  page?: BatchPage<API.PlatformTeamPage>,
 ): BatchAction<API.PlatformTeam> {
   return {
     title: kind === "restore" ? "恢复团队" : "停用团队",
@@ -19,26 +19,21 @@ export function teamBatchAction(
     reason: true,
     password: true,
     label: (row) => row.name ?? "团队",
-    prepare: async (row, signal, refresh) => {
-      const next = await platformTeam({ id: row.id! }, { signal });
-      if (!refresh && next.revision !== row.revision)
-        throw new RequestError("revision_conflict", 409);
-      return {
-        row: refresh ? next : row,
-        skip: (
-          kind === "restore"
-            ? next.status === "suspended"
-            : next.status === "active" || next.status === "archived"
-        )
-          ? undefined
-          : "团队当前状态无需此操作",
-      };
-    },
-    execute: async (entry, reason, signal) => {
-      await (kind === "restore" ? restorePlatformTeam : suspendPlatformTeam)(
-        { id: entry.id },
-        { expected_revision: entry.row.revision, reason },
-        { signal },
+    prepare: async (row) => ({
+      row,
+      skip: row.batch_actions?.includes(kind)
+        ? undefined
+        : "团队当前状态无需此操作",
+    }),
+    execute: async (entries, reason, signal, password) => {
+      await submitBatch(
+        executeTeamBatch,
+        kind,
+        entries,
+        signal,
+        page,
+        reason,
+        password,
       );
       return {
         message:

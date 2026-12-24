@@ -252,7 +252,10 @@ export async function request<T>(
       throw error;
     }
     const rejectedPasswordProof =
-      (url === "/api/me/reauthentication" || url === "/api/me/password") &&
+      (url === "/api/me/reauthentication" ||
+        url === "/api/me/password" ||
+        url === "/api/platform/users/batch" ||
+        url === "/api/platform/teams/batch") &&
       error instanceof RequestError &&
       (error.code === "invalid_credentials" ||
         error.code === "current_password_invalid");
