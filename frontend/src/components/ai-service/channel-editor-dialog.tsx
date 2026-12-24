@@ -31,8 +31,11 @@ import {
   Field,
   FieldGroup,
   FieldLabel,
+  FieldTitle,
+  FieldContent,
+  FieldDescription,
 } from "@/components/ui/field";
-import { Label } from "@/components/ui/label";
+
 import {
   Empty,
   EmptyHeader,
@@ -324,8 +327,8 @@ export function ChannelEditorDialog({
     setManualModelID("");
     setManualCap("chat");
     if (!isEdit) {
-      setCatalogModels([]);
-      setSelectedMap({});
+      if (catalogModels.length) setCatalogModels([]);
+      if (selectedCount) setSelectedMap({});
     } else {
       setCatalogModels((prev) =>
         prev.filter((item) => !!selectedMap[item.id ?? ""]),
@@ -526,10 +529,12 @@ export function ChannelEditorDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         className={cn(
-          "flex max-h-[90dvh] min-h-0 flex-col overflow-hidden [@media(max-height:28rem)]:overflow-y-auto",
-          step === 0 || largeCatalog || manualOnly || (isCustom && step === 1)
-            ? "sm:max-w-3xl"
-            : "sm:max-w-md",
+          "min-w-0",
+          largeCatalog &&
+            "flex flex-col overflow-hidden [@media(max-height:28rem)]:overflow-y-auto",
+          step === 0
+            ? "flex min-h-0 flex-col overflow-hidden sm:max-w-3xl [@media(max-height:28rem)]:overflow-y-auto"
+            : "sm:max-w-xl",
         )}
       >
         <DialogHeader className="shrink-0 pr-8">
@@ -584,7 +589,7 @@ export function ChannelEditorDialog({
               value={presetCategory}
               onFilter={setPresetCategory}
             />
-            <div className="-m-1 min-h-0 grow overflow-y-auto overscroll-contain p-1 [@media(max-height:28rem)]:shrink-0">
+            <div className="min-h-0 grow overflow-y-auto overscroll-contain p-1 [@media(max-height:28rem)]:shrink-0">
               {filteredPresets.length ? (
                 <ul className="grid gap-2.5 sm:grid-cols-2">
                   {filteredPresets.map((preset) => (
@@ -599,7 +604,7 @@ export function ChannelEditorDialog({
                           type="button"
                           onClick={() => choosePreset(preset)}
                         >
-                          <ItemMedia className="size-10 rounded-lg bg-muted">
+                          <ItemMedia>
                             <ProviderLogo
                               adapterKey={preset.icon ?? preset.id}
                               iconOnly
@@ -616,9 +621,7 @@ export function ChannelEditorDialog({
                                 <Badge variant="outline">AK/SK</Badge>
                               )}
                             </ItemTitle>
-                            <ItemDescription className="line-clamp-none text-pretty">
-                              {preset.subtitle}
-                            </ItemDescription>
+                            <ItemDescription>{preset.subtitle}</ItemDescription>
                           </ItemContent>
                         </Button>
                       </Item>
@@ -636,177 +639,178 @@ export function ChannelEditorDialog({
             </div>
           </>
         ) : (
-          <div className="-m-1 min-h-0 grow overflow-y-auto overscroll-contain p-1 [@media(max-height:28rem)]:shrink-0">
-            <div className="flex min-w-0 flex-col gap-5">
-              {/* Step 1A: Minimal Credential Input */}
-              <FieldGroup className="gap-3">
-                {isCustom && (
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    <Field className="min-w-0 gap-1.5">
-                      <FieldLabel htmlFor="gw-channel-name">
-                        服务名称
-                      </FieldLabel>
-                      <Input
-                        id="gw-channel-name"
-                        value={name}
-                        onChange={(e) => setName(e.target.value)}
-                        placeholder="如：我的中转站 / 自建 vLLM"
-                      />
-                    </Field>
-                    <Field className="min-w-0 gap-1.5">
-                      <FieldLabel htmlFor="gw-channel-format">
-                        接口协议
-                      </FieldLabel>
-                      <Select
-                        value={apiFormat}
-                        onValueChange={(v) => {
-                          resetDiscovery();
-                          setApiFormat(v);
-                        }}
-                      >
-                        <SelectTrigger id="gw-channel-format">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectGroup>
-                            <SelectItem value="openai">
-                              OpenAI 兼容 (/v1)
-                            </SelectItem>
-                            <SelectItem value="anthropic">
-                              Anthropic Messages
-                            </SelectItem>
-                            <SelectItem value="gemini">
-                              Google Gemini
-                            </SelectItem>
-                          </SelectGroup>
-                        </SelectContent>
-                      </Select>
-                    </Field>
-                  </div>
-                )}
-
-                {isCustom && (
-                  <Field className="min-w-0 gap-1.5">
-                    <FieldLabel htmlFor="gw-channel-baseurl">
-                      接口地址（Base URL）
-                    </FieldLabel>
+          <FieldGroup
+            className={cn(
+              "min-w-0",
+              largeCatalog &&
+                "min-h-0 overflow-y-auto overscroll-contain p-1 [@media(max-height:28rem)]:shrink-0",
+            )}
+          >
+            {/* Step 1A: Minimal Credential Input */}
+            <FieldGroup className="gap-3">
+              {isCustom && (
+                <FieldGroup className="grid gap-3 sm:grid-cols-2">
+                  <Field>
+                    <FieldLabel htmlFor="gw-channel-name">服务名称</FieldLabel>
                     <Input
-                      id="gw-channel-baseurl"
-                      value={baseURL}
-                      onChange={(e) => {
-                        resetDiscovery();
-                        setBaseURL(e.target.value);
-                      }}
-                      placeholder="https://api.example.com/v1"
+                      id="gw-channel-name"
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                      placeholder="如：我的中转站 / 自建 vLLM"
                     />
                   </Field>
-                )}
+                  <Field>
+                    <FieldLabel htmlFor="gw-channel-format">
+                      接口协议
+                    </FieldLabel>
+                    <Select
+                      value={apiFormat}
+                      onValueChange={(v) => {
+                        resetDiscovery();
+                        setApiFormat(v);
+                      }}
+                    >
+                      <SelectTrigger id="gw-channel-format">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectGroup>
+                          <SelectItem value="openai">
+                            OpenAI 兼容 (/v1)
+                          </SelectItem>
+                          <SelectItem value="anthropic">
+                            Anthropic Messages
+                          </SelectItem>
+                          <SelectItem value="gemini">Google Gemini</SelectItem>
+                        </SelectGroup>
+                      </SelectContent>
+                    </Select>
+                  </Field>
+                </FieldGroup>
+              )}
 
-                {isAKSK ? (
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    <Field className="min-w-0 gap-1.5">
-                      <FieldLabel htmlFor="gw-ak">Access Key ID</FieldLabel>
-                      <Input
-                        id="gw-ak"
-                        type="password"
-                        autoComplete="new-password"
-                        value={accessKeyID}
-                        onChange={(e) => {
-                          resetDiscovery();
-                          setAccessKeyID(e.target.value);
-                        }}
-                        placeholder={
-                          isEdit ? "留空保持现有密钥不变" : "填写 Access Key ID"
-                        }
-                      />
-                    </Field>
-                    <Field className="min-w-0 gap-1.5">
-                      <FieldLabel htmlFor="gw-sk">Secret Access Key</FieldLabel>
-                      <Input
-                        id="gw-sk"
-                        type="password"
-                        autoComplete="new-password"
-                        value={secretKey}
-                        onChange={(e) => {
-                          resetDiscovery();
-                          setSecretKey(e.target.value);
-                        }}
-                        placeholder={
-                          isEdit
-                            ? "留空保持现有密钥不变"
-                            : "填写 Secret Access Key"
-                        }
-                      />
-                    </Field>
-                  </div>
-                ) : (
-                  <Field className="min-w-0 gap-1.5">
-                    <div className="flex items-center justify-between">
-                      <FieldLabel htmlFor="gw-apikey">API Key</FieldLabel>
-                      {selectedPreset?.keys_url && (
+              {isCustom && (
+                <Field>
+                  <FieldLabel htmlFor="gw-channel-baseurl">
+                    接口地址（Base URL）
+                  </FieldLabel>
+                  <Input
+                    id="gw-channel-baseurl"
+                    value={baseURL}
+                    onChange={(e) => {
+                      resetDiscovery();
+                      setBaseURL(e.target.value);
+                    }}
+                    placeholder="https://api.example.com/v1"
+                  />
+                </Field>
+              )}
+
+              {isAKSK ? (
+                <FieldGroup className="grid gap-3 sm:grid-cols-2">
+                  <Field>
+                    <FieldLabel htmlFor="gw-ak">Access Key ID</FieldLabel>
+                    <Input
+                      id="gw-ak"
+                      type="password"
+                      autoComplete="new-password"
+                      value={accessKeyID}
+                      onChange={(e) => {
+                        resetDiscovery();
+                        setAccessKeyID(e.target.value);
+                      }}
+                      placeholder={
+                        isEdit ? "留空保持现有密钥不变" : "填写 Access Key ID"
+                      }
+                    />
+                  </Field>
+                  <Field>
+                    <FieldLabel htmlFor="gw-sk">Secret Access Key</FieldLabel>
+                    <Input
+                      id="gw-sk"
+                      type="password"
+                      autoComplete="new-password"
+                      value={secretKey}
+                      onChange={(e) => {
+                        resetDiscovery();
+                        setSecretKey(e.target.value);
+                      }}
+                      placeholder={
+                        isEdit
+                          ? "留空保持现有密钥不变"
+                          : "填写 Secret Access Key"
+                      }
+                    />
+                  </Field>
+                </FieldGroup>
+              ) : (
+                <Field>
+                  <div className="flex items-center justify-between">
+                    <FieldLabel htmlFor="gw-apikey">API Key</FieldLabel>
+                    {selectedPreset?.keys_url && (
+                      <Button asChild variant="link" size="sm">
                         <a
                           href={selectedPreset.keys_url}
                           target="_blank"
                           rel="noreferrer"
-                          className="text-xs text-muted-foreground underline hover:text-foreground"
                         >
-                          获取密钥 →
+                          获取密钥
                         </a>
-                      )}
-                    </div>
-                    <div className="flex flex-col gap-2 sm:flex-row">
-                      <Input
-                        id="gw-apikey"
-                        type="password"
-                        autoComplete="new-password"
-                        value={apiKey}
-                        onChange={(e) => {
-                          resetDiscovery();
-                          setApiKey(e.target.value);
-                        }}
-                        placeholder={
-                          isEdit
-                            ? "留空使用已保存密钥，或粘贴新 Key 追加"
-                            : `粘贴 API Key`
-                        }
-                        className="sm:flex-1"
-                      />
-                    </div>
-                  </Field>
-                )}
+                      </Button>
+                    )}
+                  </div>
 
-                {failure && (
-                  <Alert variant="destructive">
-                    <AlertDescription>{failure}</AlertDescription>
-                  </Alert>
-                )}
-                {!failure && fetchNotice && (
-                  <p role="status" className="text-xs text-muted-foreground">
-                    {fetchNotice}
-                  </p>
-                )}
+                  <Input
+                    id="gw-apikey"
+                    type="password"
+                    autoComplete="new-password"
+                    value={apiKey}
+                    onChange={(e) => {
+                      resetDiscovery();
+                      setApiKey(e.target.value);
+                    }}
+                    placeholder={
+                      isEdit
+                        ? "留空使用已保存密钥，或粘贴新 Key 追加"
+                        : `粘贴 API Key`
+                    }
+                  />
+                </Field>
+              )}
 
-                {/* Collapsible Advanced Settings */}
-                <Collapsible open={advancedOpen} onOpenChange={setAdvancedOpen}>
-                  <CollapsibleTrigger asChild>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      type="button"
-                      className="group w-full justify-between"
-                    >
-                      高级配置
-                      <ChevronDown
-                        data-icon="inline-end"
-                        className="transition-transform group-data-[state=open]:rotate-180"
-                      />
-                    </Button>
-                  </CollapsibleTrigger>
-                  <CollapsibleContent className="mt-3 flex flex-col gap-3">
+              {failure && (
+                <Alert variant="destructive">
+                  <AlertDescription>{failure}</AlertDescription>
+                </Alert>
+              )}
+              {!failure && fetchNotice && (
+                <Alert role="status">
+                  <AlertDescription>{fetchNotice}</AlertDescription>
+                </Alert>
+              )}
+
+              {/* Collapsible Advanced Settings */}
+              <Collapsible open={advancedOpen} onOpenChange={setAdvancedOpen}>
+                <CollapsibleTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    type="button"
+                    className="w-full justify-between"
+                  >
+                    高级配置
+                    <ChevronDown
+                      data-icon="inline-end"
+                      className={cn(advancedOpen && "rotate-180")}
+                    />
+                  </Button>
+                </CollapsibleTrigger>
+                <CollapsibleContent>
+                  <FieldGroup className="pt-3">
                     {!isCustom && (
-                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                        <Field className="min-w-0 gap-1.5">
-                          <FieldLabel htmlFor="gw-adv-name" className="text-xs">
+                      <FieldGroup className="grid gap-3 sm:grid-cols-2">
+                        <Field>
+                          <FieldLabel htmlFor="gw-adv-name">
                             自定义显示名称
                           </FieldLabel>
                           <Input
@@ -816,8 +820,8 @@ export function ChannelEditorDialog({
                             placeholder={selectedPreset?.name}
                           />
                         </Field>
-                        <Field className="min-w-0 gap-1.5">
-                          <FieldLabel htmlFor="gw-adv-url" className="text-xs">
+                        <Field>
+                          <FieldLabel htmlFor="gw-adv-url">
                             自定义 Base URL
                           </FieldLabel>
                           <Input
@@ -829,13 +833,11 @@ export function ChannelEditorDialog({
                             }}
                           />
                         </Field>
-                      </div>
+                      </FieldGroup>
                     )}
-                    <div className="grid gap-3 sm:grid-cols-2">
-                      <Field className="min-w-0 gap-1.5">
-                        <FieldLabel htmlFor="gw-conc" className="text-xs">
-                          并发上限
-                        </FieldLabel>
+                    <FieldGroup className="grid gap-3 sm:grid-cols-2">
+                      <Field>
+                        <FieldLabel htmlFor="gw-conc">并发上限</FieldLabel>
                         <Input
                           id="gw-conc"
                           type="number"
@@ -844,8 +846,8 @@ export function ChannelEditorDialog({
                           onChange={(e) => setMaxConcurrency(e.target.value)}
                         />
                       </Field>
-                      <Field className="min-w-0 gap-1.5">
-                        <FieldLabel htmlFor="gw-rpm" className="text-xs">
+                      <Field>
+                        <FieldLabel htmlFor="gw-rpm">
                           每分钟请求上限 (RPM)
                         </FieldLabel>
                         <Input
@@ -856,13 +858,11 @@ export function ChannelEditorDialog({
                           onChange={(e) => setRpmLimit(e.target.value)}
                         />
                       </Field>
-                    </div>
-                    <div className="flex items-center justify-between gap-3">
-                      <div className="min-w-0 wrap-anywhere">
-                        <FieldLabel htmlFor="gw-private" className="text-xs">
-                          允许内网 / 本机端点（仅限自建 Ollama / vLLM）
-                        </FieldLabel>
-                      </div>
+                    </FieldGroup>
+                    <Field orientation="horizontal" className="px-3">
+                      <FieldLabel htmlFor="gw-private">
+                        允许内网 / 本机端点（仅限自建 Ollama / vLLM）
+                      </FieldLabel>
                       <Switch
                         id="gw-private"
                         checked={allowPrivate}
@@ -871,145 +871,139 @@ export function ChannelEditorDialog({
                           setAllowPrivate(v);
                         }}
                       />
-                    </div>
-                  </CollapsibleContent>
-                </Collapsible>
-              </FieldGroup>
+                    </Field>
+                  </FieldGroup>
+                </CollapsibleContent>
+              </Collapsible>
+            </FieldGroup>
 
-              {showModels && (
-                <FieldSet
-                  className="min-w-0 gap-3"
-                  disabled={saving || fetching}
-                >
-                  <FieldLegend className="sr-only">选择模型</FieldLegend>
-                  {catalogModels.length > 0 && (
-                    <>
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex items-center gap-2">
-                          <Badge variant="secondary">
-                            已选 {selectedCount} / {catalogModels.length}
-                          </Badge>
-                        </div>
-                        {largeCatalog && (
-                          <div className="flex items-center gap-2">
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="sm"
-                              onClick={() => setOnlySelected((v) => !v)}
-                            >
-                              {onlySelected ? "显示全部" : "仅看已选"}
-                            </Button>
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="sm"
-                              onClick={() => selectModels(filteredModels, true)}
-                              disabled={filteredModels.length === 0}
-                            >
-                              全选当前
-                            </Button>
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="sm"
-                              onClick={() => setSelectedMap({})}
-                              disabled={selectedCount === 0}
-                            >
-                              清空
-                            </Button>
-                          </div>
-                        )}
+            {showModels && (
+              <FieldSet className="min-w-0 gap-3" disabled={saving || fetching}>
+                <FieldLegend className="sr-only">选择模型</FieldLegend>
+                {catalogModels.length > 0 && (
+                  <>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <Badge variant="secondary">
+                          已选 {selectedCount} / {catalogModels.length}
+                        </Badge>
                       </div>
-
                       {largeCatalog && (
-                        <CatalogFilters
-                          label="搜索模型 ID 或名称"
-                          groupLabel="模型能力"
-                          search={modelSearch}
-                          onSearch={setModelSearch}
-                          options={CAPABILITY_TABS.filter(
-                            (tab) =>
-                              tab.id === "all" ||
-                              catalogModels.some(
-                                (m) => m.capability === tab.id,
-                              ),
-                          )}
-                          value={capabilityFilter}
-                          onFilter={setCapabilityFilter}
-                        />
+                        <div className="flex items-center gap-2">
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => setOnlySelected((v) => !v)}
+                          >
+                            {onlySelected ? "显示全部" : "仅看已选"}
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => selectModels(filteredModels, true)}
+                            disabled={filteredModels.length === 0}
+                          >
+                            全选当前
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => setSelectedMap({})}
+                            disabled={selectedCount === 0}
+                          >
+                            清空
+                          </Button>
+                        </div>
                       )}
-                    </>
-                  )}
-                  {(manualOnly || isCustom) && (
-                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-[minmax(0,1fr)_auto_auto]">
-                      <Input
-                        value={manualModelID}
-                        onChange={(e) => setManualModelID(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter") {
-                            e.preventDefault();
-                            handleAddManualModel();
-                          }
-                        }}
-                        aria-label="上游模型 ID"
-                        placeholder="输入上游模型 ID"
-                        className="col-span-2 sm:col-span-1"
-                      />
-                      <Select
-                        value={manualCap}
-                        onValueChange={(v) =>
-                          setManualCap(v as API.GatewayCapability)
-                        }
-                      >
-                        <SelectTrigger
-                          aria-label="模型能力"
-                          className="w-full sm:w-24"
-                        >
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectGroup>
-                            <SelectItem value="chat">对话</SelectItem>
-                            <SelectItem value="image">图片</SelectItem>
-                            <SelectItem value="video">视频</SelectItem>
-                            <SelectItem value="audio">音频</SelectItem>
-                            <SelectItem value="embedding">向量</SelectItem>
-                          </SelectGroup>
-                        </SelectContent>
-                      </Select>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={handleAddManualModel}
-                        disabled={!manualModelID.trim()}
-                      >
-                        <Plus data-icon="inline-start" />
-                        添加
-                      </Button>
                     </div>
-                  )}
 
-                  {catalogModels.length > 0 && (
-                    <div className="divide-y rounded-lg border">
-                      {filteredModels.length === 0 ? (
-                        <Empty>
-                          <EmptyHeader>
-                            <EmptyTitle>暂无匹配模型</EmptyTitle>
-                          </EmptyHeader>
-                        </Empty>
-                      ) : (
-                        filteredModels.map((item) => {
-                          const itemID = item.id ?? "";
-                          const checked = Boolean(selectedMap[itemID]);
-                          const ctxLabel = formatContext(item.context_window);
-                          const reference = textReference(item.price_reference);
-                          return (
-                            <Label
-                              key={itemID}
-                              className="flex cursor-pointer items-center gap-3 px-3.5 py-2.5 hover:bg-muted/40"
-                            >
+                    {largeCatalog && (
+                      <CatalogFilters
+                        label="搜索模型 ID 或名称"
+                        groupLabel="模型能力"
+                        search={modelSearch}
+                        onSearch={setModelSearch}
+                        options={CAPABILITY_TABS.filter(
+                          (tab) =>
+                            tab.id === "all" ||
+                            catalogModels.some((m) => m.capability === tab.id),
+                        )}
+                        value={capabilityFilter}
+                        onFilter={setCapabilityFilter}
+                      />
+                    )}
+                  </>
+                )}
+                {(manualOnly || isCustom) && (
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-[minmax(0,1fr)_auto_auto]">
+                    <Input
+                      value={manualModelID}
+                      onChange={(e) => setManualModelID(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          handleAddManualModel();
+                        }
+                      }}
+                      aria-label="上游模型 ID"
+                      placeholder="输入上游模型 ID"
+                      className="col-span-2 sm:col-span-1"
+                    />
+                    <Select
+                      value={manualCap}
+                      onValueChange={(v) =>
+                        setManualCap(v as API.GatewayCapability)
+                      }
+                    >
+                      <SelectTrigger
+                        aria-label="模型能力"
+                        className="w-full sm:w-24"
+                      >
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectGroup>
+                          <SelectItem value="chat">对话</SelectItem>
+                          <SelectItem value="image">图片</SelectItem>
+                          <SelectItem value="video">视频</SelectItem>
+                          <SelectItem value="audio">音频</SelectItem>
+                          <SelectItem value="embedding">向量</SelectItem>
+                        </SelectGroup>
+                      </SelectContent>
+                    </Select>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={handleAddManualModel}
+                      disabled={!manualModelID.trim()}
+                    >
+                      <Plus data-icon="inline-start" />
+                      添加
+                    </Button>
+                  </div>
+                )}
+
+                {catalogModels.length > 0 && (
+                  <FieldGroup className="gap-2">
+                    {filteredModels.length === 0 ? (
+                      <Empty>
+                        <EmptyHeader>
+                          <EmptyTitle>暂无匹配模型</EmptyTitle>
+                        </EmptyHeader>
+                      </Empty>
+                    ) : (
+                      filteredModels.map((item) => {
+                        const itemID = item.id ?? "";
+                        const checked = Boolean(selectedMap[itemID]);
+                        const ctxLabel = formatContext(item.context_window);
+                        const reference = textReference(item.price_reference);
+                        return (
+                          <FieldLabel key={itemID}>
+                            <Field orientation="horizontal">
                               <Checkbox
                                 checked={checked}
                                 onCheckedChange={(v) =>
@@ -1023,48 +1017,38 @@ export function ChannelEditorDialog({
                                   selectedPreset?.icon ?? selectedPreset?.id,
                                 )}
                               />
-                              <div className="min-w-0 flex-1">
-                                <div className="flex flex-wrap items-center gap-2">
-                                  <span className="text-sm font-medium wrap-anywhere">
-                                    {item.display_name || itemID}
-                                  </span>
-                                  <Badge
-                                    variant="outline"
-                                    className="text-[11px]"
-                                  >
+                              <FieldContent className="min-w-0 wrap-anywhere">
+                                <FieldTitle className="flex-wrap">
+                                  <span>{item.display_name || itemID}</span>
+                                  <Badge variant="outline">
                                     {item.capability
                                       ? (capabilityLabels[item.capability] ??
                                         item.capability)
                                       : "—"}
                                   </Badge>
                                   {ctxLabel && (
-                                    <Badge
-                                      variant="secondary"
-                                      className="text-[11px]"
-                                    >
+                                    <Badge variant="secondary">
                                       {ctxLabel}
                                     </Badge>
                                   )}
-                                </div>
-                                <div className="text-xs wrap-anywhere text-muted-foreground">
-                                  {item.id}
-                                </div>
+                                </FieldTitle>
+                                <FieldDescription>{item.id}</FieldDescription>
                                 {reference && (
-                                  <div className="text-xs text-muted-foreground">
+                                  <FieldDescription>
                                     {reference}
-                                  </div>
+                                  </FieldDescription>
                                 )}
-                              </div>
-                            </Label>
-                          );
-                        })
-                      )}
-                    </div>
-                  )}
-                </FieldSet>
-              )}
-            </div>
-          </div>
+                              </FieldContent>
+                            </Field>
+                          </FieldLabel>
+                        );
+                      })
+                    )}
+                  </FieldGroup>
+                )}
+              </FieldSet>
+            )}
+          </FieldGroup>
         )}
 
         <DialogFooter className="shrink-0">
