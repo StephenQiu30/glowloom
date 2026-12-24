@@ -10,6 +10,7 @@ import (
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
 
 // Quote is a frozen user decision, never a reservation or permission to send.
@@ -24,7 +25,7 @@ type Quote struct {
 
 // Serialize a native confirmation with a concurrent preview before any wallet lock.
 func lockQuoteKey(tx *gorm.DB, call domain.Call) error {
-	return tx.Exec("SELECT pg_advisory_xact_lock(hashtextextended(?,0))", call.Scope.String()+"/"+call.Key).Error
+	return advisoryLock(tx, call.Scope.String()+"/"+call.Key)
 }
 
 // Quote freezes a validated contract without reserving any money.
@@ -48,10 +49,13 @@ func (s *Store) Quote(ctx context.Context, call domain.Call) (Quote, error) {
 		var prior struct {
 			ID        uuid.UUID
 			InputHash string
-			Contract  []byte
+			Contract  platformdb.JSONB
 			ExpiresAt time.Time
 		}
-		r := tx.Raw("SELECT id,input_hash,contract,expires_at FROM ai.quote WHERE scope_id=? AND idempotency_key=?", call.Scope, call.Key).Scan(&prior)
+		r := tx.Table("ai.quote").
+			Select("id, input_hash, contract, expires_at").
+			Where("scope_id = ? AND idempotency_key = ?", call.Scope, call.Key).
+			Scan(&prior)
 		if r.Error != nil {
 			return r.Error
 		}
@@ -95,7 +99,15 @@ func (s *Store) Quote(ctx context.Context, call domain.Call) (Quote, error) {
 					return domain.ErrUnavailable
 				}
 			}
-			if err := tx.Exec("INSERT INTO ai.quote(id,scope_id,actor_id,idempotency_key,input_hash,contract,expires_at) VALUES(?,?,?,?,?,?::jsonb,?)", call.ID, call.Scope, call.Actor, call.Key, call.Hash, string(raw), expires).Error; err != nil {
+			if err := tx.Table("ai.quote").Create(map[string]any{
+				"id":              call.ID,
+				"scope_id":        call.Scope,
+				"actor_id":        call.Actor,
+				"idempotency_key": call.Key,
+				"input_hash":      call.Hash,
+				"contract":        platformdb.JSONB(raw),
+				"expires_at":      expires,
+			}).Error; err != nil {
 				return err
 			}
 			result = Quote{ID: call.ID, Expires: expires, Call: call}
@@ -156,10 +168,13 @@ func (s *Store) LoadQuote(ctx context.Context, scope, id uuid.UUID) (domain.Call
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var row struct {
 			ActorID   uuid.UUID
-			Contract  []byte
+			Contract  platformdb.JSONB
 			ExpiresAt time.Time
 		}
-		r := tx.Raw("SELECT actor_id,contract,expires_at FROM ai.quote WHERE scope_id=? AND id=?", scope, id).Scan(&row)
+		r := tx.Table("ai.quote").
+			Select("actor_id, contract, expires_at").
+			Where("scope_id = ? AND id = ?", scope, id).
+			Scan(&row)
 		if r.Error != nil {
 			return r.Error
 		}
@@ -171,7 +186,7 @@ func (s *Store) LoadQuote(ctx context.Context, scope, id uuid.UUID) (domain.Call
 		}
 		if row.ExpiresAt.Before(time.Now()) {
 			var n int64
-			if err := tx.Raw("SELECT count(*) FROM ai.request WHERE id=?", id).Scan(&n).Error; err != nil {
+			if err := tx.Table("ai.request").Where("id = ?", id).Count(&n).Error; err != nil {
 				return err
 			}
 			if n == 0 {
@@ -190,7 +205,12 @@ func (s *Store) RecoverReceipts(ctx context.Context, limit int) error {
 		return domain.ErrInvalid
 	}
 	var ids []uuid.UUID
-	if err := s.db.WithContext(ctx).Raw("SELECT id FROM ai.request WHERE state='received' ORDER BY updated_at,id LIMIT ?", limit).Scan(&ids).Error; err != nil {
+	if err := s.db.WithContext(ctx).Table("ai.request").
+		Select("id").
+		Where("state = ?", "received").
+		Order("updated_at, id").
+		Limit(limit).
+		Pluck("id", &ids).Error; err != nil {
 		return err
 	}
 	for _, id := range ids {

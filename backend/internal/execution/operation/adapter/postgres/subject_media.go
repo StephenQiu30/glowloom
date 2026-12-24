@@ -6,6 +6,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
@@ -25,7 +26,12 @@ func (s *Store) ManagedSubjectMediaReference(ctx context.Context, operationID, p
 		var row operationInputRow
 		// Inputs are immutable and the runtime role intentionally has no UPDATE
 		// privilege on them. Lock the mutable parent, not the retained input row.
-		r := tx.Raw(`SELECT i.id,i.operation_id,i.seq_no,i.role,i.ref_type,i.ref_id,i.ref_version,i.text_value,i.media_asset_id,i.mask_asset_id FROM operation.operation_input i JOIN operation.operation o ON o.id=i.operation_id WHERE i.id=? AND i.operation_id=? AND o.project_id=? AND NOT i.is_delete AND NOT o.is_delete FOR SHARE OF o`, inputID, operationID, projectID).Scan(&row)
+		r := tx.Table("operation.operation_input i").
+			Select("i.id, i.operation_id, i.seq_no, i.role, i.ref_type, i.ref_id, i.ref_version, i.text_value, i.media_asset_id, i.mask_asset_id").
+			Joins("JOIN operation.operation o ON o.id = i.operation_id").
+			Where("i.id = ? AND i.operation_id = ? AND o.project_id = ? AND NOT i.is_delete AND NOT o.is_delete", inputID, operationID, projectID).
+			Clauses(clause.Locking{Strength: "SHARE", Table: clause.Table{Name: "o"}}).
+			Scan(&row)
 		if r.Error != nil {
 			return r.Error
 		}
@@ -56,7 +62,12 @@ func (s *Store) SubjectExecutionActor(ctx context.Context, operationID, projectI
 			return err
 		}
 		var row struct{ ActorID, OrgID, ScopeID uuid.UUID }
-		r := tx.Raw(`SELECT o.confirmed_by AS actor_id,p.org_id,p.owner_scope_id AS scope_id FROM operation.operation o JOIN workspace.project p ON p.id=o.project_id WHERE o.id=? AND o.project_id=? AND NOT o.is_delete AND NOT p.is_delete FOR SHARE OF o,p`, operationID, projectID).Scan(&row)
+		r := tx.Table("operation.operation o").
+			Select("o.confirmed_by AS actor_id, p.org_id, p.owner_scope_id AS scope_id").
+			Joins("JOIN workspace.project p ON p.id = o.project_id").
+			Where("o.id = ? AND o.project_id = ? AND NOT o.is_delete AND NOT p.is_delete", operationID, projectID).
+			Clauses(clause.Locking{Strength: "SHARE", Table: clause.Table{Name: "o, p", Raw: true}}).
+			Scan(&row)
 		if r.Error != nil {
 			return r.Error
 		}

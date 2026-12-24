@@ -10,10 +10,12 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/domain"
 	identityapp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
 
 // FindProviderForAdmin checks current account rights before exposing provider settings.
@@ -54,14 +56,17 @@ func (s *Store) ReplaceWithEvents(ctx context.Context, actor identityapp.Princip
 			return domain.ErrInvalidCredential
 		}
 		requestID := event.Data.RequestID
-		if err := tx.Exec(`SELECT pg_advisory_xact_lock(hashtextextended(?,0))`, actor.ID.String()+"/credential.set/"+credential.ProviderID.String()+"/"+requestID).Error; err != nil {
+		if err := advisoryXactLock(tx, actor.ID.String()+"/credential.set/"+credential.ProviderID.String()+"/"+requestID); err != nil {
 			return err
 		}
 		var receipt struct {
 			Fingerprint string
-			Result      []byte
+			Result      platformdb.JSONB
 		}
-		r := tx.Raw(`SELECT fingerprint,result FROM catalog.config_request WHERE actor_id=? AND action='credential.set' AND target_id=? AND request_id=?::uuid`, actor.ID, credential.ProviderID, requestID).Scan(&receipt)
+		r := tx.Table("catalog.config_request").
+			Select("fingerprint, result").
+			Where("actor_id = ? AND action = ? AND target_id = ? AND request_id = ?::uuid", actor.ID, "credential.set", credential.ProviderID, requestID).
+			Scan(&receipt)
 		if r.Error != nil {
 			return r.Error
 		}
@@ -80,10 +85,12 @@ func (s *Store) ReplaceWithEvents(ctx context.Context, actor identityapp.Princip
 			return err
 		}
 		for _, event := range events {
-			result := tx.Exec(`
-				INSERT INTO infra.outbox (id, topic, partition_key, payload)
-				VALUES (?::uuid, ?, ?, ?::jsonb)
-			`, event.ID.String(), event.Topic, event.PartitionKey, string(event.Payload))
+			result := tx.Create(&outboxInsertRow{
+				ID:           event.ID,
+				Topic:        event.Topic,
+				PartitionKey: event.PartitionKey,
+				Payload:      platformdb.JSONB(event.Payload),
+			})
 			if result.Error != nil {
 				return fmt.Errorf("insert credential outbox event %s: %w", event.Topic, result.Error)
 			}
@@ -92,11 +99,10 @@ func (s *Store) ReplaceWithEvents(ctx context.Context, actor identityapp.Princip
 			}
 		}
 		var row credentialRow
-		result := tx.Raw(`
-			SELECT id, provider_id, label, ciphertext, key_id, last4,
-			       status, last_tested_at, last_test_result, create_time, update_time
-			FROM catalog.provider_credential WHERE id = ?::uuid AND NOT is_delete
-		`, credential.ID.String()).Scan(&row)
+		result := tx.Table("catalog.provider_credential").
+			Select("id, provider_id, label, ciphertext, key_id, last4, status, last_tested_at, last_test_result, create_time, update_time").
+			Where("id = ? AND NOT is_delete", credential.ID).
+			Scan(&row)
 		if result.Error != nil {
 			return fmt.Errorf("read saved credential: %w", result.Error)
 		}
@@ -108,7 +114,18 @@ func (s *Store) ReplaceWithEvents(ctx context.Context, actor identityapp.Princip
 		if err != nil {
 			return err
 		}
-		return tx.Exec(`INSERT INTO catalog.config_request(actor_id,action,target_id,request_id,fingerprint,result) VALUES(?,'credential.set',?,?::uuid,?,?::jsonb)`, actor.ID, credential.ProviderID, requestID, credential.RequestFingerprint, string(receiptBody)).Error
+		reqUUID, err := uuid.Parse(requestID)
+		if err != nil {
+			return domain.ErrInvalidCredential
+		}
+		return tx.Create(&configRequestInsertRow{
+			ActorID:     actor.ID,
+			Action:      "credential.set",
+			TargetID:    credential.ProviderID,
+			RequestID:   reqUUID,
+			Fingerprint: credential.RequestFingerprint,
+			Result:      platformdb.JSONB(receiptBody),
+		}).Error
 	})
 	if err != nil {
 		return domain.Credential{}, fmt.Errorf("replace credential transaction: %w", err)
@@ -124,10 +141,15 @@ func (s *Store) requireWorkerPlatform(tx *gorm.DB, request application.Credentia
 		return err
 	}
 	var present int
-	r := tx.Raw(`SELECT 1 FROM identity."user" u JOIN infra.idempotency_record r ON r.actor_id=u.id
- WHERE u.id=? AND u.platform_role='platform_admin' AND r.idem_key=? AND r.status_code=202
- AND r.response_body->>'test_id'=? AND r.response_body->>'provider_id'=? AND r.response_body->>'credential_id'=?
- AND r.response_body->>'platform_epoch'=u.platform_epoch::text AND NOT r.is_delete FOR SHARE OF u,r`, request.ActorID, request.RequestID, request.TestID.String(), request.ProviderID.String(), request.CredentialID.String()).Scan(&present)
+	r := tx.Table(`identity."user" AS u`).
+		Select("1").
+		Joins("JOIN infra.idempotency_record AS r ON r.actor_id = u.id").
+		Where(`u.id = ? AND u.platform_role = 'platform_admin' AND r.idem_key = ? AND r.status_code = 202
+			AND r.response_body->>'test_id' = ? AND r.response_body->>'provider_id' = ? AND r.response_body->>'credential_id' = ?
+			AND r.response_body->>'platform_epoch' = u.platform_epoch::text AND NOT r.is_delete`,
+			request.ActorID, request.RequestID, request.TestID.String(), request.ProviderID.String(), request.CredentialID.String()).
+		Clauses(clause.Locking{Strength: "SHARE", Table: clause.Table{Name: "u, r", Raw: true}}).
+		Scan(&present)
 	if r.Error != nil {
 		return r.Error
 	}
@@ -136,6 +158,17 @@ func (s *Store) requireWorkerPlatform(tx *gorm.DB, request application.Credentia
 	}
 	return nil
 }
+
+type configRequestInsertRow struct {
+	ActorID     uuid.UUID        `gorm:"column:actor_id"`
+	Action      string           `gorm:"column:action"`
+	TargetID    uuid.UUID        `gorm:"column:target_id"`
+	RequestID   uuid.UUID        `gorm:"column:request_id"`
+	Fingerprint string           `gorm:"column:fingerprint"`
+	Result      platformdb.JSONB `gorm:"column:result;type:jsonb"`
+}
+
+func (configRequestInsertRow) TableName() string { return "catalog.config_request" }
 
 type credentialChangedEvent struct {
 	EventID    uuid.UUID `json:"event_id"`

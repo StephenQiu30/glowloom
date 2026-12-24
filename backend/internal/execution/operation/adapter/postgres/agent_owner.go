@@ -14,7 +14,10 @@ const agentOwnerPredicate = `(o.origin<>'agent' OR EXISTS(SELECT 1 FROM operatio
 
 func requireAgentOperationOwner(tx *gorm.DB, actor identity.Principal, project, id uuid.UUID) error {
 	var found int
-	r := tx.Raw(`SELECT 1 FROM operation.operation o WHERE o.id=? AND o.project_id=? AND NOT o.is_delete AND `+agentOwnerPredicate, id, project, actor.ID).Scan(&found)
+	r := tx.Table("operation.operation o").
+		Select("1").
+		Where("o.id = ? AND o.project_id = ? AND NOT o.is_delete AND "+agentOwnerPredicate, id, project, actor.ID).
+		Scan(&found)
 	if r.Error != nil {
 		return r.Error
 	}

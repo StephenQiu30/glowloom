@@ -34,14 +34,12 @@ func (s *Store) FindReservation(ctx context.Context, actor identityapp.Principal
 		if err := s.requireProject(tx, actor, projectID, false); err != nil {
 			return err
 		}
-		result := tx.Raw(`
-			SELECT r.id, r.project_id, r.operation_id, r.amount_micros,
-			       r.status, r.create_time, r.closed_at
-			FROM billing.reservation AS r
-			JOIN workspace.project AS p ON p.id = r.project_id
-			WHERE r.id = ?::uuid AND r.project_id = ?::uuid AND p.org_id = ?::uuid
-			  AND NOT r.is_delete AND NOT p.is_delete
-		`, reservationID.String(), projectID.String(), actor.OrgID.String()).Scan(&row)
+		result := tx.Table("billing.reservation AS r").
+			Select("r.id, r.project_id, r.operation_id, r.amount_micros, r.status, r.create_time, r.closed_at").
+			Joins("JOIN workspace.project AS p ON p.id = r.project_id").
+			Where("r.id = ? AND r.project_id = ? AND p.org_id = ? AND NOT r.is_delete AND NOT p.is_delete",
+				reservationID, projectID, actor.OrgID).
+			Scan(&row)
 		if result.Error != nil {
 			return fmt.Errorf("read reservation: %w", result.Error)
 		}

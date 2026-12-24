@@ -24,7 +24,10 @@ type walletBalanceChangedEvent struct {
 
 func advanceWalletVersion(tx *gorm.DB, scope uuid.UUID) (int64, error) {
 	var current struct{ Version int64 }
-	row := tx.Raw(`SELECT version FROM billing.wallet_account WHERE scope_id=?::uuid`, scope).Scan(&current)
+	row := tx.Table("billing.wallet_account").
+		Select("version").
+		Where("scope_id = ?", scope).
+		Scan(&current)
 	if row.Error != nil {
 		return 0, fmt.Errorf("read wallet account version: %w", row.Error)
 	}
@@ -35,7 +38,9 @@ func advanceWalletVersion(tx *gorm.DB, scope uuid.UUID) (int64, error) {
 		return 0, application.ErrCreditVersionConflict
 	}
 	version := current.Version + 1
-	updated := tx.Exec(`UPDATE billing.wallet_account SET version=? WHERE scope_id=?::uuid AND version=?`, version, scope, current.Version)
+	updated := tx.Model(&walletAccountRecord{}).
+		Where("scope_id = ? AND version = ?", scope, current.Version).
+		Update("version", version)
 	if updated.Error != nil {
 		return 0, fmt.Errorf("advance wallet account version: %w", updated.Error)
 	}
@@ -52,7 +57,7 @@ func advanceWalletVersion(tx *gorm.DB, scope uuid.UUID) (int64, error) {
 	if err != nil {
 		return 0, fmt.Errorf("encode wallet balance event: %w", err)
 	}
-	if err := exactlyOne(tx.Exec(`INSERT INTO infra.outbox(id,topic,partition_key,payload) VALUES(?,?,?,?::jsonb)`, eventID, walletBalanceChangedTopic, scope, string(payload))); err != nil {
+	if err := exactlyOne(insertOutboxEvent(tx, eventID, walletBalanceChangedTopic, scope.String(), payload)); err != nil {
 		return 0, fmt.Errorf("record wallet balance event: %w", err)
 	}
 	return version, nil
@@ -62,7 +67,12 @@ func setLotAvailableCAS(tx *gorm.DB, lot walletLot, next int64) error {
 	if lot.ID == uuid.Nil || lot.Version < 1 || next < 0 || lot.Version == math.MaxInt64 {
 		return ErrSettlementConflict
 	}
-	result := tx.Exec(`UPDATE billing.wallet_lot SET available_micros=?,version=? WHERE id=?::uuid AND version=?`, next, lot.Version+1, lot.ID, lot.Version)
+	result := tx.Table("billing.wallet_lot").
+		Where("id = ? AND version = ?", lot.ID, lot.Version).
+		Updates(map[string]any{
+			"available_micros": next,
+			"version":          lot.Version + 1,
+		})
 	if result.Error != nil {
 		return fmt.Errorf("update wallet lot with optimistic version: %w", result.Error)
 	}

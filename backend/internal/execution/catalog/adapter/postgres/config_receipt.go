@@ -9,7 +9,13 @@ import (
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/application"
 	identityapp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
+
+// advisoryXactLock acquires a PostgreSQL transaction-scoped advisory lock (PostgreSQL-only primitive not expressible in GORM).
+func advisoryXactLock(tx *gorm.DB, key string) error {
+	return tx.Exec(`SELECT pg_advisory_xact_lock(hashtextextended(?, 0))`, key).Error
+}
 
 // ReadConfigReceipt serializes with the corresponding in-flight write and scopes
 // recovery to its original actor. No secret-bearing columns are selected.
@@ -21,11 +27,14 @@ func (s *Store) ReadConfigReceipt(ctx context.Context, actor identityapp.Princip
 		}
 
 		if action == "credential.test" {
-			if err := tx.Exec(`SELECT pg_advisory_xact_lock(hashtextextended(?,0))`, actor.ID.String()+"/"+id.String()).Error; err != nil {
+			if err := advisoryXactLock(tx, actor.ID.String()+"/"+id.String()); err != nil {
 				return err
 			}
-			var row struct{ ResponseBody []byte }
-			r := tx.Raw(`SELECT response_body FROM infra.idempotency_record WHERE actor_id=? AND idem_key=? AND status_code=202 AND NOT is_delete`, actor.ID, id.String()).Scan(&row)
+			var row struct{ ResponseBody platformdb.JSONB }
+			r := tx.Table("infra.idempotency_record").
+				Select("response_body").
+				Where("actor_id = ? AND idem_key = ? AND status_code = 202 AND NOT is_delete", actor.ID, id.String()).
+				Scan(&row)
 			if r.Error != nil {
 				return r.Error
 			}
@@ -43,11 +52,14 @@ func (s *Store) ReadConfigReceipt(ctx context.Context, actor identityapp.Princip
 			result.Result = data
 			return err
 		}
-		if err := tx.Exec(`SELECT pg_advisory_xact_lock(hashtextextended(?,0))`, actor.ID.String()+"/"+action+"/"+target.String()+"/"+id.String()).Error; err != nil {
+		if err := advisoryXactLock(tx, actor.ID.String()+"/"+action+"/"+target.String()+"/"+id.String()); err != nil {
 			return err
 		}
-		var row struct{ Result []byte }
-		r := tx.Raw(`SELECT result FROM catalog.config_request WHERE actor_id=? AND action=? AND target_id=? AND request_id=?`, actor.ID, action, target, id).Scan(&row)
+		var row struct{ Result platformdb.JSONB }
+		r := tx.Table("catalog.config_request").
+			Select("result").
+			Where("actor_id = ? AND action = ? AND target_id = ? AND request_id = ?", actor.ID, action, target, id).
+			Scan(&row)
 		if r.Error != nil {
 			return r.Error
 		}

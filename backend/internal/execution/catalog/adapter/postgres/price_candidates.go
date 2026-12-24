@@ -8,9 +8,11 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/domain"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
 
 const maxPriceCandidateBatch = 1000
@@ -20,31 +22,29 @@ func (s *Store) ListOpenRouterModelIDs(ctx context.Context) ([]string, error) {
 	if s == nil || s.db == nil {
 		return nil, fmt.Errorf("read OpenRouter price sync models: unavailable catalog store")
 	}
+	db := s.db.WithContext(ctx)
+	presetQuery := db.Table("catalog.model_preset AS model").
+		Select("model.payload->>'provider_model_id' AS provider_model_id").
+		Joins("JOIN catalog.provider_preset_version AS version ON version.id = model.preset_version_id").
+		Joins("JOIN catalog.provider_preset AS preset ON preset.id = version.preset_id AND preset.origin = 'builtin'").
+		Where("version.payload->'config'->>'adapter_key' = 'openrouter' AND model.payload->>'capability' = 'text.generate' AND version.version_no = (SELECT max(version_no) FROM catalog.provider_preset_version WHERE preset_id = preset.id)")
+	providerQuery := db.Table("catalog.provider AS provider").
+		Select("version.provider_model_id").
+		Joins("JOIN catalog.model_profile AS model ON model.provider_id = provider.id AND model.capability = 'text.generate' AND NOT model.is_delete").
+		Joins("JOIN catalog.model_profile_version AS version ON version.id = model.current_version_id AND NOT version.is_delete").
+		Where("provider.adapter_key = 'openrouter' AND NOT provider.is_delete")
+	pricePresetQuery := db.Table("catalog.model_price_preset AS preset").
+		Select("version.provider_model_id").
+		Joins("JOIN catalog.provider AS provider ON provider.adapter_key = preset.adapter_key AND NOT provider.is_delete").
+		Joins("JOIN catalog.model_profile AS model ON model.provider_id = provider.id AND model.capability = 'text.generate' AND NOT model.is_delete").
+		Joins("JOIN catalog.model_profile_version AS version ON version.id = model.current_version_id AND version.provider_model_id = preset.provider_model_id AND NOT version.is_delete").
+		Where("preset.adapter_key = 'openrouter'")
 	var modelIDs []string
-	result := s.db.WithContext(ctx).Raw(`
-		SELECT provider_model_id FROM (
-   SELECT model.payload->>'provider_model_id' AS provider_model_id
-   FROM catalog.model_preset model
-   JOIN catalog.provider_preset_version version ON version.id=model.preset_version_id
-   JOIN catalog.provider_preset preset ON preset.id=version.preset_id AND preset.origin='builtin'
-   WHERE version.payload->'config'->>'adapter_key'='openrouter' AND model.payload->>'capability'='text.generate'
-   AND version.version_no=(SELECT max(version_no) FROM catalog.provider_preset_version WHERE preset_id=preset.id)
-   UNION
-			SELECT version.provider_model_id
-			FROM catalog.provider provider
-			JOIN catalog.model_profile model ON model.provider_id=provider.id AND model.capability='text.generate' AND NOT model.is_delete
-			JOIN catalog.model_profile_version version ON version.id=model.current_version_id AND NOT version.is_delete
-			WHERE provider.adapter_key='openrouter' AND NOT provider.is_delete
-			UNION
-			SELECT version.provider_model_id
-			FROM catalog.model_price_preset preset
-			JOIN catalog.provider provider ON provider.adapter_key=preset.adapter_key AND NOT provider.is_delete
-			JOIN catalog.model_profile model ON model.provider_id=provider.id AND model.capability='text.generate' AND NOT model.is_delete
-			JOIN catalog.model_profile_version version ON version.id=model.current_version_id AND version.provider_model_id=preset.provider_model_id AND NOT version.is_delete
-			WHERE preset.adapter_key='openrouter'
-		) configured
-		ORDER BY provider_model_id
-		LIMIT ?`, maxPriceCandidateBatch+1).Scan(&modelIDs)
+	result := db.Table("(? UNION ? UNION ?) AS configured", presetQuery, providerQuery, pricePresetQuery).
+		Select("provider_model_id").
+		Order("provider_model_id").
+		Limit(maxPriceCandidateBatch + 1).
+		Scan(&modelIDs)
 	if result.Error != nil {
 		return nil, fmt.Errorf("read OpenRouter price sync models: %w", result.Error)
 	}
@@ -76,24 +76,40 @@ func (s *Store) UpsertPriceCandidates(ctx context.Context, candidates []domain.P
 				candidate.Status != domain.PriceCandidatePendingReview && candidate.Status != domain.PriceCandidateNeedsReview {
 				return fmt.Errorf("invalid public price candidate")
 			}
-			var unit any
+			var unit *string
 			if candidate.Unit != nil {
-				unit = string(*candidate.Unit)
+				u := string(*candidate.Unit)
+				unit = &u
 			}
-			var rule any
+			var rule *platformdb.JSONB
 			if len(candidate.Rule) > 0 {
-				rule = string(candidate.Rule)
+				r := platformdb.JSONB(candidate.Rule)
+				rule = &r
 			}
-			result := tx.Exec(`
-				INSERT INTO catalog.model_price_candidate
-					(id,adapter_key,provider_model_id,source_url,source_hash,parser_version,source_fetched_at,currency,unit,rule,source_pricing,status)
-				VALUES (?::uuid,?,?,?,?,?,?,?, ?,?::jsonb,?::jsonb,?)
-				ON CONFLICT (adapter_key,provider_model_id,source_hash,parser_version) DO UPDATE
-				SET source_fetched_at=GREATEST(catalog.model_price_candidate.source_fetched_at,EXCLUDED.source_fetched_at)
-				`,
-				candidate.ID.String(), candidate.AdapterKey, candidate.ProviderModelID, candidate.SourceURL,
-				candidate.SourceHash, candidate.ParserVersion, candidate.SourceFetchedAt,
-				candidate.Currency, unit, rule, string(candidate.SourcePricing), string(candidate.Status))
+			result := tx.Clauses(clause.OnConflict{
+				Columns: []clause.Column{
+					{Name: "adapter_key"},
+					{Name: "provider_model_id"},
+					{Name: "source_hash"},
+					{Name: "parser_version"},
+				},
+				DoUpdates: clause.Assignments(map[string]any{
+					"source_fetched_at": gorm.Expr("GREATEST(catalog.model_price_candidate.source_fetched_at, EXCLUDED.source_fetched_at)"),
+				}),
+			}).Create(&priceCandidateUpsertRow{
+				ID:              candidate.ID,
+				AdapterKey:      candidate.AdapterKey,
+				ProviderModelID: candidate.ProviderModelID,
+				SourceURL:       candidate.SourceURL,
+				SourceHash:      candidate.SourceHash,
+				ParserVersion:   candidate.ParserVersion,
+				SourceFetchedAt: candidate.SourceFetchedAt,
+				Currency:        candidate.Currency,
+				Unit:            unit,
+				Rule:            rule,
+				SourcePricing:   platformdb.JSONB(candidate.SourcePricing),
+				Status:          string(candidate.Status),
+			})
 			if result.Error != nil {
 				return fmt.Errorf("upsert public price candidate: %w", result.Error)
 			}
@@ -125,19 +141,18 @@ func lockPriceCandidateForPublication(tx *gorm.DB, candidateID, modelID uuid.UUI
 		SourceMatches, CurrencyMatches      bool
 		UnitMatches, RuleMatches            bool
 	}
-	result := tx.Raw(`
-		SELECT candidate.status,provider.adapter_key,version.provider_model_id,
-		       candidate.source_url=? AS source_matches,candidate.currency::text=? AS currency_matches,
-		       (candidate.status='needs_review' OR candidate.unit IS NULL OR candidate.unit=?) AS unit_matches,
-		       (candidate.status='needs_review' OR candidate.rule=?::jsonb) AS rule_matches
-		FROM catalog.model_price_candidate candidate
-		JOIN catalog.model_profile model ON model.id=?::uuid AND NOT model.is_delete
-		JOIN catalog.provider provider ON provider.id=model.provider_id AND NOT provider.is_delete
-		JOIN catalog.model_profile_version version ON version.id=model.current_version_id AND NOT version.is_delete
-		WHERE candidate.id=?::uuid AND candidate.adapter_key=provider.adapter_key
-		  AND candidate.provider_model_id=version.provider_model_id
-		FOR UPDATE OF candidate`,
-		price.SourceURL, price.Currency, string(price.Unit), string(price.Rule), modelID.String(), candidateID.String()).Scan(&row)
+	result := tx.Table("catalog.model_price_candidate AS candidate").
+		Select(`candidate.status, provider.adapter_key, version.provider_model_id,
+			candidate.source_url = ? AS source_matches, candidate.currency::text = ? AS currency_matches,
+			(candidate.status = 'needs_review' OR candidate.unit IS NULL OR candidate.unit = ?) AS unit_matches,
+			(candidate.status = 'needs_review' OR candidate.rule = ?::jsonb) AS rule_matches`,
+			price.SourceURL, price.Currency, string(price.Unit), string(price.Rule)).
+		Joins("JOIN catalog.model_profile AS model ON model.id = ? AND NOT model.is_delete", modelID).
+		Joins("JOIN catalog.provider AS provider ON provider.id = model.provider_id AND NOT provider.is_delete").
+		Joins("JOIN catalog.model_profile_version AS version ON version.id = model.current_version_id AND NOT version.is_delete").
+		Where("candidate.id = ? AND candidate.adapter_key = provider.adapter_key AND candidate.provider_model_id = version.provider_model_id", candidateID).
+		Clauses(clause.Locking{Strength: "UPDATE", Table: clause.Table{Name: "candidate"}}).
+		Scan(&row)
 	if result.Error != nil {
 		return fmt.Errorf("lock price candidate: %w", result.Error)
 	}
@@ -153,11 +168,16 @@ func markPriceCandidatePublished(tx *gorm.DB, candidateID uuid.UUID, procurement
 	if tx == nil || candidateID == uuid.Nil || procurement.ModelID == uuid.Nil || priceVersionID == uuid.Nil || actorID == uuid.Nil || reviewedAt.IsZero() {
 		return application.ErrInvalidPublishPriceRule
 	}
-	result := tx.Exec(`
-		UPDATE catalog.model_price_candidate
-		SET status='published',unit=?,rule=?::jsonb,published_price_version_id=?::uuid,reviewed_by=?::uuid,reviewed_at=?
-		WHERE id=?::uuid AND status IN ('pending_review','needs_review') AND published_price_version_id IS NULL`,
-		string(procurement.Unit), string(procurement.Rule), priceVersionID.String(), actorID.String(), reviewedAt.UTC(), candidateID.String())
+	result := tx.Table("catalog.model_price_candidate").
+		Where("id = ? AND status IN ? AND published_price_version_id IS NULL", candidateID, []string{"pending_review", "needs_review"}).
+		Updates(map[string]any{
+			"status":                     "published",
+			"unit":                       string(procurement.Unit),
+			"rule":                       platformdb.JSONB(procurement.Rule),
+			"published_price_version_id": priceVersionID,
+			"reviewed_by":                actorID,
+			"reviewed_at":                reviewedAt.UTC(),
+		})
 	if result.Error != nil {
 		return fmt.Errorf("mark price candidate published: %w", result.Error)
 	}
@@ -166,3 +186,20 @@ func markPriceCandidatePublished(tx *gorm.DB, candidateID uuid.UUID, procurement
 	}
 	return nil
 }
+
+type priceCandidateUpsertRow struct {
+	ID              uuid.UUID         `gorm:"column:id"`
+	AdapterKey      string            `gorm:"column:adapter_key"`
+	ProviderModelID string            `gorm:"column:provider_model_id"`
+	SourceURL       string            `gorm:"column:source_url"`
+	SourceHash      string            `gorm:"column:source_hash"`
+	ParserVersion   string            `gorm:"column:parser_version"`
+	SourceFetchedAt time.Time         `gorm:"column:source_fetched_at"`
+	Currency        string            `gorm:"column:currency"`
+	Unit            *string           `gorm:"column:unit"`
+	Rule            *platformdb.JSONB `gorm:"column:rule;type:jsonb"`
+	SourcePricing   platformdb.JSONB  `gorm:"column:source_pricing;type:jsonb"`
+	Status          string            `gorm:"column:status"`
+}
+
+func (priceCandidateUpsertRow) TableName() string { return "catalog.model_price_candidate" }

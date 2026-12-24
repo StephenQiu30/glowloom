@@ -8,8 +8,10 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/taskruntime"
 )
 
@@ -35,9 +37,12 @@ func (s *Store) Reconcile(ctx context.Context, in Reconciliation) (domain.Record
 			ScopeID, ActorID uuid.UUID
 			ProjectID, RunID *uuid.UUID
 			InputHash        string
-			Contract         []byte
+			Contract         platformdb.JSONB
 		}
-		q := tx.Raw("SELECT scope_id,actor_id,project_id,run_id,input_hash,contract FROM ai.request WHERE id=?", in.Request).Scan(&row)
+		q := tx.Table("ai.request").
+			Select("scope_id, actor_id, project_id, run_id, input_hash, contract").
+			Where("id = ?", in.Request).
+			Scan(&row)
 		if q.Error != nil {
 			return q.Error
 		}
@@ -47,15 +52,22 @@ func (s *Store) Reconcile(ctx context.Context, in Reconciliation) (domain.Record
 		if err := s.check(ctx, tx, row.ScopeID, uuid.Nil, true); err != nil {
 			return err
 		}
-		if err := tx.Exec("SELECT scope_id FROM ai.account WHERE scope_id=? FOR UPDATE", row.ScopeID).Error; err != nil {
+		if err := lockAccountRow(tx, row.ScopeID); err != nil {
 			return err
 		}
 		var state string
-		if err := tx.Raw("SELECT state FROM ai.request WHERE id=? FOR UPDATE", in.Request).Row().Scan(&state); err != nil {
+		if err := tx.Table("ai.request").
+			Select("state").
+			Where("id = ?", in.Request).
+			Clauses(clause.Locking{Strength: "UPDATE"}).
+			Row().Scan(&state); err != nil {
 			return err
 		}
 		var prior string
-		q = tx.Raw("SELECT digest FROM ai.reconciliation WHERE request_id=?", in.Request).Scan(&prior)
+		q = tx.Table("ai.reconciliation").
+			Select("digest").
+			Where("request_id = ?", in.Request).
+			Scan(&prior)
 		if q.Error != nil {
 			return q.Error
 		}
@@ -78,23 +90,29 @@ func (s *Store) Reconcile(ctx context.Context, in Reconciliation) (domain.Record
 		}
 		if !in.NotCharged && (model.VideoMetering != nil ||
 			model.Price.MediaTariff != nil && (model.Price.MediaTariff.UsesAuthorizedCeiling() || model.Price.MediaTariff.ArkAudio != nil || model.Price.MediaTariff.Image != nil)) {
-			var saved bool
-			if err := tx.Raw("SELECT EXISTS(SELECT 1 FROM ai.attempt WHERE id=? AND request_id=? AND state='received')", in.Attempt, in.Request).Row().Scan(&saved); err != nil {
+			var savedCount int64
+			if err := tx.Table("ai.attempt").
+				Where("id = ? AND request_id = ? AND state = ?", in.Attempt, in.Request, "received").
+				Limit(1).
+				Count(&savedCount).Error; err != nil {
 				return err
 			}
-			if saved || model.VideoMetering != nil {
+			if savedCount > 0 || model.VideoMetering != nil {
 				var err error
 				out, err = s.reconcileSavedUsage(ctx, tx, model, in, digest, state)
 				return err
 			}
 		}
 		var attempt struct {
-			Contract, Receipt []byte
+			Contract, Receipt platformdb.JSONB
 			State, TaskID     string
 		}
-		q = tx.Raw(`SELECT a.contract,a.state,a.receipt,p.task_id FROM ai.attempt a
- LEFT JOIN ai.pending p ON p.attempt_id=a.id AND p.request_id=a.request_id
- WHERE a.id=? AND a.request_id=? AND a.state IN ('unknown','received') FOR UPDATE OF a`, in.Attempt, in.Request).Scan(&attempt)
+		q = tx.Table("ai.attempt AS a").
+			Select("a.contract, a.state, a.receipt, p.task_id").
+			Joins("LEFT JOIN ai.pending p ON p.attempt_id = a.id AND p.request_id = a.request_id").
+			Where("a.id = ? AND a.request_id = ? AND a.state IN ?", in.Attempt, in.Request, []string{"unknown", "received"}).
+			Clauses(clause.Locking{Strength: "UPDATE", Table: clause.Table{Name: "a", Raw: true}}).
+			Scan(&attempt)
 		if q.Error != nil {
 			return q.Error
 		}
@@ -112,7 +130,13 @@ func (s *Store) Reconcile(ctx context.Context, in Reconciliation) (domain.Record
 		} else if state != "unknown" {
 			return domain.ErrConflict
 		}
-		if err := tx.Exec("INSERT INTO ai.reconciliation(request_id,attempt_id,actor_id,digest,evidence) VALUES(?,?,?,?,?::jsonb)", in.Request, in.Attempt, s.actor.ID, digest, string(mustJSON(in))).Error; err != nil {
+		if err := tx.Table("ai.reconciliation").Create(map[string]any{
+			"request_id": in.Request,
+			"attempt_id": in.Attempt,
+			"actor_id":   s.actor.ID,
+			"digest":     digest,
+			"evidence":   platformdb.MarshalJSONB(in, "{}"),
+		}).Error; err != nil {
 			return err
 		}
 		inner := *s
@@ -145,7 +169,9 @@ func (s *Store) Reconcile(ctx context.Context, in Reconciliation) (domain.Record
 		if row.RunID != nil {
 			call.Run = *row.RunID
 		}
-		if err := tx.Exec("UPDATE ai.attempt SET state='reconciled' WHERE id=? AND request_id=?", in.Attempt, in.Request).Error; err != nil {
+		if err := tx.Table("ai.attempt").
+			Where("id = ? AND request_id = ?", in.Attempt, in.Request).
+			Update("state", "reconciled").Error; err != nil {
 			return err
 		}
 		if state != "released" {

@@ -6,6 +6,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	billingapp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/billing/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
@@ -25,9 +26,11 @@ func (s *Store) ApplyCreditFreezeCommandResult(ctx context.Context, result billi
 			SourceID uuid.UUID
 			Status   string
 		}
-		read := tx.Raw(`SELECT scope_id,source_id,status FROM billing.credit_command
-			WHERE id=?::uuid AND caller_id=? AND action='freeze' FOR SHARE`,
-			result.CommandID, billingapp.CreditOperationCallerID).Scan(&command)
+		read := tx.Table("billing.credit_command").
+			Select("scope_id, source_id, status").
+			Where("id = ? AND caller_id = ? AND action = ?", result.CommandID, billingapp.CreditOperationCallerID, "freeze").
+			Clauses(clause.Locking{Strength: "SHARE"}).
+			Scan(&command)
 		if read.Error != nil {
 			return fmt.Errorf("read operation freeze result command: %w", read.Error)
 		}
@@ -42,8 +45,11 @@ func (s *Store) ApplyCreditFreezeCommandResult(ctx context.Context, result billi
 			Status        string
 			SettledMicros *int64
 		}
-		read = tx.Raw(`SELECT project_id,status,settled_micros FROM operation.operation
-			WHERE id=?::uuid AND NOT is_delete FOR UPDATE`, command.SourceID).Scan(&operation)
+		read = tx.Table("operation.operation").
+			Select("project_id, status, settled_micros").
+			Where("id = ? AND NOT is_delete", command.SourceID).
+			Clauses(clause.Locking{Strength: "UPDATE"}).
+			Scan(&operation)
 		if read.Error != nil {
 			return fmt.Errorf("lock operation for credit freeze result: %w", read.Error)
 		}

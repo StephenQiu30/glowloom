@@ -20,6 +20,7 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/domain"
 	identityapp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
 
 type confirmationKey struct {
@@ -88,14 +89,13 @@ func (s *Store) withConfirmationKey(ctx context.Context, actor identityapp.Princ
 	}
 	err = s.db.WithContext(ctx).Connection(func(conn *gorm.DB) (callbackErr error) {
 		first, second := key.advisoryParts()
-		if lockErr := conn.Exec(`SELECT pg_advisory_lock(?, ?)`, first, second).Error; lockErr != nil {
+		if lockErr := advisorySessionLock(conn, first, second); lockErr != nil {
 			return fmt.Errorf("lock confirmation request: %w", lockErr)
 		}
 		defer func() {
 			unlockCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 			defer cancel()
-			var released bool
-			unlockErr := conn.WithContext(unlockCtx).Raw(`SELECT pg_advisory_unlock(?, ?)`, first, second).Scan(&released).Error
+			released, unlockErr := advisorySessionUnlock(conn.WithContext(unlockCtx), first, second)
 			if unlockErr != nil {
 				callbackErr = errors.Join(callbackErr, fmt.Errorf("unlock confirmation request: %w", unlockErr))
 			} else if !released {
@@ -109,8 +109,11 @@ func (s *Store) withConfirmationKey(ctx context.Context, actor identityapp.Princ
 			if key.operationID == uuid.Nil || s.editorInputs == nil {
 				return nil
 			}
-			var row struct{ InputSource []byte }
-			result := tx.Raw(`SELECT input_source FROM operation.prompt_submission WHERE operation_id=? AND actor_id=? AND project_id=?`, key.operationID, actor.ID, key.projectID).Scan(&row)
+			var row struct{ InputSource platformdb.JSONB }
+			result := tx.Table("operation.prompt_submission").
+				Select("input_source").
+				Where("operation_id = ? AND actor_id = ? AND project_id = ?", key.operationID, actor.ID, key.projectID).
+				Scan(&row)
 			if result.Error != nil {
 				return result.Error
 			}
@@ -152,11 +155,12 @@ func (s *Store) withConfirmationKey(ctx context.Context, actor identityapp.Princ
 func readConfirmationOutcome(db *gorm.DB, key confirmationKey) (confirmationOutcome, bool, error) {
 	var row struct {
 		Fingerprint []byte
-		Outcome     []byte
+		Outcome     platformdb.JSONB
 	}
-	read := db.Raw(`SELECT fingerprint, outcome FROM operation.confirmation_request
-		WHERE org_id = ?::uuid AND actor_id = ?::uuid AND request_id = ?::uuid`,
-		key.orgID.String(), key.actorID.String(), key.requestID.String()).Scan(&row)
+	read := db.Table("operation.confirmation_request").
+		Select("fingerprint, outcome").
+		Where("org_id = ? AND actor_id = ? AND request_id = ?", key.orgID, key.actorID, key.requestID).
+		Scan(&row)
 	if read.Error != nil {
 		return confirmationOutcome{}, false, fmt.Errorf("read confirmation request: %w", read.Error)
 	}
@@ -178,10 +182,13 @@ func insertConfirmationOutcome(tx *gorm.DB, key confirmationKey, outcome confirm
 	if err != nil {
 		return fmt.Errorf("encode confirmation outcome: %w", err)
 	}
-	write := tx.Exec(`INSERT INTO operation.confirmation_request
-		(org_id, actor_id, request_id, fingerprint, outcome)
-		VALUES (?::uuid, ?::uuid, ?::uuid, ?, ?::jsonb)`,
-		key.orgID.String(), key.actorID.String(), key.requestID.String(), key.fingerprint[:], string(payload))
+	write := tx.Table("operation.confirmation_request").Create(map[string]any{
+		"org_id":      key.orgID,
+		"actor_id":    key.actorID,
+		"request_id":  key.requestID,
+		"fingerprint": key.fingerprint[:],
+		"outcome":     platformdb.JSONB(payload),
+	})
 	if write.Error != nil {
 		return fmt.Errorf("insert confirmation request: %w", write.Error)
 	}

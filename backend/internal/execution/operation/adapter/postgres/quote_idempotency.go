@@ -14,6 +14,7 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/domain"
 	identityapp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
 
 func quoteRequestFingerprint(input application.CreateFreeQuoteInput) ([sha256.Size]byte, error) {
@@ -107,7 +108,7 @@ func lockQuoteRequest(tx *gorm.DB, actor identityapp.Principal, requestID uuid.U
 	digest := sha256.Sum256([]byte(actor.ID.String() + ":" + requestID.String()))
 	first := int32(binary.BigEndian.Uint32(digest[:4]))
 	second := int32(binary.BigEndian.Uint32(digest[4:8]))
-	if err := tx.Exec(`SELECT pg_advisory_xact_lock(?, ?)`, first, second).Error; err != nil {
+	if err := advisoryLockTwoKeys(tx, first, second); err != nil {
 		return fmt.Errorf("lock quote request: %w", err)
 	}
 	return nil
@@ -118,11 +119,10 @@ func readQuoteRequest(tx *gorm.DB, actor identityapp.Principal, requestID uuid.U
 		Fingerprint []byte
 		Result      string
 	}
-	read := tx.Raw(`
-		SELECT fingerprint, result::text AS result
-		FROM operation.quote_request
-		WHERE org_id = ?::uuid AND actor_id = ?::uuid AND request_id = ?::uuid
-	`, actor.OrgID.String(), actor.ID.String(), requestID.String()).Scan(&row)
+	read := tx.Table("operation.quote_request").
+		Select("fingerprint, result::text AS result").
+		Where("org_id = ? AND actor_id = ? AND request_id = ?", actor.OrgID, actor.ID, requestID).
+		Scan(&row)
 	if read.Error != nil {
 		return nil, false, fmt.Errorf("read quote request: %w", read.Error)
 	}
@@ -140,11 +140,13 @@ func insertQuoteRequest(tx *gorm.DB, actor identityapp.Principal, requestID uuid
 	if err != nil {
 		return fmt.Errorf("encode quote result: %w", err)
 	}
-	write := tx.Exec(`
-		INSERT INTO operation.quote_request
-		  (org_id, actor_id, request_id, fingerprint, result)
-		VALUES (?::uuid, ?::uuid, ?::uuid, ?, ?::jsonb)
-	`, actor.OrgID.String(), actor.ID.String(), requestID.String(), fingerprint[:], string(encoded))
+	write := tx.Table("operation.quote_request").Create(map[string]any{
+		"org_id":      actor.OrgID,
+		"actor_id":    actor.ID,
+		"request_id":  requestID,
+		"fingerprint": fingerprint[:],
+		"result":      platformdb.JSONB(encoded),
+	})
 	if write.Error != nil {
 		return fmt.Errorf("insert quote request: %w", write.Error)
 	}

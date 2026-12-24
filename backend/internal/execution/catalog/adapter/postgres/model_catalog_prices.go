@@ -31,9 +31,11 @@ func loadModelCatalogPriceRules(ctx context.Context, tx *gorm.DB, rows []modelCa
 		ID   uuid.UUID
 		Rule string
 	}
-	result := tx.WithContext(ctx).Raw(`
-		SELECT id,rule::text AS rule FROM catalog.price_rule_version
-		WHERE id IN ? AND NOT is_delete`, ids).Scan(&dbRules)
+	result := tx.WithContext(ctx).
+		Table("catalog.price_rule_version").
+		Select("id, rule::text AS rule").
+		Where("id IN ? AND NOT is_delete", ids).
+		Scan(&dbRules)
 	if result.Error != nil {
 		return fmt.Errorf("read current model price rules: %w", result.Error)
 	}

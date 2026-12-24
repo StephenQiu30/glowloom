@@ -28,49 +28,41 @@ func (s *Store) ListProvidersForAdmin(ctx context.Context, actor identityapp.Pri
 		if err := s.requirePlatformAdmin(tx, actor); err != nil {
 			return err
 		}
-		query := `
-			SELECT p.id AS provider_id, p.logo_asset_id, p.key, p.name, p.adapter_key, p.region,
-			       p.status AS provider_status, p.concurrency_limit, p.rate_limit_per_min,
-			       p.revision, p.create_time AS provider_create_time,
-			       p.update_time AS provider_update_time,
-			       c.id AS credential_id, c.label AS credential_label,
-			       c.last4 AS credential_last4, c.status AS credential_status,
-			       c.last_tested_at, c.last_test_result,
-			       c.create_time AS credential_create_time,
-			       c.update_time AS credential_update_time,
-			       (SELECT count(*)::integer FROM catalog.model_profile AS m
-			        WHERE m.provider_id = p.id AND NOT m.is_delete) AS model_count
-			FROM catalog.provider AS p
-			LEFT JOIN catalog.provider_credential AS c
-			  ON c.provider_id = p.id AND c.status = 'active' AND NOT c.is_delete
-			WHERE NOT p.is_delete
-		`
-		args := []any{}
-		if input.Name != "" {
-			query += ` AND (strpos(lower(p.name), lower(?)) > 0 OR p.id::text=lower(?) OR p.key=?)`
-			args = append(args, input.Name, input.Name, input.Name)
+		buildBatchQuery := func(cursor *application.ProviderListCursor) *gorm.DB {
+			q := tx.Table("catalog.provider AS p").
+				Select(`p.id AS provider_id, p.logo_asset_id, p.key, p.name, p.adapter_key, p.region,
+					p.status AS provider_status, p.concurrency_limit, p.rate_limit_per_min,
+					p.revision, p.create_time AS provider_create_time,
+					p.update_time AS provider_update_time,
+					c.id AS credential_id, c.label AS credential_label,
+					c.last4 AS credential_last4, c.status AS credential_status,
+					c.last_tested_at, c.last_test_result,
+					c.create_time AS credential_create_time,
+					c.update_time AS credential_update_time,
+					(SELECT count(*)::integer FROM catalog.model_profile AS m
+					 WHERE m.provider_id = p.id AND NOT m.is_delete) AS model_count`).
+				Joins("LEFT JOIN catalog.provider_credential AS c ON c.provider_id = p.id AND c.status = 'active' AND NOT c.is_delete").
+				Where("NOT p.is_delete")
+			if input.Name != "" {
+				q = q.Where("(strpos(lower(p.name), lower(?)) > 0 OR p.id::text = lower(?) OR p.key = ?)", input.Name, input.Name, input.Name)
+			}
+			if input.AdapterKey != "" {
+				q = q.Where("p.adapter_key = ?", input.AdapterKey)
+			}
+			if after != nil {
+				q = q.Where("(p.create_time, p.id) < (?::timestamptz, ?::uuid)", after.CreateTime.UTC(), after.ID)
+			}
+			if cursor != nil {
+				q = q.Where("(p.create_time, p.id) < (?::timestamptz, ?::uuid)", cursor.CreateTime.UTC(), cursor.ID)
+			}
+			return q.Order("p.create_time DESC, p.id DESC").Limit(200)
 		}
-		if input.AdapterKey != "" {
-			query += ` AND p.adapter_key = ?`
-			args = append(args, input.AdapterKey)
-		}
-		if after != nil {
-			query += ` AND (p.create_time, p.id) < (?::timestamptz, ?::uuid)`
-			args = append(args, after.CreateTime.UTC(), after.ID)
-		}
-		baseQuery, baseArgs := query, append([]any{}, args...)
 		var scanAfter *application.ProviderListCursor
 		more := false
 		page.Providers = []application.ProviderListItem{}
 		for {
-			batchQuery, batchArgs := baseQuery, append([]any{}, baseArgs...)
-			if scanAfter != nil {
-				batchQuery += ` AND (p.create_time,p.id)<(?::timestamptz,?::uuid)`
-				batchArgs = append(batchArgs, scanAfter.CreateTime.UTC(), scanAfter.ID)
-			}
-			batchQuery += ` ORDER BY p.create_time DESC,p.id DESC LIMIT 200`
 			var rows []providerListRow
-			if err := tx.Raw(batchQuery, batchArgs...).Scan(&rows).Error; err != nil {
+			if err := buildBatchQuery(scanAfter).Scan(&rows).Error; err != nil {
 				return fmt.Errorf("read provider list: %w", err)
 			}
 			for _, row := range rows {
@@ -83,7 +75,12 @@ func (s *Store) ListProvidersForAdmin(ctx context.Context, actor identityapp.Pri
 				var modelAfter uuid.UUID
 				for {
 					var ids []uuid.UUID
-					if err := tx.Raw(`SELECT id FROM catalog.model_profile WHERE provider_id=? AND NOT is_delete AND id>?::uuid ORDER BY id LIMIT 200`, item.Provider.ID, modelAfter).Scan(&ids).Error; err != nil {
+					if err := tx.Table("catalog.model_profile").
+						Select("id").
+						Where("provider_id = ? AND NOT is_delete AND id > ?", item.Provider.ID, modelAfter).
+						Order("id").
+						Limit(200).
+						Scan(&ids).Error; err != nil {
 						return err
 					}
 					availability, err := readModelAvailability(tx, ids)

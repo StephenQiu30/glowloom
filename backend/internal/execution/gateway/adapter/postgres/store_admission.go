@@ -8,9 +8,11 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/taskruntime"
 )
 
@@ -56,7 +58,7 @@ func (s *Store) admitPrepared(ctx context.Context, call domain.Call) (applicatio
 				return err
 			}
 		} else {
-			if err := tx.Exec("INSERT INTO ai.account(scope_id) VALUES(?) ON CONFLICT DO NOTHING", call.Scope).Error; err != nil {
+			if err := ensureAccount(tx, call.Scope); err != nil {
 				return err
 			}
 			if err := lockWallet(tx, call.Scope, &account); err != nil {
@@ -100,10 +102,12 @@ func (s *Store) admitPrepared(ctx context.Context, call domain.Call) (applicatio
 			return err
 		}
 		if call.Model.Protocol == "media" {
-			var frozen struct{ Estimate []byte }
-			q := tx.Raw(`SELECT contract->'MediaEstimate' AS estimate FROM ai.quote
-				WHERE id=? AND scope_id=? AND actor_id=? AND idempotency_key=? AND input_hash=?`,
-				call.ID, call.Scope, call.Actor, call.Key, call.Hash).Scan(&frozen)
+			var frozen struct{ Estimate platformdb.JSONB }
+			q := tx.Table("ai.quote").
+				Select("contract->'MediaEstimate' AS estimate").
+				Where("id = ? AND scope_id = ? AND actor_id = ? AND idempotency_key = ? AND input_hash = ?",
+					call.ID, call.Scope, call.Actor, call.Key, call.Hash).
+				Scan(&frozen)
 			if q.Error != nil {
 				return q.Error
 			}
@@ -140,7 +144,13 @@ func (s *Store) admitPrepared(ctx context.Context, call domain.Call) (applicatio
 			if _, err := budgetChange(tx, budgetCall, reservation, 0); err != nil {
 				return err
 			}
-			r = tx.Exec("UPDATE ai.account SET available=?,held=?,version=version+1 WHERE scope_id=? AND version=?", account.Available-reservation, account.Held+reservation, call.Scope, account.Version)
+			r = tx.Table("ai.account").
+				Where("scope_id = ? AND version = ?", call.Scope, account.Version).
+				Updates(map[string]any{
+					"available": account.Available - reservation,
+					"held":      account.Held + reservation,
+					"version":   gorm.Expr("version + 1"),
+				})
 			if r.Error != nil {
 				return r.Error
 			}
@@ -148,11 +158,30 @@ func (s *Store) admitPrepared(ctx context.Context, call domain.Call) (applicatio
 				return domain.ErrConflict
 			}
 		}
-		if err := tx.Exec(`INSERT INTO ai.request(id,scope_id,actor_id,project_id,run_id,origin,idempotency_key,input_hash,model_id,release_id,contract,stream,deadline,state) VALUES(?,?,?,?,?,?,?,?,?,?,?::jsonb,?,?,'sending')`, call.ID, call.Scope, call.Actor, nullable(call.Project), nullable(call.Run), call.Origin, call.Key, call.Hash, call.Model.ID, modelReleaseID(call.Model), string(contract), call.Stream, call.Deadline).Error; err != nil {
+		if err := tx.Table("ai.request").Create(map[string]any{
+			"id":              call.ID,
+			"scope_id":        call.Scope,
+			"actor_id":        call.Actor,
+			"project_id":      nullable(call.Project),
+			"run_id":          nullable(call.Run),
+			"origin":          call.Origin,
+			"idempotency_key": call.Key,
+			"input_hash":      call.Hash,
+			"model_id":        call.Model.ID,
+			"release_id":      modelReleaseID(call.Model),
+			"contract":        platformdb.JSONB(contract),
+			"stream":          call.Stream,
+			"deadline":        call.Deadline,
+			"state":           "sending",
+		}).Error; err != nil {
 			return err
 		}
 		if !verification {
-			if err := tx.Exec("INSERT INTO ai.hold(request_id,amount,authorized) VALUES(?,?,?)", call.ID, reservation, authorized).Error; err != nil {
+			if err := tx.Table("ai.hold").Create(map[string]any{
+				"request_id": call.ID,
+				"amount":     reservation,
+				"authorized": authorized,
+			}).Error; err != nil {
 				return err
 			}
 			if err := money(tx, call, "freeze", -reservation, reservation, 0); err != nil {
@@ -209,32 +238,43 @@ func (s *Store) bindAttempt(tx *gorm.DB, call domain.Call, excluded, verificatio
 		Concurrency, RPM int32
 		ID, CredentialID uuid.UUID
 		QuotaGroup       string
-		Document         []byte
+		Document         platformdb.JSONB
 		KeyID            string
 		SupplierID       uuid.UUID
 		Ciphertext       []byte
 	}
-	if err := tx.Exec(`SELECT q.name FROM ai.quota q WHERE q.name IN(SELECT quota_group FROM ai.route WHERE model_id=?) ORDER BY q.name FOR UPDATE`, call.Model.ID).Error; err != nil {
+	var lockedQuotas []struct{ Name string }
+	quotaNames := tx.Table("ai.route").Select("quota_group").Where("model_id = ?", call.Model.ID)
+	if err := tx.Table("ai.quota AS q").
+		Select("q.name").
+		Where("q.name IN (?)", quotaNames).
+		Order("q.name").
+		Clauses(clause.Locking{Strength: "UPDATE"}).
+		Scan(&lockedQuotas).Error; err != nil {
 		return uuid.Nil, domain.Route{}, err
 	}
-	err := tx.Raw(`SELECT r.id,r.credential_id,r.quota_group,current_route.document,c.key_id,c.supplier_id,c.ciphertext,q.concurrency,q.requests_per_minute AS rpm FROM ai.route r
- JOIN ai.route_current current_route ON current_route.id=r.id
- JOIN ai.credential c ON c.id=r.credential_id AND c.state='active' JOIN ai.quota q ON q.name=r.quota_group
- CROSS JOIN LATERAL (
-   SELECT CASE WHEN ?::uuid IS NOT NULL AND EXISTS(
-     SELECT 1 FROM ai.route serving JOIN ai.model m ON m.id=serving.model_id AND m.enabled
-     JOIN ai.credential k ON k.id=serving.credential_id AND k.state='active'
-     WHERE serving.quota_group=q.name AND serving.enabled
-   ) THEN 1 ELSE 0 END AS serving_reserve
- ) capacity
- WHERE r.model_id=? AND ((?::uuid IS NULL AND r.enabled) OR (r.id=? AND NOT r.enabled)) AND NOT EXISTS (SELECT 1 FROM ai.route failed WHERE failed.id=? AND
- (failed.quota_group=r.quota_group OR failed.document->>'supplier'=r.document->>'supplier'))
- AND (q.cooldown_until IS NULL OR (q.cooldown_until<=clock_timestamp() AND NOT EXISTS (
- SELECT 1 FROM ai.attempt p WHERE p.quota_group=q.name AND p.started_at>=GREATEST(q.cooldown_until,clock_timestamp()-interval '30 seconds')
- AND p.state IN ('ready','sending','unknown'))))
- AND (SELECT count(*) FROM ai.attempt a WHERE a.quota_group=q.name AND a.state IN ('ready','sending','pending','unknown'))<q.concurrency-capacity.serving_reserve
- AND (SELECT count(*) FROM ai.attempt a WHERE a.quota_group=q.name AND a.started_at>clock_timestamp()-interval '1 minute')<q.requests_per_minute-capacity.serving_reserve
- ORDER BY r.priority,r.id FOR SHARE OF r,c`, nullable(verification), call.Model.ID, nullable(verification), verification, excluded).Scan(&rows).Error
+	err := tx.Table("ai.route AS r").
+		Select("r.id, r.credential_id, r.quota_group, current_route.document, c.key_id, c.supplier_id, c.ciphertext, q.concurrency, q.requests_per_minute AS rpm").
+		Joins("JOIN ai.route_current current_route ON current_route.id = r.id").
+		Joins("JOIN ai.credential c ON c.id = r.credential_id AND c.state = 'active'").
+		Joins("JOIN ai.quota q ON q.name = r.quota_group").
+		Joins(`CROSS JOIN LATERAL (
+			SELECT CASE WHEN ?::uuid IS NOT NULL AND EXISTS(
+				SELECT 1 FROM ai.route serving JOIN ai.model m ON m.id = serving.model_id AND m.enabled
+				JOIN ai.credential k ON k.id = serving.credential_id AND k.state = 'active'
+				WHERE serving.quota_group = q.name AND serving.enabled
+			) THEN 1 ELSE 0 END AS serving_reserve
+		) capacity`, nullable(verification)).
+		Where("r.model_id = ? AND ((?::uuid IS NULL AND r.enabled) OR (r.id = ? AND NOT r.enabled))", call.Model.ID, nullable(verification), verification).
+		Where("NOT EXISTS (SELECT 1 FROM ai.route failed WHERE failed.id = ? AND (failed.quota_group = r.quota_group OR failed.document->>'supplier' = r.document->>'supplier'))", excluded).
+		Where(`(q.cooldown_until IS NULL OR (q.cooldown_until <= clock_timestamp() AND NOT EXISTS (
+			SELECT 1 FROM ai.attempt p WHERE p.quota_group = q.name AND p.started_at >= GREATEST(q.cooldown_until, clock_timestamp() - interval '30 seconds')
+			AND p.state IN ('ready','sending','unknown'))))`).
+		Where("(SELECT count(*) FROM ai.attempt a WHERE a.quota_group = q.name AND a.state IN ('ready','sending','pending','unknown')) < q.concurrency - capacity.serving_reserve").
+		Where("(SELECT count(*) FROM ai.attempt a WHERE a.quota_group = q.name AND a.started_at > clock_timestamp() - interval '1 minute') < q.requests_per_minute - capacity.serving_reserve").
+		Order("r.priority, r.id").
+		Clauses(clause.Locking{Strength: "SHARE", Table: clause.Table{Name: "r, c", Raw: true}}).
+		Scan(&rows).Error
 	if err != nil {
 		return uuid.Nil, domain.Route{}, err
 	}
@@ -268,8 +308,17 @@ func insertAttempt(tx *gorm.DB, call domain.Call, route domain.Route, number int
 		return uuid.Nil, domain.Route{}, err
 	}
 	id := uuid.New()
-	if err := tx.Exec(`INSERT INTO ai.attempt(id,request_id,number,route_id,credential_id,quota_group,contract,release_id,state)
- VALUES(?,?,?,?,?,?,?::jsonb,?,'sending')`, id, call.ID, number, route.ID, route.Credential, route.Group, string(raw), modelReleaseID(call.Model)).Error; err != nil {
+	if err := tx.Table("ai.attempt").Create(map[string]any{
+		"id":            id,
+		"request_id":    call.ID,
+		"number":        number,
+		"route_id":      route.ID,
+		"credential_id": route.Credential,
+		"quota_group":   route.Group,
+		"contract":      platformdb.JSONB(raw),
+		"release_id":    modelReleaseID(call.Model),
+		"state":         "sending",
+	}).Error; err != nil {
 		return uuid.Nil, domain.Route{}, err
 	}
 	return id, route, nil
@@ -287,14 +336,23 @@ func (s *Store) Backup(ctx context.Context, failed application.Dispatch) (applic
 			return err
 		}
 		var state string
-		r := tx.Raw("SELECT state FROM ai.request WHERE id=? AND deadline>clock_timestamp() FOR UPDATE", failed.Call.ID).Scan(&state)
+		r := tx.Table("ai.request").
+			Select("state").
+			Where("id = ? AND deadline > clock_timestamp()", failed.Call.ID).
+			Clauses(clause.Locking{Strength: "UPDATE"}).
+			Scan(&state)
 		if r.Error != nil {
 			return r.Error
 		}
 		if state != "sending" {
 			return domain.ErrUnknown
 		}
-		r = tx.Exec("UPDATE ai.attempt SET state='not_sent',transport_failed=true WHERE id=? AND request_id=? AND number=1 AND state='sending' AND receipt IS NULL", failed.Attempt, failed.Call.ID)
+		r = tx.Table("ai.attempt").
+			Where("id = ? AND request_id = ? AND number = 1 AND state = ? AND receipt IS NULL", failed.Attempt, failed.Call.ID, "sending").
+			Updates(map[string]any{
+				"state":            "not_sent",
+				"transport_failed": true,
+			})
 		if r.Error != nil {
 			return r.Error
 		}
@@ -326,14 +384,20 @@ func (s *Store) ReleaseNotSent(ctx context.Context, d application.Dispatch, caus
 		if err := verifyCallIdentity(tx, d.Call); err != nil {
 			return err
 		}
-		if err := tx.Exec("SELECT scope_id FROM ai.account WHERE scope_id=? FOR UPDATE", d.Call.Scope).Error; err != nil {
+		if err := lockAccountRow(tx, d.Call.Scope); err != nil {
 			return err
 		}
-		if err := tx.Exec("SELECT id FROM ai.request WHERE id=? FOR UPDATE", d.Call.ID).Error; err != nil {
+		if err := lockRequestRow(tx, d.Call.ID); err != nil {
 			return err
 		}
 		transportFailure := errors.Is(cause, application.ErrNotSent)
-		r := tx.Exec("UPDATE ai.attempt SET state='not_sent',transport_failed=? WHERE id=? AND request_id=? AND (state='sending' OR (? AND state='unknown')) AND receipt IS NULL", transportFailure, d.Attempt, d.Call.ID, d.Call.Origin == agentGatewayOrigin)
+		r := tx.Table("ai.attempt").
+			Where("id = ? AND request_id = ? AND (state = ? OR (? AND state = ?)) AND receipt IS NULL",
+				d.Attempt, d.Call.ID, "sending", d.Call.Origin == agentGatewayOrigin, "unknown").
+			Updates(map[string]any{
+				"state":            "not_sent",
+				"transport_failed": transportFailure,
+			})
 		if r.Error != nil {
 			return r.Error
 		}
@@ -346,7 +410,9 @@ func (s *Store) ReleaseNotSent(ctx context.Context, d application.Dispatch, caus
 			}
 		}
 		var pending int64
-		if err := tx.Raw("SELECT count(*) FROM ai.attempt WHERE request_id=? AND state<>'not_sent'", d.Call.ID).Scan(&pending).Error; err != nil {
+		if err := tx.Table("ai.attempt").
+			Where("request_id = ? AND state <> ?", d.Call.ID, "not_sent").
+			Count(&pending).Error; err != nil {
 			return err
 		}
 		if pending > 0 {
@@ -371,18 +437,26 @@ func (s *Store) ReleaseNotSent(ctx context.Context, d application.Dispatch, caus
 // Only proven pre-send failures contribute to the circuit. Older admissions cannot extend a newer cooldown.
 func coolDownUnsentQuota(tx *gorm.DB, attempt uuid.UUID) error {
 	var group string
-	if err := tx.Raw("SELECT q.name FROM ai.attempt a JOIN ai.quota q ON q.name=a.quota_group WHERE a.id=? AND a.state='not_sent' FOR UPDATE OF q", attempt).Row().Scan(&group); err != nil {
+	if err := tx.Table("ai.attempt AS a").
+		Select("q.name").
+		Joins("JOIN ai.quota q ON q.name = a.quota_group").
+		Where("a.id = ? AND a.state = ?", attempt, "not_sent").
+		Clauses(clause.Locking{Strength: "UPDATE", Table: clause.Table{Name: "q", Raw: true}}).
+		Row().Scan(&group); err != nil {
 		return err
 	}
-	return tx.Exec(`UPDATE ai.quota q SET cooldown_until=clock_timestamp()+interval '30 seconds' FROM ai.attempt a
- WHERE a.id=? AND q.name=? AND (a.started_at>=q.cooldown_until OR (q.cooldown_until IS NULL AND
- (SELECT count(*)=3 AND bool_and(recent.transport_failed) FROM (
-   SELECT transport_failed FROM ai.attempt WHERE quota_group=q.name AND started_at>clock_timestamp()-interval '1 minute'
-   ORDER BY started_at DESC,id LIMIT 3) recent)))`, attempt, group).Error
+	return tx.Table("ai.quota").
+		Where("name = ?", group).
+		Where(`EXISTS (SELECT 1 FROM ai.attempt a WHERE a.id = ? AND (a.started_at >= ai.quota.cooldown_until OR (ai.quota.cooldown_until IS NULL AND
+			(SELECT count(*) = 3 AND bool_and(recent.transport_failed) FROM (
+				SELECT transport_failed FROM ai.attempt WHERE quota_group = ai.quota.name AND started_at > clock_timestamp() - interval '1 minute'
+				ORDER BY started_at DESC, id LIMIT 3) recent))))`, attempt).
+		Update("cooldown_until", gorm.Expr("clock_timestamp() + interval '30 seconds'")).Error
 }
 
 // A receipt from a new admission after the cooldown proves this quota is reachable again.
 func restoreProbedQuota(tx *gorm.DB, attempt uuid.UUID) error {
-	return tx.Exec(`UPDATE ai.quota q SET cooldown_until=NULL FROM ai.attempt a
- WHERE a.id=? AND q.name=a.quota_group AND a.started_at>=q.cooldown_until`, attempt).Error
+	return tx.Table("ai.quota").
+		Where("EXISTS (SELECT 1 FROM ai.attempt a WHERE a.id = ? AND ai.quota.name = a.quota_group AND a.started_at >= ai.quota.cooldown_until)", attempt).
+		Update("cooldown_until", nil).Error
 }

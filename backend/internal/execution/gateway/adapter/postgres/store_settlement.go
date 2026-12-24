@@ -8,19 +8,28 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
 	operation "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/taskruntime"
 )
 
 // Unknown never frees credits or reopens a send, including client cancellation.
 func (s *Store) Unknown(ctx context.Context, request, attempt uuid.UUID) error {
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Exec("UPDATE ai.request SET state='unknown',updated_at=clock_timestamp() WHERE id=? AND state IN ('sending','pending')", request).Error; err != nil {
+		if err := tx.Table("ai.request").
+			Where("id = ? AND state IN ?", request, []string{"sending", "pending"}).
+			Updates(map[string]any{
+				"state":      "unknown",
+				"updated_at": gorm.Expr("clock_timestamp()"),
+			}).Error; err != nil {
 			return err
 		}
-		return tx.Exec("UPDATE ai.attempt SET state='unknown' WHERE id=? AND request_id=? AND state IN ('sending','pending')", attempt, request).Error
+		return tx.Table("ai.attempt").
+			Where("id = ? AND request_id = ? AND state IN ?", attempt, request, []string{"sending", "pending"}).
+			Update("state", "unknown").Error
 	})
 }
 
@@ -35,8 +44,12 @@ func (s *Store) SaveReceipt(ctx context.Context, request, attempt uuid.UUID, rec
 	}
 	hash := domain.Digest(raw)
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var modelData []byte
-		if err := tx.Raw("SELECT contract FROM ai.request WHERE id=? FOR UPDATE", request).Row().Scan(&modelData); err != nil {
+		var modelData platformdb.JSONB
+		if err := tx.Table("ai.request").
+			Select("contract").
+			Where("id = ?", request).
+			Clauses(clause.Locking{Strength: "UPDATE"}).
+			Row().Scan(&modelData); err != nil {
 			return err
 		}
 		var model domain.Model
@@ -44,12 +57,16 @@ func (s *Store) SaveReceipt(ctx context.Context, request, attempt uuid.UUID, rec
 			return domain.ErrInvalid
 		}
 		var row struct {
-			Receipt  []byte
+			Receipt  platformdb.JSONB
 			Digest   string
 			State    string
-			Contract []byte
+			Contract platformdb.JSONB
 		}
-		r := tx.Raw("SELECT receipt,digest,state,contract FROM ai.attempt WHERE id=? AND request_id=? FOR UPDATE", attempt, request).Scan(&row)
+		r := tx.Table("ai.attempt").
+			Select("receipt, digest, state, contract").
+			Where("id = ? AND request_id = ?", attempt, request).
+			Clauses(clause.Locking{Strength: "UPDATE"}).
+			Scan(&row)
 		if r.Error != nil {
 			return r.Error
 		}
@@ -90,10 +107,22 @@ func (s *Store) SaveReceipt(ctx context.Context, request, attempt uuid.UUID, rec
 				len(result.MediaArtifacts(strings.TrimSuffix(model.Capability, ".generate"))) == 0 {
 				return domain.ErrInvalid
 			}
-			if err := tx.Exec("UPDATE ai.attempt SET receipt=?::jsonb,digest=?,state='received',received_at=clock_timestamp() WHERE id=?", string(raw), hash, attempt).Error; err != nil {
+			if err := tx.Table("ai.attempt").
+				Where("id = ?", attempt).
+				Updates(map[string]any{
+					"receipt":     platformdb.JSONB(raw),
+					"digest":      hash,
+					"state":       "received",
+					"received_at": gorm.Expr("clock_timestamp()"),
+				}).Error; err != nil {
 				return err
 			}
-			if err := tx.Exec("UPDATE ai.request SET state='unknown',updated_at=clock_timestamp() WHERE id=?", request).Error; err != nil {
+			if err := tx.Table("ai.request").
+				Where("id = ?", request).
+				Updates(map[string]any{
+					"state":      "unknown",
+					"updated_at": gorm.Expr("clock_timestamp()"),
+				}).Error; err != nil {
 				return err
 			}
 			if tariff := route.Purchase.MediaTariff; tariff != nil && tariff.Meter == domain.ReportedImageAmount && receipt.UpstreamID != "" {
@@ -105,10 +134,22 @@ func (s *Store) SaveReceipt(ctx context.Context, request, attempt uuid.UUID, rec
 		if err != nil || cost != receipt.PurchaseMicros {
 			return domain.ErrInvalid
 		}
-		if err := tx.Exec("UPDATE ai.attempt SET receipt=?::jsonb,digest=?,state='received',received_at=clock_timestamp() WHERE id=?", string(raw), hash, attempt).Error; err != nil {
+		if err := tx.Table("ai.attempt").
+			Where("id = ?", attempt).
+			Updates(map[string]any{
+				"receipt":     platformdb.JSONB(raw),
+				"digest":      hash,
+				"state":       "received",
+				"received_at": gorm.Expr("clock_timestamp()"),
+			}).Error; err != nil {
 			return err
 		}
-		if err := tx.Exec("UPDATE ai.request SET state='received',updated_at=clock_timestamp() WHERE id=? AND state IN ('sending','pending','unknown')", request).Error; err != nil {
+		if err := tx.Table("ai.request").
+			Where("id = ? AND state IN ?", request, []string{"sending", "pending", "unknown"}).
+			Updates(map[string]any{
+				"state":      "received",
+				"updated_at": gorm.Expr("clock_timestamp()"),
+			}).Error; err != nil {
 			return err
 		}
 		kind := SettlementKind
@@ -128,12 +169,15 @@ func (s *Store) Settle(ctx context.Context, id uuid.UUID) (domain.Record, error)
 			ProjectID, RunID   *uuid.UUID
 			Platform, Variable bool
 			InputHash          string
-			Contract           []byte
+			Contract           platformdb.JSONB
 		}
-		r := tx.Raw(`SELECT r.scope_id,r.actor_id,r.project_id,r.run_id,r.input_hash,r.contract,
-		  EXISTS(SELECT 1 FROM ai.validation_attempt WHERE request_id=r.id) AS platform,
-		  COALESCE(q.contract->'MediaEstimate'->>'Variable'='true',false) AS variable
-		  FROM ai.request r LEFT JOIN ai.quote q ON q.id=r.id WHERE r.id=?`, id).Scan(&row)
+		r := tx.Table("ai.request AS r").
+			Select(`r.scope_id, r.actor_id, r.project_id, r.run_id, r.input_hash, r.contract,
+				EXISTS(SELECT 1 FROM ai.validation_attempt WHERE request_id = r.id) AS platform,
+				COALESCE(q.contract->'MediaEstimate'->>'Variable' = 'true', false) AS variable`).
+			Joins("LEFT JOIN ai.quote q ON q.id = r.id").
+			Where("r.id = ?", id).
+			Scan(&row)
 		if r.Error != nil {
 			return r.Error
 		}
@@ -154,7 +198,7 @@ func (s *Store) Settle(ctx context.Context, id uuid.UUID) (domain.Record, error)
 				return err
 			}
 		}
-		if err := tx.Exec("SELECT id FROM ai.request WHERE id=? FOR UPDATE", id).Error; err != nil {
+		if err := lockRequestRow(tx, id); err != nil {
 			return err
 		}
 		var err error
@@ -222,7 +266,12 @@ func (s *Store) Settle(ctx context.Context, id uuid.UUID) (domain.Record, error)
 				return err
 			}
 		}
-		if err := tx.Exec("UPDATE ai.request SET state='settled',updated_at=clock_timestamp() WHERE id=?", id).Error; err != nil {
+		if err := tx.Table("ai.request").
+			Where("id = ?", id).
+			Updates(map[string]any{
+				"state":      "settled",
+				"updated_at": gorm.Expr("clock_timestamp()"),
+			}).Error; err != nil {
 			return err
 		}
 		if model.Protocol == "media" && !model.RequiresDelivery() {

@@ -10,9 +10,11 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/domain"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
 
 // readModelAvailability reads bounded batches inside each caller's authorized snapshot.
@@ -27,34 +29,37 @@ func readOwnModelAvailability(tx *gorm.DB, ids []uuid.UUID) (map[uuid.UUID]appli
 		ReleaseID, ModelVersionID, PriceVersionID, ConfigVersionID, CredentialID *uuid.UUID
 		Enabled, CredentialReady, PriceReady, VersionsCurrent                    bool
 		ModeContractReady                                                        bool
-		Modes, Verified                                                          []byte
-		Config                                                                   []byte
+		Modes, Verified                                                          platformdb.JSONB
+		Config                                                                   platformdb.JSONB
 		Capability                                                               string
 	}
 	// A saved model version is a draft. New execution keeps the active release
 	// until an explicit activation; provider configuration changes still revoke it.
-	err := tx.Raw(`SELECT m.id,m.capability,cfg.config,COALESCE(v.modes <@ cap.modes AND cardinality(v.modes)>0,false) AS mode_contract_ready,r.id AS release_id,r.model_version_id,r.price_version_id,r.config_version_id,c.id AS credential_id,
- (m.status='active' AND p.status='active' AND NOT p.is_delete AND NOT COALESCE(preset.emergency_disabled,false)) AS enabled,
- (c.id IS NOT NULL AND COALESCE(c.last_test_result NOT IN ('auth_failed'),true)) AS credential_ready,
- (price.id IS NOT NULL AND price.effective_from<=transaction_timestamp() AND price.source_url IS NOT NULL AND price.reviewed_at<=transaction_timestamp()
- AND procurement.id IS NOT NULL AND procurement.effective_from<=transaction_timestamp() AND procurement.source_url IS NOT NULL AND procurement.reviewed_at<=transaction_timestamp()) AS price_ready,
- COALESCE(p.current_config_version_id=r.config_version_id,false) AS versions_current,
- COALESCE(to_jsonb(v.modes),'[]'::jsonb) AS modes,
- COALESCE((SELECT jsonb_agg(DISTINCT verified.mode) FROM catalog.verified_route_key verified
- WHERE verified.release_id=r.id),'[]'::jsonb) AS verified
- FROM catalog.model_profile m JOIN catalog.provider p ON p.id=m.provider_id
- LEFT JOIN catalog.capability cap ON cap.key=m.capability AND NOT cap.is_delete
- LEFT JOIN catalog.model_release r ON r.id=m.active_release_id AND r.model_id=m.id AND r.status='active'
- LEFT JOIN catalog.model_profile_version v ON v.id=COALESCE(r.model_version_id,m.current_version_id) AND NOT v.is_delete
- LEFT JOIN catalog.provider_config_version cfg ON cfg.id=r.config_version_id AND cfg.provider_id=p.id
- LEFT JOIN catalog.provider_preset_version pv ON pv.id=cfg.preset_version_id
- LEFT JOIN catalog.provider_preset preset ON preset.id=pv.preset_id
- LEFT JOIN LATERAL (SELECT k.* FROM catalog.provider_credential k WHERE k.provider_id=p.id AND NOT k.is_delete
- AND (k.status='active' OR (k.status='draining' AND k.pool_enabled))
- ORDER BY (k.last_test_result IS DISTINCT FROM 'auth_failed') DESC,(k.status='active') DESC,k.id LIMIT 1) c ON true
- LEFT JOIN catalog.price_rule_version price ON price.id=r.price_version_id AND price.model_profile_id=m.id AND NOT price.is_delete
- LEFT JOIN catalog.price_rule_version procurement ON procurement.id::text=price.rule->>'procurement_price_version_id' AND procurement.model_profile_id=m.id AND NOT procurement.is_delete
- WHERE m.id IN ? AND NOT m.is_delete`, ids).Scan(&rows).Error
+	err := tx.Table("catalog.model_profile AS m").
+		Select(`m.id, m.capability, cfg.config,
+			COALESCE(v.modes <@ cap.modes AND cardinality(v.modes) > 0, false) AS mode_contract_ready,
+			r.id AS release_id, r.model_version_id, r.price_version_id, r.config_version_id, c.id AS credential_id,
+			(m.status = 'active' AND p.status = 'active' AND NOT p.is_delete AND NOT COALESCE(preset.emergency_disabled, false)) AS enabled,
+			(c.id IS NOT NULL AND COALESCE(c.last_test_result NOT IN ('auth_failed'), true)) AS credential_ready,
+			(price.id IS NOT NULL AND price.effective_from <= transaction_timestamp() AND price.source_url IS NOT NULL AND price.reviewed_at <= transaction_timestamp()
+			 AND procurement.id IS NOT NULL AND procurement.effective_from <= transaction_timestamp() AND procurement.source_url IS NOT NULL AND procurement.reviewed_at <= transaction_timestamp()) AS price_ready,
+			COALESCE(p.current_config_version_id = r.config_version_id, false) AS versions_current,
+			COALESCE(to_jsonb(v.modes), '[]'::jsonb) AS modes,
+			COALESCE((SELECT jsonb_agg(DISTINCT verified.mode) FROM catalog.verified_route_key verified WHERE verified.release_id = r.id), '[]'::jsonb) AS verified`).
+		Joins("JOIN catalog.provider AS p ON p.id = m.provider_id").
+		Joins("LEFT JOIN catalog.capability AS cap ON cap.key = m.capability AND NOT cap.is_delete").
+		Joins("LEFT JOIN catalog.model_release AS r ON r.id = m.active_release_id AND r.model_id = m.id AND r.status = 'active'").
+		Joins("LEFT JOIN catalog.model_profile_version AS v ON v.id = COALESCE(r.model_version_id, m.current_version_id) AND NOT v.is_delete").
+		Joins("LEFT JOIN catalog.provider_config_version AS cfg ON cfg.id = r.config_version_id AND cfg.provider_id = p.id").
+		Joins("LEFT JOIN catalog.provider_preset_version AS pv ON pv.id = cfg.preset_version_id").
+		Joins("LEFT JOIN catalog.provider_preset AS preset ON preset.id = pv.preset_id").
+		Joins(`LEFT JOIN LATERAL (SELECT k.* FROM catalog.provider_credential k WHERE k.provider_id = p.id AND NOT k.is_delete
+			AND (k.status = 'active' OR (k.status = 'draining' AND k.pool_enabled))
+			ORDER BY (k.last_test_result IS DISTINCT FROM 'auth_failed') DESC, (k.status = 'active') DESC, k.id LIMIT 1) c ON true`).
+		Joins("LEFT JOIN catalog.price_rule_version AS price ON price.id = r.price_version_id AND price.model_profile_id = m.id AND NOT price.is_delete").
+		Joins("LEFT JOIN catalog.price_rule_version AS procurement ON procurement.id::text = price.rule->>'procurement_price_version_id' AND procurement.model_profile_id = m.id AND NOT procurement.is_delete").
+		Where("m.id IN ? AND NOT m.is_delete", ids).
+		Scan(&rows).Error
 	if err != nil {
 		return nil, fmt.Errorf("read model availability: %w", err)
 	}
@@ -102,12 +107,14 @@ func readModelAvailability(tx *gorm.DB, ids []uuid.UUID) (map[uuid.UUID]applicat
 		ID   uuid.UUID
 		Mode string
 	}
-	err = tx.Raw(`SELECT DISTINCT m.id,ready.mode FROM catalog.model_profile m
- JOIN catalog.model_release r ON r.id=m.active_release_id
- JOIN catalog.model_profile_version mv ON mv.id=r.model_version_id AND coalesce(mv.limits->>'provider_endpoint','')=''
- JOIN LATERAL (SELECT id FROM catalog.route_pool_version WHERE primary_release_id=r.id ORDER BY revision DESC LIMIT 1) v ON true
- JOIN catalog.route_pool_ready ready ON ready.version_id=v.id
- WHERE m.id IN ?`, ids).Scan(&rows).Error
+	err = tx.Table("catalog.model_profile AS m").
+		Distinct("m.id, ready.mode").
+		Joins("JOIN catalog.model_release AS r ON r.id = m.active_release_id").
+		Joins("JOIN catalog.model_profile_version AS mv ON mv.id = r.model_version_id AND coalesce(mv.limits->>'provider_endpoint', '') = ''").
+		Joins("JOIN LATERAL (SELECT id FROM catalog.route_pool_version WHERE primary_release_id = r.id ORDER BY revision DESC LIMIT 1) v ON true").
+		Joins("JOIN catalog.route_pool_ready AS ready ON ready.version_id = v.id").
+		Where("m.id IN ?", ids).
+		Scan(&rows).Error
 	if err != nil {
 		return nil, err
 	}
@@ -141,14 +148,17 @@ func (s *Store) AvailableForNewExecution(ctx context.Context, versionID, release
 	}
 	tx := s.db.WithContext(ctx)
 	var row struct{ ID uuid.UUID }
-	read := tx.Raw(`SELECT m.id FROM catalog.model_profile m
- JOIN catalog.model_profile_version v ON v.model_profile_id=m.id AND v.id=?
- JOIN catalog.model_release r ON r.id=m.active_release_id AND r.id=? AND r.model_id=m.id
- JOIN catalog.provider p ON p.id=m.provider_id
- JOIN catalog.provider_config_version cfg ON cfg.id=r.config_version_id AND cfg.provider_id=p.id
- JOIN catalog.provider_preset_version pv ON pv.id=cfg.preset_version_id
- JOIN catalog.provider_preset preset ON preset.id=pv.preset_id
- WHERE NOT m.is_delete FOR SHARE OF preset,p,m,r`, versionID, releaseID).Scan(&row)
+	read := tx.Table("catalog.model_profile AS m").
+		Select("m.id").
+		Joins("JOIN catalog.model_profile_version AS v ON v.model_profile_id = m.id AND v.id = ?", versionID).
+		Joins("JOIN catalog.model_release AS r ON r.id = m.active_release_id AND r.id = ? AND r.model_id = m.id", releaseID).
+		Joins("JOIN catalog.provider AS p ON p.id = m.provider_id").
+		Joins("JOIN catalog.provider_config_version AS cfg ON cfg.id = r.config_version_id AND cfg.provider_id = p.id").
+		Joins("JOIN catalog.provider_preset_version AS pv ON pv.id = cfg.preset_version_id").
+		Joins("JOIN catalog.provider_preset AS preset ON preset.id = pv.preset_id").
+		Where("NOT m.is_delete").
+		Clauses(clause.Locking{Strength: "SHARE", Table: clause.Table{Name: "preset, p, m, r", Raw: true}}).
+		Scan(&row)
 	if read.Error != nil {
 		return false, read.Error
 	}

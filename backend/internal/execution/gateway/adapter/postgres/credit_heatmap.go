@@ -67,7 +67,8 @@ func (s *Store) CreditHeatmap(ctx context.Context, year int, scope *uuid.UUID) (
 			return err
 		}
 		var todayStr string
-		if err := tx.Raw("SELECT transaction_timestamp(), to_char(transaction_timestamp() AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD')").
+		if err := tx.Table("(SELECT 1) AS _").
+			Select("transaction_timestamp(), to_char(transaction_timestamp() AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD')").
 			Row().Scan(&out.AsOf, &todayStr); err != nil {
 			return err
 		}
@@ -92,10 +93,10 @@ func (s *Store) CreditHeatmap(ctx context.Context, year int, scope *uuid.UUID) (
 		out.Finance = finance
 
 		var firstYear int
-		if err := tx.Raw(`SELECT LEAST(?, COALESCE(
-			(SELECT MIN(EXTRACT(YEAR FROM (created_at AT TIME ZONE 'Asia/Shanghai'))::int) FROM ai.credit_activity WHERE (?::uuid IS NULL OR scope_id=?)),
-			?
-		))`, currentYear, scope, scope, currentYear).Row().Scan(&firstYear); err != nil {
+		if err := tx.Table("ai.credit_activity").
+			Select("LEAST(?, COALESCE(MIN(EXTRACT(YEAR FROM (created_at AT TIME ZONE 'Asia/Shanghai'))::int), ?))", currentYear, currentYear).
+			Where("?::uuid IS NULL OR scope_id = ?", scope, scope).
+			Row().Scan(&firstYear); err != nil {
 			return err
 		}
 		if firstYear < 2024 {
@@ -110,49 +111,48 @@ func (s *Store) CreditHeatmap(ctx context.Context, year int, scope *uuid.UUID) (
 		}
 		windowEnd := endDay.AddDate(0, 0, 1)
 
-		if err := tx.Raw(`WITH paid AS (
-			SELECT (e.created_at AT TIME ZONE 'Asia/Shanghai')::date AS day,
-				trim_scale(sum(e.amount_micros)*(1::numeric/?::numeric)) AS purchased
-			FROM billing.wallet_entry e JOIN billing.wallet_lot l ON l.id=e.lot_id
-			WHERE e.kind='issue' AND l.source_kind='paid' AND (?::uuid IS NULL OR e.scope_id=?)
-			AND e.created_at >= ? AND e.created_at < ? GROUP BY 1
-		), daily AS (
-			SELECT (e.created_at AT TIME ZONE 'Asia/Shanghai')::date AS day,
+		paidSub := tx.Table("billing.wallet_entry AS e").
+			Select("(e.created_at AT TIME ZONE 'Asia/Shanghai')::date AS day, trim_scale(sum(e.amount_micros) * (1::numeric / ?::numeric)) AS purchased", billing.MicrosPerCredit).
+			Joins("JOIN billing.wallet_lot l ON l.id = e.lot_id").
+			Where("e.kind = ? AND l.source_kind = ? AND (?::uuid IS NULL OR e.scope_id = ?) AND e.created_at >= ? AND e.created_at < ?",
+				"issue", "paid", scope, scope, startDay, windowEnd).
+			Group("1")
+		dailySub := tx.Table("ai.credit_activity AS e").
+			Select(`(e.created_at AT TIME ZONE 'Asia/Shanghai')::date AS day,
 				sum(e.spent_delta) FILTER(WHERE e.kind='settle') AS spent,
 				sum(e.held_delta) FILTER(WHERE e.kind='freeze') AS frozen,
 				sum(e.available_delta) FILTER(WHERE e.kind='release') AS released,
 				sum(e.available_delta) FILTER(WHERE e.kind='grant') AS granted,
-				count(*) FILTER(WHERE e.kind='settle') AS events
-			FROM ai.credit_activity e
-			WHERE e.created_at >= ? AND e.created_at < ? AND (?::uuid IS NULL OR e.scope_id=?) GROUP BY 1
-		)
-		SELECT to_char(d.day, 'YYYY-MM-DD') AS day,
-			coalesce(daily.spent, 0)::text AS spent,
-			coalesce(daily.frozen, 0)::text AS frozen,
-			coalesce(daily.released, 0)::text AS released,
-			coalesce(daily.granted, 0)::text AS granted,
-			coalesce(paid.purchased, 0)::text AS purchased,
-			coalesce(daily.events, 0) AS events
-		FROM generate_series(?::date, ?::date, interval '1 day') AS d(day)
-		LEFT JOIN daily USING(day)
-		LEFT JOIN paid USING(day)
-		ORDER BY d.day`,
-			billing.MicrosPerCredit, scope, scope, startDay, windowEnd,
-			startDay, windowEnd, scope, scope,
-			startDay.Format("2006-01-02"), endDay.Format("2006-01-02"),
-		).Scan(&out.Days).Error; err != nil {
+				count(*) FILTER(WHERE e.kind='settle') AS events`).
+			Where("e.created_at >= ? AND e.created_at < ? AND (?::uuid IS NULL OR e.scope_id = ?)",
+				startDay, windowEnd, scope, scope).
+			Group("1")
+		if err := tx.Table("generate_series(?::date, ?::date, interval '1 day') AS d(day)",
+			startDay.Format("2006-01-02"), endDay.Format("2006-01-02")).
+			Select(`to_char(d.day, 'YYYY-MM-DD') AS day,
+				coalesce(daily.spent, 0)::text AS spent,
+				coalesce(daily.frozen, 0)::text AS frozen,
+				coalesce(daily.released, 0)::text AS released,
+				coalesce(daily.granted, 0)::text AS granted,
+				coalesce(paid.purchased, 0)::text AS purchased,
+				coalesce(daily.events, 0) AS events`).
+			Joins("LEFT JOIN (?) AS daily ON daily.day = d.day", dailySub).
+			Joins("LEFT JOIN (?) AS paid ON paid.day = d.day", paidSub).
+			Order("d.day").
+			Scan(&out.Days).Error; err != nil {
 			return err
 		}
 
-		if err := tx.Raw(`SELECT
-			(EXTRACT(ISODOW FROM (e.created_at AT TIME ZONE 'Asia/Shanghai'))::int - 1) AS weekday,
-			EXTRACT(HOUR FROM (e.created_at AT TIME ZONE 'Asia/Shanghai'))::int AS hour,
-			coalesce(sum(e.spent_delta), 0)::text AS spent,
-			count(*) AS events
-		FROM ai.credit_activity e
-		WHERE e.kind='settle' AND e.created_at >= ? AND e.created_at < ? AND (?::uuid IS NULL OR e.scope_id=?)
-		GROUP BY 1, 2
-		ORDER BY 1, 2`, startDay, windowEnd, scope, scope).Scan(&out.HourlyMatrix).Error; err != nil {
+		if err := tx.Table("ai.credit_activity AS e").
+			Select(`(EXTRACT(ISODOW FROM (e.created_at AT TIME ZONE 'Asia/Shanghai'))::int - 1) AS weekday,
+				EXTRACT(HOUR FROM (e.created_at AT TIME ZONE 'Asia/Shanghai'))::int AS hour,
+				coalesce(sum(e.spent_delta), 0)::text AS spent,
+				count(*) AS events`).
+			Where("e.kind = ? AND e.created_at >= ? AND e.created_at < ? AND (?::uuid IS NULL OR e.scope_id = ?)",
+				"settle", startDay, windowEnd, scope, scope).
+			Group("1, 2").
+			Order("1, 2").
+			Scan(&out.HourlyMatrix).Error; err != nil {
 			return err
 		}
 

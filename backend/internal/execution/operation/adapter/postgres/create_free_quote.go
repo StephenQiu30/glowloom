@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	promptapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/application"
 	promptdomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/domain"
@@ -163,11 +164,11 @@ type freeQuoteProject struct {
 
 func lockFreeQuoteProject(tx *gorm.DB, actor identityapp.Principal, projectID uuid.UUID) (freeQuoteProject, error) {
 	var project freeQuoteProject
-	read := tx.Raw(`
-		SELECT allow_overseas_models, default_models::text AS default_models,name,style_type FROM workspace.project
-		WHERE id = ?::uuid AND org_id = ?::uuid
-		  AND status = 'active' AND NOT is_delete FOR SHARE
-	`, projectID.String(), actor.OrgID.String()).Scan(&project)
+	read := tx.Table("workspace.project").
+		Select("allow_overseas_models, default_models::text AS default_models, name, style_type").
+		Where("id = ? AND org_id = ? AND status = ? AND NOT is_delete", projectID, actor.OrgID, "active").
+		Clauses(clause.Locking{Strength: "SHARE"}).
+		Scan(&project)
 	if read.Error != nil {
 		return freeQuoteProject{}, fmt.Errorf("lock free quote project: %w", read.Error)
 	}
@@ -336,12 +337,11 @@ func readFreeQuoteMedia(tx *gorm.DB, projectID uuid.UUID, requested []applicatio
 			ByteSize           int64
 			DurationMS         *int64
 		}
-		read := tx.Raw(`
-			SELECT id, kind, status, moderation_status, contains_real_person,
-			       consent_record_id, sha256, byte_size, duration_ms, mime_type, width, height
-			FROM media.media_asset
-			WHERE id = ?::uuid AND project_id = ?::uuid AND NOT is_delete FOR SHARE
-		`, id.String(), projectID.String()).Scan(&row)
+		read := tx.Table("media.media_asset").
+			Select("id, kind, status, moderation_status, contains_real_person, consent_record_id, sha256, byte_size, duration_ms, mime_type, width, height").
+			Where("id = ? AND project_id = ? AND NOT is_delete", id, projectID).
+			Clauses(clause.Locking{Strength: "SHARE"}).
+			Scan(&row)
 		if read.Error != nil {
 			return nil, fmt.Errorf("lock free quote media: %w", read.Error)
 		}

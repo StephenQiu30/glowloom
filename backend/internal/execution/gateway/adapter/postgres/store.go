@@ -9,11 +9,13 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	billingdomain "github.com/StephenQiu30/glowloom-server/backend/internal/execution/billing/domain"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
 
 // Authority retains live Identity/Creation locks in the same transaction.
@@ -104,19 +106,26 @@ func scanRecord(tx *gorm.DB, id uuid.UUID) (domain.Record, error) {
 		State                                                      string
 		Held, Charged, Released, Authorized, ExtraCharged, Overage int64
 		SaleMicros                                                 *int64
-		Receipt, Reconciliation, OutputDurationEvidence            []byte
+		Receipt, Reconciliation, OutputDurationEvidence            platformdb.JSONB
 		Created                                                    time.Time
 	}
-	r := tx.Raw(`SELECT r.id,r.origin,r.contract->>'protocol' AS protocol,r.scope_id AS scope,r.model_id,r.release_id,r.state,COALESCE(h.amount,0) AS held,
-        EXISTS(SELECT 1 FROM ai.money_event WHERE request_id=r.id AND kind='correction') AS corrected,
-		COALESCE(h.charged,0) AS charged,COALESCE(h.authorized,h.amount,0) AS authorized,
-        COALESCE(h.extra_charged,0) AS extra_charged,COALESCE(h.overage,0) AS overage,h.sale_micros,
-		COALESCE(h.released,0) AS released,r.created_at AS created,
- a.receipt, a.output_duration_evidence, evidence.evidence AS reconciliation
- FROM ai.request r LEFT JOIN ai.hold h ON h.request_id=r.id
- LEFT JOIN LATERAL (SELECT id,receipt,output_duration_evidence FROM ai.attempt WHERE request_id=r.id AND receipt IS NOT NULL ORDER BY number DESC LIMIT 1) a ON true
- LEFT JOIN ai.reconciliation evidence ON evidence.attempt_id=a.id AND evidence.request_id=r.id
- WHERE r.id=?`, id).Scan(&row)
+	r := tx.Table("ai.request AS r").
+		Select(`r.id, r.origin, r.contract->>'protocol' AS protocol, r.scope_id AS scope, r.model_id, r.release_id, r.state,
+			COALESCE(h.amount, 0) AS held,
+			EXISTS(SELECT 1 FROM ai.money_event WHERE request_id = r.id AND kind = 'correction') AS corrected,
+			COALESCE(h.charged, 0) AS charged,
+			COALESCE(h.authorized, h.amount, 0) AS authorized,
+			COALESCE(h.extra_charged, 0) AS extra_charged,
+			COALESCE(h.overage, 0) AS overage,
+			h.sale_micros,
+			COALESCE(h.released, 0) AS released,
+			r.created_at AS created,
+			a.receipt, a.output_duration_evidence, evidence.evidence AS reconciliation`).
+		Joins("LEFT JOIN ai.hold h ON h.request_id = r.id").
+		Joins("LEFT JOIN LATERAL (SELECT id, receipt, output_duration_evidence FROM ai.attempt WHERE request_id = r.id AND receipt IS NOT NULL ORDER BY number DESC LIMIT 1) a ON true").
+		Joins("LEFT JOIN ai.reconciliation evidence ON evidence.attempt_id = a.id AND evidence.request_id = r.id").
+		Where("r.id = ?", id).
+		Scan(&row)
 	if r.Error != nil {
 		return domain.Record{}, r.Error
 	}
@@ -248,7 +257,7 @@ func (s *Store) Grant(ctx context.Context, scope uuid.UUID, key string, credits 
 }
 
 func (s *Store) grantCredits(tx *gorm.DB, scope uuid.UUID, reference, eventKey, hash string, credits int64) (uuid.UUID, error) {
-	if err := tx.Exec("INSERT INTO ai.account(scope_id) VALUES(?) ON CONFLICT DO NOTHING", scope).Error; err != nil {
+	if err := ensureAccount(tx, scope); err != nil {
 		return uuid.Nil, err
 	}
 	var account walletBalance
@@ -259,7 +268,10 @@ func (s *Store) grantCredits(tx *gorm.DB, scope uuid.UUID, reference, eventKey, 
 		ID         uuid.UUID
 		SourceHash string
 	}
-	r := tx.Raw("SELECT id,source_hash FROM ai.money_event WHERE scope_id=? AND event_key=?", scope, eventKey).Scan(&prior)
+	r := tx.Table("ai.money_event").
+		Select("id, source_hash").
+		Where("scope_id = ? AND event_key = ?", scope, eventKey).
+		Scan(&prior)
 	if r.Error != nil {
 		return uuid.Nil, r.Error
 	}
@@ -273,11 +285,26 @@ func (s *Store) grantCredits(tx *gorm.DB, scope uuid.UUID, reference, eventKey, 
 		return uuid.Nil, domain.ErrConflict
 	}
 	eventID := uuid.New()
-	if err := tx.Exec(`INSERT INTO ai.money_event(id,scope_id,actor_id,source_reference,event_key,kind,available_delta,held_delta,spent_delta,source_hash)
-		VALUES(?,?,?,?,?,'grant',?,0,0,?)`, eventID, scope, s.actor.ID, reference, eventKey, credits, hash).Error; err != nil {
+	if err := tx.Table("ai.money_event").Create(map[string]any{
+		"id":               eventID,
+		"scope_id":         scope,
+		"actor_id":         s.actor.ID,
+		"source_reference": reference,
+		"event_key":        eventKey,
+		"kind":             "grant",
+		"available_delta":  credits,
+		"held_delta":       0,
+		"spent_delta":      0,
+		"source_hash":      hash,
+	}).Error; err != nil {
 		return uuid.Nil, err
 	}
-	r = tx.Exec("UPDATE ai.account SET available=?,version=version+1 WHERE scope_id=? AND version=?", account.Available+credits, scope, account.Version)
+	r = tx.Table("ai.account").
+		Where("scope_id = ? AND version = ?", scope, account.Version).
+		Updates(map[string]any{
+			"available": account.Available + credits,
+			"version":   gorm.Expr("version + 1"),
+		})
 	if r.Error != nil {
 		return uuid.Nil, r.Error
 	}
@@ -301,7 +328,18 @@ func money(tx *gorm.DB, call domain.Call, kind string, available, held, spent in
 }
 
 func moneyEntry(tx *gorm.DB, call domain.Call, key, kind string, available, held, spent int64) error {
-	return tx.Exec(`INSERT INTO ai.money_event(id,scope_id,actor_id,request_id,event_key,kind,available_delta,held_delta,spent_delta,source_hash) VALUES(?,?,?,?,?,?,?,?,?,?)`, uuid.New(), call.Scope, call.Actor, call.ID, key, kind, available, held, spent, call.Hash).Error
+	return tx.Table("ai.money_event").Create(map[string]any{
+		"id":              uuid.New(),
+		"scope_id":        call.Scope,
+		"actor_id":        call.Actor,
+		"request_id":      call.ID,
+		"event_key":       key,
+		"kind":            kind,
+		"available_delta": available,
+		"held_delta":      held,
+		"spent_delta":     spent,
+		"source_hash":     call.Hash,
+	}).Error
 }
 
 type budgetUse struct{ Project, Run bool }
@@ -322,7 +360,12 @@ func budgetChange(tx *gorm.DB, call domain.Call, hold, spent int64) (budgetUse, 
 		ID                        uuid.UUID
 		LimitCredits, Held, Spent int64
 	}
-	if err := tx.Raw("SELECT id,limit_credits,held,spent FROM ai.budget WHERE scope_id=? AND id IN ? ORDER BY id FOR UPDATE", call.Scope, ids).Scan(&rows).Error; err != nil {
+	if err := tx.Table("ai.budget").
+		Select("id, limit_credits, held, spent").
+		Where("scope_id = ? AND id IN ?", call.Scope, ids).
+		Order("id").
+		Clauses(clause.Locking{Strength: "UPDATE"}).
+		Scan(&rows).Error; err != nil {
 		return budgetUse{}, err
 	}
 	// Only new holds require a run budget. Wallet-backed settlements retain
@@ -348,7 +391,12 @@ func budgetChange(tx *gorm.DB, call domain.Call, hold, spent int64) (budgetUse, 
 		if row.Held+hold < 0 || row.Spent+spent < 0 || row.Held+hold+row.Spent+spent > row.LimitCredits {
 			return budgetUse{}, domain.ErrBudget
 		}
-		if err := tx.Exec("UPDATE ai.budget SET held=?,spent=? WHERE scope_id=? AND id=?", row.Held+hold, row.Spent+spent, call.Scope, row.ID).Error; err != nil {
+		if err := tx.Table("ai.budget").
+			Where("scope_id = ? AND id = ?", call.Scope, row.ID).
+			Updates(map[string]any{
+				"held":  row.Held + hold,
+				"spent": row.Spent + spent,
+			}).Error; err != nil {
 			return budgetUse{}, err
 		}
 	}

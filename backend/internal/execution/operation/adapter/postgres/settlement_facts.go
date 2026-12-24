@@ -26,7 +26,13 @@ func (s *Store) ReadSettlementFactsInTransaction(ctx context.Context, tx *gorm.D
 	if s == nil || s.db == nil || tx == nil {
 		return result, ErrUnavailable
 	}
-	r := tx.WithContext(ctx).Raw(`SELECT o.status,o.project_id,o.capability,o.region,m.model_key,pr.unit AS price_unit FROM operation.operation o LEFT JOIN catalog.model_profile_version v ON v.id=o.model_profile_version_id LEFT JOIN catalog.model_profile m ON m.id=v.model_profile_id LEFT JOIN catalog.price_rule_version pr ON pr.id=o.price_rule_version_id WHERE o.id=? AND NOT o.is_delete`, id).Scan(&result)
+	r := tx.WithContext(ctx).Table("operation.operation o").
+		Select("o.status, o.project_id, o.capability, o.region, m.model_key, pr.unit AS price_unit").
+		Joins("LEFT JOIN catalog.model_profile_version v ON v.id = o.model_profile_version_id").
+		Joins("LEFT JOIN catalog.model_profile m ON m.id = v.model_profile_id").
+		Joins("LEFT JOIN catalog.price_rule_version pr ON pr.id = o.price_rule_version_id").
+		Where("o.id = ? AND NOT o.is_delete", id).
+		Scan(&result)
 	if r.Error != nil {
 		return result, fmt.Errorf("read settlement facts: %w", r.Error)
 	}
@@ -34,7 +40,7 @@ func (s *Store) ReadSettlementFactsInTransaction(ctx context.Context, tx *gorm.D
 		return result, ErrNotFound
 	}
 	var owner string
-	if err := tx.WithContext(ctx).Raw(`SELECT infra.runtime_owner()`).Scan(&owner).Error; err != nil {
+	if err := tx.WithContext(ctx).Table("(SELECT 1) AS _").Select("infra.runtime_owner()").Scan(&owner).Error; err != nil {
 		return result, err
 	}
 	return result, nil

@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/domain"
@@ -33,41 +34,44 @@ func (s *Store) ReadConfiguredVoiceModels(ctx context.Context, actor identityapp
 			return err
 		}
 		var project struct{ AllowOverseasModels bool }
-		result := tx.Raw(`SELECT allow_overseas_models FROM workspace.project WHERE id=?::uuid AND org_id=?::uuid AND status='active' AND NOT is_delete FOR SHARE`, projectID.String(), actor.OrgID.String()).Scan(&project)
+		result := tx.Table("workspace.project").
+			Select("allow_overseas_models").
+			Where("id = ? AND org_id = ? AND status = ? AND NOT is_delete", projectID, actor.OrgID, "active").
+			Clauses(clause.Locking{Strength: "SHARE"}).
+			Scan(&project)
 		if result.Error != nil {
 			return fmt.Errorf("lock voice catalog project: %w", result.Error)
 		}
 		if result.RowsAffected != 1 {
 			return application.ErrModelCatalogProjectNotFound
 		}
-		query := `SELECT m.model_key, m.display_name,
-			v.id, v.model_profile_id, v.version_no, v.provider_model_id,
-			to_jsonb(v.modes)::text AS modes, v.limits::text AS limits,
-			v.param_schema::text AS param_schema, v.supports_query, v.supports_cancel,
-			v.supports_callback, v.expected_max_ms, v.moderation, v.queue
-			FROM catalog.model_profile AS m
-			JOIN catalog.provider AS p ON p.id=m.provider_id
-			JOIN catalog.capability AS cap ON cap.key=m.capability
-			JOIN catalog.model_profile_version AS v ON v.id=m.current_version_id AND v.model_profile_id=m.id
-			JOIN catalog.provider_credential AS c ON c.provider_id=p.id
-			WHERE m.capability='audio.tts' AND m.status='active' AND NOT m.is_delete
-			AND p.status='active' AND NOT p.is_delete AND (? OR p.region='domestic')
-			AND NOT cap.is_delete AND NOT v.is_delete
-			AND c.status='active' AND NOT c.is_delete AND c.last_test_result='ok'
-			AND (?='' OR m.model_key=?)`
-		args := []any{project.AllowOverseasModels, input.ModelKey, input.ModelKey}
+		q := tx.Table("catalog.model_profile AS m").
+			Select(`m.model_key, m.display_name,
+				v.id, v.model_profile_id, v.version_no, v.provider_model_id,
+				to_jsonb(v.modes)::text AS modes, v.limits::text AS limits,
+				v.param_schema::text AS param_schema, v.supports_query, v.supports_cancel,
+				v.supports_callback, v.expected_max_ms, v.moderation, v.queue`).
+			Joins("JOIN catalog.provider AS p ON p.id = m.provider_id").
+			Joins("JOIN catalog.capability AS cap ON cap.key = m.capability").
+			Joins("JOIN catalog.model_profile_version AS v ON v.id = m.current_version_id AND v.model_profile_id = m.id").
+			Joins("JOIN catalog.provider_credential AS c ON c.provider_id = p.id").
+			Where(`m.capability = 'audio.tts' AND m.status = 'active' AND NOT m.is_delete
+				AND p.status = 'active' AND NOT p.is_delete AND (? OR p.region = 'domestic')
+				AND NOT cap.is_delete AND NOT v.is_delete
+				AND c.status = 'active' AND NOT c.is_delete AND c.last_test_result = 'ok'
+				AND (? = '' OR m.model_key = ?)`, project.AllowOverseasModels, input.ModelKey, input.ModelKey)
 		if input.After != nil {
 			comparison := ">"
 			if input.After.Inclusive {
 				comparison = ">="
 			}
-			query += ` AND m.model_key COLLATE "C" ` + comparison + ` ? COLLATE "C"`
-			args = append(args, input.After.Key)
+			q = q.Where(`m.model_key COLLATE "C" `+comparison+` ? COLLATE "C"`, input.After.Key)
 		}
-		query += ` ORDER BY m.model_key COLLATE "C" LIMIT ? FOR SHARE OF m,p,c`
-		args = append(args, input.Limit)
 		var rows []voiceModelRow
-		if err := tx.Raw(query, args...).Scan(&rows).Error; err != nil {
+		if err := q.Order(`m.model_key COLLATE "C"`).
+			Limit(input.Limit).
+			Clauses(clause.Locking{Strength: "SHARE", Table: clause.Table{Name: "m, p, c", Raw: true}}).
+			Scan(&rows).Error; err != nil {
 			return fmt.Errorf("lock configured voice models: %w", err)
 		}
 		for _, row := range rows {

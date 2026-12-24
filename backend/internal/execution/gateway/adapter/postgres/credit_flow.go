@@ -67,8 +67,6 @@ const flowStart = `(date_trunc('day',coalesce(?::timestamptz,transaction_timesta
 
 func validFlowDays(days int) bool { return days == 7 || days == 30 || days == 90 }
 
-const creditFinanceScopes = `SELECT scope_id FROM data_center.permissions(?) WHERE finance AND organization_id IS NULL AND project_id IS NULL`
-
 // AuthorizeAdmin verifies the operator holds an active platform-admin session.
 func (s *Store) AuthorizeAdmin(ctx context.Context) error {
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
@@ -81,9 +79,12 @@ func (s *Store) creditFinanceAccess(ctx context.Context, tx *gorm.DB, scope *uui
 	if err := s.check(ctx, tx, s.actor.ScopeID, uuid.Nil, true); err != nil {
 		return false, err
 	}
-	var finance bool
-	err := tx.Raw(`SELECT EXISTS(`+creditFinanceScopes+` AND (scope_id IS NULL OR scope_id=?))`, s.actor.ID, scope).Scan(&finance).Error
-	return finance, err
+	var count int64
+	err := tx.Table("data_center.permissions(?)", s.actor.ID).
+		Where("finance AND organization_id IS NULL AND project_id IS NULL AND (scope_id IS NULL OR scope_id = ?)", scope).
+		Limit(1).
+		Count(&count).Error
+	return count > 0, err
 }
 
 // CreditFlow reads platform balances and gross movements in one snapshot.
@@ -99,46 +100,62 @@ func (s *Store) CreditFlow(ctx context.Context, days int, scope *uuid.UUID) (Cre
 		}
 		out.Finance = finance
 		if !finance {
-			if err := tx.Raw("SELECT transaction_timestamp()").Row().Scan(&out.AsOf); err != nil {
+			if err := tx.Table("(SELECT 1) AS _").Select("transaction_timestamp()").Row().Scan(&out.AsOf); err != nil {
 				return err
 			}
-			return tx.Raw(`WITH grants AS (
-            SELECT (g.decided_at AT TIME ZONE 'Asia/Shanghai')::date AS day,sum(o.credits) AS promotional
-            FROM ai.credit_grant_order o JOIN ai.credit_grant_outcome g ON g.order_id=o.id WHERE g.state='issued'
-            AND (?::uuid IS NULL OR o.scope_id=?) AND g.decided_at BETWEEN `+flowStart+` AND transaction_timestamp() GROUP BY 1)
-            SELECT to_char(d.day,'YYYY-MM-DD') AS day,coalesce(promotional,0)::text AS promotional FROM
-            (SELECT (transaction_timestamp() AT TIME ZONE 'Asia/Shanghai')::date-i AS day FROM generate_series(0,?-1)i)d
-            LEFT JOIN grants USING(day) ORDER BY d.day`, scope, scope, out.AsOf, days, days).Scan(&out.Days).Error
+			grantsSub := tx.Table("ai.credit_grant_order AS o").
+				Select("(g.decided_at AT TIME ZONE 'Asia/Shanghai')::date AS day, sum(o.credits) AS promotional").
+				Joins("JOIN ai.credit_grant_outcome g ON g.order_id = o.id").
+				Where("g.state = ? AND (?::uuid IS NULL OR o.scope_id = ?) AND g.decided_at BETWEEN "+flowStart+" AND transaction_timestamp()",
+					"issued", scope, scope, out.AsOf, days).
+				Group("1")
+			return tx.Table("(SELECT (transaction_timestamp() AT TIME ZONE 'Asia/Shanghai')::date - i AS day FROM generate_series(0, ? - 1) i) AS d", days).
+				Select("to_char(d.day, 'YYYY-MM-DD') AS day, coalesce(grants.promotional, 0)::text AS promotional").
+				Joins("LEFT JOIN (?) AS grants ON grants.day = d.day", grantsSub).
+				Order("d.day").
+				Scan(&out.Days).Error
 		}
-		if err := tx.Raw(`SELECT transaction_timestamp() AS as_of,
-			coalesce(sum(available),0)::text AS available, coalesce(sum(held),0)::text AS held
-			FROM ai.account WHERE (?::uuid IS NULL OR scope_id=?)`, scope, scope).Row().Scan(&out.AsOf, &out.Available, &out.Held); err != nil {
+		if err := tx.Table("ai.account").
+			Select("transaction_timestamp() AS as_of, coalesce(sum(available), 0)::text AS available, coalesce(sum(held), 0)::text AS held").
+			Where("?::uuid IS NULL OR scope_id = ?", scope, scope).
+			Row().Scan(&out.AsOf, &out.Available, &out.Held); err != nil {
 			return err
 		}
 		// Paid lot issuance is measured in entitlement credits independently of the gateway balance.
-		if err := tx.Raw(`WITH paid AS (
-            SELECT (e.created_at AT TIME ZONE 'Asia/Shanghai')::date AS day,
-                trim_scale(sum(e.amount_micros)/?::numeric) AS purchased
-            FROM billing.wallet_entry e JOIN billing.wallet_lot l ON l.id=e.lot_id
-            WHERE e.kind='issue' AND l.source_kind='paid' AND (?::uuid IS NULL OR e.scope_id=?)
-            AND e.created_at BETWEEN `+flowStart+` AND transaction_timestamp() GROUP BY 1), daily AS (
-            SELECT (e.created_at AT TIME ZONE 'Asia/Shanghai')::date AS day,
-			sum(e.available_delta) FILTER(WHERE e.kind='grant' AND g.event_id IS NOT NULL) AS promotional,
-			sum(e.available_delta) FILTER(WHERE e.kind='grant' AND g.event_id IS NULL) AS other,
-			sum(e.held_delta) FILTER(WHERE e.kind='freeze') AS frozen,
-			sum(e.spent_delta) FILTER(WHERE e.kind='settle') AS spent,
-			sum(e.available_delta) FILTER(WHERE e.kind='release') AS released
-			FROM ai.credit_activity e LEFT JOIN ai.credit_grant_outcome g ON g.event_id=e.id
-			WHERE e.created_at BETWEEN `+flowStart+` AND transaction_timestamp() AND (?::uuid IS NULL OR e.scope_id=?) GROUP BY 1)
-			SELECT to_char(d.day,'YYYY-MM-DD') AS day, coalesce(promotional,0)::text AS promotional,
-				coalesce(other,0)::text AS other, coalesce(frozen,0)::text AS frozen,
-				coalesce(spent,0)::text AS spent, coalesce(released,0)::text AS released,
-                coalesce(paid.purchased,0)::text AS purchased
-			FROM (SELECT (transaction_timestamp() AT TIME ZONE 'Asia/Shanghai')::date - i AS day
-				FROM generate_series(0, ? - 1) i) d LEFT JOIN daily USING(day) LEFT JOIN paid USING(day) ORDER BY d.day`, billing.MicrosPerCredit, scope, scope, out.AsOf, days, out.AsOf, days, scope, scope, days).Scan(&out.Days).Error; err != nil {
+		paidSub := tx.Table("billing.wallet_entry AS e").
+			Select("(e.created_at AT TIME ZONE 'Asia/Shanghai')::date AS day, trim_scale(sum(e.amount_micros) / ?::numeric) AS purchased", billing.MicrosPerCredit).
+			Joins("JOIN billing.wallet_lot l ON l.id = e.lot_id").
+			Where("e.kind = ? AND l.source_kind = ? AND (?::uuid IS NULL OR e.scope_id = ?) AND e.created_at BETWEEN "+flowStart+" AND transaction_timestamp()",
+				"issue", "paid", scope, scope, out.AsOf, days).
+			Group("1")
+		dailySub := tx.Table("ai.credit_activity AS e").
+			Select(`(e.created_at AT TIME ZONE 'Asia/Shanghai')::date AS day,
+				sum(e.available_delta) FILTER(WHERE e.kind='grant' AND g.event_id IS NOT NULL) AS promotional,
+				sum(e.available_delta) FILTER(WHERE e.kind='grant' AND g.event_id IS NULL) AS other,
+				sum(e.held_delta) FILTER(WHERE e.kind='freeze') AS frozen,
+				sum(e.spent_delta) FILTER(WHERE e.kind='settle') AS spent,
+				sum(e.available_delta) FILTER(WHERE e.kind='release') AS released`).
+			Joins("LEFT JOIN ai.credit_grant_outcome g ON g.event_id = e.id").
+			Where("e.created_at BETWEEN "+flowStart+" AND transaction_timestamp() AND (?::uuid IS NULL OR e.scope_id = ?)",
+				out.AsOf, days, scope, scope).
+			Group("1")
+		if err := tx.Table("(SELECT (transaction_timestamp() AT TIME ZONE 'Asia/Shanghai')::date - i AS day FROM generate_series(0, ? - 1) i) AS d", days).
+			Select(`to_char(d.day, 'YYYY-MM-DD') AS day, coalesce(daily.promotional, 0)::text AS promotional,
+				coalesce(daily.other, 0)::text AS other, coalesce(daily.frozen, 0)::text AS frozen,
+				coalesce(daily.spent, 0)::text AS spent, coalesce(daily.released, 0)::text AS released,
+				coalesce(paid.purchased, 0)::text AS purchased`).
+			Joins("LEFT JOIN (?) AS daily ON daily.day = d.day", dailySub).
+			Joins("LEFT JOIN (?) AS paid ON paid.day = d.day", paidSub).
+			Order("d.day").
+			Scan(&out.Days).Error; err != nil {
 			return err
 		}
-		return tx.Raw(`SELECT trim_scale(coalesce(sum(e.amount_micros),0)/?::numeric)::text, count(*) FROM billing.wallet_entry e JOIN billing.wallet_lot l ON l.id=e.lot_id WHERE e.kind='issue' AND l.source_kind='paid' AND (?::uuid IS NULL OR e.scope_id=?) AND e.created_at BETWEEN `+flowStart+` AND transaction_timestamp()`, billing.MicrosPerCredit, scope, scope, out.AsOf, days).Row().Scan(&out.Purchased, &out.PurchaseEntries)
+		return tx.Table("billing.wallet_entry AS e").
+			Select("trim_scale(coalesce(sum(e.amount_micros), 0) / ?::numeric)::text, count(*)", billing.MicrosPerCredit).
+			Joins("JOIN billing.wallet_lot l ON l.id = e.lot_id").
+			Where("e.kind = ? AND l.source_kind = ? AND (?::uuid IS NULL OR e.scope_id = ?) AND e.created_at BETWEEN "+flowStart+" AND transaction_timestamp()",
+				"issue", "paid", scope, scope, out.AsOf, days).
+			Row().Scan(&out.Purchased, &out.PurchaseEntries)
 	}, &sql.TxOptions{Isolation: sql.LevelRepeatableRead})
 	return out, err
 }
@@ -197,39 +214,38 @@ func (s *Store) creditMovements(ctx context.Context, f MovementFilter, personalA
 				return domain.ErrForbidden
 			}
 		}
-		q := `WITH movements AS (
-			SELECT e.id,e.scope_id,e.created_at,e.request_id,g.order_id,NULL::uuid AS lot_id,
-			CASE WHEN e.kind='grant' THEN CASE WHEN g.event_id IS NULL THEN 'other' ELSE 'promotional' END ELSE e.kind END AS kind,
-			(CASE e.kind WHEN 'freeze' THEN e.held_delta WHEN 'settle' THEN e.spent_delta ELSE e.available_delta END)::text AS amount
-			FROM ai.money_event e LEFT JOIN ai.credit_grant_outcome g ON g.event_id=e.id
-			UNION ALL SELECT e.id,e.scope_id,e.created_at,NULL,NULL,e.lot_id,'purchase',
-			trim_scale(e.amount_micros::numeric / ?::numeric)::text
-			FROM billing.wallet_entry e JOIN billing.wallet_lot l ON l.id=e.lot_id WHERE e.kind='issue' AND l.source_kind='paid')
-			SELECT m.*,coalesce(nullif(u.display_name,''),nullif(t.name,''),m.scope_id::text) AS recipient FROM movements m
-			JOIN workspace.creation_scope s ON s.id=m.scope_id LEFT JOIN identity."user" u ON u.id=s.owner_user_id
-			LEFT JOIN workspace.team t ON t.id=s.team_id WHERE m.created_at BETWEEN ` + flowStart + ` AND coalesce(?::timestamptz,transaction_timestamp()) AND m.created_at<=transaction_timestamp()`
+		moneyEvents := tx.Table("ai.money_event AS e").
+			Select(`e.id, e.scope_id, e.created_at, e.request_id, g.order_id, NULL::uuid AS lot_id,
+				CASE WHEN e.kind = 'grant' THEN CASE WHEN g.event_id IS NULL THEN 'other' ELSE 'promotional' END ELSE e.kind END AS kind,
+				(CASE e.kind WHEN 'freeze' THEN e.held_delta WHEN 'settle' THEN e.spent_delta ELSE e.available_delta END)::text AS amount`).
+			Joins("LEFT JOIN ai.credit_grant_outcome g ON g.event_id = e.id")
+		paidEntries := tx.Table("billing.wallet_entry AS e").
+			Select("e.id, e.scope_id, e.created_at, NULL::uuid AS request_id, NULL::uuid AS order_id, e.lot_id, 'purchase' AS kind, trim_scale(e.amount_micros::numeric / ?::numeric)::text AS amount", billing.MicrosPerCredit).
+			Joins("JOIN billing.wallet_lot l ON l.id = e.lot_id").
+			Where("e.kind = ? AND l.source_kind = ?", "issue", "paid")
 		var asOf *time.Time
 		if !f.AsOf.IsZero() {
 			asOf = &f.AsOf
 		}
-		args := []any{billing.MicrosPerCredit, asOf, f.Days, asOf}
+		q := tx.Table("((?) UNION ALL (?)) AS m", moneyEvents, paidEntries).
+			Select("m.*, coalesce(nullif(u.display_name, ''), nullif(t.name, ''), m.scope_id::text) AS recipient").
+			Joins("JOIN workspace.creation_scope s ON s.id = m.scope_id").
+			Joins(`LEFT JOIN identity."user" u ON u.id = s.owner_user_id`).
+			Joins("LEFT JOIN workspace.team t ON t.id = s.team_id").
+			Where("m.created_at BETWEEN "+flowStart+" AND coalesce(?::timestamptz, transaction_timestamp()) AND m.created_at <= transaction_timestamp()", asOf, f.Days, asOf)
 		if f.Scope != nil {
-			q += " AND m.scope_id=?"
-			args = append(args, *f.Scope)
+			q = q.Where("m.scope_id = ?", *f.Scope)
 		}
 		if personalAccount {
-			q += " AND s.kind='personal'"
+			q = q.Where("s.kind = ?", "personal")
 		}
 		if f.Kind != "" {
-			q += " AND m.kind=?"
-			args = append(args, f.Kind)
+			q = q.Where("m.kind = ?", f.Kind)
 		}
 		if f.Cursor != "" {
-			q += " AND (m.created_at,(m.lot_id IS NOT NULL),m.id)<(?,?,?)"
-			args = append(args, cutoff, purchase, id)
+			q = q.Where("(m.created_at, (m.lot_id IS NOT NULL), m.id) < (?, ?, ?)", cutoff, purchase, id)
 		}
-		q += " ORDER BY m.created_at DESC,(m.lot_id IS NOT NULL) DESC,m.id DESC LIMIT ?"
-		if err := tx.Raw(q, append(args, f.Limit+1)...).Scan(&out.Items).Error; err != nil {
+		if err := q.Order("m.created_at DESC, (m.lot_id IS NOT NULL) DESC, m.id DESC").Limit(f.Limit + 1).Scan(&out.Items).Error; err != nil {
 			return err
 		}
 		if len(out.Items) > f.Limit {

@@ -17,7 +17,7 @@ type ProjectCommandReceipt struct {
 // LockProjectCommand serializes a command key even before its receipt exists.
 // PostgreSQL transaction advisory locks cover that pre-insert interval.
 func LockProjectCommand(ctx context.Context, tx *gorm.DB, actor, command uuid.UUID) error {
-	return tx.WithContext(ctx).Exec("SELECT pg_advisory_xact_lock(hashtextextended(?,0))", actor.String()+command.String()).Error
+	return advisoryLock(tx.WithContext(ctx), actor.String()+command.String())
 }
 
 // ReadProjectCommand returns the original receipt for an actor and command key.

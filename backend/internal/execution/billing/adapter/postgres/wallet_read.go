@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/google/uuid"
+	"gorm.io/gorm"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/billing/application"
 )
@@ -24,24 +25,29 @@ func (s *Store) ReadWalletWithBalance(ctx context.Context, scope uuid.UUID, hist
 	if cached != nil {
 		balance = *cached
 	} else {
-		err := tx.Raw(`SELECT
-		EXISTS(SELECT 1 FROM billing.wallet_account WHERE scope_id=@scope) AS enabled,
-		COALESCE((SELECT version FROM billing.wallet_account WHERE scope_id=@scope),0) AS version,
-		(SELECT trim_scale(COALESCE(sum(available_micros),0)*0.00001)::text FROM billing.wallet_lot
-		  WHERE scope_id=@scope AND model_key IS NULL AND (expires_at IS NULL OR expires_at>transaction_timestamp())) AS general_credits,
-		(SELECT trim_scale(COALESCE(sum(available_micros),0)*0.00001)::text FROM billing.wallet_lot
-		  WHERE scope_id=@scope AND model_key IS NOT NULL AND (expires_at IS NULL OR expires_at>transaction_timestamp())) AS restricted_credits,
-		trim_scale((
-		  COALESCE((SELECT sum(r.amount_micros) FROM billing.wallet_hold h
-		    JOIN billing.reservation r ON r.id=h.reservation_id AND r.status='held' AND NOT r.is_delete
-		    WHERE h.scope_id=@scope),0) +
-		  COALESCE((SELECT sum(amount_micros) FROM billing.credit_hold
-		    WHERE scope_id=@scope AND status='held'),0)
-		)*0.00001)::text AS held_credits,
-		(SELECT trim_scale(COALESCE(sum(amount_micros),0)*0.00001)::text FROM billing.wallet_entry
-		  WHERE scope_id=@scope AND kind='redeem'
-		    AND created_at>=date_trunc('day',transaction_timestamp(),'Asia/Shanghai')) AS redeemed_today`,
-			map[string]any{"scope": scope}).Scan(&balance).Error
+		newDB := func() *gorm.DB { return tx.Session(&gorm.Session{NewDB: true}) }
+		existsSub := newDB().Table("billing.wallet_account").Select("1").Where("scope_id = ?", scope)
+		versionSub := newDB().Table("billing.wallet_account").Select("version").Where("scope_id = ?", scope)
+		generalSub := newDB().Table("billing.wallet_lot").
+			Select("trim_scale(COALESCE(sum(available_micros),0)*0.00001)::text").
+			Where("scope_id = ? AND model_key IS NULL AND (expires_at IS NULL OR expires_at > transaction_timestamp())", scope)
+		restrictedSub := newDB().Table("billing.wallet_lot").
+			Select("trim_scale(COALESCE(sum(available_micros),0)*0.00001)::text").
+			Where("scope_id = ? AND model_key IS NOT NULL AND (expires_at IS NULL OR expires_at > transaction_timestamp())", scope)
+		walletHeldSub := newDB().Table("billing.wallet_hold AS h").
+			Select("sum(r.amount_micros)").
+			Joins("JOIN billing.reservation AS r ON r.id = h.reservation_id AND r.status = ? AND NOT r.is_delete", "held").
+			Where("h.scope_id = ?", scope)
+		creditHeldSub := newDB().Table("billing.credit_hold").
+			Select("sum(amount_micros)").
+			Where("scope_id = ? AND status = ?", scope, "held")
+		redeemedTodaySub := newDB().Table("billing.wallet_entry").
+			Select("trim_scale(COALESCE(sum(amount_micros),0)*0.00001)::text").
+			Where("scope_id = ? AND kind = ? AND created_at >= date_trunc('day',transaction_timestamp(),'Asia/Shanghai')", scope, "redeem")
+		err := tx.Table("(SELECT 1) AS _").
+			Select("EXISTS ? AS enabled, COALESCE(?, 0) AS version, ? AS general_credits, ? AS restricted_credits, trim_scale((COALESCE(?, 0) + COALESCE(?, 0))*0.00001)::text AS held_credits, ? AS redeemed_today",
+				existsSub, versionSub, generalSub, restrictedSub, walletHeldSub, creditHeldSub, redeemedTodaySub).
+			Scan(&balance).Error
 		if err != nil {
 			return view, application.WalletBalance{}, err
 		}
@@ -54,17 +60,20 @@ func (s *Store) ReadWalletWithBalance(ctx context.Context, scope uuid.UUID, hist
 		return view, balance, nil
 	}
 	const pageSize = 20
-	rows, err := tx.Raw(`SELECT e.id,e.kind,trim_scale(e.amount_micros::numeric*0.00001)::text AS credits,
-		l.source_kind AS source,coalesce(attribution.model_key,l.model_key) AS model_key,l.expires_at,e.created_at,r.operation_id
-		FROM billing.wallet_entry e JOIN billing.wallet_lot l ON l.id=e.lot_id
-		LEFT JOIN billing.reservation r ON r.id=e.reservation_id
-		LEFT JOIN LATERAL (SELECT model_key FROM billing.ledger_entry
-		  WHERE operation_id=r.operation_id AND project_id=r.project_id AND entry_type='reserve' AND NOT is_delete
-		  ORDER BY id LIMIT 1) attribution ON true
-		WHERE e.scope_id=@scope AND (CAST(@cursor AS uuid) IS NULL OR (e.created_at,e.id)<
-		  (SELECT created_at,id FROM billing.wallet_entry WHERE id=CAST(@cursor AS uuid) AND scope_id=@scope))
-		ORDER BY e.created_at DESC,e.id DESC LIMIT @limit`,
-		map[string]any{"scope": scope, "cursor": cursor, "limit": pageSize + 1}).Rows()
+	query := tx.Table("billing.wallet_entry AS e").
+		Select("e.id, e.kind, trim_scale(e.amount_micros::numeric*0.00001)::text AS credits, l.source_kind AS source, coalesce(attribution.model_key, l.model_key) AS model_key, l.expires_at, e.created_at, r.operation_id").
+		Joins("JOIN billing.wallet_lot AS l ON l.id = e.lot_id").
+		Joins("LEFT JOIN billing.reservation AS r ON r.id = e.reservation_id").
+		Joins("LEFT JOIN LATERAL (SELECT model_key FROM billing.ledger_entry WHERE operation_id = r.operation_id AND project_id = r.project_id AND entry_type = 'reserve' AND NOT is_delete ORDER BY id LIMIT 1) AS attribution ON true").
+		Where("e.scope_id = ?", scope)
+	if cursor != nil {
+		cursorSub := tx.Session(&gorm.Session{NewDB: true}).
+			Table("billing.wallet_entry").
+			Select("created_at, id").
+			Where("id = ? AND scope_id = ?", *cursor, scope)
+		query = query.Where("(e.created_at, e.id) < ?", cursorSub)
+	}
+	rows, err := query.Order("e.created_at DESC, e.id DESC").Limit(pageSize + 1).Rows()
 	if err != nil {
 		return view, balance, err
 	}

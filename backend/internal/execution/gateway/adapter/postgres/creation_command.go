@@ -22,7 +22,7 @@ func QuotesMatchRun(ctx context.Context, tx *gorm.DB, ids []uuid.UUID, run uuid.
 
 // LockCreationRequest serializes admission before the creation row exists.
 func LockCreationRequest(ctx context.Context, tx *gorm.DB, scope uuid.UUID, key string) error {
-	return tx.WithContext(ctx).Exec("SELECT pg_advisory_xact_lock(hashtextextended(?,0))", scope.String()+"/creation/"+key).Error
+	return advisoryLock(tx.WithContext(ctx), scope.String()+"/creation/"+key)
 }
 
 // ReadCreationReplay loads the frozen response associated with the original quote key.

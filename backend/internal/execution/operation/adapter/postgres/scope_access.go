@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
@@ -56,7 +57,11 @@ func (s *Store) requireWorker(tx *gorm.DB, operation uuid.UUID, write bool) erro
 		ActorID          *uuid.UUID
 		ProjectID, OrgID uuid.UUID
 	}
-	r := tx.Raw(`SELECT o.confirmed_by AS actor_id,o.project_id,p.org_id FROM operation.operation o JOIN workspace.project p ON p.id=o.project_id WHERE o.id=? AND NOT o.is_delete`, operation).Scan(&row)
+	r := tx.Table("operation.operation o").
+		Select("o.confirmed_by AS actor_id, o.project_id, p.org_id").
+		Joins("JOIN workspace.project p ON p.id = o.project_id").
+		Where("o.id = ? AND NOT o.is_delete", operation).
+		Scan(&row)
 	if r.Error != nil {
 		return fmt.Errorf("read execution actor: %w", r.Error)
 	}
@@ -71,7 +76,11 @@ func (s *Store) requireWorker(tx *gorm.DB, operation uuid.UUID, write bool) erro
 		return err
 	}
 	var present int
-	r = tx.Raw(`SELECT 1 FROM operation.operation WHERE id=? AND project_id=? AND confirmed_by=? AND NOT is_delete FOR SHARE`, operation, row.ProjectID, *row.ActorID).Scan(&present)
+	r = tx.Table("operation.operation").
+		Select("1").
+		Where("id = ? AND project_id = ? AND confirmed_by = ? AND NOT is_delete", operation, row.ProjectID, *row.ActorID).
+		Clauses(clause.Locking{Strength: "SHARE"}).
+		Scan(&present)
 	if r.Error != nil {
 		return r.Error
 	}
@@ -103,7 +112,11 @@ func (s *Store) billingStore(tx *gorm.DB) *pgbilling.Store {
 
 func (s *Store) requireBatchWorker(tx *gorm.DB, batch uuid.UUID, write bool) error {
 	var rows []struct{ ID uuid.UUID }
-	if err := tx.Raw(`SELECT id FROM operation.operation WHERE batch_id=? AND status NOT IN ('quoted','expired') AND NOT is_delete ORDER BY id`, batch).Scan(&rows).Error; err != nil {
+	if err := tx.Table("operation.operation").
+		Select("id").
+		Where("batch_id = ? AND status NOT IN ? AND NOT is_delete", batch, []string{"quoted", "expired"}).
+		Order("id").
+		Scan(&rows).Error; err != nil {
 		return err
 	}
 	if len(rows) == 0 {

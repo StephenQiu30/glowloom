@@ -17,14 +17,13 @@ func (s *Store) ProviderImageModel(ctx context.Context, identity application.Pro
 		return "", application.ErrInvalidProviderCall
 	}
 	var row struct{ Model string }
-	result := s.db.WithContext(ctx).Raw(`
-		SELECT v.provider_model_id AS model
-		FROM operation.operation o
-		JOIN catalog.model_profile_version v ON v.id=o.model_profile_version_id
-		WHERE o.id=?::uuid AND o.project_id=?::uuid AND NOT o.is_delete
-		  AND o.provider_request_key=? AND o.model_profile_version_id=?::uuid
-		  AND o.price_rule_version_id=?::uuid
-	`, identity.OperationID.String(), identity.ProjectID.String(), identity.RequestKey, identity.ModelProfileVersionID.String(), identity.PriceRuleVersionID.String()).Scan(&row)
+	result := s.db.WithContext(ctx).Table("operation.operation o").
+		Select("v.provider_model_id AS model").
+		Joins("JOIN catalog.model_profile_version v ON v.id = o.model_profile_version_id").
+		Where("o.id = ? AND o.project_id = ? AND NOT o.is_delete", identity.OperationID, identity.ProjectID).
+		Where("o.provider_request_key = ? AND o.model_profile_version_id = ? AND o.price_rule_version_id = ?",
+			identity.RequestKey, identity.ModelProfileVersionID, identity.PriceRuleVersionID).
+		Scan(&row)
 	if result.Error != nil {
 		return "", fmt.Errorf("read frozen provider image model: %w", result.Error)
 	}
@@ -49,18 +48,15 @@ func (s *Store) LoadProviderImageIdentity(ctx context.Context, operationID uuid.
 		RequestKey                                *string
 		ModelProfileVersionID, PriceRuleVersionID *uuid.UUID
 	}
-	result := s.db.WithContext(ctx).Raw(`
-		SELECT c.project_id,c.operation_id,c.attempt,c.request_key,
-		       c.model_profile_version_id,c.price_rule_version_id
-		FROM operation.provider_call c
-		JOIN operation.operation o ON o.id=c.operation_id AND o.project_id=c.project_id
-		WHERE o.id=?::uuid AND NOT o.is_delete AND NOT c.is_delete
-		  AND c.action='submit' AND c.attempt=1 AND c.dispatch_started_at IS NOT NULL AND c.request_summary->>'dispatch_contract'='v1'
-		  AND c.request_key=o.provider_request_key
-		  AND c.model_profile_version_id=o.model_profile_version_id
-		  AND c.price_rule_version_id=o.price_rule_version_id
-		ORDER BY c.attempt DESC LIMIT 1
-	`, operationID.String()).Scan(&row)
+	result := s.db.WithContext(ctx).Table("operation.provider_call c").
+		Select("c.project_id, c.operation_id, c.attempt, c.request_key, c.model_profile_version_id, c.price_rule_version_id").
+		Joins("JOIN operation.operation o ON o.id = c.operation_id AND o.project_id = c.project_id").
+		Where("o.id = ? AND NOT o.is_delete AND NOT c.is_delete", operationID).
+		Where("c.action = ? AND c.attempt = 1 AND c.dispatch_started_at IS NOT NULL AND c.request_summary->>'dispatch_contract' = ?", "submit", "v1").
+		Where("c.request_key = o.provider_request_key AND c.model_profile_version_id = o.model_profile_version_id AND c.price_rule_version_id = o.price_rule_version_id").
+		Order("c.attempt DESC").
+		Limit(1).
+		Scan(&row)
 	if result.Error != nil {
 		return application.ProviderDispatchIdentity{}, false, fmt.Errorf("read provider image call identity: %w", result.Error)
 	}

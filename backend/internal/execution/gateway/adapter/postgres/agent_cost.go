@@ -5,15 +5,33 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // BindAgentIntent attaches an existing run-owned request to its original Agent receipt.
 func BindAgentIntent(ctx context.Context, tx *gorm.DB, receipt, request uuid.UUID) (bool, error) {
-	// INSERT SELECT copies the immutable run from the admitted request and
+	// Copies the immutable run from the admitted request and
 	// leaves no binding for an absent or unscoped request.
-	if err := tx.WithContext(ctx).Exec(`INSERT INTO ai.agent_intent(receipt_id,request_id,root_run_id)
-		SELECT ?, id, run_id FROM ai.request WHERE id = ? AND run_id IS NOT NULL ON CONFLICT DO NOTHING`, receipt, request).Error; err != nil {
-		return false, err
+	var req struct {
+		RunID *uuid.UUID
+	}
+	q := tx.WithContext(ctx).Table("ai.request").
+		Select("run_id").
+		Where("id = ? AND run_id IS NOT NULL", request).
+		Scan(&req)
+	if q.Error != nil {
+		return false, q.Error
+	}
+	if q.RowsAffected == 1 && req.RunID != nil {
+		if err := tx.WithContext(ctx).Table("ai.agent_intent").
+			Clauses(clause.OnConflict{DoNothing: true}).
+			Create(map[string]any{
+				"receipt_id":  receipt,
+				"request_id":  request,
+				"root_run_id": *req.RunID,
+			}).Error; err != nil {
+			return false, err
+		}
 	}
 	var count int64
 	err := tx.WithContext(ctx).Table("ai.agent_intent").Where("receipt_id = ? AND request_id = ?", receipt, request).Count(&count).Error

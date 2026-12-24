@@ -18,7 +18,12 @@ func (s *Store) ListCredentialHistory(ctx context.Context, actor identityapp.Pri
 			return err
 		}
 		var rows []credentialDisplayRow
-		if err := tx.Raw(`SELECT id,provider_id,label,last4,pool_enabled,status,last_tested_at,last_test_result,create_time,update_time FROM catalog.provider_credential WHERE provider_id=? AND NOT is_delete ORDER BY create_time DESC,id LIMIT 100`, id).Scan(&rows).Error; err != nil {
+		if err := tx.Table("catalog.provider_credential").
+			Select("id, provider_id, label, last4, pool_enabled, status, last_tested_at, last_test_result, create_time, update_time").
+			Where("provider_id = ? AND NOT is_delete", id).
+			Order("create_time DESC, id").
+			Limit(100).
+			Scan(&rows).Error; err != nil {
 			return err
 		}
 		for _, row := range rows {

@@ -31,8 +31,10 @@ func (s *Store) storyboardSourceChanged(tx *gorm.DB, quoted domain.Operation) (b
 		Role, RefType string
 		TextValue     *string
 	}
-	read := tx.Raw(`SELECT role,ref_type,text_value FROM operation.operation_input
-		WHERE operation_id=? AND NOT is_delete`, quoted.ID).Scan(&inputs)
+	read := tx.Table("operation.operation_input").
+		Select("role, ref_type, text_value").
+		Where("operation_id = ? AND NOT is_delete", quoted.ID).
+		Scan(&inputs)
 	if read.Error != nil {
 		return false, fmt.Errorf("read frozen storyboard quote inputs: %w", read.Error)
 	}

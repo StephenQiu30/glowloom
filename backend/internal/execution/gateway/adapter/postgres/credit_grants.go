@@ -9,26 +9,32 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
 	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
 
-const creditGrantSelect = `SELECT o.id,o.scope_id,o.source_key AS key,o.credits,o.reason,o.proposer_id,
- o.recipient_kind,o.recipient_label,o.created_at,outcome.actor_id AS decided_by,outcome.decided_at,outcome.event_id,
- COALESCE(outcome.state,'pending') AS state
- FROM ai.credit_grant_order o
- LEFT JOIN ai.credit_grant_outcome outcome ON outcome.order_id=o.id`
+func creditGrantQuery(tx *gorm.DB) *gorm.DB {
+	return tx.Table("ai.credit_grant_order AS o").
+		Select(`o.id, o.scope_id, o.source_key AS key, o.credits, o.reason, o.proposer_id,
+			o.recipient_kind, o.recipient_label, o.created_at, outcome.actor_id AS decided_by,
+			outcome.decided_at, outcome.event_id, COALESCE(outcome.state, 'pending') AS state`).
+		Joins("LEFT JOIN ai.credit_grant_outcome outcome ON outcome.order_id = o.id")
+}
 
 func listCreditGrants(tx *gorm.DB) ([]domain.CreditGrantOrder, error) {
 	rows := make([]domain.CreditGrantOrder, 0)
-	err := tx.Raw(creditGrantSelect + ` ORDER BY (outcome.order_id IS NULL) DESC,o.created_at DESC,o.id DESC LIMIT 100`).Scan(&rows).Error
+	err := creditGrantQuery(tx).
+		Order("(outcome.order_id IS NULL) DESC, o.created_at DESC, o.id DESC").
+		Limit(100).
+		Scan(&rows).Error
 	return rows, err
 }
 
-func readCreditGrant(tx *gorm.DB, clause string, key any) (domain.CreditGrantOrder, error) {
+func readCreditGrantByID(tx *gorm.DB, id uuid.UUID) (domain.CreditGrantOrder, error) {
 	var order domain.CreditGrantOrder
-	result := tx.Raw(creditGrantSelect+clause, key).Scan(&order)
+	result := creditGrantQuery(tx).Where("o.id = ?", id).Scan(&order)
 	if result.Error != nil {
 		return order, result.Error
 	}
@@ -63,8 +69,12 @@ func (s *Store) PreviewCreditGrant(ctx context.Context, terms CreditGrantTerms) 
 			return err
 		}
 		var prior domain.CreditGrantOrder
-		r := tx.Raw(creditGrantSelect+` WHERE o.proposer_id=? AND o.scope_id=? AND o.credits=? AND o.reason=? AND outcome.state='issued'
-       ORDER BY outcome.decided_at DESC,o.id DESC LIMIT 1`, s.actor.ID, in.ScopeID, in.Credits, in.Reason).Scan(&prior)
+		r := creditGrantQuery(tx).
+			Where("o.proposer_id = ? AND o.scope_id = ? AND o.credits = ? AND o.reason = ? AND outcome.state = ?",
+				s.actor.ID, in.ScopeID, in.Credits, in.Reason, "issued").
+			Order("outcome.decided_at DESC, o.id DESC").
+			Limit(1).
+			Scan(&prior)
 		if r.Error != nil {
 			return r.Error
 		}
@@ -93,16 +103,19 @@ func (s *Store) SubmitCreditGrant(ctx context.Context, in domain.CreditGrantInpu
 			return err
 		}
 		// Serialize submissions even when the same key targets a different wallet.
-		if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtextextended(?,0))", "credit-grant/"+in.Key).Error; err != nil {
+		if err := advisoryLock(tx, "credit-grant/"+in.Key); err != nil {
 			return err
 		}
 		var existing struct{ ID uuid.UUID }
-		r := tx.Raw("SELECT id FROM ai.credit_grant_order WHERE source_key=?", in.Key).Scan(&existing)
+		r := tx.Table("ai.credit_grant_order").
+			Select("id").
+			Where("source_key = ?", in.Key).
+			Scan(&existing)
 		if r.Error != nil {
 			return r.Error
 		}
 		if r.RowsAffected != 0 {
-			order, err = readCreditGrant(tx, " WHERE o.id=?", existing.ID)
+			order, err = readCreditGrantByID(tx, existing.ID)
 			if err != nil {
 				return err
 			}
@@ -116,8 +129,16 @@ func (s *Store) SubmitCreditGrant(ctx context.Context, in domain.CreditGrantInpu
 			return err
 		}
 		id := uuid.New()
-		if err := tx.Exec(`INSERT INTO ai.credit_grant_order(id,source_key,scope_id,proposer_id,credits,reason,recipient_kind,recipient_label)
-		 VALUES(?,?,?,?,?,?,?,?)`, id, in.Key, in.ScopeID, s.actor.ID, in.Credits, in.Reason, kind, label).Error; err != nil {
+		if err := tx.Table("ai.credit_grant_order").Create(map[string]any{
+			"id":              id,
+			"source_key":      in.Key,
+			"scope_id":        in.ScopeID,
+			"proposer_id":     s.actor.ID,
+			"credits":         in.Credits,
+			"reason":          in.Reason,
+			"recipient_kind":  kind,
+			"recipient_label": label,
+		}).Error; err != nil {
 			return err
 		}
 		order, err = s.issueGrant(tx, id)
@@ -142,10 +163,10 @@ func (s *Store) IssuePendingGrant(ctx context.Context, id uuid.UUID) (domain.Cre
 
 func (s *Store) issueGrant(tx *gorm.DB, id uuid.UUID) (domain.CreditGrantOrder, error) {
 	var order domain.CreditGrantOrder
-	if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtextextended(?,0))", "credit-review/"+id.String()).Error; err != nil {
+	if err := advisoryLock(tx, "credit-review/"+id.String()); err != nil {
 		return order, err
 	}
-	order, err := readCreditGrant(tx, " WHERE o.id=?", id)
+	order, err := readCreditGrantByID(tx, id)
 	if err != nil || order.State == "issued" {
 		return order, err
 	}
@@ -163,10 +184,15 @@ func (s *Store) issueGrant(tx *gorm.DB, id uuid.UUID) (domain.CreditGrantOrder, 
 	if err != nil {
 		return order, err
 	}
-	if err := tx.Exec("INSERT INTO ai.credit_grant_outcome(order_id,state,actor_id,event_id) VALUES(?,'issued',?,?)", id, s.actor.ID, event).Error; err != nil {
+	if err := tx.Table("ai.credit_grant_outcome").Create(map[string]any{
+		"order_id": id,
+		"state":    "issued",
+		"actor_id": s.actor.ID,
+		"event_id": event,
+	}).Error; err != nil {
 		return order, err
 	}
-	return readCreditGrant(tx, " WHERE o.id=?", id)
+	return readCreditGrantByID(tx, id)
 }
 
 // WithdrawCreditGrant closes an unissued proposal without creating a wallet transaction.
@@ -176,10 +202,10 @@ func (s *Store) WithdrawCreditGrant(ctx context.Context, id uuid.UUID) (domain.C
 		if err := s.check(ctx, tx, s.actor.ScopeID, uuid.Nil, true); err != nil {
 			return err
 		}
-		if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtextextended(?,0))", "credit-review/"+id.String()).Error; err != nil {
+		if err := advisoryLock(tx, "credit-review/"+id.String()); err != nil {
 			return err
 		}
-		order, err := readCreditGrant(tx, " WHERE o.id=?", id)
+		order, err := readCreditGrantByID(tx, id)
 		if err != nil {
 			return err
 		}
@@ -188,10 +214,14 @@ func (s *Store) WithdrawCreditGrant(ctx context.Context, id uuid.UUID) (domain.C
 		}
 		switch order.State {
 		case "pending":
-			if err := tx.Exec("INSERT INTO ai.credit_grant_outcome(order_id,state,actor_id) VALUES(?,'withdrawn',?)", id, s.actor.ID).Error; err != nil {
+			if err := tx.Table("ai.credit_grant_outcome").Create(map[string]any{
+				"order_id": id,
+				"state":    "withdrawn",
+				"actor_id": s.actor.ID,
+			}).Error; err != nil {
 				return err
 			}
-			order, err = readCreditGrant(tx, " WHERE o.id=?", id)
+			order, err = readCreditGrantByID(tx, id)
 			if err != nil {
 				return err
 			}
@@ -211,7 +241,11 @@ func creditRecipient(tx *gorm.DB, scope uuid.UUID) (string, string, error) {
 		Owner *uuid.UUID
 		Team  *uuid.UUID
 	}
-	row := tx.Raw("SELECT kind,owner_user_id AS owner,team_id AS team FROM workspace.creation_scope WHERE id=? FOR SHARE", scope).Scan(&recipient)
+	row := tx.Table("workspace.creation_scope").
+		Select("kind, owner_user_id AS owner, team_id AS team").
+		Where("id = ?", scope).
+		Clauses(clause.Locking{Strength: "SHARE"}).
+		Scan(&recipient)
 	if row.Error != nil {
 		return "", "", row.Error
 	}
@@ -220,11 +254,17 @@ func creditRecipient(tx *gorm.DB, scope uuid.UUID) (string, string, error) {
 	}
 	var named struct{ Label string }
 	if recipient.Kind == "personal" {
-		row = tx.Raw(`SELECT display_name AS label FROM identity."user"
-		 WHERE id=? AND status='active' AND NOT is_delete FOR SHARE`, recipient.Owner).Scan(&named)
+		row = tx.Table(`identity."user"`).
+			Select("display_name AS label").
+			Where("id = ? AND status = ? AND NOT is_delete", recipient.Owner, "active").
+			Clauses(clause.Locking{Strength: "SHARE"}).
+			Scan(&named)
 	} else {
-		row = tx.Raw(`SELECT name AS label FROM workspace.team
-		 WHERE id=? AND status='active' AND NOT governance_blocked FOR SHARE`, recipient.Team).Scan(&named)
+		row = tx.Table("workspace.team").
+			Select("name AS label").
+			Where("id = ? AND status = ? AND NOT governance_blocked", recipient.Team, "active").
+			Clauses(clause.Locking{Strength: "SHARE"}).
+			Scan(&named)
 	}
 	if row.Error != nil {
 		return "", "", row.Error
@@ -254,13 +294,15 @@ func (s *Store) CreditRecipients(ctx context.Context, search, kind string) ([]Cr
 		if err := s.check(ctx, tx, s.actor.ScopeID, uuid.Nil, true); err != nil {
 			return err
 		}
-		return tx.Raw(`SELECT s.id AS scope_id,s.kind,COALESCE(u.display_name,t.name) AS label,COALESCE(u.login_name,'') AS login
-		 FROM workspace.creation_scope s
-		 LEFT JOIN identity."user" u ON u.id=s.owner_user_id AND u.status='active' AND NOT u.is_delete
-		 LEFT JOIN workspace.team t ON t.id=s.team_id AND t.status='active' AND NOT t.governance_blocked
-		 WHERE (u.id IS NOT NULL OR t.id IS NOT NULL) AND (?='' OR s.kind=?)
-           AND strpos(lower(concat_ws(' ',u.display_name,u.login_name,t.name,s.id::text)),lower(?))>0
-		 ORDER BY (s.owner_user_id IS NOT DISTINCT FROM ?::uuid) DESC,label,s.id LIMIT 30`, kind, kind, search, s.actor.ID).Scan(&rows).Error
+		return tx.Table("workspace.creation_scope AS s").
+			Select("s.id AS scope_id, s.kind, COALESCE(u.display_name, t.name) AS label, COALESCE(u.login_name, '') AS login").
+			Joins(`LEFT JOIN identity."user" u ON u.id = s.owner_user_id AND u.status = 'active' AND NOT u.is_delete`).
+			Joins("LEFT JOIN workspace.team t ON t.id = s.team_id AND t.status = 'active' AND NOT t.governance_blocked").
+			Where("(u.id IS NOT NULL OR t.id IS NOT NULL) AND (? = '' OR s.kind = ?)", kind, kind).
+			Where("strpos(lower(concat_ws(' ', u.display_name, u.login_name, t.name, s.id::text)), lower(?)) > 0", search).
+			Order(gorm.Expr("(s.owner_user_id IS NOT DISTINCT FROM ?::uuid) DESC, label, s.id", s.actor.ID)).
+			Limit(30).
+			Scan(&rows).Error
 	})
 	return rows, err
 }
@@ -295,13 +337,14 @@ func (s *Store) CreditOrders(ctx context.Context, state, search string, page, li
 		if err := s.check(ctx, tx, s.actor.ScopeID, uuid.Nil, true); err != nil {
 			return err
 		}
-		q := " FROM (" + creditGrantSelect + ") orders WHERE true"
-		var args []any
-		if search != "" {
-			q += " AND strpos(lower(concat_ws(' ',id,scope_id,recipient_label,key,event_id)),lower(?))>0"
-			args = append(args, search)
+		baseOrders := func() *gorm.DB {
+			q := tx.Table("(?) AS orders", creditGrantQuery(tx))
+			if search != "" {
+				q = q.Where("strpos(lower(concat_ws(' ', id, scope_id, recipient_label, key, event_id)), lower(?)) > 0", search)
+			}
+			return q
 		}
-		if err := tx.Raw("SELECT state,count(*) AS count"+q+" GROUP BY state ORDER BY state", args...).Scan(&out.States).Error; err != nil {
+		if err := baseOrders().Select("state, count(*) AS count").Group("state").Order("state").Scan(&out.States).Error; err != nil {
 			return err
 		}
 		for _, group := range out.States {
@@ -309,11 +352,14 @@ func (s *Store) CreditOrders(ctx context.Context, state, search string, page, li
 				out.Total += group.Count
 			}
 		}
+		itemsQ := baseOrders()
 		if state != "" {
-			q += " AND state=?"
-			args = append(args, state)
+			itemsQ = itemsQ.Where("state = ?", state)
 		}
-		return tx.Raw("SELECT *"+q+" ORDER BY (state='pending') DESC,created_at DESC,id DESC LIMIT ? OFFSET ?", append(args, limit, (page-1)*limit)...).Scan(&out.Items).Error
+		return itemsQ.Order("(state = 'pending') DESC, created_at DESC, id DESC").
+			Limit(limit).
+			Offset((page - 1) * limit).
+			Scan(&out.Items).Error
 	})
 	return out, err
 }

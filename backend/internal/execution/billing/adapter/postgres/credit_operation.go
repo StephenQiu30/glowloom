@@ -10,6 +10,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/billing/application"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
 
 type operationCreditFreeze struct {
@@ -25,9 +26,11 @@ type creditSettlementOutcomeEvent struct {
 
 func findOperationCreditFreeze(tx *gorm.DB, operationID uuid.UUID) (operationCreditFreeze, bool, error) {
 	var freezes []operationCreditFreeze
-	result := tx.Raw(`SELECT NULLIF(result->>'hold_id','')::uuid AS hold_id, scope_id, status FROM billing.credit_command
-		WHERE caller_id=? AND action='freeze' AND source_id=?::uuid`,
-		application.CreditOperationCallerID, operationID).Scan(&freezes)
+	result := tx.Table("billing.credit_command").
+		Select("NULLIF(result->>'hold_id','')::uuid AS hold_id, scope_id, status").
+		Where("caller_id = ? AND action = ? AND source_id = ?",
+			application.CreditOperationCallerID, "freeze", operationID).
+		Scan(&freezes)
 	if result.Error != nil {
 		return operationCreditFreeze{}, false, fmt.Errorf("read operation credit freeze: %w", result.Error)
 	}
@@ -72,7 +75,10 @@ func operationCreditHoldIsHeld(tx *gorm.DB, freeze operationCreditFreeze) (bool,
 		return false, application.ErrCreditOutcomeConflict
 	}
 	var status string
-	hold := tx.Raw(`SELECT status FROM billing.credit_hold WHERE id=?::uuid AND scope_id=?::uuid`, *freeze.HoldID, freeze.ScopeID).Scan(&status)
+	hold := tx.Table("billing.credit_hold").
+		Select("status").
+		Where("id = ? AND scope_id = ?", *freeze.HoldID, freeze.ScopeID).
+		Scan(&status)
 	if hold.Error != nil {
 		return false, fmt.Errorf("read operation credit hold: %w", hold.Error)
 	}
@@ -132,16 +138,18 @@ func queueCreditSettlementOutcomeTx(
 	}
 	// The outbox key includes its partition timestamp. Serialize this stable
 	// business identity before checking every partition; id alone is not unique.
-	if err := tx.Exec(`SELECT pg_advisory_xact_lock(hashtextextended(?,0))`,
-		"billing/operation-credit-outcome/"+eventID.String()).Error; err != nil {
+	if err := advisoryLockExtended(tx, "billing/operation-credit-outcome/"+eventID.String()); err != nil {
 		return fmt.Errorf("lock operation credit settlement outcome: %w", err)
 	}
 	var rows []struct {
 		Topic, PartitionKey string
-		Payload             []byte
+		Payload             platformdb.JSONB
 		IsDelete            bool
 	}
-	read := tx.Raw(`SELECT topic,partition_key,payload,is_delete FROM infra.outbox WHERE id=?::uuid`, eventID).Scan(&rows)
+	read := tx.Table("infra.outbox").
+		Select("topic, partition_key, payload, is_delete").
+		Where("id = ?", eventID).
+		Scan(&rows)
 	if read.Error != nil {
 		return fmt.Errorf("verify operation credit settlement outcome replay: %w", read.Error)
 	}
@@ -160,8 +168,7 @@ func queueCreditSettlementOutcomeTx(
 		}
 		return nil
 	}
-	if err := exactlyOne(tx.Exec(`INSERT INTO infra.outbox(id,topic,partition_key,payload)
-		VALUES(?::uuid,?,?,?::jsonb)`, eventID, application.CreditSettlementOutcomeTopic, scopeID, string(payload))); err != nil {
+	if err := exactlyOne(insertOutboxEvent(tx, eventID, application.CreditSettlementOutcomeTopic, scopeID.String(), payload)); err != nil {
 		return fmt.Errorf("queue operation credit settlement outcome: %w", err)
 	}
 	return nil

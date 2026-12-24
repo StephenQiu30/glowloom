@@ -5,6 +5,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
 )
@@ -35,10 +36,18 @@ func (s *Store) syncRunLimit(ctx context.Context, tx *gorm.DB, call *domain.Call
 	if limit < 0 {
 		return domain.ErrBudget
 	}
-	if err := tx.Exec("INSERT INTO ai.budget(scope_id,id,limit_credits) VALUES(?,?,?) ON CONFLICT DO NOTHING", call.Scope, call.Run, limit).Error; err != nil {
+	if err := tx.Table("ai.budget").
+		Clauses(clause.OnConflict{DoNothing: true}).
+		Create(map[string]any{
+			"scope_id":      call.Scope,
+			"id":            call.Run,
+			"limit_credits": limit,
+		}).Error; err != nil {
 		return err
 	}
-	result := tx.Exec("UPDATE ai.budget SET limit_credits=? WHERE scope_id=? AND id=? AND held+spent<=?", limit, call.Scope, call.Run, limit)
+	result := tx.Table("ai.budget").
+		Where("scope_id = ? AND id = ? AND held + spent <= ?", call.Scope, call.Run, limit).
+		Update("limit_credits", limit)
 	if result.Error != nil {
 		return result.Error
 	}

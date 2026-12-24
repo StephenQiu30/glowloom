@@ -11,6 +11,7 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/domain"
 	identityapp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
 
 // PublishModelVersionWithAudit rechecks current rights and commits the
@@ -29,10 +30,12 @@ func (s *Store) publishModelVersionWithAuditOnce(ctx context.Context, actor iden
 		if err := appendModelVersionInTx(tx, version, expectedRevision); err != nil {
 			return err
 		}
-		result := tx.Exec(`
-			INSERT INTO infra.outbox (id, topic, partition_key, payload)
-			VALUES (?::uuid, ?, ?, ?::jsonb)
-		`, event.ID.String(), event.Topic, event.PartitionKey, string(event.Payload))
+		result := tx.Create(&outboxInsertRow{
+			ID:           event.ID,
+			Topic:        event.Topic,
+			PartitionKey: event.PartitionKey,
+			Payload:      platformdb.JSONB(event.Payload),
+		})
 		if result.Error != nil {
 			return fmt.Errorf("insert model version audit event: %w", result.Error)
 		}
@@ -42,10 +45,10 @@ func (s *Store) publishModelVersionWithAuditOnce(ctx context.Context, actor iden
 		var row struct {
 			CreateTime time.Time
 		}
-		result = tx.Raw(`
-			SELECT create_time FROM catalog.model_profile_version
-			WHERE id = ?::uuid AND model_profile_id = ?::uuid AND NOT is_delete
-		`, version.ID.String(), version.ModelID.String()).Scan(&row)
+		result = tx.Table("catalog.model_profile_version").
+			Select("create_time").
+			Where("id = ? AND model_profile_id = ? AND NOT is_delete", version.ID, version.ModelID).
+			Scan(&row)
 		if result.Error != nil {
 			return fmt.Errorf("read published model version: %w", result.Error)
 		}

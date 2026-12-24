@@ -9,6 +9,7 @@ import (
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/domain"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
 
 // Consumption identity excludes editable input, model, revision and request key.
@@ -38,7 +39,7 @@ func billingTarget(op domain.Operation) string {
 }
 
 func lockBillingAdmission(tx *gorm.DB, projectID uuid.UUID) error {
-	return tx.Exec(`SELECT pg_advisory_xact_lock(hashtextextended(?,0))`, "billing-admission/"+projectID.String()).Error
+	return advisoryLockByHash(tx, "billing-admission/"+projectID.String())
 }
 
 func (s *Store) checkBillingBarrier(tx *gorm.DB, op domain.Operation) error {
@@ -51,15 +52,19 @@ func (s *Store) checkBillingBarrier(tx *gorm.DB, op domain.Operation) error {
 	if err := lockBillingAdmission(tx, op.ProjectID); err != nil {
 		return err
 	}
-	if err := tx.Exec(`SELECT pg_advisory_xact_lock(hashtextextended(?,0))`, "billing-target/"+op.ProjectID.String()+"/"+key).Error; err != nil {
+	if err := advisoryLockByHash(tx, "billing-target/"+op.ProjectID.String()+"/"+key); err != nil {
 		return err
 	}
 	var candidates []struct {
 		ID     uuid.UUID
 		Status domain.Status
 	}
-	err := tx.Raw(`SELECT o.id,o.status FROM operation.operation o WHERE o.project_id=? AND o.id<>? AND NOT o.is_delete AND (`+billingTargetSQL+`)=?
- AND (o.status NOT IN ('draft','quoted','expired') OR EXISTS(SELECT 1 FROM billing.reservation r WHERE r.project_id=o.project_id AND r.operation_id=o.id AND NOT r.is_delete) OR o.settled_micros IS NOT NULL OR EXISTS(SELECT 1 FROM billing.ledger_entry l WHERE l.project_id=o.project_id AND l.operation_id=o.id AND NOT l.is_delete) OR EXISTS(SELECT 1 FROM operation.provider_call c WHERE c.project_id=o.project_id AND c.operation_id=o.id AND c.dispatch_started_at IS NOT NULL AND NOT c.is_delete)) ORDER BY o.id`, op.ProjectID, op.ID, key).Scan(&candidates).Error
+	err := tx.Table("operation.operation o").
+		Select("o.id, o.status").
+		Where("o.project_id = ? AND o.id <> ? AND NOT o.is_delete AND ("+billingTargetSQL+") = ?", op.ProjectID, op.ID, key).
+		Where("o.status NOT IN ? OR EXISTS(SELECT 1 FROM billing.reservation r WHERE r.project_id=o.project_id AND r.operation_id=o.id AND NOT r.is_delete) OR o.settled_micros IS NOT NULL OR EXISTS(SELECT 1 FROM billing.ledger_entry l WHERE l.project_id=o.project_id AND l.operation_id=o.id AND NOT l.is_delete) OR EXISTS(SELECT 1 FROM operation.provider_call c WHERE c.project_id=o.project_id AND c.operation_id=o.id AND c.dispatch_started_at IS NOT NULL AND NOT c.is_delete)", []string{"draft", "quoted", "expired"}).
+		Order("o.id").
+		Scan(&candidates).Error
 	if err != nil {
 		return fmt.Errorf("check original consumption: %w", err)
 	}
@@ -81,9 +86,12 @@ func (s *Store) checkStoredBillingBarrier(tx *gorm.DB, projectID, id uuid.UUID) 
 		TargetType string
 		TargetID   *uuid.UUID
 		TargetKey  *string
-		Source     []byte
+		Source     platformdb.JSONB
 	}
-	r := tx.Raw(`SELECT target_type,target_id,target_key,source_context AS source FROM operation.operation WHERE id=? AND project_id=? AND NOT is_delete`, id, projectID).Scan(&row)
+	r := tx.Table("operation.operation").
+		Select("target_type, target_id, target_key, source_context AS source").
+		Where("id = ? AND project_id = ? AND NOT is_delete", id, projectID).
+		Scan(&row)
 	if r.Error != nil {
 		return r.Error
 	}

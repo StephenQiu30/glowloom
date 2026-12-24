@@ -6,6 +6,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
 )
@@ -32,12 +33,11 @@ func (s *Store) CopyReuseOutputsInTransaction(ctx context.Context, tx *gorm.DB, 
 		OutputCount  int32
 		Status       string
 	}
-	result := tx.Raw(`
-		SELECT id, project_id, reused_from_id, input_hash, output_count, status
-		FROM operation.operation
-		WHERE id = ?::uuid AND NOT is_delete
-		FOR UPDATE
-	`, operationID.String()).Scan(&row)
+	result := tx.Table("operation.operation").
+		Select("id, project_id, reused_from_id, input_hash, output_count, status").
+		Where("id = ? AND NOT is_delete", operationID).
+		Clauses(clause.Locking{Strength: "UPDATE"}).
+		Scan(&row)
 	if result.Error != nil {
 		return fmt.Errorf("lock reuse operation: %w", result.Error)
 	}
@@ -45,16 +45,14 @@ func (s *Store) CopyReuseOutputsInTransaction(ctx context.Context, tx *gorm.DB, 
 		return application.ErrReuseSourceUnavailable
 	}
 	var existing, calls int64
-	if err := tx.Raw(`
-		SELECT count(*) FROM operation.operation_output
-		WHERE project_id = ?::uuid AND operation_id = ?::uuid
-	`, row.ProjectID.String(), operationID.String()).Scan(&existing).Error; err != nil {
+	if err := tx.Table("operation.operation_output").
+		Where("project_id = ? AND operation_id = ?", row.ProjectID, operationID).
+		Count(&existing).Error; err != nil {
 		return fmt.Errorf("check existing reused outputs: %w", err)
 	}
-	if err := tx.Raw(`
-		SELECT count(*) FROM operation.provider_call
-		WHERE project_id = ?::uuid AND operation_id = ?::uuid AND NOT is_delete
-	`, row.ProjectID.String(), operationID.String()).Scan(&calls).Error; err != nil {
+	if err := tx.Table("operation.provider_call").
+		Where("project_id = ? AND operation_id = ? AND NOT is_delete", row.ProjectID, operationID).
+		Count(&calls).Error; err != nil {
 		return fmt.Errorf("check reuse provider calls: %w", err)
 	}
 	if existing != 0 || calls != 0 {
@@ -71,16 +69,17 @@ func (s *Store) CopyReuseOutputsInTransaction(ctx context.Context, tx *gorm.DB, 
 		return application.ErrReuseSourceUnavailable
 	}
 	for _, output := range outputs {
-		insert := tx.Exec(`
-			INSERT INTO operation.operation_output
-			  (id, project_id, operation_id, seq_no, kind, media_asset_id,
-			   json_payload, moderation_status, moderation_reason)
-			VALUES (?::uuid, ?::uuid, ?::uuid, ?, ?, ?::uuid,
-			        ?::jsonb, ?, ?)
-		`, uuid.NewString(), row.ProjectID.String(), operationID.String(),
-			output.SeqNo, output.Kind, output.MediaAssetID,
-			nullableJSON(output.JSONPayload), output.ModerationStatus,
-			output.ModerationReason)
+		insert := tx.Table("operation.operation_output").Create(map[string]any{
+			"id":                uuid.New(),
+			"project_id":        row.ProjectID,
+			"operation_id":      operationID,
+			"seq_no":            output.SeqNo,
+			"kind":              output.Kind,
+			"media_asset_id":    output.MediaAssetID,
+			"json_payload":      nullableJSONB(output.JSONPayload),
+			"moderation_status": output.ModerationStatus,
+			"moderation_reason": output.ModerationReason,
+		})
 		if insert.Error != nil {
 			return fmt.Errorf("copy reusable output %d: %w", output.SeqNo, insert.Error)
 		}

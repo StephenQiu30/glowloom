@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	billing "github.com/StephenQiu30/glowloom-server/backend/internal/execution/billing/domain"
 )
@@ -22,8 +23,12 @@ func NewTeamCreditBook(tx *gorm.DB) *TeamCreditBook { return &TeamCreditBook{tx:
 // The absence of any revision means unrestricted usage.
 func (b *TeamCreditBook) OwnerPolicy(scope, actor uuid.UUID) (billing.MemberCredit, error) {
 	var policy billing.MemberCredit
-	err := b.tx.Raw(`SELECT revision,ceiling,paused FROM ai.member_credit_change
-		WHERE scope_id=? AND actor_id=? ORDER BY revision DESC LIMIT 1`, scope, actor).Scan(&policy).Error
+	err := b.tx.Table("ai.member_credit_change").
+		Select("revision, ceiling, paused").
+		Where("scope_id = ? AND actor_id = ?", scope, actor).
+		Order("revision DESC").
+		Limit(1).
+		Scan(&policy).Error
 	return policy, err
 }
 
@@ -31,7 +36,7 @@ func (b *TeamCreditBook) OwnerPolicy(scope, actor uuid.UUID) (billing.MemberCred
 // Idempotent replays do not create a second revision, notification or audit.
 func (b *TeamCreditBook) Change(scope uuid.UUID, c billing.CreditChange) (before, after billing.MemberCredit, changed bool, err error) {
 	tx := b.tx
-	if err = tx.Exec("INSERT INTO ai.account(scope_id) VALUES(?) ON CONFLICT DO NOTHING", scope).Error; err != nil {
+	if err = ensureAccount(tx, scope); err != nil {
 		return
 	}
 	var account walletBalance
@@ -45,7 +50,10 @@ func (b *TeamCreditBook) Change(scope uuid.UUID, c billing.CreditChange) (before
 	hash := sha256.Sum256(raw)
 	digest := hex.EncodeToString(hash[:])
 	var prior struct{ CommandHash string }
-	r := tx.Raw("SELECT command_hash FROM ai.member_credit_change WHERE scope_id=? AND operator_id=? AND command_id=?", scope, c.OperatorID, c.CommandID).Scan(&prior)
+	r := tx.Table("ai.member_credit_change").
+		Select("command_hash").
+		Where("scope_id = ? AND operator_id = ? AND command_id = ?", scope, c.OperatorID, c.CommandID).
+		Scan(&prior)
 	if r.Error != nil {
 		return before, after, false, r.Error
 	}
@@ -63,14 +71,25 @@ func (b *TeamCreditBook) Change(scope uuid.UUID, c billing.CreditChange) (before
 	if err != nil {
 		return
 	}
-	err = tx.Exec(`INSERT INTO ai.member_credit_change
-		(scope_id,actor_id,revision,ceiling,paused,operator_id,command_id,command_hash,action,reason)
-		VALUES(?,?,?,?,?,?,?,?,?,?)`, scope, c.ActorID, after.Revision, after.Ceiling, after.Paused, c.OperatorID, c.CommandID, digest, c.Action, c.Reason).Error
+	err = tx.Table("ai.member_credit_change").Create(map[string]any{
+		"scope_id":     scope,
+		"actor_id":     c.ActorID,
+		"revision":     after.Revision,
+		"ceiling":      after.Ceiling,
+		"paused":       after.Paused,
+		"operator_id":  c.OperatorID,
+		"command_id":   c.CommandID,
+		"command_hash": digest,
+		"action":       c.Action,
+		"reason":       c.Reason,
+	}).Error
 	if err != nil {
 		return
 	}
 	// The account version drives existing live wallet refreshes. No money event is posted.
-	err = tx.Exec("UPDATE ai.account SET version=version+1 WHERE scope_id=?", scope).Error
+	err = tx.Table("ai.account").
+		Where("scope_id = ?", scope).
+		Update("version", gorm.Expr("version + 1")).Error
 	return before, after, err == nil, err
 }
 
@@ -79,7 +98,11 @@ func (b *TeamCreditBook) Change(scope uuid.UUID, c billing.CreditChange) (before
 func (b *TeamCreditBook) Page(scope, self uuid.UUID, f billing.TeamCreditFilter) (billing.TeamCreditPage, error) {
 	var page billing.TeamCreditPage
 	var balance walletBalance
-	if err := b.tx.Raw("SELECT available,held FROM ai.account WHERE scope_id=? FOR SHARE", scope).Scan(&balance).Error; err != nil {
+	if err := b.tx.Table("ai.account").
+		Select("available, held").
+		Where("scope_id = ?", scope).
+		Clauses(clause.Locking{Strength: "SHARE"}).
+		Scan(&balance).Error; err != nil {
 		return page, err
 	}
 	page.Available, page.Held = balance.Available, balance.Held
@@ -95,10 +118,13 @@ func (b *TeamCreditBook) Page(scope, self uuid.UUID, f billing.TeamCreditFilter)
 		}
 		return page, nil
 	}
-	err := b.tx.Raw(`SELECT `+creditColumns+` FROM workspace.creation_scope s
-		JOIN workspace.team_member m ON m.team_id=s.team_id `+creditProjection+`
-		WHERE s.id=? AND s.kind='team' AND m.status IN ('active','suspended')
-		ORDER BY m.joined_at,m.user_id`, scope).Scan(&page.Members).Error
+	err := b.tx.Table("workspace.creation_scope AS s").
+		Select(creditColumns).
+		Joins("JOIN workspace.team_member m ON m.team_id = s.team_id").
+		Joins(creditProjection).
+		Where("s.id = ? AND s.kind = ? AND m.status IN ?", scope, "team", []string{"active", "suspended"}).
+		Order("m.joined_at, m.user_id").
+		Scan(&page.Members).Error
 	if err != nil {
 		return page, err
 	}

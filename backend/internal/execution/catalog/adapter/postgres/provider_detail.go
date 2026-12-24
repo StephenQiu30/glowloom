@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/domain"
@@ -26,11 +27,11 @@ func (s *Store) FindProviderDetailForAdmin(ctx context.Context, actor identityap
 			return err
 		}
 		var providerData providerRow
-		result := tx.Raw(`
-			SELECT id, logo_asset_id, key, name, adapter_key, region, status, concurrency_limit,
-			       quota_group,rate_limit_per_min, revision, create_time, update_time
-			FROM catalog.provider WHERE id = ?::uuid AND NOT is_delete FOR SHARE
-		`, providerID.String()).Scan(&providerData)
+		result := tx.Table("catalog.provider").
+			Select("id, logo_asset_id, key, name, adapter_key, region, status, concurrency_limit, quota_group, rate_limit_per_min, revision, create_time, update_time").
+			Where("id = ? AND NOT is_delete", providerID).
+			Clauses(clause.Locking{Strength: "SHARE"}).
+			Scan(&providerData)
 		if result.Error != nil {
 			return fmt.Errorf("read provider detail: %w", result.Error)
 		}
@@ -39,13 +40,11 @@ func (s *Store) FindProviderDetailForAdmin(ctx context.Context, actor identityap
 		}
 		provider = providerData.provider()
 		var credentialData credentialDisplayRow
-		result = tx.Raw(`
-			SELECT id, provider_id, label, last4, status, last_tested_at,
-			       last_test_result, create_time, update_time
-			FROM catalog.provider_credential
-			WHERE provider_id = ?::uuid AND status = 'active' AND NOT is_delete
-			FOR SHARE
-		`, providerID.String()).Scan(&credentialData)
+		result = tx.Table("catalog.provider_credential").
+			Select("id, provider_id, label, last4, status, last_tested_at, last_test_result, create_time, update_time").
+			Where("provider_id = ? AND status = ? AND NOT is_delete", providerID, "active").
+			Clauses(clause.Locking{Strength: "SHARE"}).
+			Scan(&credentialData)
 		if result.Error != nil {
 			return fmt.Errorf("read credential display metadata: %w", result.Error)
 		}

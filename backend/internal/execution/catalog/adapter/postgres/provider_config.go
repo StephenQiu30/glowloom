@@ -8,10 +8,12 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/domain"
 	identityapp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
 
 func readConnectionConfig(tx *gorm.DB, id uuid.UUID) (application.ConnectionConfig, int64, error) {
@@ -19,9 +21,13 @@ func readConnectionConfig(tx *gorm.DB, id uuid.UUID) (application.ConnectionConf
 		ID, ProviderID, PresetVersionID uuid.UUID
 		Version                         int
 		Revision                        int64
-		Config                          []byte
+		Config                          platformdb.JSONB
 	}
-	r := tx.Raw(`SELECT c.id,c.provider_id,c.preset_version_id,c.version_no AS version,c.config,p.revision FROM catalog.provider p JOIN catalog.provider_config_version c ON c.id=p.current_config_version_id WHERE p.id=? AND NOT p.is_delete`, id).Scan(&row)
+	r := tx.Table("catalog.provider AS p").
+		Select("c.id, c.provider_id, c.preset_version_id, c.version_no AS version, c.config, p.revision").
+		Joins("JOIN catalog.provider_config_version AS c ON c.id = p.current_config_version_id").
+		Where("p.id = ? AND NOT p.is_delete", id).
+		Scan(&row)
 	if r.Error != nil {
 		return application.ConnectionConfig{}, 0, r.Error
 	}
@@ -59,9 +65,12 @@ func (s *Store) ReadConnectionConfig(ctx context.Context, actor identityapp.Prin
 			catalog.Version = config.ID.String()
 		}
 		config.ModelCatalog = &catalog
-		return tx.Raw(`SELECT m.id,m.capability,COALESCE(v.provider_model_id,m.candidate_snapshot->'model'->>'provider_model_id') AS provider_model_id FROM catalog.model_profile m
-			LEFT JOIN catalog.model_profile_version v ON v.id=m.current_version_id AND NOT v.is_delete
-			WHERE m.provider_id=? AND NOT m.is_delete ORDER BY m.create_time,m.id`, id).Scan(&config.ConfiguredModels).Error
+		return tx.Table("catalog.model_profile AS m").
+			Select("m.id, m.capability, COALESCE(v.provider_model_id, m.candidate_snapshot->'model'->>'provider_model_id') AS provider_model_id").
+			Joins("LEFT JOIN catalog.model_profile_version AS v ON v.id = m.current_version_id AND NOT v.is_delete").
+			Where("m.provider_id = ? AND NOT m.is_delete", id).
+			Order("m.create_time, m.id").
+			Scan(&config.ConfiguredModels).Error
 	})
 	return config, err
 }
@@ -74,8 +83,14 @@ func previewConfigUpgrade(tx *gorm.DB, id uuid.UUID, input application.ConfigUpg
 	if current.ID != input.ExpectedConfigID || revision != input.ExpectedRevision {
 		return application.ConfigUpgradePreview{}, application.ErrPresetConflict
 	}
-	var row struct{ Old, Next []byte }
-	r := tx.Raw(`SELECT old.payload AS old,next.payload AS next FROM catalog.provider_preset_version old JOIN catalog.provider_preset_version next ON next.preset_id=old.preset_id JOIN catalog.provider_preset p ON p.id=next.preset_id WHERE old.id=? AND next.id=? AND NOT p.archived AND NOT p.emergency_disabled FOR SHARE OF p`, current.PresetVersionID, input.PresetVersionID).Scan(&row)
+	var row struct{ Old, Next platformdb.JSONB }
+	r := tx.Table("catalog.provider_preset_version AS old").
+		Select("old.payload AS old, next.payload AS next").
+		Joins("JOIN catalog.provider_preset_version AS next ON next.preset_id = old.preset_id").
+		Joins("JOIN catalog.provider_preset AS p ON p.id = next.preset_id").
+		Where("old.id = ? AND next.id = ? AND NOT p.archived AND NOT p.emergency_disabled", current.PresetVersionID, input.PresetVersionID).
+		Clauses(clause.Locking{Strength: "SHARE", Table: clause.Table{Name: "p"}}).
+		Scan(&row)
 	if r.Error != nil {
 		return application.ConfigUpgradePreview{}, r.Error
 	}
@@ -114,10 +129,19 @@ func (s *Store) ApplyConfigUpgrade(ctx context.Context, actor identityapp.Princi
 	return catalogMutation(ctx, s.db, s.actors, actor, "config.upgrade", id, input.RequestID, input, func(tx *gorm.DB) (application.ConnectionConfig, error) {
 		// Lock the preset first, then provider, consistently with dispatch admission.
 		var locked int
-		if err := tx.Raw(`SELECT 1 FROM catalog.provider_preset p JOIN catalog.provider_preset_version v ON v.preset_id=p.id WHERE v.id=? FOR SHARE OF p`, input.Upgrade.PresetVersionID).Scan(&locked).Error; err != nil {
+		if err := tx.Table("catalog.provider_preset AS p").
+			Select("1").
+			Joins("JOIN catalog.provider_preset_version AS v ON v.preset_id = p.id").
+			Where("v.id = ?", input.Upgrade.PresetVersionID).
+			Clauses(clause.Locking{Strength: "SHARE", Table: clause.Table{Name: "p"}}).
+			Scan(&locked).Error; err != nil {
 			return application.ConnectionConfig{}, err
 		}
-		if err := tx.Raw(`SELECT 1 FROM catalog.provider WHERE id=? FOR UPDATE`, id).Scan(&locked).Error; err != nil {
+		if err := tx.Table("catalog.provider").
+			Select("1").
+			Where("id = ?", id).
+			Clauses(clause.Locking{Strength: "UPDATE"}).
+			Scan(&locked).Error; err != nil {
 			return application.ConnectionConfig{}, err
 		}
 		preview, err := previewConfigUpgrade(tx, id, input.Upgrade)
@@ -137,10 +161,24 @@ func (s *Store) ApplyConfigUpgrade(ctx context.Context, actor identityapp.Princi
 		}
 		sum := sha256.Sum256(data)
 		result := application.ConnectionConfig{ID: uuid.New(), ProviderID: id, PresetVersionID: input.Upgrade.PresetVersionID, Version: preview.Current.Version + 1, Config: input.Resolution}
-		if err := tx.Exec(`INSERT INTO catalog.provider_config_version(id,provider_id,preset_version_id,version_no,config,content_hash) VALUES(?,?,?,?,?::jsonb,?)`, result.ID, id, result.PresetVersionID, result.Version, string(data), hex.EncodeToString(sum[:])).Error; err != nil {
+		presetVersionID := result.PresetVersionID
+		if err := tx.Create(&providerConfigVersionInsertRow{
+			ID:              result.ID,
+			ProviderID:      id,
+			PresetVersionID: &presetVersionID,
+			VersionNo:       result.Version,
+			Config:          platformdb.JSONB(data),
+			ContentHash:     hex.EncodeToString(sum[:]),
+		}).Error; err != nil {
 			return application.ConnectionConfig{}, err
 		}
-		if err := tx.Exec(`UPDATE catalog.provider SET current_config_version_id=?,revision=revision+1,update_time=now() WHERE id=?`, result.ID, id).Error; err != nil {
+		if err := tx.Table("catalog.provider").
+			Where("id = ?", id).
+			Updates(map[string]any{
+				"current_config_version_id": result.ID,
+				"revision":                  gorm.Expr("revision + 1"),
+				"update_time":               gorm.Expr("now()"),
+			}).Error; err != nil {
 			return application.ConnectionConfig{}, err
 		}
 		return result, nil

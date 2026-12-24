@@ -27,7 +27,10 @@ func (s *Store) canDeliverWorkflowControl(ctx context.Context, delivery applicat
 	var status string
 	var readErr error
 	if delivery.TargetType == application.WorkflowTargetOperation {
-		readErr = s.db.WithContext(ctx).Raw(`SELECT status FROM operation.operation WHERE id=?::uuid AND project_id=?::uuid AND NOT is_delete`, delivery.TargetID, delivery.ProjectID).Scan(&status).Error
+		readErr = s.db.WithContext(ctx).Table("operation.operation").
+			Select("status").
+			Where("id = ? AND project_id = ? AND NOT is_delete", delivery.TargetID, delivery.ProjectID).
+			Scan(&status).Error
 		if readErr == nil && delivery.Action == application.WorkflowActionRecover && domain.Status(status).IsTerminal() {
 			outcome, err := s.readBillingOutcome(s.db.WithContext(ctx), delivery.ProjectID, delivery.TargetID, domain.Status(status), nil)
 			if err != nil || outcome.DeliveryState == "ready" {
@@ -42,7 +45,10 @@ func (s *Store) canDeliverWorkflowControl(ctx context.Context, delivery applicat
 			return false, nil
 		}
 	} else {
-		readErr = s.db.WithContext(ctx).Raw(`SELECT status FROM operation.batch WHERE id=?::uuid AND project_id=?::uuid AND NOT is_delete`, delivery.TargetID, delivery.ProjectID).Scan(&status).Error
+		readErr = s.db.WithContext(ctx).Table("operation.batch").
+			Select("status").
+			Where("id = ? AND project_id = ? AND NOT is_delete", delivery.TargetID, delivery.ProjectID).
+			Scan(&status).Error
 		if readErr == nil && status != string(domain.BatchStatusConfirmed) && status != string(domain.BatchStatusRunning) {
 			return false, nil
 		}
@@ -54,17 +60,21 @@ func (s *Store) canDeliverWorkflowControl(ctx context.Context, delivery applicat
 }
 
 func requireControlReceipt(tx *gorm.DB, delivery application.WorkflowControlDelivery) error {
-	var receipt bool
-	err := tx.Raw(`SELECT EXISTS(SELECT 1 FROM infra.idempotency_record AS r
- JOIN workspace.project AS p ON p.id=?::uuid AND p.org_id=?::uuid
- WHERE r.actor_id=?::uuid AND r.idem_key=? AND NOT r.is_delete AND r.status_code=202
- AND r.response_body->>'event_id'=? AND r.response_body->>'target_id'=?
- AND r.response_body->>'target_type'=? AND r.response_body->>'action'=?
- AND r.response_body->>'accepted'='true')`, delivery.ProjectID, delivery.OrgID, delivery.ActorID, delivery.RequestID.String(), delivery.EventID.String(), delivery.TargetID.String(), delivery.TargetType, delivery.Action).Scan(&receipt).Error
-	if err != nil {
-		return fmt.Errorf("read workflow control binding: %w", err)
+	var found int
+	res := tx.Table("infra.idempotency_record AS r").
+		Select("1").
+		Joins("JOIN workspace.project AS p ON p.id = ? AND p.org_id = ?", delivery.ProjectID, delivery.OrgID).
+		Where(`r.actor_id = ? AND r.idem_key = ? AND NOT r.is_delete AND r.status_code = 202
+			AND r.response_body->>'event_id' = ? AND r.response_body->>'target_id' = ?
+			AND r.response_body->>'target_type' = ? AND r.response_body->>'action' = ?
+			AND r.response_body->>'accepted' = 'true'`,
+			delivery.ActorID, delivery.RequestID.String(), delivery.EventID.String(), delivery.TargetID.String(), delivery.TargetType, delivery.Action).
+		Limit(1).
+		Scan(&found)
+	if res.Error != nil {
+		return fmt.Errorf("read workflow control binding: %w", res.Error)
 	}
-	if !receipt {
+	if res.RowsAffected == 0 {
 		return application.ErrInvalidWorkflowControl
 	}
 	return nil

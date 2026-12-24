@@ -10,10 +10,12 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/domain"
 	identityapp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
 
 // ErrTestSuperseded means a later test has already updated this credential.
@@ -40,11 +42,11 @@ func (s *Store) LoadForCredentialTest(ctx context.Context, request application.C
 			return err
 		}
 		var p providerRow
-		result := tx.Raw(`
-			SELECT id, current_config_version_id, key, name, adapter_key, region, status, concurrency_limit,
-			       rate_limit_per_min, revision, create_time, update_time
-			FROM catalog.provider WHERE id = ?::uuid AND NOT is_delete FOR SHARE
-		`, request.ProviderID.String()).Scan(&p)
+		result := tx.Table("catalog.provider").
+			Select("id, current_config_version_id, key, name, adapter_key, region, status, concurrency_limit, rate_limit_per_min, revision, create_time, update_time").
+			Where("id = ? AND NOT is_delete", request.ProviderID).
+			Clauses(clause.Locking{Strength: "SHARE"}).
+			Scan(&p)
 		if result.Error != nil {
 			return fmt.Errorf("read provider for credential test: %w", result.Error)
 		}
@@ -55,13 +57,12 @@ func (s *Store) LoadForCredentialTest(ctx context.Context, request application.C
 			return ErrProviderUnavailable
 		}
 		var c credentialRow
-		result = tx.Raw(`
-			SELECT id, provider_id, label, ciphertext, key_id, last4, status,
-			       last_tested_at, last_test_result, create_time, update_time
-			FROM catalog.provider_credential
-			WHERE id = ?::uuid AND provider_id = ?::uuid AND (status = 'active' OR (? AND status='draining'))
-			  AND NOT is_delete FOR SHARE
-		`, request.CredentialID.String(), request.ProviderID.String(), query).Scan(&c)
+		result = tx.Table("catalog.provider_credential").
+			Select("id, provider_id, label, ciphertext, key_id, last4, status, last_tested_at, last_test_result, create_time, update_time").
+			Where("id = ? AND provider_id = ? AND (status = 'active' OR (? AND status = 'draining')) AND NOT is_delete",
+				request.CredentialID, request.ProviderID, query).
+			Clauses(clause.Locking{Strength: "SHARE"}).
+			Scan(&c)
 		if result.Error != nil {
 			return fmt.Errorf("read sealed credential for test: %w", result.Error)
 		}
@@ -69,7 +70,12 @@ func (s *Store) LoadForCredentialTest(ctx context.Context, request application.C
 			return ErrCredentialNotFound
 		}
 		var original struct{ ConfigVersionID uuid.UUID }
-		check := tx.Raw(`UPDATE catalog.provider_check SET status='running' WHERE id=? AND actor_id=? AND provider_id=? AND credential_id=? AND (config_version_id=? OR (? AND kind='model_query')) RETURNING config_version_id`, request.TestID, request.ActorID, request.ProviderID, request.CredentialID, p.CurrentConfigVersionID, query).Scan(&original)
+		check := tx.Model(&original).
+			Table("catalog.provider_check").
+			Clauses(clause.Returning{Columns: []clause.Column{{Name: "config_version_id"}}}).
+			Where("id = ? AND actor_id = ? AND provider_id = ? AND credential_id = ? AND (config_version_id = ? OR (? AND kind = 'model_query'))",
+				request.TestID, request.ActorID, request.ProviderID, request.CredentialID, p.CurrentConfigVersionID, query).
+			Update("status", "running")
 		if check.Error != nil {
 			return check.Error
 		}
@@ -109,9 +115,11 @@ func (s *Store) RecordCredentialTest(ctx context.Context, observation applicatio
 			Status                 string
 			CurrentConfigVersionID *uuid.UUID
 		}
-		result := tx.Raw(`
-			SELECT status,current_config_version_id FROM catalog.provider WHERE id = ?::uuid AND NOT is_delete FOR UPDATE
-		`, observation.ProviderID.String()).Scan(&provider)
+		result := tx.Table("catalog.provider").
+			Select("status, current_config_version_id").
+			Where("id = ? AND NOT is_delete", observation.ProviderID).
+			Clauses(clause.Locking{Strength: "UPDATE"}).
+			Scan(&provider)
 		if result.Error != nil {
 			return fmt.Errorf("lock provider for credential test: %w", result.Error)
 		}
@@ -120,21 +128,21 @@ func (s *Store) RecordCredentialTest(ctx context.Context, observation applicatio
 		}
 		// The provider lock serializes replays. The audit receipt records the accepted
 		// request even when another administrator joined the same in-flight check.
-		var recorded bool
-		result = tx.Raw(`SELECT EXISTS (
-			SELECT 1 FROM infra.outbox
-			WHERE topic=? AND partition_key=? AND payload #>> '{data,action}'='credential.tested'
-			  AND payload #>> '{data,object,id}'=?
-			  AND (payload #>> '{actor,id}', payload #>> '{data,request_id}') IN (
-				VALUES (?::text, ?::text)
-				UNION ALL
-				SELECT actor_id::text, request_id::text FROM catalog.provider_check
-				WHERE id=? AND provider_id=? AND credential_id=?
-			  )
-		)`, events[1].Topic, observation.OrgID.String(), observation.CredentialID.String(),
-			observation.ActorID.String(), observation.RequestID, observation.TestID, observation.ProviderID, observation.CredentialID).Scan(&recorded)
-		if result.Error != nil {
-			return fmt.Errorf("check credential test replay: %w", result.Error)
+		recorded, err := queryExists(
+			tx.Table("infra.outbox").
+				Where(`topic = ? AND partition_key = ? AND payload #>> '{data,action}' = 'credential.tested'
+					AND payload #>> '{data,object,id}' = ?
+					AND (payload #>> '{actor,id}', payload #>> '{data,request_id}') IN (
+						VALUES (?::text, ?::text)
+						UNION ALL
+						SELECT actor_id::text, request_id::text FROM catalog.provider_check
+						WHERE id = ? AND provider_id = ? AND credential_id = ?
+					)`,
+					events[1].Topic, observation.OrgID.String(), observation.CredentialID.String(),
+					observation.ActorID.String(), observation.RequestID, observation.TestID, observation.ProviderID, observation.CredentialID),
+		)
+		if err != nil {
+			return fmt.Errorf("check credential test replay: %w", err)
 		}
 		if recorded {
 			return nil
@@ -146,11 +154,12 @@ func (s *Store) RecordCredentialTest(ctx context.Context, observation applicatio
 			Last4        string
 			LastTestedAt *time.Time
 		}
-		result = tx.Raw(`
-			SELECT last4, last_tested_at FROM catalog.provider_credential
-			WHERE id = ?::uuid AND provider_id = ?::uuid AND (status = 'active' OR (? AND status='draining'))
-			  AND NOT is_delete FOR UPDATE
-		`, observation.CredentialID.String(), observation.ProviderID.String(), query).Scan(&credential)
+		result = tx.Table("catalog.provider_credential").
+			Select("last4, last_tested_at").
+			Where("id = ? AND provider_id = ? AND (status = 'active' OR (? AND status = 'draining')) AND NOT is_delete",
+				observation.CredentialID, observation.ProviderID, query).
+			Clauses(clause.Locking{Strength: "UPDATE"}).
+			Scan(&credential)
 		if result.Error != nil {
 			return fmt.Errorf("lock credential for test result: %w", result.Error)
 		}
@@ -162,12 +171,13 @@ func (s *Store) RecordCredentialTest(ctx context.Context, observation applicatio
 			return ErrTestSuperseded
 		}
 		if updatesCredential {
-			result = tx.Exec(`
-			UPDATE catalog.provider_credential
-			SET last_tested_at = ?, last_test_result = ?, update_time = now()
-			WHERE id = ?::uuid AND provider_id = ?::uuid AND status = 'active' AND NOT is_delete
-		`, observation.TestedAt.UTC(), string(observation.Result),
-				observation.CredentialID.String(), observation.ProviderID.String())
+			result = tx.Table("catalog.provider_credential").
+				Where("id = ? AND provider_id = ? AND status = 'active' AND NOT is_delete", observation.CredentialID, observation.ProviderID).
+				Updates(map[string]any{
+					"last_tested_at":   observation.TestedAt.UTC(),
+					"last_test_result": string(observation.Result),
+					"update_time":      gorm.Expr("now()"),
+				})
 			if result.Error != nil {
 				return fmt.Errorf("update credential test result: %w", result.Error)
 			}
@@ -179,10 +189,12 @@ func (s *Store) RecordCredentialTest(ctx context.Context, observation applicatio
 			return err
 		}
 		for _, event := range events {
-			result = tx.Exec(`
-				INSERT INTO infra.outbox (id, topic, partition_key, payload)
-				VALUES (?::uuid, ?, ?, ?::jsonb)
-			`, event.ID.String(), event.Topic, event.PartitionKey, string(event.Payload))
+			result = tx.Create(&outboxInsertRow{
+				ID:           event.ID,
+				Topic:        event.Topic,
+				PartitionKey: event.PartitionKey,
+				Payload:      platformdb.JSONB(event.Payload),
+			})
 			if result.Error != nil {
 				return fmt.Errorf("insert credential test event %s: %w", event.Topic, result.Error)
 			}
@@ -245,11 +257,16 @@ func isBoundModelQuery(tx *gorm.DB, request application.CredentialTestRequest) (
 		return false, nil
 	}
 	var found int
-	row := tx.Raw(`SELECT 1 FROM catalog.provider_check query JOIN catalog.provider_check original ON original.id=query.parent_check_id
- WHERE query.id=? AND query.actor_id=? AND query.provider_id=? AND query.credential_id=? AND query.request_id=?::uuid AND query.kind='model_query'
- AND original.kind='model_access' AND original.provider_id=query.provider_id AND original.credential_id=query.credential_id
- AND original.config_version_id=query.config_version_id AND original.model_id=query.model_id AND original.model_version_id=query.model_version_id
- AND original.task_id=query.task_id AND query.task_id<>'' FOR SHARE OF query,original`, request.TestID, request.ActorID, request.ProviderID, request.CredentialID, request.RequestID).Scan(&found)
+	row := tx.Table("catalog.provider_check AS query").
+		Select("1").
+		Joins("JOIN catalog.provider_check AS original ON original.id = query.parent_check_id").
+		Where(`query.id = ? AND query.actor_id = ? AND query.provider_id = ? AND query.credential_id = ? AND query.request_id = ?::uuid AND query.kind = 'model_query'
+			AND original.kind = 'model_access' AND original.provider_id = query.provider_id AND original.credential_id = query.credential_id
+			AND original.config_version_id = query.config_version_id AND original.model_id = query.model_id AND original.model_version_id = query.model_version_id
+			AND original.task_id = query.task_id AND query.task_id <> ''`,
+			request.TestID, request.ActorID, request.ProviderID, request.CredentialID, request.RequestID).
+		Clauses(clause.Locking{Strength: "SHARE", Table: clause.Table{Name: "query, original", Raw: true}}).
+		Scan(&found)
 	if row.Error != nil {
 		return false, row.Error
 	}

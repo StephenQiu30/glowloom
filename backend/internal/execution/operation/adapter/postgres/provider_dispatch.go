@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	billingdomain "github.com/StephenQiu30/glowloom-server/backend/internal/execution/billing/domain"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
@@ -37,11 +38,11 @@ func (s *Store) ClaimProviderDispatch(ctx context.Context, identity application.
 			ModelProfileVersionID *uuid.UUID
 			PriceRuleVersionID    *uuid.UUID
 		}
-		result := tx.Raw(`
-			SELECT project_id, status, provider_request_key,
-			       model_profile_version_id, price_rule_version_id
-			FROM operation.operation WHERE id = ?::uuid AND NOT is_delete FOR UPDATE
-		`, identity.OperationID.String()).Scan(&op)
+		result := tx.Table("operation.operation").
+			Select("project_id, status, provider_request_key, model_profile_version_id, price_rule_version_id").
+			Where("id = ? AND NOT is_delete", identity.OperationID).
+			Clauses(clause.Locking{Strength: "UPDATE"}).
+			Scan(&op)
 		if result.Error != nil {
 			return fmt.Errorf("lock provider dispatch operation: %w", result.Error)
 		}
@@ -55,15 +56,12 @@ func (s *Store) ClaimProviderDispatch(ctx context.Context, identity application.
 			return application.ErrProviderCallConflict
 		}
 		var calls []providerCallRow
-		if err := tx.Raw(`
-			SELECT id, create_time::text AS create_time, request_summary, request_key,
-			       model_profile_version_id, price_rule_version_id, response_summary,
-			       dispatch_started_at, receipt
-			FROM operation.provider_call
-			WHERE project_id = ?::uuid AND operation_id = ?::uuid
-			  AND action = ? AND attempt = ? AND NOT is_delete FOR UPDATE
-		`, identity.ProjectID.String(), identity.OperationID.String(), identity.Action,
-			identity.Attempt).Scan(&calls).Error; err != nil {
+		if err := tx.Table("operation.provider_call").
+			Select("id, create_time::text AS create_time, request_summary, request_key, model_profile_version_id, price_rule_version_id, response_summary, dispatch_started_at, receipt").
+			Where("project_id = ? AND operation_id = ? AND action = ? AND attempt = ? AND NOT is_delete",
+				identity.ProjectID, identity.OperationID, identity.Action, identity.Attempt).
+			Clauses(clause.Locking{Strength: "UPDATE"}).
+			Scan(&calls).Error; err != nil {
 			return fmt.Errorf("lock provider dispatch call: %w", err)
 		}
 		if len(calls) != 1 || !callHasDispatchIdentity(calls[0], identity) {
@@ -84,59 +82,66 @@ func (s *Store) ClaimProviderDispatch(ctx context.Context, identity application.
 		if op.Status != "submitting" || len(call.ResponseSummary) != 0 {
 			return application.ErrProviderCallConflict
 		}
-		var cancelled bool
-		if err := tx.Raw(`SELECT EXISTS(SELECT 1 FROM operation.operation_event
-			WHERE operation_id=?::uuid AND reason='user_cancel_requested' AND NOT is_delete)`,
-			identity.OperationID).Scan(&cancelled).Error; err != nil {
-			return fmt.Errorf("check dispatch cancellation: %w", err)
+		var cancelFound int
+		cancelCheck := tx.Table("operation.operation_event").
+			Select("1").
+			Where("operation_id = ? AND reason = ? AND NOT is_delete", identity.OperationID, "user_cancel_requested").
+			Limit(1).
+			Scan(&cancelFound)
+		if cancelCheck.Error != nil {
+			return fmt.Errorf("check dispatch cancellation: %w", cancelCheck.Error)
 		}
-		if cancelled {
+		if cancelCheck.RowsAffected > 0 {
 			return application.ErrProviderDispatchCancelled
 		}
 		if err := s.checkStoredBillingBarrier(tx, identity.ProjectID, identity.OperationID); err != nil {
 			return err
 		}
-		var unfunded bool
-		if err := tx.Raw(`SELECT EXISTS (
-			SELECT 1 FROM operation.operation o
-			LEFT JOIN billing.reservation r ON r.id=o.reservation_id AND NOT r.is_delete
-			WHERE o.id=? AND greatest(coalesce(o.quote_micros,0),coalesce(r.amount_micros,0))>0
-			  AND (r.cap_at_quote OR EXISTS(SELECT 1 FROM billing.project_wallet WHERE project_id=o.project_id))
-			  AND (r.id IS NULL OR r.status<>'held' OR r.amount_micros<coalesce(o.quote_micros,0)
+		var unfundedFound int
+		unfundedCheck := tx.Table("operation.operation o").
+			Select("1").
+			Joins("LEFT JOIN billing.reservation r ON r.id = o.reservation_id AND NOT r.is_delete").
+			Where("o.id = ? AND greatest(coalesce(o.quote_micros, 0), coalesce(r.amount_micros, 0)) > 0", identity.OperationID).
+			Where("r.cap_at_quote OR EXISTS(SELECT 1 FROM billing.project_wallet WHERE project_id = o.project_id)").
+			Where(`r.id IS NULL OR r.status <> 'held' OR r.amount_micros < coalesce(o.quote_micros, 0)
 			    OR ((coalesce((SELECT sum(a.amount_micros) FROM billing.wallet_allocation a
-			                  WHERE a.reservation_id=r.id),0)<>r.amount_micros
-			      OR NOT EXISTS (SELECT 1 FROM billing.wallet_hold h WHERE h.reservation_id=r.id))
+			                  WHERE a.reservation_id = r.id), 0) <> r.amount_micros
+			      OR NOT EXISTS (SELECT 1 FROM billing.wallet_hold h WHERE h.reservation_id = r.id))
 			      AND NOT EXISTS (
 			        SELECT 1 FROM billing.credit_command c
-			        JOIN billing.credit_hold h ON h.command_id=c.id AND h.id::text=c.result->>'hold_id'
-			        JOIN workspace.project p ON p.id=o.project_id AND NOT p.is_delete
-			        LEFT JOIN billing.project_wallet w ON w.project_id=p.id
-			        WHERE c.caller_id='system:billing-operation' AND c.action='freeze' AND c.status='succeeded'
-			          AND c.source_id=o.id AND c.scope_id=p.owner_scope_id
-			          AND COALESCE(w.scope_id,p.owner_scope_id)=p.owner_scope_id
-			          AND c.amount_micros=r.amount_micros AND h.amount_micros=c.amount_micros
-			          AND h.scope_id=c.scope_id AND h.source_id=o.id AND h.status='held'
-			          AND c.idempotency_key_hash=encode(sha256(convert_to('operation/'||o.id::text||'/freeze','UTF8')),'hex')
-			          AND (SELECT COALESCE(sum(a.amount_micros),0) FROM billing.credit_hold_allocation a
-			               WHERE a.hold_id=h.id AND a.scope_id=h.scope_id)=h.amount_micros
-			      )))
-		)`, identity.OperationID).Row().Scan(&unfunded); err != nil {
-			return fmt.Errorf("verify dispatch funding: %w", err)
+			        JOIN billing.credit_hold h ON h.command_id = c.id AND h.id::text = c.result->>'hold_id'
+			        JOIN workspace.project p ON p.id = o.project_id AND NOT p.is_delete
+			        LEFT JOIN billing.project_wallet w ON w.project_id = p.id
+			        WHERE c.caller_id = 'system:billing-operation' AND c.action = 'freeze' AND c.status = 'succeeded'
+			          AND c.source_id = o.id AND c.scope_id = p.owner_scope_id
+			          AND COALESCE(w.scope_id, p.owner_scope_id) = p.owner_scope_id
+			          AND c.amount_micros = r.amount_micros AND h.amount_micros = c.amount_micros
+			          AND h.scope_id = c.scope_id AND h.source_id = o.id AND h.status = 'held'
+			          AND c.idempotency_key_hash = encode(sha256(convert_to('operation/'||o.id::text||'/freeze', 'UTF8')), 'hex')
+			          AND (SELECT COALESCE(sum(a.amount_micros), 0) FROM billing.credit_hold_allocation a
+			               WHERE a.hold_id = h.id AND a.scope_id = h.scope_id) = h.amount_micros
+			      ))`).
+			Limit(1).
+			Scan(&unfundedFound)
+		if unfundedCheck.Error != nil {
+			return fmt.Errorf("verify dispatch funding: %w", unfundedCheck.Error)
 		}
-		if unfunded {
+		if unfundedCheck.RowsAffected > 0 {
 			return billingdomain.ErrWalletInsufficient
 		}
 		if err := s.admitManagedDispatch(ctx, tx, identity); err != nil {
 			return err
 		}
 		var claimed struct{ DispatchStartedAt *time.Time }
-		result = tx.Raw(`
-			UPDATE operation.provider_call
-			SET dispatch_started_at = now(), update_time = now()
-			WHERE project_id = ?::uuid AND id = ?::uuid AND create_time = ?::timestamptz
-			  AND dispatch_started_at IS NULL AND NOT is_delete
-			RETURNING dispatch_started_at
-		`, identity.ProjectID.String(), call.ID.String(), call.CreateTime).Scan(&claimed)
+		result = tx.Table("operation.provider_call").
+			Model(&claimed).
+			Clauses(clause.Returning{Columns: []clause.Column{{Name: "dispatch_started_at"}}}).
+			Where("project_id = ? AND id = ? AND create_time = ?::timestamptz AND dispatch_started_at IS NULL AND NOT is_delete",
+				identity.ProjectID, call.ID, call.CreateTime).
+			Updates(map[string]any{
+				"dispatch_started_at": gorm.Expr("now()"),
+				"update_time":         gorm.Expr("now()"),
+			})
 		if result.Error != nil {
 			return fmt.Errorf("claim provider dispatch: %w", result.Error)
 		}
@@ -172,13 +177,11 @@ func validateNewDispatchAttempt(tx *gorm.DB, identity application.ProviderDispat
 		return err
 	}
 	var previous []providerCallRow
-	if err := tx.Raw(`
-		SELECT attempt, request_summary, request_key, model_profile_version_id,
-		       price_rule_version_id, outcome, response_summary
-		FROM operation.provider_call
-		WHERE project_id = ?::uuid AND operation_id = ?::uuid
-		  AND action = 'submit' AND NOT is_delete ORDER BY attempt
-	`, identity.ProjectID.String(), identity.OperationID.String()).Scan(&previous).Error; err != nil {
+	if err := tx.Table("operation.provider_call").
+		Select("attempt, request_summary, request_key, model_profile_version_id, price_rule_version_id, outcome, response_summary").
+		Where("project_id = ? AND operation_id = ? AND action = ? AND NOT is_delete", identity.ProjectID, identity.OperationID, "submit").
+		Order("attempt").
+		Scan(&previous).Error; err != nil {
 		return fmt.Errorf("read earlier provider dispatch attempts: %w", err)
 	}
 	if len(previous) != int(identity.Attempt)-1 {
@@ -195,21 +198,20 @@ func validateNewDispatchAttempt(tx *gorm.DB, identity application.ProviderDispat
 }
 
 func rejectManualExecutedCall(tx *gorm.DB, projectID, operationID uuid.UUID) error {
-	var executed bool
-	if err := tx.Raw(`
-		SELECT EXISTS (
-		  SELECT 1 FROM operation.provider_call
-		  WHERE project_id = ?::uuid AND operation_id = ?::uuid AND NOT is_delete
-		    AND (cost_micros > 0
-		      OR action = 'submit' AND response_summary ->> 'state' = 'completed'
-		      OR action = 'query' AND response_summary ->> 'state'
-		         IN ('succeeded', 'failed', 'confirmed_not_exist')
-		      OR action = 'cancel' AND response_summary ->> 'state' = 'cancelled')
-		)
-	`, projectID.String(), operationID.String()).Scan(&executed).Error; err != nil {
-		return fmt.Errorf("check manual provider execution evidence: %w", err)
+	var found int
+	res := tx.Table("operation.provider_call").
+		Select("1").
+		Where("project_id = ? AND operation_id = ? AND NOT is_delete", projectID, operationID).
+		Where(`cost_micros > 0
+			OR (action = 'submit' AND response_summary ->> 'state' = 'completed')
+			OR (action = 'query' AND response_summary ->> 'state' IN ('succeeded', 'failed', 'confirmed_not_exist'))
+			OR (action = 'cancel' AND response_summary ->> 'state' = 'cancelled')`).
+		Limit(1).
+		Scan(&found)
+	if res.Error != nil {
+		return fmt.Errorf("check manual provider execution evidence: %w", res.Error)
 	}
-	if executed {
+	if res.RowsAffected > 0 {
 		return application.ErrProviderCallConflict
 	}
 	return nil

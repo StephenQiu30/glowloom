@@ -10,6 +10,7 @@ import (
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/taskruntime"
 )
 
@@ -23,11 +24,14 @@ func (s *Store) SavePending(ctx context.Context, d application.Dispatch, receipt
 		return out, domain.ErrInvalid
 	}
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Exec("SELECT id FROM ai.request WHERE id=? FOR UPDATE", d.Call.ID).Error; err != nil {
+		if err := lockRequestRow(tx, d.Call.ID); err != nil {
 			return err
 		}
 		var prior string
-		q := tx.Raw("SELECT task_id FROM ai.pending WHERE request_id=?", d.Call.ID).Scan(&prior)
+		q := tx.Table("ai.pending").
+			Select("task_id").
+			Where("request_id = ?", d.Call.ID).
+			Scan(&prior)
 		if q.Error != nil {
 			return q.Error
 		}
@@ -39,26 +43,42 @@ func (s *Store) SavePending(ctx context.Context, d application.Dispatch, receipt
 			out, err = scanRecord(tx, d.Call.ID)
 			return err
 		}
-		q = tx.Exec(`INSERT INTO ai.pending(request_id,attempt_id,task_id,receipt)
-    SELECT a.request_id,a.id,?,?::jsonb FROM ai.attempt a JOIN ai.request r ON r.id=a.request_id
-    WHERE a.id=? AND a.request_id=? AND a.receipt IS NULL AND r.scope_id=? AND r.release_id IS NOT DISTINCT FROM ?
-      AND (a.state='sending' OR (a.state='unknown' AND r.state='unknown' AND a.release_id IS NOT NULL))`,
-			receipt.UpstreamID, string(mustJSON(receipt)), d.Attempt, d.Call.ID, d.Call.Scope, modelReleaseID(d.Call.Model))
+		var matched struct{ ID uuid.UUID }
+		q = tx.Table("ai.attempt AS a").
+			Select("a.id").
+			Joins("JOIN ai.request r ON r.id = a.request_id").
+			Where("a.id = ? AND a.request_id = ? AND a.receipt IS NULL AND r.scope_id = ? AND r.release_id IS NOT DISTINCT FROM ?",
+				d.Attempt, d.Call.ID, d.Call.Scope, modelReleaseID(d.Call.Model)).
+			Where("(a.state = 'sending' OR (a.state = 'unknown' AND r.state = 'unknown' AND a.release_id IS NOT NULL))").
+			Scan(&matched)
 		if q.Error != nil {
 			return q.Error
 		}
 		if q.RowsAffected != 1 {
 			return domain.ErrConflict
 		}
+		if err := tx.Table("ai.pending").Create(map[string]any{
+			"request_id": d.Call.ID,
+			"attempt_id": d.Attempt,
+			"task_id":    receipt.UpstreamID,
+			"receipt":    platformdb.MarshalJSONB(receipt, "{}"),
+		}).Error; err != nil {
+			return err
+		}
 		if d.Call.Model.Release == nil {
 			if err := restoreProbedQuota(tx, d.Attempt); err != nil {
 				return err
 			}
 		}
-		if err := tx.Exec("UPDATE ai.attempt SET state='pending' WHERE id=?", d.Attempt).Error; err != nil {
+		if err := tx.Table("ai.attempt").Where("id = ?", d.Attempt).Update("state", "pending").Error; err != nil {
 			return err
 		}
-		if err := tx.Exec("UPDATE ai.request SET state='pending',updated_at=clock_timestamp() WHERE id=?", d.Call.ID).Error; err != nil {
+		if err := tx.Table("ai.request").
+			Where("id = ?", d.Call.ID).
+			Updates(map[string]any{
+				"state":      "pending",
+				"updated_at": gorm.Expr("clock_timestamp()"),
+			}).Error; err != nil {
 			return err
 		}
 		if err := taskruntime.Enqueue(ctx, tx, "ai.poll", d.Call.ID.String(), time.Now().Add(time.Second)); err != nil {
@@ -78,15 +98,24 @@ func (s *Store) PendingDispatch(ctx context.Context, id uuid.UUID) (application.
 		var row struct {
 			ScopeID, ActorID, OrgID uuid.UUID
 			ProjectID, RunID        *uuid.UUID
-			Model, Raw              []byte
+			Model, Raw              platformdb.JSONB
 			Deadline                time.Time
 			State                   string
 			Attempt                 uuid.UUID
 			TaskID                  string
-			Route                   []byte
+			Route                   platformdb.JSONB
 			HasReceipt              bool
 		}
-		q := tx.Raw(`SELECT r.scope_id,r.actor_id,b.org_id,r.project_id,r.run_id,r.contract AS model,q.contract->'Raw' AS raw,r.deadline,r.state,p.attempt_id AS attempt,p.task_id,a.contract AS route,a.receipt IS NOT NULL AS has_receipt FROM ai.request r JOIN ai.quote q ON q.id=r.id LEFT JOIN ai.quote_snapshot b ON b.request_id=r.id JOIN ai.pending p ON p.request_id=r.id JOIN ai.attempt a ON a.id=p.attempt_id WHERE r.id=?`, id).Scan(&row)
+		q := tx.Table("ai.request AS r").
+			Select(`r.scope_id, r.actor_id, b.org_id, r.project_id, r.run_id, r.contract AS model,
+				q.contract->'Raw' AS raw, r.deadline, r.state, p.attempt_id AS attempt, p.task_id,
+				a.contract AS route, a.receipt IS NOT NULL AS has_receipt`).
+			Joins("JOIN ai.quote q ON q.id = r.id").
+			Joins("LEFT JOIN ai.quote_snapshot b ON b.request_id = r.id").
+			Joins("JOIN ai.pending p ON p.request_id = r.id").
+			Joins("JOIN ai.attempt a ON a.id = p.attempt_id").
+			Where("r.id = ?", id).
+			Scan(&row)
 		if q.Error != nil {
 			return q.Error
 		}
@@ -97,7 +126,7 @@ func (s *Store) PendingDispatch(ctx context.Context, id uuid.UUID) (application.
 			return err
 		}
 		d.OrgID = row.OrgID
-		d.Call = domain.Call{ID: id, Scope: row.ScopeID, Actor: row.ActorID, Deadline: row.Deadline, Raw: row.Raw}
+		d.Call = domain.Call{ID: id, Scope: row.ScopeID, Actor: row.ActorID, Deadline: row.Deadline, Raw: json.RawMessage(row.Raw)}
 		if row.ProjectID != nil {
 			d.Call.Project = *row.ProjectID
 		}
@@ -126,14 +155,16 @@ func (s *Store) MissingVideoTask(ctx context.Context, id uuid.UUID) (application
 	var d application.Dispatch
 	var row struct {
 		ScopeID, ActorID, ProjectID, OrgID, Attempt uuid.UUID
-		Contract                                    []byte
+		Contract                                    platformdb.JSONB
 	}
-	q := s.db.WithContext(ctx).Raw(`SELECT r.scope_id,r.actor_id,r.project_id,q.org_id,a.id AS attempt,r.contract
- FROM ai.request r JOIN ai.attempt a ON a.request_id=r.id AND a.release_id=r.release_id
- JOIN ai.quote_snapshot q ON q.request_id=r.id AND q.release_id=r.release_id
- WHERE r.id=? AND r.state='unknown' AND a.state='unknown' AND a.receipt IS NULL
- AND r.contract->>'capability'='video.generate'
- AND NOT EXISTS (SELECT FROM ai.pending p WHERE p.request_id=r.id)`, id).Scan(&row)
+	q := s.db.WithContext(ctx).Table("ai.request AS r").
+		Select("r.scope_id, r.actor_id, r.project_id, q.org_id, a.id AS attempt, r.contract").
+		Joins("JOIN ai.attempt a ON a.request_id = r.id AND a.release_id = r.release_id").
+		Joins("JOIN ai.quote_snapshot q ON q.request_id = r.id AND q.release_id = r.release_id").
+		Where("r.id = ? AND r.state = ? AND a.state = ? AND a.receipt IS NULL", id, "unknown", "unknown").
+		Where("r.contract->>'capability' = ?", "video.generate").
+		Where("NOT EXISTS (SELECT FROM ai.pending p WHERE p.request_id = r.id)").
+		Scan(&row)
 	if q.Error != nil || q.RowsAffected == 0 {
 		return d, q.Error
 	}

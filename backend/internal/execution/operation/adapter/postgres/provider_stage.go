@@ -18,19 +18,19 @@ func (s *Store) ProviderReceipt(ctx context.Context, identity application.Provid
 		return application.ProviderReceipt{}, false, application.ErrInvalidProviderCall
 	}
 	var calls []providerCallRow
-	if err := s.db.WithContext(ctx).Raw(`
-  SELECT c.id, c.create_time::text AS create_time, c.request_summary,
-         c.request_key, c.model_profile_version_id, c.price_rule_version_id,
-         c.dispatch_started_at, c.receipt, c.outcome, c.response_summary
-  FROM operation.provider_call AS c
-  JOIN operation.operation AS o ON o.id=c.operation_id
-  WHERE c.project_id=?::uuid AND o.project_id=c.project_id
-    AND c.operation_id=?::uuid AND c.action=? AND c.attempt=?
-    AND o.provider_request_key=c.request_key
-    AND o.model_profile_version_id=c.model_profile_version_id
-    AND o.price_rule_version_id=c.price_rule_version_id
-    AND NOT c.is_delete AND NOT o.is_delete
- `, identity.ProjectID.String(), identity.OperationID.String(), identity.Action, identity.Attempt).Scan(&calls).Error; err != nil {
+	if err := s.db.WithContext(ctx).Table("operation.provider_call AS c").
+		Select(`c.id, c.create_time::text AS create_time, c.request_summary,
+			c.request_key, c.model_profile_version_id, c.price_rule_version_id,
+			c.dispatch_started_at, c.receipt, c.outcome, c.response_summary`).
+		Joins("JOIN operation.operation AS o ON o.id = c.operation_id").
+		Where(`c.project_id = ? AND o.project_id = c.project_id
+			AND c.operation_id = ? AND c.action = ? AND c.attempt = ?
+			AND o.provider_request_key = c.request_key
+			AND o.model_profile_version_id = c.model_profile_version_id
+			AND o.price_rule_version_id = c.price_rule_version_id
+			AND NOT c.is_delete AND NOT o.is_delete`,
+			identity.ProjectID, identity.OperationID, identity.Action, identity.Attempt).
+		Scan(&calls).Error; err != nil {
 		return application.ProviderReceipt{}, false, fmt.Errorf("read scoped provider receipt: %w", err)
 	}
 	if len(calls) == 0 {

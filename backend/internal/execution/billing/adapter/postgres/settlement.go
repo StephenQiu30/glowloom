@@ -13,6 +13,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/billing/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/billing/domain"
@@ -45,12 +46,11 @@ func (s *Store) SettleInTransaction(ctx context.Context, tx *gorm.DB, input appl
 		CapAtQuote         bool
 		WholeCredits       bool
 	}
-	row := tx.Raw(`
-		SELECT id, project_id, operation_id, amount_micros, status, create_time, closed_at, cap_at_quote, whole_credits
-		FROM billing.reservation
-		WHERE project_id = ?::uuid AND operation_id = ?::uuid AND NOT is_delete
-		FOR UPDATE
-	`, input.ProjectID.String(), input.OperationID.String()).Scan(&stored)
+	row := tx.Table("billing.reservation").
+		Clauses(clause.Locking{Strength: "UPDATE"}).
+		Select("id, project_id, operation_id, amount_micros, status, create_time, closed_at, cap_at_quote, whole_credits").
+		Where("project_id = ? AND operation_id = ? AND NOT is_delete", input.ProjectID, input.OperationID).
+		Scan(&stored)
 	if row.Error != nil {
 		return application.SettleResult{}, fmt.Errorf("lock operation reservation: %w", row.Error)
 	}
@@ -92,13 +92,11 @@ func (s *Store) SettleInTransaction(ctx context.Context, tx *gorm.DB, input appl
 		settlement.ProviderOverageMicros = max(input.ActualCostMicros-reservation.AmountMicros, 0)
 	}
 	var budget domain.Budget
-	row = tx.Raw(`
-		SELECT id, project_id, limit_micros, reserved_micros, settled_micros,
-		       is_overrun, revision
-		FROM billing.budget
-		WHERE project_id = ?::uuid AND NOT is_delete
-		FOR UPDATE
-	`, input.ProjectID.String()).Scan(&budget)
+	row = tx.Table("billing.budget").
+		Clauses(clause.Locking{Strength: "UPDATE"}).
+		Select("id, project_id, limit_micros, reserved_micros, settled_micros, is_overrun, revision").
+		Where("project_id = ? AND NOT is_delete", input.ProjectID).
+		Scan(&budget)
 	if row.Error != nil {
 		return application.SettleResult{}, fmt.Errorf("lock settlement budget: %w", row.Error)
 	}
@@ -135,26 +133,28 @@ func (s *Store) SettleInTransaction(ctx context.Context, tx *gorm.DB, input appl
 	if err != nil {
 		return application.SettleResult{}, fmt.Errorf("calculate settlement low balance: %w", err)
 	}
-	row = tx.Exec(`
-		UPDATE billing.budget
-		SET reserved_micros = ?, settled_micros = ?, is_overrun = ?,
-		    revision = revision + 1
-		WHERE id = ?::uuid AND project_id = ?::uuid AND revision = ? AND NOT is_delete
-	`, budget.ReservedMicros, budget.SettledMicros, budget.IsOverrun,
-		budget.ID.String(), input.ProjectID.String(), previousRevision)
+	row = tx.Model(&budgetRecord{}).
+		Where("id = ? AND project_id = ? AND revision = ? AND NOT is_delete", budget.ID, input.ProjectID, previousRevision).
+		Updates(map[string]any{
+			"reserved_micros": budget.ReservedMicros,
+			"settled_micros":  budget.SettledMicros,
+			"is_overrun":      budget.IsOverrun,
+			"revision":        gorm.Expr("revision + 1"),
+		})
 	if row.Error != nil {
 		return application.SettleResult{}, fmt.Errorf("update settlement budget: %w", row.Error)
 	}
 	if row.RowsAffected != 1 {
 		return application.SettleResult{}, domain.ErrBudgetRevision
 	}
-	row = tx.Exec(`
-		UPDATE billing.reservation
-		SET status = ?, closed_at = ?, update_time = now()
-		WHERE id = ?::uuid AND project_id = ?::uuid AND operation_id = ?::uuid
-		  AND status = 'held' AND NOT is_delete
-	`, string(reservation.Status), input.OccurredAt, reservation.ID.String(),
-		input.ProjectID.String(), input.OperationID.String())
+	row = tx.Model(&reservationRecord{}).
+		Where("id = ? AND project_id = ? AND operation_id = ? AND status = ? AND NOT is_delete",
+			reservation.ID, input.ProjectID, input.OperationID, "held").
+		Updates(map[string]any{
+			"status":      string(reservation.Status),
+			"closed_at":   input.OccurredAt,
+			"update_time": gorm.Expr("now()"),
+		})
 	if row.Error != nil {
 		return application.SettleResult{}, fmt.Errorf("close operation reservation: %w", row.Error)
 	}
@@ -223,15 +223,21 @@ type settlementLedgerFact struct {
 }
 
 func insertSettlementLedger(tx *gorm.DB, input application.SettleInput, entryType string, amount int64, note string) error {
-	row := tx.Exec(`
-		INSERT INTO billing.ledger_entry
-		  (id, project_id, entry_type, amount_micros, operation_id,
-		   episode_id, shot_id, model_key, region, note, create_time)
-		VALUES (?::uuid, ?::uuid, ?, ?, ?::uuid,
-		        ?::uuid, ?::uuid, ?, ?, ?, ?)
-	`, uuid.NewString(), input.ProjectID.String(), entryType, amount,
-		input.OperationID.String(), input.EpisodeID, input.ShotID,
-		input.ModelKey, input.Region, note, input.OccurredAt)
+	operationID := input.OperationID
+	row := tx.Select("id", "project_id", "entry_type", "amount_micros", "operation_id", "episode_id", "shot_id", "model_key", "region", "note", "create_time").
+		Create(&ledgerEntryRecord{
+			ID:           uuid.New(),
+			ProjectID:    input.ProjectID,
+			EntryType:    entryType,
+			AmountMicros: amount,
+			OperationID:  &operationID,
+			EpisodeID:    input.EpisodeID,
+			ShotID:       input.ShotID,
+			ModelKey:     input.ModelKey,
+			Region:       input.Region,
+			Note:         note,
+			CreateTime:   input.OccurredAt,
+		})
 	if row.Error != nil {
 		return fmt.Errorf("insert %s settlement ledger: %w", entryType, row.Error)
 	}
@@ -260,14 +266,17 @@ type settlementEventData struct {
 func insertSettlementEvent(tx *gorm.DB, input application.SettleInput, result application.SettleResult, budget domain.Budget, availableMicros int64, becameLow, wasOverrun bool) error {
 	project := struct{ OrgID uuid.UUID }{OrgID: input.OrganizationID}
 	if project.OrgID == uuid.Nil {
-		var owner string
-		if err := tx.Raw(`SELECT infra.runtime_owner()`).Scan(&owner).Error; err != nil {
+		owner, err := readRuntimeOwner(tx)
+		if err != nil {
 			return err
 		}
 		if owner == "execution" {
 			return application.ErrInvalidSettlement
 		}
-		row := tx.Raw(`SELECT org_id FROM workspace.project WHERE id = ?::uuid`, input.ProjectID.String()).Scan(&project)
+		row := tx.Table("workspace.project").
+			Select("org_id").
+			Where("id = ?", input.ProjectID).
+			Scan(&project)
 		if row.Error != nil {
 			return fmt.Errorf("read settlement organization: %w", row.Error)
 		}
@@ -320,10 +329,7 @@ func writeBillingEvent(tx *gorm.DB, topic string, orgID, projectID uuid.UUID, ag
 	if err != nil {
 		return fmt.Errorf("encode %s event: %w", topic, err)
 	}
-	row := tx.Exec(`
-		INSERT INTO infra.outbox (id, topic, partition_key, payload)
-		VALUES (?::uuid, ?, ?, ?::jsonb)
-	`, eventID.String(), topic, projectID.String(), string(payload))
+	row := insertOutboxEvent(tx, eventID, topic, projectID.String(), payload)
 	if row.Error != nil {
 		return fmt.Errorf("insert %s event: %w", topic, row.Error)
 	}
@@ -343,12 +349,11 @@ func replaySettlement(tx *gorm.DB, input application.SettleInput, reservation do
 		Region       *string
 		Note         string
 	}
-	if err := tx.Raw(`
-		SELECT entry_type, amount_micros, episode_id, shot_id, model_key, region, note
-		FROM billing.ledger_entry
-		WHERE project_id = ?::uuid AND operation_id = ?::uuid
-		  AND entry_type IN ('settle', 'release', 'provider_overage') AND NOT is_delete
-	`, input.ProjectID.String(), input.OperationID.String()).Scan(&ledger).Error; err != nil {
+	if err := tx.Table("billing.ledger_entry").
+		Select("entry_type, amount_micros, episode_id, shot_id, model_key, region, note").
+		Where("project_id = ? AND operation_id = ? AND entry_type IN ? AND NOT is_delete",
+			input.ProjectID, input.OperationID, []string{"settle", "release", "provider_overage"}).
+		Scan(&ledger).Error; err != nil {
 		return application.SettleResult{}, fmt.Errorf("read closed reservation ledger: %w", err)
 	}
 	expected := application.SettleResult{ChargeMicros: chargeBasis}

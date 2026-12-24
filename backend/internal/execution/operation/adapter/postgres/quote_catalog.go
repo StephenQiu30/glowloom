@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	catalogapp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
@@ -34,13 +35,11 @@ func (s *Store) ReadCurrentQuoteCatalog(ctx context.Context, actor identityapp.P
 			return err
 		}
 		var project struct{ AllowOverseasModels bool }
-		result := tx.Raw(`
-			SELECT allow_overseas_models
-			FROM workspace.project
-			WHERE id = ?::uuid AND org_id = ?::uuid
-			  AND status = 'active' AND NOT is_delete
-			FOR SHARE
-		`, quoted.ProjectID.String(), actor.OrgID.String()).Scan(&project)
+		result := tx.Table("workspace.project").
+			Select("allow_overseas_models").
+			Where("id = ? AND org_id = ? AND status = ? AND NOT is_delete", quoted.ProjectID, actor.OrgID, "active").
+			Clauses(clause.Locking{Strength: "SHARE"}).
+			Scan(&project)
 		if result.Error != nil {
 			return fmt.Errorf("read quote project policy: %w", result.Error)
 		}
@@ -59,10 +58,11 @@ func (s *Store) ReadCurrentQuoteCatalog(ctx context.Context, actor identityapp.P
 			return nil
 		}
 		var frozen catalogapp.FrozenSale
-		if err := tx.Raw(`SELECT binding.release_id,pool.version_id AS pool_version_id
-			FROM operation.provider_binding binding
-			LEFT JOIN operation.route_pool_binding pool ON pool.operation_id=binding.operation_id
-			WHERE binding.operation_id=?`, quoted.ID).Scan(&frozen).Error; err != nil {
+		if err := tx.Table("operation.provider_binding binding").
+			Select("binding.release_id, pool.version_id AS pool_version_id").
+			Joins("LEFT JOIN operation.route_pool_binding pool ON pool.operation_id = binding.operation_id").
+			Where("binding.operation_id = ?", quoted.ID).
+			Scan(&frozen).Error; err != nil {
 			return err
 		}
 		selection, err := s.quoteCatalog(tx)

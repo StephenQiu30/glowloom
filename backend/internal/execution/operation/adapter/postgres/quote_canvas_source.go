@@ -57,7 +57,10 @@ func (s *Store) readQuoteCanvasSource(tx *gorm.DB, projectID uuid.UUID, input ap
 	}
 	if draft.ModelProfileID != nil {
 		var model struct{ ID uuid.UUID }
-		if err := tx.Raw(`SELECT id FROM catalog.model_profile WHERE model_key=? AND NOT is_delete`, input.ModelKey).Scan(&model).Error; err != nil {
+		if err := tx.Table("catalog.model_profile").
+			Select("id").
+			Where("model_key = ? AND NOT is_delete", input.ModelKey).
+			Scan(&model).Error; err != nil {
 			if isGeneration {
 				return 0, fmt.Errorf("check generating model: %w", err)
 			}

@@ -12,8 +12,8 @@ import (
 // Creation input in this funding transaction. It does not authorize a reservation;
 // Reserve's existing project authorization and the caller's Guard remain mandatory.
 func walletPayerForReserve(tx *gorm.DB, input application.ReserveInput) (uuid.UUID, error) {
-	var owner string
-	if err := tx.Raw(`SELECT infra.runtime_owner()`).Scan(&owner).Error; err != nil {
+	owner, err := readRuntimeOwner(tx)
+	if err != nil {
 		return uuid.Nil, err
 	}
 	if owner != "execution" {
@@ -36,7 +36,14 @@ func localWalletPayer(tx *gorm.DB, project, sourceScope uuid.UUID) (uuid.UUID, e
 		MappedScope  *uuid.UUID
 		WalletExists bool
 	}
-	read := tx.Raw(`SELECT w.scope_id AS mapped_scope,EXISTS(SELECT 1 FROM billing.wallet_account WHERE scope_id=?) AS wallet_exists FROM (SELECT 1) one LEFT JOIN billing.project_wallet w ON w.project_id=?`, sourceScope, project).Scan(&row)
+	walletExistsSub := tx.Session(&gorm.Session{NewDB: true}).
+		Table("billing.wallet_account").
+		Select("1").
+		Where("scope_id = ?", sourceScope)
+	read := tx.Table("(SELECT 1) AS one").
+		Select("w.scope_id AS mapped_scope, EXISTS ? AS wallet_exists", walletExistsSub).
+		Joins("LEFT JOIN billing.project_wallet AS w ON w.project_id = ?", project).
+		Scan(&row)
 	if read.Error != nil {
 		return uuid.Nil, read.Error
 	}

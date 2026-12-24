@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/billing/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/billing/domain"
@@ -51,7 +52,10 @@ func holdWallet(tx *gorm.DB, input application.ReserveInput, reservationID uuid.
 	if err != nil {
 		return err
 	}
-	if err := tx.Exec(`INSERT INTO billing.wallet_hold(reservation_id,scope_id) VALUES (?,?)`, reservationID, payer).Error; err != nil {
+	if err := tx.Create(&walletHoldRecord{
+		ReservationID: reservationID,
+		ScopeID:       payer,
+	}).Error; err != nil {
 		return err
 	}
 	remaining := input.AmountMicros
@@ -63,8 +67,13 @@ func holdWallet(tx *gorm.DB, input application.ReserveInput, reservationID uuid.
 		if err := changeLotBalance(tx, lot.ID, -amount); err != nil {
 			return err
 		}
-		if err := tx.Exec(`INSERT INTO billing.wallet_allocation(reservation_id,scope_id,lot_id,ordinal,amount_micros)
-			VALUES (?,?,?,?,?)`, reservationID, payer, lot.ID, index+1, amount).Error; err != nil {
+		if err := tx.Create(&walletAllocationRecord{
+			ReservationID: reservationID,
+			ScopeID:       payer,
+			LotID:         lot.ID,
+			Ordinal:       index + 1,
+			AmountMicros:  amount,
+		}).Error; err != nil {
 			return err
 		}
 		if err := walletEntry(tx, payer, lot.ID, reservationID, "hold", amount, input.OccurredAt); err != nil {
@@ -82,11 +91,12 @@ func walletPayer(tx *gorm.DB, projectID uuid.UUID) (uuid.UUID, error) {
 	var payer struct {
 		ScopeID, OwnerScopeID uuid.UUID
 	}
-	read := tx.Raw(`SELECT coalesce(w.scope_id, a.scope_id) AS scope_id, p.owner_scope_id
-        FROM workspace.project p
-        LEFT JOIN billing.project_wallet w ON w.project_id=p.id
-        LEFT JOIN billing.wallet_account a ON a.scope_id=p.owner_scope_id
-        WHERE p.id=? AND NOT p.is_delete AND coalesce(w.scope_id, a.scope_id) IS NOT NULL`, projectID).Scan(&payer)
+	read := tx.Table("workspace.project AS p").
+		Select("coalesce(w.scope_id, a.scope_id) AS scope_id, p.owner_scope_id").
+		Joins("LEFT JOIN billing.project_wallet AS w ON w.project_id = p.id").
+		Joins("LEFT JOIN billing.wallet_account AS a ON a.scope_id = p.owner_scope_id").
+		Where("p.id = ? AND NOT p.is_delete AND coalesce(w.scope_id, a.scope_id) IS NOT NULL", projectID).
+		Scan(&payer)
 	if read.Error != nil || read.RowsAffected == 0 {
 		return uuid.Nil, read.Error
 	}
@@ -98,23 +108,22 @@ func walletPayer(tx *gorm.DB, projectID uuid.UUID) (uuid.UUID, error) {
 
 func availableWalletLots(tx *gorm.DB, scope uuid.UUID) ([]walletLot, error) {
 	var lots []walletLot
-	err := tx.Raw(`SELECT id,available_micros,model_key,version FROM billing.wallet_lot
-		WHERE scope_id=? AND available_micros>0 AND (expires_at IS NULL OR expires_at>clock_timestamp())
-		ORDER BY expires_at NULLS LAST,
-		  CASE source_kind WHEN 'promotional' THEN 0 WHEN 'expiry_return' THEN 0 WHEN 'subscription' THEN 1 ELSE 2 END,id`,
-		scope).Scan(&lots).Error
+	err := tx.Table("billing.wallet_lot").
+		Select("id, available_micros, model_key, version").
+		Where("scope_id = ? AND available_micros > 0 AND (expires_at IS NULL OR expires_at > clock_timestamp())", scope).
+		Order("expires_at NULLS LAST, CASE source_kind WHEN 'promotional' THEN 0 WHEN 'expiry_return' THEN 0 WHEN 'subscription' THEN 1 ELSE 2 END, id").
+		Scan(&lots).Error
 	return lots, err
 }
 
 // CheckWalletQuoteInTransaction simulates the same lot order as confirmation.
 // The caller has already checked project access; confirmation still takes locks.
 func (s *Store) CheckWalletQuoteInTransaction(tx *gorm.DB, projectID uuid.UUID, items []application.WalletDemand, sourceScope ...uuid.UUID) error {
-	var owner string
-	if err := tx.Raw(`SELECT infra.runtime_owner()`).Scan(&owner).Error; err != nil {
+	owner, err := readRuntimeOwner(tx)
+	if err != nil {
 		return err
 	}
 	var scope uuid.UUID
-	var err error
 	if owner == "execution" {
 		if len(sourceScope) != 1 {
 			return domain.ErrWalletPayerChanged
@@ -171,7 +180,10 @@ func lockWallet(tx *gorm.DB, scope uuid.UUID) error {
 
 func changeLotBalance(tx *gorm.DB, lot uuid.UUID, delta int64) error {
 	var current walletLot
-	if err := tx.Raw(`SELECT id,available_micros,version FROM billing.wallet_lot WHERE id=?::uuid`, lot).Scan(&current).Error; err != nil {
+	if err := tx.Table("billing.wallet_lot").
+		Select("id, available_micros, version").
+		Where("id = ?", lot).
+		Scan(&current).Error; err != nil {
 		return err
 	}
 	if current.ID == uuid.Nil || delta > 0 && current.AvailableMicros > math.MaxInt64-delta || delta < 0 && (delta == math.MinInt64 || current.AvailableMicros < -delta) {
@@ -181,15 +193,25 @@ func changeLotBalance(tx *gorm.DB, lot uuid.UUID, delta int64) error {
 }
 
 func walletEntry(tx *gorm.DB, scope, lot, reservation uuid.UUID, kind string, amount int64, at time.Time) error {
-	return tx.Exec(`INSERT INTO billing.wallet_entry(scope_id,lot_id,reservation_id,kind,amount_micros,created_at)
-		VALUES (?,?,?,?,?,?)`, scope, lot, reservation, kind, amount, at.UTC()).Error
+	return tx.Select("scope_id", "lot_id", "reservation_id", "kind", "amount_micros", "created_at").
+		Create(&walletEntryRecord{
+			ScopeID:       scope,
+			LotID:         lot,
+			ReservationID: &reservation,
+			Kind:          kind,
+			AmountMicros:  amount,
+			CreatedAt:     at.UTC(),
+		}).Error
 }
 
 // settleWallet uses only the original allocation, including when the project
 // has changed owner or a lot has expired since confirmation.
 func settleWallet(tx *gorm.DB, reservation domain.Reservation, charge int64, at time.Time) error {
 	var hold struct{ ScopeID uuid.UUID }
-	row := tx.Raw(`SELECT scope_id FROM billing.wallet_hold WHERE reservation_id=?`, reservation.ID).Scan(&hold)
+	row := tx.Table("billing.wallet_hold").
+		Select("scope_id").
+		Where("reservation_id = ?", reservation.ID).
+		Scan(&hold)
 	if row.Error != nil || row.RowsAffected == 0 {
 		return row.Error
 	}
@@ -203,9 +225,12 @@ func settleWallet(tx *gorm.DB, reservation domain.Reservation, charge int64, at 
 		ExpiresAt    *time.Time
 		RootLotID    *uuid.UUID
 	}
-	if err := tx.Raw(`SELECT a.lot_id,a.amount_micros,l.expires_at,l.root_lot_id
-		FROM billing.wallet_allocation a JOIN billing.wallet_lot l ON l.id=a.lot_id
-		WHERE a.reservation_id=? ORDER BY a.ordinal`, reservation.ID).Scan(&allocations).Error; err != nil {
+	if err := tx.Table("billing.wallet_allocation AS a").
+		Select("a.lot_id, a.amount_micros, l.expires_at, l.root_lot_id").
+		Joins("JOIN billing.wallet_lot AS l ON l.id = a.lot_id").
+		Where("a.reservation_id = ?", reservation.ID).
+		Order("a.ordinal").
+		Scan(&allocations).Error; err != nil {
 		return err
 	}
 	remaining, allocated := charge, reservation.AmountMicros
@@ -256,20 +281,27 @@ func settleWallet(tx *gorm.DB, reservation domain.Reservation, charge int64, at 
 }
 
 func restoreExpiredWalletHold(tx *gorm.DB, scope, root, reservation uuid.UUID, amount int64, at time.Time) error {
-	if err := tx.Exec(`INSERT INTO billing.wallet_expiry_grace(root_lot_id,expires_at)
-		VALUES (?,?) ON CONFLICT (root_lot_id) DO NOTHING`, root, at.Add(7*24*time.Hour)).Error; err != nil {
+	if err := tx.Clauses(clause.OnConflict{
+		Columns:   []clause.Column{{Name: "root_lot_id"}},
+		DoNothing: true,
+	}).Create(&walletExpiryGraceRecord{
+		RootLotID: root,
+		ExpiresAt: at.Add(7 * 24 * time.Hour),
+	}).Error; err != nil {
 		return err
 	}
 	var deadline time.Time
-	if err := tx.Raw(`SELECT expires_at FROM billing.wallet_expiry_grace WHERE root_lot_id=?`, root).Scan(&deadline).Error; err != nil {
+	if err := tx.Table("billing.wallet_expiry_grace").
+		Select("expires_at").
+		Where("root_lot_id = ?", root).
+		Scan(&deadline).Error; err != nil {
 		return err
 	}
 	if !deadline.After(at) {
 		return nil
 	}
 	lot := uuid.New()
-	var restored *uuid.UUID
-	err := tx.Raw(`SELECT billing.insert_wallet_return_lot(?,?,?,?,?,?,?)`, lot, scope, reservation, amount, deadline, root, at).Row().Scan(&restored)
+	restored, err := insertWalletReturnLot(tx, lot, scope, reservation, amount, deadline, root, at)
 	if err != nil {
 		return fmt.Errorf("restore expired wallet hold: %w", err)
 	}

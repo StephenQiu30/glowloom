@@ -17,7 +17,12 @@ func NewProviderLogoReferences(db *gorm.DB) *ProviderLogoReferences {
 
 // HasRetainedMediaReference retains display assets while a live provider binds them.
 func (s *ProviderLogoReferences) HasRetainedMediaReference(ctx context.Context, id uuid.UUID) (bool, error) {
-	var retained bool
-	err := s.db.WithContext(ctx).Raw(`SELECT EXISTS(SELECT 1 FROM catalog.provider WHERE logo_asset_id=? AND NOT is_delete)`, id).Row().Scan(&retained)
-	return retained, err
+	var exists int
+	result := s.db.WithContext(ctx).
+		Table("catalog.provider").
+		Select("1").
+		Where("logo_asset_id = ? AND NOT is_delete", id).
+		Limit(1).
+		Scan(&exists)
+	return result.RowsAffected > 0, result.Error
 }

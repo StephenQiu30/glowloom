@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/billing/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/billing/domain"
@@ -32,13 +33,11 @@ func (s *Store) ReserveInTransaction(ctx context.Context, tx *gorm.DB, input app
 		return application.ReserveResult{}, err
 	}
 	var budget domain.Budget
-	row := tx.Raw(`
-		SELECT id, project_id, limit_micros, reserved_micros,
-		       settled_micros, is_overrun, revision
-		FROM billing.budget
-		WHERE project_id = ?::uuid AND NOT is_delete
-		FOR UPDATE
-	`, input.ProjectID.String()).Scan(&budget)
+	row := tx.Table("billing.budget").
+		Clauses(clause.Locking{Strength: "UPDATE"}).
+		Select("id, project_id, limit_micros, reserved_micros, settled_micros, is_overrun, revision").
+		Where("project_id = ? AND NOT is_delete", input.ProjectID).
+		Scan(&budget)
 	if row.Error != nil {
 		return application.ReserveResult{}, fmt.Errorf("lock confirmation budget: %w", row.Error)
 	}
@@ -54,12 +53,17 @@ func (s *Store) ReserveInTransaction(ctx context.Context, tx *gorm.DB, input app
 		return application.ReserveResult{}, fmt.Errorf("calculate confirmation balance: %w", err)
 	}
 	reservationID := uuid.New()
-	row = tx.Exec(`
-		INSERT INTO billing.reservation
-		  (id, project_id, operation_id, amount_micros, status, create_time, cap_at_quote, whole_credits)
-		VALUES (?::uuid, ?::uuid, ?::uuid, ?, 'held', ?, true, ?)
-	`, reservationID.String(), input.ProjectID.String(), input.OperationID.String(),
-		input.AmountMicros, input.OccurredAt.UTC(), input.WholeCredits)
+	row = tx.Select("id", "project_id", "operation_id", "amount_micros", "status", "create_time", "cap_at_quote", "whole_credits").
+		Create(&reservationRecord{
+			ID:           reservationID,
+			ProjectID:    input.ProjectID,
+			OperationID:  input.OperationID,
+			AmountMicros: input.AmountMicros,
+			Status:       "held",
+			CreateTime:   input.OccurredAt.UTC(),
+			CapAtQuote:   true,
+			WholeCredits: input.WholeCredits,
+		})
 	if row.Error != nil {
 		return application.ReserveResult{}, fmt.Errorf("insert confirmation reservation: %w", row.Error)
 	}
@@ -73,26 +77,34 @@ func (s *Store) ReserveInTransaction(ctx context.Context, tx *gorm.DB, input app
 	} else if err := holdWallet(tx, input, reservationID); err != nil {
 		return application.ReserveResult{}, fmt.Errorf("reserve wallet: %w", err)
 	}
-	row = tx.Exec(`
-		UPDATE billing.budget
-		SET reserved_micros = ?, revision = revision + 1
-		WHERE id = ?::uuid AND project_id = ?::uuid AND revision = ? AND NOT is_delete
-	`, budget.ReservedMicros, budget.ID.String(), input.ProjectID.String(), previousRevision)
+	row = tx.Model(&budgetRecord{}).
+		Where("id = ? AND project_id = ? AND revision = ? AND NOT is_delete", budget.ID, input.ProjectID, previousRevision).
+		Updates(map[string]any{
+			"reserved_micros": budget.ReservedMicros,
+			"revision":        gorm.Expr("revision + 1"),
+		})
 	if row.Error != nil {
 		return application.ReserveResult{}, fmt.Errorf("update confirmation budget: %w", row.Error)
 	}
 	if row.RowsAffected != 1 {
 		return application.ReserveResult{}, domain.ErrBudgetRevision
 	}
-	row = tx.Exec(`
-		INSERT INTO billing.ledger_entry
-		  (id, project_id, entry_type, amount_micros, operation_id,
-		   episode_id, shot_id, model_key, region, create_time, create_by)
-		VALUES (?::uuid, ?::uuid, 'reserve', ?, ?::uuid,
-		        ?::uuid, ?::uuid, ?, ?, ?, ?::uuid)
-	`, uuid.NewString(), input.ProjectID.String(), input.AmountMicros, input.OperationID.String(),
-		input.EpisodeID, input.ShotID, input.ModelKey, input.Region,
-		input.OccurredAt.UTC(), input.ActorID.String())
+	operationID := input.OperationID
+	actorID := input.ActorID
+	row = tx.Select("id", "project_id", "entry_type", "amount_micros", "operation_id", "episode_id", "shot_id", "model_key", "region", "create_time", "create_by").
+		Create(&ledgerEntryRecord{
+			ID:           uuid.New(),
+			ProjectID:    input.ProjectID,
+			EntryType:    "reserve",
+			AmountMicros: input.AmountMicros,
+			OperationID:  &operationID,
+			EpisodeID:    input.EpisodeID,
+			ShotID:       input.ShotID,
+			ModelKey:     input.ModelKey,
+			Region:       input.Region,
+			CreateTime:   input.OccurredAt.UTC(),
+			CreateBy:     &actorID,
+		})
 	if row.Error != nil {
 		return application.ReserveResult{}, fmt.Errorf("insert confirmation reserve ledger: %w", row.Error)
 	}

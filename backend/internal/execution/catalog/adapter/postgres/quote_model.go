@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/domain"
@@ -85,10 +86,13 @@ func (s *Store) LockCapabilityDefault(ctx context.Context, capability string) (s
 		return "", err
 	}
 	var row struct{ Key string }
-	result := tx.Raw(`SELECT m.model_key AS key FROM catalog.capability_default d
- JOIN catalog.model_release r ON r.id=d.release_id AND r.status='active'
- JOIN catalog.model_profile m ON m.id=r.model_id AND m.active_release_id=r.id
- WHERE d.capability=? AND m.capability=d.capability AND m.status='active' AND NOT m.is_delete FOR SHARE OF d,m,r`, capability).Scan(&row)
+	result := tx.Table("catalog.capability_default AS d").
+		Select("m.model_key AS key").
+		Joins("JOIN catalog.model_release AS r ON r.id = d.release_id AND r.status = 'active'").
+		Joins("JOIN catalog.model_profile AS m ON m.id = r.model_id AND m.active_release_id = r.id").
+		Where("d.capability = ? AND m.capability = d.capability AND m.status = ? AND NOT m.is_delete", capability, "active").
+		Clauses(clause.Locking{Strength: "SHARE", Table: clause.Table{Name: "d, m, r", Raw: true}}).
+		Scan(&row)
 	if result.Error != nil {
 		return "", result.Error
 	}
@@ -105,11 +109,14 @@ func (s *Store) LockEditorQuoteModel(ctx context.Context, versionID uuid.UUID) (
 		return application.QuoteModelIdentity{}, err
 	}
 	var model application.QuoteModelIdentity
-	result := tx.Raw(fmt.Sprintf(`SELECT m.model_key AS key,m.capability FROM catalog.model_profile m
- JOIN catalog.provider provider ON provider.id=m.provider_id
- `+activeReleaseJoin+`
- WHERE `+publishedVersion+`=? AND m.status='active' AND NOT m.is_delete AND NOT provider.is_delete
- FOR SHARE OF m,provider`, domain.ManagedCloudSQLInList()), versionID).Scan(&model)
+	publishedVer := fmt.Sprintf(publishedVersion, domain.ManagedCloudSQLInList())
+	result := tx.Table("catalog.model_profile AS m").
+		Select("m.model_key AS key, m.capability").
+		Joins("JOIN catalog.provider AS provider ON provider.id = m.provider_id").
+		Joins(activeReleaseJoin).
+		Where(publishedVer+" = ? AND m.status = ? AND NOT m.is_delete AND NOT provider.is_delete", versionID, "active").
+		Clauses(clause.Locking{Strength: "SHARE", Table: clause.Table{Name: "m, provider", Raw: true}}).
+		Scan(&model)
 	if result.Error != nil {
 		return application.QuoteModelIdentity{}, result.Error
 	}
@@ -126,33 +133,30 @@ func (s *Store) LockQuoteModel(ctx context.Context, modelKey, capability, mode s
 		return application.QuoteModelSnapshot{}, err
 	}
 	var row quoteModelRow
-	read := tx.Raw(fmt.Sprintf(`
-		SELECT published.id AS release_id, m.id AS model_id, v.id AS version_id,
-		       v.provider_model_id, provider.region,
-		       to_jsonb(v.modes)::text AS modes,
-		       to_jsonb(capability.input_roles)::text AS input_roles,
-		       v.limits::text AS limits, v.param_schema::text AS param_schema,
-		       price.id AS price_id, price.version_no AS price_version_no,
-		       price.unit AS price_unit, price.rule::text AS price_rule,
-		       price.currency::text AS price_currency,
-		       price.fx_rate_to_cny::text AS price_fx_rate_to_cny,
-		       price.source_url AS price_source_url,price.reviewed_at AS price_reviewed_at,price.effective_from AS price_effective_from
-		FROM catalog.model_profile AS m
-		JOIN catalog.provider AS provider
-		  ON provider.id = m.provider_id AND NOT provider.is_delete
-		`+activeReleaseJoin+`
-		JOIN catalog.capability AS capability
-		  ON capability.key = m.capability AND NOT capability.is_delete
-		JOIN catalog.model_profile_version AS v
-		  ON v.id = `+publishedVersion+` AND v.model_profile_id = m.id AND NOT v.is_delete
-		JOIN `+currentSaleJoin+` AS price ON true
-		WHERE m.model_key = ? AND (provider.adapter_key IN (%[1]s) OR (provider.status='active' AND EXISTS(
- SELECT 1 FROM catalog.provider_credential k WHERE k.provider_id=provider.id AND k.status='active' AND NOT k.is_delete))) AND `+publishedPresetEnabled+` AND m.capability = ? AND m.status = 'active'
-		  AND NOT m.is_delete AND ? = ANY(v.modes) AND ? = ANY(capability.modes)
-		  AND 'prompt' = ANY(capability.input_roles)
-		  AND (? OR provider.region = 'domestic')
-		FOR SHARE OF m, provider
-	`, domain.ManagedCloudSQLInList(), "?"), at, modelKey, capability, mode, mode, allowOverseas).Scan(&row)
+	managedCloud := domain.ManagedCloudSQLInList()
+	publishedVer := fmt.Sprintf(publishedVersion, managedCloud)
+	saleJoin := fmt.Sprintf(currentSaleJoin, managedCloud, "?")
+	presetEnabled := fmt.Sprintf(publishedPresetEnabled, managedCloud)
+	read := tx.Table("catalog.model_profile AS m").
+		Select(`published.id AS release_id, m.id AS model_id, v.id AS version_id,
+			v.provider_model_id, provider.region,
+			to_jsonb(v.modes)::text AS modes,
+			to_jsonb(capability.input_roles)::text AS input_roles,
+			v.limits::text AS limits, v.param_schema::text AS param_schema,
+			price.id AS price_id, price.version_no AS price_version_no,
+			price.unit AS price_unit, price.rule::text AS price_rule,
+			price.currency::text AS price_currency,
+			price.fx_rate_to_cny::text AS price_fx_rate_to_cny,
+			price.source_url AS price_source_url, price.reviewed_at AS price_reviewed_at, price.effective_from AS price_effective_from`).
+		Joins("JOIN catalog.provider AS provider ON provider.id = m.provider_id AND NOT provider.is_delete").
+		Joins(activeReleaseJoin).
+		Joins("JOIN catalog.capability AS capability ON capability.key = m.capability AND NOT capability.is_delete").
+		Joins("JOIN catalog.model_profile_version AS v ON v.id = "+publishedVer+" AND v.model_profile_id = m.id AND NOT v.is_delete").
+		Joins("JOIN "+saleJoin+" AS price ON true", at).
+		Where("m.model_key = ? AND (provider.adapter_key IN ("+managedCloud+") OR (provider.status = 'active' AND EXISTS(SELECT 1 FROM catalog.provider_credential k WHERE k.provider_id = provider.id AND k.status = 'active' AND NOT k.is_delete))) AND "+presetEnabled+" AND m.capability = ? AND m.status = 'active' AND NOT m.is_delete AND ? = ANY(v.modes) AND ? = ANY(capability.modes) AND 'prompt' = ANY(capability.input_roles) AND (? OR provider.region = 'domestic')",
+			modelKey, capability, mode, mode, allowOverseas).
+		Clauses(clause.Locking{Strength: "SHARE", Table: clause.Table{Name: "m, provider", Raw: true}}).
+		Scan(&row)
 	if read.Error != nil {
 		return application.QuoteModelSnapshot{}, fmt.Errorf("read current free quote model: %w", read.Error)
 	}
@@ -170,31 +174,25 @@ func (s *Store) LockQuoteVersions(ctx context.Context, quotedVersion uuid.UUID, 
 		return application.QuoteVersions{}, err
 	}
 	var current application.QuoteVersions
-	result := tx.Raw(fmt.Sprintf(`
-		SELECT published.id AS release_id, current_version.id AS model_version_id,
-		       price.id AS price_version_id
-		FROM catalog.model_profile_version AS quoted_version
-		JOIN catalog.model_profile AS m
-		  ON m.id = quoted_version.model_profile_id AND NOT m.is_delete
-		JOIN catalog.provider AS provider
-		  ON provider.id = m.provider_id AND NOT provider.is_delete
-		JOIN LATERAL (SELECT k.id FROM catalog.provider_credential k WHERE k.provider_id=provider.id
- AND (k.status='active' OR (provider.adapter_key IN (%[1]s) AND k.status='draining' AND k.pool_enabled)) AND NOT k.is_delete
- ORDER BY k.id LIMIT 1 FOR SHARE OF k) credential ON true
-		`+activeReleaseJoin+`
-		JOIN catalog.capability AS capability
-		  ON capability.key = m.capability AND NOT capability.is_delete
-		JOIN catalog.model_profile_version AS current_version
-		  ON current_version.id = `+publishedVersion+`
-		 AND current_version.model_profile_id = m.id AND NOT current_version.is_delete
-		LEFT JOIN `+currentSaleJoin+` AS price ON true
-		WHERE quoted_version.id = ?::uuid AND `+publishedPresetEnabled+` AND NOT quoted_version.is_delete
-		  AND m.capability = ? AND m.status = 'active'
-		  AND provider.status = 'active'
-		  AND (? OR provider.region = 'domestic')
-		  AND ? = ANY(current_version.modes)
-		FOR SHARE OF m, provider
-	`, domain.ManagedCloudSQLInList(), "?"), at, quotedVersion.String(), capability, allowOverseas, mode).Scan(&current)
+	managedCloud := domain.ManagedCloudSQLInList()
+	publishedVer := fmt.Sprintf(publishedVersion, managedCloud)
+	saleJoin := fmt.Sprintf(currentSaleJoin, managedCloud, "?")
+	presetEnabled := fmt.Sprintf(publishedPresetEnabled, managedCloud)
+	result := tx.Table("catalog.model_profile_version AS quoted_version").
+		Select("published.id AS release_id, current_version.id AS model_version_id, price.id AS price_version_id").
+		Joins("JOIN catalog.model_profile AS m ON m.id = quoted_version.model_profile_id AND NOT m.is_delete").
+		Joins("JOIN catalog.provider AS provider ON provider.id = m.provider_id AND NOT provider.is_delete").
+		Joins(`JOIN LATERAL (SELECT k.id FROM catalog.provider_credential k WHERE k.provider_id = provider.id
+			AND (k.status = 'active' OR (provider.adapter_key IN (`+managedCloud+`) AND k.status = 'draining' AND k.pool_enabled)) AND NOT k.is_delete
+			ORDER BY k.id LIMIT 1 FOR SHARE OF k) credential ON true`).
+		Joins(activeReleaseJoin).
+		Joins("JOIN catalog.capability AS capability ON capability.key = m.capability AND NOT capability.is_delete").
+		Joins("JOIN catalog.model_profile_version AS current_version ON current_version.id = "+publishedVer+" AND current_version.model_profile_id = m.id AND NOT current_version.is_delete").
+		Joins("LEFT JOIN "+saleJoin+" AS price ON true", at).
+		Where("quoted_version.id = ? AND "+presetEnabled+" AND NOT quoted_version.is_delete AND m.capability = ? AND m.status = 'active' AND provider.status = 'active' AND (? OR provider.region = 'domestic') AND ? = ANY(current_version.modes)",
+			quotedVersion, capability, allowOverseas, mode).
+		Clauses(clause.Locking{Strength: "SHARE", Table: clause.Table{Name: "m, provider", Raw: true}}).
+		Scan(&current)
 	if result.Error != nil {
 		return application.QuoteVersions{}, fmt.Errorf("read current quote model and price: %w", result.Error)
 	}
@@ -215,16 +213,20 @@ func (s *Store) LockTrialQuoteModel(ctx context.Context, releaseID uuid.UUID, al
 		Snapshot quoteModelRow `gorm:"embedded"`
 		application.QuoteModelIdentity
 	}
-	result := tx.Raw(`SELECT m.model_key AS key,m.capability,r.id AS release_id,m.id AS model_id,v.id AS version_id,
-   v.provider_model_id,p.region,to_jsonb(v.modes)::text AS modes,to_jsonb(cap.input_roles)::text AS input_roles,
-   v.limits::text AS limits,v.param_schema::text AS param_schema,price.id AS price_id,price.version_no AS price_version_no,
-   price.unit AS price_unit,price.rule::text AS price_rule,price.currency::text AS price_currency,price.fx_rate_to_cny::text AS price_fx_rate_to_cny,
-   price.source_url AS price_source_url,price.reviewed_at AS price_reviewed_at,price.effective_from AS price_effective_from
-   FROM catalog.model_release r JOIN catalog.model_profile m ON m.id=r.model_id
-   JOIN catalog.model_profile_version v ON v.id=r.model_version_id JOIN catalog.price_rule_version price ON price.id=r.price_version_id
-   JOIN catalog.provider p ON p.id=m.provider_id JOIN catalog.capability cap ON cap.key=m.capability
-   WHERE r.id=? AND `+trialReleaseState+` AND NOT m.is_delete AND NOT p.is_delete AND NOT v.is_delete AND NOT price.is_delete
-   AND price.effective_from<=now() AND (? OR p.region='domestic') FOR SHARE OF m,p,r`, releaseID, allowOverseas).Scan(&row)
+	result := tx.Table("catalog.model_release AS r").
+		Select(`m.model_key AS key, m.capability, r.id AS release_id, m.id AS model_id, v.id AS version_id,
+			v.provider_model_id, p.region, to_jsonb(v.modes)::text AS modes, to_jsonb(cap.input_roles)::text AS input_roles,
+			v.limits::text AS limits, v.param_schema::text AS param_schema, price.id AS price_id, price.version_no AS price_version_no,
+			price.unit AS price_unit, price.rule::text AS price_rule, price.currency::text AS price_currency, price.fx_rate_to_cny::text AS price_fx_rate_to_cny,
+			price.source_url AS price_source_url, price.reviewed_at AS price_reviewed_at, price.effective_from AS price_effective_from`).
+		Joins("JOIN catalog.model_profile AS m ON m.id = r.model_id").
+		Joins("JOIN catalog.model_profile_version AS v ON v.id = r.model_version_id").
+		Joins("JOIN catalog.price_rule_version AS price ON price.id = r.price_version_id").
+		Joins("JOIN catalog.provider AS p ON p.id = m.provider_id").
+		Joins("JOIN catalog.capability AS cap ON cap.key = m.capability").
+		Where("r.id = ? AND "+trialReleaseState+" AND NOT m.is_delete AND NOT p.is_delete AND NOT v.is_delete AND NOT price.is_delete AND price.effective_from <= now() AND (? OR p.region = 'domestic')", releaseID, allowOverseas).
+		Clauses(clause.Locking{Strength: "SHARE", Table: clause.Table{Name: "m, p, r", Raw: true}}).
+		Scan(&row)
 	if result.Error != nil {
 		return application.QuoteModelIdentity{}, application.QuoteModelSnapshot{}, result.Error
 	}

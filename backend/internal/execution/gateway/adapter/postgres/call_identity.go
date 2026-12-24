@@ -13,7 +13,10 @@ func verifyCallIdentity(tx *gorm.DB, call domain.Call) error {
 		ProjectID, RunID  *uuid.UUID
 		InputHash, Origin string
 	}
-	q := tx.Raw("SELECT scope_id,actor_id,project_id,run_id,input_hash,origin FROM ai.request WHERE id=?", call.ID).Scan(&row)
+	q := tx.Table("ai.request").
+		Select("scope_id, actor_id, project_id, run_id, input_hash, origin").
+		Where("id = ?", call.ID).
+		Scan(&row)
 	if q.Error != nil {
 		return q.Error
 	}

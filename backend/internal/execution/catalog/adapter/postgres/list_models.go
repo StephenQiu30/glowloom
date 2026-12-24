@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/domain"
@@ -39,66 +40,61 @@ func (s *Store) ListModelsForProject(ctx context.Context, actor identityapp.Prin
 			return err
 		}
 		var project struct{ AllowOverseasModels bool }
-		result := tx.Raw(`
-			SELECT allow_overseas_models
-			FROM workspace.project
-			WHERE id = ?::uuid AND org_id = ?::uuid
-			  AND status = 'active' AND NOT is_delete
-			FOR SHARE
-		`, input.ProjectID.String(), actor.OrgID.String()).Scan(&project)
+		result := tx.Table("workspace.project").
+			Select("allow_overseas_models").
+			Where("id = ? AND org_id = ? AND status = ? AND NOT is_delete", input.ProjectID, actor.OrgID, "active").
+			Clauses(clause.Locking{Strength: "SHARE"}).
+			Scan(&project)
 		if result.Error != nil {
 			return fmt.Errorf("read model catalog project: %w", result.Error)
 		}
 		if result.RowsAffected != 1 {
 			return ErrModelCatalogProjectNotFound
 		}
-		query := fmt.Sprintf(`
-			SELECT m.id, published.id AS release_id, m.model_key, m.display_name, m.capability, m.status,
-			       to_jsonb(cap.input_roles)::text AS input_roles,
-			       provider.logo_asset_id AS provider_logo_asset_id,provider.id AS provider_id, provider.name AS provider_name, provider.adapter_key AS provider_adapter_key,
-			       provider.region AS provider_region, provider.status AS provider_status,
-			       (c.id IS NOT NULL) AS credential_present,
-			       c.last_test_result AS credential_test_result,
-			       v.id AS version_id, v.version_no AS version_no,
-			       to_jsonb(v.modes)::text AS version_modes,
-			       v.limits::text AS version_limits,
-			       v.param_schema::text AS version_param_schema,
-			       pr.source_url AS price_source_url,pr.reviewed_at AS price_reviewed_at,pr.id AS price_id, pr.version_no AS price_version_no,
-			       pr.unit AS price_unit,
-			       pr.currency::text AS price_currency,
-			       pr.fx_rate_to_cny::text AS price_fx_rate_to_cny,
-			       pr.effective_from AS price_effective_from
-			FROM catalog.model_profile AS m
-			JOIN catalog.provider AS provider ON provider.id = m.provider_id AND NOT provider.is_delete
-			`+activeReleaseJoin+`
-			JOIN catalog.capability AS cap ON cap.key = m.capability AND NOT cap.is_delete
-			LEFT JOIN catalog.model_profile_version AS v
-			  ON v.id = `+publishedVersion+` AND v.model_profile_id = m.id AND NOT v.is_delete
-			LEFT JOIN catalog.provider_credential AS c
-			  ON c.provider_id = provider.id AND c.status = 'active' AND NOT c.is_delete
-			LEFT JOIN `+currentSaleJoin+` AS pr ON true
-			WHERE NOT m.is_delete AND m.status <> 'archived' AND provider.status <> 'archived' AND `+publishedPresetEnabled+` AND (? OR provider.region = 'domestic')
-			  AND (? = '' OR m.model_key = ?)
-			  AND (? = '' OR m.capability = ?)
-			  AND (? = '' OR ? = ANY(v.modes))
-		`, domain.ManagedCloudSQLInList(), "transaction_timestamp()")
-		args := []any{project.AllowOverseasModels, input.ModelKey, input.ModelKey, input.Capability, input.Capability, input.Mode, input.Mode}
-		if input.After != nil {
-			query += ` AND (m.model_key, m.id) > (?, ?::uuid)`
-			args = append(args, input.After.Key, input.After.ID.String())
+		managedCloud := domain.ManagedCloudSQLInList()
+		publishedVer := fmt.Sprintf(publishedVersion, managedCloud)
+		saleJoin := fmt.Sprintf(currentSaleJoin, managedCloud, "transaction_timestamp()")
+		presetEnabled := fmt.Sprintf(publishedPresetEnabled, managedCloud)
+		buildBatchQuery := func(cursor *application.ModelCatalogCursor) *gorm.DB {
+			q := tx.Table("catalog.model_profile AS m").
+				Select(`m.id, published.id AS release_id, m.model_key, m.display_name, m.capability, m.status,
+					to_jsonb(cap.input_roles)::text AS input_roles,
+					provider.logo_asset_id AS provider_logo_asset_id, provider.id AS provider_id, provider.name AS provider_name, provider.adapter_key AS provider_adapter_key,
+					provider.region AS provider_region, provider.status AS provider_status,
+					(c.id IS NOT NULL) AS credential_present,
+					c.last_test_result AS credential_test_result,
+					v.id AS version_id, v.version_no AS version_no,
+					to_jsonb(v.modes)::text AS version_modes,
+					v.limits::text AS version_limits,
+					v.param_schema::text AS version_param_schema,
+					pr.source_url AS price_source_url, pr.reviewed_at AS price_reviewed_at, pr.id AS price_id, pr.version_no AS price_version_no,
+					pr.unit AS price_unit,
+					pr.currency::text AS price_currency,
+					pr.fx_rate_to_cny::text AS price_fx_rate_to_cny,
+					pr.effective_from AS price_effective_from`).
+				Joins("JOIN catalog.provider AS provider ON provider.id = m.provider_id AND NOT provider.is_delete").
+				Joins(activeReleaseJoin).
+				Joins("JOIN catalog.capability AS cap ON cap.key = m.capability AND NOT cap.is_delete").
+				Joins("LEFT JOIN catalog.model_profile_version AS v ON v.id = "+publishedVer+" AND v.model_profile_id = m.id AND NOT v.is_delete").
+				Joins("LEFT JOIN catalog.provider_credential AS c ON c.provider_id = provider.id AND c.status = 'active' AND NOT c.is_delete").
+				Joins("LEFT JOIN "+saleJoin+" AS pr ON true").
+				Where("NOT m.is_delete AND m.status <> 'archived' AND provider.status <> 'archived' AND "+presetEnabled+" AND (? OR provider.region = 'domestic')", project.AllowOverseasModels).
+				Where("(? = '' OR m.model_key = ?)", input.ModelKey, input.ModelKey).
+				Where("(? = '' OR m.capability = ?)", input.Capability, input.Capability).
+				Where("(? = '' OR ? = ANY(v.modes))", input.Mode, input.Mode)
+			if input.After != nil {
+				q = q.Where("(m.model_key, m.id) > (?, ?)", input.After.Key, input.After.ID)
+			}
+			if cursor != nil {
+				q = q.Where("(m.model_key, m.id) > (?, ?)", cursor.Key, cursor.ID)
+			}
+			return q.Order("m.model_key, m.id").Limit(200)
 		}
-		baseQuery, baseArgs := query, append([]any{}, args...)
 		var scanAfter *application.ModelCatalogCursor
 		more := false
 		for {
-			batchQuery, batchArgs := baseQuery, append([]any{}, baseArgs...)
-			if scanAfter != nil {
-				batchQuery += ` AND (m.model_key,m.id)>(?,?::uuid)`
-				batchArgs = append(batchArgs, scanAfter.Key, scanAfter.ID)
-			}
-			batchQuery += ` ORDER BY m.model_key,m.id LIMIT 200`
 			var rows []modelCatalogRow
-			if err := tx.Raw(batchQuery, batchArgs...).Scan(&rows).Error; err != nil {
+			if err := buildBatchQuery(scanAfter).Scan(&rows).Error; err != nil {
 				return fmt.Errorf("read project model catalog: %w", err)
 			}
 			ids := make([]uuid.UUID, 0, len(rows))

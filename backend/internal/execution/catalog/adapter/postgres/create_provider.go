@@ -11,6 +11,7 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/domain"
 	identityapp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
 
 // CreateProviderWithAudit rechecks the live administrator and commits the
@@ -29,10 +30,12 @@ func (s *Store) CreateProviderWithAudit(ctx context.Context, actor identityapp.P
 		if err := NewStore(tx).CreateProvider(ctx, provider); err != nil {
 			return err
 		}
-		result := tx.Exec(`
-			INSERT INTO infra.outbox (id, topic, partition_key, payload)
-			VALUES (?::uuid, ?, ?, ?::jsonb)
-		`, event.ID.String(), event.Topic, event.PartitionKey, string(event.Payload))
+		result := tx.Create(&outboxInsertRow{
+			ID:           event.ID,
+			Topic:        event.Topic,
+			PartitionKey: event.PartitionKey,
+			Payload:      platformdb.JSONB(event.Payload),
+		})
 		if result.Error != nil {
 			return fmt.Errorf("insert provider audit event: %w", result.Error)
 		}
@@ -48,6 +51,15 @@ func (s *Store) CreateProviderWithAudit(ctx context.Context, actor identityapp.P
 	}
 	return saved, nil
 }
+
+type outboxInsertRow struct {
+	ID           uuid.UUID        `gorm:"column:id"`
+	Topic        string           `gorm:"column:topic"`
+	PartitionKey string           `gorm:"column:partition_key"`
+	Payload      platformdb.JSONB `gorm:"column:payload;type:jsonb"`
+}
+
+func (outboxInsertRow) TableName() string { return "infra.outbox" }
 
 type providerCreatedAuditEvent struct {
 	EventID    uuid.UUID `json:"event_id"`

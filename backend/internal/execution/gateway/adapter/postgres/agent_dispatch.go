@@ -14,6 +14,7 @@ import (
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
 
 const agentGatewayOrigin = "agent_gateway"
@@ -136,8 +137,14 @@ func AgentTextModel(tx *gorm.DB, name string, release uuid.UUID) (domain.Model, 
 		}
 		return m, nil
 	}
-	var rows []struct{ Document []byte }
-	if err := tx.Raw("SELECT document FROM ai.model_current WHERE name=? AND enabled AND document->>'protocol' IN ('chat','responses','messages') AND (? OR id=?) ORDER BY id LIMIT 2", name, release == uuid.Nil, release).Scan(&rows).Error; err != nil {
+	var rows []struct{ Document platformdb.JSONB }
+	q := tx.Table("ai.model_current").
+		Select("document").
+		Where("name = ? AND enabled AND document->>'protocol' IN ?", name, []string{"chat", "responses", "messages"})
+	if release != uuid.Nil {
+		q = q.Where("id = ?", release)
+	}
+	if err := q.Order("id").Limit(2).Scan(&rows).Error; err != nil {
 		return m, err
 	}
 	if len(rows) != 1 || json.Unmarshal(rows[0].Document, &m) != nil || m.Validate() != nil {
@@ -152,7 +159,7 @@ type agentAttempt struct {
 	Org                                 uuid.UUID
 	Scope, Actor, Project, Run, Attempt uuid.UUID
 	State, AttemptState, InputHash      string
-	Model, Route                        []byte
+	Model, Route                        platformdb.JSONB
 	InputBound, OutputLimit             int64
 	UsesTools                           bool
 	StartedAt                           time.Time
@@ -163,10 +170,16 @@ type agentAttempt struct {
 func (s *Store) originalAgentDispatch(ctx context.Context, in AgentDispatchSettleInput) (application.Dispatch, agentAttempt, error) {
 	var d application.Dispatch
 	var row agentAttempt
-	q := s.db.WithContext(ctx).Raw(`SELECT q.org_id AS org,r.scope_id AS scope,r.actor_id AS actor,r.project_id AS project,r.run_id AS run,
- r.input_hash,r.state,r.contract AS model,a.id AS attempt,a.state AS attempt_state,a.contract AS route,a.started_at,COALESCE(a.received_at,clock_timestamp()) AS received_at,a.receipt #>> '{usage,billing_received_at}' AS billing_end,
- q.input_bound,q.output_limit,q.uses_tools FROM ai.request r JOIN ai.attempt a ON a.request_id=r.id AND a.number=1
- JOIN ai.quote_snapshot q ON q.request_id=r.id WHERE r.id=? AND r.origin=?`, in.FreezeID, agentGatewayOrigin).Scan(&row)
+	q := s.db.WithContext(ctx).Table("ai.request AS r").
+		Select(`q.org_id AS org, r.scope_id AS scope, r.actor_id AS actor, r.project_id AS project, r.run_id AS run,
+			r.input_hash, r.state, r.contract AS model, a.id AS attempt, a.state AS attempt_state, a.contract AS route,
+			a.started_at, COALESCE(a.received_at, clock_timestamp()) AS received_at,
+			a.receipt #>> '{usage,billing_received_at}' AS billing_end,
+			q.input_bound, q.output_limit, q.uses_tools`).
+		Joins("JOIN ai.attempt a ON a.request_id = r.id AND a.number = 1").
+		Joins("JOIN ai.quote_snapshot q ON q.request_id = r.id").
+		Where("r.id = ? AND r.origin = ?", in.FreezeID, agentGatewayOrigin).
+		Scan(&row)
 	if q.Error != nil {
 		return d, row, q.Error
 	}

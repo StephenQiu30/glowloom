@@ -7,9 +7,11 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/taskruntime"
 )
 
@@ -30,7 +32,9 @@ func (s *Store) Queue(ctx context.Context, call domain.Call) (domain.Record, err
 		if !d.Send {
 			return nil
 		}
-		if err := tx.Exec("UPDATE ai.attempt SET state='ready' WHERE id=? AND state='sending'", d.Attempt).Error; err != nil {
+		if err := tx.Table("ai.attempt").
+			Where("id = ? AND state = ?", d.Attempt, "sending").
+			Update("state", "ready").Error; err != nil {
 			return err
 		}
 		proof := json.RawMessage(`{}`)
@@ -40,7 +44,13 @@ func (s *Store) Queue(ctx context.Context, call domain.Call) (domain.Record, err
 				return err
 			}
 		}
-		if err := tx.Exec("INSERT INTO ai.job(request_id,actor,worker_proof) VALUES(?,?::jsonb,?::jsonb) ON CONFLICT DO NOTHING", call.ID, string(mustJSON(s.actor)), string(proof)).Error; err != nil {
+		if err := tx.Table("ai.job").
+			Clauses(clause.OnConflict{DoNothing: true}).
+			Create(map[string]any{
+				"request_id":   call.ID,
+				"actor":        platformdb.MarshalJSONB(s.actor, "{}"),
+				"worker_proof": platformdb.JSONB(proof),
+			}).Error; err != nil {
 			return err
 		}
 		return taskruntime.Enqueue(ctx, tx, ExecutionKind, call.ID.String(), time.Now())
@@ -58,7 +68,7 @@ func (s *Store) ClaimQueued(ctx context.Context, call domain.Call) (application.
 		if err := s.check(ctx, tx, call.Scope, call.Project, false); err != nil {
 			return err
 		}
-		if err := tx.Exec("SELECT id FROM ai.request WHERE id=? FOR UPDATE", call.ID).Error; err != nil {
+		if err := lockRequestRow(tx, call.ID); err != nil {
 			return err
 		}
 		record, err := scanRecord(tx, call.ID)
@@ -71,10 +81,16 @@ func (s *Store) ClaimQueued(ctx context.Context, call domain.Call) (application.
 		}
 		var a struct {
 			ID       uuid.UUID
-			Contract []byte
+			Contract platformdb.JSONB
 			State    string
 		}
-		q := tx.Raw(`SELECT a.id,a.contract,a.state FROM ai.attempt a WHERE a.request_id=? ORDER BY a.number DESC LIMIT 1 FOR UPDATE`, call.ID).Scan(&a)
+		q := tx.Table("ai.attempt AS a").
+			Select("a.id, a.contract, a.state").
+			Where("a.request_id = ?", call.ID).
+			Order("a.number DESC").
+			Limit(1).
+			Clauses(clause.Locking{Strength: "UPDATE"}).
+			Scan(&a)
 		if q.Error != nil {
 			return q.Error
 		}
@@ -104,7 +120,12 @@ func (s *Store) ClaimQueued(ctx context.Context, call domain.Call) (application.
 		} else if err := originalCredential(tx, &out.Route, false, true); err != nil {
 			return err
 		}
-		if err := tx.Exec("UPDATE ai.attempt SET state='sending',claimed_at=clock_timestamp() WHERE id=?", a.ID).Error; err != nil {
+		if err := tx.Table("ai.attempt").
+			Where("id = ?", a.ID).
+			Updates(map[string]any{
+				"state":      "sending",
+				"claimed_at": gorm.Expr("clock_timestamp()"),
+			}).Error; err != nil {
 			return err
 		}
 		out.Send = true
@@ -126,21 +147,25 @@ func (s *Store) CancelQueued(ctx context.Context, call domain.Call) (domain.Reco
 		if err := s.check(ctx, tx, call.Scope, call.Project, false); err != nil {
 			return err
 		}
-		if err := tx.Exec("SELECT scope_id FROM ai.account WHERE scope_id=? FOR UPDATE", call.Scope).Error; err != nil {
+		if err := lockAccountRow(tx, call.Scope); err != nil {
 			return err
 		}
-		if err := tx.Exec("SELECT id FROM ai.request WHERE id=? FOR UPDATE", call.ID).Error; err != nil {
+		if err := lockRequestRow(tx, call.ID); err != nil {
 			return err
 		}
 		var a struct{ ID uuid.UUID }
-		q := tx.Raw("SELECT id FROM ai.attempt WHERE request_id=? AND state='ready' FOR UPDATE", call.ID).Scan(&a)
+		q := tx.Table("ai.attempt").
+			Select("id").
+			Where("request_id = ? AND state = ?", call.ID, "ready").
+			Clauses(clause.Locking{Strength: "UPDATE"}).
+			Scan(&a)
 		if q.Error != nil {
 			return q.Error
 		}
 		if q.RowsAffected != 1 {
 			return domain.ErrUnknown
 		}
-		if err := tx.Exec("UPDATE ai.attempt SET state='sending' WHERE id=?", a.ID).Error; err != nil {
+		if err := tx.Table("ai.attempt").Where("id = ?", a.ID).Update("state", "sending").Error; err != nil {
 			return err
 		}
 		inner := *s

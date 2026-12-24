@@ -8,9 +8,11 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
 	operation "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/taskruntime"
 )
 
@@ -42,7 +44,10 @@ func saveVideoReceipt(ctx context.Context, tx *gorm.DB, request, attempt uuid.UU
 	}
 	if receipt.DeliveryFailed || attemptState == "pending" || attemptState == "unknown" {
 		var original string
-		q := tx.Raw("SELECT task_id FROM ai.pending WHERE request_id=? AND attempt_id=?", request, attempt).Scan(&original)
+		q := tx.Table("ai.pending").
+			Select("task_id").
+			Where("request_id = ? AND attempt_id = ?", request, attempt).
+			Scan(&original)
 		if q.Error != nil {
 			return q.Error
 		}
@@ -67,10 +72,22 @@ func saveVideoReceipt(ctx context.Context, tx *gorm.DB, request, attempt uuid.UU
 			return domain.ErrInvalid
 		}
 	}
-	if err := tx.Exec("UPDATE ai.attempt SET receipt=?::jsonb,digest=?,state='received',received_at=clock_timestamp() WHERE id=?", string(raw), digest, attempt).Error; err != nil {
+	if err := tx.Table("ai.attempt").
+		Where("id = ?", attempt).
+		Updates(map[string]any{
+			"receipt":     platformdb.JSONB(raw),
+			"digest":      digest,
+			"state":       "received",
+			"received_at": gorm.Expr("clock_timestamp()"),
+		}).Error; err != nil {
 		return err
 	}
-	q := tx.Exec("UPDATE ai.request SET state=?,updated_at=clock_timestamp() WHERE id=? AND state IN ('sending','pending','unknown')", state, request)
+	q := tx.Table("ai.request").
+		Where("id = ? AND state IN ?", request, []string{"sending", "pending", "unknown"}).
+		Updates(map[string]any{
+			"state":      state,
+			"updated_at": gorm.Expr("clock_timestamp()"),
+		})
 	if q.Error != nil {
 		return q.Error
 	}
@@ -89,18 +106,23 @@ func deliveryReady(tx *gorm.DB, request uuid.UUID, kind string, count int, varia
 		return false, domain.ErrUnknown
 	}
 	var ready bool
-	err := tx.Raw(`SELECT count(*)=? AND min(o.ordinal)=1 AND max(o.ordinal)=?
- FROM ai.output o JOIN media.media_asset a ON a.id=o.asset_id AND a.source_ai_request_id=o.request_id AND a.sha256=o.sha256
- WHERE o.request_id=? AND o.kind=? AND o.state='ready' AND a.kind=o.kind
- AND (a.status='ready' OR (? AND a.status='processing')) AND a.moderation_status='passed' AND NOT a.is_delete`, count, count, request, kind, variable).Row().Scan(&ready)
+	err := tx.Table("ai.output AS o").
+		Select("count(*) = ? AND min(o.ordinal) = 1 AND max(o.ordinal) = ?", count, count).
+		Joins("JOIN media.media_asset a ON a.id = o.asset_id AND a.source_ai_request_id = o.request_id AND a.sha256 = o.sha256").
+		Where("o.request_id = ? AND o.kind = ? AND o.state = ? AND a.kind = o.kind", request, kind, "ready").
+		Where("(a.status = ? OR (? AND a.status = ?)) AND a.moderation_status = ? AND NOT a.is_delete", "ready", variable, "processing", "passed").
+		Row().Scan(&ready)
 	return ready, err
 }
 
 func publishSettledMedia(tx *gorm.DB, request uuid.UUID, count int) error {
-	q := tx.Exec(`UPDATE media.media_asset a SET status='ready',update_time=clock_timestamp()
-		FROM ai.output o WHERE o.request_id=? AND o.asset_id=a.id AND o.sha256=a.sha256
-		AND a.source_ai_request_id=o.request_id AND o.state='ready' AND a.status='processing'
-		AND a.moderation_status='passed' AND NOT a.is_delete`, request)
+	q := tx.Table("media.media_asset").
+		Where("source_ai_request_id = ? AND status = ? AND moderation_status = ? AND NOT is_delete", request, "processing", "passed").
+		Where("EXISTS (SELECT 1 FROM ai.output o WHERE o.request_id = ? AND o.asset_id = media.media_asset.id AND o.sha256 = media.media_asset.sha256 AND o.state = ?)", request, "ready").
+		Updates(map[string]any{
+			"status":      "ready",
+			"update_time": gorm.Expr("clock_timestamp()"),
+		})
 	if q.Error != nil {
 		return q.Error
 	}
@@ -114,8 +136,12 @@ func (s *Store) reconcileSavedUsage(ctx context.Context, tx *gorm.DB, model doma
 	if state != "unknown" && state != "released" || in.Usage == nil || in.Usage.Validate() != nil || model.VideoMetering != nil && !in.Usage.IsVideoUsage() {
 		return domain.Record{}, domain.ErrInvalid
 	}
-	var attempt struct{ Contract, Receipt []byte }
-	q := tx.Raw("SELECT contract,receipt FROM ai.attempt WHERE id=? AND request_id=? AND state='received' FOR UPDATE", in.Attempt, in.Request).Scan(&attempt)
+	var attempt struct{ Contract, Receipt platformdb.JSONB }
+	q := tx.Table("ai.attempt").
+		Select("contract, receipt").
+		Where("id = ? AND request_id = ? AND state = ?", in.Attempt, in.Request, "received").
+		Clauses(clause.Locking{Strength: "UPDATE"}).
+		Scan(&attempt)
 	if q.Error != nil {
 		return domain.Record{}, q.Error
 	}
@@ -125,8 +151,11 @@ func (s *Store) reconcileSavedUsage(ctx context.Context, tx *gorm.DB, model doma
 		original.UpstreamID != "" && in.Reference != original.UpstreamID || json.Unmarshal(attempt.Contract, &route) != nil {
 		return domain.Record{}, domain.ErrConflict
 	}
-	var raw []byte
-	if err := tx.Raw("SELECT contract->'Raw' FROM ai.quote WHERE id=?", in.Request).Row().Scan(&raw); err != nil {
+	var raw platformdb.JSONB
+	if err := tx.Table("ai.quote").
+		Select("contract->'Raw'").
+		Where("id = ?", in.Request).
+		Row().Scan(&raw); err != nil {
 		return domain.Record{}, err
 	}
 	var frozen domain.MediaInput
@@ -170,14 +199,25 @@ func (s *Store) reconcileSavedUsage(ctx context.Context, tx *gorm.DB, model doma
 		}
 	}
 	evidence := videoUsageEvidence{Reconciliation: in, PurchaseMicros: &cost}
-	if err := tx.Exec("INSERT INTO ai.reconciliation(request_id,attempt_id,actor_id,digest,evidence) VALUES(?,?,?,?,?::jsonb)", in.Request, in.Attempt, s.actor.ID, digest, string(mustJSON(evidence))).Error; err != nil {
+	if err := tx.Table("ai.reconciliation").Create(map[string]any{
+		"request_id": in.Request,
+		"attempt_id": in.Attempt,
+		"actor_id":   s.actor.ID,
+		"digest":     digest,
+		"evidence":   platformdb.MarshalJSONB(evidence, "{}"),
+	}).Error; err != nil {
 		return domain.Record{}, err
 	}
 	if state == "released" {
 		// A late invoice can only close the supplier side of a failed task.
 		return scanRecord(tx, in.Request)
 	}
-	if err := tx.Exec("UPDATE ai.request SET state='received',updated_at=clock_timestamp() WHERE id=?", in.Request).Error; err != nil {
+	if err := tx.Table("ai.request").
+		Where("id = ?", in.Request).
+		Updates(map[string]any{
+			"state":      "received",
+			"updated_at": gorm.Expr("clock_timestamp()"),
+		}).Error; err != nil {
 		return domain.Record{}, err
 	}
 	if model.RequiresDelivery() && model.Capability == "image.generate" {
@@ -223,15 +263,18 @@ func measureDeliveredVideo(tx *gorm.DB, request uuid.UUID, receipt *domain.Recei
 		ID         uuid.UUID
 		DurationMS int64
 		SHA256     string
-		Contract   []byte
+		Contract   platformdb.JSONB
 	}
-	q := tx.Raw(`SELECT a.id,m.duration_ms,o.sha256,a.contract FROM ai.attempt a
- JOIN ai.output o ON o.request_id=a.request_id
- JOIN media.media_asset m ON m.id=o.asset_id AND m.source_ai_request_id=a.request_id AND m.sha256=o.sha256
- WHERE a.request_id=? AND a.state='received' AND a.receipt->>'upstream_id'=?
- AND a.receipt->>'purchase_pending'='true' AND o.kind='video' AND o.state='ready'
- AND m.kind='video' AND (m.status='ready' OR (? AND m.status='processing')) AND m.moderation_status='passed' AND NOT m.is_delete
- AND m.duration_ms>0 FOR UPDATE OF a FOR SHARE OF o,m`, request, receipt.UpstreamID, variable).Scan(&row)
+	q := tx.Table("ai.attempt AS a").
+		Select("a.id, m.duration_ms, o.sha256, a.contract").
+		Joins("JOIN ai.output o ON o.request_id = a.request_id").
+		Joins("JOIN media.media_asset m ON m.id = o.asset_id AND m.source_ai_request_id = a.request_id AND m.sha256 = o.sha256").
+		Where("a.request_id = ? AND a.state = ? AND a.receipt->>'upstream_id' = ?", request, "received", receipt.UpstreamID).
+		Where("a.receipt->>'purchase_pending' = ? AND o.kind = ? AND o.state = ?", "true", "video", "ready").
+		Where("m.kind = ? AND (m.status = ? OR (? AND m.status = ?)) AND m.moderation_status = ? AND NOT m.is_delete", "video", "ready", variable, "processing", "passed").
+		Where("m.duration_ms > 0").
+		Clauses(clause.Locking{Strength: "UPDATE", Table: clause.Table{Name: "a", Raw: true}, Options: "FOR SHARE OF o, m"}).
+		Scan(&row)
 	if q.Error != nil || q.RowsAffected == 0 {
 		return false, q.Error
 	}
@@ -245,7 +288,9 @@ func measureDeliveredVideo(tx *gorm.DB, request uuid.UUID, receipt *domain.Recei
 		return false, err
 	}
 	raw := mustJSON(outputDurationEvidence{DurationMS: row.DurationMS, EstimatedPurchaseMicros: cost, OutputSHA256: row.SHA256})
-	q = tx.Exec("UPDATE ai.attempt SET output_duration_evidence=?::jsonb WHERE id=? AND output_duration_evidence IS NULL", string(raw), row.ID)
+	q = tx.Table("ai.attempt").
+		Where("id = ? AND output_duration_evidence IS NULL", row.ID).
+		Update("output_duration_evidence", platformdb.JSONB(raw))
 	if q.Error != nil || q.RowsAffected != 1 {
 		if q.Error != nil {
 			return false, q.Error
@@ -259,10 +304,13 @@ func measureDeliveredVideo(tx *gorm.DB, request uuid.UUID, receipt *domain.Recei
 // measured video without reopening or changing the customer's settlement.
 func (s *Store) reconcileVideoInvoice(tx *gorm.DB, in Reconciliation, digest string) (domain.Record, error) {
 	var original struct {
-		Receipt, OutputDurationEvidence []byte
+		Receipt, OutputDurationEvidence platformdb.JSONB
 	}
-	q := tx.Raw(`SELECT receipt,output_duration_evidence FROM ai.attempt
- WHERE id=? AND request_id=? AND state='received' FOR UPDATE`, in.Attempt, in.Request).Scan(&original)
+	q := tx.Table("ai.attempt").
+		Select("receipt, output_duration_evidence").
+		Where("id = ? AND request_id = ? AND state = ?", in.Attempt, in.Request, "received").
+		Clauses(clause.Locking{Strength: "UPDATE"}).
+		Scan(&original)
 	if q.Error != nil {
 		return domain.Record{}, q.Error
 	}
@@ -279,8 +327,13 @@ func (s *Store) reconcileVideoInvoice(tx *gorm.DB, in Reconciliation, digest str
 		return domain.Record{}, err
 	}
 	evidence := videoUsageEvidence{Reconciliation: in, PurchaseMicros: &cost, ReportedInvoice: true}
-	if err := tx.Exec("INSERT INTO ai.reconciliation(request_id,attempt_id,actor_id,digest,evidence) VALUES(?,?,?,?,?::jsonb)",
-		in.Request, in.Attempt, s.actor.ID, digest, string(mustJSON(evidence))).Error; err != nil {
+	if err := tx.Table("ai.reconciliation").Create(map[string]any{
+		"request_id": in.Request,
+		"attempt_id": in.Attempt,
+		"actor_id":   s.actor.ID,
+		"digest":     digest,
+		"evidence":   platformdb.MarshalJSONB(evidence, "{}"),
+	}).Error; err != nil {
 		return domain.Record{}, err
 	}
 	platform, err := validationExists(tx, in.Request)

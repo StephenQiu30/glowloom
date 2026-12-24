@@ -52,24 +52,24 @@ func (s *Store) FindBudget(ctx context.Context, actor identityapp.Principal, pro
 		if err := s.requireProject(tx, actor, projectID, false); err != nil {
 			return err
 		}
-		var owner string
-		if err := tx.Raw(`SELECT infra.runtime_owner()`).Scan(&owner).Error; err != nil {
+		owner, err := readRuntimeOwner(tx)
+		if err != nil {
 			return err
 		}
 		var result *gorm.DB
 		if owner == "execution" {
 			// Current scope/project/organization permission was checked above through
 			// the injected Creation authority. Only local budget facts are read here.
-			result = tx.Raw(`SELECT id,project_id,limit_micros,reserved_micros,settled_micros,is_overrun,revision FROM billing.budget WHERE project_id=? AND NOT is_delete`, projectID).Scan(&budget)
+			result = tx.Table("billing.budget").
+				Select("id, project_id, limit_micros, reserved_micros, settled_micros, is_overrun, revision").
+				Where("project_id = ? AND NOT is_delete", projectID).
+				Scan(&budget)
 		} else {
-			result = tx.Raw(`
-			SELECT b.id, b.project_id, b.limit_micros, b.reserved_micros,
-			       b.settled_micros, b.is_overrun, b.revision
-			FROM billing.budget AS b
-			JOIN workspace.project AS p ON p.id = b.project_id
-			WHERE b.project_id = ?::uuid AND p.org_id = ?::uuid
-			  AND NOT b.is_delete AND NOT p.is_delete
-		`, projectID.String(), actor.OrgID.String()).Scan(&budget)
+			result = tx.Table("billing.budget AS b").
+				Select("b.id, b.project_id, b.limit_micros, b.reserved_micros, b.settled_micros, b.is_overrun, b.revision").
+				Joins("JOIN workspace.project AS p ON p.id = b.project_id").
+				Where("b.project_id = ? AND p.org_id = ? AND NOT b.is_delete AND NOT p.is_delete", projectID, actor.OrgID).
+				Scan(&budget)
 		}
 		if result.Error != nil {
 			return fmt.Errorf("read budget: %w", result.Error)
@@ -98,16 +98,11 @@ func (s *Store) FindLedgerEntry(ctx context.Context, actor identityapp.Principal
 		if err := s.requireProject(tx, actor, projectID, false); err != nil {
 			return err
 		}
-		result := tx.Raw(`
-			SELECT l.id, l.project_id, l.entry_type, l.amount_micros,
-			       l.operation_id, l.episode_id, l.shot_id, l.model_key, l.region,
-			       l.orig_currency, l.orig_amount_micros, l.fx_rate::text AS fx_rate,
-			       l.note, l.create_time, l.create_by
-			FROM billing.ledger_entry AS l
-			JOIN workspace.project AS p ON p.id = l.project_id
-			WHERE l.id = ?::uuid AND l.project_id = ?::uuid AND p.org_id = ?::uuid
-			  AND NOT l.is_delete AND NOT p.is_delete
-		`, entryID.String(), projectID.String(), actor.OrgID.String()).Scan(&entry)
+		result := tx.Table("billing.ledger_entry AS l").
+			Select("l.id, l.project_id, l.entry_type, l.amount_micros, l.operation_id, l.episode_id, l.shot_id, l.model_key, l.region, l.orig_currency, l.orig_amount_micros, l.fx_rate::text AS fx_rate, l.note, l.create_time, l.create_by").
+			Joins("JOIN workspace.project AS p ON p.id = l.project_id").
+			Where("l.id = ? AND l.project_id = ? AND p.org_id = ? AND NOT l.is_delete AND NOT p.is_delete", entryID, projectID, actor.OrgID).
+			Scan(&entry)
 		if result.Error != nil {
 			return fmt.Errorf("read ledger entry: %w", result.Error)
 		}

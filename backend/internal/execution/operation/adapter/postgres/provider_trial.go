@@ -17,6 +17,7 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/domain"
 	identityapp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
 
 type trialBinding struct {
@@ -49,7 +50,7 @@ func (s *Store) CreateProviderTrialQuote(ctx context.Context, actor identityapp.
 		if err := s.requireProject(tx, actor, input.ProjectID, true); err != nil {
 			return err
 		}
-		if err := tx.Exec(`SELECT pg_advisory_xact_lock(hashtextextended(?,0))`, actor.ID.String()+"/trial.quote/"+releaseID.String()+"/"+input.RequestID.String()).Error; err != nil {
+		if err := advisoryLockByHash(tx, actor.ID.String()+"/trial.quote/"+releaseID.String()+"/"+input.RequestID.String()); err != nil {
 			return err
 		}
 		if err := lockQuoteRequest(tx, actor, input.RequestID); err != nil {
@@ -133,7 +134,14 @@ func (s *Store) CreateProviderTrialQuote(ctx context.Context, actor identityapp.
 		if err != nil {
 			return err
 		}
-		return tx.Exec(`INSERT INTO catalog.config_request(actor_id,action,target_id,request_id,fingerprint,result) VALUES(?,'trial.quote',?,?,?,?::jsonb)`, actor.ID, releaseID, input.RequestID, hex.EncodeToString(fingerprint[:]), string(receipt)).Error
+		return tx.Table("catalog.config_request").Create(map[string]any{
+			"actor_id":    actor.ID,
+			"action":      "trial.quote",
+			"target_id":   releaseID,
+			"request_id":  input.RequestID,
+			"fingerprint": hex.EncodeToString(fingerprint[:]),
+			"result":      platformdb.JSONB(receipt),
+		}).Error
 	})
 	return result, err
 }
@@ -160,17 +168,28 @@ func (s *Store) freezeTrialRelease(ctx context.Context, tx *gorm.DB, actor ident
 	if !ready {
 		return application.ErrFreeQuoteModelMissing
 	}
-	if err := tx.Exec(`INSERT INTO operation.provider_binding(operation_id,release_id) VALUES(?,?)`, op.ID, trial.ReleaseID).Error; err != nil {
+	if err := tx.Table("operation.provider_binding").Create(map[string]any{
+		"operation_id": op.ID,
+		"release_id":   trial.ReleaseID,
+	}).Error; err != nil {
 		return err
 	}
-	return tx.Exec(`INSERT INTO operation.provider_trial(operation_id,actor_id,max_charge_micros,supplier_max_micros,supplier_currency) VALUES(?,?,?,?,?)`, op.ID, actor.ID, trial.Input.MaxChargeMicros, trial.Input.SupplierMaxMicros, trial.Input.SupplierCurrency).Error
+	return tx.Table("operation.provider_trial").Create(map[string]any{
+		"operation_id":        op.ID,
+		"actor_id":            actor.ID,
+		"max_charge_micros":   trial.Input.MaxChargeMicros,
+		"supplier_max_micros": trial.Input.SupplierMaxMicros,
+		"supplier_currency":   trial.Input.SupplierCurrency,
+	}).Error
 }
 
 func (s *Store) currentTrialCatalog(ctx context.Context, tx *gorm.DB, actor identityapp.Principal, op domain.Operation, allowOverseas bool) (bool, *uuid.UUID, *uuid.UUID, error) {
 	var trial struct{ ActorID, ReleaseID uuid.UUID }
-	r := tx.Raw(`SELECT trial.actor_id,binding.release_id FROM operation.provider_trial trial
-		JOIN operation.provider_binding binding ON binding.operation_id=trial.operation_id
-		WHERE trial.operation_id=?`, op.ID).Scan(&trial)
+	r := tx.Table("operation.provider_trial trial").
+		Select("trial.actor_id, binding.release_id").
+		Joins("JOIN operation.provider_binding binding ON binding.operation_id = trial.operation_id").
+		Where("trial.operation_id = ?", op.ID).
+		Scan(&trial)
 	if r.Error != nil {
 		return false, nil, nil, r.Error
 	}
@@ -206,12 +225,15 @@ func (s *Store) ReadProviderTrialRecovery(ctx context.Context, actor identityapp
 		if err := s.requirePlatform(tx, actor); err != nil {
 			return err
 		}
-		r := tx.Raw(`SELECT op.id AS operation_id,op.project_id,receipt.request_id,op.status,trial.max_charge_micros,trial.supplier_max_micros,trial.supplier_currency
- FROM catalog.config_request receipt JOIN operation.operation op ON op.id=(receipt.result->>'operation_id')::uuid
- JOIN operation.provider_trial trial ON trial.operation_id=op.id AND trial.actor_id=receipt.actor_id
- JOIN operation.provider_binding binding ON binding.operation_id=op.id AND binding.release_id=receipt.target_id
- WHERE receipt.actor_id=? AND receipt.action='trial.quote' AND receipt.target_id=? AND NOT op.is_delete
- ORDER BY receipt.create_time DESC,op.id DESC LIMIT 1`, actor.ID, release).Scan(&result)
+		r := tx.Table("catalog.config_request receipt").
+			Select("op.id AS operation_id, op.project_id, receipt.request_id, op.status, trial.max_charge_micros, trial.supplier_max_micros, trial.supplier_currency").
+			Joins("JOIN operation.operation op ON op.id = (receipt.result->>'operation_id')::uuid").
+			Joins("JOIN operation.provider_trial trial ON trial.operation_id = op.id AND trial.actor_id = receipt.actor_id").
+			Joins("JOIN operation.provider_binding binding ON binding.operation_id = op.id AND binding.release_id = receipt.target_id").
+			Where("receipt.actor_id = ? AND receipt.action = ? AND receipt.target_id = ? AND NOT op.is_delete", actor.ID, "trial.quote", release).
+			Order("receipt.create_time DESC, op.id DESC").
+			Limit(1).
+			Scan(&result)
 		if r.Error != nil {
 			return r.Error
 		}

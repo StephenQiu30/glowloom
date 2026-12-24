@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/domain"
@@ -19,7 +20,11 @@ func (s *Store) PrepareRevocationInTransaction(ctx context.Context, tx *gorm.DB,
 		return application.SettlementFacts{}, ErrUnavailable
 	}
 	var row struct{ Status domain.Status }
-	r := tx.WithContext(ctx).Raw(`SELECT status FROM operation.operation WHERE id=? AND NOT is_delete FOR UPDATE`, id).Scan(&row)
+	r := tx.WithContext(ctx).Table("operation.operation").
+		Select("status").
+		Where("id = ? AND NOT is_delete", id).
+		Clauses(clause.Locking{Strength: "UPDATE"}).
+		Scan(&row)
 	if r.Error != nil {
 		return application.SettlementFacts{}, r.Error
 	}
@@ -60,14 +65,23 @@ func (s *Store) RecordRevocationUnknownInTransaction(ctx context.Context, tx *go
 		return ErrTransitionConflict
 	}
 	var row workflowTransitionRow
-	r := tx.WithContext(ctx).Raw(`SELECT id,project_id,batch_id,target_type,target_id,status,provider_request_key FROM operation.operation WHERE id=? AND NOT is_delete FOR UPDATE`, id).Scan(&row)
+	r := tx.WithContext(ctx).Table("operation.operation").
+		Select("id, project_id, batch_id, target_type, target_id, status, provider_request_key").
+		Where("id = ? AND NOT is_delete", id).
+		Clauses(clause.Locking{Strength: "UPDATE"}).
+		Scan(&row)
 	if r.Error != nil {
 		return r.Error
 	}
 	if r.RowsAffected != 1 {
 		return ErrNotFound
 	}
-	if err := tx.Exec(`UPDATE operation.operation SET status='unknown',update_time=now() WHERE id=?`, id).Error; err != nil {
+	if err := tx.Table("operation.operation").
+		Where("id = ?", id).
+		Updates(map[string]any{
+			"status":      "unknown",
+			"update_time": gorm.Expr("now()"),
+		}).Error; err != nil {
 		return err
 	}
 	if err := appendWorkflowTransition(tx, row, facts.Status, application.TransitionInput{OperationID: id, From: []domain.Status{facts.Status}, To: domain.StatusUnknown, Reason: "execution_authority_revoked"}, map[string]any{"provider_cost": "unresolved"}); err != nil {

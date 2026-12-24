@@ -97,7 +97,11 @@ func (h *Handler) onboardingScope(c *gin.Context) (uuid.UUID, error) {
 	}
 	actor := identityhttp.Principal(c)
 	var scope uuid.UUID
-	err := h.db.WithContext(c.Request.Context()).Raw("SELECT id FROM workspace.creation_scope WHERE owner_user_id=? AND kind='personal'", actor.ID).Row().Scan(&scope)
+	err := h.db.WithContext(c.Request.Context()).
+		Table("workspace.creation_scope").
+		Select("id").
+		Where("owner_user_id = ? AND kind = ?", actor.ID, "personal").
+		Take(&scope).Error
 	return scope, err
 }
 

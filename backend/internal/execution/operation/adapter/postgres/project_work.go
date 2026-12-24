@@ -19,9 +19,16 @@ func (s *Store) HasInflightWork(ctx context.Context, actor identityapp.Principal
 	if projectID == uuid.Nil || actor.ID == uuid.Nil || actor.OrgID == uuid.Nil {
 		return false, identityapp.ErrForbidden
 	}
-	var present bool
-	if err := s.db.WithContext(ctx).Raw(`SELECT EXISTS(SELECT 1 FROM operation.operation WHERE project_id=? AND status IN ('confirmed','submitting','submitted','succeeded','ingesting','unknown','reconciling','manual','cancelling') AND NOT is_delete)`, projectID).Scan(&present).Error; err != nil {
-		return false, fmt.Errorf("read operation project work: %w", err)
+	var found int
+	res := s.db.WithContext(ctx).Table("operation.operation").
+		Select("1").
+		Where("project_id = ? AND status IN ? AND NOT is_delete", projectID, []string{
+			"confirmed", "submitting", "submitted", "succeeded", "ingesting", "unknown", "reconciling", "manual", "cancelling",
+		}).
+		Limit(1).
+		Scan(&found)
+	if res.Error != nil {
+		return false, fmt.Errorf("read operation project work: %w", res.Error)
 	}
-	return present, nil
+	return res.RowsAffected > 0, nil
 }

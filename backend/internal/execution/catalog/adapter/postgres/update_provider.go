@@ -10,10 +10,12 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/domain"
 	identityapp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
 
 // UpdateProviderWithEvents locks the current provider and writes the new
@@ -41,14 +43,17 @@ func (s *Store) FindProviderUpdateReceipt(ctx context.Context, actor identityapp
 			return err
 		}
 		lock := actor.ID.String() + "/provider.update/" + input.ProviderID.String() + "/" + input.RequestID
-		if err := tx.Exec(`SELECT pg_advisory_xact_lock(hashtextextended(?,0))`, lock).Error; err != nil {
+		if err := advisoryXactLock(tx, lock); err != nil {
 			return err
 		}
 		var row struct {
 			Fingerprint string
-			Result      []byte
+			Result      platformdb.JSONB
 		}
-		r := tx.Raw(`SELECT fingerprint,result FROM catalog.config_request WHERE actor_id=? AND action='provider.update' AND target_id=? AND request_id=?`, actor.ID, input.ProviderID, input.RequestID).Scan(&row)
+		r := tx.Table("catalog.config_request").
+			Select("fingerprint, result").
+			Where("actor_id = ? AND action = ? AND target_id = ? AND request_id = ?", actor.ID, "provider.update", input.ProviderID, input.RequestID).
+			Scan(&row)
 		if r.Error != nil {
 			return r.Error
 		}
@@ -91,11 +96,11 @@ func (s *Store) updateProviderWithEvents(ctx context.Context, actor identityapp.
 			return err
 		}
 		var row providerRow
-		result := tx.Raw(`
-			SELECT id, logo_asset_id, key, name, adapter_key, region, status, concurrency_limit,
-			       quota_group,rate_limit_per_min, revision, create_time, update_time
-			FROM catalog.provider WHERE id = ?::uuid AND NOT is_delete FOR UPDATE
-		`, before.ID.String()).Scan(&row)
+		result := tx.Table("catalog.provider").
+			Select("id, logo_asset_id, key, name, adapter_key, region, status, concurrency_limit, quota_group, rate_limit_per_min, revision, create_time, update_time").
+			Where("id = ? AND NOT is_delete", before.ID).
+			Clauses(clause.Locking{Strength: "UPDATE"}).
+			Scan(&row)
 		if result.Error != nil {
 			return fmt.Errorf("lock provider for update: %w", result.Error)
 		}
@@ -119,10 +124,12 @@ func (s *Store) updateProviderWithEvents(ctx context.Context, actor identityapp.
 			return err
 		}
 		for _, event := range events {
-			result := tx.Exec(`
-				INSERT INTO infra.outbox (id, topic, partition_key, payload)
-				VALUES (?::uuid, ?, ?, ?::jsonb)
-			`, event.ID.String(), event.Topic, event.PartitionKey, string(event.Payload))
+			result := tx.Create(&outboxInsertRow{
+				ID:           event.ID,
+				Topic:        event.Topic,
+				PartitionKey: event.PartitionKey,
+				Payload:      platformdb.JSONB(event.Payload),
+			})
 			if result.Error != nil {
 				return fmt.Errorf("insert provider update event %s: %w", event.Topic, result.Error)
 			}

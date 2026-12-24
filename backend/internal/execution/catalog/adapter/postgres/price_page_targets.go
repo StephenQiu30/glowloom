@@ -19,12 +19,13 @@ func (s *Store) ListOfficialPricePageTargets(ctx context.Context) ([]application
 		Unit                                             *string
 		ReferenceLines                                   string
 	}
-	result := s.db.WithContext(ctx).Raw(`
-		SELECT adapter_key,provider_model_id,source_url,currency,unit,reference_lines::text AS reference_lines
-		FROM catalog.model_price_preset
-		WHERE adapter_key IN ('volcengine_ark','deepseek','openai')
-		ORDER BY adapter_key,provider_model_id
-		LIMIT ?`, maxPriceCandidateBatch+1).Scan(&rows)
+	result := s.db.WithContext(ctx).
+		Table("catalog.model_price_preset").
+		Select("adapter_key, provider_model_id, source_url, currency, unit, reference_lines::text AS reference_lines").
+		Where("adapter_key IN ?", []string{"volcengine_ark", "deepseek", "openai"}).
+		Order("adapter_key, provider_model_id").
+		Limit(maxPriceCandidateBatch + 1).
+		Scan(&rows)
 	if result.Error != nil {
 		return nil, fmt.Errorf("read official price page targets: %w", result.Error)
 	}

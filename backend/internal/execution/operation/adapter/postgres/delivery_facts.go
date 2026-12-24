@@ -12,6 +12,7 @@ import (
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/domain"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
 
 // readDeliveryReady checks the complete original result set. Supplier manifests
@@ -25,7 +26,7 @@ func (s *Store) readDeliveryReady(tx *gorm.DB, projectID, id uuid.UUID, status d
 		OutputCount                int
 		Model, Price               *uuid.UUID
 		RequestKey                 string
-		Result                     []byte
+		Result                     platformdb.JSONB
 		ReusedFromID               *uuid.UUID
 		InputHash                  string
 		QuoteMicros, SettledMicros *int64
@@ -33,10 +34,14 @@ func (s *Store) readDeliveryReady(tx *gorm.DB, projectID, id uuid.UUID, status d
 		ManagedBinding             bool
 		ProviderCalls              int64
 	}
-	if err = tx.Raw(`SELECT o.output_count,o.model_profile_version_id AS model,o.price_rule_version_id AS price,o.provider_request_key AS request_key,p.result,o.reused_from_id,o.input_hash,o.quote_micros,o.settled_micros,
- EXISTS(SELECT 1 FROM operation.provider_binding b WHERE b.operation_id=o.id) AS managed_binding,
- EXISTS(SELECT 1 FROM operation.operation_event e WHERE e.operation_id=o.id AND e.reason='reused_result' AND e.to_status='completed' AND NOT e.is_delete) AS reuse_completed,
- (SELECT count(*) FROM operation.provider_call c WHERE c.operation_id=o.id AND c.project_id=o.project_id AND NOT c.is_delete) AS provider_calls FROM operation.operation o LEFT JOIN operation.provider_result p ON p.operation_id=o.id WHERE o.id=? AND o.project_id=? AND NOT o.is_delete`, id, projectID).Scan(&op).Error; err != nil {
+	if err = tx.Table("operation.operation o").
+		Select(`o.output_count, o.model_profile_version_id AS model, o.price_rule_version_id AS price, o.provider_request_key AS request_key, p.result, o.reused_from_id, o.input_hash, o.quote_micros, o.settled_micros,
+			EXISTS(SELECT 1 FROM operation.provider_binding b WHERE b.operation_id=o.id) AS managed_binding,
+			EXISTS(SELECT 1 FROM operation.operation_event e WHERE e.operation_id=o.id AND e.reason='reused_result' AND e.to_status='completed' AND NOT e.is_delete) AS reuse_completed,
+			(SELECT count(*) FROM operation.provider_call c WHERE c.operation_id=o.id AND c.project_id=o.project_id AND NOT c.is_delete) AS provider_calls`).
+		Joins("LEFT JOIN operation.provider_result p ON p.operation_id = o.id").
+		Where("o.id = ? AND o.project_id = ? AND NOT o.is_delete", id, projectID).
+		Scan(&op).Error; err != nil {
 		return false, false, fmt.Errorf("read original delivery manifest: %w", err)
 	}
 	var manifest *application.ManagedResult
@@ -124,7 +129,7 @@ type deliveryOutput struct {
 	Sequence         int
 	Kind, Moderation string
 	Deleted          bool
-	Payload          []byte
+	Payload          platformdb.JSONB
 	AssetID          *uuid.UUID
 	Asset            *media.DeliveryAsset `gorm:"-"`
 	CreateTime       time.Time
@@ -132,9 +137,12 @@ type deliveryOutput struct {
 
 func readDeliveryOutputs(tx *gorm.DB, projectID, id uuid.UUID) ([]deliveryOutput, error) {
 	outputs := []deliveryOutput{}
-	err := tx.Raw(`SELECT id,seq_no AS sequence,kind,moderation_status AS moderation,is_delete AS deleted,media_asset_id AS asset_id,create_time,
-   CASE WHEN moderation_status IN ('passed','skipped') AND NOT is_delete THEN json_payload END AS payload
- FROM operation.operation_output WHERE operation_id=? AND project_id=? ORDER BY seq_no`, id, projectID).Scan(&outputs).Error
+	err := tx.Table("operation.operation_output").
+		Select(`id, seq_no AS sequence, kind, moderation_status AS moderation, is_delete AS deleted, media_asset_id AS asset_id, create_time,
+			CASE WHEN moderation_status IN ('passed','skipped') AND NOT is_delete THEN json_payload END AS payload`).
+		Where("operation_id = ? AND project_id = ?", id, projectID).
+		Order("seq_no").
+		Scan(&outputs).Error
 	if err != nil {
 		return nil, fmt.Errorf("read original delivery outputs: %w", err)
 	}
@@ -227,7 +235,10 @@ func (s *Store) readReusedDeliveryReady(tx *gorm.DB, identity reuseSourceIdentit
 		return false, nil
 	}
 	var source struct{ OutputCount int32 }
-	result := tx.Raw(`SELECT output_count FROM operation.operation WHERE id=? AND project_id=? AND input_hash=? AND origin<>'agent' AND status='completed'`, identity.SourceID, identity.ProjectID, identity.InputHash).Scan(&source)
+	result := tx.Table("operation.operation").
+		Select("output_count").
+		Where("id = ? AND project_id = ? AND input_hash = ? AND origin <> ? AND status = ?", identity.SourceID, identity.ProjectID, identity.InputHash, "agent", "completed").
+		Scan(&source)
 	if result.Error != nil {
 		return false, fmt.Errorf("read frozen reuse source: %w", result.Error)
 	}

@@ -54,30 +54,35 @@ func (s *Store) CreditAccounts(ctx context.Context, filter CreditAccountFilter) 
 		if err := s.check(ctx, tx, s.actor.ScopeID, uuid.Nil, true); err != nil {
 			return err
 		}
-		if err := tx.Raw("SELECT transaction_timestamp()").Row().Scan(&out.AsOf); err != nil {
+		if err := tx.Table("(SELECT 1) AS _").Select("transaction_timestamp()").Row().Scan(&out.AsOf); err != nil {
 			return err
 		}
 		out.PlatformWide = true
-		const users = ` FROM identity."user" u
-			LEFT JOIN workspace.creation_scope s ON s.owner_user_id=u.id AND s.kind='personal'
-			WHERE strpos(lower(concat_ws(' ',u.id,u.display_name,u.login_name)),lower(?))>0`
-		if err := tx.Raw(`SELECT count(*)`+users, search).Row().Scan(&out.Total); err != nil {
+		baseUsers := func() *gorm.DB {
+			return tx.Table(`identity."user" AS u`).
+				Joins("LEFT JOIN workspace.creation_scope s ON s.owner_user_id = u.id AND s.kind = 'personal'").
+				Where("strpos(lower(concat_ws(' ', u.id, u.display_name, u.login_name)), lower(?)) > 0", search)
+		}
+		if err := baseUsers().Count(&out.Total).Error; err != nil {
 			return err
 		}
-		return tx.Raw(`WITH page AS (
-			SELECT u.id AS user_id,s.id AS scope_id,u.display_name AS label,u.login_name AS login,
-				u.status,u.is_delete AS deleted,u.create_time`+users+`
-			ORDER BY u.create_time DESC,u.id DESC LIMIT ? OFFSET ?)
-			SELECT p.user_id,p.scope_id,p.label,p.login,p.status,p.deleted,
-				coalesce(a.available,0)::text AS available,coalesce(a.held,0)::text AS held,
-				coalesce(usage.spent,0)::text AS spent
-			FROM page p LEFT JOIN ai.account a ON a.scope_id=p.scope_id
-			LEFT JOIN LATERAL (
+		pageSub := baseUsers().
+			Select("u.id AS user_id, s.id AS scope_id, u.display_name AS label, u.login_name AS login, u.status, u.is_delete AS deleted, u.create_time").
+			Order("u.create_time DESC, u.id DESC").
+			Limit(filter.Limit).
+			Offset((filter.Page - 1) * filter.Limit)
+		return tx.Table("(?) AS p", pageSub).
+			Select(`p.user_id, p.scope_id, p.label, p.login, p.status, p.deleted,
+				coalesce(a.available, 0)::text AS available, coalesce(a.held, 0)::text AS held,
+				coalesce(usage.spent, 0)::text AS spent`).
+			Joins("LEFT JOIN ai.account a ON a.scope_id = p.scope_id").
+			Joins(`LEFT JOIN LATERAL (
 				SELECT sum(e.spent_delta) AS spent FROM ai.credit_activity e
-				WHERE e.scope_id=p.scope_id AND e.kind='settle'
+				WHERE e.scope_id = p.scope_id AND e.kind = 'settle'
 					AND e.created_at BETWEEN `+flowStart+` AND transaction_timestamp()
-			) usage ON true ORDER BY p.create_time DESC,p.user_id DESC`,
-			search, filter.Limit, (filter.Page-1)*filter.Limit, out.AsOf, filter.Days).Scan(&out.Items).Error
+			) usage ON true`, out.AsOf, filter.Days).
+			Order("p.create_time DESC, p.user_id DESC").
+			Scan(&out.Items).Error
 	})
 	return out, err
 }

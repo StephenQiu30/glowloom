@@ -9,12 +9,12 @@ import (
 
 // LockBatchDecision serializes confirmation and cancellation before child locks.
 func LockBatchDecision(tx *gorm.DB, id uuid.UUID) error {
-	return tx.Exec("SELECT pg_advisory_xact_lock(hashtextextended(?,0))", "ai.batch/"+id.String()).Error
+	return advisoryLock(tx, "ai.batch/"+id.String())
 }
 
 // LockBatchRequest serializes a quote key before the batch exists.
 func LockBatchRequest(ctx context.Context, tx *gorm.DB, scope uuid.UUID, key string) error {
-	return tx.WithContext(ctx).Exec("SELECT pg_advisory_xact_lock(hashtextextended(?,0))", scope.String()+"/batch/"+key).Error
+	return advisoryLock(tx.WithContext(ctx), scope.String()+"/batch/"+key)
 }
 
 // BatchQuoteRecord is the immutable batch and its original public receipt.

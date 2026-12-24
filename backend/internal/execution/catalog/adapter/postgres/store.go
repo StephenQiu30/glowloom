@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/domain"
@@ -58,12 +59,16 @@ func (s *Store) CreateProvider(ctx context.Context, provider domain.Provider) er
 	if provider.Revision != 1 || provider.Status != domain.ProviderActive {
 		return domain.ErrInvalidProvider
 	}
-	result := s.db.WithContext(ctx).Exec(`
-		INSERT INTO catalog.provider
-		  (id, key, name, adapter_key, region, status, concurrency_limit, rate_limit_per_min)
-		VALUES (?::uuid, ?, ?, ?, ?, ?, ?, ?)
-	`, provider.ID.String(), provider.Key, provider.Name, provider.AdapterKey,
-		string(provider.Region), string(provider.Status), provider.ConcurrencyLimit, provider.RateLimitPerMin)
+	result := s.db.WithContext(ctx).Create(&providerInsertRow{
+		ID:               provider.ID,
+		Key:              provider.Key,
+		Name:             provider.Name,
+		AdapterKey:       provider.AdapterKey,
+		Region:           string(provider.Region),
+		Status:           string(provider.Status),
+		ConcurrencyLimit: provider.ConcurrencyLimit,
+		RateLimitPerMin:  provider.RateLimitPerMin,
+	})
 	if result.Error != nil {
 		var pgErr *pgconn.PgError
 		if errors.As(result.Error, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == "provider_key_key" {
@@ -83,11 +88,11 @@ func (s *Store) FindProvider(ctx context.Context, providerID uuid.UUID) (domain.
 		return domain.Provider{}, ErrProviderNotFound
 	}
 	var row providerRow
-	result := s.db.WithContext(ctx).Raw(`
-		SELECT id, logo_asset_id, current_config_version_id, key, name, adapter_key, region, status, concurrency_limit,
-		       quota_group,rate_limit_per_min, revision, create_time, update_time
-		FROM catalog.provider WHERE id = ?::uuid AND NOT is_delete
-	`, providerID.String()).Scan(&row)
+	result := s.db.WithContext(ctx).
+		Table("catalog.provider").
+		Select("id, logo_asset_id, current_config_version_id, key, name, adapter_key, region, status, concurrency_limit, quota_group, rate_limit_per_min, revision, create_time, update_time").
+		Where("id = ? AND NOT is_delete", providerID).
+		Scan(&row)
 	if result.Error != nil {
 		return domain.Provider{}, fmt.Errorf("find provider: %w", result.Error)
 	}
@@ -105,13 +110,18 @@ func (s *Store) UpdateProvider(ctx context.Context, provider domain.Provider, ex
 	if expectedRevision < 1 || provider.Revision != expectedRevision+1 {
 		return domain.ErrInvalidProvider
 	}
-	result := s.db.WithContext(ctx).Exec(`
-		UPDATE catalog.provider
-		SET quota_group=?, name = ?, status = ?, concurrency_limit = ?, rate_limit_per_min = ?,
-		    revision = revision + 1, update_time = now()
-		WHERE id = ?::uuid AND revision = ? AND NOT is_delete
-	`, provider.QuotaGroup, provider.Name, string(provider.Status), provider.ConcurrencyLimit, provider.RateLimitPerMin,
-		provider.ID.String(), expectedRevision)
+	result := s.db.WithContext(ctx).
+		Table("catalog.provider").
+		Where("id = ? AND revision = ? AND NOT is_delete", provider.ID, expectedRevision).
+		Updates(map[string]any{
+			"quota_group":        provider.QuotaGroup,
+			"name":               provider.Name,
+			"status":             string(provider.Status),
+			"concurrency_limit":  provider.ConcurrencyLimit,
+			"rate_limit_per_min": provider.RateLimitPerMin,
+			"revision":           gorm.Expr("revision + 1"),
+			"update_time":        gorm.Expr("now()"),
+		})
 	if result.Error != nil {
 		return fmt.Errorf("update provider: %w", result.Error)
 	}
@@ -139,20 +149,24 @@ func replaceCredentialInTx(tx *gorm.DB, credential domain.Credential) error {
 	if err := requireCredentialProvider(tx, credential.ProviderID); err != nil {
 		return err
 	}
-	result := tx.Exec(`
-			UPDATE catalog.provider_credential
-			SET status = 'draining', update_time = now()
-			WHERE provider_id = ?::uuid AND status = 'active' AND NOT is_delete
-		`, credential.ProviderID.String())
+	result := tx.Table("catalog.provider_credential").
+		Where("provider_id = ? AND status = ? AND NOT is_delete", credential.ProviderID, "active").
+		Updates(map[string]any{
+			"status":      "draining",
+			"update_time": gorm.Expr("now()"),
+		})
 	if result.Error != nil {
 		return fmt.Errorf("disable previous credential: %w", result.Error)
 	}
-	result = tx.Exec(`
-			INSERT INTO catalog.provider_credential
-			  (id, provider_id, label, ciphertext, key_id, last4, status)
-			VALUES (?::uuid, ?::uuid, ?, ?::bytea, ?, ?, 'active')
-		`, credential.ID.String(), credential.ProviderID.String(), credential.Label,
-		credential.Ciphertext, credential.KeyID, credential.Last4)
+	result = tx.Create(&credentialInsertRow{
+		ID:         credential.ID,
+		ProviderID: credential.ProviderID,
+		Label:      credential.Label,
+		Ciphertext: credential.Ciphertext,
+		KeyID:      credential.KeyID,
+		Last4:      credential.Last4,
+		Status:     "active",
+	})
 	if result.Error != nil {
 		return fmt.Errorf("insert encrypted credential: %w", result.Error)
 	}
@@ -168,14 +182,12 @@ func (s *Store) FindActiveCredential(ctx context.Context, providerID uuid.UUID) 
 		return domain.Credential{}, ErrCredentialNotFound
 	}
 	var row credentialRow
-	result := s.db.WithContext(ctx).Raw(`
-		SELECT c.id, c.provider_id, c.label, c.ciphertext, c.key_id, c.last4,
-		       c.status, c.last_tested_at, c.last_test_result, c.create_time, c.update_time
-		FROM catalog.provider_credential AS c
-		JOIN catalog.provider AS p ON p.id = c.provider_id
-		WHERE c.provider_id = ?::uuid AND c.status = 'active' AND NOT c.is_delete
-		  AND p.status = 'active' AND NOT p.is_delete
-	`, providerID.String()).Scan(&row)
+	result := s.db.WithContext(ctx).
+		Table("catalog.provider_credential AS c").
+		Select("c.id, c.provider_id, c.label, c.ciphertext, c.key_id, c.last4, c.status, c.last_tested_at, c.last_test_result, c.create_time, c.update_time").
+		Joins("JOIN catalog.provider AS p ON p.id = c.provider_id").
+		Where("c.provider_id = ? AND c.status = ? AND NOT c.is_delete AND p.status = ? AND NOT p.is_delete", providerID, "active", "active").
+		Scan(&row)
 	if result.Error != nil {
 		return domain.Credential{}, fmt.Errorf("find active credential: %w", result.Error)
 	}
@@ -192,21 +204,23 @@ func (s *Store) DisableCredential(ctx context.Context, providerID, credentialID 
 	}
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var locked int
-		result := tx.Raw(`
-			SELECT 1 FROM catalog.provider WHERE id = ?::uuid AND NOT is_delete FOR UPDATE
-		`, providerID.String()).Scan(&locked)
+		result := tx.Table("catalog.provider").
+			Select("1").
+			Where("id = ? AND NOT is_delete", providerID).
+			Clauses(clause.Locking{Strength: "UPDATE"}).
+			Scan(&locked)
 		if result.Error != nil {
 			return fmt.Errorf("lock provider for credential disable: %w", result.Error)
 		}
 		if result.RowsAffected == 0 {
 			return ErrProviderNotFound
 		}
-		result = tx.Exec(`
-			UPDATE catalog.provider_credential
-			SET status = 'disabled', update_time = now()
-			WHERE id = ?::uuid AND provider_id = ?::uuid
-			  AND status = 'active' AND NOT is_delete
-		`, credentialID.String(), providerID.String())
+		result = tx.Table("catalog.provider_credential").
+			Where("id = ? AND provider_id = ? AND status = ? AND NOT is_delete", credentialID, providerID, "active").
+			Updates(map[string]any{
+				"status":      "disabled",
+				"update_time": gorm.Expr("now()"),
+			})
 		if result.Error != nil {
 			return fmt.Errorf("disable credential: %w", result.Error)
 		}
@@ -216,6 +230,32 @@ func (s *Store) DisableCredential(ctx context.Context, providerID, credentialID 
 		return nil
 	})
 }
+
+type providerInsertRow struct {
+	ID               uuid.UUID  `gorm:"column:id"`
+	Key              string     `gorm:"column:key"`
+	Name             string     `gorm:"column:name"`
+	AdapterKey       string     `gorm:"column:adapter_key"`
+	Region           string     `gorm:"column:region"`
+	Status           string     `gorm:"column:status"`
+	ConcurrencyLimit int        `gorm:"column:concurrency_limit"`
+	RateLimitPerMin  int        `gorm:"column:rate_limit_per_min"`
+	LogoAssetID      *uuid.UUID `gorm:"column:logo_asset_id"`
+}
+
+func (providerInsertRow) TableName() string { return "catalog.provider" }
+
+type credentialInsertRow struct {
+	ID         uuid.UUID `gorm:"column:id"`
+	ProviderID uuid.UUID `gorm:"column:provider_id"`
+	Label      string    `gorm:"column:label"`
+	Ciphertext []byte    `gorm:"column:ciphertext"`
+	KeyID      string    `gorm:"column:key_id"`
+	Last4      string    `gorm:"column:last4"`
+	Status     string    `gorm:"column:status"`
+}
+
+func (credentialInsertRow) TableName() string { return "catalog.provider_credential" }
 
 type providerRow struct {
 	LogoAssetID            *uuid.UUID
@@ -280,11 +320,14 @@ func requireCredentialProvider(tx *gorm.DB, providerID uuid.UUID) error {
 		ID                uuid.UUID
 		EmergencyDisabled bool
 	}
-	result := tx.Raw(`SELECT preset.id,preset.emergency_disabled FROM catalog.provider p
- JOIN catalog.provider_config_version c ON c.id=p.current_config_version_id
- JOIN catalog.provider_preset_version v ON v.id=c.preset_version_id
- JOIN catalog.provider_preset preset ON preset.id=v.preset_id
- WHERE p.id=? FOR SHARE OF preset`, providerID).Scan(&preset)
+	result := tx.Table("catalog.provider AS p").
+		Select("preset.id, preset.emergency_disabled").
+		Joins("JOIN catalog.provider_config_version AS c ON c.id = p.current_config_version_id").
+		Joins("JOIN catalog.provider_preset_version AS v ON v.id = c.preset_version_id").
+		Joins("JOIN catalog.provider_preset AS preset ON preset.id = v.preset_id").
+		Where("p.id = ?", providerID).
+		Clauses(clause.Locking{Strength: "SHARE", Table: clause.Table{Name: "preset"}}).
+		Scan(&preset)
 	if result.Error != nil {
 		return result.Error
 	}
@@ -295,7 +338,11 @@ func requireCredentialProvider(tx *gorm.DB, providerID uuid.UUID) error {
 		Status                 string
 		CurrentConfigVersionID *uuid.UUID
 	}
-	result = tx.Raw(`SELECT status,current_config_version_id FROM catalog.provider WHERE id=? AND NOT is_delete FOR UPDATE`, providerID).Scan(&provider)
+	result = tx.Table("catalog.provider").
+		Select("status, current_config_version_id").
+		Where("id = ? AND NOT is_delete", providerID).
+		Clauses(clause.Locking{Strength: "UPDATE"}).
+		Scan(&provider)
 	if result.Error != nil {
 		return result.Error
 	}

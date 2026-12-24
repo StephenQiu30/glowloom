@@ -31,16 +31,18 @@ func (s *Store) RequestLog(ctx context.Context, id uuid.UUID) ([]RequestLogRow, 
 		if id != uuid.Nil {
 			selectRows = selectRows.Where("id=?", id)
 		}
-		return tx.Raw(`SELECT r.*,
- (SELECT count(*) FROM ai.attempt a WHERE a.request_id=r.id) AS attempts,
- COALESCE((SELECT string_agg(COALESCE(ch.name,s.name,left(a.route_id::text,8)),' → ' ORDER BY a.number)
- FROM ai.attempt a LEFT JOIN ai.credential c ON c.id=a.legacy_credential_id
- LEFT JOIN ai.model_release l ON l.id=a.release_id
- LEFT JOIN ai.route_verification v ON v.id=l.verification_id
- LEFT JOIN ai.channel ch ON ch.id=v.channel_id
- LEFT JOIN ai.supplier_account s ON s.id=c.supplier_id WHERE a.request_id=r.id),'') AS suppliers,
- (SELECT sum(m.spent_delta) FROM ai.money_event m WHERE m.request_id=r.id AND m.kind='settle') AS charged
- FROM (?) r ORDER BY r.created_at DESC,r.id DESC`, selectRows).Scan(&rows).Error
+		return tx.Table("(?) AS r", selectRows).
+			Select(`r.*,
+				(SELECT count(*) FROM ai.attempt a WHERE a.request_id=r.id) AS attempts,
+				COALESCE((SELECT string_agg(COALESCE(ch.name,s.name,left(a.route_id::text,8)),' → ' ORDER BY a.number)
+					FROM ai.attempt a LEFT JOIN ai.credential c ON c.id=a.legacy_credential_id
+					LEFT JOIN ai.model_release l ON l.id=a.release_id
+					LEFT JOIN ai.route_verification v ON v.id=l.verification_id
+					LEFT JOIN ai.channel ch ON ch.id=v.channel_id
+					LEFT JOIN ai.supplier_account s ON s.id=c.supplier_id WHERE a.request_id=r.id),'') AS suppliers,
+				(SELECT sum(m.spent_delta) FROM ai.money_event m WHERE m.request_id=r.id AND m.kind='settle') AS charged`).
+			Order("r.created_at DESC, r.id DESC").
+			Scan(&rows).Error
 	})
 	return rows, err
 }

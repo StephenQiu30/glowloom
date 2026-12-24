@@ -7,10 +7,12 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/domain"
 	identityapp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
 
 // FindCredentialForAdmin returns only safe metadata of the current credential.
@@ -25,22 +27,22 @@ func (s *Store) FindCredentialForAdmin(ctx context.Context, actor identityapp.Pr
 			return err
 		}
 		var provider int
-		result := tx.Raw(`
-			SELECT 1 FROM catalog.provider WHERE id = ?::uuid AND NOT is_delete FOR SHARE
-		`, providerID.String()).Scan(&provider)
+		result := tx.Table("catalog.provider").
+			Select("1").
+			Where("id = ? AND NOT is_delete", providerID).
+			Clauses(clause.Locking{Strength: "SHARE"}).
+			Scan(&provider)
 		if result.Error != nil {
 			return fmt.Errorf("read provider for credential disable: %w", result.Error)
 		}
 		if result.RowsAffected != 1 {
 			return ErrProviderNotFound
 		}
-		result = tx.Raw(`
-			SELECT c.id, c.provider_id, c.last4
-			FROM catalog.provider_credential AS c
-			WHERE c.id = ?::uuid AND c.provider_id = ?::uuid
-			  AND NOT c.is_delete
-			FOR SHARE
-		`, credentialID.String(), providerID.String()).Scan(&target)
+		result = tx.Table("catalog.provider_credential AS c").
+			Select("c.id, c.provider_id, c.last4").
+			Where("c.id = ? AND c.provider_id = ? AND NOT c.is_delete", credentialID, providerID).
+			Clauses(clause.Locking{Strength: "SHARE"}).
+			Scan(&target)
 		if result.Error != nil {
 			return fmt.Errorf("read current credential metadata: %w", result.Error)
 		}
@@ -71,9 +73,11 @@ func (s *Store) disableCredentialWithEventsOnce(ctx context.Context, actor ident
 			return err
 		}
 		var provider int
-		result := tx.Raw(`
-			SELECT 1 FROM catalog.provider WHERE id = ?::uuid AND NOT is_delete FOR UPDATE
-		`, target.ProviderID.String()).Scan(&provider)
+		result := tx.Table("catalog.provider").
+			Select("1").
+			Where("id = ? AND NOT is_delete", target.ProviderID).
+			Clauses(clause.Locking{Strength: "UPDATE"}).
+			Scan(&provider)
 		if result.Error != nil {
 			return fmt.Errorf("lock provider for credential disable: %w", result.Error)
 		}
@@ -81,22 +85,23 @@ func (s *Store) disableCredentialWithEventsOnce(ctx context.Context, actor ident
 			return ErrProviderNotFound
 		}
 		var last4 string
-		result = tx.Raw(`
-			SELECT last4 FROM catalog.provider_credential
-			WHERE id = ?::uuid AND provider_id = ?::uuid AND status IN ('active','draining','disabled')
-			  AND NOT is_delete FOR UPDATE
-		`, target.ID.String(), target.ProviderID.String()).Scan(&last4)
+		result = tx.Table("catalog.provider_credential").
+			Select("last4").
+			Where("id = ? AND provider_id = ? AND status IN ? AND NOT is_delete", target.ID, target.ProviderID, []string{"active", "draining", "disabled"}).
+			Clauses(clause.Locking{Strength: "UPDATE"}).
+			Scan(&last4)
 		if result.Error != nil {
 			return fmt.Errorf("lock current credential for disable: %w", result.Error)
 		}
 		if result.RowsAffected != 1 || last4 != target.Last4 {
 			return ErrCredentialNotFound
 		}
-		result = tx.Exec(`
-			UPDATE catalog.provider_credential
-			SET status = 'disabled', update_time = now()
-			WHERE id = ?::uuid AND provider_id = ?::uuid AND status IN ('active','draining','disabled') AND NOT is_delete
-		`, target.ID.String(), target.ProviderID.String())
+		result = tx.Table("catalog.provider_credential").
+			Where("id = ? AND provider_id = ? AND status IN ? AND NOT is_delete", target.ID, target.ProviderID, []string{"active", "draining", "disabled"}).
+			Updates(map[string]any{
+				"status":      "disabled",
+				"update_time": gorm.Expr("now()"),
+			})
 		if result.Error != nil {
 			return fmt.Errorf("disable current credential: %w", result.Error)
 		}
@@ -104,10 +109,12 @@ func (s *Store) disableCredentialWithEventsOnce(ctx context.Context, actor ident
 			return ErrCredentialNotFound
 		}
 		for _, event := range events {
-			result = tx.Exec(`
-				INSERT INTO infra.outbox (id, topic, partition_key, payload)
-				VALUES (?::uuid, ?, ?, ?::jsonb)
-			`, event.ID.String(), event.Topic, event.PartitionKey, string(event.Payload))
+			result = tx.Create(&outboxInsertRow{
+				ID:           event.ID,
+				Topic:        event.Topic,
+				PartitionKey: event.PartitionKey,
+				Payload:      platformdb.JSONB(event.Payload),
+			})
 			if result.Error != nil {
 				return fmt.Errorf("insert credential disable event %s: %w", event.Topic, result.Error)
 			}
@@ -116,11 +123,10 @@ func (s *Store) disableCredentialWithEventsOnce(ctx context.Context, actor ident
 			}
 		}
 		var row credentialRow
-		result = tx.Raw(`
-			SELECT id, provider_id, label, last4, status, last_tested_at,
-			       last_test_result, create_time, update_time
-			FROM catalog.provider_credential WHERE id = ?::uuid AND NOT is_delete
-		`, target.ID.String()).Scan(&row)
+		result = tx.Table("catalog.provider_credential").
+			Select("id, provider_id, label, last4, status, last_tested_at, last_test_result, create_time, update_time").
+			Where("id = ? AND NOT is_delete", target.ID).
+			Scan(&row)
 		if result.Error != nil {
 			return fmt.Errorf("read disabled credential summary: %w", result.Error)
 		}

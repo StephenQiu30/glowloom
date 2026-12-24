@@ -6,6 +6,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/domain"
@@ -31,12 +32,14 @@ func originalDeliveryPaid(outcome application.BillingOutcome) bool {
 // readOriginalDeliveryEvidence verifies the frozen original dispatch and outputs.
 func readOriginalDeliveryEvidence(tx *gorm.DB, projectID, id uuid.UUID) (bool, error) {
 	var found int
-	read := tx.Raw(`SELECT 1 FROM operation.operation o
- JOIN operation.provider_result pr ON pr.operation_id=o.id AND pr.result->>'state'='succeeded'
- JOIN catalog.model_profile_version v ON v.id=o.model_profile_version_id AND v.moderation='provider'
- WHERE o.id=? AND o.project_id=? AND o.status IN ? AND NOT o.is_delete
- AND EXISTS(SELECT 1 FROM operation.provider_call c WHERE c.operation_id=o.id AND c.project_id=o.project_id AND c.action='submit' AND c.attempt=1 AND c.dispatch_started_at IS NOT NULL AND c.request_key=o.provider_request_key AND c.model_profile_version_id=o.model_profile_version_id AND c.price_rule_version_id=o.price_rule_version_id AND c.request_summary->>'dispatch_contract'='v1' AND NOT c.is_delete)
- AND NOT EXISTS(SELECT 1 FROM operation.operation_output ot WHERE ot.operation_id=o.id AND ot.project_id=o.project_id AND (ot.is_delete OR ot.moderation_status='rejected'))`, id, projectID, originalDeliveryStates[:]).Scan(&found)
+	read := tx.Table("operation.operation o").
+		Select("1").
+		Joins("JOIN operation.provider_result pr ON pr.operation_id = o.id AND pr.result->>'state' = 'succeeded'").
+		Joins("JOIN catalog.model_profile_version v ON v.id = o.model_profile_version_id AND v.moderation = 'provider'").
+		Where("o.id = ? AND o.project_id = ? AND o.status IN ? AND NOT o.is_delete", id, projectID, originalDeliveryStates[:]).
+		Where("EXISTS(SELECT 1 FROM operation.provider_call c WHERE c.operation_id=o.id AND c.project_id=o.project_id AND c.action='submit' AND c.attempt=1 AND c.dispatch_started_at IS NOT NULL AND c.request_key=o.provider_request_key AND c.model_profile_version_id=o.model_profile_version_id AND c.price_rule_version_id=o.price_rule_version_id AND c.request_summary->>'dispatch_contract'='v1' AND NOT c.is_delete)").
+		Where("NOT EXISTS(SELECT 1 FROM operation.operation_output ot WHERE ot.operation_id=o.id AND ot.project_id=o.project_id AND (ot.is_delete OR ot.moderation_status='rejected'))").
+		Scan(&found)
 	return read.Error == nil && read.RowsAffected == 1, read.Error
 }
 
@@ -49,7 +52,10 @@ func (s *Store) OriginalDeliveryRecoveryRequired(ctx context.Context, d applicat
 	var terminal bool
 	err := taskruntime.Transaction(ctx, s.db, func(tx *gorm.DB) error {
 		var status domain.Status
-		if err := tx.Raw(`SELECT status FROM operation.operation WHERE id=? AND project_id=? AND NOT is_delete`, d.TargetID, d.ProjectID).Scan(&status).Error; err != nil {
+		if err := tx.Table("operation.operation").
+			Select("status").
+			Where("id = ? AND project_id = ? AND NOT is_delete", d.TargetID, d.ProjectID).
+			Scan(&status).Error; err != nil {
 			return err
 		}
 		terminal = status.IsTerminal()
@@ -89,9 +95,11 @@ func (s *Store) lockOriginalDelivery(tx *gorm.DB, d application.WorkflowControlD
 		return originalDeliverySource{}, err
 	}
 	var source originalDeliverySource
-	locked := tx.Raw(`SELECT project_id,id AS operation_id,model_profile_version_id,price_rule_version_id,
-		provider_request_key AS request_key,1 AS attempt,'submit' AS action,capability,status
-		FROM operation.operation WHERE id=? AND project_id=? AND NOT is_delete FOR UPDATE`, d.TargetID, d.ProjectID).Scan(&source)
+	locked := tx.Table("operation.operation").
+		Select("project_id, id AS operation_id, model_profile_version_id, price_rule_version_id, provider_request_key AS request_key, 1 AS attempt, 'submit' AS action, capability, status").
+		Where("id = ? AND project_id = ? AND NOT is_delete", d.TargetID, d.ProjectID).
+		Clauses(clause.Locking{Strength: "UPDATE"}).
+		Scan(&source)
 	if locked.Error != nil {
 		return originalDeliverySource{}, locked.Error
 	}
@@ -119,8 +127,11 @@ func (s *Store) lockOriginalDelivery(tx *gorm.DB, d application.WorkflowControlD
 // record retention. Never reconstruct a session for a legacy unbound intent.
 func (s *Store) requireRecoveryRequester(tx *gorm.DB, d application.WorkflowControlDelivery) error {
 	var actor identity.Principal
-	r := tx.Raw(`SELECT (detail->>'session_id')::uuid AS session_id,(detail->>'scope_id')::uuid AS scope_id,(detail->>'credential_epoch')::bigint AS credential_epoch
- FROM operation.operation_event WHERE operation_id=? AND reason='user_recover_requested' AND detail->>'event_id'=? AND detail->>'request_id'=? AND detail->>'actor_id'=? AND NOT is_delete`, d.TargetID, d.EventID.String(), d.RequestID.String(), d.ActorID.String()).Scan(&actor)
+	r := tx.Table("operation.operation_event").
+		Select("(detail->>'session_id')::uuid AS session_id, (detail->>'scope_id')::uuid AS scope_id, (detail->>'credential_epoch')::bigint AS credential_epoch").
+		Where("operation_id = ? AND reason = ? AND detail->>'event_id' = ? AND detail->>'request_id' = ? AND detail->>'actor_id' = ? AND NOT is_delete",
+			d.TargetID, "user_recover_requested", d.EventID.String(), d.RequestID.String(), d.ActorID.String()).
+		Scan(&actor)
 	if r.Error != nil {
 		return r.Error
 	}

@@ -293,7 +293,7 @@ func (s *Store) ReadPublicTask(ctx context.Context, actor identityapp.Principal,
 			if row.AssetID != nil && row.Asset != nil && row.Asset.Revision > 0 {
 				output.MediaAssetRevision = row.Asset.Revision
 			}
-			output.IncludeReviewedText(result.Capability, displayStatus, row.Payload)
+			output.IncludeReviewedText(result.Capability, displayStatus, json.RawMessage(row.Payload))
 			result.Outputs = append(result.Outputs, output)
 		}
 		if (result.Status == "completed" || terminalDeliveryAllowed && result.BillingOutcome.DeliveryState == "ready") && result.Capability == "audio.generate" && result.Mode == "omni_audio" && slices.ContainsFunc(outputs, func(row deliveryOutput) bool {

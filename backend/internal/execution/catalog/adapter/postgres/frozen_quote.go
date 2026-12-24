@@ -4,6 +4,8 @@ import (
 	"context"
 
 	"github.com/google/uuid"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/domain"
@@ -21,11 +23,14 @@ func (s *Store) LockManagedQuoteRelease(ctx context.Context, modelVersionID uuid
 		Endpoint   string
 		ReleaseID  uuid.UUID
 	}
-	err = tx.Raw(`SELECT provider.adapter_key,coalesce(v.limits->>'provider_endpoint','') AS endpoint,published.id AS release_id
-		FROM catalog.model_profile_version v JOIN catalog.model_profile m ON m.id=v.model_profile_id
-		JOIN catalog.provider provider ON provider.id=m.provider_id
-		`+activeReleaseJoin+` AND published.model_version_id=v.id AND published.price_version_id=?
-		WHERE v.id=? FOR SHARE OF m,provider`, priceVersionID, modelVersionID).Scan(&row).Error
+	err = tx.Table("catalog.model_profile_version AS v").
+		Select("provider.adapter_key, coalesce(v.limits->>'provider_endpoint', '') AS endpoint, published.id AS release_id").
+		Joins("JOIN catalog.model_profile AS m ON m.id = v.model_profile_id").
+		Joins("JOIN catalog.provider AS provider ON provider.id = m.provider_id").
+		Joins(activeReleaseJoin+" AND published.model_version_id = v.id AND published.price_version_id = ?", priceVersionID).
+		Where("v.id = ?", modelVersionID).
+		Clauses(clause.Locking{Strength: "SHARE", Table: clause.Table{Name: "m, provider", Raw: true}}).
+		Scan(&row).Error
 	if err != nil {
 		return nil, err
 	}
@@ -56,27 +61,32 @@ func (s *Store) FrozenSaleAvailable(ctx context.Context, sale application.Frozen
 	if err != nil {
 		return false, err
 	}
-	var ready bool
+	var exists int
 	if sale.PoolVersionID != uuid.Nil {
-		err := tx.Raw(`SELECT EXISTS(SELECT 1 FROM catalog.route_pool_ready ready
- JOIN catalog.model_release r ON r.id=ready.primary_release_id
- JOIN catalog.model_profile m ON m.id=r.model_id AND m.capability=?
- JOIN catalog.provider p ON p.id=m.provider_id AND NOT p.is_delete AND p.status<>'archived'
- JOIN catalog.provider_config_version cfg ON cfg.id=r.config_version_id
- JOIN catalog.provider_preset_version pv ON pv.id=cfg.preset_version_id
- JOIN catalog.provider_preset ps ON ps.id=pv.preset_id AND NOT ps.emergency_disabled AND NOT ps.archived
- WHERE ready.version_id=? AND ready.mode=? AND r.id=? AND r.model_version_id=?
- AND r.price_version_id=? AND (p.region='domestic' OR ?))`, sale.Capability, sale.PoolVersionID, sale.Mode,
-			sale.ReleaseID, sale.ModelVersionID, sale.PriceVersionID, sale.AllowOverseas).Row().Scan(&ready)
-		return ready, err
+		r := tx.Table("catalog.route_pool_ready AS ready").
+			Select("1").
+			Joins("JOIN catalog.model_release AS r ON r.id = ready.primary_release_id").
+			Joins("JOIN catalog.model_profile AS m ON m.id = r.model_id AND m.capability = ?", sale.Capability).
+			Joins("JOIN catalog.provider AS p ON p.id = m.provider_id AND NOT p.is_delete AND p.status <> 'archived'").
+			Joins("JOIN catalog.provider_config_version AS cfg ON cfg.id = r.config_version_id").
+			Joins("JOIN catalog.provider_preset_version AS pv ON pv.id = cfg.preset_version_id").
+			Joins("JOIN catalog.provider_preset AS ps ON ps.id = pv.preset_id AND NOT ps.emergency_disabled AND NOT ps.archived").
+			Where("ready.version_id = ? AND ready.mode = ? AND r.id = ? AND r.model_version_id = ? AND r.price_version_id = ? AND (p.region = 'domestic' OR ?)",
+				sale.PoolVersionID, sale.Mode, sale.ReleaseID, sale.ModelVersionID, sale.PriceVersionID, sale.AllowOverseas).
+			Limit(1).
+			Scan(&exists)
+		return r.RowsAffected > 0, r.Error
 	}
-	err = tx.Raw(`SELECT EXISTS(SELECT 1 FROM catalog.executable_release r
- JOIN catalog.model_profile m ON m.id=r.model_id AND m.capability=?
- JOIN catalog.provider p ON p.id=m.provider_id AND (p.region='domestic' OR ?)
- JOIN catalog.verified_route_key key ON key.release_id=r.id AND key.mode=?
- WHERE r.id=? AND r.status='retired' AND r.model_version_id=? AND r.price_version_id=?)`,
-		sale.Capability, sale.AllowOverseas, sale.Mode, sale.ReleaseID, sale.ModelVersionID, sale.PriceVersionID).Row().Scan(&ready)
-	return ready, err
+	r := tx.Table("catalog.executable_release AS r").
+		Select("1").
+		Joins("JOIN catalog.model_profile AS m ON m.id = r.model_id AND m.capability = ?", sale.Capability).
+		Joins("JOIN catalog.provider AS p ON p.id = m.provider_id AND (p.region = 'domestic' OR ?)", sale.AllowOverseas).
+		Joins("JOIN catalog.verified_route_key AS key ON key.release_id = r.id AND key.mode = ?", sale.Mode).
+		Where("r.id = ? AND r.status = 'retired' AND r.model_version_id = ? AND r.price_version_id = ?",
+			sale.ReleaseID, sale.ModelVersionID, sale.PriceVersionID).
+		Limit(1).
+		Scan(&exists)
+	return r.RowsAffected > 0, r.Error
 }
 
 // CommercialPriceReady checks for a live offer with a linked procurement tariff.
@@ -86,24 +96,29 @@ func (s *Store) CommercialPriceReady(ctx context.Context, priceID *uuid.UUID) (b
 	if err != nil {
 		return false, err
 	}
-	var ready bool
-	err = tx.Raw(`SELECT EXISTS(SELECT 1 FROM catalog.model_release r
- JOIN catalog.price_rule_version p ON p.id=r.price_version_id
- WHERE r.price_version_id=? AND (r.status='active' OR EXISTS(SELECT 1 FROM catalog.executable_release e WHERE e.id=r.id)) AND NOT p.is_delete
- AND jsonb_exists(p.rule,'procurement_price_version_id'))`, priceID).Row().Scan(&ready)
-	return ready, err
+	var exists int
+	r := tx.Table("catalog.model_release AS r").
+		Select("1").
+		Joins("JOIN catalog.price_rule_version AS p ON p.id = r.price_version_id").
+		Where("r.price_version_id = ? AND (r.status = 'active' OR EXISTS(SELECT 1 FROM catalog.executable_release e WHERE e.id = r.id)) AND NOT p.is_delete AND jsonb_exists(p.rule, 'procurement_price_version_id')", priceID).
+		Limit(1).
+		Scan(&exists)
+	return r.RowsAffected > 0, r.Error
 }
 
 const trialReleaseState = `p.status<>'archived' AND m.status<>'archived'
  AND (r.status='draft' OR (r.status='active' AND m.status='active' AND m.active_release_id=r.id))`
 
-const trialOffer = `FROM catalog.model_release r
- JOIN catalog.model_profile m ON m.id=r.model_id JOIN catalog.provider p ON p.id=m.provider_id
- JOIN catalog.provider_config_version cfg ON cfg.id=r.config_version_id
- JOIN catalog.provider_preset_version pv ON pv.id=cfg.preset_version_id
- JOIN catalog.provider_preset preset ON preset.id=pv.preset_id
- JOIN catalog.provider_credential key ON key.provider_id=p.id AND key.status='active' AND NOT key.is_delete
- WHERE r.id=? AND NOT preset.emergency_disabled AND ` + trialReleaseState
+func trialOfferQuery(tx *gorm.DB, releaseID uuid.UUID) *gorm.DB {
+	return tx.Table("catalog.model_release AS r").
+		Joins("JOIN catalog.model_profile AS m ON m.id = r.model_id").
+		Joins("JOIN catalog.provider AS p ON p.id = m.provider_id").
+		Joins("JOIN catalog.provider_config_version AS cfg ON cfg.id = r.config_version_id").
+		Joins("JOIN catalog.provider_preset_version AS pv ON pv.id = cfg.preset_version_id").
+		Joins("JOIN catalog.provider_preset AS preset ON preset.id = pv.preset_id").
+		Joins("JOIN catalog.provider_credential AS key ON key.provider_id = p.id AND key.status = 'active' AND NOT key.is_delete").
+		Where("r.id = ? AND NOT preset.emergency_disabled AND "+trialReleaseState, releaseID)
+}
 
 // LockTrialOffer checks the selected versions and limit before a trial freezes them.
 // It locks the credential and preset after LockTrialQuoteModel locks the release,
@@ -114,10 +129,12 @@ func (s *Store) LockTrialOffer(ctx context.Context, releaseID uuid.UUID, modelVe
 		return false, err
 	}
 	var present int
-	read := tx.Raw(`SELECT 1 `+trialOffer+`
- AND r.model_version_id=? AND r.price_version_id=?
- AND r.upstream_cost->>'currency'=? AND (r.upstream_cost->>'max_micros')::bigint<=?
- FOR SHARE OF preset,key`, releaseID, modelVersionID, priceVersionID, currency, maxMicros).Scan(&present)
+	read := trialOfferQuery(tx, releaseID).
+		Select("1").
+		Where("r.model_version_id = ? AND r.price_version_id = ? AND r.upstream_cost->>'currency' = ? AND (r.upstream_cost->>'max_micros')::bigint <= ?",
+			modelVersionID, priceVersionID, currency, maxMicros).
+		Clauses(clause.Locking{Strength: "SHARE", Table: clause.Table{Name: "preset, key", Raw: true}}).
+		Scan(&present)
 	return read.RowsAffected == 1, read.Error
 }
 
@@ -128,9 +145,11 @@ func (s *Store) LockTrialVersions(ctx context.Context, releaseID uuid.UUID, allo
 		return application.QuoteVersions{}, err
 	}
 	var versions application.QuoteVersions
-	read := tx.Raw(`SELECT r.model_version_id,r.price_version_id `+trialOffer+`
- AND NOT m.is_delete AND NOT p.is_delete AND (? OR p.region='domestic')
- FOR SHARE OF m,p,r,key,preset`, releaseID, allowOverseas).Scan(&versions)
+	read := trialOfferQuery(tx, releaseID).
+		Select("r.model_version_id, r.price_version_id").
+		Where("NOT m.is_delete AND NOT p.is_delete AND (? OR p.region = 'domestic')", allowOverseas).
+		Clauses(clause.Locking{Strength: "SHARE", Table: clause.Table{Name: "m, p, r, key, preset", Raw: true}}).
+		Scan(&versions)
 	if read.Error != nil {
 		return application.QuoteVersions{}, read.Error
 	}

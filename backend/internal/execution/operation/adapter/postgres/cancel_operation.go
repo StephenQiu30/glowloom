@@ -12,10 +12,12 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/domain"
 	identityapp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
 
 const workflowControlTopic = "glowloom.workflow.control_requested"
@@ -43,9 +45,12 @@ func (s *Store) RequestWorkflowControl(ctx context.Context, actor identityapp.Pr
 		}
 		var previous struct {
 			RequestHash  string
-			ResponseBody []byte
+			ResponseBody platformdb.JSONB
 		}
-		read := tx.Raw(`SELECT request_hash,response_body FROM infra.idempotency_record WHERE actor_id=?::uuid AND idem_key=? AND NOT is_delete`, actor.ID, input.RequestID).Scan(&previous)
+		read := tx.Table("infra.idempotency_record").
+			Select("request_hash, response_body").
+			Where("actor_id = ? AND idem_key = ? AND NOT is_delete", actor.ID, input.RequestID).
+			Scan(&previous)
 		if read.Error != nil {
 			return fmt.Errorf("read workflow control receipt: %w", read.Error)
 		}
@@ -73,7 +78,15 @@ func (s *Store) RequestWorkflowControl(ctx context.Context, actor identityapp.Pr
 			if err != nil {
 				return err
 			}
-			return tx.Exec(`INSERT INTO infra.idempotency_record(id,actor_id,idem_key,request_hash,status_code,response_body,expires_at) VALUES(?,?,?,?,202,?::jsonb,now()+interval '24 hours')`, uuid.New(), actor.ID, input.RequestID, hash, string(body)).Error
+			return tx.Table("infra.idempotency_record").Create(map[string]any{
+				"id":            uuid.New(),
+				"actor_id":      actor.ID,
+				"idem_key":      input.RequestID,
+				"request_hash":  hash,
+				"status_code":   202,
+				"response_body": platformdb.JSONB(body),
+				"expires_at":    gorm.Expr("now() + interval '24 hours'"),
+			}).Error
 		}
 		status := target.status
 
@@ -85,11 +98,16 @@ func (s *Store) RequestWorkflowControl(ctx context.Context, actor identityapp.Pr
 		if err != nil {
 			return fmt.Errorf("encode workflow control: %w", err)
 		}
-		if err := tx.Exec(`INSERT INTO infra.outbox(id,topic,partition_key,payload) VALUES(?::uuid,?,?,?::jsonb)`, eventID, workflowControlTopic, input.ProjectID.String(), string(payload)).Error; err != nil {
+		if err := tx.Table("infra.outbox").Create(map[string]any{
+			"id":            eventID,
+			"topic":         workflowControlTopic,
+			"partition_key": input.ProjectID.String(),
+			"payload":       platformdb.JSONB(payload),
+		}).Error; err != nil {
 			return fmt.Errorf("persist workflow control: %w", err)
 		}
 		if input.TargetType == "operation" {
-			detail := "{}"
+			detail := platformdb.JSONB("{}")
 			reason := "user_cancel_requested"
 			if input.Action == "recover" {
 				reason = "user_recover_requested"
@@ -97,9 +115,16 @@ func (s *Store) RequestWorkflowControl(ctx context.Context, actor identityapp.Pr
 				if err != nil {
 					return fmt.Errorf("encode original recovery authority: %w", err)
 				}
-				detail = string(anchor)
+				detail = platformdb.JSONB(anchor)
 			}
-			if err := tx.Exec(`INSERT INTO operation.operation_event(id,operation_id,from_status,to_status,reason,detail) VALUES(?::uuid,?::uuid,?,?,?,?::jsonb)`, uuid.New(), input.TargetID, status, status, reason, detail).Error; err != nil {
+			if err := tx.Table("operation.operation_event").Create(map[string]any{
+				"id":           uuid.New(),
+				"operation_id": input.TargetID,
+				"from_status":  status,
+				"to_status":    status,
+				"reason":       reason,
+				"detail":       detail,
+			}).Error; err != nil {
 				return fmt.Errorf("record task cancel intent: %w", err)
 			}
 		}
@@ -110,14 +135,27 @@ func (s *Store) RequestWorkflowControl(ctx context.Context, actor identityapp.Pr
 		if err != nil {
 			return fmt.Errorf("encode control audit: %w", err)
 		}
-		if err := tx.Exec(`INSERT INTO infra.outbox(id,topic,partition_key,payload) VALUES(?::uuid,?,?,?::jsonb)`, auditID, controlAuditTopic, input.ProjectID.String(), string(audit)).Error; err != nil {
+		if err := tx.Table("infra.outbox").Create(map[string]any{
+			"id":            auditID,
+			"topic":         controlAuditTopic,
+			"partition_key": input.ProjectID.String(),
+			"payload":       platformdb.JSONB(audit),
+		}).Error; err != nil {
 			return fmt.Errorf("persist control audit: %w", err)
 		}
 		body, err := json.Marshal(result)
 		if err != nil {
 			return err
 		}
-		if err := tx.Exec(`INSERT INTO infra.idempotency_record(id,actor_id,idem_key,request_hash,status_code,response_body,expires_at) VALUES(?::uuid,?::uuid,?,?,202,?::jsonb,now()+interval '24 hours')`, uuid.New(), actor.ID, input.RequestID, hash, string(body)).Error; err != nil {
+		if err := tx.Table("infra.idempotency_record").Create(map[string]any{
+			"id":            uuid.New(),
+			"actor_id":      actor.ID,
+			"idem_key":      input.RequestID,
+			"request_hash":  hash,
+			"status_code":   202,
+			"response_body": platformdb.JSONB(body),
+			"expires_at":    gorm.Expr("now() + interval '24 hours'"),
+		}).Error; err != nil {
 			return fmt.Errorf("persist workflow control receipt: %w", err)
 		}
 		return taskruntime.EnqueueReference(ctx, tx, "operation.control", eventID.String(), now, application.WorkflowControlDelivery{EventID: eventID, ActorID: actor.ID, OrgID: actor.OrgID, ProjectID: input.ProjectID, RequestID: requestID, TargetID: input.TargetID, TargetType: input.TargetType, Action: input.Action})
@@ -139,13 +177,20 @@ func (s *Store) lockControlTarget(tx *gorm.DB, input application.WorkflowControl
 	}
 	var read *gorm.DB
 	if input.TargetType == "operation" {
-		read = tx.Raw(`SELECT o.status,COALESCE(v.supports_cancel,false) AS supports_cancel FROM operation.operation AS o
- LEFT JOIN catalog.model_profile_version AS v ON v.id=o.model_profile_version_id
- LEFT JOIN catalog.model_profile AS m ON m.id=v.model_profile_id
- LEFT JOIN catalog.provider AS p ON p.id=m.provider_id
- WHERE o.id=?::uuid AND o.project_id=?::uuid AND NOT o.is_delete FOR UPDATE OF o`, input.TargetID, input.ProjectID).Scan(&row)
+		read = tx.Table("operation.operation AS o").
+			Select("o.status, COALESCE(v.supports_cancel, false) AS supports_cancel").
+			Joins("LEFT JOIN catalog.model_profile_version AS v ON v.id = o.model_profile_version_id").
+			Joins("LEFT JOIN catalog.model_profile AS m ON m.id = v.model_profile_id").
+			Joins("LEFT JOIN catalog.provider AS p ON p.id = m.provider_id").
+			Where("o.id = ? AND o.project_id = ? AND NOT o.is_delete", input.TargetID, input.ProjectID).
+			Clauses(clause.Locking{Strength: "UPDATE", Table: clause.Table{Name: "o"}}).
+			Scan(&row)
 	} else {
-		read = tx.Raw(`SELECT status,paused_reason,cancel_requested_at FROM operation.batch WHERE id=?::uuid AND project_id=?::uuid AND NOT is_delete FOR UPDATE`, input.TargetID, input.ProjectID).Scan(&row)
+		read = tx.Table("operation.batch").
+			Select("status, paused_reason, cancel_requested_at").
+			Where("id = ? AND project_id = ? AND NOT is_delete", input.TargetID, input.ProjectID).
+			Clauses(clause.Locking{Strength: "UPDATE"}).
+			Scan(&row)
 	}
 	if read.Error != nil {
 		return lockedControlTarget{}, fmt.Errorf("lock workflow control target: %w", read.Error)

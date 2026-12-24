@@ -562,14 +562,20 @@ func (s *Store) CompleteProviderCall(ctx context.Context, input application.Comp
 				procurementCost = call.ProcurementCostMicros
 			}
 		}
-		result = tx.Exec(`
-			UPDATE operation.provider_call
-			SET outcome = ?, provider_task_id = ?, response_summary = ?::jsonb, http_status = COALESCE(NULLIF(?,0),http_status),
-			    usage = ?::jsonb, cost_micros = ?, procurement_cost_micros = ?, receipt = ?::jsonb, update_time = now()
-			WHERE project_id = ?::uuid AND id = ?::uuid
-			  AND create_time = ?::timestamptz AND NOT is_delete
-		`, string(input.Outcome), input.ProviderTaskID, string(state), input.HTTPStatus, nullableJSON(input.Usage),
-			cost, procurementCost, nullableJSON(receipt), op.ProjectID.String(), call.ID.String(), call.CreateTime)
+		result = tx.Table("operation.provider_call").
+			Where("project_id = ?::uuid AND id = ?::uuid AND create_time = ?::timestamptz AND NOT is_delete",
+				op.ProjectID.String(), call.ID.String(), call.CreateTime).
+			Updates(map[string]any{
+				"outcome":                 string(input.Outcome),
+				"provider_task_id":        input.ProviderTaskID,
+				"response_summary":        nullableJSONB(state),
+				"http_status":             gorm.Expr("COALESCE(NULLIF(?,0),http_status)", input.HTTPStatus),
+				"usage":                   nullableJSONB(input.Usage),
+				"cost_micros":             cost,
+				"procurement_cost_micros": procurementCost,
+				"receipt":                 nullableJSONB(receipt),
+				"update_time":             gorm.Expr("now()"),
+			})
 		if result.Error != nil {
 			return fmt.Errorf("complete provider call: %w", result.Error)
 		}

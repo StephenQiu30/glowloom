@@ -9,6 +9,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
 
 // CallModel resolves an existing logical request before looking at a mutable alias.
@@ -19,8 +20,12 @@ func (s *Store) CallModel(ctx context.Context, scope, run uuid.UUID, key, origin
 		if err := s.check(ctx, tx, scope, uuid.Nil, false); err != nil {
 			return err
 		}
-		var row struct{ Contract []byte }
-		q := tx.Raw("SELECT contract FROM ai.request WHERE scope_id=? AND actor_id=? AND run_id IS NOT DISTINCT FROM ? AND idempotency_key=? AND origin=?", scope, s.actor.ID, nullable(run), key, origin).Scan(&row)
+		var row struct{ Contract platformdb.JSONB }
+		q := tx.Table("ai.request").
+			Select("contract").
+			Where("scope_id = ? AND actor_id = ? AND run_id IS NOT DISTINCT FROM ? AND idempotency_key = ? AND origin = ?",
+				scope, s.actor.ID, nullable(run), key, origin).
+			Scan(&row)
 		if q.Error != nil {
 			return q.Error
 		}
@@ -52,7 +57,9 @@ func (s *Store) RevokeGrant(ctx context.Context, scope, id uuid.UUID) error {
 		if err := s.check(ctx, tx, scope, uuid.Nil, false); err != nil {
 			return err
 		}
-		r := tx.Exec("UPDATE ai.integration_grant SET revoked=true WHERE id=? AND scope_id=? AND actor->>'ID'=?", id, scope, s.actor.ID.String())
+		r := tx.Table("ai.integration_grant").
+			Where("id = ? AND scope_id = ? AND actor->>'ID' = ?", id, scope, s.actor.ID.String()).
+			Update("revoked", true)
 		if r.Error != nil {
 			return r.Error
 		}
@@ -71,10 +78,14 @@ func (s *Store) GrantModels(ctx context.Context, scope uuid.UUID) ([]domain.Mode
 			return err
 		}
 		var releases []struct{ ID uuid.UUID }
-		if err := tx.Raw(`SELECT m.current_release_id AS id FROM ai.logical_model m
- JOIN ai.integration_grant g ON g.model_ids @> jsonb_build_array(m.id::text)
- WHERE g.id=? AND g.scope_id=? AND g.actor->>'ID'=? AND NOT g.revoked AND g.expires_at>clock_timestamp()
- AND m.capability='chat' AND m.current_release_id IS NOT NULL ORDER BY m.code`, s.grant, scope, s.actor.ID.String()).Scan(&releases).Error; err != nil {
+		if err := tx.Table("ai.logical_model AS m").
+			Select("m.current_release_id AS id").
+			Joins("JOIN ai.integration_grant g ON g.model_ids @> jsonb_build_array(m.id::text)").
+			Where("g.id = ? AND g.scope_id = ? AND g.actor->>'ID' = ? AND NOT g.revoked AND g.expires_at > clock_timestamp()",
+				s.grant, scope, s.actor.ID.String()).
+			Where("m.capability = ? AND m.current_release_id IS NOT NULL", "chat").
+			Order("m.code").
+			Scan(&releases).Error; err != nil {
 			return err
 		}
 		for _, r := range releases {
@@ -87,8 +98,16 @@ func (s *Store) GrantModels(ctx context.Context, scope uuid.UUID) ([]domain.Mode
 			}
 			result = append(result, m)
 		}
-		var rows []struct{ Document []byte }
-		if err := tx.Raw(`SELECT m.document FROM ai.model_current m JOIN ai.integration_grant g ON g.model_ids @> jsonb_build_array(m.id::text) WHERE g.id=? AND g.scope_id=? AND g.actor->>'ID'=? AND m.enabled AND NOT m.draft AND NOT EXISTS (SELECT 1 FROM ai.logical_model l WHERE l.code=m.name AND l.capability IN ('chat','image','video')) AND NOT g.revoked AND g.expires_at>clock_timestamp() ORDER BY m.name,m.id`, s.grant, scope, s.actor.ID.String()).Scan(&rows).Error; err != nil {
+		var rows []struct{ Document platformdb.JSONB }
+		if err := tx.Table("ai.model_current AS m").
+			Select("m.document").
+			Joins("JOIN ai.integration_grant g ON g.model_ids @> jsonb_build_array(m.id::text)").
+			Where("g.id = ? AND g.scope_id = ? AND g.actor->>'ID' = ? AND m.enabled AND NOT m.draft",
+				s.grant, scope, s.actor.ID.String()).
+			Where("NOT EXISTS (SELECT 1 FROM ai.logical_model l WHERE l.code = m.name AND l.capability IN ('chat','image','video'))").
+			Where("NOT g.revoked AND g.expires_at > clock_timestamp()").
+			Order("m.name, m.id").
+			Scan(&rows).Error; err != nil {
 			return err
 		}
 		for _, row := range rows {
@@ -106,7 +125,10 @@ func (s *Store) GrantModels(ctx context.Context, scope uuid.UUID) ([]domain.Mode
 // Reserve the logical name even when a publication is paused or expires.
 func publishedModel(tx *gorm.DB, name string) (domain.Model, bool, error) {
 	var current struct{ ID uuid.UUID }
-	q := tx.Raw("SELECT current_release_id AS id FROM ai.logical_model WHERE code=? AND capability IN ('chat','image','video')", name).Scan(&current)
+	q := tx.Table("ai.logical_model").
+		Select("current_release_id AS id").
+		Where("code = ? AND capability IN ?", name, []string{"chat", "image", "video"}).
+		Scan(&current)
 	if q.Error != nil || q.RowsAffected == 0 {
 		return domain.Model{}, false, q.Error
 	}

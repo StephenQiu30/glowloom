@@ -32,27 +32,33 @@ func (s *Store) readBillingFacts(tx *gorm.DB, projectID, id uuid.UUID, status do
 		AdapterKey, Queue                                         string
 		LegacyAmbiguousZero, SupportsQuery, Staged, Task, Receipt bool
 	}
-	err := tx.Raw(`SELECT COALESCE(r.status,'') AS status,r.amount_micros AS amount,o.settled_micros AS operation_settled,
- l.reserve_micros,l.charged_micros,l.released_micros,l.reserves,l.settles,l.releases,
- p.adapter_key,v.queue,v.supports_query,
+	err := tx.Table("operation.operation o").
+		Select(`COALESCE(r.status,'') AS status, r.amount_micros AS amount, o.settled_micros AS operation_settled,
+ l.reserve_micros, l.charged_micros, l.released_micros, l.reserves, l.settles, l.releases,
+ p.adapter_key, v.queue, v.supports_query,
  (r.status='released' AND EXISTS(SELECT 1 FROM operation.provider_call c WHERE c.operation_id=o.id AND c.project_id=o.project_id AND c.action='submit' AND NOT c.is_delete AND c.response_summary->>'state' IN ('unknown','rejected') AND COALESCE(c.response_summary->>'price_contract','')<>'mock_free')) AS legacy_ambiguous_zero,
  EXISTS(SELECT 1 FROM operation.provider_result WHERE operation_id=o.id AND result->>'state' IN ('accepted','succeeded') AND result->'identity'->>'request_key'=o.provider_request_key AND result->'identity'->>'operation_id'=o.id::text AND result->'identity'->>'project_id'=o.project_id::text AND result->'identity'->>'model_profile_version_id'=o.model_profile_version_id::text AND result->'identity'->>'price_rule_version_id'=o.price_rule_version_id::text AND result->'identity'->>'attempt'='1' AND result->'identity'->>'action'='submit') AS staged,
  EXISTS(SELECT 1 FROM operation.provider_call WHERE operation_id=o.id AND project_id=o.project_id AND NOT is_delete AND provider_task_id IS NOT NULL AND action='submit') AS task,
- EXISTS(SELECT 1 FROM operation.provider_call WHERE operation_id=o.id AND project_id=o.project_id AND NOT is_delete AND receipt IS NOT NULL AND action='submit' AND attempt=1 AND dispatch_started_at IS NOT NULL AND request_summary->>'dispatch_contract'='v1' AND request_key=o.provider_request_key AND model_profile_version_id=o.model_profile_version_id AND price_rule_version_id=o.price_rule_version_id) AS receipt
- FROM operation.operation o
- LEFT JOIN catalog.model_profile_version v ON v.id=o.model_profile_version_id
- LEFT JOIN catalog.model_profile m ON m.id=v.model_profile_id
- LEFT JOIN catalog.provider p ON p.id=m.provider_id
- LEFT JOIN billing.reservation r ON r.operation_id=o.id AND r.project_id=o.project_id AND r.id=o.reservation_id AND NOT r.is_delete
- LEFT JOIN LATERAL(SELECT count(*) FILTER(WHERE entry_type='reserve') AS reserves,count(*) FILTER(WHERE entry_type='settle') AS settles,count(*) FILTER(WHERE entry_type='release') AS releases,
- sum(amount_micros) FILTER(WHERE entry_type='reserve') AS reserve_micros,sum(amount_micros) FILTER(WHERE entry_type='settle') AS charged_micros,sum(amount_micros) FILTER(WHERE entry_type='release') AS released_micros
- FROM billing.ledger_entry WHERE project_id=o.project_id AND operation_id=o.id AND NOT is_delete)l ON true
- WHERE o.id=? AND o.project_id=? AND NOT o.is_delete`, id, projectID).Scan(&row).Error
+ EXISTS(SELECT 1 FROM operation.provider_call WHERE operation_id=o.id AND project_id=o.project_id AND NOT is_delete AND receipt IS NOT NULL AND action='submit' AND attempt=1 AND dispatch_started_at IS NOT NULL AND request_summary->>'dispatch_contract'='v1' AND request_key=o.provider_request_key AND model_profile_version_id=o.model_profile_version_id AND price_rule_version_id=o.price_rule_version_id) AS receipt`).
+		Joins("LEFT JOIN catalog.model_profile_version v ON v.id = o.model_profile_version_id").
+		Joins("LEFT JOIN catalog.model_profile m ON m.id = v.model_profile_id").
+		Joins("LEFT JOIN catalog.provider p ON p.id = m.provider_id").
+		Joins("LEFT JOIN billing.reservation r ON r.operation_id = o.id AND r.project_id = o.project_id AND r.id = o.reservation_id AND NOT r.is_delete").
+		Joins(`LEFT JOIN LATERAL (SELECT count(*) FILTER(WHERE entry_type='reserve') AS reserves, count(*) FILTER(WHERE entry_type='settle') AS settles, count(*) FILTER(WHERE entry_type='release') AS releases,
+ sum(amount_micros) FILTER(WHERE entry_type='reserve') AS reserve_micros, sum(amount_micros) FILTER(WHERE entry_type='settle') AS charged_micros, sum(amount_micros) FILTER(WHERE entry_type='release') AS released_micros
+ FROM billing.ledger_entry WHERE project_id = o.project_id AND operation_id = o.id AND NOT is_delete) l ON true`).
+		Where("o.id = ? AND o.project_id = ? AND NOT o.is_delete", id, projectID).
+		Scan(&row).Error
 	if err != nil {
 		return application.BillingOutcomeFacts{}, fmt.Errorf("read billing outcome facts: %w", err)
 	}
 	var observation struct{ State *string }
-	if err := tx.Raw(`SELECT response_summary->>'settlement_state' AS state FROM operation.provider_call WHERE operation_id=? AND project_id=? AND NOT is_delete AND jsonb_exists(response_summary,'settlement_state') ORDER BY create_time DESC,attempt DESC,id DESC LIMIT 1`, id, projectID).Scan(&observation).Error; err != nil {
+	if err := tx.Table("operation.provider_call").
+		Select("response_summary->>'settlement_state' AS state").
+		Where("operation_id = ? AND project_id = ? AND NOT is_delete AND jsonb_exists(response_summary, 'settlement_state')", id, projectID).
+		Order("create_time DESC, attempt DESC, id DESC").
+		Limit(1).
+		Scan(&observation).Error; err != nil {
 		return application.BillingOutcomeFacts{}, fmt.Errorf("read settlement observation: %w", err)
 	}
 	ready, deliveryConflict, err := s.readDeliveryReady(tx, projectID, id, status, attachedOutputs)

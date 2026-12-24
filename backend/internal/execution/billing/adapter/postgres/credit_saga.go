@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/billing/application"
 )
@@ -63,24 +64,36 @@ func (s *Store) ApplyCreditSettlementOutcome(ctx context.Context, outcome applic
 			AmountMicros int64
 			Status       string
 		}
-		query := tx.Raw(`SELECT id,scope_id,amount_micros,status FROM billing.credit_hold
-			WHERE id=?::uuid AND scope_id=?::uuid FOR UPDATE`, outcome.HoldID, outcome.ScopeID).Scan(&hold)
+		query := tx.Table("billing.credit_hold").
+			Clauses(clause.Locking{Strength: "UPDATE"}).
+			Select("id, scope_id, amount_micros, status").
+			Where("id = ? AND scope_id = ?", outcome.HoldID, outcome.ScopeID).
+			Scan(&hold)
 		if query.Error != nil {
 			return fmt.Errorf("lock credit saga hold: %w", query.Error)
 		}
 		if query.RowsAffected == 0 {
 			return application.ErrCreditCommandNotFound
 		}
-		inserted := tx.Exec(`INSERT INTO billing.credit_saga_event
-			(event_id,event_type,scope_id,hold_id,request_hash,created_at)
-			VALUES (?::uuid,'settlement_outcome',?::uuid,?::uuid,?,?) ON CONFLICT DO NOTHING`,
-			outcome.EventID, outcome.ScopeID, outcome.HoldID, hash, now)
+		inserted := tx.Clauses(clause.OnConflict{DoNothing: true}).
+			Select("event_id", "event_type", "scope_id", "hold_id", "request_hash", "created_at").
+			Create(&creditSagaEventRecord{
+				EventID:     outcome.EventID,
+				EventType:   "settlement_outcome",
+				ScopeID:     outcome.ScopeID,
+				HoldID:      outcome.HoldID,
+				RequestHash: hash,
+				CreatedAt:   now,
+			})
 		if inserted.Error != nil {
 			return fmt.Errorf("record credit settlement outcome: %w", inserted.Error)
 		}
 		if inserted.RowsAffected == 0 {
 			var existing creditSagaEventRow
-			result := tx.Raw(`SELECT event_type,scope_id,hold_id,request_hash FROM billing.credit_saga_event WHERE event_id=?::uuid`, outcome.EventID).Scan(&existing)
+			result := tx.Table("billing.credit_saga_event").
+				Select("event_type, scope_id, hold_id, request_hash").
+				Where("event_id = ?", outcome.EventID).
+				Scan(&existing)
 			if result.Error != nil {
 				return fmt.Errorf("read duplicate credit settlement outcome: %w", result.Error)
 			}
@@ -91,8 +104,11 @@ func (s *Store) ApplyCreditSettlementOutcome(ctx context.Context, outcome applic
 		}
 
 		var saga creditSagaRow
-		result := tx.Raw(`SELECT hold_id,scope_id,outcome,amount_micros,status,command_id
-			FROM billing.credit_saga WHERE hold_id=?::uuid FOR UPDATE`, outcome.HoldID).Scan(&saga)
+		result := tx.Table("billing.credit_saga").
+			Clauses(clause.Locking{Strength: "UPDATE"}).
+			Select("hold_id, scope_id, outcome, amount_micros, status, command_id").
+			Where("hold_id = ?", outcome.HoldID).
+			Scan(&saga)
 		if result.Error != nil {
 			return fmt.Errorf("lock credit saga state: %w", result.Error)
 		}
@@ -108,9 +124,16 @@ func (s *Store) ApplyCreditSettlementOutcome(ctx context.Context, outcome applic
 		}
 		if outcome.Outcome == "unknown" {
 			if !hasSaga {
-				if err := exactlyOne(tx.Exec(`INSERT INTO billing.credit_saga
-					(hold_id,scope_id,outcome,amount_micros,status,created_at,updated_at)
-					VALUES (?::uuid,?::uuid,'unknown',0,'unknown',?,?)`, outcome.HoldID, outcome.ScopeID, now, now)); err != nil {
+				if err := exactlyOne(tx.Select("hold_id", "scope_id", "outcome", "amount_micros", "status", "created_at", "updated_at").
+					Create(&creditSagaRecord{
+						HoldID:       outcome.HoldID,
+						ScopeID:      outcome.ScopeID,
+						Outcome:      "unknown",
+						AmountMicros: 0,
+						Status:       "unknown",
+						CreatedAt:    now,
+						UpdatedAt:    now,
+					})); err != nil {
 					return fmt.Errorf("record unknown credit saga outcome: %w", err)
 				}
 			}
@@ -140,19 +163,36 @@ func (s *Store) ApplyCreditSettlementOutcome(ctx context.Context, outcome applic
 			return fmt.Errorf("queue automatic credit saga settlement: %w", err)
 		}
 		if hasSaga {
-			updated := tx.Exec(`UPDATE billing.credit_saga SET outcome=?,amount_micros=?,status='command_accepted',command_id=?,updated_at=?
-				WHERE hold_id=?::uuid AND outcome='unknown' AND status='unknown'`, outcome.Outcome, outcome.AmountMicros, receipt.ID, now, outcome.HoldID)
+			updated := tx.Model(&creditSagaRecord{}).
+				Where("hold_id = ? AND outcome = ? AND status = ?", outcome.HoldID, "unknown", "unknown").
+				Updates(map[string]any{
+					"outcome":       outcome.Outcome,
+					"amount_micros": outcome.AmountMicros,
+					"status":        "command_accepted",
+					"command_id":    receipt.ID,
+					"updated_at":    now,
+				})
 			if updated.Error != nil {
 				return fmt.Errorf("advance unknown credit saga: %w", updated.Error)
 			}
 			if updated.RowsAffected != 1 {
 				return application.ErrCreditOutcomeConflict
 			}
-		} else if err := exactlyOne(tx.Exec(`INSERT INTO billing.credit_saga
-			(hold_id,scope_id,outcome,amount_micros,status,command_id,created_at,updated_at)
-			VALUES (?::uuid,?::uuid,?,?, 'command_accepted',?::uuid,?,?)`,
-			outcome.HoldID, outcome.ScopeID, outcome.Outcome, outcome.AmountMicros, receipt.ID, now, now)); err != nil {
-			return fmt.Errorf("create credit saga state: %w", err)
+		} else {
+			receiptID := receipt.ID
+			if err := exactlyOne(tx.Select("hold_id", "scope_id", "outcome", "amount_micros", "status", "command_id", "created_at", "updated_at").
+				Create(&creditSagaRecord{
+					HoldID:       outcome.HoldID,
+					ScopeID:      outcome.ScopeID,
+					Outcome:      outcome.Outcome,
+					AmountMicros: outcome.AmountMicros,
+					Status:       "command_accepted",
+					CommandID:    &receiptID,
+					CreatedAt:    now,
+					UpdatedAt:    now,
+				})); err != nil {
+				return fmt.Errorf("create credit saga state: %w", err)
+			}
 		}
 		return nil
 	})
@@ -178,24 +218,38 @@ func (s *Store) ApplyCreditCommandResult(ctx context.Context, result application
 	now := time.Now().UTC()
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var saga creditSagaRow
-		query := tx.Raw(`SELECT hold_id,scope_id,outcome,amount_micros,status,command_id
-			FROM billing.credit_saga WHERE command_id=?::uuid AND scope_id=?::uuid FOR UPDATE`, result.CommandID, result.ScopeID).Scan(&saga)
+		query := tx.Table("billing.credit_saga").
+			Clauses(clause.Locking{Strength: "UPDATE"}).
+			Select("hold_id, scope_id, outcome, amount_micros, status, command_id").
+			Where("command_id = ? AND scope_id = ?", result.CommandID, result.ScopeID).
+			Scan(&saga)
 		if query.Error != nil {
 			return fmt.Errorf("lock credit saga command result: %w", query.Error)
 		}
 		if query.RowsAffected == 0 {
 			return nil
 		}
-		inserted := tx.Exec(`INSERT INTO billing.credit_saga_event
-			(event_id,event_type,scope_id,hold_id,command_id,request_hash,created_at)
-			VALUES (?::uuid,'command_result',?::uuid,?::uuid,?::uuid,?,?) ON CONFLICT DO NOTHING`,
-			result.EventID, result.ScopeID, saga.HoldID, result.CommandID, hash, now)
+		commandID := result.CommandID
+		inserted := tx.Clauses(clause.OnConflict{DoNothing: true}).
+			Select("event_id", "event_type", "scope_id", "hold_id", "command_id", "request_hash", "created_at").
+			Create(&creditSagaEventRecord{
+				EventID:     result.EventID,
+				EventType:   "command_result",
+				ScopeID:     result.ScopeID,
+				HoldID:      saga.HoldID,
+				CommandID:   &commandID,
+				RequestHash: hash,
+				CreatedAt:   now,
+			})
 		if inserted.Error != nil {
 			return fmt.Errorf("record credit saga command result: %w", inserted.Error)
 		}
 		if inserted.RowsAffected == 0 {
 			var existing creditSagaEventRow
-			read := tx.Raw(`SELECT event_type,scope_id,hold_id,command_id,request_hash FROM billing.credit_saga_event WHERE event_id=?::uuid`, result.EventID).Scan(&existing)
+			read := tx.Table("billing.credit_saga_event").
+				Select("event_type, scope_id, hold_id, command_id, request_hash").
+				Where("event_id = ?", result.EventID).
+				Scan(&existing)
 			if read.Error != nil {
 				return fmt.Errorf("read duplicate credit saga command result: %w", read.Error)
 			}
@@ -208,7 +262,10 @@ func (s *Store) ApplyCreditCommandResult(ctx context.Context, result application
 			Action string
 			Status string
 		}
-		read := tx.Raw(`SELECT action,status FROM billing.credit_command WHERE id=?::uuid AND scope_id=?::uuid`, result.CommandID, result.ScopeID).Scan(&command)
+		read := tx.Table("billing.credit_command").
+			Select("action, status").
+			Where("id = ? AND scope_id = ?", result.CommandID, result.ScopeID).
+			Scan(&command)
 		if read.Error != nil {
 			return fmt.Errorf("read credit saga command result: %w", read.Error)
 		}
@@ -224,7 +281,12 @@ func (s *Store) ApplyCreditCommandResult(ctx context.Context, result application
 				status = "released"
 			}
 		}
-		updated := tx.Exec(`UPDATE billing.credit_saga SET status=?,updated_at=? WHERE hold_id=?::uuid AND command_id=?::uuid`, status, now, saga.HoldID, result.CommandID)
+		updated := tx.Model(&creditSagaRecord{}).
+			Where("hold_id = ? AND command_id = ?", saga.HoldID, result.CommandID).
+			Updates(map[string]any{
+				"status":     status,
+				"updated_at": now,
+			})
 		if updated.Error != nil {
 			return fmt.Errorf("complete credit saga: %w", updated.Error)
 		}

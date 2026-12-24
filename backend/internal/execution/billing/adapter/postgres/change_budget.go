@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/billing/domain"
 	identityapp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
@@ -40,10 +41,11 @@ func (s *Store) ChangeBudgetWithEvents(ctx context.Context, actor identityapp.Pr
 			Status   string
 			IsDelete bool
 		}
-		result := tx.Raw(`
-			SELECT status, is_delete FROM workspace.project
-			WHERE id = ?::uuid AND org_id = ?::uuid FOR SHARE
-		`, before.ProjectID.String(), actor.OrgID.String()).Scan(&project)
+		result := tx.Table("workspace.project").
+			Clauses(clause.Locking{Strength: "SHARE"}).
+			Select("status, is_delete").
+			Where("id = ? AND org_id = ?", before.ProjectID, actor.OrgID).
+			Scan(&project)
 		if result.Error != nil {
 			return fmt.Errorf("lock budget project: %w", result.Error)
 		}
@@ -54,13 +56,11 @@ func (s *Store) ChangeBudgetWithEvents(ctx context.Context, actor identityapp.Pr
 			return ErrProjectNotWritable
 		}
 		var current domain.Budget
-		result = tx.Raw(`
-			SELECT id, project_id, limit_micros, reserved_micros,
-			       settled_micros, is_overrun, revision
-			FROM billing.budget
-			WHERE id = ?::uuid AND project_id = ?::uuid AND NOT is_delete
-			FOR UPDATE
-		`, before.ID.String(), before.ProjectID.String()).Scan(&current)
+		result = tx.Table("billing.budget").
+			Clauses(clause.Locking{Strength: "UPDATE"}).
+			Select("id, project_id, limit_micros, reserved_micros, settled_micros, is_overrun, revision").
+			Where("id = ? AND project_id = ? AND NOT is_delete", before.ID, before.ProjectID).
+			Scan(&current)
 		if result.Error != nil {
 			return fmt.Errorf("lock project budget: %w", result.Error)
 		}
@@ -77,26 +77,30 @@ func (s *Store) ChangeBudgetWithEvents(ctx context.Context, actor identityapp.Pr
 		if expected != after {
 			return domain.ErrInvalidBudget
 		}
-		result = tx.Exec(`
-			UPDATE billing.budget
-			SET limit_micros = ?, is_overrun = ?, revision = revision + 1,
-			    update_by = ?::uuid
-			WHERE id = ?::uuid AND project_id = ?::uuid AND revision = ?
-			  AND NOT is_delete
-		`, after.LimitMicros, after.IsOverrun, actor.ID.String(),
-			after.ID.String(), after.ProjectID.String(), before.Revision)
+		result = tx.Model(&budgetRecord{}).
+			Where("id = ? AND project_id = ? AND revision = ? AND NOT is_delete", after.ID, after.ProjectID, before.Revision).
+			Updates(map[string]any{
+				"limit_micros": after.LimitMicros,
+				"is_overrun":   after.IsOverrun,
+				"revision":     gorm.Expr("revision + 1"),
+				"update_by":    actor.ID,
+			})
 		if result.Error != nil {
 			return fmt.Errorf("update project budget: %w", result.Error)
 		}
 		if result.RowsAffected != 1 {
 			return domain.ErrBudgetRevision
 		}
-		result = tx.Exec(`
-			INSERT INTO billing.ledger_entry
-			  (id, project_id, entry_type, amount_micros, create_time, create_by)
-			VALUES (?::uuid, ?::uuid, 'budget_change', ?, ?, ?::uuid)
-		`, entry.ID.String(), entry.ProjectID.String(), entry.AmountMicros,
-			entry.CreateTime, actor.ID.String())
+		actorID := actor.ID
+		result = tx.Select("id", "project_id", "entry_type", "amount_micros", "create_time", "create_by").
+			Create(&ledgerEntryRecord{
+				ID:           entry.ID,
+				ProjectID:    entry.ProjectID,
+				EntryType:    "budget_change",
+				AmountMicros: entry.AmountMicros,
+				CreateTime:   entry.CreateTime,
+				CreateBy:     &actorID,
+			})
 		if result.Error != nil {
 			return fmt.Errorf("insert budget change ledger: %w", result.Error)
 		}
@@ -104,10 +108,7 @@ func (s *Store) ChangeBudgetWithEvents(ctx context.Context, actor identityapp.Pr
 			return fmt.Errorf("insert budget change ledger: inserted %d rows", result.RowsAffected)
 		}
 		for _, event := range events {
-			result = tx.Exec(`
-				INSERT INTO infra.outbox (id, topic, partition_key, payload)
-				VALUES (?::uuid, ?, ?, ?::jsonb)
-			`, event.ID.String(), event.Topic, event.PartitionKey, string(event.Payload))
+			result = insertOutboxEvent(tx, event.ID, event.Topic, event.PartitionKey, event.Payload)
 			if result.Error != nil {
 				return fmt.Errorf("insert budget event %s: %w", event.Topic, result.Error)
 			}
@@ -115,12 +116,10 @@ func (s *Store) ChangeBudgetWithEvents(ctx context.Context, actor identityapp.Pr
 				return fmt.Errorf("insert budget event %s: inserted %d rows", event.Topic, result.RowsAffected)
 			}
 		}
-		result = tx.Raw(`
-			SELECT id, project_id, limit_micros, reserved_micros,
-			       settled_micros, is_overrun, revision
-			FROM billing.budget
-			WHERE id = ?::uuid AND project_id = ?::uuid AND NOT is_delete
-		`, after.ID.String(), after.ProjectID.String()).Scan(&saved)
+		result = tx.Table("billing.budget").
+			Select("id, project_id, limit_micros, reserved_micros, settled_micros, is_overrun, revision").
+			Where("id = ? AND project_id = ? AND NOT is_delete", after.ID, after.ProjectID).
+			Scan(&saved)
 		if result.Error != nil {
 			return fmt.Errorf("read updated budget: %w", result.Error)
 		}

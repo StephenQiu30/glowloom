@@ -79,40 +79,37 @@ func (s *Store) FindReusableCompleted(ctx context.Context, actor identityapp.Pri
 // Page by operation, so every result set stays together across pages.
 func readReuseCandidates(tx *gorm.DB, projectID, orgID uuid.UUID, inputHash string, cursor reuseCandidate) ([]reuseCandidate, error) {
 	var page []reuseCandidate
-	err := tx.Raw(`
-		WITH candidates AS (
-			SELECT o.id,o.create_time
-			FROM operation.operation AS o
-			JOIN workspace.project AS p ON p.id = o.project_id
-			WHERE o.project_id = ?::uuid AND o.input_hash = ? AND o.origin<>'agent'
-			  AND o.status = 'completed' AND NOT o.is_delete
-			  AND p.org_id = ?::uuid AND p.status = 'active' AND NOT p.is_delete
-			  AND (? OR (o.create_time,o.id) < (?::timestamptz,?::uuid))
-			  AND EXISTS (
-			    SELECT 1 FROM operation.operation_output AS output
-			    WHERE output.project_id = o.project_id AND output.operation_id = o.id
-			    GROUP BY output.operation_id
-			    HAVING count(*) = o.output_count
-			       AND count(*) FILTER (WHERE output.is_delete) = 0
-			       AND min(output.seq_no) = 0
-			       AND max(output.seq_no) = o.output_count - 1
+	candidates := tx.Table("operation.operation AS o").
+		Select("o.id, o.create_time").
+		Joins("JOIN workspace.project AS p ON p.id = o.project_id").
+		Where("o.project_id = ? AND o.input_hash = ? AND o.origin <> ? AND o.status = ? AND NOT o.is_delete", projectID, inputHash, "agent", "completed").
+		Where("p.org_id = ? AND p.status = ? AND NOT p.is_delete", orgID, "active").
+		Where("? OR (o.create_time, o.id) < (?, ?)", cursor.ID == uuid.Nil, cursor.CreatedAt, cursor.ID).
+		Where(`EXISTS (
+			SELECT 1 FROM operation.operation_output AS output
+			WHERE output.project_id = o.project_id AND output.operation_id = o.id
+			GROUP BY output.operation_id
+			HAVING count(*) = o.output_count
+			   AND count(*) FILTER (WHERE output.is_delete) = 0
+			   AND min(output.seq_no) = 0
+			   AND max(output.seq_no) = o.output_count - 1
+		)`).
+		Where(`NOT EXISTS (
+			SELECT 1
+			FROM operation.operation_output AS output
+			WHERE output.project_id = o.project_id AND output.operation_id = o.id
+			  AND (
+			    output.is_delete OR output.moderation_status NOT IN ('passed', 'skipped')
+			    OR (output.kind = 'media' AND output.media_asset_id IS NULL)
 			  )
-			  AND NOT EXISTS (
-			    SELECT 1
-			    FROM operation.operation_output AS output
-			    WHERE output.project_id = o.project_id AND output.operation_id = o.id
-			      AND (
-			        output.is_delete OR output.moderation_status NOT IN ('passed', 'skipped')
-			        OR (output.kind = 'media' AND output.media_asset_id IS NULL)
-			      )
-			  )
-			ORDER BY o.create_time DESC, o.id DESC
-			LIMIT ?
-		)
-		SELECT c.id,c.create_time AS created_at,o.media_asset_id AS asset_id
-		FROM candidates c LEFT JOIN operation.operation_output o ON o.operation_id=c.id AND o.project_id=? AND o.kind='media'
-		ORDER BY c.create_time DESC,c.id DESC,o.seq_no
-	`, projectID, inputHash, orgID, cursor.ID == uuid.Nil, cursor.CreatedAt, cursor.ID, reuseSearchPageSize, projectID).Scan(&page).Error
+		)`).
+		Order("o.create_time DESC, o.id DESC").
+		Limit(reuseSearchPageSize)
+	err := tx.Table("(?) AS c", candidates).
+		Select("c.id, c.create_time AS created_at, o.media_asset_id AS asset_id").
+		Joins("LEFT JOIN operation.operation_output o ON o.operation_id = c.id AND o.project_id = ? AND o.kind = 'media'", projectID).
+		Order("c.create_time DESC, c.id DESC, o.seq_no").
+		Scan(&page).Error
 	if err != nil {
 		return nil, fmt.Errorf("query reuse candidates: %w", err)
 	}

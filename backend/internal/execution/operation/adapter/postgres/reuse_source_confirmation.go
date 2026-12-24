@@ -6,9 +6,11 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/domain"
 	identityapp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
 
 type reuseSourceIdentity struct {
@@ -24,7 +26,7 @@ type reusableOutput struct {
 	SeqNo            int32
 	Kind             string
 	MediaAssetID     *uuid.UUID
-	JSONPayload      []byte
+	JSONPayload      platformdb.JSONB
 	ModerationStatus string
 	ModerationReason *string
 	IsDelete         bool
@@ -49,12 +51,11 @@ func (s *Store) ReadReuseSourceAvailable(ctx context.Context, actor identityapp.
 			return err
 		}
 		var project int
-		result := tx.Raw(`
-			SELECT 1 FROM workspace.project
-			WHERE id = ?::uuid AND org_id = ?::uuid
-			  AND status = 'active' AND NOT is_delete
-			FOR SHARE
-		`, quoted.ProjectID.String(), actor.OrgID.String()).Scan(&project)
+		result := tx.Table("workspace.project").
+			Select("1").
+			Where("id = ? AND org_id = ? AND status = ? AND NOT is_delete", quoted.ProjectID, actor.OrgID, "active").
+			Clauses(clause.Locking{Strength: "SHARE"}).
+			Scan(&project)
 		if result.Error != nil {
 			return fmt.Errorf("lock reuse project: %w", result.Error)
 		}
@@ -91,12 +92,12 @@ func (s *Store) lockReusableSourceOutputs(tx *gorm.DB, identity reuseSourceIdent
 		return nil, false, nil
 	}
 	var source struct{ OutputCount int32 }
-	result := tx.Raw(`
-		SELECT output_count FROM operation.operation
-		WHERE id = ?::uuid AND project_id = ?::uuid AND input_hash = ? AND origin<>'agent'
-		  AND status = 'completed' AND NOT is_delete
-		FOR UPDATE
-	`, identity.SourceID.String(), identity.ProjectID.String(), identity.InputHash).Scan(&source)
+	result := tx.Table("operation.operation").
+		Select("output_count").
+		Where("id = ? AND project_id = ? AND input_hash = ? AND origin <> ? AND status = ? AND NOT is_delete",
+			identity.SourceID, identity.ProjectID, identity.InputHash, "agent", "completed").
+		Clauses(clause.Locking{Strength: "UPDATE"}).
+		Scan(&source)
 	if result.Error != nil {
 		return nil, false, fmt.Errorf("lock reuse source: %w", result.Error)
 	}
@@ -104,14 +105,12 @@ func (s *Store) lockReusableSourceOutputs(tx *gorm.DB, identity reuseSourceIdent
 		return nil, false, nil
 	}
 	var outputs []reusableOutput
-	result = tx.Raw(`
-		SELECT id, seq_no, kind, media_asset_id, json_payload,
-		       moderation_status, moderation_reason, is_delete
-		FROM operation.operation_output
-		WHERE project_id = ?::uuid AND operation_id = ?::uuid
-		ORDER BY seq_no
-		FOR SHARE
-	`, identity.ProjectID.String(), identity.SourceID.String()).Scan(&outputs)
+	result = tx.Table("operation.operation_output").
+		Select("id, seq_no, kind, media_asset_id, json_payload, moderation_status, moderation_reason, is_delete").
+		Where("project_id = ? AND operation_id = ?", identity.ProjectID, identity.SourceID).
+		Order("seq_no").
+		Clauses(clause.Locking{Strength: "SHARE"}).
+		Scan(&outputs)
 	if result.Error != nil {
 		return nil, false, fmt.Errorf("lock reuse outputs: %w", result.Error)
 	}

@@ -6,6 +6,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	billing "github.com/StephenQiu30/glowloom-server/backend/internal/execution/billing/domain"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
@@ -37,11 +38,14 @@ func ReadMemberCredit(tx *gorm.DB, scope, actor uuid.UUID) (billing.MemberCredit
 		billing.MemberCredit
 		Writable bool
 	}
-	r := tx.Raw(`SELECT `+creditColumns+`, (m.status='active' AND m.role IN ('member','team_admin','team_owner')
-		AND t.status='active' AND NOT t.governance_blocked) AS writable
-		FROM workspace.creation_scope s JOIN workspace.team t ON t.id=s.team_id
-		JOIN workspace.team_member m ON m.team_id=t.id AND m.user_id=? `+creditProjection+`
-		WHERE s.id=? AND s.kind='team'`, actor, scope).Scan(&row)
+	r := tx.Table("workspace.creation_scope AS s").
+		Select(creditColumns+`, (m.status = 'active' AND m.role IN ('member','team_admin','team_owner')
+			AND t.status = 'active' AND NOT t.governance_blocked) AS writable`).
+		Joins("JOIN workspace.team t ON t.id = s.team_id").
+		Joins("JOIN workspace.team_member m ON m.team_id = t.id AND m.user_id = ?", actor).
+		Joins(creditProjection).
+		Where("s.id = ? AND s.kind = ?", scope, "team").
+		Scan(&row)
 	if r.Error != nil {
 		return row.MemberCredit, false, r.Error
 	}
@@ -58,7 +62,10 @@ func ReadMemberCredit(tx *gorm.DB, scope, actor uuid.UUID) (billing.MemberCredit
 // The caller locks the account first when it is about to post a movement.
 func spendable(tx *gorm.DB, scope, actor uuid.UUID, available int64, request int64) (int64, error) {
 	var team bool
-	if err := tx.Raw("SELECT kind='team' FROM workspace.creation_scope WHERE id=?", scope).Row().Scan(&team); err != nil {
+	if err := tx.Table("workspace.creation_scope").
+		Select("kind = 'team'").
+		Where("id = ?", scope).
+		Row().Scan(&team); err != nil {
 		return 0, err
 	}
 	if !team {
@@ -102,10 +109,12 @@ func AvailableCredits(ctx context.Context, tx *gorm.DB, scope, actor, project, r
 func CreditAvailability(ctx context.Context, tx *gorm.DB, scope, actor, project, run uuid.UUID, request int64) (int64, string, error) {
 	tx = tx.WithContext(ctx)
 	var balance, available int64
-	err := tx.Raw(`SELECT balance, least(balance,
-		(SELECT min(greatest(0,limit_credits-held-spent)) FROM ai.budget WHERE scope_id=? AND id IN ?))
-		FROM (SELECT coalesce((SELECT available FROM ai.account WHERE scope_id=?),0) AS balance) a`,
-		scope, []uuid.UUID{project, run}, scope).Row().Scan(&balance, &available)
+	balanceSub := tx.Table("(SELECT 1) AS _").
+		Select("coalesce((SELECT available FROM ai.account WHERE scope_id = ?), 0) AS balance", scope)
+	err := tx.Table("(?) AS a", balanceSub).
+		Select("balance, least(balance, (SELECT min(greatest(0, limit_credits - held - spent)) FROM ai.budget WHERE scope_id = ? AND id IN ?))",
+			scope, []uuid.UUID{project, run}).
+		Row().Scan(&balance, &available)
 	if err != nil {
 		return 0, "", err
 	}
@@ -131,20 +140,31 @@ func CreditAvailability(ctx context.Context, tx *gorm.DB, scope, actor, project,
 // Lock original eligibility before the wallet, even in an asynchronous worker.
 // A revoked actor can still close the existing hold, never authorize an overage.
 func allowExtraCharge(tx *gorm.DB, scope, actor uuid.UUID, project *uuid.UUID) (bool, error) {
-	var allowed bool
-	err := tx.Raw(`SELECT EXISTS(
-		SELECT 1 FROM workspace.creation_scope s JOIN identity."user" u ON u.id=?
-		WHERE s.id=? AND u.status='active' AND NOT u.is_delete
-		AND ((s.kind='personal' AND s.owner_user_id=u.id) OR
-		(s.kind='team' AND u.email_verified_at IS NOT NULL AND EXISTS(
-			SELECT 1 FROM workspace.team t JOIN workspace.team_member m ON m.team_id=t.id
-			WHERE t.id=s.team_id AND m.user_id=u.id AND m.status='active'
-			AND m.role IN ('member','team_admin','team_owner') AND t.status='active' AND NOT t.governance_blocked
-			FOR SHARE OF t,m)))
-		FOR SHARE OF u)`, actor, scope).Row().Scan(&allowed)
-	if err != nil || !allowed || project == nil {
-		return allowed, err
+	teamCheck := tx.Table("workspace.team AS t").
+		Select("1").
+		Joins("JOIN workspace.team_member m ON m.team_id = t.id").
+		Where("t.id = s.team_id AND m.user_id = u.id AND m.status = ? AND m.role IN ? AND t.status = ? AND NOT t.governance_blocked",
+			"active", []string{"member", "team_admin", "team_owner"}, "active").
+		Clauses(clause.Locking{Strength: "SHARE", Table: clause.Table{Name: "t, m", Raw: true}})
+	var matched struct{ One int }
+	r := tx.Table("workspace.creation_scope AS s").
+		Select("1 AS one").
+		Joins(`JOIN identity."user" u ON u.id = ?`, actor).
+		Where("s.id = ? AND u.status = ? AND NOT u.is_delete", scope, "active").
+		Where("(s.kind = ? AND s.owner_user_id = u.id) OR (s.kind = ? AND u.email_verified_at IS NOT NULL AND EXISTS (?))",
+			"personal", "team", teamCheck).
+		Clauses(clause.Locking{Strength: "SHARE", Table: clause.Table{Name: "u", Raw: true}}).
+		Limit(1).
+		Scan(&matched)
+	if r.Error != nil || r.RowsAffected == 0 || project == nil {
+		return r.RowsAffected > 0, r.Error
 	}
-	err = tx.Raw(`SELECT EXISTS(SELECT 1 FROM workspace.project WHERE id=? AND owner_scope_id=? AND status='active' AND NOT is_delete FOR SHARE)`, *project, scope).Row().Scan(&allowed)
-	return allowed, err
+	var projMatched struct{ One int }
+	r = tx.Table("workspace.project").
+		Select("1 AS one").
+		Where("id = ? AND owner_scope_id = ? AND status = ? AND NOT is_delete", *project, scope, "active").
+		Clauses(clause.Locking{Strength: "SHARE"}).
+		Limit(1).
+		Scan(&projMatched)
+	return r.RowsAffected > 0, r.Error
 }

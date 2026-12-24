@@ -5,6 +5,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/domain"
@@ -31,7 +32,12 @@ type routePoolVersion struct {
 
 func readLatestRoutePool(tx *gorm.DB, releaseID uuid.UUID) (routePoolVersion, error) {
 	var version routePoolVersion
-	err := tx.Raw("SELECT id,revision FROM catalog.route_pool_version WHERE primary_release_id=? ORDER BY revision DESC LIMIT 1", releaseID).Scan(&version).Error
+	err := tx.Table("catalog.route_pool_version").
+		Select("id, revision").
+		Where("primary_release_id = ?", releaseID).
+		Order("revision DESC").
+		Limit(1).
+		Scan(&version).Error
 	return version, err
 }
 
@@ -44,35 +50,52 @@ func routePool(tx *gorm.DB, id uuid.UUID) (application.RoutePool, error) {
 	out.Revision = version.Revision
 	if version.ID != uuid.Nil {
 		var members []struct{ ReleaseID uuid.UUID }
-		if err := tx.Raw("SELECT release_id FROM catalog.route_pool_member WHERE version_id=? AND priority>0 ORDER BY priority", version.ID).Scan(&members).Error; err != nil {
+		if err := tx.Table("catalog.route_pool_member").
+			Select("release_id").
+			Where("version_id = ? AND priority > 0", version.ID).
+			Order("priority").
+			Scan(&members).Error; err != nil {
 			return out, err
 		}
 		for _, m := range members {
 			out.Backups = append(out.Backups, m.ReleaseID)
 		}
 	}
-	if err := tx.Raw(`WITH last_jobs AS (
- SELECT d.operation_id,d.release_id,d.created_at FROM operation.route_delivery d
- JOIN operation.provider_binding original ON original.operation_id=d.operation_id AND original.release_id=?
- ORDER BY d.created_at DESC LIMIT 10
- ), attempts AS (
- SELECT j.operation_id,j.created_at,1 AS attempt,j.release_id,k.credential_id,
- CASE WHEN retry.operation_id IS NOT NULL THEN 'dial_not_sent' ELSE o.status END AS reason
- FROM last_jobs j JOIN operation.provider_credential_binding k ON k.operation_id=j.operation_id
- JOIN operation.operation o ON o.id=j.operation_id LEFT JOIN operation.route_retry retry ON retry.operation_id=j.operation_id
- UNION ALL SELECT j.operation_id,j.created_at,2,retry.release_id,retry.credential_id,o.status FROM last_jobs j
- JOIN operation.route_retry retry ON retry.operation_id=j.operation_id JOIN operation.operation o ON o.id=j.operation_id)
- SELECT a.operation_id,a.attempt,a.reason,p.name AS provider_name,k.last4 AS key_suffix
- FROM attempts a JOIN catalog.model_release r ON r.id=a.release_id JOIN catalog.model_profile m ON m.id=r.model_id
- JOIN catalog.provider p ON p.id=m.provider_id JOIN catalog.provider_credential k ON k.id=a.credential_id
- ORDER BY a.created_at DESC,a.operation_id,a.attempt`, id).Scan(&out.Recent).Error; err != nil {
+	lastJobs := tx.Table("operation.route_delivery AS d").
+		Select("d.operation_id, d.release_id, d.created_at").
+		Joins("JOIN operation.provider_binding AS original ON original.operation_id = d.operation_id AND original.release_id = ?", id).
+		Order("d.created_at DESC").
+		Limit(10)
+	attempt1 := tx.Table("(?) AS j", lastJobs).
+		Select("j.operation_id, j.created_at, 1 AS attempt, j.release_id, k.credential_id, CASE WHEN retry.operation_id IS NOT NULL THEN 'dial_not_sent' ELSE o.status END AS reason").
+		Joins("JOIN operation.provider_credential_binding AS k ON k.operation_id = j.operation_id").
+		Joins("JOIN operation.operation AS o ON o.id = j.operation_id").
+		Joins("LEFT JOIN operation.route_retry AS retry ON retry.operation_id = j.operation_id")
+	attempt2 := tx.Table("(?) AS j", lastJobs).
+		Select("j.operation_id, j.created_at, 2 AS attempt, retry.release_id, retry.credential_id, o.status AS reason").
+		Joins("JOIN operation.route_retry AS retry ON retry.operation_id = j.operation_id").
+		Joins("JOIN operation.operation AS o ON o.id = j.operation_id")
+	if err := tx.Table("(? UNION ALL ?) AS a", attempt1, attempt2).
+		Select("a.operation_id, a.attempt, a.reason, p.name AS provider_name, k.last4 AS key_suffix").
+		Joins("JOIN catalog.model_release AS r ON r.id = a.release_id").
+		Joins("JOIN catalog.model_profile AS m ON m.id = r.model_id").
+		Joins("JOIN catalog.provider AS p ON p.id = m.provider_id").
+		Joins("JOIN catalog.provider_credential AS k ON k.id = a.credential_id").
+		Order("a.created_at DESC, a.operation_id, a.attempt").
+		Scan(&out.Recent).Error; err != nil {
 		return out, err
 	}
 	var rows []struct {
 		application.RouteOption `gorm:"embedded"`
 		ModelID                 uuid.UUID
 	}
-	if err := tx.Raw("SELECT c.release_id,c.model_id,c.provider_name,c.provider_model_id,c.display_name FROM catalog.route_pool_candidate c JOIN catalog.model_profile candidate ON candidate.id=c.model_id AND candidate.active_release_id=c.release_id JOIN catalog.model_profile primary_model ON primary_model.active_release_id=c.primary_release_id WHERE c.primary_release_id=? AND c.provider_id<>primary_model.provider_id AND EXISTS(SELECT 1 FROM catalog.model_release r JOIN catalog.model_profile_version mv ON mv.id=r.model_version_id WHERE r.id=c.primary_release_id AND COALESCE(mv.limits->>'provider_endpoint','')='') ORDER BY c.provider_name,c.release_id", id).Scan(&rows).Error; err != nil {
+	if err := tx.Table("catalog.route_pool_candidate AS c").
+		Select("c.release_id, c.model_id, c.provider_name, c.provider_model_id, c.display_name").
+		Joins("JOIN catalog.model_profile AS candidate ON candidate.id = c.model_id AND candidate.active_release_id = c.release_id").
+		Joins("JOIN catalog.model_profile AS primary_model ON primary_model.active_release_id = c.primary_release_id").
+		Where("c.primary_release_id = ? AND c.provider_id <> primary_model.provider_id AND EXISTS(SELECT 1 FROM catalog.model_release r JOIN catalog.model_profile_version mv ON mv.id = r.model_version_id WHERE r.id = c.primary_release_id AND COALESCE(mv.limits->>'provider_endpoint', '') = '')", id).
+		Order("c.provider_name, c.release_id").
+		Scan(&rows).Error; err != nil {
 		return out, err
 	}
 	if len(rows) == 0 {
@@ -101,7 +124,12 @@ func (s *Store) PublishRoutePool(ctx context.Context, actor identity.Principal, 
 	}
 	return catalogMutation(ctx, s.db, s.actors, actor, "route_pool.publish", id, in.RequestID, in, func(tx *gorm.DB) (application.RoutePool, error) {
 		var primary struct{ ID uuid.UUID }
-		r := tx.Raw("SELECT r.id FROM catalog.model_release r JOIN catalog.model_profile m ON m.active_release_id=r.id WHERE r.id=? AND r.status='active' AND m.status='active' AND NOT m.is_delete FOR UPDATE OF r", id).Scan(&primary)
+		r := tx.Table("catalog.model_release AS r").
+			Select("r.id").
+			Joins("JOIN catalog.model_profile AS m ON m.active_release_id = r.id").
+			Where("r.id = ? AND r.status = 'active' AND m.status = 'active' AND NOT m.is_delete", id).
+			Clauses(clause.Locking{Strength: "UPDATE", Table: clause.Table{Name: "r"}}).
+			Scan(&primary)
 		if r.Error != nil {
 			return application.RoutePool{}, r.Error
 		}
@@ -128,11 +156,20 @@ func (s *Store) PublishRoutePool(ctx context.Context, actor identity.Principal, 
 		version := uuid.New()
 		out.Revision++
 		out.Backups = append([]uuid.UUID{}, in.Backups...)
-		if err := tx.Exec("INSERT INTO catalog.route_pool_version(id,primary_release_id,revision,created_by) VALUES(?,?,?,?)", version, id, out.Revision, actor.ID).Error; err != nil {
+		if err := tx.Create(&routePoolVersionInsertRow{
+			ID:               version,
+			PrimaryReleaseID: id,
+			Revision:         out.Revision,
+			CreatedBy:        actor.ID,
+		}).Error; err != nil {
 			return out, err
 		}
 		for priority, member := range append([]uuid.UUID{id}, in.Backups...) {
-			if err := tx.Exec("INSERT INTO catalog.route_pool_member(version_id,release_id,priority) VALUES(?,?,?)", version, member, priority).Error; err != nil {
+			if err := tx.Create(&routePoolMemberInsertRow{
+				VersionID: version,
+				ReleaseID: member,
+				Priority:  priority,
+			}).Error; err != nil {
 				return out, err
 			}
 		}
@@ -152,10 +189,22 @@ func (s *Store) SetPoolKey(ctx context.Context, actor identity.Principal, provid
 	}{providerID, enabled}
 	return catalogMutation(ctx, s.db, s.actors, actor, "route_pool.key", keyID, request, input, func(tx *gorm.DB) (application.ProviderCredentialSummary, error) {
 		var row credentialDisplayRow
-		r := tx.Raw(`UPDATE catalog.provider_credential SET pool_enabled=?, update_time=now()
- WHERE provider_id=? AND id=? AND status='draining' AND NOT is_delete
- AND (NOT ? OR EXISTS(SELECT 1 FROM catalog.model_validation x WHERE x.credential_id=? AND x.status='succeeded' AND x.evidence->>'kind'='real_provider'))
- RETURNING id,provider_id,label,last4,status,pool_enabled,last_tested_at,last_test_result,create_time,update_time`, enabled, providerID, keyID, enabled, keyID).Scan(&row)
+		r := tx.Model(&row).
+			Table("catalog.provider_credential").
+			Clauses(clause.Returning{
+				Columns: []clause.Column{
+					{Name: "id"}, {Name: "provider_id"}, {Name: "label"}, {Name: "last4"},
+					{Name: "status"}, {Name: "pool_enabled"}, {Name: "last_tested_at"},
+					{Name: "last_test_result"}, {Name: "create_time"}, {Name: "update_time"},
+				},
+			}).
+			Where(`provider_id = ? AND id = ? AND status = 'draining' AND NOT is_delete
+				AND (NOT ? OR EXISTS(SELECT 1 FROM catalog.model_validation x WHERE x.credential_id = ? AND x.status = 'succeeded' AND x.evidence->>'kind' = 'real_provider'))`,
+				providerID, keyID, enabled, keyID).
+			Updates(map[string]any{
+				"pool_enabled": enabled,
+				"update_time":  gorm.Expr("now()"),
+			})
 		if r.Error != nil {
 			return application.ProviderCredentialSummary{}, r.Error
 		}
@@ -165,3 +214,20 @@ func (s *Store) SetPoolKey(ctx context.Context, actor identity.Principal, provid
 		return *row.summary(), nil
 	})
 }
+
+type routePoolVersionInsertRow struct {
+	ID               uuid.UUID `gorm:"column:id"`
+	PrimaryReleaseID uuid.UUID `gorm:"column:primary_release_id"`
+	Revision         int       `gorm:"column:revision"`
+	CreatedBy        uuid.UUID `gorm:"column:created_by"`
+}
+
+func (routePoolVersionInsertRow) TableName() string { return "catalog.route_pool_version" }
+
+type routePoolMemberInsertRow struct {
+	VersionID uuid.UUID `gorm:"column:version_id"`
+	ReleaseID uuid.UUID `gorm:"column:release_id"`
+	Priority  int       `gorm:"column:priority"`
+}
+
+func (routePoolMemberInsertRow) TableName() string { return "catalog.route_pool_member" }

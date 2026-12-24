@@ -33,18 +33,29 @@ func (g *MediaReferenceGuard) HasMediaReferences(ctx context.Context, actor iden
 	if err := NewScopedStore(tx, g.access, nil).requireProject(tx, actor, project, false); err != nil {
 		return false, err
 	}
-	var present bool
-	if err := tx.Raw(`SELECT
- EXISTS(SELECT 1 FROM operation.operation_input i
-   JOIN operation.operation o ON o.id=i.operation_id
-   WHERE o.project_id=? AND (i.media_asset_id=? OR i.mask_asset_id=?
-     OR (i.ref_type='media_asset' AND i.ref_id=?)))
- OR EXISTS(SELECT 1 FROM operation.operation_output x
-   JOIN operation.operation o ON o.id=x.operation_id AND o.project_id=x.project_id
-   WHERE o.project_id=? AND x.media_asset_id=?)`, project, asset, asset, asset, project, asset).Scan(&present).Error; err != nil {
-		return false, fmt.Errorf("read retained operation media references: %w", err)
+	var found int
+	r := tx.Table("operation.operation_input i").
+		Select("1").
+		Joins("JOIN operation.operation o ON o.id = i.operation_id").
+		Where("o.project_id = ? AND (i.media_asset_id = ? OR i.mask_asset_id = ? OR (i.ref_type = 'media_asset' AND i.ref_id = ?))", project, asset, asset, asset).
+		Limit(1).
+		Scan(&found)
+	if r.Error != nil {
+		return false, fmt.Errorf("read retained operation media references: %w", r.Error)
 	}
-	return present, nil
+	if r.RowsAffected > 0 {
+		return true, nil
+	}
+	r = tx.Table("operation.operation_output x").
+		Select("1").
+		Joins("JOIN operation.operation o ON o.id = x.operation_id AND o.project_id = x.project_id").
+		Where("o.project_id = ? AND x.media_asset_id = ?", project, asset).
+		Limit(1).
+		Scan(&found)
+	if r.Error != nil {
+		return false, fmt.Errorf("read retained operation media references: %w", r.Error)
+	}
+	return r.RowsAffected > 0, nil
 }
 
 // NewScopedMediaReferenceGuard injects the caller-specific request or worker gate.

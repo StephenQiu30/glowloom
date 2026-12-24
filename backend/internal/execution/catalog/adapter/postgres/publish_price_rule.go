@@ -13,6 +13,7 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/domain"
 	identityapp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
 
 // PublishPriceRuleWithAudit rechecks current rights and commits an immutable
@@ -36,10 +37,12 @@ func (s *Store) publishPriceRuleWithAuditOnce(ctx context.Context, actor identit
 		if err := appendPriceRuleInTx(tx, price, expectedRevision); err != nil {
 			return err
 		}
-		result := tx.Exec(`
-			INSERT INTO infra.outbox (id, topic, partition_key, payload)
-			VALUES (?::uuid, ?, ?, ?::jsonb)
-		`, event.ID.String(), event.Topic, event.PartitionKey, string(event.Payload))
+		result := tx.Create(&outboxInsertRow{
+			ID:           event.ID,
+			Topic:        event.Topic,
+			PartitionKey: event.PartitionKey,
+			Payload:      platformdb.JSONB(event.Payload),
+		})
 		if result.Error != nil {
 			return fmt.Errorf("insert price audit event: %w", result.Error)
 		}
@@ -49,10 +52,10 @@ func (s *Store) publishPriceRuleWithAuditOnce(ctx context.Context, actor identit
 		var row struct {
 			CreateTime time.Time
 		}
-		result = tx.Raw(`
-			SELECT create_time FROM catalog.price_rule_version
-			WHERE id = ?::uuid AND model_profile_id = ?::uuid AND NOT is_delete
-		`, price.ID.String(), price.ModelID.String()).Scan(&row)
+		result = tx.Table("catalog.price_rule_version").
+			Select("create_time").
+			Where("id = ? AND model_profile_id = ? AND NOT is_delete", price.ID, price.ModelID).
+			Scan(&row)
 		if result.Error != nil {
 			return fmt.Errorf("read published price rule: %w", result.Error)
 		}
@@ -88,9 +91,9 @@ func appendPriceRuleInTx(tx *gorm.DB, price domain.PriceRuleVersion, expectedRev
 		return domain.ErrModelNotPublishable
 	}
 	var count int64
-	if err := tx.Raw(`
-		SELECT count(*) FROM catalog.price_rule_version WHERE model_profile_id = ?::uuid
-	`, price.ModelID.String()).Scan(&count).Error; err != nil {
+	if err := tx.Table("catalog.price_rule_version").
+		Where("model_profile_id = ?", price.ModelID).
+		Count(&count).Error; err != nil {
 		return fmt.Errorf("count price versions: %w", err)
 	}
 	if int64(price.VersionNo) != count+1 {
@@ -106,7 +109,10 @@ func appendPriceRuleInTx(tx *gorm.DB, price domain.PriceRuleVersion, expectedRev
 	}
 	if coefficients.TimePricing != "" {
 		var adapter string
-		if err := tx.Raw(`SELECT adapter_key FROM catalog.provider WHERE id=? AND NOT is_delete`, row.ProviderID).Scan(&adapter).Error; err != nil {
+		if err := tx.Table("catalog.provider").
+			Select("adapter_key").
+			Where("id = ? AND NOT is_delete", row.ProviderID).
+			Scan(&adapter).Error; err != nil {
 			return fmt.Errorf("check time pricing provider: %w", err)
 		}
 		if adapter != "deepseek" || row.Capability != "text.generate" {
@@ -133,15 +139,15 @@ func appendPriceRuleInTx(tx *gorm.DB, price domain.PriceRuleVersion, expectedRev
 		ModesSupported       bool
 		ResolutionsSupported bool
 	}
-	check := tx.Raw(`
-		SELECT ARRAY(SELECT jsonb_array_elements_text(?::jsonb)) <@ v.modes AS modes_supported,
-		       ARRAY(SELECT jsonb_array_elements_text(?::jsonb)) <@
-		         ARRAY(SELECT jsonb_array_elements_text(COALESCE(v.limits->'resolutions', '[]'::jsonb))
-               UNION SELECT jsonb_array_elements_text(field->'enum') FROM jsonb_array_elements(v.param_schema) field
-               WHERE field->>'field' IN ('size','resolution')) AS resolutions_supported
-		FROM catalog.model_profile_version AS v
-		WHERE v.id = ?::uuid AND v.model_profile_id = ?::uuid AND NOT v.is_delete
-	`, string(modesJSON), string(resolutionsJSON), row.CurrentVersionID.String(), price.ModelID.String()).Scan(&supported)
+	check := tx.Table("catalog.model_profile_version AS v").
+		Select(`ARRAY(SELECT jsonb_array_elements_text(?::jsonb)) <@ v.modes AS modes_supported,
+			ARRAY(SELECT jsonb_array_elements_text(?::jsonb)) <@
+			  ARRAY(SELECT jsonb_array_elements_text(COALESCE(v.limits->'resolutions', '[]'::jsonb))
+			        UNION SELECT jsonb_array_elements_text(field->'enum') FROM jsonb_array_elements(v.param_schema) field
+			        WHERE field->>'field' IN ('size','resolution')) AS resolutions_supported`,
+			string(modesJSON), string(resolutionsJSON)).
+		Where("v.id = ? AND v.model_profile_id = ? AND NOT v.is_delete", *row.CurrentVersionID, price.ModelID).
+		Scan(&supported)
 	if check.Error != nil {
 		return fmt.Errorf("check price rule coefficients: %w", check.Error)
 	}
@@ -151,14 +157,24 @@ func appendPriceRuleInTx(tx *gorm.DB, price domain.PriceRuleVersion, expectedRev
 	if !supported.ModesSupported || !supported.ResolutionsSupported {
 		return domain.ErrInvalidPriceRule
 	}
-	result := tx.Exec(`
-		INSERT INTO catalog.price_rule_version
-		  (id, model_profile_id, version_no, unit, rule, currency,
-		   fx_rate_to_cny, effective_from, create_by, source_url, reviewed_at)
-		VALUES (?::uuid, ?::uuid, ?, ?, ?::jsonb, ?, NULLIF(?, '')::numeric, ?, ?::uuid, ?, ?)
-	`, price.ID.String(), price.ModelID.String(), price.VersionNo,
-		string(price.Unit), string(price.Rule), price.Currency,
-		price.FXRateToCNY, price.EffectiveFrom, price.CreateBy.String(), price.SourceURL, price.ReviewedAt)
+	var fxRate *string
+	if price.FXRateToCNY != "" {
+		v := price.FXRateToCNY
+		fxRate = &v
+	}
+	result := tx.Create(&priceRuleVersionInsertRow{
+		ID:             price.ID,
+		ModelProfileID: price.ModelID,
+		VersionNo:      price.VersionNo,
+		Unit:           string(price.Unit),
+		Rule:           platformdb.JSONB(price.Rule),
+		Currency:       price.Currency,
+		FXRateToCNY:    fxRate,
+		EffectiveFrom:  price.EffectiveFrom,
+		CreateBy:       price.CreateBy,
+		SourceURL:      price.SourceURL,
+		ReviewedAt:     price.ReviewedAt,
+	})
 	if isUniqueViolation(result.Error, "uq_price_rule_version") {
 		return ErrPriceVersionConflict
 	}
@@ -168,11 +184,12 @@ func appendPriceRuleInTx(tx *gorm.DB, price domain.PriceRuleVersion, expectedRev
 	if err := requireOneRow(result, "insert price version"); err != nil {
 		return err
 	}
-	result = tx.Exec(`
-		UPDATE catalog.model_profile
-		SET revision = revision + 1, update_time = now()
-		WHERE id = ?::uuid AND revision = ? AND NOT is_delete
-	`, price.ModelID.String(), expectedRevision)
+	result = tx.Table("catalog.model_profile").
+		Where("id = ? AND revision = ? AND NOT is_delete", price.ModelID, expectedRevision).
+		Updates(map[string]any{
+			"revision":    gorm.Expr("revision + 1"),
+			"update_time": gorm.Expr("now()"),
+		})
 	if result.Error != nil {
 		return fmt.Errorf("advance model price revision: %w", result.Error)
 	}
@@ -181,6 +198,22 @@ func appendPriceRuleInTx(tx *gorm.DB, price domain.PriceRuleVersion, expectedRev
 	}
 	return nil
 }
+
+type priceRuleVersionInsertRow struct {
+	ID             uuid.UUID        `gorm:"column:id"`
+	ModelProfileID uuid.UUID        `gorm:"column:model_profile_id"`
+	VersionNo      int              `gorm:"column:version_no"`
+	Unit           string           `gorm:"column:unit"`
+	Rule           platformdb.JSONB `gorm:"column:rule;type:jsonb"`
+	Currency       string           `gorm:"column:currency"`
+	FXRateToCNY    *string          `gorm:"column:fx_rate_to_cny"`
+	EffectiveFrom  time.Time        `gorm:"column:effective_from"`
+	CreateBy       uuid.UUID        `gorm:"column:create_by"`
+	SourceURL      string           `gorm:"column:source_url"`
+	ReviewedAt     *time.Time       `gorm:"column:reviewed_at"`
+}
+
+func (priceRuleVersionInsertRow) TableName() string { return "catalog.price_rule_version" }
 
 type priceRulePublishedAuditEvent struct {
 	EventID    uuid.UUID `json:"event_id"`

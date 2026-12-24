@@ -105,7 +105,11 @@ func (s *Store) DiscoverAccount(ctx context.Context, in AccountDiscovery, secret
 			KeyID      string
 			Ciphertext []byte
 		}
-		q := tx.Raw(`SELECT a.credential_id AS credential, c.key_id,c.ciphertext FROM ai.supplier_account a JOIN ai.credential c ON a.credential_id=c.id WHERE a.id=? AND a.provider=? AND a.base_url=? AND c.state='active'`, in.ID, in.Provider, route.BaseURL).Scan(&stored)
+		q := tx.Table("ai.supplier_account AS a").
+			Select("a.credential_id AS credential, c.key_id, c.ciphertext").
+			Joins("JOIN ai.credential c ON a.credential_id = c.id").
+			Where("a.id = ? AND a.provider = ? AND a.base_url = ? AND c.state = ?", in.ID, in.Provider, route.BaseURL, "active").
+			Scan(&stored)
 		if q.Error != nil {
 			return q.Error
 		}

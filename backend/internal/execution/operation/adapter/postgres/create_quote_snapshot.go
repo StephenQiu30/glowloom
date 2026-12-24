@@ -16,6 +16,7 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/domain"
 	identityapp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
 
 // ErrInvalidQuoteSnapshot means the prepared quote and frozen inputs disagree.
@@ -46,12 +47,15 @@ func (s *Store) CreateQuoteSnapshot(ctx context.Context, actor identityapp.Princ
 			return err
 		}
 		if batch != nil {
-			result := tx.Exec(`
-				INSERT INTO operation.batch
-				  (id, project_id, kind, scope, status, total_count, quote_total_micros)
-				VALUES (?::uuid, ?::uuid, ?, ?::jsonb, ?, ?, ?)
-			`, batch.ID.String(), projectID.String(), batch.Kind, string(batch.Scope),
-				string(batch.Status), batch.TotalCount, batch.QuoteTotalMicros)
+			result := tx.Table("operation.batch").Create(map[string]any{
+				"id":                 batch.ID,
+				"project_id":         projectID,
+				"kind":               batch.Kind,
+				"scope":              platformdb.JSONB(batch.Scope),
+				"status":             string(batch.Status),
+				"total_count":        batch.TotalCount,
+				"quote_total_micros": batch.QuoteTotalMicros,
+			})
 			if result.Error != nil {
 				return fmt.Errorf("insert quoted batch: %w", result.Error)
 			}
@@ -80,14 +84,18 @@ func (s *Store) CreateQuoteSnapshot(ctx context.Context, actor identityapp.Princ
 				return err
 			}
 			for _, input := range item.Inputs {
-				result := tx.Exec(`
-					INSERT INTO operation.operation_input
-					  (id, operation_id, seq_no, role, ref_type, ref_id,
-					   ref_version, text_value, media_asset_id, mask_asset_id)
-					VALUES (?::uuid, ?::uuid, ?, ?, ?, ?::uuid, ?, ?, ?::uuid, ?::uuid)
-				`, input.ID.String(), input.OperationID.String(), input.SeqNo,
-					input.Role, input.RefType, input.RefID, input.RefVersion,
-					input.TextValue, input.MediaAssetID, input.MaskAssetID)
+				result := tx.Table("operation.operation_input").Create(map[string]any{
+					"id":             input.ID,
+					"operation_id":   input.OperationID,
+					"seq_no":         input.SeqNo,
+					"role":           input.Role,
+					"ref_type":       input.RefType,
+					"ref_id":         input.RefID,
+					"ref_version":    input.RefVersion,
+					"text_value":     input.TextValue,
+					"media_asset_id": input.MediaAssetID,
+					"mask_asset_id":  input.MaskAssetID,
+				})
 				if result.Error != nil {
 					return fmt.Errorf("insert frozen operation input: %w", result.Error)
 				}
@@ -124,7 +132,10 @@ func (s *Store) freezeManagedRelease(ctx context.Context, tx *gorm.DB, op domain
 	}
 	// The binding's foreign key locks the release before the next statement
 	// reads the pool, so a publication already holding that lock commits first.
-	if err := tx.Exec(`INSERT INTO operation.provider_binding(operation_id,release_id) VALUES(?,?)`, op.ID, release.ID).Error; err != nil {
+	if err := tx.Table("operation.provider_binding").Create(map[string]any{
+		"operation_id": op.ID,
+		"release_id":   release.ID,
+	}).Error; err != nil {
 		return fmt.Errorf("freeze quote release: %w", err)
 	}
 	// An Agent authorization remains pinned to its quoted release.
@@ -138,7 +149,10 @@ func (s *Store) freezeManagedRelease(ctx context.Context, tx *gorm.DB, op domain
 	if pool == uuid.Nil {
 		return nil
 	}
-	if err := tx.Exec(`INSERT INTO operation.route_pool_binding(operation_id,version_id) VALUES(?,?)`, op.ID, pool).Error; err != nil {
+	if err := tx.Table("operation.route_pool_binding").Create(map[string]any{
+		"operation_id": op.ID,
+		"version_id":   pool,
+	}).Error; err != nil {
 		return fmt.Errorf("freeze quote route pool: %w", err)
 	}
 	return nil
@@ -191,38 +205,56 @@ func validateQuoteSnapshot(batch *domain.Batch, items []QuoteItem) (uuid.UUID, e
 }
 
 func insertQuotedOperation(tx *gorm.DB, op domain.Operation, preparation *domain.PromptPreparation) error {
-	var promptEvidence any
+	var promptEvidence *platformdb.JSONB
 	if preparation != nil {
 		encoded, err := json.Marshal(preparation)
 		if err != nil {
 			return fmt.Errorf("encode frozen prompt evidence: %w", err)
 		}
-		promptEvidence = string(encoded)
+		j := platformdb.JSONB(encoded)
+		promptEvidence = &j
 	}
-	var source any
+	var source *platformdb.JSONB
 	if op.Source != nil {
 		body, err := json.Marshal(op.Source)
 		if err != nil {
 			return fmt.Errorf("encode canvas quote source: %w", err)
 		}
-		source = string(body)
+		j := platformdb.JSONB(body)
+		source = &j
 	}
-	result := tx.Exec(`
-		INSERT INTO operation.operation
-		  (id, project_id, batch_id, target_type, target_id, target_key,
-		   target_version_no, capability, mode, model_profile_version_id,
-		   price_rule_version_id, params, output_count, input_hash, origin,
-		   status, quote_micros, quote_detail, quote_expires_at, reused_from_id,
-		   force_regenerate, region, create_time,source_context,prompt_preparation)
-		VALUES (?::uuid, ?::uuid, ?::uuid, NULLIF(?, ''), ?::uuid, ?,
-		        ?, ?, ?, ?::uuid, ?::uuid, ?::jsonb, ?, ?, ?,
-		        ?, ?, ?::jsonb, ?, ?::uuid, ?, ?, ?,?::jsonb,?::jsonb)
-	`, op.ID.String(), op.ProjectID.String(), op.BatchID, op.TargetType,
-		op.TargetID, op.TargetKey, op.TargetVersionNo, op.Capability, op.Mode,
-		op.ModelProfileVersionID, op.PriceRuleVersionID, string(op.Params),
-		op.OutputCount, op.InputHash, op.Origin, string(op.Status),
-		op.QuoteMicros, nullableJSON(op.QuoteDetail), op.QuoteExpiresAt,
-		op.ReusedFromID, op.ForceRegenerate, op.Region, op.CreateTime, source, promptEvidence)
+	var targetType *string
+	if op.TargetType != "" {
+		v := op.TargetType
+		targetType = &v
+	}
+	result := tx.Table("operation.operation").Create(map[string]any{
+		"id":                       op.ID,
+		"project_id":               op.ProjectID,
+		"batch_id":                 op.BatchID,
+		"target_type":              targetType,
+		"target_id":                op.TargetID,
+		"target_key":               op.TargetKey,
+		"target_version_no":        op.TargetVersionNo,
+		"capability":               op.Capability,
+		"mode":                     op.Mode,
+		"model_profile_version_id": op.ModelProfileVersionID,
+		"price_rule_version_id":    op.PriceRuleVersionID,
+		"params":                   platformdb.JSONB(op.Params),
+		"output_count":             op.OutputCount,
+		"input_hash":               op.InputHash,
+		"origin":                   op.Origin,
+		"status":                   string(op.Status),
+		"quote_micros":             op.QuoteMicros,
+		"quote_detail":             nullableJSONB(op.QuoteDetail),
+		"quote_expires_at":         op.QuoteExpiresAt,
+		"reused_from_id":           op.ReusedFromID,
+		"force_regenerate":         op.ForceRegenerate,
+		"region":                   op.Region,
+		"create_time":              op.CreateTime,
+		"source_context":           source,
+		"prompt_preparation":       promptEvidence,
+	})
 	if result.Error != nil {
 		return fmt.Errorf("insert quoted operation: %w", result.Error)
 	}
@@ -232,11 +264,12 @@ func insertQuotedOperation(tx *gorm.DB, op domain.Operation, preparation *domain
 	return nil
 }
 
-func nullableJSON(value []byte) any {
+func nullableJSONB(value []byte) *platformdb.JSONB {
 	if len(value) == 0 {
 		return nil
 	}
-	return string(value)
+	j := platformdb.JSONB(value)
+	return &j
 }
 
 func quotePromptDigest(content string) string {

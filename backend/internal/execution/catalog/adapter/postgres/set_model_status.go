@@ -13,6 +13,7 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/domain"
 	identityapp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
 
 // SetModelStatusWithAudit rechecks current administrator rights and commits
@@ -70,21 +71,22 @@ func (s *Store) setModelStatusWithAudit(ctx context.Context, actor identityapp.P
 		if err != nil {
 			return err
 		}
-		result := tx.Exec(`
-			INSERT INTO infra.outbox (id, topic, partition_key, payload)
-			VALUES (?::uuid, ?, ?, ?::jsonb)
-		`, event.ID.String(), event.Topic, event.PartitionKey, string(payload))
+		result := tx.Create(&outboxInsertRow{
+			ID:           event.ID,
+			Topic:        event.Topic,
+			PartitionKey: event.PartitionKey,
+			Payload:      platformdb.JSONB(payload),
+		})
 		if result.Error != nil {
 			return fmt.Errorf("insert model status audit event: %w", result.Error)
 		}
 		if err := requireOneRow(result, "insert model status audit event"); err != nil {
 			return err
 		}
-		result = tx.Raw(`
-			SELECT id, model_key, provider_id, capability, display_name, status,
-			       current_version_id, revision, create_time, update_time
-			FROM catalog.model_profile WHERE id = ?::uuid AND NOT is_delete
-		`, modelID.String()).Scan(&row)
+		result = tx.Table("catalog.model_profile").
+			Select("id, model_key, provider_id, capability, display_name, status, current_version_id, revision, create_time, update_time").
+			Where("id = ? AND NOT is_delete", modelID).
+			Scan(&row)
 		if result.Error != nil {
 			return fmt.Errorf("read changed model status: %w", result.Error)
 		}

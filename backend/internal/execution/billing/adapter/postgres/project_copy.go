@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/google/uuid"
+	"gorm.io/gorm/clause"
 
 	identityapp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 )
@@ -20,14 +21,28 @@ func (s *Store) CreateCopyTargetBudget(ctx context.Context, actor identityapp.Pr
 		return err
 	}
 	var present int
-	read := tx.Raw(`SELECT 1 FROM workspace.project WHERE id=? AND org_id=? AND status='copying' AND NOT is_delete FOR SHARE`, target, actor.OrgID).Scan(&present)
+	read := tx.Table("workspace.project").
+		Clauses(clause.Locking{Strength: "SHARE"}).
+		Select("1").
+		Where("id = ? AND org_id = ? AND status = ? AND NOT is_delete", target, actor.OrgID, "copying").
+		Scan(&present)
 	if read.Error != nil {
 		return fmt.Errorf("authorize copied project budget: %w", read.Error)
 	}
 	if read.RowsAffected != 1 {
 		return ErrNotFound
 	}
-	if err := tx.Exec(`INSERT INTO billing.budget(id,project_id,limit_micros,reserved_micros,settled_micros,is_overrun,revision) VALUES(?,?,0,0,0,false,1)`, uuid.New(), target).Error; err != nil {
+	copyBudget := budgetRecord{
+		ID:             uuid.New(),
+		ProjectID:      target,
+		LimitMicros:    0,
+		ReservedMicros: 0,
+		SettledMicros:  0,
+		IsOverrun:      false,
+		Revision:       1,
+	}
+	if err := tx.Select("id", "project_id", "limit_micros", "reserved_micros", "settled_micros", "is_overrun", "revision").
+		Create(&copyBudget).Error; err != nil {
 		return fmt.Errorf("create independent copy budget: %w", err)
 	}
 	return nil
@@ -41,12 +56,19 @@ func (s *Store) VerifyCopyTargetBudget(ctx context.Context, actor identityapp.Pr
 	if err := s.requireProject(s.db.WithContext(ctx), actor, target, true); err != nil {
 		return err
 	}
-	var valid bool
-	err := s.db.WithContext(ctx).Raw(`SELECT EXISTS(SELECT 1 FROM billing.budget b JOIN workspace.project p ON p.id=b.project_id WHERE p.id=? AND p.org_id=? AND p.status='copying' AND NOT p.is_delete AND NOT b.is_delete AND b.limit_micros=0 AND b.reserved_micros=0 AND b.settled_micros=0 AND NOT b.is_overrun)`, target, actor.OrgID).Scan(&valid).Error
-	if err != nil {
-		return err
+	var present int
+	read := s.db.WithContext(ctx).
+		Table("billing.budget AS b").
+		Select("1").
+		Joins("JOIN workspace.project AS p ON p.id = b.project_id").
+		Where("p.id = ? AND p.org_id = ? AND p.status = ? AND NOT p.is_delete AND NOT b.is_delete AND b.limit_micros = 0 AND b.reserved_micros = 0 AND b.settled_micros = 0 AND NOT b.is_overrun",
+			target, actor.OrgID, "copying").
+		Limit(1).
+		Scan(&present)
+	if read.Error != nil {
+		return read.Error
 	}
-	if !valid {
+	if read.RowsAffected == 0 {
 		return ErrNotFound
 	}
 	return nil
