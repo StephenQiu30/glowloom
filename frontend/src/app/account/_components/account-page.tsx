@@ -17,6 +17,17 @@ import { useSpace } from "@/components/spaces/space-context";
 import { useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
 import { ArrowLeft, ChevronRight, Check, MoreHorizontal } from "lucide-react";
+import {
+  Item,
+  ItemActions,
+  ItemContent,
+  ItemDescription,
+  ItemGroup,
+  ItemMedia,
+  ItemTitle,
+} from "@/components/ui/item";
+import { Separator } from "@/components/ui/separator";
+import { ProfileShare } from "./profile-share";
 import { SettingsSkeleton } from "./settings-skeleton";
 import { DialogTitle } from "@/components/ui/dialog";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
@@ -344,22 +355,26 @@ export function Settings({
     )[tab] ?? "账号设置";
   const busy = pending;
   const row = (label: string, value: string, view: string) => (
-    <Button
-      type="button"
-      variant="ghost"
-      className="h-12 w-full justify-between rounded-xl px-3 hover:bg-muted/50"
-      disabled={busy}
-      onClick={() => setTab(view)}
-    >
-      <span>{label}</span>
-      <span className="flex items-center gap-3 text-muted-foreground">
-        {value}
-        <ChevronRight className="size-4" />
-      </span>
-    </Button>
+    <Item asChild>
+      <Button
+        variant="ghost"
+        size="lg"
+        type="button"
+        disabled={busy}
+        onClick={() => setTab(view)}
+      >
+        <ItemContent>
+          <ItemTitle>{label}</ItemTitle>
+        </ItemContent>
+        <ItemActions>
+          {value && <ItemDescription>{value}</ItemDescription>}
+          <ChevronRight aria-hidden="true" data-icon="inline-end" />
+        </ItemActions>
+      </Button>
+    </Item>
   );
   return (
-    <section className="account-settings-content" aria-busy={busy}>
+    <section className="flex w-full min-w-0 flex-col gap-5" aria-busy={busy}>
       {(!inline || tab !== "home") && (
         <div className="flex h-8 items-center gap-2 pr-8">
           {tab !== "home" && (
@@ -422,34 +437,41 @@ export function Settings({
             />
           ) : profile ? (
             <>
-              <div className="flex min-h-14 items-center gap-3 rounded-xl bg-muted/35 p-3">
-                <BoundAvatar
-                  assetID={profile.avatar_asset_id}
-                  cacheKey={`me:${session.actor.id}`}
-                  label={profile.display_name}
-                  load={(signal) => getMyAvatar({ signal })}
-                  size="compact"
-                />
-                <div className="min-w-0 flex-1">
-                  <p className="truncate font-medium">{profile.display_name}</p>
-                  <p className="truncate text-sm text-muted-foreground">
+              <Item variant="muted">
+                <ItemMedia>
+                  <BoundAvatar
+                    assetID={profile.avatar_asset_id}
+                    cacheKey={`me:${session.actor.id}`}
+                    label={profile.display_name}
+                    load={(signal) => getMyAvatar({ signal })}
+                    size="compact"
+                  />
+                </ItemMedia>
+                <ItemContent className="min-w-32">
+                  <ItemTitle className="wrap-anywhere">
+                    {profile.display_name}
+                  </ItemTitle>
+                  <ItemDescription className="wrap-anywhere">
                     {profile.email}
-                  </p>
-                </div>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  disabled={busy}
-                  onClick={() => {
-                    setName(profile.display_name);
-                    setBio(profile.bio ?? "");
-                    setTab("profile");
-                  }}
-                >
-                  编辑资料
-                </Button>
-              </div>
-              <div className="grid gap-1">
+                  </ItemDescription>
+                </ItemContent>
+                <ItemActions>
+                  {inline && <ProfileShare actorId={session.actor.id} />}
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    disabled={busy}
+                    onClick={() => {
+                      setName(profile.display_name);
+                      setBio(profile.bio ?? "");
+                      setTab("profile");
+                    }}
+                  >
+                    编辑资料
+                  </Button>
+                </ItemActions>
+              </Item>
+              <ItemGroup>
                 {row(
                   "主题模式",
                   (
@@ -466,8 +488,10 @@ export function Settings({
                   { dots: "点阵", lines: "网格", blank: "无背景" }[background],
                   "background",
                 )}
+                <Separator />
                 {row("账号安全", "", "security")}
-              </div>
+              </ItemGroup>
+              <Separator />
               <div className="flex items-center justify-between gap-2">
                 <Button variant="ghost" onClick={() => setTab("logout")}>
                   退出登录
@@ -549,13 +573,13 @@ export function Settings({
                   ]
               ).map(([value, label]) => (
                 <ToggleGroupItem
-                  className="h-12 w-full justify-between px-3"
+                  className="w-full justify-between"
                   key={value}
                   value={value}
                 >
                   {label}
                   {(tab === "theme" ? theme : background) === value && (
-                    <Check className="size-4" />
+                    <Check data-icon="inline-end" />
                   )}
                 </ToggleGroupItem>
               ))}

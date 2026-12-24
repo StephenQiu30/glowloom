@@ -348,45 +348,6 @@
   opacity: 0;
 }
 
-.account-settings-content {
-  display: flex;
-  min-width: 0;
-  width: 100%;
-  flex-direction: column;
-  gap: 20px;
-}
-.account-settings-dialog {
-  gap: 0;
-  overflow-x: hidden;
-}
-.account-settings-content [data-slot="field-group"] {
-  gap: 20px;
-}
-.account-settings-content input:not([type="file"]) {
-  min-height: 40px;
-}
-.account-settings-dialog > [data-slot="dialog-close"] {
-  top: 24px;
-  right: 24px;
-  width: 32px;
-  height: 32px;
-}
-
-@media (max-width: 640px) {
-  .account-settings-content button,
-  .account-settings-dialog > [data-slot="dialog-close"] {
-    min-height: var(--ui-control-size-touch);
-  }
-  .account-settings-content button[data-size^="icon"],
-  .account-settings-dialog > [data-slot="dialog-close"] {
-    min-width: var(--ui-control-size-touch);
-  }
-  .account-settings-dialog > [data-slot="dialog-close"] {
-    top: calc(var(--spacing) * 3);
-    right: calc(var(--spacing) * 3);
-  }
-}
-
 @media (max-width: 767px) {
   .conversation-composer[data-compact-entry] [data-slot="composer-toolbar"] {
     gap: 4px;

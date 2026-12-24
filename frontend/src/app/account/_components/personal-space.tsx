@@ -52,30 +52,40 @@ export function PersonalSpace({
   return (
     <PageLayout screen="account">
       <PageHeader title="个人空间" hideTitle />
-      <div className="grid items-start gap-(--layout-gap) @min-[800px]/product-content:grid-cols-[minmax(12rem,16rem)_minmax(0,1fr)]">
-        <aside className="grid min-w-0 gap-3" aria-label="个人资料">
-          <section aria-label="账号资料" className="grid min-w-0 gap-3">
-            <div className="flex min-w-0 items-center gap-4">
-              <BoundAvatar
-                size="profile"
-                assetID={actor.avatar_asset_id}
-                cacheKey={`me:${actor.id}`}
-                load={(signal) => getMyAvatar({ signal })}
-                label={actor.display_name}
-              />
-              <div className="grid min-w-0 gap-1 wrap-anywhere">
-                <h2 className="text-base font-medium">{actor.display_name}</h2>
-                <p className="text-sm text-muted-foreground">{actor.email}</p>
+      <div
+        className={
+          content === "settings"
+            ? "mx-auto w-full max-w-3xl"
+            : "grid items-start gap-(--layout-gap) @min-[800px]/product-content:grid-cols-[minmax(12rem,16rem)_minmax(0,1fr)]"
+        }
+      >
+        {content !== "settings" && (
+          <aside className="grid min-w-0 gap-3" aria-label="个人资料">
+            <section aria-label="账号资料" className="grid min-w-0 gap-3">
+              <div className="flex min-w-0 items-center gap-4">
+                <BoundAvatar
+                  size="profile"
+                  assetID={actor.avatar_asset_id}
+                  cacheKey={`me:${actor.id}`}
+                  load={(signal) => getMyAvatar({ signal })}
+                  label={actor.display_name}
+                />
+                <div className="grid min-w-0 gap-1 wrap-anywhere">
+                  <h2 className="text-base font-medium">
+                    {actor.display_name}
+                  </h2>
+                  <p className="text-sm text-muted-foreground">{actor.email}</p>
+                </div>
               </div>
-            </div>
-            {actor.bio && (
-              <p className="text-sm wrap-anywhere whitespace-pre-wrap text-muted-foreground">
-                {actor.bio}
-              </p>
-            )}
-          </section>
-          <ProfileActions key={actor.id} actorId={actor.id} />
-        </aside>
+              {actor.bio && (
+                <p className="text-sm wrap-anywhere whitespace-pre-wrap text-muted-foreground">
+                  {actor.bio}
+                </p>
+              )}
+            </section>
+            <ProfileActions key={actor.id} actorId={actor.id} />
+          </aside>
+        )}
         <div className="grid min-w-0 gap-(--layout-gap)">
           {content !== "settings" && <CreditActivity key={actor.id} />}
           <Tabs
@@ -145,9 +155,7 @@ export function PersonalSpace({
               </Suspense>
             </TabsContent>
             <TabsContent value="settings">
-              <div className="max-w-2xl">
-                <Settings inline />
-              </div>
+              <Settings inline />
             </TabsContent>
           </Tabs>
         </div>
