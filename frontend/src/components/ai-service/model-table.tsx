@@ -23,10 +23,7 @@ import {
   TooltipContent,
 } from "@/components/ui/tooltip";
 import { modelBrand, ProviderLogo } from "@/components/providers/provider-logo";
-import {
-  type GatewayLogicalModel as Model,
-  deleteGatewayModel,
-} from "@/api/gatewayAdmin";
+import { type GatewayLogicalModel as Model } from "@/api/gatewayAdmin";
 import { updateAiGatewayModel } from "@/api/aiGateway";
 import { toast } from "@/components/feedback/notification";
 import { TariffPriceDisplay } from "./currency-price";
@@ -59,10 +56,9 @@ function modelRow(m: Model) {
   };
 }
 type Row = ReturnType<typeof modelRow>;
-const verbs = { enable: "启用", disable: "停用", remove: "删除" };
+const verbs = { enable: "启用", disable: "停用" };
 type Kind = keyof typeof verbs;
 function skipReason({ m }: Row, kind: Kind) {
-  if (kind === "remove") return;
   return kind === "enable" ? m.enable_skip_reason : m.disable_skip_reason;
 }
 function modelAction(kind: Kind): BatchAction<Row> {
@@ -71,11 +67,9 @@ function modelAction(kind: Kind): BatchAction<Row> {
     title: "批量" + verb + "模型",
     simpleConfirmation: true,
     effect:
-      kind === "remove"
-        ? "将归档所选模型并停用其路由，历史调用和账单保留。"
-        : kind === "disable"
-          ? "停用后，用户将无法选择这些模型。"
-          : "启用后，用户可以选择这些模型。",
+      kind === "disable"
+        ? "停用后，用户将无法选择这些模型。"
+        : "启用后，用户可以选择这些模型。",
     destructive: kind !== "enable",
     confirmLabel: (count) => verb + " " + count + " 个模型",
     label: ({ m }) => m.code || m.name || m.id!,
@@ -84,13 +78,11 @@ function modelAction(kind: Kind): BatchAction<Row> {
       skip: skipReason(row, kind),
     }),
     execute: async ({ id }, _, signal) => {
-      if (kind === "remove") await deleteGatewayModel(id, { signal });
-      else
-        await updateAiGatewayModel(
-          { id },
-          { enabled: kind === "enable" },
-          { signal },
-        );
+      await updateAiGatewayModel(
+        { id },
+        { enabled: kind === "enable" },
+        { signal },
+      );
       return { message: "已" + verb };
     },
   };
@@ -117,7 +109,7 @@ export function ModelTable({
   loading: boolean;
   refresh: () => Promise<void>;
   onEdit: (model: Model, trigger: HTMLButtonElement) => void;
-  onDelete: (model: Model) => void;
+  onDelete: (models: Model[]) => void;
   onToggle: (model: Model, value: boolean) => Promise<void>;
 }) {
   const rows = models.map(modelRow);
@@ -301,7 +293,7 @@ export function ModelTable({
                 size="icon"
 
                 aria-label={`删除模型 · ${m.name}`}
-                onClick={() => onDelete(m)}
+                onClick={() => onDelete([m])}
               >
                 <Trash2 />
               </Button>
@@ -321,11 +313,11 @@ export function ModelTable({
         onClear={() => setSelection([])}
       >
         <ButtonGroup aria-label="批量操作模型">
-          {(["enable", "disable", "remove"] as const).map((kind) => (
+          {(["enable", "disable"] as const).map((kind) => (
             <Button
               key={kind}
               size="sm"
-              variant={kind === "remove" ? "destructive" : "outline"}
+              variant="outline"
               disabled={
                 locked || !selected.some((row) => !skipReason(row, kind))
               }
@@ -334,6 +326,14 @@ export function ModelTable({
               {verbs[kind]}
             </Button>
           ))}
+          <Button
+            size="sm"
+            variant="destructive"
+            disabled={locked}
+            onClick={() => onDelete(selected.map((row) => row.m))}
+          >
+            删除
+          </Button>
         </ButtonGroup>
       </SelectionBar>
       <DataTable

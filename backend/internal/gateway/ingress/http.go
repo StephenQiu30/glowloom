@@ -80,6 +80,7 @@ func (h *HTTPHandler) RegisterAdmin(session *gin.RouterGroup) {
 	admin.POST("/channels/:id/credentials/:cred_id/test", h.testCredential)
 	admin.GET("/models", h.listModels)
 	admin.PUT("/models/:id", h.updateModel)
+	admin.POST("/models/batch-delete", h.batchDeleteModels)
 	admin.DELETE("/models/:id", h.deleteModel)
 	admin.POST("/models/:id/routes", h.addModelRoute)
 	admin.DELETE("/models/:id/routes/:route_id", h.deleteModelRoute)

@@ -117,6 +117,21 @@ func (h *HTTPHandler) getRequestSummary(c *gin.Context) {
 	c.JSON(http.StatusOK, summary)
 }
 
+func (h *HTTPHandler) batchDeleteModels(c *gin.Context) {
+	var body struct {
+		IDs []uuid.UUID `json:"ids"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil {
+		writeError(c, model.ErrInvalid)
+		return
+	}
+	if err := h.Service.Store.DeleteLogicalModels(c.Request.Context(), body.IDs); err != nil {
+		writeError(c, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
+}
+
 func (h *HTTPHandler) deleteModel(c *gin.Context) {
 	id, err := uuid.Parse(c.Param("id"))
 	if err != nil {

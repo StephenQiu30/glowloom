@@ -1177,19 +1177,37 @@ func (s *Store) DeleteModelRoute(ctx context.Context, modelID, routeID uuid.UUID
 
 // DeleteLogicalModel archives a logical model and disables its active routes without affecting historical billing records.
 func (s *Store) DeleteLogicalModel(ctx context.Context, modelID uuid.UUID) error {
+	return s.DeleteLogicalModels(ctx, []uuid.UUID{modelID})
+}
+
+func (s *Store) DeleteLogicalModels(ctx context.Context, ids []uuid.UUID) error {
+	if len(ids) == 0 || len(ids) > 50 {
+		return model.ErrInvalid
+	}
+	seen := make(map[uuid.UUID]bool, len(ids))
+	for _, id := range ids {
+		if id == uuid.Nil || seen[id] {
+			return model.ErrInvalid
+		}
+		seen[id] = true
+	}
 	now := time.Now().UTC()
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var lmRec logicalModelRecord
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-			Where("id = ? AND archived_at IS NULL", modelID).
-			Take(&lmRec).Error; err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return model.ErrNotFound
-			}
+		var rows []logicalModelRecord
+		if err := tx.Select("id", "active_revision_id").Clauses(clause.Locking{Strength: "UPDATE"}).Where("id IN ? AND archived_at IS NULL", ids).Order("id").Find(&rows).Error; err != nil {
 			return err
 		}
+		if len(rows) != len(ids) {
+			return model.ErrNotFound
+		}
+		var revisions []uuid.UUID
+		for _, row := range rows {
+			if row.ActiveRevisionID != nil {
+				revisions = append(revisions, *row.ActiveRevisionID)
+			}
+		}
 		if err := tx.Model(&logicalModelRecord{}).
-			Where("id = ?", modelID).
+			Where("id IN ?", ids).
 			Updates(map[string]any{
 				"enabled":     false,
 				"archived_at": now,
@@ -1197,9 +1215,9 @@ func (s *Store) DeleteLogicalModel(ctx context.Context, modelID uuid.UUID) error
 			}).Error; err != nil {
 			return err
 		}
-		if lmRec.ActiveRevisionID != nil {
+		if len(revisions) > 0 {
 			if err := tx.Model(&logicalModelRouteRecord{}).
-				Where("revision_id = ?", *lmRec.ActiveRevisionID).
+				Where("revision_id IN ?", revisions).
 				Updates(map[string]any{
 					"enabled":    false,
 					"updated_at": now,

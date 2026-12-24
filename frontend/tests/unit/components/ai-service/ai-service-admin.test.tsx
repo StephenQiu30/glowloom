@@ -209,12 +209,12 @@ describe("Unified AI Gateway Console", () => {
       ]),
     );
   });
-  it("cancels bulk deletion and only retries the failed model", async () => {
+  it("cancels bulk deletion and retries the entire selection in one request", async () => {
     const { RequestError } =
       jest.requireActual<typeof import("@/lib/request")>("@/lib/request");
     let fail = true;
     stubRequests((url, method) => {
-      if (method === "DELETE" && url.endsWith("/b") && fail) {
+      if (method === "POST" && url.endsWith("/batch-delete") && fail) {
         fail = false;
         throw new RequestError("conflict", 409);
       }
@@ -234,7 +234,9 @@ describe("Unified AI Gateway Console", () => {
     const click = async (name: string) =>
       fireEvent.click(await screen.findByRole("button", { name }));
     const deletes = () =>
-      calls.filter((c) => c.method === "DELETE").map((c) => c.url);
+      calls.filter(
+        (c) => c.method === "DELETE" || c.url.endsWith("/batch-delete"),
+      );
     fireEvent.click(screen.getByRole("checkbox", { name: "全选当前页" }));
     await click("删除");
     await screen.findByRole("button", { name: "删除 2 个模型" });
@@ -244,14 +246,15 @@ describe("Unified AI Gateway Console", () => {
     expect(deletes()).toEqual([]);
     await click("删除");
     await click("删除 2 个模型");
-    await click("重试失败项（1）");
-    await click("删除 1 个模型");
-    await waitFor(() =>
-      expect(deletes()).toEqual(
-        ["a", "b", "b"].map((id) => "/api/ai/admin/models/" + id),
-      ),
-    );
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    const expected = {
+      url: "/api/ai/admin/models/batch-delete",
+      method: "POST",
+      body: { ids: ["a", "b"] },
+    };
+    await waitFor(() => expect(deletes()).toEqual([expected]));
+    await click("删除 2 个模型");
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(deletes()).toEqual([expected, expected]);
     expect(screen.queryByText("查看批量操作结果")).toBeNull();
   });
   it("renders global billing benchmark, unambiguous status, icon-only config button, and no duplicate switch in dialog", async () => {

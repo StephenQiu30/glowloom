@@ -106,3 +106,32 @@ func TestGatewayModelPagePublication(t *testing.T) {
 	}
 	t.Fatal("published model missing from creator list")
 }
+
+func TestGatewayBatchDelete(t *testing.T) {
+	a, b := newRelease(t), newRelease(t)
+	router := gin.New()
+	h := ingress.HTTPHandler{Service: &ingress.Service{Store: a.catalog}, AuthorizeAdmin: func(*gin.Context) error { return nil }}
+	h.RegisterAdmin(router.Group("/api"))
+	remove := func(ids ...uuid.UUID) int {
+		data, err := json.Marshal(gin.H{"ids": ids})
+		require.NoError(t, err)
+		req := httptest.NewRequestWithContext(t.Context(), "POST", "/api/ai/admin/models/batch-delete", strings.NewReader(string(data)))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+		return w.Code
+	}
+	x, y := a.cmd.ModelID, b.cmd.ModelID
+	require.Equal(t, 400, remove(x, x))
+	require.Equal(t, 404, remove(x, uuid.New()))
+	check := func(n int) {
+		for _, f := range []*releaseFixture{a, b} {
+			page, err := a.catalog.ListModelPage(t.Context(), catalog.ModelQuery{Page: 1, PageSize: 10, Search: f.name})
+			require.NoError(t, err)
+			require.Len(t, page.Models, n)
+		}
+	}
+	check(1)
+	require.Equal(t, 204, remove(y, x))
+	check(0)
+}

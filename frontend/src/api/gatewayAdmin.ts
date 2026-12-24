@@ -183,6 +183,14 @@ export async function updateGatewayModel(
   });
 }
 
+export async function batchDeleteGatewayModels(ids: string[]) {
+  return request<void>("/api/ai/admin/models/batch-delete", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    data: { ids },
+  });
+}
+
 export async function deleteGatewayModel(
   id: string,
   options?: RequestOptions,
