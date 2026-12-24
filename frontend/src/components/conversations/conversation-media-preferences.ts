@@ -1,3 +1,4 @@
+import { modelLogoProps } from "@/components/providers/model-brand";
 import {
   fieldsForMode,
   type ParamField,
@@ -43,9 +44,7 @@ export function mediaCatalog(models: API.ModelResponse[], kind: MediaKind) {
         key: model.key,
         name: modelPickerLabel(model),
         release,
-        providerAdapterKey: model.provider_adapter_key,
-        providerLogoAssetID: model.provider_logo_asset_id,
-        providerLogoUrl: model.provider_logo_url,
+        ...modelLogoProps(model),
         schemas: modes.map((mode) => fieldsForMode(version.param_schema, mode)),
       },
     ];

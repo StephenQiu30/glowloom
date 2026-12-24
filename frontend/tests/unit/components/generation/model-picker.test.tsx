@@ -13,16 +13,24 @@ import { mockFn } from "../../../test-mocks";
 
 afterEach(cleanup);
 
-it("按真实供应商身份显示当前模型及菜单标识，不从可改连接名猜测品牌", async () => {
+it.each([
+  ["first", "deepseek"],
+  ["deepseek/deepseek-v4-1-flash", "openai"],
+  ["DeepSeek-V4-Pro", "openai"],
+])("模型 %s 使用品牌图标，触发器和选项一致", async (key, adapter) => {
   const model = {
     ...models[0],
-    provider_adapter_key: "deepseek",
+    key,
+    provider_adapter_key: adapter,
+    provider_logo_url:
+      adapter === "openai" ? "/brand/providers/openai.svg" : undefined,
     provider_name: "OpenAI · 12345678",
   };
   render(
     <ModelPicker
       models={[model]}
       value="first-version"
+      compactRows
       compact
       disabled={false}
       onSelect={mockFn()}

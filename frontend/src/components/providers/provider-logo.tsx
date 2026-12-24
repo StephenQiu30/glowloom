@@ -8,29 +8,8 @@ import { Avatar, AvatarImage, AvatarFallback } from "@/components/ui/avatar";
 import { Globe, Plug } from "lucide-react";
 import { cn } from "cn";
 
-const logos: Record<string, string> = {
-  anthropic: "/brand/providers/anthropic.svg",
-  gemini: "/brand/providers/gemini.svg",
-  openrouter: "/brand/providers/openrouter.svg",
-  openai: "/brand/providers/openai.svg",
-  volcengine_ark: "/brand/providers/volcengine.svg",
-  volcengine_music: "/brand/providers/volcengine.svg",
-  volcengine_avatar: "/brand/providers/jimeng.svg",
-  volcengine_motion: "/brand/providers/jimeng.svg",
-  volcengine_speech: "/brand/providers/doubao.svg",
-  byteplus: "/brand/providers/byteplus.svg",
-  deepseek: "/brand/providers/deepseek.svg",
-  vercel: "/brand/providers/vercel.svg",
-};
-
-// The logical namespace identifies the maker even when a reseller serves the model.
-export function modelBrand(code?: string, fallback?: string) {
-  const [namespace, model] = code?.toLowerCase().split("/") ?? [];
-  if (!model) return fallback;
-  if (namespace === "google") return "gemini";
-  if (namespace === "volcengine") return "volcengine_ark";
-  return namespace && Object.hasOwn(logos, namespace) ? namespace : fallback;
-}
+import { logos } from "./model-brand";
+export { modelBrand } from "./model-brand";
 
 function BuiltinProviderLogo({
   adapterKey,

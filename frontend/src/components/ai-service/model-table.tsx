@@ -2,7 +2,7 @@
 import { ListPagination } from "@/components/layout/list-pagination";
 import type { PageSize } from "@/lib/pagination";
 import { useState } from "react";
-import { SlidersHorizontal, Trash2 } from "lucide-react";
+import { Power, PowerOff, SlidersHorizontal, Trash2 } from "lucide-react";
 import {
   DataTable,
   type DataTableColumn,
@@ -337,32 +337,41 @@ export function ModelTable({
         onClear={() => setSelection([])}
       >
         <ButtonGroup aria-label="批量操作模型">
-          {(["enable", "disable"] as const).map((kind) => (
+          <ButtonGroup aria-label="模型状态操作">
+            {(["enable", "disable"] as const).map((kind) => (
+              <Button
+                key={kind}
+
+                variant="outline"
+                disabled={
+                  locked || !selected.some((row) => !skipReason(row, kind))
+                }
+                onClick={() =>
+                  setPending({
+                    kind,
+                    targets: selected.filter((row) => !skipReason(row, kind)),
+                  })
+                }
+              >
+                {kind === "enable" ? (
+                  <Power data-icon="inline-start" aria-hidden="true" />
+                ) : (
+                  <PowerOff data-icon="inline-start" aria-hidden="true" />
+                )}
+                {verbs[kind]}
+              </Button>
+            ))}
+          </ButtonGroup>
+          <ButtonGroup aria-label="模型删除操作">
             <Button
-              key={kind}
-              size="sm"
-              variant="outline"
-              disabled={
-                locked || !selected.some((row) => !skipReason(row, kind))
-              }
-              onClick={() =>
-                setPending({
-                  kind,
-                  targets: selected.filter((row) => !skipReason(row, kind)),
-                })
-              }
+              variant="destructive"
+              disabled={locked}
+              onClick={() => setPending({ kind: "remove", targets: selected })}
             >
-              {verbs[kind]}
+              <Trash2 data-icon="inline-start" aria-hidden="true" />
+              删除
             </Button>
-          ))}
-          <Button
-            size="sm"
-            variant="destructive"
-            disabled={locked}
-            onClick={() => setPending({ kind: "remove", targets: selected })}
-          >
-            删除
-          </Button>
+          </ButtonGroup>
         </ButtonGroup>
       </SelectionBar>
       <DataTable

@@ -2,6 +2,7 @@
 
 import { cn } from "cn";
 import { modelAvailableForMode } from "./model-availability";
+import { modelLogoProps } from "@/components/providers/model-brand";
 import { ProviderLogo } from "@/components/providers/provider-logo";
 
 import type { ComponentProps } from "react";
@@ -348,6 +349,7 @@ export function ModelPicker({
       {
         id,
         model,
+        logo: modelLogoProps(model),
         name: modelPickerLabel(model),
         features: modelParameterHighlights(model, mode),
       },
@@ -431,9 +433,9 @@ export function ModelPicker({
             <Box aria-hidden />
           ) : current ? (
             <ProviderLogo
-              adapterKey={current.model.provider_adapter_key}
-              logoAssetID={current.model.provider_logo_asset_id}
-              logoUrl={current.model.provider_logo_url}
+              adapterKey={current.logo.providerAdapterKey}
+              logoAssetID={current.logo.providerLogoAssetID}
+              logoUrl={current.logo.providerLogoUrl}
               iconOnly
               className="size-(--ui-icon-size)"
             />
@@ -468,7 +470,7 @@ export function ModelPicker({
           自动模式
         </DropdownMenuRadioItem>
       )}
-      {choices.map(({ id, model, name, features }) => (
+      {choices.map(({ id, logo, name, features }) => (
         <DropdownMenuRadioItem
           key={id}
           value={id}
@@ -480,9 +482,7 @@ export function ModelPicker({
         >
           <ModelOptionContent
             name={name}
-            providerAdapterKey={model.provider_adapter_key}
-            providerLogoAssetID={model.provider_logo_asset_id}
-            providerLogoUrl={model.provider_logo_url}
+            {...logo}
             detailed={!compactRows}
             features={features}
           />

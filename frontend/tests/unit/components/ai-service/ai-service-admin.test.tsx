@@ -335,6 +335,16 @@ describe("Unified AI Gateway Console", () => {
         (c) => c.method === "DELETE" || c.url.endsWith("/batch-delete"),
       );
     fireEvent.click(screen.getByRole("checkbox", { name: "全选当前页" }));
+    const statusActions = screen.getByRole("group", { name: "模型状态操作" });
+    expect(
+      statusActions.contains(screen.getByRole("button", { name: "启用" })),
+    ).toBe(true);
+    expect(
+      statusActions.contains(screen.getByRole("button", { name: "停用" })),
+    ).toBe(true);
+    expect(
+      statusActions.contains(screen.getByRole("button", { name: "删除" })),
+    ).toBe(false);
     await click("删除");
     await screen.findByRole("button", { name: "删除 2 个模型" });
     expect(screen.queryByText("将执行")).toBeNull();
