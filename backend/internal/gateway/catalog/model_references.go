@@ -120,3 +120,13 @@ func (s *Store) ModelReferences(ctx context.Context, req DiscoveryRequest, model
 	}
 	return models, nil
 }
+
+// SaveChannelSelection accepts model choices, never browser-supplied purchase rates.
+// An omitted purchase price preserves existing reviewed costs on conflict.
+func (s *Store) SaveChannelSelection(ctx context.Context, in SaveChannelInput) (model.Channel, error) {
+	in.SelectedModels = slices.Clone(in.SelectedModels)
+	for i := range in.SelectedModels {
+		in.SelectedModels[i].PurchasePrice = nil
+	}
+	return s.SaveChannel(ctx, in)
+}

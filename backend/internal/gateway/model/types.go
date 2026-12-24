@@ -340,21 +340,26 @@ type TariffSpec struct {
 
 // LogicalModel is the single creator/SDK/Agent-facing model entry.
 type LogicalModel struct {
-	ID               uuid.UUID   `json:"id"`
-	Code             string      `json:"code"`
-	Name             string      `json:"name"`
-	Icon             string      `json:"icon,omitempty"`
-	Description      string      `json:"description,omitempty"`
-	Capability       Capability  `json:"capability"`
-	Enabled          bool        `json:"enabled"`
-	SortOrder        int         `json:"sort_order"`
-	ActiveRevisionID *uuid.UUID  `json:"active_revision_id,omitempty"`
-	LegacyModelIDs   []string    `json:"legacy_model_ids,omitempty"`
-	PricingMode      PricingMode `json:"pricing_mode,omitempty"`
-	SaleMultiplier   string      `json:"sale_multiplier,omitempty"`
-	SaleTariff       *TariffSpec `json:"sale_tariff,omitempty"`
-	PricingReady     bool        `json:"pricing_ready"`
-	CreditSummary    string      `json:"credit_summary,omitempty"`
+	ActiveRoutes        []LogicalModelRoute `json:"active_routes,omitempty"`
+	CanToggle           bool                `json:"can_toggle,omitempty"`
+	ToggleBlockedReason string              `json:"toggle_blocked_reason,omitempty"`
+	EnableSkipReason    string              `json:"enable_skip_reason,omitempty"`
+	DisableSkipReason   string              `json:"disable_skip_reason,omitempty"`
+	ID                  uuid.UUID           `json:"id"`
+	Code                string              `json:"code"`
+	Name                string              `json:"name"`
+	Icon                string              `json:"icon,omitempty"`
+	Description         string              `json:"description,omitempty"`
+	Capability          Capability          `json:"capability"`
+	Enabled             bool                `json:"enabled"`
+	SortOrder           int                 `json:"sort_order"`
+	ActiveRevisionID    *uuid.UUID          `json:"active_revision_id,omitempty"`
+	LegacyModelIDs      []string            `json:"legacy_model_ids,omitempty"`
+	PricingMode         PricingMode         `json:"pricing_mode,omitempty"`
+	SaleMultiplier      string              `json:"sale_multiplier,omitempty"`
+	SaleTariff          *TariffSpec         `json:"sale_tariff,omitempty"`
+	PricingReady        bool                `json:"pricing_ready"`
+	CreditSummary       string              `json:"credit_summary,omitempty"`
 	PublishedTerms
 	SalePrice        *PriceSpec          `json:"sale_price,omitempty"`
 	CapabilitySpec   map[string]any      `json:"capability_spec,omitempty"`

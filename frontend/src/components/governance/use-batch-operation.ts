@@ -98,11 +98,13 @@ export function useBatchOperation<T extends { id?: string }>(
     if (
       action?.simpleConfirmation &&
       action.confirmLabel &&
-      result.length > 0 &&
-      result.every((entry) => entry.status === "success")
+      succeeded.length > 0 &&
+      result.every(
+        (entry) => entry.status === "success" || entry.status === "skipped",
+      )
     ) {
       setOpen(false);
-      toast.success(`已${action.confirmLabel(result.length)}`);
+      toast.success(`已${action.confirmLabel(succeeded.length)}`);
       return;
     }
     if (

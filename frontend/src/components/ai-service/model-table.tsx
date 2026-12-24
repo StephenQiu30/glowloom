@@ -1,4 +1,6 @@
 "use client";
+import { ListPagination } from "@/components/layout/list-pagination";
+import type { PageSize } from "@/lib/pagination";
 import { useState } from "react";
 import { SlidersHorizontal, Trash2 } from "lucide-react";
 import {
@@ -35,29 +37,10 @@ import {
 } from "./gateway-labels";
 
 function modelRow(m: Model) {
-  const activeRoutes = (m.configured_routes ?? m.routes ?? []).filter(
-    (r) =>
-      r.enabled !== false &&
-      r.channel_enabled !== false &&
-      r.has_active_credential !== false &&
-      !r.upstream_delisted,
-  );
-  const status =
-    m.status ??
-    (activeRoutes.length === 0
-      ? "no_route"
-      : !m.pricing_ready
-        ? "pending_pricing"
-        : !m.enabled
-          ? "disabled"
-          : "active");
-  const canToggle = status === "active" || status === "disabled";
-  const switchBlockedHint =
-    status === "no_route"
-      ? "请先绑定有效渠道与密钥"
-      : status === "pending_pricing"
-        ? "请先在路由与定价中配置积分单价"
-        : "";
+  const activeRoutes = m.active_routes ?? [];
+  const status = m.status;
+  const canToggle = m.can_toggle;
+  const switchBlockedHint = m.toggle_blocked_reason;
   const statusVariant: "default" | "destructive" | "secondary" =
     status === "active"
       ? "default"
@@ -78,15 +61,15 @@ function modelRow(m: Model) {
 type Row = ReturnType<typeof modelRow>;
 const verbs = { enable: "启用", disable: "停用", remove: "删除" };
 type Kind = keyof typeof verbs;
-function skipReason(row: Row, kind: Kind) {
+function skipReason({ m }: Row, kind: Kind) {
   if (kind === "remove") return;
-  if (!row.canToggle) return row.switchBlockedHint || "当前状态不可切换";
-  if (Boolean(row.m.enabled) === (kind === "enable")) return "已" + verbs[kind];
+  return kind === "enable" ? m.enable_skip_reason : m.disable_skip_reason;
 }
 function modelAction(kind: Kind): BatchAction<Row> {
   const verb = verbs[kind];
   return {
     title: "批量" + verb + "模型",
+    simpleConfirmation: true,
     effect:
       kind === "remove"
         ? "将归档所选模型并停用其路由，历史调用和账单保留。"
@@ -96,7 +79,10 @@ function modelAction(kind: Kind): BatchAction<Row> {
     destructive: kind !== "enable",
     confirmLabel: (count) => verb + " " + count + " 个模型",
     label: ({ m }) => m.code || m.name || m.id!,
-    prepare: async (row) => ({ row, skip: skipReason(row, kind) }),
+    prepare: async (row) => ({
+      row,
+      skip: skipReason(row, kind),
+    }),
     execute: async ({ id }, _, signal) => {
       if (kind === "remove") await deleteGatewayModel(id, { signal });
       else
@@ -112,12 +98,22 @@ function modelAction(kind: Kind): BatchAction<Row> {
 export function ModelTable({
   models,
   loading,
+  failed,
+  pagination,
   refresh,
   onEdit,
   onDelete,
   onToggle,
 }: {
   models: Model[];
+  failed: boolean;
+  pagination: {
+    total: number;
+    current: number;
+    pageSize: PageSize;
+    onPageChange: (page: number) => void;
+    onPageSizeChange: (size: PageSize) => void;
+  };
   loading: boolean;
   refresh: () => Promise<void>;
   onEdit: (model: Model, trigger: HTMLButtonElement) => void;
@@ -129,14 +125,12 @@ export function ModelTable({
   const ids = new Set(selection.map((row) => row.id));
   const selected = rows.filter((row) => row.id && ids.has(row.id));
   if (selected.length !== selection.length) setSelection(selected);
-  const { registerResultTrigger, ...batch } = useBatchOperation<Row>(
-    (succeeded) => {
-      const done = new Set(succeeded);
-      setSelection((prev) => prev.filter((row) => !done.has(row.id!)));
-      void refresh().catch(() => toast.error("刷新失败，请重新加载模型列表。"));
-    },
-  );
-  const locked = loading || batch.busy || batch.unresolved;
+  const batch = useBatchOperation<Row>((succeeded) => {
+    const done = new Set(succeeded);
+    setSelection((prev) => prev.filter((row) => !done.has(row.id!)));
+    void refresh().catch(() => toast.error("刷新失败，请重新加载模型列表。"));
+  });
+  const locked = failed || loading || batch.busy || batch.unresolved;
   const columns: DataTableColumn<Row>[] = [
     {
       id: "model",
@@ -265,7 +259,9 @@ export function ModelTable({
               <TooltipContent>{switchBlockedHint}</TooltipContent>
             </Tooltip>
           )}
-          <Badge variant={statusVariant}>{modelStatusLabels[status]}</Badge>
+          <Badge variant={statusVariant}>
+            {status ? modelStatusLabels[status] : "—"}
+          </Badge>
         </div>
       ),
     },
@@ -340,31 +336,27 @@ export function ModelTable({
           ))}
         </ButtonGroup>
       </SelectionBar>
-      {batch.showResult && !batch.open && (
-        <Button
-          variant="outline"
-          size="sm"
-          ref={registerResultTrigger}
-          onClick={() => batch.setOpen(true)}
-        >
-          查看批量操作结果
-        </Button>
-      )}
       <DataTable
         label="模型与路由"
         data={rows}
         columns={columns}
         loading={loading}
         getRowId={(row) => row.id || row.m.code!}
-        emptyTitle="暂无匹配模型"
+        emptyTitle={failed ? "模型加载失败，请刷新重试" : "暂无匹配模型"}
         selection={{
           selected,
           onChange: setSelection,
           canSelect: (row) => Boolean(row.id),
           disabled: locked,
-          pageLabel: "全选当前筛选结果",
+          pageLabel: "全选当前页",
           getLabel: (row) => row.m.code || row.m.name || row.id!,
         }}
+      />
+      <ListPagination
+        label="模型分页"
+        {...pagination}
+        disabled={locked}
+        pending={loading}
       />
       <BatchDialog key={batch.generation} batch={batch} />
     </>

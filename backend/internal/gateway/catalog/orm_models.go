@@ -61,6 +61,7 @@ type channelCredentialRecord struct {
 func (channelCredentialRecord) TableName() string { return "ai.channel_credential" }
 
 type logicalModelRecord struct {
+	CurrentReleaseID   *uuid.UUID       `gorm:"column:current_release_id;->"`
 	ID                 uuid.UUID        `gorm:"column:id;primaryKey"`
 	Code               string           `gorm:"column:code"`
 	Name               string           `gorm:"column:name"`

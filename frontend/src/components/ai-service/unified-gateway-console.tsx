@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useRef, useState } from "react";
+import { DEFAULT_PAGE_SIZE, type PageSize } from "@/lib/pagination";
 import useSWR from "swr";
 import {
   AlertCircleIcon,
@@ -159,12 +160,27 @@ export function UnifiedGatewayConsole({
     async () => (await listAiGatewayChannels()).channels ?? [],
     { revalidateOnFocus: false },
   );
+  // Filters
+  const [search, setSearch] = useState("");
+  const [capFilter, setCapFilter] = useState<"all" | API.GatewayCapability>(
+    "all",
+  );
+
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<PageSize>(DEFAULT_PAGE_SIZE);
+  const params = {
+    page,
+    page_size: pageSize,
+    search: search.trim() || undefined,
+    capability: capFilter === "all" ? undefined : capFilter,
+  };
   const modelsQuery = useSWR(
-    entry === "models" ? ["gw-models", actorID, gen] : null,
-    async () =>
-      ((await listAiGatewayModels()).models ?? []) as GatewayLogicalModel[],
+    entry === "models" ? ["gw-models", actorID, gen, params] : null,
+    () => listAiGatewayModels(params),
     { revalidateOnFocus: false },
   );
+  const currentPage = modelsQuery.data?.page ?? page;
+  if (currentPage !== page) setPage(currentPage);
   const billingConfigQuery = useSWR(
     entry === "models" || entry === "providers" || entry === "suppliers"
       ? ["gw-billing-config", actorID, gen]
@@ -193,12 +209,6 @@ export function UnifiedGatewayConsole({
   const [deletingModel, setDeletingModel] = useState<
     GatewayLogicalModel | undefined
   >(undefined);
-
-  // Filters
-  const [search, setSearch] = useState("");
-  const [capFilter, setCapFilter] = useState<"all" | API.GatewayCapability>(
-    "all",
-  );
 
   // Requests tab state
   const [reqIDQuery, setReqIDQuery] = useState("");
@@ -247,7 +257,7 @@ export function UnifiedGatewayConsole({
     () => channelsQuery.data ?? [],
     [channelsQuery.data],
   );
-  const models = useMemo(() => modelsQuery.data ?? [], [modelsQuery.data]);
+  const models = (modelsQuery.data?.models ?? []) as GatewayLogicalModel[];
   const requests = requestsQuery.data ?? [];
 
   const filteredChannels = useMemo(() => {
@@ -260,23 +270,6 @@ export function UnifiedGatewayConsole({
         (c.base_url ?? "").toLowerCase().includes(q),
     );
   }, [channels, search]);
-
-  const filteredModels = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return models.filter((m) => {
-      if (capFilter !== "all" && m.capability !== capFilter) return false;
-      if (!q) return true;
-      return (
-        (m.code ?? "").toLowerCase().includes(q) ||
-        (m.name ?? "").toLowerCase().includes(q) ||
-        (m.configured_routes ?? m.routes ?? []).some(
-          (r) =>
-            (r.channel_name ?? "").toLowerCase().includes(q) ||
-            (r.upstream_model_id ?? "").toLowerCase().includes(q),
-        )
-      );
-    });
-  }, [models, capFilter, search]);
 
   async function refreshAll() {
     await Promise.all([
@@ -529,7 +522,10 @@ export function UnifiedGatewayConsole({
                     aria-label="搜索模型名称、统一 ID 或供应商"
                     placeholder="搜索模型名称、统一 ID 或供应商"
                     value={search}
-                    onChange={(e) => setSearch(e.target.value)}
+                    onChange={(e) => {
+                      setPage(1);
+                      setSearch(e.target.value);
+                    }}
                   />
                   <InputGroupAddon>
                     <Search aria-hidden />
@@ -537,9 +533,10 @@ export function UnifiedGatewayConsole({
                 </InputGroup>
                 <Select
                   value={capFilter}
-                  onValueChange={(v) =>
-                    setCapFilter(v as "all" | API.GatewayCapability)
-                  }
+                  onValueChange={(v) => {
+                    setPage(1);
+                    setCapFilter(v as "all" | API.GatewayCapability);
+                  }}
                 >
                   <SelectTrigger className="w-24 shrink-0 sm:w-28">
                     <SelectValue />
@@ -591,7 +588,18 @@ export function UnifiedGatewayConsole({
 
           <ModelTable
             key={JSON.stringify([actorID, gen])}
-            models={filteredModels}
+            models={models}
+            pagination={{
+              total: modelsQuery.data?.total ?? 0,
+              current: currentPage,
+              pageSize,
+              onPageChange: setPage,
+              onPageSizeChange: (size) => {
+                setPageSize(size);
+                setPage(1);
+              },
+            }}
+            failed={!!modelsQuery.error}
             loading={modelsQuery.isLoading}
             refresh={refreshAll}
             onEdit={(m, trigger) => {

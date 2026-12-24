@@ -1,5 +1,8 @@
 "use client";
 
+import { ListPagination } from "@/components/layout/list-pagination";
+import { useListPage } from "@/components/layout/use-list-page";
+
 import { useMemo, useRef, useState } from "react";
 import { ArrowLeft, ChevronDown, Plus, Search, Zap } from "lucide-react";
 import { toast } from "@/components/feedback/notification";
@@ -249,7 +252,7 @@ export function ChannelEditorDialog({
     const map: Record<string, API.ChannelModelSelection> = {};
     for (const m of initialChannel?.selected_models ?? []) {
       if (m.enabled && m.upstream_model_id) {
-        map[m.upstream_model_id] = m;
+        map[m.upstream_model_id] = { ...m, purchase_price: undefined };
       }
     }
     return map;
@@ -298,13 +301,14 @@ export function ChannelEditorDialog({
     });
   }, [catalogModels, modelSearch, capabilityFilter, onlySelected, selectedMap]);
 
+  const catalogPage = useListPage(filteredModels);
   const selectedCount = Object.keys(selectedMap).length;
   const isCustom = selectedPreset?.id === "compatible";
   const isAKSK = selectedPreset?.auth_mode === "ak_sk";
 
   const requestID = useRef(0);
   const [loaded, setLoaded] = useState(false);
-  const [manualOnly, setManualOnly] = useState(false);
+  const [manualAllowed, setManualAllowed] = useState(false);
   const ready =
     !!baseURL.trim() &&
     (isAKSK
@@ -315,11 +319,12 @@ export function ChannelEditorDialog({
   const showModels = loaded || (isEdit && catalogModels.length > 0);
 
   function resetDiscovery() {
+    catalogPage.resetPage();
     setFailure("");
     requestID.current++;
     setFetching(false);
     setLoaded(false);
-    setManualOnly(false);
+    setManualAllowed(false);
     setFetchNotice("");
     setModelSearch("");
     setCapabilityFilter("all");
@@ -372,15 +377,9 @@ export function ChannelEditorDialog({
       );
       if (current !== requestID.current) return;
 
-      const discovered =
-        res.source === "live" && res.verified ? (res.models ?? []) : [];
-      const manual =
-        res.source === "auth_only" ||
-        (isCustom &&
-          res.verified === true &&
-          !discovered.length &&
-          res.supports_manual_models === true);
-      setManualOnly(manual);
+      const discovered = res.models ?? [];
+      const manual = res.supports_manual_models === true;
+      setManualAllowed(manual);
       setLoaded(manual || discovered.length > 0);
       // Merge newly fetched models while preserving any manually added or already selected models.
       setCatalogModels((prev) => {
@@ -399,7 +398,8 @@ export function ChannelEditorDialog({
         }
         return Array.from(byID.values());
       });
-      if (manual) setFetchNotice(res.warning || "请手动添加模型 ID。");
+      if (manual && !discovered.length)
+        setFetchNotice(res.warning || "请手动添加模型 ID。");
       else if (!discovered.length)
         setFetchNotice("未获取到模型，请检查密钥与模型权限。");
     } catch (err) {
@@ -427,9 +427,6 @@ export function ChannelEditorDialog({
           capability: item.capability,
           protocol: item.protocol,
           enabled: true,
-          priority: 0,
-          weight: 100,
-          purchase_price: item.price_reference,
         };
       }
       return next;
@@ -451,6 +448,7 @@ export function ChannelEditorDialog({
       }
       return [item, ...prev];
     });
+    catalogPage.resetPage();
     selectModels([item], true);
     setManualModelID("");
   }
@@ -894,7 +892,10 @@ export function ChannelEditorDialog({
                             type="button"
                             variant="ghost"
                             size="sm"
-                            onClick={() => setOnlySelected((v) => !v)}
+                            onClick={() => {
+                              catalogPage.resetPage();
+                              setOnlySelected((v) => !v);
+                            }}
                           >
                             {onlySelected ? "显示全部" : "仅看已选"}
                           </Button>
@@ -902,10 +903,10 @@ export function ChannelEditorDialog({
                             type="button"
                             variant="ghost"
                             size="sm"
-                            onClick={() => selectModels(filteredModels, true)}
+                            onClick={() => selectModels(catalogPage.rows, true)}
                             disabled={filteredModels.length === 0}
                           >
-                            全选当前
+                            全选当前页
                           </Button>
                           <Button
                             type="button"
@@ -925,19 +926,25 @@ export function ChannelEditorDialog({
                         label="搜索模型 ID 或名称"
                         groupLabel="模型能力"
                         search={modelSearch}
-                        onSearch={setModelSearch}
+                        onSearch={(v) => {
+                          catalogPage.resetPage();
+                          setModelSearch(v);
+                        }}
                         options={CAPABILITY_TABS.filter(
                           (tab) =>
                             tab.id === "all" ||
                             catalogModels.some((m) => m.capability === tab.id),
                         )}
                         value={capabilityFilter}
-                        onFilter={setCapabilityFilter}
+                        onFilter={(v) => {
+                          catalogPage.resetPage();
+                          setCapabilityFilter(v);
+                        }}
                       />
                     )}
                   </>
                 )}
-                {(manualOnly || isCustom) && (
+                {(manualAllowed || (isEdit && !loaded && isCustom)) && (
                   <div className="grid grid-cols-2 gap-2 sm:grid-cols-[minmax(0,1fr)_auto_auto]">
                     <Input
                       value={manualModelID}
@@ -996,7 +1003,7 @@ export function ChannelEditorDialog({
                         </EmptyHeader>
                       </Empty>
                     ) : (
-                      filteredModels.map((item) => {
+                      catalogPage.rows.map((item) => {
                         const itemID = item.id ?? "";
                         const checked = Boolean(selectedMap[itemID]);
                         const ctxLabel = formatContext(item.context_window);
@@ -1045,6 +1052,13 @@ export function ChannelEditorDialog({
                       })
                     )}
                   </FieldGroup>
+                )}
+                {largeCatalog && (
+                  <ListPagination
+                    label="候选模型分页"
+                    {...catalogPage.pagination}
+                    disabled={saving || fetching}
+                  />
                 )}
               </FieldSet>
             )}

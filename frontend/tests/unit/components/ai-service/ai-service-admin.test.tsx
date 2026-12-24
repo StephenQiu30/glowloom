@@ -56,11 +56,106 @@ describe("Unified AI Gateway Console", () => {
   ) {
     mockedFunction(request).mockImplementation(async (url, config) => {
       const method = (config?.method ?? "GET").toUpperCase();
-      const body = config?.data;
+      const body = config?.data ?? config?.params;
       calls.push({ url, method, body });
       return handler(url, method, body);
     });
   }
+
+  it("pages a discovered directory without resending the key or submitting reference prices", async () => {
+    const { ChannelEditorDialog } =
+      require("@/components/ai-service/channel-editor-dialog") as typeof import("@/components/ai-service/channel-editor-dialog");
+    const models = Array.from({ length: 21 }, (_, i) => ({
+      id: "fixture-" + i,
+      capability: "chat",
+      price_reference: { currency: "USD", input_per_million: 999 },
+    }));
+    stubRequests((url) =>
+      url.endsWith("/fetch-models")
+        ? { verified: true, source: "live", models }
+        : {},
+    );
+    renderWithSWR(
+      <ChannelEditorDialog
+        open
+        presets={[
+          {
+            id: "deepseek",
+            name: "DeepSeek",
+            api_format: "openai",
+            default_base_url: "https://api.deepseek.com/v1",
+          },
+        ]}
+        onOpenChange={() => {}}
+        onSaved={() => {}}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /DeepSeek/ }));
+    fireEvent.change(screen.getByLabelText("API Key"), {
+      target: { value: "test-only" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "拉取并自选模型" }));
+    fireEvent.click(await screen.findByRole("button", { name: "全选当前页" }));
+    fireEvent.click(screen.getByRole("button", { name: "下一页" }));
+    expect(screen.getAllByRole("checkbox")).toHaveLength(1);
+    fireEvent.click(screen.getByRole("checkbox"));
+    fireEvent.click(screen.getByRole("button", { name: "保存并生效" }));
+    await waitFor(() =>
+      expect(calls.some((c) => c.url.endsWith("/channels"))).toBe(true),
+    );
+    expect(calls.filter((c) => c.url.endsWith("/fetch-models"))).toHaveLength(
+      1,
+    );
+    const body = calls.find((c) => c.url.endsWith("/channels"))!.body as {
+      selected_models: unknown[];
+    };
+    expect(body.selected_models).toHaveLength(21);
+    expect(JSON.stringify(body.selected_models)).not.toContain(
+      "purchase_price",
+    );
+  });
+
+  it("requests server pages, clears selection and resets search to page one", async () => {
+    stubRequests((url, _, params) => {
+      if (!url.endsWith("/models")) return {};
+      const { page, search, page_size } =
+        params as API.listAiGatewayModelsParams;
+      return {
+        page,
+        page_size,
+        total: search ? 1 : 21,
+        models: [
+          {
+            id: "m" + page,
+            code: search || "page-" + page,
+            name: "示例",
+            status: "disabled",
+            can_toggle: true,
+          },
+        ],
+      };
+    });
+    renderWithSWR(
+      <UnifiedGatewayConsole actorID="admin-page" entry="models" />,
+    );
+    fireEvent.click(
+      await screen.findByRole("checkbox", { name: "选择 page-1" }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "下一页" }));
+    await screen.findByRole("checkbox", { name: "选择 page-2" });
+    expect(screen.queryByRole("button", { name: "删除" })).toBeNull();
+    fireEvent.change(screen.getByRole("searchbox"), {
+      target: { value: "needle" },
+    });
+    await screen.findByRole("checkbox", { name: "选择 needle" });
+    expect(
+      calls.filter((c) => c.url.endsWith("/models")).map((c) => c.body),
+    ).toEqual([
+      { page: 1, page_size: 20 },
+      { page: 2, page_size: 20 },
+      { page: 1, page_size: 20, search: "needle" },
+    ]);
+  });
 
   it("limits bulk updates to visible, eligible models and confirms before writing", async () => {
     const models = ["active", "disabled", "no_route", "pending_pricing"].map(
@@ -69,24 +164,35 @@ describe("Unified AI Gateway Console", () => {
         name: "同名模型",
         code: (i === 0 ? "other" : "match") + "/" + i,
         status,
+        can_toggle: i < 2,
+        enable_skip_reason: ["已启用", undefined, "无有效线路", "待定价"][i],
         enabled: i === 0,
         capability: "chat",
       }),
     );
-    stubRequests((url) => (url.endsWith("/models") ? { models } : {}));
+    stubRequests((url, _, params) =>
+      url.endsWith("/models")
+        ? {
+            models: (params as { search?: string }).search
+              ? models.slice(1)
+              : models,
+          }
+        : {},
+    );
     renderWithSWR(<UnifiedGatewayConsole actorID="admin-1" entry="models" />);
     await screen.findByRole("checkbox", { name: "选择 other/0" });
     fireEvent.click(screen.getByRole("checkbox", { name: "选择 other/0" }));
     expect(
       screen
-        .getByRole("checkbox", { name: "全选当前筛选结果" })
+        .getByRole("checkbox", { name: "全选当前页" })
         .getAttribute("aria-checked"),
     ).toBe("mixed");
     fireEvent.change(screen.getByRole("searchbox"), {
       target: { value: "match" },
     });
+    await screen.findByRole("checkbox", { name: "选择 match/1" });
     expect(screen.queryByRole("button", { name: "删除" })).toBeNull();
-    fireEvent.click(screen.getByRole("checkbox", { name: "全选当前筛选结果" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "全选当前页" }));
     fireEvent.click(screen.getByRole("button", { name: "启用" }));
     const confirm = await screen.findByRole("button", {
       name: "启用 1 个模型",
@@ -129,10 +235,12 @@ describe("Unified AI Gateway Console", () => {
       fireEvent.click(await screen.findByRole("button", { name }));
     const deletes = () =>
       calls.filter((c) => c.method === "DELETE").map((c) => c.url);
-    fireEvent.click(screen.getByRole("checkbox", { name: "全选当前筛选结果" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "全选当前页" }));
     await click("删除");
     await screen.findByRole("button", { name: "删除 2 个模型" });
+    expect(screen.queryByText("将执行")).toBeNull();
     await click("取消");
+    expect(screen.queryByText("查看批量操作结果")).toBeNull();
     expect(deletes()).toEqual([]);
     await click("删除");
     await click("删除 2 个模型");
@@ -143,6 +251,8 @@ describe("Unified AI Gateway Console", () => {
         ["a", "b", "b"].map((id) => "/api/ai/admin/models/" + id),
       ),
     );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.queryByText("查看批量操作结果")).toBeNull();
   });
   it("renders global billing benchmark, unambiguous status, icon-only config button, and no duplicate switch in dialog", async () => {
     stubRequests((url) => {

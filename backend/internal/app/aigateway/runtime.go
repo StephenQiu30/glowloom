@@ -125,7 +125,7 @@ func New(database *gorm.DB, cfg config.Config) (*Runtime, error) {
 		if err != nil {
 			return nil, fmt.Errorf("configure unified gateway keyring: %w", err)
 		}
-		r.Channels = gwcatalog.NewStore(database, keyring).WithPublication(PublicationReader(database))
+		r.Channels = gwcatalog.NewStore(database, keyring).WithPublication(PublicationReader)
 	}
 	if cfg.AgentOrigin != "" {
 		gw, err := runtimeclient.NewGatewayClient(cfg.AgentOrigin, cfg.AgentServiceToken)

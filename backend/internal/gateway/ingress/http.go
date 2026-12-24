@@ -312,7 +312,7 @@ func (h *HTTPHandler) createChannel(c *gin.Context) {
 		return
 	}
 	body.ID = uuid.Nil
-	ch, err := h.Service.Store.SaveChannel(c.Request.Context(), body)
+	ch, err := h.Service.Store.SaveChannelSelection(c.Request.Context(), body)
 	if err != nil {
 		writeError(c, err)
 		return
@@ -344,7 +344,7 @@ func (h *HTTPHandler) updateChannel(c *gin.Context) {
 		return
 	}
 	body.ID = id
-	ch, err := h.Service.Store.SaveChannel(c.Request.Context(), body)
+	ch, err := h.Service.Store.SaveChannelSelection(c.Request.Context(), body)
 	if err != nil {
 		writeError(c, err)
 		return
@@ -462,15 +462,24 @@ func (h *HTTPHandler) updateCredential(c *gin.Context) {
 // @Tags ai-gateway
 // @ID listAiGatewayModels
 // @Produce json
-// @Success 200 {object} GatewayLogicalModelsResponse
+// @Param page query int false "页码"
+// @Param page_size query int false "每页条数" Enums(10,20,50)
+// @Param search query string false "模型或渠道"
+// @Param capability query string false "能力"
+// @Success 200 {object} catalog.GatewayModelPage
 // @Router /api/ai/admin/models [get]
 func (h *HTTPHandler) listModels(c *gin.Context) {
-	models, err := h.Service.Store.ListLogicalModels(c.Request.Context(), false)
+	var q catalog.ModelQuery
+	if err := c.ShouldBindQuery(&q); err != nil {
+		writeError(c, fmt.Errorf("%w: invalid model filters", model.ErrInvalid))
+		return
+	}
+	page, err := h.Service.Store.ListModelPage(c.Request.Context(), q)
 	if err != nil {
 		writeError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, GatewayLogicalModelsResponse{Models: models})
+	c.JSON(http.StatusOK, page)
 }
 
 // updateModel godoc

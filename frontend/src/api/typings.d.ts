@@ -5282,7 +5282,30 @@ declare namespace API {
     prompt?: string;
   };
 
+  type GatewayModelPage = {
+    models?: LogicalModel[];
+    page?: number;
+    page_size?: number;
+    total?: number;
+  };
+
+  type listAiGatewayModelsParams = {
+    /** 页码 */
+    page?: number;
+    /** 每页条数 */
+    page_size?: 10 | 20 | 50;
+    /** 模型或渠道 */
+    search?: string;
+    /** 能力 */
+    capability?: string;
+  };
+
   type LogicalModel = {
+    active_routes?: LogicalModelRoute[];
+    can_toggle?: boolean;
+    disable_skip_reason?: string;
+    enable_skip_reason?: string;
+    toggle_blocked_reason?: string;
     active_revision_id?: string;
     available?: boolean;
     capability?: GatewayCapability;

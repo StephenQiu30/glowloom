@@ -111,7 +111,7 @@ func (d *Discoverer) FetchModels(ctx context.Context, req DiscoveryRequest) (Dis
 	return DiscoveryResponse{
 		Verified:             true,
 		Source:               "live",
-		SupportsManualModels: true,
+		SupportsManualModels: req.PresetID == "compatible",
 		Models:               models,
 	}, nil
 }

@@ -434,9 +434,16 @@ export async function publishAiModelRelease(
 }
 
 /** 获取统一逻辑模型及多渠道路由 GET /api/ai/admin/models */
-export async function listAiGatewayModels(options?: RequestOptions) {
-  return request<API.GatewayLogicalModelsResponse>("/api/ai/admin/models", {
+export async function listAiGatewayModels(
+  // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
+  params: API.listAiGatewayModelsParams,
+  options?: RequestOptions,
+) {
+  return request<API.GatewayModelPage>("/api/ai/admin/models", {
     method: "GET",
+    params: {
+      ...params,
+    },
     ...(options || {}),
   });
 }

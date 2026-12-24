@@ -58,7 +58,8 @@ export function BatchDialog<T extends { id?: string }>({
   const failed = batch.entries.filter((e) => e.status === "failed").length;
   const compact = batch.action?.compact;
   const simpleConfirmation =
-    batch.action?.simpleConfirmation && !batch.submitted;
+    batch.action?.simpleConfirmation && (!batch.submitted || batch.busy);
+  const keepOpen = simpleConfirmation && batch.busy;
   const Root = compact ? AlertDialog : Dialog;
   const Content = compact ? AlertDialogContent : DialogContent;
   const Header = compact ? AlertDialogHeader : DialogHeader;
@@ -136,6 +137,7 @@ export function BatchDialog<T extends { id?: string }>({
     <Root
       open={batch.open}
       onOpenChange={(open) => {
+        if (!open && keepOpen) return;
         batch.setOpen(open);
         if (!open) setPassword("");
       }}
@@ -191,7 +193,7 @@ export function BatchDialog<T extends { id?: string }>({
           ) : (compact || simpleConfirmation) && skipped > 0 && !blocked ? (
             <p className="text-sm text-muted-foreground">
               {simpleConfirmation
-                ? `${skipped} 项无法执行。`
+                ? `将跳过 ${skipped} 项`
                 : `已跳过 ${skipped} 项`}
             </p>
           ) : null}
@@ -299,19 +301,22 @@ export function BatchDialog<T extends { id?: string }>({
         </div>
         <Footer className="flex-wrap">
           <Cancel
+            disabled={keepOpen}
             variant="outline"
             onClick={() => {
               batch.setOpen(false);
               setPassword("");
             }}
           >
-            {batch.busy
-              ? "关闭并稍后查看"
-              : batch.unresolved || failed || blocked
-                ? "关闭"
-                : batch.submitted
-                  ? "完成"
-                  : "取消"}
+            {keepOpen
+              ? "关闭"
+              : batch.busy
+                ? "关闭并稍后查看"
+                : batch.unresolved || failed || blocked
+                  ? "关闭"
+                  : batch.submitted
+                    ? "完成"
+                    : "取消"}
           </Cancel>
           {batch.unresolved && batch.action?.recover ? (
             <Button
@@ -322,7 +327,7 @@ export function BatchDialog<T extends { id?: string }>({
               查询原请求
             </Button>
           ) : null}
-          {failed && !batch.unresolved ? (
+          {failed && !batch.unresolved && !batch.busy ? (
             <Button
               variant="outline"
               disabled={batch.busy}

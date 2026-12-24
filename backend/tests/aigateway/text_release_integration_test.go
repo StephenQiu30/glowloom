@@ -49,7 +49,7 @@ func newReleaseAccount(t *testing.T) *releaseFixture {
 	auth := aigateway.Authority
 	ring, err := gwcrypto.NewKeyring("", uuid.NewString())
 	require.NoError(t, err)
-	f := &releaseFixture{db: db, actor: actor, auth: auth, store: pg.New(db, actor, auth), catalog: catalog.NewStore(db, ring).WithPublication(aigateway.PublicationReader(db)), name: "text-" + uuid.NewString()}
+	f := &releaseFixture{db: db, actor: actor, auth: auth, store: pg.New(db, actor, auth), catalog: catalog.NewStore(db, ring).WithPublication(aigateway.PublicationReader), name: "text-" + uuid.NewString()}
 	return f
 }
 

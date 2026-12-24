@@ -22,11 +22,11 @@ import (
 type Store struct {
 	db          *gorm.DB
 	keyring     *gwcrypto.Keyring
-	publication func(context.Context, uuid.UUID) (model.PublishedTerms, error)
+	publication func(context.Context, *gorm.DB, uuid.UUID) (model.PublishedTerms, error)
 }
 
 // WithPublication connects admin reads to the execution admission contract.
-func (s *Store) WithPublication(lookup func(context.Context, uuid.UUID) (model.PublishedTerms, error)) *Store {
+func (s *Store) WithPublication(lookup func(context.Context, *gorm.DB, uuid.UUID) (model.PublishedTerms, error)) *Store {
 	s.publication = lookup
 	return s
 }
@@ -536,6 +536,10 @@ func (s *Store) UpdateCredential(ctx context.Context, channelID, credID uuid.UUI
 
 // ListLogicalModels returns all active logical models with their routes (1 row per logical model).
 func (s *Store) ListLogicalModels(ctx context.Context, onlyAvailable bool) ([]model.LogicalModel, error) {
+	return s.loadLogicalModels(ctx, s.logicalModels(ctx), onlyAvailable)
+}
+
+func (s *Store) loadLogicalModels(ctx context.Context, query *gorm.DB, onlyAvailable bool) ([]model.LogicalModel, error) {
 	var rows []struct {
 		ID               uuid.UUID
 		Code             string
@@ -546,6 +550,7 @@ func (s *Store) ListLogicalModels(ctx context.Context, onlyAvailable bool) ([]mo
 		Enabled          bool
 		SortOrder        int
 		ActiveRevisionID *uuid.UUID
+		CurrentReleaseID *uuid.UUID
 		LegacyJSON       []byte
 		PricingMode      string
 		SaleMultiplier   *string
@@ -557,11 +562,10 @@ func (s *Store) ListLogicalModels(ctx context.Context, onlyAvailable bool) ([]mo
 		CreatedAt        time.Time
 		UpdatedAt        time.Time
 	}
-	err := s.db.WithContext(ctx).
-		Table("ai.logical_model AS m").
+	err := query.
 		Select(
 			"m.id", "m.code", "m.name", "m.icon", "m.description", "m.capability", "m.enabled", "m.sort_order",
-			"m.active_revision_id", "m.legacy_model_ids_json AS legacy_json", "m.pricing_mode",
+			"m.active_revision_id", "m.current_release_id", "m.legacy_model_ids_json AS legacy_json", "m.pricing_mode",
 			"m.sale_multiplier::text AS sale_multiplier",
 			"m.sale_price_json", "m.sale_tariff_json", "m.pricing_ready",
 			"COALESCE(rev.capability_spec_json, '{}'::jsonb) AS cap_spec_json",
@@ -569,8 +573,7 @@ func (s *Store) ListLogicalModels(ctx context.Context, onlyAvailable bool) ([]mo
 			"m.created_at", "m.updated_at",
 		).
 		Joins("LEFT JOIN ai.logical_model_revision rev ON rev.id = m.active_revision_id").
-		Where("m.archived_at IS NULL").
-		Order("m.sort_order ASC, m.code ASC").
+		Order("m.sort_order ASC, m.code ASC, m.id ASC").
 		Scan(&rows).Error
 	if err != nil {
 		return nil, err
@@ -626,6 +629,13 @@ func (s *Store) ListLogicalModels(ctx context.Context, onlyAvailable bool) ([]mo
 		models = append(models, lm)
 	}
 
+	if len(models) == 0 {
+		return models, nil
+	}
+	revIDs := make([]uuid.UUID, 0, len(idxByRev))
+	for id := range idxByRev {
+		revIDs = append(revIDs, id)
+	}
 	// Count active credentials per channel in one GORM query.
 	var credCounts []struct {
 		ChannelID   uuid.UUID
@@ -635,6 +645,7 @@ func (s *Store) ListLogicalModels(ctx context.Context, onlyAvailable bool) ([]mo
 		Model(&channelCredentialRecord{}).
 		Select("channel_id, count(*) AS active_creds").
 		Where("state = ?", string(model.CredentialActive)).
+		Where("channel_id IN (?)", s.db.WithContext(ctx).Model(&logicalModelRouteRecord{}).Select("channel_id").Where("revision_id IN ?", revIDs)).
 		Group("channel_id").
 		Scan(&credCounts).Error; err != nil {
 		return nil, err
@@ -677,14 +688,13 @@ func (s *Store) ListLogicalModels(ctx context.Context, onlyAvailable bool) ([]mo
 			"r.created_at", "r.updated_at",
 		).
 		Joins("JOIN ai.channel ch ON ch.id = r.channel_id").
-		Where("r.upstream_delisted = ?", false).
+		Where("r.revision_id IN ? AND r.upstream_delisted = ?", revIDs, false).
 		Order("r.priority ASC, r.weight DESC, r.created_at ASC").
 		Scan(&rRows).Error
 	if err != nil {
 		return nil, err
 	}
 
-	hasHealthyRoute := make([]bool, len(models))
 	for _, rr := range rRows {
 		idx, ok := idxByRev[rr.RevisionID]
 		if !ok {
@@ -722,32 +732,32 @@ func (s *Store) ListLogicalModels(ctx context.Context, onlyAvailable bool) ([]mo
 				models[idx].SaleTariff = derived
 			}
 		}
-		models[idx].Routes = append(models[idx].Routes, rt)
+
 		models[idx].ConfiguredRoutes = append(models[idx].ConfiguredRoutes, rt)
 		if rt.Enabled && rt.ChannelEnabled && activeCreds > 0 && !rt.UpstreamDelisted {
-			hasHealthyRoute[idx] = true
+			models[idx].ActiveRoutes = append(models[idx].ActiveRoutes, rt)
 		}
 	}
 
 	for i := range models {
 		m := &models[i]
-		if m.SaleTariff == nil && m.PricingMode == model.PricingCatalogDefault {
-			if ref := lookupBuiltinPriceSpec(m.Code, m.Routes); ref != nil {
-				derived := TariffFromPriceSpec(m.Capability, ref)
-				if derived != nil && m.SaleMultiplier != "" {
-					derived.Multiplier = m.SaleMultiplier
-				}
-				m.SaleTariff = derived
-			}
+		if err := s.resolveModelPricing(ctx, m, rows[i].CurrentReleaseID); err != nil {
+			return nil, err
 		}
-		m.PricingReady = pricing.IsPricingReady(m.PricingMode, m.SaleTariff)
-		m.CreditSummary = pricing.FormatPriceSummary(m.PricingMode, m.SaleTariff)
 		switch {
-		case !hasHealthyRoute[i]:
+		case len(m.ActiveRoutes) == 0:
 			m.Status = "no_route"
+			m.ToggleBlockedReason = "请先绑定有效渠道与密钥"
 			m.Available = false
+		case rows[i].CurrentReleaseID != nil && !m.Enabled:
+			m.Status = "disabled"
+			m.CreditSummary = "已停用"
 		case !m.PricingReady:
 			m.Status = "pending_pricing"
+			m.ToggleBlockedReason = "请先在路由与定价中配置积分单价"
+			if rows[i].CurrentReleaseID != nil {
+				m.ToggleBlockedReason = "请重新核验发布配置"
+			}
 			m.Available = false
 		case !m.Enabled:
 			m.Status = "disabled"
@@ -755,6 +765,27 @@ func (s *Store) ListLogicalModels(ctx context.Context, onlyAvailable bool) ([]mo
 		default:
 			m.Status = "active"
 			m.Available = true
+		}
+		if m.Available {
+			m.Routes = m.ActiveRoutes
+		}
+		if onlyAvailable {
+			m.PublishedTerms = model.PublishedTerms{}
+			m.ActiveRoutes = nil
+			m.ConfiguredRoutes = nil
+			for j := range m.Routes {
+				m.Routes[j].PurchasePrice = nil
+			}
+			continue
+		}
+		m.CanToggle = m.ToggleBlockedReason == ""
+		m.EnableSkipReason, m.DisableSkipReason = m.ToggleBlockedReason, m.ToggleBlockedReason
+		if m.CanToggle {
+			if m.Enabled {
+				m.EnableSkipReason = "已启用"
+			} else {
+				m.DisableSkipReason = "已停用"
+			}
 		}
 	}
 
@@ -768,6 +799,49 @@ func (s *Store) ListLogicalModels(ctx context.Context, onlyAvailable bool) ([]mo
 		return filtered, nil
 	}
 	return models, nil
+}
+
+// resolveModelPricing never falls back to a catalog price for an existing release.
+func (s *Store) resolveModelPricing(ctx context.Context, m *model.LogicalModel, release *uuid.UUID) error {
+	if release == nil {
+		if m.SaleTariff == nil && m.PricingMode == model.PricingCatalogDefault {
+			if ref := lookupBuiltinPriceSpec(m.Code, m.ConfiguredRoutes); ref != nil {
+				derived := TariffFromPriceSpec(m.Capability, ref)
+				if derived != nil && m.SaleMultiplier != "" {
+					derived.Multiplier = m.SaleMultiplier
+				}
+				m.SaleTariff = derived
+			}
+		}
+		m.PricingReady = pricing.IsPricingReady(m.PricingMode, m.SaleTariff)
+		m.CreditSummary = pricing.FormatPriceSummary(m.PricingMode, m.SaleTariff)
+		return nil
+	}
+	m.PricingReady = false
+	m.SalePrice, m.SaleTariff = nil, nil
+	m.CreditSummary = "发布待核验"
+	if !m.Enabled || s.publication == nil || len(m.ActiveRoutes) == 0 {
+		return nil
+	}
+	terms, err := s.publication(ctx, s.db, *release)
+	if err != nil {
+		return err
+	}
+	for _, route := range m.ActiveRoutes {
+		if route.ID != terms.RouteID() {
+			continue
+		}
+		m.PublishedTerms = terms
+		if chat := terms.PublishedChat; chat != nil {
+			m.CreditSummary = pricing.FormatPriceSummary(model.PricingCustom, &model.TariffSpec{Kind: model.TariffToken, Currency: "CNY", InputPerMillion: chat.Sale.Input, OutputPerMillion: chat.Sale.Output})
+		} else if media := terms.PublishedMedia; media != nil {
+			m.CreditSummary = fmt.Sprintf("按规格计费（%d 项）", len(media.Rates))
+		}
+		m.ActiveRoutes = []model.LogicalModelRoute{route}
+		m.PricingReady = true
+		break
+	}
+	return nil
 }
 
 // UpdateLogicalModelInput carries admin updates to a logical model (Switch, pricing, route priorities).
@@ -828,6 +902,9 @@ func (s *Store) UpdateLogicalModel(ctx context.Context, modelID uuid.UUID, in Up
 		}
 
 		pricingChanged := in.PricingMode != nil || in.SaleMultiplier != nil || in.SaleTariff != nil || in.SalePrice != nil
+		if lmRec.CurrentReleaseID != nil && (pricingChanged || len(in.Routes) > 0) {
+			return fmt.Errorf("%w: update pricing and routes through publication", model.ErrInvalid)
+		}
 		if pricingChanged {
 			effMode := model.PricingMode(lmRec.PricingMode)
 			if in.PricingMode != nil {
@@ -895,6 +972,21 @@ func (s *Store) UpdateLogicalModel(ctx context.Context, modelID uuid.UUID, in Up
 				Where("id = ? AND revision_id = ?", rp.ID, activeRevID).
 				Updates(routeUpdates).Error; err != nil {
 				return err
+			}
+		}
+		// Validate the resulting route and price under the same lock, including combined edits.
+		if in.Enabled != nil && *in.Enabled {
+			store := *s
+			store.db = tx
+			rows, err := store.loadLogicalModels(ctx, store.logicalModels(ctx).Where("m.id = ?", modelID), false)
+			if err != nil {
+				return err
+			}
+			if len(rows) != 1 {
+				return model.ErrNotFound
+			}
+			if !rows[0].Available {
+				return fmt.Errorf("%w: %s", model.ErrInvalid, rows[0].ToggleBlockedReason)
 			}
 		}
 		return nil
@@ -1553,6 +1645,10 @@ func (s *Store) upsertChannelModelRouteTx(tx *gorm.DB, channelID uuid.UUID, pres
 		return err
 	}
 
+	// Media pricing depends on the reviewed mode and cannot be set by a channel selection.
+	if capType == model.CapabilityImage || capType == model.CapabilityVideo {
+		sel.PurchasePrice = nil
+	}
 	autoTariff := TariffFromPriceSpec(capType, sel.PurchasePrice)
 	autoTariffJSON := marshalJSONB(autoTariff, "{}")
 	autoReady := autoTariff != nil && pricing.IsPricingReady(model.PricingCatalogDefault, autoTariff)
