@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/domain"
@@ -32,7 +33,11 @@ func (s *GenerationInputs) ReadCanvasInput(ctx context.Context, project uuid.UUI
 		Revision      int64
 		SchemaVersion int
 	}
-	r := tx.Raw(`SELECT revision,schema_version FROM canvas.document WHERE id=? AND project_id=? AND NOT is_delete FOR SHARE`, source.CanvasID, project).Scan(&document)
+	r := tx.Table("canvas.document").
+		Select("revision, schema_version").
+		Where("id = ? AND project_id = ? AND NOT is_delete", source.CanvasID, project).
+		Clauses(clause.Locking{Strength: "SHARE"}).
+		Scan(&document)
 	if r.Error != nil {
 		return out, r.Error
 	}
@@ -70,7 +75,13 @@ func (s *GenerationInputs) ReadCanvasInput(ctx context.Context, project uuid.UUI
 		ContentVersion int64
 		Config         []byte
 	}
-	r = tx.Raw(`SELECT input_revision,content_version,config FROM canvas.node WHERE id=? AND document_id=? AND NOT is_delete AND (node_type IN ('image_generation','video_generation') OR (node_type IN ('text','image','video','audio') AND node_action='resource' AND config->'draft'->'composer' IS NOT NULL)) FOR SHARE`, source.NodeID, source.CanvasID).Scan(&row)
+	r = tx.Table("canvas.node").
+		Select("input_revision, content_version, config").
+		Where("id = ? AND document_id = ? AND NOT is_delete", source.NodeID, source.CanvasID).
+		Where("node_type IN ? OR (node_type IN ? AND node_action = ? AND config->'draft'->'composer' IS NOT NULL)",
+			[]string{"image_generation", "video_generation"}, []string{"text", "image", "video", "audio"}, "resource").
+		Clauses(clause.Locking{Strength: "SHARE"}).
+		Scan(&row)
 	if r.Error != nil {
 		return out, r.Error
 	}
@@ -105,7 +116,12 @@ func finiteGeometryValue(value float64) bool {
 // CheckCanvasInputOwner checks only live ownership so recovery survives edits.
 func (s *GenerationInputs) CheckCanvasInputOwner(ctx context.Context, project uuid.UUID, owner promptdomain.InputOwner) error {
 	var found int
-	result := s.tx.WithContext(ctx).Raw(`SELECT 1 FROM canvas.document d JOIN canvas.node n ON n.document_id=d.id WHERE d.id=? AND d.project_id=? AND n.id=? AND NOT d.is_delete AND NOT n.is_delete FOR SHARE OF d,n`, owner.CanvasID, project, owner.NodeID).Scan(&found)
+	result := s.tx.WithContext(ctx).Table("canvas.document AS d").
+		Select("1").
+		Joins("JOIN canvas.node AS n ON n.document_id = d.id").
+		Where("d.id = ? AND d.project_id = ? AND n.id = ? AND NOT d.is_delete AND NOT n.is_delete", owner.CanvasID, project, owner.NodeID).
+		Clauses(clause.Locking{Strength: "SHARE", Table: clause.Table{Name: "d, n", Raw: true}}).
+		Scan(&found)
 	if result.Error != nil {
 		return result.Error
 	}
@@ -121,7 +137,11 @@ func (s *ServiceLifecycle) ReadGenerationInput(ctx context.Context, scope, proje
 	var out promptapp.CanvasInput
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var registered int
-		r := tx.Raw("SELECT 1 FROM canvas.project_registration WHERE project_id=? AND scope_id=? AND state='created' FOR SHARE", project, scope).Scan(&registered)
+		r := tx.Table("canvas.project_registration").
+			Select("1").
+			Where("project_id = ? AND scope_id = ? AND state = ?", project, scope, "created").
+			Clauses(clause.Locking{Strength: "SHARE"}).
+			Scan(&registered)
 		if r.Error != nil {
 			return r.Error
 		}

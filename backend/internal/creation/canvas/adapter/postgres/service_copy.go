@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	app "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
 	graph "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/domain"
@@ -47,9 +48,13 @@ func (s *ProjectCopyStore) WithCopyOwner(owner CopyOwner) *ProjectCopyStore {
 // VerifyIndependentPrimary verifies the mapped document before publishing the project.
 func (s *ProjectCopyStore) VerifyIndependentPrimary(ctx context.Context, project, id uuid.UUID) (bool, error) {
 	if s.owner == nil {
-		var found bool
-		err := s.db.WithContext(ctx).Raw("SELECT EXISTS(SELECT 1 FROM canvas.document WHERE id=? AND project_id=? AND NOT is_delete)", id, project).Scan(&found).Error
-		return found, err
+		var hit int
+		r := s.db.WithContext(ctx).Table("canvas.document").
+			Select("1").
+			Where("id = ? AND project_id = ? AND NOT is_delete", id, project).
+			Limit(1).
+			Scan(&hit)
+		return r.RowsAffected > 0, r.Error
 	}
 	loc, err := s.owner.ReadDocumentBinding(ctx, id)
 	if err != nil {
@@ -79,7 +84,11 @@ func (s *Store) ExecuteCopy(ctx context.Context, action string, in CopyIntent) (
 			return err
 		}
 		var source uuid.UUID
-		if err := tx.Raw(`SELECT canvas_id FROM canvas.project_registration WHERE project_id=? AND scope_id=? AND org_id=? AND state='created' FOR SHARE`, b.SourceProjectID, in.ScopeID, b.OrgID).Row().Scan(&source); err != nil {
+		if err := tx.Table("canvas.project_registration").
+			Select("canvas_id").
+			Where("project_id = ? AND scope_id = ? AND org_id = ? AND state = ?", b.SourceProjectID, in.ScopeID, b.OrgID, "created").
+			Clauses(clause.Locking{Strength: "SHARE"}).
+			Row().Scan(&source); err != nil {
 			return err
 		}
 		switch action {
@@ -104,11 +113,12 @@ func (s *Store) ExecuteCopy(ctx context.Context, action string, in CopyIntent) (
 			if in.Snapshot.ID != uuid.NewSHA1(b.JobID, []byte("canvas-snapshot")) || hex.EncodeToString(hash[:]) != in.Snapshot.ManifestSHA256 || len(docs) != in.Snapshot.Documents {
 				return graph.ErrInvalidProjectCopy
 			}
-			var existing bool
-			if err := tx.Raw("SELECT EXISTS(SELECT 1 FROM canvas.project_copy_snapshot WHERE id=?)", in.Snapshot.ID).Scan(&existing).Error; err != nil {
-				return err
+			var hit int
+			ex := tx.Table("canvas.project_copy_snapshot").Select("1").Where("id = ?", in.Snapshot.ID).Limit(1).Scan(&hit)
+			if ex.Error != nil {
+				return ex.Error
 			}
-			if existing {
+			if ex.RowsAffected > 0 {
 				if _, err := readFrozenCanvases(tx, b, in.Snapshot); err != nil {
 					return err
 				}
@@ -148,14 +158,31 @@ func (s *Store) ExecuteCopy(ctx context.Context, action string, in CopyIntent) (
 			if err := FenceAssetReferences(tx, assets); err != nil {
 				return err
 			}
-			if err := tx.Exec(`INSERT INTO canvas.project_registration(project_id,operation_id,canvas_id,org_id,scope_id,name,state) VALUES(?,?,?,?,?,?,'created') ON CONFLICT(project_id) DO NOTHING`, b.TargetProjectID, b.JobID, main.ID, b.OrgID, in.ScopeID, main.Name).Error; err != nil {
+			if err := tx.Clauses(clause.OnConflict{
+				Columns:   []clause.Column{{Name: "project_id"}},
+				DoNothing: true,
+			}).Create(&projectRegistrationRow{
+				ProjectID:   b.TargetProjectID,
+				OperationID: b.JobID,
+				CanvasID:    main.ID,
+				OrgID:       b.OrgID,
+				ScopeID:     in.ScopeID,
+				Name:        main.Name,
+				State:       app.ProjectRegistered,
+			}).Error; err != nil {
 				return err
 			}
-			var matches bool
-			if err := tx.Raw(`SELECT EXISTS(SELECT 1 FROM canvas.project_registration WHERE project_id=? AND operation_id=? AND canvas_id=? AND org_id=? AND scope_id=? AND state='created')`, b.TargetProjectID, b.JobID, main.ID, b.OrgID, in.ScopeID).Scan(&matches).Error; err != nil {
-				return err
+			var hit int
+			m := tx.Table("canvas.project_registration").
+				Select("1").
+				Where("project_id = ? AND operation_id = ? AND canvas_id = ? AND org_id = ? AND scope_id = ? AND state = ?",
+					b.TargetProjectID, b.JobID, main.ID, b.OrgID, in.ScopeID, "created").
+				Limit(1).
+				Scan(&hit)
+			if m.Error != nil {
+				return m.Error
 			}
-			if !matches {
+			if m.RowsAffected == 0 {
 				return graph.ErrInvalidProjectCopy
 			}
 			out.Receipt, err = persistCopiedDocuments(tx, identity.Principal{ID: in.ActorID, OrgID: b.OrgID, ScopeID: in.ScopeID}, b, in.Snapshot, copied, digest)
@@ -164,7 +191,10 @@ func (s *Store) ExecuteCopy(ctx context.Context, action string, in CopyIntent) (
 			if err := cleanupFrozenCanvases(tx, b, in.Snapshot); err != nil {
 				return err
 			}
-			return tx.Exec(`UPDATE canvas.project_registration SET state='aborted' WHERE project_id=? AND operation_id=? AND org_id=? AND scope_id=?`, b.TargetProjectID, b.JobID, b.OrgID, in.ScopeID).Error
+			return tx.Table("canvas.project_registration").
+				Where("project_id = ? AND operation_id = ? AND org_id = ? AND scope_id = ?",
+					b.TargetProjectID, b.JobID, b.OrgID, in.ScopeID).
+				Update("state", "aborted").Error
 		default:
 			return graph.ErrInvalidProjectCopy
 		}

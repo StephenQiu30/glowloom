@@ -22,9 +22,19 @@ func (s *ProjectCopyStore) VerifyDelivery(ctx context.Context, d application.Pro
 	}
 	var valid bool
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Raw(`SELECT EXISTS(SELECT 1 FROM infra.outbox o JOIN workspace.project_copy_job j ON j.id=? AND j.org_id=? WHERE o.id=? AND o.topic='glowloom.workspace.project_copy_requested' AND o.partition_key=? AND o.payload->>'org_id'=? AND o.payload->'data'->>'copy_job_id'=? AND o.payload->'data'->>'source_project_id'=? AND o.payload->'data'->>'target_project_id'=? AND (o.payload->'data'->>'revision')::bigint=? AND o.payload->'data'->>'action'=? AND o.payload->'data'->>'status'=? AND o.payload->'data'->>'stage'=? AND o.payload->'actor'->>'id'=? AND o.payload->'actor'->>'kind'='user' AND o.payload->>'occurred_at'=? AND j.source_project_id=? AND j.target_project_id=?)`, d.JobID, d.OrgID, d.EventID, d.JobID.String(), d.OrgID.String(), d.JobID.String(), d.SourceProjectID.String(), d.TargetProjectID.String(), d.Revision, d.Action, d.Status, d.Stage, d.ActorID.String(), d.OccurredAt.UTC().Format(time.RFC3339Nano), d.SourceProjectID, d.TargetProjectID).Scan(&valid).Error; err != nil {
+		var count int64
+		if err := tx.Table("infra.outbox o").
+			Joins("JOIN workspace.project_copy_job j ON j.id = ? AND j.org_id = ?", d.JobID, d.OrgID).
+			Where("o.id = ? AND o.topic = ? AND o.partition_key = ?", d.EventID, "glowloom.workspace.project_copy_requested", d.JobID.String()).
+			Where("o.payload->>'org_id' = ? AND o.payload->'data'->>'copy_job_id' = ?", d.OrgID.String(), d.JobID.String()).
+			Where("o.payload->'data'->>'source_project_id' = ? AND o.payload->'data'->>'target_project_id' = ?", d.SourceProjectID.String(), d.TargetProjectID.String()).
+			Where("(o.payload->'data'->>'revision')::bigint = ? AND o.payload->'data'->>'action' = ? AND o.payload->'data'->>'status' = ? AND o.payload->'data'->>'stage' = ?", d.Revision, d.Action, d.Status, d.Stage).
+			Where("o.payload->'actor'->>'id' = ? AND o.payload->'actor'->>'kind' = ? AND o.payload->>'occurred_at' = ?", d.ActorID.String(), "user", d.OccurredAt.UTC().Format(time.RFC3339Nano)).
+			Where("j.source_project_id = ? AND j.target_project_id = ?", d.SourceProjectID, d.TargetProjectID).
+			Limit(1).Count(&count).Error; err != nil {
 			return err
 		}
+		valid = count > 0
 		if !valid {
 			return domain.ErrInvalidProjectCopy
 		}

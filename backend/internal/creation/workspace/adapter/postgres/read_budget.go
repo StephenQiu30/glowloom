@@ -25,14 +25,12 @@ func (s *Store) FindBudget(ctx context.Context, actor identityapp.Principal, pro
 		if err := s.authorizeProject(ctx, tx, actor, projectID, false); err != nil {
 			return err
 		}
-		result := tx.Raw(`
-			SELECT b.id, b.project_id, b.limit_micros, b.reserved_micros,
-			       b.settled_micros, b.is_overrun, b.revision
-			FROM billing.budget AS b
-			JOIN workspace.project AS p ON p.id = b.project_id
-			WHERE p.id = ?::uuid AND p.org_id = ?::uuid
-			  AND NOT p.is_delete AND NOT b.is_delete AND p.status IN ('active','archived')
-		`, projectID.String(), actor.OrgID.String()).Scan(&budget)
+		result := tx.Table("billing.budget AS b").
+			Select("b.id, b.project_id, b.limit_micros, b.reserved_micros, b.settled_micros, b.is_overrun, b.revision").
+			Joins("JOIN workspace.project AS p ON p.id = b.project_id").
+			Where("p.id = ? AND p.org_id = ? AND NOT p.is_delete AND NOT b.is_delete AND p.status IN ?",
+				projectID, actor.OrgID, []string{"active", "archived"}).
+			Scan(&budget)
 		if result.Error != nil {
 			return fmt.Errorf("read project budget: %w", result.Error)
 		}

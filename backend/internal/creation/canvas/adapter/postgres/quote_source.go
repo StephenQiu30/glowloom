@@ -40,11 +40,13 @@ func LockQuoteDocumentRevision(ctx context.Context, tx *gorm.DB, projectID, canv
 // protected by share locks until the quote transaction ends.
 func LockOrdinaryQuoteSource(tx *gorm.DB, project, canvas, node uuid.UUID, revision int64) (int64, bool, error) {
 	var target struct{ ContentVersion int64 }
-	result := tx.Raw(`SELECT n.content_version FROM canvas.document d
-		JOIN canvas.node n ON n.document_id=d.id
-		WHERE d.id=? AND d.project_id=? AND d.revision=? AND n.id=? AND n.node_type<>?
-		AND NOT d.is_delete AND NOT n.is_delete FOR SHARE OF d,n`,
-		canvas, project, revision, node, domain.NodeTypeStoryboard).Scan(&target)
+	result := tx.Table("canvas.document AS d").
+		Select("n.content_version").
+		Joins("JOIN canvas.node AS n ON n.document_id = d.id").
+		Where("d.id = ? AND d.project_id = ? AND d.revision = ? AND n.id = ? AND n.node_type <> ? AND NOT d.is_delete AND NOT n.is_delete",
+			canvas, project, revision, node, domain.NodeTypeStoryboard).
+		Clauses(clause.Locking{Strength: "SHARE", Table: clause.Table{Name: "d, n", Raw: true}}).
+		Scan(&target)
 	return target.ContentVersion, result.RowsAffected == 1, result.Error
 }
 
@@ -56,7 +58,11 @@ func ReadQuoteSource(tx *gorm.DB, project uuid.UUID, key application.QuoteSource
 		Revision int64
 		Kind     string
 	}
-	read := tx.Raw(`SELECT revision,kind FROM canvas.document WHERE id=?::uuid AND project_id=?::uuid AND NOT is_delete FOR SHARE`, key.CanvasID, project).Scan(&document)
+	read := tx.Table("canvas.document").
+		Select("revision, kind").
+		Where("id = ?::uuid AND project_id = ?::uuid AND NOT is_delete", key.CanvasID, project).
+		Clauses(clause.Locking{Strength: "SHARE"}).
+		Scan(&document)
 	if read.Error != nil {
 		return application.QuoteSource{}, fmt.Errorf("lock quote canvas source: %w", read.Error)
 	}
@@ -67,7 +73,10 @@ func ReadQuoteSource(tx *gorm.DB, project uuid.UUID, key application.QuoteSource
 		return application.QuoteSource{}, &application.RevisionConflict{CurrentRevision: document.Revision}
 	}
 	var node struct{ NodeType, Config string }
-	read = tx.Raw(`SELECT node_type,config::text AS config FROM canvas.node WHERE id=?::uuid AND document_id=?::uuid AND NOT is_delete`, key.NodeID, key.CanvasID).Scan(&node)
+	read = tx.Table("canvas.node").
+		Select("node_type, config::text AS config").
+		Where("id = ?::uuid AND document_id = ?::uuid AND NOT is_delete", key.NodeID, key.CanvasID).
+		Scan(&node)
 	if read.Error != nil {
 		return application.QuoteSource{}, fmt.Errorf("read quote canvas node: %w", read.Error)
 	}
@@ -142,7 +151,10 @@ func readQuoteBatchAssets(tx *gorm.DB, canvas uuid.UUID, nodes []*uuid.UUID) ([]
 			continue
 		}
 		var ref struct{ RefID *uuid.UUID }
-		read := tx.Raw(`SELECT ref_id FROM canvas.node WHERE id=?::uuid AND document_id=?::uuid AND node_type=? AND ref_type=? AND NOT is_delete`, *nodeID, canvas, domain.NodeTypeImage, domain.RefTypeMediaAsset).Scan(&ref)
+		read := tx.Table("canvas.node").
+			Select("ref_id").
+			Where("id = ?::uuid AND document_id = ?::uuid AND node_type = ? AND ref_type = ? AND NOT is_delete", *nodeID, canvas, domain.NodeTypeImage, domain.RefTypeMediaAsset).
+			Scan(&ref)
 		if read.Error != nil {
 			return nil, fmt.Errorf("read source reference node: %w", read.Error)
 		}

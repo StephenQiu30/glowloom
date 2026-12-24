@@ -12,7 +12,16 @@ import (
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/domain"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
+
+// lockEditorMigrationTables uses PostgreSQL-only SET LOCAL and LOCK TABLE primitives that cannot be expressed with GORM query builders.
+func lockEditorMigrationTables(tx *gorm.DB) error {
+	if err := tx.Exec("SET LOCAL lock_timeout = '5s'").Error; err != nil {
+		return err
+	}
+	return tx.Exec("LOCK TABLE canvas.document, canvas.node, canvas.collab_document, canvas.collab_version, canvas.director_recovery, canvas.project_copy_snapshot, canvas.project_copy_receipt IN SHARE ROW EXCLUSIVE MODE").Error
+}
 
 // EditorMigrationCounts counts changed records, including deleted nodes that
 // can still be restored. An offline dry run performs the same checks and rolls back.
@@ -32,18 +41,15 @@ func MigrateEditorData(ctx context.Context, db *gorm.DB, runtime editorMigration
 	var counts EditorMigrationCounts
 	dryRun := errors.New("editor migration dry run")
 	err := db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Exec("SET LOCAL lock_timeout = '5s'").Error; err != nil {
-			return err
-		}
-		if err := tx.Exec("LOCK TABLE canvas.document, canvas.node, canvas.collab_document, canvas.collab_version, canvas.director_recovery, canvas.project_copy_snapshot, canvas.project_copy_receipt IN SHARE ROW EXCLUSIVE MODE").Error; err != nil {
+		if err := lockEditorMigrationTables(tx); err != nil {
 			return err
 		}
 
 		var pending int64
-		if err := tx.Raw(`SELECT count(*) FROM canvas.project_copy_snapshot snapshot
-WHERE NOT EXISTS (SELECT 1 FROM canvas.project_copy_receipt receipt WHERE receipt.snapshot_id=snapshot.id)
-AND EXISTS (SELECT 1 FROM jsonb_array_elements(snapshot.documents) d
-WHERE jsonb_path_exists(d->'nodes', ?::jsonpath))`, legacyNodePath).Scan(&pending).Error; err != nil {
+		if err := tx.Table("canvas.project_copy_snapshot AS snapshot").
+			Where("NOT EXISTS (SELECT 1 FROM canvas.project_copy_receipt receipt WHERE receipt.snapshot_id = snapshot.id)").
+			Where("EXISTS (SELECT 1 FROM jsonb_array_elements(snapshot.documents) d WHERE jsonb_path_exists(d->'nodes', ?::jsonpath))", legacyNodePath).
+			Count(&pending).Error; err != nil {
 			return err
 		}
 		if pending != 0 {
@@ -51,8 +57,11 @@ WHERE jsonb_path_exists(d->'nodes', ?::jsonpath))`, legacyNodePath).Scan(&pendin
 		}
 
 		var ids []uuid.UUID
-		if err := tx.Raw(`SELECT DISTINCT document_id FROM canvas.node
-WHERE width IS NULL OR height IS NULL OR config->'director'->'version' = '1'::jsonb ORDER BY document_id`).Scan(&ids).Error; err != nil {
+		if err := tx.Table("canvas.node").
+			Distinct("document_id").
+			Where("width IS NULL OR height IS NULL OR config->'director'->'version' = '1'::jsonb").
+			Order("document_id").
+			Scan(&ids).Error; err != nil {
 			return err
 		}
 		for _, id := range ids {
@@ -85,11 +94,14 @@ func migrateEditorNodes(ctx context.Context, tx *gorm.DB, runtime editorMigratio
 		Config        []byte
 		IsDelete      bool
 	}
-	if err := tx.Raw(`SELECT id,node_type,width,height,config,is_delete FROM canvas.node WHERE document_id=?
-AND (width IS NULL OR height IS NULL OR config->'director'->'version'='1'::jsonb) ORDER BY id`, id).Scan(&rows).Error; err != nil {
+	if err := tx.Table("canvas.node").
+		Select("id, node_type, width, height, config, is_delete").
+		Where("document_id = ? AND (width IS NULL OR height IS NULL OR config->'director'->'version' = '1'::jsonb)", id).
+		Order("id").
+		Scan(&rows).Error; err != nil {
 		return err
 	}
-	if err := tx.Exec(`SELECT set_config('glowloom.yjs_document_id',?,true)`, id.String()).Error; err != nil {
+	if err := setYjsDocumentID(tx, id); err != nil {
 		return err
 	}
 	active := false
@@ -109,7 +121,9 @@ AND (width IS NULL OR height IS NULL OR config->'director'->'version'='1'::jsonb
 				return err
 			}
 		}
-		if err := tx.Exec(`UPDATE canvas.node SET width=?,height=?,config=?::jsonb WHERE document_id=? AND id=?`, width, height, string(config), id, row.ID).Error; err != nil {
+		if err := tx.Table("canvas.node").
+			Where("document_id = ? AND id = ?", id, row.ID).
+			Updates(map[string]any{"width": width, "height": height, "config": platformdb.JSONB(config)}).Error; err != nil {
 			return err
 		}
 		counts.Nodes++
@@ -141,16 +155,28 @@ AND (width IS NULL OR height IS NULL OR config->'director'->'version'='1'::jsonb
 		candidate.Projection.ID != id || candidate.Projection.Nodes == nil || candidate.Projection.Edges == nil || !yjsEditableProjectionEqual(state.Document, candidate.Projection) {
 		return fmt.Errorf("runtime did not preserve the migrated canvas graph")
 	}
-	if err := tx.Exec(`SELECT set_config('glowloom.yjs_conflict_document_id',?,true)`, id.String()).Error; err != nil {
+	if err := setYjsConflictDocumentID(tx, id); err != nil {
 		return err
 	}
-	if err := tx.Exec(`WITH checkpoint AS (
- INSERT INTO canvas.collab_checkpoint(id,document_id,state) VALUES(?,?,?) RETURNING id
-)
-UPDATE canvas.collab_document SET epoch=?,writer_term=?,commit_seq=0,guard_since=0,
- state_id=checkpoint.id,graph_hash=?,updated_at=clock_timestamp() FROM checkpoint WHERE document_id=?`,
-		uuid.New(), id, candidate.State, state.Epoch, state.WriterTerm, candidate.GraphHash, id,
-	).Error; err != nil {
+	checkpointID := uuid.New()
+	if err := tx.Create(&collabCheckpointRow{
+		ID:         checkpointID,
+		DocumentID: id,
+		State:      candidate.State,
+	}).Error; err != nil {
+		return err
+	}
+	if err := tx.Table("canvas.collab_document").
+		Where("document_id = ?", id).
+		Updates(map[string]any{
+			"epoch":       state.Epoch,
+			"writer_term": state.WriterTerm,
+			"commit_seq":  0,
+			"guard_since": 0,
+			"state_id":    checkpointID,
+			"graph_hash":  candidate.GraphHash,
+			"updated_at":  gorm.Expr("clock_timestamp()"),
+		}).Error; err != nil {
 		return err
 	}
 	if err := pruneYjsCheckpoint(tx, id, head.StateID); err != nil {
@@ -197,12 +223,19 @@ func migrateEditorVersions(tx *gorm.DB, counts *EditorMigrationCounts) error {
 	// Compact position/text versions replay against a full version. Only the
 	// base snapshots carry node dimensions or director documents.
 	var ids []uuid.UUID
-	if err := tx.Raw(`SELECT id FROM canvas.collab_version WHERE jsonb_path_exists(document_json->'nodes',?::jsonpath) ORDER BY id`, legacyNodePath).Scan(&ids).Error; err != nil {
+	if err := tx.Table("canvas.collab_version").
+		Select("id").
+		Where("jsonb_path_exists(document_json->'nodes', ?::jsonpath)", legacyNodePath).
+		Order("id").
+		Scan(&ids).Error; err != nil {
 		return err
 	}
 	for _, id := range ids {
 		var row struct{ DocumentJSON []byte }
-		if err := tx.Raw(`SELECT document_json FROM canvas.collab_version WHERE id=?`, id).Scan(&row).Error; err != nil {
+		if err := tx.Table("canvas.collab_version").
+			Select("document_json").
+			Where("id = ?", id).
+			Scan(&row).Error; err != nil {
 			return err
 		}
 		var doc map[string]json.RawMessage
@@ -227,7 +260,9 @@ func migrateEditorVersions(tx *gorm.DB, counts *EditorMigrationCounts) error {
 		if err != nil {
 			return err
 		}
-		if err := tx.Exec(`UPDATE canvas.collab_version SET document_json=?::jsonb WHERE id=?`, string(body), id).Error; err != nil {
+		if err := tx.Table("canvas.collab_version").
+			Where("id = ?", id).
+			Update("document_json", platformdb.JSONB(body)).Error; err != nil {
 			return err
 		}
 		counts.Versions++
@@ -273,7 +308,10 @@ func migrateDirectorDrafts(tx *gorm.DB, counts *EditorMigrationCounts) error {
 		ActorID, DocumentID, NodeID uuid.UUID
 		Director                    []byte
 	}
-	if err := tx.Raw(`SELECT actor_id,document_id,node_id,director FROM canvas.director_recovery WHERE director->'version'='1'::jsonb`).Scan(&rows).Error; err != nil {
+	if err := tx.Table("canvas.director_recovery").
+		Select("actor_id, document_id, node_id, director").
+		Where("director->'version' = '1'::jsonb").
+		Scan(&rows).Error; err != nil {
 		return err
 	}
 	for _, row := range rows {
@@ -281,8 +319,9 @@ func migrateDirectorDrafts(tx *gorm.DB, counts *EditorMigrationCounts) error {
 		if err != nil {
 			return fmt.Errorf("director recovery for canvas %s node %s: %w", row.DocumentID, row.NodeID, err)
 		}
-		if err := tx.Exec(`UPDATE canvas.director_recovery SET director=?::jsonb WHERE actor_id=? AND document_id=? AND node_id=?`,
-			string(raw), row.ActorID, row.DocumentID, row.NodeID).Error; err != nil {
+		if err := tx.Table("canvas.director_recovery").
+			Where("actor_id = ? AND document_id = ? AND node_id = ?", row.ActorID, row.DocumentID, row.NodeID).
+			Update("director", platformdb.JSONB(raw)).Error; err != nil {
 			return err
 		}
 		counts.RecoveryDrafts++

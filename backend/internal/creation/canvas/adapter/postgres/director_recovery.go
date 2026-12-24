@@ -7,11 +7,31 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/domain"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
+
+type directorRecoveryRow struct {
+	ActorID         uuid.UUID        `gorm:"column:actor_id"`
+	DocumentID      uuid.UUID        `gorm:"column:document_id"`
+	NodeID          uuid.UUID        `gorm:"column:node_id"`
+	Revision        int64            `gorm:"column:revision"`
+	Epoch           uuid.UUID        `gorm:"column:epoch"`
+	BaseFingerprint string           `gorm:"column:base_fingerprint"`
+	Director        platformdb.JSONB `gorm:"column:director"`
+	UpdatedAt       time.Time        `gorm:"column:updated_at;<-:false"`
+}
+
+func (directorRecoveryRow) TableName() string { return "canvas.director_recovery" }
+
+// lockDirectorRecovery uses PostgreSQL-only pg_advisory_xact_lock that cannot be expressed with GORM query builders.
+func lockDirectorRecovery(tx *gorm.DB, actorID uuid.UUID) error {
+	return tx.Exec(`SELECT pg_advisory_xact_lock(hashtextextended(?, 1730))`, actorID.String()).Error
+}
 
 func (s *Store) authorizeDirectorRecovery(tx *gorm.DB, a identity.Principal, c, n uuid.UUID, write bool) error {
 	project, err := documentProject(tx, c)
@@ -22,7 +42,11 @@ func (s *Store) authorizeDirectorRecovery(tx *gorm.DB, a identity.Principal, c, 
 		return err
 	}
 	var found int
-	result := tx.Raw(`SELECT 1 FROM canvas.node WHERE document_id=? AND id=? AND node_type='director' AND NOT is_delete FOR SHARE`, c, n).Scan(&found)
+	result := tx.Table("canvas.node").
+		Select("1").
+		Where("document_id = ? AND id = ? AND node_type = ? AND NOT is_delete", c, n, "director").
+		Clauses(clause.Locking{Strength: "SHARE"}).
+		Scan(&found)
 	if result.Error != nil {
 		return result.Error
 	}
@@ -46,7 +70,10 @@ func (s *Store) ReadDirectorRecovery(ctx context.Context, a identity.Principal, 
 			Director        []byte
 			UpdatedAt       time.Time
 		}
-		read := tx.Raw(`SELECT revision,epoch,base_fingerprint,director,updated_at FROM canvas.director_recovery WHERE actor_id=? AND document_id=? AND node_id=? AND updated_at>clock_timestamp()-interval '30 days'`, a.ID, c, n).Scan(&row)
+		read := tx.Table("canvas.director_recovery").
+			Select("revision, epoch, base_fingerprint, director, updated_at").
+			Where("actor_id = ? AND document_id = ? AND node_id = ? AND updated_at > clock_timestamp() - interval '30 days'", a.ID, c, n).
+			Scan(&row)
 		if read.Error != nil {
 			return read.Error
 		}
@@ -80,14 +107,20 @@ func (s *Store) SaveDirectorRecovery(ctx context.Context, a identity.Principal, 
 		if err := s.authorizeDirectorRecovery(tx, a, c, n, true); err != nil {
 			return err
 		}
-		if err := tx.Exec(`SELECT pg_advisory_xact_lock(hashtextextended(?, 1730))`, a.ID.String()).Error; err != nil {
+		if err := lockDirectorRecovery(tx, a.ID); err != nil {
 			return err
 		}
-		if err := tx.Exec(`DELETE FROM canvas.director_recovery WHERE actor_id=? AND updated_at<=clock_timestamp()-interval '30 days'`, a.ID).Error; err != nil {
+		if err := tx.Table("canvas.director_recovery").
+			Where("actor_id = ? AND updated_at <= clock_timestamp() - interval '30 days'", a.ID).
+			Delete(nil).Error; err != nil {
 			return err
 		}
 		var current int64
-		if err := tx.Raw(`SELECT revision FROM canvas.director_recovery WHERE actor_id=? AND document_id=? AND node_id=? FOR UPDATE`, a.ID, c, n).Scan(&current).Error; err != nil {
+		if err := tx.Table("canvas.director_recovery").
+			Select("revision").
+			Where("actor_id = ? AND document_id = ? AND node_id = ?", a.ID, c, n).
+			Clauses(clause.Locking{Strength: "UPDATE"}).
+			Scan(&current).Error; err != nil {
 			return err
 		}
 		if current != input.ExpectedRevision {
@@ -95,21 +128,42 @@ func (s *Store) SaveDirectorRecovery(ctx context.Context, a identity.Principal, 
 		}
 		if current == 0 {
 			var count int64
-			if err := tx.Raw(`SELECT count(*) FROM canvas.director_recovery WHERE actor_id=?`, a.ID).Scan(&count).Error; err != nil {
+			if err := tx.Table("canvas.director_recovery").Where("actor_id = ?", a.ID).Count(&count).Error; err != nil {
 				return err
 			}
 			if count >= 50 {
 				return domain.ErrInvalidCommand
 			}
 		}
-		result = application.DirectorRecovery{Revision: 0, Epoch: input.Epoch, BaseFingerprint: input.BaseFingerprint, Director: input.Director}
-		var receipt struct {
-			Revision  int64
-			UpdatedAt time.Time
+		var nextRev int64
+		if err := tx.Table("(SELECT 1) AS _").Select("nextval('canvas.director_recovery_revision')").Scan(&nextRev).Error; err != nil {
+			return err
 		}
-		err := tx.Raw(`INSERT INTO canvas.director_recovery(actor_id,document_id,node_id,revision,epoch,base_fingerprint,director) VALUES(?,?,?,nextval('canvas.director_recovery_revision'),?,?,?::jsonb) ON CONFLICT(actor_id,document_id,node_id) DO UPDATE SET revision=excluded.revision,epoch=excluded.epoch,base_fingerprint=excluded.base_fingerprint,director=excluded.director,updated_at=clock_timestamp() RETURNING revision,updated_at`, a.ID, c, n, input.Epoch, input.BaseFingerprint, string(raw)).Scan(&receipt).Error
-		result.Revision = receipt.Revision
-		result.UpdatedAt = receipt.UpdatedAt
+		result = application.DirectorRecovery{Revision: 0, Epoch: input.Epoch, BaseFingerprint: input.BaseFingerprint, Director: input.Director}
+		row := directorRecoveryRow{
+			ActorID:         a.ID,
+			DocumentID:      c,
+			NodeID:          n,
+			Revision:        nextRev,
+			Epoch:           input.Epoch,
+			BaseFingerprint: input.BaseFingerprint,
+			Director:        platformdb.JSONB(raw),
+		}
+		err := tx.Clauses(
+			clause.OnConflict{
+				Columns: []clause.Column{{Name: "actor_id"}, {Name: "document_id"}, {Name: "node_id"}},
+				DoUpdates: clause.Assignments(map[string]any{
+					"revision":         gorm.Expr("excluded.revision"),
+					"epoch":            gorm.Expr("excluded.epoch"),
+					"base_fingerprint": gorm.Expr("excluded.base_fingerprint"),
+					"director":         gorm.Expr("excluded.director"),
+					"updated_at":       gorm.Expr("clock_timestamp()"),
+				}),
+			},
+			clause.Returning{Columns: []clause.Column{{Name: "revision"}, {Name: "updated_at"}}},
+		).Create(&row).Error
+		result.Revision = row.Revision
+		result.UpdatedAt = row.UpdatedAt
 		return err
 	})
 	return result, err
@@ -121,7 +175,9 @@ func (s *Store) DeleteDirectorRecovery(ctx context.Context, a identity.Principal
 		if err := s.authorizeDirectorRecovery(tx, a, c, n, true); err != nil {
 			return err
 		}
-		result := tx.Exec(`DELETE FROM canvas.director_recovery WHERE actor_id=? AND document_id=? AND node_id=? AND revision=?`, a.ID, c, n, revision)
+		result := tx.Table("canvas.director_recovery").
+			Where("actor_id = ? AND document_id = ? AND node_id = ? AND revision = ?", a.ID, c, n, revision).
+			Delete(nil)
 		if result.Error != nil {
 			return result.Error
 		}

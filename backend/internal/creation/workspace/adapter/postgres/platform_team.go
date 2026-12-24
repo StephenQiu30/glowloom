@@ -69,7 +69,17 @@ func (t *teamTx) QueryPlatformTeams(f application.PlatformTeamFilter, p applicat
 	return out, err
 }
 func (t *teamTx) SavePlatformTeam(team application.PlatformTeam, v int64, now time.Time) error {
-	r := t.db.Exec(`UPDATE workspace.team SET name=?,avatar_asset_id=?,status=?,resume_status=?,revision=?,auth_epoch=auth_epoch+1,update_time=? WHERE id=? AND revision=?`, team.Name, team.AvatarID, team.Status, team.ResumeStatus, team.Revision, now, team.ID, v)
+	r := t.db.Table("workspace.team").
+		Where("id = ? AND revision = ?", team.ID, v).
+		Updates(map[string]any{
+			"name":            team.Name,
+			"avatar_asset_id": team.AvatarID,
+			"status":          team.Status,
+			"resume_status":   team.ResumeStatus,
+			"revision":        team.Revision,
+			"auth_epoch":      gorm.Expr("auth_epoch + 1"),
+			"update_time":     now,
+		})
 	if r.Error != nil {
 		return r.Error
 	}

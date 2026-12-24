@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/domain"
 	identityapp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
@@ -26,41 +27,28 @@ func (s *Store) ListStylePresets(ctx context.Context, actor identityapp.Principa
 		if err := s.requireScope(ctx, tx, actor, false); err != nil {
 			return err
 		}
-		query := `
-			SELECT id, org_id, project_id, name, style_type, style_subtype,
-			       prompt_fragment, negative_prompt,
-			       array_to_json(reference_asset_ids)::text AS reference_asset_ids_json
-			FROM workspace.style_preset
-			WHERE owner_user_id IS NULL AND org_id = ?::uuid AND owner_scope_id = ?::uuid AND project_id IS NULL AND NOT is_delete
-			ORDER BY name, id
-		`
-		args := []any{actor.OrgID.String(), actor.ScopeID.String()}
+		query := tx.Table("workspace.style_preset").
+			Select("id, org_id, project_id, name, style_type, style_subtype, prompt_fragment, negative_prompt, array_to_json(reference_asset_ids)::text AS reference_asset_ids_json").
+			Where("owner_user_id IS NULL AND org_id = ? AND owner_scope_id = ? AND NOT is_delete", actor.OrgID, actor.ScopeID)
 		if projectID != nil {
 			if err := s.authorizeProject(ctx, tx, actor, *projectID, false); err != nil {
 				return err
 			}
 			var visible int
-			result := tx.Raw(`
-				SELECT 1 FROM workspace.project
-				WHERE id = ?::uuid AND org_id = ?::uuid AND NOT is_delete AND status IN ('active','archived')
-				FOR SHARE
-			`, projectID.String(), actor.OrgID.String()).Scan(&visible)
+			result := tx.Table("workspace.project").
+				Select("1").
+				Where("id = ? AND org_id = ? AND NOT is_delete AND status IN ?", *projectID, actor.OrgID, []string{"active", "archived"}).
+				Clauses(clause.Locking{Strength: "SHARE"}).
+				Scan(&visible)
 			if result.Error != nil {
 				return fmt.Errorf("check style preset project: %w", result.Error)
 			}
 			if result.RowsAffected != 1 {
 				return ErrProjectNotFound
 			}
-			query = `
-				SELECT id, org_id, project_id, name, style_type, style_subtype,
-				       prompt_fragment, negative_prompt,
-				       array_to_json(reference_asset_ids)::text AS reference_asset_ids_json
-				FROM workspace.style_preset
-				WHERE owner_user_id IS NULL AND org_id = ?::uuid AND owner_scope_id = ?::uuid AND (project_id IS NULL OR project_id = ?::uuid)
-				  AND NOT is_delete
-				ORDER BY name, id
-			`
-			args = append(args, projectID.String())
+			query = query.Where("(project_id IS NULL OR project_id = ?)", *projectID)
+		} else {
+			query = query.Where("project_id IS NULL")
 		}
 		var rows []struct {
 			ID                    uuid.UUID
@@ -73,7 +61,7 @@ func (s *Store) ListStylePresets(ctx context.Context, actor identityapp.Principa
 			NegativePrompt        string
 			ReferenceAssetIDsJSON string
 		}
-		if err := tx.Raw(query, args...).Scan(&rows).Error; err != nil {
+		if err := query.Order("name, id").Scan(&rows).Error; err != nil {
 			return fmt.Errorf("list style presets: %w", err)
 		}
 		presets = make([]domain.StylePreset, 0, len(rows))

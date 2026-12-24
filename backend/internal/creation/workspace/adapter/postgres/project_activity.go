@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	workspacesource "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application/source"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/domain"
@@ -25,11 +26,14 @@ func (s *Store) MarkProjectContentChanged(ctx context.Context, actor identity.Pr
 	if err := s.requireScope(ctx, s.db, actor, true); err != nil {
 		return err
 	}
-	var present bool
-	if err := s.db.WithContext(ctx).Raw(`SELECT EXISTS(SELECT 1 FROM workspace.project WHERE id=? AND org_id=? AND owner_scope_id=? AND NOT is_delete AND status='active')`, id, actor.OrgID, actor.ScopeID).Scan(&present).Error; err != nil {
+	var count int64
+	if err := s.db.WithContext(ctx).Table("workspace.project").
+		Where("id = ? AND org_id = ? AND owner_scope_id = ? AND NOT is_delete AND status = ?",
+			id, actor.OrgID, actor.ScopeID, "active").
+		Limit(1).Count(&count).Error; err != nil {
 		return err
 	}
-	if !present {
+	if count == 0 {
 		return workspacesource.ErrProjectNotFound
 	}
 	return markProjectActivity(s.db.WithContext(ctx), id, "content")
@@ -38,15 +42,48 @@ func (s *Store) MarkProjectContentChanged(ctx context.Context, actor identity.Pr
 // ApplyCanvasProjectActivity records an already accepted event without
 // replacing a newer project activity timestamp or its basis.
 func ApplyCanvasProjectActivity(ctx context.Context, tx *gorm.DB, project, document, org uuid.UUID, when time.Time) error {
-	return tx.WithContext(ctx).Exec(`INSERT INTO workspace.project_activity(project_id,modified_at,basis)
-SELECT p.id,?,'content' FROM workspace.project p
-WHERE p.id=? AND p.initial_canvas_id=? AND p.org_id=? AND NOT p.is_delete
-ON CONFLICT(project_id) DO UPDATE SET modified_at=EXCLUDED.modified_at,basis=EXCLUDED.basis
-WHERE workspace.project_activity.modified_at<EXCLUDED.modified_at`, when.UTC(), project, document, org).Error
+	db := tx.WithContext(ctx)
+	var count int64
+	if err := db.Table("workspace.project").
+		Where("id = ? AND initial_canvas_id = ? AND org_id = ? AND NOT is_delete", project, document, org).
+		Limit(1).Count(&count).Error; err != nil {
+		return err
+	}
+	if count == 0 {
+		return nil
+	}
+	return db.Clauses(clause.OnConflict{
+		Columns: []clause.Column{{Name: "project_id"}},
+		DoUpdates: clause.Assignments(map[string]any{
+			"modified_at": gorm.Expr("EXCLUDED.modified_at"),
+			"basis":       gorm.Expr("EXCLUDED.basis"),
+		}),
+		Where: clause.Where{Exprs: []clause.Expression{
+			clause.Expr{SQL: "workspace.project_activity.modified_at < EXCLUDED.modified_at"},
+		}},
+	}).Create(&projectActivityRecord{
+		ProjectID:  project,
+		ModifiedAt: when.UTC(),
+		Basis:      "content",
+	}).Error
 }
 
 func markProjectActivity(tx *gorm.DB, id uuid.UUID, basis string) error {
-	result := tx.Exec(`INSERT INTO workspace.project_activity(project_id,modified_at,basis) VALUES(?,clock_timestamp(),?) ON CONFLICT(project_id) DO UPDATE SET modified_at=GREATEST(workspace.project_activity.modified_at,clock_timestamp()),basis=EXCLUDED.basis`, id, basis)
+	now, err := readClockTimestamp(tx)
+	if err != nil {
+		return fmt.Errorf("update project activity: %w", err)
+	}
+	result := tx.Clauses(clause.OnConflict{
+		Columns: []clause.Column{{Name: "project_id"}},
+		DoUpdates: clause.Assignments(map[string]any{
+			"modified_at": gorm.Expr("GREATEST(workspace.project_activity.modified_at, clock_timestamp())"),
+			"basis":       gorm.Expr("EXCLUDED.basis"),
+		}),
+	}).Create(&projectActivityRecord{
+		ProjectID:  id,
+		ModifiedAt: now,
+		Basis:      basis,
+	})
 	if result.Error != nil {
 		return fmt.Errorf("update project activity: %w", result.Error)
 	}

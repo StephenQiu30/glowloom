@@ -10,11 +10,15 @@ import (
 
 	app "github.com/StephenQiu30/glowloom-server/backend/internal/creation/script/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/script/domain"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
 
 func occurrenceRevision(tx *gorm.DB, org, project uuid.UUID) (string, error) {
 	var signature string
-	if err := tx.Raw("SELECT signature FROM script.occurrence_revision WHERE project_id=? AND org_id=?", project, org).Row().Scan(&signature); err != nil {
+	if err := tx.Table("script.occurrence_revision").
+		Select("signature").
+		Where("project_id = ? AND org_id = ?", project, org).
+		Row().Scan(&signature); err != nil {
 		return "", fmt.Errorf("read current occurrence revision: %w", err)
 	}
 	return signature, nil
@@ -24,10 +28,13 @@ func sceneLabels(tx *gorm.DB, org, project uuid.UUID) ([]domain.SceneSubject, er
 	var rows []struct {
 		ID, VersionID uuid.UUID
 		Name, Kind    string
-		Aliases       []byte
+		Aliases       platformdb.JSONB
 	}
-	if err := tx.Raw(`SELECT id,version_id,name,kind,aliases FROM bible.script_labels
- WHERE project_id=? AND org_id=? ORDER BY kind,id`, project, org).Scan(&rows).Error; err != nil {
+	if err := tx.Table("bible.script_labels").
+		Select("id, version_id, name, kind, aliases").
+		Where("project_id = ? AND org_id = ?", project, org).
+		Order("kind, id").
+		Scan(&rows).Error; err != nil {
 		return nil, err
 	}
 	result := make([]domain.SceneSubject, 0, len(rows))
@@ -100,16 +107,17 @@ func loadSceneReviews(tx *gorm.DB, org, project uuid.UUID, book *app.ReviewBook)
 		VersionNo                           int64
 		Parser, ContextHash, Status, Reason string
 		EmptyScene                          bool
-		Reviewed, Facts                     []byte
+		Reviewed, Facts                     platformdb.JSONB
 	}
-	err := tx.Raw(`WITH heads AS (
- SELECT DISTINCT ON (s.episode_id,r.scene_key) r.*,s.episode_id,s.version_no
- FROM script.scene_review r JOIN script.episode_structure s ON (s.org_id,s.project_id,s.id)=(r.org_id,r.project_id,r.structure_id)
- WHERE r.org_id=? AND r.project_id=? AND s.episode_id IN ?
- ORDER BY s.episode_id,r.scene_key,r.revision DESC)
- SELECT h.*,coalesce((SELECT jsonb_agg(to_jsonb(f)-'ordinal'-'review_revision' ORDER BY f.ordinal)
- FROM script.scene_occurrence f WHERE f.review_revision=h.revision),'[]'::jsonb) facts
- FROM heads h`, org, project, ids).Scan(&rows).Error
+	heads := tx.Table("script.scene_review AS r").
+		Select("DISTINCT ON (s.episode_id, r.scene_key) r.*, s.episode_id, s.version_no").
+		Joins("JOIN script.episode_structure s ON (s.org_id, s.project_id, s.id) = (r.org_id, r.project_id, r.structure_id)").
+		Where("r.org_id = ? AND r.project_id = ? AND s.episode_id IN ?", org, project, ids).
+		Order("s.episode_id, r.scene_key, r.revision DESC")
+	err := tx.Table("(?) AS h", heads).
+		Select(`h.*, coalesce((SELECT jsonb_agg(to_jsonb(f)-'ordinal'-'review_revision' ORDER BY f.ordinal)
+			FROM script.scene_occurrence f WHERE f.review_revision = h.revision), '[]'::jsonb) AS facts`).
+		Scan(&rows).Error
 	if err != nil {
 		return err
 	}

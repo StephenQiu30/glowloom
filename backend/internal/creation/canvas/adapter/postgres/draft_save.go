@@ -10,7 +10,26 @@ import (
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/domain"
 	identityapp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
+
+type nodeInputRow struct {
+	NodeID        uuid.UUID        `gorm:"column:node_id"`
+	InputRevision int64            `gorm:"column:input_revision"`
+	Draft         platformdb.JSONB `gorm:"column:draft"`
+	CreatedBy     uuid.UUID        `gorm:"column:created_by"`
+}
+
+func (nodeInputRow) TableName() string { return "canvas.node_input" }
+
+type infraOutboxRow struct {
+	ID           uuid.UUID        `gorm:"column:id"`
+	Topic        string           `gorm:"column:topic"`
+	PartitionKey string           `gorm:"column:partition_key"`
+	Payload      platformdb.JSONB `gorm:"column:payload"`
+}
+
+func (infraOutboxRow) TableName() string { return "infra.outbox" }
 
 func saveInputs(tx *gorm.DB, actor uuid.UUID, inputs []domain.InputSnapshot) error {
 	for _, input := range inputs {
@@ -22,7 +41,12 @@ func saveInputs(tx *gorm.DB, actor uuid.UUID, inputs []domain.InputSnapshot) err
 		if err != nil {
 			return fmt.Errorf("encode canvas input: %w", err)
 		}
-		r := tx.Exec(`INSERT INTO canvas.node_input(node_id,input_revision,draft,created_by) VALUES(?,?,?::jsonb,?)`, input.NodeID, input.Revision, string(draft), actor)
+		r := tx.Create(&nodeInputRow{
+			NodeID:        input.NodeID,
+			InputRevision: input.Revision,
+			Draft:         platformdb.JSONB(draft),
+			CreatedBy:     actor,
+		})
 		if r.Error != nil {
 			return fmt.Errorf("append canvas input: %w", r.Error)
 		}
@@ -46,7 +70,12 @@ func savedAuditCount(tx *gorm.DB, a identityapp.Principal, doc domain.Document, 
 	if err != nil {
 		return fmt.Errorf("encode canvas audit: %w", err)
 	}
-	r := tx.Exec(`INSERT INTO infra.outbox(id,topic,partition_key,payload) VALUES(?,'glowloom.audit.recorded',?,?::jsonb)`, id, doc.ProjectID.String(), string(payload))
+	r := tx.Create(&infraOutboxRow{
+		ID:           id,
+		Topic:        "glowloom.audit.recorded",
+		PartitionKey: doc.ProjectID.String(),
+		Payload:      platformdb.JSONB(payload),
+	})
 	if r.Error != nil {
 		return fmt.Errorf("record canvas audit: %w", r.Error)
 	}

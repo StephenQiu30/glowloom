@@ -7,8 +7,10 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/bible/domain"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
 
 // DraftSubjectVersion holds the facts from a legacy pinned subject that remain
@@ -26,10 +28,13 @@ func ReadDraftSubjectVersion(ctx context.Context, tx *gorm.DB, project, entry, v
 		if err != nil {
 			return DraftSubjectVersion{}, false, err
 		}
-		var row struct{ Content []byte }
-		query := fmt.Sprintf(`SELECT v.content FROM %s v JOIN %s h ON h.id = v.entry_id
-			WHERE v.id = ? AND v.entry_id = ? AND v.project_id = ? AND NOT h.is_delete FOR SHARE OF h`, versionTable, head)
-		read := tx.WithContext(ctx).Raw(query, version, entry, project).Scan(&row)
+		var row struct{ Content platformdb.JSONB }
+		read := tx.WithContext(ctx).Table(versionTable+" AS v").
+			Select("v.content").
+			Joins("JOIN "+head+" h ON h.id = v.entry_id").
+			Where("v.id = ? AND v.entry_id = ? AND v.project_id = ? AND NOT h.is_delete", version, entry, project).
+			Clauses(clause.Locking{Strength: clause.LockingStrengthShare, Table: clause.Table{Name: "h"}}).
+			Scan(&row)
 		if read.Error != nil {
 			return DraftSubjectVersion{}, false, read.Error
 		}

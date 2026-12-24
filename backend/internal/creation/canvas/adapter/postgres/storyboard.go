@@ -6,10 +6,12 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/domain"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
 
 func readStoryboardReceipt(tx *gorm.DB, actor, doc, key uuid.UUID, hash string) (*application.StoryboardView, error) {
@@ -18,7 +20,10 @@ func readStoryboardReceipt(tx *gorm.DB, actor, doc, key uuid.UUID, hash string) 
 		RequestHash  string
 		ResponseBody []byte
 	}
-	q := tx.Raw(`SELECT document_id,request_hash,response_body FROM canvas.save_receipt WHERE actor_id=? AND idem_key=?`, actor, key).Scan(&row)
+	q := tx.Table("canvas.save_receipt").
+		Select("document_id, request_hash, response_body").
+		Where("actor_id = ? AND idem_key = ?", actor, key).
+		Scan(&row)
 	if q.Error != nil || q.RowsAffected == 0 {
 		return nil, q.Error
 	}
@@ -81,9 +86,12 @@ func (s *Store) CommitStoryboard(ctx context.Context, actor identity.Principal, 
 		}
 		if take := prepared.Take; take != nil {
 			var revision int64
-			check := tx.Raw(`SELECT revision FROM media.media_asset WHERE id=? AND project_id=? AND source_ai_request_id=?
-				AND kind='video' AND status='ready' AND moderation_status='passed' AND NOT is_delete FOR SHARE`,
-				take.AssetID, project, take.OperationID).Scan(&revision)
+			check := tx.Table("media.media_asset").
+				Select("revision").
+				Where("id = ? AND project_id = ? AND source_ai_request_id = ? AND kind = ? AND status = ? AND moderation_status = ? AND NOT is_delete",
+					take.AssetID, project, take.OperationID, "video", "ready", "passed").
+				Clauses(clause.Locking{Strength: "SHARE"}).
+				Scan(&revision)
 			if check.Error != nil {
 				return check.Error
 			}
@@ -107,8 +115,14 @@ func (s *Store) CommitStoryboard(ctx context.Context, actor identity.Principal, 
 		if err != nil {
 			return err
 		}
-		return tx.Exec(`INSERT INTO canvas.save_receipt(actor_id,idem_key,document_id,request_hash,result_revision,response_body)
-			VALUES(?,?,?,?,?,?::jsonb)`, actor.ID, prepared.Key, id, prepared.Hash, result.Revision, string(body)).Error
+		return tx.Create(&saveReceiptRow{
+			ActorID:        actor.ID,
+			IdemKey:        prepared.Key,
+			DocumentID:     id,
+			RequestHash:    prepared.Hash,
+			ResultRevision: result.Revision,
+			ResponseBody:   platformdb.JSONB(body),
+		}).Error
 	})
 	return result, err
 }

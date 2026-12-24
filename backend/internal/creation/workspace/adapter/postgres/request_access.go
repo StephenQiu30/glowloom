@@ -6,6 +6,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application"
 	workspacesource "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application/source"
@@ -51,16 +52,18 @@ func (s *Store) authorizeProject(ctx context.Context, tx *gorm.DB, actor identit
 		return err
 	}
 	var present int
-	query := `SELECT 1 FROM workspace.project WHERE id=? AND org_id=? AND owner_scope_id=?`
+	query := tx.Table("workspace.project").
+		Select("1").
+		Where("id = ? AND org_id = ? AND owner_scope_id = ?", project, actor.OrgID, actor.ScopeID)
 	// Take the strongest required lock on the first project read: acquiring a
 	// shared lock here then upgrading in the command allows concurrent writers
 	// to deadlock while each retains the other's shared lock.
 	if write {
-		query += ` AND NOT independent_media FOR UPDATE`
+		query = query.Where("NOT independent_media").Clauses(clause.Locking{Strength: "UPDATE"})
 	} else {
-		query += ` FOR SHARE`
+		query = query.Clauses(clause.Locking{Strength: "SHARE"})
 	}
-	read := tx.Raw(query, project, actor.OrgID, actor.ScopeID).Scan(&present)
+	read := query.Scan(&present)
 	if read.Error != nil {
 		return fmt.Errorf("authorize project scope: %w", read.Error)
 	}

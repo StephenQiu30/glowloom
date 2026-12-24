@@ -6,6 +6,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application"
 	workspacesource "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application/source"
@@ -34,7 +35,7 @@ func NewTeamGovernance(tx *gorm.DB, credits OwnerCreditAccess) *TeamGovernance {
 }
 
 func (g *TeamGovernance) lockManagement() error {
-	return g.db.Exec(`SELECT pg_advisory_xact_lock(hashtextextended('creation.team_management',0))`).Error
+	return advisoryLockExtended(g.db, "creation.team_management")
 }
 
 // AccountAccessChanged invalidates team access versions and freezes teams lacking an available owner.
@@ -42,21 +43,56 @@ func (g *TeamGovernance) AccountAccessChanged(user uuid.UUID, now time.Time) ([]
 	if err := g.lockManagement(); err != nil {
 		return nil, err
 	}
+	var affected []struct {
+		ID         uuid.UUID
+		WasBlocked bool
+	}
+	if err := g.db.Table("workspace.team t").
+		Select("t.id, t.governance_blocked AS was_blocked").
+		Joins("JOIN workspace.team_member m ON m.team_id = t.id").
+		Where("m.user_id = ? AND m.status <> ?", user, "removed").
+		Clauses(clause.Locking{Strength: "UPDATE", Table: clause.Table{Name: "t"}}).
+		Scan(&affected).Error; err != nil {
+		return nil, err
+	}
 	var frozen []identity.FrozenTeam
-	err := g.db.Raw(`WITH affected AS MATERIALIZED (
-		SELECT t.id, t.governance_blocked AS was_blocked FROM workspace.team t
-		JOIN workspace.team_member m ON m.team_id=t.id
-		WHERE m.user_id=? AND m.status<>'removed' FOR UPDATE OF t
-	), changed AS (
-		UPDATE workspace.team t SET governance_blocked=a.was_blocked OR NOT EXISTS(
-			SELECT 1 FROM workspace.team_member m JOIN identity."user" u ON u.id=m.user_id
-			WHERE m.team_id=t.id AND m.role='team_owner' AND m.status='active'
-				AND u.status='active' AND NOT u.is_delete AND u.email_verified_at IS NOT NULL
-		),auth_epoch=t.auth_epoch+1,revision=t.revision+1,update_time=?
-		FROM affected a WHERE t.id=a.id
-		RETURNING t.id,t.revision,t.governance_blocked,NOT a.was_blocked AS newly_blocked
-	) SELECT id,revision,newly_blocked FROM changed WHERE governance_blocked`, user, now).Scan(&frozen).Error
-	return frozen, err
+	for _, a := range affected {
+		blocked := a.WasBlocked
+		if !blocked {
+			var ownerCount int64
+			if err := g.db.Table("workspace.team_member m").
+				Joins(`JOIN identity."user" u ON u.id = m.user_id`).
+				Where("m.team_id = ? AND m.role = ? AND m.status = ? AND u.status = ? AND NOT u.is_delete AND u.email_verified_at IS NOT NULL",
+					a.ID, "team_owner", "active", "active").
+				Limit(1).Count(&ownerCount).Error; err != nil {
+				return nil, err
+			}
+			blocked = ownerCount == 0
+		}
+		var updated struct {
+			Revision int64
+		}
+		if err := g.db.Table("workspace.team").
+			Model(&updated).
+			Clauses(clause.Returning{Columns: []clause.Column{{Name: "revision"}}}).
+			Where("id = ?", a.ID).
+			Updates(map[string]any{
+				"governance_blocked": blocked,
+				"auth_epoch":         gorm.Expr("auth_epoch + 1"),
+				"revision":           gorm.Expr("revision + 1"),
+				"update_time":        now,
+			}).Error; err != nil {
+			return nil, err
+		}
+		if blocked {
+			frozen = append(frozen, identity.FrozenTeam{
+				ID:           a.ID,
+				Revision:     updated.Revision,
+				NewlyBlocked: !a.WasBlocked,
+			})
+		}
+	}
+	return frozen, nil
 }
 
 type lockedTransfer struct {
@@ -79,7 +115,11 @@ func (g *TeamGovernance) lockTransfer(team, source, target uuid.UUID, takeover b
 		GovernanceBlocked bool
 		Revision          int64
 	}
-	r := g.db.Raw(`SELECT status,governance_blocked,revision FROM workspace.team WHERE id=? FOR UPDATE`, team).Scan(&row)
+	r := g.db.Table("workspace.team").
+		Select("status, governance_blocked, revision").
+		Where("id = ?", team).
+		Clauses(clause.Locking{Strength: "UPDATE"}).
+		Scan(&row)
 	if r.Error != nil {
 		return lockedTransfer{}, r.Error
 	}
@@ -98,7 +138,11 @@ func (g *TeamGovernance) lockTransfer(team, source, target uuid.UUID, takeover b
 		return lockedTransfer{}, application.ErrTeamStateConflict
 	}
 	var role string
-	r = g.db.Raw(`SELECT role FROM workspace.team_member WHERE team_id=? AND user_id=? AND status='active' FOR UPDATE`, team, target).Scan(&role)
+	r = g.db.Table("workspace.team_member").
+		Select("role").
+		Where("team_id = ? AND user_id = ? AND status = ?", team, target, "active").
+		Clauses(clause.Locking{Strength: "UPDATE"}).
+		Scan(&role)
 	if r.Error != nil {
 		return lockedTransfer{}, r.Error
 	}
@@ -114,7 +158,11 @@ func (g *TeamGovernance) lockTransfer(team, source, target uuid.UUID, takeover b
 		Role, Status string
 		Revision     int64
 	}
-	r = g.db.Raw(`SELECT role,status,revision FROM workspace.team_member WHERE team_id=? AND user_id=? FOR UPDATE`, team, source).Scan(&member)
+	r = g.db.Table("workspace.team_member").
+		Select("role, status, revision").
+		Where("team_id = ? AND user_id = ?", team, source).
+		Clauses(clause.Locking{Strength: "UPDATE"}).
+		Scan(&member)
 	if r.Error != nil {
 		return lockedTransfer{}, r.Error
 	}
@@ -134,7 +182,7 @@ func (g *TeamGovernance) ownerPolicy(team, target uuid.UUID) (uuid.UUID, billing
 	if g.credits == nil {
 		return scope, billing.MemberCredit{}, identity.ErrGovernanceConflict
 	}
-	if err := g.db.Raw("SELECT id FROM workspace.creation_scope WHERE kind='team' AND team_id=?", team).Row().Scan(&scope); err != nil {
+	if err := g.db.Table("workspace.creation_scope").Select("id").Where("kind = ? AND team_id = ?", "team", team).Take(&scope).Error; err != nil {
 		return scope, billing.MemberCredit{}, err
 	}
 	policy, err := g.credits.OwnerPolicy(scope, target)
@@ -192,23 +240,42 @@ func (g *TeamGovernance) AcceptTransfer(p identity.AuthorityProposal, now time.T
 	}
 	// The team lock and the surrounding governance transaction keep the handoff
 	// atomic. Demote first so the unique owner index is never violated.
-	old := g.db.Exec(`UPDATE workspace.team_member SET role='member',auth_epoch=auth_epoch+1,revision=revision+1,update_time=?
-        WHERE team_id=? AND role='team_owner' AND user_id<>?`, now, *p.TeamID, p.TargetUserID)
+	old := g.db.Table("workspace.team_member").
+		Where("team_id = ? AND role = ? AND user_id <> ?", *p.TeamID, "team_owner", p.TargetUserID).
+		Updates(map[string]any{
+			"role":        "member",
+			"auth_epoch":  gorm.Expr("auth_epoch + 1"),
+			"revision":    gorm.Expr("revision + 1"),
+			"update_time": now,
+		})
 	if old.Error != nil {
 		return old.Error
 	}
 	if !takeover && old.RowsAffected != 1 {
 		return identity.ErrGovernanceConflict
 	}
-	next := g.db.Exec(`UPDATE workspace.team_member SET role='team_owner',auth_epoch=auth_epoch+1,revision=revision+1,update_time=?
-        WHERE team_id=? AND user_id=? AND status='active'`, now, *p.TeamID, p.TargetUserID)
+	next := g.db.Table("workspace.team_member").
+		Where("team_id = ? AND user_id = ? AND status = ?", *p.TeamID, p.TargetUserID, "active").
+		Updates(map[string]any{
+			"role":        "team_owner",
+			"auth_epoch":  gorm.Expr("auth_epoch + 1"),
+			"revision":    gorm.Expr("revision + 1"),
+			"update_time": now,
+		})
 	if next.Error != nil {
 		return next.Error
 	}
 	if next.RowsAffected != 1 {
 		return identity.ErrGovernanceConflict
 	}
-	return g.db.Exec(`UPDATE workspace.team SET governance_blocked=false,revision=revision+1,auth_epoch=auth_epoch+1,update_time=? WHERE id=?`, now, *p.TeamID).Error
+	return g.db.Table("workspace.team").
+		Where("id = ?", *p.TeamID).
+		Updates(map[string]any{
+			"governance_blocked": false,
+			"revision":           gorm.Expr("revision + 1"),
+			"auth_epoch":         gorm.Expr("auth_epoch + 1"),
+			"update_time":        now,
+		}).Error
 }
 
 // CheckInvitation checks current invitation policy and returns any removed membership version.
@@ -219,11 +286,16 @@ func (g *TeamGovernance) CheckInvitation(team, actor uuid.UUID, email, role stri
 	if role != application.TeamMemberRole && role != application.TeamAdmin && role != application.TeamViewer {
 		return nil, identity.ErrInvalidGovernance
 	}
-	var allowed bool
-	if err := g.db.Raw(`SELECT EXISTS(SELECT 1 FROM workspace.team t JOIN workspace.team_member m ON m.team_id=t.id WHERE t.id=? AND t.status='active' AND NOT t.governance_blocked AND t.invitation_enabled AND m.user_id=? AND m.status='active' AND (m.role='team_owner' OR (m.role='team_admin' AND ? <> 'team_admin')))`, team, actor, role).Scan(&allowed).Error; err != nil {
+	var allowedCount int64
+	if err := g.db.Table("workspace.team t").
+		Joins("JOIN workspace.team_member m ON m.team_id = t.id").
+		Where("t.id = ? AND t.status = ? AND NOT t.governance_blocked AND t.invitation_enabled", team, "active").
+		Where("m.user_id = ? AND m.status = ? AND (m.role = ? OR (m.role = ? AND ? <> ?))",
+			actor, "active", "team_owner", "team_admin", role, "team_admin").
+		Limit(1).Count(&allowedCount).Error; err != nil {
 		return nil, err
 	}
-	if !allowed {
+	if allowedCount == 0 {
 		return nil, identity.ErrForbidden
 	}
 	return g.checkInvitationTarget(team, email)
@@ -241,11 +313,13 @@ func (g *TeamGovernance) CheckPlatformInvitation(team uuid.UUID, email, role str
 }
 
 func (g *TeamGovernance) checkInvitationTarget(team uuid.UUID, email string) (*int64, error) {
-	var available bool
-	if err := g.db.Raw(`SELECT EXISTS(SELECT 1 FROM workspace.team WHERE id=? AND status='active' AND NOT governance_blocked AND invitation_enabled)`, team).Scan(&available).Error; err != nil {
+	var availCount int64
+	if err := g.db.Table("workspace.team").
+		Where("id = ? AND status = ? AND NOT governance_blocked AND invitation_enabled", team, "active").
+		Limit(1).Count(&availCount).Error; err != nil {
 		return nil, err
 	}
-	if !available {
+	if availCount == 0 {
 		return nil, application.ErrTeamStateConflict
 	}
 	if email == "" {
@@ -275,7 +349,7 @@ func (g *TeamGovernance) checkInvitationTarget(team uuid.UUID, email string) (*i
 // InvitationTeamName reads the current team name after recipient authorization.
 func (g *TeamGovernance) InvitationTeamName(team uuid.UUID) (string, error) {
 	var name string
-	err := g.db.Raw(`SELECT name FROM workspace.team WHERE id=?`, team).Scan(&name).Error
+	err := g.db.Table("workspace.team").Select("name").Where("id = ?", team).Scan(&name).Error
 	return name, err
 }
 
@@ -319,10 +393,38 @@ func (g *TeamGovernance) AcceptInvitation(i identity.Invitation, user uuid.UUID,
 		}
 		return application.ErrTeamCapacity
 	}
-	if err := g.db.Exec(`INSERT INTO workspace.team_member(team_id,user_id,role,status,joined_at,joined_by,source) VALUES(?,?,?,'active',?,?,'invited') ON CONFLICT(team_id,user_id) DO UPDATE SET role=EXCLUDED.role,status='active',joined_at=EXCLUDED.joined_at,joined_by=EXCLUDED.joined_by,source='invited',auth_epoch=workspace.team_member.auth_epoch+1,revision=workspace.team_member.revision+1,update_time=?`, *i.TeamID, user, *i.TeamRole, now, i.InviterID, now).Error; err != nil {
+	inviterID := i.InviterID
+	if err := g.db.Select("team_id", "user_id", "role", "status", "joined_at", "joined_by", "source").
+		Clauses(clause.OnConflict{
+			Columns: []clause.Column{{Name: "team_id"}, {Name: "user_id"}},
+			DoUpdates: clause.Assignments(map[string]any{
+				"role":        gorm.Expr("EXCLUDED.role"),
+				"status":      "active",
+				"joined_at":   gorm.Expr("EXCLUDED.joined_at"),
+				"joined_by":   gorm.Expr("EXCLUDED.joined_by"),
+				"source":      "invited",
+				"auth_epoch":  gorm.Expr("workspace.team_member.auth_epoch + 1"),
+				"revision":    gorm.Expr("workspace.team_member.revision + 1"),
+				"update_time": now,
+			}),
+		}).Create(&teamMemberRecord{
+		TeamID:   *i.TeamID,
+		UserID:   user,
+		Role:     *i.TeamRole,
+		Status:   "active",
+		JoinedAt: now,
+		JoinedBy: &inviterID,
+		Source:   "invited",
+	}).Error; err != nil {
 		return err
 	}
-	return g.db.Exec(`UPDATE workspace.team SET revision=revision+1,auth_epoch=auth_epoch+1,update_time=? WHERE id=?`, now, *i.TeamID).Error
+	return g.db.Table("workspace.team").
+		Where("id = ?", *i.TeamID).
+		Updates(map[string]any{
+			"revision":    gorm.Expr("revision + 1"),
+			"auth_epoch":  gorm.Expr("auth_epoch + 1"),
+			"update_time": now,
+		}).Error
 }
 
 // AuthorizeInvitations checks management authority without requiring invitations to be enabled.
@@ -330,11 +432,15 @@ func (g *TeamGovernance) AuthorizeInvitations(team, actor uuid.UUID) error {
 	if err := g.lockManagement(); err != nil {
 		return err
 	}
-	var allowed bool
-	if err := g.db.Raw(`SELECT EXISTS(SELECT 1 FROM workspace.team t JOIN workspace.team_member m ON m.team_id=t.id WHERE t.id=? AND t.status IN ('active','archived') AND m.user_id=? AND m.status='active' AND m.role IN ('team_owner','team_admin'))`, team, actor).Scan(&allowed).Error; err != nil {
+	var allowedCount int64
+	if err := g.db.Table("workspace.team t").
+		Joins("JOIN workspace.team_member m ON m.team_id = t.id").
+		Where("t.id = ? AND t.status IN ? AND m.user_id = ? AND m.status = ? AND m.role IN ?",
+			team, []string{"active", "archived"}, actor, "active", []string{"team_owner", "team_admin"}).
+		Limit(1).Count(&allowedCount).Error; err != nil {
 		return err
 	}
-	if !allowed {
+	if allowedCount == 0 {
 		return identity.ErrForbidden
 	}
 	return nil
@@ -346,7 +452,7 @@ func (g *TeamGovernance) InvitationAuthority(team, actor uuid.UUID) (int64, erro
 		return 0, err
 	}
 	var revision int64
-	err := g.db.Raw(`SELECT revision FROM workspace.team WHERE id=?`, team).Scan(&revision).Error
+	err := g.db.Table("workspace.team").Select("revision").Where("id = ?", team).Scan(&revision).Error
 	return revision, err
 }
 
@@ -355,7 +461,9 @@ func (g *TeamGovernance) ActiveInvitationMember(team, user uuid.UUID) (bool, err
 	if err := g.lockManagement(); err != nil {
 		return false, err
 	}
-	var active bool
-	err := g.db.Raw(`SELECT EXISTS(SELECT 1 FROM workspace.team_member WHERE team_id=? AND user_id=? AND status='active')`, team, user).Scan(&active).Error
-	return active, err
+	var count int64
+	err := g.db.Table("workspace.team_member").
+		Where("team_id = ? AND user_id = ? AND status = ?", team, user, "active").
+		Limit(1).Count(&count).Error
+	return count > 0, err
 }

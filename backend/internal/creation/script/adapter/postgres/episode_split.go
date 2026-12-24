@@ -32,7 +32,12 @@ func (s *SourceStore) Episodes(ctx context.Context, actor application.Actor, pro
 			return err
 		}
 		result = application.EpisodeView{VersionID: version, Head: head, Candidate: candidate, Episodes: episodes}
-		return tx.Raw(`SELECT e.id FROM script.episode e JOIN agent_business.episode_production p ON p.episode_id=e.id WHERE e.org_id=? AND e.project_id=? AND e.id IN ? AND NOT e.is_delete AND jsonb_array_length(p.definitions)>0`, actor.OrgID, project, episodeIDs(episodes)).Scan(&result.LockedEpisodeIDs).Error
+		return tx.Table("script.episode AS e").
+			Select("e.id").
+			Joins("JOIN agent_business.episode_production p ON p.episode_id = e.id").
+			Where("e.org_id = ? AND e.project_id = ? AND e.id IN ? AND NOT e.is_delete AND jsonb_array_length(p.definitions) > 0",
+				actor.OrgID, project, episodeIDs(episodes)).
+			Scan(&result.LockedEpisodeIDs).Error
 	})
 	return result, err
 }

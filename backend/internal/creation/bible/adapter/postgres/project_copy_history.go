@@ -6,6 +6,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/bible/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/bible/domain"
@@ -20,7 +21,8 @@ func readBibleHistory(ctx context.Context, tx *gorm.DB, actor application.Actor,
 			return history, err
 		}
 		var headIDs, versionIDs []struct{ ID uuid.UUID }
-		if err := tx.Raw("SELECT id FROM "+headTable+" WHERE org_id=? AND project_id=? ORDER BY id FOR SHARE", actor.OrgID, project).Scan(&headIDs).Error; err != nil {
+		if err := tx.Table(headTable).Select("id").Where("org_id = ? AND project_id = ?", actor.OrgID, project).Order("id").
+			Clauses(clause.Locking{Strength: clause.LockingStrengthShare}).Scan(&headIDs).Error; err != nil {
 			return history, err
 		}
 		for _, row := range headIDs {
@@ -30,7 +32,7 @@ func readBibleHistory(ctx context.Context, tx *gorm.DB, actor application.Actor,
 			}
 			history.Heads = append(history.Heads, h)
 		}
-		if err := tx.Raw("SELECT id FROM "+versionTable+" WHERE org_id=? AND project_id=? ORDER BY entry_id,version_no", actor.OrgID, project).Scan(&versionIDs).Error; err != nil {
+		if err := tx.Table(versionTable).Select("id").Where("org_id = ? AND project_id = ?", actor.OrgID, project).Order("entry_id, version_no").Scan(&versionIDs).Error; err != nil {
 			return history, err
 		}
 		for _, row := range versionIDs {
@@ -41,7 +43,8 @@ func readBibleHistory(ctx context.Context, tx *gorm.DB, actor application.Actor,
 			history.Versions = append(history.Versions, v)
 		}
 		var confirmations []domain.Confirmation
-		if err := tx.Raw("SELECT id,entry_id,version_id,revision,actor_id,created_at FROM "+confirmationTable+" WHERE org_id=? AND project_id=? ORDER BY id", actor.OrgID, project).Scan(&confirmations).Error; err != nil {
+		if err := tx.Table(confirmationTable).Select("id, entry_id, version_id, revision, actor_id, created_at").
+			Where("org_id = ? AND project_id = ?", actor.OrgID, project).Order("id").Scan(&confirmations).Error; err != nil {
 			return history, err
 		}
 		for _, c := range confirmations {
@@ -49,14 +52,15 @@ func readBibleHistory(ctx context.Context, tx *gorm.DB, actor application.Actor,
 		}
 	}
 	for _, query := range []struct {
-		sql string
-		out any
+		table string
+		cols  string
+		out   any
 	}{
-		{`SELECT id,character_id,created_at FROM bible.look WHERE org_id=? AND project_id=? ORDER BY id`, &history.Looks},
-		{`SELECT id,source_id,target_id,source_version_id,target_version_id,actor_id,created_at FROM bible.character_redirect WHERE org_id=? AND project_id=? ORDER BY id`, &history.Redirects},
-		{`SELECT id,source_id,target_id,source_version_id,target_version_id,actor_id,created_at FROM bible.character_split WHERE org_id=? AND project_id=? ORDER BY id`, &history.Splits},
+		{"bible.look", "id, character_id, created_at", &history.Looks},
+		{"bible.character_redirect", "id, source_id, target_id, source_version_id, target_version_id, actor_id, created_at", &history.Redirects},
+		{"bible.character_split", "id, source_id, target_id, source_version_id, target_version_id, actor_id, created_at", &history.Splits},
 	} {
-		if err := tx.Raw(query.sql, actor.OrgID, project).Scan(query.out).Error; err != nil {
+		if err := tx.Table(query.table).Select(query.cols).Where("org_id = ? AND project_id = ?", actor.OrgID, project).Order("id").Scan(query.out).Error; err != nil {
 			return history, err
 		}
 	}
@@ -98,7 +102,13 @@ func insertBibleHistory(ctx context.Context, tx *gorm.DB, actor application.Acto
 		}
 	}
 	for _, look := range h.Looks {
-		if err := exactlyOne(tx.Exec(`INSERT INTO bible.look(id,org_id,project_id,character_id,created_at) VALUES(?,?,?,?,?)`, look.ID, actor.OrgID, project, look.CharacterID, look.CreatedAt)); err != nil {
+		if err := exactlyOne(tx.Create(&bibleLookRow{
+			ID:          look.ID,
+			OrgID:       actor.OrgID,
+			ProjectID:   project,
+			CharacterID: look.CharacterID,
+			CreatedAt:   look.CreatedAt,
+		})); err != nil {
 			return err
 		}
 	}

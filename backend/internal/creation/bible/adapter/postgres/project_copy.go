@@ -14,6 +14,7 @@ import (
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/bible/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/bible/domain"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
 
 // ProjectCopyAccessFactory binds one workspace-minted admission or actual claimed worker to own SQL.
@@ -153,17 +154,45 @@ func (s *ProjectCopyStore) Freeze(ctx context.Context, actor application.Actor, 
 		if err != nil {
 			return err
 		}
-		return exactlyOne(tx.Exec(`INSERT INTO bible.copy_snapshot(id,job_id,org_id,source_project_id,target_project_id,manifest,manifest_sha256,content_sha256,created_at) VALUES(?,?,?,?,?,?::jsonb,?,?,?)`, result.ID, b.JobID, b.OrgID, b.SourceProjectID, b.TargetProjectID, string(data), result.ManifestSHA256, result.ContentSHA256, at.UTC()))
+		return exactlyOne(tx.Create(&bibleCopySnapshotRow{
+			ID:              result.ID,
+			JobID:           b.JobID,
+			OrgID:           b.OrgID,
+			SourceProjectID: b.SourceProjectID,
+			TargetProjectID: b.TargetProjectID,
+			Manifest:        platformdb.JSONB(data),
+			ManifestSHA256:  result.ManifestSHA256,
+			ContentSHA256:   result.ContentSHA256,
+			CreatedAt:       at.UTC(),
+		}))
 	})
 	return result, err
 }
 
+type bibleCopySnapshotRow struct {
+	ID              uuid.UUID        `gorm:"column:id"`
+	JobID           uuid.UUID        `gorm:"column:job_id"`
+	OrgID           uuid.UUID        `gorm:"column:org_id"`
+	SourceProjectID uuid.UUID        `gorm:"column:source_project_id"`
+	TargetProjectID uuid.UUID        `gorm:"column:target_project_id"`
+	Manifest        platformdb.JSONB `gorm:"column:manifest"`
+	ManifestSHA256  string           `gorm:"column:manifest_sha256"`
+	ContentSHA256   string           `gorm:"column:content_sha256"`
+	CreatedAt       time.Time        `gorm:"column:created_at"`
+}
+
+func (bibleCopySnapshotRow) TableName() string { return "bible.copy_snapshot" }
+
 func readBibleManifest(tx *gorm.DB, b application.ProjectCopyBinding, snapshot application.ProjectCopySnapshot) (application.CopyManifest, error) {
 	var row struct {
 		JobID, OrgID, SourceProjectID, TargetProjectID uuid.UUID
-		Manifest, ManifestSHA256, ContentSHA256        string
+		Manifest                                       platformdb.JSONB
+		ManifestSHA256, ContentSHA256                  string
 	}
-	read := tx.Raw(`SELECT job_id,org_id,source_project_id,target_project_id,manifest::text,manifest_sha256,content_sha256 FROM bible.copy_snapshot WHERE id=?`, snapshot.ID).Scan(&row)
+	read := tx.Table("bible.copy_snapshot").
+		Select("job_id, org_id, source_project_id, target_project_id, manifest, manifest_sha256, content_sha256").
+		Where("id = ?", snapshot.ID).
+		Scan(&row)
 	if read.Error != nil {
 		return application.CopyManifest{}, read.Error
 	}
@@ -171,7 +200,7 @@ func readBibleManifest(tx *gorm.DB, b application.ProjectCopyBinding, snapshot a
 		return application.CopyManifest{}, domain.ErrCorruptHistory
 	}
 	var m application.CopyManifest
-	if domain.DecodeClosedJSONDocument([]byte(row.Manifest), &m, len(row.Manifest)) != nil {
+	if domain.DecodeClosedJSONDocument(row.Manifest, &m, len(row.Manifest)) != nil {
 		return m, domain.ErrCorruptHistory
 	}
 	proof, err := bibleCopySnapshot(m)

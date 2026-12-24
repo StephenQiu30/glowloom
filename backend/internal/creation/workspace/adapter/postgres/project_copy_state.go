@@ -10,13 +10,14 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	task "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/adapter/task"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/domain"
-	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/taskruntime"
-
 	identityapp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
+	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/taskruntime"
 )
 
 const copyJobColumns = "request_id,id,org_id,actor_id,execution_actor_id,source_project_id,target_project_id,source_revision,revision,attempt,target_name,status,stage,failure_code,worker_id,started_at,manifest,media_receipt,canvas_receipt,script_receipt,bible_receipt,retryable,needs_reconciliation,cancellation_requested,reconciliation_requested,execution_unconfirmed"
@@ -29,8 +30,8 @@ type copyJobRow struct {
 	TargetName, Status, Stage, FailureCode                                 string
 	WorkerID                                                               *uuid.UUID
 	StartedAt                                                              *time.Time
-	Manifest, MediaReceipt, CanvasReceipt                                  []byte
-	ScriptReceipt, BibleReceipt                                            []byte
+	Manifest, MediaReceipt, CanvasReceipt                                  platformdb.JSONB
+	ScriptReceipt, BibleReceipt                                            platformdb.JSONB
 	Retryable, NeedsReconciliation, CancellationRequested                  bool
 	ReconciliationRequested, ExecutionUnconfirmed                          bool
 }
@@ -60,7 +61,10 @@ func (r copyJobRow) job() (domain.ProjectCopyJob, error) {
 
 func readCopyJob(tx *gorm.DB, actor identityapp.Principal, id uuid.UUID, write bool) (domain.ProjectCopyJob, error) {
 	var row copyJobRow
-	read := tx.Raw(`SELECT `+copyJobColumns+` FROM workspace.project_copy_job WHERE id=? AND org_id=?`, id, actor.OrgID).Scan(&row)
+	read := tx.Table("workspace.project_copy_job").
+		Select(copyJobColumns).
+		Where("id = ? AND org_id = ?", id, actor.OrgID).
+		Scan(&row)
 	if read.Error != nil {
 		return domain.ProjectCopyJob{}, read.Error
 	}
@@ -69,18 +73,27 @@ func readCopyJob(tx *gorm.DB, actor identityapp.Principal, id uuid.UUID, write b
 	}
 	// Both request reads and writes retain the exact source/target rows before
 	// taking the job lock. Writers acquire the strongest lock on their first read.
-	lock := " FOR SHARE"
+	lockStrength := "SHARE"
 	if write {
-		lock = " FOR UPDATE"
+		lockStrength = "UPDATE"
 	}
 	var projects []struct{ ID uuid.UUID }
-	if err := tx.Raw(`SELECT id FROM workspace.project WHERE org_id=? AND id IN (?,?) ORDER BY id`+lock, actor.OrgID, row.SourceProjectID, row.TargetProjectID).Scan(&projects).Error; err != nil {
+	if err := tx.Table("workspace.project").
+		Select("id").
+		Where("org_id = ? AND id IN ?", actor.OrgID, []uuid.UUID{row.SourceProjectID, row.TargetProjectID}).
+		Order("id").
+		Clauses(clause.Locking{Strength: lockStrength}).
+		Scan(&projects).Error; err != nil {
 		return domain.ProjectCopyJob{}, err
 	}
 	if len(projects) != 2 {
 		return domain.ProjectCopyJob{}, workspacesource.ErrProjectNotFound
 	}
-	read = tx.Raw(`SELECT `+copyJobColumns+` FROM workspace.project_copy_job WHERE id=? AND org_id=?`+lock, id, actor.OrgID).Scan(&row)
+	read = tx.Table("workspace.project_copy_job").
+		Select(copyJobColumns).
+		Where("id = ? AND org_id = ?", id, actor.OrgID).
+		Clauses(clause.Locking{Strength: lockStrength}).
+		Scan(&row)
 	if read.Error != nil {
 		return domain.ProjectCopyJob{}, read.Error
 	}
@@ -117,40 +130,67 @@ func saveCopyJob(tx *gorm.DB, before, after domain.ProjectCopyJob) error {
 	if after.Validate() != nil || after.Revision != before.Revision+1 {
 		return domain.ErrInvalidProjectCopy
 	}
-	var media, canvas, script, bible any
+	var media, canvas, script, bible *platformdb.JSONB
 	if after.MediaReceipt != nil {
 		body, err := json.Marshal(after.MediaReceipt)
 		if err != nil {
 			return err
 		}
-		media = string(body)
+		v := platformdb.JSONB(body)
+		media = &v
 	}
 	if after.CanvasReceipt != nil {
 		body, err := json.Marshal(after.CanvasReceipt)
 		if err != nil {
 			return err
 		}
-		canvas = string(body)
+		v := platformdb.JSONB(body)
+		canvas = &v
 	}
 	if after.ScriptReceipt != nil {
 		body, err := json.Marshal(after.ScriptReceipt)
 		if err != nil {
 			return err
 		}
-		script = string(body)
+		v := platformdb.JSONB(body)
+		script = &v
 	}
 	if after.BibleReceipt != nil {
 		body, err := json.Marshal(after.BibleReceipt)
 		if err != nil {
 			return err
 		}
-		bible = string(body)
+		v := platformdb.JSONB(body)
+		bible = &v
 	}
-	var worker any
+	var worker *uuid.UUID
 	if after.WorkerID != uuid.Nil {
-		worker = after.WorkerID
+		id := after.WorkerID
+		worker = &id
 	}
-	update := tx.Exec(`UPDATE workspace.project_copy_job SET execution_actor_id=?::uuid,status=?,stage=?,revision=?,attempt=?,worker_id=?,started_at=?,media_receipt=?::jsonb,canvas_receipt=?::jsonb,script_receipt=?::jsonb,bible_receipt=?::jsonb,failure_code=?,retryable=?,needs_reconciliation=?,cancellation_requested=?,reconciliation_requested=?,execution_unconfirmed=?,update_time=statement_timestamp() WHERE id=? AND org_id=? AND revision=? AND worker_id IS NOT DISTINCT FROM ?::uuid`, nullableCopyWorker(after.ExecutionActorID), after.Status, after.Stage, after.Revision, after.Attempt, worker, after.StartedAt, media, canvas, script, bible, after.FailureCode, after.Retryable, after.NeedsReconciliation, after.CancellationRequested, after.ReconciliationRequested, after.ExecutionUnconfirmed, after.ID, after.OrgID, before.Revision, nullableCopyWorker(before.WorkerID))
+	update := tx.Table("workspace.project_copy_job").
+		Where("id = ? AND org_id = ? AND revision = ? AND worker_id IS NOT DISTINCT FROM ?::uuid",
+			after.ID, after.OrgID, before.Revision, nullableCopyWorker(before.WorkerID)).
+		Updates(map[string]any{
+			"execution_actor_id":       nullableCopyWorker(after.ExecutionActorID),
+			"status":                   after.Status,
+			"stage":                    after.Stage,
+			"revision":                 after.Revision,
+			"attempt":                  after.Attempt,
+			"worker_id":                worker,
+			"started_at":               after.StartedAt,
+			"media_receipt":            media,
+			"canvas_receipt":           canvas,
+			"script_receipt":           script,
+			"bible_receipt":            bible,
+			"failure_code":             after.FailureCode,
+			"retryable":                after.Retryable,
+			"needs_reconciliation":     after.NeedsReconciliation,
+			"cancellation_requested":   after.CancellationRequested,
+			"reconciliation_requested": after.ReconciliationRequested,
+			"execution_unconfirmed":    after.ExecutionUnconfirmed,
+			"update_time":              gorm.Expr("statement_timestamp()"),
+		})
 	if update.Error != nil {
 		return fmt.Errorf("persist project copy checkpoint: %w", update.Error)
 	}
@@ -182,7 +222,7 @@ func copyChanged(tx *gorm.DB, job domain.ProjectCopyJob, action string, now time
 			return err
 		}
 	}
-	if err := tx.Exec(`INSERT INTO infra.outbox(id,topic,partition_key,payload) VALUES(?,?,?,?::jsonb)`, id, topic, job.ID.String(), string(payload)).Error; err != nil {
+	if err := insertOutboxEvent(tx, id, topic, job.ID.String(), payload).Error; err != nil {
 		return err
 	}
 	terminal := map[string]string{"published": "project.copy_completed", "failed": "project.copy_failed", "cancelled": "project.copy_cancelled"}[action]
@@ -336,7 +376,10 @@ func bindCopyPrimaryCanvas(ctx context.Context, tx *gorm.DB, job domain.ProjectC
 	if !verified {
 		return domain.ErrInvalidProjectCopy
 	}
-	written := tx.Exec(`UPDATE workspace.project SET initial_canvas_id=? WHERE id=? AND org_id=? AND status='copying' AND NOT is_delete AND initial_canvas_id IS NULL`, frozen.Target.CanvasID, job.TargetProjectID, job.OrgID)
+	written := tx.Table("workspace.project").
+		Where("id = ? AND org_id = ? AND status = ? AND NOT is_delete AND initial_canvas_id IS NULL",
+			job.TargetProjectID, job.OrgID, "copying").
+		Update("initial_canvas_id", frozen.Target.CanvasID)
 	if written.Error != nil {
 		return written.Error
 	}
@@ -391,7 +434,13 @@ func (s *ProjectCopyStore) Publish(ctx context.Context, actor identityapp.Princi
 		if err := owners.Budget.VerifyCopyTargetBudget(ctx, actor, before.TargetProjectID); err != nil {
 			return err
 		}
-		update := tx.Exec(`UPDATE workspace.project SET status='active',revision=revision+1 WHERE id=? AND org_id=? AND status='copying' AND NOT is_delete AND revision=1`, saved.TargetProjectID, saved.OrgID)
+		update := tx.Table("workspace.project").
+			Where("id = ? AND org_id = ? AND status = ? AND NOT is_delete AND revision = 1",
+				saved.TargetProjectID, saved.OrgID, "copying").
+			Updates(map[string]any{
+				"status":   "active",
+				"revision": gorm.Expr("revision + 1"),
+			})
 		if update.Error != nil {
 			return update.Error
 		}

@@ -7,9 +7,11 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	app "github.com/StephenQiu30/glowloom-server/backend/internal/creation/script/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/script/domain"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
 
 // DecideScene serializes against structure and adoption edits. The actor can
@@ -71,6 +73,42 @@ func (s *SourceStore) DecideScene(ctx context.Context, actor app.Actor, project 
 	return out, nil
 }
 
+type sceneReviewRow struct {
+	OrgID       uuid.UUID        `gorm:"column:org_id"`
+	ProjectID   uuid.UUID        `gorm:"column:project_id"`
+	VersionID   uuid.UUID        `gorm:"column:version_id"`
+	StructureID uuid.UUID        `gorm:"column:structure_id"`
+	SceneKey    uuid.UUID        `gorm:"column:scene_key"`
+	ActorID     uuid.UUID        `gorm:"column:actor_id"`
+	RequestKey  uuid.UUID        `gorm:"column:request_key"`
+	RequestHash string           `gorm:"column:request_hash"`
+	Parser      string           `gorm:"column:parser"`
+	ContextHash string           `gorm:"column:context_hash"`
+	Status      string           `gorm:"column:status"`
+	Reason      string           `gorm:"column:reason"`
+	EmptyScene  bool             `gorm:"column:empty_scene"`
+	Reviewed    platformdb.JSONB `gorm:"column:reviewed"`
+	Revision    int64            `gorm:"column:revision;<-:false"`
+	CreatedAt   time.Time        `gorm:"column:created_at;<-:false"`
+}
+
+func (sceneReviewRow) TableName() string { return "script.scene_review" }
+
+type sceneOccurrenceRow struct {
+	ReviewRevision int64            `gorm:"column:review_revision"`
+	Ordinal        int              `gorm:"column:ordinal"`
+	Kind           string           `gorm:"column:kind"`
+	SubjectID      uuid.UUID        `gorm:"column:subject_id"`
+	Relation       string           `gorm:"column:relation"`
+	ObjectID       *uuid.UUID       `gorm:"column:object_id"`
+	Polarity       string           `gorm:"column:polarity"`
+	Narrative      string           `gorm:"column:narrative"`
+	Rejected       bool             `gorm:"column:rejected"`
+	Quotes         platformdb.JSONB `gorm:"column:quotes"`
+}
+
+func (sceneOccurrenceRow) TableName() string { return "script.scene_occurrence" }
+
 func insertSceneReview(tx *gorm.DB, actor app.Actor, project, version uuid.UUID, c app.ReviewCommand, hash, contextHash string) (app.ReviewReceipt, error) {
 	var out app.ReviewReceipt
 	d := c.Decision
@@ -78,23 +116,56 @@ func insertSceneReview(tx *gorm.DB, actor app.Actor, project, version uuid.UUID,
 	if err != nil {
 		return out, err
 	}
-	err = tx.Raw(`INSERT INTO script.scene_review
- (org_id,project_id,version_id,structure_id,scene_key,actor_id,request_key,request_hash,parser,context_hash,status,reason,empty_scene,reviewed)
- VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?::jsonb)
- RETURNING structure_id,scene_key,revision,actor_id,created_at`, actor.OrgID, project, version, c.StructureID, c.SceneKey, actor.ID, c.Key, hash, domain.ReviewParser, contextHash, d.Status, d.Reason, d.EmptyScene, string(checked)).Scan(&out).Error
+	review := sceneReviewRow{
+		OrgID:       actor.OrgID,
+		ProjectID:   project,
+		VersionID:   version,
+		StructureID: c.StructureID,
+		SceneKey:    c.SceneKey,
+		ActorID:     actor.ID,
+		RequestKey:  c.Key,
+		RequestHash: hash,
+		Parser:      domain.ReviewParser,
+		ContextHash: contextHash,
+		Status:      d.Status,
+		Reason:      d.Reason,
+		EmptyScene:  d.EmptyScene,
+		Reviewed:    platformdb.JSONB(checked),
+	}
+	err = tx.Clauses(clause.Returning{Columns: []clause.Column{
+		{Name: "structure_id"}, {Name: "scene_key"}, {Name: "revision"}, {Name: "actor_id"}, {Name: "created_at"},
+	}}).Create(&review).Error
 	if err != nil {
 		return out, err
 	}
+	out = app.ReviewReceipt{
+		StructureID: review.StructureID,
+		SceneKey:    review.SceneKey,
+		Revision:    review.Revision,
+		ActorID:     review.ActorID,
+		CreatedAt:   review.CreatedAt,
+	}
 	if len(d.Facts) > 0 {
-		data, marshalErr := json.Marshal(d.Facts)
-		if marshalErr != nil {
-			return out, marshalErr
+		rows := make([]sceneOccurrenceRow, 0, len(d.Facts))
+		for i, fact := range d.Facts {
+			quotes, marshalErr := json.Marshal(fact.Quotes)
+			if marshalErr != nil {
+				return out, marshalErr
+			}
+			rows = append(rows, sceneOccurrenceRow{
+				ReviewRevision: out.Revision,
+				Ordinal:        i + 1,
+				Kind:           fact.Kind,
+				SubjectID:      fact.SubjectID,
+				Relation:       fact.Relation,
+				ObjectID:       fact.ObjectID,
+				Polarity:       fact.Polarity,
+				Narrative:      fact.Narrative,
+				Rejected:       fact.Rejected,
+				Quotes:         platformdb.JSONB(quotes),
+			})
 		}
-		err = tx.Exec(`INSERT INTO script.scene_occurrence
- (review_revision,ordinal,kind,subject_id,relation,object_id,polarity,narrative,rejected,quotes)
- SELECT ?,n,entry->>'kind',(entry->>'subject_id')::uuid,entry->>'relation',(entry->>'object_id')::uuid,
- entry->>'polarity',entry->>'narrative',(entry->>'rejected')::boolean,entry->'quotes'
- FROM jsonb_array_elements(?::jsonb) WITH ORDINALITY AS v(entry,n)`, out.Revision, string(data)).Error
+		err = tx.Create(&rows).Error
 	}
 	return out, err
 }

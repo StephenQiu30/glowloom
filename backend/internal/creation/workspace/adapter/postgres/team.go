@@ -7,11 +7,12 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application"
 	workspacesource "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application/source"
-
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
 
 // TeamActorAccessFactory binds current identity checks to the team transaction.
@@ -52,7 +53,11 @@ func (t *teamTx) Credits() application.TeamCreditBook { return t.credits }
 func (s *TeamStore) TeamTransaction(ctx context.Context, actor identity.Principal, clock func() time.Time, run func(application.TeamTx) error) error {
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var settings struct{ TeamCreationEnabled bool }
-		r := tx.Raw(`SELECT team_creation_enabled FROM identity.platform_settings WHERE singleton FOR UPDATE`).Scan(&settings)
+		r := tx.Table("identity.platform_settings").
+			Select("team_creation_enabled").
+			Where("singleton").
+			Clauses(clause.Locking{Strength: "UPDATE"}).
+			Scan(&settings)
 		if r.Error != nil {
 			return r.Error
 		}
@@ -65,7 +70,7 @@ func (s *TeamStore) TeamTransaction(ctx context.Context, actor identity.Principa
 		if err := s.actors(tx).CheckSession(ctx, actor, clock); err != nil {
 			return err
 		}
-		if err := tx.Exec(`SELECT pg_advisory_xact_lock(hashtextextended('creation.team_management',0))`).Error; err != nil {
+		if err := advisoryLockExtended(tx, "creation.team_management"); err != nil {
 			return err
 		}
 		var avatars application.TeamAvatarAccess
@@ -84,13 +89,30 @@ func (t *teamTx) RequireRecentAuthentication() error {
 	return t.actors.CheckRecentSession(t.db.Statement.Context, t.actor, t.clock)
 }
 func (t *teamTx) Spaces() ([]application.Space, error) {
-	spaces := []application.Space{}
-	err := t.db.Raw(`SELECT s.id,s.kind,NULL::uuid AS team_id,'个人空间' AS name,'owner' AS role,true AS writable,'' AS read_only_reason,u.avatar_asset_id AS avatar_id FROM workspace.creation_scope s JOIN identity."user" u ON u.id=s.owner_user_id WHERE s.kind='personal' AND s.owner_user_id=?
-UNION ALL
-SELECT s.id,s.kind,t.id AS team_id,t.name,m.role,(t.status='active' AND NOT t.governance_blocked AND m.role <> 'viewer') AS writable,
-CASE WHEN t.governance_blocked THEN 'governance_blocked' WHEN t.status='archived' THEN 'archived' WHEN m.role='viewer' THEN 'viewer' ELSE '' END AS read_only_reason,t.avatar_asset_id AS avatar_id
-FROM workspace.creation_scope s JOIN workspace.team t ON t.id=s.team_id JOIN workspace.team_member m ON m.team_id=t.id WHERE s.kind='team' AND m.user_id=? AND m.status='active' AND t.status IN ('active','archived') ORDER BY kind,id`, t.actor.ID, t.actor.ID).Scan(&spaces).Error
-	return spaces, err
+	personal := []application.Space{}
+	if err := t.db.Table("workspace.creation_scope s").
+		Select("s.id, s.kind, NULL::uuid AS team_id, '个人空间' AS name, 'owner' AS role, true AS writable, '' AS read_only_reason, u.avatar_asset_id AS avatar_id").
+		Joins(`JOIN identity."user" u ON u.id = s.owner_user_id`).
+		Where("s.kind = ? AND s.owner_user_id = ?", "personal", t.actor.ID).
+		Order("s.id").
+		Scan(&personal).Error; err != nil {
+		return nil, err
+	}
+	teams := []application.Space{}
+	if err := t.db.Table("workspace.creation_scope s").
+		Select(`s.id, s.kind, t.id AS team_id, t.name, m.role,
+			(t.status = 'active' AND NOT t.governance_blocked AND m.role <> 'viewer') AS writable,
+			CASE WHEN t.governance_blocked THEN 'governance_blocked' WHEN t.status = 'archived' THEN 'archived' WHEN m.role = 'viewer' THEN 'viewer' ELSE '' END AS read_only_reason,
+			t.avatar_asset_id AS avatar_id`).
+		Joins("JOIN workspace.team t ON t.id = s.team_id").
+		Joins("JOIN workspace.team_member m ON m.team_id = t.id").
+		Where("s.kind = ? AND m.user_id = ? AND m.status = ? AND t.status IN ?",
+			"team", t.actor.ID, "active", []string{"active", "archived"}).
+		Order("s.id").
+		Scan(&teams).Error; err != nil {
+		return nil, err
+	}
+	return append(personal, teams...), nil
 }
 func (t *teamTx) CreationEnabled() bool { return t.creationEnabled }
 func (t *teamTx) CreationCounts() (created, joined int64, err error) {
@@ -110,9 +132,13 @@ func (t *teamTx) CreationCounts() (created, joined int64, err error) {
 func (t *teamTx) CreationReceipt(key uuid.UUID, hash string) (application.Team, bool, error) {
 	var row struct {
 		RequestHash  string
-		ResponseBody []byte
+		ResponseBody platformdb.JSONB
 	}
-	r := t.db.Raw(`SELECT request_hash,response_body FROM infra.idempotency_record WHERE actor_id=? AND idem_key=? AND NOT is_delete FOR UPDATE`, t.actor.ID, "team.create:"+key.String()).Scan(&row)
+	r := t.db.Table("infra.idempotency_record").
+		Select("request_hash, response_body").
+		Where("actor_id = ? AND idem_key = ? AND NOT is_delete", t.actor.ID, "team.create:"+key.String()).
+		Clauses(clause.Locking{Strength: "UPDATE"}).
+		Scan(&row)
 	if r.Error != nil {
 		return application.Team{}, false, r.Error
 	}
@@ -133,27 +159,71 @@ func (t *teamTx) SaveCreationReceipt(key uuid.UUID, hash string, team applicatio
 	if err != nil {
 		return err
 	}
-	return t.db.Exec(`INSERT INTO infra.idempotency_record(id,actor_id,idem_key,request_hash,status_code,response_body,expires_at,create_time,update_time) VALUES(?,?,?,?,201,?::jsonb,?,?,?)`, uuid.New(), t.actor.ID, "team.create:"+key.String(), hash, string(body), now.Add(24*time.Hour), now, now).Error
+	return t.db.Create(&idempotencyRecord{
+		ID:           uuid.New(),
+		ActorID:      t.actor.ID,
+		IdemKey:      "team.create:" + key.String(),
+		RequestHash:  hash,
+		StatusCode:   201,
+		ResponseBody: platformdb.JSONB(body),
+		ExpiresAt:    now.Add(24 * time.Hour),
+		CreateTime:   now,
+		UpdateTime:   now,
+	}).Error
 }
 func (t *teamTx) InsertTeam(name string, avatar *uuid.UUID, now time.Time) (application.Team, error) {
 	team := application.Team{AvatarID: avatar, ID: uuid.New(), ScopeID: uuid.New(), PhysicalScopeID: uuid.New(), Name: name, Status: "active", ActorRole: application.TeamOwner, Revision: 1, MemberRevision: 1, MemberCount: 1, InvitationEnabled: true, CreatedAt: now}
-	if err := t.db.Exec(`INSERT INTO workspace.organization(id,name,create_time,update_time) VALUES(?,?,?,?)`, team.PhysicalScopeID, name, now, now).Error; err != nil {
+	if err := t.db.Create(&organizationRecord{
+		ID:         team.PhysicalScopeID,
+		Name:       name,
+		CreateTime: now,
+		UpdateTime: now,
+	}).Error; err != nil {
 		return team, err
 	}
-	if err := t.db.Exec(`INSERT INTO workspace.team(id,name,created_by,create_time,update_time,avatar_asset_id) VALUES(?,?,?,?,?,?)`, team.ID, name, t.actor.ID, now, now, avatar).Error; err != nil {
+	if err := t.db.Create(&teamRecord{
+		ID:            team.ID,
+		Name:          name,
+		CreatedBy:     t.actor.ID,
+		CreateTime:    now,
+		UpdateTime:    now,
+		AvatarAssetID: avatar,
+	}).Error; err != nil {
 		return team, err
 	}
-	if err := t.db.Exec(`INSERT INTO workspace.team_member(team_id,user_id,role,status,joined_at,source,create_time,update_time) VALUES(?,?,'team_owner','active',?,'created',?,?)`, team.ID, t.actor.ID, now, now, now).Error; err != nil {
+	if err := t.db.Select("team_id", "user_id", "role", "status", "joined_at", "source", "create_time", "update_time").
+		Create(&teamMemberRecord{
+			TeamID:     team.ID,
+			UserID:     t.actor.ID,
+			Role:       "team_owner",
+			Status:     "active",
+			JoinedAt:   now,
+			Source:     "created",
+			CreateTime: now,
+			UpdateTime: now,
+		}).Error; err != nil {
 		return team, err
 	}
-	if err := t.db.Exec(`INSERT INTO workspace.creation_scope(id,kind,team_id,physical_scope_id) VALUES(?,'team',?,?)`, team.ScopeID, team.ID, team.PhysicalScopeID).Error; err != nil {
+	if err := t.db.Create(&creationScopeRecord{
+		ID:              team.ScopeID,
+		Kind:            "team",
+		TeamID:          team.ID,
+		PhysicalScopeID: team.PhysicalScopeID,
+	}).Error; err != nil {
 		return team, err
 	}
 	return team, nil
 }
 func (t *teamTx) LoadTeam(id uuid.UUID) (application.Team, error) {
 	var team application.Team
-	r := t.db.Raw(`SELECT t.id,t.avatar_asset_id AS avatar_id,t.name,t.status,t.revision,t.governance_blocked,t.invitation_enabled,t.create_time AS created_at,s.id AS scope_id,s.physical_scope_id,m.role AS actor_role,m.revision AS member_revision FROM workspace.team t JOIN workspace.creation_scope s ON s.team_id=t.id AND s.kind='team' JOIN workspace.team_member m ON m.team_id=t.id WHERE t.id=? AND m.user_id=? AND m.status='active' AND t.status IN ('active','archived') FOR UPDATE OF t,m`, id, t.actor.ID).Scan(&team)
+	r := t.db.Table("workspace.team t").
+		Select("t.id, t.avatar_asset_id AS avatar_id, t.name, t.status, t.revision, t.governance_blocked, t.invitation_enabled, t.create_time AS created_at, s.id AS scope_id, s.physical_scope_id, m.role AS actor_role, m.revision AS member_revision").
+		Joins("JOIN workspace.creation_scope s ON s.team_id = t.id AND s.kind = ?", "team").
+		Joins("JOIN workspace.team_member m ON m.team_id = t.id").
+		Where("t.id = ? AND m.user_id = ? AND m.status = ? AND t.status IN ?",
+			id, t.actor.ID, "active", []string{"active", "archived"}).
+		Clauses(clause.Locking{Strength: "UPDATE", Table: clause.Table{Name: "t, m", Raw: true}}).
+		Scan(&team)
 	if r.Error != nil {
 		return team, r.Error
 	}
@@ -168,7 +238,17 @@ func (t *teamTx) LoadTeam(id uuid.UUID) (application.Team, error) {
 	return team, err
 }
 func (t *teamTx) SaveTeam(team application.Team, revision int64, now time.Time) error {
-	r := t.db.Exec(`UPDATE workspace.team SET name=?,avatar_asset_id=?,status=?,invitation_enabled=?,revision=?,auth_epoch=auth_epoch+1,update_time=? WHERE id=? AND revision=?`, team.Name, team.AvatarID, team.Status, team.InvitationEnabled, team.Revision, now, team.ID, revision)
+	r := t.db.Table("workspace.team").
+		Where("id = ? AND revision = ?", team.ID, revision).
+		Updates(map[string]any{
+			"name":               team.Name,
+			"avatar_asset_id":    team.AvatarID,
+			"status":             team.Status,
+			"invitation_enabled": team.InvitationEnabled,
+			"revision":           team.Revision,
+			"auth_epoch":         gorm.Expr("auth_epoch + 1"),
+			"update_time":        now,
+		})
 	if r.Error != nil {
 		return r.Error
 	}
@@ -195,7 +275,12 @@ func (t *teamTx) Members(id uuid.UUID, admin bool) ([]application.TeamMember, er
 }
 func (t *teamTx) Member(team, user uuid.UUID) (application.TeamMemberState, error) {
 	var member application.TeamMemberState
-	r := t.db.Raw(`SELECT m.user_id,m.role,m.status,m.revision,(u.status='active' AND NOT u.is_delete AND u.email_verified_at IS NOT NULL) AS account_available FROM workspace.team_member m JOIN identity."user" u ON u.id=m.user_id WHERE m.team_id=? AND m.user_id=? FOR UPDATE OF m`, team, user).Scan(&member)
+	r := t.db.Table("workspace.team_member m").
+		Select("m.user_id, m.role, m.status, m.revision, (u.status = 'active' AND NOT u.is_delete AND u.email_verified_at IS NOT NULL) AS account_available").
+		Joins(`JOIN identity."user" u ON u.id = m.user_id`).
+		Where("m.team_id = ? AND m.user_id = ?", team, user).
+		Clauses(clause.Locking{Strength: "UPDATE", Table: clause.Table{Name: "m"}}).
+		Scan(&member)
 	if r.Error != nil {
 		return member, r.Error
 	}
@@ -215,14 +300,28 @@ func (t *teamTx) AvailableAdmins(team uuid.UUID) (int64, error) {
 	return count, err
 }
 func (t *teamTx) SaveMember(team uuid.UUID, member application.TeamMemberState, revision int64, now time.Time) error {
-	r := t.db.Exec(`UPDATE workspace.team_member SET status=?,role=?,revision=?,auth_epoch=auth_epoch+1,update_time=? WHERE team_id=? AND user_id=? AND revision=?`, member.Status, member.Role, member.Revision, now, team, member.UserID, revision)
+	r := t.db.Table("workspace.team_member").
+		Where("team_id = ? AND user_id = ? AND revision = ?", team, member.UserID, revision).
+		Updates(map[string]any{
+			"status":      member.Status,
+			"role":        member.Role,
+			"revision":    member.Revision,
+			"auth_epoch":  gorm.Expr("auth_epoch + 1"),
+			"update_time": now,
+		})
 	if r.Error != nil {
 		return r.Error
 	}
 	if r.RowsAffected != 1 {
 		return application.ErrTeamRevisionConflict
 	}
-	return t.db.Exec(`UPDATE workspace.team SET auth_epoch=auth_epoch+1,revision=revision+1,update_time=? WHERE id=?`, now, team).Error
+	return t.db.Table("workspace.team").
+		Where("id = ?", team).
+		Updates(map[string]any{
+			"auth_epoch":  gorm.Expr("auth_epoch + 1"),
+			"revision":    gorm.Expr("revision + 1"),
+			"update_time": now,
+		}).Error
 }
 func (t *teamTx) AppendTeamEvent(team uuid.UUID, target *uuid.UUID, action, reason string, now time.Time, diffs ...map[string]string) error {
 	if err := insertTeamEvent(t.db, t.actor.ID, team, target, action, reason, now, diffs...); err != nil {
@@ -243,31 +342,60 @@ func (t *teamTx) AppendTeamEvent(team uuid.UUID, target *uuid.UUID, action, reas
 }
 
 func insertTeamEvent(db *gorm.DB, actor, team uuid.UUID, target *uuid.UUID, action, reason string, now time.Time, diffs ...map[string]string) error {
-	diff := "{}"
+	diff := platformdb.JSONB("{}")
 	if len(diffs) > 0 {
 		encoded, err := json.Marshal(diffs[0])
 		if err != nil {
 			return err
 		}
-		diff = string(encoded)
+		diff = platformdb.JSONB(encoded)
 	}
-	return db.Exec(`INSERT INTO identity.security_event(id,actor_id,target_user_id,team_id,scope_kind,action,result,reason,created_at,safe_diff) VALUES(?,?,?,?,'team',?,'success',?,?,?::jsonb)`, uuid.New(), actor, target, team, action, reason, now, diff).Error
+	return db.Create(&securityEventRecord{
+		ID:           uuid.New(),
+		ActorID:      actor,
+		TargetUserID: target,
+		TeamID:       team,
+		ScopeKind:    "team",
+		Action:       action,
+		Result:       "success",
+		Reason:       reason,
+		CreatedAt:    now,
+		SafeDiff:     diff,
+	}).Error
 }
 
 func (t *teamTx) CanArchive(id uuid.UUID) error {
-	var busy bool
-	if err := t.db.Raw(`SELECT EXISTS(SELECT 1 FROM operation.operation o JOIN workspace.project p ON p.id=o.project_id JOIN workspace.creation_scope s ON s.physical_scope_id=p.org_id WHERE s.team_id=? AND NOT o.is_delete AND o.status IN ('confirmed','submitting','submitted','succeeded','ingesting','unknown','reconciling','manual','cancelling')) OR EXISTS(SELECT 1 FROM identity.authority_proposal WHERE team_id=? AND status='pending' AND expires_at>?)`, id, id, t.clock().UTC()).Scan(&busy).Error; err != nil {
+	var opsCount int64
+	if err := t.db.Table("operation.operation o").
+		Joins("JOIN workspace.project p ON p.id = o.project_id").
+		Joins("JOIN workspace.creation_scope s ON s.physical_scope_id = p.org_id").
+		Where("s.team_id = ? AND NOT o.is_delete AND o.status IN ?", id,
+			[]string{"confirmed", "submitting", "submitted", "succeeded", "ingesting", "unknown", "reconciling", "manual", "cancelling"}).
+		Limit(1).Count(&opsCount).Error; err != nil {
 		return err
 	}
-	if busy {
+	if opsCount > 0 {
+		return application.ErrTeamStateConflict
+	}
+	var proposalCount int64
+	if err := t.db.Table("identity.authority_proposal").
+		Where("team_id = ? AND status = ? AND expires_at > ?", id, "pending", t.clock().UTC()).
+		Limit(1).Count(&proposalCount).Error; err != nil {
+		return err
+	}
+	if proposalCount > 0 {
 		return application.ErrTeamStateConflict
 	}
 	return nil
 }
 
 func (t *teamTx) CanRestore(id uuid.UUID) error {
+	creatorSub := t.db.Table("workspace.team").Select("created_by").Where("id = ?", id)
 	var n int64
-	if err := t.db.Raw(`SELECT count(*) FROM workspace.team t WHERE t.created_by=(SELECT created_by FROM workspace.team WHERE id=?) AND (t.status='active' OR t.status='suspended' AND t.resume_status='active')`, id).Scan(&n).Error; err != nil {
+	if err := t.db.Table("workspace.team t").
+		Where("t.created_by = (?)", creatorSub).
+		Where("(t.status = ? OR (t.status = ? AND t.resume_status = ?))", "active", "suspended", "active").
+		Count(&n).Error; err != nil {
 		return err
 	}
 	if n >= 5 {

@@ -72,14 +72,10 @@ func readProjectInTx(tx *gorm.DB, orgID, projectID uuid.UUID) (domain.Project, e
 		CreateTime          time.Time
 		UpdateTime          time.Time
 	}
-	result := tx.Raw(`
-		SELECT id, org_id, owner_id, initial_canvas_id AS canvas_id, style_key, name, description, aspect_ratio, style_type,
-		       style_subtype, style_preset_id, cover_asset_id, resolution, allow_overseas_models,
-		       status, archived_at, delete_time, purge_after, revision,
-		       create_time, update_time, independent_canvas, independent_media
-		FROM workspace.project
-		WHERE id = ?::uuid AND org_id = ?::uuid AND NOT is_delete AND status IN ('active','archived')
-	`, projectID.String(), orgID.String()).Scan(&row)
+	result := tx.Table("workspace.project").
+		Select("id, org_id, owner_id, initial_canvas_id AS canvas_id, style_key, name, description, aspect_ratio, style_type, style_subtype, style_preset_id, cover_asset_id, resolution, allow_overseas_models, status, archived_at, delete_time, purge_after, revision, create_time, update_time, independent_canvas, independent_media").
+		Where("id = ? AND org_id = ? AND NOT is_delete AND status IN ?", projectID, orgID, []string{"active", "archived"}).
+		Scan(&row)
 	if result.Error != nil {
 		return domain.Project{}, fmt.Errorf("read project: %w", result.Error)
 	}

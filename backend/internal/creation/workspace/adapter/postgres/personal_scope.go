@@ -5,6 +5,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	workspacesource "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application/source"
 )
@@ -22,7 +23,11 @@ func (s *ScopeStore) PersonalScopeID(ctx context.Context, actor uuid.UUID) (uuid
 		return uuid.Nil, err
 	}
 	var row struct{ ID uuid.UUID }
-	r := s.db.WithContext(ctx).Raw(`SELECT id FROM workspace.creation_scope WHERE kind='personal' AND owner_user_id=? FOR SHARE`, actor).Scan(&row)
+	r := s.db.WithContext(ctx).Table("workspace.creation_scope").
+		Select("id").
+		Where("kind = ? AND owner_user_id = ?", "personal", actor).
+		Clauses(clause.Locking{Strength: "SHARE"}).
+		Scan(&row)
 	if r.Error != nil {
 		return uuid.Nil, r.Error
 	}

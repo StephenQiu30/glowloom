@@ -9,9 +9,11 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	app "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
 
 // PackagingDigests resolves only project-owned, approved, reusable image bytes
@@ -41,7 +43,7 @@ type briefRow struct {
 	SKU, Name, BrandColor, Packaging string
 	ImageRevision                    int64
 	ImageSHA256                      string `gorm:"column:image_sha256"`
-	ApprovedClaims                   []byte
+	ApprovedClaims                   platformdb.JSONB
 	Shared                           bool
 	CanManage                        bool
 }
@@ -55,21 +57,21 @@ func (r briefRow) view() (app.ProductBrief, error) {
 }
 
 func (s *ProductCatalog) load(ctx context.Context, tx *gorm.DB, project, id, viewer uuid.UUID) ([]app.ProductBrief, error) {
-	query := `SELECT p.id,p.image_id,p.image_revision,p.image_sha256,p.brief_id<>p.id AS shared,
- (p.id=p.brief_id AND b.actor_id=?) AS can_manage,
- b.sku,b.name,b.brand_color,b.packaging,b.approved_claims
- FROM workspace.product_placement p
- JOIN workspace.product_brief b ON p.brief_id=b.id
- JOIN workspace.product_placement origin ON origin.id=b.id AND origin.withdrawn_at IS NULL
- JOIN workspace.project source ON source.id=b.project_id AND source.status='active' AND NOT source.is_delete
- WHERE p.project_id=? AND p.withdrawn_at IS NULL`
-	args := []any{viewer, project}
+	q := tx.Table("workspace.product_placement p").
+		Select(`p.id, p.image_id, p.image_revision, p.image_sha256, p.brief_id <> p.id AS shared,
+			(p.id = p.brief_id AND b.actor_id = ?) AS can_manage,
+			b.sku, b.name, b.brand_color, b.packaging, b.approved_claims`, viewer).
+		Joins("JOIN workspace.product_brief b ON p.brief_id = b.id").
+		Joins("JOIN workspace.product_placement origin ON origin.id = b.id AND origin.withdrawn_at IS NULL").
+		Joins("JOIN workspace.project source ON source.id = b.project_id AND source.status = ? AND NOT source.is_delete", "active").
+		Where("p.project_id = ? AND p.withdrawn_at IS NULL", project)
 	if id != uuid.Nil {
-		query += " AND p.id=?"
-		args = append(args, id)
+		q = q.Where("p.id = ?", id)
 	}
 	var rows []briefRow
-	if err := tx.Raw(query+" ORDER BY p.created_at DESC,p.id FOR SHARE OF p,origin", args...).Scan(&rows).Error; err != nil {
+	if err := q.Order("p.created_at DESC, p.id").
+		Clauses(clause.Locking{Strength: "SHARE", Table: clause.Table{Name: "p, origin", Raw: true}}).
+		Scan(&rows).Error; err != nil {
 		return nil, fmt.Errorf("read product placement: %w", err)
 	}
 	out := make([]app.ProductBrief, 0, len(rows))
@@ -144,7 +146,11 @@ func existingPlacement(tx *gorm.DB, id uuid.UUID, digest string) (bool, error) {
 		InputHash string
 		Active    bool
 	}
-	q := tx.Raw("SELECT input_hash,withdrawn_at IS NULL AS active FROM workspace.product_placement WHERE id=? FOR SHARE", id).Scan(&row)
+	q := tx.Table("workspace.product_placement").
+		Select("input_hash, withdrawn_at IS NULL AS active").
+		Where("id = ?", id).
+		Clauses(clause.Locking{Strength: "SHARE"}).
+		Scan(&row)
 	if q.Error != nil {
 		return false, fmt.Errorf("read product command: %w", q.Error)
 	}
@@ -199,8 +205,16 @@ func (s *ProductCatalog) Create(ctx context.Context, actor identity.Principal, p
 			if err != nil {
 				return fmt.Errorf("encode approved claims: %w", err)
 			}
-			if err = tx.Exec(`INSERT INTO workspace.product_brief(id,project_id,actor_id,sku,name,brand_color,packaging,approved_claims)
-       VALUES(?,?,?,?,?,?,?,?::jsonb)`, id, project, actor.ID, in.SKU, in.Name, in.BrandColor, in.Packaging, string(claims)).Error; err != nil {
+			if err = tx.Create(&productBriefRecord{
+				ID:             id,
+				ProjectID:      project,
+				ActorID:        actor.ID,
+				SKU:            in.SKU,
+				Name:           in.Name,
+				BrandColor:     in.BrandColor,
+				Packaging:      in.Packaging,
+				ApprovedClaims: platformdb.JSONB(claims),
+			}).Error; err != nil {
 				return fmt.Errorf("record product brief: %w", err)
 			}
 			if err = addPlacement(tx, id, id, project, actor.ID, in.ImageID, in.ImageRevision, hash, digest); err != nil {
@@ -217,8 +231,16 @@ func (s *ProductCatalog) Create(ctx context.Context, actor identity.Principal, p
 }
 
 func addPlacement(tx *gorm.DB, id, brief, project, actor, image uuid.UUID, revision int64, hash, digest string) error {
-	if err := tx.Exec(`INSERT INTO workspace.product_placement(id,brief_id,project_id,actor_id,image_id,image_revision,image_sha256,input_hash)
-   VALUES(?,?,?,?,?,?,?,?)`, id, brief, project, actor, image, revision, hash, digest).Error; err != nil {
+	if err := tx.Create(&productPlacementRecord{
+		ID:            id,
+		BriefID:       brief,
+		ProjectID:     project,
+		ActorID:       actor,
+		ImageID:       image,
+		ImageRevision: revision,
+		ImageSHA256:   hash,
+		InputHash:     digest,
+	}).Error; err != nil {
 		return fmt.Errorf("record product placement: %w", err)
 	}
 	return nil

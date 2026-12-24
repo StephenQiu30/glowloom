@@ -6,6 +6,8 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
 
 // ProjectRetentionStore clears private drafts in an already-authorized retention transaction.
@@ -21,10 +23,11 @@ func (s *ProjectRetentionStore) ClearProjectContent(ctx context.Context, project
 	if s == nil || s.tx == nil || project == uuid.Nil {
 		return fmt.Errorf("invalid prompt retention binding")
 	}
-	if err := s.tx.WithContext(ctx).Exec(`DELETE FROM workspace.prompt_draft WHERE project_id=?`, project).Error; err != nil {
+	if err := s.tx.WithContext(ctx).Where("project_id = ?", project).Delete(&promptDraftRow{}).Error; err != nil {
 		return fmt.Errorf("clear expired prompt draft: %w", err)
 	}
-	if err := s.tx.WithContext(ctx).Exec(`UPDATE workspace.prompt_draft_receipt SET response='{"retention_expired":true}'::jsonb WHERE project_id=?`, project).Error; err != nil {
+	if err := s.tx.WithContext(ctx).Table("workspace.prompt_draft_receipt").Where("project_id = ?", project).
+		Update("response", platformdb.JSONB(`{"retention_expired":true}`)).Error; err != nil {
 		return fmt.Errorf("clear expired prompt receipt payload: %w", err)
 	}
 	return nil

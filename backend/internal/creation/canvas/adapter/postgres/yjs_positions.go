@@ -9,10 +9,12 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/domain"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
 
 // CommitPositions accepts only a single kind of incremental edit against
@@ -61,11 +63,17 @@ func (s *Store) CommitPositions(ctx context.Context, a identity.Principal, b app
 		// A causal-only commit may have superseded this revision's binary.
 		// Only start a chain where an immutable version owns the exact full state.
 		if b.CommitSeq == b.Anchor.CommitSeq {
-			var anchored bool
-			if err = tx.Raw(`SELECT EXISTS(SELECT 1 FROM canvas.collab_version WHERE document_id=? AND epoch=? AND revision=? AND commit_seq=? AND state_id=?)`, id, row.Epoch, doc.Revision, row.CommitSeq, row.StateID).Scan(&anchored).Error; err != nil {
-				return err
+			var hit int
+			anchored := tx.Table("canvas.collab_version").
+				Select("1").
+				Where("document_id = ? AND epoch = ? AND revision = ? AND commit_seq = ? AND state_id = ?",
+					id, row.Epoch, doc.Revision, row.CommitSeq, row.StateID).
+				Limit(1).
+				Scan(&hit)
+			if anchored.Error != nil {
+				return anchored.Error
 			}
-			if !anchored ||
+			if anchored.RowsAffected == 0 ||
 				row.StateID != b.Anchor.CheckpointID {
 				return application.ErrYjsContention
 			}
@@ -100,7 +108,7 @@ func (s *Store) CommitPositions(ctx context.Context, a identity.Principal, b app
 		if err = loadPositionNodes(tx, &doc, ids, true); err != nil {
 			return err
 		}
-		if err = tx.Exec(`SELECT set_config('glowloom.yjs_document_id',?,true)`, id.String()).Error; err != nil {
+		if err = setYjsDocumentID(tx, id); err != nil {
 			return err
 		}
 		var updated domain.Document
@@ -173,6 +181,7 @@ func applyLayoutBatch(doc domain.Document, c application.PositionCandidate) ([]d
 // The caller already holds the document and affected node locks. Advance
 // the revision only if every expected row was updated. A short write rolls
 // back the entire transaction, including any rows that still matched.
+// PostgreSQL-only data-modifying CTE with UPDATE ... FROM (VALUES ...) cannot be expressed with GORM query builders.
 func writePositions(tx *gorm.DB, updated domain.Document, sizes bool) error {
 	count := len(updated.Nodes)
 	columns, limit := "x=p.a,y=p.b", domain.MaxPositionChanges
@@ -239,22 +248,34 @@ func appendPositionVersion(tx *gorm.DB, a identity.Principal, project uuid.UUID,
 	if err != nil {
 		return err
 	}
-	return tx.Exec(`INSERT INTO canvas.collab_version(id,document_id,epoch,revision,document_json,actor_id,reason,writer_term,commit_seq,state_id,graph_hash)
-   VALUES(?,?,?,?,?::jsonb,?,'accepted',?,?,?,?)`, versionID, id, row.Epoch, revision, string(patch), a.ID, row.WriterTerm, row.CommitSeq+1, c.NextID, c.GraphHash).Error
+	return tx.Create(&collabVersionRow{
+		ID:           versionID,
+		DocumentID:   id,
+		Epoch:        row.Epoch,
+		Revision:     revision,
+		DocumentJSON: platformdb.JSONB(patch),
+		ActorID:      a.ID,
+		Reason:       "accepted",
+		WriterTerm:   row.WriterTerm,
+		CommitSeq:    row.CommitSeq + 1,
+		StateID:      c.NextID,
+		GraphHash:    c.GraphHash,
+	}).Error
 }
 
 // Node IDs are globally unique. Keep document ownership as an exact filter
 // here and in writePositions. Before ANALYZE sees a new document, an index
 // condition on document_id alone can scan all its nodes for a single ID.
 func loadPositionNodes(tx *gorm.DB, doc *domain.Document, ids []uuid.UUID, lock bool) error {
-	query := `SELECT id,title,node_type,node_action,ref_type,ref_id,config,x,y,width,height,parent_id,z_index,last_operation_id,
- COALESCE(input_revision,0) AS input_revision,content_version
- FROM canvas.node WHERE document_id IS NOT DISTINCT FROM ?::uuid AND NOT is_delete AND id IN ? ORDER BY id`
+	q := tx.Table("canvas.node").
+		Select("id, title, node_type, node_action, ref_type, ref_id, config, x, y, width, height, parent_id, z_index, last_operation_id, COALESCE(input_revision, 0) AS input_revision, content_version").
+		Where("document_id IS NOT DISTINCT FROM ?::uuid AND NOT is_delete AND id IN ?", doc.ID, ids).
+		Order("id")
 	if lock {
-		query += " FOR UPDATE"
+		q = q.Clauses(clause.Locking{Strength: "UPDATE"})
 	}
 	var nodes []nodeRow
-	if err := tx.Raw(query, doc.ID, ids).Scan(&nodes).Error; err != nil {
+	if err := q.Scan(&nodes).Error; err != nil {
 		return err
 	}
 	return appendNodes(doc, nodes)

@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application"
 	workspacesource "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application/source"
@@ -73,10 +74,14 @@ func AttachCopyPlacement(ctx context.Context, tx *gorm.DB, actor identityapp.Pri
 		return domain.FolderPlacement{}, domain.ErrInvalidProjectCopy
 	}
 	tx = tx.WithContext(ctx)
-	var folder any
 	if source.FolderID != nil {
-		folder = *source.FolderID
-		write := tx.Exec(`UPDATE workspace.project_folder SET revision=revision+1,update_time=? WHERE id=? AND org_id=? AND actor_id=? AND owner_scope_id=? AND revision=? AND revision<2147483647 AND NOT is_delete`, now, folder, actor.OrgID, actor.ID, actor.ScopeID, frozen.FolderRevision)
+		write := tx.Table("workspace.project_folder").
+			Where("id = ? AND org_id = ? AND actor_id = ? AND owner_scope_id = ? AND revision = ? AND revision < 2147483647 AND NOT is_delete",
+				*source.FolderID, actor.OrgID, actor.ID, actor.ScopeID, frozen.FolderRevision).
+			Updates(map[string]any{
+				"revision":    gorm.Expr("revision + 1"),
+				"update_time": now,
+			})
 		if write.Error != nil {
 			return domain.FolderPlacement{}, write.Error
 		}
@@ -85,8 +90,27 @@ func AttachCopyPlacement(ctx context.Context, tx *gorm.DB, actor identityapp.Pri
 		}
 	}
 	out := domain.FolderPlacement{OrgID: actor.OrgID, ActorID: actor.ID, ProjectID: target, FolderID: source.FolderID, Revision: 1}
-	// Selecting the just-created copying target prevents accidental attachment of an unrelated project.
-	write := tx.Exec(`INSERT INTO workspace.project_folder_placement(org_id,owner_scope_id,actor_id,project_id,folder_id,revision,create_time,update_time)SELECT ?,?,?,p.id,?,1,?,? FROM workspace.project p WHERE p.id=? AND p.org_id=? AND p.owner_scope_id=? AND p.status='copying' AND NOT p.is_delete`, actor.OrgID, actor.ScopeID, actor.ID, folder, now, now, target, actor.OrgID, actor.ScopeID)
+	// Verifying the just-created copying target prevents accidental attachment of an unrelated project.
+	var targetCount int64
+	if err := tx.Table("workspace.project").
+		Where("id = ? AND org_id = ? AND owner_scope_id = ? AND status = ? AND NOT is_delete",
+			target, actor.OrgID, actor.ScopeID, "copying").
+		Limit(1).Count(&targetCount).Error; err != nil {
+		return domain.FolderPlacement{}, err
+	}
+	if targetCount != 1 {
+		return domain.FolderPlacement{}, domain.ErrInvalidProjectCopy
+	}
+	write := tx.Create(&projectFolderPlacementRecord{
+		OrgID:        actor.OrgID,
+		OwnerScopeID: actor.ScopeID,
+		ActorID:      actor.ID,
+		ProjectID:    target,
+		FolderID:     source.FolderID,
+		Revision:     1,
+		CreateTime:   now,
+		UpdateTime:   now,
+	})
 	if write.Error != nil {
 		return domain.FolderPlacement{}, write.Error
 	}
@@ -101,8 +125,14 @@ func verifyCopyPlacement(tx *gorm.DB, job domain.ProjectCopyJob, frozen copyPlac
 	if source.Validate() != nil || target.Validate() != nil || source.OrgID != job.OrgID || source.ActorID != job.ActorID || source.ProjectID != job.SourceProjectID || target.OrgID != job.OrgID || target.ActorID != job.ActorID || target.ProjectID != job.TargetProjectID || target.Revision != 1 || !reflect.DeepEqual(source.FolderID, target.FolderID) || source.FolderID == nil && frozen.SourceFolderRevision != 0 || source.FolderID != nil && frozen.SourceFolderRevision < 1 {
 		return domain.ErrInvalidProjectCopy
 	}
+	scopeSub := tx.Table("workspace.project_copy_job").Select("owner_scope_id").Where("id = ?", job.ID)
 	var actual domain.FolderPlacement
-	read := tx.Raw(`SELECT org_id,actor_id,project_id,folder_id,revision FROM workspace.project_folder_placement WHERE org_id=? AND actor_id=? AND project_id=? AND owner_scope_id=(SELECT owner_scope_id FROM workspace.project_copy_job WHERE id=?) FOR SHARE`, job.OrgID, job.ActorID, job.TargetProjectID, job.ID).Scan(&actual)
+	read := tx.Table("workspace.project_folder_placement").
+		Select("org_id, actor_id, project_id, folder_id, revision").
+		Where("org_id = ? AND actor_id = ? AND project_id = ? AND owner_scope_id = (?)",
+			job.OrgID, job.ActorID, job.TargetProjectID, scopeSub).
+		Clauses(clause.Locking{Strength: "SHARE"}).
+		Scan(&actual)
 	if read.Error != nil {
 		return read.Error
 	}

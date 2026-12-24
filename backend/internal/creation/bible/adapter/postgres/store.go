@@ -12,6 +12,7 @@ import (
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/bible/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/bible/domain"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
 
 // Factories bind each actual owner to the current Bible SQL transaction.
@@ -124,21 +125,53 @@ func tables(kind domain.Kind) (string, string, string, error) {
 	}
 }
 
+type bibleCommandRow struct {
+	ActorID     uuid.UUID        `gorm:"column:actor_id"`
+	RequestID   uuid.UUID        `gorm:"column:request_id"`
+	OrgID       uuid.UUID        `gorm:"column:org_id"`
+	ProjectID   uuid.UUID        `gorm:"column:project_id"`
+	Kind        domain.Kind      `gorm:"column:kind"`
+	Action      string           `gorm:"column:action"`
+	RequestHash string           `gorm:"column:request_hash"`
+	Response    platformdb.JSONB `gorm:"column:response"`
+	CreatedAt   time.Time        `gorm:"column:created_at"`
+}
+
+func (bibleCommandRow) TableName() string { return "bible.command" }
+
+type bibleOutboxRow struct {
+	ID           uuid.UUID        `gorm:"column:id"`
+	Topic        string           `gorm:"column:topic"`
+	PartitionKey string           `gorm:"column:partition_key"`
+	Payload      platformdb.JSONB `gorm:"column:payload"`
+}
+
+func (bibleOutboxRow) TableName() string { return "infra.outbox" }
+
+// advisoryLockBibleCommand acquires a PostgreSQL transaction-scoped advisory lock, which GORM has no query builder for.
+func advisoryLockBibleCommand(tx *gorm.DB, key string) error {
+	return tx.Exec(`SELECT pg_advisory_xact_lock(69421,hashtext(?))`, key).Error
+}
+
 // Replay verifies a permanent key's entire scope after live authorization.
 func (b *bound) Replay(ctx context.Context, actor application.Actor, c application.Command, hash string) (*application.Receipt, error) {
 	if actor.ID != b.actor.ID || actor.OrgID != b.actor.OrgID || c.ProjectID != b.project.ProjectID {
 		return nil, application.ErrUnavailable
 	}
-	var locked int
-	if err := b.tx.WithContext(ctx).Raw(`SELECT 1 FROM pg_advisory_xact_lock(69421,hashtext(?))`, actor.ID.String()+":"+c.Key.String()).Scan(&locked).Error; err != nil {
+	if err := advisoryLockBibleCommand(b.tx.WithContext(ctx), actor.ID.String()+":"+c.Key.String()); err != nil {
 		return nil, err
 	}
 	var row struct {
-		OrgID, ProjectID              uuid.UUID
-		Kind                          domain.Kind
-		Action, RequestHash, Response string
+		OrgID, ProjectID uuid.UUID
+		Kind             domain.Kind
+		Action           string
+		RequestHash      string
+		Response         platformdb.JSONB
 	}
-	read := b.tx.Raw(`SELECT org_id,project_id,kind,action,request_hash,response::text AS response FROM bible.command WHERE actor_id=? AND request_id=?`, actor.ID, c.Key).Scan(&row)
+	read := b.tx.Table("bible.command").
+		Select("org_id, project_id, kind, action, request_hash, response").
+		Where("actor_id = ? AND request_id = ?", actor.ID, c.Key).
+		Scan(&row)
 	if read.Error != nil {
 		return nil, fmt.Errorf("read Bible command: %w", read.Error)
 	}
@@ -149,7 +182,7 @@ func (b *bound) Replay(ctx context.Context, actor application.Actor, c applicati
 		return nil, application.ErrIdempotencyConflict
 	}
 	var result application.Receipt
-	if domain.DecodeClosedJSON([]byte(row.Response), &result) != nil || result.EntryID == uuid.Nil || result.VersionID == uuid.Nil || result.Kind != c.Kind || result.Revision < 1 {
+	if domain.DecodeClosedJSON(row.Response, &result) != nil || result.EntryID == uuid.Nil || result.VersionID == uuid.Nil || result.Kind != c.Kind || result.Revision < 1 {
 		return nil, domain.ErrCorruptHistory
 	}
 	return &result, nil
@@ -206,7 +239,17 @@ func (b *bound) Record(ctx context.Context, actor application.Actor, c applicati
 	if err != nil || len(response) > 16384 {
 		return application.ErrUnavailable
 	}
-	if err := exactlyOne(b.tx.WithContext(ctx).Exec(`INSERT INTO bible.command(actor_id,request_id,org_id,project_id,kind,action,request_hash,response,created_at) VALUES(?,?,?,?,?,?,?,?::jsonb,?)`, actor.ID, c.Key, actor.OrgID, c.ProjectID, c.Kind, c.Action, hash, string(response), now)); err != nil {
+	if err := exactlyOne(b.tx.WithContext(ctx).Create(&bibleCommandRow{
+		ActorID:     actor.ID,
+		RequestID:   c.Key,
+		OrgID:       actor.OrgID,
+		ProjectID:   c.ProjectID,
+		Kind:        c.Kind,
+		Action:      c.Action,
+		RequestHash: hash,
+		Response:    platformdb.JSONB(response),
+		CreatedAt:   now,
+	})); err != nil {
 		return err
 	}
 	const topic = "glowloom.audit.recorded"
@@ -221,7 +264,12 @@ func (b *bound) Record(ctx context.Context, actor application.Actor, c applicati
 	if err != nil {
 		return err
 	}
-	return exactlyOne(b.tx.Exec(`INSERT INTO infra.outbox(id,topic,partition_key,payload) VALUES(?,?,?,?::jsonb)`, id, topic, c.ProjectID.String(), string(data)))
+	return exactlyOne(b.tx.Create(&bibleOutboxRow{
+		ID:           id,
+		Topic:        topic,
+		PartitionKey: c.ProjectID.String(),
+		Payload:      platformdb.JSONB(data),
+	}))
 }
 
 // WithLibraryRoleCanvas binds short-drama projections to the current transaction.
@@ -235,12 +283,12 @@ func (b *bound) RoleCanvas() application.LibraryRoleCanvas { return b.roleCanvas
 func (b *bound) NextRoleName(ctx context.Context) (string, error) {
 	const prefix = "未命名角色 "
 	var names []string
-	err := b.tx.WithContext(ctx).Raw(`
-		SELECT v.content->>'name' FROM bible.character h
-		JOIN bible.character_version v ON v.id=h.current_version_id
-		WHERE h.org_id=? AND h.project_id=? AND NOT h.is_delete
-		AND h.redirect_id IS NULL AND v.content->>'name' LIKE ?
-	`, b.project.OrgID, b.project.ProjectID, prefix+"%").Scan(&names).Error
+	err := b.tx.WithContext(ctx).Table("bible.character AS h").
+		Select("v.content->>'name'").
+		Joins("JOIN bible.character_version v ON v.id = h.current_version_id").
+		Where("h.org_id = ? AND h.project_id = ? AND NOT h.is_delete AND h.redirect_id IS NULL AND v.content->>'name' LIKE ?",
+			b.project.OrgID, b.project.ProjectID, prefix+"%").
+		Scan(&names).Error
 	if err != nil {
 		return "", err
 	}

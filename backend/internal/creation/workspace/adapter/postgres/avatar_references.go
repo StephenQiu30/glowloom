@@ -24,7 +24,7 @@ func (r *TeamAvatarReferences) HasAvatarReference(ctx context.Context, asset uui
 	if _, ok := r.tx.Statement.ConnPool.(gorm.TxCommitter); !ok {
 		return false, workspacesource.ErrProjectDependencyUnavailable
 	}
-	var used bool
-	err := r.tx.WithContext(ctx).Raw(`SELECT EXISTS(SELECT 1 FROM workspace.team WHERE avatar_asset_id=?)`, asset).Scan(&used).Error
-	return used, err
+	var count int64
+	err := r.tx.WithContext(ctx).Table("workspace.team").Where("avatar_asset_id = ?", asset).Limit(1).Count(&count).Error
+	return count > 0, err
 }

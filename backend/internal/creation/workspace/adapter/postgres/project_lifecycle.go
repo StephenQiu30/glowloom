@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application"
 	workspacesource "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application/source"
@@ -69,14 +70,17 @@ func (r lifecycleProjectRow) snapshot() (application.ProjectSnapshot, error) {
 }
 
 func readLifecycleProject(tx *gorm.DB, org, id uuid.UUID, write bool) (application.ProjectSnapshot, error) {
-	query := `SELECT id,org_id,owner_id,initial_canvas_id AS canvas_id,style_key,name,description,aspect_ratio,style_type,style_subtype,style_preset_id,cover_asset_id,resolution,allow_overseas_models,status,is_delete,archived_at,delete_time,purge_after,revision,create_time,update_time,default_models::text AS default_models FROM workspace.project WHERE id=? AND org_id=?`
+	q := tx.Table("workspace.project").
+		Select("id, org_id, owner_id, initial_canvas_id AS canvas_id, style_key, name, description, aspect_ratio, style_type, style_subtype, style_preset_id, cover_asset_id, resolution, allow_overseas_models, status, is_delete, archived_at, delete_time, purge_after, revision, create_time, update_time, default_models::text AS default_models").
+		Where("id = ? AND org_id = ?", id, org)
 	if write {
-		query += ` FOR UPDATE`
+		q = q.Clauses(clause.Locking{Strength: "UPDATE"})
 	} else {
-		query += ` AND NOT is_delete AND status IN ('active','archived') FOR SHARE`
+		q = q.Where("NOT is_delete AND status IN ?", []string{"active", "archived"}).
+			Clauses(clause.Locking{Strength: "SHARE"})
 	}
 	var row lifecycleProjectRow
-	read := tx.Raw(query, id, org).Scan(&row)
+	read := q.Scan(&row)
 	if read.Error != nil {
 		return application.ProjectSnapshot{}, fmt.Errorf("read project lifecycle row: %w", read.Error)
 	}
@@ -109,7 +113,11 @@ func (s *Store) ReadProjectSnapshot(ctx context.Context, actor identityapp.Princ
 			ModifiedAt time.Time
 			Basis      string
 		}
-		if err := tx.Raw(`SELECT COALESCE(a.modified_at,p.create_time) AS modified_at,COALESCE(a.basis,'created') AS basis FROM workspace.project p LEFT JOIN workspace.project_activity a ON a.project_id=p.id WHERE p.id=?`, id).Scan(&activity).Error; err != nil {
+		if err := tx.Table("workspace.project p").
+			Select("COALESCE(a.modified_at, p.create_time) AS modified_at, COALESCE(a.basis, 'created') AS basis").
+			Joins("LEFT JOIN workspace.project_activity a ON a.project_id = p.id").
+			Where("p.id = ?", id).
+			Scan(&activity).Error; err != nil {
 			return err
 		}
 		saved.LastModifiedAt = &activity.ModifiedAt
@@ -148,8 +156,7 @@ func (s *Store) ApplyProjectChange(ctx context.Context, actor identityapp.Princi
 		if err := s.authorizeProject(ctx, tx, actor, input.Patch.ProjectID, true); err != nil {
 			return err
 		}
-		var locked int
-		if err := tx.Raw(`SELECT 1 FROM pg_advisory_xact_lock(69360,hashtext(?))`, actor.ID.String()+":"+input.IdempotencyKey.String()).Scan(&locked).Error; err != nil {
+		if err := advisoryLockKeyed(tx, 69360, actor.ID.String()+":"+input.IdempotencyKey.String()); err != nil {
 			return fmt.Errorf("lock project lifecycle request: %w", err)
 		}
 		current, err := readLifecycleProject(tx, actor.OrgID, input.Patch.ProjectID, true)
@@ -165,8 +172,8 @@ func (s *Store) ApplyProjectChange(ctx context.Context, actor identityapp.Princi
 		}
 		// Read database time after acquiring the project lock. A restore that
 		// waited behind another transaction cannot reuse an earlier deadline check.
-		var lockedAt time.Time
-		if err := tx.Raw(`SELECT clock_timestamp()`).Scan(&lockedAt).Error; err != nil {
+		lockedAt, err := readClockTimestamp(tx)
+		if err != nil {
 			return fmt.Errorf("read locked project time: %w", err)
 		}
 		if lockedAt.After(now) {
@@ -218,11 +225,27 @@ func (s *Store) ApplyProjectChange(ctx context.Context, actor identityapp.Princi
 			saved = current
 			return recordProjectChange(tx, actor, input, fingerprint, saved)
 		}
-		var preset any
+		var preset *uuid.UUID
 		if after.StylePresetID != uuid.Nil {
-			preset = after.StylePresetID
+			id := after.StylePresetID
+			preset = &id
 		}
-		write := tx.Exec(`UPDATE workspace.project SET aspect_ratio=?,name=?,description=?,style_preset_id=?,cover_asset_id=?,allow_overseas_models=?,status=?,is_delete=?,archived_at=?,delete_time=?,purge_after=?,revision=? WHERE id=? AND org_id=? AND revision=?`, after.AspectRatio, after.Name, after.Description, preset, after.CoverAssetID, after.AllowOverseasModels, after.Status, after.IsDelete, after.ArchivedAt, after.DeleteTime, after.PurgeAfter, after.Revision, after.ID, actor.OrgID, current.Project.Revision)
+		write := tx.Table("workspace.project").
+			Where("id = ? AND org_id = ? AND revision = ?", after.ID, actor.OrgID, current.Project.Revision).
+			Updates(map[string]any{
+				"aspect_ratio":          after.AspectRatio,
+				"name":                  after.Name,
+				"description":           after.Description,
+				"style_preset_id":       preset,
+				"cover_asset_id":        after.CoverAssetID,
+				"allow_overseas_models": after.AllowOverseasModels,
+				"status":                after.Status,
+				"is_delete":             after.IsDelete,
+				"archived_at":           after.ArchivedAt,
+				"delete_time":           after.DeleteTime,
+				"purge_after":           after.PurgeAfter,
+				"revision":              after.Revision,
+			})
 		if write.Error != nil {
 			return fmt.Errorf("persist project lifecycle: %w", write.Error)
 		}
@@ -235,7 +258,7 @@ func (s *Store) ApplyProjectChange(ctx context.Context, actor identityapp.Princi
 			}
 		}
 		for _, event := range events {
-			result := tx.Exec(`INSERT INTO infra.outbox(id,topic,partition_key,payload) VALUES(?,?,?,?::jsonb)`, event.ID, event.Topic, event.PartitionKey, string(event.Payload))
+			result := insertOutboxEvent(tx, event.ID, event.Topic, event.PartitionKey, event.Payload)
 			if result.Error != nil {
 				return fmt.Errorf("persist project lifecycle event: %w", result.Error)
 			}

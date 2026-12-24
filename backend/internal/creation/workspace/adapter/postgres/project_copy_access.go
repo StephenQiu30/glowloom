@@ -6,6 +6,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application"
 	workspacesource "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application/source"
@@ -51,7 +52,7 @@ func (s *ProjectCopyAccessStore) Authorize(ctx context.Context, actor identityap
 			return err
 		}
 		var row struct{ OwnerScopeID uuid.UUID }
-		if err := tx.Raw(`SELECT owner_scope_id FROM workspace.project_copy_job WHERE id=?`, binding.JobID).Scan(&row).Error; err != nil {
+		if err := tx.Table("workspace.project_copy_job").Select("owner_scope_id").Where("id = ?", binding.JobID).Scan(&row).Error; err != nil {
 			return err
 		}
 		scope = row.OwnerScopeID
@@ -62,7 +63,12 @@ func (s *ProjectCopyAccessStore) Authorize(ctx context.Context, actor identityap
 		Status   string
 		IsDelete bool
 	}
-	read := tx.Raw(`SELECT id,revision,status,is_delete FROM workspace.project WHERE org_id=? AND owner_scope_id=? AND id IN (?,?) ORDER BY id FOR UPDATE`, binding.OrgID, scope, binding.SourceProjectID, binding.TargetProjectID).Scan(&projects)
+	read := tx.Table("workspace.project").
+		Select("id, revision, status, is_delete").
+		Where("org_id = ? AND owner_scope_id = ? AND id IN ?", binding.OrgID, scope, []uuid.UUID{binding.SourceProjectID, binding.TargetProjectID}).
+		Order("id").
+		Clauses(clause.Locking{Strength: "UPDATE"}).
+		Scan(&projects)
 	if read.Error != nil {
 		return fmt.Errorf("lock copying project scope: %w", read.Error)
 	}

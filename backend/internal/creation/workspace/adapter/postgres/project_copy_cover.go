@@ -5,6 +5,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application"
 	workspacesource "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application/source"
@@ -19,7 +20,11 @@ func verifyCopyProjectCover(ctx context.Context, tx *gorm.DB, actor identityapp.
 		return err
 	}
 	var actual struct{ CoverAssetID *uuid.UUID }
-	read := tx.Raw(`SELECT cover_asset_id FROM workspace.project WHERE id=? AND org_id=? AND status='copying' AND NOT is_delete FOR SHARE`, job.TargetProjectID, job.OrgID).Scan(&actual)
+	read := tx.Table("workspace.project").
+		Select("cover_asset_id").
+		Where("id = ? AND org_id = ? AND status = ? AND NOT is_delete", job.TargetProjectID, job.OrgID, "copying").
+		Clauses(clause.Locking{Strength: "SHARE"}).
+		Scan(&actual)
 	if read.Error != nil {
 		return read.Error
 	}
@@ -51,7 +56,10 @@ func bindCopyProjectCover(ctx context.Context, tx *gorm.DB, actor identityapp.Pr
 	if err := owner.Verify(ctx, actor, copyMediaBinding(job), frozen.Target.CoverAssetID, frozen.Target.CoverAssetID); err != nil {
 		return err
 	}
-	written := tx.Exec(`UPDATE workspace.project SET cover_asset_id=? WHERE id=? AND org_id=? AND status='copying' AND NOT is_delete AND cover_asset_id IS NULL`, frozen.Target.CoverAssetID, job.TargetProjectID, job.OrgID)
+	written := tx.Table("workspace.project").
+		Where("id = ? AND org_id = ? AND status = ? AND NOT is_delete AND cover_asset_id IS NULL",
+			job.TargetProjectID, job.OrgID, "copying").
+		Update("cover_asset_id", frozen.Target.CoverAssetID)
 	if written.Error != nil {
 		return written.Error
 	}

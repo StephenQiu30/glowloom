@@ -51,13 +51,24 @@ func (g *MediaReferenceGuard) HasMediaReferences(ctx context.Context, actor appl
 	// text. The current project lock serializes owning history writers. Keep
 	// nested LoadVersion reads on a free connection, rather than an open Rows.
 	var history struct{ Facts, Bytes, MaxBytes int64 }
-	budget := tx.Raw(`SELECT count(*) AS facts,coalesce(sum(payload_bytes),0) AS bytes,coalesce(max(payload_bytes),0) AS max_bytes FROM (
- SELECT octet_length(content::text)::bigint+coalesce(octet_length(result_source::text),0) AS payload_bytes FROM bible.character_version WHERE org_id=? AND project_id=?
- UNION ALL SELECT octet_length(name)::bigint+octet_length(description)+coalesce(octet_length(applies_to::text),0) FROM bible.look_version WHERE org_id=? AND project_id=?
- UNION ALL SELECT octet_length(row_to_json(r)::text)::bigint FROM bible.reference_version r WHERE org_id=? AND project_id=?
- UNION ALL SELECT octet_length(content::text)::bigint+octet_length(source_kind) FROM bible.voice_version WHERE org_id=? AND project_id=?
- LIMIT ?
-) retained`, actor.OrgID, project, actor.OrgID, project, actor.OrgID, project, actor.OrgID, project, maxMediaReferenceFacts+1).Scan(&history)
+	charBytes := tx.Table("bible.character_version").
+		Select("octet_length(content::text)::bigint + coalesce(octet_length(result_source::text), 0) AS payload_bytes").
+		Where("org_id = ? AND project_id = ?", actor.OrgID, project)
+	lookBytes := tx.Table("bible.look_version").
+		Select("octet_length(name)::bigint + octet_length(description) + coalesce(octet_length(applies_to::text), 0) AS payload_bytes").
+		Where("org_id = ? AND project_id = ?", actor.OrgID, project)
+	refBytes := tx.Table("bible.reference_version AS r").
+		Select("octet_length(row_to_json(r)::text)::bigint AS payload_bytes").
+		Where("org_id = ? AND project_id = ?", actor.OrgID, project)
+	voiceBytes := tx.Table("bible.voice_version").
+		Select("octet_length(content::text)::bigint + octet_length(source_kind) AS payload_bytes").
+		Where("org_id = ? AND project_id = ?", actor.OrgID, project)
+	retained := tx.Table("(? UNION ALL ? UNION ALL ? UNION ALL ?) AS all_facts", charBytes, lookBytes, refBytes, voiceBytes).
+		Select("payload_bytes").
+		Limit(maxMediaReferenceFacts + 1)
+	budget := tx.Table("(?) AS retained", retained).
+		Select("count(*) AS facts, coalesce(sum(payload_bytes), 0) AS bytes, coalesce(max(payload_bytes), 0) AS max_bytes").
+		Scan(&history)
 	if budget.Error != nil {
 		return false, budget.Error
 	}
@@ -65,7 +76,12 @@ func (g *MediaReferenceGuard) HasMediaReferences(ctx context.Context, actor appl
 		return false, application.ErrUnavailable
 	}
 	var versions []struct{ ID uuid.UUID }
-	if err := tx.Raw(`SELECT id FROM bible.character_version WHERE org_id=? AND project_id=? ORDER BY id LIMIT ?`, actor.OrgID, project, maxMediaReferenceFacts+1).Scan(&versions).Error; err != nil {
+	if err := tx.Table("bible.character_version").
+		Select("id").
+		Where("org_id = ? AND project_id = ?", actor.OrgID, project).
+		Order("id").
+		Limit(maxMediaReferenceFacts + 1).
+		Scan(&versions).Error; err != nil {
 		return false, err
 	}
 	if len(versions) > maxMediaReferenceFacts {

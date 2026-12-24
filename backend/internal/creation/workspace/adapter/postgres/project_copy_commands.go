@@ -9,12 +9,13 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application"
 	workspacesource "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application/source"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/domain"
-
 	identityapp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
 
 // Change persists one cancellation/retry command and its original result for replay.
@@ -34,8 +35,7 @@ func (s *ProjectCopyStore) Change(ctx context.Context, actor identityapp.Princip
 	fingerprint := hex.EncodeToString(digest[:])
 	var saved domain.ProjectCopyJob
 	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var locked int
-		if err := tx.Raw(`SELECT 1 FROM pg_advisory_xact_lock(69360,hashtext(?))`, actor.ScopeID.String()+":"+actor.ID.String()+":"+key.String()).Scan(&locked).Error; err != nil {
+		if err := advisoryLockKeyed(tx, 69360, actor.ScopeID.String()+":"+actor.ID.String()+":"+key.String()); err != nil {
 			return err
 		}
 		before, err := s.authorizedCopy(ctx, tx, actor, id, true, false)
@@ -47,9 +47,12 @@ func (s *ProjectCopyStore) Change(ctx context.Context, actor identityapp.Princip
 		}
 		var recorded struct {
 			RequestSHA256 string
-			ResponseBody  []byte
+			ResponseBody  platformdb.JSONB
 		}
-		read := tx.Raw(`SELECT request_sha256,response_body FROM workspace.project_copy_command WHERE actor_id=? AND idem_key=?`, actor.ID, key).Scan(&recorded)
+		read := tx.Table("workspace.project_copy_command").
+			Select("request_sha256, response_body").
+			Where("actor_id = ? AND idem_key = ?", actor.ID, key).
+			Scan(&recorded)
 		if read.Error != nil {
 			return read.Error
 		}
@@ -59,11 +62,13 @@ func (s *ProjectCopyStore) Change(ctx context.Context, actor identityapp.Princip
 			}
 			return nil
 		}
-		var existing int
-		if err := tx.Raw(`SELECT 1 FROM infra.idempotency_record WHERE actor_id=? AND idem_key=? AND NOT is_delete AND expires_at>statement_timestamp()`, actor.ID, key.String()).Scan(&existing).Error; err != nil {
+		var existing int64
+		if err := tx.Table("infra.idempotency_record").
+			Where("actor_id = ? AND idem_key = ? AND NOT is_delete AND expires_at > statement_timestamp()", actor.ID, key.String()).
+			Limit(1).Count(&existing).Error; err != nil {
 			return err
 		}
-		if existing == 1 {
+		if existing > 0 {
 			return workspacesource.ErrIdempotencyConflict
 		}
 		if before.Revision != expected {
@@ -97,10 +102,36 @@ func (s *ProjectCopyStore) Change(ctx context.Context, actor identityapp.Princip
 		if err != nil {
 			return err
 		}
-		if err := tx.Exec(`INSERT INTO workspace.project_copy_command(id,copy_job_id,actor_id,idem_key,request_sha256,response_body) VALUES(?,?,?,?,?,?::jsonb)`, uuid.New(), saved.ID, actor.ID, key, fingerprint, string(response)).Error; err != nil {
+		if err := tx.Create(&projectCopyCommandRecord{
+			ID:            uuid.New(),
+			CopyJobID:     saved.ID,
+			ActorID:       actor.ID,
+			IdemKey:       key,
+			RequestSHA256: fingerprint,
+			ResponseBody:  platformdb.JSONB(response),
+		}).Error; err != nil {
 			return err
 		}
-		return tx.Exec(`INSERT INTO infra.idempotency_record(id,actor_id,idem_key,request_hash,status_code,response_body,expires_at) VALUES(?,?,?,?,202,?::jsonb,statement_timestamp()+interval '24 hours') ON CONFLICT(service_owner,actor_id,idem_key) DO UPDATE SET request_hash=excluded.request_hash,status_code=202,response_body=excluded.response_body,expires_at=excluded.expires_at,is_delete=false,update_time=statement_timestamp()`, uuid.New(), actor.ID, key.String(), fingerprint, string(response)).Error
+		return tx.Select("id", "actor_id", "idem_key", "request_hash", "status_code", "response_body", "expires_at").
+			Clauses(clause.OnConflict{
+				Columns: []clause.Column{{Name: "service_owner"}, {Name: "actor_id"}, {Name: "idem_key"}},
+				DoUpdates: clause.Assignments(map[string]any{
+					"request_hash":  gorm.Expr("excluded.request_hash"),
+					"status_code":   202,
+					"response_body": gorm.Expr("excluded.response_body"),
+					"expires_at":    gorm.Expr("excluded.expires_at"),
+					"is_delete":     false,
+					"update_time":   gorm.Expr("statement_timestamp()"),
+				}),
+			}).Create(&idempotencyRecord{
+			ID:           uuid.New(),
+			ActorID:      actor.ID,
+			IdemKey:      key.String(),
+			RequestHash:  fingerprint,
+			StatusCode:   202,
+			ResponseBody: platformdb.JSONB(response),
+			ExpiresAt:    time.Now().UTC().Add(24 * time.Hour),
+		}).Error
 	})
 	return saved, err
 }
@@ -110,9 +141,12 @@ func (s *ProjectCopyStore) HasInflightWork(ctx context.Context, actor identityap
 	if s == nil || s.db == nil || actor.OrgID == uuid.Nil || projectID == uuid.Nil {
 		return false, workspacesource.ErrProjectDependencyUnavailable
 	}
-	var present bool
-	err := s.db.WithContext(ctx).Raw(`SELECT EXISTS(SELECT 1 FROM workspace.project_copy_job WHERE org_id=? AND (source_project_id=? OR target_project_id=?) AND status NOT IN ('succeeded','cancelled'))`, actor.OrgID, projectID, projectID).Scan(&present).Error
-	return present, err
+	var count int64
+	err := s.db.WithContext(ctx).Table("workspace.project_copy_job").
+		Where("org_id = ? AND (source_project_id = ? OR target_project_id = ?) AND status NOT IN ?",
+			actor.OrgID, projectID, projectID, []string{"succeeded", "cancelled"}).
+		Limit(1).Count(&count).Error
+	return count > 0, err
 }
 
 var _ application.ProjectCopyAdmissionStore = (*ProjectCopyStore)(nil)

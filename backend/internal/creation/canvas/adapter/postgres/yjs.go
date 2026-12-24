@@ -13,7 +13,81 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/domain"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
+
+type collabCheckpointRow struct {
+	ID         uuid.UUID `gorm:"column:id"`
+	DocumentID uuid.UUID `gorm:"column:document_id"`
+	State      []byte    `gorm:"column:state"`
+}
+
+func (collabCheckpointRow) TableName() string { return "canvas.collab_checkpoint" }
+
+type collabDocumentRow struct {
+	DocumentID      uuid.UUID `gorm:"column:document_id"`
+	Epoch           uuid.UUID `gorm:"column:epoch"`
+	WriterTerm      int64     `gorm:"column:writer_term"`
+	CommitSeq       int64     `gorm:"column:commit_seq"`
+	GuardSince      int64     `gorm:"column:guard_since"`
+	ContentRevision int64     `gorm:"column:content_revision"`
+	StateID         uuid.UUID `gorm:"column:state_id"`
+	GraphHash       string    `gorm:"column:graph_hash"`
+}
+
+func (collabDocumentRow) TableName() string { return "canvas.collab_document" }
+
+type collabReceiptRow struct {
+	DocumentID   uuid.UUID        `gorm:"column:document_id"`
+	Epoch        uuid.UUID        `gorm:"column:epoch"`
+	ActorID      uuid.UUID        `gorm:"column:actor_id"`
+	SessionID    uuid.UUID        `gorm:"column:session_id"`
+	UpdateID     uuid.UUID        `gorm:"column:update_id"`
+	RequestHash  string           `gorm:"column:request_hash"`
+	ResponseBody platformdb.JSONB `gorm:"column:response_body"`
+}
+
+func (collabReceiptRow) TableName() string { return "canvas.collab_receipt" }
+
+type collabUpdateRow struct {
+	DocumentID      uuid.UUID `gorm:"column:document_id"`
+	Epoch           uuid.UUID `gorm:"column:epoch"`
+	CommitSeq       int64     `gorm:"column:commit_seq"`
+	ContentRevision int64     `gorm:"column:content_revision"`
+	ActorID         uuid.UUID `gorm:"column:actor_id"`
+	SessionID       uuid.UUID `gorm:"column:session_id"`
+	UpdateID        uuid.UUID `gorm:"column:update_id"`
+	PayloadHash     string    `gorm:"column:payload_hash"`
+	UpdateBytes     []byte    `gorm:"column:update_bytes"`
+}
+
+func (collabUpdateRow) TableName() string { return "canvas.collab_update" }
+
+type collabVersionRow struct {
+	ID           uuid.UUID        `gorm:"column:id"`
+	DocumentID   uuid.UUID        `gorm:"column:document_id"`
+	Epoch        uuid.UUID        `gorm:"column:epoch"`
+	Revision     int64            `gorm:"column:revision"`
+	DocumentJSON platformdb.JSONB `gorm:"column:document_json"`
+	ActorID      uuid.UUID        `gorm:"column:actor_id"`
+	Reason       string           `gorm:"column:reason"`
+	WriterTerm   int64            `gorm:"column:writer_term"`
+	CommitSeq    int64            `gorm:"column:commit_seq"`
+	StateID      uuid.UUID        `gorm:"column:state_id"`
+	GraphHash    string           `gorm:"column:graph_hash"`
+}
+
+func (collabVersionRow) TableName() string { return "canvas.collab_version" }
+
+// setYjsDocumentID uses PostgreSQL-only transaction-local set_config that cannot be expressed with GORM query builders.
+func setYjsDocumentID(tx *gorm.DB, id uuid.UUID) error {
+	return tx.Exec(`SELECT set_config('glowloom.yjs_document_id', ?, true)`, id.String()).Error
+}
+
+// setYjsConflictDocumentID uses PostgreSQL-only transaction-local set_config that cannot be expressed with GORM query builders.
+func setYjsConflictDocumentID(tx *gorm.DB, id uuid.UUID) error {
+	return tx.Exec(`SELECT set_config('glowloom.yjs_conflict_document_id', ?, true)`, id.String()).Error
+}
 
 type yjsRow struct {
 	DocumentID      uuid.UUID
@@ -29,11 +103,19 @@ type yjsRow struct {
 
 func loadYjsRow(tx *gorm.DB, id uuid.UUID, includeState bool) (yjsRow, error) {
 	var row yjsRow
-	query := `SELECT document_id,epoch,writer_term,commit_seq,content_revision,state_id,graph_hash,guard_since FROM canvas.collab_document WHERE document_id=?`
+	var err error
 	if includeState {
-		query = `SELECT d.document_id,d.epoch,d.writer_term,d.commit_seq,d.content_revision,d.state_id,c.state,d.graph_hash,d.guard_since FROM canvas.collab_document d JOIN canvas.collab_checkpoint c ON c.document_id=d.document_id AND c.id=d.state_id WHERE d.document_id=?`
+		err = tx.Table("canvas.collab_document AS d").
+			Select("d.document_id, d.epoch, d.writer_term, d.commit_seq, d.content_revision, d.state_id, c.state, d.graph_hash, d.guard_since").
+			Joins("JOIN canvas.collab_checkpoint AS c ON c.document_id = d.document_id AND c.id = d.state_id").
+			Where("d.document_id = ?", id).
+			Scan(&row).Error
+	} else {
+		err = tx.Table("canvas.collab_document").
+			Select("document_id, epoch, writer_term, commit_seq, content_revision, state_id, graph_hash, guard_since").
+			Where("document_id = ?", id).
+			Scan(&row).Error
 	}
-	err := tx.Raw(query, id).Scan(&row).Error
 	return row, err
 }
 func yjsHash(input application.YjsUpdate) string {
@@ -45,7 +127,11 @@ func yjsReceipt(tx *gorm.DB, a identity.Principal, id uuid.UUID, input applicati
 		RequestHash  string
 		ResponseBody []byte
 	}
-	result := tx.Raw(`SELECT request_hash,response_body-'projection_delta' AS response_body FROM canvas.collab_receipt WHERE document_id=? AND epoch=? AND actor_id=? AND session_id=? AND update_id=?`, id, input.Epoch, a.ID, input.SessionID, input.UpdateID).Scan(&row)
+	result := tx.Table("canvas.collab_receipt").
+		Select("request_hash, response_body - 'projection_delta' AS response_body").
+		Where("document_id = ? AND epoch = ? AND actor_id = ? AND session_id = ? AND update_id = ?",
+			id, input.Epoch, a.ID, input.SessionID, input.UpdateID).
+		Scan(&row)
 	if result.Error != nil {
 		return nil, result.Error
 	}
@@ -79,7 +165,15 @@ func storeYjsReceipt(tx *gorm.DB, a identity.Principal, id uuid.UUID, input appl
 	if err != nil {
 		return err
 	}
-	return tx.Exec(`INSERT INTO canvas.collab_receipt(document_id,epoch,actor_id,session_id,update_id,request_hash,response_body) VALUES(?,?,?,?,?,?,?::jsonb)`, id, input.Epoch, a.ID, input.SessionID, input.UpdateID, yjsHash(input), string(body)).Error
+	return tx.Create(&collabReceiptRow{
+		DocumentID:   id,
+		Epoch:        input.Epoch,
+		ActorID:      a.ID,
+		SessionID:    input.SessionID,
+		UpdateID:     input.UpdateID,
+		RequestHash:  yjsHash(input),
+		ResponseBody: platformdb.JSONB(body),
+	}).Error
 }
 
 // ReadYjsHead rechecks authority and compares scalar revisions without locking the document.
@@ -102,7 +196,11 @@ func (s *Store) ReadYjsChanges(ctx context.Context, a identity.Principal, id uui
 		if err != nil {
 			return err
 		}
-		result := tx.Raw(`SELECT c.epoch,c.commit_seq,d.revision FROM canvas.document d LEFT JOIN canvas.collab_document c ON c.document_id=d.id WHERE d.id=? AND d.project_id=? AND NOT d.is_delete`, id, project).Scan(&head)
+		result := tx.Table("canvas.document AS d").
+			Select("c.epoch, c.commit_seq, d.revision").
+			Joins("LEFT JOIN canvas.collab_document AS c ON c.document_id = d.id").
+			Where("d.id = ? AND d.project_id = ? AND NOT d.is_delete", id, project).
+			Scan(&head)
 		if result.Error != nil {
 			return result.Error
 		}
@@ -144,7 +242,12 @@ func (s *Store) LoadYjs(ctx context.Context, a identity.Principal, id uuid.UUID)
 			return fmt.Errorf("collaboration projection drift")
 		}
 		var deleted []nodeRow
-		if err := tx.Raw(`SELECT id,title,node_type,node_action,ref_type,ref_id,config,x,y,width,height,parent_id,z_index,last_operation_id,COALESCE(input_revision,0) AS input_revision,content_version FROM canvas.node WHERE document_id=? AND is_delete ORDER BY update_time DESC LIMIT 128`, id).Scan(&deleted).Error; err != nil {
+		if err := tx.Table("canvas.node").
+			Select("id, title, node_type, node_action, ref_type, ref_id, config, x, y, width, height, parent_id, z_index, last_operation_id, COALESCE(input_revision, 0) AS input_revision, content_version").
+			Where("document_id = ? AND is_delete", id).
+			Order("update_time DESC").
+			Limit(128).
+			Scan(&deleted).Error; err != nil {
 			return err
 		}
 		tombstones := domain.Document{}
@@ -189,8 +292,23 @@ func (s *Store) InitializeYjs(ctx context.Context, a identity.Principal, base ap
 			return fmt.Errorf("initial collaboration projection differs from source")
 		}
 		stateID := uuid.New()
-		if err := tx.Exec(`WITH checkpoint AS (INSERT INTO canvas.collab_checkpoint(id,document_id,state) VALUES(?,?,?) RETURNING id)
-INSERT INTO canvas.collab_document(document_id,epoch,writer_term,commit_seq,guard_since,content_revision,state_id,graph_hash) SELECT ?,?,?,0,0,?,id,? FROM checkpoint`, stateID, id, candidate.State, id, base.Epoch, base.WriterTerm, doc.Revision, candidate.GraphHash).Error; err != nil {
+		if err := tx.Create(&collabCheckpointRow{
+			ID:         stateID,
+			DocumentID: id,
+			State:      candidate.State,
+		}).Error; err != nil {
+			return err
+		}
+		if err := tx.Create(&collabDocumentRow{
+			DocumentID:      id,
+			Epoch:           base.Epoch,
+			WriterTerm:      int64(base.WriterTerm),
+			CommitSeq:       0,
+			GuardSince:      0,
+			ContentRevision: doc.Revision,
+			StateID:         stateID,
+			GraphHash:       candidate.GraphHash,
+		}).Error; err != nil {
 			return err
 		}
 		if err := recordYjsVersion(tx, doc, base.Epoch, a.ID, "migration"); err != nil {
@@ -313,7 +431,7 @@ func (s *Store) CommitYjs(ctx context.Context, a identity.Principal, base applic
 			if err := tx.SavePoint("yjs_projection").Error; err != nil {
 				return err
 			}
-			if err := tx.Exec(`SELECT set_config('glowloom.yjs_document_id',?,true)`, id.String()).Error; err != nil {
+			if err := setYjsDocumentID(tx, id); err != nil {
 				return err
 			}
 			revision, err = s.persistYjsProjection(ctx, tx, a, doc, input, plan, restore)
@@ -328,7 +446,7 @@ func (s *Store) CommitYjs(ctx context.Context, a identity.Principal, base applic
 			}
 		}
 		if candidate.Projection.Name != doc.Name {
-			if err := tx.Exec(`SELECT set_config('glowloom.yjs_document_id',?,true)`, id.String()).Error; err != nil {
+			if err := setYjsDocumentID(tx, id); err != nil {
 				return err
 			}
 			nested := *s
@@ -380,17 +498,41 @@ func (s *Store) CommitYjs(ctx context.Context, a identity.Principal, base applic
 // publish exactly one accepted binary update and the same fenced outbox event.
 func commitYjsHead(tx *gorm.DB, a identity.Principal, row yjsRow, project uuid.UUID, input application.YjsUpdate, seq, revision int64, nextID uuid.UUID, state []byte, hash string, applied []byte, groups *application.YjsConflictGroups) error {
 	id := row.DocumentID
-	if err := tx.Exec(`SELECT set_config('glowloom.yjs_conflict_document_id',?,true)`, id.String()).Error; err != nil {
+	if err := setYjsConflictDocumentID(tx, id); err != nil {
 		return err
 	}
-	if err := tx.Exec(`WITH checkpoint AS (INSERT INTO canvas.collab_checkpoint(id,document_id,state) VALUES(?,?,?) RETURNING id)
-UPDATE canvas.collab_document SET commit_seq=?,content_revision=?,state_id=checkpoint.id,graph_hash=?,updated_at=clock_timestamp() FROM checkpoint WHERE document_id=?`, nextID, id, state, seq, revision, hash, id).Error; err != nil {
+	if err := tx.Create(&collabCheckpointRow{
+		ID:         nextID,
+		DocumentID: id,
+		State:      state,
+	}).Error; err != nil {
+		return err
+	}
+	if err := tx.Table("canvas.collab_document").
+		Where("document_id = ?", id).
+		Updates(map[string]any{
+			"commit_seq":       seq,
+			"content_revision": revision,
+			"state_id":         nextID,
+			"graph_hash":       hash,
+			"updated_at":       gorm.Expr("clock_timestamp()"),
+		}).Error; err != nil {
 		return err
 	}
 	if err := pruneYjsCheckpoint(tx, id, row.StateID); err != nil {
 		return err
 	}
-	if err := tx.Exec(`INSERT INTO canvas.collab_update(document_id,epoch,commit_seq,content_revision,actor_id,session_id,update_id,payload_hash,update_bytes) VALUES(?,?,?,?,?,?,?,?,?)`, id, input.Epoch, seq, revision, a.ID, input.SessionID, input.UpdateID, input.PayloadHash, applied).Error; err != nil {
+	if err := tx.Create(&collabUpdateRow{
+		DocumentID:      id,
+		Epoch:           input.Epoch,
+		CommitSeq:       seq,
+		ContentRevision: revision,
+		ActorID:         a.ID,
+		SessionID:       input.SessionID,
+		UpdateID:        input.UpdateID,
+		PayloadHash:     input.PayloadHash,
+		UpdateBytes:     applied,
+	}).Error; err != nil {
 		return err
 	}
 	if err := writeYjsFieldVersions(tx, a.ID, id, input, seq, groups); err != nil {

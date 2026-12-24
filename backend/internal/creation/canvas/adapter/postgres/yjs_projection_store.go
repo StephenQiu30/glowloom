@@ -16,7 +16,22 @@ import (
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 	media "github.com/StephenQiu30/glowloom-server/backend/internal/media/application"
 	canvascontract "github.com/StephenQiu30/glowloom-server/backend/internal/media/contract"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
+
+type commandLogRow struct {
+	ID               uuid.UUID        `gorm:"column:id"`
+	DocumentID       uuid.UUID        `gorm:"column:document_id"`
+	Revision         int64            `gorm:"column:revision"`
+	Commands         platformdb.JSONB `gorm:"column:commands"`
+	CreateBy         uuid.UUID        `gorm:"column:create_by"`
+	OpID             string           `gorm:"column:op_id"`
+	BaseRevision     int64            `gorm:"column:base_revision"`
+	OperationVersion int              `gorm:"column:operation_version"`
+	ClientID         *uuid.UUID       `gorm:"column:client_id"`
+}
+
+func (commandLogRow) TableName() string { return "canvas.command_log" }
 
 // projectionLog records accepted business effects for retention and deletion proof.
 // Historical command_log rows remain readable, but are never transformed/replayed.
@@ -95,7 +110,7 @@ func (s *Store) persistYjsProjection(ctx context.Context, tx *gorm.DB, a identit
 		}
 		return 0, err
 	}
-	if err := tx.Exec(`UPDATE canvas.document SET operation_version=1 WHERE id=?`, id).Error; err != nil {
+	if err := tx.Table("canvas.document").Where("id = ?", id).Update("operation_version", 1).Error; err != nil {
 		return 0, err
 	}
 	if err := saveInputs(tx, a.ID, candidate.Inputs); err != nil {
@@ -153,13 +168,29 @@ func (s *Store) recordProjection(ctx context.Context, tx *gorm.DB, a identity.Pr
 	}
 	// Check the expanded jsonb representation on the exact value inserted.
 	// Do not send the entire audit payload to PostgreSQL twice.
-	write := tx.Exec(`INSERT INTO canvas.command_log(id,document_id,revision,commands,create_by,op_id,base_revision,operation_version,client_id)
-SELECT ?,?,?,body,?,?,?,1,? FROM (SELECT ?::jsonb AS body) AS audit WHERE octet_length(body::text)<=?`,
-		logID, id, updated.Revision, a.ID, key, doc.Revision, input.SessionID, string(body), maxMediaReferencePayloadBytes)
+	sessionID := input.SessionID
+	write := tx.Create(&commandLogRow{
+		ID:               logID,
+		DocumentID:       id,
+		Revision:         updated.Revision,
+		Commands:         platformdb.JSONB(body),
+		CreateBy:         a.ID,
+		OpID:             key,
+		BaseRevision:     doc.Revision,
+		OperationVersion: 1,
+		ClientID:         &sessionID,
+	})
 	if write.Error != nil {
 		return 0, write.Error
 	}
-	if write.RowsAffected != 1 {
+	var expandedBytes int64
+	if err := tx.Table("canvas.command_log").
+		Select("octet_length(commands::text)").
+		Where("id = ?", logID).
+		Scan(&expandedBytes).Error; err != nil {
+		return 0, err
+	}
+	if expandedBytes > maxMediaReferencePayloadBytes {
 		return 0, &domain.OperationError{Code: "operation_too_large"}
 	}
 	return updated.Revision, nil
@@ -187,11 +218,13 @@ func (s *Store) projectionIdentities(tx *gorm.DB, doc domain.Document, ops []dom
 			var used int
 			// State the partial index predicate explicitly. A generic plan
 			// cannot infer the operation type from the bound JSON needle.
-			if err := tx.Raw(`SELECT 1 FROM canvas.command_log
-WHERE document_id=? AND operation_version=1 AND (
-    commands @> '{"operations":[{"type":"create_node"}]}'::jsonb OR
-    commands @> '{"operations":[{"type":"connect"}]}'::jsonb
-) AND commands @> ?::jsonb LIMIT 1`, doc.ID, string(needle)).Scan(&used).Error; err != nil {
+			if err := tx.Table("canvas.command_log").
+				Select("1").
+				Where("document_id = ? AND operation_version = 1", doc.ID).
+				Where(`commands @> '{"operations":[{"type":"create_node"}]}'::jsonb OR commands @> '{"operations":[{"type":"connect"}]}'::jsonb`).
+				Where("commands @> ?::jsonb", platformdb.JSONB(needle)).
+				Limit(1).
+				Scan(&used).Error; err != nil {
 				return err
 			}
 			if used == 1 {
@@ -199,7 +232,7 @@ WHERE document_id=? AND operation_version=1 AND (
 			}
 			var count int64
 			// table is a closed constant selected above, never client SQL.
-			if err := tx.Raw("SELECT count(*) FROM "+table+" WHERE id=?", id).Scan(&count).Error; err != nil {
+			if err := tx.Table(table).Where("id = ?", id).Count(&count).Error; err != nil {
 				return err
 			}
 			if count > 0 {

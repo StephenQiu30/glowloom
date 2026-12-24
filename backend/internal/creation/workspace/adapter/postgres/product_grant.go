@@ -12,11 +12,13 @@ import (
 )
 
 func ownBrief(tx *gorm.DB, actor, project, brief uuid.UUID) error {
-	var found bool
-	if err := tx.Raw("SELECT EXISTS (SELECT 1 FROM workspace.product_brief WHERE id=? AND project_id=? AND actor_id=?)", brief, project, actor).Row().Scan(&found); err != nil {
+	var count int64
+	if err := tx.Table("workspace.product_brief").
+		Where("id = ? AND project_id = ? AND actor_id = ?", brief, project, actor).
+		Limit(1).Count(&count).Error; err != nil {
 		return fmt.Errorf("check product author: %w", err)
 	}
-	if !found {
+	if count == 0 {
 		return app.ErrBriefUnavailable
 	}
 	return nil
@@ -60,11 +62,13 @@ func (s *ProductCatalog) Share(ctx context.Context, actor identity.Principal, pr
 			_, err = s.ReadLocked(ctx, tx, in.TargetProjectID, id)
 			return err
 		}
-		var duplicate bool
-		if err := tx.Raw("SELECT EXISTS (SELECT 1 FROM workspace.product_placement WHERE brief_id=? AND project_id=? AND withdrawn_at IS NULL)", brief, in.TargetProjectID).Row().Scan(&duplicate); err != nil {
+		var dupCount int64
+		if err := tx.Table("workspace.product_placement").
+			Where("brief_id = ? AND project_id = ? AND withdrawn_at IS NULL", brief, in.TargetProjectID).
+			Limit(1).Count(&dupCount).Error; err != nil {
 			return fmt.Errorf("check active product placement: %w", err)
 		}
-		if duplicate {
+		if dupCount > 0 {
 			return app.ErrBriefConflict
 		}
 		approved, err := s.image(ctx, tx, project, source.ImageID, source.ImageRevision)
@@ -96,7 +100,11 @@ func (s *ProductCatalog) Placements(ctx context.Context, actor identity.Principa
 		if err := ownBrief(tx, actor.ID, project, brief); err != nil {
 			return err
 		}
-		if err := tx.Raw("SELECT id,project_id FROM workspace.product_placement WHERE brief_id=? AND id<>brief_id AND withdrawn_at IS NULL ORDER BY id", brief).Scan(&out).Error; err != nil {
+		if err := tx.Table("workspace.product_placement").
+			Select("id, project_id").
+			Where("brief_id = ? AND id <> brief_id AND withdrawn_at IS NULL", brief).
+			Order("id").
+			Scan(&out).Error; err != nil {
 			return fmt.Errorf("list product placements: %w", err)
 		}
 		return nil
@@ -114,14 +122,21 @@ func (s *ProductCatalog) Withdraw(ctx context.Context, actor identity.Principal,
 		if err := ownBrief(tx, actor.ID, project, brief); err != nil {
 			return err
 		}
-		var exists bool
-		if err := tx.Raw("SELECT EXISTS (SELECT 1 FROM workspace.product_placement WHERE id=? AND brief_id=?)", id, brief).Row().Scan(&exists); err != nil {
+		var existsCount int64
+		if err := tx.Table("workspace.product_placement").
+			Where("id = ? AND brief_id = ?", id, brief).
+			Limit(1).Count(&existsCount).Error; err != nil {
 			return fmt.Errorf("check placement to withdraw: %w", err)
 		}
-		if !exists {
+		if existsCount == 0 {
 			return app.ErrBriefUnavailable
 		}
-		if err := tx.Exec("UPDATE workspace.product_placement SET withdrawn_at=now(),withdrawn_by=? WHERE brief_id=? AND (id=? OR brief_id=?) AND withdrawn_at IS NULL", actor.ID, brief, id, id).Error; err != nil {
+		if err := tx.Table("workspace.product_placement").
+			Where("brief_id = ? AND (id = ? OR brief_id = ?) AND withdrawn_at IS NULL", brief, id, id).
+			Updates(map[string]any{
+				"withdrawn_at": gorm.Expr("now()"),
+				"withdrawn_by": actor.ID,
+			}).Error; err != nil {
 			return fmt.Errorf("withdraw product placement: %w", err)
 		}
 		return nil

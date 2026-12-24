@@ -23,5 +23,5 @@ func copyAudit(tx *gorm.DB, job domain.ProjectCopyJob, actor identityapp.Princip
 	if err != nil {
 		return err
 	}
-	return tx.Exec(`INSERT INTO infra.outbox(id,topic,partition_key,payload)VALUES(?,?,?,?::jsonb)`, id, topic, job.SourceProjectID.String(), string(payload)).Error
+	return insertOutboxEvent(tx, id, topic, job.SourceProjectID.String(), payload).Error
 }

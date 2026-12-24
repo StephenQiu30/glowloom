@@ -67,8 +67,11 @@ func checkpointBytes(tx *gorm.DB, state *application.YjsState, seq, rev applicat
 		ID    uuid.UUID
 		State []byte
 	}
-	r := tx.Raw(`SELECT c.id,c.state FROM canvas.collab_version v JOIN canvas.collab_checkpoint c ON c.document_id=v.document_id AND c.id=v.state_id
- WHERE v.document_id=? AND v.epoch=? AND v.revision=? AND v.commit_seq=?`, state.DocumentID, state.Epoch, rev, seq).Scan(&row)
+	r := tx.Table("canvas.collab_version AS v").
+		Select("c.id, c.state").
+		Joins("JOIN canvas.collab_checkpoint AS c ON c.document_id = v.document_id AND c.id = v.state_id").
+		Where("v.document_id = ? AND v.epoch = ? AND v.revision = ? AND v.commit_seq = ?", state.DocumentID, state.Epoch, rev, seq).
+		Scan(&row)
 	if r.Error != nil {
 		return uuid.Nil, nil, r.Error
 	}
@@ -123,7 +126,12 @@ func readPositionTail(tx *gorm.DB, state *application.YjsState) error {
 		UpdateBytes                []byte
 		PayloadHash                string
 	}
-	if err := tx.Raw(`SELECT commit_seq,content_revision,update_bytes,payload_hash FROM canvas.collab_update WHERE document_id=? AND epoch=? AND commit_seq>? AND commit_seq<=? AND octet_length(update_bytes)<=? ORDER BY commit_seq`, state.DocumentID, state.Epoch, a.CommitSeq+since, state.CommitSeq, application.MaxPositionBytes).Scan(&tail).Error; err != nil {
+	if err := tx.Table("canvas.collab_update").
+		Select("commit_seq, content_revision, update_bytes, payload_hash").
+		Where("document_id = ? AND epoch = ? AND commit_seq > ? AND commit_seq <= ? AND octet_length(update_bytes) <= ?",
+			state.DocumentID, state.Epoch, a.CommitSeq+since, state.CommitSeq, application.MaxPositionBytes).
+		Order("commit_seq").
+		Scan(&tail).Error; err != nil {
 		return err
 	}
 	if len(tail) != int(offset-since) {
@@ -188,7 +196,11 @@ func positionChanges(tx *gorm.DB, id, epoch uuid.UUID, base, through application
 		Revision     application.Revision
 		DocumentJSON []byte
 	}
-	if err := tx.Raw(`SELECT revision,document_json FROM canvas.collab_version WHERE document_id=? AND epoch=? AND revision BETWEEN ? AND ? ORDER BY revision`, id, epoch, first, through).Scan(&rows).Error; err != nil {
+	if err := tx.Table("canvas.collab_version").
+		Select("revision, document_json").
+		Where("document_id = ? AND epoch = ? AND revision BETWEEN ? AND ?", id, epoch, first, through).
+		Order("revision").
+		Scan(&rows).Error; err != nil {
 		return positionVersion{}, err
 	}
 	if len(rows) != int(through-first)+1 {
@@ -223,7 +235,10 @@ func positionHistory(tx *gorm.DB, id, epoch uuid.UUID, revision application.Revi
 		return domain.Document{}, err
 	}
 	var row struct{ DocumentJSON []byte }
-	if err := tx.Raw(`SELECT document_json FROM canvas.collab_version WHERE document_id=? AND epoch=? AND revision=?`, id, epoch, patch.BaseRevision).Scan(&row).Error; err != nil {
+	if err := tx.Table("canvas.collab_version").
+		Select("document_json").
+		Where("document_id = ? AND epoch = ? AND revision = ?", id, epoch, patch.BaseRevision).
+		Scan(&row).Error; err != nil {
 		return domain.Document{}, err
 	}
 	var doc domain.Document

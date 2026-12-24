@@ -12,16 +12,16 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	workspacesource "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application/source"
 
 	canvasapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/domain"
-
 	identityapp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
-
 	mediaapp "github.com/StephenQiu30/glowloom-server/backend/internal/media/application"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
 
 // ProjectCopyOwnersFactory binds all copy owners to the same admission/fenced transaction.
@@ -123,9 +123,15 @@ func copyPresets(tx *gorm.DB, source domain.Project, job uuid.UUID, target uuid.
 		ProjectID                                       *uuid.UUID
 		Name, StyleType, PromptFragment, NegativePrompt string
 		StyleSubtype                                    *string
-		ReferenceAssets                                 []byte
+		ReferenceAssets                                 platformdb.JSONB
 	}
-	if err := tx.Raw(`SELECT id,org_id,project_id,name,style_type,style_subtype,prompt_fragment,negative_prompt,array_to_json(reference_asset_ids) AS reference_assets FROM workspace.style_preset WHERE org_id=? AND owner_scope_id=(SELECT owner_scope_id FROM workspace.project WHERE id=?) AND NOT is_delete AND (project_id=? OR id=?) ORDER BY id`, source.OrgID, source.ID, source.ID, source.StylePresetID).Scan(&rows).Error; err != nil {
+	scopeSub := tx.Table("workspace.project").Select("owner_scope_id").Where("id = ?", source.ID)
+	if err := tx.Table("workspace.style_preset").
+		Select("id, org_id, project_id, name, style_type, style_subtype, prompt_fragment, negative_prompt, array_to_json(reference_asset_ids) AS reference_assets").
+		Where("org_id = ? AND owner_scope_id = (?) AND NOT is_delete AND (project_id = ? OR id = ?)",
+			source.OrgID, scopeSub, source.ID, source.StylePresetID).
+		Order("id").
+		Scan(&rows).Error; err != nil {
 		return nil, uuid.Nil, fmt.Errorf("freeze copy style presets: %w", err)
 	}
 	presets := make([]domain.StylePreset, 0, len(rows))
@@ -173,27 +179,70 @@ func createCopyTarget(tx *gorm.DB, source domain.Project, owner uuid.UUID, scope
 	if p.Validate() != nil || p.IsDelete {
 		return domain.Project{}, domain.ErrInvalidProjectCopy
 	}
-	var subtype any
+	var subtype *string
 	if p.StyleSubtype != "" {
-		subtype = p.StyleSubtype
+		s := p.StyleSubtype
+		subtype = &s
 	}
-	if err := tx.Exec(`INSERT INTO workspace.project(id,org_id,owner_scope_id,owner_id,style_key,name,description,aspect_ratio,style_type,style_subtype,resolution,allow_overseas_models,status,revision,create_time,update_time) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,'copying',1,?,?)`, p.ID, p.OrgID, scope, p.OwnerID, p.StyleKey, p.Name, p.Description, p.AspectRatio, p.StyleType, subtype, p.Resolution, p.AllowOverseasModels, now, now).Error; err != nil {
+	ownerID := p.OwnerID
+	rec := projectRecord{
+		ID:                  p.ID,
+		OrgID:               p.OrgID,
+		OwnerScopeID:        scope,
+		OwnerID:             &ownerID,
+		StyleKey:            p.StyleKey,
+		Name:                p.Name,
+		Description:         p.Description,
+		AspectRatio:         p.AspectRatio,
+		StyleType:           p.StyleType,
+		StyleSubtype:        subtype,
+		Resolution:          p.Resolution,
+		AllowOverseasModels: p.AllowOverseasModels,
+		Status:              "copying",
+		Revision:            1,
+		CreateTime:          now,
+		UpdateTime:          now,
+	}
+	if err := tx.Select(
+		"id", "org_id", "owner_scope_id", "owner_id", "style_key", "name", "description",
+		"aspect_ratio", "style_type", "style_subtype", "resolution", "allow_overseas_models",
+		"status", "revision", "create_time", "update_time",
+	).Create(&rec).Error; err != nil {
 		return domain.Project{}, fmt.Errorf("create unpublished project target: %w", err)
 	}
 	return p, nil
 }
 
 func persistCopySettings(tx *gorm.DB, snapshot copyWorkspaceSnapshot) error {
+	var ownerScope uuid.UUID
+	if len(snapshot.Presets) > 0 {
+		if err := tx.Table("workspace.project").Select("owner_scope_id").Where("id = ?", snapshot.Target.ID).Scan(&ownerScope).Error; err != nil {
+			return fmt.Errorf("copy private style preset: %w", err)
+		}
+	}
 	for _, preset := range snapshot.Presets {
-		assets, err := json.Marshal(preset.ReferenceAssetIDs)
-		if err != nil {
-			return err
-		}
-		var subtype any
+		var subtype *string
 		if preset.StyleSubtype != "" {
-			subtype = preset.StyleSubtype
+			s := preset.StyleSubtype
+			subtype = &s
 		}
-		if err := tx.Exec(`INSERT INTO workspace.style_preset(id,org_id,owner_scope_id,project_id,name,style_type,style_subtype,prompt_fragment,negative_prompt,reference_asset_ids) VALUES(?,?,(SELECT owner_scope_id FROM workspace.project WHERE id=?),?,?,?,?,?,?,ARRAY(SELECT jsonb_array_elements_text(?::jsonb)::uuid))`, preset.ID, preset.OrgID, preset.ProjectID, preset.ProjectID, preset.Name, preset.StyleType, subtype, preset.PromptFragment, preset.NegativePrompt, string(assets)).Error; err != nil {
+		projectID := preset.ProjectID
+		rec := stylePresetRecord{
+			ID:                preset.ID,
+			OrgID:             preset.OrgID,
+			OwnerScopeID:      ownerScope,
+			ProjectID:         &projectID,
+			Name:              preset.Name,
+			StyleType:         preset.StyleType,
+			StyleSubtype:      subtype,
+			PromptFragment:    preset.PromptFragment,
+			NegativePrompt:    preset.NegativePrompt,
+			ReferenceAssetIDs: pgUUIDArray(preset.ReferenceAssetIDs),
+		}
+		if err := tx.Select(
+			"id", "org_id", "owner_scope_id", "project_id", "name", "style_type",
+			"style_subtype", "prompt_fragment", "negative_prompt", "reference_asset_ids",
+		).Create(&rec).Error; err != nil {
 			return fmt.Errorf("copy private style preset: %w", err)
 		}
 	}
@@ -201,11 +250,18 @@ func persistCopySettings(tx *gorm.DB, snapshot copyWorkspaceSnapshot) error {
 	if err != nil {
 		return err
 	}
-	var preset any
+	var preset *uuid.UUID
 	if snapshot.Target.StylePresetID != uuid.Nil {
-		preset = snapshot.Target.StylePresetID
+		id := snapshot.Target.StylePresetID
+		preset = &id
 	}
-	write := tx.Exec(`UPDATE workspace.project SET style_preset_id=?,default_models=?::jsonb,aigc_mark_style=?::jsonb WHERE id=? AND org_id=? AND status='copying' AND NOT is_delete`, preset, string(defaults), string(snapshot.AIGCMarkStyle), snapshot.Target.ID, snapshot.Target.OrgID)
+	write := tx.Table("workspace.project").
+		Where("id = ? AND org_id = ? AND status = ? AND NOT is_delete", snapshot.Target.ID, snapshot.Target.OrgID, "copying").
+		Updates(map[string]any{
+			"style_preset_id": preset,
+			"default_models":  platformdb.JSONB(defaults),
+			"aigc_mark_style": platformdb.JSONB(snapshot.AIGCMarkStyle),
+		})
 	if write.Error != nil {
 		return fmt.Errorf("copy project settings: %w", write.Error)
 	}
@@ -233,17 +289,19 @@ func (s *ProjectCopyStore) Create(ctx context.Context, actor identityapp.Princip
 		if err := LockProjectLibrary(ctx, tx, actor); err != nil {
 			return err
 		}
-		var locked int
-		if err := tx.Raw(`SELECT 1 FROM pg_advisory_xact_lock(69360,hashtext(?))`, actor.ScopeID.String()+":"+actor.ID.String()+":"+input.IdempotencyKey.String()).Scan(&locked).Error; err != nil {
+		if err := advisoryLockKeyed(tx, 69360, actor.ScopeID.String()+":"+actor.ID.String()+":"+input.IdempotencyKey.String()); err != nil {
 			return err
 		}
 		var accepted struct {
 			OwnerScopeID      uuid.UUID
 			ID                uuid.UUID
 			RequestSHA256     string
-			AdmissionResponse []byte
+			AdmissionResponse platformdb.JSONB
 		}
-		replayed := tx.Raw(`SELECT id,owner_scope_id,request_sha256,admission_response FROM workspace.project_copy_job WHERE actor_id=? AND org_id=? AND idem_key=?`, actor.ID, actor.OrgID, input.IdempotencyKey).Scan(&accepted)
+		replayed := tx.Table("workspace.project_copy_job").
+			Select("id, owner_scope_id, request_sha256, admission_response").
+			Where("actor_id = ? AND org_id = ? AND idem_key = ?", actor.ID, actor.OrgID, input.IdempotencyKey).
+			Scan(&accepted)
 		if replayed.Error != nil {
 			return replayed.Error
 		}
@@ -259,11 +317,13 @@ func (s *ProjectCopyStore) Create(ctx context.Context, actor identityapp.Princip
 			}
 			return nil
 		}
-		var existing int
-		if err := tx.Raw(`SELECT 1 FROM infra.idempotency_record WHERE actor_id=? AND idem_key=? AND NOT is_delete AND expires_at>statement_timestamp()`, actor.ID, input.IdempotencyKey.String()).Scan(&existing).Error; err != nil {
+		var existing int64
+		if err := tx.Table("infra.idempotency_record").
+			Where("actor_id = ? AND idem_key = ? AND NOT is_delete AND expires_at > statement_timestamp()", actor.ID, input.IdempotencyKey.String()).
+			Limit(1).Count(&existing).Error; err != nil {
 			return err
 		}
-		if existing == 1 {
+		if existing > 0 {
 			return workspacesource.ErrIdempotencyConflict
 		}
 		if err := (&Store{scopes: s.requests}).authorizeProject(ctx, tx, actor, input.SourceProjectID, true); err != nil {
@@ -356,8 +416,8 @@ func (s *ProjectCopyStore) Create(ctx context.Context, actor identityapp.Princip
 				return domain.ErrInvalidProjectCopy
 			}
 		}
-		var mark struct{ AIGCMarkStyle []byte }
-		if err := tx.Raw(`SELECT aigc_mark_style FROM workspace.project WHERE id=? AND org_id=?`, source.Project.ID, actor.OrgID).Scan(&mark).Error; err != nil {
+		var mark struct{ AIGCMarkStyle platformdb.JSONB }
+		if err := tx.Table("workspace.project").Select("aigc_mark_style").Where("id = ? AND org_id = ?", source.Project.ID, actor.OrgID).Scan(&mark).Error; err != nil {
 			return err
 		}
 		presets, selected, err := copyPresets(tx, source.Project, saved.ID, target.ID, media.AssetMapping)
@@ -365,7 +425,7 @@ func (s *ProjectCopyStore) Create(ctx context.Context, actor identityapp.Princip
 			return err
 		}
 		target.StylePresetID = selected
-		workspace := copyWorkspaceSnapshot{SourceProjectID: source.Project.ID, SourceRevision: source.Project.Revision, Target: target, DefaultModels: source.DefaultModels, AIGCMarkStyle: mark.AIGCMarkStyle, Presets: presets, Placement: &copyPlacementSnapshot{Source: placement.Placement, SourceFolderRevision: placement.FolderRevision, Target: targetPlacement}}
+		workspace := copyWorkspaceSnapshot{SourceProjectID: source.Project.ID, SourceRevision: source.Project.Revision, Target: target, DefaultModels: source.DefaultModels, AIGCMarkStyle: json.RawMessage(mark.AIGCMarkStyle), Presets: presets, Placement: &copyPlacementSnapshot{Source: placement.Placement, SourceFolderRevision: placement.FolderRevision, Target: targetPlacement}}
 		digest, body, err := copyWorkspaceDigest(workspace)
 		if err != nil {
 			return err
@@ -410,10 +470,46 @@ func (s *ProjectCopyStore) Create(ctx context.Context, actor identityapp.Princip
 		if err != nil {
 			return err
 		}
-		if err := tx.Exec(`INSERT INTO workspace.project_copy_job(id,org_id,owner_scope_id,actor_id,source_project_id,source_revision,target_project_id,target_name,status,stage,manifest,workspace_snapshot,idem_key,request_sha256,admission_response,request_id) VALUES(?,?,?,?,?,?,?,?,'queued','media',?::jsonb,?::jsonb,?,?,?::jsonb,?)`, saved.ID, saved.OrgID, actor.ScopeID, saved.ActorID, saved.SourceProjectID, saved.SourceRevision, saved.TargetProjectID, saved.TargetName, string(manifest), string(body), input.IdempotencyKey, fingerprint, string(response), input.RequestID).Error; err != nil {
+		if err := tx.Create(&projectCopyJobRecord{
+			ID:                saved.ID,
+			OrgID:             saved.OrgID,
+			OwnerScopeID:      actor.ScopeID,
+			ActorID:           saved.ActorID,
+			SourceProjectID:   saved.SourceProjectID,
+			SourceRevision:    saved.SourceRevision,
+			TargetProjectID:   saved.TargetProjectID,
+			TargetName:        saved.TargetName,
+			Status:            "queued",
+			Stage:             "media",
+			Manifest:          platformdb.JSONB(manifest),
+			WorkspaceSnapshot: platformdb.JSONB(body),
+			IdemKey:           input.IdempotencyKey,
+			RequestSHA256:     fingerprint,
+			AdmissionResponse: platformdb.JSONB(response),
+			RequestID:         input.RequestID,
+		}).Error; err != nil {
 			return fmt.Errorf("admit complete frozen copy: %w", err)
 		}
-		if err := tx.Exec(`INSERT INTO infra.idempotency_record(id,actor_id,idem_key,request_hash,status_code,response_body,expires_at) VALUES(?,?,?,?,202,?::jsonb,statement_timestamp()+interval '24 hours') ON CONFLICT(service_owner,actor_id,idem_key) DO UPDATE SET request_hash=excluded.request_hash,status_code=202,response_body=excluded.response_body,expires_at=excluded.expires_at,is_delete=false,update_time=statement_timestamp()`, uuid.New(), actor.ID, input.IdempotencyKey.String(), fingerprint, string(response)).Error; err != nil {
+		if err := tx.Select("id", "actor_id", "idem_key", "request_hash", "status_code", "response_body", "expires_at").
+			Clauses(clause.OnConflict{
+				Columns: []clause.Column{{Name: "service_owner"}, {Name: "actor_id"}, {Name: "idem_key"}},
+				DoUpdates: clause.Assignments(map[string]any{
+					"request_hash":  gorm.Expr("excluded.request_hash"),
+					"status_code":   202,
+					"response_body": gorm.Expr("excluded.response_body"),
+					"expires_at":    gorm.Expr("excluded.expires_at"),
+					"is_delete":     false,
+					"update_time":   gorm.Expr("statement_timestamp()"),
+				}),
+			}).Create(&idempotencyRecord{
+			ID:           uuid.New(),
+			ActorID:      actor.ID,
+			IdemKey:      input.IdempotencyKey.String(),
+			RequestHash:  fingerprint,
+			StatusCode:   202,
+			ResponseBody: platformdb.JSONB(response),
+			ExpiresAt:    now.Add(24 * time.Hour),
+		}).Error; err != nil {
 			return err
 		}
 		if err := copyChanged(tx, saved, "requested", now); err != nil {

@@ -25,7 +25,12 @@ func yjsRestoration(tx *gorm.DB, actor uuid.UUID, doc domain.Document, row yjsRo
 		CreateBy uuid.UUID
 		Commands []byte
 	}
-	if err := tx.Raw(`SELECT revision,create_by,commands FROM canvas.command_log WHERE document_id=? AND revision>? AND NOT is_delete ORDER BY revision DESC LIMIT 128`, doc.ID, max(int64(0), doc.Revision-128)).Scan(&logs).Error; err != nil {
+	if err := tx.Table("canvas.command_log").
+		Select("revision, create_by, commands").
+		Where("document_id = ? AND revision > ? AND NOT is_delete", doc.ID, max(int64(0), doc.Revision-128)).
+		Order("revision DESC").
+		Limit(128).
+		Scan(&logs).Error; err != nil {
 		return application.YjsProjection{}, err
 	}
 	// Most recent structural fact fences an earlier deletion from authorizing a

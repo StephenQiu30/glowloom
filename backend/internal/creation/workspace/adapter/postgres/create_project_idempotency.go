@@ -6,16 +6,16 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	workspacesource "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application/source"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/domain"
-
 	identityapp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
 
 func lockProjectCreation(tx *gorm.DB, actor, key uuid.UUID) error {
-	var locked int
-	if err := tx.Raw(`SELECT 1 FROM pg_advisory_xact_lock(69360,hashtext(?))`, actor.String()+":"+key.String()).Scan(&locked).Error; err != nil {
+	if err := advisoryLockKeyed(tx, 69360, actor.String()+":"+key.String()); err != nil {
 		return fmt.Errorf("lock project creation key: %w", err)
 	}
 	return nil
@@ -27,10 +27,12 @@ func replayProjectCreation(tx *gorm.DB, actor identityapp.Principal, request wor
 	}
 	var row struct {
 		RequestHash  string
-		ResponseBody []byte
+		ResponseBody platformdb.JSONB
 	}
-	result := tx.Raw(`SELECT request_hash,response_body FROM workspace.project_creation_receipt
-	 WHERE actor_id=? AND idem_key=?`, actor.ID, request.Key.String()).Scan(&row)
+	result := tx.Table("workspace.project_creation_receipt").
+		Select("request_hash, response_body").
+		Where("actor_id = ? AND idem_key = ?", actor.ID, request.Key.String()).
+		Scan(&row)
 	if result.Error != nil {
 		return false, fmt.Errorf("read project creation receipt: %w", result.Error)
 	}
@@ -49,7 +51,11 @@ func replayProjectCreation(tx *gorm.DB, actor identityapp.Principal, request wor
 	// Recheck visibility even for a replay. Later edits never replace the first
 	// response, but a deleted or moved project cannot be disclosed from a receipt.
 	var visible int
-	result = tx.Raw(`SELECT 1 FROM workspace.project WHERE id=? AND org_id=? AND owner_scope_id=? AND NOT is_delete FOR SHARE`, saved.ID, actor.OrgID, actor.ScopeID).Scan(&visible)
+	result = tx.Table("workspace.project").
+		Select("1").
+		Where("id = ? AND org_id = ? AND owner_scope_id = ? AND NOT is_delete", saved.ID, actor.OrgID, actor.ScopeID).
+		Clauses(clause.Locking{Strength: "SHARE"}).
+		Scan(&visible)
 	if result.Error != nil {
 		return false, fmt.Errorf("authorize project creation replay: %w", result.Error)
 	}
@@ -64,8 +70,14 @@ func recordProjectCreation(tx *gorm.DB, actor identityapp.Principal, request wor
 	if err != nil {
 		return fmt.Errorf("encode project creation receipt: %w", err)
 	}
-	result := tx.Exec(`INSERT INTO workspace.project_creation_receipt
-     (actor_id,idem_key,request_hash,project_id,response_body) VALUES(?,?,?,?,?::jsonb)`, actor.ID, request.Key, request.Hash, saved.ID, string(body))
+	result := tx.Select("actor_id", "idem_key", "request_hash", "project_id", "response_body").
+		Create(&projectCreationReceiptRecord{
+			ActorID:      actor.ID,
+			IdemKey:      request.Key,
+			RequestHash:  request.Hash,
+			ProjectID:    saved.ID,
+			ResponseBody: platformdb.JSONB(body),
+		})
 	if result.Error != nil {
 		return fmt.Errorf("record project creation receipt: %w", result.Error)
 	}

@@ -4,9 +4,11 @@ package postgres
 import (
 	"context"
 	"encoding/json"
+	"time"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/subject/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/subject/domain"
@@ -91,16 +93,92 @@ func (s *Store) read(ctx context.Context, a identity.Principal, run func(*bound)
 	})
 }
 
+type subjectCommandRow struct {
+	ActorID         uuid.UUID        `gorm:"column:actor_id"`
+	IdemKey         uuid.UUID        `gorm:"column:idem_key"`
+	OwnerScopeID    uuid.UUID        `gorm:"column:owner_scope_id"`
+	PhysicalScopeID uuid.UUID        `gorm:"column:physical_scope_id"`
+	RequestSHA256   string           `gorm:"column:request_sha256"`
+	ResponseBody    platformdb.JSONB `gorm:"column:response_body"`
+}
+
+func (subjectCommandRow) TableName() string { return "subject.command" }
+
+type subjectHeadRow struct {
+	ID               uuid.UUID  `gorm:"column:id"`
+	OwnerScopeID     uuid.UUID  `gorm:"column:owner_scope_id"`
+	PhysicalScopeID  uuid.UUID  `gorm:"column:physical_scope_id"`
+	Revision         int64      `gorm:"column:revision"`
+	CurrentVersionID uuid.UUID  `gorm:"column:current_version_id"`
+	CreatedBy        uuid.UUID  `gorm:"column:created_by"`
+	CreatedAt        time.Time  `gorm:"column:created_at"`
+	UpdatedAt        time.Time  `gorm:"column:updated_at"`
+	DeletedAt        *time.Time `gorm:"column:deleted_at"`
+}
+
+func (subjectHeadRow) TableName() string { return "subject.subject_head" }
+
+type subjectVersionRow struct {
+	ID              uuid.UUID        `gorm:"column:id"`
+	SubjectID       uuid.UUID        `gorm:"column:subject_id"`
+	OwnerScopeID    uuid.UUID        `gorm:"column:owner_scope_id"`
+	PhysicalScopeID uuid.UUID        `gorm:"column:physical_scope_id"`
+	VersionNo       int64            `gorm:"column:version_no"`
+	PreviousID      *uuid.UUID       `gorm:"column:previous_id"`
+	CreatedBy       uuid.UUID        `gorm:"column:created_by"`
+	CreatedAt       time.Time        `gorm:"column:created_at"`
+	Content         platformdb.JSONB `gorm:"column:content"`
+	ContentSHA256   string           `gorm:"column:content_sha256"`
+}
+
+func (subjectVersionRow) TableName() string { return "subject.subject_version" }
+
+type subjectMediaBindingRow struct {
+	BindingID       uuid.UUID        `gorm:"column:binding_id"`
+	SubjectID       uuid.UUID        `gorm:"column:subject_id"`
+	VersionID       uuid.UUID        `gorm:"column:version_id"`
+	OwnerScopeID    uuid.UUID        `gorm:"column:owner_scope_id"`
+	PhysicalScopeID uuid.UUID        `gorm:"column:physical_scope_id"`
+	Position        int              `gorm:"column:position"`
+	Role            string           `gorm:"column:role"`
+	AssetID         uuid.UUID        `gorm:"column:asset_id"`
+	AssetRevision   int64            `gorm:"column:asset_revision"`
+	Kind            string           `gorm:"column:kind"`
+	SHA256          string           `gorm:"column:sha256"`
+	BindingSHA256   string           `gorm:"column:binding_sha256"`
+	Fact            platformdb.JSONB `gorm:"column:fact"`
+}
+
+func (subjectMediaBindingRow) TableName() string { return "subject.media_binding" }
+
+type subjectFavoriteRow struct {
+	ActorID         uuid.UUID `gorm:"column:actor_id"`
+	SubjectID       uuid.UUID `gorm:"column:subject_id"`
+	OwnerScopeID    uuid.UUID `gorm:"column:owner_scope_id"`
+	PhysicalScopeID uuid.UUID `gorm:"column:physical_scope_id"`
+	Favorite        bool      `gorm:"column:favorite"`
+}
+
+func (subjectFavoriteRow) TableName() string { return "subject.favorite" }
+
+// advisoryLockSubjectCommand acquires a PostgreSQL transaction-scoped advisory lock, which GORM has no query builder for.
+func advisoryLockSubjectCommand(tx *gorm.DB, key string) error {
+	return tx.Exec(`SELECT pg_advisory_xact_lock(hashtextextended(?,0))`, key).Error
+}
+
 func (b *bound) Replay(ctx context.Context, key uuid.UUID, hash string) (*application.CommandResult, error) {
-	if err := b.tx.WithContext(ctx).Exec(`SELECT pg_advisory_xact_lock(hashtextextended(?,0))`, "subject-command/"+b.actor.ID.String()+"/"+key.String()).Error; err != nil {
+	if err := advisoryLockSubjectCommand(b.tx.WithContext(ctx), "subject-command/"+b.actor.ID.String()+"/"+key.String()); err != nil {
 		return nil, err
 	}
 	var row struct {
 		OwnerScopeID, PhysicalScopeID uuid.UUID
 		RequestSHA256                 string
-		ResponseBody                  []byte
+		ResponseBody                  platformdb.JSONB
 	}
-	r := b.tx.WithContext(ctx).Raw(`SELECT owner_scope_id,physical_scope_id,request_sha256,response_body FROM subject.command WHERE actor_id=? AND idem_key=?`, b.actor.ID, key).Scan(&row)
+	r := b.tx.WithContext(ctx).Table("subject.command").
+		Select("owner_scope_id, physical_scope_id, request_sha256, response_body").
+		Where("actor_id = ? AND idem_key = ?", b.actor.ID, key).
+		Scan(&row)
 	if r.Error != nil {
 		return nil, r.Error
 	}
@@ -122,7 +200,14 @@ func (b *bound) Record(ctx context.Context, key uuid.UUID, hash string, result a
 	if err != nil || len(body) > 1<<20 {
 		return application.ErrUnavailable
 	}
-	return changed(b.tx.WithContext(ctx).Exec(`INSERT INTO subject.command(actor_id,idem_key,owner_scope_id,physical_scope_id,request_sha256,response_body) VALUES(?,?,?,?,?,?::jsonb)`, b.actor.ID, key, b.scope.ScopeID, b.scope.PhysicalScopeID, hash, string(body)))
+	return changed(b.tx.WithContext(ctx).Create(&subjectCommandRow{
+		ActorID:         b.actor.ID,
+		IdemKey:         key,
+		OwnerScopeID:    b.scope.ScopeID,
+		PhysicalScopeID: b.scope.PhysicalScopeID,
+		RequestSHA256:   hash,
+		ResponseBody:    platformdb.JSONB(body),
+	}))
 }
 
 func changed(result *gorm.DB) error {
@@ -148,7 +233,16 @@ func (b *bound) Publish(ctx context.Context, h domain.Head, v domain.Version, ex
 		return domain.ErrInvalid
 	}
 	if expected == 0 {
-		if err := changed(b.tx.WithContext(ctx).Exec(`INSERT INTO subject.subject_head(id,owner_scope_id,physical_scope_id,revision,current_version_id,created_by,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)`, h.ID, h.OwnerScopeID, h.PhysicalScopeID, h.Revision, h.VersionID, h.CreatedBy, h.CreatedAt, h.UpdatedAt)); err != nil {
+		if err := changed(b.tx.WithContext(ctx).Select("id", "owner_scope_id", "physical_scope_id", "revision", "current_version_id", "created_by", "created_at", "updated_at").Create(&subjectHeadRow{
+			ID:               h.ID,
+			OwnerScopeID:     h.OwnerScopeID,
+			PhysicalScopeID:  h.PhysicalScopeID,
+			Revision:         h.Revision,
+			CurrentVersionID: h.VersionID,
+			CreatedBy:        h.CreatedBy,
+			CreatedAt:        h.CreatedAt,
+			UpdatedAt:        h.UpdatedAt,
+		})); err != nil {
 			return err
 		}
 	}
@@ -156,7 +250,18 @@ func (b *bound) Publish(ctx context.Context, h domain.Head, v domain.Version, ex
 	if err != nil || len(content) > 1<<20 {
 		return domain.ErrInvalid
 	}
-	if err := changed(b.tx.WithContext(ctx).Exec(`INSERT INTO subject.subject_version(id,subject_id,owner_scope_id,physical_scope_id,version_no,previous_id,created_by,created_at,content,content_sha256) VALUES(?,?,?,?,?,?,?,?,?::jsonb,?)`, v.ID, v.SubjectID, v.OwnerScopeID, v.PhysicalScopeID, v.Number, v.PreviousID, v.CreatedBy, v.CreatedAt, string(content), v.SHA256)); err != nil {
+	if err := changed(b.tx.WithContext(ctx).Create(&subjectVersionRow{
+		ID:              v.ID,
+		SubjectID:       v.SubjectID,
+		OwnerScopeID:    v.OwnerScopeID,
+		PhysicalScopeID: v.PhysicalScopeID,
+		VersionNo:       v.Number,
+		PreviousID:      v.PreviousID,
+		CreatedBy:       v.CreatedBy,
+		CreatedAt:       v.CreatedAt,
+		Content:         platformdb.JSONB(content),
+		ContentSHA256:   v.SHA256,
+	})); err != nil {
 		return err
 	}
 	for _, entry := range bindings(v.Content) {
@@ -169,21 +274,64 @@ func (b *bound) Publish(ctx context.Context, h domain.Head, v domain.Version, ex
 			return err
 		}
 		media := entry.binding.Media
-		if err := changed(b.tx.WithContext(ctx).Exec(`INSERT INTO subject.media_binding(binding_id,subject_id,version_id,owner_scope_id,physical_scope_id,position,role,asset_id,asset_revision,kind,sha256,binding_sha256,fact) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?::jsonb)`, entry.binding.ID, h.ID, v.ID, h.OwnerScopeID, h.PhysicalScopeID, entry.position, entry.role, media.AssetID, media.Revision, media.Kind, media.SHA256, hash, string(fact))); err != nil {
+		if err := changed(b.tx.WithContext(ctx).Create(&subjectMediaBindingRow{
+			BindingID:       entry.binding.ID,
+			SubjectID:       h.ID,
+			VersionID:       v.ID,
+			OwnerScopeID:    h.OwnerScopeID,
+			PhysicalScopeID: h.PhysicalScopeID,
+			Position:        entry.position,
+			Role:            entry.role,
+			AssetID:         media.AssetID,
+			AssetRevision:   media.Revision,
+			Kind:            media.Kind,
+			SHA256:          media.SHA256,
+			BindingSHA256:   hash,
+			Fact:            platformdb.JSONB(fact),
+		})); err != nil {
 			return err
 		}
 	}
 	if expected != 0 {
-		return changed(b.tx.WithContext(ctx).Exec(`UPDATE subject.subject_head SET revision=?,current_version_id=?,updated_at=? WHERE id=? AND owner_scope_id=? AND physical_scope_id=? AND revision=? AND deleted_at IS NULL`, h.Revision, h.VersionID, h.UpdatedAt, h.ID, h.OwnerScopeID, h.PhysicalScopeID, expected))
+		return changed(b.tx.WithContext(ctx).Table("subject.subject_head").
+			Where("id = ? AND owner_scope_id = ? AND physical_scope_id = ? AND revision = ? AND deleted_at IS NULL",
+				h.ID, h.OwnerScopeID, h.PhysicalScopeID, expected).
+			Updates(map[string]any{
+				"revision":           h.Revision,
+				"current_version_id": h.VersionID,
+				"updated_at":         h.UpdatedAt,
+			}))
 	}
 	return nil
 }
 
 func (b *bound) Delete(ctx context.Context, h domain.Head, expected int64) error {
-	return changed(b.tx.WithContext(ctx).Exec(`UPDATE subject.subject_head SET revision=?,updated_at=?,deleted_at=? WHERE id=? AND owner_scope_id=? AND physical_scope_id=? AND revision=? AND deleted_at IS NULL`, h.Revision, h.UpdatedAt, h.DeletedAt, h.ID, b.scope.ScopeID, b.scope.PhysicalScopeID, expected))
+	return changed(b.tx.WithContext(ctx).Table("subject.subject_head").
+		Where("id = ? AND owner_scope_id = ? AND physical_scope_id = ? AND revision = ? AND deleted_at IS NULL",
+			h.ID, b.scope.ScopeID, b.scope.PhysicalScopeID, expected).
+		Updates(map[string]any{
+			"revision":   h.Revision,
+			"updated_at": h.UpdatedAt,
+			"deleted_at": h.DeletedAt,
+		}))
 }
+
 func (b *bound) SetFavorite(ctx context.Context, id uuid.UUID, value bool) error {
-	return changed(b.tx.WithContext(ctx).Exec(`INSERT INTO subject.favorite(actor_id,subject_id,owner_scope_id,physical_scope_id,favorite) VALUES(?,?,?,?,?) ON CONFLICT(actor_id,subject_id) DO UPDATE SET favorite=excluded.favorite,updated_at=clock_timestamp()`, b.actor.ID, id, b.scope.ScopeID, b.scope.PhysicalScopeID, value))
+	return changed(b.tx.WithContext(ctx).
+		Clauses(clause.OnConflict{
+			Columns: []clause.Column{{Name: "actor_id"}, {Name: "subject_id"}},
+			DoUpdates: clause.Assignments(map[string]any{
+				"favorite":   gorm.Expr("excluded.favorite"),
+				"updated_at": gorm.Expr("clock_timestamp()"),
+			}),
+		}).
+		Create(&subjectFavoriteRow{
+			ActorID:         b.actor.ID,
+			SubjectID:       id,
+			OwnerScopeID:    b.scope.ScopeID,
+			PhysicalScopeID: b.scope.PhysicalScopeID,
+			Favorite:        value,
+		}))
 }
 
 type bindingEntry struct {

@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	auditapp "github.com/StephenQiu30/glowloom-server/backend/internal/audit/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application"
@@ -48,10 +49,11 @@ func (s *Store) UpdateProjectWithEvents(ctx context.Context, actor identityapp.P
 			return err
 		}
 		var locked int
-		result := tx.Raw(`
-			SELECT 1 FROM workspace.project
-			WHERE id = ?::uuid AND org_id = ?::uuid FOR UPDATE
-		`, before.ID.String(), actor.OrgID.String()).Scan(&locked)
+		result := tx.Table("workspace.project").
+			Select("1").
+			Where("id = ? AND org_id = ?", before.ID, actor.OrgID).
+			Clauses(clause.Locking{Strength: "UPDATE"}).
+			Scan(&locked)
 		if result.Error != nil {
 			return fmt.Errorf("lock project for update: %w", result.Error)
 		}
@@ -76,18 +78,23 @@ func (s *Store) UpdateProjectWithEvents(ctx context.Context, actor identityapp.P
 		if err := requireUsablePreset(tx, after, actor.ScopeID); err != nil {
 			return err
 		}
-		var presetID any
+		var presetID *uuid.UUID
 		if after.StylePresetID != uuid.Nil {
-			presetID = after.StylePresetID.String()
+			id := after.StylePresetID
+			presetID = &id
 		}
-		result = tx.Exec(`
-			UPDATE workspace.project
-			SET aspect_ratio = ?, name = ?, description = ?, style_preset_id = ?::uuid, cover_asset_id = ?::uuid,
-			    allow_overseas_models = ?, revision = revision + 1
-			WHERE id = ?::uuid AND org_id = ?::uuid AND revision = ?
-			  AND status = 'active' AND NOT is_delete
-		`, after.AspectRatio, after.Name, after.Description, presetID, after.CoverAssetID, after.AllowOverseasModels,
-			after.ID.String(), actor.OrgID.String(), before.Revision)
+		result = tx.Table("workspace.project").
+			Where("id = ? AND org_id = ? AND revision = ? AND status = ? AND NOT is_delete",
+				after.ID, actor.OrgID, before.Revision, "active").
+			Updates(map[string]any{
+				"aspect_ratio":          after.AspectRatio,
+				"name":                  after.Name,
+				"description":           after.Description,
+				"style_preset_id":       presetID,
+				"cover_asset_id":        after.CoverAssetID,
+				"allow_overseas_models": after.AllowOverseasModels,
+				"revision":              gorm.Expr("revision + 1"),
+			})
 		if result.Error != nil {
 			return fmt.Errorf("update project settings: %w", result.Error)
 		}
@@ -100,10 +107,7 @@ func (s *Store) UpdateProjectWithEvents(ctx context.Context, actor identityapp.P
 			}
 		}
 		for _, event := range events {
-			result := tx.Exec(`
-				INSERT INTO infra.outbox (id, topic, partition_key, payload)
-				VALUES (?::uuid, ?, ?, ?::jsonb)
-			`, event.ID.String(), event.Topic, event.PartitionKey, string(event.Payload))
+			result := insertOutboxEvent(tx, event.ID, event.Topic, event.PartitionKey, event.Payload)
 			if result.Error != nil {
 				return fmt.Errorf("insert project update event %s: %w", event.Topic, result.Error)
 			}

@@ -42,7 +42,10 @@ func (s *ProjectCopyStore) authorizedCopy(ctx context.Context, tx *gorm.DB, acto
 		}
 	}
 	var candidate struct{ OwnerScopeID, ActorID uuid.UUID }
-	read := tx.Raw(`SELECT owner_scope_id,COALESCE(execution_actor_id,actor_id) AS actor_id FROM workspace.project_copy_job WHERE id=? AND org_id=?`, id, actor.OrgID).Scan(&candidate)
+	read := tx.Table("workspace.project_copy_job").
+		Select("owner_scope_id, COALESCE(execution_actor_id, actor_id) AS actor_id").
+		Where("id = ? AND org_id = ?", id, actor.OrgID).
+		Scan(&candidate)
 	if read.Error != nil {
 		return domain.ProjectCopyJob{}, read.Error
 	}
@@ -71,7 +74,9 @@ func (s *ProjectCopyStore) authorizedCopy(ctx context.Context, tx *gorm.DB, acto
 		return job, err
 	}
 	var count int64
-	if err := tx.Raw(`SELECT count(*) FROM workspace.project WHERE org_id=? AND owner_scope_id=? AND id IN (?,?)`, job.OrgID, candidate.OwnerScopeID, job.SourceProjectID, job.TargetProjectID).Scan(&count).Error; err != nil {
+	if err := tx.Table("workspace.project").
+		Where("org_id = ? AND owner_scope_id = ? AND id IN ?", job.OrgID, candidate.OwnerScopeID, []uuid.UUID{job.SourceProjectID, job.TargetProjectID}).
+		Count(&count).Error; err != nil {
 		return job, err
 	}
 	if count != 2 || job.ExecutionActor() != candidate.ActorID {

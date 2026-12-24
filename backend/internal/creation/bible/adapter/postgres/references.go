@@ -76,7 +76,9 @@ func (r *References) Reference(ctx context.Context, actor application.Actor, pro
 		return application.CharacterReference{}, application.ErrNotFound
 	}
 	var confirmations int64
-	if err := b.tx.Raw(`SELECT count(*) FROM bible.character_confirmation WHERE org_id=? AND project_id=? AND entry_id=? AND version_id=?`, actor.OrgID, project, h.ID, v.ID).Scan(&confirmations).Error; err != nil {
+	if err := b.tx.Table("bible.character_confirmation").
+		Where("org_id = ? AND project_id = ? AND entry_id = ? AND version_id = ?", actor.OrgID, project, h.ID, v.ID).
+		Count(&confirmations).Error; err != nil {
 		return application.CharacterReference{}, err
 	}
 	if confirmations < 1 {

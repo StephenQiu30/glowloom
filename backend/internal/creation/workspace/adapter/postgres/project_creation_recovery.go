@@ -8,12 +8,13 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application"
 	workspacesource "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application/source"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/domain"
-
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
 
 // ReadCreationRecovery reads only committed receipts; an absent receipt never proves no POST is in flight.
@@ -28,12 +29,14 @@ func (s *Store) ReadCreationRecovery(ctx context.Context, actor identity.Princip
 		}
 		var receipt struct {
 			ProjectID    uuid.UUID
-			ResponseBody []byte
+			ResponseBody platformdb.JSONB
 			RequestHash  string
 			CanvasState  *string
 		}
-		read := tx.Raw(`SELECT project_id,response_body,request_hash,canvas_provision_state AS canvas_state
-FROM workspace.project_creation_receipt WHERE actor_id=? AND idem_key=?`, actor.ID, key.String()).Scan(&receipt)
+		read := tx.Table("workspace.project_creation_receipt").
+			Select("project_id, response_body, request_hash, canvas_provision_state AS canvas_state").
+			Where("actor_id = ? AND idem_key = ?", actor.ID, key.String()).
+			Scan(&receipt)
 		if read.Error != nil {
 			return read.Error
 		}
@@ -55,7 +58,11 @@ FROM workspace.project_creation_receipt WHERE actor_id=? AND idem_key=?`, actor.
 			Status              string
 			IsDelete            bool
 		}
-		read = tx.Raw(`SELECT id,initial_canvas_id,status,is_delete FROM workspace.project WHERE id=? AND org_id=? AND owner_scope_id=? FOR SHARE`, original.ID, actor.OrgID, actor.ScopeID).Scan(&current)
+		read = tx.Table("workspace.project").
+			Select("id, initial_canvas_id, status, is_delete").
+			Where("id = ? AND org_id = ? AND owner_scope_id = ?", original.ID, actor.OrgID, actor.ScopeID).
+			Clauses(clause.Locking{Strength: "SHARE"}).
+			Scan(&current)
 		if read.Error != nil {
 			return read.Error
 		}

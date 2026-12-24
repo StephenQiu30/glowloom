@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application/source"
@@ -19,9 +20,12 @@ import (
 
 const memoryColumns = "id,project_id,shot_id,key,revision,statement,withdrawn,confirmed_by,confirmed_at"
 
-const memoryHeads = `SELECT DISTINCT ON (key) ` + memoryColumns + `
-	FROM workspace.project_memory_revision WHERE project_id=? AND shot_id IS NOT DISTINCT FROM CAST(? AS uuid)
-	ORDER BY key,revision DESC`
+func memoryHeadsQuery(tx *gorm.DB, project uuid.UUID, shot *uuid.UUID) *gorm.DB {
+	return tx.Table("workspace.project_memory_revision").
+		Select("DISTINCT ON (key) "+memoryColumns).
+		Where("project_id = ? AND shot_id IS NOT DISTINCT FROM CAST(? AS uuid)", project, shot).
+		Order("key, revision DESC")
+}
 
 // ProjectMemoryVersion identifies the ordered active revision set by its immutable IDs.
 func ProjectMemoryVersion(items []application.ProjectMemory) string {
@@ -42,7 +46,10 @@ func ReadActiveProjectMemories(tx *gorm.DB, project uuid.UUID) ([]application.Pr
 // The caller has already authorized the project and pinned a live shot, if any.
 func ReadActiveMemoriesForShot(tx *gorm.DB, project uuid.UUID, shot *uuid.UUID) ([]application.ProjectMemory, error) {
 	items := make([]application.ProjectMemory, 0)
-	err := tx.Raw(`SELECT * FROM (`+memoryHeads+`) heads WHERE NOT withdrawn ORDER BY key`, project, shot).Scan(&items).Error
+	err := tx.Table("(?) AS heads", memoryHeadsQuery(tx, project, shot)).
+		Where("NOT withdrawn").
+		Order("key").
+		Scan(&items).Error
 	return items, err
 }
 
@@ -79,7 +86,7 @@ func (s *Store) ListProjectMemories(ctx context.Context, actor identity.Principa
 		if err != nil {
 			return err
 		}
-		return tx.Raw(`SELECT status='active' FROM workspace.project WHERE id=?`, project).Scan(&view.CanEdit).Error
+		return tx.Table("workspace.project").Select("status = ?", "active").Where("id = ?", project).Scan(&view.CanEdit).Error
 	})
 	return view, err
 }
@@ -91,9 +98,13 @@ func (s *Store) ProjectMemoryHistory(ctx context.Context, actor identity.Princip
 		if err := s.verifyMemoryShot(tx, project, shot); err != nil {
 			return err
 		}
-		return tx.Raw(`SELECT `+memoryColumns+` FROM workspace.project_memory_revision
-			WHERE project_id=? AND shot_id IS NOT DISTINCT FROM CAST(? AS uuid) AND key=? AND (?=0 OR revision<?)
-			ORDER BY revision DESC LIMIT 30`, project, shot, key, before, before).Scan(&items).Error
+		q := tx.Table("workspace.project_memory_revision").
+			Select(memoryColumns).
+			Where("project_id = ? AND shot_id IS NOT DISTINCT FROM CAST(? AS uuid) AND key = ?", project, shot, key)
+		if before != 0 {
+			q = q.Where("revision < ?", before)
+		}
+		return q.Order("revision DESC").Limit(30).Scan(&items).Error
 	})
 	return items, err
 }
@@ -115,8 +126,10 @@ func (s *Store) ChangeProjectMemory(ctx context.Context, actor identity.Principa
 		if err := s.verifyMemoryShot(tx, project, input.ShotID); err != nil {
 			return err
 		}
-		read := tx.Raw(`SELECT `+memoryColumns+`
-			FROM workspace.project_memory_revision WHERE project_id=? AND confirmed_by=? AND request_id=?`, project, actor.ID, request).Scan(&result)
+		read := tx.Table("workspace.project_memory_revision").
+			Select(memoryColumns).
+			Where("project_id = ? AND confirmed_by = ? AND request_id = ?", project, actor.ID, request).
+			Scan(&result)
 		if read.Error != nil {
 			return read.Error
 		}
@@ -128,30 +141,59 @@ func (s *Store) ChangeProjectMemory(ctx context.Context, actor identity.Principa
 		}
 
 		var current application.ProjectMemory
-		if err := tx.Raw(`SELECT revision,withdrawn FROM workspace.project_memory_revision WHERE project_id=? AND shot_id IS NOT DISTINCT FROM CAST(? AS uuid) AND key=?
-			ORDER BY revision DESC LIMIT 1`, project, input.ShotID, key).Scan(&current).Error; err != nil {
+		if err := tx.Table("workspace.project_memory_revision").
+			Select("revision, withdrawn").
+			Where("project_id = ? AND shot_id IS NOT DISTINCT FROM CAST(? AS uuid) AND key = ?", project, input.ShotID, key).
+			Order("revision DESC").
+			Limit(1).
+			Scan(&current).Error; err != nil {
 			return err
 		}
 		if current.Revision != *input.ExpectedRevision || (input.Withdraw && (current.Revision == 0 || current.Withdrawn)) {
 			return domain.ErrProjectRevisionConflict
 		}
 		if !input.Withdraw && (current.Revision == 0 || current.Withdrawn) {
-			var count int
-			if err := tx.Raw(`SELECT count(*) FROM (`+memoryHeads+`) heads WHERE NOT withdrawn`, project, input.ShotID).Scan(&count).Error; err != nil {
+			var count int64
+			if err := tx.Table("(?) AS heads", memoryHeadsQuery(tx, project, input.ShotID)).
+				Where("NOT withdrawn").
+				Count(&count).Error; err != nil {
 				return err
 			}
 			limit := application.MaxActiveProjectMemories
 			if input.ShotID != nil {
 				limit = application.MaxActiveShotMemories
 			}
-			if count >= limit {
+			if int(count) >= limit {
 				return application.ErrProjectMemoryLimit
 			}
 		}
-		return tx.Raw(`INSERT INTO workspace.project_memory_revision
-			(id,project_id,shot_id,key,revision,statement,withdrawn,confirmed_by,confirmed_at,request_id)
-			VALUES (?,?,?,?,?,?,?,?,?,?) RETURNING `+memoryColumns,
-			uuid.New(), project, input.ShotID, key, current.Revision+1, input.Statement, input.Withdraw, actor.ID, now, request).Scan(&result).Error
+		rec := projectMemoryRevisionRecord{
+			ID:          uuid.New(),
+			ProjectID:   project,
+			ShotID:      input.ShotID,
+			Key:         key,
+			Revision:    current.Revision + 1,
+			Statement:   input.Statement,
+			Withdrawn:   input.Withdraw,
+			ConfirmedBy: actor.ID,
+			ConfirmedAt: now,
+			RequestID:   request,
+		}
+		if err := tx.Clauses(clause.Returning{}).Create(&rec).Error; err != nil {
+			return err
+		}
+		result = application.ProjectMemory{
+			ID:          rec.ID,
+			ProjectID:   rec.ProjectID,
+			ShotID:      rec.ShotID,
+			Key:         rec.Key,
+			Revision:    rec.Revision,
+			Statement:   rec.Statement,
+			Withdrawn:   rec.Withdrawn,
+			ConfirmedBy: rec.ConfirmedBy,
+			ConfirmedAt: rec.ConfirmedAt,
+		}
+		return nil
 	})
 	if err != nil {
 		return application.ProjectMemory{}, fmt.Errorf("change project memory: %w", err)

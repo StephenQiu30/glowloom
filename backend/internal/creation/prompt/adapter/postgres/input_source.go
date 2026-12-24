@@ -5,6 +5,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/domain"
@@ -76,7 +77,11 @@ func (s *DraftStore) AuthorizeInputOwner(ctx context.Context, a application.Acto
 			return canvas.CheckCanvasInputOwner(ctx, p, owner)
 		}
 		var found int
-		result := tx.Raw(`SELECT 1 FROM workspace.prompt_draft WHERE id=? AND project_id=? AND actor_id=? FOR SHARE`, owner.DraftID, p, a.ID).Scan(&found)
+		result := tx.Table("workspace.prompt_draft").
+			Select("1").
+			Where("id = ? AND project_id = ? AND actor_id = ?", owner.DraftID, p, a.ID).
+			Clauses(clause.Locking{Strength: clause.LockingStrengthShare}).
+			Scan(&found)
 		if result.Error != nil {
 			return result.Error
 		}

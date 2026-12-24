@@ -7,11 +7,33 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/domain"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
+
+type assistantSessionInsertRow struct {
+	ID        uuid.UUID `gorm:"column:id"`
+	CanvasID  uuid.UUID `gorm:"column:canvas_id"`
+	ProjectID uuid.UUID `gorm:"column:project_id"`
+	ActorID   uuid.UUID `gorm:"column:actor_id"`
+	Title     string    `gorm:"column:title"`
+}
+
+func (assistantSessionInsertRow) TableName() string { return "canvas.assistant_session" }
+
+// lockAssistantCreate uses PostgreSQL-only pg_advisory_xact_lock that cannot be expressed with GORM query builders.
+func lockAssistantCreate(tx *gorm.DB, key string) error {
+	return tx.Exec(`SELECT pg_advisory_xact_lock(69361, hashtext(?))`, key).Error
+}
+
+// lockAssistantDraft uses PostgreSQL-only pg_advisory_xact_lock that cannot be expressed with GORM query builders.
+func lockAssistantDraft(tx *gorm.DB, draftID uuid.UUID) error {
+	return tx.Exec(`SELECT pg_advisory_xact_lock(69362, hashtext(?))`, draftID.String()).Error
+}
 
 // AssistantStore uses the canvas project's transaction-bound authority.
 type AssistantStore struct {
@@ -45,23 +67,30 @@ func (s *AssistantStore) access(tx *gorm.DB, a identity.Principal, canvas uuid.U
 	if err = s.authorize(tx, a, p, write); err != nil {
 		return uuid.Nil, err
 	}
-	var count int64
+	var docID uuid.UUID
 	// Keep deletion and schema changes outside an in-flight write.
-	if err = tx.Raw(`SELECT count(*) FROM (SELECT id FROM canvas.document WHERE id=? AND NOT is_delete AND schema_version=1 FOR SHARE) d`, canvas).Scan(&count).Error; err != nil {
-		return uuid.Nil, err
+	r := tx.Table("canvas.document").
+		Select("id").
+		Where("id = ? AND NOT is_delete AND schema_version = 1", canvas).
+		Clauses(clause.Locking{Strength: "SHARE"}).
+		Scan(&docID)
+	if r.Error != nil {
+		return uuid.Nil, r.Error
 	}
-	if count != 1 {
+	if r.RowsAffected != 1 {
 		return uuid.Nil, application.ErrNotFound
 	}
 	return p, nil
 }
 func readAssistant(tx *gorm.DB, a identity.Principal, canvas, id uuid.UUID, lock bool) (application.AssistantSession, error) {
-	query := `SELECT id,canvas_id,project_id,title,revision,turns,updated_at FROM canvas.assistant_session WHERE id=? AND canvas_id=? AND actor_id=?`
+	q := tx.Table("canvas.assistant_session").
+		Select("id, canvas_id, project_id, title, revision, turns, updated_at").
+		Where("id = ? AND canvas_id = ? AND actor_id = ?", id, canvas, a.ID)
 	if lock {
-		query += ` FOR UPDATE`
+		q = q.Clauses(clause.Locking{Strength: "UPDATE"})
 	}
 	var row assistantRow
-	r := tx.Raw(query, id, canvas, a.ID).Scan(&row)
+	r := q.Scan(&row)
 	if r.Error != nil {
 		return application.AssistantSession{}, r.Error
 	}
@@ -79,7 +108,12 @@ func (s *AssistantStore) ListAssistant(ctx context.Context, a identity.Principal
 			return err
 		}
 		var rows []assistantRow
-		if err := tx.Raw(`SELECT id,canvas_id,project_id,title,revision,turns,updated_at FROM canvas.assistant_session WHERE canvas_id=? AND actor_id=? ORDER BY updated_at DESC,id LIMIT 50`, canvas, a.ID).Scan(&rows).Error; err != nil {
+		if err := tx.Table("canvas.assistant_session").
+			Select("id, canvas_id, project_id, title, revision, turns, updated_at").
+			Where("canvas_id = ? AND actor_id = ?", canvas, a.ID).
+			Order("updated_at DESC, id").
+			Limit(50).
+			Scan(&rows).Error; err != nil {
 			return err
 		}
 		for _, row := range rows {
@@ -121,7 +155,14 @@ func resolveAssistantOperation(tx *gorm.DB, a identity.Principal, out *applicati
 	}
 	last := &out.Turns[len(out.Turns)-1]
 	var operation struct{ ID uuid.UUID }
-	if err := tx.Raw(`SELECT o.id FROM operation.prompt_submission sub JOIN operation.operation o ON o.id=sub.operation_id AND o.project_id=sub.project_id WHERE sub.actor_id=? AND sub.project_id=? AND sub.owner_key=? AND (sub.state='accepted' OR sub.resolution='acknowledge_result') AND NOT o.is_delete ORDER BY sub.epoch DESC LIMIT 1`, a.ID, out.ProjectID, "draft/"+last.DraftID.String()).Scan(&operation).Error; err != nil {
+	if err := tx.Table("operation.prompt_submission AS sub").
+		Select("o.id").
+		Joins("JOIN operation.operation AS o ON o.id = sub.operation_id AND o.project_id = sub.project_id").
+		Where("sub.actor_id = ? AND sub.project_id = ? AND sub.owner_key = ? AND (sub.state = ? OR sub.resolution = ?) AND NOT o.is_delete",
+			a.ID, out.ProjectID, "draft/"+last.DraftID.String(), "accepted", "acknowledge_result").
+		Order("sub.epoch DESC").
+		Limit(1).
+		Scan(&operation).Error; err != nil {
 		return err
 	}
 	if operation.ID != uuid.Nil {
@@ -138,15 +179,18 @@ func (s *AssistantStore) CreateAssistant(ctx context.Context, a identity.Princip
 		if err != nil {
 			return err
 		}
-		if err = tx.Exec(`SELECT pg_advisory_xact_lock(69361,hashtext(?))`, a.ID.String()+canvas.String()).Error; err != nil {
+		if err = lockAssistantCreate(tx, a.ID.String()+canvas.String()); err != nil {
 			return err
 		}
 		var count int64
-		if err = tx.Raw(`SELECT count(*) FROM canvas.assistant_session WHERE canvas_id=? AND actor_id=?`, canvas, a.ID).Scan(&count).Error; err != nil {
+		if err = tx.Table("canvas.assistant_session").Where("canvas_id = ? AND actor_id = ?", canvas, a.ID).Count(&count).Error; err != nil {
 			return err
 		}
 		var existing assistantRow
-		r := tx.Raw(`SELECT id,canvas_id,project_id,title,revision,turns,updated_at FROM canvas.assistant_session WHERE id=? AND actor_id=? AND canvas_id=?`, in.ID, a.ID, canvas).Scan(&existing)
+		r := tx.Table("canvas.assistant_session").
+			Select("id, canvas_id, project_id, title, revision, turns, updated_at").
+			Where("id = ? AND actor_id = ? AND canvas_id = ?", in.ID, a.ID, canvas).
+			Scan(&existing)
 		if r.Error != nil {
 			return r.Error
 		}
@@ -157,26 +201,38 @@ func (s *AssistantStore) CreateAssistant(ctx context.Context, a identity.Princip
 			out, err = existing.session()
 			return err
 		}
-		var empty bool
-		if err := tx.Raw(`SELECT EXISTS (
-			SELECT 1 FROM canvas.assistant_session s
-			WHERE s.canvas_id=? AND s.actor_id=? AND NOT EXISTS (
+		var hit int
+		emptyRes := tx.Table("canvas.assistant_session AS s").
+			Select("1").
+			Where("s.canvas_id = ? AND s.actor_id = ?", canvas, a.ID).
+			Where(`NOT EXISTS (
 				SELECT 1 FROM jsonb_array_elements(s.turns) turn
-				JOIN operation.prompt_submission sub ON sub.owner_key='draft/' || (turn->>'draft_id')
-				AND sub.actor_id=s.actor_id AND sub.project_id=s.project_id
-				JOIN operation.operation o ON o.id=sub.operation_id AND o.project_id=sub.project_id
-				WHERE (sub.state='accepted' OR sub.resolution='acknowledge_result') AND NOT o.is_delete
-			)
-		)`, canvas, a.ID).Scan(&empty).Error; err != nil {
-			return err
+				JOIN operation.prompt_submission sub ON sub.owner_key = 'draft/' || (turn->>'draft_id')
+				AND sub.actor_id = s.actor_id AND sub.project_id = s.project_id
+				JOIN operation.operation o ON o.id = sub.operation_id AND o.project_id = sub.project_id
+				WHERE (sub.state = 'accepted' OR sub.resolution = 'acknowledge_result') AND NOT o.is_delete
+			)`).
+			Limit(1).
+			Scan(&hit)
+		if emptyRes.Error != nil {
+			return emptyRes.Error
 		}
-		if empty {
+		if emptyRes.RowsAffected > 0 {
 			return application.ErrAssistantEmptySession
 		}
 		if count >= 50 {
 			return domain.ErrInvalidCommand
 		}
-		if err = tx.Exec(`INSERT INTO canvas.assistant_session(id,canvas_id,project_id,actor_id,title) VALUES(?,?,?,?,?) ON CONFLICT(id) DO NOTHING`, in.ID, canvas, p, a.ID, in.Title).Error; err != nil {
+		if err = tx.Clauses(clause.OnConflict{
+			Columns:   []clause.Column{{Name: "id"}},
+			DoNothing: true,
+		}).Create(&assistantSessionInsertRow{
+			ID:        in.ID,
+			CanvasID:  canvas,
+			ProjectID: p,
+			ActorID:   a.ID,
+			Title:     in.Title,
+		}).Error; err != nil {
 			return err
 		}
 		out, err = readAssistant(tx, a, canvas, in.ID, false)
@@ -218,18 +274,26 @@ func (s *AssistantStore) AppendAssistant(ctx context.Context, a identity.Princip
 		if len(out.Turns) == 0 && in.PreviousOperationID != nil {
 			return domain.ErrInvalidCommand
 		}
-		if err = tx.Exec(`SELECT pg_advisory_xact_lock(69362,hashtext(?))`, in.DraftID.String()).Error; err != nil {
+		if err = lockAssistantDraft(tx, in.DraftID); err != nil {
 			return err
 		}
-		var count int64
-		if err = tx.Raw(`SELECT count(*) FROM (SELECT id FROM workspace.prompt_draft WHERE id=? AND actor_id=? AND project_id=? FOR SHARE) d`, in.DraftID, a.ID, p).Scan(&count).Error; err != nil {
-			return err
+		var draftID uuid.UUID
+		dr := tx.Table("workspace.prompt_draft").
+			Select("id").
+			Where("id = ? AND actor_id = ? AND project_id = ?", in.DraftID, a.ID, p).
+			Clauses(clause.Locking{Strength: "SHARE"}).
+			Scan(&draftID)
+		if dr.Error != nil {
+			return dr.Error
 		}
-		if count != 1 {
+		if dr.RowsAffected != 1 {
 			return application.ErrNotFound
 		}
 		// A draft cannot become a mutable input shared by two conversations.
-		if err = tx.Raw(`SELECT count(*) FROM canvas.assistant_session WHERE actor_id=? AND turns @> ?::jsonb`, a.ID, `[{"draft_id":"`+in.DraftID.String()+`"}]`).Scan(&count).Error; err != nil {
+		var count int64
+		if err = tx.Table("canvas.assistant_session").
+			Where("actor_id = ? AND turns @> ?::jsonb", a.ID, platformdb.JSONB(`[{"draft_id":"`+in.DraftID.String()+`"}]`)).
+			Count(&count).Error; err != nil {
 			return err
 		}
 		if count > 0 {
@@ -241,7 +305,14 @@ func (s *AssistantStore) AppendAssistant(ctx context.Context, a identity.Princip
 				ID     uuid.UUID
 				Status string
 			}
-			r := tx.Raw(`SELECT o.id,o.status FROM operation.prompt_submission sub JOIN operation.operation o ON o.id=sub.operation_id AND o.project_id=sub.project_id WHERE sub.actor_id=? AND sub.project_id=? AND sub.owner_key=? AND NOT o.is_delete ORDER BY sub.epoch DESC LIMIT 1 FOR SHARE OF sub,o`, a.ID, p, "draft/"+last.DraftID.String()).Scan(&operation)
+			r := tx.Table("operation.prompt_submission AS sub").
+				Select("o.id, o.status").
+				Joins("JOIN operation.operation AS o ON o.id = sub.operation_id AND o.project_id = sub.project_id").
+				Where("sub.actor_id = ? AND sub.project_id = ? AND sub.owner_key = ? AND NOT o.is_delete", a.ID, p, "draft/"+last.DraftID.String()).
+				Order("sub.epoch DESC").
+				Limit(1).
+				Clauses(clause.Locking{Strength: "SHARE", Table: clause.Table{Name: "sub, o", Raw: true}}).
+				Scan(&operation)
 			if r.Error != nil {
 				return r.Error
 			}
@@ -258,7 +329,13 @@ func (s *AssistantStore) AppendAssistant(ctx context.Context, a identity.Princip
 		if err != nil {
 			return err
 		}
-		if err = tx.Exec(`UPDATE canvas.assistant_session SET turns=?::jsonb,revision=revision+1,updated_at=now() WHERE id=?`, string(body), id).Error; err != nil {
+		if err = tx.Table("canvas.assistant_session").
+			Where("id = ?", id).
+			Updates(map[string]any{
+				"turns":      platformdb.JSONB(body),
+				"revision":   gorm.Expr("revision + 1"),
+				"updated_at": gorm.Expr("now()"),
+			}).Error; err != nil {
 			return err
 		}
 		out, err = readAssistant(tx, a, canvas, id, false)

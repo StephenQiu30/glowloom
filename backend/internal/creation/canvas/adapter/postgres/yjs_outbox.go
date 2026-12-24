@@ -9,6 +9,7 @@ import (
 	"gorm.io/gorm"
 
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
 
 // collaborationCommitted uses the same event identity in the row and envelope;
@@ -29,5 +30,10 @@ func collaborationCommitted(tx *gorm.DB, actor identity.Principal, documentID, p
 	if err != nil {
 		return err
 	}
-	return tx.Exec(`INSERT INTO infra.outbox(id,topic,partition_key,payload) VALUES(?,?,?,?::jsonb)`, eventID, topic, documentID.String(), string(payload)).Error
+	return tx.Create(&infraOutboxRow{
+		ID:           eventID,
+		Topic:        topic,
+		PartitionKey: documentID.String(),
+		Payload:      platformdb.JSONB(payload),
+	}).Error
 }

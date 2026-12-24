@@ -146,30 +146,32 @@ func VerifyModelReceipts(tx *gorm.DB, actor, org, scope, project, session uuid.U
 		}
 		seen[id] = true
 	}
-	var valid int
-	err := tx.Raw(`WITH authorized AS (
-	  SELECT c.receipt_id,c.result FROM agent_business.call_receipt c
-	  JOIN agent_business.run_authorization a ON a.root_run_id=c.root_run_id
-	  WHERE c.receipt_id IN ? AND c.kind='tool' AND c.status='completed' AND c.name IN ?
-	    AND a.session_id=? AND a.scope->>'actor_id'=? AND a.scope->>'org_id'=? AND a.scope->>'scope_id'=? AND a.scope->>'project_id'=?
-	)
-	SELECT count(*) FROM authorized r
-	WHERE jsonb_typeof(r.result->'items')='array' AND (jsonb_array_length(r.result->'items')>0 OR jsonb_exists(r.result,'occurrence_revision'))
-      AND (NOT jsonb_exists(r.result,'occurrence_revision') OR EXISTS (
-        SELECT 1 FROM script.occurrence_revision rev WHERE rev.project_id=?
-          AND rev.signature=r.result->>'occurrence_revision'))
-	  AND NOT EXISTS (
-	    SELECT 1 FROM jsonb_array_elements(r.result->'items') AS item
-	    WHERE NOT EXISTS (
-	      SELECT 1 FROM workspace.current_project_evidence e
-	      WHERE e.project_id=? AND e.kind=item->>'kind' AND e.id::text=item->>'id'
-	        AND e.part::text=item->>'part' AND e.version=item->>'version'
-	    )
-	  )`, ids, []string{evidence.SearchTool, evidence.ReadTool}, session, actor.String(), org.String(), scope.String(), project.String(), project, project).Scan(&valid).Error
+	authorized := tx.Table("agent_business.call_receipt AS c").
+		Select("c.receipt_id, c.result").
+		Joins("JOIN agent_business.run_authorization a ON a.root_run_id = c.root_run_id").
+		Where("c.receipt_id IN ? AND c.kind = ? AND c.status = ? AND c.name IN ?",
+			ids, "tool", "completed", []string{evidence.SearchTool, evidence.ReadTool}).
+		Where("a.session_id = ? AND a.scope->>'actor_id' = ? AND a.scope->>'org_id' = ? AND a.scope->>'scope_id' = ? AND a.scope->>'project_id' = ?",
+			session, actor.String(), org.String(), scope.String(), project.String())
+	var valid int64
+	err := tx.Table("(?) AS r", authorized).
+		Where("jsonb_typeof(r.result->'items') = 'array' AND (jsonb_array_length(r.result->'items') > 0 OR jsonb_exists(r.result, 'occurrence_revision'))").
+		Where(`(NOT jsonb_exists(r.result, 'occurrence_revision') OR EXISTS (
+			SELECT 1 FROM script.occurrence_revision rev WHERE rev.project_id = ?
+				AND rev.signature = r.result->>'occurrence_revision'))`, project).
+		Where(`NOT EXISTS (
+			SELECT 1 FROM jsonb_array_elements(r.result->'items') AS item
+			WHERE NOT EXISTS (
+				SELECT 1 FROM workspace.current_project_evidence e
+				WHERE e.project_id = ? AND e.kind = item->>'kind' AND e.id::text = item->>'id'
+					AND e.part::text = item->>'part' AND e.version = item->>'version'
+			)
+		)`, project).
+		Count(&valid).Error
 	if err != nil {
 		return err
 	}
-	if valid != len(ids) {
+	if int(valid) != len(ids) {
 		return ErrStale
 	}
 	return nil

@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/domain"
 	promptdomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/domain"
@@ -23,7 +24,14 @@ func ReadSubjectInput(ctx context.Context, tx *gorm.DB, project, nodeID uuid.UUI
 		InputRevision int64
 		Input         []byte
 	}
-	result := tx.WithContext(ctx).Raw(`SELECT n.id,n.document_id,n.title,n.config,n.input_revision,i.draft AS input FROM canvas.node n JOIN canvas.document d ON d.id=n.document_id JOIN canvas.node_input i ON i.node_id=n.id AND i.input_revision=n.input_revision WHERE n.id=? AND d.project_id=? AND NOT n.is_delete AND NOT d.is_delete AND d.schema_version=1 AND d.scope='{}'::jsonb AND n.node_type=? AND n.node_action=? AND n.input_revision=? FOR SHARE OF n,d`, nodeID, project, domain.NodeTypeSubject, domain.NodeActionResource, revision).Scan(&row)
+	result := tx.WithContext(ctx).Table("canvas.node AS n").
+		Select("n.id, n.document_id, n.title, n.config, n.input_revision, i.draft AS input").
+		Joins("JOIN canvas.document AS d ON d.id = n.document_id").
+		Joins("JOIN canvas.node_input AS i ON i.node_id = n.id AND i.input_revision = n.input_revision").
+		Where("n.id = ? AND d.project_id = ? AND NOT n.is_delete AND NOT d.is_delete AND d.schema_version = 1 AND d.scope = '{}'::jsonb AND n.node_type = ? AND n.node_action = ? AND n.input_revision = ?",
+			nodeID, project, domain.NodeTypeSubject, domain.NodeActionResource, revision).
+		Clauses(clause.Locking{Strength: "SHARE", Table: clause.Table{Name: "n, d", Raw: true}}).
+		Scan(&row)
 	if result.Error != nil {
 		return domain.Node{}, result.Error
 	}
@@ -51,7 +59,12 @@ func ReadSubjectInput(ctx context.Context, tx *gorm.DB, project, nodeID uuid.UUI
 			RefID      *uuid.UUID
 			Config     []byte
 		}
-		if err := tx.WithContext(ctx).Raw(`SELECT id,title,node_type,node_action,ref_type,ref_id,config FROM canvas.node WHERE document_id=? AND id IN ? AND NOT is_delete ORDER BY id FOR SHARE`, row.DocumentID, sourceIDs).Scan(&sources).Error; err != nil {
+		if err := tx.WithContext(ctx).Table("canvas.node").
+			Select("id, title, node_type, node_action, ref_type, ref_id, config").
+			Where("document_id = ? AND id IN ? AND NOT is_delete", row.DocumentID, sourceIDs).
+			Order("id").
+			Clauses(clause.Locking{Strength: "SHARE"}).
+			Scan(&sources).Error; err != nil {
 			return domain.Node{}, err
 		}
 		for _, source := range sources {
@@ -61,7 +74,12 @@ func ReadSubjectInput(ctx context.Context, tx *gorm.DB, project, nodeID uuid.UUI
 			}
 			graph.Nodes = append(graph.Nodes, current)
 		}
-		if err := tx.WithContext(ctx).Raw(`SELECT id,edge_type,source_node_id,target_node_id,role,binding FROM canvas.edge WHERE document_id=? AND target_node_id=? AND source_node_id IN ? AND NOT is_delete ORDER BY id FOR SHARE`, row.DocumentID, nodeID, sourceIDs).Scan(&graph.Edges).Error; err != nil {
+		if err := tx.WithContext(ctx).Table("canvas.edge").
+			Select("id, edge_type, source_node_id, target_node_id, role, binding").
+			Where("document_id = ? AND target_node_id = ? AND source_node_id IN ? AND NOT is_delete", row.DocumentID, nodeID, sourceIDs).
+			Order("id").
+			Clauses(clause.Locking{Strength: "SHARE"}).
+			Scan(&graph.Edges).Error; err != nil {
 			return domain.Node{}, err
 		}
 	}

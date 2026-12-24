@@ -23,24 +23,20 @@ func (s *Store) ListStylePresetSummaries(ctx context.Context, actor identityapp.
 		if err := s.requireScope(ctx, tx, actor, false); err != nil {
 			return err
 		}
-		query := `SELECT id,name,style_type,COALESCE(style_subtype,'') AS style_subtype
-		 FROM workspace.style_preset WHERE owner_user_id IS NULL AND org_id=? AND owner_scope_id=? AND project_id IS NULL AND NOT is_delete`
-		args := []any{actor.OrgID, actor.ScopeID}
+		q := tx.Table("workspace.style_preset").
+			Select("id, name, style_type, COALESCE(style_subtype, '') AS style_subtype").
+			Where("owner_user_id IS NULL AND org_id = ? AND owner_scope_id = ? AND project_id IS NULL AND NOT is_delete",
+				actor.OrgID, actor.ScopeID)
 		if input.StyleType != "" {
-			query += ` AND style_type=?`
-			args = append(args, input.StyleType)
+			q = q.Where("style_type = ?", input.StyleType)
 		}
 		if input.StyleSubtype != "" {
-			query += ` AND style_subtype=?`
-			args = append(args, input.StyleSubtype)
+			q = q.Where("style_subtype = ?", input.StyleSubtype)
 		}
 		if input.After != nil {
-			query += ` AND (name,id)>(?,?::uuid)`
-			args = append(args, input.After.Name, input.After.ID)
+			q = q.Where("(name, id) > (?, ?)", input.After.Name, input.After.ID)
 		}
-		query += ` ORDER BY name,id LIMIT ?`
-		args = append(args, input.Limit+1)
-		if err := tx.Raw(query, args...).Scan(&page.Items).Error; err != nil {
+		if err := q.Order("name, id").Limit(input.Limit + 1).Scan(&page.Items).Error; err != nil {
 			return fmt.Errorf("read safe preset metadata: %w", err)
 		}
 		if len(page.Items) > input.Limit {

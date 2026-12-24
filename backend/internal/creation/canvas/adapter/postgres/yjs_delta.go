@@ -48,20 +48,21 @@ func validDeltaRange(span application.YjsDeltaRange) bool {
 		head.CommitSeq > span.FromSeq && head.CommitSeq-span.FromSeq <= maxYjsDeltas
 }
 
-// Called only with a validated range and the current transaction's permissions.
-func readYjsDeltas(tx *gorm.DB, project, id uuid.UUID, span application.YjsDeltaRange) ([]application.YjsDelta, error) {
-	epoch, seq, revision, head := span.Epoch, span.FromSeq, span.FromRevision, span.Head
-	var rows []struct {
-		CommitSeq       application.Revision
-		ContentRevision application.Revision
-		GraphHash       string
-		UpdateBytes     []byte
-		Projection      []byte
-	}
+type yjsDeltaRow struct {
+	CommitSeq       application.Revision
+	ContentRevision application.Revision
+	GraphHash       string
+	UpdateBytes     []byte
+	Projection      []byte
+}
+
+// scanYjsDeltaBatch uses a PostgreSQL-only MATERIALIZED CTE + JOIN LATERAL query that cannot be expressed with GORM query builders.
+func scanYjsDeltaBatch(tx *gorm.DB, project, id, epoch uuid.UUID, fromSeq, toSeq application.Revision) ([]yjsDeltaRow, error) {
+	var rows []yjsDeltaRow
 	// Resolve the unique receipt for each update in the bounded range.
 	// A generic join plan can walk all receipts in the epoch even for a
 	// single move. The lateral lookup uses all five primary key columns.
-	if err := tx.Raw(`
+	err := tx.Raw(`
 WITH batch AS MATERIALIZED (
 	SELECT u.commit_seq,u.content_revision,u.update_bytes,r.response_body->>'graphHash' AS graph_hash,
 	       (r.response_body->'projection_delta')::text AS projection
@@ -78,7 +79,15 @@ WITH batch AS MATERIALIZED (
 )
 SELECT * FROM batch
 WHERE (SELECT sum(octet_length(update_bytes)*2+octet_length(projection)) FROM batch)<=?
-ORDER BY commit_seq`, project, id, epoch, seq, head.CommitSeq, maxYjsDeltaBytes).Scan(&rows).Error; err != nil {
+ORDER BY commit_seq`, project, id, epoch, fromSeq, toSeq, maxYjsDeltaBytes).Scan(&rows).Error
+	return rows, err
+}
+
+// Called only with a validated range and the current transaction's permissions.
+func readYjsDeltas(tx *gorm.DB, project, id uuid.UUID, span application.YjsDeltaRange) ([]application.YjsDelta, error) {
+	epoch, seq, revision, head := span.Epoch, span.FromSeq, span.FromRevision, span.Head
+	rows, err := scanYjsDeltaBatch(tx, project, id, epoch, seq, head.CommitSeq)
+	if err != nil {
 		return nil, err
 	}
 	if len(rows) != int(head.CommitSeq-seq) {

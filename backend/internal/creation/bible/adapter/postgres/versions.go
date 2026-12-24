@@ -7,10 +7,65 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/bible/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/bible/domain"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
+
+type bibleLookRow struct {
+	ID          uuid.UUID `gorm:"column:id"`
+	OrgID       uuid.UUID `gorm:"column:org_id"`
+	ProjectID   uuid.UUID `gorm:"column:project_id"`
+	CharacterID uuid.UUID `gorm:"column:character_id"`
+	CreatedAt   time.Time `gorm:"column:created_at"`
+}
+
+func (bibleLookRow) TableName() string { return "bible.look" }
+
+type bibleLookVersionRow struct {
+	ID                 uuid.UUID        `gorm:"column:id"`
+	OrgID              uuid.UUID        `gorm:"column:org_id"`
+	ProjectID          uuid.UUID        `gorm:"column:project_id"`
+	LookID             uuid.UUID        `gorm:"column:look_id"`
+	CharacterVersionID uuid.UUID        `gorm:"column:character_version_id"`
+	Position           int              `gorm:"column:position"`
+	Name               string           `gorm:"column:name"`
+	Description        string           `gorm:"column:description"`
+	IsDefault          bool             `gorm:"column:is_default"`
+	AppliesTo          platformdb.JSONB `gorm:"column:applies_to"`
+}
+
+func (bibleLookVersionRow) TableName() string { return "bible.look_version" }
+
+type bibleReferenceVersionRow struct {
+	ID              uuid.UUID        `gorm:"column:id"`
+	OrgID           uuid.UUID        `gorm:"column:org_id"`
+	ProjectID       uuid.UUID        `gorm:"column:project_id"`
+	LookVersionID   uuid.UUID        `gorm:"column:look_version_id"`
+	Position        int              `gorm:"column:position"`
+	Role            domain.ImageRole `gorm:"column:role"`
+	MediaAssetID    uuid.UUID        `gorm:"column:media_asset_id"`
+	MediaRevision   int64            `gorm:"column:media_revision"`
+	MediaSHA256     string           `gorm:"column:media_sha256"`
+	MediaBytes      int64            `gorm:"column:media_bytes"`
+	RenditionID     uuid.UUID        `gorm:"column:rendition_id"`
+	RenditionSHA256 string           `gorm:"column:rendition_sha256"`
+}
+
+func (bibleReferenceVersionRow) TableName() string { return "bible.reference_version" }
+
+type bibleVoiceVersionRow struct {
+	ID                 uuid.UUID        `gorm:"column:id"`
+	OrgID              uuid.UUID        `gorm:"column:org_id"`
+	ProjectID          uuid.UUID        `gorm:"column:project_id"`
+	CharacterVersionID uuid.UUID        `gorm:"column:character_version_id"`
+	SourceKind         domain.VoiceKind `gorm:"column:source_kind"`
+	Content            platformdb.JSONB `gorm:"column:content"`
+}
+
+func (bibleVoiceVersionRow) TableName() string { return "bible.voice_version" }
 
 func (b *bound) loadHead(ctx context.Context, kind domain.Kind, id uuid.UUID) (domain.Head, error) {
 	table, _, _, err := tables(kind)
@@ -22,7 +77,11 @@ func (b *bound) loadHead(ctx context.Context, kind domain.Kind, id uuid.UUID) (d
 		columns += ",redirect_id"
 	}
 	var head domain.Head
-	read := b.tx.WithContext(ctx).Raw("SELECT "+columns+" FROM "+table+" WHERE org_id=? AND project_id=? AND id=? FOR SHARE", b.actor.OrgID, b.project.ProjectID, id).Scan(&head)
+	read := b.tx.WithContext(ctx).Table(table).
+		Select(columns).
+		Where("org_id = ? AND project_id = ? AND id = ?", b.actor.OrgID, b.project.ProjectID, id).
+		Clauses(clause.Locking{Strength: clause.LockingStrengthShare}).
+		Scan(&head)
 	if read.Error != nil {
 		return head, read.Error
 	}
@@ -52,8 +111,9 @@ type versionRow struct {
 	PreviousID                             *uuid.UUID
 	CreatedAt                              time.Time
 	Origin                                 domain.VersionOrigin
-	ResultSource                           *string
-	Content, ContentSHA256                 string
+	ResultSource                           platformdb.JSONB
+	Content                                platformdb.JSONB
+	ContentSHA256                          string
 }
 
 // LoadVersion checks canonical content and all independently stored appearance/reference/voice facts.
@@ -63,7 +123,10 @@ func (b *bound) LoadVersion(ctx context.Context, kind domain.Kind, id uuid.UUID)
 		return domain.Version{}, err
 	}
 	var row versionRow
-	read := b.tx.WithContext(ctx).Raw("SELECT id,org_id,project_id,entry_id,version_no,previous_id,actor_id,created_at,origin,result_source::text AS result_source,content::text AS content,content_sha256 FROM "+table+" WHERE org_id=? AND project_id=? AND id=?", b.actor.OrgID, b.project.ProjectID, id).Scan(&row)
+	read := b.tx.WithContext(ctx).Table(table).
+		Select("id, org_id, project_id, entry_id, version_no, previous_id, actor_id, created_at, origin, result_source, content, content_sha256").
+		Where("org_id = ? AND project_id = ? AND id = ?", b.actor.OrgID, b.project.ProjectID, id).
+		Scan(&row)
 	if read.Error != nil {
 		return domain.Version{}, read.Error
 	}
@@ -73,22 +136,22 @@ func (b *bound) LoadVersion(ctx context.Context, kind domain.Kind, id uuid.UUID)
 	v := domain.Version{ID: row.ID, OrgID: row.OrgID, ProjectID: row.ProjectID, EntryID: row.EntryID, Kind: kind, Number: row.VersionNo, PreviousID: row.PreviousID, ActorID: row.ActorID, CreatedAt: row.CreatedAt, Origin: row.Origin, ContentSHA256: row.ContentSHA256}
 	if row.ResultSource != nil {
 		var source domain.ResultSource
-		if err := domain.DecodeClosedJSON([]byte(*row.ResultSource), &source); err != nil {
+		if err := domain.DecodeClosedJSON(row.ResultSource, &source); err != nil {
 			return v, domain.ErrCorruptHistory
 		}
 		v.Result = &source
 	}
 	switch kind {
 	case domain.KindCharacter:
-		content, e := domain.DecodeCharacter([]byte(row.Content))
+		content, e := domain.DecodeCharacter(row.Content)
 		err = e
 		v.Character = &content
 	case domain.KindLocation:
-		content, e := domain.DecodeLocation([]byte(row.Content))
+		content, e := domain.DecodeLocation(row.Content)
 		err = e
 		v.Location = &content
 	case domain.KindProp:
-		content, e := domain.DecodeProp([]byte(row.Content))
+		content, e := domain.DecodeProp(row.Content)
 		err = e
 		v.Prop = &content
 	}
@@ -122,22 +185,46 @@ func (b *bound) InsertVersion(ctx context.Context, v domain.Version) error {
 		if err != nil {
 			return err
 		}
-		result = string(encoded)
+		result = platformdb.JSONB(encoded)
 	}
-	if err := exactlyOne(b.tx.WithContext(ctx).Exec("INSERT INTO "+table+"(id,org_id,project_id,entry_id,version_no,previous_id,actor_id,created_at,origin,result_source,content,content_sha256) VALUES(?,?,?,?,?,?,?,?,?,?::jsonb,?::jsonb,?)", v.ID, v.OrgID, v.ProjectID, v.EntryID, v.Number, v.PreviousID, v.ActorID, v.CreatedAt, v.Origin, result, string(content), v.ContentSHA256)); err != nil {
+	if err := exactlyOne(b.tx.WithContext(ctx).Table(table).Create(map[string]any{
+		"id":             v.ID,
+		"org_id":         v.OrgID,
+		"project_id":     v.ProjectID,
+		"entry_id":       v.EntryID,
+		"version_no":     v.Number,
+		"previous_id":    v.PreviousID,
+		"actor_id":       v.ActorID,
+		"created_at":     v.CreatedAt,
+		"origin":         v.Origin,
+		"result_source":  result,
+		"content":        platformdb.JSONB(content),
+		"content_sha256": v.ContentSHA256,
+	})); err != nil {
 		return err
 	}
 	if v.Kind != domain.KindCharacter {
 		return nil
 	}
 	for position, look := range v.Character.Looks {
-		write := b.tx.Exec(`INSERT INTO bible.look(id,org_id,project_id,character_id,created_at) VALUES(?,?,?,?,?) ON CONFLICT(id) DO NOTHING`, look.ID, v.OrgID, v.ProjectID, v.EntryID, v.CreatedAt)
+		write := b.tx.Clauses(clause.OnConflict{
+			Columns:   []clause.Column{{Name: "id"}},
+			DoNothing: true,
+		}).Create(&bibleLookRow{
+			ID:          look.ID,
+			OrgID:       v.OrgID,
+			ProjectID:   v.ProjectID,
+			CharacterID: v.EntryID,
+			CreatedAt:   v.CreatedAt,
+		})
 		if write.Error != nil {
 			return write.Error
 		}
 		if write.RowsAffected != 1 {
 			var count int64
-			if err := b.tx.Raw(`SELECT count(*) FROM bible.look WHERE id=? AND org_id=? AND project_id=? AND character_id=?`, look.ID, v.OrgID, v.ProjectID, v.EntryID).Scan(&count).Error; err != nil {
+			if err := b.tx.Table("bible.look").
+				Where("id = ? AND org_id = ? AND project_id = ? AND character_id = ?", look.ID, v.OrgID, v.ProjectID, v.EntryID).
+				Count(&count).Error; err != nil {
 				return err
 			}
 			if count != 1 {
@@ -149,13 +236,37 @@ func (b *bound) InsertVersion(ctx context.Context, v domain.Version) error {
 		if err != nil {
 			return err
 		}
-		if err := exactlyOne(b.tx.Exec(`INSERT INTO bible.look_version(id,org_id,project_id,look_id,character_version_id,position,name,description,is_default,applies_to) VALUES(?,?,?,?,?,?,?,?,?,?::jsonb)`, lookVersionID, v.OrgID, v.ProjectID, look.ID, v.ID, position, look.Name, look.Description, look.Default, string(scopes))); err != nil {
+		if err := exactlyOne(b.tx.Create(&bibleLookVersionRow{
+			ID:                 lookVersionID,
+			OrgID:              v.OrgID,
+			ProjectID:          v.ProjectID,
+			LookID:             look.ID,
+			CharacterVersionID: v.ID,
+			Position:           position,
+			Name:               look.Name,
+			Description:        look.Description,
+			IsDefault:          look.Default,
+			AppliesTo:          platformdb.JSONB(scopes),
+		})); err != nil {
 			return err
 		}
 		for pos, ref := range look.References {
 			id := uuid.NewSHA1(lookVersionID, []byte("reference/"+string(ref.Role)))
 			m := ref.Media
-			if err := exactlyOne(b.tx.Exec(`INSERT INTO bible.reference_version(id,org_id,project_id,look_version_id,position,role,media_asset_id,media_revision,media_sha256,media_bytes,rendition_id,rendition_sha256) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`, id, v.OrgID, v.ProjectID, lookVersionID, pos, ref.Role, m.AssetID, m.Revision, m.SHA256, m.ByteSize, m.RenditionID, m.RenditionSHA256)); err != nil {
+			if err := exactlyOne(b.tx.Create(&bibleReferenceVersionRow{
+				ID:              id,
+				OrgID:           v.OrgID,
+				ProjectID:       v.ProjectID,
+				LookVersionID:   lookVersionID,
+				Position:        pos,
+				Role:            ref.Role,
+				MediaAssetID:    m.AssetID,
+				MediaRevision:   m.Revision,
+				MediaSHA256:     m.SHA256,
+				MediaBytes:      m.ByteSize,
+				RenditionID:     m.RenditionID,
+				RenditionSHA256: m.RenditionSHA256,
+			})); err != nil {
 				return err
 			}
 		}
@@ -165,7 +276,14 @@ func (b *bound) InsertVersion(ctx context.Context, v domain.Version) error {
 		if err != nil {
 			return err
 		}
-		if err := exactlyOne(b.tx.Exec(`INSERT INTO bible.voice_version(id,org_id,project_id,character_version_id,source_kind,content) VALUES(?,?,?,?,?,?::jsonb)`, uuid.NewSHA1(v.ID, []byte("voice")), v.OrgID, v.ProjectID, v.ID, voice.Kind, string(encoded))); err != nil {
+		if err := exactlyOne(b.tx.Create(&bibleVoiceVersionRow{
+			ID:                 uuid.NewSHA1(v.ID, []byte("voice")),
+			OrgID:              v.OrgID,
+			ProjectID:          v.ProjectID,
+			CharacterVersionID: v.ID,
+			SourceKind:         voice.Kind,
+			Content:            platformdb.JSONB(encoded),
+		})); err != nil {
 			return err
 		}
 	}
@@ -177,7 +295,7 @@ type lookRow struct {
 	Position                int
 	Name, Description       string
 	IsDefault               bool
-	AppliesTo               *string
+	AppliesTo               platformdb.JSONB
 }
 type refRow struct {
 	ID              uuid.UUID
@@ -193,7 +311,12 @@ type refRow struct {
 
 func (b *bound) verifyCharacterRows(ctx context.Context, v domain.Version) error {
 	var looks []lookRow
-	if err := b.tx.WithContext(ctx).Raw(`SELECT v.id,v.look_id,l.character_id,v.position,v.name,v.description,v.is_default,v.applies_to::text AS applies_to FROM bible.look_version v JOIN bible.look l ON l.id=v.look_id AND l.org_id=v.org_id AND l.project_id=v.project_id WHERE v.org_id=? AND v.project_id=? AND v.character_version_id=? ORDER BY v.position`, v.OrgID, v.ProjectID, v.ID).Scan(&looks).Error; err != nil {
+	if err := b.tx.WithContext(ctx).Table("bible.look_version AS v").
+		Select("v.id, v.look_id, l.character_id, v.position, v.name, v.description, v.is_default, v.applies_to").
+		Joins("JOIN bible.look l ON l.id = v.look_id AND l.org_id = v.org_id AND l.project_id = v.project_id").
+		Where("v.org_id = ? AND v.project_id = ? AND v.character_version_id = ?", v.OrgID, v.ProjectID, v.ID).
+		Order("v.position").
+		Scan(&looks).Error; err != nil {
 		return err
 	}
 	if len(looks) != len(v.Character.Looks) {
@@ -206,7 +329,7 @@ func (b *bound) verifyCharacterRows(ctx context.Context, v domain.Version) error
 			return domain.ErrCorruptHistory
 		}
 		var scopes []domain.LookScope
-		if row.AppliesTo != nil && domain.DecodeClosedJSON([]byte(*row.AppliesTo), &scopes) != nil {
+		if row.AppliesTo != nil && domain.DecodeClosedJSON(row.AppliesTo, &scopes) != nil {
 			return domain.ErrCorruptHistory
 		}
 		a, err := json.Marshal(scopes)
@@ -224,7 +347,11 @@ func (b *bound) verifyCharacterRows(ctx context.Context, v domain.Version) error
 			return domain.ErrCorruptHistory
 		}
 		var refs []refRow
-		if err := b.tx.Raw(`SELECT id,position,role,media_asset_id,media_revision,media_sha256,media_bytes,rendition_id,rendition_sha256 FROM bible.reference_version WHERE org_id=? AND project_id=? AND look_version_id=? ORDER BY position`, v.OrgID, v.ProjectID, row.ID).Scan(&refs).Error; err != nil {
+		if err := b.tx.Table("bible.reference_version").
+			Select("id, position, role, media_asset_id, media_revision, media_sha256, media_bytes, rendition_id, rendition_sha256").
+			Where("org_id = ? AND project_id = ? AND look_version_id = ?", v.OrgID, v.ProjectID, row.ID).
+			Order("position").
+			Scan(&refs).Error; err != nil {
 			return err
 		}
 		if len(refs) != len(look.References) {
@@ -241,9 +368,12 @@ func (b *bound) verifyCharacterRows(ctx context.Context, v domain.Version) error
 	var voiceRows []struct {
 		ID         uuid.UUID
 		SourceKind domain.VoiceKind
-		Content    string
+		Content    platformdb.JSONB
 	}
-	if err := b.tx.Raw(`SELECT id,source_kind,content::text AS content FROM bible.voice_version WHERE org_id=? AND project_id=? AND character_version_id=?`, v.OrgID, v.ProjectID, v.ID).Scan(&voiceRows).Error; err != nil {
+	if err := b.tx.Table("bible.voice_version").
+		Select("id, source_kind, content").
+		Where("org_id = ? AND project_id = ? AND character_version_id = ?", v.OrgID, v.ProjectID, v.ID).
+		Scan(&voiceRows).Error; err != nil {
 		return err
 	}
 	if v.Character.Voice == nil {
@@ -256,7 +386,7 @@ func (b *bound) verifyCharacterRows(ctx context.Context, v domain.Version) error
 		return domain.ErrCorruptHistory
 	}
 	var actual domain.VoiceContent
-	if domain.DecodeClosedJSON([]byte(voiceRows[0].Content), &actual) != nil || actual.Validate() != nil {
+	if domain.DecodeClosedJSON(voiceRows[0].Content, &actual) != nil || actual.Validate() != nil {
 		return domain.ErrCorruptHistory
 	}
 	encoded, err := json.Marshal(actual)

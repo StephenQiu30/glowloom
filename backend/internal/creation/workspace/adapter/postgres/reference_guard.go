@@ -39,99 +39,142 @@ func (g *MediaReferenceGuard) HasMediaReferences(ctx context.Context, actor iden
 		return false, err
 	}
 	tx := g.tx.WithContext(ctx)
-	var present bool
-	if err := tx.Raw(`SELECT EXISTS(SELECT 1 FROM workspace.project WHERE id=? AND org_id=? AND cover_asset_id=?) OR EXISTS(SELECT 1 FROM workspace.style_preset WHERE org_id=? AND (project_id=? OR project_id IS NULL) AND ?::uuid=ANY(reference_asset_ids)) OR EXISTS(SELECT 1 FROM workspace.project_folder WHERE org_id=? AND cover_project_id=? AND cover_asset_id=?)`, project, actor.OrgID, asset, actor.OrgID, project, asset, actor.OrgID, project, asset).Scan(&present).Error; err != nil {
+	var count int64
+	if err := tx.Table("workspace.project").
+		Where("id = ? AND org_id = ? AND cover_asset_id = ?", project, actor.OrgID, asset).
+		Limit(1).Count(&count).Error; err != nil {
 		return false, fmt.Errorf("read current workspace media references: %w", err)
 	}
-	if present {
+	if count > 0 {
+		return true, nil
+	}
+	if err := tx.Table("workspace.style_preset").
+		Where("org_id = ? AND (project_id = ? OR project_id IS NULL) AND ?::uuid = ANY(reference_asset_ids)", actor.OrgID, project, asset).
+		Limit(1).Count(&count).Error; err != nil {
+		return false, fmt.Errorf("read current workspace media references: %w", err)
+	}
+	if count > 0 {
+		return true, nil
+	}
+	if err := tx.Table("workspace.project_folder").
+		Where("org_id = ? AND cover_project_id = ? AND cover_asset_id = ?", actor.OrgID, project, asset).
+		Limit(1).Count(&count).Error; err != nil {
+		return false, fmt.Errorf("read current workspace media references: %w", err)
+	}
+	if count > 0 {
 		return true, nil
 	}
 	const maxFacts = 100000
 	// Preserve the existing per-family row, combined history and single-body
 	// budgets, but check them in SQL before any payload reaches this process.
-	var budget struct{ ProjectFacts, FolderFacts, Bytes, Largest int64 }
-	if err := tx.Raw(`SELECT count(*) FILTER(WHERE family='project') AS project_facts,count(*) FILTER(WHERE family='folder') AS folder_facts,coalesce(sum(size),0) AS bytes,coalesce(max(size),0) AS largest FROM (
- (SELECT 'project' AS family,octet_length(response_body::text) AS size FROM workspace.project_change_command WHERE org_id=? AND project_id=? LIMIT ?)
- UNION ALL
- (SELECT 'folder' AS family,octet_length(response_body::text) AS size FROM workspace.project_folder_command WHERE org_id=? LIMIT ?)
-) retained`, actor.OrgID, project, maxFacts+1, actor.OrgID, maxFacts+1).Scan(&budget).Error; err != nil {
+	type historyBudget struct{ Facts, Bytes, Largest int64 }
+	var projectBudget, folderBudget historyBudget
+	projectSub := tx.Table("workspace.project_change_command").
+		Select("octet_length(response_body::text) AS size").
+		Where("org_id = ? AND project_id = ?", actor.OrgID, project).
+		Limit(maxFacts + 1)
+	if err := tx.Table("(?) AS retained", projectSub).
+		Select("count(*) AS facts, coalesce(sum(size), 0) AS bytes, coalesce(max(size), 0) AS largest").
+		Scan(&projectBudget).Error; err != nil {
 		return false, fmt.Errorf("bound permanent workspace reference history: %w", err)
 	}
-	if budget.ProjectFacts > maxFacts || budget.FolderFacts > maxFacts || budget.Bytes > 64<<20 || budget.Largest > 1<<20 {
+	folderSub := tx.Table("workspace.project_folder_command").
+		Select("octet_length(response_body::text) AS size").
+		Where("org_id = ?", actor.OrgID).
+		Limit(maxFacts + 1)
+	if err := tx.Table("(?) AS retained", folderSub).
+		Select("count(*) AS facts, coalesce(sum(size), 0) AS bytes, coalesce(max(size), 0) AS largest").
+		Scan(&folderBudget).Error; err != nil {
+		return false, fmt.Errorf("bound permanent workspace reference history: %w", err)
+	}
+	if projectBudget.Facts > maxFacts || folderBudget.Facts > maxFacts ||
+		projectBudget.Bytes+folderBudget.Bytes > 64<<20 ||
+		projectBudget.Largest > 1<<20 || folderBudget.Largest > 1<<20 {
 		return false, workspacesource.ErrProjectDependencyUnavailable
 	}
 	// A concurrent directory writer may append after preflight. Each body is
 	// capped in SQL and each row is consumed immediately through the same
 	// budgets, without retaining an unvalidated array on the caller connection.
-	rows, err := tx.Raw(`SELECT family,actor_id,action,body FROM (
- (SELECT 'project' AS family,id,actor_id,action,CASE WHEN octet_length(response_body::text) BETWEEN 1 AND 1048576 THEN response_body ELSE NULL END AS body FROM workspace.project_change_command WHERE org_id=? AND project_id=? ORDER BY id LIMIT ?)
- UNION ALL
- (SELECT 'folder' AS family,id,actor_id,action,CASE WHEN octet_length(response_body::text) BETWEEN 1 AND 1048576 THEN response_body ELSE NULL END AS body FROM workspace.project_folder_command WHERE org_id=? ORDER BY id LIMIT ?)
-) retained ORDER BY family DESC,id`, actor.OrgID, project, maxFacts+1, actor.OrgID, maxFacts+1).Rows()
-	if err != nil {
-		return false, fmt.Errorf("read permanent workspace reference history: %w", err)
-	}
-	defer func() { _ = rows.Close() }()
 	projectFacts, folderFacts, totalBytes := 0, 0, 0
-	for rows.Next() {
-		var family, action string
-		var actorID uuid.UUID
-		var body []byte
-		if err := rows.Scan(&family, &actorID, &action, &body); err != nil {
-			return false, fmt.Errorf("scan permanent workspace reference history: %w", err)
+	scanFamily := func(family string, q *gorm.DB) (bool, error) {
+		rows, err := q.Rows()
+		if err != nil {
+			return false, fmt.Errorf("read permanent workspace reference history: %w", err)
 		}
-		totalBytes += len(body)
-		switch family {
-		case "project":
-			projectFacts++
-		case "folder":
-			folderFacts++
-		default:
-			return false, workspacesource.ErrProjectDependencyUnavailable
-		}
-		if projectFacts > maxFacts || folderFacts > maxFacts || totalBytes > 64<<20 || len(body) == 0 {
-			return false, workspacesource.ErrProjectDependencyUnavailable
-		}
-		if family == "project" {
-			var saved application.ProjectSnapshot
-			if decodeWorkspaceReferenceHistory(body, &saved) != nil || saved.Validate() != nil || saved.Project.ID != project || saved.Project.OrgID != actor.OrgID {
+		defer func() { _ = rows.Close() }()
+		for rows.Next() {
+			var actorID uuid.UUID
+			var action string
+			var body []byte
+			if err := rows.Scan(&actorID, &action, &body); err != nil {
+				return false, fmt.Errorf("scan permanent workspace reference history: %w", err)
+			}
+			totalBytes += len(body)
+			switch family {
+			case "project":
+				projectFacts++
+			case "folder":
+				folderFacts++
+			default:
 				return false, workspacesource.ErrProjectDependencyUnavailable
 			}
-			if saved.Project.CoverAssetID != nil && *saved.Project.CoverAssetID == asset {
-				return true, nil
-			}
-			continue
-		}
-		switch action {
-		case "create", "patch", "move", "recycle":
-		default:
-			return false, workspacesource.ErrProjectDependencyUnavailable
-		}
-		var saved application.FolderChangeResult
-		if decodeWorkspaceReferenceHistory(body, &saved) != nil {
-			return false, workspacesource.ErrProjectDependencyUnavailable
-		}
-		if saved.Folder != nil {
-			if saved.Folder.Validate() != nil || saved.Folder.OrgID != actor.OrgID || saved.Folder.ActorID != actorID {
+			if projectFacts > maxFacts || folderFacts > maxFacts || totalBytes > 64<<20 || len(body) == 0 {
 				return false, workspacesource.ErrProjectDependencyUnavailable
 			}
-			if saved.Folder.Cover != nil && saved.Folder.Cover.ProjectID == project && saved.Folder.Cover.AssetID == asset {
-				return true, nil
+			if family == "project" {
+				var saved application.ProjectSnapshot
+				if decodeWorkspaceReferenceHistory(body, &saved) != nil || saved.Validate() != nil || saved.Project.ID != project || saved.Project.OrgID != actor.OrgID {
+					return false, workspacesource.ErrProjectDependencyUnavailable
+				}
+				if saved.Project.CoverAssetID != nil && *saved.Project.CoverAssetID == asset {
+					return true, nil
+				}
+				continue
 			}
-		} else if action != "move" {
-			return false, workspacesource.ErrProjectDependencyUnavailable
+			switch action {
+			case "create", "patch", "move", "recycle":
+			default:
+				return false, workspacesource.ErrProjectDependencyUnavailable
+			}
+			var saved application.FolderChangeResult
+			if decodeWorkspaceReferenceHistory(body, &saved) != nil {
+				return false, workspacesource.ErrProjectDependencyUnavailable
+			}
+			if saved.Folder != nil {
+				if saved.Folder.Validate() != nil || saved.Folder.OrgID != actor.OrgID || saved.Folder.ActorID != actorID {
+					return false, workspacesource.ErrProjectDependencyUnavailable
+				}
+				if saved.Folder.Cover != nil && saved.Folder.Cover.ProjectID == project && saved.Folder.Cover.AssetID == asset {
+					return true, nil
+				}
+			} else if action != "move" {
+				return false, workspacesource.ErrProjectDependencyUnavailable
+			}
+			if saved.Placement != nil && (saved.Placement.Validate() != nil || saved.Placement.OrgID != actor.OrgID || saved.Placement.ActorID != actorID) {
+				return false, workspacesource.ErrProjectDependencyUnavailable
+			}
 		}
-		if saved.Placement != nil && (saved.Placement.Validate() != nil || saved.Placement.OrgID != actor.OrgID || saved.Placement.ActorID != actorID) {
-			return false, workspacesource.ErrProjectDependencyUnavailable
+		if err := rows.Err(); err != nil {
+			return false, fmt.Errorf("read permanent workspace reference history: %w", err)
 		}
+		if err := rows.Close(); err != nil {
+			return false, fmt.Errorf("close permanent workspace reference history: %w", err)
+		}
+		return false, nil
 	}
-	if err := rows.Err(); err != nil {
-		return false, fmt.Errorf("read permanent workspace reference history: %w", err)
+	found, err := scanFamily("project", tx.Table("workspace.project_change_command").
+		Select("actor_id, action, CASE WHEN octet_length(response_body::text) BETWEEN 1 AND 1048576 THEN response_body ELSE NULL END AS body").
+		Where("org_id = ? AND project_id = ?", actor.OrgID, project).
+		Order("id").
+		Limit(maxFacts+1))
+	if err != nil || found {
+		return found, err
 	}
-	if err := rows.Close(); err != nil {
-		return false, fmt.Errorf("close permanent workspace reference history: %w", err)
-	}
-	return false, nil
+	return scanFamily("folder", tx.Table("workspace.project_folder_command").
+		Select("actor_id, action, CASE WHEN octet_length(response_body::text) BETWEEN 1 AND 1048576 THEN response_body ELSE NULL END AS body").
+		Where("org_id = ?", actor.OrgID).
+		Order("id").
+		Limit(maxFacts+1))
 }
 func decodeWorkspaceReferenceHistory(raw []byte, out any) error {
 	if len(raw) == 0 || len(raw) > 1<<20 || bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {

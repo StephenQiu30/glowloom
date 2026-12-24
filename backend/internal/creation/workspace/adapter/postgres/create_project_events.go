@@ -98,8 +98,7 @@ func (s *Store) createProject(ctx context.Context, actor identityapp.Principal, 
 
 func insertProjectEvents(tx *gorm.DB, events []identityapp.OutboxEvent) error {
 	for _, event := range events {
-		result := tx.Exec(`INSERT INTO infra.outbox (id,topic,partition_key,payload) VALUES (?,?,?,?::jsonb)`,
-			event.ID, event.Topic, event.PartitionKey, string(event.Payload))
+		result := insertOutboxEvent(tx, event.ID, event.Topic, event.PartitionKey, event.Payload)
 		if result.Error != nil {
 			return fmt.Errorf("insert project event %s: %w", event.Topic, result.Error)
 		}

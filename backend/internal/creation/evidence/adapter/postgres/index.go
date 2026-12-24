@@ -56,9 +56,11 @@ func SearchWithScriptIndex(ctx context.Context, tx *gorm.DB, actor, org, project
 // PendingScriptIndex locates an old adopted version that still needs indexing.
 func PendingScriptIndex(tx *gorm.DB, project uuid.UUID) (uuid.UUID, error) {
 	var row struct{ AdoptedVersionID uuid.UUID }
-	err := tx.Raw(`SELECT s.adopted_version_id FROM script.project_state s
-		WHERE s.project_id=? AND s.adopted_version_id IS NOT NULL AND NOT EXISTS
-		(SELECT 1 FROM workspace.script_evidence_index i WHERE i.project_id=s.project_id AND i.version_id=s.adopted_version_id)`, project).Scan(&row).Error
+	err := tx.Table("script.project_state AS s").
+		Select("s.adopted_version_id").
+		Where("s.project_id = ? AND s.adopted_version_id IS NOT NULL", project).
+		Where("NOT EXISTS (SELECT 1 FROM workspace.script_evidence_index i WHERE i.project_id = s.project_id AND i.version_id = s.adopted_version_id)").
+		Scan(&row).Error
 	return row.AdoptedVersionID, err
 }
 
@@ -93,15 +95,25 @@ func walkTextChunks(plain string, yield func(part, start, end int, body string))
 	}
 }
 
+type scriptEvidenceIndexRow struct {
+	ProjectID uuid.UUID `gorm:"column:project_id"`
+	VersionID uuid.UUID `gorm:"column:version_id"`
+}
+
+func (scriptEvidenceIndexRow) TableName() string { return "workspace.script_evidence_index" }
+
 // PublishScriptIndex activates a complete batch atomically under the owning
 // project lock. A duplicate batch cannot overwrite current or newer content.
 func PublishScriptIndex(tx *gorm.DB, r ScriptIndexRequest, chunks []ScriptChunk) error {
 	var present int
-	head := tx.Raw(`SELECT 1 FROM script.project_state WHERE project_id=? AND org_id=? AND adopted_version_id=?`, r.ProjectID, r.OrgID, r.VersionID).Scan(&present)
+	head := tx.Table("script.project_state").Select("1").
+		Where("project_id = ? AND org_id = ? AND adopted_version_id = ?", r.ProjectID, r.OrgID, r.VersionID).
+		Scan(&present)
 	if head.Error != nil || head.RowsAffected == 0 {
 		return head.Error
 	}
-	activated := tx.Exec(`INSERT INTO workspace.script_evidence_index(project_id,version_id) VALUES(?,?) ON CONFLICT DO NOTHING`, r.ProjectID, r.VersionID)
+	activated := tx.Clauses(clause.OnConflict{DoNothing: true}).
+		Create(&scriptEvidenceIndexRow{ProjectID: r.ProjectID, VersionID: r.VersionID})
 	if activated.Error != nil || activated.RowsAffected == 0 {
 		return activated.Error
 	}
@@ -110,5 +122,6 @@ func PublishScriptIndex(tx *gorm.DB, r ScriptIndexRequest, chunks []ScriptChunk)
 			return err
 		}
 	}
-	return tx.Exec(`DELETE FROM workspace.script_evidence_index WHERE project_id=? AND version_id<>?`, r.ProjectID, r.VersionID).Error
+	return tx.Where("project_id = ? AND version_id <> ?", r.ProjectID, r.VersionID).
+		Delete(&scriptEvidenceIndexRow{}).Error
 }

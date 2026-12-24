@@ -24,12 +24,15 @@ func (s *Store) EnsureIndependentCreation(ctx context.Context, actor identity.Pr
 		if err != nil {
 			return err
 		}
-		if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", "independent-creation/"+actor.ScopeID.String()).Error; err != nil {
+		if err := advisoryLockExtended(tx, "independent-creation/"+actor.ScopeID.String()); err != nil {
 			return fmt.Errorf("lock independent creation: %w", err)
 		}
 		var row struct{ ID uuid.UUID }
-		read := tx.Raw(`SELECT id FROM workspace.project
-            WHERE owner_scope_id=? AND org_id=? AND independent_media AND status='active' AND NOT is_delete`, actor.ScopeID, actor.OrgID).Scan(&row)
+		read := tx.Table("workspace.project").
+			Select("id").
+			Where("owner_scope_id = ? AND org_id = ? AND independent_media AND status = ? AND NOT is_delete",
+				actor.ScopeID, actor.OrgID, "active").
+			Scan(&row)
 		if read.Error != nil {
 			return fmt.Errorf("read independent creation: %w", read.Error)
 		}
@@ -60,7 +63,10 @@ func (s *Store) EnsureIndependentCreation(ctx context.Context, actor identity.Pr
 // BindIndependentContainer publishes the registered primary for a hidden media container.
 // The scope advisory lock is held by EnsureIndependentCreation in this transaction.
 func BindIndependentContainer(tx *gorm.DB, actor identity.Principal, project, main uuid.UUID) error {
-	r := tx.Exec(`UPDATE workspace.project SET initial_canvas_id=? WHERE id=? AND owner_scope_id=? AND org_id=? AND independent_media AND NOT is_delete AND status='active' AND initial_canvas_id IS NULL`, main, project, actor.ScopeID, actor.OrgID)
+	r := tx.Table("workspace.project").
+		Where("id = ? AND owner_scope_id = ? AND org_id = ? AND independent_media AND NOT is_delete AND status = ? AND initial_canvas_id IS NULL",
+			project, actor.ScopeID, actor.OrgID, "active").
+		Update("initial_canvas_id", main)
 	if r.Error != nil {
 		return r.Error
 	}

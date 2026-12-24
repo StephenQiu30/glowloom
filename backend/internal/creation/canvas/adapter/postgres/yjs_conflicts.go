@@ -6,9 +6,23 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
+
+type collabFieldVersionRow struct {
+	DocumentID uuid.UUID `gorm:"column:document_id"`
+	Epoch      uuid.UUID `gorm:"column:epoch"`
+	FieldKey   string    `gorm:"column:field_key"`
+	LastSeq    int64     `gorm:"column:last_seq"`
+	ActorID    uuid.UUID `gorm:"column:actor_id"`
+	SessionID  uuid.UUID `gorm:"column:session_id"`
+	UpdateID   uuid.UUID `gorm:"column:update_id"`
+}
+
+func (collabFieldVersionRow) TableName() string { return "canvas.collab_field_version" }
 
 // A group's version is the sequence of the last accepted change in this epoch.
 // The caller holds the document lock and has verified the candidate's head.
@@ -23,7 +37,7 @@ func checkYjsFieldVersions(tx *gorm.DB, actor uuid.UUID, row yjsRow, input appli
 	// Pin the floor under the same lock, including when the first attempt conflicts.
 	floor := row.CommitSeq
 	if row.GuardSince == nil {
-		if err := tx.Exec(`UPDATE canvas.collab_document SET guard_since=? WHERE document_id=?`, floor, row.DocumentID).Error; err != nil {
+		if err := tx.Table("canvas.collab_document").Where("document_id = ?", row.DocumentID).Update("guard_since", floor).Error; err != nil {
 			return "", err
 		}
 	} else {
@@ -44,16 +58,18 @@ func checkYjsFieldVersions(tx *gorm.DB, actor uuid.UUID, row yjsRow, input appli
 	if err != nil {
 		return "", err
 	}
-	var conflict bool
-	if err := tx.Raw(`SELECT EXISTS(
-SELECT 1 FROM canvas.collab_field_version AS field
-JOIN jsonb_array_elements_text(?::jsonb) AS touched(key) ON field.field_key=touched.key
-WHERE field.document_id=? AND field.epoch=? AND field.last_seq>?
-AND NOT (field.actor_id=? AND field.session_id=? AND field.update_id IS NOT DISTINCT FROM ?::uuid)
-)`, string(body), row.DocumentID, row.Epoch, base, actor, input.SessionID, input.Guard.AfterUpdateID).Scan(&conflict).Error; err != nil {
-		return "", err
+	var hit int
+	r := tx.Table("canvas.collab_field_version AS field").
+		Select("1").
+		Joins("JOIN jsonb_array_elements_text(?::jsonb) AS touched(key) ON field.field_key = touched.key", platformdb.JSONB(body)).
+		Where("field.document_id = ? AND field.epoch = ? AND field.last_seq > ?", row.DocumentID, row.Epoch, base).
+		Where("NOT (field.actor_id = ? AND field.session_id = ? AND field.update_id IS NOT DISTINCT FROM ?::uuid)", actor, input.SessionID, input.Guard.AfterUpdateID).
+		Limit(1).
+		Scan(&hit)
+	if r.Error != nil {
+		return "", r.Error
 	}
-	if conflict {
+	if r.RowsAffected > 0 {
 		return "FIELD_CONFLICT", nil
 	}
 	return "", nil
@@ -63,13 +79,20 @@ func writeYjsFieldVersions(tx *gorm.DB, actor, id uuid.UUID, input application.Y
 	if len(groups.Writes) == 0 {
 		return nil
 	}
-	keys, err := json.Marshal(groups.Writes)
-	if err != nil {
-		return err
+	rows := make([]collabFieldVersionRow, 0, len(groups.Writes))
+	for _, key := range groups.Writes {
+		rows = append(rows, collabFieldVersionRow{
+			DocumentID: id,
+			Epoch:      input.Epoch,
+			FieldKey:   key,
+			LastSeq:    seq,
+			ActorID:    actor,
+			SessionID:  input.SessionID,
+			UpdateID:   input.UpdateID,
+		})
 	}
-	return tx.Exec(`INSERT INTO canvas.collab_field_version(document_id,epoch,field_key,last_seq,actor_id,session_id,update_id)
-SELECT ?,?,key,?,?,?,? FROM jsonb_array_elements_text(?::jsonb) AS fields(key)
-ON CONFLICT(document_id,epoch,field_key) DO UPDATE SET last_seq=excluded.last_seq,
-actor_id=excluded.actor_id,session_id=excluded.session_id,update_id=excluded.update_id`,
-		id, input.Epoch, seq, actor, input.SessionID, input.UpdateID, string(keys)).Error
+	return tx.Clauses(clause.OnConflict{
+		Columns:   []clause.Column{{Name: "document_id"}, {Name: "epoch"}, {Name: "field_key"}},
+		DoUpdates: clause.AssignmentColumns([]string{"last_seq", "actor_id", "session_id", "update_id"}),
+	}).CreateInBatches(&rows, 1000).Error
 }

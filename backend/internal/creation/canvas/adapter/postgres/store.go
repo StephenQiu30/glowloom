@@ -17,12 +17,77 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/domain"
 	identityapp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 	mediaapp "github.com/StephenQiu30/glowloom-server/backend/internal/media/application"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
+
+type createDocumentRow struct {
+	ID        uuid.UUID        `gorm:"column:id"`
+	ProjectID uuid.UUID        `gorm:"column:project_id"`
+	Name      string           `gorm:"column:name"`
+	Kind      string           `gorm:"column:kind"`
+	Scope     platformdb.JSONB `gorm:"column:scope"`
+	Viewport  platformdb.JSONB `gorm:"column:viewport"`
+}
+
+func (createDocumentRow) TableName() string { return "canvas.document" }
+
+type canvasNodeUpsertRow struct {
+	ID             uuid.UUID        `gorm:"column:id"`
+	DocumentID     uuid.UUID        `gorm:"column:document_id"`
+	Title          string           `gorm:"column:title"`
+	NodeType       string           `gorm:"column:node_type"`
+	NodeAction     string           `gorm:"column:node_action"`
+	RefType        *string          `gorm:"column:ref_type"`
+	RefID          *uuid.UUID       `gorm:"column:ref_id"`
+	Config         platformdb.JSONB `gorm:"column:config"`
+	X              float64          `gorm:"column:x"`
+	Y              float64          `gorm:"column:y"`
+	Width          *float64         `gorm:"column:width"`
+	Height         *float64         `gorm:"column:height"`
+	ParentID       *uuid.UUID       `gorm:"column:parent_id"`
+	ZIndex         int32            `gorm:"column:z_index"`
+	InputRevision  *int64           `gorm:"column:input_revision"`
+	ContentVersion int64            `gorm:"column:content_version"`
+}
+
+func (canvasNodeUpsertRow) TableName() string { return "canvas.node" }
+
+type canvasEdgeUpsertRow struct {
+	ID           uuid.UUID         `gorm:"column:id"`
+	DocumentID   uuid.UUID         `gorm:"column:document_id"`
+	EdgeType     string            `gorm:"column:edge_type"`
+	SourceNodeID uuid.UUID         `gorm:"column:source_node_id"`
+	TargetNodeID uuid.UUID         `gorm:"column:target_node_id"`
+	Binding      *platformdb.JSONB `gorm:"column:binding"`
+}
+
+func (canvasEdgeUpsertRow) TableName() string { return "canvas.edge" }
+
+// lockIdempotencyReplay uses PostgreSQL-only pg_advisory_xact_lock that cannot be expressed with GORM query builders.
+func lockIdempotencyReplay(tx *gorm.DB, key string) error {
+	return tx.Exec(`SELECT pg_advisory_xact_lock(69360, hashtext(?))`, key).Error
+}
+
+func nullableStringPtr(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
+}
+
+func nullableJSONBPtr(raw json.RawMessage) *platformdb.JSONB {
+	if len(raw) == 0 {
+		return nil
+	}
+	v := platformdb.JSONB(raw)
+	return &v
+}
 
 // Store owns database transactions and current project access checks.
 type Store struct {
@@ -67,8 +132,12 @@ func (s *Store) List(ctx context.Context, a identityapp.Principal, p uuid.UUID) 
 			return err
 		}
 		var rows []documentRow
-		if err := tx.Raw(`SELECT id,project_id,name,kind,asset_collection,scope,revision,viewport,operation_version,schema_version FROM canvas.document d WHERE project_id=? AND NOT is_delete
- AND (d.id<>? OR `+hasCanvasContent+`) ORDER BY update_time DESC,id`, p, application.MediaContainerRootID(p)).Scan(&rows).Error; err != nil {
+		if err := tx.Table("canvas.document AS d").
+			Select("id, project_id, name, kind, asset_collection, scope, revision, viewport, operation_version, schema_version").
+			Where("project_id = ? AND NOT is_delete", p).
+			Where("d.id <> ? OR "+hasCanvasContent, application.MediaContainerRootID(p)).
+			Order("update_time DESC, id").
+			Scan(&rows).Error; err != nil {
 			return err
 		}
 		for _, row := range rows {
@@ -168,7 +237,14 @@ func (s *Store) Create(ctx context.Context, a identityapp.Principal, p uuid.UUID
 		if err != nil {
 			return err
 		}
-		if err := tx.Exec(`INSERT INTO canvas.document(id,project_id,name,kind,scope,viewport) VALUES (?,?,?,?,?::jsonb,?::jsonb)`, doc.ID, p, doc.Name, kind, string(doc.Scope), string(viewport)).Error; err != nil {
+		if err := tx.Create(&createDocumentRow{
+			ID:        doc.ID,
+			ProjectID: p,
+			Name:      doc.Name,
+			Kind:      kind,
+			Scope:     platformdb.JSONB(doc.Scope),
+			Viewport:  platformdb.JSONB(viewport),
+		}).Error; err != nil {
 			return err
 		}
 		if err := changed(tx, a, doc.ID, p, 1); err != nil {
@@ -219,11 +295,15 @@ func (r documentRow) document() (domain.Document, error) {
 }
 func loadHeader(tx *gorm.DB, id uuid.UUID, write bool) (domain.Document, error) {
 	var row documentRow
-	lock := " FOR SHARE"
+	strength := "SHARE"
 	if write {
-		lock = " FOR UPDATE"
+		strength = "UPDATE"
 	}
-	r := tx.Raw(`SELECT id,project_id,name,kind,asset_collection,scope,revision,viewport,operation_version,schema_version FROM canvas.document WHERE id=? AND NOT is_delete`+lock, id).Scan(&row)
+	r := tx.Table("canvas.document").
+		Select("id, project_id, name, kind, asset_collection, scope, revision, viewport, operation_version, schema_version").
+		Where("id = ? AND NOT is_delete", id).
+		Clauses(clause.Locking{Strength: strength}).
+		Scan(&row)
 	if r.Error != nil {
 		return domain.Document{}, r.Error
 	}
@@ -260,13 +340,21 @@ func (e graphNodeConfigError) Unwrap() error { return e.error }
 // loadGraphRows populates the live graph under the caller's document lock.
 func loadGraphRows(tx *gorm.DB, doc *domain.Document) error {
 	var nodes []nodeRow
-	if err := tx.Raw(`SELECT id,title,node_type,node_action,ref_type,ref_id,config,x,y,width,height,parent_id,z_index,last_operation_id,COALESCE(input_revision,0) AS input_revision,content_version FROM canvas.node WHERE document_id=? AND NOT is_delete ORDER BY id`, doc.ID).Scan(&nodes).Error; err != nil {
+	if err := tx.Table("canvas.node").
+		Select("id, title, node_type, node_action, ref_type, ref_id, config, x, y, width, height, parent_id, z_index, last_operation_id, COALESCE(input_revision, 0) AS input_revision, content_version").
+		Where("document_id = ? AND NOT is_delete", doc.ID).
+		Order("id").
+		Scan(&nodes).Error; err != nil {
 		return err
 	}
 	if err := appendNodes(doc, nodes); err != nil {
 		return err
 	}
-	if err := tx.Raw(`SELECT id,edge_type,source_node_id,target_node_id,role,binding FROM canvas.edge WHERE document_id=? AND NOT is_delete ORDER BY id`, doc.ID).Scan(&doc.Edges).Error; err != nil {
+	if err := tx.Table("canvas.edge").
+		Select("id, edge_type, source_node_id, target_node_id, role, binding").
+		Where("document_id = ? AND NOT is_delete", doc.ID).
+		Order("id").
+		Scan(&doc.Edges).Error; err != nil {
 		return err
 	}
 	return nil
@@ -344,7 +432,9 @@ func saveGraphWithRestoration(tx *gorm.DB, before, after domain.Document, restor
 	}
 	for _, n := range before.Nodes {
 		if _, found := keptNodes[n.ID]; !found {
-			if err := tx.Exec(`UPDATE canvas.node SET is_delete=true,update_time=now() WHERE id=? AND document_id=?`, n.ID, after.ID).Error; err != nil {
+			if err := tx.Table("canvas.node").
+				Where("id = ? AND document_id = ?", n.ID, after.ID).
+				Updates(map[string]any{"is_delete": true, "update_time": gorm.Expr("now()")}).Error; err != nil {
 				return err
 			}
 		}
@@ -360,14 +450,54 @@ func saveGraphWithRestoration(tx *gorm.DB, before, after domain.Document, restor
 		if err != nil {
 			return err
 		}
-		var inputRevision any
+		var inputRevision *int64
 		if n.InputRevision > 0 {
-			inputRevision = n.InputRevision
+			rev := n.InputRevision
+			inputRevision = &rev
 		}
 		previous, existed := previousNodes[n.ID]
-		r := tx.Exec(`INSERT INTO canvas.node(id,document_id,title,node_type,node_action,ref_type,ref_id,config,x,y,width,height,parent_id,z_index,input_revision,content_version)
- VALUES(?,?,?,?,?,?,?,?::jsonb,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET title=excluded.title,config=excluded.config,ref_type=excluded.ref_type,ref_id=excluded.ref_id,content_version=excluded.content_version,x=excluded.x,y=excluded.y,width=excluded.width,height=excluded.height,parent_id=excluded.parent_id,z_index=excluded.z_index,input_revision=excluded.input_revision,is_delete=false,update_time=now()
- WHERE canvas.node.document_id=excluded.document_id AND canvas.node.node_type=excluded.node_type AND canvas.node.node_action=excluded.node_action AND canvas.node.node_action IN ('resource','tool','generate') AND (canvas.node.ref_type IS NOT DISTINCT FROM excluded.ref_type AND canvas.node.ref_id IS NOT DISTINCT FROM excluded.ref_id OR (? AND canvas.node.ref_type IS NOT DISTINCT FROM ? AND canvas.node.ref_id IS NOT DISTINCT FROM ?) OR (? AND canvas.node.is_delete)) AND canvas.node.last_operation_id IS NULL`, n.ID, after.ID, n.Title, n.NodeType, n.NodeAction, nullableText(n.RefType), n.RefID, string(config), n.X, n.Y, n.Width, n.Height, n.ParentID, n.ZIndex, inputRevision, max(n.ContentVersion, 1), existed, nullableText(previous.RefType), previous.RefID, restore)
+		r := tx.Clauses(clause.OnConflict{
+			Columns: []clause.Column{{Name: "id"}},
+			DoUpdates: clause.Assignments(map[string]any{
+				"title":           gorm.Expr("excluded.title"),
+				"config":          gorm.Expr("excluded.config"),
+				"ref_type":        gorm.Expr("excluded.ref_type"),
+				"ref_id":          gorm.Expr("excluded.ref_id"),
+				"content_version": gorm.Expr("excluded.content_version"),
+				"x":               gorm.Expr("excluded.x"),
+				"y":               gorm.Expr("excluded.y"),
+				"width":           gorm.Expr("excluded.width"),
+				"height":          gorm.Expr("excluded.height"),
+				"parent_id":       gorm.Expr("excluded.parent_id"),
+				"z_index":         gorm.Expr("excluded.z_index"),
+				"input_revision":  gorm.Expr("excluded.input_revision"),
+				"is_delete":       false,
+				"update_time":     gorm.Expr("now()"),
+			}),
+			Where: clause.Where{Exprs: []clause.Expression{
+				clause.Expr{
+					SQL:  `canvas.node.document_id=excluded.document_id AND canvas.node.node_type=excluded.node_type AND canvas.node.node_action=excluded.node_action AND canvas.node.node_action IN ('resource','tool','generate') AND (canvas.node.ref_type IS NOT DISTINCT FROM excluded.ref_type AND canvas.node.ref_id IS NOT DISTINCT FROM excluded.ref_id OR (? AND canvas.node.ref_type IS NOT DISTINCT FROM ? AND canvas.node.ref_id IS NOT DISTINCT FROM ?) OR (? AND canvas.node.is_delete)) AND canvas.node.last_operation_id IS NULL`,
+					Vars: []any{existed, nullableText(previous.RefType), previous.RefID, restore},
+				},
+			}},
+		}).Create(&canvasNodeUpsertRow{
+			ID:             n.ID,
+			DocumentID:     after.ID,
+			Title:          n.Title,
+			NodeType:       n.NodeType,
+			NodeAction:     n.NodeAction,
+			RefType:        nullableStringPtr(n.RefType),
+			RefID:          n.RefID,
+			Config:         platformdb.JSONB(config),
+			X:              n.X,
+			Y:              n.Y,
+			Width:          n.Width,
+			Height:         n.Height,
+			ParentID:       n.ParentID,
+			ZIndex:         n.ZIndex,
+			InputRevision:  inputRevision,
+			ContentVersion: max(n.ContentVersion, 1),
+		})
 		if r.Error != nil {
 			return r.Error
 		}
@@ -381,7 +511,9 @@ func saveGraphWithRestoration(tx *gorm.DB, before, after domain.Document, restor
 	}
 	for _, e := range before.Edges {
 		if _, found := keptEdges[e.ID]; !found {
-			if err := tx.Exec(`UPDATE canvas.edge SET is_delete=true,update_time=now() WHERE id=? AND document_id=?`, e.ID, after.ID).Error; err != nil {
+			if err := tx.Table("canvas.edge").
+				Where("id = ? AND document_id = ?", e.ID, after.ID).
+				Updates(map[string]any{"is_delete": true, "update_time": gorm.Expr("now()")}).Error; err != nil {
 				return err
 			}
 		}
@@ -394,13 +526,29 @@ func saveGraphWithRestoration(tx *gorm.DB, before, after domain.Document, restor
 			continue
 		}
 		previous, existed := previousEdges[e.ID]
-		binding := func(raw json.RawMessage) any {
-			if len(raw) == 0 {
-				return nil
-			}
-			return string(raw)
-		}
-		r := tx.Exec(`INSERT INTO canvas.edge(id,document_id,edge_type,source_node_id,target_node_id,binding) VALUES(?,?,?,?,?,?::jsonb) ON CONFLICT(id) DO UPDATE SET source_node_id=excluded.source_node_id,target_node_id=excluded.target_node_id,binding=excluded.binding,is_delete=false,update_time=now() WHERE canvas.edge.document_id=excluded.document_id AND canvas.edge.edge_type='annotation' AND canvas.edge.role IS NULL AND (canvas.edge.binding IS NULL OR (? AND canvas.edge.binding IS NOT DISTINCT FROM ?::jsonb) OR (? AND canvas.edge.is_delete))`, e.ID, after.ID, e.EdgeType, e.SourceNodeID, e.TargetNodeID, binding(e.Binding), existed, binding(previous.Binding), restore)
+		r := tx.Clauses(clause.OnConflict{
+			Columns: []clause.Column{{Name: "id"}},
+			DoUpdates: clause.Assignments(map[string]any{
+				"source_node_id": gorm.Expr("excluded.source_node_id"),
+				"target_node_id": gorm.Expr("excluded.target_node_id"),
+				"binding":        gorm.Expr("excluded.binding"),
+				"is_delete":      false,
+				"update_time":    gorm.Expr("now()"),
+			}),
+			Where: clause.Where{Exprs: []clause.Expression{
+				clause.Expr{
+					SQL:  `canvas.edge.document_id=excluded.document_id AND canvas.edge.edge_type='annotation' AND canvas.edge.role IS NULL AND (canvas.edge.binding IS NULL OR (? AND canvas.edge.binding IS NOT DISTINCT FROM ?::jsonb) OR (? AND canvas.edge.is_delete))`,
+					Vars: []any{existed, nullableJSONBPtr(previous.Binding), restore},
+				},
+			}},
+		}).Create(&canvasEdgeUpsertRow{
+			ID:           e.ID,
+			DocumentID:   after.ID,
+			EdgeType:     e.EdgeType,
+			SourceNodeID: e.SourceNodeID,
+			TargetNodeID: e.TargetNodeID,
+			Binding:      nullableJSONBPtr(e.Binding),
+		})
 		if r.Error != nil {
 			return r.Error
 		}
@@ -412,22 +560,30 @@ func saveGraphWithRestoration(tx *gorm.DB, before, after domain.Document, restor
 	if err != nil {
 		return err
 	}
-	return tx.Exec(`UPDATE canvas.document SET revision=?,viewport=?::jsonb,update_time=now() WHERE id=?`, after.Revision, string(viewport), after.ID).Error
+	return tx.Table("canvas.document").
+		Where("id = ?", after.ID).
+		Updates(map[string]any{
+			"revision":    after.Revision,
+			"viewport":    platformdb.JSONB(viewport),
+			"update_time": gorm.Expr("now()"),
+		}).Error
 }
 func requestHash(route string, body []byte) string {
 	hash := sha256.Sum256(append([]byte(route+"\x00"), body...))
 	return hex.EncodeToString(hash[:])
 }
 func replay(tx *gorm.DB, actor uuid.UUID, key, hash string, out any) (bool, error) {
-	var locked int
-	if err := tx.Raw(`SELECT 1 FROM pg_advisory_xact_lock(69360,hashtext(?))`, actor.String()+":"+key).Scan(&locked).Error; err != nil {
+	if err := lockIdempotencyReplay(tx, actor.String()+":"+key); err != nil {
 		return false, err
 	}
 	var row struct {
 		RequestHash  string
 		ResponseBody []byte
 	}
-	r := tx.Raw(`SELECT request_hash,response_body FROM infra.idempotency_record WHERE actor_id=? AND idem_key=? AND NOT is_delete AND expires_at>now()`, actor, key).Scan(&row)
+	r := tx.Table("infra.idempotency_record").
+		Select("request_hash, response_body").
+		Where("actor_id = ? AND idem_key = ? AND NOT is_delete AND expires_at > now()", actor, key).
+		Scan(&row)
 	if r.Error != nil {
 		return false, r.Error
 	}
@@ -444,8 +600,25 @@ func receipt(tx *gorm.DB, actor uuid.UUID, key, hash string, status int, respons
 	if err != nil {
 		return err
 	}
-	return tx.Exec(`INSERT INTO infra.idempotency_record(id,actor_id,idem_key,request_hash,status_code,response_body,expires_at) VALUES(?,?,?,?,?,?::jsonb,now()+interval '24 hours')
-	 ON CONFLICT(service_owner,actor_id,idem_key) DO UPDATE SET request_hash=excluded.request_hash,status_code=excluded.status_code,response_body=excluded.response_body,expires_at=excluded.expires_at,is_delete=false,update_time=now()`, uuid.New(), actor, key, hash, status, string(body)).Error
+	return tx.Table("infra.idempotency_record").Clauses(clause.OnConflict{
+		Columns: []clause.Column{{Name: "service_owner"}, {Name: "actor_id"}, {Name: "idem_key"}},
+		DoUpdates: clause.Assignments(map[string]any{
+			"request_hash":  gorm.Expr("excluded.request_hash"),
+			"status_code":   gorm.Expr("excluded.status_code"),
+			"response_body": gorm.Expr("excluded.response_body"),
+			"expires_at":    gorm.Expr("excluded.expires_at"),
+			"is_delete":     false,
+			"update_time":   gorm.Expr("now()"),
+		}),
+	}).Create(map[string]any{
+		"id":            uuid.New(),
+		"actor_id":      actor,
+		"idem_key":      key,
+		"request_hash":  hash,
+		"status_code":   status,
+		"response_body": platformdb.JSONB(body),
+		"expires_at":    gorm.Expr("now() + interval '24 hours'"),
+	}).Error
 }
 func changed(tx *gorm.DB, a identityapp.Principal, id, p uuid.UUID, revision int64) error {
 	return documentChanged(tx, a, id, p, revision, false)
@@ -460,7 +633,12 @@ func documentChanged(tx *gorm.DB, a identityapp.Principal, id, p uuid.UUID, revi
 	if err != nil {
 		return err
 	}
-	return tx.Exec(`INSERT INTO infra.outbox(id,topic,partition_key,payload) VALUES(?, 'glowloom.canvas.document_changed',?,?::jsonb)`, eventID, p.String(), string(payload)).Error
+	return tx.Create(&infraOutboxRow{
+		ID:           eventID,
+		Topic:        "glowloom.canvas.document_changed",
+		PartitionKey: p.String(),
+		Payload:      platformdb.JSONB(payload),
+	}).Error
 }
 
 func nullableText(s string) any {
@@ -712,7 +890,7 @@ func (s *Store) Delete(ctx context.Context, a identityapp.Principal, id uuid.UUI
 func (s *Store) mutateDocument(ctx context.Context, a identityapp.Principal, id uuid.UUID, key string, expected int64, kind string, input any, name string, remove bool, result any) error {
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var row struct{ ProjectID uuid.UUID }
-		r := tx.Raw(`SELECT project_id FROM canvas.document WHERE id=?`, id).Scan(&row)
+		r := tx.Table("canvas.document").Select("project_id").Where("id = ?", id).Scan(&row)
 		if r.Error != nil {
 			return r.Error
 		}
@@ -758,7 +936,9 @@ func (s *Store) mutateDocument(ctx context.Context, a identityapp.Principal, id 
 			}
 			if collaboration.DocumentID != uuid.Nil {
 				var admitted bool
-				if err := tx.Raw(`SELECT COALESCE(current_setting('glowloom.yjs_document_id',true),'')=?`, id.String()).Scan(&admitted).Error; err != nil {
+				if err := tx.Table("(SELECT 1) AS _").
+					Select("COALESCE(current_setting('glowloom.yjs_document_id', true), '') = ?", id.String()).
+					Scan(&admitted).Error; err != nil {
 					return err
 				}
 				if !admitted {
@@ -773,19 +953,23 @@ func (s *Store) mutateDocument(ctx context.Context, a identityapp.Principal, id 
 		if remove {
 			// Lifecycle deletion is authorized under the same locked revision. It
 			// makes the room inaccessible; it does not edit shared graph content.
-			if err := tx.Exec(`SELECT set_config('glowloom.yjs_document_id',?,true)`, id.String()).Error; err != nil {
+			if err := setYjsDocumentID(tx, id); err != nil {
 				return err
 			}
-			if err := tx.Exec(`UPDATE canvas.document SET is_delete=true,revision=?,update_time=now() WHERE id=?`, doc.Revision, id).Error; err != nil {
+			if err := tx.Table("canvas.document").
+				Where("id = ?", id).
+				Updates(map[string]any{"is_delete": true, "revision": doc.Revision, "update_time": gorm.Expr("now()")}).Error; err != nil {
 				return err
 			}
 			*result.(*application.DeleteResult) = application.DeleteResult{ID: id, Revision: doc.Revision, Deleted: true}
 		} else {
 			doc.Name = name
-			if err := tx.Exec(`SELECT set_config('glowloom.yjs_document_id',?,true)`, id.String()).Error; err != nil {
+			if err := setYjsDocumentID(tx, id); err != nil {
 				return err
 			}
-			if err := tx.Exec(`UPDATE canvas.document SET name=?,revision=?,update_time=now() WHERE id=?`, name, doc.Revision, id).Error; err != nil {
+			if err := tx.Table("canvas.document").
+				Where("id = ?", id).
+				Updates(map[string]any{"name": name, "revision": doc.Revision, "update_time": gorm.Expr("now()")}).Error; err != nil {
 				return err
 			}
 			*result.(*domain.Document) = doc
@@ -794,7 +978,16 @@ func (s *Store) mutateDocument(ctx context.Context, a identityapp.Principal, id 
 		if err != nil {
 			return err
 		}
-		if err := tx.Exec(`INSERT INTO canvas.command_log(id,document_id,revision,commands,create_by,operation_version,op_id,base_revision) VALUES(?,?,?,?::jsonb,?,1,?,?)`, uuid.New(), id, doc.Revision, string(log), a.ID, uuid.New(), doc.Revision-1).Error; err != nil {
+		if err := tx.Create(&commandLogRow{
+			ID:               uuid.New(),
+			DocumentID:       id,
+			Revision:         doc.Revision,
+			Commands:         platformdb.JSONB(log),
+			CreateBy:         a.ID,
+			OperationVersion: 1,
+			OpID:             uuid.New().String(),
+			BaseRevision:     doc.Revision - 1,
+		}).Error; err != nil {
 			return err
 		}
 		if err := changed(tx, a, id, doc.ProjectID, doc.Revision); err != nil {
@@ -812,10 +1005,11 @@ func NewScopedStore(db *gorm.DB, media MediaReaderFactory, project ProjectAccess
 // RoleDocuments finds active projections of the stable Bible role ID.
 func (s *Store) RoleDocuments(ctx context.Context, project, node uuid.UUID) ([]uuid.UUID, error) {
 	var ids []uuid.UUID
-	err := s.db.WithContext(ctx).Raw(`
-		SELECT d.id FROM canvas.document d JOIN canvas.node n ON n.document_id=d.id
-		WHERE d.project_id=? AND NOT d.is_delete
-		AND n.id=? AND n.node_type='subject' AND NOT n.is_delete ORDER BY d.id
-	`, project, node).Scan(&ids).Error
+	err := s.db.WithContext(ctx).Table("canvas.document AS d").
+		Select("d.id").
+		Joins("JOIN canvas.node AS n ON n.document_id = d.id").
+		Where("d.project_id = ? AND NOT d.is_delete AND n.id = ? AND n.node_type = ? AND NOT n.is_delete", project, node, "subject").
+		Order("d.id").
+		Scan(&ids).Error
 	return ids, err
 }

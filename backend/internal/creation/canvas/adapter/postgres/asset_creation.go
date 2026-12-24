@@ -11,7 +11,20 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/domain"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
+
+type assetCreationReceiptRow struct {
+	ActorID      uuid.UUID        `gorm:"column:actor_id"`
+	ScopeID      uuid.UUID        `gorm:"column:scope_id"`
+	IdemKey      uuid.UUID        `gorm:"column:idem_key"`
+	RequestHash  string           `gorm:"column:request_hash"`
+	ProjectID    uuid.UUID        `gorm:"column:project_id"`
+	DocumentID   uuid.UUID        `gorm:"column:document_id"`
+	ResponseBody platformdb.JSONB `gorm:"column:response_body"`
+}
+
+func (assetCreationReceiptRow) TableName() string { return "canvas.asset_creation_receipt" }
 
 // AssetCreationFactory supplies transaction-bound workspace ownership.
 type AssetCreationFactory func(*gorm.DB) application.AssetCreationAccess
@@ -63,7 +76,10 @@ func (s *AssetCreationStore) CreateAsset(ctx context.Context, actor identity.Pri
 			ProjectID    uuid.UUID
 			DocumentID   uuid.UUID
 		}
-		read := tx.Raw(`SELECT request_hash,response_body,scope_id,project_id,document_id FROM canvas.asset_creation_receipt WHERE actor_id=? AND idem_key=?`, actor.ID, key).Scan(&recorded)
+		read := tx.Table("canvas.asset_creation_receipt").
+			Select("request_hash, response_body, scope_id, project_id, document_id").
+			Where("actor_id = ? AND idem_key = ?", actor.ID, key).
+			Scan(&recorded)
 		if read.Error != nil {
 			return read.Error
 		}
@@ -77,11 +93,18 @@ func (s *AssetCreationStore) CreateAsset(ctx context.Context, actor identity.Pri
 			if result.ID != recorded.DocumentID || result.ProjectID != recorded.ProjectID || result.Name != input.Name || result.Kind != input.Kind || result.TemplateKey != input.TemplateKey || result.Collection != "current" || result.Revision != 1 || result.ProjectRevision != 1 || result.IsTemplate {
 				return domain.ErrInvalidCommand
 			}
-			var visible bool
-			if err := tx.Raw(`SELECT EXISTS(SELECT 1 FROM workspace.project p JOIN canvas.document d ON d.id=p.initial_canvas_id AND d.project_id=p.id WHERE p.id=? AND d.id=? AND p.org_id=? AND p.owner_scope_id=? AND NOT p.is_delete AND NOT d.is_delete)`, result.ProjectID, result.ID, actor.OrgID, actor.ScopeID).Scan(&visible).Error; err != nil {
-				return err
+			var hit int
+			vis := tx.Table("workspace.project AS p").
+				Select("1").
+				Joins("JOIN canvas.document AS d ON d.id = p.initial_canvas_id AND d.project_id = p.id").
+				Where("p.id = ? AND d.id = ? AND p.org_id = ? AND p.owner_scope_id = ? AND NOT p.is_delete AND NOT d.is_delete",
+					result.ProjectID, result.ID, actor.OrgID, actor.ScopeID).
+				Limit(1).
+				Scan(&hit)
+			if vis.Error != nil {
+				return vis.Error
 			}
-			if !visible {
+			if vis.RowsAffected == 0 {
 				return application.ErrNotFound
 			}
 			return nil
@@ -97,11 +120,18 @@ func (s *AssetCreationStore) CreateAsset(ctx context.Context, actor identity.Pri
 		if project.ProjectID == uuid.Nil || project.CanvasID == uuid.Nil {
 			return domain.ErrInvalidCommand
 		}
-		var matches bool
-		if err := tx.Raw(`SELECT EXISTS(SELECT 1 FROM workspace.project p JOIN canvas.document d ON d.id=p.initial_canvas_id AND d.project_id=p.id WHERE p.id=? AND d.id=? AND p.org_id=? AND p.owner_scope_id=? AND p.owner_id=? AND p.status='active' AND NOT p.is_delete AND NOT d.is_delete AND p.revision=1 AND d.revision=1 AND d.asset_collection='current')`, project.ProjectID, project.CanvasID, actor.OrgID, actor.ScopeID, actor.ID).Scan(&matches).Error; err != nil {
-			return err
+		var hit int
+		m := tx.Table("workspace.project AS p").
+			Select("1").
+			Joins("JOIN canvas.document AS d ON d.id = p.initial_canvas_id AND d.project_id = p.id").
+			Where("p.id = ? AND d.id = ? AND p.org_id = ? AND p.owner_scope_id = ? AND p.owner_id = ? AND p.status = ? AND NOT p.is_delete AND NOT d.is_delete AND p.revision = 1 AND d.revision = 1 AND d.asset_collection = ?",
+				project.ProjectID, project.CanvasID, actor.OrgID, actor.ScopeID, actor.ID, "active", "current").
+			Limit(1).
+			Scan(&hit)
+		if m.Error != nil {
+			return m.Error
 		}
-		if !matches {
+		if m.RowsAffected == 0 {
 			return application.ErrNotFound
 		}
 		if err := seedAssetGraph(tx, actor, key, project, input); err != nil {
@@ -119,7 +149,15 @@ func (s *AssetCreationStore) CreateAsset(ctx context.Context, actor identity.Pri
 		if err != nil {
 			return err
 		}
-		if err := tx.Exec(`INSERT INTO canvas.asset_creation_receipt(actor_id,scope_id,idem_key,request_hash,project_id,document_id,response_body) VALUES(?,?,?,?,?,?,?::jsonb)`, actor.ID, actor.ScopeID, key, hash, result.ProjectID, result.ID, string(response)).Error; err != nil {
+		if err := tx.Create(&assetCreationReceiptRow{
+			ActorID:      actor.ID,
+			ScopeID:      actor.ScopeID,
+			IdemKey:      key,
+			RequestHash:  hash,
+			ProjectID:    result.ProjectID,
+			DocumentID:   result.ID,
+			ResponseBody: platformdb.JSONB(response),
+		}).Error; err != nil {
 			return err
 		}
 		if err := receipt(tx, actor.ID, key.String(), hash, 201, result); err != nil {
@@ -138,7 +176,7 @@ func seedAssetGraph(tx *gorm.DB, actor identity.Principal, key uuid.UUID, projec
 	if len(before.Nodes) != 0 || len(before.Edges) != 0 {
 		return domain.ErrInvalidCommand
 	}
-	if err := tx.Exec(`UPDATE canvas.document SET kind=? WHERE id=?`, input.Kind, project.CanvasID).Error; err != nil {
+	if err := tx.Table("canvas.document").Where("id = ?", project.CanvasID).Update("kind", input.Kind).Error; err != nil {
 		return err
 	}
 	before.Kind = input.Kind
@@ -182,5 +220,13 @@ func seedRegisteredAsset(tx *gorm.DB, r application.ProjectRegistration) error {
 	if err != nil {
 		return err
 	}
-	return tx.Exec(`INSERT INTO canvas.asset_creation_receipt(actor_id,scope_id,idem_key,request_hash,project_id,document_id,response_body) VALUES(?,?,?,?,?,?,?::jsonb)`, actor.ID, actor.ScopeID, seed.Key, seed.RequestHash, r.ProjectID, r.CanvasID, string(body)).Error
+	return tx.Create(&assetCreationReceiptRow{
+		ActorID:      actor.ID,
+		ScopeID:      actor.ScopeID,
+		IdemKey:      seed.Key,
+		RequestHash:  seed.RequestHash,
+		ProjectID:    r.ProjectID,
+		DocumentID:   r.CanvasID,
+		ResponseBody: platformdb.JSONB(body),
+	}).Error
 }

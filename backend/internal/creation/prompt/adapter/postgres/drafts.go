@@ -11,9 +11,11 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/domain"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
 
 // DraftFactories bind authority and source owners to the draft transaction.
@@ -71,15 +73,48 @@ func (s *DraftStore) ReadDraft(ctx context.Context, a application.Actor, p, id u
 	})
 	return out, err
 }
+
+type promptDraftRow struct {
+	ID        uuid.UUID        `gorm:"column:id"`
+	ProjectID uuid.UUID        `gorm:"column:project_id"`
+	ActorID   uuid.UUID        `gorm:"column:actor_id"`
+	Revision  int64            `gorm:"column:revision"`
+	Draft     platformdb.JSONB `gorm:"column:draft"`
+	DraftHash string           `gorm:"column:draft_hash"`
+	InputHash string           `gorm:"column:input_hash"`
+	UpdatedAt time.Time        `gorm:"column:updated_at;<-:false"`
+}
+
+func (promptDraftRow) TableName() string { return "workspace.prompt_draft" }
+
+type promptDraftReceiptRow struct {
+	ActorID     uuid.UUID        `gorm:"column:actor_id"`
+	RequestKey  uuid.UUID        `gorm:"column:request_key"`
+	ProjectID   uuid.UUID        `gorm:"column:project_id"`
+	RequestHash string           `gorm:"column:request_hash"`
+	Response    platformdb.JSONB `gorm:"column:response"`
+}
+
+func (promptDraftReceiptRow) TableName() string { return "workspace.prompt_draft_receipt" }
+
+// advisoryLockPromptDraft acquires a PostgreSQL transaction-scoped advisory lock, which GORM has no query builder for.
+func advisoryLockPromptDraft(tx *gorm.DB, key string) error {
+	return tx.Exec(`SELECT pg_advisory_xact_lock(69360,hashtext(?))`, key).Error
+}
+
 func readDraft(tx *gorm.DB, actor, p, id uuid.UUID) (application.DraftSnapshot, error) {
 	var raw struct {
 		DraftID              uuid.UUID
 		Revision             int64
 		DraftHash, InputHash string
-		Draft                []byte
+		Draft                platformdb.JSONB
 		UpdatedAt            time.Time
 	}
-	r := tx.Raw(`SELECT id AS draft_id,revision,draft_hash,input_hash,draft,updated_at FROM workspace.prompt_draft WHERE id=? AND project_id=? AND actor_id=? FOR SHARE`, id, p, actor).Scan(&raw)
+	r := tx.Table("workspace.prompt_draft").
+		Select("id AS draft_id, revision, draft_hash, input_hash, draft, updated_at").
+		Where("id = ? AND project_id = ? AND actor_id = ?", id, p, actor).
+		Clauses(clause.Locking{Strength: clause.LockingStrengthShare}).
+		Scan(&raw)
 	if r.Error != nil {
 		return application.DraftSnapshot{}, fmt.Errorf("read prompt draft: %w", r.Error)
 	}
@@ -109,14 +144,17 @@ func (s *DraftStore) SaveDraft(ctx context.Context, a application.Actor, in appl
 		if err := s.authorize(ctx, tx, a, in.ProjectID, true); err != nil {
 			return err
 		}
-		if err := tx.Exec(`SELECT pg_advisory_xact_lock(69360,hashtext(?))`, a.ID.String()+":"+in.Key.String()).Error; err != nil {
+		if err := advisoryLockPromptDraft(tx, a.ID.String()+":"+in.Key.String()); err != nil {
 			return err
 		}
 		var receipt struct {
 			RequestHash string
-			Response    []byte
+			Response    platformdb.JSONB
 		}
-		r := tx.Raw(`SELECT request_hash,response FROM workspace.prompt_draft_receipt WHERE actor_id=? AND request_key=?`, a.ID, in.Key).Scan(&receipt)
+		r := tx.Table("workspace.prompt_draft_receipt").
+			Select("request_hash, response").
+			Where("actor_id = ? AND request_key = ?", a.ID, in.Key).
+			Scan(&receipt)
 		if r.Error != nil {
 			return r.Error
 		}
@@ -130,7 +168,11 @@ func (s *DraftStore) SaveDraft(ctx context.Context, a application.Actor, in appl
 			in.DraftID = uuid.New()
 		} else {
 			var revision int64
-			r = tx.Raw(`SELECT revision FROM workspace.prompt_draft WHERE id=? AND project_id=? AND actor_id=? FOR UPDATE`, in.DraftID, in.ProjectID, a.ID).Scan(&revision)
+			r = tx.Table("workspace.prompt_draft").
+				Select("revision").
+				Where("id = ? AND project_id = ? AND actor_id = ?", in.DraftID, in.ProjectID, a.ID).
+				Clauses(clause.Locking{Strength: clause.LockingStrengthUpdate}).
+				Scan(&revision)
 			if r.Error != nil {
 				return r.Error
 			}
@@ -157,18 +199,49 @@ func (s *DraftStore) SaveDraft(ctx context.Context, a application.Actor, in appl
 		}
 		dh, ih := in.Draft.Hashes()
 		out = application.DraftSnapshot{DraftID: in.DraftID, Revision: in.ExpectedRevision + 1, DraftHash: dh, InputHash: ih, Draft: in.Draft}
-		r = tx.Raw(`INSERT INTO workspace.prompt_draft(id,project_id,actor_id,revision,draft,draft_hash,input_hash) VALUES(?,?,?,?,?::jsonb,?,?) ON CONFLICT(id) DO UPDATE SET revision=excluded.revision,draft=excluded.draft,draft_hash=excluded.draft_hash,input_hash=excluded.input_hash,updated_at=now() WHERE workspace.prompt_draft.revision=? AND workspace.prompt_draft.actor_id=? RETURNING updated_at`, in.DraftID, in.ProjectID, a.ID, out.Revision, string(raw), dh, ih, in.ExpectedRevision, a.ID).Scan(&out.UpdatedAt)
+		draftRow := promptDraftRow{
+			ID:        in.DraftID,
+			ProjectID: in.ProjectID,
+			ActorID:   a.ID,
+			Revision:  out.Revision,
+			Draft:     platformdb.JSONB(raw),
+			DraftHash: dh,
+			InputHash: ih,
+		}
+		r = tx.Clauses(
+			clause.OnConflict{
+				Columns: []clause.Column{{Name: "id"}},
+				DoUpdates: clause.Assignments(map[string]any{
+					"revision":   gorm.Expr("excluded.revision"),
+					"draft":      gorm.Expr("excluded.draft"),
+					"draft_hash": gorm.Expr("excluded.draft_hash"),
+					"input_hash": gorm.Expr("excluded.input_hash"),
+					"updated_at": gorm.Expr("now()"),
+				}),
+				Where: clause.Where{Exprs: []clause.Expression{
+					clause.Expr{SQL: "workspace.prompt_draft.revision = ? AND workspace.prompt_draft.actor_id = ?", Vars: []any{in.ExpectedRevision, a.ID}},
+				}},
+			},
+			clause.Returning{Columns: []clause.Column{{Name: "updated_at"}}},
+		).Create(&draftRow)
 		if r.Error != nil {
 			return r.Error
 		}
 		if r.RowsAffected != 1 {
 			return application.ErrRevisionConflict
 		}
+		out.UpdatedAt = draftRow.UpdatedAt
 		saved, err := json.Marshal(out)
 		if err != nil {
 			return err
 		}
-		return tx.Exec(`INSERT INTO workspace.prompt_draft_receipt(actor_id,request_key,project_id,request_hash,response) VALUES(?,?,?,?,?::jsonb)`, a.ID, in.Key, in.ProjectID, fingerprint, string(saved)).Error
+		return tx.Create(&promptDraftReceiptRow{
+			ActorID:     a.ID,
+			RequestKey:  in.Key,
+			ProjectID:   in.ProjectID,
+			RequestHash: fingerprint,
+			Response:    platformdb.JSONB(saved),
+		}).Error
 	})
 	return out, err
 }
@@ -189,7 +262,12 @@ func (s *DraftStore) ListDrafts(ctx context.Context, a application.Actor, p uuid
 			return err
 		}
 		var ids []uuid.UUID
-		if err := tx.Raw(`SELECT id FROM workspace.prompt_draft WHERE project_id=? AND actor_id=? AND id>? ORDER BY id LIMIT 21`, p, a.ID, after).Scan(&ids).Error; err != nil {
+		if err := tx.Table("workspace.prompt_draft").
+			Select("id").
+			Where("project_id = ? AND actor_id = ? AND id > ?", p, a.ID, after).
+			Order("id").
+			Limit(21).
+			Scan(&ids).Error; err != nil {
 			return err
 		}
 		if len(ids) > 20 {

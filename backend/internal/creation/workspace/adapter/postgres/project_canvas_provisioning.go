@@ -10,11 +10,13 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application"
 	workspacesource "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application/source"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/domain"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
 
 type projectCanvasExecution struct {
@@ -26,7 +28,7 @@ type projectCanvasExecution struct {
 type projectCanvasSourceRow struct {
 	OperationID, ProjectID uuid.UUID
 	State, RequestHash     string
-	Body, Execution        []byte
+	Body, Execution        platformdb.JSONB
 }
 
 func (r projectCanvasSourceRow) decode() (application.ProjectProvisioning, []identity.OutboxEvent, error) {
@@ -52,8 +54,10 @@ func (s *Store) reserveCanvasProject(ctx context.Context, actor identity.Princip
 			return err
 		}
 		var row projectCanvasSourceRow
-		read := tx.Raw(`SELECT `+provisionSourceColumns+` FROM workspace.project_creation_receipt WHERE actor_id=? AND idem_key=?`,
-			actor.ID, request.Key).Scan(&row)
+		read := tx.Table("workspace.project_creation_receipt").
+			Select(provisionSourceColumns).
+			Where("actor_id = ? AND idem_key = ?", actor.ID, request.Key).
+			Scan(&row)
 		if read.Error != nil {
 			return read.Error
 		}
@@ -75,12 +79,14 @@ func (s *Store) reserveCanvasProject(ctx context.Context, actor identity.Princip
 			result = record.Project
 			switch record.State {
 			case "created":
-				var visible bool
-				if err := tx.Raw(`SELECT EXISTS(SELECT 1 FROM workspace.project WHERE id=? AND org_id=? AND owner_scope_id=? AND NOT is_delete)`,
-					result.ID, actor.OrgID, actor.ScopeID).Scan(&visible).Error; err != nil {
+				var count int64
+				if err := tx.Table("workspace.project").
+					Where("id = ? AND org_id = ? AND owner_scope_id = ? AND NOT is_delete",
+						result.ID, actor.OrgID, actor.ScopeID).
+					Limit(1).Count(&count).Error; err != nil {
 					return err
 				}
-				if !visible {
+				if count == 0 {
 					return ErrProjectNotFound
 				}
 			case "pending", "aborting":
@@ -100,10 +106,14 @@ func (s *Store) reserveCanvasProject(ctx context.Context, actor identity.Princip
 		if err := insertProjectRow(tx, reserved, actor.ScopeID); err != nil {
 			return err
 		}
-		if err := tx.Raw(`SELECT create_time,update_time FROM workspace.project WHERE id=?`, project.ID).
-			Row().Scan(&project.CreateTime, &project.UpdateTime); err != nil {
+		var times struct {
+			CreateTime time.Time
+			UpdateTime time.Time
+		}
+		if err := tx.Table("workspace.project").Select("create_time, update_time").Where("id = ?", project.ID).Take(&times).Error; err != nil {
 			return err
 		}
+		project.CreateTime, project.UpdateTime = times.CreateTime, times.UpdateTime
 		body, err := json.Marshal(project)
 		if err != nil {
 			return err
@@ -113,9 +123,18 @@ func (s *Store) reserveCanvasProject(ctx context.Context, actor identity.Princip
 			return err
 		}
 		operation := uuid.NewSHA1(project.ID, []byte("initial-canvas/"+project.CanvasID.String()))
-		if err := tx.Exec(`INSERT INTO workspace.project_creation_receipt
- (actor_id,idem_key,request_hash,project_id,response_body,canvas_operation_id,canvas_provision_state,canvas_execution)
- VALUES(?,?,?,?,?::jsonb,?,'pending',?::jsonb)`, actor.ID, request.Key, request.Hash, project.ID, string(body), operation, string(work)).Error; err != nil {
+		pendingState := "pending"
+		workJSON := platformdb.JSONB(work)
+		if err := tx.Create(&projectCreationReceiptRecord{
+			ActorID:              actor.ID,
+			IdemKey:              request.Key,
+			RequestHash:          request.Hash,
+			ProjectID:            project.ID,
+			ResponseBody:         platformdb.JSONB(body),
+			CanvasOperationID:    &operation,
+			CanvasProvisionState: &pendingState,
+			CanvasExecution:      &workJSON,
+		}).Error; err != nil {
 			return err
 		}
 		event, err := json.Marshal(map[string]any{
@@ -150,11 +169,13 @@ func (s *Store) ReadProjectProvisioning(ctx context.Context, operation uuid.UUID
 
 func readProvisioningRow(tx *gorm.DB, operation uuid.UUID, lock bool) (projectCanvasSourceRow, error) {
 	var row projectCanvasSourceRow
-	query := `SELECT ` + provisionSourceColumns + ` FROM workspace.project_creation_receipt WHERE canvas_operation_id=?`
+	q := tx.Table("workspace.project_creation_receipt").
+		Select(provisionSourceColumns).
+		Where("canvas_operation_id = ?", operation)
 	if lock {
-		query += " FOR UPDATE"
+		q = q.Clauses(clause.Locking{Strength: "UPDATE"})
 	}
-	read := tx.Raw(query, operation).Scan(&row)
+	read := q.Scan(&row)
 	if read.Error != nil {
 		return row, read.Error
 	}
@@ -191,9 +212,13 @@ func (s *Store) PublishProjectProvisioning(ctx context.Context, intent applicati
 		if err := requireUsablePreset(tx, project, record.Actor.ScopeID); err != nil {
 			return err
 		}
-		updated := tx.Exec(`UPDATE workspace.project SET initial_canvas_id=?,status='active'
-WHERE id=? AND org_id=? AND owner_scope_id=? AND status='provisioning' AND initial_canvas_id IS NULL AND NOT is_delete`,
-			project.CanvasID, project.ID, project.OrgID, record.Actor.ScopeID)
+		updated := tx.Table("workspace.project").
+			Where("id = ? AND org_id = ? AND owner_scope_id = ? AND status = ? AND initial_canvas_id IS NULL AND NOT is_delete",
+				project.ID, project.OrgID, record.Actor.ScopeID, "provisioning").
+			Updates(map[string]any{
+				"initial_canvas_id": project.CanvasID,
+				"status":            "active",
+			})
 		if updated.Error != nil {
 			return updated.Error
 		}
@@ -214,8 +239,12 @@ WHERE id=? AND org_id=? AND owner_scope_id=? AND status='provisioning' AND initi
 		if err != nil {
 			return err
 		}
-		return tx.Exec(`UPDATE workspace.project_creation_receipt SET canvas_provision_state='created',response_body=?::jsonb WHERE canvas_operation_id=?`,
-			string(response), intent.OperationID).Error
+		return tx.Table("workspace.project_creation_receipt").
+			Where("canvas_operation_id = ?", intent.OperationID).
+			Updates(map[string]any{
+				"canvas_provision_state": "created",
+				"response_body":          platformdb.JSONB(response),
+			}).Error
 	})
 }
 
@@ -231,7 +260,9 @@ func (s *Store) BeginProjectProvisioningAbort(ctx context.Context, operation uui
 		case "created", "failed":
 			return nil
 		case "pending":
-			if err := tx.Exec(`UPDATE workspace.project_creation_receipt SET canvas_provision_state='aborting' WHERE canvas_operation_id=?`, operation).Error; err != nil {
+			if err := tx.Table("workspace.project_creation_receipt").
+				Where("canvas_operation_id = ?", operation).
+				Update("canvas_provision_state", "aborting").Error; err != nil {
 				return err
 			}
 		case "aborting":
@@ -257,6 +288,8 @@ func (s *Store) FinishProjectProvisioningAbort(ctx context.Context, operation uu
 		if row.State != "aborting" {
 			return workspacesource.ErrProjectDependencyUnavailable
 		}
-		return tx.Exec(`UPDATE workspace.project_creation_receipt SET canvas_provision_state='failed' WHERE canvas_operation_id=?`, operation).Error
+		return tx.Table("workspace.project_creation_receipt").
+			Where("canvas_operation_id = ?", operation).
+			Update("canvas_provision_state", "failed").Error
 	})
 }

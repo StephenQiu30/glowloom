@@ -30,69 +30,63 @@ func (s *Store) ListProjectsForActor(ctx context.Context, actor identityapp.Prin
 		if err := s.requireScope(ctx, tx, actor, false); err != nil {
 			return err
 		}
-		if err := tx.Raw(`SELECT clock_timestamp()`).Scan(&page.ServerTime).Error; err != nil {
+		var err error
+		if page.ServerTime, err = readClockTimestamp(tx); err != nil {
 			return fmt.Errorf("read project list time: %w", err)
 		}
 		if input.FolderID != nil && *input.FolderID != uuid.Nil {
-			var exists bool
-			if err := tx.Raw(`SELECT EXISTS(SELECT 1 FROM workspace.project_folder WHERE id=? AND org_id=? AND actor_id=? AND owner_scope_id=? AND NOT is_delete)`, *input.FolderID, actor.OrgID, actor.ID, actor.ScopeID).Scan(&exists).Error; err != nil {
+			var count int64
+			if err := tx.Table("workspace.project_folder").
+				Where("id = ? AND org_id = ? AND actor_id = ? AND owner_scope_id = ? AND NOT is_delete",
+					*input.FolderID, actor.OrgID, actor.ID, actor.ScopeID).
+				Limit(1).Count(&count).Error; err != nil {
 				return err
 			}
-			if !exists {
+			if count == 0 {
 				return domain.ErrProjectFolderNotFound
 			}
 		}
 		timeColumn := "p.update_time"
 		if input.Order == "recent_content" {
-			timeColumn = "COALESCE(a.modified_at,p.create_time)"
+			timeColumn = "COALESCE(a.modified_at, p.create_time)"
 		}
-		query := `
-			SELECT p.id, p.org_id, p.initial_canvas_id AS canvas_id, p.style_key, p.name, p.aspect_ratio, p.style_type,
-			       COALESCE(a.modified_at,p.create_time) AS last_modified_at,COALESCE(a.basis,'created') AS last_modified_basis,
-			       p.style_subtype, p.style_preset_id, p.cover_asset_id, p.resolution,
-			       p.allow_overseas_models, p.status, p.is_delete,
-			       p.archived_at, p.delete_time, p.purge_after, p.revision,
-			       p.create_time, p.update_time, f.id AS folder_id,
-			       coalesce(m.revision,0) AS placement_revision
-			FROM workspace.project AS p
-			LEFT JOIN workspace.project_activity a ON a.project_id=p.id
-			LEFT JOIN workspace.project_folder_placement m ON m.project_id=p.id AND m.org_id=p.org_id AND m.owner_scope_id=p.owner_scope_id AND m.actor_id=?::uuid
-			LEFT JOIN workspace.project_folder f ON f.id=m.folder_id AND f.org_id=m.org_id AND f.actor_id=m.actor_id AND f.owner_scope_id=m.owner_scope_id AND NOT f.is_delete
-			WHERE p.org_id = ?::uuid AND p.owner_scope_id = ?::uuid AND p.is_delete = ? AND p.status IN ('active','archived') AND NOT p.independent_media
-		`
-		args := []any{actor.ID.String(), actor.OrgID.String(), actor.ScopeID.String(), input.Deleted}
+		q := tx.Table("workspace.project AS p").
+			Select(`p.id, p.org_id, p.initial_canvas_id AS canvas_id, p.style_key, p.name, p.aspect_ratio, p.style_type,
+				COALESCE(a.modified_at, p.create_time) AS last_modified_at, COALESCE(a.basis, 'created') AS last_modified_basis,
+				p.style_subtype, p.style_preset_id, p.cover_asset_id, p.resolution,
+				p.allow_overseas_models, p.status, p.is_delete,
+				p.archived_at, p.delete_time, p.purge_after, p.revision,
+				p.create_time, p.update_time, f.id AS folder_id,
+				coalesce(m.revision, 0) AS placement_revision`).
+			Joins("LEFT JOIN workspace.project_activity a ON a.project_id = p.id").
+			Joins("LEFT JOIN workspace.project_folder_placement m ON m.project_id = p.id AND m.org_id = p.org_id AND m.owner_scope_id = p.owner_scope_id AND m.actor_id = ?", actor.ID).
+			Joins("LEFT JOIN workspace.project_folder f ON f.id = m.folder_id AND f.org_id = m.org_id AND f.actor_id = m.actor_id AND f.owner_scope_id = m.owner_scope_id AND NOT f.is_delete").
+			Where("p.org_id = ? AND p.owner_scope_id = ? AND p.is_delete = ? AND p.status IN ? AND NOT p.independent_media",
+				actor.OrgID, actor.ScopeID, input.Deleted, []string{"active", "archived"})
 		if !input.IncludeIndependentCanvases {
-			query += " AND NOT p.independent_canvas"
+			q = q.Where("NOT p.independent_canvas")
 		}
 		if input.FolderID != nil {
 			if *input.FolderID == uuid.Nil {
-				query += ` AND f.id IS NULL`
+				q = q.Where("f.id IS NULL")
 			} else {
-				query += ` AND f.id=?::uuid`
-				args = append(args, input.FolderID.String())
+				q = q.Where("f.id = ?", *input.FolderID)
 			}
 		}
 		if input.Deleted && !input.IncludeExpired {
-			query += ` AND p.purge_after > ?`
-			args = append(args, page.ServerTime)
+			q = q.Where("p.purge_after > ?", page.ServerTime)
 		}
 		if input.Status != "" {
-			query += ` AND p.status = ?`
-			args = append(args, input.Status)
+			q = q.Where("p.status = ?", input.Status)
 		}
 		if input.Query != "" {
-			query += ` AND strpos(lower(p.name), lower(?)) > 0`
-			args = append(args, input.Query)
+			q = q.Where("strpos(lower(p.name), lower(?)) > 0", input.Query)
 		}
 		if input.After != nil {
-			query += ` AND (` + timeColumn + `, p.id) < (?::timestamptz, ?::uuid)`
-			args = append(args, input.After.UpdateTime.UTC(), input.After.ID.String())
+			q = q.Where("("+timeColumn+", p.id) < (?, ?)", input.After.UpdateTime.UTC(), input.After.ID)
 		}
-		query += ` ORDER BY ` + timeColumn + ` DESC, p.id DESC LIMIT ?`
-		args = append(args, input.Limit+1)
-
 		var rows []projectListRow
-		if err := tx.Raw(query, args...).Scan(&rows).Error; err != nil {
+		if err := q.Order(timeColumn + " DESC, p.id DESC").Limit(input.Limit + 1).Scan(&rows).Error; err != nil {
 			return fmt.Errorf("read project list: %w", err)
 		}
 		more := len(rows) > input.Limit

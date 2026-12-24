@@ -6,6 +6,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
 )
@@ -18,11 +19,21 @@ func (s *Store) ClaimRoom(ctx context.Context, project uuid.UUID, candidate appl
 		return owner, application.ErrRoomLost
 	}
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		result := tx.Exec(`INSERT INTO canvas.room_lease(project_id,replica,token,expires_at)
-VALUES(?,?,?,clock_timestamp() + ? * interval '1 millisecond')
-ON CONFLICT(project_id) DO UPDATE SET replica=EXCLUDED.replica,token=EXCLUDED.token,
- expires_at=clock_timestamp() + ? * interval '1 millisecond'
-WHERE canvas.room_lease.expires_at <= clock_timestamp()`, project, candidate.Replica, candidate.Token, ttl.Milliseconds(), ttl.Milliseconds())
+		expiresAt := gorm.Expr("clock_timestamp() + ? * interval '1 millisecond'", ttl.Milliseconds())
+		result := tx.Table("canvas.room_lease").Clauses(clause.OnConflict{
+			Columns: []clause.Column{{Name: "project_id"}},
+			DoUpdates: clause.Assignments(map[string]any{
+				"replica":    gorm.Expr("EXCLUDED.replica"),
+				"token":      gorm.Expr("EXCLUDED.token"),
+				"expires_at": expiresAt,
+			}),
+			Where: clause.Where{Exprs: []clause.Expression{clause.Expr{SQL: "canvas.room_lease.expires_at <= clock_timestamp()"}}},
+		}).Create(map[string]any{
+			"project_id": project,
+			"replica":    candidate.Replica,
+			"token":      candidate.Token,
+			"expires_at": expiresAt,
+		})
 		if result.Error != nil {
 			return result.Error
 		}
@@ -30,7 +41,10 @@ WHERE canvas.room_lease.expires_at <= clock_timestamp()`, project, candidate.Rep
 			owner = candidate
 			return nil
 		}
-		read := tx.Raw("SELECT replica,token FROM canvas.room_lease WHERE project_id=?", project).Scan(&owner)
+		read := tx.Table("canvas.room_lease").
+			Select("replica, token").
+			Where("project_id = ?", project).
+			Scan(&owner)
 		if read.Error != nil {
 			return read.Error
 		}
@@ -44,8 +58,9 @@ WHERE canvas.room_lease.expires_at <= clock_timestamp()`, project, candidate.Rep
 
 // RenewRoom cannot revive an expired token, even if no successor has joined.
 func (s *Store) RenewRoom(ctx context.Context, project, token uuid.UUID, ttl time.Duration) error {
-	result := s.db.WithContext(ctx).Exec(`UPDATE canvas.room_lease SET expires_at=clock_timestamp() + ? * interval '1 millisecond'
-WHERE project_id=? AND token=? AND expires_at>clock_timestamp()`, ttl.Milliseconds(), project, token)
+	result := s.db.WithContext(ctx).Table("canvas.room_lease").
+		Where("project_id = ? AND token = ? AND expires_at > clock_timestamp()", project, token).
+		Update("expires_at", gorm.Expr("clock_timestamp() + ? * interval '1 millisecond'", ttl.Milliseconds()))
 	if result.Error != nil {
 		return result.Error
 	}
@@ -57,7 +72,9 @@ WHERE project_id=? AND token=? AND expires_at>clock_timestamp()`, ttl.Millisecon
 
 // ReleaseRoom is idempotent and cannot remove the next generation.
 func (s *Store) ReleaseRoom(ctx context.Context, project, token uuid.UUID) error {
-	return s.db.WithContext(ctx).Exec("DELETE FROM canvas.room_lease WHERE project_id=? AND token=?", project, token).Error
+	return s.db.WithContext(ctx).Table("canvas.room_lease").
+		Where("project_id = ? AND token = ?", project, token).
+		Delete(nil).Error
 }
 
 // Pin the lease through the authorized transaction. A takeover must wait for
@@ -71,8 +88,11 @@ func checkRoomFence(tx *gorm.DB, project uuid.UUID) error {
 		return application.ErrRoomLost
 	}
 	var found int
-	result := tx.Raw(`SELECT 1 FROM canvas.room_lease
-WHERE project_id=? AND token=? AND expires_at>clock_timestamp() FOR SHARE`, project, token).Scan(&found)
+	result := tx.Table("canvas.room_lease").
+		Select("1").
+		Where("project_id = ? AND token = ? AND expires_at > clock_timestamp()", project, token).
+		Clauses(clause.Locking{Strength: "SHARE"}).
+		Scan(&found)
 	if result.Error != nil {
 		return result.Error
 	}
@@ -86,8 +106,10 @@ WHERE project_id=? AND token=? AND expires_at>clock_timestamp() FOR SHARE`, proj
 // without its routing schema. This probe doesn't allocate a room.
 func (s *Store) CheckRoomAccess(ctx context.Context) error {
 	var ready bool
-	err := s.db.WithContext(ctx).Raw(`SELECT bool_and(has_table_privilege(current_user, 'canvas.room_lease', privilege))
-FROM unnest(ARRAY['SELECT','INSERT','UPDATE','DELETE']) AS privileges(privilege)`).Scan(&ready).Error
+	err := s.db.WithContext(ctx).
+		Table("unnest(ARRAY['SELECT','INSERT','UPDATE','DELETE']) AS privileges(privilege)").
+		Select("bool_and(has_table_privilege(current_user, 'canvas.room_lease', privilege))").
+		Scan(&ready).Error
 	if err != nil {
 		return err
 	}

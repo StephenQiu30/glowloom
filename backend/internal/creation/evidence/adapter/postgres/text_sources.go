@@ -15,6 +15,7 @@ import (
 	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/evidence"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/taskruntime"
 )
 
@@ -245,12 +246,12 @@ func (s *TextSources) textCommand(ctx context.Context, org, project, actor, key,
 	digest := hex.EncodeToString(hash[:])
 	// Serialize the command key before its receipt exists.
 	tx := s.tx.WithContext(ctx)
-	if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtextextended(?,0))", "project-text/"+project.String()+"/"+actor.String()+"/"+key.String()).Error; err != nil {
+	if err := advisoryLockProjectText(tx, "project-text/"+project.String()+"/"+actor.String()+"/"+key.String()); err != nil {
 		return src, err
 	}
 	var receipt struct {
 		RequestHash string
-		Response    []byte
+		Response    platformdb.JSONB
 	}
 	replay := tx.Table("workspace.project_text_command").Select("request_hash", "response").
 		Where("project_id = ? AND actor_id = ? AND request_key = ?", project, actor, key).Find(&receipt)
@@ -277,6 +278,11 @@ func (s *TextSources) textCommand(ctx context.Context, org, project, actor, key,
 	}
 	return src, tx.Table("workspace.project_text_command").Create(map[string]any{
 		"project_id": project, "actor_id": actor, "request_key": key, "request_hash": digest,
-		"response": gorm.Expr("?::jsonb", string(response)),
+		"response": platformdb.JSONB(response),
 	}).Error
+}
+
+// advisoryLockProjectText acquires a PostgreSQL transaction-scoped advisory lock, which GORM has no query builder for.
+func advisoryLockProjectText(tx *gorm.DB, key string) error {
+	return tx.Exec("SELECT pg_advisory_xact_lock(hashtextextended(?,0))", key).Error
 }

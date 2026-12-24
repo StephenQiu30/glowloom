@@ -2,16 +2,16 @@ package postgres
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
-	"errors"
 	"fmt"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/domain"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
 
 // ReadProjectModelDefaults uses the caller's authorized project transaction.
@@ -22,13 +22,19 @@ func (s *Store) ReadProjectModelDefaults(ctx context.Context, projectID, scopeID
 		return application.ModelDefaults{}, err
 	}
 	defaults := application.ModelDefaults{ProjectID: projectID}
-	var raw []byte
-	err = tx.Raw(`SELECT revision,default_models FROM workspace.project
-		WHERE id=? AND owner_scope_id=? AND NOT is_delete`, projectID, scopeID).Row().Scan(&defaults.Revision, &raw)
+	var row struct {
+		Revision      int64
+		DefaultModels platformdb.JSONB
+	}
+	err = tx.Table("workspace.project").
+		Select("revision, default_models").
+		Where("id = ? AND owner_scope_id = ? AND NOT is_delete", projectID, scopeID).
+		Take(&row).Error
 	if err != nil {
 		return application.ModelDefaults{}, fmt.Errorf("read project default models: %w", err)
 	}
-	if err := json.Unmarshal(raw, &defaults.DefaultModels); err != nil {
+	defaults.Revision = row.Revision
+	if err := json.Unmarshal(row.DefaultModels, &defaults.DefaultModels); err != nil {
 		return application.ModelDefaults{}, fmt.Errorf("decode project default models: %w", err)
 	}
 	return defaults, nil
@@ -46,15 +52,26 @@ func (s *Store) ReplaceProjectModelDefaults(ctx context.Context, scopeID uuid.UU
 	if err != nil {
 		return application.ModelDefaults{}, fmt.Errorf("encode project default models: %w", err)
 	}
-	err = tx.Raw(`UPDATE workspace.project SET default_models=?::jsonb,revision=revision+1,update_time=clock_timestamp()
-		WHERE id=? AND owner_scope_id=? AND revision=? AND status='active' AND NOT is_delete
-		RETURNING revision`, string(raw), defaults.ProjectID, scopeID, defaults.Revision).Row().Scan(&defaults.Revision)
-	if errors.Is(err, sql.ErrNoRows) {
+	var updated struct {
+		Revision int64
+	}
+	result := tx.Table("workspace.project").
+		Model(&updated).
+		Clauses(clause.Returning{Columns: []clause.Column{{Name: "revision"}}}).
+		Where("id = ? AND owner_scope_id = ? AND revision = ? AND status = ? AND NOT is_delete",
+			defaults.ProjectID, scopeID, defaults.Revision, "active").
+		Updates(map[string]any{
+			"default_models": platformdb.JSONB(raw),
+			"revision":       gorm.Expr("revision + 1"),
+			"update_time":    gorm.Expr("clock_timestamp()"),
+		})
+	if result.Error != nil {
+		return application.ModelDefaults{}, fmt.Errorf("update project default models: %w", result.Error)
+	}
+	if result.RowsAffected != 1 {
 		return application.ModelDefaults{}, domain.ErrProjectRevisionConflict
 	}
-	if err != nil {
-		return application.ModelDefaults{}, fmt.Errorf("update project default models: %w", err)
-	}
+	defaults.Revision = updated.Revision
 	return defaults, nil
 }
 

@@ -10,12 +10,12 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
-
-	workspacesource "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application/source"
+	"gorm.io/gorm/clause"
 
 	app "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application"
-
+	workspacesource "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application/source"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
 
 // StyleImageReader proves the caller's usable personal images inside the command transaction.
@@ -134,16 +134,18 @@ func (s *StyleLibraryStore) ListStyleLibrary(ctx context.Context, a identity.Pri
 }
 func readLibraryStyle(tx *gorm.DB, a identity.Principal, id uuid.UUID, deleted, write bool) (styleLibraryRow, error) {
 	var row styleLibraryRow
-	query := `SELECT ` + styleLibraryColumns + ` FROM workspace.style_preset WHERE id=? AND org_id=? AND owner_scope_id=? AND project_id IS NULL AND (owner_user_id IS NULL OR owner_user_id=?)`
+	q := tx.Table("workspace.style_preset").
+		Select(styleLibraryColumns).
+		Where("id = ? AND org_id = ? AND owner_scope_id = ? AND project_id IS NULL AND (owner_user_id IS NULL OR owner_user_id = ?)",
+			id, a.OrgID, a.ScopeID, a.ID)
 	if !deleted {
-		query += ` AND NOT is_delete`
+		q = q.Where("NOT is_delete")
 	}
+	lockStrength := "SHARE"
 	if write {
-		query += ` FOR UPDATE`
-	} else {
-		query += ` FOR SHARE`
+		lockStrength = "UPDATE"
 	}
-	r := tx.Raw(query, id, a.OrgID, a.ScopeID, a.ID).Scan(&row)
+	r := q.Clauses(clause.Locking{Strength: lockStrength}).Scan(&row)
 	if r.Error != nil {
 		return row, r.Error
 	}
@@ -237,15 +239,18 @@ func (s *StyleLibraryStore) ChangeStyleLibrary(ctx context.Context, a identity.P
 		if err := s.authorize(ctx, tx, a, true); err != nil {
 			return err
 		}
-		if err := tx.Exec(`SELECT pg_advisory_xact_lock(69362,hashtext(?))`, a.ID.String()+":"+in.IdempotencyKey.String()).Error; err != nil {
+		if err := advisoryLockKeyed(tx, 69362, a.ID.String()+":"+in.IdempotencyKey.String()); err != nil {
 			return err
 		}
 		var receipt struct {
 			OrgID, OwnerScopeID, PresetID uuid.UUID
 			RequestSHA256                 string
-			ResponseBody                  []byte
+			ResponseBody                  platformdb.JSONB
 		}
-		r := tx.Raw(`SELECT org_id,owner_scope_id,preset_id,request_sha256,response_body FROM workspace.style_preset_command WHERE actor_id=? AND idem_key=?`, a.ID, in.IdempotencyKey).Scan(&receipt)
+		r := tx.Table("workspace.style_preset_command").
+			Select("org_id, owner_scope_id, preset_id, request_sha256, response_body").
+			Where("actor_id = ? AND idem_key = ?", a.ID, in.IdempotencyKey).
+			Scan(&receipt)
 		if r.Error != nil {
 			return r.Error
 		}
@@ -271,15 +276,26 @@ func (s *StyleLibraryStore) ChangeStyleLibrary(ctx context.Context, a identity.P
 				return err
 			}
 			id = uuid.New()
-			refs, err := json.Marshal(in.ReferenceAssetIDs)
-			if err != nil {
-				return err
-			}
 			styleType := "stylized"
 			if in.Category == "realistic" {
 				styleType = "realistic"
 			}
-			r = tx.Exec(`INSERT INTO workspace.style_preset(id,org_id,owner_scope_id,owner_user_id,library_category,name,style_type,prompt_fragment,reference_asset_ids) VALUES(?,?,?,?,?,?,?,?,ARRAY(SELECT jsonb_array_elements_text(?::jsonb)::uuid))`, id, a.OrgID, a.ScopeID, a.ID, in.Category, in.Name, styleType, in.PromptFragment, string(refs))
+			ownerID := a.ID
+			cat := in.Category
+			r = tx.Select(
+				"id", "org_id", "owner_scope_id", "owner_user_id", "library_category",
+				"name", "style_type", "prompt_fragment", "reference_asset_ids",
+			).Create(&stylePresetRecord{
+				ID:                id,
+				OrgID:             a.OrgID,
+				OwnerScopeID:      a.ScopeID,
+				OwnerUserID:       &ownerID,
+				LibraryCategory:   &cat,
+				Name:              in.Name,
+				StyleType:         styleType,
+				PromptFragment:    in.PromptFragment,
+				ReferenceAssetIDs: pgUUIDArray(in.ReferenceAssetIDs),
+			})
 			if r.Error != nil {
 				return r.Error
 			}
@@ -298,23 +314,32 @@ func (s *StyleLibraryStore) ChangeStyleLibrary(ctx context.Context, a identity.P
 				return app.ErrStyleLibraryRevision
 			}
 			if in.Action == "delete" {
-				var used bool
-				if err := tx.Raw(`SELECT EXISTS(SELECT 1 FROM workspace.project WHERE style_preset_id=?)`, id).Scan(&used).Error; err != nil {
+				var usedCount int64
+				if err := tx.Table("workspace.project").Where("style_preset_id = ?", id).Limit(1).Count(&usedCount).Error; err != nil {
 					return err
 				}
-				if used {
+				if usedCount > 0 {
 					return app.ErrStyleLibraryInUse
 				}
-				r = tx.Exec(`UPDATE workspace.style_preset SET is_delete=true,revision=revision+1 WHERE id=? AND revision=? AND owner_user_id=? AND NOT is_delete`, id, in.ExpectedRevision, a.ID)
+				r = tx.Table("workspace.style_preset").
+					Where("id = ? AND revision = ? AND owner_user_id = ? AND NOT is_delete", id, in.ExpectedRevision, a.ID).
+					Updates(map[string]any{
+						"is_delete": true,
+						"revision":  gorm.Expr("revision + 1"),
+					})
 			} else {
 				if _, err := s.imageProofs(ctx, tx, a, in.ReferenceAssetIDs); err != nil {
 					return err
 				}
-				refs, err := json.Marshal(in.ReferenceAssetIDs)
-				if err != nil {
-					return err
-				}
-				r = tx.Exec(`UPDATE workspace.style_preset SET name=?,library_category=?,prompt_fragment=?,reference_asset_ids=ARRAY(SELECT jsonb_array_elements_text(?::jsonb)::uuid),revision=revision+1 WHERE id=? AND revision=? AND owner_user_id=? AND NOT is_delete`, in.Name, in.Category, in.PromptFragment, string(refs), id, in.ExpectedRevision, a.ID)
+				r = tx.Table("workspace.style_preset").
+					Where("id = ? AND revision = ? AND owner_user_id = ? AND NOT is_delete", id, in.ExpectedRevision, a.ID).
+					Updates(map[string]any{
+						"name":                in.Name,
+						"library_category":    in.Category,
+						"prompt_fragment":     in.PromptFragment,
+						"reference_asset_ids": pgUUIDArray(in.ReferenceAssetIDs),
+						"revision":            gorm.Expr("revision + 1"),
+					})
 			}
 			if r.Error != nil {
 				return r.Error
@@ -332,7 +357,10 @@ func (s *StyleLibraryStore) ChangeStyleLibrary(ctx context.Context, a identity.P
 			return err
 		}
 		for _, asset := range detail.ReferenceAssetIDs {
-			if err := tx.Exec(`INSERT INTO workspace.style_preset_reference(preset_id,asset_id) VALUES(?,?) ON CONFLICT DO NOTHING`, id, asset).Error; err != nil {
+			if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&stylePresetReferenceRecord{
+				PresetID: id,
+				AssetID:  asset,
+			}).Error; err != nil {
 				return err
 			}
 		}
@@ -351,7 +379,16 @@ func (s *StyleLibraryStore) ChangeStyleLibrary(ctx context.Context, a identity.P
 		if err != nil {
 			return err
 		}
-		return tx.Exec(`INSERT INTO workspace.style_preset_command(actor_id,idem_key,org_id,owner_scope_id,preset_id,action,request_sha256,response_body) VALUES(?,?,?,?,?,?,?,?::jsonb)`, a.ID, in.IdempotencyKey, a.OrgID, a.ScopeID, id, in.Action, hash, string(response)).Error
+		return tx.Create(&stylePresetCommandRecord{
+			ActorID:       a.ID,
+			IdemKey:       in.IdempotencyKey,
+			OrgID:         a.OrgID,
+			OwnerScopeID:  a.ScopeID,
+			PresetID:      id,
+			Action:        in.Action,
+			RequestSHA256: hash,
+			ResponseBody:  platformdb.JSONB(response),
+		}).Error
 	})
 	if err != nil {
 		return app.StyleLibraryChangeResult{}, fmt.Errorf("style library command: %w", err)
@@ -366,7 +403,7 @@ func styleLibraryAudit(tx *gorm.DB, a identity.Principal, in app.StyleLibraryMut
 	if err != nil {
 		return err
 	}
-	return tx.Exec(`INSERT INTO infra.outbox(id,topic,partition_key,payload) VALUES(?,?,?,?::jsonb)`, event, topic, a.OrgID.String(), string(payload)).Error
+	return insertOutboxEvent(tx, event, topic, a.OrgID.String(), payload).Error
 }
 
 // StyleMediaGuard retains all adopted personal image references, including old revisions.
@@ -383,9 +420,18 @@ func (g *StyleMediaGuard) HasRetainedMediaReference(ctx context.Context, id uuid
 	if _, ok := g.db.Statement.ConnPool.(gorm.TxCommitter); !ok {
 		return false, workspacesource.ErrProjectDependencyUnavailable
 	}
-	var found bool
-	err := g.db.WithContext(ctx).Raw(`SELECT EXISTS(SELECT 1 FROM workspace.style_preset_reference WHERE asset_id=?) OR EXISTS(SELECT 1 FROM workspace.style_preset WHERE reference_asset_ids @> ARRAY[?::uuid])`, id, id).Scan(&found).Error
-	return found, err
+	db := g.db.WithContext(ctx)
+	var count int64
+	if err := db.Table("workspace.style_preset_reference").Where("asset_id = ?", id).Limit(1).Count(&count).Error; err != nil {
+		return false, err
+	}
+	if count > 0 {
+		return true, nil
+	}
+	if err := db.Table("workspace.style_preset").Where("reference_asset_ids @> ARRAY[?::uuid]", id).Limit(1).Count(&count).Error; err != nil {
+		return false, err
+	}
+	return count > 0, nil
 }
 
 var _ app.StyleLibraryRepository = (*StyleLibraryStore)(nil)

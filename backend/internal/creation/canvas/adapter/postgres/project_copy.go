@@ -11,11 +11,48 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/domain"
 	identityapp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
+
+type projectCopySnapshotRow struct {
+	ID              uuid.UUID        `gorm:"column:id"`
+	JobID           uuid.UUID        `gorm:"column:job_id"`
+	OrgID           uuid.UUID        `gorm:"column:org_id"`
+	SourceProjectID uuid.UUID        `gorm:"column:source_project_id"`
+	TargetProjectID uuid.UUID        `gorm:"column:target_project_id"`
+	ManifestSHA256  string           `gorm:"column:manifest_sha256"`
+	DocumentCount   int              `gorm:"column:document_count"`
+	Documents       platformdb.JSONB `gorm:"column:documents"`
+	AssetMapping    platformdb.JSONB `gorm:"column:asset_mapping"`
+}
+
+func (projectCopySnapshotRow) TableName() string { return "canvas.project_copy_snapshot" }
+
+type projectCopyReceiptRow struct {
+	SnapshotID               uuid.UUID `gorm:"column:snapshot_id"`
+	ContentSHA256            string    `gorm:"column:content_sha256"`
+	DocumentCount            int       `gorm:"column:document_count"`
+	ClearedOperationBindings int       `gorm:"column:cleared_operation_bindings"`
+}
+
+func (projectCopyReceiptRow) TableName() string { return "canvas.project_copy_receipt" }
+
+type copyDocumentInsertRow struct {
+	ID        uuid.UUID        `gorm:"column:id"`
+	ProjectID uuid.UUID        `gorm:"column:project_id"`
+	Name      string           `gorm:"column:name"`
+	Kind      string           `gorm:"column:kind"`
+	Scope     platformdb.JSONB `gorm:"column:scope"`
+	Revision  int64            `gorm:"column:revision"`
+	Viewport  platformdb.JSONB `gorm:"column:viewport"`
+}
+
+func (copyDocumentInsertRow) TableName() string { return "canvas.document" }
 
 // CopyMediaReaderFactory authorizes copied assets inside their unpublished target.
 // The composition root supplies a media-owned reader bound to this immutable job.
@@ -65,7 +102,12 @@ func loadCopyDocument(tx *gorm.DB, row documentRow) (domain.Document, error) {
 		return domain.Document{}, err
 	}
 	var nodes []nodeRow
-	if err := tx.Raw(`SELECT id,title,node_type,node_action,ref_type,ref_id,config,x,y,width,height,parent_id,z_index,last_operation_id,COALESCE(input_revision,0) AS input_revision FROM canvas.node WHERE document_id=? AND NOT is_delete ORDER BY id FOR SHARE`, row.ID).Scan(&nodes).Error; err != nil {
+	if err := tx.Table("canvas.node").
+		Select("id, title, node_type, node_action, ref_type, ref_id, config, x, y, width, height, parent_id, z_index, last_operation_id, COALESCE(input_revision, 0) AS input_revision").
+		Where("document_id = ? AND NOT is_delete", row.ID).
+		Order("id").
+		Clauses(clause.Locking{Strength: "SHARE"}).
+		Scan(&nodes).Error; err != nil {
 		return domain.Document{}, err
 	}
 	for _, node := range nodes {
@@ -81,7 +123,12 @@ func loadCopyDocument(tx *gorm.DB, row documentRow) (domain.Document, error) {
 		}
 		doc.Nodes = append(doc.Nodes, n)
 	}
-	if err := tx.Raw(`SELECT id,edge_type,source_node_id,target_node_id,role,binding FROM canvas.edge WHERE document_id=? AND NOT is_delete ORDER BY id FOR SHARE`, row.ID).Scan(&doc.Edges).Error; err != nil {
+	if err := tx.Table("canvas.edge").
+		Select("id, edge_type, source_node_id, target_node_id, role, binding").
+		Where("document_id = ? AND NOT is_delete", row.ID).
+		Order("id").
+		Clauses(clause.Locking{Strength: "SHARE"}).
+		Scan(&doc.Edges).Error; err != nil {
 		return domain.Document{}, err
 	}
 	return doc, nil
@@ -156,7 +203,13 @@ func (s *ProjectCopyStore) Freeze(ctx context.Context, actor identityapp.Princip
 }
 func readCopyDocuments(tx *gorm.DB, binding application.ProjectCopyBinding) ([]domain.Document, error) {
 	var rows []documentRow
-	if err := tx.Raw(`SELECT id,project_id,name,kind,asset_collection,scope,revision,viewport,schema_version FROM canvas.document WHERE project_id=? AND NOT is_delete ORDER BY id LIMIT 257 FOR SHARE`, binding.SourceProjectID).Scan(&rows).Error; err != nil {
+	if err := tx.Table("canvas.document").
+		Select("id, project_id, name, kind, asset_collection, scope, revision, viewport, schema_version").
+		Where("project_id = ? AND NOT is_delete", binding.SourceProjectID).
+		Order("id").
+		Limit(257).
+		Clauses(clause.Locking{Strength: "SHARE"}).
+		Scan(&rows).Error; err != nil {
 		return nil, fmt.Errorf("freeze project canvases: %w", err)
 	}
 	if len(rows) > 256 {
@@ -174,7 +227,17 @@ func readCopyDocuments(tx *gorm.DB, binding application.ProjectCopyBinding) ([]d
 	return documents, nil
 }
 func saveCopySnapshot(tx *gorm.DB, binding application.ProjectCopyBinding, snapshot application.ProjectCopySnapshot, body, mapping []byte) (application.ProjectCopySnapshot, error) {
-	if err := tx.Exec(`INSERT INTO canvas.project_copy_snapshot(id,job_id,org_id,source_project_id,target_project_id,manifest_sha256,document_count,documents,asset_mapping) VALUES(?,?,?,?,?,?,?,?::jsonb,?::jsonb)`, snapshot.ID, binding.JobID, binding.OrgID, binding.SourceProjectID, binding.TargetProjectID, snapshot.ManifestSHA256, snapshot.Documents, string(body), string(mapping)).Error; err != nil {
+	if err := tx.Create(&projectCopySnapshotRow{
+		ID:              snapshot.ID,
+		JobID:           binding.JobID,
+		OrgID:           binding.OrgID,
+		SourceProjectID: binding.SourceProjectID,
+		TargetProjectID: binding.TargetProjectID,
+		ManifestSHA256:  snapshot.ManifestSHA256,
+		DocumentCount:   snapshot.Documents,
+		Documents:       platformdb.JSONB(body),
+		AssetMapping:    platformdb.JSONB(mapping),
+	}).Error; err != nil {
 		return application.ProjectCopySnapshot{}, fmt.Errorf("persist frozen project canvases: %w", err)
 	}
 	return snapshot, nil
@@ -239,7 +302,11 @@ func readFrozenCanvases(tx *gorm.DB, binding application.ProjectCopyBinding, exp
 		Documents      []byte
 		AssetMapping   []byte
 	}
-	read := tx.Raw(`SELECT manifest_sha256,document_count,documents,asset_mapping FROM canvas.project_copy_snapshot WHERE id=? AND job_id=? AND org_id=? AND source_project_id=? AND target_project_id=?`, expected.ID, binding.JobID, binding.OrgID, binding.SourceProjectID, binding.TargetProjectID).Scan(&row)
+	read := tx.Table("canvas.project_copy_snapshot").
+		Select("manifest_sha256, document_count, documents, asset_mapping").
+		Where("id = ? AND job_id = ? AND org_id = ? AND source_project_id = ? AND target_project_id = ?",
+			expected.ID, binding.JobID, binding.OrgID, binding.SourceProjectID, binding.TargetProjectID).
+		Scan(&row)
 	if read.Error != nil {
 		return CopyData{}, fmt.Errorf("read frozen project canvases: %w", read.Error)
 	}
@@ -280,7 +347,10 @@ func persistCopiedDocuments(tx *gorm.DB, actor identityapp.Principal, binding ap
 		DocumentCount            int
 		ClearedOperationBindings int
 	}
-	replayed := tx.Raw(`SELECT content_sha256,document_count,cleared_operation_bindings FROM canvas.project_copy_receipt WHERE snapshot_id=?`, expected.ID).Scan(&previous)
+	replayed := tx.Table("canvas.project_copy_receipt").
+		Select("content_sha256, document_count, cleared_operation_bindings").
+		Where("snapshot_id = ?", expected.ID).
+		Scan(&previous)
 	if replayed.Error != nil {
 		return application.ProjectCopyReceipt{}, replayed.Error
 	}
@@ -304,7 +374,15 @@ func persistCopiedDocuments(tx *gorm.DB, actor identityapp.Principal, binding ap
 		if err != nil {
 			return application.ProjectCopyReceipt{}, err
 		}
-		if err := tx.Exec(`INSERT INTO canvas.document(id,project_id,name,kind,scope,revision,viewport) VALUES(?,?,?,?,?::jsonb,1,?::jsonb)`, doc.ID, doc.ProjectID, doc.Name, kind, string(doc.Scope), string(viewport)).Error; err != nil {
+		if err := tx.Create(&copyDocumentInsertRow{
+			ID:        doc.ID,
+			ProjectID: doc.ProjectID,
+			Name:      doc.Name,
+			Kind:      kind,
+			Scope:     platformdb.JSONB(doc.Scope),
+			Revision:  1,
+			Viewport:  platformdb.JSONB(viewport),
+		}).Error; err != nil {
 			return application.ProjectCopyReceipt{}, fmt.Errorf("insert unpublished canvas: %w", err)
 		}
 		if err := saveGraph(tx, domain.Document{}, doc); err != nil {
@@ -327,7 +405,12 @@ func persistCopiedDocuments(tx *gorm.DB, actor identityapp.Principal, binding ap
 			return application.ProjectCopyReceipt{}, err
 		}
 	}
-	if err := tx.Exec(`INSERT INTO canvas.project_copy_receipt(snapshot_id,content_sha256,document_count,cleared_operation_bindings) VALUES(?,?,?,?)`, expected.ID, result.ContentSHA256, result.Documents, result.ClearedOperationBindings).Error; err != nil {
+	if err := tx.Create(&projectCopyReceiptRow{
+		SnapshotID:               expected.ID,
+		ContentSHA256:            result.ContentSHA256,
+		DocumentCount:            result.Documents,
+		ClearedOperationBindings: result.ClearedOperationBindings,
+	}).Error; err != nil {
 		return application.ProjectCopyReceipt{}, fmt.Errorf("persist copied canvas receipt: %w", err)
 	}
 	return result, nil
@@ -351,7 +434,11 @@ func (s *ProjectCopyStore) Cleanup(ctx context.Context, actor identityapp.Princi
 }
 func cleanupFrozenCanvases(tx *gorm.DB, binding application.ProjectCopyBinding, snapshot application.ProjectCopySnapshot) error {
 	var frozen struct{ Documents, AssetMapping []byte }
-	read := tx.Raw(`SELECT documents,asset_mapping FROM canvas.project_copy_snapshot WHERE id=? AND job_id=? AND org_id=? AND source_project_id=? AND target_project_id=? AND manifest_sha256=? AND document_count=?`, snapshot.ID, binding.JobID, binding.OrgID, binding.SourceProjectID, binding.TargetProjectID, snapshot.ManifestSHA256, snapshot.Documents).Scan(&frozen)
+	read := tx.Table("canvas.project_copy_snapshot").
+		Select("documents, asset_mapping").
+		Where("id = ? AND job_id = ? AND org_id = ? AND source_project_id = ? AND target_project_id = ? AND manifest_sha256 = ? AND document_count = ?",
+			snapshot.ID, binding.JobID, binding.OrgID, binding.SourceProjectID, binding.TargetProjectID, snapshot.ManifestSHA256, snapshot.Documents).
+		Scan(&frozen)
 	if read.Error != nil {
 		return read.Error
 	}
@@ -380,7 +467,9 @@ func cleanupFrozenCanvases(tx *gorm.DB, binding application.ProjectCopyBinding, 
 		return err
 	}
 	for _, document := range copied {
-		if err := tx.Exec(`UPDATE canvas.document SET is_delete=true,update_time=statement_timestamp() WHERE id=? AND project_id=? AND NOT is_delete`, document.Document.ID, binding.TargetProjectID).Error; err != nil {
+		if err := tx.Table("canvas.document").
+			Where("id = ? AND project_id = ? AND NOT is_delete", document.Document.ID, binding.TargetProjectID).
+			Updates(map[string]any{"is_delete": true, "update_time": gorm.Expr("statement_timestamp()")}).Error; err != nil {
 			return err
 		}
 	}

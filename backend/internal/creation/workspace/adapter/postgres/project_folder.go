@@ -11,12 +11,13 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application"
 	workspacesource "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application/source"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/domain"
-
 	identityapp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
 
 // FolderMediaFactory binds media eligibility locks to the directory transaction.
@@ -50,8 +51,7 @@ func LockProjectLibrary(ctx context.Context, tx *gorm.DB, actor identityapp.Prin
 	if tx == nil || actor.ID == uuid.Nil || actor.OrgID == uuid.Nil || actor.ScopeID == uuid.Nil {
 		return workspacesource.ErrProjectDependencyUnavailable
 	}
-	var locked int
-	if err := tx.WithContext(ctx).Raw(`SELECT 1 FROM pg_advisory_xact_lock(69370,hashtext(?))`, actor.ScopeID.String()+":"+actor.ID.String()).Scan(&locked).Error; err != nil {
+	if err := advisoryLockKeyed(tx.WithContext(ctx), 69370, actor.ScopeID.String()+":"+actor.ID.String()); err != nil {
 		return fmt.Errorf("lock personal project library: %w", err)
 	}
 	return nil
@@ -79,11 +79,13 @@ func (r folderRow) folder() (domain.ProjectFolder, error) {
 
 func readFolder(tx *gorm.DB, actor identityapp.Principal, id uuid.UUID, deleted bool) (domain.ProjectFolder, error) {
 	var row folderRow
-	query := `SELECT id,org_id,actor_id,name,cover_project_id,cover_asset_id,revision,is_delete,delete_time,create_time,update_time FROM workspace.project_folder WHERE id=? AND org_id=? AND actor_id=? AND owner_scope_id=?`
+	q := tx.Table("workspace.project_folder").
+		Select("id, org_id, actor_id, name, cover_project_id, cover_asset_id, revision, is_delete, delete_time, create_time, update_time").
+		Where("id = ? AND org_id = ? AND actor_id = ? AND owner_scope_id = ?", id, actor.OrgID, actor.ID, actor.ScopeID)
 	if !deleted {
-		query += ` AND NOT is_delete`
+		q = q.Where("NOT is_delete")
 	}
-	read := tx.Raw(query+` FOR UPDATE`, id, actor.OrgID, actor.ID, actor.ScopeID).Scan(&row)
+	read := q.Clauses(clause.Locking{Strength: "UPDATE"}).Scan(&row)
 	if read.Error != nil {
 		return domain.ProjectFolder{}, fmt.Errorf("read personal project directory: %w", read.Error)
 	}
@@ -130,9 +132,12 @@ func (s *FolderStore) ChangeFolder(ctx context.Context, actor identityapp.Princi
 		var receipt struct {
 			OrgID, OwnerScopeID uuid.UUID
 			RequestSHA256       string
-			ResponseBody        json.RawMessage
+			ResponseBody        platformdb.JSONB
 		}
-		read := tx.Raw(`SELECT org_id,owner_scope_id,request_sha256,response_body FROM workspace.project_folder_command WHERE actor_id=? AND idem_key=?`, actor.ID, in.IdempotencyKey).Scan(&receipt)
+		read := tx.Table("workspace.project_folder_command").
+			Select("org_id, owner_scope_id, request_sha256, response_body").
+			Where("actor_id = ? AND idem_key = ?", actor.ID, in.IdempotencyKey).
+			Scan(&receipt)
 		if read.Error != nil {
 			return read.Error
 		}
@@ -145,8 +150,8 @@ func (s *FolderStore) ChangeFolder(ctx context.Context, actor identityapp.Princi
 			}
 			return nil
 		}
-		var lockedAt time.Time
-		if err := tx.Raw(`SELECT clock_timestamp()`).Scan(&lockedAt).Error; err != nil {
+		lockedAt, err := readClockTimestamp(tx)
+		if err != nil {
 			return err
 		}
 		if lockedAt.After(now) {
@@ -172,7 +177,17 @@ func (s *FolderStore) ChangeFolder(ctx context.Context, actor identityapp.Princi
 		if err != nil {
 			return err
 		}
-		return tx.Exec(`INSERT INTO workspace.project_folder_command(id,org_id,owner_scope_id,actor_id,idem_key,action,request_sha256,response_body,create_time) VALUES(?,?,?,?,?,?,?,?::jsonb,?)`, uuid.New(), actor.OrgID, actor.ScopeID, actor.ID, in.IdempotencyKey, in.Action, fingerprint, string(body), now).Error
+		return tx.Create(&projectFolderCommandRecord{
+			ID:            uuid.New(),
+			OrgID:         actor.OrgID,
+			OwnerScopeID:  actor.ScopeID,
+			ActorID:       actor.ID,
+			IdemKey:       in.IdempotencyKey,
+			Action:        in.Action,
+			RequestSHA256: fingerprint,
+			ResponseBody:  platformdb.JSONB(body),
+			CreateTime:    now,
+		}).Error
 	})
 	if err != nil {
 		return application.FolderChangeResult{}, fmt.Errorf("personal directory transaction: %w", err)
@@ -206,12 +221,22 @@ func (s *FolderStore) createFolder(ctx context.Context, tx *gorm.DB, actor ident
 		return application.FolderChangeResult{}, err
 	}
 	f := domain.ProjectFolder{ID: uuid.New(), OrgID: actor.OrgID, ActorID: actor.ID, Name: strings.TrimSpace(*in.Name), Cover: in.Cover, Revision: 1, CreateTime: now, UpdateTime: now}
-	var project, asset any
+	var project, asset *uuid.UUID
 	if f.Cover != nil {
-		project = f.Cover.ProjectID
-		asset = f.Cover.AssetID
+		p, a := f.Cover.ProjectID, f.Cover.AssetID
+		project, asset = &p, &a
 	}
-	if err := tx.Exec(`INSERT INTO workspace.project_folder(id,org_id,owner_scope_id,actor_id,name,cover_project_id,cover_asset_id,create_time,update_time) VALUES(?,?,?,?,?,?,?,?,?)`, f.ID, f.OrgID, actor.ScopeID, f.ActorID, f.Name, project, asset, now, now).Error; err != nil {
+	if err := tx.Create(&projectFolderRecord{
+		ID:             f.ID,
+		OrgID:          f.OrgID,
+		OwnerScopeID:   actor.ScopeID,
+		ActorID:        f.ActorID,
+		Name:           f.Name,
+		CoverProjectID: project,
+		CoverAssetID:   asset,
+		CreateTime:     now,
+		UpdateTime:     now,
+	}).Error; err != nil {
 		return application.FolderChangeResult{}, err
 	}
 	return application.FolderChangeResult{Folder: &f}, nil
@@ -236,12 +261,21 @@ func (s *FolderStore) patchFolder(ctx context.Context, tx *gorm.DB, actor identi
 	}
 	f.Revision++
 	f.UpdateTime = now
-	var project, asset any
+	var project, asset *uuid.UUID
 	if f.Cover != nil {
-		project = f.Cover.ProjectID
-		asset = f.Cover.AssetID
+		p, a := f.Cover.ProjectID, f.Cover.AssetID
+		project, asset = &p, &a
 	}
-	write := tx.Exec(`UPDATE workspace.project_folder SET name=?,cover_project_id=?,cover_asset_id=?,revision=?,update_time=? WHERE id=? AND org_id=? AND actor_id=? AND owner_scope_id=? AND revision=? AND NOT is_delete`, f.Name, project, asset, f.Revision, now, f.ID, actor.OrgID, actor.ID, actor.ScopeID, in.ExpectedRevision)
+	write := tx.Table("workspace.project_folder").
+		Where("id = ? AND org_id = ? AND actor_id = ? AND owner_scope_id = ? AND revision = ? AND NOT is_delete",
+			f.ID, actor.OrgID, actor.ID, actor.ScopeID, in.ExpectedRevision).
+		Updates(map[string]any{
+			"name":             f.Name,
+			"cover_project_id": project,
+			"cover_asset_id":   asset,
+			"revision":         f.Revision,
+			"update_time":      now,
+		})
 	if write.Error != nil {
 		return application.FolderChangeResult{}, write.Error
 	}

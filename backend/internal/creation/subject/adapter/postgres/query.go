@@ -9,10 +9,12 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/subject/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/subject/domain"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
 
 type detailRow struct {
@@ -21,21 +23,36 @@ type detailRow struct {
 	CreatedAt, UpdatedAt, VersionCreatedAt                                    time.Time
 	DeletedAt                                                                 *time.Time
 	PreviousID                                                                *uuid.UUID
-	Content                                                                   []byte
+	Content                                                                   platformdb.JSONB
 	ContentSHA256                                                             string
 	Favorite                                                                  bool
 }
 
 const detailColumns = `h.id,h.owner_scope_id,h.physical_scope_id,h.revision,h.created_by,h.created_at,h.updated_at,h.deleted_at,v.id AS version_id,v.version_no,v.previous_id,v.created_by AS version_created_by,v.created_at AS version_created_at,v.content,v.content_sha256,coalesce(f.favorite,false) AS favorite`
-const detailFrom = ` FROM subject.subject_head h JOIN subject.subject_version v ON v.id=h.current_version_id AND v.subject_id=h.id AND v.owner_scope_id=h.owner_scope_id AND v.physical_scope_id=h.physical_scope_id LEFT JOIN subject.favorite f ON f.subject_id=h.id AND f.actor_id=?`
+
+func (b *bound) detailQuery(ctx context.Context, versionID *uuid.UUID) *gorm.DB {
+	q := b.tx.WithContext(ctx).Table("subject.subject_head AS h")
+	if versionID != nil {
+		q = q.Joins("JOIN subject.subject_version v ON v.id = ? AND v.subject_id = h.id AND v.owner_scope_id = h.owner_scope_id AND v.physical_scope_id = h.physical_scope_id", *versionID)
+	} else {
+		q = q.Joins("JOIN subject.subject_version v ON v.id = h.current_version_id AND v.subject_id = h.id AND v.owner_scope_id = h.owner_scope_id AND v.physical_scope_id = h.physical_scope_id")
+	}
+	return q.
+		Joins("LEFT JOIN subject.favorite f ON f.subject_id = h.id AND f.actor_id = ?", b.actor.ID).
+		Where("h.owner_scope_id = ? AND h.physical_scope_id = ? AND h.deleted_at IS NULL", b.scope.ScopeID, b.scope.PhysicalScopeID)
+}
 
 func (b *bound) detailRow(ctx context.Context, id uuid.UUID, write bool) (detailRow, error) {
 	var row detailRow
-	lock := " FOR SHARE OF h"
+	strength := clause.LockingStrengthShare
 	if write {
-		lock = " FOR UPDATE OF h"
+		strength = clause.LockingStrengthUpdate
 	}
-	r := b.tx.WithContext(ctx).Raw(`SELECT `+detailColumns+detailFrom+` WHERE h.id=? AND h.owner_scope_id=? AND h.physical_scope_id=? AND h.deleted_at IS NULL`+lock, b.actor.ID, id, b.scope.ScopeID, b.scope.PhysicalScopeID).Scan(&row)
+	r := b.detailQuery(ctx, nil).
+		Select(detailColumns).
+		Where("h.id = ?", id).
+		Clauses(clause.Locking{Strength: strength, Table: clause.Table{Name: "h"}}).
+		Scan(&row)
 	if r.Error != nil {
 		return row, r.Error
 	}
@@ -102,30 +119,25 @@ func (s *Store) List(ctx context.Context, a identity.Principal, in application.L
 				result.Capabilities.IntelligentVoice = voice
 			}
 		}
-		where := ` WHERE h.owner_scope_id=? AND h.physical_scope_id=? AND h.deleted_at IS NULL`
-		args := []any{a.ID, b.scope.ScopeID, b.scope.PhysicalScopeID}
+		q := b.detailQuery(ctx, nil)
 		if in.Query != "" {
-			where += ` AND strpos(lower(v.content->>'name'),lower(?))>0`
-			args = append(args, in.Query)
+			q = q.Where("strpos(lower(v.content->>'name'), lower(?)) > 0", in.Query)
 		}
 		if in.Type != "" {
-			where += ` AND v.content->>'type'=?`
-			args = append(args, in.Type)
+			q = q.Where("v.content->>'type' = ?", in.Type)
 		}
 		if in.Favorite {
-			where += ` AND coalesce(f.favorite,false)`
+			q = q.Where("coalesce(f.favorite, false)")
 		}
 		field := "h.updated_at"
 		if in.TimeField == "created" {
 			field = "h.created_at"
 		}
 		if in.From != nil {
-			where += ` AND ` + field + `>=?`
-			args = append(args, in.From.UTC())
+			q = q.Where(field+" >= ?", in.From.UTC())
 		}
 		if in.To != nil {
-			where += ` AND ` + field + `<?`
-			args = append(args, in.To.UTC())
+			q = q.Where(field+" < ?", in.To.UTC())
 		}
 		sortField := "h.updated_at"
 		byCreated := strings.HasPrefix(in.Order, "created")
@@ -136,23 +148,20 @@ func (s *Store) List(ctx context.Context, a identity.Principal, in application.L
 		if strings.HasSuffix(in.Order, "_desc") {
 			direction, comparison = "DESC", "<"
 		}
-		order := sortField + " " + direction + ",h.id " + direction
-		bounds := " LIMIT ?"
+		order := sortField + " " + direction + ", h.id " + direction
 		if in.Limit > 0 {
 			if in.After != nil {
-				where += " AND (" + sortField + ",h.id) " + comparison + " (?,?)"
-				args = append(args, in.After.Time.UTC(), in.After.ID)
+				q = q.Where("("+sortField+", h.id) "+comparison+" (?, ?)", in.After.Time.UTC(), in.After.ID)
 			}
-			args = append(args, in.Limit+1)
+			q = q.Limit(in.Limit + 1)
 		} else {
-			if err := b.tx.WithContext(ctx).Raw(`SELECT count(*)`+detailFrom+where, args...).Scan(&result.Total).Error; err != nil {
+			if err := q.Session(&gorm.Session{}).Count(&result.Total).Error; err != nil {
 				return err
 			}
-			bounds += " OFFSET ?"
-			args = append(args, in.PageSize, (in.Page-1)*in.PageSize)
+			q = q.Limit(in.PageSize).Offset((in.Page - 1) * in.PageSize)
 		}
 		var rows []detailRow
-		if err := b.tx.WithContext(ctx).Raw(`SELECT `+detailColumns+detailFrom+where+` ORDER BY `+order+bounds, args...).Scan(&rows).Error; err != nil {
+		if err := q.Select(detailColumns).Order(order).Scan(&rows).Error; err != nil {
 			return err
 		}
 		if in.Limit > 0 && len(rows) > in.Limit {
@@ -188,8 +197,11 @@ func (s *Store) ReadVersion(ctx context.Context, a identity.Principal, id, versi
 
 func (b *bound) readVersion(ctx context.Context, id, version uuid.UUID) (domain.Version, error) {
 	var row detailRow
-	from := strings.Replace(detailFrom, "v.id=h.current_version_id", "v.id=?", 1)
-	r := b.tx.WithContext(ctx).Raw(`SELECT `+detailColumns+from+` WHERE h.id=? AND h.owner_scope_id=? AND h.physical_scope_id=? AND h.deleted_at IS NULL FOR SHARE OF h`, version, b.actor.ID, id, b.scope.ScopeID, b.scope.PhysicalScopeID).Scan(&row)
+	r := b.detailQuery(ctx, &version).
+		Select(detailColumns).
+		Where("h.id = ?", id).
+		Clauses(clause.Locking{Strength: clause.LockingStrengthShare, Table: clause.Table{Name: "h"}}).
+		Scan(&row)
 	if r.Error != nil {
 		return domain.Version{}, r.Error
 	}
@@ -212,9 +224,12 @@ func (s *Store) BoundMedia(ctx context.Context, a identity.Principal, id uuid.UU
 			AssetRevision                                                           int64
 			Kind, SHA256, BindingSHA256, Role                                       string
 			Position                                                                int
-			Fact                                                                    []byte
+			Fact                                                                    platformdb.JSONB
 		}
-		r := b.tx.WithContext(ctx).Raw(`SELECT binding_id,subject_id,version_id,owner_scope_id,physical_scope_id,asset_id,asset_revision,kind,sha256,binding_sha256,role,position,fact FROM subject.media_binding WHERE binding_id=? AND owner_scope_id=? AND physical_scope_id=?`, id, b.scope.ScopeID, b.scope.PhysicalScopeID).Scan(&row)
+		r := b.tx.WithContext(ctx).Table("subject.media_binding").
+			Select("binding_id, subject_id, version_id, owner_scope_id, physical_scope_id, asset_id, asset_revision, kind, sha256, binding_sha256, role, position, fact").
+			Where("binding_id = ? AND owner_scope_id = ? AND physical_scope_id = ?", id, b.scope.ScopeID, b.scope.PhysicalScopeID).
+			Scan(&row)
 		if r.Error != nil {
 			return r.Error
 		}
@@ -268,9 +283,16 @@ func (s *Store) ReadVersionIfKnown(ctx context.Context, a identity.Principal, id
 	var result domain.Version
 	known := false
 	err := s.read(ctx, a, func(b *bound) error {
-		if err := b.tx.WithContext(ctx).Raw(`SELECT EXISTS(SELECT 1 FROM subject.subject_head WHERE id=?)`, id).Scan(&known).Error; err != nil {
-			return err
+		var exists int
+		res := b.tx.WithContext(ctx).Table("subject.subject_head").
+			Select("1").
+			Where("id = ?", id).
+			Limit(1).
+			Scan(&exists)
+		if res.Error != nil {
+			return res.Error
 		}
+		known = res.RowsAffected > 0
 		if !known {
 			return nil
 		}
@@ -291,9 +313,12 @@ func (s *Store) Recover(ctx context.Context, a identity.Principal, key uuid.UUID
 		result = application.Recovery{State: "unrecorded"}
 		var row struct {
 			OwnerScopeID, PhysicalScopeID uuid.UUID
-			ResponseBody                  []byte
+			ResponseBody                  platformdb.JSONB
 		}
-		r := b.tx.WithContext(ctx).Raw(`SELECT owner_scope_id,physical_scope_id,response_body FROM subject.command WHERE actor_id=? AND idem_key=?`, a.ID, key).Scan(&row)
+		r := b.tx.WithContext(ctx).Table("subject.command").
+			Select("owner_scope_id, physical_scope_id, response_body").
+			Where("actor_id = ? AND idem_key = ?", a.ID, key).
+			Scan(&row)
 		if r.Error != nil {
 			return r.Error
 		}

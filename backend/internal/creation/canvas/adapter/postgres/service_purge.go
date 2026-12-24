@@ -12,6 +12,15 @@ import (
 	canvascontract "github.com/StephenQiu30/glowloom-server/backend/internal/media/contract"
 )
 
+type assetPurgeFenceRow struct {
+	AssetID  uuid.UUID                      `gorm:"column:asset_id"`
+	PurgeID  uuid.UUID                      `gorm:"column:purge_id"`
+	Revision int64                          `gorm:"column:revision"`
+	State    canvascontract.AssetPurgeState `gorm:"column:state"`
+}
+
+func (assetPurgeFenceRow) TableName() string { return "canvas.asset_purge_fence" }
+
 // PrepareAssetPurge fences new references while Media removes the asset.
 func (s *ServiceLifecycle) PrepareAssetPurge(ctx context.Context, purge canvascontract.AssetPurge) (canvascontract.AssetPurgeState, error) {
 	return s.setAssetPurge(ctx, purge, canvascontract.AssetPurgePrepared)
@@ -40,7 +49,10 @@ func (s *ServiceLifecycle) setAssetPurge(ctx context.Context, purge canvascontra
 			State    canvascontract.AssetPurgeState
 			Revision int64
 		}
-		read := tx.Raw(`SELECT state,revision FROM canvas.asset_purge_fence WHERE asset_id=? AND purge_id=?`, purge.AssetID, purge.PurgeID).Scan(&record)
+		read := tx.Table("canvas.asset_purge_fence").
+			Select("state, revision").
+			Where("asset_id = ? AND purge_id = ?", purge.AssetID, purge.PurgeID).
+			Scan(&record)
 		if read.Error != nil {
 			return read.Error
 		}
@@ -55,7 +67,9 @@ func (s *ServiceLifecycle) setAssetPurge(ctx context.Context, purge canvascontra
 			if state != canvascontract.AssetPurgePrepared {
 				return application.ErrServiceConflict
 			}
-			update := tx.Exec(`UPDATE canvas.asset_purge_fence SET state=? WHERE asset_id=? AND purge_id=?`, action, purge.AssetID, purge.PurgeID)
+			update := tx.Table("canvas.asset_purge_fence").
+				Where("asset_id = ? AND purge_id = ?", purge.AssetID, purge.PurgeID).
+				Update("state", action)
 			if update.Error != nil {
 				return update.Error
 			}
@@ -77,8 +91,12 @@ func (s *ServiceLifecycle) setAssetPurge(ctx context.Context, purge canvascontra
 				return canvascontract.ErrAssetPurgeInUse
 			}
 		}
-		if err := tx.Exec(`INSERT INTO canvas.asset_purge_fence(asset_id,purge_id,revision,state) VALUES(?,?,?,?)`,
-			purge.AssetID, purge.PurgeID, purge.Revision, action).Error; err != nil {
+		if err := tx.Create(&assetPurgeFenceRow{
+			AssetID:  purge.AssetID,
+			PurgeID:  purge.PurgeID,
+			Revision: purge.Revision,
+			State:    action,
+		}).Error; err != nil {
 			return err
 		}
 		state = action
@@ -106,11 +124,16 @@ func FenceAssetReferences(tx *gorm.DB, assetIDs []uuid.UUID) error {
 }
 
 func requireUnfencedAssets(tx *gorm.DB, assetIDs []uuid.UUID) error {
-	var blocked bool
-	if err := tx.Raw(`SELECT EXISTS(SELECT 1 FROM canvas.asset_purge_fence WHERE asset_id IN ? AND state IN ('prepared','purged'))`, assetIDs).Scan(&blocked).Error; err != nil {
-		return err
+	var hit int
+	r := tx.Table("canvas.asset_purge_fence").
+		Select("1").
+		Where("asset_id IN ? AND state IN ?", assetIDs, []string{"prepared", "purged"}).
+		Limit(1).
+		Scan(&hit)
+	if r.Error != nil {
+		return r.Error
 	}
-	if blocked {
+	if r.RowsAffected > 0 {
 		return canvascontract.ErrAssetFenced
 	}
 	return nil
@@ -123,11 +146,13 @@ func retainedAssetReference(tx *gorm.DB, asset uuid.UUID) (bool, error) {
 	// Check snapshots as well as projected history. A frozen copy's asset map
 	// can retain a target identity before its target graph is materialized.
 	var budget struct{ Count, Bytes int64 }
-	if err := tx.Raw(`SELECT count(*) AS count,coalesce(sum(bytes),0) AS bytes FROM (
-SELECT octet_length(document_json::text)::bigint AS bytes FROM canvas.collab_version
-UNION ALL
-SELECT octet_length(documents::text)::bigint+octet_length(asset_mapping::text)::bigint FROM canvas.project_copy_snapshot
-LIMIT ?) retained`, maxMediaReferenceFacts+1).Scan(&budget).Error; err != nil {
+	verBytes := tx.Session(&gorm.Session{NewDB: true}).Table("canvas.collab_version").
+		Select("octet_length(document_json::text)::bigint AS bytes")
+	snapBytes := tx.Session(&gorm.Session{NewDB: true}).Table("canvas.project_copy_snapshot").
+		Select("octet_length(documents::text)::bigint + octet_length(asset_mapping::text)::bigint AS bytes")
+	if err := tx.Table("(? UNION ALL ? LIMIT ?) AS retained", verBytes, snapBytes, maxMediaReferenceFacts+1).
+		Select("count(*) AS count, coalesce(sum(bytes), 0) AS bytes").
+		Scan(&budget).Error; err != nil {
 		return false, err
 	}
 	if budget.Count > maxMediaReferenceFacts || budget.Bytes > maxMediaReferenceHistoryBytes {
@@ -139,9 +164,11 @@ LIMIT ?) retained`, maxMediaReferenceFacts+1).Scan(&budget).Error; err != nil {
 		HasAnchor    bool
 	}
 	var versions []snapshot
-	if err := tx.Raw(`SELECT v.document_json,jsonb_exists(v.document_json,'position_base_revision') AS is_position,
- EXISTS(SELECT 1 FROM canvas.collab_version a WHERE a.document_id=v.document_id AND a.epoch=v.epoch AND a.revision=(v.document_json->>'position_base_revision')::bigint AND NOT jsonb_exists(a.document_json,'position_base_revision')) AS has_anchor
- FROM canvas.collab_version v LIMIT ?`, maxMediaReferenceFacts+1).Scan(&versions).Error; err != nil {
+	if err := tx.Table("canvas.collab_version AS v").
+		Select(`v.document_json, jsonb_exists(v.document_json, 'position_base_revision') AS is_position,
+ EXISTS(SELECT 1 FROM canvas.collab_version a WHERE a.document_id = v.document_id AND a.epoch = v.epoch AND a.revision = (v.document_json->>'position_base_revision')::bigint AND NOT jsonb_exists(a.document_json, 'position_base_revision')) AS has_anchor`).
+		Limit(maxMediaReferenceFacts + 1).
+		Scan(&versions).Error; err != nil {
 		return false, err
 	}
 	for _, row := range versions {
@@ -170,7 +197,10 @@ LIMIT ?) retained`, maxMediaReferenceFacts+1).Scan(&budget).Error; err != nil {
 		}
 	}
 	var copies []struct{ Documents, AssetMapping []byte }
-	if err := tx.Raw(`SELECT documents,asset_mapping FROM canvas.project_copy_snapshot LIMIT ?`, maxMediaReferenceFacts+1).Scan(&copies).Error; err != nil {
+	if err := tx.Table("canvas.project_copy_snapshot").
+		Select("documents, asset_mapping").
+		Limit(maxMediaReferenceFacts + 1).
+		Scan(&copies).Error; err != nil {
 		return false, err
 	}
 	if len(versions)+len(copies) > maxMediaReferenceFacts {

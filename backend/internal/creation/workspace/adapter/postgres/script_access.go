@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application"
 	workspacesource "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application/source"
@@ -68,7 +69,10 @@ func (s *ProjectContentAccessStore) authorizeStatus(ctx context.Context, actor i
 		// Read an ownership candidate first, then acquire account/scope locks and
 		// recheck the exact mapping in the locked project query below.
 		var binding struct{ OwnerScopeID *uuid.UUID }
-		read := s.tx.WithContext(ctx).Raw(`SELECT owner_scope_id FROM workspace.project WHERE id=? AND org_id=?`, projectID, actor.OrgID).Scan(&binding)
+		read := s.tx.WithContext(ctx).Table("workspace.project").
+			Select("owner_scope_id").
+			Where("id = ? AND org_id = ?", projectID, actor.OrgID).
+			Scan(&binding)
 		if read.Error != nil {
 			return application.ProjectContentAccess{}, fmt.Errorf("read worker project ownership: %w", read.Error)
 		}
@@ -100,33 +104,26 @@ type contentProjectRow struct {
 	Status string
 }
 
-// Script edits and Canvas admissions lock the same eligible project.
-func contentProjectLock(orgID, ownerScope, projectID uuid.UUID, write, copying bool) (string, []any) {
-	query := ` FROM workspace.project WHERE id=? AND org_id=? AND NOT is_delete`
-	args := []any{projectID, orgID}
-	if copying {
-		query += ` AND status='copying'`
-	} else {
-		query += ` AND status IN ?`
-		args = append(args, readableProjectStates())
-	}
-	query += ` AND owner_scope_id=?`
-	args = append(args, ownerScope)
-	if write {
-		query += ` FOR UPDATE`
-	} else {
-		query += ` FOR SHARE`
-	}
-	return query, args
-}
-
 func (s *ProjectContentAccessStore) lockContentProject(ctx context.Context, orgID, ownerScope, projectID uuid.UUID, write, copying bool) (application.ProjectContentAccess, error) {
 	if projectID == uuid.Nil {
 		return application.ProjectContentAccess{}, workspacesource.ErrProjectNotFound
 	}
-	clause, args := contentProjectLock(orgID, ownerScope, projectID, write, copying)
+	q := s.tx.WithContext(ctx).Table("workspace.project").
+		Select("id AS project_id, org_id, owner_scope_id, revision, status").
+		Where("id = ? AND org_id = ? AND NOT is_delete", projectID, orgID)
+	if copying {
+		q = q.Where("status = ?", "copying")
+	} else {
+		q = q.Where("status IN ?", readableProjectStates())
+	}
+	lockStrength := "SHARE"
+	if write {
+		lockStrength = "UPDATE"
+	}
 	var row contentProjectRow
-	read := s.tx.WithContext(ctx).Raw(`SELECT id AS project_id,org_id,owner_scope_id,revision,status`+clause, args...).Scan(&row)
+	read := q.Where("owner_scope_id = ?", ownerScope).
+		Clauses(clause.Locking{Strength: lockStrength}).
+		Scan(&row)
 	return row.validate(read, orgID, projectID, write && !copying)
 }
 
@@ -158,7 +155,12 @@ func (s *ProjectContentAccessStore) TouchContent(ctx context.Context, actor iden
 	if facts.Revision != expected {
 		return 0, domain.ErrProjectRevisionConflict
 	}
-	changed := s.tx.WithContext(ctx).Exec(`UPDATE workspace.project SET revision=revision+1,update_time=now() WHERE id=? AND org_id=? AND revision=? AND NOT is_delete AND status='active'`, projectID, actor.OrgID, expected)
+	changed := s.tx.WithContext(ctx).Table("workspace.project").
+		Where("id = ? AND org_id = ? AND revision = ? AND NOT is_delete AND status = ?", projectID, actor.OrgID, expected, "active").
+		Updates(map[string]any{
+			"revision":    gorm.Expr("revision + 1"),
+			"update_time": gorm.Expr("now()"),
+		})
 	if changed.Error != nil {
 		return 0, fmt.Errorf("advance script project revision: %w", changed.Error)
 	}
@@ -166,14 +168,17 @@ func (s *ProjectContentAccessStore) TouchContent(ctx context.Context, actor iden
 		return 0, domain.ErrProjectRevisionConflict
 	}
 	var updatedAt time.Time
-	if err := s.tx.WithContext(ctx).Raw(`SELECT update_time FROM workspace.project WHERE id=? AND org_id=?`, projectID, actor.OrgID).Scan(&updatedAt).Error; err != nil {
+	if err := s.tx.WithContext(ctx).Table("workspace.project").
+		Select("update_time").
+		Where("id = ? AND org_id = ?", projectID, actor.OrgID).
+		Scan(&updatedAt).Error; err != nil {
 		return 0, fmt.Errorf("read content change time: %w", err)
 	}
 	event, err := application.ProjectContentChangedEvent(actor, projectID, expected+1, updatedAt)
 	if err != nil {
 		return 0, err
 	}
-	written := s.tx.WithContext(ctx).Exec(`INSERT INTO infra.outbox(id,topic,partition_key,payload) VALUES(?,?,?,?::jsonb)`, event.ID, event.Topic, event.PartitionKey, string(event.Payload))
+	written := insertOutboxEvent(s.tx.WithContext(ctx), event.ID, event.Topic, event.PartitionKey, event.Payload)
 	if written.Error != nil {
 		return 0, fmt.Errorf("persist content invalidation: %w", written.Error)
 	}
@@ -189,7 +194,11 @@ func (s *ProjectContentAccessStore) OwnerScopeID(ctx context.Context, actor iden
 		return uuid.Nil, err
 	}
 	var row struct{ OwnerScopeID uuid.UUID }
-	r := s.tx.WithContext(ctx).Raw(`SELECT owner_scope_id FROM workspace.project WHERE id=? AND org_id=? FOR SHARE`, id, actor.OrgID).Scan(&row)
+	r := s.tx.WithContext(ctx).Table("workspace.project").
+		Select("owner_scope_id").
+		Where("id = ? AND org_id = ?", id, actor.OrgID).
+		Clauses(clause.Locking{Strength: "SHARE"}).
+		Scan(&row)
 	if r.Error != nil {
 		return uuid.Nil, r.Error
 	}

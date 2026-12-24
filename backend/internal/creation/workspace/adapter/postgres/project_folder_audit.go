@@ -40,5 +40,5 @@ func folderAudit(tx *gorm.DB, actor identityapp.Principal, in application.Folder
 	if out.Placement != nil {
 		partition = out.Placement.ProjectID.String()
 	}
-	return tx.Exec(`INSERT INTO infra.outbox(id,topic,partition_key,payload)VALUES(?,?,?,?::jsonb)`, eventID, topic, partition, string(body)).Error
+	return insertOutboxEvent(tx, eventID, topic, partition, body).Error
 }

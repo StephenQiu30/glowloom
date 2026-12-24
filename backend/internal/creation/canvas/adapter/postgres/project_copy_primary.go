@@ -8,6 +8,7 @@ import (
 	"fmt"
 
 	"github.com/google/uuid"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/domain"
@@ -31,7 +32,11 @@ func (s *ProjectCopyStore) InspectPrimary(ctx context.Context, binding applicati
 		Documents      []byte
 		AssetMapping   []byte
 	}
-	read := tx.Raw(`SELECT manifest_sha256,document_count,documents,asset_mapping FROM canvas.project_copy_snapshot WHERE id=? AND job_id=? AND org_id=? AND source_project_id=? AND target_project_id=?`, expected.ID, binding.JobID, binding.OrgID, binding.SourceProjectID, binding.TargetProjectID).Scan(&row)
+	read := tx.Table("canvas.project_copy_snapshot").
+		Select("manifest_sha256, document_count, documents, asset_mapping").
+		Where("id = ? AND job_id = ? AND org_id = ? AND source_project_id = ? AND target_project_id = ?",
+			expected.ID, binding.JobID, binding.OrgID, binding.SourceProjectID, binding.TargetProjectID).
+		Scan(&row)
 	if read.Error != nil {
 		return application.ProjectCopyPrimaryProof{}, fmt.Errorf("read frozen project canvases: %w", read.Error)
 	}
@@ -68,7 +73,10 @@ func (s *ProjectCopyStore) InspectPrimary(ctx context.Context, binding applicati
 		DocumentCount            int
 		ClearedOperationBindings int
 	}
-	replayed := tx.Raw(`SELECT content_sha256,document_count,cleared_operation_bindings FROM canvas.project_copy_receipt WHERE snapshot_id=?`, expected.ID).Scan(&previous)
+	replayed := tx.Table("canvas.project_copy_receipt").
+		Select("content_sha256, document_count, cleared_operation_bindings").
+		Where("snapshot_id = ?", expected.ID).
+		Scan(&previous)
 	if replayed.Error != nil {
 		return application.ProjectCopyPrimaryProof{}, replayed.Error
 	}
@@ -79,7 +87,12 @@ func (s *ProjectCopyStore) InspectPrimary(ctx context.Context, binding applicati
 	proof := application.ProjectCopyPrimaryProof{Receipt: result}
 	for i, item := range copied {
 		candidate := application.ProjectCopyPrimaryCandidate{SourceDocumentID: documents[i].ID, TargetDocumentID: item.Document.ID}
-		read := tx.Raw(`SELECT revision FROM canvas.document WHERE id=? AND project_id=? AND NOT is_delete AND schema_version=? FOR SHARE`, item.Document.ID, binding.TargetProjectID, application.SchemaVersion).Scan(&candidate.Revision)
+		read := tx.Table("canvas.document").
+			Select("revision").
+			Where("id = ? AND project_id = ? AND NOT is_delete AND schema_version = ?",
+				item.Document.ID, binding.TargetProjectID, application.SchemaVersion).
+			Clauses(clause.Locking{Strength: "SHARE"}).
+			Scan(&candidate.Revision)
 		if read.Error != nil {
 			return application.ProjectCopyPrimaryProof{}, read.Error
 		}
@@ -90,7 +103,11 @@ func (s *ProjectCopyStore) InspectPrimary(ctx context.Context, binding applicati
 			Epoch     uuid.UUID
 			GraphHash string
 		}
-		if err := tx.Raw(`SELECT epoch,graph_hash FROM canvas.collab_document WHERE document_id=? FOR SHARE`, item.Document.ID).Scan(&collaboration).Error; err != nil {
+		if err := tx.Table("canvas.collab_document").
+			Select("epoch, graph_hash").
+			Where("document_id = ?", item.Document.ID).
+			Clauses(clause.Locking{Strength: "SHARE"}).
+			Scan(&collaboration).Error; err != nil {
 			return application.ProjectCopyPrimaryProof{}, err
 		}
 		candidate.Epoch, candidate.GraphHash = collaboration.Epoch, collaboration.GraphHash

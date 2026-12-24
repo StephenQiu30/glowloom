@@ -5,16 +5,22 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/bible/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/bible/domain"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
 
 // ReadDraftAdoption only returns a matching, actor-owned, confirmed decision.
 // The caller resolves the current access to the project and the Canvas node.
 func ReadDraftAdoption(ctx context.Context, db *gorm.DB, actor application.Actor, project uuid.UUID, kind domain.Kind, source application.DraftOrigin) (*application.Receipt, error) {
-	var row struct{ Response []byte }
-	read := db.WithContext(ctx).Raw(`SELECT response FROM bible.command WHERE actor_id=? AND request_id=? AND org_id=? AND project_id=? AND kind=? AND action IN ('create','update')`, actor.ID, source.Key(), actor.OrgID, project, kind).Scan(&row)
+	var row struct{ Response platformdb.JSONB }
+	read := db.WithContext(ctx).Table("bible.command").
+		Select("response").
+		Where("actor_id = ? AND request_id = ? AND org_id = ? AND project_id = ? AND kind = ? AND action IN ?",
+			actor.ID, source.Key(), actor.OrgID, project, kind, []string{"create", "update"}).
+		Scan(&row)
 	if read.Error != nil || read.RowsAffected == 0 {
 		return nil, read.Error
 	}
@@ -29,7 +35,12 @@ func ReadDraftAdoption(ctx context.Context, db *gorm.DB, actor application.Actor
 // the chosen role. Historical read access is checked by the caller.
 func LockConfirmedCharacter(ctx context.Context, tx *gorm.DB, org, project, entry, version uuid.UUID, revision int64) error {
 	var row struct{ ID uuid.UUID }
-	q := tx.WithContext(ctx).Raw(`SELECT id FROM bible."character" WHERE id=? AND org_id=? AND project_id=? AND revision=? AND current_version_id=? AND confirmed_version_id=? AND redirect_id IS NULL AND NOT is_delete FOR SHARE`, entry, org, project, revision, version, version).Scan(&row)
+	q := tx.WithContext(ctx).Table("bible.character").
+		Select("id").
+		Where("id = ? AND org_id = ? AND project_id = ? AND revision = ? AND current_version_id = ? AND confirmed_version_id = ? AND redirect_id IS NULL AND NOT is_delete",
+			entry, org, project, revision, version, version).
+		Clauses(clause.Locking{Strength: clause.LockingStrengthShare}).
+		Scan(&row)
 	if q.Error != nil {
 		return q.Error
 	}
@@ -42,8 +53,12 @@ func LockConfirmedCharacter(ctx context.Context, tx *gorm.DB, org, project, entr
 // ReadTurnaroundAdoption recovers a confirmed image binding independently
 // of the current head, which another author may already have changed.
 func ReadTurnaroundAdoption(ctx context.Context, db *gorm.DB, actor application.Actor, project uuid.UUID, choice application.Turnaround) (*application.Receipt, error) {
-	var row struct{ Response []byte }
-	read := db.WithContext(ctx).Raw(`SELECT response FROM bible.command WHERE actor_id=? AND request_id=? AND org_id=? AND project_id=? AND kind='character' AND action='references'`, actor.ID, choice.Key(), actor.OrgID, project).Scan(&row)
+	var row struct{ Response platformdb.JSONB }
+	read := db.WithContext(ctx).Table("bible.command").
+		Select("response").
+		Where("actor_id = ? AND request_id = ? AND org_id = ? AND project_id = ? AND kind = ? AND action = ?",
+			actor.ID, choice.Key(), actor.OrgID, project, "character", "references").
+		Scan(&row)
 	if read.Error != nil || read.RowsAffected == 0 {
 		return nil, read.Error
 	}

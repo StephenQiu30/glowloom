@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // ProjectRetentionContent removes only module-owned, expired project content.
@@ -36,12 +37,24 @@ func (s *ProjectRetentionStore) EnqueueExpired(ctx context.Context, limit int) (
 	}
 	var count int64
 	err := taskruntime.Transaction(ctx, s.db, func(tx *gorm.DB) error {
-		result := tx.Exec(`INSERT INTO workspace.project_retention_job(project_id,org_id,owner_scope_id,deleted_revision,purge_after)
- SELECT p.id,p.org_id,p.owner_scope_id,p.revision,p.purge_after FROM workspace.project p
- WHERE p.is_delete AND p.status IN ('active','archived') AND p.owner_scope_id IS NOT NULL
- AND p.delete_time IS NOT NULL AND p.purge_after>p.delete_time AND p.purge_after<=clock_timestamp()
- AND NOT EXISTS(SELECT 1 FROM workspace.project_retention_job j WHERE j.project_id=p.id AND j.deleted_revision=p.revision)
- ORDER BY p.purge_after,p.id LIMIT ? ON CONFLICT(project_id,deleted_revision) DO NOTHING`, limit)
+		var jobs []projectRetentionJobRecord
+		if err := tx.Table("workspace.project p").
+			Select("p.id AS project_id, p.org_id, p.owner_scope_id, p.revision AS deleted_revision, p.purge_after").
+			Where("p.is_delete AND p.status IN ? AND p.owner_scope_id IS NOT NULL", []string{"active", "archived"}).
+			Where("p.delete_time IS NOT NULL AND p.purge_after > p.delete_time AND p.purge_after <= clock_timestamp()").
+			Where("NOT EXISTS (SELECT 1 FROM workspace.project_retention_job j WHERE j.project_id = p.id AND j.deleted_revision = p.revision)").
+			Order("p.purge_after, p.id").
+			Limit(limit).
+			Scan(&jobs).Error; err != nil {
+			return fmt.Errorf("enqueue expired projects: %w", err)
+		}
+		if len(jobs) == 0 {
+			return nil
+		}
+		result := tx.Clauses(clause.OnConflict{
+			Columns:   []clause.Column{{Name: "project_id"}, {Name: "deleted_revision"}},
+			DoNothing: true,
+		}).Create(&jobs)
 		if result.Error != nil {
 			return fmt.Errorf("enqueue expired projects: %w", result.Error)
 		}
@@ -64,7 +77,13 @@ func (s *ProjectRetentionStore) ProcessNext(ctx context.Context) (bool, error) {
 	}
 	found := false
 	err := taskruntime.Transaction(ctx, s.db, func(tx *gorm.DB) error {
-		r := tx.Raw(`SELECT project_id,org_id,owner_scope_id,deleted_revision,purge_after FROM workspace.project_retention_job WHERE status='pending' ORDER BY purge_after,project_id FOR UPDATE SKIP LOCKED LIMIT 1`).Scan(&job)
+		r := tx.Table("workspace.project_retention_job").
+			Select("project_id, org_id, owner_scope_id, deleted_revision, purge_after").
+			Where("status = ?", "pending").
+			Order("purge_after, project_id").
+			Limit(1).
+			Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"}).
+			Scan(&job)
 		if r.Error != nil {
 			return r.Error
 		}
@@ -79,12 +98,16 @@ func (s *ProjectRetentionStore) ProcessNext(ctx context.Context) (bool, error) {
 			PurgeAfter          *time.Time
 			DeleteTime          *time.Time
 		}
-		r = tx.Raw(`SELECT org_id,owner_scope_id,revision,is_delete,purge_after,delete_time FROM workspace.project WHERE id=? FOR UPDATE`, job.ProjectID).Scan(&p)
+		r = tx.Table("workspace.project").
+			Select("org_id, owner_scope_id, revision, is_delete, purge_after, delete_time").
+			Where("id = ?", job.ProjectID).
+			Clauses(clause.Locking{Strength: "UPDATE"}).
+			Scan(&p)
 		if r.Error != nil {
 			return r.Error
 		}
-		var now time.Time
-		if err := tx.Raw(`SELECT clock_timestamp()`).Scan(&now).Error; err != nil {
+		now, err := readClockTimestamp(tx)
+		if err != nil {
 			return err
 		}
 		status := "skipped"
@@ -98,12 +121,24 @@ func (s *ProjectRetentionStore) ProcessNext(ctx context.Context) (bool, error) {
 			}
 			status = "completed"
 		}
-		return tx.Exec(`UPDATE workspace.project_retention_job SET status=?,completed_at=?,attempts=attempts+1,last_error=NULL WHERE project_id=? AND deleted_revision=?`, status, now, job.ProjectID, job.DeletedRevision).Error
+		return tx.Table("workspace.project_retention_job").
+			Where("project_id = ? AND deleted_revision = ?", job.ProjectID, job.DeletedRevision).
+			Updates(map[string]any{
+				"status":       status,
+				"completed_at": now,
+				"attempts":     gorm.Expr("attempts + 1"),
+				"last_error":   nil,
+			}).Error
 	})
 	if err != nil && found {
 		// Record only an error category; SQL errors may include private payloads.
 		recordErr := taskruntime.Transaction(ctx, s.db, func(tx *gorm.DB) error {
-			return tx.Exec(`UPDATE workspace.project_retention_job SET attempts=attempts+1,last_error='content_cleanup_failed' WHERE project_id=? AND deleted_revision=? AND status='pending'`, job.ProjectID, job.DeletedRevision).Error
+			return tx.Table("workspace.project_retention_job").
+				Where("project_id = ? AND deleted_revision = ? AND status = ?", job.ProjectID, job.DeletedRevision, "pending").
+				Updates(map[string]any{
+					"attempts":   gorm.Expr("attempts + 1"),
+					"last_error": "content_cleanup_failed",
+				}).Error
 		})
 		if recordErr != nil {
 			return false, fmt.Errorf("record project retention failure: %w (cleanup: %w)", recordErr, err)

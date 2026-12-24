@@ -192,12 +192,22 @@ func checkAssetLocks(tx *gorm.DB, p application.WritePlan) error {
 	if err != nil {
 		return err
 	}
-	var locked bool
-	err = tx.Raw(`SELECT EXISTS (SELECT 1 FROM script.episode e JOIN agent_business.episode_production prod ON prod.episode_id=e.id JOIN script.script_version v ON v.id=e.script_version_id CROSS JOIN LATERAL jsonb_array_elements(v.source_spans) s WHERE e.org_id=? AND e.project_id=? AND e.id IN ? AND NOT e.is_delete AND jsonb_array_length(prod.definitions)>0 AND (?::uuid IS NULL OR (s->>'source_lineage_id')::uuid=?::uuid) AND (s->>'start')::int<e.span_end AND (s->>'end')::int>e.span_start)`, p.OrgID, c.ProjectID, episodeIDs(eps), c.LineageID, c.LineageID).Row().Scan(&locked)
-	if err != nil {
-		return err
+	var found int
+	res := tx.Table("script.episode AS e").
+		Select("1").
+		Joins("JOIN agent_business.episode_production prod ON prod.episode_id = e.id").
+		Joins("JOIN script.script_version v ON v.id = e.script_version_id").
+		Joins("CROSS JOIN LATERAL jsonb_array_elements(v.source_spans) s").
+		Where("e.org_id = ? AND e.project_id = ? AND e.id IN ? AND NOT e.is_delete AND jsonb_array_length(prod.definitions) > 0",
+			p.OrgID, c.ProjectID, episodeIDs(eps)).
+		Where("(?::uuid IS NULL OR (s->>'source_lineage_id')::uuid = ?::uuid) AND (s->>'start')::int < e.span_end AND (s->>'end')::int > e.span_start",
+			c.LineageID, c.LineageID).
+		Limit(1).
+		Scan(&found)
+	if res.Error != nil {
+		return res.Error
 	}
-	if locked {
+	if res.RowsAffected > 0 {
 		return application.ErrConflict
 	}
 	return nil

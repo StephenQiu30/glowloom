@@ -47,18 +47,10 @@ func (d *DeletionImpacts) Read(ctx context.Context, actor application.Actor, pro
 	if facts.ProjectID != project || facts.OrgID != actor.OrgID {
 		return result, application.ErrUnavailable
 	}
-	type identity struct {
-		ID       uuid.UUID
-		Revision int64
-	}
-	identities := []identity{}
+	identities := []characterRedirectIdentity{}
 	usage := application.CharacterUsage{}
 	if input.Kind == domain.KindCharacter {
-		// UNION, not UNION ALL, terminates even if a corrupt redirect cycle exists.
-		err = d.tx.WithContext(ctx).Raw(`WITH RECURSIVE aliases AS (
-   SELECT id,revision FROM bible.character WHERE org_id=? AND project_id=? AND id=?
-   UNION SELECT c.id,c.revision FROM bible.character c JOIN aliases a ON c.redirect_id=a.id WHERE c.org_id=? AND c.project_id=?
-  ) SELECT id,revision FROM aliases ORDER BY id`, actor.OrgID, project, input.EntryID, actor.OrgID, project).Scan(&identities).Error
+		identities, err = readCharacterRedirectAliases(d.tx.WithContext(ctx), actor.OrgID, project, input.EntryID)
 		if err != nil {
 			return result, err
 		}
@@ -84,7 +76,7 @@ func (d *DeletionImpacts) Read(ctx context.Context, actor application.Actor, pro
 		Org, Project uuid.UUID
 		Input        application.ImpactInput
 		Revision     int64
-		Identities   []identity
+		Identities   []characterRedirectIdentity
 		Usage        application.CharacterUsage
 	}{actor.OrgID, project, input, facts.Revision, identities, usage})
 	if err != nil {
@@ -109,4 +101,20 @@ func (d *DeletionImpacts) Apply(ctx context.Context, actor application.Actor, pr
 		return &application.ImpactConflict{Proof: current}
 	}
 	return nil
+}
+
+type characterRedirectIdentity struct {
+	ID       uuid.UUID
+	Revision int64
+}
+
+// readCharacterRedirectAliases traverses the character redirect graph using PostgreSQL WITH RECURSIVE, which GORM has no query builder for.
+func readCharacterRedirectAliases(tx *gorm.DB, org, project, entryID uuid.UUID) ([]characterRedirectIdentity, error) {
+	// UNION, not UNION ALL, terminates even if a corrupt redirect cycle exists.
+	identities := []characterRedirectIdentity{}
+	err := tx.Raw(`WITH RECURSIVE aliases AS (
+   SELECT id,revision FROM bible.character WHERE org_id=? AND project_id=? AND id=?
+   UNION SELECT c.id,c.revision FROM bible.character c JOIN aliases a ON c.redirect_id=a.id WHERE c.org_id=? AND c.project_id=?
+  ) SELECT id,revision FROM aliases ORDER BY id`, org, project, entryID, org, project).Scan(&identities).Error
+	return identities, err
 }

@@ -6,6 +6,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application"
 	workspacesource "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application/source"
@@ -24,16 +25,14 @@ func (s *ProjectCopyStore) List(ctx context.Context, actor identityapp.Principal
 		if err := s.requireRequest(ctx, tx, actor, false); err != nil {
 			return err
 		}
-		query := `SELECT ` + copyJobColumns + `,create_time FROM workspace.project_copy_job WHERE org_id=? AND source_project_id=? AND owner_scope_id=?`
-		args := []any{actor.OrgID, input.SourceProjectID, actor.ScopeID}
+		q := tx.Table("workspace.project_copy_job").
+			Select(copyJobColumns+", create_time").
+			Where("org_id = ? AND source_project_id = ? AND owner_scope_id = ?", actor.OrgID, input.SourceProjectID, actor.ScopeID)
 		if input.After != nil {
-			query += ` AND (create_time,id)<(?,?)`
-			args = append(args, input.After.CreatedAt, input.After.ID)
+			q = q.Where("(create_time, id) < (?, ?)", input.After.CreatedAt, input.After.ID)
 		}
-		query += ` ORDER BY create_time DESC,id DESC LIMIT ?`
-		args = append(args, input.Limit+1)
 		var rows []copyJobRow
-		if err := tx.Raw(query, args...).Scan(&rows).Error; err != nil {
+		if err := q.Order("create_time DESC, id DESC").Limit(input.Limit + 1).Scan(&rows).Error; err != nil {
 			return fmt.Errorf("list project copies: %w", err)
 		}
 		if len(rows) > input.Limit {
@@ -67,7 +66,12 @@ func lockCopyPage(tx *gorm.DB, actor identityapp.Principal, source uuid.UUID, ca
 		projectIDs = append(projectIDs, id)
 	}
 	var projects []struct{ ID uuid.UUID }
-	if err := tx.Raw(`SELECT id FROM workspace.project WHERE org_id=? AND owner_scope_id=? AND id IN ? ORDER BY id FOR SHARE`, actor.OrgID, actor.ScopeID, projectIDs).Scan(&projects).Error; err != nil {
+	if err := tx.Table("workspace.project").
+		Select("id").
+		Where("org_id = ? AND owner_scope_id = ? AND id IN ?", actor.OrgID, actor.ScopeID, projectIDs).
+		Order("id").
+		Clauses(clause.Locking{Strength: "SHARE"}).
+		Scan(&projects).Error; err != nil {
 		return nil, fmt.Errorf("lock copy page projects: %w", err)
 	}
 	// Empty pages still authorize their source; archived and deleted projects
@@ -80,7 +84,12 @@ func lockCopyPage(tx *gorm.DB, actor identityapp.Principal, source uuid.UUID, ca
 		return jobs, nil
 	}
 	var locked []copyJobRow
-	if err := tx.Raw(`SELECT `+copyJobColumns+` FROM workspace.project_copy_job WHERE org_id=? AND owner_scope_id=? AND source_project_id=? AND id IN ? ORDER BY id FOR SHARE`, actor.OrgID, actor.ScopeID, source, jobIDs).Scan(&locked).Error; err != nil {
+	if err := tx.Table("workspace.project_copy_job").
+		Select(copyJobColumns).
+		Where("org_id = ? AND owner_scope_id = ? AND source_project_id = ? AND id IN ?", actor.OrgID, actor.ScopeID, source, jobIDs).
+		Order("id").
+		Clauses(clause.Locking{Strength: "SHARE"}).
+		Scan(&locked).Error; err != nil {
 		return nil, fmt.Errorf("lock copy page jobs: %w", err)
 	}
 	if len(locked) != len(candidates) {
@@ -112,7 +121,11 @@ func (s *ProjectCopyStore) WorkerActor(ctx context.Context, org, id uuid.UUID) (
 	}
 	var actor identityapp.Principal
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		result := tx.Raw(`SELECT u.id,j.org_id,j.owner_scope_id AS scope_id FROM identity."user" u JOIN workspace.project_copy_job j ON COALESCE(j.execution_actor_id,j.actor_id)=u.id WHERE j.id=? AND j.org_id=? AND NOT u.is_delete AND u.status='active'`, id, org).Scan(&actor)
+		result := tx.Table(`identity."user" u`).
+			Select("u.id, j.org_id, j.owner_scope_id AS scope_id").
+			Joins("JOIN workspace.project_copy_job j ON COALESCE(j.execution_actor_id, j.actor_id) = u.id").
+			Where("j.id = ? AND j.org_id = ? AND NOT u.is_delete AND u.status = ?", id, org, "active").
+			Scan(&actor)
 		if result.Error != nil {
 			return result.Error
 		}

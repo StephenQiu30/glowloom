@@ -6,6 +6,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application"
 	workspacesource "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application/source"
@@ -108,15 +109,20 @@ func (s *ProjectContentAccessStore) AuthorizeCanvasInScope(ctx context.Context, 
 		MainCanvasID    uuid.UUID
 		Name, OwnerName string
 	}
-	clause, args := contentProjectLock(scope.PhysicalScopeID, scope.ID, projectID, write, false)
-	read := s.tx.WithContext(ctx).Raw(`WITH locked AS MATERIALIZED (
- SELECT id AS project_id,org_id,owner_scope_id,revision,status,initial_canvas_id AS main_canvas_id,name,owner_id`+clause+`
-)
-SELECT p.*, owners.display_name AS owner_name, s.team_id, t.auth_epoch AS scope_epoch, m.auth_epoch AS member_epoch
- FROM locked p JOIN workspace.creation_scope s ON s.id=p.owner_scope_id
- LEFT JOIN workspace.team t ON t.id=s.team_id
- LEFT JOIN workspace.team_member m ON m.team_id=s.team_id AND m.user_id=?
- LEFT JOIN (?) AS owners ON owners.id=p.owner_id`, append(args, actor.ID, ownerNames)...).Scan(&row)
+	lockStrength := "SHARE"
+	if write {
+		lockStrength = "UPDATE"
+	}
+	read := s.tx.WithContext(ctx).Table("workspace.project AS p").
+		Select("p.id AS project_id, p.org_id, p.owner_scope_id, p.revision, p.status, p.initial_canvas_id AS main_canvas_id, p.name, owners.display_name AS owner_name, s.team_id, t.auth_epoch AS scope_epoch, m.auth_epoch AS member_epoch").
+		Joins("JOIN workspace.creation_scope s ON s.id = p.owner_scope_id").
+		Joins("LEFT JOIN workspace.team t ON t.id = s.team_id").
+		Joins("LEFT JOIN workspace.team_member m ON m.team_id = s.team_id AND m.user_id = ?", actor.ID).
+		Joins("LEFT JOIN (?) AS owners ON owners.id = p.owner_id", ownerNames).
+		Where("p.id = ? AND p.org_id = ? AND NOT p.is_delete AND p.status IN ? AND p.owner_scope_id = ?",
+			projectID, scope.PhysicalScopeID, readableProjectStates(), scope.ID).
+		Clauses(clause.Locking{Strength: lockStrength, Table: clause.Table{Name: "p"}}).
+		Scan(&row)
 	facts, err := row.Project.validate(read, scope.PhysicalScopeID, projectID, write)
 	if err != nil {
 		return CanvasProjectAccess{}, err

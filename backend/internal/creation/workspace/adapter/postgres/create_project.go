@@ -2,9 +2,11 @@ package postgres
 
 import (
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/domain"
 	billingdomain "github.com/StephenQiu30/glowloom-server/backend/internal/execution/billing/domain"
@@ -18,26 +20,41 @@ func createProjectRowsInTx(tx *gorm.DB, project domain.Project, ownerScope uuid.
 }
 
 func insertProjectRow(tx *gorm.DB, project domain.Project, ownerScope uuid.UUID) error {
-	var subtype, presetID, ownerID, canvasID any
+	rec := projectRecord{
+		ID:                project.ID,
+		OrgID:             project.OrgID,
+		OwnerScopeID:      ownerScope,
+		StyleKey:          project.StyleKey,
+		Name:              project.Name,
+		Description:       project.Description,
+		AspectRatio:       project.AspectRatio,
+		StyleType:         project.StyleType,
+		Resolution:        project.Resolution,
+		IndependentCanvas: project.IndependentCanvas,
+		IndependentMedia:  project.IndependentMedia,
+		Status:            project.Status,
+	}
 	if project.OwnerID != uuid.Nil {
-		ownerID = project.OwnerID
+		ownerID := project.OwnerID
+		rec.OwnerID = &ownerID
 	}
 	if project.CanvasID != uuid.Nil {
-		canvasID = project.CanvasID
+		canvasID := project.CanvasID
+		rec.InitialCanvasID = &canvasID
 	}
 	if project.StyleSubtype != "" {
-		subtype = project.StyleSubtype
+		subtype := project.StyleSubtype
+		rec.StyleSubtype = &subtype
 	}
 	if project.StylePresetID != uuid.Nil {
-		presetID = project.StylePresetID.String()
+		presetID := project.StylePresetID
+		rec.StylePresetID = &presetID
 	}
-	inserted := tx.Exec(`
-			INSERT INTO workspace.project
-			  (id, org_id, name, description, aspect_ratio, style_type,
-			   style_subtype, style_preset_id, resolution, owner_id, initial_canvas_id, style_key, owner_scope_id, independent_canvas, independent_media,status)
-			VALUES (?::uuid, ?::uuid, ?, ?, ?, ?, ?, ?::uuid, ?, ?::uuid, ?::uuid, ?, ?::uuid, ?, ?,?)
-		`, project.ID.String(), project.OrgID.String(), project.Name, project.Description,
-		project.AspectRatio, project.StyleType, subtype, presetID, project.Resolution, ownerID, canvasID, project.StyleKey, ownerScope, project.IndependentCanvas, project.IndependentMedia, project.Status)
+	inserted := tx.Select(
+		"id", "org_id", "name", "description", "aspect_ratio", "style_type",
+		"style_subtype", "style_preset_id", "resolution", "owner_id", "initial_canvas_id",
+		"style_key", "owner_scope_id", "independent_canvas", "independent_media", "status",
+	).Create(&rec)
 	if inserted.Error != nil {
 		return fmt.Errorf("insert project: %w", inserted.Error)
 	}
@@ -48,18 +65,30 @@ func insertProjectRow(tx *gorm.DB, project domain.Project, ownerScope uuid.UUID)
 }
 
 func initializeProjectActivityAndBudget(tx *gorm.DB, projectID, ownerScope uuid.UUID) error {
-	if err := tx.Exec(`INSERT INTO workspace.project_activity(project_id,modified_at,basis) SELECT id,create_time,'created' FROM workspace.project WHERE id=?`, projectID).Error; err != nil {
-		return fmt.Errorf("insert initial project activity: %w", err)
+	var createdAt time.Time
+	read := tx.Table("workspace.project").Select("create_time").Where("id = ?", projectID).Scan(&createdAt)
+	if read.Error != nil {
+		return fmt.Errorf("read project create_time: %w", read.Error)
+	}
+	if read.RowsAffected == 1 {
+		if err := tx.Create(&projectActivityRecord{
+			ProjectID:  projectID,
+			ModifiedAt: createdAt,
+			Basis:      "created",
+		}).Error; err != nil {
+			return fmt.Errorf("insert initial project activity: %w", err)
+		}
 	}
 	// Keep the storage budget ledger while projects without an explicit cap
 	// are constrained by their wallet. The sentinel is JSON-safe.
-	if err := tx.Exec("SELECT billing.ensure_creation_wallet(?)", ownerScope).Error; err != nil {
+	if err := ensureCreationWallet(tx, ownerScope); err != nil {
 		return fmt.Errorf("ensure project owner's wallet: %w", err)
 	}
-	budget := tx.Exec(`
-			INSERT INTO billing.budget (id, project_id, limit_micros)
-			VALUES (?::uuid, ?::uuid, ?)
-		`, uuid.NewString(), projectID.String(), billingdomain.UncappedBudgetMicros)
+	budget := tx.Create(&budgetRecord{
+		ID:          uuid.New(),
+		ProjectID:   projectID,
+		LimitMicros: billingdomain.UncappedBudgetMicros,
+	})
 	if budget.Error != nil {
 		return fmt.Errorf("insert initial project budget: %w", budget.Error)
 	}
@@ -77,13 +106,13 @@ func requireUsablePreset(tx *gorm.DB, project domain.Project, scope uuid.UUID) e
 		StyleType    string
 		StyleSubtype *string
 	}
-	result := tx.Raw(`
-		SELECT style_type, style_subtype
-		FROM workspace.style_preset
-		WHERE owner_user_id IS NULL AND id = ?::uuid AND org_id = ?::uuid AND owner_scope_id = ?::uuid AND NOT is_delete
-		  AND (project_id IS NULL OR project_id = ?::uuid)
-		FOR SHARE
-	`, project.StylePresetID.String(), project.OrgID.String(), scope, project.ID.String()).Scan(&row)
+	result := tx.Table("workspace.style_preset").
+		Select("style_type, style_subtype").
+		Where("owner_user_id IS NULL AND id = ? AND org_id = ? AND owner_scope_id = ? AND NOT is_delete",
+			project.StylePresetID, project.OrgID, scope).
+		Where("(project_id IS NULL OR project_id = ?)", project.ID).
+		Clauses(clause.Locking{Strength: "SHARE"}).
+		Scan(&row)
 	if result.Error != nil {
 		return fmt.Errorf("check project style preset: %w", result.Error)
 	}

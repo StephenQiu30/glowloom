@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/domain"
 )
@@ -26,16 +27,20 @@ func copyDocumentValue(document domain.Document) (any, error) {
 	return value, err
 }
 func verifyCopiedDocuments(tx *gorm.DB, copied []domain.ProjectDocumentCopy, targetID uuid.UUID) error {
-	var count int
-	if err := tx.Raw(`SELECT count(*) FROM canvas.document WHERE project_id=? AND NOT is_delete`, targetID).Scan(&count).Error; err != nil {
+	var count int64
+	if err := tx.Table("canvas.document").Where("project_id = ? AND NOT is_delete", targetID).Count(&count).Error; err != nil {
 		return err
 	}
-	if count != len(copied) {
+	if int(count) != len(copied) {
 		return domain.ErrInvalidProjectCopy
 	}
 	for _, item := range copied {
 		var row documentRow
-		read := tx.Raw(`SELECT id,project_id,name,kind,asset_collection,scope,revision,viewport,schema_version FROM canvas.document WHERE id=? AND project_id=? AND NOT is_delete FOR SHARE`, item.Document.ID, targetID).Scan(&row)
+		read := tx.Table("canvas.document").
+			Select("id, project_id, name, kind, asset_collection, scope, revision, viewport, schema_version").
+			Where("id = ? AND project_id = ? AND NOT is_delete", item.Document.ID, targetID).
+			Clauses(clause.Locking{Strength: "SHARE"}).
+			Scan(&row)
 		if read.Error != nil {
 			return read.Error
 		}

@@ -49,9 +49,11 @@ func (s *Store) resolveDocumentRegistration(ctx context.Context, id uuid.UUID, i
 
 func (s *Store) readDocumentBinding(ctx context.Context, id uuid.UUID, includeDeleted bool) (application.DocumentBinding, error) {
 	var binding application.DocumentBinding
-	read := s.db.WithContext(ctx).Raw(`SELECT d.id AS canvas_id,d.project_id,p.scope_id,d.revision,d.create_time AS created_at,d.update_time AS updated_at FROM canvas.document d
-JOIN canvas.project_registration p ON p.project_id=d.project_id
-WHERE d.id=? AND (NOT d.is_delete OR ?) AND p.state='created'`, id, includeDeleted).Scan(&binding)
+	read := s.db.WithContext(ctx).Table("canvas.document AS d").
+		Select("d.id AS canvas_id, d.project_id, p.scope_id, d.revision, d.create_time AS created_at, d.update_time AS updated_at").
+		Joins("JOIN canvas.project_registration AS p ON p.project_id = d.project_id").
+		Where("d.id = ? AND (NOT d.is_delete OR ?) AND p.state = ?", id, includeDeleted, "created").
+		Scan(&binding)
 	if read.Error != nil {
 		return binding, read.Error
 	}
@@ -64,8 +66,10 @@ WHERE d.id=? AND (NOT d.is_delete OR ?) AND p.state='created'`, id, includeDelet
 // ProjectRegistration locates the primary canvas of a registered project.
 func (s *Store) ProjectRegistration(ctx context.Context, id uuid.UUID) (application.Location, error) {
 	var location application.Location
-	read := s.db.WithContext(ctx).Raw(`SELECT canvas_id,project_id,scope_id FROM canvas.project_registration
-WHERE project_id=? AND state='created'`, id).Scan(&location)
+	read := s.db.WithContext(ctx).Table("canvas.project_registration").
+		Select("canvas_id, project_id, scope_id").
+		Where("project_id = ? AND state = ?", id, "created").
+		Scan(&location)
 	if read.Error != nil {
 		return location, read.Error
 	}

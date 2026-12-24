@@ -9,17 +9,30 @@ import (
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
+
+type saveReceiptRow struct {
+	ActorID        uuid.UUID        `gorm:"column:actor_id"`
+	IdemKey        uuid.UUID        `gorm:"column:idem_key"`
+	DocumentID     uuid.UUID        `gorm:"column:document_id"`
+	RequestHash    string           `gorm:"column:request_hash"`
+	ResultRevision int64            `gorm:"column:result_revision"`
+	ResponseBody   platformdb.JSONB `gorm:"column:response_body"`
+}
+
+func (saveReceiptRow) TableName() string { return "canvas.save_receipt" }
 
 // HasAcceptedYjsCommand checks the stable writer and command across epochs.
 // The caller has already authorized the canvas. The receipt outlives its nodes.
 func (s *Store) HasAcceptedYjsCommand(ctx context.Context, actor, document, writer, command uuid.UUID) (bool, error) {
-	var accepted bool
-	err := s.db.WithContext(ctx).Raw(`SELECT EXISTS (
-		SELECT 1 FROM canvas.collab_receipt WHERE document_id=? AND actor_id=? AND session_id=? AND update_id=?
-		AND response_body->>'status'='accepted'
-	)`, document, actor, writer, command).Scan(&accepted).Error
-	return accepted, err
+	var hit int
+	r := s.db.WithContext(ctx).Table("canvas.collab_receipt").
+		Select("1").
+		Where("document_id = ? AND actor_id = ? AND session_id = ? AND update_id = ? AND response_body->>'status' = ?", document, actor, writer, command, "accepted").
+		Limit(1).
+		Scan(&hit)
+	return r.RowsAffected > 0, r.Error
 }
 
 // CommitYjsCommands preserves atomicity for both independent callers and a
@@ -61,7 +74,10 @@ func (s *Store) AcceptProduction(ctx context.Context, access application.AccessA
 			RequestHash  string
 			ResponseBody []byte
 		}
-		r := tx.Raw("SELECT document_id,request_hash,response_body FROM canvas.save_receipt WHERE actor_id=? AND idem_key=?", access.Actor.ID, key).Scan(&prior)
+		r := tx.Table("canvas.save_receipt").
+			Select("document_id, request_hash, response_body").
+			Where("actor_id = ? AND idem_key = ?", access.Actor.ID, key).
+			Scan(&prior)
 		if r.Error != nil {
 			return r.Error
 		}
@@ -89,7 +105,14 @@ func (s *Store) AcceptProduction(ctx context.Context, access application.AccessA
 		if err != nil {
 			return err
 		}
-		return tx.Exec(`INSERT INTO canvas.save_receipt(actor_id,idem_key,document_id,request_hash,result_revision,response_body) VALUES(?,?,?,?,?,?::jsonb)`, access.Actor.ID, key, access.DocumentID, hash, int64(out.ContentRevision), string(data)).Error
+		return tx.Create(&saveReceiptRow{
+			ActorID:        access.Actor.ID,
+			IdemKey:        key,
+			DocumentID:     access.DocumentID,
+			RequestHash:    hash,
+			ResultRevision: int64(out.ContentRevision),
+			ResponseBody:   platformdb.JSONB(data),
+		}).Error
 	})
 	return out, err
 }

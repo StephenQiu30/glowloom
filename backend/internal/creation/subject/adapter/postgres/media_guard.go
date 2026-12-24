@@ -24,7 +24,14 @@ func (g *MediaGuard) HasRetainedMediaReference(ctx context.Context, asset uuid.U
 	if _, ok := g.db.Statement.ConnPool.(gorm.TxCommitter); !ok {
 		return false, application.ErrUnavailable
 	}
-	var found bool
-	err := g.db.WithContext(ctx).Raw(`SELECT EXISTS(SELECT 1 FROM subject.media_binding WHERE asset_id=?)`, asset).Scan(&found).Error
-	return found, err
+	var found int
+	res := g.db.WithContext(ctx).Table("subject.media_binding").
+		Select("1").
+		Where("asset_id = ?", asset).
+		Limit(1).
+		Scan(&found)
+	if res.Error != nil {
+		return false, res.Error
+	}
+	return res.RowsAffected > 0, nil
 }

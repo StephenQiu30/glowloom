@@ -12,9 +12,13 @@ import (
 
 // HasProjectDocument reports whether a live document belongs to the project.
 func HasProjectDocument(tx *gorm.DB, project, id uuid.UUID) (bool, error) {
-	var exists bool
-	err := tx.Raw(`SELECT EXISTS(SELECT 1 FROM canvas.document WHERE id=? AND project_id=? AND NOT is_delete)`, id, project).Row().Scan(&exists)
-	return exists, err
+	var hit int
+	r := tx.Table("canvas.document").
+		Select("1").
+		Where("id = ? AND project_id = ? AND NOT is_delete", id, project).
+		Limit(1).
+		Scan(&hit)
+	return r.RowsAffected > 0, r.Error
 }
 
 // Locate reads an ownership candidate, then validates its live request authority.
@@ -22,7 +26,11 @@ func (s *Store) Locate(ctx context.Context, actor identity.Principal, id uuid.UU
 	var result application.Location
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var candidate struct{ ProjectID, OrgID, ScopeID uuid.UUID }
-		r := tx.Raw(`SELECT p.id AS project_id,p.org_id,p.owner_scope_id AS scope_id FROM canvas.document d JOIN workspace.project p ON p.id=d.project_id WHERE d.id=? AND NOT d.is_delete AND NOT p.is_delete AND p.status IN ('active','archived')`, id).Scan(&candidate)
+		r := tx.Table("canvas.document AS d").
+			Select("p.id AS project_id, p.org_id, p.owner_scope_id AS scope_id").
+			Joins("JOIN workspace.project AS p ON p.id = d.project_id").
+			Where("d.id = ? AND NOT d.is_delete AND NOT p.is_delete AND p.status IN ?", id, []string{"active", "archived"}).
+			Scan(&candidate)
 		if r.Error != nil {
 			return r.Error
 		}

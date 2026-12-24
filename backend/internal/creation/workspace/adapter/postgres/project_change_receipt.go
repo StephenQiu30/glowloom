@@ -13,8 +13,8 @@ import (
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application"
 	workspacesource "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application/source"
-
 	identityapp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
 
 func decodeProjectChangeReceipt(raw []byte, actor identityapp.Principal, input application.ProjectChangeInput, saved *application.ProjectSnapshot) error {
@@ -71,9 +71,12 @@ func replayProjectChange(tx *gorm.DB, actor identityapp.Principal, input applica
 		OrgID, ProjectID      uuid.UUID
 		Action, RequestSHA256 string
 		StatusCode            int
-		ResponseBody          []byte
+		ResponseBody          platformdb.JSONB
 	}
-	read := tx.Raw(`SELECT org_id,project_id,action,request_sha256,status_code,response_body FROM workspace.project_change_command WHERE actor_id=? AND idem_key=?`, actor.ID, input.IdempotencyKey).Scan(&row)
+	read := tx.Table("workspace.project_change_command").
+		Select("org_id, project_id, action, request_sha256, status_code, response_body").
+		Where("actor_id = ? AND idem_key = ?", actor.ID, input.IdempotencyKey).
+		Scan(&row)
 	if read.Error != nil {
 		return false, fmt.Errorf("read permanent project change receipt: %w", read.Error)
 	}
@@ -96,7 +99,17 @@ func recordProjectChange(tx *gorm.DB, actor identityapp.Principal, input applica
 }
 
 func insertProjectChangeReceipt(tx *gorm.DB, actor identityapp.Principal, input application.ProjectChangeInput, fingerprint string, raw []byte) error {
-	result := tx.Exec(`INSERT INTO workspace.project_change_command(id,org_id,project_id,actor_id,idem_key,action,request_sha256,status_code,response_body)VALUES(?,?,?,?,?,?,?,200,?::jsonb)`, uuid.New(), actor.OrgID, input.Patch.ProjectID, actor.ID, input.IdempotencyKey, input.Action, fingerprint, string(raw))
+	result := tx.Create(&projectChangeCommandRecord{
+		ID:            uuid.New(),
+		OrgID:         actor.OrgID,
+		ProjectID:     input.Patch.ProjectID,
+		ActorID:       actor.ID,
+		IdemKey:       input.IdempotencyKey,
+		Action:        input.Action,
+		RequestSHA256: fingerprint,
+		StatusCode:    200,
+		ResponseBody:  platformdb.JSONB(raw),
+	})
 	if result.Error != nil {
 		return fmt.Errorf("persist permanent project change receipt: %w", result.Error)
 	}
