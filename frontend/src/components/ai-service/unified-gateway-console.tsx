@@ -108,6 +108,7 @@ import {
 import { BillingConfigDialog } from "./billing-config-dialog";
 import { ChannelEditorDialog } from "./channel-editor-dialog";
 import { CredentialManagerDialog } from "./credential-manager-dialog";
+import { TariffPriceDisplay } from "./currency-price";
 import { RequestCredits, AttemptUsage } from "./request-settlement";
 import { ModelRoutesSheet } from "./model-routes-sheet";
 
@@ -600,7 +601,7 @@ export function UnifiedGatewayConsole({
                   <TableHead>模型</TableHead>
                   <TableHead>能力</TableHead>
                   <TableHead>路由渠道</TableHead>
-                  <TableHead>积分售价</TableHead>
+                  <TableHead>基准单价</TableHead>
                   <TableHead>状态</TableHead>
                   <TableHead className="text-right">操作</TableHead>
                 </TableRow>
@@ -719,11 +720,17 @@ export function UnifiedGatewayConsole({
                         </TableCell>
                         <TableCell>
                           <span className="text-xs text-muted-foreground tabular-nums">
-                            {m.credit_summary ||
-                              (m.pricing_mode
-                                ? (pricingModeLabels[m.pricing_mode] ??
-                                  m.pricing_mode)
-                                : "待定价")}
+                            <TariffPriceDisplay
+                              mode={m.pricing_mode}
+                              tariff={m.sale_tariff}
+                              fallback={
+                                m.credit_summary ||
+                                (m.pricing_mode
+                                  ? (pricingModeLabels[m.pricing_mode] ??
+                                    m.pricing_mode)
+                                  : "待定价")
+                              }
+                            />
                           </span>
                         </TableCell>
                         <TableCell>

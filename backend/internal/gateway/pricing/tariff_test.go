@@ -31,7 +31,7 @@ func TestEvaluateTokenWithGlobalFXAndMultiplier(t *testing.T) {
 	if res.Credits != 440 {
 		t.Fatalf("expected 440 credits, got %d", res.Credits)
 	}
-	if res.DisplayUnitSummary != "输入 88 / 输出 352 积分 (1M)" {
+	if res.DisplayUnitSummary != "输入 $1 / 输出 $4 (1M)" {
 		t.Fatalf("unexpected summary: %q", res.DisplayUnitSummary)
 	}
 }

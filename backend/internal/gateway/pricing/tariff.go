@@ -246,7 +246,7 @@ func Evaluate(mode model.PricingMode, tariff *model.TariffSpec, cfg model.Billin
 			Credits:             MicrosToCredits(saleMicros, microsPerCredit),
 			EffectiveFX:         formatRatDecimal(fx, 4),
 			EffectiveMultiplier: formatRatDecimal(mult, 4),
-			DisplayUnitSummary:  FormatCreditSummary(mode, tariff, cfg),
+			DisplayUnitSummary:  FormatPriceSummary(mode, tariff),
 			Deterministic:       false,
 		}, nil
 	}
@@ -333,7 +333,7 @@ func Evaluate(mode model.PricingMode, tariff *model.TariffSpec, cfg model.Billin
 		Credits:             MicrosToCredits(saleMicros, microsPerCredit),
 		EffectiveFX:         formatRatDecimal(fx, 4),
 		EffectiveMultiplier: formatRatDecimal(mult, 4),
-		DisplayUnitSummary:  FormatCreditSummary(mode, tariff, cfg),
+		DisplayUnitSummary:  FormatPriceSummary(mode, tariff),
 		Deterministic:       deterministic,
 	}, nil
 }
@@ -397,6 +397,61 @@ func resolveOptionUnitPrice(t *model.TariffSpec, optionKey string) (*big.Rat, er
 		}
 	}
 	return parseNonNegativeRat(t.BaseUnitPrice)
+}
+
+// FormatPriceSummary returns the real USD or CNY base price string (e.g. "输入 $0.1 / 输出 $0.5 (1M)")
+// without pre-converting to credits; actual credit consumption is calculated uniformly at runtime by Evaluate.
+func FormatPriceSummary(mode model.PricingMode, tariff *model.TariffSpec) string {
+	switch mode {
+	case model.PricingFree:
+		return "免费"
+	case model.PricingPassthrough:
+		return "上游实费透传"
+	}
+	if !IsPricingReady(mode, tariff) {
+		return "待定价"
+	}
+	symbol := "¥"
+	if strings.EqualFold(strings.TrimSpace(tariff.Currency), "USD") {
+		symbol = "$"
+	}
+
+	switch tariff.Kind {
+	case model.TariffToken:
+		inRate, _ := parseNonNegativeRat(tariff.InputPerMillion)
+		outRate, _ := parseNonNegativeRat(tariff.OutputPerMillion)
+		if outRate.Sign() == 0 {
+			return fmt.Sprintf("%s%s / 1M Token", symbol, formatRatDecimal(inRate, 4))
+		}
+		return fmt.Sprintf("输入 %s%s / 输出 %s%s (1M)", symbol, formatRatDecimal(inRate, 4), symbol, formatRatDecimal(outRate, 4))
+	case model.TariffPerImage:
+		unit, _ := resolveOptionUnitPrice(tariff, "")
+		if unit.Sign() == 0 {
+			for _, v := range tariff.OptionPrices {
+				if r, err := parseNonNegativeRat(v); err == nil && r.Sign() > 0 {
+					unit = r
+					break
+				}
+			}
+		}
+		return fmt.Sprintf("%s%s / 张", symbol, formatRatDecimal(unit, 4))
+	case model.TariffPerSecond:
+		unit, _ := resolveOptionUnitPrice(tariff, "")
+		if unit.Sign() == 0 {
+			for _, v := range tariff.OptionPrices {
+				if r, err := parseNonNegativeRat(v); err == nil && r.Sign() > 0 {
+					unit = r
+					break
+				}
+			}
+		}
+		return fmt.Sprintf("%s%s / 秒", symbol, formatRatDecimal(unit, 4))
+	case model.TariffPerRequest:
+		unit, _ := resolveOptionUnitPrice(tariff, "")
+		return fmt.Sprintf("%s%s / 次", symbol, formatRatDecimal(unit, 4))
+	default:
+		return "待定价"
+	}
 }
 
 // FormatCreditSummary returns a concise Chinese credit price string for admin tables

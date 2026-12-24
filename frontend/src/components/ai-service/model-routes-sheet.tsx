@@ -21,6 +21,7 @@ import {
 } from "@/api/gatewayAdmin";
 import { toast } from "@/components/feedback/notification";
 import { ProviderLogo, modelBrand } from "@/components/providers/provider-logo";
+import { CurrencyAmount, TariffPriceDisplay } from "./currency-price";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -184,39 +185,10 @@ export function ModelRoutesSheet({
   const globalFX = Number(billingConfig?.usd_to_cny_rate || "8") || 8;
   const globalMult =
     Number(billingConfig?.default_sale_multiplier || "1.1") || 1.1;
-  const effFX =
-    tariff.currency === "USD"
-      ? tariff.use_global_fx
-        ? globalFX
-        : Number(tariff.custom_fx) || globalFX
-      : 1;
   const effMult =
     saleMultiplier.trim() !== "" && Number(saleMultiplier) > 0
       ? Number(saleMultiplier)
       : globalMult;
-
-  const previewSummary = useMemo(() => {
-    if (pricingMode === "free") return "免费（0 积分）";
-    if (pricingMode === "passthrough") {
-      return `上游实费 × 汇率 ${effFX} × 倍率 ${effMult}（1 积分 = 0.1 元）`;
-    }
-    const factor = effFX * effMult * 10; // credits per unit in base currency
-    if (tariff.kind === "token") {
-      const inp = Number(tariff.input_per_million) || 0;
-      const out = Number(tariff.output_per_million) || 0;
-      if (inp <= 0 && out <= 0) return "填写单价后自动换算积分";
-      return `输入 ${(inp * factor).toFixed(2).replace(/\.?0+$/, "")} / 输出 ${(out * factor).toFixed(2).replace(/\.?0+$/, "")} 积分（每 1M Token）`;
-    }
-    const unit = Number(tariff.base_unit_price) || 0;
-    if (unit <= 0) return "填写单价后自动换算积分";
-    const unitLabel =
-      tariff.kind === "per_image"
-        ? "张"
-        : tariff.kind === "per_second"
-          ? "秒"
-          : "次";
-    return `${(unit * factor).toFixed(2).replace(/\.?0+$/, "")} 积分 / ${unitLabel}（售价 ¥${(unit * effFX * effMult).toFixed(3).replace(/\.?0+$/, "")}）`;
-  }, [effFX, effMult, pricingMode, tariff]);
 
   if (!model) return null;
 
@@ -381,7 +353,7 @@ export function ModelRoutesSheet({
                 <TabsTrigger value="routes">
                   路由与号池 ({routes.length})
                 </TabsTrigger>
-                <TabsTrigger value="pricing">定价与积分</TabsTrigger>
+                <TabsTrigger value="pricing">模型定价</TabsTrigger>
               </TabsList>
 
               <TabsContent value="routes" className="mt-4 flex flex-col gap-3">
@@ -697,9 +669,12 @@ export function ModelRoutesSheet({
 
               <TabsContent value="pricing" className="mt-4 flex flex-col gap-4">
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/40 px-3.5 py-2.5 text-xs">
-                  <span className="text-muted-foreground tabular-nums">
-                    全局基准：1 积分 = 0.1 元 · 1 USD = ¥{globalFX} · 默认倍率{" "}
-                    {globalMult}x
+                  <span className="inline-flex flex-wrap items-center gap-1 text-muted-foreground tabular-nums">
+                    <span>全局基准：1 积分 = 0.1 元 ·</span>
+                    <CurrencyAmount currency="USD" amount="1" />
+                    <span>=</span>
+                    <CurrencyAmount currency="CNY" amount={String(globalFX)} />
+                    <span>· 默认倍率 {globalMult}x</span>
                   </span>
                   {onOpenBillingConfig && (
                     <Button
@@ -917,11 +892,17 @@ export function ModelRoutesSheet({
                 )}
 
                 <div className="rounded-lg border bg-muted/30 px-3.5 py-2.5 text-sm">
-                  <div className="text-xs text-muted-foreground">
-                    对外积分售价预览
+                  <div className="inline-flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
+                    <span>真实基准单价（消耗积分由网关算法按汇率</span>
+                    <CurrencyAmount currency="CNY" amount={String(globalFX)} />
+                    <span>× 倍率 {effMult}x 实时统一结算）</span>
                   </div>
                   <div className="mt-1 font-medium tabular-nums">
-                    {previewSummary}
+                    <TariffPriceDisplay
+                      mode={pricingMode}
+                      tariff={tariff}
+                      fallback="填写官方或自定义真实单价"
+                    />
                   </div>
                 </div>
               </TabsContent>

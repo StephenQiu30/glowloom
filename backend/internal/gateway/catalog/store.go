@@ -486,10 +486,6 @@ func (s *Store) UpdateCredential(ctx context.Context, channelID, credID uuid.UUI
 
 // ListLogicalModels returns all active logical models with their routes (1 row per logical model).
 func (s *Store) ListLogicalModels(ctx context.Context, onlyAvailable bool) ([]model.LogicalModel, error) {
-	billingCfg, err := s.GetBillingConfig(ctx)
-	if err != nil {
-		return nil, err
-	}
 	var rows []struct {
 		ID                 uuid.UUID
 		Code               string
@@ -511,7 +507,7 @@ func (s *Store) ListLogicalModels(ctx context.Context, onlyAvailable bool) ([]mo
 		CreatedAt          time.Time
 		UpdatedAt          time.Time
 	}
-	err = s.db.WithContext(ctx).Raw(`
+	err := s.db.WithContext(ctx).Raw(`
 		SELECT m.id, m.code, m.name, m.icon, m.description, m.capability, m.enabled, m.sort_order,
 		       m.active_revision_id, m.legacy_model_ids_json AS legacy_json, m.pricing_mode,
 		       trim_scale(m.sale_multiplier)::text AS sale_multiplier,
@@ -672,7 +668,7 @@ func (s *Store) ListLogicalModels(ctx context.Context, onlyAvailable bool) ([]mo
 			}
 		}
 		m.PricingReady = pricing.IsPricingReady(m.PricingMode, m.SaleTariff)
-		m.CreditSummary = pricing.FormatCreditSummary(m.PricingMode, m.SaleTariff, billingCfg)
+		m.CreditSummary = pricing.FormatPriceSummary(m.PricingMode, m.SaleTariff)
 		switch {
 		case !hasHealthyRoute[i]:
 			m.Status = "no_route"

@@ -86,7 +86,7 @@ describe("Unified AI Gateway Console", () => {
               pricing_mode: "catalog_default",
               pricing_ready: true,
               status: "active",
-              credit_summary: "输入 88 / 输出 352 积分 (1M)",
+              credit_summary: "输入 $1 / 输出 $4 (1M)",
               sale_tariff: {
                 kind: "token",
                 currency: "USD",
@@ -153,8 +153,9 @@ describe("Unified AI Gateway Console", () => {
     expect(screen.getByRole("button", { name: "计费基准" })).toBeTruthy();
     expect(screen.queryByText(/计费基准 · \$1=¥8/)).toBeNull();
 
-    // Credit pricing shown directly in table
-    expect(screen.getByText("输入 88 / 输出 352 积分 (1M)")).toBeTruthy();
+    // Real USD/CNY base price shown with currency icon (credits computed at runtime)
+    expect(screen.getAllByLabelText("USD").length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText("(1M)")).toBeTruthy();
     expect(screen.getByText("已生效")).toBeTruthy();
     expect(screen.getAllByText("待定价").length).toBeGreaterThanOrEqual(1);
 
@@ -175,7 +176,7 @@ describe("Unified AI Gateway Console", () => {
     });
     expect(screen.queryByText("全局启用")).toBeNull();
     expect(screen.getByRole("tab", { name: /路由与号池/ })).toBeTruthy();
-    expect(screen.getByRole("tab", { name: "定价与积分" })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "模型定价" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "保存并生效" })).toBeTruthy();
   });
 
