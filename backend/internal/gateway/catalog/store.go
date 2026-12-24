@@ -15,6 +15,7 @@ import (
 	gwcrypto "github.com/StephenQiu30/glowloom-server/backend/internal/gateway/crypto"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/gateway/model"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/gateway/pricing"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
 
 // Store manages PostgreSQL persistence for the unified AI Gateway tables via GORM.
@@ -1634,13 +1635,15 @@ func (s *Store) upsertChannelModelRouteTx(tx *gorm.DB, channelID uuid.UUID, pres
 	case existing.ActiveRevisionID != nil:
 		revID = *existing.ActiveRevisionID
 		if !existing.PricingReady && autoReady {
-			_ = tx.Model(&logicalModelRecord{}).
+			if err := tx.Model(&logicalModelRecord{}).
 				Where("id = ? AND pricing_ready = ?", existing.ID, false).
 				Updates(map[string]any{
 					"sale_tariff_json": autoTariffJSON,
 					"pricing_ready":    true,
 					"updated_at":       now,
-				}).Error
+				}).Error; err != nil {
+				return err
+			}
 		}
 	default:
 		revID = uuid.New()
@@ -1667,7 +1670,7 @@ func (s *Store) upsertChannelModelRouteTx(tx *gorm.DB, channelID uuid.UUID, pres
 		weight = 100
 	}
 	variantsJSON := marshalJSONB(nonNilVariants(sel.Variants), "[]")
-	purchaseJSON := []byte("{}")
+	purchaseJSON := platformdb.JSONB("{}")
 	if sel.PurchasePrice != nil {
 		purchaseJSON = marshalJSONB(sel.PurchasePrice, "{}")
 	}
@@ -1687,17 +1690,11 @@ func (s *Store) upsertChannelModelRouteTx(tx *gorm.DB, channelID uuid.UUID, pres
 		CreatedAt:         now,
 		UpdatedAt:         now,
 	}
-	conflictUpdates := map[string]any{
-		"protocol":          string(proto),
-		"variants_json":     variantsJSON,
-		"priority":          sel.Priority,
-		"weight":            weight,
-		"enabled":           sel.Enabled,
-		"upstream_delisted": false,
-		"updated_at":        now,
-	}
+	// Reuse the typed INSERT values. A second binding through a map can
+	// lose the JSONB valuer and encode bytes as bytea in simple protocol.
+	columns := []string{"protocol", "variants_json", "priority", "weight", "enabled", "upstream_delisted", "updated_at"}
 	if sel.PurchasePrice != nil {
-		conflictUpdates["purchase_price_json"] = purchaseJSON
+		columns = append(columns, "purchase_price_json")
 	}
 	return tx.Clauses(clause.OnConflict{
 		Columns: []clause.Column{
@@ -1705,7 +1702,7 @@ func (s *Store) upsertChannelModelRouteTx(tx *gorm.DB, channelID uuid.UUID, pres
 			{Name: "channel_id"},
 			{Name: "upstream_model_id"},
 		},
-		DoUpdates: clause.Assignments(conflictUpdates),
+		DoUpdates: clause.AssignmentColumns(columns),
 	}).Create(&rtRec).Error
 }
 

@@ -21,6 +21,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { RequestError } from "@/lib/request";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "cn";
 import {
@@ -83,6 +85,27 @@ const CAPABILITY_TABS: { id: "all" | API.GatewayCapability; label: string }[] =
     { id: "audio", label: "音频" },
     { id: "embedding", label: "向量" },
   ];
+
+function channelFailure(error: unknown, action: "discover" | "quick" | "save") {
+  if (error instanceof RequestError) {
+    if (error.status === 401) return "登录已过期，请重新登录。";
+    if (error.status === 403) return "当前账号没有管理供应商的权限。";
+    if (error.status === 409) return "配置冲突，请刷新供应商列表后重试。";
+    if (error.status === 429) return "请求过于频繁，请稍后重试。";
+    if (!error.status || error.status === 504)
+      return action === "discover"
+        ? "获取模型超时，请检查网络后重试。"
+        : "未能确认接入结果，请先刷新供应商列表，避免重复添加。";
+    if (error.status === 502 || action === "discover")
+      return "未能获取模型，请检查供应商地址、密钥和模型权限。";
+    if (error.status === 400) return "请检查接入地址、密钥和模型配置。";
+    if (error.status === 500 && action === "quick")
+      return "已获取模型，保存供应商配置失败。请稍后重试。";
+  }
+  return action === "discover"
+    ? "获取模型失败，请稍后重试。"
+    : "保存供应商配置失败，请稍后重试。";
+}
 
 function CatalogFilters<T extends string>({
   label,
@@ -231,6 +254,7 @@ export function ChannelEditorDialog({
 
   const [fetching, setFetching] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [failure, setFailure] = useState("");
   const [fetchNotice, setFetchNotice] = useState<string>("");
   const [modelSearch, setModelSearch] = useState("");
   const [capabilityFilter, setCapabilityFilter] = useState<
@@ -288,6 +312,7 @@ export function ChannelEditorDialog({
   const showModels = loaded || (isEdit && catalogModels.length > 0);
 
   function resetDiscovery() {
+    setFailure("");
     requestID.current++;
     setFetching(false);
     setLoaded(false);
@@ -376,9 +401,7 @@ export function ChannelEditorDialog({
         setFetchNotice("未获取到模型，请检查密钥与模型权限。");
     } catch (err) {
       if (current !== requestID.current) return;
-      const msg =
-        err instanceof Error ? err.message : "获取模型失败，请检查地址与密钥";
-      toast.error(msg);
+      setFailure(channelFailure(err, "discover"));
     } finally {
       if (current === requestID.current) setFetching(false);
     }
@@ -431,6 +454,7 @@ export function ChannelEditorDialog({
 
   async function handleQuickConnect() {
     if (!ready || fetching || saving || isEdit) return;
+    setFailure("");
     setSaving(true);
     try {
       const res = await quickConnectAiGatewayChannel({
@@ -444,12 +468,12 @@ export function ChannelEditorDialog({
         ...(secretKey.trim() ? { secret_key: secretKey.trim() } : {}),
       });
       toast.success(
-        `接入成功（${res.latency_ms}ms）：共 ${res.total_models} 个模型，已自动生效 ${res.activated_count} 个${res.pending_count > 0 ? `，待定价 ${res.pending_count} 个` : ""}`,
+        `已接入 ${res.total_models} 个模型，请在模型与路由中查看可用状态。`,
       );
       await onSaved();
       onOpenChange(false);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "验证或接入失败，请检查密钥");
+      setFailure(channelFailure(err, "quick"));
     } finally {
       setSaving(false);
     }
@@ -463,6 +487,7 @@ export function ChannelEditorDialog({
       (!isEdit && (!loaded || !selectedCount))
     )
       return;
+    setFailure("");
     setSaving(true);
     try {
       const payload: API.SaveChannelInput = {
@@ -487,11 +512,11 @@ export function ChannelEditorDialog({
       } else {
         await createAiGatewayChannel(payload);
       }
-      toast.success("供应商配置已保存并生效");
+      toast.success("供应商配置已保存");
       await onSaved();
       onOpenChange(false);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "保存失败，请重试");
+      setFailure(channelFailure(err, "save"));
     } finally {
       setSaving(false);
     }
@@ -750,7 +775,12 @@ export function ChannelEditorDialog({
                   </Field>
                 )}
 
-                {fetchNotice && (
+                {failure && (
+                  <Alert variant="destructive">
+                    <AlertDescription>{failure}</AlertDescription>
+                  </Alert>
+                )}
+                {!failure && fetchNotice && (
                   <p role="status" className="text-xs text-muted-foreground">
                     {fetchNotice}
                   </p>
@@ -1054,7 +1084,8 @@ export function ChannelEditorDialog({
                   onClick={handleFetchModels}
                   disabled={!ready || fetching || saving}
                 >
-                  {fetching && <Spinner data-icon="inline-start" />}拉取并自选模型
+                  {fetching && <Spinner data-icon="inline-start" />}
+                  拉取并自选模型
                 </Button>
               )}
               {!isEdit && !loaded && (

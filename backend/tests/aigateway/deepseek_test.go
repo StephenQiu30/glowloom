@@ -1,6 +1,7 @@
 package aigateway_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -13,13 +14,16 @@ import (
 
 	catalogdomain "github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/domain"
 
+	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
 	pg "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/postgres"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
+	"github.com/StephenQiu30/glowloom-server/backend/internal/gateway/adapter"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/gateway/catalog"
+	"github.com/StephenQiu30/glowloom-server/backend/internal/gateway/ingress"
 	gwmodel "github.com/StephenQiu30/glowloom-server/backend/internal/gateway/model"
 )
 
@@ -165,4 +169,96 @@ func TestDeepSeekReleaseCalendar(t *testing.T) {
 	require.ErrorIs(t, err, domain.ErrUnknown)
 	_, err = catalogdomain.DeepSeekOffPeakThrough2027(time.Date(2028, 1, 1, 0, 0, 0, 0, time.UTC))
 	require.Error(t, err)
+}
+
+func TestChannelPriceJSON(t *testing.T) {
+	for _, tc := range []struct{ preset, sku, url, format string }{
+		{"deepseek", "deepseek-flash", "https://api.deepseek.com/v1", "openai"},
+		{"openai", "gpt-6-luna", "https://api.openai.com/v1", "openai"},
+		{"volcengine_ark", "doubao-seed-1-6", "https://ark.cn-beijing.volces.com/api/v3", "volcengine_ark"},
+	} {
+		t.Run(tc.preset, func(t *testing.T) {
+			f := newReleaseAccount(t)
+			price := &gwmodel.PriceSpec{Currency: "USD", InputPerMillion: 0.3, OutputPerMillion: 1.2}
+			sel := gwmodel.ChannelModelSelection{LogicalCode: f.name, UpstreamModelID: tc.sku, Capability: "chat", Enabled: true, Protocol: "openai_chat", PurchasePrice: price}
+			in := catalog.SaveChannelInput{Name: f.name, PresetID: tc.preset, APIFormat: gwmodel.APIFormat(tc.format), BaseURL: tc.url, APIKey: "fixture", QuotaGroup: uuid.NewString(), SelectedModels: []gwmodel.ChannelModelSelection{sel}}
+			for _, rate := range []float64{0.3, 0.7} {
+				price.InputPerMillion = rate
+				ch, err := f.catalog.SaveChannel(t.Context(), in)
+				require.NoError(t, err)
+				require.Len(t, ch.SelectedModels, 1)
+				require.Equal(t, price, ch.SelectedModels[0].PurchasePrice)
+				in.ID = ch.ID
+				in.APIKey = ""
+			}
+			in.SelectedModels[0].PurchasePrice = nil
+			ch, err := f.catalog.SaveChannel(t.Context(), in)
+			require.NoError(t, err)
+			require.Len(t, ch.SelectedModels, 1)
+			require.Equal(t, price, ch.SelectedModels[0].PurchasePrice)
+			// A later invalid selection must roll back the earlier price update.
+			bad := sel
+			bad.UpstreamModelID += "-conflict"
+			bad.Capability = gwmodel.CapabilityAudio
+			in.SelectedModels[0].PurchasePrice = &gwmodel.PriceSpec{Currency: "USD", InputPerMillion: 9}
+			in.SelectedModels = append(in.SelectedModels, bad)
+			_, err = f.catalog.SaveChannel(t.Context(), in)
+			require.ErrorIs(t, err, gwmodel.ErrInvalid)
+			var saved string
+			require.NoError(t, f.db.Raw("SELECT purchase_price_json::text FROM ai.logical_model_route WHERE channel_id=?", ch.ID).Row().Scan(&saved))
+			want, err := json.Marshal(price)
+			require.NoError(t, err)
+			require.JSONEq(t, string(want), saved)
+
+			var modelID uuid.UUID
+			require.NoError(t, f.db.Raw("SELECT id FROM ai.logical_model WHERE code=?", f.name).Row().Scan(&modelID))
+			require.NoError(t, f.catalog.DeleteLogicalModel(t.Context(), modelID))
+			in.SelectedModels = []gwmodel.ChannelModelSelection{sel}
+			restored, err := f.catalog.SaveChannel(t.Context(), in)
+			require.NoError(t, err)
+			require.Len(t, restored.SelectedModels, 1)
+			require.True(t, restored.SelectedModels[0].Enabled)
+			require.Equal(t, price, restored.SelectedModels[0].PurchasePrice)
+		})
+	}
+}
+
+func TestChannelQuickHTTP(t *testing.T) {
+	for _, tc := range []struct{ preset, sku string }{{"deepseek", "deepseek-flash"}, {"openai", "gpt-6-luna"}, {"volcengine_ark", "doubao-seed-1-6"}} {
+		t.Run(tc.preset, func(t *testing.T) {
+			f := newReleaseAccount(t)
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != "GET" || r.Header.Get("Authorization") != "Bearer fixture" {
+					w.WriteHeader(401)
+					return
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = fmt.Fprintf(w, `{"data":[{"id":%q}]}`, tc.sku)
+			}))
+			defer upstream.Close()
+			fc := adapter.NewFencedClient(true)
+			fc.OverrideTransport = upstream.Client().Transport
+			handler := ingress.HTTPHandler{Service: &ingress.Service{Store: f.catalog, Discoverer: catalog.NewDiscoverer(fc), AllowLocal: true}}
+			router := gin.New()
+			handler.RegisterAdmin(router.Group("/api"))
+			post := func(path string, body any) *httptest.ResponseRecorder {
+				payload, err := json.Marshal(body)
+				require.NoError(t, err)
+				req := httptest.NewRequestWithContext(t.Context(), "POST", "/api/ai/admin/channels/"+path, bytes.NewReader(payload))
+				req.Header.Set("Content-Type", "application/json")
+				rec := httptest.NewRecorder()
+				router.ServeHTTP(rec, req)
+				return rec
+			}
+			rec := post("quick-connect", ingress.GatewayQuickConnectRequest{Name: f.name, PresetID: tc.preset, BaseURL: upstream.URL, APIKey: "fixture", AllowPrivate: true})
+			require.Equal(t, 201, rec.Code, rec.Body.String())
+			var out ingress.GatewayQuickConnectResponse
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &out))
+			require.Len(t, out.Channel.SelectedModels, 1)
+			require.Equal(t, tc.sku, out.Channel.SelectedModels[0].UpstreamModelID)
+			rec = post("fetch-models", map[string]any{"channel_id": out.Channel.ID, "preset_id": tc.preset, "allow_private_network": true})
+			require.Equal(t, 200, rec.Code, rec.Body.String())
+			require.Contains(t, rec.Body.String(), tc.sku)
+		})
+	}
 }
