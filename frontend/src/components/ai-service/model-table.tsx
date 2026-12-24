@@ -337,41 +337,36 @@ export function ModelTable({
         onClear={() => setSelection([])}
       >
         <ButtonGroup aria-label="批量操作模型">
-          <ButtonGroup aria-label="模型状态操作">
-            {(["enable", "disable"] as const).map((kind) => (
-              <Button
-                key={kind}
-
-                variant="outline"
-                disabled={
-                  locked || !selected.some((row) => !skipReason(row, kind))
-                }
-                onClick={() =>
-                  setPending({
-                    kind,
-                    targets: selected.filter((row) => !skipReason(row, kind)),
-                  })
-                }
-              >
-                {kind === "enable" ? (
-                  <Power data-icon="inline-start" aria-hidden="true" />
-                ) : (
-                  <PowerOff data-icon="inline-start" aria-hidden="true" />
-                )}
-                {verbs[kind]}
-              </Button>
-            ))}
-          </ButtonGroup>
-          <ButtonGroup aria-label="模型删除操作">
+          {(["enable", "disable"] as const).map((kind) => (
             <Button
-              variant="destructive"
-              disabled={locked}
-              onClick={() => setPending({ kind: "remove", targets: selected })}
+              key={kind}
+              variant="outline"
+              disabled={
+                locked || !selected.some((row) => !skipReason(row, kind))
+              }
+              onClick={() =>
+                setPending({
+                  kind,
+                  targets: selected.filter((row) => !skipReason(row, kind)),
+                })
+              }
             >
-              <Trash2 data-icon="inline-start" aria-hidden="true" />
-              删除
+              {kind === "enable" ? (
+                <Power data-icon="inline-start" aria-hidden="true" />
+              ) : (
+                <PowerOff data-icon="inline-start" aria-hidden="true" />
+              )}
+              {verbs[kind]}
             </Button>
-          </ButtonGroup>
+          ))}
+          <Button
+            variant="destructive"
+            disabled={locked}
+            onClick={() => setPending({ kind: "remove", targets: selected })}
+          >
+            <Trash2 data-icon="inline-start" aria-hidden="true" />
+            删除
+          </Button>
         </ButtonGroup>
       </SelectionBar>
       <DataTable
