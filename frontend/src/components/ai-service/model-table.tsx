@@ -7,6 +7,8 @@ import {
   DataTable,
   type DataTableColumn,
 } from "@/components/layout/data-table";
+import { useIsMobile } from "@/hooks/use-mobile";
+import type { BatchPage } from "@/components/governance/batch-request";
 import { SelectionBar } from "@/components/governance/admin-layout";
 import {
   AlertDialog,
@@ -82,7 +84,7 @@ export function ModelTable({
   loading,
   failed,
   pagination,
-  refresh,
+  batchPage,
   onEdit,
   onToggle,
 }: {
@@ -96,10 +98,11 @@ export function ModelTable({
     onPageSizeChange: (size: PageSize) => void;
   };
   loading: boolean;
-  refresh: () => Promise<void>;
+  batchPage: BatchPage<API.GatewayModelPage, API.listAiGatewayModelsParams>;
   onEdit: (model: Model, trigger: HTMLButtonElement) => void;
   onToggle: (model: Model, value: boolean) => Promise<void>;
 }) {
+  const mobile = useIsMobile();
   const rows = models.map(modelRow);
   const [selection, setSelection] = useState<Row[]>([]);
   const ids = new Set(selection.map((row) => row.id));
@@ -120,16 +123,21 @@ export function ModelTable({
     const targets = pending.targets.map((row) => row.id!);
     setSaving(true);
     try {
-      if (pending.kind === "remove") {
-        if (singleDelete) await deleteGatewayModel(targets[0]);
-        else await batchDeleteGatewayModels(targets);
-      } else await setGatewayModelsEnabled(targets, pending.kind === "enable");
+      const { params, apply } = batchPage;
+      const updated =
+        pending.kind !== "remove"
+          ? await setGatewayModelsEnabled(
+              targets,
+              pending.kind === "enable",
+              params,
+            )
+          : singleDelete
+            ? await deleteGatewayModel(targets[0], params)
+            : await batchDeleteGatewayModels(targets, params);
+      apply(updated);
       setPending(undefined);
       setSelection((prev) => prev.filter((row) => !targets.includes(row.id!)));
       toast.success(`已${verb} ${count} 个模型`);
-      await refresh().catch(() =>
-        toast.error("刷新失败，请重新加载模型列表。"),
-      );
     } catch (err) {
       toast.error(err instanceof Error ? err.message : `${verb}失败`);
     } finally {
@@ -322,6 +330,7 @@ export function ModelTable({
   return (
     <>
       <SelectionBar
+        inToolbar={mobile}
         count={selected.length}
         total={rows.length}
         disabled={locked}

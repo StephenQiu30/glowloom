@@ -185,3 +185,41 @@ func TestGatewayBatchEnabled(t *testing.T) {
 	require.Equal(t, 400, put(true, x, y))
 	check(false)
 }
+
+func TestGatewayBatchReturnsFilteredPage(t *testing.T) {
+	a, b := newRelease(t), newRelease(t)
+	router := gin.New()
+	h := ingress.HTTPHandler{Service: &ingress.Service{Store: a.catalog}, AuthorizeAdmin: func(*gin.Context) error { return nil }}
+	h.RegisterAdmin(router.Group("/api"))
+	query := "?page=99&page_size=10&capability=chat&search=" + a.name
+	batch := func(method, path, filters string, body gin.H, want int) catalog.GatewayModelPage {
+		t.Helper()
+		data, err := json.Marshal(body)
+		require.NoError(t, err)
+		req := httptest.NewRequestWithContext(t.Context(), method, "/api/ai/admin/models/"+path+filters, strings.NewReader(string(data)))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+		require.Equal(t, want, w.Code, w.Body.String())
+		var page catalog.GatewayModelPage
+		if want == 200 {
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &page))
+			require.Equal(t, 1, page.Page)
+			require.Equal(t, 10, page.PageSize)
+		}
+		return page
+	}
+	ids := []uuid.UUID{a.cmd.ModelID, b.cmd.ModelID}
+	remove := gin.H{"ids": ids}
+	batch("POST", "batch-delete", "?page_size=7", remove, 400)
+	for _, enabled := range []bool{false, true} {
+		page := batch("PUT", "batch-enabled", query, gin.H{"ids": ids, "enabled": enabled}, 200)
+		require.EqualValues(t, 1, page.Total)
+		require.Len(t, page.Models, 1)
+		require.Equal(t, enabled, page.Models[0].Enabled)
+		require.Equal(t, enabled, page.Models[0].Available)
+	}
+	page := batch("POST", "batch-delete", query, remove, 200)
+	require.Zero(t, page.Total)
+	require.Empty(t, page.Models)
+}

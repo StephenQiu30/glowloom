@@ -183,30 +183,51 @@ export async function updateGatewayModel(
   });
 }
 
-export async function setGatewayModelsEnabled(ids: string[], enabled: boolean) {
-  return request<void>("/api/ai/admin/models/batch-enabled", {
-    method: "PUT",
-    headers: { "Content-Type": "application/json" },
-    data: { ids, enabled },
-  });
+export async function setGatewayModelsEnabled(
+  ids: string[],
+  enabled: boolean,
+  params: API.listAiGatewayModelsParams,
+) {
+  return request<API.GatewayModelPage | undefined>(
+    "/api/ai/admin/models/batch-enabled",
+    {
+      params,
+      sessionRecovery: "never",
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      data: { ids, enabled },
+    },
+  );
 }
 
-export async function batchDeleteGatewayModels(ids: string[]) {
-  return request<void>("/api/ai/admin/models/batch-delete", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    data: { ids },
-  });
+export async function batchDeleteGatewayModels(
+  ids: string[],
+  params: API.listAiGatewayModelsParams,
+) {
+  return request<API.GatewayModelPage | undefined>(
+    "/api/ai/admin/models/batch-delete",
+    {
+      params,
+      sessionRecovery: "never",
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      data: { ids },
+    },
+  );
 }
 
 export async function deleteGatewayModel(
   id: string,
-  options?: RequestOptions,
+  params: API.listAiGatewayModelsParams,
 ) {
-  return request<void>(`/api/ai/admin/models/${id}`, {
-    method: "DELETE",
-    ...(options || {}),
-  });
+  return request<API.GatewayModelPage | undefined>(
+    `/api/ai/admin/models/${id}`,
+    {
+      params,
+      sessionRecovery: "never",
+      method: "DELETE",
+    },
+  );
 }
 
 export type AddGatewayModelRouteInput = {

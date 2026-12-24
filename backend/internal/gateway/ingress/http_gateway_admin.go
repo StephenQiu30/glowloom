@@ -125,11 +125,7 @@ func (h *HTTPHandler) batchDeleteModels(c *gin.Context) {
 		writeError(c, model.ErrInvalid)
 		return
 	}
-	if err := h.Service.Store.DeleteLogicalModels(c.Request.Context(), body.IDs); err != nil {
-		writeError(c, err)
-		return
-	}
-	c.Status(http.StatusNoContent)
+	h.writeModelChange(c, func() error { return h.Service.Store.DeleteLogicalModels(c.Request.Context(), body.IDs) })
 }
 
 func (h *HTTPHandler) deleteModel(c *gin.Context) {
@@ -138,11 +134,7 @@ func (h *HTTPHandler) deleteModel(c *gin.Context) {
 		writeError(c, fmt.Errorf("%w: invalid model id", model.ErrInvalid))
 		return
 	}
-	if err := h.Service.Store.DeleteLogicalModel(c.Request.Context(), id); err != nil {
-		writeError(c, err)
-		return
-	}
-	c.Status(http.StatusNoContent)
+	h.writeModelChange(c, func() error { return h.Service.Store.DeleteLogicalModel(c.Request.Context(), id) })
 }
 
 func (h *HTTPHandler) addModelRoute(c *gin.Context) {
@@ -547,9 +539,31 @@ func (h *HTTPHandler) batchSetModelsEnabled(c *gin.Context) {
 		writeError(c, model.ErrInvalid)
 		return
 	}
-	if err := h.Service.Store.SetLogicalModelsEnabled(c.Request.Context(), body.IDs, *body.Enabled); err != nil {
+	h.writeModelChange(c, func() error {
+		return h.Service.Store.SetLogicalModelsEnabled(c.Request.Context(), body.IDs, *body.Enabled)
+	})
+}
+
+// Validate filters before the write. A failed read after commit must never
+// report the mutation as failed or invite a duplicate submission.
+func (h *HTTPHandler) writeModelChange(c *gin.Context, change func() error) {
+	var q catalog.ModelQuery
+	withPage := c.Request.URL.RawQuery != ""
+	if withPage && c.ShouldBindQuery(&q) != nil {
+		writeError(c, model.ErrInvalid)
+		return
+	}
+	if err := change(); err != nil {
 		writeError(c, err)
 		return
+	}
+	if withPage {
+		page, err := h.Service.Store.ListModelPage(c.Request.Context(), q)
+		if err == nil {
+			c.JSON(http.StatusOK, page)
+			return
+		}
+		_ = c.Error(err)
 	}
 	c.Status(http.StatusNoContent)
 }

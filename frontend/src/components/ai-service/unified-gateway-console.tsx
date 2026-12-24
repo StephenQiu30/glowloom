@@ -2,6 +2,7 @@
 
 import { useMemo, useRef, useState } from "react";
 import { DEFAULT_PAGE_SIZE, type PageSize } from "@/lib/pagination";
+import { useIsMobile } from "@/hooks/use-mobile";
 import useSWR from "swr";
 import {
   AlertCircleIcon,
@@ -179,7 +180,8 @@ export function UnifiedGatewayConsole({
     { revalidateOnFocus: false },
   );
   const currentPage = modelsQuery.data?.page ?? page;
-  if (currentPage !== page) setPage(currentPage);
+  // Keep the request key stable when the server clamps a now-empty last page.
+  const mobile = useIsMobile();
   const billingConfigQuery = useSWR(
     entry === "models" || entry === "providers" || entry === "suppliers"
       ? ["gw-billing-config", actorID, gen]
@@ -342,6 +344,46 @@ export function UnifiedGatewayConsole({
     }
   }
 
+  const modelFilters = (
+    <>
+      <InputGroup className="max-w-xs min-w-0 flex-1">
+        <InputGroupInput
+          type="search"
+          aria-label="搜索模型名称、统一 ID 或供应商"
+          placeholder="搜索模型名称、统一 ID 或供应商"
+          value={search}
+          onChange={(e) => {
+            setPage(1);
+            setSearch(e.target.value);
+          }}
+        />
+        <InputGroupAddon>
+          <Search aria-hidden />
+        </InputGroupAddon>
+      </InputGroup>
+      <Select
+        value={capFilter}
+        onValueChange={(v) => {
+          setPage(1);
+          setCapFilter(v as "all" | API.GatewayCapability);
+        }}
+      >
+        <SelectTrigger className="w-24 shrink-0 sm:w-28">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectGroup>
+            <SelectItem value="all">全部能力</SelectItem>
+            <SelectItem value="chat">对话</SelectItem>
+            <SelectItem value="image">图片</SelectItem>
+            <SelectItem value="video">视频</SelectItem>
+            <SelectItem value="audio">音频</SelectItem>
+            <SelectItem value="embedding">向量</SelectItem>
+          </SelectGroup>
+        </SelectContent>
+      </Select>
+    </>
+  );
   return (
     <div className="admin-page">
       <h1 className="sr-only">AI 网关</h1>
@@ -496,48 +538,10 @@ export function UnifiedGatewayConsole({
       {/* TAB 2: UNIFIED LOGICAL MODELS & ROUTING */}
       {entry === "models" && (
         <>
+          {mobile && <PageActionToolbar local filters={modelFilters} />}
           <PageActionToolbar
             label="模型与路由工具栏"
-            filters={
-              <>
-                <InputGroup className="max-w-xs min-w-0 flex-1">
-                  <InputGroupInput
-                    type="search"
-                    aria-label="搜索模型名称、统一 ID 或供应商"
-                    placeholder="搜索模型名称、统一 ID 或供应商"
-                    value={search}
-                    onChange={(e) => {
-                      setPage(1);
-                      setSearch(e.target.value);
-                    }}
-                  />
-                  <InputGroupAddon>
-                    <Search aria-hidden />
-                  </InputGroupAddon>
-                </InputGroup>
-                <Select
-                  value={capFilter}
-                  onValueChange={(v) => {
-                    setPage(1);
-                    setCapFilter(v as "all" | API.GatewayCapability);
-                  }}
-                >
-                  <SelectTrigger className="w-24 shrink-0 sm:w-28">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectGroup>
-                      <SelectItem value="all">全部能力</SelectItem>
-                      <SelectItem value="chat">对话</SelectItem>
-                      <SelectItem value="image">图片</SelectItem>
-                      <SelectItem value="video">视频</SelectItem>
-                      <SelectItem value="audio">音频</SelectItem>
-                      <SelectItem value="embedding">向量</SelectItem>
-                    </SelectGroup>
-                  </SelectContent>
-                </Select>
-              </>
-            }
+            filters={mobile ? undefined : modelFilters}
           >
             <Tooltip>
               <TooltipTrigger asChild>
@@ -585,7 +589,15 @@ export function UnifiedGatewayConsole({
             }}
             failed={!!modelsQuery.error}
             loading={modelsQuery.isLoading}
-            refresh={refreshAll}
+            batchPage={{
+              params: { ...params, page: currentPage },
+              apply: (updated) => {
+                void modelsQuery.mutate(updated || undefined, {
+                  revalidate: false,
+                });
+                if (!updated) toast.error("操作已完成，请刷新模型列表。");
+              },
+            }}
             onEdit={(m, trigger) => {
               modelTrigger.current = trigger;
               setEditingModel(m);

@@ -3,8 +3,8 @@ import { RequestError, type RequestOptions } from "@/lib/request";
 import type { BatchEntry } from "./batch-execution";
 
 type Versioned = { revision?: string };
-export type BatchPage<P> = {
-  params: RequestOptions["params"];
+export type BatchPage<P, Q = RequestOptions["params"]> = {
+  params: Q;
   apply: (page: P | undefined) => void;
 };
 

@@ -216,17 +216,24 @@ describe("Unified AI Gateway Console", () => {
     "submits %s once for the entire selection",
     async (verb, enabled) => {
       stubRequests((url) =>
-        url.endsWith("/models")
+        url.endsWith("/batch-enabled")
           ? {
-              models: ["a", "b"].map((id) => ({
-                id,
-                name: id,
-                code: id,
-                enabled: !enabled,
-                can_toggle: true,
-              })),
+              models: [{ id: "updated", name: "已更新模型", code: "updated" }],
+              page: 1,
+              total: 1,
+              page_size: 20,
             }
-          : {},
+          : url.endsWith("/models")
+            ? {
+                models: ["a", "b"].map((id) => ({
+                  id,
+                  name: id,
+                  code: id,
+                  enabled: !enabled,
+                  can_toggle: true,
+                })),
+              }
+            : {},
       );
       renderWithSWR(<UnifiedGatewayConsole actorID="admin-1" entry="models" />);
       await screen.findByRole("checkbox", { name: "选择 a" });
@@ -239,9 +246,11 @@ describe("Unified AI Gateway Console", () => {
       await click("取消");
       expect(calls.filter((c) => c.method === "PUT")).toHaveLength(0);
       await click(verb);
+      const start = calls.length;
       await click(`${verb} 2 个模型`);
       await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
-      expect(calls.filter((c) => c.method === "PUT")).toEqual([
+      await screen.findByText("已更新模型");
+      expect(calls.slice(start)).toEqual([
         {
           url: "/api/ai/admin/models/batch-enabled",
           method: "PUT",
@@ -250,6 +259,53 @@ describe("Unified AI Gateway Console", () => {
       ]);
     },
   );
+  it("uses the returned previous page after deleting the last two rows without revalidation", async () => {
+    stubRequests((url, method, params) => {
+      if (url.endsWith("/batch-delete"))
+        return {
+          page: 1,
+          page_size: 20,
+          total: 20,
+          models: [{ id: "remaining", name: "回退后模型", code: "remaining" }],
+        };
+      if (!url.endsWith("/models")) return {};
+      const page = (params as API.listAiGatewayModelsParams).page;
+      return {
+        page,
+        page_size: 20,
+        total: 22,
+        models: (page === 2 ? ["last-a", "last-b"] : ["first"]).map((id) => ({
+          id,
+          name: id,
+          code: id,
+        })),
+      };
+    });
+    renderWithSWR(<UnifiedGatewayConsole actorID="admin-1" entry="models" />);
+    await screen.findByRole("checkbox", { name: "选择 first" });
+    fireEvent.click(screen.getByRole("button", { name: "下一页" }));
+    await screen.findByRole("checkbox", { name: "选择 last-a" });
+    fireEvent.click(screen.getByRole("checkbox", { name: "全选当前页" }));
+    const start = calls.length;
+    fireEvent.click(screen.getByRole("button", { name: "删除" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "删除 2 个模型" }),
+    );
+    await screen.findByText("回退后模型");
+    expect(calls.slice(start)).toEqual([
+      {
+        method: "POST",
+        url: "/api/ai/admin/models/batch-delete",
+        body: { ids: ["last-a", "last-b"] },
+      },
+    ]);
+    expect(mockedFunction(request)).toHaveBeenCalledWith(
+      "/api/ai/admin/models/batch-delete",
+      expect.objectContaining({
+        params: expect.objectContaining({ page: 2, page_size: 20 }),
+      }),
+    );
+  });
   it("cancels bulk deletion and retries the entire selection in one request", async () => {
     const { RequestError } =
       jest.requireActual<typeof import("@/lib/request")>("@/lib/request");
@@ -296,6 +352,8 @@ describe("Unified AI Gateway Console", () => {
     await click("删除 2 个模型");
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(deletes()).toEqual([expected, expected]);
+    expect(calls.filter((c) => c.url.endsWith("/models"))).toHaveLength(1);
+    expect(screen.queryByRole("checkbox", { name: "选择 mock/a" })).toBeNull();
     expect(screen.queryByText("查看批量操作结果")).toBeNull();
   });
   it("renders global billing benchmark, unambiguous status, icon-only config button, and no duplicate switch in dialog", async () => {
