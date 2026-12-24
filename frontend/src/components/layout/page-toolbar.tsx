@@ -200,7 +200,7 @@ export function PageActionToolbar({
       role="group"
       aria-label="列表查询"
       data-table-filters=""
-      className="max-md:[&_[data-slot=input]]:min-h-11 max-md:[&_[data-slot=select-trigger]]:min-h-11"
+      className="min-w-0 flex-1 flex-nowrap"
     >
       {filters}
     </Toolbar>

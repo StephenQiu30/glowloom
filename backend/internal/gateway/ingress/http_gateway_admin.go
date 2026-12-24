@@ -130,6 +130,43 @@ func (h *HTTPHandler) deleteModel(c *gin.Context) {
 	c.Status(http.StatusNoContent)
 }
 
+func (h *HTTPHandler) addModelRoute(c *gin.Context) {
+	id, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		writeError(c, fmt.Errorf("%w: invalid model id", model.ErrInvalid))
+		return
+	}
+	var body catalog.AddModelRouteInput
+	if err := c.ShouldBindJSON(&body); err != nil {
+		writeError(c, fmt.Errorf("%w: %w", model.ErrInvalid, err))
+		return
+	}
+	rt, err := h.Service.Store.AddModelRoute(c.Request.Context(), id, body)
+	if err != nil {
+		writeError(c, err)
+		return
+	}
+	c.JSON(http.StatusCreated, rt)
+}
+
+func (h *HTTPHandler) deleteModelRoute(c *gin.Context) {
+	id, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		writeError(c, fmt.Errorf("%w: invalid model id", model.ErrInvalid))
+		return
+	}
+	routeID, err := uuid.Parse(c.Param("route_id"))
+	if err != nil {
+		writeError(c, fmt.Errorf("%w: invalid route id", model.ErrInvalid))
+		return
+	}
+	if err := h.Service.Store.DeleteModelRoute(c.Request.Context(), id, routeID); err != nil {
+		writeError(c, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
+}
+
 func (h *HTTPHandler) listAvailableModels(c *gin.Context) {
 	models, err := h.Service.Store.ListLogicalModels(c.Request.Context(), true)
 	if err != nil {

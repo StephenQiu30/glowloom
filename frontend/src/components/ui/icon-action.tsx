@@ -31,10 +31,7 @@ export function IconAction({
       asChild={Boolean(href)}
       size="icon"
       variant={variant}
-      className={cn(
-        "shrink-0 max-md:size-(--ui-control-size-touch)",
-        className,
-      )}
+      className={cn("shrink-0", className)}
       aria-label={label}
       title={label}
     >

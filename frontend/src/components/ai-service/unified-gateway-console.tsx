@@ -379,7 +379,7 @@ export function UnifiedGatewayConsole({
           <PageActionToolbar
             label="供应商管理工具栏"
             filters={
-              <InputGroup className="max-w-xs min-w-0 flex-auto basis-44">
+              <InputGroup className="min-w-0 flex-1 max-w-xs">
                 <InputGroupInput
                   type="search"
                   aria-label="搜索供应商名称或接口地址"
@@ -527,7 +527,7 @@ export function UnifiedGatewayConsole({
             label="模型与路由工具栏"
             filters={
               <>
-                <InputGroup className="max-w-xs min-w-0 flex-auto basis-44">
+                <InputGroup className="min-w-0 flex-1 max-w-xs">
                   <InputGroupInput
                     type="search"
                     aria-label="搜索模型名称、统一 ID 或供应商"
@@ -545,7 +545,7 @@ export function UnifiedGatewayConsole({
                     setCapFilter(v as "all" | API.GatewayCapability)
                   }
                 >
-                  <SelectTrigger className="w-28">
+                  <SelectTrigger className="w-24 shrink-0 sm:w-28">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -562,15 +562,23 @@ export function UnifiedGatewayConsole({
               </>
             }
           >
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setBillingOpen(true)}
-            >
-              <Settings2 data-icon="inline-start" />
-              计费基准 · $1=¥{billingConfigQuery.data?.usd_to_cny_rate || "8"} ·{" "}
-              {billingConfigQuery.data?.default_sale_multiplier || "1.1"}x
-            </Button>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon"
+                  aria-label="计费基准"
+                  onClick={() => setBillingOpen(true)}
+                >
+                  <Settings2 />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>
+                计费基准 · $1=¥{billingConfigQuery.data?.usd_to_cny_rate || "8"}{" "}
+                · {billingConfigQuery.data?.default_sale_multiplier || "1.1"}x
+              </TooltipContent>
+            </Tooltip>
             <Button
               type="button"
               variant="outline"
@@ -766,7 +774,7 @@ export function UnifiedGatewayConsole({
                                     setEditingModel(m);
                                   }}
                                 >
-                                  <SlidersHorizontal className="size-4" />
+                                  <SlidersHorizontal />
                                 </Button>
                               </TooltipTrigger>
                               <TooltipContent>路由与定价</TooltipContent>
@@ -777,10 +785,11 @@ export function UnifiedGatewayConsole({
                                   type="button"
                                   variant="ghost"
                                   size="icon"
+                                  className="text-muted-foreground hover:text-destructive"
                                   aria-label={`删除模型 · ${m.name}`}
                                   onClick={() => setDeletingModel(m)}
                                 >
-                                  <Trash2 className="size-4 text-muted-foreground hover:text-destructive" />
+                                  <Trash2 />
                                 </Button>
                               </TooltipTrigger>
                               <TooltipContent>删除模型</TooltipContent>
@@ -1042,8 +1051,11 @@ export function UnifiedGatewayConsole({
           (models.find((item) => item.id === editingModel?.id) ??
             editingModel) as GatewayLogicalModel | undefined
         }
+        channels={channels}
         billingConfig={billingConfigQuery.data}
         onOpenBillingConfig={() => setBillingOpen(true)}
+        onManageChannelCredentials={(ch) => setCredChannel(ch)}
+        onAddChannel={openAddChannel}
         open={Boolean(editingModel)}
         onOpenChange={(v) => {
           if (!v) setEditingModel(undefined);

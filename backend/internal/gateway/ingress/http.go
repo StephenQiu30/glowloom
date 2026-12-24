@@ -81,6 +81,8 @@ func (h *HTTPHandler) RegisterAdmin(session *gin.RouterGroup) {
 	admin.GET("/models", h.listModels)
 	admin.PUT("/models/:id", h.updateModel)
 	admin.DELETE("/models/:id", h.deleteModel)
+	admin.POST("/models/:id/routes", h.addModelRoute)
+	admin.DELETE("/models/:id/routes/:route_id", h.deleteModelRoute)
 	admin.POST("/routes/:route_id/smoke-test", h.smokeTestRoute)
 	admin.GET("/requests", h.listRequests)
 	admin.GET("/requests/summary", h.getRequestSummary)

@@ -193,6 +193,39 @@ export async function deleteGatewayModel(
   });
 }
 
+export type AddGatewayModelRouteInput = {
+  channel_id: string;
+  upstream_model_id: string;
+  protocol?: string;
+  priority: number;
+  weight: number;
+  enabled?: boolean;
+};
+
+export async function addGatewayModelRoute(
+  modelId: string,
+  body: AddGatewayModelRouteInput,
+  options?: RequestOptions,
+) {
+  return request<API.LogicalModelRoute>(`/api/ai/admin/models/${modelId}/routes`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    data: body,
+    ...(options || {}),
+  });
+}
+
+export async function deleteGatewayModelRoute(
+  modelId: string,
+  routeId: string,
+  options?: RequestOptions,
+) {
+  return request<void>(`/api/ai/admin/models/${modelId}/routes/${routeId}`, {
+    method: "DELETE",
+    ...(options || {}),
+  });
+}
+
 export async function getAiGatewayRequestSummary(
   params?: { model?: string; state?: string },
   options?: RequestOptions,

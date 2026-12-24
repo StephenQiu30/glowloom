@@ -49,19 +49,14 @@ export function AccountToolbarItems({
         {!compact && <NotificationBell onLogin={onLogin} variant="ghost" />}
         {restoringSession ? (
           <div
-            className="flex size-8 items-center justify-center max-md:size-11"
+            className="flex size-8 items-center justify-center"
             role="status"
             aria-label="正在恢复登录状态"
           >
             <Skeleton className="size-6 rounded-full" />
           </div>
         ) : (
-          <Button
-            size="sm"
-            data-size="toolbar"
-            className="max-md:min-h-(--ui-control-size-touch)"
-            onClick={onLogin}
-          >
+          <Button size="sm" data-size="toolbar" onClick={onLogin}>
             登录
           </Button>
         )}

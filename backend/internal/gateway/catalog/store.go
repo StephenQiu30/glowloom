@@ -609,6 +609,7 @@ func (s *Store) ListLogicalModels(ctx context.Context, onlyAvailable bool) ([]mo
 		       r.upstream_delisted, r.purchase_price_json AS purchase_json, r.created_at, r.updated_at
 		FROM ai.logical_model_route r
 		JOIN ai.channel ch ON ch.id = r.channel_id
+		WHERE r.upstream_delisted = false
 		ORDER BY r.priority ASC, r.weight DESC, r.created_at ASC
 	`).Scan(&rRows).Error
 	if err != nil {
@@ -846,6 +847,194 @@ func (s *Store) UpdateLogicalModel(ctx context.Context, modelID uuid.UUID, in Up
 					return err
 				}
 			}
+		}
+		return nil
+	})
+}
+
+// AddModelRouteInput binds an existing supplier channel as a route/pool for a logical model.
+type AddModelRouteInput struct {
+	ChannelID       uuid.UUID      `json:"channel_id"`
+	UpstreamModelID string         `json:"upstream_model_id"`
+	Protocol        model.Protocol `json:"protocol,omitempty"`
+	Priority        int            `json:"priority"`
+	Weight          int            `json:"weight"`
+	Enabled         *bool          `json:"enabled,omitempty"`
+}
+
+// AddModelRoute adds or re-activates a channel route on a logical model's active revision.
+func (s *Store) AddModelRoute(ctx context.Context, modelID uuid.UUID, in AddModelRouteInput) (model.LogicalModelRoute, error) {
+	if in.ChannelID == uuid.Nil {
+		return model.LogicalModelRoute{}, fmt.Errorf("%w: channel_id is required", model.ErrInvalid)
+	}
+	upID := strings.TrimSpace(in.UpstreamModelID)
+	if upID == "" {
+		return model.LogicalModelRoute{}, fmt.Errorf("%w: upstream_model_id is required", model.ErrInvalid)
+	}
+	if in.Priority < 0 {
+		in.Priority = 0
+	}
+	weight := in.Weight
+	if weight <= 0 {
+		weight = 100
+	}
+	enabled := true
+	if in.Enabled != nil {
+		enabled = *in.Enabled
+	}
+
+	var createdRow struct {
+		ID uuid.UUID
+	}
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var mRow struct {
+			ActiveRevisionID *uuid.UUID
+			Capability       model.Capability
+		}
+		res := tx.Raw(`SELECT active_revision_id, capability FROM ai.logical_model WHERE id = ? AND archived_at IS NULL FOR UPDATE`, modelID).Scan(&mRow)
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected == 0 || mRow.ActiveRevisionID == nil {
+			return model.ErrNotFound
+		}
+
+		var chRow struct {
+			ID        uuid.UUID
+			PresetID  string
+			APIFormat model.APIFormat
+		}
+		chRes := tx.Raw(`SELECT id, preset_id, api_format FROM ai.channel WHERE id = ? AND deleted_at IS NULL`, in.ChannelID).Scan(&chRow)
+		if chRes.Error != nil {
+			return chRes.Error
+		}
+		if chRes.RowsAffected == 0 {
+			return model.ErrNotFound
+		}
+
+		proto := in.Protocol
+		if proto == "" {
+			proto = DefaultProtocolFor(chRow.PresetID, chRow.APIFormat, mRow.Capability)
+		}
+
+		return tx.Raw(`
+			INSERT INTO ai.logical_model_route(
+				id, revision_id, channel_id, upstream_model_id, protocol,
+				priority, weight, enabled, upstream_delisted
+			)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, false)
+			ON CONFLICT (revision_id, channel_id, upstream_model_id) DO UPDATE SET
+				protocol = EXCLUDED.protocol,
+				priority = EXCLUDED.priority,
+				weight = EXCLUDED.weight,
+				enabled = EXCLUDED.enabled,
+				upstream_delisted = false,
+				updated_at = clock_timestamp()
+			RETURNING id
+		`, uuid.New(), *mRow.ActiveRevisionID, in.ChannelID, upID, string(proto), in.Priority, weight, enabled).Scan(&createdRow).Error
+	})
+	if err != nil {
+		return model.LogicalModelRoute{}, err
+	}
+	createdID := createdRow.ID
+
+	var rr struct {
+		ID               uuid.UUID
+		RevisionID       uuid.UUID
+		ChannelID        uuid.UUID
+		ChannelName      string
+		ChannelPresetID  string
+		ChannelAPIFormat string
+		ChannelBaseURL   string
+		ChannelEnabled   bool
+		ActiveCreds      int
+		UpstreamModelID  string
+		Protocol         string
+		Priority         int
+		Weight           int
+		Enabled          bool
+		UpstreamDelisted bool
+		CreatedAt        time.Time
+		UpdatedAt        time.Time
+	}
+	err = s.db.WithContext(ctx).Raw(`
+		SELECT r.id, r.revision_id, r.channel_id, ch.name AS channel_name, ch.preset_id AS channel_preset_id,
+		       ch.api_format AS channel_api_format, ch.base_url AS channel_base_url,
+		       (ch.enabled AND ch.deleted_at IS NULL) AS channel_enabled,
+		       (SELECT count(*) FROM ai.channel_credential cr WHERE cr.channel_id = ch.id AND cr.state = 'active') AS active_creds,
+		       r.upstream_model_id, r.protocol, r.priority, r.weight, r.enabled,
+		       r.upstream_delisted, r.created_at, r.updated_at
+		FROM ai.logical_model_route r
+		JOIN ai.channel ch ON ch.id = r.channel_id
+		WHERE r.id = ?
+	`, createdID).Scan(&rr).Error
+	if err != nil {
+		return model.LogicalModelRoute{}, err
+	}
+	return model.LogicalModelRoute{
+		ID:                  rr.ID,
+		RevisionID:          rr.RevisionID,
+		ChannelID:           rr.ChannelID,
+		ChannelName:         rr.ChannelName,
+		ChannelPresetID:     rr.ChannelPresetID,
+		ChannelAPIFormat:    model.APIFormat(rr.ChannelAPIFormat),
+		ChannelBaseURL:      rr.ChannelBaseURL,
+		ChannelEnabled:      rr.ChannelEnabled,
+		HasActiveCredential: rr.ActiveCreds > 0,
+		UpstreamModelID:     rr.UpstreamModelID,
+		Protocol:            model.Protocol(rr.Protocol),
+		Priority:            rr.Priority,
+		Weight:              rr.Weight,
+		Enabled:             rr.Enabled,
+		UpstreamDelisted:    rr.UpstreamDelisted,
+		CreatedAt:           rr.CreatedAt,
+		UpdatedAt:           rr.UpdatedAt,
+	}, nil
+}
+
+// DeleteModelRoute removes an unreferenced route from a logical model, or delists it if historical requests reference it.
+func (s *Store) DeleteModelRoute(ctx context.Context, modelID, routeID uuid.UUID) error {
+	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var mRow struct {
+			ActiveRevisionID *uuid.UUID
+		}
+		res := tx.Raw(`SELECT active_revision_id FROM ai.logical_model WHERE id = ? AND archived_at IS NULL FOR UPDATE`, modelID).Scan(&mRow)
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected == 0 || mRow.ActiveRevisionID == nil {
+			return model.ErrNotFound
+		}
+		revID := *mRow.ActiveRevisionID
+		var refCount int64
+		if err := tx.Raw(`
+			SELECT (
+				(SELECT count(*) FROM ai.gateway_request WHERE route_id = ?) +
+				(SELECT count(*) FROM ai.gateway_attempt WHERE route_id = ?)
+			)
+		`, routeID, routeID).Scan(&refCount).Error; err != nil {
+			return err
+		}
+		if refCount > 0 {
+			q := tx.Exec(`
+				UPDATE ai.logical_model_route
+				SET enabled = false, upstream_delisted = true, updated_at = clock_timestamp()
+				WHERE id = ? AND revision_id = ?
+			`, routeID, revID)
+			if q.Error != nil {
+				return q.Error
+			}
+			if q.RowsAffected == 0 {
+				return model.ErrNotFound
+			}
+			return nil
+		}
+		q := tx.Exec(`DELETE FROM ai.logical_model_route WHERE id = ? AND revision_id = ?`, routeID, revID)
+		if q.Error != nil {
+			return q.Error
+		}
+		if q.RowsAffected == 0 {
+			return model.ErrNotFound
 		}
 		return nil
 	})

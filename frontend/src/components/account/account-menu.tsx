@@ -51,7 +51,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 
 const itemClassName =
-  "min-h-9 gap-2 rounded-lg px-2.5 text-[length:var(--ui-text-control)] leading-(--ui-leading-control) max-md:min-h-(--ui-control-size-touch)";
+  "min-h-8 gap-2 rounded-lg px-2.5 text-[length:var(--ui-text-control)] leading-(--ui-leading-control)";
 
 type MenuLink = { label: string; href: string; icon: LucideIcon };
 

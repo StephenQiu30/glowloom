@@ -5,8 +5,7 @@ import { cn } from "cn";
 import { DropdownMenu as DropdownMenuPrimitive } from "radix-ui";
 import { CheckIcon, ChevronRightIcon } from "lucide-react";
 
-const menuItemTouchSize =
-  "max-md:min-h-(--ui-control-size-touch) pointer-coarse:min-h-(--ui-control-size-touch)";
+const menuItemTouchSize = "";
 
 function DropdownMenu({
   ...props

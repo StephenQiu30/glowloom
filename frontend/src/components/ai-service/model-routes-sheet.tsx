@@ -1,12 +1,21 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { ActivityIcon, SaveIcon, Settings2Icon } from "lucide-react";
+import {
+  ActivityIcon,
+  KeyRoundIcon,
+  PlusIcon,
+  SaveIcon,
+  Settings2Icon,
+  Trash2Icon,
+} from "lucide-react";
 import {
   type GatewayBillingConfig,
   type GatewayLogicalModel,
   type TariffKind,
   type TariffSpec,
+  addGatewayModelRoute,
+  deleteGatewayModelRoute,
   smokeTestAiGatewayRoute,
   updateGatewayModel,
 } from "@/api/gatewayAdmin";
@@ -56,6 +65,7 @@ import {
 
 type RouteDraft = {
   id: string;
+  channelID: string;
   channelName: string;
   channelPresetID: string;
   upstreamModelID: string;
@@ -101,19 +111,25 @@ function initialTariff(model?: GatewayLogicalModel): TariffSpec {
 
 export function ModelRoutesSheet({
   model,
+  channels = [],
   billingConfig,
   open,
   onOpenChange,
   onCloseAutoFocus,
   onOpenBillingConfig,
+  onManageChannelCredentials,
+  onAddChannel,
   onSaved,
 }: {
   model?: GatewayLogicalModel;
+  channels?: API.Channel[];
   billingConfig?: GatewayBillingConfig;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onCloseAutoFocus?: (event: Event) => void;
   onOpenBillingConfig?: () => void;
+  onManageChannelCredentials?: (channel: API.Channel) => void;
+  onAddChannel?: () => void;
   onSaved: () => Promise<void> | void;
 }) {
   const [name, setName] = useState(() => model?.name ?? "");
@@ -127,6 +143,7 @@ export function ModelRoutesSheet({
   const [routes, setRoutes] = useState<RouteDraft[]>(() =>
     (model?.configured_routes ?? model?.routes ?? []).map((r) => ({
       id: r.id ?? "",
+      channelID: r.channel_id ?? "",
       channelName: r.channel_name || r.channel_id || "渠道",
       channelPresetID: r.channel_preset_id ?? "",
       upstreamModelID: r.upstream_model_id ?? "",
@@ -137,8 +154,32 @@ export function ModelRoutesSheet({
       hasActiveCredential: r.has_active_credential !== false,
     })),
   );
+  const [addingRoute, setAddingRoute] = useState(false);
+  const [newChannelID, setNewChannelID] = useState(() => channels[0]?.id ?? "");
+  const [newUpstreamModelID, setNewUpstreamModelID] = useState(() => {
+    const firstUpstream =
+      model?.configured_routes?.[0]?.upstream_model_id ||
+      model?.routes?.[0]?.upstream_model_id;
+    if (firstUpstream) return firstUpstream;
+    const code = model?.code ?? "";
+    return code.includes("/") ? code.split("/").slice(1).join("/") : code;
+  });
+  const [newPriority, setNewPriority] = useState(() =>
+    (model?.configured_routes ?? model?.routes ?? []).length,
+  );
+  const [newWeight, setNewWeight] = useState(100);
+  const [creatingRoute, setCreatingRoute] = useState(false);
+  const [deletingRouteID, setDeletingRouteID] = useState<string | null>(null);
   const [testingRouteID, setTestingRouteID] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+
+  const channelByID = useMemo(() => {
+    const map = new Map<string, API.Channel>();
+    for (const ch of channels) {
+      if (ch.id) map.set(ch.id, ch);
+    }
+    return map;
+  }, [channels]);
 
   const globalFX = Number(billingConfig?.usd_to_cny_rate || "8") || 8;
   const globalMult =
@@ -196,6 +237,76 @@ export function ModelRoutesSheet({
       toast.error(err instanceof Error ? err.message : "线路测活失败");
     } finally {
       setTestingRouteID(null);
+    }
+  }
+
+  async function handleAddRoute() {
+    if (!model?.id) return;
+    const channelID = newChannelID || channels[0]?.id || "";
+    if (!channelID) {
+      toast.error("请先选择一个供应商渠道");
+      return;
+    }
+    const upstream = newUpstreamModelID.trim();
+    if (!upstream) {
+      toast.error("请填写上游型号 ID");
+      return;
+    }
+    setCreatingRoute(true);
+    try {
+      const created = await addGatewayModelRoute(model.id, {
+        channel_id: channelID,
+        upstream_model_id: upstream,
+        priority: Math.max(0, Number(newPriority) || 0),
+        weight: Math.max(1, Number(newWeight) || 100),
+        enabled: true,
+      });
+      const nextDraft: RouteDraft = {
+        id: created.id ?? "",
+        channelID: created.channel_id ?? channelID,
+        channelName:
+          created.channel_name || channelByID.get(channelID)?.name || "渠道",
+        channelPresetID:
+          created.channel_preset_id ||
+          channelByID.get(channelID)?.preset_id ||
+          "",
+        upstreamModelID: created.upstream_model_id ?? upstream,
+        protocol: created.protocol ?? "",
+        priority: created.priority ?? newPriority,
+        weight: created.weight || 100,
+        enabled: created.enabled ?? true,
+        hasActiveCredential: created.has_active_credential !== false,
+      };
+      setRoutes((prev) => {
+        const idx = prev.findIndex((item) => item.id === nextDraft.id);
+        if (idx >= 0) {
+          return prev.map((item, i) => (i === idx ? nextDraft : item));
+        }
+        return [...prev, nextDraft];
+      });
+      setAddingRoute(false);
+      setNewPriority((p) => p + 1);
+      toast.success("已添加号池线路");
+      await onSaved();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "添加号池线路失败");
+    } finally {
+      setCreatingRoute(false);
+    }
+  }
+
+  async function handleDeleteRoute(routeID: string) {
+    if (!model?.id || !routeID) return;
+    setDeletingRouteID(routeID);
+    try {
+      await deleteGatewayModelRoute(model.id, routeID);
+      setRoutes((prev) => prev.filter((item) => item.id !== routeID));
+      toast.success("已移除号池线路");
+      await onSaved();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "移除线路失败");
+    } finally {
+      setDeletingRouteID(null);
     }
   }
 
@@ -274,18 +385,166 @@ export function ModelRoutesSheet({
               </TabsList>
 
               <TabsContent value="routes" className="mt-4 flex flex-col gap-3">
-                <p className="text-xs text-muted-foreground">
-                  优先级数值越小越优先（0 为主渠道，1 为备用）；同优先级按权重分配流量，故障自动切号或切备。
-                </p>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs text-muted-foreground">
+                    优先级数值越小越优先（0 为主渠道，1 为备用）；同优先级按权重分配流量，故障自动切号或切备。
+                  </p>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      if (!newChannelID && channels[0]?.id) {
+                        setNewChannelID(channels[0].id);
+                      }
+                      setAddingRoute((v) => !v);
+                    }}
+                  >
+                    <PlusIcon data-icon="inline-start" />
+                    添加号池线路
+                  </Button>
+                </div>
+
+                {addingRoute && (
+                  <Card size="sm" className="border-dashed">
+                    <CardHeader>
+                      <CardTitle className="text-sm">绑定渠道 / 备用号池</CardTitle>
+                      {onAddChannel && (
+                        <CardAction>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={onAddChannel}
+                          >
+                            <PlusIcon data-icon="inline-start" />
+                            新建供应商
+                          </Button>
+                        </CardAction>
+                      )}
+                    </CardHeader>
+                    <CardContent className="flex flex-col gap-3">
+                      {channels.length === 0 ? (
+                        <div className="text-xs text-muted-foreground">
+                          暂无可选供应商，请先点击右上角「新建供应商」添加渠道与 API Key。
+                        </div>
+                      ) : (
+                        <>
+                          <FieldGroup className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                            <Field>
+                              <FieldLabel htmlFor="add-route-channel" className="text-xs">
+                                选择供应商号池
+                              </FieldLabel>
+                              <Select
+                                value={newChannelID || channels[0]?.id || ""}
+                                onValueChange={(v) => setNewChannelID(v)}
+                              >
+                                <SelectTrigger id="add-route-channel">
+                                  <SelectValue placeholder="选择供应商" />
+                                </SelectTrigger>
+                                <SelectContent>
+                                  <SelectGroup>
+                                    {channels.map((ch) => {
+                                      const activeKeys = (
+                                        ch.credentials ?? []
+                                      ).filter((c) => c.state === "active").length;
+                                      return (
+                                        <SelectItem key={ch.id} value={ch.id ?? ""}>
+                                          {ch.name}（{activeKeys} 把 Key）
+                                        </SelectItem>
+                                      );
+                                    })}
+                                  </SelectGroup>
+                                </SelectContent>
+                              </Select>
+                            </Field>
+                            <Field>
+                              <FieldLabel htmlFor="add-route-upstream" className="text-xs">
+                                上游型号 ID
+                              </FieldLabel>
+                              <Input
+                                id="add-route-upstream"
+                                value={newUpstreamModelID}
+                                onChange={(e) =>
+                                  setNewUpstreamModelID(e.target.value)
+                                }
+                                placeholder="如 gpt-6-luna 或 openai/gpt-6-luna"
+                              />
+                            </Field>
+                            <Field>
+                              <FieldLabel htmlFor="add-route-priority" className="text-xs">
+                                优先级（0 = 主渠道）
+                              </FieldLabel>
+                              <Input
+                                id="add-route-priority"
+                                type="number"
+                                min={0}
+                                value={newPriority}
+                                onChange={(e) =>
+                                  setNewPriority(Number(e.target.value))
+                                }
+                              />
+                            </Field>
+                            <Field>
+                              <FieldLabel htmlFor="add-route-weight" className="text-xs">
+                                同级权重
+                              </FieldLabel>
+                              <Input
+                                id="add-route-weight"
+                                type="number"
+                                min={1}
+                                value={newWeight}
+                                onChange={(e) =>
+                                  setNewWeight(Number(e.target.value))
+                                }
+                              />
+                            </Field>
+                          </FieldGroup>
+                          <div className="flex justify-end gap-2">
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => setAddingRoute(false)}
+                            >
+                              取消
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              disabled={creatingRoute}
+                              onClick={() => void handleAddRoute()}
+                            >
+                              {creatingRoute ? (
+                                <Spinner data-icon="inline-start" />
+                              ) : (
+                                <PlusIcon data-icon="inline-start" />
+                              )}
+                              确认添加
+                            </Button>
+                          </div>
+                        </>
+                      )}
+                    </CardContent>
+                  </Card>
+                )}
+
                 {routes.length === 0 ? (
                   <div className="rounded-lg border p-6 text-center text-sm text-muted-foreground">
-                    暂无绑定渠道线路，请先在「供应商」中添加渠道并选择此模型。
+                    暂无绑定渠道线路，请点击上方「添加号池线路」绑定供应商。
                   </div>
                 ) : (
-                  routes.map((rt, idx) => (
+                  routes.map((rt, idx) => {
+                    const ch = channelByID.get(rt.channelID);
+                    const activeKeyCount = ch
+                      ? (ch.credentials ?? []).filter(
+                          (c) => c.state === "active",
+                        ).length
+                      : undefined;
+                    return (
                     <Card key={rt.id} size="sm">
                       <CardHeader>
-                        <CardTitle className="flex items-center gap-2">
+                        <CardTitle className="flex flex-wrap items-center gap-2">
                           <ProviderLogo
                             iconOnly
                             className="size-4"
@@ -293,6 +552,11 @@ export function ModelRoutesSheet({
                           />
                           <span>{rt.channelName}</span>
                           <Badge variant="outline">{rt.protocol}</Badge>
+                          {typeof activeKeyCount === "number" && (
+                            <Badge variant="secondary" className="tabular-nums">
+                              {activeKeyCount} 把 Key
+                            </Badge>
+                          )}
                           {!rt.hasActiveCredential && (
                             <Badge variant="destructive">无有效密钥</Badge>
                           )}
@@ -300,7 +564,23 @@ export function ModelRoutesSheet({
                         <CardDescription className="truncate">
                           上游型号：{rt.upstreamModelID}
                         </CardDescription>
-                        <CardAction className="flex items-center gap-2">
+                        <CardAction className="flex items-center gap-1">
+                          {ch && onManageChannelCredentials && (
+                            <Tooltip>
+                              <TooltipTrigger asChild>
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="icon"
+                                  aria-label={`管理密钥号池 ${rt.channelName}`}
+                                  onClick={() => onManageChannelCredentials(ch)}
+                                >
+                                  <KeyRoundIcon />
+                                </Button>
+                              </TooltipTrigger>
+                              <TooltipContent>管理该渠道密钥号池</TooltipContent>
+                            </Tooltip>
+                          )}
                           <Tooltip>
                             <TooltipTrigger asChild>
                               <Button
@@ -314,11 +594,31 @@ export function ModelRoutesSheet({
                                 {testingRouteID === rt.id ? (
                                   <Spinner />
                                 ) : (
-                                  <ActivityIcon className="size-4" />
+                                  <ActivityIcon />
                                 )}
                               </Button>
                             </TooltipTrigger>
                             <TooltipContent>连通性测活</TooltipContent>
+                          </Tooltip>
+                          <Tooltip>
+                            <TooltipTrigger asChild>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon"
+                                className="text-muted-foreground hover:text-destructive"
+                                aria-label={`移除线路 ${rt.channelName}`}
+                                disabled={deletingRouteID === rt.id}
+                                onClick={() => void handleDeleteRoute(rt.id)}
+                              >
+                                {deletingRouteID === rt.id ? (
+                                  <Spinner />
+                                ) : (
+                                  <Trash2Icon />
+                                )}
+                              </Button>
+                            </TooltipTrigger>
+                            <TooltipContent>移除该线路</TooltipContent>
                           </Tooltip>
                           <Switch
                             checked={rt.enabled}
@@ -390,7 +690,8 @@ export function ModelRoutesSheet({
                         </FieldGroup>
                       </CardContent>
                     </Card>
-                  ))
+                    );
+                  })
                 )}
               </TabsContent>
 
@@ -405,10 +706,9 @@ export function ModelRoutesSheet({
                       type="button"
                       variant="ghost"
                       size="sm"
-                      className="h-7 px-2 text-xs"
                       onClick={onOpenBillingConfig}
                     >
-                      <Settings2Icon className="mr-1 size-3.5" />
+                      <Settings2Icon data-icon="inline-start" />
                       调整全局基准
                     </Button>
                   )}

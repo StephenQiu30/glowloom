@@ -3,7 +3,6 @@
 import { Bell } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { cn } from "cn";
 import { useNotificationCenter } from "./notification-center";
 
 export function NotificationBell({
@@ -19,9 +18,9 @@ export function NotificationBell({
   return (
     <Button
       variant={variant}
-      size={outline ? "icon-lg" : "icon"}
+      size="icon"
       data-size={outline ? undefined : "toolbar-icon"}
-      className={cn("notification-bell", outline && "max-md:size-11")}
+      className="notification-bell"
       data-notification-trigger
       aria-label={
         !center?.signedIn

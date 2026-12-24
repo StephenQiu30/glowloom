@@ -149,8 +149,9 @@ describe("Unified AI Gateway Console", () => {
       expect(screen.getByText("GPT-6 Luna")).toBeTruthy();
     });
 
-    // Global benchmark button shows 1:8 and 1.1x
-    expect(screen.getByText(/计费基准 · \$1=¥8 · 1\.1x/)).toBeTruthy();
+    // Global benchmark button is compact icon-only without verbose toolbar text
+    expect(screen.getByRole("button", { name: "计费基准" })).toBeTruthy();
+    expect(screen.queryByText(/计费基准 · \$1=¥8/)).toBeNull();
 
     // Credit pricing shown directly in table
     expect(screen.getByText("输入 88 / 输出 352 积分 (1M)")).toBeTruthy();
