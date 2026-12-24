@@ -1,3 +1,4 @@
 {
-  "title": "01 · AI 网关与动态计费"
+  "title": "01 · AI 网关",
+  "pages": ["requirement", "design", "prd", "plan"]
 }

@@ -40,10 +40,20 @@ test('modular index covers all active module documents', async () => {
     .map((e) => e.name)
     .sort();
   assert.ok(moduleDirs.length > 0, 'at least one numbered module directory must exist');
+  const collectFiles = async (dir, prefix) => {
+    const list = [];
+    for (const entry of await readdir(dir, { withFileTypes: true })) {
+      if (entry.isDirectory()) {
+        list.push(...(await collectFiles(join(dir, entry.name), `${prefix}/${entry.name}`)));
+      } else if (pageExtension.test(entry.name)) {
+        list.push(`${prefix}/${entry.name}`);
+      }
+    }
+    return list;
+  };
   for (const dir of moduleDirs) {
-    const files = (await readdir(join(root, dir))).filter((f) => pageExtension.test(f));
-    for (const file of files) {
-      const target = `${dir}/${file}`;
+    const files = await collectFiles(join(root, dir), dir);
+    for (const target of files) {
       assert.ok(home.includes(`](${target})`), `index.mdx missing ${target}`);
     }
   }
@@ -58,15 +68,17 @@ test('design documents have valid ownership and status frontmatter', () => {
     .filter((e) => e.isDirectory() && /^\d{2}-/.test(e.name))
     .map((e) => e.name);
   for (const dir of moduleDirs) {
-    for (const file of readdirSync(join(root, dir))) {
-      if (!file.includes('设计') || !pageExtension.test(file)) continue;
-      const body = read(join(root, dir, file));
+    const designDir = join(root, dir, 'design');
+    if (!existsSync(designDir)) continue;
+    for (const file of readdirSync(designDir)) {
+      if (!pageExtension.test(file)) continue;
+      const body = read(join(designDir, file));
       const header = body.match(/^---\n([\s\S]*?)\n---\n/)?.[1] ?? '';
-      assert.match(header, /^owner: [a-z][a-z-]*$/m, `${dir}/${file}`);
+      assert.match(header, /^owner: [a-z][a-z-]*$/m, `${dir}/design/${file}`);
       assert.match(
         header,
         /^status: (baseline|draft|accepted|migrating|active|archived)$/m,
-        `${dir}/${file}`,
+        `${dir}/design/${file}`,
       );
     }
   }

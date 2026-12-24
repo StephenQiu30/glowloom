@@ -17,7 +17,7 @@ description: Glowloom 的工程工具链、运行约定、数据契约与质量�
 
 新增实现先查标准库、框架原语和仓库已有实现。请求标识、通用错误响应、公共协议校验复用 `backend/internal/platform/httpapi`，请求级横切行为由中间件处理，接口参数和业务规则由所属模块维护。前端复用现有请求层、状态工具和 shadcn 组件。已有实现覆盖不了合同且复用收益明确时，选用职责明确、持续维护的依赖，核对版本、许可证和维护状态。内部复用放在最小共同拥有者下，以职责命名。
 
-Agent 创作与运行架构见[设计48](content/02-Agent运行时/01-Pi架构与技术选型设计.md#agent-stack-contract)，运行网关与 Prisma 数据层见[设计54](content/02-Agent运行时/02-AI运行时网关与Prisma数据层设计.md)。
+Agent 创作与运行架构见[设计48](content/02-Agent运行时/design/01-Pi架构与技术选型设计.md#agent-stack-contract)，运行网关与 Prisma 数据层见[设计54](content/02-Agent运行时/design/02-AI运行时网关与Prisma数据层设计.md)。
 
 `canvas/` 维护私有包 `@glowloom/canvas` 和 Node.js 协作服务。浏览器从包根入口使用通用编辑器、React 组件、同步和历史能力。共享 Yjs 文档内核独立于 React 和业务页面。Hocuspocus 负责实时连接与同步，Node.js 通过私有 gRPC 提供候选计算，Go 负责鉴权、持久化和接受回执。正式画布的业务投影、媒体上传、生成输入、导演和时间线编辑归 `frontend/src/components/canvas/` 与 `frontend/src/components/canvas-editor/`。
 
@@ -37,7 +37,7 @@ CSS 由使用范围决定归属。`globals.css` 管理基础样式、主题和�
 
 ### Go、Gin 与 GORM
 
-Go 源码以 [Google Go Style Guide](https://google.github.io/styleguide/go/guide) 为编码基线，歧义参考 [Style Decisions](https://google.github.io/styleguide/go/decisions)。HTTP 工程遵循 Gin 官方合同，数据库适配遵循 GORM 官方合同。仓库的模块化单体、所有权、目录和依赖方向由[设计47](content/04-Go核心服务/01-Go模块化单体架构与RPC集成设计.md)维护。Gin、GORM 与驱动版本以 `backend/go.mod` 为准。
+Go 源码以 [Google Go Style Guide](https://google.github.io/styleguide/go/guide) 为编码基线，歧义参考 [Style Decisions](https://google.github.io/styleguide/go/decisions)。HTTP 工程遵循 Gin 官方合同，数据库适配遵循 GORM 官方合同。仓库的模块化单体、所有权、目录和依赖方向由[设计47](content/04-Go核心服务/design/01-Go模块化单体架构与RPC集成设计.md)维护。Gin、GORM 与驱动版本以 `backend/go.mod` 为准。
 
 | 层            | 工程要求                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -46,7 +46,7 @@ Go 源码以 [Google Go Style Guide](https://google.github.io/styleguide/go/guid
 | Go 应用和领域 | `application` 组织用例和事务所需的端口，`domain` 维护业务不变量。两者的输入输出使用业务类型，与 Gin 和 GORM 解耦。组合层连接依赖，表级读写及权限 SQL 由领域所属适配器维护。                                                                                                                                                                                                                                                                                                       |
 | GORM 持久化   | 请求查询从干净的 `WithContext(ctx)` 会话开始。事务内使用同一 `tx`。终结操作检查 `Error`，需要确认行是否存在或修改是否生效时再核对 `RowsAffected`。显式投影字段、正确处理零值与可空字段，SQL 绑定参数。CRUD、关联投影和行锁优先用 GORM 查询链及 `clause.Locking`、`clause.OnConflict`。 [上下文](https://gorm.io/docs/context.html) · [事务](https://gorm.io/docs/transactions.html) · [错误](https://gorm.io/docs/error_handling.html) · [更新](https://gorm.io/docs/update.html) |
 
-整改以正常入口和原错误合同为基线。先固定模块所有权、请求与存储边界，再逐域改动。涉及事务、并发、权限或既有数据的变更用隔离 PostgreSQL 与适用 HTTP 用例验证，按仓库 CI 执行构建、架构门禁、Go 质量及漏洞检查。进度与证据归[Plan42](archive/legacy-docs/plan/42-Go模块化单体架构改造执行计划.md)，其中 Agent 接入由[Plan48](archive/legacy-docs/plan/48-Agent执行链路解耦与任务恢复实施计划.md)联验。
+整改以正常入口和原错误合同为基线。先固定模块所有权、请求与存储边界，再逐域改动。涉及事务、并发、权限或既有数据的变更用隔离 PostgreSQL 与适用 HTTP 用例验证，按仓库 CI 执行构建、架构门禁、Go 质量及漏洞检查。进度与证据归[Plan42](content/04-Go核心服务/plan/01-Go模块化单体架构改造执行计划.md)，其中 Agent 接入由[Plan48](archive/legacy-docs/plan/48-Agent执行链路解耦与任务恢复实施计划.md)联验。
 
 每次运行 Backend CI 都检查全 Go 模块的构建、`golangci-lint`、`go vet` 和 `govulncheck`。日常回归覆盖框架依赖、Agent 创作路径的查询所有权和两种数据库初始化入口。单体由 `backend/db/schema.sql` 初始化，独立 Canvas 服务由 `backend/db/canvas.sql` 初始化，SQL 模块沿各自的 `\ir` 引用维护。
 
@@ -89,7 +89,7 @@ NestJS 源码采用仓库的 Node.js 24、pnpm、TypeScript strict 和 ESM/NodeN
 - 跨服务 RPC 以 `backend/api/proto/glowloom/` 下的 .proto 文件为准，经 Buf 生成 Go 合同至 `backend/internal/gen/`，并通过 Compose `additional_contexts` 将运行时协议注入 `canvas/` 与 `agent/` 构建上下文。
 - `docker-compose-env.yml` 启动 PostgreSQL、Redis、Kafka 和 Temporal 并创建共享私有网络。数据库初始化和存量核对完成后，用 `docker compose up -d --build --wait` 启动正式应用拓扑。前端经 `backend:8080` 访问业务 API，经 `canvas:4410` 转发画布实时连接。
 
-诊断事件通过现有 Kafka 传输，由 Go 写入 log_center 并为管理端提供授权查询。参见[日志设计](archive/legacy-docs/design/52-管理后台日志服务中心设计.md#log-pipeline)。项目上下文采用[关系与原文查询](archive/legacy-docs/design/50-创作项目知识库设计.md#subject-occurrence)，[历史执行面退役](archive/legacy-docs/plan/43-Agent服务Pi架构重构执行计划.md#agent-project-rag-migration)另行实施，现有运行环境与 CI 尚未据此变更。
+诊断事件通过现有 Kafka 传输，由 Go 写入 log_center 并为管理端提供授权查询。参见[日志设计](archive/legacy-docs/design/52-管理后台日志服务中心设计.md#log-pipeline)。项目上下文采用[关系与原文查询](archive/legacy-docs/design/50-创作项目知识库设计.md#subject-occurrence)，[历史执行面退役](content/02-Agent运行时/plan/01-Agent服务Pi架构重构执行计划.md#agent-project-rag-migration)另行实施，现有运行环境与 CI 尚未据此变更。
 
 - API 生成使用上述 package.json 命令组织标准工具；其他检查使用现有工具直接命令，不新增 shell 脚本或 Makefile。
 

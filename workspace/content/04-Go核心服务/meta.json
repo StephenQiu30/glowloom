@@ -1,3 +1,4 @@
 {
-  "title": "04 · Go 核心服务与 RPC"
+  "title": "04 · Go 核心服务",
+  "pages": ["requirement", "design", "prd", "plan"]
 }

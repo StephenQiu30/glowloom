@@ -5,13 +5,13 @@ status: migrating
 
 # 独立 Canvas 服务架构设计
 
-独立模式下，画布文档、协作状态、资产偏好、模板内容、分镜和生成结果绑定由 Canvas 持有。Backend 保留项目、身份、素材、任务、账单和批量操作汇总回执。核对 [Backend 路由](../../../backend/internal/app/public_api.go)、[双进程启动](../../../canvas/start-service.mjs)和[前端转发](../../../frontend/next.config.ts)后，按下方切换条件逐项退役。
+独立模式下，画布文档、协作状态、资产偏好、模板内容、分镜和生成结果绑定由 Canvas 持有。Backend 保留项目、身份、素材、任务、账单和批量操作汇总回执。核对 [Backend 路由](../../../../backend/internal/app/public_api.go)、[双进程启动](../../../../canvas/start-service.mjs)和[前端转发](../../../../frontend/next.config.ts)后，按下方切换条件逐项退役。
 
-2026-12-09 确认的首要目标是 Canvas 自己提供 MCP，由 Agent 按创作意图自主读写画布。采用一次彻底切换，独立 Canvas 接管画布业务、持久化和实时协作，调用方统一迁到目标合同。现行部署见[总体架构](../../ARCHITECTURE.md)。
+2026-12-09 确认的首要目标是 Canvas 自己提供 MCP，由 Agent 按创作意图自主读写画布。采用一次彻底切换，独立 Canvas 接管画布业务、持久化和实时协作，调用方统一迁到目标合同。现行部署见[总体架构](../../../ARCHITECTURE.md)。
 
-隔离验收使用两个 PostgreSQL 库。Agent 通过专用 Grant 直连独立 Go Canvas，`create_scene` 的节点和调用回执只写 Canvas 库，Chrome 中的编辑器收到增量，刷新后读回同一节点。Backend 的项目准备态、发布和失败补偿经 Canvas gRPC 回执收敛，撤权事务写原始 outbox 事件，Canvas 提升水位后 Backend 记录确认。真实 Kafka 验证了项目创建和撤权事件在处理失败后按原位重放。媒体永久清理 Worker 在删除前等待 Canvas 屏障，取消和删除结果未知沿原任务恢复。 [本地联调](../../../canvas/README.md)
+隔离验收使用两个 PostgreSQL 库。Agent 通过专用 Grant 直连独立 Go Canvas，`create_scene` 的节点和调用回执只写 Canvas 库，Chrome 中的编辑器收到增量，刷新后读回同一节点。Backend 的项目准备态、发布和失败补偿经 Canvas gRPC 回执收敛，撤权事务写原始 outbox 事件，Canvas 提升水位后 Backend 记录确认。真实 Kafka 验证了项目创建和撤权事件在处理失败后按原位重放。媒体永久清理 Worker 在删除前等待 Canvas 屏障，取消和删除结果未知沿原任务恢复。 [本地联调](../../../../canvas/README.md)
 
-离线搬迁工具已在双库中验证主画布绑定、图、检查点、历史和 MCP 回执的复制校验。Chrome 通过正式登录接口进入 Next.js 的 `/canvas`，打开迁移后的节点并刷新读回。产品的画布列表、创建、查看、改名和删除入口已接到独立库，浏览器验证了创建与删除的幂等重放。 [搬迁命令](../../../canvas/README.md#存量画布离线搬迁)
+离线搬迁工具已在双库中验证主画布绑定、图、检查点、历史和 MCP 回执的复制校验。Chrome 通过正式登录接口进入 Next.js 的 `/canvas`，打开迁移后的节点并刷新读回。产品的画布列表、创建、查看、改名和删除入口已接到独立库，浏览器验证了创建与删除的幂等重放。 [搬迁命令](../../../../canvas/README.md#存量画布离线搬迁)
 
 独立模式由 Canvas 单独提供文档、定位、助手会话、导演草稿、实时连接和 MCP。邀请、历史项目创建回执及画布任务列表通过内部 gRPC 查询画布归属，团队成员关系、创建回执和任务仍由 Backend 管理。Chrome 已验证受邀账号从 `/invitations` 接受邀请、进入团队画布并完成实时同步。
 
@@ -25,9 +25,9 @@ status: migrating
 
 资产创建先保存项目准备记录和模板标识。Canvas 在登记事务中写入主画布、模板图和原始回执，Backend 收到确认后发布项目。重复请求核对原始请求摘要。主画布改名和回收执行项目命令，子画布改名与删除及个人收藏由 Canvas 持久化。跨库批量操作按单项回执恢复，不能依赖 Backend 事务回滚已确认的远程写入。
 
-项目复制由 Backend 锁定任务，校验主体、素材、目标归属和预算。Canvas 在冻结时复核图摘要，复制时核对清单，登记目标项目，并在一个事务中保存图和复制回执。项目发布前核对映射后的主画布。回收站到期后，Backend 锁定删除版本和到期任务，Canvas 按登记身份清除协作历史、图和私有编辑数据，允许相同任务重试。参考[复制实现](../../../backend/internal/creation/canvas/adapter/postgres/service_copy.go)和[到期清理](../../../backend/internal/app/canvas/retention.go)。
+项目复制由 Backend 锁定任务，校验主体、素材、目标归属和预算。Canvas 在冻结时复核图摘要，复制时核对清单，登记目标项目，并在一个事务中保存图和复制回执。项目发布前核对映射后的主画布。回收站到期后，Backend 锁定删除版本和到期任务，Canvas 按登记身份清除协作历史、图和私有编辑数据，允许相同任务重试。参考[复制实现](../../../../backend/internal/creation/canvas/adapter/postgres/service_copy.go)和[到期清理](../../../../backend/internal/app/canvas/retention.go)。
 
-生成和分镜交付传递业务操作、文档版本和协作序号。Canvas 执行 Yjs 候选计算，使用原始命令标识与请求摘要核对重放。编辑器文件与节点素材一同替换时，校验变更前后的素材事实，提交时复核回收屏障。外部生成和费用结算保留在原任务，交付重试不能再次触发生成。参考[交付接口](../../../backend/internal/app/canvas/production.go)。
+生成和分镜交付传递业务操作、文档版本和协作序号。Canvas 执行 Yjs 候选计算，使用原始命令标识与请求摘要核对重放。编辑器文件与节点素材一同替换时，校验变更前后的素材事实，提交时复核回收屏障。外部生成和费用结算保留在原任务，交付重试不能再次触发生成。参考[交付接口](../../../../backend/internal/app/canvas/production.go)。
 
 隔离验收在合成测试库临时移走 Backend 的旧画布 schema，结束后恢复。真实 Chrome 覆盖登录、资产命令、发起复制、参考素材移除、提示词保存、刷新及邀请。复制发布、清理、分镜卡片和素材替换通过实际 Worker 或内部 RPC 验证。测试未调用收费模型。生产切换仍要求源库停写、事件投递完成、TLS 及权限核验、全链路部署验收和独立授权。
 
@@ -35,10 +35,10 @@ status: migrating
 
 | 目标 | 完成条件 | 规格来源 |
 | --- | --- | --- |
-| Agent 自主操作画布 | Agent 注册 Canvas MCP 后按任务选择工具，能创建节点、分组和连线，也能读取和增量修改；提交后编辑器实时看到结果 | [Agent 服务需求](../../archive/legacy-docs/requirement/33-Agent服务架构重构与技术选型需求.md) · [Agent MCP 设计](../../archive/legacy-docs/design/53-Agent推理链路与工具调用及MCP与RAG协同设计.md#441-官方-mcp-会话管理与独立-canvas-mcp-服务mcpmodule) |
-| 单一数据权威 | Canvas 独占文档、节点、修订、协作历史及回执。Backend 通过 gRPC 访问，Agent 通过 MCP 访问。两个入口使用同一套领域规则与提交事务 | [项目创建需求](../../archive/legacy-docs/requirement/07-项目与画布创建原始需求.md) · [画布数据需求](../../archive/legacy-docs/requirement/08-画布数据库持久化与DAG需求.md) |
-| 独立部署与扩容 | Canvas 服务与 Backend 分别发布、扩容和恢复。协作连接、提交与 Yjs CRDT 作为 Canvas 服务部署和扩容 | [实时同步需求](../../archive/legacy-docs/requirement/09-画布WebSocket实时同步需求.md) · [协作编辑需求](../../archive/legacy-docs/requirement/10-画布协作编辑需求.md) |
-| 一次切换 | 新版 Frontend、Backend、Agent 与 Canvas 同批切换。旧接口、工具别名、数据写路径和配置回退同批退役。已保存画布、产品历史和仍有业务用途的提交结果离线迁入目标结构 | [PRD06](../../archive/legacy-docs/prd/06-项目与画布创建及继续创作.md) · [PRD07](../../archive/legacy-docs/prd/07-画布数据库持久化与DAG.md) · [PRD09](../../archive/legacy-docs/prd/09-画布协作编辑.md) |
+| Agent 自主操作画布 | Agent 注册 Canvas MCP 后按任务选择工具，能创建节点、分组和连线，也能读取和增量修改；提交后编辑器实时看到结果 | [Agent 服务需求](../../02-Agent运行时/requirement/01-Agent服务架构重构与技术选型需求.md) · [Agent MCP 设计](../../../archive/legacy-docs/design/53-Agent推理链路与工具调用及MCP与RAG协同设计.md#441-官方-mcp-会话管理与独立-canvas-mcp-服务mcpmodule) |
+| 单一数据权威 | Canvas 独占文档、节点、修订、协作历史及回执。Backend 通过 gRPC 访问，Agent 通过 MCP 访问。两个入口使用同一套领域规则与提交事务 | [项目创建需求](../../../archive/legacy-docs/requirement/07-项目与画布创建原始需求.md) · [画布数据需求](../../../archive/legacy-docs/requirement/08-画布数据库持久化与DAG需求.md) |
+| 独立部署与扩容 | Canvas 服务与 Backend 分别发布、扩容和恢复。协作连接、提交与 Yjs CRDT 作为 Canvas 服务部署和扩容 | [实时同步需求](../../../archive/legacy-docs/requirement/09-画布WebSocket实时同步需求.md) · [协作编辑需求](../../../archive/legacy-docs/requirement/10-画布协作编辑需求.md) |
+| 一次切换 | 新版 Frontend、Backend、Agent 与 Canvas 同批切换。旧接口、工具别名、数据写路径和配置回退同批退役。已保存画布、产品历史和仍有业务用途的提交结果离线迁入目标结构 | [PRD06](../../../archive/legacy-docs/prd/06-项目与画布创建及继续创作.md) · [PRD07](../../../archive/legacy-docs/prd/07-画布数据库持久化与DAG.md) · [PRD09](../../../archive/legacy-docs/prd/09-画布协作编辑.md) |
 
 现行实现中，Backend 拥有 Go 画布存储与 MCP，现有 `canvas` 容器仅计算候选。创建项目、复制、Agent 证据和统计涉及直接读取画布表。迁移要把领域实现和调用者一起改到新所有者。 [现行 MCP](https://github.com/StephenQiu30/glowloom/blob/c811361a4d1407fd24c4101df0a07a3622839d92/backend/internal/agent/adapter/http/mcp.go#L364-L482) · [接受事务](https://github.com/StephenQiu30/glowloom/blob/c811361a4d1407fd24c4101df0a07a3622839d92/backend/internal/creation/canvas/adapter/postgres/yjs.go) · [项目创建](https://github.com/StephenQiu30/glowloom/blob/c811361a4d1407fd24c4101df0a07a3622839d92/backend/internal/creation/workspace/adapter/postgres/create_project.go)
 
@@ -115,7 +115,7 @@ Canvas 增加两条内部 gRPC 调用方向的专用凭据，接入现有部署�
 2. **Canvas 持久确认后关闭在途写入窗口。** Backend 复用账号凭据版本、会话撤销事实、团队及成员 `auth_epoch`、项目权限状态版本和 Agent 运行授权版本，将受影响范围与版本在撤权事务中写入 outbox。事务提交后通过 gRPC 请求 Canvas 确认，现有 outbox 经 Kafka 投递同一失效动作，两条路径按原事件 ID 进入同一个幂等处理器。Canvas 用单调的失效水位与本地短事务内的画布提交串行化。写入在候选计算完成后回源复核，随后在提交事务中校验全部相关授权范围的版本、有效期和文档基线。失效事务先落库时，已经通过远程检查的旧写入也会被拒绝。写入先落库时，其回执记录为 Canvas 撤权确认前已完成的在途操作。
 3. **成功回执对应明确的完成条件。** Canvas 撤权完成以持久失效回执为准。Backend 已拒发新授权但 Canvas 尚未确认时，治理结果显示画布撤权处理中并继续对账。会话注销即时关闭 Backend 侧会话。Canvas 关闭或降级失效订阅，未发送的数据丢弃，已经发送的网络帧无需重传或回收。恢复 Canvas 数据库时，先按 Backend 当前权限与撤权记录补齐失效水位，再恢复服务。
 
-Canvas 的权限检查按具体动作区分读、写、历史、系统操作。运行角色和 Skill 白名单负责筛选可发现工具。提交必须通过 Backend 当前权限与 Canvas 本地状态的校验。 [即时撤权规格](../../archive/legacy-docs/requirement/02-用户系统需求.md) · [持续连接授权规格](../../archive/legacy-docs/requirement/09-画布WebSocket实时同步需求.md) · [团队成员代次](https://github.com/StephenQiu30/glowloom/blob/c811361a4d1407fd24c4101df0a07a3622839d92/backend/internal/creation/workspace/adapter/postgres/team.go#L196-L211)
+Canvas 的权限检查按具体动作区分读、写、历史、系统操作。运行角色和 Skill 白名单负责筛选可发现工具。提交必须通过 Backend 当前权限与 Canvas 本地状态的校验。 [即时撤权规格](../../../archive/legacy-docs/requirement/02-用户系统需求.md) · [持续连接授权规格](../../../archive/legacy-docs/requirement/09-画布WebSocket实时同步需求.md) · [团队成员代次](https://github.com/StephenQiu30/glowloom/blob/c811361a4d1407fd24c4101df0a07a3622839d92/backend/internal/creation/workspace/adapter/postgres/team.go#L196-L211)
 
 #### 4.3.3 项目创建失败与恢复
 
@@ -147,7 +147,7 @@ Backend 内按画布生命周期、文档查询与业务动作调用一套类型
 
 ### 4.5 容量验证
 
-分别测量 Canvas 连接与发送队列、Yjs 候选计算、数据库事务、回执 p95、远端可见延迟与 WAL，按图大小和在线连接数比较。优先在既有文档上量化可扩容进程和数据库成本。用现有 2,000 节点基准对照，避免把传输减量直接算成保存提速。 [性能基线](../../archive/legacy-docs/plan/23-无限画布一致性改造实施计划.md#增量下行与周期检查点验证2026-12-05)
+分别测量 Canvas 连接与发送队列、Yjs 候选计算、数据库事务、回执 p95、远端可见延迟与 WAL，按图大小和在线连接数比较。优先在既有文档上量化可扩容进程和数据库成本。用现有 2,000 节点基准对照，避免把传输减量直接算成保存提速。 [性能基线](../../../archive/legacy-docs/plan/23-无限画布一致性改造实施计划.md#增量下行与周期检查点验证2026-12-05)
 
 ### 4.6 Canvas MCP 与 Agent 自主调用
 
@@ -167,7 +167,7 @@ Canvas 以受信内部 Streamable HTTP 提供 MCP。Agent 注册一个 `canvas` 
 
 #### 4.6.1 写入回执和场景交付
 
-[Canvas MCP](../../../backend/internal/agent/adapter/http/canvas_service_mcp.go) 通过现有 `glowloom.dev/capability` 声明版本、效果和重放语义。写入前，Agent 在原步骤的操作检查点保存 `owner=canvas`、调用 ID、输入摘要与版本。Go 校验授权、提交成功后通过 `glowloom.dev/receipt` 返回回执身份。未指定 owner 的旧检查点沿用原业务回查路径。
+[Canvas MCP](../../../../backend/internal/agent/adapter/http/canvas_service_mcp.go) 通过现有 `glowloom.dev/capability` 声明版本、效果和重放语义。写入前，Agent 在原步骤的操作检查点保存 `owner=canvas`、调用 ID、输入摘要与版本。Go 校验授权、提交成功后通过 `glowloom.dev/receipt` 返回回执身份。未指定 owner 的旧检查点沿用原业务回查路径。
 
 当写入响应丢失或租约中断时，Agent 使用新的 Canvas Grant，按 MCP `resources/read` 读取 `glowloom://canvas/receipts/{call_id}/{input_hash}`。这是内部 v1 查询资源，不出现在模型工具列表。服务按当前 Run、提交、画布和项目权限查原记录，核对操作类型、合同版本及输入摘要。失败时保留未确认状态，禁止自动重放写入。旧调用方仍可按原方式传入 `operation_id`。旧服务不支持回查时应先升级 Canvas，丢失响应后不得退回 Backend 查画布库。
 
@@ -186,9 +186,9 @@ Canvas 以受信内部 Streamable HTTP 提供 MCP。Agent 注册一个 `canvas` 
 
 | 决策 | 通过条件 | 对应验证 |
 | --- | --- | --- |
-| `DEC-CAN-SVC-01` / `02` | Backend 无画布私有表权限。仅 Canvas 实现画布领域。分别扩容 Canvas 与计算进程，关闭 Canvas 后非画布 API 正常 | [Plan17](../../archive/legacy-docs/plan/17-画布数据库持久化与DAG实施计划.md) · [Plan18](../../archive/legacy-docs/plan/18-画布WebSocket实时同步实施计划.md) |
-| `DEC-CAN-SVC-03` | 在新建项目两个事务之间注入超时、回执丢失、权限丢失和迟到重试，项目只发布一次。素材回收并发新增引用、恢复历史及跨库响应丢失时不会误删；物理部分删除沿原任务对账 | [PRD06](../../archive/legacy-docs/prd/06-项目与画布创建及继续创作.md) · [Plan44](../../archive/legacy-docs/plan/44-AI短剧制作多Agent编排执行计划.md) |
-| `DEC-CAN-SVC-04` / `05` | 验证服务凭据交叉拒绝、跨画布 Grant 拒绝、Canvas 失联时撤权仍拒发授权、撤权与提交两种先后顺序、失权后停止推送以及数据恢复不复活旧权限。旧路由、别名和旧协议同批退役 | [PRD01](../../archive/legacy-docs/prd/01-用户系统.md) · [Plan19](../../archive/legacy-docs/plan/19-画布Yjs协作编辑实施计划.md) · [Plan23](../../archive/legacy-docs/plan/23-无限画布一致性改造实施计划.md) |
-| `DEC-CAN-SVC-06` | 普通咨询、创建场景和增量修改分别验证 Agent 工具选择。创建指令通过真实 SDK 命中独立 Canvas，节点实时出现，其他用户的并发修改保留。丢回执重试只产生一份场景 | [PRD34](../../archive/legacy-docs/prd/34-Agent服务架构重构与技术选型.md) · [Plan43](../../archive/legacy-docs/plan/43-Agent服务Pi架构重构执行计划.md) |
+| `DEC-CAN-SVC-01` / `02` | Backend 无画布私有表权限。仅 Canvas 实现画布领域。分别扩容 Canvas 与计算进程，关闭 Canvas 后非画布 API 正常 | [Plan17](../../../archive/legacy-docs/plan/17-画布数据库持久化与DAG实施计划.md) · [Plan18](../../../archive/legacy-docs/plan/18-画布WebSocket实时同步实施计划.md) |
+| `DEC-CAN-SVC-03` | 在新建项目两个事务之间注入超时、回执丢失、权限丢失和迟到重试，项目只发布一次。素材回收并发新增引用、恢复历史及跨库响应丢失时不会误删；物理部分删除沿原任务对账 | [PRD06](../../../archive/legacy-docs/prd/06-项目与画布创建及继续创作.md) · [Plan44](../../../archive/legacy-docs/plan/44-AI短剧制作多Agent编排执行计划.md) |
+| `DEC-CAN-SVC-04` / `05` | 验证服务凭据交叉拒绝、跨画布 Grant 拒绝、Canvas 失联时撤权仍拒发授权、撤权与提交两种先后顺序、失权后停止推送以及数据恢复不复活旧权限。旧路由、别名和旧协议同批退役 | [PRD01](../../../archive/legacy-docs/prd/01-用户系统.md) · [Plan19](../../../archive/legacy-docs/plan/19-画布Yjs协作编辑实施计划.md) · [Plan23](../../../archive/legacy-docs/plan/23-无限画布一致性改造实施计划.md) |
+| `DEC-CAN-SVC-06` | 普通咨询、创建场景和增量修改分别验证 Agent 工具选择。创建指令通过真实 SDK 命中独立 Canvas，节点实时出现，其他用户的并发修改保留。丢回执重试只产生一份场景 | [PRD34](../../02-Agent运行时/prd/01-Agent服务架构重构与技术选型.md) · [Plan43](../../02-Agent运行时/plan/01-Agent服务Pi架构重构执行计划.md) |
 
 现有产品规格和历史实测作为行为基线。实际停写时长、恢复目标和容量结果在隔离演练后登记。

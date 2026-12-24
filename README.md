@@ -43,7 +43,7 @@ cd glowloom
 
 1. 可用的 PostgreSQL 18、Redis、Kafka、Temporal 与对象存储。项目资料由 Go 读取，Skill 与个人记忆在授权范围内做本地词法匹配。
 2. 按 [.env.example](.env.example) 填写依赖连接、身份与 Access 会话密钥、Agent 服务凭据、Canvas 的三个服务令牌及受限 DSN。模型接入还需要凭据加密与请求 MAC 密钥。
-3. 业务空库由管理员加载 [schema.sql](backend/db/schema.sql)，独立 Canvas 空库加载 [canvas.sql](backend/db/canvas.sql)。已有画布按[独立 Canvas 数据搬迁方案](workspace/content/03-Canvas画布服务/01-独立Canvas服务架构设计.md)离线搬迁并核对后再连接新库。
+3. 业务空库由管理员加载 [schema.sql](backend/db/schema.sql)，独立 Canvas 空库加载 [canvas.sql](backend/db/canvas.sql)。已有画布按[独立 Canvas 数据搬迁方案](workspace/content/03-Canvas画布服务/design/01-独立Canvas服务架构设计.md)离线搬迁并核对后再连接新库。
 
 发布随仓库维护的内置技能时，构建 Agent 并通过有权写入技能目录的运维连接执行离线同步。运行中的 Agent 动态读取已发布版本，创作入口根据项目上下文解析和锁定版本。
 
@@ -92,7 +92,7 @@ docker compose up -d --build --no-deps --wait frontend
 
 日常检查用 `docker compose ps`。基础设施状态用 `docker compose -f docker-compose-env.yml ps` 检查。两个项目通过 `GLOWLOOM_DOCKER_NETWORK` 指定的私有网络通信，基础设施维护独立的持久卷。
 
-独立 Canvas 的生产启动仍受服务端限制。公网切换条件见[独立 Canvas 发布设计](workspace/content/03-Canvas画布服务/01-独立Canvas服务架构设计.md)。
+独立 Canvas 的生产启动仍受服务端限制。公网切换条件见[独立 Canvas 发布设计](workspace/content/03-Canvas画布服务/design/01-独立Canvas服务架构设计.md)。
 
 <details>
 <summary>配置、数据库初始化与运行注意事项</summary>
@@ -169,7 +169,7 @@ canvas/        独立服务镜像与 Yjs 同构内核，启动 Go Canvas 与 Nes
 workspace/     官方 Fumadocs 知识库（正文在 content/）
 ```
 
-GitHub 仓库现名为 `StephenQiu30/glowloom`。后端保留根单 Go module `github.com/StephenQiu30/glowloom-server/backend`，唯一入口为 `backend/cmd/glowloom`，按 [设计47](workspace/content/04-Go核心服务/01-Go模块化单体架构与RPC集成设计.md) 组织模块化单体目录：
+GitHub 仓库现名为 `StephenQiu30/glowloom`。后端保留根单 Go module `github.com/StephenQiu30/glowloom-server/backend`，唯一入口为 `backend/cmd/glowloom`，按 [设计47](workspace/content/04-Go核心服务/design/01-Go模块化单体架构与RPC集成设计.md) 组织模块化单体目录：
 
 ```text
 backend/

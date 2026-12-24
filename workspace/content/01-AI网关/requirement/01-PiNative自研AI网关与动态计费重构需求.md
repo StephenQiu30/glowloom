@@ -2,7 +2,7 @@
 
 > 2026-12-24 · 本需求面向 Glowloom 类 OpenRouter 的自研 AI 网关完整重构，彻底收口旧版单线路核价与新统一网关并存的双轨遗留问题。
 >
-> **关联文档**：[主设计60 · Pi-Native 自研 AI 网关与动态计费架构设计](02-架构设计.md) · [产品交付 PRD45](03-产品与验收.md#aigw-ac) · [实施计划 Plan54](04-实施计划.md#aigw-tasks) · [设计54 · Agent 服务 AI 运行时网关与 Prisma 数据层设计](../02-Agent运行时/02-AI运行时网关与Prisma数据层设计.md) · [视觉规范 DESIGN](../../../DESIGN.md#管理表格)
+> **关联文档**：[主设计60 · Pi-Native 自研 AI 网关与动态计费架构设计](../design/01-PiNative自研AI网关与动态计费架构设计.md) · [产品交付 PRD45](../prd/01-PiNative自研AI网关与动态计费.md#aigw-ac) · [实施计划 Plan54](../plan/01-PiNative自研AI网关与动态计费实施计划.md#aigw-tasks) · [设计54 · Agent 服务 AI 运行时网关与 Prisma 数据层设计](../../02-Agent运行时/design/02-AI运行时网关与Prisma数据层设计.md) · [视觉规范 DESIGN](../../../../DESIGN.md#管理表格)
 
 ## 1. 背景、利益相关方、系统边界与问题证据
 
@@ -15,7 +15,7 @@ Glowloom 的 AI 网关承担全站对话、Agent 推理、生图、生视频、�
 1. **接入与验证过重**：管理员接入供应商后，无法做到“只填一个 API Key 即开箱可用”；所有核心模型被卡在“待核价 / 规则待适配 / 暂无生效线路”，且缺乏直观、秒级反馈的连通性测试。
 2. **多渠道路由名存实亡**：弹窗标题为“路由与定价”，但 `chat / image / video` 被 `releaseManaged` 屏蔽了多渠道优先级、权重与单线路启停配置；且平台销售价被强绑定到单条 `route_id`，导致多渠道主备切换与稳定定价冲突。
 3. **计费基准缺失与重复录入**：未提供平台级全局汇率与默认倍率配置，管理员每次配置美元模型都需要手动输入美元汇率及样本 Token 才能试算发布；平台业务基准（`1 积分 = 0.1 元`，即 `1 元 = 10 积分`，默认销售倍率 `1.1`）未在配置流中自动继承。
-4. **后台交互不符合规范且状态语义冲突**：管理表格外层已展示启用 `Switch`，弹窗内又重复定义“全局启用” `Switch`；表格行开关处于打开态却并排显示“不可用”；操作列使用宽文本按钮而非符合 [DESIGN.md](../../../DESIGN.md#管理表格) 规范的图标按钮。
+4. **后台交互不符合规范且状态语义冲突**：管理表格外层已展示启用 `Switch`，弹窗内又重复定义“全局启用” `Switch`；表格行开关处于打开态却并排显示“不可用”；操作列使用宽文本按钮而非符合 [DESIGN.md](../../../../DESIGN.md#管理表格) 规范的图标按钮。
 
 | 利益相关方 | 核心诉求 | 关注边界 |
 | --- | --- | --- |
@@ -31,11 +31,11 @@ Glowloom 的 AI 网关承担全站对话、Agent 推理、生图、生视频、�
   3. **一键接入与轻量验证**：填 API Key 即自动完成免费轻量鉴权、拉取/匹配模型目录、继承全局汇率与倍率并直接生效；提供按需的线路/Key 级 Smoke Test。
   4. **对外售价与底层采购解耦**：平台售价（`sale_tariff`）归属逻辑模型 `ai.logical_model`；采购成本（`purchase_tariff`）归属渠道线路 `ai.logical_model_route`；支持目录倍率、自定义单价（按 Token / 按张 / 按秒 / 按次）、上游透传与免扣费 4 种模式，修改即直接生效，不引入多版本定价包袱。
   5. **全仓单轨路由与计量闭环**：全仓仅保留 `agent/src/modules/gateway/route-selector.service.ts` 一套路由与号池调度引擎（Priority 主备、Weight 权重、Redis 滑动窗口 RPM/并发租约、精细冷却熔断），Go 仅负责下发候选计划与执行 `Quote → Hold → Settle → Usage Ledger` 闭环。
-  6. **管理后台重构与旧代码清退**：按 [DESIGN.md](../../../DESIGN.md#管理表格) 重构 `/admin/models` 列表、图标操作按钮、无重复开关的路由与定价 Dialog、全局计费设置弹窗与用量毛利看板；物理删除 `releaseManaged` 双轨及旧核价组件。
+  6. **管理后台重构与旧代码清退**：按 [DESIGN.md](../../../../DESIGN.md#管理表格) 重构 `/admin/models` 列表、图标操作按钮、无重复开关的路由与定价 Dialog、全局计费设置弹窗与用量毛利看板；物理删除 `releaseManaged` 双轨及旧核价组件。
 - **明确排除项（非目标）**：
   - 不重写已有金融级钱包账本（`ai.account / ai.hold / ai.money_event / ai.credit_grant_order / ai.credit_correction`）。
   - 不将 Go 账本事务迁移至 Node 服务（账本与权限始终由 Go Backend 唯一持有）。
-  - 不在本次范围内引入外部第三方支付渠道或会员充值体系改造（归属 [Plan32](../../archive/legacy-docs/plan/32-创作积分与会员权益实施计划.md)）。
+  - 不在本次范围内引入外部第三方支付渠道或会员充值体系改造（归属 [Plan32](../../../archive/legacy-docs/plan/32-创作积分与会员权益实施计划.md)）。
 
 ### 1.3 现状问题证据清单
 
@@ -53,11 +53,11 @@ Glowloom 的 AI 网关承担全站对话、Agent 推理、生图、生视频、�
 
 | 问题 ID | 解决思路与架构取舍 | 对应设计章节 | 确认状态 |
 | --- | --- | --- | --- |
-| `PROB-AIGW-01` | 彻底收口三轨分裂：全部运行时数据面（协议转发、Pi-AI 目录、轻量验证、号池与多渠道路由）统一收口到 `agent/src/modules/gateway/`（沿用 [设计54](../02-Agent运行时/02-AI运行时网关与Prisma数据层设计.md)）；Go 仅保留薄控制面配置与唯一金融账本，移除 `releaseManaged`、旧 `onboarding` 及 Go 侧重复的数据面执行路径。 | [设计60 §1、§2](02-架构设计.md#arch-overview) | 已确认（Agent 统一运行时网关 + Go 薄控制面与账本） |
-| `PROB-AIGW-02` | 平台售价（`sale_tariff_json`）归属逻辑模型，采购成本归属渠道线路；提供 4 种统一定价模式（目录倍率 / 自定义单价 / 上游透传 / 免费），由单一 `TariffEngine` 同时驱动 Quote、Hold、Settle。 | [设计60 §3](02-架构设计.md#pricing-engine) | 已确认 |
-| `PROB-AIGW-03` | 新增 `ai.gateway_billing_config` 持久化全局美元汇率（默认 `8.00`）与默认销售倍率（`1.1`），锚定 `1 积分 = 0.1 元`；供应商接入时只填 API Key 即自动轻量鉴权、同步匹配 `pi-ai` 目录与官方价、自动套用基准价并生效上线。 | [设计60 §2.2、§3.1](02-架构设计.md#zero-friction-onboarding) | 已确认（`1:10` 积分、`1:8` 汇率、`1.1` 倍率） |
-| `PROB-AIGW-04` | 严格对齐 [DESIGN.md](../../../DESIGN.md#管理表格)：操作列改为图标按钮打开 `shadcn Dialog`；移除弹窗内重复 `Switch`；表格区分“总开关”与“运行态 Badge”；弹窗拆为「路由与号池」「定价与积分」双 Tab，统一底部「保存并生效」。 | [设计60 §5](02-架构设计.md#admin-ui-contract) | 已确认 |
-| `PROB-AIGW-05` | 扩展 `ai.gateway_request` 与 `ai.gateway_attempt` 落库 `sale_micros / purchase_micros / margin_micros / usage_summary_json`，后台「请求与用量」支持按模型/渠道/Key/用户聚合统计与明细下钻。 | [设计60 §4](02-架构设计.md#telemetry-ledger) | 已确认 |
+| `PROB-AIGW-01` | 彻底收口三轨分裂：全部运行时数据面（协议转发、Pi-AI 目录、轻量验证、号池与多渠道路由）统一收口到 `agent/src/modules/gateway/`（沿用 [设计54](../../02-Agent运行时/design/02-AI运行时网关与Prisma数据层设计.md)）；Go 仅保留薄控制面配置与唯一金融账本，移除 `releaseManaged`、旧 `onboarding` 及 Go 侧重复的数据面执行路径。 | [设计60 §1、§2](../design/01-PiNative自研AI网关与动态计费架构设计.md#arch-overview) | 已确认（Agent 统一运行时网关 + Go 薄控制面与账本） |
+| `PROB-AIGW-02` | 平台售价（`sale_tariff_json`）归属逻辑模型，采购成本归属渠道线路；提供 4 种统一定价模式（目录倍率 / 自定义单价 / 上游透传 / 免费），由单一 `TariffEngine` 同时驱动 Quote、Hold、Settle。 | [设计60 §3](../design/01-PiNative自研AI网关与动态计费架构设计.md#pricing-engine) | 已确认 |
+| `PROB-AIGW-03` | 新增 `ai.gateway_billing_config` 持久化全局美元汇率（默认 `8.00`）与默认销售倍率（`1.1`），锚定 `1 积分 = 0.1 元`；供应商接入时只填 API Key 即自动轻量鉴权、同步匹配 `pi-ai` 目录与官方价、自动套用基准价并生效上线。 | [设计60 §2.2、§3.1](../design/01-PiNative自研AI网关与动态计费架构设计.md#zero-friction-onboarding) | 已确认（`1:10` 积分、`1:8` 汇率、`1.1` 倍率） |
+| `PROB-AIGW-04` | 严格对齐 [DESIGN.md](../../../../DESIGN.md#管理表格)：操作列改为图标按钮打开 `shadcn Dialog`；移除弹窗内重复 `Switch`；表格区分“总开关”与“运行态 Badge”；弹窗拆为「路由与号池」「定价与积分」双 Tab，统一底部「保存并生效」。 | [设计60 §5](../design/01-PiNative自研AI网关与动态计费架构设计.md#admin-ui-contract) | 已确认 |
+| `PROB-AIGW-05` | 扩展 `ai.gateway_request` 与 `ai.gateway_attempt` 落库 `sale_micros / purchase_micros / margin_micros / usage_summary_json`，后台「请求与用量」支持按模型/渠道/Key/用户聚合统计与明细下钻。 | [设计60 §4](../design/01-PiNative自研AI网关与动态计费架构设计.md#telemetry-ledger) | 已确认 |
 
 ---
 

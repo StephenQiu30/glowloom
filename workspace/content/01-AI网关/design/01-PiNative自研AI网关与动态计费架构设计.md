@@ -5,13 +5,13 @@ status: active
 
 # Pi-Native 自研 AI 网关与动态计费架构设计
 
-> 关联需求：[需求41 · Pi-Native 自研 AI 网关与动态计费重构需求](01-需求规格.md) · 关联产品：[PRD45 · Pi-Native 自研 AI 网关与动态计费](03-产品与验收.md#aigw-ac) · 关联计划：[Plan54 · Pi-Native 自研 AI 网关与动态计费实施计划](04-实施计划.md#aigw-tasks) · 关联设计：[设计54 · Agent 服务 AI 运行时网关与 Prisma 数据层设计](../02-Agent运行时/02-AI运行时网关与Prisma数据层设计.md) · 视觉规范：[DESIGN.md](../../../DESIGN.md#管理表格)
+> 关联需求：[需求41 · Pi-Native 自研 AI 网关与动态计费重构需求](../requirement/01-PiNative自研AI网关与动态计费重构需求.md) · 关联产品：[PRD45 · Pi-Native 自研 AI 网关与动态计费](../prd/01-PiNative自研AI网关与动态计费.md#aigw-ac) · 关联计划：[Plan54 · Pi-Native 自研 AI 网关与动态计费实施计划](../plan/01-PiNative自研AI网关与动态计费实施计划.md#aigw-tasks) · 关联设计：[设计54 · Agent 服务 AI 运行时网关与 Prisma 数据层设计](../../02-Agent运行时/design/02-AI运行时网关与Prisma数据层设计.md) · 视觉规范：[DESIGN.md](../../../../DESIGN.md#管理表格)
 
 <a id="arch-overview"></a>
 
 ## 1. 架构总览与服务职责边界
 
-本次重构遵循 [设计54](../02-Agent运行时/02-AI运行时网关与Prisma数据层设计.md) 的既定权威边界，采用 **「Agent 唯一 AI 运行时网关（`@earendil-works/pi-ai`）+ Go 极薄控制面与唯一金融账本」** 架构，彻底消灭“Go 一套路由 + Agent 一套路由 + 旧核价一套流程”的三轨历史债务。
+本次重构遵循 [设计54](../../02-Agent运行时/design/02-AI运行时网关与Prisma数据层设计.md) 的既定权威边界，采用 **「Agent 唯一 AI 运行时网关（`@earendil-works/pi-ai`）+ Go 极薄控制面与唯一金融账本」** 架构，彻底消灭“Go 一套路由 + Agent 一套路由 + 旧核价一套流程”的三轨历史债务。
 
 ```mermaid
 flowchart TB
@@ -214,7 +214,7 @@ type TariffSpec struct {
 
 ## 5. 管理后台信息架构与 UI 契约（对齐 DESIGN.md）
 
-严格遵守 [DESIGN.md §管理表格](../../../DESIGN.md#管理表格) 与 shadcn/ui 官方组件规范：
+严格遵守 [DESIGN.md §管理表格](../../../../DESIGN.md#管理表格) 与 shadcn/ui 官方组件规范：
 
 1. **顶部导航（3 个主 Tab + 1 个全局基准入口）**
    - 主页签：`供应商与号池` | `模型与路由` | `请求与用量`

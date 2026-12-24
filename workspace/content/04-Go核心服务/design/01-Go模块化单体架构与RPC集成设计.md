@@ -5,13 +5,13 @@ status: accepted
 
 # Go 模块化单体架构与 RPC 集成设计
 
-状态：已确认方向（RPC 方案 A 与保留 Kafka 已由 `SRC-GO-MONO-02` 确认）。唯一需求来源：[需求32：Go模块化单体架构改造需求](../../archive/legacy-docs/requirement/32-Go模块化单体架构改造需求.md#src-go-mono-01)。本设计自 2026-11-25 起替代原 Go 微服务拆分设计（已清理删除，历史见 Git）；实施进度与调度仍只在 [BACKLOG](../../../BACKLOG.md) 维护。
+状态：已确认方向（RPC 方案 A 与保留 Kafka 已由 `SRC-GO-MONO-02` 确认）。唯一需求来源：[需求32：Go模块化单体架构改造需求](../requirement/01-Go模块化单体架构改造需求.md#src-go-mono-01)。本设计自 2026-11-25 起替代原 Go 微服务拆分设计（已清理删除，历史见 Git）；实施进度与调度仍只在 [BACKLOG](../../../../BACKLOG.md) 维护。
 
-编码、HTTP 适配与持久化执行遵循[项目 Go、Gin 与 GORM 规范](../../PROJECT.md#go-engineering-standards)。本设计维护领域所有权、依赖方向和业务合同。
+编码、HTTP 适配与持久化执行遵循[项目 Go、Gin 与 GORM 规范](../../../PROJECT.md#go-engineering-standards)。本设计维护领域所有权、依赖方向和业务合同。
 
 ## 1. 设计目标、约束与对应规格
 
-需求来源为 [需求32](../../archive/legacy-docs/requirement/32-Go模块化单体架构改造需求.md)。
+需求来源为 [需求32](../requirement/01-Go模块化单体架构改造需求.md)。
 
 ### 概述
 Backend 以单进程承载 API、Worker 和 Relay，进程内跨域不变量使用同一业务库事务。独立 Canvas 与 Backend 共享 Go 二进制，使用不同启动角色与数据库。跨库变更通过受权 RPC、幂等回执和事件协调。
@@ -30,11 +30,11 @@ Backend 以单进程承载 API、Worker 和 Relay，进程内跨域不变量使�
 ### 背景与约束
 <a id="31-当前架构冗余事实"></a>
 
-合并前的依赖和迁移依据见[选型存档](../../archive/legacy-docs/operations/05-架构与选型存档.md)。
+合并前的依赖和迁移依据见[选型存档](../../../archive/legacy-docs/operations/05-架构与选型存档.md)。
 
 #### 3.2 不可绕过的约束
 
-1. **Google Go 规范**：所有 Go 代码继续遵循 [后端规范](../../../backend/AGENTS.md) 中的 Google Go Style Guide / Decisions / Best Practices 与 `adapter → application → domain` 单向依赖。
+1. **Google Go 规范**：所有 Go 代码继续遵循 [后端规范](../../../../backend/AGENTS.md) 中的 Google Go Style Guide / Decisions / Best Practices 与 `adapter → application → domain` 单向依赖。
 2. **数据库结构**：业务库和独立画布库分别由 `backend/db/schema.sql` 和 `backend/db/canvas.sql` 加载所属模块，`backend/db/data.sql` 是唯一公共种子；严禁 `migrations/` 目录、自动迁移框架与运行时 DDL。
 3. **前端与公共合同不变**：浏览器仍经前端同站代理访问 `/api`、SSE 与 WebSocket；公共 OpenAPI 继续沿用 `swag` → `@umijs/openapi` 生成 `frontend/src/api/`。
 4. **独立 Node 运行时保留**：`canvas/`（Yjs 协作内核）与 `agent/`（Pi Agent 服务）的语言与状态所有权不变，Go 不重写 Yjs 或 Pi，不监督 Node 进程。
@@ -50,7 +50,7 @@ Backend 以单进程承载 API、Worker 和 Relay，进程内跨域不变量使�
 #### 4.2 非目标
 
 - 不将 `canvas/`、`agent/` 或 `workspace/` 重写为 Go。
-- 不改变既有产品功能范围、页面交互（[DESIGN](../../../DESIGN.md)）或前端公开 `/api` 语义。
+- 不改变既有产品功能范围、页面交互（[DESIGN](../../../../DESIGN.md)）或前端公开 `/api` 语义。
 - 不在本次文档阶段直接修改源码、数据库结构或执行线上部署。
 
 ### 价值
@@ -77,7 +77,7 @@ Backend 以单进程承载 API、Worker 和 Relay，进程内跨域不变量使�
 <a id="75-不重复造轮子开源稳定组件库与工具集选型"></a>
 <a id="72-清理的微服务冗余清单"></a>
 
-历史工具比较与容器退役清单见[选型存档](../../archive/legacy-docs/operations/05-架构与选型存档.md)。
+历史工具比较与容器退役清单见[选型存档](../../../archive/legacy-docs/operations/05-架构与选型存档.md)。
 
 ## 4. 详细设计
 
@@ -219,17 +219,17 @@ Workspace 维护项目默认模型的持久映射及修订。设置读取和报�
 
 Workspace 持有创作空间的活跃项目和历史可读项目判定。网关校验会话或 Worker 凭证后，在原事务锁定项目。归档项目保留历史只读访问。个人历史列表沿用 Workspace 的同一可读项目条件，在排序和分页前筛选。
 
-Evidence 复用当前项目、来源发布、版本与权限判定，组合剧本模块的出场查询和授权原文。归档和恢复沿用 Workspace 状态，历史回执不能恢复已撤回来源。见 [设计50](../../archive/legacy-docs/design/50-创作项目知识库设计.md#subject-occurrence)。
+Evidence 复用当前项目、来源发布、版本与权限判定，组合剧本模块的出场查询和授权原文。归档和恢复沿用 Workspace 状态，历史回执不能恢复已撤回来源。见 [设计50](../../../archive/legacy-docs/design/50-创作项目知识库设计.md#subject-occurrence)。
 
-Media Tool 提供[深度引用的清理判定](../../archive/legacy-docs/design/08-文件上传服务调研与架构设计.md#720-与现有对象的关系)，Media 负责存储锁、位置状态和清理流程。Go 域依赖门禁禁止任何环路。
+Media Tool 提供[深度引用的清理判定](../../../archive/legacy-docs/design/08-文件上传服务调研与架构设计.md#720-与现有对象的关系)，Media 负责存储锁、位置状态和清理流程。Go 域依赖门禁禁止任何环路。
 
 #### 7.4 Go 单体与 Canvas / Agent 的 RPC 集成设计
 
-[CanvasLifecycle](../../../backend/api/proto/glowloom/canvas/lifecycle.proto) 处理独立画布生命周期。Canvas 经 [CanvasAuthority](../../../backend/api/proto/glowloom/canvas/authority.proto) 向 Backend 回查权限。计算候选的 CanvasRuntime 不负责业务提交。具体合同见[设计59](../03-Canvas画布服务/01-独立Canvas服务架构设计.md)。
+[CanvasLifecycle](../../../../backend/api/proto/glowloom/canvas/lifecycle.proto) 处理独立画布生命周期。Canvas 经 [CanvasAuthority](../../../../backend/api/proto/glowloom/canvas/authority.proto) 向 Backend 回查权限。计算候选的 CanvasRuntime 不负责业务提交。具体合同见[设计59](../../03-Canvas画布服务/design/01-独立Canvas服务架构设计.md)。
 
 ##### 7.4.1 RPC 协议与工具链选型（已确认：方案 A）
 
-已由 [SRC-GO-MONO-02](../../archive/legacy-docs/requirement/32-Go模块化单体架构改造需求.md#src-go-mono-02) 确认采用 **方案 A（标准 gRPC + Protobuf + Buf）**：
+已由 [SRC-GO-MONO-02](../requirement/01-Go模块化单体架构改造需求.md#src-go-mono-02) 确认采用 **方案 A（标准 gRPC + Protobuf + Buf）**：
 
 - **Go 侧**：复用仓库已有的 `google.golang.org/grpc` + `google.golang.org/protobuf` + 官方 `otelgrpc` 拦截器。
 - **Node.js 侧**使用 `@grpc/grpc-js` 与 `@grpc/proto-loader` 读取同一份 Protobuf 定义，服务入口以显式构造函数装配。
@@ -245,15 +245,15 @@ Media Tool 提供[深度引用的清理判定](../../archive/legacy-docs/design/
 
 通过 `backend/api/proto/glowloom/canvas/runtime.proto` 维护 `Initialize`、`Prepare`、`Rename`、`Commands` 与 `CheckHealth`。计算请求的 `payload_json` 承载候选参数，`Prepare` 支持单独的 `update_bytes`。计算响应由 `payload_json`、错误代码和确定性标志组成。请求和响应字段以 Protobuf 定义为准。
 
-Compose 使用 Canvas gRPC `:4402`。Fastify 通过 `:4400` 提供 HTTP 健康检查及已使用的内部 JSON 兼容路由。计算调用共享 Bearer 校验和并发门禁。兼容接口停用以调用方和部署核验为前置条件。画布运行实现见[协作编辑设计](../../archive/legacy-docs/design/17-画布Yjs协作编辑设计.md)。
+Compose 使用 Canvas gRPC `:4402`。Fastify 通过 `:4400` 提供 HTTP 健康检查及已使用的内部 JSON 兼容路由。计算调用共享 Bearer 校验和并发门禁。兼容接口停用以调用方和部署核验为前置条件。画布运行实现见[协作编辑设计](../../../archive/legacy-docs/design/17-画布Yjs协作编辑设计.md)。
 
 ##### 7.4.3 Go ↔ Agent 双向 RPC 合同
 
-Go 调 Agent 的 gRPC 入口和 `StreamRunEvents` 契约，以及 Agent 调 Go 使用的 gRPC、MCP 和模型网关，由 [Agent 运行设计](../02-Agent运行时/01-Pi架构与技术选型设计.md#73-跨服务协议设计已确认方向字段细化为设计建议)维护。浏览器继续使用对外 HTTP 与 SSE。
+Go 调 Agent 的 gRPC 入口和 `StreamRunEvents` 契约，以及 Agent 调 Go 使用的 gRPC、MCP 和模型网关，由 [Agent 运行设计](../../02-Agent运行时/design/01-Pi架构与技术选型设计.md#73-跨服务协议设计已确认方向字段细化为设计建议)维护。浏览器继续使用对外 HTTP 与 SSE。
 
 #### 7.6 精简后的部署与开发拓扑
 
-服务、端口与迁移边界见[当前部署拓扑](../../ARCHITECTURE.md#3-当前部署拓扑)。
+服务、端口与迁移边界见[当前部署拓扑](../../../ARCHITECTURE.md#3-当前部署拓扑)。
 
 ## 5. 异常、风险与恢复
 
@@ -261,7 +261,7 @@ Go 调 Agent 的 gRPC 入口和 `StreamRunEvents` 契约，以及 Agent 调 Go �
 
 ## 6. 技术验证
 
-按 FR-GOMO 和 NFR-GOMO 验证单体入口、依赖方向、真实 RPC、生成链及事务回归。 产品验收见 [PRD33](../../archive/legacy-docs/prd/33-Go模块化单体架构改造.md)，步骤及实际证据见 [Plan42](../../archive/legacy-docs/plan/42-Go模块化单体架构改造执行计划.md)。
+按 FR-GOMO 和 NFR-GOMO 验证单体入口、依赖方向、真实 RPC、生成链及事务回归。 产品验收见 [PRD33](../prd/01-Go模块化单体架构改造.md)，步骤及实际证据见 [Plan42](../plan/01-Go模块化单体架构改造执行计划.md)。
 
 #### 8.1 分阶段演进门禁
 
@@ -286,6 +286,6 @@ Go 调 Agent 的 gRPC 入口和 `StreamRunEvents` 契约，以及 Agent 调 Go �
 | CASE-GOMO-07 | 运行全量依赖方向门禁与 `golangci-lint`             | 零反向依赖（`domain` 零框架/Proto 依赖）、零 Wire 残留、lint 0 issues |
 | CASE-GOMO-08 | 解析并启动精简后的 5 服务 Docker Compose           | 无健康依赖环，无废弃容器与环境变量，前端 `1122` 端到端可用          |
 
-具体任务拆解与验证步骤见 [PRD33](../../archive/legacy-docs/prd/33-Go模块化单体架构改造.md) 与 [Plan42](../../archive/legacy-docs/plan/42-Go模块化单体架构改造执行计划.md)。
+具体任务拆解与验证步骤见 [PRD33](../prd/01-Go模块化单体架构改造.md) 与 [Plan42](../plan/01-Go模块化单体架构改造执行计划.md)。
 
-[原始需求32](../../archive/legacy-docs/requirement/32-Go模块化单体架构改造需求.md) · [技术设计导航](../index.mdx) · [知识库索引](../index.mdx)
+[原始需求32](../requirement/01-Go模块化单体架构改造需求.md) · [技术设计导航](../../index.mdx) · [知识库索引](../../index.mdx)

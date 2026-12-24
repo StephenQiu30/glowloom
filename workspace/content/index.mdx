@@ -1,31 +1,36 @@
 ---
 title: Glowloom Workspace
-description: 织光（Glowloom）中文模块化架构设计、需求、验收与实施文档中心
+description: 织光（Glowloom）中文模块化文档中心（外层业务模块 × 内层 Requirement → Design → PRD → Plan 生命周期）
 ---
 
 # Glowloom 模块化文档中心
 
-外层按**中文编号业务模块（`01-AI网关`、`02-Agent运行时`…）**组织，每个模块内统一沿 `需求规格 → 架构设计 → 产品与验收 → 实施计划` 自包含闭环；历史文档已归档至 `workspace/archive/`。
+外层按**中文编号业务模块（`01-AI网关`、`02-Agent运行时`…）**组织，每个模块内完整保留 **`requirement → design → prd → plan`** 软件工程生命周期链路；历史阶段文档已归档至 `workspace/archive/`。
 
 ## 01 · AI 网关
 
-- [01 · 需求规格](01-AI网关/01-需求规格.md)
-- [02 · 架构设计](01-AI网关/02-架构设计.md)
-- [03 · 产品与验收](01-AI网关/03-产品与验收.md)
-- [04 · 实施计划](01-AI网关/04-实施计划.md)
+- 需求：[01 · Pi-Native 自研 AI 网关与动态计费重构需求](01-AI网关/requirement/01-PiNative自研AI网关与动态计费重构需求.md)
+- 设计：[01 · Pi-Native 自研 AI 网关与动态计费架构设计](01-AI网关/design/01-PiNative自研AI网关与动态计费架构设计.md)
+- 验收：[01 · Pi-Native 自研 AI 网关与动态计费](01-AI网关/prd/01-PiNative自研AI网关与动态计费.md)
+- 计划：[01 · Pi-Native 自研 AI 网关与动态计费实施计划](01-AI网关/plan/01-PiNative自研AI网关与动态计费实施计划.md)
 
 ## 02 · Agent 运行时
 
-- [01 · Pi 架构与技术选型设计](02-Agent运行时/01-Pi架构与技术选型设计.md)
-- [02 · AI 运行时网关与 Prisma 数据层设计](02-Agent运行时/02-AI运行时网关与Prisma数据层设计.md)
+- 需求：[01 · Agent 服务架构重构与技术选型需求](02-Agent运行时/requirement/01-Agent服务架构重构与技术选型需求.md)
+- 设计：[01 · Pi 架构与技术选型设计](02-Agent运行时/design/01-Pi架构与技术选型设计.md) · [02 · AI 运行时网关与 Prisma 数据层设计](02-Agent运行时/design/02-AI运行时网关与Prisma数据层设计.md)
+- 验收：[01 · Agent 服务架构重构与技术选型](02-Agent运行时/prd/01-Agent服务架构重构与技术选型.md)
+- 计划：[01 · Agent 服务 Pi 架构重构执行计划](02-Agent运行时/plan/01-Agent服务Pi架构重构执行计划.md)
 
 ## 03 · Canvas 画布服务
 
-- [01 · 独立 Canvas 服务架构设计](03-Canvas画布服务/01-独立Canvas服务架构设计.md)
+- 设计：[01 · 独立 Canvas 服务架构设计](03-Canvas画布服务/design/01-独立Canvas服务架构设计.md)
 
 ## 04 · Go 核心服务
 
-- [01 · Go 模块化单体架构与 RPC 集成设计](04-Go核心服务/01-Go模块化单体架构与RPC集成设计.md)
+- 需求：[01 · Go 模块化单体架构改造需求](04-Go核心服务/requirement/01-Go模块化单体架构改造需求.md)
+- 设计：[01 · Go 模块化单体架构与 RPC 集成设计](04-Go核心服务/design/01-Go模块化单体架构与RPC集成设计.md)
+- 验收：[01 · Go 模块化单体架构改造](04-Go核心服务/prd/01-Go模块化单体架构改造.md)
+- 计划：[01 · Go 模块化单体架构改造执行计划](04-Go核心服务/plan/01-Go模块化单体架构改造执行计划.md)
 
 ## 05 · 运维与治理
 
