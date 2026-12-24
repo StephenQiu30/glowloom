@@ -340,17 +340,17 @@ type TariffSpec struct {
 
 // LogicalModel is the single creator/SDK/Agent-facing model entry.
 type LogicalModel struct {
-	ID                 uuid.UUID   `json:"id"`
-	Code               string      `json:"code"`
-	Name               string      `json:"name"`
-	Icon               string      `json:"icon,omitempty"`
-	Description        string      `json:"description,omitempty"`
-	Capability         Capability  `json:"capability"`
-	Enabled            bool        `json:"enabled"`
-	SortOrder          int         `json:"sort_order"`
-	ActiveRevisionID   *uuid.UUID  `json:"active_revision_id,omitempty"`
-	LegacyModelIDs     []string    `json:"legacy_model_ids,omitempty"`
-	PricingMode        PricingMode `json:"pricing_mode,omitempty"`
+	ID               uuid.UUID   `json:"id"`
+	Code             string      `json:"code"`
+	Name             string      `json:"name"`
+	Icon             string      `json:"icon,omitempty"`
+	Description      string      `json:"description,omitempty"`
+	Capability       Capability  `json:"capability"`
+	Enabled          bool        `json:"enabled"`
+	SortOrder        int         `json:"sort_order"`
+	ActiveRevisionID *uuid.UUID  `json:"active_revision_id,omitempty"`
+	LegacyModelIDs   []string    `json:"legacy_model_ids,omitempty"`
+	PricingMode      PricingMode `json:"pricing_mode,omitempty"`
 	SaleMultiplier   string      `json:"sale_multiplier,omitempty"`
 	SaleTariff       *TariffSpec `json:"sale_tariff,omitempty"`
 	PricingReady     bool        `json:"pricing_ready"`

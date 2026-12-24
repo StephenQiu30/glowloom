@@ -78,11 +78,11 @@ type GatewayQuoteResponse struct {
 	ModelCode           string `json:"model_code"`
 	Currency            string `json:"currency"`
 	SaleMicros          int64  `json:"sale_micros"`
-	Credits            int64  `json:"credits"`
-	EffectiveFX        string `json:"effective_fx"`
+	Credits             int64  `json:"credits"`
+	EffectiveFX         string `json:"effective_fx"`
 	EffectiveMultiplier string `json:"effective_multiplier"`
-	DisplayUnitSummary string `json:"display_unit_summary"`
-	Deterministic      bool   `json:"deterministic"`
+	DisplayUnitSummary  string `json:"display_unit_summary"`
+	Deterministic       bool   `json:"deterministic"`
 }
 
 func (h *HTTPHandler) getBillingConfig(c *gin.Context) {

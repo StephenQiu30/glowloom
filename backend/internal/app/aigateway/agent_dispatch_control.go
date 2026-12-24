@@ -22,9 +22,9 @@ import (
 	pg "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/postgres"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
-	agentpb "github.com/StephenQiu30/glowloom-server/backend/internal/gen/agent"
 	gwcatalog "github.com/StephenQiu30/glowloom-server/backend/internal/gateway/catalog"
 	gwmodel "github.com/StephenQiu30/glowloom-server/backend/internal/gateway/model"
+	agentpb "github.com/StephenQiu30/glowloom-server/backend/internal/gen/agent"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 )
 
