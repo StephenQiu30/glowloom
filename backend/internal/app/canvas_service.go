@@ -96,27 +96,14 @@ func RunCanvas(ctx context.Context, cfg config.Config, logger *zap.Logger) error
 		return fmt.Errorf("open Canvas database: %w", err)
 	}
 	defer closeResource("database connection", connection.Close)
-	var ownership struct {
-		IndependentSchema bool
-		RestrictedLogin   bool
-	}
-	if err := connection.DB.WithContext(ctx).Raw(`SELECT to_regclass('canvas.project_registration') IS NOT NULL
-AND to_regclass('canvas.mcp_call_receipt') IS NOT NULL AND NOT EXISTS (
- SELECT 1 FROM pg_namespace WHERE nspname IN ('workspace','identity','media','agent_business')
-) AS independent_schema,
- EXISTS(SELECT 1 FROM pg_roles WHERE rolname='glowloom_canvas' AND pg_has_role(current_user,oid,'USAGE'))
- AND NOT EXISTS(
-  SELECT 1 FROM pg_roles WHERE pg_has_role(session_user,oid,'MEMBER')
-  AND (rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls
-   OR rolname IN ('glowloom_app','glowloom_identity','glowloom_creation','glowloom_media','glowloom_execution',
-    'glowloom_agent','pg_read_all_data','pg_write_all_data'))
- ) AS restricted_login`).Scan(&ownership).Error; err != nil {
+	independentSchema, restrictedLogin, err := checkCanvasDatabaseOwnership(ctx, connection.DB)
+	if err != nil {
 		return fmt.Errorf("check Canvas database ownership: %w", err)
 	}
-	if !ownership.IndependentSchema {
+	if !independentSchema {
 		return fmt.Errorf("GLOWLOOM_CANVAS_DB_DSN must use the independent Canvas schema")
 	}
-	if !ownership.RestrictedLogin {
+	if !restrictedLogin {
 		return fmt.Errorf("GLOWLOOM_CANVAS_DB_DSN requires a dedicated restricted Canvas login")
 	}
 	addr := cfg.CanvasHTTPAddr
@@ -232,4 +219,35 @@ AND to_regclass('canvas.mcp_call_receipt') IS NOT NULL AND NOT EXISTS (
 		}
 		return httpErr
 	}
+}
+
+func checkCanvasDatabaseOwnership(ctx context.Context, database *gorm.DB) (bool, bool, error) {
+	conn := database.WithContext(ctx)
+	var canvasTables int64
+	if err := conn.Table("pg_class AS c").
+		Joins("JOIN pg_namespace AS n ON n.oid = c.relnamespace").
+		Where("n.nspname = ? AND c.relname IN ?", "canvas", []string{"project_registration", "mcp_call_receipt"}).
+		Count(&canvasTables).Error; err != nil {
+		return false, false, err
+	}
+	var sharedSchemas int64
+	if err := conn.Table("pg_namespace").
+		Where("nspname IN ?", []string{"workspace", "identity", "media", "agent_business"}).
+		Count(&sharedSchemas).Error; err != nil {
+		return false, false, err
+	}
+	var hasCanvasRole int64
+	if err := conn.Table("pg_roles").
+		Where("rolname = ? AND pg_has_role(current_user, oid, 'USAGE')", "glowloom_canvas").
+		Count(&hasCanvasRole).Error; err != nil {
+		return false, false, err
+	}
+	var forbiddenRoles int64
+	if err := conn.Table("pg_roles").
+		Where("pg_has_role(session_user, oid, 'MEMBER') AND (rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls OR rolname IN ?)",
+			[]string{"glowloom_app", "glowloom_identity", "glowloom_creation", "glowloom_media", "glowloom_execution", "glowloom_agent", "pg_read_all_data", "pg_write_all_data"}).
+		Count(&forbiddenRoles).Error; err != nil {
+		return false, false, err
+	}
+	return canvasTables == 2 && sharedSchemas == 0, hasCanvasRole > 0 && forbiddenRoles == 0, nil
 }

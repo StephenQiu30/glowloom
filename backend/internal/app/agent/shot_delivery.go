@@ -346,7 +346,7 @@ func (b *Boundary) executeShotDelivery(ctx context.Context, in domain.CallInput)
 		return domain.CallReceipt{}, businessError(err)
 	}
 	return b.Store.ExecuteAtomicTool(ctx, shotDeliveryCreateTool, in, func(tx *gorm.DB, s domain.Scope, _ uuid.UUID) (domain.CallResult, error) {
-		if e := tx.Exec(`SELECT pg_advisory_xact_lock(hashtextextended(?,0))`, "shot-delivery:"+id.String()).Error; e != nil {
+		if e := acquireShotDeliveryAdvisoryLock(tx, id); e != nil {
 			return domain.CallResult{}, e
 		}
 		if old, e := readShotReceipt(tx, s, id); e == nil {
@@ -394,4 +394,11 @@ func (b *Boundary) executeShotDelivery(ctx context.Context, in domain.CallInput)
 		raw, e := json.Marshal(record)
 		return domain.CallResult{Status: "completed", Result: raw}, e
 	})
+}
+
+// acquireShotDeliveryAdvisoryLock serializes concurrent commits for the same
+// shot delivery using PostgreSQL's transaction-scoped advisory lock, which GORM
+// query builders cannot express natively.
+func acquireShotDeliveryAdvisoryLock(tx *gorm.DB, deliveryID uuid.UUID) error {
+	return tx.Exec(`SELECT pg_advisory_xact_lock(hashtextextended(?,0))`, "shot-delivery:"+deliveryID.String()).Error
 }

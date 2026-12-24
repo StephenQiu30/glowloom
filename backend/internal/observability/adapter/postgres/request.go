@@ -38,6 +38,17 @@ func requestRow(event domain.RequestEvent, env string, now time.Time) (eventRow,
 	return row, true
 }
 
+// recordRequestIdentityConflict inserts an ingest.identity_conflict row via
+// self-table INSERT ... SELECT with PostgreSQL tuple IS DISTINCT FROM, which GORM cannot express.
+func recordRequestIdentityConflict(tx *gorm.DB, env string, row eventRow) (bool, error) {
+	r := tx.Exec(`INSERT INTO log_center.event(environment,service,source_key,occurred_at,operation,outcome,request_id,trace_id,location)
+ SELECT environment,service,source_key,clock_timestamp(),'ingest.identity_conflict','error',request_id,trace_id,location FROM log_center.event
+ WHERE environment=? AND service=? AND source_key=? AND operation=? AND
+ (request_id,status_code,duration_ms,occurred_at,location,trace_id,source_drops,instance_id,release_id,outcome) IS DISTINCT FROM (?::uuid,?::integer,?::bigint,?::timestamptz,?::text,?::text,?::bigint,?::uuid,?::text,?::text) ON CONFLICT DO NOTHING`,
+		env, row.Service, row.SourceKey, row.Operation, row.RequestID, row.StatusCode, row.DurationMS, row.OccurredAt, row.Location, row.TraceID, row.SourceDrops, row.InstanceID, row.ReleaseID, row.Outcome)
+	return r.RowsAffected > 0, r.Error
+}
+
 // StoreRequest atomically persists an idempotent projection and its source coverage.
 func (c *Collector) StoreRequest(ctx context.Context, event domain.RequestEvent) error {
 	row, ok := requestRow(event, c.env, time.Now())
@@ -53,12 +64,9 @@ func (c *Collector) StoreRequest(ctx context.Context, event domain.RequestEvent)
 		if result.RowsAffected > 0 {
 			return health(tx, c.env, row.Service, time.Since(row.OccurredAt) > time.Minute, row.SourceDrops)
 		}
-		r := tx.Exec(`INSERT INTO log_center.event(environment,service,source_key,occurred_at,operation,outcome,request_id,trace_id,location)
- SELECT environment,service,source_key,clock_timestamp(),'ingest.identity_conflict','error',request_id,trace_id,location FROM log_center.event
- WHERE environment=? AND service=? AND source_key=? AND operation=? AND
- (request_id,status_code,duration_ms,occurred_at,location,trace_id,source_drops,instance_id,release_id,outcome) IS DISTINCT FROM (?::uuid,?::integer,?::bigint,?::timestamptz,?::text,?::text,?::bigint,?::uuid,?::text,?::text) ON CONFLICT DO NOTHING`, c.env, row.Service, row.SourceKey, row.Operation, row.RequestID, row.StatusCode, row.DurationMS, row.OccurredAt, row.Location, row.TraceID, row.SourceDrops, row.InstanceID, row.ReleaseID, row.Outcome)
-		conflict = r.RowsAffected > 0
-		return r.Error
+		var err error
+		conflict, err = recordRequestIdentityConflict(tx, c.env, row)
+		return err
 	})
 	if err == nil && conflict {
 		return domain.ErrConflict

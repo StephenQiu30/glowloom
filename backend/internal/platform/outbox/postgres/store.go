@@ -3,7 +3,6 @@ package postgres
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,7 +10,9 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 	application "github.com/StephenQiu30/glowloom-server/backend/internal/platform/outbox"
 )
 
@@ -22,6 +23,52 @@ var (
 	// A claim must commit before the relay performs any broker I/O.
 	ErrIndependentTransaction = errors.New("outbox store requires an independent database pool")
 )
+
+type outboxRow struct {
+	ID             uuid.UUID        `gorm:"column:id;type:uuid"`
+	Topic          string           `gorm:"column:topic"`
+	PartitionKey   string           `gorm:"column:partition_key"`
+	Payload        platformdb.JSONB `gorm:"column:payload;type:jsonb"`
+	Headers        platformdb.JSONB `gorm:"column:headers;type:jsonb"`
+	CreateTime     time.Time        `gorm:"column:create_time"`
+	PublishedAt    *time.Time       `gorm:"column:published_at"`
+	AttemptCount   int              `gorm:"column:attempt_count"`
+	NextAttemptAt  time.Time        `gorm:"column:next_attempt_at"`
+	ClaimToken     *uuid.UUID       `gorm:"column:claim_token;type:uuid"`
+	LeaseUntil     *time.Time       `gorm:"column:lease_until"`
+	LastErrorClass *string          `gorm:"column:last_error_class"`
+	DeadLetteredAt *time.Time       `gorm:"column:dead_lettered_at"`
+	UpdateTime     time.Time        `gorm:"column:update_time"`
+	IsDelete       bool             `gorm:"column:is_delete"`
+}
+
+func (outboxRow) TableName() string { return "infra.outbox" }
+
+type outboxDeadLetterRow struct {
+	EventID         uuid.UUID        `gorm:"column:event_id;type:uuid"`
+	EventCreateTime time.Time        `gorm:"column:event_create_time"`
+	Topic           string           `gorm:"column:topic"`
+	PartitionKey    string           `gorm:"column:partition_key"`
+	Payload         platformdb.JSONB `gorm:"column:payload;type:jsonb"`
+	Headers         platformdb.JSONB `gorm:"column:headers;type:jsonb"`
+	AttemptCount    int              `gorm:"column:attempt_count"`
+	ErrorClass      string           `gorm:"column:error_class"`
+	FailedAt        time.Time        `gorm:"column:failed_at"`
+	ReplayedAt      *time.Time       `gorm:"column:replayed_at"`
+}
+
+func (outboxDeadLetterRow) TableName() string { return "infra.outbox_dead_letter" }
+
+type outboxDeadLetterAuditRow struct {
+	ID              uuid.UUID `gorm:"column:id;type:uuid"`
+	EventID         uuid.UUID `gorm:"column:event_id;type:uuid"`
+	EventCreateTime time.Time `gorm:"column:event_create_time"`
+	OperatorID      uuid.UUID `gorm:"column:operator_id;type:uuid"`
+	Reason          string    `gorm:"column:reason"`
+	CreatedAt       time.Time `gorm:"column:created_at"`
+}
+
+func (outboxDeadLetterAuditRow) TableName() string { return "infra.outbox_dead_letter_audit" }
 
 // Store persists Outbox delivery state and dead-letter audit facts.
 type Store struct{ db *gorm.DB }
@@ -42,31 +89,44 @@ func (s *Store) ClaimNext(ctx context.Context, now time.Time, lease time.Duratio
 		return application.Event{}, false, fmt.Errorf("create outbox lease token: %w", err)
 	}
 	var event application.Event
-	var payload, headers []byte
 	var found bool
+	nowUTC := now.UTC()
 	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		row := tx.Raw(`WITH candidate AS (
-			SELECT id,create_time FROM infra.outbox
-			WHERE published_at IS NULL AND dead_lettered_at IS NULL AND next_attempt_at<=?
-			  AND (lease_until IS NULL OR lease_until<=?) AND NOT is_delete
-			ORDER BY next_attempt_at,create_time,id
-			LIMIT 1 FOR UPDATE SKIP LOCKED
-		)
-		UPDATE infra.outbox AS event
-		SET attempt_count=event.attempt_count+1,claim_token=?::uuid,lease_until=?,update_time=?
-		FROM candidate
-		WHERE event.id=candidate.id AND event.create_time=candidate.create_time
-		RETURNING event.id::text,event.topic,event.partition_key,event.payload,event.headers,event.create_time,event.attempt_count,event.claim_token::text`,
-			now.UTC(), now.UTC(), token, now.UTC().Add(lease), now.UTC()).Row()
-		if err := row.Scan(&event.ID, &event.Topic, &event.PartitionKey, &payload, &headers, &event.CreateTime, &event.AttemptCount, &event.ClaimToken); err != nil {
-			if errors.Is(err, sql.ErrNoRows) {
-				return nil
-			}
+		var candidate outboxRow
+		res := tx.Model(&outboxRow{}).
+			Select("id, topic, partition_key, payload, headers, create_time, attempt_count").
+			Where("published_at IS NULL AND dead_lettered_at IS NULL AND next_attempt_at <= ? AND (lease_until IS NULL OR lease_until <= ?) AND NOT is_delete", nowUTC, nowUTC).
+			Order("next_attempt_at, create_time, id").
+			Limit(1).
+			Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"}).
+			Scan(&candidate)
+		if res.Error != nil {
+			return fmt.Errorf("claim pending Outbox event: %w", res.Error)
+		}
+		if res.RowsAffected == 0 {
+			return nil
+		}
+		if err := tx.Model(&outboxRow{}).
+			Where("id = ? AND create_time = ?", candidate.ID, candidate.CreateTime).
+			Updates(map[string]any{
+				"attempt_count": gorm.Expr("attempt_count + 1"),
+				"claim_token":   token,
+				"lease_until":   nowUTC.Add(lease),
+				"update_time":   nowUTC,
+			}).Error; err != nil {
 			return fmt.Errorf("claim pending Outbox event: %w", err)
 		}
 		found = true
-		event.Payload = json.RawMessage(payload)
-		if err := json.Unmarshal(headers, &event.Headers); err != nil {
+		event = application.Event{
+			ID:           candidate.ID.String(),
+			Topic:        candidate.Topic,
+			PartitionKey: candidate.PartitionKey,
+			Payload:      json.RawMessage(candidate.Payload),
+			CreateTime:   candidate.CreateTime,
+			AttemptCount: candidate.AttemptCount + 1,
+			ClaimToken:   token.String(),
+		}
+		if err := json.Unmarshal(candidate.Headers, &event.Headers); err != nil {
 			return fmt.Errorf("decode Outbox headers: %w", err)
 		}
 		return nil
@@ -82,10 +142,16 @@ func (s *Store) Acknowledge(ctx context.Context, event application.Event, now ti
 	if err := s.requirePool(); err != nil {
 		return err
 	}
-	updated := s.db.WithContext(ctx).Exec(`UPDATE infra.outbox
-		SET published_at=?,claim_token=NULL,lease_until=NULL,update_time=?
-		WHERE id=?::uuid AND create_time=? AND claim_token=?::uuid AND published_at IS NULL AND dead_lettered_at IS NULL`,
-		now.UTC(), now.UTC(), event.ID, event.CreateTime.UTC(), event.ClaimToken)
+	nowUTC := now.UTC()
+	updated := s.db.WithContext(ctx).Model(&outboxRow{}).
+		Where("id = ? AND create_time = ? AND claim_token = ? AND published_at IS NULL AND dead_lettered_at IS NULL",
+			event.ID, event.CreateTime.UTC(), event.ClaimToken).
+		Updates(map[string]any{
+			"published_at": nowUTC,
+			"claim_token":  nil,
+			"lease_until":  nil,
+			"update_time":  nowUTC,
+		})
 	if updated.Error != nil {
 		return fmt.Errorf("acknowledge Outbox event %s: %w", event.ID, updated.Error)
 	}
@@ -104,11 +170,15 @@ func (s *Store) Retry(ctx context.Context, event application.Event, errorClass s
 		return false, err
 	}
 	dead := false
+	nowUTC := now.UTC()
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var current struct{ AttemptCount int }
-		row := tx.Raw(`SELECT attempt_count FROM infra.outbox
-			WHERE id=?::uuid AND create_time=? AND claim_token=?::uuid AND published_at IS NULL AND dead_lettered_at IS NULL FOR UPDATE`,
-			event.ID, event.CreateTime.UTC(), event.ClaimToken).Scan(&current)
+		var current outboxRow
+		row := tx.Model(&outboxRow{}).
+			Select("id, create_time, topic, partition_key, payload, headers, attempt_count").
+			Where("id = ? AND create_time = ? AND claim_token = ? AND published_at IS NULL AND dead_lettered_at IS NULL",
+				event.ID, event.CreateTime.UTC(), event.ClaimToken).
+			Clauses(clause.Locking{Strength: "UPDATE"}).
+			Scan(&current)
 		if row.Error != nil {
 			return fmt.Errorf("lock failed Outbox event: %w", row.Error)
 		}
@@ -116,19 +186,42 @@ func (s *Store) Retry(ctx context.Context, event application.Event, errorClass s
 			return ErrLeaseLost
 		}
 		if maxAttempts > 0 && current.AttemptCount >= maxAttempts {
-			inserted := tx.Exec(`INSERT INTO infra.outbox_dead_letter
-				(event_id,event_create_time,topic,partition_key,payload,headers,attempt_count,error_class,failed_at)
-				SELECT id,create_time,topic,partition_key,payload,headers,attempt_count,?,?
-				FROM infra.outbox WHERE id=?::uuid AND create_time=?
-				ON CONFLICT (service_owner,event_id,event_create_time) DO UPDATE SET
-					topic=excluded.topic,partition_key=excluded.partition_key,payload=excluded.payload,
-					headers=excluded.headers,attempt_count=excluded.attempt_count,error_class=excluded.error_class,
-					failed_at=excluded.failed_at,replayed_at=NULL`, errorClass, now.UTC(), event.ID, event.CreateTime.UTC())
+			dl := outboxDeadLetterRow{
+				EventID:         current.ID,
+				EventCreateTime: current.CreateTime,
+				Topic:           current.Topic,
+				PartitionKey:    current.PartitionKey,
+				Payload:         current.Payload,
+				Headers:         current.Headers,
+				AttemptCount:    current.AttemptCount,
+				ErrorClass:      errorClass,
+				FailedAt:        nowUTC,
+			}
+			inserted := tx.Clauses(clause.OnConflict{
+				Columns: []clause.Column{{Name: "service_owner"}, {Name: "event_id"}, {Name: "event_create_time"}},
+				DoUpdates: clause.Assignments(map[string]any{
+					"topic":         gorm.Expr("excluded.topic"),
+					"partition_key": gorm.Expr("excluded.partition_key"),
+					"payload":       gorm.Expr("excluded.payload"),
+					"headers":       gorm.Expr("excluded.headers"),
+					"attempt_count": gorm.Expr("excluded.attempt_count"),
+					"error_class":   gorm.Expr("excluded.error_class"),
+					"failed_at":     gorm.Expr("excluded.failed_at"),
+					"replayed_at":   nil,
+				}),
+			}).Create(&dl)
 			if inserted.Error != nil {
 				return fmt.Errorf("write Outbox dead letter: %w", inserted.Error)
 			}
-			updated := tx.Exec(`UPDATE infra.outbox SET dead_lettered_at=?,last_error_class=?,claim_token=NULL,lease_until=NULL,update_time=?
-				WHERE id=?::uuid AND create_time=? AND claim_token=?::uuid`, now.UTC(), errorClass, now.UTC(), event.ID, event.CreateTime.UTC(), event.ClaimToken)
+			updated := tx.Model(&outboxRow{}).
+				Where("id = ? AND create_time = ? AND claim_token = ?", event.ID, event.CreateTime.UTC(), event.ClaimToken).
+				Updates(map[string]any{
+					"dead_lettered_at": nowUTC,
+					"last_error_class": errorClass,
+					"claim_token":      nil,
+					"lease_until":      nil,
+					"update_time":      nowUTC,
+				})
 			if updated.Error != nil {
 				return fmt.Errorf("dead-letter Outbox event: %w", updated.Error)
 			}
@@ -138,8 +231,15 @@ func (s *Store) Retry(ctx context.Context, event application.Event, errorClass s
 			dead = true
 			return nil
 		}
-		updated := tx.Exec(`UPDATE infra.outbox SET next_attempt_at=?,last_error_class=?,claim_token=NULL,lease_until=NULL,update_time=?
-			WHERE id=?::uuid AND create_time=? AND claim_token=?::uuid`, nextAttempt.UTC(), errorClass, now.UTC(), event.ID, event.CreateTime.UTC(), event.ClaimToken)
+		updated := tx.Model(&outboxRow{}).
+			Where("id = ? AND create_time = ? AND claim_token = ?", event.ID, event.CreateTime.UTC(), event.ClaimToken).
+			Updates(map[string]any{
+				"next_attempt_at":  nextAttempt.UTC(),
+				"last_error_class": errorClass,
+				"claim_token":      nil,
+				"lease_until":      nil,
+				"update_time":      nowUTC,
+			})
 		if updated.Error != nil {
 			return fmt.Errorf("schedule Outbox retry: %w", updated.Error)
 		}
@@ -162,32 +262,55 @@ func (s *Store) ReplayDeadLetter(ctx context.Context, eventID uuid.UUID, created
 	if err := s.requirePool(); err != nil {
 		return err
 	}
+	nowUTC := now.UTC()
+	createdUTC := createdAt.UTC()
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var current struct{ ReplayedAt *time.Time }
-		row := tx.Raw(`SELECT replayed_at FROM infra.outbox_dead_letter WHERE event_id=?::uuid AND event_create_time=? FOR UPDATE`, eventID, createdAt.UTC()).Scan(&current)
+		row := tx.Model(&outboxDeadLetterRow{}).
+			Select("replayed_at").
+			Where("event_id = ? AND event_create_time = ?", eventID, createdUTC).
+			Clauses(clause.Locking{Strength: "UPDATE"}).
+			Scan(&current)
 		if row.Error != nil {
 			return fmt.Errorf("read Outbox dead letter: %w", row.Error)
 		}
 		if row.RowsAffected != 1 || current.ReplayedAt != nil {
 			return fmt.Errorf("outbox dead letter is unavailable for replay")
 		}
-		updated := tx.Exec(`UPDATE infra.outbox SET dead_lettered_at=NULL,attempt_count=0,next_attempt_at=?,claim_token=NULL,lease_until=NULL,last_error_class=NULL,update_time=?
-			WHERE id=?::uuid AND create_time=? AND dead_lettered_at IS NOT NULL AND published_at IS NULL`, now.UTC(), now.UTC(), eventID, createdAt.UTC())
+		updated := tx.Model(&outboxRow{}).
+			Where("id = ? AND create_time = ? AND dead_lettered_at IS NOT NULL AND published_at IS NULL", eventID, createdUTC).
+			Updates(map[string]any{
+				"dead_lettered_at": nil,
+				"attempt_count":    0,
+				"next_attempt_at":  nowUTC,
+				"claim_token":      nil,
+				"lease_until":      nil,
+				"last_error_class": nil,
+				"update_time":      nowUTC,
+			})
 		if updated.Error != nil {
 			return fmt.Errorf("requeue Outbox event: %w", updated.Error)
 		}
 		if updated.RowsAffected != 1 {
 			return ErrLeaseLost
 		}
-		updated = tx.Exec(`UPDATE infra.outbox_dead_letter SET replayed_at=? WHERE event_id=?::uuid AND event_create_time=? AND replayed_at IS NULL`, now.UTC(), eventID, createdAt.UTC())
+		updated = tx.Model(&outboxDeadLetterRow{}).
+			Where("event_id = ? AND event_create_time = ? AND replayed_at IS NULL", eventID, createdUTC).
+			Updates(map[string]any{"replayed_at": nowUTC})
 		if updated.Error != nil {
 			return fmt.Errorf("mark Outbox dead letter replayed: %w", updated.Error)
 		}
 		if updated.RowsAffected != 1 {
 			return fmt.Errorf("outbox dead letter changed during replay")
 		}
-		inserted := tx.Exec(`INSERT INTO infra.outbox_dead_letter_audit(id,event_id,event_create_time,operator_id,reason,created_at)
-			VALUES (?::uuid,?::uuid,?,?,?,?)`, uuid.New(), eventID, createdAt.UTC(), operatorID, reason, now.UTC())
+		inserted := tx.Create(&outboxDeadLetterAuditRow{
+			ID:              uuid.New(),
+			EventID:         eventID,
+			EventCreateTime: createdUTC,
+			OperatorID:      operatorID,
+			Reason:          reason,
+			CreatedAt:       nowUTC,
+		})
 		if inserted.Error != nil {
 			return fmt.Errorf("audit Outbox dead letter replay: %w", inserted.Error)
 		}

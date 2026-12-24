@@ -11,11 +11,16 @@ import (
 
 	app "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 	pginbox "github.com/StephenQiu30/glowloom-server/backend/internal/infra/inbox/adapter/postgres"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
 
 func syncNotificationMailbox(tx *gorm.DB, a uuid.UUID, now time.Time) error {
 	var rows []announcementRow
-	if err := tx.Raw(announcementSelect+` WHERE (a.enabled AND (r.content->>'starts_at')::timestamptz<=? AND (coalesce((r.content->>'endless')::boolean,false) OR (r.content->>'ends_at')::timestamptz>?)) OR EXISTS(SELECT 1 FROM identity.notification_inbox n WHERE n.announcement_id=a.id AND n.account_id=? AND n.inbox_seq IS NULL AND n.cancelled_at IS NULL AND n.occurred_at<=?) ORDER BY a.id FOR SHARE OF a`, now, now, a, now).Scan(&rows).Error; err != nil {
+	if err := announcementQuery(tx).
+		Where("(a.enabled AND (r.content->>'starts_at')::timestamptz <= ? AND (coalesce((r.content->>'endless')::boolean, false) OR (r.content->>'ends_at')::timestamptz > ?)) OR EXISTS (SELECT 1 FROM identity.notification_inbox n WHERE n.announcement_id = a.id AND n.account_id = ? AND n.inbox_seq IS NULL AND n.cancelled_at IS NULL AND n.occurred_at <= ?)", now, now, a, now).
+		Order("a.id").
+		Clauses(clause.Locking{Strength: "SHARE", Table: clause.Table{Name: "a"}}).
+		Find(&rows).Error; err != nil {
 		return err
 	}
 	for _, r := range rows {
@@ -30,7 +35,10 @@ func syncNotificationMailbox(tx *gorm.DB, a uuid.UUID, now time.Time) error {
 			return err
 		}
 	}
-	if err := tx.Exec(`INSERT INTO identity.notification_mailbox(account_id,data_epoch) VALUES(?,?) ON CONFLICT DO NOTHING`, a, uuid.New()).Error; err != nil {
+	if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&notificationMailboxRecord{
+		AccountID: a,
+		DataEpoch: uuid.New(),
+	}).Error; err != nil {
 		return err
 	}
 	return openScheduledNotifications(tx, a, now)
@@ -41,7 +49,7 @@ func syncNotificationMailbox(tx *gorm.DB, a uuid.UUID, now time.Time) error {
 func openScheduledNotifications(tx *gorm.DB, account uuid.UUID, now time.Time) error {
 	var pending []struct {
 		ID      uuid.UUID
-		Content []byte
+		Content platformdb.JSONB
 	}
 	if err := tx.Table("identity.notification_inbox").Select("id", "content").
 		Where(clause.Eq{Column: "account_id", Value: account}).
@@ -57,7 +65,11 @@ func openScheduledNotifications(tx *gorm.DB, account uuid.UUID, now time.Time) e
 		return nil
 	}
 	var seq int64
-	if err := tx.Raw(`SELECT last_seq FROM identity.notification_mailbox WHERE account_id=? FOR UPDATE`, account).Scan(&seq).Error; err != nil {
+	if err := tx.Table("identity.notification_mailbox").
+		Select("last_seq").
+		Where("account_id = ?", account).
+		Clauses(clause.Locking{Strength: "UPDATE"}).
+		Scan(&seq).Error; err != nil {
 		return err
 	}
 	opened := 0
@@ -71,13 +83,17 @@ func openScheduledNotifications(tx *gorm.DB, account uuid.UUID, now time.Time) e
 			return err
 		}
 		if !eligible {
-			if err = tx.Exec(`UPDATE identity.notification_inbox SET cancelled_at=? WHERE id=? AND inbox_seq IS NULL`, now, row.ID).Error; err != nil {
+			if err = tx.Table("identity.notification_inbox").
+				Where("id = ? AND inbox_seq IS NULL", row.ID).
+				Update("cancelled_at", now).Error; err != nil {
 				return err
 			}
 			continue
 		}
 		seq++
-		if err = tx.Exec(`UPDATE identity.notification_inbox SET inbox_seq=? WHERE id=? AND inbox_seq IS NULL`, seq, row.ID).Error; err != nil {
+		if err = tx.Table("identity.notification_inbox").
+			Where("id = ? AND inbox_seq IS NULL", row.ID).
+			Update("inbox_seq", seq).Error; err != nil {
 			return err
 		}
 		opened++
@@ -85,11 +101,19 @@ func openScheduledNotifications(tx *gorm.DB, account uuid.UUID, now time.Time) e
 	if opened == 0 {
 		return nil
 	}
-	return tx.Exec(`UPDATE identity.notification_mailbox SET last_seq=?,version=version+? WHERE account_id=?`, seq, opened, account).Error
+	return tx.Table("identity.notification_mailbox").
+		Where("account_id = ?", account).
+		Updates(map[string]any{
+			"last_seq": seq,
+			"version":  gorm.Expr("version + ?", opened),
+		}).Error
 }
 func mailboxSummary(tx *gorm.DB, a uuid.UUID) (app.NotificationSummary, error) {
 	var out app.NotificationSummary
-	err := tx.Raw(`SELECT m.data_epoch,m.version AS mailbox_version,m.last_seq AS max_inbox_seq,(SELECT count(*) FROM identity.notification_inbox n WHERE n.account_id=m.account_id AND n.read_at IS NULL AND n.inbox_seq IS NOT NULL) AS unread_count FROM identity.notification_mailbox m WHERE account_id=?`, a).Scan(&out).Error
+	err := tx.Table("identity.notification_mailbox AS m").
+		Select("m.data_epoch, m.version AS mailbox_version, m.last_seq AS max_inbox_seq, (SELECT count(*) FROM identity.notification_inbox n WHERE n.account_id = m.account_id AND n.read_at IS NULL AND n.inbox_seq IS NOT NULL) AS unread_count").
+		Where("account_id = ?", a).
+		Scan(&out).Error
 	return out, err
 }
 
@@ -118,7 +142,7 @@ type inboxRow struct {
 	SourceKind     string
 	SourceID       *uuid.UUID
 	Category       string
-	Content        []byte
+	Content        platformdb.JSONB
 	ReadAt         *time.Time
 	OccurredAt     time.Time
 	Enabled        bool
@@ -239,28 +263,48 @@ func (s *NotificationStore) GetNotification(ctx context.Context, a app.Principal
 func (s *NotificationStore) ProjectTaskNotification(ctx context.Context, in app.TaskNotificationInput) error {
 	_, err := pginbox.NewStore(s.db).ProcessOnce(ctx, "identity.notification.operation:"+in.RecipientID.String(), in.EventID.String(), func(_ context.Context, tx *gorm.DB) error {
 		var recipient struct{ ID uuid.UUID }
-		result := tx.Raw(`SELECT id FROM identity."user" WHERE id=? AND status='active' AND NOT is_delete AND email_verified_at IS NOT NULL FOR SHARE`, in.RecipientID).Scan(&recipient)
+		result := tx.Table(`identity."user"`).
+			Select("id").
+			Where("id = ? AND status = ? AND NOT is_delete AND email_verified_at IS NOT NULL", in.RecipientID, "active").
+			Clauses(clause.Locking{Strength: "SHARE"}).
+			Scan(&recipient)
 		if result.Error != nil {
 			return result.Error
 		}
 		if result.RowsAffected == 0 {
 			return nil
 		}
-		if err := tx.Exec(`INSERT INTO identity.notification_mailbox(account_id,data_epoch) VALUES(?,?) ON CONFLICT DO NOTHING`, in.RecipientID, uuid.New()).Error; err != nil {
+		if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&notificationMailboxRecord{
+			AccountID: in.RecipientID,
+			DataEpoch: uuid.New(),
+		}).Error; err != nil {
 			return err
 		}
 		var seq int64
-		if err := tx.Raw(`SELECT last_seq FROM identity.notification_mailbox WHERE account_id=? FOR UPDATE`, in.RecipientID).Scan(&seq).Error; err != nil {
+		if err := tx.Table("identity.notification_mailbox").
+			Select("last_seq").
+			Where("account_id = ?", in.RecipientID).
+			Clauses(clause.Locking{Strength: "UPDATE"}).
+			Scan(&seq).Error; err != nil {
 			return err
 		}
-		var exists bool
-		if err := tx.Raw(`SELECT EXISTS(SELECT 1 FROM identity.notification_inbox WHERE account_id=? AND source_event_id=?)`, in.RecipientID, in.EventID).Scan(&exists).Error; err != nil {
+		var existsCount int64
+		if err := tx.Table("identity.notification_inbox").
+			Where("account_id = ? AND source_event_id = ?", in.RecipientID, in.EventID).
+			Limit(1).
+			Count(&existsCount).Error; err != nil {
 			return err
 		}
-		if exists {
+		if existsCount > 0 {
 			return nil
 		}
-		if err := tx.Raw(`UPDATE identity.notification_mailbox SET last_seq=last_seq+1,version=version+1 WHERE account_id=? RETURNING last_seq`, in.RecipientID).Scan(&seq).Error; err != nil {
+		seq++
+		if err := tx.Table("identity.notification_mailbox").
+			Where("account_id = ?", in.RecipientID).
+			Updates(map[string]any{
+				"last_seq": seq,
+				"version":  gorm.Expr("version + 1"),
+			}).Error; err != nil {
 			return err
 		}
 		title, body := "任务已完成", "生成任务已完成，可前往资产查看。"
@@ -276,7 +320,17 @@ func (s *NotificationStore) ProjectTaskNotification(ctx context.Context, in app.
 		if err != nil {
 			return err
 		}
-		return tx.Exec(`INSERT INTO identity.notification_inbox(id,account_id,inbox_seq,source_kind,source_id,source_event_id,category,content,occurred_at) VALUES(?,?,?,'operation',?,?,'task',?::jsonb,?)`, uuid.New(), in.RecipientID, seq, in.OperationID, in.EventID, string(content), in.OccurredAt).Error
+		return tx.Create(&notificationInboxRecord{
+			ID:            uuid.New(),
+			AccountID:     in.RecipientID,
+			InboxSeq:      &seq,
+			SourceKind:    "operation",
+			SourceID:      &in.OperationID,
+			SourceEventID: &in.EventID,
+			Category:      "task",
+			Content:       platformdb.JSONB(content),
+			OccurredAt:    in.OccurredAt,
+		}).Error
 	})
 	return err
 }
@@ -303,7 +357,11 @@ func (s *NotificationStore) ReadNotification(ctx context.Context, a app.Principa
 			DataEpoch uuid.UUID
 			LastSeq   int64
 		}
-		if err := tx.Raw(`SELECT data_epoch,last_seq FROM identity.notification_mailbox WHERE account_id=? FOR UPDATE`, a.ID).Scan(&m).Error; err != nil {
+		if err := tx.Table("identity.notification_mailbox").
+			Select("data_epoch, last_seq").
+			Where("account_id = ?", a.ID).
+			Clauses(clause.Locking{Strength: "UPDATE"}).
+			Scan(&m).Error; err != nil {
 			return err
 		}
 		q := tx.Table("identity.notification_inbox").Where("account_id=? AND read_at IS NULL AND inbox_seq IS NOT NULL", a.ID)
@@ -327,7 +385,9 @@ func (s *NotificationStore) ReadNotification(ctx context.Context, a app.Principa
 			return r.Error
 		}
 		if r.RowsAffected > 0 {
-			if err := tx.Exec(`UPDATE identity.notification_mailbox SET version=version+1 WHERE account_id=?`, a.ID).Error; err != nil {
+			if err := tx.Table("identity.notification_mailbox").
+				Where("account_id = ?", a.ID).
+				Update("version", gorm.Expr("version + 1")).Error; err != nil {
 				return err
 			}
 		}

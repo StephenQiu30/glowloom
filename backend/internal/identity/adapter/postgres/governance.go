@@ -7,9 +7,11 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/identity/domain"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
 
 // TeamGovernanceFactory binds workspace mutations to the current identity transaction.
@@ -53,7 +55,11 @@ type governanceTx struct {
 func (s *GovernanceStore) GovernanceTransaction(ctx context.Context, actor application.Principal, recent bool, clock func() time.Time, run func(application.GovernanceTx) error) error {
 	runTx := func(tx *gorm.DB) error {
 		var settings application.PlatformSettings
-		r := tx.Raw(`SELECT registration_enabled,team_creation_enabled,revision FROM identity.platform_settings WHERE singleton FOR UPDATE`).Scan(&settings)
+		r := tx.Table("identity.platform_settings").
+			Select("registration_enabled, team_creation_enabled, revision").
+			Where("singleton = ?", true).
+			Clauses(clause.Locking{Strength: "UPDATE"}).
+			Scan(&settings)
 		if r.Error != nil {
 			return r.Error
 		}
@@ -101,11 +107,12 @@ func (t *governanceTx) TeamGovernance() application.TeamGovernance { return t.te
 // AvailablePlatformAdmins defines the explicit governance contract.
 func (t *governanceTx) AvailablePlatformAdmins() (int64, error) {
 	var n int64
-	query := `SELECT count(*) FROM identity."user" u WHERE platform_role='platform_admin' AND status='active' AND email_verified_at IS NOT NULL AND NOT is_delete`
+	q := t.db.Table(`identity."user" AS u`).
+		Where("platform_role = ? AND status = ? AND email_verified_at IS NOT NULL AND NOT is_delete", "platform_admin", "active")
 	if t.source {
-		query += ` AND NOT EXISTS(SELECT 1 FROM identity.account_qualification_change q WHERE q.target_id=u.id AND q.outcome='pending' AND q.action IN ('disable','delete','revoke_admin'))`
+		q = q.Where("NOT EXISTS (SELECT 1 FROM identity.account_qualification_change q WHERE q.target_id = u.id AND q.outcome = 'pending' AND q.action IN ('disable','delete','revoke_admin'))")
 	}
-	err := t.db.Raw(query).Scan(&n).Error
+	err := q.Count(&n).Error
 	return n, err
 }
 
@@ -168,7 +175,12 @@ func (t *governanceTx) ChangeUser(u domain.User, c application.UserGovernanceCha
 		return domain.ErrRevisionConflict
 	}
 	if c.Action == "unlock" {
-		if err := t.db.Exec(`UPDATE identity.login_guard SET failure_times='{}',locked_until=NULL WHERE login_key=?`, c.LoginGuardKey).Error; err != nil {
+		if err := t.db.Table("identity.login_guard").
+			Where("login_key = ?", c.LoginGuardKey).
+			Updates(map[string]any{
+				"failure_times": gorm.Expr("'{}'"),
+				"locked_until":  nil,
+			}).Error; err != nil {
 			return err
 		}
 	}
@@ -176,7 +188,9 @@ func (t *governanceTx) ChangeUser(u domain.User, c application.UserGovernanceCha
 		if err := t.RevokeAccountSessions(u.ID, now); err != nil {
 			return err
 		}
-		if err := t.db.Exec(`UPDATE identity.auth_challenge SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL AND consumed_at IS NULL`, now, u.ID).Error; err != nil {
+		if err := t.db.Table("identity.auth_challenge").
+			Where("user_id = ? AND revoked_at IS NULL AND consumed_at IS NULL", u.ID).
+			Update("revoked_at", now).Error; err != nil {
 			return err
 		}
 	}
@@ -188,7 +202,15 @@ func (t *governanceTx) Settings() application.PlatformSettings { return t.settin
 
 // SaveSettings defines the explicit governance contract.
 func (t *governanceTx) SaveSettings(s application.PlatformSettings, actor uuid.UUID, now time.Time) error {
-	r := t.db.Exec(`UPDATE identity.platform_settings SET registration_enabled=?,team_creation_enabled=?,revision=?,updated_by=?,update_time=? WHERE singleton AND revision=?`, s.RegistrationEnabled, s.TeamCreationEnabled, s.Revision, actor, now, s.Revision-1)
+	r := t.db.Table("identity.platform_settings").
+		Where("singleton = ? AND revision = ?", true, s.Revision-1).
+		Updates(map[string]any{
+			"registration_enabled":  s.RegistrationEnabled,
+			"team_creation_enabled": s.TeamCreationEnabled,
+			"revision":              s.Revision,
+			"updated_by":            actor,
+			"update_time":           now,
+		})
 	if r.Error != nil {
 		return r.Error
 	}
@@ -200,23 +222,55 @@ func (t *governanceTx) SaveSettings(s application.PlatformSettings, actor uuid.U
 
 // InsertProposal defines the explicit governance contract.
 func (t *governanceTx) InsertProposal(p application.AuthorityProposal) error {
-	if err := t.db.Exec(`UPDATE identity.authority_proposal SET status='expired',revision=revision+1,updated_at=? WHERE status='pending' AND expires_at<=?`, p.CreatedAt, p.CreatedAt).Error; err != nil {
+	if err := t.db.Table("identity.authority_proposal").
+		Where("status = ? AND expires_at <= ?", "pending", p.CreatedAt).
+		Updates(map[string]any{
+			"status":     "expired",
+			"revision":   gorm.Expr("revision + 1"),
+			"updated_at": p.CreatedAt,
+		}).Error; err != nil {
 		return err
 	}
-	var exists bool
-	if err := t.db.Raw(`SELECT EXISTS(SELECT 1 FROM identity.authority_proposal WHERE status='pending' AND ((?='platform_grant' AND kind='platform_grant' AND target_user_id=?) OR (?<>'platform_grant' AND team_id=?)))`, p.Kind, p.TargetUserID, p.Kind, p.TeamID).Scan(&exists).Error; err != nil {
+	var pendingCount int64
+	q := t.db.Table("identity.authority_proposal").Where("status = ?", "pending")
+	if p.Kind == "platform_grant" {
+		q = q.Where("kind = ? AND target_user_id = ?", "platform_grant", p.TargetUserID)
+	} else {
+		q = q.Where("team_id = ?", p.TeamID)
+	}
+	if err := q.Limit(1).Count(&pendingCount).Error; err != nil {
 		return err
 	}
-	if exists {
+	if pendingCount > 0 {
 		return application.ErrGovernanceConflict
 	}
-	return t.db.Exec(`INSERT INTO identity.authority_proposal(id,kind,team_id,source_user_id,target_user_id,status,expires_at,reason,source_authority_revision,target_revision,team_revision,revision,created_at,updated_at,target_email_version,target_credential_epoch) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, p.ID, p.Kind, p.TeamID, p.SourceUserID, p.TargetUserID, p.Status, p.ExpiresAt, p.Reason, p.SourceAuthorityRevision, p.TargetRevision, p.TeamRevision, p.Revision, p.CreatedAt, p.CreatedAt, p.TargetEmailVersion, p.TargetCredentialEpoch).Error
+	return t.db.Create(&authorityProposalRecord{
+		ID:                      p.ID,
+		Kind:                    p.Kind,
+		TeamID:                  p.TeamID,
+		SourceUserID:            p.SourceUserID,
+		TargetUserID:            p.TargetUserID,
+		Status:                  p.Status,
+		ExpiresAt:               p.ExpiresAt,
+		Reason:                  p.Reason,
+		SourceAuthorityRevision: p.SourceAuthorityRevision,
+		TargetRevision:          p.TargetRevision,
+		TeamRevision:            p.TeamRevision,
+		Revision:                p.Revision,
+		CreatedAt:               p.CreatedAt,
+		UpdatedAt:               p.CreatedAt,
+		TargetEmailVersion:      p.TargetEmailVersion,
+		TargetCredentialEpoch:   p.TargetCredentialEpoch,
+	}).Error
 }
 
 // Proposal defines the explicit governance contract.
 func (t *governanceTx) Proposal(id uuid.UUID) (application.AuthorityProposal, error) {
 	var p application.AuthorityProposal
-	r := t.db.Raw(`SELECT * FROM identity.authority_proposal WHERE id=? FOR UPDATE`, id).Scan(&p)
+	r := t.db.Table("identity.authority_proposal").
+		Where("id = ?", id).
+		Clauses(clause.Locking{Strength: "UPDATE"}).
+		Scan(&p)
 	if r.Error != nil {
 		return p, r.Error
 	}
@@ -228,7 +282,13 @@ func (t *governanceTx) Proposal(id uuid.UUID) (application.AuthorityProposal, er
 
 // SaveProposal defines the explicit governance contract.
 func (t *governanceTx) SaveProposal(p application.AuthorityProposal, now time.Time) error {
-	r := t.db.Exec(`UPDATE identity.authority_proposal SET status=?,revision=?,updated_at=? WHERE id=? AND revision=? AND status='pending'`, p.Status, p.Revision, now, p.ID, p.Revision-1)
+	r := t.db.Table("identity.authority_proposal").
+		Where("id = ? AND revision = ? AND status = ?", p.ID, p.Revision-1, "pending").
+		Updates(map[string]any{
+			"status":     p.Status,
+			"revision":   p.Revision,
+			"updated_at": now,
+		})
 	if r.Error != nil {
 		return r.Error
 	}
@@ -244,15 +304,28 @@ func (t *governanceTx) AppendGovernanceEvent(target, team *uuid.UUID, action, re
 	if team != nil {
 		scope = "team"
 	}
-	return t.db.Exec(`INSERT INTO identity.security_event(id,actor_id,target_user_id,team_id,scope_kind,action,result,reason,created_at) VALUES(?,?,?,?,?,?,'success',?,?)`, uuid.New(), t.actor.ID, target, team, scope, action, reason, now).Error
+	return t.db.Create(&securityEventRecord{
+		ID:           uuid.New(),
+		ActorID:      &t.actor.ID,
+		TargetUserID: target,
+		TeamID:       team,
+		ScopeKind:    scope,
+		Action:       action,
+		Result:       "success",
+		Reason:       reason,
+		CreatedAt:    now,
+	}).Error
 }
 
 func (t *governanceTx) ProposalReceipt(key uuid.UUID, hash string) (application.AuthorityProposal, bool, error) {
 	var row struct {
 		RequestHash  string
-		ResponseBody []byte
+		ResponseBody platformdb.JSONB
 	}
-	r := t.db.Raw(`SELECT request_hash,response_body FROM infra.idempotency_record WHERE actor_id=? AND idem_key=? AND NOT is_delete`, t.actor.ID, "authority.propose:"+key.String()).Scan(&row)
+	r := t.db.Table("infra.idempotency_record").
+		Select("request_hash, response_body").
+		Where("actor_id = ? AND idem_key = ? AND NOT is_delete", t.actor.ID, "authority.propose:"+key.String()).
+		Scan(&row)
 	if r.Error != nil {
 		return application.AuthorityProposal{}, false, r.Error
 	}
@@ -273,19 +346,51 @@ func (t *governanceTx) SaveProposalReceipt(key uuid.UUID, hash string, p applica
 	if err != nil {
 		return err
 	}
-	return t.db.Exec(`INSERT INTO infra.idempotency_record(id,actor_id,idem_key,request_hash,status_code,response_body,expires_at,create_time,update_time) VALUES(?,?,?,?,201,?::jsonb,?,?,?)`, uuid.New(), t.actor.ID, "authority.propose:"+key.String(), hash, string(body), now.Add(24*time.Hour), now, now).Error
+	return t.db.Create(&idempotencyRecord{
+		ID:           uuid.New(),
+		ActorID:      t.actor.ID,
+		IdemKey:      "authority.propose:" + key.String(),
+		RequestHash:  hash,
+		StatusCode:   201,
+		ResponseBody: platformdb.JSONB(body),
+		ExpiresAt:    now.Add(24 * time.Hour),
+		CreateTime:   now,
+		UpdateTime:   now,
+	}).Error
 }
 
 // CancelStaleHandovers retires proposals which can never pass the team
 // revision check again. They must not block recovery until their old deadline.
 func (t *governanceTx) CancelStaleHandovers(team application.FrozenTeam, now time.Time) error {
-	var targets []uuid.UUID
-	if err := t.db.Raw(`UPDATE identity.authority_proposal SET status='cancelled',revision=revision+1,updated_at=?
-		WHERE team_id=? AND team_revision<>? AND status='pending' AND expires_at>?
-		RETURNING target_user_id`, now, team.ID, team.Revision, now).Scan(&targets).Error; err != nil {
+	var stale []struct {
+		ID           uuid.UUID
+		TargetUserID uuid.UUID
+	}
+	if err := t.db.Table("identity.authority_proposal").
+		Select("id, target_user_id").
+		Where("team_id = ? AND team_revision <> ? AND status = ? AND expires_at > ?", team.ID, team.Revision, "pending", now).
+		Clauses(clause.Locking{Strength: "UPDATE"}).
+		Scan(&stale).Error; err != nil {
 		return err
 	}
-	for _, target := range targets {
+	if len(stale) == 0 {
+		return nil
+	}
+	ids := make([]uuid.UUID, len(stale))
+	for i, s := range stale {
+		ids[i] = s.ID
+	}
+	if err := t.db.Table("identity.authority_proposal").
+		Where("id IN ?", ids).
+		Updates(map[string]any{
+			"status":     "cancelled",
+			"revision":   gorm.Expr("revision + 1"),
+			"updated_at": now,
+		}).Error; err != nil {
+		return err
+	}
+	for _, s := range stale {
+		target := s.TargetUserID
 		if err := t.AppendGovernanceEvent(&target, &team.ID, "authority.cancelled", "冻结团队的授权状态已变化，需重新复核", now); err != nil {
 			return err
 		}
@@ -297,9 +402,10 @@ func (t *governanceTx) CancelStaleHandovers(team application.FrozenTeam, now tim
 // account change sends at most one generic notice per verified recipient.
 func (t *governanceTx) ActiveTeamRecipients(teams, exclude []uuid.UUID) ([]string, error) {
 	var emails []string
-	err := t.db.Raw(`SELECT DISTINCT u.email_key FROM identity."user" u
-		JOIN workspace.team_member m ON m.user_id=u.id
-		WHERE m.team_id IN ? AND m.status='active' AND u.status='active'
-			AND NOT u.is_delete AND u.email_verified_at IS NOT NULL AND u.id NOT IN ?`, teams, exclude).Scan(&emails).Error
+	err := t.db.Table(`identity."user" AS u`).
+		Joins("JOIN workspace.team_member m ON m.user_id = u.id").
+		Distinct("u.email_key").
+		Where("m.team_id IN ? AND m.status = ? AND u.status = ? AND NOT u.is_delete AND u.email_verified_at IS NOT NULL AND u.id NOT IN ?", teams, "active", "active", exclude).
+		Scan(&emails).Error
 	return emails, err
 }

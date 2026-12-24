@@ -56,6 +56,12 @@ func writeReferenceAudit(tx *gorm.DB, actorID uuid.UUID, ref *uuid.UUID, action 
 	return tx.Create(&referenceAuditRow{ActorID: actorID, ReferenceID: ref, Action: action}).Error
 }
 
+// lockReferenceKey serializes duplicate reference creation using a PostgreSQL
+// transaction-scoped advisory lock, which GORM query builders cannot express.
+func lockReferenceKey(tx *gorm.DB, key string) error {
+	return tx.Exec("SELECT pg_advisory_xact_lock(hashtext(?))", key).Error
+}
+
 func (s Store) transaction(ctx context.Context, fn func(*gorm.DB) error) error {
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
@@ -327,7 +333,7 @@ func (s Store) Save(ctx context.Context, actor identity.Principal, in ReferenceR
 		}
 		row := referenceRow{ActorID: actor.ID, Purpose: in.Purpose, Criteria: criteria, Generation: in.Generation, ExpiresAt: expires}
 		// Serialize duplicates so the reference and the audit commit together.
-		if err = tx.Exec("SELECT pg_advisory_xact_lock(hashtext(?))", actor.ID.String()+in.Purpose+string(criteria)).Error; err != nil {
+		if err = lockReferenceKey(tx, actor.ID.String()+in.Purpose+string(criteria)); err != nil {
 			return err
 		}
 		if err = matchingReference(tx, row).Where("expires_at <= now()").Delete(&referenceRow{}).Error; err != nil {

@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	operationwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/operation"
 	workspacepg "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/adapter/postgres"
@@ -70,7 +71,11 @@ func (c Creation) checkStoryboardConfirmation(tx *gorm.DB, call domain.Call, fro
 	// Queue checks the frozen price and model contract. New storyboard admission
 	// also requires that the model still be enabled.
 	var active struct{ ID uuid.UUID }
-	read := tx.Raw("SELECT id FROM ai.model WHERE id=? AND enabled FOR SHARE", call.Model.ID).Scan(&active)
+	read := tx.Table("ai.model").
+		Select("id").
+		Where("id = ? AND enabled", call.Model.ID).
+		Clauses(clause.Locking{Strength: "SHARE"}).
+		Scan(&active)
 	if read.Error != nil {
 		return read.Error
 	}
@@ -148,23 +153,32 @@ func frozenStoryboardDurationMatches(milliseconds int64, model domain.Model, par
 func checkStoryboardConsumption(tx *gorm.DB, projectID, operationID uuid.UUID, source operationdomain.CanvasSource) error {
 	lock := "storyboard-admission/" + projectID.String() + "/" + source.CanvasID.String() + "/" +
 		source.NodeID.String() + "/" + source.ShotID.String()
-	if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtextextended(?,0))", lock).Error; err != nil {
+	if err := acquireStoryboardAdmissionAdvisoryLock(tx, lock); err != nil {
 		return err
 	}
-	var pending bool
-	err := tx.Raw(`SELECT EXISTS (
-		SELECT 1 FROM ai.creation c JOIN ai.request r ON r.id=c.id
-		WHERE c.project_id=? AND c.id<>? AND c.state='accepted'
-		  AND c.source->>'canvas_id'=? AND c.source->>'node_id'=? AND c.source->>'shot_id'=?
-		  AND r.state IN ('sending','pending','received','unknown')
-	)`, projectID, operationID, source.CanvasID.String(), source.NodeID.String(), source.ShotID.String()).Row().Scan(&pending)
+	var pending int64
+	err := tx.Table("ai.creation AS c").
+		Joins("JOIN ai.request AS r ON r.id = c.id").
+		Where("c.project_id = ? AND c.id <> ? AND c.state = ?", projectID, operationID, "accepted").
+		Where("c.source->>'canvas_id' = ? AND c.source->>'node_id' = ? AND c.source->>'shot_id' = ?",
+			source.CanvasID.String(), source.NodeID.String(), source.ShotID.String()).
+		Where("r.state IN ?", []string{"sending", "pending", "received", "unknown"}).
+		Limit(1).
+		Count(&pending).Error
 	if err != nil {
 		return err
 	}
-	if pending {
+	if pending > 0 {
 		return domain.ErrUnknown
 	}
 	return nil
+}
+
+// acquireStoryboardAdmissionAdvisoryLock serializes concurrent admissions for
+// the same storyboard shot using PostgreSQL's transaction-scoped advisory lock,
+// which GORM query builders cannot express natively.
+func acquireStoryboardAdmissionAdvisoryLock(tx *gorm.DB, lockKey string) error {
+	return tx.Exec("SELECT pg_advisory_xact_lock(hashtextextended(?,0))", lockKey).Error
 }
 
 func (c Creation) shotReader(tx *gorm.DB) operation.QuoteSourceReader {

@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	app "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 )
@@ -36,7 +37,10 @@ func notificationEligible(c app.AnnouncementContent, tx *gorm.DB, a *app.Princip
 		return true, nil
 	}
 	var n int64
-	err := tx.Raw(`SELECT count(*) FROM workspace.team_member tm JOIN workspace.team t ON t.id=tm.team_id WHERE tm.user_id=? AND tm.team_id=? AND tm.status='active' AND t.status='active' AND NOT t.governance_blocked`, a.ID, *c.TeamID).Scan(&n).Error
+	err := tx.Table("workspace.team_member AS tm").
+		Joins("JOIN workspace.team t ON t.id = tm.team_id").
+		Where("tm.user_id = ? AND tm.team_id = ? AND tm.status = ? AND t.status = ? AND NOT t.governance_blocked", a.ID, *c.TeamID, "active", "active").
+		Count(&n).Error
 	return n == 1, err
 }
 
@@ -86,7 +90,10 @@ func (s *NotificationStore) Display(ctx context.Context, a *app.Principal, clock
 		}
 		now := clock()
 		var rows []announcementRow
-		if err := tx.Raw(announcementSelect+` WHERE a.enabled AND (r.content->>'starts_at')::timestamptz<=? AND (coalesce((r.content->>'endless')::boolean,false) OR (r.content->>'ends_at')::timestamptz>?) AND r.content->>'placement' IN ('banner','modal','sidebar','sidebar_badge') ORDER BY (r.content->>'priority')::int DESC,r.published_at DESC,a.id`, now, now).Scan(&rows).Error; err != nil {
+		if err := announcementQuery(tx).
+			Where("a.enabled AND (r.content->>'starts_at')::timestamptz <= ? AND (coalesce((r.content->>'endless')::boolean, false) OR (r.content->>'ends_at')::timestamptz > ?) AND r.content->>'placement' IN ?", now, now, []string{"banner", "modal", "sidebar", "sidebar_badge"}).
+			Order("(r.content->>'priority')::int DESC, r.published_at DESC, a.id").
+			Find(&rows).Error; err != nil {
 			return err
 		}
 		for _, r := range rows {
@@ -116,14 +123,22 @@ func (s *NotificationStore) Display(ctx context.Context, a *app.Principal, clock
 			if a != nil {
 				scope := notificationDisplayScope(c, *a, now)
 				var receipt struct{ ShownAt, DismissedAt *time.Time }
-				if err := tx.Raw(`SELECT shown_at,dismissed_at FROM identity.notification_display_receipt WHERE account_id=? AND announcement_id=? AND scope_key=?`, a.ID, r.ID, scope).Scan(&receipt).Error; err != nil {
+				if err := tx.Table("identity.notification_display_receipt").
+					Select("shown_at, dismissed_at").
+					Where("account_id = ? AND announcement_id = ? AND scope_key = ?", a.ID, r.ID, scope).
+					Scan(&receipt).Error; err != nil {
 					return err
 				}
 				if receipt.DismissedAt != nil || (c.Placement == "modal" && receipt.ShownAt != nil) {
 					continue
 				}
 				var n struct{ ID uuid.UUID }
-				res := tx.Raw(`SELECT id FROM identity.notification_inbox WHERE account_id=? AND announcement_id=? AND inbox_seq IS NOT NULL ORDER BY inbox_seq LIMIT 1`, a.ID, r.ID).Scan(&n)
+				res := tx.Table("identity.notification_inbox").
+					Select("id").
+					Where("account_id = ? AND announcement_id = ? AND inbox_seq IS NOT NULL", a.ID, r.ID).
+					Order("inbox_seq").
+					Limit(1).
+					Scan(&n)
 				if res.Error != nil {
 					return res.Error
 				}
@@ -178,7 +193,9 @@ func (s *NotificationStore) AckDisplay(ctx context.Context, a app.Principal, in 
 			// A close acknowledges an existing popup claim; it must never claim a
 			// new bucket. A previous-day popup may close after Beijing midnight,
 			// when no current-day claim exists. That close is a harmless no-op.
-			return tx.Exec(`UPDATE identity.notification_display_receipt SET dismissed_at=coalesce(dismissed_at,?) WHERE account_id=? AND announcement_id=? AND scope_key=? AND shown_at IS NOT NULL`, now, a.ID, in.AnnouncementID, scope).Error
+			return tx.Table("identity.notification_display_receipt").
+				Where("account_id = ? AND announcement_id = ? AND scope_key = ? AND shown_at IS NOT NULL", a.ID, in.AnnouncementID, scope).
+				Update("dismissed_at", gorm.Expr("coalesce(dismissed_at, ?)", now)).Error
 		}
 		var shown, dismissed *time.Time
 		if in.Kind == "shown" {
@@ -186,11 +203,26 @@ func (s *NotificationStore) AckDisplay(ctx context.Context, a app.Principal, in 
 		} else {
 			dismissed = &now
 		}
-		q := `INSERT INTO identity.notification_display_receipt(account_id,announcement_id,revision,scope_key,shown_at,dismissed_at) VALUES(?,?,?,?,?,?) ON CONFLICT(account_id,announcement_id,scope_key) DO UPDATE SET shown_at=coalesce(identity.notification_display_receipt.shown_at,EXCLUDED.shown_at),dismissed_at=coalesce(identity.notification_display_receipt.dismissed_at,EXCLUDED.dismissed_at)`
-		if in.Kind == "shown" {
-			q += ` WHERE identity.notification_display_receipt.shown_at IS NULL AND identity.notification_display_receipt.dismissed_at IS NULL`
+		onConflict := clause.OnConflict{
+			Columns: []clause.Column{{Name: "account_id"}, {Name: "announcement_id"}, {Name: "scope_key"}},
+			DoUpdates: clause.Assignments(map[string]any{
+				"shown_at":     gorm.Expr("coalesce(identity.notification_display_receipt.shown_at, EXCLUDED.shown_at)"),
+				"dismissed_at": gorm.Expr("coalesce(identity.notification_display_receipt.dismissed_at, EXCLUDED.dismissed_at)"),
+			}),
 		}
-		result := tx.Exec(q, a.ID, in.AnnouncementID, in.Revision, scope, shown, dismissed)
+		if in.Kind == "shown" {
+			onConflict.Where = clause.Where{Exprs: []clause.Expression{
+				clause.Expr{SQL: "identity.notification_display_receipt.shown_at IS NULL AND identity.notification_display_receipt.dismissed_at IS NULL"},
+			}}
+		}
+		result := tx.Clauses(onConflict).Create(&notificationDisplayReceiptRecord{
+			AccountID:      a.ID,
+			AnnouncementID: in.AnnouncementID,
+			Revision:       in.Revision,
+			ScopeKey:       scope,
+			ShownAt:        shown,
+			DismissedAt:    dismissed,
+		})
 		if result.Error != nil {
 			return result.Error
 		}

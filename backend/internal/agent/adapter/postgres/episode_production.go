@@ -11,6 +11,7 @@ import (
 	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
 
 // EpisodePlanRecord contains the durable author-approved episode snapshot.
@@ -38,16 +39,43 @@ func ReadEpisodePlan(ctx context.Context, tx *gorm.DB, episodeID uuid.UUID, lock
 	return plan, err
 }
 
+type episodeProductionRow struct {
+	EpisodeID   uuid.UUID        `gorm:"column:episode_id"`
+	Revision    int64            `gorm:"column:revision"`
+	StructureID *uuid.UUID       `gorm:"column:structure_id"`
+	Continuity  string           `gorm:"column:continuity"`
+	Definitions platformdb.JSONB `gorm:"column:definitions"`
+	Scenes      platformdb.JSONB `gorm:"column:scenes"`
+}
+
+func (episodeProductionRow) TableName() string {
+	return "agent_business.episode_production"
+}
+
 // SaveEpisodePlan creates or advances the approved plan at the caller's expected revision.
 func SaveEpisodePlan(ctx context.Context, tx *gorm.DB, episodeID uuid.UUID, plan EpisodePlanRecord) error {
 	db := tx.WithContext(ctx)
 	var write *gorm.DB
 	if plan.Revision == 0 {
-		write = db.Exec(`INSERT INTO agent_business.episode_production(episode_id,revision,structure_id,continuity,definitions,scenes)
- VALUES(?,1,?,?,?::jsonb,?::jsonb) ON CONFLICT DO NOTHING`, episodeID, plan.StructureID, plan.Continuity, string(plan.Definitions), string(plan.Scenes))
+		row := episodeProductionRow{
+			EpisodeID:   episodeID,
+			Revision:    1,
+			StructureID: plan.StructureID,
+			Continuity:  plan.Continuity,
+			Definitions: platformdb.JSONB(plan.Definitions),
+			Scenes:      platformdb.JSONB(plan.Scenes),
+		}
+		write = db.Clauses(clause.OnConflict{DoNothing: true}).Create(&row)
 	} else {
-		write = db.Exec(`UPDATE agent_business.episode_production SET revision=revision+1,structure_id=?,continuity=?,definitions=?::jsonb,scenes=?::jsonb WHERE episode_id=? AND revision=?`,
-			plan.StructureID, plan.Continuity, string(plan.Definitions), string(plan.Scenes), episodeID, plan.Revision)
+		write = db.Model(&episodeProductionRow{}).
+			Where("episode_id = ? AND revision = ?", episodeID, plan.Revision).
+			Updates(map[string]any{
+				"revision":     gorm.Expr("revision + 1"),
+				"structure_id": plan.StructureID,
+				"continuity":   plan.Continuity,
+				"definitions":  platformdb.JSONB(plan.Definitions),
+				"scenes":       platformdb.JSONB(plan.Scenes),
+			})
 	}
 	if write.Error != nil {
 		return write.Error
@@ -72,12 +100,16 @@ func ReadEpisodeDraftDeliveries(ctx context.Context, db *gorm.DB, scope domain.S
 		return nil, err
 	}
 	var rows []DraftDeliveryRecord
-	err = db.WithContext(ctx).Raw(`SELECT a.session_id,r.root_run_id AS run_id,r.result
- FROM agent_business.call_receipt r JOIN agent_business.run_authorization a USING(root_run_id)
- WHERE r.name='canvas_append_drafts' AND r.status='completed' AND r.result->>'status'='written'
- AND r.result->>'canvas_id'=? AND r.result->'source'->>'episode_id'=? AND r.result->'source'->>'continuity'=?
- AND r.result->'nodes' @> '[{"kind":"shot"}]'::jsonb AND a.scope @> ?::jsonb ORDER BY r.created_at,r.receipt_id`,
-		canvasID.String(), episodeID.String(), continuity, string(authorized)).Scan(&rows).Error
+	err = db.WithContext(ctx).
+		Table("agent_business.call_receipt AS r").
+		Select("a.session_id, r.root_run_id AS run_id, r.result").
+		Joins("JOIN agent_business.run_authorization a USING (root_run_id)").
+		Where("r.name = 'canvas_append_drafts' AND r.status = 'completed' AND r.result->>'status' = 'written'").
+		Where("r.result->>'canvas_id' = ? AND r.result->'source'->>'episode_id' = ? AND r.result->'source'->>'continuity' = ?",
+			canvasID.String(), episodeID.String(), continuity).
+		Where(`r.result->'nodes' @> '[{"kind":"shot"}]'::jsonb AND a.scope @> ?::jsonb`, string(authorized)).
+		Order("r.created_at, r.receipt_id").
+		Scan(&rows).Error
 	return rows, err
 }
 

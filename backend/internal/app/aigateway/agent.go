@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	agentpg "github.com/StephenQiu30/glowloom-server/backend/internal/agent/adapter/postgres"
 	agent "github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
@@ -20,6 +21,7 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
 
 var errProjectMemoryChanged = errors.New("project memory changed")
@@ -61,9 +63,14 @@ func (r *Runtime) AgentModel(ctx context.Context, scope agent.Scope, id uuid.UUI
 			Selection    []byte
 		}
 		scopeRaw, _ := json.Marshal(scope)
-		q := tx.Raw(`SELECT a.root_run_id,a.session_id,a.budget_micros,a.model_selection AS selection FROM agent_business.call_receipt c JOIN agent_business.run_authorization a ON a.root_run_id=c.root_run_id
-   JOIN agent_business.execution_grant g ON g.root_run_id=a.root_run_id AND g.submission_id=a.submission_id AND g.owner_epoch=a.owner_epoch AND g.authorization_revision=a.authorization_revision AND g.audience='agent-business' AND g.expires_at>clock_timestamp()
-   WHERE c.receipt_id=? AND c.kind='model' AND c.status='in_flight' AND c.input_hash=? AND c.max_micros=? AND c.submission_id=a.submission_id AND a.scope=?::jsonb AND NOT a.barrier AND NOT a.terminal FOR SHARE OF a,g`, id, agent.Hash(raw), maxMicros, string(scopeRaw)).Scan(&approved)
+		q := tx.Table("agent_business.call_receipt AS c").
+			Select("a.root_run_id, a.session_id, a.budget_micros, a.model_selection AS selection").
+			Joins("JOIN agent_business.run_authorization AS a ON a.root_run_id = c.root_run_id").
+			Joins("JOIN agent_business.execution_grant AS g ON g.root_run_id = a.root_run_id AND g.submission_id = a.submission_id AND g.owner_epoch = a.owner_epoch AND g.authorization_revision = a.authorization_revision AND g.audience = 'agent-business' AND g.expires_at > clock_timestamp()").
+			Where("c.receipt_id = ? AND c.kind = ? AND c.status = ? AND c.input_hash = ? AND c.max_micros = ? AND c.submission_id = a.submission_id AND a.scope = ?::jsonb AND NOT a.barrier AND NOT a.terminal",
+				id, "model", "in_flight", agent.Hash(raw), maxMicros, string(scopeRaw)).
+			Clauses(clause.Locking{Strength: "SHARE", Table: clause.Table{Name: "a, g", Raw: true}}).
+			Scan(&approved)
 		if q.Error != nil {
 			return q.Error
 		}
@@ -117,9 +124,11 @@ func (r *Runtime) AgentModel(ctx context.Context, scope agent.Scope, id uuid.UUI
 		return agentFailure("invalid_model_request"), nil
 	}
 	// Discover the already-approved root before Prepare; Admit repeats its live check.
-	if err := r.DB.WithContext(ctx).Raw("SELECT root_run_id FROM agent_business.call_receipt WHERE receipt_id=?", id).Row().Scan(&root); err != nil {
+	var receiptRoot struct{ RootRunID uuid.UUID }
+	if err := r.DB.WithContext(ctx).Table("agent_business.call_receipt").Select("root_run_id").Where("receipt_id = ?", id).Take(&receiptRoot).Error; err != nil {
 		return agentFailure("model_unavailable"), err
 	}
+	root = receiptRoot.RootRunID
 	call, err := application.Prepare(model, scope.ActorID, scope.ScopeID, scope.ProjectID, root, "agent/"+id.String(), "agent", native)
 	if err != nil {
 		return agentFailure("invalid_model_request"), nil
@@ -132,7 +141,7 @@ func (r *Runtime) AgentModel(ctx context.Context, scope agent.Scope, id uuid.UUI
 	if err != nil {
 		var durable int64
 		probeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-		readErr := r.DB.WithContext(probeCtx).Raw("SELECT count(*) FROM ai.request WHERE id=? AND actor_id=? AND scope_id=?", id, actor.ID, actor.ScopeID).Scan(&durable).Error
+		readErr := r.DB.WithContext(probeCtx).Table("ai.request").Where("id = ? AND actor_id = ? AND scope_id = ?", id, actor.ID, actor.ScopeID).Count(&durable).Error
 		cancel()
 		if errors.Is(err, domain.ErrUnknown) || readErr != nil || durable == 1 {
 			return agent.CallResult{Status: agent.CallStatusUnknown, Result: json.RawMessage(`{"code":"ai_result_unknown"}`)}, nil
@@ -154,7 +163,7 @@ func (r *Runtime) AgentRecover(ctx context.Context, id uuid.UUID) (agent.CallRes
 		ScopeID  uuid.UUID
 		Contract []byte
 	}
-	q := r.DB.WithContext(ctx).Raw("SELECT scope_id,contract FROM ai.request WHERE id=? AND origin='agent'", id).Scan(&row)
+	q := r.DB.WithContext(ctx).Table("ai.request").Select("scope_id, contract").Where("id = ? AND origin = ?", id, "agent").Scan(&row)
 	if q.Error != nil {
 		return agent.CallResult{}, q.Error
 	}
@@ -418,10 +427,19 @@ func agentResult(record domain.Record, model, protocol string) (agent.CallResult
 
 // ApprovedRunLimit reads the caller's authoritative approval; no credits are issued here.
 func ApprovedRunLimit(ctx context.Context, tx *gorm.DB, id uuid.UUID) (*int64, error) {
-	var a agent.Admission
-	if err := tx.WithContext(ctx).Raw("SELECT budget_micros, model_selection FROM agent_business.run_authorization WHERE root_run_id=? AND NOT terminal AND NOT barrier FOR SHARE", id).Row().Scan(&a.BudgetMicros, &a.ModelSelection); err != nil {
+	var row struct {
+		BudgetMicros   int64
+		ModelSelection platformdb.JSONB
+	}
+	if err := tx.WithContext(ctx).
+		Table("agent_business.run_authorization").
+		Select("budget_micros, model_selection").
+		Where("root_run_id = ? AND NOT terminal AND NOT barrier", id).
+		Clauses(clause.Locking{Strength: "SHARE"}).
+		Take(&row).Error; err != nil {
 		return nil, domain.ErrForbidden
 	}
+	a := agent.Admission{BudgetMicros: row.BudgetMicros, ModelSelection: json.RawMessage(row.ModelSelection)}
 	if a.UsesWallet() {
 		return nil, nil
 	}

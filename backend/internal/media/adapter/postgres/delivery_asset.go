@@ -14,10 +14,14 @@ import (
 
 // HasVideoReference reports whether an authorized set of frozen references includes video.
 func HasVideoReference(ctx context.Context, tx *gorm.DB, ids []uuid.UUID) (bool, error) {
-	var present bool
-	err := tx.WithContext(ctx).Raw("SELECT EXISTS (SELECT 1 FROM media.media_asset WHERE id IN ? AND kind = 'video')", ids).
-		Row().Scan(&present)
-	return present, err
+	var marker int
+	res := tx.WithContext(ctx).
+		Table("media.media_asset").
+		Select("1").
+		Where("id IN ? AND kind = ?", ids, domain.KindVideo).
+		Limit(1).
+		Scan(&marker)
+	return res.RowsAffected > 0, res.Error
 }
 
 // DeliveryAssets resolves media evidence after the caller has authorized the project.

@@ -14,11 +14,30 @@ import (
 	app "github.com/StephenQiu30/glowloom-server/backend/internal/agent/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 	skill "github.com/StephenQiu30/glowloom-server/backend/internal/skill/domain"
 )
 
 const skillVersionTable = "agent_business.skill_version"
 const privateSkillProjection = "skill_id, name, version, description, resource_hash, enabled"
+
+type skillVersionInsertRow struct {
+	SkillID      uuid.UUID        `gorm:"column:skill_id"`
+	Version      string           `gorm:"column:version"`
+	ResourceHash string           `gorm:"column:resource_hash"`
+	OwnerActorID uuid.UUID        `gorm:"column:owner_actor_id"`
+	OrgID        uuid.UUID        `gorm:"column:org_id"`
+	ScopeID      uuid.UUID        `gorm:"column:scope_id"`
+	Name         string           `gorm:"column:name"`
+	Description  string           `gorm:"column:description"`
+	Body         string           `gorm:"column:body"`
+	Resources    platformdb.JSONB `gorm:"column:resources"`
+	RequestID    uuid.UUID        `gorm:"column:request_id"`
+}
+
+func (skillVersionInsertRow) TableName() string {
+	return skillVersionTable
+}
 
 func privateSkillVersions(db *gorm.DB, actorID, orgID, scopeID uuid.UUID) *gorm.DB {
 	return db.Table(skillVersionTable).Where("source_kind = 'private' AND owner_actor_id = ? AND org_id = ? AND scope_id = ?", actorID, orgID, scopeID)
@@ -76,7 +95,20 @@ func (s *Store) InstallSkill(ctx context.Context, actor identity.Principal, pid 
 		if err != nil {
 			return err
 		}
-		if err = tx.Exec(`INSERT INTO agent_business.skill_version(skill_id,version,resource_hash,owner_actor_id,org_id,scope_id,name,description,body,resources,request_id) VALUES(?,?,?,?,?,?,?,?,?,?::jsonb,?) ON CONFLICT DO NOTHING`, id, p.Version, p.Hash, actor.ID, actor.OrgID, actor.ScopeID, p.Name, p.Description, p.SkillMD, string(resources), in.RequestID).Error; err != nil {
+		record := skillVersionInsertRow{
+			SkillID:      id,
+			Version:      p.Version,
+			ResourceHash: p.Hash,
+			OwnerActorID: actor.ID,
+			OrgID:        actor.OrgID,
+			ScopeID:      actor.ScopeID,
+			Name:         p.Name,
+			Description:  p.Description,
+			Body:         p.SkillMD,
+			Resources:    platformdb.JSONB(resources),
+			RequestID:    in.RequestID,
+		}
+		if err = tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&record).Error; err != nil {
 			return err
 		}
 		var row struct {
@@ -134,7 +166,18 @@ func (s *Store) SetSkillEnabled(ctx context.Context, actor identity.Principal, p
 		if err := s.request(tx, actor, pid, true); err != nil {
 			return err
 		}
-		q := tx.Raw(`UPDATE agent_business.skill_version SET enabled=? WHERE source_kind='private' AND revoked_at IS NULL AND skill_id=? AND version=? AND owner_actor_id=? AND org_id=? AND scope_id=? RETURNING skill_id,name,version,description,resource_hash,enabled`, enabled, id, version, actor.ID, actor.OrgID, actor.ScopeID).Scan(&out)
+		q := tx.Model(&out).Table(skillVersionTable).
+			Clauses(clause.Returning{Columns: []clause.Column{
+				{Name: "skill_id"},
+				{Name: "name"},
+				{Name: "version"},
+				{Name: "description"},
+				{Name: "resource_hash"},
+				{Name: "enabled"},
+			}}).
+			Where("source_kind = 'private' AND revoked_at IS NULL AND skill_id = ? AND version = ? AND owner_actor_id = ? AND org_id = ? AND scope_id = ?",
+				id, version, actor.ID, actor.OrgID, actor.ScopeID).
+			Update("enabled", enabled)
 		if q.Error != nil {
 			return q.Error
 		}

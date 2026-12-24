@@ -7,11 +7,41 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	app "github.com/StephenQiu30/glowloom-server/backend/internal/agent/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
+
+type controlDecisionInsertRow struct {
+	DecisionID            uuid.UUID        `gorm:"column:decision_id"`
+	RootRunID             uuid.UUID        `gorm:"column:root_run_id"`
+	RequestID             uuid.UUID        `gorm:"column:request_id"`
+	InputHash             string           `gorm:"column:input_hash"`
+	AuthorizationRevision int64            `gorm:"column:authorization_revision"`
+	Action                string           `gorm:"column:action"`
+	Body                  platformdb.JSONB `gorm:"column:body"`
+}
+
+func (controlDecisionInsertRow) TableName() string {
+	return "agent_business.control_decision"
+}
+
+type quiescedReceiptRow struct {
+	DecisionID            uuid.UUID `gorm:"column:decision_id"`
+	ReceiptID             uuid.UUID `gorm:"column:receipt_id"`
+	RootRunID             uuid.UUID `gorm:"column:root_run_id"`
+	ContinuationID        uuid.UUID `gorm:"column:continuation_id"`
+	OwnerEpoch            int64     `gorm:"column:owner_epoch"`
+	AuthorizationRevision int64     `gorm:"column:authorization_revision"`
+	GrantID               uuid.UUID `gorm:"column:grant_id"`
+}
+
+func (quiescedReceiptRow) TableName() string {
+	return "agent_business.quiesced_receipt"
+}
 
 // Decide records an authorized control decision with its permanent request identity.
 func (s *Store) Decide(ctx context.Context, actor identity.Principal, pid, rid uuid.UUID, in domain.DecisionInput) (domain.Decision, error) {
@@ -35,7 +65,10 @@ func (s *Store) Decide(ctx context.Context, actor identity.Principal, pid, rid u
 			InputHash string
 			Body      []byte
 		}
-		q := tx.Raw(`SELECT input_hash,body FROM agent_business.control_decision WHERE root_run_id=? AND request_id=?`, rid, in.RequestID).Scan(&old)
+		q := tx.Table("agent_business.control_decision").
+			Select("input_hash, body").
+			Where("root_run_id = ? AND request_id = ?", rid, in.RequestID).
+			Scan(&old)
 		if q.Error != nil {
 			return q.Error
 		}
@@ -58,10 +91,26 @@ func (s *Store) Decide(ctx context.Context, actor identity.Principal, pid, rid u
 		if err != nil {
 			return err
 		}
-		if err = tx.Exec(`INSERT INTO agent_business.control_decision(decision_id,root_run_id,request_id,input_hash,authorization_revision,action,body) VALUES(?,?,?,?,?,?,?::jsonb)`, d.DecisionID, rid, in.RequestID, hash, d.AuthorizationRevision, in.Action, string(body)).Error; err != nil {
+		record := controlDecisionInsertRow{
+			DecisionID:            d.DecisionID,
+			RootRunID:             rid,
+			RequestID:             in.RequestID,
+			InputHash:             hash,
+			AuthorizationRevision: d.AuthorizationRevision,
+			Action:                in.Action,
+			Body:                  platformdb.JSONB(body),
+		}
+		if err = tx.Create(&record).Error; err != nil {
 			return err
 		}
-		return tx.Exec(`UPDATE agent_business.run_authorization SET authorization_revision=?,barrier=true,terminal=?,current_decision_id=? WHERE root_run_id=?`, d.AuthorizationRevision, in.Action == "stop", d.DecisionID, rid).Error
+		return tx.Table("agent_business.run_authorization").
+			Where("root_run_id = ?", rid).
+			Updates(map[string]any{
+				"authorization_revision": d.AuthorizationRevision,
+				"barrier":                true,
+				"terminal":               in.Action == "stop",
+				"current_decision_id":    d.DecisionID,
+			}).Error
 	})
 	return d, err
 }
@@ -74,7 +123,14 @@ func (s *Store) approve(tx *gorm.DB, a domain.Authority, in domain.DecisionInput
 		Body          []byte
 		CandidateHash string
 	}
-	q := tx.Raw(`SELECT body,candidate_hash FROM agent_business.proposal WHERE proposal_id=? AND root_run_id=? AND proposal_id=(SELECT current_proposal_id FROM agent_business.run_authorization WHERE root_run_id=?)`, in.ProposalID, a.RootRunID, a.RootRunID).Scan(&row)
+	currentProposal := tx.Session(&gorm.Session{NewDB: true}).
+		Table("agent_business.run_authorization").
+		Select("current_proposal_id").
+		Where("root_run_id = ?", a.RootRunID)
+	q := tx.Table("agent_business.proposal").
+		Select("body, candidate_hash").
+		Where("proposal_id = ? AND root_run_id = ? AND proposal_id = (?)", in.ProposalID, a.RootRunID, currentProposal).
+		Scan(&row)
 	if q.Error != nil {
 		return q.Error
 	}
@@ -116,7 +172,10 @@ func (s *Store) Quiesce(ctx context.Context, rid uuid.UUID, in domain.QuiescedRe
 			ReceiptID, ContinuationID, GrantID uuid.UUID
 			OwnerEpoch, AuthorizationRevision  int64
 		}
-		q := tx.Raw(`SELECT receipt_id,continuation_id,grant_id,owner_epoch,authorization_revision FROM agent_business.quiesced_receipt WHERE decision_id=?`, in.DecisionID).Scan(&old)
+		q := tx.Table("agent_business.quiesced_receipt").
+			Select("receipt_id, continuation_id, grant_id, owner_epoch, authorization_revision").
+			Where("decision_id = ?", in.DecisionID).
+			Scan(&old)
 		if q.Error != nil {
 			return q.Error
 		}
@@ -135,7 +194,13 @@ func (s *Store) Quiesce(ctx context.Context, rid uuid.UUID, in domain.QuiescedRe
 				return err
 			}
 			if old.OwnerEpoch < in.OwnerEpoch {
-				updated := tx.Exec(`UPDATE agent_business.quiesced_receipt SET owner_epoch=?,grant_id=? WHERE decision_id=? AND receipt_id=? AND continuation_id=? AND owner_epoch=? AND authorization_revision=?`, in.OwnerEpoch, g.GrantID, in.DecisionID, in.ReceiptID, in.ContinuationID, old.OwnerEpoch, in.AuthorizationRevision)
+				updated := tx.Table("agent_business.quiesced_receipt").
+					Where("decision_id = ? AND receipt_id = ? AND continuation_id = ? AND owner_epoch = ? AND authorization_revision = ?",
+						in.DecisionID, in.ReceiptID, in.ContinuationID, old.OwnerEpoch, in.AuthorizationRevision).
+					Updates(map[string]any{
+						"owner_epoch": in.OwnerEpoch,
+						"grant_id":    g.GrantID,
+					})
 				if updated.Error != nil {
 					return updated.Error
 				}
@@ -146,7 +211,9 @@ func (s *Store) Quiesce(ctx context.Context, rid uuid.UUID, in domain.QuiescedRe
 			return nil
 		}
 		var active int64
-		if err = tx.Raw(`SELECT count(*) FROM agent_business.call_receipt WHERE root_run_id=? AND status=?`, rid, domain.CallStatusInFlight).Scan(&active).Error; err != nil {
+		if err = tx.Table("agent_business.call_receipt").
+			Where("root_run_id = ? AND status = ?", rid, domain.CallStatusInFlight).
+			Count(&active).Error; err != nil {
 			return err
 		}
 		if active > 0 {
@@ -159,10 +226,23 @@ func (s *Store) Quiesce(ctx context.Context, rid uuid.UUID, in domain.QuiescedRe
 		if err != nil {
 			return err
 		}
-		if err = tx.Exec(`INSERT INTO agent_business.quiesced_receipt(decision_id,receipt_id,root_run_id,continuation_id,owner_epoch,authorization_revision,grant_id) VALUES(?,?,?,?,?,?,?)`, in.DecisionID, in.ReceiptID, rid, in.ContinuationID, in.OwnerEpoch, in.AuthorizationRevision, g.GrantID).Error; err != nil {
+		if err = tx.Create(&quiescedReceiptRow{
+			DecisionID:            in.DecisionID,
+			ReceiptID:             in.ReceiptID,
+			RootRunID:             rid,
+			ContinuationID:        in.ContinuationID,
+			OwnerEpoch:            in.OwnerEpoch,
+			AuthorizationRevision: in.AuthorizationRevision,
+			GrantID:               g.GrantID,
+		}).Error; err != nil {
 			return err
 		}
-		return tx.Exec(`UPDATE agent_business.run_authorization SET submission_id=?,barrier=false WHERE root_run_id=?`, in.ContinuationID, rid).Error
+		return tx.Table("agent_business.run_authorization").
+			Where("root_run_id = ?", rid).
+			Updates(map[string]any{
+				"submission_id": in.ContinuationID,
+				"barrier":       false,
+			}).Error
 	})
 	return g, err
 }
@@ -182,7 +262,11 @@ func (s *Store) Acknowledge(ctx context.Context, rid uuid.UUID, in domain.Applie
 			Action, DeliveryState string
 			AppliedReceipt        []byte
 		}
-		q := tx.Raw(`SELECT authorization_revision,action,delivery_state,applied_receipt FROM agent_business.control_decision WHERE root_run_id=? AND decision_id=? FOR UPDATE`, rid, in.DecisionID).Scan(&row)
+		q := tx.Table("agent_business.control_decision").
+			Select("authorization_revision, action, delivery_state, applied_receipt").
+			Where("root_run_id = ? AND decision_id = ?", rid, in.DecisionID).
+			Clauses(clause.Locking{Strength: "UPDATE"}).
+			Scan(&row)
 		if q.Error != nil {
 			return q.Error
 		}
@@ -204,7 +288,9 @@ func (s *Store) Acknowledge(ctx context.Context, rid uuid.UUID, in domain.Applie
 		}
 		if in.Status == "applied" && (row.Action == "approve" || row.Action == "resume") {
 			var count int64
-			if err = tx.Raw(`SELECT count(*) FROM agent_business.quiesced_receipt WHERE decision_id=?`, in.DecisionID).Scan(&count).Error; err != nil {
+			if err = tx.Table("agent_business.quiesced_receipt").
+				Where("decision_id = ?", in.DecisionID).
+				Count(&count).Error; err != nil {
 				return err
 			}
 			if count != 1 {
@@ -215,7 +301,13 @@ func (s *Store) Acknowledge(ctx context.Context, rid uuid.UUID, in domain.Applie
 		if err != nil {
 			return err
 		}
-		return tx.Exec(`UPDATE agent_business.control_decision SET delivery_state=?,applied_receipt=?::jsonb,lease_until=NULL WHERE decision_id=?`, in.Status, string(raw), in.DecisionID).Error
+		return tx.Table("agent_business.control_decision").
+			Where("decision_id = ?", in.DecisionID).
+			Updates(map[string]any{
+				"delivery_state":  in.Status,
+				"applied_receipt": platformdb.JSONB(raw),
+				"lease_until":     nil,
+			}).Error
 	})
 }
 
@@ -230,7 +322,13 @@ func (s *Store) ClaimDecision(ctx context.Context, now time.Time) (app.DecisionC
 			Attempts   int
 			Body       []byte
 		}
-		q := tx.Raw(`SELECT decision_id,root_run_id,attempts,body FROM agent_business.control_decision WHERE (delivery_state='pending' AND next_attempt_at<=?) OR (delivery_state='leased' AND lease_until<=?) ORDER BY next_attempt_at,decision_id LIMIT 1 FOR UPDATE SKIP LOCKED`, now, now).Scan(&row)
+		q := tx.Table("agent_business.control_decision").
+			Select("decision_id, root_run_id, attempts, body").
+			Where("(delivery_state = 'pending' AND next_attempt_at <= ?) OR (delivery_state = 'leased' AND lease_until <= ?)", now, now).
+			Order("next_attempt_at, decision_id").
+			Limit(1).
+			Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"}).
+			Scan(&row)
 		if q.Error != nil {
 			return q.Error
 		}
@@ -240,7 +338,13 @@ func (s *Store) ClaimDecision(ctx context.Context, now time.Time) (app.DecisionC
 		if json.Unmarshal(row.Body, &d.Decision) != nil || d.DecisionID != row.DecisionID || d.RootRunID != row.RootRunID {
 			return domain.ErrInvalid
 		}
-		if err := tx.Exec(`UPDATE agent_business.control_decision SET delivery_state='leased',lease_until=?,attempts=attempts+1 WHERE decision_id=?`, now.Add(30*time.Second), row.DecisionID).Error; err != nil {
+		if err := tx.Table("agent_business.control_decision").
+			Where("decision_id = ?", row.DecisionID).
+			Updates(map[string]any{
+				"delivery_state": "leased",
+				"lease_until":    now.Add(30 * time.Second),
+				"attempts":       gorm.Expr("attempts + 1"),
+			}).Error; err != nil {
 			return err
 		}
 		d.Attempt = row.Attempts + 1
@@ -252,5 +356,11 @@ func (s *Store) ClaimDecision(ctx context.Context, now time.Time) (app.DecisionC
 
 // RetryDecision schedules another delivery of the same durable decision.
 func (s *Store) RetryDecision(ctx context.Context, claim app.DecisionClaim, next time.Time) error {
-	return s.db.WithContext(ctx).Exec(`UPDATE agent_business.control_decision SET delivery_state='pending',next_attempt_at=?,lease_until=NULL WHERE decision_id=? AND root_run_id=? AND attempts=? AND delivery_state='leased'`, next, claim.DecisionID, claim.RootRunID, claim.Attempt).Error
+	return s.db.WithContext(ctx).Table("agent_business.control_decision").
+		Where("decision_id = ? AND root_run_id = ? AND attempts = ? AND delivery_state = 'leased'", claim.DecisionID, claim.RootRunID, claim.Attempt).
+		Updates(map[string]any{
+			"delivery_state":  "pending",
+			"next_attempt_at": next,
+			"lease_until":     nil,
+		}).Error
 }

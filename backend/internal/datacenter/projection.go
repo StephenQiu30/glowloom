@@ -8,24 +8,30 @@ import (
 
 	"go.uber.org/zap"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
-// Publish serializes refreshes across replicas. One source snapshot closes superseded
-// versions and opens replacements. A failed refresh leaves the last publication intact.
-func Publish(ctx context.Context, db *gorm.DB) error {
-	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
-	defer cancel()
-	return db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var acquired bool
-		if err := tx.Raw("SELECT pg_try_advisory_xact_lock(724901883)").Scan(&acquired).Error; err != nil || !acquired {
-			return err
-		}
-		var gen int64
-		r := tx.Raw("INSERT INTO data_center.publication(as_of,metric_version) SELECT transaction_timestamp(),? WHERE NOT EXISTS (SELECT 1 FROM data_center.publication WHERE as_of>clock_timestamp()-interval '1 minute' AND metric_version=?) RETURNING id", Version, Version).Scan(&gen)
-		if r.Error != nil || gen == 0 {
-			return r.Error
-		}
-		if err := tx.Exec(`WITH incoming AS MATERIALIZED (SELECT * FROM data_center.source_fact),
+type publicationRow struct {
+	ID            int64       `gorm:"column:id;primaryKey;->"`
+	AsOf          clause.Expr `gorm:"column:as_of"`
+	MetricVersion string      `gorm:"column:metric_version"`
+}
+
+func (publicationRow) TableName() string { return "data_center.publication" }
+
+// tryLockPublication acquires a PostgreSQL transaction-scoped advisory lock;
+// GORM query builders have no typed primitive for pg_try_advisory_xact_lock.
+func tryLockPublication(tx *gorm.DB) (bool, error) {
+	var acquired bool
+	err := tx.Raw("SELECT pg_try_advisory_xact_lock(724901883)").Scan(&acquired).Error
+	return acquired, err
+}
+
+// applyFactSnapshot executes PostgreSQL's MATERIALIZED CTE + data-modifying
+// UPDATE ... RETURNING + INSERT ... SELECT with ROW(...) IS NOT DISTINCT FROM,
+// which GORM query builders cannot express.
+func applyFactSnapshot(tx *gorm.DB, gen int64) error {
+	return tx.Exec(`WITH incoming AS MATERIALIZED (SELECT * FROM data_center.source_fact),
     closed AS (UPDATE data_center.fact f SET until=? WHERE until IS NULL AND NOT EXISTS
     (SELECT 1 FROM incoming i WHERE i.kind=f.kind AND i.key=f.key AND
      ROW(i.at,i.scope_id,i.project_id,i.actor_id,i.task_id,i.model_id,i.origin,i.modality,i.status,i.currency,i.amount,i.model_name,i.organization_id,i.space_type,i.artifact_key,i.actor_name,i.project_name,i.canvas_id,i.canvas_name,i.usage_kind)
@@ -33,19 +39,54 @@ func Publish(ctx context.Context, db *gorm.DB) error {
     RETURNING kind,key)
     INSERT INTO data_center.fact(kind,key,at,scope_id,project_id,actor_id,task_id,model_id,origin,modality,status,currency,amount,model_name,organization_id,space_type,artifact_key,actor_name,project_name,canvas_id,canvas_name,usage_kind,since)
     SELECT i.*,? FROM incoming i LEFT JOIN closed c USING(kind,key)
-    WHERE c.key IS NOT NULL OR NOT EXISTS(SELECT 1 FROM data_center.fact f WHERE f.kind=i.kind AND f.key=i.key AND f.until IS NULL)`, gen, gen).Error; err != nil {
+    WHERE c.key IS NOT NULL OR NOT EXISTS(SELECT 1 FROM data_center.fact f WHERE f.kind=i.kind AND f.key=i.key AND f.until IS NULL)`, gen, gen).Error
+}
+
+// Publish serializes refreshes across replicas. One source snapshot closes superseded
+// versions and opens replacements. A failed refresh leaves the last publication intact.
+func Publish(ctx context.Context, db *gorm.DB) error {
+	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
+	defer cancel()
+	return db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		acquired, err := tryLockPublication(tx)
+		if err != nil || !acquired {
+			return err
+		}
+		var recent int
+		check := tx.Model(&publicationRow{}).
+			Select("1").
+			Where("as_of > clock_timestamp() - interval '1 minute' AND metric_version = ?", Version).
+			Limit(1).
+			Scan(&recent)
+		if check.Error != nil || check.RowsAffected > 0 {
+			return check.Error
+		}
+		pub := publicationRow{
+			AsOf:          gorm.Expr("transaction_timestamp()"),
+			MetricVersion: Version,
+		}
+		if err := tx.Clauses(clause.Returning{Columns: []clause.Column{{Name: "id"}}}).Create(&pub).Error; err != nil {
+			return err
+		}
+		if pub.ID == 0 {
+			return nil
+		}
+		if err := applyFactSnapshot(tx, pub.ID); err != nil {
 			return err
 		}
 		if err := tx.Where("expires_at < now()").Delete(&referenceRow{}).Error; err != nil {
 			return err
 		}
-		if err := tx.Exec("DELETE FROM data_center.fact WHERE until <= (SELECT min(id) FROM data_center.publication WHERE as_of>=now()-interval '31 days')").Error; err != nil {
+		minPub := tx.Model(&publicationRow{}).Select("min(id)").Where("as_of >= now() - interval '31 days'")
+		if err := tx.Table("data_center.fact").Where("until <= (?)", minPub).Delete(nil).Error; err != nil {
 			return err
 		}
-		return tx.Exec(`DELETE FROM data_center.publication p WHERE p.as_of<now()-interval '31 days'
-    AND NOT EXISTS(SELECT 1 FROM data_center.fact WHERE since=p.id)
-    AND NOT EXISTS(SELECT 1 FROM data_center.fact WHERE until=p.id)
-    AND NOT EXISTS(SELECT 1 FROM data_center.reference WHERE generation=p.id)`).Error
+		return tx.Model(&publicationRow{}).
+			Where("as_of < now() - interval '31 days'").
+			Where("NOT EXISTS (SELECT 1 FROM data_center.fact WHERE since = data_center.publication.id)").
+			Where("NOT EXISTS (SELECT 1 FROM data_center.fact WHERE until = data_center.publication.id)").
+			Where("NOT EXISTS (SELECT 1 FROM data_center.reference WHERE generation = data_center.publication.id)").
+			Delete(&publicationRow{}).Error
 	}, &sql.TxOptions{Isolation: sql.LevelRepeatableRead})
 }
 

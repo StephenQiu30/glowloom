@@ -38,8 +38,8 @@ func (s *Center) Analytics(ctx context.Context, p identity.Principal, f domain.C
 		}
 		f.Environment = s.env
 
-		var snapshot string
-		if e = tx.Raw("SELECT pg_current_snapshot()::text").Scan(&snapshot).Error; e != nil {
+		snapshot, e := currentSnapshot(tx)
+		if e != nil {
 			return e
 		}
 

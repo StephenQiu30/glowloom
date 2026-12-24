@@ -3,11 +3,19 @@ package postgres
 import (
 	"context"
 	"time"
+
+	"gorm.io/gorm"
 )
 
 // EvaluateAlerts records one notification per completed observation window, even after redelivery.
 func (c *Collector) EvaluateAlerts(ctx context.Context, now time.Time) error {
-	return c.db.WithContext(ctx).Exec(`WITH rule AS (
+	return evaluateAlertWindow(c.db.WithContext(ctx), c.env, now)
+}
+
+// evaluateAlertWindow executes a PostgreSQL multi-CTE INSERT ... SELECT using
+// date_bin, DISTINCT ON, and aggregate FILTER clauses, which GORM query builders cannot express.
+func evaluateAlertWindow(db *gorm.DB, env string, now time.Time) error {
+	return db.Exec(`WITH rule AS (
  SELECT *,date_bin(window_minutes*interval '1 minute',?::timestamptz,timestamptz '2000-01-01') AS ends
  FROM log_center.alert_policy WHERE environment=? AND enabled
  ), facts AS (
@@ -18,5 +26,5 @@ func (c *Collector) EvaluateAlerts(ctx context.Context, now time.Time) error {
  INSERT INTO log_center.alert(environment,fingerprint,from_time,to_time,failed,total)
  SELECT p.environment,md5(concat_ws('|',p.environment,'gateway','provider.video_receipt','error','','')),p.ends-p.window_minutes*interval '1 minute',p.ends,c.failed,c.total
  FROM rule p CROSS JOIN counts c JOIN log_center.source_health h ON h.environment=p.environment AND h.service='gateway'
- WHERE NOT h.backlog AND h.checked_at>=p.ends-interval '1 minute' AND c.total>=p.min_tasks AND c.failed*100>=c.total*p.failure_percent ON CONFLICT DO NOTHING`, now, c.env).Error
+ WHERE NOT h.backlog AND h.checked_at>=p.ends-interval '1 minute' AND c.total>=p.min_tasks AND c.failed*100>=c.total*p.failure_percent ON CONFLICT DO NOTHING`, now, env).Error
 }

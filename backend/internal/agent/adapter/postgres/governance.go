@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	app "github.com/StephenQiu30/glowloom-server/backend/internal/agent/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
@@ -19,7 +20,11 @@ func (s *Store) ReviewRun(ctx context.Context, actor identity.Principal, pid, ri
 	result := app.RunReview{RunID: rid, Decisions: []app.DecisionReview{}}
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var source authorityRow
-		res := tx.Raw(`SELECT scope,session_id,budget_micros FROM agent_business.run_authorization WHERE root_run_id=? FOR SHARE`, rid).Scan(&source)
+		res := tx.Table("agent_business.run_authorization").
+			Select("scope, session_id, budget_micros").
+			Where("root_run_id = ?", rid).
+			Clauses(clause.Locking{Strength: "SHARE"}).
+			Scan(&source)
 		if res.Error != nil {
 			return res.Error
 		}

@@ -8,8 +8,10 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
 
 // EventStore supplies authorized security event reads.
@@ -42,7 +44,11 @@ func (s *EventStore) ReadEvents(ctx context.Context, actor application.Principal
 				Status            string
 				GovernanceBlocked bool
 			}
-			r := tx.Raw(`SELECT status,governance_blocked FROM workspace.team WHERE id=? FOR SHARE`, *f.TeamID).Scan(&team)
+			r := tx.Table("workspace.team").
+				Select("status, governance_blocked").
+				Where("id = ?", *f.TeamID).
+				Clauses(clause.Locking{Strength: "SHARE"}).
+				Scan(&team)
 			if r.Error != nil {
 				return r.Error
 			}
@@ -50,7 +56,11 @@ func (s *EventStore) ReadEvents(ctx context.Context, actor application.Principal
 				return application.ErrForbidden
 			}
 			var member struct{ Role, Status string }
-			r = tx.Raw(`SELECT role,status FROM workspace.team_member WHERE team_id=? AND user_id=? FOR SHARE`, *f.TeamID, u.ID).Scan(&member)
+			r = tx.Table("workspace.team_member").
+				Select("role, status").
+				Where("team_id = ? AND user_id = ?", *f.TeamID, u.ID).
+				Clauses(clause.Locking{Strength: "SHARE"}).
+				Scan(&member)
 			if r.Error != nil {
 				return r.Error
 			}
@@ -86,7 +96,7 @@ func (s *EventStore) ReadEvents(ctx context.Context, actor application.Principal
 			ID                                uuid.UUID
 			ActorID, TargetUserID, TeamID     *uuid.UUID
 			Action, Result, Reason, RequestID string
-			SafeDiff                          []byte
+			SafeDiff                          platformdb.JSONB
 			CreatedAt                         time.Time
 		}
 		if err := query.Order("created_at DESC,id DESC").Limit(f.Limit + 1).Find(&rows).Error; err != nil {

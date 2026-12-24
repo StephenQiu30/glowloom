@@ -7,15 +7,19 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
 
 // ReadUserCommand is serialized by the existing platform-settings transaction lock.
 func (t *governanceTx) ReadUserCommand(key uuid.UUID) (application.UserCommandReceipt, bool, error) {
 	var row struct {
 		RequestHash  string
-		ResponseBody []byte
+		ResponseBody platformdb.JSONB
 	}
-	r := t.db.Raw(`SELECT request_hash,response_body FROM infra.idempotency_record WHERE actor_id=? AND idem_key=? AND NOT is_delete`, t.actor.ID, "account.command:"+key.String()).Scan(&row)
+	r := t.db.Table("infra.idempotency_record").
+		Select("request_hash, response_body").
+		Where("actor_id = ? AND idem_key = ? AND NOT is_delete", t.actor.ID, "account.command:"+key.String()).
+		Scan(&row)
 	var out application.UserCommandReceipt
 	if r.Error != nil || r.RowsAffected == 0 {
 		return out, false, r.Error
@@ -33,5 +37,15 @@ func (t *governanceTx) SaveUserCommand(receipt application.UserCommandReceipt, n
 	if err != nil {
 		return err
 	}
-	return t.db.Exec(`INSERT INTO infra.idempotency_record(id,actor_id,idem_key,request_hash,status_code,response_body,expires_at,create_time,update_time) VALUES(?,?,?,?,204,?::jsonb,?,?,?)`, uuid.New(), t.actor.ID, "account.command:"+receipt.RequestID.String(), receipt.RequestHash, string(body), now.Add(24*time.Hour), now, now).Error
+	return t.db.Create(&idempotencyRecord{
+		ID:           uuid.New(),
+		ActorID:      t.actor.ID,
+		IdemKey:      "account.command:" + receipt.RequestID.String(),
+		RequestHash:  receipt.RequestHash,
+		StatusCode:   204,
+		ResponseBody: platformdb.JSONB(body),
+		ExpiresAt:    now.Add(24 * time.Hour),
+		CreateTime:   now,
+		UpdateTime:   now,
+	}).Error
 }

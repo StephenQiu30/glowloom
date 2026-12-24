@@ -13,6 +13,7 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/taskruntime"
 )
 
@@ -106,5 +107,13 @@ func (r *Runtime) prepareOnboardingMedia(ctx context.Context, tx *gorm.DB, actor
 	if err != nil {
 		return err
 	}
-	return tx.Exec("INSERT INTO ai.job(request_id,actor) VALUES(?,?::jsonb)", call.ID, string(raw)).Error
+	return tx.Table("ai.job").Create(&onboardingJobRow{
+		RequestID: call.ID,
+		Actor:     platformdb.JSONB(raw),
+	}).Error
+}
+
+type onboardingJobRow struct {
+	RequestID uuid.UUID        `gorm:"column:request_id"`
+	Actor     platformdb.JSONB `gorm:"column:actor"`
 }

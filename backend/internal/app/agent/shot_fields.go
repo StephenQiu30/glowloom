@@ -172,8 +172,12 @@ func shotFieldChange(node canvasdomain.Node, field, original, after string) (can
 
 func readDraftShots(tx *gorm.DB, canvasID uuid.UUID, nodes []uuid.UUID) (map[uuid.UUID]bool, error) {
 	var rows []struct{ ID uuid.UUID }
-	err := tx.Raw(`SELECT DISTINCT (card->>'node_id')::uuid AS id FROM agent_business.call_receipt r CROSS JOIN LATERAL jsonb_array_elements(r.result->'nodes') card
- WHERE r.name='canvas_append_drafts' AND r.result->>'status'='written' AND r.result->>'canvas_id'=? AND card->>'kind'='shot' AND (card->>'node_id')::uuid IN ?`, canvasID.String(), nodes).Scan(&rows).Error
+	err := tx.Table("agent_business.call_receipt AS r").
+		Distinct("(card->>'node_id')::uuid AS id").
+		Joins("CROSS JOIN LATERAL jsonb_array_elements(r.result->'nodes') AS card").
+		Where("r.name = ? AND r.result->>'status' = ? AND r.result->>'canvas_id' = ? AND card->>'kind' = ? AND (card->>'node_id')::uuid IN ?",
+			"canvas_append_drafts", "written", canvasID.String(), "shot", nodes).
+		Scan(&rows).Error
 	shots := map[uuid.UUID]bool{}
 	for _, row := range rows {
 		shots[row.ID] = true

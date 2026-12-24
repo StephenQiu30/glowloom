@@ -12,7 +12,14 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	gormpostgres "gorm.io/driver/postgres"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
+
+// setLocalLockTimeout sets PostgreSQL's transaction-local lock_timeout;
+// GORM query builders have no typed primitive for SET LOCAL session parameters.
+func setLocalLockTimeout(tx *gorm.DB, timeout string) error {
+	return tx.Exec("SET LOCAL lock_timeout = '" + timeout + "'").Error
+}
 
 // Exercise the same user-row SHARE lock retained by project authorization while
 // an independent reader is active. A command may serialize its own receipts,
@@ -35,21 +42,32 @@ func TestMediatoolCommandLockPreservesAuthorizedReadersAndCommandExclusion(t *te
 		t.Fatal(err)
 	}
 	org, actor := uuid.New(), uuid.New()
-	if err = db.Exec(`INSERT INTO workspace.organization(id,name) VALUES(?,'command lock regression')`, org).Error; err != nil {
+	if err = db.Table("workspace.organization").Create(map[string]any{
+		"id":   org,
+		"name": "command lock regression",
+	}).Error; err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		if err := db.Exec(`DELETE FROM identity."user" WHERE id=?`, actor).Error; err != nil {
+		if err := db.Table(`identity."user"`).Where("id = ?", actor).Delete(nil).Error; err != nil {
 			t.Error(err)
 		}
-		if err := db.Exec(`DELETE FROM workspace.organization WHERE id=?`, org).Error; err != nil {
+		if err := db.Table("workspace.organization").Where("id = ?", org).Delete(nil).Error; err != nil {
 			t.Error(err)
 		}
 		if err := connection.Close(); err != nil {
 			t.Error(err)
 		}
 	})
-	if err = db.Exec(`INSERT INTO identity."user"(id,org_id,login_name,display_name,role,password_hash,must_change_password) VALUES(?,?,?,'lock fixture','producer','synthetic',false)`, actor, org, actor.String()).Error; err != nil {
+	if err = db.Table(`identity."user"`).Create(map[string]any{
+		"id":                   actor,
+		"org_id":               org,
+		"login_name":           actor.String(),
+		"display_name":         "lock fixture",
+		"role":                 "producer",
+		"password_hash":        "synthetic",
+		"must_change_password": false,
+	}).Error; err != nil {
 		t.Fatal(err)
 	}
 	reader := db.Begin()
@@ -57,7 +75,8 @@ func TestMediatoolCommandLockPreservesAuthorizedReadersAndCommandExclusion(t *te
 		t.Fatal(reader.Error)
 	}
 	defer rollbackCommandTest(t, reader)
-	if err = reader.Exec(`SELECT id FROM identity."user" WHERE id=? FOR SHARE`, actor).Error; err != nil {
+	var row principalLockRecord
+	if err = reader.Table(`identity."user"`).Select("id").Clauses(clause.Locking{Strength: "SHARE"}).Where("id = ?", actor).Take(&row).Error; err != nil {
 		t.Fatal(err)
 	}
 	writer := db.Begin()
@@ -65,10 +84,10 @@ func TestMediatoolCommandLockPreservesAuthorizedReadersAndCommandExclusion(t *te
 		t.Fatal(writer.Error)
 	}
 	defer rollbackCommandTest(t, writer)
-	if err = writer.Exec(`SET LOCAL lock_timeout='2s'`).Error; err != nil {
+	if err = setLocalLockTimeout(writer, "2s"); err != nil {
 		t.Fatal(err)
 	}
-	if err = writer.Exec(`SELECT id FROM identity."user" WHERE id=? FOR SHARE`, actor).Error; err != nil {
+	if err = writer.Table(`identity."user"`).Select("id").Clauses(clause.Locking{Strength: "SHARE"}).Where("id = ?", actor).Take(&row).Error; err != nil {
 		t.Fatal(err)
 	}
 	if err = lockMediatoolPrincipal(writer, actor); err != nil {
@@ -78,7 +97,7 @@ func TestMediatoolCommandLockPreservesAuthorizedReadersAndCommandExclusion(t *te
 	if competing.Error != nil {
 		t.Fatal(competing.Error)
 	}
-	if err = competing.Exec(`SET LOCAL lock_timeout='150ms'`).Error; err != nil {
+	if err = setLocalLockTimeout(competing, "150ms"); err != nil {
 		t.Fatal(err)
 	}
 	err = lockMediatoolPrincipal(competing, actor)

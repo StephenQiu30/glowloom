@@ -27,6 +27,12 @@ type Store struct {
 // NewStore injects existing identity checks without coupling the projection to identity storage.
 func NewStore(db *gorm.DB, access func(*gorm.DB) Access) *Store { return &Store{db, access} }
 
+// setLocalStatementTimeout bounds query duration inside the active transaction;
+// GORM query builders have no typed primitive for PostgreSQL SET LOCAL.
+func setLocalStatementTimeout(tx *gorm.DB, timeout string) error {
+	return tx.Exec("SET LOCAL statement_timeout = '" + timeout + "'").Error
+}
+
 // CheckSession rechecks revoked, disabled and epoch-invalid callers.
 func (s *Store) CheckSession(ctx context.Context, a identity.Principal, clock func() time.Time) error {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
@@ -52,7 +58,7 @@ func (s *Store) ReadCreation(ctx context.Context, a identity.Principal, f domain
 		} else if err := access.CheckSession(ctx, a, clock); err != nil {
 			return err
 		}
-		if err := tx.Exec(`SET LOCAL statement_timeout='3s'`).Error; err != nil {
+		if err := setLocalStatementTimeout(tx, "3s"); err != nil {
 			return err
 		}
 		query := tx.Table("operation.operation AS o").Select(`o.id,o.confirmed_at AS accepted_at,o.status,o.model_profile_version_id AS model_id,o.origin,left(m.display_name,100) AS model_name,

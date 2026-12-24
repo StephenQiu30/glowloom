@@ -17,6 +17,7 @@ import (
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 	pgmedia "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/postgres"
 	media "github.com/StephenQiu30/glowloom-server/backend/internal/media/application"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 	platform "github.com/StephenQiu30/glowloom-server/backend/internal/platform/objectstorage"
 )
 
@@ -118,7 +119,11 @@ func (v *VoiceJobs) optionsInTransaction(ctx context.Context, tx *gorm.DB, a ide
 		return out, nil
 	}
 	var rows []struct{ Document []byte }
-	if err := tx.Raw(`SELECT document FROM ai.available_model WHERE capability='audio.generate' ORDER BY name,id`).Scan(&rows).Error; err != nil {
+	if err := tx.Table("ai.available_model").
+		Select("document").
+		Where("capability = ?", "audio.generate").
+		Order("name, id").
+		Scan(&rows).Error; err != nil {
 		return out, err
 	}
 	for _, row := range rows {
@@ -152,11 +157,13 @@ func (v *VoiceJobs) Create(ctx context.Context, a identity.Principal, key uuid.U
 		if err != nil {
 			return err
 		}
-		if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtextextended(?,0))", a.ScopeID.String()+"/"+a.ID.String()+"/voice/"+key.String()).Error; err != nil {
+		if err := acquireVoiceIntentAdvisoryLock(tx, a.ScopeID, a.ID, key); err != nil {
 			return err
 		}
 		var prior voiceIntentRow
-		q := tx.Raw("SELECT * FROM ai.voice_intent WHERE scope_id=? AND actor_id=? AND command_key=?", a.ScopeID, a.ID, key).Scan(&prior)
+		q := tx.Table("ai.voice_intent").
+			Where("scope_id = ? AND actor_id = ? AND command_key = ?", a.ScopeID, a.ID, key).
+			Scan(&prior)
 		if q.Error != nil {
 			return q.Error
 		}
@@ -172,7 +179,10 @@ func (v *VoiceJobs) Create(ctx context.Context, a identity.Principal, key uuid.U
 		}
 		var model domain.Model
 		var row struct{ Document []byte }
-		q = tx.Raw("SELECT document FROM ai.model_current WHERE id=? AND enabled", in.ReleaseID).Scan(&row)
+		q = tx.Table("ai.model_current").
+			Select("document").
+			Where("id = ? AND enabled", in.ReleaseID).
+			Scan(&row)
 		if q.Error != nil {
 			return q.Error
 		}
@@ -229,7 +239,16 @@ func (v *VoiceJobs) Create(ctx context.Context, a identity.Principal, key uuid.U
 				return err
 			}
 		}
-		if err := tx.Exec("INSERT INTO ai.voice_intent(request_id,scope_id,actor_id,command_key,draft_intent_id,input_hash,input,owner) VALUES(?,?,?,?,?,?,?::jsonb,?::jsonb)", call.ID, a.ScopeID, a.ID, key, in.DraftIntentID, hash, string(canonical(in)), string(canonical(owner))).Error; err != nil {
+		if err := tx.Table("ai.voice_intent").Create(&voiceIntentInsertRow{
+			RequestID:     call.ID,
+			ScopeID:       a.ScopeID,
+			ActorID:       a.ID,
+			CommandKey:    key,
+			DraftIntentID: in.DraftIntentID,
+			InputHash:     hash,
+			Input:         platformdb.JSONB(canonical(in)),
+			Owner:         platformdb.JSONB(canonical(owner)),
+		}).Error; err != nil {
 			return err
 		}
 		call.Deadline = time.Now().Add(15 * time.Minute)
@@ -237,9 +256,11 @@ func (v *VoiceJobs) Create(ctx context.Context, a identity.Principal, key uuid.U
 			return err
 		}
 		prior = voiceIntentRow{RequestID: call.ID, ScopeID: a.ScopeID, ActorID: a.ID, CommandKey: key, DraftIntentID: in.DraftIntentID, InputHash: hash, Input: canonical(in), Owner: canonical(owner)}
-		if err := tx.Raw("SELECT created_at FROM ai.voice_intent WHERE request_id=?", call.ID).Row().Scan(&prior.CreatedAt); err != nil {
+		var created struct{ CreatedAt time.Time }
+		if err := tx.Table("ai.voice_intent").Select("created_at").Where("request_id = ?", call.ID).Take(&created).Error; err != nil {
 			return err
 		}
+		prior.CreatedAt = created.CreatedAt
 		out, err = v.readJob(ctx, tx, prior)
 		return err
 	})
@@ -255,7 +276,10 @@ func (v *VoiceJobs) readJob(_ context.Context, tx *gorm.DB, row voiceIntentRow) 
 		State, AttemptState string
 		UpdatedAt           time.Time
 	}
-	q := tx.Raw("SELECT r.state,r.updated_at,(SELECT state FROM ai.attempt a WHERE a.request_id=r.id ORDER BY number DESC LIMIT 1) AS attempt_state FROM ai.request r WHERE r.id=?", row.RequestID).Scan(&record)
+	q := tx.Table("ai.request AS r").
+		Select("r.state, r.updated_at, (SELECT state FROM ai.attempt a WHERE a.request_id = r.id ORDER BY number DESC LIMIT 1) AS attempt_state").
+		Where("r.id = ?", row.RequestID).
+		Scan(&record)
 	if q.Error != nil {
 		return out, q.Error
 	}
@@ -282,7 +306,10 @@ func (v *VoiceJobs) readJob(_ context.Context, tx *gorm.DB, row voiceIntentRow) 
 		Summary []byte
 		State   string
 	}
-	q = tx.Raw("SELECT summary,state FROM ai.output WHERE request_id=?", row.RequestID).Scan(&output)
+	q = tx.Table("ai.output").
+		Select("summary, state").
+		Where("request_id = ?", row.RequestID).
+		Scan(&output)
 	if q.Error != nil {
 		return out, q.Error
 	}
@@ -306,7 +333,9 @@ func (v *VoiceJobs) Get(ctx context.Context, a identity.Principal, id uuid.UUID)
 			return err
 		}
 		var row voiceIntentRow
-		q := tx.Raw("SELECT * FROM ai.voice_intent WHERE request_id=? AND scope_id=? AND actor_id=?", id, a.ScopeID, a.ID).Scan(&row)
+		q := tx.Table("ai.voice_intent").
+			Where("request_id = ? AND scope_id = ? AND actor_id = ?", id, a.ScopeID, a.ID).
+			Scan(&row)
 		if q.Error != nil {
 			return q.Error
 		}
@@ -331,7 +360,9 @@ func (v *VoiceJobs) Recover(ctx context.Context, a identity.Principal, key uuid.
 			return err
 		}
 		var row voiceIntentRow
-		q := tx.Raw("SELECT * FROM ai.voice_intent WHERE scope_id=? AND actor_id=? AND command_key=?", a.ScopeID, a.ID, key).Scan(&row)
+		q := tx.Table("ai.voice_intent").
+			Where("scope_id = ? AND actor_id = ? AND command_key = ?", a.ScopeID, a.ID, key).
+			Scan(&row)
 		if q.Error != nil {
 			return q.Error
 		}
@@ -350,3 +381,21 @@ func (v *VoiceJobs) Recover(ctx context.Context, a identity.Principal, key uuid.
 }
 
 var _ subject.VoiceJobs = (*VoiceJobs)(nil)
+
+type voiceIntentInsertRow struct {
+	RequestID     uuid.UUID        `gorm:"column:request_id"`
+	ScopeID       uuid.UUID        `gorm:"column:scope_id"`
+	ActorID       uuid.UUID        `gorm:"column:actor_id"`
+	CommandKey    uuid.UUID        `gorm:"column:command_key"`
+	DraftIntentID uuid.UUID        `gorm:"column:draft_intent_id"`
+	InputHash     string           `gorm:"column:input_hash"`
+	Input         platformdb.JSONB `gorm:"column:input"`
+	Owner         platformdb.JSONB `gorm:"column:owner"`
+}
+
+// acquireVoiceIntentAdvisoryLock serializes concurrent voice job submissions
+// for the same actor/command key using PostgreSQL's transaction-scoped advisory
+// lock, which GORM query builders cannot express natively.
+func acquireVoiceIntentAdvisoryLock(tx *gorm.DB, scopeID, actorID, key uuid.UUID) error {
+	return tx.Exec("SELECT pg_advisory_xact_lock(hashtextextended(?,0))", scopeID.String()+"/"+actorID.String()+"/voice/"+key.String()).Error
+}

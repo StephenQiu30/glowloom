@@ -32,11 +32,16 @@ func (s *Store) HasInflightWork(ctx context.Context, actor identityapp.Principal
 		return true, nil
 	}
 	// Historical jobs continue to block project deletion while their inference is unresolved.
-	var active bool
-	if err := s.db.WithContext(ctx).Raw(`SELECT EXISTS (
- SELECT 1 FROM mediatool.transcription_job WHERE project_id = ? AND org_id = ?
- AND status IN ('queued','running','cancel_requested'))`, projectID, actor.OrgID).Row().Scan(&active); err != nil {
-		return false, fmt.Errorf("read historical transcription work: %w", err)
+	var marker int
+	res := s.db.WithContext(ctx).
+		Model(&historicalTranscriptionRow{}).
+		Select("1").
+		Where("project_id = ? AND org_id = ? AND status IN ?",
+			projectID, actor.OrgID, []string{"queued", "running", "cancel_requested"}).
+		Limit(1).
+		Scan(&marker)
+	if res.Error != nil {
+		return false, fmt.Errorf("read historical transcription work: %w", res.Error)
 	}
-	return active, nil
+	return res.RowsAffected > 0, nil
 }

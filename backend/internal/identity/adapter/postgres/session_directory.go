@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 )
@@ -27,15 +28,15 @@ func (s *SessionDirectoryStore) ListSelfSessions(ctx context.Context, actor appl
 			return err
 		}
 		now := clock().UTC()
-		return tx.Raw(`SELECT id,id=? AS current,device_summary,created_at,last_active_at,absolute_expires_at
-			FROM identity.user_session s
-			WHERE account_id=? AND credential_revision=? AND revoked_at IS NULL
-			  AND NOT EXISTS (SELECT 1 FROM identity.pending_session p WHERE p.session_id=s.id)
-			  AND created_at<=? AND last_active_at<=?
-			  AND ((protocol_version=1 AND last_active_at + interval '12 hours'>?)
-			    OR (protocol_version=2 AND idle_timeout_seconds>0 AND last_active_at + idle_timeout_seconds * interval '1 second'>?))
-			  AND absolute_expires_at>?
-			ORDER BY last_active_at DESC,id DESC`, actor.SessionID, actor.ID, actor.CredentialEpoch, now, now, now, now, now).Scan(&out).Error
+		return tx.Table("identity.user_session AS s").
+			Select("id, id = ? AS current, device_summary, created_at, last_active_at, absolute_expires_at", actor.SessionID).
+			Where("account_id = ? AND credential_revision = ? AND revoked_at IS NULL", actor.ID, actor.CredentialEpoch).
+			Where("NOT EXISTS (SELECT 1 FROM identity.pending_session p WHERE p.session_id = s.id)").
+			Where("created_at <= ? AND last_active_at <= ?", now, now).
+			Where("((protocol_version = 1 AND last_active_at + interval '12 hours' > ?) OR (protocol_version = 2 AND idle_timeout_seconds > 0 AND last_active_at + idle_timeout_seconds * interval '1 second' > ?))", now, now).
+			Where("absolute_expires_at > ?", now).
+			Order("last_active_at DESC, id DESC").
+			Scan(&out).Error
 	})
 	return out, err
 }
@@ -51,7 +52,11 @@ func (s *SessionDirectoryStore) RevokeSelfSession(ctx context.Context, actor app
 			ID        uuid.UUID
 			RevokedAt *time.Time
 		}
-		read := tx.Raw(`SELECT id,revoked_at FROM identity.user_session WHERE id=? AND account_id=? FOR UPDATE`, id, actor.ID).Scan(&row)
+		read := tx.Table("identity.user_session").
+			Select("id, revoked_at").
+			Where("id = ? AND account_id = ?", id, actor.ID).
+			Clauses(clause.Locking{Strength: "UPDATE"}).
+			Scan(&row)
 		if read.Error != nil {
 			return fmt.Errorf("read own device: %w", read.Error)
 		}

@@ -54,12 +54,13 @@ func (b *Boundary) prepareShotMedia(ctx context.Context, a domain.Authority, nod
 	// Retried runs receive the original command ID; only a receipt from this
 	// authorized run may identify a node as a shot.
 	var original shotOrigin
-	read := b.db.WithContext(ctx).Raw(`SELECT (r.result->>'command_id')::uuid AS command_id, r.result->'source' AS source,r.result->>'brief_id' AS brief_id
-		FROM agent_business.call_receipt r
-		WHERE r.root_run_id=? AND r.name='canvas_append_drafts' AND r.status='completed'
-		AND r.result->>'canvas_id'=? AND r.result->>'status' IN ('written','reused')
-		AND r.result->'nodes' @> jsonb_build_array(jsonb_build_object('kind','shot','node_id',?::text))
-		LIMIT 1`, a.RootRunID, id.String(), node.String()).Scan(&original)
+	read := b.db.WithContext(ctx).
+		Table("agent_business.call_receipt AS r").
+		Select("(r.result->>'command_id')::uuid AS command_id, r.result->'source' AS source, r.result->>'brief_id' AS brief_id").
+		Where("r.root_run_id = ? AND r.name = ? AND r.status = ? AND r.result->>'canvas_id' = ? AND r.result->>'status' IN ? AND r.result->'nodes' @> jsonb_build_array(jsonb_build_object('kind', 'shot', 'node_id', ?::text))",
+			a.RootRunID, "canvas_append_drafts", "completed", id.String(), []string{"written", "reused"}, node.String()).
+		Limit(1).
+		Scan(&original)
 	if read.Error != nil {
 		return result, read.Error
 	}

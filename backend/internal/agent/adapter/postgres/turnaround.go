@@ -84,13 +84,13 @@ func ReadTurnarounds(ctx context.Context, db *gorm.DB, run uuid.UUID) ([]app.Tur
 // Out-of-order delivery and adoption cannot change this association.
 func TurnaroundApproval(ctx context.Context, db *gorm.DB, run uuid.UUID) (ConfirmedGeneration, error) {
 	var row ConfirmedGeneration
-	q := db.WithContext(ctx).Raw(`SELECT a.root_run_id AS run_id,p.body->'candidate' AS candidate,c.result AS confirmation
- FROM agent_business.run_authorization a
- JOIN agent_business.call_receipt c ON c.root_run_id=a.root_run_id AND c.submission_id=a.submission_id AND c.kind='tool'
- AND c.name IN ('operation_confirm','operation_batch_confirm') AND c.status='completed'
- JOIN agent_business.proposal p ON p.root_run_id=a.root_run_id AND p.proposal_id=a.current_proposal_id
- WHERE a.root_run_id=? AND EXISTS (SELECT 1 FROM agent_business.control_decision d
- WHERE d.root_run_id=p.root_run_id AND d.action='approve' AND d.body->>'proposal_id'=p.proposal_id::text
- AND d.body->>'candidate_hash'=p.candidate_hash)`, run).Scan(&row)
+	q := db.WithContext(ctx).
+		Table("agent_business.run_authorization AS a").
+		Select("a.root_run_id AS run_id, p.body->'candidate' AS candidate, c.result AS confirmation").
+		Joins("JOIN agent_business.call_receipt c ON c.root_run_id = a.root_run_id AND c.submission_id = a.submission_id AND c.kind = 'tool' AND c.name IN ('operation_confirm','operation_batch_confirm') AND c.status = 'completed'").
+		Joins("JOIN agent_business.proposal p ON p.root_run_id = a.root_run_id AND p.proposal_id = a.current_proposal_id").
+		Where("a.root_run_id = ?", run).
+		Where("EXISTS (SELECT 1 FROM agent_business.control_decision d WHERE d.root_run_id = p.root_run_id AND d.action = 'approve' AND d.body->>'proposal_id' = p.proposal_id::text AND d.body->>'candidate_hash' = p.candidate_hash)").
+		Scan(&row)
 	return row, q.Error
 }

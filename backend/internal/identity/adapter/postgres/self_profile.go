@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/identity/domain"
@@ -56,18 +57,25 @@ func lockSelfActorWithKeyCompatibility(tx *gorm.DB, actor application.Principal,
 		return domain.User{}, application.ErrSessionInvalid
 	}
 	var settings bool
-	if err := tx.Raw(`SELECT singleton FROM identity.platform_settings WHERE singleton FOR SHARE`).Scan(&settings).Error; err != nil {
+	if err := tx.Table("identity.platform_settings").
+		Select("singleton").
+		Where("singleton = ?", true).
+		Clauses(clause.Locking{Strength: "SHARE"}).
+		Scan(&settings).Error; err != nil {
 		return domain.User{}, err
 	}
 	if !settings {
 		return domain.User{}, application.ErrSessionInvalid
 	}
-	query := `SELECT * FROM identity."user" WHERE NOT is_delete AND id=? FOR UPDATE`
+	lockStrength := "UPDATE"
 	if keyCompatible {
-		query = `SELECT * FROM identity."user" WHERE NOT is_delete AND id=? FOR NO KEY UPDATE`
+		lockStrength = "NO KEY UPDATE"
 	}
 	var row userRow
-	account := tx.Raw(query, actor.ID).Scan(&row)
+	account := tx.Model(&userRow{}).
+		Where("NOT is_delete AND id = ?", actor.ID).
+		Clauses(clause.Locking{Strength: lockStrength}).
+		Scan(&row)
 	if account.Error != nil {
 		return domain.User{}, fmt.Errorf("lock self account: %w", account.Error)
 	}
@@ -76,7 +84,11 @@ func lockSelfActorWithKeyCompatibility(tx *gorm.DB, actor application.Principal,
 	}
 	user := row.domainUser()
 	var session domain.AuthSession
-	r := tx.Raw(`SELECT id,account_id,credential_revision,created_at,last_active_at,absolute_expires_at,persistent,protocol_version,idle_timeout_seconds,refresh_generation,revoked_at,reauth_at,reauth_epoch FROM identity.user_session WHERE id=? AND account_id=? FOR UPDATE`, actor.SessionID, actor.ID).Scan(&session)
+	r := tx.Table("identity.user_session").
+		Select("id, account_id, credential_revision, created_at, last_active_at, absolute_expires_at, persistent, protocol_version, idle_timeout_seconds, refresh_generation, revoked_at, reauth_at, reauth_epoch").
+		Where("id = ? AND account_id = ?", actor.SessionID, actor.ID).
+		Clauses(clause.Locking{Strength: "UPDATE"}).
+		Scan(&session)
 	if r.Error != nil {
 		return domain.User{}, fmt.Errorf("lock self session: %w", r.Error)
 	}
@@ -109,7 +121,15 @@ func (t *selfProfileTx) ValidateAvatar(ctx context.Context, id uuid.UUID) error 
 	return t.avatars.Validate(ctx, t.user.ID, id)
 }
 func (t *selfProfileTx) SaveProfile(u domain.User, expected int64, now time.Time) error {
-	result := t.db.Exec(`UPDATE identity."user" SET bio=?,display_name=?,avatar_asset_id=?,revision=?,update_time=? WHERE id=? AND revision=?`, u.Bio, u.DisplayName, u.AvatarAssetID, u.Revision, now, u.ID, expected)
+	result := t.db.Table(`identity."user"`).
+		Where("id = ? AND revision = ?", u.ID, expected).
+		Updates(map[string]any{
+			"bio":             u.Bio,
+			"display_name":    u.DisplayName,
+			"avatar_asset_id": u.AvatarAssetID,
+			"revision":        u.Revision,
+			"update_time":     now,
+		})
 	if result.Error != nil {
 		return fmt.Errorf("save self profile: %w", result.Error)
 	}
@@ -119,7 +139,15 @@ func (t *selfProfileTx) SaveProfile(u domain.User, expected int64, now time.Time
 	return appendSelfEvent(t.db, u.ID, "profile.updated", now)
 }
 func (t *selfProfileTx) SavePreferences(u domain.User, expected int64, now time.Time) error {
-	result := t.db.Exec(`UPDATE identity."user" SET canvas_background=?,theme=?,prompt_suffix=?,revision=?,update_time=? WHERE id=? AND revision=?`, u.CanvasBackground, u.Theme, u.PromptSuffix, u.Revision, now, u.ID, expected)
+	result := t.db.Table(`identity."user"`).
+		Where("id = ? AND revision = ?", u.ID, expected).
+		Updates(map[string]any{
+			"canvas_background": u.CanvasBackground,
+			"theme":             u.Theme,
+			"prompt_suffix":     u.PromptSuffix,
+			"revision":          u.Revision,
+			"update_time":       now,
+		})
 	if result.Error != nil {
 		return fmt.Errorf("save preferences: %w", result.Error)
 	}
@@ -129,13 +157,24 @@ func (t *selfProfileTx) SavePreferences(u domain.User, expected int64, now time.
 	return appendSelfEvent(t.db, u.ID, "preferences.updated", now)
 }
 func appendSelfEvent(tx *gorm.DB, user uuid.UUID, action string, now time.Time) error {
-	return tx.Exec(`INSERT INTO identity.security_event(id,actor_id,target_user_id,scope_kind,action,result,created_at) VALUES(?,?,?,'self',?,'success',?)`, uuid.New(), user, user, action, now).Error
+	return tx.Create(&securityEventRecord{
+		ID:           uuid.New(),
+		ActorID:      &user,
+		TargetUserID: &user,
+		ScopeKind:    "self",
+		Action:       action,
+		Result:       "success",
+		CreatedAt:    now,
+	}).Error
 }
 
 // SharedProfile selects the current public fields without loading private account data.
 func (s *SelfProfileStore) SharedProfile(ctx context.Context, id uuid.UUID) (application.ShareProfileFields, error) {
 	var profile application.ShareProfileFields
-	result := s.db.WithContext(ctx).Raw(`SELECT display_name, bio, avatar_asset_id FROM identity."user" WHERE id = ? AND status = ? AND NOT is_delete`, id, domain.StatusActive).Scan(&profile)
+	result := s.db.WithContext(ctx).Table(`identity."user"`).
+		Select("display_name, bio, avatar_asset_id").
+		Where("id = ? AND status = ? AND NOT is_delete", id, domain.StatusActive).
+		Scan(&profile)
 	if result.Error != nil {
 		return profile, result.Error
 	}

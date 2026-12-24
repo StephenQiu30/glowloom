@@ -25,7 +25,10 @@ func (s *Store) NotifyTeamAccounts(ctx context.Context, ids []uuid.UUID, now tim
 		return application.ErrGovernanceConflict
 	}
 	var rows []struct{ Email string }
-	if err := s.db.WithContext(ctx).Raw(`SELECT DISTINCT email_key AS email FROM identity."user" WHERE id IN ? AND NOT is_delete AND email_verified_at IS NOT NULL AND status IN ('active','disabled')`, ids).Scan(&rows).Error; err != nil {
+	if err := s.db.WithContext(ctx).Table(`identity."user"`).
+		Distinct("email_key AS email").
+		Where("id IN ? AND NOT is_delete AND email_verified_at IS NOT NULL AND status IN ?", ids, []string{"active", "disabled"}).
+		Scan(&rows).Error; err != nil {
 		return err
 	}
 	for _, row := range rows {

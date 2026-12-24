@@ -2,26 +2,27 @@ package postgres
 
 import (
 	"bytes"
-	"encoding/json"
 	"fmt"
 	"time"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/identity/domain"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
 
 // SessionByID is an unlocked candidate lookup or a session lock. Callers lock
 // settings, account, session, then refresh records in that order and recheck binding.
 func (t *authTx) SessionByID(id uuid.UUID, lock bool) (domain.AuthSession, error) {
-	query := `SELECT * FROM identity.user_session WHERE id=?`
+	q := t.db.Table("identity.user_session").Where("id = ?", id)
 	if lock {
-		query += ` FOR UPDATE`
+		q = q.Clauses(clause.Locking{Strength: "UPDATE"})
 	}
 	var session domain.AuthSession
-	r := t.db.Raw(query, id).Scan(&session)
+	r := q.Scan(&session)
 	if r.Error != nil {
 		return session, fmt.Errorf("read session by id: %w", r.Error)
 	}
@@ -35,12 +36,15 @@ func (t *authTx) FindRefresh(digest []byte, lock bool) (domain.RefreshToken, err
 	if len(digest) != 32 {
 		return domain.RefreshToken{}, application.ErrSessionInvalid
 	}
-	query := `SELECT r.id,r.session_id,s.account_id,r.generation,r.token_digest AS digest,r.issued_at,r.consumed_at,r.revoked_at,r.rotation_request_id,r.replay_until,r.receipt_ciphertext FROM identity.session_refresh_token r JOIN identity.user_session s ON s.id=r.session_id WHERE r.token_digest=?`
+	q := t.db.Table("identity.session_refresh_token AS r").
+		Joins("JOIN identity.user_session s ON s.id = r.session_id").
+		Select("r.id, r.session_id, s.account_id, r.generation, r.token_digest AS digest, r.issued_at, r.consumed_at, r.revoked_at, r.rotation_request_id, r.replay_until, r.receipt_ciphertext").
+		Where("r.token_digest = ?", digest)
 	if lock {
-		query += ` FOR UPDATE OF r`
+		q = q.Clauses(clause.Locking{Strength: "UPDATE", Table: clause.Table{Name: "r"}})
 	}
 	var token domain.RefreshToken
-	r := t.db.Raw(query, digest).Scan(&token)
+	r := q.Scan(&token)
 	if r.Error != nil {
 		return token, fmt.Errorf("read refresh digest: %w", r.Error)
 	}
@@ -58,12 +62,26 @@ func (t *authTx) InsertRefresh(token domain.RefreshToken) error {
 	if !freshRefresh(token) {
 		return application.ErrSessionInvalid
 	}
-	r := t.db.Exec(`INSERT INTO identity.session_refresh_token(id,session_id,generation,token_digest,issued_at) SELECT ?,id,?,?,? FROM identity.user_session WHERE id=? AND account_id=? AND protocol_version=2 AND refresh_generation=? AND revoked_at IS NULL`, token.ID, token.Generation, token.Digest, token.IssuedAt, token.SessionID, token.AccountID, token.Generation)
-	if r.Error != nil {
-		return fmt.Errorf("insert refresh digest: %w", r.Error)
+	var sess struct{ ID uuid.UUID }
+	check := t.db.Table("identity.user_session").
+		Select("id").
+		Where("id = ? AND account_id = ? AND protocol_version = 2 AND refresh_generation = ? AND revoked_at IS NULL", token.SessionID, token.AccountID, token.Generation).
+		Clauses(clause.Locking{Strength: "SHARE"}).
+		Scan(&sess)
+	if check.Error != nil {
+		return fmt.Errorf("insert refresh digest: %w", check.Error)
 	}
-	if r.RowsAffected != 1 {
+	if check.RowsAffected != 1 {
 		return application.ErrSessionInvalid
+	}
+	if err := t.db.Create(&sessionRefreshTokenRecord{
+		ID:          token.ID,
+		SessionID:   token.SessionID,
+		Generation:  token.Generation,
+		TokenDigest: token.Digest,
+		IssuedAt:    token.IssuedAt,
+	}).Error; err != nil {
+		return fmt.Errorf("insert refresh digest: %w", err)
 	}
 	return nil
 }
@@ -77,14 +95,23 @@ func (t *authTx) RotateRefresh(old, next domain.RefreshToken, operation uuid.UUI
 	}
 	return t.db.Transaction(func(db *gorm.DB) error {
 		// Session before token; the application has already locked identity authority.
-		r := db.Exec(`UPDATE identity.user_session SET refresh_generation=? WHERE id=? AND account_id=? AND protocol_version=2 AND refresh_generation=? AND revoked_at IS NULL`, next.Generation, old.SessionID, old.AccountID, old.Generation)
+		r := db.Table("identity.user_session").
+			Where("id = ? AND account_id = ? AND protocol_version = 2 AND refresh_generation = ? AND revoked_at IS NULL", old.SessionID, old.AccountID, old.Generation).
+			Update("refresh_generation", next.Generation)
 		if r.Error != nil {
 			return fmt.Errorf("advance refresh generation: %w", r.Error)
 		}
 		if r.RowsAffected != 1 {
 			return application.ErrSessionInvalid
 		}
-		r = db.Exec(`UPDATE identity.session_refresh_token SET consumed_at=?,rotation_request_id=?,replay_until=?,receipt_ciphertext=? WHERE id=? AND session_id=? AND generation=? AND token_digest=? AND consumed_at IS NULL AND revoked_at IS NULL AND issued_at<=?`, next.IssuedAt, operation, replayUntil, receipt, old.ID, old.SessionID, old.Generation, old.Digest, next.IssuedAt)
+		r = db.Table("identity.session_refresh_token").
+			Where("id = ? AND session_id = ? AND generation = ? AND token_digest = ? AND consumed_at IS NULL AND revoked_at IS NULL AND issued_at <= ?", old.ID, old.SessionID, old.Generation, old.Digest, next.IssuedAt).
+			Updates(map[string]any{
+				"consumed_at":         next.IssuedAt,
+				"rotation_request_id": operation,
+				"replay_until":        replayUntil,
+				"receipt_ciphertext":  receipt,
+			})
 		if r.Error != nil {
 			return fmt.Errorf("consume refresh digest: %w", r.Error)
 		}
@@ -96,23 +123,40 @@ func (t *authTx) RotateRefresh(old, next domain.RefreshToken, operation uuid.UUI
 }
 
 func (t *authTx) RevokeRefreshChain(sid uuid.UUID, now time.Time) error {
-	return t.db.Exec(`UPDATE identity.session_refresh_token SET revoked_at=COALESCE(revoked_at,?),receipt_ciphertext=NULL,replay_until=NULL WHERE session_id=?`, now, sid).Error
+	return t.db.Table("identity.session_refresh_token").
+		Where("session_id = ?", sid).
+		Updates(map[string]any{
+			"revoked_at":         gorm.Expr("COALESCE(revoked_at, ?)", now),
+			"receipt_ciphertext": nil,
+			"replay_until":       nil,
+		}).Error
 }
 
 func (t *authTx) AppendSessionSecurityEvent(actor, sid, operation uuid.UUID, action, reason string, now time.Time) error {
 	if actor == uuid.Nil || sid == uuid.Nil || operation == uuid.Nil || action == "" {
 		return application.ErrSessionInvalid
 	}
-	diff, err := json.Marshal(map[string]string{"session_id": sid.String()})
-	if err != nil {
-		return err
-	}
-	r := t.db.Exec(`INSERT INTO identity.security_event(id,actor_id,target_user_id,scope_kind,action,result,reason,request_id,safe_diff,created_at) SELECT ?,?,account_id,'self',?,'success',?,?,?::jsonb,? FROM identity.user_session WHERE id=?`, uuid.New(), actor, action, reason, operation.String(), string(diff), now, sid)
+	var sess struct{ AccountID uuid.UUID }
+	r := t.db.Table("identity.user_session").Select("account_id").Where("id = ?", sid).Scan(&sess)
 	if r.Error != nil {
 		return fmt.Errorf("append session security event: %w", r.Error)
 	}
 	if r.RowsAffected != 1 {
 		return application.ErrSessionInvalid
+	}
+	if err := t.db.Create(&securityEventRecord{
+		ID:           uuid.New(),
+		ActorID:      &actor,
+		TargetUserID: &sess.AccountID,
+		ScopeKind:    "self",
+		Action:       action,
+		Result:       "success",
+		Reason:       reason,
+		RequestID:    operation.String(),
+		SafeDiff:     platformdb.MarshalJSONB(map[string]string{"session_id": sid.String()}, "{}"),
+		CreatedAt:    now,
+	}).Error; err != nil {
+		return fmt.Errorf("append session security event: %w", err)
 	}
 	return nil
 }
@@ -123,29 +167,59 @@ func (t *authTx) CleanupExpiredRefresh(now time.Time, limit int) (int, error) {
 	if limit < 1 || limit > 1000 {
 		return 0, application.ErrSessionInvalid
 	}
-	var count int
-	r := t.db.Raw(`WITH candidates AS (
- SELECT r.id,s.absolute_expires_at<=? AS expired FROM identity.session_refresh_token r JOIN identity.user_session s ON s.id=r.session_id
- WHERE s.absolute_expires_at<=? OR (r.receipt_ciphertext IS NOT NULL AND r.replay_until<=?) ORDER BY r.id LIMIT ? FOR UPDATE OF r SKIP LOCKED
- ), removed AS (
- DELETE FROM identity.session_refresh_token r USING candidates c WHERE r.id=c.id AND c.expired RETURNING r.id
- ), erased AS (
- UPDATE identity.session_refresh_token r SET receipt_ciphertext=NULL,replay_until=NULL FROM candidates c WHERE r.id=c.id AND NOT c.expired RETURNING r.id
- ) SELECT (SELECT count(*) FROM removed)+(SELECT count(*) FROM erased) AS count`, now, now, now, limit).Scan(&count)
-	if r.Error != nil {
-		return 0, fmt.Errorf("cleanup refresh history: %w", r.Error)
+	var candidates []struct {
+		ID      uuid.UUID
+		Expired bool
 	}
-	return count, nil
+	if err := t.db.Table("identity.session_refresh_token AS r").
+		Joins("JOIN identity.user_session s ON s.id = r.session_id").
+		Select("r.id, s.absolute_expires_at <= ? AS expired", now).
+		Where("s.absolute_expires_at <= ? OR (r.receipt_ciphertext IS NOT NULL AND r.replay_until <= ?)", now, now).
+		Order("r.id").
+		Limit(limit).
+		Clauses(clause.Locking{Strength: "UPDATE", Table: clause.Table{Name: "r"}, Options: "SKIP LOCKED"}).
+		Scan(&candidates).Error; err != nil {
+		return 0, fmt.Errorf("cleanup refresh history: %w", err)
+	}
+	var expiredIDs, eraseIDs []uuid.UUID
+	for _, c := range candidates {
+		if c.Expired {
+			expiredIDs = append(expiredIDs, c.ID)
+		} else {
+			eraseIDs = append(eraseIDs, c.ID)
+		}
+	}
+	var total int64
+	if len(expiredIDs) > 0 {
+		res := t.db.Where("id IN ?", expiredIDs).Delete(&sessionRefreshTokenRecord{})
+		if res.Error != nil {
+			return 0, fmt.Errorf("cleanup refresh history: %w", res.Error)
+		}
+		total += res.RowsAffected
+	}
+	if len(eraseIDs) > 0 {
+		res := t.db.Table("identity.session_refresh_token").
+			Where("id IN ?", eraseIDs).
+			Updates(map[string]any{"receipt_ciphertext": nil, "replay_until": nil})
+		if res.Error != nil {
+			return 0, fmt.Errorf("cleanup refresh history: %w", res.Error)
+		}
+		total += res.RowsAffected
+	}
+	return int(total), nil
 }
 
 // RefreshByGeneration reads one committed parent receipt after account/session locks.
 func (t *authTx) RefreshByGeneration(sid uuid.UUID, generation int64, lock bool) (domain.RefreshToken, error) {
-	query := `SELECT r.id,r.session_id,s.account_id,r.generation,r.token_digest AS digest,r.issued_at,r.consumed_at,r.revoked_at,r.rotation_request_id,r.replay_until,r.receipt_ciphertext FROM identity.session_refresh_token r JOIN identity.user_session s ON s.id=r.session_id WHERE r.session_id=? AND r.generation=?`
+	q := t.db.Table("identity.session_refresh_token AS r").
+		Joins("JOIN identity.user_session s ON s.id = r.session_id").
+		Select("r.id, r.session_id, s.account_id, r.generation, r.token_digest AS digest, r.issued_at, r.consumed_at, r.revoked_at, r.rotation_request_id, r.replay_until, r.receipt_ciphertext").
+		Where("r.session_id = ? AND r.generation = ?", sid, generation)
 	if lock {
-		query += ` FOR UPDATE OF r`
+		q = q.Clauses(clause.Locking{Strength: "UPDATE", Table: clause.Table{Name: "r"}})
 	}
 	var token domain.RefreshToken
-	r := t.db.Raw(query, sid, generation).Scan(&token)
+	r := q.Scan(&token)
 	if r.Error != nil {
 		return token, fmt.Errorf("read refresh generation: %w", r.Error)
 	}

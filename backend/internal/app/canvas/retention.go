@@ -8,6 +8,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	app "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
 	pb "github.com/StephenQiu30/glowloom-server/backend/internal/gen/canvas"
@@ -31,10 +32,13 @@ func (e expiredProjects) ClearProjectContent(ctx context.Context, id uuid.UUID) 
 		Revision                             int64
 		PurgeAfter                           time.Time
 	}
-	r := e.tx.WithContext(ctx).Raw(`SELECT p.org_id,p.owner_scope_id,p.initial_canvas_id,p.revision,p.purge_after
- FROM workspace.project p JOIN workspace.project_retention_job j ON j.project_id=p.id AND j.org_id=p.org_id AND j.owner_scope_id=p.owner_scope_id
- AND j.deleted_revision=p.revision AND j.purge_after=p.purge_after
- WHERE p.id=? AND p.is_delete AND j.status='pending' AND p.purge_after<=clock_timestamp() AND p.purge_after>p.delete_time FOR UPDATE OF p,j`, id).Scan(&row)
+	r := e.tx.WithContext(ctx).
+		Table("workspace.project AS p").
+		Select("p.org_id, p.owner_scope_id, p.initial_canvas_id, p.revision, p.purge_after").
+		Joins("JOIN workspace.project_retention_job AS j ON j.project_id = p.id AND j.org_id = p.org_id AND j.owner_scope_id = p.owner_scope_id AND j.deleted_revision = p.revision AND j.purge_after = p.purge_after").
+		Where("p.id = ? AND p.is_delete AND j.status = ? AND p.purge_after <= clock_timestamp() AND p.purge_after > p.delete_time", id, "pending").
+		Clauses(clause.Locking{Strength: "UPDATE", Table: clause.Table{Name: "p, j", Raw: true}}).
+		Scan(&row)
 	if r.Error != nil {
 		return r.Error
 	}

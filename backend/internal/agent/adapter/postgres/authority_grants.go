@@ -6,10 +6,25 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	app "github.com/StephenQiu30/glowloom-server/backend/internal/agent/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
 )
+
+type executionGrantRow struct {
+	GrantID               uuid.UUID `gorm:"column:grant_id"`
+	RootRunID             uuid.UUID `gorm:"column:root_run_id"`
+	SubmissionID          uuid.UUID `gorm:"column:submission_id"`
+	OwnerEpoch            int64     `gorm:"column:owner_epoch"`
+	AuthorizationRevision int64     `gorm:"column:authorization_revision"`
+	ExpiresAt             time.Time `gorm:"column:expires_at"`
+	Audience              string    `gorm:"column:audience"`
+}
+
+func (executionGrantRow) TableName() string {
+	return "agent_business.execution_grant"
+}
 
 func (s *Store) grantAudience() string {
 	if s.canvasGrants {
@@ -56,10 +71,13 @@ func (s *Store) issue(tx *gorm.DB, a domain.Authority, segment uuid.UUID, epoch 
 			GrantID   uuid.UUID
 			ExpiresAt time.Time
 		}
-		q := tx.Raw(`SELECT grant_id,expires_at FROM agent_business.execution_grant
-WHERE root_run_id=? AND submission_id=? AND owner_epoch=? AND authorization_revision=? AND audience='canvas'
-  AND expires_at>clock_timestamp() AND expires_at<=? ORDER BY expires_at DESC LIMIT 1`,
-			a.RootRunID, segment, epoch, a.AuthorizationRevision, expiry).Scan(&live)
+		q := tx.Table("agent_business.execution_grant").
+			Select("grant_id, expires_at").
+			Where("root_run_id = ? AND submission_id = ? AND owner_epoch = ? AND authorization_revision = ? AND audience = 'canvas' AND expires_at > clock_timestamp() AND expires_at <= ?",
+				a.RootRunID, segment, epoch, a.AuthorizationRevision, expiry).
+			Order("expires_at DESC").
+			Limit(1).
+			Scan(&live)
 		if q.Error != nil {
 			return domain.Grant{}, q.Error
 		}
@@ -68,18 +86,44 @@ WHERE root_run_id=? AND submission_id=? AND owner_epoch=? AND authorization_revi
 			return g, nil
 		}
 		g.GrantID, g.ExpiresAt = uuid.New(), expiry
-		err := tx.Exec(`INSERT INTO agent_business.execution_grant(grant_id,root_run_id,submission_id,owner_epoch,authorization_revision,expires_at,audience)
-VALUES(?,?,?,?,?,?,'canvas')`, g.GrantID, a.RootRunID, segment, epoch, a.AuthorizationRevision, expiry).Error
+		err := tx.Create(&executionGrantRow{
+			GrantID:               g.GrantID,
+			RootRunID:             a.RootRunID,
+			SubmissionID:          segment,
+			OwnerEpoch:            epoch,
+			AuthorizationRevision: a.AuthorizationRevision,
+			ExpiresAt:             expiry,
+			Audience:              "canvas",
+		}).Error
 		return g, err
 	}
-	var saved struct {
-		GrantID   uuid.UUID
-		ExpiresAt time.Time
+	record := executionGrantRow{
+		GrantID:               uuid.New(),
+		RootRunID:             a.RootRunID,
+		SubmissionID:          segment,
+		OwnerEpoch:            epoch,
+		AuthorizationRevision: a.AuthorizationRevision,
+		ExpiresAt:             expiry,
+		Audience:              "agent-business",
 	}
-	q := tx.Raw(`INSERT INTO agent_business.execution_grant(grant_id,root_run_id,submission_id,owner_epoch,authorization_revision,expires_at,audience)
-VALUES(?,?,?,?,?,?,'agent-business') ON CONFLICT(root_run_id,submission_id,owner_epoch,authorization_revision) WHERE audience='agent-business'
-DO UPDATE SET expires_at=EXCLUDED.expires_at RETURNING grant_id,expires_at`, uuid.New(), a.RootRunID, segment, epoch, a.AuthorizationRevision, expiry).Scan(&saved)
-	g.GrantID, g.ExpiresAt = saved.GrantID, saved.ExpiresAt
+	q := tx.Clauses(
+		clause.OnConflict{
+			Columns: []clause.Column{
+				{Name: "root_run_id"},
+				{Name: "submission_id"},
+				{Name: "owner_epoch"},
+				{Name: "authorization_revision"},
+			},
+			TargetWhere: clause.Where{
+				Exprs: []clause.Expression{
+					clause.Eq{Column: "audience", Value: "agent-business"},
+				},
+			},
+			DoUpdates: clause.AssignmentColumns([]string{"expires_at"}),
+		},
+		clause.Returning{Columns: []clause.Column{{Name: "grant_id"}, {Name: "expires_at"}}},
+	).Create(&record)
+	g.GrantID, g.ExpiresAt = record.GrantID, record.ExpiresAt
 	return g, q.Error
 }
 
@@ -112,7 +156,9 @@ func (s *Store) RegisterGrant(ctx context.Context, in domain.GrantRequest) (doma
 			return domain.ErrGrant
 		}
 		if in.OwnerEpoch > a.OwnerEpoch {
-			if err = tx.Exec(`UPDATE agent_business.run_authorization SET owner_epoch=? WHERE root_run_id=?`, in.OwnerEpoch, a.RootRunID).Error; err != nil {
+			if err = tx.Table("agent_business.run_authorization").
+				Where("root_run_id = ?", a.RootRunID).
+				Update("owner_epoch", in.OwnerEpoch).Error; err != nil {
 				return err
 			}
 			a.OwnerEpoch = in.OwnerEpoch
@@ -144,7 +190,11 @@ func (s *Store) validate(tx *gorm.DB, a domain.Authority, in domain.Grant) (doma
 		return domain.Grant{}, domain.ErrGrant
 	}
 	var row struct{ ExpiresAt time.Time }
-	q := tx.Raw(`SELECT expires_at FROM agent_business.execution_grant WHERE grant_id=? AND root_run_id=? AND submission_id=? AND owner_epoch=? AND authorization_revision=? AND audience=?`, in.GrantID, in.RootRunID, in.SubmissionID, in.OwnerEpoch, in.AuthorizationRevision, s.grantAudience()).Scan(&row)
+	q := tx.Table("agent_business.execution_grant").
+		Select("expires_at").
+		Where("grant_id = ? AND root_run_id = ? AND submission_id = ? AND owner_epoch = ? AND authorization_revision = ? AND audience = ?",
+			in.GrantID, in.RootRunID, in.SubmissionID, in.OwnerEpoch, in.AuthorizationRevision, s.grantAudience()).
+		Scan(&row)
 	if q.Error != nil {
 		return domain.Grant{}, q.Error
 	}
@@ -214,11 +264,10 @@ func (s *Store) ResolveCanvasGrant(ctx context.Context, id uuid.UUID) (domain.Gr
 	var result domain.Grant
 	store := s.ForCanvasGrants()
 	err := store.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var row struct {
-			GrantID, RootRunID, SubmissionID  uuid.UUID
-			OwnerEpoch, AuthorizationRevision int64
-		}
-		r := tx.Raw(`SELECT grant_id,root_run_id,submission_id,owner_epoch,authorization_revision FROM agent_business.execution_grant WHERE grant_id=? AND audience='canvas'`, id).Scan(&row)
+		var row executionGrantRow
+		r := tx.Select("grant_id, root_run_id, submission_id, owner_epoch, authorization_revision").
+			Where("grant_id = ? AND audience = 'canvas'", id).
+			Find(&row)
 		if r.Error != nil {
 			return r.Error
 		}

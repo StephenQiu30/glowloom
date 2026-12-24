@@ -10,13 +10,20 @@ import (
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/taskruntime"
 
+	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // ErrInvalidPruneBatchSize means a cleanup batch cannot make progress.
 var ErrInvalidPruneBatchSize = errors.New("prune batch size must be positive")
 
 const publishedEventRetention = 7 * 24 * time.Hour
+
+type outboxPruneKey struct {
+	ID         uuid.UUID `gorm:"column:id"`
+	CreateTime time.Time `gorm:"column:create_time"`
+}
 
 // PartitionStore creates Outbox month partitions and moves overflow rows.
 type PartitionStore struct {
@@ -35,7 +42,7 @@ func (s *PartitionStore) EnsurePartitions(ctx context.Context, now time.Time) er
 	current := now.UTC()
 	first := time.Date(current.Year(), current.Month(), 1, 0, 0, 0, 0, time.UTC)
 	if err := taskruntime.Transaction(ctx, s.db, func(tx *gorm.DB) error {
-		if err := tx.Exec("LOCK TABLE infra.outbox IN ACCESS EXCLUSIVE MODE").Error; err != nil {
+		if err := lockOutboxExclusive(tx); err != nil {
 			return fmt.Errorf("lock outbox for partition maintenance: %w", err)
 		}
 		for offset := range 4 {
@@ -59,18 +66,26 @@ func (s *PartitionStore) PrunePublished(ctx context.Context, now time.Time, batc
 	}
 	var count int64
 	err := taskruntime.Transaction(ctx, s.db, func(tx *gorm.DB) error {
-		result := tx.Exec(`
-		WITH expired AS (
-			SELECT id, create_time FROM infra.outbox
-			WHERE published_at < ?
-			ORDER BY published_at, create_time, id
-			LIMIT ?
-			FOR UPDATE SKIP LOCKED
-		)
-		DELETE FROM infra.outbox AS event
-		USING expired
-		WHERE event.id = expired.id AND event.create_time = expired.create_time
-	`, now.UTC().Add(-publishedEventRetention), batchSize)
+		var keys []outboxPruneKey
+		if err := tx.Table("infra.outbox").
+			Select("id, create_time").
+			Where("published_at < ?", now.UTC().Add(-publishedEventRetention)).
+			Order("published_at, create_time, id").
+			Limit(batchSize).
+			Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"}).
+			Find(&keys).Error; err != nil {
+			return fmt.Errorf("prune published outbox events: %w", err)
+		}
+		if len(keys) == 0 {
+			return nil
+		}
+		tuples := make([][]any, len(keys))
+		for i, k := range keys {
+			tuples[i] = []any{k.ID, k.CreateTime}
+		}
+		result := tx.Table("infra.outbox").
+			Where("(id, create_time) IN ?", tuples).
+			Delete(nil)
 		if result.Error != nil {
 			return fmt.Errorf("prune published outbox events: %w", result.Error)
 		}
@@ -87,7 +102,7 @@ func (s *PartitionStore) DropEmptyPastPartitions(ctx context.Context, now time.T
 	first := time.Date(current.Year(), current.Month(), 1, 0, 0, 0, 0, time.UTC)
 	dropped := 0
 	err := taskruntime.Transaction(ctx, s.db, func(tx *gorm.DB) error {
-		if err := tx.Exec("LOCK TABLE infra.outbox IN ACCESS EXCLUSIVE MODE").Error; err != nil {
+		if err := lockOutboxExclusive(tx); err != nil {
 			return fmt.Errorf("lock outbox for partition cleanup: %w", err)
 		}
 		names, err := pastPartitionNames(tx, first)
@@ -97,18 +112,16 @@ func (s *PartitionStore) DropEmptyPastPartitions(ctx context.Context, now time.T
 		for _, name := range names {
 			// Catalog names are checked against the canonical YYYYMM format.
 			table := "infra." + name
-			var containsRows bool
-			if err := tx.Raw("SELECT EXISTS (SELECT 1 FROM " + table + ")").Scan(&containsRows).Error; err != nil {
-				return fmt.Errorf("check outbox partition %s: %w", name, err)
+			var marker int
+			res := tx.Table(table).Select("1").Limit(1).Scan(&marker)
+			if res.Error != nil {
+				return fmt.Errorf("check outbox partition %s: %w", name, res.Error)
 			}
-			if containsRows {
+			if res.RowsAffected > 0 {
 				continue
 			}
-			if err := tx.Exec("ALTER TABLE infra.outbox DETACH PARTITION " + table).Error; err != nil {
-				return fmt.Errorf("detach outbox partition %s: %w", name, err)
-			}
-			if err := tx.Exec("DROP TABLE " + table).Error; err != nil {
-				return fmt.Errorf("drop outbox partition %s: %w", name, err)
+			if err := detachAndDropOutboxPartition(tx, name, table); err != nil {
+				return err
 			}
 			dropped++
 		}
@@ -120,27 +133,36 @@ func (s *PartitionStore) DropEmptyPastPartitions(ctx context.Context, now time.T
 	return dropped, nil
 }
 
+// lockOutboxExclusive acquires an ACCESS EXCLUSIVE table lock for partition DDL,
+// which GORM query builders cannot express.
+func lockOutboxExclusive(tx *gorm.DB) error {
+	return tx.Exec("LOCK TABLE infra.outbox IN ACCESS EXCLUSIVE MODE").Error
+}
+
+// detachAndDropOutboxPartition executes PostgreSQL partition DETACH and DROP TABLE DDL,
+// which GORM query builders cannot express.
+func detachAndDropOutboxPartition(tx *gorm.DB, name, table string) error {
+	if err := tx.Exec("ALTER TABLE infra.outbox DETACH PARTITION " + table).Error; err != nil {
+		return fmt.Errorf("detach outbox partition %s: %w", name, err)
+	}
+	if err := tx.Exec("DROP TABLE " + table).Error; err != nil {
+		return fmt.Errorf("drop outbox partition %s: %w", name, err)
+	}
+	return nil
+}
+
 func pastPartitionNames(tx *gorm.DB, currentMonth time.Time) ([]string, error) {
-	rows, err := tx.Raw(`
-		SELECT c.relname
-		FROM pg_inherits AS i
-		JOIN pg_class AS c ON c.oid = i.inhrelid
-		JOIN pg_namespace AS n ON n.oid = c.relnamespace
-		WHERE i.inhparent = 'infra.outbox'::regclass
-		  AND n.nspname = 'infra'
-		  AND c.relname ~ '^outbox_[0-9]{6}$'
-		ORDER BY c.relname
-	`).Rows()
-	if err != nil {
+	var relnames []string
+	if err := tx.Table("pg_inherits AS i").
+		Joins("JOIN pg_class AS c ON c.oid = i.inhrelid").
+		Joins("JOIN pg_namespace AS n ON n.oid = c.relnamespace").
+		Where("i.inhparent = 'infra.outbox'::regclass AND n.nspname = ? AND c.relname ~ ?", "infra", "^outbox_[0-9]{6}$").
+		Order("c.relname").
+		Pluck("c.relname", &relnames).Error; err != nil {
 		return nil, fmt.Errorf("list outbox partitions: %w", err)
 	}
-	defer func() { _ = rows.Close() }()
 	var names []string
-	for rows.Next() {
-		var name string
-		if err := rows.Scan(&name); err != nil {
-			return nil, fmt.Errorf("scan outbox partition: %w", err)
-		}
+	for _, name := range relnames {
 		month, err := time.Parse("200601", strings.TrimPrefix(name, "outbox_"))
 		if err != nil || name != "outbox_"+month.Format("200601") {
 			continue
@@ -149,30 +171,32 @@ func pastPartitionNames(tx *gorm.DB, currentMonth time.Time) ([]string, error) {
 			names = append(names, name)
 		}
 	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("read outbox partitions: %w", err)
-	}
 	return names, nil
 }
 
 func ensureMonth(tx *gorm.DB, month time.Time) error {
 	name := "outbox_" + month.Format("200601")
 	end := month.AddDate(0, 1, 0)
-	var attached bool
-	if err := tx.Raw(`
-		SELECT EXISTS (
-			SELECT 1 FROM pg_inherits AS i
-			JOIN pg_class AS c ON c.oid = i.inhrelid
-			JOIN pg_namespace AS n ON n.oid = c.relnamespace
-			WHERE i.inhparent = 'infra.outbox'::regclass
-			  AND n.nspname = 'infra' AND c.relname = ?
-		)
-	`, name).Scan(&attached).Error; err != nil {
-		return fmt.Errorf("check outbox partition %s: %w", name, err)
+	var marker int
+	res := tx.Table("pg_inherits AS i").
+		Select("1").
+		Joins("JOIN pg_class AS c ON c.oid = i.inhrelid").
+		Joins("JOIN pg_namespace AS n ON n.oid = c.relnamespace").
+		Where("i.inhparent = 'infra.outbox'::regclass AND n.nspname = ? AND c.relname = ?", "infra", name).
+		Limit(1).
+		Scan(&marker)
+	if res.Error != nil {
+		return fmt.Errorf("check outbox partition %s: %w", name, res.Error)
 	}
-	if attached {
+	if res.RowsAffected > 0 {
 		return nil
 	}
+	return createAndAttachOutboxPartition(tx, name, month, end)
+}
+
+// createAndAttachOutboxPartition executes PostgreSQL partition creation DDL,
+// the atomic DELETE ... RETURNING -> INSERT overflow move CTE, and ATTACH PARTITION.
+func createAndAttachOutboxPartition(tx *gorm.DB, name string, month, end time.Time) error {
 	// name is derived solely from a UTC month, never from user-supplied SQL.
 	if err := tx.Exec("CREATE TABLE infra." + name + " (LIKE infra.outbox INCLUDING ALL)").Error; err != nil {
 		return fmt.Errorf("create outbox partition %s: %w", name, err)

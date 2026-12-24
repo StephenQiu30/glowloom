@@ -9,10 +9,12 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	app "github.com/StephenQiu30/glowloom-server/backend/internal/agent/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
 
 // Store persists Go-owned Agent authority, grants and permanent business receipts.
@@ -83,6 +85,29 @@ func (s *Store) AuthorizeProject(ctx context.Context, actor identity.Principal, 
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error { return s.request(tx, actor, pid, write) })
 }
 
+// advisoryXactLock acquires a PostgreSQL transaction-scoped advisory lock for the given key.
+// Uses raw Exec because pg_advisory_xact_lock is a PostgreSQL-specific primitive with no GORM builder equivalent.
+func advisoryXactLock(tx *gorm.DB, key string) error {
+	return tx.Exec(`SELECT pg_advisory_xact_lock(hashtextextended(?::text,0))`, key).Error
+}
+
+type runAuthorizationInsertRow struct {
+	RootRunID      uuid.UUID        `gorm:"column:root_run_id"`
+	SessionID      uuid.UUID        `gorm:"column:session_id"`
+	SubmissionID   uuid.UUID        `gorm:"column:submission_id"`
+	RequestID      uuid.UUID        `gorm:"column:request_id"`
+	ContentHash    string           `gorm:"column:content_hash"`
+	Scope          platformdb.JSONB `gorm:"column:scope"`
+	BudgetMicros   int64            `gorm:"column:budget_micros"`
+	SkillPins      platformdb.JSONB `gorm:"column:skill_pins"`
+	ModelSelection platformdb.JSONB `gorm:"column:model_selection"`
+	GoalContract   platformdb.JSONB `gorm:"column:goal_contract"`
+}
+
+func (runAuthorizationInsertRow) TableName() string {
+	return "agent_business.run_authorization"
+}
+
 type authorityRow struct {
 	GoalContract                                                    []byte
 	RootRunID, SessionID, SubmissionID, RequestID                   uuid.UUID
@@ -97,7 +122,10 @@ type authorityRow struct {
 
 func (s *Store) load(tx *gorm.DB, rid uuid.UUID) (domain.Authority, error) {
 	var r authorityRow
-	q := tx.Raw(`SELECT * FROM agent_business.run_authorization WHERE root_run_id=? FOR UPDATE`, rid).Scan(&r)
+	q := tx.Table("agent_business.run_authorization").
+		Where("root_run_id = ?", rid).
+		Clauses(clause.Locking{Strength: "UPDATE"}).
+		Scan(&r)
 	if q.Error != nil {
 		return domain.Authority{}, q.Error
 	}
@@ -136,7 +164,10 @@ func (s *Store) load(tx *gorm.DB, rid uuid.UUID) (domain.Authority, error) {
 	}
 	if r.CurrentDecisionID != nil {
 		var row struct{ Body []byte }
-		q = tx.Raw(`SELECT body FROM agent_business.control_decision WHERE decision_id=?`, *r.CurrentDecisionID).Scan(&row)
+		q = tx.Table("agent_business.control_decision").
+			Select("body").
+			Where("decision_id = ?", *r.CurrentDecisionID).
+			Scan(&row)
 		if q.Error != nil {
 			return a, q.Error
 		}
@@ -167,7 +198,9 @@ func (s *Store) syncAuthorityCostState(tx *gorm.DB, a *domain.Authority, persist
 	default:
 		a.ReservedMicros = projection.PendingCommitment + projection.SettledCharge
 		if a.ReservedMicros != persistedReserved {
-			if err = tx.Exec(`UPDATE agent_business.run_authorization SET reserved_micros=? WHERE root_run_id=?`, a.ReservedMicros, a.RootRunID).Error; err != nil {
+			if err = tx.Table("agent_business.run_authorization").
+				Where("root_run_id = ?", a.RootRunID).
+				Update("reserved_micros", a.ReservedMicros).Error; err != nil {
 				return err
 			}
 		}
@@ -206,11 +239,13 @@ func (s *Store) AdmitRun(ctx context.Context, in domain.Admission) error {
 		}
 		// Serialize new admissions for this private session. Replays of the
 		// original admission must remain readable while its call is unresolved.
-		if err := tx.Exec(`SELECT pg_advisory_xact_lock(hashtextextended(?::text,0))`, in.SessionID.String()).Error; err != nil {
+		if err := advisoryXactLock(tx, in.SessionID.String()); err != nil {
 			return err
 		}
 		var existing int64
-		if err := tx.Raw(`SELECT count(*) FROM agent_business.run_authorization WHERE root_run_id=? OR (session_id=? AND request_id=?)`, in.RootRunID, in.SessionID, in.RequestID).Scan(&existing).Error; err != nil {
+		if err := tx.Table("agent_business.run_authorization").
+			Where("root_run_id = ? OR (session_id = ? AND request_id = ?)", in.RootRunID, in.SessionID, in.RequestID).
+			Count(&existing).Error; err != nil {
 			return err
 		}
 		if existing == 0 {
@@ -229,7 +264,10 @@ func (s *Store) AdmitRun(ctx context.Context, in domain.Admission) error {
 				return err
 			}
 			var unresolved int64
-			if err := tx.Raw(`SELECT count(*) FROM agent_business.call_receipt c JOIN agent_business.run_authorization a ON a.root_run_id=c.root_run_id WHERE a.session_id=? AND c.status IN (?,?)`, in.SessionID, domain.CallStatusInFlight, domain.CallStatusUnknown).Scan(&unresolved).Error; err != nil {
+			if err := tx.Table("agent_business.call_receipt AS c").
+				Joins("JOIN agent_business.run_authorization a ON a.root_run_id = c.root_run_id").
+				Where("a.session_id = ? AND c.status IN (?, ?)", in.SessionID, domain.CallStatusInFlight, domain.CallStatusUnknown).
+				Count(&unresolved).Error; err != nil {
 				return err
 			}
 			if unresolved > 0 {
@@ -257,7 +295,19 @@ func (s *Store) AdmitRun(ctx context.Context, in domain.Admission) error {
 		if err != nil {
 			return err
 		}
-		if err = tx.Exec(`INSERT INTO agent_business.run_authorization(root_run_id,session_id,submission_id,request_id,content_hash,scope,budget_micros,skill_pins,model_selection,goal_contract) VALUES(?,?,?,?,?,?::jsonb,?,?::jsonb,?::jsonb,?::jsonb) ON CONFLICT DO NOTHING`, in.RootRunID, in.SessionID, in.SubmissionID, in.RequestID, in.ContentHash, string(raw), in.BudgetMicros, string(pins), string(in.ModelSelection), string(goalJSON)).Error; err != nil {
+		record := runAuthorizationInsertRow{
+			RootRunID:      in.RootRunID,
+			SessionID:      in.SessionID,
+			SubmissionID:   in.SubmissionID,
+			RequestID:      in.RequestID,
+			ContentHash:    in.ContentHash,
+			Scope:          platformdb.JSONB(raw),
+			BudgetMicros:   in.BudgetMicros,
+			SkillPins:      platformdb.JSONB(pins),
+			ModelSelection: platformdb.JSONB(in.ModelSelection),
+			GoalContract:   platformdb.JSONB(goalJSON),
+		}
+		if err = tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&record).Error; err != nil {
 			return err
 		}
 		a, err := s.load(tx, in.RootRunID)

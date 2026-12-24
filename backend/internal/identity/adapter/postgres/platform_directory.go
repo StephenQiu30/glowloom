@@ -90,7 +90,9 @@ func (s *PlatformDirectoryStore) ReadUserDetail(ctx context.Context, actor appli
 				detail.AllowedActions = append(detail.AllowedActions, "password_reset")
 			}
 			var admins int64
-			if err := tx.Raw(`SELECT count(*) FROM identity."user" WHERE platform_role='platform_admin' AND status='active' AND email_verified_at IS NOT NULL AND NOT is_delete`).Scan(&admins).Error; err != nil {
+			if err := tx.Table(`identity."user"`).
+				Where("platform_role = ? AND status = ? AND email_verified_at IS NOT NULL AND NOT is_delete", "platform_admin", "active").
+				Count(&admins).Error; err != nil {
 				return err
 			}
 			last := u.PlatformRole == "platform_admin" && u.Status == "active" && u.Verified && admins <= 1
@@ -110,11 +112,14 @@ func (s *PlatformDirectoryStore) ReadUserDetail(ctx context.Context, actor appli
 					detail.AllowedActions = append(detail.AllowedActions, "disable")
 				}
 				if u.PlatformRole == "creator" && u.Verified && u.ID != actor.ID {
-					var pending bool
-					if err := tx.Raw(`SELECT EXISTS(SELECT 1 FROM identity.authority_proposal WHERE kind='platform_grant' AND target_user_id=? AND status='pending' AND expires_at>?)`, u.ID, clock().UTC()).Scan(&pending).Error; err != nil {
+					var pendingCount int64
+					if err := tx.Table("identity.authority_proposal").
+						Where("kind = ? AND target_user_id = ? AND status = ? AND expires_at > ?", "platform_grant", u.ID, "pending", clock().UTC()).
+						Limit(1).
+						Count(&pendingCount).Error; err != nil {
 						return err
 					}
-					if !pending {
+					if pendingCount == 0 {
 						detail.AllowedActions = append(detail.AllowedActions, "propose_admin")
 					}
 				}
@@ -123,11 +128,14 @@ func (s *PlatformDirectoryStore) ReadUserDetail(ctx context.Context, actor appli
 				detail.AllowedActions = append(detail.AllowedActions, "revoke_admin")
 			}
 			if !last && u.ID != actor.ID {
-				var duties bool
-				if err := tx.Raw(`SELECT EXISTS(SELECT 1 FROM workspace.team_member m WHERE m.user_id=? AND m.status='active' AND (m.role='team_owner' OR m.role='team_admin' AND NOT EXISTS(SELECT 1 FROM workspace.team_member other JOIN identity."user" u ON u.id=other.user_id WHERE other.team_id=m.team_id AND other.user_id<>m.user_id AND other.role IN ('team_admin','team_owner') AND other.status='active' AND u.status='active' AND NOT u.is_delete AND u.email_verified_at IS NOT NULL)))`, u.ID).Scan(&duties).Error; err != nil {
+				var dutyCount int64
+				if err := tx.Table("workspace.team_member AS m").
+					Where(`m.user_id = ? AND m.status = 'active' AND (m.role = 'team_owner' OR (m.role = 'team_admin' AND NOT EXISTS (SELECT 1 FROM workspace.team_member other JOIN identity."user" u ON u.id = other.user_id WHERE other.team_id = m.team_id AND other.user_id <> m.user_id AND other.role IN ('team_admin','team_owner') AND other.status = 'active' AND u.status = 'active' AND NOT u.is_delete AND u.email_verified_at IS NOT NULL)))`, u.ID).
+					Limit(1).
+					Count(&dutyCount).Error; err != nil {
 					return err
 				}
-				if !duties {
+				if dutyCount == 0 {
 					detail.AllowedActions = append(detail.AllowedActions, "delete")
 				} else {
 					detail.BlockedActions["delete"] = "deletion_duties"

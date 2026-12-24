@@ -38,7 +38,9 @@ func (s *Store) CheckRecentSession(ctx context.Context, actor application.Princi
 		return err
 	}
 	var session domain.AuthSession
-	if err := s.db.WithContext(ctx).Raw(`SELECT * FROM identity.user_session WHERE id=? AND account_id=?`, actor.SessionID, actor.ID).Scan(&session).Error; err != nil {
+	if err := s.db.WithContext(ctx).Table("identity.user_session").
+		Where("id = ? AND account_id = ?", actor.SessionID, actor.ID).
+		Scan(&session).Error; err != nil {
 		return err
 	}
 	if !session.RecentlyAuthenticated(u, clock().UTC()) {
@@ -111,7 +113,10 @@ func (s *Store) LockActivePlatformAdmin(ctx context.Context, accountID uuid.UUID
 		return false, application.ErrSessionInvalid
 	}
 	var present int
-	result := s.db.WithContext(ctx).Raw(`SELECT 1 FROM identity."user" WHERE id=? AND platform_role='platform_admin'
-		AND status='active' AND NOT is_delete FOR SHARE`, accountID).Scan(&present)
+	result := s.db.WithContext(ctx).Table(`identity."user"`).
+		Select("1").
+		Where("id = ? AND platform_role = ? AND status = ? AND NOT is_delete", accountID, "platform_admin", "active").
+		Clauses(clause.Locking{Strength: "SHARE"}).
+		Scan(&present)
 	return result.RowsAffected == 1, result.Error
 }

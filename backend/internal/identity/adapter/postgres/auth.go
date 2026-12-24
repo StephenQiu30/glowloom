@@ -7,6 +7,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/identity/domain"
@@ -26,7 +27,11 @@ func (t *authTx) AccountByID(id uuid.UUID) (domain.User, error) {
 }
 func (t *authTx) account(where string, value any) (domain.User, error) {
 	var row userRow
-	r := t.db.Raw(`SELECT * FROM identity."user" WHERE NOT is_delete AND `+where+` FOR UPDATE`, value).Scan(&row)
+	r := t.db.Model(&userRow{}).
+		Where("NOT is_delete").
+		Where(where, value).
+		Clauses(clause.Locking{Strength: "UPDATE"}).
+		Scan(&row)
 	if r.Error != nil {
 		return domain.User{}, fmt.Errorf("lock authentication account: %w", r.Error)
 	}
@@ -36,7 +41,19 @@ func (t *authTx) account(where string, value any) (domain.User, error) {
 	return row.domainUser(), nil
 }
 func (t *authTx) UpdateAccount(u domain.User) error {
-	r := t.db.Exec(`UPDATE identity."user" SET password_hash=?,must_change_password=?,password_changed_at=?,session_epoch=?,revision=?,failed_login_count=?,locked_until=?,last_login_at=?,update_time=now() WHERE id=?::uuid AND NOT is_delete`, u.PasswordHash, u.MustChangePassword, nullableTime(u.PasswordChangedAt), u.SessionEpoch, u.Revision, u.FailedLoginCount, nullableTime(u.LockedUntil), nullableTime(u.LastLoginAt), u.ID.String())
+	r := t.db.Table(`identity."user"`).
+		Where("id = ? AND NOT is_delete", u.ID).
+		Updates(map[string]any{
+			"password_hash":        u.PasswordHash,
+			"must_change_password": u.MustChangePassword,
+			"password_changed_at":  nullableTime(u.PasswordChangedAt),
+			"session_epoch":        u.SessionEpoch,
+			"revision":             u.Revision,
+			"failed_login_count":   u.FailedLoginCount,
+			"locked_until":         nullableTime(u.LockedUntil),
+			"last_login_at":        nullableTime(u.LastLoginAt),
+			"update_time":          gorm.Expr("now()"),
+		})
 	if r.Error != nil {
 		return fmt.Errorf("update authentication account: %w", r.Error)
 	}
@@ -53,10 +70,14 @@ func nullableTime(t time.Time) *time.Time {
 }
 
 func (t *authTx) Guard(key string) (domain.LoginGuard, error) {
-	if err := t.db.Exec(`INSERT INTO identity.login_guard(login_key) VALUES(?) ON CONFLICT DO NOTHING`, key).Error; err != nil {
+	if err := t.db.Clauses(clause.OnConflict{DoNothing: true}).Create(&loginGuardRecord{LoginKey: key}).Error; err != nil {
 		return domain.LoginGuard{}, fmt.Errorf("ensure login guard: %w", err)
 	}
-	rows, err := t.db.Raw(`SELECT failure_times,locked_until FROM identity.login_guard WHERE login_key=? FOR UPDATE`, key).Rows()
+	rows, err := t.db.Table("identity.login_guard").
+		Select("failure_times, locked_until").
+		Where("login_key = ?", key).
+		Clauses(clause.Locking{Strength: "UPDATE"}).
+		Rows()
 	if err != nil {
 		return domain.LoginGuard{}, fmt.Errorf("lock login guard: %w", err)
 	}
@@ -91,18 +112,23 @@ func (t *authTx) SaveGuard(key string, g domain.LoginGuard) error {
 	if err != nil {
 		return fmt.Errorf("encode login window: %w", err)
 	}
-	if err := t.db.Exec(`UPDATE identity.login_guard SET failure_times=?::timestamptz[],locked_until=? WHERE login_key=?`, string(encoded), nullableTime(g.LockedUntil), key).Error; err != nil {
+	if err := t.db.Table("identity.login_guard").
+		Where("login_key = ?", key).
+		Updates(map[string]any{
+			"failure_times": gorm.Expr("?::timestamptz[]", string(encoded)),
+			"locked_until":  nullableTime(g.LockedUntil),
+		}).Error; err != nil {
 		return fmt.Errorf("save login guard: %w", err)
 	}
 	return nil
 }
 func (t *authTx) SessionByHash(hash []byte, lock bool) (domain.AuthSession, error) {
-	query := `SELECT * FROM identity.user_session WHERE token_hash=?`
+	q := t.db.Table("identity.user_session").Where("token_hash = ?", hash)
 	if lock {
-		query += ` FOR UPDATE`
+		q = q.Clauses(clause.Locking{Strength: "UPDATE"})
 	}
 	var session domain.AuthSession
-	r := t.db.Raw(query, hash).Scan(&session)
+	r := q.Scan(&session)
 	if r.Error != nil {
 		return domain.AuthSession{}, fmt.Errorf("read authentication session: %w", r.Error)
 	}
@@ -113,20 +139,43 @@ func (t *authTx) SessionByHash(hash []byte, lock bool) (domain.AuthSession, erro
 }
 
 func (t *authTx) SetSessionSecurity(id uuid.UUID, csrfHash []byte) error {
-	return t.updateSession(`UPDATE identity.user_session SET csrf_hash=? WHERE id=?`, csrfHash, id)
+	if err := t.db.Table("identity.user_session").Where("id = ?", id).Update("csrf_hash", csrfHash).Error; err != nil {
+		return fmt.Errorf("update authentication session: %w", err)
+	}
+	return nil
 }
 
 func (t *authTx) ReauthenticateSession(id uuid.UUID, epoch int64, now time.Time) error {
-	return t.updateSession(`UPDATE identity.user_session SET reauth_at=?,reauth_epoch=? WHERE id=? AND revoked_at IS NULL`, now, epoch, id)
+	if err := t.db.Table("identity.user_session").
+		Where("id = ? AND revoked_at IS NULL", id).
+		Updates(map[string]any{"reauth_at": now, "reauth_epoch": epoch}).Error; err != nil {
+		return fmt.Errorf("update authentication session: %w", err)
+	}
+	return nil
 }
 func (t *authTx) InsertSession(s domain.AuthSession) error {
-	if err := t.db.Exec(`INSERT INTO identity.user_session(id,account_id,token_hash,credential_revision,created_at,last_active_at,absolute_expires_at,persistent,protocol_version,idle_timeout_seconds,refresh_generation) VALUES(?::uuid,?::uuid,?,?,?,?,?,?,?,?,?)`, s.ID.String(), s.AccountID.String(), s.TokenHash, s.CredentialRevision, s.CreatedAt, s.LastActiveAt, s.AbsoluteExpiresAt, s.Persistent, s.ProtocolVersion, s.IdleTimeoutSeconds, s.RefreshGeneration).Error; err != nil {
+	if err := t.db.Create(&userSessionRecord{
+		ID:                 s.ID,
+		AccountID:          s.AccountID,
+		TokenHash:          s.TokenHash,
+		CredentialRevision: s.CredentialRevision,
+		CreatedAt:          s.CreatedAt,
+		LastActiveAt:       s.LastActiveAt,
+		AbsoluteExpiresAt:  s.AbsoluteExpiresAt,
+		Persistent:         s.Persistent,
+		ProtocolVersion:    s.ProtocolVersion,
+		IdleTimeoutSeconds: s.IdleTimeoutSeconds,
+		RefreshGeneration:  s.RefreshGeneration,
+	}).Error; err != nil {
 		return fmt.Errorf("insert authentication session: %w", err)
 	}
 	return nil
 }
 func (t *authTx) TouchSession(id uuid.UUID, now time.Time) error {
-	return t.updateSession(`UPDATE identity.user_session SET last_active_at=? WHERE id=?::uuid`, now, id.String())
+	if err := t.db.Table("identity.user_session").Where("id = ?", id).Update("last_active_at", now).Error; err != nil {
+		return fmt.Errorf("update authentication session: %w", err)
+	}
+	return nil
 }
 func (t *authTx) RevokeSession(account, id uuid.UUID, now time.Time) error {
 	return revokeSessions(t.db, account, &id, nil, now)
@@ -134,18 +183,17 @@ func (t *authTx) RevokeSession(account, id uuid.UUID, now time.Time) error {
 func (t *authTx) RevokeAccountSessions(account uuid.UUID, now time.Time) error {
 	return revokeSessions(t.db, account, nil, nil, now)
 }
-func (t *authTx) updateSession(query string, args ...any) error {
-	if err := t.db.Exec(query, args...).Error; err != nil {
-		return fmt.Errorf("update authentication session: %w", err)
-	}
-	return nil
-}
 func (t *authTx) AppendAuthEvent(account uuid.UUID, action string, now time.Time) error {
 	var actor *uuid.UUID
 	if account != uuid.Nil {
 		actor = &account
 	}
-	if err := t.db.Exec(`INSERT INTO identity.auth_event(id,account_id,action,created_at) VALUES(?::uuid,?::uuid,?,?)`, uuid.NewString(), actor, action, now).Error; err != nil {
+	if err := t.db.Create(&authEventRecord{
+		ID:        uuid.New(),
+		AccountID: actor,
+		Action:    action,
+		CreatedAt: now,
+	}).Error; err != nil {
 		return fmt.Errorf("append authentication event: %w", err)
 	}
 	return nil

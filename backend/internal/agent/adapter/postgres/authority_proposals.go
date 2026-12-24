@@ -9,7 +9,22 @@ import (
 
 	app "github.com/StephenQiu30/glowloom-server/backend/internal/agent/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
+
+type proposalRow struct {
+	ProposalID            uuid.UUID        `gorm:"column:proposal_id"`
+	RootRunID             uuid.UUID        `gorm:"column:root_run_id"`
+	RequestID             uuid.UUID        `gorm:"column:request_id"`
+	InputHash             string           `gorm:"column:input_hash"`
+	CandidateHash         string           `gorm:"column:candidate_hash"`
+	Body                  platformdb.JSONB `gorm:"column:body"`
+	AuthorizationRevision int64            `gorm:"column:authorization_revision"`
+}
+
+func (proposalRow) TableName() string {
+	return "agent_business.proposal"
+}
 
 // Propose records a candidate under the current grant and business validator.
 func (s *Store) Propose(ctx context.Context, in domain.ProposalInput) (domain.Proposal, error) {
@@ -33,13 +48,8 @@ func (s *Store) Propose(ctx context.Context, in domain.ProposalInput) (domain.Pr
 		if err = s.worker(tx, a); err != nil {
 			return err
 		}
-		var old struct {
-			Body                  []byte
-			ProposalID            uuid.UUID
-			InputHash             string
-			AuthorizationRevision int64
-		}
-		q := tx.Raw(`SELECT * FROM agent_business.proposal WHERE root_run_id=? AND request_id=?`, a.RootRunID, in.RequestID).Scan(&old)
+		var old proposalRow
+		q := tx.Where("root_run_id = ? AND request_id = ?", a.RootRunID, in.RequestID).Find(&old)
 		if q.Error != nil {
 			return q.Error
 		}
@@ -73,10 +83,25 @@ func (s *Store) Propose(ctx context.Context, in domain.ProposalInput) (domain.Pr
 		if err != nil {
 			return err
 		}
-		if err = tx.Exec(`INSERT INTO agent_business.proposal(proposal_id,root_run_id,request_id,input_hash,candidate_hash,body,authorization_revision) VALUES(?,?,?,?,?,?::jsonb,?)`, p.ProposalID, a.RootRunID, in.RequestID, hash, in.CandidateHash, string(body), p.AuthorizationRevision).Error; err != nil {
+		record := proposalRow{
+			ProposalID:            p.ProposalID,
+			RootRunID:             a.RootRunID,
+			RequestID:             in.RequestID,
+			InputHash:             hash,
+			CandidateHash:         in.CandidateHash,
+			Body:                  platformdb.JSONB(body),
+			AuthorizationRevision: p.AuthorizationRevision,
+		}
+		if err = tx.Create(&record).Error; err != nil {
 			return err
 		}
-		return tx.Exec(`UPDATE agent_business.run_authorization SET authorization_revision=?,barrier=true,current_proposal_id=? WHERE root_run_id=?`, p.AuthorizationRevision, p.ProposalID, a.RootRunID).Error
+		return tx.Table("agent_business.run_authorization").
+			Where("root_run_id = ?", a.RootRunID).
+			Updates(map[string]any{
+				"authorization_revision": p.AuthorizationRevision,
+				"barrier":                true,
+				"current_proposal_id":    p.ProposalID,
+			}).Error
 	})
 	return p, err
 }
@@ -95,7 +120,12 @@ func (s *Store) ApprovedProposalInTransaction(tx *gorm.DB, g domain.Grant) (doma
 		Body       []byte
 		ProposalID uuid.UUID
 	}
-	q := tx.Raw(`SELECT p.proposal_id,p.body FROM agent_business.proposal p JOIN agent_business.run_authorization a ON a.current_proposal_id=p.proposal_id WHERE a.root_run_id=? AND EXISTS(SELECT 1 FROM agent_business.control_decision d WHERE d.root_run_id=a.root_run_id AND d.action='approve' AND d.body->>'proposal_id'=p.proposal_id::text AND d.authorization_revision<=a.authorization_revision)`, a.RootRunID).Scan(&row)
+	q := tx.Table("agent_business.proposal AS p").
+		Select("p.proposal_id, p.body").
+		Joins("JOIN agent_business.run_authorization a ON a.current_proposal_id = p.proposal_id").
+		Where("a.root_run_id = ?", a.RootRunID).
+		Where("EXISTS (SELECT 1 FROM agent_business.control_decision d WHERE d.root_run_id = a.root_run_id AND d.action = 'approve' AND d.body->>'proposal_id' = p.proposal_id::text AND d.authorization_revision <= a.authorization_revision)").
+		Scan(&row)
 	if q.Error != nil {
 		return domain.ProposalInput{}, q.Error
 	}

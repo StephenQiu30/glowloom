@@ -9,12 +9,38 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"gorm.io/gorm"
 
 	identitypg "github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/postgres"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/observability/domain"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
+
+type actionRecord struct {
+	Environment       string            `gorm:"column:environment"`
+	ActorID           uuid.UUID         `gorm:"column:actor_id;type:uuid"`
+	Audience          string            `gorm:"column:audience"`
+	Fingerprint       string            `gorm:"column:fingerprint"`
+	Action            string            `gorm:"column:action"`
+	Revision          int64             `gorm:"column:revision"`
+	ObservedFrom      *time.Time        `gorm:"column:observed_from"`
+	ObservedTo        *time.Time        `gorm:"column:observed_to"`
+	Successes         *int              `gorm:"column:successes"`
+	RequiredSuccesses *int              `gorm:"column:required_successes"`
+	ExportedEvents    *platformdb.JSONB `gorm:"column:exported_events;type:jsonb"`
+}
+
+func (actionRecord) TableName() string { return "log_center.action" }
+
+// currentSnapshot reads PostgreSQL's current transaction snapshot identifier;
+// pg_current_snapshot() is a tableless system function with no GORM builder equivalent.
+func currentSnapshot(tx *gorm.DB) (string, error) {
+	var snapshot string
+	err := tx.Raw("SELECT pg_current_snapshot()::text").Scan(&snapshot).Error
+	return snapshot, err
+}
 
 // Center evaluates scoped diagnostic queries and investigation commands.
 type Center struct {
@@ -52,7 +78,7 @@ func (s *Center) authorize(ctx context.Context, tx *gorm.DB, p identity.Principa
 		return access{}, e
 	}
 	var a access
-	r := tx.Raw("SELECT role,scope_id FROM log_center.read_grant(?,?)", p.ID, s.env).Scan(&a)
+	r := tx.Table("log_center.read_grant(?,?)", p.ID, s.env).Select("role, scope_id").Scan(&a)
 	if r.Error != nil {
 		return a, r.Error
 	}
@@ -156,7 +182,7 @@ func (s *Center) Read(ctx context.Context, p identity.Principal, f domain.Center
 			return identity.ErrForbidden
 		}
 		var key string
-		if e = tx.Raw("SELECT secret::text FROM log_center.cursor_key").Scan(&key).Error; e != nil {
+		if e = tx.Table("log_center.cursor_key").Select("secret::text").Scan(&key).Error; e != nil {
 			return e
 		}
 		if key == "" {
@@ -172,7 +198,7 @@ func (s *Center) Read(ctx context.Context, p identity.Principal, f domain.Center
 			if e != nil {
 				return e
 			}
-		} else if e = tx.Raw("SELECT pg_current_snapshot()::text").Scan(&b.Snapshot).Error; e != nil {
+		} else if b.Snapshot, e = currentSnapshot(tx); e != nil {
 			return e
 		}
 		entry := b
@@ -235,11 +261,26 @@ func (s *Center) Read(ctx context.Context, p identity.Principal, f domain.Center
 			for _, event := range out.Events {
 				ids = append(ids, event.Seq)
 			}
-			encoded, _ := json.Marshal(ids)
-			return tx.Exec("INSERT INTO log_center.action(environment,actor_id,audience,fingerprint,action,revision,observed_from,observed_to,exported_events) VALUES(?,?,?,?,'export',0,?,?,?::jsonb)", s.env, p.ID, a.audience(), f.Group, f.From, f.To, string(encoded)).Error
+			exported := platformdb.MarshalJSONB(ids, "[]")
+			return tx.Create(&actionRecord{
+				Environment:    s.env,
+				ActorID:        p.ID,
+				Audience:       a.audience(),
+				Fingerprint:    f.Group,
+				Action:         "export",
+				Revision:       0,
+				ObservedFrom:   &f.From,
+				ObservedTo:     &f.To,
+				ExportedEvents: &exported,
+			}).Error
 		}
 		if f.Group != "" && (a.Role == "platform" || a.Role == "oncall") {
-			if e = tx.Raw("SELECT action,at,actor_id,observed_from,observed_to,successes,required_successes FROM log_center.action WHERE environment=? AND audience=? AND fingerprint=? AND action<>'export' ORDER BY revision DESC LIMIT 30", s.env, a.audience(), f.Group).Scan(&out.History).Error; e != nil {
+			if e = tx.Model(&actionRecord{}).
+				Select("action, at, actor_id, observed_from, observed_to, successes, required_successes").
+				Where("environment = ? AND audience = ? AND fingerprint = ? AND action <> ?", s.env, a.audience(), f.Group, "export").
+				Order("revision DESC").
+				Limit(30).
+				Scan(&out.History).Error; e != nil {
 				return e
 			}
 		}
@@ -247,7 +288,10 @@ func (s *Center) Read(ctx context.Context, p identity.Principal, f domain.Center
 			slow := filter(visible(), f).Where(sample + " IS NOT NULL").Select("e.service,e.operation,e.location," + sample + " AS sample").Order("e.duration_ms DESC,e.seq DESC").Limit(1)
 			fast := visible().Where("e.occurred_at>=? AND e.occurred_at<? AND e.duration_ms<? AND (e.outcome='ok' OR e.operation='queue.claimed')", f.From, f.To, f.MinMS).Select("e.service,e.operation,e.location," + sample + " AS comparison,e.occurred_at,e.seq")
 			var pair domain.CenterSlowPair
-			r := tx.Raw("SELECT s.operation,s.sample,c.comparison FROM (?) s LEFT JOIN LATERAL (SELECT comparison FROM (?) x WHERE x.service=s.service AND x.operation=s.operation AND x.location=s.location AND x.comparison<>s.sample ORDER BY x.occurred_at DESC,x.seq DESC LIMIT 1)c ON true", slow, fast).Scan(&pair)
+			r := tx.Table("(?) AS s", slow).
+				Select("s.operation, s.sample, c.comparison").
+				Joins("LEFT JOIN LATERAL (SELECT comparison FROM (?) AS x WHERE x.service = s.service AND x.operation = s.operation AND x.location = s.location AND x.comparison <> s.sample ORDER BY x.occurred_at DESC, x.seq DESC LIMIT 1) AS c ON true", fast).
+				Scan(&pair)
 			if r.Error != nil {
 				return r.Error
 			}
@@ -261,7 +305,12 @@ func (s *Center) Read(ctx context.Context, p identity.Principal, f domain.Center
 			}
 		}
 		if a.Role == "platform" && f.Lookup == "" && f.Group == "" && f.Q == "" && f.Service == "" && f.Outcome == "" {
-			if e := tx.Raw("SELECT fingerprint,from_time,to_time,failed,total FROM log_center.alert WHERE environment=? AND to_time>=? AND to_time<=? ORDER BY to_time DESC LIMIT 5", s.env, f.From, f.To).Scan(&out.Alerts).Error; e != nil {
+			if e := tx.Table("log_center.alert").
+				Select("fingerprint, from_time, to_time, failed, total").
+				Where("environment = ? AND to_time >= ? AND to_time <= ?", s.env, f.From, f.To).
+				Order("to_time DESC").
+				Limit(5).
+				Scan(&out.Alerts).Error; e != nil {
 				return e
 			}
 		}
@@ -277,19 +326,24 @@ func (s *Center) issues(tx *gorm.DB, visible func() *gorm.DB, f domain.CenterFil
  count(*) AS events,count(DISTINCT e.task_id) AS tasks,count(DISTINCT e.attempt_id) AS attempts,min(e.occurred_at) AS first_at,max(e.occurred_at) AS last_at,
  (array_agg(` + sample + ` ORDER BY e.occurred_at DESC,e.seq DESC))[1] AS sample`).Group(fingerprint + ",e.service,e.operation,e.outcome,e.location")
 	success := visible().Where("e.outcome='ok' AND e.occurred_at>=? AND e.occurred_at<?", f.From, f.To).Select("e.service,e.operation,e.location," + sample + " AS comparison,e.occurred_at,e.seq")
-	return tx.Raw(`SELECT g.*,i.owner_id,i.revision,CASE WHEN i.state='resolved' AND g.last_at>i.changed_at THEN 'reopened' ELSE coalesce(i.state,'new') END AS state,c.comparison
- FROM (?) g LEFT JOIN log_center.investigation i ON i.environment=? AND i.audience=? AND i.fingerprint=g.fingerprint
- LEFT JOIN LATERAL (SELECT comparison FROM (?) ok WHERE ok.service=g.service AND ok.operation=g.operation AND ok.location=g.location AND comparison IS NOT NULL ORDER BY occurred_at DESC,seq DESC LIMIT 1)c ON true
- ORDER BY g.tasks DESC,g.events DESC,g.last_at DESC,g.fingerprint LIMIT 30`, groups, s.env, a.audience(), success).Scan(&out.Issues).Error
+	return tx.Table("(?) AS g", groups).
+		Select("g.*, i.owner_id, i.revision, CASE WHEN i.state = 'resolved' AND g.last_at > i.changed_at THEN 'reopened' ELSE coalesce(i.state, 'new') END AS state, c.comparison").
+		Joins("LEFT JOIN log_center.investigation AS i ON i.environment = ? AND i.audience = ? AND i.fingerprint = g.fingerprint", s.env, a.audience()).
+		Joins("LEFT JOIN LATERAL (SELECT comparison FROM (?) AS ok WHERE ok.service = g.service AND ok.operation = g.operation AND ok.location = g.location AND comparison IS NOT NULL ORDER BY occurred_at DESC, seq DESC LIMIT 1) AS c ON true", success).
+		Order("g.tasks DESC, g.events DESC, g.last_at DESC, g.fingerprint").
+		Limit(30).
+		Scan(&out.Issues).Error
 }
 func (s *Center) coverage(tx *gorm.DB, a access, out *domain.CenterPage) error {
 	catalog, _ := json.Marshal(domain.Sources)
 	latest := s.visible(tx, a).Where("e.service=x.service").Select("e.indexed_at").Order("e.indexed_at DESC").Limit(1)
-	return tx.Raw(`SELECT x.service,h.checked_at,last_event.indexed_at,
- CASE WHEN ?='off' THEN 'disabled' WHEN h.checked_at IS NULL THEN 'missing' WHEN h.checked_at<? THEN 'stale' WHEN h.backlog THEN 'lagging' ELSE 'healthy' END AS status,
- CASE WHEN ? THEN coalesce(h.drops,0) ELSE 0 END AS drops
- FROM json_array_elements_text(?::json) WITH ORDINALITY AS x(service,ord)
- LEFT JOIN log_center.source_health h ON h.environment=? AND h.service=x.service
- LEFT JOIN LATERAL (?) AS last_event ON true
- WHERE (x.service='audit')=? ORDER BY x.ord`, s.mode, s.clock().Add(-time.Minute), a.Role == "platform", string(catalog), s.env, latest, a.Role == "auditor").Scan(&out.Sources).Error
+	return tx.Table("json_array_elements_text(?::json) WITH ORDINALITY AS x(service, ord)", string(catalog)).
+		Select(`x.service, h.checked_at, last_event.indexed_at,
+ CASE WHEN ? = 'off' THEN 'disabled' WHEN h.checked_at IS NULL THEN 'missing' WHEN h.checked_at < ? THEN 'stale' WHEN h.backlog THEN 'lagging' ELSE 'healthy' END AS status,
+ CASE WHEN ? THEN coalesce(h.drops, 0) ELSE 0 END AS drops`, s.mode, s.clock().Add(-time.Minute), a.Role == "platform").
+		Joins("LEFT JOIN log_center.source_health AS h ON h.environment = ? AND h.service = x.service", s.env).
+		Joins("LEFT JOIN LATERAL (?) AS last_event ON true", latest).
+		Where("(x.service = 'audit') = ?", a.Role == "auditor").
+		Order("x.ord").
+		Scan(&out.Sources).Error
 }

@@ -8,9 +8,11 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	app "github.com/StephenQiu30/glowloom-server/backend/internal/agent/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
 
 func restrictSelectedTools(tx *gorm.DB, a domain.Authority, name string) error {
@@ -22,6 +24,48 @@ func restrictSelectedTools(tx *gorm.DB, a domain.Authority, name string) error {
 		return domain.ErrBlocked
 	}
 	return restrictTurnaround(tx, a, name)
+}
+
+type callReceiptIntentRow struct {
+	ReceiptID       uuid.UUID         `gorm:"column:receipt_id"`
+	RootRunID       uuid.UUID         `gorm:"column:root_run_id"`
+	SubmissionID    uuid.UUID         `gorm:"column:submission_id"`
+	TaskID          string            `gorm:"column:task_id"`
+	CallID          string            `gorm:"column:call_id"`
+	CheckpointID    string            `gorm:"column:checkpoint_id"`
+	Attempt         int64             `gorm:"column:attempt"`
+	ContractVersion string            `gorm:"column:contract_version"`
+	InputHash       string            `gorm:"column:input_hash"`
+	Kind            domain.CallKind   `gorm:"column:kind"`
+	Name            string            `gorm:"column:name"`
+	MaxMicros       int64             `gorm:"column:max_micros"`
+	Status          domain.CallStatus `gorm:"column:status"`
+}
+
+func (callReceiptIntentRow) TableName() string {
+	return "agent_business.call_receipt"
+}
+
+type callReceiptAtomicRow struct {
+	ReceiptID       uuid.UUID         `gorm:"column:receipt_id"`
+	RootRunID       uuid.UUID         `gorm:"column:root_run_id"`
+	SubmissionID    uuid.UUID         `gorm:"column:submission_id"`
+	TaskID          string            `gorm:"column:task_id"`
+	CallID          string            `gorm:"column:call_id"`
+	CheckpointID    string            `gorm:"column:checkpoint_id"`
+	Attempt         int64             `gorm:"column:attempt"`
+	ContractVersion string            `gorm:"column:contract_version"`
+	InputHash       string            `gorm:"column:input_hash"`
+	Kind            domain.CallKind   `gorm:"column:kind"`
+	Name            string            `gorm:"column:name"`
+	MaxMicros       int64             `gorm:"column:max_micros"`
+	Status          domain.CallStatus `gorm:"column:status"`
+	Result          platformdb.JSONB  `gorm:"column:result"`
+	CostMicros      int64             `gorm:"column:cost_micros"`
+}
+
+func (callReceiptAtomicRow) TableName() string {
+	return "agent_business.call_receipt"
 }
 
 type callRow struct {
@@ -48,7 +92,10 @@ func (s *Store) replay(tx *gorm.DB, a domain.Authority, row callRow) (domain.Cal
 
 func findCall(tx *gorm.DB, rid, segment uuid.UUID, c domain.CallIdentity) (callRow, bool, error) {
 	var row callRow
-	q := tx.Raw(`SELECT * FROM agent_business.call_receipt WHERE root_run_id=? AND submission_id=? AND task_id=? AND call_id=? AND checkpoint_id=? AND attempt=? AND contract_version=?`, rid, segment, c.TaskID, c.CallID, c.CheckpointID, c.Attempt, c.ContractVersion).Scan(&row)
+	q := tx.Table("agent_business.call_receipt").
+		Where("root_run_id = ? AND submission_id = ? AND task_id = ? AND call_id = ? AND checkpoint_id = ? AND attempt = ? AND contract_version = ?",
+			rid, segment, c.TaskID, c.CallID, c.CheckpointID, c.Attempt, c.ContractVersion).
+		Scan(&row)
 	return row, q.RowsAffected == 1, q.Error
 }
 func validCall(in domain.CallInput, kind string) bool {
@@ -128,7 +175,9 @@ func (s *Store) executeCall(ctx context.Context, kind, name string, in domain.Ca
 		// A run never starts a new paid request while an earlier model outcome is unknown.
 		if kind == domain.CallKindModel {
 			var n int64
-			if err = tx.Raw(`SELECT count(*) FROM agent_business.call_receipt WHERE root_run_id=? AND kind=? AND status IN (?,?)`, a.RootRunID, domain.CallKindModel, domain.CallStatusInFlight, domain.CallStatusUnknown).Scan(&n).Error; err != nil {
+			if err = tx.Table("agent_business.call_receipt").
+				Where("root_run_id = ? AND kind = ? AND status IN (?, ?)", a.RootRunID, domain.CallKindModel, domain.CallStatusInFlight, domain.CallStatusUnknown).
+				Count(&n).Error; err != nil {
 				return err
 			}
 			if n > 0 {
@@ -136,7 +185,21 @@ func (s *Store) executeCall(ctx context.Context, kind, name string, in domain.Ca
 			}
 		}
 		result = domain.CallReceipt{MaxMicros: in.MaxMicros, Kind: kind, Name: name, ReceiptID: uuid.New(), RootRunID: a.RootRunID, SubmissionID: in.Grant.SubmissionID, Call: in.Call, CallResult: domain.CallResult{Status: domain.CallStatusInFlight, Result: json.RawMessage(`{}`)}}
-		if err = tx.Exec(`INSERT INTO agent_business.call_receipt(receipt_id,root_run_id,submission_id,task_id,call_id,checkpoint_id,attempt,contract_version,input_hash,kind,name,max_micros,status) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`, result.ReceiptID, a.RootRunID, in.Grant.SubmissionID, in.Call.TaskID, in.Call.CallID, in.Call.CheckpointID, in.Call.Attempt, in.Call.ContractVersion, in.Call.InputHash, kind, name, in.MaxMicros, domain.CallStatusInFlight).Error; err != nil {
+		if err = tx.Create(&callReceiptIntentRow{
+			ReceiptID:       result.ReceiptID,
+			RootRunID:       a.RootRunID,
+			SubmissionID:    in.Grant.SubmissionID,
+			TaskID:          in.Call.TaskID,
+			CallID:          in.Call.CallID,
+			CheckpointID:    in.Call.CheckpointID,
+			Attempt:         in.Call.Attempt,
+			ContractVersion: in.Call.ContractVersion,
+			InputHash:       in.Call.InputHash,
+			Kind:            domain.CallKind(kind),
+			Name:            name,
+			MaxMicros:       in.MaxMicros,
+			Status:          domain.CallStatusInFlight,
+		}).Error; err != nil {
 			return err
 		}
 		if admit != nil {
@@ -144,7 +207,9 @@ func (s *Store) executeCall(ctx context.Context, kind, name string, in domain.Ca
 				return err
 			}
 		}
-		if err = tx.Exec(`UPDATE agent_business.run_authorization SET reserved_micros=reserved_micros+? WHERE root_run_id=?`, reservation, a.RootRunID).Error; err != nil {
+		if err = tx.Table("agent_business.run_authorization").
+			Where("root_run_id = ?", a.RootRunID).
+			Update("reserved_micros", gorm.Expr("reserved_micros + ?", reservation)).Error; err != nil {
 			return err
 		}
 		scope = g.Scope
@@ -254,11 +319,15 @@ func (s *Store) ExecuteAtomicTool(ctx context.Context, name string, in domain.Ca
 		if confirmation {
 			// The locked run serializes callers. A different call ID must not turn
 			// the same declined continuation into a later background purchase.
-			var declined bool
-			if err := tx.Raw(`SELECT EXISTS(SELECT 1 FROM agent_business.call_receipt WHERE root_run_id=? AND submission_id=? AND kind='tool' AND name=? AND status='failed' AND result->>'code'=?)`, a.RootRunID, g.SubmissionID, name, domain.ErrConfirmationNotAdmitted.Error()).Scan(&declined).Error; err != nil {
+			var declinedCount int64
+			if err := tx.Table("agent_business.call_receipt").
+				Where("root_run_id = ? AND submission_id = ? AND kind = 'tool' AND name = ? AND status = 'failed' AND result->>'code' = ?",
+					a.RootRunID, g.SubmissionID, name, domain.ErrConfirmationNotAdmitted.Error()).
+				Limit(1).
+				Count(&declinedCount).Error; err != nil {
 				return err
 			}
-			if declined {
+			if declinedCount > 0 {
 				return domain.ErrBlocked
 			}
 			if err := tx.SavePoint("before_confirmation").Error; err != nil {
@@ -297,7 +366,10 @@ func (s *Store) ExecuteAtomicTool(ctx context.Context, name string, in domain.Ca
 			ReservedMicros int64
 			State          string
 		}
-		linked := tx.Raw("SELECT project_id,reserved_micros,state FROM ai.call_cost WHERE receipt_id=? AND run_id=?", id, g.RootRunID).Scan(&media)
+		linked := tx.Table("ai.call_cost").
+			Select("project_id, reserved_micros, state").
+			Where("receipt_id = ? AND run_id = ?", id, g.RootRunID).
+			Scan(&media)
 		if linked.Error != nil {
 			return linked.Error
 		}
@@ -315,10 +387,28 @@ func (s *Store) ExecuteAtomicTool(ctx context.Context, name string, in domain.Ca
 			return domain.ErrBudget
 		}
 		result = domain.CallReceipt{MaxMicros: in.MaxMicros, Kind: domain.CallKindTool, Name: name, ReceiptID: id, RootRunID: a.RootRunID, SubmissionID: g.SubmissionID, Call: in.Call, CallResult: out}
-		if err := tx.Exec(`UPDATE agent_business.run_authorization SET reserved_micros=reserved_micros+? WHERE root_run_id=?`, commitment, a.RootRunID).Error; err != nil {
+		if err := tx.Table("agent_business.run_authorization").
+			Where("root_run_id = ?", a.RootRunID).
+			Update("reserved_micros", gorm.Expr("reserved_micros + ?", commitment)).Error; err != nil {
 			return err
 		}
-		return tx.Exec(`INSERT INTO agent_business.call_receipt(receipt_id,root_run_id,submission_id,task_id,call_id,checkpoint_id,attempt,contract_version,input_hash,kind,name,max_micros,status,result,cost_micros) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?::jsonb,?)`, id, a.RootRunID, g.SubmissionID, in.Call.TaskID, in.Call.CallID, in.Call.CheckpointID, in.Call.Attempt, in.Call.ContractVersion, in.Call.InputHash, domain.CallKindTool, name, in.MaxMicros, out.Status, string(out.Result), out.CostMicros).Error
+		return tx.Create(&callReceiptAtomicRow{
+			ReceiptID:       id,
+			RootRunID:       a.RootRunID,
+			SubmissionID:    g.SubmissionID,
+			TaskID:          in.Call.TaskID,
+			CallID:          in.Call.CallID,
+			CheckpointID:    in.Call.CheckpointID,
+			Attempt:         in.Call.Attempt,
+			ContractVersion: in.Call.ContractVersion,
+			InputHash:       in.Call.InputHash,
+			Kind:            domain.CallKindTool,
+			Name:            name,
+			MaxMicros:       in.MaxMicros,
+			Status:          domain.CallStatus(out.Status),
+			Result:          platformdb.JSONB(out.Result),
+			CostMicros:      out.CostMicros,
+		}).Error
 	})
 	return result, err
 }
@@ -328,7 +418,10 @@ func (s *Store) ExecuteAtomicTool(ctx context.Context, name string, in domain.Ca
 // crash window between billing settlement and the Agent business receipt.
 func (s *Store) CompleteCall(tx *gorm.DB, id uuid.UUID, out domain.CallResult) (domain.CallReceipt, error) {
 	var reference struct{ RootRunID uuid.UUID }
-	q := tx.Raw(`SELECT root_run_id FROM agent_business.call_receipt WHERE receipt_id=?`, id).Scan(&reference)
+	q := tx.Table("agent_business.call_receipt").
+		Select("root_run_id").
+		Where("receipt_id = ?", id).
+		Scan(&reference)
 	if q.Error != nil {
 		return domain.CallReceipt{}, q.Error
 	}
@@ -339,7 +432,10 @@ func (s *Store) CompleteCall(tx *gorm.DB, id uuid.UUID, out domain.CallResult) (
 		return domain.CallReceipt{}, err
 	}
 	var row callRow
-	q = tx.Raw(`SELECT * FROM agent_business.call_receipt WHERE receipt_id=? FOR UPDATE`, id).Scan(&row)
+	q = tx.Table("agent_business.call_receipt").
+		Where("receipt_id = ?", id).
+		Clauses(clause.Locking{Strength: "UPDATE"}).
+		Scan(&row)
 	if q.Error != nil {
 		return domain.CallReceipt{}, q.Error
 	}
@@ -352,7 +448,13 @@ func (s *Store) CompleteCall(tx *gorm.DB, id uuid.UUID, out domain.CallResult) (
 		}
 		return row.receipt(), nil
 	}
-	if err := tx.Exec(`UPDATE agent_business.call_receipt SET status=?,result=?::jsonb,cost_micros=? WHERE receipt_id=?`, out.Status, string(out.Result), out.CostMicros, id).Error; err != nil {
+	if err := tx.Table("agent_business.call_receipt").
+		Where("receipt_id = ?", id).
+		Updates(map[string]any{
+			"status":      out.Status,
+			"result":      platformdb.JSONB(out.Result),
+			"cost_micros": out.CostMicros,
+		}).Error; err != nil {
 		return domain.CallReceipt{}, err
 	}
 	// The new AI ledger already owns the reservation-to-charge transition.

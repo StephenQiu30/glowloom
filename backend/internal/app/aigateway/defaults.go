@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	scopewire "github.com/StephenQiu30/glowloom-server/backend/internal/app/scope"
 	pgworkspace "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/adapter/postgres"
@@ -18,6 +19,7 @@ import (
 	pg "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/postgres"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
 
 // Defaults keeps the owning project map and resolves every choice against the available model directory.
@@ -84,15 +86,29 @@ func (d Defaults) SaveModelDefaults(ctx context.Context, a identity.Principal, i
 		if err != nil {
 			return err
 		}
-		q := tx.Exec("INSERT INTO ai.project_command(actor_id,command_key,input_hash,response) VALUES(?,?,?,?::jsonb) ON CONFLICT (actor_id,command_key) DO NOTHING",
-			a.ID, in.IdempotencyKey, hash, string(canonical(modelDefaultsReceipt{Defaults: out})))
+		q := tx.Table("ai.project_command").
+			Clauses(clause.OnConflict{
+				Columns:   []clause.Column{{Name: "actor_id"}, {Name: "command_key"}},
+				DoNothing: true,
+			}).
+			Create(&projectCommandRow{
+				ActorID:    a.ID,
+				CommandKey: in.IdempotencyKey,
+				InputHash:  hash,
+				Response:   platformdb.JSONB(canonical(modelDefaultsReceipt{Defaults: out})),
+			})
 		if q.Error != nil {
 			return fmt.Errorf("record default models receipt: %w", q.Error)
 		}
 		if q.RowsAffected != 1 {
 			return workspacesource.ErrIdempotencyConflict
 		}
-		if err := tx.Exec("INSERT INTO infra.outbox(id,topic,partition_key,payload) VALUES(?,?,?,?::jsonb)", audit.ID, audit.Topic, audit.PartitionKey, string(audit.Payload)).Error; err != nil {
+		if err := tx.Table("infra.outbox").Create(&outboxEventRow{
+			ID:           audit.ID,
+			Topic:        audit.Topic,
+			PartitionKey: audit.PartitionKey,
+			Payload:      platformdb.JSONB(audit.Payload),
+		}).Error; err != nil {
 			return fmt.Errorf("record default models audit: %w", err)
 		}
 		return nil
@@ -106,7 +122,10 @@ func replayModelDefaults(tx *gorm.DB, actor identity.Principal, in workspace.Mod
 		InputHash string
 		Response  []byte
 	}
-	q := tx.Raw("SELECT input_hash,response FROM ai.project_command WHERE actor_id=? AND command_key=?", actor.ID, in.IdempotencyKey).Scan(&stored)
+	q := tx.Table("ai.project_command").
+		Select("input_hash, response").
+		Where("actor_id = ? AND command_key = ?", actor.ID, in.IdempotencyKey).
+		Scan(&stored)
 	if q.Error != nil {
 		return false, fmt.Errorf("read default models receipt: %w", q.Error)
 	}
@@ -132,7 +151,10 @@ func (d Defaults) FindBudget(ctx context.Context, a identity.Principal, p uuid.U
 			return err
 		}
 		var row struct{ LimitCredits, Held, Spent int64 }
-		q := tx.Raw("SELECT limit_credits,held,spent FROM ai.budget WHERE scope_id=? AND id=?", a.ScopeID, p).Scan(&row)
+		q := tx.Table("ai.budget").
+			Select("limit_credits, held, spent").
+			Where("scope_id = ? AND id = ?", a.ScopeID, p).
+			Scan(&row)
 		if q.Error != nil {
 			return q.Error
 		}
@@ -156,4 +178,18 @@ func (d Defaults) FindBudget(ctx context.Context, a identity.Principal, p uuid.U
 		return out.Validate()
 	})
 	return out, err
+}
+
+type projectCommandRow struct {
+	ActorID    uuid.UUID        `gorm:"column:actor_id"`
+	CommandKey uuid.UUID        `gorm:"column:command_key"`
+	InputHash  string           `gorm:"column:input_hash"`
+	Response   platformdb.JSONB `gorm:"column:response"`
+}
+
+type outboxEventRow struct {
+	ID           uuid.UUID        `gorm:"column:id"`
+	Topic        string           `gorm:"column:topic"`
+	PartitionKey string           `gorm:"column:partition_key"`
+	Payload      platformdb.JSONB `gorm:"column:payload"`
 }

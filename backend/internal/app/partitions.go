@@ -106,11 +106,11 @@ func checkPartitionRoles(ctx context.Context, appDB, maintenanceDB *gorm.DB) err
 			Owner       string
 			AppIsMember bool
 		}
-		if err := maintenanceDB.WithContext(ctx).Raw(`
-			SELECT pg_get_userbyid(c.relowner) AS owner,
-			       pg_has_role(?::name, c.relowner, 'MEMBER') AS app_is_member
-			FROM pg_class AS c WHERE c.oid = ?::regclass
-		`, appRole.Role, table).Scan(&ownership).Error; err != nil {
+		if err := maintenanceDB.WithContext(ctx).
+			Table("pg_class AS c").
+			Select("pg_get_userbyid(c.relowner) AS owner, pg_has_role(?::name, c.relowner, 'MEMBER') AS app_is_member", appRole.Role).
+			Where("c.oid = ?::regclass", table).
+			Scan(&ownership).Error; err != nil {
 			return fmt.Errorf("check %s partition owner: %w", table, err)
 		}
 		if ownership.Owner != maintenanceRole.Role || ownership.AppIsMember {
@@ -122,15 +122,12 @@ func checkPartitionRoles(ctx context.Context, appDB, maintenanceDB *gorm.DB) err
 
 func readPartitionIdentity(ctx context.Context, handle *gorm.DB) (partitionDBIdentity, error) {
 	var identity partitionDBIdentity
-	if err := handle.WithContext(ctx).Raw(`
-		SELECT current_user AS role, session_user AS session_role,
-		       current_database() AS database, pg_postmaster_start_time() AS started_at,
-		       active_account.rolsuper AS superuser,
-		       login_account.rolsuper AS session_is_super
-		FROM pg_roles AS active_account
-		JOIN pg_roles AS login_account ON login_account.rolname = session_user
-		WHERE active_account.rolname = current_user
-	`).Scan(&identity).Error; err != nil {
+	if err := handle.WithContext(ctx).
+		Table("pg_roles AS active_account").
+		Select("current_user AS role, session_user AS session_role, current_database() AS database, pg_postmaster_start_time() AS started_at, active_account.rolsuper AS superuser, login_account.rolsuper AS session_is_super").
+		Joins("JOIN pg_roles AS login_account ON login_account.rolname = session_user").
+		Where("active_account.rolname = current_user").
+		Scan(&identity).Error; err != nil {
 		return partitionDBIdentity{}, err
 	}
 	if identity.Role == "" || identity.SessionRole == "" || identity.Database == "" || identity.StartedAt.IsZero() {

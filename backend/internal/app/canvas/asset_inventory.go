@@ -13,6 +13,7 @@ import (
 	app "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
 	pb "github.com/StephenQiu30/glowloom-server/backend/internal/gen/canvas"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
 
 // ListAssetCanvases accepts only Backend-authorized batches for one scope.
@@ -80,16 +81,20 @@ func (s *LifecycleServer) GetAssetCreation(ctx context.Context, r *pb.GetAssetCr
 	var row struct {
 		RequestHash  string
 		ScopeID      uuid.UUID
-		ResponseBody []byte
+		ResponseBody platformdb.JSONB
 	}
-	result := s.mutations.db.WithContext(ctx).Raw("SELECT request_hash,scope_id,response_body FROM canvas.asset_creation_receipt WHERE actor_id=? AND idem_key=?", actor, key).Scan(&row)
+	result := s.mutations.db.WithContext(ctx).
+		Table("canvas.asset_creation_receipt").
+		Select("request_hash, scope_id, response_body").
+		Where("actor_id = ? AND idem_key = ?", actor, key).
+		Scan(&row)
 	if result.Error != nil {
 		return nil, lifecycleError(result.Error)
 	}
 	if result.RowsAffected > 0 && (row.ScopeID != scope || row.RequestHash != r.RequestHash) {
 		return nil, status.Error(codes.AlreadyExists, "conflicting creation")
 	}
-	return &pb.GetAssetCreationResponse{ReceiptJson: row.ResponseBody}, nil
+	return &pb.GetAssetCreationResponse{ReceiptJson: []byte(row.ResponseBody)}, nil
 }
 
 func (c independentCreator) priorCreation(ctx context.Context, actor identity.Principal, seed app.AssetSeed) (app.CreatedAssetCanvas, bool, error) {
@@ -114,7 +119,10 @@ func (c independentCreator) priorCreation(ctx context.Context, actor identity.Pr
 			InitialCanvasID uuid.UUID
 			IsDelete        bool
 		}
-		r := tx.Raw("SELECT status,initial_canvas_id,is_delete FROM workspace.project WHERE id=? AND org_id=? AND owner_scope_id=? AND owner_id=?", out.ProjectID, actor.OrgID, actor.ScopeID, actor.ID).Scan(&row)
+		r := tx.Table("workspace.project").
+			Select("status, initial_canvas_id, is_delete").
+			Where("id = ? AND org_id = ? AND owner_scope_id = ? AND owner_id = ?", out.ProjectID, actor.OrgID, actor.ScopeID, actor.ID).
+			Scan(&row)
 		if r.Error != nil {
 			return r.Error
 		}

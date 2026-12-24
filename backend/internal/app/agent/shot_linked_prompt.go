@@ -56,9 +56,12 @@ func (b *Boundary) promptTarget(ctx context.Context, tx *gorm.DB, scope domain.S
 		return nil, nil
 	}
 	var original struct{ CommandID uuid.UUID }
-	res := tx.Raw(`SELECT (r.result->>'command_id')::uuid AS command_id FROM agent_business.call_receipt r
-WHERE r.name='canvas_append_drafts' AND r.status='completed' AND r.result->>'status'='written'
-AND r.result->>'canvas_id'=? AND r.result->'nodes' @> jsonb_build_array(jsonb_build_object('kind','shot','node_id',?::text)) LIMIT 1`, p.CanvasID.String(), p.NodeID.String()).Scan(&original)
+	res := tx.Table("agent_business.call_receipt AS r").
+		Select("(r.result->>'command_id')::uuid AS command_id").
+		Where("r.name = ? AND r.status = ? AND r.result->>'status' = ? AND r.result->>'canvas_id' = ? AND r.result->'nodes' @> jsonb_build_array(jsonb_build_object('kind', 'shot', 'node_id', ?::text))",
+			"canvas_append_drafts", "completed", "written", p.CanvasID.String(), p.NodeID.String()).
+		Limit(1).
+		Scan(&original)
 	if res.Error != nil || res.RowsAffected != 1 {
 		return nil, res.Error
 	}

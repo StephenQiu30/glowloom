@@ -10,17 +10,30 @@ import (
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 )
 
+type sourceAuthorizationRow struct {
+	ReceiptID  uuid.UUID `gorm:"column:receipt_id"`
+	GrantID    uuid.UUID `gorm:"column:grant_id"`
+	SourceHash string    `gorm:"column:source_hash"`
+}
+
+func (sourceAuthorizationRow) TableName() string {
+	return "agent_business.source_authorization"
+}
+
 // BindSourceAuthorization is called in the same transaction as the original
 // call intent. It stores authority and an immutable owner command hash only.
 func BindSourceAuthorization(tx *gorm.DB, id uuid.UUID, g domain.Grant, hash string) error {
 	var unknown int64
-	if err := tx.Raw(`SELECT count(*) FROM agent_business.source_authorization s JOIN agent_business.call_receipt c USING(receipt_id) WHERE c.root_run_id=? AND c.receipt_id<>? AND c.status IN ('in_flight','unknown')`, g.RootRunID, id).Scan(&unknown).Error; err != nil {
+	if err := tx.Table("agent_business.source_authorization AS s").
+		Joins("JOIN agent_business.call_receipt c USING (receipt_id)").
+		Where("c.root_run_id = ? AND c.receipt_id <> ? AND c.status IN (?, ?)", g.RootRunID, id, domain.CallStatusInFlight, domain.CallStatusUnknown).
+		Count(&unknown).Error; err != nil {
 		return err
 	}
 	if unknown > 0 {
 		return domain.ErrBlocked
 	}
-	return tx.Exec(`INSERT INTO agent_business.source_authorization(receipt_id,grant_id,source_hash)VALUES(?,?,?)`, id, g.GrantID, hash).Error
+	return tx.Create(&sourceAuthorizationRow{ReceiptID: id, GrantID: g.GrantID, SourceHash: hash}).Error
 }
 
 type sourceBinding struct {
@@ -32,7 +45,12 @@ type sourceBinding struct {
 
 func readSourceBinding(tx *gorm.DB, key uuid.UUID) (sourceBinding, bool, error) {
 	var b sourceBinding
-	r := tx.Raw(`SELECT c.root_run_id,s.grant_id,g.submission_id,g.owner_epoch,g.authorization_revision,s.source_hash,c.status FROM agent_business.source_authorization s JOIN agent_business.call_receipt c USING(receipt_id) JOIN agent_business.execution_grant g ON g.grant_id=s.grant_id AND g.audience='agent-business' WHERE s.receipt_id=? AND c.kind='tool' AND c.name='script_source_publish'`, key).Scan(&b)
+	r := tx.Table("agent_business.source_authorization AS s").
+		Select("c.root_run_id, s.grant_id, g.submission_id, g.owner_epoch, g.authorization_revision, s.source_hash, c.status").
+		Joins("JOIN agent_business.call_receipt c USING (receipt_id)").
+		Joins("JOIN agent_business.execution_grant g ON g.grant_id = s.grant_id AND g.audience = 'agent-business'").
+		Where("s.receipt_id = ? AND c.kind = 'tool' AND c.name = 'script_source_publish'", key).
+		Scan(&b)
 	return b, r.RowsAffected == 1, r.Error
 }
 

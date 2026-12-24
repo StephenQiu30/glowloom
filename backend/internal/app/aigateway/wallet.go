@@ -31,13 +31,15 @@ func (r *Runtime) Wallet(ctx context.Context, a identity.Principal, cursor *uuid
 			Payer, RedeemedToday     string
 			Available, Held, Version int64
 		}
-		if err := tx.Raw(`SELECT s.kind AS payer, coalesce(a.available,0) AS available,
-            coalesce(a.held,0) AS held, coalesce(a.version,0) AS version,
-            (SELECT coalesce(sum(e.spent_delta),0)::text FROM ai.credit_activity e
-             WHERE e.scope_id=s.id AND e.kind='settle'
-               AND e.created_at>=date_trunc('day',transaction_timestamp(),'Asia/Shanghai')) AS redeemed_today
-            FROM workspace.creation_scope s LEFT JOIN ai.account a ON a.scope_id=s.id
-            WHERE s.id=?`, a.ScopeID).Scan(&account).Error; err != nil {
+		if err := tx.Table("workspace.creation_scope AS s").
+			Select(`s.kind AS payer, coalesce(a.available, 0) AS available,
+				coalesce(a.held, 0) AS held, coalesce(a.version, 0) AS version,
+				(SELECT coalesce(sum(e.spent_delta), 0)::text FROM ai.credit_activity e
+				 WHERE e.scope_id = s.id AND e.kind = 'settle'
+				   AND e.created_at >= date_trunc('day', transaction_timestamp(), 'Asia/Shanghai')) AS redeemed_today`).
+			Joins("LEFT JOIN ai.account AS a ON a.scope_id = s.id").
+			Where("s.id = ?", a.ScopeID).
+			Scan(&account).Error; err != nil {
 			return err
 		}
 		out.Payer = account.Payer
@@ -82,24 +84,27 @@ func (r *Runtime) Wallet(ctx context.Context, a identity.Principal, cursor *uuid
 			Reserved, Charged, HeldCharge, Released *int64
 			CreatedAt                               time.Time
 		}
-		query := `SELECT e.id,e.request_id,e.kind,e.available_delta,e.spent_delta,e.created_at,
-            gr.order_id AS grant_order_id,CASE WHEN EXISTS(
-                 SELECT 1 FROM ai.money_event x WHERE x.request_id=e.request_id AND x.kind='correction'
-             ) THEN 'corrected' ELSE r.state END AS request_state,h.amount AS reserved,h.charged-h.extra_charged AS held_charge,h.released,h.charged,
-			CASE WHEN gr.state='issued' THEN 'promotional' ELSE coalesce(r.origin,'') END AS origin,
-			r.contract->>'capability' AS capability,r.contract->>'name' AS model_key
-			FROM ai.money_event e LEFT JOIN ai.request r ON r.id=e.request_id AND r.scope_id=e.scope_id
-            LEFT JOIN ai.hold h ON h.request_id=r.id
-			LEFT JOIN ai.credit_grant_outcome gr ON gr.event_id=e.id
-			WHERE e.scope_id=? AND e.event_key NOT LIKE 'freeze/settlement/%'`
-		args := []any{a.ScopeID}
+		q := tx.Table("ai.money_event AS e").
+			Select(`e.id, e.request_id, e.kind, e.available_delta, e.spent_delta, e.created_at,
+				gr.order_id AS grant_order_id,
+				CASE WHEN EXISTS(
+					SELECT 1 FROM ai.money_event x WHERE x.request_id = e.request_id AND x.kind = 'correction'
+				) THEN 'corrected' ELSE r.state END AS request_state,
+				h.amount AS reserved, h.charged - h.extra_charged AS held_charge, h.released, h.charged,
+				CASE WHEN gr.state = 'issued' THEN 'promotional' ELSE coalesce(r.origin, '') END AS origin,
+				r.contract->>'capability' AS capability, r.contract->>'name' AS model_key`).
+			Joins("LEFT JOIN ai.request AS r ON r.id = e.request_id AND r.scope_id = e.scope_id").
+			Joins("LEFT JOIN ai.hold AS h ON h.request_id = r.id").
+			Joins("LEFT JOIN ai.credit_grant_outcome AS gr ON gr.event_id = e.id").
+			Where("e.scope_id = ? AND e.event_key NOT LIKE ?", a.ScopeID, "freeze/settlement/%")
 		if cursor != nil {
-			query += " AND (e.created_at,e.id)<(SELECT created_at,id FROM ai.money_event WHERE id=? AND scope_id=?)"
-			args = append(args, *cursor, a.ScopeID)
+			cursorSub := tx.Session(&gorm.Session{NewDB: true}).
+				Table("ai.money_event").
+				Select("created_at, id").
+				Where("id = ? AND scope_id = ?", *cursor, a.ScopeID)
+			q = q.Where("(e.created_at, e.id) < (?)", cursorSub)
 		}
-		query += " ORDER BY e.created_at DESC,e.id DESC LIMIT ?"
-		args = append(args, limit+1)
-		if err := tx.Raw(query, args...).Scan(&rows).Error; err != nil {
+		if err := q.Order("e.created_at DESC, e.id DESC").Limit(limit + 1).Scan(&rows).Error; err != nil {
 			return err
 		}
 		if len(rows) > limit {
@@ -173,22 +178,27 @@ func (r *Runtime) PersonalCreditActivity(ctx context.Context, actor identity.Pri
 			Today           string
 			Year, FirstYear int
 		}
-		if err := tx.Raw(`SELECT to_char(local_today,'YYYY-MM-DD') AS today,
-			extract(year from local_today)::int AS year,
-			extract(year from s.create_time AT TIME ZONE 'Asia/Shanghai')::int AS first_year
-			FROM workspace.creation_scope s CROSS JOIN (SELECT transaction_timestamp() AT TIME ZONE 'Asia/Shanghai' AS local_today) clock
-			WHERE s.id=?`, id).Scan(&calendar).Error; err != nil {
+		if err := tx.Table("workspace.creation_scope AS s").
+			Select(`to_char(local_today, 'YYYY-MM-DD') AS today,
+				extract(year from local_today)::int AS year,
+				extract(year from s.create_time AT TIME ZONE 'Asia/Shanghai')::int AS first_year`).
+			Joins("CROSS JOIN (SELECT transaction_timestamp() AT TIME ZONE 'Asia/Shanghai' AS local_today) AS clock").
+			Where("s.id = ?", id).
+			Scan(&calendar).Error; err != nil {
 			return err
 		}
 		out.Today, out.FirstYear, out.Year = calendar.Today, calendar.FirstYear, calendar.Year
 		if year != 0 {
 			out.Year = year
 		}
-		return tx.Raw(`SELECT to_char(created_at AT TIME ZONE 'Asia/Shanghai','YYYY-MM-DD') AS day, sum(spent_delta)::text AS credits
-			FROM ai.credit_activity WHERE scope_id=? AND kind='settle' AND spent_delta>0
-			AND created_at >= make_timestamptz(?,1,1,0,0,0,'Asia/Shanghai')
-			AND created_at < make_timestamptz(?,1,1,0,0,0,'Asia/Shanghai') AND created_at <= transaction_timestamp()
-			GROUP BY 1 ORDER BY 1`, id, out.Year, out.Year+1).Scan(&out.Days).Error
+		return tx.Table("ai.credit_activity").
+			Select("to_char(created_at AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD') AS day, sum(spent_delta)::text AS credits").
+			Where("scope_id = ? AND kind = ? AND spent_delta > 0", id, "settle").
+			Where("created_at >= make_timestamptz(?, 1, 1, 0, 0, 0, 'Asia/Shanghai')", out.Year).
+			Where("created_at < make_timestamptz(?, 1, 1, 0, 0, 0, 'Asia/Shanghai') AND created_at <= transaction_timestamp()", out.Year+1).
+			Group("1").
+			Order("1").
+			Scan(&out.Days).Error
 	})
 	if err == nil && !fromCache && r.HeatmapCache != nil && scopeID != uuid.Nil {
 		_ = r.HeatmapCache.PutPersonalActivity(ctx, scopeID, year, out)

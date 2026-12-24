@@ -94,51 +94,55 @@ func (row catalogCandidate) model(tx *gorm.DB) (domain.Model, error) {
 // Resolve aliases, editor IDs, defaults and the project picker from one ordered
 // projection. A disabled logical product never falls back to a same-name route.
 func catalogCandidates(tx *gorm.DB, in catalog.ListModelsInput) ([]catalogCandidate, error) {
-	query := `SELECT * FROM (
- SELECT a.id,NULL::uuid AS release_id,a.name,a.name AS display_name,a.document,a.capability,a.route_id,a.credential_id,
-   a.id AS provider_id,1 AS revision,to_timestamp(0) AS valid_from,
-   r.document->'driver_config'->>'adapter_key' AS adapter,r.document->>'upstream_model' AS upstream_model,
-   p.payload->>'display_name' AS preset_name,p.payload->>'adapter_key' AS preset_adapter,
-   v.payload->>'name' AS preset_provider,p.payload->'execution'->'limits'->'roles' AS reference_roles,
-   a.document->'modes' AS modes
- FROM ai.available_model a JOIN ai.route r ON r.id=a.route_id
- LEFT JOIN catalog.model_preset p ON a.document->>'preset_key'=p.preset_version_id::text||'/'||p.model_key
-  AND p.payload->>'capability'=a.capability
-  AND (a.document->>'protocol'<>'media' OR p.payload->>'adapter_key'=r.document->'driver_config'->>'adapter_key')
-  AND p.payload->>'provider_model_id'=r.document->>'upstream_model'
- LEFT JOIN catalog.provider_preset_version v ON v.id=p.preset_version_id
- WHERE NOT EXISTS(SELECT 1 FROM ai.logical_model l WHERE l.code=a.name AND l.capability IN ('chat','image','video'))
- UNION ALL
- SELECT m.id,l.id,m.code,m.name,NULL::jsonb,CASE WHEN s.mode='chat' THEN 'text.generate' ELSE s.mode||'.generate' END,
-  l.route_id,l.credential_id,c.id,rev.version,t.valid_from,c.api_format,r.upstream_model_id,
-  p.payload->>'display_name',c.api_format,c.name,p.payload->'execution'->'limits'->'roles',to_jsonb(s.approved_modes)
- FROM ai.logical_model m JOIN ai.model_release l ON l.id=m.current_release_id
- JOIN ai.logical_model_revision rev ON rev.id=l.revision_id JOIN ai.mode_spec s ON s.id=l.mode_spec_id
- JOIN ai.logical_model_route r ON r.id=l.route_id JOIN ai.channel c ON c.id=r.channel_id
- JOIN ai.tariff_version t ON t.id=l.sale_version_id
- LEFT JOIN catalog.media_profile f ON f.upstream_revision_id=s.upstream_revision_id
- LEFT JOIN catalog.model_preset p ON p.preset_version_id=f.preset_version_id AND p.model_key=f.model_key
- WHERE m.archived_at IS NULL AND m.enabled
- ) a WHERE true`
-	args := []any{}
+	legacy := tx.Session(&gorm.Session{NewDB: true}).
+		Table("ai.available_model AS a").
+		Select(`a.id, NULL::uuid AS release_id, a.name, a.name AS display_name, a.document, a.capability, a.route_id, a.credential_id,
+			a.id AS provider_id, 1 AS revision, to_timestamp(0) AS valid_from,
+			r.document->'driver_config'->>'adapter_key' AS adapter, r.document->>'upstream_model' AS upstream_model,
+			p.payload->>'display_name' AS preset_name, p.payload->>'adapter_key' AS preset_adapter,
+			v.payload->>'name' AS preset_provider, p.payload->'execution'->'limits'->'roles' AS reference_roles,
+			a.document->'modes' AS modes`).
+		Joins("JOIN ai.route AS r ON r.id = a.route_id").
+		Joins(`LEFT JOIN catalog.model_preset AS p ON a.document->>'preset_key' = p.preset_version_id::text || '/' || p.model_key
+			AND p.payload->>'capability' = a.capability
+			AND (a.document->>'protocol' <> 'media' OR p.payload->>'adapter_key' = r.document->'driver_config'->>'adapter_key')
+			AND p.payload->>'provider_model_id' = r.document->>'upstream_model'`).
+		Joins("LEFT JOIN catalog.provider_preset_version AS v ON v.id = p.preset_version_id").
+		Where("NOT EXISTS (SELECT 1 FROM ai.logical_model l WHERE l.code = a.name AND l.capability IN ('chat', 'image', 'video'))")
+
+	logical := tx.Session(&gorm.Session{NewDB: true}).
+		Table("ai.logical_model AS m").
+		Select(`m.id, l.id AS release_id, m.code AS name, m.name AS display_name, NULL::jsonb AS document,
+			CASE WHEN s.mode = 'chat' THEN 'text.generate' ELSE s.mode || '.generate' END AS capability,
+			l.route_id, l.credential_id, c.id AS provider_id, rev.version AS revision, t.valid_from,
+			c.api_format AS adapter, r.upstream_model_id AS upstream_model,
+			p.payload->>'display_name' AS preset_name, c.api_format AS preset_adapter, c.name AS preset_provider,
+			p.payload->'execution'->'limits'->'roles' AS reference_roles, to_jsonb(s.approved_modes) AS modes`).
+		Joins("JOIN ai.model_release AS l ON l.id = m.current_release_id").
+		Joins("JOIN ai.logical_model_revision AS rev ON rev.id = l.revision_id").
+		Joins("JOIN ai.mode_spec AS s ON s.id = l.mode_spec_id").
+		Joins("JOIN ai.logical_model_route AS r ON r.id = l.route_id").
+		Joins("JOIN ai.channel AS c ON c.id = r.channel_id").
+		Joins("JOIN ai.tariff_version AS t ON t.id = l.sale_version_id").
+		Joins("LEFT JOIN catalog.media_profile AS f ON f.upstream_revision_id = s.upstream_revision_id").
+		Joins("LEFT JOIN catalog.model_preset AS p ON p.preset_version_id = f.preset_version_id AND p.model_key = f.model_key").
+		Where("m.archived_at IS NULL AND m.enabled")
+
+	q := tx.Table("((?) UNION ALL (?)) AS a", legacy, logical)
 	if in.Capability != "" {
-		query += " AND a.capability=?"
-		args = append(args, in.Capability)
+		q = q.Where("a.capability = ?", in.Capability)
 	}
 	if in.Mode != "" {
-		query += " AND ((a.capability='text.generate' AND ?='text_to_text') OR a.modes @> jsonb_build_array(?::text))"
-		args = append(args, in.Mode, in.Mode)
+		q = q.Where("(a.capability = 'text.generate' AND ? = 'text_to_text') OR a.modes @> jsonb_build_array(?::text)", in.Mode, in.Mode)
 	}
 	if in.ModelKey != "" {
-		query += " AND a.name=?"
-		args = append(args, in.ModelKey)
+		q = q.Where("a.name = ?", in.ModelKey)
 	}
 	if in.After != nil {
-		query += " AND (a.name,a.id)>(?,?)"
-		args = append(args, in.After.Key, in.After.ID)
+		q = q.Where("(a.name, a.id) > (?, ?)", in.After.Key, in.After.ID)
 	}
 	var rows []catalogCandidate
-	err := tx.Raw(query+" ORDER BY a.name,a.id", args...).Scan(&rows).Error
+	err := q.Order("a.name, a.id").Scan(&rows).Error
 	return rows, err
 }
 

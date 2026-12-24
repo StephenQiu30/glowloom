@@ -25,7 +25,7 @@ func (s *PartitionStore) EnsurePartitions(ctx context.Context, now time.Time) er
 	current := now.UTC()
 	first := time.Date(current.Year(), current.Month(), 1, 0, 0, 0, 0, time.UTC)
 	if err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Exec("LOCK TABLE audit.audit_log IN ACCESS EXCLUSIVE MODE").Error; err != nil {
+		if err := lockAuditLogExclusive(tx); err != nil {
 			return fmt.Errorf("lock audit log for partition maintenance: %w", err)
 		}
 		for offset := range 4 {
@@ -40,24 +40,35 @@ func (s *PartitionStore) EnsurePartitions(ctx context.Context, now time.Time) er
 	return nil
 }
 
+// lockAuditLogExclusive acquires an ACCESS EXCLUSIVE lock for partition DDL,
+// which GORM query builders cannot express.
+func lockAuditLogExclusive(tx *gorm.DB) error {
+	return tx.Exec("LOCK TABLE audit.audit_log IN ACCESS EXCLUSIVE MODE").Error
+}
+
 func ensureAuditMonth(tx *gorm.DB, month time.Time) error {
 	name := "audit_log_" + month.Format("200601")
 	end := month.AddDate(0, 1, 0)
-	var attached bool
-	if err := tx.Raw(`
-		SELECT EXISTS (
-			SELECT 1 FROM pg_inherits AS i
-			JOIN pg_class AS c ON c.oid = i.inhrelid
-			JOIN pg_namespace AS n ON n.oid = c.relnamespace
-			WHERE i.inhparent = 'audit.audit_log'::regclass
-			  AND n.nspname = 'audit' AND c.relname = ?
-		)
-	`, name).Scan(&attached).Error; err != nil {
-		return fmt.Errorf("check audit partition %s: %w", name, err)
+	var marker int
+	res := tx.Table("pg_inherits AS i").
+		Select("1").
+		Joins("JOIN pg_class AS c ON c.oid = i.inhrelid").
+		Joins("JOIN pg_namespace AS n ON n.oid = c.relnamespace").
+		Where("i.inhparent = 'audit.audit_log'::regclass AND n.nspname = ? AND c.relname = ?", "audit", name).
+		Limit(1).
+		Scan(&marker)
+	if res.Error != nil {
+		return fmt.Errorf("check audit partition %s: %w", name, res.Error)
 	}
-	if attached {
+	if res.RowsAffected > 0 {
 		return nil
 	}
+	return createAndAttachAuditPartition(tx, name, month, end)
+}
+
+// createAndAttachAuditPartition runs PostgreSQL partition DDL, trigger toggling,
+// and the atomic DELETE ... RETURNING -> INSERT move CTE, none of which GORM can express.
+func createAndAttachAuditPartition(tx *gorm.DB, name string, month, end time.Time) error {
 	// The table name comes only from a UTC month, never from request input.
 	if err := tx.Exec("CREATE TABLE audit." + name + " (LIKE audit.audit_log INCLUDING ALL)").Error; err != nil {
 		return fmt.Errorf("create audit partition %s: %w", name, err)

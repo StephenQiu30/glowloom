@@ -13,6 +13,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	agentgrpc "github.com/StephenQiu30/glowloom-server/backend/internal/agent/adapter/grpc"
 	agentpg "github.com/StephenQiu30/glowloom-server/backend/internal/agent/adapter/postgres"
@@ -100,8 +101,11 @@ func (d *DispatchControlPlane) ResolveDispatchPlan(ctx context.Context, req *age
 			Scope          []byte
 			ModelSelection []byte
 		}
-		q := tx.Raw(`SELECT scope,model_selection FROM agent_business.run_authorization
- WHERE root_run_id=? AND NOT barrier AND NOT terminal FOR UPDATE`, input.Run).Scan(&run)
+		q := tx.Table("agent_business.run_authorization").
+			Select("scope, model_selection").
+			Where("root_run_id = ? AND NOT barrier AND NOT terminal", input.Run).
+			Clauses(clause.Locking{Strength: "UPDATE"}).
+			Scan(&run)
 		if q.Error != nil {
 			return q.Error
 		}

@@ -12,7 +12,16 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
+
+type processedEventRecord struct {
+	ID       uuid.UUID `gorm:"column:id;type:uuid"`
+	Consumer string    `gorm:"column:consumer"`
+	EventID  uuid.UUID `gorm:"column:event_id;type:uuid"`
+}
+
+func (processedEventRecord) TableName() string { return "infra.processed_event" }
 
 var (
 	// ErrConsumerRequired means the consumer name is empty.
@@ -59,11 +68,14 @@ func (s *Store) ProcessOnce(ctx context.Context, consumer, eventID string, handl
 	}
 	applied := false
 	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		inserted := tx.Exec(`
-			INSERT INTO infra.processed_event(id, consumer, event_id)
-			VALUES (?::uuid, ?, ?::uuid)
-			ON CONFLICT (service_owner, consumer, event_id) DO NOTHING
-		`, markerID.String(), consumer, id.String())
+		inserted := tx.Clauses(clause.OnConflict{
+			Columns:   []clause.Column{{Name: "service_owner"}, {Name: "consumer"}, {Name: "event_id"}},
+			DoNothing: true,
+		}).Create(&processedEventRecord{
+			ID:       markerID,
+			Consumer: consumer,
+			EventID:  id,
+		})
 		if inserted.Error != nil {
 			return fmt.Errorf("claim event for consumer %s: %w", consumer, inserted.Error)
 		}
@@ -104,18 +116,19 @@ func (s *Store) PruneExpired(ctx context.Context, now time.Time, batchSize int) 
 	}
 	var count int64
 	err := taskruntime.Transaction(ctx, s.db, func(tx *gorm.DB) error {
-		result := tx.Exec(`
-		WITH expired AS (
-			SELECT id FROM infra.processed_event
-			WHERE create_time < ?
-			ORDER BY create_time, id
-			LIMIT ?
-			FOR UPDATE SKIP LOCKED
-		)
-		DELETE FROM infra.processed_event AS marker
-		USING expired
-		WHERE marker.id = expired.id
-	`, now.UTC().Add(-processedEventRetention), batchSize)
+		var ids []uuid.UUID
+		if err := tx.Model(&processedEventRecord{}).
+			Where("create_time < ?", now.UTC().Add(-processedEventRetention)).
+			Order("create_time, id").
+			Limit(batchSize).
+			Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"}).
+			Pluck("id", &ids).Error; err != nil {
+			return fmt.Errorf("prune expired processed events: %w", err)
+		}
+		if len(ids) == 0 {
+			return nil
+		}
+		result := tx.Where("id IN ?", ids).Delete(&processedEventRecord{})
 		if result.Error != nil {
 			return fmt.Errorf("prune expired processed events: %w", result.Error)
 		}

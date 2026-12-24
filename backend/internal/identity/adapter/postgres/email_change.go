@@ -46,7 +46,7 @@ func (s *EmailChangeStore) EmailChangeTransaction(ctx context.Context, a applica
 			return err
 		}
 		var session domain.AuthSession
-		if err := tx.Raw(`SELECT * FROM identity.user_session WHERE id=?`, a.SessionID).Scan(&session).Error; err != nil {
+		if err := tx.Table("identity.user_session").Where("id = ?", a.SessionID).Scan(&session).Error; err != nil {
 			return err
 		}
 		return run(&emailChangeTx{emailAuthTx: base, user: u, session: session})
@@ -54,15 +54,29 @@ func (s *EmailChangeStore) EmailChangeTransaction(ctx context.Context, a applica
 	return s.db.WithContext(ctx).Transaction(runTx)
 }
 func (t *emailChangeTx) ProofSubmitted(id uuid.UUID) (bool, error) {
-	var ok bool
-	err := t.db.Raw(`SELECT EXISTS(SELECT 1 FROM identity.mail_delivery WHERE challenge_id=? AND status IN ('submitted','delivered'))`, id).Scan(&ok).Error
-	return ok, err
+	var count int64
+	err := t.db.Table("identity.mail_delivery").
+		Where("challenge_id = ? AND status IN ?", id, []string{"submitted", "delivered"}).
+		Limit(1).
+		Count(&count).Error
+	return count > 0, err
 }
 func (t *emailChangeTx) RevokeEmailChanges(now time.Time) error {
-	return t.db.Exec(`UPDATE identity.auth_challenge SET revoked_at=? WHERE user_id=? AND purpose IN ('email_old','email_new') AND revoked_at IS NULL`, now, t.user.ID).Error
+	return t.db.Table("identity.auth_challenge").
+		Where("user_id = ? AND purpose IN ? AND revoked_at IS NULL", t.user.ID, []string{"email_old", "email_new"}).
+		Update("revoked_at", now).Error
 }
 func (t *emailChangeTx) ChangeEmail(email string, revision int64, now time.Time) error {
-	r := t.db.Exec(`UPDATE identity."user" SET email_key=?,email_verified_at=?,email_version=email_version+1,session_epoch=session_epoch+1,revision=revision+1,update_time=? WHERE id=? AND revision=? AND NOT is_delete`, email, now, now, t.user.ID, revision)
+	r := t.db.Table(`identity."user"`).
+		Where("id = ? AND revision = ? AND NOT is_delete", t.user.ID, revision).
+		Updates(map[string]any{
+			"email_key":         email,
+			"email_verified_at": now,
+			"email_version":     gorm.Expr("email_version + 1"),
+			"session_epoch":     gorm.Expr("session_epoch + 1"),
+			"revision":          gorm.Expr("revision + 1"),
+			"update_time":       now,
+		})
 	if r.Error != nil {
 		return r.Error
 	}
@@ -72,7 +86,9 @@ func (t *emailChangeTx) ChangeEmail(email string, revision int64, now time.Time)
 	if err := t.RevokeAccountSessions(t.user.ID, now); err != nil {
 		return err
 	}
-	if err := t.db.Exec(`UPDATE identity.auth_challenge SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL`, now, t.user.ID).Error; err != nil {
+	if err := t.db.Table("identity.auth_challenge").
+		Where("user_id = ? AND revoked_at IS NULL", t.user.ID).
+		Update("revoked_at", now).Error; err != nil {
 		return err
 	}
 	return appendSelfEvent(t.db, t.user.ID, "email.changed", now)

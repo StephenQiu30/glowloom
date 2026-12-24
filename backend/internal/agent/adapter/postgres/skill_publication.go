@@ -87,7 +87,7 @@ func (s *Store) PublishSkill(ctx context.Context, actor identity.Principal, pid,
 		if err := s.request(tx, actor, pid, true); err != nil {
 			return err
 		}
-		if err := tx.Exec(`SELECT pg_advisory_xact_lock(hashtextextended(?::text,0))`, "skill:"+id.String()).Error; err != nil {
+		if err := advisoryXactLock(tx, "skill:"+id.String()); err != nil {
 			return err
 		}
 		owned := func() *gorm.DB {

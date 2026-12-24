@@ -111,20 +111,24 @@ func ReadCreationBatchQuotes(ctx context.Context, tx *gorm.DB, actor identity.Pr
 		Available                                bool
 		SourceJSON, SelectedReferences, Contract []byte
 	}
-	err := tx.WithContext(ctx).Raw(`SELECT c.id AS operation_id, q.contract->'Model'->>'name' AS model_key,
-		b.response->'items'->((i.ord-1)::int)->>'mode' AS mode, c.presentation->>'final_prompt' AS final_prompt,
-		(c.presentation->>'QuoteMicros')::bigint AS quote_micros, q.contract,
-		q.input_hash, (c.source->>'canvas_id')::uuid AS canvas_id, (c.source->>'node_id')::uuid AS node_id, q.expires_at,
-		q.contract#>'{Raw,params}' AS media_params, c.source AS source_json,
- q.contract#>'{Raw,references}' AS selected_references,
-		COALESCE(q.contract#>>'{Raw,max_tokens}',q.contract#>>'{Raw,max_completion_tokens}',q.contract#>>'{Raw,max_output_tokens}','0')::bigint AS max_tokens,
-		jsonb_array_length(b.quotes) AS count, (c.state='quoted' AND q.expires_at>clock_timestamp()) AS available
-		FROM ai.batch b CROSS JOIN LATERAL jsonb_array_elements_text(b.quotes) WITH ORDINALITY AS i(id,ord)
-		JOIN ai.creation c ON c.id=i.id::uuid JOIN ai.quote q ON q.id=c.id
-		WHERE b.id=? AND b.scope_id=? AND b.project_id=? AND b.actor_id=?
-		AND (c.scope_id,c.project_id,c.actor_id)=(b.scope_id,b.project_id,b.actor_id)
-		AND q.contract->>'Run'=? AND q.contract->>'Origin'=?
-		ORDER BY i.ord`, batchID, actor.ScopeID, project, actor.ID, run.String(), origin).Scan(&rows).Error
+	err := tx.WithContext(ctx).
+		Table("ai.batch AS b").
+		Select(`c.id AS operation_id, q.contract->'Model'->>'name' AS model_key,
+			b.response->'items'->((i.ord-1)::int)->>'mode' AS mode, c.presentation->>'final_prompt' AS final_prompt,
+			(c.presentation->>'QuoteMicros')::bigint AS quote_micros, q.contract,
+			q.input_hash, (c.source->>'canvas_id')::uuid AS canvas_id, (c.source->>'node_id')::uuid AS node_id, q.expires_at,
+			q.contract#>'{Raw,params}' AS media_params, c.source AS source_json,
+			q.contract#>'{Raw,references}' AS selected_references,
+			COALESCE(q.contract#>>'{Raw,max_tokens}', q.contract#>>'{Raw,max_completion_tokens}', q.contract#>>'{Raw,max_output_tokens}', '0')::bigint AS max_tokens,
+			jsonb_array_length(b.quotes) AS count, (c.state = 'quoted' AND q.expires_at > clock_timestamp()) AS available`).
+		Joins("CROSS JOIN LATERAL jsonb_array_elements_text(b.quotes) WITH ORDINALITY AS i(id, ord)").
+		Joins("JOIN ai.creation AS c ON c.id = i.id::uuid").
+		Joins("JOIN ai.quote AS q ON q.id = c.id").
+		Where("b.id = ? AND b.scope_id = ? AND b.project_id = ? AND b.actor_id = ?", batchID, actor.ScopeID, project, actor.ID).
+		Where("(c.scope_id, c.project_id, c.actor_id) = (b.scope_id, b.project_id, b.actor_id)").
+		Where("q.contract->>'Run' = ? AND q.contract->>'Origin' = ?", run.String(), origin).
+		Order("i.ord").
+		Scan(&rows).Error
 	if err != nil {
 		return nil, err
 	}

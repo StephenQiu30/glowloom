@@ -7,7 +7,6 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
-	"fmt"
 	"strconv"
 	"time"
 
@@ -16,6 +15,7 @@ import (
 	"gorm.io/gorm/clause"
 
 	app "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
 
 // NotificationStore serializes mailbox writes and commits publication, projection,
@@ -28,14 +28,18 @@ func NewNotificationStore(db *gorm.DB) *NotificationStore { return &Notification
 type announcementRow struct {
 	ID                   uuid.UUID
 	Version              int64
-	Draft                []byte
+	Draft                platformdb.JSONB
 	PublishedRevision    *int64
-	Published            []byte
+	Published            platformdb.JSONB
 	Enabled              bool
 	CreatedAt, UpdatedAt time.Time
 }
 
-const announcementSelect = `SELECT a.id,a.version,a.draft,a.published_revision,r.content AS published,a.enabled,a.created_at,a.updated_at FROM identity.announcement a LEFT JOIN identity.announcement_revision r ON r.announcement_id=a.id AND r.revision=a.published_revision`
+func announcementQuery(tx *gorm.DB) *gorm.DB {
+	return tx.Table("identity.announcement AS a").
+		Joins("LEFT JOIN identity.announcement_revision r ON r.announcement_id = a.id AND r.revision = a.published_revision").
+		Select("a.id, a.version, a.draft, a.published_revision, r.content AS published, a.enabled, a.created_at, a.updated_at")
+}
 
 func announcementView(r announcementRow, now time.Time) (app.Announcement, error) {
 	a := app.Announcement{ID: r.ID, Version: r.Version, Enabled: r.Enabled, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt, Status: "draft"}
@@ -81,7 +85,7 @@ func notificationHash(v any) string {
 func notificationReplay(tx *gorm.DB, a, cmd uuid.UUID, fingerprint string, out any) (bool, error) {
 	var row struct {
 		Fingerprint string
-		Response    []byte
+		Response    platformdb.JSONB
 	}
 	r := tx.Table("identity.notification_command").Select("fingerprint", "response").
 		Where(clause.Eq{Column: "actor_id", Value: a}).
@@ -99,21 +103,47 @@ func notificationReceipt(tx *gorm.DB, a, cmd uuid.UUID, fingerprint string, out 
 	if err != nil {
 		return err
 	}
-	return tx.Exec(`INSERT INTO identity.notification_command(actor_id,command_id,fingerprint,response,created_at) VALUES(?,?,?,?::jsonb,?)`, a, cmd, fingerprint, string(b), now).Error
+	return tx.Create(&notificationCommandRecord{
+		ActorID:     a,
+		CommandID:   cmd,
+		Fingerprint: fingerprint,
+		Response:    platformdb.JSONB(b),
+		CreatedAt:   now,
+	}).Error
 }
 func notificationAudit(tx *gorm.DB, a app.Principal, id, cmd uuid.UUID, action string, v int64, now time.Time) error {
-	if err := tx.Exec(`INSERT INTO identity.notification_audit(id,announcement_id,actor_id,command_id,action,version,created_at) VALUES(?,?,?,?,?,?,?)`, uuid.New(), id, a.ID, cmd, action, v, now).Error; err != nil {
+	if err := tx.Create(&notificationAuditRecord{
+		ID:             uuid.New(),
+		AnnouncementID: id,
+		ActorID:        a.ID,
+		CommandID:      cmd,
+		Action:         action,
+		Version:        v,
+		CreatedAt:      now,
+	}).Error; err != nil {
 		return err
 	}
-	return tx.Exec(`INSERT INTO identity.security_event(id,actor_id,scope_kind,action,result,request_id,safe_diff,created_at) VALUES(?,?,'platform',?,'success',?,?::jsonb,?)`, uuid.New(), a.ID, "notification."+action, cmd.String(), fmt.Sprintf(`{"announcement_id":%q,"version":%q}`, id.String(), strconv.FormatInt(v, 10)), now).Error
+	return tx.Create(&securityEventRecord{
+		ID:        uuid.New(),
+		ActorID:   &a.ID,
+		ScopeKind: "platform",
+		Action:    "notification." + action,
+		Result:    "success",
+		RequestID: cmd.String(),
+		SafeDiff: platformdb.MarshalJSONB(map[string]string{
+			"announcement_id": id.String(),
+			"version":         strconv.FormatInt(v, 10),
+		}, "{}"),
+		CreatedAt: now,
+	}).Error
 }
 func loadAnnouncement(tx *gorm.DB, id uuid.UUID, lock bool) (announcementRow, error) {
 	var r announcementRow
-	q := announcementSelect + ` WHERE a.id=? AND a.deleted_at IS NULL`
+	q := announcementQuery(tx).Where("a.id = ? AND a.deleted_at IS NULL", id)
 	if lock {
-		q += ` FOR UPDATE OF a`
+		q = q.Clauses(clause.Locking{Strength: "UPDATE", Table: clause.Table{Name: "a"}})
 	}
-	res := tx.Raw(q, id).Scan(&r)
+	res := q.Scan(&r)
 	if res.Error != nil {
 		return r, res.Error
 	}
@@ -162,7 +192,15 @@ func (s *NotificationStore) SaveAnnouncement(ctx context.Context, a app.Principa
 		if id == uuid.Nil {
 			id = uuid.New()
 			action = "created"
-			if err := tx.Exec(`INSERT INTO identity.announcement(id,version,draft,created_by,updated_by,created_at,updated_at) VALUES(?,1,?::jsonb,?,?,?,?)`, id, string(b), a.ID, a.ID, now, now).Error; err != nil {
+			if err := tx.Create(&announcementRecord{
+				ID:        id,
+				Version:   1,
+				Draft:     platformdb.JSONB(b),
+				CreatedBy: a.ID,
+				UpdatedBy: a.ID,
+				CreatedAt: now,
+				UpdatedAt: now,
+			}).Error; err != nil {
 				return err
 			}
 		} else {
@@ -173,7 +211,14 @@ func (s *NotificationStore) SaveAnnouncement(ctx context.Context, a app.Principa
 			if r.Version != in.ExpectedVersion {
 				return app.ErrNotificationConflict
 			}
-			if err := tx.Exec(`UPDATE identity.announcement SET version=version+1,draft=?::jsonb,updated_by=?,updated_at=? WHERE id=?`, string(b), a.ID, now, id).Error; err != nil {
+			if err := tx.Table("identity.announcement").
+				Where("id = ?", id).
+				Updates(map[string]any{
+					"version":    gorm.Expr("version + 1"),
+					"draft":      platformdb.JSONB(b),
+					"updated_by": a.ID,
+					"updated_at": now,
+				}).Error; err != nil {
 				return err
 			}
 		}
@@ -218,7 +263,14 @@ func (s *NotificationStore) CommandAnnouncement(ctx context.Context, a app.Princ
 			if r.PublishedRevision != nil {
 				return app.ErrInvalidNotification
 			}
-			if err = tx.Exec(`UPDATE identity.announcement SET version=version+1,deleted_at=?,updated_by=?,updated_at=? WHERE id=?`, now, a.ID, now, id).Error; err != nil {
+			if err = tx.Table("identity.announcement").
+				Where("id = ?", id).
+				Updates(map[string]any{
+					"version":    gorm.Expr("version + 1"),
+					"deleted_at": now,
+					"updated_by": a.ID,
+					"updated_at": now,
+				}).Error; err != nil {
 				return err
 			}
 			out, err = announcementView(r, now)
@@ -252,10 +304,23 @@ func (s *NotificationStore) CommandAnnouncement(ctx context.Context, a app.Princ
 					return err
 				}
 			}
-			if err = tx.Exec(`INSERT INTO identity.announcement_revision(announcement_id,revision,content,published_at) VALUES(?,?,?::jsonb,?)`, id, v, string(r.Draft), now).Error; err != nil {
+			if err = tx.Create(&announcementRevisionRecord{
+				AnnouncementID: id,
+				Revision:       v,
+				Content:        r.Draft,
+				PublishedAt:    now,
+			}).Error; err != nil {
 				return err
 			}
-			if err = tx.Exec(`UPDATE identity.announcement SET version=?,published_revision=?,enabled=true,updated_by=?,updated_at=? WHERE id=?`, v, v, a.ID, now, id).Error; err != nil {
+			if err = tx.Table("identity.announcement").
+				Where("id = ?", id).
+				Updates(map[string]any{
+					"version":            v,
+					"published_revision": v,
+					"enabled":            true,
+					"updated_by":         a.ID,
+					"updated_at":         now,
+				}).Error; err != nil {
 				return err
 			}
 			action = "published"
@@ -275,13 +340,22 @@ func (s *NotificationStore) CommandAnnouncement(ctx context.Context, a app.Princ
 			if err = validateAnnouncementTeam(tx, content); err != nil {
 				return err
 			}
-			if err = tx.Exec(`UPDATE identity.announcement SET version=version+1,enabled=?,updated_by=?,updated_at=? WHERE id=?`, in.Enabled, a.ID, now, id).Error; err != nil {
+			if err = tx.Table("identity.announcement").
+				Where("id = ?", id).
+				Updates(map[string]any{
+					"version":    gorm.Expr("version + 1"),
+					"enabled":    in.Enabled,
+					"updated_by": a.ID,
+					"updated_at": now,
+				}).Error; err != nil {
 				return err
 			}
 			action = "disabled"
 			if in.Enabled {
 				action = "enabled"
-				if err = tx.Exec(`UPDATE identity.notification_inbox SET cancelled_at=NULL WHERE announcement_id=? AND revision=? AND inbox_seq IS NULL`, id, *r.PublishedRevision).Error; err != nil {
+				if err = tx.Table("identity.notification_inbox").
+					Where("announcement_id = ? AND revision = ? AND inbox_seq IS NULL", id, *r.PublishedRevision).
+					Update("cancelled_at", nil).Error; err != nil {
 					return err
 				}
 				if err = projectAnnouncement(tx, id, *r.PublishedRevision, content, now, nil); err != nil {
@@ -314,39 +388,102 @@ func projectAnnouncement(tx *gorm.DB, id uuid.UUID, rev int64, c app.Announcemen
 	if !c.Inbox && c.Placement != "inbox" {
 		return nil
 	}
-	eligible := `u.status='active' AND NOT u.is_delete AND u.email_verified_at IS NOT NULL`
-	args := []any{}
-	if c.Audience == "team" {
-		eligible += ` AND EXISTS(SELECT 1 FROM workspace.team_member tm JOIN workspace.team t ON t.id=tm.team_id WHERE tm.user_id=u.id AND tm.team_id=? AND tm.status='active' AND t.status='active' AND NOT t.governance_blocked)`
-		args = append(args, *c.TeamID)
+	applyEligible := func(q *gorm.DB) *gorm.DB {
+		q = q.Where("u.status = ? AND NOT u.is_delete AND u.email_verified_at IS NOT NULL", "active")
+		if c.Audience == "team" {
+			q = q.Where("EXISTS (SELECT 1 FROM workspace.team_member tm JOIN workspace.team t ON t.id = tm.team_id WHERE tm.user_id = u.id AND tm.team_id = ? AND tm.status = 'active' AND t.status = 'active' AND NOT t.governance_blocked)", *c.TeamID)
+		}
+		if target != nil {
+			q = q.Where("u.id = ?", *target)
+		}
+		return q
 	}
-	if target != nil {
-		eligible += ` AND u.id=?`
-		args = append(args, *target)
-	}
-	if err := tx.Exec(`INSERT INTO identity.notification_mailbox(account_id,data_epoch) SELECT u.id,gen_random_uuid() FROM identity."user" u WHERE `+eligible+` ON CONFLICT DO NOTHING`, args...).Error; err != nil {
+	var eligibleIDs []uuid.UUID
+	if err := applyEligible(tx.Table(`identity."user" AS u`).Select("u.id")).Scan(&eligibleIDs).Error; err != nil {
 		return err
 	}
-	lockArgs := append(append([]any{}, args...), id, rev)
-	var accounts []uuid.UUID
-	if err := tx.Raw(`SELECT m.account_id FROM identity.notification_mailbox m JOIN identity."user" u ON u.id=m.account_id WHERE `+eligible+` AND NOT EXISTS(SELECT 1 FROM identity.notification_inbox n WHERE n.account_id=m.account_id AND n.announcement_id=? AND (n.inbox_seq IS NOT NULL OR n.cancelled_at IS NULL OR n.revision=?)) ORDER BY m.account_id FOR UPDATE OF m`, lockArgs...).Scan(&accounts).Error; err != nil {
+	if len(eligibleIDs) == 0 {
+		return nil
+	}
+	mailboxes := make([]notificationMailboxRecord, len(eligibleIDs))
+	for i, uid := range eligibleIDs {
+		mailboxes[i] = notificationMailboxRecord{AccountID: uid, DataEpoch: uuid.New()}
+	}
+	if err := tx.Clauses(clause.OnConflict{DoNothing: true}).CreateInBatches(&mailboxes, 500).Error; err != nil {
 		return err
 	}
-	if len(accounts) == 0 {
+	var locked []struct {
+		AccountID uuid.UUID
+		LastSeq   int64
+	}
+	if err := applyEligible(tx.Table("identity.notification_mailbox AS m").
+		Joins(`JOIN identity."user" u ON u.id = m.account_id`).
+		Select("m.account_id, m.last_seq")).
+		Where("NOT EXISTS (SELECT 1 FROM identity.notification_inbox n WHERE n.account_id = m.account_id AND n.announcement_id = ? AND (n.inbox_seq IS NOT NULL OR n.cancelled_at IS NULL OR n.revision = ?))", id, rev).
+		Order("m.account_id").
+		Clauses(clause.Locking{Strength: "UPDATE", Table: clause.Table{Name: "m"}}).
+		Scan(&locked).Error; err != nil {
+		return err
+	}
+	if len(locked) == 0 {
 		return nil
 	}
 	b, err := json.Marshal(c)
 	if err != nil {
 		return err
 	}
+	payload := platformdb.JSONB(b)
 	if now.Before(c.StartsAt) {
-		return tx.Exec(`INSERT INTO identity.notification_inbox(id,account_id,announcement_id,revision,category,content,occurred_at) SELECT gen_random_uuid(),account_id,?,?,'system',?::jsonb,? FROM identity.notification_mailbox WHERE account_id IN ? ON CONFLICT(account_id,announcement_id,revision) DO NOTHING`, id, rev, string(b), c.StartsAt, accounts).Error
+		rows := make([]notificationInboxRecord, len(locked))
+		for i, acct := range locked {
+			rows[i] = notificationInboxRecord{
+				ID:             uuid.New(),
+				AccountID:      acct.AccountID,
+				AnnouncementID: &id,
+				Revision:       &rev,
+				SourceKind:     "announcement",
+				Category:       "system",
+				Content:        payload,
+				OccurredAt:     c.StartsAt,
+			}
+		}
+		return tx.Clauses(clause.OnConflict{
+			Columns:   []clause.Column{{Name: "account_id"}, {Name: "announcement_id"}, {Name: "revision"}},
+			DoNothing: true,
+		}).CreateInBatches(&rows, 500).Error
 	}
-	return tx.Exec(`WITH advanced AS (UPDATE identity.notification_mailbox m SET last_seq=last_seq+1,version=version+1 WHERE account_id IN ? AND NOT EXISTS(SELECT 1 FROM identity.notification_inbox n WHERE n.account_id=m.account_id AND n.announcement_id=? AND (n.inbox_seq IS NOT NULL OR n.cancelled_at IS NULL OR n.revision=?)) RETURNING account_id,last_seq) INSERT INTO identity.notification_inbox(id,account_id,inbox_seq,announcement_id,revision,category,content,occurred_at) SELECT gen_random_uuid(),account_id,last_seq,?,?,'system',?::jsonb,? FROM advanced`, accounts, id, rev, id, rev, string(b), now).Error
+	accountIDs := make([]uuid.UUID, len(locked))
+	rows := make([]notificationInboxRecord, len(locked))
+	for i, acct := range locked {
+		accountIDs[i] = acct.AccountID
+		seq := acct.LastSeq + 1
+		rows[i] = notificationInboxRecord{
+			ID:             uuid.New(),
+			AccountID:      acct.AccountID,
+			InboxSeq:       &seq,
+			AnnouncementID: &id,
+			Revision:       &rev,
+			SourceKind:     "announcement",
+			Category:       "system",
+			Content:        payload,
+			OccurredAt:     now,
+		}
+	}
+	if err := tx.Table("identity.notification_mailbox").
+		Where("account_id IN ?", accountIDs).
+		Updates(map[string]any{
+			"last_seq": gorm.Expr("last_seq + 1"),
+			"version":  gorm.Expr("version + 1"),
+		}).Error; err != nil {
+		return err
+	}
+	return tx.CreateInBatches(&rows, 500).Error
 }
 
 func cancelFutureAnnouncement(tx *gorm.DB, id uuid.UUID, revision int64, now time.Time) error {
-	return tx.Exec(`UPDATE identity.notification_inbox SET cancelled_at=? WHERE announcement_id=? AND revision=? AND inbox_seq IS NULL AND occurred_at>?`, now, id, revision, now).Error
+	return tx.Table("identity.notification_inbox").
+		Where("announcement_id = ? AND revision = ? AND inbox_seq IS NULL AND occurred_at > ?", id, revision, now).
+		Update("cancelled_at", now).Error
 }
 
 // GetAnnouncement rechecks management authority and reads one announcement.

@@ -49,10 +49,12 @@ func CreativeBrief(tx *gorm.DB, run uuid.UUID, reader string) (*uuid.UUID, bool,
 		ID   *uuid.UUID
 		Read bool
 	}
-	q := tx.Raw(`SELECT a.model_selection->>'creative_brief_id' AS id,
-  EXISTS(SELECT 1 FROM agent_business.call_receipt c WHERE c.root_run_id=a.root_run_id
-    AND c.name=? AND c.status='completed' AND c.result->>'id'=a.model_selection->>'creative_brief_id') AS read
-  FROM agent_business.run_authorization a WHERE a.root_run_id=?`, reader, run).Scan(&row)
+	q := tx.Table("agent_business.run_authorization AS a").
+		Select(`a.model_selection->>'creative_brief_id' AS id,
+  EXISTS(SELECT 1 FROM agent_business.call_receipt c WHERE c.root_run_id = a.root_run_id
+    AND c.name = ? AND c.status = 'completed' AND c.result->>'id' = a.model_selection->>'creative_brief_id') AS read`, reader).
+		Where("a.root_run_id = ?", run).
+		Scan(&row)
 	if q.Error != nil {
 		return nil, false, fmt.Errorf("read creative brief source: %w", q.Error)
 	}

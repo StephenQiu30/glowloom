@@ -28,11 +28,14 @@ func (s *LifecycleServer) ReadProjectFact(ctx context.Context, r *pb.ReadProject
 	}
 	out := &pb.ReadProjectFactResponse{}
 	err = s.mutations.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var registered bool
-		if err := tx.Raw("SELECT EXISTS(SELECT 1 FROM canvas.project_registration WHERE project_id=? AND state='created')", project).Scan(&registered).Error; err != nil {
+		var registered int64
+		if err := tx.Table("canvas.project_registration").
+			Where("project_id = ? AND state = ?", project, "created").
+			Limit(1).
+			Count(&registered).Error; err != nil {
 			return err
 		}
-		if !registered {
+		if registered == 0 {
 			return app.ErrNotFound
 		}
 		var key app.QuoteSourceKey
@@ -63,8 +66,16 @@ func (s *LifecycleServer) ReadProjectFact(ctx context.Context, r *pb.ReadProject
 			if err != nil || shot == uuid.Nil {
 				return graph.ErrInvalidCommand
 			}
-			return tx.Raw(`SELECT EXISTS(SELECT 1 FROM canvas.node n JOIN canvas.document d ON d.id=n.document_id AND NOT d.is_delete
- WHERE d.project_id=? AND NOT n.is_delete AND n.node_type='storyboard' AND n.config#>'{storyboard,shots}' @> jsonb_build_array(jsonb_build_object('id',?::text)))`, project, shot.String()).Scan(&out.Present).Error
+			var present int64
+			if err := tx.Table("canvas.node AS n").
+				Joins("JOIN canvas.document AS d ON d.id = n.document_id AND NOT d.is_delete").
+				Where("d.project_id = ? AND NOT n.is_delete AND n.node_type = ? AND n.config#>'{storyboard,shots}' @> jsonb_build_array(jsonb_build_object('id', ?::text))", project, "storyboard", shot.String()).
+				Limit(1).
+				Count(&present).Error; err != nil {
+				return err
+			}
+			out.Present = present > 0
+			return nil
 		case *pb.ReadProjectFactRequest_GoalKeyJson:
 			if json.Unmarshal(fact.GoalKeyJson, &key) != nil || key.Revision < 1 {
 				return graph.ErrInvalidCommand

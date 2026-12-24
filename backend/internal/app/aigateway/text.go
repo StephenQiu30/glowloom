@@ -60,7 +60,7 @@ func (c Creation) Text(ctx context.Context, a identity.Principal, p, id uuid.UUI
 			return domain.ErrUnavailable
 		}
 		var row struct{ Contract []byte }
-		if err := tx.Raw("SELECT contract FROM ai.request WHERE id=?", id).Scan(&row).Error; err != nil {
+		if err := tx.Table("ai.request").Select("contract").Where("id = ?", id).Scan(&row).Error; err != nil {
 			return err
 		}
 		var model domain.Model

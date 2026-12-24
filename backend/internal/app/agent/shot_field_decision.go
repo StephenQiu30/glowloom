@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	app "github.com/StephenQiu30/glowloom-server/backend/internal/agent/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
@@ -21,14 +22,15 @@ func loadShotDecision(tx *gorm.DB, authority domain.Authority, id uuid.UUID, loc
 		Status        string
 		Revision, Seq *string
 	}
-	query := `SELECT r.result::text body,COALESCE(d.decision,'pending') status,d.content_revision::text revision,d.commit_seq::text seq
- FROM agent_business.call_receipt r LEFT JOIN agent_business.canvas_field_decision d ON d.receipt_id=r.receipt_id
- WHERE r.receipt_id=? AND r.root_run_id=? AND r.name='canvas_shot_field_propose' AND r.status='completed'`
 	// Lock the immutable receipt first, then read the decision in a fresh statement.
 	// At READ COMMITTED a join snapshot taken before the lock can miss the winner.
 	if lock {
 		var key struct{ ReceiptID uuid.UUID }
-		res := tx.Raw("SELECT receipt_id FROM agent_business.call_receipt WHERE receipt_id=? AND root_run_id=? AND name='canvas_shot_field_propose' FOR UPDATE", id, authority.RootRunID).Scan(&key)
+		res := tx.Table("agent_business.call_receipt").
+			Select("receipt_id").
+			Where("receipt_id = ? AND root_run_id = ? AND name = ?", id, authority.RootRunID, "canvas_shot_field_propose").
+			Clauses(clause.Locking{Strength: "UPDATE"}).
+			Scan(&key)
 		if res.Error != nil {
 			return shotProposal{}, app.ShotFieldDecision{}, res.Error
 		}
@@ -36,7 +38,11 @@ func loadShotDecision(tx *gorm.DB, authority domain.Authority, id uuid.UUID, loc
 			return shotProposal{}, app.ShotFieldDecision{}, domain.ErrNotFound
 		}
 	}
-	res := tx.Raw(query, id, authority.RootRunID).Scan(&row)
+	res := tx.Table("agent_business.call_receipt AS r").
+		Select("r.result::text AS body, COALESCE(d.decision, 'pending') AS status, d.content_revision::text AS revision, d.commit_seq::text AS seq").
+		Joins("LEFT JOIN agent_business.canvas_field_decision AS d ON d.receipt_id = r.receipt_id").
+		Where("r.receipt_id = ? AND r.root_run_id = ? AND r.name = ? AND r.status = ?", id, authority.RootRunID, "canvas_shot_field_propose", "completed").
+		Scan(&row)
 	if res.Error != nil {
 		return shotProposal{}, app.ShotFieldDecision{}, res.Error
 	}
@@ -162,7 +168,12 @@ func (b *Boundary) ShotFieldDecision(ctx context.Context, authority domain.Autho
 				}
 			}
 			out.Status = decision
-			return tx.Exec("INSERT INTO agent_business.canvas_field_decision(receipt_id,decision,content_revision,commit_seq) VALUES(?,?,?,?)", id, decision, out.ContentRevision, out.CommitSeq).Error
+			return tx.Table("agent_business.canvas_field_decision").Create(&canvasFieldDecisionRow{
+				ReceiptID:       id,
+				Decision:        decision,
+				ContentRevision: out.ContentRevision,
+				CommitSeq:       out.CommitSeq,
+			}).Error
 		})
 		if errors.Is(err, canvas.ErrYjsContention) {
 			continue
@@ -176,4 +187,11 @@ func (b *Boundary) ShotFieldDecision(ctx context.Context, authority domain.Autho
 		return out, nil
 	}
 	return out, domain.ErrConflict
+}
+
+type canvasFieldDecisionRow struct {
+	ReceiptID       uuid.UUID `gorm:"column:receipt_id"`
+	Decision        string    `gorm:"column:decision"`
+	ContentRevision *string   `gorm:"column:content_revision"`
+	CommitSeq       *string   `gorm:"column:commit_seq"`
 }

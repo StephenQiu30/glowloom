@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	pgidentity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/postgres"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
@@ -90,13 +91,17 @@ func (s Store) TaskUsage(ctx context.Context, actor identity.Principal, teamID *
 		if err != nil {
 			return err
 		}
-		var covered bool
-		if err := tx.Raw(`SELECT EXISTS(SELECT 1 FROM data_center.fact
- WHERE kind='task_usage_coverage' AND key='v1' AND since<=? AND (until IS NULL OR until>?))`, pub.ID, pub.ID).
-			Scan(&covered).Error; err != nil {
-			return err
+		var marker int
+		res := tx.Table("data_center.fact").
+			Select("1").
+			Where("kind = ? AND key = ? AND since <= ? AND (until IS NULL OR until > ?)",
+				"task_usage_coverage", "v1", pub.ID, pub.ID).
+			Limit(1).
+			Scan(&marker)
+		if res.Error != nil {
+			return res.Error
 		}
-		if !covered {
+		if res.RowsAffected == 0 {
 			return errPending
 		}
 		f, window, err := parse(q, pub.AsOf)
@@ -135,12 +140,13 @@ func (s Store) teamUsageScope(tx *gorm.DB, actor identity.Principal, team uuid.U
 		return "", err
 	}
 	var scope string
-	row := tx.Raw(`SELECT sc.id::text FROM workspace.team t
- JOIN workspace.team_member m ON m.team_id=t.id
- JOIN workspace.creation_scope sc ON sc.team_id=t.id AND sc.kind='team'
- WHERE t.id=? AND t.status IN ('active','archived') AND NOT t.governance_blocked
-   AND m.user_id=? AND m.status='active' AND m.role IN ('team_owner','team_admin')
- FOR SHARE OF t,m,sc`, team, actor.ID).Scan(&scope)
+	row := tx.Table("workspace.team AS t").
+		Select("sc.id::text").
+		Joins("JOIN workspace.team_member AS m ON m.team_id = t.id").
+		Joins("JOIN workspace.creation_scope AS sc ON sc.team_id = t.id AND sc.kind = 'team'").
+		Where("t.id = ? AND t.status IN ('active','archived') AND NOT t.governance_blocked AND m.user_id = ? AND m.status = 'active' AND m.role IN ('team_owner','team_admin')", team, actor.ID).
+		Clauses(clause.Locking{Strength: "SHARE"}).
+		Scan(&scope)
 	if row.Error != nil {
 		return "", row.Error
 	}

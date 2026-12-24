@@ -5,13 +5,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/audit/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/audit/domain"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
 
 var (
@@ -27,6 +28,29 @@ var (
 	ErrNotFound = errors.New("audit record not found")
 )
 
+type auditLogRecord struct {
+	ID         uuid.UUID         `gorm:"column:id;type:uuid"`
+	OrgID      uuid.UUID         `gorm:"column:org_id;type:uuid"`
+	ProjectID  *uuid.UUID        `gorm:"column:project_id;type:uuid"`
+	ActorID    *uuid.UUID        `gorm:"column:actor_id;type:uuid"`
+	ActorKind  string            `gorm:"column:actor_kind"`
+	Action     string            `gorm:"column:action"`
+	ObjectType string            `gorm:"column:object_type"`
+	ObjectID   string            `gorm:"column:object_id"`
+	Before     *platformdb.JSONB `gorm:"column:before;type:jsonb"`
+	After      *platformdb.JSONB `gorm:"column:after;type:jsonb"`
+	RequestID  string            `gorm:"column:request_id"`
+	TraceID    string            `gorm:"column:trace_id"`
+	IP         *string           `gorm:"column:ip;type:inet"`
+	CreateTime time.Time         `gorm:"column:create_time"`
+}
+
+func (auditLogRecord) TableName() string { return "audit.audit_log" }
+
+const auditSelectColumns = `id, org_id, project_id, actor_id, actor_kind, action,
+	object_type, object_id, before, after, request_id, trace_id,
+	COALESCE(ip::text, '') AS ip, create_time`
+
 // Store reads audit records; authorization is checked before calling it.
 type Store struct {
 	db     *gorm.DB
@@ -41,31 +65,32 @@ func NewStore(db *gorm.DB) *Store {
 // Insert appends a validated audit record. Callers may inject a transaction so
 // the audit row and its processed-event marker commit together.
 func (s *Store) Insert(ctx context.Context, record domain.Record) error {
-	var projectID, actorID, before, after, ip any
-	if record.ProjectID != nil {
-		projectID = record.ProjectID.String()
-	}
-	if record.ActorID != nil {
-		actorID = record.ActorID.String()
+	row := auditLogRecord{
+		ID:         record.ID,
+		OrgID:      record.OrgID,
+		ProjectID:  record.ProjectID,
+		ActorID:    record.ActorID,
+		ActorKind:  record.ActorKind,
+		Action:     record.Action,
+		ObjectType: record.ObjectType,
+		ObjectID:   record.ObjectID,
+		RequestID:  record.RequestID,
+		TraceID:    record.TraceID,
+		CreateTime: record.CreateTime.UTC(),
 	}
 	if len(record.Before) > 0 {
-		before = string(record.Before)
+		before := platformdb.JSONB(record.Before)
+		row.Before = &before
 	}
 	if len(record.After) > 0 {
-		after = string(record.After)
+		after := platformdb.JSONB(record.After)
+		row.After = &after
 	}
 	if record.IP != "" {
-		ip = record.IP
+		ip := record.IP
+		row.IP = &ip
 	}
-	result := s.db.WithContext(ctx).Exec(`
-		INSERT INTO audit.audit_log (
-			id, org_id, project_id, actor_id, actor_kind, action,
-			object_type, object_id, before, after, request_id, trace_id, ip, create_time
-		) VALUES (
-			?::uuid, ?::uuid, ?::uuid, ?::uuid, ?, ?, ?, ?, ?::jsonb, ?::jsonb, ?, ?, ?::inet, ?
-		)
-	`, record.ID.String(), record.OrgID.String(), projectID, actorID, record.ActorKind, record.Action,
-		record.ObjectType, record.ObjectID, before, after, record.RequestID, record.TraceID, ip, record.CreateTime.UTC())
+	result := s.db.WithContext(ctx).Create(&row)
 	if result.Error != nil {
 		return fmt.Errorf("insert audit record: %w", result.Error)
 	}
@@ -81,15 +106,13 @@ func (s *Store) Get(ctx context.Context, orgID, recordID uuid.UUID) (domain.Reco
 		return domain.Record{}, ErrOrgIDRequired
 	}
 	var record domain.Record
-	result := s.db.WithContext(ctx).Raw(`
-		SELECT id, org_id, project_id, actor_id, actor_kind, action,
-		       object_type, object_id, before, after, request_id, trace_id,
-		       COALESCE(ip::text, '') AS ip, create_time
-		FROM audit.audit_log
-		WHERE org_id = ?::uuid AND id = ?::uuid
-		ORDER BY create_time DESC
-		LIMIT 1
-	`, orgID.String(), recordID.String()).Scan(&record)
+	result := s.db.WithContext(ctx).
+		Model(&auditLogRecord{}).
+		Select(auditSelectColumns).
+		Where("org_id = ? AND id = ?", orgID, recordID).
+		Order("create_time DESC").
+		Limit(1).
+		Scan(&record)
 	if result.Error != nil {
 		return domain.Record{}, fmt.Errorf("get audit record: %w", result.Error)
 	}
@@ -114,46 +137,33 @@ func (s *Store) List(ctx context.Context, orgID uuid.UUID, filter domain.Filter)
 		return domain.Page{}, ErrInvalidCursor
 	}
 
-	var query strings.Builder
-	query.WriteString(`
-		SELECT id, org_id, project_id, actor_id, actor_kind, action,
-		       object_type, object_id, before, after, request_id, trace_id,
-		       COALESCE(ip::text, '') AS ip, create_time
-		FROM audit.audit_log
-		WHERE org_id = ?::uuid`)
-	args := []any{orgID.String()}
+	query := s.db.WithContext(ctx).
+		Model(&auditLogRecord{}).
+		Select(auditSelectColumns).
+		Where("org_id = ?", orgID)
 	if !filter.From.IsZero() {
-		query.WriteString(" AND create_time >= ?")
-		args = append(args, filter.From.UTC())
+		query = query.Where("create_time >= ?", filter.From.UTC())
 	}
 	if !filter.To.IsZero() {
-		query.WriteString(" AND create_time < ?")
-		args = append(args, filter.To.UTC())
+		query = query.Where("create_time < ?", filter.To.UTC())
 	}
 	if filter.ActorID != nil {
-		query.WriteString(" AND actor_id = ?::uuid")
-		args = append(args, filter.ActorID.String())
+		query = query.Where("actor_id = ?", *filter.ActorID)
 	}
 	if filter.ProjectID != nil {
-		query.WriteString(" AND project_id = ?::uuid")
-		args = append(args, filter.ProjectID.String())
+		query = query.Where("project_id = ?", *filter.ProjectID)
 	}
 	if filter.ObjectType != "" {
-		query.WriteString(" AND object_type = ?")
-		args = append(args, filter.ObjectType)
+		query = query.Where("object_type = ?", filter.ObjectType)
 	}
 	if filter.Action != "" {
-		query.WriteString(" AND action = ?")
-		args = append(args, filter.Action)
+		query = query.Where("action = ?", filter.Action)
 	}
 	if filter.Before != nil {
-		query.WriteString(" AND (create_time, id) < (?, ?::uuid)")
-		args = append(args, filter.Before.CreateTime.UTC(), filter.Before.ID.String())
+		query = query.Where("(create_time, id) < (?, ?)", filter.Before.CreateTime.UTC(), filter.Before.ID)
 	}
-	query.WriteString(" ORDER BY create_time DESC, id DESC LIMIT ?")
-	args = append(args, filter.Limit+1)
 	records := make([]domain.Record, 0)
-	if err := s.db.WithContext(ctx).Raw(query.String(), args...).Scan(&records).Error; err != nil {
+	if err := query.Order("create_time DESC, id DESC").Limit(filter.Limit + 1).Scan(&records).Error; err != nil {
 		return domain.Page{}, fmt.Errorf("list audit records: %w", err)
 	}
 	page := domain.Page{Items: records}

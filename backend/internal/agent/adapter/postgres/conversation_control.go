@@ -26,7 +26,10 @@ func controlReceipt(tx *gorm.DB, rid uuid.UUID, id uuid.UUID, byRequest bool) (*
 	if byRequest {
 		column = "request_id"
 	}
-	q := tx.Raw("SELECT body,delivery_state,applied_receipt FROM agent_business.control_decision WHERE root_run_id=? AND "+column+"=?", rid, id).Scan(&row)
+	q := tx.Table("agent_business.control_decision").
+		Select("body, delivery_state, applied_receipt").
+		Where("root_run_id = ? AND "+column+" = ?", rid, id).
+		Scan(&row)
 	if q.Error != nil {
 		return nil, "", nil, q.Error
 	}
@@ -96,7 +99,12 @@ func (s *Store) UnresolvedConversationRuns(ctx context.Context, a identity.Princ
 		if err := s.request(tx, a, pid, false); err != nil {
 			return err
 		}
-		return tx.Raw(`SELECT DISTINCT r.root_run_id FROM agent_business.run_authorization r JOIN agent_business.call_receipt c ON c.root_run_id=r.root_run_id WHERE r.session_id=? AND r.scope->>'actor_id'=? AND r.scope->>'org_id'=? AND r.scope->>'scope_id'=? AND r.scope->>'project_id'=? AND c.status IN ('in_flight','unknown')`, sid, a.ID.String(), a.OrgID.String(), a.ScopeID.String(), pid.String()).Scan(&out).Error
+		return tx.Table("agent_business.run_authorization AS r").
+			Distinct("r.root_run_id").
+			Joins("JOIN agent_business.call_receipt c ON c.root_run_id = r.root_run_id").
+			Where("r.session_id = ? AND r.scope->>'actor_id' = ? AND r.scope->>'org_id' = ? AND r.scope->>'scope_id' = ? AND r.scope->>'project_id' = ? AND c.status IN (?, ?)",
+				sid, a.ID.String(), a.OrgID.String(), a.ScopeID.String(), pid.String(), domain.CallStatusInFlight, domain.CallStatusUnknown).
+			Scan(&out).Error
 	})
 	return out, err
 }

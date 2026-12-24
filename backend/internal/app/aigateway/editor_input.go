@@ -26,12 +26,16 @@ func readQuoteModel(tx *gorm.DB, name string, version uuid.UUID) (domain.Model, 
 		return domain.Model{}, domain.ErrUnavailable
 	}
 	var rows []catalogCandidate
-	q := tx.Raw(`SELECT m.current_release_id AS release_id,NULL::jsonb AS document
- FROM ai.logical_model m WHERE m.enabled AND m.archived_at IS NULL AND m.current_release_id IS NOT NULL
- AND (m.code=? OR m.current_release_id=?)
- UNION ALL SELECT NULL::uuid,a.document FROM ai.model_current a WHERE a.enabled AND a.document->>'protocol'<>?
- AND (a.name=? OR a.id=?)
- AND NOT EXISTS(SELECT 1 FROM ai.logical_model m WHERE m.code=a.name AND m.capability IN ('chat','image','video'))`, name, version, domain.EmbeddingProtocol, name, version).Scan(&rows)
+	logical := tx.Session(&gorm.Session{NewDB: true}).
+		Table("ai.logical_model AS m").
+		Select("m.current_release_id AS release_id, NULL::jsonb AS document").
+		Where("m.enabled AND m.archived_at IS NULL AND m.current_release_id IS NOT NULL AND (m.code = ? OR m.current_release_id = ?)", name, version)
+	legacy := tx.Session(&gorm.Session{NewDB: true}).
+		Table("ai.model_current AS a").
+		Select("NULL::uuid AS release_id, a.document").
+		Where("a.enabled AND a.document->>'protocol' <> ? AND (a.name = ? OR a.id = ?)", domain.EmbeddingProtocol, name, version).
+		Where("NOT EXISTS (SELECT 1 FROM ai.logical_model m WHERE m.code = a.name AND m.capability IN ('chat', 'image', 'video'))")
+	q := tx.Table("((?) UNION ALL (?)) AS models", logical, legacy).Scan(&rows)
 	if q.Error != nil {
 		return domain.Model{}, q.Error
 	}
