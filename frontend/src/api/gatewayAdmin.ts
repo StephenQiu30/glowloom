@@ -183,6 +183,16 @@ export async function updateGatewayModel(
   });
 }
 
+export async function deleteGatewayModel(
+  id: string,
+  options?: RequestOptions,
+) {
+  return request<void>(`/api/ai/admin/models/${id}`, {
+    method: "DELETE",
+    ...(options || {}),
+  });
+}
+
 export async function getAiGatewayRequestSummary(
   params?: { model?: string; state?: string },
   options?: RequestOptions,

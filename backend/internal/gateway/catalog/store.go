@@ -661,6 +661,15 @@ func (s *Store) ListLogicalModels(ctx context.Context, onlyAvailable bool) ([]mo
 
 	for i := range models {
 		m := &models[i]
+		if m.SaleTariff == nil && m.PricingMode == model.PricingCatalogDefault {
+			if ref := lookupBuiltinPriceSpec(m.Code, m.Routes); ref != nil {
+				derived := TariffFromPriceSpec(m.Capability, ref)
+				if derived != nil && m.SaleMultiplier != "" {
+					derived.Multiplier = m.SaleMultiplier
+				}
+				m.SaleTariff = derived
+			}
+		}
 		m.PricingReady = pricing.IsPricingReady(m.PricingMode, m.SaleTariff)
 		m.CreditSummary = pricing.FormatCreditSummary(m.PricingMode, m.SaleTariff, billingCfg)
 		switch {
@@ -840,6 +849,63 @@ func (s *Store) UpdateLogicalModel(ctx context.Context, modelID uuid.UUID, in Up
 		}
 		return nil
 	})
+}
+
+// DeleteLogicalModel archives a logical model and disables its active routes without affecting historical billing records.
+func (s *Store) DeleteLogicalModel(ctx context.Context, modelID uuid.UUID) error {
+	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var row struct {
+			ActiveRevisionID *uuid.UUID
+		}
+		res := tx.Raw(`SELECT active_revision_id FROM ai.logical_model WHERE id = ? AND archived_at IS NULL FOR UPDATE`, modelID).Scan(&row)
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected == 0 {
+			return model.ErrNotFound
+		}
+		if err := tx.Exec(`
+			UPDATE ai.logical_model
+			SET enabled = false, archived_at = clock_timestamp(), updated_at = clock_timestamp()
+			WHERE id = ?
+		`, modelID).Error; err != nil {
+			return err
+		}
+		if row.ActiveRevisionID != nil {
+			if err := tx.Exec(`
+				UPDATE ai.logical_model_route
+				SET enabled = false, updated_at = clock_timestamp()
+				WHERE revision_id = ?
+			`, *row.ActiveRevisionID).Error; err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+func lookupBuiltinPriceSpec(code string, routes []model.LogicalModelRoute) *model.PriceSpec {
+	lc := strings.ToLower(strings.TrimSpace(code))
+	upstreamIDs := make(map[string]struct{}, len(routes))
+	for _, r := range routes {
+		if id := strings.ToLower(strings.TrimSpace(r.UpstreamModelID)); id != "" {
+			upstreamIDs[id] = struct{}{}
+		}
+	}
+	for _, preset := range BuiltinPresets() {
+		for _, cm := range preset.CuratedModels {
+			if cm.PriceReference == nil {
+				continue
+			}
+			if strings.ToLower(cm.LogicalCode) == lc || strings.ToLower(cm.ID) == lc {
+				return cm.PriceReference
+			}
+			if _, ok := upstreamIDs[strings.ToLower(cm.ID)]; ok {
+				return cm.PriceReference
+			}
+		}
+	}
+	return nil
 }
 
 // LoadModelCandidates loads a logical model (matching by code or legacy alias) and all active (Route, Credential)

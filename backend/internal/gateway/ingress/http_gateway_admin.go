@@ -117,6 +117,28 @@ func (h *HTTPHandler) getRequestSummary(c *gin.Context) {
 	c.JSON(http.StatusOK, summary)
 }
 
+func (h *HTTPHandler) deleteModel(c *gin.Context) {
+	id, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		writeError(c, fmt.Errorf("%w: invalid model id", model.ErrInvalid))
+		return
+	}
+	if err := h.Service.Store.DeleteLogicalModel(c.Request.Context(), id); err != nil {
+		writeError(c, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
+}
+
+func (h *HTTPHandler) listAvailableModels(c *gin.Context) {
+	models, err := h.Service.Store.ListLogicalModels(c.Request.Context(), true)
+	if err != nil {
+		writeError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, GatewayLogicalModelsResponse{Models: models})
+}
+
 func (h *HTTPHandler) quoteModel(c *gin.Context) {
 	var body GatewayQuoteRequest
 	if err := c.ShouldBindJSON(&body); err != nil {

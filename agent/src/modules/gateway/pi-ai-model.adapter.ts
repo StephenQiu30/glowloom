@@ -16,6 +16,11 @@ import {streamSimple as streamAnthropic} from '@earendil-works/pi-ai/api/anthrop
 import {streamSimple as streamGoogle} from '@earendil-works/pi-ai/api/google-generative-ai';
 import {streamSimple as streamOpenAICompletions} from '@earendil-works/pi-ai/api/openai-completions';
 import {streamSimple as streamOpenAIResponses} from '@earendil-works/pi-ai/api/openai-responses';
+import {
+  getBuiltinModels,
+  getBuiltinProviders,
+  type BuiltinProvider,
+} from '@earendil-works/pi-ai/providers/all';
 import type {ReasoningEffort} from '../reasoning/reasoning.types.js';
 import type {
   GatewayCandidateChannel,
@@ -23,20 +28,67 @@ import type {
   GatewayToolSpec,
 } from './gateway.types.js';
 
+const PROVIDER_MAP: Record<string, BuiltinProvider> = {
+  openai: 'openai',
+  anthropic: 'anthropic',
+  claude: 'anthropic',
+  google: 'google',
+  gemini: 'google',
+  deepseek: 'deepseek',
+  openrouter: 'openrouter',
+  xai: 'xai',
+  groq: 'groq',
+  mistral: 'mistral',
+  moonshot: 'moonshotai-cn',
+  minimax: 'minimax-cn',
+  qwen: 'qwen-token-plan-cn',
+};
+
+function findBuiltinPiModel(
+  providerId: string | undefined,
+  modelId: string,
+): Model<Api> | undefined {
+  const allProviders = getBuiltinProviders();
+  const normalizedProvider = providerId?.trim().toLowerCase() ?? '';
+  const mapped = PROVIDER_MAP[normalizedProvider];
+  const ordered: BuiltinProvider[] = [];
+  if (mapped && allProviders.includes(mapped)) {
+    ordered.push(mapped);
+  }
+  const exact = allProviders.find(p => p.toLowerCase() === normalizedProvider);
+  if (exact && !ordered.includes(exact)) {
+    ordered.push(exact);
+  }
+  for (const p of ordered) {
+    const match = getBuiltinModels(p).find(
+      m => m.id.toLowerCase() === modelId.toLowerCase(),
+    );
+    if (match) return match as Model<Api>;
+  }
+  return undefined;
+}
+
 export function buildPiModelForCandidate(
   candidate: GatewayCandidateChannel,
 ): Model<Api> {
   const baseUrl = candidate.baseUrl.replace(/\/+$/, '');
+  const builtin = findBuiltinPiModel(
+    candidate.providerId,
+    candidate.upstreamModelId,
+  );
   const base = {
     id: candidate.upstreamModelId,
-    name: candidate.upstreamModelId,
-    provider: candidate.providerId || candidate.protocol,
+    name: builtin?.name || candidate.upstreamModelId,
+    provider: candidate.providerId || builtin?.provider || candidate.protocol,
     baseUrl,
-    reasoning: true,
-    input: ['text', 'image'] as ('text' | 'image')[],
-    cost: {input: 0, output: 0, cacheRead: 0, cacheWrite: 0},
-    contextWindow: 128_000,
-    maxTokens: 16_384,
+    reasoning: builtin?.reasoning ?? true,
+    input: (builtin?.input ?? ['text', 'image']) as ('text' | 'image')[],
+    cost: builtin?.cost ?? {input: 0, output: 0, cacheRead: 0, cacheWrite: 0},
+    contextWindow: builtin?.contextWindow ?? 128_000,
+    maxTokens: builtin?.maxTokens ?? 16_384,
+    ...(builtin?.thinkingLevelMap
+      ? {thinkingLevelMap: builtin.thinkingLevelMap}
+      : {}),
   };
 
   switch (candidate.protocol) {

@@ -95,6 +95,7 @@ import {
 } from "@/api/aiGateway";
 import {
   type GatewayLogicalModel,
+  deleteGatewayModel,
   getAiGatewayRequestSummary,
   getGatewayBillingConfig,
 } from "@/api/gatewayAdmin";
@@ -192,6 +193,9 @@ export function UnifiedGatewayConsole({
   const modelTrigger = useRef<HTMLButtonElement>(null);
   const [editingModel, setEditingModel] = useState<
     API.LogicalModel | undefined
+  >(undefined);
+  const [deletingModel, setDeletingModel] = useState<
+    GatewayLogicalModel | undefined
   >(undefined);
 
   // Filters
@@ -294,6 +298,18 @@ export function UnifiedGatewayConsole({
   function openEditChannel(ch: API.Channel) {
     setEditingChannel(ch);
     setEditorOpen(true);
+  }
+
+  async function confirmDeleteModel() {
+    if (!deletingModel?.id) return;
+    try {
+      await deleteGatewayModel(deletingModel.id);
+      toast.success(`已删除模型「${deletingModel.name}」`);
+      setDeletingModel(undefined);
+      await refreshAll();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "删除模型失败");
+    }
   }
 
   async function toggleChannelEnabled(ch: API.Channel, enabled: boolean) {
@@ -675,17 +691,19 @@ export function UnifiedGatewayConsole({
                                 <Badge
                                   key={rt.id}
                                   variant={
-                                    rt.priority === 0 ? "default" : "secondary"
+                                    rt.priority === 0 ? "secondary" : "outline"
                                   }
-                                  className="text-[11px]"
+                                  className="gap-1.5 border border-border/60 font-normal text-[11px]"
                                 >
                                   <ProviderLogo
                                     iconOnly
-                                    className="size-4"
+                                    className="size-3.5 shrink-0"
                                     adapterKey={rt.channel_preset_id}
                                   />
-                                  {rt.channel_name || "渠道"} · P
-                                  {rt.priority ?? 0}
+                                  <span>{rt.channel_name || "渠道"}</span>
+                                  <span className="text-muted-foreground tabular-nums">
+                                    P{rt.priority ?? 0}
+                                  </span>
                                 </Badge>
                               ))
                             )}
@@ -735,23 +753,39 @@ export function UnifiedGatewayConsole({
                           </div>
                         </TableCell>
                         <TableCell className="text-right">
-                          <Tooltip>
-                            <TooltipTrigger asChild>
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="icon"
-                                aria-label={`路由与定价 · ${m.name}`}
-                                onClick={(event) => {
-                                  modelTrigger.current = event.currentTarget;
-                                  setEditingModel(m);
-                                }}
-                              >
-                                <SlidersHorizontal className="size-4" />
-                              </Button>
-                            </TooltipTrigger>
-                            <TooltipContent>路由与定价</TooltipContent>
-                          </Tooltip>
+                          <div className="inline-flex items-center justify-end gap-1">
+                            <Tooltip>
+                              <TooltipTrigger asChild>
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="icon"
+                                  aria-label={`路由与定价 · ${m.name}`}
+                                  onClick={(event) => {
+                                    modelTrigger.current = event.currentTarget;
+                                    setEditingModel(m);
+                                  }}
+                                >
+                                  <SlidersHorizontal className="size-4" />
+                                </Button>
+                              </TooltipTrigger>
+                              <TooltipContent>路由与定价</TooltipContent>
+                            </Tooltip>
+                            <Tooltip>
+                              <TooltipTrigger asChild>
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="icon"
+                                  aria-label={`删除模型 · ${m.name}`}
+                                  onClick={() => setDeletingModel(m)}
+                                >
+                                  <Trash2 className="size-4 text-muted-foreground hover:text-destructive" />
+                                </Button>
+                              </TooltipTrigger>
+                              <TooltipContent>删除模型</TooltipContent>
+                            </Tooltip>
+                          </div>
                         </TableCell>
                       </TableRow>
                     );
@@ -1016,6 +1050,30 @@ export function UnifiedGatewayConsole({
         }}
         onSaved={refreshAll}
       />
+
+      <AlertDialog
+        open={Boolean(deletingModel)}
+        onOpenChange={(v) => {
+          if (!v) setDeletingModel(undefined);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              确认删除模型「{deletingModel?.name}」？
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              删除后会归档该统一模型并停用其路由，不影响历史调用记录与已结算积分账单。
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>取消</AlertDialogCancel>
+            <AlertDialogAction onClick={() => void confirmDeleteModel()}>
+              确认删除
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <AlertDialog
         open={Boolean(deletingChannel)}

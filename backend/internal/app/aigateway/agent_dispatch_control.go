@@ -22,6 +22,8 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
 	agentpb "github.com/StephenQiu30/glowloom-server/backend/internal/gen/agent"
+	gwcatalog "github.com/StephenQiu30/glowloom-server/backend/internal/gateway/catalog"
+	gwmodel "github.com/StephenQiu30/glowloom-server/backend/internal/gateway/model"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 )
 
@@ -149,9 +151,13 @@ func (d *DispatchControlPlane) ResolveDispatchPlan(ctx context.Context, req *age
 			return domain.ErrUnavailable
 		}
 		wire := textCandidate(plan.Model, route, candidate.Attempt, key)
+		candidates := []*agentpb.GatewayCandidateChannel{wire}
+		if d.runtime.Channels != nil {
+			candidates = appendUnifiedPoolCandidates(ctx, d.runtime.Channels, input.ModelKey, plan.Model.Stream, candidate.Attempt, candidates)
+		}
 		out = &agentpb.ResolveDispatchPlanResponse{ModelReleaseId: plan.Model.VersionID().String(),
 			FreezeId: plan.FreezeID.String(), DeadlineMs: plan.DeadlineMS,
-			MaxInputTokens: plan.Model.MaxInput, MaxOutputTokens: plan.MaxOutputTokens, Candidates: []*agentpb.GatewayCandidateChannel{wire}}
+			MaxInputTokens: plan.Model.MaxInput, MaxOutputTokens: plan.MaxOutputTokens, Candidates: candidates}
 		return nil
 	})
 	if err != nil {
@@ -293,6 +299,80 @@ func mapRouteProtocolToGateway(routeProtocol, baseURL string) string {
 		}
 		return "openai-compatible"
 	default:
+		return "openai-compatible"
+	}
+}
+
+func appendUnifiedPoolCandidates(
+	ctx context.Context,
+	store *gwcatalog.Store,
+	modelCode string,
+	supportsStreaming bool,
+	attemptID uuid.UUID,
+	existing []*agentpb.GatewayCandidateChannel,
+) []*agentpb.GatewayCandidateChannel {
+	_, pool, err := store.LoadModelCandidates(ctx, modelCode)
+	if err != nil || len(pool) == 0 {
+		return existing
+	}
+	seen := make(map[string]struct{}, len(existing))
+	for _, c := range existing {
+		seen[c.GetChannelId()+":"+c.GetCredentialVersion()] = struct{}{}
+	}
+	out := existing
+	for _, cand := range pool {
+		if !cand.Route.Enabled || !cand.Route.ChannelEnabled || cand.Credential.State != gwmodel.CredentialActive {
+			continue
+		}
+		credVer := fmt.Sprintf("%s:%s", cand.Credential.ID.String(), cand.Credential.KeyID)
+		dedupKey := cand.Route.ID.String() + ":" + credVer
+		if _, ok := seen[dedupKey]; ok {
+			continue
+		}
+		secret, err := store.UnsealCredential(cand.Credential)
+		if err != nil || strings.TrimSpace(secret.APIKey) == "" {
+			continue
+		}
+		seen[dedupKey] = struct{}{}
+		proto := mapUnifiedProtocolToGateway(cand.Route.Protocol, cand.Route.ChannelBaseURL)
+		quotaGroup := strings.TrimSpace(cand.Credential.QuotaGroup)
+		if quotaGroup == "" {
+			quotaGroup = cand.Route.ChannelID.String()
+		}
+		out = append(out, &agentpb.GatewayCandidateChannel{
+			ChannelId:           cand.Route.ID.String(),
+			ProviderId:          cand.Route.ChannelPresetID,
+			Protocol:            proto,
+			BaseUrl:             cand.Route.ChannelBaseURL,
+			UpstreamModelId:     cand.Route.UpstreamModelID,
+			ApiKey:              secret.APIKey,
+			CredentialVersion:   credVer,
+			PurchaseRevision:    "1",
+			Priority:            int32(cand.Route.Priority),
+			QuotaGroupId:        quotaGroup,
+			MaxConcurrency:      int32(cand.Credential.MaxConcurrency),
+			RpmLimit:            int32(cand.Credential.RPMLimit),
+			AllowPrivateNetwork: false,
+			SupportsStreaming:   supportsStreaming,
+		})
+	}
+	return out
+}
+
+func mapUnifiedProtocolToGateway(p gwmodel.Protocol, baseURL string) string {
+	switch p {
+	case gwmodel.ProtocolOpenAIResponses:
+		return "openai-responses"
+	case gwmodel.ProtocolAnthropic:
+		return "anthropic"
+	case gwmodel.ProtocolGemini:
+		return "google"
+	case gwmodel.ProtocolArkEmbedding, gwmodel.ProtocolOpenAIEmbedding:
+		return "ark-embedding"
+	default:
+		if u, err := url.Parse(baseURL); err == nil && strings.EqualFold(u.Hostname(), "api.openai.com") {
+			return "openai-chat"
+		}
 		return "openai-compatible"
 	}
 }
