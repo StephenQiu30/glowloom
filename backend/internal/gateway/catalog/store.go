@@ -1473,8 +1473,9 @@ func (s *Store) upsertChannelModelRouteTx(tx *gorm.DB, channelID uuid.UUID, pres
 		ID               uuid.UUID
 		ActiveRevisionID *uuid.UUID
 		PricingReady     bool
+		ArchivedAt       *time.Time
 	}
-	q := tx.Raw(`SELECT id, capability, active_revision_id, pricing_ready FROM ai.logical_model WHERE code = ? AND archived_at IS NULL LIMIT 1`, code).Scan(&existing)
+	q := tx.Raw(`SELECT id, capability, active_revision_id, pricing_ready, archived_at FROM ai.logical_model WHERE code = ? LIMIT 1`, code).Scan(&existing)
 	if q.Error != nil {
 		return q.Error
 	}
@@ -1510,6 +1511,32 @@ func (s *Store) upsertChannelModelRouteTx(tx *gorm.DB, channelID uuid.UUID, pres
 			INSERT INTO ai.logical_model_revision(id, logical_model_id, version, capability_spec_json, default_options_json)
 			VALUES (?, ?, 1, ?::jsonb, ?::jsonb)
 		`, revID, lmID, string(capSpecJSON), string(defOptsJSON)).Error; err != nil {
+			return err
+		}
+	case existing.ArchivedAt != nil:
+		// Restore a previously deleted logical model when re-onboarding the same provider/model.
+		if existing.ActiveRevisionID != nil {
+			revID = *existing.ActiveRevisionID
+		} else {
+			revID = uuid.New()
+			if err := tx.Exec(`
+				INSERT INTO ai.logical_model_revision(id, logical_model_id, version) VALUES (?, ?, 1)
+			`, revID, existing.ID).Error; err != nil {
+				return err
+			}
+		}
+		if err := tx.Exec(`
+			UPDATE ai.logical_model
+			SET archived_at = NULL,
+			    enabled = true,
+			    name = ?,
+			    capability = ?,
+			    active_revision_id = ?,
+			    sale_tariff_json = CASE WHEN NOT pricing_ready AND ? THEN ?::jsonb ELSE sale_tariff_json END,
+			    pricing_ready = CASE WHEN NOT pricing_ready AND ? THEN true ELSE pricing_ready END,
+			    updated_at = clock_timestamp()
+			WHERE id = ?
+		`, displayName, string(capType), revID, autoReady, autoTariffJSON, autoReady, existing.ID).Error; err != nil {
 			return err
 		}
 	case existing.Capability != capType:
