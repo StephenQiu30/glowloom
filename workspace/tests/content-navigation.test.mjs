@@ -129,7 +129,9 @@ test('local Markdown destinations and design anchors resolve', () => {
       const target = raw.trim().split(/\s+/)[0];
       if (!target || /^(https?:|mailto:|#)/.test(target)) continue;
       const [filePart, hash] = target.split('#');
-      const resolved = resolve(dirname(file), filePart);
+      const resolved = filePart.startsWith('/')
+        ? join(workspace, 'public', filePart)
+        : resolve(dirname(file), filePart);
       if (!existsSync(resolved)) {
         missing.push(`${relative(repository, file)} -> ${target}`);
         continue;

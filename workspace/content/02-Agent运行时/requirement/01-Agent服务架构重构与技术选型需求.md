@@ -16,7 +16,7 @@
 
 **解决方向。** 一个创作任务沿同一业务 Run 追踪。主 Agent 负责理解任务、选择声明式 Skill 和委派专家。专家只获得完成当前任务所需的证据、工具与额度。正式作品由业务域核验后写入，创作者查看和编辑成果。短剧用来验证这条通用链路。
 
-**对应设计。** 设计48定义统一 Agent 宿主、Pi 角色与工具边界。设计49定义短剧角色如何分工、创作者如何介入，以及结果怎样进入所属空间的画布。[Agent 架构](../design/01-Pi架构与技术选型设计.md#agent-stack-contract) · [短剧编排设计](../../../archive/legacy-docs/design/49-AI短剧制作三层Agent与六阶段Workflow设计.md)
+**对应设计。** 设计48定义统一 Agent 宿主、Pi 角色与工具边界。设计49定义短剧角色如何分工、创作者如何介入，以及结果怎样进入所属空间的画布。[Agent 架构](../design/01-Pi架构与技术选型设计.md#agent-stack-contract) · [短剧编排设计](../../07-短剧工作室与导演台/design/03-AI短剧制作三层Agent与六阶段Workflow设计.md)
 
 #### 1.2 审批与长任务跨越会话和进程，恢复时容易丢失原操作
 
@@ -36,11 +36,11 @@
 
 #### 1.4 跨集评审缺少可定位的项目事实
 
-**问题。** 角色、道具和场景状态散在剧本、分镜和私有草稿里。看单张卡片无法判断第二集镜头里的道具是否真与第一集冲突。即使搜到语义相近的文字，也可能命中错集、旧稿或无权使用的来源，无法支撑专业判断。[跨集评估的确认](../../../archive/legacy-docs/requirement/19-完整创作Agent与Skill多Agent需求.md#src-agh-34)
+**问题。** 角色、道具和场景状态散在剧本、分镜和私有草稿里。看单张卡片无法判断第二集镜头里的道具是否真与第一集冲突。即使搜到语义相近的文字，也可能命中错集、旧稿或无权使用的来源，无法支撑专业判断。[跨集评估的确认](02-完整创作Agent与Skill多Agent需求.md#src-agh-34)
 
 **解决方向。** 按项目和来源修订沉淀结构化事实与原文定位。先查当前镜头和明确实体，再用原文和已确认的集场关系补证。保持已采用版本、私人草案和模型推断各自的来源。证据不足时明确指出缺哪一段，创作者可以打开原文并改稿。
 
-**对应设计。** Go 项目证据服务统一授权与回源，PostgreSQL 持有关系和出处，按主体与集场双向查询。[项目出场与原文查询设计](../../../archive/legacy-docs/design/50-创作项目知识库设计.md#project-vector-retrieval) · [向量方案取舍](../../../archive/legacy-docs/research/11-创作项目知识库向量检索技术选型调研.md)
+**对应设计。** Go 项目证据服务统一授权与回源，PostgreSQL 持有关系和出处，按主体与集场双向查询。[项目出场与原文查询设计](../../07-短剧工作室与导演台/design/04-创作项目知识库设计.md#project-vector-retrieval) · [向量方案取舍](../../../archive/legacy-docs/research/11-创作项目知识库向量检索技术选型调研.md)
 
 #### 1.5 流程跑完也可能给出不可采用的结果
 
@@ -48,7 +48,7 @@
 
 **解决方向。** 用同一批授权样本分段定位错误。先验证解析事实和原文依据，再验证检索能否找齐正确证据，最后判断审稿结论及建议能否被创作者采用。运行恢复、权限和画布交付单独核验。输出质量优先，耗时与成本一并记录。
 
-**对应设计。** 设计50定义跨集场景、事实标注和召回对照。设计48定义 Agent 轨迹与运行质量。PRD 给出接受条件，Plan 用固定样本复验压缩、召回和判断三条链路。[内容评测设计](../../../archive/legacy-docs/design/50-创作项目知识库设计.md#parse-content-evals) · [验证计划](../plan/01-Agent服务Pi架构重构执行计划.md#context-memory-poc)
+**对应设计。** 设计50定义跨集场景、事实标注和召回对照。设计48定义 Agent 轨迹与运行质量。PRD 给出接受条件，Plan 用固定样本复验压缩、召回和判断三条链路。[内容评测设计](../../07-短剧工作室与导演台/design/04-创作项目知识库设计.md#parse-content-evals) · [验证计划](../plan/01-Agent服务Pi架构重构执行计划.md#context-memory-poc)
 
 #### 1.6 同一个制作要求，需要跨服务找回原始结果
 
@@ -56,11 +56,11 @@
 
 ## 2. 解决思路、取舍与对应设计
 
-按问题选择统一运行、可恢复流程、可追溯记忆和有来源的项目证据。业务问题的具体方向随第 1 节各场景列明。[设计48](../design/01-Pi架构与技术选型设计.md#agent-stack-contract) · [设计50](../../../archive/legacy-docs/design/50-创作项目知识库设计.md#project-vector-retrieval)。
+按问题选择统一运行、可恢复流程、可追溯记忆和有来源的项目证据。业务问题的具体方向随第 1 节各场景列明。[设计48](../design/01-Pi架构与技术选型设计.md#agent-stack-contract) · [设计50](../../07-短剧工作室与导演台/design/04-创作项目知识库设计.md#project-vector-retrieval)。
 
 ### 2. 当前决定与待验证的取舍
 
-- **当前决定。** Agent 运行时选型以[设计48](../design/01-Pi架构与技术选型设计.md#agent-stack-contract)为准。项目事实由 Go 和 PostgreSQL 管理，取消项目向量选型与迁移。见 [SRC-AGH-36](../../../archive/legacy-docs/requirement/19-完整创作Agent与Skill多Agent需求.md#src-agh-36)。
+- **当前决定。** Agent 运行时选型以[设计48](../design/01-Pi架构与技术选型设计.md#agent-stack-contract)为准。项目事实由 Go 和 PostgreSQL 管理，取消项目向量选型与迁移。见 [SRC-AGH-36](02-完整创作Agent与Skill多Agent需求.md#src-agh-36)。
 - **仍待验证。** 长对话摘要能否稳定保留关键约束，出场核对能否减少漏标和身份误判，需用开发集及封存集验证。具体阈值、存量交接和 Langfuse 部署安排分别进入设计或执行计划。[验证安排](../plan/01-Agent服务Pi架构重构执行计划.md#context-memory-poc)
 
 ## 3. 软件需求规格（SRS）
@@ -161,7 +161,7 @@
 2. 首期使用同一个平台指定、已验证的文本模型；运行时固定所选发布版本。
 3. 每次媒体生成均需用户确认，确认明确任务清单的规则见 [SRC-AGV2-07](#src-agv2-07)。普通画布单镜是首个 Agent 产品闭环，交付可播放的 Seedance 720p 单条候选，入库后由用户显式采用。真实供应商接入优先于扩展 Agent 产品流程。
 
-[运行设计](../design/01-Pi架构与技术选型设计.md#first-agent-run) · [创作积分权益](../../../archive/legacy-docs/design/36-创作积分账户与权益设计.md) · [首条模型线路](../../../archive/legacy-ai-gateway/requirement/04-AI平台接入与预设管理需求.md#src-ai-57)
+[运行设计](../design/01-Pi架构与技术选型设计.md#first-agent-run) · [创作积分权益](../../09-积分与会员权益/design/01-创作积分账户与权益设计.md) · [首条模型线路](../../../archive/legacy-ai-gateway/requirement/04-AI平台接入与预设管理需求.md#src-ai-57)
 
 <a id="src-agv2-06"></a>
 
@@ -213,7 +213,7 @@
 
 **已确认。** Pi 负责角色、模型与工具循环。Agent 内的网关长期使用 Vercel AI SDK 和已选 Provider，完成受权语言模型调用并交回结果、工具调用请求及用量。Go 管项目授权、模型与价格发布和钱包。独立媒体作业沿用同一批准与计费边界，按各供应商已验证的异步合同执行。[网关归属](#src-agv2-06) · [技术分工](../design/01-Pi架构与技术选型设计.md#agent-stack-contract)
 
-**当时的评估。** 当时建议先验证 PostgreSQL 流程恢复，再决定是否采用 Temporal，并逐步迁出 Mastra。下面的确认更新了长任务分工和 Mastra 的评估范围。[早期决定](../../../archive/legacy-docs/requirement/19-完整创作Agent与Skill多Agent需求.md#src-agh-10) · [当前决定](#src-agv2-10)
+**当时的评估。** 当时建议先验证 PostgreSQL 流程恢复，再决定是否采用 Temporal，并逐步迁出 Mastra。下面的确认更新了长任务分工和 Mastra 的评估范围。[早期决定](02-完整创作Agent与Skill多Agent需求.md#src-agh-10) · [当前决定](#src-agv2-10)
 
 <a id="src-agv2-10"></a>
 
@@ -229,7 +229,7 @@
 
 **Mastra 评估边界。** 用户要求重新评估其可承担的职责。原生 Temporal TypeScript SDK 作为实现基线。实验性的 Mastra Workflow 适配器可在一份固定模板上与基线对照，单次运行均由 Temporal 唯一推进。既有 Mastra 工作流按原执行者处理在途运行；会话记忆、MCP 工具接入和离线评分可独立比较收益。具体包的保留、替换或退出依据产品所需能力、实测与迁移成本决定。[选型调研](../../../archive/legacy-docs/research/01-Agent服务架构与技术选型调研.md#workflow-engine-fit)
 
-> 变更说明（2026-12-13）：以下 SRC-AGV2-11、12、15 的项目向量决策已由 [SRC-AGH-36](../../../archive/legacy-docs/requirement/19-完整创作Agent与Skill多Agent需求.md#src-agh-36) 取代。日志、模型网关及权限要求独立有效。
+> 变更说明（2026-12-13）：以下 SRC-AGV2-11、12、15 的项目向量决策已由 [SRC-AGH-36](02-完整创作Agent与Skill多Agent需求.md#src-agh-36) 取代。日志、模型网关及权限要求独立有效。
 
 <a id="src-agv2-11"></a>
 
@@ -241,7 +241,7 @@
 
 <a id="src-agv2-12"></a>
 
-**SRC-AGV2-12｜项目向量迁往 Milvus（2026-12-01）**　用户决定自建日志管理系统，项目 RAG 向量数据库改选 Milvus，以降低 PostgreSQL 的压力。替代 SRC-AGV2-11 中的 pgvector 目标选型，其余运行时和既定嵌入模型按原合同执行。FR-AGV2-13 仍要求 Go 在回源和入模前核对项目授权及当前版本。验收对照同负载下的主库 CPU、I/O、WAL、业务延迟及证据质量，迁移结果待验证。[设计50](../../../archive/legacy-docs/design/50-创作项目知识库设计.md#project-vector-retrieval) · [实施与回退](../plan/01-Agent服务Pi架构重构执行计划.md#milvus-cutover)
+**SRC-AGV2-12｜项目向量迁往 Milvus（2026-12-01）**　用户决定自建日志管理系统，项目 RAG 向量数据库改选 Milvus，以降低 PostgreSQL 的压力。替代 SRC-AGV2-11 中的 pgvector 目标选型，其余运行时和既定嵌入模型按原合同执行。FR-AGV2-13 仍要求 Go 在回源和入模前核对项目授权及当前版本。验收对照同负载下的主库 CPU、I/O、WAL、业务延迟及证据质量，迁移结果待验证。[设计50](../../07-短剧工作室与导演台/design/04-创作项目知识库设计.md#project-vector-retrieval) · [实施与回退](../plan/01-Agent服务Pi架构重构执行计划.md#milvus-cutover)
 
 <a id="src-agv2-13"></a>
 
@@ -249,11 +249,11 @@
 
 <a id="src-agv2-14"></a>
 
-**SRC-AGV2-14｜先定三处输入输出，再定 Agent 组织（2026-12-02）**　用户要求对齐即梦，将生成区域和无限画布列为一组通用创作入口，将短剧工作室列为第二组。先确定各入口的输入、产物、保存位置与接续动作，再设计 Agent 的组织形式。织光采用一个共享 Agent 宿主，按用户已选入口和期望产物装配执行能力。「一场三镜」继续用作短剧领域样例。三处入口各自都需验收。[产品输入输出](../../../archive/legacy-docs/design/24-产品总览与交付边界设计.md#agent-entry-io) · [服务组织](../design/01-Pi架构与技术选型设计.md#agent-entry-organization) · [实施与联验](../plan/01-Agent服务Pi架构重构执行计划.md#agent-entry-validation)
+**SRC-AGV2-14｜先定三处输入输出，再定 Agent 组织（2026-12-02）**　用户要求对齐即梦，将生成区域和无限画布列为一组通用创作入口，将短剧工作室列为第二组。先确定各入口的输入、产物、保存位置与接续动作，再设计 Agent 的组织形式。织光采用一个共享 Agent 宿主，按用户已选入口和期望产物装配执行能力。「一场三镜」继续用作短剧领域样例。三处入口各自都需验收。[产品输入输出](../../04-Go核心服务/design/04-产品总览与交付边界设计.md#agent-entry-io) · [服务组织](../design/01-Pi架构与技术选型设计.md#agent-entry-organization) · [实施与联验](../plan/01-Agent服务Pi架构重构执行计划.md#agent-entry-validation)
 
 <a id="src-agv2-15"></a>
 
-**SRC-AGV2-15｜项目 RAG/Milvus 执行面迁入 Agent（2026-12-05）**　用户要求将项目 RAG 与 Milvus 执行职责完整迁至独立 Agent，降低 Go 业务模块对检索/向量实现的耦合；同时确认保留现有多供应商模型接入，并由 Go 继续持有项目证据原文、来源版本、发布/撤回、实时 ACL 与唯一计费权威。Agent 不得直连 Go 数据库；Go 通过强类型内部合同提供获授权的版本化来源并在返回前复核候选。迁移须以影子索引、对照验收、可回退切换完成后再退役 Go Milvus 执行代码，不得先删旧索引或权限门禁。详细职责、接口、迁移与回退见[设计48](../design/01-Pi架构与技术选型设计.md)、[设计50](../../../archive/legacy-docs/design/50-创作项目知识库设计.md)、[设计53](../../../archive/legacy-docs/design/53-Agent推理链路与工具调用及MCP与RAG协同设计.md)及[Plan43](../plan/01-Agent服务Pi架构重构执行计划.md)。
+**SRC-AGV2-15｜项目 RAG/Milvus 执行面迁入 Agent（2026-12-05）**　用户要求将项目 RAG 与 Milvus 执行职责完整迁至独立 Agent，降低 Go 业务模块对检索/向量实现的耦合；同时确认保留现有多供应商模型接入，并由 Go 继续持有项目证据原文、来源版本、发布/撤回、实时 ACL 与唯一计费权威。Agent 不得直连 Go 数据库；Go 通过强类型内部合同提供获授权的版本化来源并在返回前复核候选。迁移须以影子索引、对照验收、可回退切换完成后再退役 Go Milvus 执行代码，不得先删旧索引或权限门禁。详细职责、接口、迁移与回退见[设计48](../design/01-Pi架构与技术选型设计.md)、[设计50](../../07-短剧工作室与导演台/design/04-创作项目知识库设计.md)、[设计53](../design/03-Agent推理链路与工具调用及MCP与RAG协同设计.md)及[Plan43](../plan/01-Agent服务Pi架构重构执行计划.md)。
 
 <a id="src-agv2-16"></a>
 

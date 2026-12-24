@@ -4,7 +4,7 @@
 
 ## 1. 交付目标与来源 PRD
 
-先从生成区域的 Agent 模式、无限画布 Agent 和短剧工作室验证入口与结果归属，再改造共用的运行与写回。每个入口均须能找回其实际受理的任务，按所选目标定位并修改成果。重连能读取原回执，服务重启后原批准只产生一次有效业务效果。具体短剧作品、授权媒体及整集验收由 [Plan44](../../../archive/legacy-docs/plan/44-AI短剧制作多Agent编排执行计划.md#short-drama-delivery-slices)负责。[AC-AGV2-19 入口验收](../prd/01-Agent服务架构重构与技术选型.md#agent-entry-acceptance) · [AC-AGV2-18 作品验收](../prd/01-Agent服务架构重构与技术选型.md#agent-production-acceptance)
+先从生成区域的 Agent 模式、无限画布 Agent 和短剧工作室验证入口与结果归属，再改造共用的运行与写回。每个入口均须能找回其实际受理的任务，按所选目标定位并修改成果。重连能读取原回执，服务重启后原批准只产生一次有效业务效果。具体短剧作品、授权媒体及整集验收由 [Plan44](../../07-短剧工作室与导演台/plan/03-AI短剧制作多Agent编排执行计划.md#short-drama-delivery-slices)负责。[AC-AGV2-19 入口验收](../prd/01-Agent服务架构重构与技术选型.md#agent-entry-acceptance) · [AC-AGV2-18 作品验收](../prd/01-Agent服务架构重构与技术选型.md#agent-production-acceptance)
 
 ## 2. 前置条件与依赖
 
@@ -35,7 +35,7 @@
 | **Phase D · `T-AGV2-32` 删除冗余编排层并收口单主 Agent + 统一 Sub-Agent** | 日常多步推理与工具循环完全收口到主 Pi `Agent`；本地专家与远程只读审查（A2A）统一封装为单一 `delegate` `AgentTool`（内部起独立受限 Pi `Agent`，经 `onUpdate` 实时流式透传进度）；显式 `creation_flow` 收口至 PG `plan_steps` 租约推进 | **物理删除**：`orchestration/intent-router.service.ts`（398行）、`orchestration/task-planner.service.ts`（522行）、`orchestration/task-orchestrator.service.ts`（394行）、`orchestration/critic-gate.service.ts`（150行）、`orchestration/pipelines/canvas-delivery.workflow.ts`（191行）、`delegation/plan-delegation.service.ts`（161行）以及 `tool-calling/tool-orchestrator.service.ts`（400行）中的正则工具硬裁剪；精简 `root-agent.service.ts`（736行 → 轻量宿主装配） | `AC-AGV2-26`、`AC-AGV2-27`；全仓删减冗余编排代码 > 3,000 行；跨领域自然语言诉求零正则误裁；委派子任务 100% 流式输出 |
 | **Phase D2 · `T-AGV2-36` 彻底移除 Temporal，收口 PG 单一真源审批与恢复** | 付费审批挂起统一走 PG 事务（`service_runs` 置 `waiting_approval` 并释放内存 Pi 实例，Go `ApplyDecision` 写 `service_control_inbox` 后由 Agent 认领租约并从树形历史恢复）；失联/崩溃退避核对（`2s/8s/20s`）统一收口到 `SessionRecoveryService` + `recovery_backoffs`；清理 `docker-compose.yml` 与 `verify-local.sh` 中的 Temporal 进程依赖 | **物理删除**：`modules/orchestration/temporal/` 全部 7 个文件（953 行）、`package.json` 中 4 个 `@temporalio/*` 依赖、`pnpm build` 中的 `temporal-workflow.bundler` 与 `workflows.cjs` 打包、以及 `session-*` 中的 Temporal 双轨分支 | `AC-AGV2-27`、`AC-AGV2-06`；零 `@temporalio/*` 依赖；审批挂起、重复批准、改单并发、进程重启接管与退避查原回执全量隔离测试通过；本地验收无需启动 Temporal CLI |
 | **Phase E · `T-AGV2-33` 原生流式 I/O、Steer / FollowUp 与极简 Pi 前端体验** | 将正文增量、授权工具进度和 `waitForIdle()` 后核对的业务状态投影至 gRPC `StreamRunEvents`、Go SSE 与前端；接入单会话 Lane Queue 与运行中 `steer()` / `followUp()` 接口；前端 `conversation-state.ts` 与 `assistant-ui` 直接消费 Pi 原生内容块与控制原语 | 删除自造 `PiRuntimeEvent` 二次包装、计划路径 `streaming: false` 分支，以及前端为旧意图分类/本地 DAG 计划树/Critic 维护的自定义展示组件与冗余状态 | `AC-AGV2-23`、`AC-AGV2-24` 及 `AC-AGV2-18`～`22` 全量回归；`pnpm --dir agent test:local` 与 `go test ./tests/agentboundary/...` 全绿 |
-| **Phase F · `T-AGV2-34` / `T-AGV2-35` 规范同步与真实模型质量复验** | 同步更新 [设计53](../../../archive/legacy-docs/design/53-Agent推理链路与工具调用及MCP与RAG协同设计.md)、[设计54](../design/02-AI运行时网关与Prisma数据层设计.md)、[设计55](../../../archive/legacy-docs/design/55-Agent短期记忆与长期记忆架构设计.md) 与 [设计56](../../../archive/legacy-docs/design/56-Agent意图识别与工具调用及任务编排架构设计.md) 中已废止的旧编排与 Temporal 章节；在真实模型线路上执行首字延迟、工具准确率与创作质量复验 | 清理已废弃的专项计划/测试夹具与过期环境变量开关（如 `GLOWLOOM_PI_USE_ORCHESTRATOR`、`GLOWLOOM_PI_STREAMING`、`TEMPORAL_*`） | `pnpm --dir workspace test`、`pnpm --dir agent lint/typecheck/build/test`、`go test ./internal/agent/...` 全绿；真实线路复验报告入档 |
+| **Phase F · `T-AGV2-34` / `T-AGV2-35` 规范同步与真实模型质量复验** | 同步更新 [设计53](../design/03-Agent推理链路与工具调用及MCP与RAG协同设计.md)、[设计54](../design/02-AI运行时网关与Prisma数据层设计.md)、[设计55](../design/04-Agent短期记忆与长期记忆架构设计.md) 与 [设计56](../design/05-Agent意图识别与工具调用及任务编排架构设计.md) 中已废止的旧编排与 Temporal 章节；在真实模型线路上执行首字延迟、工具准确率与创作质量复验 | 清理已废弃的专项计划/测试夹具与过期环境变量开关（如 `GLOWLOOM_PI_USE_ORCHESTRATOR`、`GLOWLOOM_PI_STREAMING`、`TEMPORAL_*`） | `pnpm --dir workspace test`、`pnpm --dir agent lint/typecheck/build/test`、`go test ./internal/agent/...` 全绿；真实线路复验报告入档 |
 
 <a id="pi-proof"></a>
 
@@ -82,12 +82,12 @@
 | 阶段 | 必过条件与交付证据 | 失败时的措施 |
 | --- | --- | --- |
 | 0 | AC-AGV2-01、03。下表已知失败有同范围复跑记录。能分别说明工具可见、实际调用、业务写入和收费。按 AG-01、02、03 固定资源、权限和封存作品 | 保持现网路径，隔离失败用例，只交验证与必要修复 |
-| 1 | AC-AGV2-02、07、10、19、20。按[Plan48](../../../archive/legacy-docs/plan/48-Agent执行链路解耦与任务恢复实施计划.md#orchestration-cutover)核对三入口。暂停、只解释、不写和只询价零越界调用。合法制作可到原清单，提示词方法允许无业务工具。AG-04、16 | 关闭风险写入与提案，保留可用读能力。修复前禁止切回已证实忽略禁令的实现 |
-| 2 | AC-AGV2-14～16、21。[Plan53](../../../archive/legacy-docs/plan/53-Agent媒体制作与原单恢复实施计划.md#media-test-matrix)的一单两图和两单各一图均正确找回。切会话、重名、撤权与压缩不串用。[Plan51](../../../archive/legacy-docs/plan/51-Agent记忆模块实施计划.md)复验 AG-05、06 | 关掉自动指代，保留原任务、明确点选与受权历史 |
+| 1 | AC-AGV2-02、07、10、19、20。按[Plan48](03-Agent执行链路解耦与任务恢复实施计划.md#orchestration-cutover)核对三入口。暂停、只解释、不写和只询价零越界调用。合法制作可到原清单，提示词方法允许无业务工具。AG-04、16 | 关闭风险写入与提案，保留可用读能力。修复前禁止切回已证实忽略禁令的实现 |
+| 2 | AC-AGV2-14～16、21。[Plan53](08-Agent媒体制作与原单恢复实施计划.md#media-test-matrix)的一单两图和两单各一图均正确找回。切会话、重名、撤权与压缩不串用。[Plan51](06-Agent记忆模块实施计划.md)复验 AG-05、06 | 关掉自动指代，保留原任务、明确点选与受权历史 |
 | 3 | AC-AGV2-04～06、08、09、11、13、22。覆盖两端并发批准、旧决定、Worker 中断、晚到回执、归档和结算丢响应。重复生效为零，待核有原单与责任人。AG-09、10、16 | 暂停新接续，保留查询、补取、费用核对与原工作流收尾。人工待核禁止重发 |
-| 4A | AC-AGV2-18、21、22。[Plan44](../../../archive/legacy-docs/plan/44-AI短剧制作多Agent编排执行计划.md#short-drama-delivery-slices)核对文字草稿、单镜采用、重启后唯一渲染、实际播放和工程导入，AG-08、12 分项留证 | 只关新交付入口。保留手动采用、素材与下载 |
+| 4A | AC-AGV2-18、21、22。[Plan44](../../07-短剧工作室与导演台/plan/03-AI短剧制作多Agent编排执行计划.md#short-drama-delivery-slices)核对文字草稿、单镜采用、重启后唯一渲染、实际播放和工程导入，AG-08、12 分项留证 | 只关新交付入口。保留手动采用、素材与下载 |
 | 4B | AC-AGV2-12、18、21。六镜局改第三镜，其余五镜与手工轨道不变。八镜只批准两镜，仅所选项可产生费用。整集缺件如实显示，失败件可单补。AG-07、12、13 | 停整集自动组合，保留单镜和已保存的时间线 |
-| 5 | AC-AGV2-07、10、12、17。AG-11、14、15 核对发布、第二领域与盲评。[Plan47](../../../archive/legacy-docs/plan/47-Agent自治知识库、HITL与动态Evals后台治理实施计划.md)验证治理失败不阻断创作。历史恢复通过后才可移除兼容处理器 | 停新版本准入，恢复已验证版本，原运行保留冻结资源、历史处理器及原账对账 |
+| 5 | AC-AGV2-07、10、12、17。AG-11、14、15 核对发布、第二领域与盲评。[Plan47](02-Agent自治知识库、HITL与动态Evals后台治理实施计划.md)验证治理失败不阻断创作。历史恢复通过后才可移除兼容处理器 | 停新版本准入，恢复已验证版本，原运行保留冻结资源、历史处理器及原账对账 |
 
 同阶段内可并行准备前端和业务夹具。真实写入先于正式采用验收，报价恢复先于收费扩量。独立 Canvas 的数据切换沿[设计59](../../03-Canvas画布服务/design/01-独立Canvas服务架构设计.md)一次完成，能力分段开放不允许画布双写。任何阶段若出现越权、错绑、重复有效扣费或虚假交付，立即暂停该能力的新请求，按第 5 节核对在途和影响范围。删除项须附调用方清单、替代验证、存量处理结果及回退责任人。
 
@@ -109,7 +109,7 @@
 
 **2026-12-03 Phase 1–5 代码落地与隔离验证记录（基线 `ef5e799` → `2850375`）**：
 
-- **已提交基线**：`ef5e799`（Phase 1）、`6b954fd`（Phase 2）、`778886d`（Phase 3）、`fb88582`（Phase 4）、`8f9df21` / `001d39d` / `2850375`（Phase 5 Go/Agent/Frontend）。专项技术设计见[设计53](../../../archive/legacy-docs/design/53-Agent推理链路与工具调用及MCP与RAG协同设计.md)。
+- **已提交基线**：`ef5e799`（Phase 1）、`6b954fd`（Phase 2）、`778886d`（Phase 3）、`fb88582`（Phase 4）、`8f9df21` / `001d39d` / `2850375`（Phase 5 Go/Agent/Frontend）。专项技术设计见[设计53](../design/03-Agent推理链路与工具调用及MCP与RAG协同设计.md)。
 - **已执行且通过的验证**：
   - Go Backend：`go test ./internal/agent/...`（含 `adapter/grpc` 鉴权与 `ListProjectSkills` 环回测试）、`go test ./tests/db`、`go build ./cmd/glowloom/... ./internal/agent/... ./internal/app/...` 全部通过。
   - Agent：`pnpm format:check`、`pnpm typecheck`、`pnpm lint`、`pnpm build`（Temporal 沙箱 bundle `1.81MB`）、`pnpm skills:sync -- --dry-run`（自动发现并校验 32 个内置 Skill）全部通过；`pnpm test` **21 suites / 71 tests passed**。
@@ -127,7 +127,7 @@
 
 **竞品观察。** 即梦首页画布页签显示空白新建与携带想法或参考开始两种起点，短剧工作室另有创作与制作界面。上述观察仅说明用户可选的起点，织光的目标归属、付费与运行组织依下列合同验收。[即梦入口观察](../../../archive/legacy-docs/research/09-即梦核心工作台与画布产品基线调研.md#jimeng-agent-entries) · [短剧工作室观察](../../../archive/legacy-docs/research/14-即梦短剧工作室功能与界面调研.md)
 
-**入口验证顺序。** 先在当前默认构建、两个隔离账号和一份已授权参考图／剧本上重放下表，逐项登记实际收到的请求、回执、页面结果和断点。产品和前端按设计24确定三个入口的输入与交付范围。平台按设计48补共用字段与回执，短剧团队实现包和领域对象。未接通的一项记录为待实现，修复后用原例从正常入口再跑，不用手填运行或画布 ID 跳过受理。[产品入口合同](../../../archive/legacy-docs/design/24-产品总览与交付边界设计.md#agent-entry-io) · [服务组织](../design/01-Pi架构与技术选型设计.md#agent-entry-organization)
+**入口验证顺序。** 先在当前默认构建、两个隔离账号和一份已授权参考图／剧本上重放下表，逐项登记实际收到的请求、回执、页面结果和断点。产品和前端按设计24确定三个入口的输入与交付范围。平台按设计48补共用字段与回执，短剧团队实现包和领域对象。未接通的一项记录为待实现，修复后用原例从正常入口再跑，不用手填运行或画布 ID 跳过受理。[产品入口合同](../../04-Go核心服务/design/04-产品总览与交付边界设计.md#agent-entry-io) · [服务组织](../design/01-Pi架构与技术选型设计.md#agent-entry-organization)
 
 | 实际入口与用例 | 前端至业务的改动与取证 | 原界面通过条件 |
 | --- | --- | --- |
@@ -227,10 +227,10 @@ pnpm --dir agent test:local
 | 阶段 | 已复验的行为与入口 | 通过条件和适用范围 |
 | --- | --- | --- |
 | 0、1 | [三入口同源读取](../../../../backend/tests/agentboundary/project_evidence_test.go)、[动作与工具范围](../../../../agent/tests/run-tools.test.ts)、[执行中撤权](../../../../backend/tests/agentboundary/flow_access_test.go) | 公开对话、画布、工作室每次只读取指定原文一次。成员读后退出，原授权不能提交卡片，作品与账本不变，快照及事件均拒绝。暂停、只问和显式空权限不能被方法、引文或委派扩大 |
-| 2 | [原清单与媒体](../../../archive/legacy-docs/plan/53-Agent媒体制作与原单恢复实施计划.md#media-local-acceptance)、[记忆与偏好](../../../archive/legacy-docs/plan/51-Agent记忆模块实施计划.md#memory-local-acceptance) | 压缩、切换方法及重启后按原位置和版本找回。缺少可用版本须重新选择，不能凭摘要发起任务。旧偏好回执不得覆盖新编辑 |
+| 2 | [原清单与媒体](08-Agent媒体制作与原单恢复实施计划.md#media-local-acceptance)、[记忆与偏好](06-Agent记忆模块实施计划.md#memory-local-acceptance) | 压缩、切换方法及重启后按原位置和版本找回。缺少可用版本须重新选择，不能凭摘要发起任务。旧偏好回执不得覆盖新编辑 |
 | 3 | [画布写回与接管](../../../../backend/tests/agentboundary/creation_flow_test.go)、[等待报价与补投](../../../../backend/tests/agentboundary/flow_approval_test.go)、[Temporal 历史回放](https://github.com/StephenQiu30/glowloom/blob/c231dcd38aa1744f23ada472d397edd4d9be342e/agent/tests/temporal-approval.test.ts) | 流程图、依赖输出、方法摘要、运行与报价保持原身份。写入后丢响应查原回执。在等待批准和决定已保存但未投递时分别重启 Agent，重复批准只产生一个请求，决定回执为已应用，步骤与整轮终态一致。按游标续读事件。回放仅覆盖本地历史 |
-| 4A、4B | [短剧、采用和工程](../../../archive/legacy-docs/plan/44-AI短剧制作多Agent编排执行计划.md#studio-local-acceptance)、[双账号采用](../../../../backend/tests/canvas/agent_result_adoption_test.go) | 修改第三镜时保护其他镜头、轨道和人工输入。八选二与十镜序列分别核对订单、采用和工件。第二账号移动无关节点可合并，同一媒体改动冲突，失权读写被拒绝 |
-| 5 | [声明式发布](../../../../backend/tests/agentboundary/publication_test.go)、[远端审查](../../../../backend/tests/agentboundary/remote_review_test.go)、[商品广告](../../../../backend/tests/agentboundary/product_export_test.go)、[治理](../../../archive/legacy-docs/plan/47-Agent自治知识库、HITL与动态Evals后台治理实施计划.md#governance-local-acceptance) | 作者与使用者分离，按原版本读静态附件。受控远端服务按原任务查回。商品跨项目只读获准资料，换包装后只改中间镜。故障样本须脱敏和审查，治理操作不能批准付费 |
+| 4A、4B | [短剧、采用和工程](../../07-短剧工作室与导演台/plan/03-AI短剧制作多Agent编排执行计划.md#studio-local-acceptance)、[双账号采用](../../../../backend/tests/canvas/agent_result_adoption_test.go) | 修改第三镜时保护其他镜头、轨道和人工输入。八选二与十镜序列分别核对订单、采用和工件。第二账号移动无关节点可合并，同一媒体改动冲突，失权读写被拒绝 |
+| 5 | [声明式发布](../../../../backend/tests/agentboundary/publication_test.go)、[远端审查](../../../../backend/tests/agentboundary/remote_review_test.go)、[商品广告](../../../../backend/tests/agentboundary/product_export_test.go)、[治理](02-Agent自治知识库、HITL与动态Evals后台治理实施计划.md#governance-local-acceptance) | 作者与使用者分离，按原版本读静态附件。受控远端服务按原任务查回。商品跨项目只读获准资料，换包装后只改中间镜。故障样本须脱敏和审查，治理操作不能批准付费 |
 
 **复跑统计**　基于 `924adb63e` 和本轮工作区的 Agent 相关改动独立复跑。Agent 56 套中先通过 484 项，另 1 项由 Go 签发临时授权后连接独立 Canvas，实时编辑器收到更新。Go 以 `-race -count=1 -p 1` 通过 474 个顶层用例，含 1 个可选 DTD 校验用例，无跳过。前端专项 71 套 621 项通过，包含在另行复跑的全量 358 套 2,876 项内。Canvas 自身另有 111 项通过。以上数量按各自入口记录，不合并计算产品通过率。
 
@@ -262,8 +262,8 @@ pnpm --dir agent eval:paired score packets/private.json "$locked" "$commitment" 
 | --- | --- | --- |
 | 0 · T-AGV2-22 | 修复格式与策略层依赖，调整 Worker 领取顺序。[正式分镜回归](../../../../backend/tests/agentbusiness/storyboard_integration_test.go)经处理器及 PostgreSQL/Yjs 保存、重放、局部修改、拒绝旧证据和旧修订。[模型网关回归](../../../../backend/tests/aigateway/agent_boundary_test.go)覆盖当前业务流入口、错摘要、原调用及重放 | 未恢复已删除接口。分镜处理器由测试路由装配。生产历史排查及冷启动积压验证仍需独立证据 |
 | 1 · T-AGV2-23 | [会话与工具](../../../../agent/tests/run-tools.test.ts)覆盖作者原话、只读、停用、明确空权限与多方法求交。[版本目录](../../../../backend/tests/agentbusiness/catalog_integration_test.go)验证停用与同名来源，旧包按原文件校验声明 | 不能由关键词、外部同名工具或引用扩大权限。未据此开放第三方方法自动执行 |
-| 2 · T-AGV2-24 | [媒体联验记录](../../../archive/legacy-docs/plan/53-Agent媒体制作与原单恢复实施计划.md#media-reference-evidence)覆盖公开对话、一单两图、两项各一图、价格、首帧、五秒约束、驳回和修订冲突 | 使用受控推理与媒体供应商。本地浏览器使用受控详情接口。未验证正式采用和实际视频质量 |
-| 3 · T-AGV2-25 | [步骤放行与恢复](../../../archive/legacy-docs/plan/48-Agent执行链路解耦与任务恢复实施计划.md#orchestration-release-evidence)在 PostgreSQL 与 Temporal 中复验接管、停机、旧版本和原批准清单。重复决定不会产生第二次购买 | 未完成所有旧历史、真实上游丢响应、跨窗口和在途计费写入的故障注入。4A、4B、5 沿用前述门槛 |
+| 2 · T-AGV2-24 | [媒体联验记录](08-Agent媒体制作与原单恢复实施计划.md#media-reference-evidence)覆盖公开对话、一单两图、两项各一图、价格、首帧、五秒约束、驳回和修订冲突 | 使用受控推理与媒体供应商。本地浏览器使用受控详情接口。未验证正式采用和实际视频质量 |
+| 3 · T-AGV2-25 | [步骤放行与恢复](03-Agent执行链路解耦与任务恢复实施计划.md#orchestration-release-evidence)在 PostgreSQL 与 Temporal 中复验接管、停机、旧版本和原批准清单。重复决定不会产生第二次购买 | 未完成所有旧历史、真实上游丢响应、跨窗口和在途计费写入的故障注入。4A、4B、5 沿用前述门槛 |
 
 **复跑范围。** 基于隔离 PostgreSQL 18、Redis、Temporal、本地对象存储、编译后的 Agent 与独立 Canvas。测试库按套件配置，涉及共享业务库的 Go 包用 `-p 1` 串行，模型目录从空白快照启动。首次复用库时，已激活的预置模型改变了初始化前提，故障试验遗留的运行也曾混入接管计数。现以独立空库验证初始化，故障计划在测试结束时明确终结，并追加同库接管复跑。
 
@@ -391,7 +391,7 @@ T-AGV2-13 以「跨集评审后批准一个付费镜头」贯通长任务。选�
 
 **批准替代回归。** 新批准生效和活动触发前读取更新决定时，共用 Run 行锁校验并写入 `approval.accepted`。尚未派发且已被取代的决定不会调用 Go；Workflow 继续等待并应用新版决定。已经起步的旧确认仍按原回执核对，不重复派发。回归覆盖 Activity 直接返回替代状态、丢失答复后回查、被替代的停止指令和历史重放。已关闭且业务状态仍未结束的历史 Workflow 不会由此次修复自动重开；部署时如发现该类记录，需使用原业务标识核对 Go 回执再处理。
 
-正式报价会冻结原画布、生成节点或文本节点及其内容版本。已打开的可写画布按画布分页查询异步任务；回传版本与当前节点一致时，沿协作写入流程绑定结果。既有分镜专用命令可作历史行为对照。P1、P2 需通过正式装配的业务命令验收按镜头与修订采用。用户已修改节点或旧报价缺少原版本时，保留候选历史。仍需单独验收的链路包括关闭画布后的后台交付与绑镜、创作者新编流程图的逐节点 Temporal 恢复，以及真实剧集的盲评。项目知识权属和用户可采用的画布结果以[项目知识库设计](../../../archive/legacy-docs/design/50-创作项目知识库设计.md)为准。
+正式报价会冻结原画布、生成节点或文本节点及其内容版本。已打开的可写画布按画布分页查询异步任务；回传版本与当前节点一致时，沿协作写入流程绑定结果。既有分镜专用命令可作历史行为对照。P1、P2 需通过正式装配的业务命令验收按镜头与修订采用。用户已修改节点或旧报价缺少原版本时，保留候选历史。仍需单独验收的链路包括关闭画布后的后台交付与绑镜、创作者新编流程图的逐节点 Temporal 恢复，以及真实剧集的盲评。项目知识权属和用户可采用的画布结果以[项目知识库设计](../../07-短剧工作室与导演台/design/04-创作项目知识库设计.md)为准。
 
 <a id="batch-approval-acceptance"></a>
 
@@ -406,7 +406,7 @@ T-AGV2-13 以「跨集评审后批准一个付费镜头」贯通长任务。选�
 
 #### 3.8 从头实现上下文、记忆与项目知识 PoC
 
-以设计48 的上下文合同和 [设计50](../../../archive/legacy-docs/design/50-创作项目知识库设计.md#subject-occurrence) 为输入。使用隔离数据库、受控模型及获准素材。开发与封存集按作品分开。
+以设计48 的上下文合同和 [设计50](../../07-短剧工作室与导演台/design/04-创作项目知识库设计.md#subject-occurrence) 为输入。使用隔离数据库、受控模型及获准素材。开发与封存集按作品分开。
 
 | 顺序 | 实施动作与负责边界 | 验证与退出条件 |
 | --- | --- | --- |
@@ -430,7 +430,7 @@ T-AGV2-13 以「跨集评审后批准一个付费镜头」贯通长任务。选�
 
 ### 项目资料与出场关系交付
 
-按 [设计50](../../../archive/legacy-docs/design/50-创作项目知识库设计.md#subject-occurrence) 与 [PRD19](../../../archive/legacy-docs/prd/19-完整创作Agent与Skill多Agent.md#occurrence-acceptance) 验证。已落地的双向查询、订正、授权和跨集复核见[短剧本地结果](../../../archive/legacy-docs/plan/44-AI短剧制作多Agent编排执行计划.md#studio-local-acceptance)。封存集结论仍缺评审材料。
+按 [设计50](../../07-短剧工作室与导演台/design/04-创作项目知识库设计.md#subject-occurrence) 与 [PRD19](../prd/02-完整创作Agent与Skill多Agent.md#occurrence-acceptance) 验证。已落地的双向查询、订正、授权和跨集复核见[短剧本地结果](../../07-短剧工作室与导演台/plan/03-AI短剧制作多Agent编排执行计划.md#studio-local-acceptance)。封存集结论仍缺评审材料。
 
 1. Go 复用项目来源、已采用结构和主体身份，补充关系、依据与核对状态，验证双向查询、撤权、改稿和并发。
 2. 剧本核对、主体详情、画布与受权工具读取同一结果。断开模型和向量服务，验证查询、分页、补录、明确空场和局部重试。
@@ -441,7 +441,7 @@ T-AGV2-13 以「跨集评审后批准一个付费镜头」贯通长任务。选�
 以下至第 5 节前仅保留旧环境证据，原语义启用、回填和切换步骤已取消。
 **首批实现证据。** 项目搜索与引用解析已接入 Go、Next.js 同源代理及生成客户端。PostgreSQL 18 受限服务角色验证了读当前引用；团队成员退出后的检索与引用、跨项目 ID、正文变更和删除均有 HTTP 回归。已采用剧本的正式分集已能按集名、集序号与稳定 ID 定位，返回所属剧本版本和字符范围。剧本采用集成测试覆盖候选隐藏、后续候选采用失败保留旧版、撤回及迟到索引任务。已有项目嵌入预算下，限分集范围的描述查询不触发外部编码。上线时先更新具备嵌入类型白名单的 worker 或暂停旧 worker，再依唯一 schema 离线更新证据视图，验证后恢复索引。回退到旧 worker 前先恢复旧视图，避免它将新增分集发送给嵌入提供商。验收样本在隔离数据库生成，正式作品盲评另计。
 
-**项目文本来源与撤回。** 项目素材库的纯文本已接入登记、处理状态、重试、发布和撤回。Go 写接口在当前编辑权限及素材修订下提交；worker 重查来源和登记人的授权。原文采用从零开始、终点不含的字符区间。失败候选保留有效的旧发布版。撤回或将素材移入回收站时，资料立即退出检索并清理派生段落；再次纳入后使用新的版本身份。手动登记的文本仅用于词法检索。[来源接口与请求字段](../../../archive/legacy-docs/design/50-创作项目知识库设计.md#project-knowledge-api)
+**项目文本来源与撤回。** 项目素材库的纯文本已接入登记、处理状态、重试、发布和撤回。Go 写接口在当前编辑权限及素材修订下提交；worker 重查来源和登记人的授权。原文采用从零开始、终点不含的字符区间。失败候选保留有效的旧发布版。撤回或将素材移入回收站时，资料立即退出检索并清理派生段落；再次纳入后使用新的版本身份。手动登记的文本仅用于词法检索。[来源接口与请求字段](../../07-短剧工作室与导演台/design/04-创作项目知识库设计.md#project-knowledge-api)
 
 Agent 模型网关根据 Go 保存的项目工具回执复核当前会话已读材料，包含本轮和之前的运行。来源失效后，带有该依据的会话快照只展示运行身份、状态和游标，旧消息正文、引用和后续推送被阻断。以新会话重新选择当前来源可继续取证。历史回溯使用会话取证的运行顺序，较晚一次取证不影响此前的独立运行。
 
@@ -481,7 +481,7 @@ Agent 模型网关根据 Go 保存的项目工具回执复核当前会话已读�
 
 ## 6. 项目 RAG 退役边界（2026-12-13，仓库已清理，部署待验）
 
-[SRC-AGH-36](../../../archive/legacy-docs/requirement/19-完整创作Agent与Skill多Agent需求.md#src-agh-36) 取消 T-AGV2-21 与 R6.1～R6.6 原迁移目标，不再安排向量回填、影子对照、启用与切流。旧测试记录不代表新方案已交付。
+[SRC-AGH-36](../requirement/02-完整创作Agent与Skill多Agent需求.md#src-agh-36) 取消 T-AGV2-21 与 R6.1～R6.6 原迁移目标，不再安排向量回填、影子对照、启用与切流。旧测试记录不代表新方案已交付。
 
 - 盘点项目入口、配置、任务、RPC、索引、管理操作与测试。先验证原文、出场、引用与权限在关闭项目向量依赖后可用。保留通用模型接入和独立记忆、Skill 能力，不把旧检索逻辑搬到这些模块。
 - 停止新任务，核对在途解析、调用、结算与重放，保留历史回执。移除项目向量读写、专用编排和后台控制，核对无新调用与费用。现有资料、引用与已确认关系不得丢失。

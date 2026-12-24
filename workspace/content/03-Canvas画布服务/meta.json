@@ -1,4 +1,9 @@
 {
   "title": "03 · Canvas 画布服务",
-  "pages": ["design"]
+  "pages": [
+    "requirement",
+    "design",
+    "prd",
+    "plan"
+  ]
 }

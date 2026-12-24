@@ -5,7 +5,7 @@ status: migrating
 
 # Agent 服务 AI 运行时网关与 Prisma 数据层设计
 
-> 关联需求：[需求33 · Agent服务架构重构与技术选型](../requirement/01-Agent服务架构重构与技术选型需求.md#src-agv2-06) · [需求04 · AI平台接入与预设管理](../../../archive/legacy-ai-gateway/requirement/04-AI平台接入与预设管理需求.md#src-ai-53) · [需求26 · 模型号池与多供应商路由](../../../archive/legacy-ai-gateway/requirement/26-模型号池与多供应商路由需求.md) · 关联设计：[Agent服务Pi架构](01-Pi架构与技术选型设计.md#ai-runtime-ownership-review) · [AI平台接入与统一模型网关](../../../archive/legacy-ai-gateway/design/07-AI平台接入市场调研与架构设计.md#ai-gateway) · [模型号池与采购计量](../../../archive/legacy-ai-gateway/design/40-模型号池与路由设计.md) · [推理链/Tool Calling/MCP与项目取证](../../../archive/legacy-docs/design/53-Agent推理链路与工具调用及MCP与RAG协同设计.md) · 关联规范：[项目工程规范](../../../PROJECT.md) · 评审状态：**2026-12-23 技术选型重定型**（对话/推理/工具全面切换至 `@earendil-works/pi-ai`，媒体/向量直连受控 `undici`，彻底移除 Vercel AI SDK 与 Temporal）
+> 关联需求：[需求33 · Agent服务架构重构与技术选型](../requirement/01-Agent服务架构重构与技术选型需求.md#src-agv2-06) · [需求04 · AI平台接入与预设管理](../../../archive/legacy-ai-gateway/requirement/04-AI平台接入与预设管理需求.md#src-ai-53) · [需求26 · 模型号池与多供应商路由](../../../archive/legacy-ai-gateway/requirement/26-模型号池与多供应商路由需求.md) · 关联设计：[Agent服务Pi架构](01-Pi架构与技术选型设计.md#ai-runtime-ownership-review) · [AI平台接入与统一模型网关](../../../archive/legacy-ai-gateway/design/07-AI平台接入市场调研与架构设计.md#ai-gateway) · [模型号池与采购计量](../../../archive/legacy-ai-gateway/design/40-模型号池与路由设计.md) · [推理链/Tool Calling/MCP与项目取证](03-Agent推理链路与工具调用及MCP与RAG协同设计.md) · 关联规范：[项目工程规范](../../../PROJECT.md) · 评审状态：**2026-12-23 技术选型重定型**（对话/推理/工具全面切换至 `@earendil-works/pi-ai`，媒体/向量直连受控 `undici`，彻底移除 Vercel AI SDK 与 Temporal）
 
 ## 1. 设计目标、约束与对应规格
 
@@ -29,7 +29,7 @@ status: migrating
 - **Go × Agent 权威分工**（沿用[设计48 §4.4](01-Pi架构与技术选型设计.md#ai-runtime-ownership-review)）：
   - **Go 持有**：模型目录、供应商连接、加密 API Key、模型发布与计价合同版本、项目权限校验、唯一积分钱包（余额/冻结/核销/释放流水）。
   - **Agent 网关持有**：运行态幂等派发记录（`agent.gateway_dispatches`）、逐次上游尝试轨迹（`agent.gateway_attempts`）、Redis 共享配额与渠道冷却、Vercel AI SDK 多 Provider 协议执行、Prompt Cache/思考链中间件、可信用量归一化。业务媒体任务、钱包及正式输出仍由 Backend 持有。
-  - **项目资料读取**按 [设计50](../../../archive/legacy-docs/design/50-创作项目知识库设计.md#subject-occurrence) 查询，不创建嵌入请求、用量或项目检索账单。通用模型能力与历史结算独立保留。
+  - **项目资料读取**按 [设计50](../../07-短剧工作室与导演台/design/04-创作项目知识库设计.md#subject-occurrence) 查询，不创建嵌入请求、用量或项目检索账单。通用模型能力与历史结算独立保留。
 - **代码与目录规范硬约束**：
   - 严格遵循 **Google TypeScript Style Guide**（Strict ESM、NodeNext `.js` 相对扩展名、具名导出、`import type`、单引号、`PascalCase`/`lowerCamelCase`/`kebab-case`、接口无 `I` 前缀、禁 `any`、禁手写 `index.ts` barrel、禁无职责 `utils`）。
   - **NestJS 12 极薄传输外壳规范**：NestJS 仅承接 Fastify 5 HTTP 与 `ts-proto` gRPC 路由、Guard、Filter 与模块装配；参数校验统一使用 Zod v4，禁用 `class-validator`/`class-transformer`/Swagger/`@nestjs/axios`。
@@ -50,7 +50,7 @@ status: migrating
 | 普通生成或已批准的媒体清单 | Backend 核验原报价、用户决定、发布版本与预算，持久绑定请求和尝试。`SelectChannel` 仅选路，未产生生成效果 | 网关在已核准尝试内执行 `GenerateMedia`，大引用沿 `UploadMedia` 分块传输。Backend 保存原生回执、取回及审核结果。恢复先查原任务，不能把上传、选路、重复通知分别计成新订单 |
 | 查看、采用、导出 | Backend 提供可读输出、任务与资产，Canvas 另存文档提交。导出按已选时间线版本办理 | 查看或重新绑定不再调用生成模型。导出有独立原单及结果。用户只重试失败交付物时，已成功的文件和费用保持原归属 |
 
-**切换检验**　分别注入发送前确定失败、字节已发后断流、供应商已受理但未归档、归档成功但账务无响应。只有能证明未发出的失败才可按同一预算规则切换线路。其余情况按原尝试查证、补取或补报。对比业务请求数、技术尝试数、供应商受理数和有效核销数。缺少可查身份的通道停止自动重派。[故障复验](../../../archive/legacy-docs/plan/53-Agent媒体制作与原单恢复实施计划.md#media-test-matrix)。
+**切换检验**　分别注入发送前确定失败、字节已发后断流、供应商已受理但未归档、归档成功但账务无响应。只有能证明未发出的失败才可按同一预算规则切换线路。其余情况按原尝试查证、补取或补报。对比业务请求数、技术尝试数、供应商受理数和有效核销数。缺少可查身份的通道停止自动重派。[故障复验](../plan/08-Agent媒体制作与原单恢复实施计划.md#media-test-matrix)。
 
 ### 2.1 AI 运行时网关统一派发与结算时序
 

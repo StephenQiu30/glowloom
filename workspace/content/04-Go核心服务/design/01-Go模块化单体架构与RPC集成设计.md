@@ -219,9 +219,9 @@ Workspace 维护项目默认模型的持久映射及修订。设置读取和报�
 
 Workspace 持有创作空间的活跃项目和历史可读项目判定。网关校验会话或 Worker 凭证后，在原事务锁定项目。归档项目保留历史只读访问。个人历史列表沿用 Workspace 的同一可读项目条件，在排序和分页前筛选。
 
-Evidence 复用当前项目、来源发布、版本与权限判定，组合剧本模块的出场查询和授权原文。归档和恢复沿用 Workspace 状态，历史回执不能恢复已撤回来源。见 [设计50](../../../archive/legacy-docs/design/50-创作项目知识库设计.md#subject-occurrence)。
+Evidence 复用当前项目、来源发布、版本与权限判定，组合剧本模块的出场查询和授权原文。归档和恢复沿用 Workspace 状态，历史回执不能恢复已撤回来源。见 [设计50](../../07-短剧工作室与导演台/design/04-创作项目知识库设计.md#subject-occurrence)。
 
-Media Tool 提供[深度引用的清理判定](../../../archive/legacy-docs/design/08-文件上传服务调研与架构设计.md#720-与现有对象的关系)，Media 负责存储锁、位置状态和清理流程。Go 域依赖门禁禁止任何环路。
+Media Tool 提供[深度引用的清理判定](02-文件上传服务调研与架构设计.md#720-与现有对象的关系)，Media 负责存储锁、位置状态和清理流程。Go 域依赖门禁禁止任何环路。
 
 #### 7.4 Go 单体与 Canvas / Agent 的 RPC 集成设计
 
@@ -245,7 +245,7 @@ Media Tool 提供[深度引用的清理判定](../../../archive/legacy-docs/desi
 
 通过 `backend/api/proto/glowloom/canvas/runtime.proto` 维护 `Initialize`、`Prepare`、`Rename`、`Commands` 与 `CheckHealth`。计算请求的 `payload_json` 承载候选参数，`Prepare` 支持单独的 `update_bytes`。计算响应由 `payload_json`、错误代码和确定性标志组成。请求和响应字段以 Protobuf 定义为准。
 
-Compose 使用 Canvas gRPC `:4402`。Fastify 通过 `:4400` 提供 HTTP 健康检查及已使用的内部 JSON 兼容路由。计算调用共享 Bearer 校验和并发门禁。兼容接口停用以调用方和部署核验为前置条件。画布运行实现见[协作编辑设计](../../../archive/legacy-docs/design/17-画布Yjs协作编辑设计.md)。
+Compose 使用 Canvas gRPC `:4402`。Fastify 通过 `:4400` 提供 HTTP 健康检查及已使用的内部 JSON 兼容路由。计算调用共享 Bearer 校验和并发门禁。兼容接口停用以调用方和部署核验为前置条件。画布运行实现见[协作编辑设计](../../03-Canvas画布服务/design/06-画布Yjs协作编辑设计.md)。
 
 ##### 7.4.3 Go ↔ Agent 双向 RPC 合同
 

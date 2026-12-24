@@ -1,4 +1,9 @@
 {
   "title": "02 · Agent 运行时",
-  "pages": ["requirement", "design", "prd", "plan"]
+  "pages": [
+    "requirement",
+    "design",
+    "prd",
+    "plan"
+  ]
 }

@@ -28,7 +28,7 @@ Glowloom 是面向个人与团队的视觉创作工作台。仓库包含 Fronten
 - **管理创作资源**：通过资产、参考素材和主体入口，管理上传内容与可复用的创作资料。
 - **接入 AI 模型**：配置供应商及模型；模型是否可用，以实际适配、配置和验证结果为准。
 
-项目仍在持续开发。功能设计不代表全部已实现或通过验收；完整范围见[产品总览](workspace/archive/legacy-docs/design/24-产品总览与交付边界设计.md)，实际进展与阻塞见 [BACKLOG](BACKLOG.md)。真实供应商生成、邮件、支付及生产环境须分别验证。
+项目仍在持续开发。功能设计不代表全部已实现或通过验收；完整范围见[产品总览](workspace/content/04-Go核心服务/design/04-产品总览与交付边界设计.md)，实际进展与阻塞见 [BACKLOG](BACKLOG.md)。真实供应商生成、邮件、支付及生产环境须分别验证。
 
 ## 开始开发
 
@@ -126,7 +126,7 @@ Go 二进制和 Next.js 构建产物均在镜像构建阶段生成，容器启�
 
 </details>
 
-业务 Kafka 主题按领域和事件命名，例如 `glowloom.audit.recorded`。[部署与切换](workspace/content/05-运维与治理/04-Kafka主题部署与切换.md)
+业务 Kafka 主题按领域和事件命名，例如 `glowloom.audit.recorded`。[部署与切换](workspace/content/11-运维与治理/04-Kafka主题部署与切换.md)
 
 ### 管理后台日志
 
@@ -188,14 +188,14 @@ backend/
 | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
 | [文档索引](workspace/content/index.mdx)                                                                                                            | 从产品范围进入各主题文档       |
 | [总体架构设计](workspace/ARCHITECTURE.md) | 服务拓扑、业务职责和数据边界 |
-| [产品总览](workspace/archive/legacy-docs/design/24-产品总览与交付边界设计.md) · [设计导航](workspace/content/index.mdx)                                 | 能力范围、技术方案与交付边界   |
-| [工作台与创作入口](workspace/archive/legacy-docs/design/09-统一顶栏与阶段入口设计.md) · [多参考编辑器](workspace/archive/legacy-docs/design/06-多参考提示词编辑器调研与设计.md) | 创作流程与交互合同             |
+| [产品总览](workspace/content/04-Go核心服务/design/04-产品总览与交付边界设计.md) · [设计导航](workspace/content/index.mdx)                                 | 能力范围、技术方案与交付边界   |
+| [工作台与创作入口](workspace/content/04-Go核心服务/design/03-统一顶栏与阶段入口设计.md) · [多参考编辑器](workspace/content/06-创作工作台与资产主体/design/01-多参考提示词编辑器调研与设计.md) | 创作流程与交互合同             |
 | [AI 接入](workspace/archive/legacy-ai-gateway/design/07-AI平台接入市场调研与架构设计.md)                                                                                  | 供应商与模型接入方案           |
-| [用户系统](workspace/archive/legacy-docs/prd/01-用户系统.md) · [需求与软件规格](workspace/archive/legacy-docs/requirement/02-用户系统需求.md)                                       | 账号、权限及验收规则           |
+| [用户系统](workspace/content/05-用户与团队系统/prd/01-用户系统.md) · [需求与软件规格](workspace/content/05-用户与团队系统/requirement/01-用户系统需求.md)                                       | 账号、权限及验收规则           |
 | [PROJECT](workspace/PROJECT.md) · [AGENTS](AGENTS.md) · [DESIGN](DESIGN.md)                                                                                       | 工程工具链、协作规则与视觉规范 |
 | [BACKLOG](BACKLOG.md)                                                                                                                                   | 当前实施进展、剩余工作和阻塞   |
 
-文档按 Requirement → Design → PRD → Plan 维护问题与规格、技术方案、产品验收及实施证据，使用[四层模板](workspace/content/06-文档模板/00-模板导航.md)。当前待办与阻塞见 [BACKLOG](BACKLOG.md)，验收证据见对应计划。
+文档按 Requirement → Design → PRD → Plan 维护问题与规格、技术方案、产品验收及实施证据，使用[四层模板](workspace/content/12-文档模板/00-模板导航.md)。当前待办与阻塞见 [BACKLOG](BACKLOG.md)，验收证据见对应计划。
 
 总体架构和工程规范位于 `workspace/`，专题正文位于 `workspace/content/`。独立 Workspace 使用 Fumadocs 提供 Markdown 阅读、搜索和源码入口，启动与部署见[服务说明](workspace/README.md)。
 

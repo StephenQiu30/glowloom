@@ -35,7 +35,7 @@ Glowloom 的 AI 网关承担全站对话、Agent 推理、生图、生视频、�
 - **明确排除项（非目标）**：
   - 不重写已有金融级钱包账本（`ai.account / ai.hold / ai.money_event / ai.credit_grant_order / ai.credit_correction`）。
   - 不将 Go 账本事务迁移至 Node 服务（账本与权限始终由 Go Backend 唯一持有）。
-  - 不在本次范围内引入外部第三方支付渠道或会员充值体系改造（归属 [Plan32](../../../archive/legacy-docs/plan/32-创作积分与会员权益实施计划.md)）。
+  - 不在本次范围内引入外部第三方支付渠道或会员充值体系改造（归属 [Plan32](../../09-积分与会员权益/plan/01-创作积分与会员权益实施计划.md)）。
 
 ### 1.3 现状问题证据清单
 

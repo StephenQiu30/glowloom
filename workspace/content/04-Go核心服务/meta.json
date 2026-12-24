@@ -1,4 +1,9 @@
 {
   "title": "04 · Go 核心服务",
-  "pages": ["requirement", "design", "prd", "plan"]
+  "pages": [
+    "requirement",
+    "design",
+    "prd",
+    "plan"
+  ]
 }
