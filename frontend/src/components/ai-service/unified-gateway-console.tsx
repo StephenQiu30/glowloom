@@ -11,7 +11,6 @@ import {
   RefreshCw,
   Search,
   Settings2,
-  SlidersHorizontal,
   Trash2,
 } from "lucide-react";
 import { toast } from "@/components/feedback/notification";
@@ -100,15 +99,11 @@ import {
   getGatewayBillingConfig,
 } from "@/api/gatewayAdmin";
 import { getSessionGeneration } from "@/lib/request";
-import {
-  capabilityLabels,
-  modelStatusLabels,
-  pricingModeLabels,
-} from "./gateway-labels";
+import { ModelTable } from "./model-table";
 import { BillingConfigDialog } from "./billing-config-dialog";
 import { ChannelEditorDialog } from "./channel-editor-dialog";
 import { CredentialManagerDialog } from "./credential-manager-dialog";
-import { TariffPriceDisplay } from "./currency-price";
+
 import { RequestCredits, AttemptUsage } from "./request-settlement";
 import { ModelRoutesSheet } from "./model-routes-sheet";
 
@@ -380,7 +375,7 @@ export function UnifiedGatewayConsole({
           <PageActionToolbar
             label="供应商管理工具栏"
             filters={
-              <InputGroup className="min-w-0 flex-1 max-w-xs">
+              <InputGroup className="max-w-xs min-w-0 flex-1">
                 <InputGroupInput
                   type="search"
                   aria-label="搜索供应商名称或接口地址"
@@ -528,7 +523,7 @@ export function UnifiedGatewayConsole({
             label="模型与路由工具栏"
             filters={
               <>
-                <InputGroup className="min-w-0 flex-1 max-w-xs">
+                <InputGroup className="max-w-xs min-w-0 flex-1">
                   <InputGroupInput
                     type="search"
                     aria-label="搜索模型名称、统一 ID 或供应商"
@@ -594,222 +589,18 @@ export function UnifiedGatewayConsole({
             </Button>
           </PageActionToolbar>
 
-          <div className="rounded-lg border">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>模型</TableHead>
-                  <TableHead>能力</TableHead>
-                  <TableHead>路由渠道</TableHead>
-                  <TableHead>基准单价</TableHead>
-                  <TableHead>状态</TableHead>
-                  <TableHead className="text-right">操作</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {modelsQuery.isLoading ? (
-                  <TableRow>
-                    <TableCell
-                      colSpan={6}
-                      className="py-12 text-center text-muted-foreground"
-                    >
-                      正在加载统一模型列表…
-                    </TableCell>
-                  </TableRow>
-                ) : filteredModels.length === 0 ? (
-                  <TableRow>
-                    <TableCell
-                      colSpan={6}
-                      className="py-12 text-center text-muted-foreground"
-                    >
-                      暂无已接入模型，请点击右上角「添加供应商」填写 API Key
-                      即可一键接入。
-                    </TableCell>
-                  </TableRow>
-                ) : (
-                  filteredModels.map((rawModel, mIdx) => {
-                    const m = rawModel as GatewayLogicalModel;
-                    const activeRoutes = (
-                      m.configured_routes ??
-                      m.routes ??
-                      []
-                    ).filter(
-                      (r) =>
-                        r.enabled !== false &&
-                        r.channel_enabled !== false &&
-                        r.has_active_credential !== false &&
-                        !r.upstream_delisted,
-                    );
-                    const status =
-                      m.status ??
-                      (activeRoutes.length === 0
-                        ? "no_route"
-                        : !m.pricing_ready
-                          ? "pending_pricing"
-                          : !m.enabled
-                            ? "disabled"
-                            : "active");
-                    const canToggle =
-                      status === "active" || status === "disabled";
-                    const switchBlockedHint =
-                      status === "no_route"
-                        ? "请先绑定有效渠道与密钥"
-                        : status === "pending_pricing"
-                          ? "请先在路由与定价中配置积分单价"
-                          : "";
-                    const statusVariant =
-                      status === "active"
-                        ? "default"
-                        : status === "no_route"
-                          ? "destructive"
-                          : "secondary";
-                    return (
-                      <TableRow key={m.id || m.code || mIdx}>
-                        <TableCell>
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-2 font-medium">
-                              <ProviderLogo
-                                iconOnly
-                                adapterKey={modelBrand(
-                                  m.code,
-                                  m.icon || activeRoutes[0]?.channel_preset_id,
-                                )}
-                              />
-                              <span>{m.name}</span>
-                            </div>
-                            <code className="text-xs text-muted-foreground">
-                              {m.code}
-                            </code>
-                          </div>
-                        </TableCell>
-                        <TableCell>
-                          <Badge variant="outline">
-                            {m.capability
-                              ? (capabilityLabels[m.capability] ?? m.capability)
-                              : "—"}
-                          </Badge>
-                        </TableCell>
-                        <TableCell>
-                          <div className="flex flex-wrap gap-1.5">
-                            {activeRoutes.length === 0 ? (
-                              <span className="text-xs text-muted-foreground">
-                                无可用渠道
-                              </span>
-                            ) : (
-                              activeRoutes.map((rt) => (
-                                <Badge
-                                  key={rt.id}
-                                  variant={
-                                    rt.priority === 0 ? "secondary" : "outline"
-                                  }
-                                  className="gap-1.5 border border-border/60 font-normal text-[11px]"
-                                >
-                                  <ProviderLogo
-                                    iconOnly
-                                    className="size-3.5 shrink-0"
-                                    adapterKey={rt.channel_preset_id}
-                                  />
-                                  <span>{rt.channel_name || "渠道"}</span>
-                                  <span className="text-muted-foreground tabular-nums">
-                                    P{rt.priority ?? 0}
-                                  </span>
-                                </Badge>
-                              ))
-                            )}
-                          </div>
-                        </TableCell>
-                        <TableCell>
-                          <span className="text-xs text-muted-foreground tabular-nums">
-                            <TariffPriceDisplay
-                              mode={m.pricing_mode}
-                              tariff={m.sale_tariff}
-                              fallback={
-                                m.credit_summary ||
-                                (m.pricing_mode
-                                  ? (pricingModeLabels[m.pricing_mode] ??
-                                    m.pricing_mode)
-                                  : "待定价")
-                              }
-                            />
-                          </span>
-                        </TableCell>
-                        <TableCell>
-                          <div className="flex items-center gap-2">
-                            {canToggle ? (
-                              <Switch
-                                checked={m.enabled}
-                                onCheckedChange={(v) =>
-                                  void toggleModelEnabled(m, v)
-                                }
-                                aria-label={`启用模型 ${m.name}`}
-                              />
-                            ) : (
-                              <Tooltip>
-                                <TooltipTrigger asChild>
-                                  <span className="inline-flex">
-                                    <Switch
-                                      checked={false}
-                                      disabled
-                                      aria-label={`启用模型 ${m.name}（${switchBlockedHint}）`}
-                                    />
-                                  </span>
-                                </TooltipTrigger>
-                                <TooltipContent>
-                                  {switchBlockedHint}
-                                </TooltipContent>
-                              </Tooltip>
-                            )}
-                            <Badge
-                              variant={statusVariant}
-                              className="text-[11px]"
-                            >
-                              {modelStatusLabels[status]}
-                            </Badge>
-                          </div>
-                        </TableCell>
-                        <TableCell className="text-right">
-                          <div className="inline-flex items-center justify-end gap-1">
-                            <Tooltip>
-                              <TooltipTrigger asChild>
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="icon"
-                                  aria-label={`路由与定价 · ${m.name}`}
-                                  onClick={(event) => {
-                                    modelTrigger.current = event.currentTarget;
-                                    setEditingModel(m);
-                                  }}
-                                >
-                                  <SlidersHorizontal />
-                                </Button>
-                              </TooltipTrigger>
-                              <TooltipContent>路由与定价</TooltipContent>
-                            </Tooltip>
-                            <Tooltip>
-                              <TooltipTrigger asChild>
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="icon"
-                                  className="text-muted-foreground hover:text-destructive"
-                                  aria-label={`删除模型 · ${m.name}`}
-                                  onClick={() => setDeletingModel(m)}
-                                >
-                                  <Trash2 />
-                                </Button>
-                              </TooltipTrigger>
-                              <TooltipContent>删除模型</TooltipContent>
-                            </Tooltip>
-                          </div>
-                        </TableCell>
-                      </TableRow>
-                    );
-                  })
-                )}
-              </TableBody>
-            </Table>
-          </div>
+          <ModelTable
+            key={JSON.stringify([actorID, gen])}
+            models={filteredModels}
+            loading={modelsQuery.isLoading}
+            refresh={refreshAll}
+            onEdit={(m, trigger) => {
+              modelTrigger.current = trigger;
+              setEditingModel(m);
+            }}
+            onDelete={setDeletingModel}
+            onToggle={toggleModelEnabled}
+          />
         </>
       )}
 
@@ -890,9 +681,14 @@ export function UnifiedGatewayConsole({
                 <CardHeader>
                   <CardDescription>平台收入 / 采购成本</CardDescription>
                   <CardTitle className="text-lg tabular-nums">
-                    ¥{(requestSummaryQuery.data.total_sale_micros / 1e6).toFixed(2)}{" "}
+                    ¥
+                    {(requestSummaryQuery.data.total_sale_micros / 1e6).toFixed(
+                      2,
+                    )}{" "}
                     / ¥
-                    {(requestSummaryQuery.data.total_purchase_micros / 1e6).toFixed(2)}
+                    {(
+                      requestSummaryQuery.data.total_purchase_micros / 1e6
+                    ).toFixed(2)}
                   </CardTitle>
                 </CardHeader>
               </Card>
@@ -900,7 +696,10 @@ export function UnifiedGatewayConsole({
                 <CardHeader>
                   <CardDescription>净毛利 / 平均耗时</CardDescription>
                   <CardTitle className="text-lg tabular-nums">
-                    ¥{(requestSummaryQuery.data.total_margin_micros / 1e6).toFixed(2)}{" "}
+                    ¥
+                    {(
+                      requestSummaryQuery.data.total_margin_micros / 1e6
+                    ).toFixed(2)}{" "}
                     · {requestSummaryQuery.data.avg_latency_ms} ms
                   </CardTitle>
                 </CardHeader>

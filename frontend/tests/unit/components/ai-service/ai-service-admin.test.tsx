@@ -62,6 +62,88 @@ describe("Unified AI Gateway Console", () => {
     });
   }
 
+  it("limits bulk updates to visible, eligible models and confirms before writing", async () => {
+    const models = ["active", "disabled", "no_route", "pending_pricing"].map(
+      (status, i) => ({
+        id: "id" + i,
+        name: "同名模型",
+        code: (i === 0 ? "other" : "match") + "/" + i,
+        status,
+        enabled: i === 0,
+        capability: "chat",
+      }),
+    );
+    stubRequests((url) => (url.endsWith("/models") ? { models } : {}));
+    renderWithSWR(<UnifiedGatewayConsole actorID="admin-1" entry="models" />);
+    await screen.findByRole("checkbox", { name: "选择 other/0" });
+    fireEvent.click(screen.getByRole("checkbox", { name: "选择 other/0" }));
+    expect(
+      screen
+        .getByRole("checkbox", { name: "全选当前筛选结果" })
+        .getAttribute("aria-checked"),
+    ).toBe("mixed");
+    fireEvent.change(screen.getByRole("searchbox"), {
+      target: { value: "match" },
+    });
+    expect(screen.queryByRole("button", { name: "删除" })).toBeNull();
+    fireEvent.click(screen.getByRole("checkbox", { name: "全选当前筛选结果" }));
+    fireEvent.click(screen.getByRole("button", { name: "启用" }));
+    const confirm = await screen.findByRole("button", {
+      name: "启用 1 个模型",
+    });
+    expect(calls.filter((c) => c.method === "PUT")).toHaveLength(0);
+    fireEvent.click(confirm);
+    await waitFor(() =>
+      expect(calls.filter((c) => c.method === "PUT")).toEqual([
+        {
+          url: "/api/ai/admin/models/id1",
+          method: "PUT",
+          body: { enabled: true },
+        },
+      ]),
+    );
+  });
+  it("cancels bulk deletion and only retries the failed model", async () => {
+    const { RequestError } =
+      jest.requireActual<typeof import("@/lib/request")>("@/lib/request");
+    let fail = true;
+    stubRequests((url, method) => {
+      if (method === "DELETE" && url.endsWith("/b") && fail) {
+        fail = false;
+        throw new RequestError("conflict", 409);
+      }
+      return url.endsWith("/models")
+        ? {
+            models: ["a", "b"].map((id) => ({
+              id,
+              code: "mock/" + id,
+              name: id,
+              status: "no_route",
+            })),
+          }
+        : {};
+    });
+    renderWithSWR(<UnifiedGatewayConsole actorID="admin-1" entry="models" />);
+    await screen.findByRole("checkbox", { name: "选择 mock/a" });
+    const click = async (name: string) =>
+      fireEvent.click(await screen.findByRole("button", { name }));
+    const deletes = () =>
+      calls.filter((c) => c.method === "DELETE").map((c) => c.url);
+    fireEvent.click(screen.getByRole("checkbox", { name: "全选当前筛选结果" }));
+    await click("删除");
+    await screen.findByRole("button", { name: "删除 2 个模型" });
+    await click("取消");
+    expect(deletes()).toEqual([]);
+    await click("删除");
+    await click("删除 2 个模型");
+    await click("重试失败项（1）");
+    await click("删除 1 个模型");
+    await waitFor(() =>
+      expect(deletes()).toEqual(
+        ["a", "b", "b"].map((id) => "/api/ai/admin/models/" + id),
+      ),
+    );
+  });
   it("renders global billing benchmark, unambiguous status, icon-only config button, and no duplicate switch in dialog", async () => {
     stubRequests((url) => {
       if (url.endsWith("/billing-config")) {
@@ -250,7 +332,9 @@ describe("Unified AI Gateway Console", () => {
         (c) => c.method === "PUT" && c.url.endsWith("/api/ai/admin/models/m-2"),
       );
       expect(putCall).toBeTruthy();
-      expect((putCall?.body as Record<string, unknown>)?.routes).toHaveLength(1);
+      expect((putCall?.body as Record<string, unknown>)?.routes).toHaveLength(
+        1,
+      );
       expect(
         (putCall?.body as Record<string, unknown>)?.sale_tariff,
       ).toBeTruthy();
