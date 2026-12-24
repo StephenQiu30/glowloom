@@ -108,7 +108,7 @@ func (s *Store) CreditFlow(ctx context.Context, days int, scope *uuid.UUID) (Cre
 				Joins("JOIN ai.credit_grant_outcome g ON g.order_id = o.id").
 				Where("g.state = ? AND (?::uuid IS NULL OR o.scope_id = ?) AND g.decided_at BETWEEN "+flowStart+" AND transaction_timestamp()",
 					"issued", scope, scope, out.AsOf, days).
-				Group("1")
+				Group("day")
 			return tx.Table("(SELECT (transaction_timestamp() AT TIME ZONE 'Asia/Shanghai')::date - i AS day FROM generate_series(0, ? - 1) i) AS d", days).
 				Select("to_char(d.day, 'YYYY-MM-DD') AS day, coalesce(grants.promotional, 0)::text AS promotional").
 				Joins("LEFT JOIN (?) AS grants ON grants.day = d.day", grantsSub).
@@ -127,7 +127,7 @@ func (s *Store) CreditFlow(ctx context.Context, days int, scope *uuid.UUID) (Cre
 			Joins("JOIN billing.wallet_lot l ON l.id = e.lot_id").
 			Where("e.kind = ? AND l.source_kind = ? AND (?::uuid IS NULL OR e.scope_id = ?) AND e.created_at BETWEEN "+flowStart+" AND transaction_timestamp()",
 				"issue", "paid", scope, scope, out.AsOf, days).
-			Group("1")
+			Group("day")
 		dailySub := tx.Table("ai.credit_activity AS e").
 			Select(`(e.created_at AT TIME ZONE 'Asia/Shanghai')::date AS day,
 				sum(e.available_delta) FILTER(WHERE e.kind='grant' AND g.event_id IS NOT NULL) AS promotional,
@@ -138,7 +138,7 @@ func (s *Store) CreditFlow(ctx context.Context, days int, scope *uuid.UUID) (Cre
 			Joins("LEFT JOIN ai.credit_grant_outcome g ON g.event_id = e.id").
 			Where("e.created_at BETWEEN "+flowStart+" AND transaction_timestamp() AND (?::uuid IS NULL OR e.scope_id = ?)",
 				out.AsOf, days, scope, scope).
-			Group("1")
+			Group("day")
 		if err := tx.Table("(SELECT (transaction_timestamp() AT TIME ZONE 'Asia/Shanghai')::date - i AS day FROM generate_series(0, ? - 1) i) AS d", days).
 			Select(`to_char(d.day, 'YYYY-MM-DD') AS day, coalesce(daily.promotional, 0)::text AS promotional,
 				coalesce(daily.other, 0)::text AS other, coalesce(daily.frozen, 0)::text AS frozen,

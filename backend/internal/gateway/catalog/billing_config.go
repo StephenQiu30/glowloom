@@ -155,6 +155,10 @@ func (s *Store) QuoteLogicalModel(ctx context.Context, modelCode string, in pric
 	target := strings.TrimSpace(modelCode)
 	for _, m := range models {
 		if strings.EqualFold(m.Code, target) || m.ID.String() == target {
+			// This legacy flat calculator cannot represent a signed creation quote.
+			if !m.PricingReady || m.PublishedMedia != nil || m.PublishedChat != nil {
+				return m, pricing.EvalResult{}, model.ErrUnavailable
+			}
 			res, err := pricing.Evaluate(m.PricingMode, m.SaleTariff, cfg, in)
 			if err != nil {
 				return m, pricing.EvalResult{}, err

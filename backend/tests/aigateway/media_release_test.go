@@ -88,6 +88,9 @@ func TestMediaReleaseAdminCatalog(t *testing.T) {
 		t.Run(test.mode, func(t *testing.T) {
 			f := mediaReviews(t, test.upstream, test.mode)
 			pending := f.adminModel(t)
+			require.NotEmpty(t, pending.ConfiguredRoutes)
+			require.True(t, pending.ConfiguredRoutes[0].CanReviewMedia)
+			require.Equal(t, "CNY", pending.ConfiguredRoutes[0].ReviewCurrency)
 			require.False(t, pending.Available)
 			require.Empty(t, pending.Routes)
 			require.Nil(t, pending.PublishedMedia)

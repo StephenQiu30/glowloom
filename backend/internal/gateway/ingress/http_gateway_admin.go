@@ -278,15 +278,7 @@ func (h *HTTPHandler) quickConnectChannel(c *gin.Context) {
 	}
 
 	selections := make([]model.ChannelModelSelection, 0, len(discovered))
-	activated := 0
-	pending := 0
 	for _, dm := range discovered {
-		tariff := catalog.TariffFromPriceSpec(dm.Capability, dm.PriceReference)
-		if pricing.IsPricingReady(model.PricingCatalogDefault, tariff) {
-			activated++
-		} else {
-			pending++
-		}
 		selections = append(selections, model.ChannelModelSelection{
 			UpstreamModelID: dm.ID,
 			LogicalCode:     dm.LogicalCode,
@@ -299,7 +291,6 @@ func (h *HTTPHandler) quickConnectChannel(c *gin.Context) {
 			Variants:        dm.Variants,
 			CapabilitySpec:  dm.CapabilitySpec,
 			DefaultOptions:  dm.DefaultOptions,
-			PurchasePrice:   dm.PriceReference,
 		})
 	}
 
@@ -327,8 +318,8 @@ func (h *HTTPHandler) quickConnectChannel(c *gin.Context) {
 		Channel:        ch,
 		LatencyMS:      latencyMS,
 		TotalModels:    len(selections),
-		ActivatedCount: activated,
-		PendingCount:   pending,
+		ActivatedCount: 0,
+		PendingCount:   len(selections),
 		Source:         source,
 	})
 }
@@ -437,7 +428,7 @@ func (h *HTTPHandler) smokeTestRoute(c *gin.Context) {
 }
 
 func (h *HTTPHandler) discoverModelsWithAgent(ctx context.Context, in catalog.DiscoveryRequest) ([]model.CatalogModel, string, error) {
-	// Fetch live models first via Discoverer; enrich prices from Agent's Pi-Native catalog when available.
+	// Fetch live models first via Discoverer; enrich capabilities from Agent's Pi-Native catalog when available.
 	res, err := h.Service.Discoverer.FetchModels(ctx, in)
 	if err != nil {
 		return nil, res.Source, err
@@ -452,9 +443,6 @@ func (h *HTTPHandler) discoverModelsWithAgent(ctx context.Context, in catalog.Di
 			}
 			for i := range models {
 				if pm, ok := byID[strings.ToLower(models[i].ID)]; ok {
-					if models[i].PriceReference == nil && pm.PriceReference != nil {
-						models[i].PriceReference = pm.PriceReference
-					}
 					if models[i].ContextWindow == 0 && pm.ContextWindow > 0 {
 						models[i].ContextWindow = pm.ContextWindow
 					}
@@ -468,7 +456,8 @@ func (h *HTTPHandler) discoverModelsWithAgent(ctx context.Context, in catalog.Di
 			}
 		}
 	}
-	return models, source, nil
+	models, err = h.Service.Store.ModelReferences(ctx, in, models)
+	return models, source, err
 }
 
 func (h *HTTPHandler) fetchAgentPiCatalog(ctx context.Context, provider string) ([]model.CatalogModel, error) {

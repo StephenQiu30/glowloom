@@ -70,7 +70,7 @@ func (s *Store) ModelReferences(ctx context.Context, req DiscoveryRequest, model
 				"(m.provider='openai' AND m.region='global' AND m.protocol='openai_image' AND t.service_tier='media' AND t.id=f.reference_id AND m.upstream_id=p.payload->>'provider_model_id') OR " +
 				"(m.provider='volcengine_ark' AND m.region='cn-beijing' AND m.protocol IN ('ark_image','ark_video') AND t.service_tier='media' AND t.id=f.reference_id AND m.upstream_id=p.payload->>'provider_model_id' AND m.protocol='ark_'||split_part(p.payload->>'capability','.',1))",
 		).
-		Order("m.id, doc.observed_at DESC, src.observed_at DESC, r.retire_at NULLS LAST, r.id, t.id").
+		Order("m.id, doc.observed_at DESC, src.observed_at DESC, r.snapshot_key DESC, r.retire_at NULLS LAST, r.id, t.id").
 		Scan(&rows).Error
 	if err != nil {
 		return nil, err

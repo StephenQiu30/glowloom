@@ -473,23 +473,37 @@ func TestTextReleaseFailureAndReconciliation(t *testing.T) {
 
 func TestTextReleaseWriteFailures(t *testing.T) {
 	for _, tc := range []struct {
-		name, fragment, expected string
-		calls                    int32
+		name, table, field, expected string
+		calls                        int32
 	}{
-		{"before-send", "INSERT INTO ai.quote_snapshot", "", 0},
-		{"receipt", "UPDATE ai.attempt SET receipt=", "unknown", 1},
-		{"settle", "UPDATE ai.hold SET charged=", "received", 1},
+		{"before-send", "quote_snapshot", "", "", 0},
+		{"receipt", "attempt", "receipt", "unknown", 1},
+		{"settle", "hold", "charged", "received", 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newRelease(t)
 			tr := &testTextTransport{send: func(r *agentpb.GatewayTextRequest) (*agentpb.GatewayTextResponse, error) { return textResult(r), nil }}
 			// This callback affects the fixture's connection only.
 			var failed atomic.Bool
-			require.NoError(t, f.db.Callback().Raw().Before("gorm:raw").Register("test:fail-write", func(tx *gorm.DB) {
-				if strings.Contains(tx.Statement.SQL.String(), tc.fragment) && failed.CompareAndSwap(false, true) {
+			fail := func(tx *gorm.DB) {
+				if tx.Statement.Table != tc.table {
+					return
+				}
+				if tc.field != "" {
+					values, _ := tx.Statement.Dest.(map[string]any)
+					if _, ok := values[tc.field]; !ok {
+						return
+					}
+				}
+				if failed.CompareAndSwap(false, true) {
 					_ = tx.AddError(errors.New("injected write failure"))
 				}
-			}))
+			}
+			if tc.field == "" {
+				require.NoError(t, f.db.Callback().Create().Before("gorm:create").Register("test:fail-write", fail))
+			} else {
+				require.NoError(t, f.db.Callback().Update().Before("gorm:update").Register("test:fail-write", fail))
+			}
 			h, key, body := f.router(tr), uuid.NewString(), f.body("write fault", false)
 			w := sdkRequest(t.Context(), h, chatPath, key, body, f.token)
 			require.True(t, failed.Load())

@@ -657,29 +657,31 @@ func (s *Store) loadLogicalModels(ctx context.Context, query *gorm.DB, onlyAvail
 
 	// Load all non-delisted routes for active revisions.
 	var rRows []struct {
-		ID               uuid.UUID
-		RevisionID       uuid.UUID
-		ChannelID        uuid.UUID
-		ChannelName      string
-		ChannelPresetID  string
-		ChannelAPIFormat string
-		ChannelBaseURL   string
-		ChannelEnabled   bool
-		UpstreamModelID  string
-		Protocol         string
-		VariantsJSON     []byte
-		Priority         int
-		Weight           int
-		Enabled          bool
-		UpstreamDelisted bool
-		PurchaseJSON     []byte
-		CreatedAt        time.Time
-		UpdatedAt        time.Time
+		ID                            uuid.UUID
+		RevisionID                    uuid.UUID
+		ChannelID                     uuid.UUID
+		ChannelName                   string
+		ChannelPresetID               string
+		ChannelAPIFormat              string
+		ChannelBaseURL                string
+		ChannelEnabled                bool
+		UpstreamModelID               string
+		Protocol                      string
+		VariantsJSON                  []byte
+		Priority                      int
+		Weight                        int
+		Enabled                       bool
+		UpstreamDelisted              bool
+		PurchaseJSON                  []byte
+		CanReviewText, CanReviewMedia bool
+		ReviewCurrency                string
+		CreatedAt                     time.Time
+		UpdatedAt                     time.Time
 	}
 	err = s.db.WithContext(ctx).
 		Table("ai.logical_model_route AS r").
 		Select(
-			"r.id", "r.revision_id", "r.channel_id",
+			"dt.route_id IS NOT NULL AS can_review_text", "dm.route_id IS NOT NULL AS can_review_media", "coalesce(dt.currency,dm.currency,'') AS review_currency", "r.id", "r.revision_id", "r.channel_id",
 			"ch.name AS channel_name", "ch.preset_id AS channel_preset_id",
 			"ch.api_format AS channel_api_format", "ch.base_url AS channel_base_url",
 			"(ch.enabled AND ch.deleted_at IS NULL) AS channel_enabled",
@@ -688,7 +690,7 @@ func (s *Store) loadLogicalModels(ctx context.Context, query *gorm.DB, onlyAvail
 			"r.created_at", "r.updated_at",
 		).
 		Joins("JOIN ai.channel ch ON ch.id = r.channel_id").
-		Where("r.revision_id IN ? AND r.upstream_delisted = ?", revIDs, false).
+		Joins("LEFT JOIN ai.direct_text_candidate dt ON dt.route_id=r.id").Joins("LEFT JOIN ai.direct_media_candidate dm ON dm.route_id=r.id").Where("r.revision_id IN ? AND r.upstream_delisted = ?", revIDs, false).
 		Order("r.priority ASC, r.weight DESC, r.created_at ASC").
 		Scan(&rRows).Error
 	if err != nil {
@@ -703,6 +705,9 @@ func (s *Store) loadLogicalModels(ctx context.Context, query *gorm.DB, onlyAvail
 		activeCreds := activeCredsByChannel[rr.ChannelID]
 		rt := model.LogicalModelRoute{
 			ID:                  rr.ID,
+			CanReviewText:       rr.CanReviewText,
+			CanReviewMedia:      rr.CanReviewMedia,
+			ReviewCurrency:      rr.ReviewCurrency,
 			RevisionID:          rr.RevisionID,
 			ChannelID:           rr.ChannelID,
 			ChannelName:         rr.ChannelName,
@@ -724,13 +729,7 @@ func (s *Store) loadLogicalModels(ctx context.Context, query *gorm.DB, onlyAvail
 		var pp model.PriceSpec
 		if json.Unmarshal(rr.PurchaseJSON, &pp) == nil && (pp.InputPerMillion > 0 || pp.OutputPerMillion > 0 || pp.PerImage > 0 || pp.PerSecond > 0 || pp.PerRequest > 0) {
 			rt.PurchasePrice = &pp
-			if models[idx].SaleTariff == nil && models[idx].PricingMode == model.PricingCatalogDefault {
-				derived := TariffFromPriceSpec(models[idx].Capability, &pp)
-				if derived != nil && models[idx].SaleMultiplier != "" {
-					derived.Multiplier = models[idx].SaleMultiplier
-				}
-				models[idx].SaleTariff = derived
-			}
+
 		}
 
 		models[idx].ConfiguredRoutes = append(models[idx].ConfiguredRoutes, rt)
@@ -804,13 +803,12 @@ func (s *Store) loadLogicalModels(ctx context.Context, query *gorm.DB, onlyAvail
 // resolveModelPricing never falls back to a catalog price for an existing release.
 func (s *Store) resolveModelPricing(ctx context.Context, m *model.LogicalModel, release *uuid.UUID) error {
 	if release == nil {
-		if m.SaleTariff == nil && m.PricingMode == model.PricingCatalogDefault {
-			if ref := lookupBuiltinPriceSpec(m.Code, m.ConfiguredRoutes); ref != nil {
-				derived := TariffFromPriceSpec(m.Capability, ref)
-				if derived != nil && m.SaleMultiplier != "" {
-					derived.Multiplier = m.SaleMultiplier
-				}
-				m.SaleTariff = derived
+		for _, route := range m.ConfiguredRoutes {
+			if route.CanReviewText || route.CanReviewMedia {
+				m.PricingReady = false
+				m.SalePrice, m.SaleTariff = nil, nil
+				m.CreditSummary = "待核价"
+				return nil
 			}
 		}
 		m.PricingReady = pricing.IsPricingReady(m.PricingMode, m.SaleTariff)
@@ -906,6 +904,15 @@ func (s *Store) UpdateLogicalModel(ctx context.Context, modelID uuid.UUID, in Up
 			return fmt.Errorf("%w: update pricing and routes through publication", model.ErrInvalid)
 		}
 		if pricingChanged {
+			var reviewable int64
+			for _, view := range []string{"ai.direct_text_candidate", "ai.direct_media_candidate"} {
+				if err := tx.Table(view).Where("model_id = ?", lmRec.ID).Count(&reviewable).Error; err != nil {
+					return err
+				}
+				if reviewable > 0 {
+					return fmt.Errorf("%w: confirm reviewed prices through publication", model.ErrInvalid)
+				}
+			}
 			effMode := model.PricingMode(lmRec.PricingMode)
 			if in.PricingMode != nil {
 				effMode = *in.PricingMode
@@ -1199,30 +1206,6 @@ func (s *Store) DeleteLogicalModels(ctx context.Context, ids []uuid.UUID) error 
 		}
 		return nil
 	})
-}
-
-func lookupBuiltinPriceSpec(code string, routes []model.LogicalModelRoute) *model.PriceSpec {
-	lc := strings.ToLower(strings.TrimSpace(code))
-	upstreamIDs := make(map[string]struct{}, len(routes))
-	for _, r := range routes {
-		if id := strings.ToLower(strings.TrimSpace(r.UpstreamModelID)); id != "" {
-			upstreamIDs[id] = struct{}{}
-		}
-	}
-	for _, preset := range BuiltinPresets() {
-		for _, cm := range preset.CuratedModels {
-			if cm.PriceReference == nil {
-				continue
-			}
-			if strings.ToLower(cm.LogicalCode) == lc || strings.ToLower(cm.ID) == lc {
-				return cm.PriceReference
-			}
-			if _, ok := upstreamIDs[strings.ToLower(cm.ID)]; ok {
-				return cm.PriceReference
-			}
-		}
-	}
-	return nil
 }
 
 // LoadModelCandidates loads a logical model (matching by code or legacy alias) and all active (Route, Credential)

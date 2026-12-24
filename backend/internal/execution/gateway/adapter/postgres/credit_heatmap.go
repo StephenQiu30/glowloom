@@ -116,7 +116,7 @@ func (s *Store) CreditHeatmap(ctx context.Context, year int, scope *uuid.UUID) (
 			Joins("JOIN billing.wallet_lot l ON l.id = e.lot_id").
 			Where("e.kind = ? AND l.source_kind = ? AND (?::uuid IS NULL OR e.scope_id = ?) AND e.created_at >= ? AND e.created_at < ?",
 				"issue", "paid", scope, scope, startDay, windowEnd).
-			Group("1")
+			Group("day")
 		dailySub := tx.Table("ai.credit_activity AS e").
 			Select(`(e.created_at AT TIME ZONE 'Asia/Shanghai')::date AS day,
 				sum(e.spent_delta) FILTER(WHERE e.kind='settle') AS spent,
@@ -126,7 +126,7 @@ func (s *Store) CreditHeatmap(ctx context.Context, year int, scope *uuid.UUID) (
 				count(*) FILTER(WHERE e.kind='settle') AS events`).
 			Where("e.created_at >= ? AND e.created_at < ? AND (?::uuid IS NULL OR e.scope_id = ?)",
 				startDay, windowEnd, scope, scope).
-			Group("1")
+			Group("day")
 		if err := tx.Table("generate_series(?::date, ?::date, interval '1 day') AS d(day)",
 			startDay.Format("2006-01-02"), endDay.Format("2006-01-02")).
 			Select(`to_char(d.day, 'YYYY-MM-DD') AS day,
@@ -150,8 +150,8 @@ func (s *Store) CreditHeatmap(ctx context.Context, year int, scope *uuid.UUID) (
 				count(*) AS events`).
 			Where("e.kind = ? AND e.created_at >= ? AND e.created_at < ? AND (?::uuid IS NULL OR e.scope_id = ?)",
 				"settle", startDay, windowEnd, scope, scope).
-			Group("1, 2").
-			Order("1, 2").
+			Group("weekday, hour").
+			Order("weekday, hour").
 			Scan(&out.HourlyMatrix).Error; err != nil {
 			return err
 		}

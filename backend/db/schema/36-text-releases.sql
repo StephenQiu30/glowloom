@@ -739,3 +739,98 @@ BEGIN
 END $catalog_entry$;
 REVOKE ALL ON FUNCTION ai.register_catalog_tariff(uuid,uuid,uuid,text,text,numeric,numeric,numeric,bigint,bigint,boolean,numeric,text[],integer,text[],integer,integer,numeric) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION ai.register_catalog_tariff(uuid,uuid,uuid,text,text,numeric,numeric,numeric,bigint,bigint,boolean,numeric,text[],integer,text[],integer,integer,numeric) TO glowloom_app,glowloom_execution;
+
+-- Import only reviewed shapes. The scheduler cannot approve a purchase or publish.
+CREATE FUNCTION catalog.import_official_tariff(provider_key text, model_key_in text, source_url text, prices jsonb)
+RETURNS text LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog AS $$
+DECLARE
+ u catalog.upstream_model;
+ v catalog.upstream_revision;
+ t catalog.reference_tariff;
+ m catalog.media_profile;
+ p catalog.text_profile;
+ old_rates jsonb;
+ old_revision uuid;
+ previous uuid;
+ evidence uuid := gen_random_uuid();
+ k text;
+ item record;
+ path text[];
+BEGIN
+ IF prices IS NULL OR jsonb_typeof(prices)<>'object' OR EXISTS (
+    SELECT FROM jsonb_each_text(prices) x WHERE value IS NULL OR value !~ '^(0|[1-9][0-9]{0,6})([.][0-9]{1,9})?$'
+    OR (value ~ '^0([.]0+)?$' AND key<>'image.reference')) THEN RAISE EXCEPTION 'invalid official rates'; END IF;
+ SELECT * INTO STRICT u FROM catalog.upstream_model a WHERE a.provider=provider_key AND
+ ((provider_key='volcengine_ark' AND region='cn-beijing' AND source_url='https://docs.volcengine.com/docs/ark/model-pricing'
+   AND base_url='https://ark.cn-beijing.volces.com/api/v3'
+   AND regexp_replace(upstream_id,'-([0-9]+)-([0-9]+)(-[a-z]+)?-[0-9]{6}$','-\1.\2\3')=model_key_in)
+ OR (upstream_id=model_key_in AND
+ ((provider_key='deepseek' AND region='cn' AND base_url='https://api.deepseek.com/v1' AND source_url='https://api-docs.deepseek.com/zh-cn/quick_start/pricing')
+ OR (provider_key='openai' AND region='global' AND base_url='https://api.openai.com/v1' AND source_url='https://developers.openai.com/api/docs/pricing/'))))
+ FOR UPDATE;
+ SELECT r.* INTO STRICT v FROM catalog.upstream_revision r JOIN catalog.reference_tariff a ON a.upstream_revision_id=r.id
+ JOIN catalog.source_evidence s ON s.id=a.source_id WHERE r.upstream_model_id=u.id AND a.service_tier<>'off_peak'
+ ORDER BY s.observed_at DESC,r.snapshot_key DESC LIMIT 1;
+ SELECT * INTO STRICT t FROM catalog.reference_tariff WHERE upstream_revision_id=v.id AND service_tier<>'off_peak';
+ SELECT jsonb_object_agg(metric,rate) INTO old_rates FROM catalog.reference_item WHERE reference_id=t.id;
+ IF old_rates IS NULL OR old_rates - ARRAY(SELECT jsonb_object_keys(prices)) <> '{}'::jsonb
+ OR prices - ARRAY(SELECT jsonb_object_keys(old_rates)) <> '{}'::jsonb THEN RAISE EXCEPTION 'metric mismatch for %',model_key_in; END IF;
+ IF NOT EXISTS(SELECT FROM jsonb_each_text(prices) WHERE value::numeric<>(old_rates->>key)::numeric)
+ AND EXISTS(SELECT FROM catalog.source_evidence WHERE id=t.source_id AND locator LIKE 'sync:%') THEN RETURN 'unchanged'; END IF;
+ previous:=t.id;
+ old_revision:=v.id;
+ v.id:=gen_random_uuid();
+ v.snapshot_key:='sync-'||to_char(clock_timestamp() AT TIME ZONE 'UTC','YYYYMMDDHH24MISSUS');
+ INSERT INTO catalog.source_evidence VALUES(evidence,'tariff',source_url,current_date,'sync:'||u.upstream_id||':'||encode(sha256(convert_to(prices::text,'UTF8')),'hex')||':'||v.snapshot_key);
+ INSERT INTO catalog.upstream_revision SELECT v.*;
+ t.source_id:=evidence;
+ t.upstream_revision_id:=v.id;
+ t.id:=gen_random_uuid();
+ IF t.service_tier='media' THEN
+   SELECT * INTO STRICT m FROM catalog.media_profile WHERE reference_id=previous;
+   m.reference_id:=t.id;
+   m.upstream_revision_id:=v.id;
+   IF m.video_estimate IS NOT NULL THEN
+    IF EXISTS(SELECT FROM jsonb_each_text(prices) WHERE value::numeric<>trunc(value::numeric)) THEN
+     RAISE EXCEPTION 'fractional video rates require a decimal meter';
+    END IF;
+    FOR k IN SELECT jsonb_object_keys(m.video_estimate->'resolutions') LOOP
+     m.video_estimate:=jsonb_set(m.video_estimate,ARRAY['resolutions',k,'cny_per_million_without_video'],to_jsonb((prices->>('video.output.'||k))::numeric::bigint));
+     m.video_estimate:=jsonb_set(m.video_estimate,ARRAY['resolutions',k,'cny_per_million_with_video'],to_jsonb((prices->>('video.reference.'||k))::numeric::bigint));
+    END LOOP;
+   ELSIF m.image_tariff->>'meter'='ark_image_pixels_v1' THEN
+    m.image_tariff:=jsonb_set(m.image_tariff,'{image,reference_unit_price}',prices->'image.reference');
+    FOREACH k IN ARRAY ARRAY['tiers','layer_tiers'] LOOP
+     FOR item IN SELECT * FROM jsonb_array_elements(m.image_tariff#>ARRAY['image',k]) WITH ORDINALITY LOOP
+      path:=ARRAY['image',k,(item.ordinality-1)::text,'unit_price'];
+      m.image_tariff:=jsonb_set(m.image_tariff,path,prices->((CASE WHEN k='tiers' THEN 'image.output.' ELSE 'image.layer.' END)||(item.value->>'max_pixels')));
+     END LOOP;
+    END LOOP;
+   ELSE RAISE EXCEPTION 'unsupported media tariff'; END IF;
+   INSERT INTO catalog.reference_tariff SELECT t.*;
+   INSERT INTO catalog.media_profile SELECT m.*;
+ ELSE
+   SELECT * INTO STRICT p FROM catalog.text_profile WHERE upstream_revision_id=old_revision;
+   p.upstream_revision_id:=v.id;
+   INSERT INTO catalog.text_profile SELECT p.*;
+   t.input_rate:=(prices->>'input')::numeric;
+   t.cached_rate:=(prices->>'cached_input')::numeric;
+   t.output_rate:=(prices->>'output')::numeric;
+   IF t.service_tier='standard_context' THEN
+    IF t.text_tiers#>>'{1,from_input}' IS DISTINCT FROM '272001' THEN RAISE EXCEPTION 'unknown boundary'; END IF;
+    SELECT jsonb_agg(value||jsonb_build_object('input',prices->(prefix||'input'),'output',prices->(prefix||'output'),
+      'cache_read',prices->(prefix||'cached_input'),'cache_write',prices->(prefix||'cache_write')) ORDER BY n)
+    INTO t.text_tiers FROM (SELECT value,n,CASE WHEN n=1 THEN '' ELSE 'long.' END prefix
+      FROM jsonb_array_elements(t.text_tiers) WITH ORDINALITY a(value,n)) tiers;
+   END IF;
+   INSERT INTO catalog.reference_tariff SELECT t.*;
+   IF t.service_tier='deepseek_cn_through_2027' THEN
+    INSERT INTO catalog.reference_tariff VALUES(gen_random_uuid(),v.id,evidence,'off_peak',t.currency,
+     (prices->>'off_peak.input')::numeric,(prices->>'off_peak.cached_input')::numeric,(prices->>'off_peak.output')::numeric,NULL);
+   END IF;
+ END IF;
+ IF (SELECT jsonb_object_agg(metric,rate) FROM catalog.reference_item WHERE reference_id=t.id)
+ IS DISTINCT FROM (SELECT jsonb_object_agg(key,value::numeric) FROM jsonb_each_text(prices)) THEN RAISE EXCEPTION 'rate projection mismatch'; END IF;
+ RETURN 'review';
+END $$;
+REVOKE ALL ON FUNCTION catalog.import_official_tariff(text,text,text,jsonb) FROM PUBLIC;
