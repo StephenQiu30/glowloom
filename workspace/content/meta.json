@@ -2,11 +2,11 @@
   "title": "织光知识库",
   "pages": [
     "index",
-    "01-ai-gateway",
-    "02-agent-runtime",
-    "03-canvas-service",
-    "04-backend-core",
-    "operations",
-    "templates"
+    "01-AI网关",
+    "02-Agent运行时",
+    "03-Canvas画布服务",
+    "04-Go核心服务",
+    "05-运维与治理",
+    "06-文档模板"
   ]
 }

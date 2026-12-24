@@ -225,7 +225,7 @@ Media Tool 提供[深度引用的清理判定](../../archive/legacy-docs/design/
 
 #### 7.4 Go 单体与 Canvas / Agent 的 RPC 集成设计
 
-[CanvasLifecycle](../../../backend/api/proto/glowloom/canvas/lifecycle.proto) 处理独立画布生命周期。Canvas 经 [CanvasAuthority](../../../backend/api/proto/glowloom/canvas/authority.proto) 向 Backend 回查权限。计算候选的 CanvasRuntime 不负责业务提交。具体合同见[设计59](../03-canvas-service/01-独立Canvas服务架构设计.md)。
+[CanvasLifecycle](../../../backend/api/proto/glowloom/canvas/lifecycle.proto) 处理独立画布生命周期。Canvas 经 [CanvasAuthority](../../../backend/api/proto/glowloom/canvas/authority.proto) 向 Backend 回查权限。计算候选的 CanvasRuntime 不负责业务提交。具体合同见[设计59](../03-Canvas画布服务/01-独立Canvas服务架构设计.md)。
 
 ##### 7.4.1 RPC 协议与工具链选型（已确认：方案 A）
 
@@ -249,7 +249,7 @@ Compose 使用 Canvas gRPC `:4402`。Fastify 通过 `:4400` 提供 HTTP 健康�
 
 ##### 7.4.3 Go ↔ Agent 双向 RPC 合同
 
-Go 调 Agent 的 gRPC 入口和 `StreamRunEvents` 契约，以及 Agent 调 Go 使用的 gRPC、MCP 和模型网关，由 [Agent 运行设计](../02-agent-runtime/01-Pi架构与技术选型设计.md#73-跨服务协议设计已确认方向字段细化为设计建议)维护。浏览器继续使用对外 HTTP 与 SSE。
+Go 调 Agent 的 gRPC 入口和 `StreamRunEvents` 契约，以及 Agent 调 Go 使用的 gRPC、MCP 和模型网关，由 [Agent 运行设计](../02-Agent运行时/01-Pi架构与技术选型设计.md#73-跨服务协议设计已确认方向字段细化为设计建议)维护。浏览器继续使用对外 HTTP 与 SSE。
 
 #### 7.6 精简后的部署与开发拓扑
 

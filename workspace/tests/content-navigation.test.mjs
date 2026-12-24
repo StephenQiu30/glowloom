@@ -36,7 +36,7 @@ test('modular index covers all active module documents', async () => {
   const home = await readFile(join(root, 'index.mdx'), 'utf8');
   const entries = await readdir(root, { withFileTypes: true });
   const moduleDirs = entries
-    .filter((e) => e.isDirectory() && /^\d{2}-/.test(e.name))
+    .filter((e) => e.isDirectory() && /^\d{2}-/.test(e.name) && !e.name.endsWith('文档模板'))
     .map((e) => e.name)
     .sort();
   assert.ok(moduleDirs.length > 0, 'at least one numbered module directory must exist');
