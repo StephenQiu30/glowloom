@@ -275,6 +275,7 @@ type PublishedMedia struct {
 
 // PublishedTerms carries the approved terms for one model capability.
 type PublishedTerms struct {
+	AdminSummary   string          `json:"-"`
 	PublishedChat  *PublishedChat  `json:"published_chat,omitempty"`
 	PublishedMedia *PublishedMedia `json:"published_media,omitempty"`
 }

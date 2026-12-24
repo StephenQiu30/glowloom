@@ -152,7 +152,7 @@ func projectMediaRates(m domain.Model, purchase domain.Price, items []MediaRate)
 		if err != nil {
 			return nil, err
 		}
-		rates = append(rates, MediaRate{Metric: item.Metric, Sale: sale, Purchase: cost})
+		rates = append(rates, MediaRate{Original: item.Sale, Metric: item.Metric, Sale: sale, Purchase: cost})
 	}
 	if len(rates) == 0 {
 		return nil, domain.ErrUnavailable
@@ -162,6 +162,7 @@ func projectMediaRates(m domain.Model, purchase domain.Price, items []MediaRate)
 
 // MediaRate pairs the sale and purchase rates for one approved meter.
 type MediaRate struct {
+	Original string `json:"-" gorm:"-"`
 	Metric   string `json:"metric" binding:"required"`
 	Sale     string `json:"sale" binding:"required"`
 	Purchase string `json:"purchase" binding:"required"`

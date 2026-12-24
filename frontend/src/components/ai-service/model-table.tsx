@@ -222,7 +222,7 @@ export function ModelTable({
     },
     {
       id: "price",
-      header: "基准单价",
+      header: "原价 × 倍率",
       cell: ({
         row: {
           original: { m },

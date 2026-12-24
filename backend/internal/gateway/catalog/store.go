@@ -689,7 +689,7 @@ func (s *Store) loadLogicalModels(ctx context.Context, query *gorm.DB, onlyAvail
 			"r.enabled", "r.upstream_delisted", "r.purchase_price_json AS purchase_json",
 			"r.created_at", "r.updated_at",
 		).
-		Joins("JOIN ai.channel ch ON ch.id = r.channel_id").
+		Joins("JOIN ai.channel ch ON ch.id = r.channel_id AND ch.deleted_at IS NULL").
 		Joins("LEFT JOIN ai.direct_text_candidate dt ON dt.route_id=r.id").Joins("LEFT JOIN ai.direct_media_candidate dm ON dm.route_id=r.id").Where("r.revision_id IN ? AND r.upstream_delisted = ?", revIDs, false).
 		Order("r.priority ASC, r.weight DESC, r.created_at ASC").
 		Scan(&rRows).Error
@@ -776,6 +776,9 @@ func (s *Store) loadLogicalModels(ctx context.Context, query *gorm.DB, onlyAvail
 				m.Routes[j].PurchasePrice = nil
 			}
 			continue
+		}
+		if m.PublishedTerms.AdminSummary != "" {
+			m.CreditSummary = m.PublishedTerms.AdminSummary
 		}
 		m.CanToggle = m.ToggleBlockedReason == ""
 		m.EnableSkipReason, m.DisableSkipReason = m.ToggleBlockedReason, m.ToggleBlockedReason

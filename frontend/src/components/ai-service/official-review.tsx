@@ -147,7 +147,7 @@ export function OfficialReview({
               <TableRow>
                 <TableHead>计费项</TableHead>
                 <TableHead>采购（元）</TableHead>
-                <TableHead>销售（元）</TableHead>
+                <TableHead>采购价 × {multiplier}（元）</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
