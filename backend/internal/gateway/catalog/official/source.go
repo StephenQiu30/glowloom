@@ -141,6 +141,8 @@ func parse(provider string, source io.Reader) (book, error) {
 				return nil, errors.New("unknown peak schedule")
 			}
 			err = deepRows(prices, rows)
+		case provider == open && standard(table) && header == "Model|Modality|Input|Output|Cachedinput":
+			err = openImageRows(prices, rows[1:])
 		case provider == open && standard(table) && strings.Join(rows[1], "|") == "Model|Input|Output|Cachedinput|30mwrite|12hwrite":
 			if !strings.Contains(content(doc), "272,000inputtokens") {
 				return nil, errors.New("unknown context boundary")

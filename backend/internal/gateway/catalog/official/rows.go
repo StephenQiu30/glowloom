@@ -157,3 +157,32 @@ func contextRows(b book, rows [][]string) error {
 	}
 	return nil
 }
+
+// Standard Images pricing has a model cell spanning the Image and Text rows.
+// Do not merge a cached input or an input image into the text-to-image price.
+func openImageRows(b book, rows [][]string) error {
+	for i := 0; i < len(rows); i++ {
+		r := rows[i]
+		if r[0] != "gpt-image-2.6-sunburst" && r[0] != "gpt-image-2.6-flare" {
+			continue
+		}
+		if len(r) != 5 || r[1] != "Image" || i+1 >= len(rows) {
+			return errShape
+		}
+		i++
+		text := rows[i]
+		if len(text) != 4 || text[0] != "Text" || text[2] != "-" {
+			return errShape
+		}
+		for key, value := range map[string]string{"input": text[1], "output": r[3], "image_input": r[2], "cached_input": text[3], "cached_image_input": r[4]} {
+			price, ok := strings.CutPrefix(value, "$")
+			if !ok {
+				return errShape
+			}
+			if err := b.add(r[0], key, price); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}

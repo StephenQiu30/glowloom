@@ -1,11 +1,13 @@
 package official
 
 import (
-	"github.com/jackc/pgx/v5"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/jackc/pgx/v5"
 )
 
 func TestSamples(t *testing.T) {
@@ -23,7 +25,7 @@ func TestSamples(t *testing.T) {
 		if e != nil {
 			t.Error(k, e)
 		}
-		if len(b) != map[string]int{ark: 9, deep: 2, open: 2}[k] {
+		if len(b) != map[string]int{ark: 9, deep: 2, open: 4}[k] {
 			t.Fatalf("%s missing rates", k)
 		}
 		if dsn := os.Getenv("GLOWLOOM_TEST_AI_REBUILD_DSN"); dsn != "" {
@@ -108,5 +110,58 @@ func TestChangedReference(t *testing.T) {
 	}
 	if _, err := tx.Exec(ctx, query, sources[deep], `{"input":"1"}`); err == nil {
 		t.Fatal("missing metrics accepted")
+	}
+}
+
+func TestStandardImageModalities(t *testing.T) {
+	const table = `<table><tr><th>Model</th><th>Modality</th><th>Input</th><th>Output</th><th>Cached input</th></tr><tr><td rowspan="2">gpt-image-2.6-flare</td><td>Image</td><td>$8</td><td>$30</td><td>$2</td></tr><tr><td>Text</td><td>$5</td><td>-</td><td>$1.25</td></tr></table>`
+	const standard = `<div data-value="standard">` + table + `</div>`
+	doc := standard + `<div data-value="batch">` + strings.ReplaceAll(table, "$8", "$4") + `</div>`
+	b, err := parse(open, strings.NewReader(doc))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := rates{"image_input": "8", "input": "5", "output": "30", "cached_input": "1.25", "cached_image_input": "2"}
+	if !maps.Equal(b["gpt-image-2.6-flare"], want) {
+		t.Fatal(b)
+	}
+	for _, bad := range []string{strings.ReplaceAll(standard, "$5", "€5"), strings.ReplaceAll(standard, "Text", "Image"), standard + standard} {
+		if _, err := parse(open, strings.NewReader(bad)); err == nil {
+			t.Fatal("ambiguous image rates accepted")
+		}
+	}
+}
+
+func TestImageReferenceChangeDoesNotMixInputTypes(t *testing.T) {
+	dsn := os.Getenv("GLOWLOOM_TEST_AI_REBUILD_DSN")
+	if dsn == "" {
+		t.Skip()
+	}
+	ctx := t.Context()
+	db, err := pgx.Connect(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close(ctx)
+	tx, err := db.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx)
+	const query = "select catalog.import_official_tariff('openai','gpt-image-2.6-flare',$1,$2::jsonb)"
+	const sample = `{"input":"5","output":"30","image_input":"8.123","cached_input":"1.25","cached_image_input":"2"}`
+	for _, want := range []string{"review", "unchanged"} {
+		var got string
+		if err := tx.QueryRow(ctx, query, sources[open], sample).Scan(&got); err != nil || got != want {
+			t.Fatal(got, err)
+		}
+	}
+	var textRate, imageRate string
+	err = tx.QueryRow(ctx, `select image_tariff->>'unit_price',image_tariff#>>'{official_input_rates,image_input}' from catalog.media_profile m join catalog.upstream_revision v on m.upstream_revision_id=v.id join catalog.upstream_model u on u.id=v.upstream_model_id where upstream_id='gpt-image-2.6-flare' order by snapshot_key desc limit 1`).Scan(&textRate, &imageRate)
+	if err != nil || textRate != "5" || imageRate != "8.123" {
+		t.Fatal(textRate, imageRate, err)
+	}
+	if _, err = tx.Exec(ctx, query, sources[open], `{"input":"5","output":"30"}`); err == nil {
+		t.Fatal("incomplete tariff accepted")
 	}
 }

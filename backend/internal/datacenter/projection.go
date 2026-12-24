@@ -12,19 +12,20 @@ import (
 )
 
 type publicationRow struct {
-	ID            int64       `gorm:"column:id;primaryKey;->"`
-	AsOf          clause.Expr `gorm:"column:as_of"`
-	MetricVersion string      `gorm:"column:metric_version"`
+	ID            int64     `gorm:"column:id;primaryKey;->"`
+	AsOf          time.Time `gorm:"column:as_of"`
+	MetricVersion string    `gorm:"column:metric_version"`
 }
 
 func (publicationRow) TableName() string { return "data_center.publication" }
 
 // tryLockPublication acquires a PostgreSQL transaction-scoped advisory lock;
 // GORM query builders have no typed primitive for pg_try_advisory_xact_lock.
-func tryLockPublication(tx *gorm.DB) (bool, error) {
+func tryLockPublication(tx *gorm.DB) (bool, time.Time, error) {
 	var acquired bool
-	err := tx.Raw("SELECT pg_try_advisory_xact_lock(724901883)").Scan(&acquired).Error
-	return acquired, err
+	var asOf time.Time
+	err := tx.Raw("SELECT pg_try_advisory_xact_lock(724901883), transaction_timestamp()").Row().Scan(&acquired, &asOf)
+	return acquired, asOf, err
 }
 
 // applyFactSnapshot executes PostgreSQL's MATERIALIZED CTE + data-modifying
@@ -48,7 +49,7 @@ func Publish(ctx context.Context, db *gorm.DB) error {
 	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
 	return db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		acquired, err := tryLockPublication(tx)
+		acquired, asOf, err := tryLockPublication(tx)
 		if err != nil || !acquired {
 			return err
 		}
@@ -61,10 +62,7 @@ func Publish(ctx context.Context, db *gorm.DB) error {
 		if check.Error != nil || check.RowsAffected > 0 {
 			return check.Error
 		}
-		pub := publicationRow{
-			AsOf:          gorm.Expr("transaction_timestamp()"),
-			MetricVersion: Version,
-		}
+		pub := publicationRow{AsOf: asOf, MetricVersion: Version}
 		if err := tx.Clauses(clause.Returning{Columns: []clause.Column{{Name: "id"}}}).Create(&pub).Error; err != nil {
 			return err
 		}

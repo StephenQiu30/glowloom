@@ -7,6 +7,16 @@ x-canvas-credentials: &canvas-credentials
   GLOWLOOM_CANVAS_SERVICE_TOKEN: ${GLOWLOOM_CANVAS_SERVICE_TOKEN:?Set the Backend-to-Canvas lifecycle token}
 
 services:
+  catalog-sync:
+    profiles: ["catalog"]
+    image: glowloom/backend:latest
+    entrypoint: ["/usr/local/bin/catalog-sync"]
+    command: ["-apply", "-interval", "24h"]
+    restart: unless-stopped
+    read_only: true
+    environment:
+      GLOWLOOM_CATALOG_DSN: ${GLOWLOOM_CATALOG_DSN:-}
+
   workspace:
     container_name: glowloom-workspace
     build:

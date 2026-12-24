@@ -751,6 +751,7 @@ DECLARE
  p catalog.text_profile;
  old_rates jsonb;
  old_revision uuid;
+ image_inputs jsonb;
  previous uuid;
  evidence uuid := gen_random_uuid();
  k text;
@@ -773,15 +774,27 @@ BEGIN
  ORDER BY s.observed_at DESC,r.snapshot_key DESC LIMIT 1;
  SELECT * INTO STRICT t FROM catalog.reference_tariff WHERE upstream_revision_id=v.id AND service_tier<>'off_peak';
  SELECT jsonb_object_agg(metric,rate) INTO old_rates FROM catalog.reference_item WHERE reference_id=t.id;
+ -- Only text input and image output are executable in the text2image driver.
+ -- Retain the other official dimensions for audit and change detection.
+ IF provider_key='openai' AND t.service_tier='media' THEN
+   SELECT * INTO STRICT m FROM catalog.media_profile WHERE reference_id=t.id;
+   IF m.image_tariff->>'meter' IS DISTINCT FROM 'image_tokens_v1'
+      OR NOT (prices ?& ARRAY['image_input','cached_input','cached_image_input']) THEN
+     RAISE EXCEPTION 'incomplete image modalities';
+   END IF;
+   image_inputs:=prices - ARRAY['input','output'];
+   prices:=prices - ARRAY['cached_input','image_input','cached_image_input'];
+ END IF;
  IF old_rates IS NULL OR old_rates - ARRAY(SELECT jsonb_object_keys(prices)) <> '{}'::jsonb
  OR prices - ARRAY(SELECT jsonb_object_keys(old_rates)) <> '{}'::jsonb THEN RAISE EXCEPTION 'metric mismatch for %',model_key_in; END IF;
  IF NOT EXISTS(SELECT FROM jsonb_each_text(prices) WHERE value::numeric<>(old_rates->>key)::numeric)
+ AND (image_inputs IS NULL OR image_inputs=m.image_tariff->'official_input_rates' AND m.image_tariff ? 'official_input_rates')
  AND EXISTS(SELECT FROM catalog.source_evidence WHERE id=t.source_id AND locator LIKE 'sync:%') THEN RETURN 'unchanged'; END IF;
  previous:=t.id;
  old_revision:=v.id;
  v.id:=gen_random_uuid();
  v.snapshot_key:='sync-'||to_char(clock_timestamp() AT TIME ZONE 'UTC','YYYYMMDDHH24MISSUS');
- INSERT INTO catalog.source_evidence VALUES(evidence,'tariff',source_url,current_date,'sync:'||u.upstream_id||':'||encode(sha256(convert_to(prices::text,'UTF8')),'hex')||':'||v.snapshot_key);
+ INSERT INTO catalog.source_evidence VALUES(evidence,'tariff',source_url,current_date,'sync:'||u.upstream_id||':'||encode(sha256(convert_to((prices||coalesce(image_inputs,'{}'::jsonb))::text,'UTF8')),'hex')||':'||v.snapshot_key);
  INSERT INTO catalog.upstream_revision SELECT v.*;
  t.source_id:=evidence;
  t.upstream_revision_id:=v.id;
@@ -806,6 +819,8 @@ BEGIN
       m.image_tariff:=jsonb_set(m.image_tariff,path,prices->((CASE WHEN k='tiers' THEN 'image.output.' ELSE 'image.layer.' END)||(item.value->>'max_pixels')));
      END LOOP;
     END LOOP;
+   ELSIF image_inputs IS NOT NULL THEN
+    m.image_tariff:=m.image_tariff||jsonb_build_object('unit_price',prices->'input','output_token_price',prices->'output','official_input_rates',image_inputs);
    ELSE RAISE EXCEPTION 'unsupported media tariff'; END IF;
    INSERT INTO catalog.reference_tariff SELECT t.*;
    INSERT INTO catalog.media_profile SELECT m.*;
