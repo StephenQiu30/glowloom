@@ -36,27 +36,42 @@ func (s *Store) ModelReferences(ctx context.Context, req DiscoveryRequest, model
 	}
 	// Select the latest dated reference before checking retirement. Older
 	// references cannot reappear when the current snapshot reaches its cutoff.
-	err := s.db.WithContext(ctx).Raw(`SELECT DISTINCT ON (m.id)
- m.upstream_id,m.display_name,m.protocol,p.payload->'modes' AS modes,pr.context_tokens,pr.max_output_tokens,pr.supports_stream,
- pr.supports_tools,pr.supports_images,t.service_tier,t.currency,t.input_rate,t.cached_rate,t.output_rate,
- src.url AS source,coalesce(r.retire_at<=clock_timestamp(),false) OR
- (m.protocol IN ('ark_image','ark_video','openai_image') AND p.payload->>'lifecycle' IS DISTINCT FROM 'active') AS retired
- FROM catalog.upstream_model m
- JOIN catalog.upstream_revision r ON r.upstream_model_id=m.id
- LEFT JOIN catalog.text_profile pr ON pr.upstream_revision_id=r.id
- LEFT JOIN catalog.media_profile f ON f.upstream_revision_id=r.id
- LEFT JOIN catalog.model_preset p ON p.preset_version_id=f.preset_version_id AND p.model_key=f.model_key
- JOIN catalog.reference_tariff t ON t.upstream_revision_id=r.id
- JOIN catalog.source_evidence src ON src.id=t.source_id
- JOIN catalog.source_evidence doc ON doc.id=r.source_id
- WHERE m.provider=? AND m.base_url=? AND (
-   (m.provider='deepseek' AND m.region='cn' AND m.protocol='openai_chat' AND t.service_tier='deepseek_cn_through_2027' AND pr.upstream_revision_id IS NOT NULL) OR
-   (m.provider='openai' AND m.region='global' AND m.protocol='openai_chat' AND t.service_tier IN ('standard','standard_context') AND pr.upstream_revision_id IS NOT NULL) OR
-   (m.provider='openai' AND m.region='global' AND m.protocol='openai_image' AND t.service_tier='media' AND t.id=f.reference_id AND m.upstream_id=p.payload->>'provider_model_id') OR
-   (m.provider='volcengine_ark' AND m.region='cn-beijing' AND m.protocol IN ('ark_image','ark_video')
-    AND t.service_tier='media' AND t.id=f.reference_id AND m.upstream_id=p.payload->>'provider_model_id'
-    AND m.protocol='ark_'||split_part(p.payload->>'capability','.',1)))
- ORDER BY m.id,doc.observed_at DESC,src.observed_at DESC,r.retire_at NULLS LAST,r.id,t.id`, req.PresetID, endpoint).Scan(&rows).Error
+	err := s.db.WithContext(ctx).
+		Table("catalog.upstream_model AS m").
+		Select(
+			"DISTINCT ON (m.id) m.upstream_id",
+			"m.display_name",
+			"m.protocol",
+			"p.payload->'modes' AS modes",
+			"pr.context_tokens",
+			"pr.max_output_tokens",
+			"pr.supports_stream",
+			"pr.supports_tools",
+			"pr.supports_images",
+			"t.service_tier",
+			"t.currency",
+			"t.input_rate",
+			"t.cached_rate",
+			"t.output_rate",
+			"src.url AS source",
+			"coalesce(r.retire_at<=clock_timestamp(),false) OR (m.protocol IN ('ark_image','ark_video','openai_image') AND p.payload->>'lifecycle' IS DISTINCT FROM 'active') AS retired",
+		).
+		Joins("JOIN catalog.upstream_revision r ON r.upstream_model_id = m.id").
+		Joins("LEFT JOIN catalog.text_profile pr ON pr.upstream_revision_id = r.id").
+		Joins("LEFT JOIN catalog.media_profile f ON f.upstream_revision_id = r.id").
+		Joins("LEFT JOIN catalog.model_preset p ON p.preset_version_id = f.preset_version_id AND p.model_key = f.model_key").
+		Joins("JOIN catalog.reference_tariff t ON t.upstream_revision_id = r.id").
+		Joins("JOIN catalog.source_evidence src ON src.id = t.source_id").
+		Joins("JOIN catalog.source_evidence doc ON doc.id = r.source_id").
+		Where("m.provider = ? AND m.base_url = ?", req.PresetID, endpoint).
+		Where(
+			"(m.provider='deepseek' AND m.region='cn' AND m.protocol='openai_chat' AND t.service_tier='deepseek_cn_through_2027' AND pr.upstream_revision_id IS NOT NULL) OR " +
+				"(m.provider='openai' AND m.region='global' AND m.protocol='openai_chat' AND t.service_tier IN ('standard','standard_context') AND pr.upstream_revision_id IS NOT NULL) OR " +
+				"(m.provider='openai' AND m.region='global' AND m.protocol='openai_image' AND t.service_tier='media' AND t.id=f.reference_id AND m.upstream_id=p.payload->>'provider_model_id') OR " +
+				"(m.provider='volcengine_ark' AND m.region='cn-beijing' AND m.protocol IN ('ark_image','ark_video') AND t.service_tier='media' AND t.id=f.reference_id AND m.upstream_id=p.payload->>'provider_model_id' AND m.protocol='ark_'||split_part(p.payload->>'capability','.',1))",
+		).
+		Order("m.id, doc.observed_at DESC, src.observed_at DESC, r.retire_at NULLS LAST, r.id, t.id").
+		Scan(&rows).Error
 	if err != nil {
 		return nil, err
 	}
