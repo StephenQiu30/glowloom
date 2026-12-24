@@ -8,10 +8,8 @@ import { InspirationGallery } from "@/components/inspiration/gallery";
 import { ReferenceCover } from "@/components/inspiration/reference-cover";
 import type { CreationType } from "@/components/generation/creation-types";
 import { Button } from "@/components/ui/button";
-import { CardContent, CardHeader, CardTitle, Card } from "@/components/ui/card";
 
 import { HomeCreation } from "./home-creation";
-import "./home-page.css";
 
 const destinations = [
   {
@@ -94,20 +92,13 @@ export function HomePage({
           <div className="home-destination-grid">
             <Link
               href="/explore"
-              className="group/explore rounded-2xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              className="home-feature rounded-2xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
             >
-              <Card className="home-feature h-full gap-0 rounded-2xl bg-(--surface-1) py-0 transition-colors group-hover/explore:bg-(--surface-2)">
-                <CardContent className="relative min-h-0 flex-1 bg-muted px-0">
-                  <ReferenceCover image="amber-perfume" loading="lazy" />
-                </CardContent>
-                <CardHeader className="flex items-center justify-between gap-3 border-t border-border/50 px-4 py-3">
-                  <CardTitle className="text-sm">探索创作灵感</CardTitle>
-                  <ArrowUpRight
-                    aria-hidden="true"
-                    className="size-4 shrink-0"
-                  />
-                </CardHeader>
-              </Card>
+              <ReferenceCover image="amber-perfume" />
+              <span className="absolute inset-x-0 bottom-0 flex items-center justify-between bg-linear-to-t from-black/80 to-transparent px-5 pt-12 pb-4 text-lg font-medium text-white">
+                探索创作灵感
+                <ArrowUpRight aria-hidden="true" className="size-5" />
+              </span>
             </Link>
             <ul className="home-destination-links">
               {destinations.map((destination) => (

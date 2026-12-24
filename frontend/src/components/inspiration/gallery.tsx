@@ -6,7 +6,6 @@ import styles from "./explore-gallery.module.css";
 import { useId, useRef, useState, type ReactNode } from "react";
 import { Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { CardHeader, CardTitle, CardContent, Card } from "@/components/ui/card";
 
 import {
   InputGroup,
@@ -151,7 +150,7 @@ export function InspirationGallery({ searchQuery }: { searchQuery?: string }) {
   );
   return (
     <section className="inspiration" aria-labelledby="gallery-title">
-      <div className="workspace-section-heading">
+      <div className="sr-only">
         <h2 id="gallery-title">创作精选</h2>
       </div>
       <Tabs
@@ -200,23 +199,28 @@ export function InspirationGallery({ searchQuery }: { searchQuery?: string }) {
   );
 }
 
-function ReferenceGrid({ items }: { items: Preview[] }) {
+function ReferenceGrid({ items }: { items: typeof homeWorks }) {
   return (
     <div className="inspiration-grid">
-      {items.map((w) => (
+      {items.map((w, index) => (
         <InspirationPreview key={w.title} item={w}>
           <Button
             variant="ghost"
-            className="group/work block h-full min-w-0 rounded-xl p-0 text-start whitespace-normal"
+            aria-label={w.title}
+            className="work-card group/work"
           >
-            <Card className="h-full w-full gap-2">
-              <CardContent className="work-cover bg-muted motion-safe:[&_img]:transition-transform motion-safe:group-hover/work:[&_img]:scale-[1.025]">
-                <ReferenceCover image={w.image} loading="lazy" />
-              </CardContent>
-              <CardHeader>
-                <CardTitle className="text-sm break-words">{w.title}</CardTitle>
-              </CardHeader>
-            </Card>
+            <span className="work-cover bg-muted motion-safe:[&_img]:transition-transform motion-safe:group-hover/work:[&_img]:scale-[1.025]">
+              <ReferenceCover
+                image={w.image}
+                loading={index === 0 ? "eager" : "lazy"}
+              />
+            </span>
+            <span className="work-caption">
+              <span className="truncate text-sm font-medium">{w.title}</span>
+              <span className="truncate text-xs text-muted-foreground">
+                {w.categories.join(" · ")}
+              </span>
+            </span>
           </Button>
         </InspirationPreview>
       ))}

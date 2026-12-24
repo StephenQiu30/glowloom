@@ -9,6 +9,7 @@
 @import "./styles/composer.css";
 @import "./styles/creation-flows.css";
 @import "./styles/resources.css";
+@import "./_components/home-page.css";
 
 @custom-variant dark (&:is(.dark *));
 

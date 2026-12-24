@@ -113,7 +113,7 @@ function LoadingBody({ layout }: { layout: Exclude<LoadingLayout, "canvas"> }) {
       return (
         <div className="home-page min-h-full">
           <div className="creation-hero flex flex-col items-center">
-            <Skeleton className="mb-4 h-9 w-64 max-w-full rounded-xl md:mb-6 md:h-10 md:w-80" />
+            <Skeleton className="mb-4 h-[calc(var(--home-title-size)*var(--ui-leading-display))] w-64 max-w-full rounded-xl md:mb-6 md:w-80" />
             <div
               aria-hidden="true"
               className="creation-toggle flex items-center rounded-full border border-border/50 bg-secondary/75"
@@ -121,16 +121,18 @@ function LoadingBody({ layout }: { layout: Exclude<LoadingLayout, "canvas"> }) {
               <Skeleton className="h-full flex-1 rounded-full bg-card/90" />
               <Skeleton className="h-full flex-1 rounded-full bg-transparent" />
             </div>
-            <CreationComposerSkeleton />
+            <div className="creation-stage">
+              <CreationComposerSkeleton className="max-md:min-h-[12.375rem]" />
+            </div>
           </div>
           <div className="home-destinations">
             <div className="workspace-section-heading">
               <Skeleton className="h-6 w-24 rounded-md" />
-              <Skeleton className="h-5 w-20 rounded-md" />
+              <Skeleton className="h-8 w-20 rounded-md max-md:h-11" />
             </div>
             <div className="home-destination-grid">
-              <div className="home-feature flex flex-col justify-end border border-border/50 bg-card/60 p-6">
-                <Skeleton className="h-5 w-32 rounded-md" />
+              <div className="home-feature flex flex-col justify-end p-5">
+                <Skeleton className="h-5 w-32 rounded-md bg-background/70" />
               </div>
               <div className="home-destination-links">
                 {placeholderRows.map((index) => (
@@ -146,15 +148,22 @@ function LoadingBody({ layout }: { layout: Exclude<LoadingLayout, "canvas"> }) {
             </div>
           </div>
           <div className="inspiration">
-            <div className="workspace-section-heading">
-              <Skeleton className="h-6 w-24 rounded-md" />
-              <Skeleton className="h-4 w-20 rounded-md" />
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-(--product-floating-inset) pb-3">
+              <div className="flex min-w-0 flex-[1_1_32rem] gap-3">
+                {placeholderRows.map((index) => (
+                  <Skeleton key={index} className="h-8 w-20 rounded-full" />
+                ))}
+              </div>
+              <Skeleton className="ml-auto h-(--ui-control-size-default) w-full rounded-xl max-md:h-8 @min-[52rem]/home-page:w-60" />
             </div>
             <div className="inspiration-grid">
               {placeholderRows.map((index) => (
-                <div key={index} className="grid min-w-0 gap-2">
+                <div key={index} className="work-card">
                   <Skeleton className="work-cover" />
-                  <Skeleton className="h-4 w-2/3 rounded-md" />
+                  <div className="work-caption">
+                    <Skeleton className="h-5 w-2/3" />
+                    <Skeleton className="h-(--ui-leading-caption) w-2/5" />
+                  </div>
                 </div>
               ))}
             </div>

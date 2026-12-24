@@ -3,7 +3,7 @@
 .inspiration-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 24px 16px;
+  gap: 1rem 0.5rem;
 }
 @container home-page (width < 56rem) {
   .inspiration-grid {
@@ -20,9 +20,28 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+.inspiration-grid .work-card {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: start;
+  min-width: 0;
+  height: auto;
+  padding: 0;
+  gap: 0;
+  border: none;
+  border-radius: var(--radius-xl);
+  overflow: hidden;
+  text-align: start;
+}
+.work-caption {
+  display: grid;
+  gap: var(--spacing);
+  padding: calc(var(--spacing) * 3) clamp(var(--spacing), 1cqi, 1rem);
+}
 .work-cover {
   position: relative;
-  aspect-ratio: 3/2;
+  aspect-ratio: 16 / 9;
   overflow: hidden;
   border-radius: 12px;
 }
@@ -277,9 +296,7 @@
     min-width: var(--ui-control-size-touch);
     min-height: var(--ui-control-size-touch);
   }
-  .inspiration-grid {
-    gap: 24px 12px;
-  }
+
   .explore-search {
     flex: 1;
     min-width: 120px;
