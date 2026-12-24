@@ -7,16 +7,15 @@ import {
   CreditModeToggle,
   type CreditCalendarMode,
 } from "@/components/insights/credit-activity-calendar";
-import {
-  Panel,
-  ReadState,
-  useInsightIdentity,
-} from "@/components/insights/shared";
+import { Panel, useInsightIdentity } from "@/components/insights/shared";
 import { useInsightRead } from "@/components/insights/use-insight-read";
 import {
   NativeSelect,
   NativeSelectOption,
 } from "@/components/ui/native-select";
+import { CircleAlert } from "lucide-react";
+import { Alert, AlertAction, AlertTitle } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { creditCalendar } from "./credit-calendar";
 
@@ -107,9 +106,24 @@ export function CreditActivity() {
     getPersonalCreditActivity({ year }, { signal }),
   );
   return (
-    <section className="min-w-0" aria-label="个人积分活动">
+    <section
+      className="personal-credit-activity min-w-0"
+      aria-label="个人积分活动"
+    >
       {read.error ? (
-        <ReadState error={read.error} retry={read.refresh} />
+        <Alert className="min-h-11 items-center">
+          <CircleAlert aria-hidden="true" />
+          <AlertTitle>
+            {read.error === "forbidden"
+              ? "无权查看个人积分消耗"
+              : "个人积分消耗读取失败"}
+          </AlertTitle>
+          <AlertAction>
+            <Button size="sm" variant="secondary" onClick={read.refresh}>
+              重试
+            </Button>
+          </AlertAction>
+        </Alert>
       ) : read.data ? (
         <PersonalActivityCard
           key={read.data.year}
@@ -120,7 +134,23 @@ export function CreditActivity() {
           onMode={setMode}
         />
       ) : (
-        <Skeleton className="h-60 w-full" aria-label="正在读取积分活动" />
+        <Panel title="个人积分消耗" actions={<Skeleton className="h-7 w-24" />}>
+          <div
+            role="status"
+            aria-label="正在读取积分活动"
+            className="grid gap-4"
+          >
+            <div className="grid grid-cols-3 gap-3">
+              {["total", "peak", "days"].map((key) => (
+                <div key={key} className="grid gap-1">
+                  <Skeleton className="h-4 w-14" />
+                  <Skeleton className="h-5 w-10" />
+                </div>
+              ))}
+            </div>
+            <Skeleton className="h-36 w-full" />
+          </div>
+        </Panel>
       )}
     </section>
   );

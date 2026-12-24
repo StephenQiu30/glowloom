@@ -196,8 +196,8 @@ func (r *Runtime) PersonalCreditActivity(ctx context.Context, actor identity.Pri
 			Where("scope_id = ? AND kind = ? AND spent_delta > 0", id, "settle").
 			Where("created_at >= make_timestamptz(?, 1, 1, 0, 0, 0, 'Asia/Shanghai')", out.Year).
 			Where("created_at < make_timestamptz(?, 1, 1, 0, 0, 0, 'Asia/Shanghai') AND created_at <= transaction_timestamp()", out.Year+1).
-			Group("1").
-			Order("1").
+			Group("day").
+			Order("day ASC").
 			Scan(&out.Days).Error
 	})
 	if err == nil && !fromCache && r.HeatmapCache != nil && scopeID != uuid.Nil {

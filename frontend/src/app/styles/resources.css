@@ -92,18 +92,20 @@
   }
 }
 
+@container card-header (width < 25rem) {
+  .personal-credit-activity [data-slot="card-action"] {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    justify-self: start;
+    margin-block-start: var(--spacing);
+  }
+}
+
 /* Shared resource collection geometry, including selection and empty states. */
-.product-page
-  .workspace-content-state:is(.personal-works-empty, .studio-projects-empty) {
-  flex: none;
-  min-height: 280px;
-  gap: 24px;
-}
-.product-page .workspace-content-state.personal-works-empty {
-  min-height: 300px;
-}
 .product-page .workspace-content-state.studio-projects-empty {
+  flex: none;
   min-height: 250px;
+  gap: 24px;
 }
 .resource-card-grid {
   display: grid;
@@ -155,12 +157,7 @@
     .workspace-content-state.asset-guest-empty:where(:not([aria-busy="true"])) {
     min-height: clamp(320px, 55dvh, 466px);
   }
-  :is(
-      .asset-guest-empty,
-      .asset-history-empty,
-      .personal-works-empty,
-      .studio-projects-empty
-    )
+  :is(.asset-guest-empty, .asset-history-empty, .studio-projects-empty)
     [data-slot="button"] {
     min-height: var(--ui-control-size-touch);
   }

@@ -9,7 +9,15 @@ import { BoundAvatar } from "@/components/account/avatar-editor";
 import { PageLayout } from "@/components/layout/page-layout";
 import { HeaderNavigation } from "@/components/layout/header-navigation";
 import { PageHeader } from "@/components/layout/page-header";
-import { Button } from "@/components/ui/button";
+import { ChevronRight, Images } from "lucide-react";
+import {
+  Item,
+  ItemContent,
+  ItemTitle,
+  ItemMedia,
+  ItemDescription,
+  ItemActions,
+} from "@/components/ui/item";
 import { TabsContent, TabsTrigger, Tabs, TabsList } from "@/components/ui/tabs";
 
 import { ContentState } from "@/components/layout/content-state";
@@ -68,7 +76,7 @@ export function PersonalSpace({
           </section>
           <ProfileActions key={actor.id} actorId={actor.id} />
         </aside>
-        <div className="grid min-w-0 gap-8">
+        <div className="grid min-w-0 gap-(--layout-gap)">
           {content !== "settings" && <CreditActivity key={actor.id} />}
           <Tabs
             value={content}
@@ -84,16 +92,23 @@ export function PersonalSpace({
               </TabsList>
             </HeaderNavigation>
             <TabsContent value="works">
-              <ContentState
-                icon={null}
-                className="personal-works-empty"
-                title="从生成历史查看和发布作品"
-                actions={
-                  <Button asChild>
-                    <Link href="/assets?view=history">查看生成历史</Link>
-                  </Button>
-                }
-              />
+              <Item asChild variant="muted">
+                <Link href="/assets?view=history" aria-label="查看生成历史">
+                  <ItemMedia variant="icon">
+                    <Images aria-hidden="true" />
+                  </ItemMedia>
+                  <ItemContent>
+                    <ItemTitle>查看生成历史</ItemTitle>
+                    <ItemDescription>查看和发布已生成的作品</ItemDescription>
+                  </ItemContent>
+                  <ItemActions>
+                    <ChevronRight
+                      aria-hidden="true"
+                      className="size-4 text-muted-foreground"
+                    />
+                  </ItemActions>
+                </Link>
+              </Item>
             </TabsContent>
             <TabsContent value="favorites">
               <Suspense

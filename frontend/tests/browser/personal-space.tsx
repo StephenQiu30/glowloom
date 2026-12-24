@@ -14,6 +14,7 @@ import "../../src/app/globals.css";
 const scenario = new URLSearchParams(location.search).get("state");
 let avatarURL = scenario === "avatar" ? "/brand/logo.svg" : "";
 let avatarRequests = 0;
+let activityAttempts = 0;
 let actor = {
   avatar_asset_id:
     scenario === "avatar" ? "66666666-6666-4666-8666-666666666666" : "",
@@ -41,6 +42,10 @@ installDevelopmentTransport({
     if (scenario === "loading")
       await new Promise((resolve) => setTimeout(resolve, 1200));
     if (url === "/api/billing/personal-activity") {
+      if (scenario === "activity-retry" && activityAttempts++ === 0)
+        throw new RequestError("dependency_unavailable", 503);
+      if (scenario === "activity-forbidden")
+        throw new RequestError("forbidden", 403);
       const year = Number(options.params?.year ?? 2026);
       return {
         today: "2026-12-04",
