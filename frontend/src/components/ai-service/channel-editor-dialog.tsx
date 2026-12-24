@@ -1,8 +1,7 @@
 "use client";
 
-import { ChannelPricingReview } from "./channel-pricing-review";
 import { useMemo, useRef, useState } from "react";
-import { ArrowLeft, ChevronDown, Plus, Search } from "lucide-react";
+import { ArrowLeft, ChevronDown, Plus, Search, Zap } from "lucide-react";
 import { toast } from "@/components/feedback/notification";
 import { modelBrand, ProviderLogo } from "@/components/providers/provider-logo";
 import { Badge } from "@/components/ui/badge";
@@ -65,7 +64,8 @@ import {
   fetchAiGatewayChannelModels,
   updateAiGatewayChannel,
 } from "@/api/aiGateway";
-import { capabilityLabels, releaseManaged } from "./gateway-labels";
+import { quickConnectAiGatewayChannel } from "@/api/gatewayAdmin";
+import { capabilityLabels } from "./gateway-labels";
 
 const CATEGORY_TABS = [
   { id: "all", label: "全部" },
@@ -230,10 +230,6 @@ export function ChannelEditorDialog({
   });
 
   const [fetching, setFetching] = useState(false);
-  const [review, setReview] = useState<{
-    channelID: string;
-    selections: API.ChannelModelSelection[];
-  }>();
   const [saving, setSaving] = useState(false);
   const [fetchNotice, setFetchNotice] = useState<string>("");
   const [modelSearch, setModelSearch] = useState("");
@@ -407,9 +403,7 @@ export function ChannelEditorDialog({
           enabled: true,
           priority: 0,
           weight: 100,
-          ...(!releaseManaged(item) && {
-            purchase_price: item.price_reference,
-          }),
+          purchase_price: item.price_reference,
         };
       }
       return next;
@@ -433,6 +427,32 @@ export function ChannelEditorDialog({
     });
     selectModels([item], true);
     setManualModelID("");
+  }
+
+  async function handleQuickConnect() {
+    if (!ready || fetching || saving || isEdit) return;
+    setSaving(true);
+    try {
+      const res = await quickConnectAiGatewayChannel({
+        preset_id: selectedPreset?.id ?? "compatible",
+        api_format: apiFormat as API.APIFormat,
+        base_url: baseURL.trim(),
+        name: name.trim() || selectedPreset?.name || baseURL.trim(),
+        allow_private_network: allowPrivate,
+        ...(apiKey.trim() ? { api_key: apiKey.trim() } : {}),
+        ...(accessKeyID.trim() ? { access_key_id: accessKeyID.trim() } : {}),
+        ...(secretKey.trim() ? { secret_key: secretKey.trim() } : {}),
+      });
+      toast.success(
+        `接入成功（${res.latency_ms}ms）：共 ${res.total_models} 个模型，已自动生效 ${res.activated_count} 个${res.pending_count > 0 ? `，待定价 ${res.pending_count} 个` : ""}`,
+      );
+      await onSaved();
+      onOpenChange(false);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "验证或接入失败，请检查密钥");
+    } finally {
+      setSaving(false);
+    }
   }
 
   async function handleSave() {
@@ -462,20 +482,14 @@ export function ChannelEditorDialog({
         rpm_limit: Number(rpmLimit) || 600,
         selected_models: Object.values(selectedMap),
       };
-      const saved = initialChannel?.id
-        ? await updateAiGatewayChannel({ id: initialChannel.id }, payload)
-        : await createAiGatewayChannel(payload);
-      const channelID = saved?.id ?? initialChannel?.id;
-      if (channelID && payload.selected_models?.length) {
-        setReview({ channelID, selections: payload.selected_models });
-        setApiKey("");
-        setAccessKeyID("");
-        setSecretKey("");
+      if (initialChannel?.id) {
+        await updateAiGatewayChannel({ id: initialChannel.id }, payload);
       } else {
-        toast.success("供应商配置已保存");
-        onOpenChange(false);
+        await createAiGatewayChannel(payload);
       }
-      void onSaved();
+      toast.success("供应商配置已保存并生效");
+      await onSaved();
+      onOpenChange(false);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "保存失败，请重试");
     } finally {
@@ -483,14 +497,6 @@ export function ChannelEditorDialog({
     }
   }
 
-  if (review)
-    return (
-      <ChannelPricingReview
-        {...review}
-        onClose={() => onOpenChange(false)}
-        onSaved={onSaved}
-      />
-    );
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
@@ -1044,11 +1050,25 @@ export function ChannelEditorDialog({
               {(!loaded || isEdit) && (
                 <Button
                   type="button"
-                  variant={isEdit ? "outline" : "default"}
+                  variant="outline"
                   onClick={handleFetchModels}
                   disabled={!ready || fetching || saving}
                 >
-                  {fetching && <Spinner data-icon="inline-start" />}获取模型
+                  {fetching && <Spinner data-icon="inline-start" />}拉取并自选模型
+                </Button>
+              )}
+              {!isEdit && !loaded && (
+                <Button
+                  type="button"
+                  onClick={() => void handleQuickConnect()}
+                  disabled={!ready || fetching || saving}
+                >
+                  {saving ? (
+                    <Spinner data-icon="inline-start" />
+                  ) : (
+                    <Zap data-icon="inline-start" />
+                  )}
+                  一键验证并接入
                 </Button>
               )}
               {(loaded || isEdit) && (
@@ -1060,7 +1080,7 @@ export function ChannelEditorDialog({
                   }
                 >
                   {saving && <Spinner data-icon="inline-start" />}
-                  {isEdit && !selectedCount ? "保存配置" : "保存接入并核价"}
+                  保存并生效
                 </Button>
               )}
             </>

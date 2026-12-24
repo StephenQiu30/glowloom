@@ -257,12 +257,6 @@ type PublishedChat struct {
 	RouteID         uuid.UUID     `json:"route_id"`
 }
 
-// ReleaseManaged capabilities cannot inherit catalog placeholders or manual
-// route prices. A release binds one reviewed set of rates and its route.
-func (c Capability) ReleaseManaged() bool {
-	return c == CapabilityChat || c == CapabilityImage || c == CapabilityVideo
-}
-
 // PublishedMediaRate reports exact yuan per billing unit for one metric.
 type PublishedMediaRate struct {
 	Metric   string `json:"metric" binding:"required"`
@@ -296,19 +290,71 @@ func (t PublishedTerms) RouteID() uuid.UUID {
 	return uuid.Nil
 }
 
-// LogicalModel is the single creator/SDK/Agent-facing model entry (BeefTV LogicalModel).
+// BillingConfig holds platform-level AI Gateway billing benchmarks.
+// MicrosPerCredit is fixed at 100,000 (1 credit = 0.1 CNY, 1 CNY = 10 credits).
+type BillingConfig struct {
+	MicrosPerCredit       int64      `json:"micros_per_credit"`
+	USDToCNYRate          string     `json:"usd_to_cny_rate"`
+	DefaultSaleMultiplier string     `json:"default_sale_multiplier"`
+	UpdatedBy             *uuid.UUID `json:"updated_by,omitempty"`
+	UpdatedAt             *time.Time `json:"updated_at,omitempty"`
+}
+
+// TariffKind selects how a logical model's base unit price is metered.
+type TariffKind string
+
+const (
+	TariffToken      TariffKind = "token"
+	TariffPerImage   TariffKind = "per_image"
+	TariffPerSecond  TariffKind = "per_second"
+	TariffPerRequest TariffKind = "per_request"
+)
+
+// TokenTierSpec defines long-context stepped rates per million tokens.
+type TokenTierSpec struct {
+	InputTokensAbove      int64  `json:"input_tokens_above"`
+	InputPerMillion       string `json:"input_per_million"`
+	CachedInputPerMillion string `json:"cached_input_per_million,omitempty"`
+	CacheWritePerMillion  string `json:"cache_write_per_million,omitempty"`
+	OutputPerMillion      string `json:"output_per_million"`
+}
+
+// TariffSpec is the single source of truth for logical model sale pricing
+// and route purchase pricing across all capabilities.
+type TariffSpec struct {
+	Kind                  TariffKind        `json:"kind"`
+	Currency              string            `json:"currency"` // "USD" | "CNY"
+	UseGlobalFX           bool              `json:"use_global_fx"`
+	CustomFX              string            `json:"custom_fx,omitempty"`
+	Multiplier            string            `json:"multiplier,omitempty"` // empty inherits global default (1.1)
+	InputPerMillion       string            `json:"input_per_million,omitempty"`
+	CachedInputPerMillion string            `json:"cached_input_per_million,omitempty"`
+	CacheWritePerMillion  string            `json:"cache_write_per_million,omitempty"`
+	OutputPerMillion      string            `json:"output_per_million,omitempty"`
+	Tiers                 []TokenTierSpec   `json:"tiers,omitempty"`
+	BaseUnitPrice         string            `json:"base_unit_price,omitempty"`
+	OptionPrices          map[string]string `json:"option_prices,omitempty"`
+	FreeRefImages         int               `json:"free_reference_images,omitempty"`
+	RefImageUnitPrice     string            `json:"reference_image_unit_price,omitempty"`
+}
+
+// LogicalModel is the single creator/SDK/Agent-facing model entry.
 type LogicalModel struct {
-	ID               uuid.UUID   `json:"id"`
-	Code             string      `json:"code"`
-	Name             string      `json:"name"`
-	Icon             string      `json:"icon,omitempty"`
-	Description      string      `json:"description,omitempty"`
-	Capability       Capability  `json:"capability"`
-	Enabled          bool        `json:"enabled"`
-	SortOrder        int         `json:"sort_order"`
-	ActiveRevisionID *uuid.UUID  `json:"active_revision_id,omitempty"`
-	LegacyModelIDs   []string    `json:"legacy_model_ids,omitempty"`
-	PricingMode      PricingMode `json:"pricing_mode,omitempty"`
+	ID                 uuid.UUID   `json:"id"`
+	Code               string      `json:"code"`
+	Name               string      `json:"name"`
+	Icon               string      `json:"icon,omitempty"`
+	Description        string      `json:"description,omitempty"`
+	Capability         Capability  `json:"capability"`
+	Enabled            bool        `json:"enabled"`
+	SortOrder          int         `json:"sort_order"`
+	ActiveRevisionID   *uuid.UUID  `json:"active_revision_id,omitempty"`
+	LegacyModelIDs     []string    `json:"legacy_model_ids,omitempty"`
+	PricingMode        PricingMode `json:"pricing_mode,omitempty"`
+	SaleMultiplier   string      `json:"sale_multiplier,omitempty"`
+	SaleTariff       *TariffSpec `json:"sale_tariff,omitempty"`
+	PricingReady     bool        `json:"pricing_ready"`
+	CreditSummary    string      `json:"credit_summary,omitempty"`
 	PublishedTerms
 	SalePrice        *PriceSpec          `json:"sale_price,omitempty"`
 	CapabilitySpec   map[string]any      `json:"capability_spec,omitempty"`
@@ -316,6 +362,7 @@ type LogicalModel struct {
 	ConfiguredRoutes []LogicalModelRoute `json:"configured_routes,omitempty"`
 	Routes           []LogicalModelRoute `json:"routes,omitempty"`
 	Available        bool                `json:"available"`
+	Status           string              `json:"status,omitempty"` // active | pending_pricing | no_route | disabled
 	CreatedAt        time.Time           `json:"created_at"`
 	UpdatedAt        time.Time           `json:"updated_at"`
 }
@@ -473,13 +520,30 @@ type RequestLogRecord struct {
 	Origin         string          `json:"origin"`
 	Stream         bool            `json:"stream"`
 	State          string          `json:"state"`
+	SaleMicros     int64           `json:"sale_micros"`
+	PurchaseMicros int64           `json:"purchase_micros"`
+	MarginMicros   int64           `json:"margin_micros"`
 	ChargedCredits int64           `json:"charged_credits"`
+	UsageSummary   *Usage          `json:"usage_summary,omitempty"`
 	ErrorCode      string          `json:"error_code,omitempty"`
 	ErrorMessage   string          `json:"error_message,omitempty"`
 	TotalLatencyMS int             `json:"total_latency_ms"`
 	AttemptCount   int             `json:"attempt_count"`
 	Channels       string          `json:"channels"`
 	Attempts       []AttemptRecord `json:"attempts,omitempty"`
+}
+
+// RequestAnalyticsSummary aggregates revenue, procurement cost, margin, and latency.
+type RequestAnalyticsSummary struct {
+	TotalRequests       int64   `json:"total_requests"`
+	SucceededRequests   int64   `json:"succeeded_requests"`
+	FailedRequests      int64   `json:"failed_requests"`
+	SuccessRate         float64 `json:"success_rate"`
+	TotalChargedCredits int64   `json:"total_charged_credits"`
+	TotalSaleMicros     int64   `json:"total_sale_micros"`
+	TotalPurchaseMicros int64   `json:"total_purchase_micros"`
+	TotalMarginMicros   int64   `json:"total_margin_micros"`
+	AvgLatencyMS        int64   `json:"avg_latency_ms"`
 }
 
 // RequestCredits shows the original authorization alongside its current

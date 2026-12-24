@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { KeyRound, Plus, RotateCw } from "lucide-react";
+import { Activity, KeyRound, Plus, RotateCw } from "lucide-react";
 import { toast } from "@/components/feedback/notification";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -40,6 +40,7 @@ import {
   addAiGatewayChannelCredential,
   updateAiGatewayChannelCredential,
 } from "@/api/aiGateway";
+import { testAiGatewayCredential } from "@/api/gatewayAdmin";
 
 const stateLabels: Record<API.CredentialState, string> = {
   active: "启用中",
@@ -64,6 +65,29 @@ export function CredentialManagerDialog({
   const [newSK, setNewSK] = useState("");
   const [rotateTargetID, setRotateTargetID] = useState<string>("");
   const [busy, setBusy] = useState(false);
+  const [testingID, setTestingID] = useState<string | null>(null);
+
+  async function handleTestCredential(credID: string) {
+    if (!channel?.id) return;
+    setTestingID(credID);
+    try {
+      const res = await testAiGatewayCredential(channel.id, credID);
+      if (res.ok) {
+        toast.success(
+          `密钥验证通过（${res.latency_ms}ms，发现 ${res.model_count ?? 0} 个模型）`,
+        );
+        await onChanged();
+      } else {
+        toast.error(
+          `密钥测试失败（${res.status_code ?? "异常"}）：${res.error_message || "请检查密钥或额度"}`,
+        );
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "密钥测试失败");
+    } finally {
+      setTestingID(null);
+    }
+  }
 
   if (!channel) return null;
   const isAKSK = channel.api_format === "volcengine_music";
@@ -177,6 +201,20 @@ export function CredentialManagerDialog({
                     </p>
                   </div>
                   <div className="flex items-center gap-2">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      disabled={busy || testingID === cred.id || !cred.id}
+                      onClick={() => cred.id && void handleTestCredential(cred.id)}
+                    >
+                      {testingID === cred.id ? (
+                        <Spinner data-icon="inline-start" />
+                      ) : (
+                        <Activity data-icon="inline-start" />
+                      )}
+                      测试
+                    </Button>
                     <Button
                       type="button"
                       variant="ghost"

@@ -13,6 +13,7 @@ import (
 
 	gwcrypto "github.com/StephenQiu30/glowloom-server/backend/internal/gateway/crypto"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/gateway/model"
+	"github.com/StephenQiu30/glowloom-server/backend/internal/gateway/pricing"
 )
 
 // Store manages PostgreSQL persistence for the unified AI Gateway tables.
@@ -195,7 +196,7 @@ func (s *Store) ListChannels(ctx context.Context) ([]model.Channel, error) {
 			}
 			_ = json.Unmarshal(rt.VariantsJSON, &sel.Variants)
 			var pp model.PriceSpec
-			if !sel.Capability.ReleaseManaged() && json.Unmarshal(rt.PurchaseJSON, &pp) == nil && (pp.InputPerMillion > 0 || pp.OutputPerMillion > 0 || pp.PerImage > 0 || pp.PerSecond > 0) {
+			if json.Unmarshal(rt.PurchaseJSON, &pp) == nil && (pp.InputPerMillion > 0 || pp.OutputPerMillion > 0 || pp.PerImage > 0 || pp.PerSecond > 0 || pp.PerRequest > 0) {
 				sel.PurchasePrice = &pp
 			}
 			channels[idx].SelectedModels = append(channels[idx].SelectedModels, sel)
@@ -485,29 +486,37 @@ func (s *Store) UpdateCredential(ctx context.Context, channelID, credID uuid.UUI
 
 // ListLogicalModels returns all active logical models with their routes (1 row per logical model).
 func (s *Store) ListLogicalModels(ctx context.Context, onlyAvailable bool) ([]model.LogicalModel, error) {
-	var rows []struct {
-		ID               uuid.UUID
-		Code             string
-		Name             string
-		Icon             string
-		Description      string
-		Capability       string
-		Enabled          bool
-		SortOrder        int
-		ActiveRevisionID *uuid.UUID
-		CurrentReleaseID *uuid.UUID
-		LegacyJSON       []byte
-		PricingMode      string
-		SalePriceJSON    []byte
-		CapSpecJSON      []byte
-		DefaultOptsJSON  []byte
-		CreatedAt        time.Time
-		UpdatedAt        time.Time
+	billingCfg, err := s.GetBillingConfig(ctx)
+	if err != nil {
+		return nil, err
 	}
-	err := s.db.WithContext(ctx).Raw(`
+	var rows []struct {
+		ID                 uuid.UUID
+		Code               string
+		Name               string
+		Icon               string
+		Description        string
+		Capability         string
+		Enabled            bool
+		SortOrder          int
+		ActiveRevisionID   *uuid.UUID
+		LegacyJSON         []byte
+		PricingMode        string
+		SaleMultiplier     *string
+		SalePriceJSON    []byte
+		SaleTariffJSON   []byte
+		PricingReady     bool
+		CapSpecJSON        []byte
+		DefaultOptsJSON    []byte
+		CreatedAt          time.Time
+		UpdatedAt          time.Time
+	}
+	err = s.db.WithContext(ctx).Raw(`
 		SELECT m.id, m.code, m.name, m.icon, m.description, m.capability, m.enabled, m.sort_order,
-		       m.active_revision_id,m.current_release_id, m.legacy_model_ids_json AS legacy_json, m.pricing_mode,
-		       m.sale_price_json, COALESCE(rev.capability_spec_json, '{}'::jsonb) AS cap_spec_json,
+		       m.active_revision_id, m.legacy_model_ids_json AS legacy_json, m.pricing_mode,
+		       trim_scale(m.sale_multiplier)::text AS sale_multiplier,
+		       m.sale_price_json, m.sale_tariff_json, m.pricing_ready,
+		       COALESCE(rev.capability_spec_json, '{}'::jsonb) AS cap_spec_json,
 		       COALESCE(rev.default_options_json, '{}'::jsonb) AS default_opts_json,
 		       m.created_at, m.updated_at
 		FROM ai.logical_model m
@@ -522,19 +531,27 @@ func (s *Store) ListLogicalModels(ctx context.Context, onlyAvailable bool) ([]mo
 	models := make([]model.LogicalModel, 0, len(rows))
 	idxByRev := make(map[uuid.UUID]int, len(rows))
 	for _, r := range rows {
+		mode := model.PricingMode(r.PricingMode)
+		if mode == "" {
+			mode = model.PricingCatalogDefault
+		}
 		lm := model.LogicalModel{
-			ID:               r.ID,
-			Code:             r.Code,
-			Name:             r.Name,
-			Icon:             r.Icon,
-			Description:      r.Description,
-			Capability:       model.Capability(r.Capability),
-			Enabled:          r.Enabled,
-			SortOrder:        r.SortOrder,
-			ActiveRevisionID: r.ActiveRevisionID,
-			PricingMode:      model.PricingMode(r.PricingMode),
-			CreatedAt:        r.CreatedAt,
-			UpdatedAt:        r.UpdatedAt,
+			ID:                 r.ID,
+			Code:               r.Code,
+			Name:               r.Name,
+			Icon:               r.Icon,
+			Description:        r.Description,
+			Capability:         model.Capability(r.Capability),
+			Enabled:            r.Enabled,
+			SortOrder:          r.SortOrder,
+			ActiveRevisionID:   r.ActiveRevisionID,
+			PricingMode:      mode,
+			PricingReady:     r.PricingReady,
+			CreatedAt:          r.CreatedAt,
+			UpdatedAt:          r.UpdatedAt,
+		}
+		if r.SaleMultiplier != nil {
+			lm.SaleMultiplier = *r.SaleMultiplier
 		}
 		_ = json.Unmarshal(r.LegacyJSON, &lm.LegacyModelIDs)
 		_ = json.Unmarshal(r.CapSpecJSON, &lm.CapabilitySpec)
@@ -543,16 +560,17 @@ func (s *Store) ListLogicalModels(ctx context.Context, onlyAvailable bool) ([]mo
 		if json.Unmarshal(r.SalePriceJSON, &sp) == nil && (sp.InputPerMillion > 0 || sp.OutputPerMillion > 0 || sp.PerImage > 0 || sp.PerSecond > 0 || sp.PerRequest > 0 || sp.Per1KChars > 0) {
 			lm.SalePrice = &sp
 		}
-		if lm.Capability.ReleaseManaged() {
-			// A configured channel alone cannot attest availability or pricing.
-			lm.PricingMode, lm.SalePrice, lm.CapabilitySpec, lm.DefaultOptions = "", nil, nil, nil
-			if r.CurrentReleaseID != nil && s.publication != nil {
-				lm.PublishedTerms, err = s.publication(ctx, *r.CurrentReleaseID)
-				if err != nil {
-					return nil, err
-				}
+		var st model.TariffSpec
+		if len(r.SaleTariffJSON) > 2 && json.Unmarshal(r.SaleTariffJSON, &st) == nil && st.Kind != "" {
+			if lm.SaleMultiplier != "" && st.Multiplier == "" {
+				st.Multiplier = lm.SaleMultiplier
 			}
-			lm.Available = lm.RouteID() != uuid.Nil
+			lm.SaleTariff = &st
+		} else if lm.SalePrice != nil {
+			lm.SaleTariff = TariffFromPriceSpec(lm.Capability, lm.SalePrice)
+			if lm.SaleTariff != nil && lm.SaleMultiplier != "" {
+				lm.SaleTariff.Multiplier = lm.SaleMultiplier
+			}
 		}
 		if r.ActiveRevisionID != nil {
 			idxByRev[*r.ActiveRevisionID] = len(models)
@@ -571,8 +589,6 @@ func (s *Store) ListLogicalModels(ctx context.Context, onlyAvailable bool) ([]mo
 		ChannelBaseURL   string
 		ChannelEnabled   bool
 		ActiveCreds      int
-		ReviewCurrency   string
-		MediaCurrency    string
 		UpstreamModelID  string
 		Protocol         string
 		VariantsJSON     []byte
@@ -589,8 +605,6 @@ func (s *Store) ListLogicalModels(ctx context.Context, onlyAvailable bool) ([]mo
 		       ch.api_format AS channel_api_format, ch.base_url AS channel_base_url,
 		       (ch.enabled AND ch.deleted_at IS NULL) AS channel_enabled,
 		       (SELECT count(*) FROM ai.channel_credential cr WHERE cr.channel_id = ch.id AND cr.state = 'active') AS active_creds,
-		       (SELECT currency FROM ai.direct_text_candidate d WHERE d.route_id=r.id) AS review_currency,
-		       (SELECT currency FROM ai.direct_media_candidate d WHERE d.route_id=r.id) AS media_currency,
 		       r.upstream_model_id, r.protocol, r.variants_json, r.priority, r.weight, r.enabled,
 		       r.upstream_delisted, r.purchase_price_json AS purchase_json, r.created_at, r.updated_at
 		FROM ai.logical_model_route r
@@ -601,55 +615,67 @@ func (s *Store) ListLogicalModels(ctx context.Context, onlyAvailable bool) ([]mo
 		return nil, err
 	}
 
+	hasHealthyRoute := make([]bool, len(models))
 	for _, rr := range rRows {
 		idx, ok := idxByRev[rr.RevisionID]
 		if !ok {
 			continue
 		}
 		rt := model.LogicalModelRoute{
-			ID:               rr.ID,
-			RevisionID:       rr.RevisionID,
-			ChannelID:        rr.ChannelID,
-			ChannelName:      rr.ChannelName,
-			ChannelPresetID:  rr.ChannelPresetID,
-			ChannelAPIFormat: model.APIFormat(rr.ChannelAPIFormat),
-			ChannelBaseURL:   rr.ChannelBaseURL,
-			ChannelEnabled:   rr.ChannelEnabled,
-			UpstreamModelID:  rr.UpstreamModelID,
-			Protocol:         model.Protocol(rr.Protocol),
-			Priority:         rr.Priority,
-			Weight:           rr.Weight,
-			Enabled:          rr.Enabled,
-			UpstreamDelisted: rr.UpstreamDelisted,
-			CreatedAt:        rr.CreatedAt,
-			UpdatedAt:        rr.UpdatedAt,
+			ID:                  rr.ID,
+			RevisionID:          rr.RevisionID,
+			ChannelID:           rr.ChannelID,
+			ChannelName:         rr.ChannelName,
+			ChannelPresetID:     rr.ChannelPresetID,
+			ChannelAPIFormat:    model.APIFormat(rr.ChannelAPIFormat),
+			ChannelBaseURL:      rr.ChannelBaseURL,
+			ChannelEnabled:      rr.ChannelEnabled,
+			HasActiveCredential: rr.ActiveCreds > 0,
+			UpstreamModelID:     rr.UpstreamModelID,
+			Protocol:            model.Protocol(rr.Protocol),
+			Priority:            rr.Priority,
+			Weight:              rr.Weight,
+			Enabled:             rr.Enabled,
+			UpstreamDelisted:    rr.UpstreamDelisted,
+			CreatedAt:           rr.CreatedAt,
+			UpdatedAt:           rr.UpdatedAt,
 		}
 		_ = json.Unmarshal(rr.VariantsJSON, &rt.Variants)
 		var pp model.PriceSpec
-		if json.Unmarshal(rr.PurchaseJSON, &pp) == nil && (pp.InputPerMillion > 0 || pp.OutputPerMillion > 0 || pp.PerImage > 0 || pp.PerSecond > 0) {
+		if json.Unmarshal(rr.PurchaseJSON, &pp) == nil && (pp.InputPerMillion > 0 || pp.OutputPerMillion > 0 || pp.PerImage > 0 || pp.PerSecond > 0 || pp.PerRequest > 0) {
 			rt.PurchasePrice = &pp
-		}
-		if models[idx].Capability.ReleaseManaged() {
-			rt.PurchasePrice = nil
-			rt.HasActiveCredential = rr.ActiveCreds > 0
-			rt.CanReviewText = rr.ReviewCurrency != ""
-			rt.ReviewCurrency = rr.ReviewCurrency
-			rt.CanReviewMedia = rr.MediaCurrency != ""
-			if rt.CanReviewMedia {
-				rt.ReviewCurrency = rr.MediaCurrency
+			if models[idx].SaleTariff == nil && models[idx].PricingMode == model.PricingCatalogDefault {
+				derived := TariffFromPriceSpec(models[idx].Capability, &pp)
+				if derived != nil && models[idx].SaleMultiplier != "" {
+					derived.Multiplier = models[idx].SaleMultiplier
+				}
+				models[idx].SaleTariff = derived
 			}
-			// Only the admin query sees candidates. They cannot grant execution.
-			if !onlyAvailable {
-				models[idx].ConfiguredRoutes = append(models[idx].ConfiguredRoutes, rt)
-			}
-			if models[idx].RouteID() == rt.ID {
-				models[idx].Routes = append(models[idx].Routes, rt)
-			}
-			continue
 		}
 		models[idx].Routes = append(models[idx].Routes, rt)
-		if models[idx].Enabled && rt.Enabled && rt.ChannelEnabled && rr.ActiveCreds > 0 && !rt.UpstreamDelisted {
-			models[idx].Available = true
+		models[idx].ConfiguredRoutes = append(models[idx].ConfiguredRoutes, rt)
+		if rt.Enabled && rt.ChannelEnabled && rr.ActiveCreds > 0 && !rt.UpstreamDelisted {
+			hasHealthyRoute[idx] = true
+		}
+	}
+
+	for i := range models {
+		m := &models[i]
+		m.PricingReady = pricing.IsPricingReady(m.PricingMode, m.SaleTariff)
+		m.CreditSummary = pricing.FormatCreditSummary(m.PricingMode, m.SaleTariff, billingCfg)
+		switch {
+		case !hasHealthyRoute[i]:
+			m.Status = "no_route"
+			m.Available = false
+		case !m.PricingReady:
+			m.Status = "pending_pricing"
+			m.Available = false
+		case !m.Enabled:
+			m.Status = "disabled"
+			m.Available = false
+		default:
+			m.Status = "active"
+			m.Available = true
 		}
 	}
 
@@ -672,6 +698,8 @@ type UpdateLogicalModelInput struct {
 	Enabled        *bool              `json:"enabled,omitempty"`
 	SortOrder      *int               `json:"sort_order,omitempty"`
 	PricingMode    *model.PricingMode `json:"pricing_mode,omitempty"`
+	SaleMultiplier *string            `json:"sale_multiplier,omitempty"`
+	SaleTariff     *model.TariffSpec  `json:"sale_tariff,omitempty"`
 	SalePrice      *model.PriceSpec   `json:"sale_price,omitempty"`
 	DefaultOptions map[string]any     `json:"default_options,omitempty"`
 	Routes         []RoutePatchInput  `json:"routes,omitempty"`
@@ -687,22 +715,21 @@ type RoutePatchInput struct {
 	PurchasePrice *model.PriceSpec            `json:"purchase_price,omitempty"`
 }
 
-// UpdateLogicalModel updates logical model metadata, global Switch, pricing, and route ordering.
+// UpdateLogicalModel updates logical model metadata, global Switch, unified pricing, and route ordering for all capabilities.
 func (s *Store) UpdateLogicalModel(ctx context.Context, modelID uuid.UUID, in UpdateLogicalModelInput) error {
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var row struct {
 			ActiveRevisionID *uuid.UUID
 			Capability       model.Capability
+			PricingMode      string
+			SaleTariffJSON   []byte
 		}
-		if err := tx.Raw(`SELECT active_revision_id,capability FROM ai.logical_model WHERE id=? AND archived_at IS NULL FOR UPDATE`, modelID).Scan(&row).Error; err != nil {
+		if err := tx.Raw(`SELECT active_revision_id, capability, pricing_mode, sale_tariff_json FROM ai.logical_model WHERE id=? AND archived_at IS NULL FOR UPDATE`, modelID).Scan(&row).Error; err != nil {
 			return err
 		}
 		activeRevID := row.ActiveRevisionID
 		if activeRevID == nil {
 			return model.ErrNotFound
-		}
-		if row.Capability.ReleaseManaged() && (in.PricingMode != nil || in.SalePrice != nil || in.DefaultOptions != nil || len(in.Routes) > 0) {
-			return fmt.Errorf("%w: routing and pricing require a reviewed release", model.ErrInvalid)
 		}
 		if in.Name != nil {
 			if err := tx.Exec(`UPDATE ai.logical_model SET name = ?, updated_at = clock_timestamp() WHERE id = ?`, strings.TrimSpace(*in.Name), modelID).Error; err != nil {
@@ -724,8 +751,53 @@ func (s *Store) UpdateLogicalModel(ctx context.Context, modelID uuid.UUID, in Up
 				return err
 			}
 		}
-		if in.PricingMode != nil {
-			if err := tx.Exec(`UPDATE ai.logical_model SET pricing_mode = ?, updated_at = clock_timestamp() WHERE id = ?`, string(*in.PricingMode), modelID).Error; err != nil {
+
+		pricingChanged := in.PricingMode != nil || in.SaleMultiplier != nil || in.SaleTariff != nil || in.SalePrice != nil
+		if pricingChanged {
+			effMode := model.PricingMode(row.PricingMode)
+			if in.PricingMode != nil {
+				effMode = *in.PricingMode
+			}
+			var effTariff *model.TariffSpec
+			if in.SaleTariff != nil {
+				effTariff = in.SaleTariff
+			} else if in.SalePrice != nil {
+				effTariff = TariffFromPriceSpec(row.Capability, in.SalePrice)
+			} else if len(row.SaleTariffJSON) > 2 {
+				var existing model.TariffSpec
+				if json.Unmarshal(row.SaleTariffJSON, &existing) == nil && existing.Kind != "" {
+					effTariff = &existing
+				}
+			}
+			if in.SaleMultiplier != nil {
+				multStr := strings.TrimSpace(*in.SaleMultiplier)
+				if effTariff != nil {
+					effTariff.Multiplier = multStr
+				}
+				if multStr == "" {
+					if err := tx.Exec(`UPDATE ai.logical_model SET sale_multiplier = NULL WHERE id = ?`, modelID).Error; err != nil {
+						return err
+					}
+				} else {
+					if err := tx.Exec(`UPDATE ai.logical_model SET sale_multiplier = ?::numeric WHERE id = ?`, multStr, modelID).Error; err != nil {
+						return err
+					}
+				}
+			}
+			tariffJSON := "{}"
+			if effTariff != nil {
+				raw, _ := json.Marshal(effTariff)
+				tariffJSON = string(raw)
+			}
+			ready := pricing.IsPricingReady(effMode, effTariff)
+			if err := tx.Exec(`
+				UPDATE ai.logical_model
+				SET pricing_mode = ?,
+				    sale_tariff_json = ?::jsonb,
+				    pricing_ready = ?,
+				    updated_at = clock_timestamp()
+				WHERE id = ?
+			`, string(effMode), tariffJSON, ready, modelID).Error; err != nil {
 				return err
 			}
 		}
@@ -1149,10 +1221,21 @@ func (s *Store) upsertChannelModelRouteTx(tx *gorm.DB, channelID uuid.UUID, pres
 		Capability       model.Capability
 		ID               uuid.UUID
 		ActiveRevisionID *uuid.UUID
+		PricingReady     bool
 	}
-	q := tx.Raw(`SELECT id, capability, active_revision_id FROM ai.logical_model WHERE code = ? AND archived_at IS NULL LIMIT 1`, code).Scan(&existing)
+	q := tx.Raw(`SELECT id, capability, active_revision_id, pricing_ready FROM ai.logical_model WHERE code = ? AND archived_at IS NULL LIMIT 1`, code).Scan(&existing)
 	if q.Error != nil {
 		return q.Error
+	}
+
+	autoTariff := TariffFromPriceSpec(capType, sel.PurchasePrice)
+	autoTariffJSON := "{}"
+	autoReady := false
+	if autoTariff != nil {
+		if raw, err := json.Marshal(autoTariff); err == nil {
+			autoTariffJSON = string(raw)
+		}
+		autoReady = pricing.IsPricingReady(model.PricingCatalogDefault, autoTariff)
 	}
 
 	var revID uuid.UUID
@@ -1167,9 +1250,9 @@ func (s *Store) upsertChannelModelRouteTx(tx *gorm.DB, channelID uuid.UUID, pres
 		capSpecJSON, _ := json.Marshal(nonNilAnyMap(sel.CapabilitySpec))
 		defOptsJSON, _ := json.Marshal(nonNilAnyMap(sel.DefaultOptions))
 		if err := tx.Exec(`
-			INSERT INTO ai.logical_model(id, code, name, icon, capability, enabled, active_revision_id, pricing_mode)
-			VALUES (?, ?, ?, ?, ?, true, ?, 'catalog_default')
-		`, lmID, code, displayName, icon, string(capType), revID).Error; err != nil {
+			INSERT INTO ai.logical_model(id, code, name, icon, capability, enabled, active_revision_id, pricing_mode, sale_tariff_json, pricing_ready)
+			VALUES (?, ?, ?, ?, ?, true, ?, 'catalog_default', ?::jsonb, ?)
+		`, lmID, code, displayName, icon, string(capType), revID, autoTariffJSON, autoReady).Error; err != nil {
 			return err
 		}
 		if err := tx.Exec(`
@@ -1182,6 +1265,13 @@ func (s *Store) upsertChannelModelRouteTx(tx *gorm.DB, channelID uuid.UUID, pres
 		return model.ErrInvalid
 	case existing.ActiveRevisionID != nil:
 		revID = *existing.ActiveRevisionID
+		if !existing.PricingReady && autoReady {
+			_ = tx.Exec(`
+				UPDATE ai.logical_model
+				SET sale_tariff_json = ?::jsonb, pricing_ready = true, updated_at = clock_timestamp()
+				WHERE id = ? AND NOT pricing_ready
+			`, autoTariffJSON, existing.ID).Error
+		}
 	default:
 		revID = uuid.New()
 		if err := tx.Exec(`
@@ -1200,7 +1290,7 @@ func (s *Store) upsertChannelModelRouteTx(tx *gorm.DB, channelID uuid.UUID, pres
 	}
 	variantsJSON, _ := json.Marshal(nonNilVariants(sel.Variants))
 	purchaseJSON := []byte("{}")
-	if !capType.ReleaseManaged() && sel.PurchasePrice != nil {
+	if sel.PurchasePrice != nil {
 		purchaseJSON, _ = json.Marshal(sel.PurchasePrice)
 	}
 

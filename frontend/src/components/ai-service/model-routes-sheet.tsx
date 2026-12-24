@@ -1,13 +1,17 @@
 "use client";
 
-import { DirectTextReview } from "./direct-text-review";
-import Link from "next/link";
-import { ProviderLogo, modelBrand } from "@/components/providers/provider-logo";
-import { microsPerCredit } from "@/components/billing/credit-amount";
-import { useState } from "react";
-import { InfoIcon, SaveIcon } from "lucide-react";
+import { useMemo, useState } from "react";
+import { ActivityIcon, SaveIcon, Settings2Icon } from "lucide-react";
+import {
+  type GatewayBillingConfig,
+  type GatewayLogicalModel,
+  type TariffKind,
+  type TariffSpec,
+  smokeTestAiGatewayRoute,
+  updateGatewayModel,
+} from "@/api/gatewayAdmin";
 import { toast } from "@/components/feedback/notification";
-import { Alert, AlertDescription } from "@/components/ui/alert";
+import { ProviderLogo, modelBrand } from "@/components/providers/provider-logo";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -28,7 +32,6 @@ import {
 } from "@/components/ui/dialog";
 import {
   Field,
-  FieldContent,
   FieldDescription,
   FieldGroup,
   FieldLabel,
@@ -42,242 +45,184 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Separator } from "@/components/ui/separator";
 import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
-import { ModelUnitPrices, mediaPriceRows } from "./model-unit-prices";
-import { MediaPricingReview, canReviewMedia } from "./media-pricing-review";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
-  CustomCatalogTariffForm,
-  customTariffKind,
-} from "./custom-catalog-tariff-form";
-import { creationModeLabel } from "@/components/generation/creation-contract";
-import { releaseManaged } from "./gateway-labels";
-import { updateAiGatewayModel } from "@/api/aiGateway";
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 
 type RouteDraft = {
   id: string;
   channelName: string;
+  channelPresetID: string;
   upstreamModelID: string;
   protocol: string;
   priority: number;
   weight: number;
   enabled: boolean;
+  hasActiveCredential: boolean;
 };
 
-export function PublishedTerms({ model }: { model: API.LogicalModel }) {
-  const chat = model.published_chat,
-    media = model.published_media;
-  const terms = chat ?? media;
-  const route = model.routes?.find((item) => item.id === terms?.route_id);
-  if (!terms) {
-    return (
-      <Card size="sm">
-        <CardHeader>
-          <CardTitle>路由渠道</CardTitle>
-          <CardAction>
-            <Badge variant="secondary">
-              {model.enabled ? "暂无生效线路" : "已停用"}
-            </Badge>
-          </CardAction>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-3 text-sm">
-          {(model.configured_routes ?? model.routes)?.map((candidate) => (
-            <div
-              key={candidate.id}
-              className="flex flex-wrap items-center gap-2"
-            >
-              <ProviderLogo iconOnly adapterKey={candidate.channel_preset_id} />
-              <span className="min-w-0 flex-1 wrap-anywhere">
-                {candidate.channel_name} · {candidate.upstream_model_id}
-              </span>
-              <Badge variant="outline">
-                {candidate.upstream_delisted
-                  ? "上游已下线"
-                  : !candidate.channel_enabled
-                    ? "渠道停用"
-                    : !candidate.enabled
-                      ? "路由停用"
-                      : candidate.has_active_credential === false
-                        ? "无有效密钥"
-                        : candidate.can_review_text ||
-                            candidate.can_review_media
-                          ? "待核价"
-                          : "规则待适配"}
-              </Badge>
-            </div>
-          ))}
-          <Alert>
-            <InfoIcon />
-            <AlertDescription>
-              {model.enabled
-                ? "请核对渠道凭据和上游型号，再确认线路验证结果及采购、销售价是否已发布。"
-                : "启用后重新核对可用线路。"}
-            </AlertDescription>
-          </Alert>
-          <Link
-            className="w-fit underline underline-offset-4 hover:text-foreground"
-            href="/admin/providers"
-          >
-            查看供应商
-          </Link>
-          <Separator />
-          <div className="flex flex-col gap-1">
-            <h3 className="font-medium">采购与销售</h3>
-            <p className="text-muted-foreground">
-              暂无生效价，无法估算积分。保存模型设置不会发布价格。
-            </p>
-          </div>
-        </CardContent>
-      </Card>
-    );
+function defaultTariffKind(cap?: API.GatewayCapability): TariffKind {
+  if (cap === "image") return "per_image";
+  if (cap === "video") return "per_second";
+  if (cap === "audio") return "per_request";
+  return "token";
+}
+
+function initialTariff(model?: GatewayLogicalModel): TariffSpec {
+  if (model?.sale_tariff?.kind) {
+    return {
+      ...model.sale_tariff,
+      currency: model.sale_tariff.currency || "USD",
+      use_global_fx: model.sale_tariff.use_global_fx ?? true,
+    };
   }
-  const meters = [
-    ["input", "普通输入"],
-    ["cached_input", "缓存输入"],
-    ["output", "输出"],
-    ...(chat?.sale?.long_from
-      ? ([
-          ["cache_write", "缓存写入"],
-          ["long_input", `长输入（≥${chat.sale.long_from} Token）`],
-          ["long_cached", "长上下文缓存命中"],
-          ["long_write", "长上下文缓存写入"],
-          ["long_output", "长上下文输出"],
-        ] as const)
-      : []),
-  ] as const;
-  const items = chat
-    ? (chat.off_peak_sale
-        ? [
-            { name: "高峰", sale: chat.sale, purchase: chat.purchase },
-            {
-              name: "空闲",
-              sale: chat.off_peak_sale,
-              purchase: chat.off_peak_purchase,
-            },
-          ]
-        : [{ name: "", sale: chat.sale, purchase: chat.purchase }]
-      ).flatMap((band) =>
-        meters.map(([metric, label]) => ({
-          metric: band.name + metric,
-          label: band.name + label,
-          sale: band.sale?.[metric],
-          purchase: band.purchase?.[metric],
-        })),
-      )
-    : mediaPriceRows(media ?? {});
-  const image = model.capability === "image";
-  return (
-    <div className="flex flex-col gap-4 text-sm">
-      <div className="flex flex-col gap-1.5 rounded-lg border bg-muted/40 p-3">
-        <h3 className="font-medium">生效线路</h3>
-        <p className="flex items-center gap-2 break-all">
-          <ProviderLogo iconOnly adapterKey={route?.channel_preset_id} />
-          {[route?.channel_name, route?.upstream_model_id]
-            .filter(Boolean)
-            .join(" · ") || "渠道信息暂缺"}
-        </p>
-        <p className="flex flex-wrap gap-x-4 gap-y-1 text-muted-foreground">
-          {chat && (
-            <>
-              <span>输入上限 {chat.max_input_tokens} Token</span>
-              <span>输出上限 {chat.max_output_tokens} Token</span>
-            </>
-          )}
-          {media && (
-            <>
-              <span>{media.modes?.map(creationModeLabel).join("、")}</span>
-              {!!media.free_reference_images && (
-                <span>前 {media.free_reference_images} 张参考图免费</span>
-              )}
-              {!!media.max_supplement_credits && (
-                <span>最多补扣 {media.max_supplement_credits} 积分</span>
-              )}
-            </>
-          )}
-        </p>
-      </div>
-      <ModelUnitPrices items={items} image={image} chat={!!chat} />
-    </div>
-  );
+  const kind = defaultTariffKind(model?.capability);
+  return {
+    kind,
+    currency: "USD",
+    use_global_fx: true,
+    input_per_million: model?.sale_price?.input_per_million
+      ? String(model.sale_price.input_per_million)
+      : "",
+    cached_input_per_million: model?.sale_price?.cached_per_million
+      ? String(model.sale_price.cached_per_million)
+      : "",
+    output_per_million: model?.sale_price?.output_per_million
+      ? String(model.sale_price.output_per_million)
+      : "",
+    base_unit_price: "",
+  };
 }
 
 export function ModelRoutesSheet({
   model,
+  billingConfig,
   open,
   onOpenChange,
   onCloseAutoFocus,
+  onOpenBillingConfig,
   onSaved,
 }: {
-  model?: API.LogicalModel;
+  model?: GatewayLogicalModel;
+  billingConfig?: GatewayBillingConfig;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onCloseAutoFocus?: (event: Event) => void;
+  onOpenBillingConfig?: () => void;
   onSaved: () => Promise<void> | void;
 }) {
   const [name, setName] = useState(() => model?.name ?? "");
-  const [enabled, setEnabled] = useState(() => model?.enabled ?? true);
   const [pricingMode, setPricingMode] = useState<API.PricingMode>(
-    () => model?.pricing_mode ?? "catalog_default",
+    () => model?.pricing_mode || "catalog_default",
   );
-  const [inputPrice, setInputPrice] = useState(() =>
-    model?.sale_price?.input_per_million
-      ? String(model?.sale_price.input_per_million)
-      : "",
+  const [saleMultiplier, setSaleMultiplier] = useState(
+    () => model?.sale_multiplier ?? model?.sale_tariff?.multiplier ?? "",
   );
-  const [outputPrice, setOutputPrice] = useState(() =>
-    model?.sale_price?.output_per_million
-      ? String(model?.sale_price.output_per_million)
-      : "",
-  );
+  const [tariff, setTariff] = useState<TariffSpec>(() => initialTariff(model));
   const [routes, setRoutes] = useState<RouteDraft[]>(() =>
-    (model?.routes ?? []).map((r) => ({
+    (model?.configured_routes ?? model?.routes ?? []).map((r) => ({
       id: r.id ?? "",
-      channelName: r.channel_name || r.channel_id || "",
+      channelName: r.channel_name || r.channel_id || "渠道",
+      channelPresetID: r.channel_preset_id ?? "",
       upstreamModelID: r.upstream_model_id ?? "",
       protocol: r.protocol ?? "",
       priority: r.priority ?? 0,
       weight: r.weight || 100,
       enabled: r.enabled ?? true,
+      hasActiveCredential: r.has_active_credential !== false,
     })),
   );
+  const [testingRouteID, setTestingRouteID] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
+  const globalFX = Number(billingConfig?.usd_to_cny_rate || "8") || 8;
+  const globalMult =
+    Number(billingConfig?.default_sale_multiplier || "1.1") || 1.1;
+  const effFX =
+    tariff.currency === "USD"
+      ? tariff.use_global_fx
+        ? globalFX
+        : Number(tariff.custom_fx) || globalFX
+      : 1;
+  const effMult =
+    saleMultiplier.trim() !== "" && Number(saleMultiplier) > 0
+      ? Number(saleMultiplier)
+      : globalMult;
+
+  const previewSummary = useMemo(() => {
+    if (pricingMode === "free") return "免费（0 积分）";
+    if (pricingMode === "passthrough") {
+      return `上游实费 × 汇率 ${effFX} × 倍率 ${effMult}（1 积分 = 0.1 元）`;
+    }
+    const factor = effFX * effMult * 10; // credits per unit in base currency
+    if (tariff.kind === "token") {
+      const inp = Number(tariff.input_per_million) || 0;
+      const out = Number(tariff.output_per_million) || 0;
+      if (inp <= 0 && out <= 0) return "填写单价后自动换算积分";
+      return `输入 ${(inp * factor).toFixed(2).replace(/\.?0+$/, "")} / 输出 ${(out * factor).toFixed(2).replace(/\.?0+$/, "")} 积分（每 1M Token）`;
+    }
+    const unit = Number(tariff.base_unit_price) || 0;
+    if (unit <= 0) return "填写单价后自动换算积分";
+    const unitLabel =
+      tariff.kind === "per_image"
+        ? "张"
+        : tariff.kind === "per_second"
+          ? "秒"
+          : "次";
+    return `${(unit * factor).toFixed(2).replace(/\.?0+$/, "")} 积分 / ${unitLabel}（售价 ¥${(unit * effFX * effMult).toFixed(3).replace(/\.?0+$/, "")}）`;
+  }, [effFX, effMult, pricingMode, tariff]);
+
   if (!model) return null;
-  const managed = releaseManaged(model);
+
+  async function handleSmokeTest(routeID: string) {
+    setTestingRouteID(routeID);
+    try {
+      const res = await smokeTestAiGatewayRoute(routeID);
+      if (res.ok) {
+        toast.success(
+          res.preview || `线路连通正常（${res.latency_ms}ms）`,
+        );
+      } else {
+        toast.error(
+          `测活失败（${res.status_code ?? "网络错误"}）：${res.error_message || "请检查密钥或上游型号"}`,
+        );
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "线路测活失败");
+    } finally {
+      setTestingRouteID(null);
+    }
+  }
 
   async function handleSave() {
     if (!model?.id) return;
     setSaving(true);
     try {
-      await updateAiGatewayModel(
-        { id: model.id },
-        {
-          name: name.trim() || model.name,
-          enabled,
-          ...(managed
-            ? {}
-            : {
-                pricing_mode: pricingMode,
-                ...(pricingMode === "custom"
-                  ? {
-                      sale_price: {
-                        currency: "CNY",
-                        input_per_million: Number(inputPrice) || 0,
-                        output_per_million: Number(outputPrice) || 0,
-                      },
-                    }
-                  : {}),
-                routes: routes.map((r) => ({
-                  id: r.id,
-                  priority: Number(r.priority) || 0,
-                  weight: Math.max(1, Number(r.weight) || 100),
-                  enabled: r.enabled,
-                })),
-              }),
-        },
-      );
-      toast.success(managed ? "模型设置已保存" : "模型路由与定价已保存");
+      const payloadTariff: TariffSpec | undefined =
+        pricingMode === "free"
+          ? undefined
+          : {
+              ...tariff,
+              multiplier: saleMultiplier.trim() || undefined,
+            };
+      await updateGatewayModel(model.id, {
+        name: name.trim() || model.name,
+        pricing_mode: pricingMode,
+        sale_multiplier: saleMultiplier.trim(),
+        ...(payloadTariff ? { sale_tariff: payloadTariff } : {}),
+        routes: routes.map((r) => ({
+          id: r.id,
+          priority: Math.max(0, Number(r.priority) || 0),
+          weight: Math.max(1, Number(r.weight) || 100),
+          enabled: r.enabled,
+        })),
+      });
+      toast.success("路由与定价已保存并生效");
       await onSaved();
       onOpenChange(false);
     } catch (err) {
@@ -304,275 +249,383 @@ export function ModelRoutesSheet({
             </span>
           </DialogTitle>
           <DialogDescription>
-            <code className="text-xs break-all">{model.code}</code>
-            {managed
-              ? " · 配置该模型的规格、线路与计费。"
-              : " · 优先调用数值较小的线路，同优先级按权重分配。"}
+            <code className="text-xs break-all">{model.code}</code> ·
+            管理多渠道主备路由与对外积分售价（启用开关请直接在列表中操作）。
           </DialogDescription>
         </DialogHeader>
 
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain py-1">
-          <div className="flex flex-col gap-5">
-            <FieldGroup className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <Field>
-                <FieldLabel htmlFor="lm-name">展示名称</FieldLabel>
-                <Input
-                  id="lm-name"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                />
-              </Field>
-              <Field
-                orientation="horizontal"
-                className="rounded-lg border px-3.5 py-2.5"
-              >
-                <FieldContent>
-                  <FieldLabel htmlFor="lm-enabled">全局启用</FieldLabel>
-                  <FieldDescription className="text-xs">
-                    关闭后全站不可选用
-                  </FieldDescription>
-                </FieldContent>
-                <Switch
-                  id="lm-enabled"
-                  checked={enabled}
-                  onCheckedChange={setEnabled}
-                />
-              </Field>
-            </FieldGroup>
+          <div className="flex flex-col gap-4">
+            <Field>
+              <FieldLabel htmlFor="lm-name">展示名称</FieldLabel>
+              <Input
+                id="lm-name"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+              />
+            </Field>
 
-            {managed ? (
-              <>
-                <PublishedTerms model={model} />
-                {model.enabled &&
-                  model.configured_routes
-                    ?.filter((r) => r.can_review_text)
-                    .map((r) => (
-                      <DirectTextReview
-                        key={r.id}
-                        route={r}
-                        model={model}
-                        onPublished={() => {
-                          onOpenChange(false);
-                          void onSaved();
-                        }}
-                      />
-                    ))}
-                {model.configured_routes
-                  ?.filter((r) => canReviewMedia(model, r))
-                  .map((route) => (
-                    <MediaPricingReview
-                      key={route.id}
-                      model={model}
-                      route={route}
-                      onPublished={() => {
-                        onOpenChange(false);
-                        void onSaved();
-                      }}
-                    />
-                  ))}
-                {model.configured_routes
-                  ?.filter((r) => customTariffKind(model, r) !== null)
-                  .map((route) => (
-                    <CustomCatalogTariffForm
-                      key={route.id}
-                      model={model}
-                      route={route}
-                      onRegistered={async () => {
-                        await onSaved();
-                      }}
-                    />
-                  ))}
-                <Separator />
-                <section className="flex flex-col gap-2 text-sm">
-                  <h3 className="font-medium">积分结算</h3>
-                  <p>
-                    1 积分 = {microsPerCredit / 1_000_000}{" "}
-                    元。按本次用量汇总售价后向上取整，采购价仅用于成本核算。
-                  </p>
-                  <p className="text-muted-foreground">
-                    {model.capability === "chat"
-                      ? "普通输入、缓存输入和输出分别计价。"
-                      : model.capability === "image"
-                        ? "按尺寸、生成张数和计费参考图计算。"
-                        : "按分辨率、参考视频和计费 Token 计算。"}
-                    调用前冻结积分，结算后释放余额。
-                  </p>
-                  <Link
-                    className="w-fit underline underline-offset-4 hover:text-foreground"
-                    href="/admin/models/requests"
-                  >
-                    查看请求与扣费记录
-                  </Link>
-                </section>
-              </>
-            ) : (
-              <>
-                <Card size="sm">
-                  <CardContent>
-                    <FieldGroup className="gap-3">
-                      <Field>
-                        <FieldLabel htmlFor="lm-pricing-mode">
-                          计费策略（可选）
-                        </FieldLabel>
-                        <Select
-                          value={pricingMode}
-                          onValueChange={(v) =>
-                            setPricingMode(v as API.PricingMode)
-                          }
-                        >
-                          <SelectTrigger id="lm-pricing-mode">
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent>
-                            <SelectGroup>
-                              <SelectItem value="catalog_default">
-                                默认参考价（自动匹配）
-                              </SelectItem>
-                              <SelectItem value="passthrough">
-                                上游透传（如 OpenRouter 实费）
-                              </SelectItem>
-                              <SelectItem value="custom">
-                                自定义平台售价
-                              </SelectItem>
-                              <SelectItem value="free">
-                                内部 / BYOK 免扣费
-                              </SelectItem>
-                            </SelectGroup>
-                          </SelectContent>
-                        </Select>
-                      </Field>
-                      {pricingMode === "custom" && (
-                        <div className="grid grid-cols-2 gap-3">
-                          <Field>
-                            <FieldLabel
-                              htmlFor="lm-in-price"
-                              className="text-xs"
-                            >
-                              输入单价（元 / 百万 Token）
-                            </FieldLabel>
-                            <Input
-                              id="lm-in-price"
-                              type="number"
-                              step="0.01"
-                              value={inputPrice}
-                              onChange={(e) => setInputPrice(e.target.value)}
-                            />
-                          </Field>
-                          <Field>
-                            <FieldLabel
-                              htmlFor="lm-out-price"
-                              className="text-xs"
-                            >
-                              输出单价（元 / 百万 Token）
-                            </FieldLabel>
-                            <Input
-                              id="lm-out-price"
-                              type="number"
-                              step="0.01"
-                              value={outputPrice}
-                              onChange={(e) => setOutputPrice(e.target.value)}
-                            />
-                          </Field>
-                        </div>
-                      )}
-                    </FieldGroup>
-                  </CardContent>
-                </Card>
+            <Tabs defaultValue="routes" className="w-full">
+              <TabsList className="grid w-full grid-cols-2">
+                <TabsTrigger value="routes">
+                  路由与号池 ({routes.length})
+                </TabsTrigger>
+                <TabsTrigger value="pricing">定价与积分</TabsTrigger>
+              </TabsList>
 
-                {/* Multi-Channel Priority & Weight Routing */}
-                <div className="flex flex-col gap-2.5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-sm font-medium">
-                      上游渠道路由（主备故障转移）
-                    </span>
-                    <Badge variant="secondary">{routes.length} 条线路</Badge>
+              <TabsContent value="routes" className="mt-4 flex flex-col gap-3">
+                <p className="text-xs text-muted-foreground">
+                  优先级数值越小越优先（0 为主渠道，1 为备用）；同优先级按权重分配流量，故障自动切号或切备。
+                </p>
+                {routes.length === 0 ? (
+                  <div className="rounded-lg border p-6 text-center text-sm text-muted-foreground">
+                    暂无绑定渠道线路，请先在「供应商」中添加渠道并选择此模型。
                   </div>
-                  <div className="flex flex-col gap-3">
-                    {routes.map((rt, idx) => (
-                      <Card key={rt.id} size="sm">
-                        <CardHeader>
-                          <CardTitle className="flex items-center gap-2">
-                            <span>{rt.channelName}</span>
-                            <Badge variant="outline">{rt.protocol}</Badge>
-                          </CardTitle>
-                          <CardDescription className="truncate">
-                            上游型号：{rt.upstreamModelID}
-                          </CardDescription>
-                          <CardAction>
-                            <Switch
-                              checked={rt.enabled}
-                              onCheckedChange={(v) =>
+                ) : (
+                  routes.map((rt, idx) => (
+                    <Card key={rt.id} size="sm">
+                      <CardHeader>
+                        <CardTitle className="flex items-center gap-2">
+                          <ProviderLogo
+                            iconOnly
+                            className="size-4"
+                            adapterKey={rt.channelPresetID}
+                          />
+                          <span>{rt.channelName}</span>
+                          <Badge variant="outline">{rt.protocol}</Badge>
+                          {!rt.hasActiveCredential && (
+                            <Badge variant="destructive">无有效密钥</Badge>
+                          )}
+                        </CardTitle>
+                        <CardDescription className="truncate">
+                          上游型号：{rt.upstreamModelID}
+                        </CardDescription>
+                        <CardAction className="flex items-center gap-2">
+                          <Tooltip>
+                            <TooltipTrigger asChild>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon"
+                                aria-label={`测活线路 ${rt.channelName}`}
+                                disabled={testingRouteID === rt.id}
+                                onClick={() => void handleSmokeTest(rt.id)}
+                              >
+                                {testingRouteID === rt.id ? (
+                                  <Spinner />
+                                ) : (
+                                  <ActivityIcon className="size-4" />
+                                )}
+                              </Button>
+                            </TooltipTrigger>
+                            <TooltipContent>连通性测活</TooltipContent>
+                          </Tooltip>
+                          <Switch
+                            checked={rt.enabled}
+                            aria-label={`启用线路 ${rt.channelName}`}
+                            onCheckedChange={(v) =>
+                              setRoutes((prev) =>
+                                prev.map((item, i) =>
+                                  i === idx ? { ...item, enabled: v } : item,
+                                ),
+                              )
+                            }
+                          />
+                        </CardAction>
+                      </CardHeader>
+                      <CardContent>
+                        <FieldGroup className="grid grid-cols-2 gap-3">
+                          <Field>
+                            <FieldLabel
+                              htmlFor={`rt-priority-${rt.id}`}
+                              className="text-xs"
+                            >
+                              优先级（0 = 主渠道）
+                            </FieldLabel>
+                            <Input
+                              id={`rt-priority-${rt.id}`}
+                              type="number"
+                              min={0}
+                              value={rt.priority}
+                              onChange={(e) =>
                                 setRoutes((prev) =>
                                   prev.map((item, i) =>
-                                    i === idx ? { ...item, enabled: v } : item,
+                                    i === idx
+                                      ? {
+                                          ...item,
+                                          priority: Number(e.target.value),
+                                        }
+                                      : item,
                                   ),
                                 )
                               }
                             />
-                          </CardAction>
-                        </CardHeader>
-                        <CardContent>
-                          <FieldGroup className="grid grid-cols-2 gap-3">
-                            <Field>
-                              <FieldLabel
-                                htmlFor={`rt-priority-${rt.id}`}
-                                className="text-xs"
-                              >
-                                优先级（0 = 主渠道，1 = 备用）
-                              </FieldLabel>
-                              <Input
-                                id={`rt-priority-${rt.id}`}
-                                type="number"
-                                min={0}
-                                value={rt.priority}
-                                onChange={(e) =>
-                                  setRoutes((prev) =>
-                                    prev.map((item, i) =>
-                                      i === idx
-                                        ? {
-                                            ...item,
-                                            priority: Number(e.target.value),
-                                          }
-                                        : item,
-                                    ),
-                                  )
-                                }
-                              />
-                            </Field>
-                            <Field>
-                              <FieldLabel
-                                htmlFor={`rt-weight-${rt.id}`}
-                                className="text-xs"
-                              >
-                                同级权重
-                              </FieldLabel>
-                              <Input
-                                id={`rt-weight-${rt.id}`}
-                                type="number"
-                                min={1}
-                                value={rt.weight}
-                                onChange={(e) =>
-                                  setRoutes((prev) =>
-                                    prev.map((item, i) =>
-                                      i === idx
-                                        ? {
-                                            ...item,
-                                            weight: Number(e.target.value),
-                                          }
-                                        : item,
-                                    ),
-                                  )
-                                }
-                              />
-                            </Field>
-                          </FieldGroup>
-                        </CardContent>
-                      </Card>
-                    ))}
+                          </Field>
+                          <Field>
+                            <FieldLabel
+                              htmlFor={`rt-weight-${rt.id}`}
+                              className="text-xs"
+                            >
+                              同级权重
+                            </FieldLabel>
+                            <Input
+                              id={`rt-weight-${rt.id}`}
+                              type="number"
+                              min={1}
+                              value={rt.weight}
+                              onChange={(e) =>
+                                setRoutes((prev) =>
+                                  prev.map((item, i) =>
+                                    i === idx
+                                      ? {
+                                          ...item,
+                                          weight: Number(e.target.value),
+                                        }
+                                      : item,
+                                  ),
+                                )
+                              }
+                            />
+                          </Field>
+                        </FieldGroup>
+                      </CardContent>
+                    </Card>
+                  ))
+                )}
+              </TabsContent>
+
+              <TabsContent value="pricing" className="mt-4 flex flex-col gap-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/40 px-3.5 py-2.5 text-xs">
+                  <span className="text-muted-foreground tabular-nums">
+                    全局基准：1 积分 = 0.1 元 · 1 USD = ¥{globalFX} · 默认倍率{" "}
+                    {globalMult}x
+                  </span>
+                  {onOpenBillingConfig && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="h-7 px-2 text-xs"
+                      onClick={onOpenBillingConfig}
+                    >
+                      <Settings2Icon className="mr-1 size-3.5" />
+                      调整全局基准
+                    </Button>
+                  )}
+                </div>
+
+                <FieldGroup className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <Field>
+                    <FieldLabel htmlFor="lm-pricing-mode">计费模式</FieldLabel>
+                    <Select
+                      value={pricingMode}
+                      onValueChange={(v) =>
+                        setPricingMode(v as API.PricingMode)
+                      }
+                    >
+                      <SelectTrigger id="lm-pricing-mode">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectGroup>
+                          <SelectItem value="catalog_default">
+                            目录基准 × 倍率（自动继承）
+                          </SelectItem>
+                          <SelectItem value="custom">自定义单价</SelectItem>
+                          <SelectItem value="passthrough">
+                            上游实费透传（如 OpenRouter）
+                          </SelectItem>
+                          <SelectItem value="free">内部 / 免费</SelectItem>
+                        </SelectGroup>
+                      </SelectContent>
+                    </Select>
+                  </Field>
+
+                  {pricingMode !== "free" && (
+                    <Field>
+                      <FieldLabel htmlFor="lm-mult">
+                        销售倍率（留空继承 {globalMult}）
+                      </FieldLabel>
+                      <Input
+                        id="lm-mult"
+                        type="number"
+                        min="0.0001"
+                        step="0.05"
+                        placeholder={String(globalMult)}
+                        value={saleMultiplier}
+                        onChange={(e) => setSaleMultiplier(e.target.value)}
+                      />
+                    </Field>
+                  )}
+                </FieldGroup>
+
+                {(pricingMode === "catalog_default" ||
+                  pricingMode === "custom") && (
+                  <FieldGroup className="gap-3 rounded-lg border p-3.5">
+                    <div className="grid grid-cols-2 gap-3">
+                      <Field>
+                        <FieldLabel htmlFor="lm-tariff-kind" className="text-xs">
+                          计价维度
+                        </FieldLabel>
+                        <Select
+                          value={tariff.kind}
+                          onValueChange={(v) =>
+                            setTariff((prev) => ({
+                              ...prev,
+                              kind: v as TariffKind,
+                            }))
+                          }
+                        >
+                          <SelectTrigger id="lm-tariff-kind">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectGroup>
+                              <SelectItem value="token">
+                                按百万 Token
+                              </SelectItem>
+                              <SelectItem value="per_image">按张</SelectItem>
+                              <SelectItem value="per_second">按秒</SelectItem>
+                              <SelectItem value="per_request">按次</SelectItem>
+                            </SelectGroup>
+                          </SelectContent>
+                        </Select>
+                      </Field>
+
+                      <Field>
+                        <FieldLabel
+                          htmlFor="lm-tariff-currency"
+                          className="text-xs"
+                        >
+                          基准币种
+                        </FieldLabel>
+                        <Select
+                          value={tariff.currency}
+                          onValueChange={(v) =>
+                            setTariff((prev) => ({
+                              ...prev,
+                              currency: v as "USD" | "CNY",
+                              use_global_fx: v === "USD",
+                            }))
+                          }
+                        >
+                          <SelectTrigger id="lm-tariff-currency">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectGroup>
+                              <SelectItem value="USD">
+                                USD（按全局汇率 ¥{globalFX} 折算）
+                              </SelectItem>
+                              <SelectItem value="CNY">CNY（人民币）</SelectItem>
+                            </SelectGroup>
+                          </SelectContent>
+                        </Select>
+                      </Field>
+                    </div>
+
+                    {tariff.kind === "token" ? (
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                        <Field>
+                          <FieldLabel htmlFor="lm-in-rate" className="text-xs">
+                            输入单价（{tariff.currency}/1M）
+                          </FieldLabel>
+                          <Input
+                            id="lm-in-rate"
+                            type="number"
+                            min="0"
+                            step="any"
+                            value={tariff.input_per_million ?? ""}
+                            onChange={(e) =>
+                              setTariff((prev) => ({
+                                ...prev,
+                                input_per_million: e.target.value,
+                              }))
+                            }
+                          />
+                        </Field>
+                        <Field>
+                          <FieldLabel
+                            htmlFor="lm-cache-rate"
+                            className="text-xs"
+                          >
+                            缓存命中（{tariff.currency}/1M）
+                          </FieldLabel>
+                          <Input
+                            id="lm-cache-rate"
+                            type="number"
+                            min="0"
+                            step="any"
+                            value={tariff.cached_input_per_million ?? ""}
+                            onChange={(e) =>
+                              setTariff((prev) => ({
+                                ...prev,
+                                cached_input_per_million: e.target.value,
+                              }))
+                            }
+                          />
+                        </Field>
+                        <Field>
+                          <FieldLabel htmlFor="lm-out-rate" className="text-xs">
+                            输出单价（{tariff.currency}/1M）
+                          </FieldLabel>
+                          <Input
+                            id="lm-out-rate"
+                            type="number"
+                            min="0"
+                            step="any"
+                            value={tariff.output_per_million ?? ""}
+                            onChange={(e) =>
+                              setTariff((prev) => ({
+                                ...prev,
+                                output_per_million: e.target.value,
+                              }))
+                            }
+                          />
+                        </Field>
+                      </div>
+                    ) : (
+                      <Field>
+                        <FieldLabel htmlFor="lm-unit-price" className="text-xs">
+                          基准单价（{tariff.currency} /{" "}
+                          {tariff.kind === "per_image"
+                            ? "张"
+                            : tariff.kind === "per_second"
+                              ? "秒"
+                              : "次"}
+                          ）
+                        </FieldLabel>
+                        <Input
+                          id="lm-unit-price"
+                          type="number"
+                          min="0"
+                          step="any"
+                          value={tariff.base_unit_price ?? ""}
+                          onChange={(e) =>
+                            setTariff((prev) => ({
+                              ...prev,
+                              base_unit_price: e.target.value,
+                            }))
+                          }
+                        />
+                        <FieldDescription>
+                          任何未收录目录的新模型均可直接填写单价立即生效。
+                        </FieldDescription>
+                      </Field>
+                    )}
+                  </FieldGroup>
+                )}
+
+                <div className="rounded-lg border bg-muted/30 px-3.5 py-2.5 text-sm">
+                  <div className="text-xs text-muted-foreground">
+                    对外积分售价预览
+                  </div>
+                  <div className="mt-1 font-medium tabular-nums">
+                    {previewSummary}
                   </div>
                 </div>
-              </>
-            )}
+              </TabsContent>
+            </Tabs>
           </div>
         </div>
 
@@ -584,13 +637,17 @@ export function ModelRoutesSheet({
           >
             取消
           </Button>
-          <Button type="button" onClick={handleSave} disabled={saving}>
+          <Button
+            type="button"
+            onClick={() => void handleSave()}
+            disabled={saving}
+          >
             {saving ? (
               <Spinner data-icon="inline-start" />
             ) : (
               <SaveIcon data-icon="inline-start" />
             )}
-            {managed ? "保存设置" : "保存路由配置"}
+            保存并生效
           </Button>
         </DialogFooter>
       </DialogContent>

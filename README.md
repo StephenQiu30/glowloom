@@ -28,7 +28,7 @@ Glowloom 是面向个人与团队的视觉创作工作台。仓库包含 Fronten
 - **管理创作资源**：通过资产、参考素材和主体入口，管理上传内容与可复用的创作资料。
 - **接入 AI 模型**：配置供应商及模型；模型是否可用，以实际适配、配置和验证结果为准。
 
-项目仍在持续开发。功能设计不代表全部已实现或通过验收；完整范围见[产品总览](workspace/content/design/24-产品总览与交付边界设计.md)，实际进展与阻塞见 [BACKLOG](BACKLOG.md)。真实供应商生成、邮件、支付及生产环境须分别验证。
+项目仍在持续开发。功能设计不代表全部已实现或通过验收；完整范围见[产品总览](workspace/archive/legacy-docs/design/24-产品总览与交付边界设计.md)，实际进展与阻塞见 [BACKLOG](BACKLOG.md)。真实供应商生成、邮件、支付及生产环境须分别验证。
 
 ## 开始开发
 
@@ -188,10 +188,10 @@ backend/
 | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
 | [文档索引](workspace/content/index.mdx)                                                                                                            | 从产品范围进入各主题文档       |
 | [总体架构设计](workspace/ARCHITECTURE.md) | 服务拓扑、业务职责和数据边界 |
-| [产品总览](workspace/content/design/24-产品总览与交付边界设计.md) · [设计导航](workspace/content/design/00-设计导航.md)                                 | 能力范围、技术方案与交付边界   |
-| [工作台与创作入口](workspace/content/design/09-统一顶栏与阶段入口设计.md) · [多参考编辑器](workspace/content/design/06-多参考提示词编辑器调研与设计.md) | 创作流程与交互合同             |
-| [AI 接入](workspace/content/design/07-AI平台接入市场调研与架构设计.md)                                                                                  | 供应商与模型接入方案           |
-| [用户系统](workspace/content/prd/01-用户系统.md) · [需求与软件规格](workspace/content/requirement/02-用户系统需求.md)                                       | 账号、权限及验收规则           |
+| [产品总览](workspace/archive/legacy-docs/design/24-产品总览与交付边界设计.md) · [设计导航](workspace/content/design/00-设计导航.md)                                 | 能力范围、技术方案与交付边界   |
+| [工作台与创作入口](workspace/archive/legacy-docs/design/09-统一顶栏与阶段入口设计.md) · [多参考编辑器](workspace/archive/legacy-docs/design/06-多参考提示词编辑器调研与设计.md) | 创作流程与交互合同             |
+| [AI 接入](workspace/archive/legacy-ai-gateway/design/07-AI平台接入市场调研与架构设计.md)                                                                                  | 供应商与模型接入方案           |
+| [用户系统](workspace/archive/legacy-docs/prd/01-用户系统.md) · [需求与软件规格](workspace/archive/legacy-docs/requirement/02-用户系统需求.md)                                       | 账号、权限及验收规则           |
 | [PROJECT](workspace/PROJECT.md) · [AGENTS](AGENTS.md) · [DESIGN](DESIGN.md)                                                                                       | 工程工具链、协作规则与视觉规范 |
 | [BACKLOG](BACKLOG.md)                                                                                                                                   | 当前实施进展、剩余工作和阻塞   |
 

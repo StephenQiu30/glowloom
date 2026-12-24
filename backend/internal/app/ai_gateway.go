@@ -47,9 +47,14 @@ func registerAIGateway(api, session *gin.RouterGroup, database *gorm.DB, cfg con
 	allowPrivate := cfg.GatewayAllowPrivateNetwork || cfg.Env == "local"
 	gwService := gwingress.NewService(gwStore, gwRouter, allowPrivate)
 
+	agentHTTPURL := strings.TrimSpace(cfg.AgentOrigin)
+	if agentHTTPURL == "" && cfg.Env == "local" {
+		agentHTTPURL = "http://127.0.0.1:4401"
+	}
 	gwHTTP := &gwingress.HTTPHandler{
 		Service:         gwService,
-		InternalToken:   cfg.AgentBusinessToken,
+		InternalToken:   cfg.AgentServiceToken,
+		AgentGatewayURL: agentHTTPURL,
 		ResolveLogoURLs: resolveLogoURLs,
 		AuthorizeAdmin: func(c *gin.Context) error {
 			actor := identityhttp.Principal(c)

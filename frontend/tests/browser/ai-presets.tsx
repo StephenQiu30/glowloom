@@ -1,12 +1,24 @@
-/** Synthetic channel. Browser tests must intercept all API requests. */
-import { ChannelEditorDialog } from "../../src/components/ai-service/channel-editor-dialog";
+/** Synthetic channel & billing config fixture. Browser tests must intercept all API requests. */
 import React from "react";
 import { createRoot } from "react-dom/client";
-import { ChannelPricingReview } from "../../src/components/ai-service/channel-pricing-review";
+import { BillingConfigDialog } from "../../src/components/ai-service/billing-config-dialog";
+import { ChannelEditorDialog } from "../../src/components/ai-service/channel-editor-dialog";
 import "../../src/app/globals.css";
+
 const root = createRoot(document.getElementById("root")!);
 root.render(
-  new URLSearchParams(location.search).has("connect") ? (
+  new URLSearchParams(location.search).has("billing") ? (
+    <BillingConfigDialog
+      open
+      config={{
+        micros_per_credit: 100_000,
+        usd_to_cny_rate: "8",
+        default_sale_multiplier: "1.1",
+      }}
+      onOpenChange={() => root.unmount()}
+      onSaved={() => {}}
+    />
+  ) : (
     <ChannelEditorDialog
       open
       presets={[
@@ -19,16 +31,6 @@ root.render(
         },
       ]}
       onOpenChange={() => root.unmount()}
-      onSaved={() => {}}
-    />
-  ) : (
-    <ChannelPricingReview
-      channelID="fixture"
-      selections={[
-        { upstream_model_id: "video", display_name: "Seedance 2.0" },
-        { upstream_model_id: "image", display_name: "Seedream 5.5" },
-      ]}
-      onClose={() => root.unmount()}
       onSaved={() => {}}
     />
   ),

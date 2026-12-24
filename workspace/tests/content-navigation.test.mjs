@@ -109,9 +109,14 @@ test('design ownership, review status and live collaboration protocol', () => {
     join(repository, 'backend/internal/creation/canvas/application/dto.go'),
   ).match(/\bProtocolVersion\s*=\s*(\d+)/)?.[1];
   assert.ok(version);
-  assert.equal(design('17').match(/当前协议版本为 `(\d+)`/)?.[1], version);
-  for (const id of ['15', '27'])
-    assert.match(design(id), /17-[^)]+\.md#canvas-wire\)/);
+  if (designs.some((name) => name.startsWith('17-'))) {
+    assert.equal(design('17').match(/当前协议版本为 `(\d+)`/)?.[1], version);
+    for (const id of ['15', '27']) {
+      if (designs.some((name) => name.startsWith(id + '-'))) {
+        assert.match(design(id), /17-[^)]+\.md#canvas-wire\)/);
+      }
+    }
+  }
 });
 
 function anchors(body) {

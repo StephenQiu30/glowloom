@@ -5,7 +5,7 @@ status: migrating
 
 # Agent 服务 AI 运行时网关与 Prisma 数据层设计
 
-> 关联需求：[需求33 · Agent服务架构重构与技术选型](../requirement/33-Agent服务架构重构与技术选型需求.md#src-agv2-06) · [需求04 · AI平台接入与预设管理](../requirement/04-AI平台接入与预设管理需求.md#src-ai-53) · [需求26 · 模型号池与多供应商路由](../requirement/26-模型号池与多供应商路由需求.md) · 关联设计：[Agent服务Pi架构](48-Agent服务Pi架构与技术选型设计.md#ai-runtime-ownership-review) · [AI平台接入与统一模型网关](07-AI平台接入市场调研与架构设计.md#ai-gateway) · [模型号池与采购计量](40-模型号池与路由设计.md) · [推理链/Tool Calling/MCP与项目取证](53-Agent推理链路与工具调用及MCP与RAG协同设计.md) · 关联规范：[项目工程规范](../../PROJECT.md) · 评审状态：**2026-12-23 技术选型重定型**（对话/推理/工具全面切换至 `@earendil-works/pi-ai`，媒体/向量直连受控 `undici`，彻底移除 Vercel AI SDK 与 Temporal）
+> 关联需求：[需求33 · Agent服务架构重构与技术选型](../../archive/legacy-docs/requirement/33-Agent服务架构重构与技术选型需求.md#src-agv2-06) · [需求04 · AI平台接入与预设管理](../../archive/legacy-ai-gateway/requirement/04-AI平台接入与预设管理需求.md#src-ai-53) · [需求26 · 模型号池与多供应商路由](../../archive/legacy-ai-gateway/requirement/26-模型号池与多供应商路由需求.md) · 关联设计：[Agent服务Pi架构](48-Agent服务Pi架构与技术选型设计.md#ai-runtime-ownership-review) · [AI平台接入与统一模型网关](../../archive/legacy-ai-gateway/design/07-AI平台接入市场调研与架构设计.md#ai-gateway) · [模型号池与采购计量](../../archive/legacy-ai-gateway/design/40-模型号池与路由设计.md) · [推理链/Tool Calling/MCP与项目取证](../../archive/legacy-docs/design/53-Agent推理链路与工具调用及MCP与RAG协同设计.md) · 关联规范：[项目工程规范](../../PROJECT.md) · 评审状态：**2026-12-23 技术选型重定型**（对话/推理/工具全面切换至 `@earendil-works/pi-ai`，媒体/向量直连受控 `undici`，彻底移除 Vercel AI SDK 与 Temporal）
 
 ## 1. 设计目标、约束与对应规格
 
@@ -25,11 +25,11 @@ status: migrating
 
 ### 1.2 对应规格与工程硬约束
 
-- **承接规格**：[需求33](../requirement/33-Agent服务架构重构与技术选型需求.md) `FR-AGV2-01`～`06`、`SRC-AGV2-06`/`07`；[需求04](../requirement/04-AI平台接入与预设管理需求.md) `FR-AI-71`～`81`、`SRC-AI-53`；[需求26](../requirement/26-模型号池与多供应商路由需求.md) `FR-POOL-04`～`09`。
+- **承接规格**：[需求33](../../archive/legacy-docs/requirement/33-Agent服务架构重构与技术选型需求.md) `FR-AGV2-01`～`06`、`SRC-AGV2-06`/`07`；[需求04](../../archive/legacy-ai-gateway/requirement/04-AI平台接入与预设管理需求.md) `FR-AI-71`～`81`、`SRC-AI-53`；[需求26](../../archive/legacy-ai-gateway/requirement/26-模型号池与多供应商路由需求.md) `FR-POOL-04`～`09`。
 - **Go × Agent 权威分工**（沿用[设计48 §4.4](48-Agent服务Pi架构与技术选型设计.md#ai-runtime-ownership-review)）：
   - **Go 持有**：模型目录、供应商连接、加密 API Key、模型发布与计价合同版本、项目权限校验、唯一积分钱包（余额/冻结/核销/释放流水）。
   - **Agent 网关持有**：运行态幂等派发记录（`agent.gateway_dispatches`）、逐次上游尝试轨迹（`agent.gateway_attempts`）、Redis 共享配额与渠道冷却、Vercel AI SDK 多 Provider 协议执行、Prompt Cache/思考链中间件、可信用量归一化。业务媒体任务、钱包及正式输出仍由 Backend 持有。
-  - **项目资料读取**按 [设计50](../design/50-创作项目知识库设计.md#subject-occurrence) 查询，不创建嵌入请求、用量或项目检索账单。通用模型能力与历史结算独立保留。
+  - **项目资料读取**按 [设计50](../../archive/legacy-docs/design/50-创作项目知识库设计.md#subject-occurrence) 查询，不创建嵌入请求、用量或项目检索账单。通用模型能力与历史结算独立保留。
 - **代码与目录规范硬约束**：
   - 严格遵循 **Google TypeScript Style Guide**（Strict ESM、NodeNext `.js` 相对扩展名、具名导出、`import type`、单引号、`PascalCase`/`lowerCamelCase`/`kebab-case`、接口无 `I` 前缀、禁 `any`、禁手写 `index.ts` barrel、禁无职责 `utils`）。
   - **NestJS 12 极薄传输外壳规范**：NestJS 仅承接 Fastify 5 HTTP 与 `ts-proto` gRPC 路由、Guard、Filter 与模块装配；参数校验统一使用 Zod v4，禁用 `class-validator`/`class-transformer`/Swagger/`@nestjs/axios`。
@@ -50,11 +50,11 @@ status: migrating
 | 普通生成或已批准的媒体清单 | Backend 核验原报价、用户决定、发布版本与预算，持久绑定请求和尝试。`SelectChannel` 仅选路，未产生生成效果 | 网关在已核准尝试内执行 `GenerateMedia`，大引用沿 `UploadMedia` 分块传输。Backend 保存原生回执、取回及审核结果。恢复先查原任务，不能把上传、选路、重复通知分别计成新订单 |
 | 查看、采用、导出 | Backend 提供可读输出、任务与资产，Canvas 另存文档提交。导出按已选时间线版本办理 | 查看或重新绑定不再调用生成模型。导出有独立原单及结果。用户只重试失败交付物时，已成功的文件和费用保持原归属 |
 
-**切换检验**　分别注入发送前确定失败、字节已发后断流、供应商已受理但未归档、归档成功但账务无响应。只有能证明未发出的失败才可按同一预算规则切换线路。其余情况按原尝试查证、补取或补报。对比业务请求数、技术尝试数、供应商受理数和有效核销数。缺少可查身份的通道停止自动重派。[故障复验](../plan/53-Agent媒体制作与原单恢复实施计划.md#media-test-matrix)。
+**切换检验**　分别注入发送前确定失败、字节已发后断流、供应商已受理但未归档、归档成功但账务无响应。只有能证明未发出的失败才可按同一预算规则切换线路。其余情况按原尝试查证、补取或补报。对比业务请求数、技术尝试数、供应商受理数和有效核销数。缺少可查身份的通道停止自动重派。[故障复验](../../archive/legacy-docs/plan/53-Agent媒体制作与原单恢复实施计划.md#media-test-matrix)。
 
 ### 2.1 AI 运行时网关统一派发与结算时序
 
-[设计07](07-AI平台接入市场调研与架构设计.md#gateway-ownership)定义唯一准入。技术派发可从 Pi 或 Go 发起，统一以 Go 的 request_id 关联，技术占位不授予出站权。已冻结请求校验原许可，不再建单。GatewayModule 不依赖会话、Skill 或画布；普通生成可直接调度。参数和价格由 Go 冻结，Agent 校验合同版本和驱动能力、解析用量，不能改价。路由规则与补尝试上限只在[设计40](40-模型号池与路由设计.md#pool-select)维护。
+[设计07](../../archive/legacy-ai-gateway/design/07-AI平台接入市场调研与架构设计.md#gateway-ownership)定义唯一准入。技术派发可从 Pi 或 Go 发起，统一以 Go 的 request_id 关联，技术占位不授予出站权。已冻结请求校验原许可，不再建单。GatewayModule 不依赖会话、Skill 或画布；普通生成可直接调度。参数和价格由 Go 冻结，Agent 校验合同版本和驱动能力、解析用量，不能改价。路由规则与补尝试上限只在[设计40](../../archive/legacy-ai-gateway/design/40-模型号池与路由设计.md#pool-select)维护。
 
 ```mermaid
 sequenceDiagram
@@ -177,7 +177,7 @@ Agent 生成提案从原报价读取发布版本、预占和授权上限。新�
 
 ### 4.5 选路、共享配额与双向 gRPC 协议扩展
 
-1. **`RouteSelectorService`（遵循[设计40](40-模型号池与路由设计.md#pool-select)）**：
+1. **`RouteSelectorService`（遵循[设计40](../../archive/legacy-ai-gateway/design/40-模型号池与路由设计.md#pool-select)）**：
    - 消费 Go 下发的已过滤合格候选渠道列表（Go 已完成规格/模式/地区/数据策略/固定端点硬过滤）；
    - 按「主备优先级分组 → 同级均分 → 渠道内轮询合法 Key」筛选，经 Redis Lua 脚本原子检查冷却键并占用并发槽位与周期配额桶（如方舟每分钟出图张数桶）；
    - 故障分级隔离：鉴权错误（401/403）冷却单 Key；余额耗尽冷却整个共享配额组；5xx/连接错误隔离该端点并按供应商 `Retry-After` 指数冷却。
@@ -210,12 +210,12 @@ Agent 生成提案从原报价读取发布版本、预占和授权上限。新�
 
 ## 6. 技术验证
 
-产品验收条件见[PRD34](../prd/34-Agent服务架构重构与技术选型.md)与[PRD20](../prd/20-模型与供应商接入扩展.md#ai-gateway)，执行与证据记录归[Plan43](../plan/43-Agent服务Pi架构重构执行计划.md#ai-runtime-gateway-rollout)与[Plan29](../plan/29-模型与供应商接入扩展实施计划.md#model-onboarding-acceptance)。
+产品验收条件见[PRD34](../../archive/legacy-docs/prd/34-Agent服务架构重构与技术选型.md)与[PRD20](../../archive/legacy-ai-gateway/prd/20-模型与供应商接入扩展.md#ai-gateway)，执行与证据记录归[Plan43](../../archive/legacy-docs/plan/43-Agent服务Pi架构重构执行计划.md#ai-runtime-gateway-rollout)与[Plan29](../../archive/legacy-ai-gateway/plan/29-模型与供应商接入扩展实施计划.md#model-onboarding-acceptance)。
 
 | SRS ID | 设计章节或决策 | 技术保证与验证通过条件 | 对应 PRD 或 Plan |
 | --- | --- | --- | --- |
-| `FR-AGV2-01`、`DEC-AGW-01`/`02` | §4.1、§4.2 | Agent 独立构建与容器启动通过；Prisma 7（`@prisma/adapter-pg`）无 DDL 权限通过受限 `glowloom_agent` 角色运行全量集成测试；AST 边界单测验证零 Kysely、零裸 `fetch`、Temporal 沙箱零 NestJS/Prisma/I/O 导入 | [PRD34](../prd/34-Agent服务架构重构与技术选型.md) · [Plan43](../plan/43-Agent服务Pi架构重构执行计划.md) |
-| `FR-AGV2-03`、`SRC-AGV2-06`、`FR-AI-71`～`76` | §2.1、§4.4、§4.5 | 通过隔离库 + 合成供应商验证 OpenAI Chat/Responses、Anthropic Messages、Google 与 OpenAI-Compatible 非流/真流式、思考链同轮保真与 `reasoningTokens` 拆解；验证 `maxRetries: 0`、私网 IP/DNS 重绑定/30x 跨目标重定向拦截全通过 | [PRD20](../prd/20-模型与供应商接入扩展.md#ai-gateway) · [Plan43](../plan/43-Agent服务Pi架构重构执行计划.md#ai-runtime-gateway-rollout) |
-| `FR-POOL-04`～`09`、`FR-AI-77`～`81` | §4.3、§4.5、§5 | 注入双供应商/共享配额耗尽/发送前崩溃/发送后断流/缺 usage/重复结算回调与并发同幂等键异参请求：验证零未知补发、唯一冻结核销、`unknown` 留待对账、日志与 Langfuse 零明文 Key 泄漏 | [PRD26](../prd/26-模型号池接入与路由.md) · [Plan29](../plan/29-模型与供应商接入扩展实施计划.md#model-onboarding-acceptance) |
+| `FR-AGV2-01`、`DEC-AGW-01`/`02` | §4.1、§4.2 | Agent 独立构建与容器启动通过；Prisma 7（`@prisma/adapter-pg`）无 DDL 权限通过受限 `glowloom_agent` 角色运行全量集成测试；AST 边界单测验证零 Kysely、零裸 `fetch`、Temporal 沙箱零 NestJS/Prisma/I/O 导入 | [PRD34](../../archive/legacy-docs/prd/34-Agent服务架构重构与技术选型.md) · [Plan43](../../archive/legacy-docs/plan/43-Agent服务Pi架构重构执行计划.md) |
+| `FR-AGV2-03`、`SRC-AGV2-06`、`FR-AI-71`～`76` | §2.1、§4.4、§4.5 | 通过隔离库 + 合成供应商验证 OpenAI Chat/Responses、Anthropic Messages、Google 与 OpenAI-Compatible 非流/真流式、思考链同轮保真与 `reasoningTokens` 拆解；验证 `maxRetries: 0`、私网 IP/DNS 重绑定/30x 跨目标重定向拦截全通过 | [PRD20](../../archive/legacy-ai-gateway/prd/20-模型与供应商接入扩展.md#ai-gateway) · [Plan43](../../archive/legacy-docs/plan/43-Agent服务Pi架构重构执行计划.md#ai-runtime-gateway-rollout) |
+| `FR-POOL-04`～`09`、`FR-AI-77`～`81` | §4.3、§4.5、§5 | 注入双供应商/共享配额耗尽/发送前崩溃/发送后断流/缺 usage/重复结算回调与并发同幂等键异参请求：验证零未知补发、唯一冻结核销、`unknown` 留待对账、日志与 Langfuse 零明文 Key 泄漏 | [PRD26](../../archive/legacy-ai-gateway/prd/26-模型号池接入与路由.md) · [Plan29](../../archive/legacy-ai-gateway/plan/29-模型与供应商接入扩展实施计划.md#model-onboarding-acceptance) |
 
 [返回设计导航](00-设计导航.md)

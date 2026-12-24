@@ -12,6 +12,8 @@ import {
   type GatewayBusinessBridge,
 } from './gateway.types.js';
 import {ProviderFactoryService} from './provider-factory.service.js';
+import {PiCatalogService} from './pi-catalog.service.js';
+import {PiGatewayInternalController} from './pi-gateway-internal.controller.js';
 import {RouteSelectorService} from './route-selector.service.js';
 import {UsageNormalizerService} from './usage-normalizer.service.js';
 
@@ -25,6 +27,7 @@ export interface GatewayModuleOptions {
 export class GatewayModule {
   static register(options: GatewayModuleOptions = {}): DynamicModule {
     const providers: Provider[] = [
+      PiCatalogService,
       ProviderFactoryService,
       RouteSelectorService,
       UsageNormalizerService,
@@ -55,8 +58,10 @@ export class GatewayModule {
     return {
       module: GatewayModule,
       imports: [HttpClientModule, ReasoningModule],
+      controllers: [PiGatewayInternalController],
       providers,
       exports: [
+        PiCatalogService,
         GatewayOrchestratorService,
         ProviderFactoryService,
         RouteSelectorService,

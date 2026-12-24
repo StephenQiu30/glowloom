@@ -71,6 +71,11 @@ import {
 import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
+import {
   Table,
   TableBody,
   TableCell,
@@ -88,12 +93,18 @@ import {
   updateAiGatewayChannel,
   updateAiGatewayModel,
 } from "@/api/aiGateway";
+import {
+  type GatewayLogicalModel,
+  getAiGatewayRequestSummary,
+  getGatewayBillingConfig,
+} from "@/api/gatewayAdmin";
 import { getSessionGeneration } from "@/lib/request";
 import {
   capabilityLabels,
+  modelStatusLabels,
   pricingModeLabels,
-  releaseManaged,
 } from "./gateway-labels";
+import { BillingConfigDialog } from "./billing-config-dialog";
 import { ChannelEditorDialog } from "./channel-editor-dialog";
 import { CredentialManagerDialog } from "./credential-manager-dialog";
 import { RequestCredits, AttemptUsage } from "./request-settlement";
@@ -153,11 +164,20 @@ export function UnifiedGatewayConsole({
   );
   const modelsQuery = useSWR(
     entry === "models" ? ["gw-models", actorID, gen] : null,
-    async () => (await listAiGatewayModels()).models ?? [],
+    async () =>
+      ((await listAiGatewayModels()).models ?? []) as GatewayLogicalModel[],
+    { revalidateOnFocus: false },
+  );
+  const billingConfigQuery = useSWR(
+    entry === "models" || entry === "providers" || entry === "suppliers"
+      ? ["gw-billing-config", actorID, gen]
+      : null,
+    async () => await getGatewayBillingConfig(),
     { revalidateOnFocus: false },
   );
 
   // Editor dialogs & sheets
+  const [billingOpen, setBillingOpen] = useState(false);
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingChannel, setEditingChannel] = useState<API.Channel | undefined>(
     undefined,
@@ -208,6 +228,17 @@ export function UnifiedGatewayConsole({
           state: reqStateFilter === "all" ? undefined : reqStateFilter,
         })
       ).requests ?? [],
+    { revalidateOnFocus: false },
+  );
+  const requestSummaryQuery = useSWR(
+    entry === "requests"
+      ? ["gw-requests-summary", actorID, gen, reqModelFilter, reqStateFilter]
+      : null,
+    async () =>
+      await getAiGatewayRequestSummary({
+        model: reqModelFilter.trim() || undefined,
+        state: reqStateFilter === "all" ? undefined : reqStateFilter,
+      }),
     { revalidateOnFocus: false },
   );
 
@@ -518,6 +549,15 @@ export function UnifiedGatewayConsole({
             <Button
               type="button"
               variant="outline"
+              onClick={() => setBillingOpen(true)}
+            >
+              <Settings2 data-icon="inline-start" />
+              计费基准 · $1=¥{billingConfigQuery.data?.usd_to_cny_rate || "8"} ·{" "}
+              {billingConfigQuery.data?.default_sale_multiplier || "1.1"}x
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
               onClick={() => void refreshAll()}
             >
               <RefreshCw data-icon="inline-start" />
@@ -536,7 +576,7 @@ export function UnifiedGatewayConsole({
                   <TableHead>模型</TableHead>
                   <TableHead>能力</TableHead>
                   <TableHead>路由渠道</TableHead>
-                  <TableHead>计费模式</TableHead>
+                  <TableHead>积分售价</TableHead>
                   <TableHead>状态</TableHead>
                   <TableHead className="text-right">操作</TableHead>
                 </TableRow>
@@ -558,11 +598,12 @@ export function UnifiedGatewayConsole({
                       className="py-12 text-center text-muted-foreground"
                     >
                       暂无已接入模型，请点击右上角「添加供应商」填写 API Key
-                      并勾选模型。
+                      即可一键接入。
                     </TableCell>
                   </TableRow>
                 ) : (
-                  filteredModels.map((m, mIdx) => {
+                  filteredModels.map((rawModel, mIdx) => {
+                    const m = rawModel as GatewayLogicalModel;
                     const activeRoutes = (
                       m.configured_routes ??
                       m.routes ??
@@ -574,36 +615,29 @@ export function UnifiedGatewayConsole({
                         r.has_active_credential !== false &&
                         !r.upstream_delisted,
                     );
-                    const meter =
-                      m.capability === "image"
-                        ? (
-                            m.published_media
-                              ? m.published_media.rates?.some(
-                                  (item) => item.metric === "input",
-                                )
-                              : activeRoutes.some(
-                                  (r) =>
-                                    r.can_review_media &&
-                                    r.review_currency === "USD",
-                                )
-                          )
-                          ? "图像 Token"
-                          : "按张计费"
-                        : m.capability === "video"
-                          ? "视频 Token"
-                          : "按 Token 计费";
-                    const pricing =
-                      m.published_chat || m.published_media
-                        ? meter
-                        : !activeRoutes.length
-                          ? "待连接"
-                          : activeRoutes.some(
-                                (r) => r.can_review_text || r.can_review_media,
-                              )
-                            ? m.enabled
-                              ? meter + " · 待核价"
-                              : "待启用"
-                            : "规则待适配";
+                    const status =
+                      m.status ??
+                      (activeRoutes.length === 0
+                        ? "no_route"
+                        : !m.pricing_ready
+                          ? "pending_pricing"
+                          : !m.enabled
+                            ? "disabled"
+                            : "active");
+                    const canToggle =
+                      status === "active" || status === "disabled";
+                    const switchBlockedHint =
+                      status === "no_route"
+                        ? "请先绑定有效渠道与密钥"
+                        : status === "pending_pricing"
+                          ? "请先在路由与定价中配置积分单价"
+                          : "";
+                    const statusVariant =
+                      status === "active"
+                        ? "default"
+                        : status === "no_route"
+                          ? "destructive"
+                          : "secondary";
                     return (
                       <TableRow key={m.id || m.code || mIdx}>
                         <TableCell>
@@ -641,12 +675,7 @@ export function UnifiedGatewayConsole({
                                 <Badge
                                   key={rt.id}
                                   variant={
-                                    rt.id &&
-                                    rt.id ===
-                                      (m.published_chat ?? m.published_media)
-                                        ?.route_id
-                                      ? "default"
-                                      : "secondary"
+                                    rt.priority === 0 ? "default" : "secondary"
                                   }
                                   className="text-[11px]"
                                 >
@@ -655,65 +684,74 @@ export function UnifiedGatewayConsole({
                                     className="size-4"
                                     adapterKey={rt.channel_preset_id}
                                   />
-                                  {rt.channel_name || "渠道"}
-                                  {!m.configured_routes &&
-                                  !m.published_chat &&
-                                  !m.published_media
-                                    ? ` · P${rt.priority}`
-                                    : activeRoutes.length === 1
-                                      ? " · 单渠道"
-                                      : rt.id ===
-                                          (
-                                            m.published_chat ??
-                                            m.published_media
-                                          )?.route_id
-                                        ? " · 生效"
-                                        : " · 候选"}
+                                  {rt.channel_name || "渠道"} · P
+                                  {rt.priority ?? 0}
                                 </Badge>
                               ))
                             )}
                           </div>
                         </TableCell>
                         <TableCell>
-                          <span className="text-xs text-muted-foreground">
-                            {releaseManaged(m)
-                              ? pricing
-                              : m.pricing_mode
+                          <span className="text-xs text-muted-foreground tabular-nums">
+                            {m.credit_summary ||
+                              (m.pricing_mode
                                 ? (pricingModeLabels[m.pricing_mode] ??
                                   m.pricing_mode)
-                                : "—"}
+                                : "待定价")}
                           </span>
                         </TableCell>
                         <TableCell>
                           <div className="flex items-center gap-2">
-                            <Switch
-                              checked={m.enabled}
-                              onCheckedChange={(v) =>
-                                void toggleModelEnabled(m, v)
-                              }
-                              aria-label={`启用模型 ${m.name}`}
-                            />
+                            {canToggle ? (
+                              <Switch
+                                checked={m.enabled}
+                                onCheckedChange={(v) =>
+                                  void toggleModelEnabled(m, v)
+                                }
+                                aria-label={`启用模型 ${m.name}`}
+                              />
+                            ) : (
+                              <Tooltip>
+                                <TooltipTrigger asChild>
+                                  <span className="inline-flex">
+                                    <Switch
+                                      checked={false}
+                                      disabled
+                                      aria-label={`启用模型 ${m.name}（${switchBlockedHint}）`}
+                                    />
+                                  </span>
+                                </TooltipTrigger>
+                                <TooltipContent>
+                                  {switchBlockedHint}
+                                </TooltipContent>
+                              </Tooltip>
+                            )}
                             <Badge
-                              variant={m.available ? "default" : "secondary"}
+                              variant={statusVariant}
                               className="text-[11px]"
                             >
-                              {m.available ? "可用" : "不可用"}
+                              {modelStatusLabels[status]}
                             </Badge>
                           </div>
                         </TableCell>
                         <TableCell className="text-right">
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            onClick={(event) => {
-                              modelTrigger.current = event.currentTarget;
-                              setEditingModel(m);
-                            }}
-                          >
-                            <SlidersHorizontal data-icon="inline-start" />
-                            路由与定价
-                          </Button>
+                          <Tooltip>
+                            <TooltipTrigger asChild>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon"
+                                aria-label={`路由与定价 · ${m.name}`}
+                                onClick={(event) => {
+                                  modelTrigger.current = event.currentTarget;
+                                  setEditingModel(m);
+                                }}
+                              >
+                                <SlidersHorizontal className="size-4" />
+                              </Button>
+                            </TooltipTrigger>
+                            <TooltipContent>路由与定价</TooltipContent>
+                          </Tooltip>
                         </TableCell>
                       </TableRow>
                     );
@@ -769,12 +807,56 @@ export function UnifiedGatewayConsole({
             <Button
               type="button"
               variant="outline"
-              onClick={() => void requestsQuery.mutate()}
+              onClick={() => {
+                void requestsQuery.mutate();
+                void requestSummaryQuery.mutate();
+              }}
             >
               <RefreshCw data-icon="inline-start" />
               刷新
             </Button>
           </PageActionToolbar>
+
+          {requestSummaryQuery.data && (
+            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+              <Card size="sm">
+                <CardHeader>
+                  <CardDescription>总请求 / 成功率</CardDescription>
+                  <CardTitle className="text-lg tabular-nums">
+                    {requestSummaryQuery.data.total_requests} ·{" "}
+                    {(requestSummaryQuery.data.success_rate * 100).toFixed(1)}%
+                  </CardTitle>
+                </CardHeader>
+              </Card>
+              <Card size="sm">
+                <CardHeader>
+                  <CardDescription>累计消耗积分</CardDescription>
+                  <CardTitle className="text-lg tabular-nums">
+                    {requestSummaryQuery.data.total_charged_credits} 积分
+                  </CardTitle>
+                </CardHeader>
+              </Card>
+              <Card size="sm">
+                <CardHeader>
+                  <CardDescription>平台收入 / 采购成本</CardDescription>
+                  <CardTitle className="text-lg tabular-nums">
+                    ¥{(requestSummaryQuery.data.total_sale_micros / 1e6).toFixed(2)}{" "}
+                    / ¥
+                    {(requestSummaryQuery.data.total_purchase_micros / 1e6).toFixed(2)}
+                  </CardTitle>
+                </CardHeader>
+              </Card>
+              <Card size="sm">
+                <CardHeader>
+                  <CardDescription>净毛利 / 平均耗时</CardDescription>
+                  <CardTitle className="text-lg tabular-nums">
+                    ¥{(requestSummaryQuery.data.total_margin_micros / 1e6).toFixed(2)}{" "}
+                    · {requestSummaryQuery.data.avg_latency_ms} ms
+                  </CardTitle>
+                </CardHeader>
+              </Card>
+            </div>
+          )}
 
           <div className="rounded-lg border">
             <Table>
@@ -904,6 +986,16 @@ export function UnifiedGatewayConsole({
         }}
       />
 
+      <BillingConfigDialog
+        key={`${billingConfigQuery.data?.usd_to_cny_rate ?? ""}-${billingConfigQuery.data?.default_sale_multiplier ?? ""}-${billingOpen}`}
+        config={billingConfigQuery.data}
+        open={billingOpen}
+        onOpenChange={setBillingOpen}
+        onSaved={async () => {
+          await Promise.all([billingConfigQuery.mutate(), refreshAll()]);
+        }}
+      />
+
       <ModelRoutesSheet
         key={editingModel?.id}
         onCloseAutoFocus={(event) => {
@@ -913,8 +1005,11 @@ export function UnifiedGatewayConsole({
           }
         }}
         model={
-          models.find((item) => item.id === editingModel?.id) ?? editingModel
+          (models.find((item) => item.id === editingModel?.id) ??
+            editingModel) as GatewayLogicalModel | undefined
         }
+        billingConfig={billingConfigQuery.data}
+        onOpenBillingConfig={() => setBillingOpen(true)}
         open={Boolean(editingModel)}
         onOpenChange={(v) => {
           if (!v) setEditingModel(undefined);

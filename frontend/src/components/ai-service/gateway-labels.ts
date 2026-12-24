@@ -7,16 +7,18 @@ export const capabilityLabels: Record<API.GatewayCapability, string> = {
 };
 
 export const pricingModeLabels: Record<API.PricingMode, string> = {
-  catalog_default: "按目录默认计费",
-  passthrough: "透传供应商实价",
-  custom: "自定义售价",
+  catalog_default: "目录基准 × 倍率",
+  passthrough: "上游实费透传",
+  custom: "自定义单价",
   free: "免费",
 };
 
-export function releaseManaged(model: Pick<API.LogicalModel, "capability">) {
-  return (
-    model.capability === "chat" ||
-    model.capability === "image" ||
-    model.capability === "video"
-  );
-}
+export const modelStatusLabels: Record<
+  "active" | "pending_pricing" | "no_route" | "disabled",
+  string
+> = {
+  active: "已生效",
+  pending_pricing: "待定价",
+  no_route: "无有效线路",
+  disabled: "已停用",
+};

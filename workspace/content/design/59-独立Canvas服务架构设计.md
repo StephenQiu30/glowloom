@@ -35,10 +35,10 @@ status: migrating
 
 | 目标 | 完成条件 | 规格来源 |
 | --- | --- | --- |
-| Agent 自主操作画布 | Agent 注册 Canvas MCP 后按任务选择工具，能创建节点、分组和连线，也能读取和增量修改；提交后编辑器实时看到结果 | [Agent 服务需求](../requirement/33-Agent服务架构重构与技术选型需求.md) · [Agent MCP 设计](53-Agent推理链路与工具调用及MCP与RAG协同设计.md#441-官方-mcp-会话管理与独立-canvas-mcp-服务mcpmodule) |
-| 单一数据权威 | Canvas 独占文档、节点、修订、协作历史及回执。Backend 通过 gRPC 访问，Agent 通过 MCP 访问。两个入口使用同一套领域规则与提交事务 | [项目创建需求](../requirement/07-项目与画布创建原始需求.md) · [画布数据需求](../requirement/08-画布数据库持久化与DAG需求.md) |
-| 独立部署与扩容 | Canvas 服务与 Backend 分别发布、扩容和恢复。协作连接、提交与 Yjs CRDT 作为 Canvas 服务部署和扩容 | [实时同步需求](../requirement/09-画布WebSocket实时同步需求.md) · [协作编辑需求](../requirement/10-画布协作编辑需求.md) |
-| 一次切换 | 新版 Frontend、Backend、Agent 与 Canvas 同批切换。旧接口、工具别名、数据写路径和配置回退同批退役。已保存画布、产品历史和仍有业务用途的提交结果离线迁入目标结构 | [PRD06](../prd/06-项目与画布创建及继续创作.md) · [PRD07](../prd/07-画布数据库持久化与DAG.md) · [PRD09](../prd/09-画布协作编辑.md) |
+| Agent 自主操作画布 | Agent 注册 Canvas MCP 后按任务选择工具，能创建节点、分组和连线，也能读取和增量修改；提交后编辑器实时看到结果 | [Agent 服务需求](../../archive/legacy-docs/requirement/33-Agent服务架构重构与技术选型需求.md) · [Agent MCP 设计](../../archive/legacy-docs/design/53-Agent推理链路与工具调用及MCP与RAG协同设计.md#441-官方-mcp-会话管理与独立-canvas-mcp-服务mcpmodule) |
+| 单一数据权威 | Canvas 独占文档、节点、修订、协作历史及回执。Backend 通过 gRPC 访问，Agent 通过 MCP 访问。两个入口使用同一套领域规则与提交事务 | [项目创建需求](../../archive/legacy-docs/requirement/07-项目与画布创建原始需求.md) · [画布数据需求](../../archive/legacy-docs/requirement/08-画布数据库持久化与DAG需求.md) |
+| 独立部署与扩容 | Canvas 服务与 Backend 分别发布、扩容和恢复。协作连接、提交与 Yjs CRDT 作为 Canvas 服务部署和扩容 | [实时同步需求](../../archive/legacy-docs/requirement/09-画布WebSocket实时同步需求.md) · [协作编辑需求](../../archive/legacy-docs/requirement/10-画布协作编辑需求.md) |
+| 一次切换 | 新版 Frontend、Backend、Agent 与 Canvas 同批切换。旧接口、工具别名、数据写路径和配置回退同批退役。已保存画布、产品历史和仍有业务用途的提交结果离线迁入目标结构 | [PRD06](../../archive/legacy-docs/prd/06-项目与画布创建及继续创作.md) · [PRD07](../../archive/legacy-docs/prd/07-画布数据库持久化与DAG.md) · [PRD09](../../archive/legacy-docs/prd/09-画布协作编辑.md) |
 
 现行实现中，Backend 拥有 Go 画布存储与 MCP，现有 `canvas` 容器仅计算候选。创建项目、复制、Agent 证据和统计涉及直接读取画布表。迁移要把领域实现和调用者一起改到新所有者。 [现行 MCP](https://github.com/StephenQiu30/glowloom/blob/c811361a4d1407fd24c4101df0a07a3622839d92/backend/internal/agent/adapter/http/mcp.go#L364-L482) · [接受事务](https://github.com/StephenQiu30/glowloom/blob/c811361a4d1407fd24c4101df0a07a3622839d92/backend/internal/creation/canvas/adapter/postgres/yjs.go) · [项目创建](https://github.com/StephenQiu30/glowloom/blob/c811361a4d1407fd24c4101df0a07a3622839d92/backend/internal/creation/workspace/adapter/postgres/create_project.go)
 
@@ -115,7 +115,7 @@ Canvas 增加两条内部 gRPC 调用方向的专用凭据，接入现有部署�
 2. **Canvas 持久确认后关闭在途写入窗口。** Backend 复用账号凭据版本、会话撤销事实、团队及成员 `auth_epoch`、项目权限状态版本和 Agent 运行授权版本，将受影响范围与版本在撤权事务中写入 outbox。事务提交后通过 gRPC 请求 Canvas 确认，现有 outbox 经 Kafka 投递同一失效动作，两条路径按原事件 ID 进入同一个幂等处理器。Canvas 用单调的失效水位与本地短事务内的画布提交串行化。写入在候选计算完成后回源复核，随后在提交事务中校验全部相关授权范围的版本、有效期和文档基线。失效事务先落库时，已经通过远程检查的旧写入也会被拒绝。写入先落库时，其回执记录为 Canvas 撤权确认前已完成的在途操作。
 3. **成功回执对应明确的完成条件。** Canvas 撤权完成以持久失效回执为准。Backend 已拒发新授权但 Canvas 尚未确认时，治理结果显示画布撤权处理中并继续对账。会话注销即时关闭 Backend 侧会话。Canvas 关闭或降级失效订阅，未发送的数据丢弃，已经发送的网络帧无需重传或回收。恢复 Canvas 数据库时，先按 Backend 当前权限与撤权记录补齐失效水位，再恢复服务。
 
-Canvas 的权限检查按具体动作区分读、写、历史、系统操作。运行角色和 Skill 白名单负责筛选可发现工具。提交必须通过 Backend 当前权限与 Canvas 本地状态的校验。 [即时撤权规格](../requirement/02-用户系统需求.md) · [持续连接授权规格](../requirement/09-画布WebSocket实时同步需求.md) · [团队成员代次](https://github.com/StephenQiu30/glowloom/blob/c811361a4d1407fd24c4101df0a07a3622839d92/backend/internal/creation/workspace/adapter/postgres/team.go#L196-L211)
+Canvas 的权限检查按具体动作区分读、写、历史、系统操作。运行角色和 Skill 白名单负责筛选可发现工具。提交必须通过 Backend 当前权限与 Canvas 本地状态的校验。 [即时撤权规格](../../archive/legacy-docs/requirement/02-用户系统需求.md) · [持续连接授权规格](../../archive/legacy-docs/requirement/09-画布WebSocket实时同步需求.md) · [团队成员代次](https://github.com/StephenQiu30/glowloom/blob/c811361a4d1407fd24c4101df0a07a3622839d92/backend/internal/creation/workspace/adapter/postgres/team.go#L196-L211)
 
 #### 4.3.3 项目创建失败与恢复
 
@@ -147,7 +147,7 @@ Backend 内按画布生命周期、文档查询与业务动作调用一套类型
 
 ### 4.5 容量验证
 
-分别测量 Canvas 连接与发送队列、Yjs 候选计算、数据库事务、回执 p95、远端可见延迟与 WAL，按图大小和在线连接数比较。优先在既有文档上量化可扩容进程和数据库成本。用现有 2,000 节点基准对照，避免把传输减量直接算成保存提速。 [性能基线](../plan/23-无限画布一致性改造实施计划.md#增量下行与周期检查点验证2026-12-05)
+分别测量 Canvas 连接与发送队列、Yjs 候选计算、数据库事务、回执 p95、远端可见延迟与 WAL，按图大小和在线连接数比较。优先在既有文档上量化可扩容进程和数据库成本。用现有 2,000 节点基准对照，避免把传输减量直接算成保存提速。 [性能基线](../../archive/legacy-docs/plan/23-无限画布一致性改造实施计划.md#增量下行与周期检查点验证2026-12-05)
 
 ### 4.6 Canvas MCP 与 Agent 自主调用
 
@@ -186,9 +186,9 @@ Canvas 以受信内部 Streamable HTTP 提供 MCP。Agent 注册一个 `canvas` 
 
 | 决策 | 通过条件 | 对应验证 |
 | --- | --- | --- |
-| `DEC-CAN-SVC-01` / `02` | Backend 无画布私有表权限。仅 Canvas 实现画布领域。分别扩容 Canvas 与计算进程，关闭 Canvas 后非画布 API 正常 | [Plan17](../plan/17-画布数据库持久化与DAG实施计划.md) · [Plan18](../plan/18-画布WebSocket实时同步实施计划.md) |
-| `DEC-CAN-SVC-03` | 在新建项目两个事务之间注入超时、回执丢失、权限丢失和迟到重试，项目只发布一次。素材回收并发新增引用、恢复历史及跨库响应丢失时不会误删；物理部分删除沿原任务对账 | [PRD06](../prd/06-项目与画布创建及继续创作.md) · [Plan44](../plan/44-AI短剧制作多Agent编排执行计划.md) |
-| `DEC-CAN-SVC-04` / `05` | 验证服务凭据交叉拒绝、跨画布 Grant 拒绝、Canvas 失联时撤权仍拒发授权、撤权与提交两种先后顺序、失权后停止推送以及数据恢复不复活旧权限。旧路由、别名和旧协议同批退役 | [PRD01](../prd/01-用户系统.md) · [Plan19](../plan/19-画布Yjs协作编辑实施计划.md) · [Plan23](../plan/23-无限画布一致性改造实施计划.md) |
-| `DEC-CAN-SVC-06` | 普通咨询、创建场景和增量修改分别验证 Agent 工具选择。创建指令通过真实 SDK 命中独立 Canvas，节点实时出现，其他用户的并发修改保留。丢回执重试只产生一份场景 | [PRD34](../prd/34-Agent服务架构重构与技术选型.md) · [Plan43](../plan/43-Agent服务Pi架构重构执行计划.md) |
+| `DEC-CAN-SVC-01` / `02` | Backend 无画布私有表权限。仅 Canvas 实现画布领域。分别扩容 Canvas 与计算进程，关闭 Canvas 后非画布 API 正常 | [Plan17](../../archive/legacy-docs/plan/17-画布数据库持久化与DAG实施计划.md) · [Plan18](../../archive/legacy-docs/plan/18-画布WebSocket实时同步实施计划.md) |
+| `DEC-CAN-SVC-03` | 在新建项目两个事务之间注入超时、回执丢失、权限丢失和迟到重试，项目只发布一次。素材回收并发新增引用、恢复历史及跨库响应丢失时不会误删；物理部分删除沿原任务对账 | [PRD06](../../archive/legacy-docs/prd/06-项目与画布创建及继续创作.md) · [Plan44](../../archive/legacy-docs/plan/44-AI短剧制作多Agent编排执行计划.md) |
+| `DEC-CAN-SVC-04` / `05` | 验证服务凭据交叉拒绝、跨画布 Grant 拒绝、Canvas 失联时撤权仍拒发授权、撤权与提交两种先后顺序、失权后停止推送以及数据恢复不复活旧权限。旧路由、别名和旧协议同批退役 | [PRD01](../../archive/legacy-docs/prd/01-用户系统.md) · [Plan19](../../archive/legacy-docs/plan/19-画布Yjs协作编辑实施计划.md) · [Plan23](../../archive/legacy-docs/plan/23-无限画布一致性改造实施计划.md) |
+| `DEC-CAN-SVC-06` | 普通咨询、创建场景和增量修改分别验证 Agent 工具选择。创建指令通过真实 SDK 命中独立 Canvas，节点实时出现，其他用户的并发修改保留。丢回执重试只产生一份场景 | [PRD34](../../archive/legacy-docs/prd/34-Agent服务架构重构与技术选型.md) · [Plan43](../../archive/legacy-docs/plan/43-Agent服务Pi架构重构执行计划.md) |
 
 现有产品规格和历史实测作为行为基线。实际停写时长、恢复目标和容量结果在隔离演练后登记。

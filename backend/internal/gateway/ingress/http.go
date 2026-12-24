@@ -28,6 +28,7 @@ type InferenceAuthorizer func(c *gin.Context, bearerToken string) (CallContext, 
 type HTTPHandler struct {
 	Service         *Service
 	InternalToken   string
+	AgentGatewayURL string
 	AuthorizeAdmin  AdminAuthorizer
 	AuthorizeAPIKey InferenceAuthorizer
 	ResolveLogoURLs func(context.Context, []uuid.UUID) map[uuid.UUID]string
@@ -61,22 +62,29 @@ func (h *HTTPHandler) attachChannelLogoURLs(ctx context.Context, channels []mode
 	}
 }
 
-// RegisterAdmin mounts the unified BeefTV-style admin management endpoints on the session-protected group.
+// RegisterAdmin mounts the unified admin management endpoints on the session-protected group.
 func (h *HTTPHandler) RegisterAdmin(session *gin.RouterGroup) {
 	admin := session.Group("/ai/admin")
 	admin.Use(h.requireAdmin())
+	admin.GET("/billing-config", h.getBillingConfig)
+	admin.PUT("/billing-config", h.updateBillingConfig)
 	admin.GET("/presets", h.listPresets)
 	admin.GET("/channels", h.listChannels)
+	admin.POST("/channels/quick-connect", h.quickConnectChannel)
 	admin.POST("/channels/fetch-models", h.fetchChannelModels)
 	admin.POST("/channels", h.createChannel)
 	admin.PUT("/channels/:id", h.updateChannel)
 	admin.DELETE("/channels/:id", h.deleteChannel)
 	admin.POST("/channels/:id/credentials", h.addCredential)
 	admin.PUT("/channels/:id/credentials/:cred_id", h.updateCredential)
+	admin.POST("/channels/:id/credentials/:cred_id/test", h.testCredential)
 	admin.GET("/models", h.listModels)
 	admin.PUT("/models/:id", h.updateModel)
+	admin.POST("/routes/:route_id/smoke-test", h.smokeTestRoute)
 	admin.GET("/requests", h.listRequests)
+	admin.GET("/requests/summary", h.getRequestSummary)
 	admin.GET("/requests/:id", h.getRequest)
+	session.POST("/ai/quote", h.quoteModel)
 }
 
 // RegisterPublic keeps only the embedding route here. Text inference and

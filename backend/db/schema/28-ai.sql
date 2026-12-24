@@ -522,6 +522,20 @@ CREATE TABLE ai.channel_credential (
 );
 CREATE INDEX ai_channel_credential_channel ON ai.channel_credential(channel_id, state);
 
+-- Platform-level AI Gateway billing benchmark (1 credit = 0.1 CNY = 100,000 micros,
+-- global USD->CNY exchange rate e.g. 8.0, default sale multiplier e.g. 1.1).
+CREATE TABLE ai.gateway_billing_config (
+ id smallint PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+ micros_per_credit bigint NOT NULL DEFAULT 100000 CHECK (micros_per_credit = 100000),
+ usd_to_cny_rate numeric(12,6) NOT NULL DEFAULT 8.000000 CHECK (usd_to_cny_rate > 0),
+ default_sale_multiplier numeric(10,4) NOT NULL DEFAULT 1.1000 CHECK (default_sale_multiplier > 0),
+ updated_by uuid,
+ updated_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+INSERT INTO ai.gateway_billing_config (id, micros_per_credit, usd_to_cny_rate, default_sale_multiplier)
+VALUES (1, 100000, 8.000000, 1.1000)
+ON CONFLICT (id) DO NOTHING;
+
 CREATE TABLE ai.logical_model (
  id uuid PRIMARY KEY,
  code text NOT NULL UNIQUE CHECK(length(code) BETWEEN 1 AND 160),
@@ -534,7 +548,10 @@ CREATE TABLE ai.logical_model (
  active_revision_id uuid, current_release_id uuid,
  legacy_model_ids_json jsonb NOT NULL DEFAULT '[]'::jsonb CHECK(jsonb_typeof(legacy_model_ids_json)='array'),
  pricing_mode text NOT NULL DEFAULT 'catalog_default' CHECK(pricing_mode IN ('catalog_default','passthrough','custom','free')),
+ sale_multiplier numeric(10,4) CHECK(sale_multiplier IS NULL OR sale_multiplier > 0),
  sale_price_json jsonb NOT NULL DEFAULT '{}'::jsonb CHECK(jsonb_typeof(sale_price_json)='object'),
+ sale_tariff_json jsonb NOT NULL DEFAULT '{}'::jsonb CHECK(jsonb_typeof(sale_tariff_json)='object'),
+ pricing_ready boolean NOT NULL DEFAULT false,
  created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
  updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
  archived_at timestamptz
@@ -582,7 +599,13 @@ CREATE TABLE ai.gateway_request (
  capability text NOT NULL DEFAULT 'chat',
  stream boolean NOT NULL DEFAULT false,
  state text NOT NULL CHECK(state IN ('sending','pending','settled','released','failed','unknown')),
+ sale_micros bigint NOT NULL DEFAULT 0,
+ purchase_micros bigint NOT NULL DEFAULT 0,
+ margin_micros bigint NOT NULL DEFAULT 0,
  charged_credits bigint NOT NULL DEFAULT 0,
+ usage_summary_json jsonb NOT NULL DEFAULT '{}'::jsonb CHECK(jsonb_typeof(usage_summary_json)='object'),
+ route_id uuid REFERENCES ai.logical_model_route(id),
+ credential_id uuid REFERENCES ai.channel_credential(id),
  error_code text NOT NULL DEFAULT '',
  error_message text NOT NULL DEFAULT '',
  total_latency_ms integer NOT NULL DEFAULT 0,
@@ -617,7 +640,7 @@ CREATE TABLE ai.gateway_attempt (
 );
 CREATE INDEX ai_gateway_attempt_request ON ai.gateway_attempt(request_id, attempt_no);
 
-GRANT SELECT,INSERT,UPDATE,DELETE ON ai.channel,ai.channel_credential,ai.logical_model,ai.logical_model_revision,ai.logical_model_route,ai.gateway_request,ai.gateway_attempt TO glowloom_app,glowloom_execution;
+GRANT SELECT,INSERT,UPDATE,DELETE ON ai.gateway_billing_config,ai.channel,ai.channel_credential,ai.logical_model,ai.logical_model_revision,ai.logical_model_route,ai.gateway_request,ai.gateway_attempt TO glowloom_app,glowloom_execution;
 CREATE TRIGGER ai_agent_intent_immutable BEFORE UPDATE OR DELETE ON ai.agent_intent FOR EACH ROW EXECUTE FUNCTION ai.immutable_fact();
 CREATE TABLE ai.batch_decision (
  batch_id uuid PRIMARY KEY REFERENCES ai.batch(id),actor_id uuid NOT NULL REFERENCES identity."user"(id),
