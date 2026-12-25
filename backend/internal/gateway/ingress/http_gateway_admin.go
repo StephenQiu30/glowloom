@@ -235,6 +235,12 @@ func (h *HTTPHandler) deleteModelRoute(c *gin.Context) {
 	c.Status(http.StatusNoContent)
 }
 
+// @Summary 查询可用模型
+// @ID listAvailableGatewayModels
+// @Tags ai-gateway
+// @Produce json
+// @Success 200 {object} GatewayLogicalModelsResponse
+// @Router /api/ai/available-models [get]
 func (h *HTTPHandler) listAvailableModels(c *gin.Context) {
 	models, err := h.Service.Store.ListLogicalModels(c.Request.Context(), true)
 	if err != nil {
@@ -244,6 +250,14 @@ func (h *HTTPHandler) listAvailableModels(c *gin.Context) {
 	c.JSON(http.StatusOK, GatewayLogicalModelsResponse{Models: models})
 }
 
+// @Summary 预估模型调用积分
+// @ID quoteGatewayModel
+// @Tags ai-gateway
+// @Accept json
+// @Produce json
+// @Param body body GatewayQuoteRequest true "用量"
+// @Success 200 {object} GatewayQuoteResponse
+// @Router /api/ai/quote [post]
 func (h *HTTPHandler) quoteModel(c *gin.Context) {
 	var body GatewayQuoteRequest
 	if err := c.ShouldBindJSON(&body); err != nil {

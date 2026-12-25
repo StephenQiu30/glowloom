@@ -749,6 +749,14 @@ export async function previewDirectText(
   });
 }
 
+/** 查询可用模型 GET /api/ai/available-models */
+export async function listAvailableGatewayModels(options?: RequestOptions) {
+  return request<API.GatewayLogicalModelsResponse>("/api/ai/available-models", {
+    method: "GET",
+    ...(options || {}),
+  });
+}
+
 /** 读取统一模型账单 GET /api/ai/bills */
 export async function listAiBills(options?: RequestOptions) {
   return request<Record<string, any>>("/api/ai/bills", {
@@ -850,6 +858,21 @@ export async function createAiMessage(
 export async function listAiIntegrationModels(options?: RequestOptions) {
   return request<Record<string, any>>("/api/ai/models", {
     method: "GET",
+    ...(options || {}),
+  });
+}
+
+/** 预估模型调用积分 POST /api/ai/quote */
+export async function quoteGatewayModel(
+  body: API.GatewayQuoteRequest,
+  options?: RequestOptions,
+) {
+  return request<API.GatewayQuoteResponse>("/api/ai/quote", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    data: body,
     ...(options || {}),
   });
 }

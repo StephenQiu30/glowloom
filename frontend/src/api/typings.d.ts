@@ -3351,6 +3351,10 @@ declare namespace API {
     secret_key?: string;
   };
 
+  type GatewayLogicalModelsResponse = {
+    models?: LogicalModel[];
+  };
+
   type GatewayModelPage = {
     models?: LogicalModel[];
     page?: number;
@@ -3391,6 +3395,31 @@ declare namespace API {
     pending_count?: number;
     source?: string;
     total_models?: number;
+  };
+
+  type GatewayQuoteRequest = {
+    cache_write_tokens?: number;
+    cached_input_tokens?: number;
+    count?: number;
+    input_tokens?: number;
+    model_code: string;
+    option_key?: string;
+    output_tokens?: number;
+    reference_count?: number;
+    seconds?: number;
+    upstream_cost?: string;
+    upstream_currency?: string;
+  };
+
+  type GatewayQuoteResponse = {
+    credits?: number;
+    currency?: string;
+    deterministic?: boolean;
+    display_unit_summary?: string;
+    effective_fx?: string;
+    effective_multiplier?: string;
+    model_code?: string;
+    sale_micros?: number;
   };
 
   type GatewayRequestLogsResponse = {
