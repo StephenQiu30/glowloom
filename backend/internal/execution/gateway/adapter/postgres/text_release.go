@@ -80,8 +80,8 @@ func readTextPrices(tx *gorm.DB, driver string, revision, sale, purchase uuid.UU
 	prices := make(map[uuid.UUID]releasePrice, 2)
 	for _, r := range rows {
 		tariff, err := r.Rates.tariff(r.ServiceTier)
-		if err != nil || (driver == domain.DeepSeekChatTextV1) != (r.ServiceTier == catalog.DeepSeekCNThrough2027) ||
-			driver == domain.DeepSeekChatTextV1 && r.Currency != "CNY" {
+		if err != nil || (driver == domain.DeepSeekChatTextV1 || driver == domain.ArkDeepSeekText) != (r.ServiceTier == catalog.DeepSeekCNThrough2027) ||
+			(driver == domain.DeepSeekChatTextV1 || driver == domain.ArkDeepSeekText) && r.Currency != "CNY" {
 			return releasePrice{}, releasePrice{}, domain.ErrUnavailable
 		}
 		price := domain.Price{Currency: r.Currency, FX: r.FX, Multiplier: r.Multiplier, Discount: r.Discount,

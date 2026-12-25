@@ -82,6 +82,7 @@ import {
   generationWorkspaceHref,
   type CreationType,
 } from "@/components/generation/creation-types";
+import { ThreeDPreview } from "@/components/generation/three-d-preview";
 import { CreationTypeSelect } from "@/components/generation/creation-type-select";
 import { CreationTypeFields } from "@/components/generation/creation-type-fields";
 
@@ -124,12 +125,17 @@ function ScopedHomeCreation({ initialType }: { initialType: CreationType }) {
   const inputType = mode === "canvas" ? "canvas" : type;
   const [project, setProject] = useState<Project | null>(null);
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
-  const directVisualType =
-    workspace?.type === "image" || workspace?.type === "video"
+  const directType =
+    workspace?.type === "image" ||
+    workspace?.type === "video" ||
+    workspace?.type === "audio"
       ? workspace.type
       : null;
   const independentType =
-    type === "image" || type === "video" || type === "agent";
+    type === "image" ||
+    type === "video" ||
+    type === "audio" ||
+    type === "agent";
   const scope = useConversationScope(undefined, independentType);
   const independent = scope.data ?? null;
   const [projectOpen, setProjectOpen] = useState(false);
@@ -173,7 +179,10 @@ function ScopedHomeCreation({ initialType }: { initialType: CreationType }) {
   const activeType = creationTypes.find((item) => item.id === type)!;
   const supported = true;
   const openIndependent = useEffectEvent((context: Project) => {
-    if ((type === "image" || type === "video") && workspace?.type !== type)
+    if (
+      (type === "image" || type === "video" || type === "audio") &&
+      workspace?.type !== type
+    )
       void select(type, project, context);
   });
   useEffect(() => {
@@ -202,7 +211,11 @@ function ScopedHomeCreation({ initialType }: { initialType: CreationType }) {
     nextMode = mode,
   ) {
     const execution =
-      nextType === "image" || nextType === "video" ? context : nextProject;
+      nextType === "image" ||
+      nextType === "video" ||
+      (nextType === "audio" && !nextProject)
+        ? context
+        : nextProject;
     if (locked || switchFlight.current) return;
     switchFlight.current = true;
     setSwitching(true);
@@ -261,7 +274,7 @@ function ScopedHomeCreation({ initialType }: { initialType: CreationType }) {
     setProjectOpen(true);
   }
   const projectControl =
-    session && !independentType ? (
+    session && (!independentType || type === "audio") ? (
       <ProjectPicker
         compact
         value={project}
@@ -307,8 +320,10 @@ function ScopedHomeCreation({ initialType }: { initialType: CreationType }) {
       trigger
     );
   }
+  const [preview3D, setPreview3D] = useState(false);
   const typeControl = (
     <CreationTypeSelect
+      onPreview3D={() => setPreview3D(true)}
       value={type}
       disabled={locked || switching}
       onChange={(value) => void select(value)}
@@ -416,13 +431,13 @@ function ScopedHomeCreation({ initialType }: { initialType: CreationType }) {
                     rememberDraft(workspace.project.id, workspace.type, id)
                   }
                   onOperationReady={
-                    space && directVisualType
+                    space && directType
                       ? (operationID, draftID) =>
                           router.push(
                             generationWorkspaceHref({
                               projectID: workspace.project.id,
                               scopeID: space.id,
-                              type: directVisualType,
+                              type: directType,
                               operationID,
                               draftID,
                             }),
@@ -615,6 +630,7 @@ function ScopedHomeCreation({ initialType }: { initialType: CreationType }) {
           </div>
         </div>
       </div>
+      {preview3D && <ThreeDPreview onClose={() => setPreview3D(false)} />}
       <UnavailableDialog feature={feature} onClose={() => setFeature(null)} />
     </section>
   );

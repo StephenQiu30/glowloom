@@ -32,7 +32,7 @@ func (s *Store) PublishTextRelease(ctx context.Context, in ModelPublication) (uu
 // PublishModelRelease verifies a complete executable contract before replacing
 // the current pointer. Reviews, routes and prices are never supplied inline.
 func (s *Store) PublishModelRelease(ctx context.Context, in ModelPublication) (uuid.UUID, error) {
-	return s.publishModelRelease(ctx, in, []string{"chat", "image", "video"})
+	return s.publishModelRelease(ctx, in, []string{"chat", "image", "video", "audio"})
 }
 
 func (s *Store) publishModelRelease(ctx context.Context, in ModelPublication, capabilities []string) (uuid.UUID, error) {
@@ -179,11 +179,18 @@ func loadPlan(tx *gorm.DB, id uuid.UUID, use planUse) (domain.Model, domain.Rout
         AND v.base_url='https://api.deepseek.com/v1' AND NOT s.supports_pi_tools))
     AND s.max_input_tokens<=p.context_tokens AND s.max_output_tokens<=p.max_output_tokens
     AND (NOT s.supports_stream OR p.supports_stream) AND (NOT s.supports_pi_tools OR p.supports_tools))
+ OR (s.mode='chat' AND s.driver_version=? AND upstream.protocol='openai_chat'
+    AND ch.api_format='volcengine_ark' AND ch.preset_id='volcengine_ark' AND upstream.provider=ch.preset_id
+    AND upstream.region='cn-beijing' AND NOT upstream.is_alias AND NOT s.supports_pi_tools
+    AND upstream.upstream_id='deepseek-v4-1-flash-261214' AND u.response_model=v.upstream_id
+    AND v.base_url='https://ark.cn-beijing.volces.com/api/v3'
+    AND s.max_input_tokens<=p.context_tokens AND s.max_output_tokens<=p.max_output_tokens
+    AND (NOT s.supports_stream OR p.supports_stream))
  OR (s.mode='image' AND s.driver_version='image_tokens_v1' AND upstream.provider='openai'
     AND upstream.protocol='openai_image' AND upstream.region='global' AND NOT upstream.is_alias
     AND u.response_model=v.upstream_id AND ch.api_format='openai' AND ch.preset_id='openai'
     AND v.base_url='https://api.openai.com/v1')
- OR (s.mode IN ('image','video') AND upstream.provider='volcengine_ark'
+ OR (s.mode IN ('image','video','audio') AND upstream.provider='volcengine_ark'
     AND upstream.protocol='ark_'||s.mode AND upstream.region='cn-beijing' AND NOT upstream.is_alias
     AND u.response_model=v.upstream_id AND ch.api_format='volcengine_ark'
     AND v.base_url='https://ark.cn-beijing.volces.com/api/v3'))
@@ -191,7 +198,7 @@ func loadPlan(tx *gorm.DB, id uuid.UUID, use planUse) (domain.Model, domain.Rout
  AND NOT (ch.retired_models_json @> jsonb_build_array(v.upstream_id))
  AND c.key_fingerprint=v.key_fingerprint AND coalesce(nullif(c.quota_group,''),c.id::text)=v.quota_group
  AND v.verified_at<=clock_timestamp() AND v.expires_at>? AND (u.retire_at IS NULL OR u.retire_at>?)`,
-			id, domain.OpenAIChatTextV1, domain.DeepSeekChatTextV1, until, until)
+			id, domain.OpenAIChatTextV1, domain.DeepSeekChatTextV1, domain.ArkDeepSeekText, until, until)
 	if use != planPreview {
 		q = q.Clauses(clause.Locking{Strength: "SHARE", Table: clause.Table{Name: "m,r,ch,c", Raw: true}})
 	}
@@ -201,6 +208,9 @@ func loadPlan(tx *gorm.DB, id uuid.UUID, use planUse) (domain.Model, domain.Rout
 	}
 	if q.RowsAffected != 1 {
 		return m, route, domain.ErrUnavailable
+	}
+	if row.DriverVersion == domain.ArkDeepSeekText {
+		row.Limits.MaxStopSequences = min(row.Limits.MaxStopSequences, domain.ChatDriverLimits().MaxStopSequences)
 	}
 	release := &domain.ModelRelease{ID: id, Driver: row.DriverVersion, MaxSupplementCredits: row.MaxSupplementCredits, PiTools: row.SupportsPiTools, Limits: row.Limits, ModeSpecID: row.ModeSpecID, SaleVersionID: row.SaleVersionID, PurchaseVersionID: row.PurchaseVersionID, ContextTokens: row.ContextTokens, ResponseModel: row.ResponseModel, ValidUntil: row.ValidUntil.UTC()}
 	route = domain.Route{ID: row.RouteID, ModelID: row.ModelID, Supplier: row.ChannelID, Credential: row.CredentialID,

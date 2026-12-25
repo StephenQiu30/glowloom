@@ -1,4 +1,5 @@
 "use client";
+import { EffectPresets } from "./effect-presets";
 import { useSpaceSwitchGuard } from "@/components/spaces/space-switch-guard";
 import { Badge } from "@/components/ui/badge";
 import { QuoteCostDetail } from "./quote-cost-detail";
@@ -1862,6 +1863,9 @@ function EditorWorkspace({
           ["aspect_ratio", "ratio", "size", "resolution"].includes(
             field.field,
           ) ||
+          (entryLayout &&
+            seed.capability === "image" &&
+            ["background", "quality"].includes(field.field)) ||
           (seed.capability === "video" &&
             generationDurationScale(field) !== undefined) ||
           (field.required && field.default === undefined),
@@ -1879,7 +1883,7 @@ function EditorWorkspace({
       ? visibleFields.find((field) => field.field === "background")
       : undefined;
   const qualityField =
-    presentation === "home" && seed.capability === "image"
+    entryLayout && seed.capability === "image"
       ? visibleFields.find((field) => field.field === "quality" && field.enum)
       : undefined;
   const generalFields = visibleFields.filter(
@@ -2253,7 +2257,9 @@ function EditorWorkspace({
       disabled={!session || frozen}
       params={draft.params}
       maxOutputs={maxOutputs}
-      showOutputCount={!compactVisual || seed.capability !== "video"}
+      showOutputCount={
+        entryLayout || !compactVisual || seed.capability !== "video"
+      }
       combined={presentation === "canvas" && compactVisual}
       outputUnit={
         (entryLayout || canvasImage) && seed.capability === "image"
@@ -2570,6 +2576,15 @@ function EditorWorkspace({
               {videoReferenceControl}
               {inConversation && voiceControls}
               {!canvasText && toolbarParameters}
+              {entryLayout &&
+                model &&
+                (seed.capability === "image" ||
+                  seed.capability === "video") && (
+                  <EffectPresets
+                    editor={session?.editor}
+                    disabled={frozen || pending}
+                  />
+                )}
               {audioModeControl ??
                 (seed.creationType === "music" ? (
                   <span className="px-2 text-xs text-muted-foreground">

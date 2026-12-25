@@ -396,6 +396,9 @@ func (p Price) ImageUnitCNY(pixels int64, layers bool) (string, error) {
 // PublishesMediaMetric limits the displayed price list to the approved modes.
 // The tariff itself must still be complete, including inactive bands.
 func (m Model) PublishesMediaMetric(metric string) bool {
+	if m.Price.MediaTariff != nil && m.Price.MediaTariff.Meter == ArkAudioDuration {
+		return slices.Contains([]string{"audio.generation", "audio.video_dubbing", "audio.translation", "audio.separation"}, metric)
+	}
 	if m.Price.MediaTariff != nil && m.Price.MediaTariff.Meter == ImageTokens {
 		return metric == "input" || metric == "output"
 	}

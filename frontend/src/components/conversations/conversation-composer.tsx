@@ -47,6 +47,10 @@ import type { ComposerSession } from "@/components/generation/composer-session";
 import { canonical } from "@/components/generation/draft-save";
 import { ReferenceControls } from "@/components/generation/reference-controls";
 import { ReferenceStack } from "@/components/generation/reference-stack";
+import {
+  GenerationCredits,
+  useGenerationCredits,
+} from "@/components/generation/generation-credits";
 import { ModelPicker } from "@/components/generation/model-picker";
 import { ComposerToolbarButton } from "@/components/generation/composer-toolbar";
 import {
@@ -327,6 +331,27 @@ export function ConversationComposer({
   const canvasStart = compactEntry === "landing";
   const canvasComposer = panel === "canvas" || canvasStart;
   const homeEntry = homeGeneration && !standalone;
+  const modelVersion = c.model?.current_version?.id ?? null;
+  const estimateDraft = useMemo(
+    () => ({ ...c.draft, mode: "text_to_text", modelVersion }),
+    [c.draft, modelVersion],
+  );
+  const showEstimate = Boolean(
+    authorized &&
+    projectID &&
+    modelVersion &&
+    !drama &&
+    !c.active &&
+    !c.modelCatalogLoading &&
+    hasInput &&
+    !shortcutOnly,
+  );
+  const creditPreview = useGenerationCredits({
+    projectID,
+    draft: estimateDraft,
+    enabled: showEstimate,
+    regenerate: true,
+  });
   const showBlockedReason = Boolean(
     c.canvasMentionError ||
     ((canvasComposer || homeEntry) &&
@@ -942,6 +967,11 @@ export function ConversationComposer({
           >
             <span className="sr-only">对话模型</span>
             {!drama && actionsAtEnd && modelPicker}
+            {showEstimate && (
+              <span title="仅估算本次文本输入与回复，工具调用另计">
+                <GenerationCredits preview={creditPreview} />
+              </span>
+            )}
             {unknown && !c.active ? (
               <ComposerToolbarButton
                 aria-label={label}

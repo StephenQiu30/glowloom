@@ -389,7 +389,7 @@ it("账号切换立即隔离独立创作的草稿指针", async () => {
   expect(state.opened.at(-1)?.draftID).toBeUndefined();
 });
 
-it("音频独立进入 audio 工作区且未选项目时没有素材引用入口", async () => {
+it("音频可直接创作，也可切换到项目工作区", async () => {
   state.session = { actor: { id: "test-actor" } };
   render(<Page />);
   await screen.findByText("image 富文本编辑器");
@@ -398,7 +398,7 @@ it("音频独立进入 audio 工作区且未选项目时没有素材引用入口
   expect(
     screen.queryByRole("button", { name: "添加主体或素材引用" }),
   ).toBeNull();
-  expect(await screen.findByText("文本朗读")).toBeTruthy();
+  expect(await screen.findByText("audio 富文本编辑器")).toBeTruthy();
   fireEvent.click(await screen.findByRole("button", { name: "选择验证项目" }));
   await screen.findByText("audio 富文本编辑器");
   await tab("视频生成");
@@ -538,5 +538,23 @@ it("keeps independent Agent input when a different tool selects a business proje
   expect(screen.queryByRole("button", { name: "选择验证项目" })).toBeNull();
   expect((await screen.findByLabelText("对话创作输入")).textContent).toBe(
     "独立对话草稿",
+  );
+});
+
+it("3D 预览切换输入与纹理参数，不能发起生成", async () => {
+  state.session = { actor: { id: "test-actor" } };
+  render(<Page />);
+  await screen.findByText("image 富文本编辑器");
+  await tab("3D 生成");
+  expect(await screen.findByLabelText("正视图")).toBeTruthy();
+  fireEvent.click(screen.getByRole("switch", { name: "生成纹理" }));
+  expect(screen.queryByText("纹理精度")).toBeNull();
+  fireEvent.mouseDown(screen.getByRole("tab", { name: "文生 3D" }), {
+    button: 0,
+  });
+  expect(screen.getByRole("textbox", { name: "模型描述" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "生成" })).toHaveProperty(
+    "disabled",
+    true,
   );
 });

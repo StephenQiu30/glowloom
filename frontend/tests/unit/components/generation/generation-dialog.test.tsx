@@ -2922,7 +2922,7 @@ it.each(["home", "conversation"] as const)(
 );
 
 it.each(["home", "conversation"] as const)(
-  "%s 图片隐藏可沿用默认值的背景，保留生成数量",
+  "%s 图片展示模型支持的背景，保留生成数量",
   async (presentation) => {
     api.models.mockResolvedValue({
       items: [
@@ -2973,13 +2973,17 @@ it.each(["home", "conversation"] as const)(
     expect(
       await screen.findByRole("button", { name: "生成数量" }),
     ).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "图片背景" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "图片背景" }));
+    fireEvent.click(await screen.findByRole("radio", { name: "透明" }));
+    expect(
+      screen.getByRole("button", { name: "图片背景" }).textContent,
+    ).toContain("透明");
     expect(screen.queryByRole("button", { name: "生成参数" })).toBeNull();
     expect(api.quote).not.toHaveBeenCalled();
   },
 );
 
-it("首页图片使用比例尺寸摘要，隐藏重复尺寸输入和可沿用默认的画质", async () => {
+it("首页图片使用比例尺寸摘要，展示画质并隐藏重复尺寸输入", async () => {
   const models = await api.models();
   const model = models.items[0];
   model.display_name = "GPT Image 2.5 Flare";
@@ -3019,7 +3023,9 @@ it("首页图片使用比例尺寸摘要，隐藏重复尺寸输入和可沿用�
   const format = screen.getByRole("button", { name: "生成参数" });
   expect(format.textContent).toContain("1:1");
   expect(format.textContent).toContain("1024 × 1024");
-  expect(screen.queryByRole("button", { name: "图片画质" })).toBeNull();
+  expect(
+    screen.getByRole("button", { name: "图片画质" }).textContent,
+  ).toContain("中");
   fireEvent.click(format);
   fireEvent.click(await screen.findByRole("radio", { name: "2:3" }));
   expect(format.textContent).toContain("2:3");

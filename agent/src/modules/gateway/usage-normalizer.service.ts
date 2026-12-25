@@ -29,7 +29,10 @@ export class OpenAIChatReceipt {
   private usage?: Record<string, unknown>;
   private conflict = false;
 
-  constructor(readonly deepSeek = false) {}
+  constructor(
+    readonly deepSeek = false,
+    readonly ark = false,
+  ) {}
 
   observe(value: unknown): void {
     const chunk = asRecord(value);
@@ -83,7 +86,7 @@ export class OpenAIChatReceipt {
       this.conflict ||
       !id ||
       this.providerId !== id ||
-      (!this.deepSeek && this.tier !== 'default') ||
+      (!this.deepSeek && !this.ark && this.tier !== 'default') ||
       !isTokenCount(u.prompt_tokens) ||
       u.prompt_tokens === 0 ||
       !isTokenCount(u.total_tokens) ||

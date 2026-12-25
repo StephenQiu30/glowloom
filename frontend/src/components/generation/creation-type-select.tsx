@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  Boxes,
   AudioLines,
   ChevronDown,
   Clapperboard,
@@ -26,8 +27,10 @@ const icons = {
 export function CreationTypeSelect({
   value,
   disabled,
+  onPreview3D,
   onChange,
 }: {
+  onPreview3D?: () => void;
   value: CreationType;
   disabled?: boolean;
   onChange: (type: CreationType) => void;
@@ -40,7 +43,9 @@ export function CreationTypeSelect({
       className="w-50"
       value={value}
       disabled={disabled}
-      onChange={(next) => onChange(next as CreationType)}
+      onChange={(next) =>
+        next === "3d" ? onPreview3D?.() : onChange(next as CreationType)
+      }
       trigger={
         <ComposerToolbarButton
           aria-label="创作类型"
@@ -67,6 +72,15 @@ export function CreationTypeSelect({
           </DropdownMenuRadioItem>
         );
       })}
+      {onPreview3D && (
+        <DropdownMenuRadioItem
+          value="3d"
+          className="min-h-9 gap-2 rounded-lg pl-3"
+        >
+          <Boxes aria-hidden="true" />
+          3D 生成
+        </DropdownMenuRadioItem>
+      )}
     </ComposerChoiceMenu>
   );
 }

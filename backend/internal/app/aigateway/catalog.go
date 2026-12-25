@@ -108,7 +108,7 @@ func catalogCandidates(tx *gorm.DB, in catalog.ListModelsInput) ([]catalogCandid
 			AND (a.document->>'protocol' <> 'media' OR p.payload->>'adapter_key' = r.document->'driver_config'->>'adapter_key')
 			AND p.payload->>'provider_model_id' = r.document->>'upstream_model'`).
 		Joins("LEFT JOIN catalog.provider_preset_version AS v ON v.id = p.preset_version_id").
-		Where("NOT EXISTS (SELECT 1 FROM ai.logical_model l WHERE l.code = a.name AND l.capability IN ('chat', 'image', 'video'))")
+		Where("NOT EXISTS (SELECT 1 FROM ai.logical_model l WHERE l.code = a.name AND l.capability IN ('chat', 'image', 'video', 'audio'))")
 
 	logical := tx.Session(&gorm.Session{NewDB: true}).
 		Table("ai.logical_model AS m").

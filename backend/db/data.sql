@@ -624,6 +624,23 @@ WHERE p.adapter_key=video_terms.adapter_key AND p.provider_model_id=video_terms.
 -- Ark shares the reviewed geometry and supplier rates between estimation and publication.
 -- https://docs.volcengine.com/docs/ark/model-pricing?lang=zh
 -- https://docs.volcengine.com/docs/ark/create-video-generation-task-api?lang=zh
+-- Seedance Flash catalogue rates exclude account-specific temporary discounts.
+WITH spec AS (
+ SELECT preset_version_id, jsonb_set(payload,'{execution,param_schema,1,enum}',
+   '["480p","720p","1080p"]'::jsonb) || jsonb_build_object('key','ark-video-26-flash',
+   'provider_model_id','doubao-seedance-2-6-flash-261215','display_name','Seedance 2.6 Flash',
+   'reviewed_at','2026-12-24') AS body
+ FROM catalog.model_preset WHERE preset_version_id='6da07a14-0000-4000-8000-000000000001'
+ AND model_key='ark-video-26' AND payload#>>'{execution,param_schema,1,field}'='resolution'
+)
+INSERT INTO catalog.model_preset(preset_version_id,model_key,ordinal,payload,content_hash)
+ SELECT preset_version_id,body->>'key',36,body,encode(sha256(convert_to(body::text,'UTF8')),'hex') FROM spec
+ON CONFLICT (preset_version_id,model_key) DO NOTHING;
+INSERT INTO catalog.model_price_preset(adapter_key,provider_model_id,currency,source_url,reference_lines)
+VALUES ('volcengine_ark','doubao-seedance-2-6-flash-261215','CNY','https://docs.volcengine.com/docs/ark/model-pricing?lang=zh',
+ '["刊例原价，每百万视频 Token（无 / 有视频参考）：480p ¥31 / ¥19、720p ¥28 / ¥17、1080p ¥25 / ¥15"]'::jsonb)
+ON CONFLICT (adapter_key,provider_model_id) DO NOTHING;
+
 WITH dimensions(resolution, base_width, base_height, four_width, four_height, square, wide_width, wide_height) AS (
     VALUES ('480p', 854, 480, 752, 560, 640, 992, 432),
            ('720p', 1280, 720, 1112, 834, 960, 1470, 630),
@@ -638,6 +655,9 @@ WITH dimensions(resolution, base_width, base_height, four_width, four_height, sq
            ('doubao-seedance-2-0-260128', 15, '720p', 46, 28),
            ('doubao-seedance-2-0-260128', 15, '1080p', 51, 31),
            ('doubao-seedance-2-0-260128', 15, '4k', 26, 16),
+           ('doubao-seedance-2-6-flash-261215', 30, '480p', 31, 19),
+           ('doubao-seedance-2-6-flash-261215', 30, '720p', 28, 17),
+           ('doubao-seedance-2-6-flash-261215', 30, '1080p', 25, 15),
            ('doubao-seedance-2-6-261215', 30, '720p', 70, 42),
            ('doubao-seedance-2-6-261215', 30, '1080p', 77, 46),
            ('doubao-seedance-2-6-261215', 30, '4k', 31, 19),
@@ -695,7 +715,7 @@ WITH dimensions(resolution, base_width, base_height, four_width, four_height, sq
         FROM dimensions CROSS JOIN generate_series(4,30) AS seconds(sec)
         CROSS JOIN LATERAL (VALUES ('16:9',base_width,base_height),('4:3',four_width,four_height),
           ('1:1',square,square),('21:9',wide_width,wide_height)) AS px(ratio,w,h)
-        WHERE resolution IN ('720p','1080p','4k')
+        WHERE resolution IN ('480p','720p','1080p','4k')
         GROUP BY resolution,ratio
     ) computed GROUP BY resolution
 
@@ -718,7 +738,7 @@ WITH dimensions(resolution, base_width, base_height, four_width, four_height, sq
     JOIN floors ON floors.resolution=rate.resolution AND floors.series=CASE
         WHEN model_id LIKE 'doubao-seedance-2-0-%' THEN '2.0'
         WHEN model_id LIKE 'doubao-seedance-2-5-%' THEN '2.5'
-        WHEN model_id='doubao-seedance-2-6-261215' THEN '2.6' END
+        WHEN model_id IN ('doubao-seedance-2-6-261215','doubao-seedance-2-6-flash-261215') THEN '2.6' END
     CROSS JOIN LATERAL (
         SELECT CASE WHEN rate.resolution = '480p' AND model_id LIKE 'doubao-seedance-2-0-%'
                     THEN 864 ELSE base_width END AS width,
@@ -736,7 +756,7 @@ WITH dimensions(resolution, base_width, base_height, four_width, four_height, sq
 UPDATE catalog.model_price_preset price
 SET video_estimate = profiles.estimate,
     official_price = jsonb_build_object('unit','per_million_video_tokens','resolutions',profiles.estimate->'resolutions'),
-    official_price_observed_on = CASE WHEN profiles.model_id='doubao-seedance-2-6-261215' THEN DATE '2026-12-22' ELSE DATE '2026-11-27' END
+    official_price_observed_on = CASE WHEN profiles.model_id='doubao-seedance-2-6-flash-261215' THEN DATE '2026-12-24' WHEN profiles.model_id='doubao-seedance-2-6-261215' THEN DATE '2026-12-22' ELSE DATE '2026-11-27' END
 FROM profiles
 WHERE price.adapter_key = 'volcengine_ark' AND price.provider_model_id = profiles.model_id;
 
@@ -755,6 +775,7 @@ WHERE p.adapter_key = 'volcengine_ark'
       'doubao-seedance-2-0-260128',
       'doubao-seedance-2-5-flash-261115',
       'doubao-seedance-2-5-260628',
+      'doubao-seedance-2-6-flash-261215',
       'doubao-seedance-2-6-261215'
   );
 
@@ -917,6 +938,28 @@ END $deepseek_seed$;
 
 -- Immutable references copied from the same reviewed presets as the picker.
 -- No channel, commercial approval, credential or route is created here.
+-- GPT Image 2 uses the Images API text-to-image contract and the existing
+-- size/quality estimates. Only terminal token usage is settled.
+WITH spec AS (
+ SELECT preset_version_id, payload || jsonb_build_object('key','openai-image-2',
+  'provider_model_id','gpt-image-2','display_name','GPT Image 2','reviewed_at','2026-12-24') AS body
+ FROM catalog.model_preset WHERE preset_version_id='6da07a11-0000-4000-8000-000000000009'
+ AND model_key='openai-image-flare'
+)
+INSERT INTO catalog.model_preset(preset_version_id,model_key,ordinal,payload,content_hash)
+ SELECT preset_version_id,body->>'key',10,body,encode(sha256(convert_to(body::text,'UTF8')),'hex') FROM spec
+ON CONFLICT (preset_version_id,model_key) DO NOTHING;
+
+INSERT INTO catalog.model_price_preset(adapter_key,provider_model_id,currency,source_url,reference_lines,
+ official_price,official_price_observed_on,gateway_media_tariff)
+SELECT 'openai','gpt-image-2','USD','https://developers.openai.com/api/docs/pricing/',
+ '["Images API 单图，文本输入 $5 / 百万 Token，图像输出 $30 / 百万 Token"]'::jsonb,
+ jsonb_build_object('standard_per_million_tokens','{"text_input":5,"image_input":8,"image_output":30,"text_cache_read":1.25,"image_cache_read":2}'::jsonb,
+ 'image_estimate_micros',(official_price->'image_estimate_micros')-''),
+ DATE '2026-12-24','{"meter":"image_tokens_v1","unit_price":"5","unit_size":1000000,"output_token_price":"30"}'::jsonb
+FROM catalog.model_price_preset WHERE adapter_key='openrouter' AND provider_model_id='openai/gpt-image-2'
+ON CONFLICT (adapter_key,provider_model_id) DO NOTHING;
+
 DO $media_seed$
 DECLARE
  v constant uuid := '6da07a14-0000-4000-8000-000000000001';
@@ -930,7 +973,8 @@ BEGIN
  ON p.adapter_key=m.payload->>'adapter_key' AND p.provider_model_id=m.payload->>'provider_model_id'
  WHERE m.payload->>'lifecycle'='active' AND p.official_price_observed_on IS NOT NULL AND ((m.preset_version_id=v
  AND p.adapter_key='volcengine_ark' AND p.currency='CNY' AND p.official_price_observed_on IS NOT NULL
- AND ((m.payload->>'capability'='image.generate' AND p.gateway_media_tariff->>'meter'='ark_image_pixels_v1')
+ AND ((m.payload->>'capability'='audio.generate' AND p.gateway_media_tariff->>'meter'='ark_audio_duration_v1')
+   OR (m.payload->>'capability'='image.generate' AND p.gateway_media_tariff->>'meter'='ark_image_pixels_v1')
    OR (m.payload->>'capability'='video.generate' AND (p.video_estimate ? 'reference_table' OR p.video_estimate->>'max_reference_seconds'='0') AND p.quick_onboarding IS NOT NULL)))
  OR (m.preset_version_id='6da07a11-0000-4000-8000-000000000009' AND p.adapter_key='openai' AND p.currency='USD'
  AND m.payload->'modes'='["text2image"]' AND p.gateway_media_tariff->>'meter'='image_tokens_v1' AND p.official_price ? 'image_estimate_micros'))
@@ -944,10 +988,14 @@ BEGIN
   protocol_name := CASE WHEN media.video_estimate IS NULL THEN 'ark_image' ELSE 'ark_video' END;
   doc := 'https://docs.volcengine.com/docs/ark/' || CASE WHEN protocol_name='ark_image'
     THEN 'image-generation-api' ELSE 'create-video-generation-task-api' END;
+  IF media.gateway_media_tariff->>'meter'='ark_audio_duration_v1' THEN
+   protocol_name:='ark_audio'; doc:='https://docs.volcengine.com/docs/ark/seed-audio-1-5';
+  END IF;
   IF media.adapter_key='openai' THEN protocol_name:='openai_image'; doc:=media.source_url; END IF;
+  IF media.provider_model_id='gpt-image-2' THEN doc:=media.payload->>'source_url'; END IF;
   INSERT INTO catalog.source_evidence AS current_row(id,kind,url,observed_at,locator) VALUES
-   (spec_id,'model',doc,'2026-12-21',media.provider_model_id),
-   (parameter_id,'parameters',doc,'2026-12-21',media.provider_model_id),
+   (spec_id,'model',doc,CASE WHEN media.provider_model_id IN ('gpt-image-2','doubao-seedance-2-6-flash-261215') THEN DATE '2026-12-24' ELSE DATE '2026-12-21' END,media.provider_model_id),
+   (parameter_id,'parameters',doc,CASE WHEN media.provider_model_id IN ('gpt-image-2','doubao-seedance-2-6-flash-261215') THEN DATE '2026-12-24' ELSE DATE '2026-12-21' END,media.provider_model_id),
    (price_id,'tariff',media.source_url,media.official_price_observed_on,media.provider_model_id)
   ON CONFLICT (id) DO UPDATE SET id=excluded.id WHERE current_row.* IS DISTINCT FROM excluded.*;
   INSERT INTO catalog.upstream_model AS current_row(id,provider,protocol,region,upstream_id,display_name,base_url,is_alias)
@@ -966,3 +1014,34 @@ BEGIN
   ON CONFLICT (upstream_revision_id) DO UPDATE SET upstream_revision_id=excluded.upstream_revision_id WHERE current_row.* IS DISTINCT FROM excluded.*;
  END LOOP;
 END $media_seed$;
+
+-- Ark online standard, implicit caching, text only. The CN peak calendar is
+-- shared with DeepSeek. No explicit cache storage or economy tier.
+DO $ark_flash$
+DECLARE
+ sku constant text := 'deepseek-v4-1-flash-261214';
+ doc constant text := 'https://docs.volcengine.com/docs/ark/deepseek-v4-1-flash?lang=zh';
+ price constant text := 'https://docs.volcengine.com/docs/ark/model-pricing?lang=zh';
+ spec constant uuid := 'c7448f85-7e52-4673-a2e2-cf832c422001';
+ params constant uuid := 'c7448f85-7e52-4673-a2e2-cf832c422002';
+ tariff constant uuid := 'c7448f85-7e52-4673-a2e2-cf832c422003';
+ model constant uuid := 'c7448f85-7e52-4673-a2e2-cf832c422004';
+ rev constant uuid := 'c7448f85-7e52-4673-a2e2-cf832c422005';
+BEGIN
+ INSERT INTO catalog.source_evidence(id,kind,url,observed_at,locator) VALUES
+ (spec,'model',doc,'2026-12-24',sku),(params,'parameters',doc,'2026-12-24',sku),
+ (tariff,'tariff',price,'2026-12-24',sku) ON CONFLICT(id) DO NOTHING;
+ INSERT INTO catalog.upstream_model(id,provider,protocol,region,upstream_id,display_name,base_url,is_alias)
+ VALUES(model,'volcengine_ark','openai_chat','cn-beijing',sku,'DeepSeek V4.1 Flash',
+ 'https://ark.cn-beijing.volces.com/api/v3',false) ON CONFLICT(id) DO NOTHING;
+ INSERT INTO catalog.upstream_revision(id,upstream_model_id,snapshot_key,source_id,response_model)
+ VALUES(rev,model,sku,spec,sku) ON CONFLICT(id) DO NOTHING;
+ -- Limit this release to the reviewed non-thinking text subset.
+ INSERT INTO catalog.text_profile(upstream_revision_id,context_tokens,max_output_tokens,supports_stream,
+ supports_tools,supports_images,parameter_source_id,temperature_min,temperature_max,top_p_min,top_p_max,max_stop_sequences)
+ VALUES(rev,1048576,131072,true,false,false,params,0,2,0,1,16) ON CONFLICT(upstream_revision_id) DO NOTHING;
+ INSERT INTO catalog.reference_tariff(id,upstream_revision_id,source_id,service_tier,currency,input_rate,cached_rate,output_rate)
+ VALUES ('c7448f85-7e52-4673-a2e2-cf832c422006',rev,tariff,'deepseek_cn_through_2027','CNY',2,0.04,8),
+ ('c7448f85-7e52-4673-a2e2-cf832c422007',rev,tariff,'off_peak','CNY',1,0.02,4)
+ ON CONFLICT(id) DO NOTHING;
+END $ark_flash$;

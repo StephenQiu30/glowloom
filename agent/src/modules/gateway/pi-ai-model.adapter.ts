@@ -119,7 +119,8 @@ export function buildPiModelForCandidate(
           supportsDeveloperRole: false,
           supportsUsageInStreaming: true,
           maxTokensField: 'max_tokens',
-          ...(candidate.textDriver === 'deepseek_chat_text_v1'
+          ...(candidate.textDriver === 'deepseek_chat_text_v1' ||
+          candidate.textDriver === 'ark_deepseek_text_v1'
             ? {thinkingFormat: 'zai' as const}
             : {}),
         },

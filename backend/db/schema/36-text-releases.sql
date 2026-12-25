@@ -68,9 +68,9 @@ CREATE TABLE ai.mode_spec (
  -- Only explicitly reviewed supplements may be shown for confirmation.
  -- No policy means the initial hold is the entire spending authority.
  max_supplement_credits bigint NOT NULL DEFAULT 0 CHECK(max_supplement_credits BETWEEN 0 AND 92233720368547),
- CHECK ((mode='chat' AND max_supplement_credits=0 AND (driver_version='openai_chat_text_v1' OR (driver_version='deepseek_chat_text_v1' AND NOT supports_pi_tools)) AND cardinality(approved_modes)=0
+ CHECK ((mode='chat' AND max_supplement_credits=0 AND (driver_version='openai_chat_text_v1' OR (driver_version IN ('deepseek_chat_text_v1','ark_deepseek_text_v1') AND NOT supports_pi_tools)) AND cardinality(approved_modes)=0
          AND max_input_tokens IS NOT NULL AND max_input_tokens>0 AND max_output_tokens IS NOT NULL AND max_output_tokens>0)
-     OR ((mode,driver_version) IN (('image','ark_image_pixels_v1'),('image','image_tokens_v1'),('video','ark_video_tokens_v1'))
+     OR ((mode,driver_version) IN (('image','ark_image_pixels_v1'),('image','image_tokens_v1'),('video','ark_video_tokens_v1'),('audio','ark_audio_duration_v1'))
          AND NOT supports_stream AND NOT supports_pi_tools AND max_input_tokens IS NULL AND max_output_tokens IS NULL
          AND cardinality(approved_modes)>0 AND array_position(approved_modes,NULL) IS NULL)),
  UNIQUE(revision_id,mode), UNIQUE(id,revision_id)
@@ -105,6 +105,7 @@ CREATE TABLE ai.tariff_version (
 -- Use the same disjoint dimensions for commercial rates and evidence.
 CREATE DOMAIN ai.meter_metric AS text CHECK (
  VALUE IN ('input','cached_input','output','cache_write','long.input','long.cached_input','long.cache_write','long.output','off_peak.input','off_peak.cached_input','off_peak.output','image.reference')
+ OR VALUE IN ('audio.generation','audio.video_dubbing','audio.translation','audio.separation')
  OR VALUE ~ '^image[.](output|layer)[.](0|[1-9][0-9]{0,9})$'
  OR VALUE ~ '^video[.](output|reference)[.](480p|720p|1080p|4k)$');
 -- Reference lines are a read projection. The approved copies below remain
@@ -127,6 +128,10 @@ CREATE VIEW catalog.reference_item AS
  CROSS JOIN LATERAL (VALUES ('input',o.input_rate),('cached_input',o.cached_rate),('output',o.output_rate)) line(metric,rate)
  WHERE t.service_tier='deepseek_cn_through_2027' AND o.service_tier='off_peak'
  UNION ALL
+ SELECT reference_id,('audio.'||line.key)::ai.meter_metric,60000,line.value::numeric
+ FROM catalog.media_profile CROSS JOIN LATERAL jsonb_each_text(image_tariff->'ark_audio') line
+ WHERE image_tariff->>'meter'='ark_audio_duration_v1'
+ UNION ALL
  SELECT reference_id,'image.reference'::ai.meter_metric,1,(image_tariff#>>'{image,reference_unit_price}')::numeric
  FROM catalog.media_profile WHERE image_tariff->>'meter'='ark_image_pixels_v1'
  UNION ALL
@@ -148,7 +153,7 @@ GRANT SELECT ON catalog.reference_item TO glowloom_app,glowloom_execution;
 CREATE TABLE ai.tariff_item (
  tariff_version_id uuid NOT NULL REFERENCES ai.tariff_version,
  metric ai.meter_metric NOT NULL,
- unit_quantity bigint NOT NULL DEFAULT 1000000 CHECK(unit_quantity=CASE WHEN metric LIKE 'image.%' THEN 1 ELSE 1000000 END),
+ unit_quantity bigint NOT NULL DEFAULT 1000000 CHECK(unit_quantity=CASE WHEN metric LIKE 'image.%' THEN 1 WHEN metric LIKE 'audio.%' THEN 60000 ELSE 1000000 END),
  rate numeric NOT NULL CHECK((rate>0 OR (metric='image.reference' AND rate=0)) AND rate<100000000 AND scale(rate)<=24),
  PRIMARY KEY(tariff_version_id,metric)
 );
@@ -291,7 +296,7 @@ CREATE VIEW ai.direct_text_candidate AS
  JOIN LATERAL (
    SELECT v.id AS upstream_revision_id,t.id AS reference_id,t.service_tier,v.snapshot_key,s.url AS source_url,
           s.observed_at,p.context_tokens,p.max_output_tokens,p.supports_stream,
-          t.currency,CASE WHEN u.provider='deepseek' THEN 'deepseek_chat_text_v1' ELSE 'openai_chat_text_v1' END AS driver,
+          t.currency,CASE WHEN u.provider='deepseek' THEN 'deepseek_chat_text_v1' WHEN u.provider='volcengine_ark' AND u.region='cn-beijing' THEN 'ark_deepseek_text_v1' ELSE 'openai_chat_text_v1' END AS driver,
           CASE WHEN t.service_tier='standard_context' THEN coalesce(v.retire_at,timestamptz '9999-12-31 00:00:00+00')
                WHEN u.region='custom' THEN coalesce(v.retire_at,timestamptz '9999-12-31 00:00:00+00')
                WHEN u.provider='openai' THEN v.retire_at
@@ -302,6 +307,9 @@ CREATE VIEW ai.direct_text_candidate AS
    JOIN catalog.text_profile p ON p.upstream_revision_id=v.id
    JOIN catalog.reference_tariff t ON t.upstream_revision_id=v.id AND (
     (u.provider='deepseek' AND u.region='cn' AND t.service_tier='deepseek_cn_through_2027' AND t.currency='CNY')
+    OR (u.provider='volcengine_ark' AND u.region='cn-beijing' AND u.upstream_id='deepseek-v4-1-flash-261214'
+        AND u.base_url='https://ark.cn-beijing.volces.com/api/v3' AND ch.api_format='volcengine_ark'
+        AND t.service_tier='deepseek_cn_through_2027' AND t.currency='CNY' AND NOT u.is_alias)
     OR (u.provider='openai' AND u.region='global' AND ((v.retire_at IS NOT NULL AND t.service_tier='standard') OR t.service_tier='standard_context') AND t.currency='USD')
     OR (u.region='custom' AND t.service_tier='standard'))
    JOIN catalog.source_evidence s ON s.id=t.source_id AND s.kind='tariff'
@@ -349,7 +357,7 @@ CREATE VIEW ai.direct_media_candidate AS
      AND v.response_model=u.upstream_id AND mp.payload->>'lifecycle'='active'
    ORDER BY s.observed_at DESC,v.snapshot_key DESC,v.id LIMIT 1
  ) ref ON ref.valid_until>clock_timestamp()
- WHERE m.capability IN ('image','video') AND m.archived_at IS NULL AND r.variants_json='[]'
+ WHERE m.capability IN ('image','video','audio') AND m.archived_at IS NULL AND r.variants_json='[]'
    AND ch.headers_json='{}' AND NOT (ch.retired_models_json @> jsonb_build_array(r.upstream_model_id));
 GRANT SELECT ON ai.direct_media_candidate TO glowloom_app,glowloom_execution;
 
@@ -382,7 +390,7 @@ BEGIN
  IF NOT FOUND THEN RETURN; END IF;
  INSERT INTO ai.mode_spec(id,revision_id,upstream_revision_id,mode,driver_version,supports_stream,approved_modes)
  VALUES(gen_random_uuid(),candidate.revision_id,candidate.upstream_revision_id,candidate.mode,
-        CASE WHEN candidate.currency='USD' THEN 'image_tokens_v1' WHEN candidate.mode='image' THEN 'ark_image_pixels_v1' ELSE 'ark_video_tokens_v1' END,false,candidate.approved_modes)
+        CASE WHEN candidate.currency='USD' THEN 'image_tokens_v1' WHEN candidate.mode='image' THEN 'ark_image_pixels_v1' WHEN candidate.mode='audio' THEN 'ark_audio_duration_v1' ELSE 'ark_video_tokens_v1' END,false,candidate.approved_modes)
  ON CONFLICT (revision_id,mode) DO NOTHING;
  SELECT id INTO spec FROM ai.mode_spec WHERE revision_id=candidate.revision_id AND mode=candidate.mode
    AND upstream_revision_id=candidate.upstream_revision_id AND approved_modes=candidate.approved_modes AND max_supplement_credits=0;

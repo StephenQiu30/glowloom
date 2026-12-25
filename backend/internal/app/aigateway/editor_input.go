@@ -34,7 +34,7 @@ func readQuoteModel(tx *gorm.DB, name string, version uuid.UUID) (domain.Model, 
 		Table("ai.model_current AS a").
 		Select("NULL::uuid AS release_id, a.document").
 		Where("a.enabled AND a.document->>'protocol' <> ? AND (a.name = ? OR a.id = ?)", domain.EmbeddingProtocol, name, version).
-		Where("NOT EXISTS (SELECT 1 FROM ai.logical_model m WHERE m.code = a.name AND m.capability IN ('chat', 'image', 'video'))")
+		Where("NOT EXISTS (SELECT 1 FROM ai.logical_model m WHERE m.code = a.name AND m.capability IN ('chat', 'image', 'video', 'audio'))")
 	q := tx.Table("((?) UNION ALL (?)) AS models", logical, legacy).Scan(&rows)
 	if q.Error != nil {
 		return domain.Model{}, q.Error

@@ -181,6 +181,7 @@ export class GatewayOrchestratorService {
         const receipt = candidate.textDriver
           ? new OpenAIChatReceipt(
               candidate.textDriver === 'deepseek_chat_text_v1',
+              candidate.textDriver === 'ark_deepseek_text_v1',
             )
           : undefined;
         if (receipt && !maxOutputTokens) {
@@ -425,6 +426,7 @@ export class GatewayOrchestratorService {
       const receipt = candidate.textDriver
         ? new OpenAIChatReceipt(
             candidate.textDriver === 'deepseek_chat_text_v1',
+            candidate.textDriver === 'ark_deepseek_text_v1',
           )
         : undefined;
       if (receipt && !maxOutputTokens) {

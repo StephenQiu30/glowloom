@@ -1,4 +1,5 @@
 "use client";
+import { audioRateLabel } from "./model-unit-prices";
 import { useState } from "react";
 import {
   confirmDirectText,
@@ -46,6 +47,8 @@ function textRows(band?: API.BandExample, prefix = "") {
 function metricName(metric: string) {
   if (metric === "input") return "输入 · 每百万 Token";
   if (metric === "output") return "输出 · 每百万 Token";
+  const audio = audioRateLabel(metric);
+  if (audio) return audio;
   if (metric === "image.output.0") return "生成图 · 其余规格";
   if (metric === "image.layer.0") return "图层 · 其余规格";
   return metric

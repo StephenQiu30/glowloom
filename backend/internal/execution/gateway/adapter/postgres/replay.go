@@ -104,7 +104,7 @@ func (s *Store) GrantModels(ctx context.Context, scope uuid.UUID) ([]domain.Mode
 			Joins("JOIN ai.integration_grant g ON g.model_ids @> jsonb_build_array(m.id::text)").
 			Where("g.id = ? AND g.scope_id = ? AND g.actor->>'ID' = ? AND m.enabled AND NOT m.draft",
 				s.grant, scope, s.actor.ID.String()).
-			Where("NOT EXISTS (SELECT 1 FROM ai.logical_model l WHERE l.code = m.name AND l.capability IN ('chat','image','video'))").
+			Where("NOT EXISTS (SELECT 1 FROM ai.logical_model l WHERE l.code = m.name AND l.capability IN ('chat','image','video','audio'))").
 			Where("NOT g.revoked AND g.expires_at > clock_timestamp()").
 			Order("m.name, m.id").
 			Scan(&rows).Error; err != nil {
@@ -127,7 +127,7 @@ func publishedModel(tx *gorm.DB, name string) (domain.Model, bool, error) {
 	var current struct{ ID uuid.UUID }
 	q := tx.Table("ai.logical_model").
 		Select("current_release_id AS id").
-		Where("code = ? AND capability IN ?", name, []string{"chat", "image", "video"}).
+		Where("code = ? AND capability IN ?", name, []string{"chat", "image", "video", "audio"}).
 		Scan(&current)
 	if q.Error != nil || q.RowsAffected == 0 {
 		return domain.Model{}, false, q.Error

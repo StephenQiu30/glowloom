@@ -331,6 +331,27 @@ describe('AI Runtime Gateway (Design 54)', () => {
   });
 
   describe('UsageNormalizerService', () => {
+    it('reads Ark cache details without an OpenAI service tier', () => {
+      const receipt = new OpenAIChatReceipt(false, true);
+      receipt.observe({
+        id: 'ark',
+        model: 'deepseek-v4-1-flash-261214',
+        usage: {
+          prompt_tokens: 1000,
+          prompt_tokens_details: {cached_tokens: 200},
+          completion_tokens: 500,
+          total_tokens: 1500,
+        },
+      });
+      expect(
+        receipt.read('ark', new UsageNormalizerService()).normalized,
+      ).toMatchObject({
+        source: 'provider_usage',
+        cachedInputTokens: 200,
+        outputTokens: 500,
+      });
+    });
+
     it('separates GPT-6 cache writes and counts reasoning within completion tokens', () => {
       for (const model of ['gpt-6-luna', 'gpt-6.2-sol']) {
         const receipt = new OpenAIChatReceipt();

@@ -95,6 +95,9 @@ func (s *Store) PreviewMediaRoute(ctx context.Context, in DirectReview, key []by
 		}
 		var usage domain.Usage
 		switch {
+		case purchase.MediaTariff != nil && purchase.MediaTariff.Meter == domain.ArkAudioDuration:
+			usage = domain.Usage{AudioMode: "text2audio", AudioDurationMS: 60000}
+			out.Example = "文生音频 · 1 分钟"
 		case m.VideoMetering != nil:
 			input := domain.MediaInput{Mode: "text2video", Params: map[string]any{"resolution": "720p", "ratio": "16:9", "duration": float64(5)}}
 			terms, err := m.VideoTokenTerms(input)

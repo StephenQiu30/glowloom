@@ -38,7 +38,7 @@ func PublicationReader(ctx context.Context, db *gorm.DB, id uuid.UUID) (model.Pu
 			media.Rates = append(media.Rates, model.PublishedMediaRate{Metric: rate.Metric, Purchase: rate.Purchase, Sale: rate.Sale})
 		}
 		terms.PublishedMedia = media
-		terms.AdminSummary = adminPrice(m.Price, rates)
+		terms.AdminSummary = AdminPrice(m.Price, rates)
 	case "chat":
 		sale, offSale, err := m.Price.TextBandsCNY()
 		if err != nil {
@@ -48,14 +48,14 @@ func PublicationReader(ctx context.Context, db *gorm.DB, id uuid.UUID) (model.Pu
 		if err != nil {
 			return terms, err
 		}
-		terms.AdminSummary = adminPrice(m.Price, nil)
+		terms.AdminSummary = AdminPrice(m.Price, nil)
 		terms.PublishedChat = &model.PublishedChat{OffPeakSale: (*model.TextRatesCNY)(offSale), OffPeakPurchase: (*model.TextRatesCNY)(offPurchase), MaxInput: m.MaxInput, MaxOutput: m.MaxOutput, RouteID: r.ID, Sale: model.TextRatesCNY(sale), Purchase: model.TextRatesCNY(purchase)}
 	}
 	return terms, nil
 }
 
 // adminPrice uses the release snapshot, never today's exchange rate or markup.
-func adminPrice(p domain.Price, rates []pg.MediaRate) string {
+func AdminPrice(p domain.Price, rates []pg.MediaRate) string {
 	symbol := "¥"
 	suffix := " × " + p.Multiplier
 	if p.Currency == "USD" {
@@ -76,6 +76,8 @@ func adminPrice(p domain.Price, rates []pg.MediaRate) string {
 			input = r.Original
 		case "output":
 			output = r.Original
+		case "audio.generation":
+			return "文生音频 " + symbol + r.Original + "/分钟" + suffix
 		case "video.output.720p":
 			return "720p 无参考视频 " + symbol + r.Original + "/百万 Token" + suffix
 		default:

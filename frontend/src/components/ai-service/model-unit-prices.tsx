@@ -20,9 +20,18 @@ export function mediaPriceRows({
   }));
 }
 
+export function audioRateLabel(metric: string) {
+  if (metric === "audio.generation") return "音频生成 · 每分钟";
+  if (metric === "audio.video_dubbing") return "视频配音 · 每分钟";
+  if (metric === "audio.translation") return "视频翻配 · 每分钟";
+  if (metric === "audio.separation") return "音频分轨 · 每轨每分钟";
+}
+
 function mediaRateLabel(metric: string, previous?: string, onlyLayers = false) {
   if (metric === "input") return "文本输入";
   if (metric === "output") return "图像输出";
+  const audio = audioRateLabel(metric);
+  if (audio) return audio;
   const [kind, source, band] = metric.split(".");
   if (kind === "video")
     return `${band} · ${source === "reference" ? "含参考视频" : "无参考视频"}`;

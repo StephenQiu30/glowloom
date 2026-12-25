@@ -38,6 +38,10 @@ export function fromProtoCandidates(
       (driver === 'openai_chat_text_v1' &&
         item.protocol === 'openai-chat' &&
         item.base_url === 'https://api.openai.com/v1') ||
+      (driver === 'ark_deepseek_text_v1' &&
+        item.protocol === 'openai-compatible' &&
+        item.upstream_model_id === 'deepseek-v4-1-flash-261214' &&
+        item.base_url === 'https://ark.cn-beijing.volces.com/api/v3') ||
       (driver === 'deepseek_chat_text_v1' &&
         item.protocol === 'openai-compatible' &&
         item.base_url === 'https://api.deepseek.com/v1');

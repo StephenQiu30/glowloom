@@ -14,6 +14,9 @@ const OpenAIChatTextV1 = "openai_chat_text_v1"
 // DeepSeekChatTextV1 is a non-thinking direct text contract with cache receipts.
 const DeepSeekChatTextV1 = "deepseek_chat_text_v1"
 
+// ArkDeepSeekText uses Ark cached_tokens evidence and the domestic peak calendar.
+const ArkDeepSeekText = "ark_deepseek_text_v1"
+
 // ChatLimits is the intersection of the exact model profile and chat driver.
 // The same bounds drive native validation and the public model description.
 type ChatLimits struct {
@@ -77,6 +80,8 @@ func (m Model) validRelease() bool {
 		switch r.Driver {
 		case ImageTokens:
 			return m.Capability == "image.generate" && m.Price.MediaTariff != nil && m.Price.MediaTariff.Meter == ImageTokens && len(m.Modes) == 1 && m.Modes[0] == "text2image" && m.VideoMetering == nil
+		case ArkAudioDuration:
+			return m.Capability == "audio.generate" && m.Price.MediaTariff != nil && m.Price.MediaTariff.Meter == ArkAudioDuration && m.VideoMetering == nil && len(m.Modes) > 0
 		case ArkImagePixels:
 			return m.Capability == "image.generate" && m.Price.MediaTariff != nil && m.Price.MediaTariff.Meter == ArkImagePixels && m.VideoMetering == nil
 		case ArkVideoTokens:
@@ -100,7 +105,7 @@ func (m Model) validRelease() bool {
 		return false
 	}
 	flat := r.Driver == OpenAIChatTextV1 && m.Price.TextTariff.OffPeak == nil
-	timed := r.Driver == DeepSeekChatTextV1 && m.Price.TextTariff.OffPeak != nil && !r.PiTools
+	timed := (r.Driver == DeepSeekChatTextV1 || r.Driver == ArkDeepSeekText) && m.Price.TextTariff.OffPeak != nil && !r.PiTools
 	return r.MaxSupplementCredits == 0 && r.ResponseModel != "" && r.Limits.valid() && (flat || timed) &&
 		m.Protocol == "chat" && m.Capability == "text.generate" && !m.Tools &&
 		r.ContextTokens >= m.MaxInput && r.ContextTokens >= m.MaxOutput &&

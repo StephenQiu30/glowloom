@@ -18,12 +18,12 @@ type ParameterContract struct {
 // IsSeedanceTokenModel identifies the exact reviewed video SKUs. Model-name
 // prefixes must not grant new versions a pricing or estimation contract.
 func IsSeedanceTokenModel(model string) bool {
-	return slices.Contains([]string{"doubao-seedance-2-0-260128", "doubao-seedance-2-0-fast-260128", "doubao-seedance-2-0-mini-260615", "doubao-seedance-2-6-261215", "doubao-seedance-2-5-260628", "doubao-seedance-2-5-flash-261115"}, model)
+	return slices.Contains([]string{"doubao-seedance-2-0-260128", "doubao-seedance-2-0-fast-260128", "doubao-seedance-2-0-mini-260615", "doubao-seedance-2-6-261215", "doubao-seedance-2-6-flash-261215", "doubao-seedance-2-5-260628", "doubao-seedance-2-5-flash-261115"}, model)
 }
 
 // UsesAdaptiveSeedanceGeometry identifies the SKUs that require adaptive video geometry.
 func UsesAdaptiveSeedanceGeometry(model string) bool {
-	return model == "doubao-seedance-2-6-261215" || model == "doubao-seedance-2-5-260628" || model == "doubao-seedance-2-5-flash-261115"
+	return model == "doubao-seedance-2-6-flash-261215" || model == "doubao-seedance-2-6-261215" || model == "doubao-seedance-2-5-260628" || model == "doubao-seedance-2-5-flash-261115"
 }
 
 // IsArkImageGroupModel identifies the installed Seedream group-generation SKU.
@@ -85,7 +85,7 @@ type SeedanceReferenceLimits struct {
 // SeedanceReferences reports the accepted Seedance media reference limits.
 func SeedanceReferences(model string) SeedanceReferenceLimits {
 	switch model {
-	case "doubao-seedance-2-5-260628", "doubao-seedance-2-6-261215":
+	case "doubao-seedance-2-5-260628", "doubao-seedance-2-6-261215", "doubao-seedance-2-6-flash-261215":
 		return SeedanceReferenceLimits{Image: 30, Video: 10, Audio: 10}
 	case "doubao-seedance-2-5-flash-261115":
 		return SeedanceReferenceLimits{Image: 10, Video: 5, Audio: 5}
@@ -106,6 +106,8 @@ func ModelParameterContract(model string) (map[string]ParameterContract, bool) {
 			maxDuration = 30000
 			if model == "doubao-seedance-2-6-261215" {
 				resolutions = resolutions[1:]
+			} else if model == "doubao-seedance-2-6-flash-261215" {
+				resolutions = resolutions[:3]
 			}
 		}
 		if model == "doubao-seedance-2-0-fast-260128" || model == "doubao-seedance-2-0-mini-260615" || model == "doubao-seedance-2-5-flash-261115" {
@@ -126,7 +128,7 @@ func ModelParameterContract(model string) (map[string]ParameterContract, bool) {
 			"layer_size": {Type: "string", Values: []string{"1K", "1.5K", "2K"}},
 			"watermark":  {Type: "boolean"},
 		}, true
-	case "gpt-image-2.6-sunburst", "gpt-image-2.6-flare", "gpt-image-2.5-sunburst", "gpt-image-2.5-flare":
+	case "gpt-image-2", "gpt-image-2.6-sunburst", "gpt-image-2.6-flare", "gpt-image-2.5-sunburst", "gpt-image-2.5-flare":
 		return map[string]ParameterContract{
 			"size":    {Type: "string", Values: []string{"1024x1024", "1536x1024", "1024x1536"}},
 			"quality": {Type: "string", Values: []string{"low", "medium", "high"}},

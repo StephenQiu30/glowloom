@@ -221,7 +221,10 @@ export class ProviderFactoryService {
             gateway: {only: [candidate.upstreamProvider]},
           };
         }
-        if (candidate.textDriver === 'deepseek_chat_text_v1') {
+        if (
+          candidate.textDriver === 'deepseek_chat_text_v1' ||
+          candidate.textDriver === 'ark_deepseek_text_v1'
+        ) {
           payload.thinking = {type: 'disabled'};
         } else if (candidate.textDriver === 'openai_chat_text_v1') {
           payload.service_tier = 'default';
