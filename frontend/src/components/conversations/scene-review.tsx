@@ -25,6 +25,8 @@ import {
   proofText,
   factLabel,
   recordFact,
+  characterRelations,
+  sameRelation,
 } from "./scene-review-state";
 import { useSceneReviewWrite } from "./use-scene-review-write";
 
@@ -170,7 +172,11 @@ function FactPicker({
   }
   const disabled = !target || !quote || (hasObject(relation) && !object);
   const objects = subjects.filter(
-    (s) => s.id !== identity && (relation === "learns" || s.kind === "prop"),
+    (s) =>
+      s.id !== identity &&
+      (relation === "learns" ||
+        s.kind ===
+          (Object.hasOwn(characterRelations, relation) ? "character" : "prop")),
   );
   const candidates = subjectOptions(subjects).filter((s) =>
     hits.some((h) => h.candidates?.includes(s.value)),
@@ -390,6 +396,39 @@ function ReviewBody({
               <p className="text-sm wrap-anywhere">
                 {line.text || "无独立场头"}
               </p>
+              {sheet.suggestions
+                ?.filter(
+                  (f) =>
+                    f.quotes?.[0]?.line_key === key &&
+                    !facts.some((saved) => sameRelation(saved, f)),
+                )
+                .map((f, index) => (
+                  <div
+                    key={index}
+                    className="flex flex-wrap items-center gap-2 text-xs"
+                  >
+                    <span className="min-w-0 flex-1 wrap-anywhere">
+                      待核对 · {factLabel(f, subjects)}
+                    </span>
+                    {writable &&
+                      [false, true].map((rejected) => (
+                        <Button
+                          key={String(rejected)}
+                          size="sm"
+                          variant={rejected ? "ghost" : "outline"}
+                          disabled={submit.locked}
+                          onClick={() => {
+                            setFacts(recordFact(facts, { ...f, rejected }));
+                            if (!checked.includes(key))
+                              setChecked([...checked, key]);
+                            if (!rejected) setEmpty(false);
+                          }}
+                        >
+                          {rejected ? "排除" : "采纳"}
+                        </Button>
+                      ))}
+                  </div>
+                ))}
               {original === key && (
                 <RawLine line={line} episode={pos?.episode_id} />
               )}

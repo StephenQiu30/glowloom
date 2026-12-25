@@ -5424,6 +5424,7 @@ declare namespace API {
   type LocatedQuote = {
     id?: string;
     kind?: string;
+    part?: number;
     quote?: SceneQuote;
     source_end?: number;
     source_start?: number;
@@ -5892,11 +5893,13 @@ declare namespace API {
   };
 
   type OccurrenceFact = {
+    automatic?: boolean;
     evidence?: LocatedQuote[];
     narrative?: string;
     object?: SceneSubject;
     polarity?: string;
     position?: ScenePosition;
+    previous?: StoryState;
     relation?: string;
     subject?: SceneSubject;
   };
@@ -5927,6 +5930,7 @@ declare namespace API {
     subject_id?: string;
     through_episode?: string;
     through_scene?: string;
+    timeline?: boolean;
   };
 
   type openDataCenterViewParams = {
@@ -7830,6 +7834,7 @@ declare namespace API {
     revision?: string;
     script_version_id?: string;
     subjects?: SceneSubject[];
+    suggestions?: OccurrenceDecision[];
     unassigned?: UnassignedLine[];
   };
 
@@ -8721,6 +8726,17 @@ declare namespace API {
     ordinal: number;
     shot_id: string;
     shot_revision: number;
+  };
+
+  type StoryState = {
+    automatic?: boolean;
+    episode_no?: number;
+    polarity?: string;
+    relation?: string;
+    scene_key?: string;
+    scene_no?: number;
+    structure_id?: string;
+    subject?: SceneSubject;
   };
 
   type StructureReceipt = {

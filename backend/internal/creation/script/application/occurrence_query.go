@@ -15,6 +15,7 @@ import (
 // OccurrenceQuery scopes both the count and the cursor. Queue mode is reserved
 // for the creator editor, not for presenting unverified details as evidence.
 type OccurrenceQuery struct {
+	Timeline       bool       `json:"timeline,omitempty"`
 	SubjectID      *uuid.UUID `json:"subject_id,omitempty"`
 	EpisodeID      *uuid.UUID `json:"episode_id,omitempty"`
 	SceneKey       *uuid.UUID `json:"scene_key,omitempty"`
@@ -45,6 +46,7 @@ type ReviewCoverage struct {
 // LocatedQuote distinguishes the containing raw line span from the exact
 // structure-field quote, even when the creator edited that field.
 type LocatedQuote struct {
+	Part        int               `json:"part,omitempty"`
 	Kind        string            `json:"kind"`
 	ID          uuid.UUID         `json:"id"`
 	Quote       domain.SceneQuote `json:"quote"`
@@ -55,6 +57,8 @@ type LocatedQuote struct {
 
 // OccurrenceFact is a single assertion. Negative assertions do not imply presence.
 type OccurrenceFact struct {
+	Automatic bool                 `json:"automatic,omitempty"`
+	Previous  *StoryState          `json:"previous,omitempty"`
 	Position  ScenePosition        `json:"position"`
 	Subject   domain.SceneSubject  `json:"subject"`
 	Object    *domain.SceneSubject `json:"object,omitempty"`
@@ -101,10 +105,10 @@ func (q OccurrenceQuery) valid() bool {
 			return false
 		}
 	}
-	if q.Queue && (q.SubjectID != nil || q.Relation != "" || q.Narrative != "") {
+	if q.Queue && (q.Timeline || q.SubjectID != nil || q.Relation != "" || q.Narrative != "") {
 		return false
 	}
-	return slices.Contains([]string{"", "visible", "voice", "mentioned", "holds", "uses", "hands_over", "learns"}, q.Relation) && slices.Contains([]string{"", "present", "flashback", "dream", "plan"}, q.Narrative)
+	return slices.Contains([]string{"", "visible", "voice", "mentioned", "holds", "uses", "hands_over", "learns", "parent_of", "siblings", "spouse", "allies", "opposes", "betrays", "deceives", "protects"}, q.Relation) && slices.Contains([]string{"", "present", "flashback", "dream", "plan"}, q.Narrative)
 }
 func (q OccurrenceQuery) cursor(revision string, n int) string {
 	q.Cursor = ""
@@ -183,7 +187,7 @@ func (b *ReviewBook) fact(pos ScenePosition, d domain.OccurrenceDecision, lines 
 }
 
 // Page walks the adopted episode order, then scene order and the author's
-// persisted ordinal. There is no lexical top-k cutoff or automatic inference.
+// persisted ordinal. Only timeline requests include labeled machine suggestions.
 func (b *ReviewBook) Page(q OccurrenceQuery) (OccurrencePage, error) {
 	if q.Limit == 0 {
 		q.Limit = 12
@@ -215,6 +219,7 @@ func (b *ReviewBook) Page(q OccurrenceQuery) (OccurrencePage, error) {
 		}
 		return false
 	}
+	confirmed, preview := storyTrack{}, storyTrack{}
 	stop, foundStop, foundEpisode, foundScene := false, q.ThroughEpisode == nil, q.EpisodeID == nil, q.SceneKey == nil
 	for _, ep := range b.Episodes {
 		if stop {
@@ -234,6 +239,9 @@ func (b *ReviewBook) Page(q OccurrenceQuery) (OccurrencePage, error) {
 		progress := &out.EpisodeProgress[len(out.EpisodeProgress)-1]
 		if ep.Structure == nil {
 			out.Coverage.Missing = append(out.Coverage.Missing, ep.Head.ID)
+			if q.Timeline {
+				out.Items = append(out.Items, b.unstructured(ep, q, preview, take)...)
+			}
 			continue
 		}
 		progress.Unassigned = len(ep.Structure.Document.Unassigned)
@@ -264,8 +272,37 @@ func (b *ReviewBook) Page(q OccurrenceQuery) (OccurrencePage, error) {
 				continue
 			}
 			matches, visible, voice, mention := false, false, false, false
-			for _, f := range d.Facts {
+			var ordered []storyEvent
+			count := len(d.Facts)
+			if q.Timeline {
+				ordered = orderedStory(lines, d.Facts, b.Index.Suggestions(lines, d))
+				count = len(ordered)
+			}
+			for ordinal := range count {
+				var f domain.OccurrenceDecision
+				automatic := false
+				if q.Timeline {
+					f, automatic = ordered[ordinal].fact, ordered[ordinal].automatic
+				} else {
+					f = d.Facts[ordinal]
+				}
+				var previous *StoryState
+				if q.Timeline {
+					previous = preview.advance(pos, f, b.Index, automatic)
+					if !automatic {
+						previous = confirmed.advance(pos, f, b.Index, false)
+					}
+				}
 				if !q.match(f) {
+					continue
+				}
+				if automatic {
+					if take() {
+						fact := b.fact(pos, f, lines)
+						fact.Automatic = true
+						fact.Previous = previous
+						out.Items = append(out.Items, fact)
+					}
 					continue
 				}
 				matches = true
@@ -284,7 +321,9 @@ func (b *ReviewBook) Page(q OccurrenceQuery) (OccurrencePage, error) {
 					}
 				}
 				if take() {
-					out.Items = append(out.Items, b.fact(pos, f, lines))
+					fact := b.fact(pos, f, lines)
+					fact.Previous = previous
+					out.Items = append(out.Items, fact)
 				}
 			}
 			if matches {

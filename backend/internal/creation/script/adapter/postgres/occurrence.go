@@ -167,7 +167,7 @@ func reviewBook(tx *gorm.DB, org, project uuid.UUID, version *uuid.UUID) (app.Re
 	return b, nil
 }
 
-func (s *SourceStore) readBook(ctx context.Context, actor app.Actor, project uuid.UUID, read func(*app.ReviewBook) error) error {
+func (s *SourceStore) readBook(ctx context.Context, actor app.Actor, project uuid.UUID, timeline bool, read func(*app.ReviewBook) error) error {
 	return s.transaction(ctx, actor, project, false, func(tx *gorm.DB, _ app.ProjectAccess, _ app.ProjectFacts) error {
 		head, err := readState(tx, actor.OrgID, project, true)
 		if err != nil {
@@ -177,6 +177,11 @@ func (s *SourceStore) readBook(ctx context.Context, actor app.Actor, project uui
 		if err != nil {
 			return err
 		}
+		if timeline {
+			if err := loadStoryLines(tx, project, &book); err != nil {
+				return err
+			}
+		}
 		return read(&book)
 	})
 }
@@ -184,7 +189,7 @@ func (s *SourceStore) readBook(ctx context.Context, actor app.Actor, project uui
 // Occurrences is shared by the project API and the read-only agent search tool.
 func (s *SourceStore) Occurrences(ctx context.Context, actor app.Actor, project uuid.UUID, q app.OccurrenceQuery) (app.OccurrencePage, error) {
 	var out app.OccurrencePage
-	err := s.readBook(ctx, actor, project, func(b *app.ReviewBook) error { var err error; out, err = b.Page(q); return err })
+	err := s.readBook(ctx, actor, project, q.Timeline, func(b *app.ReviewBook) error { var err error; out, err = b.Page(q); return err })
 	if err != nil {
 		return app.OccurrencePage{}, err
 	}
@@ -194,9 +199,72 @@ func (s *SourceStore) Occurrences(ctx context.Context, actor app.Actor, project 
 // SceneSheet returns candidates and unresolved dependencies to the creator.
 func (s *SourceStore) SceneSheet(ctx context.Context, actor app.Actor, project, structure, key uuid.UUID) (app.ReviewSheet, error) {
 	var out app.ReviewSheet
-	err := s.readBook(ctx, actor, project, func(b *app.ReviewBook) error { var err error; out, err = b.Sheet(structure, key); return err })
+	err := s.readBook(ctx, actor, project, false, func(b *app.ReviewBook) error { var err error; out, err = b.Sheet(structure, key); return err })
 	if err != nil {
 		return app.ReviewSheet{}, err
 	}
 	return out, nil
+}
+
+// loadStoryLines joins immutable line offsets to currently published excerpts.
+// Only complete lines in one retrievable passage can be cited. Never stitch
+// across a missing or inaccessible span or duplicate overlapping excerpts.
+func loadStoryLines(tx *gorm.DB, p uuid.UUID, book *app.ReviewBook) error {
+	byID := map[uuid.UUID]*app.ReviewEpisode{}
+	ids := []uuid.UUID{}
+	for i := range book.Episodes {
+		ep := &book.Episodes[i]
+		if ep.Structure == nil {
+			byID[ep.Head.ID] = ep
+			ids = append(ids, ep.Head.ID)
+		}
+	}
+	if len(ids) == 0 || len(book.Subjects) == 0 {
+		return nil
+	}
+	var records []analysisRow
+	if err := tx.Select("episode_id,lines").Where("project_id=? AND version_id=? AND episode_id IN ?", p, book.VersionID, ids).Find(&records).Error; err != nil {
+		return err
+	}
+	if len(records) == 0 {
+		return nil
+	}
+	lines := map[uuid.UUID][]domain.SourceLine{}
+	for _, record := range records {
+		var list []domain.SourceLine
+		if err := json.Unmarshal(record.Lines, &list); err != nil {
+			return err
+		}
+		lines[record.Episode] = list
+	}
+	var parts []struct {
+		ID                     uuid.UUID
+		Part, StartPos, EndPos int
+		Excerpt                string
+	}
+	if err := tx.Table("workspace.current_project_evidence").Select("id,part,start_pos,end_pos,excerpt").Where("project_id=? AND parent_id=? AND kind=? AND id IN ?", p, book.VersionID, "episode_passage", ids).Order("id,part").Scan(&parts).Error; err != nil {
+		return err
+	}
+	for _, part := range parts {
+		body := []rune(part.Excerpt)
+		if len(body) != part.EndPos-part.StartPos {
+			return app.ErrConflict
+		}
+		pending := lines[part.ID]
+		for len(pending) > 0 {
+			line := pending[0]
+			if line.End > part.EndPos {
+				break
+			}
+			pending = pending[1:]
+			if line.Start < part.StartPos || line.Start >= line.End {
+				continue
+			}
+			line.Text = string(body[line.Start-part.StartPos : line.End-part.StartPos])
+			ep := byID[part.ID]
+			ep.Raw = append(ep.Raw, app.StoryLine{Line: domain.CandidateLine(line), Part: part.Part})
+		}
+		lines[part.ID] = pending
+	}
+	return nil
 }

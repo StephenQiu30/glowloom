@@ -171,3 +171,73 @@ it("keeps episode line classifications bound to the viewed edition without repos
     JSON.stringify(occurrence.confirmEpisodeLines.mock.calls),
   ).not.toContain("姐姐");
 });
+
+it("自动建议不会直接写入，排除后随作者决定保存", async () => {
+  const fact = {
+    kind: "character",
+    subject_id: "sister",
+    relation: "visible",
+    polarity: "positive",
+    narrative: "present",
+    rejected: false,
+    quotes: [proofText(lines[1], "text", 1, "姐姐")],
+  };
+  occurrence.getScriptOccurrenceSheet.mockResolvedValue({
+    ...sheet,
+    suggestions: [fact],
+  });
+  occurrence.decideScriptOccurrences.mockResolvedValue({ review_revision: 1 });
+  render(<SceneOccurrences pid="project" writable />);
+  fireEvent.click(await screen.findByRole("button", { name: /第 1 集/ }));
+  fireEvent.click(await screen.findByRole("button", { name: "排除" }));
+  expect(occurrence.decideScriptOccurrences).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "保存进度" }));
+  await waitFor(() =>
+    expect(occurrence.decideScriptOccurrences).toHaveBeenCalled(),
+  );
+  expect(
+    occurrence.decideScriptOccurrences.mock.calls[0][1].decision.facts,
+  ).toEqual([{ ...fact, rejected: true }]);
+});
+
+it("跨集变化显示前次线索，不把未分场建议当作已确认出场", async () => {
+  occurrence.queryScriptOccurrences.mockImplementation(
+    async (_p: unknown, q: API.OccurrenceQuery) =>
+      q.timeline
+        ? {
+            ...queue,
+            visible_scenes: 0,
+            voice_scenes: 0,
+            mention_scenes: 0,
+            items: [
+              {
+                automatic: true,
+                position: {
+                  status: "unstructured",
+                  episode_no: 3,
+                  episode_id: "e3",
+                },
+                subject: { name: "小雨" },
+                relation: "betrays",
+                object: { name: "林青" },
+                previous: {
+                  scene_no: 0,
+                  episode_no: 1,
+                  automatic: true,
+                  subject: { name: "林青" },
+                  relation: "allies",
+                },
+                evidence: [{ quote: { text: "小雨背叛林青" } }],
+              },
+            ],
+          }
+        : queue,
+  );
+  render(<SceneOccurrences pid="project" writable={false} />);
+  fireEvent.click(await screen.findByRole("button", { name: "跨集变化" }));
+  await screen.findByText(/待核对 · 小雨 · 背叛 · 林青/);
+  screen.getByText(/前次建议 · 第 1 集/);
+  screen.getByText(/已确认在场或使用 0 场/);
+  expect(screen.queryByText(/第 0 场/)).toBeNull();
+  expect(screen.queryByText("核对原文")).toBeNull();
+});

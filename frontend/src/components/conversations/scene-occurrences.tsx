@@ -242,7 +242,7 @@ function Book({
     <>
       <div className="flex flex-wrap gap-2">
         <OptionSelect
-          label="分集"
+          label={filters.timeline ? "截至分集" : "分集"}
           options={[
             { value: "", label: "全部分集" },
             ...episodes.map((e) => ({
@@ -250,19 +250,49 @@ function Book({
               label: "第 " + e.seq_no + " 集 · " + e.title,
             })),
           ]}
-          value={filters.episode_id ?? ""}
+          value={
+            (filters.timeline ? filters.through_episode : filters.episode_id) ??
+            ""
+          }
           onValueChange={(episode_id) =>
-            revise({ ...filters, episode_id: episode_id || undefined })
+            revise(
+              filters.timeline
+                ? { ...filters, through_episode: episode_id || undefined }
+                : { ...filters, episode_id: episode_id || undefined },
+            )
           }
         />
         <Button
           size="sm"
           variant="secondary"
           onClick={() =>
-            revise({ queue: !filters.queue, episode_id: filters.episode_id })
+            revise({
+              queue: !filters.queue,
+              episode_id: filters.episode_id ?? filters.through_episode,
+            })
           }
         >
           {filters.queue ? "按主体查询" : "返回核对清单"}
+        </Button>
+        <Button
+          size="sm"
+          variant={filters.timeline ? "secondary" : "outline"}
+          aria-pressed={!!filters.timeline}
+          onClick={() =>
+            revise({
+              ...filters,
+              queue: false,
+              timeline: !filters.timeline,
+              through_episode: filters.timeline
+                ? undefined
+                : filters.episode_id,
+              episode_id: filters.timeline
+                ? filters.through_episode
+                : undefined,
+            })
+          }
+        >
+          跨集变化
         </Button>
       </div>
       {!filters.queue && (
@@ -365,28 +395,54 @@ function Book({
               </p>
               {!coverage.complete && (
                 <p className="text-xs text-muted-foreground">
-                  还有内容未核对，以下仅列已确认记录。
+                  {filters.timeline
+                    ? "自动建议不计入已确认场次。"
+                    : "还有内容未核对，以下仅列已确认记录。"}
                 </p>
               )}
               {!page?.items?.length && (
                 <p className="text-sm text-muted-foreground">
-                  当前范围暂无已确认记录。
+                  {filters.timeline
+                    ? "当前范围暂无记录。"
+                    : "当前范围暂无已确认记录。"}
                 </p>
               )}
               {page?.items?.map((item, i) => (
                 <article key={i} className="grid min-w-0 gap-1 text-sm">
-                  <Button
-                    variant="ghost"
-                    type="button"
-                    className="h-auto justify-start px-0 text-left font-medium wrap-anywhere whitespace-normal underline-offset-4 hover:underline"
-                    onClick={() =>
-                      item.position && open({ edit: item.position })
-                    }
-                  >
-                    {place(item.position)}
-                  </Button>
+                  {item.position?.status === "unstructured" ? (
+                    <div className="flex items-center gap-2">
+                      第 {item.position.episode_no} 集 · 待分场
+                      {writable && item.position.episode_id && (
+                        <Button
+                          variant="link"
+                          size="sm"
+                          onClick={() =>
+                            open({ episode: item.position!.episode_id! })
+                          }
+                        >
+                          核对原文
+                        </Button>
+                      )}
+                    </div>
+                  ) : (
+                    <Button
+                      variant="ghost"
+                      type="button"
+                      className="h-auto justify-start px-0 text-left font-medium wrap-anywhere whitespace-normal underline-offset-4 hover:underline"
+                      onClick={() =>
+                        item.position && open({ edit: item.position })
+                      }
+                    >
+                      {place(item.position)}
+                    </Button>
+                  )}
                   <p className="wrap-anywhere text-muted-foreground">
                     {[
+                      item.automatic
+                        ? "待核对"
+                        : filters.timeline
+                          ? "已确认"
+                          : "",
                       item.subject?.name,
                       item.polarity === "negative" ? "否定" : "",
                       labelOf(relations, item.relation),
@@ -396,6 +452,28 @@ function Book({
                       .filter(Boolean)
                       .join(" · ")}
                   </p>
+                  {item.previous &&
+                    (item.previous.scene_no === 0 ? (
+                      <p className="text-xs text-muted-foreground">
+                        前次建议 · 第 {item.previous.episode_no} 集 ·{" "}
+                        {item.previous.subject?.name}{" "}
+                        {item.previous.polarity === "negative" ? "否定" : ""}
+                        {labelOf(relations, item.previous.relation)}
+                      </p>
+                    ) : (
+                      <Button
+                        size="sm"
+                        variant="link"
+                        className="h-auto justify-start px-0 text-left text-xs whitespace-normal"
+                        onClick={() => open({ edit: item.previous! })}
+                      >
+                        前次{item.previous.automatic ? "建议" : "记录"} · 第{" "}
+                        {item.previous.episode_no} 集第 {item.previous.scene_no}{" "}
+                        场 · {item.previous.subject?.name}{" "}
+                        {item.previous.polarity === "negative" ? "否定" : ""}
+                        {labelOf(relations, item.previous.relation)}
+                      </Button>
+                    ))}
                   {item.evidence?.map((e, j) => (
                     <blockquote key={j} className="wrap-anywhere">
                       「{e.quote?.text}」

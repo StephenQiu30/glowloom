@@ -59,20 +59,22 @@ type ScenePosition struct {
 
 // ReviewSheet provides the full input inventory even when no model is available.
 type ReviewSheet struct {
-	Position  ScenePosition           `json:"position"`
-	VersionID uuid.UUID               `json:"script_version_id"`
-	Revision  string                  `json:"revision"`
-	Parser    string                  `json:"parser"`
-	Lines     []domain.SceneLine      `json:"lines"`
-	Gaps      []domain.UnassignedLine `json:"unassigned"`
-	Subjects  []domain.SceneSubject   `json:"subjects"`
-	Hits      []domain.SceneMatch     `json:"matches"`
-	Decision  domain.SceneDecision    `json:"decision"`
-	Last      *ReviewReceipt          `json:"last,omitempty"`
+	Suggestions []domain.OccurrenceDecision `json:"suggestions,omitempty"`
+	Position    ScenePosition               `json:"position"`
+	VersionID   uuid.UUID                   `json:"script_version_id"`
+	Revision    string                      `json:"revision"`
+	Parser      string                      `json:"parser"`
+	Lines       []domain.SceneLine          `json:"lines"`
+	Gaps        []domain.UnassignedLine     `json:"unassigned"`
+	Subjects    []domain.SceneSubject       `json:"subjects"`
+	Hits        []domain.SceneMatch         `json:"matches"`
+	Decision    domain.SceneDecision        `json:"decision"`
+	Last        *ReviewReceipt              `json:"last,omitempty"`
 }
 
 // ReviewEpisode records an authoritative member even if it lacks a confirmed structure.
 type ReviewEpisode struct {
+	Raw       []StoryLine
 	Head      domain.Episode
 	Structure *domain.EpisodeStructure
 }
@@ -142,6 +144,7 @@ func (b *ReviewBook) Sheet(structure, key uuid.UUID) (ReviewSheet, error) {
 	pos, d, last := b.current(ep, scene)
 	result := ReviewSheet{Position: pos, VersionID: b.VersionID, Revision: b.Revision, Parser: domain.ReviewParser, Lines: domain.SceneLines(scene), Gaps: ep.Structure.Document.Unassigned,
 		Subjects: b.Subjects, Hits: []domain.SceneMatch{}, Decision: d, Last: last}
+	result.Suggestions = b.Index.Suggestions(result.Lines, d)
 	for _, line := range result.Lines {
 		result.Hits = append(result.Hits, b.Index.Matches(line)...)
 	}

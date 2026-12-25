@@ -253,3 +253,68 @@ func TestStudioBookAcrossSessions(t *testing.T) {
 	}
 	require.EqualValues(t, 2, calls.Load())
 }
+
+func TestStorySuggestionsAcrossSessions(t *testing.T) {
+	var s chapterStudio
+	var calls atomic.Int32
+	model := func(_ context.Context, _ domain.Scope, _ uuid.UUID, raw json.RawMessage, _ int64) (domain.CallResult, error) {
+		var input modelInput
+		if err := json.Unmarshal(raw, &input); err != nil {
+			return domain.CallResult{}, err
+		}
+		step := calls.Add(1)
+		reply := map[string]any{"model_key": "boundary-fixture", "output": "", "stop_reason": "stop", "usage": map[string]int{"input_tokens": 5, "output_tokens": 3}}
+		if step%2 == 1 {
+			reply["tool_calls"] = []any{map[string]any{"id": fmt.Sprintf("story-%d", step), "name": "glowloom_" + evidence.SearchTool, "arguments": map[string]any{"occurrences": map[string]any{"timeline": true, "relation": "holds", "through_episode": s.episodes[0].ID}}}}
+			reply["stop_reason"] = "tool_use"
+		} else {
+			var result struct {
+				Occurrences script.OccurrencePage
+				Items       []evidence.Item
+			}
+			if err := json.Unmarshal(input.toolResult(), &result); err != nil || result.Occurrences.Revision == "" {
+				return domain.CallResult{}, fmt.Errorf("missing timeline: %.230s", input.toolResult())
+			}
+			if step == 2 {
+				if len(result.Items) != 1 || len(result.Occurrences.Items) != 1 || !result.Occurrences.Items[0].Automatic || result.Occurrences.Items[0].Polarity != "negative" {
+					return domain.CallResult{}, fmt.Errorf("expected provisional release: %.300s", input.toolResult())
+				}
+				reply["output"] = "放下行李箱的动作还需核对。"
+			} else {
+				if len(result.Items) != 0 || len(result.Occurrences.Items) != 0 {
+					return domain.CallResult{}, fmt.Errorf("rejected inference resurfaced")
+				}
+				reply["output"] = "没有已确认的持有记录。"
+			}
+		}
+		data, err := json.Marshal(reply)
+		return domain.CallResult{Status: domain.CallStatusCompleted, Result: data}, err
+	}
+	s.episodeStudio = openCreativeStudio(t, true, model)
+	s.setupChapters(t)
+	var character bible.Receipt
+	s.request(t, "/bible/character", map[string]any{"expected_revision": 0, "character": map[string]string{"name": "阿禾"}}, &character, 200)
+	s.request(t, "/bible/character/"+character.EntryID.String()+"/confirm", map[string]any{"expected_revision": character.Revision}, &character, 200)
+	for turn := range 2 {
+		var session runtimeclient.SessionView
+		s.request(t, "/agent/sessions", map[string]any{"request_id": uuid.NewString(), "title": "道具流转", "canvas_id": s.canvas}, &session, 201)
+		path := "/agent/sessions/" + session.Id + "/runs"
+		var run runtimeclient.AcceptedRun
+		s.request(t, path, map[string]any{"request_id": uuid.NewString(), "input": boundaryDraft("检查第一集的道具流转"), "expected_execution_revision": 0, "budget_micros": 1000000, "manifest": map[string]any{"model_key": "boundary-fixture", "studio_context": map[string]any{}}}, &run, 202)
+		waitState(t, s.public.Client(), s.public.URL+"/api/projects/"+s.project.String()+path+"/"+run.RootRunId, "completed")
+		if turn == 0 {
+			sheet := s.sheet(t, 0)
+			require.NotEmpty(t, sheet.Suggestions)
+			for _, f := range sheet.Suggestions {
+				if f.Relation == "holds" {
+					f.Rejected = true
+					sheet.Decision.Facts = append(sheet.Decision.Facts, f)
+				}
+			}
+			require.Len(t, sheet.Decision.Facts, 1)
+			sheet.Decision.Reviewed = []uuid.UUID{sheet.Lines[1].Key}
+			s.request(t, "/script-occurrences/decisions", script.ReviewCommand{Key: uuid.New(), ExpectedRevision: sheet.Revision, StructureID: sheet.Position.StructureID, SceneKey: sheet.Position.SceneKey, Decision: sheet.Decision}, nil, 200)
+		}
+	}
+	require.EqualValues(t, 4, calls.Load())
+}

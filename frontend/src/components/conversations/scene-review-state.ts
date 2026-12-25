@@ -5,7 +5,18 @@ export const lineTypes = {
   voiceover: "旁白或电话",
   inner: "内心独白",
 };
+export const characterRelations: Record<string, string> = {
+  parent_of: "是其父母之一",
+  siblings: "手足",
+  spouse: "夫妻",
+  allies: "结盟",
+  opposes: "对立",
+  betrays: "背叛",
+  deceives: "欺骗",
+  protects: "保护",
+};
 export const relations = {
+  ...characterRelations,
   visible: "在场",
   voice: "声音",
   mentioned: "提及",
@@ -37,6 +48,7 @@ export const labelOf = (values: Record<string, string>, key?: string) =>
 export const choices = (values: Record<string, string>) =>
   Object.entries(values).map(([value, label]) => ({ value, label }));
 export const hasObject = (relation: string) =>
+  Object.hasOwn(characterRelations, relation) ||
   ["uses", "holds", "hands_over", "learns"].includes(relation);
 export function subjectOptions(subjects: API.SceneSubject[]) {
   const kinds = { character: "人物", prop: "道具", location: "场景" };
@@ -75,7 +87,10 @@ export function proofText(
   return { line_key: line.key, field, start, end: start + size, text };
 }
 
-const sameRelation = (a: API.OccurrenceDecision, b: API.OccurrenceDecision) =>
+export const sameRelation = (
+  a: API.OccurrenceDecision,
+  b: API.OccurrenceDecision,
+) =>
   a.subject_id === b.subject_id &&
   a.object_id === b.object_id &&
   a.relation === b.relation &&
