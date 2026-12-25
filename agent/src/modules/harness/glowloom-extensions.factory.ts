@@ -8,6 +8,7 @@ import {
   defineExtension,
   defineSignal,
   defineTool,
+  GenerationTask,
   hook,
   section,
   ToolTask,
@@ -353,4 +354,109 @@ export function createSubagentExtension(
     ],
   });
   return subagentExt;
+}
+
+export interface BudgetGuardExtensionOptions {
+  name?: string;
+  maxTurns: number;
+  maxToolCalls: number;
+  checkBeforeTurn?: () => string | undefined;
+  checkBeforeTool?: (
+    toolName: string,
+    args: Record<string, unknown>,
+  ) => string | undefined;
+}
+
+/**
+ * Domain-free Pi Durable `Extension` enforcing shared turn/tool budgets,
+ * bounded tool output truncation, and incomplete tool-call guards.
+ */
+export function createBudgetGuardExtension(
+  options: BudgetGuardExtensionOptions,
+): Extension {
+  let turns = 0;
+  let toolCalls = 0;
+  return defineExtension({
+    name: options.name ?? 'glowloom-budget-guard',
+    hooks: [
+      hook(GenerationTask, {
+        beforeRequest: async () => {
+          const reason = options.checkBeforeTurn?.();
+          if (reason) {
+            throw new Error(reason);
+          }
+          if (turns + 1 > options.maxTurns) {
+            throw new Error('Pi agent exhausted its turn limit');
+          }
+          turns += 1;
+          return undefined;
+        },
+        afterResponse: async message => {
+          if (
+            message.stopReason === 'stop' &&
+            message.content.some(block => block.type === 'toolCall')
+          ) {
+            throw new Error('Model tool arguments are incomplete or ambiguous');
+          }
+        },
+      }),
+      hook(ToolTask, {
+        beforeTool: async call => {
+          const args = (call.arguments ?? {}) as Record<string, unknown>;
+          const blocked = options.checkBeforeTool?.(call.name, args);
+          if (blocked) {
+            return {block: blocked};
+          }
+          if (toolCalls + 1 > options.maxToolCalls) {
+            return {
+              block:
+                'Tool call budget exhausted for this run; summarize available verified evidence.',
+            };
+          }
+          toolCalls += 1;
+          return undefined;
+        },
+        afterTool: async (call, result) => {
+          const rawText = (result.output ?? [])
+            .map(part => (part.type === 'text' ? part.text : ''))
+            .join('\n');
+          const bounded = truncateToolText(rawText, call.name);
+          if (bounded === rawText) return result;
+          return {
+            ...result,
+            output: [{type: 'text', text: bounded}],
+          };
+        },
+      }),
+    ],
+  });
+}
+
+export interface SkillSectionExtensionOptions {
+  name?: string;
+  sectionName?: string;
+  renderInventory: () => string | undefined;
+  tools?: ToolRegistration[];
+}
+
+/**
+ * Progressive skill catalog extension using official Pi Durable incremental
+ * `section()` for prompt-cache stability.
+ */
+export function createSkillSectionExtension(
+  options: SkillSectionExtensionOptions,
+): Extension {
+  return defineExtension({
+    name: options.name ?? 'glowloom-skills',
+    ...(options.tools && options.tools.length > 0
+      ? {tools: options.tools}
+      : {}),
+    sections: [
+      section(
+        options.sectionName ?? 'available_skills',
+        () => options.renderInventory(),
+        {tag: true},
+      ),
+    ],
+  });
 }

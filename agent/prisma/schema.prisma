@@ -435,3 +435,123 @@ model EvalResult {
   @@map("eval_results")
   @@schema("agent")
 }
+
+// Official @earendil-works/pi-durable partitioned PostgreSQL storage models.
+
+model PiDurableMetadata {
+  partitionKey String   @id @map("partition_key")
+  nextId       BigInt   @default(2) @map("next_id")
+  nextSeq      BigInt   @default(1) @map("next_seq")
+  updatedAt    DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  @@map("pi_durable_metadata")
+  @@schema("agent")
+}
+
+model PiRecordId {
+  partitionKey String @map("partition_key")
+  id           BigInt
+  recordType   String @map("record_type")
+
+  @@id([partitionKey, id])
+  @@map("pi_record_ids")
+  @@schema("agent")
+}
+
+model PiConversation {
+  partitionKey        String  @map("partition_key")
+  id                  BigInt
+  ownerConversationId BigInt? @map("owner_conversation_id")
+  ownerTaskId         BigInt? @map("owner_task_id")
+  record              String
+
+  @@id([partitionKey, id])
+  @@index([partitionKey, ownerConversationId, id], map: "pi_conversations_by_owner_conv")
+  @@index([partitionKey, ownerTaskId, id], map: "pi_conversations_by_owner_task")
+  @@map("pi_conversations")
+  @@schema("agent")
+}
+
+model PiEntry {
+  partitionKey   String  @map("partition_key")
+  id             BigInt
+  conversationId BigInt  @map("conversation_id")
+  head           BigInt?
+  commitSeq      BigInt  @map("commit_seq")
+  record         String
+
+  @@id([partitionKey, id])
+  @@index([partitionKey, conversationId, id(sort: Desc)], map: "pi_entries_by_conv")
+  @@map("pi_entries")
+  @@schema("agent")
+}
+
+model PiTask {
+  partitionKey   String  @map("partition_key")
+  id             BigInt
+  conversationId BigInt  @map("conversation_id")
+  kind           String
+  status         String
+  abortRequested Boolean @default(false) @map("abort_requested")
+  background     Boolean @default(false)
+  record         String
+
+  @@id([partitionKey, id])
+  @@index([partitionKey, status, id], map: "pi_tasks_by_status")
+  @@index([partitionKey, conversationId, id], map: "pi_tasks_by_conv")
+  @@index([partitionKey, kind, id], map: "pi_tasks_by_kind")
+  @@index([partitionKey, abortRequested, id], map: "pi_tasks_by_abort")
+  @@index([partitionKey, background, id], map: "pi_tasks_by_bg")
+  @@map("pi_tasks")
+  @@schema("agent")
+}
+
+model PiSubmission {
+  partitionKey   String  @map("partition_key")
+  id             BigInt
+  conversationId BigInt  @map("conversation_id")
+  requestId      String? @map("request_id")
+  status         String
+  record         String
+
+  @@id([partitionKey, id])
+  @@index([partitionKey, conversationId, requestId], map: "pi_submissions_by_request")
+  @@index([partitionKey, conversationId, id], map: "pi_submissions_by_conv")
+  @@index([partitionKey, status, id], map: "pi_submissions_by_status")
+  @@map("pi_submissions")
+  @@schema("agent")
+}
+
+model PiDocument {
+  partitionKey String  @map("partition_key")
+  id           BigInt
+  kind         String
+  family       Boolean @default(false)
+  keyValue     String  @map("key_value")
+  scopeKind    String  @map("scope_kind")
+  ownerId      BigInt  @map("owner_id")
+  createdAt    BigInt  @map("created_at")
+  retiredAt    BigInt? @map("retired_at")
+  record       String
+
+  @@id([partitionKey, id])
+  @@index([partitionKey, kind, scopeKind, ownerId, family, keyValue, createdAt(sort: Desc), retiredAt], map: "pi_documents_by_address")
+  @@index([partitionKey, scopeKind, ownerId, id], map: "pi_documents_by_scope")
+  @@index([partitionKey, scopeKind, ownerId, kind, id], map: "pi_documents_by_scope_kind")
+  @@map("pi_documents")
+  @@schema("agent")
+}
+
+model PiDocumentRevision {
+  partitionKey String @map("partition_key")
+  documentId   BigInt @map("document_id")
+  seq          BigInt
+  kind         String
+  version      Int
+  content      String
+
+  @@id([partitionKey, documentId, seq])
+  @@index([partitionKey, documentId, kind, seq(sort: Desc)], map: "pi_doc_revisions_by_kind")
+  @@map("pi_document_revisions")
+  @@schema("agent")
+}

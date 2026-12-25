@@ -14,10 +14,13 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/httpclient"
 )
 
-// RuntimeClient wraps the gRPC (preferred) or HTTP transport to the independent Agent runtime.
+// RuntimeClient wraps the native Fastify HTTP+SSE (preferred) or legacy gRPC transport to the Agent runtime.
 type RuntimeClient struct {
-	client *Client
-	grpc   *grpcTransport
+	client     *Client
+	httpOrigin string
+	httpToken  string
+	httpRaw    *http.Client
+	grpc       *grpcTransport
 }
 
 // New creates a runtime client with the supplied origin and direction credential.
@@ -49,7 +52,12 @@ func New(origin, token string) (*RuntimeClient, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &RuntimeClient{client: client}, nil
+	return &RuntimeClient{
+		client:     client,
+		httpOrigin: strings.TrimRight(origin, "/"),
+		httpToken:  token,
+		httpRaw:    httpClient,
+	}, nil
 }
 
 // Request dispatches to generated operations while preserving the raw response for streaming and bounded consumers.
@@ -154,6 +162,67 @@ func (c *RuntimeClient) Request(ctx context.Context, operation string, params ma
 			cursor = &lastEventID
 		}
 		response, err = c.client.SubscribeAgentEvents(requestCtx, params["rid"], &SubscribeAgentEventsParams{ActorId: actor, ProjectId: project, XAgentAudience: "agent", LastEventID: cursor}, queryEditor)
+	case "submitRunInput":
+		in, ok := body.(RunInput)
+		if !ok {
+			err = fmt.Errorf("invalid Agent request body for %s", operation)
+			break
+		}
+		response, err = c.httpDoJSON(requestCtx, http.MethodPost, fmt.Sprintf("/internal/agent/sessions/%s/runs/%s/inputs", url.PathEscape(params["sid"]), url.PathEscape(params["rid"])), nil, map[string]any{
+			"actor_id":    actor,
+			"org_id":      query.Get("org_id"),
+			"scope_id":    query.Get("scope_id"),
+			"project_id":  project,
+			"attempt":     in.Attempt.String(),
+			"request_id":  in.RequestID.String(),
+			"mode":        in.Mode,
+			"content":     in.Content,
+			"replay_only": in.ReplayOnly,
+		})
+	case "getRunInteraction":
+		response, err = c.httpDoJSON(requestCtx, http.MethodGet, fmt.Sprintf("/internal/agent/sessions/%s/runs/%s/interaction", url.PathEscape(params["sid"]), url.PathEscape(params["rid"])), query, nil)
+	case "respondRunInteraction":
+		in, ok := body.(InteractionAnswer)
+		if !ok {
+			err = fmt.Errorf("invalid Agent request body for %s", operation)
+			break
+		}
+		response, err = c.httpDoJSON(requestCtx, http.MethodPost, fmt.Sprintf("/internal/agent/sessions/%s/runs/%s/interaction", url.PathEscape(params["sid"]), url.PathEscape(params["rid"])), nil, map[string]any{
+			"actor_id":       actor,
+			"org_id":         query.Get("org_id"),
+			"scope_id":       query.Get("scope_id"),
+			"project_id":     project,
+			"interaction_id": in.InteractionID.String(),
+			"decision_id":    in.DecisionID.String(),
+			"action":         in.Action,
+			"answer":         in.Answer,
+			"omit_step_ids":  in.OmitStepIDs,
+		})
+	case "listAgentMemoryPreferences":
+		response, err = c.httpDoJSON(requestCtx, http.MethodGet, "/internal/agent/memory/preferences", query, nil)
+	case "upsertAgentMemoryPreference":
+		in, ok := body.(UpsertMemoryPreferenceRequest)
+		if !ok {
+			err = fmt.Errorf("invalid Agent request body for %s", operation)
+			break
+		}
+		response, err = c.httpDoJSON(requestCtx, http.MethodPut, "/internal/agent/memory/preferences", nil, map[string]any{
+			"actor_id":            actor,
+			"org_id":              query.Get("org_id"),
+			"scope_id":            query.Get("scope_id"),
+			"project_id":          project,
+			"scope":               in.Scope,
+			"pref_key":            in.PrefKey,
+			"pref_value":          in.PrefValue,
+			"source_run_id":       in.SourceRunID,
+			"expected_id":         in.ExpectedID,
+			"expected_updated_at": in.ExpectedUpdatedAt,
+			"create_only":         in.CreateOnly,
+		})
+	case "deleteAgentMemoryPreference":
+		q := cloneValues(query)
+		q.Set("preference_id", params["prefId"])
+		response, err = c.httpDoJSON(requestCtx, http.MethodDelete, "/internal/agent/memory/preferences", q, nil)
 	default:
 		err = fmt.Errorf("unknown Agent operation %q", operation)
 	}

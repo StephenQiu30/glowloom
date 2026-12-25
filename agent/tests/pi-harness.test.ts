@@ -1,8 +1,6 @@
-import {mkdtemp, rm} from 'node:fs/promises';
-import {tmpdir} from 'node:os';
-import path from 'node:path';
 import {describe, expect, it} from '@jest/globals';
 import {BACKGROUND_CONTEXT} from '@earendil-works/chord/context';
+import {MemoryStorage, type Storage} from '@earendil-works/pi-durable';
 import {
   createAssistantMessageEventStream,
   type Api,
@@ -223,9 +221,79 @@ describe('Official Pi Durable Harness (@earendil-works/pi-durable)', () => {
     }
   });
 
-  it('parks a billable tool on ApprovalDecisionSignal, survives SQLite close & reopen, and resumes on signal', async () => {
-    const dir = await mkdtemp(path.join(tmpdir(), 'pi-harness-sqlite-'));
-    const sqlitePath = path.join(dir, 'harness.sqlite');
+  it('parks a billable tool on ApprovalDecisionSignal, survives storage close & reopen, and resumes on signal', async () => {
+    const backing = new MemoryStorage();
+    const openReopenableStorage = (): Storage => {
+      let closed = false;
+      const guard = () => {
+        if (closed) throw new Error('Storage is closed');
+      };
+      return {
+        commit: (batches, receive, ctx) => {
+          guard();
+          return backing.commit(batches, receive, ctx);
+        },
+        mintId: () => {
+          guard();
+          return backing.mintId();
+        },
+        conversation: (id, ctx) => {
+          guard();
+          return backing.conversation(id, ctx);
+        },
+        scanConversations: (q, l, c, ctx) => {
+          guard();
+          return backing.scanConversations(q, l, c, ctx);
+        },
+        entry: ((a: never, b: never, c?: never) => {
+          guard();
+          return c === undefined ? backing.entry(a, b) : backing.entry(a, b, c);
+        }) as Storage['entry'],
+        findLatestHeadMarker: (cid, at, ctx) => {
+          guard();
+          return backing.findLatestHeadMarker(cid, at, ctx);
+        },
+        scanEntries: (q, l, c, ctx) => {
+          guard();
+          return backing.scanEntries(q, l, c, ctx);
+        },
+        task: (id, ctx) => {
+          guard();
+          return backing.task(id, ctx);
+        },
+        scanTasks: (q, l, c, ctx) => {
+          guard();
+          return backing.scanTasks(q, l, c, ctx);
+        },
+        submission: (id, ctx) => {
+          guard();
+          return backing.submission(id, ctx);
+        },
+        scanSubmissions: (q, l, c, ctx) => {
+          guard();
+          return backing.scanSubmissions(q, l, c, ctx);
+        },
+        submissionByRequest: (cid, req, ctx) => {
+          guard();
+          return backing.submissionByRequest(cid, req, ctx);
+        },
+        findDocument: (addr, at, ctx) => {
+          guard();
+          return backing.findDocument(addr, at, ctx);
+        },
+        document: (id, at, ctx) => {
+          guard();
+          return backing.document(id, at, ctx);
+        },
+        scanDocuments: (q, l, c, ctx) => {
+          guard();
+          return backing.scanDocuments(q, l, c, ctx);
+        },
+        close: async () => {
+          closed = true;
+        },
+      };
+    };
     let executedCount = 0;
 
     const makeRuntime = (
@@ -272,7 +340,7 @@ describe('Official Pi Durable Harness (@earendil-works/pi-durable)', () => {
       const harness1 = new PiHarnessService();
       await harness1.open({
         models: rt1.models,
-        sqlitePath,
+        storage: openReopenableStorage(),
         extensions: rt1.extensions,
       });
 
@@ -303,7 +371,7 @@ describe('Official Pi Durable Harness (@earendil-works/pi-durable)', () => {
       const harness2 = new PiHarnessService();
       await harness2.open({
         models: rt2.models,
-        sqlitePath,
+        storage: openReopenableStorage(),
         extensions: rt2.extensions,
       });
 
@@ -336,7 +404,7 @@ describe('Official Pi Durable Harness (@earendil-works/pi-durable)', () => {
         await harness2.close();
       }
     } finally {
-      await rm(dir, {recursive: true, force: true});
+      await backing.close(BACKGROUND_CONTEXT);
     }
   });
 
@@ -578,9 +646,7 @@ describe('Official Pi Durable Harness (@earendil-works/pi-durable)', () => {
     }
   });
 
-  it('isolates concurrent multi-session tool extensions and auto-creates nested SQLite storage paths', async () => {
-    const dir = await mkdtemp(path.join(tmpdir(), 'pi-harness-nested-'));
-    const nestedSqlitePath = path.join(dir, 'deep', 'nested', 'harness.sqlite');
+  it('isolates concurrent multi-session tool extensions via storage factory', async () => {
     const models = createScriptedModels([
       fauxAssistantMessage(fauxToolCall('tool_a', {}), {stopReason: 'toolUse'}),
       fauxAssistantMessage(fauxToolCall('tool_b', {}), {stopReason: 'toolUse'}),
@@ -589,7 +655,10 @@ describe('Official Pi Durable Harness (@earendil-works/pi-durable)', () => {
     ]);
 
     const service = new PiHarnessService();
-    await service.open({models, sqlitePath: nestedSqlitePath});
+    await service.open({
+      models,
+      storageConfig: {kind: 'factory', open: async () => new MemoryStorage()},
+    });
     try {
       let aCalls = 0;
       let bCalls = 0;
@@ -636,7 +705,6 @@ describe('Official Pi Durable Harness (@earendil-works/pi-durable)', () => {
       expect(bCalls).toBe(1);
     } finally {
       await service.close();
-      await rm(dir, {recursive: true, force: true});
     }
   });
 

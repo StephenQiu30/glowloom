@@ -48,7 +48,7 @@ describe('config, declarative skills, and prompt fallback', () => {
 
       expect(config.httpHost).toBe('0.0.0.0');
       expect(config.httpPort).toBe(4401);
-      expect(config.grpcAddr).toBe('0.0.0.0:4402');
+      expect(config.grpcAddr).toBe('');
       expect(config.businessOrigin).toBe('http://backend:18080');
       expect(config.langfuse).toBeUndefined();
     },

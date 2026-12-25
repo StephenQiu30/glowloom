@@ -15,6 +15,8 @@ import {
   type DirectCreationAdmission,
 } from './grpc/agent-runtime.controller.js';
 import {AiGatewayController} from './grpc/ai-gateway.controller.js';
+import {AgentRuntimeHttpController} from './http/agent-runtime.controller.js';
+import {AiGatewayHttpController} from './http/ai-gateway.controller.js';
 import {
   HealthController,
   type HealthDrainState,
@@ -39,6 +41,8 @@ export class TransportModule {
       ],
       controllers: [
         HealthController,
+        AgentRuntimeHttpController,
+        AiGatewayHttpController,
         AgentRuntimeController,
         AiGatewayController,
       ],

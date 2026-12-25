@@ -52,7 +52,6 @@ services:
       - /tmp:rw,noexec,nosuid,size=64m
     environment:
       GLOWLOOM_AGENT_HTTP_ADDR: 0.0.0.0:4401
-      GLOWLOOM_AGENT_GRPC_ADDR: 0.0.0.0:4402
       GLOWLOOM_AGENT_BUSINESS_ORIGIN: http://backend:8080
       GLOWLOOM_AGENT_CANVAS_MCP_ORIGIN: http://canvas:4410
       GLOWLOOM_AGENT_BUSINESS_GRPC_ADDR: backend:4403
@@ -69,7 +68,7 @@ services:
       LANGFUSE_BASE_URL: ${LANGFUSE_BASE_URL:-}
       LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-}
       LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-}
-    expose: ["4401", "4402"]
+    expose: ["4401"]
     healthcheck:
       test:
         [
@@ -148,7 +147,7 @@ services:
       GLOWLOOM_CANVAS_LIFECYCLE_ORIGIN: grpc://canvas:4411
       GLOWLOOM_CANVAS_HTTP_ORIGIN: http://canvas:4410
       GLOWLOOM_CANVAS_RUNTIME_URL: grpc://canvas:4402
-      GLOWLOOM_AGENT_ORIGIN: grpc://agent:4402
+      GLOWLOOM_AGENT_ORIGIN: http://agent:4401
       GLOWLOOM_AGENT_SERVICE_TOKEN: ${GLOWLOOM_AGENT_SERVICE_TOKEN:?Set a separate Go-to-Agent token}
       GLOWLOOM_AGENT_BUSINESS_TOKEN: ${GLOWLOOM_AGENT_BUSINESS_TOKEN:?Set a separate Agent-to-Go token}
       GLOWLOOM_AGENT_BUSINESS_GRPC_ADDR: 0.0.0.0:4403

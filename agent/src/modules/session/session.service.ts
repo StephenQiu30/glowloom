@@ -63,6 +63,7 @@ import {
   deliverEpisode,
 } from '../delivery/run-delivery.service.js';
 import {CanvasNodeExecutionError} from '../pi/pi-team.service.js';
+import type {PiHarnessPoolService} from '../harness/pi-harness-pool.service.js';
 import type {EntryId, PiHarnessService} from '../harness/pi-harness.service.js';
 import {
   runPiHarnessTurn,
@@ -117,9 +118,10 @@ export class SessionService implements AgentApplication {
   private gatewayOrchestrator: GatewayTextGenerator | undefined;
   private contextMemory: ContextMemoryRepository | undefined;
   private piHarness: PiHarnessService | undefined;
+  private piHarnessPool: PiHarnessPoolService | undefined;
   private readonly parkedHarnessApprovals = new Map<
     string,
-    ParkedHarnessApprovalRef
+    ParkedHarnessApprovalRef & {sessionId?: string}
   >();
 
   attachSessionSummarizer(provider: SessionSummarizerService): void {
@@ -138,9 +140,44 @@ export class SessionService implements AgentApplication {
     this.piHarness = harness;
   }
 
+  attachPiHarnessPool(pool: PiHarnessPoolService): void {
+    this.piHarnessPool = pool;
+  }
+
   async executeHarnessTurn(
     input: PiHarnessTurnInput,
   ): Promise<PiHarnessTurnResult> {
+    const runWithHarness = async (harness: PiHarnessService) => {
+      try {
+        return await runPiHarnessTurn(harness, {
+          ...input,
+          onApprovalRequested: notice => {
+            this.parkedHarnessApprovals.set(input.runId, {
+              taskId: notice.taskId,
+              key: notice.key,
+              sessionId: input.sessionKey,
+            });
+            input.onApprovalRequested?.(notice);
+          },
+          onProjectedEvent: async event => {
+            this.options.eventBus.publish({
+              id: `${input.runId}:${Date.now()}`,
+              seq: 0,
+              runId: input.runId,
+              event: `harness.${event.type}`,
+              data: event as unknown as Record<string, unknown>,
+            });
+            await input.onProjectedEvent?.(event);
+          },
+        });
+      } finally {
+        this.parkedHarnessApprovals.delete(input.runId);
+      }
+    };
+
+    if (this.piHarnessPool?.isConfigured) {
+      return this.piHarnessPool.withSession(input.sessionKey, runWithHarness);
+    }
     if (!this.piHarness?.isOpen) {
       throw new AgentError(
         'internal_error',
@@ -148,33 +185,13 @@ export class SessionService implements AgentApplication {
         503,
       );
     }
-    try {
-      return await runPiHarnessTurn(this.piHarness, {
-        ...input,
-        onApprovalRequested: notice => {
-          this.parkedHarnessApprovals.set(input.runId, {
-            taskId: notice.taskId,
-            key: notice.key,
-          });
-          input.onApprovalRequested?.(notice);
-        },
-        onProjectedEvent: async event => {
-          this.options.eventBus.publish({
-            id: `${input.runId}:${Date.now()}`,
-            seq: 0,
-            runId: input.runId,
-            event: `harness.${event.type}`,
-            data: event as unknown as Record<string, unknown>,
-          });
-          await input.onProjectedEvent?.(event);
-        },
-      });
-    } finally {
-      this.parkedHarnessApprovals.delete(input.runId);
-    }
+    return runWithHarness(this.piHarness);
   }
 
   compactHarnessSession(sessionKey: string, instructions?: string) {
+    if (this.piHarnessPool?.isConfigured) {
+      return this.piHarnessPool.compact(sessionKey, instructions);
+    }
     if (!this.piHarness?.isOpen) {
       throw new AgentError(
         'internal_error',
@@ -190,6 +207,13 @@ export class SessionService implements AgentApplication {
     targetSessionKey: string,
     atEntryId: EntryId,
   ) {
+    if (this.piHarnessPool?.isConfigured) {
+      return this.piHarnessPool.fork(
+        sourceSessionKey,
+        targetSessionKey,
+        atEntryId,
+      );
+    }
     if (!this.piHarness?.isOpen) {
       throw new AgentError(
         'internal_error',
@@ -573,17 +597,31 @@ export class SessionService implements AgentApplication {
 
   async applyDecision(input: ApplyDecisionInput) {
     const parked = this.parkedHarnessApprovals.get(input.runId);
-    if (parked && this.piHarness?.isOpen) {
+    if (parked) {
       this.parkedHarnessApprovals.delete(input.runId);
       const reason =
         typeof input.payload.reason === 'string'
           ? input.payload.reason
           : undefined;
-      await this.piHarness.deliverApprovalSignal(parked.taskId, parked.key, {
+      const payload = {
         approved: input.action === 'approve',
         decisionId: input.decisionId,
         ...(reason ? {reason} : {}),
-      });
+      };
+      if (parked.sessionId && this.piHarnessPool?.isConfigured) {
+        await this.piHarnessPool.deliverApprovalSignal(
+          parked.sessionId,
+          parked.taskId,
+          parked.key,
+          payload,
+        );
+      } else if (this.piHarness?.isOpen) {
+        await this.piHarness.deliverApprovalSignal(
+          parked.taskId,
+          parked.key,
+          payload,
+        );
+      }
     }
     return this.approvals.applyDecision(input);
   }
@@ -598,20 +636,36 @@ export class SessionService implements AgentApplication {
       input,
       replayOnly,
     );
-    if (!replayOnly && this.piHarness?.isOpen) {
-      const forward =
-        input.mode === 'steer'
-          ? this.piHarness.steer(
-              scope.sessionId,
-              input.content,
-              input.request_id,
-            )
-          : this.piHarness.followUp(
-              scope.sessionId,
-              input.content,
-              input.request_id,
-            );
-      await forward.catch(() => undefined);
+    if (!replayOnly) {
+      if (this.piHarnessPool?.isConfigured) {
+        const forward =
+          input.mode === 'steer'
+            ? this.piHarnessPool.steer(
+                scope.sessionId,
+                input.content,
+                input.request_id,
+              )
+            : this.piHarnessPool.followUp(
+                scope.sessionId,
+                input.content,
+                input.request_id,
+              );
+        await forward.catch(() => undefined);
+      } else if (this.piHarness?.isOpen) {
+        const forward =
+          input.mode === 'steer'
+            ? this.piHarness.steer(
+                scope.sessionId,
+                input.content,
+                input.request_id,
+              )
+            : this.piHarness.followUp(
+                scope.sessionId,
+                input.content,
+                input.request_id,
+              );
+        await forward.catch(() => undefined);
+      }
     }
     if (result.event) await this.publishEvents([result.event]);
     return result.sequence;

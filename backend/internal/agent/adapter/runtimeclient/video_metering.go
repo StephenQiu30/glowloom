@@ -3,6 +3,7 @@ package runtimeclient
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"google.golang.org/grpc/codes"
@@ -13,7 +14,15 @@ import (
 )
 
 // NewVideoTokenMeter connects the Go quote path to the Agent model runtime.
+// Supports both native Fastify HTTP ("http(s)://") and legacy gRPC ("grpc://").
 func NewVideoTokenMeter(origin, token string) (func(context.Context, domain.VideoTokenTerms) (int64, error), error) {
+	if strings.HasPrefix(origin, "http://") || strings.HasPrefix(origin, "https://") {
+		tr, err := newHTTPGatewayTransport(origin, token)
+		if err != nil {
+			return nil, err
+		}
+		return tr.estimateVideoTokens, nil
+	}
 	transport, err := newGRPCTransport(origin, token)
 	if err != nil {
 		return nil, err

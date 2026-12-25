@@ -71,8 +71,14 @@ func (g *grpcTransport) outgoingContext(ctx context.Context) context.Context {
 
 // AdmitDirectCreation sends a form command without creating an Agent Run.
 func (c *RuntimeClient) AdmitDirectCreation(ctx context.Context, command *agentpb.DirectCreationRequest) (*agentpb.DirectCreationResponse, error) {
-	if c == nil || c.grpc == nil {
+	if c == nil {
 		return nil, domain.ErrUnavailable
+	}
+	if c.grpc == nil {
+		if c.httpRaw == nil {
+			return nil, domain.ErrUnavailable
+		}
+		return c.admitDirectCreationHTTP(ctx, command)
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
@@ -86,8 +92,14 @@ func (c *RuntimeClient) AdmitDirectCreation(ctx context.Context, command *agentp
 
 // ListBuiltinSkills reads the selectable package catalog from the serving Agent.
 func (c *RuntimeClient) ListBuiltinSkills(ctx context.Context, projectID uuid.UUID) ([]domain.SkillVersion, error) {
-	if c.grpc == nil {
+	if c == nil {
 		return nil, domain.ErrUnavailable
+	}
+	if c.grpc == nil {
+		if c.httpRaw == nil {
+			return nil, domain.ErrUnavailable
+		}
+		return c.listBuiltinSkillsHTTP(ctx, projectID)
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err

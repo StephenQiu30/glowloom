@@ -1,6 +1,7 @@
 import {createHash} from 'node:crypto';
 import type {AgentTool, StreamFn} from './pi-runtime.types.js';
 import {type Api, type Message, type Model} from '@earendil-works/pi-ai';
+import type {Storage} from '@earendil-works/pi-durable';
 import {z} from 'zod';
 import {AGENT_RUNTIME_DEFAULTS} from '../../config/agent-defaults.config.js';
 import {promptByRole} from '../../config/agent-prompts.config.js';
@@ -63,6 +64,8 @@ export interface ScopedPiOptions {
   experts?: readonly DomainExpert[] | undefined;
   toolPolicy?: ToolPolicyService | undefined;
   contextCompactor?: ContextCompactorService | undefined;
+  sessionKey?: string | undefined;
+  storageFactory?: ((partitionKey: string) => Promise<Storage>) | undefined;
   streamFactory: (input: ScopedPiStreamFactoryInput) => {
     descriptor: Model<Api>;
     streamFn: StreamFn;
@@ -319,6 +322,10 @@ export function createScopedPiProducer(
               : undefined,
           visible: primary && !runtime.stageOnly,
           delegationId,
+          ...(runtime.sessionKey ? {sessionKey: runtime.sessionKey} : {}),
+          ...(runtime.storageFactory
+            ? {storageFactory: runtime.storageFactory}
+            : {}),
           observe: options.onEvent,
         });
       }

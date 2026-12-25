@@ -5,7 +5,6 @@ import type {AssistantMessage, Models} from '@earendil-works/pi-ai';
 import {
   AssistantEntry,
   createRegistry,
-  defineDoc,
   Harness,
   type AgentChange,
   type CompactionResult,
@@ -33,25 +32,12 @@ import {
   type HarnessStorageConfig,
 } from './harness-storage.factory.js';
 
+import {SessionIndexDoc} from '../../common/pi-contract.types.js';
+export {SessionIndexDoc};
 export type {EntryId, HarnessStorageConfig, TaskId};
-
-/**
- * Durable session-scoped map linking external Glowloom `sessionId` UUIDs to
- * internal Pi Durable `ConversationId`s so conversations survive restarts.
- */
-export const SessionIndexDoc = defineDoc<{
-  byKey: Record<string, number>;
-}>({
-  kind: 'glowloom.session-index',
-  version: 1,
-  scope: 'session',
-  initial: () => ({byKey: {}}),
-  checkpointWhen: () => false,
-});
 
 export interface PiHarnessOpenOptions {
   models: Models;
-  sqlitePath?: string;
   storage?: Storage;
   storageConfig?: HarnessStorageConfig;
   extensions?: readonly Extension[];
@@ -152,9 +138,7 @@ export class PiHarnessService implements OnModuleDestroy {
       options.storageConfig ??
       (options.storage
         ? {kind: 'custom', storage: options.storage}
-        : options.sqlitePath
-          ? {kind: 'sqlite', path: options.sqlitePath}
-          : {kind: 'memory'});
+        : {kind: 'memory'});
     const storage = await openHarnessStorage(storageConfig);
 
     this.harness = await Harness.open(

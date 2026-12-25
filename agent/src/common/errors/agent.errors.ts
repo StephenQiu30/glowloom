@@ -18,6 +18,8 @@ export type AgentErrorCode =
   | 'not_found'
   | 'conflict'
   | 'unauthorized'
+  | 'forbidden'
+  | 'unavailable'
   | 'interrupt_expired'
   | 'internal_error';
 

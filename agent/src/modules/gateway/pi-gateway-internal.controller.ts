@@ -1,19 +1,21 @@
-import {timingSafeEqual} from 'node:crypto';
 import {
   Body,
   Controller,
   Get,
-  Headers,
-  Inject,
-  Optional,
   Post,
   Query,
   UseFilters,
+  UseGuards,
+  UseInterceptors,
 } from '@nestjs/common';
 import {z} from 'zod';
-import {AgentError} from '../../common/errors/agent.errors.js';
 import {AgentHttpExceptionFilter} from '../../common/errors/http-exception.filter.js';
-import {AGENT_SERVICE_TOKEN} from '../../common/tokens.js';
+import {
+  AllowBearerOnly,
+  ServiceAuthGuard,
+} from '../../common/guards/service-auth.guard.js';
+import {TraceContextInterceptor} from '../../common/interceptors/trace-context.interceptor.js';
+import {ZodValidationPipe} from '../../common/pipes/zod-validation.pipe.js';
 import {PiCatalogService} from './pi-catalog.service.js';
 
 const smokeTestSchema = z.object({
@@ -26,34 +28,18 @@ const smokeTestSchema = z.object({
   headers: z.record(z.string(), z.string()).optional(),
 });
 
+type SmokeTestInput = z.infer<typeof smokeTestSchema>;
+
 @Controller('internal/gateway')
+@UseGuards(ServiceAuthGuard)
+@AllowBearerOnly()
+@UseInterceptors(TraceContextInterceptor)
 @UseFilters(AgentHttpExceptionFilter)
 export class PiGatewayInternalController {
-  constructor(
-    private readonly piCatalog: PiCatalogService,
-    @Optional()
-    @Inject(AGENT_SERVICE_TOKEN)
-    private readonly serviceToken?: string,
-  ) {}
-
-  private assertAuthorized(authorization?: string): void {
-    const expected = this.serviceToken?.trim() ?? '';
-    if (!expected) return;
-    const raw = authorization?.trim() ?? '';
-    const token = raw.startsWith('Bearer ') ? raw.slice(7).trim() : '';
-    const a = Buffer.from(token);
-    const b = Buffer.from(expected);
-    if (a.length !== b.length || !timingSafeEqual(a, b)) {
-      throw new AgentError('unauthorized', 'invalid internal token', 401);
-    }
-  }
+  constructor(private readonly piCatalog: PiCatalogService) {}
 
   @Get('pi-catalog')
-  getPiCatalog(
-    @Headers('authorization') authorization: string | undefined,
-    @Query('provider') provider?: string,
-  ) {
-    this.assertAuthorized(authorization);
+  getPiCatalog(@Query('provider') provider?: string) {
     return {
       providers: this.piCatalog.listProviders(),
       models: this.piCatalog.listModels(provider),
@@ -62,14 +48,8 @@ export class PiGatewayInternalController {
 
   @Post('smoke-test')
   async smokeTest(
-    @Headers('authorization') authorization: string | undefined,
-    @Body() body: unknown,
+    @Body(new ZodValidationPipe(smokeTestSchema)) input: SmokeTestInput,
   ) {
-    this.assertAuthorized(authorization);
-    const parsed = smokeTestSchema.safeParse(body);
-    if (!parsed.success) {
-      throw new AgentError('invalid_request', parsed.error.message, 400);
-    }
-    return this.piCatalog.smokeTest(parsed.data);
+    return this.piCatalog.smokeTest(input);
   }
 }

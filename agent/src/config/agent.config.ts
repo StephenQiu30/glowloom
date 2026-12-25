@@ -48,7 +48,7 @@ const envSchema = z.object({
     .transform(v => v === 'true' || v === '1'),
   GLOWLOOM_AGENT_PIPELINES_DIRS: directoryList(),
   GLOWLOOM_AGENT_HTTP_ADDR: z.string().default('0.0.0.0:4401'),
-  GLOWLOOM_AGENT_GRPC_ADDR: z.string().default('0.0.0.0:4402'),
+  GLOWLOOM_AGENT_GRPC_ADDR: z.string().trim().default(''),
   GLOWLOOM_AGENT_DB_DSN: z.string().min(1, 'GLOWLOOM_AGENT_DB_DSN is required'),
   GLOWLOOM_AGENT_SERVICE_TOKEN: z
     .string()
@@ -108,11 +108,6 @@ const envSchema = z.object({
     .max(200)
     .default(32),
   GLOWLOOM_REDIS_URL: z.string().optional(),
-  GLOWLOOM_PI_HARNESS_SQLITE_PATH: z.preprocess(
-    value =>
-      typeof value === 'string' && value.trim() === '' ? undefined : value,
-    z.string().optional(),
-  ),
   GLOWLOOM_PI_HARNESS_APPROVAL_TTL_MS: z.coerce
     .number()
     .int()
@@ -169,7 +164,6 @@ export interface AgentConfig {
   maxModelRequests: number;
   maxToolSteps: number;
   redisUrl?: string;
-  piHarnessSqlitePath?: string;
   piHarnessApprovalTtlMs: number;
   piHarnessDefaultContextWindow: number;
   piHarnessDefaultMaxTokens: number;
@@ -243,9 +237,6 @@ export function loadConfig(env: NodeJS.ProcessEnv): AgentConfig {
     maxModelRequests: parsed.GLOWLOOM_AGENT_MAX_MODEL_REQUESTS,
     maxToolSteps: parsed.GLOWLOOM_AGENT_MAX_TOOL_STEPS,
     ...(parsed.GLOWLOOM_REDIS_URL ? {redisUrl: parsed.GLOWLOOM_REDIS_URL} : {}),
-    ...(parsed.GLOWLOOM_PI_HARNESS_SQLITE_PATH
-      ? {piHarnessSqlitePath: parsed.GLOWLOOM_PI_HARNESS_SQLITE_PATH}
-      : {}),
     piHarnessApprovalTtlMs: parsed.GLOWLOOM_PI_HARNESS_APPROVAL_TTL_MS,
     piHarnessDefaultContextWindow:
       parsed.GLOWLOOM_PI_HARNESS_DEFAULT_CONTEXT_WINDOW,

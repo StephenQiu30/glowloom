@@ -33,11 +33,14 @@ import {
   ToolTask,
   UserEntry,
   type Conversation,
+  type ConversationId,
+  type Storage,
   type Submission,
   type ToolExecutionResult,
   type ToolRegistration,
   type UserInput,
 } from '@earendil-works/pi-durable';
+import {SessionIndexDoc} from '../../common/pi-contract.types.js';
 import {z} from 'zod';
 import {AGENT_RUNTIME_DEFAULTS} from '../../config/agent-defaults.config.js';
 import {AgentError} from '../../common/errors/agent.errors.js';
@@ -71,6 +74,9 @@ interface PiExecution {
   frames?: {type: 'image'; data: string; mimeType: 'image/jpeg'}[] | undefined;
   liveInputs?: PiLiveInputs | undefined;
   delegationId?: string | undefined;
+  sessionKey?: string | undefined;
+  requestId?: string | undefined;
+  storageFactory?: ((partitionKey: string) => Promise<Storage>) | undefined;
   visible: boolean;
   observe?: ObserveAgent | undefined;
 }
@@ -674,8 +680,15 @@ export async function runPiAgent(input: PiExecution) {
   const registry = createRegistry();
   registry.install(guardExtension);
 
+  const partitionKey =
+    input.sessionKey && !delegationId ? input.sessionKey : undefined;
+  const storage =
+    partitionKey && input.storageFactory
+      ? await input.storageFactory(partitionKey)
+      : new MemoryStorage();
+
   const harness = await Harness.open(
-    new MemoryStorage(),
+    storage,
     {
       models,
       registry,
@@ -691,24 +704,52 @@ export async function runPiAgent(input: PiExecution) {
     .filter(Boolean)
     .join('\n\n');
 
-  const conversation = await harness.createConversation(
-    {
-      ownership: {kind: 'ownerless'},
-      agent: {
-        model: {
-          provider: normalizedModel.provider,
-          modelId: normalizedModel.id,
-        },
-        ...(instructions ? {instructions} : {}),
-        extensions: [guardExtension],
-      },
+  const agentConfig = {
+    model: {
+      provider: normalizedModel.provider,
+      modelId: normalizedModel.id,
     },
-    BACKGROUND_CONTEXT,
-  );
+    ...(instructions ? {instructions} : {}),
+    extensions: [guardExtension],
+  };
+
+  let conversation: Conversation | undefined;
+  let reusedExisting = false;
+  if (partitionKey) {
+    const index = await harness.snapshot(SessionIndexDoc, BACKGROUND_CONTEXT);
+    const existingId = index?.byKey[partitionKey];
+    if (existingId !== undefined) {
+      const existing = await harness.conversation(
+        existingId as ConversationId,
+        BACKGROUND_CONTEXT,
+      );
+      if (existing) {
+        await existing.configure(agentConfig, BACKGROUND_CONTEXT);
+        conversation = existing;
+        reusedExisting = true;
+      }
+    }
+  }
+  if (!conversation) {
+    conversation = await harness.createConversation(
+      {
+        ownership: {kind: 'ownerless'},
+        agent: agentConfig,
+      },
+      BACKGROUND_CONTEXT,
+    );
+    if (partitionKey) {
+      await harness.commit(async tx => {
+        const doc = await tx.doc(SessionIndexDoc);
+        doc.byKey[partitionKey] = conversation!.id;
+      }, BACKGROUND_CONTEXT);
+    }
+  }
   activeConversation.current = conversation;
 
-  // Seed prior conversation turns into the durable Harness transcript.
-  if (previous.length > 0) {
+  // Seed prior conversation turns only when initializing a fresh conversation
+  // (existing Prisma-backed partitions already persist their full Entry tree).
+  if (previous.length > 0 && !reusedExisting) {
     await conversation.commit(async tx => {
       for (const msg of previous) {
         if (msg.role === 'user') {

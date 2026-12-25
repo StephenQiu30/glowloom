@@ -1,5 +1,6 @@
 import type {StreamFn} from './pi-runtime.types.js';
 import type {Api, Model} from '@earendil-works/pi-ai';
+import type {Storage} from '@earendil-works/pi-durable';
 import type {RunIdentityHeaders} from '../../infrastructure/go-business/run-identity.types.js';
 import type {DomainExpert} from '../skill/skill-domains.loader.js';
 import type {GatewayOrchestratorService} from '../gateway/gateway-orchestrator.service.js';
@@ -68,6 +69,9 @@ export class CanvasNodeExecutionError extends Error {
 export interface AgentTeam {
   snapshotPrompts(): Promise<PromptSnapshot>;
   attachGatewayOrchestrator?(orchestrator: GatewayOrchestratorService): void;
+  attachStorageFactory?(
+    factory: (partitionKey: string) => Promise<Storage>,
+  ): void;
   runCanvasWorkflow(
     runId: string,
     graph: CanvasWorkflow,
@@ -87,11 +91,15 @@ export interface AgentTeam {
 
 export function createAgentTeam(options: AgentTeamOptions): AgentTeam {
   let gatewayOrchestrator: GatewayOrchestratorService | undefined;
+  let storageFactory: ((partitionKey: string) => Promise<Storage>) | undefined;
 
   return {
     snapshotPrompts: () => options.prompts.snapshot(),
     attachGatewayOrchestrator(orchestrator: GatewayOrchestratorService) {
       gatewayOrchestrator = orchestrator;
+    },
+    attachStorageFactory(factory: (partitionKey: string) => Promise<Storage>) {
+      storageFactory = factory;
     },
     async runCanvasWorkflow(runId, graph, execute, signal) {
       const workflow = createCanvasWorkflow(graph, execute);
@@ -191,6 +199,8 @@ export function createAgentTeam(options: AgentTeamOptions): AgentTeam {
         ...(options.contextCompactor
           ? {contextCompactor: options.contextCompactor}
           : {}),
+        ...(identity.sessionId ? {sessionKey: identity.sessionId} : {}),
+        ...(storageFactory ? {storageFactory} : {}),
         streamFactory,
       });
     },

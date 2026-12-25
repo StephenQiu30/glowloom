@@ -42,7 +42,7 @@ func TestComposeUsesModularMonolithTopologyWithGRPC(t *testing.T) {
 	}
 	for key, want := range map[string]string{
 		"services.backend.environment.GLOWLOOM_CANVAS_RUNTIME_URL":       "grpc://canvas:4402",
-		"services.backend.environment.GLOWLOOM_AGENT_ORIGIN":             "grpc://agent:4402",
+		"services.backend.environment.GLOWLOOM_AGENT_ORIGIN":             "http://agent:4401",
 		"services.backend.environment.GLOWLOOM_AGENT_BUSINESS_GRPC_ADDR": "0.0.0.0:4403",
 		"services.agent.environment.GLOWLOOM_AGENT_BUSINESS_GRPC_ADDR":   "backend:4403",
 	} {

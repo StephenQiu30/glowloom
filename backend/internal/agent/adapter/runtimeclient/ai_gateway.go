@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 	"sync"
 
 	"google.golang.org/grpc"
@@ -16,17 +17,25 @@ import (
 	agentpb "github.com/StephenQiu30/glowloom-server/backend/internal/gen/agent"
 )
 
-// GatewayClient calls the standalone Agent AiRuntimeGateway gRPC service
-// for synchronous text generation, streaming text generation, and embeddings.
+// GatewayClient calls the standalone Agent AI Runtime Gateway over Fastify HTTP+SSE (preferred) or gRPC.
 type GatewayClient struct {
-	transport *grpcTransport
-	mu        sync.Mutex
-	conn      *grpc.ClientConn
-	external  bool
+	httpTransport *httpGatewayTransport
+	transport     *grpcTransport
+	mu            sync.Mutex
+	conn          *grpc.ClientConn
+	external      bool
 }
 
-// NewGatewayClient constructs an authenticated AiRuntimeGateway gRPC client.
+// NewGatewayClient constructs an authenticated AI Runtime Gateway client.
+// Origins with "http://" or "https://" use Fastify HTTP+SSE; "grpc://" uses legacy gRPC.
 func NewGatewayClient(origin, token string) (*GatewayClient, error) {
+	if strings.HasPrefix(origin, "http://") || strings.HasPrefix(origin, "https://") {
+		httpTr, err := newHTTPGatewayTransport(origin, token)
+		if err != nil {
+			return nil, err
+		}
+		return &GatewayClient{httpTransport: httpTr}, nil
+	}
 	transport, err := newGRPCTransport(origin, token)
 	if err != nil {
 		return nil, err
@@ -79,6 +88,9 @@ func (c *GatewayClient) client() (agentpb.AiRuntimeGatewayClient, error) {
 
 // AcknowledgeSettlement confirms a committed debit. It cannot generate or charge.
 func (c *GatewayClient) AcknowledgeSettlement(ctx context.Context, req *agentpb.AcknowledgeSettlementRequest) error {
+	if c != nil && c.httpTransport != nil {
+		return c.httpTransport.acknowledgeSettlement(ctx, req)
+	}
 	rpcClient, err := c.client()
 	if err != nil {
 		return err
@@ -95,6 +107,9 @@ func (c *GatewayClient) AcknowledgeSettlement(ctx context.Context, req *agentpb.
 
 // GenerateText invokes AiRuntimeGateway.GenerateText over gRPC.
 func (c *GatewayClient) GenerateText(ctx context.Context, req *agentpb.GatewayTextRequest) (*agentpb.GatewayTextResponse, error) {
+	if c != nil && c.httpTransport != nil {
+		return c.httpTransport.generateText(ctx, req)
+	}
 	rpcClient, err := c.client()
 	if err != nil {
 		return nil, err
@@ -108,6 +123,9 @@ func (c *GatewayClient) GenerateText(ctx context.Context, req *agentpb.GatewayTe
 
 // StreamText invokes AiRuntimeGateway.StreamText and delivers every frame to onFrame.
 func (c *GatewayClient) StreamText(ctx context.Context, req *agentpb.GatewayTextRequest, onFrame func(*agentpb.GatewayStreamFrame) error) error {
+	if c != nil && c.httpTransport != nil {
+		return c.httpTransport.streamText(ctx, req, onFrame)
+	}
 	rpcClient, err := c.client()
 	if err != nil {
 		return err
@@ -144,6 +162,9 @@ func (c *GatewayClient) StreamText(ctx context.Context, req *agentpb.GatewayText
 
 // GenerateEmbedding invokes AiRuntimeGateway.GenerateEmbedding over gRPC.
 func (c *GatewayClient) GenerateEmbedding(ctx context.Context, req *agentpb.GatewayEmbeddingRequest) (*agentpb.GatewayEmbeddingResponse, error) {
+	if c != nil && c.httpTransport != nil {
+		return c.httpTransport.generateEmbedding(ctx, req)
+	}
 	rpcClient, err := c.client()
 	if err != nil {
 		return nil, err
@@ -186,6 +207,9 @@ func classifyGatewayRPCError(err error, receivedAnyFrame bool) error {
 // GetMediaTask reads only an existing Agent binding. An empty result is
 // inconclusive: it never permits a second submission or a refund.
 func (c *GatewayClient) GetMediaTask(ctx context.Context, binding *agentpb.GatewayMediaDispatch) (string, error) {
+	if c != nil && c.httpTransport != nil {
+		return c.httpTransport.getMediaTask(ctx, binding)
+	}
 	client, err := c.client()
 	if err != nil {
 		return "", err
@@ -200,6 +224,9 @@ func (c *GatewayClient) GetMediaTask(ctx context.Context, binding *agentpb.Gatew
 // GenerateMedia reassembles one native receipt. A failed stream may already have
 // incurred a charge, including failures before the first response chunk.
 func (c *GatewayClient) GenerateMedia(ctx context.Context, req *agentpb.GatewayMediaRequest) (*agentpb.GatewayMediaChunk, error) {
+	if c != nil && c.httpTransport != nil {
+		return c.httpTransport.generateMedia(ctx, req)
+	}
 	client, err := c.client()
 	if err != nil {
 		return nil, err
@@ -275,6 +302,9 @@ func readMediaReceipt(stream interface {
 
 // SelectChannel asks the Agent scheduler to choose among already authorized, secret-free routes.
 func (c *GatewayClient) SelectChannel(ctx context.Context, in *agentpb.GatewaySelectionRequest) (*agentpb.GatewaySelectionResponse, error) {
+	if c != nil && c.httpTransport != nil {
+		return c.httpTransport.selectChannel(ctx, in)
+	}
 	client, err := c.client()
 	if err != nil {
 		return nil, err

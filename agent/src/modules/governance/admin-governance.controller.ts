@@ -1,11 +1,9 @@
-import {timingSafeEqual} from 'node:crypto';
 import {
   Body,
   Controller,
   Delete,
   Get,
   Headers,
-  Inject,
   Optional,
   Param,
   Patch,
@@ -13,11 +11,17 @@ import {
   Put,
   Query,
   UseFilters,
+  UseGuards,
+  UseInterceptors,
 } from '@nestjs/common';
 import {z} from 'zod';
 import {AgentError} from '../../common/errors/agent.errors.js';
 import {AgentHttpExceptionFilter} from '../../common/errors/http-exception.filter.js';
-import {AGENT_SERVICE_TOKEN} from '../../common/tokens.js';
+import {
+  AllowBearerOnly,
+  ServiceAuthGuard,
+} from '../../common/guards/service-auth.guard.js';
+import {TraceContextInterceptor} from '../../common/interceptors/trace-context.interceptor.js';
 import {ContextMemoryRepository} from '../context/context-memory.repository.js';
 import {
   captureRunCaseSchema,
@@ -72,44 +76,18 @@ function runOverview({
   };
 }
 
-function verifyBearerToken(header: string | undefined, expected: string): void {
-  if (!expected) {
-    throw new AgentError(
-      'unauthorized',
-      'Governance service token is not configured',
-      401,
-    );
-  }
-  const prefix = 'Bearer ';
-  if (!header || !header.startsWith(prefix)) {
-    throw new AgentError(
-      'unauthorized',
-      'Missing governance service token',
-      401,
-    );
-  }
-  const supplied = Buffer.from(header.slice(prefix.length), 'utf8');
-  const target = Buffer.from(expected, 'utf8');
-  if (supplied.length !== target.length || !timingSafeEqual(supplied, target)) {
-    throw new AgentError(
-      'unauthorized',
-      'Invalid governance service token',
-      401,
-    );
-  }
-}
-
 /**
  * Agent-owned internal Admin Governance HTTP API (Design 58 §4.4).
  * Consumed via Go's thin `platform_admin`-authenticated proxy (`/api/platform/agent-governance/*`)
  * and dynamic CI CLI (`eval.cli.ts`).
  */
 @Controller('/internal/admin/governance')
+@UseGuards(ServiceAuthGuard)
+@AllowBearerOnly()
+@UseInterceptors(TraceContextInterceptor)
 @UseFilters(AgentHttpExceptionFilter)
 export class AdminGovernanceController {
   constructor(
-    @Inject(AGENT_SERVICE_TOKEN)
-    private readonly serviceToken: string,
     private readonly hitlCheckpoints: HitlCheckpointService,
     private readonly hitlPolicies: HitlPolicyEngineService,
     private readonly evalRepo: EvalRepository,
@@ -120,7 +98,8 @@ export class AdminGovernanceController {
   ) {}
 
   private auth(authorization?: string) {
-    verifyBearerToken(authorization, this.serviceToken);
+    // Enforced natively by @UseGuards(ServiceAuthGuard) + @AllowBearerOnly().
+    void authorization;
   }
 
   // ---- Memory & Context Health ----

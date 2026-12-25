@@ -10,7 +10,21 @@ import type {
   ToolResultMessage,
   TranscriptContext,
 } from '@earendil-works/pi-ai';
-import type {ToolExecutionMode} from '@earendil-works/pi-durable';
+import {defineDoc, type ToolExecutionMode} from '@earendil-works/pi-durable';
+
+/**
+ * Durable session-scoped map linking external Glowloom `sessionId` UUIDs to
+ * internal Pi Durable `ConversationId`s so conversations survive restarts.
+ */
+export const SessionIndexDoc = defineDoc<{
+  byKey: Record<string, number>;
+}>({
+  kind: 'glowloom.session-index',
+  version: 1,
+  scope: 'session',
+  initial: () => ({byKey: {}}),
+  checkpointWhen: () => false,
+});
 
 export type StreamFn = (
   model: Model<Api>,

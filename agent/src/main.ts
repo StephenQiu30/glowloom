@@ -44,7 +44,12 @@ import {GatewayOrchestratorService} from './modules/gateway/gateway-orchestrator
 import {createModels} from '@earendil-works/pi-ai/models';
 import {createGlowloomModelsProvider} from './modules/harness/gateway-models.adapter.js';
 import {createSubagentExtension} from './modules/harness/glowloom-extensions.factory.js';
+import {PiHarnessPoolService} from './modules/harness/pi-harness-pool.service.js';
 import {PiHarnessService} from './modules/harness/pi-harness.service.js';
+import {
+  openPrismaHarnessStorage,
+  PrismaHarnessStorageRepository,
+} from './modules/harness/prisma-harness-storage.repository.js';
 import {ToolPolicyService} from './modules/tool-calling/tool-policy.service.js';
 import type {DirectCreationAdmission} from './modules/transport/grpc/agent-runtime.controller.js';
 
@@ -88,7 +93,7 @@ export async function startAgentHybridServer(options: {
   httpHost: string;
   prompts?: PromptRegistry;
   httpPort: number;
-  grpcAddr: string;
+  grpcAddr?: string;
   skills?: SkillModuleOptions;
   prisma?: PrismaModuleOptions;
   gateway?: GatewayModuleOptions;
@@ -110,33 +115,39 @@ export async function startAgentHybridServer(options: {
         ? {directCreation: options.directCreation}
         : {}),
     }),
-    new FastifyAdapter({logger: false}),
+    new FastifyAdapter({
+      logger: false,
+      bodyLimit: 64 * 1024 * 1024,
+      trustProxy: true,
+    }),
     {logger: false},
   );
+  app.enableShutdownHooks?.();
   try {
     options.startupSignal?.throwIfAborted();
     await options.configureApplication?.(app);
     options.startupSignal?.throwIfAborted();
 
-    app.connectMicroservice<MicroserviceOptions>({
-      transport: Transport.GRPC,
-      options: {
-        package: protobufPackage,
-        protoPath: resolveRuntimeProtoPath(),
-        url: options.grpcAddr,
-        maxReceiveMessageLength: maxGrpcMessageBytes,
-        maxSendMessageLength: maxGrpcMessageBytes,
-        loader: {
-          keepCase: true,
-          longs: String,
-          enums: String,
-          defaults: false,
-          oneofs: true,
+    if (options.grpcAddr) {
+      app.connectMicroservice<MicroserviceOptions>({
+        transport: Transport.GRPC,
+        options: {
+          package: protobufPackage,
+          protoPath: resolveRuntimeProtoPath(),
+          url: options.grpcAddr,
+          maxReceiveMessageLength: maxGrpcMessageBytes,
+          maxSendMessageLength: maxGrpcMessageBytes,
+          loader: {
+            keepCase: true,
+            longs: String,
+            enums: String,
+            defaults: false,
+            oneofs: true,
+          },
         },
-      },
-    });
-
-    await app.startAllMicroservices();
+      });
+      await app.startAllMicroservices();
+    }
     options.startupSignal?.throwIfAborted();
     await app.listen(options.httpPort, options.httpHost);
   } catch (error) {
@@ -152,7 +163,7 @@ export async function startAgentHybridServer(options: {
   return {
     app,
     httpAddress,
-    grpcAddress: options.grpcAddr,
+    grpcAddress: options.grpcAddr ?? '',
     markDraining() {
       healthState.draining = true;
     },
@@ -303,13 +314,22 @@ export async function bootstrapAgentProcess(
           agentTeam.attachGatewayOrchestrator?.(gatewayOrchestrator);
           session.attachGatewayOrchestrator(gatewayOrchestrator);
 
+          const prismaStorage = nestApp.get(PrismaHarnessStorageRepository);
+          if (prismaStorage.available) {
+            agentTeam.attachStorageFactory?.(partitionKey =>
+              prismaStorage.open(partitionKey),
+            );
+          }
           const piHarness = nestApp.get(PiHarnessService);
+          const piHarnessPool = nestApp.get(PiHarnessPoolService);
           if (!piHarness.isOpen) {
             const models = createModels();
             const gatewayProvider = createGlowloomModelsProvider(
               gatewayOrchestrator,
               (_modelId, sessionId) => {
-                const bound = piHarness.resolveSessionContext(sessionId);
+                const bound =
+                  piHarnessPool.resolveSessionContext(sessionId) ??
+                  piHarness.resolveSessionContext(sessionId);
                 if (!bound) {
                   throw new Error(
                     `Missing bound GatewayDispatchIdentity for Pi Harness session "${sessionId ?? 'unknown'}"`,
@@ -329,21 +349,37 @@ export async function bootstrapAgentProcess(
               },
             );
             models.setProvider(gatewayProvider);
+            const registerModel = (key: string) => {
+              gatewayProvider.registerModel(key);
+            };
+            const baseExtensions = [createSubagentExtension()];
+            const onReport = (report: unknown) => {
+              logger.warn({report}, 'Pi Durable Harness diagnostic report');
+            };
+            piHarnessPool.configure({
+              models,
+              registerModel,
+              baseExtensions,
+              onReport,
+            });
             await piHarness.open({
               models,
-              registerModel: key => {
-                gatewayProvider.registerModel(key);
-              },
-              ...(config.piHarnessSqlitePath
-                ? {sqlitePath: config.piHarnessSqlitePath}
+              registerModel,
+              ...(dbBundle
+                ? {
+                    storageConfig: {
+                      kind: 'factory',
+                      open: () =>
+                        openPrismaHarnessStorage(dbBundle!.db, 'global'),
+                    },
+                  }
                 : {}),
-              extensions: [createSubagentExtension()],
-              onReport: report => {
-                logger.warn({report}, 'Pi Durable Harness diagnostic report');
-              },
+              extensions: baseExtensions,
+              onReport,
             });
           }
           session.attachPiHarness(piHarness);
+          session.attachPiHarnessPool(piHarnessPool);
         }
         if (dbBundle) {
           session.attachContextMemory(new ContextMemoryRepository(dbBundle.db));

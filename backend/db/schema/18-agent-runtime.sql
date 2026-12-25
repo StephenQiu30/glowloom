@@ -354,3 +354,105 @@ CREATE INDEX eval_results_run_idx ON agent.eval_results(eval_run_id, created_at 
 
 REVOKE ALL ON agent.agent_interrupts, agent.hitl_policies, agent.eval_datasets, agent.eval_cases, agent.eval_suites, agent.eval_runs, agent.eval_results FROM PUBLIC;
 GRANT SELECT, INSERT, UPDATE, DELETE ON agent.agent_interrupts, agent.hitl_policies, agent.eval_datasets, agent.eval_cases, agent.eval_suites, agent.eval_runs, agent.eval_results TO glowloom_agent;
+
+-- Official @earendil-works/pi-durable partitioned PostgreSQL storage (13-method Storage contract).
+-- Partitioned by partition_key (= service_sessions.id UUID) for lock-free multi-session concurrency
+-- and multi-replica horizontal scaling. Zero runtime DDL; mirrored in agent/prisma/schema.prisma.
+CREATE TABLE agent.pi_durable_metadata (
+    partition_key text PRIMARY KEY,
+    next_id bigint NOT NULL DEFAULT 2 CHECK (next_id >= 2),
+    next_seq bigint NOT NULL DEFAULT 1 CHECK (next_seq >= 1),
+    updated_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+
+CREATE TABLE agent.pi_record_ids (
+    partition_key text NOT NULL,
+    id bigint NOT NULL,
+    record_type text NOT NULL CHECK (record_type IN ('conversation', 'entry', 'task', 'submission', 'document')),
+    PRIMARY KEY (partition_key, id)
+);
+
+CREATE TABLE agent.pi_conversations (
+    partition_key text NOT NULL,
+    id bigint NOT NULL,
+    owner_conversation_id bigint,
+    owner_task_id bigint,
+    record text NOT NULL,
+    PRIMARY KEY (partition_key, id)
+);
+CREATE INDEX pi_conversations_by_owner_conv ON agent.pi_conversations (partition_key, owner_conversation_id, id);
+CREATE INDEX pi_conversations_by_owner_task ON agent.pi_conversations (partition_key, owner_task_id, id);
+
+CREATE TABLE agent.pi_entries (
+    partition_key text NOT NULL,
+    id bigint NOT NULL,
+    conversation_id bigint NOT NULL,
+    head bigint,
+    commit_seq bigint NOT NULL,
+    record text NOT NULL,
+    PRIMARY KEY (partition_key, id)
+);
+CREATE INDEX pi_entries_by_conv ON agent.pi_entries (partition_key, conversation_id, id DESC);
+CREATE INDEX pi_entries_heads_by_conv ON agent.pi_entries (partition_key, conversation_id, id DESC) WHERE head IS NOT NULL;
+
+CREATE TABLE agent.pi_tasks (
+    partition_key text NOT NULL,
+    id bigint NOT NULL,
+    conversation_id bigint NOT NULL,
+    kind text NOT NULL,
+    status text NOT NULL CHECK (status IN ('pending', 'running', 'waiting', 'sleeping', 'completing', 'terminal')),
+    abort_requested boolean NOT NULL DEFAULT false,
+    background boolean NOT NULL DEFAULT false,
+    record text NOT NULL,
+    PRIMARY KEY (partition_key, id)
+);
+CREATE INDEX pi_tasks_by_status ON agent.pi_tasks (partition_key, status, id);
+CREATE INDEX pi_tasks_by_conv ON agent.pi_tasks (partition_key, conversation_id, id);
+CREATE INDEX pi_tasks_by_kind ON agent.pi_tasks (partition_key, kind, id);
+CREATE INDEX pi_tasks_by_abort ON agent.pi_tasks (partition_key, abort_requested, id);
+CREATE INDEX pi_tasks_by_bg ON agent.pi_tasks (partition_key, background, id);
+
+CREATE TABLE agent.pi_submissions (
+    partition_key text NOT NULL,
+    id bigint NOT NULL,
+    conversation_id bigint NOT NULL,
+    request_id text,
+    status text NOT NULL CHECK (status IN ('queued', 'placed', 'done', 'unanswered')),
+    record text NOT NULL,
+    PRIMARY KEY (partition_key, id)
+);
+CREATE INDEX pi_submissions_by_request ON agent.pi_submissions (partition_key, conversation_id, request_id);
+CREATE INDEX pi_submissions_by_conv ON agent.pi_submissions (partition_key, conversation_id, id);
+CREATE INDEX pi_submissions_by_status ON agent.pi_submissions (partition_key, status, id);
+
+CREATE TABLE agent.pi_documents (
+    partition_key text NOT NULL,
+    id bigint NOT NULL,
+    kind text NOT NULL,
+    family boolean NOT NULL DEFAULT false,
+    key_value text NOT NULL,
+    scope_kind text NOT NULL CHECK (scope_kind IN ('session', 'conversation', 'task')),
+    owner_id bigint NOT NULL,
+    created_at bigint NOT NULL,
+    retired_at bigint,
+    record text NOT NULL,
+    PRIMARY KEY (partition_key, id)
+);
+CREATE INDEX pi_documents_by_address
+    ON agent.pi_documents (partition_key, kind, scope_kind, owner_id, family, key_value, created_at DESC, retired_at);
+CREATE INDEX pi_documents_by_scope ON agent.pi_documents (partition_key, scope_kind, owner_id, id);
+CREATE INDEX pi_documents_by_scope_kind ON agent.pi_documents (partition_key, scope_kind, owner_id, kind, id);
+
+CREATE TABLE agent.pi_document_revisions (
+    partition_key text NOT NULL,
+    document_id bigint NOT NULL,
+    seq bigint NOT NULL,
+    kind text NOT NULL CHECK (kind IN ('base', 'delta')),
+    version integer NOT NULL,
+    content text NOT NULL,
+    PRIMARY KEY (partition_key, document_id, seq)
+);
+CREATE INDEX pi_doc_revisions_by_kind ON agent.pi_document_revisions (partition_key, document_id, kind, seq DESC);
+
+REVOKE ALL ON agent.pi_durable_metadata, agent.pi_record_ids, agent.pi_conversations, agent.pi_entries, agent.pi_tasks, agent.pi_submissions, agent.pi_documents, agent.pi_document_revisions FROM PUBLIC;
+GRANT SELECT, INSERT, UPDATE, DELETE ON agent.pi_durable_metadata, agent.pi_record_ids, agent.pi_conversations, agent.pi_entries, agent.pi_tasks, agent.pi_submissions, agent.pi_documents, agent.pi_document_revisions TO glowloom_agent;
