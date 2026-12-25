@@ -19,7 +19,7 @@ import {
   deleteGatewayModelRoute,
   smokeTestAiGatewayRoute,
   updateGatewayModel,
-} from "@/api/gatewayAdmin";
+} from "./gateway-admin";
 import { toast } from "@/components/feedback/notification";
 import { ProviderLogo, modelBrand } from "@/components/providers/provider-logo";
 import { CurrencyAmount, TariffPriceDisplay } from "./currency-price";

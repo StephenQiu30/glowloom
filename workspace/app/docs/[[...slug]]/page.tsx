@@ -28,6 +28,7 @@ export default async function Page(props: PageProps<'/docs/[[...slug]]'>) {
     const file = new URL(href, repository + 'workspace/' + sourcePath);
     if (
       !file.href.startsWith(repository + 'workspace/') ||
+      file.href.startsWith(repository + 'workspace/archive/') ||
       file.pathname.endsWith('/workspace/README.md')
     )
       return file.href;

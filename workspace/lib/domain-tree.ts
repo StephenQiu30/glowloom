@@ -9,29 +9,10 @@ const groups = [
 ] as const;
 
 export function readDomains(markdown: string) {
-  const domains: { id: string; name: string; paths: string[] }[] = [];
-  let id: string | undefined;
-  let section: (typeof domains)[number] | undefined;
-  for (const line of markdown.split(/\r?\n/)) {
-    const anchor = line.match(/^<a id="([a-z-]+)"/);
-    if (anchor) id = anchor[1];
-    if (line.startsWith('## ')) {
-      section = undefined;
-      if (id) {
-        section = { id, name: line.slice(3), paths: [] };
-        domains.push(section);
-        id = undefined;
-      }
-    }
-    if (!section || !(line.startsWith('| [') || line.startsWith('跨领域规格')))
-      continue;
-    // Local links belong to the catalog's own requirement directory.
-    for (const [, folder, file] of line.matchAll(
-      /\]\((?:\.\.\/(design|prd|plan|requirement)\/)?(\d{2}-[^)#]+\.md)/g,
-    ))
-      section.paths.push('content/' + (folder ?? 'requirement') + '/' + file);
-  }
-  return domains;
+  return Array.from(
+    markdown.matchAll(/^## (\d{2}) · (.+)$/gm),
+    ([, id, name]) => ({ id, name }),
+  );
 }
 
 export function domainTree(
@@ -50,15 +31,18 @@ export function domainTree(
   }
   const children: Root['children'] = [
     'content/index.mdx',
-    catalog.path,
+
     'ARCHITECTURE.md',
     'PROJECT.md',
   ].flatMap(take);
-  for (const { id, name, paths } of catalog.data.domains) {
+  for (const { id, name } of catalog.data.domains) {
+    const paths = [...remaining.keys()]
+      .filter((p) => p.startsWith('content/' + id + '-'))
+      .sort();
     const childrenByType: Root['children'] = [];
     for (const [dir, label] of groups) {
       const entries = paths
-        .filter((path) => path.startsWith('content/' + dir + '/'))
+        .filter((path) => path.split('/')[2] === dir)
         .flatMap(take);
       if (entries.length)
         childrenByType.push({
@@ -68,25 +52,12 @@ export function domainTree(
           children: entries,
         });
     }
+    childrenByType.push(
+      ...paths.filter((path) => path.split('/').length === 3).flatMap(take),
+    );
     children.push({ type: 'folder', $id: id, name, children: childrenByType });
   }
-  const sections = {
-    research: '调研依据',
-    operations: '运维手册',
-    templates: '编写规范',
-  };
-  for (const [dir, name] of Object.entries(sections)) {
-    const entries = [...remaining.keys()]
-      .filter((p) => p.startsWith('content/' + dir + '/'))
-      .sort()
-      .flatMap(take);
-    children.push({ type: 'folder', name, children: entries });
-  }
-  // Keep old navigation URLs available without repeating the catalog.
-  const extra = [...remaining.keys()]
-    .filter((p) => !p.includes('/00-'))
-    .flatMap(take);
-  if (extra.length)
-    children.push({ type: 'folder', name: '待归类', children: extra });
+  if (remaining.size)
+    throw new Error('未归类的文档: ' + [...remaining.keys()].join(', '));
   return { name: '织光知识库', children };
 }

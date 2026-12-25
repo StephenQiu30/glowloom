@@ -72,7 +72,7 @@ import {
   fetchAiGatewayChannelModels,
   updateAiGatewayChannel,
 } from "@/api/aiGateway";
-import { quickConnectAiGatewayChannel } from "@/api/gatewayAdmin";
+import { quickConnectAiGatewayChannel } from "./gateway-admin";
 import { capabilityLabels } from "./gateway-labels";
 
 const CATEGORY_TABS = [

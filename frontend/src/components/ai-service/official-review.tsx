@@ -7,7 +7,7 @@ import {
   previewDirectText,
   previewMediaRoute,
 } from "@/api/aiGateway";
-import type { GatewayBillingConfig } from "@/api/gatewayAdmin";
+import type { GatewayBillingConfig } from "./gateway-admin";
 import { toast } from "@/components/feedback/notification";
 import { Button } from "@/components/ui/button";
 import { Field, FieldLabel } from "@/components/ui/field";

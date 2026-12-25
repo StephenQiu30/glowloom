@@ -6,7 +6,7 @@ import { defineDocs } from 'fumadocs-mdx/macro';
 import { metaSchema, pageSchema } from 'fumadocs-core/source/schema';
 
 export function numberedDocumentTitle(filePath: string) {
-  return /(?:^|\/)content\/[^/]+\/(\d{2}-.+)\.mdx?$/.exec(filePath)?.[1];
+  return /(?:^|\/)content\/(?:[^/]+\/)+(\d{2}-.+)\.mdx?$/.exec(filePath)?.[1];
 }
 
 const docs = defineDocs({
@@ -35,9 +35,7 @@ const docs = defineDocs({
         domains: pageSchema.shape.title
           .optional()
           .transform(() =>
-            path.endsWith('requirement/00-需求导航.md')
-              ? readDomains(source)
-              : [],
+            path.endsWith('content/index.mdx') ? readDomains(source) : [],
           ),
         archived: pageSchema.shape.full.default(false),
       }),

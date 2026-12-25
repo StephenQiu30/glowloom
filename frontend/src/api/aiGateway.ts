@@ -18,6 +18,29 @@ export async function estimateArkVideo(
   });
 }
 
+/** 此处后端没有提供注释 GET /api/ai/admin/billing-config */
+export async function getGatewayBillingConfig(options?: RequestOptions) {
+  return request<API.BillingConfig>("/api/ai/admin/billing-config", {
+    method: "GET",
+    ...(options || {}),
+  });
+}
+
+/** 此处后端没有提供注释 PUT /api/ai/admin/billing-config */
+export async function updateGatewayBillingConfig(
+  body: API.GatewayBillingConfigUpdateRequest,
+  options?: RequestOptions,
+) {
+  return request<API.BillingConfig>("/api/ai/admin/billing-config", {
+    method: "PUT",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    data: body,
+    ...(options || {}),
+  });
+}
+
 /** 设置项目积分上限 PUT /api/ai/admin/budgets */
 export async function setAiProjectBudget(
   body: Record<string, any>,
@@ -151,6 +174,23 @@ export async function updateAiGatewayChannelCredential(
   );
 }
 
+/** 此处后端没有提供注释 POST /api/ai/admin/channels/${param0}/credentials/${param1}/test */
+export async function testAiGatewayCredential(
+  // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
+  params: API.testAiGatewayCredentialParams,
+  options?: RequestOptions,
+) {
+  const { id: param0, cred_id: param1, ...queryParams } = params;
+  return request<API.GatewayProbeResult>(
+    `/api/ai/admin/channels/${param0}/credentials/${param1}/test`,
+    {
+      method: "POST",
+      params: { ...queryParams },
+      ...(options || {}),
+    },
+  );
+}
+
 /** 实时探测并拉取供应商可用模型列表 POST /api/ai/admin/channels/fetch-models */
 export async function fetchAiGatewayChannelModels(
   body: API.GatewayFetchModelsRequest,
@@ -164,6 +204,24 @@ export async function fetchAiGatewayChannelModels(
     data: body,
     ...(options || {}),
   });
+}
+
+/** 此处后端没有提供注释 POST /api/ai/admin/channels/quick-connect */
+export async function quickConnectAiGatewayChannel(
+  body: API.GatewayQuickConnectRequest,
+  options?: RequestOptions,
+) {
+  return request<API.GatewayQuickConnectResponse>(
+    "/api/ai/admin/channels/quick-connect",
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      data: body,
+      ...(options || {}),
+    },
+  );
 }
 
 /** 读取模型、路由与脱敏账号池 GET /api/ai/admin/configuration */
@@ -467,6 +525,98 @@ export async function updateAiGatewayModel(
   });
 }
 
+/** 此处后端没有提供注释 DELETE /api/ai/admin/models/${param0} */
+export async function deleteGatewayModel(
+  // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
+  params: API.deleteGatewayModelParams,
+  options?: RequestOptions,
+) {
+  const { id: param0, ...queryParams } = params;
+  return request<API.GatewayModelPage>(`/api/ai/admin/models/${param0}`, {
+    method: "DELETE",
+    params: {
+      ...queryParams,
+    },
+    ...(options || {}),
+  });
+}
+
+/** 此处后端没有提供注释 POST /api/ai/admin/models/${param0}/routes */
+export async function addGatewayModelRoute(
+  // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
+  params: API.addGatewayModelRouteParams,
+  body: API.AddModelRouteInput,
+  options?: RequestOptions,
+) {
+  const { id: param0, ...queryParams } = params;
+  return request<API.LogicalModelRoute>(
+    `/api/ai/admin/models/${param0}/routes`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      params: { ...queryParams },
+      data: body,
+      ...(options || {}),
+    },
+  );
+}
+
+/** 此处后端没有提供注释 DELETE /api/ai/admin/models/${param0}/routes/${param1} */
+export async function deleteGatewayModelRoute(
+  // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
+  params: API.deleteGatewayModelRouteParams,
+  options?: RequestOptions,
+) {
+  const { id: param0, route_id: param1, ...queryParams } = params;
+  return request<any>(`/api/ai/admin/models/${param0}/routes/${param1}`, {
+    method: "DELETE",
+    params: { ...queryParams },
+    ...(options || {}),
+  });
+}
+
+/** 此处后端没有提供注释 POST /api/ai/admin/models/batch-delete */
+export async function batchDeleteGatewayModels(
+  // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
+  params: API.batchDeleteGatewayModelsParams,
+  body: API.GatewayBatchDeleteRequest,
+  options?: RequestOptions,
+) {
+  return request<API.GatewayModelPage>("/api/ai/admin/models/batch-delete", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    params: {
+      ...params,
+    },
+    data: body,
+    ...(options || {}),
+  });
+}
+
+/** 此处后端没有提供注释 PUT /api/ai/admin/models/batch-enabled */
+export async function setGatewayModelsEnabled(
+  // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
+  params: API.setGatewayModelsEnabledParams,
+  body: API.GatewayBatchEnabledRequest,
+  options?: RequestOptions,
+) {
+  return request<API.GatewayModelPage>("/api/ai/admin/models/batch-enabled", {
+    method: "PUT",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    params: {
+      ...params,
+    },
+    data: body,
+    ...(options || {}),
+  });
+}
+
 /** 获取内置供应商预设目录 GET /api/ai/admin/presets */
 export async function listAiGatewayPresets(options?: RequestOptions) {
   return request<API.GatewayPresetsResponse>("/api/ai/admin/presets", {
@@ -517,6 +667,41 @@ export async function getAiGatewayRequest(
     params: { ...queryParams },
     ...(options || {}),
   });
+}
+
+/** 此处后端没有提供注释 GET /api/ai/admin/requests/summary */
+export async function getAiGatewayRequestSummary(
+  // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
+  params: API.getAiGatewayRequestSummaryParams,
+  options?: RequestOptions,
+) {
+  return request<API.RequestAnalyticsSummary>(
+    "/api/ai/admin/requests/summary",
+    {
+      method: "GET",
+      params: {
+        ...params,
+      },
+      ...(options || {}),
+    },
+  );
+}
+
+/** 此处后端没有提供注释 POST /api/ai/admin/routes/${param0}/smoke-test */
+export async function smokeTestAiGatewayRoute(
+  // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
+  params: API.smokeTestAiGatewayRouteParams,
+  options?: RequestOptions,
+) {
+  const { route_id: param0, ...queryParams } = params;
+  return request<API.GatewayProbeResult>(
+    `/api/ai/admin/routes/${param0}/smoke-test`,
+    {
+      method: "POST",
+      params: { ...queryParams },
+      ...(options || {}),
+    },
+  );
 }
 
 /** 启用已核验的文本模型版本 POST /api/ai/admin/text-releases */

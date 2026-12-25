@@ -3,17 +3,18 @@ import { createHash } from "node:crypto";
 
 import { expect, it } from "@jest/globals";
 
-it("public downloads and the server registration package have identical immutable hashes", async () => {
-  const server = JSON.parse(
-    await readFile(
-      "../backend/internal/identity/adapter/http/legal/manifest.json",
-      "utf8",
-    ),
+it("public downloads match the immutable registration package", async () => {
+  // The registration gate was retired in 4b2514385. Pin the original server manifest.
+  const version = "2026-10-15.1";
+  const manifest = await readFile(
+    `public/legal/${version}/manifest.json`,
+    "utf8",
   );
-  const browser = JSON.parse(
-    await readFile(`public/legal/${server.version}/manifest.json`, "utf8"),
+  expect(createHash("sha256").update(manifest).digest("hex")).toBe(
+    "a1308a41d6280e31677932bb4c3497718b4e0490fb2396be2d5aa801110f2ff6",
   );
-  expect(browser).toEqual(server);
+  const server = JSON.parse(manifest);
+  expect(server.version).toBe(version);
   expect(server.status).toBe("prepared-not-effective");
   for (const doc of server.documents) {
     const download = await readFile(

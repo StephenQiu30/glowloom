@@ -86,6 +86,11 @@ type GatewayQuoteResponse struct {
 	Deterministic       bool   `json:"deterministic"`
 }
 
+// @Tags ai-gateway
+// @ID getGatewayBillingConfig
+// @Produce json
+// @Success 200 {object} model.BillingConfig
+// @Router /api/ai/admin/billing-config [get]
 func (h *HTTPHandler) getBillingConfig(c *gin.Context) {
 	cfg, err := h.Service.Store.GetBillingConfig(c.Request.Context())
 	if err != nil {
@@ -95,6 +100,13 @@ func (h *HTTPHandler) getBillingConfig(c *gin.Context) {
 	c.JSON(http.StatusOK, cfg)
 }
 
+// @Tags ai-gateway
+// @ID updateGatewayBillingConfig
+// @Produce json
+// @Accept json
+// @Param body body GatewayBillingConfigUpdateRequest true "请求"
+// @Success 200 {object} model.BillingConfig
+// @Router /api/ai/admin/billing-config [put]
 func (h *HTTPHandler) updateBillingConfig(c *gin.Context) {
 	var body GatewayBillingConfigUpdateRequest
 	if err := c.ShouldBindJSON(&body); err != nil {
@@ -109,6 +121,13 @@ func (h *HTTPHandler) updateBillingConfig(c *gin.Context) {
 	c.JSON(http.StatusOK, cfg)
 }
 
+// @Tags ai-gateway
+// @ID getAiGatewayRequestSummary
+// @Produce json
+// @Param model query string false "模型"
+// @Param state query string false "状态"
+// @Success 200 {object} model.RequestAnalyticsSummary
+// @Router /api/ai/admin/requests/summary [get]
 func (h *HTTPHandler) getRequestSummary(c *gin.Context) {
 	summary, err := h.Service.Store.GetRequestAnalyticsSummary(c.Request.Context(), c.Query("model"), c.Query("state"))
 	if err != nil {
@@ -118,10 +137,25 @@ func (h *HTTPHandler) getRequestSummary(c *gin.Context) {
 	c.JSON(http.StatusOK, summary)
 }
 
+// GatewayBatchDeleteRequest specifies the selected logical models.
+type GatewayBatchDeleteRequest struct {
+	IDs []uuid.UUID `json:"ids"`
+}
+
+// @Tags ai-gateway
+// @ID batchDeleteGatewayModels
+// @Produce json
+// @Param page query int false "页码"
+// @Param page_size query int false "每页条数" Enums(10,20,50)
+// @Param search query string false "模型或渠道"
+// @Param capability query string false "能力"
+// @Accept json
+// @Param body body GatewayBatchDeleteRequest true "请求"
+// @Success 200 {object} catalog.GatewayModelPage
+// @Success 204
+// @Router /api/ai/admin/models/batch-delete [post]
 func (h *HTTPHandler) batchDeleteModels(c *gin.Context) {
-	var body struct {
-		IDs []uuid.UUID `json:"ids"`
-	}
+	var body GatewayBatchDeleteRequest
 	if err := c.ShouldBindJSON(&body); err != nil {
 		writeError(c, model.ErrInvalid)
 		return
@@ -129,6 +163,17 @@ func (h *HTTPHandler) batchDeleteModels(c *gin.Context) {
 	h.writeModelChange(c, func() error { return h.Service.Store.DeleteLogicalModels(c.Request.Context(), body.IDs) })
 }
 
+// @Tags ai-gateway
+// @ID deleteGatewayModel
+// @Produce json
+// @Param id path string true "id"
+// @Param page query int false "页码"
+// @Param page_size query int false "每页条数" Enums(10,20,50)
+// @Param search query string false "模型或渠道"
+// @Param capability query string false "能力"
+// @Success 200 {object} catalog.GatewayModelPage
+// @Success 204
+// @Router /api/ai/admin/models/{id} [delete]
 func (h *HTTPHandler) deleteModel(c *gin.Context) {
 	id, err := uuid.Parse(c.Param("id"))
 	if err != nil {
@@ -138,6 +183,14 @@ func (h *HTTPHandler) deleteModel(c *gin.Context) {
 	h.writeModelChange(c, func() error { return h.Service.Store.DeleteLogicalModel(c.Request.Context(), id) })
 }
 
+// @Tags ai-gateway
+// @ID addGatewayModelRoute
+// @Produce json
+// @Param id path string true "id"
+// @Accept json
+// @Param body body catalog.AddModelRouteInput true "请求"
+// @Success 201 {object} model.LogicalModelRoute
+// @Router /api/ai/admin/models/{id}/routes [post]
 func (h *HTTPHandler) addModelRoute(c *gin.Context) {
 	id, err := uuid.Parse(c.Param("id"))
 	if err != nil {
@@ -157,6 +210,13 @@ func (h *HTTPHandler) addModelRoute(c *gin.Context) {
 	c.JSON(http.StatusCreated, rt)
 }
 
+// @Tags ai-gateway
+// @ID deleteGatewayModelRoute
+// @Produce json
+// @Param id path string true "id"
+// @Param route_id path string true "route_id"
+// @Success 204
+// @Router /api/ai/admin/models/{id}/routes/{route_id} [delete]
 func (h *HTTPHandler) deleteModelRoute(c *gin.Context) {
 	id, err := uuid.Parse(c.Param("id"))
 	if err != nil {
@@ -218,6 +278,13 @@ func (h *HTTPHandler) quoteModel(c *gin.Context) {
 	})
 }
 
+// @Tags ai-gateway
+// @ID quickConnectAiGatewayChannel
+// @Produce json
+// @Accept json
+// @Param body body GatewayQuickConnectRequest true "请求"
+// @Success 201 {object} GatewayQuickConnectResponse
+// @Router /api/ai/admin/channels/quick-connect [post]
 func (h *HTTPHandler) quickConnectChannel(c *gin.Context) {
 	var body GatewayQuickConnectRequest
 	if err := c.ShouldBindJSON(&body); err != nil {
@@ -325,6 +392,13 @@ func (h *HTTPHandler) quickConnectChannel(c *gin.Context) {
 	})
 }
 
+// @Tags ai-gateway
+// @ID testAiGatewayCredential
+// @Produce json
+// @Param id path string true "id"
+// @Param cred_id path string true "cred_id"
+// @Success 200 {object} GatewayProbeResult
+// @Router /api/ai/admin/channels/{id}/credentials/{cred_id}/test [post]
 func (h *HTTPHandler) testCredential(c *gin.Context) {
 	chID, err := uuid.Parse(c.Param("id"))
 	if err != nil {
@@ -368,6 +442,12 @@ func (h *HTTPHandler) testCredential(c *gin.Context) {
 	})
 }
 
+// @Tags ai-gateway
+// @ID smokeTestAiGatewayRoute
+// @Produce json
+// @Param route_id path string true "route_id"
+// @Success 200 {object} GatewayProbeResult
+// @Router /api/ai/admin/routes/{route_id}/smoke-test [post]
 func (h *HTTPHandler) smokeTestRoute(c *gin.Context) {
 	routeID, err := uuid.Parse(c.Param("route_id"))
 	if err != nil {
@@ -528,11 +608,26 @@ func (h *HTTPHandler) callAgentSmokeTest(ctx context.Context, ch model.Channel, 
 	return out, nil
 }
 
+// GatewayBatchEnabledRequest specifies the selected logical models.
+type GatewayBatchEnabledRequest struct {
+	IDs     []uuid.UUID `json:"ids"`
+	Enabled *bool       `json:"enabled"`
+}
+
+// @Tags ai-gateway
+// @ID setGatewayModelsEnabled
+// @Produce json
+// @Param page query int false "页码"
+// @Param page_size query int false "每页条数" Enums(10,20,50)
+// @Param search query string false "模型或渠道"
+// @Param capability query string false "能力"
+// @Accept json
+// @Param body body GatewayBatchEnabledRequest true "请求"
+// @Success 200 {object} catalog.GatewayModelPage
+// @Success 204
+// @Router /api/ai/admin/models/batch-enabled [put]
 func (h *HTTPHandler) batchSetModelsEnabled(c *gin.Context) {
-	var body struct {
-		IDs     []uuid.UUID `json:"ids"`
-		Enabled *bool       `json:"enabled"`
-	}
+	var body GatewayBatchEnabledRequest
 	if err := c.ShouldBindJSON(&body); err != nil || body.Enabled == nil {
 		writeError(c, model.ErrInvalid)
 		return

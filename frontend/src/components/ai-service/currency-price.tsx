@@ -1,7 +1,7 @@
 "use client";
 
 import { DollarSign, JapaneseYen } from "lucide-react";
-import type { TariffSpec } from "@/api/gatewayAdmin";
+import type { TariffSpec } from "./gateway-admin";
 
 export function CurrencyIcon({ currency }: { currency?: string }) {
   const isUSD = (currency ?? "").toUpperCase() === "USD";

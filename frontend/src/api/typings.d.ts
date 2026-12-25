@@ -35,6 +35,20 @@ declare namespace API {
     id: string;
   };
 
+  type addGatewayModelRouteParams = {
+    /** id */
+    id: string;
+  };
+
+  type AddModelRouteInput = {
+    channel_id?: string;
+    enabled?: boolean;
+    priority?: number;
+    protocol?: Protocol;
+    upstream_model_id?: string;
+    weight?: number;
+  };
+
   type adoptAgentAssetDraftParams = {
     /** 项目UUID */
     pid: string;
@@ -495,6 +509,17 @@ declare namespace API {
     sale_micros?: number;
   };
 
+  type batchDeleteGatewayModelsParams = {
+    /** 页码 */
+    page?: number;
+    /** 每页条数 */
+    page_size?: 10 | 20 | 50;
+    /** 模型或渠道 */
+    search?: string;
+    /** 能力 */
+    capability?: string;
+  };
+
   type BatchDetail = {
     cancel_requested_at?: string | null;
     failed_count?: number;
@@ -589,6 +614,14 @@ declare namespace API {
     model_key?: string;
     params?: VoiceParams;
     voice_key?: string;
+  };
+
+  type BillingConfig = {
+    default_sale_multiplier?: string;
+    micros_per_credit?: number;
+    updated_at?: string;
+    updated_by?: string;
+    usd_to_cny_rate?: string;
   };
 
   type BillingOutcome = {
@@ -2132,6 +2165,26 @@ declare namespace API {
     id: string;
   };
 
+  type deleteGatewayModelParams = {
+    /** id */
+    id: string;
+    /** 页码 */
+    page?: number;
+    /** 每页条数 */
+    page_size?: 10 | 20 | 50;
+    /** 模型或渠道 */
+    search?: string;
+    /** 能力 */
+    capability?: string;
+  };
+
+  type deleteGatewayModelRouteParams = {
+    /** id */
+    id: string;
+    /** route_id */
+    route_id: string;
+  };
+
   type deleteLibraryRoleParams = {
     /** Project UUID */
     pid: string;
@@ -3266,6 +3319,20 @@ declare namespace API {
     weight?: number;
   };
 
+  type GatewayBatchDeleteRequest = {
+    ids?: string[];
+  };
+
+  type GatewayBatchEnabledRequest = {
+    enabled?: boolean;
+    ids?: string[];
+  };
+
+  type GatewayBillingConfigUpdateRequest = {
+    default_sale_multiplier: string;
+    usd_to_cny_rate: string;
+  };
+
   type GatewayCapability = "chat" | "embedding" | "image" | "video" | "audio";
 
   type GatewayChannelsResponse = {
@@ -3284,12 +3351,46 @@ declare namespace API {
     secret_key?: string;
   };
 
-  type GatewayLogicalModelsResponse = {
+  type GatewayModelPage = {
     models?: LogicalModel[];
+    page?: number;
+    page_size?: number;
+    total?: number;
   };
 
   type GatewayPresetsResponse = {
     presets?: ProviderPreset[];
+  };
+
+  type GatewayProbeResult = {
+    error_message?: string;
+    latency_ms?: number;
+    model_count?: number;
+    ok?: boolean;
+    preview?: string;
+    status_code?: number;
+    ttft_ms?: number;
+  };
+
+  type GatewayQuickConnectRequest = {
+    access_key_id?: string;
+    allow_private_network?: boolean;
+    api_format?: APIFormat;
+    api_key?: string;
+    base_url?: string;
+    headers?: Record<string, any>;
+    name?: string;
+    preset_id: string;
+    secret_key?: string;
+  };
+
+  type GatewayQuickConnectResponse = {
+    activated_count?: number;
+    channel?: Channel;
+    latency_ms?: number;
+    pending_count?: number;
+    source?: string;
+    total_models?: number;
   };
 
   type GatewayRequestLogsResponse = {
@@ -3431,6 +3532,13 @@ declare namespace API {
   type getAiGatewayRequestParams = {
     /** 请求 ID */
     id: string;
+  };
+
+  type getAiGatewayRequestSummaryParams = {
+    /** 模型 */
+    model?: string;
+    /** 状态 */
+    state?: string;
   };
 
   type getBibleEntryParams = {
@@ -4592,6 +4700,17 @@ declare namespace API {
     pid: string;
   };
 
+  type listAiGatewayModelsParams = {
+    /** 页码 */
+    page?: number;
+    /** 每页条数 */
+    page_size?: 10 | 20 | 50;
+    /** 模型或渠道 */
+    search?: string;
+    /** 能力 */
+    capability?: string;
+  };
+
   type listAiGatewayRequestsParams = {
     /** 请求 ID */
     id?: string;
@@ -5295,50 +5414,38 @@ declare namespace API {
     prompt?: string;
   };
 
-  type GatewayModelPage = {
-    models?: LogicalModel[];
-    page?: number;
-    page_size?: number;
-    total?: number;
-  };
-
-  type listAiGatewayModelsParams = {
-    /** 页码 */
-    page?: number;
-    /** 每页条数 */
-    page_size?: 10 | 20 | 50;
-    /** 模型或渠道 */
-    search?: string;
-    /** 能力 */
-    capability?: string;
-  };
-
   type LogicalModel = {
-    active_routes?: LogicalModelRoute[];
-    can_toggle?: boolean;
-    disable_skip_reason?: string;
-    enable_skip_reason?: string;
-    toggle_blocked_reason?: string;
     active_revision_id?: string;
+    active_routes?: LogicalModelRoute[];
     available?: boolean;
+    can_toggle?: boolean;
     capability?: GatewayCapability;
     capability_spec?: Record<string, any>;
     code?: string;
     configured_routes?: LogicalModelRoute[];
     created_at?: string;
+    credit_summary?: string;
     default_options?: Record<string, any>;
     description?: string;
+    disable_skip_reason?: string;
+    enable_skip_reason?: string;
     enabled?: boolean;
     icon?: string;
     id?: string;
     legacy_model_ids?: string[];
     name?: string;
     pricing_mode?: PricingMode;
+    pricing_ready?: boolean;
     published_chat?: PublishedChat;
     published_media?: PublishedMedia;
     routes?: LogicalModelRoute[];
+    sale_multiplier?: string;
     sale_price?: PriceSpec;
+    sale_tariff?: TariffSpec;
     sort_order?: number;
+    /** active | pending_pricing | no_route | disabled */
+    status?: string;
+    toggle_blocked_reason?: string;
     updated_at?: string;
   };
 
@@ -6121,10 +6228,10 @@ declare namespace API {
   };
 
   type PlatformTeam = {
-    batch_actions?: string[];
     administrator_count?: number;
     avatar_asset_id?: string;
     avatar_url?: string;
+    batch_actions?: string[];
     created_at?: string;
     created_by?: string;
     governance_blocked?: boolean;
@@ -6199,11 +6306,11 @@ declare namespace API {
   };
 
   type PlatformUserView = {
-    batch_blocked?: Record<string, string>;
-    batch_actions?: string[];
     active_team_count: number;
     avatar_asset_id: string;
     avatar_url?: string;
+    batch_actions?: string[];
+    batch_blocked?: Record<string, any>;
     create_time: string;
     display_name: string;
     email: string;
@@ -7444,6 +7551,18 @@ declare namespace API {
     look: string;
   };
 
+  type RequestAnalyticsSummary = {
+    avg_latency_ms?: number;
+    failed_requests?: number;
+    succeeded_requests?: number;
+    success_rate?: number;
+    total_charged_credits?: number;
+    total_margin_micros?: number;
+    total_purchase_micros?: number;
+    total_requests?: number;
+    total_sale_micros?: number;
+  };
+
   type RequestCredits = {
     authorized?: number;
     extra_charged?: number;
@@ -7464,11 +7583,15 @@ declare namespace API {
     error_code?: string;
     error_message?: string;
     id?: string;
+    margin_micros?: number;
     model_code?: string;
     origin?: string;
+    purchase_micros?: number;
+    sale_micros?: number;
     state?: string;
     stream?: boolean;
     total_latency_ms?: number;
+    usage_summary?: Usage;
   };
 
   type resendAccountInvitationParams = {
@@ -8098,6 +8221,17 @@ declare namespace API {
     look: string;
   };
 
+  type setGatewayModelsEnabledParams = {
+    /** 页码 */
+    page?: number;
+    /** 每页条数 */
+    page_size?: 10 | 20 | 50;
+    /** 模型或渠道 */
+    search?: string;
+    /** 能力 */
+    capability?: string;
+  };
+
   type setPlatformNotificationEnabledParams = {
     /** Announcement UUID */
     id: string;
@@ -8192,6 +8326,11 @@ declare namespace API {
     skill_id?: string;
     source_kind?: string;
     version?: string;
+  };
+
+  type smokeTestAiGatewayRouteParams = {
+    /** route_id */
+    route_id: string;
   };
 
   type Source = {
@@ -8876,6 +9015,27 @@ declare namespace API {
     style?: string;
   };
 
+  type TariffKind = "token" | "per_image" | "per_second" | "per_request";
+
+  type TariffSpec = {
+    base_unit_price?: string;
+    cache_write_per_million?: string;
+    cached_input_per_million?: string;
+    /** "USD" | "CNY" */
+    currency?: string;
+    custom_fx?: string;
+    free_reference_images?: number;
+    input_per_million?: string;
+    kind?: TariffKind;
+    /** empty inherits global default (1.1) */
+    multiplier?: string;
+    option_prices?: Record<string, any>;
+    output_per_million?: string;
+    reference_image_unit_price?: string;
+    tiers?: TokenTierSpec[];
+    use_global_fx?: boolean;
+  };
+
   type TaskDetail = {
     audio_subtitle?: AudioSubtitle;
     batch_id?: string | null;
@@ -9210,6 +9370,13 @@ declare namespace API {
     outline?: OutlineOptions;
   };
 
+  type testAiGatewayCredentialParams = {
+    /** id */
+    id: string;
+    /** cred_id */
+    cred_id: string;
+  };
+
   type TextPage = {
     items: TextSource[];
     next_cursor?: string;
@@ -9295,6 +9462,14 @@ declare namespace API {
     locked?: boolean;
     muted?: boolean;
     visible?: boolean;
+  };
+
+  type TokenTierSpec = {
+    cache_write_per_million?: string;
+    cached_input_per_million?: string;
+    input_per_million?: string;
+    input_tokens_above?: number;
+    output_per_million?: string;
   };
 
   type TransferControlRequest = {
@@ -9519,7 +9694,9 @@ declare namespace API {
     name?: string;
     pricing_mode?: PricingMode;
     routes?: RoutePatchInput[];
+    sale_multiplier?: string;
     sale_price?: PriceSpec;
+    sale_tariff?: TariffSpec;
     sort_order?: number;
   };
 

@@ -10,7 +10,7 @@ services:
   catalog-sync:
     profiles: ["catalog"]
     image: glowloom/backend:latest
-    entrypoint: ["/usr/local/bin/catalog-sync"]
+    entrypoint: ["/usr/local/bin/glowloom", "catalog-sync"]
     command: ["-apply", "-interval", "24h"]
     restart: unless-stopped
     read_only: true

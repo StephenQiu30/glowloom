@@ -1,13 +1,7 @@
-import { request } from "@/lib/request";
+import * as api from "@/api/aiGateway";
 import type { RequestOptions } from "@/lib/request";
 
-export type GatewayBillingConfig = {
-  micros_per_credit: number;
-  usd_to_cny_rate: string;
-  default_sale_multiplier: string;
-  updated_by?: string;
-  updated_at?: string;
-};
+export type GatewayBillingConfig = API.BillingConfig;
 
 export type TariffKind = "token" | "per_image" | "per_second" | "per_request";
 
@@ -44,15 +38,7 @@ export type GatewayLogicalModel = API.LogicalModel & {
   status?: "active" | "pending_pricing" | "no_route" | "disabled";
 };
 
-export type GatewayProbeResult = {
-  ok: boolean;
-  status_code?: number;
-  latency_ms: number;
-  ttft_ms?: number;
-  model_count?: number;
-  preview?: string;
-  error_message?: string;
-};
+export type GatewayProbeResult = API.GatewayProbeResult;
 
 export type GatewayQuickConnectInput = {
   preset_id: string;
@@ -66,26 +52,9 @@ export type GatewayQuickConnectInput = {
   allow_private_network?: boolean;
 };
 
-export type GatewayQuickConnectResponse = {
-  channel: API.Channel;
-  latency_ms: number;
-  total_models: number;
-  activated_count: number;
-  pending_count: number;
-  source: string;
-};
+export type GatewayQuickConnectResponse = API.GatewayQuickConnectResponse;
 
-export type RequestAnalyticsSummary = {
-  total_requests: number;
-  succeeded_requests: number;
-  failed_requests: number;
-  success_rate: number;
-  total_charged_credits: number;
-  total_sale_micros: number;
-  total_purchase_micros: number;
-  total_margin_micros: number;
-  avg_latency_ms: number;
-};
+export type RequestAnalyticsSummary = API.RequestAnalyticsSummary;
 
 export type GatewayRequestLogRecord = API.RequestLogRecord & {
   sale_micros?: number;
@@ -110,37 +79,21 @@ export type UpdateGatewayModelInput = {
 };
 
 export async function getGatewayBillingConfig(options?: RequestOptions) {
-  return request<GatewayBillingConfig>("/api/ai/admin/billing-config", {
-    method: "GET",
-    ...(options || {}),
-  });
+  return api.getGatewayBillingConfig(options);
 }
 
 export async function updateGatewayBillingConfig(
   body: { usd_to_cny_rate: string; default_sale_multiplier: string },
   options?: RequestOptions,
 ) {
-  return request<GatewayBillingConfig>("/api/ai/admin/billing-config", {
-    method: "PUT",
-    headers: { "Content-Type": "application/json" },
-    data: body,
-    ...(options || {}),
-  });
+  return api.updateGatewayBillingConfig(body, options);
 }
 
 export async function quickConnectAiGatewayChannel(
   body: GatewayQuickConnectInput,
   options?: RequestOptions,
 ) {
-  return request<GatewayQuickConnectResponse>(
-    "/api/ai/admin/channels/quick-connect",
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      data: body,
-      ...(options || {}),
-    },
-  );
+  return api.quickConnectAiGatewayChannel(body, options);
 }
 
 export async function testAiGatewayCredential(
@@ -148,12 +101,9 @@ export async function testAiGatewayCredential(
   credId: string,
   options?: RequestOptions,
 ) {
-  return request<GatewayProbeResult>(
-    `/api/ai/admin/channels/${channelId}/credentials/${credId}/test`,
-    {
-      method: "POST",
-      ...(options || {}),
-    },
+  return api.testAiGatewayCredential(
+    { id: channelId, cred_id: credId },
+    options,
   );
 }
 
@@ -161,13 +111,7 @@ export async function smokeTestAiGatewayRoute(
   routeId: string,
   options?: RequestOptions,
 ) {
-  return request<GatewayProbeResult>(
-    `/api/ai/admin/routes/${routeId}/smoke-test`,
-    {
-      method: "POST",
-      ...(options || {}),
-    },
-  );
+  return api.smokeTestAiGatewayRoute({ route_id: routeId }, options);
 }
 
 export async function updateGatewayModel(
@@ -175,12 +119,7 @@ export async function updateGatewayModel(
   body: UpdateGatewayModelInput,
   options?: RequestOptions,
 ) {
-  return request<void>(`/api/ai/admin/models/${id}`, {
-    method: "PUT",
-    headers: { "Content-Type": "application/json" },
-    data: body,
-    ...(options || {}),
-  });
+  return api.updateAiGatewayModel({ id }, body, options);
 }
 
 export async function setGatewayModelsEnabled(
@@ -188,15 +127,10 @@ export async function setGatewayModelsEnabled(
   enabled: boolean,
   params: API.listAiGatewayModelsParams,
 ) {
-  return request<API.GatewayModelPage | undefined>(
-    "/api/ai/admin/models/batch-enabled",
-    {
-      params,
-      sessionRecovery: "never",
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      data: { ids, enabled },
-    },
+  return api.setGatewayModelsEnabled(
+    params,
+    { ids, enabled },
+    { sessionRecovery: "never" },
   );
 }
 
@@ -204,15 +138,10 @@ export async function batchDeleteGatewayModels(
   ids: string[],
   params: API.listAiGatewayModelsParams,
 ) {
-  return request<API.GatewayModelPage | undefined>(
-    "/api/ai/admin/models/batch-delete",
-    {
-      params,
-      sessionRecovery: "never",
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      data: { ids },
-    },
+  return api.batchDeleteGatewayModels(
+    params,
+    { ids },
+    { sessionRecovery: "never" },
   );
 }
 
@@ -220,20 +149,16 @@ export async function deleteGatewayModel(
   id: string,
   params: API.listAiGatewayModelsParams,
 ) {
-  return request<API.GatewayModelPage | undefined>(
-    `/api/ai/admin/models/${id}`,
-    {
-      params,
-      sessionRecovery: "never",
-      method: "DELETE",
-    },
+  return api.deleteGatewayModel(
+    { ...params, id },
+    { sessionRecovery: "never" },
   );
 }
 
 export type AddGatewayModelRouteInput = {
   channel_id: string;
   upstream_model_id: string;
-  protocol?: string;
+  protocol?: API.Protocol;
   priority: number;
   weight: number;
   enabled?: boolean;
@@ -244,15 +169,7 @@ export async function addGatewayModelRoute(
   body: AddGatewayModelRouteInput,
   options?: RequestOptions,
 ) {
-  return request<API.LogicalModelRoute>(
-    `/api/ai/admin/models/${modelId}/routes`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      data: body,
-      ...(options || {}),
-    },
-  );
+  return api.addGatewayModelRoute({ id: modelId }, body, options);
 }
 
 export async function deleteGatewayModelRoute(
@@ -260,19 +177,15 @@ export async function deleteGatewayModelRoute(
   routeId: string,
   options?: RequestOptions,
 ) {
-  return request<void>(`/api/ai/admin/models/${modelId}/routes/${routeId}`, {
-    method: "DELETE",
-    ...(options || {}),
-  });
+  return api.deleteGatewayModelRoute(
+    { id: modelId, route_id: routeId },
+    options,
+  );
 }
 
 export async function getAiGatewayRequestSummary(
   params?: { model?: string; state?: string },
   options?: RequestOptions,
 ) {
-  return request<RequestAnalyticsSummary>("/api/ai/admin/requests/summary", {
-    method: "GET",
-    params,
-    ...(options || {}),
-  });
+  return api.getAiGatewayRequestSummary(params ?? {}, options);
 }

@@ -5,7 +5,7 @@ import { SaveIcon } from "lucide-react";
 import {
   type GatewayBillingConfig,
   updateGatewayBillingConfig,
-} from "@/api/gatewayAdmin";
+} from "./gateway-admin";
 import { toast } from "@/components/feedback/notification";
 import { Button } from "@/components/ui/button";
 import {

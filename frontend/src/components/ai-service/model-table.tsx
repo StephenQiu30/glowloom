@@ -35,7 +35,7 @@ import {
   batchDeleteGatewayModels,
   deleteGatewayModel,
   setGatewayModelsEnabled,
-} from "@/api/gatewayAdmin";
+} from "./gateway-admin";
 
 import { toast } from "@/components/feedback/notification";
 import { TariffPriceDisplay } from "./currency-price";

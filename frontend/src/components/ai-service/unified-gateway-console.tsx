@@ -98,7 +98,7 @@ import {
   type GatewayLogicalModel,
   getAiGatewayRequestSummary,
   getGatewayBillingConfig,
-} from "@/api/gatewayAdmin";
+} from "./gateway-admin";
 import { getSessionGeneration } from "@/lib/request";
 import { ModelTable } from "./model-table";
 import { BillingConfigDialog } from "./billing-config-dialog";
@@ -667,8 +667,11 @@ export function UnifiedGatewayConsole({
                 <CardHeader>
                   <CardDescription>总请求 / 成功率</CardDescription>
                   <CardTitle className="text-lg tabular-nums">
-                    {requestSummaryQuery.data.total_requests} ·{" "}
-                    {(requestSummaryQuery.data.success_rate * 100).toFixed(1)}%
+                    {requestSummaryQuery.data.total_requests ?? 0} ·{" "}
+                    {(
+                      (requestSummaryQuery.data.success_rate ?? 0) * 100
+                    ).toFixed(1)}
+                    %
                   </CardTitle>
                 </CardHeader>
               </Card>
@@ -676,7 +679,7 @@ export function UnifiedGatewayConsole({
                 <CardHeader>
                   <CardDescription>累计消耗积分</CardDescription>
                   <CardTitle className="text-lg tabular-nums">
-                    {requestSummaryQuery.data.total_charged_credits} 积分
+                    {requestSummaryQuery.data.total_charged_credits ?? 0} 积分
                   </CardTitle>
                 </CardHeader>
               </Card>
@@ -685,12 +688,13 @@ export function UnifiedGatewayConsole({
                   <CardDescription>平台收入 / 采购成本</CardDescription>
                   <CardTitle className="text-lg tabular-nums">
                     ¥
-                    {(requestSummaryQuery.data.total_sale_micros / 1e6).toFixed(
-                      2,
-                    )}{" "}
+                    {(
+                      (requestSummaryQuery.data.total_sale_micros ?? 0) / 1e6
+                    ).toFixed(2)}{" "}
                     / ¥
                     {(
-                      requestSummaryQuery.data.total_purchase_micros / 1e6
+                      (requestSummaryQuery.data.total_purchase_micros ?? 0) /
+                      1e6
                     ).toFixed(2)}
                   </CardTitle>
                 </CardHeader>
@@ -701,9 +705,9 @@ export function UnifiedGatewayConsole({
                   <CardTitle className="text-lg tabular-nums">
                     ¥
                     {(
-                      requestSummaryQuery.data.total_margin_micros / 1e6
+                      (requestSummaryQuery.data.total_margin_micros ?? 0) / 1e6
                     ).toFixed(2)}{" "}
-                    · {requestSummaryQuery.data.avg_latency_ms} ms
+                    · {requestSummaryQuery.data.avg_latency_ms ?? 0} ms
                   </CardTitle>
                 </CardHeader>
               </Card>

@@ -27,6 +27,9 @@ func main() {
 }
 
 func run() error {
+	if len(os.Args) > 1 && os.Args[1] == "catalog-sync" {
+		return syncCatalog(os.Args[2:])
+	}
 	if len(os.Args) > 1 && os.Args[1] == "canvas-migrate-editor" {
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()

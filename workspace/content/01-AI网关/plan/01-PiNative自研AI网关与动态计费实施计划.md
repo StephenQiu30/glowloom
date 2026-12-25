@@ -37,7 +37,7 @@
 
 ## 6. 同步任务与首批验收范围
 
-在 backend 目录下运行 `go run ./cmd/catalog-sync`。通过密钥管理注入专用的 `GLOWLOOM_CATALOG_DSN`。数据库须已包含 `catalog.import_official_tariff` 和审核过的能力资料。存量库只增量安装该函数及其权限，不重放建库脚本。默认函数按调用者权限执行。日常本地库采用专用 NOLOGIN 函数所有者和固定 pg_catalog 搜索路径。仅该所有者可读取目录、锁定模型行及追加证据、修订、费率与能力快照。同步登录账号仅可连接数据库、使用 catalog 模式和执行导入函数，不授予凭据、发布或账本权限。
+在 backend 目录下运行 `go run ./cmd/glowloom catalog-sync`。通过密钥管理注入专用的 `GLOWLOOM_CATALOG_DSN`。数据库须已包含 `catalog.import_official_tariff` 和审核过的能力资料。存量库只增量安装该函数及其权限，不重放建库脚本。默认函数按调用者权限执行。日常本地库采用专用 NOLOGIN 函数所有者和固定 pg_catalog 搜索路径。仅该所有者可读取目录、锁定模型行及追加证据、修订、费率与能力快照。同步登录账号仅可连接数据库、使用 catalog 模式和执行导入函数，不授予凭据、发布或账本权限。
 
 - 默认在事务内预演并回滚。核对输出的供应商、模型和变更数量后，`-apply` 追加待核价数据，`-apply -interval 24h` 首次立即执行并按日轮询。停止进程即可暂停。按供应商独立提交，单次运行遇到失败返回非零。页面结构异常时保留原价，检查日志与人工复核后再恢复。
 - 方舟覆盖 Seedance 2.0、Fast、Mini、2.5、2.5 Flash、2.6 和 Seedream 5.0 Pro、5.0 Flash、5.5。DeepSeek 直连覆盖 Flash、V4 Pro。OpenAI 覆盖 GPT-6 Luna、GPT-6.2 Sol 的标准短长上下文和 30 分钟缓存写入。公开价目只更新已审核规格的费率，分辨率、最低用量、计费时段、模式和供应商身份仍由能力资料约束。

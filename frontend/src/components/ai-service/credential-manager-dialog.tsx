@@ -40,7 +40,7 @@ import {
   addAiGatewayChannelCredential,
   updateAiGatewayChannelCredential,
 } from "@/api/aiGateway";
-import { testAiGatewayCredential } from "@/api/gatewayAdmin";
+import { testAiGatewayCredential } from "./gateway-admin";
 
 const stateLabels: Record<API.CredentialState, string> = {
   active: "启用中",

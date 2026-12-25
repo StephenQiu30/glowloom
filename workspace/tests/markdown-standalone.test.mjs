@@ -62,13 +62,17 @@ test('standalone docs prevent negotiated cache mixing and serve original Markdow
   assert.equal(direct.status, 200);
   assert.equal(await direct.text(), processed);
 
-  const catalog = await get('/docs/requirement/00-需求导航');
+  const catalog = await get('/docs');
   assert.equal(catalog.status, 200);
-  assert.match(await catalog.text(), /id="agent"/);
-  const oldPlan = await get('/docs/plan/49-Agent感知模块实施计划');
+  assert.match(await catalog.text(), /02 · Agent 运行时/);
+  const oldPlan = await get(
+    '/docs/02-Agent运行时/plan/04-Agent感知模块实施计划',
+  );
   assert.equal(oldPlan.status, 200);
   assert.match(await oldPlan.text(), /#plan-49/);
-  const plan = await get('/docs/plan/48-Agent执行链路解耦与任务恢复实施计划');
+  const plan = await get(
+    '/docs/02-Agent运行时/plan/03-Agent执行链路解耦与任务恢复实施计划',
+  );
   assert.equal(plan.status, 200);
   const body = await plan.text();
   for (const id of [49, 50, 52]) assert.ok(body.includes(`id="plan-${id}"`));
@@ -76,30 +80,32 @@ test('standalone docs prevent negotiated cache mixing and serve original Markdow
   assert.equal(search.status, 200);
   const results = await search.text();
   assert.ok(results.includes('Agent意图识别与工具调用及任务编排'));
-  assert.match(results, /prd\/39-Agent/);
-  assert.doesNotMatch(results, /prd\/42-Agent/);
-  const merged = await get('/docs/prd/39-Agent意图识别与工具调用及任务编排');
+  assert.match(results, /prd\/04-Agent/);
+  assert.doesNotMatch(results, /prd\/07-Agent/);
+  const merged = await get(
+    '/docs/02-Agent运行时/prd/04-Agent意图识别与工具调用及任务编排',
+  );
   const htmlBody = await merged.text();
   assert.match(htmlBody, /<h1[^>]*>Agent意图识别与工具调用及任务编排<\/h1>/);
   for (const id of ['PER', 'DEC', 'EXEC']) {
     assert.ok(htmlBody.includes('AC-' + id + '-01 · BR-' + id + '-01'));
   }
   assert.doesNotMatch(htmlBody, /待归类/);
-  assert.doesNotMatch(results, /plan\/49-Agent/);
+  assert.doesNotMatch(results, /plan\/04-Agent/);
 
-  const archive = '/docs/operations/03-架构治理台账';
+  const archive = '/docs/11-运维与治理/03-架构治理台账';
   const historical = await get(archive);
   assert.equal(historical.status, 200);
   assert.match(await historical.text(), /d52b168d9/);
   const historicalSearch = await get('/api/search?query=架构治理台账');
   assert.equal(historicalSearch.status, 200);
-  assert.doesNotMatch(await historicalSearch.text(), /operations\/03-/);
+  assert.doesNotMatch(await historicalSearch.text(), /11-运维与治理\/03-/);
 
-  const topic = 'design/45-Workspace官方Fumadocs设计.md';
+  const topic = '04-Go核心服务/design/05-Workspace官方Fumadocs设计.md';
   for (const [url, file] of [
     ['/docs/architecture.md', 'ARCHITECTURE.md'],
     ['/docs.md', 'content/index.mdx'],
-    [archive + '.md', 'content/operations/03-架构治理台账.md'],
+    [archive + '.md', 'content/11-运维与治理/03-架构治理台账.md'],
     [`/docs/${topic}`, `content/${topic}`],
   ]) {
     const original = await get(url);
@@ -115,25 +121,28 @@ test('standalone docs prevent negotiated cache mixing and serve original Markdow
     const index = await get(path);
     assert.equal(index.status, 200);
     assert.match(index.headers.get('content-type'), /^text\/plain/);
-    const text = await index.text();
+    const text = (await index.text()).replace(
+      /(?:%[0-9A-F]{2})+/gi,
+      decodeURIComponent,
+    );
     assert.match(text, /architecture/);
-    assert.doesNotMatch(text, /^# .*\(\/docs\/operations\/0[35]-/m);
+    assert.doesNotMatch(text, /^# .*\(\/docs\/11-运维与治理\/03-/m);
     if (path === '/llms.txt') {
       const agent = text
-        .split('- 智能体与知识\n')[1]
-        ?.split('\n- 模型与结算')[0];
+        .split('- Agent 运行时\n')[1]
+        ?.split('\n- Canvas 画布服务')[0];
       assert.ok(agent);
       assert.deepEqual(
         Array.from(agent.matchAll(/^  - ([^\n]+)/gm), (match) => match[1]),
         ['需求分析', '技术设计', '产品验收（PRD）', '实施计划'],
       );
       assert.doesNotMatch(agent, /\[\d{2}[.-]/);
-      assert.match(text, /Agent服务Pi架构与技术选型设计/);
+      assert.match(text, /Pi架构与技术选型设计/);
       assert.ok(text.includes('/docs/architecture.md'));
-      assert.match(text, /docs\/prd\/39-[^)]+\.md\)/);
+      assert.match(text, /docs\/02-Agent运行时\/prd\/04-[^)]+\.md\)/);
       assert.doesNotMatch(
         text,
-        /docs\/(?:plan\/49-|prd\/42-|operations\/0[35]-|research\/01-)/,
+        /docs\/(?:02-Agent运行时\/(?:plan\/04-|prd\/07-)|11-运维与治理\/03-|research\/01-)/,
       );
     }
   }

@@ -845,6 +845,21 @@ export async function suspendPlatformTeam(
   });
 }
 
+/** 此处后端没有提供注释 POST /api/platform/teams/batch */
+export async function executeTeamBatch(
+  body: API.TeamBatchRequest,
+  options?: RequestOptions,
+) {
+  return request<API.PlatformTeamPage>("/api/platform/teams/batch", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    data: body,
+    ...(options || {}),
+  });
+}
+
 /** 此处后端没有提供注释 POST /api/platform/user-exports */
 export async function createPlatformUserExport(
   body: API.DirectoryExportRequest,
@@ -1102,6 +1117,39 @@ export async function platformUnlock(
     data: body,
     ...(options || {}),
   });
+}
+
+/** 此处后端没有提供注释 POST /api/platform/users/batch */
+export async function executeUserBatch(
+  body: API.BatchRequest,
+  options?: RequestOptions,
+) {
+  return request<API.PlatformUserPageView>("/api/platform/users/batch", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    data: body,
+    ...(options || {}),
+  });
+}
+
+/** 此处后端没有提供注释 POST /api/platform/users/batch-receipts */
+export async function checkUserBatchReceipts(
+  body: API.BatchRequest,
+  options?: RequestOptions,
+) {
+  return request<API.PlatformUserPageView>(
+    "/api/platform/users/batch-receipts",
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      data: body,
+      ...(options || {}),
+    },
+  );
 }
 
 /** 此处后端没有提供注释 POST /api/registrations */
@@ -1691,54 +1739,6 @@ export async function suspendTeamMember(
       "Content-Type": "application/json",
     },
     params: { ...queryParams },
-    data: body,
-    ...(options || {}),
-  });
-}
-
-/** 此处后端没有提供注释 POST /api/platform/users/batch */
-export async function executeUserBatch(
-  body: API.BatchRequest,
-  options?: RequestOptions,
-) {
-  return request<API.PlatformUserPageView>("/api/platform/users/batch", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-    },
-    data: body,
-    ...(options || {}),
-  });
-}
-
-/** 此处后端没有提供注释 POST /api/platform/users/batch-receipts */
-export async function checkUserBatchReceipts(
-  body: API.BatchRequest,
-  options?: RequestOptions,
-) {
-  return request<API.PlatformUserPageView>(
-    "/api/platform/users/batch-receipts",
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      data: body,
-      ...(options || {}),
-    },
-  );
-}
-
-/** 此处后端没有提供注释 POST /api/platform/teams/batch */
-export async function executeTeamBatch(
-  body: API.TeamBatchRequest,
-  options?: RequestOptions,
-) {
-  return request<API.PlatformTeamPage>("/api/platform/teams/batch", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-    },
     data: body,
     ...(options || {}),
   });
