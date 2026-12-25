@@ -531,76 +531,80 @@ function ScopedHomeCreation({ initialType }: { initialType: CreationType }) {
                           aria-label="生成工具"
                           className="creation-tools"
                         >
-                          <div className="creation-primary-tools">
-                            {typeControl}
-                            {type !== "image" &&
-                              type !== "video" &&
-                              (supported && !independentType ? (
-                                <ModelPicker
-                                  models={[]}
-                                  value={null}
-                                  disabled={locked || switching}
-                                  onSelect={() => {}}
-                                  onChooseProject={prepare}
-                                />
-                              ) : (
-                                creationEntry(
-                                  <ComposerToolbarButton aria-label="生成模型">
-                                    <Box data-icon="inline-start" />
-                                    选择模型
-                                    <ChevronDown data-icon="inline-end" />
-                                  </ComposerToolbarButton>,
-                                  "选择模型",
-                                  "进入创作后可查看可用模型。",
-                                  true,
-                                )
-                              ))}
-                          </div>
-                          {type === "music" ||
-                          type === "audio" ||
-                          type === "avatar" ? (
-                            <ComposerToolbarPopover
-                              label="生成参数"
-                              icon={
-                                <SlidersHorizontal data-icon="inline-start" />
-                              }
-                              value={
-                                type === "music"
-                                  ? homeDraft.params.music_mode ===
-                                    "instrumental"
-                                    ? "纯音乐"
-                                    : "歌曲"
-                                  : type === "audio"
-                                    ? homeDraft.mode === "omni_audio"
-                                      ? "全能配音"
-                                      : "文本朗读"
-                                    : "参数"
-                              }
-                              disabled={locked || switching}
-                            >
-                              {typeFields}
-                            </ComposerToolbarPopover>
-                          ) : null}
-                          {acceptsReferences && (
-                            <ComposerToolbarButton
-                              size="icon"
-                              aria-label="添加主体或素材引用"
-                              onClick={() => {
-                                if (!session) login();
-                                else
-                                  currentEditor?.editor
-                                    .chain()
-                                    .focus(undefined, { scrollIntoView: false })
-                                    .insertContent("@")
-                                    .run();
-                              }}
-                              disabled={locked || switching || !currentEditor}
-                            >
-                              <AtSign />
-                            </ComposerToolbarButton>
-                          )}
-                          <div className="creation-project-control">
-                            {projectControl}
+                          <div className="creation-option-tools">
+                            <div className="creation-primary-tools">
+                              {typeControl}
+                              {type !== "image" &&
+                                type !== "video" &&
+                                (supported && !independentType ? (
+                                  <ModelPicker
+                                    models={[]}
+                                    value={null}
+                                    disabled={locked || switching}
+                                    onSelect={() => {}}
+                                    onChooseProject={prepare}
+                                  />
+                                ) : (
+                                  creationEntry(
+                                    <ComposerToolbarButton aria-label="生成模型">
+                                      <Box data-icon="inline-start" />
+                                      选择模型
+                                      <ChevronDown data-icon="inline-end" />
+                                    </ComposerToolbarButton>,
+                                    "选择模型",
+                                    "进入创作后可查看可用模型。",
+                                    true,
+                                  )
+                                ))}
+                            </div>
+                            {type === "music" ||
+                            type === "audio" ||
+                            type === "avatar" ? (
+                              <ComposerToolbarPopover
+                                label="生成参数"
+                                icon={
+                                  <SlidersHorizontal data-icon="inline-start" />
+                                }
+                                value={
+                                  type === "music"
+                                    ? homeDraft.params.music_mode ===
+                                      "instrumental"
+                                      ? "纯音乐"
+                                      : "歌曲"
+                                    : type === "audio"
+                                      ? homeDraft.mode === "omni_audio"
+                                        ? "全能配音"
+                                        : "文本朗读"
+                                      : "参数"
+                                }
+                                disabled={locked || switching}
+                              >
+                                {typeFields}
+                              </ComposerToolbarPopover>
+                            ) : null}
+                            {acceptsReferences && (
+                              <ComposerToolbarButton
+                                size="icon"
+                                aria-label="添加主体或素材引用"
+                                onClick={() => {
+                                  if (!session) login();
+                                  else
+                                    currentEditor?.editor
+                                      .chain()
+                                      .focus(undefined, {
+                                        scrollIntoView: false,
+                                      })
+                                      .insertContent("@")
+                                      .run();
+                                }}
+                                disabled={locked || switching || !currentEditor}
+                              >
+                                <AtSign />
+                              </ComposerToolbarButton>
+                            )}
+                            <div className="creation-project-control">
+                              {projectControl}
+                            </div>
                           </div>
                           <ComposerActions role="group">
                             {!supported && (

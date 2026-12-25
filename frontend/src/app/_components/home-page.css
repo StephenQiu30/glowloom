@@ -88,28 +88,6 @@
     gap: var(--spacing);
   }
 
-  .creation-hero
-    .creation-primary-tools:has(
-      [data-creation-mode="image"],
-      [data-creation-mode="video"]
-    ) {
-    display: flex;
-    align-items: center;
-    flex-basis: 100%;
-    flex-wrap: nowrap;
-    min-width: 0;
-    gap: var(--spacing);
-  }
-
-  .creation-hero
-    .creation-tools
-    .creation-primary-tools
-    [data-model-picker-trigger] {
-    max-width: 100%;
-    min-width: var(--toolbar-control-size);
-    flex-shrink: 1;
-  }
-
   .creation-hero .creation-option-tools > button[data-size="toolbar"],
   .creation-hero
     .creation-tools
@@ -129,10 +107,38 @@
     display: none;
   }
 }
-@media (width < 24rem) {
-  /* Keep both shortcuts together on the last line beside the quote and send controls. */
-  .creation-hero .creation-media-shortcuts {
-    flex-basis: calc(100% - 7rem);
+/* Only the options scroll. Quote and submit keep their own space. */
+.creation-hero [data-slot="composer-toolbar"]:has(.creation-option-tools) {
+  flex-wrap: nowrap;
+}
+.creation-hero .creation-option-tools {
+  display: flex;
+  align-items: center;
+  gap: inherit;
+  flex: 1 1 0%;
+  min-width: 0;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  scrollbar-width: thin;
+  padding-block: var(--spacing);
+  margin-block: calc(-1 * var(--spacing));
+  white-space: nowrap;
+}
+.creation-hero .creation-option-tools > .creation-primary-tools {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: inherit;
+}
+.creation-hero [data-slot="composer-actions"] {
+  flex: none;
+}
+@container home-page (width < 60rem) {
+  .creation-hero [data-slot="composer-toolbar"] {
+    gap: var(--spacing);
+  }
+  .creation-hero .creation-option-tools button[data-size="toolbar"] {
+    padding-inline: var(--spacing);
   }
 }
 

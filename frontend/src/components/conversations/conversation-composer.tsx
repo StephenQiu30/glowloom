@@ -804,169 +804,177 @@ export function ConversationComposer({
           aria-label="对话创作工具"
           role="group"
         >
-          {inlineReferences && referenceControls}
-          {!drama && !actionsAtEnd && modelPicker}
-          {headerActions ?? (
-            <span className="flex h-(--toolbar-control-size) items-center gap-1.5 rounded-lg bg-accent/60 px-2.5 text-sm font-medium text-foreground">
-              <Sparkles aria-hidden="true" className="size-(--ui-icon-size)" />
-              Agent 模式
-            </span>
-          )}
-          {!homeGeneration && projectControl}
-          {!drama && preferences}
-          {!c.methodFixed && (
-            <Popover
-              open={skillsOpen}
-              onOpenChange={(open) => {
-                if (open) {
-                  setSkillsOpen(true);
-                  c.refreshSkillCatalog();
-                } else resetSkillMenu();
-              }}
-            >
-              <PopoverAnchor virtualRef={anchor} />
-              <PopoverTrigger asChild>
-                <ComposerToolbarButton
-                  type="button"
-                  variant="ghost"
-                  aria-label={
-                    drama || canvasComposer || homeEntry
-                      ? "使用技能"
-                      : "选择技能或专家"
-                  }
-                  data-drama-tool={drama || undefined}
-                  size="sm"
-                >
-                  <WandSparkles aria-hidden="true" />
-                  <span
-                    className={
-                      drama ? undefined : panel ? "sr-only" : "max-sm:sr-only"
-                    }
-                  >
-                    {standalone || drama || canvasComposer || homeEntry
-                      ? "技能"
-                      : "技能与专家"}
-                    {c.settings.skills.length
-                      ? ` ${c.settings.skills.length}`
-                      : ""}
-                  </span>
-                </ComposerToolbarButton>
-              </PopoverTrigger>
-              <PopoverContent
-                side="top"
-                align="start"
-                sideOffset={4}
-                collisionPadding={10}
-                aria-label="选择创作技能"
-                className="relative z-[80] w-[min(var(--radix-popover-trigger-width),23rem,calc(100vw-1.5rem))] gap-0 rounded-xl p-1.5"
-                onOpenAutoFocus={(event) => {
-                  const rect = anchor.current?.getBoundingClientRect();
-                  setPreviewSide(
-                    rect &&
-                      (rect.left >= 276
-                        ? "left"
-                        : window.innerWidth - rect.right >= 276
-                          ? "right"
-                          : undefined),
-                  );
-                  if (skillCommandStart.current !== null)
-                    event.preventDefault();
-                }}
-                onCloseAutoFocus={(event) => {
-                  event.preventDefault();
-                  if (session && !session.editor.isDestroyed)
-                    session.editor.commands.focus();
-                }}
-                onInteractOutside={(event) => {
-                  if (
-                    skillCommandStart.current !== null &&
-                    session?.editor.view.dom.contains(event.target as Node)
-                  )
-                    event.preventDefault();
-                }}
-                onKeyDownCapture={navigateSkills}
-              >
-                <ConversationSkillPicker
-                  skills={matchingSkills}
-                  selected={c.settings.skills}
-                  active={activeSkill}
-                  onHighlight={(skill) => setHighlight(skillOptionKey(skill))}
-                  onSelect={selectMethod}
-                  loading={c.skillsLoading}
-                  error={c.skillCatalogError}
-                  onRetry={c.refreshSkillCatalog}
-                  search={skillSearch}
-                  onSearch={setSkillSearch}
-                  showSearch={!inlineSearch}
-                  previewSide={previewSide}
+          <div className={homeEntry ? "creation-option-tools" : "contents"}>
+            {inlineReferences && referenceControls}
+            {!drama && !actionsAtEnd && modelPicker}
+            {headerActions ?? (
+              <span className="flex h-(--toolbar-control-size) items-center gap-1.5 rounded-lg bg-accent/60 px-2.5 text-sm font-medium text-foreground">
+                <Sparkles
+                  aria-hidden="true"
+                  className="size-(--ui-icon-size)"
                 />
-                {panel === "canvas" &&
-                  !inlineSearch &&
-                  c.creationFlow &&
-                  c.creationFlow.methods.length > 0 && (
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="ghost"
-                      className="mt-1 w-full justify-start"
-                      disabled={!c.canStartSubmission || !!c.creationFlow.issue}
-                      onClick={() => {
-                        resetSkillMenu();
-                        setFlowEditor(contextKey);
-                      }}
+                Agent 模式
+              </span>
+            )}
+            {!homeGeneration && projectControl}
+            {!drama && preferences}
+            {!c.methodFixed && (
+              <Popover
+                open={skillsOpen}
+                onOpenChange={(open) => {
+                  if (open) {
+                    setSkillsOpen(true);
+                    c.refreshSkillCatalog();
+                  } else resetSkillMenu();
+                }}
+              >
+                <PopoverAnchor virtualRef={anchor} />
+                <PopoverTrigger asChild>
+                  <ComposerToolbarButton
+                    type="button"
+                    variant="ghost"
+                    aria-label={
+                      drama || canvasComposer || homeEntry
+                        ? "使用技能"
+                        : "选择技能或专家"
+                    }
+                    data-drama-tool={drama || undefined}
+                    size="sm"
+                  >
+                    <WandSparkles aria-hidden="true" />
+                    <span
+                      className={
+                        drama ? undefined : panel ? "sr-only" : "max-sm:sr-only"
+                      }
                     >
-                      编排创作流程
-                    </Button>
-                  )}
-                {authorized &&
-                  projectID &&
-                  !c.denied &&
-                  !drama &&
-                  !homeGeneration &&
-                  !inlineSearch && (
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="ghost"
-                      className="mt-1 w-full justify-start"
-                      onClick={() => {
-                        resetSkillMenu();
-                        setPublisher(contextKey);
-                      }}
-                    >
-                      我的方法
-                    </Button>
-                  )}
-              </PopoverContent>
-            </Popover>
-          )}
-          {drama && preferences}
-          {actionsAtEnd && (
-            <ComposerToolbarButton
-              type="button"
-              variant="ghost"
-              size="icon"
-              aria-label={
-                c.canvasMentions
-                  ? "引用画布节点、主体或素材"
-                  : drama
-                    ? "引用素材"
-                    : "添加主体或素材引用"
-              }
-              disabled={!session}
-              onClick={mention}
-            >
-              <AtSign aria-hidden="true" />
-            </ComposerToolbarButton>
-          )}
-          {homeGeneration && projectControl}
+                      {standalone || drama || canvasComposer || homeEntry
+                        ? "技能"
+                        : "技能与专家"}
+                      {c.settings.skills.length
+                        ? ` ${c.settings.skills.length}`
+                        : ""}
+                    </span>
+                  </ComposerToolbarButton>
+                </PopoverTrigger>
+                <PopoverContent
+                  side="top"
+                  align="start"
+                  sideOffset={4}
+                  collisionPadding={10}
+                  aria-label="选择创作技能"
+                  className="relative z-[80] w-[min(var(--radix-popover-trigger-width),23rem,calc(100vw-1.5rem))] gap-0 rounded-xl p-1.5"
+                  onOpenAutoFocus={(event) => {
+                    const rect = anchor.current?.getBoundingClientRect();
+                    setPreviewSide(
+                      rect &&
+                        (rect.left >= 276
+                          ? "left"
+                          : window.innerWidth - rect.right >= 276
+                            ? "right"
+                            : undefined),
+                    );
+                    if (skillCommandStart.current !== null)
+                      event.preventDefault();
+                  }}
+                  onCloseAutoFocus={(event) => {
+                    event.preventDefault();
+                    if (session && !session.editor.isDestroyed)
+                      session.editor.commands.focus();
+                  }}
+                  onInteractOutside={(event) => {
+                    if (
+                      skillCommandStart.current !== null &&
+                      session?.editor.view.dom.contains(event.target as Node)
+                    )
+                      event.preventDefault();
+                  }}
+                  onKeyDownCapture={navigateSkills}
+                >
+                  <ConversationSkillPicker
+                    skills={matchingSkills}
+                    selected={c.settings.skills}
+                    active={activeSkill}
+                    onHighlight={(skill) => setHighlight(skillOptionKey(skill))}
+                    onSelect={selectMethod}
+                    loading={c.skillsLoading}
+                    error={c.skillCatalogError}
+                    onRetry={c.refreshSkillCatalog}
+                    search={skillSearch}
+                    onSearch={setSkillSearch}
+                    showSearch={!inlineSearch}
+                    previewSide={previewSide}
+                  />
+                  {panel === "canvas" &&
+                    !inlineSearch &&
+                    c.creationFlow &&
+                    c.creationFlow.methods.length > 0 && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className="mt-1 w-full justify-start"
+                        disabled={
+                          !c.canStartSubmission || !!c.creationFlow.issue
+                        }
+                        onClick={() => {
+                          resetSkillMenu();
+                          setFlowEditor(contextKey);
+                        }}
+                      >
+                        编排创作流程
+                      </Button>
+                    )}
+                  {authorized &&
+                    projectID &&
+                    !c.denied &&
+                    !drama &&
+                    !homeGeneration &&
+                    !inlineSearch && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className="mt-1 w-full justify-start"
+                        onClick={() => {
+                          resetSkillMenu();
+                          setPublisher(contextKey);
+                        }}
+                      >
+                        我的方法
+                      </Button>
+                    )}
+                </PopoverContent>
+              </Popover>
+            )}
+            {drama && preferences}
+            {actionsAtEnd && (
+              <ComposerToolbarButton
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label={
+                  c.canvasMentions
+                    ? "引用画布节点、主体或素材"
+                    : drama
+                      ? "引用素材"
+                      : "添加主体或素材引用"
+                }
+                disabled={!session}
+                onClick={mention}
+              >
+                <AtSign aria-hidden="true" />
+              </ComposerToolbarButton>
+            )}
+            {homeGeneration && projectControl}
+            {homeEntry && actionsAtEnd && !drama && modelPicker}
+          </div>
           <ComposerActions
             role="group"
             aria-label="模型与发送"
             className="ml-auto max-w-full shrink-0"
           >
             <span className="sr-only">对话模型</span>
-            {!drama && actionsAtEnd && modelPicker}
+            {!homeEntry && !drama && actionsAtEnd && modelPicker}
             {showEstimate && (
               <span title="仅估算本次文本输入与回复，工具调用另计">
                 <GenerationCredits preview={creditPreview} />

@@ -88,7 +88,6 @@
     gap: var(--spacing);
   }
   .creation-tools .creation-option-tools [data-model-picker-trigger] {
-    max-width: calc(100% / 3);
     padding-inline: var(--spacing);
   }
   .creation-tools [data-model-picker-trigger] > :first-child:not(.truncate) {
