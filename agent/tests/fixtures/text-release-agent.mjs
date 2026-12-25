@@ -1,13 +1,12 @@
 // Controlled integration fixture. The real SDK, Redis quota selector, Prisma
-// repository and authenticated gRPC controller run against isolated services.
+// repository and authenticated HTTP controller run against isolated services.
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
-import {resolve} from 'node:path';
 import {Module} from '@nestjs/common';
 import {NestFactory} from '@nestjs/core';
-import {Transport} from '@nestjs/microservices';
+import {FastifyAdapter} from '@nestjs/platform-fastify';
 import {Redis} from 'ioredis';
-import {AiGatewayController} from '../../dist/src/modules/transport/grpc/ai-gateway.controller.js';
+import {AiGatewayHttpController} from '../../dist/src/modules/transport/http/ai-gateway.controller.js';
 import {AGENT_SERVICE_TOKEN} from '../../dist/src/common/tokens.js';
 import {GatewaySettlementRecovery} from '../../dist/src/modules/gateway/gateway-settlement.service.js';
 import {GatewayDispatchRepository} from '../../dist/src/modules/gateway/gateway-dispatch.repository.js';
@@ -19,8 +18,8 @@ import {RouteSelectorService} from '../../dist/src/modules/gateway/route-selecto
 import {UsageNormalizerService} from '../../dist/src/modules/gateway/usage-normalizer.service.js';
 import {ReasoningPolicyService} from '../../dist/src/modules/reasoning/reasoning-policy.service.js';
 
-import {BusinessGrpcClient} from '../../dist/src/infrastructure/go-business/business-grpc.client.js';
-import {createGatewayBusinessBridge} from '../../dist/src/modules/transport/grpc/gateway-business-bridge.factory.js';
+import {BusinessHttpClient} from '../../dist/src/infrastructure/go-business/business-http.client.js';
+import {createGatewayBusinessBridge} from '../../dist/src/modules/gateway/gateway-business-bridge.factory.js';
 import {
   createOrchestratorStreamFn,
   piModelFromKey,
@@ -31,7 +30,7 @@ for (const address of [TEST_DB, TEST_REDIS, TEST_UPSTREAM]) {
   assert.equal(new URL(address).hostname, '127.0.0.1');
 }
 assert.equal(new URL(TEST_DB).username, 'glowloom_agent');
-assert.match(TEST_ADDRESS, /^127\.0\.0\.1:\d+$/);
+if (!process.env.TEST_PI) assert.match(TEST_ADDRESS, /^127\.0\.0\.1:\d+$/);
 const bundle = createPrismaDatabaseBundle(TEST_DB, 4);
 const redis = new Redis(TEST_REDIS);
 const fetchLocal = new HttpClientService().createControlledFetch({
@@ -58,9 +57,9 @@ const http = {
 const selector = new RouteSelectorService(redis);
 const repo = new GatewayDispatchRepository(bundle.db);
 const {TEST_PI, TEST_BUSINESS} = process.env;
-if (TEST_BUSINESS) assert.match(TEST_BUSINESS, /^127\.0\.0\.1:\d+$/);
+if (TEST_BUSINESS) assert.match(TEST_BUSINESS, /^http:\/\/127\.0\.0\.1:\d+$/);
 const client = TEST_BUSINESS
-  ? new BusinessGrpcClient(TEST_BUSINESS, TEST_TOKEN)
+  ? new BusinessHttpClient(TEST_BUSINESS, TEST_TOKEN)
   : undefined;
 const bridge = client ? createGatewayBusinessBridge(client) : undefined;
 const upstreamReceipt = bridge?.settleDispatch;
@@ -162,7 +161,6 @@ if (TEST_PI) {
     await recovery.drain(new Date(Date.now() + 1));
     assert.equal(reports, 5);
   } finally {
-    client.close();
     await bundle.close();
     redis.disconnect();
   }
@@ -170,7 +168,7 @@ if (TEST_PI) {
 }
 class TestModule {}
 Module({
-  controllers: [AiGatewayController],
+  controllers: [AiGatewayHttpController],
   providers: [
     {provide: HttpClientService, useValue: http},
     {provide: GatewayDispatchRepository, useValue: repo},
@@ -179,23 +177,12 @@ Module({
     {provide: RouteSelectorService, useValue: selector},
   ],
 })(TestModule);
-const app = await NestFactory.createMicroservice(TestModule, {
-  transport: Transport.GRPC,
-  logger: false,
-  options: {
-    package: 'glowloom.agent',
-    protoPath: resolve('../backend/api/proto/glowloom/agent/runtime.proto'),
-    url: TEST_ADDRESS,
-    loader: {
-      keepCase: true,
-      longs: String,
-      enums: String,
-      defaults: false,
-      oneofs: true,
-    },
-  },
-});
-await app.listen();
+const app = await NestFactory.create(
+  TestModule,
+  new FastifyAdapter({bodyLimit: 64 * 1024 * 1024}),
+  {logger: false},
+);
+await app.listen(Number(TEST_ADDRESS.split(':')[1]), '127.0.0.1');
 process.stdout.write('ready\n');
 process.on('SIGTERM', async () => {
   await app.close();
