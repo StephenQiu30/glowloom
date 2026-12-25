@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 
 	promptdomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/domain"
+	pg "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/postgres"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
 	operationhttp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/adapter/http"
 	operation "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
@@ -105,9 +106,15 @@ func (c Creation) RegisterCreation(g *gin.RouterGroup) {
 		ctx.Header("Cache-Control", "no-store")
 		ctx.JSON(200, out)
 	})
+	events := new(pg.StudioEvents)
 	g.GET("/projects/:pid/operations", func(ctx *gin.Context) {
 		p, ok := httpapi.PathUUID(ctx, "pid")
 		if !ok {
+			return
+		}
+		ctx.Header("Vary", "Accept")
+		if ctx.GetHeader("Accept") == "text/event-stream" {
+			c.streamStudio(ctx, p, events)
 			return
 		}
 		var canvas uuid.UUID

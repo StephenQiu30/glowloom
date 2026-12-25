@@ -78,9 +78,25 @@ func readStudioStatus(ctx context.Context, tx *gorm.DB, s domain.Scope, _ uuid.U
 	if err != nil {
 		return nil, err
 	}
+	rows, err := pgscript.AnalysisForVersion(tx.WithContext(ctx), s.ProjectID, page.VersionID)
+	if err != nil {
+		return nil, err
+	}
+	byEpisode := map[uuid.UUID]pgscript.AnalysisProgress{}
+	for _, row := range rows {
+		byEpisode[row.Episode] = row
+	}
+	candidates := []pgscript.AnalysisProgress{}
+	for _, ep := range page.EpisodeProgress[in.Offset:end] {
+		if row, ok := byEpisode[ep.ID]; ok {
+			candidates = append(candidates, row)
+		}
+	}
+	out["analysis_candidates"] = candidates
 	c := page.Coverage
 	out["script_available"] = true
 	out["script"] = map[string]any{
+		"analyzed_episodes":    len(rows),
 		"source_index_pending": pending == page.VersionID,
 		"lines":                c.Lines, "reviewed": c.Reviewed, "unbound_speakers": c.UnboundSpeakers, "unchecked_actions": c.UncheckedActions,
 		"version_id": page.VersionID, "revision": page.Revision, "episodes": c.Episodes,

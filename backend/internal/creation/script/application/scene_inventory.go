@@ -85,11 +85,20 @@ func (s *InventoryService) Preview(ctx context.Context, a Actor, p, id uuid.UUID
 	if err != nil {
 		return out, err
 	}
-	lines, err := domain.EpisodeLines(ep, text)
+	hash := domain.ContentSHA([]byte(text))
+	var lines []domain.SourceLine
+	if cache, ok := s.store.(interface {
+		AnalyzedLines(context.Context, Actor, domain.Episode, string, string) ([]domain.SourceLine, error)
+	}); ok {
+		lines, err = cache.AnalyzedLines(ctx, a, ep, hash, text)
+	}
+	if err == nil && lines == nil {
+		lines, err = domain.EpisodeLines(ep, text)
+	}
 	if err != nil {
 		return out, err
 	}
-	out = InventoryPreview{VersionID: version, Revision: view.State.Revision, EpisodeID: id, Title: ep.Title, EpisodeRevision: ep.Revision, SourceHash: domain.ContentSHA([]byte(text)), Lines: lines,
+	out = InventoryPreview{VersionID: version, Revision: view.State.Revision, EpisodeID: id, Title: ep.Title, EpisodeRevision: ep.Revision, SourceHash: hash, Lines: lines,
 		RequiresAck: ep.ConfirmedStructureID != nil || slices.Contains(episodes.LockedEpisodeIDs, id)}
 	if ep.CurrentStructureID != nil {
 		prev, e := s.history.Structure(ctx, a, id, 0)

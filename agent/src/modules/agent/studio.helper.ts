@@ -31,6 +31,17 @@ const snapshot = z.object({
   has_more: z.boolean(),
   next_operation_id: z.uuid().optional(),
   next_episode_offset: count.optional(),
+  analysis_candidates: z
+    .array(
+      z.object({
+        episode_id: z.uuid(),
+        headings: count,
+        speeches: count,
+        actions: count,
+      }),
+    )
+    .max(12)
+    .optional(),
   episode_progress: z
     .array(
       z.object({
@@ -59,6 +70,7 @@ const snapshot = z.object({
   script: z
     .object({
       version_id: z.uuid().nullable(),
+      analyzed_episodes: count.optional(),
       source_index_pending: z.boolean().optional(),
       revision: z
         .string()
@@ -98,7 +110,7 @@ export function studioDigest(raw: unknown) {
     ? receipt.data.result
     : snapshot.safeParse(value).data;
   return result
-    ? '当前授权范围的近期制作快照（仅本人，非全量）。已请求取消不代表已取消。需要详情时按 operation_id 回查 operation_task，禁止根据历史重发。分集明细可能分页，核对进度不能证明剧情。source_index_pending 为真时原文索引尚未就绪，未命中不能判作不存在。全剧解析按 episode_id 顺序逐页读取 episode_passage，记录读到哪一集、哪一段；没有读完就明确标注范围。回答人物、事件与连戏问题时查当前项目证据并回读原句，区分出镜、声音和提及，标明未核范围。\n' +
+    ? '当前授权范围的近期制作快照（仅本人，非全量）。已请求取消不代表已取消。需要详情时按 operation_id 回查 operation_task，禁止根据历史重发。analysis_candidates 仅为自动识别的场标、发言与动作行数量，不能当成已核对的事实。分集明细可能分页，核对进度不能证明剧情。source_index_pending 为真时原文索引尚未就绪，未命中不能判作不存在。全剧解析按 episode_id 顺序逐页读取 episode_passage，记录读到哪一集、哪一段；没有读完就明确标注范围。回答人物、事件与连戏问题时查当前项目证据并回读原句，区分出镜、声音和提及，标明未核范围。\n' +
         JSON.stringify(result)
     : undefined;
 }

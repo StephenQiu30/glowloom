@@ -122,7 +122,7 @@ func (s *SourceService) Source(ctx context.Context, actor Actor, project, lineag
 
 // VisitAdoptedSourceText reads verified published source text from one
 // authoritative manifest, reusing the source owner's object and hash checks.
-func (s *SourceService) VisitAdoptedSourceText(ctx context.Context, actor Actor, project, version uuid.UUID, visit func(uuid.UUID, string)) error {
+func (s *SourceService) VisitAdoptedSourceText(ctx context.Context, actor Actor, project, version uuid.UUID, done map[uuid.UUID]bool, visit func(uuid.UUID, string) error) error {
 	if s == nil || s.store == nil || s.objects == nil || visit == nil {
 		return ErrUnavailable
 	}
@@ -137,11 +137,16 @@ func (s *SourceService) VisitAdoptedSourceText(ctx context.Context, actor Actor,
 		if record.Status != domain.SourceStatusReady && record.Status != domain.SourceStatusCompleted {
 			continue
 		}
+		if done[record.ID] {
+			continue
+		}
 		_, plain, err := s.verifiedSourceText(ctx, record)
 		if err != nil {
 			return err
 		}
-		visit(record.ID, plain)
+		if err := visit(record.ID, plain); err != nil {
+			return err
+		}
 	}
 	return nil
 }

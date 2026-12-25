@@ -1,3 +1,4 @@
+import {memorySourceRevision} from '../src/modules/context/summary-source.helper.js';
 import pino from 'pino';
 import {ContextMemorySnapshotService} from '../src/modules/context/context-memory-snapshot.service.js';
 import {randomUUID} from 'node:crypto';
@@ -354,3 +355,53 @@ check(
     }
   },
 );
+
+check('新会话只恢复相同项目与证据版本的已确认决定', async () => {
+  const {bundle, memory, identity} = await setup();
+  try {
+    const current = {version: 'decision-v1', evidenceVersion: 'book-v1'};
+    await memory.saveContextSummary({
+      ...identity,
+      source: {...identity, sourceRevision: memorySourceRevision(current)},
+      fromSeq: 1,
+      throughSeq: 2,
+      inputDigest: ensureSha256Hex('studio'),
+      summaryJson: {
+        schemaVersion: 1,
+        text: '草稿：改用白色道具',
+        decisions: ['采用红色行李箱'],
+      },
+      evidenceRefs: [],
+    });
+    const read = async (version?: string, evidenceVersion?: string) => {
+      const service = new ContextMemorySnapshotService(
+        new ContextMemoryRepository(bundle.db),
+        pino({enabled: false}),
+      );
+      return (
+        await service.read(
+          randomUUID(),
+          identity,
+          '接着上次的工作',
+          new AbortController().signal,
+          {
+            constraints: [],
+            invalidationRequested: false,
+            ...(version ? {version} : {}),
+            ...(evidenceVersion ? {evidenceVersion} : {}),
+          },
+        )
+      ).crossSessionMemories.map(row => row.summaryText);
+    };
+    const result = await read(current.version, current.evidenceVersion);
+    expect(result).toHaveLength(1);
+    expect(result[0]).toContain('红色行李箱');
+    expect(result[0]).not.toContain('白色道具');
+    expect(await read('decision-v2', current.evidenceVersion)).toEqual([]);
+    expect(await read(current.version, 'book-v2')).toEqual([]);
+    expect(await read(current.version)).toEqual([]);
+    expect(await read()).toEqual([]);
+  } finally {
+    await bundle.close();
+  }
+});

@@ -71,3 +71,21 @@ FROM script.project_state p WHERE p.adopted_version_id IS NOT NULL;
 GRANT SELECT ON bible.script_labels,script.occurrence_revision TO glowloom_app;
 GRANT SELECT,INSERT ON script.scene_review,script.scene_occurrence TO glowloom_app;
 GRANT USAGE,SELECT ON SEQUENCE script.scene_review_revision_seq TO glowloom_app;
+
+-- PostgreSQL coalesces identical notifications within a transaction. Listeners
+-- receive no manuscript, task identifiers, user identity or provider content.
+CREATE FUNCTION workspace.studio_changed() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF NEW.project_id IS NOT NULL THEN
+        PERFORM pg_notify('studio_change', NEW.project_id::text || '/' || TG_ARGV[0]);
+    END IF;
+    RETURN NULL;
+END $$;
+CREATE TRIGGER studio_creation AFTER INSERT OR UPDATE OF state ON ai.creation FOR EACH ROW EXECUTE FUNCTION workspace.studio_changed('tasks');
+CREATE TRIGGER studio_request AFTER INSERT OR UPDATE OF state ON ai.request FOR EACH ROW EXECUTE FUNCTION workspace.studio_changed('tasks');
+CREATE TRIGGER studio_media AFTER INSERT OR UPDATE OF status ON media.media_asset FOR EACH ROW EXECUTE FUNCTION workspace.studio_changed('tasks');
+CREATE TRIGGER studio_script AFTER INSERT OR UPDATE ON script.project_state FOR EACH ROW EXECUTE FUNCTION workspace.studio_changed('book');
+CREATE TRIGGER studio_episode AFTER INSERT OR UPDATE ON script.episode FOR EACH ROW EXECUTE FUNCTION workspace.studio_changed('book');
+CREATE TRIGGER studio_review AFTER INSERT ON script.scene_review FOR EACH ROW EXECUTE FUNCTION workspace.studio_changed('book');
+CREATE TRIGGER studio_analysis AFTER INSERT ON script.episode_analysis FOR EACH ROW EXECUTE FUNCTION workspace.studio_changed('analysis');
+CREATE TRIGGER studio_index AFTER INSERT OR UPDATE OF ready ON workspace.script_evidence_index FOR EACH ROW EXECUTE FUNCTION workspace.studio_changed('book');

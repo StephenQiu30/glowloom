@@ -63,6 +63,14 @@ func EpisodeLines(ep Episode, text string) ([]SourceLine, error) {
 	if err != nil {
 		return nil, err
 	}
+	return AnalyzeEpisodeBody(ep, body)
+}
+
+// AnalyzeEpisodeBody consumes a single span of a verified, already decoded book.
+func AnalyzeEpisodeBody(ep Episode, body string) ([]SourceLine, error) {
+	if ep.Start < 0 || ep.End-ep.Start != utf8.RuneCountInString(body) {
+		return nil, ErrInvalidSpan
+	}
 	lines := []SourceLine{}
 	offset := ep.Start
 	for raw := range strings.SplitAfterSeq(body, "\n") {

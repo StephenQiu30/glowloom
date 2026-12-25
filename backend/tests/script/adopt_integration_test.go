@@ -2,15 +2,19 @@ package script_test
 
 import (
 	"errors"
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 
 	agentwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/agent"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/evidence"
 	evidencepg "github.com/StephenQiu30/glowloom-server/backend/internal/creation/evidence/adapter/postgres"
+	scriptpg "github.com/StephenQiu30/glowloom-server/backend/internal/creation/script/adapter/postgres"
 	app "github.com/StephenQiu30/glowloom-server/backend/internal/creation/script/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/script/domain"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/taskruntime"
@@ -189,8 +193,57 @@ func TestProjectEvidenceLocatesTwoAdoptedEpisodes(t *testing.T) {
 	var job taskruntime.Job
 	ref := evidencepg.ScriptIndexRequest{ActorID: actor.ID, OrgID: actor.OrgID, ProjectID: project, VersionID: saved.VersionID}
 	require.NoError(t, db.Raw("SELECT kind,business_id,reference FROM infra.task_work WHERE kind=? AND business_id=?", evidencepg.ScriptIndexTask, ref.BusinessID()).Scan(&job).Error)
+	// Force a failure on the second episode. The first checkpoint must survive.
+	writes := 0
+	require.NoError(t, db.Callback().Create().Before("gorm:create").Register("test:interrupt", func(tx *gorm.DB) {
+		if tx.Statement.Schema != nil && tx.Statement.Schema.Table == "script.episode_analysis" {
+			writes++
+			if writes == 2 {
+				_ = tx.AddError(errors.New("worker interrupted"))
+			}
+		}
+	}))
+	_, err = agentwire.EvidenceIndexHandler(db, objects)(ctx, job)
+	require.Error(t, err)
+	var before, after string
+	check := func(dest *string) {
+		require.NoError(t, db.Raw("SELECT xmin::text FROM script.episode_analysis WHERE project_id=? AND episode_id=?", project, formal.Episodes[0].ID).Row().Scan(dest))
+	}
+	check(&before)
+	require.NoError(t, db.Callback().Create().Remove("test:interrupt"))
+	progress, err := scriptpg.CurrentBookProgress(db, project)
+	require.NoError(t, err)
+	require.Equal(t, scriptpg.BookProgress{Version: saved.VersionID, Total: 2, Parsed: 1}, progress)
+	writes = 0
+	require.NoError(t, db.Callback().Create().Before("gorm:create").Register("test:chunks", func(tx *gorm.DB) {
+		if tx.Statement.Table == "script_evidence_chunk" {
+			writes++
+			if writes == 2 {
+				_ = tx.AddError(errors.New("interrupted source"))
+			}
+		}
+	}))
+	_, err = agentwire.EvidenceIndexHandler(db, objects)(ctx, job)
+	require.Error(t, err)
+	require.NoError(t, db.Callback().Create().Remove("test:chunks"))
+	staged, err := evidencepg.StagedSources(db, ref)
+	require.NoError(t, err)
+	require.Len(t, staged, 1)
+	hidden, err := evidencepg.Search(db, project, evidence.Query{Text: "戒指", EpisodeID: &formal.Episodes[0].ID, Kinds: []string{"episode_passage"}})
+	require.NoError(t, err)
+	require.Empty(t, hidden.Items)
+
 	_, err = agentwire.EvidenceIndexHandler(db, objects)(ctx, job)
 	require.NoError(t, err)
+	check(&after)
+	require.Equal(t, before, after)
+	for _, ep := range formal.Episodes {
+		lines, err := store.AnalyzedLines(ctx, scriptActor(actor), ep, domain.ContentSHA([]byte(whole)), whole)
+		require.NoError(t, err)
+		expected, err := domain.EpisodeLines(ep, whole)
+		require.NoError(t, err)
+		require.Equal(t, expected, lines)
+	}
 	for i, expected := range [][]string{{firstText}, {secondText, lastText}} {
 		scoped := formal.Episodes[i].ID
 		result, err := evidencepg.Search(db, project, evidence.Query{Text: "戒指", EpisodeID: &scoped, Kinds: []string{"episode_passage"}})
@@ -221,4 +274,74 @@ func TestProjectEvidenceLocatesTwoAdoptedEpisodes(t *testing.T) {
 	browse.Text = "戒指"
 	_, err = evidencepg.Search(db, project, browse)
 	require.ErrorIs(t, err, evidence.ErrInvalid)
+}
+
+func TestLongBookAnalysisResumesAtEpisode61(t *testing.T) {
+	db, owner := scriptTestDB(t)
+	actor, project := scriptActorProject(t, owner)
+	store := scriptStore(db)
+	ctx := t.Context()
+	objects := &sourceObjects{data: make(map[string][]byte)}
+	sources := app.NewSourceService(store, objects, time.Now)
+	_, in := sourceCommand()
+	const total = 120
+	body := "第一场 车站\n小雨：你到了吗？\n旁白：天亮了。\n" + strings.Repeat("雨滴划过玻璃，灯光逐渐亮起。💧\n", 64)
+	size := len([]rune(body))
+	in.ProjectID = project
+	in.Sources[0].Status = domain.SourceStatusReady
+	in.Sources[0].Document.Content[0].Content[0].Text = strings.Repeat(body, total)
+	saved, err := sources.Write(ctx, scriptActor(actor), in)
+	require.NoError(t, err)
+	boundaries := make([]domain.EpisodeBoundary, total)
+	for i := range boundaries {
+		boundaries[i] = domain.EpisodeBoundary{SeqNo: i + 1, Title: fmt.Sprintf("第%d集", i+1), Start: i * size, End: (i + 1) * size}
+	}
+	formal, err := store.ConfirmSplit(ctx, scriptActor(actor), app.SplitCommand{ProjectID: project, VersionID: saved.VersionID, Key: uuid.New(), RequestID: uuid.New(), ExpectedRevision: 1, CandidateSetID: saved.SplitSetID, Boundaries: boundaries}, time.Now().UTC())
+	require.NoError(t, err)
+	_, err = app.NewAdoptService(store, time.Now).Adopt(ctx, scriptActor(actor), app.AdoptCommand{ProjectID: project, VersionID: saved.VersionID, Key: uuid.New(), RequestID: uuid.New(), ExpectedRevision: formal.ScriptRevision, ExpectedSplitRevision: formal.SplitRevision})
+	require.NoError(t, err)
+	ref := evidencepg.ScriptIndexRequest{ActorID: actor.ID, OrgID: actor.OrgID, ProjectID: project, VersionID: saved.VersionID}
+	var job taskruntime.Job
+	require.NoError(t, db.Raw("SELECT kind,business_id,reference FROM infra.task_work WHERE kind=? AND business_id=?", evidencepg.ScriptIndexTask, ref.BusinessID()).Scan(&job).Error)
+	count := 0
+	require.NoError(t, db.Callback().Create().Before("gorm:create").Register("test:interrupt61", func(tx *gorm.DB) {
+		if tx.Statement.Schema != nil && tx.Statement.Schema.Table == "script.episode_analysis" {
+			count++
+			if count == 61 {
+				_ = tx.AddError(errors.New("worker stopped"))
+			}
+		}
+	}))
+	_, err = agentwire.EvidenceIndexHandler(db, objects)(ctx, job)
+	require.ErrorContains(t, err, "worker stopped")
+	progress, err := scriptpg.CurrentBookProgress(db, project)
+	require.NoError(t, err)
+	require.Equal(t, 60, progress.Parsed)
+	require.Equal(t, total, progress.Total)
+	_, err = agentwire.EvidenceIndexHandler(db, objects)(ctx, job)
+	require.NoError(t, err)
+	require.Equal(t, total+1, count)
+	rows, err := scriptpg.AnalysisForVersion(db, project, saved.VersionID)
+	require.NoError(t, err)
+	require.Len(t, rows, total)
+	for _, row := range rows {
+		require.Equal(t, 1, row.Headings)
+		require.Equal(t, 2, row.Speeches)
+		require.Equal(t, 64, row.Actions)
+	}
+
+	// Simulate a previously indexed edition with one missing episode checkpoint.
+	require.NoError(t, owner.Exec("DELETE FROM script.episode_analysis WHERE project_id=? AND episode_id=?", project, formal.Episodes[0].ID).Error)
+	result, err := evidencepg.SearchWithScriptIndex(ctx, db, actor.ID, actor.OrgID, project, evidence.Query{Text: "第1集", Kinds: []string{"episode"}})
+	require.NoError(t, err)
+	require.False(t, result.ScriptIndexPending)
+	ref.AnalysisOnly = true
+	var repair taskruntime.Job
+	require.NoError(t, db.Raw("SELECT kind,business_id,reference FROM infra.task_work WHERE kind=? AND business_id=?", evidencepg.ScriptIndexTask, ref.BusinessID()).Scan(&repair).Error)
+	_, err = agentwire.EvidenceIndexHandler(db, objects)(ctx, repair)
+	require.NoError(t, err)
+	progress, err = scriptpg.CurrentBookProgress(db, project)
+	require.NoError(t, err)
+	require.Equal(t, total, progress.Parsed)
+	require.Equal(t, total+2, count)
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import { useStudioEvents } from "./use-studio-events";
 import useSWR from "swr";
 import { listProjectOperations } from "@/api/operations";
 import { getScriptWorkspace } from "@/api/script";
@@ -57,7 +58,10 @@ async function readCoverage(pid: string) {
   const { state } = await getScriptWorkspace({ pid });
   if (state?.project_id !== pid) throw new Error("invalid_receipt");
   if (!state.adopted_version_id)
-    return state.draft_version_id ? "剧本待采用" : null;
+    return {
+      version: null,
+      text: state.draft_version_id ? "剧本待采用" : null,
+    };
   const page = await queryScriptOccurrences({ pid }, { queue: true, limit: 1 });
   const c = page.coverage;
   if (
@@ -67,15 +71,18 @@ async function readCoverage(pid: string) {
     c.verified == null
   )
     throw new Error("invalid_receipt");
-  return [
-    `全剧已核对 ${c.verified}/${c.scenes} 场`,
-    c.missing_structures?.length &&
-      `${c.missing_structures.length} 集待确认结构`,
-    c.failed && `${c.failed} 场核对失败`,
-    c.unassigned && `${c.unassigned} 行未归场`,
-  ]
-    .filter(Boolean)
-    .join(" · ");
+  return {
+    version: page.script_version_id,
+    text: [
+      `全剧已核对 ${c.verified}/${c.scenes} 场`,
+      c.missing_structures?.length &&
+        `${c.missing_structures.length} 集待确认结构`,
+      c.failed && `${c.failed} 场核对失败`,
+      c.unassigned && `${c.unassigned} 行未归场`,
+    ]
+      .filter(Boolean)
+      .join(" · "),
+  };
 }
 
 export function StudioProgress({
@@ -108,6 +115,8 @@ export function StudioProgress({
       errorRetryCount: 2,
     },
   );
+  const stream = useStudioEvents(owner, pid, canvas, tasks.mutate, book.mutate);
+  if (stream?.denied) return <p role="status">制作状态暂不可用</p>;
   const t = tasks.data;
   const statuses =
     t &&
@@ -121,7 +130,11 @@ export function StudioProgress({
       .filter(Boolean)
       .join(" · ");
   const summary = [
-    book.error ? "剧本进度暂不可用" : book.data,
+    !book.error &&
+      stream?.parsed &&
+      stream.parsed.version === book.data?.version &&
+      stream.parsed.text,
+    book.error ? "剧本进度暂不可用" : book.data?.text,
     tasks.error
       ? "制作进度暂不可用"
       : statuses && `${canvas ? "本画布" : "项目"}最近 12 笔内 · ${statuses}`,

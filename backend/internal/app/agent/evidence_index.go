@@ -18,37 +18,50 @@ import (
 
 // EvidenceIndexHandler extracts only the current adopted script's verified text.
 func EvidenceIndexHandler(db *gorm.DB, objects script.PrivateObjects) taskruntime.Handler {
-	sources := script.NewSourceService(sourceStore(db), objects, time.Now)
+	store := sourceStore(db)
+	sources := script.NewSourceService(store, objects, time.Now)
 	return taskruntime.WithReference(15*time.Minute, func(ctx context.Context, job taskruntime.Job, ref evidencepg.ScriptIndexRequest) error {
 		if job.BusinessID != ref.BusinessID() || ref.ProjectID == uuid.Nil || ref.OrgID == uuid.Nil ||
 			ref.ActorID == uuid.Nil || ref.VersionID == uuid.Nil {
 			return errors.New("invalid script evidence job")
 		}
-		pending, err := evidencepg.PendingScriptIndex(db.WithContext(ctx), ref.ProjectID)
+		lookup := evidencepg.PendingScriptIndex
+		if ref.AnalysisOnly {
+			lookup = evidencepg.PendingAnalysis
+		}
+		pending, err := lookup(db.WithContext(ctx), ref.ProjectID)
 		if err != nil || pending != ref.VersionID {
 			return err
 		}
 		actor := script.Actor{ID: ref.ActorID, OrgID: ref.OrgID}
-		var chunks []evidencepg.ScriptChunk
-		err = sources.VisitAdoptedSourceText(ctx, actor, ref.ProjectID, ref.VersionID, func(source uuid.UUID, plain string) {
-			chunks = append(chunks, evidencepg.ScriptChunks(ref, source, plain)...)
-		})
-		if errors.Is(err, script.ErrConflict) || errors.Is(err, script.ErrNotFound) {
-			// The durable current-version check also runs before activation.
+		save := func(chunks []evidencepg.ScriptChunk, finish bool) error {
+			return db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+				_, err := scopewire.ProvideWorkerProjectContentAccess(tx).Authorize(ctx, identity.Principal{ID: ref.ActorID, OrgID: ref.OrgID}, ref.ProjectID, false)
+				if err != nil {
+					return err
+				}
+				return evidencepg.SaveScriptIndexStep(tx, ref, chunks, finish)
+			})
+		}
+		text, err := sources.VersionText(ctx, actor, ref.ProjectID, ref.VersionID)
+		if err == nil {
+			err = store.AnalyzeBook(ctx, actor, ref.ProjectID, ref.VersionID, text)
+		}
+		if err == nil && !ref.AnalysisOnly {
+			var done map[uuid.UUID]bool
+			done, err = evidencepg.StagedSources(db.WithContext(ctx), ref)
+			if err == nil {
+				err = sources.VisitAdoptedSourceText(ctx, actor, ref.ProjectID, ref.VersionID, done, func(source uuid.UUID, plain string) error {
+					return save(evidencepg.ScriptChunks(ref, source, plain), false)
+				})
+			}
+		}
+		if err == nil && !ref.AnalysisOnly {
+			err = save(nil, true)
+		}
+		if errors.Is(err, script.ErrConflict) || errors.Is(err, script.ErrNotFound) || errors.Is(err, workspacesource.ErrProjectNotFound) || errors.Is(err, workspacesource.ErrScopeNotFound) {
 			return nil
 		}
-		if err != nil {
-			return err
-		}
-		return db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-			_, err := scopewire.ProvideWorkerProjectContentAccess(tx).Authorize(ctx, identity.Principal{ID: ref.ActorID, OrgID: ref.OrgID}, ref.ProjectID, false)
-			if errors.Is(err, workspacesource.ErrProjectNotFound) || errors.Is(err, workspacesource.ErrScopeNotFound) {
-				return nil
-			}
-			if err != nil {
-				return err
-			}
-			return evidencepg.PublishScriptIndex(tx, ref, chunks)
-		})
+		return err
 	})
 }

@@ -24,6 +24,7 @@ GRANT SELECT,INSERT ON TABLE workspace.project_memory_revision TO glowloom_app;
 CREATE TABLE workspace.script_evidence_index (
     project_id uuid NOT NULL REFERENCES workspace.project(id) ON DELETE CASCADE,
     version_id uuid NOT NULL,
+    ready boolean NOT NULL DEFAULT true,
     PRIMARY KEY (project_id,version_id)
 );
 CREATE TABLE workspace.script_evidence_chunk (
@@ -37,6 +38,7 @@ CREATE TABLE workspace.script_evidence_chunk (
     PRIMARY KEY (project_id,version_id,source_id,part),
     FOREIGN KEY (project_id,version_id) REFERENCES workspace.script_evidence_index(project_id,version_id) ON DELETE CASCADE
 );
+GRANT UPDATE(ready) ON workspace.script_evidence_index TO glowloom_app;
 GRANT SELECT,INSERT,DELETE ON workspace.script_evidence_index TO glowloom_app;
 GRANT SELECT,INSERT ON workspace.script_evidence_chunk TO glowloom_app;
 
@@ -199,7 +201,8 @@ WITH adopted_script AS NOT MATERIALIZED (
         c.start_pos,c.end_pos,CASE WHEN c.part IS NULL THEN '' ELSE 'character' END,false,s.id::text
     FROM adopted_script v
     JOIN script.script_source s ON s.project_id=v.project_id AND s.org_id=v.org_id AND s.id=ANY(v.source_ids) AND s.status IN ('ready','completed')
-    LEFT JOIN workspace.script_evidence_chunk c ON c.project_id=s.project_id AND c.version_id=v.id AND c.source_id=s.id
+    LEFT JOIN workspace.script_evidence_index ix ON ix.project_id=s.project_id AND ix.version_id=v.id AND ix.ready
+    LEFT JOIN workspace.script_evidence_chunk c ON c.project_id=s.project_id AND c.version_id=ix.version_id AND c.source_id=s.id
     UNION ALL
     SELECT s.project_id,'project_text',s.id,v.asset_revision,l.id,c.part,v.title,c.body,'',
         c.start_pos::bigint,c.end_pos::bigint,'character',false,v.id::text
@@ -223,7 +226,8 @@ WITH adopted_script AS NOT MATERIALIZED (
             cut.lo AS start_pos,cut.hi AS end_pos,
             substring(c.body FROM (cut.lo-source."start"-c.start_pos+1)::integer FOR (cut.hi-cut.lo)::integer) AS body
         FROM jsonb_to_recordset(v.source_spans) AS source(source_id uuid,position integer,"start" bigint,"end" bigint)
-        JOIN workspace.script_evidence_chunk c ON c.project_id=v.project_id AND c.version_id=v.id AND c.source_id=source.source_id
+        JOIN workspace.script_evidence_index ix ON ix.project_id=v.project_id AND ix.version_id=v.id AND ix.ready
+        JOIN workspace.script_evidence_chunk c ON c.project_id=v.project_id AND c.version_id=ix.version_id AND c.source_id=source.source_id
         CROSS JOIN LATERAL (SELECT greatest(e.span_start,source."start"+c.start_pos) AS lo,
             least(e.span_end,source."end",source."start"+c.end_pos) AS hi) cut
         WHERE cut.lo < cut.hi
@@ -274,3 +278,19 @@ SELECT project_id,kind,id,revision,parent_id,part,title,coalesce(body,'') AS exc
 FROM source_rows;
 
 GRANT SELECT ON workspace.current_project_evidence TO glowloom_app;
+
+-- Immutable derived candidates. Only offsets and types, never a second script copy.
+CREATE TABLE script.episode_analysis (
+    project_id uuid NOT NULL REFERENCES workspace.project(id) ON DELETE CASCADE,
+    version_id uuid NOT NULL,
+    episode_id uuid NOT NULL,
+    source_hash text NOT NULL CHECK (length(source_hash)=64),
+    span_start integer NOT NULL,
+    span_end integer NOT NULL CHECK (span_end>span_start),
+    lines jsonb NOT NULL CHECK (jsonb_typeof(lines)='array'),
+    headings integer NOT NULL,
+    speeches integer NOT NULL,
+    actions integer NOT NULL,
+    PRIMARY KEY(project_id,version_id,episode_id)
+);
+GRANT SELECT,INSERT ON script.episode_analysis TO glowloom_app;

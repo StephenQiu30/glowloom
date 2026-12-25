@@ -17,15 +17,20 @@ const ScriptIndexTask = "script.evidence_index"
 
 // ScriptIndexRequest carries only the exact adopted version and its initiator.
 type ScriptIndexRequest struct {
-	ActorID   uuid.UUID `json:"actor_id"`
-	OrgID     uuid.UUID `json:"org_id"`
-	ProjectID uuid.UUID `json:"project_id"`
-	VersionID uuid.UUID `json:"version_id"`
+	AnalysisOnly bool      `json:"analysis_only,omitempty"`
+	ActorID      uuid.UUID `json:"actor_id"`
+	OrgID        uuid.UUID `json:"org_id"`
+	ProjectID    uuid.UUID `json:"project_id"`
+	VersionID    uuid.UUID `json:"version_id"`
 }
 
 // BusinessID is stable per immutable version and initiator.
 func (r ScriptIndexRequest) BusinessID() string {
-	return r.VersionID.String() + "/" + r.ActorID.String()
+	key := r.VersionID.String() + "/" + r.ActorID.String()
+	if r.AnalysisOnly {
+		return key + "/analysis"
+	}
+	return key
 }
 
 // ScheduleScriptIndex inserts an idempotent task without blocking for object reads.
@@ -44,9 +49,15 @@ func SearchWithScriptIndex(ctx context.Context, tx *gorm.DB, actor, org, project
 	if err != nil {
 		return evidence.Result{}, err
 	}
+	result.ScriptIndexPending = version != uuid.Nil
+	if version == uuid.Nil {
+		version, err = PendingAnalysis(tx, project)
+		if err != nil {
+			return evidence.Result{}, err
+		}
+	}
 	if version != uuid.Nil {
-		result.ScriptIndexPending = true
-		if err := ScheduleScriptIndex(ctx, tx, ScriptIndexRequest{ActorID: actor, OrgID: org, ProjectID: project, VersionID: version}, time.Now()); err != nil {
+		if err := ScheduleScriptIndex(ctx, tx, ScriptIndexRequest{ActorID: actor, OrgID: org, ProjectID: project, VersionID: version, AnalysisOnly: !result.ScriptIndexPending}, time.Now()); err != nil {
 			return evidence.Result{}, err
 		}
 	}
@@ -59,7 +70,7 @@ func PendingScriptIndex(tx *gorm.DB, project uuid.UUID) (uuid.UUID, error) {
 	err := tx.Table("script.project_state AS s").
 		Select("s.adopted_version_id").
 		Where("s.project_id = ? AND s.adopted_version_id IS NOT NULL", project).
-		Where("NOT EXISTS (SELECT 1 FROM workspace.script_evidence_index i WHERE i.project_id = s.project_id AND i.version_id = s.adopted_version_id)").
+		Where("NOT EXISTS (SELECT 1 FROM workspace.script_evidence_index i WHERE i.project_id = s.project_id AND i.version_id = s.adopted_version_id AND i.ready)").
 		Scan(&row).Error
 	return row.AdoptedVersionID, err
 }
@@ -96,32 +107,55 @@ func walkTextChunks(plain string, yield func(part, start, end int, body string))
 }
 
 type scriptEvidenceIndexRow struct {
+	Ready     bool      `gorm:"column:ready"`
 	ProjectID uuid.UUID `gorm:"column:project_id"`
 	VersionID uuid.UUID `gorm:"column:version_id"`
 }
 
 func (scriptEvidenceIndexRow) TableName() string { return "workspace.script_evidence_index" }
 
-// PublishScriptIndex activates a complete batch atomically under the owning
-// project lock. A duplicate batch cannot overwrite current or newer content.
-func PublishScriptIndex(tx *gorm.DB, r ScriptIndexRequest, chunks []ScriptChunk) error {
-	var present int
-	head := tx.Table("script.project_state").Select("1").
-		Where("project_id = ? AND org_id = ? AND adopted_version_id = ?", r.ProjectID, r.OrgID, r.VersionID).
-		Scan(&present)
-	if head.Error != nil || head.RowsAffected == 0 {
-		return head.Error
+// StagedSources returns completed source transactions only. A partial batch
+// remains invisible to both human and agent evidence queries.
+func StagedSources(tx *gorm.DB, r ScriptIndexRequest) (map[uuid.UUID]bool, error) {
+	var ids []uuid.UUID
+	err := tx.Table("workspace.script_evidence_chunk").Where("project_id=? AND version_id=? AND part=1", r.ProjectID, r.VersionID).Pluck("source_id", &ids).Error
+	done := map[uuid.UUID]bool{}
+	for _, id := range ids {
+		done[id] = true
 	}
-	activated := tx.Clauses(clause.OnConflict{DoNothing: true}).
-		Create(&scriptEvidenceIndexRow{ProjectID: r.ProjectID, VersionID: r.VersionID})
-	if activated.Error != nil || activated.RowsAffected == 0 {
-		return activated.Error
+	return done, err
+}
+
+// SaveScriptIndexStep commits one whole source, or atomically publishes the
+// version after the authoritative manifest has been exhausted.
+func SaveScriptIndexStep(tx *gorm.DB, r ScriptIndexRequest, chunks []ScriptChunk, finish bool) error {
+	pending, err := PendingScriptIndex(tx, r.ProjectID)
+	if err != nil || pending != r.VersionID {
+		return err
 	}
-	if len(chunks) > 0 {
-		if err := tx.Table("workspace.script_evidence_chunk").Clauses(clause.OnConflict{DoNothing: true}).CreateInBatches(chunks, 128).Error; err != nil {
-			return err
+	row := scriptEvidenceIndexRow{ProjectID: r.ProjectID, VersionID: r.VersionID}
+	if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&row).Error; err != nil {
+		return err
+	}
+	if !finish {
+		if len(chunks) == 0 {
+			return nil
 		}
+		return tx.Table("workspace.script_evidence_chunk").Clauses(clause.OnConflict{DoNothing: true}).CreateInBatches(chunks, 128).Error
 	}
-	return tx.Where("project_id = ? AND version_id <> ?", r.ProjectID, r.VersionID).
-		Delete(&scriptEvidenceIndexRow{}).Error
+	if err := tx.Model(&scriptEvidenceIndexRow{}).Where("project_id=? AND version_id=?", r.ProjectID, r.VersionID).Update("ready", true).Error; err != nil {
+		return err
+	}
+	return tx.Where("project_id = ? AND version_id <> ?", r.ProjectID, r.VersionID).Delete(&scriptEvidenceIndexRow{}).Error
+}
+
+// PendingAnalysis locates older indexed books that predate episode checkpoints.
+func PendingAnalysis(tx *gorm.DB, project uuid.UUID) (uuid.UUID, error) {
+	var row struct{ AdoptedVersionID uuid.UUID }
+	err := tx.Table("script.project_state s").Select("s.adopted_version_id").
+		Joins("JOIN workspace.script_evidence_index i ON i.project_id=s.project_id AND i.version_id=s.adopted_version_id AND i.ready").
+		Where("s.project_id=?", project).
+		Where("(SELECT count(*) FROM script.episode_analysis a WHERE a.project_id=s.project_id AND a.version_id=s.adopted_version_id) < (SELECT jsonb_array_length(c.episodes) FROM script.split_confirmation c WHERE c.project_id=s.project_id AND c.version_id=s.adopted_version_id ORDER BY c.revision DESC LIMIT 1)").
+		Scan(&row).Error
+	return row.AdoptedVersionID, err
 }
