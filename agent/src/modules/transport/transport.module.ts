@@ -35,9 +35,12 @@ export class TransportModule {
     const includeGateway = options.includeGateway ?? true;
     return {
       module: TransportModule,
-      imports: [
-        options.gatewayModule ?? GatewayModule.register(options.gateway ?? {}),
-      ],
+      imports: includeGateway
+        ? [
+            options.gatewayModule ??
+              GatewayModule.register(options.gateway ?? {}),
+          ]
+        : [],
       controllers: [
         HealthController,
         AgentRuntimeHttpController,

@@ -3,7 +3,7 @@ import type {Api, Model} from '@earendil-works/pi-ai';
 import type {Storage} from '@earendil-works/pi-durable';
 import type {RunIdentityHeaders} from '../../infrastructure/go-business/run-identity.types.js';
 import type {DomainExpert} from '../skill/skill-domains.loader.js';
-import type {GatewayOrchestratorService} from '../gateway/gateway-orchestrator.service.js';
+import type {GatewayOrchestratorLike} from '../gateway/gateway.types.js';
 import type {CreateGatewayModelOptions} from '../gateway/gateway.types.js';
 import type {ReasoningEffort} from '../reasoning/reasoning.types.js';
 import {
@@ -69,7 +69,7 @@ export class CanvasNodeExecutionError extends Error {
 
 export interface AgentTeam {
   snapshotPrompts(): Promise<PromptSnapshot>;
-  attachGatewayOrchestrator?(orchestrator: GatewayOrchestratorService): void;
+  attachGatewayOrchestrator?(orchestrator: GatewayOrchestratorLike): void;
   attachStorageFactory?(
     factory: (partitionKey: string) => Promise<Storage>,
   ): void;
@@ -91,12 +91,12 @@ export interface AgentTeam {
 }
 
 export function createAgentTeam(options: AgentTeamOptions): AgentTeam {
-  let gatewayOrchestrator: GatewayOrchestratorService | undefined;
+  let gatewayOrchestrator: GatewayOrchestratorLike | undefined;
   let storageFactory: ((partitionKey: string) => Promise<Storage>) | undefined;
 
   return {
     snapshotPrompts: () => options.prompts.snapshot(),
-    attachGatewayOrchestrator(orchestrator: GatewayOrchestratorService) {
+    attachGatewayOrchestrator(orchestrator: GatewayOrchestratorLike) {
       gatewayOrchestrator = orchestrator;
     },
     attachStorageFactory(factory: (partitionKey: string) => Promise<Storage>) {

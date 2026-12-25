@@ -6,7 +6,7 @@ import {
   FastifyAdapter,
   type NestFastifyApplication,
 } from '@nestjs/platform-fastify';
-import {AppModule} from './app.module.js';
+import {AppModule, type RemoteGatewayConfig} from './app.module.js';
 import {GatewayAppModule} from './gateway-app.module.js';
 import {BusinessApproval} from './infrastructure/go-business/approval.client.js';
 import {loadConfig, loadGatewayConfig} from './config/agent.config.js';
@@ -39,16 +39,15 @@ import {SkillRegistry} from './modules/skill/skill-definition.loader.js';
 import {ContextMemoryRepository} from './modules/context/context-memory.repository.js';
 import {ContextCompactorService} from './modules/context/context-compactor.service.js';
 import {TokenBudgetService} from './modules/context/token-budget.service.js';
-import {GatewayOrchestratorService} from './modules/gateway/gateway-orchestrator.service.js';
+import {
+  GATEWAY_ORCHESTRATOR_TOKEN,
+  type GatewayOrchestratorLike,
+} from './modules/gateway/gateway.types.js';
 import {createModels} from '@earendil-works/pi-ai/models';
 import {createGlowloomModelsProvider} from './modules/harness/gateway-models.adapter.js';
 import {createSubagentExtension} from './modules/harness/glowloom-extensions.factory.js';
 import {PiHarnessPoolService} from './modules/harness/pi-harness-pool.service.js';
-import {PiHarnessService} from './modules/harness/pi-harness.service.js';
-import {
-  openPrismaHarnessStorage,
-  PrismaHarnessStorageRepository,
-} from './modules/harness/prisma-harness-storage.repository.js';
+import {PrismaHarnessStorageRepository} from './modules/harness/prisma-harness-storage.repository.js';
 import {ToolPolicyService} from './modules/tool-calling/tool-policy.service.js';
 
 export interface AgentHttpServer {
@@ -260,6 +259,7 @@ export async function startAgentHttpServer(options: {
   skills?: SkillModuleOptions;
   prisma?: PrismaModuleOptions;
   gateway?: GatewayModuleOptions;
+  remoteGateway?: RemoteGatewayConfig;
   includeGateway?: boolean;
   directCreation?: DirectCreationAdmission;
   startupSignal?: AbortSignal;
@@ -275,6 +275,7 @@ export async function startAgentHttpServer(options: {
       ...(options.skills ? {skills: options.skills} : {}),
       ...(options.prisma ? {prisma: options.prisma} : {}),
       ...(options.gateway ? {gateway: options.gateway} : {}),
+      ...(options.remoteGateway ? {remoteGateway: options.remoteGateway} : {}),
       ...(options.includeGateway !== undefined
         ? {includeGateway: options.includeGateway}
         : {}),
@@ -380,7 +381,16 @@ export async function bootstrapAgentProcess(
     if (closing) return;
 
     dbBundle = createPrismaDatabaseBundle(config.dbDsn, config.poolMax);
-    if (config.redisUrl) {
+    const includeLocalGateway = config.role !== 'agent';
+    const remoteGateway: RemoteGatewayConfig | undefined =
+      config.aiGatewayOrigin
+        ? {
+            origin: config.aiGatewayOrigin,
+            serviceToken: config.aiGatewayServiceToken ?? config.serviceToken,
+          }
+        : undefined;
+    const needsLocalGateway = includeLocalGateway || !remoteGateway;
+    if (config.redisUrl && needsLocalGateway) {
       quotaRedis = createRedisClient(config.redisUrl);
       quotaRedis.on('error', err => {
         logger.warn({err: err.message}, 'gateway quota redis error');
@@ -429,7 +439,9 @@ export async function bootstrapAgentProcess(
     });
 
     service = session;
-    const gatewayBusinessBridge = createGatewayBusinessBridge(businessHttp);
+    const gatewayBusinessBridge = needsLocalGateway
+      ? createGatewayBusinessBridge(businessHttp)
+      : undefined;
     httpServer = await startAgentHttpServer({
       prompts,
       service,
@@ -437,16 +449,25 @@ export async function bootstrapAgentProcess(
       directCreation: businessHttp.executeDirectCreation.bind(businessHttp),
       httpHost: config.httpHost,
       httpPort: config.httpPort,
-      includeGateway: config.role !== 'agent',
+      includeGateway: includeLocalGateway,
+      ...(remoteGateway ? {remoteGateway} : {}),
       prisma: {bundle: dbBundle, ownsBundle: false},
-      gateway: {
-        ...(quotaRedis ? {redis: quotaRedis} : {}),
-        prisma: dbBundle.db,
-        businessBridge: gatewayBusinessBridge,
-      },
+      ...(needsLocalGateway
+        ? {
+            gateway: {
+              ...(quotaRedis ? {redis: quotaRedis} : {}),
+              prisma: dbBundle.db,
+              ...(gatewayBusinessBridge
+                ? {businessBridge: gatewayBusinessBridge}
+                : {}),
+            },
+          }
+        : {}),
       startupSignal,
       configureApplication: async nestApp => {
-        const gatewayOrchestrator = nestApp.get(GatewayOrchestratorService);
+        const gatewayOrchestrator = nestApp.get<GatewayOrchestratorLike>(
+          GATEWAY_ORCHESTRATOR_TOKEN,
+        );
         agentTeam.attachGatewayOrchestrator?.(gatewayOrchestrator);
         session.attachGatewayOrchestrator(gatewayOrchestrator);
 
@@ -456,16 +477,15 @@ export async function bootstrapAgentProcess(
             prismaStorage.open(partitionKey),
           );
         }
-        const piHarness = nestApp.get(PiHarnessService);
+        // Configure the session-partitioned Harness pool lazily (zero eager DB
+        // resume at startup; partitions open on demand with idle eviction).
         const piHarnessPool = nestApp.get(PiHarnessPoolService);
-        if (!piHarness.isOpen) {
+        if (!piHarnessPool.isConfigured) {
           const models = createModels();
           const gatewayProvider = createGlowloomModelsProvider(
             gatewayOrchestrator,
             (_modelId, sessionId) => {
-              const bound =
-                piHarnessPool.resolveSessionContext(sessionId) ??
-                piHarness.resolveSessionContext(sessionId);
+              const bound = piHarnessPool.resolveSessionContext(sessionId);
               if (!bound) {
                 throw new Error(
                   `Missing bound GatewayDispatchIdentity for Pi Harness session "${sessionId ?? 'unknown'}"`,
@@ -498,23 +518,7 @@ export async function bootstrapAgentProcess(
             baseExtensions,
             onReport,
           });
-          await piHarness.open({
-            models,
-            registerModel,
-            ...(dbBundle
-              ? {
-                  storageConfig: {
-                    kind: 'factory',
-                    open: () =>
-                      openPrismaHarnessStorage(dbBundle!.db, 'global'),
-                  },
-                }
-              : {}),
-            extensions: baseExtensions,
-            onReport,
-          });
         }
-        session.attachPiHarness(piHarness);
         session.attachPiHarnessPool(piHarnessPool);
         if (dbBundle) {
           session.attachContextMemory(new ContextMemoryRepository(dbBundle.db));
@@ -530,8 +534,11 @@ export async function bootstrapAgentProcess(
     service.startRecovery();
     logger.info(
       {
+        role: config.role,
         http: httpServer.httpAddress,
         businessOrigin: config.businessOrigin,
+        aiGatewayMode: remoteGateway ? 'remote' : 'embedded',
+        ...(remoteGateway ? {aiGatewayOrigin: remoteGateway.origin} : {}),
         skillLocalOverride: config.skillLocalOverride,
         pipelines: pipelines.list().map(p => p.id),
         langfuseEnabled: Boolean(config.langfuse),

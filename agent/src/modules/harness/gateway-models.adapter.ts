@@ -8,8 +8,10 @@ import {
 } from '@earendil-works/pi-ai';
 import type {Provider} from '@earendil-works/pi-ai/models';
 import {AGENT_RUNTIME_DEFAULTS} from '../../config/agent-defaults.config.js';
-import type {GatewayOrchestratorService} from '../gateway/gateway-orchestrator.service.js';
-import type {GatewayDispatchIdentity} from '../gateway/gateway.types.js';
+import type {
+  GatewayDispatchIdentity,
+  GatewayOrchestratorLike,
+} from '../gateway/gateway.types.js';
 import {
   createOrchestratorStreamFn,
   piModelFromKey,
@@ -51,7 +53,7 @@ export interface GlowloomModelsProviderOptions {
 }
 
 export function createGlowloomModelsProvider(
-  orchestrator: GatewayOrchestratorService,
+  orchestrator: Pick<GatewayOrchestratorLike, 'generateText' | 'streamText'>,
   resolveContext: (
     modelId: string,
     sessionId?: string,

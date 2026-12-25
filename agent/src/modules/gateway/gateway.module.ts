@@ -9,6 +9,7 @@ import {GatewayDispatchRepository} from './gateway-dispatch.repository.js';
 import {GatewayOrchestratorService} from './gateway-orchestrator.service.js';
 import {
   GATEWAY_BUSINESS_BRIDGE_TOKEN,
+  GATEWAY_ORCHESTRATOR_TOKEN,
   GATEWAY_REDIS_TOKEN,
   type GatewayBusinessBridge,
 } from './gateway.types.js';
@@ -34,6 +35,10 @@ export class GatewayModule {
       RouteSelectorService,
       UsageNormalizerService,
       GatewayOrchestratorService,
+      {
+        provide: GATEWAY_ORCHESTRATOR_TOKEN,
+        useExisting: GatewayOrchestratorService,
+      },
     ];
 
     if (options.serviceToken) {
@@ -72,6 +77,7 @@ export class GatewayModule {
       exports: [
         PiCatalogService,
         GatewayOrchestratorService,
+        GATEWAY_ORCHESTRATOR_TOKEN,
         ProviderFactoryService,
         RouteSelectorService,
         UsageNormalizerService,

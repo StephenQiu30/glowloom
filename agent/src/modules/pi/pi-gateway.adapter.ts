@@ -8,9 +8,9 @@ import {
   type Model,
 } from '@earendil-works/pi-ai';
 import {runIdentifier} from '../../infrastructure/identity/run-identifier.helper.js';
-import type {GatewayOrchestratorService} from '../gateway/gateway-orchestrator.service.js';
 import type {
   GatewayDispatchIdentity,
+  GatewayOrchestratorLike,
   GatewayToolSpec,
 } from '../gateway/gateway.types.js';
 import type {ReasoningEffort} from '../reasoning/reasoning.types.js';
@@ -112,7 +112,7 @@ export function piModelFromKey(modelKey: string): Model<'glowloom-gateway'> {
  * mapping, and exact `SettleDispatch` usage metering.
  */
 export function createOrchestratorStreamFn(
-  orchestrator: GatewayOrchestratorService,
+  orchestrator: Pick<GatewayOrchestratorLike, 'generateText' | 'streamText'>,
   binding: PiGatewayBinding,
 ): StreamFn {
   let stepSeq = 0;
@@ -146,7 +146,7 @@ export function createOrchestratorStreamFn(
 
     stepSeq += 1;
     let nativeMessage: AssistantMessage | undefined;
-    let commonInput: Parameters<GatewayOrchestratorService['generateText']>[0];
+    let commonInput: Parameters<GatewayOrchestratorLike['generateText']>[0];
     try {
       const systemPrompt = getCurrentSystemPrompt(transcript.messages);
       const tools: GatewayToolSpec[] = getCurrentTools(transcript.messages).map(

@@ -310,6 +310,15 @@ export interface GatewayMediaRequest {
   dispatch?: GatewayMediaDispatch;
 }
 
+export interface GatewayOrchestratorLike {
+  generateText(input: GatewayTextInput): Promise<GatewayTextResult>;
+  streamText(input: GatewayTextInput): AsyncGenerator<GatewayStreamFrameEvent>;
+  generateEmbedding(
+    input: GatewayEmbeddingInput,
+  ): Promise<GatewayEmbeddingResult>;
+}
+
 export const DIRECT_CREATION_ADMISSION = Symbol('DIRECT_CREATION_ADMISSION');
 export const GATEWAY_BUSINESS_BRIDGE_TOKEN = Symbol('GATEWAY_BUSINESS_BRIDGE');
 export const GATEWAY_REDIS_TOKEN = Symbol('GATEWAY_REDIS');
+export const GATEWAY_ORCHESTRATOR_TOKEN = Symbol('GATEWAY_ORCHESTRATOR');

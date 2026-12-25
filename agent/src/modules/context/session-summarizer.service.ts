@@ -1,12 +1,18 @@
-import {Injectable} from '@nestjs/common';
+import {Inject, Injectable} from '@nestjs/common';
 import {createHash, randomUUID} from 'node:crypto';
-import {GatewayOrchestratorService} from '../gateway/gateway-orchestrator.service.js';
-import type {GatewayDispatchIdentity} from '../gateway/gateway.types.js';
+import {
+  GATEWAY_ORCHESTRATOR_TOKEN,
+  type GatewayDispatchIdentity,
+  type GatewayOrchestratorLike,
+} from '../gateway/gateway.types.js';
 const SUMMARY_TIMEOUT_MS = 10_000;
 
 @Injectable()
 export class SessionSummarizerService {
-  constructor(private readonly gateway: GatewayOrchestratorService) {}
+  constructor(
+    @Inject(GATEWAY_ORCHESTRATOR_TOKEN)
+    private readonly gateway: Pick<GatewayOrchestratorLike, 'generateText'>,
+  ) {}
 
   async summarizeSessionTranscript(input: {
     identity: GatewayDispatchIdentity;

@@ -59,11 +59,26 @@ type PublicHandler struct {
 	projectMemory          func(context.Context, uuid.UUID) (any, string, error)
 	projectEvidenceVersion func(context.Context, uuid.UUID) (string, error)
 	concurrent             chan struct{}
+	sseConcurrent          chan struct{}
+	sseAuthCheckInterval   time.Duration
 }
+
+const (
+	defaultAgentRPCConcurrency = 128
+	defaultAgentSSEConcurrency = 512
+	defaultSSEAuthCheckPeriod  = 2 * time.Second
+)
 
 // NewPublicHandler injects business authority, project access and the runtime client.
 func NewPublicHandler(store app.BusinessStore, access ProjectAccess, runtime Runtime) *PublicHandler {
-	return &PublicHandler{store: store, access: access, runtime: runtime, concurrent: make(chan struct{}, 64)}
+	return &PublicHandler{
+		store:                store,
+		access:               access,
+		runtime:              runtime,
+		concurrent:           make(chan struct{}, defaultAgentRPCConcurrency),
+		sseConcurrent:        make(chan struct{}, defaultAgentSSEConcurrency),
+		sseAuthCheckInterval: defaultSSEAuthCheckPeriod,
+	}
 }
 
 // WithCanvasAccess injects current access checks for an optional canvas scope.
@@ -102,18 +117,31 @@ func (h *PublicHandler) WithProjectEvidenceVersion(read func(context.Context, uu
 	return h
 }
 
-// Register installs this handler's HTTP routes.
+// Register installs this handler's HTTP routes with isolated concurrency pools
+// so long-lived SSE streams cannot starve short REST RPC endpoints.
 func (h *PublicHandler) Register(g *gin.RouterGroup) {
-	g = g.Group("", func(c *gin.Context) {
-		c.Header("Cache-Control", "no-store")
-		select {
-		case h.concurrent <- struct{}{}:
-			defer func() { <-h.concurrent }()
-			c.Next()
-		default:
-			c.AbortWithStatusJSON(503, gin.H{"code": "agent_busy"})
+	if h.concurrent == nil {
+		h.concurrent = make(chan struct{}, defaultAgentRPCConcurrency)
+	}
+	if h.sseConcurrent == nil {
+		h.sseConcurrent = make(chan struct{}, defaultAgentSSEConcurrency)
+	}
+	limitSlots := func(slots chan struct{}) gin.HandlerFunc {
+		return func(c *gin.Context) {
+			c.Header("Cache-Control", "no-store")
+			select {
+			case slots <- struct{}{}:
+				defer func() { <-slots }()
+				c.Next()
+			default:
+				c.AbortWithStatusJSON(503, gin.H{"code": "agent_busy"})
+			}
 		}
-	})
+	}
+	sse := g.Group("", limitSlots(h.sseConcurrent))
+	sse.GET("/projects/:pid/agent/sessions/:sid/runs/:rid/events", h.Events)
+
+	g = g.Group("", limitSlots(h.concurrent))
 	g.GET("/projects/:pid/agent/episodes/:eid/production", h.GetEpisodeProduction)
 	g.PUT("/projects/:pid/agent/episodes/:eid/production", h.SetEpisodeProduction)
 	g.POST("/projects/:pid/agent/episodes/:eid/storyboard", h.CreateEpisodeStoryboard)
@@ -142,7 +170,6 @@ func (h *PublicHandler) Register(g *gin.RouterGroup) {
 	g.POST("/projects/:pid/agent/sessions/:sid/runs/:rid/inputs", h.SubmitRunInput)
 	g.POST("/projects/:pid/agent/sessions/:sid/runs/:rid/interaction", h.RespondRunInteraction)
 	g.POST("/projects/:pid/agent/sessions/:sid/runs/:rid/commands", h.Command)
-	g.GET("/projects/:pid/agent/sessions/:sid/runs/:rid/events", h.Events)
 	g.GET("/projects/:pid/agent/sessions/:sid/runs/:rid/commands/current", h.ControlStatus)
 	g.GET("/projects/:pid/agent/sessions/:sid/runs", h.Runs)
 	g.GET("/projects/:pid/agent/sessions/:sid/submissions/current", h.CurrentSubmission)
@@ -1107,23 +1134,33 @@ func (h *PublicHandler) Events(c *gin.Context) {
 	scanner := bufio.NewScanner(response.Body)
 	scanner.Buffer(make([]byte, 4096), 8<<20)
 	var frame strings.Builder
-	var frameIsEphemeral bool
+	var frameEvent string
 	var lastAuthCheck time.Time
-	const ephemeralAuthCheckInterval = 500 * time.Millisecond
+	authCheckInterval := h.sseAuthCheckInterval
+	if authCheckInterval <= 0 {
+		authCheckInterval = defaultSSEAuthCheckPeriod
+	}
+	requiresImmediateAuthCheck := func(ev string) bool {
+		return ev == "run.completed" ||
+			ev == "run.failed" ||
+			ev == "run.cancelled" ||
+			strings.HasPrefix(ev, "approval.") ||
+			strings.HasPrefix(ev, "interaction.")
+	}
 	for scanner.Scan() {
 		line := scanner.Text()
 		if frame.Len()+len(line)+1 > 1<<20 {
 			return
 		}
-		if strings.HasPrefix(line, "id:") && strings.HasPrefix(strings.TrimSpace(strings.TrimPrefix(line, "id:")), "ephemeral:") {
-			frameIsEphemeral = true
+		if strings.HasPrefix(line, "event:") {
+			frameEvent = strings.TrimSpace(strings.TrimPrefix(line, "event:"))
 		}
 		frame.WriteString(line)
 		frame.WriteByte('\n')
 		if line != "" {
 			continue
 		}
-		if !frameIsEphemeral || lastAuthCheck.IsZero() || time.Since(lastAuthCheck) >= ephemeralAuthCheckInterval {
+		if lastAuthCheck.IsZero() || requiresImmediateAuthCheck(frameEvent) || time.Since(lastAuthCheck) >= authCheckInterval {
 			if _, err := h.store.ReadAuthority(c.Request.Context(), identityhttp.Principal(c), a.Scope.ProjectID, a.RootRunID); err != nil {
 				return
 			}
@@ -1140,7 +1177,7 @@ func (h *PublicHandler) Events(c *gin.Context) {
 		}
 		c.Writer.Flush()
 		frame.Reset()
-		frameIsEphemeral = false
+		frameEvent = ""
 	}
 }
 

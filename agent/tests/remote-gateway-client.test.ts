@@ -1,0 +1,265 @@
+import http from 'node:http';
+import type {AddressInfo} from 'node:net';
+import type {
+  AssistantMessage,
+  AssistantMessageEvent,
+} from '@earendil-works/pi-ai';
+import {describe, expect, it} from '@jest/globals';
+import {HttpClientService} from '../src/infrastructure/http/http-client.service.js';
+import {startAgentHttpServer} from '../src/main.js';
+import {SessionSummarizerService} from '../src/modules/context/session-summarizer.service.js';
+import {RemoteGatewayClient} from '../src/modules/gateway/remote-gateway.client.js';
+import type {AgentApplication} from '../src/modules/session/session.types.js';
+
+function startMockGatewayServer(token: string) {
+  const seenHeaders: Array<http.IncomingHttpHeaders> = [];
+  const server = http.createServer(async (req, res) => {
+    seenHeaders.push(req.headers);
+    if (
+      req.headers.authorization !== `Bearer ${token}` ||
+      req.headers['x-agent-audience'] !== 'agent'
+    ) {
+      res.writeHead(401, {'content-type': 'application/json'});
+      res.end(JSON.stringify({error: 'unauthorized', message: 'bad token'}));
+      return;
+    }
+    const chunks: Buffer[] = [];
+    for await (const chunk of req)
+      chunks.push(Buffer.from(chunk as Uint8Array));
+
+    if (req.url === '/internal/gateway/text') {
+      res.writeHead(200, {'content-type': 'application/json'});
+      res.end(
+        JSON.stringify({
+          dispatch_id: 'disp-1',
+          attempt_id: 'att-1',
+          provider_request_id: 'prov-1',
+          text: '{"schemaVersion":1,"text":"summary ok"}',
+          reasoning: 'brief thought',
+          tool_calls: [],
+          finish_reason: 'stop',
+          usage: {
+            input_tokens: 120,
+            cached_input_tokens: 20,
+            cache_write_tokens: 0,
+            output_tokens: 30,
+            reasoning_tokens: 5,
+            total_tokens: 150,
+            source: 'provider_usage',
+          },
+          raw_usage: {prompt_tokens: 120},
+          settlement_status: 'settled',
+        }),
+      );
+      return;
+    }
+
+    if (req.url === '/internal/gateway/text/stream') {
+      res.writeHead(200, {
+        'content-type': 'text/event-stream; charset=utf-8',
+        'cache-control': 'no-cache',
+      });
+      const frames = [
+        {
+          dispatch_id: 'disp-s1',
+          attempt_id: 'att-s1',
+          frame_type: 'reasoning_delta',
+          reasoning_delta: 'step 1',
+        },
+        {
+          dispatch_id: 'disp-s1',
+          attempt_id: 'att-s1',
+          frame_type: 'text_delta',
+          text_delta: 'Hello ',
+        },
+        {
+          dispatch_id: 'disp-s1',
+          attempt_id: 'att-s1',
+          frame_type: 'text_delta',
+          text_delta: 'world',
+        },
+        {
+          dispatch_id: 'disp-s1',
+          attempt_id: 'att-s1',
+          frame_type: 'tool_call',
+          tool_call: {
+            tool_call_id: 'call-1',
+            tool_name: 'read_scene',
+            input: {sceneId: 's-1'},
+          },
+        },
+        {
+          dispatch_id: 'disp-s1',
+          attempt_id: 'att-s1',
+          frame_type: 'finish',
+          finish_reason: 'tool-calls',
+          provider_request_id: 'prov-s1',
+          usage: {
+            input_tokens: 80,
+            cached_input_tokens: 0,
+            cache_write_tokens: 0,
+            output_tokens: 20,
+            reasoning_tokens: 0,
+            total_tokens: 100,
+            source: 'provider_usage',
+          },
+          settlement_status: 'settled',
+        },
+      ];
+      for (const f of frames) {
+        res.write(`event: ${f.frame_type}\ndata: ${JSON.stringify(f)}\n\n`);
+      }
+      res.end();
+      return;
+    }
+
+    res.writeHead(404);
+    res.end();
+  });
+
+  return new Promise<{
+    origin: string;
+    seenHeaders: Array<http.IncomingHttpHeaders>;
+    close: () => Promise<void>;
+  }>(resolve => {
+    server.listen(0, '127.0.0.1', () => {
+      const addr = server.address() as AddressInfo;
+      resolve({
+        origin: `http://127.0.0.1:${addr.port}`,
+        seenHeaders,
+        close: () => new Promise(done => server.close(() => done())),
+      });
+    });
+  });
+}
+
+describe('RemoteGatewayClient & decoupled Agent role', () => {
+  it('executes unary and streaming text over HTTP+SSE and reconstructs Pi AssistantMessage', async () => {
+    const token = 'g'.repeat(32);
+    const mockGateway = await startMockGatewayServer(token);
+    try {
+      const client = new RemoteGatewayClient({
+        origin: mockGateway.origin,
+        serviceToken: token,
+        httpClient: new HttpClientService(),
+      });
+
+      // 1. Model request budget enforcement before network I/O
+      await expect(
+        client.generateText({
+          identity: {actorId: 'a', orgId: 'o', scopeId: 's'},
+          requestId: 'req-0',
+          idempotencyKey: 'idem-0',
+          modelKey: 'gpt-4o',
+          messages: [{role: 'user', content: 'hi'}],
+          reserveModelRequest: async () => ({
+            allowed: false,
+            used: 24,
+            max: 24,
+          }),
+        }),
+      ).rejects.toThrow('Run exceeded model request limit');
+      expect(mockGateway.seenHeaders).toHaveLength(0);
+
+      // 2. Unary generateText
+      let unaryMsg: AssistantMessage | undefined;
+      const res = await client.generateText({
+        identity: {actorId: 'a', orgId: 'o', scopeId: 's'},
+        requestId: 'req-1',
+        idempotencyKey: 'idem-1',
+        modelKey: 'gpt-4o',
+        messages: [{role: 'user', content: 'summarize'}],
+        onAssistantMessage: m => {
+          unaryMsg = m;
+        },
+      });
+      expect(res.text).toBe('{"schemaVersion":1,"text":"summary ok"}');
+      expect(res.usage.totalTokens).toBe(150);
+      expect(unaryMsg?.stopReason).toBe('stop');
+      expect(unaryMsg?.usage.reasoning).toBe(5);
+
+      // 3. Streaming streamText with reasoning + text + tool_call
+      let streamMsg: AssistantMessage | undefined;
+      const piEvents: AssistantMessageEvent[] = [];
+      const frames = [];
+      for await (const frame of client.streamText({
+        identity: {actorId: 'a', orgId: 'o', scopeId: 's'},
+        requestId: 'req-2',
+        idempotencyKey: 'idem-2',
+        modelKey: 'gpt-4o',
+        messages: [{role: 'user', content: 'inspect scene'}],
+        onPiProgress: ev => {
+          piEvents.push(ev);
+        },
+        onAssistantMessage: m => {
+          streamMsg = m;
+        },
+      })) {
+        frames.push(frame);
+      }
+
+      expect(frames.map(f => f.frameType)).toEqual([
+        'reasoning_delta',
+        'text_delta',
+        'text_delta',
+        'tool_call',
+        'finish',
+      ]);
+      expect(piEvents.some(e => e.type === 'thinking_delta')).toBe(true);
+      expect(piEvents.some(e => e.type === 'text_delta')).toBe(true);
+      expect(piEvents.some(e => e.type === 'toolcall_end')).toBe(true);
+      expect(streamMsg?.stopReason).toBe('toolUse');
+      expect(streamMsg?.content).toEqual([
+        {type: 'thinking', thinking: 'step 1'},
+        {type: 'text', text: 'Hello world'},
+        {
+          type: 'toolCall',
+          id: 'call-1',
+          name: 'read_scene',
+          arguments: {sceneId: 's-1'},
+        },
+      ]);
+    } finally {
+      await mockGateway.close();
+    }
+  });
+
+  it('boots decoupled agent role without local GatewayModule and routes SessionSummarizer remotely', async () => {
+    const gwToken = 'g'.repeat(32);
+    const agentToken = 'a'.repeat(32);
+    const mockGateway = await startMockGatewayServer(gwToken);
+    const stubService = {
+      ready: async () => true,
+    } as unknown as AgentApplication;
+    const agentServer = await startAgentHttpServer({
+      service: stubService,
+      serviceToken: agentToken,
+      httpHost: '127.0.0.1',
+      httpPort: 0,
+      includeGateway: false,
+      remoteGateway: {origin: mockGateway.origin, serviceToken: gwToken},
+    });
+    try {
+      const baseUrl = `http://${agentServer.httpAddress}`;
+
+      // 1. /internal/gateway/* routes must NOT be exposed on decoupled agent role
+      const catalogRes = await fetch(`${baseUrl}/internal/gateway/pi-catalog`, {
+        headers: {authorization: `Bearer ${agentToken}`},
+      });
+      expect(catalogRes.status).toBe(404);
+
+      // 2. SessionSummarizerService automatically routes via RemoteGatewayClient
+      const summarizer = agentServer.app.get(SessionSummarizerService);
+      const summary = await summarizer.summarizeSessionTranscript({
+        identity: {actorId: 'a', orgId: 'o', scopeId: 's', projectId: 'p'},
+        modelKey: 'gpt-4o',
+        transcript: 'User asked to write scene 1.',
+      });
+      expect(summary).toBe('{"schemaVersion":1,"text":"summary ok"}');
+      expect(mockGateway.seenHeaders).toHaveLength(1);
+    } finally {
+      await agentServer.close();
+      await mockGateway.close();
+    }
+  });
+});

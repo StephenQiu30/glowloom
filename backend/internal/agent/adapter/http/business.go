@@ -20,22 +20,29 @@ import (
 
 // BusinessHandler serves the authenticated internal Agent business boundary.
 type BusinessHandler struct {
-	concurrent       chan struct{}
-	store            app.BusinessStore
-	capabilities     app.Capabilities
-	token            string
-	skills           SkillStore
-	catalogSkills    CatalogSkillStore
-	dispatch         DispatchControlPlane
-	directCreation   DirectCreationExecutor
-	inputSources     app.ConversationSourceReader
-	atomicTool       func(context.Context, string, domain.CallInput) (domain.CallReceipt, error)
-	issueCanvasGrant func(context.Context, uuid.UUID) (domain.Grant, error)
+	concurrent        chan struct{}
+	gatewayConcurrent chan struct{}
+	store             app.BusinessStore
+	capabilities      app.Capabilities
+	token             string
+	skills            SkillStore
+	catalogSkills     CatalogSkillStore
+	dispatch          DispatchControlPlane
+	directCreation    DirectCreationExecutor
+	inputSources      app.ConversationSourceReader
+	atomicTool        func(context.Context, string, domain.CallInput) (domain.CallReceipt, error)
+	issueCanvasGrant  func(context.Context, uuid.UUID) (domain.Grant, error)
 }
 
 // NewBusinessHandler injects the business store and installed capabilities.
 func NewBusinessHandler(store app.BusinessStore, capabilities app.Capabilities, token string) *BusinessHandler {
-	return &BusinessHandler{store: store, capabilities: capabilities, token: token, concurrent: make(chan struct{}, 64)}
+	return &BusinessHandler{
+		store:             store,
+		capabilities:      capabilities,
+		token:             token,
+		concurrent:        make(chan struct{}, 128),
+		gatewayConcurrent: make(chan struct{}, 256),
+	}
 }
 
 // WithAtomicTools injects the transaction-bound business tool executor.
@@ -95,22 +102,35 @@ func confirmationProblem(out domain.CallReceipt) error {
 	return nil
 }
 
-// Register installs this handler's HTTP routes.
+// Register installs this handler's HTTP routes with isolated concurrency pools
+// so slow business tool executions cannot starve AI Gateway dispatch/settlement.
 func (h *BusinessHandler) Register(router *gin.Engine) {
-	g := router.Group("/internal/agent-business", func(c *gin.Context) {
-		if len(h.token) < 32 || subtle.ConstantTimeCompare([]byte(c.GetHeader("Authorization")), []byte("Bearer "+h.token)) != 1 || c.GetHeader("X-Agent-Audience") != "agent-business" {
-			c.AbortWithStatusJSON(401, gin.H{"code": "service_identity_required"})
-			return
+	if h.concurrent == nil {
+		h.concurrent = make(chan struct{}, 128)
+	}
+	if h.gatewayConcurrent == nil {
+		h.gatewayConcurrent = make(chan struct{}, 256)
+	}
+	authAndLimit := func(slots chan struct{}) gin.HandlerFunc {
+		return func(c *gin.Context) {
+			if len(h.token) < 32 || subtle.ConstantTimeCompare([]byte(c.GetHeader("Authorization")), []byte("Bearer "+h.token)) != 1 || c.GetHeader("X-Agent-Audience") != "agent-business" {
+				c.AbortWithStatusJSON(401, gin.H{"code": "service_identity_required"})
+				return
+			}
+			c.Header("Cache-Control", "no-store")
+			select {
+			case slots <- struct{}{}:
+				defer func() { <-slots }()
+				c.Next()
+			default:
+				c.AbortWithStatusJSON(503, gin.H{"code": "agent_busy"})
+			}
 		}
-		c.Header("Cache-Control", "no-store")
-		select {
-		case h.concurrent <- struct{}{}:
-			defer func() { <-h.concurrent }()
-			c.Next()
-		default:
-			c.AbortWithStatusJSON(503, gin.H{"code": "agent_busy"})
-		}
-	})
+	}
+	gw := router.Group("/internal/agent-business", authAndLimit(h.gatewayConcurrent))
+	h.registerGatewayBusiness(gw)
+
+	g := router.Group("/internal/agent-business", authAndLimit(h.concurrent))
 	h.registerInputSources(g)
 	g.POST("/grants", h.registerGrant)
 	g.POST("/grants/validate", h.validateGrant)
@@ -127,7 +147,6 @@ func (h *BusinessHandler) Register(router *gin.Engine) {
 	g.POST("/models/stream", h.model)
 	g.GET("/runs/:rid/calls/:call_id", h.call)
 	g.POST("/snapshot", h.getSnapshot)
-	h.registerGatewayBusiness(g)
 	h.registerMCP(router)
 }
 

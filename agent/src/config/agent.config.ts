@@ -78,6 +78,16 @@ const envSchema = z.object({
     .string()
     .min(32, 'GLOWLOOM_AGENT_SERVICE_TOKEN must be at least 32 chars'),
   GLOWLOOM_AGENT_BUSINESS_ORIGIN: z.string().url(),
+  GLOWLOOM_AI_GATEWAY_ORIGIN: z.preprocess(
+    value =>
+      typeof value === 'string' && value.trim() === '' ? undefined : value,
+    z.string().url().optional(),
+  ),
+  GLOWLOOM_AI_GATEWAY_SERVICE_TOKEN: z.preprocess(
+    value =>
+      typeof value === 'string' && value.trim() === '' ? undefined : value,
+    z.string().min(32).optional(),
+  ),
   GLOWLOOM_AGENT_CANVAS_MCP_ORIGIN: z.preprocess(
     value =>
       typeof value === 'string' && value.trim() === '' ? undefined : value,
@@ -186,6 +196,8 @@ export interface AgentConfig {
   dbDsn: string;
   serviceToken: string;
   businessOrigin: string;
+  aiGatewayOrigin?: string;
+  aiGatewayServiceToken?: string;
   canvasMcpOrigin?: string;
   businessToken: string;
   poolMax: number;
@@ -295,6 +307,17 @@ export function loadConfig(env: NodeJS.ProcessEnv): AgentConfig {
     dbDsn: parsed.GLOWLOOM_AGENT_DB_DSN,
     serviceToken: parsed.GLOWLOOM_AGENT_SERVICE_TOKEN,
     businessOrigin: parsed.GLOWLOOM_AGENT_BUSINESS_ORIGIN.replace(/\/+$/, ''),
+    ...(parsed.GLOWLOOM_AI_GATEWAY_ORIGIN
+      ? {
+          aiGatewayOrigin: parsed.GLOWLOOM_AI_GATEWAY_ORIGIN.replace(
+            /\/+$/,
+            '',
+          ),
+        }
+      : {}),
+    ...(parsed.GLOWLOOM_AI_GATEWAY_SERVICE_TOKEN
+      ? {aiGatewayServiceToken: parsed.GLOWLOOM_AI_GATEWAY_SERVICE_TOKEN}
+      : {}),
     ...(parsed.GLOWLOOM_AGENT_CANVAS_MCP_ORIGIN
       ? {
           canvasMcpOrigin: parsed.GLOWLOOM_AGENT_CANVAS_MCP_ORIGIN.replace(
