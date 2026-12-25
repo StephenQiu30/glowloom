@@ -32,7 +32,8 @@ import {
 } from "@/components/generation/prompt-document";
 import { mediaBinding } from "@/components/generation/reference-controls";
 import { useScriptWrite } from "./use-script-write";
-import { redrawMarkets } from "./studio-input";
+import { TranslationFields } from "./studio-translation";
+import { redrawMarkets, type Translation } from "./studio-input";
 import { VideoSegmentFields, type SegmentIntent } from "./video-segment";
 
 const RichGeneration = dynamic(
@@ -83,6 +84,7 @@ export function VideoPanel({
   onEdit?: () => void;
   writable: boolean;
   initialInput?: {
+    translation?: Translation;
     file?: File;
     style: string;
     market: string;
@@ -105,6 +107,7 @@ export function VideoPanel({
     id: string;
     uploaded?: API.AssetSummary;
   }>({ id: initialInput?.uploadedID ?? "" });
+  const [translation, setTranslation] = useState(initialInput?.translation);
   const [style, setStyle] = useState(initialInput?.style ?? "");
   const [market, setMarket] = useState(initialInput?.market || "原片语言");
   const [upload, setUpload] = useState(Boolean(writable && initialInput?.file));
@@ -162,7 +165,7 @@ export function VideoPanel({
     async ([, pid, , asset_id]) => {
       const result = await getMediaPreview({ pid, asset_id });
       if (result.asset?.id !== asset_id || !eligibleVideo(result.asset, pid))
-        throw new Error("转绘素材已不可用");
+        throw new Error("源视频已不可用");
       return result.asset;
     },
   );
@@ -181,23 +184,32 @@ export function VideoPanel({
     if (locked || !eligibleVideo(asset, project.id)) return;
     void change.submit(async () => {
       if (closeGuard.current && !(await closeGuard.current())) return;
-      const next = prompt(
-        [
-          referenceInstruction,
-          `目标市场：${market}`,
-          style.trim() && `风格：${style.trim()}`,
-        ]
-          .filter(Boolean)
-          .join("\n"),
+      const next = translation
+        ? emptyPromptDraft()
+        : prompt(
+            [
+              referenceInstruction,
+              `目标市场：${market}`,
+              style.trim() && `风格：${style.trim()}`,
+            ]
+              .filter(Boolean)
+              .join("\n"),
+          );
+      const binding = mediaBinding(
+        asset,
+        translation ? "dubbing_video" : "reference_video",
       );
-      const binding = mediaBinding(asset, "reference_video");
-      next.mode = "omni_reference";
+      next.mode = translation ? "video_translation" : "omni_reference";
+      if (translation) next.params.target_language = translation.target;
       if (initialInput?.ratio) next.params.aspect_ratio = initialInput.ratio;
-      const images = styleAssets
-        .filter(
-          (image) => image.project_id === project.id && image.kind === "image",
-        )
-        .map((image) => mediaBinding(image, "reference_image"));
+      const images = translation
+        ? []
+        : styleAssets
+            .filter(
+              (image) =>
+                image.project_id === project.id && image.kind === "image",
+            )
+            .map((image) => mediaBinding(image, "reference_image"));
       next.references = [binding, ...images].map((reference, order) => ({
         ...reference,
         order,
@@ -220,12 +232,14 @@ export function VideoPanel({
   return (
     <section className="grid min-w-0 gap-4">
       <div className={styles.surface}>
-        <h2 className={styles.heading}>转绘与后期</h2>
+        <h2 className={styles.heading}>
+          {translation ? "视频翻译" : "转绘与后期"}
+        </h2>
         {writable && (
           <FieldGroup className={styles.videoForm}>
             <Field>
               <FieldLabel htmlFor="short-drama-video">
-                转绘源视频（MP4 / MOV，5–300 秒）
+                {translation ? "翻译" : "转绘"}源视频（MP4 / MOV，5–300 秒）
               </FieldLabel>
               <OptionSelect
                 id="short-drama-video"
@@ -262,31 +276,41 @@ export function VideoPanel({
                 </Button>
               )}
             </Field>
-            <Field>
-              <FieldLabel htmlFor="short-drama-market">目标市场</FieldLabel>
-              <OptionSelect
-                id="short-drama-market"
-                value={market}
+            {translation ? (
+              <TranslationFields
+                value={translation}
+                onChange={setTranslation}
                 disabled={locked || change.pending}
-                onValueChange={setMarket}
-                options={redrawMarkets.map(([value, label]) => ({
-                  value,
-                  label,
-                }))}
               />
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="short-drama-style">转绘风格</FieldLabel>
-              <Input
-                id="short-drama-style"
-                value={style}
-                maxLength={200}
-                disabled={locked || change.pending}
-                onChange={(event) => setStyle(event.target.value)}
-                placeholder="如复古胶片、二维动画"
-              />
-            </Field>
-            {source && onSegment && (
+            ) : (
+              <>
+                <Field>
+                  <FieldLabel htmlFor="short-drama-market">目标市场</FieldLabel>
+                  <OptionSelect
+                    id="short-drama-market"
+                    value={market}
+                    disabled={locked || change.pending}
+                    onValueChange={setMarket}
+                    options={redrawMarkets.map(([value, label]) => ({
+                      value,
+                      label,
+                    }))}
+                  />
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor="short-drama-style">转绘风格</FieldLabel>
+                  <Input
+                    id="short-drama-style"
+                    value={style}
+                    maxLength={200}
+                    disabled={locked || change.pending}
+                    onChange={(event) => setStyle(event.target.value)}
+                    placeholder="如复古胶片、二维动画"
+                  />
+                </Field>
+              </>
+            )}
+            {!translation && source && onSegment && (
               <VideoSegmentFields
                 key={source.id + "/" + source.revision}
                 source={source}
@@ -311,7 +335,7 @@ export function VideoPanel({
                   if (source) selectSource(source);
                 }}
               >
-                准备转绘
+                {translation ? "准备翻译" : "准备转绘"}
               </Button>
             </div>
           </FieldGroup>
@@ -341,8 +365,8 @@ export function VideoPanel({
           presentation="home"
           seed={{
             project,
-            capability: "video",
-            creationType: "video",
+            capability: translation ? "audio" : "video",
+            creationType: translation ? "audio" : "video",
             prompt: "",
             composer: draft,
           }}

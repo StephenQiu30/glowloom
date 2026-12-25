@@ -86,3 +86,31 @@ export const studioExercises = [
       "先用一句话写下本集解决的问题，再让结尾的动作引出下一个问题。为这个动作设计一个不依赖旁白的特写。",
   },
 ] as const;
+
+export const commerceHooks = [
+  {
+    category: "画面吸睛",
+    label: "产品自动组装",
+    description: "让零件在镜头中逐个归位，最后揭晓完整商品。",
+  },
+  {
+    category: "画面吸睛",
+    label: "时间静止",
+    description: "人群突然定格，主角从静止的场景中取出商品。",
+  },
+  {
+    category: "口播留人",
+    label: "避坑提示",
+    description: "从用户常遇到的误区开场，用实际操作解释原因。",
+  },
+  {
+    category: "抓耳音效",
+    label: "先声夺人",
+    description: "先听到有辨识度的使用声，再切到商品细节。",
+  },
+  {
+    category: "爆款脚本",
+    label: "结局倒叙",
+    description: "先展示令人意外的结局，再回到使用商品之前。",
+  },
+];

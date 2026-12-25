@@ -111,17 +111,19 @@ func (s *AssetCreator) Create(ctx context.Context, actor identity.Principal, key
 
 // StudioBrief describes private, unsubmitted intent. Pins must be reauthorized before use.
 type StudioBrief struct {
-	Mode          string      `json:"mode"`
-	Text          string      `json:"text"`
-	Market        string      `json:"market,omitempty"`
-	Ratio         string      `json:"ratio,omitempty"`
-	Episodes      int64       `json:"episodes,omitempty"`
-	Style         string      `json:"style,omitempty"`
-	StyleID       string      `json:"style_id,omitempty"`
-	StyleRevision int64       `json:"style_revision,omitempty"`
-	ChooseSkill   bool        `json:"choose_skill,omitempty"`
-	NeedsFile     bool        `json:"needs_file,omitempty"`
-	Pins          []StudioPin `json:"pins,omitempty"`
+	SourceLanguage string      `json:"source_language,omitempty"`
+	TargetLanguage string      `json:"target_language,omitempty"`
+	Mode           string      `json:"mode"`
+	Text           string      `json:"text"`
+	Market         string      `json:"market,omitempty"`
+	Ratio          string      `json:"ratio,omitempty"`
+	Episodes       int64       `json:"episodes,omitempty"`
+	Style          string      `json:"style,omitempty"`
+	StyleID        string      `json:"style_id,omitempty"`
+	StyleRevision  int64       `json:"style_revision,omitempty"`
+	ChooseSkill    bool        `json:"choose_skill,omitempty"`
+	NeedsFile      bool        `json:"needs_file,omitempty"`
+	Pins           []StudioPin `json:"pins,omitempty"`
 }
 
 // StudioPin carries identifiers only, never signed media URLs or file bytes.
@@ -134,7 +136,19 @@ type StudioPin struct {
 }
 
 func (b StudioBrief) valid() bool {
+	if b.Mode != "translation" && (b.SourceLanguage != "" || b.TargetLanguage != "") {
+		return false
+	}
 	switch b.Mode {
+	case "translation":
+		if !b.NeedsFile || (b.SourceLanguage != "zh" && b.SourceLanguage != "en") || b.TargetLanguage == b.SourceLanguage || b.Text != "" || b.Style != "" || b.StyleID != "" || b.StyleRevision != 0 || len(b.Pins) > 0 || b.Market != "" || b.Ratio != "" || b.ChooseSkill || b.Episodes != 0 {
+			return false
+		}
+		switch b.TargetLanguage {
+		case "zh", "en", "ja", "ko", "de", "fr", "pt-BR", "th", "id", "vi", "ms", "fil", "it", "ru", "nl", "pl", "tr", "sv", "es-ES", "es-MX", "ar", "pt-PT", "fi", "da", "no", "cs", "hu", "el", "ro", "hi":
+		default:
+			return false
+		}
 	case "create", "commerce":
 		if (strings.TrimSpace(b.Text) == "" && len(b.Pins) == 0 && b.Style == "") || b.NeedsFile {
 			return false

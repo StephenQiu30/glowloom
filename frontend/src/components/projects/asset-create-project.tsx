@@ -82,7 +82,10 @@ export function AssetCreateProject({
           result.project_id,
           result.id,
           result.studio_draft_id,
-        )) ?? `/canvas?project_id=${result.project_id}&canvas_id=${result.id}`;
+        )) ??
+        (kind === "short_drama"
+          ? `/short-drama/${result.project_id}?tab=assets&view=canvas`
+          : `/canvas?project_id=${result.project_id}&canvas_id=${result.id}`);
       if (controller.signal.aborted) return;
       onLock(false);
       onClose();

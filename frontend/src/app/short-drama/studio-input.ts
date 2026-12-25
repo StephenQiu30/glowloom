@@ -25,12 +25,19 @@ type StudioReferences = {
   references?: PersonalReferenceItem[];
   stylePreset?: Readonly<StyleDetail>;
 };
+export type Translation = { source: string; target: string };
 export type StudioInput = StudioReferences &
   (
-    | { kind: "create"; prompt: string; chooseSkill?: boolean }
+    | {
+        kind: "create";
+        prompt: string;
+        chooseSkill?: boolean;
+        openPreferences?: boolean;
+      }
     | { kind: "upload"; text: string; file?: File }
     | {
         kind: "redraw";
+        translation?: Translation;
         file?: File;
         uploadedID?: string;
         draftID?: string;

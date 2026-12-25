@@ -183,8 +183,7 @@ function RecoverProject(props: ProjectProps) {
   const { owner, projectID, initialBrief, initialSession, initialVideo } =
     props;
   const [local] = useState(() => restoreStudioInput(owner, projectID));
-  const recover =
-    initialBrief && !local && !initialSession && !initialVideo?.draftID;
+  const recover = initialBrief && !local && !initialSession;
   const result = useSWR(
     recover ? [owner, projectID, initialBrief, "studio-brief"] : null,
     async () => {
@@ -195,7 +194,10 @@ function RecoverProject(props: ProjectProps) {
       if (snapshot.draft_id !== initialBrief)
         throw new RequestError("invalid_receipt");
       const input = readStudioBrief(snapshot);
-      if (input.kind === "redraw" && initialVideo?.uploadedID)
+      if (
+        input.kind === "redraw" &&
+        (initialVideo?.uploadedID || initialVideo?.draftID)
+      )
         return { ...input, ...initialVideo, needsFile: false };
       return input;
     },
@@ -951,6 +953,11 @@ function ProjectWorkspace({
               <ConversationWorkspace
                 characterSheet={sheet?.target}
                 ref={assistantConversation}
+                initialPreferencesOpen={
+                  studioInput?.kind === "create" &&
+                  !!studioInput.openPreferences &&
+                  !sessionID
+                }
                 initialSkillsOpen={
                   !commerce && chooseSkill && !sessionID && !method
                 }
@@ -1021,7 +1028,6 @@ function ProjectWorkspace({
                 writable={canWrite}
                 enabled={
                   canWrite &&
-                  (!commerce || !!selectedProduct) &&
                   !existingSession.isLoading &&
                   !existingSession.error
                 }

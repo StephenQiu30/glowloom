@@ -23,8 +23,8 @@ const tools = [
     mode: "upload",
   },
   {
-    title: "转绘",
-    description: "用已有视频作为创作参考",
+    title: "一键出海/复刻",
+    description: "翻译原片或转绘视频",
     cover: "mountain-kite",
     mode: "redraw",
   },

@@ -1,17 +1,29 @@
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
-import { useId, useImperativeHandle, useRef, useState, type Ref } from "react";
+import {
+  useEffect,
+  useId,
+  useImperativeHandle,
+  useRef,
+  useState,
+  type Ref,
+} from "react";
 import {
   ArrowUp,
+  Blend,
+  Proportions,
   BookOpen,
   FileText,
   Frame,
   Paintbrush,
   PenLine,
+  X,
   Plus,
   SlidersHorizontal,
   WandSparkles,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { StudioGenre } from "./studio-genre";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Kbd } from "@/components/ui/kbd";
 import {
   Field,
@@ -33,9 +45,6 @@ import { InputGroupText } from "@/components/ui/input-group";
 import {
   DropdownMenu,
   DropdownMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuItem,
-  DropdownMenuLabel,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
@@ -59,7 +68,13 @@ import {
   commerceSlots,
   type CommerceMedia,
 } from "./studio-commerce";
-import { studioTopics, topicPrompt } from "./studio-catalog";
+import {
+  ScriptUpload,
+  StudioPicker,
+  type StudioChoice,
+} from "./studio-pickers";
+import { TranslationFields } from "./studio-translation";
+import { commerceHooks, studioTopics, topicPrompt } from "./studio-catalog";
 import type { StudioMode } from "./studio-input";
 import { redrawMarkets, type StudioInput } from "./studio-input";
 import { studioStyleText, validateStudioInputReferences } from "./studio-input";
@@ -168,12 +183,25 @@ export function StudioComposer({
   const editor = useRef<ComposerSession>(null);
   const [text, setText] = useState("");
   const [file, setFile] = useState<File>();
+  const [videoReady, setVideoReady] = useState(false);
+  const video = useRef<HTMLVideoElement>(null);
+  useEffect(() => {
+    const player = video.current;
+    if (!file || !player || mode !== "redraw") return;
+    const url = URL.createObjectURL(file);
+    player.src = url;
+    return () => {
+      player.removeAttribute("src");
+      URL.revokeObjectURL(url);
+    };
+  }, [file, mode]);
   const [fileError, setFileError] = useState("");
   const [referenceError, setReferenceError] = useState("");
   const [references, setReferences] = useState<PersonalReferenceItem[]>([]);
   const [stylePreset, setStylePreset] = useState<Readonly<StyleDetail> | null>(
     null,
   );
+  const [tags, setTags] = useState<string[]>([]);
   const [values, setValues] = useState<
     Partial<Record<(typeof settings)[number]["key"] | "market", string>>
   >({});
@@ -184,7 +212,12 @@ export function StudioComposer({
   const creative = mode === "create" || commerce;
   const recommendations = commerce ? commerceStarters : starters;
   const [commerceMedia, setCommerceMedia] = useState<CommerceMedia>({});
-  const [hook, setHook] = useState("");
+  const [hook, setHook] = useState<StudioChoice>();
+  const [idea, setIdea] = useState<StudioChoice>();
+  const [videoMode, setVideoMode] = useState("translation");
+  const translating = mode === "redraw" && videoMode === "translation";
+  const [languages, setLanguages] = useState({ source: "zh", target: "en" });
+  const [skillSearch, setSkillSearch] = useState("");
   const [skillMenuOpen, setSkillMenuOpen] = useState(false);
   const invalidEpisodes = Boolean(
     values.episodes &&
@@ -208,6 +241,8 @@ export function StudioComposer({
       return;
     }
     setFileError("");
+
+    setVideoReady(false);
     setFile(selected);
   }
 
@@ -215,10 +250,42 @@ export function StudioComposer({
     setValues((previous) => ({ ...previous, [key]: value }));
   }
 
-  function start(chooseSkill = false, continueWithoutStyle = false) {
-    if (disabled || invalidEpisodes) return;
+  const missingCreativeInput =
+    !text.trim() &&
+    !tags.length &&
+    !values.topic?.trim() &&
+    !references.length &&
+    !Object.keys(commerceMedia).length &&
+    !stylePreset;
+  function start(
+    action: "create" | "skill" | "preferences" | "withoutStyle" = "create",
+  ) {
+    if (disabled || invalidEpisodes || (creative && missingCreativeInput))
+      return;
+    if (mode === "redraw" && (!file || !videoReady)) return;
+    if (translating) {
+      onStart({
+        kind: "redraw",
+        translation: languages,
+        file,
+        style: "",
+        market: "",
+      });
+      return;
+    }
+    if (
+      commerce &&
+      commerceMedia.商品 &&
+      commerceMedia.商品.id === commerceMedia.角色?.id
+    ) {
+      setReferenceError("请为商品与角色选择不同的素材。");
+      return;
+    }
     const media = commerce
-      ? commerceSlots.flatMap(({ label }) => commerceMedia[label] ?? [])
+      ? [
+          ...commerceSlots.flatMap(({ label }) => commerceMedia[label] ?? []),
+          ...references,
+        ]
       : references;
     const shared = {
       ...(commerce || values.market || values.ratio || values.episodes
@@ -258,37 +325,46 @@ export function StudioComposer({
     if (
       (mode === "create" || uploading) &&
       owner &&
-      !chooseSkill &&
       !stylePreset &&
-      !continueWithoutStyle
+      action === "create"
     ) {
       setStyleConfirmation(true);
       return;
     }
     if (creative) {
       const notes = settings.flatMap(({ key, field }) => {
-        const value = values[key]?.trim();
+        const value =
+          key === "topic"
+            ? [...tags, values.topic?.trim()].filter(Boolean).join("、")
+            : values[key]?.trim();
         return value ? [`${field}：${value}`] : [];
       });
+      const prompt = [
+        commerce && "请创作电商短剧。",
+        text.trim(),
+        ...(commerce
+          ? commerceSlots.flatMap(({ label }) =>
+              commerceMedia[label]
+                ? [label + "：" + commerceMedia[label]!.title]
+                : [],
+            )
+          : []),
+        idea && "创意：" + idea.description,
+        hook && "开场钩子：" + hook.description,
+        ...notes,
+        values.market && "目标市场：" + values.market,
+      ]
+        .filter(Boolean)
+        .join("\n");
+      if (Array.from(prompt).length > 100000) {
+        setReferenceError("创作要求与设置合计不能超过 100000 字。");
+        return;
+      }
       onStart({
         kind: "create",
-        ...(chooseSkill ? { chooseSkill: true } : {}),
-        prompt: [
-          commerce && "请创作电商短剧。",
-          text.trim(),
-          ...(commerce
-            ? commerceSlots.flatMap(({ label }) =>
-                commerceMedia[label]
-                  ? [label + "：" + commerceMedia[label]!.title]
-                  : [],
-              )
-            : []),
-          hook && "开场钩子：" + hook,
-          ...notes,
-          values.market && "目标市场：" + values.market,
-        ]
-          .filter(Boolean)
-          .join("\n"),
+        ...(action === "skill" ? { chooseSkill: true } : {}),
+        ...(action === "preferences" ? { openPreferences: true } : {}),
+        prompt,
         ...shared,
       });
     } else if (uploading) {
@@ -325,6 +401,8 @@ export function StudioComposer({
     }
   }
 
+  const StyleIcon = uploading ? Blend : Paintbrush;
+  const RatioIcon = uploading ? Proportions : Frame;
   const stylePicker = owner ? (
     <StyleLibraryPopover
       owner={owner}
@@ -340,7 +418,7 @@ export function StudioComposer({
         size="sm"
         data-size="toolbar"
       >
-        <Paintbrush aria-hidden="true" />
+        <StyleIcon aria-hidden="true" />
         <span className="max-w-24 truncate" title={stylePreset?.name}>
           {stylePreset?.name ?? "风格"}
         </span>
@@ -354,11 +432,43 @@ export function StudioComposer({
       onClick={onAuthenticate}
       disabled={disabled}
     >
-      <Paintbrush aria-hidden="true" />
+      <StyleIcon aria-hidden="true" />
       风格
     </Button>
   );
 
+  const ratioPicker = (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          size="sm"
+          data-size="toolbar"
+          variant="ghost"
+          aria-label="画面比例"
+        >
+          <RatioIcon data-icon="inline-start" aria-hidden="true" />
+          {values.ratio || "画面比例"}
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start">
+        <DropdownMenuRadioGroup
+          value={values.ratio || "auto"}
+          onValueChange={(value) =>
+            update("ratio", value === "auto" ? "" : value)
+          }
+        >
+          <DropdownMenuRadioItem value="auto">
+            由 Agent 建议
+          </DropdownMenuRadioItem>
+          {aspectRatios.map((ratio) => (
+            <DropdownMenuRadioItem key={ratio} value={ratio}>
+              {ratio}
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
   const tile = (
     <>
       <span className="grid size-7 shrink-0 place-items-center rounded-full bg-muted">
@@ -389,7 +499,7 @@ export function StudioComposer({
           }}
         >
           <DialogHeader>
-            <DialogTitle>确认继续生成？</DialogTitle>
+            <DialogTitle>不选风格，继续创建项目？</DialogTitle>
             <DialogDescription>
               尚未选择风格，后续人物和场景的风格可能不一致。
             </DialogDescription>
@@ -407,19 +517,19 @@ export function StudioComposer({
             <Button
               onClick={() => {
                 setStyleConfirmation(false);
-                start(false, true);
+                start("withoutStyle");
               }}
             >
-              继续生成
+              继续创建
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
       <StudioComposerCard
         underModes
-        className={styles.composer}
+        className={uploading ? styles.uploadComposer : styles.composer}
         media={
-          commerce ? (
+          uploading ? null : commerce ? (
             <CommerceSources
               owner={owner}
               value={commerceMedia}
@@ -442,7 +552,7 @@ export function StudioComposer({
                 ref={fileInput}
                 type="file"
                 hidden
-                accept={uploading ? ".txt,.docx,.md" : ".mp4,.mov"}
+                accept=".mp4,.mov"
                 onChange={(event) => {
                   selectFile(event.target.files?.[0]);
                   event.target.value = "";
@@ -456,6 +566,29 @@ export function StudioComposer({
               >
                 {tile}
               </Button>
+              {mode === "redraw" && file && (
+                <video
+                  key={file.name}
+                  ref={video}
+                  controls
+                  preload="metadata"
+                  className="max-h-44 w-full rounded-xl"
+                  aria-label="预览源视频"
+                  onLoadedMetadata={(event) => {
+                    const duration = event.currentTarget.duration;
+                    const valid =
+                      Number.isFinite(duration) &&
+                      duration >= 5 &&
+                      duration <= 60;
+                    setVideoReady(valid);
+                    setFileError(valid ? "" : "请选择 5–60 秒的视频。");
+                  }}
+                  onError={() => {
+                    setVideoReady(false);
+                    setFileError("无法读取视频，请检查格式或重新选择。");
+                  }}
+                />
+              )}
               {fileError && (
                 <FieldError id={id + "-file-error"}>{fileError}</FieldError>
               )}
@@ -481,27 +614,29 @@ export function StudioComposer({
                 <ToolbarGroup
                   appearance="plain"
                   separated
-                  className="shrink-0"
+                  className="max-w-full flex-wrap"
                   aria-label="素材和风格"
                 >
-                  {!commerce && (
-                    <>
-                      <StudioReferences
-                        {...{ owner, disabled, onAuthenticate }}
-                        value={references}
-                        onChange={setReferences}
-                        compact
-                      />
-                      <StudioReferences
-                        {...{ owner, disabled, onAuthenticate }}
-                        value={references}
-                        onChange={setReferences}
-                        compact
-                        libraryOnly
-                      />
-                    </>
-                  )}
-                  <Popover open={skillMenuOpen} onOpenChange={setSkillMenuOpen}>
+                  <StudioReferences
+                    {...{ owner, disabled, onAuthenticate }}
+                    value={references}
+                    onChange={setReferences}
+                    compact
+                  />
+                  <StudioReferences
+                    {...{ owner, disabled, onAuthenticate }}
+                    value={references}
+                    onChange={setReferences}
+                    compact
+                    libraryOnly
+                  />
+                  <Popover
+                    open={skillMenuOpen}
+                    onOpenChange={(open) => {
+                      setSkillMenuOpen(open);
+                      if (!open) setSkillSearch("");
+                    }}
+                  >
                     <PopoverTrigger asChild>
                       <Button
                         disabled={disabled}
@@ -509,185 +644,147 @@ export function StudioComposer({
                         data-size="toolbar"
                         variant="ghost"
                       >
-                        <WandSparkles aria-hidden="true" />
+                        <WandSparkles
+                          data-icon="inline-start"
+                          aria-hidden="true"
+                        />
                         技能
                       </Button>
                     </PopoverTrigger>
-                    <PopoverContent align="start" className="grid gap-3">
-                      <p className="text-sm">
-                        技能随项目提供。创建项目后可以查看并选择可用技能。
-                      </p>
-                      <Button
-                        disabled={disabled || invalidEpisodes}
-                        onClick={() => {
-                          setSkillMenuOpen(false);
-                          start(true);
-                        }}
-                      >
-                        创建项目并选择技能
-                      </Button>
-                    </PopoverContent>
-                  </Popover>
-                  {commerce && (
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
-                        <Button
-                          disabled={disabled}
-                          size="sm"
-                          data-size="toolbar"
-                          variant="ghost"
-                        >
-                          <PenLine aria-hidden="true" />
-                          {commerce ? "创意" : "创作提示"}
-                        </Button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="start">
-                        <DropdownMenuLabel>提示词模板</DropdownMenuLabel>
-                        <DropdownMenuGroup>
-                          {recommendations.map(([label, prompt]) => (
-                            <DropdownMenuItem
-                              key={label}
-                              onSelect={() => appendStarter(prompt)}
-                            >
-                              {label}
-                            </DropdownMenuItem>
-                          ))}
-                        </DropdownMenuGroup>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  )}
-                  {commerce && (
-                    <Popover>
-                      <PopoverTrigger asChild>
-                        <Button
-                          disabled={disabled}
-                          variant="ghost"
-                          size="sm"
-                          data-size="toolbar"
-                        >
-                          开场钩子
-                        </Button>
-                      </PopoverTrigger>
-                      <PopoverContent>
-                        <Field>
-                          <FieldLabel htmlFor={id + "-hook"}>
-                            开场钩子
-                          </FieldLabel>
-                          <Input
-                            id={id + "-hook"}
-                            placeholder="第一幕怎样抓住观众？"
-                            value={hook}
-                            maxLength={200}
-                            onChange={(e) => setHook(e.target.value)}
-                          />
-                        </Field>
-                      </PopoverContent>
-                    </Popover>
-                  )}
-                  {stylePicker}
-                </ToolbarGroup>
-                <ToolbarGroup
-                  appearance="plain"
-                  separated
-                  className="max-w-full flex-wrap"
-                  aria-label="题材与选题"
-                >
-                  <Popover>
-                    <PopoverTrigger asChild>
-                      <Button size="sm" data-size="toolbar" variant="ghost">
-                        <PenLine data-icon="inline-start" aria-hidden="true" />
-                        题材
-                      </Button>
-                    </PopoverTrigger>
-                    <PopoverContent align="start">
-                      <Field>
-                        <FieldLabel htmlFor={`${id}-topic`}>
-                          题材或主题
-                        </FieldLabel>
-                        <Input
-                          id={`${id}-topic`}
-                          maxLength={200}
-                          value={values.topic ?? ""}
-                          onChange={(event) =>
-                            update("topic", event.target.value)
-                          }
-                        />
-                      </Field>
-                    </PopoverContent>
-                  </Popover>
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                      <Button
-                        size="sm"
-                        data-size="toolbar"
-                        variant="ghost"
-                        disabled={disabled}
-                      >
-                        <BookOpen data-icon="inline-start" aria-hidden="true" />
-                        选题库
-                      </Button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent
+                    <PopoverContent
                       align="start"
+                      className="grid gap-3"
                       onCloseAutoFocus={(event) => {
                         if (editor.current?.editor.isFocused)
                           event.preventDefault();
                       }}
                     >
-                      <DropdownMenuLabel>短剧选题</DropdownMenuLabel>
-                      <DropdownMenuGroup>
-                        {studioTopics
-                          .filter((topic) =>
-                            commerce ? topic.category === "电商短剧" : true,
+                      <Input
+                        type="search"
+                        aria-label="搜索技能"
+                        placeholder="搜索技能"
+                        value={skillSearch}
+                        onChange={(e) => setSkillSearch(e.target.value)}
+                      />
+                      <div className="flex max-h-52 flex-col overflow-y-auto">
+                        {recommendations
+                          .filter(([label]) =>
+                            label.includes(skillSearch.trim()),
                           )
-                          .map((topic) => (
-                            <DropdownMenuItem
-                              key={topic.title}
-                              onSelect={() => appendStarter(topicPrompt(topic))}
+                          .map(([label, starter]) => (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className="justify-start"
+                              key={label}
+                              onClick={() => {
+                                setSkillMenuOpen(false);
+                                setSkillSearch("");
+                                appendStarter(starter);
+                              }}
                             >
-                              {topic.title}
-                            </DropdownMenuItem>
+                              {label}
+                            </Button>
                           ))}
-                      </DropdownMenuGroup>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
+                      </div>
+                      {!commerce && (
+                        <Button
+                          disabled={
+                            disabled || invalidEpisodes || missingCreativeInput
+                          }
+                          onClick={() => {
+                            setSkillMenuOpen(false);
+                            start("skill");
+                          }}
+                        >
+                          创建项目并选择技能
+                        </Button>
+                      )}
+                    </PopoverContent>
+                  </Popover>
+                  {commerce && (
+                    <>
+                      <StudioPicker
+                        title="创意"
+                        items={commerceStarters.map(([label, description]) => ({
+                          label,
+                          description,
+                        }))}
+                        onChoose={setIdea}
+                      >
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          disabled={disabled}
+                          aria-pressed={!!idea}
+                        >
+                          <PenLine data-icon="inline-start" />
+                          创意
+                        </Button>
+                      </StudioPicker>
+                      <StudioPicker
+                        title="Hook"
+                        items={commerceHooks}
+                        custom={hook?.description ?? ""}
+                        onChoose={setHook}
+                      >
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          disabled={disabled}
+                          aria-label="开场钩子"
+                          aria-pressed={!!hook}
+                        >
+                          Hook
+                        </Button>
+                      </StudioPicker>
+                    </>
+                  )}
+                  {stylePicker}
                 </ToolbarGroup>
+                {!commerce && (
+                  <ToolbarGroup
+                    appearance="plain"
+                    separated
+                    className="max-w-full flex-wrap"
+                    aria-label="题材与选题"
+                  >
+                    <StudioGenre
+                      id={id + "-topic"}
+                      selected={tags}
+                      onSelect={setTags}
+                      disabled={disabled}
+                      custom={values.topic ?? ""}
+                      onCustom={(value) => update("topic", value)}
+                    />
+                    <StudioPicker
+                      title="剧本选题库"
+                      items={studioTopics.map((topic) => ({
+                        label: topic.title,
+                        description: topic.premise,
+                        category: topic.category,
+                      }))}
+                      onChoose={(item) => {
+                        const topic = studioTopics.find(
+                          (t) => t.title === item.label,
+                        );
+                        if (topic) appendStarter(topicPrompt(topic));
+                      }}
+                    >
+                      <Button size="sm" variant="ghost" disabled={disabled}>
+                        <BookOpen data-icon="inline-start" />
+                        选题库
+                      </Button>
+                    </StudioPicker>
+                  </ToolbarGroup>
+                )}
                 <ToolbarGroup
                   appearance="plain"
                   separated
                   className="max-w-full flex-wrap"
                   aria-label="创作设置"
                 >
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                      <Button
-                        size="sm"
-                        data-size="toolbar"
-                        variant="ghost"
-                        aria-label="画面比例"
-                      >
-                        <Frame data-icon="inline-start" aria-hidden="true" />
-                        {values.ratio || "画面比例"}
-                      </Button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="start">
-                      <DropdownMenuRadioGroup
-                        value={values.ratio || "auto"}
-                        onValueChange={(value) =>
-                          update("ratio", value === "auto" ? "" : value)
-                        }
-                      >
-                        <DropdownMenuRadioItem value="auto">
-                          由 Agent 建议
-                        </DropdownMenuRadioItem>
-                        {aspectRatios.map((ratio) => (
-                          <DropdownMenuRadioItem key={ratio} value={ratio}>
-                            {ratio}
-                          </DropdownMenuRadioItem>
-                        ))}
-                      </DropdownMenuRadioGroup>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
+                  {ratioPicker}
                   <Popover>
                     <PopoverTrigger asChild>
                       <Button
@@ -706,76 +803,84 @@ export function StudioComposer({
                             values.episodes && `${values.episodes} 集`,
                           ]
                             .filter(Boolean)
-                            .join(" · ") || "生成设置"}
+                            .join(" · ") || (commerce ? "偏好" : "生成设置")}
                         </span>
                       </Button>
                     </PopoverTrigger>
                     <PopoverContent align="start" className="grid gap-3">
-                      <Field>
-                        <FieldLabel htmlFor={id + "-audience"}>
-                          目标市场
-                        </FieldLabel>
-                        <OptionSelect
-                          id={id + "-audience"}
-                          value={values.market ?? ""}
-                          disabled={disabled}
-                          placeholder="由 Agent 建议"
-                          onValueChange={(value) => update("market", value)}
-                          options={[
-                            { value: "", label: "由 Agent 建议" },
-                            ...redrawMarkets
-                              .slice(1)
-                              .map(([value, label]) => ({ value, label })),
-                          ]}
-                        />
-                      </Field>
-                      <Field>
-                        <FieldLabel htmlFor={`${id}-episodes`}>
-                          计划集数
-                        </FieldLabel>
-                        <Input
-                          id={`${id}-episodes`}
-                          type="number"
-                          aria-invalid={invalidEpisodes}
-                          min={1}
-                          step={1}
-                          value={values.episodes ?? ""}
-                          onChange={(event) =>
-                            update("episodes", event.target.value)
+                      <FieldGroup className="gap-3">
+                        <Field>
+                          <FieldLabel htmlFor={id + "-audience"}>
+                            目标市场
+                          </FieldLabel>
+                          <OptionSelect
+                            id={id + "-audience"}
+                            value={values.market ?? ""}
+                            disabled={disabled}
+                            placeholder="由 Agent 建议"
+                            onValueChange={(value) => update("market", value)}
+                            options={[
+                              { value: "", label: "由 Agent 建议" },
+                              ...redrawMarkets
+                                .slice(1)
+                                .map(([value, label]) => ({ value, label })),
+                            ]}
+                          />
+                        </Field>
+                        <Field data-invalid={invalidEpisodes}>
+                          <FieldLabel htmlFor={`${id}-episodes`}>
+                            计划集数
+                          </FieldLabel>
+                          <Input
+                            id={`${id}-episodes`}
+                            type="number"
+                            aria-invalid={invalidEpisodes}
+                            min={1}
+                            step={1}
+                            value={values.episodes ?? ""}
+                            onChange={(event) =>
+                              update("episodes", event.target.value)
+                            }
+                          />
+                          <ToggleGroup
+                            type="single"
+                            size="sm"
+                            className="flex-wrap"
+                            aria-label="常用集数"
+                            value={values.episodes ?? ""}
+                            onValueChange={(value) => update("episodes", value)}
+                          >
+                            {[1, 5, 10, 30, 60, 80, 100].map((n) => (
+                              <ToggleGroupItem key={n} value={String(n)}>
+                                {n} 集
+                              </ToggleGroupItem>
+                            ))}
+                          </ToggleGroup>
+                          {invalidEpisodes && (
+                            <FieldError>请输入大于零的整数。</FieldError>
+                          )}
+                        </Field>
+                        <Button
+                          disabled={
+                            disabled || invalidEpisodes || missingCreativeInput
                           }
-                        />
-                        <div
-                          className="flex flex-wrap gap-1"
-                          role="group"
-                          aria-label="常用集数"
+                          variant="outline"
+                          onClick={() => start("preferences")}
                         >
-                          {[1, 5, 10, 30, 60, 80, 100].map((n) => (
-                            <Button
-                              key={n}
-                              type="button"
-                              variant={
-                                values.episodes === String(n)
-                                  ? "secondary"
-                                  : "ghost"
-                              }
-                              aria-pressed={values.episodes === String(n)}
-                              size="sm"
-                              onClick={() => update("episodes", String(n))}
-                            >
-                              {n} 集
-                            </Button>
-                          ))}
-                        </div>
-                        {invalidEpisodes && (
-                          <FieldError>请输入大于零的整数。</FieldError>
-                        )}
-                      </Field>
+                          创建项目并设置模型与偏好
+                        </Button>
+                      </FieldGroup>
                     </PopoverContent>
                   </Popover>
                 </ToolbarGroup>
               </Toolbar>
             )}
-            {uploading && stylePicker}
+            {uploading && (
+              <Toolbar>
+                {stylePicker}
+                {ratioPicker}
+              </Toolbar>
+            )}
             <Toolbar className="ml-auto shrink-0 gap-3 whitespace-nowrap">
               {creative && (
                 <InputGroupText className="text-xs tabular-nums">
@@ -784,30 +889,34 @@ export function StudioComposer({
               )}
               <Button
                 type="button"
-                size={creative ? "icon" : "default"}
+                size={uploading || creative ? "icon" : "default"}
                 className={
-                  creative ? "size-10 rounded-full @2xl:size-9" : undefined
+                  uploading
+                    ? "rounded-full disabled:bg-muted-foreground/30 disabled:text-muted-foreground disabled:opacity-100"
+                    : creative
+                      ? "size-10 rounded-full @2xl:size-9"
+                      : undefined
                 }
                 aria-label={
-                  commerce ? "开始电商短剧" : creative ? "开始创作" : undefined
+                  commerce
+                    ? "开始电商短剧"
+                    : creative || uploading
+                      ? "开始创作"
+                      : undefined
                 }
                 disabled={
                   disabled ||
                   invalidEpisodes ||
-                  (creative &&
-                    !text.trim() &&
-                    !references.length &&
-                    !Object.keys(commerceMedia).length &&
-                    !stylePreset) ||
+                  (creative && missingCreativeInput) ||
                   (uploading && !file && !text.trim()) ||
-                  (mode === "redraw" && !file)
+                  (mode === "redraw" && (!file || !videoReady))
                 }
                 onClick={() => start()}
               >
-                {creative ? (
+                {creative || uploading ? (
                   <ArrowUp aria-hidden="true" />
-                ) : uploading ? (
-                  "开始导入"
+                ) : translating ? (
+                  "创建翻译项目"
                 ) : (
                   "开始转绘"
                 )}
@@ -818,44 +927,85 @@ export function StudioComposer({
       >
         {mode === "redraw" ? (
           <FieldSet disabled={disabled}>
-            <FieldLegend variant="label">转绘设置</FieldLegend>
-            <FieldGroup className="grid gap-3 sm:grid-cols-3">
-              <Field>
-                <FieldLabel htmlFor={`${id}-style`}>转绘风格</FieldLabel>
-                {stylePicker}
-              </Field>
-              <Field>
-                <FieldLabel htmlFor={id + "-ratio"}>画面比例</FieldLabel>
-                <OptionSelect
-                  id={id + "-ratio"}
-                  value={values.ratio ?? ""}
-                  disabled={disabled}
-                  onValueChange={(value) => update("ratio", value)}
-                  options={[
-                    { value: "", label: "模型默认" },
-                    ...aspectRatios.map((ratio) => ({
-                      value: ratio,
-                      label: ratio,
-                    })),
-                  ]}
-                />
-              </Field>
-              <Field>
-                <FieldLabel htmlFor={`${id}-market`}>目标市场</FieldLabel>
-                <OptionSelect
-                  id={id + "-market"}
-                  value={values.market ?? redrawMarkets[0][0]}
-                  disabled={disabled}
-                  onValueChange={(value) => update("market", value)}
-                  className="w-full"
-                  options={redrawMarkets.map(([value, label]) => ({
-                    value,
-                    label,
-                  }))}
-                />
-              </Field>
-            </FieldGroup>
+            <FieldLegend variant="label" className="sr-only">
+              一键出海/复刻
+            </FieldLegend>
+            <ToggleGroup
+              type="single"
+              aria-label="一键出海/复刻"
+              disabled={disabled}
+              value={videoMode}
+              onValueChange={(v) => {
+                if (v) setVideoMode(v);
+              }}
+            >
+              <ToggleGroupItem value="redraw">转绘</ToggleGroupItem>
+              <ToggleGroupItem value="translation">翻译</ToggleGroupItem>
+            </ToggleGroup>
+            <p className="text-xs text-muted-foreground">
+              请确认视频已获授权，支持 MP4 / MOV，5–60 秒，最大 500 MB。
+            </p>
+            {translating ? (
+              <TranslationFields
+                value={languages}
+                onChange={setLanguages}
+                disabled={disabled}
+              />
+            ) : (
+              <FieldGroup className="grid gap-3 sm:grid-cols-3">
+                <Field>
+                  <FieldLabel htmlFor={`${id}-style`}>转绘风格</FieldLabel>
+                  {stylePicker}
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor={id + "-ratio"}>画面比例</FieldLabel>
+                  <OptionSelect
+                    id={id + "-ratio"}
+                    value={values.ratio ?? ""}
+                    disabled={disabled}
+                    onValueChange={(value) => update("ratio", value)}
+                    options={[
+                      { value: "", label: "模型默认" },
+                      ...aspectRatios.map((ratio) => ({
+                        value: ratio,
+                        label: ratio,
+                      })),
+                    ]}
+                  />
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor={`${id}-market`}>目标市场</FieldLabel>
+                  <OptionSelect
+                    id={id + "-market"}
+                    value={values.market ?? redrawMarkets[0][0]}
+                    disabled={disabled}
+                    onValueChange={(value) => update("market", value)}
+                    className="w-full"
+                    options={redrawMarkets.map(([value, label]) => ({
+                      value,
+                      label,
+                    }))}
+                  />
+                </Field>
+              </FieldGroup>
+            )}
           </FieldSet>
+        ) : uploading ? (
+          <ScriptUpload
+            value={text}
+            disabled={disabled}
+            file={file}
+            error={fileError}
+            formats={fileType}
+            limit={fileLimit}
+            onFile={selectFile}
+            onError={setFileError}
+            onChange={(value) => {
+              setFile(undefined);
+              setText(value);
+              setFileError("");
+            }}
+          />
         ) : (
           <div
             className="relative min-w-0"
@@ -877,6 +1027,72 @@ export function StudioComposer({
               }
             }}
           >
+            {commerce && references.length > 0 && (
+              <div className="mb-2 flex flex-wrap gap-1">
+                {references.map((ref) => (
+                  <Button
+                    variant="secondary"
+                    size="xs"
+                    key={ref.id}
+                    disabled={disabled}
+                    className="max-w-full"
+                    aria-label={"移除参考" + ref.title}
+                    onClick={() =>
+                      setReferences(
+                        references.filter((item) => item.id !== ref.id),
+                      )
+                    }
+                  >
+                    <span className="truncate">{ref.title}</span>
+                    <X data-icon="inline-end" />
+                  </Button>
+                ))}
+              </div>
+            )}
+            {commerce && (idea || hook) && (
+              <div className="mb-2 flex flex-wrap gap-1">
+                {idea && (
+                  <Button
+                    size="xs"
+                    variant="secondary"
+                    onClick={() => setIdea(undefined)}
+                    aria-label="清空创意"
+                  >
+                    创意：{idea.label}
+                    <X data-icon="inline-end" />
+                  </Button>
+                )}
+                {hook && (
+                  <Button
+                    size="xs"
+                    variant="secondary"
+                    className="max-w-full"
+                    onClick={() => setHook(undefined)}
+                    aria-label="清空Hook"
+                  >
+                    <span className="truncate">Hook：{hook.label}</span>
+                    <X data-icon="inline-end" />
+                  </Button>
+                )}
+              </div>
+            )}
+            {tags.length > 0 && (
+              <div className="mb-2 flex flex-wrap gap-1">
+                {tags.map((tag) => (
+                  <Button
+                    key={tag}
+                    disabled={disabled}
+                    size="xs"
+                    variant="secondary"
+                    aria-label={"移除题材" + tag}
+                    onClick={() => setTags(tags.filter((item) => item !== tag))}
+                  >
+                    #{tag}
+                    <X data-icon="inline-end" />
+                  </Button>
+                ))}
+              </div>
+            )}
             <StudioPrompt
               onSkillShortcut={
                 creative ? () => setSkillMenuOpen(true) : undefined
@@ -884,20 +1100,10 @@ export function StudioComposer({
               onEditorChange={(session) => {
                 editor.current = session;
               }}
-              label={
-                commerce
-                  ? "电商短剧创作要求"
-                  : creative
-                    ? "剧本创作要求"
-                    : "剧本文本"
-              }
+              label={commerce ? "电商短剧创作要求" : "剧本创作要求"}
               disabled={disabled}
               placeholder={
-                commerce
-                  ? "描述商品、受众，以及你想讲的故事…"
-                  : creative
-                    ? suggestion
-                    : "粘贴剧本文本，可按「第1集」分集…"
+                commerce ? "描述商品、受众，以及你想讲的故事…" : suggestion
               }
               onTextChange={setText}
             />
@@ -907,18 +1113,18 @@ export function StudioComposer({
                 disabled={disabled}
                 variant="ghost"
                 size="xs"
-                className="absolute right-1 bottom-1 text-muted-foreground"
+                className="absolute right-1 bottom-1"
                 aria-label="使用此提示词"
                 onClick={() => appendStarter(suggestion)}
               >
-                采用示例 <Kbd>Tab ⇥</Kbd>
+                <Kbd>Tab ⇥</Kbd>
               </Button>
             )}
           </div>
         )}
       </StudioComposerCard>
       {referenceError && <FeedbackToast message={referenceError} />}
-      {creative && (
+      {mode === "create" && (
         <div
           role="group"
           aria-label="推荐创作提示词"

@@ -114,7 +114,11 @@ func (c independentCreator) CreateAsset(ctx context.Context, actor identity.Prin
 	}
 	store := workspacewire.ProvideWorkspaceLifecycleStore(c.db).WithAssetSeed(seed)
 	projectKey := uuid.NewSHA1(key, []byte("canvas-assets/owning-project"))
-	project, err := workspaceapp.NewCreateProjectCommand(store, time.Now).ExecuteIdempotent(ctx, actor, projectKey, workspacesource.CreateProjectInput{Name: input.Name, AspectRatio: "16:9", StyleType: "realistic", RequestID: projectKey.String()})
+	ratio := "16:9"
+	if input.Studio != nil && input.Studio.Ratio != "" {
+		ratio = input.Studio.Ratio
+	}
+	project, err := workspaceapp.NewCreateProjectCommand(store, time.Now).ExecuteIdempotent(ctx, actor, projectKey, workspacesource.CreateProjectInput{Name: input.Name, AspectRatio: ratio, StyleType: "realistic", RequestID: projectKey.String()})
 	if errors.Is(err, workspacesource.ErrIdempotencyConflict) {
 		return zero, application.ErrIdempotencyConflict
 	}

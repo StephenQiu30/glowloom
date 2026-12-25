@@ -8758,9 +8758,11 @@ declare namespace API {
     needs_file?: boolean;
     pins?: StudioPin[];
     ratio?: string;
+    source_language?: string;
     style?: string;
     style_id?: string;
     style_revision?: number;
+    target_language?: string;
     text?: string;
   };
 

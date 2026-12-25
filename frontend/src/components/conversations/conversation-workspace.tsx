@@ -116,6 +116,7 @@ export function ConversationWorkspace({
   panelEmptyMessage,
   compactEntry = false,
   initialSkillsOpen = false,
+  initialPreferencesOpen = false,
   homeGeneration = false,
   independent = false,
   ...options
@@ -151,6 +152,7 @@ export function ConversationWorkspace({
   panelEmptyMessage?: string | null;
   compactEntry?: boolean;
   initialSkillsOpen?: boolean;
+  initialPreferencesOpen?: boolean;
   homeGeneration?: boolean;
 }) {
   const c = useConversation({ ...options, independent });
@@ -737,6 +739,7 @@ export function ConversationWorkspace({
                 key={identity}
                 ref={composer}
                 initialSkillsOpen={initialSkillsOpen}
+                initialPreferencesOpen={initialPreferencesOpen}
                 conversation={c}
                 contextKey={identity}
                 projectID={options.projectID}

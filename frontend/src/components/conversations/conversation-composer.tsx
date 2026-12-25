@@ -110,6 +110,7 @@ export function ConversationComposer({
   compactEntry = false,
   panel = false,
   initialSkillsOpen = false,
+  initialPreferencesOpen = false,
   homeGeneration = false,
   standalone = false,
   drama = false,
@@ -128,6 +129,7 @@ export function ConversationComposer({
   compactEntry?: boolean | "landing";
   panel?: boolean | "canvas";
   initialSkillsOpen?: boolean;
+  initialPreferencesOpen?: boolean;
   homeGeneration?: boolean;
   standalone?: boolean;
   drama?: boolean;
@@ -452,7 +454,7 @@ export function ConversationComposer({
   );
   const preferencesLabel = drama ? "模型与偏好" : "创作设置";
   const preferences = (
-    <Popover>
+    <Popover defaultOpen={initialPreferencesOpen}>
       {panel === "canvas" && <PopoverAnchor virtualRef={anchor} />}
       <PopoverTrigger asChild>
         <ComposerToolbarButton

@@ -35,12 +35,11 @@
   display: grid;
   min-width: 0;
   gap: 0.75rem;
-  margin-block-start: -1.25rem;
 }
 
 @media (min-width: 768px) {
   .highlights {
-    margin-block-start: -1.5rem;
+    margin-block-start: 0.5rem;
   }
 }
 
@@ -169,11 +168,12 @@
 }
 
 .creation {
-  inline-size: min(100%, 63.5rem);
+  inline-size: min(100%, 75rem);
   align-self: center;
 }
-.creation > :global(.product-page-bar) {
-  flex-wrap: nowrap;
+.creation > .modeBar {
+  display: grid;
+  grid-template-columns: minmax(0, 4fr) minmax(0, 1fr);
   gap: 0;
   border: 1px solid var(--border);
   border-bottom: 0;
@@ -181,16 +181,15 @@
   background: var(--surface-3);
   overflow: hidden;
 }
-.creation :global(.product-page-tools) {
-  flex: 0 0 max(20%, 5.25rem);
-}
-.creation [data-slot="tabs-list"] {
+
+.modeBar [data-slot="tabs-list"] {
+  height: auto;
   width: 100%;
   gap: 0;
 }
 .creation [role="tab"],
-.creation :global(.product-page-tools) > button {
-  flex: 1 0 5.25rem;
+.creation .modeBar > button {
+  flex: 1 1 0;
   min-width: 0;
   height: 2.375rem;
   border-radius: var(--radius-xl) var(--radius-xl) 0 0;
@@ -203,13 +202,81 @@
   box-shadow: none;
 }
 .creation [role="tab"]:focus-visible,
-.creation :global(.product-page-tools) > button:focus-visible {
+.creation .modeBar > button:focus-visible {
   outline: 1px solid var(--ring);
   outline-offset: -3px;
 }
 @container (max-width: 32rem) {
+  .creation [role="tab"],
+  .creation .modeBar > button {
+    padding-inline: 0;
+  }
   .creation [role="tab"] svg,
-  .creation :global(.product-page-tools) > button svg {
+  .creation .modeBar > button svg {
     display: none;
   }
+}
+
+@container (max-width: 20rem) {
+  .creation > .modeBar {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .creation .modeBar > button {
+    justify-self: end;
+    padding-inline: 0.75rem;
+  }
+}
+
+.uploadComposer[data-slot="card"] {
+  background: linear-gradient(
+    var(--card),
+    color-mix(in oklab, var(--card), var(--foreground) 4%)
+  );
+}
+
+.scriptPages {
+  position: relative;
+  width: 64px;
+  height: 62px;
+  margin-bottom: 6px;
+  color: var(--muted-foreground);
+}
+.scriptPages::before,
+.scriptPages::after {
+  content: "";
+  position: absolute;
+  top: 7px;
+  width: 38px;
+  height: 51px;
+  border-radius: 3px;
+  border: 1px solid var(--border);
+  background:
+    repeating-linear-gradient(
+        var(--muted-foreground) 0 1px,
+        transparent 1px 4px
+      )
+      center 80% / 75% 50% no-repeat,
+    color-mix(in oklab, var(--card), var(--foreground) 22%);
+  transform: rotate(-6deg);
+}
+.scriptPages::after {
+  content: "〈 剧本 〉";
+  right: 0;
+  top: 4px;
+  color: var(--foreground);
+  font-size: 7px;
+  text-align: center;
+  line-height: 16px;
+  transform: rotate(6deg);
+}
+.scriptPages > svg {
+  position: absolute;
+  z-index: 1;
+  right: -12px;
+  width: 20px;
+  height: 20px;
+  padding: 3px;
+  border-radius: 50%;
+  background: color-mix(in oklab, var(--card), var(--foreground) 18%);
+  color: var(--foreground);
 }

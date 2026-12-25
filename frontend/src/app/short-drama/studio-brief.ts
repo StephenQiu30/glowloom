@@ -6,6 +6,13 @@ import {
 } from "./studio-input";
 
 export function studioBrief(input: StudioInput): API.StudioBrief {
+  if (input.kind === "redraw" && input.translation)
+    return {
+      mode: "translation",
+      needs_file: Boolean(input.file),
+      source_language: input.translation.source,
+      target_language: input.translation.target,
+    };
   return {
     mode: input.settings?.commerce ? "commerce" : input.kind,
     text:
@@ -84,6 +91,20 @@ export function readStudioBrief(snapshot: API.DraftSnapshot): StudioInput {
         kind: "create",
         prompt: [text, b.style].filter(Boolean).join("\n\n"),
         chooseSkill: b.choose_skill,
+      };
+    case "translation":
+      if (
+        !b.source_language ||
+        !b.target_language ||
+        b.source_language === b.target_language
+      )
+        throw new Error("翻译语言不可用");
+      return {
+        ...shared,
+        kind: "redraw",
+        style: "",
+        market: "",
+        translation: { source: b.source_language, target: b.target_language },
       };
     case "redraw":
       return {

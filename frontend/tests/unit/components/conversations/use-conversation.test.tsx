@@ -2971,3 +2971,23 @@ it("按目录识别固定三镜和自选镜数，选段或数量不完整时停�
     ],
   });
 });
+
+it("电商项目可先读取模型，但没有商品版本时不能发送或重试", async () => {
+  const { result } = renderHook(() =>
+    useConversation({
+      ownerKey: "actor/space",
+      projectID: pid,
+      canvasID: reviewCanvas,
+      requiredPackage: "product-script",
+      studioContext: {},
+      enabled: true,
+    }),
+  );
+  await waitFor(() => expect(result.current.model?.key).toBe("planner"));
+  act(() => result.current.changeDraft(draft()));
+  expect(result.current.canSend).toBe(false);
+  expect(result.current.canStartSubmission).toBe(false);
+  expect(result.current.sendReason).toContain("商品版本");
+  await act(() => result.current.send());
+  expect(calls.start).not.toHaveBeenCalled();
+});

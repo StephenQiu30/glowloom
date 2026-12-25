@@ -14,6 +14,7 @@ import { mockFn } from "../../../test-mocks";
 
 const guard = (() => ({
   flush: mockFn(),
+  seed: mockFn(),
   list: mockFn(),
   preview: mockFn(),
   project: "11111111-1111-4111-8111-111111111111",
@@ -67,6 +68,7 @@ jest.doMock("next/dynamic", () => ({
         composer: { references: Array<{ source: { sourceId: string } }> };
       };
     }) {
+      guard.seed(seed);
       useEffect(() => {
         onCloseGuard(guard.flush);
         return () => onCloseGuard(null);
@@ -90,7 +92,8 @@ function openVideoPanel(initialInput?: {
   style: string;
   market: string;
   uploadedID: string;
-  draftID: string;
+  draftID?: string;
+  translation?: { source: string; target: string };
 }) {
   render(
     <SWRConfig value={{ provider: () => new Map() }}>
@@ -197,4 +200,29 @@ it("用服务端回执重开草稿和当前页以外的项目视频", async () =
     pid: guard.project,
     asset_id: assetID,
   });
+});
+
+it("翻译草稿只绑定原片，使用音频翻配模式和目标语种", async () => {
+  guard.list.mockResolvedValue({ items: guard.videos.map(video) });
+  openVideoPanel({
+    uploadedID: guard.videos[0],
+    market: "",
+    style: "",
+    translation: { source: "zh", target: "ja" },
+  });
+  const button = screen.getByRole("button", { name: "准备翻译" });
+  await waitFor(() => expect(button.hasAttribute("disabled")).toBe(false));
+  fireEvent.click(button);
+  await screen.findByText(guard.videos[0]);
+  expect(guard.seed).toHaveBeenCalledWith(
+    expect.objectContaining({
+      capability: "audio",
+      creationType: "audio",
+      composer: expect.objectContaining({
+        mode: "video_translation",
+        params: expect.objectContaining({ target_language: "ja" }),
+        references: [expect.objectContaining({ role: "dubbing_video" })],
+      }),
+    }),
+  );
 });

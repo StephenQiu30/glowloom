@@ -601,7 +601,9 @@ export function useConversation({
     state.phase !== "idle" ||
     state.unresolved.length > 0 ||
     (!!state.sessionID && !state.session);
-  const canStartSubmission = authorized && !submissionBusy && !active;
+  const needsProduct = requiredPackage === "product-script" && !creativeBriefID;
+  const canStartSubmission =
+    authorized && !needsProduct && !submissionBusy && !active;
 
   const mentioned = prepareCanvasMentions(
     draft,
@@ -659,6 +661,8 @@ export function useConversation({
     productionError ??
     creationFlow.error;
   function checkSubmission() {
+    if (needsProduct)
+      return { allowed: false, reason: "请先选择或登记商品版本。" };
     if (historyUnavailable)
       return { allowed: false, reason: "请先重新读取对话" };
     if (
@@ -1493,7 +1497,7 @@ export function useConversation({
     await accepted(command, receipt);
   }
   async function send() {
-    if (flight.current || !writable || !current()) return;
+    if (needsProduct || flight.current || !writable || !current()) return;
     let command = pending.current;
     if (!command) {
       if (!allowed.allowed || !model) return;

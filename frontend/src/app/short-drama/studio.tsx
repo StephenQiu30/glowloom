@@ -1,12 +1,11 @@
 "use client";
 
-import { PageBar } from "@/components/layout/page-toolbar";
 import Link from "next/link";
 import { useRef, useState } from "react";
 import {
   ArrowUpRight,
   Clapperboard,
-  FileText,
+  Upload,
   Sparkles,
   ShoppingCart,
   Video,
@@ -32,9 +31,9 @@ import { studioBrief } from "./studio-brief";
 import { persistStudioInput } from "./studio-handoff";
 
 const modes = [
-  { id: "upload", label: "上传剧本", icon: FileText },
+  { id: "upload", label: "上传剧本", icon: Upload },
   { id: "create", label: "剧本创作", icon: Sparkles },
-  { id: "redraw", label: "转绘", icon: Video },
+  { id: "redraw", label: "一键出海/复刻", icon: Video },
   { id: "commerce", label: "电商短剧", icon: ShoppingCart },
 ] as const;
 
@@ -102,20 +101,26 @@ function StudioWorkspace() {
             onValueChange={setMode}
             className={`@container min-w-0 gap-0 ${styles.creation}`}
           >
-            <PageBar
-              inline
-              label="短剧创作操作"
-              filters={
-                <TabsList variant="line" aria-label="短剧创作方式">
-                  {modes.map(({ id, label, icon: Icon }) => (
-                    <TabsTrigger key={id} value={id}>
-                      <Icon aria-hidden="true" className="hidden sm:block" />
-                      {label}
-                    </TabsTrigger>
-                  ))}
-                </TabsList>
-              }
+            <div
+              className={styles.modeBar}
+              role="group"
+              aria-label="短剧创作操作"
             >
+              <TabsList variant="line" aria-label="短剧创作方式">
+                {modes.map(({ id, label, icon: Icon }) => (
+                  <TabsTrigger key={id} value={id} aria-label={label}>
+                    <Icon aria-hidden="true" className="hidden sm:block" />
+                    {id === "redraw" ? (
+                      <>
+                        <span className="@xl:hidden">出海/复刻</span>
+                        <span className="hidden @xl:inline">{label}</span>
+                      </>
+                    ) : (
+                      label
+                    )}
+                  </TabsTrigger>
+                ))}
+              </TabsList>
               <Button
                 type="button"
                 variant="ghost"
@@ -123,10 +128,14 @@ function StudioWorkspace() {
                 disabled={createDisabled}
                 onClick={() => (session ? setCreating("canvas") : login())}
               >
-                <ArrowUpRight aria-hidden="true" className="hidden sm:block" />
+                <ArrowUpRight
+                  data-icon="inline-start"
+                  aria-hidden="true"
+                  className="hidden sm:block"
+                />
                 短剧画布
               </Button>
-            </PageBar>
+            </div>
             {modes.map(({ id }) => (
               <TabsContent key={id} value={id} forceMount hidden={mode !== id}>
                 <StudioComposer
@@ -217,7 +226,7 @@ function StudioWorkspace() {
           onLock={setLocked}
           destination={
             creating === "canvas" || !owner
-              ? (projectID) => `/short-drama/${projectID}`
+              ? undefined
               : async (projectID, _canvasID, draftID) => {
                   await persistStudioInput(owner, projectID, creating);
                   return `/short-drama/${projectID}?tab=${projectTabs[creating.kind]}&brief=${draftID}`;

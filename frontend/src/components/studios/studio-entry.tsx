@@ -38,7 +38,7 @@ export function StudioComposerCard({
 }: {
   underModes?: boolean;
   className?: string;
-  media: ReactNode;
+  media?: ReactNode;
   children: ReactNode;
   footer: ReactNode;
 }) {
@@ -50,8 +50,13 @@ export function StudioComposerCard({
         className,
       )}
     >
-      <CardContent className="grid gap-3 p-3 md:gap-4 md:p-4 @2xl:grid-cols-[minmax(0,1fr)_minmax(0,3.5fr)]">
-        <div className="min-w-0">{media}</div>
+      <CardContent
+        className={cn(
+          "grid grid-cols-1 gap-3 p-3 md:gap-4 md:p-4",
+          media != null && "@2xl:grid-cols-[minmax(0,1fr)_minmax(0,3.5fr)]",
+        )}
+      >
+        {media != null && <div className="min-w-0">{media}</div>}
         {children}
       </CardContent>
       <CardFooter className="flex-wrap justify-between gap-2 border-t-0 bg-transparent px-3 pt-0 pb-3 md:px-4 md:pb-4">
