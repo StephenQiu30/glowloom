@@ -62,6 +62,16 @@ CREATE INDEX service_runs_history ON agent.service_runs(session_id, accepted_rev
 CREATE INDEX service_runs_active_lease ON agent.service_runs(status, lease_until) WHERE status IN ('queued', 'running');
 
 -- Private execution checkpoints. Public events carry only a bounded projection.
+CREATE TABLE agent.remote_tasks (
+    run_id uuid NOT NULL REFERENCES agent.service_runs(id) ON DELETE CASCADE,
+    delegation_id uuid NOT NULL,
+    checkpoint jsonb NOT NULL CHECK (jsonb_typeof(checkpoint) = 'object'),
+    PRIMARY KEY (run_id, delegation_id)
+);
+REVOKE ALL ON agent.remote_tasks FROM PUBLIC;
+GRANT SELECT, INSERT ON agent.remote_tasks TO glowloom_agent;
+GRANT UPDATE (checkpoint) ON agent.remote_tasks TO glowloom_agent;
+
 CREATE TABLE agent.plan_steps (
     run_id uuid NOT NULL REFERENCES agent.service_runs(id) ON DELETE CASCADE,
     plan_id text NOT NULL,

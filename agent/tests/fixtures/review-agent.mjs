@@ -25,6 +25,10 @@ const server = createServer(async (req, res) => {
         capabilities: {
           extensions: [
             {
+              uri: 'https://glowloom.dev/extensions/readonly-task/v1',
+              params: {digest: 'a'.repeat(64)},
+            },
+            {
               uri: 'https://glowloom.dev/extensions/continuity-review/v1',
               params: {digest: 'a'.repeat(64)},
             },
@@ -82,6 +86,7 @@ const server = createServer(async (req, res) => {
   if (req.url.endsWith(':cancel')) task.status.state = 'TASK_STATE_CANCELED';
   else if (
     input.stepId !== 'wait' &&
+    input.task !== 'wait' &&
     task.status.state === 'TASK_STATE_WORKING'
   ) {
     task.status.state = 'TASK_STATE_COMPLETED';
@@ -93,15 +98,19 @@ const server = createServer(async (req, res) => {
             mediaType: 'application/json',
             data: {
               delegationId: input.delegationId,
-              review: {
-                findings: [
-                  {
-                    judgment: 'insufficient',
-                    statement: '仅一条证据，无法判定跨集一致性。',
-                    citations: [input.sources[0].key],
-                  },
-                ],
-              },
+              ...(input.task
+                ? {output: '复核建议'}
+                : {
+                    review: {
+                      findings: [
+                        {
+                          judgment: 'insufficient',
+                          statement: '仅一条证据，无法判定跨集一致性。',
+                          citations: [input.sources[0].key],
+                        },
+                      ],
+                    },
+                  }),
             },
           },
         ],

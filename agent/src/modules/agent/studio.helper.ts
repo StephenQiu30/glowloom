@@ -77,35 +77,3 @@ export function studioDigest(raw: unknown) {
         JSON.stringify(result)
     : undefined;
 }
-
-const webReceipt = z.object({
-  status: z.literal('completed'),
-  result: z.object({
-    untrusted_web_evidence: z
-      .array(
-        z.object({
-          citation: z.string().regex(/^W[0-9a-f]{8}$/),
-          title: z.string().max(240),
-          url: z.url({protocol: /^https$/}).max(512),
-          content: z.string().max(800),
-        }),
-      )
-      .max(5),
-  }),
-});
-export function webEvidence(raw: unknown) {
-  const envelope = z
-    .object({
-      isError: z.literal(false).optional(),
-      content: z.array(z.object({text: z.string()})),
-    })
-    .safeParse(raw);
-  if (!envelope.success) return undefined;
-  try {
-    return webReceipt.safeParse(
-      JSON.parse(envelope.data.content[0]?.text ?? ''),
-    ).data?.result.untrusted_web_evidence;
-  } catch {
-    return undefined;
-  }
-}

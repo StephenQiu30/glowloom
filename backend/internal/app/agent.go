@@ -17,6 +17,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
+	"github.com/redis/go-redis/v9"
 	"go.uber.org/zap"
 	"gorm.io/gorm"
 
@@ -32,6 +33,7 @@ import (
 
 // AgentBoundaryOptions contains only current process boundary configuration.
 type AgentBoundaryOptions struct {
+	SearchCache                                           *redis.Client
 	SearchKey, SearchScopes                               string
 	Definitions                                           *bible.Service
 	Gateway                                               *aigateway.Runtime
@@ -59,7 +61,7 @@ func registerAgentBoundary(ctx context.Context, router *gin.Engine, api, protect
 	if configured && (options.Origin == "" || len(options.ServiceToken) < 32 || len(options.BusinessToken) < 32 || options.ServiceToken == options.BusinessToken) {
 		return nil, fmt.Errorf("agent boundary requires origin and independent direction credentials")
 	}
-	boundary := agentwire.NewBoundary(database, options.Model).WithPublicSearch(options.SearchKey, options.SearchScopes)
+	boundary := agentwire.NewBoundary(database, options.Model).WithPublicSearch(options.SearchKey, options.SearchScopes).WithSearchCache(options.SearchCache)
 	boundary.WithGateway(options.Gateway)
 	boundary.WithProjectDefinitions(options.Definitions)
 	boundary.WithDocumentExtractor(options.DocumentExtractor)

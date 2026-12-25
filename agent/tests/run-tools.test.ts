@@ -1281,6 +1281,14 @@ it('offers research alongside local tools without a command and enforces the out
   await invoke(run.modelTools.glowloom_web_search, {query: '民国服饰'});
   expect(execute).toHaveBeenCalledTimes(1);
   await run.close();
+  const offline = await openRunTools({
+    ...options,
+    goal: '不要联网，请根据本地剧本分析服饰',
+  });
+  expect(offline.availableNames).not.toContain('glowloom_web_search');
+  expect(offline.availableNames).not.toContain('glowloom_web_fetch');
+  expect(execute).toHaveBeenCalledTimes(1);
+  await offline.close();
   const other = await openRunTools({...options, goal: '我们上次做到哪里了？'});
   expect(other.availableNames).toEqual(['glowloom_studio_status']);
   await other.close();

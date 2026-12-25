@@ -73,6 +73,15 @@ export interface ScopedPiOptions {
 }
 
 export interface GenerateOptions {
+  collaboration?: {
+    experts: readonly (DomainExpert & {registryHash: string})[];
+    run: (
+      id: string,
+      callId: string,
+      task: string,
+      signal: AbortSignal,
+    ) => Promise<{text: string}>;
+  };
   reviewFrames?: {type: 'image'; data: string; mimeType: 'image/jpeg'}[];
   currentCanvasId?: string;
   history?: readonly Message[];
@@ -185,6 +194,11 @@ export function createScopedPiProducer(
             )
           : [];
 
+      const safeAfterAdvice = new Set(
+        Object.entries(businessTools)
+          .filter(([name, tool]) => canReplayRead(name, tool))
+          .map(([name]) => name),
+      );
       const readNames = new Set(
         Object.entries(businessTools)
           .filter(([name, tool]) => isRepeatableLookup(name, tool))
@@ -310,6 +324,7 @@ export function createScopedPiProducer(
             signal,
             skillList,
             readNames,
+            safeAfterAdvice,
             maxTotalTurns,
             localMaxSteps,
             maxToolSteps,
@@ -348,6 +363,7 @@ export function createScopedPiProducer(
         previous: Message[],
       ) {
         const {id, role, delegationId, stepId} = assignment;
+        const remote = options.collaboration?.experts.find(e => e.id === id);
         const startedAt = Date.now();
         const roleInstructions =
           role === 'tool_operator'
@@ -365,7 +381,7 @@ export function createScopedPiProducer(
         );
         const {available} = tools;
         signal.throwIfAborted();
-        const contracts = available
+        const contracts = (remote ? [] : available)
           .map(({name, parameters, executionMode, description}) => ({
             name,
             parameters,
@@ -379,9 +395,11 @@ export function createScopedPiProducer(
           delegationId,
           ...(stepId ? {stepId} : {}),
           toolNames: contracts.map(tool => tool.name),
-          configurationDigest: createHash('sha256')
-            .update(JSON.stringify({id, role, instructions, contracts}))
-            .digest('hex'),
+          configurationDigest:
+            remote?.registryHash ??
+            createHash('sha256')
+              .update(JSON.stringify({id, role, instructions, contracts}))
+              .digest('hex'),
         };
         const budgetSnapshot = () =>
           options.runBudget
@@ -399,16 +417,28 @@ export function createScopedPiProducer(
         >['status'] = 'failed';
         try {
           signal.throwIfAborted();
-          const result = await run({
-            role,
-            instructions,
-            task,
-            tools,
-            signal,
-            previous,
-            localMaxSteps: maxExpertSteps,
-            delegationId,
-          });
+          if (remote) counters.externalAdvice = true;
+          const result = remote
+            ? {
+                ...(await options.collaboration!.run(
+                  id,
+                  delegationId,
+                  task,
+                  signal,
+                )),
+                turns: [],
+                truncated: false,
+              }
+            : await run({
+                role,
+                instructions,
+                task,
+                tools,
+                signal,
+                previous,
+                localMaxSteps: maxExpertSteps,
+                delegationId,
+              });
           signal.throwIfAborted();
           if (options.delegation && !result.truncated) {
             if (!result.text.trim()) throw new Error('plan_step_output_empty');
@@ -435,7 +465,14 @@ export function createScopedPiProducer(
       }
 
       const roster =
-        runtime.stageOnly || options.delegation ? [] : (runtime.experts ?? []);
+        runtime.stageOnly || options.delegation
+          ? []
+          : [
+              ...(runtime.experts ?? []),
+              ...(options.collaboration?.experts ?? []).map(
+                ({id, role, instructions}) => ({id, role, instructions}),
+              ),
+            ];
       const parallel =
         resources.length === 0 &&
         roster.every(({role}) =>

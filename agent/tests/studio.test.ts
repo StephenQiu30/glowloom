@@ -42,16 +42,29 @@ it('offers the studio roster without requiring a user command', () => {
   expect(turnLimit('我们上次做到哪里了？')).toBe('status');
 });
 it('permits topic extraction from natural language without exporting hidden context', () => {
-  const goal = '帮我考证民国时期的上海服饰，参考「未公开对白」';
+  const goal = '帮我考证民国时期的上海服饰，参考「一段对白」';
   expect(publicResearchTopic(goal, {query: '民国 上海 服饰'})).toBe(true);
-  for (const query of [
-    '未公开对白',
-    '其他项目资料',
-    'sk-secret',
-    '12345678910',
-  ])
+  for (const query of ['一段对白', '其他项目资料', 'sk-secret', '12345678910'])
     expect(publicResearchTopic(goal, {query})).toBe(false);
   expect(publicResearchTopic('不要联网，上海服饰', {query: '上海服饰'})).toBe(
     false,
   );
+});
+
+it.each([
+  '不要搜索',
+  '请勿上网',
+  '只根据剧本',
+  '不要对外检索',
+  '未公开',
+  "don't search",
+])('honors %s before automatic research', instruction => {
+  expect(
+    publicResearchTopic(instruction + '，上海服饰', {query: '上海服饰'}),
+  ).toBe(false);
+});
+it('rejects partial credentials and identifiers from the current question', () => {
+  const goal = '上海服饰 sk-hiddenvalue 4c21bfea-897f-4fa0-92d8-a470021ca0bd';
+  for (const query of ['hiddenvalue', '4c21bfea'])
+    expect(publicResearchTopic(goal, {query})).toBe(false);
 });

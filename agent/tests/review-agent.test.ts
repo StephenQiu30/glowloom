@@ -1,3 +1,6 @@
+import {RunEvidence} from '../src/modules/context/run-evidence.store.js';
+import {RunLoopBudget} from '../src/modules/pi/run-loop-budget.service.js';
+import {collaboration} from '../src/modules/delegation/collaboration.service.js';
 import {fork} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
 import {once} from 'node:events';
@@ -58,6 +61,97 @@ it('recovers one external review after reply loss, verifies binding, rejects dri
       ],
     };
     const run = new ReviewAgentClient(file);
+    expect(await run.collaborators(projectId)).toEqual([]);
+    const dispatched = {
+      ...entry,
+      dispatch: {role: 'production', description: '检查镜头节奏'},
+    };
+    await writeFile(file, JSON.stringify([dispatched, dispatched]));
+    expect(await run.collaborators(projectId)).toEqual([]);
+    await writeFile(file, JSON.stringify(dispatched));
+    expect(await run.collaborators(randomUUID())).toEqual([]);
+    let charges = 0;
+    const storedTasks = new Map<string, ReviewCheckpoint>();
+    const stopRemote = new AbortController();
+    const create = () =>
+      collaboration(
+        new ReviewAgentClient(file),
+        input,
+        async (id, next) => {
+          if (next) storedTasks.set(id, next);
+          if (next?.state === 'TASK_STATE_WORKING' && storedTasks.size > 1)
+            stopRemote.abort();
+          return storedTasks.get(id);
+        },
+        async () => {
+          charges++;
+          return {allowed: true, used: charges, max: 10};
+        },
+      );
+    const directory = await create();
+    const expert = directory.experts[0]!.id;
+    const ask = async () =>
+      (await create()).run(
+        expert,
+        'same',
+        '核对节奏',
+        new AbortController().signal,
+      );
+    expect((await ask()).text).toContain('复核建议');
+    expect((await ask()).text).toContain('复核建议');
+    expect(charges).toBe(1);
+    await expect(
+      directory.run(expert, 'same', '变更任务', new AbortController().signal),
+    ).rejects.toThrow('remote_specialist_unavailable');
+    await expect(
+      directory.run(expert, 'cancel', 'wait', stopRemote.signal),
+    ).rejects.toThrow();
+    expect([...storedTasks.values()].at(-1)?.state).toBe('TASK_STATE_CANCELED');
+    await writeFile(file, JSON.stringify(entry));
+    await expect(
+      directory.run(
+        expert,
+        'revoked',
+        '核对节奏',
+        new AbortController().signal,
+      ),
+    ).rejects.toThrow();
+    const scoped = {
+      ...dispatched,
+      dispatch: {...dispatched.dispatch, projectEvidence: true},
+    };
+    await writeFile(file, JSON.stringify(scoped));
+    const evidence = new RunEvidence();
+    const pin = {...input.sources[0]!, title: 'private', excerpt: 'private'};
+    evidence.sources.push(pin);
+    let reads = 0;
+    const bound = await collaboration(
+      new ReviewAgentClient(file),
+      input,
+      async () => undefined,
+      async () => ({allowed: true, used: 1, max: 6}),
+      {
+        evidence,
+        budget: new RunLoopBudget(3, 6),
+        tools: {
+          read_project_evidence: {
+            execute: async () => ({
+              status: 'ok',
+              citation: 'E1',
+              items: [++reads === 1 ? pin : {...pin, version: 'c'.repeat(64)}],
+            }),
+          },
+        },
+      },
+    );
+    await expect(
+      bound.run(expert, 'unknown', '复核 [E2]', new AbortController().signal),
+    ).rejects.toThrow('remote_reference_denied');
+    await expect(
+      bound.run(expert, 'stale', '复核 [E1]', new AbortController().signal),
+    ).rejects.toThrow('remote_specialist_unavailable');
+    expect(reads).toBe(2);
+    await writeFile(file, JSON.stringify(entry));
     const checkpoints: ReviewCheckpoint[] = [];
     const save = async (c: ReviewCheckpoint) => {
       checkpoints.push(c);

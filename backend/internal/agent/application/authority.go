@@ -75,10 +75,11 @@ type Tool struct {
 
 // Capabilities contains explicitly installed formal business adapters.
 type Capabilities struct {
-	Tools        []Tool
-	Model        ModelCapability
-	ModelRecover RecoverCapability
-	ToolRecover  RecoverCapability
-	Snapshot     func(context.Context, domain.Scope) (any, error)
-	RunSnapshot  func(context.Context, domain.Grant) (any, error)
+	PublicSearchAllowed func(uuid.UUID) bool
+	Tools               []Tool
+	Model               ModelCapability
+	ModelRecover        RecoverCapability
+	ToolRecover         RecoverCapability
+	Snapshot            func(context.Context, domain.Scope) (any, error)
+	RunSnapshot         func(context.Context, domain.Grant) (any, error)
 }

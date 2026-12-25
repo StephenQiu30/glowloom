@@ -36,6 +36,7 @@ import {canvasWorkflowSchema} from '../orchestration/pipelines/canvas-delivery.w
 import type {DynamicSkillRegistryService} from '../skill/skill-registry.service.js';
 import type {SessionSummarizerService} from '../context/session-summarizer.service.js';
 import type {SessionStore} from './session.repository.js';
+import {collaboration} from '../delegation/collaboration.service.js';
 import {ReviewAgentClient} from '../delegation/review-agent.client.js';
 import {SessionPlanService} from './session-plan.service.js';
 import {createDelegationRecorder} from './delegation-recorder.helper.js';
@@ -439,7 +440,34 @@ export class RunRuntimeFactory {
         signal,
         publish: publishEvents,
       });
+      const client = this.options.reviewRegistryFile
+        ? new ReviewAgentClient(this.options.reviewRegistryFile)
+        : undefined;
+      const budget = new RunLoopBudget(remaining.turns, remaining.toolCalls);
       const root = new RootAgent({
+        ...(client
+          ? {
+              collaboration: () =>
+                collaboration(
+                  client,
+                  mcpIdentity,
+                  (id, next) =>
+                    store.checkpoints.remoteTask(runId, ownerId, id, next),
+                  reserveTool,
+                  {
+                    budget,
+                    tools: tools.forProducer('producer'),
+                    evidence: tools.evidence,
+                  },
+                ).catch(() => {
+                  this.options.logger.warn(
+                    {runId},
+                    'Remote directory unavailable',
+                  );
+                  return undefined;
+                }),
+            }
+          : {}),
         ...(referenceQuestion ? {referenceQuestion} : {}),
         ...(flow
           ? {
@@ -474,16 +502,16 @@ export class RunRuntimeFactory {
         gateway,
         pipelines: this.options.pipelines,
         timeout: {stepMs: stepTimeoutMs, chunkMs: chunkTimeoutMs},
-        budget: new RunLoopBudget(remaining.turns, remaining.toolCalls),
+        budget,
         context,
         tools,
         policy: this.policy,
         signal,
         trace: runTracer,
         progress,
-        remote: this.options.reviewRegistryFile
+        remote: client
           ? {
-              client: new ReviewAgentClient(this.options.reviewRegistryFile),
+              client,
               checkpoint: progress.review.bind(progress),
               pause: progress.pauseRemote.bind(progress),
               loadReply: (id: string) =>

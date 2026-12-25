@@ -465,6 +465,12 @@ Agent 模型网关根据 Go 保存的项目工具回执复核当前会话已读�
 
 <a id="studio-handoff-test"></a>
 
+### 内置调度的本地验证
+
+- `backend/tests/agentboundary/studio_status_test.go` 通过普通中文提问验证工具可见性、检索与摘录、来源事件、跨会话进度、远程服装专家受理后断线重投和主助手采纳。Go、Node 与 PostgreSQL 使用本地进程，模型和外部服务使用受控响应。
+- `TestWebCacheAcrossReplicas` 使用隔离 Redis 核对两个实例复用同轮检索、拒绝跨轮读取。目录撤权、版本变化、取消及同一委派重复执行见 `agent/tests/review-agent.test.ts`。
+- 尚未用线上凭证、真实推理和生产项目验收。下列跨入口场景仍需独立验证。
+
 ### 跨入口连续创作验证（待执行）
 
 按 [PRD19 连续创作场景](../prd/02-完整创作Agent与Skill多Agent.md#studio-handoff) 在同一项目依次完成以下操作。每步保留可复查的项目版本、任务标识及界面结果。

@@ -75,6 +75,7 @@ model ServiceRun {
   session           ServiceSession         @relation(fields: [sessionId], references: [id])
   retryOf           ServiceRun?            @relation("RunRetries", fields: [retryOfRunId], references: [id])
   retries           ServiceRun[]           @relation("RunRetries")
+  remoteTasks       RemoteTask[]
   steps             PlanStep[]
   events            ServiceRunEvent[]
   publicMessages    ServicePublicMessage[]
@@ -89,6 +90,17 @@ model ServiceRun {
   @@unique([sessionId, requestId])
   @@index([sessionId, acceptedRevision(sort: Desc), id], map: "service_runs_history")
   @@map("service_runs")
+  @@schema("agent")
+}
+
+model RemoteTask {
+  runId        String     @map("run_id") @db.Uuid
+  delegationId String     @map("delegation_id") @db.Uuid
+  checkpoint   Json
+  run          ServiceRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+
+  @@id([runId, delegationId])
+  @@map("remote_tasks")
   @@schema("agent")
 }
 

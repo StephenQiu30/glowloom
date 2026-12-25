@@ -5,6 +5,7 @@ import type {RunLoopBudget} from './run-loop-budget.service.js';
 
 export interface PiSharedCounters {
   writeUnknown: boolean;
+  externalAdvice?: boolean;
   totalTurns: number;
   totalToolCalls: number;
 }
@@ -14,6 +15,7 @@ export interface PiGuardHooksInput {
   signal: AbortSignal;
   skillList: readonly SkillSummary[];
   delivery: ToolDelivery<SkillSummary>;
+  safeAfterAdvice?: ReadonlySet<string>;
   readNames: ReadonlySet<string>;
   maxTotalTurns: number;
   localMaxSteps: number;

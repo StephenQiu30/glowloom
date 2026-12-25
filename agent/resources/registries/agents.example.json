@@ -1,0 +1,17 @@
+[
+  {
+    "url": "https://costume.example.org",
+    "name": "costume",
+    "version": "1.0",
+    "skill": "costume",
+    "skillDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "projects": ["11111111-1111-4111-8111-111111111111"],
+    "bearerEnv": "GLOWLOOM_A2A_REVIEW_TOKEN",
+    "idempotentSend": true,
+    "timeoutSec": 90,
+    "dispatch": {
+      "role": "asset_director",
+      "description": "独立核对服饰年代与造型细节"
+    }
+  }
+]

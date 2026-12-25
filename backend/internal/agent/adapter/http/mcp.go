@@ -122,7 +122,7 @@ func isTerminalMCPTaskStatus(status string) bool {
 func annotationsForTool(desc app.ToolDescriptor) *mcp.ToolAnnotations {
 	readOnly := desc.Effect == "read"
 	destructive := desc.Effect == "billable"
-	openWorld := desc.Effect == "billable"
+	openWorld := desc.Effect == "billable" || desc.Name == "web_search"
 	return &mcp.ToolAnnotations{
 		ReadOnlyHint:    readOnly,
 		DestructiveHint: boolPtr(destructive),
@@ -131,7 +131,7 @@ func annotationsForTool(desc app.ToolDescriptor) *mcp.ToolAnnotations {
 	}
 }
 
-func (h *BusinessHandler) newOfficialMCPServer() *mcp.Server {
+func (h *BusinessHandler) newOfficialMCPServer(publicSearch bool) *mcp.Server {
 	server := mcp.NewServer(&mcp.Implementation{
 		Name:    "glowloom-business-mcp",
 		Version: "1.0.0",
@@ -139,6 +139,9 @@ func (h *BusinessHandler) newOfficialMCPServer() *mcp.Server {
 
 	for _, t := range h.capabilities.Tools {
 		tool := t
+		if !publicSearch && (tool.Descriptor.Name == "web_search" || tool.Descriptor.Name == "web_fetch") {
+			continue
+		}
 		schema := tool.Descriptor.Parameters
 		if len(schema) == 0 {
 			schema = json.RawMessage(`{"type":"object","properties":{}}`)
@@ -396,9 +399,20 @@ func (h *BusinessHandler) registerBuiltInHarnessMCPTools(server *mcp.Server) {
 	}
 }
 
-func (h *BusinessHandler) mcpStreamableGinHandler(server *mcp.Server) gin.HandlerFunc {
+func (h *BusinessHandler) mcpStreamableGinHandler() gin.HandlerFunc {
+	server := h.newOfficialMCPServer(false)
+	var research *mcp.Server
+	if h.capabilities.PublicSearchAllowed != nil {
+		research = h.newOfficialMCPServer(true)
+	}
 	streamableHandler := mcp.NewStreamableHTTPHandler(
-		func(_ *http.Request) *mcp.Server { return server },
+		func(req *http.Request) *mcp.Server {
+			caller, _ := req.Context().Value(mcpIdentityKey{}).(mcpCallerIdentity)
+			if research != nil && caller.valid && h.capabilities.PublicSearchAllowed(caller.scope.ScopeID) {
+				return research
+			}
+			return server
+		},
 		&mcp.StreamableHTTPOptions{
 			Stateless:                  true,
 			JSONResponse:               true,
@@ -440,7 +454,7 @@ func (h *BusinessHandler) mcpStreamableGinHandler(server *mcp.Server) gin.Handle
 
 // registerMCP mounts the official MCP Streamable HTTP endpoint (POST/GET/DELETE) for business tools.
 func (h *BusinessHandler) registerMCP(router *gin.Engine) {
-	handle := h.mcpStreamableGinHandler(h.newOfficialMCPServer())
+	handle := h.mcpStreamableGinHandler()
 	router.POST("/internal/agent-mcp", handle)
 	router.GET("/internal/agent-mcp", handle)
 	router.DELETE("/internal/agent-mcp", handle)

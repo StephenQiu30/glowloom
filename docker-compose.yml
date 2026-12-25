@@ -37,6 +37,13 @@ services:
       backend:
         condition: service_healthy
     container_name: glowloom-agent
+    volumes:
+      - type: bind
+        source: ${GLOWLOOM_AGENT_REGISTRY_DIR:-./agent/resources/registries}
+        target: /etc/glowloom/registries
+        read_only: true
+        bind:
+          create_host_path: false
     build:
       context: ./agent
       additional_contexts:

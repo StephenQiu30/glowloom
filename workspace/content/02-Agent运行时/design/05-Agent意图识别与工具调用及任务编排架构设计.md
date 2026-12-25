@@ -560,7 +560,17 @@ sequenceDiagram
 
 **DEC-ORCH-13** 通用主 Agent 通过统一委派接口拥有父 Run。角色注册决定使用本进程 Pi 或远端 A2A。跨服务仍只有原 Run 的一个用户入口和一个最终交付者。A2A 负责远端子任务生命周期，MCP 负责工具调用，Go/AgentRuntime gRPC 负责受理、授权及运行控制，Go SSE 负责向用户投影原 Run 状态。Temporal 负责调度及持久等待。主 Agent 在自己的上下文做最终决策。
 
-**启用条件**。仅允许可信静态流程为 `continuity_reviewer` 设置 `remoteReview`。服务从 `GLOWLOOM_AGENT_REVIEW_REGISTRY_FILE` 指定的 JSON 文件加载单个审核服务，校验 url、name、version、skill、skillDigest、projects、bearerEnv 和 idempotentSend。令牌只由指定环境变量提供。默认关闭。委派只发送项目身份和版本化引用，原文在本地通过 Go 前后复核。发送前保存委派 ID、期限和输入摘要，收到任务后记录 taskId、contextId 和产物标识。重连复核配置及引用，仅在服务承诺按消息 ID 幂等时允许同键重投。已绑定任务只回查原任务。注册失效、越权、超时或产物不匹配均停止交付。
+**普通对话的调度**。创作者直接描述目标，`@` 引用项目对象，`/` 可指定技能。主 Agent 自动选择已授权的工具，通过同一个 `delegate` 调用本地或远程专家。界面呈现专业任务、进度和结果来源。审批和取消仍由父 Run 处理。
+
+**目录与授权**。服务从 `GLOWLOOM_AGENT_REVIEW_REGISTRY_FILE` 加载单个注册项或数组。没有 `dispatch` 的项保留给静态流程的 `remoteReview`。带 `dispatch` 的项按项目筛选，重名或缺少凭证的能力不进入普通对话。仅接入受信的内部只读服务。角色决定界面上的专业分工，端点、凭证、权限与合同摘要均由服务端固定。注册项示例见 `agent/resources/registries/agents.example.json`。
+
+| 协议环节 | 协议与项目约束 | 验证位置 |
+| --- | --- | --- |
+| 发现和认证 | 核对 Agent Card、接口、Bearer、Skill 和版本。普通委派扩展为 `https://glowloom.dev/extensions/readonly-task/v1`，`params.digest` 与目录一致 | `agent/tests/review-agent.test.ts` |
+| 投递与回查 | SendMessage 以稳定委派 ID 为消息 ID。JSON 数据含任务、父 Run、项目身份、期限、只读约束和引用。GetTask 回查唯一产物，`data.delegationId` 必须匹配，`data.output` 只作建议 | `TestNaturalGoalDispatchesRemoteExpert` |
+| 证据与停止 | 仅开启 `dispatch.projectEvidence` 的服务可接收任务中明确引用的最多六个版本化证据定位，Go 在发送前和采纳前复读。取消后核对原 Task。普通委派若要求补充输入或授权，停止子任务并向主助手返回不可用。静态审稿支持原任务暂停续答 | `agent/tests/review-agent.test.ts`、`TestRemoteReviewResumesOriginalTaskAfterProcessLoss` |
+
+普通委派的检查点写入 `agent.remote_tasks`。旧库启用前需要先应用 `backend/db/schema/18-agent-runtime.sql` 中该表及权限的增量。检查点保留稳定身份、引用、摘要与远端状态，不保存凭证或全文。已绑定 Task 的重放只回查。未绑定时要求远端按同一消息 ID 和输入幂等受理。
 
 首期采用 [官方 A2A v1.0.0](https://a2a-protocol.org/v1.0.0/specification/) 的 HTTP+JSON 绑定，客户端显式发送 A2A-Version: 1.0。运行实例从平台配置的服务目录选用已批准的 Agent Card 与能力版本。首个独立服务承接只读连戏审稿子任务，验证能力注册、SendMessage、GetTask 和 CancelTask。首期用轮询，后续依据 Agent Card 声明接入 SubscribeToTask。服务间数据走现有受控 HTTP 出站。能力目录校对固定主机及服务身份、输入输出模式与允许的技能，目录版本保持在途任务可恢复。
 

@@ -3,10 +3,17 @@ package agentboundary_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
 
+	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
@@ -79,4 +86,158 @@ func TestNaturalStudioGoalReceivesBuiltInTools(t *testing.T) {
 	decode(t, requestJSON(t, client, "POST", runs, map[string]any{"request_id": uuid.NewString(), "input": boundaryDraft("民国上海的女主角穿什么合适？"), "expected_execution_revision": 0, "manifest": map[string]any{"model_key": "boundary-fixture"}, "budget_micros": 1000000}, nil, 202), &accepted)
 	waitState(t, client, runs+"/"+accepted.RootRunId, "completed")
 	require.True(t, checked.Load())
+}
+
+func TestNaturalGoalDispatchesRemoteExpert(t *testing.T) {
+	env, actor, scope := publicApprovalEnvironment(t)
+	key, token := "GLOWLOOM_A2A_SPECIALIST", uuid.NewString()
+	t.Setenv(key, token)
+	digest := strings.Repeat("a", 64)
+	var sends, turns atomic.Int32
+	var delegated atomic.Value
+	remote := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer "+token || r.Header.Get("A2A-Version") != "1.0" {
+			w.WriteHeader(403)
+			return
+		}
+		w.Header().Set("Content-Type", "application/a2a+json")
+		reply := func(data any) { _ = json.NewEncoder(w).Encode(data) }
+		task := gin.H{"id": "art-1", "contextId": "context-1", "status": gin.H{"state": "TASK_STATE_WORKING"}}
+		switch r.Method + " " + r.URL.Path {
+		case "GET /.well-known/agent-card.json":
+			w.Header().Set("Content-Type", "application/json")
+			reply(gin.H{"name": "costume", "version": "1.0", "supportedInterfaces": []gin.H{{"url": "http://" + r.Host, "protocolBinding": "HTTP+JSON", "protocolVersion": "1.0"}}, "securitySchemes": gin.H{"bearer": gin.H{"httpAuthSecurityScheme": gin.H{"scheme": "Bearer"}}}, "security": []gin.H{{"bearer": []string{}}}, "capabilities": gin.H{"extensions": []gin.H{{"uri": "https://glowloom.dev/extensions/readonly-task/v1", "params": gin.H{"digest": digest}}}}, "defaultInputModes": []string{"application/json"}, "defaultOutputModes": []string{"application/json"}, "skills": []gin.H{{"id": "costume"}}})
+		case "POST /message:send":
+			var msg struct {
+				Message struct {
+					MessageID string
+					Parts     []struct {
+						Data struct {
+							Task, ProjectID, Skill, DelegationID string
+							ReadOnly                             bool
+							MaxTasks                             int
+						}
+					}
+				}
+			}
+			if json.NewDecoder(r.Body).Decode(&msg) != nil || len(msg.Message.Parts) != 1 {
+				w.WriteHeader(400)
+				return
+			}
+			d := msg.Message.Parts[0].Data
+			if !d.ReadOnly || d.MaxTasks != 1 || d.ProjectID != scope.ProjectID.String() || d.Task != "核对服装年代" || d.Skill != "costume" || msg.Message.MessageID != d.DelegationID {
+				w.WriteHeader(403)
+				return
+			}
+			delegated.Store(d.DelegationID)
+			if sends.Add(1) == 1 {
+				conn, _, _ := w.(http.Hijacker).Hijack()
+				_ = conn.Close()
+				return
+			}
+			reply(gin.H{"task": task})
+		case "GET /tasks/art-1":
+			task["status"] = gin.H{"state": "TASK_STATE_COMPLETED"}
+			task["artifacts"] = []gin.H{{"artifactId": "note-1", "parts": []gin.H{{"data": gin.H{"delegationId": delegated.Load(), "output": "建议使用素色斜襟"}}}}}
+			reply(task)
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	defer remote.Close()
+	registry := filepath.Join(t.TempDir(), "registry.json")
+	data, _ := json.Marshal(gin.H{"url": remote.URL, "name": "costume", "version": "1.0", "projects": []uuid.UUID{scope.ProjectID}, "skill": "costume", "skillDigest": digest, "bearerEnv": key, "idempotentSend": true, "dispatch": gin.H{"role": "asset_director", "description": "考证服装年代"}})
+	require.NoError(t, os.WriteFile(registry, data, 0600))
+	t.Setenv("GLOWLOOM_AGENT_REVIEW_REGISTRY_FILE", registry)
+	b := agentwire.NewBoundary(agentfixture.BusinessDatabase(t, env.adminURL), func(_ context.Context, _ domain.Scope, _ uuid.UUID, raw json.RawMessage, _ int64) (domain.CallResult, error) {
+		if turns.Add(1) == 1 {
+			if !strings.Contains(string(raw), "a2a-costume") {
+				t.Error("missing remote expert")
+			}
+			return completed(`{"output":"","usage":{"input_tokens":3,"output_tokens":1},"stop_reason":"tool_use","tool_calls":[{"id":"costume-call","name":"delegate","arguments":{"expert":"a2a-costume","task":"核对服装年代"}}],"model_key":"boundary-fixture"}`, 0), nil
+		}
+		if !strings.Contains(string(raw), "建议使用素色斜襟") {
+			t.Errorf("missing artifact: %.650s", string(raw)[max(0, len(raw)-650):])
+		}
+		return completed(`{"output":"建议使用素色斜襟","usage":{"input_tokens":3,"output_tokens":1},"stop_reason":"stop","model_key":"boundary-fixture"}`, 0), nil
+	})
+	client, runs, _ := openPublicApproval(t, env, actor, scope, b)
+	var accepted runtimeclient.AcceptedRun
+	decode(t, requestJSON(t, client, "POST", runs, map[string]any{"request_id": uuid.NewString(), "input": boundaryDraft("民国上海的女主角穿什么合适？"), "expected_execution_revision": 0, "manifest": map[string]any{"model_key": "boundary-fixture"}, "budget_micros": 1000000}, nil, 202), &accepted)
+	waitState(t, client, runs+"/"+accepted.RootRunId, "completed")
+	require.Equal(t, int32(2), sends.Load())
+	require.Equal(t, int32(2), turns.Load())
+}
+
+type publicResearchTransport struct {
+	base  http.RoundTripper
+	calls atomic.Int32
+}
+
+func (x *publicResearchTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.URL.Host != "api.tavily.com" {
+		return x.base.RoundTrip(r)
+	}
+	x.calls.Add(1)
+	var in map[string]any
+	if r.URL.String() != "https://api.tavily.com/search" || r.Header.Get("Authorization") != "Bearer local-test" || json.NewDecoder(r.Body).Decode(&in) != nil || in["query"] != "民国 上海" || len(in) != 4 {
+		return nil, fmt.Errorf("unexpected provider request")
+	}
+	return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"results":[{"title":"服饰史","url":"https://example.org/fashion","content":"服饰摘要","raw_content":"核对衣襟裁法"}]}`))}, nil
+}
+
+func TestNaturalGoalUsesWebSources(t *testing.T) {
+	env, actor, scope := publicApprovalEnvironment(t)
+	x := &publicResearchTransport{base: http.DefaultTransport}
+	http.DefaultTransport = x
+	defer func() { http.DefaultTransport = x.base }()
+	var turns atomic.Int32
+	b := agentwire.NewBoundary(agentfixture.BusinessDatabase(t, env.adminURL), func(_ context.Context, _ domain.Scope, _ uuid.UUID, raw json.RawMessage, _ int64) (domain.CallResult, error) {
+		var in modelInput
+		if err := json.Unmarshal(raw, &in); err != nil {
+			return domain.CallResult{}, err
+		}
+		call := func(name string, args map[string]string) domain.CallResult {
+			for _, tool := range in.Tools {
+				if strings.TrimPrefix(tool.Name, "glowloom_") == name {
+					name = tool.Name
+					break
+				}
+			}
+			payload, _ := json.Marshal(gin.H{"output": "", "usage": gin.H{"input_tokens": 3, "output_tokens": 1}, "stop_reason": "tool_use", "tool_calls": []gin.H{{"id": name + "-test", "name": name, "arguments": args}}, "model_key": "boundary-fixture"})
+			return completed(string(payload), 0)
+		}
+		switch turns.Add(1) {
+		case 1:
+			return call("web_search", map[string]string{"query": "民国 上海"}), nil
+		case 2:
+			var data struct {
+				Items []struct{ Citation string } `json:"untrusted_web_evidence"`
+			}
+			if json.Unmarshal(in.toolResult(), &data) == nil && len(data.Items) == 1 {
+				return call("web_fetch", map[string]string{"citation": data.Items[0].Citation}), nil
+			}
+			t.Errorf("missing search receipt: %.500s", string(raw)[max(0, len(raw)-500):])
+		case 3:
+			if !strings.Contains(string(raw), "核对衣襟裁法") {
+				t.Error("missing page")
+			}
+		}
+		return completed(`{"output":"核对衣襟裁法","usage":{"input_tokens":3,"output_tokens":1},"stop_reason":"stop","model_key":"boundary-fixture"}`, 0), nil
+	}).WithPublicSearch("local-test", scope.ScopeID.String())
+	client, runs, _ := openPublicApproval(t, env, actor, scope, b)
+	var accepted runtimeclient.AcceptedRun
+	decode(t, requestJSON(t, client, "POST", runs, map[string]any{"request_id": uuid.NewString(), "input": boundaryDraft("民国上海的女主角穿什么合适？"), "expected_execution_revision": 0, "manifest": map[string]any{"model_key": "boundary-fixture"}, "budget_micros": 1000000}, nil, 202), &accepted)
+	snap := waitState(t, client, runs+"/"+accepted.RootRunId, "completed")
+	require.Equal(t, int32(1), x.calls.Load())
+	require.Equal(t, int32(3), turns.Load())
+	for _, ev := range snap.Events {
+		if ev.EventType == "web.sources" {
+			raw, _ := json.Marshal(ev)
+			require.Contains(t, string(raw), "https://example.org/fashion")
+			require.NotContains(t, string(raw), "核对衣襟裁法")
+			return
+		}
+	}
+	t.Fatal("missing sources")
 }

@@ -25,6 +25,18 @@ const endpoint = z.url().refine(raw => {
   );
 });
 const registration = z.strictObject({
+  dispatch: z
+    .strictObject({
+      role: z.enum([
+        'scriptwriter',
+        'asset_director',
+        'production',
+        'continuity_reviewer',
+      ]),
+      projectEvidence: z.boolean().optional(),
+      description: z.string().trim().min(1).max(240),
+    })
+    .optional(),
   url: endpoint,
   name: z.string().min(1),
   version: z.string().min(1),
@@ -83,7 +95,11 @@ const task = z.object({
         parts: z
           .array(
             z.object({
-              data: z.object({delegationId: z.uuid(), review: z.unknown()}),
+              data: z.object({
+                delegationId: z.uuid(),
+                review: z.unknown().optional(),
+                output: z.string().trim().min(1).max(8000).optional(),
+              }),
             }),
           )
           .length(1),
@@ -105,6 +121,10 @@ const reviewRequest = z.strictObject({
   skillDigest: z.string(),
   sources: z.array(source).min(1).max(12),
 });
+const collaborationRequest = reviewRequest.extend({
+  sources: z.array(source).max(6),
+  task: z.string().trim().min(1).max(2000),
+});
 export const reviewCheckpoint = z.strictObject({
   sources: reviewRequest.shape.sources,
   digest: z.string(),
@@ -125,21 +145,28 @@ export const reviewCheckpoint = z.strictObject({
     .optional(),
   artifactId: id.optional(),
 });
+export const remoteCheckpoint = reviewCheckpoint.extend({
+  sources: z.array(source).max(6),
+  registryHash: z.string().regex(/^[a-f0-9]{64}$/),
+});
 export type ReviewCheckpoint = z.infer<typeof reviewCheckpoint>;
 const media = 'application/a2a+json';
 const extension = 'https://glowloom.dev/extensions/continuity-review/v1';
 
-async function selectReviewer(
-  file: string,
-  matches: (entry: z.infer<typeof registration>) => boolean,
-) {
+async function registry(file: string) {
   const raw: unknown = JSON.parse(await readFile(file, 'utf8'));
   const entries = z
     .array(registration)
     .min(1)
     .max(64)
     .parse(Array.isArray(raw) ? raw : [raw]);
-  const selected = entries.filter(matches);
+  return entries;
+}
+async function selectReviewer(
+  file: string,
+  matches: (entry: z.infer<typeof registration>) => boolean,
+) {
+  const selected = (await registry(file)).filter(matches);
   if (selected.length !== 1) throw new Error('plan_step_delegation_denied');
   return selected[0]!;
 }
@@ -149,6 +176,39 @@ export class ReviewAgentClient {
     private readonly registryFile: string,
     private readonly http = new HttpClientService(),
   ) {}
+  async collaborators(projectId: string) {
+    const entries = (await registry(this.registryFile)).filter(
+      e => e.dispatch && e.projects.includes(projectId),
+    );
+    return entries
+      .flatMap(e => {
+        if (
+          !e.dispatch ||
+          !/^[a-zA-Z0-9_-]{1,48}$/.test(e.skill) ||
+          entries.filter(x => x.skill === e.skill).length !== 1 ||
+          (process.env[e.bearerEnv]?.length ?? 0) < 32
+        )
+          return [];
+        return [
+          {
+            id: 'a2a-' + e.skill,
+            role: e.dispatch.role,
+            instructions:
+              e.dispatch.description +
+              (e.dispatch.projectEvidence
+                ? '。可在任务中用 [E1] 等编号指定本轮已核对的项目证据。'
+                : ''),
+            projectEvidence: e.dispatch.projectEvidence === true,
+            skill: e.skill,
+            skillDigest: e.skillDigest,
+            registryHash: createHash('sha256')
+              .update(JSON.stringify(e))
+              .digest('hex'),
+          },
+        ];
+      })
+      .slice(0, 12);
+  }
   // The worker that paused for input may be gone. A later cancel must never
   // send a new message or follow a changed registry entry.
   async closeTask(projectId: string, checkpoint: ReviewCheckpoint) {
@@ -204,17 +264,30 @@ export class ReviewAgentClient {
     return {...checkpoint, state};
   }
   async run(
-    raw: z.input<typeof reviewRequest>,
+    raw:
+      | z.input<typeof reviewRequest>
+      | (z.input<typeof collaborationRequest> & {registryHash: string}),
     signal: AbortSignal,
     save: (checkpoint: ReviewCheckpoint) => Promise<void>,
     prior?: ReviewCheckpoint,
     reply?: ReviewReply,
   ) {
-    const input = reviewRequest.parse(raw);
+    const generic = 'registryHash' in raw;
+    const input = generic
+      ? collaborationRequest.strip().parse(raw)
+      : reviewRequest.parse(raw);
     const load = async () =>
       selectReviewer(
         this.registryFile,
         entry =>
+          (generic
+            ? !!entry.dispatch &&
+              (!input.sources.length ||
+                entry.dispatch.projectEvidence === true) &&
+              createHash('sha256')
+                .update(JSON.stringify(entry))
+                .digest('hex') === raw.registryHash
+            : !entry.dispatch) &&
           entry.projects.includes(input.projectId) &&
           entry.skill === input.skill &&
           entry.skillDigest === input.skillDigest,
@@ -288,7 +361,11 @@ export class ReviewAgentClient {
       !remote.security.length ||
       !remote.skills.some(s => s.id === agent.skill) ||
       !remote.capabilities.extensions.some(
-        e => e.uri === extension && e.params.digest === input.skillDigest,
+        e =>
+          e.uri ===
+            (generic
+              ? 'https://glowloom.dev/extensions/readonly-task/v1'
+              : extension) && e.params.digest === input.skillDigest,
       ) ||
       ![remote.defaultInputModes, remote.defaultOutputModes].every(m =>
         m.includes('application/json'),
@@ -399,7 +476,8 @@ export class ReviewAgentClient {
             await delay(350, undefined, {signal: bound});
             break;
           case 'TASK_STATE_COMPLETED': {
-            const result = current.artifacts?.[0]?.parts[0]?.data.review;
+            const data = current.artifacts?.[0]?.parts[0]?.data;
+            const result = generic ? data?.output : data?.review;
             if (!result) throw new Error('plan_step_artifact_missing');
             await headers();
             return result;

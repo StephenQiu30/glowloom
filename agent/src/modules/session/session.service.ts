@@ -711,19 +711,32 @@ export class SessionService implements AgentApplication {
       }
       if (
         this.options.reviewRegistryFile &&
-        (event.event === 'run.cancelled' || event.event === 'run.failed')
+        (event.event === 'run.cancelled' ||
+          event.event === 'run.failed' ||
+          event.event === 'run.completed')
       ) {
         const reviewer = new ReviewAgentClient(this.options.reviewRegistryFile);
         await this.options.store.checkpoints
-          .closePausedReviews(event.runId, (pid, task) =>
+          .closeRemoteTasks(event.runId, (pid, task) =>
             reviewer.closeTask(pid, task),
           )
           .catch(() =>
             this.options.logger.warn(
               {runId: event.runId},
-              'Remote review cancellation is not confirmed',
+              'Remote cancellation is not confirmed',
             ),
           );
+        if (event.event !== 'run.completed')
+          await this.options.store.checkpoints
+            .closePausedReviews(event.runId, (pid, task) =>
+              reviewer.closeTask(pid, task),
+            )
+            .catch(() =>
+              this.options.logger.warn(
+                {runId: event.runId},
+                'Remote review cancellation is not confirmed',
+              ),
+            );
       }
       try {
         await this.options.eventBus.publish(event);

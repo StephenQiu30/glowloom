@@ -1,6 +1,7 @@
 import {terminalReview} from '../delegation/review-state.helper.js';
 import {
   reviewCheckpoint,
+  remoteCheckpoint,
   type ReviewCheckpoint,
 } from '../delegation/review-agent.client.js';
 import type {OperationCheckpoint} from '../../infrastructure/go-business/operation-receipt.client.js';
@@ -68,6 +69,76 @@ export class PlanCheckpointRepository {
     const rows = await tx.$queryRaw<unknown[]>`SELECT id FROM agent.service_runs
       WHERE id=${runId}::uuid AND status='running' AND lease_owner=${owner} AND lease_until>clock_timestamp() FOR UPDATE`;
     if (!rows.length) throw new Error('plan_lease_lost');
+  }
+
+  async remoteTask(
+    runId: string,
+    owner: string,
+    delegationId: string,
+    next?: ReviewCheckpoint,
+  ) {
+    return this.db.$transaction(async tx => {
+      await this.lock(tx, runId, owner);
+      const where = {runId_delegationId: {runId, delegationId}};
+      const row = await tx.remoteTask.findUnique({where});
+      const prior = remoteCheckpoint.optional().parse(row?.checkpoint);
+      if (!next) return prior;
+      const value = remoteCheckpoint.parse(next);
+      if (
+        value.delegationId !== delegationId ||
+        (prior &&
+          (prior.digest !== value.digest ||
+            JSON.stringify(prior.sources) !== JSON.stringify(value.sources) ||
+            prior.registryHash !== value.registryHash ||
+            prior.deadline !== value.deadline ||
+            (prior.taskId &&
+              (prior.taskId !== value.taskId ||
+                prior.contextId !== value.contextId)) ||
+            (terminalReview(prior.state) && prior.state !== value.state) ||
+            (prior.artifactId && prior.artifactId !== value.artifactId) ||
+            (prior.artifactDigest &&
+              prior.artifactDigest !== value.artifactDigest)))
+      )
+        throw new Error('remote_checkpoint_conflict');
+      await tx.remoteTask.upsert({
+        where,
+        create: {runId, delegationId, checkpoint: value},
+        update: {checkpoint: value},
+      });
+      return value;
+    });
+  }
+
+  async closeRemoteTasks(
+    runId: string,
+    close: (
+      projectId: string,
+      checkpoint: ReviewCheckpoint,
+    ) => Promise<ReviewCheckpoint>,
+  ) {
+    const rows = await this.db.remoteTask.findMany({
+      where: {runId, run: {status: {in: ['cancelled', 'failed', 'completed']}}},
+      select: {
+        delegationId: true,
+        checkpoint: true,
+        run: {select: {session: {select: {projectId: true}}}},
+      },
+    });
+    await Promise.all(
+      rows.map(async row => {
+        const prior = remoteCheckpoint.parse(row.checkpoint);
+        if (!prior.taskId || terminalReview(prior.state)) return;
+        const next = await close(row.run.session.projectId, prior);
+        await this.db.remoteTask.updateMany({
+          where: {
+            runId,
+            delegationId: row.delegationId,
+            checkpoint: {equals: prior},
+          },
+          data: {checkpoint: next},
+        });
+      }),
+    );
   }
 
   async freeze(
