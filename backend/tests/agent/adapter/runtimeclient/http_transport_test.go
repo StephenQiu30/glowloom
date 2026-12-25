@@ -7,8 +7,13 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/application"
 
 	"github.com/google/uuid"
 
@@ -156,5 +161,99 @@ func TestHTTPAndSSERuntimeAndGatewayClient(t *testing.T) {
 	tokens, err := meter(ctx, gwdomain.VideoTokenTerms{Seconds: 5})
 	if err != nil || tokens != 4096 {
 		t.Fatalf("estimateVideoTokens = %d, %v", tokens, err)
+	}
+}
+
+func gatewayHTTPFixture(t *testing.T, handle http.HandlerFunc) *runtimeclient.GatewayClient {
+	t.Helper()
+	srv := httptest.NewServer(handle)
+	t.Cleanup(srv.Close)
+	client, err := runtimeclient.NewGatewayClient(srv.URL, strings.Repeat("h", 32))
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, client.Close()) })
+	return client
+}
+
+// Only a proven failure before dispatch permits a retry without reconciliation.
+func TestGatewayClientErrorClassification(t *testing.T) {
+	req := &agentpb.GatewayTextRequest{ModelKey: "fixture", MessagesJSON: []byte("[]")}
+	for _, tc := range []struct {
+		status int
+		code   string
+		want   error
+	}{
+		{503, "provider_pre_send_failed", application.ErrNotSent},
+		{503, "connection refused", gwdomain.ErrUnknown},
+		{503, "connect: timeout", gwdomain.ErrUnknown},
+		{503, "shutting_down", gwdomain.ErrUnknown},
+		{503, "upstream said provider_pre_send_failed", gwdomain.ErrUnknown},
+		{500, "provider_pre_send_failed", gwdomain.ErrUnknown},
+		{400, "bad_input", gwdomain.ErrInvalid},
+	} {
+		t.Run(tc.code+strconv.Itoa(tc.status), func(t *testing.T) {
+			client := gatewayHTTPFixture(t, func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(tc.status)
+				_ = json.NewEncoder(w).Encode(map[string]string{"error": tc.code})
+			})
+			_, err := client.GenerateText(t.Context(), req)
+			require.ErrorIs(t, err, tc.want)
+		})
+	}
+	const failed = `{"frame_type":"error","error_code":"provider_pre_send_failed"}`
+	for _, tc := range []struct {
+		name   string
+		frames []string
+		want   error
+	}{
+		{"before send", []string{failed}, application.ErrNotSent},
+		{"authentication", []string{`{"frame_type":"error","error_code":"provider_auth_failed"}`}, gwdomain.ErrUnknown},
+		{"accepted", []string{`{"frame_type":"error","error_code":"provider_pre_send_failed","provider_request_id":"accepted"}`}, gwdomain.ErrUnknown},
+		{"after finish", []string{`{"frame_type":"finish"}`, failed}, gwdomain.ErrUnknown},
+		{"after delta", []string{`{"frame_type":"text_delta","text_delta":"partial"}`, failed}, gwdomain.ErrUnknown},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client := gatewayHTTPFixture(t, func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "text/event-stream")
+				for _, frame := range tc.frames {
+					_, _ = io.WriteString(w, "data: "+frame+"\n\n")
+				}
+			})
+			require.ErrorIs(t, client.StreamText(t.Context(), req, nil), tc.want)
+		})
+	}
+}
+
+func TestGatewayMediaChunksAndAmbiguousFailure(t *testing.T) {
+	const size = 9 << 20
+	for _, truncated := range []bool{false, true} {
+		t.Run("truncated="+strconv.FormatBool(truncated), func(t *testing.T) {
+			client := gatewayHTTPFixture(t, func(w http.ResponseWriter, r *http.Request) {
+				if _, err := io.Copy(io.Discard, r.Body); err != nil {
+					t.Error(err)
+					return
+				}
+				w.Header().Set("X-Provider-Request-Id", "req_fixture")
+				w.Header().Set("Content-Length", strconv.Itoa(size))
+				chunk := make([]byte, 1<<20)
+				for sent := 0; sent < size; sent += len(chunk) {
+					if _, err := w.Write(chunk); err != nil {
+						t.Error(err)
+						return
+					}
+					if truncated {
+						return
+					}
+				}
+			})
+			reply, err := client.GenerateMedia(t.Context(), &agentpb.GatewayMediaRequest{Adapter: "openai", APIKey: "fixture", Payload: make([]byte, size)})
+			if truncated {
+				require.ErrorIs(t, err, gwdomain.ErrUnknown)
+				require.Nil(t, reply)
+				return
+			}
+			require.NoError(t, err)
+			require.Len(t, reply.Data, size)
+			require.Equal(t, "req_fixture", reply.RequestID)
+		})
 	}
 }

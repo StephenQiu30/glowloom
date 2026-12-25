@@ -199,7 +199,7 @@ jobs:
             glowloom_approval_ci_test; do
             createdb --template=glowloom_ci_seed "$database"
           done
-      - name: Verify Agent and Canvas TypeScript bindings against the source protocols
+      - name: Verify Agent HTTP and SSE contracts and Canvas TypeScript bindings
         shell: bash
         run: |
           if ! command -v protoc >/dev/null; then
@@ -209,13 +209,12 @@ jobs:
           protoc --version
           pnpm --dir ../agent install --frozen-lockfile
           pnpm --dir ../canvas install --frozen-lockfile --ignore-scripts
-          for service in agent canvas; do
-            output="../$service/src/generated/proto"
-            mv "$output" "$RUNNER_TEMP/$service-proto"
-            mkdir -p "$output"
-            pnpm --dir "../$service" proto:generate
-            diff -ru "$RUNNER_TEMP/$service-proto" "$output"
-          done
+          go test -count=1 ./tests/agent/adapter/http ./tests/agent/adapter/runtimeclient
+          output="../canvas/src/generated/proto"
+          mv "$output" "$RUNNER_TEMP/canvas-proto"
+          mkdir -p "$output"
+          pnpm --dir ../canvas proto:generate
+          diff -ru "$RUNNER_TEMP/canvas-proto" "$output"
       - name: Check all Go module ownership boundaries
         if: env.FULL_REGRESSION != 'true'
         run: go test -count=1 ./tests/boundaries
