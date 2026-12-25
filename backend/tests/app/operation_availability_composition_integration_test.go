@@ -23,7 +23,7 @@ import (
 	gatewaypg "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/postgres"
 	gatewayapp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
-	agentpb "github.com/StephenQiu30/glowloom-server/backend/internal/gen/agent"
+	agentpb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/agentcontract"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 	pgmedia "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/postgres"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/config"

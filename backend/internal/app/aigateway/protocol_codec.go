@@ -11,14 +11,14 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/provider"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
-	agentpb "github.com/StephenQiu30/glowloom-server/backend/internal/gen/agent"
+	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/agentcontract"
 )
 
 // protocolCodec encapsulates wire-format translation for a single LLM text protocol.
 type protocolCodec interface {
 	ExtractMessages(fields map[string]json.RawMessage) (string, []map[string]any, error)
 	ExtractTool(item map[string]json.RawMessage) (name, desc string, schema json.RawMessage, err error)
-	SynthesizeResponse(upstreamModel, id, text, finishReason string, toolCalls []*agentpb.GatewayToolCall, usage domain.Usage) (json.RawMessage, error)
+	SynthesizeResponse(upstreamModel, id, text, finishReason string, toolCalls []*contract.GatewayToolCall, usage domain.Usage) (json.RawMessage, error)
 	StreamDeltaEvent(streamID, upstreamModel, delta string) (provider.Event, bool)
 	StreamTerminalEvents(streamID, upstreamModel, finishReason string, fullBody json.RawMessage, usage domain.Usage) []provider.Event
 }
@@ -34,7 +34,7 @@ func codecForProtocol(protocol string) (protocolCodec, bool) {
 	return codec, ok
 }
 
-func buildGatewayTextRequest(d application.Dispatch, apiKey string, now time.Time) (*agentpb.GatewayTextRequest, error) {
+func buildGatewayTextRequest(d application.Dispatch, apiKey string, now time.Time) (*contract.GatewayTextRequest, error) {
 	var fields map[string]json.RawMessage
 	if json.Unmarshal(d.Call.Raw, &fields) != nil {
 		return nil, domain.ErrInvalid
@@ -95,8 +95,8 @@ func buildGatewayTextRequest(d application.Dispatch, apiKey string, now time.Tim
 	}
 
 	candidate := textCandidate(d.Call.Model, d.Route, d.Attempt, apiKey)
-	req := &agentpb.GatewayTextRequest{
-		Identity: &agentpb.Identity{
+	req := &contract.GatewayTextRequest{
+		Identity: &contract.Identity{
 			ActorId:   d.Call.Actor.String(),
 			OrgId:     d.Call.Scope.String(),
 			ScopeId:   d.Call.Scope.String(),
@@ -114,7 +114,7 @@ func buildGatewayTextRequest(d application.Dispatch, apiKey string, now time.Tim
 		TimeoutMs:       timeoutMS,
 		ModelReleaseId:  d.Call.Model.VersionID().String(),
 		FreezeId:        d.Call.ID.String(),
-		Candidates:      []*agentpb.GatewayCandidateChannel{candidate},
+		Candidates:      []*contract.GatewayCandidateChannel{candidate},
 	}
 	if d.OrgID != uuid.Nil {
 		req.Identity.OrgId = d.OrgID.String()
@@ -130,7 +130,7 @@ func buildGatewayTextRequest(d application.Dispatch, apiKey string, now time.Tim
 }
 
 // Normalize the three validated wire formats before crossing the RPC boundary.
-func applyGatewayOptions(req *agentpb.GatewayTextRequest, fields map[string]json.RawMessage) error {
+func applyGatewayOptions(req *contract.GatewayTextRequest, fields map[string]json.RawMessage) error {
 	for name, target := range map[string]any{
 		"top_p":               &req.TopP,
 		"frequency_penalty":   &req.FrequencyPenalty,
@@ -227,7 +227,7 @@ func extractPlainText(raw json.RawMessage) string {
 	return ""
 }
 
-func extractGatewayTools(protocol string, raw json.RawMessage) ([]*agentpb.GatewayToolDefinition, error) {
+func extractGatewayTools(protocol string, raw json.RawMessage) ([]*contract.GatewayToolDefinition, error) {
 	if len(raw) == 0 || string(raw) == "null" {
 		return nil, nil
 	}
@@ -239,7 +239,7 @@ func extractGatewayTools(protocol string, raw json.RawMessage) ([]*agentpb.Gatew
 	if json.Unmarshal(raw, &list) != nil {
 		return nil, domain.ErrInvalid
 	}
-	out := make([]*agentpb.GatewayToolDefinition, 0, len(list))
+	out := make([]*contract.GatewayToolDefinition, 0, len(list))
 	for _, item := range list {
 		name, desc, schema, err := codec.ExtractTool(item)
 		if err != nil {
@@ -248,7 +248,7 @@ func extractGatewayTools(protocol string, raw json.RawMessage) ([]*agentpb.Gatew
 		if name == "" || len(schema) == 0 {
 			return nil, domain.ErrInvalid
 		}
-		out = append(out, &agentpb.GatewayToolDefinition{
+		out = append(out, &contract.GatewayToolDefinition{
 			Name:            name,
 			Description:     desc,
 			InputSchemaJson: schema,
@@ -262,7 +262,7 @@ type textResult interface {
 	GetDispatchId() string
 	GetAttemptId() string
 	GetRawUsageJson() []byte
-	GetUsage() *agentpb.GatewayNormalizedUsage
+	GetUsage() *contract.GatewayNormalizedUsage
 	GetProviderRequestId() string
 	GetFinishReason() string
 }
@@ -286,7 +286,7 @@ func billedTextReceipt(d application.Dispatch, result textResult, started time.T
 	})
 }
 
-func convertGatewayUsage(u *agentpb.GatewayNormalizedUsage) (domain.Usage, error) {
+func convertGatewayUsage(u *contract.GatewayNormalizedUsage) (domain.Usage, error) {
 	if u == nil || u.GetSource() != "provider_usage" {
 		return domain.Usage{}, domain.ErrUnknown
 	}
@@ -307,7 +307,7 @@ func synthesizeNativeResponseBody(
 	protocol, upstreamModel string,
 	callID uuid.UUID,
 	upstreamID, text, finishReason string,
-	toolCalls []*agentpb.GatewayToolCall,
+	toolCalls []*contract.GatewayToolCall,
 	usage domain.Usage,
 ) (json.RawMessage, error) {
 	codec, ok := codecForProtocol(protocol)

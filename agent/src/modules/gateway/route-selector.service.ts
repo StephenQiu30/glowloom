@@ -13,6 +13,7 @@ export interface RouteLease {
 }
 
 const REDIS_PREFIX = 'glowloom:agent:gateway:';
+const MAX_LOCAL_COOLDOWN_ENTRIES = 8_192;
 
 const ACQUIRE_SLOT_LUA = `
 local clock = redis.call('TIME')
@@ -33,19 +34,46 @@ return 1
 
 const RELEASE_SLOT_LUA = "return redis.call('ZREM',KEYS[1],ARGV[1])";
 
+type QuotaBackend = 'redis' | 'local';
+
 /**
- * Pool route selector enforcing Design 40 / Design 54 invariants:
- * - Strict priority tiers (primary -> fallback) with round-robin within tier;
- * - Shared quota group concurrency & rolling RPM accounting (Redis or local fallback);
- * - Scoped failure isolation: single key (`auth`), quota group (`quota_exhausted`),
- *   or channel endpoint (`endpoint` / `rate_limit`).
+ * Stable unique identity for a (route, credential) candidate pair so multi-key
+ * pools on the same route never cross-exclude healthy sibling keys.
+ */
+export function candidateExclusionKey(
+  candidate: Pick<
+    GatewayCandidateChannel,
+    'channelId' | 'routeId' | 'credentialId' | 'credentialVersion'
+  >,
+): string {
+  const route = candidate.routeId || candidate.channelId;
+  const cred = candidate.credentialId || candidate.credentialVersion;
+  return cred ? `${route}:${cred}` : route;
+}
+
+function effectiveWeight(candidate: GatewayCandidateChannel): number {
+  const w = candidate.weight;
+  if (typeof w === 'number' && Number.isFinite(w) && w > 0) {
+    return Math.floor(w);
+  }
+  return 100;
+}
+
+/**
+ * Single authoritative pool route selector:
+ * - Strict priority tiers (primary -> fallback) with provider-balanced smooth weighted scheduling;
+ * - Shared quota group concurrency & rolling RPM accounting (Redis with TTL-bounded local fallback);
+ * - Scoped failure isolation: single key (`auth`), quota group (`quota_exhausted`/`rate_limit`),
+ *   or route endpoint (`endpoint`);
+ * - Leak-free lease release: tracks exact backend (`redis` vs `local`) per acquired lease.
  */
 @Injectable()
 export class RouteSelectorService {
   private readonly roundRobinCursor = new Map<string, number>();
+  private readonly smoothWeights = new Map<string, number>();
   private readonly localCooldowns = new Map<string, number>();
   private readonly localWindow = new Map<string, number[]>();
-  private readonly localConcurrency = new Map<string, number>();
+  private readonly localLeases = new Map<string, Map<string, number>>();
 
   constructor(
     @Optional()
@@ -55,72 +83,184 @@ export class RouteSelectorService {
 
   async acquireRoute(
     candidates: readonly GatewayCandidateChannel[],
-    excludedChannelIds: ReadonlySet<string> = new Set(),
+    excludedKeys: ReadonlySet<string> = new Set(),
     leaseTtlMs = 120_000,
   ): Promise<RouteLease | undefined> {
     const leaseId = randomUUID();
-    const candidate = await this.selectChannel(
+    const acquired = await this.selectWithBackend(
       candidates,
-      excludedChannelIds,
+      excludedKeys,
       leaseId,
       leaseTtlMs,
     );
-    if (!candidate) return undefined;
+    if (!acquired) return undefined;
     let released = false;
     return {
-      candidate,
+      candidate: acquired.candidate,
       release: async () => {
         if (released) return;
         released = true;
-        await this.releaseQuota(candidate, leaseId);
+        await this.releaseQuota(acquired.candidate, leaseId, acquired.backend);
       },
     };
   }
 
-  // A planning call checks eligibility only. Capacity is consumed once at dispatch.
+  // Stateless eligibility check (does not consume capacity).
   async selectChannel(
     candidates: readonly GatewayCandidateChannel[],
     excluded: ReadonlySet<string> = new Set(),
     leaseId?: string,
-    ttl = 120000,
+    ttl = 120_000,
   ): Promise<GatewayCandidateChannel | undefined> {
+    const res = await this.selectWithBackend(
+      candidates,
+      excluded,
+      leaseId,
+      ttl,
+    );
+    return res?.candidate;
+  }
+
+  private async selectWithBackend(
+    candidates: readonly GatewayCandidateChannel[],
+    excluded: ReadonlySet<string>,
+    leaseId?: string,
+    ttl = 120_000,
+  ): Promise<
+    {candidate: GatewayCandidateChannel; backend: QuotaBackend} | undefined
+  > {
     const tiers = new Map<number, Map<string, GatewayCandidateChannel[]>>();
     for (const candidate of candidates) {
-      if (excluded.has(candidate.channelId)) continue;
+      if (
+        excluded.has(candidateExclusionKey(candidate)) ||
+        excluded.has(candidate.channelId)
+      ) {
+        continue;
+      }
       const groups =
         tiers.get(candidate.priority) ??
         new Map<string, GatewayCandidateChannel[]>();
       const provider = candidate.providerId || candidate.channelId;
-      const keys = groups.get(provider) ?? [];
-      keys.push(candidate);
-      groups.set(provider, keys);
+      const list = groups.get(provider) ?? [];
+      list.push(candidate);
+      groups.set(provider, list);
       tiers.set(candidate.priority, groups);
     }
+
     for (const priority of [...tiers.keys()].sort((a, b) => a - b)) {
       const providers = [...tiers.get(priority)!.entries()];
-      const pool = JSON.stringify([priority, providers.map(([id]) => id)]);
-      const start = this.roundRobinCursor.get(pool) ?? 0;
-      for (let i = 0; i < providers.length; i++) {
-        const index = (start + i) % providers.length;
-        const [provider, keys] = providers[index]!;
-        const cursor = JSON.stringify([provider, keys.map(k => k.channelId)]);
-        const offset = this.roundRobinCursor.get(cursor) ?? 0;
-        for (let j = 0; j < keys.length; j++) {
-          const at = (offset + j) % keys.length;
-          const candidate = keys[at]!;
+      const poolKey = JSON.stringify([priority, providers.map(([id]) => id)]);
+      const providerStart = this.roundRobinCursor.get(poolKey) ?? 0;
+
+      for (let i = 0; i < providers.length; i += 1) {
+        const providerIdx = (providerStart + i) % providers.length;
+        const [provider, keys] = providers[providerIdx]!;
+        const orderedKeys = this.orderKeysWeighted(provider, keys);
+
+        for (const candidate of orderedKeys) {
           if (await this.isCoolingDown(candidate)) continue;
-          if (leaseId && !(await this.tryAcquireQuota(candidate, ttl, leaseId)))
-            continue;
-          if (this.roundRobinCursor.size > 8192) this.roundRobinCursor.clear();
-          if (providers.length > 1)
-            this.roundRobinCursor.set(pool, (index + 1) % providers.length);
-          if (keys.length > 1)
-            this.roundRobinCursor.set(cursor, (at + 1) % keys.length);
-          return candidate;
+          if (!leaseId) {
+            this.advanceCursors(
+              poolKey,
+              providerIdx,
+              providers.length,
+              provider,
+              keys,
+              candidate,
+            );
+            return {candidate, backend: this.redis ? 'redis' : 'local'};
+          }
+          const backend = await this.tryAcquireQuota(candidate, ttl, leaseId);
+          if (!backend) continue;
+          this.advanceCursors(
+            poolKey,
+            providerIdx,
+            providers.length,
+            provider,
+            keys,
+            candidate,
+          );
+          return {candidate, backend};
         }
       }
     }
     return undefined;
+  }
+
+  private orderKeysWeighted(
+    provider: string,
+    keys: readonly GatewayCandidateChannel[],
+  ): GatewayCandidateChannel[] {
+    if (keys.length <= 1) return [...keys];
+    const firstWeight = effectiveWeight(keys[0]!);
+    const uniformWeights = keys.every(k => effectiveWeight(k) === firstWeight);
+    if (uniformWeights) {
+      const cursorKey = JSON.stringify([
+        provider,
+        keys.map(k => candidateExclusionKey(k)),
+      ]);
+      const offset = this.roundRobinCursor.get(cursorKey) ?? 0;
+      const out: GatewayCandidateChannel[] = [];
+      for (let j = 0; j < keys.length; j += 1) {
+        out.push(keys[(offset + j) % keys.length]!);
+      }
+      return out;
+    }
+    // Smooth weighted ordering: pick highest (current + weight), then fallback by weight desc.
+    const scored = keys.map(k => {
+      const stateKey = `${provider}:${candidateExclusionKey(k)}`;
+      const w = effectiveWeight(k);
+      const next = (this.smoothWeights.get(stateKey) ?? 0) + w;
+      return {k, stateKey, w, next};
+    });
+    scored.sort((a, b) => b.next - a.next || b.w - a.w);
+    return scored.map(s => s.k);
+  }
+
+  private advanceCursors(
+    poolKey: string,
+    providerIdx: number,
+    providerCount: number,
+    provider: string,
+    keys: readonly GatewayCandidateChannel[],
+    chosen: GatewayCandidateChannel,
+  ): void {
+    if (this.roundRobinCursor.size > 8_192) this.roundRobinCursor.clear();
+    if (this.smoothWeights.size > 8_192) this.smoothWeights.clear();
+    if (providerCount > 1) {
+      this.roundRobinCursor.set(poolKey, (providerIdx + 1) % providerCount);
+    }
+    if (keys.length <= 1) return;
+    const firstWeight = effectiveWeight(keys[0]!);
+    const uniformWeights = keys.every(k => effectiveWeight(k) === firstWeight);
+    if (uniformWeights) {
+      const cursorKey = JSON.stringify([
+        provider,
+        keys.map(k => candidateExclusionKey(k)),
+      ]);
+      const chosenIdx = keys.findIndex(
+        k => candidateExclusionKey(k) === candidateExclusionKey(chosen),
+      );
+      if (chosenIdx >= 0) {
+        this.roundRobinCursor.set(cursorKey, (chosenIdx + 1) % keys.length);
+      }
+      return;
+    }
+    let totalWeight = 0;
+    for (const k of keys) {
+      const stateKey = `${provider}:${candidateExclusionKey(k)}`;
+      const w = effectiveWeight(k);
+      totalWeight += w;
+      this.smoothWeights.set(
+        stateKey,
+        (this.smoothWeights.get(stateKey) ?? 0) + w,
+      );
+    }
+    const chosenKey = `${provider}:${candidateExclusionKey(chosen)}`;
+    this.smoothWeights.set(
+      chosenKey,
+      (this.smoothWeights.get(chosenKey) ?? 0) - totalWeight,
+    );
   }
 
   async recordFailure(
@@ -134,8 +274,13 @@ export class RouteSelectorService {
 
     const cooldownMs = this.cooldownDurationMs(category, retryAfterMs);
     const key = this.cooldownKey(candidate, category);
-    const expiresAt = Date.now() + cooldownMs;
-    this.localCooldowns.set(key, expiresAt);
+    const now = Date.now();
+    if (this.localCooldowns.size >= MAX_LOCAL_COOLDOWN_ENTRIES) {
+      for (const [k, exp] of this.localCooldowns) {
+        if (exp <= now) this.localCooldowns.delete(k);
+      }
+    }
+    this.localCooldowns.set(key, now + cooldownMs);
 
     if (this.redis) {
       await this.redis
@@ -172,11 +317,11 @@ export class RouteSelectorService {
       case 'auth':
         return `cooldown:key:${candidate.channelId}:${candidate.credentialVersion}`;
       case 'quota_exhausted':
-        return `cooldown:quota:${candidate.quotaGroupId || candidate.channelId}`;
       case 'rate_limit':
+        return `cooldown:quota:${this.quotaGroupKey(candidate)}`;
       case 'endpoint':
       default:
-        return `cooldown:channel:${candidate.channelId}`;
+        return `cooldown:channel:${candidate.channelId}:${candidate.credentialVersion}`;
     }
   }
 
@@ -200,20 +345,23 @@ export class RouteSelectorService {
 
     const fullKeys = keys.map(k => `${REDIS_PREFIX}${k}`);
     const values = await this.redis.mget(...fullKeys).catch(() => []);
-    if (candidate.requireSharedQuota && values.length !== fullKeys.length)
+    if (candidate.requireSharedQuota && values.length !== fullKeys.length) {
       return true;
+    }
     return values.some(v => v !== null);
   }
 
   private quotaGroupKey(candidate: GatewayCandidateChannel): string {
-    return candidate.quotaGroupId || candidate.channelId;
+    return (
+      candidate.quotaGroupId || candidate.credentialId || candidate.channelId
+    );
   }
 
   private async tryAcquireQuota(
     candidate: GatewayCandidateChannel,
     leaseTtlMs: number,
     leaseId: string,
-  ): Promise<boolean> {
+  ): Promise<QuotaBackend | undefined> {
     const groupKey = this.quotaGroupKey(candidate);
     if (this.redis) {
       const concKey = `${REDIS_PREFIX}leases:{${groupKey}}`;
@@ -229,35 +377,52 @@ export class RouteSelectorService {
           String(leaseTtlMs),
           leaseId,
         );
-        return Number(result) === 1;
+        return Number(result) === 1 ? 'redis' : undefined;
       } catch {
         // A local slot cannot represent a shared production quota.
-        if (candidate.requireSharedQuota) return false;
+        if (candidate.requireSharedQuota) return undefined;
       }
     }
 
-    const current = this.localConcurrency.get(groupKey) ?? 0;
-    if (candidate.maxConcurrency > 0 && current >= candidate.maxConcurrency) {
-      return false;
+    const now = Date.now();
+    let leases = this.localLeases.get(groupKey);
+    if (leases) {
+      for (const [id, exp] of leases) {
+        if (exp <= now) leases.delete(id);
+      }
+    }
+    const activeCount = leases?.size ?? 0;
+    if (
+      candidate.maxConcurrency > 0 &&
+      activeCount >= candidate.maxConcurrency
+    ) {
+      return undefined;
     }
     if (candidate.rpmLimit > 0) {
-      const now = Date.now();
       const window = (this.localWindow.get(groupKey) ?? []).filter(
-        time => time > now - 60000,
+        time => time > now - 60_000,
       );
-      if (window.length >= candidate.rpmLimit) return false;
+      if (window.length >= candidate.rpmLimit) {
+        this.localWindow.set(groupKey, window);
+        return undefined;
+      }
       this.localWindow.set(groupKey, [...window, now]);
     }
-    this.localConcurrency.set(groupKey, current + 1);
-    return true;
+    if (!leases) {
+      leases = new Map<string, number>();
+      this.localLeases.set(groupKey, leases);
+    }
+    leases.set(leaseId, now + Math.max(1_000, leaseTtlMs));
+    return 'local';
   }
 
   private async releaseQuota(
     candidate: GatewayCandidateChannel,
     leaseId: string,
+    backend: QuotaBackend,
   ): Promise<void> {
     const groupKey = this.quotaGroupKey(candidate);
-    if (this.redis) {
+    if (backend === 'redis' && this.redis) {
       const concKey = `${REDIS_PREFIX}leases:{${groupKey}}`;
       await this.redis
         .eval(RELEASE_SLOT_LUA, 1, concKey, leaseId)
@@ -265,11 +430,11 @@ export class RouteSelectorService {
       return;
     }
 
-    const current = this.localConcurrency.get(groupKey) ?? 0;
-    if (current <= 1) {
-      this.localConcurrency.delete(groupKey);
-    } else {
-      this.localConcurrency.set(groupKey, current - 1);
+    const leases = this.localLeases.get(groupKey);
+    if (!leases) return;
+    leases.delete(leaseId);
+    if (leases.size === 0) {
+      this.localLeases.delete(groupKey);
     }
   }
 }

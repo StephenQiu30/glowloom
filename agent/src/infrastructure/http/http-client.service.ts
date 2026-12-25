@@ -1,7 +1,11 @@
 import {Inject, Injectable, Optional} from '@nestjs/common';
 import {lookup} from 'node:dns/promises';
 import {isIP} from 'node:net';
-import {fetch as undiciFetch, type Dispatcher} from 'undici';
+import {
+  Agent as UndiciAgent,
+  fetch as undiciFetch,
+  type Dispatcher,
+} from 'undici';
 import type {z} from 'zod';
 import {getTraceContext} from '../observability/trace-context.store.js';
 import {UpstreamHttpError} from './http.errors.js';
@@ -34,7 +38,12 @@ export interface ControlledFetchOptions {
 
 function isPrivateOrReservedIpv4(ip: string): boolean {
   const parts = ip.split('.').map(Number);
-  if (parts.length !== 4 || parts.some(n => Number.isNaN(n))) return true;
+  if (
+    parts.length !== 4 ||
+    parts.some(n => Number.isNaN(n) || n < 0 || n > 255)
+  ) {
+    return true;
+  }
   const a = parts[0]!;
   const b = parts[1]!;
   if (a === 0 || a === 10 || a === 127) return true;
@@ -42,8 +51,61 @@ function isPrivateOrReservedIpv4(ip: string): boolean {
   if (a === 172 && b >= 16 && b <= 31) return true;
   if (a === 192 && b === 168) return true;
   if (a === 100 && b >= 64 && b <= 127) return true;
+  if (a === 192 && b === 0) return true;
+  if (a === 198 && (b === 18 || b === 19)) return true;
   if (a >= 224) return true;
   return false;
+}
+
+function expandIpv6Groups(address: string): number[] | undefined {
+  const lower = address.trim().toLowerCase();
+  const zoneIdx = lower.indexOf('%');
+  const clean = zoneIdx >= 0 ? lower.slice(0, zoneIdx) : lower;
+
+  // Handle trailing dotted IPv4 embedded in IPv6 (e.g. ::ffff:127.0.0.1)
+  const lastColon = clean.lastIndexOf(':');
+  let head = clean;
+  let embeddedV4: number[] | undefined;
+  if (lastColon >= 0 && clean.slice(lastColon + 1).includes('.')) {
+    const v4 = clean
+      .slice(lastColon + 1)
+      .split('.')
+      .map(Number);
+    if (v4.length !== 4 || v4.some(n => Number.isNaN(n) || n < 0 || n > 255)) {
+      return undefined;
+    }
+    embeddedV4 = [(v4[0]! << 8) | v4[1]!, (v4[2]! << 8) | v4[3]!];
+    head = clean.slice(0, lastColon);
+  }
+
+  const sides = head.split('::');
+  if (sides.length > 2) return undefined;
+  const parsePart = (part: string): number[] | undefined => {
+    if (!part) return [];
+    const tokens = part.split(':');
+    const out: number[] = [];
+    for (const tok of tokens) {
+      if (!/^[0-9a-f]{1,4}$/.test(tok)) return undefined;
+      out.push(Number.parseInt(tok, 16));
+    }
+    return out;
+  };
+  const left = parsePart(sides[0]!);
+  const right = sides.length === 2 ? parsePart(sides[1]!) : [];
+  if (!left || !right) return undefined;
+  const targetLen = embeddedV4 ? 6 : 8;
+  if (sides.length === 1) {
+    if (left.length !== targetLen) return undefined;
+    return embeddedV4 ? [...left, ...embeddedV4] : left;
+  }
+  const missing = targetLen - left.length - right.length;
+  if (missing < 0) return undefined;
+  return [
+    ...left,
+    ...Array<number>(missing).fill(0),
+    ...right,
+    ...(embeddedV4 ?? []),
+  ];
 }
 
 export function isPrivateOrReservedIp(address: string): boolean {
@@ -52,20 +114,63 @@ export function isPrivateOrReservedIp(address: string): boolean {
     return isPrivateOrReservedIpv4(normalized);
   }
   if (isIP(normalized) === 6) {
-    if (normalized === '::1' || normalized === '::') return true;
-    if (normalized.startsWith('fc') || normalized.startsWith('fd')) return true;
+    const groups = expandIpv6Groups(normalized);
+    if (!groups || groups.length !== 8) return true;
+    const [g0, g1, g2, g3, g4, g5, g6, g7] = groups as [
+      number,
+      number,
+      number,
+      number,
+      number,
+      number,
+      number,
+      number,
+    ];
+    // :: (unspecified) or ::1 (loopback)
     if (
-      normalized.startsWith('fe8') ||
-      normalized.startsWith('fe9') ||
-      normalized.startsWith('fea') ||
-      normalized.startsWith('feb')
+      g0 === 0 &&
+      g1 === 0 &&
+      g2 === 0 &&
+      g3 === 0 &&
+      g4 === 0 &&
+      g5 === 0 &&
+      g6 === 0 &&
+      (g7 === 0 || g7 === 1)
     ) {
       return true;
     }
-    const v4Mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(normalized);
-    if (v4Mapped?.[1]) {
-      return isPrivateOrReservedIpv4(v4Mapped[1]);
+    // ::ffff:0:0/96 IPv4-mapped (both dotted and hex forms) & ::ffff:0:0:0/96
+    if (
+      g0 === 0 &&
+      g1 === 0 &&
+      g2 === 0 &&
+      g3 === 0 &&
+      g4 === 0 &&
+      g5 === 0xffff
+    ) {
+      const v4 = `${g6 >> 8}.${g6 & 0xff}.${g7 >> 8}.${g7 & 0xff}`;
+      return isPrivateOrReservedIpv4(v4);
     }
+    // 64:ff9b::/96 NAT64 well-known prefix
+    if (
+      g0 === 0x0064 &&
+      g1 === 0xff9b &&
+      g2 === 0 &&
+      g3 === 0 &&
+      g4 === 0 &&
+      g5 === 0
+    ) {
+      const v4 = `${g6 >> 8}.${g6 & 0xff}.${g7 >> 8}.${g7 & 0xff}`;
+      return isPrivateOrReservedIpv4(v4);
+    }
+    // fc00::/7 Unique Local
+    if ((g0 & 0xfe00) === 0xfc00) return true;
+    // fe80::/10 Link-Local
+    if ((g0 & 0xffc0) === 0xfe80) return true;
+    // ff00::/8 Multicast
+    if ((g0 & 0xff00) === 0xff00) return true;
+    // 2001:db8::/32 documentation
+    if (g0 === 0x2001 && g1 === 0x0db8) return true;
     return false;
   }
   return true;
@@ -95,7 +200,12 @@ function assertSafeTargetUrl(rawUrl: string, requireHttps = false): URL {
   return parsed;
 }
 
-async function assertPublicHost(hostname: string): Promise<void> {
+interface ResolvedAddr {
+  address: string;
+  family: 4 | 6;
+}
+
+async function resolvePublicHost(hostname: string): Promise<ResolvedAddr[]> {
   const cleanHost = hostname.replace(/^\[|\]$/g, '').toLowerCase();
   if (
     cleanHost === 'localhost' ||
@@ -106,13 +216,14 @@ async function assertPublicHost(hostname: string): Promise<void> {
       `Blocked non-public outbound host: ${hostname}`,
     );
   }
-  if (isIP(cleanHost) !== 0) {
+  const ipKind = isIP(cleanHost);
+  if (ipKind !== 0) {
     if (isPrivateOrReservedIp(cleanHost)) {
       throw new OutboundTargetError(
         `Blocked private/reserved IP target: ${hostname}`,
       );
     }
-    return;
+    return [{address: cleanHost, family: ipKind as 4 | 6}];
   }
   const records = await lookup(cleanHost, {all: true});
   if (records.length === 0) {
@@ -120,27 +231,71 @@ async function assertPublicHost(hostname: string): Promise<void> {
       `DNS resolution returned no addresses for ${hostname}`,
     );
   }
+  const verified: ResolvedAddr[] = [];
   for (const record of records) {
     if (isPrivateOrReservedIp(record.address)) {
       throw new OutboundTargetError(
         `Blocked DNS resolution to private/reserved address for ${hostname}`,
       );
     }
+    verified.push({
+      address: record.address,
+      family: (record.family === 6 ? 6 : 4) as 4 | 6,
+    });
   }
+  return verified;
+}
+
+/**
+ * Shared Undici Agent whose `connect.lookup` validates every DNS answer inline
+ * at TCP connect time, closing the DNS Rebinding (TOCTOU) gap while preserving
+ * HTTP keep-alive connection pooling.
+ */
+function createPinnedPublicAgent(): UndiciAgent {
+  return new UndiciAgent({
+    connect: {
+      lookup: (hostname, options, callback) => {
+        void resolvePublicHost(hostname)
+          .then(records => {
+            if (options && typeof options === 'object' && options.all) {
+              callback(null, records);
+            } else {
+              const first = records[0]!;
+              callback(null, first.address, first.family);
+            }
+          })
+          .catch((err: unknown) => {
+            callback(
+              err instanceof Error ? err : new OutboundTargetError(String(err)),
+              '',
+              4,
+            );
+          });
+      },
+    },
+  });
 }
 
 @Injectable()
 export class HttpClientService {
+  private readonly pinnedPublicAgent?: UndiciAgent;
+
   constructor(
     @Optional()
     @Inject(HTTP_FETCH_IMPL_TOKEN)
     private readonly fetchImpl: typeof undiciFetch = undiciFetch,
-  ) {}
+  ) {
+    if (fetchImpl === undiciFetch) {
+      this.pinnedPublicAgent = createPinnedPublicAgent();
+    }
+  }
 
   /**
-   * Builds a `fetch`-compatible function for Vercel AI SDK providers that
-   * enforces SSRF/private-IP blocking, HTTPS on public providers, `redirect: 'error'`
-   * (preventing 30x API key leakage), cascading timeouts, and W3C `traceparent`.
+   * Builds a `fetch`-compatible function for AI providers that enforces:
+   * - HTTPS on public providers;
+   * - DNS-pinned SSRF/private-IP blocking (connect-time lookup + preflight check);
+   * - `redirect: 'error'` (preventing 30x API key leakage);
+   * - cascading timeouts and W3C `traceparent` propagation.
    */
   createControlledFetch(
     options: ControlledFetchOptions = {},
@@ -160,7 +315,7 @@ export class HttpClientService {
             : input.url;
       const target = assertSafeTargetUrl(rawUrl, !allowPrivateNetwork);
       if (!allowPrivateNetwork) {
-        await assertPublicHost(target.hostname);
+        await resolvePublicHost(target.hostname);
       }
 
       const headers = new Headers(
@@ -186,6 +341,9 @@ export class HttpClientService {
       headers.forEach((value, key) => {
         headerRecord[key] = value;
       });
+      const dispatcher =
+        options.dispatcher ??
+        (!allowPrivateNetwork ? this.pinnedPublicAgent : undefined);
       const response = await this.fetchImpl(target, {
         method,
         headers: headerRecord,
@@ -199,7 +357,7 @@ export class HttpClientService {
               >,
             }
           : {}),
-        ...(options.dispatcher ? {dispatcher: options.dispatcher} : {}),
+        ...(dispatcher ? {dispatcher} : {}),
       });
       return response as unknown as Response;
     }) as typeof globalThis.fetch;

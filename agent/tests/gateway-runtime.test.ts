@@ -1,6 +1,6 @@
 import {Redis} from 'ioredis';
 import {randomUUID} from 'node:crypto';
-import {status as grpcStatus} from '@grpc/grpc-js';
+import {BusinessHttpError} from '../src/infrastructure/go-business/business-http.client.js';
 import {GatewayDispatchRepository} from '../src/modules/gateway/gateway-dispatch.repository.js';
 import {describe, expect, it, jest} from '@jest/globals';
 import {
@@ -481,14 +481,14 @@ describe('AI Runtime Gateway (Design 54)', () => {
   });
 
   describe('GatewayOrchestratorService end-to-end text & streaming with maxRetries: 0', () => {
-    it.each([
-      grpcStatus.PERMISSION_DENIED,
-      grpcStatus.DEADLINE_EXCEEDED,
-      grpcStatus.UNAVAILABLE,
-    ])(
-      'only closes an explicitly denied text dispatch (gRPC %i)',
-      async code => {
-        const error = Object.assign(new Error('plan rejected'), {code});
+    it.each([403, 504, 503])(
+      'only closes an explicitly denied text dispatch (HTTP %i)',
+      async httpStatus => {
+        const error = new BusinessHttpError(
+          httpStatus,
+          `http_${httpStatus}`,
+          'plan rejected',
+        );
         const updateMany = jest
           .fn<(input: unknown) => Promise<{count: number}>>()
           .mockResolvedValue({count: 1});
@@ -527,7 +527,7 @@ describe('AI Runtime Gateway (Design 54)', () => {
           }),
         ).rejects.toBe(error);
         expect(settleDispatch).not.toHaveBeenCalled();
-        if (code === grpcStatus.PERMISSION_DENIED) {
+        if (httpStatus === 403) {
           expect(updateMany).toHaveBeenCalledWith({
             where: {
               id: 'dispatch',
@@ -733,7 +733,7 @@ describe('AI Runtime Gateway (Design 54)', () => {
       }
     });
 
-    it.each([401, 403, 500])(
+    it.each([500, 502, 503])(
       'never retries after upstream HTTP %i and marks reconciliation_required',
       async status => {
         let primaryHits = 0;

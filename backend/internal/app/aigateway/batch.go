@@ -16,9 +16,9 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
 	operationhttp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/adapter/http"
 	operation "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
-	agentpb "github.com/StephenQiu30/glowloom-server/backend/internal/gen/agent"
 	identityhttp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/http"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
+	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/agentcontract"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/httpapi"
 )
 
@@ -120,7 +120,7 @@ func (c Creation) registerBatches(g *gin.RouterGroup) {
 		if !httpapi.Decode(ctx, &in) {
 			return
 		}
-		c.directQuote(ctx, p, agentpb.DirectCreationAction_DIRECT_CREATION_ACTION_BATCH_QUOTE, in.Items)
+		c.directQuote(ctx, p, contract.DirectCreationAction_DIRECT_CREATION_ACTION_BATCH_QUOTE, in.Items)
 	})
 	g.GET("/batches/:id", func(ctx *gin.Context) {
 		id, ok := httpapi.PathUUID(ctx, "id")
@@ -185,8 +185,8 @@ func (c Creation) registerBatches(g *gin.RouterGroup) {
 		for _, id := range in.Exclude {
 			excluded = append(excluded, id.String())
 		}
-		c.admitDirect(ctx, in.ProjectID, &agentpb.DirectCreationRequest{
-			Action: agentpb.DirectCreationAction_DIRECT_CREATION_ACTION_BATCH_CONFIRM, OperationId: id.String(), ExcludedOperationIds: excluded,
+		c.admitDirect(ctx, in.ProjectID, &contract.DirectCreationRequest{
+			Action: contract.DirectCreationAction_DIRECT_CREATION_ACTION_BATCH_CONFIRM, OperationId: id.String(), ExcludedOperationIds: excluded,
 		})
 	})
 	for _, action := range []string{"cancel", "resume"} {

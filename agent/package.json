@@ -9,7 +9,6 @@
   "scripts": {
     "postinstall": "if test -f prisma/schema.prisma; then pnpm run prisma:generate; fi",
     "prisma:generate": "prisma generate",
-    "proto:generate": "protoc -I ../backend/api/proto --plugin=./node_modules/.bin/protoc-gen-ts_proto --ts_proto_out=src/generated/proto --ts_proto_opt=annotateFilesWithVersion=false,nestJs=true,addGrpcMetadata=true,esModuleInterop=true,importSuffix=.js,useOptionals=messages,snakeToCamel=false ../backend/api/proto/glowloom/agent/runtime.proto",
     "dev": "pnpm run build && sh -c 'node_modules/.bin/tsc --watch -p tsconfig.build.json & compiler=$!; trap \"kill $compiler 2>/dev/null || true\" EXIT; node --watch --enable-source-maps dist/src/main.js'",
     "start": "node --enable-source-maps dist/src/main.js",
     "eval:run": "node dist/src/modules/evals/eval.cli.js",
@@ -28,12 +27,9 @@
     "@earendil-works/pi-ai": "1.10.0",
     "@earendil-works/pi-durable": "1.10.0",
     "@earendil-works/pi-schema": "1.10.0",
-    "@grpc/grpc-js": "^1.14.7",
-    "@grpc/proto-loader": "^0.8.1",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@nestjs/common": "^12.6.3",
     "@nestjs/core": "^12.6.3",
-    "@nestjs/microservices": "^12.6.3",
     "@nestjs/platform-fastify": "^12.6.3",
     "@prisma/adapter-pg": "^7.10.1",
     "@prisma/client": "^7.10.1",
@@ -58,7 +54,6 @@
     "jest": "30.5.2",
     "prettier": "3.10.3",
     "prisma": "7.10.1",
-    "ts-proto": "2.25.0",
     "typescript": "6.0.3",
     "typescript-eslint": "8.76.0"
   }

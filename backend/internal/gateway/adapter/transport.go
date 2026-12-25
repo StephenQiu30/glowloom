@@ -1,5 +1,5 @@
 // Package adapter provides the unified, SSRF-fenced full-modality protocol execution
-// layer for Glowloom's AI Gateway (text, embeddings, image, video, and audio).
+// layer for Glowloom's AI Gateway.
 package adapter
 
 import (
@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -24,12 +25,17 @@ import (
 // MaxResponseBytes caps upstream HTTP response bodies at 64 MiB (aligned with media drivers).
 const MaxResponseBytes = 64 << 20
 
-// FencedClient executes single-shot, zero-retry, SSRF-fenced HTTP/1.1 requests.
+// FencedClient executes single-shot, zero-retry, SSRF-fenced HTTP requests
+// with pooled TCP/TLS connections and dial-time IP pinning.
 type FencedClient struct {
 	AllowPrivateNetwork bool
 	DefaultTimeout      time.Duration
 	// OverrideTransport is used only by unit tests to inject httptest transports.
 	OverrideTransport http.RoundTripper
+
+	transportOnce sync.Once
+	publicClient  *http.Client
+	privateClient *http.Client
 }
 
 // NewFencedClient constructs a production SSRF-fenced client.
@@ -38,6 +44,64 @@ func NewFencedClient(allowPrivate bool) *FencedClient {
 		AllowPrivateNetwork: allowPrivate,
 		DefaultTimeout:      180 * time.Second,
 	}
+}
+
+func newPooledFencedTransport(allowPrivate bool) *http.Transport {
+	dialer := &net.Dialer{
+		Timeout:   15 * time.Second,
+		KeepAlive: 30 * time.Second,
+	}
+	return &http.Transport{
+		Proxy:                 nil,
+		MaxIdleConns:          128,
+		MaxIdleConnsPerHost:   32,
+		IdleConnTimeout:       90 * time.Second,
+		TLSHandshakeTimeout:   15 * time.Second,
+		ResponseHeaderTimeout: 60 * time.Second,
+		ExpectContinueTimeout: 1 * time.Second,
+		TLSClientConfig: &tls.Config{
+			MinVersion: tls.VersionTLS12,
+		},
+		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			host, port, err := net.SplitHostPort(addr)
+			if err != nil {
+				return nil, fmt.Errorf("%w: invalid address %q", model.ErrInvalid, addr)
+			}
+			ips, resolveErr := resolveAndCheckIPs(ctx, host, allowPrivate)
+			if resolveErr != nil {
+				return nil, resolveErr
+			}
+			var lastErr error
+			for _, ip := range ips {
+				conn, dialErr := dialer.DialContext(ctx, network, net.JoinHostPort(ip.String(), port))
+				if dialErr == nil {
+					return conn, nil
+				}
+				lastErr = dialErr
+			}
+			return nil, lastErr
+		},
+	}
+}
+
+func (c *FencedClient) pooledClient(allowPrivate bool) *http.Client {
+	c.transportOnce.Do(func() {
+		noRedirect := func(_ *http.Request, _ []*http.Request) error {
+			return http.ErrUseLastResponse
+		}
+		c.publicClient = &http.Client{
+			Transport:     newPooledFencedTransport(false),
+			CheckRedirect: noRedirect,
+		}
+		c.privateClient = &http.Client{
+			Transport:     newPooledFencedTransport(true),
+			CheckRedirect: noRedirect,
+		}
+	})
+	if allowPrivate {
+		return c.privateClient
+	}
+	return c.publicClient
 }
 
 // UpstreamError classifies HTTP/transport failures with Retry-After and pre-send certainty.
@@ -97,18 +161,40 @@ func ValidateTargetURL(rawURL string, allowPrivate bool) (*url.URL, error) {
 	return u, nil
 }
 
-// Do executes a single HTTP request with DNS pinning, SSRF blocking, no redirects,
-// and pre-connect failure tracking so callers know whether failover is strictly safe.
+// Do executes a single HTTP request with pooled connections, dial-time DNS pinning,
+// SSRF blocking, no redirects, bounded default timeout, and pre-connect failure tracking.
 func (c *FencedClient) Do(req *http.Request, allowPrivate bool) (*http.Response, error) {
 	if req == nil || req.URL == nil {
 		return nil, &UpstreamError{DefinitelyPreSend: true, FailureCode: "invalid_request", Cause: model.ErrInvalid}
 	}
 	effectivePrivate := allowPrivate || c.AllowPrivateNetwork
-	u, err := ValidateTargetURL(req.URL.String(), effectivePrivate)
-	if err != nil {
+	if _, err := ValidateTargetURL(req.URL.String(), effectivePrivate); err != nil {
 		return nil, &UpstreamError{DefinitelyPreSend: true, FailureCode: "invalid_endpoint", Cause: err}
 	}
 
+	reqCtx := req.Context()
+	if _, hasDeadline := reqCtx.Deadline(); !hasDeadline {
+		timeout := c.DefaultTimeout
+		if timeout <= 0 {
+			timeout = 180 * time.Second
+		}
+		var cancel context.CancelFunc
+		reqCtx, cancel = context.WithTimeout(reqCtx, timeout)
+		_ = cancel // bound to resp.Body close or failure below
+		outReq := req.Clone(reqCtx)
+		resp, err := c.doWithTrace(outReq, effectivePrivate)
+		if err != nil {
+			cancel()
+			return nil, err
+		}
+		resp.Body = &cancelReadCloser{ReadCloser: resp.Body, cancel: cancel}
+		return resp, nil
+	}
+
+	return c.doWithTrace(req, effectivePrivate)
+}
+
+func (c *FencedClient) doWithTrace(req *http.Request, effectivePrivate bool) (*http.Response, error) {
 	var gotConn atomic.Bool
 	trace := &httptrace.ClientTrace{
 		GotConn: func(_ httptrace.GotConnInfo) {
@@ -117,46 +203,16 @@ func (c *FencedClient) Do(req *http.Request, allowPrivate bool) (*http.Response,
 	}
 	outReq := req.Clone(httptrace.WithClientTrace(req.Context(), trace))
 
-	var transport http.RoundTripper
+	var client *http.Client
 	if c.OverrideTransport != nil {
-		transport = c.OverrideTransport
+		client = &http.Client{
+			Transport: c.OverrideTransport,
+			CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
+				return http.ErrUseLastResponse
+			},
+		}
 	} else {
-		host := u.Hostname()
-		port := u.Port()
-		if port == "" {
-			if strings.EqualFold(u.Scheme, "https") {
-				port = "443"
-			} else {
-				port = "80"
-			}
-		}
-		pinnedIP, resolveErr := resolveAndCheckIP(req.Context(), host, effectivePrivate)
-		if resolveErr != nil {
-			return nil, &UpstreamError{DefinitelyPreSend: true, FailureCode: "ssrf_or_dns_blocked", Cause: resolveErr}
-		}
-		dialer := &net.Dialer{Timeout: 15 * time.Second, KeepAlive: -1}
-		targetAddr := net.JoinHostPort(pinnedIP.String(), port)
-		transport = &http.Transport{
-			Proxy:                 nil,
-			DisableKeepAlives:     true,
-			ForceAttemptHTTP2:     false,
-			TLSHandshakeTimeout:   15 * time.Second,
-			ResponseHeaderTimeout: 0,
-			TLSClientConfig: &tls.Config{
-				MinVersion: tls.VersionTLS12,
-				ServerName: host,
-			},
-			DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
-				return dialer.DialContext(ctx, network, targetAddr)
-			},
-		}
-	}
-
-	client := &http.Client{
-		Transport: transport,
-		CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
-			return http.ErrUseLastResponse
-		},
+		client = c.pooledClient(effectivePrivate)
 	}
 
 	resp, err := client.Do(outReq)
@@ -180,7 +236,6 @@ func (c *FencedClient) Do(req *http.Request, allowPrivate bool) (*http.Response,
 func ClassifyHTTPStatus(resp *http.Response, bodySnippet string) *UpstreamError {
 	status := resp.StatusCode
 	retryAfter := ParseRetryAfter(resp.Header.Get("Retry-After"))
-	// 401/403/404/405/429 before any stream chunk or task ID are explicit pre-execution rejections.
 	preSend := status == http.StatusUnauthorized ||
 		status == http.StatusForbidden ||
 		status == http.StatusNotFound ||
@@ -220,23 +275,35 @@ func isPublicIP(ip net.IP) bool {
 	return httpclient.IsPublicAddr(addr.Unmap())
 }
 
-func resolveAndCheckIP(ctx context.Context, host string, allowPrivate bool) (net.IP, error) {
+func resolveAndCheckIPs(ctx context.Context, host string, allowPrivate bool) ([]net.IP, error) {
 	if ip := net.ParseIP(host); ip != nil {
 		if !allowPrivate && !isPublicIP(ip) {
 			return nil, fmt.Errorf("%w: private ip %s is blocked", model.ErrForbidden, ip.String())
 		}
-		return ip, nil
+		return []net.IP{ip}, nil
 	}
 	ips, err := net.DefaultResolver.LookupIPAddr(ctx, host)
 	if err != nil || len(ips) == 0 {
 		return nil, fmt.Errorf("resolve host %q: %w", host, err)
 	}
+	out := make([]net.IP, 0, len(ips))
 	for _, candidate := range ips {
 		if !allowPrivate && !isPublicIP(candidate.IP) {
 			return nil, fmt.Errorf("%w: host %q resolved to non-public ip %s", model.ErrForbidden, host, candidate.IP.String())
 		}
+		out = append(out, candidate.IP)
 	}
-	return ips[0].IP, nil
+	return out, nil
+}
+
+type cancelReadCloser struct {
+	io.ReadCloser
+	cancel context.CancelFunc
+}
+
+func (c *cancelReadCloser) Close() error {
+	defer c.cancel()
+	return c.ReadCloser.Close()
 }
 
 type boundedReadCloser struct {

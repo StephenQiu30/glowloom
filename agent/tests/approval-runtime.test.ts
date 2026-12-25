@@ -2,11 +2,7 @@ import {fixtureProvider} from './pi-provider-fixture.js';
 import {createHash, randomUUID} from 'node:crypto';
 import {once} from 'node:events';
 import {createServer} from 'node:http';
-import {createServer as createNetServer} from 'node:net';
-import {fileURLToPath} from 'node:url';
-import * as grpc from '@grpc/grpc-js';
-import * as protoLoader from '@grpc/proto-loader';
-import {startAgentHybridServer} from '../src/main.js';
+import {startAgentHttpServer} from '../src/main.js';
 import {z} from 'zod';
 import {BusinessApproval} from '../src/infrastructure/go-business/approval.client.js';
 import {createPrismaDatabaseBundle} from '../src/infrastructure/prisma/prisma.service.js';
@@ -24,78 +20,68 @@ import {expect, it} from '@jest/globals';
 
 import {retryAssertion} from './test-mocks.js';
 
-function allocateFreePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const srv = createNetServer();
-    srv.unref();
-    srv.on('error', reject);
-    srv.listen(0, '127.0.0.1', () => {
-      const addr = srv.address();
-      const port = typeof addr === 'object' && addr ? addr.port : 0;
-      srv.close(() => resolve(port));
-    });
-  });
-}
-
 async function runtimeRpc(
   service: SessionService,
-  methodName: string,
-  request: object,
+  methodName: 'StartRun' | 'ApplyDecision',
+  request: Record<string, unknown>,
 ) {
   const token = 'runtime-tail-test-'.repeat(2);
-  const grpcPort = await allocateFreePort();
-  const server = await startAgentHybridServer({
+  const server = await startAgentHttpServer({
     httpHost: '127.0.0.1',
     httpPort: 0,
-    grpcAddr: `127.0.0.1:${grpcPort}`,
     service,
     serviceToken: token,
   });
-  const client = new grpc.Client(
-    server.grpcAddress,
-    grpc.credentials.createInsecure(),
-  );
   try {
-    const definition = protoLoader.loadSync(
-      fileURLToPath(
-        new URL(
-          '../../backend/api/proto/glowloom/agent/runtime.proto',
-          import.meta.url,
-        ),
-      ),
-      {keepCase: true, longs: String},
-    );
-    const methods = definition[
-      'glowloom.agent.AgentRuntime'
-    ] as protoLoader.ServiceDefinition;
-    const method = methods[methodName];
-    if (!method) throw new Error('Unknown test RPC');
-    const headers = new grpc.Metadata();
-    headers.set('authorization', 'Bearer ' + token);
-    headers.set('x-agent-audience', 'agent');
-    const reply = await new Promise<object>((resolve, reject) => {
-      client.makeUnaryRequest(
-        method.path,
-        method.requestSerialize,
-        method.responseDeserialize,
-        request,
-        headers,
-        {deadline: Date.now() + 10_000},
-        (err, value) => {
-          if (err || !value) reject(err ?? new Error('Empty gRPC reply'));
-          else resolve(value);
-        },
-      );
+    const id = (request.identity ?? {}) as Record<string, string>;
+    let url = '';
+    let body: Record<string, unknown> = {};
+    if (methodName === 'StartRun') {
+      url = `http://${server.httpAddress}/internal/agent/sessions/${encodeURIComponent(String(request.session_id))}/runs`;
+      body = {
+        actor_id: id.actor_id,
+        org_id: id.org_id,
+        scope_id: id.scope_id,
+        project_id: id.project_id,
+        request_id: request.request_id,
+        goal: request.goal,
+        expected_execution_revision: request.expected_execution_revision ?? 0,
+        manifest: request.manifest_json
+          ? JSON.parse(
+              Buffer.from(request.manifest_json as Uint8Array).toString('utf8'),
+            )
+          : {},
+      };
+    } else {
+      url = `http://${server.httpAddress}/internal/agent/runs/${encodeURIComponent(String(request.run_id))}/decisions`;
+      body = {
+        actor_id: id.actor_id,
+        org_id: id.org_id,
+        scope_id: id.scope_id,
+        project_id: id.project_id,
+        decision_id: request.decision_id,
+        action: request.action,
+        authorization_revision: request.authorization_revision,
+        payload: request.payload_json
+          ? JSON.parse(
+              Buffer.from(request.payload_json as Uint8Array).toString('utf8'),
+            )
+          : {},
+      };
+    }
+    const resp = await fetch(url, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'X-Agent-Audience': 'agent',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(body),
     });
-    const wire = z
-      .object({status_code: z.int(), payload_json: z.instanceof(Buffer)})
-      .parse(reply);
-    expect(wire.status_code).toBeLessThan(300);
-    return z
-      .record(z.string(), z.unknown())
-      .parse(JSON.parse(wire.payload_json.toString()));
+    expect(resp.status).toBeLessThan(300);
+    const text = await resp.text();
+    return z.record(z.string(), z.unknown()).parse(JSON.parse(text));
   } finally {
-    client.close();
     await server.close();
   }
 }

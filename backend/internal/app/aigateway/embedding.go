@@ -7,7 +7,7 @@ import (
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
-	agentpb "github.com/StephenQiu30/glowloom-server/backend/internal/gen/agent"
+	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/agentcontract"
 )
 
 func (p *AgentGatewayProvider) embed(ctx context.Context, d application.Dispatch, key string) (domain.Receipt, error) {
@@ -21,11 +21,11 @@ func (p *AgentGatewayProvider) embed(ctx context.Context, d application.Dispatch
 		return out, err
 	}
 	dimensions, limit := int32(domain.EmbeddingDimensions), int32(d.Call.Model.MaxInput)
-	req := &agentpb.GatewayEmbeddingRequest{
-		Identity:  &agentpb.Identity{ActorId: d.Call.Actor.String(), ScopeId: d.Call.Scope.String(), OrgId: d.Call.Scope.String()},
+	req := &contract.GatewayEmbeddingRequest{
+		Identity:  &contract.Identity{ActorId: d.Call.Actor.String(), ScopeId: d.Call.Scope.String(), OrgId: d.Call.Scope.String()},
 		RequestId: d.Attempt.String(), IdempotencyKey: d.Call.Key + ":attempt:" + d.Attempt.String(), ModelKey: d.Call.Model.Name, Values: []string{in.Text},
 		TimeoutMs: time.Until(d.Call.Deadline).Milliseconds(), ModelReleaseId: d.Call.Model.ID.String(), FreezeId: d.Call.ID.String(),
-		Candidates:          []*agentpb.GatewayCandidateChannel{buildGatewayCandidateProto(d.Route, key, d.Route.MaxConcurrency, d.Route.RPMLimit, false)},
+		Candidates:          []*contract.GatewayCandidateChannel{buildGatewayCandidateProto(d.Route, key, d.Route.MaxConcurrency, d.Route.RPMLimit, false)},
 		EmbeddingDimensions: &dimensions, MaxInputTokens: &limit, EmbeddingInstruction: &instruction,
 	}
 	if req.TimeoutMs <= 0 {

@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"sort"
 	"strconv"
 	"strings"
@@ -200,11 +199,12 @@ func (d *Discoverer) fetchGeminiModels(ctx context.Context, baseURL string, req 
 	if !strings.Contains(endpoint, "/v1") {
 		endpoint += "/v1beta"
 	}
-	endpoint += "/models?pageSize=200&key=" + url.QueryEscape(strings.TrimSpace(req.Secret.APIKey))
+	endpoint += "/models?pageSize=200"
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
 		return nil, err
 	}
+	httpReq.Header.Set("x-goog-api-key", strings.TrimSpace(req.Secret.APIKey))
 	httpReq.Header.Set("Accept", "application/json")
 	applyExtraHeaders(httpReq, req.Headers)
 

@@ -1,8 +1,11 @@
-import {classifyFailure} from './gateway-failure.adapter.js';
-import {status as grpcStatus} from '@grpc/grpc-js';
+import {
+  classifyFailure,
+  type UpstreamHttpFailure,
+} from './gateway-failure.adapter.js';
 import {Inject, Injectable, Optional} from '@nestjs/common';
 import type {AssistantMessage, Usage as PiUsage} from '@earendil-works/pi-ai';
 import {createHash, randomUUID} from 'node:crypto';
+import {BusinessHttpError} from '../../infrastructure/go-business/business-http.client.js';
 import type {
   GatewayAttemptStatus,
   GatewaySettlementStatus,
@@ -26,7 +29,10 @@ import {
   type GatewayToolCallResult,
 } from './gateway.types.js';
 import {ProviderFactoryService} from './provider-factory.service.js';
-import {RouteSelectorService} from './route-selector.service.js';
+import {
+  candidateExclusionKey,
+  RouteSelectorService,
+} from './route-selector.service.js';
 import {
   OpenAIChatReceipt,
   UsageNormalizerService,
@@ -157,7 +163,7 @@ export class GatewayOrchestratorService {
       }
 
       const candidate = lease.candidate;
-      excluded.add(candidate.channelId);
+      excluded.add(candidateExclusionKey(candidate));
       const attemptId = await this.prepareAttempt(
         dispatch.id,
         attemptNo,
@@ -169,6 +175,7 @@ export class GatewayOrchestratorService {
 
       const deadlineSignal = AbortSignal.timeout(remainingMs);
       let dispatchedToNetwork = false;
+      let observedHttpFailure: UpstreamHttpFailure | undefined;
       try {
         if (candidate.protocol === 'ark-embedding') {
           throw new AgentError(
@@ -231,6 +238,9 @@ export class GatewayOrchestratorService {
           },
           onTransportError: err => {
             transportError ??= err;
+          },
+          onHttpFailure: failure => {
+            observedHttpFailure ??= failure;
           },
         });
 
@@ -309,7 +319,7 @@ export class GatewayOrchestratorService {
           settlementStatus,
         };
       } catch (error: unknown) {
-        const failure = classifyFailure(error);
+        const failure = classifyFailure(error, observedHttpFailure);
         // A caller deadline is not evidence of an unhealthy provider.
         if (!(
           failure.errorCode === 'provider_outcome_unknown' &&
@@ -323,9 +333,10 @@ export class GatewayOrchestratorService {
             failure.retryAfterMs,
           );
 
+        const hasAlternateCandidate = plan.candidates.length > excluded.size;
         const canSafeRetry =
-          !input.preResolvedPlan &&
           failure.definitelyPreSend &&
+          hasAlternateCandidate &&
           attemptNo < MAX_SAFE_FALLBACK_ATTEMPTS &&
           Date.now() < deadlineAt;
 
@@ -389,242 +400,282 @@ export class GatewayOrchestratorService {
     input: GatewayTextInput,
   ): AsyncGenerator<GatewayStreamFrameEvent> {
     const {dispatch, plan, deadlineMs} = await this.beginText(input, true);
-    const lease = await this.routeSelector.acquireRoute(
-      plan.candidates,
-      new Set(),
-      deadlineMs,
-    );
-    if (!lease) {
-      await this.closeUnroutedText(input, dispatch.id, plan);
-      throw new AgentError(
-        'no_healthy_channel',
-        `No eligible streaming channel available for ${input.modelKey}`,
-        503,
+    const excluded = new Set<string>();
+    const deadlineAt = Date.now() + deadlineMs;
+
+    for (
+      let attemptNo = 1;
+      attemptNo <= MAX_SAFE_FALLBACK_ATTEMPTS;
+      attemptNo += 1
+    ) {
+      const remainingMs = Math.max(1_000, deadlineAt - Date.now());
+      const lease = await this.routeSelector.acquireRoute(
+        plan.candidates,
+        excluded,
+        remainingMs,
       );
-    }
-
-    const candidate = lease.candidate;
-    const attemptId = await this.prepareAttempt(
-      dispatch.id,
-      1,
-      candidate,
-    ).catch(async (error: unknown) => {
-      await lease.release();
-      throw error;
-    });
-    let emittedAnyChunk = false;
-
-    try {
-      if (candidate.protocol === 'ark-embedding') {
+      if (!lease) {
+        await this.closeUnroutedText(input, dispatch.id, plan);
         throw new AgentError(
-          'invalid_request',
-          'Ark embedding channels cannot serve text generation',
-          400,
-        );
-      }
-      const maxOutputTokens = plan.maxOutputTokens ?? input.maxOutputTokens;
-      const receipt = candidate.textDriver
-        ? new OpenAIChatReceipt(
-            candidate.textDriver === 'deepseek_chat_text_v1',
-            candidate.textDriver === 'ark_deepseek_text_v1',
-          )
-        : undefined;
-      if (receipt && !maxOutputTokens) {
-        throw new AgentError(
-          'provider_pre_send_failed',
-          'Missing completion limit',
+          'no_healthy_channel',
+          `No eligible streaming channel available for ${input.modelKey}`,
           503,
         );
       }
-      let headerRequestId: string | undefined;
-      let streamEventId: string | undefined;
-      let transportError: unknown;
 
-      const eventStream = await this.providerFactory.streamText({
+      const candidate = lease.candidate;
+      excluded.add(candidateExclusionKey(candidate));
+      const attemptId = await this.prepareAttempt(
+        dispatch.id,
+        attemptNo,
         candidate,
-        identity: input.identity,
-        ...(input.systemPrompt ? {systemPrompt: input.systemPrompt} : {}),
-        messages: input.messages,
-        ...(input.tools ? {tools: input.tools} : {}),
-        ...(maxOutputTokens !== undefined ? {maxOutputTokens} : {}),
-        ...(input.temperature !== undefined
-          ? {temperature: input.temperature}
-          : {}),
-        ...(input.sampling ? {sampling: input.sampling} : {}),
-        ...(input.parallelToolCalls !== undefined
-          ? {parallelToolCalls: input.parallelToolCalls}
-          : {}),
-        reasoningEffort: input.reasoningEffort ?? 'none',
-        ...(input.reasoningBudgetTokens !== undefined
-          ? {reasoningBudgetTokens: input.reasoningBudgetTokens}
-          : {}),
-        timeoutMs: deadlineMs,
-        signal: input.signal
-          ? AbortSignal.any([input.signal, AbortSignal.timeout(deadlineMs)])
-          : AbortSignal.timeout(deadlineMs),
-        ...(input.reserveModelRequest
-          ? {reserveModelRequest: input.reserveModelRequest}
-          : {}),
-        onResponse: resp => {
-          headerRequestId ??= extractHeaderRequestId(resp.headers);
-        },
-        onProviderStreamEvent: raw => {
-          receipt?.observe(raw);
-          if (!streamEventId && isRecord(raw) && typeof raw.id === 'string') {
-            streamEventId = raw.id;
-          }
-        },
-        onTransportError: err => {
-          transportError ??= err;
-        },
+      ).catch(async (error: unknown) => {
+        await lease.release();
+        throw error;
       });
 
-      await this.markDispatched(attemptId);
+      const deadlineSignal = AbortSignal.timeout(remainingMs);
+      let emittedAnyChunk = false;
+      let observedHttpFailure: UpstreamHttpFailure | undefined;
 
-      let invalidCall = false;
-      let finalMessage: AssistantMessage | undefined;
-      for await (const event of eventStream) {
-        // Pi's own event carries the content index, partial blocks and tool
-        // deltas. Convert to protobuf frames only for external gateway clients.
-        if (
-          input.onPiProgress &&
-          event.type !== 'done' &&
-          event.type !== 'error'
-        ) {
-          if (event.type !== 'start') emittedAnyChunk = true;
-          input.onPiProgress(event);
-          continue;
-        }
-        if (event.type === 'text_delta' && event.delta) {
-          emittedAnyChunk = true;
-          yield {
-            dispatchId: dispatch.id,
-            attemptId,
-            frameType: 'text_delta',
-            textDelta: event.delta,
-          };
-        } else if (event.type === 'thinking_delta' && event.delta) {
-          emittedAnyChunk = true;
-          yield {
-            dispatchId: dispatch.id,
-            attemptId,
-            frameType: 'reasoning_delta',
-            reasoningDelta: event.delta,
-          };
-        } else if (event.type === 'toolcall_end') {
-          if (!validArguments(event.toolCall.arguments)) {
-            invalidCall = true;
-            continue;
-          }
-          emittedAnyChunk = true;
-          yield {
-            dispatchId: dispatch.id,
-            attemptId,
-            frameType: 'tool_call',
-            toolCall: {
-              toolCallId: event.toolCall.id,
-              toolName: event.toolCall.name,
-              input: event.toolCall.arguments,
-            },
-          };
-        } else if (event.type === 'done') {
-          finalMessage = event.message;
-        } else if (event.type === 'error') {
-          if (transportError) throw transportError;
-          throw new Error(
-            event.error.errorMessage ||
-              `Model stream ended with ${event.reason}`,
+      try {
+        if (candidate.protocol === 'ark-embedding') {
+          throw new AgentError(
+            'invalid_request',
+            'Ark embedding channels cannot serve text generation',
+            400,
           );
         }
-      }
+        const maxOutputTokens = plan.maxOutputTokens ?? input.maxOutputTokens;
+        const receipt = candidate.textDriver
+          ? new OpenAIChatReceipt(
+              candidate.textDriver === 'deepseek_chat_text_v1',
+              candidate.textDriver === 'ark_deepseek_text_v1',
+            )
+          : undefined;
+        if (receipt && !maxOutputTokens) {
+          throw new AgentError(
+            'provider_pre_send_failed',
+            'Missing completion limit',
+            503,
+          );
+        }
+        let headerRequestId: string | undefined;
+        let streamEventId: string | undefined;
+        let transportError: unknown;
 
-      if (!finalMessage) {
-        throw new Error('Model stream ended without a final message');
-      }
-      const providerRequestId =
-        finalMessage.responseId || streamEventId || headerRequestId;
-      const {normalized, rawRecord} = receipt
-        ? receipt.read(providerRequestId, this.usageNormalizer)
-        : normalizePiUsage(finalMessage.usage, this.usageNormalizer);
-      const finishReason = mapPiStopReasonToFinishReason(
-        finalMessage.stopReason,
-      );
-      const settlementStatus = await this.settleAndFinalize({
-        identity: input.identity,
-        dispatchId: dispatch.id,
-        attemptId,
-        freezeId: plan.freezeId,
-        candidate,
-        attemptStatus: 'succeeded',
-        dispatchStatus: 'succeeded',
-        ...(providerRequestId ? {providerRequestId} : {}),
-        finishReason,
-        usage: normalized,
-        rawUsage: rawRecord,
-        terminalDispatch: true,
-        skipBridgeSettlement: Boolean(input.preResolvedPlan),
-      });
+        const eventStream = await this.providerFactory.streamText({
+          candidate,
+          identity: input.identity,
+          ...(input.systemPrompt ? {systemPrompt: input.systemPrompt} : {}),
+          messages: input.messages,
+          ...(input.tools ? {tools: input.tools} : {}),
+          ...(maxOutputTokens !== undefined ? {maxOutputTokens} : {}),
+          ...(input.temperature !== undefined
+            ? {temperature: input.temperature}
+            : {}),
+          ...(input.sampling ? {sampling: input.sampling} : {}),
+          ...(input.parallelToolCalls !== undefined
+            ? {parallelToolCalls: input.parallelToolCalls}
+            : {}),
+          reasoningEffort: input.reasoningEffort ?? 'none',
+          ...(input.reasoningBudgetTokens !== undefined
+            ? {reasoningBudgetTokens: input.reasoningBudgetTokens}
+            : {}),
+          timeoutMs: remainingMs,
+          signal: input.signal
+            ? AbortSignal.any([input.signal, deadlineSignal])
+            : deadlineSignal,
+          ...(input.reserveModelRequest
+            ? {reserveModelRequest: input.reserveModelRequest}
+            : {}),
+          onResponse: resp => {
+            headerRequestId ??= extractHeaderRequestId(resp.headers);
+          },
+          onProviderStreamEvent: raw => {
+            receipt?.observe(raw);
+            if (!streamEventId && isRecord(raw) && typeof raw.id === 'string') {
+              streamEventId = raw.id;
+            }
+          },
+          onTransportError: err => {
+            transportError ??= err;
+          },
+          onHttpFailure: failure => {
+            observedHttpFailure ??= failure;
+          },
+        });
 
-      input.onAssistantMessage?.(finalMessage);
-      yield {
-        dispatchId: dispatch.id,
-        attemptId,
-        frameType: 'finish',
-        finishReason: invalidCall ? 'error' : finishReason,
-        ...(providerRequestId ? {providerRequestId} : {}),
-        usage: normalized,
-        rawUsage: rawRecord,
-        settlementStatus,
-      };
-    } catch (error: unknown) {
-      const failure = classifyFailure(error);
-      await this.routeSelector.recordFailure(
-        candidate,
-        failure.category,
-        failure.retryAfterMs,
-      );
-      const attemptStatus: GatewayAttemptStatus = emittedAnyChunk
-        ? 'unknown'
-        : failure.category === 'cancelled'
-          ? 'cancelled'
-          : failure.definitelyPreSend
-            ? 'failed'
-            : 'unknown';
+        await this.markDispatched(attemptId);
 
-      const settlementStatus = await this.settleAndFinalize({
-        identity: input.identity,
-        dispatchId: dispatch.id,
-        attemptId,
-        freezeId: plan.freezeId,
-        candidate,
-        attemptStatus,
-        dispatchStatus:
-          attemptStatus === 'unknown'
+        let invalidCall = false;
+        let finalMessage: AssistantMessage | undefined;
+        for await (const event of eventStream) {
+          if (
+            input.onPiProgress &&
+            event.type !== 'done' &&
+            event.type !== 'error'
+          ) {
+            if (event.type !== 'start') emittedAnyChunk = true;
+            input.onPiProgress(event);
+            continue;
+          }
+          if (event.type === 'text_delta' && event.delta) {
+            emittedAnyChunk = true;
+            yield {
+              dispatchId: dispatch.id,
+              attemptId,
+              frameType: 'text_delta',
+              textDelta: event.delta,
+            };
+          } else if (event.type === 'thinking_delta' && event.delta) {
+            emittedAnyChunk = true;
+            yield {
+              dispatchId: dispatch.id,
+              attemptId,
+              frameType: 'reasoning_delta',
+              reasoningDelta: event.delta,
+            };
+          } else if (event.type === 'toolcall_end') {
+            if (!validArguments(event.toolCall.arguments)) {
+              invalidCall = true;
+              continue;
+            }
+            emittedAnyChunk = true;
+            yield {
+              dispatchId: dispatch.id,
+              attemptId,
+              frameType: 'tool_call',
+              toolCall: {
+                toolCallId: event.toolCall.id,
+                toolName: event.toolCall.name,
+                input: event.toolCall.arguments,
+              },
+            };
+          } else if (event.type === 'done') {
+            finalMessage = event.message;
+          } else if (event.type === 'error') {
+            if (transportError) throw transportError;
+            throw new Error(
+              event.error.errorMessage ||
+                `Model stream ended with ${event.reason}`,
+            );
+          }
+        }
+
+        if (!finalMessage) {
+          throw new Error('Model stream ended without a final message');
+        }
+        const providerRequestId =
+          finalMessage.responseId || streamEventId || headerRequestId;
+        const {normalized, rawRecord} = receipt
+          ? receipt.read(providerRequestId, this.usageNormalizer)
+          : normalizePiUsage(finalMessage.usage, this.usageNormalizer);
+        const finishReason = mapPiStopReasonToFinishReason(
+          finalMessage.stopReason,
+        );
+        const settlementStatus = await this.settleAndFinalize({
+          identity: input.identity,
+          dispatchId: dispatch.id,
+          attemptId,
+          freezeId: plan.freezeId,
+          candidate,
+          attemptStatus: 'succeeded',
+          dispatchStatus: 'succeeded',
+          ...(providerRequestId ? {providerRequestId} : {}),
+          finishReason,
+          usage: normalized,
+          rawUsage: rawRecord,
+          terminalDispatch: true,
+          skipBridgeSettlement: Boolean(input.preResolvedPlan),
+        });
+
+        input.onAssistantMessage?.(finalMessage);
+        yield {
+          dispatchId: dispatch.id,
+          attemptId,
+          frameType: 'finish',
+          finishReason: invalidCall ? 'error' : finishReason,
+          ...(providerRequestId ? {providerRequestId} : {}),
+          usage: normalized,
+          rawUsage: rawRecord,
+          settlementStatus,
+        };
+        return;
+      } catch (error: unknown) {
+        const failure = classifyFailure(error, observedHttpFailure);
+        if (!(
+          failure.errorCode === 'provider_outcome_unknown' &&
+          (input.signal?.aborted ||
+            deadlineSignal.aborted ||
+            Date.now() >= deadlineAt)
+        )) {
+          await this.routeSelector.recordFailure(
+            candidate,
+            failure.category,
+            failure.retryAfterMs,
+          );
+        }
+
+        const hasAlternateCandidate = plan.candidates.length > excluded.size;
+        const canSafeRetry =
+          !emittedAnyChunk &&
+          failure.definitelyPreSend &&
+          hasAlternateCandidate &&
+          attemptNo < MAX_SAFE_FALLBACK_ATTEMPTS &&
+          Date.now() < deadlineAt;
+
+        const attemptStatus: GatewayAttemptStatus = canSafeRetry
+          ? 'failed'
+          : emittedAnyChunk
             ? 'unknown'
-            : attemptStatus === 'cancelled'
+            : failure.category === 'cancelled'
               ? 'cancelled'
-              : 'failed',
-        errorCode: failure.errorCode,
-        usage: this.usageNormalizer.missingUsage(),
-        rawUsage: {},
-        terminalDispatch: true,
-        skipBridgeSettlement: Boolean(input.preResolvedPlan),
-        provenPreSendFailure: !emittedAnyChunk && failure.definitelyPreSend,
-      });
+              : failure.definitelyPreSend
+                ? 'failed'
+                : 'unknown';
 
-      yield {
-        dispatchId: dispatch.id,
-        attemptId,
-        frameType: 'error',
-        errorCode:
-          !emittedAnyChunk && failure.definitelyPreSend
-            ? 'provider_pre_send_failed'
-            : failure.errorCode,
-        errorMessage: error instanceof Error ? error.message : String(error),
-        settlementStatus,
-      };
-    } finally {
-      await lease.release();
+        const settlementStatus = await this.settleAndFinalize({
+          identity: input.identity,
+          dispatchId: dispatch.id,
+          attemptId,
+          freezeId: plan.freezeId,
+          candidate,
+          attemptStatus,
+          dispatchStatus: canSafeRetry
+            ? 'dispatching'
+            : attemptStatus === 'unknown'
+              ? 'unknown'
+              : attemptStatus === 'cancelled'
+                ? 'cancelled'
+                : 'failed',
+          errorCode: failure.errorCode,
+          usage: this.usageNormalizer.missingUsage(),
+          rawUsage: {},
+          terminalDispatch: !canSafeRetry,
+          skipBridgeSettlement: Boolean(input.preResolvedPlan),
+          provenPreSendFailure: !emittedAnyChunk && failure.definitelyPreSend,
+        });
+
+        if (canSafeRetry) {
+          continue;
+        }
+
+        yield {
+          dispatchId: dispatch.id,
+          attemptId,
+          frameType: 'error',
+          errorCode:
+            !emittedAnyChunk && failure.definitelyPreSend
+              ? 'provider_pre_send_failed'
+              : failure.errorCode,
+          errorMessage: error instanceof Error ? error.message : String(error),
+          settlementStatus,
+        };
+        return;
+      } finally {
+        await lease.release();
+      }
     }
   }
 
@@ -936,8 +987,8 @@ export class GatewayOrchestratorService {
         // authorization rejection can close the local dispatch here.
         if (
           input.capability === 'text' &&
-          isRecord(error) &&
-          error.code === grpcStatus.PERMISSION_DENIED
+          error instanceof BusinessHttpError &&
+          error.status === 403
         ) {
           await this.repository?.rejectBeforeDispatch(input.dispatchId);
         }
@@ -980,7 +1031,7 @@ export class GatewayOrchestratorService {
       return randomUUID();
     }
     const attempt = await this.repository.createPreparedAttempt({
-      ...(candidate.authorizedAttemptId
+      ...(attemptNo === 1 && candidate.authorizedAttemptId
         ? {attemptId: candidate.authorizedAttemptId}
         : {}),
       dispatchId,

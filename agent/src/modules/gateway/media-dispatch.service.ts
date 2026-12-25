@@ -2,12 +2,12 @@ import {isPreSendNetworkError} from './gateway-failure.adapter.js';
 import {createHash} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
 import {z} from 'zod';
-import type {
-  GatewayMediaRequest,
-  GatewayMediaDispatch,
-} from '../../generated/proto/glowloom/agent/runtime.js';
 import type {GatewayDispatchRepository} from './gateway-dispatch.repository.js';
-import type {GatewayCandidateChannel} from './gateway.types.js';
+import type {
+  GatewayCandidateChannel,
+  GatewayMediaDispatch,
+  GatewayMediaRequest,
+} from './gateway.types.js';
 import {runGatewayMedia} from './media-gateway.service.js';
 import type {RouteSelectorService} from './route-selector.service.js';
 

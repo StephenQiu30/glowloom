@@ -145,10 +145,13 @@ it('enforces NestJS 5-layer boundaries, kebab-case role naming, and banned legac
         fileName.startsWith('@ai-sdk/') ||
         fileName.startsWith('@temporalio/') ||
         fileName === '@earendil-works/pi-agent-core' ||
-        fileName.startsWith('@earendil-works/pi-agent-core/')
+        fileName.startsWith('@earendil-works/pi-agent-core/') ||
+        fileName === '@grpc/grpc-js' ||
+        fileName === '@grpc/proto-loader' ||
+        fileName === '@nestjs/microservices'
       ) {
         violations.push(
-          `${file} -> ${fileName}: Vercel AI SDK, Temporal, and bare pi-agent-core have been removed; use @earendil-works/pi-ai and @earendil-works/pi-durable Harness`,
+          `${file} -> ${fileName}: Vercel AI SDK, Temporal, gRPC, and bare pi-agent-core have been removed; use Fastify HTTP+SSE, @earendil-works/pi-ai, and @earendil-works/pi-durable Harness`,
         );
       }
       if (

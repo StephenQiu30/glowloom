@@ -20,12 +20,12 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/adapter/providerhttp"
 	operation "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
-	agentpb "github.com/StephenQiu30/glowloom-server/backend/internal/gen/agent"
+	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/agentcontract"
 )
 
 // MediaGateway delegates a single validated media operation to the Agent.
 type MediaGateway interface {
-	GenerateMedia(context.Context, *agentpb.GatewayMediaRequest) (*agentpb.GatewayMediaChunk, error)
+	GenerateMedia(context.Context, *contract.GatewayMediaRequest) (*contract.GatewayMediaChunk, error)
 }
 
 // WithMediaGateway installs the SDK transport without changing polling or settlement.
@@ -92,7 +92,7 @@ func (c *Client) WithLookup(lookup func(context.Context, string, string) ([]neti
 // mediaTransport fences every installed driver's HTTP request, including drivers
 // that call http.Client directly. A dispatch can never issue a second request.
 type mediaTransport struct {
-	dispatch          *agentpb.GatewayMediaDispatch
+	dispatch          *contract.GatewayMediaDispatch
 	operation, taskID string
 	callMode          string
 	outputCount       int
@@ -147,9 +147,9 @@ func (t *mediaTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 				return nil, application.ErrNotSent
 			}
 		}
-		req := &agentpb.GatewayMediaRequest{Adapter: t.fence.mediaAdapter, BaseUrl: t.fence.route.BaseURL, ApiKey: t.fence.key, Payload: payload, TimeoutMs: 180000, Operation: t.operation, TaskId: t.taskID, ModelId: t.fence.route.UpstreamModel, RequestId: r.Header.Get("X-Api-Request-Id")}
+		req := &contract.GatewayMediaRequest{Adapter: t.fence.mediaAdapter, BaseUrl: t.fence.route.BaseURL, ApiKey: t.fence.key, Payload: payload, TimeoutMs: 180000, Operation: t.operation, TaskId: t.taskID, ModelId: t.fence.route.UpstreamModel, RequestId: r.Header.Get("X-Api-Request-Id")}
 		rte := t.fence.route
-		req.Channel = &agentpb.GatewayCandidateChannel{ChannelId: rte.ID.String(), ProviderId: rte.Supplier.String(), CredentialVersion: rte.Credential.String() + ":" + rte.KeyID, QuotaGroupId: rte.Group, MaxConcurrency: rte.MaxConcurrency, RpmLimit: rte.RPMLimit}
+		req.Channel = &contract.GatewayCandidateChannel{ChannelId: rte.ID.String(), RouteId: rte.ID.String(), CredentialId: rte.Credential.String(), ProviderId: rte.Supplier.String(), CredentialVersion: rte.Credential.String() + ":" + rte.KeyID, QuotaGroupId: rte.Group, MaxConcurrency: rte.MaxConcurrency, RpmLimit: rte.RPMLimit}
 		if t.dispatch != nil {
 			req.Dispatch = t.dispatch
 			req.Channel.UpstreamModelId = rte.UpstreamModel
@@ -198,12 +198,12 @@ func (t *mediaTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 }
 
 // MediaBinding identifies a published submission and its read-only lookups.
-func MediaBinding(d application.Dispatch) *agentpb.GatewayMediaDispatch {
+func MediaBinding(d application.Dispatch) *contract.GatewayMediaDispatch {
 	if d.Call.Model.Release == nil {
 		return nil
 	}
-	return &agentpb.GatewayMediaDispatch{
-		Identity:  &agentpb.Identity{ActorId: d.Call.Actor.String(), OrgId: d.OrgID.String(), ScopeId: d.Call.Scope.String(), ProjectId: d.Call.Project.String()},
+	return &contract.GatewayMediaDispatch{
+		Identity:  &contract.Identity{ActorId: d.Call.Actor.String(), OrgId: d.OrgID.String(), ScopeId: d.Call.Scope.String(), ProjectId: d.Call.Project.String()},
 		RequestId: d.Call.ID.String(), AttemptId: d.Attempt.String(), ModelReleaseId: d.Call.Model.Release.ID.String(), ModelKey: d.Call.Model.Name,
 	}
 }

@@ -34,8 +34,8 @@ func TestMonolithLayoutHasSingleEntrypointAndInternalDomains(t *testing.T) {
 		"internal/identity",
 		"internal/media",
 		"internal/agent",
+		"internal/platform/agentcontract",
 		"internal/gen/canvas",
-		"internal/gen/agent",
 		"db/schema.sql",
 		"db/data.sql",
 	} {
@@ -58,6 +58,8 @@ func TestMonolithLayoutHasSingleEntrypointAndInternalDomains(t *testing.T) {
 		"internal/app/wire_gen.go",
 		"internal/app/codexruntime",
 		"internal/app/aitrial",
+		"internal/gen/agent",
+		"internal/agent/adapter/grpc",
 		"tests/temporalconn",
 	} {
 		if _, err := os.Stat(filepath.Join(root, mustNotExist)); !os.IsNotExist(err) {

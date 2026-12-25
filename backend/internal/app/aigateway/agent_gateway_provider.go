@@ -12,15 +12,15 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/provider"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
-	agentpb "github.com/StephenQiu30/glowloom-server/backend/internal/gen/agent"
+	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/agentcontract"
 )
 
-// AgentGatewayTransport is the minimal gRPC transport contract consumed by AgentGatewayProvider.
+// AgentGatewayTransport is the minimal HTTP+SSE transport contract consumed by AgentGatewayProvider.
 type AgentGatewayTransport interface {
-	SelectChannel(context.Context, *agentpb.GatewaySelectionRequest) (*agentpb.GatewaySelectionResponse, error)
-	GenerateEmbedding(context.Context, *agentpb.GatewayEmbeddingRequest) (*agentpb.GatewayEmbeddingResponse, error)
-	GenerateText(ctx context.Context, req *agentpb.GatewayTextRequest) (*agentpb.GatewayTextResponse, error)
-	StreamText(ctx context.Context, req *agentpb.GatewayTextRequest, onFrame func(*agentpb.GatewayStreamFrame) error) error
+	SelectChannel(context.Context, *contract.GatewaySelectionRequest) (*contract.GatewaySelectionResponse, error)
+	GenerateEmbedding(context.Context, *contract.GatewayEmbeddingRequest) (*contract.GatewayEmbeddingResponse, error)
+	GenerateText(ctx context.Context, req *contract.GatewayTextRequest) (*contract.GatewayTextResponse, error)
+	StreamText(ctx context.Context, req *contract.GatewayTextRequest, onFrame func(*contract.GatewayStreamFrame) error) error
 }
 
 var _ AgentGatewayTransport = (*runtimeclient.GatewayClient)(nil)
@@ -128,7 +128,7 @@ func (p *AgentGatewayProvider) Send(ctx context.Context, d application.Dispatch,
 	return p.sendStreaming(ctx, d, req, emit, startedAt)
 }
 
-func (p *AgentGatewayProvider) sendUnary(ctx context.Context, d application.Dispatch, req *agentpb.GatewayTextRequest, startedAt time.Time) (domain.Receipt, error) {
+func (p *AgentGatewayProvider) sendUnary(ctx context.Context, d application.Dispatch, req *contract.GatewayTextRequest, startedAt time.Time) (domain.Receipt, error) {
 	resp, err := p.gateway.GenerateText(ctx, req)
 	if err != nil {
 		return domain.Receipt{}, err
@@ -157,12 +157,12 @@ func (p *AgentGatewayProvider) sendUnary(ctx context.Context, d application.Disp
 	return receipt, nil
 }
 
-func (p *AgentGatewayProvider) sendStreaming(ctx context.Context, d application.Dispatch, req *agentpb.GatewayTextRequest, emit func(json.RawMessage) error, startedAt time.Time) (domain.Receipt, error) {
+func (p *AgentGatewayProvider) sendStreaming(ctx context.Context, d application.Dispatch, req *contract.GatewayTextRequest, emit func(json.RawMessage) error, startedAt time.Time) (domain.Receipt, error) {
 	var (
 		textBuilder strings.Builder
-		toolCalls   []*agentpb.GatewayToolCall
+		toolCalls   []*contract.GatewayToolCall
 		events      []json.RawMessage
-		finishFrame *agentpb.GatewayStreamFrame
+		finishFrame *contract.GatewayStreamFrame
 	)
 	streamID := "gw-" + d.Call.ID.String()
 
@@ -178,7 +178,7 @@ func (p *AgentGatewayProvider) sendStreaming(ctx context.Context, d application.
 		return nil
 	}
 
-	err := p.gateway.StreamText(ctx, req, func(frame *agentpb.GatewayStreamFrame) error {
+	err := p.gateway.StreamText(ctx, req, func(frame *contract.GatewayStreamFrame) error {
 		if finishFrame != nil {
 			return domain.ErrUnknown
 		}
@@ -242,7 +242,7 @@ func (p *AgentGatewayProvider) SelectChannel(ctx context.Context, routes []domai
 	if p == nil || p.gateway == nil {
 		return uuid.Nil, domain.ErrUnavailable
 	}
-	req := &agentpb.GatewaySelectionRequest{}
+	req := &contract.GatewaySelectionRequest{}
 	for _, r := range routes {
 		req.Candidates = append(req.Candidates, buildGatewayCandidateProto(r, "", r.MaxConcurrency, r.RPMLimit, false))
 	}

@@ -6,6 +6,10 @@ import type {
 import {z} from 'zod';
 import {HttpClientService} from '../../infrastructure/http/http-client.service.js';
 import type {ReasoningEffort} from '../reasoning/reasoning.types.js';
+import {
+  extractRetryAfterFromHeaders,
+  type UpstreamHttpFailure,
+} from './gateway-failure.adapter.js';
 import type {
   GatewayCandidateChannel,
   GatewayDispatchIdentity,
@@ -61,7 +65,11 @@ export interface DirectEmbeddingResult {
 }
 
 class ProviderHttpError extends Error {
-  constructor(readonly statusCode: number) {
+  readonly preFirstByte = true;
+  constructor(
+    readonly statusCode: number,
+    readonly retryAfterMs?: number,
+  ) {
     super(`Embedding provider returned HTTP ${statusCode}`);
   }
 }
@@ -121,6 +129,7 @@ export interface StreamPiTextOptions {
   onResponse?: SimpleStreamOptions['onResponse'];
   onProviderStreamEvent?: SimpleStreamOptions['onProviderStreamEvent'];
   onTransportError?: (error: unknown) => void;
+  onHttpFailure?: (failure: UpstreamHttpFailure) => void;
   reserveModelRequest?: () => Promise<{
     allowed: boolean;
     used: number;
@@ -170,7 +179,16 @@ export class ProviderFactoryService {
     });
     const controlledFetch: typeof baseControlledFetch = async (url, init) => {
       try {
-        return await baseControlledFetch(url, init);
+        const resp = await baseControlledFetch(url, init);
+        if (resp.status >= 400) {
+          const retryAfterMs = extractRetryAfterFromHeaders(resp.headers);
+          options.onHttpFailure?.({
+            statusCode: resp.status,
+            ...(retryAfterMs !== undefined ? {retryAfterMs} : {}),
+            preFirstByte: true,
+          });
+        }
+        return resp;
       } catch (error: unknown) {
         options.onTransportError?.(error);
         throw error;
@@ -232,13 +250,28 @@ export class ProviderFactoryService {
         }
         if (options.sampling) {
           const s = options.sampling;
-          if (s.topP !== undefined) payload.top_p = s.topP;
-          if (s.seed !== undefined) payload.seed = s.seed;
-          if (s.frequencyPenalty !== undefined)
-            payload.frequency_penalty = s.frequencyPenalty;
-          if (s.presencePenalty !== undefined)
-            payload.presence_penalty = s.presencePenalty;
-          if (s.stopSequences?.length) payload.stop = s.stopSequences;
+          if (candidate.protocol === 'google') {
+            const genCfg = {
+              ...((payload.generationConfig as Record<string, unknown>) ?? {}),
+            };
+            if (s.topP !== undefined) genCfg.topP = s.topP;
+            if (s.stopSequences?.length) genCfg.stopSequences = s.stopSequences;
+            if (Object.keys(genCfg).length > 0) {
+              payload.generationConfig = genCfg;
+            }
+          } else if (candidate.protocol === 'anthropic') {
+            if (s.topP !== undefined) payload.top_p = s.topP;
+            if (s.stopSequences?.length)
+              payload.stop_sequences = s.stopSequences;
+          } else {
+            if (s.topP !== undefined) payload.top_p = s.topP;
+            if (s.seed !== undefined) payload.seed = s.seed;
+            if (s.frequencyPenalty !== undefined)
+              payload.frequency_penalty = s.frequencyPenalty;
+            if (s.presencePenalty !== undefined)
+              payload.presence_penalty = s.presencePenalty;
+            if (s.stopSequences?.length) payload.stop = s.stopSequences;
+          }
           if (s.toolChoice) {
             if (typeof s.toolChoice === 'string') {
               payload.tool_choice =
@@ -358,11 +391,20 @@ export class ProviderFactoryService {
         },
       );
       const body = await response.text();
-      if (!response.ok) throw new ProviderHttpError(response.status);
+      if (!response.ok) {
+        throw new ProviderHttpError(
+          response.status,
+          extractRetryAfterFromHeaders(response.headers),
+        );
+      }
       const parsed = googleBatchEmbeddingResponseSchema.parse(JSON.parse(body));
+      const estimatedTokens = Math.max(
+        1,
+        Math.ceil(values.reduce((sum, v) => sum + v.length, 0) / 4),
+      );
       return {
         embeddings: parsed.embeddings.map(item => item.values),
-        usage: {tokens: 0},
+        usage: {tokens: estimatedTokens},
       };
     }
 
@@ -383,7 +425,12 @@ export class ProviderFactoryService {
       },
     );
     const body = await response.text();
-    if (!response.ok) throw new ProviderHttpError(response.status);
+    if (!response.ok) {
+      throw new ProviderHttpError(
+        response.status,
+        extractRetryAfterFromHeaders(response.headers),
+      );
+    }
     const parsed = openaiEmbeddingResponseSchema.parse(JSON.parse(body));
     const ordered = [...parsed.data].sort(
       (a, b) => (a.index ?? 0) - (b.index ?? 0),
@@ -441,7 +488,12 @@ export class ProviderFactoryService {
       },
     );
     const body = await response.text();
-    if (response.status !== 200) throw new ProviderHttpError(response.status);
+    if (response.status !== 200) {
+      throw new ProviderHttpError(
+        response.status,
+        extractRetryAfterFromHeaders(response.headers),
+      );
+    }
     if (body.length > 128 * 1024) {
       throw new Error('Ark embedding response exceeded the size limit');
     }

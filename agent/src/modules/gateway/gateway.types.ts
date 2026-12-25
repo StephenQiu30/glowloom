@@ -46,6 +46,8 @@ export interface GatewayDispatchIdentity {
 export interface GatewayCandidateChannel {
   upstreamProvider?: string;
   channelId: string;
+  routeId?: string;
+  credentialId?: string;
   providerId: string;
   protocol: GatewayProviderProtocol;
   baseUrl: string;
@@ -54,6 +56,7 @@ export interface GatewayCandidateChannel {
   credentialVersion: string;
   purchaseRevision: string;
   priority: number;
+  weight?: number;
   textDriver?:
     'openai_chat_text_v1' | 'deepseek_chat_text_v1' | 'ark_deepseek_text_v1';
   authorizedAttemptId?: string;
@@ -259,5 +262,56 @@ export interface GatewayBusinessBridge {
   }>;
 }
 
+export interface GatewayMediaDispatch {
+  identity?: {
+    actor_id: string;
+    org_id: string;
+    scope_id: string;
+    project_id: string;
+  };
+  request_id: string;
+  attempt_id: string;
+  model_release_id: string;
+  model_key: string;
+}
+
+export interface GatewayMediaRequest {
+  adapter: string;
+  base_url: string;
+  api_key: string;
+  payload: Uint8Array;
+  timeout_ms: number;
+  operation: string;
+  model_id: string;
+  task_id: string;
+  request_id: string;
+  channel?: {
+    channel_id: string;
+    route_id?: string;
+    credential_id?: string;
+    provider_id: string;
+    protocol: string;
+    base_url: string;
+    upstream_model_id: string;
+    api_key: string;
+    credential_version: string;
+    priority?: number;
+    weight?: number;
+    quota_group_id: string;
+    max_concurrency: number;
+    rpm_limit: number;
+    extra_headers?: Record<string, string>;
+    allow_private_network?: boolean;
+    supports_streaming?: boolean;
+    purchase_revision: string;
+    upstream_provider?: string;
+    text_driver?: string;
+    authorized_attempt_id?: string;
+  };
+  native_path?: string;
+  dispatch?: GatewayMediaDispatch;
+}
+
+export const DIRECT_CREATION_ADMISSION = Symbol('DIRECT_CREATION_ADMISSION');
 export const GATEWAY_BUSINESS_BRIDGE_TOKEN = Symbol('GATEWAY_BUSINESS_BRIDGE');
 export const GATEWAY_REDIS_TOKEN = Symbol('GATEWAY_REDIS');

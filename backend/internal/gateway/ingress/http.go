@@ -577,6 +577,11 @@ func (h *HTTPHandler) inferenceEmbeddings(c *gin.Context) {
 		writeError(c, err)
 		return
 	}
+	// Public SDK callers must not bypass wallet freeze/settlement via unbilled direct embedding dispatch.
+	if h.Service == nil || h.Service.Router == nil {
+		writeError(c, fmt.Errorf("%w: embeddings must be invoked through the billed execution boundary", model.ErrUnavailable))
+		return
+	}
 	var body struct {
 		Model       string          `json:"model"`
 		Input       json.RawMessage `json:"input"`

@@ -19,9 +19,9 @@ import (
 	"github.com/google/uuid"
 	"github.com/redis/go-redis/v9"
 	"go.uber.org/zap"
+	gogrpc "google.golang.org/grpc"
 	"gorm.io/gorm"
 
-	agentgrpc "github.com/StephenQiu30/glowloom-server/backend/internal/agent/adapter/grpc"
 	agenthttp "github.com/StephenQiu30/glowloom-server/backend/internal/agent/adapter/http"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/adapter/runtimeclient"
 	agentapp "github.com/StephenQiu30/glowloom-server/backend/internal/agent/application"
@@ -97,9 +97,13 @@ func registerAgentBoundary(ctx context.Context, router *gin.Engine, api, protect
 		directCreation.RegisterCreation(protected)
 	}
 	agenthttp.NewPublicHandler(boundary.Store, boundary.Store, client).WithTurnarounds(boundary).WithProducts(boundary).WithEpisodeProduction(boundary).WithSceneTimeline(boundary.SceneTimeline).WithAssetDrafts(boundary.AssetDraft).WithShotDrafts(boundary).WithShotFields(boundary.ShotFieldDecision).WithProjectMemory(boundary.ActiveProjectMemory).WithProjectEvidenceVersion(boundary.ActiveProjectEvidenceVersion).WithRunEvidence(boundary.RunEvidenceCurrent).WithCanvasAccess(boundary.CheckCanvas).WithPrivateCanvas(boundary.CreatePersonalCanvas).WithControlStatus(boundary.Store).WithConversationInputs(boundary.ConversationInputs(quotes)).WithConversationHistory(boundary.ConversationHistory(), boundary.Store).Register(protected)
-	business := boundary.BusinessHandler(options.BusinessToken)
+	business := boundary.BusinessHandler(options.BusinessToken).WithCatalogSkills(boundary.Store)
+	if options.Gateway != nil {
+		business.WithDispatchControlPlane(options.Gateway.DispatchControlPlane())
+		business.WithDirectCreation(directCreation.ExecuteDirectCreation)
+	}
 	if options.CanvasAuthority != nil {
-		if options.BusinessGRPCAddr == "" || len(options.BusinessToken) < 32 || len(options.CanvasAuthorityToken) < 32 || options.CanvasAuthorityToken == options.BusinessToken || options.CanvasAuthorityToken == options.ServiceToken {
+		if options.BusinessGRPCAddr == "" || len(options.CanvasAuthorityToken) < 32 || options.CanvasAuthorityToken == options.BusinessToken || options.CanvasAuthorityToken == options.ServiceToken {
 			return nil, fmt.Errorf("canvas authority requires the internal gRPC listener and independent credentials")
 		}
 		business.WithCanvasGrantIssuer(boundary.IssueCanvasGrant)
@@ -114,15 +118,15 @@ func registerAgentBoundary(ctx context.Context, router *gin.Engine, api, protect
 	agenthttp.RegisterSkillManagement(protected, boundary.Store, builtinSkills)
 	agenthttp.RegisterSkillCatalog(api, boundary.Store, builtinSkills)
 	agenthttp.RegisterAdminGovernance(protected, options.Origin, options.ServiceToken, boundary.Store)
-	var businessLis net.Listener
-	if options.BusinessGRPCAddr != "" && len(options.BusinessToken) >= 32 {
+	var canvasAuthorityLis net.Listener
+	if options.CanvasAuthority != nil && options.BusinessGRPCAddr != "" {
 		var err error
-		businessLis, err = (&net.ListenConfig{}).Listen(ctx, "tcp", options.BusinessGRPCAddr)
+		canvasAuthorityLis, err = (&net.ListenConfig{}).Listen(ctx, "tcp", options.BusinessGRPCAddr)
 		if err != nil {
-			return nil, fmt.Errorf("listen agent business grpc %s: %w", options.BusinessGRPCAddr, err)
+			return nil, fmt.Errorf("listen canvas authority grpc %s: %w", options.BusinessGRPCAddr, err)
 		}
 	}
-	if runtime == nil && businessLis == nil {
+	if runtime == nil && canvasAuthorityLis == nil {
 		return nil, nil
 	}
 	return func(ctx context.Context) {
@@ -138,24 +142,17 @@ func registerAgentBoundary(ctx context.Context, router *gin.Engine, api, protect
 				})
 			}()
 		}
-		if businessLis != nil {
-			var grpcOpts []agentgrpc.ServerOption
-			if options.CanvasAuthority != nil {
-				grpcOpts = append(grpcOpts, agentgrpc.WithCanvasAuthority(options.CanvasAuthority(boundary.Store)))
-			}
-			if options.Gateway != nil {
-				grpcOpts = append(grpcOpts, agentgrpc.WithDispatchControlPlane(options.Gateway.DispatchControlPlane()))
-				grpcOpts = append(grpcOpts, agentgrpc.WithDirectCreation(directCreation.ExecuteDirectCreation))
-			}
-			grpcSrv := agentgrpc.NewServer(boundary.Store, options.BusinessToken, grpcOpts...)
+		if canvasAuthorityLis != nil {
+			grpcSrv := gogrpc.NewServer()
+			canvaspb.RegisterCanvasAuthorityServer(grpcSrv, options.CanvasAuthority(boundary.Store))
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
 				if logger != nil {
-					logger.Info("agent business gRPC listening", zap.String("addr", businessLis.Addr().String()))
+					logger.Info("canvas authority gRPC listening", zap.String("addr", canvasAuthorityLis.Addr().String()))
 				}
-				if err := grpcSrv.Serve(businessLis); err != nil && logger != nil {
-					logger.Warn("agent business gRPC stopped", zap.Error(err))
+				if err := grpcSrv.Serve(canvasAuthorityLis); err != nil && logger != nil {
+					logger.Warn("canvas authority gRPC stopped", zap.Error(err))
 				}
 			}()
 			wg.Add(1)

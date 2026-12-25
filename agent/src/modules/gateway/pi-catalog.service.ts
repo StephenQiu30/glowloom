@@ -43,6 +43,7 @@ export interface PiSmokeTestInput {
   upstream_model_id: string;
   api_key: string;
   headers?: Record<string, string> | undefined;
+  allow_private_network?: boolean | undefined;
 }
 
 export interface PiSmokeTestResult {
@@ -163,6 +164,7 @@ export class PiCatalogService {
     const baseUrl = input.base_url.replace(/\/+$/, '');
     const customFetch = this.outboundHttp.createControlledFetch({
       timeoutMs: 12_000,
+      allowPrivateNetwork: Boolean(input.allow_private_network),
     });
 
     try {
@@ -187,7 +189,8 @@ export class PiCatalogService {
           max_tokens: 1,
         };
       } else if (input.protocol === 'gemini' || input.api_format === 'gemini') {
-        url = `${baseUrl}/models/${encodeURIComponent(input.upstream_model_id)}:generateContent?key=${encodeURIComponent(input.api_key)}`;
+        url = `${baseUrl}/models/${encodeURIComponent(input.upstream_model_id)}:generateContent`;
+        headers['x-goog-api-key'] = input.api_key;
         payload = {
           contents: [{parts: [{text: 'ping'}]}],
           generationConfig: {maxOutputTokens: 1},
@@ -199,6 +202,26 @@ export class PiCatalogService {
           model: input.upstream_model_id,
           input: 'ping',
           max_output_tokens: 16,
+        };
+      } else if (
+        input.protocol === 'ark_embedding' ||
+        input.protocol === 'ark-embedding'
+      ) {
+        url = `${baseUrl}/embeddings/multimodal`;
+        headers['Authorization'] = `Bearer ${input.api_key}`;
+        payload = {
+          model: input.upstream_model_id,
+          input: [{type: 'text', text: 'ping'}],
+        };
+      } else if (
+        input.protocol === 'openai_embedding' ||
+        input.protocol === 'embedding'
+      ) {
+        url = `${baseUrl}/embeddings`;
+        headers['Authorization'] = `Bearer ${input.api_key}`;
+        payload = {
+          model: input.upstream_model_id,
+          input: 'ping',
         };
       } else {
         headers['Authorization'] = `Bearer ${input.api_key}`;

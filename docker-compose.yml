@@ -46,8 +46,6 @@ services:
           create_host_path: false
     build:
       context: ./agent
-      additional_contexts:
-        proto: ./backend/api/proto
     image: glowloom/agent:current
     init: true
     restart: unless-stopped
@@ -61,7 +59,6 @@ services:
       GLOWLOOM_AGENT_HTTP_ADDR: 0.0.0.0:4401
       GLOWLOOM_AGENT_BUSINESS_ORIGIN: http://backend:8080
       GLOWLOOM_AGENT_CANVAS_MCP_ORIGIN: http://canvas:4410
-      GLOWLOOM_AGENT_BUSINESS_GRPC_ADDR: backend:4403
       GLOWLOOM_AGENT_DB_DSN: ${GLOWLOOM_AGENT_DB_DSN:?Set the restricted glowloom_agent PostgreSQL DSN}
       GLOWLOOM_AGENT_SERVICE_TOKEN: ${GLOWLOOM_AGENT_SERVICE_TOKEN:?Set a separate Go-to-Agent token of at least 32 bytes}
       GLOWLOOM_AGENT_BUSINESS_TOKEN: ${GLOWLOOM_AGENT_BUSINESS_TOKEN:?Set a separate Agent-to-Go token of at least 32 bytes}

@@ -1,9 +1,7 @@
 import 'reflect-metadata';
-import {existsSync} from 'node:fs';
 import path from 'node:path';
-import {fileURLToPath, pathToFileURL} from 'node:url';
+import {pathToFileURL} from 'node:url';
 import {NestFactory} from '@nestjs/core';
-import {Transport, type MicroserviceOptions} from '@nestjs/microservices';
 import {
   FastifyAdapter,
   type NestFastifyApplication,
@@ -12,14 +10,13 @@ import {AppModule} from './app.module.js';
 import {BusinessApproval} from './infrastructure/go-business/approval.client.js';
 import {loadConfig} from './config/agent.config.js';
 import {createPrismaDatabaseBundle} from './infrastructure/prisma/prisma.service.js';
-import {protobufPackage} from './generated/proto/glowloom/agent/runtime.js';
 import {
-  BusinessGrpcClient,
-  maxGrpcMessageBytes,
-} from './infrastructure/go-business/business-grpc.client.js';
+  BusinessHttpClient,
+  type DirectCreationAdmission,
+} from './infrastructure/go-business/business-http.client.js';
 import type {PrismaModuleOptions} from './infrastructure/prisma/prisma.module.js';
 import type {GatewayModuleOptions} from './modules/gateway/gateway.module.js';
-import {createGatewayBusinessBridge} from './modules/transport/grpc/gateway-business-bridge.factory.js';
+import {createGatewayBusinessBridge} from './modules/gateway/gateway-business-bridge.factory.js';
 import {PipelineRegistry} from './modules/orchestration/pipelines/pipeline-engine.service.js';
 import {SessionSummarizerService} from './modules/context/session-summarizer.service.js';
 import {DbSkillProvider} from './modules/skill/providers/db-skill.provider.js';
@@ -51,56 +48,33 @@ import {
   PrismaHarnessStorageRepository,
 } from './modules/harness/prisma-harness-storage.repository.js';
 import {ToolPolicyService} from './modules/tool-calling/tool-policy.service.js';
-import type {DirectCreationAdmission} from './modules/transport/grpc/agent-runtime.controller.js';
 
-export function resolveRuntimeProtoPath(): string {
-  const currentDir = path.dirname(fileURLToPath(import.meta.url));
-  const candidates = [
-    path.resolve(currentDir, '../../proto/runtime.proto'),
-    path.resolve(currentDir, '../proto/runtime.proto'),
-    path.resolve(
-      currentDir,
-      '../../../backend/api/proto/glowloom/agent/runtime.proto',
-    ),
-    path.resolve(
-      currentDir,
-      '../../backend/api/proto/glowloom/agent/runtime.proto',
-    ),
-  ];
-  const found = candidates.find(candidate => existsSync(candidate));
-  if (!found) {
-    throw new Error('AGENT_PROTO_NOT_FOUND');
-  }
-  return found;
-}
-
-export interface AgentHybridServer {
+export interface AgentHttpServer {
   app: NestFastifyApplication;
   httpAddress: string;
-  grpcAddress: string;
   markDraining(): void;
   close(): Promise<void>;
 }
 
+/** @deprecated Alias kept for callers migrating from hybrid naming. */
+export type AgentHybridServer = AgentHttpServer;
+
 /**
- * Boots the NestJS 12 Hybrid Agent Server:
- * - Fastify 5 HTTP listener (health probes `/healthz`, `/readyz`)
- * - `@nestjs/microservices` gRPC listener (`ts-proto` strongly-typed services)
+ * Boots the NestJS 12 Fastify 5 HTTP+SSE Agent Server.
  */
-export async function startAgentHybridServer(options: {
+export async function startAgentHttpServer(options: {
   service: AgentApplication;
   serviceToken: string;
   httpHost: string;
   prompts?: PromptRegistry;
   httpPort: number;
-  grpcAddr?: string;
   skills?: SkillModuleOptions;
   prisma?: PrismaModuleOptions;
   gateway?: GatewayModuleOptions;
   directCreation?: DirectCreationAdmission;
   startupSignal?: AbortSignal;
   configureApplication?: (app: NestFastifyApplication) => Promise<void> | void;
-}): Promise<AgentHybridServer> {
+}): Promise<AgentHttpServer> {
   const healthState: HealthDrainState = {draining: false};
   const app = await NestFactory.create<NestFastifyApplication>(
     AppModule.register({
@@ -127,28 +101,6 @@ export async function startAgentHybridServer(options: {
     options.startupSignal?.throwIfAborted();
     await options.configureApplication?.(app);
     options.startupSignal?.throwIfAborted();
-
-    if (options.grpcAddr) {
-      app.connectMicroservice<MicroserviceOptions>({
-        transport: Transport.GRPC,
-        options: {
-          package: protobufPackage,
-          protoPath: resolveRuntimeProtoPath(),
-          url: options.grpcAddr,
-          maxReceiveMessageLength: maxGrpcMessageBytes,
-          maxSendMessageLength: maxGrpcMessageBytes,
-          loader: {
-            keepCase: true,
-            longs: String,
-            enums: String,
-            defaults: false,
-            oneofs: true,
-          },
-        },
-      });
-      await app.startAllMicroservices();
-    }
-    options.startupSignal?.throwIfAborted();
     await app.listen(options.httpPort, options.httpHost);
   } catch (error) {
     await app.close();
@@ -163,7 +115,6 @@ export async function startAgentHybridServer(options: {
   return {
     app,
     httpAddress,
-    grpcAddress: options.grpcAddr ?? '',
     markDraining() {
       healthState.draining = true;
     },
@@ -173,8 +124,11 @@ export async function startAgentHybridServer(options: {
   };
 }
 
+/** @deprecated Use startAgentHttpServer. */
+export const startAgentHybridServer = startAgentHttpServer;
+
 /**
- * Production process entrypoint for Glowloom Agent (NestJS 12 + Fastify 5 + gRPC Hybrid).
+ * Production process entrypoint for Glowloom Agent (NestJS 12 + Fastify 5 HTTP+SSE).
  */
 export async function bootstrapAgentProcess(
   env: NodeJS.ProcessEnv = process.env,
@@ -187,9 +141,8 @@ export async function bootstrapAgentProcess(
   let dbBundle: ReturnType<typeof createPrismaDatabaseBundle> | undefined;
   let quotaRedis: ReturnType<typeof createRedisClient> | undefined;
   let eventBus: ReturnType<typeof createEventBus> | undefined;
-  let businessGrpc: BusinessGrpcClient | undefined;
   let service: SessionService | undefined;
-  let hybridServer: AgentHybridServer | undefined;
+  let httpServer: AgentHttpServer | undefined;
   let closing: Promise<void> | undefined;
 
   const start = async (): Promise<void> => {
@@ -198,19 +151,15 @@ export async function bootstrapAgentProcess(
     await skills.reload();
 
     const skillParser = new SkillParserService();
-    let dbProvider: DbSkillProvider | undefined;
-    if (config.businessGrpcAddr) {
-      businessGrpc = new BusinessGrpcClient(
-        config.businessGrpcAddr,
-        config.businessToken,
-      );
-      const catalogClient = businessGrpc;
-      dbProvider = new DbSkillProvider(
-        projectId => catalogClient.listProjectSkills(projectId),
-        skillParser,
-        logger,
-      );
-    }
+    const businessHttp = new BusinessHttpClient(
+      config.businessOrigin,
+      config.businessToken,
+    );
+    const dbProvider = new DbSkillProvider(
+      projectId => businessHttp.listProjectSkills(projectId),
+      skillParser,
+      logger,
+    );
 
     const dynamicSkills = new DynamicSkillRegistryService({
       localProvider: new FsSkillProvider(
@@ -225,7 +174,7 @@ export async function bootstrapAgentProcess(
         skillParser,
         logger,
       ),
-      ...(dbProvider ? {dbProvider} : {}),
+      dbProvider,
       localOverride: config.skillLocalOverride,
     });
 
@@ -283,104 +232,92 @@ export async function bootstrapAgentProcess(
     });
 
     service = session;
-    const gatewayBusinessBridge = businessGrpc
-      ? createGatewayBusinessBridge(businessGrpc)
-      : undefined;
-    hybridServer = await startAgentHybridServer({
+    const gatewayBusinessBridge = createGatewayBusinessBridge(businessHttp);
+    httpServer = await startAgentHttpServer({
       prompts,
       service,
       serviceToken: config.serviceToken,
-      ...(businessGrpc
-        ? {
-            directCreation:
-              businessGrpc.executeDirectCreation.bind(businessGrpc),
-          }
-        : {}),
+      directCreation: businessHttp.executeDirectCreation.bind(businessHttp),
       httpHost: config.httpHost,
       httpPort: config.httpPort,
-      grpcAddr: config.grpcAddr,
       prisma: {bundle: dbBundle, ownsBundle: false},
       gateway: {
         ...(quotaRedis ? {redis: quotaRedis} : {}),
         prisma: dbBundle.db,
-        ...(gatewayBusinessBridge
-          ? {businessBridge: gatewayBusinessBridge}
-          : {}),
+        businessBridge: gatewayBusinessBridge,
       },
       startupSignal,
       configureApplication: async nestApp => {
-        if (businessGrpc) {
-          const gatewayOrchestrator = nestApp.get(GatewayOrchestratorService);
-          agentTeam.attachGatewayOrchestrator?.(gatewayOrchestrator);
-          session.attachGatewayOrchestrator(gatewayOrchestrator);
+        const gatewayOrchestrator = nestApp.get(GatewayOrchestratorService);
+        agentTeam.attachGatewayOrchestrator?.(gatewayOrchestrator);
+        session.attachGatewayOrchestrator(gatewayOrchestrator);
 
-          const prismaStorage = nestApp.get(PrismaHarnessStorageRepository);
-          if (prismaStorage.available) {
-            agentTeam.attachStorageFactory?.(partitionKey =>
-              prismaStorage.open(partitionKey),
-            );
-          }
-          const piHarness = nestApp.get(PiHarnessService);
-          const piHarnessPool = nestApp.get(PiHarnessPoolService);
-          if (!piHarness.isOpen) {
-            const models = createModels();
-            const gatewayProvider = createGlowloomModelsProvider(
-              gatewayOrchestrator,
-              (_modelId, sessionId) => {
-                const bound =
-                  piHarnessPool.resolveSessionContext(sessionId) ??
-                  piHarness.resolveSessionContext(sessionId);
-                if (!bound) {
-                  throw new Error(
-                    `Missing bound GatewayDispatchIdentity for Pi Harness session "${sessionId ?? 'unknown'}"`,
-                  );
-                }
-                return {
-                  ...bound,
-                  stepMs: bound.stepMs ?? config.stepTimeoutMs,
-                  chunkMs: bound.chunkMs ?? config.chunkTimeoutMs,
-                };
-              },
-              {
-                initialModelKeys: [config.defaultModel],
-                defaultStepMs: config.stepTimeoutMs,
-                defaultContextWindow: config.piHarnessDefaultContextWindow,
-                defaultMaxTokens: config.piHarnessDefaultMaxTokens,
-              },
-            );
-            models.setProvider(gatewayProvider);
-            const registerModel = (key: string) => {
-              gatewayProvider.registerModel(key);
-            };
-            const baseExtensions = [createSubagentExtension()];
-            const onReport = (report: unknown) => {
-              logger.warn({report}, 'Pi Durable Harness diagnostic report');
-            };
-            piHarnessPool.configure({
-              models,
-              registerModel,
-              baseExtensions,
-              onReport,
-            });
-            await piHarness.open({
-              models,
-              registerModel,
-              ...(dbBundle
-                ? {
-                    storageConfig: {
-                      kind: 'factory',
-                      open: () =>
-                        openPrismaHarnessStorage(dbBundle!.db, 'global'),
-                    },
-                  }
-                : {}),
-              extensions: baseExtensions,
-              onReport,
-            });
-          }
-          session.attachPiHarness(piHarness);
-          session.attachPiHarnessPool(piHarnessPool);
+        const prismaStorage = nestApp.get(PrismaHarnessStorageRepository);
+        if (prismaStorage.available) {
+          agentTeam.attachStorageFactory?.(partitionKey =>
+            prismaStorage.open(partitionKey),
+          );
         }
+        const piHarness = nestApp.get(PiHarnessService);
+        const piHarnessPool = nestApp.get(PiHarnessPoolService);
+        if (!piHarness.isOpen) {
+          const models = createModels();
+          const gatewayProvider = createGlowloomModelsProvider(
+            gatewayOrchestrator,
+            (_modelId, sessionId) => {
+              const bound =
+                piHarnessPool.resolveSessionContext(sessionId) ??
+                piHarness.resolveSessionContext(sessionId);
+              if (!bound) {
+                throw new Error(
+                  `Missing bound GatewayDispatchIdentity for Pi Harness session "${sessionId ?? 'unknown'}"`,
+                );
+              }
+              return {
+                ...bound,
+                stepMs: bound.stepMs ?? config.stepTimeoutMs,
+                chunkMs: bound.chunkMs ?? config.chunkTimeoutMs,
+              };
+            },
+            {
+              initialModelKeys: [config.defaultModel],
+              defaultStepMs: config.stepTimeoutMs,
+              defaultContextWindow: config.piHarnessDefaultContextWindow,
+              defaultMaxTokens: config.piHarnessDefaultMaxTokens,
+            },
+          );
+          models.setProvider(gatewayProvider);
+          const registerModel = (key: string) => {
+            gatewayProvider.registerModel(key);
+          };
+          const baseExtensions = [createSubagentExtension()];
+          const onReport = (report: unknown) => {
+            logger.warn({report}, 'Pi Durable Harness diagnostic report');
+          };
+          piHarnessPool.configure({
+            models,
+            registerModel,
+            baseExtensions,
+            onReport,
+          });
+          await piHarness.open({
+            models,
+            registerModel,
+            ...(dbBundle
+              ? {
+                  storageConfig: {
+                    kind: 'factory',
+                    open: () =>
+                      openPrismaHarnessStorage(dbBundle!.db, 'global'),
+                  },
+                }
+              : {}),
+            extensions: baseExtensions,
+            onReport,
+          });
+        }
+        session.attachPiHarness(piHarness);
+        session.attachPiHarnessPool(piHarnessPool);
         if (dbBundle) {
           session.attachContextMemory(new ContextMemoryRepository(dbBundle.db));
         }
@@ -388,30 +325,29 @@ export async function bootstrapAgentProcess(
       },
     });
     if (closing) {
-      hybridServer.markDraining();
+      httpServer.markDraining();
       return;
     }
 
     service.startRecovery();
     logger.info(
       {
-        http: hybridServer.httpAddress,
-        grpc: hybridServer.grpcAddress,
-        businessGrpcEnabled: Boolean(businessGrpc),
+        http: httpServer.httpAddress,
+        businessOrigin: config.businessOrigin,
         skillLocalOverride: config.skillLocalOverride,
         pipelines: pipelines.list().map(p => p.id),
         langfuseEnabled: Boolean(config.langfuse),
         redisEnabled: Boolean(config.redisUrl),
       },
-      'Glowloom Agent NestJS hybrid service listening',
+      'Glowloom Agent NestJS HTTP service listening',
     );
   };
 
   const close = (): Promise<void> => {
     closing ??= (async () => {
       startupController.abort();
-      logger.info('Shutting down Glowloom Agent NestJS hybrid service');
-      hybridServer?.markDraining();
+      logger.info('Shutting down Glowloom Agent NestJS HTTP service');
+      httpServer?.markDraining();
       const deadline = setTimeout(() => {
         logger.error(
           {code: 'shutdown_timeout'},
@@ -422,11 +358,10 @@ export async function bootstrapAgentProcess(
       try {
         await startup.catch(() => undefined);
         const shutdown = await Promise.allSettled([
-          hybridServer?.close(),
+          httpServer?.close(),
           service?.stopRecovery(),
         ]);
         quotaRedis?.disconnect();
-        businessGrpc?.close();
         const cleanup = await Promise.allSettled([
           eventBus?.close(),
           prompts.shutdown(),

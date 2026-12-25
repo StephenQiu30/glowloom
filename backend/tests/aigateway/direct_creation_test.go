@@ -16,7 +16,7 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app/aigateway"
 	operationhttp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/adapter/http"
 	operation "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
-	agentpb "github.com/StephenQiu30/glowloom-server/backend/internal/gen/agent"
+	agentpb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/agentcontract"
 )
 
 type directAdmissionFunc func(context.Context, *agentpb.DirectCreationRequest) (*agentpb.DirectCreationResponse, error)

@@ -6,7 +6,7 @@ import (
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/provider"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
-	agentpb "github.com/StephenQiu30/glowloom-server/backend/internal/gen/agent"
+	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/agentcontract"
 )
 
 type messagesCodec struct{}
@@ -94,7 +94,7 @@ func (messagesCodec) ExtractTool(item map[string]json.RawMessage) (string, strin
 
 func (messagesCodec) SynthesizeResponse(
 	upstreamModel, id, text, finishReason string,
-	toolCalls []*agentpb.GatewayToolCall,
+	toolCalls []*contract.GatewayToolCall,
 	usage domain.Usage,
 ) (json.RawMessage, error) {
 	stop := "end_turn"

@@ -48,7 +48,6 @@ const envSchema = z.object({
     .transform(v => v === 'true' || v === '1'),
   GLOWLOOM_AGENT_PIPELINES_DIRS: directoryList(),
   GLOWLOOM_AGENT_HTTP_ADDR: z.string().default('0.0.0.0:4401'),
-  GLOWLOOM_AGENT_GRPC_ADDR: z.string().trim().default(''),
   GLOWLOOM_AGENT_DB_DSN: z.string().min(1, 'GLOWLOOM_AGENT_DB_DSN is required'),
   GLOWLOOM_AGENT_SERVICE_TOKEN: z
     .string()
@@ -59,7 +58,6 @@ const envSchema = z.object({
       typeof value === 'string' && value.trim() === '' ? undefined : value,
     z.string().url().optional(),
   ),
-  GLOWLOOM_AGENT_BUSINESS_GRPC_ADDR: z.string().trim().default(''),
   GLOWLOOM_AGENT_BUSINESS_TOKEN: z
     .string()
     .min(32, 'GLOWLOOM_AGENT_BUSINESS_TOKEN must be at least 32 chars'),
@@ -146,12 +144,10 @@ export interface AgentConfig {
   pipelineDirectories: string[];
   httpHost: string;
   httpPort: number;
-  grpcAddr: string;
   dbDsn: string;
   serviceToken: string;
   businessOrigin: string;
   canvasMcpOrigin?: string;
-  businessGrpcAddr?: string;
   businessToken: string;
   poolMax: number;
   leaseMs: number;
@@ -211,7 +207,6 @@ export function loadConfig(env: NodeJS.ProcessEnv): AgentConfig {
     pipelineDirectories: parsed.GLOWLOOM_AGENT_PIPELINES_DIRS,
     httpHost,
     httpPort,
-    grpcAddr: parsed.GLOWLOOM_AGENT_GRPC_ADDR,
     dbDsn: parsed.GLOWLOOM_AGENT_DB_DSN,
     serviceToken: parsed.GLOWLOOM_AGENT_SERVICE_TOKEN,
     businessOrigin: parsed.GLOWLOOM_AGENT_BUSINESS_ORIGIN.replace(/\/+$/, ''),
@@ -222,9 +217,6 @@ export function loadConfig(env: NodeJS.ProcessEnv): AgentConfig {
             '',
           ),
         }
-      : {}),
-    ...(parsed.GLOWLOOM_AGENT_BUSINESS_GRPC_ADDR
-      ? {businessGrpcAddr: parsed.GLOWLOOM_AGENT_BUSINESS_GRPC_ADDR}
       : {}),
     businessToken: parsed.GLOWLOOM_AGENT_BUSINESS_TOKEN,
     poolMax: parsed.GLOWLOOM_AGENT_POOL_MAX,

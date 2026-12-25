@@ -3,19 +3,16 @@ package aigateway
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/url"
 	"strconv"
 	"strings"
 
 	"github.com/google/uuid"
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/status"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
-	agentgrpc "github.com/StephenQiu30/glowloom-server/backend/internal/agent/adapter/grpc"
+	agenthttp "github.com/StephenQiu30/glowloom-server/backend/internal/agent/adapter/http"
 	agentpg "github.com/StephenQiu30/glowloom-server/backend/internal/agent/adapter/postgres"
 	agentdomain "github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
 	scopewire "github.com/StephenQiu30/glowloom-server/backend/internal/app/scope"
@@ -24,18 +21,18 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
 	gwcatalog "github.com/StephenQiu30/glowloom-server/backend/internal/gateway/catalog"
 	gwmodel "github.com/StephenQiu30/glowloom-server/backend/internal/gateway/model"
-	agentpb "github.com/StephenQiu30/glowloom-server/backend/internal/gen/agent"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
+	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/agentcontract"
 )
 
 // DispatchControlPlane exposes Go-owned model catalog, credential unsealing,
-// and wallet freeze/settlement to the standalone Agent AI Runtime Gateway.
+// and wallet freeze/settlement to the standalone Agent AI Runtime Gateway over HTTP.
 type DispatchControlPlane struct {
 	runtime *Runtime
 }
 
-// DispatchControlPlane returns the gRPC control plane backed by this Runtime.
-func (r *Runtime) DispatchControlPlane() agentgrpc.DispatchControlPlane {
+// DispatchControlPlane returns the HTTP control plane backed by this Runtime.
+func (r *Runtime) DispatchControlPlane() agenthttp.DispatchControlPlane {
 	if r == nil {
 		return nil
 	}
@@ -43,37 +40,37 @@ func (r *Runtime) DispatchControlPlane() agentgrpc.DispatchControlPlane {
 }
 
 // dispatchIdentity binds both admission and late reporting to the same run.
-func dispatchIdentity(identityPB *agentpb.Identity, run, dispatch string) (identity.Principal, uuid.UUID, uuid.UUID, uuid.UUID, error) {
+func dispatchIdentity(identityWire *contract.Identity, run, dispatch string) (identity.Principal, uuid.UUID, uuid.UUID, uuid.UUID, error) {
 	var actor identity.Principal
 	var projectID, runID, dispatchID uuid.UUID
 	for _, part := range []struct {
 		raw string
 		id  *uuid.UUID
 	}{
-		{identityPB.GetActorId(), &actor.ID}, {identityPB.GetOrgId(), &actor.OrgID}, {identityPB.GetScopeId(), &actor.ScopeID},
-		{identityPB.GetProjectId(), &projectID}, {run, &runID}, {dispatch, &dispatchID},
+		{identityWire.GetActorId(), &actor.ID}, {identityWire.GetOrgId(), &actor.OrgID}, {identityWire.GetScopeId(), &actor.ScopeID},
+		{identityWire.GetProjectId(), &projectID}, {run, &runID}, {dispatch, &dispatchID},
 	} {
 		parsed, err := uuid.Parse(part.raw)
 		if err != nil || parsed == uuid.Nil {
-			return actor, projectID, runID, dispatchID, status.Error(codes.InvalidArgument, "invalid dispatch identity")
+			return actor, projectID, runID, dispatchID, fmt.Errorf("%w: invalid dispatch identity", domain.ErrInvalid)
 		}
 		*part.id = parsed
 	}
 	return actor, projectID, runID, dispatchID, nil
 }
 
-// ResolveDispatchPlan opens only the approved key before committing the hold.
+// ResolveDispatchPlan opens approved keys before committing the hold.
 // Opening a local sealed credential cannot send a supplier request.
-func (d *DispatchControlPlane) ResolveDispatchPlan(ctx context.Context, req *agentpb.ResolveDispatchPlanRequest) (*agentpb.ResolveDispatchPlanResponse, error) {
+func (d *DispatchControlPlane) ResolveDispatchPlan(ctx context.Context, req *contract.ResolveDispatchPlanRequest) (*contract.ResolveDispatchPlanResponse, error) {
 	if d == nil || d.runtime == nil || d.runtime.DB == nil {
-		return nil, status.Error(codes.Unavailable, "gateway control plane unavailable")
+		return nil, domain.ErrUnavailable
 	}
 	actor, projectID, runID, dispatchID, err := dispatchIdentity(req.GetIdentity(), req.GetRunId(), req.GetDispatchId())
 	if err != nil {
 		return nil, err
 	}
 	if req.GetInputBytes() <= 0 || req.UsesTools == nil || req.Stream == nil || req.HasMedia == nil {
-		return nil, status.Error(codes.InvalidArgument, "missing dispatch input bounds")
+		return nil, fmt.Errorf("%w: missing dispatch input bounds", domain.ErrInvalid)
 	}
 	input := pg.AgentDispatchPlanInput{
 		Actor:           actor.ID,
@@ -88,15 +85,12 @@ func (d *DispatchControlPlane) ResolveDispatchPlan(ctx context.Context, req *age
 		MaxOutputTokens: req.GetMaxOutputTokens(),
 		InputBytes:      req.GetInputBytes(), Stream: req.GetStream(), Tools: req.GetUsesTools(), HasMedia: req.GetHasMedia(),
 	}
-	var out *agentpb.ResolveDispatchPlanResponse
+	var out *contract.ResolveDispatchPlanResponse
 	err = d.runtime.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		// This Agent-to-Go RPC carries a durable run identity. Its service token is
-		// authenticated by the gRPC server; there is no end-user HTTP session here.
 		if input.Run == uuid.Nil || input.Project == uuid.Nil || (input.Capability != "" && input.Capability != "text") {
 			return domain.ErrForbidden
 		}
 
-		// Match the control path: lock run authorization before project and identity rows.
 		var run struct {
 			Scope          []byte
 			ModelSelection []byte
@@ -137,7 +131,7 @@ func (d *DispatchControlPlane) ResolveDispatchPlan(ctx context.Context, req *age
 			if admin || caller.ID != scope.ActorID || scopeID != scope.ScopeID || projectID != scope.ProjectID {
 				return domain.ErrForbidden
 			}
-			return nil // The caller, project and admitted run are locked by the enclosing transaction.
+			return nil
 		}
 		store := pg.New(tx, actor, authorized).WithRunLimit(ApprovedRunLimit)
 		plan, err := store.ResolveAgentDispatchPlan(ctx, input)
@@ -155,49 +149,54 @@ func (d *DispatchControlPlane) ResolveDispatchPlan(ctx context.Context, req *age
 			return domain.ErrUnavailable
 		}
 		wire := textCandidate(plan.Model, route, candidate.Attempt, key)
-		candidates := []*agentpb.GatewayCandidateChannel{wire}
+		candidates := []*contract.GatewayCandidateChannel{wire}
 		if d.runtime.Channels != nil {
-			candidates = appendUnifiedPoolCandidates(ctx, d.runtime.Channels, input.ModelKey, plan.Model.Stream, candidates)
+			candidates = appendUnifiedPoolCandidates(ctx, d.runtime.Channels, input.ModelKey, plan.Model, route, candidate.Attempt, candidates)
 		}
-		out = &agentpb.ResolveDispatchPlanResponse{ModelReleaseId: plan.Model.VersionID().String(),
-			FreezeId: plan.FreezeID.String(), DeadlineMs: plan.DeadlineMS,
-			MaxInputTokens: plan.Model.MaxInput, MaxOutputTokens: plan.MaxOutputTokens, Candidates: candidates}
+		out = &contract.ResolveDispatchPlanResponse{
+			ModelReleaseId:  plan.Model.VersionID().String(),
+			FreezeId:        plan.FreezeID.String(),
+			DeadlineMs:      plan.DeadlineMS,
+			MaxInputTokens:  plan.Model.MaxInput,
+			MaxOutputTokens: plan.MaxOutputTokens,
+			Candidates:      candidates,
+		}
 		return nil
 	})
 	if err != nil {
-		return nil, mapGatewayGRPCError(err)
+		return nil, err
 	}
 	return out, nil
 }
 
 // SettleDispatch performs idempotent credit settlement, release, or reconciliation marking.
-func (d *DispatchControlPlane) SettleDispatch(ctx context.Context, req *agentpb.SettleDispatchRequest) (*agentpb.SettleDispatchResponse, error) {
+func (d *DispatchControlPlane) SettleDispatch(ctx context.Context, req *contract.SettleDispatchRequest) (*contract.SettleDispatchResponse, error) {
 	if d == nil || d.runtime == nil || d.runtime.DB == nil {
-		return nil, status.Error(codes.Unavailable, "gateway control plane unavailable")
+		return nil, domain.ErrUnavailable
 	}
 	freezeID, err := uuid.Parse(strings.TrimSpace(req.GetFreezeId()))
 	if err != nil || freezeID == uuid.Nil {
-		return nil, status.Error(codes.InvalidArgument, "invalid freeze_id")
+		return nil, fmt.Errorf("%w: invalid freeze_id", domain.ErrInvalid)
 	}
 	actor, project, run, dispatch, err := dispatchIdentity(req.GetIdentity(), req.GetRunId(), req.GetDispatchId())
 	if err != nil {
 		return nil, err
 	}
 	if dispatch != freezeID {
-		return nil, status.Error(codes.PermissionDenied, "dispatch and hold do not match")
+		return nil, fmt.Errorf("%w: dispatch and hold do not match", domain.ErrForbidden)
 	}
 	var attemptID, channelID uuid.UUID
 	if req.GetStatus() != "failed_pre_send" || req.GetErrorCode() != "no_healthy_channel" {
 		attemptID, err = uuid.Parse(req.GetAttemptId())
 		if err != nil || attemptID == uuid.Nil {
-			return nil, status.Error(codes.InvalidArgument, "invalid attempt_id")
+			return nil, fmt.Errorf("%w: invalid attempt_id", domain.ErrInvalid)
 		}
 		channelID, err = uuid.Parse(req.GetChannelId())
 		if err != nil || channelID == uuid.Nil || req.GetCredentialVersion() == "" || req.GetPurchaseRevision() == "" {
-			return nil, status.Error(codes.InvalidArgument, "missing route identity")
+			return nil, fmt.Errorf("%w: missing route identity", domain.ErrInvalid)
 		}
 	} else if req.GetAttemptId() != "" || req.GetChannelId() != "" || req.GetCredentialVersion() != "" {
-		return nil, status.Error(codes.InvalidArgument, "invalid unrouted evidence")
+		return nil, fmt.Errorf("%w: invalid unrouted evidence", domain.ErrInvalid)
 	}
 	var usage domain.Usage
 	usageSource := "missing"
@@ -230,9 +229,9 @@ func (d *DispatchControlPlane) SettleDispatch(ctx context.Context, req *agentpb.
 		RawUsageJSON:      req.GetRawUsageJson(),
 	})
 	if err != nil {
-		return nil, mapGatewayGRPCError(err)
+		return nil, err
 	}
-	return &agentpb.SettleDispatchResponse{
+	return &contract.SettleDispatchResponse{
 		SettlementStatus: res.SettlementStatus,
 		ReceiptId:        res.ReceiptID.String(),
 	}, nil
@@ -255,22 +254,27 @@ func unsealRouteAPIKey(keys interface {
 	return envelope.APIKey, nil
 }
 
-func textCandidate(model domain.Model, route domain.Route, attempt uuid.UUID, key string) *agentpb.GatewayCandidateChannel {
+func textCandidate(model domain.Model, route domain.Route, attempt uuid.UUID, key string) *contract.GatewayCandidateChannel {
 	c := buildGatewayCandidateProto(route, key, route.MaxConcurrency, route.RPMLimit, model.Stream)
 	if model.Release != nil {
-		c.TextDriver = &model.Release.Driver
-		c.AuthorizedAttemptId = new(attempt.String())
+		driver := model.Release.Driver
+		attemptStr := attempt.String()
+		c.TextDriver = &driver
+		c.AuthorizedAttemptId = &attemptStr
 	}
 	return c
 }
 
-func buildGatewayCandidateProto(route domain.Route, apiKey string, concurrency, rpm int32, supportsStreaming bool) *agentpb.GatewayCandidateChannel {
+func buildGatewayCandidateProto(route domain.Route, apiKey string, concurrency, rpm int32, supportsStreaming bool) *contract.GatewayCandidateChannel {
 	var pinned *string
 	if tariff := route.Purchase.TextTariff; tariff != nil && tariff.VercelProvider != "" {
 		pinned = &tariff.VercelProvider
 	}
-	return &agentpb.GatewayCandidateChannel{UpstreamProvider: pinned,
+	return &contract.GatewayCandidateChannel{
+		UpstreamProvider:    pinned,
 		ChannelId:           route.ID.String(),
+		RouteId:             route.ID.String(),
+		CredentialId:        route.Credential.String(),
 		ProviderId:          route.Supplier.String(),
 		Protocol:            mapRouteProtocolToGateway(route.Protocol, route.BaseURL),
 		BaseUrl:             route.BaseURL,
@@ -279,6 +283,7 @@ func buildGatewayCandidateProto(route domain.Route, apiKey string, concurrency, 
 		CredentialVersion:   fmt.Sprintf("%s:%s", route.Credential.String(), route.KeyID),
 		PurchaseRevision:    strconv.FormatInt(route.PurchaseVersion, 10),
 		Priority:            int32(route.Priority),
+		Weight:              100,
 		QuotaGroupId:        route.Group,
 		MaxConcurrency:      concurrency,
 		RpmLimit:            rpm,
@@ -307,13 +312,18 @@ func mapRouteProtocolToGateway(routeProtocol, baseURL string) string {
 	}
 }
 
+// appendUnifiedPoolCandidates appends sibling active credentials on the same approved route
+// (and backup routes whose purchase revision matches) so multi-key pools failover cleanly
+// without violating Go's approved settlement contract.
 func appendUnifiedPoolCandidates(
 	ctx context.Context,
 	store *gwcatalog.Store,
 	modelCode string,
-	supportsStreaming bool,
-	existing []*agentpb.GatewayCandidateChannel,
-) []*agentpb.GatewayCandidateChannel {
+	model domain.Model,
+	primaryRoute domain.Route,
+	attempt uuid.UUID,
+	existing []*contract.GatewayCandidateChannel,
+) []*contract.GatewayCandidateChannel {
 	_, pool, err := store.LoadModelCandidates(ctx, modelCode)
 	if err != nil || len(pool) == 0 {
 		return existing
@@ -325,6 +335,10 @@ func appendUnifiedPoolCandidates(
 	out := existing
 	for _, cand := range pool {
 		if !cand.Route.Enabled || !cand.Route.ChannelEnabled || cand.Credential.State != gwmodel.CredentialActive {
+			continue
+		}
+		// Only expand sibling credentials on the approved primary route so pricing & release terms remain identical.
+		if cand.Route.ID != primaryRoute.ID {
 			continue
 		}
 		credVer := fmt.Sprintf("%s:%s", cand.Credential.ID.String(), cand.Credential.KeyID)
@@ -340,24 +354,38 @@ func appendUnifiedPoolCandidates(
 		proto := mapUnifiedProtocolToGateway(cand.Route.Protocol, cand.Route.ChannelBaseURL)
 		quotaGroup := strings.TrimSpace(cand.Credential.QuotaGroup)
 		if quotaGroup == "" {
-			quotaGroup = cand.Route.ChannelID.String()
+			quotaGroup = cand.Credential.ID.String()
 		}
-		out = append(out, &agentpb.GatewayCandidateChannel{
+		weight := int32(cand.Route.Weight * cand.Credential.Weight)
+		if weight <= 0 {
+			weight = 100
+		}
+		entry := &contract.GatewayCandidateChannel{
 			ChannelId:           cand.Route.ID.String(),
-			ProviderId:          cand.Route.ChannelPresetID,
+			RouteId:             cand.Route.ID.String(),
+			CredentialId:        cand.Credential.ID.String(),
+			ProviderId:          primaryRoute.Supplier.String(),
 			Protocol:            proto,
 			BaseUrl:             cand.Route.ChannelBaseURL,
 			UpstreamModelId:     cand.Route.UpstreamModelID,
 			ApiKey:              secret.APIKey,
 			CredentialVersion:   credVer,
-			PurchaseRevision:    "1",
+			PurchaseRevision:    strconv.FormatInt(primaryRoute.PurchaseVersion, 10),
 			Priority:            int32(cand.Route.Priority),
+			Weight:              weight,
 			QuotaGroupId:        quotaGroup,
 			MaxConcurrency:      int32(cand.Credential.MaxConcurrency),
 			RpmLimit:            int32(cand.Credential.RPMLimit),
 			AllowPrivateNetwork: false,
-			SupportsStreaming:   supportsStreaming,
-		})
+			SupportsStreaming:   model.Stream,
+		}
+		if model.Release != nil {
+			driver := model.Release.Driver
+			attemptStr := attempt.String()
+			entry.TextDriver = &driver
+			entry.AuthorizedAttemptId = &attemptStr
+		}
+		out = append(out, entry)
 	}
 	return out
 }
@@ -377,24 +405,5 @@ func mapUnifiedProtocolToGateway(p gwmodel.Protocol, baseURL string) string {
 			return "openai-chat"
 		}
 		return "openai-compatible"
-	}
-}
-
-func mapGatewayGRPCError(err error) error {
-	switch {
-	case errors.Is(err, domain.ErrInvalid):
-		return status.Error(codes.InvalidArgument, err.Error())
-	case errors.Is(err, domain.ErrForbidden):
-		return status.Error(codes.PermissionDenied, err.Error())
-	case errors.Is(err, domain.ErrConflict):
-		return status.Error(codes.FailedPrecondition, err.Error())
-	case errors.Is(err, domain.ErrFunds), errors.Is(err, domain.ErrBudget):
-		return status.Error(codes.ResourceExhausted, err.Error())
-	case errors.Is(err, domain.ErrUnavailable):
-		return status.Error(codes.Unavailable, err.Error())
-	case errors.Is(err, domain.ErrUnknown):
-		return status.Error(codes.Aborted, err.Error())
-	default:
-		return status.Error(codes.Internal, err.Error())
 	}
 }

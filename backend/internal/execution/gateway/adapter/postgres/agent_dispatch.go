@@ -199,9 +199,25 @@ func (s *Store) originalAgentDispatch(ctx context.Context, in AgentDispatchSettl
 	}
 	d.Call.TextQuote.UsesTools = row.UsesTools
 	if in.ChannelID != uuid.Nil && in.ChannelID != d.Route.ID ||
-		in.CredentialVersion != "" && in.CredentialVersion != d.Route.Credential.String()+":"+d.Route.KeyID ||
 		in.PurchaseRevision != "" && in.ChannelID != uuid.Nil && in.PurchaseRevision != strconv.FormatInt(d.Route.PurchaseVersion, 10) {
 		return d, row, domain.ErrConflict
+	}
+	if in.CredentialVersion != "" && in.CredentialVersion != d.Route.Credential.String()+":"+d.Route.KeyID {
+		// Allow sibling credentials belonging to the same approved channel/route when failover
+		// switches keys within the same pool and pricing terms remain unchanged.
+		credIDStr, keyID, hasColon := strings.Cut(in.CredentialVersion, ":")
+		credID, parseErr := uuid.Parse(credIDStr)
+		if !hasColon || parseErr != nil || credID == uuid.Nil || keyID == "" {
+			return d, row, domain.ErrConflict
+		}
+		var count int64
+		if err := s.db.WithContext(ctx).
+			Table("ai.channel_credential AS c").
+			Joins("JOIN ai.logical_model_route AS r ON r.channel_id = c.channel_id").
+			Where("r.id = ? AND c.id = ? AND c.key_id = ?", d.Route.ID, credID, keyID).
+			Count(&count).Error; err != nil || count != 1 {
+			return d, row, domain.ErrConflict
+		}
 	}
 	return d, row, nil
 }
@@ -221,7 +237,7 @@ func (in AgentDispatchSettleInput) provesNoSend() bool {
 	switch in.ErrorCode {
 	case "no_healthy_channel":
 		return in.ChannelID == uuid.Nil && in.AttemptID == uuid.Nil
-	case "provider_connect_failed":
+	case "provider_connect_failed", "provider_auth_failed", "provider_quota_exhausted", "provider_rate_limited":
 		return in.ChannelID != uuid.Nil && in.AttemptID != uuid.Nil
 	case "":
 		return in.DispatchID == uuid.Nil

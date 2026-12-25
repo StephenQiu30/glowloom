@@ -1,5 +1,5 @@
 import {z} from 'zod';
-import type {GatewayMediaRequest} from '../../generated/proto/glowloom/agent/runtime.js';
+import type {GatewayMediaRequest} from './gateway.types.js';
 
 export class ImageResponseError extends Error {
   readonly requestId?: string;

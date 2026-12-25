@@ -1,7 +1,7 @@
 import {randomUUID} from 'node:crypto';
 import {expect, it} from '@jest/globals';
 import {Redis} from 'ioredis';
-import type {GatewayMediaRequest} from '../src/generated/proto/glowloom/agent/runtime.js';
+import type {GatewayMediaRequest} from '../src/modules/gateway/gateway.types.js';
 import {createPrismaDatabaseBundle} from '../src/infrastructure/prisma/prisma.service.js';
 import {GatewayDispatchRepository} from '../src/modules/gateway/gateway-dispatch.repository.js';
 import {RouteSelectorService} from '../src/modules/gateway/route-selector.service.js';
@@ -10,7 +10,7 @@ import {
   mediaIdentity,
   MediaNotSent,
 } from '../src/modules/gateway/media-dispatch.service.js';
-import {fromProtoCandidates} from '../src/modules/transport/grpc/gateway-candidates.adapter.js';
+import {fromWireCandidates} from '../src/modules/gateway/gateway-candidates.adapter.js';
 
 const dbURL = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
 const redisURL = process.env.GLOWLOOM_TEST_GATEWAY_REDIS_URL;
@@ -74,11 +74,11 @@ it('binds a published text candidate to one approved Go attempt', () => {
     base_url: 'https://api.openai.com/v1',
     upstream_model_id: 'reviewed-text',
   };
-  expect(() => fromProtoCandidates([channel])).toThrow();
+  expect(() => fromWireCandidates([channel])).toThrow();
   const attemptId = randomUUID();
   const approved = {...channel, authorized_attempt_id: attemptId};
-  expect(() => fromProtoCandidates([approved, approved])).toThrow();
-  expect(fromProtoCandidates([approved])).toEqual([
+  expect(() => fromWireCandidates([approved, approved])).toThrow();
+  expect(fromWireCandidates([approved])).toEqual([
     expect.objectContaining({
       authorizedAttemptId: attemptId,
       requireSharedQuota: true,
@@ -106,7 +106,7 @@ check(
       const run = (r: GatewayMediaRequest, route = selector) =>
         dispatchMedia(
           r,
-          fromProtoCandidates([r.channel!])[0]!,
+          fromWireCandidates([r.channel!])[0]!,
           route,
           repo,
           async (_, init) => {

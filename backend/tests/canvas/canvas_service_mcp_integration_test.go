@@ -21,9 +21,9 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	gogrpc "google.golang.org/grpc"
 	"gorm.io/gorm"
 
-	agentgrpc "github.com/StephenQiu30/glowloom-server/backend/internal/agent/adapter/grpc"
 	agenthttp "github.com/StephenQiu30/glowloom-server/backend/internal/agent/adapter/http"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
 	agentwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/agent"
@@ -34,6 +34,7 @@ import (
 	canvasdomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/domain"
 	workspaceapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application"
 	workspacesource "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application/source"
+	canvaspb "github.com/StephenQiu30/glowloom-server/backend/internal/gen/canvas"
 	identityhttp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/http"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/httpapi"
@@ -134,7 +135,8 @@ func runCanvasMCP(t *testing.T, localModel bool) {
 
 	lis, err := (&net.ListenConfig{}).Listen(ctx, "tcp", "127.0.0.1:0")
 	require.NoError(t, err)
-	grpcServer := agentgrpc.NewServer(boundary.Store, businessToken, agentgrpc.WithCanvasAuthority(canvaswire.NewAuthorityServer(boundary.Store, canvaswire.SocketAuthority(db, identityhttp.NewEmailAuthHandler(auth, liveOrigin, false)), authorityToken, liveOrigin)))
+	grpcServer := gogrpc.NewServer()
+	canvaspb.RegisterCanvasAuthorityServer(grpcServer, canvaswire.NewAuthorityServer(boundary.Store, canvaswire.SocketAuthority(db, identityhttp.NewEmailAuthHandler(auth, liveOrigin, false)), authorityToken, liveOrigin))
 	go func() { _ = grpcServer.Serve(lis) }()
 	t.Cleanup(grpcServer.Stop)
 	authority, err := canvaswire.NewAuthorityClient("grpc://"+lis.Addr().String(), authorityToken)

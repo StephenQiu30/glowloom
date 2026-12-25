@@ -11,8 +11,8 @@ import (
 	pg "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/postgres"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/provider"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
-	agentpb "github.com/StephenQiu30/glowloom-server/backend/internal/gen/agent"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
+	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/agentcontract"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/taskruntime"
 )
 
@@ -86,7 +86,7 @@ func (r *Runtime) RegisterWorker(handlers map[string]taskruntime.Handler) {
 		if record.ReleaseID == uuid.Nil || record.Origin == "agent_gateway" {
 			return time.Time{}, nil
 		}
-		ack := &agentpb.AcknowledgeSettlementRequest{RequestId: id.String(), ScopeId: record.Scope.String(), ModelReleaseId: record.ReleaseID.String()}
+		ack := &contract.AcknowledgeSettlementRequest{RequestId: id.String(), ScopeId: record.Scope.String(), ModelReleaseId: record.ReleaseID.String()}
 		switch {
 		case record.State == "released" && record.Receipt == nil:
 			ack.ReleasedBeforeSend = true

@@ -1,11 +1,9 @@
-import type {BusinessGrpcClient} from '../../../infrastructure/go-business/business-grpc.client.js';
-import type {GatewayBusinessBridge} from '../../gateway/gateway.types.js';
-import {fromProtoCandidates} from './gateway-candidates.adapter.js';
+import type {BusinessHttpClient} from '../../infrastructure/go-business/business-http.client.js';
+import type {GatewayBusinessBridge} from './gateway.types.js';
+import {fromWireCandidates} from './gateway-candidates.adapter.js';
 
-// Shared by Pi and the service bootstrap. Both protocol directions compile
-// channels through the same driver and quota checks.
 export function createGatewayBusinessBridge(
-  business: Pick<BusinessGrpcClient, 'resolveDispatchPlan' | 'settleDispatch'>,
+  business: Pick<BusinessHttpClient, 'resolveDispatchPlan' | 'settleDispatch'>,
 ): GatewayBusinessBridge {
   return {
     async resolveDispatchPlan(req) {
@@ -23,17 +21,21 @@ export function createGatewayBusinessBridge(
         model_key: req.modelKey,
         capability: req.capability,
         run_id: req.identity.runId ?? '',
-        max_output_tokens: req.maxOutputTokens ?? 0,
-        input_bytes: req.inputBytes,
-        uses_tools: req.usesTools,
-        stream: req.stream,
-        has_media: req.hasMedia,
+        ...(req.maxOutputTokens !== undefined
+          ? {max_output_tokens: req.maxOutputTokens}
+          : {}),
+        ...(req.inputBytes !== undefined ? {input_bytes: req.inputBytes} : {}),
+        ...(req.usesTools !== undefined ? {uses_tools: req.usesTools} : {}),
+        ...(req.stream !== undefined ? {stream: req.stream} : {}),
+        ...(req.hasMedia !== undefined ? {has_media: req.hasMedia} : {}),
       });
       return {
         modelReleaseId: resp.model_release_id,
         freezeId: resp.freeze_id,
-        ...(resp.deadline_ms > 0 ? {deadlineMs: resp.deadline_ms} : {}),
-        ...(resp.max_output_tokens > 0
+        ...(resp.deadline_ms && resp.deadline_ms > 0
+          ? {deadlineMs: resp.deadline_ms}
+          : {}),
+        ...(resp.max_output_tokens && resp.max_output_tokens > 0
           ? {maxOutputTokens: resp.max_output_tokens}
           : {}),
         ...(resp.embedding_dimensions
@@ -45,7 +47,7 @@ export function createGatewayBusinessBridge(
         ...(resp.embedding_instruction
           ? {embeddingInstruction: resp.embedding_instruction}
           : {}),
-        candidates: fromProtoCandidates(resp.candidates),
+        candidates: fromWireCandidates(resp.candidates),
       };
     },
     async settleDispatch(req) {
@@ -58,7 +60,7 @@ export function createGatewayBusinessBridge(
         },
         dispatch_id: req.dispatchId,
         attempt_id: req.attemptId,
-        run_id: req.identity.runId,
+        ...(req.identity.runId ? {run_id: req.identity.runId} : {}),
         freeze_id: req.freezeId,
         channel_id: req.channelId,
         credential_version: req.credentialVersion,
@@ -76,7 +78,7 @@ export function createGatewayBusinessBridge(
           total_tokens: req.usage.totalTokens,
           source: req.usage.source,
         },
-        raw_usage_json: Buffer.from(JSON.stringify(req.rawUsage), 'utf8'),
+        raw_usage: req.rawUsage,
       });
       return {
         settlementStatus:

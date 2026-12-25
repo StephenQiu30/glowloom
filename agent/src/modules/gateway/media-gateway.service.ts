@@ -1,5 +1,5 @@
 import {z} from 'zod';
-import type {GatewayMediaRequest} from '../../generated/proto/glowloom/agent/runtime.js';
+import type {GatewayMediaRequest} from './gateway.types.js';
 import {readReceipt, runGatewayImage} from './image-gateway.service.js';
 
 const videoRoutes = {

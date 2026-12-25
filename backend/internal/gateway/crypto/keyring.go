@@ -41,9 +41,12 @@ type Keyring struct {
 
 // NewKeyring builds a Keyring from GLOWLOOM_GATEWAY_MASTER_KEYS (JSON array, single
 // base64/hex 32-byte key, or optional deterministic fallback seed for local/dev setups).
+// When rotating keys by prepending a newer key to the JSON array, macKey stays pinned
+// to the oldest (last) root entry so credential deduplication fingerprints remain stable.
 func NewKeyring(masterKeysRaw, fallbackSeed string) (*Keyring, error) {
 	keys := make(map[string][]byte)
 	var activeID string
+	var fingerprintKeyID string
 
 	raw := strings.TrimSpace(masterKeysRaw)
 	if raw != "" {
@@ -68,6 +71,7 @@ func NewKeyring(masterKeysRaw, fallbackSeed string) (*Keyring, error) {
 				if activeID == "" {
 					activeID = id
 				}
+				fingerprintKeyID = id
 			}
 		} else {
 			decoded, err := decodeKeyMaterial(raw)
@@ -75,17 +79,19 @@ func NewKeyring(masterKeysRaw, fallbackSeed string) (*Keyring, error) {
 				return nil, fmt.Errorf("decode GLOWLOOM_GATEWAY_MASTER_KEYS: %w", err)
 			}
 			activeID = "default-v1"
+			fingerprintKeyID = activeID
 			keys[activeID] = decoded
 		}
 	} else if seed := strings.TrimSpace(fallbackSeed); seed != "" {
 		activeID = "derived-v1"
+		fingerprintKeyID = activeID
 		derived := deriveKey([]byte(seed), "glowloom/gateway/aes-gcm/v1")
 		keys[activeID] = derived
 	} else {
 		return nil, errors.New("gateway encryption key is not configured (set GLOWLOOM_GATEWAY_MASTER_KEYS)")
 	}
 
-	macKey := deriveKey(keys[activeID], "glowloom/gateway/fingerprint/v1")
+	macKey := deriveKey(keys[fingerprintKeyID], "glowloom/gateway/fingerprint/v1")
 	return &Keyring{
 		activeID: activeID,
 		keys:     keys,

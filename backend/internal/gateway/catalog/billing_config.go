@@ -169,7 +169,8 @@ func (s *Store) QuoteLogicalModel(ctx context.Context, modelCode string, in pric
 	return model.LogicalModel{}, pricing.EvalResult{}, model.ErrNotFound
 }
 
-// GetRequestAnalyticsSummary aggregates revenue, cost, margin, success rate, and average latency.
+// GetRequestAnalyticsSummary aggregates revenue, cost, margin, success rate, and average latency
+// across the unified ai.gateway_request_history view (covering both gateway_request and paid ai.request rows).
 func (s *Store) GetRequestAnalyticsSummary(ctx context.Context, modelFilter, stateFilter string) (model.RequestAnalyticsSummary, error) {
 	var row struct {
 		TotalRequests       int64
@@ -182,22 +183,22 @@ func (s *Store) GetRequestAnalyticsSummary(ctx context.Context, modelFilter, sta
 		AvgLatencyMS        int64
 	}
 	q := s.db.WithContext(ctx).
-		Model(&gatewayRequestRecord{}).
+		Table("ai.gateway_request_history AS r").
 		Select(
 			"count(*) AS total_requests",
-			"count(*) FILTER (WHERE state = 'settled') AS succeeded_requests",
-			"count(*) FILTER (WHERE state IN ('failed', 'released', 'unknown')) AS failed_requests",
-			"COALESCE(sum(charged_credits), 0) AS total_charged_credits",
-			"COALESCE(sum(sale_micros), 0) AS total_sale_micros",
-			"COALESCE(sum(purchase_micros), 0) AS total_purchase_micros",
-			"COALESCE(sum(margin_micros), 0) AS total_margin_micros",
-			"COALESCE(round(avg(total_latency_ms))::bigint, 0) AS avg_latency_ms",
+			"count(*) FILTER (WHERE r.state = 'settled') AS succeeded_requests",
+			"count(*) FILTER (WHERE r.state IN ('failed', 'released', 'unknown')) AS failed_requests",
+			"COALESCE(sum(r.charged_credits), 0) AS total_charged_credits",
+			"COALESCE(sum(r.charged_credits * 100000), 0) AS total_sale_micros",
+			"COALESCE(sum(COALESCE((SELECT sum(a.purchase_micros) FROM ai.gateway_attempt_history a WHERE a.request_id = r.id), 0)), 0) AS total_purchase_micros",
+			"COALESCE(sum((r.charged_credits * 100000) - COALESCE((SELECT sum(a.purchase_micros) FROM ai.gateway_attempt_history a WHERE a.request_id = r.id), 0)), 0) AS total_margin_micros",
+			"COALESCE(round(avg(r.total_latency_ms))::bigint, 0) AS avg_latency_ms",
 		)
 	if mf := strings.TrimSpace(modelFilter); mf != "" {
-		q = q.Where("model_code ILIKE ?", "%"+mf+"%")
+		q = q.Where("r.model_code ILIKE ?", "%"+mf+"%")
 	}
 	if sf := strings.TrimSpace(stateFilter); sf != "" {
-		q = q.Where("state = ?", sf)
+		q = q.Where("r.state = ?", sf)
 	}
 	if err := q.Scan(&row).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {

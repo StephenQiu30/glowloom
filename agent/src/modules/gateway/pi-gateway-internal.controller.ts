@@ -26,6 +26,7 @@ const smokeTestSchema = z.object({
   upstream_model_id: z.string().min(1),
   api_key: z.string().min(1),
   headers: z.record(z.string(), z.string()).optional(),
+  allow_private_network: z.boolean().optional(),
 });
 
 type SmokeTestInput = z.infer<typeof smokeTestSchema>;

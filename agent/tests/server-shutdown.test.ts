@@ -40,7 +40,6 @@ jest.unstable_mockModule('../src/config/agent.config.js', () => ({
     pipelineDirectories: [],
     httpHost: '127.0.0.1',
     httpPort: 4401,
-    grpcAddr: '127.0.0.1:4402',
     serviceToken: 's'.repeat(32),
     businessOrigin: 'http://127.0.0.1:18080',
     businessToken: 'b'.repeat(32),

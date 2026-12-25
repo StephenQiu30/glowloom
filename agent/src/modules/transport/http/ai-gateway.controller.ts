@@ -23,10 +23,17 @@ import {GatewayOrchestratorService} from '../../gateway/gateway-orchestrator.ser
 import type {
   GatewayCandidateChannel,
   GatewayDispatchPlan,
+  GatewayMediaDispatch,
+  GatewayMediaRequest,
   GatewayMessage,
   GatewayTextInput,
   GatewayToolSpec,
 } from '../../gateway/gateway.types.js';
+import {
+  fromWireCandidates,
+  gatewayTimeout,
+} from '../../gateway/gateway-candidates.adapter.js';
+import type {WireCandidateChannel} from '../../../infrastructure/go-business/business-http.client.js';
 import {ImageResponseError} from '../../gateway/image-gateway.service.js';
 import {
   dispatchMedia,
@@ -36,13 +43,6 @@ import {
 import {RouteSelectorService} from '../../gateway/route-selector.service.js';
 import {estimateVideoTokens} from '../../gateway/video-metering.service.js';
 import type {ReasoningEffort} from '../../reasoning/reasoning.types.js';
-import {fromProtoCandidates} from '../grpc/gateway-candidates.adapter.js';
-import {gatewayTimeout} from '../grpc/ai-gateway.controller.js';
-import type {
-  GatewayCandidateChannel as ProtoGatewayCandidate,
-  GatewayMediaDispatch,
-  GatewayMediaRequest,
-} from '../../../generated/proto/glowloom/agent/runtime.js';
 
 const gatewayIdentitySchema = z.object({
   actor_id: z.string().default(''),
@@ -158,8 +158,8 @@ function buildTextInput(
     inputSchema: t.input_schema ?? {type: 'object', properties: {}},
   }));
 
-  const candidates: GatewayCandidateChannel[] = fromProtoCandidates(
-    parsed.candidates as ProtoGatewayCandidate[],
+  const candidates: GatewayCandidateChannel[] = fromWireCandidates(
+    parsed.candidates as WireCandidateChannel[],
   );
   const preResolvedPlan: GatewayDispatchPlan | undefined =
     candidates.length > 0
@@ -368,8 +368,8 @@ export class AiGatewayHttpController {
       );
     }
     const parsed = gatewayEmbeddingBodySchema.parse(body);
-    const candidates = fromProtoCandidates(
-      parsed.candidates as ProtoGatewayCandidate[],
+    const candidates = fromWireCandidates(
+      parsed.candidates as WireCandidateChannel[],
     );
     const preResolvedPlan: GatewayDispatchPlan | undefined =
       candidates.length > 0
@@ -435,12 +435,12 @@ export class AiGatewayHttpController {
     const parsed = z
       .object({candidates: z.array(z.unknown()).min(1)})
       .parse(body);
-    const rawCandidates = parsed.candidates as ProtoGatewayCandidate[];
+    const rawCandidates = parsed.candidates as WireCandidateChannel[];
     if (!this.selector || rawCandidates.some(item => item.api_key)) {
       throw new AgentError('invalid_request', 'INVALID_SELECTION', 400);
     }
     const candidate = await this.selector.selectChannel(
-      fromProtoCandidates(rawCandidates),
+      fromWireCandidates(rawCandidates),
     );
     if (!candidate) {
       throw new AgentError('unavailable', 'NO_HEALTHY_CHANNEL', 503);
@@ -477,7 +477,7 @@ export class AiGatewayHttpController {
     try {
       const {receipt, requestId, status, contentType} = await dispatchMedia(
         mediaReq,
-        fromProtoCandidates([mediaReq.channel!])[0]!,
+        fromWireCandidates([mediaReq.channel!])[0]!,
         this.selector,
         this.dispatches,
         controlled,

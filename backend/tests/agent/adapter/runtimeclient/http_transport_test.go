@@ -14,7 +14,7 @@ import (
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/adapter/runtimeclient"
 	gwdomain "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
-	agentpb "github.com/StephenQiu30/glowloom-server/backend/internal/gen/agent"
+	agentpb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/agentcontract"
 )
 
 func TestHTTPAndSSERuntimeAndGatewayClient(t *testing.T) {

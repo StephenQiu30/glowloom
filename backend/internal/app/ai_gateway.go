@@ -17,7 +17,6 @@ import (
 	pglegacy "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/postgres"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/provider"
 	gwredis "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/redis"
-	gwcatalog "github.com/StephenQiu30/glowloom-server/backend/internal/gateway/catalog"
 	gwingress "github.com/StephenQiu30/glowloom-server/backend/internal/gateway/ingress"
 	gwmodel "github.com/StephenQiu30/glowloom-server/backend/internal/gateway/model"
 	identityhttp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/http"
@@ -43,9 +42,9 @@ func registerAIGateway(api, session *gin.RouterGroup, database *gorm.DB, cfg con
 		return nil, errors.New("gateway encryption key is not configured")
 	}
 	gwStore := runtime.Channels
-	gwRouter := gwcatalog.NewRouter(rdb)
 	allowPrivate := cfg.GatewayAllowPrivateNetwork || cfg.Env == "local"
-	gwService := gwingress.NewService(gwStore, gwRouter, allowPrivate)
+	// Do not attach a second Redis quota/cooldown router on Go; Agent RouteSelectorService is the single scheduling authority.
+	gwService := gwingress.NewService(gwStore, nil, allowPrivate)
 
 	agentHTTPURL := strings.TrimSpace(cfg.AgentOrigin)
 	if agentHTTPURL == "" && cfg.Env == "local" {

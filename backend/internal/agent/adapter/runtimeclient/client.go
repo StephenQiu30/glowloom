@@ -14,25 +14,27 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/httpclient"
 )
 
-// RuntimeClient wraps the native Fastify HTTP+SSE (preferred) or legacy gRPC transport to the Agent runtime.
+// UpsertMemoryPreferenceRequest updates or inserts one user memory preference in Agent.
+type UpsertMemoryPreferenceRequest struct {
+	Scope             string `json:"scope"`
+	PrefKey           string `json:"pref_key"`
+	PrefValue         string `json:"pref_value"`
+	SourceRunID       string `json:"source_run_id,omitempty"`
+	ExpectedID        string `json:"expected_id,omitempty"`
+	ExpectedUpdatedAt string `json:"expected_updated_at,omitempty"`
+	CreateOnly        bool   `json:"create_only,omitempty"`
+}
+
+// RuntimeClient wraps the native Fastify HTTP+SSE transport to the Agent runtime.
 type RuntimeClient struct {
 	client     *Client
 	httpOrigin string
 	httpToken  string
 	httpRaw    *http.Client
-	grpc       *grpcTransport
 }
 
-// New creates a runtime client with the supplied origin and direction credential.
-// Origins with "grpc://" use gRPC + Server Streaming; "http(s)://" uses HTTP/SSE.
+// New creates an authenticated HTTP+SSE runtime client.
 func New(origin, token string) (*RuntimeClient, error) {
-	if strings.HasPrefix(origin, "grpc://") {
-		tr, err := newGRPCTransport(origin, token)
-		if err != nil {
-			return nil, err
-		}
-		return &RuntimeClient{grpc: tr}, nil
-	}
 	u, err := url.Parse(origin)
 	if err != nil || u.Host == "" || u.Scheme != "http" && u.Scheme != "https" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || len(token) < 32 {
 		return nil, fmt.Errorf("invalid Agent service configuration")
@@ -79,9 +81,6 @@ func (c *RuntimeClient) Request(ctx context.Context, operation string, params ma
 		if params[name] == "" {
 			return nil, fmt.Errorf("missing Agent operation parameter %q", name)
 		}
-	}
-	if c.grpc != nil {
-		return c.grpc.request(ctx, operation, params, query, body, lastEventID)
 	}
 	requestCtx := ctx
 	cancel := func() {}

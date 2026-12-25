@@ -25,6 +25,9 @@ type BusinessHandler struct {
 	capabilities     app.Capabilities
 	token            string
 	skills           SkillStore
+	catalogSkills    CatalogSkillStore
+	dispatch         DispatchControlPlane
+	directCreation   DirectCreationExecutor
 	inputSources     app.ConversationSourceReader
 	atomicTool       func(context.Context, string, domain.CallInput) (domain.CallReceipt, error)
 	issueCanvasGrant func(context.Context, uuid.UUID) (domain.Grant, error)
@@ -124,6 +127,7 @@ func (h *BusinessHandler) Register(router *gin.Engine) {
 	g.POST("/models/stream", h.model)
 	g.GET("/runs/:rid/calls/:call_id", h.call)
 	g.POST("/snapshot", h.getSnapshot)
+	h.registerGatewayBusiness(g)
 	h.registerMCP(router)
 }
 

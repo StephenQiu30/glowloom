@@ -4,17 +4,13 @@ import {
   AGENT_HEALTH_STATE_TOKEN,
   AGENT_SERVICE_TOKEN,
 } from '../../common/tokens.js';
+import type {DirectCreationAdmission} from '../../infrastructure/go-business/business-http.client.js';
 import type {AgentApplication} from '../session/session.types.js';
 import {
   GatewayModule,
   type GatewayModuleOptions,
 } from '../gateway/gateway.module.js';
-import {
-  AgentRuntimeController,
-  DIRECT_CREATION_ADMISSION,
-  type DirectCreationAdmission,
-} from './grpc/agent-runtime.controller.js';
-import {AiGatewayController} from './grpc/ai-gateway.controller.js';
+import {DIRECT_CREATION_ADMISSION} from '../gateway/gateway.types.js';
 import {AgentRuntimeHttpController} from './http/agent-runtime.controller.js';
 import {AiGatewayHttpController} from './http/ai-gateway.controller.js';
 import {
@@ -43,8 +39,6 @@ export class TransportModule {
         HealthController,
         AgentRuntimeHttpController,
         AiGatewayHttpController,
-        AgentRuntimeController,
-        AiGatewayController,
       ],
       providers: [
         ...(options.directCreation

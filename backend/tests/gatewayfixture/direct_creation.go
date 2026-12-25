@@ -4,7 +4,7 @@ import (
 	"context"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app/aigateway"
-	agentpb "github.com/StephenQiu30/glowloom-server/backend/internal/gen/agent"
+	agentpb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/agentcontract"
 )
 
 type directCreationAdmission struct{ creation aigateway.Creation }

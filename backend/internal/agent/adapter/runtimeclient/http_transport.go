@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -19,7 +20,7 @@ import (
 	agentdomain "github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/application"
 	gwdomain "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
-	agentpb "github.com/StephenQiu30/glowloom-server/backend/internal/gen/agent"
+	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/agentcontract"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/httpclient"
 )
 
@@ -103,7 +104,11 @@ func (c *RuntimeClient) httpDoJSON(ctx context.Context, method, path string, que
 	return c.httpRaw.Do(req)
 }
 
-func (c *RuntimeClient) listBuiltinSkillsHTTP(ctx context.Context, projectID uuid.UUID) ([]agentdomain.SkillVersion, error) {
+// ListBuiltinSkills fetches Agent's builtin and published skill descriptors over HTTP.
+func (c *RuntimeClient) ListBuiltinSkills(ctx context.Context, projectID uuid.UUID) ([]agentdomain.SkillVersion, error) {
+	if c == nil {
+		return nil, agentdomain.ErrUnavailable
+	}
 	query := url.Values{}
 	if projectID != uuid.Nil {
 		query.Set("project_id", projectID.String())
@@ -119,38 +124,75 @@ func (c *RuntimeClient) listBuiltinSkillsHTTP(ctx context.Context, projectID uui
 		return nil, agentdomain.ErrUnavailable
 	}
 	var payload struct {
-		Skills []*agentpb.BuiltinSkill `json:"skills"`
+		Skills []contract.BuiltinSkill `json:"skills"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
 		return nil, err
 	}
-	return catalogVersions(&agentpb.ListBuiltinSkillsResponse{Skills: payload.Skills}), nil
+	return catalogVersions(payload.Skills), nil
 }
 
-func (c *RuntimeClient) admitDirectCreationHTTP(ctx context.Context, command *agentpb.DirectCreationRequest) (*agentpb.DirectCreationResponse, error) {
+func catalogVersions(items []contract.BuiltinSkill) []agentdomain.SkillVersion {
+	skills := make([]agentdomain.SkillVersion, 0, len(items))
+	for _, skill := range items {
+		version := skill.Version
+		if version == "" {
+			version = "builtin"
+		}
+		skills = append(skills, agentdomain.SkillVersion{
+			SkillID:         uuid.NewSHA1(uuid.NameSpaceOID, []byte("glowloom:agent:builtin:"+skill.Name)),
+			BuiltinName:     skill.Name,
+			Name:            skill.Title,
+			Description:     skill.Description,
+			PreviewImage:    skill.PreviewImage,
+			GenerationKind:  skill.GenerationKind,
+			Version:         version,
+			ResourceHash:    skill.Digest,
+			Enabled:         true,
+			Scope:           skill.Scope,
+			DeliveryKind:    skill.DeliveryKind,
+			DeliveryKinds:   slices.Clone(skill.DeliveryKinds),
+			DeliveryCount:   skill.DeliveryCount,
+			DeliveryShape:   skill.DeliveryShape,
+			RequiredInput:   skill.RequiredInput,
+			FlowEligible:    skill.FlowEligible,
+			Entries:         slices.Clone(skill.Entries),
+			Role:            skill.Role,
+			ReasoningEffort: skill.ReasoningEffort,
+			SourceKind:      skill.SourceKind,
+		})
+	}
+	return skills
+}
+
+// AdmitDirectCreation submits an ordinary creation form command to Agent over HTTP.
+func (c *RuntimeClient) AdmitDirectCreation(ctx context.Context, command *contract.DirectCreationRequest) (*contract.DirectCreationResponse, error) {
+	if c == nil || command == nil {
+		return nil, agentdomain.ErrUnavailable
+	}
 	callCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	body := map[string]any{
-		"action":                 int32(command.GetAction()),
-		"idempotency_key":        command.GetIdempotencyKey(),
-		"operation_id":           command.GetOperationId(),
-		"excluded_operation_ids": command.GetExcludedOperationIds(),
-		"quote_items_json":       string(command.GetQuoteItemsJson()),
+		"action":                 int32(command.Action),
+		"idempotency_key":        command.IdempotencyKey,
+		"operation_id":           command.OperationId,
+		"excluded_operation_ids": command.ExcludedOperationIds,
+		"quote_items_json":       string(command.QuoteItemsJson),
 	}
-	if actor := command.GetActor(); actor != nil {
+	if actor := command.Actor; actor != nil {
 		actorMap := map[string]any{
-			"session_id":       actor.GetSessionId(),
-			"credential_epoch": actor.GetCredentialEpoch(),
-			"platform_epoch":   actor.GetPlatformEpoch(),
-			"platform_role":    actor.GetPlatformRole(),
-			"role":             actor.GetRole(),
+			"session_id":       actor.SessionId,
+			"credential_epoch": actor.CredentialEpoch,
+			"platform_epoch":   actor.PlatformEpoch,
+			"platform_role":    actor.PlatformRole,
+			"role":             actor.Role,
 		}
-		if id := actor.GetIdentity(); id != nil {
+		if id := actor.Identity; id != nil {
 			actorMap["identity"] = map[string]any{
-				"actor_id":   id.GetActorId(),
-				"org_id":     id.GetOrgId(),
-				"scope_id":   id.GetScopeId(),
-				"project_id": id.GetProjectId(),
+				"actor_id":   id.ActorId,
+				"org_id":     id.OrgId,
+				"scope_id":   id.ScopeId,
+				"project_id": id.ProjectId,
 			}
 		}
 		body["actor"] = actorMap
@@ -168,110 +210,126 @@ func (c *RuntimeClient) admitDirectCreationHTTP(ctx context.Context, command *ag
 	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
 		return nil, err
 	}
-	return &agentpb.DirectCreationResponse{
+	return &contract.DirectCreationResponse{
 		StatusCode:  out.StatusCode,
 		ProblemCode: out.ProblemCode,
 		PayloadJson: []byte(out.PayloadJSON),
 	}, nil
 }
 
-func gatewayCandidatesToJSON(items []*agentpb.GatewayCandidateChannel) []map[string]any {
+func gatewayCandidatesToJSON(items []*contract.GatewayCandidateChannel) []map[string]any {
 	out := make([]map[string]any, 0, len(items))
 	for _, item := range items {
-		out = append(out, map[string]any{
-			"channel_id":            item.GetChannelId(),
-			"provider_id":           item.GetProviderId(),
-			"protocol":              item.GetProtocol(),
-			"base_url":              item.GetBaseUrl(),
-			"upstream_model_id":     item.GetUpstreamModelId(),
-			"api_key":               item.GetApiKey(),
-			"credential_version":    item.GetCredentialVersion(),
-			"purchase_revision":     item.GetPurchaseRevision(),
-			"upstream_provider":     item.GetUpstreamProvider(),
-			"priority":              item.GetPriority(),
-			"quota_group_id":        item.GetQuotaGroupId(),
-			"text_driver":           item.GetTextDriver(),
-			"authorized_attempt_id": item.GetAuthorizedAttemptId(),
-			"max_concurrency":       item.GetMaxConcurrency(),
-			"rpm_limit":             item.GetRpmLimit(),
-			"extra_headers":         item.GetExtraHeaders(),
-			"allow_private_network": item.GetAllowPrivateNetwork(),
-			"supports_streaming":    item.GetSupportsStreaming(),
-		})
+		m := map[string]any{
+			"channel_id":            item.ChannelId,
+			"provider_id":           item.ProviderId,
+			"protocol":              item.Protocol,
+			"base_url":              item.BaseUrl,
+			"upstream_model_id":     item.UpstreamModelId,
+			"api_key":               item.ApiKey,
+			"credential_version":    item.CredentialVersion,
+			"purchase_revision":     item.PurchaseRevision,
+			"priority":              item.Priority,
+			"quota_group_id":        item.QuotaGroupId,
+			"max_concurrency":       item.MaxConcurrency,
+			"rpm_limit":             item.RpmLimit,
+			"extra_headers":         item.ExtraHeaders,
+			"allow_private_network": item.AllowPrivateNetwork,
+			"supports_streaming":    item.SupportsStreaming,
+		}
+		if item.RouteId != "" {
+			m["route_id"] = item.RouteId
+		}
+		if item.CredentialId != "" {
+			m["credential_id"] = item.CredentialId
+		}
+		if item.Weight > 0 {
+			m["weight"] = item.Weight
+		}
+		if item.UpstreamProvider != nil {
+			m["upstream_provider"] = *item.UpstreamProvider
+		}
+		if item.TextDriver != nil {
+			m["text_driver"] = *item.TextDriver
+		}
+		if item.AuthorizedAttemptId != nil {
+			m["authorized_attempt_id"] = *item.AuthorizedAttemptId
+		}
+		out = append(out, m)
 	}
 	return out
 }
 
-func gatewayTextRequestToJSON(req *agentpb.GatewayTextRequest) (map[string]any, error) {
+func gatewayTextRequestToJSON(req *contract.GatewayTextRequest) (map[string]any, error) {
 	var messages []any
-	if len(req.GetMessagesJson()) > 0 {
-		if err := json.Unmarshal(req.GetMessagesJson(), &messages); err != nil {
+	if len(req.MessagesJson) > 0 {
+		if err := json.Unmarshal(req.MessagesJson, &messages); err != nil {
 			return nil, err
 		}
 	}
-	tools := make([]map[string]any, 0, len(req.GetTools()))
-	for _, t := range req.GetTools() {
+	tools := make([]map[string]any, 0, len(req.Tools))
+	for _, t := range req.Tools {
 		var schema map[string]any
-		if len(t.GetInputSchemaJson()) > 0 {
-			_ = json.Unmarshal(t.GetInputSchemaJson(), &schema)
+		if len(t.InputSchemaJson) > 0 {
+			_ = json.Unmarshal(t.InputSchemaJson, &schema)
 		}
 		tools = append(tools, map[string]any{
-			"name":         t.GetName(),
-			"description":  t.GetDescription(),
+			"name":         t.Name,
+			"description":  t.Description,
 			"input_schema": schema,
 		})
 	}
 	payload := map[string]any{
-		"session_id":              req.GetSessionId(),
-		"run_id":                  req.GetRunId(),
-		"request_id":              req.GetRequestId(),
-		"idempotency_key":         req.GetIdempotencyKey(),
-		"model_key":               req.GetModelKey(),
-		"model_release_id":        req.GetModelReleaseId(),
-		"freeze_id":               req.GetFreezeId(),
-		"system_prompt":           req.GetSystemPrompt(),
+		"session_id":              req.SessionId,
+		"run_id":                  req.RunId,
+		"request_id":              req.RequestId,
+		"idempotency_key":         req.IdempotencyKey,
+		"model_key":               req.ModelKey,
+		"model_release_id":        req.ModelReleaseId,
+		"freeze_id":               req.FreezeId,
+		"system_prompt":           req.SystemPrompt,
 		"messages":                messages,
 		"tools":                   tools,
-		"max_output_tokens":       req.GetMaxOutputTokens(),
-		"reasoning_effort":        req.GetReasoningEffort(),
-		"reasoning_budget_tokens": req.GetReasoningBudgetTokens(),
-		"timeout_ms":              req.GetTimeoutMs(),
-		"candidates":              gatewayCandidatesToJSON(req.GetCandidates()),
+		"max_output_tokens":       req.MaxOutputTokens,
+		"reasoning_effort":        req.ReasoningEffort,
+		"reasoning_budget_tokens": req.ReasoningBudgetTokens,
+		"timeout_ms":              req.TimeoutMs,
+		"candidates":              gatewayCandidatesToJSON(req.Candidates),
 	}
-	if id := req.GetIdentity(); id != nil {
+	if id := req.Identity; id != nil {
 		payload["identity"] = map[string]any{
-			"actor_id":   id.GetActorId(),
-			"org_id":     id.GetOrgId(),
-			"scope_id":   id.GetScopeId(),
-			"project_id": id.GetProjectId(),
+			"actor_id":   id.ActorId,
+			"org_id":     id.OrgId,
+			"scope_id":   id.ScopeId,
+			"project_id": id.ProjectId,
 		}
 	}
 	if req.Temperature != nil {
-		payload["temperature"] = req.GetTemperature()
+		payload["temperature"] = *req.Temperature
 	}
 	if req.TopP != nil {
-		payload["top_p"] = req.GetTopP()
+		payload["top_p"] = *req.TopP
 	}
 	if req.Seed != nil {
-		payload["seed"] = req.GetSeed()
+		payload["seed"] = *req.Seed
 	}
 	if req.PresencePenalty != nil {
-		payload["presence_penalty"] = req.GetPresencePenalty()
+		payload["presence_penalty"] = *req.PresencePenalty
 	}
 	if req.FrequencyPenalty != nil {
-		payload["frequency_penalty"] = req.GetFrequencyPenalty()
+		payload["frequency_penalty"] = *req.FrequencyPenalty
 	}
-	if len(req.GetStopSequences()) > 0 {
-		payload["stop_sequences"] = req.GetStopSequences()
+	if len(req.StopSequences) > 0 {
+		payload["stop_sequences"] = req.StopSequences
 	}
-	if req.GetToolChoice() != "" {
-		payload["tool_choice"] = req.GetToolChoice()
+	if req.ToolChoice != nil && *req.ToolChoice != "" {
+		payload["tool_choice"] = *req.ToolChoice
 	}
-	if req.GetToolName() != "" {
-		payload["tool_name"] = req.GetToolName()
+	if req.ToolName != nil && *req.ToolName != "" {
+		payload["tool_name"] = *req.ToolName
 	}
 	if req.ParallelToolCalls != nil {
-		payload["parallel_tool_calls"] = req.GetParallelToolCalls()
+		payload["parallel_tool_calls"] = *req.ParallelToolCalls
 	}
 	return payload, nil
 }
@@ -286,11 +344,11 @@ type httpUsagePayload struct {
 	Source            string `json:"source"`
 }
 
-func (u *httpUsagePayload) toProto() *agentpb.GatewayNormalizedUsage {
+func (u *httpUsagePayload) toContract() *contract.GatewayNormalizedUsage {
 	if u == nil {
 		return nil
 	}
-	return &agentpb.GatewayNormalizedUsage{
+	return &contract.GatewayNormalizedUsage{
 		InputTokens:       u.InputTokens,
 		CachedInputTokens: u.CachedInputTokens,
 		CacheWriteTokens:  u.CacheWriteTokens,
@@ -311,7 +369,7 @@ func classifyHTTPGatewayError(statusCode int, code, msg string, receivedAny bool
 	return gwdomain.ErrUnknown
 }
 
-func (h *httpGatewayTransport) generateText(ctx context.Context, req *agentpb.GatewayTextRequest) (*agentpb.GatewayTextResponse, error) {
+func (h *httpGatewayTransport) generateText(ctx context.Context, req *contract.GatewayTextRequest) (*contract.GatewayTextResponse, error) {
 	body, err := gatewayTextRequestToJSON(req)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", gwdomain.ErrInvalid, err)
@@ -348,15 +406,15 @@ func (h *httpGatewayTransport) generateText(ctx context.Context, req *agentpb.Ga
 	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
 		return nil, gwdomain.ErrUnknown
 	}
-	toolCalls := make([]*agentpb.GatewayToolCall, 0, len(out.ToolCalls))
+	toolCalls := make([]*contract.GatewayToolCall, 0, len(out.ToolCalls))
 	for _, tc := range out.ToolCalls {
-		toolCalls = append(toolCalls, &agentpb.GatewayToolCall{
+		toolCalls = append(toolCalls, &contract.GatewayToolCall{
 			ToolCallId: tc.ToolCallID,
 			ToolName:   tc.ToolName,
 			InputJson:  tc.Input,
 		})
 	}
-	return &agentpb.GatewayTextResponse{
+	return &contract.GatewayTextResponse{
 		DispatchId:        out.DispatchID,
 		AttemptId:         out.AttemptID,
 		ProviderRequestId: out.ProviderRequestID,
@@ -364,13 +422,13 @@ func (h *httpGatewayTransport) generateText(ctx context.Context, req *agentpb.Ga
 		Reasoning:         out.Reasoning,
 		ToolCalls:         toolCalls,
 		FinishReason:      out.FinishReason,
-		Usage:             out.Usage.toProto(),
+		Usage:             out.Usage.toContract(),
 		RawUsageJson:      out.RawUsage,
 		SettlementStatus:  out.SettlementStatus,
 	}, nil
 }
 
-func (h *httpGatewayTransport) streamText(ctx context.Context, req *agentpb.GatewayTextRequest, onFrame func(*agentpb.GatewayStreamFrame) error) error {
+func (h *httpGatewayTransport) streamText(ctx context.Context, req *contract.GatewayTextRequest, onFrame func(*contract.GatewayStreamFrame) error) error {
 	body, err := gatewayTextRequestToJSON(req)
 	if err != nil {
 		return fmt.Errorf("%w: %w", gwdomain.ErrInvalid, err)
@@ -428,7 +486,7 @@ func (h *httpGatewayTransport) streamText(ctx context.Context, req *agentpb.Gate
 			return fmt.Errorf("%w: %s (%s)", gwdomain.ErrUnknown, raw.ErrorCode, raw.ErrorMessage)
 		}
 		receivedAny = true
-		frame := &agentpb.GatewayStreamFrame{
+		frame := &contract.GatewayStreamFrame{
 			DispatchId:        raw.DispatchID,
 			AttemptId:         raw.AttemptID,
 			FrameType:         raw.FrameType,
@@ -436,14 +494,14 @@ func (h *httpGatewayTransport) streamText(ctx context.Context, req *agentpb.Gate
 			ReasoningDelta:    raw.ReasoningDelta,
 			FinishReason:      raw.FinishReason,
 			ProviderRequestId: raw.ProviderRequestID,
-			Usage:             raw.Usage.toProto(),
+			Usage:             raw.Usage.toContract(),
 			RawUsageJson:      raw.RawUsage,
 			ErrorCode:         raw.ErrorCode,
 			ErrorMessage:      raw.ErrorMessage,
 			SettlementStatus:  raw.SettlementStatus,
 		}
 		if raw.ToolCall != nil {
-			frame.ToolCall = &agentpb.GatewayToolCall{
+			frame.ToolCall = &contract.GatewayToolCall{
 				ToolCallId: raw.ToolCall.ToolCallID,
 				ToolName:   raw.ToolCall.ToolName,
 				InputJson:  raw.ToolCall.Input,
@@ -461,26 +519,32 @@ func (h *httpGatewayTransport) streamText(ctx context.Context, req *agentpb.Gate
 	return nil
 }
 
-func (h *httpGatewayTransport) generateEmbedding(ctx context.Context, req *agentpb.GatewayEmbeddingRequest) (*agentpb.GatewayEmbeddingResponse, error) {
+func (h *httpGatewayTransport) generateEmbedding(ctx context.Context, req *contract.GatewayEmbeddingRequest) (*contract.GatewayEmbeddingResponse, error) {
 	body := map[string]any{
-		"request_id":            req.GetRequestId(),
-		"idempotency_key":       req.GetIdempotencyKey(),
-		"model_key":             req.GetModelKey(),
-		"model_release_id":      req.GetModelReleaseId(),
-		"freeze_id":             req.GetFreezeId(),
-		"values":                req.GetValues(),
-		"timeout_ms":            req.GetTimeoutMs(),
-		"candidates":            gatewayCandidatesToJSON(req.GetCandidates()),
-		"embedding_instruction": req.GetEmbeddingInstruction(),
-		"max_input_tokens":      req.GetMaxInputTokens(),
-		"embedding_dimensions":  req.GetEmbeddingDimensions(),
+		"request_id":       req.RequestId,
+		"idempotency_key":  req.IdempotencyKey,
+		"model_key":        req.ModelKey,
+		"model_release_id": req.ModelReleaseId,
+		"freeze_id":        req.FreezeId,
+		"values":           req.Values,
+		"timeout_ms":       req.TimeoutMs,
+		"candidates":       gatewayCandidatesToJSON(req.Candidates),
 	}
-	if id := req.GetIdentity(); id != nil {
+	if req.EmbeddingInstruction != nil {
+		body["embedding_instruction"] = *req.EmbeddingInstruction
+	}
+	if req.MaxInputTokens != nil {
+		body["max_input_tokens"] = *req.MaxInputTokens
+	}
+	if req.EmbeddingDimensions != nil {
+		body["embedding_dimensions"] = *req.EmbeddingDimensions
+	}
+	if id := req.Identity; id != nil {
 		body["identity"] = map[string]any{
-			"actor_id":   id.GetActorId(),
-			"org_id":     id.GetOrgId(),
-			"scope_id":   id.GetScopeId(),
-			"project_id": id.GetProjectId(),
+			"actor_id":   id.ActorId,
+			"org_id":     id.OrgId,
+			"scope_id":   id.ScopeId,
+			"project_id": id.ProjectId,
 		}
 	}
 	resp, err := h.doJSON(ctx, http.MethodPost, "/internal/gateway/embeddings", body)
@@ -509,30 +573,30 @@ func (h *httpGatewayTransport) generateEmbedding(ctx context.Context, req *agent
 	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
 		return nil, gwdomain.ErrUnknown
 	}
-	vecs := make([]*agentpb.GatewayEmbeddingVector, 0, len(out.Embeddings))
+	vecs := make([]*contract.GatewayEmbeddingVector, 0, len(out.Embeddings))
 	for _, e := range out.Embeddings {
-		vecs = append(vecs, &agentpb.GatewayEmbeddingVector{Values: e.Values})
+		vecs = append(vecs, &contract.GatewayEmbeddingVector{Values: e.Values})
 	}
-	return &agentpb.GatewayEmbeddingResponse{
+	return &contract.GatewayEmbeddingResponse{
 		DispatchId:        out.DispatchID,
 		AttemptId:         out.AttemptID,
 		ProviderRequestId: out.ProviderRequestID,
 		Embeddings:        vecs,
-		Usage:             out.Usage.toProto(),
+		Usage:             out.Usage.toContract(),
 		SettlementStatus:  out.SettlementStatus,
 	}, nil
 }
 
-func (h *httpGatewayTransport) acknowledgeSettlement(ctx context.Context, req *agentpb.AcknowledgeSettlementRequest) error {
+func (h *httpGatewayTransport) acknowledgeSettlement(ctx context.Context, req *contract.AcknowledgeSettlementRequest) error {
 	body := map[string]any{
-		"released_before_send": req.GetReleasedBeforeSend(),
+		"released_before_send": req.ReleasedBeforeSend,
 		"provider_failed":      req.GetProviderFailed(),
-		"dispatch_id":          req.GetDispatchId(),
-		"attempt_id":           req.GetAttemptId(),
-		"request_id":           req.GetRequestId(),
-		"scope_id":             req.GetScopeId(),
-		"model_release_id":     req.GetModelReleaseId(),
-		"provider_request_id":  req.GetProviderRequestId(),
+		"dispatch_id":          req.DispatchId,
+		"attempt_id":           req.AttemptId,
+		"request_id":           req.RequestId,
+		"scope_id":             req.ScopeId,
+		"model_release_id":     req.ModelReleaseId,
+		"provider_request_id":  req.ProviderRequestId,
 	}
 	resp, err := h.doJSON(ctx, http.MethodPost, "/internal/gateway/settlements/ack", body)
 	if err != nil {
@@ -554,9 +618,9 @@ func (h *httpGatewayTransport) acknowledgeSettlement(ctx context.Context, req *a
 	return nil
 }
 
-func (h *httpGatewayTransport) selectChannel(ctx context.Context, req *agentpb.GatewaySelectionRequest) (*agentpb.GatewaySelectionResponse, error) {
+func (h *httpGatewayTransport) selectChannel(ctx context.Context, req *contract.GatewaySelectionRequest) (*contract.GatewaySelectionResponse, error) {
 	resp, err := h.doJSON(ctx, http.MethodPost, "/internal/gateway/channels/select", map[string]any{
-		"candidates": gatewayCandidatesToJSON(req.GetCandidates()),
+		"candidates": gatewayCandidatesToJSON(req.Candidates),
 	})
 	if err != nil {
 		return nil, err
@@ -571,28 +635,28 @@ func (h *httpGatewayTransport) selectChannel(ctx context.Context, req *agentpb.G
 	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
 		return nil, err
 	}
-	return &agentpb.GatewaySelectionResponse{ChannelId: out.ChannelID}, nil
+	return &contract.GatewaySelectionResponse{ChannelId: out.ChannelID}, nil
 }
 
-func mediaDispatchToJSON(d *agentpb.GatewayMediaDispatch) map[string]any {
+func mediaDispatchToJSON(d *contract.GatewayMediaDispatch) map[string]any {
 	out := map[string]any{
-		"request_id":       d.GetRequestId(),
-		"attempt_id":       d.GetAttemptId(),
-		"model_release_id": d.GetModelReleaseId(),
-		"model_key":        d.GetModelKey(),
+		"request_id":       d.RequestId,
+		"attempt_id":       d.AttemptId,
+		"model_release_id": d.ModelReleaseId,
+		"model_key":        d.ModelKey,
 	}
-	if id := d.GetIdentity(); id != nil {
+	if id := d.Identity; id != nil {
 		out["identity"] = map[string]any{
-			"actor_id":   id.GetActorId(),
-			"org_id":     id.GetOrgId(),
-			"scope_id":   id.GetScopeId(),
-			"project_id": id.GetProjectId(),
+			"actor_id":   id.ActorId,
+			"org_id":     id.OrgId,
+			"scope_id":   id.ScopeId,
+			"project_id": id.ProjectId,
 		}
 	}
 	return out
 }
 
-func (h *httpGatewayTransport) getMediaTask(ctx context.Context, binding *agentpb.GatewayMediaDispatch) (string, error) {
+func (h *httpGatewayTransport) getMediaTask(ctx context.Context, binding *contract.GatewayMediaDispatch) (string, error) {
 	resp, err := h.doJSON(ctx, http.MethodPost, "/internal/gateway/media/tasks/lookup", mediaDispatchToJSON(binding))
 	if err != nil {
 		return "", err
@@ -610,26 +674,28 @@ func (h *httpGatewayTransport) getMediaTask(ctx context.Context, binding *agentp
 	return out.TaskID, nil
 }
 
-func (h *httpGatewayTransport) generateMedia(ctx context.Context, req *agentpb.GatewayMediaRequest) (*agentpb.GatewayMediaChunk, error) {
+func (h *httpGatewayTransport) generateMedia(ctx context.Context, req *contract.GatewayMediaRequest) (*contract.GatewayMediaChunk, error) {
 	if req == nil || len(req.Payload) > 64<<20 {
 		return nil, application.ErrNotSent
 	}
 	body := map[string]any{
-		"adapter":        req.GetAdapter(),
-		"base_url":       req.GetBaseUrl(),
-		"api_key":        req.GetApiKey(),
-		"timeout_ms":     req.GetTimeoutMs(),
-		"operation":      req.GetOperation(),
-		"model_id":       req.GetModelId(),
-		"task_id":        req.GetTaskId(),
-		"request_id":     req.GetRequestId(),
-		"native_path":    req.GetNativePath(),
-		"payload_base64": base64.StdEncoding.EncodeToString(req.GetPayload()),
+		"adapter":        req.Adapter,
+		"base_url":       req.BaseUrl,
+		"api_key":        req.ApiKey,
+		"timeout_ms":     req.TimeoutMs,
+		"operation":      req.Operation,
+		"model_id":       req.ModelId,
+		"task_id":        req.TaskId,
+		"request_id":     req.RequestId,
+		"payload_base64": base64.StdEncoding.EncodeToString(req.Payload),
 	}
-	if ch := req.GetChannel(); ch != nil {
-		body["channel"] = gatewayCandidatesToJSON([]*agentpb.GatewayCandidateChannel{ch})[0]
+	if req.NativePath != nil {
+		body["native_path"] = *req.NativePath
 	}
-	if d := req.GetDispatch(); d != nil {
+	if ch := req.Channel; ch != nil {
+		body["channel"] = gatewayCandidatesToJSON([]*contract.GatewayCandidateChannel{ch})[0]
+	}
+	if d := req.Dispatch; d != nil {
 		body["dispatch"] = mediaDispatchToJSON(d)
 	}
 	resp, err := h.doJSON(ctx, http.MethodPost, "/internal/gateway/media", body)
@@ -656,7 +722,7 @@ func (h *httpGatewayTransport) generateMedia(ctx context.Context, req *agentpb.G
 	upstreamStatus, _ := strconv.Atoi(resp.Header.Get("X-Upstream-Status"))
 	dispatchID := resp.Header.Get("X-Dispatch-Id")
 	attemptID := resp.Header.Get("X-Attempt-Id")
-	return &agentpb.GatewayMediaChunk{
+	return &contract.GatewayMediaChunk{
 		Data:        data,
 		HttpStatus:  uint32(max(upstreamStatus, 0)),
 		ContentType: resp.Header.Get("Content-Type"),

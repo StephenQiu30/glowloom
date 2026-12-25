@@ -1,6 +1,6 @@
 import {describe, expect, it} from '@jest/globals';
 import {runGatewayMedia} from '../src/modules/gateway/media-gateway.service.js';
-import type {GatewayMediaRequest} from '../src/generated/proto/glowloom/agent/runtime.js';
+import type {GatewayMediaRequest} from '../src/modules/gateway/gateway.types.js';
 
 const signal = new AbortController().signal;
 const id = '359522ff-a843-4dd6-914e-d9d6348af33b';

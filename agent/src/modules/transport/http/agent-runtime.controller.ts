@@ -36,11 +36,12 @@ import type {
   Identity,
   RunEvent,
 } from '../../session/session.types.js';
+import {DIRECT_CREATION_ADMISSION} from '../../gateway/gateway.types.js';
 import {
-  DIRECT_CREATION_ADMISSION,
+  DirectCreationAction,
+  type DirectCreationActionValue,
   type DirectCreationAdmission,
-} from '../grpc/agent-runtime.controller.js';
-import {DirectCreationAction} from '../../../generated/proto/glowloom/agent/runtime.js';
+} from '../../../infrastructure/go-business/business-http.client.js';
 
 const identitySchema = z.object({
   actor_id: z.string().trim().min(1),
@@ -200,15 +201,15 @@ function formatSseFrame(event: RunEvent): string {
   return `${lines.join('\n')}\n\n`;
 }
 
-const directCreationActionMap: Record<string, DirectCreationAction> = {
-  DIRECT_CREATION_ACTION_QUOTE:
-    DirectCreationAction.DIRECT_CREATION_ACTION_QUOTE,
-  DIRECT_CREATION_ACTION_CONFIRM:
-    DirectCreationAction.DIRECT_CREATION_ACTION_CONFIRM,
-  DIRECT_CREATION_ACTION_BATCH_QUOTE:
-    DirectCreationAction.DIRECT_CREATION_ACTION_BATCH_QUOTE,
-  DIRECT_CREATION_ACTION_BATCH_CONFIRM:
-    DirectCreationAction.DIRECT_CREATION_ACTION_BATCH_CONFIRM,
+const directCreationActionMap: Record<string, DirectCreationActionValue> = {
+  DIRECT_CREATION_ACTION_QUOTE: DirectCreationAction.QUOTE,
+  DIRECT_CREATION_ACTION_CONFIRM: DirectCreationAction.CONFIRM,
+  DIRECT_CREATION_ACTION_BATCH_QUOTE: DirectCreationAction.BATCH_QUOTE,
+  DIRECT_CREATION_ACTION_BATCH_CONFIRM: DirectCreationAction.BATCH_CONFIRM,
+  quote: DirectCreationAction.QUOTE,
+  confirm: DirectCreationAction.CONFIRM,
+  batch_quote: DirectCreationAction.BATCH_QUOTE,
+  batch_confirm: DirectCreationAction.BATCH_CONFIRM,
 };
 
 /**
@@ -650,7 +651,7 @@ export class AgentRuntimeHttpController {
     }
     const action =
       typeof parsed.data.action === 'number'
-        ? (parsed.data.action as DirectCreationAction)
+        ? (parsed.data.action as DirectCreationActionValue)
         : directCreationActionMap[parsed.data.action];
     if (action === undefined) {
       return reply.status(422).send({
@@ -658,11 +659,19 @@ export class AgentRuntimeHttpController {
         problem_code: 'invalid_request',
       });
     }
-    const quoteBytes = parsed.data.quote_items_json
-      ? Buffer.from(parsed.data.quote_items_json, 'utf8')
-      : parsed.data.quote_items !== undefined
-        ? Buffer.from(JSON.stringify(parsed.data.quote_items), 'utf8')
-        : Buffer.alloc(0);
+    let quoteItems: unknown;
+    if (parsed.data.quote_items_json) {
+      try {
+        quoteItems = JSON.parse(parsed.data.quote_items_json);
+      } catch {
+        return reply.status(422).send({
+          status_code: 422,
+          problem_code: 'invalid_request',
+        });
+      }
+    } else if (parsed.data.quote_items !== undefined) {
+      quoteItems = parsed.data.quote_items;
+    }
 
     const abort = new AbortController();
     request.raw.once('close', () => abort.abort());
@@ -686,16 +695,18 @@ export class AgentRuntimeHttpController {
         idempotency_key: parsed.data.idempotency_key,
         operation_id: parsed.data.operation_id,
         excluded_operation_ids: parsed.data.excluded_operation_ids,
-        quote_items_json: quoteBytes,
+        ...(quoteItems !== undefined ? {quote_items_json: quoteItems} : {}),
       },
       abort.signal,
     );
     return reply.status(200).send({
       status_code: result.status_code,
-      problem_code: result.problem_code,
+      problem_code: result.problem_code ?? '',
       payload_json:
-        result.payload_json && result.payload_json.length > 0
-          ? Buffer.from(result.payload_json).toString('utf8')
+        result.payload_json !== undefined && result.payload_json !== null
+          ? typeof result.payload_json === 'string'
+            ? result.payload_json
+            : JSON.stringify(result.payload_json)
           : '',
     });
   }

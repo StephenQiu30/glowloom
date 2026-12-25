@@ -60,15 +60,24 @@ func TestProjectToolchainContract(t *testing.T) {
 				t.Errorf("%s: compiler option %s must be enabled", service, key)
 			}
 		}
-		if pkg.Scripts["proto:generate"] == "" || opts["module"] != "NodeNext" || opts["moduleResolution"] != "NodeNext" {
-			t.Errorf("%s: expected NodeNext and proto:generate", service)
+		if opts["module"] != "NodeNext" || opts["moduleResolution"] != "NodeNext" {
+			t.Errorf("%s: expected NodeNext module resolution", service)
 		}
-		version := pkg.DevDependencies["ts-proto"]
-		if generator == "" {
-			generator = version
-		}
-		if version != generator || !regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+$`).MatchString(version) {
-			t.Errorf("%s: pin the same ts-proto version in both runtime services", service)
+		if service == "agent" {
+			if pkg.Scripts["proto:generate"] != "" || pkg.DevDependencies["ts-proto"] != "" {
+				t.Errorf("agent: gRPC/proto toolchain must not remain after HTTP+SSE migration")
+			}
+		} else {
+			if pkg.Scripts["proto:generate"] == "" {
+				t.Errorf("%s: expected proto:generate", service)
+			}
+			version := pkg.DevDependencies["ts-proto"]
+			if generator == "" {
+				generator = version
+			}
+			if version != generator || !regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+$`).MatchString(version) {
+				t.Errorf("%s: pin valid ts-proto version", service)
+			}
 		}
 		var style map[string]any
 		readProjectJSON(t, service, ".prettierrc.json", &style)

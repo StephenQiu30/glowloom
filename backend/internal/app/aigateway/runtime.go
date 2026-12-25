@@ -113,12 +113,17 @@ type Runtime struct {
 // New composes the gateway transport and credential cryptography.
 func New(database *gorm.DB, cfg config.Config) (*Runtime, error) {
 	r := &Runtime{DB: database}
-	fallbackSeed := cfg.CredentialRequestMACKey
-	if fallbackSeed == "" {
-		fallbackSeed = cfg.IdentityKey
-	}
-	if fallbackSeed == "" && cfg.Env == "local" {
-		fallbackSeed = "glowloom-local-dev-gateway-key-0000"
+	// Only local dev environments may derive a fallback gateway master key.
+	// Non-local environments fail closed unless GLOWLOOM_GATEWAY_MASTER_KEYS is explicitly configured.
+	fallbackSeed := ""
+	if cfg.Env == "local" || cfg.Env == "" {
+		fallbackSeed = cfg.CredentialRequestMACKey
+		if fallbackSeed == "" {
+			fallbackSeed = cfg.IdentityKey
+		}
+		if fallbackSeed == "" && cfg.Env == "local" {
+			fallbackSeed = "glowloom-local-dev-gateway-key-0000"
+		}
 	}
 	if cfg.GatewayMasterKeys != "" || fallbackSeed != "" {
 		keyring, err := gwcrypto.NewKeyring(cfg.GatewayMasterKeys, fallbackSeed)
@@ -126,6 +131,8 @@ func New(database *gorm.DB, cfg config.Config) (*Runtime, error) {
 			return nil, fmt.Errorf("configure unified gateway keyring: %w", err)
 		}
 		r.Channels = gwcatalog.NewStore(database, keyring).WithPublication(PublicationReader)
+	} else if cfg.Env != "" && cfg.Env != "local" {
+		return nil, fmt.Errorf("configure unified gateway keyring: GLOWLOOM_GATEWAY_MASTER_KEYS is required in %s", cfg.Env)
 	}
 	if cfg.AgentOrigin != "" {
 		gw, err := runtimeclient.NewGatewayClient(cfg.AgentOrigin, cfg.AgentServiceToken)

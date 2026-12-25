@@ -11,35 +11,35 @@ import (
 	billingdomain "github.com/StephenQiu30/glowloom-server/backend/internal/execution/billing/domain"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
 	operationhttp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/adapter/http"
-	agentpb "github.com/StephenQiu30/glowloom-server/backend/internal/gen/agent"
 	identityhttp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/http"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 	identitydomain "github.com/StephenQiu30/glowloom-server/backend/internal/identity/domain"
+	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/agentcontract"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/httpapi"
 )
 
 // DirectCreationAdmission submits an ordinary form command to Agent.
 type DirectCreationAdmission interface {
-	AdmitDirectCreation(context.Context, *agentpb.DirectCreationRequest) (*agentpb.DirectCreationResponse, error)
+	AdmitDirectCreation(context.Context, *contract.DirectCreationRequest) (*contract.DirectCreationResponse, error)
 }
 
-func (c Creation) directQuote(ctx *gin.Context, project uuid.UUID, action agentpb.DirectCreationAction, items []operationhttp.QuoteItemRequest) {
+func (c Creation) directQuote(ctx *gin.Context, project uuid.UUID, action contract.DirectCreationAction, items []operationhttp.QuoteItemRequest) {
 	payload, err := json.Marshal(items)
 	if err != nil {
 		creationProblem(ctx, domain.ErrInvalid)
 		return
 	}
-	c.admitDirect(ctx, project, &agentpb.DirectCreationRequest{Action: action, QuoteItemsJson: payload})
+	c.admitDirect(ctx, project, &contract.DirectCreationRequest{Action: action, QuoteItemsJson: payload})
 }
 
-func (c Creation) admitDirect(ctx *gin.Context, project uuid.UUID, command *agentpb.DirectCreationRequest) {
+func (c Creation) admitDirect(ctx *gin.Context, project uuid.UUID, command *contract.DirectCreationRequest) {
 	if c.DirectAdmission == nil {
 		httpapi.WriteProblem(ctx, http.StatusServiceUnavailable, "dependency_unavailable", nil)
 		return
 	}
 	actor := identityhttp.Principal(ctx)
-	command.Actor = &agentpb.DirectCreationActor{
-		Identity: &agentpb.Identity{
+	command.Actor = &contract.DirectCreationActor{
+		Identity: &contract.Identity{
 			ActorId: actor.ID.String(), OrgId: actor.OrgID.String(),
 			ScopeId: actor.ScopeID.String(), ProjectId: project.String(),
 		},
@@ -62,7 +62,7 @@ func (c Creation) admitDirect(ctx *gin.Context, project uuid.UUID, command *agen
 
 // ExecuteDirectCreation runs the Agent callback against the same Go authority as
 // the conversational tools. This command cannot claim a Run or approve one.
-func (c Creation) ExecuteDirectCreation(ctx context.Context, in *agentpb.DirectCreationRequest) (*agentpb.DirectCreationResponse, error) {
+func (c Creation) ExecuteDirectCreation(ctx context.Context, in *contract.DirectCreationRequest) (*contract.DirectCreationResponse, error) {
 	who := in.GetActor()
 	ids := who.GetIdentity()
 	actor := identity.Principal{CredentialEpoch: who.GetCredentialEpoch(), PlatformEpoch: who.GetPlatformEpoch(),
@@ -90,7 +90,7 @@ func (c Creation) ExecuteDirectCreation(ctx context.Context, in *agentpb.DirectC
 	var err error
 	status := http.StatusOK
 	switch in.GetAction() {
-	case agentpb.DirectCreationAction_DIRECT_CREATION_ACTION_QUOTE, agentpb.DirectCreationAction_DIRECT_CREATION_ACTION_BATCH_QUOTE:
+	case contract.DirectCreationAction_DIRECT_CREATION_ACTION_QUOTE, contract.DirectCreationAction_DIRECT_CREATION_ACTION_BATCH_QUOTE:
 		status = http.StatusCreated
 		// These DTOs were already decoded by Go's public boundary. Decode the
 		// normalized DTO fields without treating zero values as new browser input.
@@ -99,7 +99,7 @@ func (c Creation) ExecuteDirectCreation(ctx context.Context, in *agentpb.DirectC
 		if json.Unmarshal(in.GetQuoteItemsJson(), &decoded) != nil || len(decoded) == 0 {
 			return directCreationProblem(domain.ErrInvalid), nil
 		}
-		if in.GetAction() == agentpb.DirectCreationAction_DIRECT_CREATION_ACTION_QUOTE {
+		if in.GetAction() == contract.DirectCreationAction_DIRECT_CREATION_ACTION_QUOTE {
 			if len(decoded) != 1 {
 				return directCreationProblem(domain.ErrInvalid), nil
 			}
@@ -112,12 +112,12 @@ func (c Creation) ExecuteDirectCreation(ctx context.Context, in *agentpb.DirectC
 			}
 			result, err = c.BatchQuote(ctx, actor, project, key, items)
 		}
-	case agentpb.DirectCreationAction_DIRECT_CREATION_ACTION_CONFIRM, agentpb.DirectCreationAction_DIRECT_CREATION_ACTION_BATCH_CONFIRM:
+	case contract.DirectCreationAction_DIRECT_CREATION_ACTION_CONFIRM, contract.DirectCreationAction_DIRECT_CREATION_ACTION_BATCH_CONFIRM:
 		id, parseErr := uuid.Parse(in.GetOperationId())
 		if parseErr != nil || id == uuid.Nil {
 			return directCreationProblem(domain.ErrInvalid), nil
 		}
-		if in.GetAction() == agentpb.DirectCreationAction_DIRECT_CREATION_ACTION_CONFIRM {
+		if in.GetAction() == contract.DirectCreationAction_DIRECT_CREATION_ACTION_CONFIRM {
 			result, err = c.confirmDirect(ctx, actor, project, id, key)
 		} else {
 			exclude := make([]uuid.UUID, 0, len(in.GetExcludedOperationIds()))
@@ -140,7 +140,7 @@ func (c Creation) ExecuteDirectCreation(ctx context.Context, in *agentpb.DirectC
 	if err != nil {
 		return nil, err
 	}
-	return &agentpb.DirectCreationResponse{StatusCode: int32(status), PayloadJson: payload}, nil
+	return &contract.DirectCreationResponse{StatusCode: int32(status), PayloadJson: payload}, nil
 }
 
 func (c Creation) confirmDirect(ctx context.Context, actor identity.Principal, project, id uuid.UUID, key string) (operationhttp.ConfirmResponse, error) {
@@ -156,7 +156,7 @@ func (c Creation) confirmDirect(ctx context.Context, actor identity.Principal, p
 	return operationhttp.ConfirmResponse{ReservationID: record.ID, AvailableMicros: available * billingdomain.MicrosPerCredit, BudgetRevision: 1}, nil
 }
 
-func directCreationProblem(err error) *agentpb.DirectCreationResponse {
+func directCreationProblem(err error) *contract.DirectCreationResponse {
 	status, code := creationProblemCode(err)
-	return &agentpb.DirectCreationResponse{StatusCode: int32(status), ProblemCode: code}
+	return &contract.DirectCreationResponse{StatusCode: int32(status), ProblemCode: code}
 }

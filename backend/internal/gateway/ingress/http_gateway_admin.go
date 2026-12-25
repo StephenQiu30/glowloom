@@ -555,17 +555,26 @@ func (h *HTTPHandler) discoverModelsWithAgent(ctx context.Context, in catalog.Di
 	return models, source, err
 }
 
+var internalAgentHTTPClient = &http.Client{
+	Transport: &http.Transport{
+		MaxIdleConns:        32,
+		MaxIdleConnsPerHost: 16,
+		IdleConnTimeout:     60 * time.Second,
+	},
+}
+
 func (h *HTTPHandler) fetchAgentPiCatalog(ctx context.Context, provider string) ([]model.CatalogModel, error) {
+	reqCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
 	url := strings.TrimRight(h.AgentGatewayURL, "/") + "/internal/gateway/pi-catalog?provider=" + strings.TrimSpace(provider)
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, err
 	}
 	if h.InternalToken != "" {
 		req.Header.Set("Authorization", "Bearer "+h.InternalToken)
 	}
-	client := &http.Client{Timeout: 5 * time.Second}
-	resp, err := client.Do(req)
+	resp, err := internalAgentHTTPClient.Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -587,17 +596,24 @@ func (h *HTTPHandler) fetchAgentPiCatalog(ctx context.Context, provider string) 
 }
 
 func (h *HTTPHandler) callAgentSmokeTest(ctx context.Context, ch model.Channel, rt model.LogicalModelRoute, secret model.CredentialSecret) (GatewayProbeResult, error) {
+	reqCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	allowPrivate := h.Service.AllowLocal
+	if v, ok := ch.ExtraConfig["allow_private_network"].(bool); ok && v {
+		allowPrivate = true
+	}
 	url := strings.TrimRight(h.AgentGatewayURL, "/") + "/internal/gateway/smoke-test"
 	body, _ := json.Marshal(map[string]any{
-		"provider":          ch.PresetID,
-		"api_format":        ch.APIFormat,
-		"protocol":          rt.Protocol,
-		"base_url":          ch.BaseURL,
-		"upstream_model_id": rt.UpstreamModelID,
-		"api_key":           secret.APIKey,
-		"headers":           ch.Headers,
+		"provider":              ch.PresetID,
+		"api_format":            ch.APIFormat,
+		"protocol":              rt.Protocol,
+		"base_url":              ch.BaseURL,
+		"upstream_model_id":     rt.UpstreamModelID,
+		"api_key":               secret.APIKey,
+		"headers":               ch.Headers,
+		"allow_private_network": allowPrivate,
 	})
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, url, bytes.NewReader(body))
 	if err != nil {
 		return GatewayProbeResult{}, err
 	}
@@ -605,8 +621,7 @@ func (h *HTTPHandler) callAgentSmokeTest(ctx context.Context, ch model.Channel, 
 	if h.InternalToken != "" {
 		req.Header.Set("Authorization", "Bearer "+h.InternalToken)
 	}
-	client := &http.Client{Timeout: 15 * time.Second}
-	resp, err := client.Do(req)
+	resp, err := internalAgentHTTPClient.Do(req)
 	if err != nil {
 		return GatewayProbeResult{}, err
 	}
@@ -615,6 +630,9 @@ func (h *HTTPHandler) callAgentSmokeTest(ctx context.Context, ch model.Channel, 
 			slog.WarnContext(ctx, "closing agent response", "error", err)
 		}
 	}()
+	if resp.StatusCode != http.StatusOK {
+		return GatewayProbeResult{}, fmt.Errorf("agent smoke-test status %d", resp.StatusCode)
+	}
 	var out GatewayProbeResult
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&out); err != nil {
 		return GatewayProbeResult{}, err
