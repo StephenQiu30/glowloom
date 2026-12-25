@@ -28,7 +28,6 @@ export function skillOptionKey(skill: ConversationSkillPin) {
 function methodSource(item: CatalogSkill) {
   if (item.publication === "withdrawn") return "已撤回";
   if (item.publication === "superseded") return "旧版";
-  if (item.role) return "专家";
   if (item.builtin_name) return "内置";
   if (item.source_kind === "private") return "私有";
   const range = item.source_kind === "marketplace" ? "公开" : "项目";
@@ -68,8 +67,8 @@ export function ConversationSkillPicker({
       {showSearch && (
         <Input
           type="search"
-          aria-label="搜索技能或专家"
-          placeholder="搜索技能或专家"
+          aria-label="搜索技能"
+          placeholder="搜索技能"
           value={search}
           onChange={(e) => onSearch(e.target.value)}
           className="mb-1 h-8 border-0 bg-transparent shadow-none"
@@ -90,7 +89,7 @@ export function ConversationSkillPicker({
           {loading
             ? "正在读取技能…"
             : search.trim()
-              ? "没有匹配的技能或专家"
+              ? "没有匹配的技能"
               : "暂无可用技能"}
         </p>
       ) : (

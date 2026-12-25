@@ -173,13 +173,13 @@ it("searches available skill descriptions and keeps a selected version while fil
       onChooseProject={() => {}}
     />,
   );
-  fireEvent.click(screen.getByRole("button", { name: "选择技能或专家" }));
-  const search = screen.getByRole("searchbox", { name: "搜索技能或专家" });
+  fireEvent.click(screen.getByRole("button", { name: "使用技能" }));
+  const search = screen.getByRole("searchbox", { name: "搜索技能" });
   fireEvent.change(search, { target: { value: "  商品  " } });
   expect(screen.getByRole("option", { name: "海报设计" })).toBeTruthy();
   expect(screen.queryByRole("option", { name: "创作分镜" })).toBeNull();
   fireEvent.change(search, { target: { value: "无匹配" } });
-  expect(screen.getByText("没有匹配的技能或专家")).toBeTruthy();
+  expect(screen.getByText("没有匹配的技能")).toBeTruthy();
   fireEvent.change(search, { target: { value: "" } });
   expect(
     screen
@@ -228,8 +228,8 @@ it("键盘跳过停用技能，并选取光标指向的目录版本", () => {
       onChooseProject={() => {}}
     />,
   );
-  fireEvent.click(screen.getByRole("button", { name: "选择技能或专家" }));
-  const search = screen.getByRole("searchbox", { name: "搜索技能或专家" });
+  fireEvent.click(screen.getByRole("button", { name: "使用技能" }));
+  const search = screen.getByRole("searchbox", { name: "搜索技能" });
   fireEvent.keyDown(search, { key: "ArrowDown" });
   fireEvent.keyDown(search, { key: "Enter" });
   expect(value.changeSettings).toHaveBeenCalledWith({
