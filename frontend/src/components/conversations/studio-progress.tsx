@@ -1,0 +1,136 @@
+"use client";
+
+import useSWR from "swr";
+import { listProjectOperations } from "@/api/operations";
+import { getScriptWorkspace } from "@/api/script";
+import { queryScriptOccurrences } from "@/api/scriptOccurrence";
+
+const pending = new Set([
+  "confirmed",
+  "submitting",
+  "submitted",
+  "succeeded",
+  "ingesting",
+  "reconciling",
+  "cancelling",
+]);
+
+async function readTasks(pid: string, canvas?: string) {
+  const { items } = await listProjectOperations({
+    pid,
+    canvas_id: canvas,
+    limit: 12,
+  });
+  if (
+    !items ||
+    items.some(
+      (t) =>
+        t.project_id !== pid ||
+        !t.status ||
+        (canvas && t.source?.canvas_id !== canvas),
+    )
+  )
+    throw new Error("invalid_receipt");
+  const counts = {
+    active: 0,
+    failed: 0,
+    completed: 0,
+    check: 0,
+    cancelling: 0,
+  };
+  for (const task of items) {
+    const state = task.status!;
+    if (state === "failed") counts.failed++;
+    else if (state === "completed") counts.completed++;
+    else if (state === "manual" || state === "unknown") counts.check++;
+    else if (
+      state === "cancelling" ||
+      (pending.has(state) && task.cancel_requested)
+    )
+      counts.cancelling++;
+    else if (pending.has(state)) counts.active++;
+  }
+  return counts;
+}
+
+async function readCoverage(pid: string) {
+  const { state } = await getScriptWorkspace({ pid });
+  if (state?.project_id !== pid) throw new Error("invalid_receipt");
+  if (!state.adopted_version_id)
+    return state.draft_version_id ? "剧本待采用" : null;
+  const page = await queryScriptOccurrences({ pid }, { queue: true, limit: 1 });
+  const c = page.coverage;
+  if (
+    page.script_version_id !== state.adopted_version_id ||
+    !c ||
+    c.scenes == null ||
+    c.verified == null
+  )
+    throw new Error("invalid_receipt");
+  return [
+    `全剧已核对 ${c.verified}/${c.scenes} 场`,
+    c.missing_structures?.length &&
+      `${c.missing_structures.length} 集待确认结构`,
+    c.failed && `${c.failed} 场核对失败`,
+    c.unassigned && `${c.unassigned} 行未归场`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+export function StudioProgress({
+  owner,
+  pid,
+  canvas,
+  active,
+}: {
+  owner: string;
+  pid: string;
+  canvas?: string;
+  active: boolean;
+}) {
+  const tasks = useSWR(
+    [owner, pid, canvas, "studio-tasks"],
+    () => readTasks(pid, canvas),
+    {
+      refreshInterval: (data) =>
+        active || data?.active || data?.cancelling || data?.check
+          ? 5000
+          : 30000,
+      errorRetryCount: 2,
+    },
+  );
+  const book = useSWR(
+    [owner, pid, "studio-coverage"],
+    () => readCoverage(pid),
+    {
+      refreshInterval: 60000,
+      errorRetryCount: 2,
+    },
+  );
+  const t = tasks.data;
+  const statuses =
+    t &&
+    [
+      t.active && `${t.active} 进行中`,
+      t.cancelling && `${t.cancelling} 取消中`,
+      t.check && `${t.check} 待确认`,
+      t.failed && `${t.failed} 失败`,
+      t.completed && `${t.completed} 已完成`,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  const summary = [
+    book.error ? "剧本进度暂不可用" : book.data,
+    tasks.error
+      ? "制作进度暂不可用"
+      : statuses && `${canvas ? "本画布" : "项目"}最近 12 笔内 · ${statuses}`,
+  ]
+    .filter(Boolean)
+    .join(" ｜ ");
+  return summary ? (
+    <p className="shrink-0 px-3 py-1 text-xs leading-5 text-muted-foreground">
+      {summary}
+    </p>
+  ) : null;
+}

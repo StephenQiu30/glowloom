@@ -14,7 +14,7 @@ export function permitsCanvasWrite(limit?: TurnLimit) {
 // instructions nor a later classifier can override it or grant a tool.
 export function turnLimit(goal: string): TurnLimit | undefined {
   if (
-    /^(?:请|请问)?(?:我们|我)?(?:昨天|上次|现在|目前|当前)?(?:做到哪[里儿]?了|还有哪些任务|制作进度如何|项目进度|制作进度|有哪些失败任务|有哪些任务)[。？?!]*$/u.test(
+    /^(?:请|请问)?(?:我们|我)?(?:昨天|上次|现在|目前|当前)?(?:做到哪[里儿]?了|还有哪些任务|制作进度如何|制作进度怎么样了?|项目制作状态|实时制作状态|哪些任务还在进行中|哪些任务失败了|项目进度|制作进度|有哪些失败任务|有哪些任务)[。？?!]*$/u.test(
       goal.trim(),
     )
   )

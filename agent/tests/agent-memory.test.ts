@@ -308,11 +308,18 @@ describe('项目创作续接', () => {
       hasDecisions: true,
     },
   ].map(row => ({...row, createdAt: new Date()}));
-  const read = async (query: string, invalidationRequested = false) => {
+  const read = async (
+    query: string,
+    invalidationRequested = false,
+    previous?: string,
+  ) => {
     const repository = {
       listActivePreferences: async () => [],
       listActiveSummaries: async () => [],
       invalidateSessionSummaries: async () => [],
+      getLatestContextManifest: async () => ({
+        projectEvidenceVersion: previous,
+      }),
       listProjectCrossSessionSummaries: async () => rows,
     } as unknown as ContextMemoryRepository;
     return (
@@ -327,6 +334,8 @@ describe('项目创作续接', () => {
   };
   it('明确续接时只取最近的已确认内容，排除词面更接近的草稿', async () => {
     expect(await read('继续上次的方案')).toEqual(['recent']);
+    expect(await read('接着上次的工作')).toEqual(['recent']);
+    expect(await read('接着上次的工作', false, 'withdrawn')).toEqual([]);
     expect(await read('我们上次做到哪里了？')).toEqual(['recent']);
   });
   it('不将草稿、失效记忆或无关决定带入新问题', async () => {

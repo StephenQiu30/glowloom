@@ -1,4 +1,8 @@
-import {studioDigest, studioExperts} from './studio.helper.js';
+import {
+  needsStudioSnapshot,
+  studioDigest,
+  studioExperts,
+} from './studio.helper.js';
 import type {PiTurn} from '../pi/pi-conversation.helper.js';
 import type {RunIdentityHeaders} from '../../infrastructure/go-business/run-identity.types.js';
 import type {
@@ -517,8 +521,7 @@ export class RootAgent {
       typeof current === 'object' &&
       'execute' in current &&
       typeof current.execute === 'function' &&
-      (this.options.tools.limit === 'status' ||
-        /^(?:请)?继续上次/u.test(this.options.goal))
+      (this.options.tools.limit === 'status' || needsStudioSnapshot(question))
     ) {
       if (!budget.takeToolCall()) throw new Error('plan_step_budget_exhausted');
       const output = await current.execute(

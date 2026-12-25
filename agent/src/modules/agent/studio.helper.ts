@@ -29,6 +29,22 @@ const count = z.number().int().nonnegative();
 const snapshot = z.object({
   canvas_id: z.uuid().nullable(),
   has_more: z.boolean(),
+  next_operation_id: z.uuid().optional(),
+  next_episode_offset: count.optional(),
+  episode_progress: z
+    .array(
+      z.object({
+        episode_id: z.uuid(),
+        episode_no: count,
+        structured: z.boolean(),
+        scenes: count,
+        verified: count,
+        failed: count,
+        unassigned: count,
+      }),
+    )
+    .max(12)
+    .nullish(),
   script_available: z.boolean(),
   operations: z
     .array(
@@ -43,6 +59,15 @@ const snapshot = z.object({
   script: z
     .object({
       version_id: z.uuid().nullable(),
+      source_index_pending: z.boolean().optional(),
+      revision: z
+        .string()
+        .regex(/^[a-f0-9]{64}$/)
+        .optional(),
+      lines: count.optional(),
+      reviewed: count.optional(),
+      unbound_speakers: count.optional(),
+      unchecked_actions: count.optional(),
       episodes: count,
       missing_structures: count,
       scenes: count,
@@ -73,7 +98,13 @@ export function studioDigest(raw: unknown) {
     ? receipt.data.result
     : snapshot.safeParse(value).data;
   return result
-    ? '当前授权范围的近期制作快照（仅本人，非全量）。已请求取消不代表已取消。需要详情时按 operation_id 回查 operation_task，禁止根据历史重发。\n' +
+    ? '当前授权范围的近期制作快照（仅本人，非全量）。已请求取消不代表已取消。需要详情时按 operation_id 回查 operation_task，禁止根据历史重发。分集明细可能分页，核对进度不能证明剧情。source_index_pending 为真时原文索引尚未就绪，未命中不能判作不存在。全剧解析按 episode_id 顺序逐页读取 episode_passage，记录读到哪一集、哪一段；没有读完就明确标注范围。回答人物、事件与连戏问题时查当前项目证据并回读原句，区分出镜、声音和提及，标明未核范围。\n' +
         JSON.stringify(result)
     : undefined;
+}
+
+export function needsStudioSnapshot(goal: string) {
+  return /^(?:请|帮我|我们)?(?:继续上次|接着上次|接着之前|接上次|延续上次)|(?:全剧|整部剧|整本剧本|整个剧本|全本剧本|跨集|各集|每一集|全部分集|剧本解析|解析剧本|剧本核对|剧本拆解|拆解剧本)/u.test(
+    goal.trim(),
+  );
 }

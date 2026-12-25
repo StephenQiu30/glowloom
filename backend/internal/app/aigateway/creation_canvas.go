@@ -163,13 +163,13 @@ func (c Creation) canvasBindingsPage(ctx context.Context, a identity.Principal, 
 	return page, err
 }
 
-// canvasTasks restores this canvas's operations in stable newest-first order.
-func (c Creation) canvasTasks(ctx context.Context, a identity.Principal, project, canvas uuid.UUID, limit int, token string) (operationhttp.TaskPageResponse, error) {
+// taskPage restores project or canvas operations in stable newest-first order.
+func (c Creation) taskPage(ctx context.Context, a identity.Principal, project, canvas uuid.UUID, limit int, token string) (operationhttp.TaskPageResponse, error) {
 	var page operationhttp.TaskPageResponse
-	if canvas == uuid.Nil || limit < 1 || limit > 200 {
+	if project == uuid.Nil || limit < 1 || limit > 200 {
 		return page, domain.ErrInvalid
 	}
-	if c.CanvasBindings == nil {
+	if canvas != uuid.Nil && c.CanvasBindings == nil {
 		return page, errors.New("canvas binding service unavailable")
 	}
 	binding, err := httpapi.CursorBinding([]uuid.UUID{a.ID, a.ScopeID, project, canvas})
@@ -193,11 +193,14 @@ func (c Creation) canvasTasks(ctx context.Context, a identity.Principal, project
 		if err := c.readScope(ctx, tx, a, a.ScopeID, project, false); err != nil {
 			return err
 		}
-		if err := c.authorizeCanvasRead(ctx, tx, a, project, canvas); err != nil {
-			return err
-		}
 		q := tx.Table("ai.creation").Select("id, created_at").
-			Where("project_id=? AND scope_id=? AND source->>'canvas_id'=?", project, a.ScopeID, canvas.String())
+			Where("project_id=? AND scope_id=?", project, a.ScopeID)
+		if canvas != uuid.Nil {
+			if err := c.authorizeCanvasRead(ctx, tx, a, project, canvas); err != nil {
+				return err
+			}
+			q = q.Where("source->>'canvas_id'=?", canvas.String())
+		}
 		if token != "" {
 			q = q.Where("(created_at, id) < (?, ?)", after.CreatedAt, after.ID)
 		}

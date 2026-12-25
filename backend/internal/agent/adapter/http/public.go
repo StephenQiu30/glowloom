@@ -850,23 +850,33 @@ func (h *PublicHandler) Start(c *gin.Context) {
 		send(c, nil, domain.ErrInvalid)
 		return
 	}
+	// Only server snapshots may constrain a new turn. Never silently reuse
+	// history when the current version cannot be established.
+	for _, key := range []string{"project_memory", "project_memory_version", "project_evidence_version"} {
+		delete(body.Manifest, key)
+	}
+	if body.Manifest == nil {
+		body.Manifest = map[string]any{}
+	}
 	if h.projectMemory != nil {
-		if items, version, memErr := h.projectMemory(c.Request.Context(), scope.ProjectID); memErr == nil {
-			if body.Manifest == nil {
-				body.Manifest = map[string]any{}
-			}
-			body.Manifest["project_memory"] = items
-			if version != "" {
-				body.Manifest["project_memory_version"] = version
-			}
+		items, version, err := h.projectMemory(c.Request.Context(), scope.ProjectID)
+		if err != nil {
+			send(c, nil, err)
+			return
+		}
+		body.Manifest["project_memory"] = items
+		if version != "" {
+			body.Manifest["project_memory_version"] = version
 		}
 	}
 	if h.projectEvidenceVersion != nil {
-		if evVersion, evErr := h.projectEvidenceVersion(c.Request.Context(), scope.ProjectID); evErr == nil && evVersion != "" {
-			if body.Manifest == nil {
-				body.Manifest = map[string]any{}
-			}
-			body.Manifest["project_evidence_version"] = evVersion
+		version, err := h.projectEvidenceVersion(c.Request.Context(), scope.ProjectID)
+		if err != nil {
+			send(c, nil, err)
+			return
+		}
+		if version != "" {
+			body.Manifest["project_evidence_version"] = version
 		}
 	}
 	if in.RetryOfRunID != nil {

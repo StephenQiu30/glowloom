@@ -64,20 +64,32 @@ type OccurrenceFact struct {
 	Evidence  []LocatedQuote       `json:"evidence"`
 }
 
+// EpisodeProgress describes only the adopted book, without titles or source text.
+type EpisodeProgress struct {
+	ID         uuid.UUID `json:"episode_id"`
+	Number     int       `json:"episode_no"`
+	Structured bool      `json:"structured"`
+	Scenes     int       `json:"scenes"`
+	Verified   int       `json:"verified"`
+	Failed     int       `json:"failed"`
+	Unassigned int       `json:"unassigned"`
+}
+
 // OccurrencePage reports all matching scene counts before slicing by stable order.
 type OccurrencePage struct {
-	VersionID     uuid.UUID             `json:"script_version_id"`
-	Revision      string                `json:"revision"`
-	Coverage      ReviewCoverage        `json:"coverage"`
-	SceneCount    int                   `json:"scene_count"`
-	EpisodeCount  int                   `json:"episode_count"`
-	VisibleScenes int                   `json:"visible_scenes"`
-	VoiceScenes   int                   `json:"voice_scenes"`
-	MentionScenes int                   `json:"mention_scenes"`
-	Items         []OccurrenceFact      `json:"items"`
-	Subjects      []domain.SceneSubject `json:"subjects,omitempty"`
-	Queue         []ScenePosition       `json:"queue,omitempty"`
-	Next          string                `json:"next_cursor,omitempty"`
+	EpisodeProgress []EpisodeProgress     `json:"-"`
+	VersionID       uuid.UUID             `json:"script_version_id"`
+	Revision        string                `json:"revision"`
+	Coverage        ReviewCoverage        `json:"coverage"`
+	SceneCount      int                   `json:"scene_count"`
+	EpisodeCount    int                   `json:"episode_count"`
+	VisibleScenes   int                   `json:"visible_scenes"`
+	VoiceScenes     int                   `json:"voice_scenes"`
+	MentionScenes   int                   `json:"mention_scenes"`
+	Items           []OccurrenceFact      `json:"items"`
+	Subjects        []domain.SceneSubject `json:"subjects,omitempty"`
+	Queue           []ScenePosition       `json:"queue,omitempty"`
+	Next            string                `json:"next_cursor,omitempty"`
 }
 
 func (q OccurrenceQuery) valid() bool {
@@ -218,11 +230,14 @@ func (b *ReviewBook) Page(q OccurrenceQuery) (OccurrencePage, error) {
 		}
 		foundEpisode = true
 		out.Coverage.Episodes++
+		out.EpisodeProgress = append(out.EpisodeProgress, EpisodeProgress{ID: ep.Head.ID, Number: ep.Head.SeqNo, Structured: ep.Structure != nil})
+		progress := &out.EpisodeProgress[len(out.EpisodeProgress)-1]
 		if ep.Structure == nil {
 			out.Coverage.Missing = append(out.Coverage.Missing, ep.Head.ID)
 			continue
 		}
-		out.Coverage.Unassigned += len(ep.Structure.Document.Unassigned)
+		progress.Unassigned = len(ep.Structure.Document.Unassigned)
+		out.Coverage.Unassigned += progress.Unassigned
 		hasEpisode := false
 		for _, scene := range ep.Structure.Document.Scenes {
 			if last && foundStop && q.ThroughScene != nil {
@@ -237,7 +252,11 @@ func (b *ReviewBook) Page(q OccurrenceQuery) (OccurrencePage, error) {
 			foundScene = true
 			pos, d, _ := b.current(ep, scene)
 			lines := domain.SceneLines(scene)
+			before := out.Coverage
 			out.Coverage.add(lines, pos.Status, d.Reviewed)
+			progress.Scenes++
+			progress.Verified += out.Coverage.Verified - before.Verified
+			progress.Failed += out.Coverage.Failed - before.Failed
 			if q.Queue {
 				if take() {
 					out.Queue = append(out.Queue, pos)

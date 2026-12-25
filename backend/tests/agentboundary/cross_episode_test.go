@@ -218,3 +218,38 @@ func TestSceneOccurrencesThroughPiAndLiveCorrection(t *testing.T) {
 	require.Equal(t, "verified", s.sheet(t, 0).Position.Status)
 	require.Equal(t, strings.TrimSpace(latest.Lines[1].Text), recheck.Lines[1].Text)
 }
+
+func TestStudioBookAcrossSessions(t *testing.T) {
+	var s chapterStudio
+	var calls atomic.Int32
+	model := func(_ context.Context, _ domain.Scope, _ uuid.UUID, raw json.RawMessage, _ int64) (domain.CallResult, error) {
+		var input modelInput
+		if err := json.Unmarshal(raw, &input); err != nil {
+			return domain.CallResult{}, err
+		}
+		var text string
+		for _, m := range input.Messages {
+			if m.Role == "user" {
+				text += string(m.Content)
+			}
+		}
+		for _, key := range []string{"episode_progress", "source_index_pending", "unchecked_actions", "unbound_speakers", s.episodes[0].ID.String(), s.episodes[1].ID.String()} {
+			if !strings.Contains(text, key) {
+				t.Errorf("missing book data %s", key)
+			}
+		}
+		calls.Add(1)
+		return domain.CallResult{Status: domain.CallStatusCompleted, Result: json.RawMessage(`{"output":"已读取全剧核对范围","model_key":"boundary-fixture","stop_reason":"stop","usage":{"input_tokens":5,"output_tokens":2}}`)}, nil
+	}
+	s.episodeStudio = openCreativeStudio(t, true, model)
+	s.setupChapters(t)
+	for _, goal := range []string{"全剧核对到哪里了？", "接着上次的工作"} {
+		var session runtimeclient.SessionView
+		s.request(t, "/agent/sessions", map[string]any{"request_id": uuid.NewString(), "title": "全剧核对", "canvas_id": s.canvas}, &session, 201)
+		var run runtimeclient.AcceptedRun
+		path := "/agent/sessions/" + session.Id + "/runs"
+		s.request(t, path, map[string]any{"request_id": uuid.NewString(), "input": boundaryDraft(goal), "expected_execution_revision": 0, "budget_micros": 1000000, "manifest": map[string]any{"model_key": "boundary-fixture", "studio_context": map[string]any{}}}, &run, 202)
+		waitState(t, s.public.Client(), s.public.URL+"/api/projects/"+s.project.String()+path+"/"+run.RootRunId, "completed")
+	}
+	require.EqualValues(t, 2, calls.Load())
+}

@@ -122,10 +122,14 @@ func HasRequest(ctx context.Context, tx *gorm.DB, id uuid.UUID) (bool, error) {
 }
 
 // RecentStudioIDs limits the read before loading authorized task details.
-func RecentStudioIDs(ctx context.Context, tx *gorm.DB, scope, project, actor uuid.UUID, canvas *uuid.UUID, limit int) ([]uuid.UUID, error) {
+func RecentStudioIDs(ctx context.Context, tx *gorm.DB, scope, project, actor uuid.UUID, canvas, after *uuid.UUID, limit int) ([]uuid.UUID, error) {
 	q := projectCreations(ctx, tx, scope, project).Where("actor_id = ?", actor)
 	if canvas != nil {
 		q = q.Where("source->>'canvas_id' = ?", canvas.String())
+	}
+	if after != nil {
+		anchor := q.Session(&gorm.Session{}).Select("created_at, id").Where("id = ?", *after)
+		q = q.Where("(created_at, id) < (?)", anchor)
 	}
 	var ids []uuid.UUID
 	err := q.Limit(limit).Pluck("id", &ids).Error

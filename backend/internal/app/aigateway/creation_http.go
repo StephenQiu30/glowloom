@@ -110,32 +110,27 @@ func (c Creation) RegisterCreation(g *gin.RouterGroup) {
 		if !ok {
 			return
 		}
+		var canvas uuid.UUID
 		if ctx.Request.URL.Query().Has("canvas_id") {
-			canvas, err := uuid.Parse(ctx.Query("canvas_id"))
-			if err != nil {
+			var err error
+			canvas, err = uuid.Parse(ctx.Query("canvas_id"))
+			if err != nil || canvas == uuid.Nil {
 				creationProblem(ctx, domain.ErrInvalid)
 				return
 			}
-			limit, err := strconv.Atoi(ctx.DefaultQuery("limit", "100"))
-			if err != nil {
-				creationProblem(ctx, domain.ErrInvalid)
-				return
-			}
-			page, err := c.canvasTasks(ctx.Request.Context(), identityhttp.Principal(ctx), p, canvas, limit, ctx.Query("cursor"))
-			if err != nil {
-				creationProblem(ctx, err)
-				return
-			}
-			ctx.Header("Cache-Control", "private, no-store")
-			ctx.JSON(200, page)
+		}
+		limit, err := strconv.Atoi(ctx.DefaultQuery("limit", "100"))
+		if err != nil {
+			creationProblem(ctx, domain.ErrInvalid)
 			return
 		}
-		out, err := c.List(ctx.Request.Context(), identityhttp.Principal(ctx), p)
+		page, err := c.taskPage(ctx.Request.Context(), identityhttp.Principal(ctx), p, canvas, limit, ctx.Query("cursor"))
 		if err != nil {
 			creationProblem(ctx, err)
 			return
 		}
-		ctx.JSON(200, gin.H{"items": out, "next_cursor": nil})
+		ctx.Header("Cache-Control", "private, no-store")
+		ctx.JSON(200, page)
 	})
 	g.POST("/projects/:pid/generation-estimate", func(ctx *gin.Context) {
 		p, ok := httpapi.PathUUID(ctx, "pid")

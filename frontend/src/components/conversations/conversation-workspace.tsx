@@ -31,6 +31,7 @@ import {
   type ConversationCanvasSceneSync,
 } from "./conversation-state";
 import { cn } from "cn";
+import { StudioProgress } from "./studio-progress";
 import { ConversationThread } from "./conversation-thread";
 import { useConversation, type ConversationOptions } from "./use-conversation";
 import dynamic from "next/dynamic";
@@ -483,6 +484,16 @@ export function ConversationWorkspace({
             移除引用
           </Button>
         </div>
+      )}
+      {readable && options.studioContext && (
+        <StudioProgress
+          owner={options.ownerKey}
+          pid={options.projectID}
+          canvas={
+            c.session ? (c.session.canvas_id ?? undefined) : options.canvasID
+          }
+          active={!!c.active}
+        />
       )}
       {readable && knowledge?.identity === identity && (
         <ProjectKnowledgeDialog

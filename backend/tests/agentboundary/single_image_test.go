@@ -20,6 +20,7 @@ import (
 	pgcanvas "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/adapter/postgres"
 	canvas "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
 	graph "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/domain"
+	gatewaypg "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/postgres"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/taskruntime"
 	"github.com/StephenQiu30/glowloom-server/backend/tests/agentfixture"
 	"github.com/StephenQiu30/glowloom-server/backend/tests/canvasfixture"
@@ -211,4 +212,20 @@ func TestRequoteSingleImageUsesEditedCanvasFrame(t *testing.T) {
 	require.Equal(t, revised.CommandDocument, after.CommandDocument)
 	require.Equal(t, revised.CommitSeq, after.CommitSeq)
 	require.EqualValues(t, 4, calls.Load())
+
+	// A new session can page past the current order to the previous quote,
+	// but cannot reuse that cursor across canvases or creators.
+	list := func(actor uuid.UUID, canvas, after *uuid.UUID) []uuid.UUID {
+		ids, err := gatewaypg.RecentStudioIDs(t.Context(), env.db, scope.ScopeID, scope.ProjectID, actor, canvas, after, 1)
+		require.NoError(t, err)
+		return ids
+	}
+	first := list(scope.ActorID, scope.CanvasID, nil)
+	require.Equal(t, []uuid.UUID{frozen.ID}, first)
+	older := list(scope.ActorID, scope.CanvasID, &first[0])
+	require.Len(t, older, 1)
+	require.NotEqual(t, first[0], older[0])
+	other := uuid.New()
+	require.Empty(t, list(other, scope.CanvasID, &first[0]))
+	require.Empty(t, list(scope.ActorID, &other, &first[0]))
 }

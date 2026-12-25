@@ -12,7 +12,7 @@ import {
 
 // Only a standalone request can resume without a matching subject.
 const resumePrevious =
-  /^(?:请)?(?:我们)?(?:继续上次(?:的)?(?:方案|工作|创作|任务)?|上次做到哪(?:里|儿)?了|上次定了什么)[。！？?!]*$/u;
+  /^(?:请|帮我)?(?:我们)?(?:(?:继续上次|接着上次|接着之前|接上次|延续上次)(?:的)?(?:方案|工作|创作|任务)?|上次做到哪(?:里|儿)?了|上次定了什么)[。！？?!]*$/u;
 
 /** Reads a version-aware, scoped snapshot for one Agent Run. */
 export class ContextMemorySnapshotService {
@@ -64,19 +64,15 @@ export class ContextMemorySnapshotService {
         projectMemorySnapshot?.invalidationRequested === true;
       if (
         !shouldInvalidate &&
-        (projectMemorySnapshot?.version ||
-          projectMemorySnapshot?.evidenceVersion) &&
+        projectMemorySnapshot &&
         typeof this.contextMemory.getLatestContextManifest === 'function'
       ) {
         const latest = await this.contextMemory
           .getLatestContextManifest(sessionId)
           .catch(() => undefined);
         if (
-          (latest?.projectMemoryVersion &&
-            projectMemorySnapshot.version &&
-            latest.projectMemoryVersion !== projectMemorySnapshot.version) ||
-          (latest?.projectEvidenceVersion &&
-            projectMemorySnapshot.evidenceVersion &&
+          latest &&
+          (latest.projectMemoryVersion !== projectMemorySnapshot.version ||
             latest.projectEvidenceVersion !==
               projectMemorySnapshot.evidenceVersion)
         ) {
@@ -190,7 +186,9 @@ export class ContextMemorySnapshotService {
         );
         const subject = query
           .trim()
-          .match(/^(?:请)?继续上次的(.+?)[。！？?!]*$/u)?.[1];
+          .match(
+            /^(?:请|帮我)?(?:我们)?(?:继续上次|接着上次|接着之前|接上次|延续上次)的(.+?)[。！？?!]*$/u,
+          )?.[1];
         const exact = subject
           ? crossDocs.filter(doc => doc.text.includes(subject))
           : [];
