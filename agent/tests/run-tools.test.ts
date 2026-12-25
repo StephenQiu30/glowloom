@@ -1245,3 +1245,43 @@ it('does not authorize a conflicting preference or a negated single image or mis
     }
   }
 });
+
+it('offers research alongside local tools without a command and enforces the outbound boundary', async () => {
+  const {options, execute} = setup();
+  const open = options.manager.openGoSession.bind(options.manager);
+  options.manager.openGoSession = async (...args) => {
+    const session = await open(...args);
+    const tool = session.tools.lookup!;
+    return {
+      ...session,
+      tools: {
+        ...session.tools,
+        glowloom_web_search: tool,
+        glowloom_web_fetch: tool,
+        glowloom_studio_status: tool,
+      },
+    };
+  };
+  const run = await openRunTools({
+    ...options,
+    goal: '民国服饰应该怎么设计才符合史实？',
+  });
+  expect(run.availableNames).toEqual(
+    expect.arrayContaining([
+      'lookup',
+      'glowloom_web_fetch',
+      'glowloom_web_search',
+      'glowloom_studio_status',
+    ]),
+  );
+  await expect(
+    invoke(run.modelTools.glowloom_web_search, {query: '未公开对白'}),
+  ).rejects.toThrow();
+  expect(execute).not.toHaveBeenCalled();
+  await invoke(run.modelTools.glowloom_web_search, {query: '民国服饰'});
+  expect(execute).toHaveBeenCalledTimes(1);
+  await run.close();
+  const other = await openRunTools({...options, goal: '我们上次做到哪里了？'});
+  expect(other.availableNames).toEqual(['glowloom_studio_status']);
+  await other.close();
+});

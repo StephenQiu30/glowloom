@@ -1,3 +1,5 @@
+import pino from 'pino';
+import {ContextMemorySnapshotService} from '../src/modules/context/context-memory-snapshot.service.js';
 import {randomUUID} from 'node:crypto';
 import {it, expect} from '@jest/globals';
 import {createPrismaDatabaseBundle} from '../src/infrastructure/prisma/prisma.service.js';
@@ -170,6 +172,26 @@ check(
           ...edit,
           excludeSessionId: randomUUID(),
         });
+      const snapshot = new ContextMemorySnapshotService(
+        memory,
+        pino({enabled: false}),
+      );
+      const resume = async (version?: string) =>
+        (
+          await snapshot.read(
+            randomUUID(),
+            identity,
+            '继续上次的方案',
+            new AbortController().signal,
+            {
+              constraints: [],
+              invalidationRequested: false,
+              ...(version ? {version} : {}),
+            },
+          )
+        ).crossSessionMemories;
+      expect(await resume()).toHaveLength(1);
+      expect(await resume('changed')).toEqual([]);
       expect((await list()).length).toBeGreaterThan(0);
       for (const key of ['actorId', 'projectId', 'scopeId', 'orgId'])
         expect(await list({[key]: randomUUID()})).toEqual([]);
@@ -178,6 +200,7 @@ check(
         data: {archivedAt: new Date()},
       });
       expect(await list()).toEqual([]);
+      expect(await resume()).toEqual([]);
     } finally {
       await bundle.close();
     }

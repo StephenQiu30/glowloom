@@ -45,6 +45,7 @@ export type CanvasDocumentIntegration = {
   initialNodeID?: string;
   createdNodeIDs?: readonly string[];
   focusRequest?: string;
+  onManualViewport?: () => void;
   noteActor?: import("../lib/canvas-sticky-note.ts").NoteActor;
   activityControls?: RefObject<CanvasActivityControls | null>;
   presenceOverlay?: (

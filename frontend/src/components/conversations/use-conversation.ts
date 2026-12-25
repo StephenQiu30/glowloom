@@ -1196,7 +1196,11 @@ export function useConversation({
             },
           };
         }
-        if (event.event.startsWith("run.input.")) {
+        if (
+          event.event.startsWith("run.input.") ||
+          event.event === "context.usage" ||
+          event.event === "web.sources"
+        ) {
           if (
             terminalStatuses.has(run.snapshot.state.status) ||
             !/^\d+:\d+$/.test(event.id) ||

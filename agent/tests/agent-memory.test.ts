@@ -1,3 +1,5 @@
+import pino from 'pino';
+import {ContextMemorySnapshotService} from '../src/modules/context/context-memory-snapshot.service.js';
 import {describe, expect, it} from '@jest/globals';
 import {ContextAssemblerService} from '../src/modules/context/context-assembler.service.js';
 import {
@@ -273,5 +275,64 @@ describe('Agent Short-Term & Long-Term Memory (Design 55)', () => {
       'sum:stale-old',
     ]);
     expect(hits[0]!.score).toBeGreaterThan(hits[1]!.score);
+  });
+});
+
+describe('项目创作续接', () => {
+  const identity = {actorId: 'a', orgId: 'o', projectId: 'p', scopeId: 's'};
+  const rows = [
+    {
+      id: 'draft',
+      sessionId: 'draft',
+      summaryText: '上次的方案是草稿',
+      hasDecisions: false,
+    },
+    {
+      id: 'rollup',
+      sessionId: 'previous',
+      throughSeq: 3,
+      summaryText: '确定采用旧构图',
+      hasDecisions: true,
+    },
+    {
+      id: 'recent',
+      throughSeq: 9,
+      sessionId: 'previous',
+      summaryText: '确定采用冷色调',
+      hasDecisions: true,
+    },
+    {
+      id: 'old',
+      sessionId: 'older',
+      summaryText: '确定采用暖色调',
+      hasDecisions: true,
+    },
+  ].map(row => ({...row, createdAt: new Date()}));
+  const read = async (query: string, invalidationRequested = false) => {
+    const repository = {
+      listActivePreferences: async () => [],
+      listActiveSummaries: async () => [],
+      invalidateSessionSummaries: async () => [],
+      listProjectCrossSessionSummaries: async () => rows,
+    } as unknown as ContextMemoryRepository;
+    return (
+      await new ContextMemorySnapshotService(
+        repository,
+        pino({enabled: false}),
+      ).read('current', identity, query, new AbortController().signal, {
+        constraints: [],
+        invalidationRequested,
+      })
+    ).crossSessionMemories.map(item => item.id);
+  };
+  it('明确续接时只取最近的已确认内容，排除词面更接近的草稿', async () => {
+    expect(await read('继续上次的方案')).toEqual(['recent']);
+    expect(await read('我们上次做到哪里了？')).toEqual(['recent']);
+  });
+  it('不将草稿、失效记忆或无关决定带入新问题', async () => {
+    expect(await read('上次的方案是草稿')).toEqual([]);
+    expect(await read('继续上次的方案', true)).toEqual([]);
+    expect(await read('不要继续上次的方案')).toEqual([]);
+    expect(await read('继续上次的暖色调')).toEqual(['old']);
   });
 });

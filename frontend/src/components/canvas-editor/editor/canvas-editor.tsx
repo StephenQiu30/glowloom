@@ -5656,7 +5656,14 @@ function CanvasWorkspace({
             onViewportMotionChange={setViewportMoving}
             tool={canvasTool}
             backgroundMode={backgroundMode}
-            onViewportChange={(next) => sdk.editor.setCamera(next)}
+            onViewportChange={(next) => {
+              if (focusAnimRef.current) {
+                cancelAnimationFrame(focusAnimRef.current);
+                focusAnimRef.current = null;
+              }
+              integrationRef.current?.onManualViewport?.();
+              sdk.editor.setCamera(next);
+            }}
             onBackgroundPointerDown={(event) => {
               if (!referencePickerNodeId) handleBackgroundPointerDown(event);
             }}

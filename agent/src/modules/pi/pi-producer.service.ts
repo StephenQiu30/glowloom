@@ -203,8 +203,19 @@ export function createScopedPiProducer(
         });
       }
 
-      function toolsForRole(role: PiAgentRole, experts: AgentTool[] = []) {
-        const business = businessToolsForRole(role);
+      function toolsForRole(
+        role: PiAgentRole,
+        experts: AgentTool[] = [],
+        readOnly = false,
+      ) {
+        const authorized = businessToolsForRole(role);
+        const business = readOnly
+          ? Object.fromEntries(
+              Object.entries(authorized).filter(([name, tool]) =>
+                canReplayRead(name, tool),
+              ),
+            )
+          : authorized;
         const restrict = (skill: (typeof skillList)[number]) =>
           skill.toolScope
             ? toolPolicy.restrictSkill(
@@ -347,7 +358,11 @@ export function createScopedPiProducer(
         const instructions = [roleInstructions, assignment.instructions]
           .filter(Boolean)
           .join('\n\n');
-        const tools = toolsForRole(role);
+        const tools = toolsForRole(
+          role,
+          [],
+          id.startsWith('studio-') && !options.delegation,
+        );
         const {available} = tools;
         signal.throwIfAborted();
         const contracts = available

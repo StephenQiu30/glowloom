@@ -362,7 +362,10 @@ export class SessionViewRepository {
           where: {
             runId: row.id,
             seq: {lt: events[0]!.seq},
-            eventType: {startsWith: 'run.input.'},
+            OR: [
+              {eventType: {startsWith: 'run.input.'}},
+              {eventType: {in: ['context.usage', 'web.sources']}},
+            ],
           },
           orderBy: {seq: 'asc'},
         })),

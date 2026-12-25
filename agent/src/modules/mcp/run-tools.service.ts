@@ -1,3 +1,5 @@
+import {webEvidence} from '../agent/studio.helper.js';
+import {publicResearchTopic, allowsResearch} from './public-research.helper.js';
 import {sceneSurface} from './scene-surface.helper.js';
 import {bindSegmentReview} from './video-segment.helper.js';
 import {isBillableTool} from '../tool-calling/billable-tool.policy.js';
@@ -258,6 +260,12 @@ export async function openRunTools(options: RunToolOptions) {
     hasCanvasReferences,
   } = options;
   const {runId, projectId} = mcpIdentity;
+  const research =
+    !domain &&
+    !options.workflow &&
+    !explicitlySelected &&
+    allowsResearch(options.goal ?? '');
+  let consultedWeb = false;
   const segment = domain?.studioContext?.source_segment;
   const originalLimit = options.clarification
     ? turnLimit(options.clarification) === 'pause'
@@ -398,6 +406,10 @@ export async function openRunTools(options: RunToolOptions) {
       return Object.fromEntries(
         Object.entries(tools).filter(
           ([name, tool]) =>
+            (!/^(?:glowloom_)?web_(search|fetch)$/.test(name) ||
+              (research &&
+                resolveToolEffect(tool) === 'read' &&
+                Object.hasOwn(advertisedTools, name))) &&
             !['skill_load_bundle', 'media_image_inspect'].includes(
               name.replace(/^glowloom_/, ''),
             ) &&
@@ -446,6 +458,25 @@ export async function openRunTools(options: RunToolOptions) {
       verifyScene: true,
       ...(options.frozenScene ? {frozenScene: options.frozenScene} : {}),
       checkInput(name, input) {
+        if (
+          name === 'web_search' &&
+          (!research || !publicResearchTopic(options.goal ?? '', input))
+        )
+          throw new DomainError(
+            'domain_access_revoked',
+            '仅可检索公开主题词，不能发送项目材料。',
+          );
+        if (name === 'web_search' || name === 'web_fetch') consultedWeb = true;
+        if (
+          consultedWeb &&
+          resolveToolEffect(
+            scopedTools[name] ?? scopedTools['glowloom_' + name],
+          ) !== 'read'
+        )
+          throw new DomainError(
+            'domain_access_revoked',
+            '外部资料仅供参考，本轮不可直接修改项目。',
+          );
         if (
           name === 'media_reference_inspect' &&
           !selection &&
@@ -584,7 +615,20 @@ export async function openRunTools(options: RunToolOptions) {
     );
     const rawTools = wrapMcpToolsetWithHarness(supervised, {
       ...harnessOptions,
-      observeResult: (name, result) => evidence.observe(name, result),
+      observeResult: async (name, result) => {
+        if (name === 'web_search') {
+          const items = webEvidence(result);
+          if (items?.length)
+            await options.emit('web.sources', {
+              sources: items.map(({citation, title, url}) => ({
+                citation,
+                title,
+                url,
+              })),
+            });
+        }
+        return evidence.observe(name, result);
+      },
     });
 
     const mediaRead =

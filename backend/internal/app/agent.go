@@ -32,6 +32,7 @@ import (
 
 // AgentBoundaryOptions contains only current process boundary configuration.
 type AgentBoundaryOptions struct {
+	SearchKey, SearchScopes                               string
 	Definitions                                           *bible.Service
 	Gateway                                               *aigateway.Runtime
 	SourceObjects                                         script.PrivateObjects
@@ -58,7 +59,7 @@ func registerAgentBoundary(ctx context.Context, router *gin.Engine, api, protect
 	if configured && (options.Origin == "" || len(options.ServiceToken) < 32 || len(options.BusinessToken) < 32 || options.ServiceToken == options.BusinessToken) {
 		return nil, fmt.Errorf("agent boundary requires origin and independent direction credentials")
 	}
-	boundary := agentwire.NewBoundary(database, options.Model)
+	boundary := agentwire.NewBoundary(database, options.Model).WithPublicSearch(options.SearchKey, options.SearchScopes)
 	boundary.WithGateway(options.Gateway)
 	boundary.WithProjectDefinitions(options.Definitions)
 	boundary.WithDocumentExtractor(options.DocumentExtractor)

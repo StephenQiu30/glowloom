@@ -546,6 +546,9 @@ function CollaborativeEditor({
     focusRequest?: string;
     createdNodeIDs?: string[];
   }>({});
+  const [followPaused, setFollowPaused] = useState(false);
+  const [latestScene, setLatestScene] = useState<typeof sceneFocus>();
+  const pauseFollow = useCallback(() => setFollowPaused(true), []);
   const adoption = useMemo(
     () =>
       createCanvasAssistantAdoption(client, projectID, (nodeID) => {
@@ -775,6 +778,7 @@ function CollaborativeEditor({
             documentIntegration={{
               plugins,
               onEditorMount,
+              onManualViewport: conversationOpen ? pauseFollow : undefined,
               presenceSource: client,
               projectId: projectID,
               noteActor:
@@ -1087,18 +1091,45 @@ function CollaborativeEditor({
             onClose={closeConversation}
             onCanvasSceneApplied={(scene) => {
               if (scene.canvasId === canvasID && scene.focusNodeId) {
-                setSceneFocus({
+                const target = {
                   base: initialNodeID,
                   nodeID: scene.focusNodeId,
                   focusRequest: scene.focusRequest,
                   createdNodeIDs: scene.focusRequest
                     ? undefined
                     : scene.createdNodeIds,
-                });
+                };
+                setLatestScene(target);
+                if (!followPaused || scene.focusRequest) setSceneFocus(target);
               }
             }}
           />
         )}
+        {conversationOpen &&
+          !isMobile &&
+          latestScene?.nodeID &&
+          latestScene.base === initialNodeID && (
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              className="absolute top-4 left-1/2 z-40 -translate-x-1/2 rounded-full shadow-sm"
+              aria-pressed={!followPaused}
+              onClick={() => {
+                if (!followPaused) {
+                  pauseFollow();
+                  return;
+                }
+                setSceneFocus({
+                  ...latestScene,
+                  focusRequest: crypto.randomUUID(),
+                });
+                setFollowPaused(false);
+              }}
+            >
+              {followPaused ? "已接管视角 · 回到最新节点" : "跟随助手 · 暂停"}
+            </Button>
+          )}
         <FeedbackToast
           message={view.message ? canvasConnectionMessage(view.message) : ""}
           action={{ label: "重新连接", onClick: client.retry }}

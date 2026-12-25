@@ -20,6 +20,8 @@ var ErrInvalid = errors.New("invalid configuration")
 
 // Config is the validated configuration shared by every backend role.
 type Config struct {
+	AgentSearchKey                 string
+	AgentSearchScopes              string
 	AgentOrigin                    string
 	AgentServiceToken              string
 	AgentBusinessToken             string
@@ -124,6 +126,8 @@ func Load() (Config, error) {
 	}
 
 	cfg := Config{
+		AgentSearchKey:                 strings.TrimSpace(v.GetString("GLOWLOOM_AGENT_SEARCH_KEY")),
+		AgentSearchScopes:              strings.TrimSpace(v.GetString("GLOWLOOM_AGENT_SEARCH_SCOPES")),
 		AgentOrigin:                    strings.TrimSpace(v.GetString("GLOWLOOM_AGENT_ORIGIN")),
 		AgentServiceToken:              strings.TrimSpace(v.GetString("GLOWLOOM_AGENT_SERVICE_TOKEN")),
 		AgentBusinessToken:             strings.TrimSpace(v.GetString("GLOWLOOM_AGENT_BUSINESS_TOKEN")),

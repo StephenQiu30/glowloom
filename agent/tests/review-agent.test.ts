@@ -68,6 +68,21 @@ it('recovers one external review after reply loss, verifies binding, rejects dri
     const stored = checkpoints.at(-1)!;
     expect(stored.state).toBe('TASK_STATE_COMPLETED');
     expect(stored.artifactId).toBeDefined();
+    await writeFile(
+      file,
+      JSON.stringify([entry, {...entry, name: 'ambiguous'}]),
+    );
+    await expect(run.run(input, signal, save, stored)).rejects.toThrow(
+      'delegation_denied',
+    );
+    await writeFile(
+      file,
+      JSON.stringify([
+        {...entry, projects: [randomUUID()]},
+        {...entry, skillDigest: 'b'.repeat(64)},
+        entry,
+      ]),
+    );
     expect(
       await new ReviewAgentClient(file).run(input, signal, save, stored),
     ).toEqual(result);

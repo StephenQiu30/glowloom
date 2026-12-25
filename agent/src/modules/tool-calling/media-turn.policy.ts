@@ -13,6 +13,12 @@ export function permitsCanvasWrite(limit?: TurnLimit) {
 // Derive a ceiling from the creator's own words. Neither references, Skill
 // instructions nor a later classifier can override it or grant a tool.
 export function turnLimit(goal: string): TurnLimit | undefined {
+  if (
+    /^(?:请|请问)?(?:我们|我)?(?:昨天|上次|现在|目前|当前)?(?:做到哪[里儿]?了|还有哪些任务|制作进度如何|项目进度|制作进度|有哪些失败任务|有哪些任务)[。？?!]*$/u.test(
+      goal.trim(),
+    )
+  )
+    return 'status';
   const unquoted = goal.replace(
     /“[^”]*”|「[^」]*」|『[^』]*』|"[^"]*"|`[^`]*`/gu,
     '',
@@ -262,7 +268,8 @@ export function allowedInTurn(
   )
     return false;
   if (limit === 'canvas-draft') return !key.startsWith('operation_');
-  if (limit === 'status') return key === 'operation_task';
+  if (limit === 'status')
+    return key === 'operation_task' || key === 'studio_status';
   if (limit === 'estimate') return key === 'catalog_models';
   return true;
 }

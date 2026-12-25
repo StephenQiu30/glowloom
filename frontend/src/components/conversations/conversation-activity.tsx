@@ -20,6 +20,7 @@ import type {
 } from "./conversation-state";
 
 export const runStatusLabels: Record<string, string> = {
+  waiting_input: "等待补充资料",
   pending: "待执行",
   skipped: "已跳过",
   cancelled: "已取消",
@@ -68,9 +69,11 @@ function activityStatus(status: string): RunActivityStatus {
       return "running";
     case "completed":
       return "complete";
+    case "waiting_input":
     case "waiting_approval":
     case "paused":
       return "requires-action";
+    case "cancelled":
     case "stopped":
     case "rejected":
       return "cancelled";
@@ -122,6 +125,10 @@ export function ConversationActivity({
         ? `等待确认：${approval.title}`
         : (current?.title ?? status);
     }
+    const completed = steps.filter(
+      (step) => step.status === "completed",
+    ).length;
+    if (steps.length > 1) title += " · " + completed + "/" + steps.length;
     for (const step of steps) {
       const [cardState, label] = stepStates[step.status];
       entries.push({
@@ -132,7 +139,7 @@ export function ConversationActivity({
           <TaskCard
             state={cardState}
             label={step.title}
-            meta={label}
+            meta={[roleLabels[step.role], label].filter(Boolean).join(" · ")}
             result={step.output_summary || undefined}
           />
         ),
@@ -152,15 +159,15 @@ export function ConversationActivity({
         ),
       });
     }
-    for (const item of state.delegations ?? []) {
-      const label = `${roleLabels[item.role] ?? "专业任务"} · ${runStatusLabels[item.status] ?? "正在同步状态"}`;
-      entries.push({
-        id: "delegate/" + item.task_id,
-        kind: "tool",
-        label,
-        content: label,
-      });
-    }
+  }
+  for (const item of state.delegations ?? []) {
+    const label = `${roleLabels[item.role] ?? "专业任务"} · ${runStatusLabels[item.status] ?? "正在同步状态"}`;
+    entries.push({
+      id: "delegate/" + item.task_id,
+      kind: "tool",
+      label,
+      content: label,
+    });
   }
   if (phase === "running" && streaming?.activeTools.length) {
     for (const tool of streaming.activeTools) {

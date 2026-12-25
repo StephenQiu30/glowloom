@@ -26,7 +26,7 @@ export function mediaPlanningContext(
     return toolNames.some(
       name => name.replace(/^glowloom_/, '') === 'operation_task',
     )
-      ? '本轮只查询原生成任务。按原任务标识调用 operation_task，结合回执说明进度或交付情况。无法确定是哪一次时请用户指明，不重新提交。'
+      ? '本轮只查询原生成任务。进度先看本轮 studio_status 快照，缺少快照时用可用的 studio_status 查询。按原任务标识调用 operation_task，结合回执说明进度或交付情况。无法确定是哪一次时请用户指明，不重新提交。'
       : '当前无法查到原生成任务。请说明缺少可核实的进度，不推断成功或重新生成。';
   if (read === 'estimate')
     return '本轮只询价。只说明可核实的价格与条件，没有可靠计价依据就说明限制，不创建报价或提交生成。';

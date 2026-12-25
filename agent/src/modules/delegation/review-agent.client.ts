@@ -129,6 +129,21 @@ export type ReviewCheckpoint = z.infer<typeof reviewCheckpoint>;
 const media = 'application/a2a+json';
 const extension = 'https://glowloom.dev/extensions/continuity-review/v1';
 
+async function selectReviewer(
+  file: string,
+  matches: (entry: z.infer<typeof registration>) => boolean,
+) {
+  const raw: unknown = JSON.parse(await readFile(file, 'utf8'));
+  const entries = z
+    .array(registration)
+    .min(1)
+    .max(64)
+    .parse(Array.isArray(raw) ? raw : [raw]);
+  const selected = entries.filter(matches);
+  if (selected.length !== 1) throw new Error('plan_step_delegation_denied');
+  return selected[0]!;
+}
+
 export class ReviewAgentClient {
   constructor(
     private readonly registryFile: string,
@@ -144,17 +159,16 @@ export class ReviewAgentClient {
     )
       return checkpoint;
     const check = async (cancel = false) => {
-      const entry = registration.parse(
-        JSON.parse(await readFile(this.registryFile, 'utf8')),
+      const entry = await selectReviewer(
+        this.registryFile,
+        candidate =>
+          candidate.projects.includes(projectId) &&
+          createHash('sha256')
+            .update(JSON.stringify(candidate))
+            .digest('hex') === checkpoint.registryHash,
       );
       const token = process.env[entry.bearerEnv];
-      if (
-        !token ||
-        token.length < 32 ||
-        !entry.projects.includes(projectId) ||
-        createHash('sha256').update(JSON.stringify(entry)).digest('hex') !==
-          checkpoint.registryHash
-      )
+      if (!token || token.length < 32 || !entry.projects.includes(projectId))
         throw new Error('plan_step_delegation_denied');
       const result = task.parse(
         await this.http.requestJson({
@@ -198,7 +212,13 @@ export class ReviewAgentClient {
   ) {
     const input = reviewRequest.parse(raw);
     const load = async () =>
-      registration.parse(JSON.parse(await readFile(this.registryFile, 'utf8')));
+      selectReviewer(
+        this.registryFile,
+        entry =>
+          entry.projects.includes(input.projectId) &&
+          entry.skill === input.skill &&
+          entry.skillDigest === input.skillDigest,
+      );
     const agent = await load();
     const digest = createHash('sha256')
       .update(JSON.stringify([agent, input]))

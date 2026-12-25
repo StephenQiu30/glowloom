@@ -1,4 +1,5 @@
 "use client";
+import { WebSources } from "./web-sources";
 import { piTranscript, toolSummary } from "./conversation-live";
 import { appendConversationDraft } from "./run-input-composer";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -487,6 +488,7 @@ export function ConversationThread({
                         episode={Boolean(drama && episode)}
                         tick={s.events?.length ?? 0}
                       />
+                      {!evidenceFailure && <WebSources events={s.events} />}
                       {drama &&
                         state.status === "failed" &&
                         !messages.length &&

@@ -42,6 +42,7 @@ export function delegationTools(
           context ? `补充上下文\n${context}\n\n委派任务\n${task}` : task,
           signal,
         );
+        signal?.throwIfAborted();
         if (outcome.truncated) throw new Error('delegation_output_truncated');
         return {
           content: [{type: 'text', text: outcome.text}],

@@ -19,6 +19,9 @@ export function inputAttempt(run?: API.RunSnapshot) {
 // Render only locally authored labels. Do not expose arbitrary MCP names,
 // arguments, references or response bodies to the conversation.
 const activities = new Map([
+  ["studio_status", "核对制作进度"],
+  ["web_search", "搜索公开资料"],
+  ["web_fetch", "阅读网页摘录"],
   ["canvas_inspect", "核对画布"],
   ["canvas_get", "读取画布"],
   ["canvas_read_guide", "查阅画布说明"],

@@ -34,6 +34,7 @@ import {
 } from "lucide-react";
 import { cn } from "cn";
 import { MarkdownContent } from "@/components/canvas-editor/runtime/components/editor/markdown-content.tsx";
+import { ContextRing } from "./context-ring";
 import { CanvasReferenceChips } from "./canvas-reference-chips";
 import {
   PromptEditor,
@@ -557,6 +558,11 @@ export function ConversationComposer({
                 "剧本资产拆解",
                 "请根据当前剧本，按角色、场景、道具列出制作清单，并标明出现的集数。先展示清单，不写入画布。",
               ],
+              ["制作进度", "我们上次做到哪里了？"],
+              [
+                "连戏审查",
+                "请检查跨集连戏，核对角色造型、道具和时间线，只给出有原文依据的建议。",
+              ],
               [
                 "诊断剧本",
                 "请阅读当前剧本，指出最影响剧情的两个问题，引用对应原文，给出具体改写建议。",
@@ -833,11 +839,7 @@ export function ConversationComposer({
                   <ComposerToolbarButton
                     type="button"
                     variant="ghost"
-                    aria-label={
-                      drama || canvasComposer || homeEntry
-                        ? "使用技能"
-                        : "选择技能或专家"
-                    }
+                    aria-label="使用技能"
                     data-drama-tool={drama || undefined}
                     size="sm"
                   >
@@ -847,9 +849,7 @@ export function ConversationComposer({
                         drama ? undefined : panel ? "sr-only" : "max-sm:sr-only"
                       }
                     >
-                      {standalone || drama || canvasComposer || homeEntry
-                        ? "技能"
-                        : "技能与专家"}
+                      技能
                       {c.settings.skills.length
                         ? ` ${c.settings.skills.length}`
                         : ""}
@@ -973,6 +973,12 @@ export function ConversationComposer({
             aria-label="模型与发送"
             className="ml-auto max-w-full shrink-0"
           >
+            <ContextRing
+              events={
+                (c.activeRunID ? c.runMap?.[c.activeRunID] : c.runs?.at(-1))
+                  ?.snapshot.events
+              }
+            />
             <span className="sr-only">对话模型</span>
             {!homeEntry && !drama && actionsAtEnd && modelPicker}
             {showEstimate && (

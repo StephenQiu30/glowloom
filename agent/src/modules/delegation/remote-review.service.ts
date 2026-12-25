@@ -65,6 +65,7 @@ export async function executeRemoteReview(input: {
         runIdentifier(delegationId, key),
         signal,
       );
+      signal.throwIfAborted();
       if (
         !evidence.sources.some(
           s =>
@@ -124,6 +125,7 @@ export async function executeRemoteReview(input: {
         : undefined,
     );
     await verify();
+    signal.throwIfAborted();
     const text = evidence.review(JSON.stringify(review));
     completed = true;
     return {text};

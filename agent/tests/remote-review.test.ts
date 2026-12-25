@@ -4,9 +4,10 @@ import {RunEvidence} from '../src/modules/context/run-evidence.store.js';
 import {executeRemoteReview} from '../src/modules/delegation/remote-review.service.js';
 import {RunLoopBudget} from '../src/modules/pi/run-loop-budget.service.js';
 
-it.each([true, false])(
+it.each([true, false, 'cancel'])(
   'rechecks sources after remote review before reporting success (changed=%s)',
   async changed => {
+    const controller = new AbortController();
     const pin = {
       id: randomUUID(),
       kind: 'episode_passage',
@@ -29,11 +30,14 @@ it.each([true, false])(
     const order: string[] = [];
     const read = jest.fn(async () => {
       order.push('read');
+      if (changed === 'cancel' && order.length > 1) controller.abort();
       return {
         ...response,
         citation: 'E1',
         items: [
-          changed && order.length > 1 ? {...pin, version: 'b'.repeat(64)} : pin,
+          changed === true && order.length > 1
+            ? {...pin, version: 'b'.repeat(64)}
+            : pin,
         ],
       };
     });
@@ -60,7 +64,7 @@ it.each([true, false])(
       pinned: {name: 'review', digest: 'a'.repeat(64)},
       available: {read_project_evidence: {execute: read}},
       evidence,
-      signal: new AbortController().signal,
+      signal: controller.signal,
       runBudget: new RunLoopBudget(1, 3),
       reserveTool,
       checkpoint: async () => undefined,
@@ -70,6 +74,11 @@ it.each([true, false])(
         );
       },
     });
+    if (changed === 'cancel') {
+      await expect(invocation).rejects.toMatchObject({name: 'AbortError'});
+      expect(statuses).toEqual(['started', 'cancelled']);
+      return;
+    }
     if (changed)
       await expect(invocation).rejects.toMatchObject({
         kind: 'project',

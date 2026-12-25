@@ -25,6 +25,7 @@ import (
 
 // Boundary owns the business services and formal command adapters.
 type Boundary struct {
+	web                   *webReader
 	definitions           *bible.Service
 	gateway               *aigateway.Runtime
 	Store                 *pg.Store
@@ -103,6 +104,7 @@ func NewBoundary(database *gorm.DB, model app.ModelCapability) *Boundary {
 		}
 		return nil
 	})
+	b.bindings = append(b.bindings, studioStatusTool())
 	b.bindings = append(b.bindings, evidenceTools()...)
 	b.Store.WithProposalValidator(func(tx *gorm.DB) app.DecisionValidator { return b.proposalValidator(tx) })
 	b.Capabilities.Model = model
@@ -118,6 +120,9 @@ func NewBoundary(database *gorm.DB, model app.ModelCapability) *Boundary {
 
 // AtomicTool executes a business tool in the transaction that owns its receipt.
 func (b *Boundary) AtomicTool(ctx context.Context, name string, in domain.CallInput) (domain.CallReceipt, error) {
+	if name == "web_search" || name == "web_fetch" {
+		return b.webRead(ctx, name, in)
+	}
 	if name == episodePlanTool {
 		return b.readEpisodePlan(ctx, in)
 	}

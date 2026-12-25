@@ -10,6 +10,10 @@ import {
   type MemoryIndexDocument,
 } from './lexical-ranking.helper.js';
 
+// Only a standalone request can resume without a matching subject.
+const resumePrevious =
+  /^(?:请)?(?:我们)?(?:继续上次(?:的)?(?:方案|工作|创作|任务)?|上次做到哪(?:里|儿)?了|上次定了什么)[。！？?!]*$/u;
+
 /** Reads a version-aware, scoped snapshot for one Agent Run. */
 export class ContextMemorySnapshotService {
   constructor(
@@ -89,29 +93,27 @@ export class ContextMemorySnapshotService {
         ...identity,
         sourceRevision: memorySourceRevision(projectMemorySnapshot),
       };
-      const [rawPreferences, rawSummaries, crossSessionRaw] = await Promise.all(
-        [
-          this.contextMemory.listActivePreferences({
-            actorId: identity.actorId,
-            orgId: identity.orgId,
-            projectId: identity.projectId,
-          }),
-          shouldInvalidate
-            ? Promise.resolve([])
-            : this.contextMemory.listActiveSummaries(sessionId, 8, source),
-          !shouldInvalidate &&
-          typeof this.contextMemory.listProjectCrossSessionSummaries ===
-            'function'
-            ? this.contextMemory
-                .listProjectCrossSessionSummaries({
-                  ...source,
-                  excludeSessionId: sessionId,
-                  limit: 24,
-                })
-                .catch(() => [])
-            : Promise.resolve([]),
-        ],
-      );
+      const [rawPreferences, rawSummaries, priorSessions] = await Promise.all([
+        this.contextMemory.listActivePreferences({
+          actorId: identity.actorId,
+          orgId: identity.orgId,
+          projectId: identity.projectId,
+        }),
+        shouldInvalidate
+          ? Promise.resolve([])
+          : this.contextMemory.listActiveSummaries(sessionId, 8, source),
+        !shouldInvalidate &&
+        typeof this.contextMemory.listProjectCrossSessionSummaries ===
+          'function'
+          ? this.contextMemory
+              .listProjectCrossSessionSummaries({
+                ...source,
+                excludeSessionId: sessionId,
+                limit: 24,
+              })
+              .catch(() => [])
+          : Promise.resolve([]),
+      ]);
 
       // Resolve project > actor precedence for same preference key.
       const effectivePrefs = resolveEffectivePreferences(rawPreferences);
@@ -163,6 +165,8 @@ export class ContextMemorySnapshotService {
         }
       }
 
+      // The store returns newest first. Legacy free-text summaries have no decisions.
+      const crossSessionRaw = priorSessions.filter(row => row.hasDecisions);
       let crossSessionMemories: CrossSessionMemorySlice[] = [];
       if (crossSessionRaw.length > 0 && query.trim().length > 0) {
         const crossById = new Map(
@@ -178,15 +182,30 @@ export class ContextMemorySnapshotService {
           createdAt: item.createdAt,
           hasDecisions: item.hasDecisions,
         }));
-        const crossHits = rankMemories({
-          identity,
-          query,
-          documents: crossDocs,
-          limit: 3,
-          rankWithDecay: true,
-        });
+        // A roll-up of older turns can be written after the latest interval.
+        const latest = crossSessionRaw.reduce((best, row) =>
+          row.sessionId === best.sessionId && row.throughSeq > best.throughSeq
+            ? row
+            : best,
+        );
+        const subject = query
+          .trim()
+          .match(/^(?:请)?继续上次的(.+?)[。！？?!]*$/u)?.[1];
+        const exact = subject
+          ? crossDocs.filter(doc => doc.text.includes(subject))
+          : [];
+        const resume = resumePrevious.test(query.trim());
+        const crossHits = resume
+          ? [{id: `sum:${latest.id}`, score: 0}]
+          : rankMemories({
+              identity,
+              query: exact.length ? subject! : query,
+              documents: exact.length ? exact : crossDocs,
+              limit: 3,
+              rankWithDecay: true,
+            });
         crossSessionMemories = crossHits
-          .filter(hit => hit.score >= 0.25)
+          .filter(hit => resume || hit.score >= 0.25)
           .map((hit): CrossSessionMemorySlice | undefined => {
             const rec = crossById.get(hit.id);
             if (!rec) return undefined;
