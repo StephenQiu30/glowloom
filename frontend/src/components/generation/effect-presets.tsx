@@ -2,7 +2,8 @@
 
 import { useState } from "react";
 import Image from "next/image";
-import { Aperture } from "lucide-react";
+import styles from "./effect-presets.module.css";
+import { Aperture, Camera, Focus, ScanEye } from "lucide-react";
 import type { Editor } from "@tiptap/core";
 import { Button } from "@/components/ui/button";
 import {
@@ -32,6 +33,42 @@ const groups: Record<string, Key[]> = {
   配色: ["配色"],
   风格: ["风格"],
 };
+const icons = { 相机: Camera, 镜头: ScanEye, 焦距: Focus, 光圈: Aperture };
+const tones = [
+  "91a9ba f2ebd9",
+  "b8dcc8 fcf4dc",
+  "ef9fb5 84cbbc",
+  "e5b762 807065",
+  "437d85 e1a24d",
+  "65a4c7 f3d891",
+  "a5673d f2cf92",
+  "914139 efce8e",
+  "9362b5 68d2cf",
+  "dfb26b fbf0bb",
+  "914721 e9ae56",
+  "aa3733 698659",
+  "124639 eac678",
+  "73806b b75038",
+  "79a2ad d6e3e1",
+  "093d36 52fca3",
+  "718497 bdcfda",
+  "f4db92 78bce2",
+  "107e91 fa903e",
+  "dc2773 1f9cbe",
+  "064f66 1ca6ac",
+  "143685 85b7fe",
+  "101524 455467",
+  "730e18 f05d57",
+  "972540 81718a",
+  "273763 9aacc6",
+  "151515 e3e3e3",
+];
+function palette(value?: string) {
+  const tone = tones[choices.配色.split(" ").indexOf(value ?? "")];
+  if (!tone) return;
+  const [a, b] = tone.split(" ");
+  return `linear-gradient(120deg, #${a}, #${b})`;
+}
 const prefix = "效果预设：";
 
 function current(editor: Editor) {
@@ -98,10 +135,10 @@ export function EffectPresets({
           效果预设
         </ComposerToolbarButton>
       </DialogTrigger>
-      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-3xl">
+      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-[800px] sm:p-6">
         <DialogTitle className="sr-only">效果预设</DialogTitle>
-        <Tabs defaultValue="相机" className="gap-4">
-          <TabsList>
+        <Tabs defaultValue="相机" className="min-w-0 gap-4">
+          <TabsList className="h-9">
             {Object.keys(groups).map((name) => (
               <TabsTrigger key={name} value={name}>
                 {name}
@@ -111,23 +148,70 @@ export function EffectPresets({
           <div className="relative mx-auto aspect-video w-full max-w-xs overflow-hidden rounded-xl">
             <Image
               fill
-              sizes="320px"
+              unoptimized
               src="/design/butterfly-a86a055c.jpeg"
               alt="构图示意"
-              className="object-cover"
+              className="object-cover transition-transform"
               style={{
                 filter:
-                  picked.相机 === "黑白纪实" || picked.配色 === "黑白纪实色调"
-                    ? "grayscale(1)"
-                    : picked.镜头 === "暖调复古镜头"
+                  [
+                    picked.相机 === "黑白纪实" || picked.配色 === "黑白纪实色调"
+                      ? "grayscale(1)"
+                      : "",
+                    picked.相机 === "电影胶片"
+                      ? "contrast(1.22) saturate(.85)"
+                      : picked.相机 === "现代数字"
+                        ? "saturate(1.2)"
+                        : picked.相机 === "纪实胶片"
+                          ? "sepia(.28)"
+                          : picked.相机 === "VHS磁带"
+                            ? "contrast(.83) blur(.7px)"
+                            : picked.相机 === "Y2K卡片机"
+                              ? "brightness(1.2) contrast(1.1)"
+                              : "",
+                    picked.镜头 === "暖调复古镜头"
                       ? "sepia(.6)"
-                      : "none",
+                      : picked.镜头 === "黑柔滤镜镜头"
+                        ? "blur(1px)"
+                        : picked.镜头 === "干净锐利镜头"
+                          ? "contrast(1.15)"
+                          : "",
+                    picked.光圈 === "f11深景深" ? "contrast(1.08)" : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" ") || "none",
                 transform:
                   "scale(" +
-                  Math.max(1, parseInt(picked.焦距 || "24") / 35) +
+                  Math.max(1, Math.sqrt(parseInt(picked.焦距 || "24") / 24)) +
                   ")",
+                borderRadius:
+                  picked.镜头 === "鱼眼广角镜头" ? "50%" : undefined,
               }}
             />
+            {picked.配色 && picked.配色 !== "黑白纪实色调" && (
+              <span
+                className="absolute inset-0 opacity-60 mix-blend-color"
+                style={{ background: palette(picked.配色) }}
+              />
+            )}
+            {picked.镜头 === "漏光镜头" && (
+              <span className="absolute inset-0 bg-linear-to-r from-orange-300/70 to-transparent" />
+            )}
+            {picked.镜头 === "银幕电影镜头" && (
+              <span className="absolute inset-0 border-y-[20px] border-black" />
+            )}
+            {picked.光圈?.startsWith("f1.4") ||
+            picked.光圈?.startsWith("f4") ? (
+              <span
+                className="absolute inset-0"
+                style={{
+                  backdropFilter: picked.光圈.startsWith("f4")
+                    ? "blur(2px)"
+                    : "blur(5px)",
+                  maskImage: "radial-gradient(transparent 25%,black 75%)",
+                }}
+              />
+            ) : null}
           </div>
           {Object.entries(groups).map(([name, keys]) => (
             <TabsContent key={name} value={name}>
@@ -142,6 +226,7 @@ export function EffectPresets({
                       {key}
                     </FieldLabel>
                     <ToggleGroup
+                      spacing={2}
                       type="single"
                       orientation={name === "相机" ? "vertical" : "horizontal"}
                       aria-label={key}
@@ -155,22 +240,48 @@ export function EffectPresets({
                       }}
                       className={
                         name === "相机"
-                          ? "max-h-52 w-full justify-start overflow-y-auto"
-                          : "grid max-h-60 w-full grid-cols-2 overflow-y-auto sm:grid-cols-4"
+                          ? styles.wheel +
+                            " w-full justify-start overflow-y-auto"
+                          : styles.options +
+                            " grid max-h-60 w-full grid-cols-2 overflow-y-auto sm:grid-cols-4"
                       }
                     >
-                      <ToggleGroupItem value="默认" className="w-full">
-                        {name === "相机" ? "自动" : "空"}
-                      </ToggleGroupItem>
-                      {choices[key].split(" ").map((v) => (
-                        <ToggleGroupItem
-                          key={v}
-                          value={v}
-                          className="w-full shrink-0 text-xs"
-                        >
-                          {v}
-                        </ToggleGroupItem>
-                      ))}
+                      {["默认", ...choices[key].split(" ")].map((v) => {
+                        const Icon =
+                          key === "配色" || key === "风格" ? null : icons[key];
+                        return (
+                          <ToggleGroupItem
+                            key={v}
+                            value={v}
+                            className="w-full shrink-0 text-xs"
+                            ref={(el) => {
+                              if (
+                                el &&
+                                Icon &&
+                                v === (picked[key] || "默认") &&
+                                el.parentElement
+                              ) {
+                                const list = el.parentElement;
+                                list.scrollTop +=
+                                  el.getBoundingClientRect().top -
+                                  list.getBoundingClientRect().top -
+                                  (list.clientHeight - el.clientHeight) / 2;
+                              }
+                            }}
+                          >
+                            {Icon && (
+                              <Icon className="size-6" aria-hidden="true" />
+                            )}
+                            {key === "配色" && v !== "默认" && (
+                              <span
+                                className="h-3 w-16 rounded-full"
+                                style={{ background: palette(v) }}
+                              />
+                            )}
+                            {v === "默认" ? (Icon ? "自动" : "空") : v}
+                          </ToggleGroupItem>
+                        );
+                      })}
                     </ToggleGroup>
                   </Field>
                 ))}
@@ -179,10 +290,10 @@ export function EffectPresets({
           ))}
         </Tabs>
         <DialogFooter className="items-center">
-          <DialogDescription className="mr-auto">
+          <DialogDescription className="mr-auto min-w-0 break-words">
             {selection ? "写入提示词 · " + selection : "使用默认效果"}
           </DialogDescription>
-          <Button disabled={disabled} onClick={apply}>
+          <Button className="min-w-20" disabled={disabled} onClick={apply}>
             确认
           </Button>
         </DialogFooter>
