@@ -14,6 +14,10 @@ export const characterRelations: Record<string, string> = {
   betrays: "背叛",
   deceives: "欺骗",
   protects: "保护",
+  shield_motive: "为其掩护",
+  revenge_motive: "为其复仇",
+  impersonates: "冒充",
+  identity_reveal: "身份揭晓为",
 };
 export const relations = {
   ...characterRelations,

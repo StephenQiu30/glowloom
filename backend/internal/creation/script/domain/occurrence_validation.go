@@ -43,7 +43,7 @@ func (idx SubjectIndex) validRelation(f OccurrenceDecision) bool {
 		return f.ObjectID == nil
 	case "voice":
 		return f.Kind == "character" && f.ObjectID == nil
-	case "parent_of", "siblings", "spouse", "allies", "opposes", "betrays", "deceives", "protects":
+	case "parent_of", "siblings", "spouse", "allies", "opposes", "betrays", "deceives", "protects", "shield_motive", "revenge_motive", "impersonates", "identity_reveal":
 		return f.Kind == "character" && f.ObjectID != nil && *f.ObjectID != f.SubjectID && idx.Entries[*f.ObjectID].Kind == "character"
 	case "holds", "uses", "hands_over", "learns":
 		if f.Kind != "character" || f.ObjectID == nil || *f.ObjectID == f.SubjectID {

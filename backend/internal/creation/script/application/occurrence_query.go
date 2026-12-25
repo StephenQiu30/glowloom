@@ -108,7 +108,7 @@ func (q OccurrenceQuery) valid() bool {
 	if q.Queue && (q.Timeline || q.SubjectID != nil || q.Relation != "" || q.Narrative != "") {
 		return false
 	}
-	return slices.Contains([]string{"", "visible", "voice", "mentioned", "holds", "uses", "hands_over", "learns", "parent_of", "siblings", "spouse", "allies", "opposes", "betrays", "deceives", "protects"}, q.Relation) && slices.Contains([]string{"", "present", "flashback", "dream", "plan"}, q.Narrative)
+	return slices.Contains([]string{"", "visible", "voice", "mentioned", "holds", "uses", "hands_over", "learns", "parent_of", "siblings", "spouse", "allies", "opposes", "betrays", "deceives", "protects", "shield_motive", "revenge_motive", "impersonates", "identity_reveal"}, q.Relation) && slices.Contains([]string{"", "present", "flashback", "dream", "plan"}, q.Narrative)
 }
 func (q OccurrenceQuery) cursor(revision string, n int) string {
 	q.Cursor = ""

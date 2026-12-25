@@ -85,7 +85,7 @@ func TestStoryFromAdoptedManuscript(t *testing.T) {
 	_, in := sourceCommand()
 	in.ProjectID = pid
 	in.Sources[0].Status = domain.SourceStatusReady
-	episodes := []string{"💍林青握住戒指。\n林青与小雨结盟。\n", "第一场 闪回\n小雨拿起戒指。\n", "林青把戒指交给小雨。\n小雨背叛林青。"}
+	episodes := []string{"💍林青握住戒指。\n林青与小雨结盟。\n林青假扮小雨。\n", "第一场 闪回\n小雨拿起戒指。\n", "林青把戒指交给小雨。\n小雨背叛林青。\n林青推门。\n她原来就是小雨。"}
 	text := strings.Join(episodes, "")
 	in.Sources[0].Document.Content[0].Content[0].Text = text
 	saved, err := sources.Write(ctx, actor, in)
@@ -122,6 +122,20 @@ func TestStoryFromAdoptedManuscript(t *testing.T) {
 	page, err = store.Occurrences(ctx, actor, pid, query)
 	require.NoError(t, err)
 	require.Empty(t, page.Items)
+	query.Relation = "identity_reveal"
+	page, err = store.Occurrences(ctx, actor, pid, query)
+	require.NoError(t, err)
+	require.Empty(t, page.Items)
+	query.ThroughEpisode = nil
+	page, err = store.Occurrences(ctx, actor, pid, query)
+	require.NoError(t, err)
+	require.Len(t, page.Items, 1)
+	reveal := page.Items[0]
+	require.Len(t, reveal.Evidence, 2)
+	require.Equal(t, "林青推门。", reveal.Evidence[1].Quote.Text)
+	require.NotNil(t, reveal.Previous)
+	require.Equal(t, "impersonates", reveal.Previous.Relation)
+	require.Equal(t, 1, reveal.Previous.EpisodeNo)
 	ring := ids["戒指"]
 	query = app.OccurrenceQuery{Timeline: true, SubjectID: &ring, Narrative: "present", Limit: 1}
 	page, err = store.Occurrences(ctx, actor, pid, query)
@@ -140,4 +154,51 @@ func TestStoryFromAdoptedManuscript(t *testing.T) {
 	other, _ := scriptActorProject(t, owner)
 	_, err = store.Occurrences(ctx, scriptActor(other), pid, query)
 	require.Error(t, err)
+}
+
+func TestStorySemanticEvidence(t *testing.T) {
+	a, b := uuid.New(), uuid.New()
+	idx, err := domain.IndexSubjects([]domain.SceneSubject{{ID: a, Name: "林青", Kind: "character", VersionID: uuid.New()}, {ID: b, Name: "小雨", Kind: "character", VersionID: uuid.New()}})
+	require.NoError(t, err)
+	inline := domain.SceneLine{Key: uuid.New(), Type: "action", Text: "林青推门。她替小雨顶罪。"}
+	same := idx.Suggestions([]domain.SceneLine{inline}, domain.SceneDecision{})
+	require.Len(t, same, 2)
+	require.Equal(t, "shield_motive", same[0].Relation)
+	require.Len(t, same[0].Quotes, 2)
+	for _, q := range same[0].Quotes {
+		require.True(t, inline.CheckQuote(q))
+	}
+	for _, tc := range []struct {
+		context, text, relation string
+		subject                 uuid.UUID
+	}{
+		{"林青推门。", "她替小雨扛下罪名。", "shield_motive", a},
+		{"林青与小雨对视。", "后者为了给前者报仇，放弃逃亡。", "revenge_motive", b},
+		{"林青与小雨对视。", "她替小雨扛下罪名。", "", uuid.Nil},
+		{"林青推门。", "她原来就是小雨。", "identity_reveal", a},
+		{"", "林青假扮小雨。", "impersonates", a},
+		{"", "林青并不是小雨。", "identity_reveal", a},
+		{"", "传闻林青就是小雨。", "", uuid.Nil},
+		{"", "林青假装保护小雨。", "", uuid.Nil},
+	} {
+		lines := []domain.SceneLine{{Key: uuid.New(), Type: "action", Text: tc.context}, {Key: uuid.New(), Type: "action", Text: tc.text}}
+		facts := idx.Suggestions(lines, domain.SceneDecision{})
+		found := false
+		for _, f := range facts {
+			if f.ObjectID == nil {
+				continue
+			}
+			require.Equal(t, tc.relation, f.Relation, tc.text)
+			require.Equal(t, tc.subject, f.SubjectID)
+			if tc.context != "" {
+				require.Len(t, f.Quotes, 2)
+				require.Equal(t, tc.context, f.Quotes[1].Text)
+			}
+			if strings.Contains(tc.text, "并不是") {
+				require.Equal(t, "negative", f.Polarity)
+			}
+			found = true
+		}
+		require.Equal(t, tc.relation != "", found, tc.text)
+	}
 }

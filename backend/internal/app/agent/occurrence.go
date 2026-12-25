@@ -19,7 +19,7 @@ import (
 
 // The same search capability has a structured mode. It cannot list rejected
 // matches, edit reviews or combine a ranked search with an exhaustive query.
-const occurrenceSchema = `{"type":"object","properties":{"timeline":{"type":"boolean"},"subject_id":{"type":"string","format":"uuid"},"episode_id":{"type":"string","format":"uuid"},"scene_key":{"type":"string","format":"uuid"},"relation":{"type":"string","enum":["visible","voice","mentioned","uses","holds","hands_over","learns","parent_of", "siblings", "spouse", "allies", "opposes", "betrays", "deceives", "protects"]},"narrative":{"type":"string","enum":["present","flashback","dream","plan"]},"through_episode":{"type":"string","format":"uuid"},"through_scene":{"type":"string","format":"uuid"},"cursor":{"type":"string","maxLength":160},"limit":{"type":"integer","minimum":1,"maximum":8}},"additionalProperties":false}`
+const occurrenceSchema = `{"type":"object","properties":{"timeline":{"type":"boolean"},"subject_id":{"type":"string","format":"uuid"},"episode_id":{"type":"string","format":"uuid"},"scene_key":{"type":"string","format":"uuid"},"relation":{"type":"string","enum":["visible","voice","mentioned","uses","holds","hands_over","learns","parent_of", "siblings", "spouse", "allies", "opposes", "betrays", "deceives", "protects","shield_motive","revenge_motive","impersonates","identity_reveal"]},"narrative":{"type":"string","enum":["present","flashback","dream","plan"]},"through_episode":{"type":"string","format":"uuid"},"through_scene":{"type":"string","format":"uuid"},"cursor":{"type":"string","maxLength":160},"limit":{"type":"integer","minimum":1,"maximum":8}},"additionalProperties":false}`
 
 type evidenceLookup struct {
 	evidence.Query

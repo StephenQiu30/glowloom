@@ -43,7 +43,7 @@ CREATE TABLE script.scene_occurrence (
     ordinal integer NOT NULL CHECK(ordinal>0),
     kind text NOT NULL CHECK(kind IN ('character','prop','location')),
     subject_id uuid NOT NULL,
-    relation text NOT NULL CHECK(relation IN ('visible','voice','mentioned','uses','holds','hands_over','learns','parent_of','siblings','spouse','allies','opposes','betrays','deceives','protects')),
+    relation text NOT NULL CHECK(relation IN ('visible','voice','mentioned','uses','holds','hands_over','learns','parent_of','siblings','spouse','allies','opposes','betrays','deceives','protects','shield_motive','revenge_motive','impersonates','identity_reveal')),
     object_id uuid,
     polarity text NOT NULL CHECK(polarity IN ('positive','negative')),
     narrative text NOT NULL CHECK(narrative IN ('present','flashback','dream','plan')),
@@ -59,7 +59,7 @@ CREATE INDEX scene_occurrence_object ON script.scene_occurrence(object_id,review
 -- governed heads and the last human correction remain current.
 CREATE VIEW script.occurrence_revision WITH (security_invoker=true) AS
 SELECT p.org_id,p.project_id,p.adopted_version_id,
-    encode(sha256(convert_to(jsonb_build_array('scene-review-v1','story-track-v1',p.adopted_version_id,
+    encode(sha256(convert_to(jsonb_build_array('scene-review-v1','story-track-v2',p.adopted_version_id,
       (SELECT i.ready FROM workspace.script_evidence_index i WHERE i.project_id=p.project_id AND i.version_id=p.adopted_version_id AND i.ready),
       (SELECT count(*) FROM script.episode_analysis a JOIN workspace.script_evidence_index i USING(project_id,version_id)
          WHERE a.project_id=p.project_id AND a.version_id=p.adopted_version_id AND i.ready),

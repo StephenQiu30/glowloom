@@ -61,14 +61,16 @@ func (s *chapterStudio) sheet(t *testing.T, i int) script.ReviewSheet {
 }
 func (s *chapterStudio) setupChapters(t *testing.T) {
 	t.Helper()
+	s.setupScript(t, true, "第一场 站台\n阿禾放下行李箱，扣子是红色。\n", "第一场 车厢内\n阿禾提起同一只行李箱，扣子是银色。")
+}
+func (s *chapterStudio) setupScript(t *testing.T, verifyProp bool, a, b string) {
+	t.Helper()
 	post := func(path string, body, out any) { s.request(t, path, body, out, 200) }
 	var prop bible.Receipt
 	post("/bible/prop", map[string]any{"expected_revision": 0, "prop": map[string]string{"name": "行李箱", "description": "铜扣红箱"}}, &prop)
 	post("/bible/prop/"+prop.EntryID.String()+"/confirm", map[string]any{"expected_revision": prop.Revision}, &prop)
 	s.prop = prop.EntryID
 	s.propVersion = prop.VersionID
-	a := "第一场 站台\n阿禾放下行李箱，扣子是红色。\n"
-	b := "第一场 车厢内\n阿禾提起同一只行李箱，扣子是银色。"
 	var source script.SourceReceipt
 	post("/script-sources", map[string]any{"expected_revision": 0, "rights_confirmed": true, "source_kind": "chapter", "title": "回程", "status": "ready", "document": episodeDocument(a + b), "provenance": map[string]any{}}, &source)
 	var view script.EpisodeView
@@ -90,7 +92,11 @@ func (s *chapterStudio) setupChapters(t *testing.T) {
 	post("/script-versions/"+source.VersionID.String()+"/adopt", map[string]any{"expected_revision": split.ScriptRevision, "expected_split_revision": split.SplitRevision}, &adopted)
 	for i := range s.episodes {
 		c := s.inventory(t, i)
-		require.Len(t, c.Choices, 2)
+		want := 2
+		if !verifyProp && i == 1 {
+			want = 3
+		}
+		require.Len(t, c.Choices, want)
 		require.Equal(t, "heading", c.Choices[0].Type)
 		require.Equal(t, "action", c.Choices[1].Type)
 		bad := c
@@ -105,6 +111,9 @@ func (s *chapterStudio) setupChapters(t *testing.T) {
 		bad.Choices[1].Type = "voiceover"
 		s.request(t, "/script-occurrences/inventory/confirm-lines", bad, nil, 409)
 		s.assemblies = append(s.assemblies, c)
+		if !verifyProp {
+			continue
+		}
 		sheet := s.sheet(t, i)
 		require.Len(t, sheet.Hits, 1)
 		require.Len(t, sheet.Lines, 2)
@@ -255,6 +264,14 @@ func TestStudioBookAcrossSessions(t *testing.T) {
 }
 
 func TestStorySuggestionsAcrossSessions(t *testing.T) {
+	t.Run("rejection", func(t *testing.T) { checkStoryMemory(t, false) })
+	t.Run("identity", func(t *testing.T) { checkStoryMemory(t, true) })
+}
+func checkStoryMemory(t *testing.T, identity bool) {
+	relation, goal, episode := "holds", "检查第一集的道具流转", 0
+	if identity {
+		relation, goal, episode = "identity_reveal", "第二集她的真实身份是谁", 1
+	}
 	var s chapterStudio
 	var calls atomic.Int32
 	model := func(_ context.Context, _ domain.Scope, _ uuid.UUID, raw json.RawMessage, _ int64) (domain.CallResult, error) {
@@ -265,7 +282,7 @@ func TestStorySuggestionsAcrossSessions(t *testing.T) {
 		step := calls.Add(1)
 		reply := map[string]any{"model_key": "boundary-fixture", "output": "", "stop_reason": "stop", "usage": map[string]int{"input_tokens": 5, "output_tokens": 3}}
 		if step%2 == 1 {
-			reply["tool_calls"] = []any{map[string]any{"id": fmt.Sprintf("story-%d", step), "name": "glowloom_" + evidence.SearchTool, "arguments": map[string]any{"occurrences": map[string]any{"timeline": true, "relation": "holds", "through_episode": s.episodes[0].ID}}}}
+			reply["tool_calls"] = []any{map[string]any{"id": fmt.Sprintf("story-%d", step), "name": "glowloom_" + evidence.SearchTool, "arguments": map[string]any{"occurrences": map[string]any{"timeline": true, "relation": relation, "through_episode": s.episodes[episode].ID}}}}
 			reply["stop_reason"] = "tool_use"
 		} else {
 			var result struct {
@@ -275,12 +292,19 @@ func TestStorySuggestionsAcrossSessions(t *testing.T) {
 			if err := json.Unmarshal(input.toolResult(), &result); err != nil || result.Occurrences.Revision == "" {
 				return domain.CallResult{}, fmt.Errorf("missing timeline: %.230s", input.toolResult())
 			}
-			if step == 2 {
+			switch {
+			case identity:
+				items := result.Occurrences.Items
+				if len(items) != 1 || len(items[0].Evidence) != 2 || items[0].Automatic != (step == 2) || items[0].Object == nil || items[0].Object.Name != "小雨" {
+					return domain.CallResult{}, fmt.Errorf("identity decision or evidence lost: %.300s", input.toolResult())
+				}
+				reply["output"] = "第二集有两处身份线索。"
+			case step == 2:
 				if len(result.Items) != 1 || len(result.Occurrences.Items) != 1 || !result.Occurrences.Items[0].Automatic || result.Occurrences.Items[0].Polarity != "negative" {
 					return domain.CallResult{}, fmt.Errorf("expected provisional release: %.300s", input.toolResult())
 				}
 				reply["output"] = "放下行李箱的动作还需核对。"
-			} else {
+			default:
 				if len(result.Items) != 0 || len(result.Occurrences.Items) != 0 {
 					return domain.CallResult{}, fmt.Errorf("rejected inference resurfaced")
 				}
@@ -291,28 +315,38 @@ func TestStorySuggestionsAcrossSessions(t *testing.T) {
 		return domain.CallResult{Status: domain.CallStatusCompleted, Result: data}, err
 	}
 	s.episodeStudio = openCreativeStudio(t, true, model)
-	s.setupChapters(t)
-	var character bible.Receipt
-	s.request(t, "/bible/character", map[string]any{"expected_revision": 0, "character": map[string]string{"name": "阿禾"}}, &character, 200)
-	s.request(t, "/bible/character/"+character.EntryID.String()+"/confirm", map[string]any{"expected_revision": character.Revision}, &character, 200)
+	names := []string{"阿禾"}
+	if identity {
+		s.setupScript(t, false, "第一场 站台\n阿禾假扮小雨。\n", "第一场 车厢内\n阿禾推门。\n她原来就是小雨。")
+		names = append(names, "小雨")
+	} else {
+		s.setupChapters(t)
+	}
+	for _, name := range names {
+		var character bible.Receipt
+		s.request(t, "/bible/character", map[string]any{"expected_revision": 0, "character": map[string]string{"name": name}}, &character, 200)
+		s.request(t, "/bible/character/"+character.EntryID.String()+"/confirm", map[string]any{"expected_revision": character.Revision}, &character, 200)
+	}
 	for turn := range 2 {
 		var session runtimeclient.SessionView
-		s.request(t, "/agent/sessions", map[string]any{"request_id": uuid.NewString(), "title": "道具流转", "canvas_id": s.canvas}, &session, 201)
+		s.request(t, "/agent/sessions", map[string]any{"request_id": uuid.NewString(), "title": goal, "canvas_id": s.canvas}, &session, 201)
 		path := "/agent/sessions/" + session.Id + "/runs"
 		var run runtimeclient.AcceptedRun
-		s.request(t, path, map[string]any{"request_id": uuid.NewString(), "input": boundaryDraft("检查第一集的道具流转"), "expected_execution_revision": 0, "budget_micros": 1000000, "manifest": map[string]any{"model_key": "boundary-fixture", "studio_context": map[string]any{}}}, &run, 202)
+		s.request(t, path, map[string]any{"request_id": uuid.NewString(), "input": boundaryDraft(goal), "expected_execution_revision": 0, "budget_micros": 1000000, "manifest": map[string]any{"model_key": "boundary-fixture", "studio_context": map[string]any{}}}, &run, 202)
 		waitState(t, s.public.Client(), s.public.URL+"/api/projects/"+s.project.String()+path+"/"+run.RootRunId, "completed")
 		if turn == 0 {
-			sheet := s.sheet(t, 0)
+			sheet := s.sheet(t, episode)
 			require.NotEmpty(t, sheet.Suggestions)
 			for _, f := range sheet.Suggestions {
-				if f.Relation == "holds" {
-					f.Rejected = true
+				if f.Relation == relation {
+					f.Rejected = !identity
 					sheet.Decision.Facts = append(sheet.Decision.Facts, f)
 				}
 			}
 			require.Len(t, sheet.Decision.Facts, 1)
-			sheet.Decision.Reviewed = []uuid.UUID{sheet.Lines[1].Key}
+			for _, q := range sheet.Decision.Facts[0].Quotes {
+				sheet.Decision.Reviewed = append(sheet.Decision.Reviewed, q.LineKey)
+			}
 			s.request(t, "/script-occurrences/decisions", script.ReviewCommand{Key: uuid.New(), ExpectedRevision: sheet.Revision, StructureID: sheet.Position.StructureID, SceneKey: sheet.Position.SceneKey, Decision: sheet.Decision}, nil, 200)
 		}
 	}

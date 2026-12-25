@@ -409,6 +409,14 @@ function ReviewBody({
                   >
                     <span className="min-w-0 flex-1 wrap-anywhere">
                       待核对 · {factLabel(f, subjects)}
+                      {f.quotes?.slice(1).map((q) => (
+                        <span
+                          key={q.line_key}
+                          className="block text-muted-foreground"
+                        >
+                          指代依据 · {q.text}
+                        </span>
+                      ))}
                     </span>
                     {writable &&
                       [false, true].map((rejected) => (
@@ -419,8 +427,15 @@ function ReviewBody({
                           disabled={submit.locked}
                           onClick={() => {
                             setFacts(recordFact(facts, { ...f, rejected }));
-                            if (!checked.includes(key))
-                              setChecked([...checked, key]);
+                            setChecked([
+                              ...new Set([
+                                ...checked,
+                                key,
+                                ...(f.quotes ?? []).flatMap((q) =>
+                                  q.line_key ? [q.line_key] : [],
+                                ),
+                              ]),
+                            ]);
                             if (!rejected) setEmpty(false);
                           }}
                         >

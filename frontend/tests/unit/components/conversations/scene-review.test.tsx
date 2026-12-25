@@ -241,3 +241,40 @@ it("跨集变化显示前次线索，不把未分场建议当作已确认出场"
   expect(screen.queryByText(/第 0 场/)).toBeNull();
   expect(screen.queryByText("核对原文")).toBeNull();
 });
+
+it("采纳身份揭晓时保留代词和先行词的两处证据", async () => {
+  const prior = { key: "a", text: "青岚推门。", type: "action" };
+  const current = { key: "b", text: "她原来就是小雨。", type: "action" };
+  const quotes = [current, prior].map((l) => proofText(l, "text", 0, l.text));
+  occurrence.getScriptOccurrenceSheet.mockResolvedValue({
+    ...sheet,
+    lines: [lines[0], prior, current],
+    subjects: [
+      ...sheet.subjects,
+      { kind: "character", id: "rain", name: "小雨" },
+    ],
+    suggestions: [
+      {
+        kind: "character",
+        subject_id: "sister",
+        object_id: "rain",
+        relation: "identity_reveal",
+        polarity: "positive",
+        narrative: "present",
+        quotes,
+      },
+    ],
+  });
+  occurrence.decideScriptOccurrences.mockResolvedValue({ review_revision: 1 });
+  render(<SceneOccurrences pid="project" writable />);
+  fireEvent.click(await screen.findByRole("button", { name: /第 1 集/ }));
+  await screen.findByText(/指代依据 · 青岚推门/);
+  fireEvent.click(screen.getByRole("button", { name: "采纳" }));
+  fireEvent.click(screen.getByRole("button", { name: "保存进度" }));
+  await waitFor(() =>
+    expect(occurrence.decideScriptOccurrences).toHaveBeenCalled(),
+  );
+  const decision = occurrence.decideScriptOccurrences.mock.calls[0][1].decision;
+  expect(decision.reviewed.sort()).toEqual(["a", "b"]);
+  expect(decision.facts[0].quotes).toEqual(quotes);
+});

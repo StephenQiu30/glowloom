@@ -66,6 +66,11 @@ func startsWithAny(text string, words ...string) bool {
 // Suggestions binds explicit cues to the current edition's stable identities.
 // Nothing here writes a review, allocates a new subject or establishes coverage.
 func (idx SubjectIndex) Suggestions(lines []SceneLine, decided SceneDecision) []OccurrenceDecision {
+	return idx.SuggestionsAfter(lines, decided, SceneLine{}, SceneLine{})
+}
+
+// SuggestionsAfter also accepts the preceding action when reading a passage at a time.
+func (idx SubjectIndex) SuggestionsAfter(lines []SceneLine, decided SceneDecision, prior, heading SceneLine) []OccurrenceDecision {
 	if decided.Status == "verified" || decided.Status == "failed" {
 		return nil
 	}
@@ -78,12 +83,15 @@ func (idx SubjectIndex) Suggestions(lines []SceneLine, decided SceneDecision) []
 		}
 		seen[k] = true
 	}
-	frame := "present"
+	frame := storyFrame(heading.Text, "present")
 	for _, line := range lines {
 		if line.Type == "heading" {
 			frame = storyFrame(line.Text, "present")
+			prior = SceneLine{}
 			continue
 		}
+		before := prior
+		prior = line
 		if slices.Contains(decided.Reviewed, line.Key) {
 			continue
 		}
@@ -116,6 +124,13 @@ func (idx SubjectIndex) Suggestions(lines []SceneLine, decided SceneDecision) []
 			}
 		}
 		names := idx.storyNames(line)
+		for _, r := range idx.interpretActions(line, before, names, frame) {
+			count := len(out)
+			add(r.actor, r.kind, r.target.ID, r.polarity, r.proof)
+			if len(out) > count && r.context {
+				out[count].Quotes = append(out[count].Quotes, r.antecedent)
+			}
+		}
 		if len(names) == 0 {
 			continue
 		}

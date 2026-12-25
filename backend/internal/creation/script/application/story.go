@@ -44,6 +44,10 @@ func (track storyTrack) advance(pos ScenePosition, f domain.OccurrenceDecision, 
 		if key.left.String() > key.right.String() {
 			key.left, key.right = key.right, key.left
 		}
+	case "shield_motive", "revenge_motive":
+		key.kind = "motive"
+	case "impersonates", "identity_reveal":
+		key.kind = "identity"
 	case "parent_of", "learns", "protects", "deceives":
 	default:
 		return nil
@@ -68,19 +72,23 @@ type StoryLine struct {
 func (b *ReviewBook) unstructured(ep ReviewEpisode, q OccurrenceQuery, track storyTrack, take func() bool) []OccurrenceFact {
 	var items []OccurrenceFact
 	var heading domain.SceneLine
+	var prior StoryLine
 	for _, source := range ep.Raw {
 		line := source.Line
 		if line.Type == "heading" {
 			heading = line
+			prior = StoryLine{}
 			continue
 		}
-		for _, f := range b.Index.Suggestions([]domain.SceneLine{heading, line}, domain.SceneDecision{}) {
+		before := prior
+		prior = source
+		for _, f := range b.Index.SuggestionsAfter([]domain.SceneLine{line}, domain.SceneDecision{}, before.Line, heading) {
 			pos := ScenePosition{EpisodeID: ep.Head.ID, EpisodeNo: ep.Head.SeqNo, Title: ep.Head.Title, VersionNo: ep.Head.Revision, Status: "unstructured"}
 			prev := track.advance(pos, f, b.Index, true)
 			if !q.match(f) || !take() {
 				continue
 			}
-			fact := b.fact(pos, f, []domain.SceneLine{line})
+			fact := b.fact(pos, f, []domain.SceneLine{line, before.Line})
 			fact.Automatic = true
 			fact.Previous = prev
 			for i := range fact.Evidence {
@@ -88,6 +96,9 @@ func (b *ReviewBook) unstructured(ep ReviewEpisode, q OccurrenceQuery, track sto
 				proof.Kind = "episode_passage"
 				proof.ID = ep.Head.ID
 				proof.Part = source.Part
+				if proof.Quote.LineKey == before.Line.Key {
+					proof.Part = before.Part
+				}
 			}
 			items = append(items, fact)
 		}
@@ -114,12 +125,9 @@ func orderedStory(lines []domain.SceneLine, decided, proposed []domain.Occurrenc
 			if f.Rejected || len(f.Quotes) == 0 {
 				continue
 			}
+			// The first quote is the event. A secondary pronoun antecedent
+			// can precede other events and must not backdate the decision.
 			first := f.Quotes[0]
-			for _, q := range f.Quotes[1:] {
-				if order[q.LineKey] < order[first.LineKey] || q.LineKey == first.LineKey && q.Start < first.Start {
-					first = q
-				}
-			}
 			events = append(events, storyEvent{f, group == 1, order[first.LineKey], first.Start})
 		}
 	}

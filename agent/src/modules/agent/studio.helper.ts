@@ -110,13 +110,13 @@ export function studioDigest(raw: unknown) {
     ? receipt.data.result
     : snapshot.safeParse(value).data;
   return result
-    ? '当前授权范围的近期制作快照（仅本人，非全量）。已请求取消不代表已取消。需要详情时按 operation_id 回查 operation_task，禁止根据历史重发。analysis_candidates 仅为自动识别的场标、发言与动作行数量，不能当成已核对的事实。分集明细可能分页，核对进度不能证明剧情。source_index_pending 为真时原文索引尚未就绪，未命中不能判作不存在。全剧解析按 episode_id 顺序逐页读取 episode_passage，记录读到哪一集、哪一段；没有读完就明确标注范围。查人物出场、关系与道具流转时用 search_project_evidence 的 occurrences.timeline=true，按 through_episode 或 through_scene 限定截止位置并翻完分页。automatic 标记为待核对，previous 只指向前次记录，不能据交接推定所有权。回答人物、事件与连戏问题时查当前项目证据并回读原句，区分出镜、声音和提及，标明未核范围。\n' +
+    ? '当前授权范围的近期制作快照（仅本人，非全量）。已请求取消不代表已取消。需要详情时按 operation_id 回查 operation_task，禁止根据历史重发。analysis_candidates 仅为自动识别的场标、发言与动作行数量，不能当成已核对的事实。分集明细可能分页，核对进度不能证明剧情。source_index_pending 为真时原文索引尚未就绪，未命中不能判作不存在。全剧解析按 episode_id 顺序逐页读取 episode_passage，记录读到哪一集、哪一段；没有读完就明确标注范围。查人物出场、关系、动机、指代、身份与道具流转时用 search_project_evidence 的 occurrences.timeline=true，按 through_episode 或 through_scene 限定截止位置并翻完分页。分析隐含动机时回读行为、受益者和反证，列出其他合理解释。指代必须核对前文，歧义保留候选。impersonates 仅为冒充，identity_reveal 不合并人物，不可把后续揭晓提前用于早集。automatic 标记为待核对，previous 只指向前次记录，不能据交接推定所有权。回答人物、事件与连戏问题时查当前项目证据并回读原句，区分出镜、声音和提及，标明未核范围。\n' +
         JSON.stringify(result)
     : undefined;
 }
 
 export function needsStudioSnapshot(goal: string) {
-  return /^(?:请|帮我|我们)?(?:继续上次|接着上次|接着之前|接上次|延续上次)|(?:人物关系|角色关系|人物出场|角色出场|道具流转|谁拿着|谁持有|状态变化|全剧|整部剧|整本剧本|整个剧本|全本剧本|跨集|各集|每一集|全部分集|剧本解析|解析剧本|剧本核对|剧本拆解|拆解剧本)/u.test(
+  return /^(?:请|帮我|我们)?(?:继续上次|接着上次|接着之前|接上次|延续上次)|(?:动机|指代|前者|后者|真实身份|身份揭晓|假扮|冒充|到底是谁|为什么要|人物关系|角色关系|人物出场|角色出场|道具流转|谁拿着|谁持有|状态变化|全剧|整部剧|整本剧本|整个剧本|全本剧本|跨集|各集|每一集|全部分集|剧本解析|解析剧本|剧本核对|剧本拆解|拆解剧本)/u.test(
     goal.trim(),
   );
 }
