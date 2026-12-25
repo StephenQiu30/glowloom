@@ -2,11 +2,10 @@ package canvas_test
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"io"
-	"net"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"sync"
@@ -16,14 +15,12 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
-	"google.golang.org/grpc"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/adapter/runtimeclient"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
 	agentwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/agent"
 	canvasapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
 	canvasdomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/domain"
-	agentpb "github.com/StephenQiu30/glowloom-server/backend/internal/gen/agent"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/config"
 	"github.com/StephenQiu30/glowloom-server/backend/tests/agentfixture"
 	"github.com/StephenQiu30/glowloom-server/backend/tests/canvasfixture"
@@ -31,52 +28,42 @@ import (
 )
 
 type agentSessionTargetRuntime struct {
-	agentpb.UnimplementedAgentRuntimeServer
 	created atomic.Int32
 	records sync.Map
 }
 
-func (r *agentSessionTargetRuntime) CreateSession(_ context.Context, in *agentpb.CreateSessionRequest) (*agentpb.SessionPayloadResponse, error) {
+func (r *agentSessionTargetRuntime) create(w http.ResponseWriter, req *http.Request) {
+	var in runtimeclient.CreateSessionRequest
+	if err := json.NewDecoder(req.Body).Decode(&in); err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
 	r.created.Add(1)
-	identity := in.GetIdentity()
-	session := runtimeclient.SessionView{
-		Id: uuid.NewSHA1(uuid.NameSpaceOID, []byte(in.GetRequestId())).String(), ActorId: identity.GetActorId(),
-		OrgId: identity.GetOrgId(), ScopeId: identity.GetScopeId(), ProjectId: identity.GetProjectId(), Title: in.GetTitle(),
-	}
-	if canvasID := in.GetCanvasId(); canvasID != "" {
-		session.CanvasId = &canvasID
-	}
-	raw, err := json.Marshal(session)
-	if err != nil {
-		return nil, err
-	}
-	r.records.Store(session.Id, raw)
-	return &agentpb.SessionPayloadResponse{StatusCode: http.StatusCreated, PayloadJson: raw}, nil
+	session := runtimeclient.SessionView{Id: uuid.NewSHA1(uuid.NameSpaceOID, []byte(in.RequestId)).String(), ActorId: in.ActorId, OrgId: in.OrgId, ScopeId: in.ScopeId, ProjectId: in.ProjectId, Title: in.Title, CanvasId: in.CanvasId}
+	r.records.Store(session.Id, session)
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusCreated)
+	_ = json.NewEncoder(w).Encode(session)
 }
-
-func (r *agentSessionTargetRuntime) GetSession(_ context.Context, in *agentpb.GetSessionRequest) (*agentpb.SessionPayloadResponse, error) {
-	raw, ok := r.records.Load(in.GetSessionId())
+func (r *agentSessionTargetRuntime) get(w http.ResponseWriter, req *http.Request) {
+	session, ok := r.records.Load(req.PathValue("sid"))
 	if !ok {
-		return &agentpb.SessionPayloadResponse{StatusCode: http.StatusNotFound}, nil
+		w.WriteHeader(http.StatusNotFound)
+		return
 	}
-	return &agentpb.SessionPayloadResponse{StatusCode: http.StatusOK, PayloadJson: raw.([]byte)}, nil
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(session)
 }
 
 func TestTeamAgentSessionKeepsConversationPrivateAndSharesNewCanvas(t *testing.T) {
-	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
-	require.NoError(t, err)
 	runtime := &agentSessionTargetRuntime{}
-	server := grpc.NewServer()
-	agentpb.RegisterAgentRuntimeServer(server, runtime)
-	serveDone := make(chan error, 1)
-	go func() { serveDone <- server.Serve(listener) }()
-	t.Cleanup(func() {
-		server.Stop()
-		require.NoError(t, <-serveDone)
-	})
-
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /internal/agent/sessions", runtime.create)
+	mux.HandleFunc("GET /internal/agent/sessions/{sid}", runtime.get)
+	server := httptest.NewServer(mux)
+	t.Cleanup(server.Close)
 	owner, member, team, _ := newTeamLiveFixtures(t, func(cfg *config.Config) {
-		cfg.AgentOrigin = "grpc://" + listener.Addr().String()
+		cfg.AgentOrigin = server.URL
 		cfg.AgentBusinessToken = uuid.NewString()
 		cfg.AgentServiceToken = uuid.NewString()
 	})

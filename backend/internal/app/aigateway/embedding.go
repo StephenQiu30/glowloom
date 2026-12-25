@@ -8,7 +8,7 @@ import (
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
-	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/agentcontract"
+	contract "github.com/StephenQiu30/glowloom-server/backend/internal/platform/agentcontract"
 )
 
 func (p *AgentGatewayProvider) embed(ctx context.Context, d application.Dispatch, key string) (domain.Receipt, error) {
@@ -23,9 +23,9 @@ func (p *AgentGatewayProvider) embed(ctx context.Context, d application.Dispatch
 	}
 	dimensions, limit := int32(domain.EmbeddingDimensions), int32(d.Call.Model.MaxInput)
 	req := &contract.GatewayEmbeddingRequest{
-		Identity:  &contract.Identity{ActorId: d.Call.Actor.String(), ScopeId: d.Call.Scope.String(), OrgId: d.Call.Scope.String()},
-		RequestId: d.Attempt.String(), IdempotencyKey: d.Call.Key + ":attempt:" + d.Attempt.String(), ModelKey: d.Call.Model.Name, Values: []string{in.Text},
-		TimeoutMs: time.Until(d.Call.Deadline).Milliseconds(), ModelReleaseId: d.Call.Model.ID.String(), FreezeId: d.Call.ID.String(),
+		Identity:  &contract.Identity{ActorID: d.Call.Actor.String(), ScopeID: d.Call.Scope.String(), OrgID: d.Call.Scope.String()},
+		RequestID: d.Attempt.String(), IdempotencyKey: d.Call.Key + ":attempt:" + d.Attempt.String(), ModelKey: d.Call.Model.Name, Values: []string{in.Text},
+		TimeoutMs: time.Until(d.Call.Deadline).Milliseconds(), ModelReleaseID: d.Call.Model.ID.String(), FreezeID: d.Call.ID.String(),
 		Candidates:          []*contract.GatewayCandidateChannel{buildGatewayCandidateProto(d.Route, key, d.Route.MaxConcurrency, d.Route.RPMLimit, false)},
 		EmbeddingDimensions: &dimensions, MaxInputTokens: &limit, EmbeddingInstruction: &instruction,
 	}
@@ -36,7 +36,7 @@ func (p *AgentGatewayProvider) embed(ctx context.Context, d application.Dispatch
 	if err != nil {
 		return out, err
 	}
-	if len(res.GetEmbeddings()) != 1 || res.GetProviderRequestId() == "" || len(res.GetProviderRequestId()) > 256 {
+	if len(res.GetEmbeddings()) != 1 || res.GetProviderRequestID() == "" || len(res.GetProviderRequestID()) > 256 {
 		return out, domain.ErrUnknown
 	}
 	usage, err := convertGatewayUsage(res.GetUsage())
@@ -55,7 +55,7 @@ func (p *AgentGatewayProvider) embed(ctx context.Context, d application.Dispatch
 	if err != nil {
 		return out, domain.ErrUnknown
 	}
-	out.UpstreamID = res.ProviderRequestId
+	out.UpstreamID = res.ProviderRequestID
 	out.Usage = usage
 	out.PurchaseMicros, err = d.Route.Purchase.Cost(usage)
 	return out, err

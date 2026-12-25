@@ -24,6 +24,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { StudioGenre } from "./studio-genre";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { Slider } from "@/components/ui/slider";
 import { Kbd } from "@/components/ui/kbd";
 import {
   Field,
@@ -107,32 +108,28 @@ const starters = [
     "请根据我提供的剧本，梳理情节、人物动机和每集钩子，并提出修改建议。",
   ],
   [
-    "玄幻仙侠短剧创意",
-    "请构思一部玄幻仙侠短剧，主角意外获得一件灵器，却因此被昔日同门追杀。",
-  ],
-  [
-    "都市恋爱短剧创意",
-    "请构思一部都市恋爱短剧，主角因一次身份误会与旧日恋人重逢。",
-  ],
-  [
-    "小说拆解",
-    "请将我提供的小说拆解为短剧大纲，列出关键人物、主线冲突和各集反转。",
-  ],
-  [
     "创意生成剧本",
     "请将我提供的创意扩写为分集剧本，包含场景、人物动作与对白。",
   ],
   [
-    "都市男频短剧创意",
-    "围绕一名陷入职业危机的普通人，设计三次靠专业能力扭转局势的选择。",
+    "玄幻仙侠短剧创意",
+    "请构思一部玄幻仙侠短剧，主角意外获得一件灵器，却因此被昔日同门追杀。",
   ],
   [
     "小说改编",
     "保留小说主线和人物动机，把内心独白转为动作和对白，标注每集悬念。",
   ],
   [
+    "都市男频短剧创意",
+    "围绕一名陷入职业危机的普通人，设计三次靠专业能力扭转局势的选择。",
+  ],
+  [
     "东方神话志怪短剧创意",
     "为一件民间器物设计一条超自然规则，写出违背规则的代价。",
+  ],
+  [
+    "小说拆解",
+    "请将我提供的小说拆解为短剧大纲，列出关键人物、主线冲突和各集反转。",
   ],
   [
     "种田赶海短剧创意",
@@ -145,6 +142,10 @@ const starters = [
   [
     "末世规则短剧创意",
     "设定一条每天变化的生存规则，让主角从第一集的异常中找到线索。",
+  ],
+  [
+    "都市恋爱短剧创意",
+    "请构思一部都市恋爱短剧，主角因一次身份误会与旧日恋人重逢。",
   ],
 ] as const;
 
@@ -161,6 +162,14 @@ const commerceStarters = [
 ] as const;
 
 export type StudioPromptHandle = { append: (prompt: string) => void };
+const counts = [1, 5, 10, 30, 60, 80, 100];
+function nearestPreset(count: number) {
+  return counts.reduce(
+    (best, n, i) =>
+      Math.abs(n - count) < Math.abs(counts[best] - count) ? i : best,
+    0,
+  );
+}
 const suggestion = "写一部都市短剧：一位钟表匠收到了一封来自明天的信。";
 
 export function StudioComposer({
@@ -204,7 +213,8 @@ export function StudioComposer({
   const [tags, setTags] = useState<string[]>([]);
   const [values, setValues] = useState<
     Partial<Record<(typeof settings)[number]["key"] | "market", string>>
-  >({});
+  >(mode === "create" ? { market: "中国大陆", episodes: "10" } : {});
+  const [mentionOpen, setMentionOpen] = useState(false);
   const [styleConfirmation, setStyleConfirmation] = useState(false);
   const pickStyleAfterClose = useRef(false);
   const styleTrigger = useRef<HTMLButtonElement>(null);
@@ -220,9 +230,10 @@ export function StudioComposer({
   const [skillSearch, setSkillSearch] = useState("");
   const [skillMenuOpen, setSkillMenuOpen] = useState(false);
   const invalidEpisodes = Boolean(
-    values.episodes &&
-    (!Number.isSafeInteger(Number(values.episodes)) ||
-      Number(values.episodes) < 1),
+    (mode === "create" && !values.episodes) ||
+    (!!values.episodes &&
+      (!Number.isSafeInteger(Number(values.episodes)) ||
+        Number(values.episodes) < 1)),
   );
   useImperativeHandle(promptRef, () => ({ append: appendStarter }));
   const uploading = mode === "upload";
@@ -401,8 +412,8 @@ export function StudioComposer({
     }
   }
 
-  const StyleIcon = uploading ? Blend : Paintbrush;
-  const RatioIcon = uploading ? Proportions : Frame;
+  const StyleIcon = !commerce ? Blend : Paintbrush;
+  const RatioIcon = !commerce ? Proportions : Frame;
   const stylePicker = owner ? (
     <StyleLibraryPopover
       owner={owner}
@@ -527,7 +538,13 @@ export function StudioComposer({
       </Dialog>
       <StudioComposerCard
         underModes
-        className={uploading ? styles.uploadComposer : styles.composer}
+        className={
+          uploading
+            ? styles.uploadComposer
+            : mode === "create"
+              ? styles.createComposer
+              : styles.composer
+        }
         media={
           uploading ? null : commerce ? (
             <CommerceSources
@@ -628,6 +645,11 @@ export function StudioComposer({
                     value={references}
                     onChange={setReferences}
                     compact
+                    mention={
+                      commerce
+                        ? undefined
+                        : { open: mentionOpen, onOpenChange: setMentionOpen }
+                    }
                     libraryOnly
                   />
                   <Popover
@@ -798,40 +820,93 @@ export function StudioComposer({
                           aria-hidden="true"
                         />
                         <span className="max-w-48 truncate">
-                          {[
-                            values.market,
-                            values.episodes && `${values.episodes} 集`,
-                          ]
-                            .filter(Boolean)
-                            .join(" · ") || (commerce ? "偏好" : "生成设置")}
+                          {!commerce
+                            ? [
+                                values.market === "海外"
+                                  ? "面向海外市场"
+                                  : "面向中国市场",
+                                values.episodes
+                                  ? values.episodes + " 集"
+                                  : "请填写集数",
+                              ].join(" · ")
+                            : [
+                                values.market,
+                                values.episodes && `${values.episodes} 集`,
+                              ]
+                                .filter(Boolean)
+                                .join(" · ") ||
+                              (commerce ? "偏好" : "生成设置")}
                         </span>
                       </Button>
                     </PopoverTrigger>
-                    <PopoverContent align="start" className="grid gap-3">
+                    <PopoverContent
+                      align="start"
+                      aria-label="生成设置"
+                      className="grid w-80 max-w-[calc(100vw-2rem)] gap-3"
+                    >
                       <FieldGroup className="gap-3">
-                        <Field>
-                          <FieldLabel htmlFor={id + "-audience"}>
-                            目标市场
-                          </FieldLabel>
-                          <OptionSelect
-                            id={id + "-audience"}
-                            value={values.market ?? ""}
-                            disabled={disabled}
-                            placeholder="由 Agent 建议"
-                            onValueChange={(value) => update("market", value)}
-                            options={[
-                              { value: "", label: "由 Agent 建议" },
-                              ...redrawMarkets
-                                .slice(1)
-                                .map(([value, label]) => ({ value, label })),
-                            ]}
-                          />
-                        </Field>
+                        {!commerce ? (
+                          <FieldSet disabled={disabled} className="gap-2">
+                            <FieldLegend variant="label">
+                              剧本本土化
+                            </FieldLegend>
+                            <ToggleGroup
+                              type="single"
+                              variant="outline"
+                              className="w-full"
+                              aria-label="剧本本土化"
+                              value={values.market}
+                              onValueChange={(v) => {
+                                if (v) update("market", v);
+                              }}
+                            >
+                              <ToggleGroupItem value="中国大陆">
+                                国内剧本
+                              </ToggleGroupItem>
+                              <ToggleGroupItem value="海外">
+                                出海剧本
+                              </ToggleGroupItem>
+                            </ToggleGroup>
+                          </FieldSet>
+                        ) : (
+                          <Field>
+                            <FieldLabel htmlFor={id + "-audience"}>
+                              目标市场
+                            </FieldLabel>
+                            <OptionSelect
+                              id={id + "-audience"}
+                              value={values.market ?? ""}
+                              disabled={disabled}
+                              placeholder="由 Agent 建议"
+                              onValueChange={(value) => update("market", value)}
+                              options={[
+                                { value: "", label: "由 Agent 建议" },
+                                ...redrawMarkets
+                                  .slice(1)
+                                  .map(([value, label]) => ({ value, label })),
+                              ]}
+                            />
+                          </Field>
+                        )}
                         <Field data-invalid={invalidEpisodes}>
                           <FieldLabel htmlFor={`${id}-episodes`}>
                             计划集数
                           </FieldLabel>
+                          {!commerce && (
+                            <Slider
+                              aria-label="生成集数"
+                              disabled={disabled}
+                              min={0}
+                              max={counts.length - 1}
+                              step={1}
+                              value={[nearestPreset(Number(values.episodes))]}
+                              onValueChange={([index]) =>
+                                update("episodes", String(counts[index]))
+                              }
+                            />
+                          )}
                           <Input
+                            disabled={disabled}
                             id={`${id}-episodes`}
                             type="number"
                             aria-invalid={invalidEpisodes}
@@ -848,11 +923,20 @@ export function StudioComposer({
                             className="flex-wrap"
                             aria-label="常用集数"
                             value={values.episodes ?? ""}
-                            onValueChange={(value) => update("episodes", value)}
+                            onValueChange={(value) => {
+                              if (value || commerce) update("episodes", value);
+                            }}
                           >
-                            {[1, 5, 10, 30, 60, 80, 100].map((n) => (
-                              <ToggleGroupItem key={n} value={String(n)}>
-                                {n} 集
+                            {counts.map((n) => (
+                              <ToggleGroupItem
+                                disabled={disabled}
+                                aria-label={n + " 集"}
+                                key={n}
+                                value={String(n)}
+                              >
+                                {commerce
+                                  ? n + " 集"
+                                  : String(n).padStart(2, "0")}
                               </ToggleGroupItem>
                             ))}
                           </ToggleGroup>
@@ -884,7 +968,8 @@ export function StudioComposer({
             <Toolbar className="ml-auto shrink-0 gap-3 whitespace-nowrap">
               {creative && (
                 <InputGroupText className="text-xs tabular-nums">
-                  {Array.from(text).length} 字
+                  {Array.from(text).length}
+                  {!commerce && "/100000"} 字
                 </InputGroupText>
               )}
               <Button
@@ -1013,6 +1098,18 @@ export function StudioComposer({
               if (
                 mode === "create" &&
                 !disabled &&
+                event.key === "@" &&
+                !event.nativeEvent.isComposing &&
+                (event.target as HTMLElement).isContentEditable &&
+                (!text || /\s$/u.test(text))
+              ) {
+                event.preventDefault();
+                setMentionOpen(true);
+                return;
+              }
+              if (
+                mode === "create" &&
+                !disabled &&
                 !text &&
                 event.key === "Tab" &&
                 !event.shiftKey &&
@@ -1102,9 +1199,7 @@ export function StudioComposer({
               }}
               label={commerce ? "电商短剧创作要求" : "剧本创作要求"}
               disabled={disabled}
-              placeholder={
-                commerce ? "描述商品、受众，以及你想讲的故事…" : suggestion
-              }
+              placeholder={commerce ? "描述商品、受众，以及你想讲的故事…" : ""}
               onTextChange={setText}
             />
             {mode === "create" && !text && (
@@ -1113,11 +1208,12 @@ export function StudioComposer({
                 disabled={disabled}
                 variant="ghost"
                 size="xs"
-                className="absolute right-1 bottom-1"
+                className="absolute top-1 left-0 h-auto max-w-full justify-start gap-1 p-0 text-left text-sm font-normal whitespace-normal text-muted-foreground hover:bg-transparent"
                 aria-label="使用此提示词"
                 onClick={() => appendStarter(suggestion)}
               >
-                <Kbd>Tab ⇥</Kbd>
+                <span>{suggestion}</span>
+                <Kbd className="shrink-0 whitespace-nowrap">Tab ⇥</Kbd>
               </Button>
             )}
           </div>
@@ -1137,7 +1233,7 @@ export function StudioComposer({
                   key={label}
                   variant="secondary"
                   size="sm"
-                  className="rounded-full border-0 px-3"
+                  className="h-9 rounded-full border border-border bg-card px-5 font-normal"
                   disabled={disabled}
                   onClick={() => appendStarter(starter)}
                 >

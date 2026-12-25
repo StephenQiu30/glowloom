@@ -57,7 +57,7 @@ func TestDirectCreationAdmissionSeparatesAgentQuotesAndPreservesReplay(t *testin
 	agentUnavailable := false
 	creation.DirectAdmission = directAdmissionFunc(func(ctx context.Context, request *agentpb.DirectCreationRequest) (*agentpb.DirectCreationResponse, error) {
 		actions = append(actions, request.GetAction())
-		require.Equal(t, actor.SessionID.String(), request.GetActor().GetSessionId())
+		require.Equal(t, actor.SessionID.String(), request.GetActor().GetSessionID())
 		if agentUnavailable {
 			return nil, errors.New("unavailable")
 		}
@@ -122,6 +122,6 @@ func TestDirectCreationAdmissionSeparatesAgentQuotesAndPreservesReplay(t *testin
 	post("/operations/"+owned.OperationID.String()+"/confirm", "direct-with-agent-quote", confirmBody, http.StatusForbidden, nil)
 	require.NoError(t, db.Raw("SELECT count(*) FROM ai.hold WHERE request_id=?", owned.OperationID).Scan(&count).Error)
 	require.Zero(t, count)
-	require.Contains(t, actions, agentpb.DirectCreationAction_DIRECT_CREATION_ACTION_BATCH_QUOTE)
-	require.Contains(t, actions, agentpb.DirectCreationAction_DIRECT_CREATION_ACTION_BATCH_CONFIRM)
+	require.Contains(t, actions, agentpb.DirectCreationBatchQuote)
+	require.Contains(t, actions, agentpb.DirectCreationBatchConfirm)
 }

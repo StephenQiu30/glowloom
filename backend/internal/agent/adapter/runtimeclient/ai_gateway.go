@@ -4,7 +4,7 @@ import (
 	"context"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
-	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/agentcontract"
+	contract "github.com/StephenQiu30/glowloom-server/backend/internal/platform/agentcontract"
 )
 
 // GatewayClient calls the standalone Agent AI Runtime Gateway over Fastify HTTP+SSE.

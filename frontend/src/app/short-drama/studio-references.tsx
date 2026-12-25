@@ -1,7 +1,7 @@
 "use client";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import { useEffect, useRef, useState } from "react";
-import { AtSign, FolderOpen, Link2, Plus, Upload, X } from "lucide-react";
+import { AtSign, Info, FolderOpen, Link2, Plus, Upload, X } from "lucide-react";
 import {
   getMediaLibraryItem,
   downloadLibraryMediaAsset,
@@ -23,6 +23,11 @@ import {
   type PersonalReferenceItem,
   type ReferenceOwner,
 } from "@/components/media/personal-reference-picker";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -36,6 +41,7 @@ import {
 } from "@/components/ui/dialog";
 
 import {
+  DropdownMenuLabel,
   DropdownMenuGroup,
   DropdownMenu,
   DropdownMenuContent,
@@ -60,6 +66,7 @@ export function StudioReferences({
   onAuthenticate,
   compact = false,
   libraryOnly = false,
+  mention,
 }: {
   owner?: ReferenceOwner;
   value: PersonalReferenceItem[];
@@ -68,6 +75,7 @@ export function StudioReferences({
   onAuthenticate?: () => void;
   compact?: boolean;
   libraryOnly?: boolean;
+  mention?: { open: boolean; onOpenChange: (open: boolean) => void };
 }) {
   const [open, setOpen] = useState<"upload" | "library" | "link" | null>(null);
   const [preview, setPreview] = useState<PersonalReferenceItem>();
@@ -132,51 +140,93 @@ export function StudioReferences({
     <Button
       variant="ghost"
       disabled={disabled}
-      className="h-auto min-h-24 w-full min-w-0 flex-col gap-2 rounded-2xl border border-dashed border-border px-3 py-4 text-center whitespace-normal @2xl:min-h-46"
+      className="h-auto min-h-24 w-full min-w-0 flex-col gap-2 rounded-2xl border border-dashed border-border px-3 pt-3 pb-10 text-center whitespace-normal @2xl:min-h-46"
     >
       <span className="grid size-7 shrink-0 place-items-center rounded-full bg-muted">
         <Plus aria-hidden="true" />
       </span>
-      <span>{value.length ? "继续添加参考" : "上传小说/参考图/视频/链接"}</span>
-      <span className="text-xs font-normal text-muted-foreground">
-        图片/文档 ≤20MB · 视频 ≤500MB
-      </span>
+      <span>{value.length ? "继续添加参考" : "上传剧本、图片或视频"}</span>
     </Button>
   );
   return (
     <>
       <div className="flex min-w-0 flex-col gap-2">
-        {libraryOnly ? (
+        {mention ? (
+          <DropdownMenu {...mention}>
+            <DropdownMenuTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon"
+                data-size="toolbar-icon"
+                aria-label="参考素材"
+                disabled={disabled}
+              >
+                <AtSign />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start">
+              <DropdownMenuGroup>
+                <DropdownMenuLabel>输入“@”引用素材</DropdownMenuLabel>
+                <DropdownMenuItem onSelect={() => choose("library")}>
+                  <FolderOpen />
+                  素材
+                </DropdownMenuItem>
+              </DropdownMenuGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        ) : libraryOnly ? (
           <Button
             variant="ghost"
             size="sm"
             data-size="toolbar"
             disabled={disabled}
+            aria-label="参考素材"
             onClick={() => choose("library")}
           >
             <AtSign aria-hidden="true" />
             参考素材
           </Button>
         ) : (
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>{trigger}</DropdownMenuTrigger>
-            <DropdownMenuContent align="start">
-              <DropdownMenuGroup>
-                <DropdownMenuItem onSelect={() => choose("upload")}>
-                  <Upload />
-                  从设备上传
-                </DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => choose("library")}>
-                  <FolderOpen />
-                  资产库
-                </DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => choose("link")}>
-                  <Link2 />
-                  视频链接上传
-                </DropdownMenuItem>
-              </DropdownMenuGroup>
-            </DropdownMenuContent>
-          </DropdownMenu>
+          <div className="relative flex flex-col">
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>{trigger}</DropdownMenuTrigger>
+              <DropdownMenuContent align="start">
+                <DropdownMenuGroup>
+                  <DropdownMenuItem onSelect={() => choose("upload")}>
+                    <Upload />
+                    从设备上传
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => choose("library")}>
+                    <FolderOpen />
+                    资产库
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => choose("link")}>
+                    <Link2 />
+                    视频链接上传
+                  </DropdownMenuItem>
+                </DropdownMenuGroup>
+              </DropdownMenuContent>
+            </DropdownMenu>
+            {!compact && (
+              <Popover>
+                <PopoverTrigger asChild>
+                  <Button
+                    size="xs"
+                    variant="link"
+                    className="absolute top-[calc(50%+1rem)] left-1/2 -translate-x-1/2 text-muted-foreground"
+                  >
+                    格式要求
+                    <Info data-icon="inline-end" />
+                  </Button>
+                </PopoverTrigger>
+                <PopoverContent className="w-fit text-xs">
+                  图片、文档每份最多 20 MB，视频每个最多 500 MB。
+                  <br />
+                  图片、视频和文档每类最多 30 份。
+                </PopoverContent>
+              </Popover>
+            )}
+          </div>
         )}
         {!compact && value.length > 0 && (
           <div

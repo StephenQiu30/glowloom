@@ -1,8 +1,9 @@
 package canvas_test
 
 import (
-	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
 	"testing"
+
+	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
 )
 
 func TestTranslationBrief(t *testing.T) {

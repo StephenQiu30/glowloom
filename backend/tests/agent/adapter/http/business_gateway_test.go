@@ -16,7 +16,7 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/application"
 	agentdomain "github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
 	gwdomain "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
-	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/agentcontract"
+	contract "github.com/StephenQiu30/glowloom-server/backend/internal/platform/agentcontract"
 )
 
 type stubControlPlane struct {
@@ -55,13 +55,13 @@ func TestBusinessGatewayHTTPRoutes(t *testing.T) {
 					return nil, gwdomain.ErrFunds
 				}
 				return &contract.ResolveDispatchPlanResponse{
-					ModelReleaseId: "rel-1",
-					FreezeId:       req.DispatchId,
+					ModelReleaseID: "rel-1",
+					FreezeID:       req.DispatchID,
 					Candidates: []*contract.GatewayCandidateChannel{
 						{
-							ChannelId:         "route-1",
-							RouteId:           "route-1",
-							CredentialId:      "cred-1",
+							ChannelID:         "route-1",
+							RouteID:           "route-1",
+							CredentialID:      "cred-1",
 							Weight:            200,
 							CredentialVersion: "cred-1:v1",
 							PurchaseRevision:  "1",
@@ -72,7 +72,7 @@ func TestBusinessGatewayHTTPRoutes(t *testing.T) {
 			settleFn: func(_ context.Context, req *contract.SettleDispatchRequest) (*contract.SettleDispatchResponse, error) {
 				return &contract.SettleDispatchResponse{
 					SettlementStatus: "settled",
-					ReceiptId:        req.FreezeId,
+					ReceiptID:        req.FreezeID,
 				}, nil
 			},
 		}).
@@ -91,17 +91,17 @@ func TestBusinessGatewayHTTPRoutes(t *testing.T) {
 				},
 			},
 		}).
-		WithDirectCreation(func(_ context.Context, req *contract.DirectCreationRequest) (*contract.DirectCreationResponse, error) {
+		WithDirectCreation(func(_ context.Context, _ *contract.DirectCreationRequest) (*contract.DirectCreationResponse, error) {
 			return &contract.DirectCreationResponse{
 				StatusCode:  http.StatusCreated,
-				PayloadJson: json.RawMessage(`{"ok":true}`),
+				PayloadJSON: json.RawMessage(`{"ok":true}`),
 			}, nil
 		})
 	h.Register(r)
 
 	t.Run("rejects unauthorized request", func(t *testing.T) {
 		rec := httptest.NewRecorder()
-		req := httptest.NewRequest(http.MethodPost, "/internal/agent-business/gateway/dispatch-plans", strings.NewReader(`{}`))
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/internal/agent-business/gateway/dispatch-plans", strings.NewReader(`{}`))
 		r.ServeHTTP(rec, req)
 		if rec.Code != http.StatusUnauthorized {
 			t.Fatalf("expected 401, got %d", rec.Code)
@@ -118,11 +118,11 @@ func TestBusinessGatewayHTTPRoutes(t *testing.T) {
 			{"empty-wallet", http.StatusPaymentRequired},
 		} {
 			body, _ := json.Marshal(contract.ResolveDispatchPlanRequest{
-				DispatchId: uuid.NewString(),
+				DispatchID: uuid.NewString(),
 				ModelKey:   tc.modelKey,
 			})
 			rec := httptest.NewRecorder()
-			req := httptest.NewRequest(http.MethodPost, "/internal/agent-business/gateway/dispatch-plans", bytes.NewReader(body))
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/internal/agent-business/gateway/dispatch-plans", bytes.NewReader(body))
 			req.Header.Set("Authorization", "Bearer "+token)
 			req.Header.Set("X-Agent-Audience", "agent-business")
 			req.Header.Set("Content-Type", "application/json")
@@ -135,11 +135,11 @@ func TestBusinessGatewayHTTPRoutes(t *testing.T) {
 
 	t.Run("settles dispatch, lists catalog skills, and executes direct creation over HTTP", func(t *testing.T) {
 		settleBody, _ := json.Marshal(contract.SettleDispatchRequest{
-			FreezeId: uuid.NewString(),
+			FreezeID: uuid.NewString(),
 			Status:   "succeeded",
 		})
 		rec := httptest.NewRecorder()
-		req := httptest.NewRequest(http.MethodPost, "/internal/agent-business/gateway/settlements", bytes.NewReader(settleBody))
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/internal/agent-business/gateway/settlements", bytes.NewReader(settleBody))
 		req.Header.Set("Authorization", "Bearer "+token)
 		req.Header.Set("X-Agent-Audience", "agent-business")
 		req.Header.Set("Content-Type", "application/json")
@@ -149,7 +149,7 @@ func TestBusinessGatewayHTTPRoutes(t *testing.T) {
 		}
 
 		skillsRec := httptest.NewRecorder()
-		skillsReq := httptest.NewRequest(http.MethodGet, "/internal/agent-business/catalog/skills", nil)
+		skillsReq := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/internal/agent-business/catalog/skills", nil)
 		skillsReq.Header.Set("Authorization", "Bearer "+token)
 		skillsReq.Header.Set("X-Agent-Audience", "agent-business")
 		r.ServeHTTP(skillsRec, skillsReq)
@@ -162,11 +162,11 @@ func TestBusinessGatewayHTTPRoutes(t *testing.T) {
 		}
 
 		dcBody, _ := json.Marshal(contract.DirectCreationRequest{
-			Action:         contract.DirectCreationAction_DIRECT_CREATION_ACTION_QUOTE,
+			Action:         contract.DirectCreationQuote,
 			IdempotencyKey: "idem-1",
 		})
 		dcRec := httptest.NewRecorder()
-		dcReq := httptest.NewRequest(http.MethodPost, "/internal/agent-business/direct-creations", bytes.NewReader(dcBody))
+		dcReq := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/internal/agent-business/direct-creations", bytes.NewReader(dcBody))
 		dcReq.Header.Set("Authorization", "Bearer "+token)
 		dcReq.Header.Set("X-Agent-Audience", "agent-business")
 		dcReq.Header.Set("Content-Type", "application/json")

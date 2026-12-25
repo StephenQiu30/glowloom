@@ -12,7 +12,7 @@ import (
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
 	gwdomain "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
-	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/agentcontract"
+	contract "github.com/StephenQiu30/glowloom-server/backend/internal/platform/agentcontract"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/httpapi"
 )
 
@@ -125,7 +125,7 @@ func (h *BusinessHandler) listCatalogSkills(c *gin.Context) {
 			}
 		}
 		out = append(out, contract.ProjectSkillEntry{
-			SkillId:      rec.SkillID.String(),
+			SkillID:      rec.SkillID.String(),
 			Name:         rec.Name,
 			Title:        title,
 			Description:  rec.Description,
@@ -133,7 +133,7 @@ func (h *BusinessHandler) listCatalogSkills(c *gin.Context) {
 			ResourceHash: rec.ResourceHash,
 			SourceKind:   rec.SourceKind,
 			Enabled:      rec.Enabled,
-			MetadataJson: rec.MetadataJSON,
+			MetadataJSON: rec.MetadataJSON,
 			Body:         rec.Body,
 			Resources:    rec.Resources,
 		})

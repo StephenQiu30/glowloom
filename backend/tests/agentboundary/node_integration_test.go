@@ -1,4 +1,4 @@
-// Package agentboundary_test exercises the production Go/Node gRPC boundary.
+// Package agentboundary_test exercises the production Go/Node HTTP boundary.
 // Authentication and provider output are controlled fixtures; handlers, the
 // independent compiled Node process, Mastra and PostgreSQL are real.
 package agentboundary_test
@@ -27,11 +27,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
-	"google.golang.org/grpc"
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/credentials/insecure"
-	"google.golang.org/grpc/metadata"
-	"google.golang.org/grpc/status"
+
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
@@ -42,7 +38,6 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
 	agentwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/agent"
 	prompt "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/domain"
-	agentpb "github.com/StephenQiu30/glowloom-server/backend/internal/gen/agent"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 )
 
@@ -333,24 +328,13 @@ func TestNodeProductionGRPCBoundary(t *testing.T) {
 	base := publicServer.URL + "/api/projects/" + scope.ProjectID.String() + "/agent/sessions"
 
 	t.Run("directional service identities", func(t *testing.T) {
-		conn, err := grpc.NewClient(strings.TrimPrefix(nodeOrigin, "grpc://"), grpc.WithTransportCredentials(insecure.NewCredentials()))
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer func() { _ = conn.Close() }()
-		node := agentpb.NewAgentRuntimeClient(conn)
 		for _, tc := range []struct {
 			token, audience string
-			code            codes.Code
+			code            int
 		}{
-			{"", "", codes.Unauthenticated},
-			{businessToken, "agent", codes.Unauthenticated},
-			{runtimeToken, "agent-business", codes.PermissionDenied},
+			{"", "", 401}, {businessToken, "agent", 401}, {runtimeToken, "agent-business", 403},
 		} {
-			ctx := metadata.NewOutgoingContext(t.Context(), metadata.Pairs("authorization", "Bearer "+tc.token, "x-agent-audience", tc.audience))
-			if _, err := node.ListSessions(ctx, &agentpb.ListSessionsRequest{}); status.Code(err) != tc.code {
-				t.Fatalf("wrong gRPC auth result: %v", err)
-			}
+			requestJSON(t, client, "GET", nodeOrigin+"/internal/agent/sessions", nil, map[string]string{"Authorization": "Bearer " + tc.token, "X-Agent-Audience": tc.audience}, tc.code)
 		}
 		for _, tc := range []struct{ token, audience string }{
 			{"", ""}, {runtimeToken, "agent-business"}, {businessToken, "agent"},
@@ -643,30 +627,18 @@ func (l *lockedLog) text() string {
 }
 func (env nodeEnvironment) start(t *testing.T, businessOrigin, runtimeToken, businessToken string) string {
 	t.Helper()
-	grpcOrigin, _ := env.startEndpoints(t, businessOrigin, runtimeToken, businessToken)
-	return grpcOrigin
-}
-func (env nodeEnvironment) startEndpoints(t *testing.T, businessOrigin, runtimeToken, businessToken string) (string, string) {
-	t.Helper()
 	var listen net.ListenConfig
 	listener, err := listen.Listen(t.Context(), "tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	addr := listener.Addr().String()
-	grpcListener, err := listen.Listen(t.Context(), "tcp", "127.0.0.1:0")
-	if err != nil {
-		_ = listener.Close()
-		t.Fatal(err)
-	}
-	grpcAddr := grpcListener.Addr().String()
-	_ = grpcListener.Close()
 	_ = listener.Close()
 	// Cleanup owns graceful termination and joining even after the test context ends.
 	processContext, cancelProcess := context.WithCancel(context.WithoutCancel(t.Context()))
 	cmd := exec.CommandContext(processContext, env.binary, "--enable-source-maps", env.entrypoint)
 	cmd.Dir = env.dir
-	cmd.Env = append(os.Environ(), "GLOWLOOM_AGENT_BUSINESS_GRPC_ADDR="+env.servePiDispatch(t, businessOrigin, businessToken), "GLOWLOOM_AGENT_HTTP_ADDR="+addr, "GLOWLOOM_AGENT_GRPC_ADDR="+grpcAddr, "GLOWLOOM_AGENT_DB_DSN="+env.dsn, "GLOWLOOM_AGENT_BUSINESS_ORIGIN="+businessOrigin, "GLOWLOOM_AGENT_SERVICE_TOKEN="+runtimeToken, "GLOWLOOM_AGENT_BUSINESS_TOKEN="+businessToken, "GLOWLOOM_AGENT_POOL_MAX=4", "GLOWLOOM_AGENT_LEASE_MS=10000", "GLOWLOOM_LOG_LEVEL=error")
+	cmd.Env = append(os.Environ(), "GLOWLOOM_AGENT_HTTP_ADDR="+addr, "GLOWLOOM_AGENT_DB_DSN="+env.dsn, "GLOWLOOM_AGENT_BUSINESS_ORIGIN="+env.servePiDispatch(t, businessOrigin, businessToken), "GLOWLOOM_AGENT_SERVICE_TOKEN="+runtimeToken, "GLOWLOOM_AGENT_BUSINESS_TOKEN="+businessToken, "GLOWLOOM_AGENT_POOL_MAX=4", "GLOWLOOM_AGENT_LEASE_MS=10000", "GLOWLOOM_LOG_LEVEL=error")
 	logs := &lockedLog{}
 	cmd.Stdout, cmd.Stderr = logs, logs
 	if err := cmd.Start(); err != nil {
@@ -738,17 +710,13 @@ func (env nodeEnvironment) startEndpoints(t *testing.T, businessOrigin, runtimeT
 		if err == nil {
 			_ = res.Body.Close()
 			if res.StatusCode == http.StatusOK {
-				probe, err := (&net.Dialer{Timeout: time.Second}).DialContext(t.Context(), "tcp", grpcAddr)
-				if err == nil {
-					_ = probe.Close()
-					return "grpc://" + grpcAddr, origin
-				}
+				return origin
 			}
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
 	t.Fatal("compiled production Node did not become ready")
-	return "", ""
+	return ""
 }
 func cleanupSession(t *testing.T, db *gorm.DB, sid uuid.UUID) {
 	t.Helper()

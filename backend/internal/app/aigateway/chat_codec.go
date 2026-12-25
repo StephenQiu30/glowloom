@@ -6,7 +6,7 @@ import (
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/provider"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
-	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/agentcontract"
+	contract "github.com/StephenQiu30/glowloom-server/backend/internal/platform/agentcontract"
 )
 
 type chatCodec struct{}
@@ -105,12 +105,12 @@ func (chatCodec) SynthesizeResponse(
 		finish = "tool_calls"
 		calls := make([]map[string]any, 0, len(toolCalls))
 		for _, tc := range toolCalls {
-			args := string(tc.GetInputJson())
+			args := string(tc.GetInputJSON())
 			if args == "" {
 				args = "{}"
 			}
 			calls = append(calls, map[string]any{
-				"id":   tc.GetToolCallId(),
+				"id":   tc.GetToolCallID(),
 				"type": "function",
 				"function": map[string]any{
 					"name":      tc.GetToolName(),

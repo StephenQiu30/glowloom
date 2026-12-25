@@ -74,7 +74,7 @@ func TestTextReleaseCrossProcess(t *testing.T) {
 		id := w.Header().Get("X-Glowloom-Request-Id")
 		var dispatch, attempt, provider string
 		require.NoError(t, f.db.Raw(`select d.id,d.final_attempt_id,a.provider_request_id from agent.gateway_dispatches d join agent.gateway_attempts a on a.id=d.final_attempt_id where d.request_id=? and d.settlement_status='pending'`, id).Row().Scan(&dispatch, &attempt, &provider))
-		bad := &agentpb.AcknowledgeSettlementRequest{DispatchId: dispatch, AttemptId: attempt, RequestId: id, ScopeId: f.actor.ScopeID.String(), ModelReleaseId: uuid.NewString(), ProviderRequestId: provider}
+		bad := &agentpb.AcknowledgeSettlementRequest{DispatchID: dispatch, AttemptID: attempt, RequestID: id, ScopeID: f.actor.ScopeID.String(), ModelReleaseID: uuid.NewString(), ProviderRequestID: provider}
 		require.ErrorIs(t, client.AcknowledgeSettlement(ctx, bad), domain.ErrConflict)
 		for i := 0; i < 2; i++ {
 			next, err := handlers[pg.SettlementKind](ctx, taskruntime.Job{BusinessID: id})
@@ -82,10 +82,10 @@ func TestTextReleaseCrossProcess(t *testing.T) {
 			require.True(t, next.IsZero())
 		}
 		require.ErrorIs(t, client.AcknowledgeSettlement(ctx, &agentpb.AcknowledgeSettlementRequest{
-			RequestId: id, ScopeId: f.actor.ScopeID.String(), ModelReleaseId: f.release.String(), ReleasedBeforeSend: true,
+			RequestID: id, ScopeID: f.actor.ScopeID.String(), ModelReleaseID: f.release.String(), ReleasedBeforeSend: true,
 		}), domain.ErrConflict)
-		bad.ModelReleaseId = f.release.String()
-		bad.ProviderRequestId = provider + "changed"
+		bad.ModelReleaseID = f.release.String()
+		bad.ProviderRequestID = provider + "changed"
 		require.ErrorIs(t, client.AcknowledgeSettlement(ctx, bad), domain.ErrConflict)
 		var n int64
 		require.NoError(t, f.db.Raw(`SELECT count(*) FROM ai.request r
@@ -110,7 +110,7 @@ func TestTextReleaseCrossProcess(t *testing.T) {
 		require.True(t, closed)
 		id := denied.Header().Get("X-Glowloom-Request-Id")
 		require.ErrorIs(t, client.AcknowledgeSettlement(ctx, &agentpb.AcknowledgeSettlementRequest{
-			RequestId: id, ScopeId: f.actor.ScopeID.String(), ModelReleaseId: uuid.NewString(), ReleasedBeforeSend: true,
+			RequestID: id, ScopeID: f.actor.ScopeID.String(), ModelReleaseID: uuid.NewString(), ReleasedBeforeSend: true,
 		}), domain.ErrConflict)
 		for i := 0; i < 2; i++ {
 			next, err := handlers[pg.SettlementKind](ctx, taskruntime.Job{BusinessID: id})

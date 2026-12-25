@@ -683,10 +683,10 @@ type sdkImageFixture struct {
 
 func (s *sdkImageFixture) GenerateMedia(_ context.Context, r *agentpb.GatewayMediaRequest) (*agentpb.GatewayMediaChunk, error) {
 	s.calls++
-	if s.fail || r.Adapter != "openai" || r.Operation != "image.generate" || r.ApiKey == "" || !strings.Contains(string(r.Payload), "gpt-image-1") {
+	if s.fail || r.Adapter != "openai" || r.Operation != "image.generate" || r.APIKey == "" || !strings.Contains(string(r.Payload), "gpt-image-1") {
 		return nil, domain.ErrUnknown
 	}
-	return &agentpb.GatewayMediaChunk{Data: fmt.Appendf(nil, `{"data":[{"b64_json":%q}]}`, mediaPNG), RequestId: "req_sdk", HttpStatus: 200}, nil
+	return &agentpb.GatewayMediaChunk{Data: fmt.Appendf(nil, `{"data":[{"b64_json":%q}]}`, mediaPNG), RequestID: "req_sdk", HTTPStatus: 200}, nil
 }
 func TestArkAttemptCorrelationSurvivesUnknownSubmit(t *testing.T) {
 	for _, protocol := range []string{"chat", "media", "media-sdk"} {
@@ -708,7 +708,7 @@ func TestArkAttemptCorrelationSurvivesUnknownSubmit(t *testing.T) {
 			if protocol == "media-sdk" {
 				client = client.WithMediaGateway(sdkMediaFunc(func(request *agentpb.GatewayMediaRequest) (*agentpb.GatewayMediaChunk, error) {
 					calls++
-					require.Equal(t, dispatch.Attempt.String(), request.RequestId)
+					require.Equal(t, dispatch.Attempt.String(), request.RequestID)
 					return nil, io.ErrUnexpectedEOF
 				}))
 			}
@@ -752,12 +752,12 @@ func TestSDKVideoAndSpeechDispatch(t *testing.T) {
 		t.Fatal("unexpected direct generation")
 		return nil, domain.ErrUnknown
 	}).WithMediaGateway(sdkMediaFunc(func(r *agentpb.GatewayMediaRequest) (*agentpb.GatewayMediaChunk, error) {
-		require.Equal(t, "fixture-only", r.ApiKey)
-		calls = append(calls, r.Operation+"/"+r.TaskId)
-		res := &agentpb.GatewayMediaChunk{HttpStatus: 200, ContentType: "application/json"}
+		require.Equal(t, "fixture-only", r.APIKey)
+		calls = append(calls, r.Operation+"/"+r.TaskID)
+		res := &agentpb.GatewayMediaChunk{HTTPStatus: 200, ContentType: "application/json"}
 		switch r.Operation {
 		case "video.generate":
-			if r.TaskId == "" {
+			if r.TaskID == "" {
 				require.Contains(t, string(r.Payload), "seedance-fixture")
 				res.Data = []byte(`{"id":"task_fixture"}`)
 			} else {
@@ -765,8 +765,8 @@ func TestSDKVideoAndSpeechDispatch(t *testing.T) {
 				res.Data = []byte(`{"id":"task_fixture","status":"succeeded","content":{"video_url":"https://fixture.tos-cn-beijing.volces.com/out.mp4"},"usage":{"total_tokens":50}}`)
 			}
 		case "audio.generate":
-			require.Equal(t, speech.Call.ID.String(), r.RequestId)
-			require.Equal(t, "seed-tts-2.0", r.ModelId)
+			require.Equal(t, speech.Call.ID.String(), r.RequestID)
+			require.Equal(t, "seed-tts-2.0", r.ModelID)
 			res.ContentType = "text/event-stream"
 			mp3 := base64.StdEncoding.EncodeToString([]byte("ID3" + strings.Repeat("\x00", 64)))
 			res.Data = fmt.Appendf(nil, "data: {\"code\":0,\"data\":%q}\n\ndata: {\"code\":20000000,\"usage\":{\"text_words\":15}}\n\n", mp3)

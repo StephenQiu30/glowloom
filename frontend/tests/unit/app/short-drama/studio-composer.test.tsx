@@ -37,6 +37,7 @@ it("500字计价单位不成为创作输入上限，添加推荐后保留已有�
   expect(onStart).toHaveBeenCalledWith({
     kind: "create",
     prompt: expect.stringContaining(text),
+    settings: { market: "中国大陆", episodes: 10 },
   });
 });
 
@@ -173,7 +174,8 @@ it("进入项目选择技能时保留当前草稿", async () => {
   fireEvent.click(screen.getByRole("button", { name: "创建项目并选择技能" }));
   expect(start).toHaveBeenCalledWith({
     kind: "create",
-    prompt: "隔壁电影散场了",
+    prompt: "隔壁电影散场了\n计划集数：10\n目标市场：中国大陆",
+    settings: { market: "中国大陆", episodes: 10 },
     chooseSkill: true,
   });
 });
@@ -243,7 +245,9 @@ it("跨分类搜索并取消题材，保留正文并只提交剩余标签", asyn
   );
   fireEvent.click(screen.getByRole("button", { name: "开始创作" }));
   expect(start).toHaveBeenCalledWith(
-    expect.objectContaining({ prompt: "灯塔\n题材或主题：侦探" }),
+    expect.objectContaining({
+      prompt: expect.stringContaining("灯塔\n题材或主题：侦探"),
+    }),
   );
 });
 
@@ -338,4 +342,39 @@ it("上传和拖放共用校验，移除后可重新选择并提交原文件", (
   });
   fireEvent.click(start);
   expect(onStart).toHaveBeenCalledWith({ kind: "upload", file, text: "" });
+});
+
+it("出海市场、滑杆与自定义集数同步，空集数阻止建项", async () => {
+  const start = mockFn();
+  render(<StudioComposer mode="create" disabled={false} onStart={start} />);
+  paste(await screen.findByRole("textbox", { name: "剧本创作要求" }), "渡口");
+  fireEvent.click(screen.getByRole("button", { name: "生成设置" }));
+  fireEvent.click(screen.getByRole("radio", { name: "出海剧本" }));
+  const input = screen.getByRole("spinbutton", {
+    name: "计划集数",
+  }) as HTMLInputElement;
+  expect(input.value).toBe("10");
+  fireEvent.keyDown(screen.getByRole("slider", { name: "生成集数" }), {
+    key: "ArrowRight",
+  });
+  expect(input.value).toBe("30");
+  fireEvent.change(input, { target: { value: "" } });
+  expect(
+    screen
+      .getByRole("button", { name: "创建项目并设置模型与偏好" })
+      .hasAttribute("disabled"),
+  ).toBe(true);
+  fireEvent.change(input, { target: { value: "12" } });
+  fireEvent.keyDown(input, { key: "Escape" });
+  await waitFor(() =>
+    expect(
+      screen.getByRole("button", { name: "生成设置" }).textContent,
+    ).toContain("面向海外市场 · 12 集"),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "开始创作" }));
+  expect(start).toHaveBeenCalledWith(
+    expect.objectContaining({
+      settings: expect.objectContaining({ market: "海外", episodes: 12 }),
+    }),
+  );
 });

@@ -6,7 +6,7 @@ import (
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/provider"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
-	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/agentcontract"
+	contract "github.com/StephenQiu30/glowloom-server/backend/internal/platform/agentcontract"
 )
 
 type messagesCodec struct{}
@@ -107,12 +107,12 @@ func (messagesCodec) SynthesizeResponse(
 	}
 	for _, tc := range toolCalls {
 		var input any = map[string]any{}
-		if len(tc.GetInputJson()) > 0 {
-			_ = json.Unmarshal(tc.GetInputJson(), &input)
+		if len(tc.GetInputJSON()) > 0 {
+			_ = json.Unmarshal(tc.GetInputJSON(), &input)
 		}
 		blocks = append(blocks, map[string]any{
 			"type":  "tool_use",
-			"id":    tc.GetToolCallId(),
+			"id":    tc.GetToolCallID(),
 			"name":  tc.GetToolName(),
 			"input": input,
 		})

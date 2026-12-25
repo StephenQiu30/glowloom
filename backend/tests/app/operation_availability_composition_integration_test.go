@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -15,7 +14,6 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/trace/noop"
 	"go.uber.org/zap"
-	"google.golang.org/grpc"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app/aigateway"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app/identityruntime"
@@ -23,9 +21,9 @@ import (
 	gatewaypg "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/postgres"
 	gatewayapp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
-	agentpb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/agentcontract"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 	pgmedia "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/postgres"
+	contract "github.com/StephenQiu30/glowloom-server/backend/internal/platform/agentcontract"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/config"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 	"github.com/StephenQiu30/glowloom-server/backend/tests/identityfixture"
@@ -35,12 +33,30 @@ import (
 // The synthetic Agent forwards only the form command. The Go callback verifies
 // the real session, scope, project, quote and payer. No supplier is configured.
 type quoteAdmissionFixture struct {
-	agentpb.UnimplementedAgentRuntimeServer
 	creation aigateway.Creation
 }
 
-func (a *quoteAdmissionFixture) AdmitDirectCreation(ctx context.Context, req *agentpb.DirectCreationRequest) (*agentpb.DirectCreationResponse, error) {
-	return a.creation.ExecuteDirectCreation(ctx, req)
+func (a *quoteAdmissionFixture) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost || r.URL.Path != "/internal/agent/direct-creations" {
+		http.NotFound(w, r)
+		return
+	}
+	var input struct {
+		contract.DirectCreationRequest
+		Quote string `json:"quote_items_json"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	input.QuoteItemsJSON = json.RawMessage(input.Quote)
+	out, err := a.creation.ExecuteDirectCreation(r.Context(), &input.DirectCreationRequest)
+	if err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{"status_code": out.StatusCode, "problem_code": out.ProblemCode, "payload_json": string(out.PayloadJSON)})
 }
 
 type unexpectedQuoteProvider struct{ t *testing.T }
@@ -83,20 +99,12 @@ func TestBusinessRouterComposesExecutionAvailabilityForQuotesAndConfirmation(t *
 	require.NoError(t, err)
 	account := identityfixture.Create(t, runtime.DB, cfg, "Synthetic availability HTTP", "SyntheticAvailability123")
 	scope := identityfixture.Scope(t, runtime.DB, account.User.ID)
-	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
-	require.NoError(t, err)
-	cfg.AgentOrigin = "grpc://" + listener.Addr().String()
 	cfg.AgentBusinessToken, cfg.AgentServiceToken = uuid.NewString(), uuid.NewString()
-	server := grpc.NewServer()
-	agentpb.RegisterAgentRuntimeServer(server, &quoteAdmissionFixture{creation: aigateway.Creation{
+	server := httptest.NewServer(&quoteAdmissionFixture{creation: aigateway.Creation{
 		Runtime: &aigateway.Runtime{DB: runtime.DB, Provider: unexpectedQuoteProvider{t}},
 	}})
-	done := make(chan error, 1)
-	go func() { done <- server.Serve(listener) }()
-	t.Cleanup(func() {
-		server.Stop()
-		require.NoError(t, <-done)
-	})
+	t.Cleanup(server.Close)
+	cfg.AgentOrigin = server.URL
 	router, err := routerfixture.NewBusinessRouter(zap.NewNop(), nil, noop.NewTracerProvider(), cfg, runtime.DB, businessUnitRegistry(t), identityruntime.SessionDependencies{})
 	require.NoError(t, err)
 	call := func(method, path string, body any, key string) *httptest.ResponseRecorder {

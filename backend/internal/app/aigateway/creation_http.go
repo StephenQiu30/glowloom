@@ -13,7 +13,7 @@ import (
 	operationhttp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/adapter/http"
 	operation "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
 	identityhttp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/http"
-	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/agentcontract"
+	contract "github.com/StephenQiu30/glowloom-server/backend/internal/platform/agentcontract"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/httpapi"
 )
 
@@ -71,7 +71,7 @@ func (c Creation) RegisterCreation(g *gin.RouterGroup) {
 		if !httpapi.Decode(ctx, &in) {
 			return
 		}
-		c.directQuote(ctx, p, contract.DirectCreationAction_DIRECT_CREATION_ACTION_QUOTE, []operationhttp.QuoteItemRequest{in})
+		c.directQuote(ctx, p, contract.DirectCreationQuote, []operationhttp.QuoteItemRequest{in})
 	})
 	g.POST("/operations/:id/confirm", func(ctx *gin.Context) {
 		id, ok := httpapi.PathUUID(ctx, "id")
@@ -85,7 +85,7 @@ func (c Creation) RegisterCreation(g *gin.RouterGroup) {
 			return
 		}
 		c.admitDirect(ctx, in.ProjectID, &contract.DirectCreationRequest{
-			Action: contract.DirectCreationAction_DIRECT_CREATION_ACTION_CONFIRM, OperationId: id.String(),
+			Action: contract.DirectCreationConfirm, OperationID: id.String(),
 		})
 	})
 	g.GET("/operations/:id", func(ctx *gin.Context) {

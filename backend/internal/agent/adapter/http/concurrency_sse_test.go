@@ -165,7 +165,7 @@ func TestPublicHandlerThrottlesSSEAuthorityChecksAndRechecksTerminal(t *testing.
 type stubGatewayPlane struct{}
 
 func (stubGatewayPlane) ResolveDispatchPlan(context.Context, *contract.ResolveDispatchPlanRequest) (*contract.ResolveDispatchPlanResponse, error) {
-	return &contract.ResolveDispatchPlanResponse{ModelReleaseId: "rel-1", FreezeId: "frz-1"}, nil
+	return &contract.ResolveDispatchPlanResponse{ModelReleaseID: "rel-1", FreezeID: "frz-1"}, nil
 }
 
 func (stubGatewayPlane) SettleDispatch(context.Context, *contract.SettleDispatchRequest) (*contract.SettleDispatchResponse, error) {

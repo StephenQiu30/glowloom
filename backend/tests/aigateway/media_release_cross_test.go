@@ -43,7 +43,7 @@ type lostVideoReply struct {
 
 func (l lostVideoReply) GenerateMedia(ctx context.Context, req *agentpb.GatewayMediaRequest) (*agentpb.GatewayMediaChunk, error) {
 	result, err := l.MediaGateway.GenerateMedia(ctx, req)
-	if err == nil && req.TaskId == "" {
+	if err == nil && req.TaskID == "" {
 		return nil, domain.ErrUnknown
 	}
 	return result, err

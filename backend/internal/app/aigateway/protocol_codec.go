@@ -11,7 +11,7 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/provider"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
-	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/agentcontract"
+	contract "github.com/StephenQiu30/glowloom-server/backend/internal/platform/agentcontract"
 )
 
 // protocolCodec encapsulates wire-format translation for a single LLM text protocol.
@@ -97,30 +97,30 @@ func buildGatewayTextRequest(d application.Dispatch, apiKey string, now time.Tim
 	candidate := textCandidate(d.Call.Model, d.Route, d.Attempt, apiKey)
 	req := &contract.GatewayTextRequest{
 		Identity: &contract.Identity{
-			ActorId:   d.Call.Actor.String(),
-			OrgId:     d.Call.Scope.String(),
-			ScopeId:   d.Call.Scope.String(),
-			ProjectId: projectID,
+			ActorID:   d.Call.Actor.String(),
+			OrgID:     d.Call.Scope.String(),
+			ScopeID:   d.Call.Scope.String(),
+			ProjectID: projectID,
 		},
-		RequestId:       d.Attempt.String(),
+		RequestID:       d.Attempt.String(),
 		IdempotencyKey:  attemptKey,
 		ModelKey:        d.Call.Model.Name,
-		RunId:           runID,
+		RunID:           runID,
 		SystemPrompt:    systemPrompt,
-		MessagesJson:    messagesJSON,
+		MessagesJSON:    messagesJSON,
 		Tools:           tools,
 		MaxOutputTokens: maxOutput,
 		Temperature:     temperature,
 		TimeoutMs:       timeoutMS,
-		ModelReleaseId:  d.Call.Model.VersionID().String(),
-		FreezeId:        d.Call.ID.String(),
+		ModelReleaseID:  d.Call.Model.VersionID().String(),
+		FreezeID:        d.Call.ID.String(),
 		Candidates:      []*contract.GatewayCandidateChannel{candidate},
 	}
 	if d.OrgID != uuid.Nil {
-		req.Identity.OrgId = d.OrgID.String()
+		req.Identity.OrgID = d.OrgID.String()
 	}
 	if release := d.Call.Model.Release; release != nil {
-		req.RequestId = d.Call.ID.String()
+		req.RequestID = d.Call.ID.String()
 		req.IdempotencyKey = d.Call.ID.String()
 	}
 	if err := applyGatewayOptions(req, fields); err != nil {
@@ -251,7 +251,7 @@ func extractGatewayTools(protocol string, raw json.RawMessage) ([]*contract.Gate
 		out = append(out, &contract.GatewayToolDefinition{
 			Name:            name,
 			Description:     desc,
-			InputSchemaJson: schema,
+			InputSchemaJSON: schema,
 		})
 	}
 	return out, nil
@@ -259,11 +259,11 @@ func extractGatewayTools(protocol string, raw json.RawMessage) ([]*contract.Gate
 
 // Both unary and terminal stream results carry the same metering contract.
 type textResult interface {
-	GetDispatchId() string
-	GetAttemptId() string
-	GetRawUsageJson() []byte
+	GetDispatchID() string
+	GetAttemptID() string
+	GetRawUsageJSON() []byte
 	GetUsage() *contract.GatewayNormalizedUsage
-	GetProviderRequestId() string
+	GetProviderRequestID() string
 	GetFinishReason() string
 }
 
@@ -276,10 +276,10 @@ func billedTextReceipt(d application.Dispatch, result textResult, started time.T
 	return application.MeterTextReceipt(d, application.TextEvidence{
 		Usage:      usage,
 		Total:      u.GetTotalTokens(),
-		Raw:        result.GetRawUsageJson(),
-		ProviderID: result.GetProviderRequestId(),
-		DispatchID: result.GetDispatchId(),
-		AttemptID:  result.GetAttemptId(),
+		Raw:        result.GetRawUsageJSON(),
+		ProviderID: result.GetProviderRequestID(),
+		DispatchID: result.GetDispatchID(),
+		AttemptID:  result.GetAttemptID(),
 		Finish:     result.GetFinishReason(),
 		Started:    started,
 		Received:   time.Now(),

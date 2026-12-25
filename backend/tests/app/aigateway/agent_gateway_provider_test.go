@@ -115,13 +115,13 @@ func TestAgentGatewayProviderTextCutoverAndFallback(t *testing.T) {
 	t.Run("delegates chat unary with tool call and pre-resolved candidate", func(t *testing.T) {
 		transport := &stubAgentGatewayTransport{
 			unaryResp: &agentpb.GatewayTextResponse{
-				ProviderRequestId: "up-chat-1",
+				ProviderRequestID: "up-chat-1",
 				Text:              "Let me check.",
 				FinishReason:      "tool-calls",
 				ToolCalls: []*agentpb.GatewayToolCall{{
-					ToolCallId: "tc_1",
+					ToolCallID: "tc_1",
 					ToolName:   "get_scene",
-					InputJson:  []byte(`{"scene_id":"s1"}`),
+					InputJSON:  []byte(`{"scene_id":"s1"}`),
 				}},
 				Usage: &agentpb.GatewayNormalizedUsage{
 					InputTokens:  1000,
@@ -152,7 +152,7 @@ func TestAgentGatewayProviderTextCutoverAndFallback(t *testing.T) {
 		require.Equal(t, "get_scene", transport.lastReq.GetToolName())
 		require.Len(t, transport.lastReq.GetCandidates(), 1)
 		require.Equal(t, "openai-chat", transport.lastReq.GetCandidates()[0].GetProtocol())
-		require.Equal(t, "sk-live-1", transport.lastReq.GetCandidates()[0].GetApiKey())
+		require.Equal(t, "sk-live-1", transport.lastReq.GetCandidates()[0].GetAPIKey())
 
 		var parsed map[string]any
 		require.NoError(t, json.Unmarshal(receipt.Body, &parsed))
@@ -168,7 +168,7 @@ func TestAgentGatewayProviderTextCutoverAndFallback(t *testing.T) {
 				{
 					FrameType:         "finish",
 					FinishReason:      "stop",
-					ProviderRequestId: "up-stream-1",
+					ProviderRequestID: "up-stream-1",
 					Usage: &agentpb.GatewayNormalizedUsage{
 						InputTokens:  200,
 						OutputTokens: 100,
@@ -238,16 +238,16 @@ func (s *stubAgentGatewayTransport) GenerateEmbedding(_ context.Context, req *ag
 	}
 	vector := make([]float64, domain.EmbeddingDimensions)
 	vector[0] = 1
-	return &agentpb.GatewayEmbeddingResponse{ProviderRequestId: "vec", Embeddings: []*agentpb.GatewayEmbeddingVector{{Values: vector}}, Usage: &agentpb.GatewayNormalizedUsage{Source: "provider_usage", InputTokens: 2, TotalTokens: 2}}, nil
+	return &agentpb.GatewayEmbeddingResponse{ProviderRequestID: "vec", Embeddings: []*agentpb.GatewayEmbeddingVector{{Values: vector}}, Usage: &agentpb.GatewayNormalizedUsage{Source: "provider_usage", InputTokens: 2, TotalTokens: 2}}, nil
 }
 
 func (s *stubAgentGatewayTransport) SelectChannel(_ context.Context, in *agentpb.GatewaySelectionRequest) (*agentpb.GatewaySelectionResponse, error) {
 	for _, item := range in.Candidates {
-		if item.ApiKey != "" {
+		if item.APIKey != "" {
 			return nil, errors.New("unexpected secret")
 		}
 	}
-	return &agentpb.GatewaySelectionResponse{ChannelId: in.Candidates[len(in.Candidates)-1].ChannelId}, nil
+	return &agentpb.GatewaySelectionResponse{ChannelID: in.Candidates[len(in.Candidates)-1].ChannelID}, nil
 }
 func TestGatewaySelectionUsesAgentDecision(t *testing.T) {
 	p := aigateway.NewAgentGatewayProvider(&stubAgentGatewayTransport{}, nil, nil)

@@ -22,7 +22,7 @@ import (
 	gwcatalog "github.com/StephenQiu30/glowloom-server/backend/internal/gateway/catalog"
 	gwmodel "github.com/StephenQiu30/glowloom-server/backend/internal/gateway/model"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
-	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/agentcontract"
+	contract "github.com/StephenQiu30/glowloom-server/backend/internal/platform/agentcontract"
 )
 
 // DispatchControlPlane exposes Go-owned model catalog, credential unsealing,
@@ -47,8 +47,8 @@ func dispatchIdentity(identityWire *contract.Identity, run, dispatch string) (id
 		raw string
 		id  *uuid.UUID
 	}{
-		{identityWire.GetActorId(), &actor.ID}, {identityWire.GetOrgId(), &actor.OrgID}, {identityWire.GetScopeId(), &actor.ScopeID},
-		{identityWire.GetProjectId(), &projectID}, {run, &runID}, {dispatch, &dispatchID},
+		{identityWire.GetActorID(), &actor.ID}, {identityWire.GetOrgID(), &actor.OrgID}, {identityWire.GetScopeID(), &actor.ScopeID},
+		{identityWire.GetProjectID(), &projectID}, {run, &runID}, {dispatch, &dispatchID},
 	} {
 		parsed, err := uuid.Parse(part.raw)
 		if err != nil || parsed == uuid.Nil {
@@ -65,7 +65,7 @@ func (d *DispatchControlPlane) ResolveDispatchPlan(ctx context.Context, req *con
 	if d == nil || d.runtime == nil || d.runtime.DB == nil {
 		return nil, domain.ErrUnavailable
 	}
-	actor, projectID, runID, dispatchID, err := dispatchIdentity(req.GetIdentity(), req.GetRunId(), req.GetDispatchId())
+	actor, projectID, runID, dispatchID, err := dispatchIdentity(req.GetIdentity(), req.GetRunID(), req.GetDispatchID())
 	if err != nil {
 		return nil, err
 	}
@@ -154,8 +154,8 @@ func (d *DispatchControlPlane) ResolveDispatchPlan(ctx context.Context, req *con
 			candidates = appendUnifiedPoolCandidates(ctx, d.runtime.Channels, input.ModelKey, plan.Model, route, candidate.Attempt, candidates)
 		}
 		out = &contract.ResolveDispatchPlanResponse{
-			ModelReleaseId:  plan.Model.VersionID().String(),
-			FreezeId:        plan.FreezeID.String(),
+			ModelReleaseID:  plan.Model.VersionID().String(),
+			FreezeID:        plan.FreezeID.String(),
 			DeadlineMs:      plan.DeadlineMS,
 			MaxInputTokens:  plan.Model.MaxInput,
 			MaxOutputTokens: plan.MaxOutputTokens,
@@ -174,11 +174,11 @@ func (d *DispatchControlPlane) SettleDispatch(ctx context.Context, req *contract
 	if d == nil || d.runtime == nil || d.runtime.DB == nil {
 		return nil, domain.ErrUnavailable
 	}
-	freezeID, err := uuid.Parse(strings.TrimSpace(req.GetFreezeId()))
+	freezeID, err := uuid.Parse(strings.TrimSpace(req.GetFreezeID()))
 	if err != nil || freezeID == uuid.Nil {
 		return nil, fmt.Errorf("%w: invalid freeze_id", domain.ErrInvalid)
 	}
-	actor, project, run, dispatch, err := dispatchIdentity(req.GetIdentity(), req.GetRunId(), req.GetDispatchId())
+	actor, project, run, dispatch, err := dispatchIdentity(req.GetIdentity(), req.GetRunID(), req.GetDispatchID())
 	if err != nil {
 		return nil, err
 	}
@@ -187,15 +187,15 @@ func (d *DispatchControlPlane) SettleDispatch(ctx context.Context, req *contract
 	}
 	var attemptID, channelID uuid.UUID
 	if req.GetStatus() != "failed_pre_send" || req.GetErrorCode() != "no_healthy_channel" {
-		attemptID, err = uuid.Parse(req.GetAttemptId())
+		attemptID, err = uuid.Parse(req.GetAttemptID())
 		if err != nil || attemptID == uuid.Nil {
 			return nil, fmt.Errorf("%w: invalid attempt_id", domain.ErrInvalid)
 		}
-		channelID, err = uuid.Parse(req.GetChannelId())
+		channelID, err = uuid.Parse(req.GetChannelID())
 		if err != nil || channelID == uuid.Nil || req.GetCredentialVersion() == "" || req.GetPurchaseRevision() == "" {
 			return nil, fmt.Errorf("%w: missing route identity", domain.ErrInvalid)
 		}
-	} else if req.GetAttemptId() != "" || req.GetChannelId() != "" || req.GetCredentialVersion() != "" {
+	} else if req.GetAttemptID() != "" || req.GetChannelID() != "" || req.GetCredentialVersion() != "" {
 		return nil, fmt.Errorf("%w: invalid unrouted evidence", domain.ErrInvalid)
 	}
 	var usage domain.Usage
@@ -220,20 +220,20 @@ func (d *DispatchControlPlane) SettleDispatch(ctx context.Context, req *contract
 		AttemptID:         attemptID,
 		FreezeID:          freezeID,
 		ChannelID:         channelID,
-		ProviderRequestID: strings.TrimSpace(req.GetProviderRequestId()),
+		ProviderRequestID: strings.TrimSpace(req.GetProviderRequestID()),
 		Status:            strings.TrimSpace(req.GetStatus()),
 		FinishReason:      strings.TrimSpace(req.GetFinishReason()),
 		ErrorCode:         strings.TrimSpace(req.GetErrorCode()),
 		UsageSource:       usageSource,
 		Usage:             usage,
-		RawUsageJSON:      req.GetRawUsageJson(),
+		RawUsageJSON:      req.GetRawUsageJSON(),
 	})
 	if err != nil {
 		return nil, err
 	}
 	return &contract.SettleDispatchResponse{
 		SettlementStatus: res.SettlementStatus,
-		ReceiptId:        res.ReceiptID.String(),
+		ReceiptID:        res.ReceiptID.String(),
 	}, nil
 }
 
@@ -260,26 +260,26 @@ func textCandidate(model domain.Model, route domain.Route, attempt uuid.UUID, ke
 		driver := model.Release.Driver
 		attemptStr := attempt.String()
 		c.TextDriver = &driver
-		c.AuthorizedAttemptId = &attemptStr
+		c.AuthorizedAttemptID = &attemptStr
 	}
 	return c
 }
 
 func buildGatewayCandidateProto(route domain.Route, apiKey string, concurrency, rpm int32, supportsStreaming bool) *contract.GatewayCandidateChannel {
 	return &contract.GatewayCandidateChannel{
-		ChannelId:           route.ID.String(),
-		RouteId:             route.ID.String(),
-		CredentialId:        route.Credential.String(),
-		ProviderId:          route.Supplier.String(),
+		ChannelID:           route.ID.String(),
+		RouteID:             route.ID.String(),
+		CredentialID:        route.Credential.String(),
+		ProviderID:          route.Supplier.String(),
 		Protocol:            mapRouteProtocolToGateway(route.Protocol, route.BaseURL),
-		BaseUrl:             route.BaseURL,
-		UpstreamModelId:     route.UpstreamModel,
-		ApiKey:              apiKey,
+		BaseURL:             route.BaseURL,
+		UpstreamModelID:     route.UpstreamModel,
+		APIKey:              apiKey,
 		CredentialVersion:   fmt.Sprintf("%s:%s", route.Credential.String(), route.KeyID),
 		PurchaseRevision:    strconv.FormatInt(route.PurchaseVersion, 10),
 		Priority:            int32(route.Priority),
 		Weight:              100,
-		QuotaGroupId:        route.Group,
+		QuotaGroupID:        route.Group,
 		MaxConcurrency:      concurrency,
 		RpmLimit:            rpm,
 		AllowPrivateNetwork: false,
@@ -325,7 +325,7 @@ func appendUnifiedPoolCandidates(
 	}
 	seen := make(map[string]struct{}, len(existing))
 	for _, c := range existing {
-		seen[c.GetChannelId()+":"+c.GetCredentialVersion()] = struct{}{}
+		seen[c.GetChannelID()+":"+c.GetCredentialVersion()] = struct{}{}
 	}
 	out := existing
 	for _, cand := range pool {
@@ -356,19 +356,19 @@ func appendUnifiedPoolCandidates(
 			weight = 100
 		}
 		entry := &contract.GatewayCandidateChannel{
-			ChannelId:           cand.Route.ID.String(),
-			RouteId:             cand.Route.ID.String(),
-			CredentialId:        cand.Credential.ID.String(),
-			ProviderId:          primaryRoute.Supplier.String(),
+			ChannelID:           cand.Route.ID.String(),
+			RouteID:             cand.Route.ID.String(),
+			CredentialID:        cand.Credential.ID.String(),
+			ProviderID:          primaryRoute.Supplier.String(),
 			Protocol:            proto,
-			BaseUrl:             cand.Route.ChannelBaseURL,
-			UpstreamModelId:     cand.Route.UpstreamModelID,
-			ApiKey:              secret.APIKey,
+			BaseURL:             cand.Route.ChannelBaseURL,
+			UpstreamModelID:     cand.Route.UpstreamModelID,
+			APIKey:              secret.APIKey,
 			CredentialVersion:   credVer,
 			PurchaseRevision:    strconv.FormatInt(primaryRoute.PurchaseVersion, 10),
 			Priority:            int32(cand.Route.Priority),
 			Weight:              weight,
-			QuotaGroupId:        quotaGroup,
+			QuotaGroupID:        quotaGroup,
 			MaxConcurrency:      int32(cand.Credential.MaxConcurrency),
 			RpmLimit:            int32(cand.Credential.RPMLimit),
 			AllowPrivateNetwork: false,
@@ -378,7 +378,7 @@ func appendUnifiedPoolCandidates(
 			driver := model.Release.Driver
 			attemptStr := attempt.String()
 			entry.TextDriver = &driver
-			entry.AuthorizedAttemptId = &attemptStr
+			entry.AuthorizedAttemptID = &attemptStr
 		}
 		out = append(out, entry)
 	}

@@ -20,7 +20,7 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/adapter/providerhttp"
 	operation "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
-	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/agentcontract"
+	contract "github.com/StephenQiu30/glowloom-server/backend/internal/platform/agentcontract"
 )
 
 // MediaGateway delegates a single validated media operation to the Agent.
@@ -149,24 +149,24 @@ func (t *mediaTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 				return nil, application.ErrNotSent
 			}
 		}
-		req := &contract.GatewayMediaRequest{Adapter: t.fence.mediaAdapter, BaseUrl: t.fence.route.BaseURL, ApiKey: t.fence.key, Payload: payload, TimeoutMs: 180000, Operation: t.operation, TaskId: t.taskID, ModelId: t.fence.route.UpstreamModel, RequestId: r.Header.Get("X-Api-Request-Id")}
+		req := &contract.GatewayMediaRequest{Adapter: t.fence.mediaAdapter, BaseURL: t.fence.route.BaseURL, APIKey: t.fence.key, Payload: payload, TimeoutMs: 180000, Operation: t.operation, TaskID: t.taskID, ModelID: t.fence.route.UpstreamModel, RequestID: r.Header.Get("X-Api-Request-Id")}
 		rte := t.fence.route
-		req.Channel = &contract.GatewayCandidateChannel{ChannelId: rte.ID.String(), RouteId: rte.ID.String(), CredentialId: rte.Credential.String(), ProviderId: rte.Supplier.String(), CredentialVersion: rte.Credential.String() + ":" + rte.KeyID, QuotaGroupId: rte.Group, MaxConcurrency: rte.MaxConcurrency, RpmLimit: rte.RPMLimit}
+		req.Channel = &contract.GatewayCandidateChannel{ChannelID: rte.ID.String(), RouteID: rte.ID.String(), CredentialID: rte.Credential.String(), ProviderID: rte.Supplier.String(), CredentialVersion: rte.Credential.String() + ":" + rte.KeyID, QuotaGroupID: rte.Group, MaxConcurrency: rte.MaxConcurrency, RpmLimit: rte.RPMLimit}
 		if t.dispatch != nil {
 			req.Dispatch = t.dispatch
-			req.Channel.UpstreamModelId = rte.UpstreamModel
+			req.Channel.UpstreamModelID = rte.UpstreamModel
 			req.Channel.PurchaseRevision = strconv.FormatInt(rte.PurchaseVersion, 10)
-			req.Channel.BaseUrl = rte.BaseURL
+			req.Channel.BaseURL = rte.BaseURL
 			req.Channel.Protocol = "ark_" + strings.TrimSuffix(t.operation, ".generate")
 		}
 		if t.fence.clientRequestID != "" {
-			req.RequestId = t.fence.clientRequestID
+			req.RequestID = t.fence.clientRequestID
 		}
 		if !t.useSDK(r) {
 			path := r.URL.RequestURI()
 			req.NativePath = &path
 			if t.fence.mediaAdapter == "volcengine_music" {
-				req.ApiKey = ""
+				req.APIKey = ""
 				req.Channel.ExtraHeaders = map[string]string{}
 				for _, k := range []string{"Authorization", "X-Date", "X-Content-Sha256"} {
 					req.Channel.ExtraHeaders[k] = r.Header.Get(k)
@@ -178,16 +178,16 @@ func (t *mediaTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 			t.notSent.Store(true)
 			return nil, application.ErrNotSent
 		}
-		if err != nil || reply == nil || reply.HttpStatus < 200 || reply.HttpStatus > 599 ||
-			t.dispatch != nil && (reply.GetDispatchId() != t.dispatch.RequestId || reply.GetAttemptId() != t.dispatch.AttemptId) {
+		if err != nil || reply == nil || reply.HTTPStatus < 200 || reply.HTTPStatus > 599 ||
+			t.dispatch != nil && (reply.GetDispatchID() != t.dispatch.RequestID || reply.GetAttemptID() != t.dispatch.AttemptID) {
 			return nil, domain.ErrUnknown
 		}
 		header := make(http.Header)
-		if operation.ValidProviderRequestID(reply.RequestId) {
-			header.Set("X-Request-Id", reply.RequestId)
+		if operation.ValidProviderRequestID(reply.RequestID) {
+			header.Set("X-Request-Id", reply.RequestID)
 		}
 		header.Set("Content-Type", reply.ContentType)
-		return &http.Response{StatusCode: int(reply.HttpStatus), Header: header, Body: io.NopCloser(bytes.NewReader(reply.Data)), Request: r}, nil
+		return &http.Response{StatusCode: int(reply.HTTPStatus), Header: header, Body: io.NopCloser(bytes.NewReader(reply.Data)), Request: r}, nil
 	}
 	var connected atomic.Bool
 	ctx := httptrace.WithClientTrace(r.Context(), &httptrace.ClientTrace{GotConn: func(httptrace.GotConnInfo) { connected.Store(true) }})
@@ -205,8 +205,8 @@ func MediaBinding(d application.Dispatch) *contract.GatewayMediaDispatch {
 		return nil
 	}
 	return &contract.GatewayMediaDispatch{
-		Identity:  &contract.Identity{ActorId: d.Call.Actor.String(), OrgId: d.OrgID.String(), ScopeId: d.Call.Scope.String(), ProjectId: d.Call.Project.String()},
-		RequestId: d.Call.ID.String(), AttemptId: d.Attempt.String(), ModelReleaseId: d.Call.Model.Release.ID.String(), ModelKey: d.Call.Model.Name,
+		Identity:  &contract.Identity{ActorID: d.Call.Actor.String(), OrgID: d.OrgID.String(), ScopeID: d.Call.Scope.String(), ProjectID: d.Call.Project.String()},
+		RequestID: d.Call.ID.String(), AttemptID: d.Attempt.String(), ModelReleaseID: d.Call.Model.Release.ID.String(), ModelKey: d.Call.Model.Name,
 	}
 }
 
@@ -262,7 +262,7 @@ func (c *Client) sendMedia(ctx context.Context, d application.Dispatch, key stri
 	}
 	receipt, err := mediaReceipt(d, result)
 	if err == nil && transport.dispatch != nil {
-		receipt.AgentDispatchID, receipt.AgentAttemptID = transport.dispatch.RequestId, transport.dispatch.AttemptId
+		receipt.AgentDispatchID, receipt.AgentAttemptID = transport.dispatch.RequestID, transport.dispatch.AttemptID
 	}
 	return receipt, err
 }

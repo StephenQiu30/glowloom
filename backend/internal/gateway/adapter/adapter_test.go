@@ -11,7 +11,7 @@ import (
 )
 
 func TestFencedClientBlocksPrivateNetworkWhenDisallowed(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	}))
 	defer srv.Close()
@@ -32,7 +32,7 @@ func TestFencedClientBlocksPrivateNetworkWhenDisallowed(t *testing.T) {
 }
 
 func TestFencedClientAllowsLoopbackWhenPermittedAndClassifiesErrors(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Retry-After", "5")
 		w.WriteHeader(http.StatusTooManyRequests)

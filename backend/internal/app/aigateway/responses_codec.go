@@ -6,7 +6,7 @@ import (
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/provider"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
-	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/agentcontract"
+	contract "github.com/StephenQiu30/glowloom-server/backend/internal/platform/agentcontract"
 )
 
 type responsesCodec struct{}
@@ -114,14 +114,14 @@ func (responsesCodec) SynthesizeResponse(
 		})
 	}
 	for _, tc := range toolCalls {
-		args := string(tc.GetInputJson())
+		args := string(tc.GetInputJSON())
 		if args == "" {
 			args = "{}"
 		}
 		output = append(output, map[string]any{
-			"id":        "fc_" + tc.GetToolCallId(),
+			"id":        "fc_" + tc.GetToolCallID(),
 			"type":      "function_call",
-			"call_id":   tc.GetToolCallId(),
+			"call_id":   tc.GetToolCallID(),
 			"name":      tc.GetToolName(),
 			"arguments": args,
 			"status":    "completed",

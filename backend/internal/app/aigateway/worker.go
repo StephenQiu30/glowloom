@@ -12,7 +12,7 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/provider"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
-	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/agentcontract"
+	contract "github.com/StephenQiu30/glowloom-server/backend/internal/platform/agentcontract"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/taskruntime"
 )
 
@@ -86,7 +86,7 @@ func (r *Runtime) RegisterWorker(handlers map[string]taskruntime.Handler) {
 		if record.ReleaseID == uuid.Nil || record.Origin == "agent_gateway" {
 			return time.Time{}, nil
 		}
-		ack := &contract.AcknowledgeSettlementRequest{RequestId: id.String(), ScopeId: record.Scope.String(), ModelReleaseId: record.ReleaseID.String()}
+		ack := &contract.AcknowledgeSettlementRequest{RequestID: id.String(), ScopeID: record.Scope.String(), ModelReleaseID: record.ReleaseID.String()}
 		switch {
 		case record.State == "released" && record.Receipt == nil:
 			ack.ReleasedBeforeSend = true
@@ -94,9 +94,9 @@ func (r *Runtime) RegisterWorker(handlers map[string]taskruntime.Handler) {
 			if record.Receipt.DeliveryFailed {
 				ack.ProviderFailed = &record.Receipt.DeliveryFailed
 			}
-			ack.DispatchId = record.Receipt.AgentDispatchID
-			ack.AttemptId = record.Receipt.AgentAttemptID
-			ack.ProviderRequestId = record.Receipt.UpstreamID
+			ack.DispatchID = record.Receipt.AgentDispatchID
+			ack.AttemptID = record.Receipt.AgentAttemptID
+			ack.ProviderRequestID = record.Receipt.UpstreamID
 		default:
 			// A manually reconciled statement has no successful SDK receipt.
 			return time.Time{}, nil

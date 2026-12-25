@@ -8,16 +8,15 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/status"
+
 	"gorm.io/gorm"
 
 	agent "github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app/aigateway"
 	gp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/postgres"
 	gd "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
-	agentpb "github.com/StephenQiu30/glowloom-server/backend/internal/gen/agent"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
+	contract "github.com/StephenQiu30/glowloom-server/backend/internal/platform/agentcontract"
 )
 
 func TestConversationDispatchUsesAdmittedRunWithoutHTTPSession(t *testing.T) {
@@ -40,44 +39,44 @@ func TestConversationDispatchUsesAdmittedRunWithoutHTTPSession(t *testing.T) {
  (root_run_id,session_id,submission_id,request_id,content_hash,scope,model_selection,budget_micros)
  VALUES(?,?,?,?,?,?::jsonb,?::jsonb,?)`, run, uuid.New(), uuid.New(), uuid.New(), strings.Repeat("b", 64), string(binding), string(selection), 1_000_000)
 	control := (&aigateway.Runtime{DB: db, Provider: aigateway.NewAgentGatewayProvider(nil, dispatchFixtureKeys{}, nil)}).DispatchControlPlane()
-	request := &agentpb.ResolveDispatchPlanRequest{
-		Identity: &agentpb.Identity{ActorId: actor.ID.String(), OrgId: actor.OrgID.String(), ScopeId: actor.ScopeID.String(), ProjectId: project.String()},
-		RunId:    run.String(), DispatchId: uuid.NewString(), IdempotencyKey: uuid.NewString(), InputHash: strings.Repeat("a", 64),
+	request := &contract.ResolveDispatchPlanRequest{
+		Identity: &contract.Identity{ActorID: actor.ID.String(), OrgID: actor.OrgID.String(), ScopeID: actor.ScopeID.String(), ProjectID: project.String()},
+		RunID:    run.String(), DispatchID: uuid.NewString(), IdempotencyKey: uuid.NewString(), InputHash: strings.Repeat("a", 64),
 		ModelKey: model.Name, Capability: "text", MaxOutputTokens: 128,
 	}
 	// Check the mandatory input bounds before testing the run and scope.
 	_, err = control.ResolveDispatchPlan(ctx, request)
-	require.Equal(t, codes.InvalidArgument, status.Code(err))
+	require.ErrorIs(t, err, gd.ErrInvalid)
 	request.InputBytes, request.Stream = new(int64(48)), new(false)
 	request.HasMedia, request.UsesTools = new(false), new(false)
 	// A text run never authorizes a secondary embedding request.
 	request.Capability = "embedding"
 	_, err = control.ResolveDispatchPlan(ctx, request)
-	require.Equal(t, codes.PermissionDenied, status.Code(err))
+	require.ErrorIs(t, err, gd.ErrForbidden)
 	request.Capability = "text"
-	request.RunId = uuid.NewString()
+	request.RunID = uuid.NewString()
 	_, err = control.ResolveDispatchPlan(ctx, request)
-	require.Equal(t, codes.PermissionDenied, status.Code(err))
-	request.RunId = run.String()
+	require.ErrorIs(t, err, gd.ErrForbidden)
+	request.RunID = run.String()
 	request.ModelKey = "unapproved-model"
 	_, err = control.ResolveDispatchPlan(ctx, request)
-	require.Equal(t, codes.PermissionDenied, status.Code(err))
+	require.ErrorIs(t, err, gd.ErrForbidden)
 	request.ModelKey = model.Name
 	plan, err := control.ResolveDispatchPlan(ctx, request)
 	require.NoError(t, err)
-	require.Equal(t, model.ID.String(), plan.GetModelReleaseId())
-	require.EqualValues(t, 64, plan.GetMaxOutputTokens())
-	require.Len(t, plan.GetCandidates(), 1)
-	require.Equal(t, request.DispatchId, plan.GetFreezeId())
+	require.Equal(t, model.ID.String(), plan.ModelReleaseID)
+	require.EqualValues(t, 64, plan.MaxOutputTokens)
+	require.Len(t, plan.Candidates, 1)
+	require.Equal(t, request.DispatchID, plan.FreezeID)
 	// A replay cannot authorize a second provider call or reserve more credit.
 	_, err = control.ResolveDispatchPlan(ctx, request)
-	require.Equal(t, codes.FailedPrecondition, status.Code(err))
+	require.ErrorIs(t, err, gd.ErrConflict)
 	var freezes int
-	require.NoError(t, db.Raw(`SELECT count(*) FROM ai.money_event WHERE scope_id=? AND request_id=? AND kind='freeze'`, actor.ScopeID, plan.GetFreezeId()).Row().Scan(&freezes))
+	require.NoError(t, db.Raw(`SELECT count(*) FROM ai.money_event WHERE scope_id=? AND request_id=? AND kind='freeze'`, actor.ScopeID, plan.FreezeID).Row().Scan(&freezes))
 	require.Equal(t, 1, freezes)
 	lifecycleFixtureSQL(t, db, "UPDATE agent_business.run_authorization SET barrier=true WHERE root_run_id=?", run)
 	_, err = control.ResolveDispatchPlan(ctx, request)
-	require.Equal(t, codes.PermissionDenied, status.Code(err))
+	require.ErrorIs(t, err, gd.ErrForbidden)
 }
 
 type dispatchFixtureKeys struct{}

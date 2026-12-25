@@ -126,7 +126,7 @@ func TestHTTPAndSSERuntimeAndGatewayClient(t *testing.T) {
 	}
 	textResp, err := gw.GenerateText(ctx, &agentpb.GatewayTextRequest{
 		ModelKey:     "claude-sonnet-4",
-		MessagesJson: []byte(`[{"role":"user","content":"hi"}]`),
+		MessagesJSON: []byte(`[{"role":"user","content":"hi"}]`),
 	})
 	if err != nil || textResp.GetText() != "hello from fastify" {
 		t.Fatalf("GenerateText = %v, %v", textResp, err)
@@ -136,7 +136,7 @@ func TestHTTPAndSSERuntimeAndGatewayClient(t *testing.T) {
 	var finishReason string
 	err = gw.StreamText(ctx, &agentpb.GatewayTextRequest{
 		ModelKey:     "claude-sonnet-4",
-		MessagesJson: []byte(`[{"role":"user","content":"hi"}]`),
+		MessagesJSON: []byte(`[{"role":"user","content":"hi"}]`),
 	}, func(frame *agentpb.GatewayStreamFrame) error {
 		streamed.WriteString(frame.GetTextDelta())
 		if frame.GetFinishReason() != "" {

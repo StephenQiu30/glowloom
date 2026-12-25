@@ -12,7 +12,7 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/provider"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
-	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/agentcontract"
+	contract "github.com/StephenQiu30/glowloom-server/backend/internal/platform/agentcontract"
 )
 
 // AgentGatewayTransport is the minimal HTTP+SSE transport contract consumed by AgentGatewayProvider.
@@ -144,7 +144,7 @@ func (p *AgentGatewayProvider) sendUnary(ctx context.Context, d application.Disp
 		d.Route.Protocol,
 		d.Route.UpstreamModel,
 		d.Call.ID,
-		resp.GetProviderRequestId(),
+		resp.GetProviderRequestID(),
 		resp.GetText(),
 		resp.GetFinishReason(),
 		resp.GetToolCalls(),
@@ -252,7 +252,7 @@ func (p *AgentGatewayProvider) SelectChannel(ctx context.Context, routes []domai
 	if err != nil {
 		return uuid.Nil, domain.ErrUnavailable
 	}
-	id, err := uuid.Parse(response.GetChannelId())
+	id, err := uuid.Parse(response.GetChannelID())
 	if err != nil {
 		return uuid.Nil, domain.ErrUnavailable
 	}

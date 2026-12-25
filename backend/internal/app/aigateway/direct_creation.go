@@ -14,7 +14,7 @@ import (
 	identityhttp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/http"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 	identitydomain "github.com/StephenQiu30/glowloom-server/backend/internal/identity/domain"
-	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/agentcontract"
+	contract "github.com/StephenQiu30/glowloom-server/backend/internal/platform/agentcontract"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/httpapi"
 )
 
@@ -29,7 +29,7 @@ func (c Creation) directQuote(ctx *gin.Context, project uuid.UUID, action contra
 		creationProblem(ctx, domain.ErrInvalid)
 		return
 	}
-	c.admitDirect(ctx, project, &contract.DirectCreationRequest{Action: action, QuoteItemsJson: payload})
+	c.admitDirect(ctx, project, &contract.DirectCreationRequest{Action: action, QuoteItemsJSON: payload})
 }
 
 func (c Creation) admitDirect(ctx *gin.Context, project uuid.UUID, command *contract.DirectCreationRequest) {
@@ -40,10 +40,10 @@ func (c Creation) admitDirect(ctx *gin.Context, project uuid.UUID, command *cont
 	actor := identityhttp.Principal(ctx)
 	command.Actor = &contract.DirectCreationActor{
 		Identity: &contract.Identity{
-			ActorId: actor.ID.String(), OrgId: actor.OrgID.String(),
-			ScopeId: actor.ScopeID.String(), ProjectId: project.String(),
+			ActorID: actor.ID.String(), OrgID: actor.OrgID.String(),
+			ScopeID: actor.ScopeID.String(), ProjectID: project.String(),
 		},
-		SessionId: actor.SessionID.String(), CredentialEpoch: actor.CredentialEpoch,
+		SessionID: actor.SessionID.String(), CredentialEpoch: actor.CredentialEpoch,
 		PlatformEpoch: actor.PlatformEpoch, PlatformRole: actor.PlatformRole, Role: string(actor.Role),
 	}
 	command.IdempotencyKey = ctx.GetHeader("Idempotency-Key")
@@ -57,7 +57,7 @@ func (c Creation) admitDirect(ctx *gin.Context, project uuid.UUID, command *cont
 		httpapi.WriteProblem(ctx, status, response.ProblemCode, nil)
 		return
 	}
-	ctx.Data(status, "application/json", response.PayloadJson)
+	ctx.Data(status, "application/json", response.PayloadJSON)
 }
 
 // ExecuteDirectCreation runs the Agent callback against the same Go authority as
@@ -72,9 +72,9 @@ func (c Creation) ExecuteDirectCreation(ctx context.Context, in *contract.Direct
 		raw string
 		id  *uuid.UUID
 	}{
-		{ids.GetActorId(), &actor.ID}, {ids.GetOrgId(), &actor.OrgID},
-		{ids.GetScopeId(), &actor.ScopeID}, {ids.GetProjectId(), &project},
-		{who.GetSessionId(), &actor.SessionID},
+		{ids.GetActorID(), &actor.ID}, {ids.GetOrgID(), &actor.OrgID},
+		{ids.GetScopeID(), &actor.ScopeID}, {ids.GetProjectID(), &project},
+		{who.GetSessionID(), &actor.SessionID},
 	} {
 		id, err := uuid.Parse(item.raw)
 		if err != nil {
@@ -90,16 +90,16 @@ func (c Creation) ExecuteDirectCreation(ctx context.Context, in *contract.Direct
 	var err error
 	status := http.StatusOK
 	switch in.GetAction() {
-	case contract.DirectCreationAction_DIRECT_CREATION_ACTION_QUOTE, contract.DirectCreationAction_DIRECT_CREATION_ACTION_BATCH_QUOTE:
+	case contract.DirectCreationQuote, contract.DirectCreationBatchQuote:
 		status = http.StatusCreated
 		// These DTOs were already decoded by Go's public boundary. Decode the
 		// normalized DTO fields without treating zero values as new browser input.
 		type quoteItem operationhttp.QuoteItemRequest
 		var decoded []quoteItem
-		if json.Unmarshal(in.GetQuoteItemsJson(), &decoded) != nil || len(decoded) == 0 {
+		if json.Unmarshal(in.GetQuoteItemsJSON(), &decoded) != nil || len(decoded) == 0 {
 			return directCreationProblem(domain.ErrInvalid), nil
 		}
-		if in.GetAction() == contract.DirectCreationAction_DIRECT_CREATION_ACTION_QUOTE {
+		if in.GetAction() == contract.DirectCreationQuote {
 			if len(decoded) != 1 {
 				return directCreationProblem(domain.ErrInvalid), nil
 			}
@@ -112,16 +112,16 @@ func (c Creation) ExecuteDirectCreation(ctx context.Context, in *contract.Direct
 			}
 			result, err = c.BatchQuote(ctx, actor, project, key, items)
 		}
-	case contract.DirectCreationAction_DIRECT_CREATION_ACTION_CONFIRM, contract.DirectCreationAction_DIRECT_CREATION_ACTION_BATCH_CONFIRM:
-		id, parseErr := uuid.Parse(in.GetOperationId())
+	case contract.DirectCreationConfirm, contract.DirectCreationBatchConfirm:
+		id, parseErr := uuid.Parse(in.GetOperationID())
 		if parseErr != nil || id == uuid.Nil {
 			return directCreationProblem(domain.ErrInvalid), nil
 		}
-		if in.GetAction() == contract.DirectCreationAction_DIRECT_CREATION_ACTION_CONFIRM {
+		if in.GetAction() == contract.DirectCreationConfirm {
 			result, err = c.confirmDirect(ctx, actor, project, id, key)
 		} else {
-			exclude := make([]uuid.UUID, 0, len(in.GetExcludedOperationIds()))
-			for _, raw := range in.GetExcludedOperationIds() {
+			exclude := make([]uuid.UUID, 0, len(in.GetExcludedOperationIDs()))
+			for _, raw := range in.GetExcludedOperationIDs() {
 				item, parseErr := uuid.Parse(raw)
 				if parseErr != nil || item == uuid.Nil {
 					return directCreationProblem(domain.ErrInvalid), nil
@@ -140,7 +140,7 @@ func (c Creation) ExecuteDirectCreation(ctx context.Context, in *contract.Direct
 	if err != nil {
 		return nil, err
 	}
-	return &contract.DirectCreationResponse{StatusCode: int32(status), PayloadJson: payload}, nil
+	return &contract.DirectCreationResponse{StatusCode: int32(status), PayloadJSON: payload}, nil
 }
 
 func (c Creation) confirmDirect(ctx context.Context, actor identity.Principal, project, id uuid.UUID, key string) (operationhttp.ConfirmResponse, error) {

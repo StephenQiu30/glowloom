@@ -148,10 +148,10 @@ func (t *testTextTransport) StreamText(_ context.Context, r *agentpb.GatewayText
 	if err != nil {
 		return err
 	}
-	return fn(&agentpb.GatewayStreamFrame{FrameType: "finish", DispatchId: resp.DispatchId, AttemptId: resp.AttemptId, ProviderRequestId: resp.ProviderRequestId, FinishReason: resp.FinishReason, RawUsageJson: resp.RawUsageJson, Usage: resp.Usage})
+	return fn(&agentpb.GatewayStreamFrame{FrameType: "finish", DispatchID: resp.DispatchID, AttemptID: resp.AttemptID, ProviderRequestID: resp.ProviderRequestID, FinishReason: resp.FinishReason, RawUsageJSON: resp.RawUsageJSON, Usage: resp.Usage})
 }
 func textResult(r *agentpb.GatewayTextRequest) *agentpb.GatewayTextResponse {
-	return &agentpb.GatewayTextResponse{DispatchId: r.GetFreezeId(), AttemptId: r.GetCandidates()[0].GetAuthorizedAttemptId(), RawUsageJson: []byte(`{"model":"gpt-4o","service_tier":"default","prompt_tokens":1000,"cached_tokens":200,"completion_tokens":500,"total_tokens":1500}`), ProviderRequestId: "upstream-test", Text: "test", FinishReason: "stop",
+	return &agentpb.GatewayTextResponse{DispatchID: r.GetFreezeID(), AttemptID: r.GetCandidates()[0].GetAuthorizedAttemptID(), RawUsageJSON: []byte(`{"model":"gpt-4o","service_tier":"default","prompt_tokens":1000,"cached_tokens":200,"completion_tokens":500,"total_tokens":1500}`), ProviderRequestID: "upstream-test", Text: "test", FinishReason: "stop",
 		Usage: &agentpb.GatewayNormalizedUsage{Source: "provider_usage", InputTokens: 1000, CachedInputTokens: 200, OutputTokens: 500, TotalTokens: 1500}}
 }
 
@@ -161,13 +161,13 @@ func TestTextReleaseSDK(t *testing.T) {
 	f := newRelease(t)
 	ctx := t.Context()
 	transport := &testTextTransport{send: func(r *agentpb.GatewayTextRequest) (*agentpb.GatewayTextResponse, error) {
-		require.Equal(t, f.release.String(), r.ModelReleaseId)
-		require.Equal(t, r.RequestId, r.FreezeId)
-		require.Empty(t, r.RunId)
-		require.Equal(t, f.actor.OrgID.String(), r.Identity.OrgId)
+		require.Equal(t, f.release.String(), r.ModelReleaseID)
+		require.Equal(t, r.RequestID, r.FreezeID)
+		require.Empty(t, r.RunID)
+		require.Equal(t, f.actor.OrgID.String(), r.Identity.OrgID)
 		require.Len(t, r.Candidates, 1)
-		require.Equal(t, "gpt-4o", r.Candidates[0].UpstreamModelId)
-		require.Equal(t, "isolated-text-fixture", r.Candidates[0].ApiKey)
+		require.Equal(t, "gpt-4o", r.Candidates[0].UpstreamModelID)
+		require.Equal(t, "isolated-text-fixture", r.Candidates[0].APIKey)
 		require.Equal(t, []string{"STOP"}, r.StopSequences)
 		require.Equal(t, 0.9, r.GetTopP())
 		require.NotNil(t, r.Temperature)
@@ -381,15 +381,15 @@ func TestTextReleaseFailureAndReconciliation(t *testing.T) {
 	}{
 		{"pre-send", false, application.ErrNotSent, nil},
 		{"mid-stream", true, context.Canceled, nil},
-		{"wrong-dispatch", false, nil, func(r *agentpb.GatewayTextResponse) { r.DispatchId = uuid.NewString() }},
+		{"wrong-dispatch", false, nil, func(r *agentpb.GatewayTextResponse) { r.DispatchID = uuid.NewString() }},
 		{"unexpected-tool", false, nil, func(r *agentpb.GatewayTextResponse) { r.FinishReason = "tool-calls" }},
-		{"wrong-attempt", true, nil, func(r *agentpb.GatewayTextResponse) { r.AttemptId = uuid.NewString() }},
-		{"no-receipt", false, nil, func(r *agentpb.GatewayTextResponse) { r.ProviderRequestId = "" }},
+		{"wrong-attempt", true, nil, func(r *agentpb.GatewayTextResponse) { r.AttemptID = uuid.NewString() }},
+		{"no-receipt", false, nil, func(r *agentpb.GatewayTextResponse) { r.ProviderRequestID = "" }},
 		{"unexpected-tier", false, nil, func(r *agentpb.GatewayTextResponse) {
-			r.RawUsageJson = []byte(strings.Replace(string(r.RawUsageJson), "default", "priority", 1))
+			r.RawUsageJSON = []byte(strings.Replace(string(r.RawUsageJSON), "default", "priority", 1))
 		}},
 		{"unexpected-model", false, nil, func(r *agentpb.GatewayTextResponse) {
-			r.RawUsageJson = []byte(strings.Replace(string(r.RawUsageJson), "gpt-4o", "gpt-4o-2024-05-13", 1))
+			r.RawUsageJSON = []byte(strings.Replace(string(r.RawUsageJSON), "gpt-4o", "gpt-4o-2024-05-13", 1))
 		}},
 		{"inconsistent-cache", false, nil, func(r *agentpb.GatewayTextResponse) { r.Usage.CachedInputTokens = 0 }},
 		{"missing-usage", false, nil, func(r *agentpb.GatewayTextResponse) { r.Usage = nil }},

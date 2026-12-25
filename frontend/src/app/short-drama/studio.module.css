@@ -123,7 +123,16 @@
     align-items: center;
   }
 }
+.createComposer > [data-slot="card-content"] {
+  @container (min-width: 48rem) {
+    grid-template-columns: 230px minmax(0, 1fr);
+    column-gap: 26px;
+  }
+}
 .recommendations {
+  max-width: 62rem;
+  width: 100%;
+  margin-inline: auto;
   margin-block-start: 1rem;
 }
 .recommendations [data-slot="button"] {
@@ -227,6 +236,7 @@
   }
 }
 
+.createComposer[data-slot="card"],
 .uploadComposer[data-slot="card"] {
   background: linear-gradient(
     var(--card),
