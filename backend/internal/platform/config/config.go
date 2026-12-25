@@ -24,6 +24,8 @@ type Config struct {
 	AgentSearchScopes              string
 	AgentOrigin                    string
 	AgentServiceToken              string
+	AIGatewayOrigin                string
+	AIGatewayServiceToken          string
 	AgentBusinessToken             string
 	AgentBusinessGRPCAddr          string
 	CanvasRuntimeURL               string
@@ -130,6 +132,8 @@ func Load() (Config, error) {
 		AgentSearchScopes:              strings.TrimSpace(v.GetString("GLOWLOOM_AGENT_SEARCH_SCOPES")),
 		AgentOrigin:                    strings.TrimSpace(v.GetString("GLOWLOOM_AGENT_ORIGIN")),
 		AgentServiceToken:              strings.TrimSpace(v.GetString("GLOWLOOM_AGENT_SERVICE_TOKEN")),
+		AIGatewayOrigin:                strings.TrimSpace(v.GetString("GLOWLOOM_AI_GATEWAY_ORIGIN")),
+		AIGatewayServiceToken:          strings.TrimSpace(v.GetString("GLOWLOOM_AI_GATEWAY_SERVICE_TOKEN")),
 		AgentBusinessToken:             strings.TrimSpace(v.GetString("GLOWLOOM_AGENT_BUSINESS_TOKEN")),
 		AgentBusinessGRPCAddr:          strings.TrimSpace(v.GetString("GLOWLOOM_AGENT_BUSINESS_GRPC_ADDR")),
 		CanvasRuntimeURL:               strings.TrimSpace(v.GetString("GLOWLOOM_CANVAS_RUNTIME_URL")),
@@ -202,6 +206,24 @@ func Load() (Config, error) {
 	return cfg, nil
 }
 
+// EffectiveAIGatewayOrigin returns the dedicated AI Gateway origin when configured,
+// falling back to AgentOrigin in combined single-container deployments.
+func (c Config) EffectiveAIGatewayOrigin() string {
+	if c.AIGatewayOrigin != "" {
+		return c.AIGatewayOrigin
+	}
+	return c.AgentOrigin
+}
+
+// EffectiveAIGatewayServiceToken returns the dedicated AI Gateway bearer token when
+// configured, falling back to AgentServiceToken in combined deployments.
+func (c Config) EffectiveAIGatewayServiceToken() string {
+	if c.AIGatewayServiceToken != "" {
+		return c.AIGatewayServiceToken
+	}
+	return c.AgentServiceToken
+}
+
 // DiagnosticMode enables authenticated collection when the BFF credential is present.
 func (c Config) DiagnosticMode() string {
 	if c.LogMode != "" {
@@ -245,6 +267,16 @@ func (c Config) validate() error {
 	}
 	if c.CanvasAuthorityToken != "" && c.Env != "local" {
 		return fmt.Errorf("%w: Canvas authority preview requires the local environment", ErrInvalid)
+	}
+	if c.AIGatewayOrigin != "" {
+		endpoint, err := url.Parse(c.AIGatewayOrigin)
+		if err != nil || endpoint.Host == "" || (endpoint.Scheme != "http" && endpoint.Scheme != "https") ||
+			endpoint.User != nil || (endpoint.Path != "" && endpoint.Path != "/") || endpoint.RawQuery != "" || endpoint.Fragment != "" {
+			return fmt.Errorf("%w: invalid GLOWLOOM_AI_GATEWAY_ORIGIN", ErrInvalid)
+		}
+	}
+	if n := len(c.AIGatewayServiceToken); n != 0 && n < 32 {
+		return fmt.Errorf("%w: GLOWLOOM_AI_GATEWAY_SERVICE_TOKEN must contain at least 32 bytes", ErrInvalid)
 	}
 	if c.CanvasHTTPOrigin != "" {
 		endpoint, err := url.Parse(c.CanvasHTTPOrigin)

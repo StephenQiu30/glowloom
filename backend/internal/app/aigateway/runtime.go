@@ -134,8 +134,8 @@ func New(database *gorm.DB, cfg config.Config) (*Runtime, error) {
 	} else if cfg.Env != "" && cfg.Env != "local" {
 		return nil, fmt.Errorf("configure unified gateway keyring: GLOWLOOM_GATEWAY_MASTER_KEYS is required in %s", cfg.Env)
 	}
-	if cfg.AgentOrigin != "" {
-		gw, err := runtimeclient.NewGatewayClient(cfg.AgentOrigin, cfg.AgentServiceToken)
+	if gwOrigin := cfg.EffectiveAIGatewayOrigin(); gwOrigin != "" {
+		gw, err := runtimeclient.NewGatewayClient(gwOrigin, cfg.EffectiveAIGatewayServiceToken())
 		if err != nil {
 			return nil, err
 		}

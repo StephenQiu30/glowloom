@@ -12,6 +12,7 @@ const allowedDependencies = new Map<string, readonly string[]>([
     'main.ts',
     [
       'app.module.ts',
+      'gateway-app.module.ts',
       'common',
       'config',
       'generated',
@@ -20,6 +21,7 @@ const allowedDependencies = new Map<string, readonly string[]>([
     ],
   ],
   ['app.module.ts', ['infrastructure', 'modules']],
+  ['gateway-app.module.ts', ['infrastructure', 'modules']],
   ['config', []],
   ['generated', []],
   ['infrastructure', ['config', 'generated']],
@@ -182,6 +184,22 @@ it('enforces NestJS 5-layer boundaries, kebab-case role naming, and banned legac
           `${file} -> ${fileName}: local import must resolve inside src`,
         );
         continue;
+      }
+      if (
+        (file === 'gateway-app.module.ts' ||
+          file === 'modules/transport/gateway-transport.module.ts') &&
+        (target.startsWith('modules/session/') ||
+          target.startsWith('modules/skill/') ||
+          target.startsWith('modules/governance/') ||
+          target.startsWith('modules/harness/') ||
+          target.startsWith('modules/orchestration/') ||
+          target.startsWith('modules/context/') ||
+          target.startsWith('modules/pi/') ||
+          target.endsWith('agent-runtime.controller.ts'))
+      ) {
+        violations.push(
+          `${file} -> ${target}: standalone AI Gateway must not depend on conversational Agent modules`,
+        );
       }
       if (
         owner === 'modules' &&

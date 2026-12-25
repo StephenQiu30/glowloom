@@ -1212,6 +1212,12 @@ func (s *Store) DeleteLogicalModels(ctx context.Context, ids []uuid.UUID) error 
 	})
 }
 
+// Candidate pairs one enabled logical model route with one active channel credential.
+type Candidate struct {
+	Route      model.LogicalModelRoute
+	Credential model.Credential
+}
+
 // LoadModelCandidates loads a logical model (matching by code or legacy alias) and all active (Route, Credential)
 // candidates in a fast read-only query (ZERO FOR UPDATE locks!).
 func (s *Store) LoadModelCandidates(ctx context.Context, modelCode string) (model.LogicalModel, []Candidate, error) {

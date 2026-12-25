@@ -7,8 +7,9 @@ import {
   type NestFastifyApplication,
 } from '@nestjs/platform-fastify';
 import {AppModule} from './app.module.js';
+import {GatewayAppModule} from './gateway-app.module.js';
 import {BusinessApproval} from './infrastructure/go-business/approval.client.js';
-import {loadConfig} from './config/agent.config.js';
+import {loadConfig, loadGatewayConfig} from './config/agent.config.js';
 import {createPrismaDatabaseBundle} from './infrastructure/prisma/prisma.service.js';
 import {
   BusinessHttpClient,
@@ -25,6 +26,7 @@ import {SkillParserService} from './modules/skill/skill-parser.service.js';
 import {DynamicSkillRegistryService} from './modules/skill/skill-registry.service.js';
 import type {SkillModuleOptions} from './modules/skill/skill.module.js';
 import type {HealthDrainState} from './modules/transport/http/health.controller.js';
+import type {GatewayReadinessCheck} from './modules/transport/http/gateway-health.controller.js';
 import {PromptRegistry} from './infrastructure/observability/prompt-registry.service.js';
 import {createAgentLogger} from './infrastructure/observability/agent-logger.factory.js';
 import {createAgentTeam} from './modules/pi/pi-team.service.js';
@@ -56,8 +58,195 @@ export interface AgentHttpServer {
   close(): Promise<void>;
 }
 
+export type GatewayHttpServer = AgentHttpServer;
+
 /** @deprecated Alias kept for callers migrating from hybrid naming. */
 export type AgentHybridServer = AgentHttpServer;
+
+/**
+ * Boots the standalone single-responsibility NestJS 12 Fastify 5 AI Gateway Server.
+ * Loads only GatewayModule + GatewayTransportModule with zero dependency on
+ * SessionService, Skills, Governance, MCP, or Pi Harness.
+ */
+export async function startGatewayHttpServer(options: {
+  serviceToken: string;
+  httpHost: string;
+  httpPort: number;
+  prisma?: PrismaModuleOptions;
+  gateway?: GatewayModuleOptions;
+  readinessCheck?: GatewayReadinessCheck;
+  startupSignal?: AbortSignal;
+}): Promise<GatewayHttpServer> {
+  const healthState: HealthDrainState = {draining: false};
+  const app = await NestFactory.create<NestFastifyApplication>(
+    GatewayAppModule.register({
+      serviceToken: options.serviceToken,
+      healthState,
+      ...(options.prisma ? {prisma: options.prisma} : {}),
+      ...(options.gateway ? {gateway: options.gateway} : {}),
+      ...(options.readinessCheck
+        ? {readinessCheck: options.readinessCheck}
+        : {}),
+    }),
+    new FastifyAdapter({
+      logger: false,
+      bodyLimit: 64 * 1024 * 1024,
+      trustProxy: true,
+    }),
+    {logger: false},
+  );
+  app.enableShutdownHooks?.();
+  try {
+    options.startupSignal?.throwIfAborted();
+    await app.listen(options.httpPort, options.httpHost);
+  } catch (error) {
+    await app.close();
+    throw error;
+  }
+  const addressInfo = app.getHttpServer().address();
+  const httpAddress =
+    typeof addressInfo === 'object' && addressInfo
+      ? `${addressInfo.address}:${addressInfo.port}`
+      : `${options.httpHost}:${options.httpPort}`;
+
+  return {
+    app,
+    httpAddress,
+    markDraining() {
+      healthState.draining = true;
+    },
+    async close() {
+      await app.close();
+    },
+  };
+}
+
+/**
+ * Production process entrypoint for the standalone AI Gateway role
+ * (GLOWLOOM_AGENT_ROLE=gateway). Isolated from Agent sessions, skills, and MCP.
+ */
+export async function bootstrapGatewayProcess(
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<void> {
+  const startupController = new AbortController();
+  const startupSignal = startupController.signal;
+  const config = loadGatewayConfig(env);
+  const logger = createAgentLogger(config.logLevel);
+  let dbBundle: ReturnType<typeof createPrismaDatabaseBundle> | undefined;
+  let quotaRedis: ReturnType<typeof createRedisClient> | undefined;
+  let httpServer: GatewayHttpServer | undefined;
+  let closing: Promise<void> | undefined;
+
+  const start = async (): Promise<void> => {
+    if (config.dbDsn) {
+      dbBundle = createPrismaDatabaseBundle(config.dbDsn, config.poolMax);
+    }
+    if (config.redisUrl) {
+      quotaRedis = createRedisClient(config.redisUrl);
+      quotaRedis.on('error', err => {
+        logger.warn({err: err.message}, 'gateway quota redis error');
+      });
+    }
+    const businessBridge =
+      config.businessOrigin && config.businessToken
+        ? createGatewayBusinessBridge(
+            new BusinessHttpClient(config.businessOrigin, config.businessToken),
+          )
+        : undefined;
+    if (closing) return;
+
+    httpServer = await startGatewayHttpServer({
+      serviceToken: config.serviceToken,
+      httpHost: config.httpHost,
+      httpPort: config.httpPort,
+      ...(dbBundle ? {prisma: {bundle: dbBundle, ownsBundle: false}} : {}),
+      gateway: {
+        ...(quotaRedis ? {redis: quotaRedis} : {}),
+        ...(dbBundle ? {prisma: dbBundle.db} : {}),
+        ...(businessBridge ? {businessBridge} : {}),
+      },
+      readinessCheck: async () => {
+        if (!dbBundle) return true;
+        try {
+          await dbBundle.db.$queryRaw`SELECT 1`;
+          return true;
+        } catch {
+          return false;
+        }
+      },
+      startupSignal,
+    });
+    if (closing) {
+      httpServer.markDraining();
+      return;
+    }
+    logger.info(
+      {
+        role: 'gateway',
+        http: httpServer.httpAddress,
+        redisEnabled: Boolean(config.redisUrl),
+        dbEnabled: Boolean(config.dbDsn),
+        businessBridgeEnabled: Boolean(businessBridge),
+      },
+      'Glowloom standalone AI Gateway NestJS HTTP service listening',
+    );
+  };
+
+  const close = (): Promise<void> => {
+    closing ??= (async () => {
+      startupController.abort();
+      logger.info('Shutting down Glowloom standalone AI Gateway HTTP service');
+      httpServer?.markDraining();
+      const deadline = setTimeout(() => {
+        logger.error(
+          {code: 'shutdown_timeout'},
+          'AI Gateway shutdown deadline exceeded',
+        );
+        process.exit(1);
+      }, 30_000);
+      try {
+        await startup.catch(() => undefined);
+        const shutdown = await Promise.allSettled([httpServer?.close()]);
+        quotaRedis?.disconnect();
+        const cleanup = await Promise.allSettled([dbBundle?.close()]);
+        if (
+          [...shutdown, ...cleanup].some(entry => entry.status === 'rejected')
+        ) {
+          process.exitCode = 1;
+        }
+      } finally {
+        clearTimeout(deadline);
+      }
+    })();
+    return closing;
+  };
+
+  const onSignal = (): void => {
+    void close().catch(() => {
+      process.exitCode = 1;
+    });
+  };
+
+  const startup = Promise.resolve().then(start);
+  process.on('SIGTERM', onSignal);
+  process.on('SIGINT', onSignal);
+
+  try {
+    await startup;
+  } catch (error: unknown) {
+    if (closing && startupSignal.aborted && error === startupSignal.reason) {
+      await closing;
+      return;
+    }
+    logger.error(
+      {err: error instanceof Error ? error.message : String(error)},
+      'Standalone AI Gateway startup failed',
+    );
+    await close();
+    throw error;
+  }
+  if (closing) await closing;
+}
 
 /**
  * Boots the NestJS 12 Fastify 5 HTTP+SSE Agent Server.
@@ -71,6 +260,7 @@ export async function startAgentHttpServer(options: {
   skills?: SkillModuleOptions;
   prisma?: PrismaModuleOptions;
   gateway?: GatewayModuleOptions;
+  includeGateway?: boolean;
   directCreation?: DirectCreationAdmission;
   startupSignal?: AbortSignal;
   configureApplication?: (app: NestFastifyApplication) => Promise<void> | void;
@@ -85,6 +275,9 @@ export async function startAgentHttpServer(options: {
       ...(options.skills ? {skills: options.skills} : {}),
       ...(options.prisma ? {prisma: options.prisma} : {}),
       ...(options.gateway ? {gateway: options.gateway} : {}),
+      ...(options.includeGateway !== undefined
+        ? {includeGateway: options.includeGateway}
+        : {}),
       ...(options.directCreation
         ? {directCreation: options.directCreation}
         : {}),
@@ -133,6 +326,10 @@ export const startAgentHybridServer = startAgentHttpServer;
 export async function bootstrapAgentProcess(
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<void> {
+  if ((env.GLOWLOOM_AGENT_ROLE ?? 'all').trim() === 'gateway') {
+    await bootstrapGatewayProcess(env);
+    return;
+  }
   const startupController = new AbortController();
   const startupSignal = startupController.signal;
   const config = loadConfig(env);
@@ -240,6 +437,7 @@ export async function bootstrapAgentProcess(
       directCreation: businessHttp.executeDirectCreation.bind(businessHttp),
       httpHost: config.httpHost,
       httpPort: config.httpPort,
+      includeGateway: config.role !== 'agent',
       prisma: {bundle: dbBundle, ownsBundle: false},
       gateway: {
         ...(quotaRedis ? {redis: quotaRedis} : {}),

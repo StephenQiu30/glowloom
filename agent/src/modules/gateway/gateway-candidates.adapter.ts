@@ -86,9 +86,6 @@ export function fromWireCandidates(
       apiKey: item.api_key,
       credentialVersion: item.credential_version,
       purchaseRevision: item.purchase_revision,
-      ...(item.upstream_provider
-        ? {upstreamProvider: item.upstream_provider}
-        : {}),
       priority: item.priority ?? 0,
       weight,
       quotaGroupId: item.quota_group_id,

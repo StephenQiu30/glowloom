@@ -155,12 +155,33 @@ describe('SDK media dispatch', () => {
     };
     for (const input of [
       {...video, task_id: '../bad'},
-      {...speech, base_url: 'https://invalid.example'},
+      {...speech, base_url: 'http://insecure.example'},
+      {...video, base_url: 'not-a-valid-url'},
     ])
       await expect(runGatewayMedia(input, send, signal)).rejects.toThrow();
     expect(calls).toBe(0);
     await expect(runGatewayMedia(video, send, signal)).rejects.toThrow();
     expect(calls).toBe(1);
+  });
+
+  it('dispatches speech and video to custom HTTPS base URLs without hardcoding vendor endpoints', async () => {
+    const customBase = 'https://custom-relay.example.com/proxy/v3';
+    const payload = Buffer.from(
+      JSON.stringify({model: 'custom-audio-v2', text_prompt: 'hello'}),
+    );
+    const result = await runGatewayMedia(
+      {...speech, base_url: customBase, model_id: 'custom-audio-v2', payload},
+      async url => {
+        expect(String(url)).toBe(customBase + '/tts/create');
+        return Response.json({
+          audio: 'SUQzAAAA',
+          original_duration: 3,
+          duration: 3,
+        });
+      },
+      signal,
+    );
+    expect(result.status).toBe(200);
   });
 });
 

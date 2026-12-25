@@ -60,7 +60,6 @@ type GatewayCandidateChannel struct {
 	AllowPrivateNetwork bool              `json:"allow_private_network,omitempty"`
 	SupportsStreaming   bool              `json:"supports_streaming,omitempty"`
 	PurchaseRevision    string            `json:"purchase_revision,omitempty"`
-	UpstreamProvider    *string           `json:"upstream_provider,omitempty"`
 	TextDriver          *string           `json:"text_driver,omitempty"`
 	AuthorizedAttemptId *string           `json:"authorized_attempt_id,omitempty"`
 }
@@ -91,13 +90,6 @@ func (c *GatewayCandidateChannel) GetAuthorizedAttemptId() string {
 		return ""
 	}
 	return *c.AuthorizedAttemptId
-}
-
-func (c *GatewayCandidateChannel) GetUpstreamProvider() string {
-	if c == nil || c.UpstreamProvider == nil {
-		return ""
-	}
-	return *c.UpstreamProvider
 }
 
 func (c *GatewayCandidateChannel) GetApiKey() string {

@@ -266,12 +266,7 @@ func textCandidate(model domain.Model, route domain.Route, attempt uuid.UUID, ke
 }
 
 func buildGatewayCandidateProto(route domain.Route, apiKey string, concurrency, rpm int32, supportsStreaming bool) *contract.GatewayCandidateChannel {
-	var pinned *string
-	if tariff := route.Purchase.TextTariff; tariff != nil && tariff.VercelProvider != "" {
-		pinned = &tariff.VercelProvider
-	}
 	return &contract.GatewayCandidateChannel{
-		UpstreamProvider:    pinned,
 		ChannelId:           route.ID.String(),
 		RouteId:             route.ID.String(),
 		CredentialId:        route.Credential.String(),

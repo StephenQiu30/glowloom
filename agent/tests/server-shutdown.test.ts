@@ -34,7 +34,16 @@ jest.unstable_mockModule('@nestjs/core', () => ({
 jest.unstable_mockModule('../src/config/agent.config.js', () => ({
   BUILTIN_SKILL_DIRECTORY: 'unused-skill-directory',
   resourceDirectory: (name: string) => name,
+  loadGatewayConfig: () => ({
+    role: 'gateway',
+    httpHost: '127.0.0.1',
+    httpPort: 4401,
+    serviceToken: 's'.repeat(32),
+    poolMax: 4,
+    logLevel: 'info',
+  }),
   loadConfig: () => ({
+    role: 'all',
     skillDirectories: [],
     skillLocalOverride: true,
     pipelineDirectories: [],

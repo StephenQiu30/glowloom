@@ -72,7 +72,6 @@ const PROVIDER_ALIAS: Record<string, BuiltinProvider> = {
   minimax: 'minimax-cn',
   qwen: 'qwen-token-plan-cn',
   azure: 'azure',
-  vercel: 'vercel-ai-gateway',
   cloudflare: 'cloudflare-ai-gateway',
 };
 

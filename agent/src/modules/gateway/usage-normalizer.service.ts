@@ -69,15 +69,17 @@ export class OpenAIChatReceipt {
       ? u.prompt_cache_hit_tokens
       : input.cached_tokens;
     const missed = u.prompt_cache_miss_tokens;
-    const tiered = this.model === 'gpt-6-luna' || this.model === 'gpt-6.2-sol';
     const write = input.cache_write_tokens ?? 0;
     const reasoning = output.reasoning_tokens ?? 0;
+    const supportsTieredCounters = !this.deepSeek && !this.ark;
     const rawRecord: Record<string, unknown> = {
       model: this.model,
       service_tier: this.tier,
       prompt_tokens: count(u.prompt_tokens),
       cached_tokens: count(cached),
-      ...(tiered ? {cache_write_tokens: count(write)} : {}),
+      ...(supportsTieredCounters && input.cache_write_tokens !== undefined
+        ? {cache_write_tokens: count(write)}
+        : {}),
       ...(this.deepSeek ? {cache_miss_tokens: count(missed)} : {}),
       completion_tokens: count(u.completion_tokens),
       total_tokens: count(u.total_tokens),
@@ -102,7 +104,7 @@ export class OpenAIChatReceipt {
       !isTokenCount(reasoning) ||
       reasoning > u.completion_tokens ||
       cached + write > u.prompt_tokens ||
-      (!tiered && (write !== 0 || reasoning !== 0))
+      (!supportsTieredCounters && (write !== 0 || reasoning !== 0))
     ) {
       return {normalized: normalizer.missingUsage(), rawRecord};
     }
@@ -111,6 +113,7 @@ export class OpenAIChatReceipt {
       cachedInputTokens: cached,
       inputTokenDetails: {cacheReadTokens: cached, cacheWriteTokens: write},
       outputTokens: u.completion_tokens,
+      outputTokenDetails: {reasoningTokens: reasoning},
       totalTokens: u.total_tokens,
     });
     return {normalized, rawRecord};
@@ -118,7 +121,7 @@ export class OpenAIChatReceipt {
 }
 
 /**
- * Normalizes Vercel AI SDK v7 usage payloads across OpenAI, Anthropic, Google,
+ * Normalizes LLM usage payloads across OpenAI, Anthropic, Google,
  * and OpenAI-Compatible providers into canonical billing-safe token counters.
  * Missing terminal usage is explicitly flagged (`source: 'missing'`) and never
  * silently settled as zero.

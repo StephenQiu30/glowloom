@@ -3,7 +3,6 @@ package ingress
 import (
 	"context"
 	"crypto/subtle"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -572,58 +571,12 @@ func (h *HTTPHandler) getRequest(c *gin.Context) {
 // @Success 200 {object} map[string]any
 // @Router /api/ai/embeddings [post]
 func (h *HTTPHandler) inferenceEmbeddings(c *gin.Context) {
-	meta, err := h.authenticateInference(c)
-	if err != nil {
+	if _, err := h.authenticateInference(c); err != nil {
 		writeError(c, err)
 		return
 	}
 	// Public SDK callers must not bypass wallet freeze/settlement via unbilled direct embedding dispatch.
-	if h.Service == nil || h.Service.Router == nil {
-		writeError(c, fmt.Errorf("%w: embeddings must be invoked through the billed execution boundary", model.ErrUnavailable))
-		return
-	}
-	var body struct {
-		Model       string          `json:"model"`
-		Input       json.RawMessage `json:"input"`
-		Dimensions  *int            `json:"dimensions"`
-		Instruction string          `json:"instruction"`
-	}
-	if err := c.ShouldBindJSON(&body); err != nil {
-		writeError(c, fmt.Errorf("%w: %w", model.ErrInvalid, err))
-		return
-	}
-	var inputs []string
-	var single string
-	if json.Unmarshal(body.Input, &single) == nil {
-		inputs = []string{single}
-	} else if err := json.Unmarshal(body.Input, &inputs); err != nil {
-		writeError(c, fmt.Errorf("%w: input must be string or string[]", model.ErrInvalid))
-		return
-	}
-	resp, reqID, err := h.Service.ExecuteEmbedding(c.Request.Context(), meta, model.CanonicalEmbeddingRequest{
-		Model:       body.Model,
-		Inputs:      inputs,
-		Dimensions:  body.Dimensions,
-		Instruction: body.Instruction,
-	})
-	if err != nil {
-		writeError(c, err)
-		return
-	}
-	data := make([]gin.H, 0, len(resp.Embeddings))
-	for i, vec := range resp.Embeddings {
-		data = append(data, gin.H{"object": "embedding", "index": i, "embedding": vec})
-	}
-	c.Header("X-Glowloom-Request-Id", reqID.String())
-	c.JSON(http.StatusOK, gin.H{
-		"object": "list",
-		"model":  resp.Model,
-		"data":   data,
-		"usage": gin.H{
-			"prompt_tokens": resp.Usage.InputTokens,
-			"total_tokens":  resp.Usage.TotalTokens,
-		},
-	})
+	writeError(c, fmt.Errorf("%w: embeddings must be invoked through the billed execution boundary", model.ErrUnavailable))
 }
 
 func extractBearerToken(c *gin.Context) string {

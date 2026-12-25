@@ -58,10 +58,22 @@ func public(a netip.Addr) bool {
 	return httpclient.IsPublicAddr(a)
 }
 
-// arkClientRequestID uses the durable attempt ID so it remains recoverable
-// even if the supplier never returns a response. Polls keep their own identity.
-func arkClientRequestID(d application.Dispatch) string {
-	if d.Route.BaseURL == "https://ark.cn-beijing.volces.com/api/v3" && d.PollTask == "" && d.Attempt != uuid.Nil {
+// arkClientRequestID uses the durable attempt ID for Ark adapters so it remains
+// recoverable even if the supplier never returns a response. Polls keep their own identity.
+func arkClientRequestID(d application.Dispatch, adapter string) string {
+	if d.PollTask != "" || d.Attempt == uuid.Nil {
+		return ""
+	}
+	isArkHost := false
+	if parsed, err := url.Parse(d.Route.BaseURL); err == nil {
+		host := strings.ToLower(parsed.Hostname())
+		isArkHost = host == "volces.com" || strings.HasSuffix(host, ".volces.com")
+	}
+	isArk := adapter == "volcengine_ark" ||
+		d.Route.Protocol == domain.EmbeddingProtocol ||
+		(d.Call.Model.Release != nil && d.Call.Model.Release.Driver == domain.ArkDeepSeekText) ||
+		isArkHost
+	if isArk {
 		return d.Attempt.String()
 	}
 	return ""
@@ -130,12 +142,6 @@ func (f fenced) Do(r *http.Request) (*http.Response, error) {
 		for _, name := range []string{"Authorization", "X-Date", "X-Content-Sha256"} {
 			clone.Header.Set(name, r.Header.Get(name))
 		}
-	case f.mediaAdapter == "vercel" && r.URL.Path == "/v4/ai/image-model":
-		clone.Header.Set("Authorization", "Bearer "+f.key)
-		clone.Header.Set("ai-gateway-protocol-version", "0.0.1")
-		clone.Header.Set("ai-gateway-auth-method", "api-key")
-		clone.Header.Set("ai-image-model-specification-version", "4")
-		clone.Header.Set("ai-model-id", f.route.UpstreamModel)
 	case f.route.Protocol == "messages":
 		clone.Header.Set("X-Api-Key", f.key)
 		clone.Header.Set("Anthropic-Version", "2023-06-01")
@@ -146,7 +152,7 @@ func (f fenced) Do(r *http.Request) (*http.Response, error) {
 	port := effectivePort(base)
 	clone.URL.Host = net.JoinHostPort(addresses[0].Unmap().String(), port)
 	c := f.client.client
-	if f.mediaAdapter == "volcengine_ark" && clone.Method == http.MethodPost && clone.URL.Path == "/api/v3/contents/generations" {
+	if f.mediaAdapter == "volcengine_ark" && clone.Method == http.MethodPost && strings.HasSuffix(clone.URL.Path, "/contents/generations") {
 		// The validated native driver already bounds this synchronous request.
 		c.Timeout = 0
 	}
@@ -227,14 +233,6 @@ func (c *Client) Send(ctx context.Context, d application.Dispatch, emit func(jso
 		return domain.Receipt{}, application.ErrNotSent
 	}
 	payload["model"], _ = json.Marshal(d.Route.UpstreamModel)
-	if tariff := d.Route.Purchase.TextTariff; tariff != nil && tariff.VercelProvider != "" {
-		if !d.Route.AcceptsTextTariffRoute() {
-			return domain.Receipt{}, application.ErrNotSent
-		}
-		payload["providerOptions"], _ = json.Marshal(map[string]any{
-			"gateway": map[string]any{"only": []string{tariff.VercelProvider}},
-		})
-	}
 	if d.Call.Stream && d.Route.Protocol == "chat" {
 		payload["stream_options"] = json.RawMessage(`{"include_usage":true}`)
 	}
@@ -254,7 +252,7 @@ func (c *Client) Send(ctx context.Context, d application.Dispatch, emit func(jso
 	if !d.Route.Purchase.AvailableAt(startedAt) || !d.Route.Purchase.AvailableAt(d.Call.Deadline) {
 		return domain.Receipt{}, application.ErrNotSent
 	}
-	transport := fenced{client: c, route: d.Route, key: envelope.APIKey, clientRequestID: arkClientRequestID(d)}
+	transport := fenced{client: c, route: d.Route, key: envelope.APIKey, clientRequestID: arkClientRequestID(d, "")}
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, base+path, bytes.NewReader(raw))
 	if err != nil {
 		return domain.Receipt{}, application.ErrNotSent

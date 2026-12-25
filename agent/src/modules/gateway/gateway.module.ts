@@ -1,4 +1,5 @@
 import {Module, type DynamicModule, type Provider} from '@nestjs/common';
+import {AGENT_SERVICE_TOKEN} from '../../common/tokens.js';
 import type {RedisQuotaClient} from '../../infrastructure/redis/redis-client.factory.js';
 import type {PrismaClient} from '../../generated/prisma/client.js';
 import {HttpClientModule} from '../../infrastructure/http/http-client.module.js';
@@ -21,6 +22,7 @@ export interface GatewayModuleOptions {
   prisma?: PrismaClient;
   redis?: RedisQuotaClient;
   businessBridge?: GatewayBusinessBridge;
+  serviceToken?: string;
 }
 
 @Module({})
@@ -33,6 +35,13 @@ export class GatewayModule {
       UsageNormalizerService,
       GatewayOrchestratorService,
     ];
+
+    if (options.serviceToken) {
+      providers.push({
+        provide: AGENT_SERVICE_TOKEN,
+        useValue: options.serviceToken,
+      });
+    }
 
     if (options.prisma) {
       providers.push({

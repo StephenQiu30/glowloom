@@ -201,7 +201,7 @@ func (p onboardingPreset) bindContract(model *domain.Model, route domain.Route) 
 		return domain.ErrInvalid
 	}
 	if p.Capability == domain.EmbeddingCapability {
-		if p.Adapter != "volcengine_ark" || route.BaseURL != domain.EmbeddingBaseURL || route.UpstreamModel != domain.EmbeddingModel || model.Capability != domain.EmbeddingCapability {
+		if p.Adapter != "volcengine_ark" || model.Capability != domain.EmbeddingCapability {
 			return domain.ErrInvalid
 		}
 		return nil

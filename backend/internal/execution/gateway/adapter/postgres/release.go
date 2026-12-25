@@ -174,26 +174,22 @@ func loadPlan(tx *gorm.DB, id uuid.UUID, use planUse) (domain.Model, domain.Rout
 		Where(`l.id=? AND m.capability=s.mode
  AND upstream.base_url=v.base_url AND ch.headers_json='{}' AND ch.base_url=v.base_url
  AND ((s.mode='chat' AND upstream.protocol='openai_chat' AND ch.api_format='openai'
-    AND ((s.driver_version=? AND upstream.provider='openai' AND upstream.region='global' AND v.base_url='https://api.openai.com/v1')
-      OR (s.driver_version=? AND ch.preset_id='deepseek' AND upstream.provider=ch.preset_id AND upstream.region='cn'
-        AND v.base_url='https://api.deepseek.com/v1' AND NOT s.supports_pi_tools))
+    AND ((s.driver_version=? AND upstream.provider='openai')
+      OR (s.driver_version=? AND ch.preset_id='deepseek' AND upstream.provider=ch.preset_id AND NOT s.supports_pi_tools))
     AND s.max_input_tokens<=p.context_tokens AND s.max_output_tokens<=p.max_output_tokens
     AND (NOT s.supports_stream OR p.supports_stream) AND (NOT s.supports_pi_tools OR p.supports_tools))
  OR (s.mode='chat' AND s.driver_version=? AND upstream.protocol='openai_chat'
     AND ch.api_format='volcengine_ark' AND ch.preset_id='volcengine_ark' AND upstream.provider=ch.preset_id
-    AND upstream.region='cn-beijing' AND NOT upstream.is_alias AND NOT s.supports_pi_tools
-    AND upstream.upstream_id='deepseek-v4-1-flash-261214' AND u.response_model=v.upstream_id
-    AND v.base_url='https://ark.cn-beijing.volces.com/api/v3'
+    AND NOT upstream.is_alias AND NOT s.supports_pi_tools
+    AND u.response_model=v.upstream_id
     AND s.max_input_tokens<=p.context_tokens AND s.max_output_tokens<=p.max_output_tokens
     AND (NOT s.supports_stream OR p.supports_stream))
  OR (s.mode='image' AND s.driver_version='image_tokens_v1' AND upstream.provider='openai'
-    AND upstream.protocol='openai_image' AND upstream.region='global' AND NOT upstream.is_alias
-    AND u.response_model=v.upstream_id AND ch.api_format='openai' AND ch.preset_id='openai'
-    AND v.base_url='https://api.openai.com/v1')
+    AND upstream.protocol='openai_image' AND NOT upstream.is_alias
+    AND u.response_model=v.upstream_id AND ch.api_format='openai' AND ch.preset_id='openai')
  OR (s.mode IN ('image','video','audio') AND upstream.provider='volcengine_ark'
-    AND upstream.protocol='ark_'||s.mode AND upstream.region='cn-beijing' AND NOT upstream.is_alias
-    AND u.response_model=v.upstream_id AND ch.api_format='volcengine_ark'
-    AND v.base_url='https://ark.cn-beijing.volces.com/api/v3'))
+    AND upstream.protocol='ark_'||s.mode AND NOT upstream.is_alias
+    AND u.response_model=v.upstream_id AND ch.api_format='volcengine_ark'))
  AND r.protocol=upstream.protocol AND r.upstream_model_id=upstream.upstream_id AND v.upstream_id=r.upstream_model_id
  AND NOT (ch.retired_models_json @> jsonb_build_array(v.upstream_id))
  AND c.key_fingerprint=v.key_fingerprint AND coalesce(nullif(c.quota_group,''),c.id::text)=v.quota_group

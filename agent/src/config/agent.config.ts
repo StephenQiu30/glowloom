@@ -32,7 +32,32 @@ function directoryList(name?: string) {
     ]);
 }
 
+export type AgentProcessRole = 'all' | 'agent' | 'gateway';
+
+const roleSchema = z.enum(['all', 'agent', 'gateway']).default('all');
+
+const gatewayEnvSchema = z.object({
+  GLOWLOOM_AGENT_ROLE: roleSchema,
+  GLOWLOOM_AI_GATEWAY_HTTP_ADDR: z.string().optional(),
+  GLOWLOOM_AGENT_HTTP_ADDR: z.string().default('0.0.0.0:4401'),
+  GLOWLOOM_AI_GATEWAY_SERVICE_TOKEN: z.string().optional(),
+  GLOWLOOM_AGENT_SERVICE_TOKEN: z.string().optional(),
+  GLOWLOOM_AGENT_DB_DSN: z.string().optional(),
+  GLOWLOOM_AGENT_POOL_MAX: z.coerce.number().int().min(1).max(64).default(12),
+  GLOWLOOM_AGENT_BUSINESS_ORIGIN: z.preprocess(
+    value =>
+      typeof value === 'string' && value.trim() === '' ? undefined : value,
+    z.string().url().optional(),
+  ),
+  GLOWLOOM_AGENT_BUSINESS_TOKEN: z.string().optional(),
+  GLOWLOOM_REDIS_URL: z.string().optional(),
+  GLOWLOOM_LOG_LEVEL: z
+    .enum(['trace', 'debug', 'info', 'warn', 'error', 'fatal'])
+    .default('info'),
+});
+
 const envSchema = z.object({
+  GLOWLOOM_AGENT_ROLE: roleSchema,
   GLOWLOOM_AGENT_REVIEW_REGISTRY_FILE: z
     .string()
     .refine(v => !v || path.isAbsolute(v), 'Use an absolute A2A registry path')
@@ -136,7 +161,21 @@ const envSchema = z.object({
     .default('info'),
 });
 
+export interface GatewayProcessConfig {
+  role: 'gateway';
+  httpHost: string;
+  httpPort: number;
+  serviceToken: string;
+  dbDsn?: string;
+  poolMax: number;
+  businessOrigin?: string;
+  businessToken?: string;
+  redisUrl?: string;
+  logLevel: 'trace' | 'debug' | 'info' | 'warn' | 'error' | 'fatal';
+}
+
 export interface AgentConfig {
+  role: AgentProcessRole;
   mcpRegistryFile?: string;
   reviewRegistryFile?: string;
   skillDirectories: string[];
@@ -184,6 +223,51 @@ function parseHostPort(addr: string): {host: string; port: number} {
   return {host, port};
 }
 
+export function loadGatewayConfig(
+  env: NodeJS.ProcessEnv,
+): GatewayProcessConfig {
+  const parsed = gatewayEnvSchema.parse(env);
+  const serviceToken = (
+    parsed.GLOWLOOM_AI_GATEWAY_SERVICE_TOKEN ||
+    parsed.GLOWLOOM_AGENT_SERVICE_TOKEN ||
+    ''
+  ).trim();
+  if (serviceToken.length < 32) {
+    throw new Error(
+      'GLOWLOOM_AI_GATEWAY_SERVICE_TOKEN or GLOWLOOM_AGENT_SERVICE_TOKEN must be at least 32 chars',
+    );
+  }
+  const listenAddr =
+    parsed.GLOWLOOM_AI_GATEWAY_HTTP_ADDR?.trim() ||
+    parsed.GLOWLOOM_AGENT_HTTP_ADDR;
+  const {host: httpHost, port: httpPort} = parseHostPort(listenAddr);
+  return {
+    role: 'gateway',
+    httpHost,
+    httpPort,
+    serviceToken,
+    ...(parsed.GLOWLOOM_AGENT_DB_DSN?.trim()
+      ? {dbDsn: parsed.GLOWLOOM_AGENT_DB_DSN.trim()}
+      : {}),
+    poolMax: parsed.GLOWLOOM_AGENT_POOL_MAX,
+    ...(parsed.GLOWLOOM_AGENT_BUSINESS_ORIGIN
+      ? {
+          businessOrigin: parsed.GLOWLOOM_AGENT_BUSINESS_ORIGIN.replace(
+            /\/+$/,
+            '',
+          ),
+        }
+      : {}),
+    ...(parsed.GLOWLOOM_AGENT_BUSINESS_TOKEN?.trim()
+      ? {businessToken: parsed.GLOWLOOM_AGENT_BUSINESS_TOKEN.trim()}
+      : {}),
+    ...(parsed.GLOWLOOM_REDIS_URL?.trim()
+      ? {redisUrl: parsed.GLOWLOOM_REDIS_URL.trim()}
+      : {}),
+    logLevel: parsed.GLOWLOOM_LOG_LEVEL,
+  };
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv): AgentConfig {
   const parsed = envSchema.parse(env);
 
@@ -196,6 +280,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): AgentConfig {
     Boolean(parsed.LANGFUSE_SECRET_KEY);
 
   return {
+    role: parsed.GLOWLOOM_AGENT_ROLE,
     ...(parsed.GLOWLOOM_AGENT_REVIEW_REGISTRY_FILE
       ? {reviewRegistryFile: parsed.GLOWLOOM_AGENT_REVIEW_REGISTRY_FILE}
       : {}),

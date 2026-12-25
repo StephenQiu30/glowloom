@@ -23,11 +23,9 @@ func NewOpenAICompatibleDriver(strategy ProtocolStrategy) *OpenAICompatibleDrive
 func init() {
 	standardStrategy := &OpenAIStandardStrategy{}
 	openrouterStrategy := &OpenRouterStrategy{}
-	vercelStrategy := &VercelStrategy{}
 
 	RegisterDriver(NewOpenAICompatibleDriver(standardStrategy), "openai", "deepseek", "codex")
 	RegisterDriver(NewOpenAICompatibleDriver(openrouterStrategy), "openrouter")
-	RegisterDriver(NewOpenAICompatibleDriver(vercelStrategy), "vercel")
 }
 
 func (d *OpenAICompatibleDriver) effectiveStrategy() ProtocolStrategy {

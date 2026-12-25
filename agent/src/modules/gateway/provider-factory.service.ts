@@ -164,15 +164,6 @@ export class ProviderFactoryService {
       }
     }
 
-    if (
-      candidate.upstreamProvider &&
-      (candidate.baseUrl.replace(/\/$/, '') !==
-        'https://ai-gateway.vercel.sh/v1' ||
-        candidate.protocol !== 'openai-compatible')
-    ) {
-      throw new PreSendProviderConfigurationError('Invalid pinned endpoint');
-    }
-
     const baseControlledFetch = this.httpClient.createControlledFetch({
       allowPrivateNetwork: candidate.allowPrivateNetwork ?? false,
       ...(timeoutMs !== undefined ? {timeoutMs} : {}),
@@ -234,11 +225,6 @@ export class ProviderFactoryService {
       onPayload: rawPayload => {
         if (!rawPayload || typeof rawPayload !== 'object') return rawPayload;
         const payload = {...(rawPayload as Record<string, unknown>)};
-        if (candidate.upstreamProvider) {
-          payload.providerOptions = {
-            gateway: {only: [candidate.upstreamProvider]},
-          };
-        }
         if (
           candidate.textDriver === 'deepseek_chat_text_v1' ||
           candidate.textDriver === 'ark_deepseek_text_v1'

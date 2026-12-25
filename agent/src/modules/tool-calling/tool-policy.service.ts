@@ -33,7 +33,7 @@ const toolPolicySchema = z.object({
 const mediaConfirmationTools = new Set([
   'operation_confirm',
   'operation_batch_confirm',
-  // Shot delivery approval is not yet wired into Temporal HITL; block until integrated.
+  // Shot delivery approval is not yet wired into HITL; block until integrated.
   'shot_delivery_propose',
   'shot_delivery_create',
 ]);
@@ -87,7 +87,7 @@ export function allowsRole(
   const parsed = toolPolicySchema.safeParse(resource);
   if (!parsed.success) return false;
   const {roles, effect} = parsed.data.mcp._meta;
-  // Temporal owns paid submission. Preparation skills scope their own tools.
+  // Approval workflow owns paid submission. Preparation skills scope their own tools.
   if (effect === 'billable' || isConfirmationTool(name)) {
     return false;
   }

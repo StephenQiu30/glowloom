@@ -118,15 +118,17 @@ func (t *mediaTransport) useSDK(r *http.Request) bool {
 	if r.Method != http.MethodPost || r.Body == nil || r.ContentLength > 7<<20 {
 		return false
 	}
-	base := t.fence.route.BaseURL
+	base := strings.TrimRight(t.fence.route.BaseURL, "/")
+	if base == "" {
+		return false
+	}
 	switch t.fence.mediaAdapter {
 	case "openai":
-		return base == "https://api.openai.com/v1" && r.URL.String() == base+"/images/generations"
+		return r.URL.String() == base+"/images/generations"
 	case "volcengine_ark":
-		return t.callMode != "image_layers" && t.outputCount == 1 &&
-			base == "https://ark.cn-beijing.volces.com/api/v3" && r.URL.String() == base+"/images/generations"
+		return t.callMode != "image_layers" && r.URL.String() == base+"/images/generations"
 	case "openrouter":
-		return base == "https://openrouter.ai/api/v1" && r.URL.String() == base+"/images"
+		return r.URL.String() == base+"/images"
 	}
 	return false
 }
@@ -235,7 +237,7 @@ func (c *Client) sendMedia(ctx context.Context, d application.Dispatch, key stri
 	if _, installed := providerhttp.GetDriver(config.AdapterKey); !installed {
 		return domain.Receipt{}, mediaPreflightError(d)
 	}
-	transport := &mediaTransport{operation: model.Capability, taskID: d.PollTask, fence: fenced{client: c, route: d.Route, key: key, mediaAdapter: config.AdapterKey, clientRequestID: arkClientRequestID(d)}}
+	transport := &mediaTransport{operation: model.Capability, taskID: d.PollTask, fence: fenced{client: c, route: d.Route, key: key, mediaAdapter: config.AdapterKey, clientRequestID: arkClientRequestID(d, config.AdapterKey)}}
 	if model.Release != nil {
 		transport.dispatch = MediaBinding(d)
 	}
@@ -250,11 +252,7 @@ func (c *Client) sendMedia(ctx context.Context, d application.Dispatch, key stri
 			return domain.Receipt{}, application.ErrNotSent
 		}
 		transport.callMode, transport.outputCount = input.Mode, input.OutputCount
-		if tariff := model.Price.MediaTariff; tariff != nil && tariff.Meter == domain.ReportedImageAmount && tariff.Adapter == "vercel" {
-			result, err = submitVercelImage(ctx, transport, input)
-		} else {
-			result, err = driver.Submit(ctx, input, key)
-		}
+		result, err = driver.Submit(ctx, input, key)
 		if transport.calls.Load() == 0 || transport.notSent.Load() {
 			return domain.Receipt{}, application.ErrNotSent
 		}

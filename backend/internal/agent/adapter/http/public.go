@@ -977,7 +977,7 @@ func (h *PublicHandler) checkPauseSupport(c *gin.Context, a domain.Authority) er
 	if err != nil {
 		return err
 	}
-	if view.temporalApproval() {
+	if view.approvalManaged() {
 		return domain.ErrBlocked
 	}
 	return nil
@@ -996,8 +996,8 @@ type runControlState struct {
 	} `json:"state"`
 }
 
-func (v runControlState) temporalApproval() bool {
-	return v.State.WorkflowRunID == "temporal:"+v.RunID.String()
+func (v runControlState) approvalManaged() bool {
+	return v.State.WorkflowRunID == "approval:"+v.RunID.String() || v.State.WorkflowRunID == "temporal:"+v.RunID.String()
 }
 
 func (h *PublicHandler) readRunControlState(ctx context.Context, scope domain.Scope, rid uuid.UUID) (runControlState, error) {
@@ -1051,7 +1051,7 @@ func (h *PublicHandler) checkRetrySupport(ctx context.Context, scope domain.Scop
 	if original.State.Status == "" {
 		return domain.ErrUnavailable
 	}
-	if original.temporalApproval() && original.State.Status != "failed" && original.State.Status != "cancelled" {
+	if original.approvalManaged() && original.State.Status != "failed" && original.State.Status != "cancelled" {
 		return domain.ErrBlocked
 	}
 	return nil

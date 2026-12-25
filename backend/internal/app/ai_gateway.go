@@ -43,16 +43,16 @@ func registerAIGateway(api, session *gin.RouterGroup, database *gorm.DB, cfg con
 	}
 	gwStore := runtime.Channels
 	allowPrivate := cfg.GatewayAllowPrivateNetwork || cfg.Env == "local"
-	// Do not attach a second Redis quota/cooldown router on Go; Agent RouteSelectorService is the single scheduling authority.
-	gwService := gwingress.NewService(gwStore, nil, allowPrivate)
+	// Control-plane service only; Agent/AI Gateway RouteSelectorService is the single scheduling authority.
+	gwService := gwingress.NewService(gwStore, allowPrivate)
 
-	agentHTTPURL := strings.TrimSpace(cfg.AgentOrigin)
+	agentHTTPURL := strings.TrimSpace(cfg.EffectiveAIGatewayOrigin())
 	if agentHTTPURL == "" && cfg.Env == "local" {
 		agentHTTPURL = "http://127.0.0.1:4401"
 	}
 	gwHTTP := &gwingress.HTTPHandler{
 		Service:         gwService,
-		InternalToken:   cfg.AgentServiceToken,
+		InternalToken:   cfg.EffectiveAIGatewayServiceToken(),
 		AgentGatewayURL: agentHTTPURL,
 		ResolveLogoURLs: resolveLogoURLs,
 		AuthorizeAdmin: func(c *gin.Context) error {

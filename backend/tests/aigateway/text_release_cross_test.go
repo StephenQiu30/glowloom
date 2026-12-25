@@ -19,16 +19,18 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
-	agentgrpc "github.com/StephenQiu30/glowloom-server/backend/internal/agent/adapter/grpc"
+	agenthttp "github.com/StephenQiu30/glowloom-server/backend/internal/agent/adapter/http"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/adapter/runtimeclient"
+	agentapp "github.com/StephenQiu30/glowloom-server/backend/internal/agent/application"
 	agent "github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app/aigateway"
 	pg "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/postgres"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
-	agentpb "github.com/StephenQiu30/glowloom-server/backend/internal/gen/agent"
+	agentpb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/agentcontract"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/taskruntime"
 )
 
@@ -146,7 +148,7 @@ func startReleaseAgent(ctx context.Context, t *testing.T, dsn, upstream string) 
 	scanner := bufio.NewScanner(stdout)
 	require.True(t, scanner.Scan(), "Agent did not start. Compile agent/ and check the isolated test URLs")
 	require.Equal(t, "ready", scanner.Text())
-	client, err := runtimeclient.NewGatewayClient("grpc://"+address, token)
+	client, err := runtimeclient.NewGatewayClient("http://"+address, token)
 	require.NoError(t, err)
 	return client
 }
@@ -248,12 +250,14 @@ func TestPiReleaseCrossProcess(t *testing.T) {
  VALUES(?,?,?,?,?,?::jsonb,2000000,1,?::jsonb)`, run, session, submission, request, agent.Hash(selection), string(scope), string(selection)).Error)
 	require.NoError(t, f.db.Exec("INSERT INTO ai.budget(scope_id,id,limit_credits) VALUES(?,?,50)", a.ScopeID, run).Error)
 	r := &aigateway.Runtime{DB: f.db, Provider: aigateway.NewAgentGatewayProvider(nil, nil, nil).WithChannelKeys(f.catalog)}
-	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp4", "127.0.0.1:0")
-	require.NoError(t, err)
 	token := uuid.NewString() + uuid.NewString()
-	srv := agentgrpc.NewServer(nil, token, agentgrpc.WithDispatchControlPlane(r.DispatchControlPlane()))
-	go func() { _ = srv.Serve(listener) }()
-	t.Cleanup(srv.Stop)
+	gin.SetMode(gin.TestMode)
+	engine := gin.New()
+	agenthttp.NewBusinessHandler(nil, agentapp.Capabilities{}, token).
+		WithDispatchControlPlane(r.DispatchControlPlane()).
+		Register(engine)
+	businessSrv := httptest.NewServer(engine)
+	defer businessSrv.Close()
 	var calls atomic.Int32
 	local := httptest.NewServer(openAIChatFixture(t, &calls, true))
 	defer local.Close()
@@ -261,8 +265,7 @@ func TestPiReleaseCrossProcess(t *testing.T) {
 	require.NoError(t, err)
 	cmd := exec.CommandContext(ctx, "node", "tests/fixtures/text-release-agent.mjs")
 	cmd.Dir = "../../../agent"
-	addr := listener.Addr().String()
-	cmd.Env = []string{"TEST_DB=" + dsn, "TEST_REDIS=" + os.Getenv("GLOWLOOM_TEST_GATEWAY_REDIS_URL"), "TEST_TOKEN=" + token, "TEST_ADDRESS=" + addr, "TEST_UPSTREAM=" + local.URL, "TEST_BUSINESS=" + addr, "TEST_PI=" + string(binding)}
+	cmd.Env = []string{"TEST_DB=" + dsn, "TEST_REDIS=" + os.Getenv("GLOWLOOM_TEST_GATEWAY_REDIS_URL"), "TEST_TOKEN=" + token, "TEST_ADDRESS=" + businessSrv.URL, "TEST_UPSTREAM=" + local.URL, "TEST_BUSINESS=" + businessSrv.URL, "TEST_PI=" + string(binding)}
 	body, err := cmd.CombinedOutput()
 	require.NoError(t, err, string(body))
 	require.EqualValues(t, 4, calls.Load())

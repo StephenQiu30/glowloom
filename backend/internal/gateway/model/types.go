@@ -64,7 +64,6 @@ const (
 	ProtocolOpenAIImage      Protocol = "openai_image"
 	ProtocolOpenRouterImage  Protocol = "openrouter_image"
 	ProtocolArkImage         Protocol = "ark_image"
-	ProtocolVercelImage      Protocol = "vercel_image"
 	ProtocolBytePlusImage    Protocol = "byteplus_image"
 	ProtocolArkVideo         Protocol = "ark_video"
 	ProtocolOpenRouterVideo  Protocol = "openrouter_video"
@@ -476,7 +475,6 @@ type CanonicalChatRequest struct {
 	ResponseFormat    json.RawMessage    `json:"response_format,omitempty"`
 	ReasoningEffort   string             `json:"reasoning_effort,omitempty"`
 	User              string             `json:"user,omitempty"`
-	UpstreamProvider  string             `json:"upstream_provider,omitempty"`
 }
 
 // CanonicalEmbeddingRequest represents a unified embedding call.

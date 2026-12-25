@@ -100,8 +100,7 @@ func (m MediaTariff) valid() bool {
 	}
 	if m.Meter == ReportedImageAmount {
 		return m.MatchesAdapter(m.Adapter) && m.UnitPrice == "" && m.UnitSize == 0 &&
-			(m.Adapter == "openrouter" && m.MaxQuantity >= 0 && m.MaxQuantity <= 16 ||
-				m.Adapter == "vercel" && m.MaxQuantity == 0) &&
+			(m.Adapter == "openrouter" && m.MaxQuantity >= 0 && m.MaxQuantity <= 16) &&
 			m.OutputTokenPrice == ""
 	}
 	if m.Meter == ImageTokens {
@@ -324,7 +323,7 @@ func (m MediaTariff) MatchesAdapter(adapter string) bool {
 	case ImageTokens:
 		return adapter == "openai"
 	case ReportedImageAmount:
-		return m.Adapter == adapter && (adapter == "openrouter" || adapter == "vercel")
+		return m.Adapter == adapter && adapter == "openrouter"
 	case OutputVideoSeconds:
 		return m.Adapter == adapter && (adapter == "volcengine_avatar" || adapter == "volcengine_motion")
 	case ArkImagePixels, ArkAudioDuration:

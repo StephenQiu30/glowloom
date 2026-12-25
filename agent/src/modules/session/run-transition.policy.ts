@@ -6,11 +6,9 @@ export type ApprovalDecision = 'approve' | DeclinedAction | 'ignore';
 
 /**
  * Marker stored in `service_runs.workflow_run_id` for approval-managed runs.
- * Preserves the historical `temporal:<runId>` prefix checked by Go's public
- * conversation adapter (`backend/internal/agent/adapter/http/public.go`).
  */
 export function approvalWorkflowId(runId: string): string {
-  return `temporal:${runId}`;
+  return `approval:${runId}`;
 }
 
 const next: Record<RunStatus, readonly RunStatus[]> = {

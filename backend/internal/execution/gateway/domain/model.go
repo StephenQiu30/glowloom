@@ -262,7 +262,7 @@ func (m Model) Validate() error {
 	if len(m.PresetKey) > 200 || m.ID == uuid.Nil || m.Name == "" || !Protocol(m.Protocol) || m.Price.Validate() != nil || m.MaxInput < 1 || m.MaxInput > 1<<20 || m.MaxOutput < 1 || m.MaxOutput > 1<<24 || (m.VideoMetering == nil && m.MaxOutput > 1<<20) || m.PurchaseCap < 0 {
 		return ErrInvalid
 	}
-	if t := m.Price.TextTariff; t != nil && (m.Protocol == "media" || m.Protocol == EmbeddingProtocol || t.VercelProvider != "" && m.Protocol != "chat" || t.MaxInput > 0 && m.MaxInput > t.MaxInput) {
+	if t := m.Price.TextTariff; t != nil && (m.Protocol == "media" || m.Protocol == EmbeddingProtocol || t.MaxInput > 0 && m.MaxInput > t.MaxInput) {
 		return ErrInvalid
 	}
 	if m.Price.ExplicitFree || m.Price.MediaTariff != nil && m.Protocol != "media" {

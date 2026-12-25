@@ -169,13 +169,6 @@ func init() {
 	})
 
 	RegisterAdapterSpec(AdapterSpecification{
-		DisplayName: "Vercel", LogoKey: "vercel", ProtocolIDs: []string{"vercel"}, CheckCapabilities: []string{"credential", "model_discovery", "model_test"},
-		AdapterKey: "vercel", AllowedBaseURL: "https://ai-gateway.vercel.sh/v1", AllowedRegion: RegionOverseas,
-		Capabilities: []string{"text", "image"}, IsManagedCloud: true,
-		ParameterFields: map[string][]string{"text.generate": standardTextParams, "image.generate": {"size", "quality", "seed"}},
-	})
-
-	RegisterAdapterSpec(AdapterSpecification{
 		DisplayName: "火山音乐", LogoKey: "volcengine_music", ProtocolIDs: []string{"volcengine_music"}, CheckCapabilities: []string{"model_test"},
 		AdapterKey:     "volcengine_music",
 		AllowedBaseURL: "https://open.volcengineapi.com",

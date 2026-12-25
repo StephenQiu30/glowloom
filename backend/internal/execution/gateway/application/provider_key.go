@@ -22,7 +22,6 @@ var keyPaths = map[string]string{
 	"openai":            "/models",
 	"deepseek":          "/models",
 	"openrouter":        "/key",
-	"vercel":            "/credits",
 	"anthropic":         "/models?limit=1",
 	"byteplus":          "/contents/generations/tasks?page_num=1&page_size=1",
 	"volcengine_speech": "/tts/bidirection",

@@ -12,16 +12,11 @@ export class ImageResponseError extends Error {
   }
 }
 
-const endpoints = {
-  openai: 'https://api.openai.com/v1',
-  volcengine_ark: 'https://ark.cn-beijing.volces.com/api/v3',
-  openrouter: 'https://openrouter.ai/api/v1',
-};
 const payloadSchema = z
   .object({
     model: z.string().min(1).max(256),
     prompt: z.string().min(1),
-    n: z.literal(1).optional(),
+    n: z.number().int().min(1).max(16).optional(),
   })
   .catchall(z.json());
 
@@ -33,11 +28,37 @@ const imageReceiptSchema = z.object({
         url: z.string().min(1).optional(),
       }),
     )
-    .length(1),
+    .min(1),
 });
 
-// Go validates model parameters before dispatch and settles the original usage
-// buckets. SDK-normalized token totals alone cannot reconstruct image billing.
+function validateBaseUrl(raw: string): string {
+  let parsed: URL;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    throw new Error('Invalid image channel');
+  }
+  if (
+    (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') ||
+    parsed.username ||
+    parsed.password ||
+    parsed.search ||
+    parsed.hash
+  ) {
+    throw new Error('Invalid image channel');
+  }
+  return raw.replace(/\/+$/, '');
+}
+
+// Protocol-driven image generation (no hardcoded vendor URLs or single-output lock-in).
+// Network SSRF & HTTPS policy are enforced by the controlled fetch passed by the caller.
+const supportedImageAdapters = new Set([
+  'openai',
+  'volcengine_ark',
+  'openrouter',
+  'compatible',
+]);
+
 export async function runGatewayImage(
   request: Pick<
     GatewayMediaRequest,
@@ -47,16 +68,16 @@ export async function runGatewayImage(
   controlled: typeof fetch,
   signal: AbortSignal,
 ) {
-  const adapter = z
-    .enum(['openai', 'volcengine_ark', 'openrouter'])
-    .parse(request.adapter);
-  const baseURL = endpoints[adapter];
+  const adapter = request.adapter.trim().toLowerCase();
   if (
-    request.base_url !== baseURL ||
+    !supportedImageAdapters.has(adapter) ||
+    !request.base_url ||
     !request.api_key ||
     /[\r\n\0]/.test(request.api_key)
-  )
+  ) {
     throw new Error('Invalid image channel');
+  }
+  const baseURL = validateBaseUrl(request.base_url);
   const {model, prompt, n, ...params} = payloadSchema.parse(
     JSON.parse(Buffer.from(request.payload).toString('utf8')),
   );
@@ -98,7 +119,7 @@ export async function runGatewayImage(
   );
   if (
     !parsed.success ||
-    (!parsed.data.data[0]?.b64_json && !parsed.data.data[0]?.url)
+    parsed.data.data.some(item => !item.b64_json && !item.url)
   ) {
     throw responseError;
   }

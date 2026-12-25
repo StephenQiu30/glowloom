@@ -21,8 +21,8 @@ export interface InterruptLifecycleHooks {
  * Unified HITL Interrupt / Checkpoint / Resume coordinator (Design 58 §4.2).
  *
  * Persists durable interrupts & checkpoints to Agent PostgreSQL (`agent_interrupts`)
- * and provides idempotent resolution + structured resume directives for both
- * Temporal durable workflows and in-process awaiters.
+ * and provides idempotent resolution + structured resume directives for durable
+ * approval workflows and in-process awaiters.
  */
 @Injectable()
 export class HitlCheckpointService {

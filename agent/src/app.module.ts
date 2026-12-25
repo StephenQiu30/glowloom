@@ -28,7 +28,11 @@ export interface AppModuleOptions extends TransportModuleOptions {
 export class AppModule {
   static register(options: AppModuleOptions): DynamicModule {
     const gatewayModule =
-      options.gatewayModule ?? GatewayModule.register(options.gateway ?? {});
+      options.gatewayModule ??
+      GatewayModule.register({
+        ...(options.gateway ?? {}),
+        serviceToken: options.serviceToken,
+      });
     return {
       module: AppModule,
       imports: [
@@ -46,6 +50,9 @@ export class AppModule {
           serviceToken: options.serviceToken,
           healthState: options.healthState,
           gatewayModule,
+          ...(options.includeGateway !== undefined
+            ? {includeGateway: options.includeGateway}
+            : {}),
           ...(options.directCreation
             ? {directCreation: options.directCreation}
             : {}),

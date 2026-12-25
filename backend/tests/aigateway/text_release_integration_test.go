@@ -25,9 +25,9 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/gateway/catalog"
 	gwcrypto "github.com/StephenQiu30/glowloom-server/backend/internal/gateway/crypto"
 	gwmodel "github.com/StephenQiu30/glowloom-server/backend/internal/gateway/model"
-	agentpb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/agentcontract"
 	identityhttp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/http"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
+	agentpb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/agentcontract"
 )
 
 type releaseFixture struct {

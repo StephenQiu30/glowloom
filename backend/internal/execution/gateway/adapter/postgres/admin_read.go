@@ -212,8 +212,6 @@ func routeProviderKey(route domain.Route) string {
 		return "byteplus"
 	case "api.deepseek.com":
 		return "deepseek"
-	case "ai-gateway.vercel.sh":
-		return "vercel"
 	default:
 		return ""
 	}

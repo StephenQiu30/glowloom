@@ -516,38 +516,6 @@ func TestMediaSpeechTariffNeedsProviderCharacterReceipt(t *testing.T) {
 	}
 }
 
-func TestVercelProviderSpecificTariffPinsPublishedUpstream(t *testing.T) {
-	d := mediaDispatch(t, "vercel", "image.generate", "text2image", "ignored")
-	d.Route.DriverConfig = nil
-	d.Route.Protocol = "chat"
-	d.Route.BaseURL = "https://ai-gateway.vercel.sh/v1"
-	d.Route.UpstreamModel = "spacexai/grok-4.20-reasoning"
-	d.Route.Purchase.Request = 0
-	d.Route.Purchase.TextTariff = &domain.TextTariff{
-		VercelProvider: "xai",
-		Tiers:          []domain.TextTier{{TextRates: domain.TextRates{Input: "1.25", CacheRead: "0.2", CacheWrite: "1.25", Output: "2.5"}}},
-	}
-	d.Call.Model.Protocol, d.Call.Model.Price = "chat", d.Route.Purchase
-	d.Call.Raw = json.RawMessage(`{"model":"media-product","messages":[{"role":"user","content":"test"}],"max_tokens":5}`)
-	sends := 0
-	c := mediaClient(func(r *http.Request) (*http.Response, error) {
-		sends++
-		require.Equal(t, "ai-gateway.vercel.sh", r.Host)
-		require.Equal(t, "/v1/chat/completions", r.URL.Path)
-		var payload map[string]json.RawMessage
-		require.NoError(t, json.NewDecoder(r.Body).Decode(&payload))
-		require.JSONEq(t, `{"gateway":{"only":["xai"]}}`, string(payload["providerOptions"]))
-		return mediaResponse(200, `{"model":"spacexai/grok-4.20-reasoning","choices":[{"message":{"role":"assistant","content":"OK"},"finish_reason":"stop"}],"usage":{"prompt_tokens":10,"completion_tokens":3,"prompt_tokens_details":{"cached_tokens":2},"completion_tokens_details":{"reasoning_tokens":2}}}`), nil
-	})
-	result, err := c.Send(t.Context(), d, nil)
-	require.NoError(t, err)
-	require.EqualValues(t, 18, result.PurchaseMicros)
-	d.Route.BaseURL = "https://api.openai.com/v1"
-	_, err = c.Send(t.Context(), d, nil)
-	require.ErrorIs(t, err, app.ErrNotSent)
-	require.Equal(t, 1, sends)
-}
-
 func TestOfficialImagePresetsUseOriginalProviderReceipt(t *testing.T) {
 	const (
 		tokenUsage   = `{"input_tokens":19,"input_tokens_details":{"text_tokens":19,"image_tokens":0},"output_tokens":1173,"total_tokens":1192,"output_tokens_details":{"text_tokens":0,"image_tokens":1173}}`
@@ -562,11 +530,8 @@ func TestOfficialImagePresetsUseOriginalProviderReceipt(t *testing.T) {
 		{"openai", "gpt-image-2.5-sunburst", "/v1/images/generations", tokenUsage, "", 246_995, false},
 		{"openrouter", "openai/gpt-image-2", "/api/v1/images", `{"cost":0.0605}`, "0.0605", 423_500, false},
 		{"openrouter", "google/gemini-3.1-flash-image", "/api/v1/images", `{"cost":0.066,"output_tokens":1100}`, "0.066", 462_000, false},
-		{"vercel", "openai/gpt-image-2.5-sunburst", "/v4/ai/image-model", "", "0.0605", 423_500, false},
-		{"vercel", "google/gemini-3.1-flash-image", "/v4/ai/image-model", "", "0.067", 469_000, true},
 		{"openai", "gpt-image-2.5-flare", "/v1/images/generations", `{"input_tokens":19,"output_tokens":1173}`, "", 246_995, false},
 		{"openrouter", "google/gemini-3.1-flash-image", "/api/v1/images", `{"output_tokens":1100}`, "", 0, false},
-		{"vercel", "google/gemini-3.1-flash-image", "/v4/ai/image-model", "", "", 0, true},
 	} {
 		t.Run(tc.adapter+"/"+tc.model, func(t *testing.T) {
 			d := mediaDispatch(t, tc.adapter, "image.generate", "text2image", tc.model)

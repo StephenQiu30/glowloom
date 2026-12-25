@@ -3,6 +3,7 @@ package aigateway
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"time"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/application"
@@ -13,7 +14,7 @@ import (
 func (p *AgentGatewayProvider) embed(ctx context.Context, d application.Dispatch, key string) (domain.Receipt, error) {
 	var in application.EmbeddingInput
 	var out domain.Receipt
-	if d.Route.BaseURL != domain.EmbeddingBaseURL || d.Route.UpstreamModel != domain.EmbeddingModel || json.Unmarshal(d.Call.Raw, &in) != nil || in.Text == "" || d.Call.Model.MaxInput < 1 || d.Call.Model.MaxInput > 1<<31-1 {
+	if strings.TrimSpace(d.Route.BaseURL) == "" || strings.TrimSpace(d.Route.UpstreamModel) == "" || json.Unmarshal(d.Call.Raw, &in) != nil || in.Text == "" || d.Call.Model.MaxInput < 1 || d.Call.Model.MaxInput > 1<<31-1 {
 		return out, application.ErrNotSent
 	}
 	instruction, err := application.EmbeddingInstruction(in.Purpose)

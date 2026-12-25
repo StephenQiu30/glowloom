@@ -112,16 +112,16 @@ function validArguments(
 }
 
 /**
- * Unified Vercel AI SDK Runtime Gateway Orchestrator (Design 54).
+ * Unified Pi-Native Runtime Gateway Orchestrator.
  *
  * Enforces:
  * - Durable Prisma idempotency (`agent.gateway_dispatches`) & immutable attempts
  *   (`agent.gateway_attempts`) without holding DB transactions during network I/O;
- * - Strict `maxRetries: 0` on all Vercel AI SDK calls (single retry authority);
- * - At most 1 safe fallback attempt ONLY when pre-send failure is proven;
- *   post-send timeouts/mid-stream errors become `unknown` + `reconciliation_required`;
+ * - Strict `maxRetries: 0` on all upstream provider calls (single retry authority);
+ * - Safe pre-send fallback across healthy keys/routes; post-send timeouts/mid-stream
+ *   errors become `unknown` + `reconciliation_required`;
  * - Cross-provider CoT parameters via `ReasoningPolicyService`;
- * - Exact usage normalization & idempotent Go settlement (`SettleDispatch`).
+ * - Exact usage normalization & idempotent Go settlement over HTTP.
  */
 @Injectable()
 export class GatewayOrchestratorService {

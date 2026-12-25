@@ -32,7 +32,6 @@ func TestAdminPresetsAndFetchModelsHTTP(t *testing.T) {
 	fc.OverrideTransport = upstream.Client().Transport
 	svc := &ingress.Service{
 		Discoverer: catalog.NewDiscoverer(fc),
-		Embeddings: adapter.NewEmbeddingAdapter(fc),
 		AllowLocal: true,
 	}
 	handler := &ingress.HTTPHandler{

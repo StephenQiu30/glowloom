@@ -44,7 +44,6 @@ export interface GatewayDispatchIdentity {
 }
 
 export interface GatewayCandidateChannel {
-  upstreamProvider?: string;
   channelId: string;
   routeId?: string;
   credentialId?: string;
@@ -304,7 +303,6 @@ export interface GatewayMediaRequest {
     allow_private_network?: boolean;
     supports_streaming?: boolean;
     purchase_revision: string;
-    upstream_provider?: string;
     text_driver?: string;
     authorized_attempt_id?: string;
   };

@@ -839,7 +839,6 @@ func TestOnboardingConfigurationProjectsFlatSupplierTokenRates(t *testing.T) {
 	require.EqualValues(t, 130000, cost)
 	require.Equal(t, domain.OriginalAudioSeconds, supplierRates["volcengine_speech/seed-audio-1.0"].MediaTariff.Meter)
 	require.Equal(t, domain.SpeechCharacters, supplierRates["volcengine_speech/seed-tts-2.0"].MediaTariff.Meter)
-	require.Equal(t, "xai", supplierRates["vercel/spacexai/grok-4.20-reasoning"].TextTariff.VercelProvider)
 	for id, rates := range map[string][]string{"gpt-6.2-astra": {"8", "40", "16", "60"}, "gpt-6.2-sol": {"2", "10", "4", "15"}} {
 		tariff := supplierRates["openai/"+id].TextTariff
 		require.NotNil(t, tariff)
@@ -855,8 +854,6 @@ func TestOnboardingConfigurationProjectsFlatSupplierTokenRates(t *testing.T) {
 		"openai/gpt-image-2.5-sunburst":                            domain.ImageTokens,
 		"openrouter/openai/gpt-image-2":                            domain.ReportedImageAmount,
 		"openrouter/google/gemini-3.1-flash-image":                 domain.ReportedImageAmount,
-		"vercel/openai/gpt-image-2.5-sunburst":                     domain.ReportedImageAmount,
-		"vercel/google/gemini-3.1-flash-image":                     domain.ReportedImageAmount,
 		"volcengine_motion/jimeng_dreamactor_m20_gen_video":        domain.OutputVideoSeconds,
 		"volcengine_avatar/jimeng_realman_avatar_picture_omni_v15": domain.OutputVideoSeconds,
 	} {

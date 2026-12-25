@@ -2,24 +2,23 @@ import {z} from 'zod';
 import type {GatewayMediaRequest} from './gateway.types.js';
 import {readReceipt, runGatewayImage} from './image-gateway.service.js';
 
-const videoRoutes = {
-  volcengine_ark: [
-    'https://ark.cn-beijing.volces.com/api/v3',
-    '/contents/generations/tasks',
-  ],
-  openrouter: ['https://openrouter.ai/api/v1', '/videos'],
-  volcengine_avatar: [
-    'https://openapi.cv.volces.com',
-    '/api/common/v3/submit_task',
-    '/api/common/v3/get_result',
-  ],
-  volcengine_motion: [
-    'https://openapi.cv.volces.com',
-    '/api/common/v3/submit_task_v2',
-    '/api/common/v3/get_result_v2',
-  ],
+const videoProtocolPaths = {
+  volcengine_ark: {start: '/contents/generations/tasks', query: undefined},
+  byteplus: {start: '/contents/generations/tasks', query: undefined},
+  openrouter: {start: '/videos', query: undefined},
+  volcengine_avatar: {
+    start: '/api/common/v3/submit_task',
+    query: '/api/common/v3/get_result',
+  },
+  volcengine_motion: {
+    start: '/api/common/v3/submit_task_v2',
+    query: '/api/common/v3/get_result_v2',
+  },
 } as const;
-const task = z.string().regex(/^[a-zA-Z0-9_-]{1,256}$/);
+
+type VideoProtocolKey = keyof typeof videoProtocolPaths;
+
+const taskSchema = z.string().regex(/^[a-zA-Z0-9_-]{1,256}$/);
 const videoReply = z.object({
   id: z.string().optional(),
   status: z.string().optional(),
@@ -34,6 +33,28 @@ const videoReply = z.object({
     .nullish(),
 });
 const speechFrame = z.object({code: z.number(), data: z.string().nullish()});
+
+function parseBaseUrl(raw: string, allowPrivate = false): URL {
+  let base: URL;
+  try {
+    base = new URL(raw);
+  } catch {
+    throw new Error('Invalid media channel');
+  }
+  const allowedScheme = allowPrivate
+    ? base.protocol === 'https:' || base.protocol === 'http:'
+    : base.protocol === 'https:';
+  if (
+    !allowedScheme ||
+    base.username ||
+    base.password ||
+    base.search ||
+    base.hash
+  ) {
+    throw new Error('Invalid media channel');
+  }
+  return base;
+}
 
 function speechBytes(raw: string) {
   const parts: Buffer[] = [];
@@ -62,6 +83,7 @@ type Receipt = {
   status: number;
   contentType: string;
 };
+
 export async function runGatewayMedia(
   r: GatewayMediaRequest,
   send: typeof fetch,
@@ -76,6 +98,12 @@ export async function runGatewayMedia(
       status: 200,
       contentType: 'application/json',
     };
+
+  const base = parseBaseUrl(
+    r.base_url,
+    Boolean(r.channel?.allow_private_network),
+  );
+  const baseUrl = base.toString().replace(/\/+$/, '');
   const payload = z
     .record(z.string(), z.unknown())
     .parse(
@@ -90,7 +118,7 @@ export async function runGatewayMedia(
   ) {
     if (sent) throw new Error('Duplicate dispatch');
     sent = true;
-    const result = await send(r.base_url + path, {
+    const result = await send(baseUrl + path, {
       method: get ? 'GET' : 'POST',
       headers: {'content-type': 'application/json', ...headers},
       signal,
@@ -115,18 +143,14 @@ export async function runGatewayMedia(
   }
   try {
     if (r.operation === 'audio.generate') {
-      if (
-        r.adapter !== 'volcengine_speech' ||
-        r.base_url !== 'https://openspeech.bytedance.com/api/v3' ||
-        r.task_id
-      )
+      if (r.adapter !== 'volcengine_speech' || r.task_id) {
         throw new Error('Invalid speech route');
-      const omni = r.model_id === 'seed-audio-1.0';
-      if (!omni && r.model_id !== 'seed-tts-2.0')
-        throw new Error('Invalid speech resource');
-      if (omni && payload.model !== r.model_id)
-        throw new Error('Invalid audio model');
-      if (omni) {
+      }
+      // Dispatch by payload contract rather than hardcoded model IDs.
+      const isOmniPrompt = typeof payload.text_prompt === 'string';
+      if (isOmniPrompt) {
+        if (payload.model !== r.model_id)
+          throw new Error('Invalid audio model');
         z.string().min(1).parse(payload.text_prompt);
       } else {
         z.object({text: z.string().min(1), speaker: z.string().min(1)}).parse(
@@ -137,45 +161,47 @@ export async function runGatewayMedia(
         'X-Api-Key': r.api_key,
         'X-Api-Request-Id': z.uuid().parse(r.request_id),
       };
-      if (!omni) {
+      if (!isOmniPrompt) {
         headers['X-Api-Resource-Id'] = r.model_id;
         headers['X-Control-Require-Usage-Tokens-Return'] = '*';
       }
       const raw = await request(
-        omni ? '/tts/create' : '/tts/unidirectional/sse',
+        isOmniPrompt ? '/tts/create' : '/tts/unidirectional/sse',
         headers,
       );
-      if (omni) {
+      if (isOmniPrompt) {
         z.object({audio: z.string().min(1)}).parse(JSON.parse(raw));
       } else {
         speechBytes(raw);
       }
     } else if (r.operation === 'video.generate') {
-      const adapter = z
-        .enum([
-          'volcengine_ark',
-          'openrouter',
-          'volcengine_avatar',
-          'volcengine_motion',
-        ])
-        .parse(r.adapter);
-      const [base, start, query] = videoRoutes[adapter];
-      if (r.base_url !== base) throw new Error('Invalid video route');
+      const adapterKey = r.adapter as VideoProtocolKey;
+      const spec = videoProtocolPaths[adapterKey];
+      if (!spec) throw new Error('Invalid video route');
       const headers: Record<string, string> = {
         Authorization: 'Bearer ' + r.api_key,
       };
-      if (adapter === 'volcengine_ark' && !r.task_id && r.request_id) {
+      if (adapterKey === 'volcengine_ark' && !r.task_id && r.request_id) {
         headers['X-Client-Request-Id'] = z.uuid().parse(r.request_id);
       }
       if (r.task_id) {
-        const id = task.parse(r.task_id);
-        if (query && (payload.task_id !== id || payload.req_key !== r.model_id))
+        const id = taskSchema.parse(r.task_id);
+        if (
+          spec.query &&
+          (payload.task_id !== id || payload.req_key !== r.model_id)
+        )
           throw new Error('Invalid video query');
         const reply = videoReply.parse(
-          JSON.parse(await request(query ?? start + '/' + id, headers, !query)),
+          JSON.parse(
+            await request(
+              spec.query ?? spec.start + '/' + id,
+              headers,
+              !spec.query,
+            ),
+          ),
         );
         if (
-          query
+          spec.query
             ? reply.data?.task_id && reply.data.task_id !== id
             : reply.id !== id
         )
@@ -189,17 +215,17 @@ export async function runGatewayMedia(
           );
         }
       } else {
-        if ((query ? payload.req_key : payload.model) !== r.model_id)
+        if ((spec.query ? payload.req_key : payload.model) !== r.model_id)
           throw new Error('Invalid video model');
-        if (adapter === 'volcengine_ark') {
+        if (adapterKey === 'volcengine_ark') {
           z.array(
             z.object({type: z.string(), text: z.string().optional()}),
           ).parse(payload.content);
         }
         const reply = videoReply.parse(
-          JSON.parse(await request(start, headers)),
+          JSON.parse(await request(spec.start, headers)),
         );
-        task.parse(query ? reply.data?.task_id : reply.id);
+        taskSchema.parse(spec.query ? reply.data?.task_id : reply.id);
       }
     } else throw new Error('Invalid operation');
   } catch (error) {
@@ -211,35 +237,29 @@ export async function runGatewayMedia(
   return native;
 }
 
-// Native provider payloads are validated by the published driver. Only exact media
-// operations are accepted here. Neither absolute destinations nor caller headers
-// are copied from the request.
+// Native provider payloads are validated by the protocol path contract.
+// Neither absolute destinations nor arbitrary caller headers are copied.
 async function nativeMedia(
   r: GatewayMediaRequest,
   send: typeof fetch,
   signal: AbortSignal,
 ): Promise<Receipt> {
-  const base = new URL(r.base_url);
-  if (
-    base.protocol !== 'https:' ||
-    base.username ||
-    base.password ||
-    base.search ||
-    base.hash ||
-    !r.model_id
-  )
+  if (!r.model_id) {
     throw new Error('Invalid media channel');
+  }
+  const base = parseBaseUrl(
+    r.base_url,
+    Boolean(r.channel?.allow_private_network),
+  );
   const path = r.native_path!;
   const prefix = base.pathname.replace(/\/$/, '');
-  const taskId = r.task_id ? task.parse(r.task_id) : '';
+  const taskId = r.task_id ? taskSchema.parse(r.task_id) : '';
   const headers: Record<string, string> = {'content-type': 'application/json'};
   let allowed = false;
   if (r.adapter === 'volcengine_music') {
-    if (
-      base.origin !== 'https://open.volcengineapi.com' ||
-      !/^\/\?Action=[a-zA-Z0-9_]+&Version=[0-9-]+$/.test(path)
-    )
+    if (!/^\/\?Action=[a-zA-Z0-9_]+&Version=[0-9-]+$/.test(path)) {
       throw new Error('Invalid signed operation');
+    }
     for (const name of ['Authorization', 'X-Date', 'X-Content-Sha256']) {
       headers[name] = z.string().min(1).parse(r.channel?.extra_headers?.[name]);
     }
@@ -252,19 +272,6 @@ async function nativeMedia(
       allowed =
         path === prefix + '/images/generations' ||
         (r.adapter === 'openrouter' && path === prefix + '/images');
-      if (
-        r.adapter === 'vercel' &&
-        base.origin === 'https://ai-gateway.vercel.sh' &&
-        path === '/v4/ai/image-model'
-      ) {
-        Object.assign(headers, {
-          'ai-gateway-protocol-version': '0.0.1',
-          'ai-gateway-auth-method': 'api-key',
-          'ai-image-model-specification-version': '4',
-          'ai-model-id': r.model_id,
-        });
-        allowed = true;
-      }
     }
     if (
       r.adapter === 'volcengine_ark' &&
@@ -272,7 +279,10 @@ async function nativeMedia(
       !taskId
     )
       allowed = path === prefix + '/contents/generations';
-    if (r.adapter === 'byteplus' && r.operation === 'video.generate')
+    if (
+      (r.adapter === 'byteplus' || r.adapter === 'volcengine_ark') &&
+      r.operation === 'video.generate'
+    )
       allowed =
         path ===
         prefix + '/contents/generations/tasks' + (taskId ? '/' + taskId : '');
@@ -280,7 +290,9 @@ async function nativeMedia(
       headers['X-Client-Request-Id'] = z.uuid().parse(r.request_id);
   }
   if (!allowed) throw new Error('Unsupported native media operation');
-  const get = Boolean(taskId) && r.adapter === 'byteplus';
+  const get =
+    Boolean(taskId) &&
+    (r.adapter === 'byteplus' || r.adapter === 'volcengine_ark');
   const response = await send(base.origin + path, {
     method: get ? 'GET' : 'POST',
     headers,

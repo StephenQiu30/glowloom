@@ -42,10 +42,16 @@ function binding(
   if (!repo) throw new Error('Missing media repository');
   const video = r.operation === 'video.generate';
   const protocol = video ? 'ark_video' : 'ark_image';
+  const basePathPrefix = (() => {
+    try {
+      return new URL(r.base_url).pathname.replace(/\/$/, '');
+    } catch {
+      return '';
+    }
+  })();
   if (
     (!video && r.operation !== 'image.generate') ||
-    r.adapter !== 'volcengine_ark' ||
-    r.base_url !== 'https://ark.cn-beijing.volces.com/api/v3' ||
+    !r.base_url ||
     candidate.baseUrl !== r.base_url ||
     r.channel?.protocol !== protocol ||
     !r.model_id ||
@@ -55,7 +61,8 @@ function binding(
     !/^[1-9][0-9]*$/.test(candidate.purchaseRevision) ||
     (r.task_id && (!video || r.payload?.length)) ||
     (!r.task_id && r.request_id !== d.attempt_id) ||
-    (r.native_path && (video || r.native_path !== '/api/v3/images/generations'))
+    (r.native_path &&
+      (video || r.native_path !== `${basePathPrefix}/images/generations`))
   )
     throw new Error('Invalid released media route');
   z.uuid().parse(candidate.channelId);

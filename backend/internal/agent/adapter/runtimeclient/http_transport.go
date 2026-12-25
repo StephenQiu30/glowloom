@@ -246,9 +246,6 @@ func gatewayCandidatesToJSON(items []*contract.GatewayCandidateChannel) []map[st
 		if item.Weight > 0 {
 			m["weight"] = item.Weight
 		}
-		if item.UpstreamProvider != nil {
-			m["upstream_provider"] = *item.UpstreamProvider
-		}
 		if item.TextDriver != nil {
 			m["text_driver"] = *item.TextDriver
 		}

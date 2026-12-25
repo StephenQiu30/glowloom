@@ -74,7 +74,7 @@ func readModelPresetDocuments(tx *gorm.DB, key string, forAccount bool) ([]json.
  THEN jsonb_strip_nulls(jsonb_build_object(
    'input',(tariff.rule->>'input_micros_per_1k')::numeric * 1000,
    'cache_read',COALESCE(tariff.rule->>'cached_input_micros_per_1k',tariff.rule->>'input_micros_per_1k')::numeric * 1000,
-   'cache_write',CASE WHEN reviewed.unit IS NULL AND price.adapter_key IN ('openrouter','vercel')
+   'cache_write',CASE WHEN reviewed.unit IS NULL AND price.adapter_key = 'openrouter'
      AND (price.official_price->>'input_cache_write') ~ '^[0-9]+([.][0-9]+){0,1}$'
      THEN trim_scale((price.official_price->>'input_cache_write')::numeric * 1000000000000) END,
    'output',(tariff.rule->>'output_micros_per_1k')::numeric * 1000

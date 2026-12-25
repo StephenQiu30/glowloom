@@ -25,11 +25,14 @@ export interface TransportModuleOptions {
   gateway?: GatewayModuleOptions;
   directCreation?: DirectCreationAdmission;
   gatewayModule?: DynamicModule;
+  /** Mounts /internal/gateway/* routes when running in combined (all) mode. Defaults to true. */
+  includeGateway?: boolean;
 }
 
 @Module({})
 export class TransportModule {
   static register(options: TransportModuleOptions): DynamicModule {
+    const includeGateway = options.includeGateway ?? true;
     return {
       module: TransportModule,
       imports: [
@@ -38,7 +41,7 @@ export class TransportModule {
       controllers: [
         HealthController,
         AgentRuntimeHttpController,
-        AiGatewayHttpController,
+        ...(includeGateway ? [AiGatewayHttpController] : []),
       ],
       providers: [
         ...(options.directCreation

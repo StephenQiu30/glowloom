@@ -225,14 +225,6 @@ func readKeyResponse(provider string, raw []byte) error {
 			}
 			return nil
 		}
-	case "vercel":
-		var credits struct {
-			Balance *json.Number `json:"balance"`
-			Used    *json.Number `json:"total_used"`
-		}
-		if json.Unmarshal(raw, &credits) == nil && credits.Balance != nil && credits.Used != nil {
-			return nil
-		}
 	case "byteplus":
 		var tasks struct {
 			Items []json.RawMessage `json:"items"`

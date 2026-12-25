@@ -193,24 +193,6 @@ func BuiltinPresets() []model.ProviderPreset {
 			},
 		},
 		{
-			ID:                   "vercel",
-			Name:                 "Vercel AI Gateway",
-			Subtitle:             "统一多厂商路由 · 对话 · 图片",
-			Category:             "aggregator",
-			Icon:                 "vercel",
-			APIFormat:            model.APIFormatOpenAI,
-			DefaultBaseURL:       "https://ai-gateway.vercel.sh/v1",
-			WebsiteURL:           "https://vercel.com/ai-gateway",
-			AuthMode:             "api_key",
-			SupportsLiveFetch:    true,
-			SupportsManualModels: true,
-			CuratedModels: []model.CatalogModel{
-				{ID: "anthropic/claude-sonnet-4", LogicalCode: "anthropic/claude-sonnet-4", DisplayName: "Claude Sonnet 4", Capability: model.CapabilityChat, Protocol: model.ProtocolOpenAIChat, ContextWindow: 200000, MaxOutputTokens: 64000, InputModalities: []string{"text", "image"}, SupportsTools: true, SupportsStreaming: true, Source: "curated"},
-				{ID: "openai/gpt-4o", LogicalCode: "openai/gpt-4o", DisplayName: "GPT-4o", Capability: model.CapabilityChat, Protocol: model.ProtocolOpenAIChat, ContextWindow: 128000, MaxOutputTokens: 16384, InputModalities: []string{"text", "image"}, SupportsTools: true, SupportsStreaming: true, Source: "curated"},
-				{ID: "google/imagen-4.0-generate-001", LogicalCode: "google/imagen-4", DisplayName: "Imagen 4", Capability: model.CapabilityImage, Protocol: model.ProtocolVercelImage, Source: "curated"},
-			},
-		},
-		{
 			ID:                   "byteplus",
 			Name:                 "BytePlus",
 			Subtitle:             "海外火山方舟 · 对话 · 图片 · 视频",
@@ -300,8 +282,6 @@ func DefaultProtocolFor(presetID string, format model.APIFormat, capability mode
 		switch {
 		case preset == "openrouter":
 			return model.ProtocolOpenRouterImage
-		case preset == "vercel":
-			return model.ProtocolVercelImage
 		case preset == "byteplus":
 			return model.ProtocolBytePlusImage
 		case format == model.APIFormatVolcengineArk || preset == "volcengine_ark":
@@ -388,7 +368,7 @@ func CanonicalLogicalCode(presetID, upstreamID string) string {
 		return "volcengine/" + id
 	}
 	prefix := strings.TrimSpace(presetID)
-	if prefix == "" || prefix == "compatible" || prefix == "openrouter" || prefix == "vercel" {
+	if prefix == "" || prefix == "compatible" || prefix == "openrouter" {
 		return id
 	}
 	return prefix + "/" + id

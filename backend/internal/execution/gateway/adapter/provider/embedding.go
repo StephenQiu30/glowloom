@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"strings"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
@@ -14,18 +15,20 @@ import (
 func (c *Client) sendEmbedding(ctx context.Context, d application.Dispatch, key string) (domain.Receipt, error) {
 	var out domain.Receipt
 	var in application.EmbeddingInput
-	if d.Route.BaseURL != domain.EmbeddingBaseURL || d.Route.UpstreamModel != domain.EmbeddingModel || json.Unmarshal(d.Call.Raw, &in) != nil {
+	baseURL := strings.TrimRight(strings.TrimSpace(d.Route.BaseURL), "/")
+	upstreamModel := strings.TrimSpace(d.Route.UpstreamModel)
+	if baseURL == "" || upstreamModel == "" || json.Unmarshal(d.Call.Raw, &in) != nil {
 		return out, application.ErrNotSent
 	}
 	instruction, err := application.EmbeddingInstruction(in.Purpose)
 	if err != nil {
 		return out, err
 	}
-	body, err := json.Marshal(map[string]any{"model": domain.EmbeddingModel, "instructions": instruction, "dimensions": domain.EmbeddingDimensions, "encoding_format": "float", "input": []map[string]string{{"type": "text", "text": in.Text}}})
+	body, err := json.Marshal(map[string]any{"model": upstreamModel, "instructions": instruction, "dimensions": domain.EmbeddingDimensions, "encoding_format": "float", "input": []map[string]string{{"type": "text", "text": in.Text}}})
 	if err != nil {
 		return out, application.ErrNotSent
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, domain.EmbeddingBaseURL+"/embeddings/multimodal", bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, baseURL+"/embeddings/multimodal", bytes.NewReader(body))
 	if err != nil {
 		return out, application.ErrNotSent
 	}
@@ -51,7 +54,7 @@ func (c *Client) sendEmbedding(ctx context.Context, d application.Dispatch, key 
 			Buckets      json.RawMessage `json:"prompt_tokens_details"`
 		} `json:"usage"`
 	}
-	if err != nil || len(data) > limit || json.Unmarshal(data, &reply) != nil || reply.Model != domain.EmbeddingModel || reply.ID == "" || len(reply.ID) > 256 || reply.Usage.PromptTokens <= 0 || reply.Usage.PromptTokens != reply.Usage.TotalTokens || reply.Usage.PromptTokens > d.Call.Model.MaxInput {
+	if err != nil || len(data) > limit || json.Unmarshal(data, &reply) != nil || reply.Model != upstreamModel || reply.ID == "" || len(reply.ID) > 256 || reply.Usage.PromptTokens <= 0 || reply.Usage.PromptTokens != reply.Usage.TotalTokens || reply.Usage.PromptTokens > d.Call.Model.MaxInput {
 		return out, domain.ErrUnknown
 	}
 	if reply.Usage.Buckets != nil {

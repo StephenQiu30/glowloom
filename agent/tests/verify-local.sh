@@ -22,7 +22,7 @@ if [[ -n "$export_parent" ]]; then
   }
 fi
 for key in $(compgen -e); do
-  case "$key" in GLOWLOOM_*|PG*|DATABASE_URL|REDIS_URL|TEMPORAL_*|LANGFUSE_*|OPENAI_*|ANTHROPIC_*) unset "$key";; esac
+  case "$key" in GLOWLOOM_*|PG*|DATABASE_URL|REDIS_URL|LANGFUSE_*|OPENAI_*|ANTHROPIC_*) unset "$key";; esac
 done
 go_timeout=15m
 if [[ "$wait_for_expiry" == 1 ]]; then

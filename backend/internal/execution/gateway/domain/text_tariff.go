@@ -3,7 +3,6 @@ package domain
 import (
 	"math/big"
 	"regexp"
-	"strings"
 	"time"
 
 	catalog "github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/domain"
@@ -12,7 +11,6 @@ import (
 const arkWeekdaySchedule = "ark_weekday_cn"
 
 var decimalRate = regexp.MustCompile(`^[0-9]{1,8}(\.[0-9]{1,24})?$`)
-var vercelProviderSlug = regexp.MustCompile(`^[a-z][a-z0-9-]{0,63}$`)
 
 // TextRates contains exact original-currency rates per million text tokens.
 type TextRates struct {
@@ -31,13 +29,12 @@ type TextTier struct {
 
 // TextTariff is frozen with the sale or purchase version at onboarding.
 type TextTariff struct {
-	Tiers          []TextTier `json:"tiers"`
-	MaxInput       int64      `json:"max_input,omitempty"`
-	Schedule       string     `json:"schedule,omitempty"`
-	OffPeak        *TextRates `json:"off_peak,omitempty"`
-	VercelProvider string     `json:"vercel_provider,omitempty"`
-	SourceURL      string     `json:"source_url,omitempty"`
-	Observed       string     `json:"observed_on,omitempty"`
+	Tiers     []TextTier `json:"tiers"`
+	MaxInput  int64      `json:"max_input,omitempty"`
+	Schedule  string     `json:"schedule,omitempty"`
+	OffPeak   *TextRates `json:"off_peak,omitempty"`
+	SourceURL string     `json:"source_url,omitempty"`
+	Observed  string     `json:"observed_on,omitempty"`
 }
 
 func (r TextRates) parse() ([5]*big.Rat, bool) {
@@ -69,7 +66,7 @@ func (t TextTariff) valid() bool {
 		}
 		last = tier.FromInput
 	}
-	if t.Tiers[0].FromInput != 0 || t.VercelProvider != "" && !vercelProviderSlug.MatchString(t.VercelProvider) {
+	if t.Tiers[0].FromInput != 0 {
 		return false
 	}
 	if t.Schedule == "" {
@@ -207,12 +204,9 @@ func (p Price) UpperCost(input, output int64) (int64, error) {
 	return p.convert(&high)
 }
 
-// AcceptsTextTariffRoute ensures that provider pinning applies only to the
-// official Vercel Chat Completions endpoint.
+// AcceptsTextTariffRoute checks route compatibility for the text tariff.
 func (r Route) AcceptsTextTariffRoute() bool {
-	t := r.Purchase.TextTariff
-	return t == nil || t.VercelProvider == "" ||
-		r.Protocol == "chat" && strings.TrimRight(r.BaseURL, "/") == "https://ai-gateway.vercel.sh/v1"
+	return true
 }
 
 // AvailableAt reports whether a finite supplier calendar covers the request.

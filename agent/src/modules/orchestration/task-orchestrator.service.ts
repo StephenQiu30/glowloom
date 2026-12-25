@@ -61,7 +61,7 @@ export interface TaskOrchestrationResult {
  *
  * - Executes ready steps proven read-only by the capability adapter in parallel;
  * - Serializes write/tool/delegate/approval steps to protect revision consistency;
- * - Suspends gracefully on `waitingApproval` (Temporal HITL);
+ * - Suspends gracefully on `waitingApproval` (HITL);
  * - Skips optional step failures without aborting the plan;
  * - Triggers at most 1 bounded local replan (`maxReplans = 1`) on required step failure,
  *   preserving all previously completed step outputs.
