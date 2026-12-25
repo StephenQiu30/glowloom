@@ -43,7 +43,7 @@ import {
 import {SessionIndexDoc} from '../../common/pi-contract.types.js';
 import {z} from 'zod';
 import {AGENT_RUNTIME_DEFAULTS} from '../../config/agent-defaults.config.js';
-import {AgentError} from '../../common/errors/agent.errors.js';
+import {AgentError, PauseRequested} from '../../common/errors/agent.errors.js';
 import type {ContextCompactorService} from '../context/context-compactor.service.js';
 import {
   isReference,
@@ -398,6 +398,7 @@ export async function runPiAgent(input: PiExecution) {
               isError,
             };
           } catch (error) {
+            if (error instanceof PauseRequested) triggerFatal(error);
             const message =
               error instanceof Error ? error.message : String(error);
             const errResult = {
@@ -550,6 +551,7 @@ export async function runPiAgent(input: PiExecution) {
       hook(ToolTask, {
         beforeTool: async call => {
           signal.throwIfAborted();
+          if (fatalError) return {block: '本轮已暂停'};
           // Include local preference and delivery tools outside the MCP bridge.
           if (
             counters.externalAdvice &&
@@ -848,6 +850,8 @@ export async function runPiAgent(input: PiExecution) {
       truncated: lastAssistant.stopReason === 'length',
       turns,
     };
+  } catch (error) {
+    throw fatalError ?? error;
   } finally {
     signal.removeEventListener('abort', cancel);
     if (liveOpened && input.liveInputs) {

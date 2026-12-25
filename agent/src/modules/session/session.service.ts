@@ -1,5 +1,6 @@
 import type {RunInput} from './run-input.types.js';
 import {InputIssue} from '../context/input-observation.helper.js';
+import {ReviewPaused} from '../delegation/review-state.helper.js';
 import {ReviewAgentClient} from '../delegation/review-agent.client.js';
 import {
   RunRuntimeFactory,
@@ -233,6 +234,7 @@ export class SessionService implements AgentApplication {
       abort: runId => this.activeControllers.get(runId)?.abort(),
     });
     this.recovery = new SessionRecoveryService({
+      recoverRemote: !!options.reviewRegistryFile,
       store: options.store,
       owner: this.ownerId,
       leaseMs: options.leaseMs,
@@ -964,6 +966,13 @@ export class SessionService implements AgentApplication {
 
       void context.persistPostRunMemory();
     } catch (cause: unknown) {
+      if (cause instanceof ReviewPaused && runtime) {
+        try {
+          await runtime.pauseSpecialist(cause);
+        } catch (error) {
+          cause = error;
+        }
+      }
       if (cause instanceof WaitingForCreator) return;
       const agent = runtime?.root;
       const failedDomainTool = runtime?.tools.failure;

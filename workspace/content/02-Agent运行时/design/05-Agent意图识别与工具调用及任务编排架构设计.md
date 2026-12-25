@@ -568,9 +568,13 @@ sequenceDiagram
 | --- | --- | --- |
 | 发现和认证 | 核对 Agent Card、接口、Bearer、Skill 和版本。普通委派扩展为 `https://glowloom.dev/extensions/readonly-task/v1`，`params.digest` 与目录一致 | `agent/tests/review-agent.test.ts` |
 | 投递与回查 | SendMessage 以稳定委派 ID 为消息 ID。JSON 数据含任务、父 Run、项目身份、期限、只读约束和引用。GetTask 回查唯一产物，`data.delegationId` 必须匹配，`data.output` 只作建议 | `TestNaturalGoalDispatchesRemoteExpert` |
-| 证据与停止 | 仅开启 `dispatch.projectEvidence` 的服务可接收任务中明确引用的最多六个版本化证据定位，Go 在发送前和采纳前复读。取消后核对原 Task。普通委派若要求补充输入或授权，停止子任务并向主助手返回不可用。静态审稿支持原任务暂停续答 | `agent/tests/review-agent.test.ts`、`TestRemoteReviewResumesOriginalTaskAfterProcessLoss` |
+| 证据与停止 | 仅开启 `dispatch.projectEvidence` 的服务可接收任务中明确引用的最多六个版本化证据定位，Go 在发送前和采纳前复读。取消后核对原 Task。普通委派和静态审稿都支持原任务暂停续答。授权恢复由服务端重新核对，交互确认不授予额外权限 | `agent/tests/review-agent.test.ts`、`TestRemoteReviewResumesOriginalTaskAfterProcessLoss` |
 
 普通委派的检查点写入 `agent.remote_tasks`。旧库启用前需要先应用 `backend/db/schema/18-agent-runtime.sql` 中该表及权限的增量。检查点保留稳定身份、引用、摘要与远端状态，不保存凭证或全文。已绑定 Task 的重放只回查。未绑定时要求远端按同一消息 ID 和输入幂等受理。
+
+**原任务续接**。远端请求输入时，只接受原创作者提交的答复。需要授权或回执不确定时，只允许重新检查或取消。父 Run 释放执行租约，等待到服务端期限与交互期限中较早的一项。重新领取时复核项目、会话版本、原授权目录和证据版本。回复沿用 Task、Context 和委派 ID，以决策 ID 去重。授权再次失效时保留待发送答复指针。中断前已绑定的单个只读任务可在进程重启后继续查询，有写入检查点时优先走原写入核对流程。取消和过期时向原服务发出取消请求并回查。
+
+**上下文边界**。Pi 以 Run 隔离执行分区。新一轮只从授权历史恢复对话，旧工具帧和旧角色指令不自动入模。暂停后的汇总使用独立的恢复标识派生网关请求键，只复核远端建议，不再次委派或执行写入。
 
 首期采用 [官方 A2A v1.0.0](https://a2a-protocol.org/v1.0.0/specification/) 的 HTTP+JSON 绑定，客户端显式发送 A2A-Version: 1.0。运行实例从平台配置的服务目录选用已批准的 Agent Card 与能力版本。首个独立服务承接只读连戏审稿子任务，验证能力注册、SendMessage、GetTask 和 CancelTask。首期用轮询，后续依据 Agent Card 声明接入 SubscribeToTask。服务间数据走现有受控 HTTP 出站。能力目录校对固定主机及服务身份、输入输出模式与允许的技能，目录版本保持在途任务可恢复。
 

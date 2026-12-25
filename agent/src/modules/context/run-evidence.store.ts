@@ -43,6 +43,24 @@ type Source = z.infer<typeof evidencePin> & {key: string; title: string};
 export class RunEvidence {
   readonly sources: Source[] = [];
   private lookedUp = false;
+  private readonly restoredKeys = new Map<string, string>();
+
+  // Reserve private checkpoint labels only. No source becomes visible until
+  // a fresh Go read verifies its exact identity and revision.
+  reserveLabels(pins: readonly Omit<Source, 'title'>[]) {
+    for (const {key, kind, id, part, version} of pins) {
+      const token = JSON.stringify([kind, id, part, version]);
+      if (
+        this.sources.some(
+          s =>
+            s.key === key &&
+            JSON.stringify([s.kind, s.id, s.part, s.version]) !== token,
+        )
+      )
+        throw new Error('remote_reference_changed');
+      this.restoredKeys.set(token, key);
+    }
+  }
 
   // Only a successful, versioned Go read can give a finding a source label.
   observe(tool: string, raw: unknown): unknown {
@@ -75,8 +93,16 @@ export class RunEvidence {
         s.version === version,
     );
     if (!source) {
+      let n = this.sources.length + 1;
+      const occupied = new Set([
+        ...this.restoredKeys.values(),
+        ...this.sources.map(s => s.key),
+      ]);
+      while (occupied.has('E' + n)) n++;
       source = {
-        key: 'E' + (this.sources.length + 1),
+        key:
+          this.restoredKeys.get(JSON.stringify([kind, id, part, version])) ??
+          'E' + n,
         kind,
         id,
         part,

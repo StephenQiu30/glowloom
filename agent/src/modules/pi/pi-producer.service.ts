@@ -1,3 +1,4 @@
+import {PauseRequested} from '../../common/errors/agent.errors.js';
 import {createHash} from 'node:crypto';
 import type {AgentTool, StreamFn} from './pi-runtime.types.js';
 import {type Api, type Message, type Model} from '@earendil-works/pi-ai';
@@ -446,6 +447,9 @@ export function createScopedPiProducer(
           }
           status = result.truncated ? 'truncated' : 'completed';
           return result;
+        } catch (error) {
+          if (error instanceof PauseRequested) status = 'waiting_input';
+          throw error;
         } finally {
           if (signal.aborted) status = 'cancelled';
           const end: PiDelegationEvent = {
@@ -453,7 +457,7 @@ export function createScopedPiProducer(
             type: 'delegation.end',
             ...budgetSnapshot(),
             durationMs: Date.now() - startedAt,
-            isError: status !== 'completed',
+            isError: status !== 'completed' && status !== 'waiting_input',
             status,
           };
           try {

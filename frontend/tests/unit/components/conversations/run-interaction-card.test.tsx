@@ -190,3 +190,23 @@ it("过期审批没有可触发的授权动作", async () => {
   expect(screen.queryByText("确认继续")).toBeNull();
   expect(respond).not.toHaveBeenCalled();
 });
+
+it("远程任务要求授权时只重新核对原任务，不征集凭证", async () => {
+  read.mockResolvedValue({
+    ...question,
+    kind: "checkpoint_handoff",
+    title: "专业服务需要重新授权",
+    allowed_actions: ["approve", "cancel"],
+  });
+  respond.mockImplementation(ok);
+  render(<RunInteractionCard {...props} />);
+  const action = await screen.findByText("重新检查并继续");
+  expect(screen.queryByRole("textbox")).toBeNull();
+  fireEvent.click(action);
+  await screen.findByText("已确认继续");
+  expect(respond.mock.calls[0]![1]).toEqual({
+    interaction_id: "i",
+    decision_id: expect.any(String),
+    action: "approve",
+  });
+});

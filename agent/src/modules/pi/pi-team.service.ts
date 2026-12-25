@@ -50,6 +50,7 @@ export interface AgentTeamOptions {
 }
 
 export interface ScopedProducerExtraOptions {
+  resumeId?: string;
   producerInstructions?: string;
   sharedInstructions?: string;
   reasoningEffort?: ReasoningEffort;
@@ -158,6 +159,9 @@ export function createAgentTeam(options: AgentTeamOptions): AgentTeam {
               },
               modelKey,
               runId: identity.runId ?? 'ephemeral',
+              ...(scopedExtra?.resumeId
+                ? {resumeId: scopedExtra.resumeId}
+                : {}),
               ...(input.delegationId ? {delegationId: input.delegationId} : {}),
               stepMs: input.stepMs,
               ...(input.chunkMs !== undefined ? {chunkMs: input.chunkMs} : {}),
@@ -199,7 +203,18 @@ export function createAgentTeam(options: AgentTeamOptions): AgentTeam {
         ...(options.contextCompactor
           ? {contextCompactor: options.contextCompactor}
           : {}),
-        ...(identity.sessionId ? {sessionKey: identity.sessionId} : {}),
+        // A fresh Run must only see the re-authorized history assembled by Go and Agent.
+        // Never replay old tool frames, task instructions or superseded preferences.
+        ...(identity.sessionId
+          ? {
+              sessionKey: [
+                identity.runId ?? identity.sessionId,
+                scopedExtra?.resumeId,
+              ]
+                .filter(Boolean)
+                .join(':'),
+            }
+          : {}),
         ...(storageFactory ? {storageFactory} : {}),
         streamFactory,
       });

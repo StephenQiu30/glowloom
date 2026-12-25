@@ -77,6 +77,9 @@ const task = z.object({
   id,
   contextId: id,
   status: z.object({
+    message: z
+      .object({parts: z.array(z.object({text: z.string().optional()}))})
+      .optional(),
     state: z.enum([
       'TASK_STATE_SUBMITTED',
       'TASK_STATE_WORKING',
@@ -146,10 +149,19 @@ export const reviewCheckpoint = z.strictObject({
   artifactId: id.optional(),
 });
 export const remoteCheckpoint = reviewCheckpoint.extend({
+  pendingAnswerId: z.uuid().optional(),
+  assignment: z
+    .strictObject({
+      expertId: id,
+      callId: z.string().min(1).max(512),
+      task: z.string().min(1).max(500),
+    })
+    .optional(),
   sources: z.array(source).max(6),
   registryHash: z.string().regex(/^[a-f0-9]{64}$/),
 });
-export type ReviewCheckpoint = z.infer<typeof reviewCheckpoint>;
+export type ReviewCheckpoint = z.infer<typeof reviewCheckpoint> &
+  Pick<z.infer<typeof remoteCheckpoint>, 'assignment' | 'pendingAnswerId'>;
 const media = 'application/a2a+json';
 const extension = 'https://glowloom.dev/extensions/continuity-review/v1';
 
@@ -301,7 +313,10 @@ export class ReviewAgentClient {
       (prior.digest !== digest || prior.delegationId !== input.delegationId)
     )
       throw new Error('plan_step_delegation_conflict');
-    if (reply && prior?.interactionId !== reply.interactionId)
+    if (
+      reply &&
+      (prior?.pendingAnswerId ?? prior?.interactionId) !== reply.interactionId
+    )
       throw new Error('plan_step_delegation_conflict');
     const deadline =
       prior?.deadline ?? Date.now() + (agent.timeoutSec ?? 60) * 1000;
@@ -341,37 +356,6 @@ export class ReviewAgentClient {
         timeoutMs: 5000,
       });
     };
-    const remote = card.parse(
-      await this.http.requestJson({
-        url: new URL('/.well-known/agent-card.json', agent.url).href,
-        signal: bound,
-        headers: {...(await headers()), Accept: 'application/json'},
-        timeoutMs: 5000,
-      }),
-    );
-    if (
-      remote.name !== agent.name ||
-      remote.version !== agent.version ||
-      !remote.supportedInterfaces.some(
-        i =>
-          i.url === agent.url &&
-          i.protocolBinding === 'HTTP+JSON' &&
-          i.protocolVersion === '1.0',
-      ) ||
-      !remote.security.length ||
-      !remote.skills.some(s => s.id === agent.skill) ||
-      !remote.capabilities.extensions.some(
-        e =>
-          e.uri ===
-            (generic
-              ? 'https://glowloom.dev/extensions/readonly-task/v1'
-              : extension) && e.params.digest === input.skillDigest,
-      ) ||
-      ![remote.defaultInputModes, remote.defaultOutputModes].every(m =>
-        m.includes('application/json'),
-      )
-    )
-      throw new Error('plan_step_agent_card_mismatch');
     let checkpoint: ReviewCheckpoint = prior ?? {
       registryHash: createHash('sha256')
         .update(JSON.stringify(agent))
@@ -381,9 +365,19 @@ export class ReviewAgentClient {
       delegationId: input.delegationId,
       deadline,
     };
-    const suspend = (reason: ReviewWait['reason']): never => {
+    const suspend = (
+      reason: ReviewWait['reason'],
+      question?: string,
+    ): never => {
       throw new ReviewPaused({
         reason,
+        ...(question &&
+        question.length <= 160 &&
+        !/[\r\n<>]|https?:|密钥|口令|密码|令牌|token|secret|api.key|password/iu.test(
+          question,
+        )
+          ? {question}
+          : {}),
         stepId: input.stepId,
         delegationId: input.delegationId,
         deadline,
@@ -449,6 +443,37 @@ export class ReviewAgentClient {
       return z.object({task}).parse(response).task;
     };
     try {
+      const remote = card.parse(
+        await this.http.requestJson({
+          url: new URL('/.well-known/agent-card.json', agent.url).href,
+          signal: bound,
+          headers: {...(await headers()), Accept: 'application/json'},
+          timeoutMs: 5000,
+        }),
+      );
+      if (
+        remote.name !== agent.name ||
+        remote.version !== agent.version ||
+        !remote.supportedInterfaces.some(
+          i =>
+            i.url === agent.url &&
+            i.protocolBinding === 'HTTP+JSON' &&
+            i.protocolVersion === '1.0',
+        ) ||
+        !remote.security.length ||
+        !remote.skills.some(s => s.id === agent.skill) ||
+        !remote.capabilities.extensions.some(
+          e =>
+            e.uri ===
+              (generic
+                ? 'https://glowloom.dev/extensions/readonly-task/v1'
+                : extension) && e.params.digest === input.skillDigest,
+        ) ||
+        ![remote.defaultInputModes, remote.defaultOutputModes].every(m =>
+          m.includes('application/json'),
+        )
+      )
+        throw new Error('plan_step_agent_card_mismatch');
       if (!checkpoint.taskId) {
         const message = {
           messageId: input.delegationId,
@@ -486,7 +511,10 @@ export class ReviewAgentClient {
             return suspend('access');
           case 'TASK_STATE_INPUT_REQUIRED':
             if (!reply?.answer || checkpoint.answeredId === reply.interactionId)
-              return suspend('input');
+              return suspend(
+                'input',
+                current.status.message?.parts[0]?.text?.trim(),
+              );
             await bind(
               await deliver({
                 messageId: reply.decisionId,

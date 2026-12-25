@@ -40,6 +40,7 @@ export interface PiGatewayBinding {
   modelKey: string;
   runId: string;
   delegationId?: string;
+  resumeId?: string;
   stepMs: number;
   chunkMs?: number;
   streaming?: boolean;
@@ -115,14 +116,16 @@ export function createOrchestratorStreamFn(
   binding: PiGatewayBinding,
 ): StreamFn {
   let stepSeq = 0;
-  const scope = binding.delegationId
-    ? 'delegate:' +
-      createHash('sha256')
-        .update(binding.delegationId)
-        .digest('hex')
-        .slice(0, 32) +
-      ':'
-    : '';
+  const scope = binding.resumeId
+    ? 'resume:' + binding.resumeId + ':'
+    : binding.delegationId
+      ? 'delegate:' +
+        createHash('sha256')
+          .update(binding.delegationId)
+          .digest('hex')
+          .slice(0, 32) +
+        ':'
+      : '';
 
   return async (descriptor, transcript, options) => {
     const eventStream = createAssistantMessageEventStream();

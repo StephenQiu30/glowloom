@@ -10,7 +10,7 @@ import type {
   ReviewAgentClient,
   ReviewCheckpoint,
 } from './review-agent.client.js';
-import {ReviewPaused} from './review-state.helper.js';
+import {ReviewPaused, type ReviewReply} from './review-state.helper.js';
 
 type Journal = (
   id: string,
@@ -26,6 +26,7 @@ export async function collaboration(
     evidence: RunEvidence;
     tools: Record<string, unknown>;
     budget: RunLoopBudget;
+    loadReply?: (id: string) => Promise<ReviewReply>;
   },
 ) {
   const experts = await client.collaborators(identity.projectId);
@@ -49,6 +50,7 @@ export async function collaboration(
         throw new Error('remote_task_denied');
       const delegationId = runIdentifier(identity.runId, 'a2a:' + callId);
       let current = await checkpoint(delegationId);
+      const assignment = {expertId, callId, task};
       const keys = new Set(
         [...task.matchAll(/\[(E[1-9]\d*)\]/gu)].map(m => m[1]),
       );
@@ -69,6 +71,7 @@ export async function collaboration(
         (keys.size && (!expert.projectEvidence || !project))
       )
         throw new Error('remote_reference_denied');
+      if (current) project?.evidence.reserveLabels(sources);
       const verify = async (stage: string) => {
         for (const {key, ...pin} of sources) {
           signal.throwIfAborted();
@@ -97,6 +100,7 @@ export async function collaboration(
       if (!current && !(await reserve()).allowed)
         throw new Error('remote_budget_exhausted');
       const save = async (next: ReviewCheckpoint) => {
+        next = {...next, assignment};
         if (JSON.stringify(next) === JSON.stringify(current)) return;
         await checkpoint(delegationId, next);
         current = next;
@@ -105,6 +109,7 @@ export async function collaboration(
       const {skill, skillDigest, registryHash} = expert;
       try {
         await verify('before');
+        const replyId = current?.pendingAnswerId ?? current?.interactionId;
         const output = await client.run(
           {
             runId,
@@ -123,6 +128,9 @@ export async function collaboration(
           signal,
           save,
           current,
+          replyId && project?.loadReply
+            ? await project.loadReply(replyId)
+            : undefined,
         );
         signal.throwIfAborted();
         await verify('after');
@@ -133,6 +141,9 @@ export async function collaboration(
           throw new Error('invalid_remote_artifact');
         return {text: JSON.stringify({untrusted_specialist_advice: output})};
       } catch (error) {
+        signal.throwIfAborted();
+        if (error instanceof ReviewPaused && project?.loadReply && current)
+          throw error;
         if (error instanceof ReviewPaused && current?.taskId) {
           await client
             .closeTask(projectId, current)

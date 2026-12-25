@@ -193,6 +193,11 @@ export function RunInteractionCard({
     ) : (
       <GenerationLoader label="正在读取请求…" tick={0} role="status" />
     );
+  const recheck =
+    item.kind === "checkpoint_handoff" &&
+    !item.steps.length &&
+    item.allowed_actions.includes("approve") &&
+    !item.allowed_actions.includes("reject_with_feedback");
   if (item.status === "resolved") {
     return (
       <ApprovalCard
@@ -276,7 +281,7 @@ export function RunInteractionCard({
     <ApprovalCard
       state="request"
       title={item.title}
-      subtitle={requestLabels[item.kind]}
+      subtitle={recheck ? "任务已暂停" : requestLabels[item.kind]}
       icon={
         input ? (
           <MessageSquareText className="size-4" />
@@ -291,7 +296,7 @@ export function RunInteractionCard({
           ? () => reply("approve")
           : undefined
       }
-      allowOnceLabel="确认继续"
+      allowOnceLabel={recheck ? "重新检查并继续" : "确认继续"}
       allowOnceDisabled={locked || !!answer}
       onDeny={
         !retry && allows("reject_with_feedback")

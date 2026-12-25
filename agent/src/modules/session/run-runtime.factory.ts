@@ -36,6 +36,7 @@ import {canvasWorkflowSchema} from '../orchestration/pipelines/canvas-delivery.w
 import type {DynamicSkillRegistryService} from '../skill/skill-registry.service.js';
 import type {SessionSummarizerService} from '../context/session-summarizer.service.js';
 import type {SessionStore} from './session.repository.js';
+import {ReviewPaused} from '../delegation/review-state.helper.js';
 import {collaboration} from '../delegation/collaboration.service.js';
 import {ReviewAgentClient} from '../delegation/review-agent.client.js';
 import {SessionPlanService} from './session-plan.service.js';
@@ -408,7 +409,7 @@ export class RunRuntimeFactory {
           !graph &&
           !delivery.draftTarget &&
           !shotChange &&
-          !tools.limit &&
+          (!tools.limit || tools.limit === 'draft') &&
           !explicitlySelected)
           ? await store.interactions.policy(input.sessionId, identity.projectId)
           : undefined;
@@ -444,30 +445,121 @@ export class RunRuntimeFactory {
         ? new ReviewAgentClient(this.options.reviewRegistryFile)
         : undefined;
       const budget = new RunLoopBudget(remaining.turns, remaining.toolCalls);
+      const directory =
+        client && reviewPolicy
+          ? () =>
+              collaboration(
+                client,
+                mcpIdentity,
+                (id, next) =>
+                  store.checkpoints.remoteTask(runId, ownerId, id, next),
+                reserveTool,
+                {
+                  budget,
+                  tools: tools.forProducer('producer'),
+                  evidence: tools.evidence,
+                  loadReply: id => store.interactions.reviewReply(runId, id),
+                },
+              )
+          : undefined;
+      const pauseSpecialist = async (error: ReviewPaused) =>
+        pause({
+          kind:
+            error.wait.reason === 'input'
+              ? 'clarification'
+              : 'checkpoint_handoff',
+          remote: error.wait,
+          title:
+            error.wait.reason === 'input'
+              ? (error.wait.question ?? '请补充本次专业任务的要求。') +
+                ' 回复将发送给原只读服务，请勿填写凭证。'
+              : error.wait.reason === 'access'
+                ? '专业服务需要重新授权。请在服务端恢复授权后继续，无需填写密钥。'
+                : '暂时无法确认专业任务状态。继续时会核对原任务。',
+        });
+      let advice: string | undefined;
+      if (interaction?.remote) {
+        const wait = interaction.remote;
+        const checkpoint = await store.checkpoints.remoteTask(
+          runId,
+          ownerId,
+          wait.delegationId,
+        );
+        const assignment = checkpoint?.assignment;
+        if (
+          !directory ||
+          !assignment ||
+          checkpoint.interactionId !== wait.interactionId ||
+          checkpoint.deadline !== wait.deadline ||
+          checkpoint.taskId !== wait.taskId ||
+          assignment.expertId !== wait.stepId
+        )
+          throw new Error('remote_checkpoint_conflict');
+        const team = await directory();
+        const expert = team.experts.find(
+          item => item.id === assignment.expertId,
+        );
+        if (!expert || expert.registryHash !== checkpoint.registryHash)
+          throw new Error('remote_directory_changed');
+        const event = {
+          expertId: expert.id,
+          role: expert.role,
+          delegationId: assignment.callId,
+          configurationDigest: expert.registryHash,
+          toolNames: [],
+          remainingBudget: budget.remaining(),
+        };
+        await recordDelegation({...event, type: 'delegation.start'});
+        const started = Date.now();
+        try {
+          advice = (
+            await team.run(
+              expert.id,
+              assignment.callId,
+              assignment.task,
+              signal,
+            )
+          ).text;
+        } catch (error) {
+          const paused = error instanceof ReviewPaused;
+          await recordDelegation({
+            ...event,
+            type: 'delegation.end',
+            durationMs: Date.now() - started,
+            isError: !paused,
+            status: paused ? 'waiting_input' : 'failed',
+          });
+          if (paused) return await pauseSpecialist(error);
+          throw error;
+        }
+        await recordDelegation({
+          ...event,
+          type: 'delegation.end',
+          durationMs: Date.now() - started,
+          isError: false,
+          status: 'completed',
+        });
+      }
       const root = new RootAgent({
-        ...(client
+        ...(advice && interaction?.remote
           ? {
-              collaboration: () =>
-                collaboration(
-                  client,
-                  mcpIdentity,
-                  (id, next) =>
-                    store.checkpoints.remoteTask(runId, ownerId, id, next),
-                  reserveTool,
-                  {
-                    budget,
-                    tools: tools.forProducer('producer'),
-                    evidence: tools.evidence,
-                  },
-                ).catch(() => {
-                  this.options.logger.warn(
-                    {runId},
-                    'Remote directory unavailable',
-                  );
-                  return undefined;
-                }),
+              resumedAdvice: advice,
+              resumeId:
+                interaction.remote.interactionId ??
+                interaction.remote.delegationId,
             }
-          : {}),
+          : directory
+            ? {
+                collaboration: () =>
+                  directory().catch(() => {
+                    this.options.logger.warn(
+                      {runId},
+                      'Remote directory unavailable',
+                    );
+                    return undefined;
+                  }),
+              }
+            : {}),
         ...(referenceQuestion ? {referenceQuestion} : {}),
         ...(flow
           ? {
@@ -553,6 +645,7 @@ export class RunRuntimeFactory {
       });
       return {
         root,
+        pauseSpecialist,
         tools,
         context,
         observation,

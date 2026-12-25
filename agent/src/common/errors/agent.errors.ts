@@ -1,4 +1,5 @@
 // A durable handoff ends this worker's turn without failing the active step.
+export class PauseRequested extends Error {}
 export class WaitingForCreator extends Error {}
 
 export type AgentErrorCode =

@@ -51,6 +51,7 @@ export interface InteractionRequest {
   ready?: string[];
 }
 export interface InteractionResume {
+  remote?: ReviewWait & {interactionId?: string};
   plan?: TaskPlanSnapshot;
   fingerprints?: PlanFingerprints;
   ready?: string[];
@@ -133,6 +134,12 @@ export function resumeInteraction(
     throw new AgentError('conflict', '无法接续此交互');
   if (metadata.remote) {
     const remote = reviewWaitSchema.parse(metadata.remote);
+    if (
+      !plan &&
+      remote.stepId.startsWith('a2a-') &&
+      action === (remote.reason === 'input' ? 'provide_input' : 'approve')
+    )
+      return {remote: {...remote, interactionId: record.id}};
     if (
       !plan?.steps.some(
         s =>

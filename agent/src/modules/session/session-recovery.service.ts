@@ -17,6 +17,7 @@ interface RecoveryOptions {
     SessionStore,
     'runtime' | 'transitionRun' | 'checkpoints' | 'interactions'
   >;
+  recoverRemote?: boolean;
   owner: string;
   leaseMs: number;
   pollMs: number;
@@ -126,6 +127,30 @@ export class SessionRecoveryService {
             else
               this.options.resumeInteraction(run.id, ready.input, ready.resume);
             continue;
+          }
+          if (
+            this.options.recoverRemote &&
+            run.lease_owner &&
+            !this.options.isActive(run.id)
+          ) {
+            const ready = await store.interactions.claim(
+              run.id,
+              run.lease_owner,
+              this.options.owner,
+              this.options.leaseMs,
+              true,
+            );
+            if (this.stopped) return;
+            if (ready) {
+              if ('events' in ready) await this.options.publish(ready.events);
+              else
+                this.options.resumeInteraction(
+                  run.id,
+                  ready.input,
+                  ready.resume,
+                );
+              continue;
+            }
           }
           await this.recover(run.id);
         } catch (err) {

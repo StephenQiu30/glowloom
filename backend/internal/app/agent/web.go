@@ -46,6 +46,7 @@ type webItem struct {
 	Raw      string `json:"raw_content,omitempty"`
 }
 
+// WithSearchCache shares short-lived extracts and scope quotas across replicas.
 func (b *Boundary) WithSearchCache(cache *redis.Client) *Boundary {
 	if b.web != nil {
 		b.web.cache = cache
@@ -68,6 +69,7 @@ func (q searchRequest) valid() bool {
 	return q.Count >= 0 && q.Count <= 5 && publicTopic.MatchString(q.Query) && strings.TrimSpace(q.Query) == q.Query && !strings.Contains(strings.ToLower(q.Query), "sk-")
 }
 
+// WithPublicSearch registers public research only for the configured creation scopes.
 func (b *Boundary) WithPublicSearch(key, scopes string) *Boundary {
 	if key == "" {
 		return b
@@ -153,7 +155,7 @@ func (w *webReader) search(ctx context.Context, g domain.Grant, q searchRequest)
 	if err != nil {
 		return nil, domain.ErrUnavailable
 	}
-	defer res.Body.Close()
+	defer func() { _ = res.Body.Close() }()
 	if res.StatusCode != http.StatusOK {
 		return nil, domain.ErrUnavailable
 	}
@@ -273,7 +275,6 @@ func (b *Boundary) webRead(ctx context.Context, name string, in domain.CallInput
 		if decode(in.Input, &query) != nil || !query.valid() {
 			return empty, domain.ErrInvalid
 		}
-
 	} else {
 		var args struct {
 			Citation string `json:"citation"`
@@ -284,7 +285,7 @@ func (b *Boundary) webRead(ctx context.Context, name string, in domain.CallInput
 		citation = args.Citation
 	}
 	// Authorize and journal the call before outbound I/O. Replays use the receipt.
-	return b.Store.ExecuteCall(ctx, domain.CallKindTool, name, in, func(ctx context.Context, s domain.Scope, _ uuid.UUID) (domain.CallResult, error) {
+	return b.Store.ExecuteCall(ctx, domain.CallKindTool, name, in, func(ctx context.Context, _ domain.Scope, _ uuid.UUID) (domain.CallResult, error) {
 		var items []webItem
 		var readErr error
 		if query.Query != "" {

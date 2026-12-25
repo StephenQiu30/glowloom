@@ -366,7 +366,7 @@ REVOKE ALL ON agent.agent_interrupts, agent.hitl_policies, agent.eval_datasets, 
 GRANT SELECT, INSERT, UPDATE, DELETE ON agent.agent_interrupts, agent.hitl_policies, agent.eval_datasets, agent.eval_cases, agent.eval_suites, agent.eval_runs, agent.eval_results TO glowloom_agent;
 
 -- Official @earendil-works/pi-durable partitioned PostgreSQL storage (13-method Storage contract).
--- Partitioned by partition_key (= service_sessions.id UUID) for lock-free multi-session concurrency
+-- Pi partitions use a Run ID plus the resume decision when present. Public history remains session-scoped.
 -- and multi-replica horizontal scaling. Zero runtime DDL; mirrored in agent/prisma/schema.prisma.
 CREATE TABLE agent.pi_durable_metadata (
     partition_key text PRIMARY KEY,

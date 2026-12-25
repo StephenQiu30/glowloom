@@ -88,6 +88,9 @@ export class PlanCheckpointRepository {
         value.delegationId !== delegationId ||
         (prior &&
           (prior.digest !== value.digest ||
+            prior.interactionId !== value.interactionId ||
+            JSON.stringify(prior.assignment) !==
+              JSON.stringify(value.assignment) ||
             JSON.stringify(prior.sources) !== JSON.stringify(value.sources) ||
             prior.registryHash !== value.registryHash ||
             prior.deadline !== value.deadline ||

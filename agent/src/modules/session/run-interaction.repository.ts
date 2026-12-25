@@ -1,5 +1,9 @@
-import {reviewCheckpoint} from '../delegation/review-agent.client.js';
 import {
+  reviewCheckpoint,
+  remoteCheckpoint,
+} from '../delegation/review-agent.client.js';
+import {
+  terminalReview,
   reviewWaitSchema,
   type ReviewReply,
 } from '../delegation/review-state.helper.js';
@@ -103,35 +107,66 @@ export class RunInteractionRepository {
         const {deadline, stepId, delegationId, taskId} = reviewWaitSchema.parse(
           request.remote,
         );
-        if (!plan || deadline <= Date.now()) throw stale();
-        const where = {
-          runId_planId_version_stepId: {
-            runId,
-            planId: plan.planId,
-            version: plan.version,
-            stepId,
-          },
-        };
-        const step = await tx.planStep.findUniqueOrThrow({where});
-        const operations = step.operations as Prisma.JsonObject;
-        const review = reviewCheckpoint.parse(operations.review);
-        if (
-          step.state !== 'running' ||
-          review.deadline !== deadline ||
-          review.taskId !== taskId ||
-          review.delegationId !== delegationId
-        )
-          throw stale();
-        // Park the same released read. Only the holder of a fresh lease may
-        // take it after the creator has replied. Store just the reply pointer.
-        await tx.planStep.update({
-          where,
-          data: {
-            state: 'ready',
-            operations: {...operations, review: {...review, interactionId: id}},
-            updatedAt: new Date(),
-          },
-        });
+        if (deadline <= Date.now()) throw stale();
+        if (!plan) {
+          const where = {runId_delegationId: {runId, delegationId}};
+          const row = await tx.remoteTask.findUniqueOrThrow({where});
+          const receipt = remoteCheckpoint.parse(row.checkpoint);
+          if (
+            !receipt.assignment ||
+            receipt.assignment.expertId !== stepId ||
+            receipt.delegationId !== delegationId ||
+            receipt.taskId !== taskId ||
+            receipt.deadline !== deadline ||
+            (request.remote.reason === 'input' &&
+              receipt.state !== 'TASK_STATE_INPUT_REQUIRED')
+          )
+            throw stale();
+          await tx.remoteTask.update({
+            where,
+            data: {
+              checkpoint: {
+                ...receipt,
+                interactionId: id,
+                ...(request.remote.reason === 'input'
+                  ? {pendingAnswerId: id}
+                  : {}),
+              },
+            },
+          });
+        } else {
+          const where = {
+            runId_planId_version_stepId: {
+              runId,
+              planId: plan.planId,
+              version: plan.version,
+              stepId,
+            },
+          };
+          const step = await tx.planStep.findUniqueOrThrow({where});
+          const operations = step.operations as Prisma.JsonObject;
+          const review = reviewCheckpoint.parse(operations.review);
+          if (
+            step.state !== 'running' ||
+            review.deadline !== deadline ||
+            review.taskId !== taskId ||
+            review.delegationId !== delegationId
+          )
+            throw stale();
+          // Park the same released read. Only the holder of a fresh lease may
+          // take it after the creator has replied. Store just the reply pointer.
+          await tx.planStep.update({
+            where,
+            data: {
+              state: 'ready',
+              operations: {
+                ...operations,
+                review: {...review, interactionId: id},
+              },
+              updatedAt: new Date(),
+            },
+          });
+        }
         timeoutSec = Math.min(
           timeoutSec,
           Math.max(1, Math.floor((deadline - Date.now()) / 1000)),
@@ -257,6 +292,12 @@ export class RunInteractionRepository {
         previous.checkpoint.metadata?.version !== 1
       )
         throw unavailable();
+      if (
+        previous.checkpoint.metadata?.remote &&
+        answer &&
+        /bearer\s+|sk-[\w-]{8,}|私钥|密码[：:]|密钥[：:]/iu.test(answer)
+      )
+        throw new AgentError('invalid_request', '请勿向专业服务发送凭证。');
       const payload = {answer, omitStepIds};
       if (previous.status === 'pending') {
         if (
@@ -309,8 +350,9 @@ export class RunInteractionRepository {
     lease: string,
     owner: string,
     leaseMs: number,
+    recoverRemote = false,
   ): Promise<ClaimInteraction | undefined> {
-    if (!anyMarker(lease)) return;
+    if (anyMarker(lease) === recoverRemote) return;
     return this.db.$transaction(async tx => {
       const rows =
         await tx.$queryRaw<unknown>(Prisma.sql`SELECT id FROM agent.service_runs
@@ -330,23 +372,51 @@ export class RunInteractionRepository {
         executionRevision,
         archivedAt,
       } = run.session;
-      const record = await scoped(tx).findInterrupt(
-        lease.slice('review:'.length),
-      );
-      if (
-        !record ||
-        record.runId !== runId ||
-        record.status !== 'resolved' ||
-        record.actorId !== actorId ||
-        record.sessionId !== run.sessionId ||
-        record.projectId !== projectId ||
-        record.orgId !== orgId ||
-        archivedAt ||
-        executionRevision !== run.acceptedRevision
-      ) {
-        return {events: await this.close(tx, runId, 'expired')};
+      let resume: InteractionResume;
+      if (recoverRemote) {
+        if (
+          archivedAt ||
+          executionRevision !== run.acceptedRevision ||
+          (await tx.planStep.count({where: {runId}}))
+        )
+          return;
+        const rows = await tx.remoteTask.findMany({where: {runId}});
+        const live = rows
+          .map(r => remoteCheckpoint.parse(r.checkpoint))
+          .filter(r => r.assignment && !terminalReview(r.state));
+        if (live.length !== 1) return;
+        const task = live[0]!;
+        if (task.deadline <= Date.now())
+          return {events: await this.close(tx, runId, 'expired')};
+        resume = {
+          remote: {
+            reason: 'uncertain',
+            stepId: task.assignment!.expertId,
+            delegationId: task.delegationId,
+            deadline: task.deadline,
+            ...(task.interactionId ? {interactionId: task.interactionId} : {}),
+            ...(task.taskId ? {taskId: task.taskId} : {}),
+          },
+        };
+      } else {
+        const record = await scoped(tx).findInterrupt(
+          lease.slice('review:'.length),
+        );
+        if (
+          !record ||
+          record.runId !== runId ||
+          record.status !== 'resolved' ||
+          record.actorId !== actorId ||
+          record.sessionId !== run.sessionId ||
+          record.projectId !== projectId ||
+          record.orgId !== orgId ||
+          archivedAt ||
+          executionRevision !== run.acceptedRevision
+        ) {
+          return {events: await this.close(tx, runId, 'expired')};
+        }
+        resume = resumeInteraction(record);
       }
-      const resume = resumeInteraction(record);
       await tx.$executeRaw`UPDATE agent.service_runs SET lease_owner=${owner}, lease_until=clock_timestamp()+(${leaseMs}||' milliseconds')::interval WHERE id=${runId}::uuid`;
       return {
         resume,

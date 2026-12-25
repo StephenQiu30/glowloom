@@ -314,7 +314,7 @@ func classifyHTTPGatewayError(statusCode int, code, msg string, receivedAny bool
 func (h *httpGatewayTransport) generateText(ctx context.Context, req *agentpb.GatewayTextRequest) (*agentpb.GatewayTextResponse, error) {
 	body, err := gatewayTextRequestToJSON(req)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", gwdomain.ErrInvalid, err)
+		return nil, fmt.Errorf("%w: %w", gwdomain.ErrInvalid, err)
 	}
 	resp, err := h.doJSON(ctx, http.MethodPost, "/internal/gateway/text", body)
 	if err != nil {
@@ -373,7 +373,7 @@ func (h *httpGatewayTransport) generateText(ctx context.Context, req *agentpb.Ga
 func (h *httpGatewayTransport) streamText(ctx context.Context, req *agentpb.GatewayTextRequest, onFrame func(*agentpb.GatewayStreamFrame) error) error {
 	body, err := gatewayTextRequestToJSON(req)
 	if err != nil {
-		return fmt.Errorf("%w: %v", gwdomain.ErrInvalid, err)
+		return fmt.Errorf("%w: %w", gwdomain.ErrInvalid, err)
 	}
 	resp, err := h.doJSON(ctx, http.MethodPost, "/internal/gateway/text/stream", body)
 	if err != nil {

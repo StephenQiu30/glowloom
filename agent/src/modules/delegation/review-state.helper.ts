@@ -1,6 +1,8 @@
+import {PauseRequested} from '../../common/errors/agent.errors.js';
 import {z} from 'zod';
 
 export const reviewWaitSchema = z.strictObject({
+  question: z.string().max(160).optional(),
   reason: z.enum(['input', 'access', 'uncertain']),
   stepId: z.string().min(1).max(128),
   deadline: z.number().int(),
@@ -15,7 +17,7 @@ export type ReviewReply = {
 };
 
 // A remote status is never a local grant or a billing decision.
-export class ReviewPaused extends Error {
+export class ReviewPaused extends PauseRequested {
   constructor(readonly wait: ReviewWait) {
     super('plan_step_remote_' + wait.reason);
   }

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -89,7 +90,17 @@ func TestNaturalStudioGoalReceivesBuiltInTools(t *testing.T) {
 }
 
 func TestNaturalGoalDispatchesRemoteExpert(t *testing.T) {
+	for _, mode := range []string{"direct", "resume", "cancel", "restart", "expired"} {
+		t.Run(mode, func(t *testing.T) { runNaturalExpert(t, mode) })
+	}
+}
+func runNaturalExpert(t *testing.T, mode string) {
 	env, actor, scope := publicApprovalEnvironment(t)
+	var authorized, canceled, polling atomic.Bool
+	var replies atomic.Int32
+	answerID := uuid.New()
+	var worker *os.Process
+	env.started = func(proc *os.Process) { worker = proc }
 	key, token := "GLOWLOOM_A2A_SPECIALIST", uuid.NewString()
 	t.Setenv(key, token)
 	digest := strings.Repeat("a", 64)
@@ -110,12 +121,12 @@ func TestNaturalGoalDispatchesRemoteExpert(t *testing.T) {
 		case "POST /message:send":
 			var msg struct {
 				Message struct {
-					MessageID string
-					Parts     []struct {
+					MessageID, TaskID, ContextID string
+					Parts                        []struct {
 						Data struct {
-							Task, ProjectID, Skill, DelegationID string
-							ReadOnly                             bool
-							MaxTasks                             int
+							Task, ProjectID, Skill, DelegationID, Answer string
+							ReadOnly                                     bool
+							MaxTasks                                     int
 						}
 					}
 				}
@@ -125,6 +136,15 @@ func TestNaturalGoalDispatchesRemoteExpert(t *testing.T) {
 				return
 			}
 			d := msg.Message.Parts[0].Data
+			if msg.Message.TaskID != "" {
+				if msg.Message.TaskID != "art-1" || msg.Message.ContextID != "context-1" || msg.Message.MessageID != answerID.String() || d.DelegationID != delegated.Load() || !d.ReadOnly || d.Answer != "仅分析衣襟" || !authorized.Load() {
+					w.WriteHeader(400)
+					return
+				}
+				replies.Add(1)
+				reply(gin.H{"task": task})
+				return
+			}
 			if !d.ReadOnly || d.MaxTasks != 1 || d.ProjectID != scope.ProjectID.String() || d.Task != "核对服装年代" || d.Skill != "costume" || msg.Message.MessageID != d.DelegationID {
 				w.WriteHeader(403)
 				return
@@ -136,7 +156,29 @@ func TestNaturalGoalDispatchesRemoteExpert(t *testing.T) {
 				return
 			}
 			reply(gin.H{"task": task})
+		case "POST /tasks/art-1:cancel":
+			canceled.Store(true)
+			task["status"] = gin.H{"state": "TASK_STATE_CANCELED"}
+			reply(task)
 		case "GET /tasks/art-1":
+			if canceled.Load() {
+				task["status"] = gin.H{"state": "TASK_STATE_CANCELED"}
+				reply(task)
+				return
+			}
+			if mode == "restart" && !polling.Swap(true) {
+				<-r.Context().Done()
+				return
+			}
+			if mode != "direct" && mode != "restart" && replies.Load() == 0 {
+				state := "TASK_STATE_AUTH_REQUIRED"
+				if authorized.Load() {
+					state = "TASK_STATE_INPUT_REQUIRED"
+				}
+				task["status"] = gin.H{"state": state, "message": gin.H{"parts": []gin.H{{"text": "请指定要复核的服装细节。"}}}}
+				reply(task)
+				return
+			}
 			task["status"] = gin.H{"state": "TASK_STATE_COMPLETED"}
 			task["artifacts"] = []gin.H{{"artifactId": "note-1", "parts": []gin.H{{"data": gin.H{"delegationId": delegated.Load(), "output": "建议使用素色斜襟"}}}}}
 			reply(task)
@@ -161,10 +203,76 @@ func TestNaturalGoalDispatchesRemoteExpert(t *testing.T) {
 		}
 		return completed(`{"output":"建议使用素色斜襟","usage":{"input_tokens":3,"output_tokens":1},"stop_reason":"stop","model_key":"boundary-fixture"}`, 0), nil
 	})
-	client, runs, _ := openPublicApproval(t, env, actor, scope, b)
+	client, runs, session := openPublicApproval(t, env, actor, scope, b)
 	var accepted runtimeclient.AcceptedRun
 	decode(t, requestJSON(t, client, "POST", runs, map[string]any{"request_id": uuid.NewString(), "input": boundaryDraft("民国上海的女主角穿什么合适？"), "expected_execution_revision": 0, "manifest": map[string]any{"model_key": "boundary-fixture"}, "budget_micros": 1000000}, nil, 202), &accepted)
-	waitState(t, client, runs+"/"+accepted.RootRunId, "completed")
+	path := runs + "/" + accepted.RootRunId
+	if mode == "restart" {
+		require.Eventually(t, polling.Load, 8*time.Second, 20*time.Millisecond)
+		require.NoError(t, worker.Kill())
+		require.NoError(t, env.db.Exec("UPDATE agent.service_runs SET lease_until=clock_timestamp()-interval '1 second' WHERE id=?", accepted.RootRunId).Error)
+		var base string
+		client, base, _ = servePublicApproval(t, env, actor, scope, b)
+		path = base + "/sessions/" + session.Id + "/runs/" + accepted.RootRunId
+	} else if mode != "direct" {
+		next := func(kind string) runtimeclient.RunInteraction {
+			t.Helper()
+			timeout := time.Now().Add(15 * time.Second)
+			for {
+				snap := readSnapshot(t, client, path)
+				if n := len(snap.Events); n > 0 && snap.Events[n-1].EventType == "interaction.requested" {
+					var q runtimeclient.RunInteraction
+					decode(t, requestJSON(t, client, "GET", path+"/interaction", nil, nil, 200), &q)
+					require.Equal(t, kind, q.Kind)
+					return q
+				}
+				if snap.State.Status != "running" || time.Now().After(timeout) {
+					t.Fatalf("not paused: %v %v", snap.State.Status, snap.Events)
+				}
+				time.Sleep(45 * time.Millisecond)
+			}
+		}
+		access := next("checkpoint_handoff")
+		require.ElementsMatch(t, []string{"approve", "cancel"}, access.Actions)
+		respond := func(q runtimeclient.RunInteraction, id uuid.UUID, action, answer string) {
+			body := runtimeclient.InteractionAnswer{InteractionID: uuid.MustParse(q.ID), DecisionID: id, Action: action, Answer: answer}
+			ack := requestJSON(t, client, "POST", path+"/interaction", body, nil, 200)
+			require.JSONEq(t, string(ack), string(requestJSON(t, client, "POST", path+"/interaction", body, nil, 200)))
+		}
+		if mode == "expired" {
+			require.NoError(t, env.db.Exec("UPDATE agent.service_runs SET lease_until=clock_timestamp()-interval '1 second' WHERE id=?", accepted.RootRunId).Error)
+			waitState(t, client, path, "failed")
+			require.Eventually(t, canceled.Load, time.Second*5, time.Millisecond*20)
+			require.Zero(t, replies.Load())
+			return
+		}
+		if mode == "cancel" {
+			respond(access, uuid.New(), "cancel", "")
+			waitState(t, client, path, "cancelled")
+			require.Eventually(t, canceled.Load, time.Second*5, time.Millisecond*20)
+			require.Zero(t, replies.Load())
+			return
+		}
+		respond(access, uuid.New(), "approve", "")
+		again := next("checkpoint_handoff")
+		require.NotEqual(t, access.ID, again.ID)
+		authorized.Store(true)
+		respond(again, uuid.New(), "approve", "")
+		prompt := next("clarification")
+		require.Contains(t, prompt.Title, "请指定要复核的服装细节")
+		require.ElementsMatch(t, []string{"provide_input", "cancel"}, prompt.Actions)
+		require.NoError(t, worker.Kill())
+		var base string
+		client, base, _ = servePublicApproval(t, env, actor, scope, b)
+		path = base + "/sessions/" + session.Id + "/runs/" + accepted.RootRunId
+		respond(prompt, answerID, "provide_input", "仅分析衣襟")
+	}
+	final := waitState(t, client, path, "completed")
+	if mode == "resume" {
+		require.Equal(t, int32(1), replies.Load())
+		require.NotContains(t, fmt.Sprint(final.Events), "仅分析衣襟")
+	}
+
 	require.Equal(t, int32(2), sends.Load())
 	require.Equal(t, int32(2), turns.Load())
 }

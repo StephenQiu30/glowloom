@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"os"
@@ -47,7 +48,7 @@ func TestWebReaderIsolation(t *testing.T) {
 			t.Fatal("accepted unsafe or oversized query")
 		}
 	}
-	if _, err := b.web.search(ctx, domain.Grant{}, searchRequest{Query: "民国服饰"}); err != domain.ErrGrant {
+	if _, err := b.web.search(ctx, domain.Grant{}, searchRequest{Query: "民国服饰"}); !errors.Is(err, domain.ErrGrant) {
 		t.Fatal("scope bypass")
 	}
 	items, err := b.web.search(ctx, g, searchRequest{Query: "民国服饰"})
@@ -74,7 +75,7 @@ func TestWebCacheAcrossReplicas(t *testing.T) {
 		t.Skip("isolated Redis unix socket required")
 	}
 	cache := redis.NewClient(&redis.Options{Network: "unix", Addr: socket})
-	defer cache.Close()
+	defer func() { _ = cache.Close() }()
 	ctx := context.Background()
 	scope := uuid.New()
 	g := domain.Grant{RootRunID: uuid.New(), Scope: domain.Scope{ScopeID: scope}}
