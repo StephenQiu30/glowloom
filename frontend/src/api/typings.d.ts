@@ -6935,7 +6935,6 @@ declare namespace API {
     | "openai_image"
     | "openrouter_image"
     | "ark_image"
-    | "vercel_image"
     | "byteplus_image"
     | "ark_video"
     | "openrouter_video"
