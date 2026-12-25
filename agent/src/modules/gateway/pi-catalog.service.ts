@@ -1,5 +1,11 @@
 import {Injectable} from '@nestjs/common';
-import type {AnyModel, Api, ImageApi, ImageModel, Model} from '@earendil-works/pi-ai';
+import type {
+  AnyModel,
+  Api,
+  ImageApi,
+  ImageModel,
+  Model,
+} from '@earendil-works/pi-ai';
 import {
   getAllBuiltinModels,
   getBuiltinProviders,
@@ -77,7 +83,11 @@ function isChatModel(m: AnyModel): m is Model<Api> {
   return !('type' in m) || m.type === 'chat';
 }
 
-function inferProtocol(provider: string, api: string, isImage: boolean): string {
+function inferProtocol(
+  provider: string,
+  api: string,
+  isImage: boolean,
+): string {
   if (isImage) {
     if (provider === 'openrouter') return 'openrouter_image';
     return 'openai_image';
@@ -120,8 +130,7 @@ export class PiCatalogService {
         if (!isChatModel(m)) continue;
         const cost = m.cost;
         const hasCost =
-          cost &&
-          (cost.input > 0 || cost.output > 0 || cost.cacheRead > 0);
+          cost && (cost.input > 0 || cost.output > 0 || cost.cacheRead > 0);
         out.push({
           id: m.id,
           logical_code: `${provider}/${m.id}`,

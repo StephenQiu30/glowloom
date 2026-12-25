@@ -5,11 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/jackc/pgx/v5"
 	"maps"
 	"slices"
+
+	"github.com/jackc/pgx/v5"
 )
 
+// Sync fetches official prices and optionally stages changes for review.
 func Sync(ctx context.Context, db *pgx.Conn, apply bool) error {
 	var failures []error
 	for _, provider := range []string{ark, deep, open} {

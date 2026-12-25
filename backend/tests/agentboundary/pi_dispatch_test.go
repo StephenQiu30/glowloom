@@ -59,9 +59,11 @@ func (f *piDispatchFixture) ResolveDispatchPlan(ctx context.Context, req *agentp
 	if err := row.Scan(&sessionID); err != nil || req.ModelKey == "" || req.InputHash == "" {
 		return nil, status.Error(codes.PermissionDenied, "fixture scope")
 	}
-	output:=int64(4096)
- if req.MaxOutputTokens>0 {output=min(output,req.MaxOutputTokens)}
- return &agentpb.ResolveDispatchPlanResponse{
+	output := int64(4096)
+	if req.MaxOutputTokens > 0 {
+		output = min(output, req.MaxOutputTokens)
+	}
+	return &agentpb.ResolveDispatchPlanResponse{
 		ModelReleaseId: uuid.NewString(), FreezeId: req.DispatchId, DeadlineMs: 30000, MaxOutputTokens: output,
 		Candidates: []*agentpb.GatewayCandidateChannel{{
 			ChannelId: f.channel, ProviderId: "local", Protocol: "openai-compatible", BaseUrl: f.origin + "/api/ai",

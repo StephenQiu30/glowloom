@@ -2517,15 +2517,26 @@ it("applies ephemeral SSE streaming events without advancing Last-Event-ID and c
     emit!({
       id: `ephemeral:${rid}:4`,
       event: "assistant.text.delta",
-      data: { root_run_id: rid, message_id:"m1",content_index:0,offset:0,delta: "第一场建议从雨夜切入。" },
+      data: {
+        root_run_id: rid,
+        message_id: "m1",
+        content_index: 0,
+        offset: 0,
+        delta: "第一场建议从雨夜切入。",
+      },
     });
   });
 
   expect(result.current.runMap[rid]?.streaming).toEqual({
     reasoning: "正在核对角色动机",
     reasoningActive: true,
-    messages: [{id:"m1",blocks:["第一场建议从雨夜切入。"]}],
-    activeTools: [{ id: JSON.stringify([null,null,null,"call-1"]), name: "search_project_evidence" }],
+    messages: [{ id: "m1", blocks: ["第一场建议从雨夜切入。"] }],
+    activeTools: [
+      {
+        id: JSON.stringify([null, null, null, "call-1"]),
+        name: "search_project_evidence",
+      },
+    ],
     activeDelegations: [],
   });
 

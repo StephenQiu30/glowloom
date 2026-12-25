@@ -206,7 +206,9 @@ export function CredentialManagerDialog({
                       variant="ghost"
                       size="sm"
                       disabled={busy || testingID === cred.id || !cred.id}
-                      onClick={() => cred.id && void handleTestCredential(cred.id)}
+                      onClick={() =>
+                        cred.id && void handleTestCredential(cred.id)
+                      }
                     >
                       {testingID === cred.id ? (
                         <Spinner data-icon="inline-start" />

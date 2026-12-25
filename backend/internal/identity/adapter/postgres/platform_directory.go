@@ -173,7 +173,6 @@ func directoryActions(u application.UserSummary, actor application.Principal) ([
 			if !last && u.ID != actor.ID {
 				detail.AllowedActions = append(detail.AllowedActions, "disable")
 			}
-
 		}
 		if u.PlatformRole == "platform_admin" && !last {
 			detail.AllowedActions = append(detail.AllowedActions, "revoke_admin")

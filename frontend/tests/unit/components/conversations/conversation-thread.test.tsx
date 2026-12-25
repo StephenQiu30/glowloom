@@ -876,7 +876,7 @@ it("shows live activity and the streaming reply without exposing reasoning or in
   c.runMap.old!.streaming = {
     reasoning: "正在比对人物小传与当前场次",
     reasoningActive: true,
-    messages: [{id:"m1",blocks:["这里是正在生成的回复内容"]}],
+    messages: [{ id: "m1", blocks: ["这里是正在生成的回复内容"] }],
     activeTools: [{ id: "tc-1", name: "search_project_evidence" }],
     activeDelegations: [],
   };

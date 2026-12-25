@@ -3,11 +3,7 @@
 import { DollarSign, JapaneseYen } from "lucide-react";
 import type { TariffSpec } from "@/api/gatewayAdmin";
 
-export function CurrencyIcon({
-  currency,
-}: {
-  currency?: string;
-}) {
+export function CurrencyIcon({ currency }: { currency?: string }) {
   const isUSD = (currency ?? "").toUpperCase() === "USD";
   return isUSD ? (
     <DollarSign
@@ -96,7 +92,8 @@ export function TariffPriceDisplay({
   const firstOption = tariff.option_prices
     ? Object.values(tariff.option_prices).find((v) => Number(v) > 0)
     : undefined;
-  const unit = formatNumber(tariff.base_unit_price) || formatNumber(firstOption);
+  const unit =
+    formatNumber(tariff.base_unit_price) || formatNumber(firstOption);
   if (!unit || Number(unit) <= 0) {
     return <span>{fallback}</span>;
   }

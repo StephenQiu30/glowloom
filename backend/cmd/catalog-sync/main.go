@@ -1,13 +1,17 @@
+// Command catalog-sync checks provider prices and optionally stages them for review.
 package main
 
 import (
 	"context"
+	"errors"
 	"flag"
-	"github.com/StephenQiu30/glowloom-server/backend/internal/gateway/catalog/official"
-	"github.com/jackc/pgx/v5"
 	"log"
 	"os"
 	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/StephenQiu30/glowloom-server/backend/internal/gateway/catalog/official"
 )
 
 func main() {
@@ -25,7 +29,7 @@ func main() {
 			log.Fatal("cannot connect to catalog")
 		}
 		err = official.Sync(ctx, db, *apply)
-		db.Close(ctx)
+		err = errors.Join(err, db.Close(ctx))
 		cancel()
 		if err != nil {
 			log.Print(err)

@@ -43,9 +43,9 @@ func publicApprovalEnvironment(t *testing.T) (nodeEnvironment, identity.Principa
 
 func servePublicApproval(t *testing.T, env nodeEnvironment, actor identity.Principal, scope domain.Scope, boundary *agentwire.Boundary, routes ...func(*gin.RouterGroup)) (*http.Client, string, func()) {
 	t.Helper()
-	return serveAgentAPI(t,env,scope,boundary,func(g *gin.RouterGroup){
-      g.Use(func(c *gin.Context){c.Set("principal",actor)})
-  },routes...)
+	return serveAgentAPI(t, env, scope, boundary, func(g *gin.RouterGroup) {
+		g.Use(func(c *gin.Context) { c.Set("principal", actor) })
+	}, routes...)
 }
 
 func serveAgentAPI(t *testing.T, env nodeEnvironment, scope domain.Scope, boundary *agentwire.Boundary, configure func(*gin.RouterGroup), routes ...func(*gin.RouterGroup)) (*http.Client, string, func()) {
@@ -66,7 +66,7 @@ func serveAgentAPI(t *testing.T, env nodeEnvironment, scope domain.Scope, bounda
 	t.Cleanup(stopRelay)
 	publicRouter := gin.New()
 	group := publicRouter.Group("/api")
-  configure(group)
+	configure(group)
 	agenthttp.NewPublicHandler(boundary.Store, boundary.Store, client).WithTurnarounds(boundary).WithConversationInputs(quotedFixture{fixtureInputs{scope: scope}, client}).WithCanvasAccess(boundary.CheckCanvas).WithPrivateCanvas(boundary.CreatePersonalCanvas).WithControlStatus(boundary.Store).Register(group)
 	agenthttp.RegisterSkillManagement(group, boundary.Store, client.ListBuiltinSkills)
 	for _, register := range routes {

@@ -157,7 +157,7 @@ func (d *DispatchControlPlane) ResolveDispatchPlan(ctx context.Context, req *age
 		wire := textCandidate(plan.Model, route, candidate.Attempt, key)
 		candidates := []*agentpb.GatewayCandidateChannel{wire}
 		if d.runtime.Channels != nil {
-			candidates = appendUnifiedPoolCandidates(ctx, d.runtime.Channels, input.ModelKey, plan.Model.Stream, candidate.Attempt, candidates)
+			candidates = appendUnifiedPoolCandidates(ctx, d.runtime.Channels, input.ModelKey, plan.Model.Stream, candidates)
 		}
 		out = &agentpb.ResolveDispatchPlanResponse{ModelReleaseId: plan.Model.VersionID().String(),
 			FreezeId: plan.FreezeID.String(), DeadlineMs: plan.DeadlineMS,
@@ -312,7 +312,6 @@ func appendUnifiedPoolCandidates(
 	store *gwcatalog.Store,
 	modelCode string,
 	supportsStreaming bool,
-	attemptID uuid.UUID,
 	existing []*agentpb.GatewayCandidateChannel,
 ) []*agentpb.GatewayCandidateChannel {
 	_, pool, err := store.LoadModelCandidates(ctx, modelCode)

@@ -5,19 +5,21 @@ import (
 	"crypto/rsa"
 	"crypto/x509"
 	"encoding/pem"
+	"os"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/redis/go-redis/v9"
+	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
+
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app/identityruntime"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/refreshredis"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/sessiontoken"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/config"
 	"github.com/StephenQiu30/glowloom-server/backend/tests/identityfixture"
-	"github.com/google/uuid"
-	"github.com/redis/go-redis/v9"
-	"github.com/stretchr/testify/require"
-	"gorm.io/gorm"
-	"os"
-	"testing"
-	"time"
 )
 
 // Access creates a real, isolated identity session for Canvas HTTP and WebSocket fixtures.

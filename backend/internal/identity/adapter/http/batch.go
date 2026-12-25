@@ -1,11 +1,13 @@
 package http
 
 import (
+	"github.com/gin-gonic/gin"
+
 	"github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/httpapi"
-	"github.com/gin-gonic/gin"
 )
 
+// BatchRequest carries the targets of a governance operation.
 type BatchRequest struct {
 	Action   string                    `json:"action"`
 	Reason   string                    `json:"reason"`
@@ -19,6 +21,7 @@ type accountBatchHandler struct {
 	directory *PlatformDirectoryHandler
 }
 
+// RegisterBatch registers batch routes with their access controls.
 func (h *GovernanceHandler) RegisterBatch(g *gin.RouterGroup, auth *EmailAuthHandler, directory *PlatformDirectoryHandler) {
 	batch := accountBatchHandler{h, auth, directory}
 	g.POST("/platform/users/batch", batch.executeUserBatch)

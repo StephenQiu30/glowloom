@@ -581,7 +581,7 @@ export function readCanvasSceneApplied(
 }
 export interface ConversationStreamingTool {
   id: string;
-  stage?: "executing"|"checking"|"delegating";
+  stage?: "executing" | "checking" | "delegating";
   name: string;
 }
 export interface ConversationStreamingDelegation {
@@ -592,14 +592,17 @@ export interface ConversationStreamingDelegation {
 export interface ConversationStreamingState {
   reasoning: string;
   reasoningActive: boolean;
-  messages: {id:string; blocks:string[]}[];
+  messages: { id: string; blocks: string[] }[];
   activeTools: ConversationStreamingTool[];
   completedActivities?: string[];
   activeDelegations: ConversationStreamingDelegation[];
 }
-function rememberCompletion(base:ConversationStreamingState,id:string) {
-  if(base.completedActivities?.includes(id))return base;
-  return {...base,completedActivities:[...(base.completedActivities??[]).slice(-255),id]};
+function rememberCompletion(base: ConversationStreamingState, id: string) {
+  if (base.completedActivities?.includes(id)) return base;
+  return {
+    ...base,
+    completedActivities: [...(base.completedActivities ?? []).slice(-255), id],
+  };
 }
 export function applyStreamingEvent(
   current: ConversationStreamingState | undefined,
@@ -636,44 +639,61 @@ export function applyStreamingEvent(
       return { ...base, reasoningActive: false };
     case "assistant.text.delta": {
       const { message_id: id, content_index: index, offset, delta } = data;
-      if (!nonBlank(id) || !nonNegativeInteger(index) || index > 1024 ||
-          !nonNegativeInteger(offset) || typeof delta !== "string" || !delta) return;
+      if (
+        !nonBlank(id) ||
+        !nonNegativeInteger(index) ||
+        index > 1024 ||
+        !nonNegativeInteger(offset) ||
+        typeof delta !== "string" ||
+        !delta
+      )
+        return;
       const messages = [...base.messages];
-      const i = messages.findIndex(item => item.id === id);
+      const i = messages.findIndex((item) => item.id === id);
       const blocks = [...(messages[i]?.blocks ?? [])];
       const prefix = blocks[index] ?? "";
       // Offsets refer to the visible UTF-16 block. Never splice a replay or a
       // gap into the answer. A reconnect gets the final committed message.
       if (prefix.length !== offset) return base;
       blocks[index] = prefix + delta;
-      messages[i < 0 ? messages.length : i] = {id,blocks};
-      return {...base,messages};
+      messages[i < 0 ? messages.length : i] = { id, blocks };
+      return { ...base, messages };
     }
     case "tool.started":
     case "tool.progress":
     case "tool.completed": {
-      if(!nonBlank(data.tool_call_id)) return;
-      const id = JSON.stringify([data.attempt, data.message_id, data.delegation_id, data.tool_call_id]);
-      if(base.completedActivities?.includes(id)) return base;
+      if (!nonBlank(data.tool_call_id)) return;
+      const id = JSON.stringify([
+        data.attempt,
+        data.message_id,
+        data.delegation_id,
+        data.tool_call_id,
+      ]);
+      if (base.completedActivities?.includes(id)) return base;
       const activeTools = [...base.activeTools];
-      const i = activeTools.findIndex(item => item.id === id);
-      if(eventName === "tool.completed") {
-        if(i>=0)activeTools.splice(i,1);
-        return rememberCompletion({...base,activeTools},id);
+      const i = activeTools.findIndex((item) => item.id === id);
+      if (eventName === "tool.completed") {
+        if (i >= 0) activeTools.splice(i, 1);
+        return rememberCompletion({ ...base, activeTools }, id);
       }
-      if(i<0) {
-        if(!nonBlank(data.tool_name)) return base;
-        activeTools.push({id,name:data.tool_name});
+      if (i < 0) {
+        if (!nonBlank(data.tool_name)) return base;
+        activeTools.push({ id, name: data.tool_name });
       }
-      if(eventName==="tool.progress") {
-        const stage=data.stage;
-        if(stage!=="executing" && stage!=="checking" && stage!=="delegating") return base;
-        const position=i<0?activeTools.length-1:i;
-        const item=activeTools[position]!;
-        if(item.stage==="checking"||item.stage===stage)return base;
-        activeTools[position]={...item,stage};
+      if (eventName === "tool.progress") {
+        const stage = data.stage;
+        if (
+          stage !== "executing" &&
+          stage !== "checking" &&
+          stage !== "delegating"
+        )
+          return base;
+        const position = i < 0 ? activeTools.length - 1 : i;
+        const item = activeTools[position]!;
+        if (item.stage === "checking" || item.stage === stage) return base;
+        activeTools[position] = { ...item, stage };
       }
-      return {...base, activeTools};
+      return { ...base, activeTools };
     }
     case "delegation.started": {
       if (
@@ -683,7 +703,10 @@ export function applyStreamingEvent(
         !data.role
       )
         return undefined;
-      if (base.completedActivities?.includes("expert:"+data.delegation_id) || base.activeDelegations.some((item) => item.id === data.delegation_id))
+      if (
+        base.completedActivities?.includes("expert:" + data.delegation_id) ||
+        base.activeDelegations.some((item) => item.id === data.delegation_id)
+      )
         return base;
       return {
         ...base,
@@ -701,7 +724,7 @@ export function applyStreamingEvent(
       if (typeof data.delegation_id !== "string" || !data.delegation_id)
         return undefined;
       return {
-        ...rememberCompletion(base,"expert:"+data.delegation_id),
+        ...rememberCompletion(base, "expert:" + data.delegation_id),
         activeDelegations: base.activeDelegations.filter(
           (item) => item.id !== data.delegation_id,
         ),

@@ -51,7 +51,7 @@ func MeterTextReceipt(d Dispatch, result TextEvidence) (domain.Receipt, error) {
 			json.Unmarshal(result.Raw, &evidence) != nil ||
 			(release.Driver == domain.DeepSeekChatTextV1 && (evidence.Tier != "" && evidence.Tier != "default" ||
 				evidence.Missed == nil || *evidence.Missed != usage.Input-usage.CacheRead)) ||
-			(release.Driver != domain.DeepSeekChatTextV1 && evidence.Tier != "default" && !(release.Driver == domain.ArkDeepSeekText && evidence.Tier == "")) ||
+			(release.Driver != domain.DeepSeekChatTextV1 && evidence.Tier != "default" && (release.Driver != domain.ArkDeepSeekText || evidence.Tier != "")) ||
 			(evidence.Model != route.UpstreamModel && evidence.Model != release.ResponseModel) ||
 			(usage.CacheWrite != 0 && evidence.Write == nil) || (evidence.Write != nil && *evidence.Write != usage.CacheWrite) || evidence.Input == nil || evidence.Cached == nil || evidence.Output == nil || evidence.Total == nil ||
 			*evidence.Input != usage.Input || *evidence.Cached != usage.CacheRead || *evidence.Output != usage.Output ||

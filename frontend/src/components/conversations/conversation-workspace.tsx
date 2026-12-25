@@ -1,5 +1,8 @@
 "use client";
-import { RunInputComposer,appendConversationDraft } from "./run-input-composer";
+import {
+  RunInputComposer,
+  appendConversationDraft,
+} from "./run-input-composer";
 import { mediaBinding } from "@/components/generation/reference-source";
 import { readProjectMediaPreview } from "@/components/media/project-preview";
 import { useSpaceSwitchGuard } from "@/components/spaces/space-switch-guard";
@@ -162,10 +165,12 @@ export function ConversationWorkspace({
         e.event_type === "interaction.requested" ||
         e.event_type === "interaction.resolved",
     )?.event_type === "interaction.requested";
-  const running = currentRun?.state.status === "running" &&
-    currentRun.execution_available && c.connection==="connected";
+  const running =
+    currentRun?.state.status === "running" &&
+    currentRun.execution_available &&
+    c.connection === "connected";
   const unresolved = c.unresolved.some(
-    id=>id!==currentRun?.root_run_id || !(waiting||running),
+    (id) => id !== currentRun?.root_run_id || !(waiting || running),
   );
   const sceneDelivery = c.activeRunID
     ? c.runMap[c.activeRunID]?.snapshot.events?.findLast(
@@ -211,8 +216,8 @@ export function ConversationWorkspace({
       ? c.skills.filter(isVersionedSkill).filter((skill) => skill.enabled)
       : [];
   const homeEntry = homeGeneration || canvasStart;
-  const suggestedSkills = !hasMessages &&
-        (homeEntry || panel === "canvas" || options.generationKind)
+  const suggestedSkills =
+    !hasMessages && (homeEntry || panel === "canvas" || options.generationKind)
       ? choices.slice(
           0,
           canvasStart || panel === "canvas" ? 5 : homeGeneration ? 6 : 4,
@@ -401,7 +406,7 @@ export function ConversationWorkspace({
         panel !== "canvas" && "mt-3",
         homeEntry &&
           "mt-4 [scrollbar-width:none] flex-nowrap justify-center-safe overflow-x-auto overscroll-x-contain [&>button]:shrink-0",
-        panel === "canvas" &&  "w-full max-w-80",
+        panel === "canvas" && "w-full max-w-80",
       )}
     >
       {retrySkills && (
@@ -424,7 +429,7 @@ export function ConversationWorkspace({
               "max-w-full truncate aria-pressed:bg-accent pointer-coarse:min-h-11",
               (panel === "canvas" || homeEntry) &&
                 "h-9 border-foreground/5 bg-foreground/[0.04] py-0 hover:bg-foreground/[0.08] dark:bg-foreground/[0.04] dark:hover:bg-foreground/[0.08]",
-              panel === "canvas" &&  "px-5",
+              panel === "canvas" && "px-5",
             )}
             aria-pressed={selected}
             disabled={c.active || c.phase !== "idle"}
@@ -445,7 +450,7 @@ export function ConversationWorkspace({
           </EmptyStateSuggestion>
         );
       })}
-      {homeEntry &&  choices.length > suggestedSkills.length && (
+      {homeEntry && choices.length > suggestedSkills.length && (
         <EmptyStateSuggestion
           index={suggestedSkills.length}
           className="h-9 py-0 pointer-coarse:min-h-11"
@@ -601,7 +606,7 @@ export function ConversationWorkspace({
                   paragraph.content[0].text === prompt,
               );
               if (!hasStarter) {
-                appendConversationDraft(c,prompt);
+                appendConversationDraft(c, prompt);
               }
             }
             composer.current?.focusPrompt();
@@ -710,41 +715,46 @@ export function ConversationWorkspace({
           </p>
         ) : (
           (alternateComposer?.(projectActions, settingsTriggerId) ?? (
-            <RunInputComposer key={identity} enabled={authorized && !waiting} conversation={c} projectID={options.projectID}>
-            <ConversationComposer
-              drama={!!options.studioContext}
+            <RunInputComposer
               key={identity}
-              ref={composer}
-              initialSkillsOpen={initialSkillsOpen}
+              enabled={authorized && !waiting}
               conversation={c}
-              contextKey={identity}
               projectID={options.projectID}
-              authorized={authorized}
-              onChooseProject={onChooseProject}
-              headerActions={
-                <>
-                  {headerActions}
-                  {!actionsInSettings && projectActions}
-                </>
-              }
-              projectControl={projectControl}
-              settingsTriggerId={settingsTriggerId}
-              projectSetting={
-                <>
-                  {projectSetting}
-                  {actionsInSettings && projectActions && (
-                    <div className="flex flex-wrap items-center justify-start gap-1 border-t pt-2">
-                      {projectActions}
-                    </div>
-                  )}
-                </>
-              }
-              standalone={standalone}
-              compactEntry={canvasStart ? "landing" : compactEntry}
-              panel={panel}
-              homeGeneration={homeGeneration || standalone}
-              textReference={textReference}
-            />
+            >
+              <ConversationComposer
+                drama={!!options.studioContext}
+                key={identity}
+                ref={composer}
+                initialSkillsOpen={initialSkillsOpen}
+                conversation={c}
+                contextKey={identity}
+                projectID={options.projectID}
+                authorized={authorized}
+                onChooseProject={onChooseProject}
+                headerActions={
+                  <>
+                    {headerActions}
+                    {!actionsInSettings && projectActions}
+                  </>
+                }
+                projectControl={projectControl}
+                settingsTriggerId={settingsTriggerId}
+                projectSetting={
+                  <>
+                    {projectSetting}
+                    {actionsInSettings && projectActions && (
+                      <div className="flex flex-wrap items-center justify-start gap-1 border-t pt-2">
+                        {projectActions}
+                      </div>
+                    )}
+                  </>
+                }
+                standalone={standalone}
+                compactEntry={canvasStart ? "landing" : compactEntry}
+                panel={panel}
+                homeGeneration={homeGeneration || standalone}
+                textReference={textReference}
+              />
             </RunInputComposer>
           ))
         )}

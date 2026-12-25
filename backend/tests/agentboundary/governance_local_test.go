@@ -44,8 +44,10 @@ func TestLocalGovernanceThroughPublicRouter(t *testing.T) {
 	var graders agenthttp.ListRegisteredGradersResult
 	decode(t, get("evals/graders"), &graders)
 	var registered []string
-	for _,grader:=range graders.Items{registered=append(registered,grader.ID)}
-	require.Subset(t,registered,[]string{"citation.fabrication_guard","hitl.gate_compliance","tooling.policy_compliance","subject.occurrence_accuracy","scene.source_coverage","llm.rubric_judge"})
+	for _, grader := range graders.Items {
+		registered = append(registered, grader.ID)
+	}
+	require.Subset(t, registered, []string{"citation.fabrication_guard", "hitl.gate_compliance", "tooling.policy_compliance", "subject.occurrence_accuracy", "scene.source_coverage", "llm.rubric_judge"})
 	require.Contains(t, string(get("memory/overview")), "activeSummaries")
 	get("hitl/effective-policy?projectId=" + scope.ProjectID.String())
 	var dataset agenthttp.EvalDatasetView

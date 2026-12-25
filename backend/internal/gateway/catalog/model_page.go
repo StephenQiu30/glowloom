@@ -10,6 +10,7 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/gateway/model"
 )
 
+// ModelQuery filters and paginates gateway models.
 type ModelQuery struct {
 	Page       int    `form:"page,default=1" binding:"min=1"`
 	PageSize   int    `form:"page_size,default=20" binding:"oneof=10 20 50"`
@@ -17,6 +18,7 @@ type ModelQuery struct {
 	Capability string `form:"capability" binding:"omitempty,oneof=chat image video audio embedding"`
 }
 
+// GatewayModelPage contains matching models and pagination metadata.
 type GatewayModelPage struct {
 	Models   []model.LogicalModel `json:"models"`
 	Total    int64                `json:"total"`
@@ -28,6 +30,7 @@ func (s *Store) logicalModels(ctx context.Context) *gorm.DB {
 	return s.db.WithContext(ctx).Table("ai.logical_model AS m").Where("m.archived_at IS NULL")
 }
 
+// ListModelPage returns the requested page of gateway models.
 func (s *Store) ListModelPage(ctx context.Context, q ModelQuery) (GatewayModelPage, error) {
 	if q.Page < 1 || q.PageSize < 1 || q.PageSize > 50 {
 		return GatewayModelPage{}, fmt.Errorf("%w: invalid pagination", model.ErrInvalid)

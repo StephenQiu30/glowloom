@@ -21,7 +21,9 @@ func TestSamples(t *testing.T) {
 			t.Fatal(e)
 		}
 		b, e := parse(k, file)
-		file.Close()
+		if closeErr := file.Close(); closeErr != nil {
+			t.Fatal(closeErr)
+		}
 		if e != nil {
 			t.Error(k, e)
 		}
@@ -34,7 +36,11 @@ func TestSamples(t *testing.T) {
 			if e != nil {
 				t.Fatal(e)
 			}
-			defer db.Close(ctx)
+			defer func() {
+				if err := db.Close(ctx); err != nil {
+					t.Error(err)
+				}
+			}()
 			if e = stage(ctx, db, k, b, true); e != nil {
 				t.Fatal(e)
 			}
@@ -90,12 +96,20 @@ func TestChangedReference(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	defer db.Close(ctx)
+	defer func() {
+		if err := db.Close(ctx); err != nil {
+			t.Error(err)
+		}
+	}()
 	tx, e := db.Begin(ctx)
 	if e != nil {
 		t.Fatal(e)
 	}
-	defer tx.Rollback(ctx)
+	defer func() {
+		if err := tx.Rollback(ctx); err != nil {
+			t.Error(err)
+		}
+	}()
 	const query = "select catalog.import_official_tariff('deepseek','deepseek-flash',$1,$2::jsonb)"
 	const sample = `{"input":"3.4543","output":"8","cached_input":"0.04","off_peak.input":"1","off_peak.output":"4","off_peak.cached_input":"0.02"}`
 	for _, want := range []string{"review", "unchanged"} {
@@ -142,12 +156,20 @@ func TestImageReferenceChangeDoesNotMixInputTypes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close(ctx)
+	defer func() {
+		if err := db.Close(ctx); err != nil {
+			t.Error(err)
+		}
+	}()
 	tx, err := db.Begin(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer tx.Rollback(ctx)
+	defer func() {
+		if err := tx.Rollback(ctx); err != nil {
+			t.Error(err)
+		}
+	}()
 	const query = "select catalog.import_official_tariff('openai','gpt-image-2.6-flare',$1,$2::jsonb)"
 	const sample = `{"input":"5","output":"30","image_input":"8.123","cached_input":"1.25","cached_image_input":"2"}`
 	for _, want := range []string{"review", "unchanged"} {

@@ -304,6 +304,7 @@ type BillingConfig struct {
 // TariffKind selects how a logical model's base unit price is metered.
 type TariffKind string
 
+// TariffToken and the other tariff kinds identify the billable unit.
 const (
 	TariffToken      TariffKind = "token"
 	TariffPerImage   TariffKind = "per_image"

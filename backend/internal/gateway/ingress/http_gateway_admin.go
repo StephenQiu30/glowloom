@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -474,7 +475,11 @@ func (h *HTTPHandler) fetchAgentPiCatalog(ctx context.Context, provider string) 
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
+	defer func() {
+		if err := resp.Body.Close(); err != nil {
+			slog.WarnContext(ctx, "closing agent response", "error", err)
+		}
+	}()
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("agent pi-catalog status %d", resp.StatusCode)
 	}
@@ -511,7 +516,11 @@ func (h *HTTPHandler) callAgentSmokeTest(ctx context.Context, ch model.Channel, 
 	if err != nil {
 		return GatewayProbeResult{}, err
 	}
-	defer resp.Body.Close()
+	defer func() {
+		if err := resp.Body.Close(); err != nil {
+			slog.WarnContext(ctx, "closing agent response", "error", err)
+		}
+	}()
 	var out GatewayProbeResult
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&out); err != nil {
 		return GatewayProbeResult{}, err

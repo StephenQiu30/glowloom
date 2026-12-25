@@ -1,6 +1,6 @@
 "use client";
-import { piTranscript,toolSummary } from "./conversation-live";
-import {appendConversationDraft} from "./run-input-composer";
+import { piTranscript, toolSummary } from "./conversation-live";
+import { appendConversationDraft } from "./run-input-composer";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import Link from "next/link";
 import { isProjectID } from "@/components/projects/project";
@@ -481,7 +481,9 @@ export function ConversationThread({
                           unknownApproval ||
                           needsReconciliation
                         }
-                        hasReply={Boolean(messages.length || streaming?.messages.length)}
+                        hasReply={Boolean(
+                          messages.length || streaming?.messages.length,
+                        )}
                         episode={Boolean(drama && episode)}
                         tick={s.events?.length ?? 0}
                       />
@@ -577,16 +579,61 @@ export function ConversationThread({
                           ))}
                         </div>
                       )}
-                      {piTranscript(s, messages.length ? undefined : streaming).map(item=>{
-                        if(item.kind==="user") return <ChatPanelUserMessage key={item.id} aria-label={item.mode==="steer"?"纠偏消息":"追问消息"} className="max-w-[90%] wrap-anywhere">
-                          <span className="block text-xs text-muted-foreground">{item.mode==="steer"?"纠偏":"追问"} · {item.state==="included"?"已纳入":item.state==="queued"?"已排队":"未确认纳入"}</span>
-                          <p className="whitespace-pre-wrap">{item.text}</p>
-                          {item.state==="unconfirmed" && writable && !c.active && <Button size="sm" variant="ghost" onClick={()=>appendConversationDraft(c,item.text)}>放入草稿</Button>}
-                        </ChatPanelUserMessage>;
-                        if(item.kind==="tools") return <Marker key={item.id}><MarkerContent>{toolSummary(item)}</MarkerContent></Marker>;
-                        return <article key={item.id} className="group min-w-0" aria-live={streaming?"polite":undefined}>
-                          <MarkdownContent value={item.text} className="min-w-0 text-[15px] leading-relaxed wrap-anywhere"/>
-                        </article>;
+                      {piTranscript(
+                        s,
+                        messages.length ? undefined : streaming,
+                      ).map((item) => {
+                        if (item.kind === "user")
+                          return (
+                            <ChatPanelUserMessage
+                              key={item.id}
+                              aria-label={
+                                item.mode === "steer" ? "纠偏消息" : "追问消息"
+                              }
+                              className="max-w-[90%] wrap-anywhere"
+                            >
+                              <span className="block text-xs text-muted-foreground">
+                                {item.mode === "steer" ? "纠偏" : "追问"} ·{" "}
+                                {item.state === "included"
+                                  ? "已纳入"
+                                  : item.state === "queued"
+                                    ? "已排队"
+                                    : "未确认纳入"}
+                              </span>
+                              <p className="whitespace-pre-wrap">{item.text}</p>
+                              {item.state === "unconfirmed" &&
+                                writable &&
+                                !c.active && (
+                                  <Button
+                                    size="sm"
+                                    variant="ghost"
+                                    onClick={() =>
+                                      appendConversationDraft(c, item.text)
+                                    }
+                                  >
+                                    放入草稿
+                                  </Button>
+                                )}
+                            </ChatPanelUserMessage>
+                          );
+                        if (item.kind === "tools")
+                          return (
+                            <Marker key={item.id}>
+                              <MarkerContent>{toolSummary(item)}</MarkerContent>
+                            </Marker>
+                          );
+                        return (
+                          <article
+                            key={item.id}
+                            className="group min-w-0"
+                            aria-live={streaming ? "polite" : undefined}
+                          >
+                            <MarkdownContent
+                              value={item.text}
+                              className="min-w-0 text-[15px] leading-relaxed wrap-anywhere"
+                            />
+                          </article>
+                        );
                       })}
                       {messages.map((message, index) => (
                         <article key={message.id} className="group min-w-0">
@@ -598,10 +645,26 @@ export function ConversationThread({
                                 : "min-w-0 text-[15px] leading-relaxed wrap-anywhere"
                             }
                           />
-                          {completedPayload?.truncated===true && index===messages.length-1 && <div className="mt-2 flex items-center gap-2 text-xs text-muted-foreground">
-                            <span>已达到本次输出上限，回复未完。</span>
-                            {writable && latest && !c.active && <Button size="sm" variant="outline" onClick={()=>appendConversationDraft(c,"从上次中断处继续。")}>续写到草稿</Button>}
-                          </div>}
+                          {completedPayload?.truncated === true &&
+                            index === messages.length - 1 && (
+                              <div className="mt-2 flex items-center gap-2 text-xs text-muted-foreground">
+                                <span>已达到本次输出上限，回复未完。</span>
+                                {writable && latest && !c.active && (
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={() =>
+                                      appendConversationDraft(
+                                        c,
+                                        "从上次中断处继续。",
+                                      )
+                                    }
+                                  >
+                                    续写到草稿
+                                  </Button>
+                                )}
+                              </div>
+                            )}
                           {!drama &&
                           index === messages.length - 1 &&
                           terminalStatuses.has(state.status) ? (

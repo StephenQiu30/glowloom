@@ -243,6 +243,7 @@ func (h *PlatformTeamHandler) lifecycle(c *gin.Context, suspend bool) {
 	c.Status(204)
 }
 
+// RegisterBatch registers batch routes with their access controls.
 func (h *PlatformTeamHandler) RegisterBatch(g *gin.RouterGroup, auth *identityhttp.EmailAuthHandler) {
 	g.POST("/platform/teams/batch", func(c *gin.Context) {
 		h.executeTeamBatch(c, auth)
@@ -286,4 +287,5 @@ func (h *PlatformTeamHandler) executeTeamBatch(c *gin.Context, auth *identityhtt
 	c.Status(204)
 }
 
+// TeamBatchRequest identifies the teams targeted by a batch operation.
 type TeamBatchRequest identityhttp.BatchRequest

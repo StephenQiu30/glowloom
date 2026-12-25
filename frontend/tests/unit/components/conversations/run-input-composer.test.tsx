@@ -1,158 +1,265 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { afterEach, expect, it, jest } from "@jest/globals";
-import {emptyPromptDraft} from "@/components/generation/prompt-document";
+import { emptyPromptDraft } from "@/components/generation/prompt-document";
 import { mockFn } from "../../../test-mocks";
 import type { ConversationController } from "@/components/conversations/use-conversation";
-import { inputAttempt, piTranscript, toolSummary } from "@/components/conversations/conversation-live";
+import {
+  inputAttempt,
+  piTranscript,
+  toolSummary,
+} from "@/components/conversations/conversation-live";
 import { applyStreamingEvent } from "@/components/conversations/conversation-state";
 
-const submit=mockFn();
-jest.doMock("@/api/agent",()=>({submitRunInput:submit}));
-jest.doMock("@/lib/request",()=>({
-  captureRequestContext:()=>({isCurrent:()=>true}), RequestError:class extends Error{}
+const submit = mockFn();
+jest.doMock("@/api/agent", () => ({ submitRunInput: submit }));
+jest.doMock("@/lib/request", () => ({
+  captureRequestContext: () => ({ isCurrent: () => true }),
+  RequestError: class extends Error {},
 }));
-const { RunInputComposer } = require("@/components/conversations/run-input-composer") as typeof import("@/components/conversations/run-input-composer");
+const { RunInputComposer } =
+  require("@/components/conversations/run-input-composer") as typeof import("@/components/conversations/run-input-composer");
 
-afterEach(()=>{cleanup();submit.mockReset();});
+afterEach(() => {
+  cleanup();
+  submit.mockReset();
+});
 
-function edge(event:string, extra:Record<string,unknown>={}) {
-  return {event_type:"run.input."+event,payload:{attempt:"attempt",...extra}};
+function edge(event: string, extra: Record<string, unknown> = {}) {
+  return {
+    event_type: "run.input." + event,
+    payload: { attempt: "attempt", ...extra },
+  };
 }
 function sample() {
   const run = {
-    root_run_id:"r", session_id:"s",execution_available:true,
-    state:{status:"running"},events:[edge("opened")]
+    root_run_id: "r",
+    session_id: "s",
+    execution_available: true,
+    state: { status: "running" },
+    events: [edge("opened")],
   } as unknown as API.RunSnapshot;
   const controller = {
-    runMap:{r:{snapshot:run}},activeRunID:"r",active:true,connection:"connected",
-    loadRun:mockFn(),stop:mockFn(),changeDraft:mockFn(),
-    draft:{...emptyPromptDraft(),document:{type:"doc",content:[{type:"paragraph",content:[{type:"text",text:"原草稿"}]}]}}
+    runMap: { r: { snapshot: run } },
+    activeRunID: "r",
+    active: true,
+    connection: "connected",
+    loadRun: mockFn(),
+    stop: mockFn(),
+    changeDraft: mockFn(),
+    draft: {
+      ...emptyPromptDraft(),
+      document: {
+        type: "doc",
+        content: [
+          { type: "paragraph", content: [{ type: "text", text: "原草稿" }] },
+        ],
+      },
+    },
   } as unknown as ConversationController;
-  const ui=(enabled=true)=><RunInputComposer enabled={enabled} conversation={controller} projectID="project"><p>普通输入</p></RunInputComposer>;
-  const {rerender}=render(ui());
-  return {run,controller,refresh:(enabled=true)=>rerender(ui(enabled))};
+  const ui = (enabled = true) => (
+    <RunInputComposer
+      enabled={enabled}
+      conversation={controller}
+      projectID="project"
+    >
+      <p>普通输入</p>
+    </RunInputComposer>
+  );
+  const { rerender } = render(ui());
+  return {
+    run,
+    controller,
+    refresh: (enabled = true) => rerender(ui(enabled)),
+  };
 }
-const receipt=(_:unknown,input:API.RunInput)=>Promise.resolve({...input,run_id:"r",sequence:7});
-const editor=()=>screen.getByRole("textbox",{name:"纠偏内容"}) as HTMLTextAreaElement;
-const change=(value:string)=>fireEvent.change(editor(),{target:{value}});
-const send=()=>fireEvent.click(screen.getByRole("button",{name:"发送纠偏"}));
+const receipt = (_: unknown, input: API.RunInput) =>
+  Promise.resolve({ ...input, run_id: "r", sequence: 7 });
+const editor = () =>
+  screen.getByRole("textbox", { name: "纠偏内容" }) as HTMLTextAreaElement;
+const change = (value: string) =>
+  fireEvent.change(editor(), { target: { value } });
+const send = () =>
+  fireEvent.click(screen.getByRole("button", { name: "发送纠偏" }));
 
-it("只在当前执行实例明确接收输入时开放，切换实例和结束时保留草稿",()=>{
-  const {controller,run,refresh}=sample();
+it("只在当前执行实例明确接收输入时开放，切换实例和结束时保留草稿", () => {
+  const { controller, run, refresh } = sample();
   change("第二镜从远景开始");
-  run.events?.push(edge("opened",{attempt:"next"}));
+  run.events?.push(edge("opened", { attempt: "next" }));
   refresh();
   expect(screen.queryByRole("textbox")).toBeNull();
   fireEvent.click(screen.getByText("继续编辑"));
   expect(editor().value).toEqual("第二镜从远景开始");
-  run.events?.push(edge("closed",{attempt:"next"}));
-  controller.active=false;
+  run.events?.push(edge("closed", { attempt: "next" }));
+  controller.active = false;
   refresh();
   expect(screen.getByText("普通输入")).toBeTruthy();
   fireEvent.click(screen.getByText("放入草稿"));
-  expect(controller.changeDraft).toHaveBeenCalledWith({...emptyPromptDraft(),document:{type:"doc",content:[
-     {type:"paragraph",content:[{type:"text",text:"原草稿"}]},
-     {type:"paragraph",content:[{type:"text",text:"第二镜从远景开始"}]}
-  ]}});
+  expect(controller.changeDraft).toHaveBeenCalledWith({
+    ...emptyPromptDraft(),
+    document: {
+      type: "doc",
+      content: [
+        { type: "paragraph", content: [{ type: "text", text: "原草稿" }] },
+        {
+          type: "paragraph",
+          content: [{ type: "text", text: "第二镜从远景开始" }],
+        },
+      ],
+    },
+  });
   expect(submit).not.toHaveBeenCalled();
   run.events?.push(edge("opened"));
-  run.execution_available=false;
+  run.execution_available = false;
   expect(inputAttempt(run)).toBeUndefined();
-  run.execution_available=true;
+  run.execution_available = true;
   refresh(false);
   expect(screen.queryByRole("textbox")).toBeNull();
 });
 
-it("中文输入法选词和换行不提交，单次回车只发一个有边界的请求",async()=>{
+it("中文输入法选词和换行不提交，单次回车只发一个有边界的请求", async () => {
   submit.mockImplementation(receipt);
   sample();
   change("🌃".repeat(4001));
   send();
   expect(screen.getByRole("alert").textContent).toContain("4000");
   change("  保留两镜  ");
-  for(const options of [{keyCode:229},{isComposing:true},{shiftKey:true}])
-    fireEvent.keyDown(editor(),{key:"Enter",...options});
+  for (const options of [
+    { keyCode: 229 },
+    { isComposing: true },
+    { shiftKey: true },
+  ])
+    fireEvent.keyDown(editor(), { key: "Enter", ...options });
   expect(submit).not.toHaveBeenCalled();
-  fireEvent.keyDown(editor(),{key:"Enter"});
+  fireEvent.keyDown(editor(), { key: "Enter" });
   send();
-  await waitFor(()=>expect(editor().value).toBe(""));
+  await waitFor(() => expect(editor().value).toBe(""));
   expect(submit).toHaveBeenCalledTimes(1);
-  expect(submit).toHaveBeenCalledWith({pid:"project",sid:"s",rid:"r"},
-    {attempt:"attempt",request_id:expect.any(String),mode:"steer",content:"保留两镜"},expect.anything());
+  expect(submit).toHaveBeenCalledWith(
+    { pid: "project", sid: "s", rid: "r" },
+    {
+      attempt: "attempt",
+      request_id: expect.any(String),
+      mode: "steer",
+      content: "保留两镜",
+    },
+    expect.anything(),
+  );
 });
 
-it("请求回执丢失后原样重试沿用请求身份，编辑后不会被旧回执清空",async()=>{
-  submit.mockRejectedValueOnce(new Error("lost")).mockImplementationOnce(receipt).mockRejectedValueOnce(new Error("lost"));
-  const {run,refresh}=sample();
+it("请求回执丢失后原样重试沿用请求身份，编辑后不会被旧回执清空", async () => {
+  submit
+    .mockRejectedValueOnce(new Error("lost"))
+    .mockImplementationOnce(receipt)
+    .mockRejectedValueOnce(new Error("lost"));
+  const { run, refresh } = sample();
   change("补一句旁白");
   send();
   await screen.findByRole("alert");
   send();
-  await waitFor(()=>expect(editor().value).toBe(""));
+  await waitFor(() => expect(editor().value).toBe(""));
   expect(submit.mock.calls[0]?.[1]).toEqual(submit.mock.calls[1]?.[1]);
   change("补一句旁白");
   send();
   await screen.findByRole("alert");
-  const input=submit.mock.calls[2]?.[1];
+  const input = submit.mock.calls[2]?.[1];
   expect(input.request_id).not.toEqual(submit.mock.calls[0]?.[1].request_id);
   change("保留现在的修改");
-  run.events?.push(edge("queued",input));
+  run.events?.push(edge("queued", input));
   refresh();
   expect(editor().value).toBe("保留现在的修改");
 });
 
-it("同一请求的事件可以补回丢失的响应，其他实例的同文请求不能",async()=>{
-  submit.mockResolvedValue({sequence:0});
-  const {run,refresh}=sample();
+it("同一请求的事件可以补回丢失的响应，其他实例的同文请求不能", async () => {
+  submit.mockResolvedValue({ sequence: 0 });
+  const { run, refresh } = sample();
   change("只改第二镜");
   send();
   await screen.findByRole("alert");
-  const input=submit.mock.calls[0]?.[1];
-  run.events?.push(edge("queued",{...input,attempt:"other"}));
+  const input = submit.mock.calls[0]?.[1];
+  run.events?.push(edge("queued", { ...input, attempt: "other" }));
   refresh();
   expect(editor().value).toBe("只改第二镜");
-  run.events?.push(edge("queued",input));
+  run.events?.push(edge("queued", input));
   refresh();
   expect(editor().value).toBe("");
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
-it("按模型采纳顺序回放相同内容的请求，保留成对工具进度，最终正文只由正式消息显示",()=>{
-  const {run}=sample();
+it("按模型采纳顺序回放相同内容的请求，保留成对工具进度，最终正文只由正式消息显示", () => {
+  const { run } = sample();
   run.events?.push(
-    edge("queued",{request_id:"1",content:"重复",mode:"follow_up"}),
-    edge("queued",{request_id:"2",content:"重复",mode:"steer"}),
-    edge("included",{request_ids:["2"],message_id:"m"}),
-    edge("included",{request_ids:["1"],message_id:"m2",attempt:"other"})
+    edge("queued", { request_id: "1", content: "重复", mode: "follow_up" }),
+    edge("queued", { request_id: "2", content: "重复", mode: "steer" }),
+    edge("included", { request_ids: ["2"], message_id: "m" }),
+    edge("included", {
+      request_ids: ["1"],
+      message_id: "m2",
+      attempt: "other",
+    }),
   );
-  expect(piTranscript(run).map(x=>x.id)).toEqual(["2","1"]);
-  run.events?.push(edge("included",{request_ids:["1"],message_id:"m2"}),{
-    event_type:"run.completed",payload:{pi_turns:{version:1,items:[
-      {messageId:"m",tools:[{name:"arbitrary_tool_internal",isError:true}]},
-      {messageId:"m1",text:"已说明"},
-      {messageId:"m2",text:"最终正文"}
-    ]}}
+  expect(piTranscript(run).map((x) => x.id)).toEqual(["2", "1"]);
+  run.events?.push(edge("included", { request_ids: ["1"], message_id: "m2" }), {
+    event_type: "run.completed",
+    payload: {
+      pi_turns: {
+        version: 1,
+        items: [
+          {
+            messageId: "m",
+            tools: [{ name: "arbitrary_tool_internal", isError: true }],
+          },
+          { messageId: "m1", text: "已说明" },
+          { messageId: "m2", text: "最终正文" },
+        ],
+      },
+    },
   });
-  const rows=piTranscript(run);
-  expect(rows.map(x=>x.id)).toEqual(["2","m","m1","1"]);
-  const tools=rows.find(x=>x.kind==="tools")!;
+  const rows = piTranscript(run);
+  expect(rows.map((x) => x.id)).toEqual(["2", "m", "m1", "1"]);
+  const tools = rows.find((x) => x.kind === "tools")!;
   expect(toolSummary(tools)).toBe("工具调用 · 1 次未完成");
   expect(JSON.stringify(rows)).not.toMatch(/arbitrary_tool_internal|最终正文/);
 });
 
-it("正文以消息和块为单位去重并拒绝断片，工具调用 ID 可跨消息复用，迟到的开始不能重开任务",()=>{
-  const text={message_id:"a",content_index:1,offset:0,delta:"🌠"};
-  let state=applyStreamingEvent(undefined,"assistant.text.delta",text);
-  for(const event of [text,{...text,offset:3},{...text,offset:2,delta:"夜"},{...text,message_id:"b"}])
-    state=applyStreamingEvent(state,"assistant.text.delta",event);
-  expect(state?.messages.map(x=>x.blocks.join(""))).toEqual(["🌠夜","🌠"]);
-  const tool={attempt:"p",message_id:"a",tool_call_id:"1",tool_name:"canvas_inspect"};
-  state=applyStreamingEvent(state,"tool.started",tool);
-  state=applyStreamingEvent(state,"tool.progress",{...tool,stage:"checking"});
-  state=applyStreamingEvent(state,"tool.progress",{...tool,stage:"executing"});
+it("正文以消息和块为单位去重并拒绝断片，工具调用 ID 可跨消息复用，迟到的开始不能重开任务", () => {
+  const text = { message_id: "a", content_index: 1, offset: 0, delta: "🌠" };
+  let state = applyStreamingEvent(undefined, "assistant.text.delta", text);
+  for (const event of [
+    text,
+    { ...text, offset: 3 },
+    { ...text, offset: 2, delta: "夜" },
+    { ...text, message_id: "b" },
+  ])
+    state = applyStreamingEvent(state, "assistant.text.delta", event);
+  expect(state?.messages.map((x) => x.blocks.join(""))).toEqual(["🌠夜", "🌠"]);
+  const tool = {
+    attempt: "p",
+    message_id: "a",
+    tool_call_id: "1",
+    tool_name: "canvas_inspect",
+  };
+  state = applyStreamingEvent(state, "tool.started", tool);
+  state = applyStreamingEvent(state, "tool.progress", {
+    ...tool,
+    stage: "checking",
+  });
+  state = applyStreamingEvent(state, "tool.progress", {
+    ...tool,
+    stage: "executing",
+  });
   expect(state?.activeTools[0]?.stage).toBe("checking");
-  state=applyStreamingEvent(state,"tool.progress",{...tool,message_id:"b",stage:"executing"});
-  state=applyStreamingEvent(state,"tool.completed",tool);
-  state=applyStreamingEvent(state,"tool.started",tool);
-  expect(state?.activeTools.map(x=>x.stage)).toEqual(["executing"]);
+  state = applyStreamingEvent(state, "tool.progress", {
+    ...tool,
+    message_id: "b",
+    stage: "executing",
+  });
+  state = applyStreamingEvent(state, "tool.completed", tool);
+  state = applyStreamingEvent(state, "tool.started", tool);
+  expect(state?.activeTools.map((x) => x.stage)).toEqual(["executing"]);
 });

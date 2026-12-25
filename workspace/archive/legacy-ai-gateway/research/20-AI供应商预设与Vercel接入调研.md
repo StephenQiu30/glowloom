@@ -12,12 +12,12 @@ Go 的 `admin_presets.go` 仅向具备快捷配置和视频估价的内置文生
 
 Agent 已集成 AI SDK 7，ProviderFactoryService 创建模型，GatewayOrchestratorService 执行文本。Go 的 providerhttp 仍有图片直调路径。建议保留 Go 权限、定价和结算，在 Agent 复用受控 HTTP、超时和派发记录，按模型选择一种执行路径。上游状态不明时先对账，禁止自动换路重发。
 
-| 预设 | 文本 | 图片 |
-| --- | --- | --- |
-| [OpenAI](https://ai-sdk.dev/providers/ai-sdk-providers/openai) | 明确选择 responses 或 chat，使用 generateText | generateImage 配合 provider.image，核对图片字节、用量和资产落库 |
-| [Vercel AI Gateway](https://vercel.com/docs/ai-gateway/modalities/image-generation/ai-sdk) | 使用 Gateway 凭据和供应商前缀模型 ID | 纯图片模型走 generateImage，多模态模型按文档提取文件 |
-| [火山方舟](https://docs.volcengine.com/docs/ark/image-generation-api?lang=zh) | 兼容聊天接口，预设可指定模型或账号专属接入点 | Seedream 逐型号核对尺寸、组图、URL 或 Base64 返回 |
-| [OpenRouter](https://openrouter.ai/docs/features/multimodal/image-generation) | 兼容聊天接口，保留完整模型 ID | 按模型支持的 Image API 或 Chat Completions 分流，分别解析结果 |
+| 预设                                                                                       | 文本                                          | 图片                                                            |
+| ------------------------------------------------------------------------------------------ | --------------------------------------------- | --------------------------------------------------------------- |
+| [OpenAI](https://ai-sdk.dev/providers/ai-sdk-providers/openai)                             | 明确选择 responses 或 chat，使用 generateText | generateImage 配合 provider.image，核对图片字节、用量和资产落库 |
+| [Vercel AI Gateway](https://vercel.com/docs/ai-gateway/modalities/image-generation/ai-sdk) | 使用 Gateway 凭据和供应商前缀模型 ID          | 纯图片模型走 generateImage，多模态模型按文档提取文件            |
+| [火山方舟](https://docs.volcengine.com/docs/ark/image-generation-api?lang=zh)              | 兼容聊天接口，预设可指定模型或账号专属接入点  | Seedream 逐型号核对尺寸、组图、URL 或 Base64 返回               |
+| [OpenRouter](https://openrouter.ai/docs/features/multimodal/image-generation)              | 兼容聊天接口，保留完整模型 ID                 | 按模型支持的 Image API 或 Chat Completions 分流，分别解析结果   |
 
 供应商直连使用对应密钥。托管网关另设预设。按 [Vercel BYOK 文档](https://vercel.com/docs/ai-gateway/authentication-and-byok/byok)，自带密钥失败可能回退到网关额度。上线前验证凭据限制和账单归属，SDK 关闭重试不能单独保证网关不回退。
 
@@ -40,10 +40,10 @@ Agent 已集成 AI SDK 7，ProviderFactoryService 创建模型，GatewayOrchestr
 
 [Vercel 视频官方指南](https://vercel.com/docs/ai-gateway/getting-started/video) 与 [Seedance 支持公告](https://vercel.com/changelog/seedance-2.0-video-now-available-on-ai-gateway) 说明了托管路由。[语音官方指南](https://vercel.com/docs/ai-gateway/modalities/text-to-speech) 使用 generateSpeech。Glowloom 使用供应商直连凭据，按已安装 AI SDK 7 的 V4 模型接口适配厂商协议，不会把火山密钥发给托管网关。
 
-| 能力 | SDK 调用 | 结算与恢复 |
-| --- | --- | --- |
-| 方舟 Seedance、OpenRouter 视频、即梦数字人及动作模仿 | experimental_startVideo 提交，experimental_getVideoStatus 单次查询 | Go 保留原任务 ID、查询调度、交付地址校验与原始用量。仅使用目录实际发布的预设 |
-| Seed TTS 2.0、Seed Audio 1.0 | generateSpeech | 原始 SSE 终帧或 JSON 回执供 Go 校验字符数、原始时长和字幕。TTS 握手只证明对应资源，不能据此自动授权 Seed Audio |
+| 能力                                                 | SDK 调用                                                           | 结算与恢复                                                                                                     |
+| ---------------------------------------------------- | ------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------- |
+| 方舟 Seedance、OpenRouter 视频、即梦数字人及动作模仿 | experimental_startVideo 提交，experimental_getVideoStatus 单次查询 | Go 保留原任务 ID、查询调度、交付地址校验与原始用量。仅使用目录实际发布的预设                                   |
+| Seed TTS 2.0、Seed Audio 1.0                         | generateSpeech                                                     | 原始 SSE 终帧或 JSON 回执供 Go 校验字符数、原始时长和字幕。TTS 握手只证明对应资源，不能据此自动授权 Seed Audio |
 
 SDK 关闭自动重试，单次派发只允许一次上游请求。跨进程查询不重新提交提示词。目录入口预选型号，可填写新密钥或复用账号。
 

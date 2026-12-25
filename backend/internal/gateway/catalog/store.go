@@ -729,7 +729,6 @@ func (s *Store) loadLogicalModels(ctx context.Context, query *gorm.DB, onlyAvail
 		var pp model.PriceSpec
 		if json.Unmarshal(rr.PurchaseJSON, &pp) == nil && (pp.InputPerMillion > 0 || pp.OutputPerMillion > 0 || pp.PerImage > 0 || pp.PerSecond > 0 || pp.PerRequest > 0) {
 			rt.PurchasePrice = &pp
-
 		}
 
 		models[idx].ConfiguredRoutes = append(models[idx].ConfiguredRoutes, rt)
@@ -777,8 +776,8 @@ func (s *Store) loadLogicalModels(ctx context.Context, query *gorm.DB, onlyAvail
 			}
 			continue
 		}
-		if m.PublishedTerms.AdminSummary != "" {
-			m.CreditSummary = m.PublishedTerms.AdminSummary
+		if m.AdminSummary != "" {
+			m.CreditSummary = m.AdminSummary
 		}
 		m.CanToggle = m.ToggleBlockedReason == ""
 		m.EnableSkipReason, m.DisableSkipReason = m.ToggleBlockedReason, m.ToggleBlockedReason
@@ -921,11 +920,12 @@ func (s *Store) UpdateLogicalModel(ctx context.Context, modelID uuid.UUID, in Up
 				effMode = *in.PricingMode
 			}
 			var effTariff *model.TariffSpec
-			if in.SaleTariff != nil {
+			switch {
+			case in.SaleTariff != nil:
 				effTariff = in.SaleTariff
-			} else if in.SalePrice != nil {
+			case in.SalePrice != nil:
 				effTariff = TariffFromPriceSpec(model.Capability(lmRec.Capability), in.SalePrice)
-			} else if len(lmRec.SaleTariffJSON) > 2 {
+			case len(lmRec.SaleTariffJSON) > 2:
 				var existing model.TariffSpec
 				if json.Unmarshal(lmRec.SaleTariffJSON, &existing) == nil && existing.Kind != "" {
 					effTariff = &existing
@@ -1179,6 +1179,7 @@ func (s *Store) DeleteLogicalModel(ctx context.Context, modelID uuid.UUID) error
 	return s.DeleteLogicalModels(ctx, []uuid.UUID{modelID})
 }
 
+// DeleteLogicalModels deletes the selected logical models.
 func (s *Store) DeleteLogicalModels(ctx context.Context, ids []uuid.UUID) error {
 	return s.withLockedModels(ctx, ids, func(tx *gorm.DB, rows []logicalModelRecord) error {
 		now := time.Now().UTC()
@@ -1854,6 +1855,7 @@ func (s *Store) validateEnabledModels(ctx context.Context, tx *gorm.DB, ids []uu
 	return nil
 }
 
+// SetLogicalModelsEnabled updates the enabled state of the selected models.
 func (s *Store) SetLogicalModelsEnabled(ctx context.Context, ids []uuid.UUID, enabled bool) error {
 	return s.withLockedModels(ctx, ids, func(tx *gorm.DB, rows []logicalModelRecord) error {
 		for _, row := range rows {

@@ -1197,20 +1197,36 @@ export function useConversation({
           };
         }
         if (event.event.startsWith("run.input.")) {
-          if (terminalStatuses.has(run.snapshot.state.status) ||
-            !/^\d+:\d+$/.test(event.id) || compareCursor(event.id,run.snapshot.snapshot_cursor)<=0) return old;
+          if (
+            terminalStatuses.has(run.snapshot.state.status) ||
+            !/^\d+:\d+$/.test(event.id) ||
+            compareCursor(event.id, run.snapshot.snapshot_cursor) <= 0
+          )
+            return old;
           const snapshot: API.RunSnapshot = {
-            ...run.snapshot, snapshot_cursor:event.id,
-            events:[...(run.snapshot.events??[]),{event_type:event.event,payload:data}]
+            ...run.snapshot,
+            snapshot_cursor: event.id,
+            events: [
+              ...(run.snapshot.events ?? []),
+              { event_type: event.event, payload: data },
+            ],
           };
-          const next = {...run,snapshot};
-          if(event.event==="run.input.opened") delete next.streaming;
-          return {...old,runs:{...old.runs,[id]:next}};
+          const next = { ...run, snapshot };
+          if (event.event === "run.input.opened") delete next.streaming;
+          return { ...old, runs: { ...old.runs, [id]: next } };
         }
-        if(event.id.startsWith("ephemeral:")) {
-          if(terminalStatuses.has(run.snapshot.state.status)) return old;
-          const latest = run.snapshot.events?.findLast(e=>e.event_type==="run.input.opened");
-          if (latest && "attempt" in data && data.attempt!==latest.payload.attempt && !("delegation_id" in data)) return old;
+        if (event.id.startsWith("ephemeral:")) {
+          if (terminalStatuses.has(run.snapshot.state.status)) return old;
+          const latest = run.snapshot.events?.findLast(
+            (e) => e.event_type === "run.input.opened",
+          );
+          if (
+            latest &&
+            "attempt" in data &&
+            data.attempt !== latest.payload.attempt &&
+            !("delegation_id" in data)
+          )
+            return old;
         }
         if (event.event === "canvas.scene.applied") {
           const applied = readCanvasSceneApplied(

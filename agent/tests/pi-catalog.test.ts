@@ -18,7 +18,9 @@ describe('PiCatalogService', () => {
     const models = service.listModels('openai');
     expect(models.length).toBeGreaterThan(5);
     const priced = models.find(
-      m => m.capability === 'chat' && (m.price_reference?.input_per_million ?? 0) > 0,
+      m =>
+        m.capability === 'chat' &&
+        (m.price_reference?.input_per_million ?? 0) > 0,
     );
     expect(priced).toBeDefined();
     expect(priced?.price_reference?.currency).toBe('USD');

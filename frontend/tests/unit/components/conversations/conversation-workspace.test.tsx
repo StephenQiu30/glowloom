@@ -628,12 +628,14 @@ it("图片示例可翻页，选择示例只写入当前模式，其他模式有�
 
 it("对话完成后保持原有技能，不自动推荐或切换", () => {
   const c = setup({
-    summaries: [{root_run_id:"run"}] as ConversationController["summaries"],
-    runMap:{run:{snapshot:{state:{status:"completed"}}}} as unknown as ConversationController["runMap"],
-    skills:[featured],
+    summaries: [{ root_run_id: "run" }] as ConversationController["summaries"],
+    runMap: {
+      run: { snapshot: { state: { status: "completed" } } },
+    } as unknown as ConversationController["runMap"],
+    skills: [featured],
   });
   render(<ConversationWorkspace {...props} sessionID="one" />);
-  expect(screen.queryByRole("group",{name:"推荐技能"})).toBeNull();
+  expect(screen.queryByRole("group", { name: "推荐技能" })).toBeNull();
   expect(c.changeSettings).not.toHaveBeenCalled();
   expect(c.send).not.toHaveBeenCalled();
 });

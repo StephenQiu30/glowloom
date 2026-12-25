@@ -45,7 +45,10 @@ export function BillingConfigDialog({
   const fxNum = Number(fx);
   const multNum = Number(multiplier);
   const valid =
-    Number.isFinite(fxNum) && fxNum > 0 && Number.isFinite(multNum) && multNum > 0;
+    Number.isFinite(fxNum) &&
+    fxNum > 0 &&
+    Number.isFinite(multNum) &&
+    multNum > 0;
   const samplePurchaseCNY = valid ? fxNum : 0;
   const sampleSaleCNY = valid ? fxNum * multNum : 0;
   const sampleCredits = valid ? Math.ceil(sampleSaleCNY * 10) : 0;
@@ -104,7 +107,8 @@ export function BillingConfigDialog({
                 placeholder="例如 8"
               />
               <FieldDescription>
-                用于将美元计价上游（OpenAI / Anthropic / OpenRouter 等）自动折算为人民币。
+                用于将美元计价上游（OpenAI / Anthropic / OpenRouter
+                等）自动折算为人民币。
               </FieldDescription>
             </Field>
 

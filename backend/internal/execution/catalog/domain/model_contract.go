@@ -104,9 +104,10 @@ func ModelParameterContract(model string) (map[string]ParameterContract, bool) {
 		resolutions := []string{"480p", "720p", "1080p", "4k"}
 		if UsesAdaptiveSeedanceGeometry(model) {
 			maxDuration = 30000
-			if model == "doubao-seedance-2-6-261215" {
+			switch model {
+			case "doubao-seedance-2-6-261215":
 				resolutions = resolutions[1:]
-			} else if model == "doubao-seedance-2-6-flash-261215" {
+			case "doubao-seedance-2-6-flash-261215":
 				resolutions = resolutions[:3]
 			}
 		}

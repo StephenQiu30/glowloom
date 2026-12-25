@@ -54,7 +54,7 @@ func PublicationReader(ctx context.Context, db *gorm.DB, id uuid.UUID) (model.Pu
 	return terms, nil
 }
 
-// adminPrice uses the release snapshot, never today's exchange rate or markup.
+// AdminPrice uses the release snapshot, never today's exchange rate or markup.
 func AdminPrice(p domain.Price, rates []pg.MediaRate) string {
 	symbol := "¥"
 	suffix := " × " + p.Multiplier

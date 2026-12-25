@@ -36,15 +36,28 @@ test('modular index covers all active module documents', async () => {
   const home = await readFile(join(root, 'index.mdx'), 'utf8');
   const entries = await readdir(root, { withFileTypes: true });
   const moduleDirs = entries
-    .filter((e) => e.isDirectory() && /^\d{2}-/.test(e.name) && !e.name.endsWith('文档模板'))
+    .filter(
+      (e) =>
+        e.isDirectory() &&
+        /^\d{2}-/.test(e.name) &&
+        !e.name.endsWith('文档模板'),
+    )
     .map((e) => e.name)
     .sort();
-  assert.ok(moduleDirs.length > 0, 'at least one numbered module directory must exist');
+  assert.ok(
+    moduleDirs.length > 0,
+    'at least one numbered module directory must exist',
+  );
   const collectFiles = async (dir, prefix) => {
     const list = [];
     for (const entry of await readdir(dir, { withFileTypes: true })) {
       if (entry.isDirectory()) {
-        list.push(...(await collectFiles(join(dir, entry.name), `${prefix}/${entry.name}`)));
+        list.push(
+          ...(await collectFiles(
+            join(dir, entry.name),
+            `${prefix}/${entry.name}`,
+          )),
+        );
       } else if (pageExtension.test(entry.name)) {
         list.push(`${prefix}/${entry.name}`);
       }
@@ -139,7 +152,9 @@ test('local Markdown destinations and design anchors resolve', () => {
       if (hash && pageExtension.test(resolved)) {
         const destAnchors = anchors(read(resolved));
         if (!destAnchors.has(hash.toLowerCase()) && !destAnchors.has(hash)) {
-          missing.push(`${relative(repository, file)} -> ${target} (missing #${hash})`);
+          missing.push(
+            `${relative(repository, file)} -> ${target} (missing #${hash})`,
+          );
         }
       }
     }

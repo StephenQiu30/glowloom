@@ -244,12 +244,15 @@ export async function addGatewayModelRoute(
   body: AddGatewayModelRouteInput,
   options?: RequestOptions,
 ) {
-  return request<API.LogicalModelRoute>(`/api/ai/admin/models/${modelId}/routes`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    data: body,
-    ...(options || {}),
-  });
+  return request<API.LogicalModelRoute>(
+    `/api/ai/admin/models/${modelId}/routes`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      data: body,
+      ...(options || {}),
+    },
+  );
 }
 
 export async function deleteGatewayModelRoute(

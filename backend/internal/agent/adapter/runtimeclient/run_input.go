@@ -5,8 +5,9 @@ import (
 	"fmt"
 	"net/http"
 
-	agentpb "github.com/StephenQiu30/glowloom-server/backend/internal/gen/agent"
 	"github.com/google/uuid"
+
+	agentpb "github.com/StephenQiu30/glowloom-server/backend/internal/gen/agent"
 )
 
 // RunInput cannot change tools, budget, reference scope or approval state.

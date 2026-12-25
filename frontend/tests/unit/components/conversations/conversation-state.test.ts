@@ -258,7 +258,12 @@ it("accumulates ephemeral streaming reasoning, text, tools, and delegation and c
     reasoning: "先检索角色设定",
     reasoningActive: true,
     messages: [],
-    activeTools: [{ id: JSON.stringify([null,null,null,"tc-1"]), name: "search_project_evidence" }],
+    activeTools: [
+      {
+        id: JSON.stringify([null, null, null, "tc-1"]),
+        name: "search_project_evidence",
+      },
+    ],
     activeDelegations: [
       {
         id: "del-1",
@@ -275,13 +280,19 @@ it("accumulates ephemeral streaming reasoning, text, tools, and delegation and c
   });
   streaming = applyStreamingEvent(streaming, "assistant.reasoning.end", {});
   streaming = applyStreamingEvent(streaming, "assistant.text.delta", {
-    message_id:"m1",content_index:0,offset:0,delta: "已为你整理好第一场方案。",
+    message_id: "m1",
+    content_index: 0,
+    offset: 0,
+    delta: "已为你整理好第一场方案。",
   });
   expect(streaming).toEqual({
     reasoning: "先检索角色设定",
     reasoningActive: false,
-    messages: [{id:"m1",blocks:["已为你整理好第一场方案。"]}],
-    completedActivities:[JSON.stringify([null,null,null,"tc-1"]),"expert:del-1"],
+    messages: [{ id: "m1", blocks: ["已为你整理好第一场方案。"] }],
+    completedActivities: [
+      JSON.stringify([null, null, null, "tc-1"]),
+      "expert:del-1",
+    ],
     activeTools: [],
     activeDelegations: [],
   });

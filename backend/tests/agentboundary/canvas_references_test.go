@@ -277,7 +277,7 @@ func compareReviewRoutes(t *testing.T, client *http.Client, base, question strin
 					require.NotContains(t, event.Payload, "intent")
 				case "skill.applied":
 					require.NotEmpty(t, route)
-					require.Equal(t,methods[route],event.Payload["skill_digest"])
+					require.Equal(t, methods[route], event.Payload["skill_digest"])
 				case "delegation.started":
 					started++
 					require.Equal(t, "material_check_expert", event.Payload["expert_id"])
