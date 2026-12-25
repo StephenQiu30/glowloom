@@ -169,7 +169,7 @@ type taskOutputReadTrace struct {
 
 func (l *taskOutputReadTrace) Trace(_ context.Context, _ time.Time, query func() (string, int64), _ error) {
 	sql, _ := query()
-	if strings.Contains(sql, "AS sequence") && strings.Contains(sql, "FROM operation.operation_output") {
+	if strings.Contains(sql, "AS sequence") && strings.Contains(strings.ReplaceAll(sql, `"`, ""), "FROM operation.operation_output") {
 		l.reads++
 	}
 }

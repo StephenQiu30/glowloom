@@ -219,6 +219,7 @@ func (h *Handler) accept(lifetime context.Context, c *gin.Context, id uuid.UUID)
 	// coalesce; bounded command buffering avoids dropping active sockets during
 	// short bursts while still protecting against unbounded memory growth.
 	messages := make(chan incoming, 32)
+	presence := make(chan incoming, 1)
 	syncRequests := make(chan struct{}, 1)
 	readerDone := make(chan struct{})
 	var sendMu sync.Mutex
@@ -264,6 +265,15 @@ func (h *Handler) accept(lifetime context.Context, c *gin.Context, id uuid.UUID)
 			decoder.DisallowUnknownFields()
 			if kind != websocket.MessageText || !json.Valid(body) || decoder.Decode(&msg) != nil {
 				msg.Type = "invalid_message"
+			}
+			// Cursor state is ephemeral. Keep the newest sample without displacing commands.
+			if msg.Type == "yjs_presence" {
+				select {
+				case <-presence:
+				default:
+				}
+				presence <- msg
+				continue
 			}
 			if msg.Type == "sync" {
 				select {
@@ -317,7 +327,7 @@ func (h *Handler) accept(lifetime context.Context, c *gin.Context, id uuid.UUID)
 		send(packet{Type: "error", Status: 503, Code: "collaboration_unavailable", Retryable: true})
 		return
 	}
-	h.serveYjs(ctx, c.Request, conn, id, join, messages, syncRequests, send, finish, log)
+	h.serveYjs(ctx, c.Request, conn, id, join, messages, presence, syncRequests, send, finish, log)
 }
 
 func problem(err error) (int, string) {

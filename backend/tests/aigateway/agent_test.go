@@ -49,24 +49,24 @@ func TestAgentThreeProtocolsToolHistoryOriginalRecoveryAndSingleBudgetProjection
 			var settlementFault atomic.Bool
 			injected := errors.New("isolated settlement interruption")
 			callback := "rebuilt-agent-settlement-" + id.String()
-			require.NoError(t, db.Callback().Raw().Before("gorm:raw").Register(callback, func(tx *gorm.DB) {
-				if settlementFault.Load() && strings.HasPrefix(tx.Statement.SQL.String(), "UPDATE ai.account") {
+			require.NoError(t, db.Callback().Update().Before("gorm:update").Register(callback, func(tx *gorm.DB) {
+				if settlementFault.Load() && tx.Statement.Table == "account" {
 					_ = tx.AddError(injected)
 				}
 			}))
-			t.Cleanup(func() { require.NoError(t, db.Callback().Raw().Remove(callback)) })
+			t.Cleanup(func() { require.NoError(t, db.Callback().Update().Remove(callback)) })
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			var probeTimeout time.Duration
 			receiptProbe := "agent-receipt-probe-" + id.String()
-			require.NoError(t, db.Callback().Row().Before("gorm:row").Register(receiptProbe, func(tx *gorm.DB) {
-				if strings.HasPrefix(tx.Statement.SQL.String(), "SELECT count(*) FROM ai.request WHERE id=") {
+			require.NoError(t, db.Callback().Query().After("gorm:query").Register(receiptProbe, func(tx *gorm.DB) {
+				if strings.HasPrefix(tx.Statement.SQL.String(), `SELECT count(*) FROM "ai"."request" WHERE id =`) {
 					deadline, _ := tx.Statement.Context.Deadline()
 					probeTimeout = time.Until(deadline)
 					require.NoError(t, tx.Statement.Context.Err())
 				}
 			}))
-			t.Cleanup(func() { require.NoError(t, db.Callback().Row().Remove(receiptProbe)) })
+			t.Cleanup(func() { require.NoError(t, db.Callback().Query().Remove(receiptProbe)) })
 			runtime := &aigateway.Runtime{DB: db, Provider: providerFunc(func(_ context.Context, d application.Dispatch, _ func(json.RawMessage) error) (domain.Receipt, error) {
 				sends.Add(1)
 				require.Contains(t, string(d.Call.Raw), "original tool result")

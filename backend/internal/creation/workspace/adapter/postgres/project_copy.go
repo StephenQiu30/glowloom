@@ -216,7 +216,7 @@ func createCopyTarget(tx *gorm.DB, source domain.Project, owner uuid.UUID, scope
 func persistCopySettings(tx *gorm.DB, snapshot copyWorkspaceSnapshot) error {
 	var ownerScope uuid.UUID
 	if len(snapshot.Presets) > 0 {
-		if err := tx.Table("workspace.project").Select("owner_scope_id").Where("id = ?", snapshot.Target.ID).Scan(&ownerScope).Error; err != nil {
+		if err := tx.Table("workspace.project").Select("owner_scope_id").Where("id = ?", snapshot.Target.ID).Row().Scan(&ownerScope); err != nil {
 			return fmt.Errorf("copy private style preset: %w", err)
 		}
 	}

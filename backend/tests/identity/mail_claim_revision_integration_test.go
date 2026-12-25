@@ -37,8 +37,8 @@ func TestMailClaimRechecksInvitationAfterCleanup(t *testing.T) {
 			// revision visible without publishing fixtures for a second DB connection.
 			fired := false
 			callback := "test:invitation_after_cleanup_" + uuid.NewString()
-			if err := tx.Callback().Raw().After("gorm:raw").Register(callback, func(statement *gorm.DB) {
-				if fired || !strings.Contains(statement.Statement.SQL.String(), "FROM identity.invitation i WHERE m.invitation_id=i.id") {
+			if err := tx.Callback().Update().After("gorm:update").Register(callback, func(statement *gorm.DB) {
+				if fired || !strings.Contains(statement.Statement.SQL.String(), "FROM identity.invitation i WHERE m.invitation_id = i.id") {
 					return
 				}
 				fired = true
@@ -60,7 +60,7 @@ func TestMailClaimRechecksInvitationAfterCleanup(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Cleanup(func() {
-				if err := tx.Callback().Raw().Remove(callback); err != nil {
+				if err := tx.Callback().Update().Remove(callback); err != nil {
 					t.Error(err)
 				}
 			})

@@ -74,7 +74,7 @@ func TestNotificationsColdMailboxReadAndEnable(t *testing.T) {
 	deadline := time.NewTimer(5 * time.Second)
 	defer deadline.Stop()
 	for waiting := false; !waiting; {
-		if err = conn.DB.WithContext(ctx).Raw(`SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND query LIKE '%FROM identity.announcement a%')`).Scan(&waiting).Error; err != nil {
+		if err = conn.DB.WithContext(ctx).Raw(`SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND query LIKE '%FROM identity.announcement AS a%')`).Scan(&waiting).Error; err != nil {
 			t.Fatal(err)
 		}
 		if waiting {

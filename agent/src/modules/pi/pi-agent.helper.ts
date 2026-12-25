@@ -46,7 +46,11 @@ import {
   isReference,
   projectReferenceFrames,
 } from '../tool-calling/reference-content.helper.js';
-import type {PiLiveInputs, PiTurn} from './pi-conversation.helper.js';
+import type {
+  PiLiveInput,
+  PiLiveInputs,
+  PiTurn,
+} from './pi-conversation.helper.js';
 import type {PiGuardHooksInput} from './pi-guard-hooks.helper.js';
 import {
   collectAssistantText,
@@ -299,12 +303,26 @@ export async function runPiAgent(input: PiExecution) {
   const models = createModels();
   models.setProvider(provider);
 
+  const deferredFollowUps: PiLiveInput[] = [];
+  const pendingSteers = new Set<string>();
   const drainLiveInputs = async () => {
     const conversation = activeConversation.current;
     if (!input.liveInputs || !conversation || signal.aborted) return;
+    const steering: PiLiveInput[] = [];
     for (const item of await input.liveInputs.read(attempt, liveCursor)) {
       if (item.seq <= liveCursor) continue;
       liveCursor = item.seq;
+      if (item.mode === 'steer') {
+        pendingSteers.add(item.requestId);
+        steering.push(item);
+      } else {
+        deferredFollowUps.push(item);
+      }
+    }
+    // Pi can combine queued inputs after a text-only turn. Wait for the
+    // steering receipt before allowing follow-ups into the next prompt.
+    const ready = pendingSteers.size ? steering : deferredFollowUps.splice(0);
+    for (const item of ready) {
       const bucket = liveRequestIdsByContent.get(item.content) ?? [];
       bucket.push(item.requestId);
       liveRequestIdsByContent.set(item.content, bucket);
@@ -497,6 +515,7 @@ export async function runPiAgent(input: PiExecution) {
             if (turnInputIds.length > 0 && input.liveInputs) {
               await input.liveInputs.included(attempt, messageId, turnInputIds);
               for (const id of turnInputIds) {
+                pendingSteers.delete(id);
                 const idx = pendingLiveIds.indexOf(id);
                 if (idx >= 0) pendingLiveIds.splice(idx, 1);
               }

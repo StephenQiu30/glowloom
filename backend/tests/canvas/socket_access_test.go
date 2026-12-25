@@ -141,9 +141,9 @@ func TestCanvasSocketAccessBindsTheVerifiedSessionToOneAdmission(t *testing.T) {
 		}
 	}
 	require.NoError(t, db.Callback().Query().Before("gorm:after_query").Register("test:canvas-read-project", countProject))
-	require.NoError(t, db.Callback().Row().Before("gorm:row").Register("test:socket-access", func(query *gorm.DB) {
+	require.NoError(t, db.Callback().Row().After("gorm:row").Register("test:socket-access", func(query *gorm.DB) {
 		countProject(query)
-		if strings.Contains(query.Statement.SQL.String(), "identity.user_session") {
+		if strings.Contains(strings.ReplaceAll(query.Statement.SQL.String(), `"`, ""), "identity.user_session") {
 			reads.Add(1)
 		}
 	}))
@@ -194,8 +194,8 @@ func TestCanvasSocketProjectResolvesLiveTeamOncePerAdmission(t *testing.T) {
 	_, err := scopewire.ProvideProjectContentAccess(db).AuthorizeCanvasInScope(ctx, actor, scope, project, true, identitypg.AccountDisplayNames(db))
 	require.ErrorIs(t, err, workspacesource.ErrProjectDependencyUnavailable)
 	var sessions atomic.Int32
-	require.NoError(t, db.Callback().Row().Before("gorm:row").Register("test:canvas-socket-session", func(query *gorm.DB) {
-		sql := query.Statement.SQL.String()
+	require.NoError(t, db.Callback().Row().After("gorm:row").Register("test:canvas-socket-session", func(query *gorm.DB) {
+		sql := strings.ReplaceAll(query.Statement.SQL.String(), `"`, "")
 		if strings.Contains(sql, "FROM identity.user_session") && strings.HasSuffix(sql, "FOR UPDATE") {
 			sessions.Add(1)
 		}

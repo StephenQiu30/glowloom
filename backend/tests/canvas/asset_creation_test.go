@@ -28,7 +28,11 @@ func TestCanvasAssetSystemTemplatesCreateEditableNonExecutingGraphs(t *testing.T
 			if node.NodeType != "director" || node.NodeAction != "tool" || node.Config.Director == nil {
 				t.Fatal("missing editable director template", node)
 			}
-			scene := node.Config.Director
+			scenes := domain.DirectorScenes(*node.Config.Director)
+			if len(scenes) == 0 || scenes[0].Mode != "static" {
+				t.Fatal("missing static director workspace")
+			}
+			scene := scenes[0]
 			if len(scene.Objects) != 1 || len(scene.Cameras) != 1 || len(scene.Shots) != 1 || scene.ActiveShotID != scene.Shots[0].ID || scene.Shots[0].CameraID != scene.Cameras[0].ID {
 				t.Fatal("missing director sample scene", scene)
 			}

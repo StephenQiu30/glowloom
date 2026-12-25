@@ -45,7 +45,7 @@ func (s *Store) ReadWalletWithBalance(ctx context.Context, scope uuid.UUID, hist
 			Select("trim_scale(COALESCE(sum(amount_micros),0)*0.00001)::text").
 			Where("scope_id = ? AND kind = ? AND created_at >= date_trunc('day',transaction_timestamp(),'Asia/Shanghai')", scope, "redeem")
 		err := tx.Table("(SELECT 1) AS _").
-			Select("EXISTS ? AS enabled, COALESCE(?, 0) AS version, ? AS general_credits, ? AS restricted_credits, trim_scale((COALESCE(?, 0) + COALESCE(?, 0))*0.00001)::text AS held_credits, ? AS redeemed_today",
+			Select("EXISTS (?) AS enabled, COALESCE((?), 0) AS version, (?) AS general_credits, (?) AS restricted_credits, trim_scale((COALESCE((?), 0) + COALESCE((?), 0))*0.00001)::text AS held_credits, (?) AS redeemed_today",
 				existsSub, versionSub, generalSub, restrictedSub, walletHeldSub, creditHeldSub, redeemedTodaySub).
 			Scan(&balance).Error
 		if err != nil {
@@ -71,7 +71,7 @@ func (s *Store) ReadWalletWithBalance(ctx context.Context, scope uuid.UUID, hist
 			Table("billing.wallet_entry").
 			Select("created_at, id").
 			Where("id = ? AND scope_id = ?", *cursor, scope)
-		query = query.Where("(e.created_at, e.id) < ?", cursorSub)
+		query = query.Where("(e.created_at, e.id) < (?)", cursorSub)
 	}
 	rows, err := query.Order("e.created_at DESC, e.id DESC").Limit(pageSize + 1).Rows()
 	if err != nil {

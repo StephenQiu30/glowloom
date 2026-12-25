@@ -88,6 +88,7 @@ func (s *Store) withConfirmationKey(ctx context.Context, actor identityapp.Princ
 		return run(s, confirmationKey{})
 	}
 	err = s.db.WithContext(ctx).Connection(func(conn *gorm.DB) (callbackErr error) {
+		conn = conn.Session(&gorm.Session{NewDB: true})
 		first, second := key.advisoryParts()
 		if lockErr := advisorySessionLock(conn, first, second); lockErr != nil {
 			return fmt.Errorf("lock confirmation request: %w", lockErr)

@@ -60,6 +60,7 @@ func (r *historySQLRows) Next(dest []driver.Value) error {
 	return nil
 }
 func (c *historySQLConn) QueryContext(_ context.Context, query string, args []driver.NamedValue) (driver.Rows, error) {
+	query = strings.ReplaceAll(query, `"`, "")
 	s := c.state
 	s.queries = append(s.queries, query)
 	s.args = append(s.args, args)

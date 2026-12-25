@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"database/sql/driver"
 	"errors"
+	"io"
 	"strings"
 	"testing"
 	"time"
@@ -36,7 +37,27 @@ func (c *refreshConn) Close() error              { return nil }
 func (c *refreshConn) Begin() (driver.Tx, error) { return refreshSQLTx{}, nil }
 func (refreshSQLTx) Commit() error               { return nil }
 func (refreshSQLTx) Rollback() error             { return nil }
+
+type refreshSessionRows struct{ id driver.Value }
+
+func (*refreshSessionRows) Columns() []string { return []string{"id"} }
+func (*refreshSessionRows) Close() error      { return nil }
+func (r *refreshSessionRows) Next(dest []driver.Value) error {
+	if r.id == nil {
+		return io.EOF
+	}
+	dest[0] = r.id
+	r.id = nil
+	return nil
+}
+func (*refreshConn) QueryContext(_ context.Context, q string, args []driver.NamedValue) (driver.Rows, error) {
+	if !strings.Contains(q, `FROM "identity"."user_session"`) || !strings.Contains(q, "FOR SHARE") || len(args) != 3 {
+		return nil, errors.New("unexpected session check: " + q)
+	}
+	return &refreshSessionRows{id: args[0].Value}, nil
+}
 func (c *refreshConn) ExecContext(_ context.Context, q string, _ []driver.NamedValue) (driver.Result, error) {
+	q = strings.ReplaceAll(q, `"`, "")
 	c.state.queries = append(c.state.queries, q)
 	if strings.HasPrefix(q, "INSERT INTO identity.session_refresh_token") && c.state.failChild {
 		return nil, errors.New("synthetic child failure")

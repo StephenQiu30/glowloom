@@ -67,7 +67,7 @@ func (s *AssistantStore) access(tx *gorm.DB, a identity.Principal, canvas uuid.U
 	if err = s.authorize(tx, a, p, write); err != nil {
 		return uuid.Nil, err
 	}
-	var docID uuid.UUID
+	var docID struct{ ID uuid.UUID }
 	// Keep deletion and schema changes outside an in-flight write.
 	r := tx.Table("canvas.document").
 		Select("id").
@@ -277,7 +277,7 @@ func (s *AssistantStore) AppendAssistant(ctx context.Context, a identity.Princip
 		if err = lockAssistantDraft(tx, in.DraftID); err != nil {
 			return err
 		}
-		var draftID uuid.UUID
+		var draftID struct{ ID uuid.UUID }
 		dr := tx.Table("workspace.prompt_draft").
 			Select("id").
 			Where("id = ? AND actor_id = ? AND project_id = ?", in.DraftID, a.ID, p).

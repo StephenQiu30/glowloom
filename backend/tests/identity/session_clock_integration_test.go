@@ -130,7 +130,7 @@ func TestSessionClockSamplesAfterSessionRowLock(t *testing.T) {
 			reached := false
 			callback := "test_session_clock_" + scenario.name
 			if err := tx.Callback().Row().After("gorm:row").Register(callback, func(query *gorm.DB) {
-				sql := query.Statement.SQL.String()
+				sql := strings.ReplaceAll(query.Statement.SQL.String(), `"`, "")
 				if strings.Contains(sql, "FROM identity.user_session") && strings.Contains(sql, "FOR UPDATE") {
 					reached = true
 					now = start.Add(scenario.delay)
@@ -219,7 +219,7 @@ func TestSessionClockProofConsumptionAfterLocks(t *testing.T) {
 				reached := false
 				callback := "test_proof_clock"
 				if err := tx.Callback().Row().After("gorm:row").Register(callback, func(query *gorm.DB) {
-					sql := query.Statement.SQL.String()
+					sql := strings.ReplaceAll(query.Statement.SQL.String(), `"`, "")
 					if !reached && strings.Contains(sql, match) && strings.Contains(sql, "FOR UPDATE") {
 						reached = true
 						*now = now.Add(time.Second)

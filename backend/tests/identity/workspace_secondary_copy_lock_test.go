@@ -34,6 +34,7 @@ type copyPageLockTrace struct {
 
 func (l *copyPageLockTrace) Trace(_ context.Context, _ time.Time, query func() (string, int64), _ error) {
 	sql, _ := query()
+	sql = strings.ReplaceAll(sql, `"`, "")
 	if strings.Contains(sql, "FROM workspace.project WHERE") && strings.Contains(sql, "FOR SHARE") {
 		l.projects = append(l.projects, sql)
 	}
@@ -197,7 +198,7 @@ func exerciseCopyPageLocks(t *testing.T, queries []string, org, scope, source, l
 	}
 	// Only the fixture predicates are mapped to real IDs/scope values. ORDER BY
 	// and the sequence of lock statements are the actual captured List SQL.
-	replace := strings.NewReplacer("owner_scope_id='"+scope.String()+"'", "("+strings.Join(scopeTerms, " OR ")+")", org.String(), rows[0].OrgID.String(), source.String(), mappedSource.String(), low.String(), rows[0].ID.String(), high.String(), mappedHigh.String())
+	replace := strings.NewReplacer("owner_scope_id = '"+scope.String()+"'", "("+strings.Join(scopeTerms, " OR ")+")", org.String(), rows[0].OrgID.String(), source.String(), mappedSource.String(), low.String(), rows[0].ID.String(), high.String(), mappedHigh.String())
 	t.Logf("lock harness uses %d exact owned same-org IDs; scope predicates mapped", len(rows))
 	reader := conn.DB.WithContext(ctx).Begin()
 	if reader.Error != nil {

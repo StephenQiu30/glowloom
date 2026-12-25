@@ -2,6 +2,7 @@ package taskruntime_test
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"go/ast"
@@ -21,6 +22,7 @@ import (
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 
+	inbox "github.com/StephenQiu30/glowloom-server/backend/internal/infra/inbox/adapter/postgres"
 	runtime "github.com/StephenQiu30/glowloom-server/backend/internal/platform/taskruntime"
 )
 
@@ -52,6 +54,90 @@ func TestEnqueueUsesDatabaseServiceOwner(t *testing.T) {
 	}
 }
 
+// Allow GORM to build transactional INSERTs without opening a database.
+type dryPool struct{ gorm.ConnPool }
+
+func (p dryPool) BeginTx(context.Context, *sql.TxOptions) (gorm.ConnPool, error) {
+	return &dryTransaction{p.ConnPool}, nil
+}
+
+type dryTransaction struct{ gorm.ConnPool }
+
+func (dryTransaction) Commit() error   { return nil }
+func (dryTransaction) Rollback() error { return nil }
+
+func processedInsert(t *testing.T) string {
+	t.Helper()
+	db, err := gorm.Open(postgres.New(postgres.Config{DSN: "host=unused dbname=unused"}), &gorm.Config{DryRun: true, DisableAutomaticPing: true, SkipDefaultTransaction: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	db.Statement.ConnPool = dryPool{db.Statement.ConnPool}
+	var statement string
+	if err := db.Callback().Create().After("gorm:create").Register("test:processed", func(tx *gorm.DB) { statement = tx.Statement.SQL.String() }); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := inbox.NewStore(db).ProcessOnce(t.Context(), "test", uuid.NewString(), func(context.Context, *gorm.DB) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	return strings.ToLower(strings.ReplaceAll(statement, `"`, ""))
+}
+
+// Match the GORM writers as well as raw INSERTs. Check the conflict
+// columns on the same Create chain as its destination table or record.
+func inspectORMWriter(t *testing.T, call *ast.CallExpr, source []byte, file *token.File, targets map[string]string, seen, conflicts map[string]int) {
+	sel, ok := call.Fun.(*ast.SelectorExpr)
+	if !ok || sel.Sel.Name != "Create" || len(call.Args) != 1 {
+		return
+	}
+	chain := string(source[file.Offset(call.Pos()):file.Offset(call.End())])
+	arg := call.Args[0]
+	if unary, ok := arg.(*ast.UnaryExpr); ok {
+		arg = unary.X
+	}
+	if id, ok := arg.(*ast.Ident); ok && id.Obj != nil {
+		if assignment, ok := id.Obj.Decl.(*ast.AssignStmt); ok && len(assignment.Rhs) == 1 {
+			arg = assignment.Rhs[0]
+		}
+	}
+	table := ""
+	if record, ok := arg.(*ast.CompositeLit); ok {
+		if name, ok := record.Type.(*ast.Ident); ok {
+			table = map[string]string{"promptOutboxRow": "infra.outbox", "outboxDeadLetterRow": "infra.outbox_dead_letter", "outboxDeadLetterAuditRow": "infra.outbox_dead_letter_audit", "auditLogRecord": "audit.audit_log", "idempotencyRecord": "infra.idempotency_record"}[name.Name]
+		}
+	}
+	if strings.Contains(chain, `Table("infra.idempotency_record")`) {
+		table = "infra.idempotency_record"
+	}
+	if table == "" {
+		return
+	}
+	seen[table]++
+	if strings.Contains(chain, `"service_owner":`) {
+		t.Errorf("explicit database owner: %s", chain)
+	}
+	if !strings.Contains(chain, "clause.OnConflict") {
+		return
+	}
+	var names []string
+	ast.Inspect(call.Fun, func(n ast.Node) bool {
+		kv, ok := n.(*ast.KeyValueExpr)
+		if !ok {
+			return true
+		}
+		if key, ok := kv.Key.(*ast.Ident); ok && key.Name == "Name" {
+			if val, ok := kv.Value.(*ast.BasicLit); ok {
+				names = append(names, strings.Trim(val.Value, `"`))
+			}
+		}
+		return true
+	})
+	if strings.Join(names, ",") != targets[table] {
+		t.Errorf("%s: unexpected conflict target %v", table, names)
+	}
+	conflicts[table]++
+}
+
 // Keep raw SQL writers aligned with the database-owned technical namespace;
 // business table conflict keys and business idempotency identities stay intact.
 func TestTechnicalSQLUsesDatabaseServiceOwner(t *testing.T) {
@@ -70,6 +156,15 @@ func TestTechnicalSQLUsesDatabaseServiceOwner(t *testing.T) {
 	spaces := strings.NewReplacer(" ", "", "\n", "", "\t", "", "\r", "")
 	seen := make(map[string]int)
 	conflicts := make(map[string]int)
+	// The inbox uses a GORM Create. Inspect the actual generated SQL alongside raw writers.
+	statement := processedInsert(t)
+	insert := insertPattern.FindStringSubmatch(statement)
+	conflict := conflictPattern.FindStringSubmatch(statement)
+	if len(insert) != 3 || insert[1] != "infra.processed_event" || ownerPattern.MatchString(insert[2]) || len(conflict) != 2 || spaces.Replace(conflict[1]) != targets[insert[1]] || !strings.Contains(statement, "do nothing") {
+		t.Fatalf("unexpected inbox insert: %s", statement)
+	}
+	seen[insert[1]]++
+	conflicts[insert[1]]++
 	files := token.NewFileSet()
 	err := filepath.WalkDir(filepath.Join("..", ".."), func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
@@ -85,11 +180,18 @@ func TestTechnicalSQLUsesDatabaseServiceOwner(t *testing.T) {
 		if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
 			return nil
 		}
-		file, err := parser.ParseFile(files, path, nil, 0)
+		source, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		file, err := parser.ParseFile(files, path, source, 0)
 		if err != nil {
 			return err
 		}
 		ast.Inspect(file, func(node ast.Node) bool {
+			if call, ok := node.(*ast.CallExpr); ok {
+				inspectORMWriter(t, call, source, files.File(file.Pos()), targets, seen, conflicts)
+			}
 			literal, ok := node.(*ast.BasicLit)
 			if !ok || literal.Kind != token.STRING {
 				return true

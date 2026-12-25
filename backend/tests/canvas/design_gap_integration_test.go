@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/coder/websocket/wsjson"
 	"github.com/google/uuid"
@@ -164,8 +165,8 @@ func TestCanvasSocketAuthorityDoesNotUpgradeSharedProjectLocks(t *testing.T) {
 	release := make(chan struct{})
 	var count atomic.Int32
 	if err := f.db.Callback().Row().Before("gorm:row").Register("test:canvas-authority-barrier", func(query *gorm.DB) {
-		sql := query.Statement.SQL.String()
-		if strings.Contains(sql, "SELECT id AS project_id,org_id,owner_scope_id,revision,status FROM workspace.project") && strings.HasSuffix(sql, " FOR UPDATE") && count.Add(1) == 1 {
+		lock, ok := query.Statement.Clauses["FOR"].Expression.(clause.Locking)
+		if ok && lock.Strength == "UPDATE" && query.Statement.Table == "project" && count.Add(1) == 1 {
 			arrived <- struct{}{}
 			select {
 			case <-release:

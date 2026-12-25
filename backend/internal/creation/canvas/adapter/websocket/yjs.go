@@ -20,7 +20,7 @@ const sceneDownloadTimeout = 150 * time.Second
 
 // WithYjs enables collaboration only when the private runtime is configured.
 func (h *Handler) WithYjs(service *application.YjsService) *Handler { h.yjs = service; return h }
-func (h *Handler) serveYjs(ctx context.Context, request *http.Request, conn *websocket.Conn, id uuid.UUID, join incoming, messages <-chan incoming, syncRequests <-chan struct{}, send func(packet) bool, finish func(string, int), log *slog.Logger) {
+func (h *Handler) serveYjs(ctx context.Context, request *http.Request, conn *websocket.Conn, id uuid.UUID, join incoming, messages, presence <-chan incoming, syncRequests <-chan struct{}, send func(packet) bool, finish func(string, int), log *slog.Logger) {
 	if join.Type != "join" || join.ClientID == uuid.Nil || join.ScopeID == uuid.Nil || join.CSRFToken == "" {
 		send(packet{Type: "error", Status: 422, Code: "invalid_join"})
 		return
@@ -265,16 +265,14 @@ func (h *Handler) serveYjs(ctx context.Context, request *http.Request, conn *web
 				return
 			}
 			h.updatePresence(id, actorID, join.ClientID, presenceWake, nil)
-		case msg := <-messages:
-			if msg.Type == "yjs_presence" {
-				var input presenceInput
-				if !decodeYjsBody(msg.Body, &input) || !h.updatePresence(id, actorID, join.ClientID, presenceWake, &input) {
-					if !send(packet{Type: "error", Status: 422, Code: "invalid_presence"}) {
-						return
-					}
+		case msg := <-presence:
+			var input presenceInput
+			if !decodeYjsBody(msg.Body, &input) || !h.updatePresence(id, actorID, join.ClientID, presenceWake, &input) {
+				if !send(packet{Type: "error", Status: 422, Code: "invalid_presence"}) {
+					return
 				}
-				continue
 			}
+		case msg := <-messages:
 			actor, err := authorize()
 			if err != nil {
 				if !fail(msg.OpID, err) {

@@ -761,7 +761,7 @@ func TestOnboardingConfigurationProjectsFlatSupplierTokenRates(t *testing.T) {
 		Presets []preset `json:"model_presets"`
 	}
 	require.NoError(t, json.Unmarshal(data, &result))
-	require.Len(t, result.Presets, 88)
+	require.Len(t, result.Presets, 91)
 	for index, upstream := range []string{"deepseek-flash", "deepseek-v4-pro", "gpt-6-luna", "gpt-image-2.5-flare", "gpt-image-2.5-sunburst", "doubao-seedance-2-0-mini-260615"} {
 		require.Equal(t, upstream, result.Presets[index].Upstream)
 	}
@@ -884,7 +884,7 @@ FROM catalog.model_price_preset WHERE adapter_key='vercel' AND provider_model_id
 	// onboarding. The verifier records calls without reaching a supplier.
 	mac := testProviderKeyMAC(t)
 	checks := make(map[string]map[string]bool)
-	require.Len(t, generationPresets, 87)
+	require.Len(t, generationPresets, 90)
 	for _, row := range generationPresets {
 		t.Run(row.Adapter+"/"+row.Upstream, func(t *testing.T) {
 			var routeID uuid.UUID

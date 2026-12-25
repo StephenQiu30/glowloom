@@ -151,12 +151,12 @@ func TestModelGatewayPersistsDialogueUsageAndAtomicSettlement(t *testing.T) {
 			sends := 0
 			fault := false
 			callback := "transition-" + id.String()
-			require.NoError(t, database.Callback().Raw().Before("gorm:raw").Register(callback, func(tx *gorm.DB) {
-				if fault && strings.HasPrefix(tx.Statement.SQL.String(), "UPDATE ai.account") {
+			require.NoError(t, database.Callback().Update().Before("gorm:update").Register(callback, func(tx *gorm.DB) {
+				if fault && tx.Statement.Table == "account" {
 					_ = tx.AddError(errors.New("settlement interruption"))
 				}
 			}))
-			t.Cleanup(func() { require.NoError(t, database.Callback().Raw().Remove(callback)) })
+			t.Cleanup(func() { require.NoError(t, database.Callback().Update().Remove(callback)) })
 			runtime := &aigateway.Runtime{DB: database, Provider: rebuiltProvider(func(_ context.Context, d aiapp.Dispatch, _ func(json.RawMessage) error) (ai.Receipt, error) {
 				sends++
 				require.Contains(t, string(d.Call.Raw), "read the scene")

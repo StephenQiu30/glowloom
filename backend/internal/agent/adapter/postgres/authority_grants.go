@@ -116,7 +116,7 @@ func (s *Store) issue(tx *gorm.DB, a domain.Authority, segment uuid.UUID, epoch 
 			},
 			TargetWhere: clause.Where{
 				Exprs: []clause.Expression{
-					clause.Eq{Column: "audience", Value: "agent-business"},
+					clause.Expr{SQL: "audience = 'agent-business'"},
 				},
 			},
 			DoUpdates: clause.AssignmentColumns([]string{"expires_at"}),
