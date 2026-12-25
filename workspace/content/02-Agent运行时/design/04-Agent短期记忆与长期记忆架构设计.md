@@ -291,7 +291,7 @@ $$\text{FinalScore}(q, m) = 0.65 \cdot \text{Sim}(q, m) + 0.25 \cdot \exp\left(-
 
 ### 4.9 制作现场实时摘要（Studio Digest）、变更指纹 Diff 与 Pi-Durable 锚点压缩（2026-12-25 拟议，待评审）
 
-> **来源与状态**：结合 [调研33 · BeefTV v3.0.4 源码调研](../../../archive/legacy-docs/research/33-BeefTV-v3项目级无RAG知识记忆与Intelligence-UI源码调研.md) 与 [设计48 Pi-Native 收口](01-Pi架构与技术选型设计.md#pi-native-core) 拟议，用于解决短剧与画布长周期制作中「做过哪些任务、每场解析与镜头发版到哪一步、刚才谁改了画布、长对话压缩后如何绝不丢失原单与资产 ID」的工程落地问题。
+> **来源与状态**：结合 [调研33 · 项目级无 RAG 知识记忆与 Intelligence UI 架构调研](../../../archive/legacy-docs/research/33-项目级无RAG知识记忆与Intelligence-UI架构调研.md) 与 [设计48 Pi-Native 收口](01-Pi架构与技术选型设计.md#pi-native-core) 拟议，用于解决短剧与画布长周期制作中「做过哪些任务、每场解析与镜头发版到哪一步、刚才谁改了画布、长对话压缩后如何绝不丢失原单与资产 ID」的工程落地问题。
 
 #### 4.9.1 每轮实时制作现场摘要（`<glowloom_studio>`）与变更指纹 Diff（`<canvas_changes>`）
 
