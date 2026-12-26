@@ -22,7 +22,7 @@ env:
 jobs:
   backend:
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 45 || 35 }}
     env:
       GLOWLOOM_TEST_LOG_KAFKA_BROKERS: 127.0.0.1:9092
       GLOWLOOM_TEST_ANALYTICS_DSN: postgres://postgres@127.0.0.1:5432/glowloom_logs_ci?sslmode=disable
@@ -384,14 +384,36 @@ jobs:
             echo "Private storage regressions must run with PostgreSQL and the COS fixture"
             exit 1
           fi
+          # Go applies -timeout to a whole test binary. Only the cross-process
+          # Agent suite needs more than 15 minutes on a hosted runner.
+          boundary=$(go list -race ./tests/agentboundary)
+          packages=$(go list -race ./...)
+          other=()
+          while IFS= read -r pkg; do
+            [[ "$pkg" == "$boundary" ]] || other+=("$pkg")
+          done <<< "$packages"
+
+          run_race_tests() {
+            local log=$1
+            shift
+            GLOWLOOM_TEST_OBJECT_STORAGE=1 go test -race -count=1 -json "$@" | tee "$log" | jq -rj '
+              select(.Action=="output" or .Action=="build-output") | .Output // empty
+            '
+          }
           race_log="$RUNNER_TEMP/backend-race.jsonl"
-          GLOWLOOM_TEST_OBJECT_STORAGE=1 go test -race -count=1 -timeout=15m -json ./... | tee "$race_log" | jq -rj '
-            select(.Action=="output" or .Action=="build-output") | .Output // empty
-          '
+          boundary_log="$RUNNER_TEMP/agentboundary-race.jsonl"
+          run_race_tests "$boundary_log" -timeout=25m "$boundary" &
+          boundary_pid=$!
+          status=0
+          run_race_tests "$race_log" -timeout=15m "${other[@]}" || status=1
+          wait "$boundary_pid" || status=1
+          if (( status != 0 )); then exit "$status"; fi
           jq -es '
             [.[] | select((.Package // "") | endswith("/tests/aigateway"))] as $ai
             | any($ai[]; .Action=="pass" and .Test!=null)
               and all($ai[]; .Action!="skip")
+              and any(.[]; .Action=="pass" and .Test=="TestTenShotProductionAndFourEdits")
+              and any(.[]; .Action=="pass" and .Test=="TestPublicSelectedDraftProductionThroughPiAndTemporal")
               and any(.[]; .Action=="pass" and .Test=="TestEditorUploadRecoveryIsPrivateAndReauthorized")
               and any(.[]; .Action=="pass" and .Test=="TestLegacyBibleLocationPreservesLongNameHashAndDraftReference")
               and any(.[]; .Action=="pass" and .Test=="TestKafkaRequestLookupAfterIndexRecovery")
@@ -399,8 +421,8 @@ jobs:
               and any(.[]; .Action=="pass" and .Test=="TestProjectEvidenceHTTPResolvesOnlyCurrentProjectSources")
               and any(.[]; .Action=="pass" and .Test=="TestProjectTextPublishesLocatedEvidenceAndExpiresReceipts")
               and any(.[]; .Action=="pass" and .Test=="TestProjectTextWithdrawalFiltersAgentHistoryAndLiveEvents")
-          ' "$race_log" > /dev/null || {
-            echo "Required AI core, project evidence and private source regressions must pass with their integration fixtures"
+          ' "$race_log" "$boundary_log" > /dev/null || {
+            echo "Required AI core, Agent production, project evidence and private source regressions must pass with their integration fixtures"
             exit 1
           }
 
