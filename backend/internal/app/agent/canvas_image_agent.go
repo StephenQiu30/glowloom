@@ -30,13 +30,13 @@ func NewCanvasImageAgent(db *gorm.DB, authority CanvasGrantProjectClient) http.H
 		if err != nil {
 			return domain.CanvasImageTarget{}, err
 		}
-		return resolveCanvasImage(grant, call, receipt)
+		return ResolveCanvasImageTarget(grant, call, receipt)
 	})
 }
 
-// Resolve only one directed text → draft edge. Neither a media ref nor a
-// model-supplied node ID can select the target of the next quotation.
-func resolveCanvasImage(grant domain.Grant, call domain.CallIdentity, receipt domain.CallReceipt) (domain.CanvasImageTarget, error) {
+// ResolveCanvasImageTarget binds a completed MCP receipt to its grant and call.
+// Only one directed text → draft edge can select a quotation target.
+func ResolveCanvasImageTarget(grant domain.Grant, call domain.CallIdentity, receipt domain.CallReceipt) (domain.CanvasImageTarget, error) {
 	var empty domain.CanvasImageTarget
 	if grant.Scope.CanvasID == nil || receipt.RootRunID != grant.RootRunID || receipt.SubmissionID != grant.SubmissionID || receipt.Call != call ||
 		receipt.Kind != "tool" || receipt.Name != canvasMCPCreateSceneTool || receipt.Status != domain.CallStatusCompleted || receipt.ReceiptID == uuid.Nil || receipt.CostMicros != 0 {

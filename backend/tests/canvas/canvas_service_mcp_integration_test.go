@@ -355,53 +355,9 @@ func runCanvasMCP(t *testing.T, localModel bool) {
 		return
 	}
 	if os.Getenv("GLOWLOOM_TEST_CANVAS_AGENT_LOOP") == "1" {
-		runCtx, stop := context.WithTimeout(ctx, 30*time.Second)
-		defer stop()
-		command := exec.CommandContext(runCtx, "pnpm", "test", "--runTestsByPath", "tests/pi-runtime.test.ts", "-t", "calls the isolated Canvas MCP")
-		command.Dir = "../../../agent"
-		command.Env = append(os.Environ(),
-			"GLOWLOOM_TEST_INDEPENDENT_CANVAS_ORIGIN="+server.URL,
-			"GLOWLOOM_TEST_INDEPENDENT_CANVAS_BUSINESS="+backendHTTP.URL,
-			"GLOWLOOM_TEST_INDEPENDENT_CANVAS_RUN="+admission.RootRunID.String(),
-			"GLOWLOOM_TEST_INDEPENDENT_CANVAS_TOKEN="+businessToken,
-		)
-		// The editor must read control frames while Pi runs. Multiple ordered
-		// commits can arrive in one delta when the subscriber catches up.
 		require.NoError(t, lateSocket.CloseNow())
-		var packets []performancePacket
-		var readErr error
-		readDone := make(chan struct{})
-		go func() {
-			defer close(readDone)
-			for n := 0; n < 2; {
-				packet, _, _, err := readPerformancePacket(runCtx, socket, "yjs_delta")
-				if err != nil || packet.Delta == nil || len(packet.Delta.Updates) == 0 {
-					readErr = err
-					return
-				}
-				packets = append(packets, packet)
-				n += len(packet.Delta.Updates)
-			}
-		}()
-		output, err := command.CombinedOutput()
-		if err != nil {
-			stop()
-		}
-		<-readDone
-		require.NoError(t, err, "%s", output)
-		t.Logf("Pi runtime: %s", output)
-		require.NoError(t, readErr)
-		expected := []string{"Pi 环路节点", "在原卡续写第二镜"}
-		seen := 0
-		for _, packet := range packets {
-			for _, change := range packet.Delta.Updates {
-				require.Less(t, seen, len(expected))
-				require.Equal(t, lateJoin.State.CommitSeq+canvasapp.Revision(seen+1), change.CommitSeq)
-				require.Contains(t, string(change.Document), expected[seen])
-				seen++
-			}
-		}
-		require.Equal(t, len(expected), seen, "both Pi edits must reach the live editor")
+		runPi := canvasPiRunner(server.URL, backendHTTP.URL, admission.RootRunID, businessToken)
+		verifyPiEdits(t, socket, lateJoin.State.CommitSeq, "Pi 环路节点", runPi)
 		appended, err := canvasapp.NewService(canvasStore(db)).Get(ctx, actor, canvasID)
 		require.NoError(t, err)
 		require.Len(t, appended.Nodes, 2)
@@ -418,7 +374,11 @@ func runCanvasMCP(t *testing.T, localModel bool) {
 			require.Equal(t, first.Y, node.Y)
 		}
 	}
-	checkCanvasBatchLayout(t, toolSession, canvasapp.NewService(canvasStore(db)), actor, canvasID)
+	editor := canvasapp.NewService(canvasStore(db))
+	checkCanvasBatchLayout(t, toolSession, editor, actor, canvasID)
+	t.Run("image_drafts", func(t *testing.T) {
+		checkCanvasImageDrafts(t, toolSession, editor, actor, canvasID)
+	})
 	require.NoError(t, db.Exec(`UPDATE agent_business.execution_grant SET expires_at=now()-interval '1 second' WHERE grant_id=?`, credential.GrantID).Error)
 	reissued, err := boundary.IssueCanvasGrant(ctx, admission.RootRunID)
 	require.NoError(t, err)

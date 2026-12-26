@@ -38,7 +38,7 @@ func TestCanvasAgentVersionIdentityRetryAndTerminalTask(t *testing.T) {
 		return target, nil
 	})
 	request := func(method, path, body string, change func(http.Header)) *httptest.ResponseRecorder {
-		r := httptest.NewRequest(method, "http://canvas:4410"+path, strings.NewReader(body))
+		r := httptest.NewRequestWithContext(t.Context(), method, "http://canvas:4410"+path, strings.NewReader(body))
 		r.Header.Set("Authorization", "Bearer "+grant.GrantID.String())
 		r.Header.Set("A2A-Version", "1.0")
 		r.Header.Set("A2A-Extensions", "https://glowloom.dev/extensions/canvas-image-target/v1")

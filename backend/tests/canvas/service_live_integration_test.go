@@ -124,18 +124,7 @@ func TestIndependentCanvasDatabaseWritesAndDeliversYjs(t *testing.T) {
 	live.Register(ctx, api)
 	canvaswire.RegisterIndependentLocation(api, origin, store, authority)
 	router.Any("/internal/canvas-mcp", gin.WrapH(agentwire.NewIndependentCanvasMCP(db, authority, runtime, live.Notify)))
-	runPi := func(callCtx context.Context, title string) ([]byte, error) {
-		command := exec.CommandContext(callCtx, "pnpm", "test", "--runTestsByPath", "tests/pi-runtime.test.ts", "-t", "calls the isolated Canvas MCP")
-		command.Dir = "../../../agent"
-		command.Env = append(os.Environ(),
-			"GLOWLOOM_TEST_INDEPENDENT_CANVAS_ORIGIN="+origin,
-			"GLOWLOOM_TEST_INDEPENDENT_CANVAS_BUSINESS="+businessHTTP.URL,
-			"GLOWLOOM_TEST_INDEPENDENT_CANVAS_RUN="+run.RootRunID.String(),
-			"GLOWLOOM_TEST_INDEPENDENT_CANVAS_TOKEN="+businessToken,
-			"GLOWLOOM_TEST_INDEPENDENT_CANVAS_TITLE="+title,
-		)
-		return command.CombinedOutput()
-	}
+	runPi := canvasPiRunner(origin, businessHTTP.URL, run.RootRunID, businessToken)
 	browser := os.Getenv("GLOWLOOM_TEST_CANVAS_BROWSER_EXE")
 	if browser != "" {
 		vite, err := url.Parse(os.Getenv("GLOWLOOM_TEST_CANVAS_BROWSER_VITE"))
@@ -202,11 +191,7 @@ func TestIndependentCanvasDatabaseWritesAndDeliversYjs(t *testing.T) {
 	require.NoError(t, backendDB.Raw(`SELECT basis FROM workspace.project_activity WHERE project_id=?`, project.ID).Row().Scan(&activity))
 	require.Equal(t, "content", activity)
 	if browser == "" && os.Getenv("GLOWLOOM_TEST_CANVAS_AGENT_LOOP") == "1" {
-		output, err := runPi(ctx, "浏览器实时验收节点")
-		require.NoError(t, err, "%s", output)
-		delta, _, _, err := readPerformancePacket(ctx, socket, "yjs_delta")
-		require.NoError(t, err)
-		require.Contains(t, string(delta.Delta.Updates[0].Document), "浏览器实时验收节点")
+		verifyPiEdits(t, socket, delta.Delta.Updates[0].CommitSeq, "浏览器实时验收节点", runPi)
 	}
 
 	if browser != "" {
@@ -266,6 +251,63 @@ func dialCanvasService(ctx context.Context, t *testing.T, address string, header
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = socket.CloseNow() })
 	return socket
+}
+
+func canvasPiRunner(origin, business string, run uuid.UUID, token string) func(context.Context, string) ([]byte, error) {
+	return func(ctx context.Context, title string) ([]byte, error) {
+		command := exec.CommandContext(ctx, "pnpm", "test", "--runTestsByPath", "tests/pi-runtime.test.ts", "-t", "calls the isolated Canvas MCP")
+		command.Dir = "../../../agent"
+		command.Env = append(os.Environ(),
+			"GLOWLOOM_TEST_INDEPENDENT_CANVAS_ORIGIN="+origin,
+			"GLOWLOOM_TEST_INDEPENDENT_CANVAS_BUSINESS="+business,
+			"GLOWLOOM_TEST_INDEPENDENT_CANVAS_RUN="+run.String(),
+			"GLOWLOOM_TEST_INDEPENDENT_CANVAS_TOKEN="+token,
+			"GLOWLOOM_TEST_INDEPENDENT_CANVAS_TITLE="+title,
+		)
+		return command.CombinedOutput()
+	}
+}
+
+// Pi creates a card, then edits it. Keep reading control frames during startup
+// and consume both commits, even when the transport batches them in one delta.
+func verifyPiEdits(t *testing.T, socket *websocket.Conn, previous canvasapp.Revision, title string, run func(context.Context, string) ([]byte, error)) {
+	t.Helper()
+	ctx, stop := context.WithTimeout(t.Context(), 30*time.Second)
+	defer stop()
+	expected := []string{title, "在原卡续写第二镜"}
+	var packets []performancePacket
+	var readErr error
+	readDone := make(chan struct{})
+	go func() {
+		defer close(readDone)
+		for n := 0; n < len(expected); {
+			packet, _, _, err := readPerformancePacket(ctx, socket, "yjs_delta")
+			if err != nil || packet.Delta == nil || len(packet.Delta.Updates) == 0 {
+				readErr = err
+				return
+			}
+			packets = append(packets, packet)
+			n += len(packet.Delta.Updates)
+		}
+	}()
+	output, err := run(ctx, title)
+	if err != nil {
+		stop()
+	}
+	<-readDone
+	require.NoError(t, err, "%s", output)
+	t.Logf("Pi runtime: %s", output)
+	require.NoError(t, readErr)
+	seen := 0
+	for _, packet := range packets {
+		for _, change := range packet.Delta.Updates {
+			require.Less(t, seen, len(expected))
+			require.Equal(t, previous+canvasapp.Revision(seen+1), change.CommitSeq)
+			require.Contains(t, string(change.Document), expected[seen])
+			seen++
+		}
+	}
+	require.Equal(t, len(expected), seen, "both Pi edits must reach the live editor")
 }
 
 func verifyIndependentMCPUpdateAndDelete(t *testing.T, origin string, business *agentwire.Boundary, run uuid.UUID, lifecycle *canvaswire.LifecycleClient, document, node uuid.UUID, socket *websocket.Conn) {

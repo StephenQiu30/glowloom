@@ -86,6 +86,10 @@ func TestSingleImageLimitWithExplicitProductionSkill(t *testing.T) {
 	}
 	raw, err := json.Marshal(proposal.Candidate)
 	require.NoError(t, err)
+	// A quote outside a canvas must not pin an unrelated draft.
+	var candidate map[string]json.RawMessage
+	decode(t, raw, &candidate)
+	require.NotContains(t, candidate, "node_id")
 	decode(t, raw, &id)
 	require.NotEqual(t, uuid.Nil, id.ID)
 	decision := domain.DecisionInput{RequestID: uuid.New(), Action: "approve", ExpectedAuthorizationRevision: proposal.AuthorizationRevision, ProposalID: uuid.MustParse(proposal.ProposalId), CandidateHash: proposal.CandidateHash}

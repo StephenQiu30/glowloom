@@ -15,6 +15,7 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
 )
 
+// The agent card advertises the internal A2A endpoint for Canvas target resolution.
 const (
 	CanvasAgentCardPath = "/.well-known/agent-card.json"
 	CanvasAgentPath     = "/internal/canvas-a2a"
