@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -21,6 +22,50 @@ import (
 	gwdomain "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
 	agentpb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/agentcontract"
 )
+
+func TestDirectCreationExclusionsAreAlwaysAnArray(t *testing.T) {
+	operationID := uuid.NewString()
+	for _, tc := range []struct {
+		name    string
+		action  agentpb.DirectCreationAction
+		exclude []string
+		want    []string
+	}{
+		{"quote", agentpb.DirectCreationQuote, nil, []string{}},
+		{"confirm", agentpb.DirectCreationConfirm, nil, []string{}},
+		{"batch quote", agentpb.DirectCreationBatchQuote, nil, []string{}},
+		{"batch confirm", agentpb.DirectCreationBatchConfirm, []string{operationID}, []string{operationID}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var body struct {
+					Excluded []string `json:"excluded_operation_ids"`
+				}
+				if r.Method != http.MethodPost || r.URL.Path != "/internal/agent/direct-creations" {
+					http.NotFound(w, r)
+					return
+				}
+				if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Excluded == nil {
+					w.WriteHeader(http.StatusUnprocessableEntity)
+					_, _ = io.WriteString(w, `{"status_code":422,"problem_code":"invalid_request"}`)
+					return
+				}
+				if !slices.Equal(body.Excluded, tc.want) {
+					t.Errorf("got exclusions %v, want %v", body.Excluded, tc.want)
+				}
+				_, _ = io.WriteString(w, `{"status_code":200}`)
+			}))
+			defer srv.Close()
+			client, err := runtimeclient.New(srv.URL, strings.Repeat("k", 40))
+			require.NoError(t, err)
+			result, err := client.AdmitDirectCreation(t.Context(), &agentpb.DirectCreationRequest{
+				Action: tc.action, IdempotencyKey: uuid.NewString(), ExcludedOperationIDs: tc.exclude,
+			})
+			require.NoError(t, err)
+			require.Equal(t, int32(http.StatusOK), result.StatusCode)
+		})
+	}
+}
 
 func TestHTTPAndSSERuntimeAndGatewayClient(t *testing.T) {
 	token := strings.Repeat("k", 40)

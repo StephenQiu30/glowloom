@@ -172,11 +172,16 @@ func (c *RuntimeClient) AdmitDirectCreation(ctx context.Context, command *contra
 	}
 	callCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
+	// Agent accepts an array for all four actions and rejects JSON null.
+	excluded := command.ExcludedOperationIDs
+	if excluded == nil {
+		excluded = []string{}
+	}
 	body := map[string]any{
 		"action":                 int32(command.Action),
 		"idempotency_key":        command.IdempotencyKey,
 		"operation_id":           command.OperationID,
-		"excluded_operation_ids": command.ExcludedOperationIDs,
+		"excluded_operation_ids": excluded,
 		"quote_items_json":       string(command.QuoteItemsJSON),
 	}
 	if actor := command.Actor; actor != nil {
