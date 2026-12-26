@@ -53,7 +53,7 @@ async function runtimeRpc(
           : {},
       };
     } else {
-      url = `http://${server.httpAddress}/internal/agent/runs/${encodeURIComponent(String(request.run_id))}/decisions`;
+      url = `http://${server.httpAddress}/internal/agent/runs/${encodeURIComponent(String(request.run_id))}/commands`;
       body = {
         actor_id: id.actor_id,
         org_id: id.org_id,
