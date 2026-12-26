@@ -43,6 +43,24 @@ func TestSchemaInitializesEmptyDatabaseAndRejectsReplay(t *testing.T) {
 	if _, err := tx.ExecContext(ctx, string(schema)); err != nil {
 		t.Fatalf("initialize empty database from schema.sql: %v", err)
 	}
+	var duplicates string
+	if err := tx.QueryRowContext(ctx, `
+		SELECT coalesce(string_agg(names, ', '), '') FROM (
+			SELECT string_agg(i.indexrelid::regclass::text, ', ' ORDER BY i.indexrelid) AS names
+			FROM pg_index i
+			JOIN pg_class c ON c.oid = i.indexrelid
+			JOIN pg_namespace n ON n.oid = c.relnamespace
+			WHERE n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
+			  AND NOT i.indisunique AND NOT i.indisexclusion
+			GROUP BY i.indrelid, c.relam, c.reloptions, c.reltablespace, i.indnkeyatts,
+			         i.indkey, i.indclass, i.indcollation, i.indoption, i.indpred::text, i.indexprs::text
+			HAVING count(*) > 1
+		) redundant`).Scan(&duplicates); err != nil {
+		t.Fatal(err)
+	}
+	if duplicates != "" {
+		t.Errorf("duplicate indexes in initial schema: %s", duplicates)
+	}
 	for _, parent := range []string{"audit.audit_log", "infra.outbox", "operation.provider_call"} {
 		var count int
 		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM pg_inherits WHERE inhparent = $1::regclass`, parent).Scan(&count); err != nil || count != 5 {

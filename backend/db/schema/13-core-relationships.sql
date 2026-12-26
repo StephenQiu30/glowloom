@@ -1041,8 +1041,6 @@ CREATE INDEX ix_operation_event_op ON operation.operation_event USING btree (ope
 
 CREATE INDEX ix_operation_inflight ON operation.operation USING btree (status, started_at) WHERE (status = ANY (ARRAY['submitting'::text, 'submitted'::text, 'unknown'::text, 'reconciling'::text, 'manual'::text, 'ingesting'::text]));
 
-CREATE INDEX ix_operation_live_batch_status ON operation.operation USING btree (batch_id, status) WHERE ((batch_id IS NOT NULL) AND (NOT is_delete));
-
 CREATE INDEX ix_operation_output_project_media ON operation.operation_output USING btree (project_id, media_asset_id) WHERE ((media_asset_id IS NOT NULL) AND (NOT is_delete));
 
 CREATE INDEX ix_operation_project_status ON operation.operation USING btree (project_id, status, create_time DESC);
