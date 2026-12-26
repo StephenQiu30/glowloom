@@ -67,6 +67,7 @@ export function StudioReferences({
   compact = false,
   libraryOnly = false,
   mention,
+  slot,
 }: {
   owner?: ReferenceOwner;
   value: PersonalReferenceItem[];
@@ -75,6 +76,7 @@ export function StudioReferences({
   onAuthenticate?: () => void;
   compact?: boolean;
   libraryOnly?: boolean;
+  slot?: { kind: "image" | "video"; trigger: React.ReactElement };
   mention?: { open: boolean; onOpenChange: (open: boolean) => void };
 }) {
   const [open, setOpen] = useState<"upload" | "library" | "link" | null>(null);
@@ -87,6 +89,8 @@ export function StudioReferences({
     else setOpen(action);
   }
   function add(items: PersonalReferenceItem[]) {
+    if (slot && items.some((item) => item.kind !== slot.kind))
+      throw new Error("素材类型不匹配，请重新选择。");
     const merged = [
       ...new Map([...value, ...items].map((i) => [i.id, i])).values(),
     ];
@@ -189,7 +193,9 @@ export function StudioReferences({
         ) : (
           <div className="relative flex flex-col">
             <DropdownMenu>
-              <DropdownMenuTrigger asChild>{trigger}</DropdownMenuTrigger>
+              <DropdownMenuTrigger asChild>
+                {slot?.trigger ?? trigger}
+              </DropdownMenuTrigger>
               <DropdownMenuContent align="start">
                 <DropdownMenuGroup>
                   <DropdownMenuItem onSelect={() => choose("upload")}>
@@ -200,10 +206,12 @@ export function StudioReferences({
                     <FolderOpen />
                     资产库
                   </DropdownMenuItem>
-                  <DropdownMenuItem onSelect={() => choose("link")}>
-                    <Link2 />
-                    视频链接上传
-                  </DropdownMenuItem>
+                  {slot?.kind !== "image" && (
+                    <DropdownMenuItem onSelect={() => choose("link")}>
+                      <Link2 />
+                      视频链接上传
+                    </DropdownMenuItem>
+                  )}
                 </DropdownMenuGroup>
               </DropdownMenuContent>
             </DropdownMenu>
@@ -271,24 +279,31 @@ export function StudioReferences({
       {open === "library" && owner && (
         <PersonalLibraryPicker
           owner={owner}
-          maxSelection={90}
+          allowedKinds={slot ? [slot.kind] : undefined}
+          maxSelection={slot ? 1 : 90}
           onClose={() => setOpen(null)}
           onSelect={add}
         />
       )}
       {open === "upload" && owner && (
         <UploadDialog
-          acceptedExtensions={[
-            "png",
-            "jpg",
-            "jpeg",
-            "webp",
-            "mp4",
-            "mov",
-            "webm",
-            "txt",
-            "docx",
-          ]}
+          acceptedExtensions={
+            slot
+              ? slot.kind === "image"
+                ? ["png", "jpg", "jpeg", "webp"]
+                : ["mp4", "mov", "webm"]
+              : [
+                  "png",
+                  "jpg",
+                  "jpeg",
+                  "webp",
+                  "mp4",
+                  "mov",
+                  "webm",
+                  "txt",
+                  "docx",
+                ]
+          }
           onClose={() => setOpen(null)}
           onUploaded={uploaded}
           destinationLabel="个人参考素材"

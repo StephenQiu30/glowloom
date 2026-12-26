@@ -1,4 +1,5 @@
 "use client";
+import { DramaStart, createDramaStartNode } from "./drama-start";
 import { isTeamManager } from "@/components/teams/team-labels";
 import {
   memo,
@@ -774,6 +775,34 @@ function CollaborativeEditor({
           className="canvas-editor-host size-full"
           inert={conversationOpen && isMobile}
         >
+          {dramaView === "canvas" &&
+            !graph.nodes.length &&
+            view.connected &&
+            view.writable &&
+            !view.migration && (
+              <DramaStart
+                onCreate={(type, title, prompt) => {
+                  const { document, connected, writable, migration } =
+                    client.getSnapshot();
+                  if (
+                    !document ||
+                    !connected ||
+                    !writable ||
+                    migration ||
+                    document.nodes.length
+                  )
+                    return;
+                  const node = createDramaStartNode(type, title, prompt);
+                  client.change({ ...document, nodes: [node] }, true);
+                  setSceneFocus({
+                    base: initialNodeID,
+                    nodeID: node.id,
+                    focusRequest: crypto.randomUUID(),
+                    createdNodeIDs: [node.id],
+                  });
+                }}
+              />
+            )}
           <CanvasPage
             documentIntegration={{
               plugins,

@@ -1,3 +1,4 @@
+import { mockPreview, videoMetadata } from "../../short-drama/video-preview";
 import { useEffect, useState, type ReactNode } from "react";
 import {
   act,
@@ -749,7 +750,7 @@ it("显式创建短剧，未知结果重试保持原命令和幂等键", async (
   fireEvent.click(await screen.findByRole("button", { name: "重试原操作" }));
   await waitFor(() =>
     expect(state.push).toHaveBeenCalledWith(
-      `/canvas?project_id=${task.project_id}&canvas_id=${task.id}`,
+      `/short-drama/${task.project_id}?tab=assets&view=canvas`,
     ),
   );
   expect(state.createAsset.mock.calls[0][0]).toEqual({
@@ -1339,7 +1340,7 @@ it("默认新建直接创建当前空间项目与主画布，不依赖已有项�
   fireEvent.click(screen.getByRole("button", { name: "新建短剧画布" }));
   await waitFor(() =>
     expect(state.push).toHaveBeenCalledWith(
-      `/canvas?project_id=${task.project_id}&canvas_id=${task.id}`,
+      `/short-drama/${task.project_id}?tab=assets&view=canvas`,
     ),
   );
   expect(state.createAsset).toHaveBeenCalledWith(
@@ -1382,7 +1383,7 @@ it("短剧工作室仅读取最近短剧，并使用真实短剧画布创建合�
   );
   await waitFor(() =>
     expect(state.push).toHaveBeenCalledWith(
-      `/canvas?project_id=${task.project_id}&canvas_id=${task.id}`,
+      `/short-drama/${task.project_id}?tab=assets&view=canvas`,
     ),
   );
   expect(state.createAsset).toHaveBeenCalledWith(
@@ -1399,7 +1400,7 @@ it("游客可切换短剧入口，打开登录时不查询或创建私人项目"
   expect(
     screen.getByRole("tab", { name: "剧本创作" }).getAttribute("aria-selected"),
   ).toBe("true");
-  fireEvent.mouseDown(screen.getByRole("tab", { name: "转绘" }), {
+  fireEvent.mouseDown(screen.getByRole("tab", { name: "一键出海/复刻" }), {
     button: 0,
   });
   const redraw = await screen.findByRole("button", { name: "开始转绘" });
@@ -1407,17 +1408,26 @@ it("游客可切换短剧入口，打开登录时不查询或创建私人项目"
   fireEvent.click(redraw);
   expect(state.login).not.toHaveBeenCalled();
   const source = screen
-    .getByRole("tabpanel", { name: "转绘" })
+    .getByRole("tabpanel", { name: "一键出海/复刻" })
     .querySelector<HTMLInputElement>('input[type="file"]');
   expect(source).not.toBeNull();
-  fireEvent.change(source!, {
-    target: {
-      files: [new File(["fixture video"], "source.mp4", { type: "video/mp4" })],
-    },
-  });
-  expect(redraw.hasAttribute("disabled")).toBe(false);
-  fireEvent.click(redraw);
-  expect(state.login).toHaveBeenCalledTimes(1);
+  const restore = mockPreview();
+  try {
+    fireEvent.change(source!, {
+      target: {
+        files: [
+          new File(["fixture video"], "source.mp4", { type: "video/mp4" }),
+        ],
+      },
+    });
+    expect(redraw.hasAttribute("disabled")).toBe(true);
+    videoMetadata(6);
+    expect(redraw.hasAttribute("disabled")).toBe(false);
+    fireEvent.click(redraw);
+    expect(state.login).toHaveBeenCalledTimes(1);
+  } finally {
+    restore();
+  }
   expect(state.canvases).not.toHaveBeenCalled();
   expect(state.templates).not.toHaveBeenCalled();
   expect(state.createAsset).not.toHaveBeenCalled();

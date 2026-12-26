@@ -236,6 +236,7 @@
   }
 }
 
+.commerceComposer[data-slot="card"],
 .createComposer[data-slot="card"],
 .uploadComposer[data-slot="card"] {
   background: linear-gradient(
@@ -289,4 +290,10 @@
   border-radius: 50%;
   background: color-mix(in oklab, var(--card), var(--foreground) 18%);
   color: var(--foreground);
+}
+.commerceComposer > [data-slot="card-content"] {
+  @container (min-width: 48rem) {
+    grid-template-columns: 338px minmax(0, 1fr);
+    column-gap: 26px;
+  }
 }

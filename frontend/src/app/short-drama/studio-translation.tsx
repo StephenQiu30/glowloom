@@ -2,7 +2,7 @@ import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { OptionSelect } from "@/components/ui/option-select";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import type { Translation } from "./studio-input";
-const names: Record<string, string> = {
+export const languageNames: Record<string, string> = {
   zh: "中文",
   en: "英语",
   ja: "日语",
@@ -62,7 +62,7 @@ export function TranslationFields({
         >
           {["zh", "en"].map((code) => (
             <ToggleGroupItem key={code} value={code}>
-              {names[code]}
+              {languageNames[code]}
             </ToggleGroupItem>
           ))}
         </ToggleGroup>
@@ -74,7 +74,7 @@ export function TranslationFields({
           disabled={disabled}
           value={value.target}
           onValueChange={(target) => onChange({ ...value, target })}
-          options={Object.entries(names)
+          options={Object.entries(languageNames)
             .filter(([lang]) => lang !== value.source)
             .map(([value, label]) => ({ value, label }))}
         />

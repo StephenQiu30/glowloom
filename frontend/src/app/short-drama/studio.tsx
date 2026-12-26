@@ -8,7 +8,7 @@ import {
   Upload,
   Sparkles,
   ShoppingCart,
-  Video,
+  Copy,
 } from "lucide-react";
 import { AssetCanvasList } from "@/components/assets/asset-canvas-list";
 import { AssetCreateProject } from "@/components/projects/asset-create-project";
@@ -21,6 +21,7 @@ import { Button } from "@/components/ui/button";
 import { TabsContent, TabsTrigger, Tabs, TabsList } from "@/components/ui/tabs";
 
 import { StudioComposer, type StudioPromptHandle } from "./studio-composer";
+import { CommerceTemplates } from "./studio-commerce";
 import { StudioFeatured } from "./studio-featured";
 import recentStyles from "@/components/assets/recent-projects.module.css";
 import { ContentState } from "@/components/layout/content-state";
@@ -33,7 +34,7 @@ import { persistStudioInput } from "./studio-handoff";
 const modes = [
   { id: "upload", label: "上传剧本", icon: Upload },
   { id: "create", label: "剧本创作", icon: Sparkles },
-  { id: "redraw", label: "一键出海/复刻", icon: Video },
+  { id: "redraw", label: "一键出海/复刻", icon: Copy },
   { id: "commerce", label: "电商短剧", icon: ShoppingCart },
 ] as const;
 
@@ -162,7 +163,7 @@ function StudioWorkspace() {
         )}
       </StudioEntry>
 
-      {!readOnly && (
+      {!readOnly && mode !== "commerce" && (
         <StudioHighlights
           onMode={selectMode}
           onCanvas={() => (session ? setCreating("canvas") : login())}
@@ -217,7 +218,14 @@ function StudioWorkspace() {
           </div>
         )}
       </section>
-      <StudioFeatured onUse={selectMode} disabled={createDisabled} />
+      {mode === "commerce" ? (
+        <CommerceTemplates
+          disabled={createDisabled}
+          onUse={(prompt) => selectMode("commerce", prompt)}
+        />
+      ) : (
+        <StudioFeatured onUse={selectMode} disabled={createDisabled} />
+      )}
       {!readOnly && creating && (
         <AssetCreateProject
           kind="short_drama"

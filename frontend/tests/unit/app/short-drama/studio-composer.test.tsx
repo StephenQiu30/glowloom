@@ -1,3 +1,4 @@
+import { mockPreview, videoMetadata } from "./video-preview";
 import {
   cleanup,
   fireEvent,
@@ -44,7 +45,7 @@ it("500字计价单位不成为创作输入上限，添加推荐后保留已有�
 it.each([
   ["create", "开始创作"],
   ["upload", "开始创作"],
-  ["redraw", "创建翻译项目"],
+  ["redraw", "开始转绘"],
 ] as const)("%s没有必要输入时不启动项目创建或生成", (mode, label) => {
   const onStart = mockFn();
   render(<StudioComposer mode={mode} disabled={false} onStart={onStart} />);
@@ -80,33 +81,6 @@ it("剧本文本忽略纯空白，提交时保留纯文本分行", async () => {
   });
 });
 
-function videoMetadata(duration: number) {
-  const element = screen.getByLabelText("预览源视频");
-  Object.defineProperty(element, "duration", {
-    configurable: true,
-    value: duration,
-  });
-  fireEvent.loadedMetadata(element);
-}
-function mockPreview() {
-  const create = Object.getOwnPropertyDescriptor(URL, "createObjectURL");
-  const revoke = Object.getOwnPropertyDescriptor(URL, "revokeObjectURL");
-  Object.defineProperty(URL, "createObjectURL", {
-    configurable: true,
-    value: jest.fn(() => "blob:preview"),
-  });
-  Object.defineProperty(URL, "revokeObjectURL", {
-    configurable: true,
-    value: jest.fn(),
-  });
-  return () => {
-    cleanup();
-    if (create) Object.defineProperty(URL, "createObjectURL", create);
-    else Reflect.deleteProperty(URL, "createObjectURL");
-    if (revoke) Object.defineProperty(URL, "revokeObjectURL", revoke);
-    else Reflect.deleteProperty(URL, "revokeObjectURL");
-  };
-}
 it("转绘拒绝错误格式，移除已选视频后重新禁止开始", () => {
   const onStart = mockFn();
   const view = render(
@@ -262,6 +236,8 @@ it("翻译与转绘共用源文件，切换原片语言避开同语种并隔离�
     target: { files: [file] },
   });
   videoMetadata(6);
+  fireEvent.click(screen.getByRole("radio", { name: "翻译" }));
+  fireEvent.click(screen.getByRole("button", { name: "中文 → 英语" }));
   fireEvent.click(screen.getByRole("radio", { name: "英语" }));
   fireEvent.click(screen.getByRole("radio", { name: "转绘" }));
   fireEvent.click(screen.getByRole("radio", { name: "翻译" }));
@@ -377,4 +353,24 @@ it("出海市场、滑杆与自定义集数同步，空集数阻止建项", asyn
       settings: expect.objectContaining({ market: "海外", episodes: 12 }),
     }),
   );
+});
+
+it("电商复刻允许视频链接，商品只提供设备和资产库", async () => {
+  render(
+    <StudioComposer mode="commerce" disabled={false} onStart={jest.fn()} />,
+  );
+  fireEvent.keyDown(screen.getByRole("button", { name: "选择复刻视频" }), {
+    key: "Enter",
+  });
+  expect(
+    await screen.findByRole("menuitem", { name: "视频链接上传" }),
+  ).toBeTruthy();
+  fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+  fireEvent.keyDown(screen.getByRole("button", { name: "选择商品" }), {
+    key: "Enter",
+  });
+  expect(
+    await screen.findByRole("menuitem", { name: "从设备上传" }),
+  ).toBeTruthy();
+  expect(screen.queryByRole("menuitem", { name: "视频链接上传" })).toBeNull();
 });

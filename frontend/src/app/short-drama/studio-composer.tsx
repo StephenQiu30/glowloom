@@ -12,7 +12,8 @@ import {
   Blend,
   Proportions,
   BookOpen,
-  FileText,
+  Globe,
+  Info,
   Frame,
   Paintbrush,
   PenLine,
@@ -74,7 +75,7 @@ import {
   StudioPicker,
   type StudioChoice,
 } from "./studio-pickers";
-import { TranslationFields } from "./studio-translation";
+import { languageNames, TranslationFields } from "./studio-translation";
 import { commerceHooks, studioTopics, topicPrompt } from "./studio-catalog";
 import type { StudioMode } from "./studio-input";
 import { redrawMarkets, type StudioInput } from "./studio-input";
@@ -170,7 +171,7 @@ function nearestPreset(count: number) {
     0,
   );
 }
-const suggestion = "写一部都市短剧：一位钟表匠收到了一封来自明天的信。";
+const scriptSuggestion = "写一部都市短剧：一位钟表匠收到了一封来自明天的信。";
 
 export function StudioComposer({
   mode,
@@ -220,11 +221,14 @@ export function StudioComposer({
   const styleTrigger = useRef<HTMLButtonElement>(null);
   const commerce = mode === "commerce";
   const creative = mode === "create" || commerce;
+  const suggestion = commerce
+    ? "帮我写个2分钟左右的电商短剧，卖自带线充电宝，剧情紧凑、有反转，突出出门不用再带充电线。"
+    : scriptSuggestion;
   const recommendations = commerce ? commerceStarters : starters;
   const [commerceMedia, setCommerceMedia] = useState<CommerceMedia>({});
   const [hook, setHook] = useState<StudioChoice>();
   const [idea, setIdea] = useState<StudioChoice>();
-  const [videoMode, setVideoMode] = useState("translation");
+  const [videoMode, setVideoMode] = useState("redraw");
   const translating = mode === "redraw" && videoMode === "translation";
   const [languages, setLanguages] = useState({ source: "zh", target: "en" });
   const [skillSearch, setSkillSearch] = useState("");
@@ -480,23 +484,6 @@ export function StudioComposer({
       </DropdownMenuContent>
     </DropdownMenu>
   );
-  const tile = (
-    <>
-      <span className="grid size-7 shrink-0 place-items-center rounded-full bg-muted">
-        {file ? <FileText aria-hidden="true" /> : <Plus aria-hidden="true" />}
-      </span>
-      <span className="max-w-full truncate" title={file?.name}>
-        {file?.name ??
-          (creative ? "添加参考" : uploading ? "上传剧本" : "上传源视频")}
-      </span>
-      <span className="text-xs font-normal text-muted-foreground">
-        {creative ? "添加参考链接" : `${fileType} · ${fileLimit} MB 以内`}
-      </span>
-    </>
-  );
-  const tileClass =
-    "h-auto min-h-24 w-full min-w-0 flex-col gap-2 rounded-2xl border border-dashed border-border px-3 py-4 @2xl:min-h-46";
-
   return (
     <>
       <Dialog open={styleConfirmation} onOpenChange={setStyleConfirmation}>
@@ -539,14 +526,14 @@ export function StudioComposer({
       <StudioComposerCard
         underModes
         className={
-          uploading
+          !creative
             ? styles.uploadComposer
             : mode === "create"
               ? styles.createComposer
-              : styles.composer
+              : styles.commerceComposer
         }
         media={
-          uploading ? null : commerce ? (
+          !creative ? null : commerce ? (
             <CommerceSources
               owner={owner}
               value={commerceMedia}
@@ -554,74 +541,12 @@ export function StudioComposer({
               disabled={disabled}
               onAuthenticate={onAuthenticate}
             />
-          ) : creative ? (
+          ) : (
             <StudioReferences
               {...{ owner, disabled, onAuthenticate }}
               value={references}
               onChange={setReferences}
             />
-          ) : (
-            <Field data-invalid={!!fileError} data-disabled={disabled}>
-              <Input
-                aria-invalid={!!fileError}
-                aria-describedby={fileError ? id + "-file-error" : undefined}
-                disabled={disabled}
-                ref={fileInput}
-                type="file"
-                hidden
-                accept=".mp4,.mov"
-                onChange={(event) => {
-                  selectFile(event.target.files?.[0]);
-                  event.target.value = "";
-                }}
-              />
-              <Button
-                variant="ghost"
-                disabled={disabled}
-                className={tileClass}
-                onClick={() => fileInput.current?.click()}
-              >
-                {tile}
-              </Button>
-              {mode === "redraw" && file && (
-                <video
-                  key={file.name}
-                  ref={video}
-                  controls
-                  preload="metadata"
-                  className="max-h-44 w-full rounded-xl"
-                  aria-label="预览源视频"
-                  onLoadedMetadata={(event) => {
-                    const duration = event.currentTarget.duration;
-                    const valid =
-                      Number.isFinite(duration) &&
-                      duration >= 5 &&
-                      duration <= 60;
-                    setVideoReady(valid);
-                    setFileError(valid ? "" : "请选择 5–60 秒的视频。");
-                  }}
-                  onError={() => {
-                    setVideoReady(false);
-                    setFileError("无法读取视频，请检查格式或重新选择。");
-                  }}
-                />
-              )}
-              {fileError && (
-                <FieldError id={id + "-file-error"}>{fileError}</FieldError>
-              )}
-              {file && (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => {
-                    setFile(undefined);
-                    setFileError("");
-                  }}
-                >
-                  移除文件
-                </Button>
-              )}
-            </Field>
           )
         }
         footer={
@@ -645,11 +570,10 @@ export function StudioComposer({
                     value={references}
                     onChange={setReferences}
                     compact
-                    mention={
-                      commerce
-                        ? undefined
-                        : { open: mentionOpen, onOpenChange: setMentionOpen }
-                    }
+                    mention={{
+                      open: mentionOpen,
+                      onOpenChange: setMentionOpen,
+                    }}
                     libraryOnly
                   />
                   <Popover
@@ -806,7 +730,7 @@ export function StudioComposer({
                   className="max-w-full flex-wrap"
                   aria-label="创作设置"
                 >
-                  {ratioPicker}
+                  {!commerce && ratioPicker}
                   <Popover>
                     <PopoverTrigger asChild>
                       <Button
@@ -845,6 +769,7 @@ export function StudioComposer({
                       className="grid w-80 max-w-[calc(100vw-2rem)] gap-3"
                     >
                       <FieldGroup className="gap-3">
+                        {commerce && ratioPicker}
                         {!commerce ? (
                           <FieldSet disabled={disabled} className="gap-2">
                             <FieldLegend variant="label">
@@ -959,6 +884,78 @@ export function StudioComposer({
                 </ToolbarGroup>
               </Toolbar>
             )}
+            {mode === "redraw" && (
+              <Toolbar className="flex-wrap gap-2">
+                <ToggleGroup
+                  className="rounded-lg bg-background p-0.5"
+                  type="single"
+                  aria-label="一键出海/复刻"
+                  disabled={disabled}
+                  value={videoMode}
+                  onValueChange={(v) => {
+                    if (v) setVideoMode(v);
+                  }}
+                >
+                  <ToggleGroupItem
+                    className="h-7 data-[state=on]:bg-muted"
+                    value="redraw"
+                  >
+                    转绘
+                  </ToggleGroupItem>
+                  <ToggleGroupItem
+                    className="h-7 data-[state=on]:bg-muted"
+                    value="translation"
+                  >
+                    翻译
+                  </ToggleGroupItem>
+                </ToggleGroup>
+                {translating ? (
+                  <Popover>
+                    <PopoverTrigger asChild>
+                      <Button variant="ghost" size="sm" disabled={disabled}>
+                        {languageNames[languages.source]} →{" "}
+                        {languageNames[languages.target]}
+                      </Button>
+                    </PopoverTrigger>
+                    <PopoverContent align="start">
+                      <TranslationFields
+                        value={languages}
+                        onChange={setLanguages}
+                        disabled={disabled}
+                      />
+                    </PopoverContent>
+                  </Popover>
+                ) : (
+                  <>
+                    {stylePicker}
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <Button variant="ghost" size="sm" disabled={disabled}>
+                          <Globe data-icon="inline-start" />
+                          {values.market &&
+                          values.market !== redrawMarkets[0][0]
+                            ? values.market
+                            : "目标地区"}
+                        </Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="start">
+                        <DropdownMenuRadioGroup
+                          value={values.market ?? redrawMarkets[0][0]}
+                          onValueChange={(v) => update("market", v)}
+                        >
+                          {redrawMarkets.map(([value, label]) => (
+                            <DropdownMenuRadioItem key={value} value={value}>
+                              {label}
+                            </DropdownMenuRadioItem>
+                          ))}
+                        </DropdownMenuRadioGroup>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                    {ratioPicker}
+                  </>
+                )}
+              </Toolbar>
+            )}
             {uploading && (
               <Toolbar>
                 {stylePicker}
@@ -966,7 +963,7 @@ export function StudioComposer({
               </Toolbar>
             )}
             <Toolbar className="ml-auto shrink-0 gap-3 whitespace-nowrap">
-              {creative && (
+              {!commerce && creative && (
                 <InputGroupText className="text-xs tabular-nums">
                   {Array.from(text).length}
                   {!commerce && "/100000"} 字
@@ -974,9 +971,9 @@ export function StudioComposer({
               )}
               <Button
                 type="button"
-                size={uploading || creative ? "icon" : "default"}
+                size="icon"
                 className={
-                  uploading
+                  !creative
                     ? "rounded-full disabled:bg-muted-foreground/30 disabled:text-muted-foreground disabled:opacity-100"
                     : creative
                       ? "size-10 rounded-full @2xl:size-9"
@@ -987,7 +984,9 @@ export function StudioComposer({
                     ? "开始电商短剧"
                     : creative || uploading
                       ? "开始创作"
-                      : undefined
+                      : translating
+                        ? "创建翻译项目"
+                        : "开始转绘"
                 }
                 disabled={
                   disabled ||
@@ -998,83 +997,113 @@ export function StudioComposer({
                 }
                 onClick={() => start()}
               >
-                {creative || uploading ? (
-                  <ArrowUp aria-hidden="true" />
-                ) : translating ? (
-                  "创建翻译项目"
-                ) : (
-                  "开始转绘"
-                )}
+                <ArrowUp aria-hidden="true" />
               </Button>
             </Toolbar>
           </>
         }
       >
         {mode === "redraw" ? (
-          <FieldSet disabled={disabled}>
-            <FieldLegend variant="label" className="sr-only">
-              一键出海/复刻
-            </FieldLegend>
-            <ToggleGroup
-              type="single"
-              aria-label="一键出海/复刻"
+          <Field data-invalid={!!fileError} data-disabled={disabled}>
+            <Input
+              aria-invalid={!!fileError}
+              aria-describedby={fileError ? id + "-file-error" : undefined}
               disabled={disabled}
-              value={videoMode}
-              onValueChange={(v) => {
-                if (v) setVideoMode(v);
+              ref={fileInput}
+              type="file"
+              hidden
+              accept=".mp4,.mov"
+              onChange={(event) => {
+                selectFile(event.target.files?.[0]);
+                event.target.value = "";
+              }}
+            />
+            <div
+              className="relative flex flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-border p-3 data-[empty=true]:min-h-46"
+              data-empty={!file}
+              onDragOver={(e) => e.preventDefault()}
+              onDrop={(e) => {
+                e.preventDefault();
+                if (!disabled) selectFile(e.dataTransfer.files[0]);
               }}
             >
-              <ToggleGroupItem value="redraw">转绘</ToggleGroupItem>
-              <ToggleGroupItem value="translation">翻译</ToggleGroupItem>
-            </ToggleGroup>
-            <p className="text-xs text-muted-foreground">
-              请确认视频已获授权，支持 MP4 / MOV，5–60 秒，最大 500 MB。
-            </p>
-            {translating ? (
-              <TranslationFields
-                value={languages}
-                onChange={setLanguages}
+              <Button
+                variant="ghost"
                 disabled={disabled}
+                className="h-auto max-w-full flex-col gap-4 text-muted-foreground after:absolute after:inset-0"
+                onClick={() => fileInput.current?.click()}
+              >
+                {!file && (
+                  <span
+                    aria-hidden="true"
+                    className="relative h-14 w-22 -rotate-2 rounded-sm border bg-[url('/design/tools/video-remake.webp')] bg-cover bg-center"
+                  >
+                    <span className="absolute -top-2 -right-2 grid size-5 place-items-center rounded-full bg-secondary text-foreground">
+                      <Plus />
+                    </span>
+                  </span>
+                )}
+                <span className="max-w-full truncate">
+                  {file?.name || "上传视频"}
+                </span>
+              </Button>
+              {!file && (
+                <Popover>
+                  <PopoverTrigger asChild>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="relative h-auto max-w-full text-xs font-normal whitespace-normal text-muted-foreground"
+                    >
+                      请确认上传的视频拥有合法版权或已获得授权，格式要求
+                      <Info data-icon="inline-end" />
+                    </Button>
+                  </PopoverTrigger>
+                  <PopoverContent className="w-auto text-xs">
+                    支持 MP4 / MOV，5–60 秒，最大 500 MB。
+                  </PopoverContent>
+                </Popover>
+              )}
+            </div>
+            {file && (
+              <video
+                key={file.name}
+                ref={video}
+                controls
+                preload="metadata"
+                className="max-h-44 w-full rounded-xl"
+                aria-label="预览源视频"
+                onLoadedMetadata={(event) => {
+                  const duration = event.currentTarget.duration;
+                  const valid =
+                    Number.isFinite(duration) &&
+                    duration >= 5 &&
+                    duration <= 60;
+                  setVideoReady(valid);
+                  setFileError(valid ? "" : "请选择 5–60 秒的视频。");
+                }}
+                onError={() => {
+                  setVideoReady(false);
+                  setFileError("无法读取视频，请检查格式或重新选择。");
+                }}
               />
-            ) : (
-              <FieldGroup className="grid gap-3 sm:grid-cols-3">
-                <Field>
-                  <FieldLabel htmlFor={`${id}-style`}>转绘风格</FieldLabel>
-                  {stylePicker}
-                </Field>
-                <Field>
-                  <FieldLabel htmlFor={id + "-ratio"}>画面比例</FieldLabel>
-                  <OptionSelect
-                    id={id + "-ratio"}
-                    value={values.ratio ?? ""}
-                    disabled={disabled}
-                    onValueChange={(value) => update("ratio", value)}
-                    options={[
-                      { value: "", label: "模型默认" },
-                      ...aspectRatios.map((ratio) => ({
-                        value: ratio,
-                        label: ratio,
-                      })),
-                    ]}
-                  />
-                </Field>
-                <Field>
-                  <FieldLabel htmlFor={`${id}-market`}>目标市场</FieldLabel>
-                  <OptionSelect
-                    id={id + "-market"}
-                    value={values.market ?? redrawMarkets[0][0]}
-                    disabled={disabled}
-                    onValueChange={(value) => update("market", value)}
-                    className="w-full"
-                    options={redrawMarkets.map(([value, label]) => ({
-                      value,
-                      label,
-                    }))}
-                  />
-                </Field>
-              </FieldGroup>
             )}
-          </FieldSet>
+            {fileError && (
+              <FieldError id={id + "-file-error"}>{fileError}</FieldError>
+            )}
+            {file && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  setFile(undefined);
+                  setFileError("");
+                }}
+              >
+                移除文件
+              </Button>
+            )}
+          </Field>
         ) : uploading ? (
           <ScriptUpload
             value={text}
@@ -1096,7 +1125,7 @@ export function StudioComposer({
             className="relative min-w-0"
             onKeyDownCapture={(event) => {
               if (
-                mode === "create" &&
+                creative &&
                 !disabled &&
                 event.key === "@" &&
                 !event.nativeEvent.isComposing &&
@@ -1108,7 +1137,7 @@ export function StudioComposer({
                 return;
               }
               if (
-                mode === "create" &&
+                creative &&
                 !disabled &&
                 !text &&
                 event.key === "Tab" &&
@@ -1199,10 +1228,10 @@ export function StudioComposer({
               }}
               label={commerce ? "电商短剧创作要求" : "剧本创作要求"}
               disabled={disabled}
-              placeholder={commerce ? "描述商品、受众，以及你想讲的故事…" : ""}
+              placeholder=""
               onTextChange={setText}
             />
-            {mode === "create" && !text && (
+            {creative && !text && (
               <Button
                 type="button"
                 disabled={disabled}
