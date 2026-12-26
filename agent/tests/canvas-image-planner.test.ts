@@ -1,0 +1,190 @@
+import {expect, it, jest} from '@jest/globals';
+import {randomUUID} from 'node:crypto';
+import {canvasImagePlanner} from '../src/modules/mcp/canvas-image-planner.helper.js';
+import {executable} from '../src/modules/mcp/result-reference.helper.js';
+
+const model = {
+  Key: 'portrait',
+  Capability: 'image.generate',
+  available: true,
+  ReleaseID: 'not-for-the-producer',
+  ProviderID: 'private',
+  mode_availability: [{mode: 'text2image', available: true}],
+  CurrentVersion: {
+    ParamSchema: [
+      {field: 'aspect_ratio', type: 'string', enum: ['9:16', '1:1']},
+      {field: 'seed', type: 'integer'},
+    ],
+  },
+};
+const request = {
+  model_key: model.Key,
+  prompt: '  雨中的末班车  ',
+  params: {aspect_ratio: '9:16', seed: 5},
+};
+const selection = {mode: 'text2image', capability: 'image.generate'};
+const linked = {linkCanvasImage: true};
+const response = (Models: unknown) => ({
+  content: [
+    {
+      type: 'text',
+      text: JSON.stringify({status: 'completed', result: {Models}}),
+    },
+  ],
+});
+function setup(originalText?: string, ratio?: string) {
+  const controller = new AbortController();
+  const execute = jest
+    .fn<(input: unknown, context?: unknown) => Promise<unknown>>()
+    .mockResolvedValue(
+      response([
+        model,
+        {...model, Key: 'other', available: false},
+        {...model, Key: 'incompatible', mode_availability: []},
+        {...model, Key: 'video', Capability: 'video.generate'},
+        {...model, Key: 'unreleased', CurrentVersion: null},
+      ]),
+    );
+  const propose = jest
+    .fn<(input: unknown, context?: unknown) => Promise<unknown>>()
+    .mockResolvedValue('quoted');
+  const tools = canvasImagePlanner(
+    {
+      glowloom_catalog_models: {execute},
+      glowloom_operation_quote: {execute: propose},
+      glowloom_canvas_commands: {execute: propose},
+      glowloom_operation_batch_quote: {execute: propose},
+      glowloom_operation_propose: {execute: propose},
+      canvas_create_scene: {execute: propose},
+      glowloom_subject_get: {execute, mcp: {_meta: {effect: 'read'}}},
+      glowloom_search_project_evidence: {
+        execute: propose,
+        mcp: {_meta: {effect: 'write'}},
+      },
+    },
+    randomUUID(),
+    controller.signal,
+    {originalText, frame: ratio ? {ratio} : {}},
+  );
+  const read = tools.glowloom_catalog_models,
+    quote = tools.glowloom_operation_quote;
+  if (!executable(read) || !executable(quote)) throw new Error('missing tools');
+  return {controller, execute, propose, read, quote, tools};
+}
+it('exposes only the compact quote tools and authorized context reads, keeping scene writes and approval private', () => {
+  expect(Object.keys(setup().tools).sort()).toEqual([
+    'glowloom_catalog_models',
+    'glowloom_operation_quote',
+    'glowloom_subject_get',
+  ]);
+});
+it('shows the fixed frame as one value, fills an omitted frame, and never sends arrays or overrides to the canvas', async () => {
+  const {read, quote, propose} = setup(undefined, '9:16');
+  const catalog = await read.execute({}, {});
+  expect(catalog).toEqual({
+    models: [
+      {model_key: model.Key, params: {aspect_ratio: '9:16', seed: 'integer'}},
+    ],
+  });
+  for (const aspect_ratio of [['9:16', '1:1'], '1:1']) {
+    await expect(
+      quote.execute({...request, params: {aspect_ratio}}, linked),
+    ).rejects.toThrow();
+  }
+  expect(propose).not.toHaveBeenCalled();
+  await quote.execute({...request, params: {seed: 5}}, linked);
+  expect(propose).toHaveBeenCalledWith(
+    expect.objectContaining({params: request.params}),
+    linked,
+  );
+});
+it('does not offer or stage a model with no matching frame', async () => {
+  const {read, quote, propose} = setup(undefined, '16:9');
+  expect(await read.execute({}, {})).toEqual({models: []});
+  await expect(quote.execute(request, linked)).rejects.toThrow();
+  expect(propose).not.toHaveBeenCalled();
+});
+it('binds an original prompt on the host without exposing it as an editable model argument', async () => {
+  const text = '站台上有一张过期的车票。'.repeat(20);
+  const {quote, propose, tools} = setup(text);
+  expect(tools.glowloom_operation_quote).toMatchObject({
+    inputSchema: {required: ['model_key', 'params']},
+  });
+  expect(JSON.stringify(tools)).not.toContain(text);
+  await expect(quote.execute(request, linked)).rejects.toThrow();
+  expect(propose).not.toHaveBeenCalled();
+  const fields = {model_key: model.Key, params: request.params};
+  await quote.execute(fields, linked);
+  expect(propose).toHaveBeenCalledWith(
+    {...fields, ...selection, output_count: 1, prompt: text},
+    linked,
+  );
+});
+it('projects only executable image options, retaining the same author context and hidden single-image contract', async () => {
+  const {read, quote, execute, propose} = setup();
+  const context = {toolCallId: 'selected', linkCanvasImage: true};
+  expect(await read.execute({}, context)).toEqual({
+    models: [
+      {
+        model_key: 'portrait',
+        params: {aspect_ratio: ['9:16', '1:1'], seed: 'integer'},
+      },
+    ],
+  });
+  expect(execute).toHaveBeenCalledWith(selection, context);
+  expect(await quote.execute(request, context)).toBe('quoted');
+  expect(propose).toHaveBeenCalledWith(
+    {...request, ...selection, prompt: request.prompt.trim(), output_count: 1},
+    context,
+  );
+  expect(execute).toHaveBeenCalledTimes(1);
+});
+it.each([
+  {model_key: 'unknown'},
+  {model_key: 'unreleased'},
+  {source: {node_id: randomUUID()}},
+  {params: {seed: 1.5}},
+  {params: {aspect_ratio: '16:9'}},
+  {params: {private: true}},
+  {output_count: 2},
+  {mode: 'image2image'},
+  {result_reference: {}},
+  {capability: 'video.generate'},
+  {prompt: '   '},
+])(
+  'rejects ineligible requests before a draft can be staged: %j',
+  async patch => {
+    const {quote, propose} = setup();
+    await expect(
+      quote.execute({...request, ...patch}, linked),
+    ).rejects.toThrow();
+    expect(propose).not.toHaveBeenCalled();
+  },
+);
+it('can verify a key when the model went straight to quoting and drops it if a later catalog no longer lists it', async () => {
+  const {read, quote, execute, propose} = setup();
+  await expect(quote.execute(request, {})).rejects.toThrow(
+    'canvas_image_handoff_required',
+  );
+  expect(propose).not.toHaveBeenCalled();
+  await quote.execute(request, linked);
+  expect(execute).toHaveBeenCalledWith(
+    {...selection, model_key: 'portrait'},
+    expect.objectContaining({toolCallId: expect.any(String)}),
+  );
+  execute.mockResolvedValue(response(null));
+  expect(await read.execute({}, {})).toEqual({models: []});
+  await expect(quote.execute(request, linked)).rejects.toThrow(
+    'canvas_image_model_mismatch',
+  );
+  expect(propose).toHaveBeenCalledTimes(1);
+});
+it('does not stage a draft if lookup is interrupted', async () => {
+  const {quote, execute, controller, propose} = setup();
+  execute.mockImplementationOnce(async () => {
+    controller.abort();
+    return response([model]);
+  });
+  await expect(quote.execute(request, linked)).rejects.toThrow();
+  expect(propose).not.toHaveBeenCalled();
+});

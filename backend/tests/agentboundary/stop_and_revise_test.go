@@ -21,6 +21,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
+	agenthttp "github.com/StephenQiu30/glowloom-server/backend/internal/agent/adapter/http"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/adapter/runtimeclient"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
 	agentwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/agent"
@@ -182,7 +183,7 @@ func serveCanvasMCP(t *testing.T, env nodeEnvironment, boundary *agentwire.Bound
 	}
 	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", "127.0.0.1:0")
 	require.NoError(t, err)
-	rpc := grpc.NewServer()
+	rpc := grpc.NewServer(canvaswire.InternalKeepalive())
 	authToken, lifecycleToken := uuid.NewString(), uuid.NewString()
 	api := gin.New()
 	server := httptest.NewServer(api)
@@ -220,6 +221,9 @@ func serveCanvasMCP(t *testing.T, env nodeEnvironment, boundary *agentwire.Bound
 		}
 	}
 	api.Any("/internal/canvas-mcp", gin.WrapH(agentwire.NewIndependentCanvasMCP(db, authority, runtime, notify)))
+	canvasAgent := gin.WrapH(agentwire.NewCanvasImageAgent(db, authority))
+	api.GET(agenthttp.CanvasAgentCardPath, canvasAgent)
+	api.Any(agenthttp.CanvasAgentPath+"/*path", canvasAgent)
 	t.Setenv("GLOWLOOM_AGENT_CANVAS_MCP_ORIGIN", server.URL)
 	return db, lifecycle
 }

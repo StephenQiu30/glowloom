@@ -190,6 +190,7 @@ export function createAgentTeam(options: AgentTeamOptions): AgentTeam {
 
       return createScopedPiProducer({
         prompts,
+        supportsPiTools: modelOptions?.supportsPiTools,
         ...(scopedExtra?.producerInstructions !== undefined
           ? {producerInstructions: scopedExtra.producerInstructions}
           : {}),

@@ -27,6 +27,7 @@ import (
 	agentapp "github.com/StephenQiu30/glowloom-server/backend/internal/agent/application"
 	agentdomain "github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
 	agentwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/agent"
+	canvaswire "github.com/StephenQiu30/glowloom-server/backend/internal/app/canvas"
 	canvaspb "github.com/StephenQiu30/glowloom-server/backend/internal/gen/canvas"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/config"
 )
@@ -143,7 +144,7 @@ func registerAgentBoundary(ctx context.Context, router *gin.Engine, api, protect
 			}()
 		}
 		if canvasAuthorityLis != nil {
-			grpcSrv := gogrpc.NewServer()
+			grpcSrv := gogrpc.NewServer(canvaswire.InternalKeepalive())
 			canvaspb.RegisterCanvasAuthorityServer(grpcSrv, options.CanvasAuthority(boundary.Store))
 			wg.Add(1)
 			go func() {

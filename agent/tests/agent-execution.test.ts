@@ -66,6 +66,7 @@ function fixture(effect: string, execute: () => Promise<unknown>) {
 async function producer(
   generateText: (input: GatewayTextInput) => Promise<unknown>,
   workspace?: Awaited<ReturnType<typeof skillWorkspace>>,
+  supportsPiTools?: boolean,
 ) {
   const team = createAgentTeam({
     prompts,
@@ -73,7 +74,11 @@ async function producer(
     pipelines: new PipelineRegistry([]),
     defaultModel: 'local',
   });
-  team.attachGatewayOrchestrator!({
+  const gateway = {
+    async *streamText(req: GatewayTextInput) {
+      const result = await this.generateText(req);
+      yield {frameType: 'finish', finishReason: result.finishReason};
+    },
     async generateText(req: GatewayTextInput) {
       let emitted = false;
       const result = (await generateText({
@@ -104,16 +109,45 @@ async function producer(
       }
       return result;
     },
-  } as unknown as GatewayOrchestratorService);
+  };
+  team.attachGatewayOrchestrator!(
+    gateway as unknown as GatewayOrchestratorService,
+  );
   return team.createScopedProducer(
     identity,
     await prompts.snapshot(),
-    undefined,
+    supportsPiTools === undefined ? undefined : {supportsPiTools},
     workspace,
     false,
     [],
   );
 }
+it.each([true, false])(
+  'uses published Pi tool support (%s) for studio turns',
+  async enabled => {
+    const seen: GatewayTextInput[] = [];
+    const worker = await producer(
+      async req => {
+        seen.push(req);
+        return done;
+      },
+      undefined,
+      enabled,
+    );
+    const write = jest.fn(async () => ({}));
+    const result = await worker.generate('帮我选择开场的视角', {
+      ...opts,
+      tools: fixture('write', write),
+      streaming: true,
+    });
+    expect(result.text).toBe('ok');
+    expect(seen).toHaveLength(1);
+    expect(seen[0]?.tools?.map(t => t.name) ?? []).toEqual(
+      enabled ? ['fixture'] : [],
+    );
+    expect(write).not.toHaveBeenCalled();
+  },
+);
 it('separates delegated request identities while keeping the same step stable', async () => {
   const seen: GatewayTextInput[] = [];
   const worker = await producer(async req => {

@@ -27,6 +27,7 @@ export type GatewayProviderProtocol =
 
 export interface CreateGatewayModelOptions {
   modelKey?: string;
+  supportsPiTools?: boolean;
   reserveModelRequest?: () => Promise<{
     allowed: boolean;
     used: number;

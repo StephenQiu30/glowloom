@@ -11,6 +11,8 @@ const yjsBrowserEntry = join(
 
 const nextConfig: NextConfig = {
   output: "standalone",
+  // RSC and SSR must share the same Yjs constructors in the Node process.
+  serverExternalPackages: ["yjs"],
   transpilePackages: ["@glowloom/canvas"],
   poweredByHeader: false,
   experimental: {

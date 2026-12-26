@@ -34,7 +34,7 @@ var canvasMCPGuideTopics = map[string]string{
 ## 核心硬性规则
 - 单次 ` + "`create_scene`" + ` 限制最多 **60 个节点**，且 **节点数 + 连线数 <= 100**。
 - **便签（` + "`sticky_note`" + `）不可参与连线**；如需连线请改用 ` + "`kind: \"text\"`" + `。
-- 媒体节点（` + "`image`" + ` / ` + "`video`" + ` / ` + "`audio`" + `）必须传入当前项目已存在的 ` + "`media_asset_id`" + `（先调 ` + "`media_list`" + ` 获取），禁止编造 ID 或 URL。
+- 引用正式素材的媒体节点（` + "`image`" + ` / ` + "`video`" + ` / ` + "`audio`" + `）必须传入当前项目已存在的 ` + "`media_asset_id`" + `（先调 ` + "`media_list`" + ` 获取），禁止编造 ID 或 URL。
 - 按需读取更多专题：` + "`nodes`" + `、` + "`layout`" + `、` + "`grouping`" + `、` + "`edges`" + `、` + "`media`" + `。`,
 
 	"nodes": `# 画布节点类型规范（nodes）
@@ -82,7 +82,8 @@ var canvasMCPGuideTopics = map[string]string{
 
 	"media": `# 项目媒体节点引用规范（media）
 
-- 画布上的 ` + "`image`" + `、` + "`video`" + `、` + "`audio`" + ` 节点只能引用当前项目已授权的正式资产 ` + "`media_asset_id`" + `。
+- 展示正式素材时，画布上的 ` + "`image`" + `、` + "`video`" + `、` + "`audio`" + ` 节点只能引用当前项目已授权的正式资产 ` + "`media_asset_id`" + `。
+- 新建图片草稿时，在 image 上用 prompt_ref 指向一个非空文本节点的 ref 或 UUID，并用 edges 从该文本连到图片。不能再传 media_asset_id 或 text。草稿可以编辑，生图须另行报价并由创作者确认。
 - 如需把项目已有图片/视频/音频摆上画布展示：
   1. 先调用 ` + "`media_list`" + ` 获取资产 ` + "`id`" + ` 与 ` + "`kind`" + `；
   2. 再在 ` + "`canvas_create_scene`" + ` 中设置对应的 ` + "`kind`" + ` 与 ` + "`media_asset_id`" + `。

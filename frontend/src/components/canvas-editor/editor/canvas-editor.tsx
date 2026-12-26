@@ -2903,7 +2903,8 @@ function CanvasWorkspace({
 
   const focusedLink = useRef<string | undefined>(undefined);
   const linkedNode = documentIntegration?.initialNodeID;
-  const linkedBatch = documentIntegration?.createdNodeIDs;
+  const frameOnlyIDs = documentIntegration?.frameNodeIDs;
+  const linkedBatch = frameOnlyIDs ?? documentIntegration?.createdNodeIDs;
   const linkKey =
     documentIntegration?.focusRequest ??
     (linkedBatch?.length
@@ -2925,7 +2926,7 @@ function CanvasWorkspace({
       return;
     const frame = requestAnimationFrame(() => {
       focusedLink.current = linkKey;
-      if (linkedBatch && linkedBatch.length > 1) {
+      if (linkedBatch?.length && (frameOnlyIDs || linkedBatch.length > 1)) {
         // The Agent receipt may precede Yjs. Frame the committed card sizes once the whole batch arrives.
         const batch = linkedBatch.map((id) => nodeById.get(id)!);
         setDialogNodeId(null);
@@ -2944,6 +2945,7 @@ function CanvasWorkspace({
     linkKey,
     linkedNode,
     linkedBatch,
+    frameOnlyIDs,
     linkedShotVideo,
     nodeById,
     size.width,

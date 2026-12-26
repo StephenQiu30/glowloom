@@ -127,6 +127,26 @@ afterEach(() => {
   cleanup();
   setCreationScope(null);
 });
+it("prefers a tool-capable studio planner until the creator selects a model", async () => {
+  const tools = {
+    ...model,
+    key: "with-tools",
+    current_version: { ...model.current_version, supports_pi_tools: true },
+  };
+  calls.models.mockResolvedValue({ items: [model, tools] });
+  const { result } = renderHook(() =>
+    useConversation({
+      ownerKey: "actor/space",
+      projectID: pid,
+      enabled: true,
+      studioContext: {},
+    }),
+  );
+  await waitFor(() => expect(result.current.model?.key).toBe("with-tools"));
+  act(() => result.current.changeSettings({ modelKey: model.key, skills: [] }));
+  expect(result.current.model?.key).toBe(model.key);
+});
+
 it("offers the eligible models after the first catalog page", async () => {
   const unavailable = { ...model, key: "unavailable", available: false };
   calls.models

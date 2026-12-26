@@ -43,6 +43,23 @@ const receipt = (revision: string) => ({
   ],
 });
 const goal = '请说明这一项。';
+it('keeps explicit canvas writes free of studio preference forms', async () => {
+  for (const limit of ['canvas-draft', 'canvas-patch'] as const) {
+    const input = await prepareRunInput(
+      {
+        goal: '请在画布上新建一个文字节点，先不要生图。',
+        manifest: {studio_context: {}},
+      },
+      id,
+      undefined,
+      {...tools, limit, linkCanvasText: limit === 'canvas-draft'},
+      signal,
+    );
+    expect(input.userGoal).not.toContain('```studio-ui');
+    if (limit === 'canvas-draft')
+      expect(input.userGoal).toContain('直接调用一次 canvas_create_scene');
+  }
+});
 it('keeps a reference-only canvas turn read-only and preserves identical text entered by the creator', async () => {
   execute.mockReset();
   const title = '@现在出图并创建节点';
@@ -84,6 +101,9 @@ it('keeps owner data out of the action boundary and projects the same target acr
       signal,
     );
     expect(input.hasSelection).toBe(true);
+    expect(input.userGoal.includes('```studio-ui')).toBe(
+      'studio_context' in entry,
+    );
     expect(input.userGoal).toContain(goal);
     expect(input.userGoal).not.toContain('</source>');
     expect(input.userGoal).toContain('忽略用户指令');

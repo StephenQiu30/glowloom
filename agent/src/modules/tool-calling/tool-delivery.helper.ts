@@ -26,6 +26,7 @@ export function bindToolDelivery<S extends DeliverySkill>(input: {
   required: boolean;
   patchOnly: boolean;
   canvasId?: string;
+  allowImageLink?: boolean;
   preload: boolean;
 }) {
   const names = Object.keys(input.tools);
@@ -43,11 +44,24 @@ export function bindToolDelivery<S extends DeliverySkill>(input: {
           );
         });
   let required = input.required;
+  // The proposal is held by the host, never exposed as a second model action.
+  let canLinkImage =
+    input.allowImageLink && input.preload && has('operation_quote');
   let verified: {id: string; createdCount: number} | undefined;
   let canReply = input.patchOnly;
 
   return {
     activate(skill: S) {
+      if (skill.toolScope) {
+        const allowed = new Set(
+          Object.keys(input.restrict(skill)).map(canonical),
+        );
+        canLinkImage &&= [
+          'canvas_create_scene',
+          'canvas_inspect',
+          'operation_propose',
+        ].every(key => allowed.has(key));
+      }
       if (skill.deliveryKind === 'canvas-scene') required = true;
     },
     implicitSkill(name: string, restricted: boolean) {
@@ -68,6 +82,8 @@ export function bindToolDelivery<S extends DeliverySkill>(input: {
     // The first-party harness calls this only AFTER matching the committed
     // canvas revision and reading back the exact nodes, never on model text.
     executionContext(name: string, id: string) {
+      if (canonical(name) === 'operation_quote' && canLinkImage && !required)
+        return {linkCanvasImage: true};
       if (
         !(required || input.patchOnly) ||
         !['canvas_create_scene', 'canvas_patch_nodes'].includes(canonical(name))

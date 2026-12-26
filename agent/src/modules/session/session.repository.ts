@@ -26,7 +26,10 @@ import {
 import {createHash, randomUUID} from 'node:crypto';
 import {Prisma, type PrismaClient} from '../../generated/prisma/client.js';
 import type {RunStatus} from './run-status.types.js';
-import {runIdentifier} from '../../infrastructure/identity/run-identifier.helper.js';
+import {
+  canvasImageStageId,
+  runIdentifier,
+} from '../../infrastructure/identity/run-identifier.helper.js';
 import {
   promptSnapshotSchema,
   type PromptSnapshot,
@@ -1469,7 +1472,14 @@ export class SessionStore {
 
     const delivery =
       status === 'failed' || status === 'cancelled'
-        ? await this.checkpoints.delivery(trx, runId, details.task_plan)
+        ? await this.checkpoints.delivery(
+            trx,
+            runId,
+            details.task_plan,
+            status === 'cancelled' && details.action === 'reject'
+              ? canvasImageStageId(runId)
+              : undefined,
+          )
         : undefined;
     const messageParts: PublicMessageView[] = [];
     if (options.reasoningText && options.reasoningText.trim().length > 0) {

@@ -28,12 +28,13 @@ type ModelCatalogCursor struct {
 
 // ModelCatalogVersion is the current published configuration safe for display.
 type ModelCatalogVersion struct {
-	ID            uuid.UUID
-	VersionNo     int
-	ContextWindow int
-	Modes         []string
-	Limits        json.RawMessage
-	ParamSchema   json.RawMessage
+	SupportsPiTools bool
+	ID              uuid.UUID
+	VersionNo       int
+	ContextWindow   int
+	Modes           []string
+	Limits          json.RawMessage
+	ParamSchema     json.RawMessage
 }
 
 // ModelCatalogPrice is the latest currently effective price rule.

@@ -51,6 +51,7 @@ type canvasSceneNodeSpec struct {
 	Color        string   `json:"color,omitempty"`
 	FontSize     string   `json:"font_size,omitempty"`
 	MediaAssetID string   `json:"media_asset_id,omitempty"`
+	PromptRef    string   `json:"prompt_ref,omitempty"`
 	ParentRef    string   `json:"parent_ref,omitempty"`
 	X            *float64 `json:"x,omitempty"`
 	Y            *float64 `json:"y,omitempty"`
@@ -82,15 +83,16 @@ type canvasCreateSceneInput struct {
 }
 
 type canvasCreatedNodeReceipt struct {
-	Ref      string     `json:"ref"`
-	NodeID   uuid.UUID  `json:"node_id"`
-	Kind     string     `json:"kind"`
-	Title    string     `json:"title"`
-	ParentID *uuid.UUID `json:"parent_id,omitempty"`
-	X        float64    `json:"x"`
-	Y        float64    `json:"y"`
-	Width    float64    `json:"width"`
-	Height   float64    `json:"height"`
+	PromptNodeID *uuid.UUID `json:"prompt_node_id,omitempty"`
+	Ref          string     `json:"ref"`
+	NodeID       uuid.UUID  `json:"node_id"`
+	Kind         string     `json:"kind"`
+	Title        string     `json:"title"`
+	ParentID     *uuid.UUID `json:"parent_id,omitempty"`
+	X            float64    `json:"x"`
+	Y            float64    `json:"y"`
+	Width        float64    `json:"width"`
+	Height       float64    `json:"height"`
 }
 
 type canvasCreatedEdgeReceipt struct {

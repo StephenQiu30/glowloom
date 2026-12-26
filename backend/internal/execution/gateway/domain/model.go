@@ -238,6 +238,11 @@ type Model struct {
 	Stream        bool                 `json:"stream"`
 }
 
+// SupportsPiTools is shared by conversation admission and dispatch enforcement.
+func (m Model) SupportsPiTools() bool {
+	return m.Tools || m.Release != nil && m.Release.PiTools
+}
+
 // VersionID is the immutable selection pinned to a conversation or quote.
 func (m Model) VersionID() uuid.UUID {
 	if m.Release != nil {

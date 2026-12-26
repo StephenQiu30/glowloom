@@ -153,6 +153,14 @@ func TestPublicHandlerThrottlesSSEAuthorityChecksAndRechecksTerminal(t *testing.
 	if rec.Code != stdhttp.StatusOK {
 		t.Fatalf("expected 200 SSE response, got %d %s", rec.Code, rec.Body.String())
 	}
+	// Without no-transform the Next.js proxy compresses small deltas together
+	// and the browser cannot interact with the card until the stream ends.
+	if policy := rec.Header().Get("Cache-Control"); !strings.Contains(policy, "no-store") || !strings.Contains(policy, "no-transform") {
+		t.Fatalf("events must bypass caches and compression, got %q", policy)
+	}
+	if got := rec.Header().Get("X-Accel-Buffering"); got != "no" || !rec.Flushed {
+		t.Fatalf("events must flush without proxy buffering, got %q, flushed=%v", got, rec.Flushed)
+	}
 	if !strings.Contains(rec.Body.String(), "event: run.completed") {
 		t.Fatalf("missing terminal frame in SSE body: %s", rec.Body.String())
 	}

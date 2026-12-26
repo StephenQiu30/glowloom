@@ -71,6 +71,61 @@ it("dispatches only the chosen action and binds a versioned prompt reference", a
     }).error,
   ).toBeTruthy();
 });
+it("dispatches the current layout's action even after an unsynced first frame or resize", async () => {
+  const first = jest.fn(),
+    mobile = jest.fn();
+  const { rerender } = render(
+    <SceneControls
+      scene={scene}
+      canvas={{ ...canvas, synced: false, nodes: [] }}
+      focus={first}
+    />,
+  );
+  rerender(<SceneControls scene={scene} canvas={canvas} focus={first} />);
+  rerender(<SceneControls scene={scene} canvas={canvas} focus={mobile} />);
+  fireEvent.click(screen.getByRole("button", { name: "定位 回信" }));
+  await waitFor(() => expect(mobile).toHaveBeenCalledTimes(1));
+  expect(first).not.toHaveBeenCalled();
+});
+
+it("keeps navigation for an admitted image without treating a later revision as fresh", () => {
+  const { rerender } = render(
+    <SceneControls
+      scene={scene}
+      canvas={{ ...canvas, revision: "4" }}
+      submittedNodeID="b"
+      focus={jest.fn()}
+      resume={jest.fn()}
+    />,
+  );
+  expect(screen.queryByRole("button", { name: "定位 回信" })).not.toBeNull();
+  expect(screen.queryByText("续写")).toBeNull();
+  expect(screen.queryByText(/画布已变更/)).toBeNull();
+  rerender(
+    <SceneControls
+      scene={scene}
+      canvas={{ ...canvas, revision: "4" }}
+      submittedNodeID="other"
+    />,
+  );
+  expect(screen.queryByText(/画布已变更/)).not.toBeNull();
+});
+
+it("keeps older turns navigable without prompting users to reattach a previous text", () => {
+  render(
+    <SceneControls
+      scene={scene}
+      canvas={{ ...canvas, revision: "4" }}
+      historical
+      focus={jest.fn()}
+      resume={jest.fn()}
+    />,
+  );
+  expect(screen.queryByRole("button", { name: "定位 回信" })).not.toBeNull();
+  expect(screen.queryByText("续写")).toBeNull();
+  expect(screen.queryByText(/重新引用/)).toBeNull();
+});
+
 it("suppresses stale, foreign, read-only, deleted and non-text targets", () => {
   const { rerender } = render(<SceneControls scene={scene} canvas={canvas} />);
   expect(screen.queryByText("续写")).toBeNull();

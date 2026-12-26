@@ -56,6 +56,8 @@ export type CanvasDocumentIntegration = {
   takeLibraryCreation?: () => LibraryCreation | undefined;
   initialNodeID?: string;
   createdNodeIDs?: readonly string[];
+  /** Frame existing or created nodes without selecting or opening an editor. */
+  frameNodeIDs?: readonly string[];
   focusRequest?: string;
   onManualViewport?: () => void;
   noteActor?: import("../lib/canvas-sticky-note.ts").NoteActor;

@@ -614,6 +614,25 @@ sequenceDiagram
 
 首期实现仅在内部隔离网络接入受控只读服务。远端写入、付费能力和外部注册单独评估幂等、回执、计价和接入权限。线上开放前，以同一个隔离项目验证重复提交、响应丢失、重启、撤权、取消和跨服务结果关联。
 
+### 4.14 对话生图与画布
+
+<a id="canvas-image-agent"></a>
+
+**DEC-ORCH-15**　作者可以直接描述一张图，也可以先让助手把文字写到画布，下一轮接着说“用刚才的原文生图”。主 Agent 选择项目内可用的模型和参数，运行时绑定画布、来源节点和审批动作。纯讨论、估价、停止、禁止写画布、批量、视频和显式工作流保留各自的执行范围。
+
+作者只要求新建一个文本节点时，主 Agent 只填写标题和正文。服务先读取当前修订，提交后回读正文，再显示写入回执。接续上一轮时按会话分支的 `parent_run_id` 取直属前一轮已完成的单节点回执，重新授权读取相同修订和提交序号的正文。要求保留原文时，宿主直接绑定完整正文，模型只选择模型和参数。明确改写时另建文字，保留源稿。手动引用优先。遇到多个目标、来源变化或访问失效时停止沿用，提示核对。历史回执可定位，不因新一轮正常推进而提醒重复引用。
+
+| 环节 | 标准合同 | 织光的约束与验证 |
+| --- | --- | --- |
+| 查验与写入 | [MCP 工具](https://modelcontextprotocol.io/specification/2025-11-25/server/tools)通过 Streamable HTTP 调用 | 本轮主助手用独立 Canvas Grant 执行 `inspect` 与 `create_scene`。先记稳定操作，再回读[画布回执](../../03-Canvas画布服务/design/01-独立Canvas服务架构设计.md#image-draft-edge)。模型拿不到收费确认工具。 |
+| 委派目标核对 | [A2A 1.0 HTTP+JSON](https://a2a-protocol.org/v1.0.0/specification/) 的 Agent Card、SendMessage、GetTask、CancelTask 与 Artifact | 从受信 Canvas 服务地址发现 `resolve-image-target`。`https://glowloom.dev/extensions/canvas-image-target/v1` 只接受原调用和回执标识。原回执派生终态任务，响应丢失回查原 Task，取消不能撤销已提交画布。[客户端测试](../../../../agent/tests/canvas-image-agent.test.ts)及[服务测试](../../../../backend/tests/agent/adapter/http/canvas_agent_http_test.go)覆盖异常分支。 |
+| 核价与确认 | 项目业务 MCP、Go 审批命令和运行事件 | 对照已授权回执的画布、上下游、修订及提交序号。只向原节点报价，拒绝替换来源。Canvas 不持有下单能力。审批期间改稿须重报，拒绝保留草稿，批准后按原单回填。 |
+
+画布通过 Yjs 接收已提交的文档变化。对话从原 Run 事件和快照恢复定位入口。两者到达顺序可互换。assistant-ui 会话与画布在同一工作区共享确认卡，打开节点报价时只保留一个可操作的确认面板。收到批准的终态回执后，前端先向业务服务核对节点与订单的绑定，再显示任务。历史加载不自动跳转。
+
+工作室桌面端自动展示文本和相连的图片，用户主动定位时才选中节点并打开编辑器。仅当助手展开、当前轮完成且焦点未移到其他控件时，才让对话输入框重新获得焦点。未受理的草稿只在本页内存中保留。先查原请求，确认未受理才允许重试。
+
+
 ## 5. 异常、风险与恢复
 
 | 异常场景 | 可观察表现 | 系统处理与恢复边界 | 残余风险与缓解 |
@@ -654,5 +673,6 @@ sequenceDiagram
 | FR-ORCH-14 | [设计53 ReAct](03-Agent推理链路与工具调用及MCP与RAG协同设计.md#react-step-loop) | 工具提案、授权执行、同一调用 ID 的结果回注、参数修复、有界重试与无进展停止 | [PRD43 AC-DEC-02](../prd/04-Agent意图识别与工具调用及任务编排.md#prd-43) · [PRD44 AC-EXEC-01、AC-EXEC-02](../prd/04-Agent意图识别与工具调用及任务编排.md#prd-44) |
 | FR-ORCH-15 | §4.12 · DEC-ORCH-12 | 分别通过三个 Agent 入口、静态工作流与动态计划核对同一通用主角色，按实际委派角色、父 Run、步骤和业务回执验证 | [PRD39 AC-ORCH-13](../prd/04-Agent意图识别与工具调用及任务编排.md#orch-ac) · [Plan48 T-ORCH-11](../plan/03-Agent执行链路解耦与任务恢复实施计划.md#orchestration-tasks) |
 | FR-ORCH-16 | §4.13 · DEC-ORCH-13 | 双进程验证能力注册、同一任务重放、回查、取消、撤权和产物回传 | [PRD44 AC-EXEC-05](../prd/04-Agent意图识别与工具调用及任务编排.md#prd-44) · [Plan52 QA-EXEC-05](../plan/07-Agent执行模块与工具委派实施计划.md#module-tasks) |
+| FR-ORCH-19 | [4.14 · DEC-ORCH-15](#canvas-image-agent) | 校验画布来源、重放、人工决策、失效和原节点交付 | [PRD44 AC-EXEC-06](../prd/04-Agent意图识别与工具调用及任务编排.md#prd-44) · [Plan52 QA-EXEC-06](../plan/03-Agent执行链路解耦与任务恢复实施计划.md#plan-52) |
 
 [返回设计导航](../../index.mdx) · [需求38](../requirement/05-Agent意图识别与工具调用及任务编排需求.md) · [PRD39](../prd/04-Agent意图识别与工具调用及任务编排.md) · [设计53 · 推理链路与项目取证](03-Agent推理链路与工具调用及MCP与RAG协同设计.md)

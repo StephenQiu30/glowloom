@@ -3,8 +3,12 @@ import { afterEach, expect, it, jest } from "@jest/globals";
 import type { ServerEvent } from "@/lib/request";
 import { mockFn, resetTestMocks } from "../../../test-mocks";
 
-const getRun = mockFn(),
+const refreshWallet = mockFn(),
+  getRun = mockFn(),
   subscribe = mockFn();
+jest.doMock("@/components/billing/use-credit-wallet", () => ({
+  useRefreshCreditWallet: () => refreshWallet,
+}));
 jest.doMock("@/api/agent", () => ({
   getAgentRun: getRun,
   subscribeAgentEvents: subscribe,
@@ -59,11 +63,13 @@ it("完成事件和流关闭共用一次终态读取，保留末尾的回复", a
     stream.resolve();
   });
   expect(getRun).toHaveBeenCalledTimes(1);
+  expect(refreshWallet).not.toHaveBeenCalled();
   expect(onConnection).not.toHaveBeenCalledWith("recovering");
   const complete = { state: { status: "completed" }, snapshot_cursor: "2:2" };
   await act(async () => final.resolve(complete));
   expect(onSnapshot).toHaveBeenCalledTimes(1);
   expect(onSnapshot).toHaveBeenCalledWith(complete);
+  expect(refreshWallet).toHaveBeenCalledTimes(1);
 });
 
 it("终态读取失败后按原退避策略重连，只读取原任务", async () => {
@@ -84,6 +90,7 @@ it("终态读取失败后按原退避策略重连，只读取原任务", async (
   await act(() => jest.advanceTimersByTimeAsync(2100));
   expect(getRun).toHaveBeenCalledTimes(2);
   expect(onSnapshot).toHaveBeenCalledTimes(1);
+  expect(refreshWallet).toHaveBeenCalledTimes(1);
   expect(getRun.mock.calls[1]![0]).toEqual(getRun.mock.calls[0]![0]);
 });
 
@@ -98,4 +105,28 @@ it("离开会话后取消未完成的读取，不向新会话报告重连", asyn
   expect(getRun.mock.calls[0]![1].signal.aborted).toBe(true);
   await act(async () => final.reject(new Error("cancelled")));
   expect(onConnection).not.toHaveBeenCalledWith("recovering");
+  expect(refreshWallet).not.toHaveBeenCalled();
+});
+
+it("断流补读仍在运行时不刷新余额，离开后忽略迟到的结算", async () => {
+  const final = Promise.withResolvers<unknown>();
+  getRun
+    .mockResolvedValueOnce({
+      state: { status: "running" },
+      snapshot_cursor: "2:1",
+    })
+    .mockReturnValueOnce(final.promise);
+  const { receive, unmount, onSnapshot } = watch();
+  await act(async () =>
+    receive({ id: "2:0", event: "interaction.resolved", data: {} }),
+  );
+  expect(onSnapshot).toHaveBeenCalledTimes(1);
+  expect(refreshWallet).not.toHaveBeenCalled();
+  act(() => receive({ id: "3:0", event: "run.cancelled", data: {} }));
+  unmount();
+  await act(async () =>
+    final.resolve({ state: { status: "cancelled" }, snapshot_cursor: "3:2" }),
+  );
+  expect(refreshWallet).not.toHaveBeenCalled();
+  expect(onSnapshot).toHaveBeenCalledTimes(1);
 });

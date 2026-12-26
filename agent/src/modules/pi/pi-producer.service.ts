@@ -56,6 +56,7 @@ export interface ScopedPiStreamFactoryInput {
 
 export interface ScopedPiOptions {
   prompts: PromptSnapshot;
+  supportsPiTools?: boolean | undefined;
   /** Producer-only instructions (output schema / delivery contract) isolated from delegated experts. */
   producerInstructions?: string | undefined;
   /** Shared instructions (authorized evidence, constraints, gaps) visible to both producer and experts. */
@@ -95,6 +96,7 @@ export interface GenerateOptions {
   includeSkillInventory?: boolean;
   runBudget?: RunLoopBudget;
   requireCanvasScene?: boolean;
+  linkCanvasImage?: boolean;
   patchOnly?: boolean;
   delegation?: PiSubAgentAssignment;
   /** Validate the assigned step before publishing a successful expert event. */
@@ -174,7 +176,10 @@ export function createScopedPiProducer(
       const {descriptor, streamFn} = createStream(
         options.delegation?.delegationId,
       );
-      const workspaceSkills = runtime.workspace?.skills;
+      const allowTools = runtime.supportsPiTools !== false;
+      const workspaceSkills = allowTools
+        ? runtime.workspace?.skills
+        : undefined;
       const skillList = (await workspaceSkills?.list()) ?? [];
       const inventory =
         options.includeSkillInventory === false
@@ -183,7 +188,7 @@ export function createScopedPiProducer(
               .map(skill => `- ${skill.name}: ${skill.description}`)
               .join('\n');
 
-      const businessTools = options.tools ?? {};
+      const businessTools = allowTools ? (options.tools ?? {}) : {};
       const resources =
         workspaceSkills && skillList.length
           ? buildPiTools(
@@ -248,6 +253,11 @@ export function createScopedPiProducer(
             (role === 'producer' || !!options.delegation),
           patchOnly: !!options.patchOnly && role === 'producer',
           preload: role === 'producer' && !options.delegation,
+          allowImageLink:
+            !!options.linkCanvasImage &&
+            !options.declaredTools &&
+            !options.stageAllowedTools &&
+            !readOnly,
           ...(options.currentCanvasId
             ? {canvasId: options.currentCanvasId}
             : {}),
@@ -469,7 +479,7 @@ export function createScopedPiProducer(
       }
 
       const roster =
-        runtime.stageOnly || options.delegation
+        !allowTools || runtime.stageOnly || options.delegation
           ? []
           : [
               ...(runtime.experts ?? []),

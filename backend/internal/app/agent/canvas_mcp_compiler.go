@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 
 	canvasdomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/domain"
+	prompt "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/domain"
 )
 
 func compileCanvasCreateScene(
@@ -109,6 +110,12 @@ func compileCanvasCreateScene(
 			addErr(path, "manual_coordinates_required", "layout=manual 时每个节点必须提供 x 和 y。")
 		}
 
+		if spec.PromptRef != "" {
+			if spec.Kind != canvasdomain.NodeTypeImage || spec.MediaAssetID != "" || spec.Text != "" {
+				addErr(path+".prompt_ref", "invalid_image_draft", "仅图片草稿可使用 prompt_ref，不能同时设置素材或另一份正文。")
+			}
+			continue
+		}
 		switch spec.Kind {
 		case canvasdomain.NodeTypeText:
 			switch {
@@ -155,6 +162,7 @@ func compileCanvasCreateScene(
 
 	parentOf, parentRefIdx := resolveSceneParents(input.Nodes, refToIndex, refToID, existingByID, addErr)
 	resolvedEdges := resolveSceneEdges(doc.Edges, input.Edges, refToIndex, refToID, refToKind, existingByID, addErr)
+	drafts := resolveImageDrafts(input.Nodes, resolvedEdges, existingByID, addErr)
 
 	if len(errorsList) > 0 {
 		return compiledCanvasScene{}, &canvasValidationReport{
@@ -175,6 +183,17 @@ func compileCanvasCreateScene(
 		}
 	}
 
+	// When an author reuses a text card, keep alternate drafts in one
+	// column beside it. Never rearrange older cards or override manual layout.
+	if len(boxes) == 1 && placement == "auto_right" && layout != "manual" && input.Nodes[0].ParentRef == "" {
+		if source, ok := existingByID[drafts[0].id]; ok {
+			base := nodeBox(source)
+			boxes[0].x = base.x + base.w + canvasMCPFlowLayerGap
+			boxes[0].y = base.y + max(0, (base.h-boxes[0].h)/2)
+			boxes[0].y = firstFreeRow(doc.Nodes, boxes[0])
+		}
+	}
+
 	ops, receipts, edgeReceipts, sceneBounds := emitCanvasSceneOperations(
 		input.Nodes,
 		boxes,
@@ -184,6 +203,7 @@ func compileCanvasCreateScene(
 		parentOf,
 		parentRefIdx,
 		mediaIDs,
+		drafts,
 		resolvedEdges,
 	)
 
@@ -498,6 +518,45 @@ func layoutCanvasSceneBoxes(
 	return boxes, false
 }
 
+type imageDraftSource struct {
+	id   uuid.UUID
+	text string
+}
+
+// Only an unambiguous, visible text → image connection can supply a draft.
+// The prompt comes from the same snapshot as the scene, never from a second input.
+func resolveImageDrafts(nodes []canvasSceneNodeSpec, edges []resolvedCanvasEdge, existing map[uuid.UUID]canvasdomain.Node, addErr func(string, string, string)) map[int]imageDraftSource {
+	drafts := make(map[int]imageDraftSource)
+	for i, n := range nodes {
+		if n.PromptRef == "" {
+			continue
+		}
+		var source imageDraftSource
+		incoming := 0
+		for _, edge := range edges {
+			if edge.toIx != i {
+				continue
+			}
+			incoming++
+			source.id = edge.fromID
+			if edge.fromIx >= 0 {
+				from := nodes[edge.fromIx]
+				if from.Kind == canvasdomain.NodeTypeText && n.PromptRef == from.Ref {
+					source.text = strings.TrimSpace(from.Text)
+				}
+			} else if from := existing[edge.fromID]; from.NodeType == canvasdomain.NodeTypeText && n.PromptRef == edge.fromID.String() {
+				source.text = extractNodeTextPreview(from, 0)
+			}
+		}
+		if incoming != 1 || source.text == "" || utf8.RuneCountInString(source.text) > 10000 {
+			addErr(fmt.Sprintf("nodes[%d].prompt_ref", i), "invalid_prompt_edge", "图片草稿须且仅须连接 prompt_ref 指定的非空文本节点。")
+			continue
+		}
+		drafts[i] = source
+	}
+	return drafts
+}
+
 func emitCanvasSceneOperations(
 	nodes []canvasSceneNodeSpec,
 	boxes []canvasBox,
@@ -507,6 +566,7 @@ func emitCanvasSceneOperations(
 	parentOf map[int]*uuid.UUID,
 	parentRefIdx map[int]int,
 	mediaIDs map[int]uuid.UUID,
+	drafts map[int]imageDraftSource,
 	resolvedEdges []resolvedCanvasEdge,
 ) ([]canvasdomain.Operation, []canvasCreatedNodeReceipt, []canvasCreatedEdgeReceipt, canvasBounds) {
 	// Ensure groups are emitted before their children so validParents holds incrementally and z_index orders cleanly
@@ -551,6 +611,7 @@ func emitCanvasSceneOperations(
 			ZIndex:   zIndex,
 		}
 
+		var promptNodeID *uuid.UUID
 		switch spec.Kind {
 		case canvasdomain.NodeTypeText:
 			node.NodeAction = canvasdomain.NodeActionResource
@@ -577,6 +638,13 @@ func emitCanvasSceneOperations(
 			}
 		case canvasdomain.NodeTypeImage, canvasdomain.NodeTypeVideo, canvasdomain.NodeTypeAudio:
 			node.NodeAction = canvasdomain.NodeActionResource
+			if source, ok := drafts[idx]; ok {
+				composer := prompt.NewTextDraft(source.text)
+				node.Config.Draft = &canvasdomain.Draft{Composer: &composer}
+				node.Config.Editor = &canvasdomain.EditorConfig{SchemaVersion: 1, Parameters: &canvasdomain.EditorParameters{Mode: "GENERATE"}}
+				promptNodeID = &source.id
+				break
+			}
 			assetID := mediaIDs[idx]
 			node.RefType = canvasdomain.RefTypeMediaAsset
 			node.RefID = &assetID
@@ -587,15 +655,16 @@ func emitCanvasSceneOperations(
 			Node: &node,
 		})
 		receipts = append(receipts, canvasCreatedNodeReceipt{
-			Ref:      spec.Ref,
-			NodeID:   nodeID,
-			Kind:     spec.Kind,
-			Title:    node.Title,
-			ParentID: node.ParentID,
-			X:        x,
-			Y:        y,
-			Width:    w,
-			Height:   h,
+			PromptNodeID: promptNodeID,
+			Ref:          spec.Ref,
+			NodeID:       nodeID,
+			Kind:         spec.Kind,
+			Title:        node.Title,
+			ParentID:     node.ParentID,
+			X:            x,
+			Y:            y,
+			Width:        w,
+			Height:       h,
 		})
 		sceneBounds.MinX = math.Min(sceneBounds.MinX, x)
 		sceneBounds.MinY = math.Min(sceneBounds.MinY, y)

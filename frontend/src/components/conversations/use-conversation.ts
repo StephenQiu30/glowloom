@@ -343,10 +343,10 @@ export function useConversation({
   onAccepted,
   onCanvasSceneApplied,
 }: ConversationOptions) {
-  const onCanvasSceneAppliedRef = useRef(onCanvasSceneApplied);
-  useEffect(() => {
-    onCanvasSceneAppliedRef.current = onCanvasSceneApplied;
-  }, [onCanvasSceneApplied]);
+  const showCanvasScene = useEffectEvent((scene: ConversationCanvasSceneSync) =>
+    onCanvasSceneApplied?.(scene),
+  );
+  const sceneCursor = useRef<{ scope: string; scene?: string } | null>(null);
   const memory = useConversationContext();
   // Other studios can also target a canvas. Only the canvas assistant owns
   // a live selection, including an empty array when nothing is selected.
@@ -575,14 +575,17 @@ export function useConversation({
     (settings.modelKey === null ||
       (settings.modelKey === undefined &&
         (lastManifest?.planning_mode === "auto" || !lastModelKey)));
-  const automatic = autoMode
-    ? automaticPlanningModel(state.models, draft)
-    : undefined;
   const selectedKey =
     settings.modelKey ??
     (typeof lastModelKey === "string" && lastModelKey.trim()
       ? lastModelKey
       : undefined);
+  // Keep the chosen release and session history. For a new studio chat,
+  // prefer a compatible planner that can actually carry out tool calls.
+  const automatic =
+    autoMode || (studioContext && !selectedKey)
+      ? automaticPlanningModel(state.models, draft, !!studioContext)
+      : undefined;
   const model = automatic
     ? automatic.model
     : selectedKey
@@ -591,6 +594,36 @@ export function useConversation({
   const activeRun = state.activeRunID
     ? state.runs[state.activeRunID]
     : undefined;
+  // A quick MCP commit can precede the browser's SSE subscription. Observe
+  // the merged snapshot and live events once, outside React state updaters.
+  // An existing session's first load establishes the history baseline.
+  useEffect(() => {
+    if (
+      !enabled ||
+      !activeRun ||
+      state.denied ||
+      evidenceHidden(activeRun.snapshot)
+    )
+      return;
+    const scope = [
+      ownerKey,
+      projectID,
+      activeRun.snapshot.session_id,
+      activeRun.snapshot.root_run_id,
+    ].join("/");
+    const scene = activeRun.lastCanvasScene;
+    const key =
+      scene &&
+      JSON.stringify([scene.canvasId, scene.focusNodeId, scene.createdNodeIds]);
+    const last = sceneCursor.current;
+    if (last?.scope !== scope) {
+      sceneCursor.current = { scope, scene: key };
+      return;
+    }
+    if (!scene || last.scene === key) return;
+    sceneCursor.current = { scope, scene: key };
+    showCanvasScene(scene);
+  }, [enabled, activeRun, state.denied, ownerKey, projectID]);
   const stopping =
     state.control?.current_decision?.root_run_id === state.activeRunID &&
     state.control.current_decision.action === "stop" &&
@@ -1274,7 +1307,6 @@ export function useConversation({
             data as Record<string, unknown>,
           );
           if (!applied) return old;
-          queueMicrotask(() => onCanvasSceneAppliedRef.current?.(applied));
           return {
             ...old,
             runs: {
@@ -1393,6 +1425,13 @@ export function useConversation({
     if (!current()) return;
     if (!receipt.root_run_id || receipt.session_id !== command.sessionID)
       throw new Error("invalid_admission_receipt");
+    const scope = [
+      ownerKey,
+      projectID,
+      receipt.session_id,
+      receipt.root_run_id,
+    ].join("/");
+    if (sceneCursor.current?.scope !== scope) sceneCursor.current = { scope };
     pending.current = null;
     patch((old) => ({
       ...old,
@@ -1485,7 +1524,7 @@ export function useConversation({
           ...old,
           phase: "unknown",
           canRetrySubmission: true,
-          error: "尚未确认本次创作的画布，草稿已保留。可重试原请求。",
+          error: "尚未确认目标画布。可在本页重试原请求。",
         }));
         return;
       }
@@ -1515,7 +1554,7 @@ export function useConversation({
             ...old,
             phase: "unknown",
             canRetrySubmission: true,
-            error: "尚未确认发送结果，草稿已保留。",
+            error: "尚未查到受理记录，可在本页重试原请求。",
           }));
           return;
         }
@@ -1632,7 +1671,7 @@ export function useConversation({
             patch((old) => ({
               ...old,
               phase: "unknown",
-              error: "消息连接已中断，草稿已保留。",
+              error: "连接已中断，草稿仅保留在本页。请先查看状态。",
             }));
         }
       }
@@ -2307,7 +2346,7 @@ export function useConversation({
             patch((old) => ({
               ...old,
               phase: "unknown",
-              error: "暂时无法查看状态，草稿已保留。",
+              error: "暂时无法查看状态，草稿仅保留在本页。",
             }));
         })
         .finally(() => {

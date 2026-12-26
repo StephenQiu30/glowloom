@@ -1,3 +1,4 @@
+import {canvasGrantHeaders} from './canvas-grant.client.js';
 import {
   operationCheckpoint,
   sceneProjectionDigest,
@@ -361,22 +362,9 @@ export function createCanvasMcpClient(
       throw new Error('Unexpected Canvas MCP destination');
     }
     const signal = init?.signal ?? request?.signal;
-    const grant = await http.requestJson({
-      method: 'POST',
-      url: `${config.businessOrigin}/internal/agent-business/canvas-grants`,
-      headers: {
-        Authorization: `Bearer ${config.businessToken}`,
-        'X-Agent-Audience': 'agent-business',
-      },
-      body: {run_id: identity.runId},
-      schema: z.object({grant_id: z.string().uuid()}),
-      ...(config.timeoutMs ? {timeoutMs: config.timeoutMs} : {}),
-      ...(signal ? {signal} : {}),
-    });
-    if (!grant) throw new Error('Canvas grant was not issued');
     const headers = new Headers(init?.headers ?? request?.headers);
-    headers.set('Authorization', `Bearer ${grant.grant_id}`);
-    if (identity.traceparent) headers.set('traceparent', identity.traceparent);
+    const auth = await canvasGrantHeaders(http, config, identity, signal);
+    for (const [key, value] of Object.entries(auth)) headers.set(key, value);
     return fetchCanvas(input, {...init, headers});
   };
   return new OfficialMcpClient({

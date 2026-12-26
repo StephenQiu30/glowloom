@@ -5771,6 +5771,7 @@ declare namespace API {
     limits?: Record<string, any>;
     modes?: string[];
     param_schema?: Record<string, any>[];
+    supports_pi_tools?: boolean;
     version_no?: number;
   };
 

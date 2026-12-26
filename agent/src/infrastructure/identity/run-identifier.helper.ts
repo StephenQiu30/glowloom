@@ -1,6 +1,9 @@
 import {createHash} from 'node:crypto';
 import {z} from 'zod';
 
+export const canvasImageStageId = (runId: string) =>
+  runIdentifier(runId, 'canvas:image:stage:v1');
+
 /** Derives a stable child identity for persisted runs, submissions and approval receipts. */
 export function runIdentifier(namespace: string, label: string): string {
   const uuid = z.uuid().parse(namespace);

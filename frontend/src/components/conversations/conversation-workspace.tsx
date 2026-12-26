@@ -38,6 +38,8 @@ import type {
   DirectReferenceTarget,
 } from "./conversation-direct-composer";
 import { ConversationThread } from "./conversation-thread";
+import { ComposerSend } from "@/components/ui/assistant-ui/elements/composer";
+import { useCanvasOperationReceipt } from "./canvas-approval";
 import { useConversation, type ConversationOptions } from "./use-conversation";
 import dynamic from "next/dynamic";
 import type { ProjectSource } from "./project-citation";
@@ -108,6 +110,8 @@ function useCanvasEntryFocus(enabled: boolean) {
 
 export function ConversationWorkspace({
   ref,
+  promptFocusRequest,
+  restorePromptAfterScene = false,
   onChooseProject,
   onSessionTitleChange,
   headerActions,
@@ -142,6 +146,8 @@ export function ConversationWorkspace({
   ...options
 }: ConversationOptions & {
   ref?: Ref<ConversationWorkspaceHandle>;
+  promptFocusRequest?: number;
+  restorePromptAfterScene?: boolean;
   onChooseProject: () => void;
   onSessionTitleChange?: (title?: string) => void;
   headerActions?: ReactNode;
@@ -180,8 +186,14 @@ export function ConversationWorkspace({
   initialPreferencesOpen?: boolean;
   homeGeneration?: boolean;
 }) {
+  const scenePrompt = useRef<string | null>(null);
   const c = useConversation({
     ...options,
+    onCanvasSceneApplied(scene): void {
+      if (restorePromptAfterScene && scene.focusNodeId)
+        scenePrompt.current = c.activeRunID;
+      options.onCanvasSceneApplied?.(scene);
+    },
     independent,
     includeOperations: !embedded && !panel,
   });
@@ -190,6 +202,11 @@ export function ConversationWorkspace({
   const currentRun = c.activeRunID
     ? c.runMap[c.activeRunID]?.snapshot
     : undefined;
+  useCanvasOperationReceipt(
+    options.projectID,
+    c.denied ? undefined : c.session,
+    currentRun,
+  );
   const waiting =
     currentRun?.state.status === "running" &&
     currentRun.events?.findLast(
@@ -197,12 +214,17 @@ export function ConversationWorkspace({
         e.event_type === "interaction.requested" ||
         e.event_type === "interaction.resolved",
     )?.event_type === "interaction.requested";
+  const approvalRef = useRef<HTMLDivElement>(null);
+  const reviewing =
+    currentRun?.state.status === "waiting_approval" &&
+    !!currentRun.state.proposal;
   const running =
     currentRun?.state.status === "running" &&
     currentRun.execution_available &&
     c.connection === "connected";
   const unresolved = c.unresolved.some(
-    (id) => id !== currentRun?.root_run_id || !(waiting || running),
+    (id) =>
+      id !== currentRun?.root_run_id || !(waiting || running || reviewing),
   );
   const sceneDelivery = c.activeRunID
     ? c.runMap[c.activeRunID]?.snapshot.events?.findLast(
@@ -213,11 +235,12 @@ export function ConversationWorkspace({
     const episode = sceneDelivery?.payload.episode_id;
     if (typeof episode === "string") onEpisodeProgress?.(episode);
   }, [sceneDelivery, onEpisodeProgress]);
+  const hasDraft = Boolean(
+    draftText(c.draft).trim() || c.draft.references.length,
+  );
   useSpaceSwitchGuard(() => {
     if (c.phase !== "idle") return false;
-    return draftText(c.draft).trim() || c.draft.references.length
-      ? "unsent"
-      : true;
+    return hasDraft ? "unsent" : true;
   });
   useEffect(() => {
     onSessionTitleChange?.(c.session?.title);
@@ -240,6 +263,22 @@ export function ConversationWorkspace({
     homeGeneration ||
     canvasStart;
   const authorized = options.enabled && options.writable !== false && !c.denied;
+  // Keep unaccepted drafts and submission keys private to the live page.
+  const protectDraft = Boolean(
+    authorized &&
+    options.studioContext &&
+    !alternateComposer &&
+    (hasDraft || c.phase !== "idle"),
+  );
+  useEffect(() => {
+    if (!protectDraft) return;
+    const protect = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", protect);
+    return () => window.removeEventListener("beforeunload", protect);
+  }, [protectDraft]);
   const choices =
     authorized &&
     !c.skillsLoading &&
@@ -345,8 +384,53 @@ export function ConversationWorkspace({
     </>
   ) : null;
   const composer = useRef<ConversationComposerHandle>(null);
+  // next/dynamic may expose its own imperative handle before the editor mounts.
+  // Focus the actual composer once for each explicit request to reopen it.
+  const focusedRequest = useRef(0);
+  useEffect(() => {
+    if (
+      !promptFocusRequest ||
+      promptFocusRequest === focusedRequest.current ||
+      !authorized ||
+      !composer.current
+    )
+      return;
+    focusedRequest.current = promptFocusRequest;
+    composer.current.focusPrompt();
+  }, [promptFocusRequest, authorized]);
   const canEditDraft =
     authorized && !alternateComposer && !c.active && c.phase === "idle";
+  // The running input unmounts while the regular composer is unavailable.
+  // Only refocus after this live scene, never over a dialog or another editor.
+  useEffect(() => {
+    if (!scenePrompt.current) return;
+    const sameRun = scenePrompt.current === c.activeRunID;
+    if (
+      sameRun &&
+      restorePromptAfterScene &&
+      c.active &&
+      !waiting &&
+      !reviewing
+    )
+      return;
+    scenePrompt.current = null;
+    if (
+      sameRun &&
+      restorePromptAfterScene &&
+      canEditDraft &&
+      currentRun?.state.status === "completed" &&
+      document.activeElement === document.body
+    )
+      composer.current?.focusPrompt();
+  }, [
+    c.activeRunID,
+    c.active,
+    currentRun,
+    waiting,
+    reviewing,
+    restorePromptAfterScene,
+    canEditDraft,
+  ]);
   const [replacement, setReplacement] = useState<{
     identity: string;
     draft: typeof c.draft;
@@ -622,6 +706,7 @@ export function ConversationWorkspace({
               ? onEditOperation
               : undefined
           }
+          approvalRef={approvalRef}
           onQuoteSelected={() => composer.current?.focusPrompt()}
           onOpenSource={readable ? openKnowledge : undefined}
           replyAction={authorized ? replyAction : undefined}
@@ -804,41 +889,74 @@ export function ConversationWorkspace({
               conversation={c}
               projectID={options.projectID}
             >
-              <ConversationComposer
-                drama={!!options.studioContext}
-                key={identity}
-                ref={composer}
-                initialSkillsOpen={initialSkillsOpen}
-                initialPreferencesOpen={initialPreferencesOpen}
-                conversation={c}
-                contextKey={identity}
-                projectID={options.projectID}
-                authorized={authorized}
-                onChooseProject={onChooseProject}
-                headerActions={
-                  <>
-                    {headerActions}
-                    {!actionsInSettings && projectActions}
-                  </>
-                }
-                projectControl={projectControl}
-                settingsTriggerId={settingsTriggerId}
-                projectSetting={
-                  <>
-                    {projectSetting}
-                    {actionsInSettings && projectActions && (
-                      <div className="flex flex-wrap items-center justify-start gap-1 border-t pt-2">
-                        {projectActions}
-                      </div>
-                    )}
-                  </>
-                }
-                standalone={standalone}
-                compactEntry={canvasStart ? "landing" : compactEntry}
-                panel={panel}
-                homeGeneration={homeGeneration || standalone}
-                textReference={textReference}
-              />
+              {reviewing && authorized && hasMessages ? (
+                <div
+                  role="group"
+                  aria-label="本轮操作"
+                  className="flex items-center justify-end gap-3 py-2"
+                >
+                  <Button
+                    variant="outline"
+                    className="max-md:min-h-11 pointer-coarse:min-h-11"
+                    onClick={() => {
+                      const card = approvalRef.current;
+                      if (!card) return;
+                      card.scrollIntoView({ block: "nearest" });
+                      (
+                        card.querySelector<HTMLTextAreaElement>(
+                          "textarea:enabled",
+                        ) ?? card
+                      ).focus({ preventScroll: true });
+                    }}
+                  >
+                    查看方案
+                  </Button>
+                  <ComposerSend
+                    streaming
+                    idle={false}
+                    disabled={c.stopping}
+                    aria-label={c.stopping ? "正在停止" : "停止"}
+                    onClick={() => void c.stop()}
+                  />
+                </div>
+              ) : (
+                <ConversationComposer
+                  recoveryInNotice={Boolean(panel && !retryHistory)}
+                  drama={!!options.studioContext}
+                  key={identity}
+                  ref={composer}
+                  initialSkillsOpen={initialSkillsOpen}
+                  initialPreferencesOpen={initialPreferencesOpen}
+                  conversation={c}
+                  contextKey={identity}
+                  projectID={options.projectID}
+                  authorized={authorized}
+                  onChooseProject={onChooseProject}
+                  headerActions={
+                    <>
+                      {headerActions}
+                      {!actionsInSettings && projectActions}
+                    </>
+                  }
+                  projectControl={projectControl}
+                  settingsTriggerId={settingsTriggerId}
+                  projectSetting={
+                    <>
+                      {projectSetting}
+                      {actionsInSettings && projectActions && (
+                        <div className="flex flex-wrap items-center justify-start gap-1 border-t pt-2">
+                          {projectActions}
+                        </div>
+                      )}
+                    </>
+                  }
+                  standalone={standalone}
+                  compactEntry={canvasStart ? "landing" : compactEntry}
+                  panel={panel}
+                  homeGeneration={homeGeneration || standalone}
+                  textReference={textReference}
+                />
+              )}
             </RunInputComposer>
           ))
         )}

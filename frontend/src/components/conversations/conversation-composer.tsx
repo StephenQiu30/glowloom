@@ -33,6 +33,7 @@ import {
   RefreshCw,
 } from "lucide-react";
 import { cn } from "cn";
+import { readableReply } from "./studio-ui";
 import { MarkdownContent } from "@/components/canvas-editor/runtime/components/editor/markdown-content.tsx";
 import { ContextRing } from "./context-ring";
 import { CanvasReferenceChips } from "./canvas-reference-chips";
@@ -109,6 +110,7 @@ export function ConversationComposer({
   settingsTriggerId,
   compactEntry = false,
   panel = false,
+  recoveryInNotice = false,
   initialSkillsOpen = false,
   initialPreferencesOpen = false,
   homeGeneration = false,
@@ -128,6 +130,7 @@ export function ConversationComposer({
   settingsTriggerId?: string;
   compactEntry?: boolean | "landing";
   panel?: boolean | "canvas";
+  recoveryInNotice?: boolean;
   initialSkillsOpen?: boolean;
   initialPreferencesOpen?: boolean;
   homeGeneration?: boolean;
@@ -233,6 +236,7 @@ export function ConversationComposer({
   }, [session, editorDraft]);
   const unknown = c.phase === "unknown",
     submitting = c.phase === "submitting";
+  const needsRecovery = unknown && !c.active;
   const promptText = draftText(c.draft).trim();
   const shortcutOnly = promptText === "@" || promptText === "/";
   const hasInput =
@@ -608,7 +612,12 @@ export function ConversationComposer({
                 {c.quotePending ? (
                   <span role="status">正在读取引用…</span>
                 ) : (
-                  c.quote && <MarkdownContent value={c.quote.text} plainText />
+                  c.quote && (
+                    <MarkdownContent
+                      value={drama ? readableReply(c.quote.text) : c.quote.text}
+                      plainText
+                    />
+                  )
                 )}
               </p>
             </div>
@@ -1001,7 +1010,7 @@ export function ConversationComposer({
                 <GenerationCredits preview={creditPreview} />
               </span>
             )}
-            {unknown && !c.active ? (
+            {needsRecovery && recoveryInNotice ? null : needsRecovery ? (
               <ComposerToolbarButton
                 aria-label={label}
                 title={label}

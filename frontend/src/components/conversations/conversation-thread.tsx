@@ -6,6 +6,9 @@ import {
   type ConversationFilter,
 } from "./conversation-filter";
 import type { DirectReuse } from "./conversation-direct-composer";
+import { readCanvasAdmission, useCanvasQuoteReview } from "./canvas-approval";
+import { StudioReply } from "./studio-reply";
+import { readableReply } from "./studio-ui";
 import { WebSources } from "./web-sources";
 import { piTranscript, toolSummary } from "./conversation-live";
 import { appendConversationDraft } from "./run-input-composer";
@@ -115,6 +118,7 @@ export function ConversationThread({
   onAdoptResult,
   onAdoptText,
   onReference,
+  approvalRef,
   onQuoteSelected,
   onOpenSource,
   replyAction,
@@ -135,6 +139,7 @@ export function ConversationThread({
   projectID: string;
   writable?: boolean;
   onUseReply?: (text: string) => void;
+  approvalRef?: React.Ref<HTMLDivElement>;
   onQuoteSelected?: () => void;
   onOpenSource?: (source: ProjectSource) => void;
   onOpenEpisode?: (id: string) => void;
@@ -184,6 +189,10 @@ export function ConversationThread({
     run: string;
     message: string;
   } | null>(null);
+  function insertDraft(text: string) {
+    appendConversationDraft(c, text);
+    onQuoteSelected?.();
+  }
   function quoteReply(
     trigger: HTMLButtonElement,
     run: string,
@@ -433,7 +442,7 @@ export function ConversationThread({
               ].map((id) => ({
                 id,
                 text: run.messages
-                  .filter((p) => p.message_id === id)
+                  .filter((p) => p.message_id === id && p.kind === "assistant")
                   .sort((a, b) => a.part_index - b.part_index)
                   .map((p) => p.content)
                   .join(""),
@@ -598,7 +607,11 @@ export function ConversationThread({
                       {s.input?.quote ? (
                         <blockquote className="mt-2 line-clamp-3 border-l-2 pl-2 text-xs text-muted-foreground">
                           <MarkdownContent
-                            value={s.input.quote.text ?? ""}
+                            value={
+                              drama
+                                ? readableReply(s.input.quote.text ?? "")
+                                : (s.input.quote.text ?? "")
+                            }
                             plainText
                           />
                         </blockquote>
@@ -741,7 +754,14 @@ export function ConversationThread({
                           ))}
                         </div>
                       )}
-                      {transcript.slice(firstTools ? 1 : 0).map((item) => {
+                      {[
+                        ...transcript.slice(firstTools ? 1 : 0),
+                        ...messages.map((message, index) => ({
+                          kind: "reply" as const,
+                          message,
+                          index,
+                        })),
+                      ].map((item) => {
                         if (item.kind === "user")
                           return (
                             <ChatPanelUserMessage
@@ -781,141 +801,157 @@ export function ConversationThread({
                               <MarkerContent>{toolSummary(item)}</MarkerContent>
                             </Marker>
                           );
+                        const saved = item.kind === "reply";
+                        const message = saved ? item.message : item;
+                        const index = saved ? item.index : -1;
+                        const raw = message.text;
+                        const plain = drama ? readableReply(raw) : raw;
+                        const allowDraft =
+                          saved &&
+                          writable &&
+                          latest &&
+                          state.status === "completed" &&
+                          c.canStartSubmission &&
+                          !s.history_incomplete &&
+                          !completedPayload?.truncated;
                         return (
                           <article
-                            key={item.id}
+                            key={"reply-" + message.id}
                             className="group min-w-0"
-                            aria-live={streaming ? "polite" : undefined}
-                          >
-                            <MarkdownContent
-                              value={item.text}
-                              className={
-                                standalone
-                                  ? "min-w-0 text-sm leading-[1.375rem] wrap-anywhere"
-                                  : "min-w-0 text-[15px] leading-relaxed wrap-anywhere"
-                              }
-                            />
-                          </article>
-                        );
-                      })}
-                      {messages.map((message, index) => (
-                        <article key={message.id} className="group min-w-0">
-                          <MarkdownContent
-                            value={message.text}
-                            className={
-                              drama
-                                ? "min-w-0 text-[15px] leading-6 wrap-anywhere [&_a]:text-primary [&_a]:underline [&_li]:my-1 [&_p]:my-2 [&_pre]:overflow-x-auto"
-                                : standalone
-                                  ? "min-w-0 text-sm leading-[1.375rem] wrap-anywhere"
-                                  : "min-w-0 text-[15px] leading-relaxed wrap-anywhere"
+                            aria-live={
+                              !saved && streaming ? "polite" : undefined
                             }
-                          />
-                          {completedPayload?.truncated === true &&
-                            index === messages.length - 1 && (
-                              <div className="mt-2 flex items-center gap-2 text-xs text-muted-foreground">
-                                <span>已达到本次输出上限，回复未完。</span>
-                                {writable && latest && !c.active && (
-                                  <Button
-                                    size="sm"
-                                    variant="outline"
-                                    onClick={() =>
-                                      appendConversationDraft(
-                                        c,
-                                        "从上次中断处继续。",
-                                      )
-                                    }
-                                  >
-                                    续写到草稿
-                                  </Button>
-                                )}
-                              </div>
+                          >
+                            {drama ? (
+                              <StudioReply
+                                text={raw}
+                                live={!saved && !!streaming}
+                                apply={allowDraft ? insertDraft : undefined}
+                                className="min-w-0 text-[15px] leading-6 wrap-anywhere [&_a]:text-primary [&_a]:underline [&_li]:my-1 [&_p]:my-2 [&_pre]:overflow-x-auto"
+                              />
+                            ) : (
+                              <MarkdownContent
+                                value={raw}
+                                className={
+                                  standalone
+                                    ? "min-w-0 text-sm leading-[1.375rem] wrap-anywhere"
+                                    : "min-w-0 text-[15px] leading-relaxed wrap-anywhere"
+                                }
+                              />
                             )}
-                          {!drama &&
-                          index === messages.length - 1 &&
-                          terminalStatuses.has(state.status) ? (
-                            <p className="mt-3 text-xs text-muted-foreground">
-                              以上内容由 AI 生成
-                            </p>
-                          ) : null}
-                          <footer className="mt-2 flex flex-wrap items-center gap-1">
-                            {index === messages.length - 1 && retryAction}
-                            {state.status === "completed" &&
-                              replyAction?.(message.text, s.input)}
-                            <Button
-                              variant="ghost"
-                              size="icon-sm"
-                              className="pointer-coarse:min-h-11"
-                              aria-label="复制回复"
-                              title="复制回复"
-                              onClick={() => {
-                                void navigator.clipboard
-                                  .writeText(message.text)
-                                  .then(
-                                    () => setNotice("已复制回复"),
-                                    () =>
-                                      setNotice("复制未完成，请选择文字复制"),
-                                  );
-                              }}
-                            >
-                              <Copy />
-                            </Button>
-                            <Button
-                              title="引用"
-                              aria-label="引用"
-                              disabled={!canEditDraft}
-                              className="max-md:size-11 pointer-coarse:size-11"
-                              variant="ghost"
-                              size="icon-sm"
-                              onClick={(event) => {
-                                quoteReply(
-                                  event.currentTarget,
-                                  s.root_run_id,
-                                  message.id,
-                                );
-                              }}
-                            >
-                              <Quote />
-                            </Button>
-                            {state.status === "completed" &&
-                            message.text.trim() &&
-                            (onDraftProjectMemory || onUseReply) ? (
-                              <DropdownMenu>
-                                <DropdownMenuTrigger asChild>
+                            {saved && (
+                              <>
+                                {completedPayload?.truncated === true &&
+                                  index === messages.length - 1 && (
+                                    <div className="mt-2 flex items-center gap-2 text-xs text-muted-foreground">
+                                      <span>
+                                        已达到本次输出上限，回复未完。
+                                      </span>
+                                      {writable && latest && !c.active && (
+                                        <Button
+                                          size="sm"
+                                          variant="outline"
+                                          onClick={() =>
+                                            appendConversationDraft(
+                                              c,
+                                              "从上次中断处继续。",
+                                            )
+                                          }
+                                        >
+                                          续写到草稿
+                                        </Button>
+                                      )}
+                                    </div>
+                                  )}
+                                {!drama &&
+                                index === messages.length - 1 &&
+                                terminalStatuses.has(state.status) ? (
+                                  <p className="mt-3 text-xs text-muted-foreground">
+                                    以上内容由 AI 生成
+                                  </p>
+                                ) : null}
+                                <footer className="mt-2 flex flex-wrap items-center gap-1">
+                                  {index === messages.length - 1 && retryAction}
+                                  {state.status === "completed" &&
+                                    replyAction?.(plain, s.input)}
                                   <Button
                                     variant="ghost"
                                     size="icon-sm"
-                                    aria-label="更多回复操作"
+                                    className="pointer-coarse:min-h-11"
+                                    aria-label="复制回复"
+                                    title="复制回复"
+                                    onClick={() => {
+                                      void navigator.clipboard
+                                        .writeText(plain)
+                                        .then(
+                                          () => setNotice("已复制回复"),
+                                          () =>
+                                            setNotice(
+                                              "复制未完成，请选择文字复制",
+                                            ),
+                                        );
+                                    }}
                                   >
-                                    <Ellipsis />
+                                    <Copy />
                                   </Button>
-                                </DropdownMenuTrigger>
-                                <DropdownMenuContent align="start">
-                                  <DropdownMenuGroup>
-                                    {onUseReply && (
-                                      <DropdownMenuItem
-                                        onSelect={() =>
-                                          onUseReply(message.text)
-                                        }
-                                      >
-                                        {useReplyLabel}
-                                      </DropdownMenuItem>
-                                    )}
-                                    {onDraftProjectMemory && (
-                                      <DropdownMenuItem
-                                        onSelect={() =>
-                                          onDraftProjectMemory(message.text)
-                                        }
-                                      >
-                                        草拟项目约定
-                                      </DropdownMenuItem>
-                                    )}
-                                  </DropdownMenuGroup>
-                                </DropdownMenuContent>
-                              </DropdownMenu>
-                            ) : null}
-                          </footer>
-                        </article>
-                      ))}
+                                  <Button
+                                    title="引用"
+                                    aria-label="引用"
+                                    disabled={!canEditDraft}
+                                    className="max-md:size-11 pointer-coarse:size-11"
+                                    variant="ghost"
+                                    size="icon-sm"
+                                    onClick={(event) => {
+                                      quoteReply(
+                                        event.currentTarget,
+                                        s.root_run_id,
+                                        message.id,
+                                      );
+                                    }}
+                                  >
+                                    <Quote />
+                                  </Button>
+                                  {state.status === "completed" &&
+                                  plain.trim() &&
+                                  (onDraftProjectMemory || onUseReply) ? (
+                                    <DropdownMenu>
+                                      <DropdownMenuTrigger asChild>
+                                        <Button
+                                          variant="ghost"
+                                          size="icon-sm"
+                                          aria-label="更多回复操作"
+                                        >
+                                          <Ellipsis />
+                                        </Button>
+                                      </DropdownMenuTrigger>
+                                      <DropdownMenuContent align="start">
+                                        <DropdownMenuGroup>
+                                          {onUseReply && (
+                                            <DropdownMenuItem
+                                              onSelect={() => onUseReply(plain)}
+                                            >
+                                              {useReplyLabel}
+                                            </DropdownMenuItem>
+                                          )}
+                                          {onDraftProjectMemory && (
+                                            <DropdownMenuItem
+                                              onSelect={() =>
+                                                onDraftProjectMemory(plain)
+                                              }
+                                            >
+                                              草拟项目约定
+                                            </DropdownMenuItem>
+                                          )}
+                                        </DropdownMenuGroup>
+                                      </DropdownMenuContent>
+                                    </DropdownMenu>
+                                  ) : null}
+                                </footer>
+                              </>
+                            )}
+                          </article>
+                        );
+                      })}
                       <ConversationResults
                         projectID={projectID}
                         messages={run.messages}
@@ -989,6 +1025,10 @@ export function ConversationThread({
                         <SceneControls
                           scene={canvasScene}
                           canvas={c.canvasMentions}
+                          historical={!latest}
+                          submittedNodeID={
+                            readCanvasAdmission(projectID, c.session, s)?.nodeID
+                          }
                           focus={onOpenCanvasScene}
                           resume={
                             writable &&
@@ -1059,13 +1099,27 @@ export function ConversationThread({
                         </p>
                       ) : null}
                       {state.status === "waiting_approval" && state.proposal ? (
-                        <CreationApproval
-                          key={`${projectID}/${state.proposal.proposal_id}/${state.proposal.candidate_hash}`}
-                          proposal={state.proposal}
-                          projectID={projectID}
-                          disabled={!writable || !latest || c.stopping}
-                          command={c.command}
-                        />
+                        <div
+                          ref={latest ? approvalRef : undefined}
+                          tabIndex={-1}
+                          className="min-w-0 scroll-my-4"
+                        >
+                          <CreationApproval
+                            key={`${projectID}/${state.proposal.proposal_id}/${state.proposal.candidate_hash}`}
+                            canvasID={
+                              writable &&
+                              latest &&
+                              c.session?.id === s.session_id &&
+                              c.session.project_id === projectID
+                                ? c.session.canvas_id
+                                : undefined
+                            }
+                            proposal={state.proposal}
+                            projectID={projectID}
+                            disabled={!writable || !latest || c.stopping}
+                            command={c.command}
+                          />
+                        </div>
                       ) : null}
                       {state.status === "paused" && latest ? (
                         <Button
@@ -1383,11 +1437,13 @@ function useBatchAvailability(batch: ReturnType<typeof readOperationBatch>) {
 function CreationApproval({
   proposal,
   projectID,
+  canvasID,
   disabled,
   command,
 }: {
   proposal: API.ProposalView;
   projectID: string;
+  canvasID?: string;
   disabled: boolean;
   command: ConversationController["command"];
 }) {
@@ -1411,13 +1467,23 @@ function CreationApproval({
       authorized &&
     creditAuthorization(proposedCost, proposal.quote_micros, authorized) !==
       null;
-  return (
+  const review = useCanvasQuoteReview(
+    projectID,
+    single ? canvasID : undefined,
+    proposal,
+  );
+  return review.display(
     <Card size="sm" role="group" aria-label="创作确认">
       <CardHeader>
         <CardTitle>{isBatch ? "请确认生成清单" : "请确认创作方案"}</CardTitle>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
         <GenerationReminder reasons={proposal.candidate.reminder_reasons} />
+        {review.notice && (
+          <Alert role="status">
+            <AlertDescription>{review.notice}</AlertDescription>
+          </Alert>
+        )}
         {batch && availability.expired && (
           <Alert role="alert">
             <AlertDescription>
@@ -1552,6 +1618,7 @@ function CreationApproval({
           size="sm"
           disabled={
             disabled ||
+            !!review.notice ||
             (needsQuote && (!single || !quoteReady)) ||
             unreadableDelivery ||
             (isBatch && (!batch || !availability.ready))
@@ -1573,7 +1640,7 @@ function CreationApproval({
           驳回方案
         </Button>
       </CardFooter>
-    </Card>
+    </Card>,
   );
 }
 

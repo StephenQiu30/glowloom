@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "dependencies": {
+    "@assistant-ui/react": "0.16.0",
     "@glowloom/canvas": "file:../canvas",
     "@json-render/core": "0.24.0",
     "@json-render/react": "0.24.0",

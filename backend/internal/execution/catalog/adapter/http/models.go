@@ -32,11 +32,12 @@ func (h *Handler) Register(group *gin.RouterGroup) { group.GET("/models", h.List
 
 // ModelVersion contains the immutable form configuration.
 type ModelVersion struct {
-	ID          uuid.UUID       `json:"id"`
-	VersionNo   int             `json:"version_no"`
-	Modes       []string        `json:"modes"`
-	Limits      json.RawMessage `json:"limits" swaggertype:"object"`
-	ParamSchema json.RawMessage `json:"param_schema" swaggertype:"array,object"`
+	ID              uuid.UUID       `json:"id"`
+	VersionNo       int             `json:"version_no"`
+	Modes           []string        `json:"modes"`
+	Limits          json.RawMessage `json:"limits" swaggertype:"object"`
+	ParamSchema     json.RawMessage `json:"param_schema" swaggertype:"array,object"`
+	SupportsPiTools bool            `json:"supports_pi_tools"`
 }
 
 // ModelPrice exposes the currently effective price for estimates.
@@ -175,7 +176,7 @@ func (h *Handler) ListModels(c *gin.Context) {
 			item.CredentialTestResult = &result
 		}
 		if v := model.CurrentVersion; v != nil {
-			item.CurrentVersion = &ModelVersion{ID: v.ID, VersionNo: v.VersionNo, Modes: v.Modes, Limits: v.Limits, ParamSchema: v.ParamSchema}
+			item.CurrentVersion = &ModelVersion{ID: v.ID, VersionNo: v.VersionNo, Modes: v.Modes, Limits: v.Limits, ParamSchema: v.ParamSchema, SupportsPiTools: v.SupportsPiTools}
 		}
 		if p := model.CurrentPrice; p != nil {
 			item.PricingPreview = PricingPreview{AmountKind: "unit_only", PriceVersionID: &p.ID, Unit: p.Unit, Currency: p.Currency}

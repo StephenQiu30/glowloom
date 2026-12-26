@@ -41,6 +41,16 @@ it('offers the studio roster without requiring a user command', () => {
   ]);
   expect(turnLimit('我们上次做到哪里了？')).toBe('status');
 });
+it('keeps in-chat controls separate from media requests and preserves explicit image requests', () => {
+  expect(
+    turnLimit(
+      '只做文字策划，不调用工具，不写入项目。雨夜，末班车驶出已经停运十年的车站。请在回复中生成一张可交互的悬疑开场卡。',
+    ),
+  ).toBe('draft');
+  expect(turnLimit('请生成一张可交互的选择卡，不写入画布。')).toBe('draft');
+  expect(turnLimit('请生成一张悬疑海报，不写入画布。')).toBe('media-only');
+  expect(turnLimit('请生成一张角色卡图片，不写入画布。')).toBe('media-only');
+});
 it('permits topic extraction from natural language without exporting hidden context', () => {
   const goal = '帮我考证民国时期的上海服饰，参考「一段对白」';
   expect(publicResearchTopic(goal, {query: '民国 上海 服饰'})).toBe(true);

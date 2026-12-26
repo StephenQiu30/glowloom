@@ -317,7 +317,7 @@ Agent 本地 lint、格式、类型、构建通过。隔离 PostgreSQL、Tempora
 
 > 2026-12-11 · 实施计划草案。主 PRD 为 [PRD44](../prd/04-Agent意图识别与工具调用及任务编排.md#prd-44)，主设计为[设计56](../design/05-Agent意图识别与工具调用及任务编排架构设计.md#agent-delegation-design)。
 
-交付可独立验收的 Agent 执行模块，落实 AC-EXEC-01～05。让 Agent 工具调用、专家任务与长任务按授权行动，创作者能核对结果、审批、失败以及恢复状态。重试或重启后已完成写入和扣费只生效一次。
+交付可独立验收的 Agent 执行模块，落实 AC-EXEC-01～06。让 Agent 工具调用、专家任务与长任务按授权行动，创作者能核对结果、审批、失败以及恢复状态。重试或重启后已完成写入和扣费只生效一次。
 
 实施前按[项目 Agent 协作与协议规范](../../../PROJECT.md#agent-protocol-standards)记录规范版本、SDK、传输绑定与项目扩展。验证时在 QA-EXEC-01 和 QA-EXEC-05 分别记录双端握手与能力协商、协议错误和业务错误、与规范匹配的授权和结果。
 
@@ -332,6 +332,7 @@ Agent 本地 lint、格式、类型、构建通过。隔离 PostgreSQL、Tempora
 | T-EXEC-03 · 持久执行、回执和恢复 | 让实际 planned_dag 主路径启动 stageDagWorkflow，将 I/O 移至 Activity。按现有 HITL 合同等待，按 operation identity 对账，投影持久状态与回执到现有 Run 读模型。 | Runtime 到 Temporal 的真实接线，持久步骤与回读路径，通过版本保留旧 Run 的恢复能力。 | AC-EXEC-03 |
 | T-EXEC-04 · 真实子角色与步骤执行 | 用角色 ID 和能力版本驱动子 Agent 调度，替换按节点生成 stage-only Producer、按提示词模拟 DAG 专家两条路径。显式允许集合交集为空时返回能力缺失。由已核实的 effect、资源依赖与实际回执决定并发和完成。 | 步骤具有结构化派发和返回合同。专业步骤只作为子任务，确定命令使用执行模块，写入/等待/待核实按回执区分。 | AC-EXEC-04 |
 | T-EXEC-05 · A2A 跨服务委派 | 在统一委派接口增加 A2A HTTP+JSON v1.0 适配。配置 Agent Card、能力与授权。先实现两个独立进程的 SendMessage、GetTask、CancelTask。落定委派键与远端任务映射的持久化方案后，接入原 Run 回读和恢复。详见 [设计56 §4.13](../design/05-Agent意图识别与工具调用及任务编排架构设计.md#agent-to-agent)。 | 隔离的远端只读审稿服务可运行。一次中断、重复提交或 Worker 重启仍关联同一任务，有可复查的证据、状态与取消结果。 | AC-EXEC-05 |
+| T-EXEC-06 · 对话生图与画布 | [设计56 §4.14](../design/05-Agent意图识别与工具调用及任务编排架构设计.md#canvas-image-agent)约束自动调用、原文复用、核对目标和报价。覆盖桌面、窄屏、改稿、拒绝和重连。 | 同一份审批绑定实际节点。停用联动时保留原回执及在途任务，不以新报价恢复旧单。 | AC-EXEC-06 |
 
 #### 切换与回退
 
@@ -344,3 +345,4 @@ Agent 本地 lint、格式、类型、构建通过。隔离 PostgreSQL、Tempora
 | QA-EXEC-03 | AC-EXEC-03 | 隔离 Temporal、PostgreSQL、Go 和 SSE，以三个故障点重复运行，核对 History、原回执、隔离账本和页面。 | [重启和写后丢响应](../../../../backend/tests/agentboundary/creation_flow_test.go)、[同一决定补投](../../../../backend/tests/agentboundary/flow_approval_test.go)分别复跑原步骤、原报价、Go 决定和事件游标。重复动作只产生一个有效结果。公网断网和跨版本生产历史未验。 |
 | QA-EXEC-04 | AC-EXEC-04 | 在隔离场景核对步骤与实际 Pi 角色、允许能力交集、受限并发、等待状态、取消及写入回执。 | [计划执行](../../../../agent/tests/plan-execution.test.ts)核对角色交集、并发、失败依赖与恢复。已交接的审批步骤随原运行一起完成、跳过或失败。迟到回执只修复对应的未决步骤。 |
 | QA-EXEC-05 | AC-EXEC-05 | 运行两个独立服务，记录协议版本、父 Run、委派 ID、远端 taskId 和 Artifact 引用。覆盖重复提交、回包丢失后重启、撤权、取消及能力版本不匹配，核对原 Run 与远端任务记录。 | [跨进程审稿](../../../../backend/tests/agentboundary/remote_review_test.go)在父运行中恢复受控远端任务。身份授权后按原任务查回，补充材料沿用任务身份。撤权、取消、版本变更和交付前复核由[协议测试](../../../../agent/tests/review-agent.test.ts)与[来源复核](../../../../agent/tests/remote-review.test.ts)覆盖。未接真实第三方。 |
+| QA-EXEC-06 | AC-EXEC-06 | 在隔离项目检查浏览器、两个数据库的回执及生成调用数。 | 2026-12-26 [跨服务测试](../../../../backend/tests/agentboundary/canvas_image_test.go)覆盖确认、驳回、报价后更新、手动引用、两轮接续、超过 160 字的原文及接续前变更。按网关冻结的完整提示词逐字核对。[前端测试](../../../../frontend/tests/unit/components/conversations/canvas-approval.test.tsx)覆盖单一确认入口和修订失效。在 Chrome 的两个隔离工作室中，本地 Qwen3 1.7B 分别写了 180 字和 217 字，两次最终提示词都与正文逐字相同。确认前均为零订单，每次确认后仅一笔隔离订单、一次派发、一次预置样图回填。驳回与失效均未派发。故障注入使用固定工具回复，提交与查单先后中断，按原请求重试仅写一次。未做收费生图或生产验收。 |

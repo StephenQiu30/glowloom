@@ -469,6 +469,7 @@ export function planningModelAvailable(model: API.ModelResponse) {
 export function automaticPlanningModel(
   models: readonly API.ModelResponse[],
   draft: PromptDraft,
+  preferTools = false,
 ) {
   const visuals = visualCount(draft);
   let model: API.ModelResponse | undefined;
@@ -476,7 +477,14 @@ export function automaticPlanningModel(
   for (const candidate of models) {
     if (!planningModelAvailable(candidate)) continue;
     const capacity = visualCapacity(candidate);
-    if (!model && capacity >= visuals) model = candidate;
+    if (
+      capacity >= visuals &&
+      (!model ||
+        (preferTools &&
+          !model.current_version?.supports_pi_tools &&
+          candidate.current_version?.supports_pi_tools))
+    )
+      model = candidate;
     if (!referenceModel || capacity > visualCapacity(referenceModel))
       referenceModel = candidate;
   }

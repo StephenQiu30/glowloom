@@ -14,9 +14,9 @@ import (
 	"go.opentelemetry.io/otel/trace/noop"
 	"go.uber.org/zap"
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/keepalive"
 	"gorm.io/gorm"
 
+	agenthttp "github.com/StephenQiu30/glowloom-server/backend/internal/agent/adapter/http"
 	agentwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/agent"
 	canvaswire "github.com/StephenQiu30/glowloom-server/backend/internal/app/canvas"
 	pgcanvas "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/adapter/postgres"
@@ -46,6 +46,9 @@ func independentRouter(ctx context.Context, database *gorm.DB, origin string, au
 	canvaswire.RegisterIndependentLocation(api, origin, store, authority)
 	canvaswire.RegisterIndependentDocuments(api, database, origin, store, authority, live.Notify)
 	router.Any("/internal/canvas-mcp", gin.WrapH(agentwire.NewIndependentCanvasMCP(database, authority, runtime, live.Notify)))
+	canvasAgent := gin.WrapH(agentwire.NewCanvasImageAgent(database, authority))
+	router.GET(agenthttp.CanvasAgentCardPath, canvasAgent)
+	router.Any(agenthttp.CanvasAgentPath+"/*path", canvasAgent)
 	return router, live.Notify, live.NotifyAll
 }
 
@@ -122,10 +125,7 @@ func RunCanvas(ctx context.Context, cfg config.Config, logger *zap.Logger) error
 	grpcServer := grpc.NewServer(
 		grpc.MaxRecvMsgSize(16<<20),
 		grpc.MaxSendMsgSize(36<<20),
-		grpc.KeepaliveEnforcementPolicy(keepalive.EnforcementPolicy{
-			MinTime:             10 * time.Second,
-			PermitWithoutStream: true,
-		}),
+		canvaswire.InternalKeepalive(),
 	)
 	runtime := yjsruntime.New(cfg.CanvasRuntimeURL, cfg.CanvasRuntimeToken)
 	defer closeResource("collaboration runtime connection", runtime.Close)

@@ -97,10 +97,16 @@ func NewCanvasServiceMCP(
 		registerCanvasReceipts(server, read, writes)
 	}
 	stream := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true, DisableLocalhostProtection: true})
+	return withCanvasGrant(resolve, stream)
+}
+
+// Both protocols require a short-lived Canvas grant. The caller's project
+// credentials are never accepted by either service.
+func withCanvasGrant(resolve func(context.Context, uuid.UUID) (domain.Grant, error), next http.Handler) http.Handler {
 	concurrency := make(chan struct{}, 64)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Origin") != "" {
-			http.Error(w, "Canvas MCP requires an internal client", http.StatusForbidden)
+			http.Error(w, "Canvas requires an internal client", http.StatusForbidden)
 			return
 		}
 		auth := r.Header.Values("Authorization")
@@ -117,7 +123,7 @@ func NewCanvasServiceMCP(
 		case concurrency <- struct{}{}:
 			defer func() { <-concurrency }()
 		default:
-			http.Error(w, "Canvas MCP is busy", http.StatusServiceUnavailable)
+			http.Error(w, "Canvas service is busy", http.StatusServiceUnavailable)
 			return
 		}
 		grant, err := resolve(r.Context(), id)
@@ -132,7 +138,7 @@ func NewCanvasServiceMCP(
 		}
 		w.Header().Set("Cache-Control", "no-store")
 		r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
-		stream.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), canvasGrantKey{}, grant)))
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), canvasGrantKey{}, grant)))
 	})
 }
 

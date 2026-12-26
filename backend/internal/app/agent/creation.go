@@ -276,7 +276,13 @@ func (v proposalValidator) validateOperation(ctx context.Context, s domain.Scope
 	}
 	// Reminders describe the original run; all commercial fields must match.
 	delete(frozen, "reminder_reasons")
-	if domain.ContentHash(frozen) != domain.ContentHash(operationCandidate(quoted, s.CanvasID, revision)) {
+	expected := operationCandidate(quoted, s.CanvasID, revision)
+	// Older signed proposals did not project the node ID. Their immutable
+	// operation still pins the original source. Never accept a substituted ID.
+	if _, projected := frozen["node_id"]; !projected {
+		delete(expected, "node_id")
+	}
+	if domain.ContentHash(frozen) != domain.ContentHash(expected) {
 		return empty, domain.ErrConflict
 	}
 	return quoted, v.checkAvailableCredits(ctx, s, quoted.Quote.QuoteMicros)
@@ -360,6 +366,9 @@ func operationCandidate(quoted aigateway.PendingCreationQuote, canvas *uuid.UUID
 	}
 	if quoted.AuthorizedMicros > quote.QuoteMicros {
 		snapshot["authorized_micros"] = quoted.AuthorizedMicros
+	}
+	if quoted.Source.NodeID != uuid.Nil && canvas != nil && *canvas == quoted.Source.CanvasID {
+		snapshot["node_id"] = quoted.Source.NodeID
 	}
 	return snapshot
 }

@@ -8,6 +8,34 @@ import type {
   TaskPlanStep,
 } from '../src/modules/orchestration/orchestration.types.js';
 
+it('separates a declined image order from its confirmed canvas draft', () => {
+  const rows = [
+    {
+      planId: 'pi:run',
+      stepId: 'producer',
+      version: 1,
+      state: 'failed',
+      definition: {},
+      operations: {
+        draft: {
+          owner: 'canvas',
+          name: 'create_scene',
+          callId: 'image',
+          receiptId: 'written',
+        },
+        price: {name: 'operation_quote', receiptId: 'price'},
+      },
+    },
+  ];
+  const result = partialDelivery(rows, undefined, 'image');
+  expect(result?.text).toBe('已驳回生图方案。画布草稿已保留，未提交生成。');
+  expect(result?.details.partial_delivery.confirmed_writes).toBe(1);
+  expect(partialDelivery(rows, undefined, 'other')?.text).toBe(
+    '已确认 1 项写入。',
+  );
+  expect(partialDelivery(rows, undefined)?.text).toBe('已确认 1 项写入。');
+});
+
 it('keeps receipt owners separate and never restores private step output', () => {
   const delivery = partialDelivery(
     [

@@ -248,7 +248,7 @@ func projectModel(m domain.Model, row catalogCandidate) catalog.ModelCatalogItem
 			catalog.ModeAvailability{Mode: mode, Available: true, UnavailableReasons: []string{}})
 	}
 	item := catalog.ModelCatalogItem{ModelAvailability: availability, ID: m.ID, ReleaseID: m.VersionID(), Key: m.Name, DisplayName: row.DisplayName, Capability: capability, InputRoles: roles, Status: catalogdomain.ModelStatus("active"), ProviderID: row.ProviderID, ProviderName: "AI网关", ProviderAdapterKey: m.Protocol, ProviderRegion: region, ProviderStatus: catalogdomain.ProviderStatus("active"), CredentialPresent: true,
-		CurrentVersion: &catalog.ModelCatalogVersion{ID: m.VersionID(), VersionNo: row.Revision, ContextWindow: int(window), Modes: modes, Limits: limits, ParamSchema: schema},
+		CurrentVersion: &catalog.ModelCatalogVersion{ID: m.VersionID(), VersionNo: row.Revision, ContextWindow: int(window), Modes: modes, Limits: limits, ParamSchema: schema, SupportsPiTools: m.SupportsPiTools()},
 		CurrentPrice:   &catalog.ModelCatalogPrice{ID: priceID, VersionNo: priceVersion, Unit: unit, Rule: price, Currency: "CNY", EffectiveFrom: row.ValidFrom}}
 
 	applyPresetIdentity(&item, row.UpstreamModel, row.PresetName, row.PresetAdapter, row.PresetProvider)

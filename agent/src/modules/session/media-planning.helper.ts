@@ -19,6 +19,7 @@ export function mediaPlanningContext(
   read?: MediaRead,
   producing = false,
   characterSheet: boolean | number = false,
+  linkCanvasImage: boolean | 'verbatim' = false,
 ): string {
   if (read === 'pause')
     return '本轮停止提出新的操作。已提交的任务需要在原任务卡核实状态和可用控制，未收到取消回执不得声称已取消或已退款。';
@@ -32,7 +33,8 @@ export function mediaPlanningContext(
     return '本轮只询价。只说明可核实的价格与条件，没有可靠计价依据就说明限制，不创建报价或提交生成。';
   if (read === 'draft')
     return '本轮只提供讨论、构思或提示词。按要求直接回答，不创建报价、提交生成或改动画布。';
-  if (input === undefined && !producing && !characterSheet) return '';
+  if (input === undefined && !producing && !characterSheet && !linkCanvasImage)
+    return '';
   const choices = mediaPreferences.parse(input === undefined ? {} : input);
   const selected = Object.keys(choices).length
     ? '本轮创作者的媒体设置（未指定的字段由你选择）：' + JSON.stringify(choices)
@@ -98,6 +100,16 @@ export function mediaPlanningContext(
     tools.has(name),
   );
   if (!tools.has('catalog_models') || !quoteTools.length) return selected;
+  if (linkCanvasImage && tools.has('operation_quote')) {
+    const name = (key: string) =>
+      toolNames.find(n => n.replace(/^glowloom_/, '') === key) ?? key;
+    return [
+      `你负责准备一份单张文生图报价。第 1 步只调用 ${name('catalog_models')}，传空对象 {} 查询可用模型，等待返回。第 2 步从返回结果中选择可用的 model_key 和 params，只调用 ${name('operation_quote')}。${linkCanvasImage === 'verbatim' ? '系统已绑定上轮画布原文，只需填写 model_key 和 params，不填写 prompt。' : '包含完整画面描述 prompt。'}画布联动和确认卡由系统完成。每次只可调用一个工具，不得编造模型或来源。`,
+      selected,
+    ]
+      .filter(Boolean)
+      .join('\n');
+  }
   return [
     '本轮如需生成图片或视频，必须先用 catalog_models 按 capability（"video.generate" 或 "image.generate"）和所需 mode（如 text2video / image2video / omni_reference / video_edit / video_extend / text2image / image2image）读取当前项目可用模型、发布版本、参数及 input_roles。根据创作要求、参考素材和预算选择模型、画幅、时长与画质，并严格保留创作者指定的字段。若没有匹配项，说明缺少的能力。',
     '若为图生视频、首尾帧生视频、多参考生视频、视频编辑或延长、图生图，须将项目已归档素材的真实 media_asset_id（可从用户附件、media_list、subject_get 或 canvas_inspect 读取）按模型支持的 role（如 first_frame / last_frame / reference_image / reference_video / subject / reference_audio）填入 media_inputs 数组，严禁伪造 UUID。',

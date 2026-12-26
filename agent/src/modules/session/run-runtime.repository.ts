@@ -105,6 +105,29 @@ export class RunRuntimeRepository {
     return rows[0];
   }
 
+  // Only the accepted branch's direct parent may supply canvas coordinates.
+  // Never reuse a stored prompt or search a different session by node title.
+  async parentCanvasScene(runId: string) {
+    const [row] = await this.db.$queryRaw<Array<{scene: unknown}>>`
+      SELECT finished.payload->'canvas_scene' AS scene
+      FROM agent.service_runs current
+      JOIN agent.service_sessions s ON s.id=current.session_id AND s.archived_at IS NULL
+      JOIN agent.service_run_events anchor ON anchor.run_id=current.id AND anchor.event_type='run.accepted'
+      JOIN agent.service_runs previous ON previous.id=(anchor.payload->>'parent_run_id')::uuid
+        AND previous.session_id=current.session_id AND previous.status='completed'
+        AND previous.accepted_revision < current.accepted_revision
+      JOIN agent.service_run_events finished ON finished.run_id=previous.id AND finished.event_type='run.completed'
+      WHERE current.id=${runId}::uuid AND s.canvas_id IS NOT NULL
+        AND coalesce(previous.input->>'project_memory_version',previous.manifest->>'project_memory_version')
+          IS NOT DISTINCT FROM coalesce(current.input->>'project_memory_version',current.manifest->>'project_memory_version')
+        AND coalesce(previous.input->>'project_evidence_version',previous.manifest->>'project_evidence_version')
+          IS NOT DISTINCT FROM coalesce(current.input->>'project_evidence_version',current.manifest->>'project_evidence_version')
+        AND NOT coalesce(finished.payload ? 'memory_updates',false)
+      LIMIT 1
+    `;
+    return row?.scene;
+  }
+
   async conversationHistory(runId: string, includeCurrent = false) {
     const rows = await this.db.$queryRaw<PiHistoryRow[]>`
       WITH RECURSIVE branch AS (

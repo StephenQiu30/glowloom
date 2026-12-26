@@ -89,8 +89,8 @@ func canvasMCPToolCatalog() []app.Tool {
 			Descriptor: app.ToolDescriptor{
 				Name:            canvasMCPCreateSceneTool,
 				Roles:           canvasMCPWriteRoles,
-				Description:     "以声明式 JSON 在画布上批量创建分组(group)、卡片(text)、彩色便签(sticky_note)、项目媒体(image/video/audio)与连线(edges)，自动防重叠布局并立即实时同步到前端画布（无需手动确认）。校验失败时返回结构化 errors 供修正重试。",
-				Parameters:      json.RawMessage(`{"type":"object","required":["nodes"],"properties":{"canvas_id":{"type":"string","format":"uuid"},"operation_id":{"type":"string"},"expected_revision":{"type":"integer","minimum":1},"placement":{"type":"string","enum":["auto_right","auto_below","origin"]},"layout":{"type":"string","enum":["grid","flow_horizontal","flow_vertical","manual"]},"columns":{"type":"integer","minimum":1,"maximum":6},"nodes":{"type":"array","minItems":1,"maxItems":60,"items":{"type":"object","required":["ref","kind","title"],"properties":{"ref":{"type":"string","pattern":"^[a-zA-Z0-9_-]{1,48}$"},"kind":{"type":"string","enum":["text","sticky_note","group","image","video","audio"]},"title":{"type":"string","minLength":1,"maxLength":128},"text":{"type":"string","maxLength":10000},"format":{"type":"string","enum":["markdown","plain"]},"color":{"type":"string","enum":["neutral","cyan","indigo","purple","orange","yellow"]},"font_size":{"type":"string","enum":["auto","small","body","title","large"]},"media_asset_id":{"type":"string","format":"uuid"},"parent_ref":{"type":"string"},"x":{"type":"number"},"y":{"type":"number"},"width":{"type":"number","minimum":120,"maximum":2000},"height":{"type":"number","minimum":80,"maximum":2000}},"additionalProperties":false}},"edges":{"type":"array","maxItems":99,"items":{"type":"object","required":["from","to"],"properties":{"from":{"type":"string"},"to":{"type":"string"}},"additionalProperties":false}}},"additionalProperties":false}`),
+				Description:     "以声明式 JSON 在画布上批量创建分组(group)、卡片(text)、彩色便签(sticky_note)、图片草稿(image + prompt_ref)、项目媒体(image/video/audio)与连线(edges)，自动防重叠布局并立即实时同步到前端画布（无需手动确认）。校验失败时返回结构化 errors 供修正重试。",
+				Parameters:      json.RawMessage(`{"type":"object","required":["nodes"],"properties":{"canvas_id":{"type":"string","format":"uuid"},"operation_id":{"type":"string"},"expected_revision":{"type":"integer","minimum":1},"placement":{"type":"string","enum":["auto_right","auto_below","origin"]},"layout":{"type":"string","enum":["grid","flow_horizontal","flow_vertical","manual"]},"columns":{"type":"integer","minimum":1,"maximum":6},"nodes":{"type":"array","minItems":1,"maxItems":60,"items":{"type":"object","required":["ref","kind","title"],"properties":{"ref":{"type":"string","pattern":"^[a-zA-Z0-9_-]{1,48}$"},"kind":{"type":"string","enum":["text","sticky_note","group","image","video","audio"]},"title":{"type":"string","minLength":1,"maxLength":128},"text":{"type":"string","maxLength":10000},"format":{"type":"string","enum":["markdown","plain"]},"color":{"type":"string","enum":["neutral","cyan","indigo","purple","orange","yellow"]},"font_size":{"type":"string","enum":["auto","small","body","title","large"]},"media_asset_id":{"type":"string","format":"uuid"},"prompt_ref":{"type":"string","minLength":1,"maxLength":48,"description":"仅 image 草稿。关联唯一的文本上游 ref 或 UUID，须同时声明对应连线，不能填写 media_asset_id。不执行生成。"},"parent_ref":{"type":"string"},"x":{"type":"number"},"y":{"type":"number"},"width":{"type":"number","minimum":120,"maximum":2000},"height":{"type":"number","minimum":80,"maximum":2000}},"additionalProperties":false}},"edges":{"type":"array","maxItems":99,"items":{"type":"object","required":["from","to"],"properties":{"from":{"type":"string"},"to":{"type":"string"}},"additionalProperties":false}}},"additionalProperties":false}`),
 				Effect:          "write",
 				ContractVersion: "v1",
 				Replay:          "idempotent",
@@ -459,6 +459,12 @@ func (b *canvasToolRunner) executeCanvasCreateScene(ctx context.Context, in doma
 			focusNodeID := uuid.Nil
 			if len(compiled.CreatedNodes) > 0 {
 				focusNodeID = compiled.CreatedNodes[0].NodeID
+				for _, node := range compiled.CreatedNodes {
+					if node.PromptNodeID != nil {
+						focusNodeID = node.NodeID
+						break
+					}
+				}
 			}
 			out := map[string]any{
 				"status":        "written",

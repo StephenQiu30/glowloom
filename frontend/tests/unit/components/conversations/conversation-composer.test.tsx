@@ -40,6 +40,34 @@ function controller(active = false) {
     stop: mockFn(),
   } as unknown as ConversationController;
 }
+it("工作室已在提示栏提供恢复操作时不在输入框重复显示", () => {
+  const value = controller();
+  value.phase = "unknown";
+  value.canSend = false;
+  value.canRetrySubmission = false;
+  value.refresh = mockFn();
+  const composer = (recoveryInNotice: boolean) => (
+    <ConversationComposer
+      conversation={value}
+      contextKey="studio"
+      panel
+      drama
+      recoveryInNotice={recoveryInNotice}
+      projectID="project"
+      authorized
+      onChooseProject={() => {}}
+    />
+  );
+  const view = render(composer(true));
+  expect(screen.queryByRole("button", { name: "查看状态" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "发送" })).toBeNull();
+  value.canRetrySubmission = true;
+  view.rerender(composer(true));
+  expect(screen.queryByRole("button", { name: "重试发送" })).toBeNull();
+  view.rerender(composer(false));
+  fireEvent.click(screen.getByRole("button", { name: "重试发送" }));
+  expect(value.send).toHaveBeenCalledTimes(1);
+});
 it("shows a blocking reason in a canvas draft without adding instructions to the empty composer", () => {
   const value = controller();
   value.canSend = false;

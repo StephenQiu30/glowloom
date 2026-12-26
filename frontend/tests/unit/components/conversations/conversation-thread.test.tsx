@@ -1235,3 +1235,133 @@ it("shows a known rolled-back approval without suggesting blind replay", () => {
   expect(screen.queryByRole("button", { name: "重新生成" })).toBeNull();
   expect(screen.queryByText("原任务提交结果待核对")).toBeNull();
 });
+
+it("preserves in-flight selections when the studio response commits and appends only an explicit answer", () => {
+  const c = controller(),
+    run = c.runMap.old!;
+  const change = mockFn();
+  Object.assign(c, {
+    changeDraft: change,
+    draft: { document: { content: [] }, references: [] },
+  });
+  const prefix =
+    '请选一个线索\n```studio-ui\n{"component":"Choice","label":"线索","options":["雨伞","车票"]}\n';
+  run.snapshot.state.status = "running";
+  run.messages = [];
+  run.streaming = {
+    reasoning: "",
+    reasoningActive: false,
+    activeTools: [],
+    activeDelegations: [],
+    messages: [{ id: "m", blocks: [prefix + '{"com'] }],
+  };
+  const view = () => (
+    <ConversationThread drama writable projectID="project" conversation={c} />
+  );
+  const { rerender } = render(view());
+  expect(screen.queryByText(/studio-ui|component/)).toBeNull();
+  fireEvent.click(screen.getByText("车票"));
+  expect(change).not.toHaveBeenCalled();
+  const text =
+    prefix + '{"component":"Text","label":"地点"}\n```\n等待你的选择';
+  run.messages = [
+    {
+      ...controller().runMap.old!.messages[0]!,
+      message_id: "m",
+      content: text,
+    },
+  ];
+  run.snapshot.state.status = "completed";
+  rerender(view());
+  expect(screen.getByText("车票").getAttribute("aria-pressed")).toBe("true");
+  const apply = screen.getByRole("button", { name: "放入草稿" });
+  expect(apply.hasAttribute("disabled")).toBe(true);
+  fireEvent.change(screen.getByLabelText("地点"), {
+    target: { value: "钟楼" },
+  });
+  fireEvent.click(apply);
+  expect(change).toHaveBeenCalledTimes(1);
+  expect(JSON.stringify(change.mock.calls)).toContain(
+    "线索：车票\\n地点：钟楼",
+  );
+  expect(screen.getByText("等待你的选择")).toBeTruthy();
+});
+
+it("uses model-defined branches and omits answers hidden after a choice changes", () => {
+  const c = controller(),
+    run = c.runMap.old!,
+    change = mockFn();
+  Object.assign(c, {
+    changeDraft: change,
+    draft: { document: { content: [] }, references: [] },
+  });
+  run.snapshot.state.status = "completed";
+  run.messages[0]!.content = [
+    "```studio-ui",
+    '{"component":"Multi","label":"物证","options":["车票","伞"]}',
+    '{"component":"Text","label":"票面日期","when":{"label":"物证","equals":"车票"}}',
+    "```",
+  ].join("\n");
+  render(
+    <ConversationThread drama writable projectID="project" conversation={c} />,
+  );
+  expect(screen.queryByLabelText("票面日期")).toBeNull();
+  fireEvent.click(screen.getByText("车票"));
+  fireEvent.change(screen.getByLabelText("票面日期"), {
+    target: { value: "明天" },
+  });
+  fireEvent.click(screen.getByText("伞"));
+  fireEvent.click(screen.getByText("车票"));
+  expect(screen.queryByLabelText("票面日期")).toBeNull();
+  fireEvent.click(screen.getByText("放入草稿"));
+  expect(JSON.stringify(change.mock.calls)).toContain("物证：伞");
+  expect(JSON.stringify(change.mock.calls)).not.toContain("明天");
+});
+
+it("enforces generated selection bounds and excludes a hidden branch and its descendants", () => {
+  const c = controller(),
+    run = c.runMap.old!,
+    change = mockFn();
+  Object.assign(c, {
+    changeDraft: change,
+    draft: { document: { content: [] }, references: [] },
+  });
+  run.snapshot.state.status = "completed";
+  run.messages[0]!.content = [
+    "```studio-ui",
+    '{"component":"Choice","label":"场地","options":["站台","车厢"]}',
+    '{"component":"Multi","label":"环境声","options":["雨声","钟声","脚步"],"min":2,"max":2,"when":{"label":"场地","equals":"站台"}}',
+    '{"component":"Choice","label":"距离","options":["远处","近处"],"when":{"label":"环境声","equals":"钟声"}}',
+    '{"component":"Text","label":"位置","when":{"label":"距离","equals":"近处"}}',
+    "```",
+  ].join("\n");
+  render(
+    <ConversationThread drama writable projectID="project" conversation={c} />,
+  );
+  const apply = screen.getByRole("button", { name: "放入草稿" });
+  const pick = (name: string) =>
+    fireEvent.click(screen.getByRole("button", { name }));
+  expect(screen.queryByText("环境声")).toBeNull();
+  pick("站台");
+  pick("雨声");
+  expect(apply.hasAttribute("disabled")).toBe(true);
+  pick("钟声");
+  expect(
+    screen.getByRole("button", { name: "脚步" }).hasAttribute("disabled"),
+  ).toBe(true);
+  pick("近处");
+  fireEvent.change(screen.getByLabelText("位置"), {
+    target: { value: "售票窗" },
+  });
+  expect(apply.hasAttribute("disabled")).toBe(false);
+  pick("雨声");
+  expect(apply.hasAttribute("disabled")).toBe(true);
+  pick("脚步");
+  expect(apply.hasAttribute("disabled")).toBe(false);
+  pick("车厢");
+  expect(screen.queryByLabelText("位置")).toBeNull();
+  expect(screen.queryByText("近处")).toBeNull();
+  fireEvent.click(apply);
+  expect(JSON.stringify(change.mock.calls)).toContain("场地：车厢");
+  expect(JSON.stringify(change.mock.calls)).not.toMatch(/售票窗|距离|环境声/);
+});

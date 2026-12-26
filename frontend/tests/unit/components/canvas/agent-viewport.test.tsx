@@ -1,7 +1,10 @@
 import { act, renderHook } from "@testing-library/react";
 import { expect, it } from "@jest/globals";
 import { useCanvasViewState } from "@/components/canvas-editor/hooks/use-canvas-view-state";
-import { fitCanvasNodes } from "@/components/canvas-editor/lib/canvas-viewport";
+import {
+  agentFrameNodeIDs,
+  fitCanvasNodes,
+} from "@/components/canvas-editor/lib/canvas-viewport";
 
 const nodes = [0, 1, 2].map((i) => ({
   id: String(i),
@@ -20,6 +23,18 @@ const initial = {
 };
 const desktop = { width: 1600, height: 900 };
 const docked = { width: 1184, height: 900 };
+it("自动展示正文时只取景，图片到达后同时展示唯一的来源文本", () => {
+  const draft = { id: "draft", type: "text" as const };
+  const graph = {
+    nodes: [draft, ...nodes],
+    connections: [{ fromNodeId: draft.id, toNodeId: "1" }],
+  };
+  expect(agentFrameNodeIDs(graph, "draft")).toEqual(["draft"]);
+  expect(agentFrameNodeIDs(graph, "1")).toEqual(["draft", "1"]);
+  expect(agentFrameNodeIDs(graph, "pending")).toBeUndefined();
+  graph.connections.push({ fromNodeId: "0", toNodeId: "1" });
+  expect(agentFrameNodeIDs(graph, "1")).toBeUndefined();
+});
 it("助手开合持续聚焦整批节点，手动移动后停止自动取景", () => {
   const { result, rerender } = renderHook(
     (size) => useCanvasViewState({ initial, size, nodeById, hasRail: true }),

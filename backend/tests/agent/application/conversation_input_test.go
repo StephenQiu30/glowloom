@@ -23,7 +23,7 @@ func (f draftInputFixture) FreezeConversationInput(_ context.Context, _ identity
 	return prompt.NewConversationInput(d)
 }
 
-type planningCatalogFixture struct{ image bool }
+type planningCatalogFixture struct{ image, tools bool }
 
 func (f planningCatalogFixture) ListModelsForProject(context.Context, identity.Principal, catalog.ListModelsInput) (catalog.ModelCatalogPage, error) {
 	roles := []string{"prompt"}
@@ -32,7 +32,16 @@ func (f planningCatalogFixture) ListModelsForProject(context.Context, identity.P
 		roles = append(roles, "reference_image")
 		limits = json.RawMessage(`{"roles":{"reference_image":{"types":["image"],"max_count":2}}}`)
 	}
-	return catalog.ModelCatalogPage{Models: []catalog.ModelCatalogItem{{ID: uuid.New(), ReleaseID: uuid.New(), Key: "planner", Capability: "text.generate", Status: "active", ProviderStatus: "active", CredentialPresent: true, InputRoles: roles, CurrentVersion: &catalog.ModelCatalogVersion{ID: uuid.New(), ContextWindow: 32000, Limits: limits}, CurrentPrice: &catalog.ModelCatalogPrice{}}}}, nil
+	return catalog.ModelCatalogPage{Models: []catalog.ModelCatalogItem{{ID: uuid.New(), ReleaseID: uuid.New(), Key: "planner", Capability: "text.generate", Status: "active", ProviderStatus: "active", CredentialPresent: true, InputRoles: roles, CurrentVersion: &catalog.ModelCatalogVersion{ID: uuid.New(), ContextWindow: 32000, Limits: limits, SupportsPiTools: f.tools}, CurrentPrice: &catalog.ModelCatalogPrice{}}}}, nil
+}
+func TestConversationInputPinsPublishedToolSupport(t *testing.T) {
+	for _, enabled := range []bool{false, true} {
+		service := application.NewConversationInputService(draftInputFixture{}, planningCatalogFixture{tools: enabled}, nil)
+		_, model, err := service.Prepare(t.Context(), identity.Principal{ID: uuid.New(), OrgID: uuid.New(), ScopeID: uuid.New()}, uuid.New(), uuid.New(), conversationJSON(t, false), nil, "planner")
+		if err != nil || model.SupportsPiTools != enabled {
+			t.Fatalf("published tool support %v, got %v: %v", enabled, model.SupportsPiTools, err)
+		}
+	}
 }
 func conversationJSON(t *testing.T, image bool) json.RawMessage {
 	t.Helper()

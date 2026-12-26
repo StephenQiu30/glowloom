@@ -69,12 +69,14 @@ async function readBindings(
 export function useCanvasOperationTasks({
   projectID,
   canvasID,
+  admission,
   identity,
   client,
 }: {
   projectID: string;
   canvasID: string;
   identity: string;
+  admission?: { nodeID: string; operationID: string };
   client?: Client;
 }) {
   const scope = useMemo(
@@ -157,6 +159,24 @@ export function useCanvasOperationTasks({
   useEffect(() => {
     if (error && canRetryLookup(error)) retry();
   }, [error, retry]);
+
+  const { nodeID, operationID } = admission ?? {};
+  useEffect(() => {
+    if (!isProjectID(nodeID) || !isProjectID(operationID)) return;
+    let disposed = false;
+    void readBindings(projectID, canvasID, nodeID)
+      .then((page) => {
+        if (disposed || page.items[nodeID] !== operationID) return;
+        update(nodeID, { id: operationID, version: page.version });
+        client?.notifyOperation(nodeID);
+      })
+      .catch((cause: unknown) => {
+        if (!disposed && canRetryLookup(cause)) retry();
+      });
+    return () => {
+      disposed = true;
+    };
+  }, [nodeID, operationID, projectID, canvasID, client, update, retry]);
 
   useEffect(() => {
     if (!client) return;

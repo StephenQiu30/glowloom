@@ -94,7 +94,7 @@ func (s *Store) ResolveAgentDispatchPlan(ctx context.Context, in AgentDispatchPl
 	if err != nil {
 		return out, err
 	}
-	if in.HasMedia || in.Tools && !m.Tools && (m.Release == nil || !m.Release.PiTools) || in.Stream && !m.Stream {
+	if in.HasMedia || in.Tools && !m.SupportsPiTools() || in.Stream && !m.Stream {
 		return out, domain.ErrUnavailable
 	}
 	bound := m.MaxInput

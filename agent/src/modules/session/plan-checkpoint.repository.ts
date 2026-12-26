@@ -564,6 +564,7 @@ export class PlanCheckpointRepository {
     tx: Prisma.TransactionClient,
     runId: string,
     livePlan: unknown,
+    rejectedImageCall?: string,
   ) {
     const rows = await tx.planStep.findMany({
       where: {runId},
@@ -600,7 +601,7 @@ export class PlanCheckpointRepository {
         );
       return partialDelivery(rows, {steps});
     }
-    return partialDelivery(rows, livePlan);
+    return partialDelivery(rows, livePlan, rejectedImageCall);
   }
 
   async hasWrites(tx: Prisma.TransactionClient, runId: string) {

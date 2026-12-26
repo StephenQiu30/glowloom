@@ -881,6 +881,7 @@ func (h *PublicHandler) Start(c *gin.Context) {
 	}
 	manifest["release_id"] = model.ReleaseID.String()
 	manifest["reference_images"] = model.ReferenceImages
+	manifest["supports_pi_tools"] = model.SupportsPiTools
 	delete(manifest, "context_window")
 	if model.ContextWindow > 0 {
 		manifest["context_window"] = model.ContextWindow

@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useEffectEvent } from "react";
 import { getAgentRun, subscribeAgentEvents } from "@/api/agent";
+import { useRefreshCreditWallet } from "@/components/billing/use-credit-wallet";
 import { sseAdapter, type ServerEvent } from "@/lib/request";
 import { compareCursor, terminalStatuses } from "./conversation-state";
 
@@ -24,6 +25,7 @@ export function useConversationEvents({
   onConnection: (state: "connected" | "recovering" | "offline") => void;
 }) {
   const current = useEffectEvent(() => run);
+  const refreshWallet = useEffectEvent(useRefreshCreditWallet());
   const receiveSnapshot = useEffectEvent(onSnapshot),
     receiveEvent = useEffectEvent(onEvent),
     connection = useEffectEvent(onConnection);
@@ -43,6 +45,7 @@ export function useConversationEvents({
     let timer: ReturnType<typeof setTimeout> | undefined;
     const seen = new Set<string>();
     let finishing: Promise<boolean> | undefined;
+    let refreshed = false;
     async function reload() {
       const next = await getAgentRun(
         { pid: projectID, sid: sessionID!, rid: rid! },
@@ -52,7 +55,13 @@ export function useConversationEvents({
       receiveSnapshot(next);
       if (compareCursor(next.snapshot_cursor, cursor) > 0)
         cursor = next.snapshot_cursor;
-      return terminalStatuses.has(next.state.status);
+      const done = terminalStatuses.has(next.state.status);
+      // The wallet socket may be offline when the run settles or releases a hold.
+      if (done && !refreshed) {
+        refreshed = true;
+        refreshWallet();
+      }
+      return done;
     }
     const receive = (event: ServerEvent) => {
       const isEphemeral = event.id.startsWith("ephemeral:");

@@ -1,6 +1,6 @@
 "use client";
 import type { PromptDraft } from "../generation/prompt-document";
-import { createContext, useContext } from "react";
+import { createContext, useContext, useLayoutEffect, useRef } from "react";
 import {
   JSONUIProvider,
   Renderer,
@@ -18,6 +18,8 @@ import type {
 type Props = {
   scene: ConversationCanvasSceneSync;
   canvas: CanvasMentionContext;
+  submittedNodeID?: string;
+  historical?: boolean;
   focus?: (scene: ConversationCanvasSceneSync) => void;
   resume?: (node: CanvasMentionSource) => void;
 };
@@ -80,7 +82,14 @@ const registry = {
   },
 };
 
-export function SceneControls({ scene, canvas, focus, resume }: Props) {
+export function SceneControls({
+  scene,
+  canvas,
+  focus,
+  resume,
+  submittedNodeID,
+  historical,
+}: Props) {
   const ui = scene.ui;
   if (!ui || canvas.canvasID !== scene.canvasId) return null;
   const { change, surface } = ui;
@@ -92,11 +101,20 @@ export function SceneControls({ scene, canvas, focus, resume }: Props) {
   const nodes = surface.items.map((item) => lookup.get(item.node_id));
   const keys = nodes.map((_, i) => "node" + i);
   const label = `已${change.kind === "create" ? "新建" : "更新"} ${keys.length} 个节点`;
-  const notice = ready
-    ? ""
-    : canvas.synced
-      ? "画布已变更，请核对后重新引用节点"
-      : "正在同步画布…";
+  // Filling an admitted image itself advances the document. This receipt
+  // now serves as navigation only. It must never unlock stale actions.
+  const submitted =
+    canvas.synced &&
+    submittedNodeID &&
+    nodes.some((node) => node?.id === submittedNodeID);
+  // A later turn may have added an image to this text. Never ask the
+  // creator to reattach it from an old message during an active approval.
+  const notice =
+    ready || submitted || (historical && canvas.synced)
+      ? ""
+      : canvas.synced
+        ? "画布已变更，请核对后重新引用节点"
+        : "正在同步画布…";
   const spec: Spec = {
     root: "receipt",
     elements: {
@@ -136,10 +154,39 @@ export function SceneControls({ scene, canvas, focus, resume }: Props) {
   });
   return (
     <Directory.Provider value={nodes}>
-      <JSONUIProvider registry={registry} handlers={handlers}>
-        <Renderer spec={spec} registry={registry} />
-      </JSONUIProvider>
+      <SceneRenderer
+        key={Object.keys(handlers).join("/")}
+        spec={spec}
+        handlers={handlers}
+      />
     </Directory.Provider>
+  );
+}
+
+// json-render registers handlers on mount. A later layout, permission or
+// session change must use the latest committed action, not its first closure.
+function SceneRenderer({
+  spec,
+  handlers,
+}: {
+  spec: Spec;
+  handlers: Record<string, () => void>;
+}) {
+  const current = useRef(handlers);
+  useLayoutEffect(() => {
+    current.current = handlers;
+    return () => {
+      current.current = {};
+    };
+  }, [handlers]);
+  const actions: Record<string, () => void> = {};
+  for (const name of Object.keys(handlers)) {
+    actions[name] = () => current.current[name]?.();
+  }
+  return (
+    <JSONUIProvider registry={registry} handlers={actions}>
+      <Renderer spec={spec} registry={registry} />
+    </JSONUIProvider>
   );
 }
 

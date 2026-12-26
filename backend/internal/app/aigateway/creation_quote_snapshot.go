@@ -18,6 +18,7 @@ import (
 // QuoteCanvasSource is the canvas revision frozen by the creation quote.
 type QuoteCanvasSource struct {
 	CanvasID uuid.UUID `json:"canvas_id"`
+	NodeID   uuid.UUID `json:"node_id"`
 	Revision int64     `json:"revision"`
 }
 

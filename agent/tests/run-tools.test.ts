@@ -95,6 +95,62 @@ async function invoke(tool: unknown, params: Record<string, unknown> = {}) {
     throw new Error('missing fixture tool');
   return tool.execute(params);
 }
+it('links only the single text reference verified for this canvas, never another asset or method', async () => {
+  const {options} = setup();
+  const canvasId = randomUUID(),
+    id = randomUUID();
+  const input = {
+    ...options,
+    canvasId,
+    goal: '把这段文字做成一张海报',
+    hasCanvasReferences: true,
+    config: {...options.config, canvasMcpOrigin: 'http://127.0.0.1:5002'},
+  };
+  const pin = {
+    canvas_id: canvasId,
+    revision: '3',
+    commit_seq: '14',
+    node_ids: [id],
+  };
+  const text = {node_id: id, kind: 'text', text: '列车正经过一座石桥'};
+  const run = await openRunTools(input);
+  try {
+    expect(run.linkCanvasImage).toBe(false);
+    for (const nodes of [
+      [{...text, kind: 'image'}],
+      [{...text, shot_id: randomUUID()}],
+      [{...text, files: [{}]}],
+      [text, text],
+      [{...text, node_id: randomUUID()}],
+    ]) {
+      run.bindCanvasPrompt(pin, nodes);
+      expect(run.linkCanvasImage).toBe(false);
+    }
+    run.bindCanvasPrompt({...pin, canvas_id: randomUUID()}, [text]);
+    expect(run.linkCanvasImage).toBe(false);
+    run.bindCanvasPrompt(pin, [text]);
+    expect(run.linkCanvasImage).toBe(true);
+  } finally {
+    await run.close();
+  }
+  for (const patch of [
+    {explicitlySelected: true},
+    {goal: '不要修改画布，只生成一张图'},
+    {workflow: true},
+    {handOff: undefined},
+    {input: {media_pins: [{}]}},
+    {goal: '帮我写一段生图提示词'},
+    {goal: '只生成一张横图，9:16，16:9'},
+  ]) {
+    const other = await openRunTools({...input, ...patch});
+    try {
+      other.bindCanvasPrompt(pin, [text]);
+      expect(other.linkCanvasImage).toBe(false);
+    } finally {
+      await other.close();
+    }
+  }
+});
 it.each([
   '先别生图，只帮我写一条雨夜车站的提示词',
   '先做两版雨夜构图，不生成',

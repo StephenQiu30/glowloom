@@ -4,6 +4,17 @@ import {
   allowsResearch,
 } from './public-research.helper.js';
 import {sceneSurface} from './scene-surface.helper.js';
+import {
+  bindCanvasImageQuote,
+  canvasPromptReference,
+  type CanvasTextReference,
+} from './canvas-image-quote.helper.js';
+import {canvasImagePlanner} from './canvas-image-planner.helper.js';
+import {canvasTextPlanner} from './canvas-text-planner.helper.js';
+import {
+  canvasTextFollowup,
+  previousCanvasPin,
+} from './canvas-followup.helper.js';
 import {bindSegmentReview} from './video-segment.helper.js';
 import {isBillableTool} from '../tool-calling/billable-tool.policy.js';
 import type {Logger} from 'pino';
@@ -15,6 +26,9 @@ import {
   permitsCanvasWrite,
   permitsTurnInput,
   requestsMedia,
+  requestedImageFrame,
+  requestsCanvasImage,
+  requestsCanvasText,
   singleImageLimit,
   turnLimit,
 } from '../tool-calling/media-turn.policy.js';
@@ -79,6 +93,8 @@ import {
 } from './result-reference.helper.js';
 
 interface RunToolOptions {
+  canvasId?: string;
+  loadParentScene?: () => Promise<unknown>;
   frozenScene?: FrozenSceneSource;
   identity: RunIdentityHeaders & {runId: string};
   config: BusinessMcpConfig;
@@ -270,11 +286,28 @@ export async function openRunTools(options: RunToolOptions) {
     allowsResearch(options.goal ?? '');
   let consultedWeb = false;
   const segment = domain?.studioContext?.source_segment;
-  const originalLimit = options.clarification
+  const authorLimit = options.clarification
     ? turnLimit(options.clarification) === 'pause'
       ? 'pause'
       : 'draft'
     : turnLimit(options.goal ?? '');
+  const textTarget =
+    permitsCanvasWrite(authorLimit) &&
+    !domain &&
+    !explicitlySelected &&
+    !options.workflow &&
+    !options.shotProduction &&
+    !options.characterSheet &&
+    !hasCanvasReferences &&
+    !(
+      Array.isArray(options.input?.media_pins) &&
+      options.input.media_pins.length
+    ) &&
+    (authorLimit === 'canvas-draft' || !requestsMedia(options.goal ?? '')) &&
+    requestsCanvasText(options.goal ?? '')
+      ? options.canvasId
+      : undefined;
+  const originalLimit = textTarget ? 'canvas-draft' : authorLimit;
   const selection =
     !hasCanvasReferences &&
     !options.shotProduction &&
@@ -332,6 +365,38 @@ export async function openRunTools(options: RunToolOptions) {
     'operation_batch_propose',
   ]);
   const canWriteCanvas = permitsCanvasWrite(limit);
+  // A count ceiling hides generic Canvas writes from the model. It does not
+  // opt out of the host's single, linked preview. An author ban always wins.
+  const linkedCanvas =
+    !originalLimit &&
+    (!limit || (single && limit === 'media-only')) &&
+    options.handOff &&
+    !options.workflow &&
+    !explicitlySelected &&
+    !domain &&
+    !selection &&
+    !single?.followFrame &&
+    !options.shotProduction &&
+    !options.characterSheet &&
+    !(
+      Array.isArray(options.input?.media_pins) &&
+      options.input.media_pins.length
+    ) &&
+    options.config.enableCanvasMcp !== false &&
+    options.config.canvasMcpOrigin &&
+    requestsCanvasImage(options.goal ?? '')
+      ? options.canvasId
+      : undefined;
+  const followup =
+    linkedCanvas &&
+    !hasCanvasReferences &&
+    !options.input?.quote &&
+    options.loadParentScene
+      ? canvasTextFollowup(options.goal ?? '')
+      : undefined;
+  let referencedText: CanvasTextReference | undefined;
+  const mayLink = () =>
+    Boolean(linkedCanvas && (!hasCanvasReferences || referencedText));
   const cardOutput =
     canWriteCanvas &&
     (options.authoredFlow === 'canvas-cards' ||
@@ -454,6 +519,26 @@ export async function openRunTools(options: RunToolOptions) {
       inventory,
       current,
     );
+    const producer = options.policy.filterTools(scopedTools, {
+      role: 'producer',
+    });
+    const hasSceneTools =
+      !!goMcpSession &&
+      producer.canvas_create_scene ===
+        goMcpSession?.tools.canvas_create_scene &&
+      producer.canvas_inspect === goMcpSession?.tools.canvas_inspect &&
+      resolveToolEffect(producer.canvas_create_scene) === 'write' &&
+      resolveToolEffect(producer.canvas_inspect) === 'read';
+    const canStage =
+      linkedCanvas &&
+      hasSceneTools &&
+      (producer.glowloom_operation_propose ?? producer.operation_propose) &&
+      (producer.glowloom_operation_quote ?? producer.operation_quote);
+    if (textTarget && !hasSceneTools)
+      throw new DomainError(
+        'domain_dependency_unavailable',
+        '画布暂时不可写，未创建文字节点。',
+      );
     const evidence = new RunEvidence();
     let persistedCanvasScene: Record<string, unknown> | undefined;
     const harnessOptions: CanvasBridgeOptions = {
@@ -530,6 +615,7 @@ export async function openRunTools(options: RunToolOptions) {
       reserveToolStep: async toolName => {
         if (
           toolName &&
+          !(canStage && toolName === 'canvas_create_scene') &&
           !allowedInTurn(
             toolName,
             resolveToolEffect(
@@ -596,8 +682,15 @@ export async function openRunTools(options: RunToolOptions) {
       },
     };
     // Retry only transport calls. Domain failure and evidence are evaluated once.
-    const supervised = options.supervisor.superviseToolset(
-      withinTurn(scopedTools, Boolean(selection)),
+    const supervised = options.supervisor.superviseToolset<
+      Record<string, unknown>
+    >(
+      {
+        ...withinTurn(scopedTools, Boolean(selection)),
+        ...(canStage
+          ? {canvas_create_scene: producer.canvas_create_scene}
+          : {}),
+      },
       {
         signal,
         beforeRetry: name => reserveToolStep(harnessOptions, name),
@@ -640,7 +733,7 @@ export async function openRunTools(options: RunToolOptions) {
       limit === 'media-only'
         ? undefined
         : limit;
-    const baseTools = bindApprovalTools(
+    const approvalTools = bindApprovalTools(
       withinTurn(rawTools),
       options,
       async () => {
@@ -648,6 +741,24 @@ export async function openRunTools(options: RunToolOptions) {
         return options.reserve();
       },
     );
+    const baseTools = linkedCanvas
+      ? bindCanvasImageQuote(approvalTools, {
+          canvasId: linkedCanvas,
+          ...(hasCanvasReferences || followup
+            ? {
+                readReference: () => referencedText,
+                requiresReference: hasCanvasReferences,
+              }
+            : {}),
+          runId,
+          signal,
+          agent: goMcpSession?.canvasAgent,
+          inspect: canStage ? rawTools.canvas_inspect : undefined,
+          create: canStage ? rawTools.canvas_create_scene : undefined,
+          reserveRead: () => reserveToolStep(harnessOptions, 'canvas_inspect'),
+          journal: options.journal,
+        })
+      : approvalTools;
     // Only the host may resolve a historical result from the first-party reader.
     const reader = scopedTools[resultReferenceTool];
     const mayRead =
@@ -782,8 +893,41 @@ export async function openRunTools(options: RunToolOptions) {
       missing,
       evidence,
       hasCanvasMcpTools,
+      linkCanvasText: !!textTarget,
+      get linkCanvasImage() {
+        return mayLink();
+      },
+      async previousCanvasReference() {
+        if (!linkedCanvas || !followup || !options.loadParentScene) return;
+        return previousCanvasPin(await options.loadParentScene(), linkedCanvas);
+      },
+      get verbatimPrompt() {
+        return followup === 'verbatim' && !!referencedText;
+      },
+      bindCanvasPrompt(pin: unknown, nodes: unknown) {
+        if (!linkedCanvas || (!hasCanvasReferences && !followup)) return;
+        const reference = canvasPromptReference(pin, nodes);
+        if (reference?.canvasId === linkedCanvas) referencedText = reference;
+        return !!referencedText;
+      },
       forSkill,
-      forProducer: (stepId: string) => withReceipts(modelTools, stepId),
+      forProducer: (stepId: string): Record<string, unknown> => {
+        const offered = withReceipts(modelTools, stepId);
+        if (textTarget && stepId === 'producer')
+          return canvasTextPlanner(offered, textTarget, options.goal);
+        return mayLink() && stepId === 'producer'
+          ? canvasImagePlanner(offered, runId, signal, {
+              originalText:
+                followup === 'verbatim' ? referencedText?.text : undefined,
+              frame:
+                single ??
+                requestedImageFrame(
+                  options.goal ?? '',
+                  options.mediaPreferences,
+                ),
+            })
+          : offered;
+      },
       availableNames: Object.keys(modelTools),
       get failure() {
         return failedDomainTool;

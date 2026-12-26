@@ -48,6 +48,7 @@ type ConversationModel struct {
 	VersionID       uuid.UUID `json:"version_id"`
 	ContextWindow   int       `json:"context_window"`
 	ReferenceImages int       `json:"reference_images"`
+	SupportsPiTools bool      `json:"supports_pi_tools"`
 }
 
 // DraftInputSource freezes a draft after checking its owning source authority.
@@ -160,6 +161,6 @@ func (s *ConversationInputService) Prepare(ctx context.Context, a identity.Princ
 			Quote ConversationQuote
 		}{frozen.InputHash, value})
 	}
-	selected = ConversationModel{ReleaseID: model.ReleaseID, VersionID: model.CurrentVersion.ID, ContextWindow: model.CurrentVersion.ContextWindow, ReferenceImages: imageBudget}
+	selected = ConversationModel{ReleaseID: model.ReleaseID, VersionID: model.CurrentVersion.ID, ContextWindow: model.CurrentVersion.ContextWindow, ReferenceImages: imageBudget, SupportsPiTools: model.CurrentVersion.SupportsPiTools}
 	return out, selected, nil
 }

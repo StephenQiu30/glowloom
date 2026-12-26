@@ -46,6 +46,64 @@ beforeEach(() => {
   api.error.mockReset();
 });
 afterEach(cleanup);
+it.each([true, false])(
+  "助手回执必须由画布绑定再次核实，匹配结果为 %s",
+  async (matches) => {
+    const client = {
+      getPresence: () => [],
+      subscribePresence: () => () => {},
+      notifyOperation: mockFn(),
+    };
+    api.list.mockImplementation(async (params: { node_id?: string }) => ({
+      items: params.node_id
+        ? [task(matches ? operationID : oldOperationID)]
+        : [],
+    }));
+    const { result, rerender } = renderHook(
+      () =>
+        useCanvasOperationTasks({
+          ...props,
+          client,
+          admission: { nodeID, operationID },
+        }),
+      { wrapper: wrapper() },
+    );
+    await waitFor(() => expect(api.list).toHaveBeenCalledTimes(2));
+    await act(async () => {});
+    rerender();
+    expect(api.list).toHaveBeenCalledTimes(2);
+    expect(result.current.tasks[nodeID]).toBe(
+      matches ? operationID : undefined,
+    );
+    expect(client.notifyOperation).toHaveBeenCalledTimes(matches ? 1 : 0);
+  },
+);
+
+it("切换身份时丢弃原会话延迟的助手任务回执", async () => {
+  let resolve!: (page: unknown) => void;
+  const delayed = new Promise((done) => {
+    resolve = done;
+  });
+  api.list.mockImplementation(({ node_id }: { node_id?: string }) =>
+    node_id ? delayed : Promise.resolve({ items: [] }),
+  );
+  const { result, rerender } = renderHook(
+    (first: boolean) =>
+      useCanvasOperationTasks({
+        ...props,
+        identity: first ? props.identity : "other",
+        admission: first ? { nodeID, operationID } : undefined,
+      }),
+    { initialProps: true, wrapper: wrapper() },
+  );
+  await waitFor(() => expect(api.list).toHaveBeenCalledTimes(2));
+  rerender(false);
+  await act(async () => {
+    resolve({ items: [task()] });
+    await delayed;
+  });
+  expect(result.current.tasks).toEqual({});
+});
 it("只分页读取节点映射，不读取完整任务历史", async () => {
   api.list
     .mockResolvedValueOnce({ items: [task()], next_cursor: "next" })

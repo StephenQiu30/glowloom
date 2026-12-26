@@ -13,6 +13,8 @@ import { isProjectID } from "@/components/projects/project";
 import { getProject } from "@/api/projects";
 import { getScriptWorkspace, listScriptEpisodes } from "@/api/script";
 import type { RequiredSkillMatcher } from "@/components/conversations/use-conversation";
+import { CanvasApprovalScope } from "@/components/conversations/canvas-approval";
+import type { ConversationCanvasSceneSync } from "@/components/conversations/conversation-state";
 import { useOptionalSession } from "@/components/auth/session";
 import { useLoginDialog } from "@/components/layout/basic-layout";
 import {
@@ -27,7 +29,6 @@ import {
 import type { CanvasMentionContext } from "@/components/generation/reference-source";
 import { useConversationContext } from "@/components/conversations/conversation-context";
 import { DramaWorkspaceLayout } from "./drama-workspace-layout";
-import type { ConversationWorkspaceHandle } from "@/components/conversations/conversation-workspace";
 import { DramaAssistantToolbar } from "./drama-assistant-toolbar";
 import { BrandMark } from "@/components/brand/brand";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -243,7 +244,11 @@ function RecoverProject(props: ProjectProps) {
         }
       />
     );
-  return <ProjectWorkspace {...props} recovered={local ?? result.data} />;
+  return (
+    <CanvasApprovalScope>
+      <ProjectWorkspace {...props} recovered={local ?? result.data} />
+    </CanvasApprovalScope>
+  );
 }
 
 function ProjectWorkspace({
@@ -286,6 +291,12 @@ function ProjectWorkspace({
   const [autoFocusCanvasNodeID, setAutoFocusCanvasNodeID] = useState<
     string | undefined
   >(undefined);
+  const [agentFocus, setAgentFocus] = useState<{
+    canvasID: string;
+    nodeID: string;
+    request: string;
+    automatic: boolean;
+  }>();
   const isMobile = useIsMobile();
   const [studioInput] = useState(recovered);
   // An empty ID keeps the commerce draft blocked until a version is chosen.
@@ -357,7 +368,7 @@ function ProjectWorkspace({
   const assistantOpen = assistantOverride ?? !isMobile;
   const assistantID = useId();
   const assistantTrigger = useRef<HTMLButtonElement>(null);
-  const assistantConversation = useRef<ConversationWorkspaceHandle>(null);
+  const [promptFocusRequest, requestPromptFocus] = useState(0);
   const [canvasSelection, setCanvasSelection] = useState<CanvasSelection>();
   const [canvasMentions, setCanvasMentions] = useState<CanvasMentionContext>();
   const [collaborationSlot, setCollaborationSlot] =
@@ -613,6 +624,34 @@ function ProjectWorkspace({
         : undefined;
 
   const currentSessionID = sessionID ?? existingSession.data ?? undefined;
+  function showAgentScene(
+    scene: ConversationCanvasSceneSync,
+    automatic = false,
+  ) {
+    if (scene.canvasId !== mainCanvasID) return;
+    const focus = isProjectID(scene.focusNodeId)
+      ? scene.focusNodeId
+      : undefined;
+    if (automatic && (isMobile || canvasBusy || stage === "edit" || !focus))
+      return;
+    const url = new URL(tabURL("assets"), window.location.origin);
+    url.searchParams.set("view", "canvas");
+    if (currentSessionID) url.searchParams.set("session", currentSessionID);
+    if (focus) url.searchParams.set("node", focus);
+    setAgentFocus(
+      focus
+        ? {
+            canvasID: scene.canvasId,
+            nodeID: focus,
+            request: scene.focusRequest ?? crypto.randomUUID(),
+            automatic,
+          }
+        : undefined,
+    );
+    setAutoFocusCanvasNodeID(focus);
+    setAssetView("canvas");
+    openStage("assets", url.pathname + url.search);
+  }
   function switchConversation(id?: string) {
     if (locked || (id && id === currentSessionID)) return;
     setNewConversation(!id);
@@ -951,7 +990,9 @@ function ProjectWorkspace({
               )}
               <ConversationWorkspace
                 characterSheet={sheet?.target}
-                ref={assistantConversation}
+                promptFocusRequest={
+                  assistantOpen ? promptFocusRequest : undefined
+                }
                 initialPreferencesOpen={
                   studioInput?.kind === "create" &&
                   !!studioInput.openPreferences &&
@@ -985,31 +1026,17 @@ function ProjectWorkspace({
                 panel
                 compactEntry
                 onSessionTitleChange={setConversationTitle}
-                onCanvasSceneApplied={(scene) => {
-                  if (
-                    scene.canvasId === project.data?.canvas_id &&
-                    isProjectID(scene.focusNodeId)
-                  ) {
-                    setAutoFocusCanvasNodeID(scene.focusNodeId);
-                  }
-                }}
-                onOpenCanvasScene={(scene) => {
-                  if (scene.canvasId !== project.data?.canvas_id) return;
-                  const focus = isProjectID(scene.focusNodeId)
-                    ? scene.focusNodeId
-                    : undefined;
-                  const query = new URLSearchParams({
-                    tab: "assets",
-                    view: "canvas",
-                  });
-                  if (focus) query.set("node", focus);
-                  if (openedEpisode) query.set("episode", openedEpisode);
-                  setAutoFocusCanvasNodeID(focus);
-                  setAssetView("canvas");
-                  openStage("assets", `/short-drama/${projectID}?${query}`);
-                }}
+                restorePromptAfterScene={
+                  assistantOpen && !isMobile && !canvasBusy && stage !== "edit"
+                }
+                onCanvasSceneApplied={(scene) => showAgentScene(scene, true)}
+                onOpenCanvasScene={(scene) => showAgentScene(scene)}
                 panelEmptyMessage="和短剧助手聊聊创作想法"
-                canvasSelection={canvasSelection}
+                canvasContextIDs={
+                  canvasSelection?.canvas_id === mainCanvasID
+                    ? canvasSelection?.node_ids
+                    : undefined
+                }
                 canvasMentions={
                   canvasMode && canvasMentions?.canvasID === mainCanvasID
                     ? canvasMentions
@@ -1035,6 +1062,9 @@ function ProjectWorkspace({
                 onChooseProject={noProjectChange}
                 onLock={setAgentLocked}
                 onAccepted={(id) => {
+                  setCanvasSelection((current) =>
+                    current === canvasSelection ? undefined : current,
+                  );
                   if (segment) {
                     setSegment(undefined);
                     setMethod(undefined);
@@ -1124,10 +1154,24 @@ function ProjectWorkspace({
                     open: assistantOpen,
                     panelID: assistantID,
                     trigger: assistantTrigger,
+                    focus:
+                      agentFocus?.canvasID === mainCanvasID
+                        ? agentFocus
+                        : undefined,
                   }
                 : undefined
             }
-            onOpenProjectAgent={(selection) => {
+            onOpenProjectAgent={(selected) => {
+              // Locating an agent result is navigation. Explicit selections
+              // remain removable context, with no mandatory skill picker.
+              const selection =
+                selected?.node_ids.length === 1 &&
+                selected.node_ids[0] === agentFocus?.nodeID &&
+                !canvasMentions?.nodes.find(
+                  (node) => node.id === agentFocus?.nodeID,
+                )?.textNode
+                  ? undefined
+                  : selected;
               if (selection) {
                 setSheet(undefined);
                 setEpisodeTask(undefined);
@@ -1144,9 +1188,7 @@ function ProjectWorkspace({
               }
               setCanvasSelection(selection);
               setAssistantOpen(true);
-              requestAnimationFrame(() =>
-                assistantConversation.current?.focusPrompt(),
-              );
+              requestPromptFocus((request) => request + 1);
             }}
           />
         </>

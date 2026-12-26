@@ -115,6 +115,8 @@ NestJS 源码采用仓库的 Node.js 24、pnpm、TypeScript strict 和 ESM/NodeN
 
 **MCP 与 Tools 实现规则**
 
+[画布生图协议对照](content/02-Agent运行时/design/05-Agent意图识别与工具调用及任务编排架构设计.md#canvas-image-agent)区分 Canvas MCP 写入、只读 A2A 目标核对和业务审批。
+
 1. 使用官方 SDK 和 Streamable HTTP。按当前基线完成 `initialize`、版本和能力协商、`notifications/initialized`，后续 HTTP 请求携带协商后的 `MCP-Protocol-Version`，有会话标识时由传输层处理。仅在协商支持工具时调用 `tools/list`、`tools/call`，支持分页和已声明的列表变化通知。跨版本实现须按对应版本的生命周期与传输规范验证。 [生命周期](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle) · [Streamable HTTP](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports)
 2. Tool 由业务 owner 维护稳定名称、能力版本、说明、输入 Schema 和副作用语义。MCP 输入使用对象 Schema，缺省方言按 JSON Schema 2020-12。新建有机器消费结果或写入回执的工具声明 `outputSchema`，以 `structuredContent` 返回匹配数据。需要兼容既有消费者时保留等价文本表示，并由同一回执生成。模型适配器因供应商差异转换 Schema 时仍按 owner 合同验证。 [MCP Tools](https://modelcontextprotocol.io/specification/2025-11-25/server/tools)
 3. JSON-RPC 层的协议错误与 Tool 执行错误分别处理。Tool 执行错误以 `isError: true` 和可安全回传的结构化信息表达。输入在模型、协议和 owner 边界分别按职责校验。结果作为数据处理，核对 Schema、授权和来源后才回注 Pi，保持模型调用 ID 与结果配对，截断参数时停止派发。

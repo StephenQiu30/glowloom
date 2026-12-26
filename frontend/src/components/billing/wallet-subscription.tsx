@@ -1,7 +1,6 @@
 "use client";
 
-import { useCallback, useEffect } from "react";
-import { useSWRConfig } from "swr";
+import { useEffect } from "react";
 import { useOptionalSession } from "@/components/auth/session";
 import { useSpace } from "@/components/spaces/space-context";
 import {
@@ -9,24 +8,15 @@ import {
   useTeamCreditUpdates,
 } from "./team-credit-updates";
 import { getCSRFToken } from "@/lib/request";
+import { useRefreshCreditWallet } from "./use-credit-wallet";
 
 export function WalletSubscription() {
   const session = useOptionalSession();
   const { selected, pending } = useSpace();
-  const { mutate } = useSWRConfig();
+  const refreshWallet = useRefreshCreditWallet();
   const sessionID = session?.session_id;
   const scopeID = selected?.id;
   const teamID = selected?.team_id;
-  const refreshWallet = useCallback(() => {
-    if (!sessionID || !scopeID || pending) return;
-    void mutate(
-      (key) =>
-        Array.isArray(key) &&
-        key[0] === "credit-wallet" &&
-        key[1] === sessionID &&
-        key[2] === scopeID,
-    );
-  }, [sessionID, scopeID, pending, mutate]);
   // A manual refresh must update the header even while the socket is offline.
   useTeamCreditUpdates(teamID, refreshWallet);
   useEffect(() => {

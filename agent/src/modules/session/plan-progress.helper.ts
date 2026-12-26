@@ -37,7 +37,11 @@ type ProgressRow = {
 };
 
 // A receipt proves one operation, never the rest of a step or a media delivery.
-export function partialDelivery(rows: ProgressRow[], livePlan: unknown) {
+export function partialDelivery(
+  rows: ProgressRow[],
+  livePlan: unknown,
+  rejectedImageCall?: string,
+) {
   const confirmed = new Set<string>();
   const pending = new Set<string>();
   for (const row of rows) {
@@ -96,7 +100,14 @@ export function partialDelivery(rows: ProgressRow[], livePlan: unknown) {
   const completed = steps.filter(step => step.status === 'completed');
   if (!confirmed.size && !pending.size && !completed.length) return;
   const lines: string[] = [];
-  if (confirmed.size) lines.push(`已确认 ${confirmed.size} 项写入。`);
+  if (
+    rejectedImageCall &&
+    !pending.size &&
+    confirmed.size === 1 &&
+    confirmed.has('canvas/' + rejectedImageCall)
+  )
+    lines.push('已驳回生图方案。画布草稿已保留，未提交生成。');
+  else if (confirmed.size) lines.push(`已确认 ${confirmed.size} 项写入。`);
   if (pending.size) lines.push(`${pending.size} 项写入待核实，请勿重复提交。`);
   for (const [i, step] of steps.entries()) {
     const label =

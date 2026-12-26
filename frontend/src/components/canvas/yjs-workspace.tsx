@@ -48,6 +48,12 @@ import {
 import { CanvasOperationStatus } from "@/components/canvas-editor/nodes/canvas-operation-status.tsx";
 import { useCanvasOperationTasks } from "./hooks/use-canvas-operation-tasks";
 import {
+  CanvasApprovalScope,
+  CanvasQuoteNode,
+  useCanvasQuoteNode,
+  useCanvasAdmission,
+} from "@/components/conversations/canvas-approval";
+import {
   applyCanvasOperationResult,
   canvasOperationTarget,
 } from "./lib/canvas-operation-result";
@@ -77,6 +83,7 @@ import { CanvasTopBar } from "@/components/canvas-editor/controls/canvas-top-bar
 import { CanvasShareDialog } from "@/components/canvas-editor/controls/canvas-share-dialog";
 import { CanvasMediaContext } from "@/components/canvas-editor/lib/canvas-media-context.ts";
 import { readCanvasView } from "@/components/canvas-editor/lib/canvas-view-state.ts";
+import { agentFrameNodeIDs } from "@/components/canvas-editor/lib/canvas-viewport";
 import { canvasViewKey } from "@/components/canvas-editor/view-state.ts";
 import { isShotVideo } from "./lib/shot-video";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -208,6 +215,7 @@ type ProjectCanvasOptions = CanvasWorkspaceExtensions & {
     open: boolean;
     panelID: string;
     trigger: Ref<HTMLButtonElement>;
+    focus?: { nodeID: string; request: string; automatic: boolean };
   };
   onCanvasMentionsChange?: (context: CanvasMentionContext | undefined) => void;
   onBusyChange?: (busy: boolean) => void;
@@ -228,7 +236,11 @@ export function YjsCanvasWorkspace(props: WorkspaceProps) {
     props.projectID,
     props.canvasID,
   );
-  return <ConnectedWorkspace key={key} {...props} viewStateKey={key} />;
+  return (
+    <CanvasApprovalScope key={key}>
+      <ConnectedWorkspace {...props} viewStateKey={key} />
+    </CanvasApprovalScope>
+  );
 }
 
 type RoomProps = WorkspaceProps & { viewStateKey: string };
@@ -302,9 +314,11 @@ function CollaborativeEditor({
     canvasID,
     view.dto?.name,
   );
+  const admission = useCanvasAdmission(projectID, canvasID);
   const operations = useCanvasOperationTasks({
     projectID,
     canvasID,
+    admission,
     client,
     identity: `${actorID}/${scopeID}`,
   });
@@ -527,6 +541,18 @@ function CollaborativeEditor({
   const commitSeq = client.commitSeq;
   const saveState = canvasSaveState(view, revision);
   const synced = saveState.state === "synced";
+  const canReview =
+    synced &&
+    view.writable &&
+    view.connected &&
+    !view.migration &&
+    !client.hasPendingCanvasEdit();
+  const canvasOffer = useCanvasQuoteNode({
+    projectID,
+    canvasID,
+    revision,
+    synced: canReview,
+  });
   const mentionNodes = nodesByID.mentions;
   const canvasMentions = useMemo(
     () => ({ canvasID, revision, commitSeq, synced, nodes: mentionNodes }),
@@ -580,6 +606,14 @@ function CollaborativeEditor({
     sceneFocus.base === initialNodeID
       ? (sceneFocus.nodeID ?? initialNodeID)
       : initialNodeID;
+  const agentFocus =
+    projectAssistant?.focus?.nodeID === effectiveInitialNodeID
+      ? projectAssistant?.focus
+      : undefined;
+  const agentFrame = useMemo(() => {
+    if (!graph || !agentFocus?.automatic || isMobile) return;
+    return agentFrameNodeIDs(graph, agentFocus.nodeID);
+  }, [agentFocus, graph, isMobile]);
   useEffect(() => {
     onBusyChange?.(view.unsafeToLeave);
     return () => onBusyChange?.(false);
@@ -833,6 +867,7 @@ function CollaborativeEditor({
               getWriteBase: client.getWriteBase,
               initialState: graph,
               initialNodeID: effectiveInitialNodeID,
+              frameNodeIDs: agentFrame,
               createdNodeIDs:
                 sceneFocus.base === initialNodeID
                   ? sceneFocus.createdNodeIDs
@@ -845,9 +880,10 @@ function CollaborativeEditor({
                   ? takeLibraryCreation
                   : undefined,
               focusRequest:
-                sceneFocus.base === initialNodeID
+                agentFocus?.request ??
+                (sceneFocus.base === initialNodeID
                   ? sceneFocus.focusRequest
-                  : undefined,
+                  : undefined),
               viewStateKey,
               mediaContext,
               mediaEnabled: true,
@@ -961,65 +997,78 @@ function CollaborativeEditor({
                   />
                 ) : null,
               renderOperationStatus: ({ id: nodeID, type, metadata }) =>
-                operations.tasks[nodeID] &&
-                ["text", "image", "video", "audio"].includes(type)
-                  ? (heading) => (
-                      <CanvasOperationStatus
-                        heading={heading}
-                        projectID={projectID}
-                        canvasID={canvasID}
-                        nodeID={nodeID}
-                        operationID={operations.tasks[nodeID]}
-                        overlay={
-                          !!(
-                            metadata?.content ||
-                            metadata?.images?.some((image) => image.content) ||
-                            metadata?.texts?.some((text) => text.content)
-                          )
-                        }
-                        identity={`${actorID}/${scopeID}`}
-                        client={client}
-                        frozen={
-                          !view.writable ||
-                          !view.connected ||
-                          view.migration ||
-                          client.hasPendingCanvasEdit()
-                        }
-                        reviewCandidate={isShotVideo(
-                          nodesByID.get(nodeID),
-                          dto.kind,
-                        )}
-                        currentAsset={
-                          nodesByID
-                            .get(nodeID)
-                            ?.documentData?.fileReferences?.find(
-                              (ref) => ref.purpose === "CONTENT",
-                            )?.fileId
-                        }
-                        onDismiss={dismissOperation}
-                        onStopped={dismissOperation}
-                        onCompleted={completeOperation}
+                canvasOffer?.nodeID === nodeID && type === "image"
+                  ? () => (
+                      <CanvasQuoteNode
+                        offer={canvasOffer}
+                        revision={revision}
+                        synced={canReview}
                       />
                     )
-                  : null,
+                  : operations.tasks[nodeID] &&
+                      ["text", "image", "video", "audio"].includes(type)
+                    ? (heading) => (
+                        <CanvasOperationStatus
+                          heading={heading}
+                          projectID={projectID}
+                          canvasID={canvasID}
+                          nodeID={nodeID}
+                          operationID={operations.tasks[nodeID]}
+                          overlay={
+                            !!(
+                              metadata?.content ||
+                              metadata?.images?.some(
+                                (image) => image.content,
+                              ) ||
+                              metadata?.texts?.some((text) => text.content)
+                            )
+                          }
+                          identity={`${actorID}/${scopeID}`}
+                          client={client}
+                          frozen={
+                            !view.writable ||
+                            !view.connected ||
+                            view.migration ||
+                            client.hasPendingCanvasEdit()
+                          }
+                          reviewCandidate={isShotVideo(
+                            nodesByID.get(nodeID),
+                            dto.kind,
+                          )}
+                          currentAsset={
+                            nodesByID
+                              .get(nodeID)
+                              ?.documentData?.fileReferences?.find(
+                                (ref) => ref.purpose === "CONTENT",
+                              )?.fileId
+                          }
+                          onDismiss={dismissOperation}
+                          onStopped={dismissOperation}
+                          onCompleted={completeOperation}
+                        />
+                      )
+                    : null,
               renderGenerationPanel: (
                 nodeID,
                 onSubmitted,
                 onStartReferenceSelection,
-              ) => (
-                <CanvasGenerationPanel
-                  nodeControls={drama.controls(nodesByID.get(nodeID))}
-                  ownerKey={`${actorID}/${scopeID}`}
-                  client={client}
-                  nodeID={nodeID}
-                  canvasID={canvasID}
-                  projectID={projectID}
-                  onOperationReady={registerOperation}
-                  onSubmitted={onSubmitted}
-                  onStartReferenceSelection={onStartReferenceSelection}
-                  returnSelection={returnSelection}
-                />
-              ),
+              ) =>
+                canvasOffer?.nodeID === nodeID ||
+                (admission?.nodeID === nodeID &&
+                  operations.tasks[nodeID] === admission.operationID) ? null : (
+                  <CanvasGenerationPanel
+                    nodeControls={drama.controls(nodesByID.get(nodeID))}
+                    ownerKey={`${actorID}/${scopeID}`}
+                    client={client}
+                    nodeID={nodeID}
+                    canvasID={canvasID}
+                    projectID={projectID}
+                    onOperationReady={registerOperation}
+                    onSubmitted={onSubmitted}
+                    onStartReferenceSelection={onStartReferenceSelection}
+                    returnSelection={returnSelection}
+                  />
+                ),
               onCursor: client.setCursor,
               onMovePreview: client.setMovePreview,
               onActivity: client.setActivity,

@@ -199,6 +199,37 @@ it("opens the target canvas by its ID without treating the source project as the
   ).toBe("/canvas?canvas_id=target");
 });
 
+it("工作室在消息未受理时拦截意外刷新，受理后解除保护", () => {
+  const protectedFromUnload = () =>
+    !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+  const editor = <ConversationWorkspace {...props} panel studioContext={{}} />;
+  const refresh = mockFn();
+  setup({ phase: "unknown", refresh, canRetrySubmission: false });
+  const view = render(editor);
+  expect(protectedFromUnload()).toBe(true);
+  fireEvent.click(screen.getByRole("button", { name: "查看状态" }));
+  expect(refresh).toHaveBeenCalledTimes(1);
+  const pending = setup({ phase: "unknown", canRetrySubmission: true });
+  view.rerender(<ConversationWorkspace {...props} panel studioContext={{}} />);
+  fireEvent.click(screen.getByRole("button", { name: "重试发送" }));
+  expect(pending.send).toHaveBeenCalledTimes(1);
+  setup({ phase: "submitting" });
+  view.rerender(<ConversationWorkspace {...props} panel studioContext={{}} />);
+  expect(protectedFromUnload()).toBe(true);
+  setup();
+  view.rerender(<ConversationWorkspace {...props} panel studioContext={{}} />);
+  expect(protectedFromUnload()).toBe(false);
+  const draft = emptyPromptDraft();
+  draft.document.content = [
+    { type: "paragraph", content: [{ type: "text", text: "尚未发送" }] },
+  ];
+  setup({ draft });
+  view.rerender(<ConversationWorkspace {...props} panel studioContext={{}} />);
+  expect(protectedFromUnload()).toBe(true);
+  view.unmount();
+  expect(protectedFromUnload()).toBe(false);
+});
+
 it("发送结果待确认时，即使错误文本被刷新清空也保留查询入口", async () => {
   const refresh = mockFn();
   const c = setup({
@@ -625,6 +656,60 @@ it("图片示例可翻页，选择示例只写入当前模式，其他模式有�
     expect(screen.queryByRole("list", { name: "创作示例" })).toBeNull();
   }
 });
+
+it.each([
+  ["正常完成", true, false, true, 1],
+  ["历史回放", false, false, true, 0],
+  ["用户切到其他控件", true, true, true, 0],
+  ["助手已收起或在手机端", true, false, false, 0],
+] as const)(
+  "工作室自动取景后只恢复本轮输入焦点 · %s",
+  (_, live, moved, restore, calls) => {
+    const renderPanel = (active: boolean) => {
+      setup({
+        activeRunID: "run",
+        active,
+        summaries: [
+          { root_run_id: "run" },
+        ] as ConversationController["summaries"],
+        runMap: {
+          run: {
+            snapshot: {
+              root_run_id: "run",
+              state: { status: active ? "running" : "completed" },
+            },
+          },
+        } as unknown as ConversationController["runMap"],
+      });
+      return (
+        <ConversationWorkspace
+          {...props}
+          panel
+          studioContext={{}}
+          sessionID="one"
+          restorePromptAfterScene={restore}
+          headerActions={<button>其他操作</button>}
+        />
+      );
+    };
+    const view = render(renderPanel(true));
+    if (live) {
+      const options = useConversation.mock.calls.at(
+        -1,
+      )![0] as import("@/components/conversations/use-conversation").ConversationOptions;
+      options.onCanvasSceneApplied?.({
+        canvasId: "canvas",
+        focusNodeId: "text",
+        createdNodeIds: ["text"],
+        createdCount: 1,
+      });
+    }
+    if (moved) screen.getByRole("button", { name: "其他操作" }).focus();
+    view.rerender(renderPanel(false));
+    view.rerender(renderPanel(false));
+    expect(composerHandle.focusPrompt).toHaveBeenCalledTimes(calls);
+  },
+);
 
 it("对话完成后保持原有技能，不自动推荐或切换", () => {
   const c = setup({

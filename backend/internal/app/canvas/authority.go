@@ -183,6 +183,15 @@ func NewAuthorityClient(origin, token string) (*AuthorityClient, error) {
 	return &AuthorityClient{conn: conn, client: pb.NewCanvasAuthorityClient(conn), token: token}, nil
 }
 
+// InternalKeepalive accepts the 30-second idle pings sent in both directions
+// between the Canvas lifecycle and Backend authority clients.
+func InternalKeepalive() grpc.ServerOption {
+	return grpc.KeepaliveEnforcementPolicy(keepalive.EnforcementPolicy{
+		MinTime:             10 * time.Second,
+		PermitWithoutStream: true,
+	})
+}
+
 func newInternalCanvasConn(origin, token string) (*grpc.ClientConn, error) {
 	u, err := url.Parse(origin)
 	if err != nil || u.Host == "" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" || len(token) < 32 {
