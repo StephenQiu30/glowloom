@@ -761,7 +761,7 @@ func TestOnboardingConfigurationProjectsFlatSupplierTokenRates(t *testing.T) {
 		Presets []preset `json:"model_presets"`
 	}
 	require.NoError(t, json.Unmarshal(data, &result))
-	require.Len(t, result.Presets, 91)
+	require.Len(t, result.Presets, 68)
 	for index, upstream := range []string{"deepseek-flash", "deepseek-v4-pro", "gpt-6-luna", "gpt-image-2.5-flare", "gpt-image-2.5-sunburst", "doubao-seedance-2-0-mini-260615"} {
 		require.Equal(t, upstream, result.Presets[index].Upstream)
 	}
@@ -863,7 +863,7 @@ func TestOnboardingConfigurationProjectsFlatSupplierTokenRates(t *testing.T) {
 		require.True(t, row.MediaTariff.MatchesAdapter(row.Adapter), key)
 	}
 
-	for _, adapter := range []string{"vercel", "openrouter"} {
+	for _, adapter := range []string{"openrouter"} {
 		flat := supplierRates[adapter+"/anthropic/claude-sonnet-4.6"]
 		require.Equal(t, "USD", flat.Currency)
 		require.Equal(t, map[string]int64{"input": 3_000_000, "output": 15_000_000, "cache_read": 300_000, "cache_write": 3_750_000}, flat.TokenPrice)
@@ -873,15 +873,15 @@ func TestOnboardingConfigurationProjectsFlatSupplierTokenRates(t *testing.T) {
 		require.EqualValues(t, 272001, sol.TextTariff.Tiers[1].FromInput)
 	}
 	var tiers bool
-	require.NoError(t, db.Raw(`SELECT jsonb_exists(official_price,'input_tiers') AND official_price_observed_on IS NOT NULL
-FROM catalog.model_price_preset WHERE adapter_key='vercel' AND provider_model_id='openai/gpt-6.1-sol'`).Row().Scan(&tiers))
+	require.NoError(t, db.Raw(`SELECT official_price#>>'{overrides,0,min_prompt_tokens}'='272000' AND official_price_observed_on IS NOT NULL
+FROM catalog.model_price_preset WHERE adapter_key='openrouter' AND provider_model_id='openai/gpt-6.1-sol'`).Row().Scan(&tiers))
 	require.True(t, tiers)
 
 	// Exercise the saved catalogue through the same storage operations used by
 	// onboarding. The verifier records calls without reaching a supplier.
 	mac := testProviderKeyMAC(t)
 	checks := make(map[string]map[string]bool)
-	require.Len(t, generationPresets, 90)
+	require.Len(t, generationPresets, 67)
 	for _, row := range generationPresets {
 		t.Run(row.Adapter+"/"+row.Upstream, func(t *testing.T) {
 			var routeID uuid.UUID
@@ -973,7 +973,7 @@ FROM catalog.model_price_preset WHERE adapter_key='vercel' AND provider_model_id
 			require.Empty(t, review.Plan.Probes)
 		})
 	}
-	require.Len(t, checks, 8)
+	require.Len(t, checks, 7)
 	for adapter, count := range checks {
 		require.NotEmpty(t, count, adapter)
 	}

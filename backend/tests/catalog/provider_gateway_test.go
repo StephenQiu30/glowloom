@@ -21,7 +21,7 @@ func TestGatewayBaseURLBoundary(t *testing.T) {
 }
 
 func TestGatewayOnlyExtendsInstalledOpenAIProtocol(t *testing.T) {
-	for _, adapter := range []string{"openai", "deepseek", "openrouter", "vercel", "volcengine_ark"} {
+	for _, adapter := range []string{"openai", "deepseek", "openrouter", "volcengine_ark"} {
 		spec, _ := domain.GetAdapterSpec(adapter)
 		config := domain.ProviderConfig{AdapterKey: adapter, BaseURL: "https://gateway.example.com/v1", Region: spec.AllowedRegion, Capabilities: []string{"text"}, TimeoutSeconds: 30, ConcurrencyLimit: 1, RateLimitPerMin: 60}
 		if got := config.Validate() == nil; got != (adapter == "openai") {

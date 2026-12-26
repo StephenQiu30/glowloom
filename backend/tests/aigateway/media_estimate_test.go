@@ -41,8 +41,8 @@ func TestImageEstimateOnAnEmptyDraftUsesPublishedSpecifications(t *testing.T) {
 			map[string]any{"size": "1024x1024", "quality": "high"}, "4"},
 		{"openrouter", "openai/gpt-image-2",
 			&domain.MediaTariff{Meter: domain.ReportedImageAmount, Adapter: "openrouter"}, nil, "4"},
-		{"vercel", "google/gemini-3.1-flash-image",
-			&domain.MediaTariff{Meter: domain.ReportedImageAmount, Adapter: "vercel"},
+		{"openrouter", "google/gemini-3.1-flash-image",
+			&domain.MediaTariff{Meter: domain.ReportedImageAmount, Adapter: "openrouter"},
 			map[string]any{"size": "1024x1024"}, "5"},
 	} {
 		t.Run(item.adapter+"/"+item.upstream+"/"+item.credits, func(t *testing.T) {

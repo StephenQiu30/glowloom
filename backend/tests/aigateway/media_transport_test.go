@@ -557,15 +557,6 @@ func TestOfficialImagePresetsUseOriginalProviderReceipt(t *testing.T) {
 				submissions++
 				require.Equal(t, http.MethodPost, r.Method)
 				require.Equal(t, tc.path, r.URL.Path)
-				if tc.adapter == "vercel" {
-					require.Equal(t, tc.model, r.Header.Get("ai-model-id"))
-					require.Equal(t, "4", r.Header.Get("ai-image-model-specification-version"))
-					inlineCost := tc.purchase
-					if tc.lookup {
-						inlineCost = ""
-					}
-					return mediaResponse(200, fmt.Sprintf(`{"images":[%q],"providerMetadata":{"gateway":{"generationId":%q,"cost":%q}}}`, mediaPNG, generationID, inlineCost)), nil
-				}
 				response := mediaResponse(200, fmt.Sprintf(`{"data":[{"b64_json":%q}],"usage":%s}`, mediaPNG, tc.usage))
 				response.Header.Set("X-Request-Id", "test-original-image")
 				return response, nil

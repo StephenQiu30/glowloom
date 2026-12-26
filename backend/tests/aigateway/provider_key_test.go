@@ -50,7 +50,6 @@ func TestProviderKeyOnboardingSharesOnlyMatchingVerifiedScopes(t *testing.T) {
 		"openai":     {"https://api.openai.com/v1", "api.openai.com", "/v1/models", "", modelList},
 		"deepseek":   {"https://api.deepseek.com", "api.deepseek.com", "/models", "", modelList},
 		"router":     {"https://openrouter.ai/api/v1", "openrouter.ai", "/api/v1/key", "", `{"data":{"label":"test"}}`},
-		"vercel":     {"https://ai-gateway.vercel.sh/v1", "ai-gateway.vercel.sh", "/v1/credits", "", `{"balance":"0","total_used":"0.1"}`},
 		"byteplus":   {"https://ark.ap-southeast.bytepluses.com/api/v3", "ark.ap-southeast.bytepluses.com", "/api/v3/contents/generations/tasks", "page_num=1&page_size=1", `{"total":0,"items":[]}`},
 		"anthropic":  {"https://api.anthropic.com/v1", "api.anthropic.com", "/v1/models", "limit=1", `{"data":[],"has_more":false,"first_id":null,"last_id":null}`},
 		"deepseekV1": {"https://api.deepseek.com/v1", "api.deepseek.com", "/v1/models", "", modelList},

@@ -100,10 +100,6 @@ func TestCloudDiscoveryDoesNotInventImageOrAccountPermissions(t *testing.T) {
 				require.Equal(t, "/models", r.URL.Path)
 				return providerResponse(200, `{"data":[{"id":"account-model"}]}`), nil
 			}
-			if preset.Config.AdapterKey == "vercel" {
-				require.Equal(t, "/v1/credits", r.URL.Path)
-				return providerResponse(200, `{"balance":"0.00","total_used":"0.00"}`), nil
-			}
 			if preset.Config.AdapterKey == "openai" {
 				require.Equal(t, "/v1/models", r.URL.Path)
 				return providerResponse(200, `{"data":[{"id":"gpt-4o"}]}`), nil
