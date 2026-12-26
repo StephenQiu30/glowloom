@@ -570,6 +570,10 @@ func readSSEFrame(t *testing.T, client *http.Client, endpoint, after string) str
 	if res.StatusCode != 200 || !strings.HasPrefix(res.Header.Get("Content-Type"), "text/event-stream") {
 		t.Fatalf("public SSE status=%d content-type=%s", res.StatusCode, res.Header.Get("Content-Type"))
 	}
+	// The web proxy must deliver small input and progress frames before the run ends.
+	if policy := res.Header.Get("Cache-Control"); !strings.Contains(policy, "no-transform") || !strings.Contains(policy, "no-store") {
+		t.Fatalf("public SSE cannot be transformed or stored, got Cache-Control %q", policy)
+	}
 	scanner := bufio.NewScanner(res.Body)
 	scanner.Buffer(make([]byte, 4096), 1<<20)
 	var cursor, event, data string

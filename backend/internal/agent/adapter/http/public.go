@@ -1179,7 +1179,7 @@ func (h *PublicHandler) Events(c *gin.Context) {
 		return
 	}
 	c.Header("Content-Type", "text/event-stream")
-	c.Header("Cache-Control", "no-store")
+	c.Header("Cache-Control", "no-store, no-transform")
 	c.Header("X-Accel-Buffering", "no")
 	scanner := bufio.NewScanner(response.Body)
 	scanner.Buffer(make([]byte, 4096), 8<<20)
