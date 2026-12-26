@@ -313,11 +313,12 @@ func TestBusinessRouterValidatesListenerAndOriginByEnvironment(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := routerfixture.NewBusinessRouter(zap.NewNop(), nil, noop.NewTracerProvider(), config.Config{
-				ObjectStorage: businessUnitStorage(t),
-				Env:           tc.env,
-				HTTPAddr:      tc.address,
-				PublicOrigin:  tc.origin,
-				IdentityKey:   publicTestKey(t),
+				ObjectStorage:     businessUnitStorage(t),
+				Env:               tc.env,
+				HTTPAddr:          tc.address,
+				PublicOrigin:      tc.origin,
+				IdentityKey:       publicTestKey(t),
+				GatewayMasterKeys: strings.Repeat("ab", 32),
 			}, &gorm.DB{}, businessUnitRegistry(t), identityruntime.SessionDependencies{})
 			if tc.wantErr && err == nil {
 				t.Fatalf("expected error for %+v", tc)

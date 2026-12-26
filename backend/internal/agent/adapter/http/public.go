@@ -1164,13 +1164,13 @@ func (h *PublicHandler) Events(c *gin.Context) {
 			if _, err := h.store.ReadAuthority(c.Request.Context(), identityhttp.Principal(c), a.Scope.ProjectID, a.RootRunID); err != nil {
 				return
 			}
-			if h.evidenceCurrent != nil {
-				current, readErr := h.evidenceCurrent(c.Request.Context(), a.Scope, a.SessionID, a.RootRunID)
-				if readErr != nil || !current {
-					return
-				}
-			}
 			lastAuthCheck = time.Now()
+		}
+		if h.evidenceCurrent != nil {
+			current, readErr := h.evidenceCurrent(c.Request.Context(), a.Scope, a.SessionID, a.RootRunID)
+			if readErr != nil || !current {
+				return
+			}
 		}
 		if _, err = fmt.Fprint(c.Writer, frame.String()); err != nil {
 			return

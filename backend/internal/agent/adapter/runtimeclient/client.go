@@ -39,7 +39,7 @@ func New(origin, token string) (*RuntimeClient, error) {
 	if err != nil || u.Host == "" || u.Scheme != "http" && u.Scheme != "https" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || len(token) < 32 {
 		return nil, fmt.Errorf("invalid Agent service configuration")
 	}
-	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport := runtimeTransport.Clone()
 	transport.MaxConnsPerHost = 32
 	transport.ResponseHeaderTimeout = 15 * time.Second
 	httpClient := httpclient.NewHTTPClient(
@@ -195,7 +195,7 @@ func (c *RuntimeClient) Request(ctx context.Context, operation string, params ma
 			"decision_id":    in.DecisionID.String(),
 			"action":         in.Action,
 			"answer":         in.Answer,
-			"omit_step_ids":  in.OmitStepIDs,
+			"omit_step_ids":  append([]string{}, in.OmitStepIDs...),
 		})
 	case "listAgentMemoryPreferences":
 		response, err = c.httpDoJSON(requestCtx, http.MethodGet, "/internal/agent/memory/preferences", query, nil)

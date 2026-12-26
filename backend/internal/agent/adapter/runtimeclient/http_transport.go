@@ -35,7 +35,7 @@ func newHTTPGatewayTransport(origin, token string) (*httpGatewayTransport, error
 	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || u.RawQuery != "" || u.Fragment != "" || len(token) < 32 {
 		return nil, fmt.Errorf("invalid Agent HTTP gateway configuration")
 	}
-	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport := runtimeTransport.Clone()
 	transport.MaxConnsPerHost = 64
 	transport.ResponseHeaderTimeout = 60 * time.Second
 	return &httpGatewayTransport{
@@ -759,3 +759,6 @@ func (h *httpGatewayTransport) estimateVideoTokens(ctx context.Context, terms gw
 	}
 	return out.Tokens, nil
 }
+
+// Keep an independent template even if the process later wraps the default round tripper.
+var runtimeTransport = http.DefaultTransport.(*http.Transport).Clone()
