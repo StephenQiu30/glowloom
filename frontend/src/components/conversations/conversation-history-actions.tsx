@@ -2,7 +2,7 @@
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
 
 import { useRef, useState } from "react";
-import { Ellipsis, Pencil, Pin, PinOff, Trash2 } from "lucide-react";
+import { Check, Ellipsis, Pencil, Pin, PinOff, Trash2 } from "lucide-react";
 import { updateAgentSession } from "@/api/agent";
 import { readErrorMessage } from "@/lib/read-error";
 import { RequestError } from "@/lib/request";
@@ -102,7 +102,7 @@ export function ConversationHistoryItem({
       {rename !== null ? (
         <SidebarMenuItem>
           <form
-            className="flex min-h-8 items-center px-2"
+            className="flex min-h-8 items-center gap-1 ps-2 pe-1"
             onSubmit={(event) => {
               event.preventDefault();
               if (!title || Array.from(title).length > 240) {
@@ -129,8 +129,14 @@ export function ConversationHistoryItem({
                 }
               }}
             />
-            <Button type="submit" className="sr-only" tabIndex={-1}>
-              保存名称
+            <Button
+              type="submit"
+              size="icon-sm"
+              variant="ghost"
+              aria-label="保存名称"
+              disabled={pending}
+            >
+              <Check />
             </Button>
           </form>
         </SidebarMenuItem>

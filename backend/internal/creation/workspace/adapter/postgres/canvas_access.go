@@ -21,13 +21,14 @@ type ProjectCanvasScope struct {
 	ScopeKind        string
 	ScopeOwner       *uuid.UUID
 	IndependentMedia bool
+	InitialCanvasID  *uuid.UUID
 }
 
 // ReadProjectCanvasScope resolves a live project's owning scope before authorization.
 func ReadProjectCanvasScope(ctx context.Context, tx *gorm.DB, projectID uuid.UUID) (ProjectCanvasScope, error) {
 	var facts ProjectCanvasScope
 	err := tx.WithContext(ctx).Table("workspace.project AS p").
-		Select("p.org_id, p.owner_scope_id, p.independent_media, s.kind AS scope_kind, s.owner_user_id AS scope_owner").
+		Select("p.org_id, p.owner_scope_id, p.independent_media, p.initial_canvas_id, s.kind AS scope_kind, s.owner_user_id AS scope_owner").
 		Joins("JOIN workspace.creation_scope s ON s.id = p.owner_scope_id").
 		Where("p.id = ? AND NOT p.is_delete", projectID).Take(&facts).Error
 	return facts, projectCanvasLookupError(err)

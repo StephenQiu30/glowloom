@@ -492,6 +492,14 @@ export function ConversationThread({
                 standalone && transcript[0]?.kind === "tools"
                   ? transcript[0]
                   : undefined;
+              const failedTools =
+                standalone && status === runStatusLabels.completed
+                  ? transcript.reduce(
+                      (count, item) =>
+                        count + (item.kind === "tools" ? item.failed : 0),
+                      0,
+                    )
+                  : 0;
               const retryAction =
                 !needsReconciliation &&
                 issue?.retry !== false &&
@@ -621,7 +629,11 @@ export function ConversationThread({
                         }
                         announce={latest}
                         state={state}
-                        status={status}
+                        status={
+                          failedTools
+                            ? `回复完成 · ${failedTools} 次工具调用失败`
+                            : status
+                        }
                         taskPlan={questionID ? undefined : taskPlan}
                         streaming={questionID ? undefined : streaming}
                         stopping={latest && c.stopping}

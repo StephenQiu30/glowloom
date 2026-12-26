@@ -150,6 +150,7 @@ func (b *Boundary) businessTools() []toolBinding {
 				After     int        `json:"after"`
 				Limit     int        `json:"limit"`
 			}
+			in.Limit = 20
 			if err := decode(raw, &in); err != nil {
 				return nil, err
 			}
@@ -161,8 +162,12 @@ func (b *Boundary) businessTools() []toolBinding {
 				Cursor string `json:"cursor"`
 				Limit  int    `json:"limit"`
 			}
+			in.Limit = 20
 			if err := decode(raw, &in); err != nil {
 				return nil, err
+			}
+			if in.Limit < 1 || in.Limit > 100 {
+				return nil, domain.ErrInvalid
 			}
 			return media.NewAssetQuery(pgmedia.NewScopedStore(tx, mediawire.NewMediaWorkerScopeAccess)).List(ctx, mediawire.Actor(app.Principal(s)), s.ProjectID, in.Kind, in.Cursor, in.Limit)
 		}),
@@ -172,10 +177,15 @@ func (b *Boundary) businessTools() []toolBinding {
 				Page     int    `json:"page"`
 				PageSize int    `json:"page_size"`
 			}
+			in.Page, in.PageSize = 1, 20
 			if err := decode(raw, &in); err != nil {
 				return nil, err
 			}
-			return subjectStore(tx).List(ctx, app.Principal(s), subject.ListInput{Query: in.Query, Page: in.Page, PageSize: in.PageSize, TimeField: "created_at", Order: "desc"})
+			input := subject.ListInput{Query: in.Query, Page: in.Page, PageSize: in.PageSize, TimeField: "created", Order: "created_desc"}
+			if in.PageSize > 100 || input.Validate() != nil {
+				return nil, domain.ErrInvalid
+			}
+			return subjectStore(tx).List(ctx, app.Principal(s), input)
 		}),
 		tool("subject_get", "读取当前空间主体的冻结资源绑定", "read", `{"type":"object","properties":{"subject_id":{"type":"string","format":"uuid"}},"required":["subject_id"],"additionalProperties":false}`, func(ctx context.Context, tx *gorm.DB, s domain.Scope, _ uuid.UUID, raw json.RawMessage) (any, error) {
 			var in struct {

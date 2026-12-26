@@ -175,7 +175,10 @@ it("历史管理保留原会话直到删除确认和任务核验都通过", asyn
   fireEvent.change(screen.getByRole("textbox", { name: "请输入名称" }), {
     target: { value: " 海边分镜 " },
   });
-  fireEvent.click(screen.getByRole("button", { name: "保存名称" }));
+  const save = screen.getByRole("button", { name: "保存名称" });
+  expect(save.tabIndex).toBe(0);
+  expect(save.classList.contains("sr-only")).toBe(false);
+  fireEvent.click(save);
   await select(renamed.title, "删除");
   const confirmation = await screen.findByRole("alertdialog", {
     name: "删除对话",

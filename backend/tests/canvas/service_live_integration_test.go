@@ -524,6 +524,19 @@ func TestIndependentCanvasTeamConversationCreatesSharedDocument(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = lifecycle.Close() })
 	boundary := agentwire.NewBoundary(member.db, nil).WithCanvasBindings(lifecycle)
+	// Listing the independent conversation before its first canvas is a read.
+	// An absent binding is empty only for an authorized member.
+	outsider := member.actor
+	outsider.ScopeID = uuid.New()
+	_, err = lifecycle.ProductionDocuments(ctx, member.db, outsider, container.ID)
+	require.Error(t, err)
+	before, err := lifecycle.ProductionDocuments(ctx, member.db, member.actor, container.ID)
+	require.NoError(t, err)
+	require.NotNil(t, before)
+	require.Empty(t, before)
+	var unbound int64
+	require.NoError(t, db.Table("canvas.document").Where("project_id = ?", container.ID).Count(&unbound).Error)
+	require.Zero(t, unbound)
 	key := uuid.New()
 	doc, err := boundary.CreatePersonalCanvas(ctx, member.actor, container.ID, key, "私人分镜")
 	require.NoError(t, err)

@@ -27,6 +27,8 @@ import (
 	media "github.com/StephenQiu30/glowloom-server/backend/internal/media/application"
 )
 
+var errUnboundConversationCanvas = errors.New("independent creation has no canvas binding")
+
 // productionAccess is invoked after the owning workflow has authorized its
 // task. Recheck project membership and capture the current revocation fences.
 func (c *LifecycleClient) productionAccess(ctx context.Context, db *gorm.DB, actor identity.Principal, project, id uuid.UUID, write bool) (app.AccessAdmission, error) {
@@ -71,6 +73,11 @@ func (c *LifecycleClient) productionAccess(ctx context.Context, db *gorm.DB, act
 		a.Versions, err = app.OrderedAuthorityVersions(append(team, app.AuthorityVersion{Kind: "account", Subject: actor.ID, Revision: account.SessionEpoch}, app.AuthorityVersion{Kind: "platform_account", Subject: actor.ID, Revision: account.PlatformEpoch}, app.AuthorityVersion{Kind: "project", Subject: project, Revision: facts.Revision}))
 		if err != nil {
 			return err
+		}
+		// A new independent conversation has no Canvas inventory yet. Only
+		// list reads can be empty, after the usual access checks have passed.
+		if !write && id == uuid.Nil && row.IndependentMedia && row.InitialCanvasID == nil {
+			return errUnboundConversationCanvas
 		}
 		return readProjectPresentation(ctx, tx, project, &a.Presentation)
 	})
@@ -139,6 +146,9 @@ func (c *LifecycleClient) readProduction(ctx context.Context, a app.AccessAdmiss
 // ProductionDocuments lists current Canvas summaries for an authorized project.
 func (c *LifecycleClient) ProductionDocuments(ctx context.Context, db *gorm.DB, actor identity.Principal, project uuid.UUID) ([]graph.Document, error) {
 	a, err := c.productionAccess(ctx, db, actor, project, uuid.Nil, false)
+	if errors.Is(err, errUnboundConversationCanvas) {
+		return []graph.Document{}, nil
+	}
 	if err != nil {
 		return nil, err
 	}

@@ -236,6 +236,52 @@ it("places the expandable public activity before the completed reply", () => {
   expect(screen.getByText("以上内容由 AI 生成")).toBeTruthy();
 });
 
+it("折叠时区分回复完成和工具失败，展开后只显示公开动作", () => {
+  const c = controller();
+  const snapshot = c.runMap.old!.snapshot;
+  snapshot.state.status = "completed";
+  snapshot.events = [
+    {
+      event_type: "run.completed",
+      payload: {
+        pi_turns: {
+          version: 1,
+          items: [
+            {
+              messageId: "a",
+              tools: [{ name: "glowloom_canvas_list", isError: true }],
+            },
+            { messageId: "b", text: "继续核对" },
+            {
+              messageId: "c",
+              tools: [{ name: "glowloom_catalog_models", isError: false }],
+            },
+            {
+              messageId: "d",
+              tools: [{ name: "glowloom_subject_list", isError: true }],
+            },
+          ],
+        },
+      },
+    },
+  ];
+  const { container } = render(
+    <ConversationThread conversation={c} projectID="project" standalone />,
+  );
+  const warning = "回复完成 · 2 次工具调用失败";
+  const disclosure = within(
+    container.querySelector<HTMLElement>('[data-slot="run-activity"]')!,
+  );
+  expect(disclosure.getByRole("status").textContent).toBe(warning);
+  const toggle = screen.getByRole("button", { name: warning });
+  expect(screen.queryByText(/查看画布列表/)).toBeNull();
+  fireEvent.click(toggle);
+  expect(screen.getByText("查看画布列表 · 1 次未完成")).toBeTruthy();
+  expect(screen.getByText(/查询可用模型、查找主体/)).toBeTruthy();
+  expect(screen.queryByText(/glowloom_/)).toBeNull();
+  expect(screen.getByText("原来的回复")).toBeTruthy();
+});
+
 it("shows the exact selected shot and frozen edit before allowing approval", () => {
   const c = controller(),
     asset = "11111111-1111-4111-8111-111111111111";
