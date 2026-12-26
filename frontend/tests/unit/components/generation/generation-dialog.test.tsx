@@ -446,7 +446,7 @@ it.each([
     );
     const picker = await screen.findByRole("button", { name: "生成模型" });
     expect(picker.textContent).toContain(label);
-    const two = screen.getByRole("button", { name: "参考 2" });
+    const two = await screen.findByRole("button", { name: "参考 2" });
     if (capacity < 2) {
       expect(
         screen
