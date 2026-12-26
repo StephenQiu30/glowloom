@@ -25,6 +25,15 @@ import { reshapeDirectorQuaterniusActor } from "./director-actor-body.ts";
 import { directorBuiltinModel } from "./director-model-catalog.ts";
 import { DirectorResources } from "./director-resources.ts";
 import type { DirectorVideoExporter } from "./director-video-output.ts";
+import type {
+  DirectorViewLayout,
+  PreviewPosition,
+} from "./director-view-layout";
+import {
+  DirectorPreviewWindow,
+  type PreviewUpdate,
+} from "./director-preview-window";
+
 type Props = {
   scene: Director;
   placement?: string | null;
@@ -32,7 +41,9 @@ type Props = {
   previewObjectID?: string | null;
   onTargetSelect?: (cameraID: string) => void;
   onTargetTransform?: (cameraID: string, target: number[]) => void;
+  onPreviewChange?: (patch: PreviewUpdate) => void;
   views?: {
+    previewPosition?: PreviewPosition;
     main: string;
     preview: string;
     visible: boolean;
@@ -87,6 +98,7 @@ export function DirectorViewport(props: Props) {
     context: RequestContext;
     view: ReturnType<DirectorScene["directorView"]>;
   } | null>(null);
+  const [layout, setLayout] = useState<DirectorViewLayout>();
   const [facing, setFacing] = useState<number>();
   const host = useRef<HTMLDivElement>(null),
     runtime = useRef<DirectorScene | null>(null),
@@ -103,6 +115,7 @@ export function DirectorViewport(props: Props) {
       engine = new DirectorScene(
         host.current,
         {
+          onViewLayout: setLayout,
           onContextState: (lost) => {
             if (!disposed && context.isCurrent())
               setLostViewport(lost ? viewportKey : null);
@@ -284,7 +297,7 @@ export function DirectorViewport(props: Props) {
     if (!context.isCurrent()) dispose();
     return dispose;
   }, [context, projectID, compact, documentEpoch, viewportKey]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const view = props.views;
     if (view)
       runtime.current?.setViews(
@@ -334,18 +347,18 @@ export function DirectorViewport(props: Props) {
   }, [props.focus]);
   return (
     <div
-      ref={host}
       className="director-viewport"
       data-canvas-shortcuts-ignore
       data-canvas-no-zoom
       onMouseDown={(e) => e.stopPropagation()}
       onPointerDown={(e) => e.stopPropagation()}
     >
+      <div ref={host} className="absolute inset-0 isolate" />
       {!props.compact && (props.views?.main ?? "director") === "director" && (
         <div
           role="group"
           aria-label="视角指示器"
-          className="absolute bottom-2 left-2 z-2 grid grid-cols-3 rounded-xl border bg-background/90 p-1"
+          className="absolute bottom-2 left-2 grid grid-cols-3 rounded-xl border bg-background/90 p-1"
         >
           {(
             [
@@ -381,6 +394,21 @@ export function DirectorViewport(props: Props) {
         </div>
       )}
 
+      {props.onPreviewChange &&
+        props.views &&
+        layout &&
+        !props.views.split &&
+        !props.compact &&
+        (props.views.main === "director" || props.views.main === "plan") &&
+        lostViewport !== viewportKey &&
+        props.scene.cameras.length > 0 && (
+          <DirectorPreviewWindow
+            layout={layout}
+            cameras={props.scene.cameras}
+            views={props.views}
+            onChange={props.onPreviewChange}
+          />
+        )}
       {lostViewport === viewportKey && (
         <Alert role="alert">
           <AlertDescription>

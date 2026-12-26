@@ -1,4 +1,9 @@
-import { directorTransform, type DirectorObject } from "./director-model.ts";
+import type { DirectorBuiltinModel } from "./director-model-catalog.ts";
+import {
+  DIRECTOR_COLORS,
+  directorTransform,
+  type DirectorObject,
+} from "./director-model.ts";
 import actorHeights from "@public/director/actors/heights.json";
 export const DIRECTOR_GEOMETRIES = [
   ["character", "简化人体"],
@@ -44,6 +49,23 @@ export function actorModelURL(id: string) {
   if (!actor) throw new Error("角色预设不存在");
   return `/director/models/quaternius-standard-${actor.sex}.glb`;
 }
+export function createDirectorModel(
+  preset: DirectorBuiltinModel,
+): DirectorObject {
+  return {
+    id: crypto.randomUUID(),
+    name: preset.name,
+    kind: "model",
+    builtin_model: preset.id,
+    transform: directorTransform(),
+    color: DIRECTOR_COLORS.white,
+    visible: true,
+    cast_shadow: true,
+    receive_shadow: true,
+    keyframes: [],
+  };
+}
+
 export function createDirectorActor(id: string): DirectorObject {
   const preset = DIRECTOR_ACTORS.find((item) => item.id === id);
   if (!preset) throw new Error("角色预设不存在");

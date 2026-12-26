@@ -208,6 +208,8 @@ export type TimelineEdit =
       type: "add";
       assets: { asset: API.AssetSummary; nodeID?: string }[];
       trackID?: string;
+      /** Music library drops match the playhead and stop at the cut. */
+      musicAtMS?: number;
     }
   | { type: "import"; assets: { asset: API.AssetSummary; nodeID?: string }[] }
   | { type: "add-track"; kind: string }
@@ -347,6 +349,36 @@ function removeEmptyAudioTracks(timeline: Timeline) {
     (track) => track.kind !== "audio" || track.locked || used.has(track.id),
   );
 }
+function musicPlacement(
+  timeline: Timeline,
+  start: number,
+  sourceDuration: number,
+) {
+  if (!integer(start) || start > timelineDuration(timeline))
+    throw new Error("播放头已超出时间线，请重新选择配乐位置");
+  const remaining = Math.max(
+    0,
+    ...timeline.clips
+      .filter((c) => visual(c.kind))
+      .map((c) => c.start_ms + c.duration_ms - start),
+  );
+  const duration =
+    remaining >= 100 ? Math.min(remaining, sourceDuration) : sourceDuration;
+  const track = timeline.tracks.find(
+    (t) =>
+      t.kind === "audio" &&
+      !t.locked &&
+      !t.muted &&
+      t.visible &&
+      !timeline.clips.some(
+        (c) =>
+          c.track_id === t.id &&
+          c.start_ms < start + duration &&
+          start < c.start_ms + c.duration_ms,
+      ),
+  );
+  return { start, duration, track };
+}
 export function editTimeline(value: Timeline, edit: TimelineEdit): Timeline {
   const next = readTimeline(value);
   if (edit.type === "add-track") next.tracks.push(newTrack(edit.kind));
@@ -401,14 +433,26 @@ export function editTimeline(value: Timeline, edit: TimelineEdit): Timeline {
       if (edit.type === "import") continue;
       const duration = asset.kind === "image" ? 5000 : asset.duration_ms;
       if (!integer(duration, 100)) throw new Error("素材时长尚未确认");
-      let track = edit.trackID
-        ? next.tracks.find((t) => t.id === edit.trackID)
-        : next.tracks.find((t) =>
-            visual(asset.kind!) ? visual(t.kind) : t.kind === asset.kind,
-          );
+      if (
+        edit.musicAtMS !== undefined &&
+        (asset.kind !== "audio" || edit.trackID)
+      )
+        throw new Error("仅音频可作为配乐添加");
+      const music =
+        edit.musicAtMS === undefined
+          ? undefined
+          : musicPlacement(next, edit.musicAtMS, duration);
+      let track = music
+        ? music.track
+        : edit.trackID
+          ? next.tracks.find((t) => t.id === edit.trackID)
+          : next.tracks.find((t) =>
+              visual(asset.kind!) ? visual(t.kind) : t.kind === asset.kind,
+            );
       if (!track && edit.trackID) throw new Error("目标轨道已不存在");
       if (!track) {
         track = newTrack(visual(asset.kind!) ? "video" : asset.kind!);
+        if (music) track.label = "配乐";
         next.tracks.push(track);
       }
       if (track.locked) throw new Error("轨道已锁定");
@@ -416,12 +460,14 @@ export function editTimeline(value: Timeline, edit: TimelineEdit): Timeline {
       if (!accepts(track.kind, asset.kind!))
         throw new Error("素材与轨道类型不匹配");
       closeVisualLane(next, track.id);
-      const start = Math.max(
-        0,
-        ...next.clips
-          .filter((c) => c.track_id === track!.id)
-          .map((c) => c.start_ms + c.duration_ms),
-      );
+      const start =
+        music?.start ??
+        Math.max(
+          0,
+          ...next.clips
+            .filter((c) => c.track_id === track!.id)
+            .map((c) => c.start_ms + c.duration_ms),
+        );
       next.clips.push({
         id: crypto.randomUUID(),
         track_id: track.id,
@@ -430,10 +476,11 @@ export function editTimeline(value: Timeline, edit: TimelineEdit): Timeline {
         ...(nodeID ? { node_id: nodeID } : {}),
         title: asset.file_name?.slice(0, 128) || "素材",
         start_ms: start,
-        duration_ms: duration,
+        duration_ms: music?.duration ?? duration,
         source_start_ms: 0,
         ...(asset.duration_ms ? { source_duration_ms: asset.duration_ms } : {}),
-        volume: 1,
+        // Leave room for dialogue. This is the same editable gain used for rendering.
+        volume: music ? 0.25 : 1,
         fade_in_ms: 0,
         fade_out_ms: 0,
         text: "",
@@ -635,6 +682,9 @@ export function timelineClipDuration(ms: number) {
   if (ms >= 1000 && ms % 1000 === 0) return timelineRulerTime(ms);
   if (ms < 10) return ms + "ms";
   return (ms / 1000).toFixed(2) + "s";
+}
+export function captionTime(ms: number) {
+  return `${timelineRulerTime(ms)}.${String(ms % 1000).padStart(3, "0")}`;
 }
 export function timelineRulerTime(ms: number) {
   return timelineTime(ms).split(":").slice(0, 2).join(":");

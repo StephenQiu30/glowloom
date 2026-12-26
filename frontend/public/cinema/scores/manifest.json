@@ -1,0 +1,46 @@
+{
+  "version": 1,
+  "source": "织光 · AI 配乐",
+  "tracks": [
+    {
+      "id": "atrium",
+      "title": "窗边的光",
+      "mood": "温暖治愈",
+      "instrument": "钢琴",
+      "tempo": "舒缓",
+      "durationMS": 30000,
+      "file": "/cinema/scores/atrium.mp3",
+      "cover": "/cinema/ad2ebd7cf9b00444.webp"
+    },
+    {
+      "id": "corridor",
+      "title": "走廊尽头",
+      "mood": "悬疑",
+      "instrument": "弦乐",
+      "tempo": "适中",
+      "durationMS": 30000,
+      "file": "/cinema/scores/corridor.mp3",
+      "cover": "/cinema/40c1e8053a328131.jpg"
+    },
+    {
+      "id": "chase",
+      "title": "穿过街口",
+      "mood": "动作",
+      "instrument": "电子",
+      "tempo": "轻快",
+      "durationMS": 30000,
+      "file": "/cinema/scores/chase.mp3",
+      "cover": "/cinema/14cb8f8a1b3390b2.jpg"
+    },
+    {
+      "id": "surprise",
+      "title": "错拿的伞",
+      "mood": "轻喜",
+      "instrument": "拨弦",
+      "tempo": "轻快",
+      "durationMS": 30000,
+      "file": "/cinema/scores/surprise.mp3",
+      "cover": "/cinema/d2509f93687e57a7.webp"
+    }
+  ]
+}

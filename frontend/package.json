@@ -5,6 +5,7 @@
   "dependencies": {
     "@assistant-ui/react": "0.16.0",
     "@glowloom/canvas": "file:../canvas",
+    "@huggingface/transformers": "4.3.2",
     "@json-render/core": "0.24.0",
     "@json-render/react": "0.24.0",
     "@mediapipe/tasks-vision": "0.10.35",
@@ -30,6 +31,7 @@
     "@tiptap/y-tiptap": "3.0.10",
     "@ui-sdk/core": "0.1.0-beta.1",
     "@ui-sdk/react": "0.1.0-beta.1",
+    "@wllama/wllama": "4.1.0",
     "axios": "1.20.0",
     "class-variance-authority": "^0.7.1",
     "cmdk": "^1.1.1",
@@ -45,6 +47,7 @@
     "motion": "^13.4.5",
     "next": "16.3.6",
     "next-themes": "^0.4.6",
+    "onnxruntime-web": "1.31.0-dev.20260914-8d85527a0",
     "pdf-lib": "^1.17.1",
     "qrdx": "^0.0.69",
     "radix-ui": "^1.6.7",

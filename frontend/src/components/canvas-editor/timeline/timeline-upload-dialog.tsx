@@ -38,6 +38,7 @@ export type TimelineUploadDialogProps = {
   projectID: string;
   initialFiles?: readonly File[];
   audioOnly?: boolean;
+  score?: boolean;
   onUploaded: (
     asset: API.AssetSummary,
     context: { signal: AbortSignal },
@@ -84,6 +85,7 @@ function TimelineUploadSession({
   projectID,
   initialFiles = [],
   audioOnly = false,
+  score = false,
   onUploaded,
   onClose,
   disabled = false,
@@ -189,6 +191,7 @@ function TimelineUploadSession({
       if (controller.signal.aborted || !canWrite())
         throw new Error("当前时间线不可写入。");
       update(item.id, { state: "ready", error: "" });
+      if (score) onClose();
     } catch (cause) {
       update(item.id, {
         state: "failed",
@@ -275,74 +278,84 @@ function TimelineUploadSession({
       }}
     >
       <DialogContent
-        className="sm:max-w-[560px]"
+        className="max-h-[90dvh] overflow-y-auto sm:max-w-lg"
         data-canvas-shortcuts-ignore
         onPointerDown={(event) => event.stopPropagation()}
       >
-        <DialogTitle>{audioOnly ? "导入音乐" : "导入素材"}</DialogTitle>
+        <DialogTitle>
+          {score ? "添加配乐" : audioOnly ? "导入音乐" : "导入素材"}
+        </DialogTitle>
         <DialogDescription>
-          {audioOnly
-            ? "每批最多50个 · 音频≤100MB"
-            : "每批最多50个 · 图片≤20MB · 音频≤100MB · 视频≤500MB/60秒"}
+          {score
+            ? "这段 AI 配乐将保存到项目，从播放头开始，可在时间线上调整音量和时长。"
+            : audioOnly
+              ? "每批最多50个 · 音频≤100MB"
+              : "每批最多50个 · 图片≤20MB · 音频≤100MB · 视频≤500MB/60秒"}
         </DialogDescription>
-        <Input
-          ref={input}
-          className="sr-only"
-          type="file"
-          multiple
-          accept={(audioOnly
-            ? extensions.audio
-            : Object.values(extensions).flat()
-          )
-            .map((extension) => `.${extension}`)
-            .join(",")}
-          aria-label="选择素材文件"
-          disabled={blocked}
-          onChange={(event) => {
-            choose(Array.from(event.currentTarget.files ?? []));
-            event.currentTarget.value = "";
-          }}
-        />
-        <Button
-          type="button"
-          variant="outline"
-          disabled={blocked}
-          aria-label="选择或拖入素材"
-          aria-disabled={blocked}
-          className="flex min-h-24 cursor-pointer items-center justify-center gap-2 rounded-lg border border-dashed p-4 text-sm text-muted-foreground"
-          onClick={() => {
-            if (!blocked) input.current?.click();
-          }}
-          onKeyDown={(event) => {
-            if (!blocked && (event.key === "Enter" || event.key === " ")) {
-              event.preventDefault();
-              input.current?.click();
-            }
-          }}
-          onDragOver={(event) => event.preventDefault()}
-          onDrop={(event) => {
-            event.preventDefault();
-            event.stopPropagation();
-            choose(Array.from(event.dataTransfer.files));
-          }}
-        >
-          <Upload className="size-4" aria-hidden="true" />
-          选择文件或拖至此处
-        </Button>
+        {!score && (
+          <>
+            <Input
+              ref={input}
+              className="sr-only"
+              type="file"
+              multiple
+              accept={(audioOnly
+                ? extensions.audio
+                : Object.values(extensions).flat()
+              )
+                .map((extension) => `.${extension}`)
+                .join(",")}
+              aria-label="选择素材文件"
+              disabled={blocked}
+              onChange={(event) => {
+                choose(Array.from(event.currentTarget.files ?? []));
+                event.currentTarget.value = "";
+              }}
+            />
+            <Button
+              type="button"
+              variant="outline"
+              disabled={blocked}
+              aria-label="选择或拖入素材"
+              aria-disabled={blocked}
+              className="flex min-h-24 cursor-pointer items-center justify-center gap-2 rounded-lg border border-dashed p-4 text-sm text-muted-foreground"
+              onClick={() => {
+                if (!blocked) input.current?.click();
+              }}
+              onKeyDown={(event) => {
+                if (!blocked && (event.key === "Enter" || event.key === " ")) {
+                  event.preventDefault();
+                  input.current?.click();
+                }
+              }}
+              onDragOver={(event) => event.preventDefault()}
+              onDrop={(event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                choose(Array.from(event.dataTransfer.files));
+              }}
+            >
+              <Upload className="size-4" aria-hidden="true" />
+              选择文件或拖至此处
+            </Button>
+          </>
+        )}
         {error && <FieldError>{error}</FieldError>}
         {items.length > 0 && (
           <>
-            <p role="status" className="text-xs text-muted-foreground">
-              共{items.length}个 · 已就绪{ready}个 · 失败{failed}个
-            </p>
+            {!score && (
+              <p role="status" className="text-xs text-muted-foreground">
+                共{items.length}个 · 已就绪{ready}个 · 失败{failed}个
+              </p>
+            )}
             <ul
               aria-label="素材导入结果"
-              className="max-h-72 space-y-3 overflow-y-auto"
+              className="flex max-h-72 flex-col gap-3 overflow-y-auto"
             >
               {items.map((item) => (
                 <li
                   key={item.id}
-                  className="space-y-1.5 rounded-lg bg-muted/40 p-3"
+                  className="flex flex-col gap-1.5 rounded-lg bg-muted/40 p-3"
                 >
                   <div className="flex items-center justify-between gap-3">
                     <span
@@ -430,7 +443,7 @@ function TimelineUploadSession({
             }
             onClick={start}
           >
-            开始上传
+            {score ? "添加到时间线" : "开始上传"}
           </Button>
         </DialogFooter>
       </DialogContent>

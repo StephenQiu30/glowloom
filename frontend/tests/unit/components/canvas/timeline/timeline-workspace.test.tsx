@@ -198,7 +198,8 @@ function setup(
       canvasID="canvas"
       projectID="project"
       compact={compact}
-      onDramaCanvas={drama ? () => {} : undefined}
+      dramaNode={drama && compact}
+      onDramaCanvas={drama && !compact ? () => {} : undefined}
       initialAssetSource={canvasSources.length ? "canvas" : "imported"}
     />,
   );
@@ -1013,6 +1014,27 @@ it.each(["Escape", "button"])(
 function selectAssetTab(name: string) {
   fireEvent.keyDown(screen.getByRole("tab", { name }), { key: "Enter" });
 }
+it("短剧画布全屏编辑共用音乐和识别，关闭后回到原节点", async () => {
+  const f = setup(false, true, true, [], true);
+  const entry = f.ui.getByRole("button", { name: "全屏编辑" });
+  fireEvent.click(entry);
+  const dialog = screen.getByRole("dialog", { name: "时间线" });
+  selectAssetTab("音乐库");
+  fireEvent.click(within(dialog).getByRole("radio", { name: "温暖治愈" }));
+  expect(
+    within(dialog).getByRole("button", { name: "试听 窗边的光" }),
+  ).toBeTruthy();
+  expect(
+    within(dialog).queryByRole("button", { name: "试听 走廊尽头" }),
+  ).toBeNull();
+  selectAssetTab("字幕");
+  expect(within(dialog).getByRole("button", { name: "智能识别" })).toBeTruthy();
+  fireEvent.click(
+    within(dialog).getByRole("button", { name: "关闭时间线编辑器" }),
+  );
+  await waitFor(() => expect(document.activeElement).toBe(entry));
+  expect(f.client.timeline.change).not.toHaveBeenCalled();
+});
 it("窄屏从工具栏添加字幕，定位时让出预览并可返回字幕列表", async () => {
   jest.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(360);
   const f = setup(false, false, false, [], true);

@@ -8,8 +8,10 @@ import {
   type ComponentType,
   type ReactElement,
 } from "react";
-import { Camera, Maximize2 } from "lucide-react";
+import { useCanvasPreviewOnly } from "../lib/canvas-media-context.ts";
+import { Camera, Maximize2, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { ProjectMediaThumbnail } from "@/components/media/project-media";
 import { FieldError } from "@/components/ui/field";
 import {
   Dialog,
@@ -30,6 +32,7 @@ export type CanvasDirectorProps = {
   canvasID: string;
   projectID: string;
   compact?: boolean;
+  startWithStaging?: boolean;
   onExpand?: () => void;
   onClose?: () => void;
   returnLabel?: string;
@@ -46,17 +49,35 @@ export function CanvasDirectorCard({
   trigger?: ReactElement;
 }) {
   const escapeRef = useRef<(() => void) | null>(null);
-  const [expanded, setExpanded] = useState(false),
+  const stageTrigger = useRef<HTMLButtonElement | null>(null);
+  const [entry, setEntry] = useState<"director" | "stage" | null>(null),
     key = `${props.projectID}/${props.canvasID}/${props.nodeID}`;
   return (
-    <Dialog open={expanded} onOpenChange={setExpanded}>
+    <Dialog
+      open={entry !== null}
+      onOpenChange={(open) => setEntry(open ? "director" : null)}
+    >
       {trigger ? (
         <DialogTrigger asChild>{trigger}</DialogTrigger>
       ) : (
-        <DirectorCard key={key} {...props} />
+        <DirectorCard
+          key={key}
+          {...props}
+          onStage={(button) => {
+            stageTrigger.current = button;
+            setEntry("stage");
+          }}
+        />
       )}
       <DialogContent
         aria-describedby={undefined}
+        onCloseAutoFocus={(event) => {
+          const trigger = stageTrigger.current;
+          stageTrigger.current = null;
+          if (!trigger?.isConnected || trigger.disabled) return;
+          event.preventDefault();
+          trigger.focus();
+        }}
         data-canvas-no-zoom
         onMouseDown={(e) => e.stopPropagation()}
         className="top-0 left-0 block h-dvh max-h-none w-full max-w-none translate-x-0 translate-y-0 overflow-hidden rounded-none p-0 sm:max-w-none"
@@ -81,14 +102,22 @@ export function CanvasDirectorCard({
           key={key}
           {...props}
           compact={false}
+          startWithStaging={entry === "stage"}
           escapeRef={escapeRef}
-          onClose={() => setExpanded(false)}
+          onClose={() => setEntry(null)}
         />
       </DialogContent>
     </Dialog>
   );
 }
-function DirectorCard({ client, nodeID, onExpand }: CanvasDirectorProps) {
+function DirectorCard({
+  client,
+  nodeID,
+  projectID,
+  onExpand,
+  onStage,
+}: CanvasDirectorProps & { onStage: (button: HTMLButtonElement) => void }) {
+  const previewOnly = useCanvasPreviewOnly();
   const view = useSyncExternalStore(
     client.subscribe,
     client.getSnapshot,
@@ -108,9 +137,13 @@ function DirectorCard({ client, nodeID, onExpand }: CanvasDirectorProps) {
     }
   }, [raw]);
   const scene = parsed.scene;
+  const lastCapture = scene?.shots
+    .find((shot) => shot.id === scene.active_shot_id)
+    ?.screenshots?.at(-1);
+  const thumbnail = scene?.cover?.asset_id || lastCapture?.asset_id;
   const enter = (
     <Button size="sm" onClick={onExpand} disabled={!scene}>
-      <Maximize2 />
+      <Maximize2 data-icon="inline-start" />
       进入导演台
     </Button>
   );
@@ -120,25 +153,58 @@ function DirectorCard({ client, nodeID, onExpand }: CanvasDirectorProps) {
       aria-label="导演台节点"
       data-canvas-wheel-scroll
     >
-      <Camera className="director-card-icon" aria-hidden />
-      <strong>3D导演台</strong>
+      {thumbnail && !previewOnly ? (
+        <div
+          className="pointer-events-none relative min-h-0 flex-1 self-stretch overflow-hidden rounded-lg bg-muted"
+          aria-label="导演台素材预览"
+          role="img"
+        >
+          <ProjectMediaThumbnail
+            projectID={projectID}
+            id={thumbnail}
+            kind={
+              !scene?.cover?.asset_id && lastCapture?.kind === "video"
+                ? "video"
+                : "image"
+            }
+            fit="contain"
+          />
+        </div>
+      ) : (
+        <Camera className="director-card-icon" aria-hidden />
+      )}
+      <div className="flex flex-wrap items-center justify-center gap-2">
+        <strong>3D导演台</strong>
+        <p>{scene?.mode === "dynamic" ? "动态预演" : "静态预演"}</p>
+      </div>
       <p>
         {scene?.objects.length
           ? `${scene.objects.length} 个物体 · ${scene.cameras.length} 个机位 · ${scene.shots.length} 个镜头`
           : "搭建三维场景，自由调整机位与灯光"}
       </p>
-      <p>{scene?.mode === "dynamic" ? "动态预演" : "静态预演"}</p>
       {parsed.error && <FieldError>{parsed.error}</FieldError>}
       {/* The wrapper owns the gesture isolation so a disabled button, which
           carries pointer-events:none, cannot leak presses to the card. */}
       <span
-        className="inline-flex"
+        className="inline-flex flex-wrap justify-center gap-2"
         data-canvas-shortcuts-ignore
         data-canvas-no-zoom
         onMouseDown={(event) => event.stopPropagation()}
         onPointerDown={(event) => event.stopPropagation()}
         onDoubleClick={(event) => event.stopPropagation()}
       >
+        {!previewOnly && view.writable && !view.migration && (
+          <Button
+            variant="secondary"
+            size="sm"
+            aria-haspopup="dialog"
+            disabled={!scene || !client.getDocumentEpoch()}
+            onClick={(e) => onStage(e.currentTarget)}
+          >
+            <Sparkles data-icon="inline-start" />
+            AI 搭景
+          </Button>
+        )}
         {onExpand ? enter : <DialogTrigger asChild>{enter}</DialogTrigger>}
       </span>
     </section>

@@ -26,6 +26,48 @@ const populated = () =>
     type: "add",
     assets: [{ asset: asset() }],
   });
+describe("音乐库配乐", () => {
+  const bed = (at: number) => ({
+    type: "add" as const,
+    assets: [{ asset: asset("audio") }],
+    musicAtMS: at,
+  });
+  it("从播放头落入独立可听轨，按画面结尾截断，保留完整源和对白", () => {
+    const before = editTimeline(populated(), {
+      type: "add",
+      assets: [{ asset: asset("audio") }],
+    });
+    const after = readTimeline(editTimeline(before, bed(2400)));
+    const score = after.clips.at(-1)!;
+    expect(score).toMatchObject({
+      kind: "audio",
+      start_ms: 2400,
+      duration_ms: 7600,
+      source_duration_ms: 10000,
+      source_start_ms: 0,
+    });
+    expect(score.volume).toBeLessThan(1);
+    expect(score.track_id).not.toBe(before.clips[1].track_id);
+    expect(after.clips.slice(0, 2)).toEqual(before.clips);
+    expect(timelineDuration(after)).toBe(10000);
+  });
+  it("避开锁定、隐藏或静音轨，兼容空工程和不重叠的连续配乐", () => {
+    const initial = editTimeline(emptyTimelineConfig(), {
+      type: "add-track",
+      kind: "audio",
+    });
+    initial.tracks.at(-1)!.muted = true;
+    const once = editTimeline(initial, bed(0));
+    const next = editTimeline(once, bed(10000));
+    expect(next.tracks).toHaveLength(3);
+    expect(next.clips[1].track_id).toBe(next.clips[0].track_id);
+    expect(next.clips[1].start_ms).toBe(10000);
+    expect(() => editTimeline(once, bed(-50))).toThrow();
+    expect(() =>
+      editTimeline(once, { ...bed(0), assets: [{ asset: asset("image") }] }),
+    ).toThrow();
+  });
+});
 describe("时间线正式编辑合同", () => {
   it("empty config is accepted with exact service defaults", () => {
     expect(readTimeline(emptyTimelineConfig())).toMatchObject({

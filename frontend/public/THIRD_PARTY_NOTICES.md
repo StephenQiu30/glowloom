@@ -158,6 +158,13 @@ Quaternius Standard男女模型及Universal Animation Library Standard中的Stan
 
 导演台简模目录使用 Kenney Furniture Kit / Nature Kit 的32款 CC0 模型；转换清单、源文件与哈希见 `/director/catalog/manifest.json`，许可见 `/director/catalog/` 随附声明。
 
+## 导演台本地搭景与语音字幕
+
+- 机位预览的指针拖动使用 [Motion](https://github.com/motiondivision/motion) 的 Pan 手势。[MIT 许可及版权声明](/licenses/motion-MIT.txt)。
+- 本地搭景使用 [wllama 4.1.0](https://github.com/ngxson/wllama) 和 [llama.cpp](https://github.com/ggml-org/llama.cpp)。随应用提供 [wllama MIT 许可](/licenses/wllama-MIT.txt)和 [llama.cpp MIT 许可](/licenses/llama.cpp-MIT.txt)。[Qwen3.5-0.8B](https://huggingface.co/Qwen/Qwen3.5-0.8B)（Apache-2.0）的 [GGUF 权重及视觉投影](https://huggingface.co/ggml-org/Qwen3.5-0.8B-GGUF/tree/1c0b5292de5ccd62235595d1557c0d70d46c3d9d)由浏览器按需获取。
+- 本地语音识别使用 [Transformers.js 4.3.2](https://github.com/huggingface/transformers.js)（[Apache-2.0 许可](/licenses/transformers-Apache-2.0.txt)）和 [ONNX Runtime Web](https://github.com/microsoft/onnxruntime)（[MIT 许可](/licenses/onnxruntime-MIT.txt)）。音频解码复用上述 Mediabunny。[Whisper](https://github.com/openai/whisper)（[MIT 许可](/licenses/whisper-MIT.txt)）的 [ONNX 权重](https://huggingface.co/onnx-community/whisper-base/tree/27a07b4b52b3a4c5886134bb4320e93e1a4bbc7c)由浏览器按需获取。
+- `/cinema/scores/` 的四首器乐配乐通过 Sound 为织光生成。曲名、分类和文件见[配乐清单](/cinema/scores/manifest.json)。用户上传的音乐沿用项目素材授权。
+
 ## Infinite Canvas
 
 [Infinite Canvas v1.1.0](https://github.com/basketikun/infinite-canvas/tree/8f53e3604398534558bf799d9eeb67c7b6e80e0e)，Copyright (c) 2026 basketikun，[MIT 许可](/licenses/infinite-canvas.txt)。

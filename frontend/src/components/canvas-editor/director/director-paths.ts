@@ -87,6 +87,7 @@ export function cameraMotionFrames(
   kind: CameraMotion,
   start: number,
   duration: number,
+  { travel = 2, pan = Math.PI / 4 }: { travel?: number; pan?: number } = {},
 ): DirectorFrame[] {
   timeRange(start, duration);
   const origin = new Vector3().fromArray(camera.transform.position),
@@ -119,8 +120,9 @@ export function cameraMotionFrames(
       );
       if (kind === "orbit" && i === count) position.copy(origin);
     } else if (kind === "push_in" || kind === "dolly_zoom")
-      position.addScaledVector(forward, Math.min(2, distance * 0.7) * t);
-    else if (kind === "pull_out") position.addScaledVector(forward, -2 * t);
+      position.addScaledVector(forward, Math.min(travel, distance * 0.7) * t);
+    else if (kind === "pull_out")
+      position.addScaledVector(forward, -travel * t);
     else if (kind === "truck") position.addScaledVector(right, 2 * t);
     else if (kind === "lift" || kind === "descend")
       position.y += (kind === "lift" ? 2 : -2) * t;
@@ -133,7 +135,7 @@ export function cameraMotionFrames(
         target
           .clone()
           .sub(origin)
-          .applyAxisAngle(axis, ((sign * Math.PI) / 4) * t),
+          .applyAxisAngle(axis, sign * pan * t),
       );
     }
     if (kind === "dolly_zoom")

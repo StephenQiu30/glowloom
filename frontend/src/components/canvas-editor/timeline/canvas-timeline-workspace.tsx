@@ -170,6 +170,7 @@ type Props = {
   canvasID: string;
   projectID: string;
   compact?: boolean;
+  dramaNode?: boolean;
   suspended?: boolean;
   onClose?: () => void;
   onExpand?: (source?: "imported" | "canvas") => void;
@@ -235,6 +236,9 @@ export function CanvasTimelineWorkspace(props: Props) {
             key={key}
             {...props}
             compact={false}
+            onDramaCanvas={
+              props.dramaNode ? () => setExpanded(false) : props.onDramaCanvas
+            }
             suspended={!expanded}
             initialAssetSource={expandedSource}
             onPlayerFullscreenChange={onPlayerFullscreenChange}
@@ -335,7 +339,13 @@ function TimelineWorkspace({
     [trimming, setTrimming] = useState(false),
     [dropAfter, setDropAfter] = useState<string | null>(null),
     [droppedFiles, setDroppedFiles] = useState<
-      { id: string; file: File; trackID?: string; epoch: string | null }[]
+      {
+        id: string;
+        file: File;
+        trackID?: string;
+        epoch: string | null;
+        musicAtMS?: number;
+      }[]
     >([]),
     [targetTrack, setTargetTrack] = useState<string | undefined>(),
     [retainedEdit, setRetainedEdit] = useState<Timeline | null>(() =>
@@ -622,10 +632,19 @@ function TimelineWorkspace({
   }
   async function add(
     assets: { asset: API.AssetSummary; nodeID?: string }[],
-    importOnly = false,
-    destination = targetTrack,
-    expectedEpoch = picker ? pickerEpoch : undefined,
-    keepPickerOpen = false,
+    {
+      importOnly = false,
+      destination = targetTrack,
+      expectedEpoch = picker ? pickerEpoch : undefined,
+      keepPickerOpen = false,
+      musicAtMS,
+    }: {
+      importOnly?: boolean;
+      destination?: string;
+      expectedEpoch?: string | null;
+      keepPickerOpen?: boolean;
+      musicAtMS?: number;
+    } = {},
   ) {
     if (adding.current || readOnly)
       throw new Error("当前时间线不可写入，请稍后重试");
@@ -658,7 +677,12 @@ function TimelineWorkspace({
         before,
         importOnly
           ? { type: "import", assets }
-          : { type: "add", assets, trackID: destination },
+          : {
+              type: "add",
+              assets,
+              trackID: musicAtMS === undefined ? destination : undefined,
+              musicAtMS,
+            },
       );
       if (draft && !currentNode) draft.commit(next);
       else client.timeline.change(nodeID, next, before);
@@ -726,9 +750,10 @@ function TimelineWorkspace({
         void addCanvas(assetID, sourceNodeID, trackID);
         return;
       }
-      void add([{ asset: media[assetID].asset }], !trackID, trackID).catch(
-        () => {},
-      );
+      void add([{ asset: media[assetID].asset }], {
+        importOnly: !trackID,
+        destination: trackID,
+      }).catch(() => {});
       return;
     }
     const files = Array.from(event.dataTransfer.files);
@@ -775,7 +800,9 @@ function TimelineWorkspace({
         timelineCanvasAssets([currentNode], nodeID)[0]?.assetID !== assetID
       )
         throw new Error("画布素材已变化，请重新选择");
-      await add([{ asset: value.asset, nodeID: sourceNodeID }], false, trackID);
+      await add([{ asset: value.asset, nodeID: sourceNodeID }], {
+        destination: trackID,
+      });
     } catch (cause) {
       if (!abort.signal.aborted && identity.current === expected)
         setError(cause instanceof Error ? cause.message : "素材读取失败");
@@ -913,6 +940,8 @@ function TimelineWorkspace({
       {onDramaCanvas && (
         <TimelineCaptionControls
           panelHost={captionHost}
+          media={media}
+          onPause={() => setPlaying(false)}
           onRevealPreview={() => {
             if (!narrow) return;
             setShowAssets(false);
@@ -1681,8 +1710,22 @@ function TimelineWorkspace({
                       setPicker(kind);
                     }}
                     onAdd={(id) =>
-                      void add([{ asset: media[id].asset }]).catch(() => {})
+                      void add([{ asset: media[id].asset }], {
+                        musicAtMS: playhead,
+                        expectedEpoch: editEpoch,
+                      }).catch(() => {})
                     }
+                    onScore={(file) => {
+                      setTargetTrack(undefined);
+                      setDroppedFiles([
+                        {
+                          id: crypto.randomUUID(),
+                          file,
+                          epoch: editEpoch,
+                          musicAtMS: playhead,
+                        },
+                      ]);
+                    }}
                   />
                 </TabsContent>
               </Tabs>
@@ -2379,7 +2422,11 @@ function TimelineWorkspace({
         picker === "music-upload") && (
         <TimelineUploadDialog
           key={droppedFiles[0]?.id ?? pickerEpoch ?? "upload"}
-          audioOnly={picker === "music-upload"}
+          audioOnly={
+            picker === "music-upload" ||
+            droppedFiles[0]?.musicAtMS !== undefined
+          }
+          score={droppedFiles[0]?.musicAtMS !== undefined}
           projectID={projectID}
           initialFiles={droppedFiles.map((item) => item.file)}
           disabled={readOnly}
@@ -2405,13 +2452,14 @@ function TimelineWorkspace({
           onUploaded={async (asset, { signal }) => {
             signal.throwIfAborted();
             const destination = droppedFiles[0]?.trackID ?? targetTrack;
-            await add(
-              [{ asset }],
-              !destination,
+            const musicAtMS = droppedFiles[0]?.musicAtMS;
+            await add([{ asset }], {
+              importOnly: !destination && musicAtMS === undefined,
               destination,
-              droppedFiles[0]?.epoch ?? pickerEpoch,
-              true,
-            );
+              expectedEpoch: droppedFiles[0]?.epoch ?? pickerEpoch,
+              keepPickerOpen: true,
+              musicAtMS,
+            });
           }}
         />
       )}
@@ -2451,7 +2499,7 @@ function TimelineWorkspace({
           onAdd={(assets) =>
             add(
               assets.map((asset) => ({ asset })),
-              !targetTrack,
+              { importOnly: !targetTrack },
             )
           }
         />

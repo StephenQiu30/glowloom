@@ -5,6 +5,10 @@ export type DirectorViewRect = {
   width: number;
   height: number;
 };
+export function directorAspectRatio(ratio?: string, fallback = 16 / 9) {
+  const [w, h] = ratio?.split(":").map(Number) ?? [];
+  return w > 0 && h > 0 && Number.isFinite(w / h) ? w / h : fallback;
+}
 export function directorFitView(
   rect: DirectorViewRect,
   aspect: number,
@@ -25,6 +29,15 @@ export const directorPreviewPercent = {
   initial: 30,
   step: 5,
 };
+export type PreviewPosition = { x: number; y: number };
+export const defaultDirectorPreview = {
+  previewPosition: { x: 1, y: 0 },
+  previewPercent: directorPreviewPercent.initial,
+  visible: true,
+};
+export type DirectorPreview = typeof defaultDirectorPreview;
+
+const clampUnit = (n: number) => Math.max(0, Math.min(1, n));
 export function directorViewLayout(
   width: number,
   height: number,
@@ -35,6 +48,7 @@ export function directorViewLayout(
     cameraMain: boolean;
     previewVisible: boolean;
     previewPercent: number;
+    previewPosition?: PreviewPosition;
   },
 ) {
   const whole = { x: 0, y: 0, width, height };
@@ -51,7 +65,22 @@ export function directorViewLayout(
     directorPreviewPercent.min,
     Math.min(options.previewPercent, directorPreviewPercent.max),
   );
-  const floatingWidth = (Math.min(width, height * safeAspect) * percent) / 100;
+  const fullWidth = Math.min(width, height * safeAspect);
+  const floatingWidth = (fullWidth * percent) / 100;
+  const floatingHeight = floatingWidth / safeAspect;
+  const pos = options.previewPosition ?? defaultDirectorPreview.previewPosition;
+  const bounds = {
+    x: margin,
+    y: margin,
+    width: width - 2 * margin,
+    height: height - 2 * margin,
+  };
+  const floating = {
+    x: margin + (bounds.width - floatingWidth) * clampUnit(pos.x),
+    y: margin + (bounds.height - floatingHeight) * clampUnit(pos.y),
+    width: floatingWidth,
+    height: floatingHeight,
+  };
   const preview = options.compact
     ? directorFitView(whole, safeAspect)
     : options.split
@@ -60,14 +89,54 @@ export function directorViewLayout(
           safeAspect,
         )
       : options.previewVisible
-        ? {
-            x: width - floatingWidth - margin,
-            y: margin,
-            width: floatingWidth,
-            height: floatingWidth / safeAspect,
-          }
+        ? floating
         : null;
-  return { editor, main, preview };
+  return { editor, main, preview, floating, bounds, fullWidth };
+}
+
+export type DirectorViewLayout = ReturnType<typeof directorViewLayout>;
+
+export function moveDirectorPreview(
+  { floating, bounds }: DirectorViewLayout,
+  delta: PreviewPosition,
+) {
+  return {
+    x: clampUnit(
+      (floating.x + delta.x - bounds.x) /
+        Math.max(1, bounds.width - floating.width),
+    ),
+    y: clampUnit(
+      (floating.y + delta.y - bounds.y) /
+        Math.max(1, bounds.height - floating.height),
+    ),
+  };
+}
+
+// Project the resize gesture onto the lower-left diagonal. Opposite corner stays
+// pinned until an edge is reached, then the same bounds as a drag take over.
+export function resizeDirectorPreview(
+  layout: DirectorViewLayout,
+  delta: PreviewPosition,
+) {
+  const { floating, fullWidth } = layout;
+  const slope = floating.height / floating.width;
+  const width =
+    floating.width + (-delta.x + slope * delta.y) / (1 + slope * slope);
+  const previewPercent = Math.min(
+    directorPreviewPercent.max,
+    Math.max(directorPreviewPercent.min, Math.round((100 * width) / fullWidth)),
+  );
+  const nextWidth = (fullWidth * previewPercent) / 100;
+  return {
+    previewPercent,
+    previewPosition: moveDirectorPreview(
+      {
+        ...layout,
+        floating: { ...floating, width: nextWidth, height: nextWidth * slope },
+      },
+      { x: floating.width - nextWidth, y: 0 },
+    ),
+  };
 }
 export function directorViewPoint(
   rect: DirectorViewRect,

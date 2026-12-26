@@ -53,14 +53,28 @@ jest.doMock(
 
 jest.doMock("next/dynamic", () => ({
   __esModule: true,
-  default: () => (props: ComponentProps<typeof ProjectAssetDialog>) => {
-    captured.picker = props;
-    return captured.realPicker ? (
-      <ProjectAssetDialog {...props} />
-    ) : (
-      <div data-testid="asset-picker" />
-    );
-  },
+  default:
+    () =>
+    (
+      props:
+        | ComponentProps<typeof ProjectAssetDialog>
+        | ComponentProps<
+            typeof import("@/components/canvas-editor/director/director-stage-dialog").DirectorStageDialog
+          >,
+    ) => {
+      if ("scene" in props) {
+        const { DirectorStageDialog } = jest.requireActual<
+          typeof import("@/components/canvas-editor/director/director-stage-dialog")
+        >("@/components/canvas-editor/director/director-stage-dialog");
+        return <DirectorStageDialog {...props} />;
+      }
+      captured.picker = props;
+      return captured.realPicker ? (
+        <ProjectAssetDialog {...props} />
+      ) : (
+        <div data-testid="asset-picker" />
+      );
+    },
 }));
 
 jest.doMock(
@@ -91,6 +105,9 @@ jest.doMock("@/components/canvas-editor/director/director-capture.tsx", () => ({
 jest.doMock(
   "@/components/canvas-editor/director/director-view-preferences.ts",
   () => ({
+    ...jest.requireActual<
+      typeof import("@/components/canvas-editor/director/director-view-preferences")
+    >("@/components/canvas-editor/director/director-view-preferences"),
     directorHelpSeen: () => true,
     markDirectorHelpSeen: () => {},
   }),
@@ -344,6 +361,49 @@ it("keeps the enter-director button isolated and expands only on click", async (
   expect(onExpand).not.toHaveBeenCalled();
   fireEvent.click(button);
   expect(onExpand).toHaveBeenCalledTimes(1);
+});
+
+it("从画布直接搭景，取消后不提交场景，普通入口不会重新进入搭景", async () => {
+  const { client, changeScope } = mount({ compact: true });
+  const start = screen.getByRole("button", { name: "AI 搭景" });
+  start.focus();
+  fireEvent.click(start);
+  const dialog = await screen.findByRole("dialog", { name: "AI 搭景" });
+  expect(
+    within(dialog)
+      .getByRole("button", { name: "生成 3D 场景" })
+      .hasAttribute("disabled"),
+  ).toBe(true);
+  fireEvent.change(within(dialog).getByRole("textbox", { name: "场景描述" }), {
+    target: { value: "一个人" },
+  });
+  expect(
+    within(dialog)
+      .getByRole("button", { name: "生成 3D 场景" })
+      .hasAttribute("disabled"),
+  ).toBe(false);
+  changeScope("epoch");
+  expect(
+    within(dialog)
+      .getByRole("button", { name: "生成 3D 场景" })
+      .hasAttribute("disabled"),
+  ).toBe(true);
+  fireEvent.click(within(dialog).getByRole("button", { name: "取消" }));
+  fireEvent.click(screen.getByRole("button", { name: "返回画布" }));
+  await waitFor(() => expect(document.activeElement === start).toBe(true));
+  expect(client.director.change).not.toHaveBeenCalled();
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "进入导演台" }));
+  });
+  expect(screen.queryByRole("dialog", { name: "AI 搭景" })).toBeNull();
+});
+it("只读画布没有搭景入口，仍可打开导演台查看", () => {
+  const { changeScope } = mount({ compact: true });
+  changeScope("readonly");
+  expect(screen.queryByRole("button", { name: "AI 搭景" })).toBeNull();
+  expect(
+    screen.getByRole("button", { name: "进入导演台" }).hasAttribute("disabled"),
+  ).toBe(false);
 });
 
 it("returns keyboard focus to the canvas director card after closing the workspace", async () => {

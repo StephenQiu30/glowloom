@@ -1,8 +1,11 @@
 import {
   directorViewLayout,
+  directorAspectRatio,
   directorPreviewPercent,
   directorViewPoint,
   type DirectorViewRect,
+  type PreviewPosition,
+  type DirectorViewLayout,
 } from "@/components/canvas-editor/director/director-view-layout.ts";
 import { directorGroundPosition } from "@/components/canvas-editor/director/director-ground.ts";
 import {
@@ -225,6 +228,7 @@ export type DirectorSceneCallbacks = {
   onTargetSelect?: (cameraID: string) => void;
   onTargetTransform?: (cameraID: string, target: number[]) => void;
   onContextState?: (lost: boolean) => void;
+  onViewLayout?: (view: DirectorViewLayout) => void;
   onOrientation?: (rotation: THREE.Quaternion) => void;
   onGestureStart: () => void;
   onGestureCancel?: () => void;
@@ -327,6 +331,7 @@ export class DirectorScene {
   private pathHelper = new THREE.Group();
   private heightHelper = new THREE.Group();
   private previewView = "active";
+  private previewPosition?: PreviewPosition;
   private previewVisible = true;
   private previewPercent = directorPreviewPercent.initial;
   private loadingAssets = 0;
@@ -357,7 +362,7 @@ export class DirectorScene {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.domElement.setAttribute("aria-label", "导演台三维场景");
     this.renderer.domElement.setAttribute("role", "img");
@@ -526,16 +531,19 @@ export class DirectorScene {
     this.planControls.update();
   }
   private resize() {
-    this.width = Math.max(1, this.host.clientWidth);
-    this.height = Math.max(1, this.host.clientHeight);
-    this.renderer.setSize(this.width, this.height);
-    const editor = this.layout().editor;
+    const width = Math.max(1, this.host.clientWidth);
+    const height = Math.max(1, this.host.clientHeight);
+    if (width !== this.width || height !== this.height) {
+      this.width = width;
+      this.height = height;
+      this.renderer.setSize(width, height);
+    }
+    // The interactive window sits above the input surface. A corner clip path
+    // would leave dead zones behind when the window moves across the stage.
+    const layout = this.layout();
+    this.callbacks.onViewLayout?.(layout);
+    const { editor } = layout;
     this.inputSurface.style.width = `${editor.width}px`;
-    const preview = this.layout().preview;
-    this.inputSurface.style.clipPath =
-      preview && !this.split && !this.compact
-        ? `polygon(0 0, ${preview.x}px 0, ${preview.x}px ${preview.y + preview.height}px, 100% ${preview.y + preview.height}px, 100% 100%, 0 100%)`
-        : "none";
     this.directorCamera.aspect = editor.width / editor.height;
     this.directorCamera.updateProjectionMatrix();
     if (this.mainView === "plan") {
@@ -584,15 +592,12 @@ export class DirectorScene {
       ?.restoreContext();
   }
   private layout() {
-    const ratio = this.model?.aspect_ratio?.split(":").map(Number);
-    const aspect =
-      ratio?.length === 2 && ratio[0] > 0 && ratio[1] > 0
-        ? ratio[0] / ratio[1]
-        : 16 / 9;
+    const aspect = directorAspectRatio(this.model?.aspect_ratio);
     return directorViewLayout(this.width, this.height, aspect, {
       split: this.split,
       compact: this.compact,
       cameraMain: this.cameras.has(this.mainView),
+      previewPosition: this.previewPosition,
       previewVisible: this.previewVisible,
       previewPercent: this.previewPercent,
     });
@@ -1132,6 +1137,7 @@ export class DirectorScene {
     visible: boolean,
     previewPercent: number,
     helpers?: {
+      previewPosition?: PreviewPosition;
       names?: boolean;
       paths?: boolean;
       height?: boolean;
@@ -1160,6 +1166,7 @@ export class DirectorScene {
     this.previewView = preview;
     this.previewVisible = visible;
     this.previewPercent = previewPercent;
+    this.previewPosition = helpers?.previewPosition;
     this.syncControls();
     this.resize();
   }
@@ -1386,8 +1393,10 @@ export class DirectorScene {
     const config = this.model,
       shot = config?.shots.find((item) => item.id === config.active_shot_id);
     if (!config || !shot) throw new Error("机位尚未就绪");
-    const [x, y] = config.aspect_ratio?.split(":").map(Number) ?? [];
-    const ratio = x && y ? x / y : this.width / this.height;
+    const ratio = directorAspectRatio(
+      config.aspect_ratio,
+      this.width / this.height,
+    );
     const canvas = this.renderOutputFrame(
       shot.camera_id,
       Math.round(ratio >= 1 ? 1920 : 1920 * ratio),

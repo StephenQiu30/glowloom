@@ -15,6 +15,7 @@ import {
   useImperativeHandle,
   useEffect,
   useLayoutEffect,
+  useEffectEvent,
   useMemo,
   useRef,
   useState,
@@ -23,6 +24,7 @@ import {
 import dynamic from "next/dynamic";
 import {
   CircleHelp,
+  Sparkles,
   Camera,
   Lock,
   Unlock,
@@ -86,6 +88,7 @@ import {
   DIRECTOR_COLORS,
   directorEntity,
   directorFingerprint,
+  directorRatioOptions,
   directorTransform,
   editDirector,
   type Director,
@@ -114,6 +117,8 @@ import {
 } from "./director-environment.ts";
 import {
   directorHelpSeen,
+  loadDirectorPreview,
+  storeDirectorPreview,
   markDirectorHelpSeen,
 } from "./director-view-preferences.ts";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -152,11 +157,15 @@ import { DirectorMotionEditor } from "./director-motion-editor.tsx";
 import type { DirectorModelInfo } from "./director-motion.ts";
 import { directorPreviewPercent } from "./director-view-layout.ts";
 import { DirectorViewport } from "./director-viewport.tsx";
-import { createDirectorActor } from "./director-assets.ts";
+import { createDirectorActor, createDirectorModel } from "./director-assets.ts";
 import {
   CanvasDirectorCard,
   type CanvasDirectorProps as Props,
 } from "./canvas-director-card.tsx";
+const DirectorStageDialog = dynamic(
+  () => import("./director-stage-dialog").then((m) => m.DirectorStageDialog),
+  { loading: () => <div role="status">正在打开 AI 搭景…</div> },
+);
 const ProjectAssetDialog = dynamic(
   () =>
     import("@/components/media/project-asset-dialog").then(
@@ -245,7 +254,7 @@ function Choice({
 }: {
   label: string;
   value: string;
-  items: [string, string][];
+  items: readonly (readonly [string, string])[];
   onChange: (value: string) => void;
   disabled?: boolean;
 }) {
@@ -286,6 +295,7 @@ function DirectorWorkspace({
   canvasID,
   projectID,
   compact = false,
+  startWithStaging = false,
   onExpand,
   onClose,
   returnLabel = "返回画布",
@@ -474,23 +484,56 @@ function DirectorWorkspace({
     [scene, previewObject],
   );
   const [timelineOpen, setTimelineOpen] = useState(true);
-  const [views, setViews] = useState({
+  const [views, setViews] = useState(() => ({
     main: "director",
     preview: "active",
-    visible: true,
-    previewPercent: directorPreviewPercent.initial,
+    ...loadDirectorPreview(),
     names: true,
     paths: true,
     height: false,
     split: false,
-  });
-  const [help, setHelp] = useState(false);
+  }));
+  const { previewPosition, previewPercent, visible } = views;
+  const persistPreview = useEffectEvent(() =>
+    storeDirectorPreview({ previewPosition, previewPercent, visible }),
+  );
   useEffect(() => {
     if (compact) return;
-    if (directorHelpSeen()) return;
+    const flush = () => persistPreview();
+    window.addEventListener("pagehide", flush);
+    return () => {
+      window.removeEventListener("pagehide", flush);
+      flush();
+    };
+  }, [compact]);
+  useEffect(() => {
+    if (compact) return;
+    const timer = window.setTimeout(() => persistPreview(), 200);
+    return () => window.clearTimeout(timer);
+  }, [compact, previewPosition, previewPercent, visible]);
+  const documentEpoch = client.getDocumentEpoch();
+  function stageSnapshot() {
+    if (!scene || readOnly || !raw || !documentEpoch) return null;
+    return {
+      scope: {
+        projectID,
+        epoch: documentEpoch,
+        mode: scene.mode ?? "static",
+      } satisfies DirectorPlacementScope,
+      scene,
+      owner: client,
+      fingerprint: directorFingerprint(raw),
+    };
+  }
+  const [staging, setStaging] = useState(() =>
+    startWithStaging ? stageSnapshot() : null,
+  );
+  const [help, setHelp] = useState(false);
+  useEffect(() => {
+    if (compact || startWithStaging || directorHelpSeen()) return;
     const timer = window.setTimeout(() => setHelp(true), 0);
     return () => window.clearTimeout(timer);
-  }, [compact]);
+  }, [compact, startWithStaging]);
   function closeHelp() {
     setHelp(false);
     markDirectorHelpSeen();
@@ -503,7 +546,6 @@ function DirectorWorkspace({
     projectID: string;
   } | null>(null);
   const backgroundRequest = useRef<AbortController | null>(null);
-  const documentEpoch = client.getDocumentEpoch();
   const [previewOwner, setPreviewOwner] = useState({
     client,
     epoch: documentEpoch,
@@ -1212,6 +1254,28 @@ function DirectorWorkspace({
           )}
           {!compact && (
             <>
+              {!previewOnly && (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={
+                    readOnly ||
+                    !raw ||
+                    !documentEpoch ||
+                    !!motionPreview ||
+                    !!previewScene ||
+                    !!path ||
+                    !!placement
+                  }
+                  onClick={() => {
+                    setPlaying(false);
+                    setStaging(stageSnapshot());
+                  }}
+                >
+                  <Sparkles data-icon="inline-start" />
+                  AI 搭景
+                </Button>
+              )}
               <DirectorCapture
                 onCommit={saveDocument}
                 client={client}
@@ -1391,6 +1455,45 @@ function DirectorWorkspace({
           </Button>
         </div>
       )}
+      {staging && (
+        <DirectorStageDialog
+          scene={staging.scene}
+          projectID={projectID}
+          context={assetContext}
+          documentEpoch={staging.scope.epoch}
+          stale={
+            readOnly ||
+            staging.owner !== client ||
+            staging.scope.epoch !== documentEpoch ||
+            !raw ||
+            staging.fingerprint !== directorFingerprint(raw)
+          }
+          onClose={() => setStaging(null)}
+          onApply={(next) => {
+            const baseline = importBaseline(staging.scope);
+            if (
+              staging.owner !== client ||
+              !assetContext.isCurrent() ||
+              staging.fingerprint !== directorFingerprint(baseline)
+            )
+              throw new Error("场景已更新，请重新搭景");
+            if (!save(next, baseline, staging.scope.epoch))
+              throw new Error("未能保存场景，请检查编辑权限后重试");
+            setStaging(null);
+            setSelected(null);
+            setTargetCameraID(null);
+            setTime(0);
+            setViews((v) => ({
+              ...v,
+              main: "director",
+              preview: "active",
+              visible: true,
+              split: false,
+            }));
+            setFocus((v) => v + 1);
+          }}
+        />
+      )}
       <Dialog open={recoverConfirm} onOpenChange={setRecoverConfirm}>
         <DialogContent>
           <DialogTitle>恢复未提交编辑</DialogTitle>
@@ -1472,18 +1575,7 @@ function DirectorWorkspace({
                   create({ type: "add-object", primitive })
                 }
                 onBuiltinModel={(preset) =>
-                  stagePresetPlacement({
-                    id: crypto.randomUUID(),
-                    name: preset.name,
-                    kind: "model",
-                    builtin_model: preset.id,
-                    transform: directorTransform(),
-                    color: DIRECTOR_COLORS.white,
-                    visible: true,
-                    cast_shadow: true,
-                    receive_shadow: true,
-                    keyframes: [],
-                  })
+                  stagePresetPlacement(createDirectorModel(preset))
                 }
                 onLocalImport={(kind) => {
                   retireProjectSelection();
@@ -1808,6 +1900,7 @@ function DirectorWorkspace({
             context={assetContext}
             documentEpoch={documentEpoch}
             views={viewportViews}
+            onPreviewChange={(patch) => setViews((v) => ({ ...v, ...patch }))}
             previewObjectID={motionPreview?.object.id ?? null}
             targetCameraID={
               selected?.kind === "camera" && targetCameraID === selected.id
@@ -2641,19 +2734,7 @@ function DirectorWorkspace({
                 <Choice
                   label="画幅"
                   value={scene.aspect_ratio || "16:9"}
-                  items={[
-                    "adaptive",
-                    "21:9",
-                    "16:9",
-                    "4:3",
-                    "1:1",
-                    "3:4",
-                    "9:16",
-                    "2.39:1",
-                  ].map((ratio) => [
-                    ratio,
-                    ratio === "adaptive" ? "自适应" : ratio,
-                  ])}
+                  items={directorRatioOptions}
                   disabled={readOnly}
                   onChange={(aspect_ratio) => save({ ...scene, aspect_ratio })}
                 />

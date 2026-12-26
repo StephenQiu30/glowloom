@@ -2,6 +2,8 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Captions, Pencil, Plus, Upload } from "lucide-react";
+import type { TimelineMedia } from "./timeline-preview";
+import { TimelineRecognitionDialog } from "./timeline-recognition-dialog";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -36,15 +38,11 @@ import {
   type CaptionCue,
 } from "./timeline-captions";
 import {
-  timelineRulerTime,
+  captionTime,
   type Timeline,
   type TimelineClip,
   type TimelineEdit,
 } from "./timeline-model";
-
-function captionTime(ms: number) {
-  return `${timelineRulerTime(ms)}.${String(ms % 1000).padStart(3, "0")}`;
-}
 
 type Draft = {
   source?: TimelineClip;
@@ -54,6 +52,8 @@ type Draft = {
 };
 type Props = {
   panelHost: HTMLElement | null;
+  media: Record<string, TimelineMedia>;
+  onPause: () => void;
   onRevealPreview: () => void;
   timeline: Timeline;
   epoch: string | null;
@@ -66,6 +66,8 @@ type Props = {
 
 export function TimelineCaptionControls({
   panelHost,
+  media,
+  onPause,
   onRevealPreview,
   timeline,
   epoch,
@@ -139,6 +141,16 @@ export function TimelineCaptionControls({
         <Plus data-icon="inline-start" />
         新建字幕
       </Button>
+      <TimelineRecognitionDialog
+        timeline={timeline}
+        media={media}
+        epoch={epoch}
+        selected={selected}
+        disabled={blocked}
+        onPause={onPause}
+        onEdit={onEdit}
+        onSeek={onSeek}
+      />
       <Button
         size="sm"
         variant="secondary"
@@ -174,7 +186,7 @@ export function TimelineCaptionControls({
             <EmptyTitle>还没有字幕</EmptyTitle>
             <EmptyDescription>
               {hasMedia
-                ? "从播放头新建，或导入 SRT、VTT 文件"
+                ? "从语音识别，手动新建或导入 SRT、VTT 文件"
                 : "先将视频或音频加入时间线，再添加字幕。"}
             </EmptyDescription>
           </EmptyHeader>

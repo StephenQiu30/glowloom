@@ -60,6 +60,9 @@ jest.doMock("@/components/canvas-editor/director/director-capture.tsx", () => ({
 jest.doMock(
   "@/components/canvas-editor/director/director-view-preferences.ts",
   () => ({
+    ...jest.requireActual<
+      typeof import("@/components/canvas-editor/director/director-view-preferences")
+    >("@/components/canvas-editor/director/director-view-preferences"),
     directorHelpSeen: () => true,
     markDirectorHelpSeen: () => {},
   }),

@@ -1162,6 +1162,7 @@ function CollaborativeEditor({
                   />
                 ) : type === "timeline" ? (
                   <CanvasTimelineWorkspace
+                    dramaNode={dramaView === "canvas"}
                     client={client}
                     nodeID={nodeID}
                     canvasID={canvasID}

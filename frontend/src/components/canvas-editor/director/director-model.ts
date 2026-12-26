@@ -12,6 +12,19 @@ import { validateDirectorMotion } from "./director-motion-model.ts";
 import { canvasGraphFingerprint } from "../lib/canvas-json.ts";
 import { isProjectID } from "@/components/projects/project";
 // Persistent scene/material colors are data, independent of UI theme tokens.
+export const DIRECTOR_ASPECT_RATIOS = [
+  "adaptive",
+  "21:9",
+  "16:9",
+  "4:3",
+  "1:1",
+  "3:4",
+  "9:16",
+  "2.39:1",
+] as const;
+export const directorRatioOptions = DIRECTOR_ASPECT_RATIOS.map(
+  (ratio) => [ratio, ratio === "adaptive" ? "自适应" : ratio] as const,
+);
 export const DIRECTOR_COLORS = {
   ground: "#242424",
   white: "#ffffff",
@@ -247,18 +260,7 @@ export function readDirector(value: API.DirectorConfig | undefined): Director {
     !finite(c.environment_intensity, 0, 10) ||
     typeof c.grid_visible !== "boolean" ||
     ![undefined, "", "static", "dynamic"].includes(c.mode) ||
-    ![
-      undefined,
-      "",
-      "adaptive",
-      "21:9",
-      "16:9",
-      "4:3",
-      "1:1",
-      "3:4",
-      "9:16",
-      "2.39:1",
-    ].includes(c.aspect_ratio)
+    ![undefined, "", ...DIRECTOR_ASPECT_RATIOS].includes(c.aspect_ratio)
   )
     throw new Error("导演场景配置无效");
   requireEntities(c.objects, 128);
