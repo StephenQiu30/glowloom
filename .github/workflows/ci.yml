@@ -224,8 +224,8 @@ jobs:
         run: |
           pnpm run build
           report="$RUNNER_TEMP/agent-postgres.json"
-          pnpm test --runInBand --runTestsByPath tests/{session-approval,gateway-runtime,media-dispatch,canvas-skill-runtime}.test.ts --json --outputFile="$report"
-          jq -e '.numPassedTestSuites == 4 and .numPendingTests == 0 and .numTodoTests == 0' "$report"
+          pnpm test --runInBand --runTestsByPath tests/{session-history,session-approval,gateway-runtime,media-dispatch,canvas-skill-runtime}.test.ts --json --outputFile="$report"
+          jq -e '.numPassedTestSuites == 5 and .numPendingTests == 0 and .numTodoTests == 0' "$report"
       - name: Check Agent and build the entry point used by Go tests
         if: env.FULL_REGRESSION == 'true'
         working-directory: agent

@@ -257,3 +257,46 @@ func TestGatewayMediaChunksAndAmbiguousFailure(t *testing.T) {
 		})
 	}
 }
+
+func TestConversationAnswerWireFormat(t *testing.T) {
+	sid, rid := uuid.NewString(), uuid.NewString()
+	query := url.Values{"actor_id": {uuid.NewString()}, "org_id": {uuid.NewString()}, "scope_id": {uuid.NewString()}, "project_id": {uuid.NewString()}}
+	bodies := make(chan map[string]any, 2)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/internal/agent/sessions/"+sid+"/runs/"+rid+"/interaction" || r.Method != http.MethodPost {
+			w.WriteHeader(404)
+			return
+		}
+		var raw map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&raw); err != nil {
+			w.WriteHeader(400)
+			return
+		}
+		bodies <- raw
+		_, _ = io.WriteString(w, "{}")
+	}))
+	defer srv.Close()
+	rt, err := runtimeclient.New(srv.URL, strings.Repeat("t", 40))
+	require.NoError(t, err)
+	for _, answer := range []runtimeclient.InteractionAnswer{
+		{InteractionID: uuid.New(), DecisionID: uuid.New(), Action: "provide_input", Answer: "改为竖屏"},
+		{InteractionID: uuid.New(), DecisionID: uuid.New(), Action: "edit", OmitStepIDs: []string{"S2"}},
+	} {
+		response, err := rt.Request(t.Context(), "respondRunInteraction", map[string]string{"sid": sid, "rid": rid}, query, answer, "")
+		require.NoError(t, err)
+		require.NoError(t, response.Body.Close())
+		require.Equal(t, 200, response.StatusCode)
+		raw := <-bodies
+		require.Equal(t, answer.InteractionID.String(), raw["interaction_id"])
+		require.Equal(t, answer.DecisionID.String(), raw["decision_id"])
+		for key := range query {
+			require.Equal(t, query.Get(key), raw[key])
+		}
+		if answer.Action == "edit" {
+			require.Equal(t, []any{"S2"}, raw["omit_step_ids"])
+		} else {
+			require.NotContains(t, raw, "omit_step_ids", "the runtime rejects JSON null for an optional list")
+			require.Equal(t, "改为竖屏", raw["answer"])
+		}
+	}
+}

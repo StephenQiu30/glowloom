@@ -968,6 +968,80 @@ it("keeps a durable Stop visible across a failed read and failed poll until deli
   }
 });
 
+it.each(["timer", "focus"] as const)(
+  "停止决定延迟送达时通过 %s 恢复，保留先完成的回复且不重复提交",
+  async (trigger) => {
+    const decision = {
+      root_run_id: rid,
+      session_id: sid,
+      decision_id: "stop-late",
+      authorization_revision: 2,
+      action: "stop",
+    };
+    const pending = {
+      current_decision: decision,
+      delivery_status: "pending",
+      authorization_revision: 2,
+    };
+    calls.read.mockResolvedValue({
+      id: sid,
+      project_id: pid,
+      title: "历史",
+      execution_revision: 2,
+      run: snapshot,
+    });
+    calls.run.mockResolvedValue(snapshot);
+    calls.control.mockResolvedValue(pending);
+    jest.useFakeTimers();
+    try {
+      const { result, unmount } = renderHook(() =>
+        useConversation({
+          ownerKey: "actor/space",
+          projectID: pid,
+          sessionID: sid,
+          enabled: true,
+        }),
+      );
+      await act(() => jest.advanceTimersByTimeAsync(0));
+      expect(result.current.stopping).toBe(true);
+      await act(() => jest.advanceTimersByTimeAsync(30500));
+      expect(result.current.stopping).toBe(true);
+      expect(result.current.error).toContain("结果待确认");
+      const count = calls.control.mock.calls.length;
+      await act(() => jest.advanceTimersByTimeAsync(4000));
+      expect(calls.control).toHaveBeenCalledTimes(count);
+      calls.control.mockResolvedValue({
+        ...pending,
+        delivery_status: "applied",
+        application_receipt: {
+          receipt_id: "receipt",
+          decision_id: "stop-late",
+          authorization_revision: 2,
+          status: "applied",
+        },
+      });
+      if (trigger === "focus") {
+        await act(async () => {
+          window.dispatchEvent(new Event("focus"));
+          window.dispatchEvent(new Event("focus"));
+        });
+      } else await act(() => jest.advanceTimersByTimeAsync(15000));
+      expect(calls.control).toHaveBeenCalledTimes(count + 1);
+      expect(result.current.stopping).toBe(false);
+      expect(result.current.error).toBe("");
+      expect(result.current.runMap[rid]?.snapshot.state.status).toBe(
+        "completed",
+      );
+      expect(calls.command).not.toHaveBeenCalled();
+      expect(calls.start).not.toHaveBeenCalled();
+      unmount();
+      await act(() => jest.advanceTimersByTimeAsync(30000));
+      expect(calls.control).toHaveBeenCalledTimes(count + 1);
+    } finally {
+      jest.useRealTimers();
+    }
+  },
+);
 it("looks up an uncertain Pause by its original key before considering a new command", async () => {
   const running = {
     ...snapshot,
@@ -2990,4 +3064,159 @@ it("电商项目可先读取模型，但没有商品版本时不能发送或重�
   expect(result.current.sendReason).toContain("商品版本");
   await act(() => result.current.send());
   expect(calls.start).not.toHaveBeenCalled();
+});
+
+it("保留服务端的混合分页顺序，最新媒体页不会把更早的已完成回合重复到末尾", async () => {
+  const direct = {
+    id: "00000000-0000-4000-8000-000000000044",
+    kind: "image",
+    created_at: "2026-12-26T10:01:00Z",
+  };
+  const earlier = {
+    id: rid,
+    kind: "agent",
+    created_at: "2026-12-26T10:00:00Z",
+  };
+  calls.read.mockResolvedValue({
+    id: sid,
+    project_id: pid,
+    execution_revision: 2,
+    title: "风车",
+    run: snapshot,
+  });
+  calls.history
+    .mockResolvedValueOnce({
+      items: [],
+      timeline: [direct],
+      next_cursor: direct.id,
+    })
+    .mockResolvedValueOnce({
+      items: [
+        {
+          root_run_id: rid,
+          session_id: sid,
+          status: "completed",
+          accepted_revision: 1,
+          created_at: earlier.created_at,
+        },
+      ],
+      timeline: [earlier],
+    });
+  const { result } = renderHook(() =>
+    useConversation({
+      ownerKey: "actor/space",
+      projectID: pid,
+      sessionID: sid,
+      enabled: true,
+      includeOperations: true,
+    }),
+  );
+  await waitFor(() => expect(result.current.timeline).toEqual([direct]));
+  expect(result.current.summaries).toHaveLength(0);
+  expect(result.current.hasOlderRuns).toBe(true);
+  expect(result.current.runMap[rid]?.snapshot.state.status).toBe("completed");
+  await act(() => result.current.loadOlderRuns());
+  expect(calls.history).toHaveBeenLastCalledWith(
+    { pid, sid, cursor: direct.id, include_operations: true },
+    expect.any(Object),
+  );
+  expect(result.current.timeline).toEqual([earlier, direct]);
+  expect(result.current.summaries.map((row) => row.root_run_id)).toEqual([rid]);
+  expect(result.current.hasOlderRuns).toBe(false);
+});
+
+it("只有最新授权的回复可以进入引用，移除或请求错配后拒绝迟到回填", async () => {
+  const response = (id: string) => ({
+    run_id: rid,
+    message_id: id,
+    kind: "assistant",
+    content: "回复 " + id,
+  });
+  const first = Promise.withResolvers<unknown>(),
+    late = Promise.withResolvers<unknown>();
+  calls.read.mockResolvedValue({
+    id: sid,
+    project_id: pid,
+    execution_revision: 2,
+    title: "会话",
+    run: snapshot,
+  });
+  calls.message
+    .mockReturnValueOnce(first.promise)
+    .mockResolvedValueOnce(response("second"))
+    .mockReturnValueOnce(late.promise)
+    .mockResolvedValueOnce(response("wrong"));
+  const { result } = renderHook(() =>
+    useConversation({
+      ownerKey: "actor/space",
+      projectID: pid,
+      sessionID: sid,
+      enabled: true,
+    }),
+  );
+  await waitFor(() => expect(result.current.runs).toHaveLength(1));
+  let old: Promise<void> | undefined;
+  act(() => {
+    old = result.current.quoteMessage(rid, "first");
+  });
+  expect(result.current.quotePending).toBe(true);
+  await act(() => result.current.quoteMessage(rid, "second"));
+  await act(async () => {
+    first.resolve(response("first"));
+    await old;
+  });
+  expect(result.current.quote?.text).toBe("回复 second");
+  expect(result.current.canSend).toBe(false);
+  let pending: Promise<void> | undefined;
+  act(() => {
+    pending = result.current.quoteMessage(rid, "late");
+  });
+  act(() => result.current.clearQuote());
+  await act(async () => {
+    late.resolve(response("late"));
+    await pending;
+  });
+  expect(result.current.quote).toBeNull();
+  await act(() => result.current.quoteMessage(rid, "mismatch"));
+  expect(result.current.quote).toBeNull();
+  expect(result.current.error).toContain("无法引用");
+});
+
+it("从只有直接作品的会话发起首个 Agent 回合，保留会话和顺序且不自动引用媒体", async () => {
+  const direct = {
+    id: "00000000-0000-4000-8000-000000000044",
+    kind: "image",
+    created_at: "2026-12-26T10:01:00Z",
+  };
+  calls.read.mockResolvedValue({
+    id: sid,
+    project_id: pid,
+    execution_revision: 0,
+    title: "海边香水",
+  });
+  calls.history.mockResolvedValue({ items: [], timeline: [direct] });
+  const { result } = renderHook(() =>
+    useConversation({
+      ownerKey: "actor/space",
+      projectID: pid,
+      sessionID: sid,
+      independent: true,
+      enabled: true,
+      includeOperations: true,
+      initialDraft: draft(),
+    }),
+  );
+  await waitFor(() => expect(result.current.canSend).toBe(true));
+  await act(async () => {
+    await Promise.all([result.current.send(), result.current.send()]);
+  });
+  expect(calls.create).not.toHaveBeenCalled();
+  expect(calls.start).toHaveBeenCalledTimes(1);
+  expect(calls.start.mock.calls[0]![0]).toEqual({ pid, sid });
+  const body = calls.start.mock.calls[0]![1];
+  expect(body.expected_execution_revision).toBe(0);
+  expect(body.input.media_pins ?? []).toEqual([]);
+  expect(JSON.stringify(body)).not.toContain(direct.id);
+  expect(result.current.timeline).toEqual([direct]);
+  expect(result.current.summaries.map((r) => r.root_run_id)).toEqual([rid]);
 });

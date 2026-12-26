@@ -6,6 +6,7 @@ import {
   screen,
 } from "@testing-library/react";
 
+import Image from "next/image";
 import { afterEach, expect, it, jest } from "@jest/globals";
 
 jest.doMock("@/components/media/project-media", () => ({
@@ -22,6 +23,38 @@ const { ConversationPlayer, ResultFrame, ResultMediaPreview } =
   require("@/components/generation/result-media-preview") as typeof import("@/components/generation/result-media-preview");
 
 afterEach(cleanup);
+
+it.each([
+  [undefined, "1 / 1", "1.5 / 1"],
+  ["auto", "1 / 1", "1.5 / 1"],
+  ["3:4", "0.75 / 1", "0.75 / 1"],
+] as const)(
+  "对话单图 %s 缺少明确比例时只用已载入的图片尺寸排版",
+  (ratio, before, after) => {
+    const { container } = render(
+      <ResultFrame kind="image" ratio={ratio} fitImage>
+        <Image
+          alt="作品"
+          src="/fixture.png"
+          width={600}
+          height={400}
+          unoptimized
+        />
+      </ResultFrame>,
+    );
+    const frame = container.firstElementChild as HTMLElement;
+    const img = screen.getByAltText("作品");
+    expect(frame.style.aspectRatio).toBe(before);
+    fireEvent.load(img);
+    expect(frame.style.aspectRatio).toBe(before);
+    Object.defineProperties(img, {
+      naturalWidth: { value: 600 },
+      naturalHeight: { value: 400 },
+    });
+    fireEvent.load(img);
+    expect(frame.style.aspectRatio).toBe(after);
+  },
+);
 
 it("reserves the requested portrait frame and mounts the player only after activation", () => {
   const { container } = render(

@@ -1,5 +1,11 @@
 "use client";
 
+import { Ellipsis } from "lucide-react";
+import {
+  Popover,
+  PopoverTrigger,
+  PopoverContent,
+} from "@/components/ui/popover";
 import { useSpace } from "@/components/spaces/space-context";
 import { ResultMediaPreview } from "./result-media-preview";
 import { useState, type ReactNode } from "react";
@@ -24,6 +30,7 @@ export function ResultMediaActions({
   leadingAction,
   trailingAction,
   compact = false,
+  overflow = false,
   hasPreview = false,
 }: {
   projectID: string;
@@ -34,14 +41,18 @@ export function ResultMediaActions({
   leadingAction?: ReactNode;
   trailingAction?: ReactNode;
   compact?: boolean;
+  overflow?: boolean;
   hasPreview?: boolean;
 }) {
   const canDownload = useSpace().selected?.writable !== false;
   const [open, setOpen] = useState(false);
   const previewable = ["image", "video", "audio"].includes(kind ?? "");
-  return (
-    <div className="mt-2 flex flex-wrap items-center gap-1 max-md:[&_button]:min-h-11">
-      {leadingAction}
+  const extras =
+    (previewable && !hasPreview) ||
+    (canDownload && completed && (previewable || kind === "document")) ||
+    !!trailingAction;
+  const actions = (
+    <>
       {previewable && !hasPreview ? (
         <Dialog open={open} onOpenChange={setOpen}>
           <DialogTrigger asChild>
@@ -105,6 +116,39 @@ export function ResultMediaActions({
         </DownloadButton>
       ) : null}
       {trailingAction}
+    </>
+  );
+  return (
+    <div
+      className={
+        overflow
+          ? "mt-3 flex flex-wrap items-center gap-1"
+          : "mt-2 flex flex-wrap items-center gap-1 max-md:[&_button]:min-h-11"
+      }
+    >
+      {leadingAction}
+      {overflow
+        ? extras && (
+            <Popover>
+              <PopoverTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label="更多作品操作"
+                  title="更多作品操作"
+                >
+                  <Ellipsis aria-hidden />
+                </Button>
+              </PopoverTrigger>
+              <PopoverContent
+                className="grid w-36 gap-1 p-1 [&_button]:justify-start max-md:[&_button]:min-h-11 pointer-coarse:[&_button]:min-h-11"
+                align="start"
+              >
+                {actions}
+              </PopoverContent>
+            </Popover>
+          )
+        : actions}
     </div>
   );
 }

@@ -69,6 +69,7 @@ export interface RunView {
   snapshot_cursor: string;
   messages_page: {
     items: PublicMessageView[];
+    next_cursor?: string;
     through: string;
   };
   events: Array<{
@@ -84,12 +85,28 @@ export interface CreateSessionInput {
   canvasId?: string;
 }
 
+export interface AttachOperationInput {
+  identity: Identity;
+  sessionId?: string;
+  operationId: string;
+  creationType: 'image' | 'video' | 'music' | 'audio' | 'avatar' | 'motion';
+  acceptedAt: string;
+  title: string;
+}
+
+export interface ConversationPage {
+  items: Array<Record<string, unknown>>;
+  timeline?: {id: string; kind: string; created_at: string}[];
+  next_cursor?: string;
+}
+
 export interface UpdateSessionInput {
   identity: Identity;
   sessionId: string;
   title?: string;
   pinned?: boolean;
   archived?: boolean;
+  verifiedOperationCount?: number;
 }
 
 export interface StartRunInput {
@@ -141,12 +158,19 @@ export interface AgentApplication {
   getSession(identity: Identity, sessionId: string): Promise<SessionView>;
   updateSession(input: UpdateSessionInput): Promise<SessionView>;
   startRun(input: StartRunInput): Promise<Record<string, unknown>>;
+  listOperationIds?(
+    identity: Identity,
+    sessionId: string,
+    cursor?: string,
+  ): Promise<{items: string[]; next_cursor?: string}>;
+  attachOperation?(input: AttachOperationInput): Promise<SessionView>;
   listRuns(
     identity: Identity,
     sessionId: string,
     limit?: number,
     cursor?: string,
-  ): Promise<{items: Array<Record<string, unknown>>; next_cursor?: string}>;
+    includeOperations?: boolean,
+  ): Promise<ConversationPage>;
   getRun(identity: Identity, runId: string): Promise<RunView>;
   getCurrentSubmission(
     identity: Identity,

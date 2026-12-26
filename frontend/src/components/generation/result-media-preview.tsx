@@ -11,20 +11,45 @@ import { Skeleton } from "@/components/ui/skeleton";
 export function ResultFrame({
   kind,
   ratio,
+  fitImage = false,
   children,
 }: {
   kind: string;
   ratio: unknown;
+  fitImage?: boolean;
   children: ReactNode;
 }) {
   const parsed = typeof ratio === "string" && parseAspectRatio(ratio);
   const value = parsed && parsed.width / parsed.height;
+  const [intrinsic, setIntrinsic] = useState<number>();
+  const automatic = fitImage && kind === "image" && !value;
   const aspect =
-    value && Number.isFinite(value) ? value : kind === "video" ? 16 / 9 : 1;
+    value && Number.isFinite(value)
+      ? value
+      : kind === "video"
+        ? 16 / 9
+        : automatic
+          ? (intrinsic ?? 1)
+          : 1;
   return (
     <div
+      onLoadCapture={
+        automatic
+          ? ({ target }) => {
+              if (
+                target instanceof HTMLImageElement &&
+                target.naturalWidth &&
+                target.naturalHeight
+              )
+                setIntrinsic(target.naturalWidth / target.naturalHeight);
+            }
+          : undefined
+      }
       className="relative flex w-full items-center justify-center overflow-hidden rounded-xl bg-muted"
-      style={{ aspectRatio: aspect, maxWidth: `min(36rem, ${52 * aspect}dvh)` }}
+      style={{
+        aspectRatio: aspect,
+        maxWidth: `min(var(--conversation-media-width, 36rem), ${52 * aspect}dvh)`,
+      }}
     >
       {children}
     </div>
@@ -51,7 +76,9 @@ export function ConversationPlayer({
       className="min-w-0"
       style={
         kind === "video"
-          ? { maxWidth: `min(36rem, ${52 * aspect}dvh)` }
+          ? {
+              maxWidth: `min(var(--conversation-media-width, 36rem), ${52 * aspect}dvh)`,
+            }
           : undefined
       }
     >

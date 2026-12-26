@@ -162,6 +162,8 @@ export interface ConversationOptions {
   enabled: boolean;
   writable?: boolean;
   independent?: boolean;
+  includeOperations?: boolean;
+  historyRevision?: number;
   initialDraft?: PromptDraft;
   goalContract?: API.GoalContract;
   onDraftChange?: (draft: PromptDraft) => void;
@@ -188,6 +190,7 @@ interface View {
   sessionID: string | null;
   failedHistory: string[];
   summaries: Summary[];
+  timeline: API.ConversationEntry[];
   runs: Record<string, ConversationRun>;
   models: API.ModelResponse[];
   modelCatalogLoading: boolean;
@@ -230,6 +233,7 @@ function initialView(identity: string, sessionID?: string): View {
     session: null,
     failedHistory: [],
     summaries: [],
+    timeline: [],
     runs: {},
     models: [],
     modelCatalogLoading: true,
@@ -331,6 +335,8 @@ export function useConversation({
   enabled,
   writable = true,
   independent,
+  includeOperations = false,
+  historyRevision,
   initialDraft,
   goalContract,
   onDraftChange,
@@ -536,6 +542,14 @@ export function useConversation({
           isSameSkillVersion(pin, skill),
       ),
   );
+  const quoteRequest = useRef(0);
+  const [readingQuote, setReadingQuote] = useState<string | null>(null);
+  const quotePending = readingQuote === identity;
+  function clearQuote() {
+    quoteRequest.current++;
+    setReadingQuote(null);
+    setQuote(null);
+  }
   const [quote, setQuote] = useState<{
     identity: string;
     ref: API.QuoteRef;
@@ -593,6 +607,7 @@ export function useConversation({
     !state.denied &&
     state.phase === "idle";
   const submissionBusy =
+    quotePending ||
     state.historyStatus !== "ready" ||
     state.modelCatalogLoading ||
     !!state.modelCatalogError ||
@@ -849,7 +864,7 @@ export function useConversation({
     );
   }
   const applyRun = useCallback(
-    (value: API.RunSnapshot, resetHistory = false) => {
+    (value: API.RunSnapshot, resetHistory = false, outsidePage = false) => {
       const run = requireRun(value, sid.current ?? "");
       patch((old) => {
         if (old.denied) return old;
@@ -864,8 +879,7 @@ export function useConversation({
             found?.accepted_revision ?? run.state.execution_revision,
           created_at: found?.created_at ?? new Date().toISOString(),
           status: merged.snapshot.state.status,
-          input_excerpt:
-            merged.snapshot.input?.plain_text ?? merged.snapshot.goal,
+          input_excerpt: merged.snapshot.input?.plain_text ?? "",
           ...(run.retry_of_run_id
             ? { retry_of_run_id: run.retry_of_run_id }
             : {}),
@@ -876,12 +890,14 @@ export function useConversation({
             ...old.runs,
             [run.root_run_id]: merged,
           },
-          summaries: [
-            ...old.summaries.filter(
-              (item) => item.root_run_id !== run.root_run_id,
-            ),
-            summary,
-          ].sort((a, b) => a.accepted_revision - b.accepted_revision),
+          summaries: outsidePage
+            ? old.summaries
+            : [
+                ...old.summaries.filter(
+                  (item) => item.root_run_id !== run.root_run_id,
+                ),
+                summary,
+              ].sort((a, b) => a.accepted_revision - b.accepted_revision),
         };
       });
     },
@@ -976,7 +992,7 @@ export function useConversation({
     function watchAccess<T>(read: Promise<T>): Promise<T> {
       return read.catch((error: unknown) => {
         if (isCurrent() && denied(error)) {
-          setQuote(null);
+          clearQuote();
           patch((old) => ({
             ...old,
             historyStatus: "unavailable",
@@ -984,6 +1000,7 @@ export function useConversation({
             denied: true,
             failedHistory: [],
             summaries: [],
+            timeline: [],
             runs: {},
             session: null,
             control: null,
@@ -1000,7 +1017,12 @@ export function useConversation({
     const route = { pid: projectID, sid: lookupSession };
     void Promise.all([
       watchAccess(getAgentSession(route, options)),
-      watchAccess(listAgentRuns(route, options)),
+      watchAccess(
+        listAgentRuns(
+          includeOperations ? { ...route, include_operations: true } : route,
+          options,
+        ),
+      ),
       watchAccess(getCurrentAgentSubmission(route, options)),
     ])
       .then(
@@ -1024,6 +1046,7 @@ export function useConversation({
             session,
             sessionID: session.id,
             summaries: page.items,
+            timeline: page.timeline ?? [],
             olderRuns: page.next_cursor,
             activeRunID,
             control: activeRunID === old.activeRunID ? old.control : null,
@@ -1032,7 +1055,15 @@ export function useConversation({
             unresolved: submission.unresolved_run_ids ?? [],
           }));
           if (session.run) {
-            applyRun(session.run);
+            // Direct-only pages may not include the latest (older) terminal run.
+            // Keep its revision for admission without moving it past newer media.
+            const outsidePage =
+              !!page.timeline &&
+              terminalStatuses.has(session.run.state.status) &&
+              !page.items.some(
+                (item) => item.root_run_id === session.run?.root_run_id,
+              );
+            applyRun(session.run, false, outsidePage);
             try {
               await readControl(
                 {
@@ -1080,6 +1111,8 @@ export function useConversation({
     canvasID,
     sessionID,
     enabled,
+    includeOperations,
+    historyRevision,
     refreshKey,
     patch,
     applyRun,
@@ -1378,7 +1411,7 @@ export function useConversation({
         canvasDraft?.clear();
         changeDraft(emptyPromptDraft());
       }
-      setQuote(null);
+      clearQuote();
     }
     const remaining =
       !command.body.retry_of_run_id &&
@@ -1611,12 +1644,25 @@ export function useConversation({
     if (!sid.current || !state.olderRuns) return;
     try {
       const page = await listAgentRuns(
-        { pid: projectID, sid: sid.current, cursor: state.olderRuns },
+        {
+          pid: projectID,
+          sid: sid.current,
+          cursor: state.olderRuns,
+          ...(includeOperations ? { include_operations: true } : {}),
+        },
         { signal: signal.current ?? undefined },
       );
       if (current())
         patch((old) => ({
           ...old,
+          timeline: Array.from(
+            new Map(
+              [...(page.timeline ?? []), ...old.timeline].map((item) => [
+                item.id,
+                item,
+              ]),
+            ).values(),
+          ),
           summaries: [
             ...new Map(
               [...page.items, ...old.summaries].map((item) => [
@@ -1692,20 +1738,39 @@ export function useConversation({
     }
   }
   async function quoteMessage(runID: string, messageID: string) {
-    if (!sid.current) return;
+    const session = sid.current;
+    if (!session || !writable || !current()) return;
+    const request = ++quoteRequest.current;
+    setReadingQuote(identity);
+    const relevant = () =>
+      request === quoteRequest.current && current() && session === sid.current;
     try {
       const value = await getAgentMessage(
-        { pid: projectID, sid: sid.current, rid: runID, messageId: messageID },
+        { pid: projectID, sid: session, rid: runID, messageId: messageID },
         { signal: signal.current ?? undefined },
       );
-      if (current())
-        setQuote({
-          identity,
-          ref: { run_id: runID, message_id: messageID },
-          text: value.content,
-        });
+      if (!relevant()) return;
+      if (
+        value.run_id !== runID ||
+        value.message_id !== messageID ||
+        value.kind !== "assistant" ||
+        !value.content?.trim()
+      ) {
+        patch((old) => ({
+          ...old,
+          error: "无法引用这条回复，请重新读取对话。",
+        }));
+        return;
+      }
+      setQuote({
+        identity,
+        ref: { run_id: runID, message_id: messageID },
+        text: value.content,
+      });
     } catch (error) {
-      if (current()) patch((old) => ({ ...old, error: message(error) }));
+      if (relevant()) patch((old) => ({ ...old, error: message(error) }));
+    } finally {
+      if (relevant()) setReadingQuote(null);
     }
   }
   async function command(
@@ -1951,28 +2016,39 @@ export function useConversation({
     )
       return;
     const controller = new AbortController();
+    // After the initial burst keep checking the original decision at a lower
+    // rate. Returning to this tab can recover a late receipt without a reload.
+    const fastChecks = 30;
     let timer: ReturnType<typeof setTimeout> | undefined,
-      attempts = 0;
+      attempts = 0,
+      checking = false;
     const poll = async () => {
+      if (
+        checking ||
+        controller.signal.aborted ||
+        (attempts >= fastChecks && document.hidden)
+      )
+        return;
+      if (timer) clearTimeout(timer);
+      checking = true;
       try {
         const status = await readControl(
           { pid: projectID, sid: session, rid: runID },
           controller.signal,
         );
         if (controller.signal.aborted) return;
-        await loadRun(runID);
-        if (
-          controller.signal.aborted ||
-          (status.current_decision?.decision_id ===
+        const settled =
+          status.current_decision?.decision_id ===
             control.current_decision?.decision_id &&
-            controlDeliverySettled(status.delivery_status))
-        )
-          return;
+          controlDeliverySettled(status.delivery_status);
+        if (attempts < fastChecks || settled) await loadRun(runID);
+        if (controller.signal.aborted || settled) return;
       } catch {
         if (controller.signal.aborted) return;
+      } finally {
+        checking = false;
       }
-      if (++attempts < 30) timer = setTimeout(() => void poll(), 1000);
-      else
+      if (++attempts === fastChecks)
         patch((old) =>
           old.denied ||
           old.activeRunID !== runID ||
@@ -1988,11 +2064,24 @@ export function useConversation({
                 },
               },
         );
+      timer = setTimeout(
+        () => void poll(),
+        attempts < fastChecks ? 1000 : 15000,
+      );
     };
+    const resume = () => {
+      if (attempts >= fastChecks) void poll();
+    };
+    document.addEventListener("visibilitychange", resume);
+    window.addEventListener("focus", resume);
+    window.addEventListener("online", resume);
     timer = setTimeout(() => void poll(), 1000);
     return () => {
       controller.abort();
       if (timer) clearTimeout(timer);
+      document.removeEventListener("visibilitychange", resume);
+      window.removeEventListener("focus", resume);
+      window.removeEventListener("online", resume);
     };
     // A new decision owns a new poll; snapshot updates must not restart its timer.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -2091,7 +2180,8 @@ export function useConversation({
     draft,
     changeDraft,
     quote: quote?.identity === identity ? quote : null,
-    clearQuote: () => setQuote(null),
+    quotePending,
+    clearQuote,
     settings,
     changeSettings,
     models: state.models,
@@ -2116,6 +2206,7 @@ export function useConversation({
     session: state.session,
     sessionID: state.sessionID,
     summaries: state.summaries,
+    timeline: state.timeline,
     runs: state.summaries
       .map((item) => state.runs[item.root_run_id])
       .filter((item): item is ConversationRun => !!item),
@@ -2151,6 +2242,7 @@ export function useConversation({
         runs: {},
         failedHistory: [],
         summaries: [],
+        timeline: [],
         historyStatus: "loading",
       }));
       setRefreshKey((n) => n + 1);

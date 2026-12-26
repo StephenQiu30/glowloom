@@ -1,5 +1,6 @@
 import {
   canvasFixtureCache,
+  proseMirrorAliases,
   canvasFixtureAliases,
   canvasHostPublicJson,
   canvasFixtureOptimizeDeps,
@@ -98,11 +99,22 @@ function productionFacts() {
 }
 const operationID = "11111111-1111-4111-8111-111111111130";
 let operationStatus = "completed";
+const directID = "11111111-1111-4111-8111-111111111137";
+const mixedAsset = "11111111-1111-4111-8111-111111111138";
+const originalPrompt = "日落海边，琥珀色香水瓶映出海浪的碎金，留出干净的天空。";
+const imageVersion = "44444444-4444-4444-8444-444444444444";
+const drafts = new Map<string, unknown>();
+const quoted = new Map<
+  string,
+  { epoch: number; submission: { id: string } & Record<string, unknown> }
+>();
+let mixed: Run | undefined;
+let acceptedAt = "";
 async function handle(req: IncomingMessage, res: ServerResponse) {
   const url = new URL(req.url!, "http://fixture"),
     route = url.pathname;
   let body: Record<string, unknown> = {};
-  if (req.method === "POST") {
+  if (req.method === "POST" || req.method === "PUT") {
     let raw = "";
     for await (const chunk of req) raw += chunk;
     body = JSON.parse(raw || "{}");
@@ -126,6 +138,129 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
       ...(sessionCanvasID ? { canvas_id: sessionCanvasID } : {}),
       ...(latest ? { run: latest } : {}),
     };
+  if (route === "/api/creation-context")
+    return reply({
+      id: pid,
+      name: "隔离创作",
+      revision: 1,
+      canvas_id: null,
+      style_key: null,
+      aspect_ratio: "16:9",
+      update_time: new Date().toISOString(),
+    });
+  if (route === "/api/fixture/mixed" && req.method === "POST") {
+    const id = randomUUID(),
+      message = randomUUID(),
+      text = "为海边日落的香水广告想一个开场，先只给文字方案。";
+    revision++;
+    acceptedAt = new Date().toISOString();
+    drafts.clear();
+    quoted.clear();
+    mixed = {
+      root_run_id: id,
+      session_id: sid,
+      submission_id: randomUUID(),
+      goal: text,
+      input: {
+        plain_text: text,
+        prompt: text,
+        draft: body.draft,
+        schema_version: 1,
+        input_hash: "a".repeat(64),
+        media_pins: [],
+      },
+      manifest: {},
+      execution_available: true,
+      snapshot_cursor: `${revision}:3`,
+      state: {
+        status: "completed",
+        execution_revision: revision,
+        authorization_revision: 1,
+      },
+      events: [
+        {
+          event_type: "run.completed",
+          sequence: `${revision}:3`,
+          payload: {
+            pi_turns: {
+              version: 1,
+              items: [
+                {
+                  messageId: randomUUID(),
+                  tools: [{ name: "glowloom_delegate", isError: false }],
+                },
+                { messageId: message },
+              ],
+            },
+          },
+        },
+      ],
+      messages_page: {
+        through: `${revision}:3`,
+        items: [
+          {
+            message_id: message,
+            run_id: id,
+            conversation_id: 1,
+            sequence: `${revision}:2`,
+            kind: "assistant",
+            part_index: 0,
+            content:
+              "先听见潮声，再让夕阳透过瓶身，把一束琥珀色的光投在湿沙上。镜头缓慢后移，露出整片海。",
+          },
+        ],
+      },
+    };
+    control = { authorization_revision: 1 };
+    runs.splice(0, runs.length, mixed);
+    sessionCanvasID = undefined;
+    return reply({});
+  }
+  if (route === `/api/operations/${directID}` && mixed) {
+    const draft = {
+      ...(mixed.input.draft as object),
+      document: {
+        type: "doc",
+        content: [
+          {
+            type: "paragraph",
+            content: [{ type: "text", text: originalPrompt }],
+          },
+        ],
+      },
+      params: { aspect_ratio: "16:9", output_count: 1 },
+      mode: "text_to_image",
+      modelVersion: imageVersion,
+    };
+    return reply({
+      id: directID,
+      project_id: pid,
+      requested_by_me: true,
+      capability: "image.generate",
+      status: "completed",
+      mode: "text_to_image",
+      quote_detail: { version: "gateway.v1", exact_credits: "0" },
+      editor_draft: draft,
+      create_time: acceptedAt,
+      params: { aspect_ratio: "16:9", resolution: "1K" },
+      model_name: "隔离图片模型",
+      inputs: [{ role: "prompt", text: originalPrompt }],
+      outputs: [
+        {
+          id: operationID,
+          kind: "image",
+          media_asset_id: mixedAsset,
+          moderation_status: "passed",
+        },
+      ],
+      billing_outcome: {
+        delivery_state: "ready",
+        charge_state: "settled",
+        charged_micros: 0,
+        regenerate: "allowed",
+      },
+    });
+  }
   if (route === "/api/fixture/feedback") {
     if (req.method === "POST") feedbackMode = String(body.mode);
     return reply({
@@ -349,6 +484,150 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
       accepted: true,
     });
   }
+  if (
+    mixed &&
+    route === "/api/models" &&
+    url.searchParams.get("capability") === "image.generate"
+  ) {
+    return reply({
+      items: [
+        {
+          id: imageVersion,
+          key: "fixture-image",
+          display_name: "隔离图片模型",
+          capability: "image.generate",
+          status: "active",
+          provider_status: "active",
+          credential_present: true,
+          available: true,
+          mode_availability: [{ mode: "text_to_image", available: true }],
+          input_roles: ["prompt", "reference_image"],
+          current_version: {
+            id: imageVersion,
+            modes: ["text_to_image"],
+            limits: {
+              max_outputs: 4,
+              roles: { reference_image: { types: ["image"], max_count: 4 } },
+            },
+            param_schema: [
+              {
+                field: "aspect_ratio",
+                label: "画幅",
+                component: "select",
+                type: "string",
+                enum: ["16:9", "1:1"],
+              },
+            ],
+          },
+        },
+      ],
+    });
+  }
+  if (
+    mixed &&
+    req.method === "POST" &&
+    route === `/api/projects/${pid}/prompt-references/validate`
+  ) {
+    const refs = body.references;
+    const valid =
+      Array.isArray(refs) &&
+      refs.length > 0 &&
+      refs.every(
+        ({ source }) =>
+          source?.kind === "media" &&
+          source.sourceId === mixedAsset &&
+          source.sourceVersion === "1",
+      );
+    return valid ? reply({}) : reply({ code: "reference_unavailable" }, 403);
+  }
+  if (mixed && route === "/api/me/preferences")
+    return reply({ prompt_suffix: "", revision: "1", theme: "system" });
+  // Only emulate draft persistence and a fresh quote. No confirmation or provider endpoint.
+  if (mixed && route.startsWith(`/api/projects/${pid}/prompt-drafts`)) {
+    const key = route.split("/").at(-1)!;
+    if (req.method === "GET")
+      return key === "prompt-drafts"
+        ? reply({ items: [] })
+        : drafts.has(key)
+          ? reply(drafts.get(key))
+          : reply({}, 404);
+    const draft = body.draft as Record<string, unknown>;
+    const record = {
+      draft_id: key === "prompt-drafts" ? randomUUID() : key,
+      revision: Number(body.expected_revision ?? 0) + 1,
+      draft_hash: "draft-hash",
+      input_hash: "input-hash",
+      draft: {
+        ...draft,
+        modelVersion: draft.modelVersion ?? null,
+        mode: draft.mode ?? null,
+      },
+    };
+    drafts.set(record.draft_id, record);
+    return reply(record);
+  }
+  if (
+    mixed &&
+    route.startsWith(`/api/projects/${pid}/prompt-submissions/`) &&
+    route.endsWith("/resolve") &&
+    req.method === "POST"
+  ) {
+    const subID = route.split("/").at(-2);
+    for (const [key, value] of quoted) {
+      if (value.submission.id !== subID) continue;
+      if (
+        body.action !== "discard_quote" ||
+        body.expected_epoch !== value.epoch
+      )
+        return reply({}, 409);
+      quoted.delete(key);
+      return reply({ epoch: value.epoch + 1 });
+    }
+    return reply({}, 404);
+  }
+  if (mixed && route === `/api/projects/${pid}/prompt-submissions/current`) {
+    return reply(
+      quoted.get(url.searchParams.get("draft_id") ?? "") ?? { epoch: 0 },
+    );
+  }
+  if (mixed && route === `/api/projects/${pid}/generation-estimate`) {
+    return reply({
+      credits: "1",
+      kind: "estimate",
+      basis: "per_image",
+      quantity: "1",
+    });
+  }
+  if (
+    mixed &&
+    route === `/api/projects/${pid}/free-operations` &&
+    req.method === "POST"
+  ) {
+    const source = body.input_source as { draft_id: string };
+    if (!drafts.has(source?.draft_id)) return reply({}, 422);
+    const quote = {
+      operation_id: randomUUID(),
+      quote_micros: 100,
+      available_micros: 1000,
+      confirmable: true,
+      expires_at: "2099-01-01T00:00:00Z",
+      confirm_key: randomUUID(),
+      submission_id: randomUUID(),
+      quote_detail: { version: "gateway.v1", exact_credits: "1" },
+    };
+    quoted.set(source.draft_id, {
+      epoch: 1,
+      submission: {
+        id: quote.submission_id,
+        state: "quoted",
+        operation_id: quote.operation_id,
+        confirm_key: quote.confirm_key,
+        input_source: source,
+        quote,
+      },
+    });
+    return reply(quote);
+  }
   if (route === "/api/models")
     return reply({
       items: [
@@ -442,6 +721,23 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     }
     if (req.method !== "POST")
       return reply({
+        ...(mixed && url.searchParams.get("include_operations") === "true"
+          ? {
+              timeline: runs.flatMap((r) => [
+                {
+                  id: r.root_run_id,
+                  kind: "agent",
+                  created_at:
+                    r === mixed
+                      ? new Date(Date.parse(acceptedAt) - 60000).toISOString()
+                      : new Date().toISOString(),
+                },
+                ...(r === mixed
+                  ? [{ id: directID, kind: "image", created_at: acceptedAt }]
+                  : []),
+              ]),
+            }
+          : {}),
         items: runs.map((r, i) => ({
           root_run_id: r.root_run_id,
           session_id: sid,
@@ -563,7 +859,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     const part = (
       run.messages_page.items as { message_id: string; content: string }[]
     ).find((p) => p.message_id === messageID);
-    return part ? reply({ content: part.content }) : reply({}, 404);
+    return part ? reply(part) : reply({}, 404);
   }
   if (run) return reply(run);
   if (route.endsWith("/original")) {
@@ -579,8 +875,17 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
   if (route.endsWith("/preview")) {
     const asset = route.split("/").at(-2)!;
     return reply({
-      asset: { id: asset, project_id: pid, media_kind: "image" },
-      url: "http://127.0.0.1:5198/fixture-image.svg",
+      asset: {
+        id: asset,
+        project_id: pid,
+        media_kind: "image",
+        kind: "image",
+        revision: 1,
+      },
+      url:
+        asset === mixedAsset
+          ? "http://127.0.0.1:5198/design/reference/amber-perfume.png"
+          : "http://127.0.0.1:5198/fixture-image.svg",
       expires_at: new Date(Date.now() + 60000).toISOString(),
     });
   }
@@ -655,6 +960,10 @@ const config = {
   resolve: {
     dedupe: ["react", "react-dom", "yjs"],
     alias: canvasFixtureAliases([
+      ...Object.entries(proseMirrorAliases).map(([find, replacement]) => ({
+        find,
+        replacement,
+      })),
       {
         find: "@/components/auth/session",
         replacement: path.resolve(import.meta.dirname, "ai-presets-session.ts"),

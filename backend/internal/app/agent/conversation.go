@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"strings"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -9,6 +10,7 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
 	scopewire "github.com/StephenQiu30/glowloom-server/backend/internal/app/scope"
 	evidencepg "github.com/StephenQiu30/glowloom-server/backend/internal/creation/evidence/adapter/postgres"
+	gatewaypg "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/postgres"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 
 	app "github.com/StephenQiu30/glowloom-server/backend/internal/agent/application"
@@ -30,6 +32,41 @@ func (b *Boundary) ConversationInputs(quotes app.QuoteReader) *app.ConversationI
 func (b *Boundary) ConversationHistory() *app.ConversationHistory {
 	drafts := promptwire.ProvideDraftStore(b.db, subjectwire.NewPromptSources)
 	return app.NewConversationHistory(conversationPromptSource{store: drafts})
+}
+
+// ConversationOperation resolves a direct task without accepting user-provided
+// timestamps, titles, creation types or alternative ownership.
+func (b *Boundary) ConversationOperation(ctx context.Context, scope domain.Scope, id uuid.UUID) (app.ConversationOperation, error) {
+	row, ok, err := gatewaypg.ReadAcceptedCreation(ctx, b.db, scope.ScopeID, scope.ActorID, scope.ProjectID, id)
+	if err != nil {
+		return app.ConversationOperation{}, err
+	}
+	if !ok {
+		return app.ConversationOperation{}, domain.ErrNotFound
+	}
+	kind, _, _ := strings.Cut(row.Capability, ".")
+	switch kind {
+	case "video":
+		if row.Mode == "avatar" || row.Mode == "motion" {
+			kind = row.Mode
+		}
+	case "audio":
+		if row.Mode == "music_song" || row.Mode == "music_instrumental" {
+			kind = "music"
+		}
+	case "image":
+	default:
+		return app.ConversationOperation{}, domain.ErrInvalid
+	}
+	title := strings.Join(strings.Fields(row.FirstLine), " ")
+	if title == "" {
+		title = map[string]string{"image": "图片生成", "video": "视频生成", "audio": "音频生成", "music": "音乐生成", "avatar": "数字人", "motion": "动作模仿"}[kind]
+	}
+	return app.ConversationOperation{AcceptedAt: row.AcceptedAt, CreationType: kind, Title: title}, nil
+}
+
+func (b *Boundary) ConversationOperationsSettled(ctx context.Context, scope domain.Scope, ids []uuid.UUID) (bool, error) {
+	return gatewaypg.ConversationOperationsSettled(ctx, b.db, scope.ScopeID, scope.ActorID, scope.ProjectID, ids)
 }
 
 // ConversationSources supplies read authority without replaying an accepted input.

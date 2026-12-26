@@ -24,6 +24,17 @@ CREATE TABLE agent.service_sessions (
 CREATE INDEX service_sessions_owner ON agent.service_sessions(actor_id, project_id, created_at DESC, id);
 CREATE INDEX service_sessions_input ON agent.service_sessions(actor_id, project_id, last_input_at DESC, id);
 
+-- An operation is linked only after Go verifies the original creation receipt.
+-- Its prompt, parameters, media and settlement stay with the execution owner.
+CREATE TABLE agent.service_session_operations (
+    operation_id uuid PRIMARY KEY,
+    session_id uuid NOT NULL REFERENCES agent.service_sessions(id),
+    creation_type text NOT NULL CHECK (creation_type IN ('image','video','music','audio','avatar','motion')),
+    accepted_at timestamptz NOT NULL
+);
+CREATE INDEX service_session_operations_history ON agent.service_session_operations(session_id, accepted_at DESC, operation_id DESC);
+GRANT SELECT, INSERT ON agent.service_session_operations TO glowloom_agent;
+
 CREATE TABLE agent.skill_revisions (
     digest text PRIMARY KEY CHECK (digest ~ '^[a-f0-9]{64}$'),
     bundle jsonb NOT NULL
@@ -59,6 +70,7 @@ CREATE TABLE agent.service_runs (
     UNIQUE (session_id, request_id)
 );
 CREATE INDEX service_runs_history ON agent.service_runs(session_id, accepted_revision DESC, id);
+CREATE INDEX service_runs_chronology ON agent.service_runs(session_id, created_at DESC, id DESC);
 CREATE INDEX service_runs_active_lease ON agent.service_runs(status, lease_until) WHERE status IN ('queued', 'running');
 
 -- Private execution checkpoints. Public events carry only a bounded projection.

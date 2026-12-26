@@ -1,4 +1,5 @@
 "use client";
+import { FeedbackNotice } from "@/components/feedback/feedback-notice";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import { useCallback, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -25,8 +26,27 @@ import {
   generationWorkspaceHref,
   type CreationType,
 } from "@/components/generation/creation-types";
-import type { PromptDraft } from "@/components/generation/prompt-document";
-import { ConversationDirectComposer } from "./conversation-direct-composer";
+import {
+  validatePromptDraft,
+  type PromptDraft,
+} from "@/components/generation/prompt-document";
+import { ConversationSearchTools, noFilter } from "./conversation-filter";
+import { useDirectHistory } from "./use-direct-history";
+import {
+  AlertDialog,
+  AlertDialogContent,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogCancel,
+  AlertDialogAction,
+} from "@/components/ui/alert-dialog";
+import {
+  ConversationDirectComposer,
+  type DirectReuse,
+  type DirectReferenceTarget,
+} from "./conversation-direct-composer";
 import { useConversationScope } from "./use-conversation-scope";
 import { ConversationWorkspace } from "./conversation-workspace";
 import {
@@ -82,7 +102,12 @@ export function ConversationPage(props: PageProps) {
       />
     );
   }
-  return <ScopedConversationPage {...props} />;
+  return (
+    <ScopedConversationPage
+      key={`${session?.actor.id}/${space.selected?.id}/${props.projectID}/${props.sessionID}`}
+      {...props}
+    />
+  );
 }
 function ScopedConversationPage({
   projectID,
@@ -105,6 +130,8 @@ function ScopedConversationPage({
   });
   const [agentLocked, setAgentLocked] = useState(false);
   const [directLocked, setDirectLocked] = useState(false);
+  const [directTarget, setDirectTarget] =
+    useState<DirectReferenceTarget | null>(null);
   const [switching, setSwitching] = useState(false);
   const [switchError, setSwitchError] = useState("");
   const [applyExample, setApplyExample] = useState<
@@ -125,16 +152,55 @@ function ScopedConversationPage({
   const selectedID = selectedProject?.id ?? "";
   const writable = !!session && !!space.selected?.writable;
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [filter, setFilter] = useState(noFilter);
   const scopeKey = `${owner}/${sessionID ?? "new"}`;
-  const type = selection.key === scopeKey ? selection.type : "agent";
+  const direct = useDirectHistory(selectedID, sessionID, (id) =>
+    router.replace(
+      projectID
+        ? `/conversations/${id}?projectId=${projectID}`
+        : `/conversations/${id}`,
+    ),
+  );
+  const type =
+    selection.key === scopeKey
+      ? selection.type
+      : (direct.resumed?.type ?? "agent");
+  const [replacement, setReplacement] = useState<DirectReuse | null>(null);
+  const [reuse, setReuse] = useState<(DirectReuse & { key: string }) | null>(
+    null,
+  );
+  const busy =
+    agentLocked ||
+    directLocked ||
+    switching ||
+    direct.saving ||
+    !!direct.failed;
   const modeKey = `${scopeKey}/${projectID ?? "independent"}/${type}`;
   function prepare() {
     if (!session) login();
     else if (scope.error) void scope.mutate();
   }
-  async function changeType(next: CreationType) {
-    if (next === type || agentLocked || directLocked || switchFlight.current)
+  function editOperation(request: DirectReuse) {
+    if (
+      busy ||
+      !writable ||
+      request.task.project_id !== selectedID ||
+      !request.task.requested_by_me
+    )
       return;
+    try {
+      validatePromptDraft(request.task.editor_draft);
+    } catch {
+      setSwitchError("原任务缺少完整设置，无法复用。");
+      return;
+    }
+    const key = `${scopeKey}/${projectID ?? "independent"}/${request.type}`;
+    if (draftIDs.has(key) || direct.resumed?.type === request.type)
+      setReplacement(request);
+    else void changeType(request.type, request);
+  }
+  async function changeType(next: CreationType, request?: DirectReuse) {
+    if ((!request && next === type) || busy || switchFlight.current) return;
     switchFlight.current = true;
     setSwitching(true);
     setSwitchError("");
@@ -143,6 +209,15 @@ function ScopedConversationPage({
         setSwitchError("当前草稿尚未确认保存，请处理保存或未决生成后再切换。");
         return;
       }
+      if (request) {
+        const key = `${scopeKey}/${projectID ?? "independent"}/${next}`;
+        setDraftIDs((current) => {
+          const updated = new Map(current);
+          updated.delete(key);
+          return updated;
+        });
+        setReuse({ ...request, key: crypto.randomUUID() });
+      } else setReuse(null);
       setSelection({ key: scopeKey, type: next });
     } catch {
       setSwitchError("草稿保存尚未确认，当前输入已保留，请重试。");
@@ -154,7 +229,7 @@ function ScopedConversationPage({
   const typeControl = (
     <CreationTypeSelect
       value={type}
-      disabled={agentLocked || directLocked || switching}
+      disabled={busy}
       onChange={(next) => void changeType(next)}
     />
   );
@@ -165,8 +240,16 @@ function ScopedConversationPage({
     >
       {sessionID && <h1 className="sr-only">对话</h1>}
       <PageToolbar portal>
-        <Toolbar density="navigation" aria-label="对话操作" role="group">
+        <Toolbar
+          data-conversation-navigation
+          density="navigation"
+          aria-label="对话操作"
+          role="group"
+        >
           <ToolbarGroup separated>
+            {sessionID && (
+              <ConversationSearchTools value={filter} onChange={setFilter} />
+            )}
             {sessionID && (
               <Button
                 asChild
@@ -244,7 +327,63 @@ function ScopedConversationPage({
         </div>
       )}
       {switchError && <FeedbackToast message={switchError} />}
+      {direct.failed && space.selected && (
+        <div className="mx-auto flex flex-wrap items-center gap-2">
+          <FeedbackNotice
+            inline
+            message="生成已受理，对话记录尚未同步"
+            action={{
+              label: "重试同步",
+              onClick: () => {
+                if (direct.failed) void direct.link(direct.failed);
+              },
+            }}
+          />
+          <Button asChild size="sm" variant="link">
+            <Link
+              href={generationWorkspaceHref({
+                projectID: selectedID,
+                scopeID: space.selected.id,
+                ...direct.failed,
+              })}
+            >
+              查看原任务
+            </Link>
+          </Button>
+        </div>
+      )}
+      <AlertDialog
+        open={!!replacement}
+        onOpenChange={(open) => {
+          if (!open) setReplacement(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>替换生成草稿？</AlertDialogTitle>
+            <AlertDialogDescription>
+              原任务的提示词、参考和参数将替换这个模式的当前输入。生成前需要重新确认费用。
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>保留草稿</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                if (replacement) void changeType(replacement.type, replacement);
+              }}
+            >
+              替换草稿
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
       <ConversationWorkspace
+        filter={filter}
+        onClearFilter={() => setFilter(noFilter)}
+        directReferenceTarget={busy ? null : directTarget}
+        historyRevision={direct.revision}
+        onDirectSettled={direct.onSettled}
+        onEditOperation={writable && !busy ? editOperation : undefined}
         key={`${owner}/${selectedID}/${sessionID ?? "new"}`}
         ownerKey={owner}
         projectID={selectedID}
@@ -263,18 +402,26 @@ function ScopedConversationPage({
             ? undefined
             : (projectSetting, settingsTriggerId) => (
                 <ConversationDirectComposer
-                  key={`${modeKey}/${writable && selectedProject ? "project" : "prepare"}`}
+                  key={`${modeKey}/${writable && selectedProject ? "project" : "prepare"}/${reuse?.key ?? "default"}`}
                   type={type}
                   contextKey={modeKey}
                   project={writable ? (selectedProject ?? null) : null}
                   draft={drafts.get(modeKey)}
-                  draftID={draftIDs.get(modeKey)}
+                  draftID={
+                    draftIDs.get(modeKey) ??
+                    (!reuse && direct.resumed?.type === type
+                      ? direct.resumed.draftID
+                      : undefined)
+                  }
+                  reuse={reuse ?? undefined}
+                  settledOperations={direct.settled}
                   onChange={(draft) => {
                     setDrafts((current) =>
                       new Map(current).set(modeKey, draft),
                     );
                   }}
                   onApplyExampleReady={onApplyExampleReady}
+                  onReferenceTarget={setDirectTarget}
                   onDraftReady={(id) => {
                     setDraftIDs((current) =>
                       current.get(modeKey) === id
@@ -284,15 +431,7 @@ function ScopedConversationPage({
                   }}
                   onOperationReady={(operationID, draftID) => {
                     if (!selectedProject || !space.selected) return;
-                    const href = generationWorkspaceHref({
-                      projectID: selectedProject.id,
-                      scopeID: space.selected.id,
-                      operationID,
-                      draftID,
-                      type,
-                    });
-                    if (sessionID) router.push(href);
-                    else router.replace(href);
+                    void direct.link({ operationID, draftID, type });
                   }}
                   onLock={setDirectLocked}
                   onCloseGuard={(next) => {

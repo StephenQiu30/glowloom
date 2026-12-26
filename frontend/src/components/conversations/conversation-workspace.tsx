@@ -32,6 +32,11 @@ import {
 } from "./conversation-state";
 import { cn } from "cn";
 import { StudioProgress } from "./studio-progress";
+import type { ConversationFilter } from "./conversation-filter";
+import type {
+  DirectReuse,
+  DirectReferenceTarget,
+} from "./conversation-direct-composer";
 import { ConversationThread } from "./conversation-thread";
 import { useConversation, type ConversationOptions } from "./use-conversation";
 import dynamic from "next/dynamic";
@@ -40,6 +45,16 @@ import { ErrorState } from "@/components/ui/assistant-ui/elements/error-state";
 import { FieldSet } from "@/components/ui/field";
 import { FeedbackNotice } from "@/components/feedback/feedback-notice";
 import { Button } from "@/components/ui/button";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import {
   EmptyState,
   EmptyStateGreeting,
@@ -101,6 +116,11 @@ export function ConversationWorkspace({
   alternateComposer,
   creationType = "agent",
   onApplyDirectExample,
+  onDirectSettled,
+  directReferenceTarget,
+  onEditOperation,
+  filter,
+  onClearFilter,
   onLock,
   onUseReply,
   onOpenEpisode,
@@ -133,6 +153,11 @@ export function ConversationWorkspace({
   ) => ReactNode;
   creationType?: CreationType;
   onApplyDirectExample?: (prompt: string) => void;
+  onDirectSettled?: (id: string) => void;
+  directReferenceTarget?: DirectReferenceTarget | null;
+  onEditOperation?: (request: DirectReuse) => void;
+  filter?: ConversationFilter;
+  onClearFilter?: () => void;
   onLock?: (locked: boolean) => void;
   onUseReply?: (text: string) => void;
   onOpenEpisode?: (id: string) => void;
@@ -155,7 +180,11 @@ export function ConversationWorkspace({
   initialPreferencesOpen?: boolean;
   homeGeneration?: boolean;
 }) {
-  const c = useConversation({ ...options, independent });
+  const c = useConversation({
+    ...options,
+    independent,
+    includeOperations: !embedded && !panel,
+  });
   // An outstanding submission with a healthy live owner is expected. Keep
   // other unresolved runs and every transport/submission error visible.
   const currentRun = c.activeRunID
@@ -198,7 +227,7 @@ export function ConversationWorkspace({
     return () => onLock?.(false);
   }, [c.phase, onLock]);
   const identity = `${options.ownerKey}/${options.projectID}/${options.sessionID ?? options.canvasID ?? "new"}`;
-  const hasMessages = c.summaries.length > 0;
+  const hasMessages = c.summaries.length > 0 || !!c.timeline?.length;
   const retryHistory = !hasMessages ? c.retryHistory : undefined;
   const standalone = !embedded && !panel;
   const welcome = standalone && !options.sessionID && !hasMessages;
@@ -316,15 +345,35 @@ export function ConversationWorkspace({
     </>
   ) : null;
   const composer = useRef<ConversationComposerHandle>(null);
+  const canEditDraft =
+    authorized && !alternateComposer && !c.active && c.phase === "idle";
+  const [replacement, setReplacement] = useState<{
+    identity: string;
+    draft: typeof c.draft;
+  } | null>(null);
+  function applyDraft(draft: typeof c.draft) {
+    if (!canEditDraft || !composer.current) return;
+    c.changeDraft(draft);
+    composer.current.focusPrompt();
+  }
+  function reuseDraft(draft: typeof c.draft) {
+    if (draftText(c.draft).trim() || c.draft.references.length) {
+      setReplacement({ identity, draft });
+    } else applyDraft(draft);
+  }
   const canReference =
-    canPin && readable && !alternateComposer && !options.studioContext;
+    canPin &&
+    !!options.projectID &&
+    !c.active &&
+    (!alternateComposer || !!directReferenceTarget) &&
+    !options.studioContext;
   const reading = useRef<AbortController | null>(null);
   useEffect(
     () => () => {
       reading.current?.abort();
       reading.current = null;
     },
-    [identity, canReference],
+    [identity, canReference, directReferenceTarget],
   );
 
   async function referenceResult(
@@ -332,8 +381,10 @@ export function ConversationWorkspace({
     kind: "image" | "video",
     revision?: number,
   ) {
-    const target = composer.current;
+    const target = alternateComposer ? directReferenceTarget : composer.current;
     if (!canReference || !target) throw new Error("当前对话暂不可编辑");
+    if (alternateComposer && creationType === "image" && kind !== "image")
+      throw new Error("图片模式仅支持图片参考，请切换到视频或 Agent 模式。");
     if (reading.current) throw new Error("请稍候，正在添加上一份参考");
     const request = new AbortController();
     reading.current = request;
@@ -344,7 +395,11 @@ export function ConversationWorkspace({
         request.signal,
         { expected: { kind, revision } },
       );
-      if (request.signal.aborted || target !== composer.current) return;
+      if (
+        request.signal.aborted ||
+        (!alternateComposer && target !== composer.current)
+      )
+        return;
       if (!target.attachReference(mediaBinding(asset, "reference_" + kind)))
         throw new Error("当前对话暂不可编辑");
       target.focusPrompt();
@@ -556,6 +611,17 @@ export function ConversationWorkspace({
           onAdoptResult={onAdoptResult}
           onAdoptText={onAdoptText}
           onReference={canReference ? referenceResult : undefined}
+          standalone={standalone}
+          canEditDraft={canEditDraft}
+          onReuseDraft={reuseDraft}
+          filter={filter}
+          onClearFilter={onClearFilter}
+          onDirectSettled={onDirectSettled}
+          onEditOperation={
+            authorized && !c.active && c.phase === "idle"
+              ? onEditOperation
+              : undefined
+          }
           onQuoteSelected={() => composer.current?.focusPrompt()}
           onOpenSource={readable ? openKnowledge : undefined}
           replyAction={authorized ? replyAction : undefined}
@@ -667,7 +733,7 @@ export function ConversationWorkspace({
         (unresolved && !(options.studioContext && c.active)) ? (
         <div className="mx-auto mb-3 w-full max-w-[var(--conversation-column,100%)] empty:hidden">
           <FeedbackNotice
-            inline={Boolean(panel)}
+            inline={Boolean(panel || c.stopping)}
             key={`${identity}/${c.phase === "unknown" ? "unknown" : c.error || c.connection}`}
             message={
               c.phase === "unknown"
@@ -682,7 +748,11 @@ export function ConversationWorkspace({
                     : "草稿已保留，请先查看状态。")
                 : undefined
             }
-            tone={c.phase === "unknown" || unresolved ? "info" : "error"}
+            tone={
+              c.phase === "unknown" || unresolved || c.stopping
+                ? "info"
+                : "error"
+            }
             action={{
               label:
                 c.phase === "unknown" && c.canRetrySubmission
@@ -774,6 +844,29 @@ export function ConversationWorkspace({
         )}
         {!hasMessages && homeEntry && panel !== "canvas" && skillSuggestions}
       </div>
+      {replacement?.identity === identity && canEditDraft && (
+        <AlertDialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setReplacement(null);
+          }}
+        >
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>替换当前草稿？</AlertDialogTitle>
+              <AlertDialogDescription>
+                将用这次生成的提示词和参考替换未发送的内容。你可以编辑后再发送。
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>保留草稿</AlertDialogCancel>
+              <AlertDialogAction onClick={() => applyDraft(replacement.draft)}>
+                替换草稿
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      )}
       {authorized && memory && memory.project === options.projectID && (
         <ProjectMemoryDialog
           projectID={memory.project}

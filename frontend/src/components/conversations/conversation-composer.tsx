@@ -400,7 +400,7 @@ export function ConversationComposer({
             type="button"
             variant="secondary"
             size="xs"
-            className="max-w-full rounded-full"
+            className="max-w-full rounded-full max-md:min-h-11 pointer-coarse:min-h-11"
             disabled={c.phase !== "idle"}
             aria-label={`移除技能 ${title}`}
             onClick={() => removeSkill(pin.skill_id)}
@@ -600,12 +600,16 @@ export function ConversationComposer({
         }
         aria-label="创作输入"
       >
-        {c.quote ? (
-          <div className="mb-3 flex items-start gap-2 rounded-lg border-l-2 bg-muted/60 px-3 py-2 text-sm">
-            <div className="min-w-0 flex-1">
-              <p className="mb-1 text-xs text-muted-foreground">引用回复</p>
-              <p className="line-clamp-2 break-words">
-                <MarkdownContent value={c.quote.text} plainText />
+        {c.quote || c.quotePending ? (
+          <div className="flex min-w-0 items-center gap-2 rounded-lg bg-muted/60 px-2 text-sm">
+            <div className="min-w-0 flex-1 border-l-2 border-muted-foreground/50 pl-2">
+              <p className="sr-only">引用回复</p>
+              <p className="line-clamp-1 wrap-anywhere text-muted-foreground">
+                {c.quotePending ? (
+                  <span role="status">正在读取引用…</span>
+                ) : (
+                  c.quote && <MarkdownContent value={c.quote.text} plainText />
+                )}
               </p>
             </div>
             <Button
@@ -751,9 +755,18 @@ export function ConversationComposer({
                     >
                       {"@"}
                     </PromptShortcutButton>{" "}
-                    {drama
-                      ? "添加素材，和短剧 Agent 一起创作"
-                      : "添加主体，和 Agent 一起创作"}
+                    {drama ? (
+                      "添加素材，和短剧 Agent 一起创作"
+                    ) : standalone ? (
+                      <>
+                        添加主体
+                        <span className="max-[376px]:hidden">
+                          ，和 Agent 一起创作
+                        </span>
+                      </>
+                    ) : (
+                      "添加主体，和 Agent 一起创作"
+                    )}
                   </>
                 )
               }

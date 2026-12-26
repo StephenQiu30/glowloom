@@ -39,6 +39,7 @@ import type {PinnedSkill} from '../skill/skill-definition.loader.js';
 import {AgentError} from '../../common/errors/agent.errors.js';
 import type {
   ApplyDecisionInput,
+  AttachOperationInput,
   CreateSessionInput,
   PublicMessageView,
   RunEvent,
@@ -245,13 +246,74 @@ export class SessionStore {
       },
     });
 
-    if (!existing || existing.contentHash !== contentHash) {
+    if (
+      !existing ||
+      existing.archivedAt ||
+      existing.contentHash !== contentHash
+    ) {
       throw new AgentError(
         'idempotency_conflict',
         'Session request_id reused with different content',
       );
     }
     return toSessionView(existing);
+  }
+
+  // Only a Go-verified receipt reaches this method. Replays must never
+  // create a second session, run, or charge.
+  async attachOperation(input: AttachOperationInput): Promise<SessionView> {
+    const scope = sessionScope(input.identity);
+    const {operationId, creationType, acceptedAt} = input;
+    const sessionId =
+      input.sessionId ?? runIdentifier(operationId, 'direct-session');
+    return this.db.$transaction(async tx => {
+      if (!input.sessionId) {
+        await tx.serviceSession.createMany({
+          data: [
+            {
+              id: sessionId,
+              ...scope,
+              title: input.title,
+              requestId: runIdentifier(operationId, 'direct-session-request'),
+              contentHash: hashContent({operationId}),
+            },
+          ],
+          skipDuplicates: true,
+        });
+      }
+      // Serialize with archival and run admission. Preserve the full timestamp
+      // even when two receipts share a millisecond.
+      const [owner] = await tx.$queryRaw<{id: string}[]>`
+        SELECT id FROM agent.service_sessions
+        WHERE id=${sessionId}::uuid AND actor_id=${scope.actorId}::uuid
+          AND org_id=${scope.orgId}::uuid AND scope_id=${scope.scopeId}::uuid
+          AND project_id=${scope.projectId}::uuid AND archived_at IS NULL
+        FOR UPDATE`;
+      if (!owner)
+        throw new AgentError('session_not_found', 'Session not found');
+      const inserted = await tx.$executeRaw`
+        INSERT INTO agent.service_session_operations(operation_id,session_id,creation_type,accepted_at)
+        VALUES (${operationId}::uuid,${sessionId}::uuid,${creationType},${acceptedAt}::timestamptz)
+        ON CONFLICT (operation_id) DO NOTHING`;
+      if (!inserted) {
+        const linked = await tx.serviceSessionOperation.findFirst({
+          where: {operationId, sessionId, creationType},
+          select: {operationId: true},
+        });
+        if (!linked)
+          throw new AgentError(
+            'idempotency_conflict',
+            'This operation already belongs to a conversation',
+          );
+      } else {
+        await tx.$executeRaw`
+          UPDATE agent.service_sessions SET last_input_at=greatest(last_input_at,${acceptedAt}::timestamptz)
+          WHERE id=${sessionId}::uuid`;
+      }
+      return toSessionView(
+        await tx.serviceSession.findUniqueOrThrow({where: {id: sessionId}}),
+      );
+    });
   }
 
   async updateSession(input: UpdateSessionInput): Promise<SessionView> {
@@ -262,22 +324,44 @@ export class SessionStore {
       data.archivedAt = input.archived ? new Date() : null;
     }
 
-    const updated = await this.db.serviceSession.updateMany({
-      where: {
-        id: input.sessionId,
-        ...sessionScope(input.identity),
-      },
-      data,
+    return this.db.$transaction(async tx => {
+      // The UPDATE serializes with admitRun's FOR UPDATE. A conflict rolls the
+      // archive back before a reader can see an in-flight session disappear.
+      const [row] = await tx.serviceSession.updateManyAndReturn({
+        where: {
+          id: input.sessionId,
+          ...sessionScope(input.identity),
+          archivedAt: null,
+        },
+        data,
+      });
+      if (!row) throw new AgentError('session_not_found', 'Session not found');
+      if (input.archived) {
+        const unresolved = await tx.serviceRun.findFirst({
+          where: {
+            sessionId: row.id,
+            OR: [
+              {status: {in: ['queued', 'running', 'waiting_approval']}},
+              {status: 'failed', errorCode: 'execution_outcome_unknown'},
+            ],
+          },
+          select: {id: true},
+        });
+        // Links are append-only. Inserts take the same session lock, so a
+        // stale business check cannot authorize hiding a newly attached task.
+        if (
+          unresolved ||
+          (await tx.serviceSessionOperation.count({
+            where: {sessionId: row.id},
+          })) !== (input.verifiedOperationCount ?? 0)
+        )
+          throw new AgentError(
+            'run_already_active',
+            '请先处理尚未结束的任务。',
+          );
+      }
+      return toSessionView(row);
     });
-
-    if (updated.count === 0) {
-      throw new AgentError('session_not_found', 'Session not found');
-    }
-
-    const row = await this.db.serviceSession.findUniqueOrThrow({
-      where: {id: input.sessionId},
-    });
-    return toSessionView(row);
   }
 
   async admitRun(
@@ -341,6 +425,7 @@ export class SessionStore {
             AND org_id = ${orgId}::uuid
             AND scope_id = ${scopeId}::uuid
             AND project_id = ${input.identity.projectId}::uuid
+            AND archived_at IS NULL
           FOR UPDATE
         `;
           const session = lockedSessions[0];
@@ -881,7 +966,7 @@ export class SessionStore {
         [runStatus],
         'cancelled',
         'run.cancelled',
-        {decision_id: input.decisionId},
+        {decision_id: input.decisionId, action: input.action},
         {appliedDecisionId: input.decisionId},
       );
       return {...recorded, stopEvents};

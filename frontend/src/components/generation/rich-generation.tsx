@@ -176,6 +176,8 @@ type Props = {
   onSkillShortcut?: () => void;
   onOperationReady?: (operationID: string, draftID: string) => void;
   handoffOnOperationReady?: boolean;
+  /** User chose regenerate. Open a fresh quote for review, never confirm it. */
+  reviewReuse?: boolean;
   settledOperations?: ReadonlySet<string>;
   onDraftReady?: (draftID: string) => void;
   canvasToolbar?: ReactNode;
@@ -312,7 +314,7 @@ export function RichGeneration(props: Props) {
               draft = structuredClone(props.seed.reuse.editor_draft);
             }
             draft = structuredClone(draft);
-            if (preferences?.prompt_suffix)
+            if (preferences?.prompt_suffix && !props.seed.reuse?.editor_draft)
               draft.document.content.push({
                 type: "paragraph",
                 content: [{ type: "text", text: preferences.prompt_suffix }],
@@ -532,6 +534,7 @@ function EditorWorkspace({
   onComposerSession,
   onOperationReady,
   handoffOnOperationReady,
+  reviewReuse,
   settledOperations,
   resumeOperationID,
   inlineTaskName,
@@ -1297,6 +1300,28 @@ function EditorWorkspace({
     await saver.current?.setSubmission(undefined);
   }
   const resolveKeys = useRef(new Map<string, string>());
+  const firstReview = useRef(
+    !!(reviewReuse && inConversation && seed.reuse?.editor_draft),
+  );
+  const reviewOriginal = useEffectEvent(() => {
+    if (
+      !firstReview.current ||
+      !session ||
+      pending ||
+      pendingMode ||
+      !sourceReady
+    )
+      return;
+    firstReview.current = false;
+    if (current.submission || latest.current.localSeq !== 0 || !canQuote) {
+      setError(issues[0] ?? "请核对当前输入与生成参数后重新获取报价。");
+      return;
+    }
+    void getQuote();
+  });
+  useEffect(() => {
+    reviewOriginal();
+  }, [canQuote, session, pending, pendingMode, sourceReady]);
   const reportedOperation = useRef<string | null>(null);
   const acknowledgedOperation = useRef<string | null>(null);
   // Confirmation reserves credits. Only a settled or released receipt

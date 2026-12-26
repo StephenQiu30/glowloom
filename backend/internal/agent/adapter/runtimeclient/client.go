@@ -14,6 +14,12 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/httpclient"
 )
 
+// VerifiedArchiveRequest is sent only after Go verifies the attached tasks.
+type VerifiedArchiveRequest struct {
+	UpdateSessionRequest
+	VerifiedOperationCount int `json:"verified_operation_count"`
+}
+
 // UpsertMemoryPreferenceRequest updates or inserts one user memory preference in Agent.
 type UpsertMemoryPreferenceRequest struct {
 	Scope             string `json:"scope"`
@@ -23,6 +29,20 @@ type UpsertMemoryPreferenceRequest struct {
 	ExpectedID        string `json:"expected_id,omitempty"`
 	ExpectedUpdatedAt string `json:"expected_updated_at,omitempty"`
 	CreateOnly        bool   `json:"create_only,omitempty"`
+}
+
+// AttachOperationRequest links an already accepted direct creation. It is not a
+// generation command and cannot authorize a payment or start a run.
+type AttachOperationRequest struct {
+	ActorID      string    `json:"actor_id"`
+	OrgID        string    `json:"org_id"`
+	ScopeID      string    `json:"scope_id"`
+	ProjectID    string    `json:"project_id"`
+	SessionID    string    `json:"session_id,omitempty"`
+	OperationID  string    `json:"operation_id"`
+	CreationType string    `json:"creation_type"`
+	AcceptedAt   time.Time `json:"accepted_at"`
+	Title        string    `json:"title"`
 }
 
 // RuntimeClient wraps the native Fastify HTTP+SSE transport to the Agent runtime.
@@ -66,7 +86,7 @@ func New(origin, token string) (*RuntimeClient, error) {
 func (c *RuntimeClient) Request(ctx context.Context, operation string, params map[string]string, query url.Values, body any, lastEventID string) (*http.Response, error) {
 	var required []string
 	switch operation {
-	case "getAgentSession", "updateAgentSession", "createAgentRun", "listAgentRuns", "getCurrentAgentSubmission":
+	case "getAgentSession", "listSessionOperationIDs", "updateAgentSession", "createAgentRun", "listAgentRuns", "getCurrentAgentSubmission":
 		required = []string{"sid"}
 	case "getRunInteraction", "respondRunInteraction", "submitRunInput":
 		required = []string{"sid", "rid"}
@@ -111,6 +131,13 @@ func (c *RuntimeClient) Request(ctx context.Context, operation string, params ma
 	var response *http.Response
 	var err error
 	switch operation {
+	case "attachAgentOperation":
+		input, ok := body.(AttachOperationRequest)
+		if !ok {
+			err = fmt.Errorf("invalid Agent request body for %s", operation)
+			break
+		}
+		response, err = c.httpDoJSON(requestCtx, http.MethodPost, "/internal/agent/conversation-operations", nil, input)
 	case "createAgentSession":
 		input, ok := body.(CreateSessionRequest)
 		if !ok {
@@ -122,7 +149,13 @@ func (c *RuntimeClient) Request(ctx context.Context, operation string, params ma
 		response, err = c.client.ListAgentSessions(requestCtx, &ListAgentSessionsParams{ActorId: actor, ProjectId: project, XAgentAudience: "agent", Limit: limit, Cursor: optional("cursor")}, queryEditor)
 	case "getAgentSession":
 		response, err = c.client.GetAgentSession(requestCtx, params["sid"], &GetAgentSessionParams{ActorId: actor, ProjectId: project, XAgentAudience: "agent"}, queryEditor)
+	case "listSessionOperationIDs":
+		response, err = c.httpDoJSON(requestCtx, http.MethodGet, "/internal/agent/sessions/"+url.PathEscape(params["sid"])+"/operation-ids", query, nil)
 	case "updateAgentSession":
+		if input, ok := body.(VerifiedArchiveRequest); ok {
+			response, err = c.httpDoJSON(requestCtx, http.MethodPatch, "/internal/agent/sessions/"+url.PathEscape(params["sid"]), nil, input)
+			break
+		}
 		input, ok := body.(UpdateSessionRequest)
 		if !ok {
 			err = fmt.Errorf("invalid Agent request body for %s", operation)
@@ -186,16 +219,15 @@ func (c *RuntimeClient) Request(ctx context.Context, operation string, params ma
 			err = fmt.Errorf("invalid Agent request body for %s", operation)
 			break
 		}
-		response, err = c.httpDoJSON(requestCtx, http.MethodPost, fmt.Sprintf("/internal/agent/sessions/%s/runs/%s/interaction", url.PathEscape(params["sid"]), url.PathEscape(params["rid"])), nil, map[string]any{
-			"actor_id":       actor,
-			"org_id":         query.Get("org_id"),
-			"scope_id":       query.Get("scope_id"),
-			"project_id":     project,
-			"interaction_id": in.InteractionID.String(),
-			"decision_id":    in.DecisionID.String(),
-			"action":         in.Action,
-			"answer":         in.Answer,
-			"omit_step_ids":  append([]string{}, in.OmitStepIDs...),
+		response, err = c.httpDoJSON(requestCtx, http.MethodPost, fmt.Sprintf("/internal/agent/sessions/%s/runs/%s/interaction", url.PathEscape(params["sid"]), url.PathEscape(params["rid"])), nil, struct {
+			InteractionAnswer
+			ActorID   string `json:"actor_id"`
+			OrgID     string `json:"org_id"`
+			ScopeID   string `json:"scope_id"`
+			ProjectID string `json:"project_id"`
+		}{
+			InteractionAnswer: in,
+			ActorID:           actor, OrgID: query.Get("org_id"), ScopeID: query.Get("scope_id"), ProjectID: project,
 		})
 	case "listAgentMemoryPreferences":
 		response, err = c.httpDoJSON(requestCtx, http.MethodGet, "/internal/agent/memory/preferences", query, nil)

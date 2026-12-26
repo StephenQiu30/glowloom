@@ -104,6 +104,8 @@ const { RequestError, setCreationScope } =
   require("@/lib/request") as typeof import("@/lib/request");
 const { RichGeneration } =
   require("@/components/generation/rich-generation") as typeof import("@/components/generation/rich-generation");
+const { draftRequest } =
+  require("@/components/generation/draft-save") as typeof import("@/components/generation/draft-save");
 const { emptyPromptDraft } =
   require("@/components/generation/prompt-document") as typeof import("@/components/generation/prompt-document");
 const { mediaBinding } =
@@ -3170,5 +3172,73 @@ it.each(["ready", "wrong-revision", "unavailable", "incomplete"] as const)(
       cleanup();
       setCreationScope(null);
     }
+  },
+);
+
+it.each([false, true])(
+  "时间线恢复完整草稿，只有重新生成才请求一次报价，等待本人确认 review=%s",
+  async (review) => {
+    const draft = emptyPromptDraft();
+    draft.document.content[0].content = [
+      { type: "text", text: "夕阳下的海面，保持原构图" },
+    ];
+    draft.mode = "text_to_image";
+    draft.modelVersion = version;
+    draft.params = { output_count: 1 };
+    api.preferences.mockResolvedValue({
+      prompt_suffix: "不应重复",
+      theme: "system",
+      revision: "1",
+    });
+    const reuse = {
+      id,
+      project_id: project.id,
+      status: "completed" as const,
+      capability: "image.generate",
+      requested_by_me: true,
+      editor_draft: draftRequest(draft),
+      inputs: [],
+      outputs: [],
+    };
+    render(
+      <RichGeneration
+        projectID={project.id}
+        seed={{
+          project,
+          capability: "image",
+          creationType: "image",
+          prompt: "",
+          reuse,
+        }}
+        presentation="conversation"
+        reviewReuse={review}
+        settledOperations={new Set()}
+      />,
+    );
+    if (review) {
+      expect(
+        await screen.findByRole("dialog", { name: "确认生成" }),
+      ).toBeTruthy();
+      expect(api.quote).toHaveBeenCalledTimes(1);
+      expect(api.quote.mock.calls[0][1]).toMatchObject({
+        force_regenerate: true,
+        input_source: { kind: "prompt_draft", draft_id: id },
+      });
+    } else {
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: "检查费用" })).toHaveProperty(
+          "disabled",
+          false,
+        ),
+      );
+      expect(api.quote).not.toHaveBeenCalled();
+    }
+    expect(api.create.mock.calls[0][1].draft).toMatchObject({
+      document: draft.document,
+      modelVersion: version,
+      mode: draft.mode,
+      params: draft.params,
+    });
+    expect(api.confirm).not.toHaveBeenCalled();
   },
 );

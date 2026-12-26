@@ -1,3 +1,4 @@
+import {z} from 'zod';
 import type {
   Prisma,
   PrismaClient,
@@ -14,12 +15,44 @@ import {
 } from './run-transition.policy.js';
 import {asRecord, sessionScope} from './session-data.helper.js';
 import type {
+  ConversationPage,
   Identity,
   PublicMessageView,
   RunEvent,
   RunView,
   SessionView,
 } from './session.types.js';
+
+function visibleScope(identity: Identity) {
+  return {...sessionScope(identity), archivedAt: null};
+}
+
+function requireCursorId(value: string) {
+  if (!z.uuid().safeParse(value).success)
+    throw new AgentError('invalid_cursor', 'Invalid history cursor');
+  return value;
+}
+
+function messageBoundary(
+  cursor: string,
+  inclusive: boolean,
+): Prisma.ServicePublicMessageWhereInput {
+  const parts = /^(0|[1-9]\d{0,18}):(0|[1-9]\d{0,9})$/.exec(cursor);
+  if (!parts || Number(parts[2]) > 2147483647)
+    throw new AgentError('invalid_cursor', 'Invalid message cursor');
+  const seq = cursorSequence(parts[1] + ':0');
+  const part = Number(parts[2]);
+  return {
+    OR: [
+      {seq: {lt: seq}},
+      {seq, partIndex: inclusive ? {lte: part} : {lt: part}},
+    ],
+  };
+}
+
+function messageCursor(row: ServicePublicMessage) {
+  return String(row.seq) + ':' + row.partIndex;
+}
 
 function cursorSequence(cursor: string): bigint {
   const sequence = /^(0|[1-9]\d{0,18}):0$/.exec(cursor)?.[1];
@@ -74,6 +107,7 @@ function submissionSummary(
     session_id: row.sessionId,
     submission_id: row.submissionId,
     accepted_revision: Number(row.acceptedRevision),
+    execution_revision: Number(row.acceptedRevision),
     status: row.status,
     ...(row.errorCode
       ? {error_code: row.errorCode, failure: {code: row.errorCode}}
@@ -95,15 +129,35 @@ export class SessionViewRepository {
   async listSessions(
     identity: Identity,
     limit = 20,
+    cursor?: string,
   ): Promise<{items: SessionView[]; next_cursor?: string}> {
     const safeLimit = Math.min(Math.max(limit, 1), 50);
+    const where = visibleScope(identity);
+    if (
+      cursor &&
+      !(await this.db.serviceSession.findFirst({
+        where: {...where, id: requireCursorId(cursor)},
+        select: {id: true},
+      }))
+    ) {
+      throw new AgentError('invalid_cursor', 'Invalid session cursor');
+    }
     const rows = await this.db.serviceSession.findMany({
-      where: sessionScope(identity),
-      orderBy: [{createdAt: 'desc'}, {id: 'desc'}],
-      take: safeLimit,
+      where,
+      orderBy: [
+        {pinned: 'desc'},
+        {lastInputAt: {sort: 'desc', nulls: 'last'}},
+        {createdAt: 'desc'},
+        {id: 'desc'},
+      ],
+      ...(cursor ? {cursor: {id: cursor}, skip: 1} : {}),
+      take: safeLimit + 1,
     });
-
-    return {items: rows.map(toSessionView)};
+    const page = rows.slice(0, safeLimit);
+    return {
+      items: page.map(toSessionView),
+      ...(rows.length > safeLimit ? {next_cursor: page.at(-1)!.id} : {}),
+    };
   }
 
   async getSession(
@@ -113,7 +167,7 @@ export class SessionViewRepository {
     const row = await this.db.serviceSession.findFirst({
       where: {
         id: sessionId,
-        ...sessionScope(identity),
+        ...visibleScope(identity),
       },
     });
 
@@ -137,7 +191,7 @@ export class SessionViewRepository {
   // Page reads need the same scope gate, without loading unrelated events, messages or approval data.
   private async requireRunStatus(identity: Identity, runId: string) {
     const row = await this.db.serviceRun.findFirst({
-      where: {id: runId, session: sessionScope(identity)},
+      where: {id: runId, session: visibleScope(identity)},
       select: {status: true},
     });
     if (!row) throw new AgentError('run_not_found', 'Run not found');
@@ -149,7 +203,7 @@ export class SessionViewRepository {
       select: runViewFields,
       where: {
         id: runId,
-        session: sessionScope(identity),
+        session: visibleScope(identity),
       },
     });
     if (!run) {
@@ -158,34 +212,124 @@ export class SessionViewRepository {
     return this.buildRunView(run);
   }
 
+  // A single two-source keyset lets PostgreSQL keep sub-millisecond receipt
+  // order. Cursors resolve only inside this actor's live conversation.
+  private async timeline(
+    identity: Identity,
+    sessionId: string,
+    limit: number,
+    cursor?: string,
+  ) {
+    const scope = visibleScope(identity);
+    const after = cursor ? requireCursorId(cursor) : null;
+    const rows = await this.db.$queryRaw<
+      Array<{id: string; kind: string; at: Date; valid: boolean}>
+    >`
+      WITH owner AS (
+        SELECT id FROM agent.service_sessions WHERE id=${sessionId}::uuid AND archived_at IS NULL
+          AND actor_id=${scope.actorId}::uuid AND org_id=${scope.orgId}::uuid
+          AND scope_id=${scope.scopeId}::uuid AND project_id=${scope.projectId}::uuid
+      ), entries AS NOT MATERIALIZED (
+        SELECT r.id, 'agent'::text AS kind, r.created_at AS at
+        FROM agent.service_runs r JOIN owner ON owner.id=r.session_id
+        UNION ALL
+        SELECT o.operation_id, o.creation_type, o.accepted_at
+        FROM agent.service_session_operations o JOIN owner ON owner.id=o.session_id
+      ), anchor AS (
+        SELECT at,id FROM entries WHERE id=${after}::uuid
+      )
+      SELECT e.id,e.kind,e.at,TRUE AS valid FROM entries e
+      WHERE ${after}::uuid IS NULL OR (e.at,e.id)<(SELECT at,id FROM anchor)
+      UNION ALL
+      SELECT NULL,NULL,NULL,FALSE WHERE ${after}::uuid IS NOT NULL AND NOT EXISTS (SELECT 1 FROM anchor)
+      ORDER BY at DESC,id DESC LIMIT ${limit + 1}`;
+    if (rows[0]?.valid === false)
+      throw new AgentError('invalid_cursor', 'Invalid timeline cursor');
+    return rows.map(row => ({
+      id: row.id,
+      kind: row.kind,
+      created_at: row.at.toISOString(),
+    }));
+  }
+
+  // Internal, owner-scoped projection for settlement checks before archive.
+  async listOperationIds(
+    identity: Identity,
+    sessionId: string,
+    cursor?: string,
+  ) {
+    const page = await this.db.serviceSessionOperation.findMany({
+      select: {operationId: true},
+      where: {
+        sessionId,
+        session: visibleScope(identity),
+        ...(cursor ? {operationId: {gt: requireCursorId(cursor)}} : {}),
+      },
+      orderBy: {operationId: 'asc'},
+      take: 101,
+    });
+    const items = page.slice(0, 100).map(r => r.operationId);
+    return {items, ...(page.length > 100 ? {next_cursor: items[99]!} : {})};
+  }
+
   async listRuns(
     identity: Identity,
     sessionId: string,
     limit = 20,
-  ): Promise<{items: Array<Record<string, unknown>>; next_cursor?: string}> {
+    cursor?: string,
+    includeOperations = false,
+  ): Promise<ConversationPage> {
     const safeLimit = Math.min(Math.max(limit, 1), 50);
+    const where = {sessionId, session: visibleScope(identity)};
+    const timeline = includeOperations
+      ? await this.timeline(identity, sessionId, safeLimit, cursor)
+      : undefined;
+    if (
+      !timeline &&
+      cursor &&
+      !(await this.db.serviceRun.findFirst({
+        where: {...where, id: requireCursorId(cursor)},
+        select: {id: true},
+      }))
+    ) {
+      throw new AgentError('invalid_cursor', 'Invalid run cursor');
+    }
+    const entries = timeline?.slice(0, safeLimit).reverse();
+    const ids = entries
+      ?.filter(item => item.kind === 'agent')
+      .map(item => item.id);
     const rows = await this.db.serviceRun.findMany({
-      where: {
-        sessionId,
-        session: sessionScope(identity),
-      },
+      where: {...where, ...(ids ? {id: {in: ids}} : {})},
       select: {
         ...submissionFields,
-        goal: true,
+        input: true,
         createdAt: true,
         retryOfRunId: true,
       },
-      orderBy: {acceptedRevision: 'desc'},
-      take: safeLimit,
+      orderBy: [{acceptedRevision: 'desc'}, {id: 'desc'}],
+      ...(!timeline && cursor ? {cursor: {id: cursor}, skip: 1} : {}),
+      take: safeLimit + 1,
     });
-
+    const page = rows.slice(0, safeLimit).reverse();
+    const boundary = timeline ?? rows;
     return {
-      items: rows.map(r => ({
-        ...submissionSummary(r),
-        goal: r.goal,
-        created_at: r.createdAt.toISOString(),
-        ...(r.retryOfRunId ? {retry_of_run_id: r.retryOfRunId} : {}),
-      })),
+      items: page.map(r => {
+        // The compiled goal can contain resolved references and private context.
+        const plain = asRecord(r.input).plain_text;
+        return {
+          ...submissionSummary(r),
+          input_excerpt:
+            typeof plain === 'string'
+              ? Array.from(plain).slice(0, 160).join('')
+              : '',
+          created_at: r.createdAt.toISOString(),
+          ...(r.retryOfRunId ? {retry_of_run_id: r.retryOfRunId} : {}),
+        };
+      }),
+      ...(entries ? {timeline: entries} : {}),
+      ...(boundary.length > safeLimit
+        ? {next_cursor: boundary[safeLimit - 1]!.id}
+        : {}),
     };
   }
 
@@ -199,7 +343,7 @@ export class SessionViewRepository {
       where: {
         sessionId,
         requestId,
-        session: sessionScope(identity),
+        session: visibleScope(identity),
       },
     });
 
@@ -217,7 +361,7 @@ export class SessionViewRepository {
       select: submissionFields,
       where: {
         sessionId,
-        session: sessionScope(identity),
+        session: visibleScope(identity),
       },
       orderBy: {acceptedRevision: 'desc'},
     });
@@ -262,25 +406,35 @@ export class SessionViewRepository {
     through: string;
   }> {
     await this.requireRunStatus(identity, runId);
+    return this.messagePage(runId, limit, before, through);
+  }
+
+  private async messagePage(
+    runId: string,
+    limit: number,
+    before?: string,
+    through?: string,
+  ): Promise<RunView['messages_page']> {
     const safeLimit = Math.min(Math.max(limit, 1), 100);
-
-    const seqFilter: Prisma.BigIntFilter = {};
-    if (before) seqFilter.lt = cursorSequence(before);
-    if (through) seqFilter.lte = cursorSequence(through);
-
     const rows = await this.db.servicePublicMessage.findMany({
       where: {
         runId,
-        ...(before || through ? {seq: seqFilter} : {}),
+        AND: [
+          ...(before ? [messageBoundary(before, false)] : []),
+          ...(through ? [messageBoundary(through, true)] : []),
+        ],
       },
       orderBy: [{seq: 'desc'}, {partIndex: 'desc'}],
-      take: safeLimit,
+      take: safeLimit + 1,
     });
-
-    const items = rows.reverse().map(publicMessage);
-
-    const watermark = through ?? items.at(-1)?.sequence ?? '0:0';
-    return {items, through: watermark};
+    const page = rows.slice(0, safeLimit).reverse();
+    return {
+      items: page.map(publicMessage),
+      through: through ?? (rows[0] ? messageCursor(rows[0]) : '0:0'),
+      ...(rows.length > safeLimit
+        ? {next_cursor: messageCursor(page[0]!)}
+        : {}),
+    };
   }
 
   async getMessage(
@@ -289,14 +443,23 @@ export class SessionViewRepository {
     messageId: string,
   ): Promise<PublicMessageView> {
     await this.requireRunStatus(identity, runId);
-    const row = await this.db.servicePublicMessage.findFirst({
+    const parts = await this.db.servicePublicMessage.findMany({
       where: {runId, messageId},
+      orderBy: [{partIndex: 'asc'}, {seq: 'asc'}],
     });
-
-    if (!row) {
+    const first = parts[0];
+    if (
+      !first ||
+      parts.some(
+        (part, index) => part.kind !== first.kind || part.partIndex !== index,
+      )
+    ) {
       throw new AgentError('message_not_found', 'Message not found');
     }
-    return publicMessage(row);
+    return {
+      ...publicMessage(first),
+      content: parts.map(p => p.content).join(''),
+    };
   }
 
   async listRunEventsAfter(
@@ -333,11 +496,7 @@ export class SessionViewRepository {
         orderBy: {seq: 'desc'},
         take: 100,
       }),
-      this.db.servicePublicMessage.findMany({
-        where: {runId: row.id},
-        orderBy: {seq: 'asc'},
-        take: 50,
-      }),
+      this.messagePage(row.id, 50),
 
       row.status === 'waiting_approval' &&
       row.workflowRunId === approvalWorkflowId(row.id)
@@ -364,7 +523,18 @@ export class SessionViewRepository {
             seq: {lt: events[0]!.seq},
             OR: [
               {eventType: {startsWith: 'run.input.'}},
-              {eventType: {in: ['context.usage', 'web.sources']}},
+              {
+                eventType: {
+                  in: [
+                    'context.usage',
+                    'web.sources',
+                    'interaction.requested',
+                    'interaction.resolved',
+                    'run.accepted',
+                    'approval.required',
+                  ],
+                },
+              },
             ],
           },
           orderBy: {seq: 'asc'},
@@ -396,10 +566,7 @@ export class SessionViewRepository {
           : {}),
       },
       snapshot_cursor: `${lastSeq}:0`,
-      messages_page: {
-        items: messages.map(publicMessage),
-        through: `${messages.at(-1)?.seq ?? '0'}:0`,
-      },
+      messages_page: messages,
       events: events.map(e => ({
         event_type: e.eventType,
         payload: asRecord(e.payload),

@@ -410,6 +410,16 @@ declare namespace API {
     skill?: string;
   };
 
+  type attachAgentOperationParams = {
+    /** 项目UUID */
+    pid: string;
+  };
+
+  type AttachOperationInput = {
+    operation_id: string;
+    session_id?: string;
+  };
+
   type AttemptRecord = {
     attempt_no?: number;
     channel_id?: string;
@@ -1324,6 +1334,12 @@ declare namespace API {
     request_decision?: Decision;
     request_delivery_status?: string;
     request_receipt?: AppliedReceipt;
+  };
+
+  type ConversationEntry = {
+    created_at: string;
+    id: string;
+    kind: "agent" | "image" | "video" | "audio" | "music" | "avatar" | "motion";
   };
 
   type correctAdminCreditSettlementParams = {
@@ -4713,6 +4729,8 @@ declare namespace API {
     limit?: number;
     /** 历史游标 */
     cursor?: string;
+    /** 包含已受理的直接生成记录 */
+    include_operations?: boolean;
   };
 
   type listAgentSessionsParams = {
@@ -7942,6 +7960,7 @@ declare namespace API {
   type RunPage = {
     items: RunSummary[];
     next_cursor?: string;
+    timeline?: ConversationEntry[];
   };
 
   type RunReview = {

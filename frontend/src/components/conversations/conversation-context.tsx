@@ -14,6 +14,7 @@ import {
   emptyPromptDraft,
   type PromptDraft,
 } from "@/components/generation/prompt-document";
+import type { CreationType } from "@/components/generation/creation-types";
 import type { MediaPreferences } from "./conversation-media-preferences";
 import { draftText } from "./conversation-state";
 export interface ConversationSkillPin {
@@ -29,9 +30,16 @@ export interface ConversationSettings {
   mediaPreferences?: MediaPreferences;
   skills: ConversationSkillPin[];
 }
+export interface DirectEditor {
+  draftID: string;
+  operationID: string;
+  type: Exclude<CreationType, "agent">;
+}
 interface ConversationContextValue {
   ownerKey: string;
   listRevision: number;
+  rememberEditor: (key: string, editor: DirectEditor) => void;
+  readEditor: (key: string) => DirectEditor | undefined;
   changed: () => void;
   readDraft: (key: string) => PromptDraft | undefined;
   saveDraft: (key: string, draft: PromptDraft) => void;
@@ -59,6 +67,7 @@ export function ConversationProvider({ children }: { children: ReactNode }) {
     owner: ownerKey,
     drafts: new Map<string, PromptDraft>(),
     settings: new Map<string, ConversationSettings>(),
+    editors: new Map<string, DirectEditor>(),
   });
   useEffect(() => {
     if (memory.current.owner === ownerKey) return;
@@ -70,13 +79,26 @@ export function ConversationProvider({ children }: { children: ReactNode }) {
           ]),
         )
       : new Map<string, PromptDraft>();
-    memory.current = { owner: ownerKey, drafts, settings: new Map() };
+    memory.current = {
+      owner: ownerKey,
+      drafts,
+      settings: new Map(),
+      editors: new Map(),
+    };
   }, [ownerKey]);
   const value = useMemo<ConversationContextValue>(
     () => ({
       ownerKey,
       listRevision: revision,
       changed: () => setRevision((n) => n + 1),
+      rememberEditor: (key, editor) => {
+        if (memory.current.owner === ownerKey)
+          memory.current.editors.set(key, editor);
+      },
+      readEditor: (key) =>
+        memory.current.owner === ownerKey
+          ? memory.current.editors.get(key)
+          : undefined,
       readDraft: (key) => {
         const draft = memory.current.drafts.get(key);
         if (!draft) return;

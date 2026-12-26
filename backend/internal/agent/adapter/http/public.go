@@ -54,6 +54,8 @@ type PublicHandler struct {
 	controls               app.ControlStatusReader
 	inputs                 app.ConversationInputFreezer
 	storyboardTargets      func(context.Context, identity.Principal, uuid.UUID, uuid.UUID, string) ([]app.StoryboardTarget, error)
+	operationsSettled      func(context.Context, domain.Scope, []uuid.UUID) (bool, error)
+	operationReceipt       func(context.Context, domain.Scope, uuid.UUID) (app.ConversationOperation, error)
 	history                app.ConversationHistoryReader
 	unresolved             app.UnresolvedConversationReader
 	projectMemory          func(context.Context, uuid.UUID) (any, string, error)
@@ -162,6 +164,7 @@ func (h *PublicHandler) Register(g *gin.RouterGroup) {
 	g.POST("/projects/:pid/agent/sessions/:sid/runs/:rid/shot-fields/:proposal", h.DecideShotField)
 	g.GET("/projects/:pid/agent/sessions", h.List)
 	g.POST("/projects/:pid/agent/sessions", h.Create)
+	g.POST("/projects/:pid/agent/conversation-operations", h.AttachOperation)
 	g.GET("/projects/:pid/agent/sessions/:sid", h.Read)
 	g.PATCH("/projects/:pid/agent/sessions/:sid", h.Update)
 	g.POST("/projects/:pid/agent/sessions/:sid/runs", h.Start)
@@ -253,6 +256,12 @@ func (h *PublicHandler) proxy(c *gin.Context, operation string, scope domain.Sco
 		params["prefId"] = parsed.String()
 	}
 	query := scopeQuery(scope)
+	if operation == "listAgentRuns" && c.Query("include_operations") == "true" {
+		query.Set("include_operations", "true")
+	}
+	if request, ok := body.(runtimeclient.AttachOperationRequest); ok {
+		params["sid"] = request.SessionID
+	}
 	if operation == "deleteAgentMemoryPreference" {
 		if raw, found := c.GetQueryArray("expected_updated_at"); found {
 			if len(raw) != 1 || !validPreferenceTime(raw[0]) {
@@ -279,6 +288,27 @@ func (h *PublicHandler) proxy(c *gin.Context, operation string, scope domain.Sco
 		send(c, nil, domain.ErrUnavailable)
 		return
 	}
+	if response.StatusCode == stdhttp.StatusConflict {
+		// The runtime's string error field is internal. Use the same public
+		// problem codes as the business-side check, including a concurrent insert.
+		var failure struct {
+			Error string `json:"error"`
+		}
+		if json.Unmarshal(data, &failure) == nil {
+			switch failure.Error {
+			case "run_already_active":
+				if operation == "updateAgentSession" {
+					httpapi.WriteProblem(c, stdhttp.StatusConflict, "session_has_active_run", nil)
+				} else {
+					send(c, nil, domain.ErrConflict)
+				}
+				return
+			case "revision_conflict", "idempotency_conflict":
+				send(c, nil, domain.ErrConflict)
+				return
+			}
+		}
+	}
 	if response.StatusCode >= 200 && response.StatusCode < 300 && h.evidenceCurrent != nil {
 		data, err = h.filterEvidenceHistory(c.Request.Context(), operation, scope, params, data)
 		if err != nil {
@@ -286,7 +316,7 @@ func (h *PublicHandler) proxy(c *gin.Context, operation string, scope domain.Sco
 			return
 		}
 	}
-	if response.StatusCode >= 200 && response.StatusCode < 300 && (operation == "getAgentSession" || operation == "createAgentSession" || operation == "updateAgentSession") {
+	if response.StatusCode >= 200 && response.StatusCode < 300 && (operation == "getAgentSession" || operation == "createAgentSession" || operation == "updateAgentSession" || operation == "attachAgentOperation") {
 		var session runtimeclient.SessionView
 		if json.Unmarshal(data, &session) != nil || session.ActorId != scope.ActorID.String() || session.OrgId != scope.OrgID.String() || session.ScopeId != scope.ScopeID.String() || session.ProjectId != scope.ProjectID.String() || (params["sid"] != "" && session.Id != params["sid"]) {
 			send(c, nil, domain.ErrNotFound)
@@ -547,11 +577,31 @@ func (h *PublicHandler) Update(c *gin.Context) {
 		send(c, nil, domain.ErrInvalid)
 		return
 	}
-	h.proxy(c, "updateAgentSession", scope, runtimeclient.UpdateSessionRequest{
+	request := runtimeclient.UpdateSessionRequest{
 		ActorId: scope.ActorID.String(), OrgId: scope.OrgID.String(),
 		ScopeId: scope.ScopeID.String(), ProjectId: scope.ProjectID.String(),
 		Action: runtimeclient.UpdateSessionRequestAction(input.Action), Title: input.Title,
-	})
+	}
+	if input.Action == "delete" {
+		sid, valid := httpapi.PathUUID(c, "sid")
+		if !valid {
+			return
+		}
+		count, err := h.checkArchive(c.Request.Context(), identityhttp.Principal(c), scope, sid)
+		if errors.Is(err, domain.ErrConflict) {
+			httpapi.WriteProblem(c, stdhttp.StatusConflict, "session_has_active_run", nil)
+			return
+		}
+		if err != nil {
+			send(c, nil, err)
+			return
+		}
+		if count > 0 {
+			h.proxy(c, "updateAgentSession", scope, runtimeclient.VerifiedArchiveRequest{UpdateSessionRequest: request, VerifiedOperationCount: count})
+			return
+		}
+	}
+	h.proxy(c, "updateAgentSession", scope, request)
 }
 
 // StartRequest contains the full draft, model manifest and expected execution revision.

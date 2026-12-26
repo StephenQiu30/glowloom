@@ -76,6 +76,8 @@ import type {SkillRegistry} from '../skill/skill-definition.loader.js';
 import type {SessionStore} from './session.repository.js';
 import type {
   AgentApplication,
+  AttachOperationInput,
+  ConversationPage,
   ApplyDecisionInput,
   CreateSessionInput,
   Identity,
@@ -339,8 +341,9 @@ export class SessionService implements AgentApplication {
   listSessions(
     identity: Identity,
     limit?: number,
+    cursor?: string,
   ): Promise<{items: SessionView[]; next_cursor?: string}> {
-    return this.options.store.views.listSessions(identity, limit);
+    return this.options.store.views.listSessions(identity, limit, cursor);
   }
 
   async getSession(
@@ -484,16 +487,37 @@ export class SessionService implements AgentApplication {
       session_id: input.sessionId,
       submission_id: admitted.submissionId,
       accepted_revision: admitted.acceptedRevision,
+      execution_revision: admitted.acceptedRevision,
       status: admitted.status,
     };
+  }
+
+  listOperationIds(identity: Identity, sessionId: string, cursor?: string) {
+    return this.options.store.views.listOperationIds(
+      identity,
+      sessionId,
+      cursor,
+    );
+  }
+
+  attachOperation(input: AttachOperationInput): Promise<SessionView> {
+    return this.options.store.attachOperation(input);
   }
 
   listRuns(
     identity: Identity,
     sessionId: string,
     limit?: number,
-  ): Promise<{items: Array<Record<string, unknown>>; next_cursor?: string}> {
-    return this.options.store.views.listRuns(identity, sessionId, limit);
+    cursor?: string,
+    includeOperations?: boolean,
+  ): Promise<ConversationPage> {
+    return this.options.store.views.listRuns(
+      identity,
+      sessionId,
+      limit,
+      cursor,
+      includeOperations,
+    );
   }
 
   private get preferences() {

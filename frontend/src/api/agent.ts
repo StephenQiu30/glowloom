@@ -48,6 +48,28 @@ export async function bindCharacterImage(
   );
 }
 
+/** 将本人已受理的直接生成任务关联至对话 POST /api/projects/${param0}/agent/conversation-operations */
+export async function attachAgentOperation(
+  // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
+  params: API.attachAgentOperationParams,
+  body: API.AttachOperationInput,
+  options?: RequestOptions,
+) {
+  const { pid: param0, ...queryParams } = params;
+  return request<API.SessionView>(
+    `/api/projects/${param0}/agent/conversation-operations`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      params: { ...queryParams },
+      data: body,
+      ...(options || {}),
+    },
+  );
+}
+
 /** 读取整集分场与跨场设定 GET /api/projects/${param0}/agent/episodes/${param1}/production */
 export async function getAgentEpisodeProduction(
   // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)

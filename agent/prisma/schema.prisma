@@ -21,21 +21,22 @@ model SkillRevision {
 }
 
 model ServiceSession {
-  id                String           @id @db.Uuid
-  actorId           String           @map("actor_id") @db.Uuid
-  orgId             String           @map("org_id") @db.Uuid
-  scopeId           String           @map("scope_id") @db.Uuid
-  projectId         String           @map("project_id") @db.Uuid
-  canvasId          String?          @map("canvas_id") @db.Uuid
+  id                String                    @id @db.Uuid
+  actorId           String                    @map("actor_id") @db.Uuid
+  orgId             String                    @map("org_id") @db.Uuid
+  scopeId           String                    @map("scope_id") @db.Uuid
+  projectId         String                    @map("project_id") @db.Uuid
+  canvasId          String?                   @map("canvas_id") @db.Uuid
   title             String
-  requestId         String           @map("request_id") @db.Uuid
-  contentHash       String           @map("content_hash")
-  executionRevision BigInt           @default(0) @map("execution_revision")
-  createdAt         DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
-  lastInputAt       DateTime?        @map("last_input_at") @db.Timestamptz(6)
-  pinned            Boolean          @default(false)
-  archivedAt        DateTime?        @map("archived_at") @db.Timestamptz(6)
+  requestId         String                    @map("request_id") @db.Uuid
+  contentHash       String                    @map("content_hash")
+  executionRevision BigInt                    @default(0) @map("execution_revision")
+  createdAt         DateTime                  @default(now()) @map("created_at") @db.Timestamptz(6)
+  lastInputAt       DateTime?                 @map("last_input_at") @db.Timestamptz(6)
+  pinned            Boolean                   @default(false)
+  archivedAt        DateTime?                 @map("archived_at") @db.Timestamptz(6)
   runs              ServiceRun[]
+  operations        ServiceSessionOperation[]
   contextSummaries  ContextSummary[]
   contextManifests  ContextManifest[]
   interrupts        AgentInterrupt[]
@@ -44,6 +45,18 @@ model ServiceSession {
   @@index([actorId, projectId, createdAt(sort: Desc), id], map: "service_sessions_owner")
   @@index([actorId, projectId, lastInputAt(sort: Desc), id], map: "service_sessions_input")
   @@map("service_sessions")
+  @@schema("agent")
+}
+
+model ServiceSessionOperation {
+  operationId  String         @id @map("operation_id") @db.Uuid
+  sessionId    String         @map("session_id") @db.Uuid
+  creationType String         @map("creation_type")
+  acceptedAt   DateTime       @map("accepted_at") @db.Timestamptz(6)
+  session      ServiceSession @relation(fields: [sessionId], references: [id])
+
+  @@index([sessionId, acceptedAt(sort: Desc), operationId(sort: Desc)], map: "service_session_operations_history")
+  @@map("service_session_operations")
   @@schema("agent")
 }
 
@@ -89,6 +102,7 @@ model ServiceRun {
 
   @@unique([sessionId, requestId])
   @@index([sessionId, acceptedRevision(sort: Desc), id], map: "service_runs_history")
+  @@index([sessionId, createdAt(sort: Desc), id(sort: Desc)], map: "service_runs_chronology")
   @@map("service_runs")
   @@schema("agent")
 }

@@ -2,7 +2,14 @@
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { cn } from "cn";
-import { ChevronDown, FileText, PencilLine, RotateCw } from "lucide-react";
+import {
+  ChevronDown,
+  FileText,
+  Info,
+  PencilLine,
+  RefreshCw,
+  RotateCw,
+} from "lucide-react";
 import { saveAs } from "file-saver";
 import {
   cancelOperation,
@@ -21,7 +28,7 @@ import { ProjectMediaPreview } from "@/components/media/project-media";
 import { Alert, AlertAction, AlertDescription } from "@/components/ui/alert";
 import { GenerationLoader } from "@/components/ui/assistant-ui/elements/loading-state";
 import { ErrorState } from "@/components/ui/assistant-ui/elements/error-state";
-import { ChatPanelUserMessage } from "@/components/ui/assistant-ui/elements/chat-panel";
+
 import { Button } from "@/components/ui/button";
 import {
   Collapsible,
@@ -87,6 +94,8 @@ type TaskDetailProps = {
   ) => Promise<void>;
   onAdoptText?: (operationID: string, outputID: string) => Promise<void> | void;
   onReuse?: (task: Task) => void;
+  onRegenerate?: (task: Task) => void;
+  onHistoryPrompt?: (id: string, prompt: string | null) => void;
   outputID?: string;
   presentation?:
     "default" | "asset" | "inline" | "workspace" | "conversation" | "quote";
@@ -111,6 +120,8 @@ function ScopedTaskDetail({
   onAdoptText,
   onReference,
   onReuse,
+  onRegenerate,
+  onHistoryPrompt,
   outputID,
   presentation = "default",
   resultActions = false,
@@ -260,7 +271,8 @@ function ScopedTaskDetail({
           projectID,
         );
         if (c.signal.aborted) return;
-        if (t.id !== id) throw new RequestError("invalid_receipt");
+        if (t.id !== id || (onHistoryPrompt && !t.requested_by_me))
+          throw new RequestError("invalid_receipt");
         if (presentation === "quote") {
           const remaining = Date.parse(t.quote_expires_at ?? "") - Date.now();
           const expire = () => {
@@ -295,7 +307,8 @@ function ScopedTaskDetail({
         }
         setTask(t);
         setFailure({ scope: `${projectID}/${id}`, message: "" });
-        if (generationSettled(t)) onSettled?.(id);
+        if (generationSettled(t) && !t.billing_outcome?.reconciliation_required)
+          onSettled?.(id);
         if (presentation === "asset") setAssetDenied(false);
         if (presentation === "asset")
           onAvailabilityChange?.(
@@ -320,6 +333,12 @@ function ScopedTaskDetail({
             inThread &&
             e instanceof RequestError &&
             [401, 403, 404].includes(e.status)
+          )
+            setTask(null);
+          if (
+            onHistoryPrompt &&
+            e instanceof RequestError &&
+            e.code === "invalid_receipt"
           )
             setTask(null);
           if (presentation === "quote") onAvailabilityChange?.(false);
@@ -352,6 +371,7 @@ function ScopedTaskDetail({
     presentation,
     inThread,
     onSettled,
+    onHistoryPrompt,
     onAvailabilityChange,
     expectedQuoteMicros,
     expectedAuthorizedMicros,
@@ -433,6 +453,9 @@ function ScopedTaskDetail({
     ?.filter((input) => input.role === "prompt" && input.text)
     .map((input) => input.text)
     .join("\n");
+  useEffect(() => {
+    if (task || error) onHistoryPrompt?.(id, task ? (prompt ?? "") : null);
+  }, [onHistoryPrompt, id, task, error, prompt]);
   const mediaKind = task?.capability?.split(".")[0];
   const visual = mediaKind === "image" || mediaKind === "video";
   const { outputs, numbered, gallery } = useMemo(() => {
@@ -566,14 +589,35 @@ function ScopedTaskDetail({
     onReuse &&
     ["completed", "failed", "cancelled", "expired"].includes(task.status) &&
     task.billing_outcome?.regenerate !== "blocked" ? (
-      <Button variant="ghost" size="sm" onClick={() => onReuse(task)}>
-        <PencilLine data-icon="inline-start" aria-hidden />
-        重新编辑
-      </Button>
+      <>
+        <Button
+          variant={presentation === "workspace" ? "secondary" : "ghost"}
+          size="sm"
+          onClick={() => onReuse(task)}
+        >
+          <PencilLine data-icon="inline-start" aria-hidden />
+          重新编辑
+        </Button>
+        {onRegenerate &&
+          task.requested_by_me &&
+          !task.billing_outcome?.reconciliation_required &&
+          generationSettled(task) && (
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => onRegenerate(task)}
+            >
+              <RefreshCw data-icon="inline-start" aria-hidden />
+              重新生成
+            </Button>
+          )}
+      </>
     ) : null;
   const actionsBelowMedia = inThread && resultActions && outputs.length === 1;
   const feeAction =
-    inThread && task && (task.billing_outcome || task.quote_detail) ? (
+    presentation === "conversation" &&
+    task &&
+    (task.billing_outcome || task.quote_detail) ? (
       <Popover>
         <PopoverTrigger asChild>
           <Button type="button" variant="ghost" size="sm">
@@ -597,6 +641,24 @@ function ScopedTaskDetail({
         </PopoverContent>
       </Popover>
     ) : null;
+  const inMenu = presentation === "workspace" && resultActions;
+  const referenceButton = (o: API.TaskOutput) =>
+    task?.status === "completed" &&
+    onReference &&
+    (o.kind === "image" || o.kind === "video") && (
+      <Button
+        size="sm"
+        variant={inMenu ? "ghost" : "outline"}
+        className="max-md:min-h-11 pointer-coarse:min-h-11"
+        disabled={adopting || referencing}
+        onClick={() => {
+          if (o.kind === "image" || o.kind === "video")
+            void reference(o.media_asset_id!, o.kind, o.media_asset_revision);
+        }}
+      >
+        用作参考
+      </Button>
+    );
   const renderOutput = (o: API.TaskOutput, thumbnail?: ReactNode) =>
     task && (
       <div key={o.id} data-generation-output>
@@ -633,9 +695,13 @@ function ScopedTaskDetail({
               ratio={ratio}
             />
           ) : o.kind === "image" || o.kind === "video" ? (
-            <ResultFrame kind={o.kind} ratio={ratio}>
+            <ResultFrame
+              key={`${o.media_asset_id}/${o.media_asset_revision}`}
+              kind={o.kind}
+              ratio={ratio}
+              fitImage={inThread && outputs.length === 1}
+            >
               <ResultMediaPreview
-                key={o.media_asset_id}
                 kind={o.kind}
                 projectID={projectID}
                 assetID={o.media_asset_id!}
@@ -686,33 +752,23 @@ function ScopedTaskDetail({
               (inThread && (o.kind === "video" || o.kind === "audio"))
             }
             leadingAction={actionsBelowMedia ? editAction : undefined}
-            trailingAction={actionsBelowMedia ? feeAction : undefined}
+            overflow={inMenu}
+            trailingAction={
+              inMenu
+                ? referenceButton(o)
+                : actionsBelowMedia
+                  ? feeAction
+                  : undefined
+            }
           />
         ) : null}
         {task.status === "completed" &&
-          (onAdopt || onReference) &&
+          (onAdopt || (onReference && !inMenu)) &&
           (o.kind === "image" ||
             o.kind === "video" ||
             (onAdopt && o.kind === "audio")) && (
             <div className="flex flex-wrap items-center gap-2">
-              {onReference && (o.kind === "image" || o.kind === "video") && (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="max-md:min-h-11 pointer-coarse:min-h-11"
-                  disabled={adopting || referencing}
-                  onClick={() => {
-                    if (o.kind === "image" || o.kind === "video")
-                      void reference(
-                        o.media_asset_id!,
-                        o.kind,
-                        o.media_asset_revision,
-                      );
-                  }}
-                >
-                  用作参考
-                </Button>
-              )}
+              {!inMenu && referenceButton(o)}
               {onAdopt && (
                 <Button
                   size="sm"
@@ -829,6 +885,12 @@ function ScopedTaskDetail({
     const recoverable = task?.billing_outcome?.delivery_state === "recoverable";
     const uncertain =
       task && ["unknown", "reconciling", "manual"].includes(task.status);
+    const billingPending =
+      presentation === "workspace" &&
+      task &&
+      ["completed", "failed", "cancelled", "expired"].includes(task.status) &&
+      (!generationSettled(task) ||
+        task.billing_outcome?.reconciliation_required);
     const status = task ? generationStatusLabel(task) : "正在读取结果";
     const hasResult =
       outputs.length > 0 ||
@@ -841,28 +903,76 @@ function ScopedTaskDetail({
       error ||
       (recoverable ? "结果可取回" : undefined) ||
       (uncertain ? "结果正在核对" : undefined) ||
+      (billingPending ? "费用仍在核对，请查询原任务。" : undefined) ||
       (task?.failure_code
         ? status || billingFailureMessage(task.failure_code)
         : undefined);
 
     return (
-      <article aria-label="生成任务" className="flex min-w-0 flex-col gap-3">
-        {presentation === "workspace" && prompt && (
-          <ChatPanelUserMessage
-            aria-label="创作提示词"
-            className="max-w-[90%] wrap-anywhere whitespace-pre-wrap"
-          >
-            {prompt}
-          </ChatPanelUserMessage>
+      <article
+        aria-label="生成任务"
+        data-workspace-result={presentation === "workspace" || undefined}
+        className="flex min-w-0 flex-col gap-3"
+      >
+        {presentation === "workspace" && task && (
+          <div className="text-sm leading-6 wrap-anywhere">
+            {prompt && (
+              <span
+                aria-label="创作提示词"
+                className="me-3 whitespace-pre-wrap"
+              >
+                {prompt}
+              </span>
+            )}
+            <span className="text-muted-foreground">{summary.join(" · ")}</span>
+            <Popover>
+              <PopoverTrigger asChild>
+                <Button
+                  variant="link"
+                  size="sm"
+                  className="px-2 text-muted-foreground"
+                >
+                  详细信息
+                  <Info aria-hidden data-icon="inline-end" />
+                </Button>
+              </PopoverTrigger>
+              <PopoverContent
+                align="start"
+                className="max-h-(--radix-popover-content-available-height) space-y-3 overflow-y-auto text-sm"
+              >
+                <p className="font-medium">生成详情</p>
+                {!!summary.length && <p>{summary.join(" · ")}</p>}
+                {task.create_time &&
+                  Number.isFinite(Date.parse(task.create_time)) && (
+                    <p>
+                      提交于{" "}
+                      {new Date(task.create_time).toLocaleString("zh-CN")}
+                    </p>
+                  )}
+                {task.billing_outcome && (
+                  <BillingOutcomeView
+                    outcome={task.billing_outcome}
+                    credits={task.quote_detail?.version === "gateway.v1"}
+                  />
+                )}
+                {task.quote_detail && (
+                  <QuoteCostDetail
+                    amount={task.quote_micros}
+                    detail={task.quote_detail}
+                  />
+                )}
+              </PopoverContent>
+            </Popover>
+          </div>
         )}
-        {(summary.length > 0 ||
-          (presentation === "conversation" && taskName)) && (
-          <p className="text-xs text-muted-foreground">
-            {[presentation === "conversation" && taskName, ...summary]
-              .filter(Boolean)
-              .join(" · ")}
-          </p>
-        )}
+        {presentation === "conversation" &&
+          (summary.length > 0 || taskName) && (
+            <p className="text-xs text-muted-foreground">
+              {[presentation === "conversation" && taskName, ...summary]
+                .filter(Boolean)
+                .join(" · ")}
+            </p>
+          )}
         {error && failure?.read && !recoverable && !uncertain ? (
           <ErrorState
             title="无法读取生成结果"
@@ -873,7 +983,7 @@ function ScopedTaskDetail({
         ) : statusMessage ? (
           <Alert variant={error ? "destructive" : "default"}>
             <AlertDescription>{statusMessage}</AlertDescription>
-            {(error || recoverable || uncertain) && (
+            {(error || recoverable || uncertain || billingPending) && (
               <AlertAction>
                 <Button
                   variant="ghost"

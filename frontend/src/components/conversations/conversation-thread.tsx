@@ -1,4 +1,11 @@
 "use client";
+import { conversationTimeline } from "./conversation-timeline";
+import {
+  noFilter,
+  filterLabel,
+  type ConversationFilter,
+} from "./conversation-filter";
+import type { DirectReuse } from "./conversation-direct-composer";
 import { WebSources } from "./web-sources";
 import { piTranscript, toolSummary } from "./conversation-live";
 import { appendConversationDraft } from "./run-input-composer";
@@ -93,6 +100,13 @@ const evidenceChangedMessage =
 export function ConversationThread({
   conversation: c,
   drama = false,
+  standalone = false,
+  canEditDraft = true,
+  onReuseDraft,
+  filter = noFilter,
+  onClearFilter,
+  onDirectSettled,
+  onEditOperation,
   projectID,
   writable = false,
   onUseReply,
@@ -111,6 +125,13 @@ export function ConversationThread({
 }: {
   conversation: ConversationController;
   drama?: boolean;
+  standalone?: boolean;
+  canEditDraft?: boolean;
+  onReuseDraft?: (draft: ConversationController["draft"]) => void;
+  filter?: ConversationFilter;
+  onClearFilter?: () => void;
+  onDirectSettled?: (id: string) => void;
+  onEditOperation?: (request: DirectReuse) => void;
   projectID: string;
   writable?: boolean;
   onUseReply?: (text: string) => void;
@@ -136,11 +157,41 @@ export function ConversationThread({
   useReplyLabel?: string;
 }) {
   const [notice, setNotice] = useState("");
+  const [prompts, setPrompts] = useState(
+    () => new Map<string, string | null>(),
+  );
+  const onPrompt = useCallback((id: string, text: string | null) => {
+    setPrompts((current) =>
+      current.get(id) === text ? current : new Map(current).set(id, text),
+    );
+  }, []);
+  const { rows, earlier, pending, unavailable, protectedItems } =
+    conversationTimeline(c, filter, prompts);
+  const search = filterLabel(filter);
+  const [reading, setReading] = useState(false);
+  async function readEarlier() {
+    if (reading) return;
+    setReading(true);
+    try {
+      if (earlier.length) await c.loadOlderMessages(earlier[0]);
+      else await c.loadOlderRuns();
+    } finally {
+      setReading(false);
+    }
+  }
   const pendingQuote = useRef<{
     trigger: HTMLButtonElement;
     run: string;
     message: string;
   } | null>(null);
+  function quoteReply(
+    trigger: HTMLButtonElement,
+    run: string,
+    message: string,
+  ) {
+    pendingQuote.current = { trigger, run, message };
+    void c.quoteMessage(run, message);
+  }
   const focusQuote = useEffectEvent(() => onQuoteSelected?.());
   useEffect(() => {
     const pending = pendingQuote.current;
@@ -155,23 +206,99 @@ export function ConversationThread({
   }, [c.quote]);
   return (
     <MessageScrollerProvider autoScroll defaultScrollPosition="end">
+      {search && (
+        <div className="mx-auto flex w-full max-w-[var(--conversation-column,100%)] flex-wrap items-center gap-2 py-1 text-xs text-muted-foreground">
+          <span className="max-w-44 truncate" title={search}>
+            {search}
+          </span>
+          <span role="status">
+            {pending
+              ? "正在搜索…"
+              : unavailable
+                ? "部分记录暂不可读取"
+                : rows.some((row) => row.visible)
+                  ? ""
+                  : c.hasOlderRuns || earlier.length
+                    ? "当前记录无匹配"
+                    : "没有匹配的记录"}
+          </span>
+          {protectedItems && <span>保留处理中和待确认的任务</span>}
+          {!!(c.hasOlderRuns || earlier.length) && (
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={reading}
+              onClick={() => void readEarlier()}
+            >
+              {reading ? "正在读取…" : "搜索更早内容"}
+            </Button>
+          )}
+          <Button size="sm" variant="ghost" onClick={onClearFilter}>
+            清除筛选
+          </Button>
+        </div>
+      )}
       <MessageScroller className="flex-1">
         <MessageScrollerViewport aria-label="对话消息" preserveScrollOnPrepend>
           <MessageScrollerContent
             className={
               drama
                 ? "mx-auto w-full gap-6 px-5 pt-4 pb-6"
-                : "mx-auto w-full max-w-[var(--conversation-column,100%)] gap-6 pt-4 pb-8 sm:gap-8"
+                : standalone
+                  ? "mx-auto w-full max-w-[var(--conversation-column,100%)] gap-6 py-6 sm:gap-10"
+                  : "mx-auto w-full max-w-[var(--conversation-column,100%)] gap-6 pt-4 pb-8 sm:gap-8"
             }
           >
-            {c.hasOlderRuns ? (
+            {c.hasOlderRuns && !search ? (
               <MessageScrollerItem messageId="load-older">
                 <Button variant="ghost" onClick={() => void c.loadOlderRuns()}>
                   加载更早对话
                 </Button>
               </MessageScrollerItem>
             ) : null}
-            {c.summaries.map((summary) => {
+            {rows.map(({ entry, visible, heading, turn }) => {
+              const dateHeading =
+                standalone && heading ? (
+                  <h3 className="mb-6 text-xl leading-8 font-normal sm:text-2xl">
+                    {heading}
+                  </h3>
+                ) : null;
+              if (entry.kind !== "agent") {
+                const type = entry.kind;
+                return (
+                  <MessageScrollerItem
+                    key={"media/" + entry.id}
+                    messageId={"media/" + entry.id}
+                    scrollAnchor={visible}
+                    className={visible ? "" : "hidden"}
+                  >
+                    {dateHeading}
+                    <TaskDetail
+                      id={entry.id}
+                      projectID={projectID}
+                      presentation="workspace"
+                      resultActions
+                      onSettled={onDirectSettled}
+                      onHistoryPrompt={onPrompt}
+                      onReference={onReference}
+                      onReuse={
+                        onEditOperation
+                          ? (task) =>
+                              onEditOperation({ type, task, review: false })
+                          : undefined
+                      }
+                      onRegenerate={
+                        onEditOperation
+                          ? (task) =>
+                              onEditOperation({ type, task, review: true })
+                          : undefined
+                      }
+                    />
+                  </MessageScrollerItem>
+                );
+              }
+              if (!visible) return null;
+              const summary = entry.summary;
               const run = c.runMap[summary.root_run_id];
               if (!run)
                 return (
@@ -282,6 +409,11 @@ export function ConversationThread({
                 state.status === "needs_reconciliation" ||
                 (state.status === "failed" &&
                   c.unresolved.includes(s.root_run_id));
+              const stopped =
+                state.status === "cancelled" &&
+                s.events?.findLast(
+                  (event) => event.event_type === "run.cancelled",
+                )?.payload.action === "stop";
               const status =
                 unknownApproval || needsReconciliation
                   ? "原任务提交结果待核对"
@@ -289,7 +421,9 @@ export function ConversationThread({
                     ? "正在停止，等待执行回执"
                     : questionID
                       ? "等待回复"
-                      : (runStatusLabels[state.status] ?? "正在同步状态");
+                      : stopped
+                        ? "已停止"
+                        : (runStatusLabels[state.status] ?? "正在同步状态");
               const messages = [
                 ...new Map(
                   run.messages
@@ -349,6 +483,15 @@ export function ConversationThread({
               const streaming = !terminalStatuses.has(state.status)
                 ? run.streaming
                 : undefined;
+              const transcript = piTranscript(
+                s,
+                messages.length ? undefined : streaming,
+              );
+              // Keep later tool batches next to the follow-up that caused them.
+              const firstTools =
+                standalone && transcript[0]?.kind === "tools"
+                  ? transcript[0]
+                  : undefined;
               const retryAction =
                 !needsReconciliation &&
                 issue?.retry !== false &&
@@ -380,6 +523,7 @@ export function ConversationThread({
                     scrollAnchor
                     className="flex flex-col"
                   >
+                    {dateHeading}
                     <ChatPanelUserMessage
                       aria-label="用户消息"
                       className="max-w-[90%] wrap-anywhere"
@@ -455,7 +599,7 @@ export function ConversationThread({
                   </MessageScrollerItem>
                   <MessageScrollerItem
                     messageId={`${s.root_run_id}/reply`}
-                    aria-label={`第${summary.accepted_revision}轮回复`}
+                    aria-label={`${c.hasOlderRuns ? "已加载的" : ""}第${turn}轮回复`}
                   >
                     <div
                       className={`flex min-w-0 flex-col text-sm wrap-break-word ${drama ? "gap-2" : "gap-3"}`}
@@ -471,6 +615,10 @@ export function ConversationThread({
                         </Button>
                       ) : null}
                       <ConversationActivity
+                        standalone={standalone}
+                        completedTools={
+                          firstTools ? toolSummary(firstTools) : undefined
+                        }
                         announce={latest}
                         state={state}
                         status={status}
@@ -581,10 +729,7 @@ export function ConversationThread({
                           ))}
                         </div>
                       )}
-                      {piTranscript(
-                        s,
-                        messages.length ? undefined : streaming,
-                      ).map((item) => {
+                      {transcript.slice(firstTools ? 1 : 0).map((item) => {
                         if (item.kind === "user")
                           return (
                             <ChatPanelUserMessage
@@ -632,7 +777,11 @@ export function ConversationThread({
                           >
                             <MarkdownContent
                               value={item.text}
-                              className="min-w-0 text-[15px] leading-relaxed wrap-anywhere"
+                              className={
+                                standalone
+                                  ? "min-w-0 text-sm leading-[1.375rem] wrap-anywhere"
+                                  : "min-w-0 text-[15px] leading-relaxed wrap-anywhere"
+                              }
                             />
                           </article>
                         );
@@ -644,7 +793,9 @@ export function ConversationThread({
                             className={
                               drama
                                 ? "min-w-0 text-[15px] leading-6 wrap-anywhere [&_a]:text-primary [&_a]:underline [&_li]:my-1 [&_p]:my-2 [&_pre]:overflow-x-auto"
-                                : "min-w-0 text-[15px] leading-relaxed wrap-anywhere"
+                                : standalone
+                                  ? "min-w-0 text-sm leading-[1.375rem] wrap-anywhere"
+                                  : "min-w-0 text-[15px] leading-relaxed wrap-anywhere"
                             }
                           />
                           {completedPayload?.truncated === true &&
@@ -670,9 +821,9 @@ export function ConversationThread({
                           {!drama &&
                           index === messages.length - 1 &&
                           terminalStatuses.has(state.status) ? (
-                            <Marker className="mt-3">
-                              <MarkerContent>以上内容由 AI 生成</MarkerContent>
-                            </Marker>
+                            <p className="mt-3 text-xs text-muted-foreground">
+                              以上内容由 AI 生成
+                            </p>
                           ) : null}
                           <footer className="mt-2 flex flex-wrap items-center gap-1">
                             {index === messages.length - 1 && retryAction}
@@ -699,15 +850,16 @@ export function ConversationThread({
                             <Button
                               title="引用"
                               aria-label="引用"
+                              disabled={!canEditDraft}
+                              className="max-md:size-11 pointer-coarse:size-11"
                               variant="ghost"
                               size="icon-sm"
                               onClick={(event) => {
-                                pendingQuote.current = {
-                                  trigger: event.currentTarget,
-                                  run: s.root_run_id,
-                                  message: message.id,
-                                };
-                                void c.quoteMessage(s.root_run_id, message.id);
+                                quoteReply(
+                                  event.currentTarget,
+                                  s.root_run_id,
+                                  message.id,
+                                );
                               }}
                             >
                               <Quote />
@@ -781,7 +933,9 @@ export function ConversationThread({
                         onAdopt={onAdoptResult}
                         onAdoptText={onAdoptText}
                         onReference={onReference}
-                        onReuse={(draft) => c.changeDraft(draft)}
+                        onReuse={
+                          canEditDraft && writable ? onReuseDraft : undefined
+                        }
                       />
                       {!attachRoles &&
                         s.manifest?.character_turnaround &&

@@ -18,6 +18,8 @@ import {
 import { CreationTypeFields } from "@/components/generation/creation-type-fields";
 import { CreationEntryPrompt } from "@/components/generation/creation-entry-prompt";
 import { ReferenceStack } from "@/components/generation/reference-stack";
+import type { ConversationComposerHandle } from "./conversation-composer";
+import type { Task } from "@/components/generation/contracts";
 import type { ComposerSession } from "@/components/generation/composer-session";
 import { ReferenceRoleSlot } from "@/components/generation/reference-role-slot";
 import { ComposerToolbarPopover } from "@/components/generation/composer-toolbar";
@@ -42,6 +44,16 @@ const RichGeneration = dynamic(() =>
   ),
 );
 
+export type DirectReferenceTarget = Pick<
+  ConversationComposerHandle,
+  "attachReference" | "focusPrompt"
+>;
+export type DirectReuse = {
+  type: Exclude<CreationType, "agent">;
+  task: Task;
+  review: boolean;
+};
+
 export function ConversationDirectComposer({
   type,
   contextKey,
@@ -51,6 +63,8 @@ export function ConversationDirectComposer({
   onChange,
   onDraftReady,
   onOperationReady,
+  settledOperations,
+  reuse,
   onLock,
   onCloseGuard,
   onChooseProject,
@@ -58,6 +72,7 @@ export function ConversationDirectComposer({
   projectSetting,
   settingsTriggerId,
   onApplyExampleReady,
+  onReferenceTarget,
 }: {
   type: Exclude<CreationType, "agent">;
   contextKey: string;
@@ -67,12 +82,15 @@ export function ConversationDirectComposer({
   onChange: (draft: PromptDraft) => void;
   onDraftReady: (id: string) => void;
   onOperationReady?: (operationID: string, draftID: string) => void;
+  settledOperations?: ReadonlySet<string>;
+  reuse?: DirectReuse;
   onLock: (locked: boolean) => void;
   onCloseGuard: (guard: (() => Promise<boolean>) | null) => void;
   onChooseProject: () => void;
   typeControl: ReactNode;
   projectSetting?: ReactNode;
   settingsTriggerId?: string;
+  onReferenceTarget?: (target: DirectReferenceTarget | null) => void;
   onApplyExampleReady?: (apply: ((prompt: string) => void) | null) => void;
 }) {
   const [empty] = useState(() => {
@@ -81,6 +99,7 @@ export function ConversationDirectComposer({
     return value;
   });
   const [initialDraftID] = useState(draftID);
+  const [initialReuse] = useState(reuse);
   const [initialComposer] = useState(() =>
     creationComposer(type, draft ?? empty),
   );
@@ -97,6 +116,23 @@ export function ConversationDirectComposer({
   );
   useEffect(() => {
     if (!editorSession || (type !== "image" && type !== "video")) return;
+    onReferenceTarget?.({
+      attachReference(reference) {
+        if (
+          locked.current ||
+          editorSession.editor.isDestroyed ||
+          editorSession.pendingTarget ||
+          editorSession.composing
+        )
+          return false;
+        if (type === "image" && reference.mediaKind !== "image") return false;
+        return editorSession.insertReference(reference, false);
+      },
+      focusPrompt() {
+        if (!editorSession.editor.isDestroyed)
+          editorSession.editor.commands.focus("end");
+      },
+    });
     onApplyExampleReady?.((prompt) => {
       const editor = editorSession.editor;
       if (
@@ -125,8 +161,11 @@ export function ConversationDirectComposer({
       }
       chain.run();
     });
-    return () => onApplyExampleReady?.(null);
-  }, [editorSession, type, onApplyExampleReady]);
+    return () => {
+      onApplyExampleReady?.(null);
+      onReferenceTarget?.(null);
+    };
+  }, [editorSession, type, onApplyExampleReady, onReferenceTarget]);
   const value = draft ?? empty;
   const mode = creationTypes.find((item) => item.id === type)!;
   const settings = projectSetting && (
@@ -152,6 +191,7 @@ export function ConversationDirectComposer({
             creationType: type,
             prompt: "",
             composer: initialComposer,
+            reuse: initialReuse?.task,
           }}
           draftID={initialDraftID}
           presentation="conversation"
@@ -161,7 +201,9 @@ export function ConversationDirectComposer({
           onComposerSession={setEditorSession}
           onDraftReady={onDraftReady}
           onOperationReady={onOperationReady}
-          handoffOnOperationReady={!!onOperationReady}
+          handoffOnOperationReady={!!onOperationReady && !settledOperations}
+          settledOperations={settledOperations}
+          reviewReuse={!!initialReuse?.review && !initialDraftID}
           onCloseGuard={onCloseGuard}
         />
       </div>

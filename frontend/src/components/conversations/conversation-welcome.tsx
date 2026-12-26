@@ -52,45 +52,54 @@ function ExampleCard({
   const action = selected ? "已选用" : "试一试";
   return (
     <Dialog>
-      <Card size="sm" className="relative h-full gap-0 pt-0">
-        <DialogTrigger asChild>
-          <Button
-            type="button"
-            variant="ghost"
-            aria-label={`查看${example.name}详情`}
-            className="static h-auto w-full rounded-none p-0 after:absolute after:inset-0 after:z-10"
-          >
-            <span className="relative aspect-video w-full overflow-hidden">
-              <ReferenceCover image={example.cover} />
+      <Card size="sm" className="relative h-full gap-0 pt-0 ring-0">
+        <div className={styles.cover}>
+          <DialogTrigger asChild>
+            <Button
+              type="button"
+              variant="ghost"
+              aria-label={`查看${example.name}详情`}
+              className="static h-auto w-full rounded-none p-0 after:absolute after:inset-0 after:z-10 focus-visible:after:rounded-xl focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset"
+            >
+              <span className="relative aspect-video w-full">
+                <ReferenceCover image={example.cover} />
+              </span>
+            </Button>
+          </DialogTrigger>
+          <CardHeader className={styles.caption}>
+            <div className="min-w-0">
               {category && (
-                <Badge variant="secondary" className="absolute bottom-1 left-3">
+                <Badge
+                  variant="secondary"
+                  className="mb-1 max-w-full rounded-md px-1.5 text-xs"
+                >
                   {category}
                 </Badge>
               )}
-            </span>
-          </Button>
-        </DialogTrigger>
-        <CardHeader className="items-center gap-1 pt-1 pb-3">
-          <CardTitle className="row-span-2 min-w-0 truncate text-sm">
-            {example.name}
-          </CardTitle>
-          <CardAction className="relative z-20 self-center">
-            <Button
-              type="button"
-              variant="outline"
-              className="max-md:min-h-11 pointer-coarse:min-h-11"
-              size="sm"
-              disabled={disabled}
-              aria-pressed={selected}
-              aria-label={`${action}：${example.name}`}
-              onClick={onApply}
-            >
-              {action}
-              {selected && <Check aria-hidden="true" data-icon="inline-end" />}
-            </Button>
-          </CardAction>
-        </CardHeader>
-        <CardContent className="pt-3">
+              <CardTitle className="truncate text-sm leading-5">
+                {example.name}
+              </CardTitle>
+            </div>
+            <CardAction className="relative z-20 self-end">
+              <Button
+                type="button"
+                variant="secondary"
+                className="h-7 rounded-lg max-md:min-h-11 pointer-coarse:min-h-11"
+                size="sm"
+                disabled={disabled}
+                aria-pressed={selected}
+                aria-label={`${action}：${example.name}`}
+                onClick={onApply}
+              >
+                {action}
+                {selected && (
+                  <Check aria-hidden="true" data-icon="inline-end" />
+                )}
+              </Button>
+            </CardAction>
+          </CardHeader>
+        </div>
+        <CardContent className="pt-3 pb-1">
           <CardDescription className="line-clamp-2 min-h-10 text-xs leading-5 wrap-anywhere">
             {skillDescription || example.description}
           </CardDescription>

@@ -12,13 +12,58 @@
 .creation-panel > * {
   flex-shrink: 0;
 }
-/* The conversation examples, message stream and docked input share a column. */
+/* The dock tracks the message stream. The three-card welcome stays compact. */
 [data-conversation-workspace],
 [data-generation-workspace] {
-  --conversation-column: 50rem;
+  --conversation-column: 63.25rem;
+  --conversation-media-width: 31.5rem;
   --composer-desktop-control-size: var(--ui-control-size-standard);
 }
+[data-conversation-welcome] {
+  --conversation-column: 50rem;
+}
+:is([data-conversation-workspace], [data-generation-workspace])
+  [data-slot="composer-bar"] {
+  background-image: linear-gradient(
+    to bottom,
+    color-mix(in srgb, var(--card) 96%, transparent),
+    color-mix(in srgb, var(--popover) 90%, var(--card))
+  );
+}
+[data-workspace-result] [data-generation-output] button,
+[data-conversation-workspace]
+  [data-slot="message-scroller-item"]
+  footer
+  button {
+  min-height: var(--ui-control-size-standard);
+  min-width: var(--ui-control-size-standard);
+}
+[data-conversation-workspace] [data-slot="chat-panel-user-message"] {
+  padding: 0.875rem 1rem;
+  max-width: 90%;
+  background-color: color-mix(in srgb, var(--foreground) 8%, transparent);
+  font-size: 0.875rem;
+  line-height: 1.5rem;
+}
+[data-conversation-workspace]
+  [data-slot="run-activity"]
+  [data-slot="collapsible-trigger"] {
+  min-height: 2.25rem;
+}
+[data-conversation-workspace]
+  [data-slot="run-activity"]
+  [data-slot="collapsible-trigger"]
+  > svg {
+  order: 1;
+}
 @media (min-width: 768px) {
+  [data-conversation-workspace] [data-slot="chat-panel-user-message"] {
+    max-width: 80%;
+  }
+  :is([data-conversation-workspace], [data-generation-workspace])
+    [data-slot="composer-toolbar"] {
+    gap: 0.25rem;
+  }
   :is(
       [data-conversation-workspace],
       [data-generation-workspace],
@@ -27,6 +72,10 @@
     [data-slot="composer-bar"] {
     padding: 1rem;
     gap: 0.875rem;
+  }
+  :is([data-conversation-workspace], [data-generation-workspace])
+    [data-slot="composer-bar"] {
+    gap: 1rem;
   }
 }
 /* Project tools share the available row with the Elements send control. */
@@ -56,6 +105,42 @@
   [data-slot="composer-toolbar"] {
     --toolbar-control-size: var(--ui-control-size-touch);
   }
+  /* Keep the thumbnail, remove and add targets separate on touch screens. */
+  :is([data-conversation-workspace], [data-generation-workspace])
+    section:has(
+      > div > .reference-stack:not([data-inline], [data-reference-count="0"])
+    ) {
+    flex-shrink: 0;
+    width: max-content;
+  }
+  :is([data-conversation-workspace], [data-generation-workspace])
+    .reference-stack:not([data-inline], [data-reference-count="0"]) {
+    min-height: calc(2 * var(--ui-control-size-touch));
+    width: calc(2 * var(--ui-control-size-touch));
+    & > button:first-of-type {
+      width: var(--ui-control-size-touch);
+    }
+    & > button:not(:first-of-type) {
+      width: var(--ui-control-size-touch);
+      height: var(--ui-control-size-touch);
+      opacity: 1;
+    }
+    & > button[data-size="toolbar-icon"] {
+      bottom: 0;
+    }
+  }
+  [data-conversation-navigation] :is(button, a),
+  [data-conversation-search] button,
+  [data-workspace-result] button,
+  [data-workspace-result] [data-generation-output] button,
+  [data-conversation-workspace]
+    [data-slot="message-scroller-item"]
+    footer
+    button,
+  [data-conversation-workspace] [data-slot="message-scroller"] button,
+  [data-conversation-workspace]
+    [data-slot="run-activity"]
+    [data-slot="collapsible-trigger"],
   [data-slot="composer-send"],
   [data-slot="audio-player"] button,
   [data-slot="approval-card"] button:not([role="checkbox"]),
@@ -84,6 +169,7 @@
   }
 }
 @media (max-width: 375px) {
+  [data-conversation-workspace] [data-slot="composer-toolbar"],
   [data-slot="composer-toolbar"].creation-tools {
     gap: var(--spacing);
   }
@@ -93,6 +179,12 @@
   .creation-tools [data-model-picker-trigger] > :first-child:not(.truncate) {
     flex-shrink: 0;
   }
+  [data-conversation-workspace] [data-creation-mode] {
+    padding-inline: var(--spacing);
+  }
+  [data-conversation-workspace]
+    [data-creation-mode]
+    > [data-icon="inline-start"],
   .creation-option-tools [data-creation-mode] > [data-icon="inline-start"],
   .creation-option-tools
     [data-slot="popover-trigger"]:has(> span)

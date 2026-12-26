@@ -1,4 +1,12 @@
-import { act, cleanup, render, screen } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 
 import { afterEach, expect, it, jest } from "@jest/globals";
 
@@ -10,7 +18,10 @@ jest.doMock("next/navigation", () => ({
   useRouter: () => ({ replace: mockFn() }),
 }));
 
-jest.doMock("@/api/agent", () => ({ listAgentSessions: mockFn() }));
+jest.doMock("@/api/agent", () => ({
+  listAgentSessions: mockFn(),
+  updateAgentSession: mockFn(),
+}));
 
 jest.doMock("@/components/auth/session", () => ({
   // Route revalidation produces a fresh receipt for the same identity.
@@ -27,7 +38,10 @@ jest.doMock("@/components/spaces/space-context", () => ({
 }));
 
 jest.doMock("@/components/conversations/conversation-context", () => ({
-  useConversationContext: () => ({ listRevision: context.revision }),
+  useConversationContext: () => ({
+    listRevision: context.revision,
+    changed: context.changed,
+  }),
 }));
 
 jest.doMock("@/components/conversations/use-conversation-scope", () => ({
@@ -39,7 +53,13 @@ jest.doMock("@/components/conversations/use-conversation-scope", () => ({
 
 const { ConversationHistory } =
   require("@/components/conversations/conversation-history") as typeof import("@/components/conversations/conversation-history");
-const { listAgentSessions } =
+const { SidebarProvider } =
+  require("@/components/ui/sidebar") as typeof import("@/components/ui/sidebar");
+const { TooltipProvider } =
+  require("@/components/ui/tooltip") as typeof import("@/components/ui/tooltip");
+const { render: renderFeedback, findFeedback } =
+  require("../../../feedback") as typeof import("../../../feedback");
+const { listAgentSessions, updateAgentSession } =
   require("@/api/agent") as typeof import("@/api/agent");
 
 const { RequestError } =
@@ -47,6 +67,7 @@ const { RequestError } =
 const context = {
   path: "/admin/users",
   revision: 0,
+  changed: mockFn(),
   sessionId: "session",
   scopeError: null as Error | null,
 };
@@ -104,4 +125,77 @@ it("只读团队首次访问没有对话容器时显示空状态，失去访问�
   } finally {
     context.scopeError = null;
   }
+});
+
+it("历史管理保留原会话直到删除确认和任务核验都通过", async () => {
+  const item: API.SessionView = {
+    id: "session",
+    actor_id: "actor",
+    org_id: "org",
+    scope_id: "space",
+    project_id: "project",
+    title: "分镜",
+    execution_revision: 3,
+  };
+  const update = mockedFunction(updateAgentSession);
+  mockedFunction(listAgentSessions).mockResolvedValueOnce({ items: [item] });
+  const pinned = { ...item, pinned: true };
+  const renamed = { ...pinned, title: "海边分镜" };
+  update
+    .mockResolvedValueOnce(pinned)
+    .mockResolvedValueOnce(renamed)
+    .mockRejectedValueOnce(new RequestError("session_has_active_run", 409))
+    .mockResolvedValueOnce(renamed);
+
+  renderFeedback(
+    <TooltipProvider>
+      <SidebarProvider>
+        <ConversationHistory onNavigate={() => {}} />
+      </SidebarProvider>
+    </TooltipProvider>,
+  );
+  async function select(title: string, name: string) {
+    const trigger = await screen.findByRole("button", {
+      name: `更多：${title}`,
+    });
+    fireEvent.keyDown(trigger, { key: "ArrowDown" });
+    const option = await screen.findByRole("menuitem", { name });
+    await act(async () => {
+      fireEvent.click(option);
+    });
+  }
+  await select(item.title, "置顶");
+  await waitFor(() => expect(context.changed).toHaveBeenCalledTimes(1));
+  await select(item.title, "重命名");
+  const cancelled = screen.getByRole("textbox", { name: "请输入名称" });
+  fireEvent.change(cancelled, { target: { value: "放弃修改" } });
+  fireEvent.keyDown(cancelled, { key: "Escape" });
+  expect(update).toHaveBeenCalledTimes(1);
+  await select(item.title, "重命名");
+  fireEvent.change(screen.getByRole("textbox", { name: "请输入名称" }), {
+    target: { value: " 海边分镜 " },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "保存名称" }));
+  await select(renamed.title, "删除");
+  const confirmation = await screen.findByRole("alertdialog", {
+    name: "删除对话",
+  });
+  expect(update).toHaveBeenCalledTimes(2);
+  const remove = within(confirmation).getByRole("button", { name: "删除" });
+  fireEvent.click(remove);
+  await findFeedback("对话仍有进行中或待核对的任务");
+  expect(screen.getByRole("alertdialog")).toBe(confirmation);
+  expect(context.changed).toHaveBeenCalledTimes(2);
+  expect(screen.getByText(renamed.title)).toBeTruthy();
+  fireEvent.click(remove);
+  await screen.findByText("暂无历史对话");
+  expect(context.changed).toHaveBeenCalledTimes(3);
+  expect(update.mock.calls).toEqual(
+    [
+      { action: "pin" },
+      { action: "rename", title: renamed.title },
+      { action: "delete" },
+      { action: "delete" },
+    ].map((body) => [{ pid: item.project_id, sid: item.id }, body]),
+  );
 });

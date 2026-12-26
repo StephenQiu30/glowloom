@@ -97,6 +97,8 @@ export function ConversationActivity({
   episode,
   tick,
   announce = true,
+  standalone = false,
+  completedTools,
 }: {
   state: API.AgentState;
   status: string;
@@ -108,6 +110,8 @@ export function ConversationActivity({
   episode: boolean;
   tick: number;
   announce?: boolean;
+  standalone?: boolean;
+  completedTools?: string;
 }) {
   const [open, setOpen] = useState(false);
   const role = announce ? "status" : undefined;
@@ -169,6 +173,14 @@ export function ConversationActivity({
       content: label,
     });
   }
+  if (completedTools) {
+    entries.push({
+      id: "completed-tools",
+      kind: "tool",
+      label: completedTools,
+      content: completedTools,
+    });
+  }
   if (phase === "running" && streaming?.activeTools.length) {
     for (const tool of streaming.activeTools) {
       const activity = toolActivity(tool.name);
@@ -206,6 +218,15 @@ export function ConversationActivity({
       );
     }
   }
+  if (!entries.length && standalone)
+    return (
+      <p
+        role={role}
+        className="flex min-h-9 items-center text-sm text-muted-foreground"
+      >
+        {title}
+      </p>
+    );
   if (!entries.length)
     return (
       <Marker role={role}>

@@ -1,5 +1,5 @@
 /** Browser fixture identity; selected through Vite alias only, never a product auth path. */
-export function useSession() {
+function fixtureIdentity() {
   return {
     session_id: "provider-browser-fixture",
     actor: {
@@ -13,7 +13,14 @@ export function useSession() {
   };
 }
 
-export const useOptionalSession = useSession;
+export const useSession = fixtureIdentity;
+export const useOptionalSession = fixtureIdentity;
+export async function ensureSessionFresh() {
+  return fixtureIdentity();
+}
+export function useOptionalSessionStatus() {
+  return null;
+}
 export function useSessionUpdate() {
   return () => undefined;
 }

@@ -78,7 +78,7 @@ func (h *PublicHandler) filterEvidenceHistory(ctx context.Context, operation str
 			return nil, err
 		}
 		return json.Marshal(runtimeclient.MessagePage{Through: page.Through, Items: []runtimeclient.PublicMessage{}})
-	case "getAgentSession", "createAgentSession", "updateAgentSession":
+	case "getAgentSession", "createAgentSession", "updateAgentSession", "attachAgentOperation":
 		var session map[string]json.RawMessage
 		if err := json.Unmarshal(data, &session); err != nil {
 			return nil, err
@@ -93,15 +93,15 @@ func (h *PublicHandler) filterEvidenceHistory(ctx context.Context, operation str
 		session["run"] = run
 		return json.Marshal(session)
 	case "listAgentRuns":
-		// The runtime's summary includes the compiled goal. Avoid loading the
-		// full per-turn evidence for each row when the whole session is current.
+		// Check per-turn access to input excerpts only when the session has stale evidence.
 		current, err := h.evidenceCurrent(ctx, scope, sid, uuid.Nil)
 		if err != nil || current {
 			return data, err
 		}
 		var page struct {
-			Items []json.RawMessage `json:"items"`
-			Next  string            `json:"next_cursor,omitempty"`
+			Items    []json.RawMessage   `json:"items"`
+			Next     string              `json:"next_cursor,omitempty"`
+			Timeline []ConversationEntry `json:"timeline,omitempty"`
 		}
 		if err := json.Unmarshal(data, &page); err != nil {
 			return nil, err

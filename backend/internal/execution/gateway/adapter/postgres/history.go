@@ -22,6 +22,44 @@ type PersonalHistoryFilter struct {
 	ProcessTypes, Resolutions, Ratios, GenerationModes []string
 }
 
+// AcceptedCreation contains only the author and receipt projections needed to
+// link a direct editor task. No compiled prompt or media location leaves this read.
+type AcceptedCreation struct {
+	AcceptedAt                  time.Time
+	Capability, Mode, FirstLine string
+}
+
+// ReadAcceptedCreation requires a confirmed request, not just a quote or a
+// team-visible asset. Canvas and Agent-owned tasks have separate histories.
+func ReadAcceptedCreation(ctx context.Context, tx *gorm.DB, scope, actor, project, operation uuid.UUID) (AcceptedCreation, bool, error) {
+	var row AcceptedCreation
+	q := tx.WithContext(ctx).Table("ai.creation c").
+		Select(`r.created_at AS accepted_at, q.contract->'Raw'->>'capability' AS capability,
+    q.contract->'Raw'->>'mode' AS mode,
+    left(c.draft#>>'{document,content,0,content,0,text}',36) AS first_line`).
+		Joins("JOIN ai.request r ON r.id=c.id AND r.actor_id=c.actor_id AND r.scope_id=c.scope_id AND r.project_id=c.project_id").
+		Joins("JOIN ai.quote q ON q.id=c.id").
+		Joins("LEFT JOIN ai.history h ON h.request_id=c.id AND h.actor_id=c.actor_id").
+		Where("c.id=? AND c.scope_id=? AND c.actor_id=? AND c.project_id=?", operation, scope, actor, project).
+		Where("r.origin='creation' AND r.run_id IS NULL AND c.source->>'kind'='prompt_draft' AND c.state IN ('accepted','closed') AND h.deleted_at IS NULL").
+		Find(&row)
+	return row, q.RowsAffected == 1, q.Error
+}
+
+// ConversationOperationsSettled uses the same final states as editor acknowledgement.
+// Missing or foreign requests do not count as reconciled.
+func ConversationOperationsSettled(ctx context.Context, db *gorm.DB, scope, actor, project uuid.UUID, ids []uuid.UUID) (bool, error) {
+	if len(ids) == 0 {
+		return true, nil
+	}
+	var count int64
+	err := db.WithContext(ctx).Table("ai.request").
+		Where("id IN ? AND actor_id=? AND scope_id=? AND project_id=?", ids, actor, scope, project).
+		Where("origin='creation' AND run_id IS NULL AND state IN ('settled','released')").
+		Count(&count).Error
+	return count == int64(len(ids)), err
+}
+
 // HistoryEntry identifies the caller's original request and current personal metadata.
 type HistoryEntry struct {
 	ID, ProjectID, AuthorID uuid.UUID

@@ -1,4 +1,7 @@
 /** Isolated UI/API fixture; no provider or production service connection. */
+import { lazy, Suspense } from "react";
+import { SpaceContext } from "../../src/components/spaces/space-context";
+import { ConversationProvider } from "../../src/components/conversations/conversation-context";
 import { ConversationSurface } from "./conversation-surfaces";
 import { createRoot } from "react-dom/client";
 import { ConversationWorkspace } from "../../src/components/conversations/conversation-workspace";
@@ -34,6 +37,48 @@ for (let i = 1; i <= 2; i++) {
   draft.labelState.allocations[id] = { labelKind: "image", ordinal: i };
 }
 draft.labelState.highWater.image = 2;
+const MixedConversation = lazy(async () => {
+  const seed = emptyPromptDraft();
+  seed.document.content[0]!.content = [
+    { type: "text", text: "为海边日落的香水广告想一个开场，先只给文字方案。" },
+  ];
+  const response = await fetch("/api/fixture/mixed", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ draft: seed }),
+  });
+  if (!response.ok) throw new Error("无法准备隔离历史");
+  const { ConversationPage } =
+    await import("../../src/components/conversations/conversation-page");
+  const space = {
+    id: "11111111-1111-4111-8111-111111111113",
+    name: "隔离个人空间",
+    kind: "personal",
+    role: "owner",
+    team_id: "",
+    writable: true,
+  };
+  return {
+    default: () => (
+      <SpaceContext.Provider
+        value={{
+          selected: space,
+          spaces: [space],
+          pending: false,
+          error: "",
+          select: async () => {},
+          refresh: async () => {},
+        }}
+      >
+        <ConversationProvider>
+          <main className="mx-auto h-dvh max-w-6xl px-3 pt-2 md:px-6">
+            <ConversationPage sessionID="11111111-1111-4111-8111-111111111115" />
+          </main>
+        </ConversationProvider>
+      </SpaceContext.Provider>
+    ),
+  };
+});
 function AuditControls() {
   return (
     <div className="mb-4 flex flex-wrap gap-2" aria-label="隔离测试状态控制">
@@ -65,10 +110,14 @@ createRoot(document.getElementById("root")!, {
 }).render(
   <TooltipProvider>
     <Toaster />
-    {params.has("surface") ? (
+    {params.has("mixed") ? (
+      <Suspense fallback="载入隔离对话…">
+        <MixedConversation />
+      </Suspense>
+    ) : params.has("surface") ? (
       <ConversationSurface />
     ) : (
-      <main className="mx-auto flex h-dvh max-w-5xl flex-col px-4 pt-20 pb-5">
+      <main className="mx-auto flex h-dvh max-w-6xl flex-col px-4 pt-20 pb-5">
         {!welcome && (
           <>
             <p className="mb-4 text-xs text-muted-foreground">

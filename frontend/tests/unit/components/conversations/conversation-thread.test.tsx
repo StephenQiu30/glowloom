@@ -139,6 +139,34 @@ it("shows pending Stop separately from execution completion", () => {
   expect(screen.queryByText("已停止")).toBeNull();
 });
 
+it.each([
+  ["stop", "已停止"],
+  ["cancel", "已取消"],
+] as const)("依据持久取消事件区分停止和其他取消操作 %s", (action, title) => {
+  const c = controller();
+  const snapshot = c.runMap.old!.snapshot;
+  snapshot.state.status = "cancelled";
+  snapshot.events = [{ event_type: "run.cancelled", payload: { action } }];
+  render(<ConversationThread conversation={c} projectID="project" />);
+  expect(screen.getByText(title)).toBeTruthy();
+});
+it("读屏按对话回合编号，停止和重试导致的修订号跳跃不影响顺序", () => {
+  const c = controller();
+  const next = structuredClone(c.runMap.old!);
+  next.snapshot.root_run_id = "new";
+  c.runMap.new = next;
+  c.summaries = [
+    ...c.summaries,
+    { ...c.summaries[0]!, root_run_id: "new", accepted_revision: 5 },
+  ];
+  render(
+    <ConversationThread conversation={c} projectID="project" standalone />,
+  );
+  expect(screen.getByLabelText("第1轮回复")).toBeTruthy();
+  expect(screen.getByLabelText("第2轮回复")).toBeTruthy();
+  expect(screen.queryByLabelText("第5轮回复")).toBeNull();
+});
+
 it("anchors each user turn and keeps assistant actions with their reply", () => {
   render(
     <ConversationThread conversation={controller()} projectID="project" />,

@@ -1,6 +1,16 @@
 import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
 import type { Alias } from "vite";
+
+const require = createRequire(import.meta.url);
+export const proseMirrorAliases = Object.fromEntries(
+  ["model", "state", "transform", "view"].map((module) => {
+    const name = `prosemirror-${module}`;
+    const requirePM = createRequire(require.resolve(`@tiptap/pm/${module}`));
+    return [name, path.join(path.dirname(requirePM.resolve(name)), "index.js")];
+  }),
+);
 
 const frontendRoot = path.resolve(import.meta.dirname, "../..");
 const srcRoot = path.join(frontendRoot, "src");

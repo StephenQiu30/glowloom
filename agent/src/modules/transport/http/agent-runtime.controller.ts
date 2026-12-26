@@ -60,14 +60,49 @@ const createSessionBodySchema = z.object({
   canvas_id: z.string().trim().optional(),
 });
 
-const updateSessionBodySchema = z.object({
-  actor_id: z.string().trim().min(1),
-  project_id: z.string().trim().min(1),
-  org_id: z.string().trim().optional(),
-  scope_id: z.string().trim().optional(),
-  title: z.string().optional(),
-  pinned: z.boolean().optional(),
-  archived: z.boolean().optional(),
+const updateSessionBodySchema = identitySchema
+  .extend({
+    action: z.enum(['pin', 'unpin', 'rename', 'delete']).optional(),
+    title: z
+      .string()
+      .trim()
+      .min(1)
+      .refine(value => Array.from(value).length <= 240)
+      .optional(),
+    pinned: z.boolean().optional(),
+    archived: z.boolean().optional(),
+    verified_operation_count: z.int().nonnegative().optional(),
+  })
+  .refine(({action, title, pinned, archived}) => {
+    // Keep explicit field patches for internal clients. Never silently ignore an action.
+    if (!action)
+      return (
+        title !== undefined || pinned !== undefined || archived !== undefined
+      );
+    return (
+      pinned === undefined &&
+      archived === undefined &&
+      (action === 'rename') === (title !== undefined)
+    );
+  });
+
+const operationReceiptSchema = z.strictObject({
+  actor_id: z.uuid(),
+  org_id: z.uuid(),
+  scope_id: z.uuid(),
+  project_id: z.uuid(),
+  session_id: z.uuid().optional(),
+  operation_id: z.uuid(),
+  creation_type: z.enum([
+    'image',
+    'video',
+    'music',
+    'audio',
+    'avatar',
+    'motion',
+  ]),
+  accepted_at: z.iso.datetime({offset: true}),
+  title: z.string().trim().min(1).max(240),
 });
 
 const startRunBodySchema = z.object({
@@ -293,13 +328,27 @@ export class AgentRuntimeHttpController {
 
   @Patch('/sessions/:sid')
   async updateSession(@Param('sid') sessionId: string, @Body() body: unknown) {
-    const parsed = updateSessionBodySchema.parse(body);
+    const parsed = updateSessionBodySchema.safeParse(body);
+    if (!parsed.success)
+      throw new AgentError('invalid_request', 'Invalid session action');
+    const {action, title, pinned, archived} = parsed.data;
     return this.service.updateSession({
-      identity: toIdentity(parsed),
+      identity: toIdentity(parsed.data),
       sessionId,
-      ...(parsed.title !== undefined ? {title: parsed.title} : {}),
-      ...(parsed.pinned !== undefined ? {pinned: parsed.pinned} : {}),
-      ...(parsed.archived !== undefined ? {archived: parsed.archived} : {}),
+      ...(title !== undefined ? {title} : {}),
+      ...(action === 'pin' || action === 'unpin'
+        ? {pinned: action === 'pin'}
+        : pinned !== undefined
+          ? {pinned}
+          : {}),
+      ...(action === 'delete'
+        ? {
+            archived: true,
+            verifiedOperationCount: parsed.data.verified_operation_count ?? 0,
+          }
+        : archived !== undefined
+          ? {archived}
+          : {}),
     });
   }
 
@@ -329,6 +378,36 @@ export class AgentRuntimeHttpController {
     });
   }
 
+  @Post('/conversation-operations')
+  @HttpCode(200)
+  async attachOperation(@Body() body: unknown) {
+    const receipt = operationReceiptSchema.parse(body);
+    if (!this.service.attachOperation)
+      throw new AgentError('unavailable', 'Conversation history unavailable');
+    return this.service.attachOperation({
+      identity: toIdentity(receipt),
+      ...(receipt.session_id ? {sessionId: receipt.session_id} : {}),
+      operationId: receipt.operation_id,
+      creationType: receipt.creation_type,
+      acceptedAt: receipt.accepted_at,
+      title: receipt.title,
+    });
+  }
+
+  @Get('/sessions/:sid/operation-ids')
+  async listOperationIds(
+    @Param('sid') sessionId: string,
+    @Query() query: Record<string, unknown>,
+  ) {
+    if (!this.service.listOperationIds)
+      throw new AgentError('unavailable', 'Conversation history unavailable');
+    return this.service.listOperationIds(
+      parseIdentityFromQuery(query),
+      sessionId,
+      typeof query['cursor'] === 'string' ? query['cursor'] : undefined,
+    );
+  }
+
   @Get('/sessions/:sid/runs')
   async listRuns(
     @Param('sid') sessionId: string,
@@ -340,6 +419,7 @@ export class AgentRuntimeHttpController {
       sessionId,
       parseOptionalLimit(query['limit']),
       typeof query['cursor'] === 'string' ? query['cursor'] : undefined,
+      query['include_operations'] === 'true',
     );
   }
 

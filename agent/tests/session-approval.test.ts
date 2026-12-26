@@ -1623,9 +1623,15 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
         expect(view.state.status).toBe(
           initial === 'completed' ? 'completed' : 'cancelled',
         );
-        expect(
-          view.events.filter(event => event.event_type === 'run.cancelled'),
-        ).toHaveLength(initial === 'completed' ? 0 : 1);
+        const cancelled = view.events.filter(
+          event => event.event_type === 'run.cancelled',
+        );
+        expect(cancelled).toHaveLength(initial === 'completed' ? 0 : 1);
+        if (initial !== 'completed')
+          expect(cancelled[0]?.payload).toMatchObject({
+            action: 'stop',
+            decision_id: stop.decisionId,
+          });
       },
     );
 
@@ -1815,17 +1821,19 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
         const runId = z
           .uuid()
           .parse((await service.startRun(input)).root_run_id);
-        await retryAssertion(async () =>
+        // Queuing assigns the workflow ID before the original quote is persisted.
+        // Wait for both commits, then assert the handoff has not been replayed.
+        await retryAssertion(async () => {
           expect(
             (await service.getRun(input.identity, runId)).state.workflow_run_id,
-          ).toBe(approvalWorkflowId(runId)),
-        );
-        expect(originalPropose).not.toHaveBeenCalled();
-        expect(await store.approvalRun(runId)).toEqual({
-          status: 'waiting_approval',
-          target,
-          canvasRevision: 17,
+          ).toBe(approvalWorkflowId(runId));
+          expect(await store.approvalRun(runId)).toEqual({
+            status: 'waiting_approval',
+            target,
+            canvasRevision: 17,
+          });
         });
+        expect(originalPropose).not.toHaveBeenCalled();
         expect(
           (await service.getRun(input.identity, runId)).state.workflow_run_id,
         ).toBe(approvalWorkflowId(runId));

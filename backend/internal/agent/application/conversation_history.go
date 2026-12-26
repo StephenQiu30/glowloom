@@ -3,12 +3,20 @@ package application
 import (
 	"context"
 	"encoding/json"
+	"time"
 
 	"github.com/google/uuid"
 
 	prompt "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/domain"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 )
+
+// ConversationOperation is an owner-verified receipt from the direct editor.
+type ConversationOperation struct {
+	AcceptedAt   time.Time
+	CreationType string
+	Title        string
+}
 
 // ConversationSourceReader checks current read authority for the draft's referenced sources.
 type ConversationSourceReader interface {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, FolderOpen } from "lucide-react";
@@ -30,6 +30,9 @@ import {
   MessageScrollerViewport,
 } from "@/components/ui/message-scroller";
 import { readErrorMessage } from "@/lib/read-error";
+import { captureRequestContext } from "@/lib/request";
+import { recordOperation } from "./use-direct-history";
+import { useConversationContext } from "./conversation-context";
 import { useConversationScope } from "./use-conversation-scope";
 
 export type GenerationWorkspaceEntry = {
@@ -52,6 +55,9 @@ export function GenerationWorkspace({
   const session = useOptionalSession();
   const router = useRouter();
   const project = useConversationScope(projectID);
+  const memory = useConversationContext();
+  const recovery = useRef<AbortController | null>(null);
+  useEffect(() => () => recovery.current?.abort(), []);
   const guard = useRef<(() => Promise<boolean>) | null>(null);
   const [type, setType] = useState(entry.type);
   const [drafts, setDrafts] = useState(
@@ -81,7 +87,30 @@ export function GenerationWorkspace({
         return;
       }
       if (executableCreationType(next)) setType(next);
-      else router.push(`/conversations?projectId=${projectID}`);
+      else {
+        // Old deep links stay read-only until the owner explicitly continues in Agent mode.
+        if (!writable || !session || !project.data) return;
+        const controller = new AbortController();
+        recovery.current = controller;
+        const { signal, isCurrent } = captureRequestContext(controller.signal);
+        let sid: string | undefined;
+        for (const item of operations) {
+          const attached = await recordOperation(
+            projectID,
+            sid,
+            item.operationID,
+            signal,
+          );
+          if (controller.signal.aborted || !isCurrent()) return;
+          sid = attached.id;
+        }
+        if (sid) {
+          memory?.changed();
+          router.push(
+            `/conversations/${sid}?projectId=${projectID}&sourceScope=${scopeID}`,
+          );
+        }
+      }
     } catch (cause) {
       setError(readErrorMessage(cause));
     } finally {

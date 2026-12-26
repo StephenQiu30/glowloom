@@ -3,6 +3,7 @@
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useDirectHistory } from "@/components/conversations/use-direct-history";
 import { useConversationContext } from "@/components/conversations/conversation-context";
 import {
   cloneElement,
@@ -125,12 +126,7 @@ function ScopedHomeCreation({ initialType }: { initialType: CreationType }) {
   const inputType = mode === "canvas" ? "canvas" : type;
   const [project, setProject] = useState<Project | null>(null);
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
-  const directType =
-    workspace?.type === "image" ||
-    workspace?.type === "video" ||
-    workspace?.type === "audio"
-      ? workspace.type
-      : null;
+  const directType = workspace?.type;
   const independentType =
     type === "image" ||
     type === "video" ||
@@ -138,6 +134,27 @@ function ScopedHomeCreation({ initialType }: { initialType: CreationType }) {
     type === "agent";
   const scope = useConversationScope(undefined, independentType);
   const independent = scope.data ?? null;
+  const direct = useDirectHistory(
+    workspace?.project.id ?? "",
+    undefined,
+    (id) => {
+      if (!workspace || !space) return;
+      const params = new URLSearchParams({ sourceScope: space.id });
+      if (workspace.project.id !== independent?.id)
+        params.set("projectId", workspace.project.id);
+      router.push(`/conversations/${id}?${params}`);
+    },
+    (entry) => {
+      if (workspace && space)
+        router.push(
+          generationWorkspaceHref({
+            projectID: workspace.project.id,
+            scopeID: space.id,
+            ...entry,
+          }),
+        );
+    },
+  );
   const [projectOpen, setProjectOpen] = useState(false);
   const [locked, setLocked] = useState(false);
   const [switching, setSwitching] = useState(false);
@@ -216,7 +233,7 @@ function ScopedHomeCreation({ initialType }: { initialType: CreationType }) {
       (nextType === "audio" && !nextProject)
         ? context
         : nextProject;
-    if (locked || switchFlight.current) return;
+    if (locked || direct.saving || switchFlight.current) return;
     switchFlight.current = true;
     setSwitching(true);
     try {
@@ -433,15 +450,11 @@ function ScopedHomeCreation({ initialType }: { initialType: CreationType }) {
                   onOperationReady={
                     space && directType
                       ? (operationID, draftID) =>
-                          router.push(
-                            generationWorkspaceHref({
-                              projectID: workspace.project.id,
-                              scopeID: space.id,
-                              type: directType,
-                              operationID,
-                              draftID,
-                            }),
-                          )
+                          void direct.link({
+                            type: directType,
+                            operationID,
+                            draftID,
+                          })
                       : undefined
                   }
                   onCloseGuard={(next) => {

@@ -22,8 +22,10 @@ const state = (() => ({
   projectID: "test-project",
   readOnlyReason: "",
   generatedID: undefined as string | undefined,
+  attach: jest.fn<(...args: unknown[]) => Promise<unknown>>(),
 }))();
 
+jest.doMock("@/api/agent", () => ({ attachAgentOperation: state.attach }));
 jest.doMock("@/components/auth/session", () => ({
   useOptionalSession: () => state.session,
 }));
@@ -151,6 +153,10 @@ beforeEach(() => {
   state.save.mockReset().mockResolvedValue(true);
   state.login.mockReset();
   state.push.mockReset();
+  state.attach.mockReset().mockResolvedValue({
+    id: "66666666-6666-4666-8666-666666666666",
+    project_id: "33333333-3333-4333-8333-333333333333",
+  });
 });
 afterEach(cleanup);
 
@@ -181,7 +187,29 @@ it("登录后直接进入生图和生视频，不显示项目选择器", async (
   expect(screen.queryByRole("button", { name: /选择.*项目/ })).toBeNull();
 });
 
-it("首页生成获确认后，将原任务和草稿交给创作工作区", async () => {
+it("首页生成受理后只提交任务标识并进入所属对话", async () => {
+  state.session = { actor: { id: "test-actor" } };
+  render(
+    <ConversationProvider>
+      <Page />
+    </ConversationProvider>,
+  );
+  await screen.findByText("image 富文本编辑器");
+  fireEvent.click(screen.getByRole("button", { name: "任务已确认" }));
+  await waitFor(() =>
+    expect(state.push).toHaveBeenCalledWith(
+      "/conversations/66666666-6666-4666-8666-666666666666?sourceScope=22222222-2222-4222-8222-222222222222",
+    ),
+  );
+  expect(state.attach).toHaveBeenCalledWith(
+    { pid: "33333333-3333-4333-8333-333333333333" },
+    { operation_id: "44444444-4444-4444-8444-444444444444" },
+    expect.objectContaining({ signal: expect.any(AbortSignal) }),
+  );
+});
+
+it("首页生成受理后若对话同步失败，仍可用原回执访问作品", async () => {
+  state.attach.mockRejectedValueOnce(new Error("暂不可用"));
   state.session = { actor: { id: "test-actor" } };
   render(<Page />);
   await screen.findByText("image 富文本编辑器");
@@ -189,6 +217,7 @@ it("首页生成获确认后，将原任务和草稿交给创作工作区", asyn
   await screen.findByText("video 富文本编辑器");
   expect(state.push).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "任务已确认" }));
+  await waitFor(() => expect(state.push).toHaveBeenCalledTimes(1));
   expect(state.push).toHaveBeenCalledWith(
     "/conversations?projectId=33333333-3333-4333-8333-333333333333&scope=22222222-2222-4222-8222-222222222222&draft=55555555-5555-4555-8555-555555555555&operation=44444444-4444-4444-8444-444444444444&type=video",
   );

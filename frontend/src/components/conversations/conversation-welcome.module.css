@@ -1,3 +1,36 @@
+.cover {
+  position: relative;
+  display: flex;
+  padding-bottom: 2.625rem;
+}
+
+.cover img {
+  transition: transform 240ms ease-out;
+}
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .cover:has(button[aria-haspopup="dialog"]:hover) img {
+    transform: scale(1.025);
+  }
+}
+
+.cover .caption {
+  position: absolute;
+  inset: auto 0 0;
+  min-height: 5rem;
+  align-items: end;
+  grid-template-rows: 1fr;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.375rem;
+  background: linear-gradient(transparent, var(--card) 47%);
+  pointer-events: none;
+}
+
+.caption [data-slot="card-action"] {
+  grid-row: 1;
+  pointer-events: auto;
+}
+
 .starters {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
