@@ -65,6 +65,7 @@ func (b *Boundary) ConversationOperation(ctx context.Context, scope domain.Scope
 	return app.ConversationOperation{AcceptedAt: row.AcceptedAt, CreationType: kind, Title: title}, nil
 }
 
+// ConversationOperationsSettled checks that all linked tasks are settled before archiving a session.
 func (b *Boundary) ConversationOperationsSettled(ctx context.Context, scope domain.Scope, ids []uuid.UUID) (bool, error) {
 	return gatewaypg.ConversationOperationsSettled(ctx, b.db, scope.ScopeID, scope.ActorID, scope.ProjectID, ids)
 }
