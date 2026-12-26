@@ -168,10 +168,10 @@ export function ConversationWelcome({
   const lastPage = Math.ceil(examples.length / pageSize) - 1;
   return (
     <section
-      className="flex min-h-0 flex-1 flex-col overflow-y-auto"
+      className="@container flex min-h-0 flex-1 flex-col overflow-y-auto px-1"
       aria-labelledby="conversation-welcome-title"
     >
-      <EmptyState className="@container m-auto max-w-(--conversation-column) shrink-0 gap-5 py-3 md:gap-10 md:pt-6 md:pb-[clamp(1.5rem,100dvh-41rem,7.75rem)]">
+      <EmptyState className="m-auto max-w-(--conversation-column) shrink-0 gap-5 py-3 md:gap-10 md:pt-6 md:pb-[clamp(1.5rem,100dvh-41rem,7.75rem)]">
         <EmptyStateGreeting
           id="conversation-welcome-title"
           className="font-normal tracking-normal"
