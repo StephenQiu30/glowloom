@@ -402,10 +402,13 @@ jobs:
           }
           race_log="$RUNNER_TEMP/backend-race.jsonl"
           boundary_log="$RUNNER_TEMP/agentboundary-race.jsonl"
-          run_race_tests "$boundary_log" -timeout=25m "$boundary" &
+          # Share the runner's package slots. Two full Go schedulers starve
+          # the Canvas snapshot reader while the Agent services are running.
+          other_slots=$(nproc --ignore=1)
+          run_race_tests "$boundary_log" -p=1 -timeout=25m "$boundary" &
           boundary_pid=$!
           status=0
-          run_race_tests "$race_log" -timeout=15m "${other[@]}" || status=1
+          run_race_tests "$race_log" -p="$other_slots" -timeout=15m "${other[@]}" || status=1
           wait "$boundary_pid" || status=1
           if (( status != 0 )); then exit "$status"; fi
           jq -es '
