@@ -280,36 +280,36 @@ func checkStoryMemory(t *testing.T, identity bool) {
 			return domain.CallResult{}, err
 		}
 		step := calls.Add(1)
-		reply := map[string]any{"model_key": "boundary-fixture", "output": "", "stop_reason": "stop", "usage": map[string]int{"input_tokens": 5, "output_tokens": 3}}
 		if step%2 == 1 {
-			reply["tool_calls"] = []any{map[string]any{"id": fmt.Sprintf("story-%d", step), "name": "glowloom_" + evidence.SearchTool, "arguments": map[string]any{"occurrences": map[string]any{"timeline": true, "relation": relation, "through_episode": s.episodes[episode].ID}}}}
-			reply["stop_reason"] = "tool_use"
-		} else {
-			var result struct {
-				Occurrences script.OccurrencePage
-				Items       []evidence.Item
+			return input.call(step, evidence.SearchTool, map[string]any{
+				"occurrences": map[string]any{"timeline": true, "relation": relation, "through_episode": s.episodes[episode].ID},
+			})
+		}
+		reply := map[string]any{"model_key": "boundary-fixture", "output": "", "stop_reason": "stop", "usage": map[string]int{"input_tokens": 5, "output_tokens": 3}}
+		var result struct {
+			Occurrences script.OccurrencePage
+			Items       []evidence.Item
+		}
+		if err := json.Unmarshal(input.toolResult(), &result); err != nil || result.Occurrences.Revision == "" {
+			return domain.CallResult{}, fmt.Errorf("missing timeline: %.230s", input.toolResult())
+		}
+		switch {
+		case identity:
+			items := result.Occurrences.Items
+			if len(items) != 1 || len(items[0].Evidence) != 2 || items[0].Automatic != (step == 2) || items[0].Object == nil || items[0].Object.Name != "小雨" {
+				return domain.CallResult{}, fmt.Errorf("identity decision or evidence lost: %.300s", input.toolResult())
 			}
-			if err := json.Unmarshal(input.toolResult(), &result); err != nil || result.Occurrences.Revision == "" {
-				return domain.CallResult{}, fmt.Errorf("missing timeline: %.230s", input.toolResult())
+			reply["output"] = "第二集有两处身份线索。"
+		case step == 2:
+			if len(result.Items) != 1 || len(result.Occurrences.Items) != 1 || !result.Occurrences.Items[0].Automatic || result.Occurrences.Items[0].Polarity != "negative" {
+				return domain.CallResult{}, fmt.Errorf("expected provisional release: %.300s", input.toolResult())
 			}
-			switch {
-			case identity:
-				items := result.Occurrences.Items
-				if len(items) != 1 || len(items[0].Evidence) != 2 || items[0].Automatic != (step == 2) || items[0].Object == nil || items[0].Object.Name != "小雨" {
-					return domain.CallResult{}, fmt.Errorf("identity decision or evidence lost: %.300s", input.toolResult())
-				}
-				reply["output"] = "第二集有两处身份线索。"
-			case step == 2:
-				if len(result.Items) != 1 || len(result.Occurrences.Items) != 1 || !result.Occurrences.Items[0].Automatic || result.Occurrences.Items[0].Polarity != "negative" {
-					return domain.CallResult{}, fmt.Errorf("expected provisional release: %.300s", input.toolResult())
-				}
-				reply["output"] = "放下行李箱的动作还需核对。"
-			default:
-				if len(result.Items) != 0 || len(result.Occurrences.Items) != 0 {
-					return domain.CallResult{}, fmt.Errorf("rejected inference resurfaced")
-				}
-				reply["output"] = "没有已确认的持有记录。"
+			reply["output"] = "放下行李箱的动作还需核对。"
+		default:
+			if len(result.Items) != 0 || len(result.Occurrences.Items) != 0 {
+				return domain.CallResult{}, fmt.Errorf("rejected inference resurfaced")
 			}
+			reply["output"] = "没有已确认的持有记录。"
 		}
 		data, err := json.Marshal(reply)
 		return domain.CallResult{Status: domain.CallStatusCompleted, Result: data}, err

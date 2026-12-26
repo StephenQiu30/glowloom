@@ -57,7 +57,7 @@ func (f fixtureInputs) Prepare(ctx context.Context, actor identity.Principal, pr
 		return app.AuthorizedConversationInput{}, app.ConversationModel{}, err
 	}
 	input, err := prompt.NewConversationInput(draft)
-	return app.AuthorizedConversationInput{ConversationInput: input}, app.ConversationModel{ReleaseID: uuid.NewSHA1(project, []byte("boundary-release")), VersionID: uuid.NewSHA1(project, []byte("boundary-version")), ContextWindow: 8192, ReferenceImages: 12}, err
+	return app.AuthorizedConversationInput{ConversationInput: input}, app.ConversationModel{ReleaseID: uuid.NewSHA1(project, []byte("boundary-release")), VersionID: uuid.NewSHA1(project, []byte("boundary-version")), ContextWindow: 8192, ReferenceImages: 12, SupportsPiTools: true}, err
 }
 func boundaryDraft(text string) map[string]any {
 	return map[string]any{"schemaVersion": 1, "document": map[string]any{"type": "doc", "content": []any{map[string]any{"type": "paragraph", "content": []any{map[string]any{"type": "text", "text": text}}}}}, "references": []any{}, "modelVersion": nil, "mode": nil, "params": map[string]any{}, "labelState": map[string]any{"highWater": map[string]any{"image": 0, "video": 0, "audio": 0, "subject": 0}, "allocations": map[string]any{}}}
