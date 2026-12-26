@@ -15,7 +15,7 @@ const options = {
   compact: false,
   cameraMain: false,
   previewVisible: true,
-  previewWidth: 320,
+  previewPercent: 30,
 };
 describe("director viewport isolation", () => {
   it("splits into nonoverlapping editable and camera regions even with floating preview hidden", () => {
@@ -53,8 +53,27 @@ describe("director viewport isolation", () => {
   it("keeps a portrait floating preview anchored to the right edge", () => {
     const view = directorViewLayout(1000, 600, 9 / 16, options);
     expect(view.preview!.x + view.preview!.width).toBe(988);
-    expect(view.preview!.height).toBe(300);
-    expect(view.preview!.y).toBe(48);
+    expect(view.preview!.height).toBe(180);
+    expect(view.preview!.y).toBe(12);
+  });
+  it.each([
+    [390, 430, 16 / 9],
+    [360, 185, 9 / 16],
+    [1280, 660, 1],
+  ])("在 %i × %i 的舞台上调节悬浮预览后仍能操作构图中心", (w, h, aspect) => {
+    const small = directorViewLayout(w, h, aspect, {
+      ...options,
+      previewPercent: 15,
+    }).preview!;
+    const large = directorViewLayout(w, h, aspect, {
+      ...options,
+      previewPercent: 45,
+    }).preview!;
+    expect(large.width).toBeGreaterThan(small.width);
+    expect(large.width / large.height).toBeCloseTo(aspect);
+    expect(large.x).toBeGreaterThan(w / 2);
+    expect(large.y + large.height).toBeLessThan(h / 2);
+    expect(directorViewPoint(large, w / 2, h / 2)).toBeNull();
   });
   it("rejects points in letterbox bars and sanitizes invalid ratios", () => {
     const rect = directorFitView(

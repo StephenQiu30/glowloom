@@ -1,3 +1,4 @@
+import { openTimelineDecoder } from "./timeline-decoder";
 import { getThumbnailDimensions } from "@/components/canvas/runtime/lib/media/image-thumbnail";
 
 type FrameEntry = {
@@ -5,6 +6,7 @@ type FrameEntry = {
   abort: AbortController;
   promise: Promise<string>;
   objectURL?: string;
+  frames: number;
 };
 // Authorized frames live only while mounted, with bounded decoders and storage.
 const frames = new Map<string, FrameEntry>();
@@ -97,17 +99,98 @@ function captureFrame(url: string, startMS: number, signal: AbortSignal) {
   });
 }
 
-export function acquireTimelineVideoFrame(url: string, startMS: number) {
-  const key = JSON.stringify([url, Math.max(0, Math.round(startMS))]);
+type Range = { durationMS: number; samples: number };
+
+// Request the clip in-point and subsequent intervals in one forward pass. The
+// scratch canvas is reused by Mediabunny, so copy it before requesting the next.
+async function captureStrip(
+  url: string,
+  startMS: number,
+  { durationMS, samples }: Range,
+  signal: AbortSignal,
+) {
+  const {
+    input,
+    library: { CanvasSink },
+    read,
+    close,
+  } = await openTimelineDecoder(url, signal);
+  try {
+    const track = await read(input.getPrimaryVideoTrack());
+    if (!track || !(await read(track.canDecode())))
+      throw new Error("Unsupported video codec");
+    const first = await read(track.getFirstTimestamp());
+    const times = Array.from({ length: samples }, (_, i) =>
+      Math.max(first, (startMS + (i * durationMS) / samples) / 1000),
+    );
+    const width = 144,
+      height = 81;
+    const canvas = document.createElement("canvas");
+    canvas.width = width * samples;
+    canvas.height = height;
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("Missing canvas context");
+    const sink = new CanvasSink(track, {
+      width,
+      height,
+      fit: "cover",
+      poolSize: 1,
+    });
+    const iterator = sink.canvasesAtTimestamps(times);
+    try {
+      for (let index = 0; index < samples; index++) {
+        const frame = await read(iterator.next());
+        signal.throwIfAborted();
+        if (frame.done || !frame.value) throw new Error("Missing video frame");
+        context.drawImage(frame.value.canvas, index * width, 0, width, height);
+      }
+    } finally {
+      void iterator.return().catch(() => {});
+    }
+    return await read(
+      new Promise<Blob>((resolve, reject) => {
+        canvas.toBlob(
+          (blob) =>
+            blob && blob.size <= 512 * 1024
+              ? resolve(blob)
+              : reject(new Error("Invalid video strip")),
+          "image/webp",
+          0.84,
+        );
+      }),
+    );
+  } finally {
+    close();
+  }
+}
+
+export function acquireTimelineVideoFrame(
+  url: string,
+  startMS: number,
+  range?: Range,
+) {
+  const start = Math.max(0, Math.round(startMS));
+  const strip =
+    range &&
+    Number.isFinite(range.durationMS) &&
+    range.durationMS > 0 &&
+    Number.isSafeInteger(range.samples) &&
+    range.samples > 1 &&
+    typeof VideoDecoder !== "undefined"
+      ? { durationMS: range.durationMS, samples: Math.min(12, range.samples) }
+      : undefined;
+  const key = JSON.stringify([url, start, strip]);
   let entry = frames.get(key);
   if (!entry) {
     if (frames.size >= 64)
       return {
         promise: Promise.reject<string>(new Error("Thumbnail capacity")),
+        frameCount: () => 0,
         release() {},
       };
     const owned: FrameEntry = {
       consumers: 0,
+      frames: 1,
       abort: new AbortController(),
       promise: Promise.resolve(""),
     };
@@ -118,7 +201,17 @@ export function acquireTimelineVideoFrame(url: string, startMS: number) {
       });
       try {
         if (owned.abort.signal.aborted) throw new Error("cancelled");
-        const blob = await captureFrame(url, startMS, owned.abort.signal);
+        let blob: Blob | undefined;
+        if (strip) {
+          try {
+            blob = await captureStrip(url, start, strip, owned.abort.signal);
+            owned.frames = strip.samples;
+          } catch {
+            // A browser may support HTMLVideoElement playback but not WebCodecs.
+            owned.abort.signal.throwIfAborted();
+          }
+        }
+        blob ??= await captureFrame(url, start, owned.abort.signal);
         if (owned.abort.signal.aborted) throw new Error("cancelled");
         owned.objectURL = URL.createObjectURL(blob);
         return owned.objectURL;
@@ -138,6 +231,7 @@ export function acquireTimelineVideoFrame(url: string, startMS: number) {
   let released = false;
   return {
     promise: owned.promise,
+    frameCount: () => owned.frames,
     release() {
       if (released) return;
       released = true;

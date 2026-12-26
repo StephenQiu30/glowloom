@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import {
   ChevronDown,
@@ -80,6 +81,17 @@ import {
 import { writableDramaGraph, saveDramaGraph } from "./drama-workspace";
 
 type BoardProps = {
+  stage?: {
+    initialClip?: string;
+    grid: boolean;
+    onGrid: (grid: boolean) => void;
+    pickImage: (id: string) => void;
+    writable: boolean;
+    toolbar?: HTMLElement | null;
+    onClip: (id: string) => void;
+    heading: ReactNode;
+    renderCut: (selection: ReadonlySet<string> | null) => ReactNode;
+  };
   projectID: string;
   client: CanvasYjsLiveSession;
   graph: CanvasEditorState;
@@ -92,6 +104,7 @@ type BoardProps = {
   connectImage: (sourceID: string, targetID: string, boardID: string) => void;
 };
 export function DramaStoryboard({
+  stage,
   projectID,
   client,
   graph,
@@ -103,9 +116,15 @@ export function DramaStoryboard({
   reading,
   connectImage,
 }: BoardProps) {
-  const [activeID, setActiveID] = useState("");
-  const [full, setFull] = useState(false);
-  const [fullGrid, setFullGrid] = useState(false);
+  const [activeID, setActive] = useState(stage?.initialClip ?? "");
+  function setActiveID(id: string) {
+    setActive(id);
+    stage?.onClip(id);
+  }
+  const [expanded, setFull] = useState(false);
+  const full = !!stage || expanded;
+  const [expandedGrid, setFullGrid] = useState(false);
+  const fullGrid = stage?.grid ?? expandedGrid;
   const [batch, setBatch] = useState<Set<string> | null>(null);
   const fullButton = useRef<HTMLButtonElement>(null);
   const previewOnly = useCanvasPreviewOnly();
@@ -138,7 +157,11 @@ export function DramaStoryboard({
   if (data?.kind !== "board") return null;
   const view = client.getSnapshot();
   const writable =
-    view.connected && view.writable && !view.migration && !previewOnly;
+    view.connected &&
+    view.writable &&
+    !view.migration &&
+    !previewOnly &&
+    (stage?.writable ?? true);
   const clip = clips[current];
   const selection = full && writable && clip && batch ? batch : null;
   const checked = clips.filter((item) => selection?.has(item.id));
@@ -171,7 +194,8 @@ export function DramaStoryboard({
     (n) => n.type === "video" && !clips.some((c) => c.id === n.id),
   );
   const assets = graph.nodes.filter(
-    (n) => n.type === "image" && dramaData(n) && canvasOriginalFile(n),
+    (n) =>
+      n.type === "image" && dramaData(n) && (stage || canvasOriginalFile(n)),
   );
   function edit(action: BoardAction) {
     if (!writable) return;
@@ -293,10 +317,11 @@ export function DramaStoryboard({
     />
   );
   const prompt = (item: CanvasNodeData, index: number) => {
-    if (!writable || selection)
+    if (!writable || selection || (stage && isFixedCanvasMedia(item)))
       return (
         <p className="min-h-20 rounded-xl bg-muted p-3 text-sm whitespace-pre-wrap text-muted-foreground">
-          {clipText(item) || "暂无提示词"}
+          {clipText(item) ||
+            (isFixedCanvasMedia(item) ? "已导入视频" : "暂无提示词")}
         </p>
       );
     // One active composer per video. Other cards only read their own saved draft.
@@ -321,14 +346,18 @@ export function DramaStoryboard({
     <div
       className={cn(
         "grid min-h-0 flex-1 gap-3 overflow-auto overscroll-contain",
-        full
-          ? "grid-cols-1 max-md:auto-rows-max md:grid-cols-[minmax(330px,1.3fr)_1fr] md:grid-rows-[auto_minmax(0,1fr)] xl:grid-cols-[auto_minmax(420px,1fr)_minmax(300px,1fr)] xl:grid-rows-1"
-          : "grid-cols-[1.6fr_1fr]",
+        stage
+          ? "auto-rows-max grid-cols-1 rounded-xl @2xl/board:grid-cols-[minmax(320px,1.6fr)_minmax(210px,1fr)] @2xl/board:grid-rows-[auto_minmax(0,1fr)] @5xl/board:grid-cols-[auto_minmax(360px,1.75fr)_minmax(240px,1fr)] @5xl/board:grid-rows-1"
+          : full
+            ? "grid-cols-1 max-md:auto-rows-max md:grid-cols-[minmax(330px,1.3fr)_1fr] md:grid-rows-[auto_minmax(0,1fr)] xl:grid-cols-[auto_minmax(420px,1fr)_minmax(300px,1fr)] xl:grid-rows-1"
+            : "grid-cols-[1.6fr_1fr]",
       )}
       data-canvas-wheel-scroll
     >
       {full && (
         <StoryboardAssets
+          embedded={!!stage}
+          onPick={stage?.pickImage}
           projectID={projectID}
           assets={assets}
           connected={
@@ -347,8 +376,11 @@ export function DramaStoryboard({
       <div
         className={cn(
           "flex min-w-0 flex-col gap-1.5 overflow-auto",
-          full && "max-md:overflow-visible",
+          stage
+            ? "rounded-xl bg-card p-4 @max-2xl/board:overflow-visible"
+            : full && "max-md:overflow-visible",
         )}
+        data-drama-prompt={stage ? "" : undefined}
         data-canvas-shortcuts-ignore
         data-canvas-no-zoom
       >
@@ -360,7 +392,14 @@ export function DramaStoryboard({
         </div>
         {prompt(clip, current)}
       </div>
-      <div className={cn("min-h-36 min-w-0", full && "max-md:h-52")}>
+      <div
+        className={cn(
+          "min-h-36 min-w-0",
+          stage
+            ? "rounded-xl bg-card p-3 @max-2xl/board:h-52"
+            : full && "max-md:h-52",
+        )}
+      >
         {preview(clip)}
       </div>
     </div>
@@ -376,6 +415,171 @@ export function DramaStoryboard({
     </Empty>
   );
 
+  const viewSwitch = (
+    <StoryboardViewSwitch
+      grid={fullGrid}
+      onChange={stage?.onGrid ?? setFullGrid}
+    />
+  );
+  const tools = (
+    <div className="flex flex-wrap items-center gap-1 max-md:order-last max-md:w-full">
+      {!selection && (
+        <>
+          {writable && !!clip && (
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => setBatch(new Set())}
+            >
+              <ListChecks data-icon="inline-start" />
+              批量
+            </Button>
+          )}
+          {attach}
+          {exportMenu}
+        </>
+      )}
+      {selection && (
+        <>
+          <Label className="gap-1.5">
+            <Checkbox
+              checked={
+                checked.length === clips.length ||
+                (checked.length ? "indeterminate" : false)
+              }
+              onCheckedChange={(all) =>
+                setBatch(new Set(all ? clips.map((item) => item.id) : []))
+              }
+            />
+            全选
+          </Label>
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={!checked.length}
+            onClick={() => exportList(clips, selection)}
+          >
+            导出清单
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={!checked.length}
+            title="保留画布中的原视频"
+            onClick={() =>
+              edit({
+                type: "detachMany",
+                ids: checked.map((item) => item.id),
+              })
+            }
+          >
+            移除关联（{checked.length}）
+          </Button>
+          <Button variant="outline" size="sm" onClick={() => setBatch(null)}>
+            取消
+          </Button>
+        </>
+      )}
+    </div>
+  );
+  const editingContent = !full ? null : fullGrid && clip ? (
+    <div
+      ref={timeline}
+      role="group"
+      aria-label="平铺分镜"
+      data-canvas-wheel-scroll
+      className="grid min-h-0 flex-1 auto-rows-max grid-cols-[repeat(auto-fill,minmax(min(380px,100%),1fr))] gap-4 overflow-auto overscroll-contain p-1"
+    >
+      {clips.map((item, index) => (
+        <Card
+          key={item.id}
+          size="sm"
+          className={cn(
+            "min-w-0",
+            (selection ? selection.has(item.id) : index === current) &&
+              "ring-foreground",
+          )}
+        >
+          <CardHeader>
+            <CardTitle className="flex min-w-0 items-center gap-2">
+              <Button
+                variant="ghost"
+                size="sm"
+                aria-label={clipLabel(index)}
+                aria-pressed={index === current}
+                onClick={() =>
+                  selection ? selectBatch(item.id) : setActiveID(item.id)
+                }
+              >
+                {clipLabel(index)}
+              </Button>
+              <span className="truncate text-xs text-muted-foreground">
+                {item.title}
+              </span>
+              <span className="text-xs text-muted-foreground">
+                {duration(item)}
+              </span>
+            </CardTitle>
+            <CardAction>
+              {selection
+                ? checkboxFor(item, index)
+                : writable && (
+                    <ClipMenu
+                      clip={item}
+                      index={index}
+                      total={clips.length}
+                      edit={edit}
+                    />
+                  )}
+            </CardAction>
+          </CardHeader>
+          <CardContent className="flex min-w-0 flex-1 flex-col gap-3">
+            <div className="h-52">{preview(item)}</div>
+            {prompt(item, index)}
+          </CardContent>
+        </Card>
+      ))}
+      {!selection && add}
+    </div>
+  ) : (
+    <>
+      {editor}
+      {stage && (
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-1 border-t px-2 pt-2">
+          {tools}
+          {stage.renderCut(selection)}
+        </div>
+      )}
+      {clip && strip(false)}
+    </>
+  );
+  if (stage) {
+    const navigation = (
+      <>
+        {stage.heading}
+        {viewSwitch}
+      </>
+    );
+    return (
+      <section
+        aria-label="分镜编辑区"
+        className="@container/board flex size-full min-h-0 min-w-0 flex-col gap-2 overflow-hidden px-2 pb-2"
+      >
+        {stage.toolbar ? (
+          createPortal(navigation, stage.toolbar)
+        ) : (
+          <div className="flex items-center gap-2">{navigation}</div>
+        )}
+        {fullGrid && clip && (
+          <div className="flex flex-wrap items-center justify-between gap-1">
+            {tools}
+            {stage.renderCut(selection)}
+          </div>
+        )}
+        {editingContent}
+      </section>
+    );
+  }
   return (
     <div
       className="flex size-full min-h-0 flex-col gap-2 overflow-hidden rounded-[inherit] bg-card p-3 text-card-foreground"
@@ -475,147 +679,15 @@ export function DramaStoryboard({
             <DialogDescription className="sr-only">
               编辑片段提示词、调整顺序或预览视频。
             </DialogDescription>
-            <StoryboardViewSwitch grid={fullGrid} onChange={setFullGrid} />
-            <div className="flex flex-wrap items-center gap-1 max-md:order-last max-md:w-full">
-              {!selection && (
-                <>
-                  {writable && !!clip && (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => setBatch(new Set())}
-                    >
-                      <ListChecks data-icon="inline-start" />
-                      批量
-                    </Button>
-                  )}
-                  {attach}
-                  {exportMenu}
-                </>
-              )}
-              {selection && (
-                <>
-                  <Label className="gap-1.5">
-                    <Checkbox
-                      checked={
-                        checked.length === clips.length ||
-                        (checked.length ? "indeterminate" : false)
-                      }
-                      onCheckedChange={(all) =>
-                        setBatch(
-                          new Set(all ? clips.map((item) => item.id) : []),
-                        )
-                      }
-                    />
-                    全选
-                  </Label>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    disabled={!checked.length}
-                    onClick={() => exportList(clips, selection)}
-                  >
-                    导出清单
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    disabled={!checked.length}
-                    title="保留画布中的原视频"
-                    onClick={() =>
-                      edit({
-                        type: "detachMany",
-                        ids: checked.map((item) => item.id),
-                      })
-                    }
-                  >
-                    移除关联（{checked.length}）
-                  </Button>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setBatch(null)}
-                  >
-                    取消
-                  </Button>
-                </>
-              )}
-            </div>
+            {viewSwitch}
+            {tools}
             <DialogClose asChild>
               <Button variant="ghost" size="icon-sm" aria-label="关闭分镜编辑">
                 <X />
               </Button>
             </DialogClose>
           </DialogHeader>
-          {full &&
-            (fullGrid && clip ? (
-              <div
-                ref={timeline}
-                role="group"
-                aria-label="平铺分镜"
-                data-canvas-wheel-scroll
-                className="grid min-h-0 flex-1 auto-rows-max grid-cols-[repeat(auto-fill,minmax(min(380px,100%),1fr))] gap-4 overflow-auto overscroll-contain p-1"
-              >
-                {clips.map((item, index) => (
-                  <Card
-                    key={item.id}
-                    size="sm"
-                    className={cn(
-                      "min-w-0",
-                      (selection
-                        ? selection.has(item.id)
-                        : index === current) && "ring-foreground",
-                    )}
-                  >
-                    <CardHeader>
-                      <CardTitle className="flex min-w-0 items-center gap-2">
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          aria-label={clipLabel(index)}
-                          aria-pressed={index === current}
-                          onClick={() =>
-                            selection
-                              ? selectBatch(item.id)
-                              : setActiveID(item.id)
-                          }
-                        >
-                          {clipLabel(index)}
-                        </Button>
-                        <span className="truncate text-xs text-muted-foreground">
-                          {item.title}
-                        </span>
-                        <span className="text-xs text-muted-foreground">
-                          {duration(item)}
-                        </span>
-                      </CardTitle>
-                      <CardAction>
-                        {selection
-                          ? checkboxFor(item, index)
-                          : writable && (
-                              <ClipMenu
-                                clip={item}
-                                index={index}
-                                total={clips.length}
-                                edit={edit}
-                              />
-                            )}
-                      </CardAction>
-                    </CardHeader>
-                    <CardContent className="flex min-w-0 flex-1 flex-col gap-3">
-                      <div className="h-52">{preview(item)}</div>
-                      {prompt(item, index)}
-                    </CardContent>
-                  </Card>
-                ))}
-                {!selection && add}
-              </div>
-            ) : (
-              <>
-                {editor}
-                {clip && strip(false)}
-              </>
-            ))}
+          {full && editingContent}
         </DialogContent>
       </Dialog>
     </div>

@@ -118,7 +118,7 @@ func (b *Boundary) CreateEpisodeStoryboard(ctx context.Context, s domain.Scope, 
 		return empty, businessError(err)
 	}
 	err = b.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if _, err := episodeDefinitions(ctx, tx, s, scene.Source, true); err != nil {
+		if _, err := b.episodeDefinitions(ctx, tx, s, scene.Source, true); err != nil {
 			return err
 		}
 		receipt, e := b.production(tx).CommitCommands(ctx, actor, prepared)

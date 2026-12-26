@@ -1,5 +1,6 @@
 "use client";
 import { useCanvasPreviewOnly } from "../lib/canvas-media-context.ts";
+import { defaultTimelineResolution } from "./timeline-aspect-ratio.ts";
 import { ExportHistory } from "./export-history";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import { useCallback, useEffect, useRef, useState, useId } from "react";
@@ -141,6 +142,7 @@ type ExportProps = {
   disabled: boolean;
   hasVisual: boolean;
   hasCaptions?: boolean;
+  resolutionControl?: readonly [number, (value: number) => void];
   aspectRatio: string;
   nodeTitle?: string;
   localDeliveryOnly?: boolean;
@@ -165,6 +167,7 @@ function TimelineExportSession({
   disabled,
   hasVisual,
   hasCaptions,
+  resolutionControl,
   nodeTitle = "时间线",
   localDeliveryOnly = false,
   compact = false,
@@ -185,7 +188,8 @@ function TimelineExportSession({
   const [destination, setDestination] = useState<"canvas" | "local">(
     localDeliveryOnly ? "local" : "canvas",
   );
-  const [resolution, setResolution] = useState(720);
+  const localResolution = useState(defaultTimelineResolution);
+  const [resolution, setResolution] = resolutionControl ?? localResolution;
   const [job, setJob] = useState<API.ExportJobResponse | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -589,6 +593,7 @@ function TimelineExportSession({
                     size={compact ? "icon-sm" : "sm"}
                     className={`${compact ? "" : "h-9"} ${hasVisual ? "" : "opacity-50"}`}
                     aria-label="导出"
+                    title="导出"
                     aria-disabled={!hasVisual || undefined}
                     disabled={
                       disabled || busy || running || delivery === "working"
@@ -604,7 +609,9 @@ function TimelineExportSession({
                     aria-haspopup="dialog"
                   >
                     <Download />
-                    {!compact && "导出"}
+                    {!compact && (
+                      <span className="@max-sm/stage:sr-only">导出</span>
+                    )}
                   </Button>
                 </TooltipTrigger>
                 {!hasVisual && (

@@ -127,7 +127,8 @@ it("粘贴剧本受理结果未知时重放原内容与幂等键", async () => {
   api.create
     .mockRejectedValueOnce(new RequestError("timeout", 503))
     .mockResolvedValueOnce({ version_id: resource, script_revision: 1 });
-  const text = screen.getByLabelText("粘贴文本");
+  fireEvent.click(screen.getByRole("button", { name: "粘贴文本" }));
+  const text = screen.getByRole("textbox", { name: "粘贴文本" });
   fireEvent.change(text, { target: { value: "第1集\n镜头一：窗外有雪。" } });
   const save = screen.getByRole("button", { name: "保存为剧本草稿" });
   expect(save.hasAttribute("disabled")).toBe(true);
@@ -170,6 +171,7 @@ it.each(["txt", "md"])(
         project_id: project,
         status: "queued",
       });
+    fireEvent.click(screen.getByRole("button", { name: "上传剧本" }));
     fireEvent.change(screen.getByLabelText("上传文件"), {
       target: {
         files: [
@@ -216,7 +218,8 @@ it("保留离开剧本页签时的输入，仅在返回剧本页签后读取解�
     expect(api.list).not.toHaveBeenCalled();
     view.rerender(tree(true));
     await waitFor(() => expect(api.list).toHaveBeenCalledTimes(1));
-    fireEvent.change(screen.getByLabelText("粘贴文本"), {
+    fireEvent.click(screen.getByRole("button", { name: "粘贴文本" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "粘贴文本" }), {
       target: { value: "未提交剧本" },
     });
     view.rerender(tree(false));
@@ -224,7 +227,7 @@ it("保留离开剧本页签时的输入，仅在返回剧本页签后读取解�
     expect(api.list).toHaveBeenCalledTimes(1);
     view.rerender(tree(true));
     await waitFor(() => expect(api.list).toHaveBeenCalledTimes(2));
-    expect(screen.getByLabelText("粘贴文本")).toHaveProperty(
+    expect(screen.getByRole("textbox", { name: "粘贴文本" })).toHaveProperty(
       "value",
       "未提交剧本",
     );

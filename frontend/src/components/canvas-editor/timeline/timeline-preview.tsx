@@ -2,9 +2,17 @@
 /* Timeline sources are short-lived authorized media URLs; Next image optimization must not cache them. */
 /* eslint-disable @next/next/no-img-element */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { type Timeline, type TimelineClip } from "./timeline-model.ts";
+import {
+  firstTimelineVisual,
+  timelineDuration,
+  type Timeline,
+  type TimelineClip,
+} from "./timeline-model.ts";
 import { useMediaSource } from "@/components/media/use-media-source";
-import { timelinePreviewDimensions } from "./timeline-aspect-ratio.ts";
+import {
+  defaultTimelineResolution,
+  timelinePreviewDimensions,
+} from "./timeline-aspect-ratio.ts";
 export type TimelineMedia = {
   asset: API.AssetSummary;
   url: string;
@@ -117,6 +125,7 @@ function PreviewMedia({
   );
 }
 export function TimelinePreview({
+  resolution = defaultTimelineResolution,
   timeline,
   media,
   playhead,
@@ -125,6 +134,7 @@ export function TimelinePreview({
   volume,
   onError,
 }: {
+  resolution?: number;
   timeline: Timeline;
   media: Record<string, TimelineMedia>;
   playhead: number;
@@ -133,6 +143,10 @@ export function TimelinePreview({
   volume: number;
   onError: (message: string, source?: TimelineMedia) => void;
 }) {
+  // Clips are half-open at every cut. At the very end only, keep the
+  // last frame on screen without moving the playhead or extending the edit.
+  const atEnd = playhead > 0 && playhead === timelineDuration(timeline);
+  const sampleTime = atEnd ? playhead - 1 : playhead;
   const active = timeline.tracks.flatMap((track) =>
     !track.visible
       ? []
@@ -140,15 +154,22 @@ export function TimelinePreview({
           .filter(
             (clip) =>
               clip.track_id === track.id &&
-              clip.start_ms <= playhead &&
-              playhead < clip.start_ms + clip.duration_ms,
+              clip.start_ms <= sampleTime &&
+              sampleTime < clip.start_ms + clip.duration_ms,
           )
           .map((clip) => ({ clip, track })),
   );
   const visible = active.some(({ clip }) => clip.kind !== "audio");
-  const firstVisual = [...timeline.clips]
-    .filter((clip) => clip.kind === "image" || clip.kind === "video")
-    .sort((a, b) => a.start_ms - b.start_ms)[0];
+  const caption = active
+    .filter(({ clip }) => clip.kind === "text" || clip.kind === "subtitle")
+    .map(({ clip }) => clip.text)
+    .filter((text) => text.trim())
+    .join("\n");
+  // Match the renderer's short-edge units, 48px safe area, and ordered text stack.
+  const shortEdgeSize = (pixels: number) =>
+    `${(pixels / resolution) * 100}cqmin`;
+  const safeArea = shortEdgeSize(48);
+  const firstVisual = firstTimelineVisual(timeline, true);
   const firstSource =
     firstVisual &&
     media[firstVisual.asset_id ?? firstVisual.node_id ?? ""]?.asset;
@@ -174,25 +195,25 @@ export function TimelinePreview({
       {!visible && !timeline.clips.length && (
         <p className="text-[13px] text-foreground/30">没有媒体可供预览</p>
       )}
+      {caption && (
+        <div
+          className="pointer-events-none absolute z-10 text-center leading-snug break-all whitespace-pre-wrap drop-shadow-md"
+          style={{
+            insetInline: safeArea,
+            color: timeline.subtitle_style.color,
+            fontSize: shortEdgeSize(timeline.subtitle_style.font_size),
+            ...(timeline.subtitle_style.position === "top"
+              ? { top: safeArea }
+              : timeline.subtitle_style.position === "center"
+                ? { top: "50%", transform: "translateY(-50%)" }
+                : { bottom: safeArea }),
+          }}
+        >
+          {caption}
+        </div>
+      )}
       {active.map(({ clip, track }) => {
-        if (clip.kind === "text" || clip.kind === "subtitle")
-          return (
-            <div
-              key={clip.id}
-              className="pointer-events-none absolute inset-x-0 z-10 px-6 text-center"
-              style={{
-                color: timeline.subtitle_style.color,
-                fontSize: timeline.subtitle_style.font_size,
-                ...(timeline.subtitle_style.position === "top"
-                  ? { top: "8%" }
-                  : timeline.subtitle_style.position === "center"
-                    ? { top: "50%" }
-                    : { bottom: "8%" }),
-              }}
-            >
-              {clip.text}
-            </div>
-          );
+        if (clip.kind === "text" || clip.kind === "subtitle") return null;
         const source = media[clip.asset_id ?? clip.node_id ?? ""];
         return source ? (
           <div
@@ -206,8 +227,8 @@ export function TimelinePreview({
             <PreviewMedia
               clip={clip}
               media={source}
-              playhead={playhead}
-              playing={playing}
+              playhead={sampleTime}
+              playing={playing && !atEnd}
               muted={muted || track.muted}
               volume={volume}
               onError={onError}

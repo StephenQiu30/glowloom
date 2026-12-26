@@ -32,6 +32,7 @@ import {
   restoreGlobals,
   retryAssertion,
   stubGlobal,
+  useFakeClock,
 } from "../../../test-mocks";
 
 jest.doMock("@/api/media", () => ({
@@ -5150,9 +5151,23 @@ it.each(["expired credential", "page restoration"])(
     );
   },
 );
-it("在线松手后只归档冻结的提交，避免重复写入整图", async () => {
+it.each([
+  {
+    scenario: "提交先完成，只归档冻结的提交",
+    slow: false,
+    expected: ["frozen"],
+  },
+  {
+    scenario: "保护等待到期，先暂存再更新为冻结的提交",
+    slow: true,
+    expected: ["pending", "frozen"],
+  },
+])("在线松手后$scenario，网络只发送一次", async ({ slow, expected }) => {
   const f = await durableSessionFixture();
   const { client, sockets } = await f.open();
+  // Isolate the one-frame fallback from worker load. Keep the actual
+  // microtask queue, digest, journal and transport active in both orders.
+  useFakeClock(["setTimeout", "clearTimeout"]);
   try {
     const graph = client.getSnapshot().document!;
     const id = graph.nodes[0].id;
@@ -5169,13 +5184,22 @@ it("在线松手后只归档冻结的提交，避免重复写入整图", async (
       client.getWriteBase(),
       new Set([id]),
     );
-    await retryAssertion(() => expect(f.journalActions).toContain("frozen"));
-    expect(f.journalActions).toEqual(["frozen"]);
+    if (slow) jest.advanceTimersByTime(16);
+    await retryAssertion(
+      async () => {
+        await jest.advanceTimersByTimeAsync(0);
+        expect(f.journalActions).toContain("frozen");
+      },
+      { interval: 0 },
+    );
+    await jest.advanceTimersByTimeAsync(16);
+    expect(f.journalActions).toEqual(expected);
     expect(sockets[0].sent.filter((p) => p.type === "yjs_submit")).toHaveLength(
       1,
     );
     expect(client.getSnapshot().dirty).toBe(true);
   } finally {
+    jest.useRealTimers();
     await f.close(client);
   }
 });

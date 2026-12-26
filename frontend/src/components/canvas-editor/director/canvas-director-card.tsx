@@ -1,9 +1,12 @@
 "use client";
 import {
   useMemo,
+  useRef,
+  type Ref,
   useState,
   useSyncExternalStore,
   type ComponentType,
+  type ReactElement,
 } from "react";
 import { Camera, Maximize2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -29,24 +32,48 @@ export type CanvasDirectorProps = {
   compact?: boolean;
   onExpand?: () => void;
   onClose?: () => void;
+  returnLabel?: string;
+  escapeRef?: Ref<() => void>;
 };
 // Keep a draggable card mounted while the much heavier renderer, model
 // library and timeline are loaded on demand inside the dialog.
 export function CanvasDirectorCard({
   Workspace,
+  trigger,
   ...props
-}: CanvasDirectorProps & { Workspace: ComponentType<CanvasDirectorProps> }) {
+}: CanvasDirectorProps & {
+  Workspace: ComponentType<CanvasDirectorProps>;
+  trigger?: ReactElement;
+}) {
+  const escapeRef = useRef<(() => void) | null>(null);
   const [expanded, setExpanded] = useState(false),
     key = `${props.projectID}/${props.canvasID}/${props.nodeID}`;
   return (
     <Dialog open={expanded} onOpenChange={setExpanded}>
-      <DirectorCard key={key} {...props} />
+      {trigger ? (
+        <DialogTrigger asChild>{trigger}</DialogTrigger>
+      ) : (
+        <DirectorCard key={key} {...props} />
+      )}
       <DialogContent
         aria-describedby={undefined}
         data-canvas-no-zoom
         onMouseDown={(e) => e.stopPropagation()}
-        className="canvas-director-dialog top-0 left-0 max-h-none translate-x-0 translate-y-0"
+        className="top-0 left-0 block h-dvh max-h-none w-full max-w-none translate-x-0 translate-y-0 overflow-hidden rounded-none p-0 sm:max-w-none"
         showCloseButton={false}
+        onInteractOutside={(event) => event.preventDefault()}
+        onEscapeKeyDown={(event) => {
+          if (!escapeRef.current) return;
+          event.preventDefault();
+          // Number inputs consume Escape to discard their local draft.
+          if (
+            event.isComposing ||
+            (event.target instanceof Element &&
+              event.target.closest("input,textarea,[contenteditable=true]"))
+          )
+            return;
+          escapeRef.current();
+        }}
       >
         <DialogTitle className="sr-only">导演台</DialogTitle>
 
@@ -54,6 +81,7 @@ export function CanvasDirectorCard({
           key={key}
           {...props}
           compact={false}
+          escapeRef={escapeRef}
           onClose={() => setExpanded(false)}
         />
       </DialogContent>

@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import dynamic from "next/dynamic";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import { EpisodeTile, type StoryboardEntry } from "./episode-tile";
 import { AddEpisode, generateScripts } from "./episode-actions";
 import { ListChecks } from "lucide-react";
 import useSWR, { useSWRConfig } from "swr";
@@ -55,9 +56,13 @@ const TimelineExport = dynamic(() =>
 );
 
 type Props = {
+  storyboard: (episode: API.Episode) => StoryboardEntry;
+  createBoard: ReactNode;
+  detail: boolean;
+  onBack: () => void;
   project: Project;
   selectedEpisode?: string;
-  onSelectEpisode: (episode: string) => void;
+  onSelectEpisode: (episode: string, detail?: boolean) => void;
   onOpenCanvas: (episode: string) => void;
   onOpenTimeline: (id: string, episode: string) => void;
   onOpenScript: () => void;
@@ -133,7 +138,7 @@ export function EpisodeProduction(props: Props) {
       void available.mutate();
     });
   }
-  const [editing, setEditing] = useState(false);
+  const editing = props.detail;
   const [sceneLocked, setSceneLocked] = useState(false);
   const write = useScriptWrite();
   useEffect(() => {
@@ -199,60 +204,79 @@ export function EpisodeProduction(props: Props) {
     });
   }
   const activeEpisode = episodes.find((e) => e.id === id);
+  if (editing && (!selectedEpisode || selectedEpisode !== activeEpisode?.id))
+    return (
+      <ContentState
+        title="该集已不在当前剧本中"
+        actions={<Button onClick={props.onBack}>返回分集列表</Button>}
+      />
+    );
   return (
     <section className={styles.surface} aria-label="分集视频">
       <header className="flex flex-wrap items-start justify-between gap-4 pb-2">
         <div className="grid gap-1">
-          <h2 className="text-2xl font-semibold tracking-tight">分集视频</h2>
+          <h2 className="text-2xl font-semibold tracking-tight">
+            {editing ? "制作设定" : "分镜"}
+          </h2>
           <p className="text-xs text-muted-foreground">
-            {episodes.length > 0 && "共 " + episodes.length + " 集"}
+            {!editing &&
+              (episodes.length > 0
+                ? "共 " + episodes.length + " 集"
+                : "待确认分集")}
           </p>
         </div>
-        {!editing && props.writable && episodes.length > 0 && (
-          <div className="flex items-center gap-2 self-end">
-            {!batch && (
-              <AddEpisode
-                pid={projectID}
-                episodes={episodes}
-                head={head}
-                write={write}
-                done={async (id) => {
-                  await props.onChange();
-                  onSelectEpisode(id);
-                }}
-              />
-            )}
-            <Button
-              variant="secondary"
-              disabled={write.locked}
-              onClick={() => {
-                setChosen([]);
-                setBatch(!batch);
-              }}
-            >
-              {!batch && <ListChecks data-icon="inline-start" />}
-              {batch ? "取消" : "批量"}
-            </Button>
-            {batch && (
-              <Button
-                variant="secondary"
-                disabled={write.locked || !eligible.length}
-                onClick={() =>
-                  setChosen(selected.length === eligible.length ? [] : eligible)
-                }
-              >
-                {selected.length && selected.length === eligible.length
-                  ? "取消全选"
-                  : "全选"}
-              </Button>
-            )}
-            {batch && selected.length > 0 && (
-              <Button
-                disabled={write.locked}
-                onClick={() => generate(selected)}
-              >
-                批量生成脚本
-              </Button>
+        {!editing && props.writable && (
+          <div className="flex flex-wrap items-center gap-2 self-end">
+            {!batch && props.createBoard}
+            {episodes.length > 0 && (
+              <>
+                {!batch && (
+                  <AddEpisode
+                    pid={projectID}
+                    episodes={episodes}
+                    head={head}
+                    write={write}
+                    done={async (id) => {
+                      await props.onChange();
+                      onSelectEpisode(id);
+                    }}
+                  />
+                )}
+                <Button
+                  variant="secondary"
+                  disabled={write.locked}
+                  onClick={() => {
+                    setChosen([]);
+                    setBatch(!batch);
+                  }}
+                >
+                  {!batch && <ListChecks data-icon="inline-start" />}
+                  {batch ? "取消" : "批量"}
+                </Button>
+                {batch && (
+                  <Button
+                    variant="secondary"
+                    disabled={write.locked || !eligible.length}
+                    onClick={() =>
+                      setChosen(
+                        selected.length === eligible.length ? [] : eligible,
+                      )
+                    }
+                  >
+                    {selected.length && selected.length === eligible.length
+                      ? "取消全选"
+                      : "全选"}
+                  </Button>
+                )}
+                {batch && selected.length > 0 && (
+                  <Button
+                    disabled={write.locked}
+                    onClick={() => generate(selected)}
+                  >
+                    批量生成脚本
+                  </Button>
+                )}
+              </>
             )}
           </div>
         )}
@@ -317,7 +341,7 @@ export function EpisodeProduction(props: Props) {
         <>
           {!editing ? (
             <div
-              className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,24rem),1fr))] gap-3"
+              className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,23rem),1fr))] gap-4"
               aria-label="分集列表"
             >
               {episodes.map((episode, index) => (
@@ -328,10 +352,10 @@ export function EpisodeProduction(props: Props) {
                   canvasID={props.canvasID}
                   episodeID={episode.id!}
                   title={episode.title || `第 ${index + 1} 集`}
+                  storyboard={props.storyboard(episode)}
                   disabled={sceneLocked || write.locked}
                   onEdit={() => {
-                    onSelectEpisode(episode.id!);
-                    setEditing(true);
+                    onSelectEpisode(episode.id!, true);
                   }}
                   batch={batch}
                   writable={props.writable}
@@ -353,8 +377,7 @@ export function EpisodeProduction(props: Props) {
                         : "",
                     );
                     if (!commands.every(Boolean) || !plan.continuity) {
-                      onSelectEpisode(eid);
-                      setEditing(true);
+                      onSelectEpisode(eid, true);
                       return;
                     }
                     const continuity = plan.continuity;
@@ -373,8 +396,7 @@ export function EpisodeProduction(props: Props) {
                         commands: JSON.stringify([continuity, commands]),
                         value,
                       });
-                      onSelectEpisode(eid);
-                      setEditing(true);
+                      onSelectEpisode(eid, true);
                     });
                   }}
                 />
@@ -388,7 +410,7 @@ export function EpisodeProduction(props: Props) {
                   size="sm"
                   disabled={sceneLocked || write.locked}
                   onClick={() => {
-                    setEditing(false);
+                    props.onBack();
                     setInitialReview(undefined);
                   }}
                 >
@@ -414,6 +436,7 @@ export function EpisodeProduction(props: Props) {
 }
 
 function EpisodeCard({
+  storyboard,
   owner,
   projectID,
   canvasID,
@@ -441,6 +464,7 @@ function EpisodeCard({
   checked: boolean;
   toggle: () => void;
   generate: () => void;
+  storyboard: StoryboardEntry;
   compose: (plan: API.EpisodeProduction) => void;
   writable: boolean;
 }) {
@@ -464,84 +488,88 @@ function EpisodeCard({
     data?.scenes?.filter((scene) => scene.deliveries?.length).length ?? 0;
   const count = (kind: string) =>
     data?.definitions?.filter((d) => d.kind === kind).length ?? 0;
+  const tile = batch ? undefined : storyboard.tile;
+  const status = error
+    ? "读取失败"
+    : !data
+      ? "读取中"
+      : ready === data.scenes?.length
+        ? "分镜已完成"
+        : ready
+          ? "制作中"
+          : "待生成";
   return (
-    <Card size="sm" className="min-w-0 border-0 shadow-none">
-      <CardContent className="flex min-w-0 gap-4">
-        <Button
-          variant="secondary"
-          className="h-32 w-24 shrink-0"
-          aria-label={`打开${title}`}
-          disabled={disabled || (batch && !eligible)}
-          onClick={batch ? toggle : onEdit}
-        >
-          <Play />
-        </Button>
-        <div className="flex min-w-0 flex-1 flex-col items-start gap-2">
-          <Badge variant="secondary">
-            {error
-              ? "读取失败"
-              : !data
-                ? "读取中"
-                : ready === data.scenes?.length
-                  ? "分镜已完成"
-                  : ready
-                    ? "制作中"
-                    : "待生成"}
-          </Badge>
-          <CardTitle className="max-w-full truncate">{title}</CardTitle>
-          {data && (
-            <p className="text-xs text-muted-foreground">
-              角色 {count("character")} · 场景 {count("location")} · 分镜{" "}
-              {ready}/{data.scenes?.length}
-            </p>
+    <EpisodeTile
+      title={tile?.title ?? title}
+      status={tile?.status ?? status}
+      cover={tile?.cover ?? <Play />}
+      summary={
+        tile?.summary ??
+        (data && (
+          <>
+            角色 {count("character")} · 场景 {count("location")} · 分镜 {ready}/
+            {data.scenes?.length}
+          </>
+        ))
+      }
+      menu={tile?.menu}
+      disabled={disabled || (batch ? !eligible : !!tile?.disabled)}
+      onOpen={batch ? toggle : (tile?.onOpen ?? onEdit)}
+    >
+      {batch ? (
+        eligible && (
+          <Label>
+            <Checkbox
+              aria-label={title}
+              checked={checked}
+              onCheckedChange={toggle}
+              disabled={disabled}
+            />
+            {title}
+          </Label>
+        )
+      ) : (
+        <>
+          {storyboard.create}
+          {!tile && !ready && writable && (
+            <Button
+              size="sm"
+              disabled={disabled || !data || data.needs_review}
+              onClick={generate}
+            >
+              生成脚本
+            </Button>
           )}
-          <div className="mt-auto flex flex-wrap justify-end gap-2 self-end">
-            {batch ? (
-              eligible && (
-                <Label>
-                  <Checkbox
-                    aria-label={title}
-                    checked={checked}
-                    onCheckedChange={toggle}
-                    disabled={disabled}
-                  />
-                  {title}
-                </Label>
-              )
-            ) : (
-              <>
-                {!ready && writable && (
-                  <Button
-                    size="sm"
-                    disabled={disabled || !data || data.needs_review}
-                    onClick={generate}
-                  >
-                    生成脚本
-                  </Button>
-                )}
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  disabled={disabled}
-                  onClick={onEdit}
-                >
-                  编辑
-                </Button>
-                {data && ready > 0 && ready === data.scenes?.length && (
-                  <Button
-                    size="sm"
-                    disabled={disabled || !writable}
-                    onClick={() => compose(data)}
-                  >
-                    合成全集
-                  </Button>
-                )}
-              </>
-            )}
-          </div>
-        </div>
-      </CardContent>
-    </Card>
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={disabled}
+            onClick={onEdit}
+          >
+            制作设定
+          </Button>
+          {tile && (
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={disabled || tile.disabled}
+              onClick={tile.onOpen}
+            >
+              编辑
+            </Button>
+          )}
+          {data && ready > 0 && ready === data.scenes?.length && (
+            <Button
+              size="sm"
+              disabled={disabled || !writable}
+              onClick={() => compose(data)}
+            >
+              合成全集
+            </Button>
+          )}
+        </>
+      )}
+    </EpisodeTile>
   );
 }
 

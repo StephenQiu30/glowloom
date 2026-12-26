@@ -36,7 +36,7 @@ type Props = {
     main: string;
     preview: string;
     visible: boolean;
-    width: number;
+    previewPercent: number;
     names?: boolean;
     paths?: boolean;
     height?: boolean;
@@ -87,7 +87,7 @@ export function DirectorViewport(props: Props) {
     context: RequestContext;
     view: ReturnType<DirectorScene["directorView"]>;
   } | null>(null);
-  const axisButtons = useRef<(HTMLButtonElement | null)[]>([]);
+  const [facing, setFacing] = useState<number>();
   const host = useRef<HTMLDivElement>(null),
     runtime = useRef<DirectorScene | null>(null),
     latest = useRef(props);
@@ -108,25 +108,11 @@ export function DirectorViewport(props: Props) {
               setLostViewport(lost ? viewportKey : null);
           },
           onOrientation: (rotation) => {
-            const inverse = rotation.clone().invert();
-            [
-              [0, 0, 1],
-              [0, 0, -1],
-              [-1, 0, 0],
-              [1, 0, 0],
-              [0, 1, 0],
-              [0, -1, 0],
-            ].forEach((direction, index) => {
-              const button = axisButtons.current[index];
-              if (!button) return;
-              const point = new THREE.Vector3()
-                .fromArray(direction)
-                .applyQuaternion(inverse);
-              button.style.left = `${36 + point.x * 27}px`;
-              button.style.top = `${36 - point.y * 27}px`;
-              button.style.opacity = point.z < 0 ? ".45" : "1";
-              button.style.zIndex = point.z < 0 ? "1" : "2";
-            });
+            const { x, y, z } = new THREE.Vector3(0, 0, 1).applyQuaternion(
+              rotation,
+            );
+            const axes = [z, -z, -x, x, y, -y];
+            setFacing(axes.indexOf(Math.max(...axes)));
           },
           onTargetSelect: (id) => latest.current.onTargetSelect?.(id),
           onTargetTransform: (id, target) =>
@@ -305,7 +291,7 @@ export function DirectorViewport(props: Props) {
         view.main,
         view.preview,
         view.visible,
-        view.width,
+        view.previewPercent,
         view,
       );
   }, [props.views, context, projectID, compact, documentEpoch, recoveryEpoch]);
@@ -359,7 +345,7 @@ export function DirectorViewport(props: Props) {
         <div
           role="group"
           aria-label="视角指示器"
-          className="absolute bottom-4 left-4 z-3 h-24 w-24 rounded-lg border border-border bg-background/60"
+          className="absolute bottom-2 left-2 z-2 grid grid-cols-3 rounded-xl border bg-background/90 p-1"
         >
           {(
             [
@@ -372,13 +358,11 @@ export function DirectorViewport(props: Props) {
             ] as const
           ).map(([view, label], index) => (
             <Button
-              ref={(node) => {
-                axisButtons.current[index] = node;
-              }}
+              aria-current={index === facing ? "true" : undefined}
               key={view}
               variant="ghost"
-              size="icon"
-              className="absolute size-6"
+              size="icon-xs"
+              className="text-xs aria-current:bg-muted"
               aria-label={`切换${label}视图`}
               onClick={() => runtime.current?.standardView(view)}
             >
@@ -388,7 +372,7 @@ export function DirectorViewport(props: Props) {
           <Button
             variant="ghost"
             size="sm"
-            className="absolute bottom-0 left-6 h-5 px-1 text-xs"
+            className="col-span-3 text-xs"
             aria-label="切换透视视图"
             onClick={() => runtime.current?.standardView("perspective")}
           >

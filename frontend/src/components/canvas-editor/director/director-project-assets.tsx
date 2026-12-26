@@ -10,6 +10,7 @@ import {
   useState,
 } from "react";
 import { listMediaLibrary } from "@/api/media";
+import { mediaError } from "@/components/media/library";
 import { readProjectMediaPreview } from "@/components/media/project-preview";
 import { RequestError, type RequestContext } from "@/lib/request";
 import { Button } from "@/components/ui/button";
@@ -42,6 +43,14 @@ export function DirectorProjectAssets(props: DirectorProjectAssetsProps) {
       {...props}
     />
   );
+}
+function assetError(cause: unknown, fallback: string) {
+  if (cause instanceof RequestError) {
+    if (cause.code === "request_unconfirmed")
+      return "素材读取超时或连接中断，请重试";
+    return mediaError(cause);
+  }
+  return cause instanceof Error ? cause.message : fallback;
 }
 function ProjectAssets({
   projectID,
@@ -117,8 +126,7 @@ function ProjectAssets({
       () => {
         void load(1, signal)
           .catch((cause) => {
-            if (isCurrent())
-              setError(cause instanceof Error ? cause.message : "素材读取失败");
+            if (isCurrent()) setError(assetError(cause, "素材读取失败"));
           })
           .finally(() => {
             if (isCurrent()) {
@@ -145,8 +153,7 @@ function ProjectAssets({
     try {
       await load(page + 1, signal);
     } catch (cause) {
-      if (isCurrent())
-        setError(cause instanceof Error ? cause.message : "素材读取失败");
+      if (isCurrent()) setError(assetError(cause, "素材读取失败"));
     } finally {
       if (isCurrent()) {
         busy.current = false;
@@ -190,9 +197,7 @@ function ProjectAssets({
         setError(
           cause instanceof RequestError && cause.code === "invalid_receipt"
             ? "素材或编辑权限已变化，请重新选择"
-            : cause instanceof Error
-              ? cause.message
-              : "素材无法放置",
+            : assetError(cause, "素材无法放置"),
         );
     } finally {
       finish();
@@ -245,6 +250,7 @@ function ProjectAssets({
               variant="outline"
               onClick={() => {
                 if (!context.isCurrent()) return;
+                setError("");
                 setLoading(true);
                 setRetry((v) => v + 1);
               }}

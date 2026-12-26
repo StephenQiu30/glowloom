@@ -89,7 +89,10 @@ function AssetLibrary(props: DirectorAssetLibraryProps) {
         onChange={(event) => setSearch(event.target.value)}
       />
       <Tabs value={filter} onValueChange={setFilter}>
-        <TabsList aria-label={`${label}来源`} className="w-full">
+        <TabsList
+          aria-label={`${label}来源`}
+          className="w-full *:px-1 *:text-xs"
+        >
           <TabsTrigger value="all">全部</TabsTrigger>
           {tab === "objects" && (
             <>
@@ -137,7 +140,10 @@ function AssetLibrary(props: DirectorAssetLibraryProps) {
                 setBackground(value as "billboard" | "panorama")
               }
             >
-              <TabsList aria-label="背景类型">
+              <TabsList
+                aria-label="背景类型"
+                className="w-full *:px-1 *:text-xs"
+              >
                 <TabsTrigger value="panorama">全景背景</TabsTrigger>
                 <TabsTrigger value="billboard">平面背景</TabsTrigger>
               </TabsList>
@@ -270,7 +276,10 @@ function AssetLibrary(props: DirectorAssetLibraryProps) {
                 setBackground(value as "billboard" | "panorama")
               }
             >
-              <TabsList aria-label="添加背景类型">
+              <TabsList
+                aria-label="添加背景类型"
+                className="w-full *:px-1 *:text-xs"
+              >
                 <TabsTrigger value="panorama">全景背景</TabsTrigger>
                 <TabsTrigger value="billboard">平面背景</TabsTrigger>
               </TabsList>

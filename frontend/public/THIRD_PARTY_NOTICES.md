@@ -104,6 +104,10 @@ BeefTV `1ae25027` 的 `web/src/lib/timeline/timeline-placement.ts` 和 `timeline
 
 前端包依赖的许可仍由各依赖声明。
 
+## 字幕文件解析
+
+剪辑器使用 [@plussub/srt-vtt-parser 2.0.5](https://github.com/plussub/srt-vtt-parser) 读取 SRT 和 WebVTT 字幕。[MIT 许可及版权声明](/licenses/plussub-srt-vtt-parser-MIT.txt)随应用提供。
+
 ## Noto CJK 字幕字体
 
 Go 时间轴渲染器使用原字节的 `NotoSansCJKsc-Regular.otf` 绘制中英文字幕，来源为 [notofonts/noto-cjk](https://github.com/notofonts/noto-cjk/tree/f8d157532fbfaeda587e826d4cd5b21a49186f7c/Sans/OTF/SimplifiedChinese)，固定提交 `f8d157532fbfaeda587e826d4cd5b21a49186f7c`，未修改字体。目标路径 `backend/internal/mediatool/adapter/ffmpeg/fonts/NotoSansCJKsc-Regular.otf`；文件 16,437,364 字节，SHA256 `2c76254f6fc379fddfce0a7e84fb5385bb135d3e399294f6eeb6680d0365b74b`。
@@ -148,7 +152,9 @@ R6 画布重建保留上节登记的指针、坐标与节点交互算法，改�
 
 Quaternius Standard男女模型及Universal Animation Library Standard中的Standard 全部43条动作（含待机、行走、慢跑等）使用CC0来源；模型声明位于 `/director/models/`，动作[来源与变更说明](/director/motions/README.md)和[原许可](/director/motions/Quaternius-CC0.txt)随资源分发。体型变形和旋转重定向由本项目实现，不将路径动画或静态姿势冒称为上游完整动作库。
 
-逐帧WebM编码依赖未修改的 **mediabunny 1.62.1**，MPL-2.0；[完整许可](/licenses/mediabunny-MPL-2.0.txt)随应用提供。[上游源代码](https://github.com/Vanilagy/mediabunny)和[固定版本源码包](https://registry.npmjs.org/mediabunny/-/mediabunny-1.62.1.tgz)可获取该库对应源码；本项目未修改该依赖的源文件。
+场景、机位、变换控件和拍摄输出的曝光与色彩处理使用 [Three.js 0.186.1](https://github.com/mrdoob/three.js)。[MIT 许可及版权声明](/licenses/three-MIT.txt)随应用提供。
+
+导演台逐帧 WebM 编码、剪辑时间线视频取帧与音频波形读取使用未修改的 **mediabunny 1.62.1**（MPL-2.0）。[完整许可](/licenses/mediabunny-MPL-2.0.txt)随应用提供。源码可从[上游仓库](https://github.com/Vanilagy/mediabunny)和[固定版本源码包](https://registry.npmjs.org/mediabunny/-/mediabunny-1.62.1.tgz)获取。
 
 导演台简模目录使用 Kenney Furniture Kit / Nature Kit 的32款 CC0 模型；转换清单、源文件与哈希见 `/director/catalog/manifest.json`，许可见 `/director/catalog/` 随附声明。
 

@@ -131,9 +131,9 @@ const imageAssets = ["背景甲", "背景乙"].map(
 function mount(
   options: Pick<
     ComponentProps<typeof CanvasDirectorWorkspace>,
-    "compact" | "onExpand"
+    "compact" | "onExpand" | "returnLabel"
   > &
-    Pick<RenderOptions, "wrapper"> = {},
+    Pick<RenderOptions, "wrapper"> & { dirty?: boolean } = {},
 ) {
   let config: API.DirectorConfig = createDirectorDocument(
     emptyDirectorConfig(),
@@ -143,6 +143,7 @@ function mount(
   const listeners = new Set<() => void>();
   const snapshot = () => ({
     writable,
+    dirty: options.dirty ?? false,
     migration: false,
     document: {
       nodes: [
@@ -187,6 +188,22 @@ function mount(
       ),
     },
 
+    waitForSavedSnapshot: mockFn(
+      async (
+        check: () => void,
+        _signal: AbortSignal | undefined,
+        matches: (d: API.DocumentDTO) => boolean,
+      ) => {
+        check();
+        const document = {
+          nodes: [
+            { id: "director", config: { director: structuredClone(config) } },
+          ],
+        };
+        if (!matches(document)) throw new Error("保存目标已变化");
+        return { document };
+      },
+    ),
     waitForSaved: mockFn(async () => ({
       nodes: [
         { id: "director", config: { director: structuredClone(config) } },
@@ -204,6 +221,7 @@ function mount(
       canvasID="canvas"
       projectID={projectID}
       compact={options.compact}
+      returnLabel={options.returnLabel}
       onExpand={options.onExpand}
     />
   );
@@ -338,6 +356,46 @@ it("returns keyboard focus to the canvas director card after closing the workspa
   await waitFor(() => expect(document.activeElement === enter).toBe(true));
 });
 
+it("按 Esc 只取消数值编辑或当前放置，再按才退出导演台", async () => {
+  const { client } = mount({ compact: true });
+  fireEvent.click(screen.getByRole("button", { name: "进入导演台" }));
+  const exposure = screen.getByRole("spinbutton", { name: "曝光" });
+  act(() => exposure.focus());
+  fireEvent.change(exposure, { target: { value: "2.5" } });
+  fireEvent.keyDown(exposure, { key: "Escape" });
+  expect(client.director.change).not.toHaveBeenCalled();
+  await importModel();
+  const dialog = screen.getByRole("dialog", { name: "导演台" });
+  expect(captured.viewport!.placement).toBeTruthy();
+  fireEvent.keyDown(dialog, { key: "Escape" });
+  expect(captured.viewport!.placement).toBeUndefined();
+  expect(screen.queryByRole("dialog", { name: "导演台" })).toBe(dialog);
+  fireEvent.keyDown(dialog, { key: "Escape" });
+  await waitFor(() =>
+    expect(screen.queryByRole("dialog", { name: "导演台" })).toBeNull(),
+  );
+});
+
+it("未确认保存时 Esc 和返回资产库共用同一退出确认，关闭确认不退出工作区", async () => {
+  mount({ compact: true, dirty: true, returnLabel: "返回资产库" });
+  fireEvent.click(screen.getByRole("button", { name: "进入导演台" }));
+  const workspace = screen.getByRole("dialog", { name: "导演台" });
+  fireEvent.keyDown(workspace, { key: "Escape" });
+  const confirm = screen.getByRole("dialog", { name: "编辑尚未保存确认" });
+  expect(
+    within(confirm).getByRole("button", { name: "保存并返回资产库" }),
+  ).toBeTruthy();
+  fireEvent.keyDown(confirm, { key: "Escape" });
+  await waitFor(() =>
+    expect(
+      screen.queryByRole("dialog", { name: "编辑尚未保存确认" }),
+    ).toBeNull(),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "返回资产库" }));
+  fireEvent.click(screen.getByRole("button", { name: "继续编辑" }));
+  expect(screen.queryByRole("dialog", { name: "导演台" })).toBe(workspace);
+});
+
 it("returns focus to the project picker button after cancel without starting placement", async () => {
   captured.realPicker = true;
   projectAsset();
@@ -399,7 +457,7 @@ it("stages an uploaded model, places it once at the ground coordinate and record
   const { client, scene } = mount();
   await importModel();
   expect(client.director.change).not.toHaveBeenCalled();
-  expect(client.waitForSaved).not.toHaveBeenCalled();
+  expect(client.waitForSavedSnapshot).not.toHaveBeenCalled();
   expect(undo().disabled).toBe(true);
   expect(captured.viewport!.placement).toBeTruthy();
   const place = captured.viewport!.onPlace!;
@@ -717,6 +775,12 @@ function projectAsset(kind: "model" | "image" = "model") {
   return asset;
 }
 
+function findProjectAsset() {
+  return within(screen.getByLabelText("当前项目素材")).findByRole("button", {
+    name: /项目验证素材/,
+  });
+}
+
 it.each(["model", "panorama"] as const)(
   "嵌入素材的 %s 选择跨代次后立即失效，新选择可继续",
   async (kind) => {
@@ -734,7 +798,7 @@ it.each(["model", "panorama"] as const)(
       });
     }
     const old = pendingPreview();
-    const pick = await screen.findByRole("button", { name: /项目验证素材/ });
+    const pick = await findProjectAsset();
     fireEvent.click(pick);
     const oldSignal = previewSignal();
     changeScope("epoch");
@@ -764,7 +828,7 @@ it("同代次开始预设放置会取消旧项目选择，迟到回执不抢占"
   const asset = projectAsset();
   const old = pendingPreview();
   const { client, scene } = mount();
-  fireEvent.click(await screen.findByRole("button", { name: /项目验证素材/ }));
+  fireEvent.click(await findProjectAsset());
   const signal = previewSignal();
   fireEvent.click(screen.getByRole("button", { name: /男性 · 标准/ }));
   const staged = captured.viewport!.placement;
@@ -783,7 +847,7 @@ it("同代次切换导演模式时结束旧核验并允许立即重新选择", a
   const asset = projectAsset();
   const { changeScope } = mount();
   const pending = pendingPreview();
-  const row = await screen.findByRole("button", { name: /项目验证素材/ });
+  const row = await findProjectAsset();
   fireEvent.click(row);
   const signal = previewSignal();
   changeScope("mode");
@@ -804,11 +868,15 @@ it.each(["epoch", "client"] as const)(
     const asset = projectAsset();
     const { changeScope, replaceClient, client } = mount();
     const choose = () =>
-      fireEvent.click(screen.getByRole("button", { name: "从项目选择角色" }));
+      fireEvent.click(
+        screen.getByText("从项目选择角色", { selector: "button" }),
+      );
     const confirm = async () => {
       const picker = within(screen.getByRole("dialog", { name: "参考素材" }));
       fireEvent.click(
-        await picker.findByRole("button", { name: "选择素材 项目验证素材" }),
+        await picker.findByLabelText("选择素材 项目验证素材", {
+          selector: "button",
+        }),
       );
       fireEvent.click(picker.getByRole("button", { name: "选择并放置" }));
     };
@@ -816,7 +884,7 @@ it.each(["epoch", "client"] as const)(
     const pending = pendingPreview();
     choose();
     await confirm();
-    await screen.findByRole("button", { name: "正在核验…" });
+    await screen.findByText("正在核验…", { selector: "button" });
     const signal = previewSignal();
     if (retirement === "epoch") {
       changeScope("epoch", () => expect(signal?.aborted).toBe(true));
@@ -847,7 +915,7 @@ it("取消已有放置时终止后续在途的项目核验", async () => {
   const { client } = mount();
   fireEvent.click(screen.getByRole("button", { name: /男性 · 标准/ }));
   const pending = pendingPreview();
-  fireEvent.click(await screen.findByRole("button", { name: /项目验证素材/ }));
+  fireEvent.click(await findProjectAsset());
   const signal = previewSignal();
   fireEvent.click(screen.getByRole("button", { name: "取消" }));
   expect(signal?.aborted).toBe(true);
@@ -911,4 +979,91 @@ it("保存姿势在动态读取期间换代时，不能把旧姿势交给新场�
   });
   expect(client.director.change).not.toHaveBeenCalled();
   expect(scene().objects[0].motion_library ?? []).toEqual([]);
+});
+
+it("confirms the director node independently and keeps full transform precision on focus and blur", async () => {
+  const { client, scene } = mount();
+  await importModel();
+  const x = -1.749999999999992;
+  await act(async () => {
+    captured.viewport!.onPlace!([x, 0.5, 7]);
+  });
+  expect(client.waitForSavedSnapshot).toHaveBeenCalledTimes(1);
+  const matches = client.waitForSavedSnapshot.mock.calls[0][2] as (
+    d: API.DocumentDTO,
+  ) => boolean;
+  expect(matches({ nodes: [] })).toBe(false);
+  expect(
+    matches({
+      nodes: [
+        { id: "director", config: { director: createDirectorDocument() } },
+      ],
+    }),
+  ).toBe(false);
+  const input = screen.getByRole("spinbutton", {
+    name: "位置（米） X",
+  }) as HTMLInputElement;
+  expect(input.value).toBe("-1.75");
+  fireEvent.focus(input);
+  fireEvent.blur(input);
+  expect(client.director.change).toHaveBeenCalledTimes(1);
+  expect(scene().objects[0].transform.position[0]).toBe(x);
+  await act(async () => {
+    fireEvent.focus(input);
+    fireEvent.change(input, { target: { value: "1.25" } });
+    fireEvent.blur(input);
+  });
+  expect(scene().objects[0].transform.position[0]).toBe(1.25);
+});
+
+it("场景工具单选，分屏和预览设置独立切换且不写入场景", () => {
+  const { client } = mount();
+  const button = (name: string) => screen.getByRole("button", { name });
+  for (const [name, tool] of [
+    ["旋转", "rotate"],
+    ["缩放", "scale"],
+  ]) {
+    const action = screen.getByRole("radio", { name });
+    fireEvent.click(action);
+    expect(action.getAttribute("aria-checked")).toBe("true");
+    expect(captured.viewport!.tool).toBe(tool);
+  }
+  fireEvent.click(button("分屏"));
+  expect(captured.viewport!.views?.split).toBe(true);
+  fireEvent.click(button("预览设置"));
+  const paths = button("路径");
+  const visible = captured.viewport!.views?.paths;
+  fireEvent.click(paths);
+  expect(captured.viewport!.views?.paths).toBe(!visible);
+  expect(captured.viewport!.tool).toBe("scale");
+  expect(client.director.change).not.toHaveBeenCalled();
+});
+
+it("切换导演、机位和调度视角保留分屏及镜头，折叠时间轴不改场景", () => {
+  const { client, scene, changeScope } = mount();
+  changeScope("mode");
+  const modes = within(screen.getByLabelText("视角模式"));
+  const framing = within(screen.getByLabelText("取景"));
+  fireEvent.click(framing.getByRole("button", { name: "分屏" }));
+  fireEvent.click(modes.getByRole("radio", { name: "机位视角" }));
+  expect(captured.viewport!.views).toMatchObject({
+    main: scene().shots[0].camera_id,
+    split: false,
+    visible: false,
+  });
+  expect(screen.getByLabelText("查看机位")).toBeTruthy();
+  fireEvent.click(modes.getByRole("radio", { name: "2D 调度" }));
+  expect(captured.viewport!.views).toMatchObject({ main: "plan", split: true });
+  fireEvent.click(modes.getByRole("radio", { name: "导演视角" }));
+  expect(captured.viewport!.views).toMatchObject({
+    main: "director",
+    split: true,
+  });
+  const playback = within(screen.getByLabelText("镜头预演"));
+  fireEvent.click(playback.getByRole("button", { name: "收起时间轴" }));
+  expect(screen.queryByRole("slider", { name: "预演时间" })).toBeNull();
+  expect(playback.getByRole("button", { name: "播放预演" })).toBeTruthy();
+  fireEvent.click(playback.getByRole("button", { name: "展开时间轴" }));
+  expect(screen.getByRole("slider", { name: "预演时间" })).toBeTruthy();
+  expect(client.director.change).not.toHaveBeenCalled();
 });

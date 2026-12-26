@@ -39,6 +39,31 @@ describe("Canvas 编辑器归属与运行时边界", () => {
     }
   });
 
+  it.each([
+    ["three", "Three.js", "three-MIT.txt"],
+    ["mediabunny", "mediabunny", "mediabunny-MPL-2.0.txt"],
+    [
+      "@plussub/srt-vtt-parser",
+      "@plussub/srt-vtt-parser",
+      "plussub-srt-vtt-parser-MIT.txt",
+    ],
+  ])("导演台和剪辑器分发的 %s 许可与安装版本一致", (dependency, name, file) => {
+    const installed = resolve(frontendRoot, "node_modules", dependency);
+    const { version } = JSON.parse(
+      readFileSync(resolve(installed, "package.json"), "utf8"),
+    );
+    const notice = readFileSync(
+      resolve(frontendRoot, "public/THIRD_PARTY_NOTICES.md"),
+      "utf8",
+    )
+      .split("\n\n")
+      .find((entry) => entry.includes("/licenses/" + file));
+    expect(notice).toContain(name + " " + version);
+    expect(
+      readFileSync(resolve(frontendRoot, "public/licenses", file)),
+    ).toEqual(readFileSync(resolve(installed, "LICENSE")));
+  });
+
   it("协作服务与浏览器编辑器使用分开的编译入口", () => {
     const config = JSON.parse(
       readFileSync(resolve(root, "canvas/tsconfig.json"), "utf8"),

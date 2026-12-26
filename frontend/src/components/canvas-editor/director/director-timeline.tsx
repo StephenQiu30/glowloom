@@ -172,10 +172,11 @@ export function DirectorTimeline({
   }
   return (
     <div className="director-track-editor">
-      <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center gap-2">
         <Button
           variant="ghost"
           size="sm"
+          aria-expanded={!collapsed}
           onClick={() => setCollapsed(!collapsed)}
         >
           {collapsed ? "展开轨道" : "折叠轨道"}
@@ -190,6 +191,7 @@ export function DirectorTimeline({
         <Button
           variant="ghost"
           size="sm"
+          aria-label="缩小轨道"
           disabled={zoom <= 1}
           onClick={() => setZoom(Math.max(1, zoom / 2))}
         >
@@ -199,6 +201,7 @@ export function DirectorTimeline({
         <Button
           variant="ghost"
           size="sm"
+          aria-label="放大轨道"
           disabled={zoom >= 8}
           onClick={() => setZoom(Math.min(8, zoom * 2))}
         >
@@ -342,7 +345,7 @@ export function DirectorTimeline({
         </div>
       )}
       {frame && key && (
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2">
           <Label>
             关键帧时间
             <Input

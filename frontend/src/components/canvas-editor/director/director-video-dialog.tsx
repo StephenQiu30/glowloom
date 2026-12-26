@@ -1,5 +1,6 @@
 "use client";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
+import { toast } from "@/components/feedback/notification";
 import { useEffect, useRef, useState } from "react";
 import { Film, Download } from "lucide-react";
 import { uploadMediaAsset } from "@/api/media";
@@ -31,6 +32,7 @@ import type {
 } from "./director-video-output.ts";
 import {
   directorOutputEdit,
+  directorSaveError,
   type CommitDirectorOutput,
 } from "./director-output";
 import type { CanvasYjsLiveSession } from "@/components/canvas/yjs-live-session";
@@ -135,6 +137,13 @@ export function DirectorVideoDialog({
     },
     [url],
   );
+  function finishSave(duplicate = false) {
+    if (!alive.current) return;
+    setPending(null);
+    setOpen(false);
+    if (duplicate) toast.info("该素材已在当前镜头中");
+    else toast.success("视频已保存到镜头素材");
+  }
   async function run(publish: boolean) {
     const { guard, prepare, commit, confirm } = directorOutputEdit(
       client,
@@ -158,7 +167,7 @@ export function DirectorVideoDialog({
           throw new Error("请先查看并确认视频");
         if (pending.next) {
           await confirm(pending.next, pending.epoch);
-          setPending(null);
+          finishSave();
           return;
         }
         guard(pending.baseline, pending.epoch);
@@ -189,9 +198,13 @@ export function DirectorVideoDialog({
           created_at: pending.created,
           kind: "video",
         });
+        if (!next) {
+          finishSave(true);
+          return;
+        }
         if (alive.current) setPending({ ...pending, asset, next });
         await confirm(next, pending.epoch);
-        if (alive.current) setPending(null);
+        finishSave();
       } else {
         const { epoch, baseline } = await prepare(scene);
         setProgress(0);
@@ -222,9 +235,11 @@ export function DirectorVideoDialog({
         setError(
           request.signal.aborted
             ? "已取消导出"
-            : cause instanceof Error
-              ? cause.message
-              : "导出失败",
+            : publish
+              ? directorSaveError(cause)
+              : cause instanceof Error
+                ? cause.message
+                : "导出失败",
         );
     } finally {
       active.current = false;
@@ -238,6 +253,7 @@ export function DirectorVideoDialog({
   return (
     <>
       <Button
+        title="导出视频"
         variant="secondary"
         size="sm"
         disabled={disabled || !exporter || scene.mode !== "dynamic"}
@@ -259,7 +275,7 @@ export function DirectorVideoDialog({
         }}
       >
         <Film />
-        导出视频
+        <span className="max-lg:sr-only">导出视频</span>
       </Button>
       <Dialog
         open={open}
@@ -289,7 +305,7 @@ export function DirectorVideoDialog({
                 />
                 已查看视频并确认保存
               </Label>
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
                 <Button variant="outline" asChild>
                   <a download={pending.file.name} href={pending.url}>
                     <Download />
@@ -300,7 +316,11 @@ export function DirectorVideoDialog({
                   disabled={busy || disabled || !reviewed || !loaded}
                   onClick={() => void run(true)}
                 >
-                  保存到镜头素材
+                  {busy
+                    ? "正在保存…"
+                    : pending.next
+                      ? "重新确认保存结果"
+                      : "保存到镜头素材"}
                 </Button>
                 <Button
                   variant="ghost"

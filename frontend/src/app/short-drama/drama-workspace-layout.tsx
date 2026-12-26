@@ -9,6 +9,12 @@ import {
   type Ref,
   type RefObject,
 } from "react";
+import { cn } from "cn";
+import {
+  CONVERSATION_DEFAULT_WIDTH,
+  CONVERSATION_MIN_WIDTH,
+  conversationPanelLimit,
+} from "@/components/canvas-editor/lib/canvas-work-area";
 import { Minimize2, Sparkles } from "lucide-react";
 import { DramaAccountToolbar } from "./drama-account-toolbar";
 import { ConversationResizeHandle } from "@/components/conversations/conversation-resize-handle";
@@ -22,10 +28,6 @@ import {
 } from "@/components/ui/collapsible";
 import { IconAction } from "@/components/ui/icon-action";
 import styles from "./project-workspace.module.css";
-
-const minAssistantWidth = 400;
-const maxAssistantWidth = 600;
-const minStageWidth = 300;
 
 export function DramaWorkspaceLayout({
   settings,
@@ -64,7 +66,9 @@ export function DramaWorkspaceLayout({
 }) {
   const assistantClose = useRef<HTMLButtonElement>(null);
   const showAssistantLauncher = !open && !canvasAssistant;
-  const [assistantWidth, setAssistantWidth] = useState(412);
+  const [assistantWidth, setAssistantWidth] = useState(
+    CONVERSATION_DEFAULT_WIDTH,
+  );
   const [editorElement, setEditorElement] = useState<HTMLDivElement | null>(
     null,
   );
@@ -79,11 +83,8 @@ export function DramaWorkspaceLayout({
   }, [editorElement]);
   const assistantMaxWidth =
     editorWidth === undefined
-      ? maxAssistantWidth
-      : Math.max(
-          minAssistantWidth,
-          Math.min(maxAssistantWidth, editorWidth - minStageWidth),
-        );
+      ? CONVERSATION_DEFAULT_WIDTH
+      : conversationPanelLimit(editorWidth, false);
   const dockWidth = Math.min(assistantWidth, assistantMaxWidth);
   return (
     <Collapsible
@@ -95,11 +96,19 @@ export function DramaWorkspaceLayout({
       {navigation}
       <div className={styles.editor} ref={setEditorElement}>
         <section
-          className={styles.stageColumn}
+          className={cn(styles.stageColumn, "@container/stage")}
           aria-label="项目工作区"
           hidden={mobile && open}
         >
-          <header className={styles.projectHeader}>
+          <header
+            className={cn(
+              styles.projectHeader,
+              "flex shrink-0 items-center gap-2 px-2 @2xl/stage:px-4",
+              canvasAssistant
+                ? "max-w-full @max-2xl/stage:grid @max-2xl/stage:grid-cols-[minmax(0,1fr)_auto] @max-2xl/stage:gap-1 @max-2xl/stage:py-1"
+                : "min-h-12 flex-wrap gap-y-1 py-1.5 @2xl/stage:min-h-16",
+            )}
+          >
             {projectToolbar}
             <DramaAccountToolbar
               settings={settings}
@@ -108,7 +117,8 @@ export function DramaWorkspaceLayout({
               compact={
                 mobile ||
                 (editorWidth !== undefined &&
-                  editorWidth - (open ? dockWidth : 0) < 760)
+                  editorWidth - (open ? dockWidth : 0) <
+                    CONVERSATION_DEFAULT_WIDTH * (canvasAssistant ? 2 : 2.5))
               }
             />
           </header>
@@ -151,7 +161,7 @@ export function DramaWorkspaceLayout({
             <ConversationResizeHandle
               controls={assistantID}
               width={dockWidth}
-              min={minAssistantWidth}
+              min={CONVERSATION_MIN_WIDTH}
               max={assistantMaxWidth}
               step={8}
               onWidthChange={setAssistantWidth}

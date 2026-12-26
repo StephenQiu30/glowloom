@@ -27,7 +27,7 @@ jest.doMock(
 
 const { DirectorProjectAssets } =
   require("@/components/canvas-editor/director/director-project-assets.tsx") as typeof import("@/components/canvas-editor/director/director-project-assets.tsx");
-const { getRequestContext, setCreationScope } =
+const { getRequestContext, setCreationScope, RequestError } =
   require("@/lib/request") as typeof import("@/lib/request");
 
 const projectID = "10000000-0000-4000-8000-000000000001";
@@ -117,6 +117,23 @@ it("shows empty and failed states and retries without inventing local assets", a
     await screen.findByText("暂无模型，可导入本地模型或从项目选择。"),
   ).toBeTruthy();
 });
+it("素材读取异常显示可恢复的中文提示，重试时撤下旧报错", async () => {
+  const retried = Promise.withResolvers<ReturnType<typeof page>>();
+  mocks.list
+    .mockRejectedValueOnce(new RequestError("request_unconfirmed"))
+    .mockReturnValueOnce(retried.promise);
+  mount();
+  expect((await screen.findByRole("alert")).textContent).toContain(
+    "素材读取超时或连接中断，请重试",
+  );
+  fireEvent.click(screen.getByRole("button", { name: "重试" }));
+  expect(screen.queryByRole("alert")).toBeNull();
+  await act(async () => retried.resolve(page([])));
+  expect(
+    await screen.findByText("暂无模型，可导入本地模型或从项目选择。"),
+  ).toBeTruthy();
+});
+
 it("deduplicates later pages and preserves the server page progression", async () => {
   mocks.list.mockResolvedValueOnce(page([asset], 1, 41)).mockResolvedValueOnce(
     page(

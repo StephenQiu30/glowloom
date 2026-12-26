@@ -70,6 +70,11 @@ export function TimelineAspectSelect({
   readOnly?: boolean;
 }) {
   const supported = isTimelineAspectRatio(value);
+  const label = supported
+    ? value === "auto"
+      ? "自动"
+      : value
+    : "不支持的比例";
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -77,11 +82,15 @@ export function TimelineAspectSelect({
           variant="ghost"
           size="sm"
           aria-label="画面比例"
+          title={label}
+          className="@max-sm/stage:px-1.5"
           aria-invalid={!supported}
           disabled={readOnly}
         >
           <AspectIcon value={value} />
-          {supported ? (value === "auto" ? "自动" : value) : "不支持的比例"}
+          <span className={supported ? "@max-sm/stage:sr-only" : undefined}>
+            {label}
+          </span>
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent

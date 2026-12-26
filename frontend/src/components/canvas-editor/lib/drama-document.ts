@@ -40,7 +40,9 @@ export type CharacterData = Appearance & {
   audioID?: string;
   instruction?: string;
 };
+export type BoardEpisode = { id: string; version: string };
 export type DramaBoard = {
+  episode?: BoardEpisode;
   version: 1;
   kind: "board";
   order: string[];
@@ -73,6 +75,10 @@ export function isDramaBoard(value: unknown): value is DramaBoard {
     value.version === 1 &&
     value.kind === "board" &&
     strings(value.order) &&
+    (value.episode === undefined ||
+      (record(value.episode) &&
+        typeof value.episode.id === "string" &&
+        typeof value.episode.version === "string")) &&
     (value.layout === "single" || value.layout === "grid")
   );
 }
@@ -167,8 +173,11 @@ export function remapDramaNode(
   const data = dramaData(node);
   if (!data) return node;
   if (data.kind === "board") {
+    // A copied board is an independent draft, never another binding to a script episode.
     return withDramaData(node, {
-      ...data,
+      version: data.version,
+      kind: data.kind,
+      layout: data.layout,
       order: data.order.flatMap((id) => ids.get(id) ?? []),
     });
   }

@@ -126,3 +126,36 @@ it("scales headroom along with center-anchored zoom", () => {
   expect(element.scrollLeft).toBeCloseTo(690.8);
   expect(h.result.current.geometry.offset).toBeCloseTo(94.8);
 });
+
+it("opens a short drama cut at an editable scale and keeps explicit zoom while trimming and resizing", () => {
+  const hook = renderHook(
+    ({ duration }) => useTimelineViewport(duration, false, 0, false, true),
+    { initialProps: { duration: 2000 } },
+  );
+  act(() => hook.result.current.scrollRef(viewport(820)));
+  expect(hook.result.current.zoom).toBe(180);
+  expect(hook.result.current.narrow).toBe(false);
+  act(() => hook.result.current.changeZoom(90));
+  hook.rerender({ duration: 1200 });
+  act(() => hook.result.current.scrollRef(viewport(360)));
+  expect(hook.result.current.narrow).toBe(true);
+  expect(hook.result.current.zoom).toBe(90);
+});
+
+it("fits a short drama into the lane without scaling ordinary timelines or forcing a long episode below normal zoom", () => {
+  const drama = renderHook(() =>
+    useTimelineViewport(7000, false, 0, false, true),
+  );
+  const regular = renderHook(() => useTimelineViewport(7000, false));
+  const long = renderHook(() =>
+    useTimelineViewport(120000, false, 0, false, true),
+  );
+  for (const h of [drama, regular, long])
+    act(() => h.result.current.scrollRef(viewport(820)));
+  expect(drama.result.current.zoom).toBe(100);
+  expect(
+    drama.result.current.geometry.offset + 7 * drama.result.current.zoom,
+  ).toBeLessThan(820);
+  expect(regular.result.current.zoom).toBe(21.4);
+  expect(long.result.current.zoom).toBe(21.4);
+});

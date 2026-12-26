@@ -28,7 +28,10 @@ const mediaState = (() => ({
   errors: {} as Record<string, string>,
   retry: mockFn(),
   read: mockFn(),
+  preview: mockFn(),
 }))();
+
+jest.doMock("@/api/media", () => ({ getMediaPreview: mediaState.preview }));
 
 jest.doMock("next/dynamic", () => ({
   __esModule: true,
@@ -93,6 +96,7 @@ beforeEach(() => {
   mediaState.errors = {};
   mediaState.retry.mockReset();
   mediaState.read.mockReset();
+  mediaState.preview.mockReset();
   stubGlobal("PointerEvent", MouseEvent);
   stubGlobal(
     "ResizeObserver",
@@ -114,7 +118,13 @@ afterEach(() => {
   Reflect.deleteProperty(document, "exitFullscreen");
   Reflect.deleteProperty(HTMLElement.prototype, "requestFullscreen");
 });
-function setup(audio = false, emptyAudioLane = true, compact = false) {
+function setup(
+  audio = false,
+  emptyAudioLane = true,
+  compact = false,
+  canvasSources: { id: string; title: string; assetID: string }[] = [],
+  drama = false,
+) {
   let timeline = editTimeline(emptyTimelineConfig(), {
     type: "add",
     assets: [
@@ -138,6 +148,12 @@ function setup(audio = false, emptyAudioLane = true, compact = false) {
     document: {
       nodes: [
         { id: nodeID, type: "timeline", serviceData: { config: { timeline } } },
+        ...canvasSources.map(({ id, title, assetID }) => ({
+          id,
+          title,
+          type: "video",
+          serviceData: { ref_id: assetID },
+        })),
       ],
       connections: [],
     },
@@ -182,6 +198,8 @@ function setup(audio = false, emptyAudioLane = true, compact = false) {
       canvasID="canvas"
       projectID="project"
       compact={compact}
+      onDramaCanvas={drama ? () => {} : undefined}
+      initialAssetSource={canvasSources.length ? "canvas" : "imported"}
     />,
   );
   const clip = ui.getByRole("button", { name: /测试片段，/ });
@@ -219,6 +237,60 @@ it("filters only the timeline asset library without changing the track", () => {
 
   fireEvent.change(search, { target: { value: " 片段 " } });
   expect(asset()).not.toBeNull();
+});
+it("同一文件的两个分镜可分别操作，点击和拖动都保留对应分镜", async () => {
+  const asset = {
+    id: crypto.randomUUID(),
+    project_id: "project",
+    kind: "video",
+    file_name: "共用.mp4",
+    duration_ms: 1000,
+  };
+  const [first, second] = ["分镜一", "分镜二"].map((title) => ({
+    id: crypto.randomUUID(),
+    title,
+    assetID: asset.id,
+  }));
+  mediaState.media[asset.id] = {
+    asset,
+    url: "https://media.example/shared.mp4",
+  };
+  mediaState.preview.mockResolvedValue({ asset });
+  const f = setup(false, true, false, [first, second]);
+  const menu = (title: string) =>
+    f.ui.getByRole("button", { name: title + "的更多操作" });
+  expect(menu(first.title).id).not.toEqual(menu(second.title).id);
+  const row = (title: string) =>
+    menu(title).closest<HTMLElement>(".timeline-asset-row")!;
+  const lane = f.clip.closest<HTMLElement>(".timeline-lane")!;
+  const data = new Map<string, string>();
+  const dataTransfer = {
+    files: [],
+    getData: (type: string) => data.get(type) ?? "",
+    setData: (type: string, value: string) => data.set(type, value),
+  };
+  fireEvent.dragStart(row(second.title), { dataTransfer });
+  await act(async () => {
+    fireEvent.drop(lane, { dataTransfer });
+  });
+  expect(f.read().clips.at(-1)).toMatchObject({
+    node_id: second.id,
+    asset_id: asset.id,
+    track_id: f.read().clips[0].track_id,
+  });
+  expect(within(row(second.title)).getByText("已添加")).toBeTruthy();
+  expect(within(row(first.title)).queryByText("已添加")).toBeNull();
+  await act(async () => {
+    fireEvent.click(f.ui.getByRole("button", { name: "添加 分镜一 到时间线" }));
+  });
+  expect(f.read().clips.at(-1)).toMatchObject({
+    node_id: first.id,
+    asset_id: asset.id,
+  });
+  expect(f.read().imported_assets.filter((id) => id === asset.id)).toHaveLength(
+    1,
+  );
+  expect(mediaState.preview).toHaveBeenCalledTimes(2);
 });
 it("disables deletion after the selected clip has been removed", () => {
   const f = setup();
@@ -378,6 +450,10 @@ it("addresses the playhead in one-second keyboard steps within the real duration
   fireEvent.keyDown(playhead, { key: "ArrowRight" });
   expect(playhead.getAttribute("aria-valuenow")).toBe("1000");
   expect(playhead.getAttribute("aria-valuetext")).toBe("00:01:00");
+  fireEvent.keyDown(playhead, { key: "ArrowLeft", shiftKey: true });
+  expect(playhead.getAttribute("aria-valuenow")).toBe("900");
+  fireEvent.keyDown(playhead, { key: "ArrowRight", shiftKey: true });
+  expect(playhead.getAttribute("aria-valuenow")).toBe("1000");
   fireEvent.keyDown(playhead, { key: "ArrowRight" });
   expect(playhead.getAttribute("aria-valuenow")).toBe("2000");
   fireEvent.keyDown(playhead, { key: "ArrowLeft" });
@@ -515,6 +591,9 @@ it.each(["before", "after"])(
     await act(async () => {
       fireEvent.click(within(dialog).getByRole("button", { name: "全屏播放" }));
     });
+    // Model the browser's single Escape gesture independently of the test host's render time.
+    const now = performance.now();
+    const clock = jest.spyOn(performance, "now").mockReturnValue(now);
     if (order === "after") act(() => api.change(null));
     fireEvent.keyDown(document, { key: "Escape", code: "Escape" });
     expect(f.ui.queryByRole("dialog", { name: "时间线" })).not.toBeNull();
@@ -523,8 +602,7 @@ it.each(["before", "after"])(
     expect(
       within(dialog).getByRole("button", { name: "全屏播放" }),
     ).toBeTruthy();
-    const later = performance.now() + 500;
-    jest.spyOn(performance, "now").mockReturnValue(later);
+    clock.mockReturnValue(now + 500);
     fireEvent.keyDown(document, { key: "Escape", code: "Escape" });
     expect(f.ui.queryByRole("dialog", { name: "时间线" })).toBeNull();
   },
@@ -931,3 +1009,137 @@ it.each(["Escape", "button"])(
     expect(f.client.timeline.change).not.toHaveBeenCalled();
   },
 );
+
+function selectAssetTab(name: string) {
+  fireEvent.keyDown(screen.getByRole("tab", { name }), { key: "Enter" });
+}
+it("窄屏从工具栏添加字幕，定位时让出预览并可返回字幕列表", async () => {
+  jest.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(360);
+  const f = setup(false, false, false, [], true);
+  const button = (name: string) =>
+    screen.getByLabelText(name, { selector: "button" });
+  expect(button("显示资产库")).toBeTruthy();
+  fireEvent.click(button("添加字幕"));
+  fireEvent.change(screen.getByLabelText("字幕内容"), {
+    target: { value: "窄屏定位" },
+  });
+  fireEvent.change(screen.getByLabelText("开始时间（秒）"), {
+    target: { value: "0.8" },
+  });
+  fireEvent.click(screen.getByText("保存字幕"));
+  fireEvent.click(button("显示资产库"));
+  selectAssetTab("字幕");
+  fireEvent.click(button("定位字幕 窄屏定位"));
+  const reopen = button("显示资产库");
+  await waitFor(() => expect(document.activeElement).toBe(reopen));
+  expect(
+    screen
+      .getByRole("slider", { name: "时间线播放头" })
+      .getAttribute("aria-valuenow"),
+  ).toBe("800");
+  fireEvent.click(reopen);
+  expect(button("编辑字幕 窄屏定位")).toBeTruthy();
+  expect(f.client.timeline.change).toHaveBeenCalledTimes(1);
+});
+it("普通时间线不显示短剧字幕入口", () => {
+  setup();
+  expect(screen.queryByLabelText("添加字幕")).toBeNull();
+});
+it("在短剧剪辑里新建、修改、定位和隐藏字幕，继续使用同一条时间线", () => {
+  const f = setup(false, false, false, [], true);
+  selectAssetTab("字幕");
+  fireEvent.click(screen.getByRole("button", { name: "新建字幕" }));
+  fireEvent.change(screen.getByLabelText("字幕内容"), {
+    target: { value: "邮局的灯亮了。" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "保存字幕" }));
+  const cue = f.read().clips.find((c) => c.kind === "subtitle")!;
+  expect(cue).toMatchObject({
+    text: "邮局的灯亮了。",
+    start_ms: 0,
+    duration_ms: 3000,
+  });
+  expect(cue.asset_id).toBeUndefined();
+  expect(screen.getByText("00:00.000 – 00:03.000")).toBeTruthy();
+  fireEvent.click(
+    screen.getByRole("button", { name: "编辑字幕 邮局的灯亮了。" }),
+  );
+  fireEvent.change(screen.getByLabelText("开始时间（秒）"), {
+    target: { value: "0.625" },
+  });
+  fireEvent.change(screen.getByLabelText("字幕内容"), {
+    target: { value: "雨停了。" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "保存字幕" }));
+  expect(screen.getByText("00:00.625 – 00:03.000")).toBeTruthy();
+  expect(f.read().clips.find((c) => c.id === cue.id)).toMatchObject({
+    text: "雨停了。",
+    start_ms: 625,
+    duration_ms: 2375,
+  });
+  expect(
+    screen
+      .getByRole("slider", { name: "时间线播放头" })
+      .getAttribute("aria-valuenow"),
+  ).toBe("625");
+  fireEvent.click(screen.getByRole("button", { name: "隐藏 字幕轨道" }));
+  expect(f.read().tracks.find((t) => t.id === cue.track_id)).toMatchObject({
+    visible: false,
+    muted: false,
+  });
+  selectAssetTab("资产库");
+  fireEvent.click(screen.getByRole("button", { name: /^雨停了。，/ }));
+  expect(
+    screen.getByRole("tab", { name: "字幕" }).getAttribute("aria-selected"),
+  ).toBe("true");
+  expect(f.client.timeline.change).toHaveBeenCalledTimes(3);
+});
+it("字幕编辑遇到画布恢复时保留输入，避免在新版本覆盖原片", () => {
+  const f = setup(false, false, false, [], true);
+  selectAssetTab("字幕");
+  fireEvent.click(screen.getByRole("button", { name: "新建字幕" }));
+  fireEvent.change(screen.getByLabelText("字幕内容"), {
+    target: { value: "继续投递。" },
+  });
+  f.replaceEpoch();
+  fireEvent.click(screen.getByRole("button", { name: "保存字幕" }));
+  expect(screen.getByText(/画布已恢复到其他版本/)).toBeTruthy();
+  expect((screen.getByLabelText("字幕内容") as HTMLTextAreaElement).value).toBe(
+    "继续投递。",
+  );
+  expect(f.client.timeline.change).not.toHaveBeenCalled();
+});
+
+it("项目音乐支持按文件名筛选、加入时间线，并在只读状态禁止修改", async () => {
+  const f = setup(true, false, false, [], true);
+  const id = f.read().clips[0].asset_id!;
+  mediaState.media[id] = {
+    asset: {
+      id,
+      kind: "audio",
+      project_id: "project",
+      file_name: "环境.wav",
+      duration_ms: 4000,
+    },
+    url: "https://media.example/quiet.wav",
+  };
+  f.setWritable(true);
+  selectAssetTab("音乐库");
+  const input = screen.getByRole("searchbox", { name: "搜索音乐" });
+  const add = () =>
+    screen.getByRole("button", { name: "添加音乐 环境.wav 到时间线" });
+  fireEvent.change(input, { target: { value: "abc" } });
+  expect(screen.getByText("未找到匹配的音乐")).toBeTruthy();
+  fireEvent.change(input, { target: { value: " 环境 " } });
+  expect(screen.getByRole("button", { name: "试听 环境.wav" })).toBeTruthy();
+  fireEvent.click(add());
+  await waitFor(() => expect(f.read().clips).toHaveLength(2));
+  expect(f.read().imported_assets).toEqual([id]);
+  expect(f.read().clips.map((c) => c.asset_id)).toEqual([id, id]);
+  f.setWritable(false);
+  expect((add() as HTMLButtonElement).disabled).toBe(true);
+  expect(
+    (screen.getByRole("button", { name: "导入音乐" }) as HTMLButtonElement)
+      .disabled,
+  ).toBe(true);
+});

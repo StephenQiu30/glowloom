@@ -48,9 +48,11 @@ const {
   validateDirectorDocument,
 } =
   require("@/components/canvas-editor/director/director-workspaces.ts") as typeof import("@/components/canvas-editor/director/director-workspaces.ts");
-const { getRequestContext, setCreationScope } =
+const { getRequestContext, setCreationScope, RequestError } =
   require("@/lib/request") as typeof import("@/lib/request");
 import { bindDirectorOutput } from "@/components/canvas-editor/director/director-output";
+const { DirectorVideoDialog } =
+  require("@/components/canvas-editor/director/director-video-dialog.tsx") as typeof import("@/components/canvas-editor/director/director-video-dialog.tsx");
 const { DirectorCapture, DirectorGallery } =
   require("@/components/canvas-editor/director/director-capture.tsx") as typeof import("@/components/canvas-editor/director/director-capture.tsx");
 import type { Director } from "@/components/canvas-editor/director/director-model.ts";
@@ -79,7 +81,7 @@ const output = (): Required<Omit<API.DirectorScreenshot, "kind">> => ({
   name: "机位拍摄",
   created_at: new Date().toISOString(),
 });
-function mount(withHistory = false) {
+function mount(withHistory = false, existing?: API.DirectorScreenshot) {
   const ExistingURL = URL;
   stubGlobal(
     "URL",
@@ -89,6 +91,7 @@ function mount(withHistory = false) {
     },
   );
   const baseline = emptyDirectorConfig();
+  if (existing) baseline.shots[0].screenshots = [existing];
   let current: API.DirectorConfig = createDirectorDocument(baseline),
     epoch = "epoch-1";
   const client = {
@@ -227,6 +230,50 @@ it("waits for accepted scene, requires image review, uploads once and saves dura
   ).toBe(assetID);
   expect(f.client.waitForSaved).toHaveBeenCalledTimes(2);
 });
+it("同一镜头再次拍到已有素材时沿用先前的输出身份，不产生空白历史", async () => {
+  const first = output();
+  const f = mount(true, first);
+  api.uploadMediaAsset.mockResolvedValue({ asset: asset() });
+  await shootAndReview();
+  fireEvent.click(screen.getByRole("button", { name: "保存到镜头素材" }));
+  await screen.findByText("该素材已在当前镜头中");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(f.onCommit).not.toHaveBeenCalled();
+  expect(
+    activeDirectorScene(validateDirectorDocument(f.getCurrent())).shots[0]
+      .screenshots,
+  ).toEqual([first]);
+});
+
+it("不同机位允许引用同一张图，同名不同图可同时保留", () => {
+  const scene = emptyDirectorConfig();
+  const other = newDirectorShot(scene.cameras[0].id);
+  scene.shots.push(other);
+  const first = output();
+  const shotID = scene.active_shot_id;
+  const withImage = bindDirectorOutput(
+    scene,
+    shotID,
+    first,
+    asset(),
+    projectID,
+  );
+  const second = { ...output(), asset_id: crypto.randomUUID() };
+  const two = bindDirectorOutput(
+    withImage,
+    shotID,
+    second,
+    { ...asset(), id: second.asset_id },
+    projectID,
+  );
+  const reference = output();
+  const both = bindDirectorOutput(two, other.id, reference, asset(), projectID);
+  expect(both.shots.map((shot) => shot.screenshots)).toEqual([
+    [first, second],
+    [reference],
+  ]);
+});
+
 it("reuses the original upload File and idempotency key after unknown network outcome", async () => {
   api.uploadMediaAsset
     .mockRejectedValueOnce(new Error("upload unknown"))
@@ -263,12 +310,17 @@ it.each(["epoch", "scene"])(
   },
 );
 
-function gallery() {
+function gallery(legacyCopies = false) {
   setCreationScope("opening-space");
   const scene = emptyDirectorConfig();
   const image = output();
   scene.shots[0].screenshots = [image];
   scene.shots.push(newDirectorShot(scene.cameras[0].id));
+  if (legacyCopies) {
+    scene.shots[0].screenshots.push(output());
+    scene.shots[1].screenshots = [output()];
+    scene.cover = { shot_id: scene.shots[0].id, asset_id: assetID };
+  }
   let epoch = "opening-epoch";
   let writable = true;
   let document = {
@@ -362,6 +414,26 @@ const previewGrant = () => ({
   asset: { ...asset(), revision: 2 },
   url: "https://storage.example.test/image.png?signed=test",
   expires_at: "2099-01-01T00:00:00Z",
+});
+
+it("历史重复素材只占一个选择项，封面和移除操作只作用于当前镜头", () => {
+  const { onChange, switchShot, open } = gallery(true);
+  expect(
+    screen.getByRole("checkbox", { name: "全选" }).getAttribute("aria-checked"),
+  ).toBe("true");
+  const cover = () =>
+    screen
+      .getByRole("button", { name: "设为封面 机位拍摄" })
+      .getAttribute("aria-pressed");
+  expect(cover()).toBe("true");
+  fireEvent.click(screen.getByRole("button", { name: "移除素材 机位拍摄" }));
+  const next = onChange.mock.calls[0][0] as Director;
+  expect(next.shots[0].screenshots).toHaveLength(0);
+  expect(next.shots[1].screenshots).toHaveLength(1);
+  expect(next.cover).toBeUndefined();
+  act(() => switchShot(1));
+  open();
+  expect(cover()).toBe("false");
 });
 
 it.each(["关闭弹窗", "切换空间"])("%s 即取消镜头原件下载", async (reason) => {
@@ -563,6 +635,7 @@ it.each(["重开", "切换镜头后重开", "重新进入导演台"])(
         .getAttribute("aria-checked"),
     ).toBe("true");
     await act(async () => second.resolve(saved));
+    expect(screen.getByText("已添加 1 项素材到画布")).toBeTruthy();
     expect(client.change).toHaveBeenCalledTimes(1);
     expect(client.getSnapshot().document.nodes.map((node) => node.id)).toEqual(
       accepted,
@@ -674,3 +747,82 @@ it.each([
     }
   },
 );
+
+async function reviewVideo() {
+  const f = mount();
+  const scene = { ...emptyDirectorConfig(), mode: "dynamic" as const };
+  f.setCurrent(createDirectorDocument(scene));
+  api.uploadMediaAsset.mockResolvedValue({
+    asset: { ...asset(), kind: "video" },
+  });
+  render(
+    <DirectorVideoDialog
+      client={f.client as unknown as CanvasYjsLiveSession}
+      nodeID={nodeID}
+      projectID={projectID}
+      scene={scene}
+      exporter={async () => new Blob(["webm"], { type: "video/webm" })}
+      disabled={false}
+      onBusy={mockFn()}
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "导出视频" }));
+  fireEvent.click(screen.getByRole("button", { name: "开始导出" }));
+  const check = await screen.findByRole("checkbox", {
+    name: "已查看视频并确认保存",
+  });
+  fireEvent.loadedData(screen.getByRole("dialog").querySelector("video")!);
+  fireEvent.click(check);
+  return f;
+}
+
+it("保存超时后保留视频预览，用原文件和请求标识重试一次", async () => {
+  const f = await reviewVideo();
+  const video = screen.getByRole("dialog").querySelector("video");
+  api.uploadMediaAsset.mockRejectedValueOnce(
+    new RequestError("request_unconfirmed"),
+  );
+  const save = () =>
+    fireEvent.click(screen.getByRole("button", { name: "保存到镜头素材" }));
+  save();
+  await screen.findByText("保存结果未确认，预览已保留，请重试保存");
+  expect(screen.getByRole("dialog").querySelector("video")).toBe(video);
+  expect(f.client.director.change).not.toHaveBeenCalled();
+  save();
+  await screen.findByText("视频已保存到镜头素材");
+  const [first, retry] = api.uploadMediaAsset.mock.calls;
+  expect(retry[2]).toBe(first[2]);
+  expect(first[3].headers["Idempotency-Key"]).toBeTruthy();
+  expect(retry[3].headers).toEqual(first[3].headers);
+  expect(f.client.director.change).toHaveBeenCalledTimes(1);
+});
+
+it("导出视频只缺画布确认时重试不再上传或重复写入", async () => {
+  const f = await reviewVideo();
+  f.client.waitForSaved.mockRejectedValueOnce(new Error("画布未确认"));
+  fireEvent.click(screen.getByRole("button", { name: "保存到镜头素材" }));
+  await screen.findByText("画布未确认");
+  fireEvent.click(screen.getByRole("button", { name: "重新确认保存结果" }));
+  await screen.findByText("视频已保存到镜头素材");
+  expect(api.uploadMediaAsset).toHaveBeenCalledTimes(1);
+  expect(f.client.director.change).toHaveBeenCalledTimes(1);
+});
+
+it("预演视频写入收到确认后才关闭导出弹窗和显示成功", async () => {
+  const f = await reviewVideo();
+  const ack = Promise.withResolvers<{ revision: string }>();
+  f.client.waitForSaved.mockReturnValueOnce(ack.promise);
+  fireEvent.click(screen.getByRole("button", { name: "保存到镜头素材" }));
+  await waitFor(() =>
+    expect(f.client.director.change).toHaveBeenCalledTimes(1),
+  );
+  expect(screen.getByRole("button", { name: "正在保存…" })).toBeTruthy();
+  expect(screen.queryByText("视频已保存到镜头素材")).toBeNull();
+  await act(async () => ack.resolve({ revision: "3" }));
+  await screen.findByText("视频已保存到镜头素材");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(
+    activeDirectorScene(validateDirectorDocument(f.getCurrent())).shots[0]
+      .screenshots?.[0].kind,
+  ).toBe("video");
+});

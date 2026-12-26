@@ -1,3 +1,6 @@
+/** The export service resolves the selected resolution against the short edge. */
+export const defaultTimelineResolution = 720;
+
 export const timelineAspectRatios = [
   "auto",
   "2.35:1",

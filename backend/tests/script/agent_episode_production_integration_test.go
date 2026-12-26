@@ -1,6 +1,8 @@
 package script_test
 
 import (
+	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -12,11 +14,30 @@ import (
 	agent "github.com/StephenQiu30/glowloom-server/backend/internal/agent/application"
 	agentdomain "github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
 	agentwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/agent"
+	canvaswire "github.com/StephenQiu30/glowloom-server/backend/internal/app/canvas"
 	canvaspg "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/adapter/postgres"
+	canvas "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
 	scriptpg "github.com/StephenQiu30/glowloom-server/backend/internal/creation/script/adapter/postgres"
 	script "github.com/StephenQiu30/glowloom-server/backend/internal/creation/script/application"
 	workspacepg "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/adapter/postgres"
 )
+
+type episodeBinding struct {
+	*canvaswire.LifecycleClient
+	location canvas.Location
+	err      error
+}
+
+func (e *episodeBinding) ReadDocumentBinding(_ context.Context, id uuid.UUID) (canvas.Location, error) {
+	if id != e.location.CanvasID {
+		return canvas.Location{}, canvas.ErrNotFound
+	}
+	return e.location, e.err
+}
+func (e *episodeBinding) ProductionAccepted(ctx context.Context, _ *gorm.DB, _, id, _, _ uuid.UUID) (bool, error) {
+	_, err := e.ReadDocumentBinding(ctx, id)
+	return false, err
+}
 
 func TestAgentEpisodePlanPinsFormalEpisodeAndConfirmedReferences(t *testing.T) {
 	db, owner := scriptTestDB(t)
@@ -79,6 +100,23 @@ func TestAgentEpisodePlanPinsFormalEpisodeAndConfirmedReferences(t *testing.T) {
 	}))
 	scope := agentdomain.Scope{ActorID: actor.ID, OrgID: actor.OrgID, ScopeID: actor.ScopeID, ProjectID: project, CanvasID: &canvasID}
 	boundary := agentwire.NewBoundary(db, nil).WithSourceObjects(objects)
+	binding := &episodeBinding{location: canvas.Location{CanvasID: canvasID, ProjectID: project, ScopeID: actor.ScopeID}}
+	remote := agentwire.NewBoundary(db, nil).WithSourceObjects(objects).WithCanvasBindings(binding)
+	t.Run("external owner takes precedence over a live local copy", func(t *testing.T) {
+		original := binding.location
+		defer func() { binding.location = original; binding.err = nil }()
+		binding.location.ProjectID = uuid.New()
+		_, err := remote.EpisodeProduction(ctx, scope, episode, nil)
+		require.ErrorIs(t, err, agentdomain.ErrNotFound)
+		binding.location = original
+		binding.location.ScopeID = uuid.New()
+		_, err = remote.EpisodeProduction(ctx, scope, episode, nil)
+		require.ErrorIs(t, err, agentdomain.ErrNotFound)
+		binding.location = original
+		binding.err = errors.New("standalone canvas unavailable")
+		_, err = remote.EpisodeProduction(ctx, scope, episode, &agent.EpisodeSettings{})
+		require.ErrorIs(t, err, binding.err)
+	})
 	wrong := &agent.EpisodeSettings{References: []agent.EpisodeReference{{Kind: "character", EntryID: character, VersionID: uuid.New()}}}
 	_, err = boundary.EpisodeProduction(ctx, scope, episode, wrong)
 	require.ErrorIs(t, err, agentdomain.ErrConflict)
@@ -102,4 +140,16 @@ func TestAgentEpisodePlanPinsFormalEpisodeAndConfirmedReferences(t *testing.T) {
 	require.NoError(t, owner.Exec("UPDATE canvas.document SET is_delete = true WHERE id = ?", canvasID).Error)
 	_, err = boundary.EpisodeProduction(ctx, scope, episode, nil)
 	require.ErrorIs(t, err, agentdomain.ErrNotFound)
+	t.Run("external owner works without a live local document", func(t *testing.T) {
+		preview, err := remote.EpisodeProduction(ctx, scope, episode, nil)
+		require.NoError(t, err)
+		require.Equal(t, canvasID, preview.CanvasID)
+		require.Len(t, preview.Scenes, 1)
+		updated, err := remote.EpisodeProduction(ctx, scope, episode, &agent.EpisodeSettings{ExpectedRevision: preview.Revision})
+		require.NoError(t, err)
+		require.Greater(t, updated.Revision, preview.Revision)
+		reloaded, err := remote.EpisodeProduction(ctx, scope, episode, nil)
+		require.NoError(t, err)
+		require.Equal(t, updated, reloaded)
+	})
 }

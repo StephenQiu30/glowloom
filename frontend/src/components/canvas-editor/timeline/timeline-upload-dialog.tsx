@@ -37,6 +37,7 @@ type Item = {
 export type TimelineUploadDialogProps = {
   projectID: string;
   initialFiles?: readonly File[];
+  audioOnly?: boolean;
   onUploaded: (
     asset: API.AssetSummary,
     context: { signal: AbortSignal },
@@ -53,15 +54,18 @@ const extensions = {
   video: ["mp4", "webm", "mov"],
   audio: ["mp3", "wav", "m4a", "ogg", "flac"],
 };
-function itemFor(file: File): Item {
+function itemFor(file: File, audioOnly: boolean): Item {
   const extension = file.name.split(".").at(-1)?.toLowerCase() ?? "";
   const kind =
     (Object.keys(extensions) as Array<keyof typeof extensions>).find((key) =>
       extensions[key].includes(extension),
     ) ?? null;
-  const validation = kind
-    ? validateUpload(file)
-    : "时间线仅支持图片、视频和音频文件。";
+  const validation =
+    audioOnly && kind !== "audio"
+      ? "音乐库仅支持音频文件。"
+      : kind
+        ? validateUpload(file)
+        : "时间线仅支持图片、视频和音频文件。";
   return {
     id: crypto.randomUUID(),
     file,
@@ -79,13 +83,16 @@ export function TimelineUploadDialog(props: TimelineUploadDialogProps) {
 function TimelineUploadSession({
   projectID,
   initialFiles = [],
+  audioOnly = false,
   onUploaded,
   onClose,
   disabled = false,
   isCurrent,
 }: TimelineUploadDialogProps) {
   const [items, setItems] = useState<Item[]>(() =>
-    initialFiles.length > maximumFiles ? [] : initialFiles.map(itemFor),
+    initialFiles.length > maximumFiles
+      ? []
+      : initialFiles.map((file) => itemFor(file, audioOnly)),
   );
   const [error, setError] = useState(
     initialFiles.length > maximumFiles ? limitMessage : "",
@@ -134,7 +141,10 @@ function TimelineUploadSession({
       setError(limitMessage);
       return;
     }
-    entries.current = [...entries.current, ...files.map(itemFor)];
+    entries.current = [
+      ...entries.current,
+      ...files.map((file) => itemFor(file, audioOnly)),
+    ];
     setItems(entries.current);
     setError("");
     setConfirmed(false);
@@ -269,17 +279,21 @@ function TimelineUploadSession({
         data-canvas-shortcuts-ignore
         onPointerDown={(event) => event.stopPropagation()}
       >
-        <DialogTitle>导入素材</DialogTitle>
+        <DialogTitle>{audioOnly ? "导入音乐" : "导入素材"}</DialogTitle>
         <DialogDescription>
-          每批最多50个 · 图片≤20MB · 音频≤100MB · 视频≤500MB/60秒
+          {audioOnly
+            ? "每批最多50个 · 音频≤100MB"
+            : "每批最多50个 · 图片≤20MB · 音频≤100MB · 视频≤500MB/60秒"}
         </DialogDescription>
         <Input
           ref={input}
           className="sr-only"
           type="file"
           multiple
-          accept={Object.values(extensions)
-            .flat()
+          accept={(audioOnly
+            ? extensions.audio
+            : Object.values(extensions).flat()
+          )
             .map((extension) => `.${extension}`)
             .join(",")}
           aria-label="选择素材文件"

@@ -9,7 +9,14 @@ import { FieldError } from "@/components/ui/field";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import useSWR from "swr";
-import { ChevronRight, Ellipsis, FileText, FolderClosed } from "lucide-react";
+import {
+  ChevronRight,
+  Ellipsis,
+  FileText,
+  FolderClosed,
+  Upload,
+  ClipboardPaste,
+} from "lucide-react";
 import {
   Collapsible,
   CollapsibleContent,
@@ -48,10 +55,19 @@ import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
 import { SceneOccurrences } from "@/components/conversations/scene-occurrences";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+  Empty,
+  EmptyHeader,
+  EmptyDescription,
+  EmptyMedia,
+  EmptyContent,
+} from "@/components/ui/empty";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -166,11 +182,26 @@ export function ScriptPanel({
 }) {
   const id = useId();
   const [text, setText] = useState(initialInput?.text ?? "");
-  const [file, setFile] = useState(initialInput?.file);
+  const [chosenFile, setFile] = useState(initialInput?.file);
   const [title, setTitle] = useState("");
   const [rights, setRights] = useState(false);
   const [chosenSource, setSelected] = useState(initialExcerpt?.lineage_id);
-  const [showImport, setShowImport] = useState(false);
+  const [showImport, setShowImport] = useState(Boolean(initialInput));
+  const [mode, setMode] = useState(initialInput?.file ? "file" : "text");
+  const [acceptedIdea, setAcceptedIdea] = useState<string>();
+  const newIdea = !!generatedText && generatedText !== acceptedIdea;
+  const importing = active && writable && (showImport || newIdea);
+  function closeImport() {
+    setShowImport(false);
+    setAcceptedIdea(generatedText);
+    setRights(false);
+  }
+  function openImport(next: string) {
+    setMode(next);
+    setRights(false);
+    setShowImport(true);
+  }
+  const file = mode === "file" ? chosenFile : undefined;
   const [showOriginal, setShowOriginal] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
   const [edit, setEdit] = useState<{
@@ -187,7 +218,6 @@ export function ScriptPanel({
   const sourceInput = useRef<HTMLTextAreaElement>(null);
   const [excerptError, setExcerptError] = useState("");
   const fileInput = useRef<HTMLInputElement>(null);
-  const focusImportAfterMenu = useRef(false);
   useEffect(() => {
     onLock(write.locked);
     return () => onLock(false);
@@ -276,6 +306,7 @@ export function ScriptPanel({
       write.locked ||
       !writable ||
       !rights ||
+      (mode === "file" && !file) ||
       fileError ||
       (!file && (!text.trim() || count > scriptLimit || text.includes("\0")))
     )
@@ -342,7 +373,8 @@ export function ScriptPanel({
       setFile(undefined);
       onConsumed?.();
       if (fileInput.current) fileInput.current.value = "";
-      setShowImport(false);
+      closeImport();
+      setSelected(undefined);
       setSourcePage(0);
       void imports.mutate();
       void onChange();
@@ -429,7 +461,7 @@ export function ScriptPanel({
   const readingEpisodes = Boolean(
     episodeReader && !showOriginal && !previewSource && !showImport,
   );
-  const canToggleImport = writable && !initialInput && !generatedText;
+  const canToggleImport = writable;
   const scriptActions = active &&
     headVersion &&
     (canToggleImport || episodeReader || headVersion) && (
@@ -445,16 +477,7 @@ export function ScriptPanel({
             <Ellipsis />
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent
-          align="end"
-          onCloseAutoFocus={(event) => {
-            if (focusImportAfterMenu.current && fileInput.current) {
-              focusImportAfterMenu.current = false;
-              event.preventDefault();
-              fileInput.current.focus();
-            }
-          }}
-        >
+        <DropdownMenuContent align="end">
           <DropdownMenuGroup>
             {headVersion && (
               <DropdownMenuItem onSelect={() => setReviewOpen(true)}>
@@ -463,13 +486,9 @@ export function ScriptPanel({
             )}
             {canToggleImport && (
               <DropdownMenuItem
-                onSelect={() => {
-                  focusImportAfterMenu.current = !showImport;
-
-                  setShowImport(!showImport);
-                }}
+                onSelect={() => openImport(chosenFile ? "file" : "text")}
               >
-                {showImport ? "收起导入" : "导入剧本"}
+                导入剧本
               </DropdownMenuItem>
             )}
             {episodeReader && (
@@ -483,6 +502,30 @@ export function ScriptPanel({
         </DropdownMenuContent>
       </DropdownMenu>
     );
+  const writeFeedback = write.error && (
+    <Alert role="alert">
+      <AlertDescription>
+        {write.error}
+        {write.unknown ? (
+          <Button
+            type="button"
+            disabled={write.pending}
+            onClick={() => void write.submit()}
+          >
+            重试原操作
+          </Button>
+        ) : (
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => void onChange()}
+          >
+            刷新剧本版本
+          </Button>
+        )}
+      </AlertDescription>
+    </Alert>
+  );
   return (
     <div
       className={styles.scriptGrid}
@@ -509,95 +552,177 @@ export function ScriptPanel({
           </DialogContent>
         </Dialog>
       )}
-      {writable && (
-        <form
-          hidden={
-            !!headVersion && !showImport && !initialInput && !generatedText
-          }
-          className={styles.surface}
-          onSubmit={(event) => {
-            event.preventDefault();
-            save();
-          }}
+      {!version && (
+        <Empty className="col-span-full min-h-64 self-stretch rounded-xl bg-muted">
+          <EmptyHeader>
+            <EmptyMedia>
+              <FileText className="size-10 -rotate-6 text-muted-foreground/60" />
+            </EmptyMedia>
+            <EmptyDescription>
+              {writable
+                ? "你可以和 AI 聊聊剧本思路，或导入已有剧本"
+                : "暂无剧本"}
+            </EmptyDescription>
+          </EmptyHeader>
+          {writable && (
+            <EmptyContent className="flex-row flex-wrap justify-center">
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={navigationLocked}
+                onClick={() => openImport("file")}
+              >
+                <Upload data-icon="inline-start" />
+                上传剧本
+              </Button>
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={navigationLocked}
+                onClick={() => openImport("text")}
+              >
+                <ClipboardPaste data-icon="inline-start" />
+                粘贴文本
+              </Button>
+            </EmptyContent>
+          )}
+        </Empty>
+      )}
+      <Dialog
+        open={importing}
+        onOpenChange={(open) => {
+          if (!open && !write.locked) closeImport();
+        }}
+      >
+        <DialogContent
+          className="max-h-[88dvh] overflow-y-auto sm:max-w-xl"
+          showCloseButton={!write.locked}
         >
-          <h2 className={styles.heading}>上传剧本</h2>
-          <FieldGroup>
-            <Field data-invalid={!!fileError} data-disabled={write.locked}>
-              <FieldLabel htmlFor={id + "-file"}>上传文件</FieldLabel>
-              <Input
-                ref={fileInput}
-                aria-invalid={!!fileError}
-                aria-describedby={fileError ? id + "-file-error" : undefined}
-                id={id + "-file"}
-                type="file"
-                accept=".txt,.docx,.md"
-                disabled={write.locked}
-                onChange={(event) => setFile(event.target.files?.[0])}
-              />
-              {file && (
-                <div className="flex flex-wrap items-center gap-2">
-                  <span>{file.name}</span>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    type="button"
-                    disabled={write.locked}
-                    onClick={() => {
-                      setFile(undefined);
-                      if (fileInput.current) fileInput.current.value = "";
-                    }}
-                  >
-                    移除文件
-                  </Button>
-                </div>
-              )}
-              {fileError && (
-                <FieldError id={id + "-file-error"}>{fileError}</FieldError>
-              )}
-            </Field>
-            {!file && (
-              <>
-                <Field>
-                  <FieldLabel htmlFor={id + "-title"}>剧本名称</FieldLabel>
+          <DialogHeader>
+            <DialogTitle>导入剧本</DialogTitle>
+            <DialogDescription>
+              支持 20 MB 以内的 TXT、DOCX、MD 文件或 10 万字以内的文本。
+            </DialogDescription>
+          </DialogHeader>
+          <form
+            className={styles.surface}
+            onSubmit={(event) => {
+              event.preventDefault();
+              save();
+            }}
+          >
+            <Tabs
+              value={mode}
+              onValueChange={(value) => {
+                setMode(value);
+                setRights(false);
+              }}
+            >
+              <TabsList aria-label="剧本来源">
+                <TabsTrigger disabled={write.locked} value="file">
+                  上传剧本
+                </TabsTrigger>
+                <TabsTrigger disabled={write.locked} value="text">
+                  粘贴文本
+                </TabsTrigger>
+              </TabsList>
+              <TabsContent value="file">
+                <Field data-invalid={!!fileError} data-disabled={write.locked}>
+                  <FieldLabel htmlFor={id + "-file"}>上传文件</FieldLabel>
                   <Input
-                    id={id + "-title"}
-                    maxLength={100}
-                    value={title}
+                    ref={fileInput}
+                    aria-invalid={!!fileError}
+                    aria-describedby={
+                      fileError ? id + "-file-error" : undefined
+                    }
+                    id={id + "-file"}
+                    type="file"
+                    className="sr-only"
+                    accept=".txt,.docx,.md"
                     disabled={write.locked}
-                    onChange={(event) => setTitle(event.target.value)}
+                    onChange={(event) => {
+                      setRights(false);
+                      if (event.target.files?.[0])
+                        setFile(event.target.files[0]);
+                    }}
                   />
-                </Field>
-                <Field>
-                  <FieldLabel htmlFor={id + "-text"}>粘贴文本</FieldLabel>
-                  {generatedText && (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      disabled={write.locked || text === generatedText}
-                      onClick={() =>
-                        setText((value) =>
-                          value.trim()
-                            ? value + "\n\n" + generatedText
-                            : generatedText,
-                        )
-                      }
-                    >
-                      加入生成的剧本
-                    </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="h-24 border-dashed"
+                    disabled={write.locked}
+                    onClick={() => fileInput.current?.click()}
+                  >
+                    <Upload data-icon="inline-start" />
+                    {file ? "更换文件" : "选择剧本文件"}
+                  </Button>
+                  {file && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span>{file.name}</span>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        type="button"
+                        disabled={write.locked}
+                        onClick={() => {
+                          setFile(undefined);
+                          setRights(false);
+                          if (fileInput.current) fileInput.current.value = "";
+                        }}
+                      >
+                        移除文件
+                      </Button>
+                    </div>
                   )}
-                  <Textarea
-                    id={id + "-text"}
-                    className="min-h-56"
-                    value={text}
-                    disabled={write.locked}
-                    onChange={(event) => setText(event.target.value)}
-                  />
-                  <p className="text-xs text-muted-foreground">
-                    {count.toLocaleString()} / 100,000
-                  </p>
+                  {fileError && (
+                    <FieldError id={id + "-file-error"}>{fileError}</FieldError>
+                  )}
                 </Field>
-              </>
-            )}
+              </TabsContent>
+              <TabsContent value="text">
+                <FieldGroup>
+                  <Field>
+                    <FieldLabel htmlFor={id + "-title"}>剧本名称</FieldLabel>
+                    <Input
+                      id={id + "-title"}
+                      maxLength={100}
+                      value={title}
+                      disabled={write.locked}
+                      onChange={(event) => setTitle(event.target.value)}
+                    />
+                  </Field>
+                  <Field>
+                    <FieldLabel htmlFor={id + "-text"}>粘贴文本</FieldLabel>
+                    {generatedText && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        disabled={write.locked || text === generatedText}
+                        onClick={() =>
+                          setText((value) =>
+                            value.trim()
+                              ? value + "\n\n" + generatedText
+                              : generatedText,
+                          )
+                        }
+                      >
+                        加入生成的剧本
+                      </Button>
+                    )}
+                    <Textarea
+                      id={id + "-text"}
+                      className="min-h-56"
+                      value={text}
+                      disabled={write.locked}
+                      onChange={(event) => setText(event.target.value)}
+                    />
+                    <p className="text-xs text-muted-foreground">
+                      {count.toLocaleString()} / 100,000
+                    </p>
+                  </Field>
+                </FieldGroup>
+              </TabsContent>
+            </Tabs>
             <Field orientation="horizontal">
               <Checkbox
                 id={id + "-rights"}
@@ -609,28 +734,31 @@ export function ScriptPanel({
                 我有权使用剧本，并已审核上传内容。
               </FieldLabel>
             </Field>
-          </FieldGroup>
-          <Button
-            className="self-start"
-            disabled={
-              write.locked ||
-              !rights ||
-              !!fileError ||
-              (!file &&
-                (!text.trim() || count > scriptLimit || text.includes("\0")))
-            }
-          >
-            {write.pending
-              ? "正在提交…"
-              : file
-                ? "上传并解析"
-                : "保存为剧本草稿"}
-          </Button>
-        </form>
-      )}
+            {writeFeedback}
+            <Button
+              type="submit"
+              className="self-end"
+              disabled={
+                write.locked ||
+                !rights ||
+                !!fileError ||
+                (mode === "file" && !file) ||
+                (!file &&
+                  (!text.trim() || count > scriptLimit || text.includes("\0")))
+              }
+            >
+              {write.pending
+                ? "正在提交…"
+                : mode === "file"
+                  ? "上传并解析"
+                  : "保存为剧本草稿"}
+            </Button>
+          </form>
+        </DialogContent>
+      </Dialog>
       {active && readingEpisodes && episodeReader}
       <section className={styles.surface} hidden={readingEpisodes}>
-        {!previewSource && (
+        {version && !previewSource && (
           <h3 className={styles.heading}>{onlySource?.title ?? "剧本来源"}</h3>
         )}
         {actionsTarget === undefined && scriptActions}
@@ -957,25 +1085,7 @@ export function ScriptPanel({
           </Item>
         ))}
       </section>
-      {write.error && (
-        <Alert role="alert">
-          <AlertDescription>
-            {write.error}
-            {write.unknown ? (
-              <Button
-                disabled={write.pending}
-                onClick={() => void write.submit()}
-              >
-                重试原操作
-              </Button>
-            ) : (
-              <Button variant="outline" onClick={() => void onChange()}>
-                刷新剧本版本
-              </Button>
-            )}
-          </AlertDescription>
-        </Alert>
-      )}
+      {!importing && writeFeedback}
     </div>
   );
 }

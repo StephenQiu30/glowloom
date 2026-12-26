@@ -1,5 +1,6 @@
 "use client";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
+import { toast } from "@/components/feedback/notification";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import Image from "next/image";
 import { Camera, ImageIcon, Star, Trash2, Download, Plus } from "lucide-react";
@@ -23,6 +24,7 @@ import { readProjectMediaPreview } from "@/components/media/project-preview";
 import { isProjectID } from "@/components/projects/project";
 import {
   directorOutputEdit,
+  directorSaveError,
   type CommitDirectorOutput,
 } from "./director-output";
 import type { CanvasYjsLiveSession } from "@/components/canvas/yjs-live-session";
@@ -192,6 +194,13 @@ export function DirectorCapture({
         name: pending.name,
         created_at: pending.createdAt,
       });
+      if (!next) {
+        if (alive.current) {
+          setPending(null);
+          toast.info("该素材已在当前镜头中");
+        }
+        return;
+      }
       if (alive.current)
         setPending((current) =>
           current?.id === pending.id ? { ...current, next } : current,
@@ -199,8 +208,7 @@ export function DirectorCapture({
       await confirm(next, pending.epoch);
       if (alive.current) setPending(null);
     } catch (cause) {
-      if (alive.current)
-        setError(cause instanceof Error ? cause.message : "拍摄结果未保存");
+      if (alive.current) setError(directorSaveError(cause));
     } finally {
       requests.current.delete(controller);
       active.current = false;
@@ -210,13 +218,14 @@ export function DirectorCapture({
   return (
     <>
       <Button
+        title="拍摄"
         variant="secondary"
         size="sm"
         disabled={disabled || busy || !capture}
         onClick={() => void shoot()}
       >
         <Camera />
-        拍摄
+        <span className="max-lg:sr-only">拍摄</span>
       </Button>
       <Dialog
         open={!!pending}
@@ -352,9 +361,14 @@ export function DirectorGallery({
     opening.nodeID === nodeID &&
     context.isCurrent();
   const [selectionShot, setSelectionShot] = useState(shotKey);
+  const [added, setAdded] = useState(0);
   const [selection, setSelection] = useState<string[]>([]),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
+  function choose(items: string[]) {
+    setAdded(0);
+    setSelection(items);
+  }
   if (selectionShot !== shotKey) {
     setSelectionShot(shotKey);
     setSelection([]);
@@ -415,9 +429,13 @@ export function DirectorGallery({
     };
   }, [opening]);
 
-  const chosen = (shot.screenshots ?? []).filter((image) =>
-    selection.includes(image.id!),
+  // Older projects can contain multiple captures of one asset in a shot.
+  // Keep its first stable ID for selection, downloads and canvas insertion.
+  const images = (shot.screenshots ?? []).filter(
+    (image, index, all) =>
+      all.findIndex((item) => item.asset_id === image.asset_id) === index,
   );
+  const chosen = images.filter((image) => selection.includes(image.id!));
   async function run(action: "add" | "download") {
     if (
       !opening ||
@@ -497,6 +515,7 @@ export function DirectorGallery({
           signal,
         );
         signal.throwIfAborted();
+        setAdded(chosen.length);
         setSelection([]);
       } else
         for (const image of chosen) {
@@ -554,10 +573,12 @@ export function DirectorGallery({
     const current = readGalleryScene(baseline);
     if (!baseline || !current || galleryShotKey(current) !== opening.shotKey)
       return;
-    const shot = current.shots.find(
-      (shot) => shot.id === current.active_shot_id,
+    const liveShot = current.shots.find(
+      (item) => item.id === current.active_shot_id,
     );
-    if (!shot?.screenshots?.some((image) => sameShotAsset(image, selected))) {
+    if (
+      !liveShot?.screenshots?.some((image) => sameShotAsset(image, selected))
+    ) {
       setError("镜头素材已变化，请重新选择");
       return;
     }
@@ -565,12 +586,18 @@ export function DirectorGallery({
       if (selected.kind === "video") return;
       current.cover = { shot_id: shot.id, asset_id: selected.asset_id };
     } else {
-      shot.screenshots = shot.screenshots.filter(
-        (image) => image.id !== selected.id,
+      const displayed = shot.screenshots?.filter(
+        (image) => image.asset_id === selected.asset_id,
+      );
+      liveShot.screenshots = liveShot.screenshots.filter(
+        (image) => !displayed?.some((item) => sameShotAsset(item, image)),
       );
       if (
         current.cover?.shot_id === shot.id &&
-        current.cover.asset_id === selected.asset_id
+        current.cover.asset_id === selected.asset_id &&
+        !liveShot.screenshots.some(
+          (image) => image.asset_id === selected.asset_id,
+        )
       )
         delete current.cover;
     }
@@ -583,6 +610,7 @@ export function DirectorGallery({
       onOpenChange={(open) => {
         if (!open) closeGallery();
         else if (context.isCurrent()) {
+          setAdded(0);
           setBusy(false);
           setError("");
           setOpening({
@@ -598,9 +626,14 @@ export function DirectorGallery({
       }}
     >
       <DialogTrigger asChild>
-        <Button variant="ghost" size="sm" aria-disabled={!context.isCurrent()}>
+        <Button
+          title="镜头素材"
+          variant="ghost"
+          size="sm"
+          aria-disabled={!context.isCurrent()}
+        >
           <ImageIcon />
-          镜头素材
+          <span className="max-lg:sr-only">镜头素材</span>
         </Button>
       </DialogTrigger>
       {opening && visible && (
@@ -616,15 +649,10 @@ export function DirectorGallery({
           <div className="flex items-center gap-2">
             <Label>
               <Checkbox
-                checked={
-                  !!shot.screenshots?.length &&
-                  chosen.length === shot.screenshots.length
-                }
-                disabled={busy || !shot.screenshots?.length}
+                checked={!!images.length && chosen.length === images.length}
+                disabled={busy || !images.length}
                 onCheckedChange={(value) =>
-                  setSelection(
-                    value ? shot.screenshots!.map((image) => image.id!) : [],
-                  )
+                  choose(value ? images.map((image) => image.id!) : [])
                 }
               />
               全选
@@ -645,9 +673,14 @@ export function DirectorGallery({
               添加到画布
             </Button>
           </div>
+          {added > 0 && !chosen.length && !error && (
+            <p role="status" className="text-xs text-muted-foreground">
+              已添加 {added} 项素材到画布
+            </p>
+          )}
           {error && <FeedbackToast message={error} />}
           <div className="grid max-h-[65vh] grid-cols-2 gap-4 overflow-auto">
-            {shot.screenshots?.map((image) => (
+            {images.map((image) => (
               <div key={image.id} className="space-y-2">
                 <Label>
                   <Checkbox
@@ -655,7 +688,7 @@ export function DirectorGallery({
                     checked={selection.includes(image.id!)}
                     disabled={busy}
                     onCheckedChange={(value) =>
-                      setSelection(
+                      choose(
                         value
                           ? [...selection, image.id!]
                           : selection.filter((id) => id !== image.id),
@@ -681,7 +714,10 @@ export function DirectorGallery({
                     size="icon-sm"
                     variant="ghost"
                     aria-label={`设为封面 ${image.name}`}
-                    aria-pressed={scene.cover?.asset_id === image.asset_id}
+                    aria-pressed={
+                      scene.cover?.shot_id === shot.id &&
+                      scene.cover.asset_id === image.asset_id
+                    }
                     disabled={disabled || image.kind === "video"}
                     onClick={() => editShotAsset(image, "cover")}
                   >
@@ -700,7 +736,7 @@ export function DirectorGallery({
               </div>
             ))}
           </div>
-          {!shot.screenshots?.length && (
+          {!images.length && (
             <p className="py-10 text-center text-sm text-muted-foreground">
               还没有拍摄的镜头素材
             </p>

@@ -1,20 +1,3 @@
-.canvas-timeline-dialog {
-  inset: 0 !important;
-  left: 0 !important;
-  top: 0 !important;
-  transform: none !important;
-  translate: none !important;
-  max-height: none !important;
-  width: 100vw !important;
-  max-width: none !important;
-  height: 100dvh !important;
-  border: 0 !important;
-  border-radius: 0 !important;
-  padding: 0 !important;
-  gap: 0 !important;
-  background: var(--canvas-reference-background);
-  color: var(--canvas-reference-foreground);
-}
 .canvas-timeline {
   width: 100%;
   display: flex;
@@ -681,5 +664,12 @@
   .timeline-tools {
     flex-wrap: nowrap;
     overflow-x: auto;
+  }
+  .canvas-timeline[data-drama-edit] .timeline-tools {
+    flex-wrap: wrap;
+    gap: 0.25rem;
+    padding: 0.25rem;
+    overflow: auto;
+    max-height: 45%;
   }
 }

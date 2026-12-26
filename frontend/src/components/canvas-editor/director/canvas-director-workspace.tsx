@@ -2,10 +2,17 @@
 import { useCanvasPreviewOnly } from "../lib/canvas-media-context.ts";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import { FieldError } from "@/components/ui/field";
-import { ToolbarGroup } from "@/components/ui/toolbar";
+import { Toolbar } from "@/components/ui/toolbar";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
 import { getRequestContext } from "@/lib/request";
 import {
   useCallback,
+  useImperativeHandle,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -39,12 +46,22 @@ import {
   FolderOpen,
   Crosshair,
   Columns2,
+  ArrowDownToLine,
+  SlidersHorizontal,
+  Settings2,
   PanelLeft,
   PanelRight,
+  PanelBottom,
 } from "lucide-react";
+import { cn } from "cn";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible";
 import { Slider } from "@/components/ui/slider";
 import { TabsTrigger, Tabs, TabsList } from "@/components/ui/tabs";
 
@@ -106,6 +123,7 @@ import type { DirectorAssetObjectKind } from "./director-project-assets.tsx";
 import { saveAs } from "file-saver";
 import {
   useDirectorRecovery,
+  confirmDirectorSave,
   parseDirectorRecoveryFile,
 } from "@/components/canvas/director/director-recovery";
 import {
@@ -132,6 +150,7 @@ import {
 import { DirectorPoseEditor } from "./director-pose-editor.tsx";
 import { DirectorMotionEditor } from "./director-motion-editor.tsx";
 import type { DirectorModelInfo } from "./director-motion.ts";
+import { directorPreviewPercent } from "./director-view-layout.ts";
 import { DirectorViewport } from "./director-viewport.tsx";
 import { createDirectorActor } from "./director-assets.ts";
 import {
@@ -173,7 +192,10 @@ function NumberField({
 }) {
   const [editing, setEditing] = useState(false),
     [draft, setDraft] = useState("");
-  const commit = useRef<((v: number) => void) | null>(null);
+  const display = Number(value.toFixed(4));
+  const commit = useRef<{ initial: number; apply: (v: number) => void } | null>(
+    null,
+  );
   return (
     <Label className="director-field">
       {label}
@@ -183,19 +205,24 @@ function NumberField({
         step={step}
         min={min}
         max={max}
-        value={editing ? draft : value}
+        value={editing ? draft : display}
         disabled={disabled}
         onFocus={() => {
-          commit.current = onChange;
-          setDraft(String(value));
+          commit.current = { initial: display, apply: onChange };
+          setDraft(String(display));
           setEditing(true);
         }}
         onChange={(e) => setDraft(e.target.value)}
         onBlur={() => {
           setEditing(false);
           const value = Number(draft);
-          if (commit.current && draft.trim() && Number.isFinite(value))
-            commit.current(value);
+          if (
+            commit.current &&
+            draft.trim() &&
+            Number.isFinite(value) &&
+            value !== commit.current.initial
+          )
+            commit.current.apply(value);
           commit.current = null;
         }}
         onKeyDown={(e) => {
@@ -261,6 +288,8 @@ function DirectorWorkspace({
   compact = false,
   onExpand,
   onClose,
+  returnLabel = "返回画布",
+  escapeRef,
 }: Props) {
   const [assetContext] = useState(getRequestContext);
   const view = useSyncExternalStore(
@@ -286,16 +315,70 @@ function DirectorWorkspace({
   const [propertiesExpanded, setPropertiesExpanded] = useState<boolean | null>(
     null,
   );
-  const showAssets = assetsExpanded ?? !mobile;
   const showProperties = propertiesExpanded ?? !mobile;
+  const showAssets = (assetsExpanded ?? !mobile) && !(mobile && showProperties);
   const [history] = useState(() => new DirectorHistory());
   const [historyVersion, setHistoryVersion] = useState(0);
   void historyVersion;
   const [exportBusy, setExportBusy] = useState(false);
   const [videoExporter, setVideoExporter] =
     useState<DirectorVideoExporter | null>(null);
+  const previewOnly = useCanvasPreviewOnly();
   const recovery = useDirectorRecovery(client, canvasID, nodeID);
-  const { retained, setRetained } = recovery;
+  const { retained, setRetained, discard, ready } = recovery;
+  // A late acknowledgement can arrive after a timeout or on the next visit.
+  // Only retire a matching backup after the live node and the server agree.
+  useEffect(() => {
+    if (
+      !ready ||
+      !retained ||
+      !raw ||
+      !view.connected ||
+      !view.writable ||
+      view.dirty ||
+      !view.dto ||
+      view.migration ||
+      previewOnly
+    )
+      return;
+    const committed = view.dto.nodes?.find((n) => n.id === nodeID)?.config
+      ?.director;
+    const expected = directorFingerprint(retained);
+    if (
+      !committed ||
+      directorFingerprint(committed) !== expected ||
+      directorFingerprint(raw) !== expected
+    )
+      return;
+    const request = new AbortController();
+    void confirmDirectorSave(
+      client,
+      nodeID,
+      client.getDocumentEpoch(),
+      retained,
+      request.signal,
+    )
+      .then(() => {
+        if (!request.signal.aborted) return discard();
+      })
+      .catch(() => {
+        /* A changed or unconfirmed backup stays available for manual recovery. */
+      });
+    return () => request.abort();
+  }, [
+    client,
+    nodeID,
+    ready,
+    retained,
+    raw,
+    view.connected,
+    view.writable,
+    view.dirty,
+    view.dto,
+    view.migration,
+    previewOnly,
+    discard,
+  ]);
   const [recoverConfirm, setRecoverConfirm] = useState(false);
   const [exitConfirm, setExitConfirm] = useState(false);
   const saveGeneration = useRef(0);
@@ -314,7 +397,6 @@ function DirectorWorkspace({
     window.addEventListener("beforeunload", preventLoss);
     return () => window.removeEventListener("beforeunload", preventLoss);
   }, [retained, view.dirty]);
-  const previewOnly = useCanvasPreviewOnly();
   if (previewOnly && exportBusy) setExportBusy(false);
   const scene = parsed.scene,
     readOnly = previewOnly || !view.writable || view.migration || exportBusy;
@@ -335,6 +417,7 @@ function DirectorWorkspace({
     } | null>(null);
   if (picker && picker.client !== client) setPicker(null);
   const pendingProjectSelection = useRef<AbortController | null>(null);
+  const restoreFile = useRef<HTMLInputElement>(null);
   const projectPickerTrigger = useRef<HTMLButtonElement>(null);
   function retireProjectSelection() {
     pendingProjectSelection.current?.abort();
@@ -390,11 +473,12 @@ function DirectorWorkspace({
         : scene,
     [scene, previewObject],
   );
+  const [timelineOpen, setTimelineOpen] = useState(true);
   const [views, setViews] = useState({
     main: "director",
     preview: "active",
     visible: true,
-    width: 320,
+    previewPercent: directorPreviewPercent.initial,
     names: true,
     paths: true,
     height: false,
@@ -511,6 +595,28 @@ function DirectorWorkspace({
     duration = playbackShot?.duration ?? 20,
     fps = playbackShot?.fps ?? 30,
     currentTime = Math.min(time, duration);
+  const previewCamera = scene?.cameras.find((c) => c.id === views.preview);
+  const previewID = previewCamera?.id ?? "active";
+  const cameraID =
+    previewCamera?.id ?? playbackShot?.camera_id ?? scene?.cameras[0]?.id;
+  // View controls are local. A placement needs an editable ground plane.
+  const main =
+    views.main === "camera"
+      ? placement
+        ? "director"
+        : (cameraID ?? "director")
+      : views.main;
+  const cameraMode = main !== "director" && main !== "plan";
+  const viewportViews = useMemo(
+    () => ({
+      ...views,
+      main,
+      preview: previewID,
+      visible: !cameraMode && views.visible,
+      split: !cameraMode && views.split,
+    }),
+    [views, cameraMode, main, previewID],
+  );
   const playhead = useRef(0);
   useEffect(() => {
     playhead.current = time;
@@ -560,20 +666,9 @@ function DirectorWorkspace({
           epoch,
         );
       setHistoryVersion((v) => v + 1);
-      void client
-        .waitForSaved(() => {
-          if (client.getDocumentEpoch() !== epoch)
-            throw new Error("画布版本已变化");
-        })
-        .then(async (confirmed) => {
+      void confirmDirectorSave(client, nodeID, epoch, next)
+        .then(async () => {
           if (saveGeneration.current !== generation) return;
-          if (
-            directorFingerprint(
-              confirmed.nodes?.find((node) => node.id === nodeID)?.config
-                ?.director,
-            ) !== directorFingerprint(next)
-          )
-            throw new Error("已确认场景与本次编辑不同，编辑已保留");
           if (restoresRetained) await recovery.discard();
           setError("");
         })
@@ -674,7 +769,25 @@ function DirectorWorkspace({
       setError(cause instanceof Error ? cause.message : "操作失败");
     }
   }
-  if (!scene) return <FieldError>{parsed.error}</FieldError>;
+  function requestExit() {
+    if (scene && (retained || view.dirty)) setExitConfirm(true);
+    else onClose?.();
+  }
+  useImperativeHandle(escapeRef, () => () => {
+    if (placement) cancelPlacement();
+    else requestExit();
+  });
+  if (!scene)
+    return (
+      <div className="flex h-full flex-col items-center justify-center gap-3">
+        <FieldError>{parsed.error}</FieldError>
+        {onClose && (
+          <Button variant="outline" onClick={requestExit}>
+            {returnLabel}
+          </Button>
+        )}
+      </div>
+    );
   const entity = directorEntity(scene, selected),
     camera =
       selected?.kind === "camera"
@@ -945,6 +1058,20 @@ function DirectorWorkspace({
       setError(cause instanceof Error ? cause.message : "素材库无法打开");
     }
   }
+  const cameraPicker = (
+    <Choice
+      label={cameraMode ? "查看机位" : "实时预览"}
+      value={previewID}
+      items={[
+        ["active", "当前镜头"],
+        ...scene.cameras.map((camera): [string, string] => [
+          camera.id,
+          camera.name,
+        ]),
+      ]}
+      onChange={(preview) => setViews({ ...views, preview })}
+    />
+  );
   return (
     <section
       className={`canvas-director ${compact ? "director-compact" : ""}`}
@@ -960,12 +1087,13 @@ function DirectorWorkspace({
           )
         )
           return;
-        if (event.key === "Escape" && placement) {
+        if (event.key === "Escape" && placement && !event.defaultPrevented) {
           cancelPlacement();
           event.preventDefault();
           event.stopPropagation();
           return;
         }
+        if (cameraMode) return;
         if (
           event.key.toLowerCase() === "g" &&
           selected &&
@@ -994,8 +1122,8 @@ function DirectorWorkspace({
       onPointerDown={(e) => e.stopPropagation()}
       onDoubleClick={(e) => e.stopPropagation()}
     >
-      <header className="director-header">
-        <span>3D导演台</span>
+      <header className="director-header flex shrink-0 flex-wrap items-center gap-1 border-b bg-muted px-2 py-1.5 whitespace-nowrap lg:gap-3 lg:px-4">
+        <span className="font-medium">3D导演台</span>
         <Button
           variant="ghost"
           size="icon-sm"
@@ -1004,7 +1132,10 @@ function DirectorWorkspace({
         >
           <CircleHelp />
         </Button>
-        <span role="status" className="text-xs text-foreground/40">
+        <span
+          role="status"
+          className="text-xs text-muted-foreground max-sm:sr-only"
+        >
           {retained ? "编辑未保存" : view.phase}
         </span>
         {!compact && (
@@ -1025,84 +1156,69 @@ function DirectorWorkspace({
             </TabsList>
           </Tabs>
         )}
-        <div className="flex-1" />
-        {scene.mode === "static" && (
-          <>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label="撤销"
-              disabled={readOnly || !history.available("static", "undo")}
-              onClick={() => applyHistory("undo")}
-            >
-              <Undo2 />
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label="重做"
-              disabled={readOnly || !history.available("static", "redo")}
-              onClick={() => applyHistory("redo")}
-            >
-              <Redo2 />
-            </Button>
-          </>
-        )}
-        {!compact && (
-          <>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label={showAssets ? "收起资产面板" : "展开资产面板"}
-              aria-expanded={showAssets}
-              onClick={() => {
-                setAssetsExpanded(!showAssets);
-                if (mobile && !showAssets) setPropertiesExpanded(false);
-              }}
-            >
-              <PanelLeft />
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label={showProperties ? "收起属性面板" : "展开属性面板"}
-              aria-expanded={showProperties}
-              onClick={() => {
-                setPropertiesExpanded(!showProperties);
-                if (mobile && !showProperties) setAssetsExpanded(false);
-              }}
-            >
-              <PanelRight />
-            </Button>
-          </>
-        )}
-        {!compact && (
-          <>
-            <DirectorCapture
-              onCommit={saveDocument}
-              client={client}
-              nodeID={nodeID}
-              projectID={projectID}
-              scene={scene}
-              capture={capture}
-              disabled={
-                readOnly ||
-                !!motionPreview ||
-                !!previewScene ||
-                !!path ||
-                !!placement
-              }
-              onPause={() => setPlaying(false)}
-              onError={onError}
-            />
-            {!previewOnly && (
-              <DirectorVideoDialog
+        <Toolbar
+          aria-label="导演台操作"
+          className="ml-auto flex-wrap justify-end gap-1 max-sm:order-last max-sm:basis-full max-sm:justify-between"
+        >
+          {scene.mode === "static" && (
+            <>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label="撤销"
+                disabled={readOnly || !history.available("static", "undo")}
+                onClick={() => applyHistory("undo")}
+              >
+                <Undo2 />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label="重做"
+                disabled={readOnly || !history.available("static", "redo")}
+                onClick={() => applyHistory("redo")}
+              >
+                <Redo2 />
+              </Button>
+            </>
+          )}
+          {!compact && (
+            <>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label={showAssets ? "收起资产面板" : "展开资产面板"}
+                aria-expanded={showAssets}
+                onClick={() => {
+                  setAssetsExpanded(!showAssets);
+                  if (mobile && !showAssets) setPropertiesExpanded(false);
+                }}
+              >
+                <PanelLeft />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label={showProperties ? "收起属性面板" : "展开属性面板"}
+                aria-expanded={showProperties}
+                onClick={() => {
+                  setPropertiesExpanded(!showProperties);
+                  if (mobile && !showProperties) setAssetsExpanded(false);
+                }}
+              >
+                <PanelRight />
+              </Button>
+            </>
+          )}
+          {!compact && (
+            <>
+              <DirectorCapture
                 onCommit={saveDocument}
                 client={client}
                 nodeID={nodeID}
                 projectID={projectID}
                 scene={scene}
-                exporter={videoExporter}
+                capture={capture}
                 disabled={
                   readOnly ||
                   !!motionPreview ||
@@ -1110,89 +1226,115 @@ function DirectorWorkspace({
                   !!path ||
                   !!placement
                 }
-                onBusy={(busy) => {
-                  setExportBusy(busy);
-                  if (busy) setPlaying(false);
+                onPause={() => setPlaying(false)}
+                onError={onError}
+              />
+              {!previewOnly && (
+                <DirectorVideoDialog
+                  onCommit={saveDocument}
+                  client={client}
+                  nodeID={nodeID}
+                  projectID={projectID}
+                  scene={scene}
+                  exporter={videoExporter}
+                  disabled={
+                    readOnly ||
+                    !!motionPreview ||
+                    !!previewScene ||
+                    !!path ||
+                    !!placement
+                  }
+                  onBusy={(busy) => {
+                    setExportBusy(busy);
+                    if (busy) setPlaying(false);
+                  }}
+                />
+              )}
+              <DirectorGallery
+                client={client}
+                nodeID={nodeID}
+                scene={scene}
+                projectID={projectID}
+                context={assetContext}
+                disabled={readOnly}
+                onChange={save}
+              />
+            </>
+          )}
+
+          {!compact && (
+            <>
+              <Button
+                variant="ghost"
+                size="sm"
+                title="恢复文件"
+                disabled={readOnly}
+                onClick={() => restoreFile.current?.click()}
+              >
+                <FolderOpen />
+                <span className="max-lg:sr-only">恢复文件</span>
+              </Button>
+              <Input
+                ref={restoreFile}
+                aria-label="恢复文件"
+                className="hidden"
+                type="file"
+                accept="application/json,.json"
+                disabled={readOnly}
+                onChange={(event) => {
+                  const file = event.target.files?.[0];
+                  event.target.value = "";
+                  if (!file) return;
+                  void file
+                    .text()
+                    .then((text) => {
+                      setRetained(
+                        parseDirectorRecoveryFile(text, canvasID, nodeID),
+                      );
+                      setRecoverConfirm(true);
+                    })
+                    .catch((cause) =>
+                      setError(
+                        cause instanceof Error ? cause.message : "恢复文件无效",
+                      ),
+                    );
                 }}
               />
-            )}
-            <DirectorGallery
-              client={client}
-              nodeID={nodeID}
-              scene={scene}
-              projectID={projectID}
-              context={assetContext}
+            </>
+          )}
+          {!compact && (
+            <Button
+              variant="ghost"
+              size="sm"
+              title="保存"
               disabled={readOnly}
-              onChange={save}
-            />
-          </>
-        )}
-
-        {!compact && (
-          <Label className="inline-flex cursor-pointer items-center gap-1 text-xs">
-            <FolderOpen size={14} />
-            恢复文件
-            <Input
-              className="sr-only"
-              type="file"
-              accept="application/json,.json"
-              disabled={readOnly}
-              onChange={(event) => {
-                const file = event.target.files?.[0];
-                event.target.value = "";
-                if (!file) return;
-                void file
-                  .text()
-                  .then((text) => {
-                    setRetained(
-                      parseDirectorRecoveryFile(text, canvasID, nodeID),
-                    );
-                    setRecoverConfirm(true);
-                  })
-                  .catch((cause) =>
-                    setError(
-                      cause instanceof Error ? cause.message : "恢复文件无效",
-                    ),
-                  );
+              onClick={() => {
+                if (retained) {
+                  setRecoverConfirm(true);
+                  return;
+                }
+                if (raw)
+                  void confirmDirectorSave(
+                    client,
+                    nodeID,
+                    client.getDocumentEpoch(),
+                    raw,
+                  )
+                    .then(() => setError(""))
+                    .catch((e) => setError(e.message));
               }}
-            />
-          </Label>
-        )}
-        {!compact && (
-          <Button
-            variant="ghost"
-            size="sm"
-            disabled={readOnly}
-            onClick={() => {
-              if (client.director.read(nodeID)) {
-                setError("请先处理保留的场景编辑");
-                return;
-              }
-              const epoch = client.getDocumentEpoch();
-              void client
-                .waitForSaved(() => {
-                  if (client.getDocumentEpoch() !== epoch)
-                    throw new Error("画布版本已变化");
-                })
-                .catch((e) => setError(e.message));
-            }}
-          >
-            <Save />
-            保存
-          </Button>
-        )}
+            >
+              <Save />
+              <span className="max-lg:sr-only">保存</span>
+            </Button>
+          )}
+        </Toolbar>
         <Button
+          className="max-sm:ml-auto"
           variant="ghost"
           size="icon-sm"
-          aria-label={compact ? "全屏编辑导演台" : "返回画布"}
-          onClick={
-            compact
-              ? onExpand
-              : () => {
-                  if (retained || view.dirty) setExitConfirm(true);
-                  else onClose?.();
-                }
-          }
+          aria-label={compact ? "全屏编辑导演台" : returnLabel}
+          onClick={compact ? onExpand : requestExit}
         >
           {compact ? <Maximize2 /> : <X />}
         </Button>
@@ -1288,7 +1430,7 @@ function DirectorWorkspace({
                 .catch(() => setError("保存尚未确认，请继续处理"));
             }}
           >
-            保存并返回画布
+            保存并{returnLabel}
           </Button>
           <Button
             variant="ghost"
@@ -1297,7 +1439,7 @@ function DirectorWorkspace({
               onClose?.();
             }}
           >
-            保留编辑并返回画布
+            保留编辑并{returnLabel}
           </Button>
         </DialogContent>
       </Dialog>
@@ -1305,8 +1447,11 @@ function DirectorWorkspace({
         {!compact && (
           <aside className="director-assets" hidden={!showAssets}>
             <h3>资产</h3>
-            <Tabs value={tab} onValueChange={setTab}>
-              <TabsList>
+            <Tabs value={tab} onValueChange={setTab} className="shrink-0">
+              <TabsList
+                aria-label="资产分类"
+                className="grid w-full grid-cols-4 *:px-1 *:text-xs"
+              >
                 <TabsTrigger value="actors">角色</TabsTrigger>
                 <TabsTrigger value="objects">物体</TabsTrigger>
                 <TabsTrigger value="backgrounds">背景</TabsTrigger>
@@ -1454,57 +1599,195 @@ function DirectorWorkspace({
             )}
           </aside>
         )}
-        <div className="director-stage">
+        <div className="director-stage @container/stage flex flex-col">
           {!compact && (
-            <ToolbarGroup
-              appearance="plain"
-              className="director-stage-tools"
-              role="toolbar"
-              aria-label="场景工具"
-            >
-              {(
-                [
-                  ["select", MousePointer2, "选择"],
-                  ["translate", Move, "移动"],
-                  ["rotate", RotateCw, "旋转"],
-                  ["scale", Scaling, "缩放"],
-                ] as const
-              ).map(([mode, Icon, label]) => (
-                <Button
-                  key={mode}
-                  variant={tool === mode ? "secondary" : "ghost"}
-                  size="icon"
-                  data-size="toolbar-icon"
-                  aria-label={label}
-                  aria-pressed={tool === mode}
-                  onClick={() => setTool(mode)}
+            <div className="flex shrink-0 flex-wrap items-center justify-between gap-1 px-2 py-1">
+              {!cameraMode && (
+                <Toolbar
+                  role="toolbar"
+                  aria-label="场景工具"
+                  className="gap-0 @xl/stage:flex-1"
                 >
-                  <Icon />
-                </Button>
-              ))}
-              <Button
-                variant="ghost"
-                size="icon"
-                data-size="toolbar-icon"
-                aria-label="聚焦选中对象"
-                onClick={() => setFocus((v) => v + 1)}
-              >
-                <Focus />
-              </Button>
-              <Button
-                variant="ghost"
+                  <ToggleGroup
+                    aria-label="变换模式"
+                    type="single"
+                    size="sm"
+                    spacing={0}
+                    value={tool}
+                    onValueChange={(mode) => {
+                      if (mode) setTool(mode as DirectorTool);
+                    }}
+                  >
+                    {(
+                      [
+                        ["select", MousePointer2, "选择"],
+                        ["translate", Move, "移动"],
+                        ["rotate", RotateCw, "旋转"],
+                        ["scale", Scaling, "缩放"],
+                      ] as const
+                    ).map(([mode, Icon, label]) => (
+                      <ToggleGroupItem
+                        key={mode}
+                        value={mode}
+                        aria-label={label}
+                        title={label}
+                      >
+                        <Icon />
+                      </ToggleGroupItem>
+                    ))}
+                  </ToggleGroup>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label="聚焦选中对象"
+                    title="聚焦选中对象"
+                    onClick={() => setFocus((v) => v + 1)}
+                  >
+                    <Focus />
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label="落地"
+                    title="落地"
+                    disabled={!selected || locked}
+                    onClick={() => {
+                      const grounded =
+                        selected && groundSelection.current?.(selected);
+                      if (grounded) transform(grounded);
+                    }}
+                  >
+                    <ArrowDownToLine />
+                  </Button>
+                </Toolbar>
+              )}
+              <ToggleGroup
+                type="single"
+                variant="outline"
+                spacing={0}
                 size="sm"
-                data-size="toolbar"
-                disabled={!selected || locked}
-                onClick={() => {
-                  const grounded =
-                    selected && groundSelection.current?.(selected);
-                  if (grounded) transform(grounded);
+                aria-label="视角模式"
+                className={cn(
+                  "mx-auto",
+                  !cameraMode &&
+                    "@max-xl/stage:order-first @max-xl/stage:basis-full @max-xl/stage:justify-center",
+                )}
+                value={cameraMode ? "camera" : main}
+                onValueChange={(main) => {
+                  if (main) setViews({ ...views, main });
                 }}
               >
-                落地
-              </Button>
-            </ToolbarGroup>
+                <ToggleGroupItem value="director">导演视角</ToggleGroupItem>
+                <ToggleGroupItem
+                  value="camera"
+                  disabled={!cameraID || !!placement}
+                >
+                  机位视角
+                </ToggleGroupItem>
+                <ToggleGroupItem value="plan">2D 调度</ToggleGroupItem>
+              </ToggleGroup>
+              {cameraMode ? (
+                cameraPicker
+              ) : (
+                <Toolbar
+                  role="toolbar"
+                  aria-label="取景"
+                  className="ml-auto justify-end gap-0 @xl/stage:flex-1"
+                >
+                  <Button
+                    variant={views.split ? "secondary" : "ghost"}
+                    size="sm"
+                    className="px-1.5"
+                    aria-pressed={views.split}
+                    title={views.split ? "退出分屏" : "分屏"}
+                    onClick={() =>
+                      setViews({ ...views, split: !views.split, visible: true })
+                    }
+                  >
+                    <Columns2 />
+                    <span className="@max-xl/stage:sr-only">
+                      {views.split ? "退出分屏" : "分屏"}
+                    </span>
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    title={views.visible ? "收起预览" : "展开预览"}
+                    aria-label={views.visible ? "收起预览" : "展开预览"}
+                    onClick={() =>
+                      setViews({
+                        ...views,
+                        visible: !views.visible,
+                        split: false,
+                      })
+                    }
+                  >
+                    {views.visible ? <EyeOff /> : <Eye />}
+                  </Button>
+                  <Popover>
+                    <PopoverTrigger asChild>
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        aria-label="预览设置"
+                        title="预览设置"
+                      >
+                        <SlidersHorizontal />
+                      </Button>
+                    </PopoverTrigger>
+                    <PopoverContent
+                      align="end"
+                      data-canvas-no-zoom
+                      className="gap-4"
+                    >
+                      {cameraPicker}
+
+                      {views.visible && !views.split && (
+                        <div className="grid gap-2">
+                          <span className="text-xs text-muted-foreground">
+                            预览窗口大小
+                          </span>
+                          <Slider
+                            aria-label="预览窗口大小"
+                            min={directorPreviewPercent.min}
+                            max={directorPreviewPercent.max}
+                            step={directorPreviewPercent.step}
+                            value={[views.previewPercent]}
+                            onValueChange={([previewPercent]) =>
+                              setViews({ ...views, previewPercent })
+                            }
+                          />
+                        </div>
+                      )}
+                      <ToggleGroup
+                        type="multiple"
+                        aria-label="显示辅助信息"
+                        variant="outline"
+                        spacing={0}
+                        size="sm"
+                        value={(["names", "paths", "height"] as const).filter(
+                          (key) => views[key],
+                        )}
+                        onValueChange={(enabled) =>
+                          setViews({
+                            ...views,
+                            names: enabled.includes("names"),
+                            paths: enabled.includes("paths"),
+                            height: enabled.includes("height"),
+                          })
+                        }
+                      >
+                        <ToggleGroupItem value="names">名称</ToggleGroupItem>
+                        <ToggleGroupItem value="paths">路径</ToggleGroupItem>
+                        <ToggleGroupItem value="height">
+                          高度参考
+                        </ToggleGroupItem>
+                      </ToggleGroup>
+                    </PopoverContent>
+                  </Popover>
+                </Toolbar>
+              )}
+            </div>
           )}
           {motionPreview && (
             <div role="status" className="director-placement-banner">
@@ -1524,7 +1807,7 @@ function DirectorWorkspace({
           <DirectorViewport
             context={assetContext}
             documentEpoch={documentEpoch}
-            views={views}
+            views={viewportViews}
             previewObjectID={motionPreview?.object.id ?? null}
             targetCameraID={
               selected?.kind === "camera" && targetCameraID === selected.id
@@ -1683,85 +1966,6 @@ function DirectorWorkspace({
               poses.current = snapshot;
             }}
           />
-          {!compact && (
-            <>
-              <div className="director-view-switch">
-                {(
-                  [
-                    ["names", "名称"],
-                    ["paths", "路径"],
-                    ["height", "高度参考"],
-                  ] as const
-                ).map(([key, label]) => (
-                  <Button
-                    key={key}
-                    size="sm"
-                    variant="ghost"
-                    aria-pressed={views[key]}
-                    onClick={() => setViews({ ...views, [key]: !views[key] })}
-                  >
-                    {label}
-                  </Button>
-                ))}
-                <Choice
-                  label="视角"
-                  value={views.main}
-                  items={[
-                    ["director", "导演视角"],
-                    ...scene.cameras.map((camera): [string, string] => [
-                      camera.id,
-                      camera.name,
-                    ]),
-                  ]}
-                  onChange={(main) => setViews({ ...views, main })}
-                />
-              </div>
-              <div className="director-preview-controls">
-                <Button
-                  variant={views.split ? "secondary" : "ghost"}
-                  size="sm"
-                  aria-pressed={views.split}
-                  onClick={() =>
-                    setViews({ ...views, split: !views.split, visible: true })
-                  }
-                >
-                  <Columns2 />
-                  {views.split ? "退出分屏" : "分屏"}
-                </Button>
-                <Choice
-                  label="实时预览"
-                  value={views.preview}
-                  items={[
-                    ["active", "当前镜头"],
-                    ...scene.cameras.map((camera): [string, string] => [
-                      camera.id,
-                      camera.name,
-                    ]),
-                  ]}
-                  onChange={(preview) => setViews({ ...views, preview })}
-                />
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() =>
-                    setViews({ ...views, visible: !views.visible })
-                  }
-                >
-                  {views.visible ? "收起" : "展开"}
-                </Button>
-                {views.visible && (
-                  <Slider
-                    aria-label="预览窗口大小"
-                    min={200}
-                    max={600}
-                    step={20}
-                    value={[views.width]}
-                    onValueChange={([width]) => setViews({ ...views, width })}
-                  />
-                )}
-              </div>
-            </>
-          )}
         </div>
         {!compact && (
           <aside className="director-properties" hidden={!showProperties}>
@@ -2459,8 +2663,26 @@ function DirectorWorkspace({
         )}
       </div>
       {!compact && scene.mode === "dynamic" && (
-        <div className="director-timeline">
-          <div className="director-playback">
+        <Collapsible
+          open={timelineOpen}
+          onOpenChange={setTimelineOpen}
+          className="flex max-h-2/5 shrink-0 flex-col gap-3 overflow-auto border-t p-3 *:shrink-0"
+        >
+          <Toolbar
+            role="toolbar"
+            aria-label="镜头预演"
+            className="flex-wrap gap-1.5"
+          >
+            <CollapsibleTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label={timelineOpen ? "收起时间轴" : "展开时间轴"}
+                title={timelineOpen ? "收起时间轴" : "展开时间轴"}
+              >
+                <PanelBottom />
+              </Button>
+            </CollapsibleTrigger>
             <Button
               variant="ghost"
               size="icon-sm"
@@ -2495,79 +2717,97 @@ function DirectorWorkspace({
               }}
             />
             {shot && (
-              <>
-                <Choice
-                  label="镜头机位"
-                  value={shot.camera_id}
-                  items={scene.cameras.map((camera) => [
-                    camera.id,
-                    camera.name,
-                  ])}
-                  disabled={readOnly}
-                  onChange={(camera_id) =>
-                    edit({ type: "shot", id: shot.id, patch: { camera_id } })
-                  }
-                />
-                {([-1, 1] as const).map((direction) => (
+              <Popover>
+                <PopoverTrigger asChild>
                   <Button
-                    key={direction}
                     variant="ghost"
-                    size="sm"
-                    disabled={
-                      readOnly ||
-                      scene.shots.indexOf(shot) + direction < 0 ||
-                      scene.shots.indexOf(shot) + direction >=
-                        scene.shots.length
-                    }
-                    onClick={() => {
-                      const shots = [...scene.shots],
-                        index = shots.indexOf(shot);
-                      [shots[index], shots[index + direction]] = [
-                        shots[index + direction],
-                        shots[index],
-                      ];
-                      save({ ...scene, shots });
-                    }}
+                    size="icon-sm"
+                    aria-label="镜头设置"
+                    title="镜头设置"
                   >
-                    {direction < 0 ? "前移镜头" : "后移镜头"}
+                    <Settings2 />
                   </Button>
-                ))}
-                <NumberField
-                  label="时长（秒）"
-                  value={shot.duration}
-                  min={0.1}
-                  max={3600}
-                  disabled={readOnly}
-                  onChange={(duration) =>
-                    edit({ type: "shot", id: shot.id, patch: { duration } })
-                  }
-                />
-                <Choice
-                  label="帧率"
-                  value={String(shot.fps)}
-                  items={[24, 25, 30, 50, 60].map((fps) => [
-                    String(fps),
-                    `${fps}fps`,
-                  ])}
-                  disabled={readOnly}
-                  onChange={(fps) =>
-                    edit({
-                      type: "shot",
-                      id: shot.id,
-                      patch: { fps: Number(fps) },
-                    })
-                  }
-                />
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label="删除当前镜头"
-                  disabled={readOnly || scene.shots.length < 2}
-                  onClick={() => edit({ type: "remove-shot", id: shot.id })}
+                </PopoverTrigger>
+                <PopoverContent
+                  data-canvas-no-zoom
+                  align="start"
+                  className="gap-3"
                 >
-                  <Trash2 />
-                </Button>
-              </>
+                  <Choice
+                    label="镜头机位"
+                    value={shot.camera_id}
+                    items={scene.cameras.map((camera) => [
+                      camera.id,
+                      camera.name,
+                    ])}
+                    disabled={readOnly}
+                    onChange={(camera_id) =>
+                      edit({ type: "shot", id: shot.id, patch: { camera_id } })
+                    }
+                  />
+                  <NumberField
+                    label="时长（秒）"
+                    value={shot.duration}
+                    min={0.1}
+                    max={3600}
+                    disabled={readOnly}
+                    onChange={(duration) =>
+                      edit({ type: "shot", id: shot.id, patch: { duration } })
+                    }
+                  />
+                  <Choice
+                    label="帧率"
+                    value={String(shot.fps)}
+                    items={[24, 25, 30, 50, 60].map((fps) => [
+                      String(fps),
+                      `${fps}fps`,
+                    ])}
+                    disabled={readOnly}
+                    onChange={(fps) =>
+                      edit({
+                        type: "shot",
+                        id: shot.id,
+                        patch: { fps: Number(fps) },
+                      })
+                    }
+                  />
+                  <Toolbar className="justify-between">
+                    {([-1, 1] as const).map((direction) => (
+                      <Button
+                        key={direction}
+                        variant="ghost"
+                        size="sm"
+                        disabled={
+                          readOnly ||
+                          scene.shots.indexOf(shot) + direction < 0 ||
+                          scene.shots.indexOf(shot) + direction >=
+                            scene.shots.length
+                        }
+                        onClick={() => {
+                          const shots = [...scene.shots],
+                            index = shots.indexOf(shot);
+                          [shots[index], shots[index + direction]] = [
+                            shots[index + direction],
+                            shots[index],
+                          ];
+                          save({ ...scene, shots });
+                        }}
+                      >
+                        {direction < 0 ? "前移镜头" : "后移镜头"}
+                      </Button>
+                    ))}
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label="删除当前镜头"
+                      disabled={readOnly || scene.shots.length < 2}
+                      onClick={() => edit({ type: "remove-shot", id: shot.id })}
+                    >
+                      <Trash2 />
+                    </Button>
+                  </Toolbar>
+                </PopoverContent>
+              </Popover>
             )}
             <div className="flex-1" />
             <Button
@@ -2593,54 +2833,52 @@ function DirectorWorkspace({
             <span className="text-xs tabular-nums">
               {currentTime.toFixed(2)} / {duration.toFixed(2)}
             </span>
-          </div>
-          <Slider
-            aria-label="预演时间"
-            min={0}
-            max={duration}
-            step={1 / fps}
-            value={[currentTime]}
-            onValueChange={([time]) => {
-              setTime(time);
-              setPlaying(false);
-            }}
-          />
-          {scene.mode === "dynamic" && (
-            <div className="director-keyframes">
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={!animated || locked}
-                onClick={() =>
-                  selected &&
-                  evaluated &&
-                  edit({
-                    type: "keyframe",
-                    selection: selected,
-                    time: Math.round(currentTime * fps) / fps,
-                    transform: evaluated,
-                  })
-                }
-              >
-                <Plus />
-                记录关键帧
-              </Button>
-              <DirectorTimeline
-                scene={scene}
-                time={currentTime}
-                duration={duration}
-                fps={fps}
-                disabled={readOnly}
-                onTime={(time) => {
-                  setTime(time);
-                  setPlaying(false);
-                }}
-                onSelect={select}
-                onChange={(next) => save(next)}
-              />
-            </div>
-          )}
-        </div>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={!animated || locked}
+              onClick={() =>
+                selected &&
+                evaluated &&
+                edit({
+                  type: "keyframe",
+                  selection: selected,
+                  time: Math.round(currentTime * fps) / fps,
+                  transform: evaluated,
+                })
+              }
+            >
+              <Plus />
+              记录关键帧
+            </Button>
+          </Toolbar>
+          <CollapsibleContent className="flex flex-col gap-3">
+            <Slider
+              aria-label="预演时间"
+              min={0}
+              max={duration}
+              step={1 / fps}
+              value={[currentTime]}
+              onValueChange={([time]) => {
+                setTime(time);
+                setPlaying(false);
+              }}
+            />
+            <DirectorTimeline
+              scene={scene}
+              time={currentTime}
+              duration={duration}
+              fps={fps}
+              disabled={readOnly}
+              onTime={(time) => {
+                setTime(time);
+                setPlaying(false);
+              }}
+              onSelect={select}
+              onChange={(next) => save(next)}
+            />
+          </CollapsibleContent>
+        </Collapsible>
       )}
       <Dialog
         open={help}

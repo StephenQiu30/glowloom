@@ -27,14 +27,32 @@ import (
 	mediadomain "github.com/StephenQiu30/glowloom-server/backend/internal/media/domain"
 )
 
-func readEpisodeHead(ctx context.Context, db *gorm.DB, scope domain.Scope, id uuid.UUID, lock bool) (scriptpg.EpisodeProductionHead, error) {
+func (b *Boundary) readEpisodeHead(ctx context.Context, db *gorm.DB, scope domain.Scope, id uuid.UUID, lock bool) (scriptpg.EpisodeProductionHead, error) {
 	binding := workspacepg.MainCanvasProjection(db, scope.OrgID, scope.ProjectID, lock)
-	document := canvaspg.LiveMainCanvasProjection(db, binding, lock)
+	// Only the workspace binding and the formal script live in the business
+	// database in standalone mode. A local document may be stale or absent.
+	document := binding
+	if b.canvasBindings == nil {
+		document = canvaspg.LiveMainCanvasProjection(db, binding, lock)
+	}
 	head, err := scriptpg.ReadEpisodeProductionHead(ctx, db, document, scope.ProjectID, scope.OrgID, id, lock)
 	if errors.Is(err, sql.ErrNoRows) {
 		return head, domain.ErrNotFound
 	}
-	return head, err
+	if err != nil || b.canvasBindings == nil {
+		return head, err
+	}
+	location, err := b.canvasBindings.ReadDocumentBinding(ctx, head.CanvasID)
+	if err != nil {
+		return scriptpg.EpisodeProductionHead{}, businessError(err)
+	}
+	if location.CanvasID != head.CanvasID {
+		return scriptpg.EpisodeProductionHead{}, domain.ErrNotFound
+	}
+	if _, err := authorizedCanvasScope(scope, location); err != nil {
+		return scriptpg.EpisodeProductionHead{}, err
+	}
+	return head, nil
 }
 
 func savedEpisode(ctx context.Context, db *gorm.DB, id uuid.UUID, h scriptpg.EpisodeProductionHead, lock bool) (app.EpisodeProduction, error) {
@@ -158,7 +176,7 @@ func joinDescription(parts []string) string {
 
 // EpisodeProduction reads a complete ordered scene list or adopts the explicitly selected Bible versions.
 func (b *Boundary) EpisodeProduction(ctx context.Context, scope domain.Scope, id uuid.UUID, settings *app.EpisodeSettings) (app.EpisodeProduction, error) {
-	h, err := readEpisodeHead(ctx, b.db, scope, id, false)
+	h, err := b.readEpisodeHead(ctx, b.db, scope, id, false)
 	if err != nil {
 		return app.EpisodeProduction{}, err
 	}
@@ -174,7 +192,7 @@ func (b *Boundary) EpisodeProduction(ctx context.Context, scope domain.Scope, id
 		out.Scenes = outline
 		if settings != nil {
 			err = b.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-				fresh, err := readEpisodeHead(ctx, tx, scope, id, true)
+				fresh, err := b.readEpisodeHead(ctx, tx, scope, id, true)
 				if err != nil {
 					return err
 				}
@@ -242,14 +260,14 @@ func sameStructure(a, b *uuid.UUID) bool {
 	return a == nil && b == nil || a != nil && b != nil && *a == *b
 }
 
-func episodeDefinitions(ctx context.Context, db *gorm.DB, scope domain.Scope, pin scriptExcerptPin, lock bool) ([]app.EpisodeDefinition, error) {
+func (b *Boundary) episodeDefinitions(ctx context.Context, db *gorm.DB, scope domain.Scope, pin scriptExcerptPin, lock bool) ([]app.EpisodeDefinition, error) {
 	if pin.EpisodeID == nil {
 		if pin.Continuity != "" {
 			return nil, domain.ErrInvalid
 		}
 		return nil, nil
 	}
-	h, err := readEpisodeHead(ctx, db, scope, *pin.EpisodeID, lock)
+	h, err := b.readEpisodeHead(ctx, db, scope, *pin.EpisodeID, lock)
 	if err != nil {
 		return nil, err
 	}

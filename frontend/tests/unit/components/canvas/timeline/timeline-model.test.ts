@@ -4,6 +4,7 @@ import {
   readTimeline,
   timelineDuration,
   timelineTime,
+  timelineClipDuration,
   timelineRulerTime,
   timelineMoveSnap,
 } from "@/components/canvas-editor/timeline/timeline-model.ts";
@@ -284,6 +285,9 @@ it("formats preview centiseconds separately from the minute/second ruler", () =>
   expect(timelineTime(136)).toBe("00:00:13");
   expect(timelineTime(61567)).toBe("01:01:56");
   expect(timelineRulerTime(61567)).toBe("01:01");
+  expect(timelineClipDuration(256)).toBe("0.26s");
+  expect(timelineClipDuration(744)).toBe("0.74s");
+  expect(timelineClipDuration(1000)).toBe("00:01");
   expect(timelineTime(3600000)).toBe("60:00:00");
 });
 

@@ -1,5 +1,10 @@
 import { isProjectID } from "@/components/projects/project";
 import { isTimelineAspectRatio } from "./timeline-aspect-ratio.ts";
+import {
+  captionMediaEnd,
+  captionPatch,
+  type CaptionCue,
+} from "./timeline-captions.ts";
 
 export type TimelineTrack = Required<API.TimelineTrack>;
 export type TimelineClip = Required<
@@ -183,6 +188,19 @@ export function readTimeline(
     return invalid();
   return structuredClone(normalized) as Timeline;
 }
+// Posters and export previews use the earliest visible visual track.
+// A source lookup can also include clips hidden in the final composition.
+export function firstTimelineVisual(timeline: Timeline, visibleOnly = false) {
+  const tracks = visibleOnly
+    ? new Set(timeline.tracks.filter((track) => track.visible).map((t) => t.id))
+    : undefined;
+  let first: TimelineClip | undefined;
+  for (const clip of timeline.clips) {
+    if (!visual(clip.kind) || (tracks && !tracks.has(clip.track_id))) continue;
+    if (!first || clip.start_ms < first.start_ms) first = clip;
+  }
+  return first;
+}
 export const timelineDuration = (timeline: Timeline) =>
   Math.max(0, ...timeline.clips.map((c) => c.start_ms + c.duration_ms));
 export type TimelineEdit =
@@ -193,6 +211,7 @@ export type TimelineEdit =
     }
   | { type: "import"; assets: { asset: API.AssetSummary; nodeID?: string }[] }
   | { type: "add-track"; kind: string }
+  | { type: "captions"; entries: CaptionCue[]; replaceID?: string }
   | {
       type: "track";
       id: string;
@@ -335,6 +354,40 @@ export function editTimeline(value: Timeline, edit: TimelineEdit): Timeline {
     const track = next.tracks.find((t) => t.id === edit.id);
     if (!track) throw new Error("轨道已不存在");
     Object.assign(track, edit.patch);
+  } else if (edit.type === "captions") {
+    const end = captionMediaEnd(next);
+    if (!end) throw new Error("请先将视频或音频加入时间线");
+    if (!edit.entries.length) throw new Error("没有可添加的字幕");
+    const replacing = edit.replaceID
+      ? next.clips.find((c) => c.id === edit.replaceID && c.kind === "subtitle")
+      : undefined;
+    if (edit.replaceID && (!replacing || edit.entries.length !== 1))
+      throw new Error("字幕已变化，请重新选择");
+    let track = next.tracks.find((t) =>
+      replacing ? t.id === replacing.track_id : t.kind === "subtitle",
+    );
+    if (track?.locked) throw new Error("字幕轨道已锁定");
+    if (!track) {
+      track = newTrack("subtitle");
+      next.tracks.push(track);
+    }
+    if (next.clips.length + edit.entries.length - (replacing ? 1 : 0) > 1000)
+      throw new Error("时间线最多容纳 1000 个片段");
+    for (const cue of edit.entries) {
+      const patch = captionPatch(cue, end);
+      if (replacing) Object.assign(replacing, patch);
+      else
+        next.clips.push({
+          ...patch,
+          id: crypto.randomUUID(),
+          track_id: track.id,
+          kind: "subtitle",
+          source_start_ms: 0,
+          volume: 1,
+          fade_in_ms: 0,
+          fade_out_ms: 0,
+        });
+    }
   } else if (edit.type === "add" || edit.type === "import") {
     for (const { asset, nodeID } of edit.assets) {
       if (
@@ -577,6 +630,11 @@ export function timelineTime(ms: number) {
   ]
     .map((n) => String(n).padStart(2, "0"))
     .join(":");
+}
+export function timelineClipDuration(ms: number) {
+  if (ms >= 1000 && ms % 1000 === 0) return timelineRulerTime(ms);
+  if (ms < 10) return ms + "ms";
+  return (ms / 1000).toFixed(2) + "s";
 }
 export function timelineRulerTime(ms: number) {
   return timelineTime(ms).split(":").slice(0, 2).join(":");

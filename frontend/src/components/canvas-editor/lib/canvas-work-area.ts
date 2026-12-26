@@ -11,6 +11,8 @@ const COMPOSER_WIDTH = 680;
 export const GENERATOR_MIN_PREVIEW = 160;
 export const SHEET_ACTION_SPACE = 44 + 8;
 export const CONVERSATION_INSET = 16;
+export const CONVERSATION_MIN_WIDTH = 320;
+export const CONVERSATION_DEFAULT_WIDTH = 400;
 
 // Eleven tools, a divider and header/footer clearance still need 500 px with the small control size.
 export function compactCreationMenu(size: { width: number; height: number }) {
@@ -61,7 +63,10 @@ export function nodeActionOffsets(above: number, below: number) {
 
 export function conversationPanelLimit(hostWidth: number, floating: boolean) {
   const space = floating ? CONVERSATION_INSET : CANVAS_MIN_STAGE_WIDTH;
-  return Math.max(320, Math.floor(hostWidth - space - CONVERSATION_INSET));
+  return Math.max(
+    CONVERSATION_MIN_WIDTH,
+    Math.floor(hostWidth - space - CONVERSATION_INSET),
+  );
 }
 
 /** A zero limit switches to the existing sheet without losing the preferred width. */

@@ -56,14 +56,6 @@
   border-radius: var(--radius-full, 9999px);
   border-color: var(--border);
 }
-.projectHeader {
-  min-height: 3.25rem;
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  padding: 0 0.75rem;
-}
 .workspace[data-canvas-chrome] {
   --drama-canvas-header-height: 3.25rem;
 }
@@ -78,6 +70,11 @@
 }
 .workspace[data-canvas-chrome] .projectHeader > * {
   pointer-events: auto;
+}
+@container stage (width < 42rem) {
+  .workspace[data-canvas-chrome] .content {
+    --drama-canvas-header-height: 5.5rem;
+  }
 }
 :global(.dark) .workspace[data-canvas-chrome] .rail {
   background: var(--canvas-reference-background);
@@ -104,30 +101,9 @@
     block-size: 1.25rem;
   }
 }
-.accountToolbar,
-.collaborationToolbar {
+.accountToolbar {
   margin-inline-start: auto;
   flex-shrink: 0;
-}
-.collaborationToolbar:empty {
-  display: none;
-}
-.collaborationToolbar[data-stage-toolbar="edit"] {
-  min-width: 0;
-}
-.projectHeader:has([data-stage-toolbar="edit"]:not(:empty)) {
-  flex-wrap: wrap;
-  row-gap: 0.25rem;
-}
-.collaborationToolbar + .accountToolbar {
-  margin-inline-start: 0;
-}
-.projectHeader h1 {
-  font-size: var(--ui-text-control);
-  font-weight: 500;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .content {
   flex: 1;
@@ -160,8 +136,11 @@
   padding: 1rem clamp(0.75rem, 2vw, 1.5rem);
 }
 .scriptDocument {
-  max-width: 57.5rem;
+  max-width: 62.5rem;
   margin-inline: auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
 }
 .stagePage {
   width: 100%;
@@ -276,11 +255,6 @@
   .rail {
     flex-basis: 2.75rem;
   }
-  .projectHeader {
-    min-height: 3rem;
-    gap: 0.375rem;
-    padding-inline: 0.5rem;
-  }
   .assistantDock {
     flex: 1;
     min-width: 0;
@@ -325,6 +299,7 @@
 }
 
 .scriptGrid {
+  flex: 1;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr));
 }
 
@@ -668,16 +643,24 @@
 .libraryPage :global(.product-page-tools) {
   gap: 0.5rem;
 }
-@container (width < 38rem) {
-  .libraryPage :global(.product-page-bar) {
+@container (width < 54rem) {
+  .libraryPage [data-shape] :global(.product-page-bar)[data-inline] {
     flex-wrap: wrap;
+    overflow: visible;
+    row-gap: 0.75rem;
   }
-  .libraryPage :global(.product-page-filters) {
-    flex-basis: 100%;
+  .libraryPage
+    :global(.product-page-bar)[data-inline]
+    > :global(.product-page-filters):not(:empty) {
+    flex: 1 0 100%;
   }
-  .libraryPage :global(.product-page-tools) {
+  .libraryPage
+    :global(.product-page-bar)[data-inline]
+    > :global(.product-page-tools) {
     flex-wrap: wrap;
-    max-width: 100%;
+    max-inline-size: 100%;
+    margin-inline-start: 0;
+    justify-content: flex-start;
   }
 }
 .libraryPage [data-shape] :is(.assetCards, .mediaGrid) {
@@ -725,4 +708,41 @@
   position: relative;
   min-width: 0;
   align-self: start;
+}
+
+.storyboardEditor {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+}
+
+/* Only the selected shot gets a full-height editor. Grid tiles and the
+   reusable canvas generator keep their own intrinsic sizes. */
+@container board (min-width: 42rem) {
+  .storyboardEditor [data-drama-prompt] > [data-slot="collapsible"],
+  .storyboardEditor [data-drama-prompt] [data-presentation="canvas"],
+  .storyboardEditor [data-drama-prompt] [data-slot="composer-bar"] {
+    display: flex;
+    flex-direction: column;
+    flex: 1 0 auto;
+  }
+
+  .storyboardEditor [data-drama-prompt] [data-slot="composer-editor"] {
+    flex: 1 1 0;
+    min-height: 8rem;
+    max-height: none;
+    overflow: auto;
+  }
+
+  .storyboardEditor [data-drama-prompt] :global(.prompt-with-hint),
+  .storyboardEditor
+    [data-drama-prompt]
+    :global(.prompt-with-hint)
+    > div:has(> :global(.tiptap)) {
+    height: 100%;
+  }
+  .storyboardEditor [data-drama-prompt] :global(.tiptap) {
+    min-height: 100%;
+  }
 }

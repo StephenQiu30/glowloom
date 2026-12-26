@@ -19,6 +19,12 @@ export function directorFitView(
     height,
   };
 }
+export const directorPreviewPercent = {
+  min: 15,
+  max: 45,
+  initial: 30,
+  step: 5,
+};
 export function directorViewLayout(
   width: number,
   height: number,
@@ -28,7 +34,7 @@ export function directorViewLayout(
     compact: boolean;
     cameraMain: boolean;
     previewVisible: boolean;
-    previewWidth: number;
+    previewPercent: number;
   },
 ) {
   const whole = { x: 0, y: 0, width, height };
@@ -39,11 +45,13 @@ export function directorViewLayout(
       ? directorFitView(editor, aspect)
       : editor;
   const safeAspect = Number.isFinite(aspect) && aspect > 0 ? aspect : 16 / 9;
-  const floatingWidth = Math.min(
-    options.previewWidth,
-    width * 0.6,
-    height * 0.5 * safeAspect,
+  // Constrain both dimensions to keep the editing pivot free, even for portrait shots.
+  const margin = Math.min(width, height) * 0.02;
+  const percent = Math.max(
+    directorPreviewPercent.min,
+    Math.min(options.previewPercent, directorPreviewPercent.max),
   );
+  const floatingWidth = (Math.min(width, height * safeAspect) * percent) / 100;
   const preview = options.compact
     ? directorFitView(whole, safeAspect)
     : options.split
@@ -53,8 +61,8 @@ export function directorViewLayout(
         )
       : options.previewVisible
         ? {
-            x: width - floatingWidth - 12,
-            y: 48,
+            x: width - floatingWidth - margin,
+            y: margin,
             width: floatingWidth,
             height: floatingWidth / safeAspect,
           }

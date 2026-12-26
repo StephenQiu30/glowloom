@@ -370,3 +370,95 @@ it("授权退休时立即解除浏览器播放器的旧媒体源", () => {
   expect(video.getAttribute("src")).toBeNull();
   expect(load).toHaveBeenCalledTimes(1);
 });
+
+it("只在整条时间线终点保留末帧，内部切点显示下一段，真实间隙仍留空", () => {
+  jest.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+  const props = { ...fixture(), playing: false };
+  const a = props.timeline.clips[0];
+  const b = {
+    ...a,
+    id: crypto.randomUUID(),
+    start_ms: a.start_ms + a.duration_ms,
+    source_start_ms: 0,
+    duration_ms: 1000,
+  };
+  const timeline = { ...props.timeline, clips: [a, b] };
+  const { container, rerender } = render(
+    <TimelinePreview {...props} timeline={timeline} playhead={b.start_ms} />,
+  );
+  const current = () => container.querySelector("video");
+  expect(current()?.currentTime).toBe(0);
+  rerender(
+    <TimelinePreview
+      {...props}
+      timeline={timeline}
+      playhead={b.start_ms + 1000}
+    />,
+  );
+  expect(current()?.currentTime).toBeCloseTo(0.999, 3);
+  rerender(
+    <TimelinePreview
+      {...props}
+      timeline={{
+        ...timeline,
+        clips: [a, { ...b, start_ms: b.start_ms + 400 }],
+      }}
+      playhead={b.start_ms}
+    />,
+  );
+  expect(current()).toBeNull();
+  rerender(
+    <TimelinePreview {...props} playhead={a.start_ms + a.duration_ms} />,
+  );
+  expect(current()?.currentTime).toBeCloseTo(
+    (a.source_start_ms + a.duration_ms - 1) / 1000,
+    3,
+  );
+});
+
+it("预览合并不同文字轨、保留换行，并按所选输出短边缩放", () => {
+  jest.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+  const props = fixture();
+  const timeline = editTimeline(props.timeline, {
+    type: "captions",
+    entries: [{ from: 2000, to: 3200, text: "先投递\n再下班" }],
+  });
+  const cue = timeline.clips.find((c) => c.kind === "subtitle")!;
+  const track = {
+    ...timeline.tracks[1],
+    id: crypto.randomUUID(),
+    kind: "text",
+    label: "地点",
+  };
+  timeline.tracks.push(track);
+  timeline.clips.unshift({
+    ...cue,
+    id: crypto.randomUUID(),
+    track_id: track.id,
+    kind: "text",
+    text: "雨夜邮局",
+  });
+  timeline.subtitle_style = {
+    position: "center",
+    font_size: 36,
+    color: timeline.subtitle_style.color,
+  };
+  const display = (resolution: number) => (
+    <TimelinePreview
+      {...props}
+      timeline={timeline}
+      resolution={resolution}
+      playing={false}
+    />
+  );
+  const { getByLabelText, rerender } = render(display(720));
+  const preview = getByLabelText("时间线预览画面");
+  const caption = () => preview.firstElementChild as HTMLElement;
+  expect(preview.textContent).toBe("先投递\n再下班\n雨夜邮局");
+  expect(caption().style.transform).toBe("translateY(-50%)");
+  expect(caption().style.fontSize).toBe("5cqmin");
+  track.visible = false;
+  rerender(display(1440));
+  expect(preview.textContent).toBe("先投递\n再下班");
+  expect(caption().style.fontSize).toBe("2.5cqmin");
+});

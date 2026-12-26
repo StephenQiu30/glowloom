@@ -285,6 +285,7 @@ export function useDramaWorkspace(
   }
   return {
     assetPickerRef,
+    editDetails: (id: string) => open(id, "description"),
     reading,
     connectImage: (sourceID: string, targetID: string, boardID: string) =>
       void withImage(sourceID, (graph) => {

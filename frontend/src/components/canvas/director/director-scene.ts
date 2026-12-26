@@ -1,5 +1,6 @@
 import {
   directorViewLayout,
+  directorPreviewPercent,
   directorViewPoint,
   type DirectorViewRect,
 } from "@/components/canvas-editor/director/director-view-layout.ts";
@@ -14,6 +15,8 @@ import {
   type DirectorVideoOptions,
 } from "@/components/canvas-editor/director/director-video-output.ts";
 import * as THREE from "three";
+import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
+import { MapControls } from "three/addons/controls/MapControls.js";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { TransformControls } from "three/addons/controls/TransformControls.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
@@ -233,11 +236,62 @@ export type DirectorSceneCallbacks = {
     signal: AbortSignal,
   ) => Promise<THREE.Object3D>;
 };
+// Three.js skips exposure and output conversion when drawing to an ordinary
+// offscreen target. Apply its official output pass once, then read sRGB bytes.
+// One export reuses the same GPU buffers and CPU image for every video frame.
+function createOutputBuffers(
+  renderer: THREE.WebGLRenderer,
+  width: number,
+  height: number,
+) {
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const context = canvas.getContext("2d");
+  if (!context) throw new Error("浏览器无法编码机位图片");
+  const data = context.createImageData(width, height);
+  const pixels = new Uint8Array(width * height * 4);
+  const linear = new THREE.WebGLRenderTarget(width, height, {
+    type:
+      renderer.extensions.has("EXT_color_buffer_float") ||
+      renderer.extensions.has("EXT_color_buffer_half_float")
+        ? THREE.HalfFloatType
+        : THREE.UnsignedByteType,
+  });
+  const display = new THREE.WebGLRenderTarget(width, height, {
+    depthBuffer: false,
+  });
+  const output = new OutputPass();
+  return {
+    linear,
+    read() {
+      output.render(renderer, display, linear, 0, false);
+      renderer.readRenderTargetPixels(display, 0, 0, width, height, pixels);
+      const stride = width * 4;
+      for (let row = 0; row < height; row++) {
+        const start = (height - 1 - row) * stride;
+        data.data.set(pixels.subarray(start, start + stride), row * stride);
+      }
+      context.putImageData(data, 0, 0);
+      return canvas;
+    },
+    dispose() {
+      output.dispose();
+      linear.dispose();
+      display.dispose();
+    },
+  };
+}
+
 export class DirectorScene {
   readonly renderer: THREE.WebGLRenderer;
   readonly scene = new THREE.Scene();
   readonly directorCamera = new THREE.PerspectiveCamera(50, 1, 0.1, 2000);
   readonly orbit: OrbitControls;
+  // Keep the overhead map independent of both the director rig and recorded cameras.
+  private readonly planCamera = new THREE.OrthographicCamera();
+  private readonly planControls: MapControls;
+  private planSpan = 0;
   readonly gizmo: TransformControls;
   private content = new THREE.Group();
   private helpers = new THREE.Group();
@@ -274,7 +328,7 @@ export class DirectorScene {
   private heightHelper = new THREE.Group();
   private previewView = "active";
   private previewVisible = true;
-  private previewWidth = 320;
+  private previewPercent = directorPreviewPercent.initial;
   private loadingAssets = 0;
   private assetErrors = false;
   private down: [number, number] | null = null;
@@ -322,14 +376,17 @@ export class DirectorScene {
     this.orbit = new OrbitControls(this.directorCamera, this.inputSurface);
     this.orbit.target.set(0, 1, 0);
     this.orbit.update();
+    this.planCamera.up.set(0, 0, -1);
+    this.planCamera.position.y = this.planCamera.far / 2;
+    this.planControls = new MapControls(this.planCamera, this.inputSurface);
+    this.planControls.enableRotate = false;
+    this.planControls.screenSpacePanning = true;
+    this.planControls.enabled = false;
     this.gizmo = new TransformControls(this.directorCamera, this.inputSurface);
     this.gizmo.setSize(0.8);
     this.scene.add(this.gizmo.getHelper());
     this.gizmo.addEventListener("dragging-changed", (event) => {
-      this.orbit.enabled =
-        !event.value &&
-        this.mainView === "director" &&
-        !this.contextUnavailable;
+      this.syncControls(!!event.value);
     });
     this.gesture = createDirectorTransaction({
       read: () =>
@@ -354,8 +411,7 @@ export class DirectorScene {
         else this.callbacks.onTransform(from.selection, to.transform);
       },
       setActive: (active) => {
-        this.orbit.enabled =
-          !active && this.mainView === "director" && !this.contextUnavailable;
+        this.syncControls(active);
         if (active) this.callbacks.onGestureStart();
       },
       terminateDrag: () => this.gizmo.pointerUp(null),
@@ -383,6 +439,7 @@ export class DirectorScene {
     );
     this.observer = new ResizeObserver(() => this.resize());
     this.observer.observe(host);
+    this.syncControls();
     this.resize();
     const draw = (now: number) => {
       if (this.disposed) return;
@@ -446,14 +503,34 @@ export class DirectorScene {
     this.orbit.target.copy(this.directorCamera.position).add(offset);
     this.orbit.update();
   }
+  private get editingCamera() {
+    return this.mainView === "plan" ? this.planCamera : this.directorCamera;
+  }
+  private syncControls(dragging = this.gizmo.dragging) {
+    const editing =
+      !this.compact &&
+      !this.contextUnavailable &&
+      (this.mainView === "director" || this.mainView === "plan");
+    this.orbit.enabled = editing && !dragging && this.mainView === "director";
+    this.planControls.enabled =
+      editing && !dragging && this.mainView === "plan";
+    this.gizmo.enabled = editing;
+    this.gizmo.camera = this.editingCamera;
+    this.inputSurface.style.pointerEvents = editing ? "auto" : "none";
+    this.inputSurface.tabIndex = editing ? 0 : -1;
+  }
+  private centerPlan(point: THREE.Vector3) {
+    this.planControls.target.copy(point);
+    this.planCamera.position.copy(point);
+    this.planCamera.position.y += this.planCamera.far / 2;
+    this.planControls.update();
+  }
   private resize() {
     this.width = Math.max(1, this.host.clientWidth);
     this.height = Math.max(1, this.host.clientHeight);
     this.renderer.setSize(this.width, this.height);
     const editor = this.layout().editor;
     this.inputSurface.style.width = `${editor.width}px`;
-    this.inputSurface.style.pointerEvents =
-      this.compact || this.mainView !== "director" ? "none" : "auto";
     const preview = this.layout().preview;
     this.inputSurface.style.clipPath =
       preview && !this.split && !this.compact
@@ -461,13 +538,24 @@ export class DirectorScene {
         : "none";
     this.directorCamera.aspect = editor.width / editor.height;
     this.directorCamera.updateProjectionMatrix();
+    if (this.mainView === "plan") {
+      const halfHeight = this.planSpan / 2;
+      const halfWidth = halfHeight * this.directorCamera.aspect;
+      Object.assign(this.planCamera, {
+        left: -halfWidth,
+        right: halfWidth,
+        top: halfHeight,
+        bottom: -halfHeight,
+      });
+      this.planCamera.updateProjectionMatrix();
+    }
   }
   private contextLost = (event: Event) => {
     event.preventDefault();
     this.contextUnavailable = true;
     this.gesture.end("cancel");
     this.clearKeys();
-    this.orbit.enabled = false;
+    this.syncControls();
     this.abort.abort();
     this.callbacks.onContextState?.(true);
   };
@@ -486,7 +574,7 @@ export class DirectorScene {
       );
     }
     this.resize();
-    this.orbit.enabled = this.mainView === "director";
+    this.syncControls();
     this.callbacks.onContextState?.(false);
   };
   restoreContext() {
@@ -506,7 +594,7 @@ export class DirectorScene {
       compact: this.compact,
       cameraMain: this.cameras.has(this.mainView),
       previewVisible: this.previewVisible,
-      previewWidth: this.previewWidth,
+      previewPercent: this.previewPercent,
     });
   }
   setTargetCamera(id: string | null) {
@@ -572,7 +660,7 @@ export class DirectorScene {
     const ray = new THREE.Raycaster();
     ray.setFromCamera(
       new THREE.Vector2(...point),
-      this.cameras.get(this.mainView) ?? this.directorCamera,
+      this.cameras.get(this.mainView) ?? this.editingCamera,
     );
     return ray;
   }
@@ -1042,7 +1130,7 @@ export class DirectorScene {
     main: string,
     preview: string,
     visible: boolean,
-    width: number,
+    previewPercent: number,
     helpers?: {
       names?: boolean;
       paths?: boolean;
@@ -1055,13 +1143,24 @@ export class DirectorScene {
       paths: helpers?.paths ?? true,
       height: helpers?.height ?? false,
     };
-    this.mainView = main;
+    if (this.mainView !== main) {
+      this.gesture.end("cancel");
+      this.clearKeys();
+      this.down = null;
+      if (main === "plan" && !this.planSpan) {
+        this.planSpan = this.directorCamera.getViewSize(
+          Math.max(1, this.orbit.getDistance()),
+          new THREE.Vector2(),
+        ).y;
+        this.centerPlan(this.orbit.target);
+      }
+      this.mainView = main;
+    }
     this.split = helpers?.split ?? false;
     this.previewView = preview;
     this.previewVisible = visible;
-    this.previewWidth = width;
-    this.orbit.enabled = main === "director";
-    this.gizmo.enabled = main === "director";
+    this.previewPercent = previewPercent;
+    this.syncControls();
     this.resize();
   }
   restoreDirectorView(view: {
@@ -1095,6 +1194,8 @@ export class DirectorScene {
         : target.getWorldPosition(new THREE.Vector3())
       : new THREE.Vector3(0, 1, 0);
     if (!Number.isFinite(center.x)) center.set(0, 1, 0);
+    if (this.mainView === "plan") return this.centerPlan(center);
+    if (this.mainView !== "director") return;
     this.orbit.target.copy(center);
     this.directorCamera.position.copy(center).add(new THREE.Vector3(5, 3, 6));
     this.orbit.update();
@@ -1171,11 +1272,12 @@ export class DirectorScene {
     this.renderer.setViewport(0, 0, this.width, this.height);
     this.renderer.clear();
     const draw = (
-      view: THREE.PerspectiveCamera,
+      view: THREE.PerspectiveCamera | THREE.OrthographicCamera,
       rect: DirectorViewRect,
       editing: boolean,
     ) => {
-      view.aspect = rect.width / rect.height;
+      if (view instanceof THREE.PerspectiveCamera)
+        view.aspect = rect.width / rect.height;
       view.updateProjectionMatrix();
       this.helpers.visible = editing;
       this.gizmo.getHelper().visible = editing && !!this.gizmo.object;
@@ -1195,7 +1297,7 @@ export class DirectorScene {
       this.renderer.render(this.scene, view);
     };
     const main = this.cameras.get(this.mainView);
-    if (!this.compact) draw(main ?? this.directorCamera, layout.main, !main);
+    if (!this.compact) draw(main ?? this.editingCamera, layout.main, !main);
     if (camera && layout.preview) draw(camera, layout.preview, false);
     this.renderer.setScissorTest(false);
     this.helpers.visible = !this.compact && !main;
@@ -1233,6 +1335,7 @@ export class DirectorScene {
     width: number,
     height: number,
     clay = false,
+    shared?: ReturnType<typeof createOutputBuffers>,
   ): HTMLCanvasElement {
     if (this.loadingAssets) throw new Error("场景素材仍在加载，请稍后拍摄");
     if (this.assetErrors || this.renderer.getContext().isContextLost())
@@ -1241,8 +1344,7 @@ export class DirectorScene {
     const camera = this.cameras.get(cameraID);
     if (!config || !camera || this.disposed) throw new Error("机位尚未就绪");
     const ratio = width / height;
-    const target = new THREE.WebGLRenderTarget(width, height);
-    target.texture.colorSpace = THREE.SRGBColorSpace;
+    const buffers = shared ?? createOutputBuffers(this.renderer, width, height);
     const previous = this.renderer.getRenderTarget(),
       oldAspect = camera.aspect,
       helpersVisible = this.helpers.visible,
@@ -1254,7 +1356,6 @@ export class DirectorScene {
     const clayMaterial = clay
       ? new THREE.MeshStandardMaterial({ color: 0xdddddd, roughness: 1 })
       : null;
-    const pixels = new Uint8Array(width * height * 4);
     try {
       this.helpers.visible = false;
       this.gizmo.getHelper().visible = false;
@@ -1262,10 +1363,10 @@ export class DirectorScene {
       camera.aspect = ratio;
       camera.updateProjectionMatrix();
       this.renderer.setScissorTest(false);
-      this.renderer.setRenderTarget(target);
+      this.renderer.setRenderTarget(buffers.linear);
       this.renderer.clear();
       this.renderer.render(this.scene, camera);
-      this.renderer.readRenderTargetPixels(target, 0, 0, width, height, pixels);
+      return buffers.read();
     } finally {
       this.renderer.setRenderTarget(previous);
       camera.aspect = oldAspect;
@@ -1277,24 +1378,8 @@ export class DirectorScene {
       this.renderer.setScissorTest(scissorTest);
       this.scene.overrideMaterial = oldMaterial;
       clayMaterial?.dispose();
-      target.dispose();
+      if (!shared) buffers.dispose();
     }
-    const canvas = document.createElement("canvas");
-    canvas.width = width;
-    canvas.height = height;
-    const context = canvas.getContext("2d");
-    if (!context) throw new Error("浏览器无法编码机位图片");
-    const data = context.createImageData(width, height);
-    for (let row = 0; row < height; row++)
-      data.data.set(
-        pixels.subarray(
-          (height - 1 - row) * width * 4,
-          (height - row) * width * 4,
-        ),
-        row * width * 4,
-      );
-    context.putImageData(data, 0, 0);
-    return canvas;
   }
   async capture(): Promise<Blob> {
     if (this.previewObjectID) throw new Error("请先结束动作预览再拍摄");
@@ -1331,6 +1416,7 @@ export class DirectorScene {
       throw new Error("请先进入动态预演");
     if (this.loadingAssets || this.assetErrors)
       throw new Error("请等待全部场景资源加载完成");
+    let buffers: ReturnType<typeof createOutputBuffers> | undefined;
     try {
       return await encodeDirectorVideo(
         config,
@@ -1341,10 +1427,18 @@ export class DirectorScene {
           if (this.disposed || this.model !== config)
             throw new Error("导出期间场景已变化，请重试");
           this.update(config, frameTime, null, "select", false);
-          return this.renderOutputFrame(camera, width, height, options.clay);
+          buffers ??= createOutputBuffers(this.renderer, width, height);
+          return this.renderOutputFrame(
+            camera,
+            width,
+            height,
+            options.clay,
+            buffers,
+          );
         },
       );
     } finally {
+      buffers?.dispose();
       if (!this.disposed && this.model === config)
         this.update(config, time, selection, tool, writable);
     }
@@ -1376,6 +1470,7 @@ export class DirectorScene {
     this.inputSurface.remove();
     this.gizmo.dispose();
     this.orbit.dispose();
+    this.planControls.dispose();
     disposeDirectorObject(this.content);
     disposeDirectorObject(this.helpers);
     if (this.scene.background instanceof THREE.Texture)

@@ -1,4 +1,7 @@
 import { useState } from "react";
+import { useIsMobile } from "@/hooks/use-mobile";
+import { DramaThumbnail } from "./drama-thumbnail";
+import { appearanceLabels } from "./drama-production";
 import {
   Check,
   Grid2X2,
@@ -7,6 +10,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Plus,
+  Search,
   UserRound,
 } from "lucide-react";
 import { cn } from "cn";
@@ -16,7 +20,12 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
-import { Input } from "@/components/ui/input";
+import {
+  InputGroup,
+  InputGroupInput,
+  InputGroupAddon,
+} from "@/components/ui/input-group";
+import { canvasOriginalFile } from "./lib/canvas-original-download";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import {
   CanvasNodeThumbnail,
@@ -24,7 +33,11 @@ import {
 } from "@/components/canvas-editor/search/canvas-node-search";
 import { canvasSearchDescription } from "@/components/canvas-editor/search/canvas-node-search-state";
 import type { CanvasNodeData } from "@/components/canvas-editor/types/canvas";
-import { dramaData } from "@/components/canvas-editor/lib/drama-document";
+import { isEmptyCanvasMedia } from "@/components/canvas-editor/lib/canvas-media-source";
+import {
+  dramaData,
+  assetVariant,
+} from "@/components/canvas-editor/lib/drama-document";
 
 export function StoryboardViewSwitch({
   assets = false,
@@ -65,13 +78,26 @@ export function StoryboardViewSwitch({
   );
 }
 
+function appearance(node: CanvasNodeData) {
+  const data = dramaData(node);
+  return data && data.kind !== "board"
+    ? [assetVariant(data), appearanceLabels(data.episodes)]
+        .filter(Boolean)
+        .join(" · ")
+    : "";
+}
+
 export function StoryboardAssets({
+  embedded = false,
   projectID,
   assets,
   connected,
   disabled,
   onConnect,
+  onPick,
 }: {
+  onPick?: (id: string) => void;
+  embedded?: boolean;
   projectID: string;
   assets: CanvasNodeData[];
   connected: ReadonlySet<string>;
@@ -80,19 +106,27 @@ export function StoryboardAssets({
 }) {
   const [query, setQuery] = useState("");
   const [grid, setGrid] = useState(false);
-  const [open, setOpen] = useState(true);
+  const mobile = useIsMobile();
+  const [visibility, setOpen] = useState<boolean>();
+  const open = visibility ?? (!embedded || !mobile);
   const term = query.trim().toLocaleLowerCase();
   const visible = assets.filter(
     (n) =>
       !term ||
       n.title.toLocaleLowerCase().includes(term) ||
+      (embedded && appearance(n).toLocaleLowerCase().includes(term)) ||
       canvasSearchDescription(n).toLocaleLowerCase().includes(term),
   );
   return (
     <Collapsible open={open} onOpenChange={setOpen} asChild>
       <aside
         aria-label="制作资产库"
-        className="flex min-h-0 min-w-0 flex-col rounded-xl bg-muted p-2 md:col-span-2 xl:col-span-1 xl:w-60 xl:data-[state=closed]:w-fit"
+        className={cn(
+          "flex min-h-0 min-w-0 flex-col rounded-xl",
+          embedded
+            ? "bg-card p-3 @2xl/board:col-span-2 @5xl/board:col-span-1 @5xl/board:w-[clamp(15rem,24cqw,21.25rem)] @5xl/board:data-[state=closed]:w-fit"
+            : "bg-muted p-2 md:col-span-2 xl:col-span-1 xl:w-60 xl:data-[state=closed]:w-fit",
+        )}
       >
         <div className="flex items-center gap-1">
           <CollapsibleTrigger asChild>
@@ -105,7 +139,10 @@ export function StoryboardAssets({
             </Button>
           </CollapsibleTrigger>
           <h3
-            className={cn("mr-auto text-sm font-medium", !open && "xl:sr-only")}
+            className={cn(
+              "mr-auto text-sm font-medium",
+              !open && (embedded ? "@5xl/board:sr-only" : "xl:sr-only"),
+            )}
           >
             制作资产库
           </h3>
@@ -114,7 +151,10 @@ export function StoryboardAssets({
           )}
         </div>
         <CollapsibleContent
-          className="min-h-0 overflow-auto overscroll-contain max-xl:max-h-44"
+          className={cn(
+            "min-h-0 overflow-auto overscroll-contain",
+            embedded ? "@max-5xl/board:max-h-40" : "max-xl:max-h-44",
+          )}
           data-canvas-wheel-scroll
         >
           {!assets.length ? (
@@ -123,14 +163,18 @@ export function StoryboardAssets({
             </p>
           ) : (
             <>
-              <Input
-                type="search"
-                className="my-2 bg-background"
-                aria-label="搜索资产库"
-                placeholder="搜索角色、场景"
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-              />
+              <InputGroup className="my-2">
+                <InputGroupAddon>
+                  <Search />
+                </InputGroupAddon>
+                <InputGroupInput
+                  type="search"
+                  aria-label="搜索资产库"
+                  placeholder="搜索角色、场景"
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                />
+              </InputGroup>
               {!visible.length && (
                 <p role="status" className="p-2 text-xs text-muted-foreground">
                   未找到匹配的资产
@@ -147,10 +191,20 @@ export function StoryboardAssets({
                 >
                   {visible.map((asset) => {
                     const linked = connected.has(asset.id);
+                    const missing = embedded && !canvasOriginalFile(asset);
+                    const data = dramaData(asset);
                     const Icon =
-                      dramaData(asset)?.kind === "character"
-                        ? UserRound
-                        : MapPin;
+                      data?.kind === "character" ? UserRound : MapPin;
+                    const variant =
+                      embedded && data && data.kind !== "board"
+                        ? assetVariant(data)
+                        : "";
+                    const description = embedded ? appearance(asset) : "";
+                    const name = variant
+                      ? asset.title + " · " + variant
+                      : asset.title;
+                    const fill =
+                      missing && !!onPick && isEmptyCanvasMedia(asset);
                     return (
                       <Button
                         key={asset.id}
@@ -163,9 +217,17 @@ export function StoryboardAssets({
                         )}
                         size="sm"
                         variant="ghost"
-                        aria-label={(linked ? "已引用" : "引用") + asset.title}
-                        disabled={disabled || linked}
-                        onClick={() => onConnect(asset.id)}
+                        aria-label={
+                          linked
+                            ? "已引用" + name
+                            : fill
+                              ? "为" + name + "添加图片"
+                              : (missing ? "待配图" : "引用") + name
+                        }
+                        disabled={disabled || linked || (missing && !fill)}
+                        onClick={() =>
+                          fill ? onPick?.(asset.id) : onConnect(asset.id)
+                        }
                       >
                         <span
                           className={cn(
@@ -173,18 +235,34 @@ export function StoryboardAssets({
                             grid ? "aspect-video w-full" : "size-9",
                           )}
                         >
-                          <CanvasNodeThumbnail
-                            node={asset}
-                            fallback={<Icon />}
-                          />
+                          {embedded ? (
+                            <DramaThumbnail
+                              projectID={projectID}
+                              node={asset}
+                              fallback={<Icon />}
+                            />
+                          ) : (
+                            <CanvasNodeThumbnail
+                              node={asset}
+                              fallback={<Icon />}
+                            />
+                          )}
                         </span>
                         <span
                           className={cn(
-                            "truncate",
+                            "grid min-w-0 gap-0.5 text-left",
                             grid ? "w-full" : "mr-auto",
                           )}
                         >
-                          {asset.title}
+                          <span className="truncate">{asset.title}</span>
+                          {description && (
+                            <span
+                              title={description}
+                              className="truncate text-xs text-muted-foreground"
+                            >
+                              {description}
+                            </span>
+                          )}
                         </span>
                         <span
                           className={cn(
@@ -192,7 +270,15 @@ export function StoryboardAssets({
                             grid && "absolute top-2 right-2 bg-background p-1",
                           )}
                         >
-                          {linked ? <Check /> : <Plus />}
+                          {linked ? (
+                            <Check />
+                          ) : missing ? (
+                            <span className="text-xs">
+                              {fill ? "添加图片" : "待配图"}
+                            </span>
+                          ) : (
+                            <Plus />
+                          )}
                         </span>
                       </Button>
                     );

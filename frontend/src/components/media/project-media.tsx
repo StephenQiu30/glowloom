@@ -40,7 +40,7 @@ type PreviewProps = {
 export function ProjectMediaThumbnail({
   kind,
   ...props
-}: Pick<PreviewProps, "projectID" | "id" | "fit"> & {
+}: Pick<PreviewProps, "projectID" | "id" | "fit" | "revision"> & {
   kind: "image" | "video";
 }) {
   return (

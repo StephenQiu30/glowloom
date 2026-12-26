@@ -116,7 +116,7 @@ func (b *Boundary) appendCanvasDrafts(ctx context.Context, in domain.CallInput) 
 				return domain.CallReceipt{}, domain.ErrInvalid
 			}
 		}
-		if _, err := episodeDefinitions(ctx, b.db, grant.Scope, *input.Source, false); err != nil {
+		if _, err := b.episodeDefinitions(ctx, b.db, grant.Scope, *input.Source, false); err != nil {
 			return domain.CallReceipt{}, err
 		}
 		sessionKey = uuid.NewSHA1(grant.Scope.ActorID, []byte("episode-storyboard:"+domain.ContentHash(input.Source)))
@@ -195,7 +195,7 @@ func (b *Boundary) appendCanvasDrafts(ctx context.Context, in domain.CallInput) 
 				return domain.CallResult{}, errors.Join(domain.ErrConflict, canvas.ErrYjsContention)
 			}
 			if input.Source != nil && input.Source.EpisodeID != nil {
-				if _, e := episodeDefinitions(ctx, tx, s, *input.Source, true); e != nil {
+				if _, e := b.episodeDefinitions(ctx, tx, s, *input.Source, true); e != nil {
 					return domain.CallResult{}, e
 				}
 			}

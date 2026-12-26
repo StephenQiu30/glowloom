@@ -724,3 +724,94 @@ it("对话完成后保持原有技能，不自动推荐或切换", () => {
   expect(c.changeSettings).not.toHaveBeenCalled();
   expect(c.send).not.toHaveBeenCalled();
 });
+
+const { DramaWelcome } =
+  require("@/app/short-drama/drama-welcome") as typeof import("@/app/short-drama/drama-welcome");
+
+it("短剧快捷入口用已发布的包标识固定版本，不误选同名技能或自动发送", () => {
+  const builtin = {
+    ...featured,
+    name: "故事开发",
+    builtin_name: "short-drama-develop",
+  };
+  const c = setup({
+    skills: [
+      { ...featured, skill_id: "other", name: "创意生成剧本" },
+      { ...builtin, version: "1", enabled: false },
+      builtin,
+    ],
+    settings: { skills: [] },
+  });
+  render(
+    <ConversationWorkspace
+      {...props}
+      panel
+      studioContext={{}}
+      panelWelcome={(choose) => (
+        <DramaWelcome stage="assets" onChoose={choose} />
+      )}
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: /从一个点子写剧本/ }));
+  expect(c.changeSettings).toHaveBeenCalledWith({
+    skills: [
+      expect.objectContaining({
+        builtin_name: "short-drama-develop",
+        skill_id: builtin.skill_id,
+        version: "2",
+        resource_hash: builtin.resource_hash,
+      }),
+    ],
+  });
+  expect(c.changeDraft).not.toHaveBeenCalled();
+  expect(composerHandle.focusPrompt).toHaveBeenCalled();
+  expect(c.send).not.toHaveBeenCalled();
+});
+
+it("短剧创作技能不可用时只带入可编辑的要求，不静默启用同名技能", () => {
+  const c = setup({
+    skills: [{ ...featured, name: "剧本拆分镜" }],
+    settings: { skills: [] },
+  });
+  render(
+    <ConversationWorkspace
+      {...props}
+      panel
+      studioContext={{}}
+      panelWelcome={(choose) => (
+        <DramaWelcome stage="episodes" onChoose={choose} />
+      )}
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: /剧本拆分镜/ }));
+  expect(c.changeSettings).not.toHaveBeenCalled();
+  expect(draftText(mockedFunction(c.changeDraft).mock.calls[0]![0])).toContain(
+    "拆分镜头",
+  );
+  expect(c.send).not.toHaveBeenCalled();
+});
+
+it("剪辑快捷入口复用剪辑单编排并保留明确的燃剪意图", () => {
+  const c = setup({
+    skills: [
+      { ...featured, name: "剪辑单编排", builtin_name: "short-drama-edit" },
+    ],
+    settings: { skills: [] },
+  });
+  render(
+    <ConversationWorkspace
+      {...props}
+      panel
+      studioContext={{}}
+      panelWelcome={(choose) => <DramaWelcome stage="edit" onChoose={choose} />}
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: /热血燃剪/ }));
+  expect(c.changeSettings).toHaveBeenCalledWith({
+    skills: [expect.objectContaining({ builtin_name: "short-drama-edit" })],
+  });
+  expect(draftText(mockedFunction(c.changeDraft).mock.calls[0]![0])).toContain(
+    "冲突与高潮",
+  );
+  expect(c.send).not.toHaveBeenCalled();
+});

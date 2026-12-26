@@ -10,13 +10,20 @@ import type { LibraryCreation } from "@/components/canvas-editor/types/canvas-do
 import { OverflowNavigation } from "@/components/layout/overflow-navigation";
 import styles from "./project-workspace.module.css";
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
+import { listScriptSources } from "@/api/script";
 import { ListPagination } from "@/components/layout/list-pagination";
 import type { PageSize } from "@/lib/pagination";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { ContentState } from "@/components/layout/content-state";
 import { episodeAssets, readDefinitions } from "./library-episode";
 import { LibraryExport, saveOriginal } from "./library-export";
-import { getCanvas } from "@/api/canvases";
+import {
+  productionAssets,
+  productionBoards,
+  type ProductionBoard,
+} from "@/components/canvas/drama-production";
+import type { DramaStageContext } from "@/components/canvas/yjs-workspace";
+import { CreateDramaAsset, ProductionLibrary } from "./production-library";
 import { getAgentEpisodeProduction } from "@/api/agent";
 import { OptionSelect } from "@/components/ui/option-select";
 import {
@@ -24,13 +31,13 @@ import {
   DropdownMenuContent,
   DropdownMenuTrigger,
   DropdownMenuItem,
+  DropdownMenuGroup,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
 } from "@/components/ui/dropdown-menu";
 
 import {
-  Clapperboard,
-  Cuboid,
+  Plus,
   Ellipsis,
   Trash2,
   GalleryVerticalEnd,
@@ -53,7 +60,8 @@ import {
   deleteBibleEntry,
   listBibleEntries,
 } from "@/api/bible";
-import { listMediaAssets, uploadMediaAsset } from "@/api/media";
+import { uploadMediaAsset } from "@/api/media";
+import { useProductionLibraryMedia } from "./use-production-library-media";
 import { validateUpload } from "@/components/media/library";
 import { ProjectMediaPreview } from "@/components/media/project-media";
 import { UploadDialog } from "@/components/media/upload-dialog";
@@ -105,9 +113,16 @@ const kinds = [
 ] as const;
 type Kind = (typeof kinds)[number]["id"];
 type RemovalTarget = { kind: Kind; entry: API.Summary };
-export type ProductionAssetTab = Kind | "media";
 
 export function ProductionAssets({
+  scene,
+  onBoard,
+  onTimeline,
+  version,
+  category,
+  onCategory,
+  scriptHead,
+  onScript,
   canvasID,
   actorID,
   scopeID,
@@ -115,13 +130,19 @@ export function ProductionAssets({
   onGenerate,
   onCanvas,
   active,
-  tab,
-  onTabChange,
   projectID,
   owner,
   writable,
   onLock,
 }: {
+  scene: DramaStageContext;
+  category: string;
+  onCategory: (value: string) => void;
+  onBoard: (board?: ProductionBoard) => void;
+  scriptHead?: API.ProjectState;
+  onScript: () => void;
+  onTimeline: (id: string) => void;
+  version?: string;
   canvasID?: string;
   actorID: string;
   scopeID: string;
@@ -133,13 +154,14 @@ export function ProductionAssets({
     targetCanvasID?: string,
   ) => void;
   active: boolean;
-  tab: ProductionAssetTab;
-  onTabChange: (tab: ProductionAssetTab) => void;
+
   projectID: string;
   owner: string;
   writable: boolean;
   onLock: (locked: boolean) => void;
 }) {
+  const tab = kinds.find((kind) => kind.id === category)?.id ?? "media";
+  const filter = tab === "media" ? category : "all";
   const [inspect, setInspect] = useState<API.Summary>();
   const [sheet, setSheet] = useState<{ entry: API.Summary; look?: string }>();
   const [episode, setEpisode] = useState("all");
@@ -148,7 +170,7 @@ export function ProductionAssets({
   const [page, setPage] = useState(1);
   const [searching, setSearching] = useState(false);
   const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState("video");
+  const [creating, setCreating] = useState<"character" | "scene">();
   const [upload, setUpload] = useState<File>();
   const [roleUploading, setRoleUploading] = useState(false);
   const [roleUploadError, setRoleUploadError] = useState("");
@@ -183,7 +205,7 @@ export function ProductionAssets({
     await write.submit(async ({ signal }) => {
       const id = await saveRole(source, key, signal);
       if (signal.aborted) return;
-      await Promise.all([entities.mutate(), canvas.mutate()]);
+      await entities.mutate();
       onCanvas(id);
     });
   }
@@ -226,11 +248,7 @@ export function ProductionAssets({
           signal,
         );
         if (!signal.aborted) {
-          await Promise.all([
-            entities.mutate(),
-            canvas.mutate(),
-            media.mutate(),
-          ]);
+          await Promise.all([entities.mutate(), media.mutate()]);
         }
       } finally {
         if (!signal.aborted) setRoleUploading(false);
@@ -241,7 +259,7 @@ export function ProductionAssets({
     const id = entry.head?.id;
     if (
       id &&
-      canvas.data?.nodes?.some(
+      canvas.nodes?.some(
         (node) => node.id === id && node.node_type === "subject",
       )
     ) {
@@ -293,12 +311,11 @@ export function ProductionAssets({
       if (!isProjectID(receipt.entry_id) || receipt.kind !== tab)
         throw new RequestError("invalid_receipt");
       if (tab === "location" && !openCanvas && request.primary && canvasID) {
-        const document = await saveLibrarySceneCover(
+        await saveLibrarySceneCover(
           { actorID, scopeID, projectID, canvasID },
           { id: receipt.entry_id, title, image: request.primary },
           signal,
         );
-        await canvas.mutate(document, { revalidate: false });
       }
       if (signal.aborted) return;
       await entities.mutate();
@@ -354,26 +371,11 @@ export function ProductionAssets({
     onLock(write.locked);
     return () => onLock(false);
   }, [onLock, write.locked]);
-  const media = useSWR(
-    active ? [owner, projectID, "library-media"] : null,
-    async () => {
-      const items: API.AssetSummary[] = [];
-      let cursor: string | undefined;
-      do {
-        const page = await listMediaAssets({
-          pid: projectID,
-          limit: 200,
-          cursor,
-        });
-        items.push(
-          ...(page.items ?? []).filter(
-            (item) => item.project_id === projectID && isProjectID(item.id),
-          ),
-        );
-        cursor = page.next_cursor;
-      } while (cursor);
-      return items;
-    },
+  const media = useProductionLibraryMedia(
+    owner,
+    projectID,
+    active,
+    scene.dto.nodes,
   );
   function useEntries(kind: Kind) {
     return useSWR(
@@ -407,16 +409,66 @@ export function ProductionAssets({
     ["image", "图片"],
     ["video", "视频"],
     ["audio", "音频"],
+    ["script", "剧本"],
+    ["board", "分镜故事板"],
     ["timeline", "多轨剪辑器"],
   ];
-  const canvas = useSWR(
-    active && canvasID ? [owner, projectID, canvasID, "library-nodes"] : null,
-    () => getCanvas({ id: canvasID! }),
+  const canvas = scene.dto;
+  const nodeTab = [
+    "director",
+    "text",
+    "timeline",
+    "board",
+    "script",
+    "all",
+  ].includes(filter);
+  const inventory = productionAssets(scene.graph);
+  const manual = episode.startsWith("manual-");
+  const all = tab === "media" && filter === "all";
+  const boards = productionBoards(scene.graph);
+  const head = scriptHead?.draft_version_id ?? scriptHead?.adopted_version_id;
+  const sources = useSWR(
+    active && head && (all || filter === "script")
+      ? [owner, projectID, "script-sources", head, 0, DEFAULT_PAGE_SIZE]
+      : null,
+    () =>
+      listScriptSources({
+        pid: projectID,
+        version_id: head,
+        after: 0,
+        limit: DEFAULT_PAGE_SIZE,
+      }),
   );
-  const nodeTab = ["director", "text", "timeline"].includes(filter);
+  const scriptTitle =
+    sources.data?.items?.length === 1 &&
+    sources.data.next_position === undefined
+      ? sources.data.items[0].title || "项目剧本"
+      : "项目剧本";
+  const queryText = query.trim().toLocaleLowerCase();
+  const matches = (text?: string) =>
+    !queryText || !!text?.toLocaleLowerCase().includes(queryText);
+  const filteredGroups = productionAssets(scene.graph, { query, episode });
+  const filteredBoards = boards.filter(
+    (board) =>
+      matches(board.title) &&
+      (episode === "all" ||
+        (board.episode?.id === episode && board.episode.version === version)),
+  );
+  const linkedClips = new Set(
+    boards
+      .filter((b) => b.episode?.id === episode && b.episode.version === version)
+      .flatMap((b) => b.clips.map((c) => c.id)),
+  );
+  const linkedAssets = new Set(
+    (canvas.nodes ?? []).flatMap((node) =>
+      node.id && linkedClips.has(node.id) && node.media_ref?.asset_id
+        ? [node.media_ref.asset_id]
+        : [],
+    ),
+  );
   const selected = episodes.find((e) => e.id === episode);
   const plan = useSWR(
-    active && tab !== "media" && selected?.id
+    active && (tab !== "media" || all) && selected?.id
       ? [owner, projectID, selected.id, "library-episode"]
       : null,
     () => getAgentEpisodeProduction({ pid: projectID, eid: selected!.id! }),
@@ -429,28 +481,26 @@ export function ProductionAssets({
     () => readDefinitions(projectID, ids),
   );
   const scope = useSWR(
-    active && tab === "media" && selected?.id && canvas.data
-      ? [
-          owner,
-          projectID,
-          canvasID,
-          canvas.data.revision,
-          episode,
-          "library-links",
-        ]
+    active &&
+      tab === "media" &&
+      selected?.id &&
+      filter !== "board" &&
+      filter !== "script"
+      ? [owner, projectID, canvasID, canvas.revision, episode, "library-links"]
       : null,
     () =>
-      episodeAssets(
-        projectID,
-        episode,
-        canvas.data?.nodes ?? [],
-        selected?.title,
-      ),
+      episodeAssets(projectID, episode, canvas.nodes ?? [], selected?.title),
   );
-  const nodes = (canvas.data?.nodes ?? []).filter(
+  const nodes = (canvas.nodes ?? []).filter(
     (n) =>
-      n.node_type === filter &&
-      (!selected || scope.data?.linked.has(n.id ?? "")) &&
+      (all || n.node_type === filter) &&
+      !manual &&
+      episode === (selected?.id ?? "all") &&
+      (!selected ||
+        scope.data?.linked.has(n.id ?? "") ||
+        n.config?.timeline?.clips?.some((c) =>
+          linkedClips.has(c.node_id ?? ""),
+        )) &&
       [n.title, n.config?.text]
         .join(" ")
         .toLowerCase()
@@ -467,7 +517,9 @@ export function ProductionAssets({
     );
   const labelName =
     kinds.find((k) => k.id === tab)?.label ??
-    formats.find(([key]) => key === filter)?.[1];
+    (filter === "all"
+      ? "资产库"
+      : formats.find(([key]) => key === filter)?.[1]);
   const chars = groups.character.data?.entries ?? [];
   const details = useSWR(
     active && chars.length
@@ -523,9 +575,8 @@ export function ProductionAssets({
       const definition = related.find((d) => d.image_id) ?? related[0];
       const image =
         definition?.image_id ??
-        canvas.data?.nodes?.find(
-          (n) => n.id === key && n.node_type === "subject",
-        )?.config?.subject?.local?.primary?.asset_id ??
+        canvas.nodes?.find((n) => n.id === key && n.node_type === "subject")
+          ?.config?.subject?.local?.primary?.asset_id ??
         looks.flatMap((l) => l.references ?? []).find((r) => r.media?.asset_id)
           ?.media?.asset_id;
       const count = looks.length
@@ -552,7 +603,7 @@ export function ProductionAssets({
           ),
       };
     })
-    .filter((c) => !selected || c.appears);
+    .filter((c) => episode === "all" || (!!selected && c.appears));
   const incomplete = grouped.filter((c) => c.count > 0);
   const grid = styles.assetCards;
   const cards = grouped.flatMap((c) => {
@@ -591,17 +642,157 @@ export function ProductionAssets({
     }
     return [c];
   });
-  const allowCreate = writable && !query.trim() && !selected;
+  const allowCreate =
+    writable && !write.locked && !query.trim() && episode === "all";
   const matching = (media.data ?? []).filter(
     (item) =>
-      item.kind === filter &&
+      (all || item.kind === filter) &&
+      !manual &&
+      episode === (selected?.id ?? "all") &&
       (!selected ||
+        linkedAssets.has(item.id ?? "") ||
         scope.data?.assets.has(item.id ?? "") ||
         (scope.data?.timelineTitle &&
           item.file_name === scope.data.timelineTitle + ".mp4")) &&
       (item.file_name ?? "").toLowerCase().includes(query.trim().toLowerCase()),
   );
   const visible = matching.slice((page - 1) * pageSize, page * pageSize);
+  function catalogEntries(kind: Kind) {
+    return (groups[kind].data?.entries ?? []).flatMap((entry) => {
+      if (!matches(entry.name) || !entry.head?.id || manual) return [];
+      const id = entry.head.id;
+      const d = definitions.filter((item) => item.entry_id === id);
+      const looks =
+        kind === "character" ? (details.data?.get(id)?.looks ?? []) : [];
+      if (
+        episode !== "all" &&
+        (!selected ||
+          !(
+            d.length ||
+            looks.some((l) =>
+              l.applies_to?.some((e) => e.episode_id === episode),
+            )
+          ))
+      )
+        return [];
+      const image =
+        d.find((x) => x.image_id)?.image_id ??
+        canvas.nodes?.find((n) => n.id === id && n.node_type === "subject")
+          ?.config?.subject?.local?.primary?.asset_id ??
+        looks.flatMap((l) => l.references ?? []).find((r) => r.media?.asset_id)
+          ?.media?.asset_id;
+      return [{ entry, image }];
+    });
+  }
+  const matchingScript =
+    head &&
+    (episode === "all" || (selected && head === version)) &&
+    (matches(scriptTitle) || matches("剧本"));
+  const filtered = !!queryText || episode !== "all";
+  const resetFilters = () => {
+    setEpisode("all");
+    setSearching(false);
+    setQuery("");
+    setPage(1);
+  };
+  const emptyResults = (
+    <ContentState
+      title="暂无匹配的资产"
+      actions={
+        <Button variant="outline" onClick={resetFilters}>
+          清除筛选
+        </Button>
+      }
+    />
+  );
+  function emptyGallery() {
+    if (tab !== "media" || !nodeTab || filter === "script" || scope.error)
+      return;
+    if (
+      all &&
+      (media.error || plan.error || Object.values(groups).some((g) => g.error))
+    )
+      return;
+    if (
+      scope.isLoading ||
+      (all &&
+        (media.isLoading ||
+          plan.isLoading ||
+          Object.values(groups).some((g) => g.isLoading)))
+    )
+      return <ContentState state="loading" title="正在读取资产" />;
+    if (filtered) return emptyResults;
+    if (filter === "board")
+      return (
+        <ContentState
+          title="暂无分镜故事板"
+          actions={
+            <Button variant="outline" onClick={() => onBoard()}>
+              前往分镜
+            </Button>
+          }
+        />
+      );
+    if (!all)
+      return allowCreate ? null : <ContentState title={`暂无${labelName}`} />;
+    return (
+      <ContentState
+        title="还没有制作资产"
+        actions={
+          allowCreate && scene.writable ? (
+            <div className="flex flex-wrap justify-center gap-2">
+              <Button
+                variant="outline"
+                onClick={() => setCreating("character")}
+              >
+                <UserRound data-icon="inline-start" /> 新建角色
+              </Button>
+              <Button variant="outline" onClick={() => setCreating("scene")}>
+                <MapPin data-icon="inline-start" /> 新建场景
+              </Button>
+            </div>
+          ) : undefined
+        }
+      />
+    );
+  }
+  const gallery = (
+    <ProductionLibrary
+      scene={scene}
+      kind={tab === "media" ? filter : tab}
+      projectID={projectID}
+      groups={filteredGroups}
+      expanded={layout === "expanded"}
+      catalog={
+        all
+          ? {
+              character: catalogEntries("character"),
+              location: catalogEntries("location"),
+              prop: catalogEntries("prop"),
+            }
+          : undefined
+      }
+      episodes={episodes}
+      media={all ? matching : []}
+      boards={filteredBoards}
+      script={
+        matchingScript
+          ? {
+              title: scriptTitle,
+              open: onScript,
+              adopted: head === scriptHead?.adopted_version_id,
+            }
+          : undefined
+      }
+      nodes={nodes}
+      writable={writable && !write.locked}
+      empty={emptyGallery()}
+      onBoard={onBoard}
+      onCanvas={onCanvas}
+      onTimeline={onTimeline}
+      onEntry={viewDefinition}
+    />
+  );
   function removeEntry({ kind, entry }: RemovalTarget) {
     const head = entry.head;
     if (!head?.id || head.revision == null || write.locked) return;
@@ -639,7 +830,6 @@ export function ProductionAssets({
       if (signal.aborted) return;
       setRemoving(undefined);
       await entities.mutate();
-      if (params.kind === "character") await canvas.mutate();
     });
   }
 
@@ -666,9 +856,26 @@ export function ProductionAssets({
           : "square"
       }
     >
-      <header className={styles.documentHeading}>
-        <h2>资产库</h2>
-      </header>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <header className={styles.documentHeading}>
+          <h2>资产</h2>
+          <p>查看剧本和画布中的角色、场景与素材</p>
+        </header>
+        <Button disabled={write.locked} onClick={() => onBoard()}>
+          查看分镜列表
+        </Button>
+      </div>
+      {creating && (
+        <CreateDramaAsset
+          kind={creating}
+          scene={{
+            ...scene,
+            writable: scene.writable && writable && !write.locked,
+          }}
+          episodes={episodes}
+          onClose={() => setCreating(undefined)}
+        />
+      )}
       <Tabs
         value={tab === "media" ? filter : tab}
         onValueChange={(value) => {
@@ -676,14 +883,11 @@ export function ProductionAssets({
           setPage(1);
           setQuery("");
           setSearching(false);
-          setEpisode("all");
+          if (manual && !["character", "location", "all"].includes(value))
+            setEpisode("all");
           setLayout("grid");
           setPreview(undefined);
-          if (kinds.some((k) => k.id === value)) onTabChange(value as Kind);
-          else {
-            setFilter(value);
-            onTabChange("media");
-          }
+          onCategory(value);
         }}
       >
         <PageBar
@@ -693,19 +897,30 @@ export function ProductionAssets({
             <div className="flex min-w-0 flex-1 items-center gap-2">
               <OverflowNavigation label="制作资产分类" overlay>
                 <TabsList variant="line" aria-label="资产库类型">
+                  <TabsTrigger value="all" disabled={write.locked}>
+                    全部
+                  </TabsTrigger>
                   {kinds.map(({ id, label }) => (
                     <TabsTrigger key={id} value={id} disabled={write.locked}>
-                      {label} {groups[id].data?.entries?.length ?? "…"}
+                      {label}{" "}
+                      {(groups[id].data?.entries?.length ?? 0) +
+                        (id === "prop" ? 0 : inventory[id].length)}
                     </TabsTrigger>
                   ))}
                   {formats.map(([key, title]) => (
                     <TabsTrigger key={key} value={key} disabled={write.locked}>
                       {title}{" "}
-                      {(["director", "text", "timeline"].includes(key)
-                        ? canvas.data?.nodes?.filter((n) => n.node_type === key)
-                            .length
-                        : media.data?.filter((m) => m.kind === key).length) ??
-                        "…"}
+                      {key === "script"
+                        ? scriptHead
+                          ? Number(!!head)
+                          : "…"
+                        : key === "board"
+                          ? boards.length
+                          : ((["director", "text", "timeline"].includes(key)
+                              ? canvas.nodes?.filter((n) => n.node_type === key)
+                                  .length
+                              : media.data?.filter((m) => m.kind === key)
+                                  .length) ?? "…")}
                     </TabsTrigger>
                   ))}
                 </TabsList>
@@ -716,9 +931,7 @@ export function ProductionAssets({
           <LibraryExport
             pid={projectID}
             files={media.data ?? []}
-            texts={(canvas.data?.nodes ?? []).filter(
-              (n) => n.node_type === "text",
-            )}
+            texts={(canvas.nodes ?? []).filter((n) => n.node_type === "text")}
             characters={characterImages}
             locations={imageIDs("location")}
           />
@@ -764,13 +977,19 @@ export function ProductionAssets({
             <OptionSelect
               label="出现集数"
               className="h-8 max-w-32 border-0 bg-transparent shadow-none dark:bg-transparent"
-              value={selected ? episode : "all"}
+              value={episode}
               onValueChange={(v) => {
                 setEpisode(v);
                 setPage(1);
               }}
               options={[
                 { value: "all", label: "全集" },
+                ...(all || tab === "character" || tab === "location"
+                  ? inventory.manual.map((num) => ({
+                      value: "manual-" + num,
+                      label: "第 " + num + " 集（手动）",
+                    }))
+                  : []),
                 ...episodes.flatMap((e, i) =>
                   e.id
                     ? [{ value: e.id, label: e.title || `第${i + 1}集` }]
@@ -805,80 +1024,109 @@ export function ProductionAssets({
               </DropdownMenu>
             )}
           </div>
+          {writable && (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  variant="secondary"
+                  disabled={write.locked || !scene.writable}
+                >
+                  <Plus data-icon="inline-start" />
+                  添加资产
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuGroup>
+                  <DropdownMenuItem onSelect={() => setCreating("character")}>
+                    新建角色
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => setCreating("scene")}>
+                    新建场景
+                  </DropdownMenuItem>
+                  {(
+                    [
+                      "director",
+                      "text",
+                      "image",
+                      "video",
+                      "audio",
+                      "timeline",
+                    ] as const
+                  ).map((type) => (
+                    <DropdownMenuItem
+                      key={type}
+                      onSelect={() => onCanvas(undefined, { type })}
+                    >
+                      新建{formats.find((f) => f[0] === type)?.[1]}
+                    </DropdownMenuItem>
+                  ))}
+                </DropdownMenuGroup>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
         </PageBar>
         <TabsContent value={filter}>
-          {scope.error || canvas.error ? (
-            <ContentState
-              title="读取资产失败"
-              actions={
-                <Button
-                  onClick={() => {
-                    void scope.mutate();
-                    void canvas.mutate();
-                  }}
-                >
+          {scope.error && (
+            <Alert>
+              <AlertDescription>
+                分集素材读取失败
+                <Button size="sm" onClick={() => void scope.mutate()}>
                   重试
                 </Button>
-              }
-            />
-          ) : scope.isLoading ? (
-            <ContentState state="loading" title="正在读取分集素材" />
-          ) : nodeTab ? (
+              </AlertDescription>
+            </Alert>
+          )}
+          {nodeTab ? (
             <>
-              {canvas.error ? (
-                <ContentState title="无法读取画布" />
-              ) : canvas.isLoading ? (
-                <ContentState state="loading" title="正在读取画布" />
-              ) : (
-                <div className={grid}>
-                  {!nodes.length && !allowCreate && (
-                    <span className={styles.libraryEmpty}>暂无素材</span>
-                  )}
-                  {nodes.map((n) => (
-                    <div key={n.id} className={styles.assetSlot}>
+              {all &&
+                (media.error ||
+                  Object.values(groups).some((g) => g.error) ||
+                  plan.error) && (
+                  <Alert>
+                    <AlertDescription>
+                      部分项目资产暂时无法读取
                       <Button
-                        variant="ghost"
-                        className={styles.assetCard}
-                        onClick={() => onCanvas(n.id)}
+                        size="sm"
+                        onClick={() => {
+                          void media.mutate();
+                          void plan.mutate();
+                          for (const g of Object.values(groups))
+                            void g.mutate();
+                        }}
                       >
-                        <span className={styles.assetCover}>
-                          {filter === "director" ? (
-                            <Cuboid />
-                          ) : filter === "timeline" ? (
-                            <Clapperboard />
-                          ) : (
-                            n.config?.text?.slice(0, 80) || <FileText />
-                          )}
-                        </span>
-                        <span>{n.title || labelName}</span>
+                        重试
                       </Button>
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                          <Button
-                            size="icon-sm"
-                            variant="secondary"
-                            aria-label={(n.title || labelName) + "操作"}
-                          >
-                            <Ellipsis />
-                          </Button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end">
-                          <DropdownMenuItem onSelect={() => onCanvas(n.id)}>
-                            在画布中打开
-                          </DropdownMenuItem>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                    </div>
-                  ))}
-                  {allowCreate && (
+                    </AlertDescription>
+                  </Alert>
+                )}
+              {gallery}
+              {filter === "script" && !head && scriptHead && (
+                <ContentState
+                  title="暂无剧本"
+                  actions={<Button onClick={onScript}>打开剧本</Button>}
+                />
+              )}
+              {filter === "script" && !scriptHead && (
+                <ContentState
+                  title="查看项目剧本"
+                  actions={<Button onClick={onScript}>打开剧本</Button>}
+                />
+              )}
+              {filter === "script" && head && !matchingScript && emptyResults}
+              {allowCreate &&
+                !all &&
+                filter !== "board" &&
+                filter !== "script" && (
+                  <div className={grid}>
                     <LibraryCreate
                       label={labelName!}
                       create={() => void insert()}
                     />
-                  )}
-                </div>
-              )}
+                  </div>
+                )}
             </>
+          ) : scope.isLoading ? (
+            <ContentState state="loading" title="正在读取分集素材" />
           ) : (
             <>
               {media.error && (
@@ -896,9 +1144,11 @@ export function ProductionAssets({
                   loadingLayout="grid"
                 />
               )}
-              {media.data && !matching.length && !allowCreate && (
-                <div className={styles.libraryEmpty}>暂无素材</div>
-              )}
+              {media.data &&
+                !media.error &&
+                !matching.length &&
+                !allowCreate &&
+                (filtered ? emptyResults : <ContentState title="暂无素材" />)}
               <div className={styles.mediaGrid}>
                 {visible.map((asset) => {
                   const id = asset.id;
@@ -1060,6 +1310,7 @@ export function ProductionAssets({
         </TabsContent>
         {kinds.map(({ id, label }) => (
           <TabsContent key={id} value={id}>
+            {id !== "prop" && gallery}
             {entities.isLoading && (
               <ContentState
                 state="loading"
@@ -1135,6 +1386,7 @@ export function ProductionAssets({
                   )}
                 <div className={grid} aria-label={label}>
                   {!cards.length &&
+                    (id === "prop" || !filteredGroups[id].length) &&
                     (id === "prop" || !allowCreate) &&
                     !plan.isLoading && (
                       <span className={styles.libraryEmpty}>暂无素材</span>

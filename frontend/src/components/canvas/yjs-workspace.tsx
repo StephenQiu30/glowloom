@@ -1,5 +1,10 @@
 "use client";
 import { DramaStoryboard } from "./drama-storyboard";
+import {
+  openingTimeline,
+  timelineBoardOrigin,
+  type TimelineOrigin,
+} from "./drama-production";
 import { useDramaWorkspace } from "./drama-workspace";
 import { isTeamManager } from "@/components/teams/team-labels";
 import {
@@ -10,10 +15,11 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type ReactNode,
   type Ref,
 } from "react";
 import { createPortal } from "react-dom";
-import { CloudOff, Forward, Search } from "lucide-react";
+import { CloudOff, Forward, Plus, Search } from "lucide-react";
 import { toast } from "@/components/feedback/notification";
 import dynamic from "next/dynamic";
 import { CanvasDirectorCard } from "@/components/canvas-editor/director/canvas-director-card.tsx";
@@ -26,11 +32,13 @@ import { canvasAudioCatalogAcceptsSubjects } from "@/components/canvas-editor/li
 import { canvasNodeDirectory } from "./lib/canvas-node-index";
 import type { CanvasNodeData } from "@/components/canvas-editor/types/canvas.ts";
 import type { CanvasClipboard } from "@/components/canvas-editor/lib/canvas-clipboard.ts";
+import { placeCanvasNode } from "@/components/canvas-editor/lib/canvas-work-area";
 import { createCanvasNode } from "@/components/canvas-editor/lib/canvas-node-factory.ts";
 import type { CanvasMentionContext } from "@/components/generation/reference-source";
 import type { CanvasSelection } from "@/components/conversations/use-conversation";
 import {
   CANVAS_MIN_STAGE_WIDTH,
+  CONVERSATION_DEFAULT_WIDTH,
   CONVERSATION_INSET,
 } from "@/components/canvas-editor/lib/canvas-work-area.ts";
 import { createCanvasAssistantAdoption } from "./assistant/canvas-assistant-adoption";
@@ -205,9 +213,26 @@ export type CanvasWorkspaceExtensions = Pick<
   "plugins" | "onEditorMount"
 >;
 
+export type DramaStageContext = {
+  client: CanvasYjsLiveSession;
+  graph: import("@/components/canvas-editor/lib/canvas-document-adapter").CanvasEditorState;
+  dto: API.DocumentDTO;
+  writable: boolean;
+  saveState: ReturnType<typeof canvasSaveState>;
+  editDetails: (id: string) => void;
+  director: (id: string, trigger: import("react").ReactElement) => ReactNode;
+  renderInput: (id: string) => ReactNode;
+  reading: boolean;
+  connectImage: ReturnType<typeof useDramaWorkspace>["connectImage"];
+};
+
 type ProjectCanvasOptions = CanvasWorkspaceExtensions & {
   takeLibraryCreation?: import("../canvas-editor/types/canvas-document-integration").CanvasDocumentIntegration["takeLibraryCreation"];
-  dramaView?: "canvas" | "edit";
+  dramaView?: "canvas" | "edit" | "library" | "episodes";
+  renderDramaStage?: (context: DramaStageContext) => ReactNode;
+  dramaBoardID?: string;
+  onTimelineChange?: (id: string, origin?: TimelineOrigin) => void;
+  onDramaCanvas?: () => void;
   dramaEpisodes?: readonly import("@/components/canvas-editor/lib/drama-document").DramaEpisode[];
   collaborationSlot?: HTMLElement | null;
   onOpenProjectAgent?: (selection?: CanvasSelection) => void;
@@ -243,17 +268,161 @@ export function YjsCanvasWorkspace(props: WorkspaceProps) {
   );
 }
 
+// Browsing an empty editing stage is read-only. Reuse the full timeline and
+// commit its first edit and node together, with the same IDs the user saw.
+function DramaTimeline({
+  client,
+  canvasID,
+  projectID,
+  requestedID,
+  graph,
+  boardID,
+  toolbar,
+  options,
+  onChange,
+  onCanvas,
+  locked,
+  readOnly,
+}: {
+  client: CanvasYjsLiveSession;
+  canvasID: string;
+  projectID: string;
+  requestedID?: string;
+  graph: DramaStageContext["graph"];
+  boardID?: string;
+  toolbar?: HTMLElement | null;
+  options: { value: string; label: string }[];
+  onChange?: (id: string) => void;
+  onCanvas?: () => void;
+  locked: boolean;
+  readOnly: boolean;
+}) {
+  const [opening] = useState(() => ({
+    id: requestedID ?? openingTimeline(graph, boardID),
+    existing: new Set(options.map((item) => item.value)),
+  }));
+  const active = requestedID ?? opening.id;
+  const [draft] = useState(() => createCanvasNode("timeline", { x: 0, y: 0 }));
+  const epoch = client.getDocumentEpoch();
+  function insert(value?: API.TimelineConfig) {
+    const view = client.getSnapshot();
+    const graph = view.document;
+    if (
+      !graph ||
+      readOnly ||
+      !view.connected ||
+      !view.writable ||
+      view.unsafeToLeave ||
+      view.migration ||
+      !epoch ||
+      epoch !== client.getDocumentEpoch() ||
+      (!active &&
+        graph.nodes.some(
+          (n) => n.type === "timeline" && !opening.existing.has(n.id),
+        ))
+    )
+      throw new Error("剪辑工程已更新，请确认后再操作");
+    const node = createCanvasNode(
+      "timeline",
+      { x: 0, y: 0 },
+      undefined,
+      graph.nodes,
+    );
+    if (!active) {
+      node.id = draft.id;
+      node.serviceData = {
+        ...node.serviceData,
+        id: node.id,
+        config: { timeline: value ?? draft.serviceData!.config!.timeline! },
+      };
+    }
+    node.position = placeCanvasNode({ x: 0, y: 0 }, node, graph.nodes);
+    const next = { ...graph, nodes: [...graph.nodes, node] };
+    if (!client.canAccept(next))
+      throw new Error("画布空间不足或仍在同步，请稍后再试");
+    client.change(next, true);
+    if (!client.getSnapshot().document?.nodes.some((n) => n.id === node.id))
+      throw new Error("工程尚未写入，请先检查画布");
+    onChange?.(node.id);
+  }
+  if (active && !options.some((item) => item.value === active))
+    return (
+      <ContentState
+        title="找不到这个剪辑工程"
+        actions={
+          options.length ? (
+            <Button onClick={() => onChange?.(options[0].value)}>
+              打开{options[0].label}
+            </Button>
+          ) : (
+            <Button onClick={onCanvas}>回到画布</Button>
+          )
+        }
+      />
+    );
+  return (
+    <CanvasTimelineWorkspace
+      toolbarHost={toolbar}
+      projectSelector={
+        <div className="flex min-w-0 items-center gap-1">
+          {options.length > 0 && (
+            <OptionSelect
+              label="切换剪辑工程"
+              value={active ?? ""}
+              placeholder="选择剪辑工程"
+              options={options}
+              className="max-w-44 min-w-0"
+              onValueChange={(id) => onChange?.(id)}
+              disabled={locked}
+            />
+          )}
+          {!readOnly && (
+            <Button
+              variant="ghost"
+              size="sm"
+              title="新建剪辑工程"
+              className="@max-3xl/stage:px-1.5"
+              disabled={locked}
+              onClick={() => {
+                try {
+                  insert();
+                } catch (reason) {
+                  toast.error(
+                    reason instanceof Error
+                      ? reason.message
+                      : "无法创建剪辑工程",
+                  );
+                }
+              }}
+            >
+              <Plus />
+              <span className="@max-3xl/stage:sr-only">新建剪辑工程</span>
+            </Button>
+          )}
+        </div>
+      }
+      client={client}
+      projectID={projectID}
+      canvasID={canvasID}
+      nodeID={active ?? draft.id}
+      onDramaCanvas={onCanvas}
+      draft={
+        active
+          ? undefined
+          : { value: draft.serviceData!.config!.timeline!, commit: insert }
+      }
+      initialAssetSource={active ? "imported" : "canvas"}
+    />
+  );
+}
+
 type RoomProps = WorkspaceProps & { viewStateKey: string };
 
 function ConnectedWorkspace(props: RoomProps) {
   const [client] = useState(() =>
     createCanvasSession({
       openingViewport: () => {
-        if (
-          props.initialNodeID ||
-          props.dramaView === "edit" ||
-          props.takeLibraryCreation
-        )
+        if (props.initialNodeID || props.dramaView || props.takeLibraryCreation)
           return;
         try {
           const record = readCanvasView(
@@ -299,6 +468,10 @@ function CollaborativeEditor({
   takeLibraryCreation,
   sourceConversationHref,
   dramaView,
+  renderDramaStage,
+  dramaBoardID,
+  onTimelineChange,
+  onDramaCanvas,
   dramaEpisodes,
   collaborationSlot,
   onOpenProjectAgent,
@@ -392,7 +565,9 @@ function CollaborativeEditor({
   const [conversation, setConversation] = useState<
     "unopened" | "open" | "closed"
   >(initialAgentSession || sourceConversationHref ? "open" : "unopened");
-  const [conversationWidth, setConversationWidth] = useState(400);
+  const [conversationWidth, setConversationWidth] = useState(
+    CONVERSATION_DEFAULT_WIDTH,
+  );
   const conversationTrigger = useRef<HTMLElement | null>(null);
   const [contextIDs, setContextIDs] = useState<string[]>([]);
   const syncSelection = useCallback((ids: string[]) => {
@@ -570,7 +745,7 @@ function CollaborativeEditor({
     );
     return () => window.clearTimeout(timer);
   }, [view.connected]);
-  const [timelineID, setTimelineID] = useState(initialNodeID);
+
   const [sceneFocus, setSceneFocus] = useState<{
     base?: string;
     nodeID?: string;
@@ -580,9 +755,10 @@ function CollaborativeEditor({
   const drama = useDramaWorkspace(
     client,
     projectID,
-    dramaView === "canvas",
+    !!dramaView && dramaView !== "edit",
     !!previewOnly,
     (id) =>
+      dramaView === "canvas" &&
       setSceneFocus({
         base: initialNodeID,
         nodeID: id,
@@ -593,14 +769,17 @@ function CollaborativeEditor({
   );
   const [followPaused, setFollowPaused] = useState(false);
   const [latestScene, setLatestScene] = useState<typeof sceneFocus>();
-  const pauseFollow = useCallback(() => setFollowPaused(true), []);
+  const pauseFollow = useCallback(
+    () => setFollowPaused(true),
+    [setFollowPaused],
+  );
   const adoption = useMemo(
     () =>
       createCanvasAssistantAdoption(client, projectID, (nodeID) => {
         setSceneFocus({ base: initialNodeID, nodeID });
         toast.success("结果已保存到画布");
       }),
-    [client, projectID, initialNodeID],
+    [client, projectID, initialNodeID, setSceneFocus],
   );
   const effectiveInitialNodeID =
     sceneFocus.base === initialNodeID
@@ -627,50 +806,76 @@ function CollaborativeEditor({
         scopeControl={<SpaceSwitcher compact />}
       />
     );
+  const renderDramaInput = (id: string) => (
+    <CanvasGenerationPanel
+      key={id}
+      ownerKey={actorID + "/" + scopeID}
+      client={client}
+      nodeID={id}
+      projectID={projectID}
+      canvasID={canvasID}
+      onOperationReady={registerOperation}
+    />
+  );
+  const stageSync =
+    collaborationSlot &&
+    dramaView &&
+    dramaView !== "canvas" &&
+    createPortal(
+      <span
+        role="status"
+        data-canvas-sync={saveState.state}
+        className="order-last shrink-0 px-1 text-xs whitespace-nowrap text-muted-foreground @max-5xl/stage:order-none"
+      >
+        {saveState.label}
+      </span>,
+      collaborationSlot,
+    );
+  if (
+    (dramaView === "library" || dramaView === "episodes") &&
+    renderDramaStage
+  ) {
+    return (
+      <CanvasMediaContext.Provider value={scopedMediaContext}>
+        {renderDramaStage({
+          client,
+          graph,
+          dto,
+          saveState,
+          writable:
+            !previewOnly &&
+            view.writable &&
+            view.connected &&
+            !view.migration &&
+            !view.openingCount,
+          renderInput: renderDramaInput,
+          editDetails: drama.editDetails,
+          director: (id, trigger) => (
+            <CanvasDirectorCard
+              Workspace={CanvasDirectorWorkspace}
+              client={client}
+              projectID={projectID}
+              canvasID={canvasID}
+              nodeID={id}
+              trigger={trigger}
+              returnLabel="返回资产库"
+            />
+          ),
+          reading: drama.reading,
+          connectImage: drama.connectImage,
+        })}
+        {drama.dialog}
+        {stageSync}
+      </CanvasMediaContext.Provider>
+    );
+  }
   if (dramaView === "edit") {
-    const timelines = graph.nodes.filter((node) => node.type === "timeline");
-    const active =
-      timelines.find((node) => node.id === timelineID) ?? timelines[0];
-    if (!active)
-      return (
-        <ContentState
-          title="暂无剪辑工程"
-          actions={
-            view.writable && (
-              <Button
-                disabled={
-                  !view.connected || view.migration || view.unsafeToLeave
-                }
-                onClick={() => {
-                  const { document, connected, writable, migration } =
-                    client.getSnapshot();
-                  if (
-                    !document ||
-                    !connected ||
-                    !writable ||
-                    migration ||
-                    document.nodes.some((node) => node.type === "timeline")
-                  )
-                    return;
-                  const node = createCanvasNode(
-                    "timeline",
-                    { x: 0, y: 0 },
-                    undefined,
-                    document.nodes,
-                  );
-                  client.change(
-                    { ...document, nodes: [...document.nodes, node] },
-                    true,
-                  );
-                  setTimelineID(node.id);
-                }}
-              >
-                新建剪辑工程
-              </Button>
-            )
-          }
-        />
+    const selectTimeline = (id: string) =>
+      onTimelineChange?.(
+        id,
+        timelineBoardOrigin(client.getSnapshot().document ?? graph, id),
       );
+    const timelines = graph.nodes.filter((node) => node.type === "timeline");
     const titleCounts = new Map<string, number>();
     const titleOccurrences = new Map<string, number>();
     for (const { title } of timelines)
@@ -688,25 +893,22 @@ function CollaborativeEditor({
     });
     return (
       <CanvasMediaContext.Provider value={scopedMediaContext}>
+        {stageSync}
         <div className="canvas-workspace flex h-full min-h-0 flex-col">
           <div className="min-h-0 flex-1">
-            <CanvasTimelineWorkspace
-              toolbarHost={collaborationSlot}
-              projectSelector={
-                timelines.length > 1 && (
-                  <OptionSelect
-                    label="切换剪辑工程"
-                    value={active.id}
-                    options={timelineOptions}
-                    onValueChange={setTimelineID}
-                    disabled={view.unsafeToLeave || view.migration}
-                  />
-                )
-              }
+            <DramaTimeline
               client={client}
-              projectID={projectID}
               canvasID={canvasID}
-              nodeID={active.id}
+              projectID={projectID}
+              graph={graph}
+              boardID={dramaBoardID}
+              requestedID={initialNodeID}
+              toolbar={collaborationSlot}
+              options={timelineOptions}
+              onChange={selectTimeline}
+              onCanvas={onDramaCanvas}
+              locked={view.unsafeToLeave || view.migration}
+              readOnly={previewOnly || !view.writable}
             />
           </div>
         </div>
@@ -947,17 +1149,7 @@ function CollaborativeEditor({
                     pickVideo={(id) =>
                       drama.assetPickerRef.current?.({ id, type: "video" })
                     }
-                    renderInput={(id) => (
-                      <CanvasGenerationPanel
-                        key={id}
-                        ownerKey={actorID + "/" + scopeID}
-                        client={client}
-                        nodeID={id}
-                        projectID={projectID}
-                        canvasID={canvasID}
-                        onOperationReady={registerOperation}
-                      />
-                    )}
+                    renderInput={renderDramaInput}
                   />
                 ) : type === "image" ? (
                   drama.card(nodesByID.get(nodeID))

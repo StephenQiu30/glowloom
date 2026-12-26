@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { isProjectID } from "@/components/projects/project";
 import { DramaProject } from "../drama-project";
+import { projectView } from "../project-view";
 
 export default async function Page({
   params,
@@ -9,9 +10,14 @@ export default async function Page({
   params: Promise<{ projectID: string }>;
   searchParams: Promise<{
     view?: string;
+    category?: string;
+    canvas?: string;
+    board?: string;
+    clip?: string;
     brief?: string;
     product?: string | string[];
     node?: string;
+    timeline?: string;
     episode?: string;
     version?: string;
     lineage?: string;
@@ -28,9 +34,14 @@ export default async function Page({
     { projectID },
     {
       view,
+      category,
+      canvas,
+      board,
+      clip,
       brief,
       tab,
       node,
+      timeline,
       episode,
       session,
       version,
@@ -80,24 +91,21 @@ export default async function Page({
   return (
     <DramaProject
       projectID={projectID}
-      initialCanvasView={view === "canvas"}
+      {...projectView({
+        tab,
+        view,
+        category,
+        canvas,
+        board,
+        clip,
+        node,
+        timeline,
+        episode,
+      })}
       initialBrief={brief}
       initialProduct={isProjectID(product) ? product : undefined}
-      initialEpisode={isProjectID(episode) ? episode : undefined}
       initialExcerpt={pin}
       initialVideo={initialVideo}
-      initialNode={view !== "list" && isProjectID(node) ? node : undefined}
-      initialTab={
-        tab === "create"
-          ? "create"
-          : tab === "episodes"
-            ? "episodes"
-            : tab === "script"
-              ? "script"
-              : tab === "video" || tab === "edit"
-                ? tab
-                : "assets"
-      }
       initialSession={isProjectID(session) ? session : undefined}
     />
   );

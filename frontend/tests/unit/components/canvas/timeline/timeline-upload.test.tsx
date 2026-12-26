@@ -284,3 +284,17 @@ it("requires fresh confirmation when more files are selected after a completed b
     upload.mock.calls[1][3].headers["Idempotency-Key"],
   );
 });
+
+it("音乐库限制文件选择器并阻止拖入的非音频文件上传", () => {
+  mount([file("poster.png")], undefined, { audioOnly: true });
+  expect(screen.getByRole("dialog", { name: "导入音乐" })).toBeTruthy();
+  const picker = screen.getByLabelText("选择素材文件") as HTMLInputElement;
+  expect(picker.accept).toContain(".wav");
+  expect(picker.accept).not.toMatch(/png|mp4/);
+  expect(screen.getByText("音乐库仅支持音频文件。")).toBeTruthy();
+  expect(
+    (screen.getByRole("button", { name: "开始上传" }) as HTMLButtonElement)
+      .disabled,
+  ).toBe(true);
+  expect(upload).not.toHaveBeenCalled();
+});

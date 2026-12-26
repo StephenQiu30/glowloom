@@ -96,7 +96,7 @@ func (b *Boundary) EpisodeTimeline(ctx context.Context, scope domain.Scope, id u
 		identity = uuid.NewSHA1(identity, []byte("episode-sample:"+choice.Sample[0].NodeID.String()+"/"+choice.Sample[1].NodeID.String()))
 	}
 	return b.assembleTimeline(ctx, scope, identity, choice.Digest, func(db *gorm.DB, nodes map[uuid.UUID]graph.Node, lock bool) (app.SceneTimeline, error) {
-		h, err := readEpisodeHead(ctx, db, scope, id, lock)
+		h, err := b.readEpisodeHead(ctx, db, scope, id, lock)
 		if err != nil {
 			return app.SceneTimeline{}, err
 		}

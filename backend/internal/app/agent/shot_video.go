@@ -159,7 +159,7 @@ func (b *Boundary) prepareDeliveredMedia(ctx context.Context, target domain.Scop
 				return result, e
 			}
 			if pin.EpisodeID != nil {
-				defs, e := episodeDefinitions(ctx, b.db, target, pin, false)
+				defs, e := b.episodeDefinitions(ctx, b.db, target, pin, false)
 				if e != nil {
 					return result, e
 				}

@@ -75,7 +75,7 @@ func (b *Boundary) readScriptExcerpt(ctx context.Context, in domain.CallInput) (
 	if err != nil {
 		return domain.CallReceipt{}, err
 	}
-	continuity, err := episodeDefinitions(ctx, b.db, grant.Scope, pin, false)
+	continuity, err := b.episodeDefinitions(ctx, b.db, grant.Scope, pin, false)
 	if err != nil {
 		return domain.CallReceipt{}, err
 	}

@@ -1,4 +1,16 @@
 import { expect, it } from "@jest/globals";
+import { createCanvasNode } from "@/components/canvas-editor/lib/canvas-node-factory";
+import {
+  productionAssets,
+  productionBoards,
+  saveBoardDetails,
+  addBoardTimeline,
+  boardSources,
+  newProductionBoard,
+  timelineBoardOrigin,
+  openingTimeline,
+  appearanceLabels,
+} from "@/components/canvas/drama-production";
 import {
   serviceDocumentFromEditor,
   serviceGraph,
@@ -30,6 +42,10 @@ import {
   connectCanvasDocument,
   updateCanvasDocumentNode,
 } from "@/components/canvas-editor/lib/canvas-document-connections";
+import {
+  editTimeline,
+  readTimeline,
+} from "@/components/canvas-editor/timeline/timeline-model";
 import { searchCanvasNodes } from "@/components/canvas-editor/search/canvas-node-search-state";
 import type { PromptDraft } from "@/components/generation/prompt-document";
 
@@ -562,4 +578,225 @@ it("添加场景档案及天气变体后，出现集数保留，视角分别记�
   expect(
     assetDetails(weather.nodes.find((n) => n.id === scene.id)).variant,
   ).toBe("柜台");
+});
+
+it("制作资产只合并同一归属的形象，按稳定分集或手动集号筛选，删除主形象不丢失子项", () => {
+  const { graph, save } = fixture();
+  const id = crypto.randomUUID();
+  const a = addDramaNode(graph, "drama:character");
+  const b = addDramaNode(a.graph, "drama:character");
+  const c = addDramaNode(b.graph, "drama:character");
+  const first = applyAssetDetails(c.graph, a.id, {
+    kind: "character",
+    name: "林川",
+    variant: "邮差",
+    episodes: [{ number: 1 }],
+  });
+  const second = applyAssetDetails(first, b.id, {
+    kind: "character",
+    name: "林川",
+    ownerID: a.id,
+    variant: "白班",
+    episodes: [{ id, number: 1 }],
+  });
+  const current = save(
+    applyAssetDetails(second, c.id, {
+      kind: "character",
+      name: "林川",
+      variant: "同名",
+      episodes: [],
+    }),
+  );
+  expect(productionAssets(current).character).toHaveLength(2);
+  expect(
+    productionAssets(current, { episode: id }).character[0].items.map(
+      (n) => n.id,
+    ),
+  ).toEqual([b.id]);
+  expect(
+    productionAssets(current, { episode: "manual-1" }).character[0].items.map(
+      (n) => n.id,
+    ),
+  ).toEqual([a.id]);
+  expect(
+    productionAssets(current, { query: "白班" }).character[0].items.map(
+      (n) => n.id,
+    ),
+  ).toEqual([b.id]);
+  expect(
+    productionAssets({
+      ...current,
+      nodes: current.nodes.filter((n) => n.id !== a.id),
+    }).character,
+  ).toHaveLength(2);
+});
+
+it("从剧本创建的故事板保留分集和版本，重命名不改变片段或来源，拒绝过期编辑", () => {
+  const { graph, save } = fixture();
+  const origin = { id: crypto.randomUUID(), version: crypto.randomUUID() };
+  const created = newProductionBoard(graph, "雨夜邮局", origin);
+  const start = save(created.graph);
+  const [board] = productionBoards(start);
+  expect(board).toMatchObject({
+    id: created.id,
+    title: "雨夜邮局",
+    episode: origin,
+    ready: 0,
+  });
+  expect(board.clips).toHaveLength(1);
+  const next = save(saveBoardDetails(start, board, "寄件簿", origin));
+  expect(productionBoards(next)[0]).toMatchObject({
+    title: "寄件簿",
+    episode: origin,
+  });
+  expect(() => saveBoardDetails(next, board, "旧标题")).toThrow(/变更/);
+  expect(() => newProductionBoard(next, "重复", origin)).toThrow(/已关联/);
+  expect(
+    productionBoards(
+      save(saveBoardDetails(next, productionBoards(next)[0], "独立板")),
+    )[0].episode,
+  ).toBeUndefined();
+});
+
+it("分镜交给剪辑时沿用真实片段顺序，明确选择部分素材，不覆盖既有剪辑，不接收错版、跨项目或变更后的来源", () => {
+  const { graph, save } = fixture();
+  const projectID = crypto.randomUUID();
+  const episode = { id: crypto.randomUUID(), version: crypto.randomUUID() };
+  expect(appearanceLabels([{ id: episode.id, number: 2 }, { number: 2 }])).toBe(
+    "第2集、第2集（手动）",
+  );
+  const board = newProductionBoard(graph, "城南旧站", episode);
+  let current = editBoard(board.graph, board.id, { type: "append" }).graph;
+  current = editBoard(current, board.id, { type: "append" }).graph;
+  const [a, b, c] = boardClips(current, board.id);
+  const assets = new Map<string, API.AssetSummary>();
+  current = save({
+    ...current,
+    nodes: current.nodes.map((node) => {
+      if (node.id !== a.id && node.id !== c.id) return node;
+      const fileId = crypto.randomUUID();
+      assets.set(fileId, {
+        id: fileId,
+        project_id: projectID,
+        revision: 3,
+        kind: "video",
+        duration_ms: 1200,
+      });
+      return replaceCanvasNodeAsset(node, {
+        kind: "video",
+        title: "已上传",
+        url: "",
+        fileId,
+        fileVersion: "3",
+      });
+    }),
+  });
+  const cuts = boardSources(current, board.id);
+  expect(cuts.map((s) => s.assetID !== undefined)).toEqual([true, false, true]);
+  expect(() =>
+    addBoardTimeline(current, board.id, cuts, projectID, assets),
+  ).toThrow();
+  const chosen = [cuts[2], cuts[0]];
+  const next = addBoardTimeline(current, board.id, chosen, projectID, assets);
+  const result = save(next.graph);
+  const timeline = result.nodes.find((n) => n.id === next.id)?.serviceData
+    ?.config?.timeline;
+  expect(timeline?.clips?.map((c) => [c.node_id, c.start_ms])).toEqual([
+    [a.id, 0],
+    [c.id, 1200],
+  ]);
+  expect(result.connections.filter((e) => e.toNodeId === next.id)).toHaveLength(
+    2,
+  );
+  expect(boardClips(result, board.id).map((n) => n.id)).toEqual([
+    a.id,
+    b.id,
+    c.id,
+  ]);
+  const again = addBoardTimeline(
+    result,
+    board.id,
+    [cuts[2]],
+    projectID,
+    assets,
+  );
+  expect(
+    again.graph.nodes.find((n) => n.id === next.id)?.serviceData?.config
+      ?.timeline,
+  ).toEqual(timeline);
+  expect(again.id).not.toBe(next.id);
+  expect(timelineBoardOrigin(result, next.id)).toEqual({
+    id: board.id,
+    episode,
+    clipID: a.id,
+  });
+  expect(timelineBoardOrigin(again.graph, again.id)?.clipID).toBe(c.id);
+  const config = readTimeline(timeline);
+  const split = editTimeline(config, {
+    type: "split",
+    id: config.clips[0].id,
+    at: 450,
+  });
+  const splitGraph = save({
+    ...result,
+    nodes: result.nodes.map((n) =>
+      n.id !== next.id
+        ? n
+        : {
+            ...n,
+            serviceData: {
+              ...n.serviceData,
+              config: { ...n.serviceData?.config, timeline: split },
+            },
+          },
+    ),
+  });
+  expect(timelineBoardOrigin(splitGraph, next.id)?.clipID).toBe(a.id);
+  const unrelated = addDramaNode(splitGraph, "drama:storyboard");
+  const shared = editBoard(unrelated.graph, unrelated.id, {
+    type: "attach",
+    videoID: a.id,
+  });
+  expect(timelineBoardOrigin(shared.graph, next.id)).toBeUndefined();
+  expect(openingTimeline(shared.graph)).toBe(next.id);
+  expect(openingTimeline(shared.graph, unrelated.id)).toBeUndefined();
+  expect(openingTimeline(shared.graph, board.id)).toBeUndefined();
+  expect(openingTimeline(result, unrelated.id)).toBeUndefined();
+  expect(openingTimeline(result, board.id)).toBe(next.id);
+  const manual = createCanvasNode("timeline", { x: 0, y: 0 });
+  const saved = save({
+    ...splitGraph,
+    nodes: [manual, ...splitGraph.nodes],
+  });
+  // The document wire format may sort by ID. Exercise the ordering that
+  // the selector sees, with an unrelated project explicitly listed first.
+  const reordered = {
+    ...saved,
+    nodes: [...saved.nodes].sort(
+      (a, b) => Number(b.id === manual.id) - Number(a.id === manual.id),
+    ),
+  };
+  expect(openingTimeline(reordered)).toBe(manual.id);
+  expect(openingTimeline(reordered, board.id)).toBe(next.id);
+  expect(timelineBoardOrigin(result, crypto.randomUUID())).toBeUndefined();
+  expect(
+    timelineBoardOrigin(
+      {
+        ...result,
+        connections: result.connections.filter((e) => e.toNodeId !== next.id),
+      },
+      next.id,
+    ),
+  ).toBeUndefined();
+  const moved = editBoard(current, board.id, { type: "left", id: c.id }).graph;
+  expect(() =>
+    addBoardTimeline(moved, board.id, chosen, projectID, assets),
+  ).toThrow(/变化/);
+  expect(() =>
+    addBoardTimeline(current, board.id, chosen, crypto.randomUUID(), assets),
+  ).toThrow();
+  assets.get(cuts[0].assetID!)!.revision = 4;
+  expect(() =>
+    addBoardTimeline(current, board.id, chosen, projectID, assets),
+  ).toThrow(/版本/);
 });

@@ -48,12 +48,14 @@ export function TimelineThumbnail({
   kind,
   startMS = 0,
   durationMS,
+  width,
   strip = false,
 }: {
   media?: TimelineMedia;
   kind: string;
   startMS?: number;
   durationMS?: number;
+  width?: number;
   strip?: boolean;
 }) {
   const [wave, setWave] = useState<{ url: string; values: number[] } | null>(
@@ -93,7 +95,7 @@ export function TimelineThumbnail({
       </span>
     );
   if (kind === "image" && strip)
-    return <RepeatedFrame url={url} signal={signal} />;
+    return <FrameStrip url={url} signal={signal} />;
   if (kind === "image")
     return (
       <img
@@ -103,14 +105,21 @@ export function TimelineThumbnail({
         draggable={false}
       />
     );
-  if (kind === "video" && strip)
+  if (kind === "video" && strip) {
+    const samples =
+      durationMS && width && width >= 128
+        ? Math.min(12, Math.ceil(width / 90))
+        : 1;
     return (
       <TimelineVideoStrip
-        key={`${url}:${startMS}:${retryGeneration ?? 0}`}
+        key={`${url}:${startMS}:${retryGeneration ?? 0}:${samples > 1 ? durationMS : 0}`}
+        durationMS={durationMS ?? 0}
+        samples={samples}
         media={media!}
         startMS={startMS}
       />
     );
+  }
   if (kind === "video")
     return (
       <video
@@ -162,21 +171,41 @@ export function TimelineThumbnail({
 function TimelineVideoStrip({
   media,
   startMS,
+  durationMS,
+  samples,
 }: {
   media: TimelineMedia;
   startMS: number;
+  durationMS: number;
+  samples: number;
 }) {
-  const [frame, setFrame] = useState<string | null>(null);
+  const [frame, setFrame] = useState<{ url: string; count: number } | null>(
+    null,
+  );
   const [failed, setFailed] = useState(false);
+  const [count, setCount] = useState(samples);
+  useEffect(() => {
+    if (count === samples) return;
+    // Zooming must not restart video decoding on each slider or wheel event.
+    const timer = setTimeout(() => setCount(samples), 150);
+    return () => clearTimeout(timer);
+  }, [samples, count]);
   useEffect(() => {
     if (media.signal?.aborted) return;
+    const lease = acquireTimelineVideoFrame(media.url, startMS, {
+      durationMS,
+      samples: count,
+    });
     return displayDecodedPreview(
-      acquireTimelineVideoFrame(media.url, startMS),
+      lease,
       media.signal,
-      setFrame,
+      (url) => {
+        setFailed(false);
+        setFrame({ url, count: lease.frameCount() });
+      },
       () => setFailed(true),
     );
-  }, [media.url, media.signal, startMS]);
+  }, [media.url, media.signal, startMS, durationMS, count]);
   if (failed)
     return <TimelineThumbnail media={media} kind="video" startMS={startMS} />;
   if (!frame)
@@ -185,9 +214,19 @@ function TimelineVideoStrip({
         <VideoIcon />
       </span>
     );
-  return <RepeatedFrame url={frame} signal={media.signal} />;
+  return (
+    <FrameStrip url={frame.url} signal={media.signal} count={frame.count} />
+  );
 }
-function RepeatedFrame({ url, signal }: { url: string; signal?: AbortSignal }) {
+function FrameStrip({
+  url,
+  signal,
+  count = 1,
+}: {
+  url: string;
+  signal?: AbortSignal;
+  count?: number;
+}) {
   const bindFrame = useCallback(
     (element: HTMLSpanElement | null) => {
       if (!element || signal?.aborted) return;
@@ -201,6 +240,29 @@ function RepeatedFrame({ url, signal }: { url: string; signal?: AbortSignal }) {
     },
     [url, signal],
   );
+  if (count > 1)
+    return (
+      <span
+        data-thumbnail-strip="sampled-frames"
+        className="timeline-thumbnail flex"
+      >
+        {Array.from({ length: count }, (_, i) => (
+          <span
+            key={i}
+            className="flex min-w-0 flex-1 items-center justify-center overflow-hidden"
+          >
+            <span
+              ref={bindFrame}
+              className="aspect-video w-full min-w-25 shrink-0"
+              style={{
+                backgroundSize: count * 100 + "% 100%",
+                backgroundPosition: (100 * i) / (count - 1) + "% center",
+              }}
+            />
+          </span>
+        ))}
+      </span>
+    );
   return (
     <span
       ref={bindFrame}

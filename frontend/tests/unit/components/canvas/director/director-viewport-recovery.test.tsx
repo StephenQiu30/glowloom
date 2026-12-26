@@ -97,7 +97,7 @@ function viewportProps() {
       main: "director",
       preview: camera,
       visible: true,
-      width: 320,
+      previewPercent: 35,
       split: true,
     },
     onSelect: mockFn(),
@@ -129,7 +129,7 @@ it("recreates a lost context, disposes the old runtime, and reapplies scene/view
     "director",
     camera,
     true,
-    320,
+    35,
     props.views,
   );
   expect(state.engines[1].update).toHaveBeenCalledWith(

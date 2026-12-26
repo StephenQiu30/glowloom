@@ -40,6 +40,34 @@ export function parseDirectorRecoveryFile(
     throw new Error("恢复文件不属于当前导演台");
   return validateDirectorDocument(data.director);
 }
+// Confirm this node in the authoritative snapshot. Other tools on the canvas
+// may still have input drafts or uploads unrelated to this director edit.
+export async function confirmDirectorSave(
+  client: CanvasYjsLiveSession,
+  nodeID: string,
+  epoch: string | null,
+  expected: API.DirectorConfig,
+  signal?: AbortSignal,
+) {
+  const fingerprint = directorFingerprint(expected);
+  const check = () => {
+    if (!epoch || client.getDocumentEpoch() !== epoch)
+      throw new Error("画布版本已变化");
+  };
+  const matches = (doc: API.DocumentDTO) =>
+    directorFingerprint(
+      doc.nodes?.find((node) => node.id === nodeID)?.config?.director,
+    ) === fingerprint;
+  const { document } = await client.waitForSavedSnapshot(
+    check,
+    signal,
+    matches,
+  );
+  check();
+  if (!matches(document))
+    throw new Error("已确认场景与本次编辑不同，编辑已保留");
+}
+
 /** Private server backup is separate from authoritative Yjs acknowledgement. */
 export function useDirectorRecovery(
   client: CanvasYjsLiveSession,

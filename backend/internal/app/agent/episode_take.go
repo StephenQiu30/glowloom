@@ -181,7 +181,7 @@ func (b *Boundary) adoptReviewedTake(ctx context.Context, scope domain.Scope, or
 			if _, e := verifyPackaging(ctx, tx, scope, original, productNodes(state.CommandDocument.Nodes), true); e != nil {
 				return e
 			}
-		} else if _, e := episodeDefinitions(ctx, tx, scope, *original.Source, true); e != nil {
+		} else if _, e := b.episodeDefinitions(ctx, tx, scope, *original.Source, true); e != nil {
 			return e
 		}
 		if _, e := check(tx, true); e != nil {

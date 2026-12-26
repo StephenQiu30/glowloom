@@ -157,3 +157,122 @@ it("caps active frame entries at 64 and retries a failed source with a fresh dec
   await expect(retry.promise).resolves.toBe("blob:frame");
   retry.release();
 });
+
+const decoder = {
+  dispose: mockFn(),
+  track: mockFn(),
+  frames: mockFn(),
+};
+
+jest.doMock("mediabunny", () => ({
+  ALL_FORMATS: [],
+  UrlSource: class {},
+  Input: class {
+    getPrimaryVideoTrack = decoder.track;
+    dispose = decoder.dispose;
+  },
+  CanvasSink: class {
+    canvasesAtTimestamps = decoder.frames;
+  },
+}));
+
+function webcodecs() {
+  stubGlobal("VideoDecoder", class {});
+  decoder.dispose.mockClear();
+  decoder.track.mockReset().mockResolvedValue({
+    canDecode: async () => true,
+    getFirstTimestamp: async () => 0,
+  });
+  decoder.frames.mockReset().mockImplementation(async function* (
+    times: number[],
+  ) {
+    for (const timestamp of times) yield { canvas: { timestamp } };
+  });
+}
+
+it("samples the visible source interval only, shares a strip and retires it on final release", async () => {
+  webcodecs();
+  const params = { durationMS: 1500, samples: 3 };
+  const a = acquireTimelineVideoFrame(media.url, 2000, params);
+  const b = acquireTimelineVideoFrame(media.url, 2000, params);
+  await expect(a.promise).resolves.toBe("blob:frame");
+  expect(a.frameCount()).toBe(3);
+  expect(decoder.frames).toHaveBeenCalledTimes(1);
+  expect(decoder.frames).toHaveBeenCalledWith([2, 2.5, 3]);
+  expect(draw.mock.calls.map((call) => call.slice(0, 2))).toEqual([
+    [{ timestamp: 2 }, 0],
+    [{ timestamp: 2.5 }, 144],
+    [{ timestamp: 3 }, 288],
+  ]);
+  expect(videos).toHaveLength(0);
+  expect(decoder.dispose).toHaveBeenCalledTimes(1);
+  a.release();
+  expect(revoke).not.toHaveBeenCalled();
+  b.release();
+  expect(revoke).toHaveBeenCalledTimes(1);
+});
+
+it("limits a wide strip to twelve frames and clears every cell as soon as access expires", async () => {
+  webcodecs();
+  const abort = new AbortController();
+  const view = render(
+    <TimelineThumbnail
+      media={{ ...media, signal: abort.signal }}
+      kind="video"
+      strip
+      startMS={500}
+      durationMS={6000}
+      width={6000}
+    />,
+  );
+  const sheets = () =>
+    Array.from(
+      view.container.querySelectorAll<HTMLElement>(
+        '[data-thumbnail-strip="sampled-frames"] > span > span',
+      ),
+    );
+  await waitFor(() => expect(sheets()).toHaveLength(12));
+  expect(
+    sheets().every((el) => el.style.backgroundImage.includes("blob:frame")),
+  ).toBe(true);
+  expect(decoder.frames).toHaveBeenCalledWith(
+    Array.from({ length: 12 }, (_, i) => (i + 1) / 2),
+  );
+  abort.abort();
+  expect(sheets().every((el) => !el.style.backgroundImage)).toBe(true);
+  expect(revoke).toHaveBeenCalledTimes(1);
+});
+
+it("falls back to an authorized video element if the video decoder rejects the codec", async () => {
+  webcodecs();
+  decoder.track.mockResolvedValueOnce(null);
+  const lease = acquireTimelineVideoFrame(media.url, 2500, {
+    durationMS: 1500,
+    samples: 3,
+  });
+  try {
+    await waitFor(() => expect(videos).toHaveLength(1));
+    ready(videos[0]);
+    await expect(lease.promise).resolves.toBe("blob:frame");
+    expect(videos[0].currentTime).toBe(2.5);
+    expect(lease.frameCount()).toBe(1);
+    expect(decoder.dispose).toHaveBeenCalledTimes(1);
+  } finally {
+    lease.release();
+  }
+});
+
+it("cancels a stalled sampled strip without starting the fallback decoder", async () => {
+  webcodecs();
+  decoder.track.mockImplementationOnce(() => new Promise(() => {}));
+  const lease = acquireTimelineVideoFrame(media.url, 0, {
+    durationMS: 2000,
+    samples: 3,
+  });
+  const cancelled = expect(lease.promise).rejects.toBeDefined();
+  await waitFor(() => expect(decoder.track).toHaveBeenCalledTimes(1));
+  lease.release();
+  await cancelled;
+  expect(decoder.dispose).toHaveBeenCalledTimes(1);
+  expect(videos).toHaveLength(0);
+});

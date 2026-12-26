@@ -36,8 +36,18 @@ export function useTimelineViewport(
   compact: boolean,
   headroomMS = 0,
   trimming = false,
+  fitDrama = false,
 ) {
-  const [zoom, setZoom] = useState(compact ? 32.1 : 21.4);
+  const [width, setWidth] = useState(0);
+  const [manualZoom, setZoom] = useState<number>();
+  // Fit the opening cut, leaving space for the track header and append
+  // control. Trimming or adding a shot must not move the ruler under the hand.
+  const [openingMS] = useState(durationMS + Math.max(0, headroomMS));
+  const fitted =
+    fitDrama && openingMS > 0 && width > 0
+      ? Math.min(180, Math.floor(((width - 116) * 1000) / openingMS))
+      : 0;
+  const zoom = manualZoom ?? (compact ? 32.1 : Math.max(21.4, fitted));
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const [viewportVersion, setViewportVersion] = useState(0);
   const scrollRef = useCallback((element: HTMLDivElement | null) => {
@@ -45,8 +55,10 @@ export function useTimelineViewport(
     viewportRef.current = element;
     setViewportVersion((version) => version + 1);
   }, []);
-  const [width, setWidth] = useState(0);
   const latestZoom = useRef(zoom);
+  useLayoutEffect(() => {
+    latestZoom.current = zoom;
+  }, [zoom]);
   const pendingScroll = useRef<number | null>(null);
   const geometry = timelineTrackGeometry(
     durationMS,
@@ -141,5 +153,11 @@ export function useTimelineViewport(
     viewport.addEventListener("wheel", wheel, { passive: false });
     return () => viewport.removeEventListener("wheel", wheel);
   }, [viewportVersion, changeZoom]);
-  return { zoom, changeZoom, geometry, scrollRef };
+  return {
+    zoom,
+    changeZoom,
+    geometry,
+    scrollRef,
+    narrow: width > 0 && width < 640,
+  };
 }

@@ -76,6 +76,19 @@ export type ConversationWorkspaceHandle = ConversationComposerHandle & {
   appendText: (text: string) => boolean;
 };
 
+export type PanelSkill = { builtinName: string; includePrompt?: boolean };
+type ChoosePrompt = (prompt: string, skill: PanelSkill) => void;
+
+function PanelWelcome({
+  render,
+  onChoose,
+}: {
+  render: (choose: ChoosePrompt) => ReactNode;
+  onChoose: ChoosePrompt;
+}) {
+  return render(onChoose);
+}
+
 // Radix renders menus in portals. Keep their triggers mounted until focus
 // or a pointer actually moves outside this React subtree.
 function useCanvasEntryFocus(enabled: boolean) {
@@ -138,6 +151,7 @@ export function ConversationWorkspace({
   embedded = false,
   panel = false,
   panelEmptyMessage,
+  panelWelcome,
   compactEntry = false,
   initialSkillsOpen = false,
   initialPreferencesOpen = false,
@@ -181,6 +195,7 @@ export function ConversationWorkspace({
   embedded?: boolean;
   panel?: boolean | "canvas";
   panelEmptyMessage?: string | null;
+  panelWelcome?: (choose: ChoosePrompt) => ReactNode;
   compactEntry?: boolean;
   initialSkillsOpen?: boolean;
   initialPreferencesOpen?: boolean;
@@ -795,6 +810,31 @@ export function ConversationWorkspace({
             </EmptyStateGreeting>
             {skillSuggestions}
           </EmptyState>
+        ) : panel &&
+          authorized &&
+          panelWelcome &&
+          canEditDraft &&
+          !c.settings.skills.length &&
+          !c.draft.references.length &&
+          !c.draft.document.content.some((p) => p.content?.length) &&
+          !c.unresolved.length ? (
+          <PanelWelcome
+            render={panelWelcome}
+            onChoose={(prompt, { builtinName, includePrompt }) => {
+              // Only use an eligible, pinned package from this entry's catalog.
+              // A workspace skill can share the translated display title.
+              const skill = choices.find(
+                (item) => item.builtin_name === builtinName,
+              );
+              if (skill)
+                c.changeSettings({
+                  ...c.settings,
+                  skills: selectSkillVersion(c.settings.skills, skill),
+                });
+              if (!skill || includePrompt) appendConversationDraft(c, prompt);
+              composer.current?.focusPrompt();
+            }}
+          />
         ) : panel && panelEmptyMessage === null ? (
           <div className="flex-1" />
         ) : panel && authorized ? (
