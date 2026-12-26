@@ -1,7 +1,7 @@
 "use client";
 import { useCanvasPreviewOnly } from "../lib/canvas-media-context.ts";
 import { defaultTimelineResolution } from "./timeline-aspect-ratio.ts";
-import { ExportHistory } from "./export-history";
+import { ExportHistory, exportHistoryPageSize } from "./export-history";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import { useCallback, useEffect, useRef, useState, useId } from "react";
 import {
@@ -134,6 +134,17 @@ export type TimelineExportDelivery = {
   assetID: string;
   fileName: string;
 };
+const resolutionOptions = [
+  [480, "480P"],
+  [720, "720P"],
+  [1080, "1080P"],
+  [1440, "2K"],
+  [2160, "4K"],
+] as const satisfies readonly [
+  NonNullable<API.ExportSettings["resolution"]>,
+  string,
+][];
+
 type ExportProps = {
   prepare: TimelineEdits["prepare"];
   nodeID: string;
@@ -190,6 +201,7 @@ function TimelineExportSession({
   );
   const localResolution = useState(defaultTimelineResolution);
   const [resolution, setResolution] = resolutionControl ?? localResolution;
+  const manuallySetResolution = useRef(false);
   const [job, setJob] = useState<API.ExportJobResponse | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -243,7 +255,12 @@ function TimelineExportSession({
     const observed = jobRef.current;
     if (!suspended)
       void listMediaExports(
-        { pid: projectID, canvas_id: canvasID, node_id: nodeID, limit: 1 },
+        {
+          pid: projectID,
+          canvas_id: canvasID,
+          node_id: nodeID,
+          limit: compact ? 1 : exportHistoryPageSize,
+        },
         { signal: abort.signal },
       )
         .then((page) => {
@@ -253,16 +270,33 @@ function TimelineExportSession({
             inFlight.current
           )
             return;
-          const latest = page.items?.find(
+          const history = page.items?.filter(
             (item) =>
               item.source?.canvas_id === canvasID &&
               item.source?.node_id === nodeID,
           );
+          const latest = history?.[0];
           if (latest)
             accept(
               latest,
               latest.id === observed?.id ? (observed ?? undefined) : undefined,
             );
+          // Captions use the output's short edge. Restoring the preview must
+          // neither replay delivery nor overwrite an edit made while loading.
+          if (manuallySetResolution.current) return;
+          const video = history?.find(
+            (item) =>
+              item.output_kind === "video" && item.status === "succeeded",
+          );
+          if (!video) return;
+          const saved = requireTimelineExport(
+            video,
+            projectID,
+            canvasID,
+            nodeID,
+          ).settings?.resolution;
+          if (saved && resolutionOptions.some(([value]) => value === saved))
+            setResolution(saved);
         })
         .catch((cause) => {
           if (!abort.signal.aborted)
@@ -272,7 +306,7 @@ function TimelineExportSession({
       alive.current = false;
       abort.abort();
     };
-  }, [projectID, canvasID, nodeID, accept, suspended]);
+  }, [projectID, canvasID, nodeID, accept, suspended, compact, setResolution]);
   const deliver = useCallback(
     async (
       current: API.ExportJobResponse,
@@ -727,20 +761,17 @@ function TimelineExportSession({
               <FieldLabel htmlFor={`${fieldID}-resolution`}>分辨率</FieldLabel>
               <Select
                 value={String(resolution)}
-                onValueChange={(value) => setResolution(Number(value))}
+                onValueChange={(value) => {
+                  manuallySetResolution.current = true;
+                  setResolution(Number(value));
+                }}
               >
                 <SelectTrigger id={`${fieldID}-resolution`} className="w-full">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
                   <SelectGroup>
-                    {[
-                      [480, "480P"],
-                      [720, "720P"],
-                      [1080, "1080P"],
-                      [1440, "2K"],
-                      [2160, "4K"],
-                    ].map(([value, label]) => (
+                    {resolutionOptions.map(([value, label]) => (
                       <SelectItem key={value} value={String(value)}>
                         {label}
                       </SelectItem>

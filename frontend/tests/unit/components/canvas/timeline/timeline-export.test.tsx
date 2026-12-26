@@ -1,4 +1,10 @@
-import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { webcrypto } from "node:crypto";
 import { Blob as NodeBlob } from "node:buffer";
 
@@ -303,6 +309,48 @@ it("verifies package bytes, MIME, size and ZIP signature before offering an insp
   await expect(
     verifyArtifactDownload(fake, { ...receipt.artifact, sha256 }),
   ).rejects.toThrow("ZIP");
+});
+
+it("重开含字幕的时间线按同一工程上次完成的视频分辨率预览", async () => {
+  const video = {
+    ...job(),
+    status: "succeeded",
+    settings: { resolution: 1080 },
+  };
+  api.listMediaExports.mockResolvedValueOnce({
+    items: [
+      { ...video, output_kind: "audio", settings: undefined },
+      {
+        ...video,
+        source: { ...job().source, node_id: crypto.randomUUID() },
+        settings: { resolution: 2160 },
+      },
+      { ...video, status: "failed", settings: { resolution: 480 } },
+      video,
+    ],
+  });
+  mount();
+  await waitFor(() =>
+    expect(screen.getByLabelText("分辨率").textContent).toBe("1080P"),
+  );
+  expect(api.createMediaExport).not.toHaveBeenCalled();
+});
+
+it("迟到的导出记录不覆盖用户刚选择的分辨率", async () => {
+  const pending = Promise.withResolvers<API.ExportPage>();
+  api.listMediaExports.mockReturnValueOnce(pending.promise);
+  mount();
+  fireEvent.keyDown(screen.getByLabelText("分辨率"), { key: "ArrowDown" });
+  fireEvent.click(await screen.findByRole("option", { name: "2K" }));
+  await act(async () => {
+    pending.resolve({
+      items: [
+        { ...job(), status: "succeeded", settings: { resolution: 1080 } },
+      ],
+    });
+    await pending.promise;
+  });
+  expect(screen.getByLabelText("分辨率").textContent).toBe("2K");
 });
 
 it("submits named 720P canvas settings for automatic aspect without an approval step", async () => {

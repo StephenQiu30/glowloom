@@ -13,6 +13,8 @@ import {
 } from "@/components/ui/popover";
 import { exportStatusLabel, requireTimelineExport } from "./export-contract";
 
+export const exportHistoryPageSize = 20;
+
 const kinds = {
   video: "视频",
   audio: "音频",
@@ -49,7 +51,7 @@ function ExportList({
         pid: projectID,
         canvas_id: canvasID,
         node_id: nodeID,
-        limit: 20,
+        limit: exportHistoryPageSize,
         ...request,
       },
       { signal: controller.signal },
