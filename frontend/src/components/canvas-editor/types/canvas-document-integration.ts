@@ -35,7 +35,19 @@ export type LibraryCreation = {
   primary?: import("../subject/subject-node-state").CanvasSubjectMedia;
   media?: import("../../canvas/runtime/components/assets/picker/asset-picker-modal").InsertAssetPayload;
 };
+export type CanvasAssetTarget = Pick<CanvasNodeData, "id" | "type"> & {
+  insert?: (asset: NonNullable<LibraryCreation["media"]>) => void;
+};
+export type CanvasAssetPicker = (
+  target: CanvasAssetTarget,
+  upload?: boolean,
+) => void;
 export type CanvasDocumentIntegration = {
+  createDramaNode?: (
+    type: import("../lib/drama-document").DramaNodeKind,
+    position: import("./canvas").Position,
+  ) => string | undefined;
+  assetPickerRef?: Ref<CanvasAssetPicker>;
   plugins?: readonly import("@glowloom/canvas").CanvasPlugin[];
   onEditorMount?: (
     editor: import("@glowloom/canvas").Editor,
@@ -84,10 +96,12 @@ export type CanvasDocumentIntegration = {
     onClose: () => void,
   ) => ReactNode;
   textBinding?: (nodeId: string) => NodeTextBinding | undefined;
+  renderMediaTools?: (node: CanvasNodeData) => ReactNode;
   renderToolNode?: (
     nodeId: string,
     type: string,
     selected: boolean,
+    mediaNodes: readonly CanvasNodeData[],
   ) => ReactNode;
   renderOperationStatus?: (node: CanvasNodeData) => CanvasOperationSlot | null;
   renderGenerationPanel?: (

@@ -1,3 +1,5 @@
+import type { PromptDraft } from "@/components/generation/prompt-document";
+import { remapDramaNode } from "./drama-document.ts";
 import { cloneCanvasFragment } from "@glowloom/canvas";
 import type {
   CanvasNodeData,
@@ -10,6 +12,28 @@ export type CanvasClipboard = {
   connections: CanvasConnection[];
 };
 
+/** Re-key an edge-bound reference on an already cloned draft. */
+export function remapCopiedReference(
+  draft: PromptDraft,
+  previous: string,
+  id: string,
+) {
+  const binding = draft.references?.find((entry) => entry.id === previous);
+  if (!binding) return;
+  binding.id = id;
+  const labels = draft.labelState.allocations;
+  if (labels[previous]) {
+    labels[id] = labels[previous];
+    delete labels[previous];
+  }
+  for (const paragraph of draft.document.content) {
+    for (const part of paragraph.content ?? []) {
+      if (part.type === "reference" && part.attrs.referenceId === previous)
+        part.attrs.referenceId = id;
+    }
+  }
+}
+
 /** IDs and parents are target-local; fixed media references retain their identity. */
 export function instantiateCanvasClipboard(
   clipboard: CanvasClipboard,
@@ -21,6 +45,7 @@ export function instantiateCanvasClipboard(
     offset,
     newID,
   );
+  const byID = new Map(nodes.map((node) => [node.id, node]));
   for (const node of nodes) {
     node.title = `${node.title} 副本`;
     if (node.documentData) {
@@ -64,6 +89,10 @@ export function instantiateCanvasClipboard(
   }
   for (const edge of connections) {
     const { fromNodeId: from, toNodeId: to } = edge;
+    const oldID = edge.documentData?.id ?? edge.serviceData?.id;
+    const composer = byID.get(to)?.serviceData?.config?.draft?.composer;
+    if (oldID && composer)
+      remapCopiedReference(composer as PromptDraft, oldID, edge.id);
     if (edge.documentData) {
       edge.documentData.id = edge.id;
       edge.documentData.fromNodeId = from;
@@ -75,5 +104,5 @@ export function instantiateCanvasClipboard(
       edge.serviceData.target_node_id = to;
     }
   }
-  return { nodes, connections };
+  return { nodes: nodes.map((node) => remapDramaNode(node, ids)), connections };
 }

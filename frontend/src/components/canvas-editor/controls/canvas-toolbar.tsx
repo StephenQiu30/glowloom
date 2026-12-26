@@ -41,6 +41,7 @@ import {
 import type { CanvasBackgroundMode } from "../runtime/lib/theme.ts";
 import {
   creationSection,
+  dramaCreationOptions,
   useCreationDefinitions,
 } from "./canvas-creation-catalog.ts";
 import {
@@ -100,6 +101,7 @@ export type CanvasMoreControl = (options?: {
 }) => ReactNode;
 
 type CanvasToolbarProps = {
+  drama?: boolean;
   showPluginCommands?: boolean;
   header?: ReactNode | ((more: CanvasMoreControl) => ReactNode);
   viewControls?: ReactNode;
@@ -202,6 +204,7 @@ const CanvasCreationDock = memo(function CanvasCreationDock({
   compactDock,
   canEdit,
   onCreateNode,
+  drama,
   onOpenCharacterStudio,
   studioTrigger,
   layoutScope,
@@ -213,6 +216,7 @@ const CanvasCreationDock = memo(function CanvasCreationDock({
   CanvasToolbarProps,
   | "canEdit"
   | "onCreateNode"
+  | "drama"
   | "onOpenCharacterStudio"
   | "studioTrigger"
   | "onBrowseAssets"
@@ -247,6 +251,24 @@ const CanvasCreationDock = memo(function CanvasCreationDock({
       data-canvas-no-zoom
       aria-label="画布工具栏"
     >
+      {drama && (
+        <CreationMenu
+          side={side}
+          label={compactDock ? "短剧节点" : "添加节点"}
+          icon={<Plus />}
+          disabled={!canEdit}
+        >
+          <DropdownMenuGroup>
+            <DropdownMenuLabel>短剧节点</DropdownMenuLabel>
+            {dramaCreationOptions.map(({ type, title, icon }) => (
+              <DropdownMenuItem key={type} onSelect={() => create(type)}>
+                {icon}
+                {title}
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuGroup>
+        </CreationMenu>
+      )}
       {definitions.map((definition) => {
         const { type, title, icon } = definition;
         const section = creationSection(type);
@@ -387,6 +409,7 @@ export function CanvasToolbar({
   backgroundMode,
   showImageInfo,
   onCreateNode,
+  drama,
   onOpenCharacterStudio,
   studioTrigger,
   onLayout,
@@ -417,6 +440,7 @@ export function CanvasToolbar({
       bottomDock={bottomDock}
       compactDock={compactDock}
       canEdit={canEdit}
+      drama={drama}
       onCreateNode={onCreateNode}
       onOpenCharacterStudio={onOpenCharacterStudio}
       studioTrigger={compactDock ? undefined : studioTrigger}

@@ -1,4 +1,6 @@
+import { dramaBoardSize } from "../lib/drama-document.ts";
 import {
+  Film,
   StickyNote,
   Type,
   Palette,
@@ -137,6 +139,16 @@ export const builtinNodeDefinitions: CanvasNodeDefinition[] = [
     icon: <DirectorStageIcon className={iconClass} />,
     defaultSize: { width: 320, height: 320 },
     defaultMetadata: {},
+    hidePanel: true,
+    hasSourceHandle: false,
+  },
+  {
+    type: "drama_board",
+    title: "分镜故事板",
+    icon: <Film className={iconClass} />,
+    defaultSize: dramaBoardSize,
+    defaultMetadata: {},
+    showInCreateMenu: false,
     hidePanel: true,
     hasSourceHandle: false,
   },

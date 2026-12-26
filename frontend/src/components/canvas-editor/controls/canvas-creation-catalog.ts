@@ -1,9 +1,17 @@
+import { createElement } from "react";
+import { Film, MapPin, UserRound } from "lucide-react";
 import {
   listNodeDefinitions,
   useNodeRegistryVersion,
 } from "../lib/node-registry.ts";
 import { builtinNodeDefinitions } from "../nodes/builtin-nodes.tsx";
 import { stickyNoteType } from "../lib/canvas-sticky-note.ts";
+
+export const dramaCreationOptions = [
+  { type: "drama:character", title: "角色", icon: createElement(UserRound) },
+  { type: "drama:scene", title: "场景", icon: createElement(MapPin) },
+  { type: "drama:storyboard", title: "分镜故事板", icon: createElement(Film) },
+] as const;
 
 export const connectionDefinitions = builtinNodeDefinitions.filter(
   ({ type, showInCreateMenu }) =>

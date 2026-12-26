@@ -1,0 +1,208 @@
+import { useState } from "react";
+import {
+  Check,
+  Grid2X2,
+  List,
+  MapPin,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Plus,
+  UserRound,
+} from "lucide-react";
+import { cn } from "cn";
+import { Button } from "@/components/ui/button";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible";
+import { Input } from "@/components/ui/input";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import {
+  CanvasNodeThumbnail,
+  CanvasNodeThumbnailProvider,
+} from "@/components/canvas-editor/search/canvas-node-search";
+import { canvasSearchDescription } from "@/components/canvas-editor/search/canvas-node-search-state";
+import type { CanvasNodeData } from "@/components/canvas-editor/types/canvas";
+import { dramaData } from "@/components/canvas-editor/lib/drama-document";
+
+export function StoryboardViewSwitch({
+  assets = false,
+  grid,
+  onChange,
+}: {
+  assets?: boolean;
+  grid: boolean;
+  onChange: (grid: boolean) => void;
+}) {
+  return (
+    <ToggleGroup
+      type="single"
+      size="sm"
+      spacing={0}
+      className="rounded-lg bg-background p-0.5"
+      aria-label={assets ? "切换资产库视图" : "切换故事板视图"}
+      value={grid ? "grid" : "list"}
+      onValueChange={(value) => {
+        if (value) onChange(value === "grid");
+      }}
+    >
+      <ToggleGroupItem
+        aria-label={assets ? "资产列表" : "列表视图"}
+        title="列表视图"
+        value="list"
+      >
+        <List />
+      </ToggleGroupItem>
+      <ToggleGroupItem
+        aria-label={assets ? "资产平铺" : "平铺视图"}
+        title="平铺视图"
+        value="grid"
+      >
+        <Grid2X2 />
+      </ToggleGroupItem>
+    </ToggleGroup>
+  );
+}
+
+export function StoryboardAssets({
+  projectID,
+  assets,
+  connected,
+  disabled,
+  onConnect,
+}: {
+  projectID: string;
+  assets: CanvasNodeData[];
+  connected: ReadonlySet<string>;
+  disabled: boolean;
+  onConnect: (id: string) => void;
+}) {
+  const [query, setQuery] = useState("");
+  const [grid, setGrid] = useState(false);
+  const [open, setOpen] = useState(true);
+  const term = query.trim().toLocaleLowerCase();
+  const visible = assets.filter(
+    (n) =>
+      !term ||
+      n.title.toLocaleLowerCase().includes(term) ||
+      canvasSearchDescription(n).toLocaleLowerCase().includes(term),
+  );
+  return (
+    <Collapsible open={open} onOpenChange={setOpen} asChild>
+      <aside
+        aria-label="制作资产库"
+        className="flex min-h-0 min-w-0 flex-col rounded-xl bg-muted p-2 md:col-span-2 xl:col-span-1 xl:w-60 xl:data-[state=closed]:w-fit"
+      >
+        <div className="flex items-center gap-1">
+          <CollapsibleTrigger asChild>
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              aria-label={open ? "收起制作资产库" : "展开制作资产库"}
+            >
+              {open ? <PanelLeftClose /> : <PanelLeftOpen />}
+            </Button>
+          </CollapsibleTrigger>
+          <h3
+            className={cn("mr-auto text-sm font-medium", !open && "xl:sr-only")}
+          >
+            制作资产库
+          </h3>
+          {open && (
+            <StoryboardViewSwitch assets grid={grid} onChange={setGrid} />
+          )}
+        </div>
+        <CollapsibleContent
+          className="min-h-0 overflow-auto overscroll-contain max-xl:max-h-44"
+          data-canvas-wheel-scroll
+        >
+          {!assets.length ? (
+            <p className="p-2 text-xs leading-relaxed text-muted-foreground">
+              角色和场景添加图片后，可在此引用。
+            </p>
+          ) : (
+            <>
+              <Input
+                type="search"
+                className="my-2 bg-background"
+                aria-label="搜索资产库"
+                placeholder="搜索角色、场景"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+              />
+              {!visible.length && (
+                <p role="status" className="p-2 text-xs text-muted-foreground">
+                  未找到匹配的资产
+                </p>
+              )}
+              <CanvasNodeThumbnailProvider projectID={projectID}>
+                <div
+                  className={cn(
+                    "grid gap-1",
+                    grid
+                      ? "grid-cols-[repeat(auto-fill,minmax(96px,1fr))]"
+                      : "grid-cols-1",
+                  )}
+                >
+                  {visible.map((asset) => {
+                    const linked = connected.has(asset.id);
+                    const Icon =
+                      dramaData(asset)?.kind === "character"
+                        ? UserRound
+                        : MapPin;
+                    return (
+                      <Button
+                        key={asset.id}
+                        title={
+                          asset.title + " · " + canvasSearchDescription(asset)
+                        }
+                        className={cn(
+                          "relative h-auto w-full min-w-0 justify-start p-1",
+                          grid && "flex-col",
+                        )}
+                        size="sm"
+                        variant="ghost"
+                        aria-label={(linked ? "已引用" : "引用") + asset.title}
+                        disabled={disabled || linked}
+                        onClick={() => onConnect(asset.id)}
+                      >
+                        <span
+                          className={cn(
+                            "relative flex shrink-0 overflow-hidden rounded-md bg-background",
+                            grid ? "aspect-video w-full" : "size-9",
+                          )}
+                        >
+                          <CanvasNodeThumbnail
+                            node={asset}
+                            fallback={<Icon />}
+                          />
+                        </span>
+                        <span
+                          className={cn(
+                            "truncate",
+                            grid ? "w-full" : "mr-auto",
+                          )}
+                        >
+                          {asset.title}
+                        </span>
+                        <span
+                          className={cn(
+                            "flex items-center justify-center rounded-full",
+                            grid && "absolute top-2 right-2 bg-background p-1",
+                          )}
+                        >
+                          {linked ? <Check /> : <Plus />}
+                        </span>
+                      </Button>
+                    );
+                  })}
+                </div>
+              </CanvasNodeThumbnailProvider>
+            </>
+          )}
+        </CollapsibleContent>
+      </aside>
+    </Collapsible>
+  );
+}

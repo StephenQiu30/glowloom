@@ -471,8 +471,7 @@ function ProjectWorkspace({
     delivery_kind_includes: "shot",
   };
 
-  const needsOutline =
-    stage === "script" || (stage === "assets" && assetView === "list");
+  const needsOutline = stage === "script" || stage === "assets";
   const script = useSWR(
     (needsOutline || stage === "episodes") && !accessDenied(project.error)
       ? [owner, projectID, "script-workspace"]
@@ -1109,6 +1108,10 @@ function ProjectWorkspace({
               canvasMode === "edit" ? nodeID : (autoFocusCanvasNodeID ?? nodeID)
             }
             dramaView={canvasMode}
+            dramaEpisodes={episodes.map((row, index) => ({
+              id: row.id,
+              number: row.seq_no ?? index + 1,
+            }))}
             takeLibraryCreation={
               canvasMode === "canvas" ? takeLibraryCreation : undefined
             }

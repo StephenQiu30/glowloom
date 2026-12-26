@@ -49,10 +49,12 @@ import { TabsContent, TabsTrigger, Tabs, TabsList } from "@/components/ui/tabs";
 import type { CanvasNodeData } from "../types/canvas.ts";
 import {
   canvasNodeTypeLabel,
+  canvasSearchDescription,
   canvasSearchType,
   canvasSearchTypes,
   searchCanvasNodes,
-  type CanvasSearchType,
+  dramaSearchTypes,
+  type CanvasNodeFilter,
 } from "./canvas-node-search-state.ts";
 
 const icons = {
@@ -77,19 +79,21 @@ const closedSearch = searchCanvasNodes([], "", "all");
 export function CanvasNodeSearch({
   nodes,
   onLocate,
+  dramaProjectID,
   children,
 }: {
   nodes: CanvasNodeData[];
+  dramaProjectID?: string;
   onLocate: (id: string) => void;
   children: ReactNode;
 }) {
   const [open, setOpen] = useState(false),
     [query, setQuery] = useState("");
-  const [type, setType] = useState<CanvasSearchType>("all");
+  const [type, setType] = useState<CanvasNodeFilter>("all");
   const inputID = useId();
   const target = useRef<string | null>(null);
   const { counts, results, names } = open
-    ? searchCanvasNodes(nodes, query, type)
+    ? searchCanvasNodes(nodes, query, type, !!dramaProjectID)
     : closedSearch;
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -140,10 +144,10 @@ export function CanvasNodeSearch({
             </Button>
           )}
         </div>
-        <CanvasNodeThumbnailProvider>
+        <CanvasNodeThumbnailProvider projectID={dramaProjectID}>
           <Tabs
             value={type}
-            onValueChange={(value) => setType(value as CanvasSearchType)}
+            onValueChange={(value) => setType(value as CanvasNodeFilter)}
             className="mt-1 min-h-0 gap-0"
           >
             <OverflowNavigation label="节点类型" overlay>
@@ -152,18 +156,22 @@ export function CanvasNodeSearch({
                 aria-label="节点类型筛选"
                 className="canvas-search-tabs"
               >
-                {canvasSearchTypes.map((item) => (
-                  <TabsTrigger
-                    key={item.type}
-                    value={item.type}
-                    aria-label={`${item.label}，${counts[item.type]} 个节点`}
-                  >
-                    {item.label}
-                    {counts[item.type] > 0 && (
-                      <span className="tabular-nums">{counts[item.type]}</span>
-                    )}
-                  </TabsTrigger>
-                ))}
+                {(dramaProjectID ? dramaSearchTypes : canvasSearchTypes).map(
+                  (item) => (
+                    <TabsTrigger
+                      key={item.type}
+                      value={item.type}
+                      aria-label={`${item.label}，${counts[item.type]} 个节点`}
+                    >
+                      {item.label}
+                      {counts[item.type] > 0 && (
+                        <span className="tabular-nums">
+                          {counts[item.type]}
+                        </span>
+                      )}
+                    </TabsTrigger>
+                  ),
+                )}
               </TabsList>
             </OverflowNavigation>
             <TabsContent
@@ -205,8 +213,8 @@ export function CanvasNodeSearch({
                           <span className="truncate text-sm font-normal">
                             {names.get(node.id)}
                           </span>
-                          <span className="text-xs font-normal text-muted-foreground">
-                            {canvasNodeTypeLabel(node.type, node)}
+                          <span className="truncate text-xs font-normal text-muted-foreground">
+                            {canvasSearchDescription(node)}
                           </span>
                         </span>
                       </Button>
@@ -380,7 +388,9 @@ const contextVersion = () =>
   `${getSessionGeneration()}/${getScopeGeneration()}`;
 export function CanvasNodeThumbnailProvider({
   children,
+  projectID,
 }: {
+  projectID?: string;
   children: ReactNode;
 }) {
   const session = useOptionalSession(),
@@ -390,7 +400,7 @@ export function CanvasNodeThumbnailProvider({
     contextVersion,
     () => "server",
   );
-  const project = params.get("project_id"),
+  const project = projectID ?? params.get("project_id"),
     scope = getCreationScope();
   const identity = JSON.stringify([
     session?.session_id,

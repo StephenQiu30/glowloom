@@ -118,6 +118,7 @@ import {
   useEffect,
   useEffectEvent,
   useLayoutEffect,
+  useImperativeHandle,
   useMemo,
   useRef,
   useState,
@@ -139,6 +140,11 @@ import {
 import { useCanvasMediaSize } from "../hooks/use-canvas-media-size.ts";
 import { CanvasDocumentNodePanel } from "../nodes/canvas-document-node-panel.tsx";
 import { CanvasConnectionDialog } from "../connections/canvas-connection-dialog.tsx";
+import { isDramaKind } from "../lib/drama-document";
+import type {
+  CanvasAssetTarget,
+  CanvasAssetPicker,
+} from "../types/canvas-document-integration";
 import {
   replaceCanvasNodeAsset,
   removeCanvasNodeAsset,
@@ -816,7 +822,7 @@ function CanvasWorkspace({
   const restorePickerFocus = useRef(false);
   const assetInsertPosition = useRef<Position | undefined>(undefined);
   const [assetTarget, setAssetTarget] = useState<
-    Pick<CanvasNodeData, "id" | "type"> | undefined
+    CanvasAssetTarget | undefined
   >();
   const [sourceFile, setSourceFile] = useState<File>();
   const [sourceFiles, setSourceFiles] = useState<File[]>([]);
@@ -2214,6 +2220,9 @@ function CanvasWorkspace({
         return;
       }
       const targetPosition = position || getCanvasCenter();
+      if (isDramaKind(type)) {
+        return integrationRef.current?.createDramaNode?.(type, targetPosition);
+      }
       if (type.startsWith("cinema_studio:")) {
         const kind = type.split(":")[1] as CinemaKind;
         if (cinemaKinds.includes(kind))
@@ -4684,6 +4693,18 @@ function CanvasWorkspace({
     [],
   );
 
+  useImperativeHandle(
+    documentIntegration?.assetPickerRef,
+    (): CanvasAssetPicker =>
+      (target, upload = false) => {
+        if (integrationRef.current?.frozen) return;
+        handleUploadRequest();
+        setAssetTarget(target);
+        setAssetUploadOpen(upload);
+      },
+    [handleUploadRequest],
+  );
+
   const uploadLocalAsset = useCallback(() => {
     handleUploadRequest();
     setAssetUploadOpen(true);
@@ -4940,7 +4961,8 @@ function CanvasWorkspace({
         (node) => node.id === assetTarget.id,
       );
       if (!target) throw new Error("目标节点已不存在，请关闭素材选择后重试");
-      updateMediaNode(replaceCanvasNodeAsset(target, assets[0]));
+      if (assetTarget.insert) assetTarget.insert(assets[0]);
+      else updateMediaNode(replaceCanvasNodeAsset(target, assets[0]));
       setSelectedNodeIds(new Set([target.id]));
     } else {
       insertAssets(assets, assetInsertPosition.current);
@@ -5269,6 +5291,7 @@ function CanvasWorkspace({
         contentNode.id,
         contentNode.type,
         selectedNodeIds.has(contentNode.id),
+        nodes,
       );
       if (tool != null)
         return (
@@ -5846,6 +5869,7 @@ function CanvasWorkspace({
             ) : null}
             {nodeCreatePosition ? (
               <NodeCreateMenu
+                drama={!!documentIntegration?.createDramaNode}
                 position={nodeCreatePosition}
                 onCreate={(type) => {
                   const id = createNode(type, nodeCreatePosition);
@@ -5944,6 +5968,7 @@ function CanvasWorkspace({
                   "director",
                   "cinema_studio",
                   "layer_editor",
+                  "drama_board",
                   "timeline",
                 ].includes(toolbarNode?.type ?? "")) ||
               movingNodes ||
@@ -5956,6 +5981,10 @@ function CanvasWorkspace({
             viewport={viewport}
             extraTools={
               toolbarNode ? buildNodeToolbarItems(toolbarNode) : undefined
+            }
+            mediaTools={
+              toolbarNode &&
+              documentIntegration?.renderMediaTools?.(toolbarNode)
             }
             onInfo={(node) => setInfoNodeId(node.id)}
             onDecreaseFont={(node) =>
@@ -6119,6 +6148,7 @@ function CanvasWorkspace({
           </Activity>
         )}
         <CanvasToolbar
+          drama={!!documentIntegration?.createDramaNode}
           showPluginCommands
           compactCreation={compactCreation}
           bottomDockWidth={
@@ -6522,6 +6552,7 @@ function CanvasWorkspace({
           open={assetPickerOpen}
           initialUpload={assetUploadOpen}
           kinds={assetTarget ? [assetTarget.type] : undefined}
+          confirmLabel={assetTarget?.insert ? "添加素材" : undefined}
           onInsert={handleAssetInsert}
           onCloseAutoFocus={(event) => {
             if (!restorePickerFocus.current) return;

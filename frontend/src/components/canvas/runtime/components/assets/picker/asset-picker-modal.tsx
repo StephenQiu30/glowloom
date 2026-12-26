@@ -48,6 +48,7 @@ type Props = {
   defaultTab?: string;
   initialUpload?: boolean;
   kinds?: readonly string[];
+  confirmLabel?: string;
   onInsert: (payloads: readonly InsertAssetPayload[]) => void;
   onClose: () => void;
   onCloseAutoFocus?: (event: Event) => void;
@@ -64,6 +65,7 @@ export function AssetPickerModal({
   onClose,
   onCloseAutoFocus,
   kinds,
+  confirmLabel,
   sourceFile,
   sourceFiles,
   onSourceFilesComplete,
@@ -124,7 +126,7 @@ export function AssetPickerModal({
               }
         }
         selectionLimit={kinds ? 1 : undefined}
-        confirmLabel={kinds ? "替换素材" : undefined}
+        confirmLabel={confirmLabel ?? (kinds ? "替换素材" : undefined)}
         initialUpload={initialUpload}
         canvasPresentation
         onClose={onClose}

@@ -1,5 +1,6 @@
 "use client";
-import { DramaStart, createDramaStartNode } from "./drama-start";
+import { DramaStoryboard } from "./drama-storyboard";
+import { useDramaWorkspace } from "./drama-workspace";
 import { isTeamManager } from "@/components/teams/team-labels";
 import {
   memo,
@@ -12,7 +13,7 @@ import {
   type Ref,
 } from "react";
 import { createPortal } from "react-dom";
-import { CloudOff, Forward } from "lucide-react";
+import { CloudOff, Forward, Search } from "lucide-react";
 import { toast } from "@/components/feedback/notification";
 import dynamic from "next/dynamic";
 import { CanvasDirectorCard } from "@/components/canvas-editor/director/canvas-director-card.tsx";
@@ -71,6 +72,7 @@ import {
 } from "@/components/canvas-editor/connection-state.tsx";
 import { CanvasProviders } from "./editor";
 import CanvasPage from "@/components/canvas-editor/editor/canvas-editor.tsx";
+import { CanvasNodeSearch } from "@/components/canvas-editor/search/canvas-node-search.tsx";
 import { CanvasTopBar } from "@/components/canvas-editor/controls/canvas-top-bar.tsx";
 import { CanvasShareDialog } from "@/components/canvas-editor/controls/canvas-share-dialog";
 import { CanvasMediaContext } from "@/components/canvas-editor/lib/canvas-media-context.ts";
@@ -199,6 +201,7 @@ export type CanvasWorkspaceExtensions = Pick<
 type ProjectCanvasOptions = CanvasWorkspaceExtensions & {
   takeLibraryCreation?: import("../canvas-editor/types/canvas-document-integration").CanvasDocumentIntegration["takeLibraryCreation"];
   dramaView?: "canvas" | "edit";
+  dramaEpisodes?: readonly import("@/components/canvas-editor/lib/drama-document").DramaEpisode[];
   collaborationSlot?: HTMLElement | null;
   onOpenProjectAgent?: (selection?: CanvasSelection) => void;
   projectAssistant?: {
@@ -284,6 +287,7 @@ function CollaborativeEditor({
   takeLibraryCreation,
   sourceConversationHref,
   dramaView,
+  dramaEpisodes,
   collaborationSlot,
   onOpenProjectAgent,
   projectAssistant,
@@ -547,6 +551,20 @@ function CollaborativeEditor({
     focusRequest?: string;
     createdNodeIDs?: string[];
   }>({});
+  const drama = useDramaWorkspace(
+    client,
+    projectID,
+    dramaView === "canvas",
+    !!previewOnly,
+    (id) =>
+      setSceneFocus({
+        base: initialNodeID,
+        nodeID: id,
+        focusRequest: crypto.randomUUID(),
+        createdNodeIDs: [id],
+      }),
+    dramaEpisodes,
+  );
   const [followPaused, setFollowPaused] = useState(false);
   const [latestScene, setLatestScene] = useState<typeof sceneFocus>();
   const pauseFollow = useCallback(() => setFollowPaused(true), []);
@@ -739,6 +757,27 @@ function CollaborativeEditor({
               className="flex shrink-0 items-center gap-1"
               aria-label="协作与分享"
             >
+              <CanvasNodeSearch
+                dramaProjectID={projectID}
+                nodes={graph?.nodes ?? []}
+                onLocate={(nodeID) =>
+                  setSceneFocus({
+                    base: initialNodeID,
+                    nodeID,
+                    focusRequest: crypto.randomUUID(),
+                  })
+                }
+              >
+                <Button
+                  variant="ghost"
+                  size={isMobile ? "icon" : "icon-sm"}
+                  aria-label="搜索画布内容"
+                  title="搜索画布内容"
+                  disabled={!!view.openingCount}
+                >
+                  <Search />
+                </Button>
+              </CanvasNodeSearch>
               {canvasReadStatus && (
                 <span
                   role="status"
@@ -775,36 +814,12 @@ function CollaborativeEditor({
           className="canvas-editor-host size-full"
           inert={conversationOpen && isMobile}
         >
-          {dramaView === "canvas" &&
-            !graph.nodes.length &&
-            view.connected &&
-            view.writable &&
-            !view.migration && (
-              <DramaStart
-                onCreate={(type, title, prompt) => {
-                  const { document, connected, writable, migration } =
-                    client.getSnapshot();
-                  if (
-                    !document ||
-                    !connected ||
-                    !writable ||
-                    migration ||
-                    document.nodes.length
-                  )
-                    return;
-                  const node = createDramaStartNode(type, title, prompt);
-                  client.change({ ...document, nodes: [node] }, true);
-                  setSceneFocus({
-                    base: initialNodeID,
-                    nodeID: node.id,
-                    focusRequest: crypto.randomUUID(),
-                    createdNodeIDs: [node.id],
-                  });
-                }}
-              />
-            )}
+          {drama.start}
+          {drama.dialog}
           <CanvasPage
             documentIntegration={{
+              createDramaNode: drama.create,
+              assetPickerRef: drama.assetPickerRef,
               plugins,
               onEditorMount,
               onManualViewport: conversationOpen ? pauseFollow : undefined,
@@ -881,8 +896,36 @@ function CollaborativeEditor({
                   onClose={onClose}
                 />
               ),
-              renderToolNode: (nodeID, type, selected) =>
-                type === "layer_editor" ? (
+              renderMediaTools: drama.mediaTools,
+              renderToolNode: (nodeID, type, selected, mediaNodes) =>
+                type === "drama_board" ? (
+                  <DramaStoryboard
+                    projectID={projectID}
+                    graph={graph}
+                    client={client}
+                    boardID={nodeID}
+                    reading={drama.reading}
+                    connectImage={drama.connectImage}
+                    mediaNodes={mediaNodes}
+                    selected={selected}
+                    pickVideo={(id) =>
+                      drama.assetPickerRef.current?.({ id, type: "video" })
+                    }
+                    renderInput={(id) => (
+                      <CanvasGenerationPanel
+                        key={id}
+                        ownerKey={actorID + "/" + scopeID}
+                        client={client}
+                        nodeID={id}
+                        projectID={projectID}
+                        canvasID={canvasID}
+                        onOperationReady={registerOperation}
+                      />
+                    )}
+                  />
+                ) : type === "image" ? (
+                  drama.card(nodesByID.get(nodeID))
+                ) : type === "layer_editor" ? (
                   <CanvasLayerEditor
                     nodeSelected={selected}
                     client={client}
@@ -965,6 +1008,7 @@ function CollaborativeEditor({
                 onStartReferenceSelection,
               ) => (
                 <CanvasGenerationPanel
+                  nodeControls={drama.controls(nodesByID.get(nodeID))}
                   ownerKey={`${actorID}/${scopeID}`}
                   client={client}
                   nodeID={nodeID}

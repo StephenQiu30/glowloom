@@ -1,3 +1,4 @@
+import { dramaData, assetVariant } from "../lib/drama-document.ts";
 import { semanticNodeTitles } from "../lib/canvas-node-defaults.ts";
 import { containerKind } from "../lib/canvas-containers.ts";
 import type { CanvasNodeData } from "../types/canvas.ts";
@@ -18,6 +19,14 @@ export const canvasSearchTypes = [
   { type: "other", label: "其他" },
 ] as const;
 export type CanvasSearchType = (typeof canvasSearchTypes)[number]["type"];
+export const dramaSearchTypes = [
+  canvasSearchTypes[0],
+  { type: "character", label: "角色" },
+  { type: "scene", label: "场景" },
+  { type: "board", label: "故事板" },
+  ...canvasSearchTypes.slice(1),
+] as const;
+export type CanvasNodeFilter = (typeof dramaSearchTypes)[number]["type"];
 const typeLabels = new Map<string, string>(
   canvasSearchTypes.map((item) => [item.type, item.label]),
 );
@@ -33,7 +42,22 @@ export function canvasSearchType(
     : "other";
 }
 export function canvasNodeTypeLabel(type: string, node?: CanvasNodeData) {
+  const drama = dramaData(node);
+  if (drama)
+    return { character: "角色", scene: "场景", board: "分镜故事板" }[
+      drama.kind
+    ];
   return typeLabels.get(canvasSearchType(type, node))!;
+}
+export function canvasSearchDescription(node: CanvasNodeData) {
+  const label = canvasNodeTypeLabel(node.type, node);
+  const data = dramaData(node);
+  if (!data || data.kind === "board") return label;
+  return [
+    label,
+    assetVariant(data),
+    ...(data.episodes ?? []).map(({ number }) => "第" + number + "集"),
+  ].join(" · ");
 }
 export function canvasNodeName(node: Pick<CanvasNodeData, "title">) {
   return node.title.trim() || "未命名节点";
@@ -101,27 +125,35 @@ export function canvasDisplayNames(nodes: readonly NamedNode[]) {
 export function searchCanvasNodes(
   nodes: readonly CanvasNodeData[],
   query: string,
-  type: CanvasSearchType,
+  type: CanvasNodeFilter,
+  drama = false,
 ) {
+  const filterType = (node: CanvasNodeData) =>
+    (drama && dramaData(node)?.kind) || canvasSearchType(node.type, node);
   const names = canvasDisplayNames(nodes);
   const term = query.trim().toLocaleLowerCase();
   const matched = nodes.filter(
     (node) =>
       !term ||
       names.get(node.id)!.toLocaleLowerCase().includes(term) ||
-      node.title.toLocaleLowerCase().includes(term),
+      node.title.toLocaleLowerCase().includes(term) ||
+      (!!dramaData(node) &&
+        canvasSearchDescription(node).toLocaleLowerCase().includes(term)),
   );
   const counts = Object.fromEntries(
-    canvasSearchTypes.map((item) => [item.type, 0]),
-  ) as Record<CanvasSearchType, number>;
+    (drama ? dramaSearchTypes : canvasSearchTypes).map((item) => [
+      item.type,
+      0,
+    ]),
+  ) as Record<CanvasNodeFilter, number>;
   counts.all = matched.length;
-  for (const node of matched) counts[canvasSearchType(node.type, node)]++;
+  for (const node of matched) counts[filterType(node)]++;
   return {
     counts,
     names,
     results:
       type === "all"
         ? matched
-        : matched.filter((node) => canvasSearchType(node.type, node) === type),
+        : matched.filter((node) => filterType(node) === type),
   };
 }

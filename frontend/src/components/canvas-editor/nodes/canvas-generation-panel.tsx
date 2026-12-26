@@ -1,4 +1,5 @@
 "use client";
+import { dramaData } from "../lib/drama-document";
 import { Clapperboard, Copy, Maximize2, Minimize2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "cn";
@@ -91,6 +92,7 @@ export type CanvasPromptSelection = {
 };
 
 export function CanvasGenerationPanel({
+  nodeControls,
   client,
   ownerKey,
   nodeID,
@@ -101,6 +103,7 @@ export function CanvasGenerationPanel({
   onStartReferenceSelection,
   returnSelection: returnSelectionRef,
 }: {
+  nodeControls?: React.ReactNode;
   client: CanvasYjsLiveSession;
   ownerKey?: string;
   nodeID: string;
@@ -211,6 +214,7 @@ export function CanvasGenerationPanel({
         ]
       : [];
   });
+  const drama = dramaData(node);
   const owner: CanvasComposerOwner = {
     taskIdentity: ownerKey,
     contextKey: `${canvasID}/${nodeID}`,
@@ -313,7 +317,11 @@ export function CanvasGenerationPanel({
         : undefined,
     subjectSources: canvasSubjectSources(view.document?.nodes ?? [], canvasID),
     incomingSources: (view.document?.connections ?? [])
-      .filter((edge) => edge.toNodeId === nodeID)
+      .filter(
+        (edge) =>
+          edge.toNodeId === nodeID &&
+          !(drama?.kind === "character" && edge.fromNodeId === drama.audioID),
+      )
       .sort(
         (a, b) => (a.documentData?.order ?? 0) - (b.documentData?.order ?? 0),
       )
@@ -484,6 +492,7 @@ export function CanvasGenerationPanel({
             : undefined
         }
       />
+      {nodeControls}
       <CanvasSubjectConnectionBar graph={view.document} nodeID={nodeID} />
       <RichGeneration
         key={`${canvasID}/${nodeID}`}

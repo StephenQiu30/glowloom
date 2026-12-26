@@ -8,6 +8,7 @@ import { canvasConnectionKey as connectionKey } from "./canvas-connection-key.ts
 import type { CanvasEditorState } from "./canvas-document-adapter.ts";
 import type { CanvasNodeData, ConnectionHandle } from "../types/canvas.ts";
 import { reconcileCanvasReferences } from "./canvas-reference-state.ts";
+import { dramaData } from "./drama-document.ts";
 import { isFixedCanvasMedia } from "./canvas-media-source.ts";
 import {
   canvasInputPort,
@@ -365,9 +366,20 @@ export function updateCanvasDocumentNode(
     const primary = references.find(
       (reference) => reference.purpose === "CONTENT",
     );
+    // A short-drama still or clip is one rendition of the node. Its setup
+    // (voice, archive and references) survives attaching and removing media.
+    const retainSetup =
+      !!dramaData(updated) ||
+      (updated.type === "video" &&
+        connections.some(
+          (edge) =>
+            edge.fromNodeId === updated.id &&
+            dramaData(state.nodes.find((n) => n.id === edge.toNodeId))?.kind ===
+              "board",
+        ));
     const seen = new Set<string>();
     connections = connections.flatMap((edge) => {
-      if (fixed && edge.toNodeId === updated.id) return [];
+      if (fixed && !retainSetup && edge.toNodeId === updated.id) return [];
       if (edge.fromNodeId !== updated.id || !edge.documentData) return [edge];
       let data = edge.documentData;
       if (removed) {

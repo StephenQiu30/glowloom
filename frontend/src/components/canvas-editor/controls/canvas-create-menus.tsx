@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/popover";
 import {
   connectionDefinitions,
+  dramaCreationOptions,
   useCreationDefinitions,
 } from "./canvas-creation-catalog.ts";
 import {
@@ -163,10 +164,12 @@ export function ConnectionCreateMenu({
 }
 
 export function NodeCreateMenu({
+  drama,
   position,
   onCreate,
   onClose,
 }: {
+  drama?: boolean;
   position: Position;
   onCreate: (type: string) => string | void;
   onClose: () => void;
@@ -177,12 +180,14 @@ export function NodeCreateMenu({
       title="添加节点"
       position={position}
       onClose={onClose}
-      options={definitions.map((def) => ({
-        type: def.type,
-        title: def.title,
-        icon: def.icon,
-        onSelect: () => onCreate(def.type),
-      }))}
+      options={[...(drama ? dramaCreationOptions : []), ...definitions].map(
+        (def) => ({
+          type: def.type,
+          title: def.title,
+          icon: def.icon,
+          onSelect: () => onCreate(def.type),
+        }),
+      )}
     />
   );
 }

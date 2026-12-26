@@ -103,6 +103,7 @@ type CanvasNodeHoverToolbarProps = {
   onToggleFreeResize: (node: CanvasNodeData) => void;
   onDelete: (node: CanvasNodeData) => void;
   onUngroup?: (node: CanvasNodeData) => void;
+  mediaTools?: ReactNode;
   extraTools?: CanvasNodeToolbarItem[];
 };
 
@@ -139,6 +140,7 @@ export function CanvasNodeHoverToolbar({
   onToggleFreeResize,
   onDelete,
   onUngroup,
+  mediaTools,
   extraTools = [],
 }: CanvasNodeHoverToolbarProps) {
   const theme = canvasThemes[useThemeStore((state) => state.theme)];
@@ -500,6 +502,7 @@ export function CanvasNodeHoverToolbar({
         onMouseDown={(event) => event.stopPropagation()}
         onPointerDown={(event) => event.stopPropagation()}
       >
+        {!previewOnly && hasImage && mediaTools}
         {primaryTools.map((tool) => (
           <ToolbarAction
             key={tool.id}

@@ -1,5 +1,4 @@
-import { emptyPromptDraft } from "@/components/generation/prompt-document";
-import { createCanvasNode } from "@/components/canvas-editor/lib/canvas-node-factory.ts";
+export { createDramaStartNode } from "./drama-nodes";
 import { useState } from "react";
 import {
   ChevronLeft,
@@ -24,61 +23,26 @@ const groups = [
     title: "创建角色",
     cover: "digital-human",
     actions: [
-      [Plus, "新建角色节点", "subject", ""],
-      [
-        UserRound,
-        "角色设定卡",
-        "image",
-        "同一角色的正面、侧面、背面全身设定图，保持五官、服装和身材比例一致。",
-      ],
-      [
-        LayoutPanelTop,
-        "角色服化道",
-        "image",
-        "拆解角色的服装、妆发和随身道具，分区展示材质和配色。",
-      ],
-      [
-        ImageIcon,
-        "参考图建角色",
-        "image",
-        "根据参考图设计角色，保留人物面部特征和服装细节。",
-      ],
+      [Plus, "新建角色节点", "drama:character", ""],
+      [UserRound, "角色设定卡", "drama:character", "casting"],
+      [LayoutPanelTop, "角色服化道", "drama:character", "wardrobe"],
+      [ImageIcon, "参考图建角色", "drama:character", "reference"],
     ],
   },
   {
     title: "创建场景",
     cover: "image-outpaint",
     actions: [
-      [Plus, "新建场景节点", "image", ""],
-      [
-        LayoutPanelTop,
-        "场景设定板",
-        "image",
-        "用全景、俯视图和细节特写呈现同一场景，保持空间布局一致。",
-      ],
-      [
-        Sun,
-        "昼夜天气变体",
-        "image",
-        "固定构图，展示同一场景的晴天、雨天、黄昏和夜晚。",
-      ],
-      [
-        ImageIcon,
-        "无人物空镜",
-        "image",
-        "电影感环境空镜，保留场景细节，画面中不出现人物。",
-      ],
+      [Plus, "新建场景节点", "drama:scene", ""],
+      [LayoutPanelTop, "场景设定板", "drama:scene", "profile"],
+      [Sun, "昼夜天气变体", "drama:scene", "weather"],
+      [ImageIcon, "无人物空镜", "drama:scene", "empty"],
     ],
   },
 ] as const;
 const actions = [
   [BookOpen, "创作剧本", "text", ""],
-  [
-    LayoutPanelTop,
-    "分镜故事板",
-    "image",
-    "按剧情顺序绘制连续分镜故事板，保持人物和场景一致。",
-  ],
+  [LayoutPanelTop, "分镜故事板", "drama:storyboard", ""],
   [Box, "3D导演台", "director", ""],
   [Clapperboard, "多轨剪辑器", "timeline", ""],
   [ImageIcon, "生成图片", "image", ""],
@@ -224,35 +188,4 @@ export function DramaStart({
       </section>
     </div>
   );
-}
-
-export function createDramaStartNode(
-  type: Action[2],
-  title: string,
-  prompt: string,
-) {
-  const node = createCanvasNode(
-    type,
-    { x: 0, y: 0 },
-    prompt ? { prompt } : undefined,
-  );
-  if (prompt && type === "image") {
-    // 与 canvas-inputs 一致，保留编辑器草稿中的空模型和模式。
-    const composer = emptyPromptDraft();
-    composer.document.content = [
-      {
-        type: "paragraph",
-        content: [{ type: "text", text: prompt }],
-      },
-    ];
-    node.serviceData = {
-      id: node.id,
-      node_type: type,
-      node_action: "resource",
-      config: { draft: { composer: composer as API.PromptDraft } },
-    };
-  }
-  if (prompt || title === "新建场景节点")
-    node.title = title === "新建场景节点" ? "场景" : title;
-  return node;
 }

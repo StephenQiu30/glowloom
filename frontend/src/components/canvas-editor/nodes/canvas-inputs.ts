@@ -533,7 +533,7 @@ export class CanvasInputs {
     };
   };
   /** Domain connections may replace only the target's settled composer input. */
-  canAcceptAudioConnection = (nodeID: string): boolean => {
+  canUpdateComposer = (nodeID: string): boolean => {
     const node = this.view.document?.nodes.find((item) => item.id === nodeID);
     if (!node?.serviceData || !this.view.writable || this.read(nodeID))
       return false;
@@ -557,6 +557,7 @@ export class CanvasInputs {
       return false;
     }
   };
+  canAcceptAudioConnection = this.canUpdateComposer;
   textBinding = (id: string) => this.session?.text.bind(id);
   applyResult(
     nodeID: string,

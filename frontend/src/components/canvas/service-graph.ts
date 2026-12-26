@@ -1,3 +1,4 @@
+import { isDramaBoard } from "@/components/canvas-editor/lib/drama-document.ts";
 import { isLayerBoard } from "@/components/canvas-editor/layers/layer-document";
 import { stickyNoteType } from "@/components/canvas-editor/lib/canvas-sticky-note.ts";
 import type { JSONContent } from "@tiptap/core";
@@ -42,15 +43,18 @@ export function serviceGraph(
     if (composer) validatePromptDraft(composer);
     const nodeType =
       node.node_type === "group" &&
-      isLayerBoard(node.config?.editor?.parameters?.values?.layerBoard)
-        ? "layer_editor"
-        : node.node_type === "image_generation"
-          ? "image"
-          : node.node_type === "video_generation"
-            ? "video"
-            : node.node_type === "generation"
-              ? "config"
-              : node.node_type!;
+      isDramaBoard(node.config?.editor?.parameters?.values?.drama)
+        ? "drama_board"
+        : node.node_type === "group" &&
+            isLayerBoard(node.config?.editor?.parameters?.values?.layerBoard)
+          ? "layer_editor"
+          : node.node_type === "image_generation"
+            ? "image"
+            : node.node_type === "video_generation"
+              ? "video"
+              : node.node_type === "generation"
+                ? "config"
+                : node.node_type!;
     const editor = node.config?.editor;
     const stored = node.config?.rich_text ?? editor?.document;
     const richText = stored
@@ -343,6 +347,7 @@ function projectionDifferences(
           "text",
           "group",
           "layer_editor",
+          "drama_board",
           "image",
           "video",
           "audio",
@@ -360,7 +365,9 @@ function projectionDifferences(
         node: {
           ...(source ?? {}),
           id: node.id,
-          node_type: node.type === "layer_editor" ? "group" : node.type,
+          node_type: ["layer_editor", "drama_board"].includes(node.type)
+            ? "group"
+            : node.type,
           node_action: [
             "timeline",
             "director",
@@ -376,34 +383,33 @@ function projectionDifferences(
           height: node.height,
           parent_id: node.metadata?.groupId ?? null,
           z_index: node.documentData?.zIndex ?? (node.type === "group" ? 0 : 1),
-          config:
-            node.type === "group" || node.type === "layer_editor"
-              ? {
-                  collapsed: node.documentData?.collapsed ?? false,
-                  ...(source?.config?.container
-                    ? { container: source.config.container }
-                    : {}),
-                  editor: editorConfig(node),
-                }
-              : {
-                  ...(node.type === "text" ? richTextConfig(node) : {}),
-                  ...(source?.config?.cinema_kit
-                    ? { cinema_kit: source.config.cinema_kit }
-                    : {}),
-                  ...(node.type === "timeline"
-                    ? { timeline: source?.config?.timeline }
-                    : {}),
-                  ...(node.type === "director"
-                    ? { director: source?.config?.director }
-                    : {}),
-                  ...(node.type === "subject"
-                    ? { subject: source?.config?.subject }
-                    : {}),
-                  ...(source?.config?.draft
-                    ? { draft: structuredClone(source.config.draft) }
-                    : {}),
-                  editor: editorConfig(node),
-                },
+          config: ["group", "layer_editor", "drama_board"].includes(node.type)
+            ? {
+                collapsed: node.documentData?.collapsed ?? false,
+                ...(source?.config?.container
+                  ? { container: source.config.container }
+                  : {}),
+                editor: editorConfig(node),
+              }
+            : {
+                ...(node.type === "text" ? richTextConfig(node) : {}),
+                ...(source?.config?.cinema_kit
+                  ? { cinema_kit: source.config.cinema_kit }
+                  : {}),
+                ...(node.type === "timeline"
+                  ? { timeline: source?.config?.timeline }
+                  : {}),
+                ...(node.type === "director"
+                  ? { director: source?.config?.director }
+                  : {}),
+                ...(node.type === "subject"
+                  ? { subject: source?.config?.subject }
+                  : {}),
+                ...(source?.config?.draft
+                  ? { draft: structuredClone(source.config.draft) }
+                  : {}),
+                editor: editorConfig(node),
+              },
           ...(asset ? { media_ref: { asset_id: asset.fileId } } : {}),
         },
       });

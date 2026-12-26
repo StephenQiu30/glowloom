@@ -43,7 +43,13 @@ import {
   SheetTitle,
   SheetContent,
 } from "@/components/ui/sheet";
-import { FileText } from "lucide-react";
+import {
+  FileText,
+  Image as ImageIcon,
+  UserRound,
+  Clapperboard,
+} from "lucide-react";
+import { dramaData } from "../lib/drama-document.ts";
 import type { ReactNode } from "react";
 import React, {
   useCallback,
@@ -332,7 +338,14 @@ export const CanvasNode = React.memo(function CanvasNode({
     cinemaKinds.find(
       (kind) => data.serviceData?.config?.cinema_kit?.[kind] !== undefined,
     );
-  const CinemaIcon = cinemaKind ? cinemaIcons[cinemaKind] : null;
+  const drama = dramaData(data);
+  const NodeIcon = drama
+    ? { character: UserRound, scene: ImageIcon, board: Clapperboard }[
+        drama.kind
+      ]
+    : cinemaKind
+      ? cinemaIcons[cinemaKind]
+      : null;
   const transparentBg = Boolean(definition?.transparentBackground);
   const isActive = isConnectionTarget || isSelected || isFocusRelated;
   const framed =
@@ -343,6 +356,7 @@ export const CanvasNode = React.memo(function CanvasNode({
       "director",
       "cinema_studio",
       "layer_editor",
+      "drama_board",
       "timeline",
       stickyNoteType,
     ].includes(data.type);
@@ -646,8 +660,8 @@ export const CanvasNode = React.memo(function CanvasNode({
                       if (!readOnly) beginTitleEditing();
                     }}
                   >
-                    {CinemaIcon ? (
-                      <CinemaIcon />
+                    {NodeIcon ? (
+                      <NodeIcon />
                     ) : (
                       (definition?.icon ?? <FileText />)
                     )}
