@@ -71,6 +71,10 @@
     grid-auto-flow: column;
     grid-auto-columns: min(78%, 16.5rem);
     overflow-x: auto;
+    /* Leave room for the shared button focus ring at the scroll edges. */
+    margin: -0.25rem;
+    padding: 0.25rem;
+    scroll-padding-inline: 0.25rem;
     scroll-snap-type: x proximity;
     overscroll-behavior-x: contain;
   }

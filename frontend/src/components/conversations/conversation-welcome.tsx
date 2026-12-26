@@ -52,16 +52,19 @@ function ExampleCard({
   const action = selected ? "已选用" : "试一试";
   return (
     <Dialog>
-      <Card size="sm" className="relative h-full gap-0 pt-0 ring-0">
+      <Card
+        size="sm"
+        className="relative h-full gap-0 overflow-visible pt-0 ring-0"
+      >
         <div className={styles.cover}>
           <DialogTrigger asChild>
             <Button
               type="button"
               variant="ghost"
               aria-label={`查看${example.name}详情`}
-              className="static h-auto w-full rounded-none p-0 after:absolute after:inset-0 after:z-10 focus-visible:after:rounded-xl focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset"
+              className="static h-auto w-full rounded-t-xl rounded-b-none p-0 after:absolute after:inset-0 after:z-10"
             >
-              <span className="relative aspect-video w-full">
+              <span className="relative aspect-video w-full overflow-hidden rounded-[inherit]">
                 <ReferenceCover image={example.cover} />
               </span>
             </Button>
