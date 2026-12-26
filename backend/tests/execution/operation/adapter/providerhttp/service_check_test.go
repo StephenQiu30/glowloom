@@ -98,7 +98,7 @@ func TestReachabilityRetriesOnlyTimeoutAndRejectsUnapprovedURL(t *testing.T) {
 }
 
 func TestRetiredAdapterCannotSendCredentials(t *testing.T) {
-	client := providerhttp.NewClient(&http.Client{Transport: serviceCheckTransport(func(r *http.Request) (*http.Response, error) {
+	client := providerhttp.NewClient(&http.Client{Transport: serviceCheckTransport(func(*http.Request) (*http.Response, error) {
 		t.Fatal("retired adapter attempted an outbound request")
 		return nil, nil
 	})})
