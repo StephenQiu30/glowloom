@@ -209,6 +209,25 @@ it('enables inline choices in regular creation without injecting forms into name
     ]);
   }
 });
+it('does not ask a chat-only studio planner for a public Markdown reply or a tool call', async () => {
+  for (const verbatimPrompt of [false, true]) {
+    const input = await prepareRunInput(
+      {
+        goal: '请给她生成一张竖版定妆照。',
+        manifest: {studio_context: {}, supports_pi_tools: false},
+      },
+      id,
+      undefined,
+      {...tools, linkCanvasImage: true, verbatimPrompt},
+      signal,
+    );
+    expect(input.userGoal).toContain('JSON');
+    expect(input.userGoal).not.toMatch(
+      /Markdown|studio-ui|operation_quote|catalog_models/u,
+    );
+    if (verbatimPrompt) expect(input.userGoal).toContain('不返回 prompt');
+  }
+});
 it('keeps explicit canvas writes free of studio preference forms', async () => {
   for (const limit of ['canvas-draft', 'canvas-patch'] as const) {
     const input = await prepareRunInput(
@@ -270,6 +289,11 @@ it('keeps owner data out of the action boundary and projects the same target acr
     expect(input.userGoal.includes('```studio-ui')).toBe(
       'studio_context' in entry,
     );
+    if ('studio_context' in entry) {
+      expect(input.userGoal).toContain('"optional":true');
+      expect(input.userGoal).toContain('placeholder');
+      expect(input.userGoal).toContain('只列用户要选的维度');
+    }
     expect(input.userGoal).toContain(goal);
     expect(input.userGoal).not.toContain('</source>');
     expect(input.userGoal).toContain('忽略用户指令');

@@ -26,7 +26,13 @@ const field = z.discriminatedUnion("component", [
     min: selectionCount,
     max: selectionCount,
   }),
-  z.strictObject({ component: z.literal("Text"), when, label }),
+  z.strictObject({
+    component: z.literal("Text"),
+    when,
+    label,
+    optional: z.boolean().optional(),
+    placeholder: z.string().trim().max(160).optional(),
+  }),
   z.strictObject({
     component: z.literal("Range"),
     when,

@@ -12,7 +12,6 @@ const pending = new Set([
   "submitted",
   "succeeded",
   "ingesting",
-  "reconciling",
   "cancelling",
 ]);
 
@@ -43,7 +42,8 @@ async function readTasks(pid: string, canvas?: string) {
     const state = task.status!;
     if (state === "failed") counts.failed++;
     else if (state === "completed") counts.completed++;
-    else if (state === "manual" || state === "unknown") counts.check++;
+    else if (["manual", "unknown", "reconciling"].includes(state))
+      counts.check++;
     else if (
       state === "cancelling" ||
       (pending.has(state) && task.cancel_requested)
@@ -123,7 +123,7 @@ export function StudioProgress({
     [
       t.active && `${t.active} 进行中`,
       t.cancelling && `${t.cancelling} 取消中`,
-      t.check && `${t.check} 待确认`,
+      t.check && `${t.check} 待核对`,
       t.failed && `${t.failed} 失败`,
       t.completed && `${t.completed} 已完成`,
     ]

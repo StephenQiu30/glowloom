@@ -38,6 +38,15 @@ it.each([
   choice +
     '\n{"component":"Multi","label":"特写","options":["近","远"],"when":{"label":"线索","equals":"不存在"}}',
   '{"component":"Text","label":"秘密","url":"https://example.org"}',
+  '{"component":"Text","label":"细节","placeholder":{"onClick":"execute"}}',
+  '{"component":"Text","label":"细节","placeholder":"示例","onClick":"execute"}',
+  '{"component":"Text","label":"细节","optional":"true"}',
+  JSON.stringify({
+    component: "Text",
+    label: "细节",
+    placeholder: "字".repeat(161),
+  }),
+  '{"component":"Choice","label":"道具","options":["雨伞","信封"],"optional":true}',
   choice + "\n" + choice,
   "{invalid",
   Array.from({ length: 13 }, (_, i) =>

@@ -50,6 +50,7 @@ import {
   flowError,
   generationSettled,
   generationStatusLabel,
+  interruptedTaskRead,
   requireTask,
   requiresReferenceQuote,
   usableTextOutput,
@@ -261,6 +262,7 @@ function ScopedTaskDetail({
   useEffect(() => {
     const c = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
+    let recheckIfOffline = false;
     async function read() {
       try {
         const t = requireTask(
@@ -306,6 +308,7 @@ function ScopedTaskDetail({
           onAvailabilityChange?.(true);
         }
         setTask(t);
+        recheckIfOffline = inThread && t.status === "unknown";
         setFailure({ scope: `${projectID}/${id}`, message: "" });
         if (generationSettled(t) && !t.billing_outcome?.reconciliation_required)
           onSettled?.(id);
@@ -350,11 +353,18 @@ function ScopedTaskDetail({
               e instanceof RequestError && [401, 403, 404].includes(e.status),
             );
           }
+          const interrupted = inThread && interruptedTaskRead(e);
           setFailure({
             scope: `${projectID}/${id}`,
-            message: flowError(e),
+            message: interrupted
+              ? "暂时无法查询原任务，请勿重复提交"
+              : flowError(e),
             read: true,
           });
+          if (interrupted && recheckIfOffline) {
+            recheckIfOffline = false;
+            timer = setTimeout(() => void read(), 5000);
+          }
         }
       }
     }
@@ -902,7 +912,7 @@ function ScopedTaskDetail({
     const statusMessage =
       error ||
       (recoverable ? "结果可取回" : undefined) ||
-      (uncertain ? "结果正在核对" : undefined) ||
+      (uncertain ? "结果待核对，请勿重复提交" : undefined) ||
       (billingPending ? "费用仍在核对，请查询原任务。" : undefined) ||
       (task?.failure_code
         ? status || billingFailureMessage(task.failure_code)

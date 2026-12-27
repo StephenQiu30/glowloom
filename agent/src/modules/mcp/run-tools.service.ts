@@ -12,6 +12,7 @@ import {
 import {canvasImagePlanner} from './canvas-image-planner.helper.js';
 import {canvasTextPlanner} from './canvas-text-planner.helper.js';
 import {
+  canvasRequote,
   canvasTextFollowup,
   previousCanvasPin,
 } from './canvas-followup.helper.js';
@@ -29,6 +30,7 @@ import {
   requestedImageFrame,
   requestsCanvasImage,
   requestsCanvasText,
+  studioDraftTitle,
   singleImageLimit,
   turnLimit,
 } from '../tool-calling/media-turn.policy.js';
@@ -94,7 +96,10 @@ import {
 
 interface RunToolOptions {
   canvasId?: string;
-  loadParentScene?: () => Promise<unknown>;
+  studio?: boolean;
+  loadParentScene?: () => Promise<
+    {scene: unknown; requote: unknown} | undefined
+  >;
   frozenScene?: FrozenSceneSource;
   identity: RunIdentityHeaders & {runId: string};
   config: BusinessMcpConfig;
@@ -286,26 +291,35 @@ export async function openRunTools(options: RunToolOptions) {
     allowsResearch(options.goal ?? '');
   let consultedWeb = false;
   const segment = domain?.studioContext?.source_segment;
+  const draftCanvas =
+    !options.workflow &&
+    !explicitlySelected &&
+    !domain &&
+    !hasCanvasReferences &&
+    !options.shotProduction &&
+    !options.characterSheet &&
+    !(
+      Array.isArray(options.input?.media_pins) &&
+      options.input.media_pins.length
+    )
+      ? options.canvasId
+      : undefined;
+  const draftTitle =
+    options.studio && draftCanvas
+      ? studioDraftTitle(options.goal ?? '')
+      : undefined;
+  const studioDraft = !!draftTitle;
   const authorLimit = options.clarification
     ? turnLimit(options.clarification) === 'pause'
       ? 'pause'
       : 'draft'
-    : turnLimit(options.goal ?? '');
+    : turnLimit(options.goal ?? '', studioDraft);
   const textTarget =
+    draftCanvas &&
     permitsCanvasWrite(authorLimit) &&
-    !domain &&
-    !explicitlySelected &&
-    !options.workflow &&
-    !options.shotProduction &&
-    !options.characterSheet &&
-    !hasCanvasReferences &&
-    !(
-      Array.isArray(options.input?.media_pins) &&
-      options.input.media_pins.length
-    ) &&
     (authorLimit === 'canvas-draft' || !requestsMedia(options.goal ?? '')) &&
-    requestsCanvasText(options.goal ?? '')
-      ? options.canvasId
+    (studioDraft || requestsCanvasText(options.goal ?? ''))
+      ? draftCanvas
       : undefined;
   const originalLimit = textTarget ? 'canvas-draft' : authorLimit;
   const selection =
@@ -387,6 +401,10 @@ export async function openRunTools(options: RunToolOptions) {
     requestsCanvasImage(options.goal ?? '')
       ? options.canvasId
       : undefined;
+  const linkedFrame =
+    linkedCanvas && options.studio
+      ? requestedImageFrame(options.goal ?? '', options.mediaPreferences, true)
+      : undefined;
   const followup =
     linkedCanvas &&
     !hasCanvasReferences &&
@@ -395,6 +413,7 @@ export async function openRunTools(options: RunToolOptions) {
       ? canvasTextFollowup(options.goal ?? '')
       : undefined;
   let referencedText: CanvasTextReference | undefined;
+  let requoteNode: string | undefined;
   const mayLink = () =>
     Boolean(linkedCanvas && (!hasCanvasReferences || referencedText));
   const cardOutput =
@@ -792,8 +811,10 @@ export async function openRunTools(options: RunToolOptions) {
             )
           : undefined;
     const effectiveTools = imageReference?.tools ?? baseTools;
-    const exposed = single
-      ? bindSingleImage(effectiveTools, single)
+    const ceiling: typeof single =
+      single && mayLink() && linkedFrame ? linkedFrame : single;
+    const exposed = ceiling
+      ? bindSingleImage(effectiveTools, ceiling)
       : effectiveTools;
     // A method with no declaration can use the host's matching capabilities.
     // Explicit restrictions intersect. A missing legacy declaration stays empty.
@@ -886,7 +907,7 @@ export async function openRunTools(options: RunToolOptions) {
       discoveredTools,
       modelTools,
       mediaRead,
-      single,
+      single: ceiling,
       imageReference,
       revisionChoice,
       limit,
@@ -894,12 +915,18 @@ export async function openRunTools(options: RunToolOptions) {
       evidence,
       hasCanvasMcpTools,
       linkCanvasText: !!textTarget,
+      studioDraftTitle: textTarget ? draftTitle : undefined,
       get linkCanvasImage() {
         return mayLink();
       },
       async previousCanvasReference() {
         if (!linkedCanvas || !followup || !options.loadParentScene) return;
-        return previousCanvasPin(await options.loadParentScene(), linkedCanvas);
+        const parent = await options.loadParentScene();
+        const pin = previousCanvasPin(parent?.scene, linkedCanvas);
+        if (!pin || !parent?.requote || followup !== 'verbatim') return pin;
+        const draft = canvasRequote(pin, parent.requote);
+        requoteNode = draft.image;
+        return draft.pin;
       },
       get verbatimPrompt() {
         return followup === 'verbatim' && !!referencedText;
@@ -907,7 +934,10 @@ export async function openRunTools(options: RunToolOptions) {
       bindCanvasPrompt(pin: unknown, nodes: unknown) {
         if (!linkedCanvas || (!hasCanvasReferences && !followup)) return;
         const reference = canvasPromptReference(pin, nodes);
-        if (reference?.canvasId === linkedCanvas) referencedText = reference;
+        if (reference?.canvasId === linkedCanvas)
+          referencedText = requoteNode
+            ? {...reference, requoteNode}
+            : reference;
         return !!referencedText;
       },
       forSkill,
@@ -920,6 +950,7 @@ export async function openRunTools(options: RunToolOptions) {
               originalText:
                 followup === 'verbatim' ? referencedText?.text : undefined,
               frame:
+                linkedFrame ??
                 single ??
                 requestedImageFrame(
                   options.goal ?? '',

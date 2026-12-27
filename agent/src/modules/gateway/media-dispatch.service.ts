@@ -9,6 +9,7 @@ import type {
   GatewayMediaRequest,
 } from './gateway.types.js';
 import {runGatewayMedia} from './media-gateway.service.js';
+import {ImageResponseError} from './image-gateway.service.js';
 import type {RouteSelectorService} from './route-selector.service.js';
 
 // Only the process which claimed the order may issue this proof. Duplicate
@@ -235,6 +236,13 @@ async function submitMediaOrder(
       dispatchStatus: uncertain ? 'unknown' : 'failed',
       settlementStatus: uncertain ? 'reconciliation_required' : 'pending',
       errorCode: uncertain ? 'provider_result_unknown' : 'media_not_sent',
+      // Diagnostic identity is not a billing receipt or a retriable task ID.
+      ...(uncertain && !bound.video && error instanceof ImageResponseError
+        ? {
+            finishReason: error.reason,
+            ...(error.requestId ? {providerRequestId: error.requestId} : {}),
+          }
+        : {}),
       terminalDispatch: true,
     });
     if (!uncertain) throw new MediaNotSent();

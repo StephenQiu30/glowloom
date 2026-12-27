@@ -1,14 +1,48 @@
 import {z} from 'zod';
 import type {GatewayMediaRequest} from './gateway.types.js';
 
+// Only fixed protocol categories may reach the attempt ledger. Never carry
+// through a provider's free-text error, response body, prompt or credentials.
+const imageFailure = z.object({
+  error: z.object({
+    code: z.enum([
+      'insufficient_quota',
+      'billing_hard_limit_reached',
+      'rate_limit_exceeded',
+      'invalid_api_key',
+      'model_not_found',
+      'insufficient_permissions',
+      'content_policy_violation',
+      'moderation_blocked',
+      'invalid_request_error',
+    ]),
+  }),
+});
+
 export class ImageResponseError extends Error {
   readonly requestId?: string;
+  readonly reason: string;
   constructor(
     readonly status: number,
     id: string | null,
+    category?:
+      z.infer<typeof imageFailure>['error']['code'] | 'invalid_receipt',
   ) {
     super('Missing usable image receipt');
-    if (id && /^[a-zA-Z0-9_-]{1,128}$/.test(id)) this.requestId = id;
+    this.reason = 'http_' + status + (category ? ':' + category : '');
+    if (id && /^(?!sk-)[a-zA-Z0-9_-]{1,128}$/i.test(id)) this.requestId = id;
+  }
+}
+
+async function failureCategory(response: Response) {
+  if (!response.body) return;
+  try {
+    const bytes = await readReceipt(response.body, 16 << 10);
+    return imageFailure.safeParse(JSON.parse(bytes.toString('utf8'))).data
+      ?.error.code;
+  } catch {
+    // Preserve status and request ID even on an interrupted/non-JSON reply.
+    return;
   }
 }
 
@@ -64,7 +98,7 @@ export async function runGatewayImage(
     GatewayMediaRequest,
     'adapter' | 'base_url' | 'api_key' | 'payload' | 'timeout_ms'
   > &
-    Partial<Pick<GatewayMediaRequest, 'request_id'>>,
+    Partial<Pick<GatewayMediaRequest, 'request_id' | 'dispatch'>>,
   controlled: typeof fetch,
   signal: AbortSignal,
 ) {
@@ -92,7 +126,12 @@ export async function runGatewayImage(
     'content-type': 'application/json',
     Authorization: `Bearer ${request.api_key}`,
   };
-  if (adapter === 'volcengine_ark' && request.request_id) {
+  if (
+    request.request_id &&
+    (adapter === 'volcengine_ark' ||
+      (adapter === 'openai' &&
+        request.dispatch?.attempt_id === request.request_id))
+  ) {
     headers['X-Client-Request-Id'] = z.uuid().parse(request.request_id);
   }
   const response = await controlled(baseURL + path, {
@@ -101,29 +140,31 @@ export async function runGatewayImage(
     body: JSON.stringify(body),
     signal,
   });
-  const responseError = new ImageResponseError(
-    response.status,
-    response.headers.get('x-request-id') ?? response.headers.get('x-tt-logid'),
-  );
-  if (!response.ok || !response.body) {
-    await response.body?.cancel();
-    throw responseError;
-  }
-  const receipt = await readReceipt(response.body, 64 << 20);
   const requestId =
     response.headers.get('x-request-id') ??
     response.headers.get('x-tt-logid') ??
     '';
-  const parsed = imageReceiptSchema.safeParse(
-    JSON.parse(receipt.toString('utf8')),
-  );
-  if (
-    !parsed.success ||
-    parsed.data.data.some(item => !item.b64_json && !item.url)
-  ) {
-    throw responseError;
+  const safeId = requestId === request.api_key ? null : requestId;
+  if (!response.ok) {
+    throw new ImageResponseError(
+      response.status,
+      safeId,
+      await failureCategory(response),
+    );
   }
-  return {receipt, requestId};
+  if (response.body) {
+    try {
+      const receipt = await readReceipt(response.body, 64 << 20);
+      const parsed = imageReceiptSchema.parse(
+        JSON.parse(receipt.toString('utf8')),
+      );
+      if (parsed.data.every(item => item.b64_json || item.url))
+        return {receipt, requestId: safeId ?? ''};
+    } catch {
+      // A truncated body is not proof that the generation failed.
+    }
+  }
+  throw new ImageResponseError(response.status, safeId, 'invalid_receipt');
 }
 
 export async function readReceipt(

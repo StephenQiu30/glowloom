@@ -2,7 +2,7 @@ import {z} from 'zod';
 import {canvasDraftLengthHint} from '../tool-calling/media-turn.policy.js';
 import {executable} from './result-reference.helper.js';
 
-const text = z.strictObject({
+export const canvasTextDraft = z.strictObject({
   title: z.string().trim().min(1).max(128),
   text: z.string().trim().min(1).max(10000),
 });
@@ -42,7 +42,7 @@ export function canvasTextPlanner(
         additionalProperties: false,
       },
       async execute(input: unknown, context?: unknown) {
-        const node = text.parse(input);
+        const node = canvasTextDraft.parse(input);
         if (
           started ||
           !z.object({confirmScene: z.function()}).safeParse(context).success

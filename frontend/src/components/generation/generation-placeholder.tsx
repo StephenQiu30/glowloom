@@ -41,6 +41,7 @@ export function GenerationStatusIcon({
       waiting={
         !!task &&
         (generationQueued(task) ||
+          task.status === "unknown" ||
           (task.status === "completed" && !!waitingFor))
       }
     />
@@ -70,6 +71,19 @@ export function GenerationPlaceholder({
     inline ||
     (task?.status === "completed" && !!waitingFor) ||
     (!running && task !== null && task?.status !== "completed");
+  if (task?.status === "unknown") {
+    return (
+      <div
+        role="status"
+        className={cn(
+          "pointer-events-none grid overflow-hidden rounded-[inherit]",
+          inline ? "max-w-full" : "size-full place-items-center bg-muted",
+        )}
+      >
+        <GenerationStatusBadge task={task} />
+      </div>
+    );
+  }
   return (
     <ObservableProgress
       value={null}

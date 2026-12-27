@@ -600,6 +600,58 @@ func TestLostQuiescedGrantReplyRebindsOriginalContinuationToRegisteredNewOwner(t
 	}
 }
 
+func TestApprovalDeliveryPrefersAcceptingInstanceAndRecovers(t *testing.T) {
+	for _, scenario := range []string{"local", "restart"} {
+		t.Run(scenario, func(t *testing.T) {
+			s, a, g := fixture(t)
+			peer := agentwire.NewBusinessStore(agentBusinessDB(t), func(*gorm.DB) app.ControlAccess { return access{} }, time.Now)
+			s.WithProposalValidator(func(*gorm.DB) app.DecisionValidator { return proposalCheck{} })
+			candidate := []byte(`{"operation_id":"` + uuid.NewString() + `","node_id":"` + uuid.NewString() + `","quote_micros":10}`)
+			p, err := s.Propose(t.Context(), domain.ProposalInput{Grant: g, RequestID: uuid.New(), CandidateHash: domain.Hash(candidate), CanvasRevision: 3, PriceVersion: "fixture-price", BudgetMicros: 10, Candidate: candidate})
+			if err != nil {
+				t.Fatal(err)
+			}
+			in := domain.DecisionInput{RequestID: uuid.New(), Action: "approve", ProposalID: p.ProposalID, CandidateHash: p.CandidateHash, ExpectedAuthorizationRevision: p.AuthorizationRevision}
+			d, err := s.Decide(t.Context(), app.Principal(a.Scope), a.Scope.ProjectID, a.RootRunID, in)
+			if err != nil {
+				t.Fatal(err)
+			}
+			now := time.Now()
+			if _, ok, err := peer.ClaimDecision(t.Context(), now); err != nil || ok {
+				t.Fatal("another release claimed the brand-new approval", err)
+			}
+			if scenario == "restart" {
+				takeover, ok, err := peer.ClaimDecision(t.Context(), now.Add(6*time.Second))
+				if err != nil || !ok || takeover.DecisionID != d.DecisionID || takeover.Attempt != 1 {
+					t.Fatal("orphaned approval was not recovered", err)
+				}
+				if _, ok, err := s.ClaimDecision(t.Context(), now.Add(7*time.Second)); err != nil || ok {
+					t.Fatal("stale local signal bypassed an active lease", err)
+				}
+				return
+			}
+			claim, ok, err := s.ClaimDecision(t.Context(), now)
+			if err != nil || !ok || claim.DecisionID != d.DecisionID || claim.Attempt != 1 {
+				t.Fatal("no initial local claim", err)
+			}
+			if err := s.RetryDecision(t.Context(), claim, now.Add(2*time.Second)); err != nil {
+				t.Fatal(err)
+			}
+			replay, err := s.Decide(t.Context(), app.Principal(a.Scope), a.Scope.ProjectID, a.RootRunID, in)
+			if err != nil || replay.DecisionID != d.DecisionID {
+				t.Fatal("decision replay", err)
+			}
+			if _, ok, err := s.ClaimDecision(t.Context(), now.Add(time.Second)); err != nil || ok {
+				t.Fatal("decision replay bypassed retry time", err)
+			}
+			recovered, ok, err := peer.ClaimDecision(t.Context(), now.Add(3*time.Second))
+			if err != nil || !ok || recovered.DecisionID != d.DecisionID || recovered.Attempt != 2 {
+				t.Fatal("retry did not retain original decision", err)
+			}
+		})
+	}
+}
+
 func TestDecisionLeaseRejectsStaleRetry(t *testing.T) {
 	s, a, _ := fixture(t)
 	d := decide(t, s, a, "pause", 1)

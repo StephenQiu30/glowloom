@@ -1752,6 +1752,113 @@ it("对话里首图不可用时保留原始第二张的编号", async () => {
   expect(screen.queryByText("第 1 张")).toBeNull();
 });
 
+it("在对话里只核对原单，不重新报价、取回或发起生成", async () => {
+  api.get.mockResolvedValue({
+    id,
+    project_id: project.id,
+    status: "unknown",
+    capability: "image.generate",
+    inputs: [],
+    outputs: [],
+  });
+  render(
+    <TaskDetail id={id} projectID={project.id} presentation="conversation" />,
+  );
+  await screen.findByText("结果待核对，请勿重复提交");
+  const reads = api.get.mock.calls.length;
+  fireEvent.click(screen.getByRole("button", { name: "重新查询" }));
+  await waitFor(() => expect(api.get.mock.calls.length).toBeGreaterThan(reads));
+  expect(api.get.mock.calls.at(-1)?.[0]).toEqual({
+    id,
+    project_id: project.id,
+  });
+  for (const action of [api.quote, api.confirm, api.recover])
+    expect(action).not.toHaveBeenCalled();
+});
+it.each([0, 503, 403, 404, 429])(
+  "任务卡查单中断（%s），自动核对限于原任务的短时断线",
+  async (status) => {
+    jest.useFakeTimers();
+    try {
+      const temporary = [0, 503].includes(status);
+      const result = {
+        id,
+        project_id: project.id,
+        status: "unknown",
+        capability: "image.generate",
+        inputs: [],
+        outputs: [],
+      };
+      api.get
+        .mockResolvedValueOnce(result)
+        .mockRejectedValue(new RequestError("request_unconfirmed", status));
+      const { unmount } = render(
+        <TaskDetail
+          id={id}
+          projectID={project.id}
+          presentation="conversation"
+        />,
+      );
+      await act(() => jest.advanceTimersByTimeAsync(0));
+      expect(screen.getByText("结果待核对，请勿重复提交")).toBeTruthy();
+      await act(() => jest.advanceTimersByTimeAsync(3000));
+      expect(api.get).toHaveBeenCalledTimes(2);
+      expect(!!screen.queryByText("暂时无法查询原任务，请勿重复提交")).toBe(
+        temporary,
+      );
+      expect(screen.queryByText(/重试原请求/)).toBeNull();
+      await act(() => jest.advanceTimersByTimeAsync(30000));
+      expect(api.get).toHaveBeenCalledTimes(temporary ? 3 : 2);
+      if (temporary) {
+        api.get.mockResolvedValue(result);
+        fireEvent.click(screen.getByRole("button", { name: "重新查询" }));
+        await act(() => jest.advanceTimersByTimeAsync(0));
+        expect(screen.getByText("结果待核对，请勿重复提交")).toBeTruthy();
+        expect(api.get.mock.calls.at(-1)?.[0]).toEqual({
+          id,
+          project_id: project.id,
+        });
+      }
+      for (const action of [api.quote, api.confirm, api.recover])
+        expect(action).not.toHaveBeenCalled();
+      unmount();
+    } finally {
+      jest.useRealTimers();
+    }
+  },
+);
+
+it("查单中断后用户先查到原单，取消预定的补查", async () => {
+  jest.useFakeTimers();
+  try {
+    const result = {
+      id,
+      project_id: project.id,
+      status: "unknown",
+      capability: "image.generate",
+      inputs: [],
+      outputs: [],
+    };
+    api.get
+      .mockResolvedValueOnce(result)
+      .mockRejectedValueOnce(new RequestError("request_unconfirmed"))
+      .mockResolvedValue({ ...result, status: "cancelled" });
+    const { unmount } = render(
+      <TaskDetail id={id} projectID={project.id} presentation="conversation" />,
+    );
+    await act(() => jest.advanceTimersByTimeAsync(0));
+    await act(() => jest.advanceTimersByTimeAsync(3000));
+    expect(screen.getByText("暂时无法查询原任务，请勿重复提交")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "重新查询" }));
+    await act(() => jest.advanceTimersByTimeAsync(30000));
+    expect(screen.queryByText(/请勿重复提交/)).toBeNull();
+    expect(api.get).toHaveBeenCalledTimes(3);
+    expect(api.confirm).not.toHaveBeenCalled();
+    unmount();
+  } finally {
+    jest.useRealTimers();
+  }
+});
 it("文字结果采用等待画布保存并在失败时保留结果供重试", async () => {
   api.get.mockResolvedValue({
     id,

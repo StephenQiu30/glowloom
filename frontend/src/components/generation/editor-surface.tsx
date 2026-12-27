@@ -25,6 +25,13 @@ export function useEditorSurface(
           : schemaProps?.attributes),
         ...attributes,
         "data-creation-editor": variant,
+        // :only-child ignores text nodes. A single hard break between two
+        // lines must not make a filled prompt look like an empty paragraph.
+        "data-editor-empty": String(
+          state.doc.childCount === 1 &&
+            state.doc.firstChild?.type.name === "paragraph" &&
+            state.doc.firstChild.content.size === 0,
+        ),
       }),
     }),
     [attributes, schemaProps, variant],

@@ -81,10 +81,11 @@ services:
           "CMD",
           "node",
           "-e",
-          "fetch('http://127.0.0.1:4401/readyz').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))",
+          "require('node:http').get('http://127.0.0.1:4401/readyz', {agent:false}, r=>{r.resume();if(r.statusCode!==200)process.exitCode=1}).on('error',()=>process.exit(1))",
         ]
       interval: 10s
-      timeout: 3s
+      start_period: 60s
+      timeout: 10s
       retries: 3
     mem_limit: 1g
     cpus: 1

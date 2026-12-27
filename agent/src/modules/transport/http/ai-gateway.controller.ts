@@ -2,7 +2,6 @@ import {
   Body,
   Controller,
   HttpCode,
-  Logger,
   Optional,
   Post,
   Req,
@@ -18,6 +17,7 @@ import {AgentHttpExceptionFilter} from '../../../common/errors/http-exception.fi
 import {ServiceAuthGuard} from '../../../common/guards/service-auth.guard.js';
 import {TraceContextInterceptor} from '../../../common/interceptors/trace-context.interceptor.js';
 import {HttpClientService} from '../../../infrastructure/http/http-client.service.js';
+import {createAgentLogger} from '../../../infrastructure/observability/agent-logger.factory.js';
 import {GatewayDispatchRepository} from '../../gateway/gateway-dispatch.repository.js';
 import {GatewayOrchestratorService} from '../../gateway/gateway-orchestrator.service.js';
 import type {
@@ -222,6 +222,9 @@ function buildTextInput(
 @UseInterceptors(TraceContextInterceptor)
 @UseFilters(AgentHttpExceptionFilter)
 export class AiGatewayHttpController {
+  // The service disables Nest's default console logger. Keep technical
+  // diagnostics in the redacting application logger and the attempt ledger.
+  private readonly receiptLogger = createAgentLogger('warn');
   constructor(
     @Optional() private readonly orchestrator?: GatewayOrchestratorService,
     @Optional() private readonly http?: HttpClientService,
@@ -494,11 +497,11 @@ export class AiGatewayHttpController {
       return reply.send(receipt);
     } catch (error: unknown) {
       if (error instanceof ImageResponseError) {
-        Logger.warn({
+        this.receiptLogger.warn({
           event: 'image_receipt_unavailable',
           status: error.status,
-          providerRequestId: error.requestId,
-          attemptId: mediaReq.dispatch?.attempt_id,
+          reason: error.reason,
+          attemptId: z.uuid().safeParse(mediaReq.dispatch?.attempt_id).data,
         });
       }
       if (error instanceof MediaNotSent) {

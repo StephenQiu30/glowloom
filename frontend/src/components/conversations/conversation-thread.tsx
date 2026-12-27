@@ -1,5 +1,6 @@
 "use client";
 import { conversationTimeline } from "./conversation-timeline";
+import { StudioDraftText } from "./studio-reply";
 import {
   noFilter,
   filterLabel,
@@ -74,6 +75,7 @@ import {
 } from "@/components/generation/contracts";
 import type { ConversationController } from "./use-conversation";
 import {
+  draftText,
   evidenceHidden,
   terminalStatuses,
   isApprovalOutcomeUnknown,
@@ -110,7 +112,7 @@ function failureNotice(code: unknown) {
     case "agent_budget_exceeded":
       return "未提交生成，请核对报价后重试。";
     case "operation_not_admitted":
-      return "当前生成服务容量不足，本次清单未派单、未扣费。请稍后重新报价。";
+      return "本次生成未派单，未扣除生成积分。请核对方案后重新报价。";
     case "project_memory_changed":
       return "项目约定已变更。请新建会话，按当前约定继续创作。";
     case "project_evidence_changed":
@@ -258,7 +260,7 @@ export function ConversationThread({
     if (pending.scene) return prepareScene(pending.scene);
     if (document.activeElement === pending.trigger) focusQuote();
   }, [c.quote]);
-  return (
+  const thread = (
     <MessageScrollerProvider autoScroll defaultScrollPosition="end">
       {search && (
         <div className="mx-auto flex w-full max-w-[var(--conversation-column,100%)] flex-wrap items-center gap-2 py-1 text-xs text-muted-foreground">
@@ -470,7 +472,7 @@ export function ConversationThread({
                 s.events?.findLast(
                   (event) => event.event_type === "run.cancelled",
                 )?.payload.action === "stop";
-              const status =
+              const runLabel =
                 unknownApproval || needsReconciliation
                   ? "原任务提交结果待核对"
                   : latest && c.stopping
@@ -508,6 +510,14 @@ export function ConversationThread({
               );
               const completedOperationIds =
                 approvedOrder ?? readCompletedOperationIds(completedPayload);
+              // The Agent has submitted the order. Only its task card knows
+              // whether the provider actually delivered a result.
+              const status =
+                drama &&
+                runLabel === runStatusLabels.completed &&
+                completedOperationIds.length
+                  ? "已提交生成任务"
+                  : runLabel;
               const targets = readTurnaroundTargets(
                 s.manifest?.character_turnaround,
               );
@@ -882,7 +892,8 @@ export function ConversationThread({
                           return null;
                         const allowDraft =
                           writable &&
-                          latest &&
+                          canEditDraft &&
+                          (latest || drama) &&
                           completed &&
                           c.canStartSubmission &&
                           !s.history_incomplete &&
@@ -894,7 +905,7 @@ export function ConversationThread({
                         const canSplit =
                           script &&
                           allowDraft &&
-                          canEditDraft &&
+                          latest &&
                           c.canvasMentions?.synced &&
                           !c.quote &&
                           !c.quotePending &&
@@ -1247,6 +1258,11 @@ export function ConversationThread({
         <MessageScrollerButton className="pointer-coarse:size-11" />
       </MessageScroller>
     </MessageScrollerProvider>
+  );
+  return (
+    <StudioDraftText value={canEditDraft && c.draft ? draftText(c.draft) : ""}>
+      {thread}
+    </StudioDraftText>
   );
 }
 

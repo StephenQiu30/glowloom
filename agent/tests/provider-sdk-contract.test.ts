@@ -90,6 +90,46 @@ describe('pi-ai & direct media gateway contracts with stubbed transport', () => 
     },
   );
 
+  it.each([
+    [
+      429,
+      '{"error":{"code":"insufficient_quota","message":"secret details"}}',
+      'req_123',
+      'http_429:insufficient_quota',
+    ],
+    [
+      403,
+      '{"error":{"type":"secret","code":"secret"}}',
+      'sk-secret',
+      'http_403',
+    ],
+    [500, 'oops secret', 'bad id', 'http_500'],
+    [200, 'not JSON, secret', 'req_123', 'http_200:invalid_receipt'],
+    [400, 'x'.repeat(17000), 'req_123', 'http_400'],
+  ] as const)(
+    'retains only safe receipt diagnostics for image HTTP %s',
+    async (status, body, reference, reason) => {
+      const error = await runGatewayImage(
+        {
+          adapter: 'openai',
+          base_url: 'https://api.openai.com/v1',
+          api_key: 'sk-secret',
+          payload: Buffer.from(
+            JSON.stringify({model: 'image', prompt: 'private'}),
+          ),
+          timeout_ms: 1000,
+        },
+        async () =>
+          new Response(body, {status, headers: {'x-request-id': reference}}),
+        new AbortController().signal,
+      ).catch((e: unknown) => e);
+      expect(error).toMatchObject({status, reason});
+      expect(JSON.stringify(error)).not.toMatch(/private|secret/);
+      if (reference === 'req_123')
+        expect(error).toMatchObject({requestId: reference});
+      else expect(error).not.toHaveProperty('requestId', reference);
+    },
+  );
   it('decodes OpenAI Images receipt directly via controlled fetch', async () => {
     const out = await runGatewayImage(
       {

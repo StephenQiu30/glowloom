@@ -23,6 +23,7 @@ type controlDecisionInsertRow struct {
 	AuthorizationRevision int64            `gorm:"column:authorization_revision"`
 	Action                string           `gorm:"column:action"`
 	Body                  platformdb.JSONB `gorm:"column:body"`
+	NextAttemptAt         *time.Time       `gorm:"column:next_attempt_at;default:(-)"`
 }
 
 func (controlDecisionInsertRow) TableName() string {
@@ -49,6 +50,7 @@ func (s *Store) Decide(ctx context.Context, actor identity.Principal, pid, rid u
 		return domain.Decision{}, err
 	}
 	var d domain.Decision
+	var newApproval bool
 	hash := domain.ContentHash(in)
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		a, err := s.load(tx, rid)
@@ -100,6 +102,14 @@ func (s *Store) Decide(ctx context.Context, actor identity.Principal, pid, rid u
 			Action:                in.Action,
 			Body:                  platformdb.JSONB(body),
 		}
+		// Another API process may still target an Agent release that cannot
+		// verify this version of the signed quote. Give this API the first
+		// delivery window. The outbox remains recoverable if this process exits.
+		if in.Action == "approve" {
+			fallback := s.now().Add(5 * time.Second)
+			record.NextAttemptAt = &fallback
+			newApproval = true
+		}
 		if err = tx.Create(&record).Error; err != nil {
 			return err
 		}
@@ -112,6 +122,13 @@ func (s *Store) Decide(ctx context.Context, actor identity.Principal, pid, rid u
 				"current_decision_id":    d.DecisionID,
 			}).Error
 	})
+	if err == nil && newApproval {
+		// Only committed IDs are hints. A full buffer falls back to polling.
+		select {
+		case s.localApprovals <- d.DecisionID:
+		default:
+		}
+	}
 	return d, err
 }
 
@@ -313,6 +330,17 @@ func (s *Store) Acknowledge(ctx context.Context, rid uuid.UUID, in domain.Applie
 
 // ClaimDecision claims one due control decision for delivery.
 func (s *Store) ClaimDecision(ctx context.Context, now time.Time) (app.DecisionClaim, bool, error) {
+	select {
+	case id := <-s.localApprovals:
+		if d, ok, err := s.claimDecision(ctx, now, id); err != nil || ok {
+			return d, ok, err
+		}
+	default:
+	}
+	return s.claimDecision(ctx, now, uuid.Nil)
+}
+
+func (s *Store) claimDecision(ctx context.Context, now time.Time, local uuid.UUID) (app.DecisionClaim, bool, error) {
 	var d app.DecisionClaim
 	found := false
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
@@ -322,9 +350,14 @@ func (s *Store) ClaimDecision(ctx context.Context, now time.Time) (app.DecisionC
 			Attempts   int
 			Body       []byte
 		}
-		q := tx.Table("agent_business.control_decision").
-			Select("decision_id, root_run_id, attempts, body").
-			Where("(delivery_state = 'pending' AND next_attempt_at <= ?) OR (delivery_state = 'leased' AND lease_until <= ?)", now, now).
+		due := tx.Table("agent_business.control_decision")
+		if local != uuid.Nil {
+			// Never override an existing lease, a later retry or a final receipt.
+			due = due.Where("decision_id = ? AND action = 'approve' AND delivery_state = 'pending' AND attempts = 0", local)
+		} else {
+			due = due.Where("(delivery_state = 'pending' AND next_attempt_at <= ?) OR (delivery_state = 'leased' AND lease_until <= ?)", now, now)
+		}
+		q := due.Select("decision_id, root_run_id, attempts, body").
 			Order("next_attempt_at, decision_id").
 			Limit(1).
 			Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"}).

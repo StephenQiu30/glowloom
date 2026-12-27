@@ -10,6 +10,18 @@ jest.doMock("@/api/scriptOccurrence", () => ({ queryScriptOccurrences: book }));
 const { StudioProgress } =
   require("@/components/conversations/studio-progress") as typeof import("@/components/conversations/studio-progress");
 afterEach(cleanup);
+it("对账中的原单不计作待确认的新方案，也不提示再次批准", async () => {
+  head.mockResolvedValue({ state: { project_id: "orders" } });
+  tasks.mockResolvedValue({
+    items: ["unknown", "manual", "reconciling"].map((status) => ({
+      status,
+      project_id: "orders",
+    })),
+  });
+  render(<StudioProgress pid="orders" active owner="user" />);
+  await screen.findByText(/3 待核对/);
+  expect(screen.queryByText(/待确认|进行中/)).toBeNull();
+});
 it("展示当前画布制作和全剧覆盖，切换项目不复用旧状态", async () => {
   head.mockResolvedValue({
     state: { project_id: "p", adopted_version_id: "v" },

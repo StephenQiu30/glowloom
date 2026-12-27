@@ -20,6 +20,7 @@ export function mediaPlanningContext(
   producing = false,
   characterSheet: boolean | number = false,
   linkCanvasImage: boolean | 'verbatim' = false,
+  hostPlanning = false,
 ): string {
   if (read === 'pause')
     return '本轮停止提出新的操作。已提交的任务需要在原任务卡核实状态和可用控制，未收到取消回执不得声称已取消或已退款。';
@@ -40,6 +41,17 @@ export function mediaPlanningContext(
     ? '本轮创作者的媒体设置（未指定的字段由你选择）：' + JSON.stringify(choices)
     : '';
   const tools = new Set(toolNames.map(name => name.replace(/^glowloom_/, '')));
+  if (linkCanvasImage && hostPlanning) {
+    return [
+      selected,
+      '只返回本轮制作参数的 JSON 对象。按项目目录选值，不添加说明、代码围栏或执行状态。',
+      linkCanvasImage === 'verbatim'
+        ? '画面描述已绑定。只填 model_key 和 params，不返回 prompt。'
+        : '填写 model_key、params 和完整的画面描述 prompt。',
+    ]
+      .filter(Boolean)
+      .join('\n');
+  }
   if (typeof characterSheet === 'number' && characterSheet > 1) {
     if (
       ![

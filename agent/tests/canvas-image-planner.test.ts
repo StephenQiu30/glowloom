@@ -1,7 +1,11 @@
 import {expect, it, jest} from '@jest/globals';
 import {randomUUID} from 'node:crypto';
 import {canvasImagePlanner} from '../src/modules/mcp/canvas-image-planner.helper.js';
-import {executable} from '../src/modules/mcp/result-reference.helper.js';
+import {requestedImageFrame} from '../src/modules/tool-calling/media-turn.policy.js';
+import {
+  bindSingleImage,
+  executable,
+} from '../src/modules/mcp/result-reference.helper.js';
 
 const model = {
   Key: 'portrait',
@@ -32,7 +36,7 @@ const response = (Models: unknown) => ({
     },
   ],
 });
-function setup(originalText?: string, ratio?: string) {
+function setup(originalText?: string, ratio?: string, goal?: string) {
   const controller = new AbortController();
   const execute = jest
     .fn<(input: unknown, context?: unknown) => Promise<unknown>>()
@@ -64,13 +68,131 @@ function setup(originalText?: string, ratio?: string) {
     },
     randomUUID(),
     controller.signal,
-    {originalText, frame: ratio ? {ratio} : {}},
+    {
+      originalText,
+      frame: goal
+        ? requestedImageFrame(goal, undefined, true)
+        : ratio
+          ? {ratio}
+          : {},
+    },
   );
   const read = tools.glowloom_catalog_models,
     quote = tools.glowloom_operation_quote;
   if (!executable(read) || !executable(quote)) throw new Error('missing tools');
   return {controller, execute, propose, read, quote, tools};
 }
+const sizes = {
+  ...model,
+  CurrentVersion: {
+    ParamSchema: [
+      {
+        field: 'size',
+        type: 'string',
+        enum: ['1024x1024', '1536x1024', '1024x1536'],
+      },
+      {field: 'quality', type: 'string', enum: ['low', 'medium']},
+    ],
+  },
+};
+it.each([
+  ['生成一张竖版定妆照', '1024x1536'],
+  ['拍一张横版照片', '1536x1024'],
+])(
+  'keeps an orientation separate from an exact ratio for %s',
+  async (goal, size) => {
+    const {execute, read, quote, propose} = setup(undefined, undefined, goal);
+    execute.mockResolvedValue(response([sizes]));
+    expect(await read.execute({}, {})).toMatchObject({
+      models: [{params: {size}}],
+    });
+    await quote.execute({...request, params: {}}, linked);
+    expect(propose).toHaveBeenCalledWith(
+      expect.objectContaining({params: {size}}),
+      linked,
+    );
+  },
+);
+it('still constrains an explicit frame or a pinned ratio', () => {
+  expect(
+    requestedImageFrame('请给她拍一张竖版9:16定妆照', undefined, true),
+  ).toEqual({ratio: '9:16'});
+  expect(
+    requestedImageFrame(
+      '请给她生成一张竖图',
+      {image: {params: {ratio: '2:3'}}},
+      true,
+    ),
+  ).toEqual({ratio: '2:3'});
+  expect(
+    requestedImageFrame(
+      '请给她生成一张横图',
+      {image: {params: {ratio: '2:3'}}},
+      true,
+    ),
+  ).toEqual({conflict: true});
+});
+it('binds an exact portrait size from the live catalog and keeps the author text private', async () => {
+  const {execute, read, quote, propose} = setup('上轮正文', '2:3');
+  execute.mockResolvedValue(response([sizes]));
+  expect(await read.execute({}, {})).toEqual({
+    models: [
+      {
+        model_key: model.Key,
+        params: {size: '1024x1536', quality: ['low', 'medium']},
+      },
+    ],
+  });
+  for (const params of [
+    {size: '1536x1024'},
+    {ratio: '2:3'},
+    {size: '2048x3072'},
+    {size: '1024x1536', aspect_ratio: '2:3'},
+  ]) {
+    await expect(
+      quote.execute({model_key: model.Key, params}, linked),
+    ).rejects.toThrow();
+  }
+  expect(propose).not.toHaveBeenCalled();
+  await quote.execute(
+    {model_key: model.Key, params: {quality: 'medium'}},
+    linked,
+  );
+  expect(propose).toHaveBeenCalledWith(
+    expect.objectContaining({
+      prompt: '上轮正文',
+      output_count: 1,
+      params: {size: '1024x1536', quality: 'medium'},
+    }),
+    linked,
+  );
+});
+it('never substitutes a nearby size for an explicit ratio or trusts conflicting dimensions', async () => {
+  const {execute, read} = setup(undefined, '9:16');
+  execute.mockResolvedValue(response([sizes]));
+  expect(await read.execute({}, {})).toEqual({models: []});
+  const charge = jest.fn(async () => ({}));
+  const {operation_quote} = bindSingleImage(
+    {operation_quote: {execute: charge}},
+    {ratio: '2:3'},
+  );
+  if (!executable(operation_quote)) throw new Error('missing quote');
+  for (const params of [
+    {size: '1536x1024'},
+    {ratio: '2:3', size: '1536x1024'},
+    {size: '2x3garbage'},
+  ]) {
+    await expect(
+      operation_quote.execute({...selection, params}, {}),
+    ).rejects.toThrow();
+  }
+  expect(charge).not.toHaveBeenCalled();
+  await operation_quote.execute(
+    {...selection, params: {size: '1024x1536'}},
+    {},
+  );
+  expect(charge).toHaveBeenCalledTimes(1);
+});
 it('exposes only the compact quote tools and authorized context reads, keeping scene writes and approval private', () => {
   expect(Object.keys(setup().tools).sort()).toEqual([
     'glowloom_catalog_models',

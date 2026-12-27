@@ -1,4 +1,6 @@
 import {randomUUID} from 'node:crypto';
+import {prepareStudioCanvas} from '../src/modules/agent/studio-canvas.helper.js';
+import {RunLoopBudget} from '../src/modules/pi/run-loop-budget.service.js';
 import {
   pinSkill,
   pinnedToolScope,
@@ -488,6 +490,157 @@ it.each([
   },
 );
 
+it.each([
+  '帮女主写一份定妆稿，突出手里的老船票。先不出图。',
+  '年代：九十年代\n物件：铜钥匙\n就按这个方向，给她写一份人物小传。',
+  '定妆稿选项：气质如何？\n她的年代？：九十年代\n这一幕的物件：车票\n就按这些选择，帮她写一份定妆稿，先不出图。',
+  '她会怎样选择？\n年代：九十年代\n物件：车票\n请写一份定妆稿。',
+  '把这些选择整理成一份场景设定稿，暂时不要生图。',
+  '女主随身藏的旧案物件\n藏物：一把旧铜钥匙\n她的穿着气质\n穿着气质：袖口磨白\n就按这些选择，给她写一份约 120 字的定妆稿。先不出图。',
+  '按这个方案写好女主角的定妆设计稿，约120字。',
+])(
+  'offers only the authorized text planner for a single finished studio brief: %s',
+  async goal => {
+    const {options} = canvasFixture();
+    const run = await openRunTools({
+      ...options,
+      goal,
+      studio: true,
+      canvasId: randomUUID(),
+    });
+    try {
+      expect(run.linkCanvasText).toBe(true);
+      expect(run.studioDraftTitle).toBe(
+        goal.match(/定妆(?:设计)?稿|人物小传|场景设定稿/u)?.[0],
+      );
+      expect(run.limit).toBe('canvas-draft');
+      expect(Object.keys(run.forProducer('producer')).sort()).toEqual([
+        'canvas_create_scene',
+        'canvas_inspect',
+      ]);
+    } finally {
+      await run.close();
+    }
+  },
+);
+it.each([
+  '先给我几个方向挑一挑，选完再写一份定妆稿。',
+  '如果要写一份人物小传，该怎么做？',
+  '给我写一份定妆稿，但只在聊天里回复',
+  '只给建议，先别写一份定妆稿',
+  '帮我写一份定妆稿，不要同步到画布。',
+  '选项：写一份定妆稿\n风格：复古',
+  '写一份人物小传\n年代：九十年代\n物件：铜钥匙',
+  '年代：九十年代\n物件：铜钥匙\n不要写定妆稿。',
+  '先不写定妆稿。\n年代：九十年代\n物件：铜钥匙\n写一份定妆稿。',
+  '角色说“帮我写一份人物小传”。',
+  '请分别写两份定妆稿',
+  '帮我写一份定妆稿，然后生成一张定妆照',
+  '先不写人物小传，只聊聊她的本领',
+  '教我写一份角色设定稿',
+  '不要帮我写一份角色设定稿',
+])('does not infer a text write for %s', async goal => {
+  const {options} = canvasFixture();
+  for (const studio of [true, false]) {
+    const run = await openRunTools({
+      ...options,
+      goal: studio ? goal : '请写一份人物小传',
+      studio,
+      canvasId: randomUUID(),
+    });
+    try {
+      expect(run.linkCanvasText).toBe(false);
+    } finally {
+      await run.close();
+    }
+  }
+});
+it.each(['给她生成一张竖版定妆照。', '只生成一张竖版照片。'])(
+  'keeps the studio host on the scoped portrait catalog and out of payment for %s',
+  async goal => {
+    const {options, handOff} = canvasFixture();
+    const canvasId = randomUUID();
+    const catalog = jest.fn(async () => ({
+      content: [
+        {
+          type: 'text',
+          text: JSON.stringify({
+            status: 'completed',
+            result: {
+              Models: [
+                {
+                  Key: 'portrait',
+                  Capability: 'image.generate',
+                  available: true,
+                  mode_availability: [{mode: 'text2image', available: true}],
+                  CurrentVersion: {
+                    ParamSchema: [
+                      {
+                        field: 'size',
+                        enum: ['1024x1024', '1024x1536', '1536x1024'],
+                      },
+                    ],
+                  },
+                },
+              ],
+            },
+          }),
+        },
+      ],
+    }));
+    const open = options.manager.openGoSession;
+    const run = await openRunTools({
+      ...options,
+      studio: true,
+      canvasId,
+      goal,
+      config: {...options.config, canvasMcpOrigin: 'http://canvas'},
+      manager: {
+        openGoSession: async (...args) => {
+          const session = await open(...args);
+          return {
+            ...session,
+            tools: {
+              ...session.tools,
+              glowloom_catalog_models: {
+                inputSchema: schema,
+                execute: catalog,
+                mcp: {_meta: {effect: 'read', roles: ['producer']}},
+              },
+            },
+          };
+        },
+      },
+    });
+    try {
+      expect(run.linkCanvasImage).toBe(true);
+      expect(run.hasCanvasMcpTools).toBe(true);
+      const tools = options.policy.filterTools(run.forProducer('producer'), {
+        role: 'producer',
+      });
+      expect(tools).not.toHaveProperty('canvas_create_scene');
+      expect(tools).not.toHaveProperty('glowloom_operation_confirm');
+      expect(tools).not.toHaveProperty('glowloom_operation_propose');
+      const plan = await prepareStudioCanvas({
+        runId: options.identity.runId,
+        canvasId,
+        kind: 'image',
+        signal: options.signal,
+        budget: new RunLoopBudget(1, 2),
+        tools,
+        publish: jest.fn(),
+      });
+      expect(plan).toMatchObject({
+        instructions: expect.stringContaining('1024x1536'),
+      });
+      expect(JSON.stringify(plan)).not.toContain('1536x1024');
+      expect(catalog).toHaveBeenCalledTimes(1);
+      expect(handOff).not.toHaveBeenCalled();
+    } finally {
+      await run.close();
+    }
+  },
+);
 it('keeps explicitly requested text drafts without exposing purchases', async () => {
   const {options} = canvasFixture();
   const run = await openRunTools({

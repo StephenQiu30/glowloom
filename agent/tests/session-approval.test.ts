@@ -641,6 +641,66 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
       expect(replay.resumeDirective.feedback).toBe('original');
     });
 
+    it('reserves fresh approvals for the initiating service and recovers abandoned handoffs', async () => {
+      const input = await draft();
+      const owner = randomUUID();
+      const {runId} = await store.admitRun(input, owner, 30_000, async () => ({
+        skills: [],
+        prompts: await team.snapshotPrompts(),
+      }));
+      await store.handOffApproval(
+        runId,
+        owner,
+        {operation_id: randomUUID()},
+        7,
+      );
+      const task = {
+        kind: 'run' as const,
+        subject_id: runId,
+        root_run_id: runId,
+      };
+      expect(await store.pendingApprovalDispatches(100)).not.toContainEqual(
+        task,
+      );
+      expect(await store.claimApprovalDispatch(task)).toBeUndefined();
+
+      const where = {subjectId: runId, kind: task.kind};
+      await db.db.recoveryBackoff.updateMany({
+        where,
+        data: {nextAttemptAt: new Date(0)},
+      });
+      expect(await store.pendingApprovalDispatches(100)).toContainEqual(task);
+      expect(await store.claimApprovalDispatch(task)).toBe(1);
+      expect(await store.claimApprovalDispatch(task)).toBeUndefined();
+      await store.recordApprovalDispatch(task, 1, true);
+    });
+
+    it('admits one inline claim and never skips backoff for its retries', async () => {
+      const input = await draft();
+      const owner = randomUUID();
+      const {runId} = await store.admitRun(input, owner, 30_000, async () => ({
+        skills: [],
+        prompts: await team.snapshotPrompts(),
+      }));
+      await store.handOffApproval(
+        runId,
+        owner,
+        {operation_id: randomUUID()},
+        7,
+      );
+      const task = {
+        kind: 'run' as const,
+        subject_id: runId,
+        root_run_id: runId,
+      };
+      const claim = () => store.claimApprovalDispatch(task, 'initiator');
+      expect((await Promise.all([claim(), claim()])).filter(Boolean)).toEqual([
+        1,
+      ]);
+      await store.recordApprovalDispatch(task, 1, false);
+      expect(await claim()).toBeUndefined();
+    });
+
     it('fences concurrent dispatch and late writes after takeover', async () => {
       const {runId} = await ordinaryRunDecision();
       const task = {

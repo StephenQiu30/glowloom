@@ -105,11 +105,14 @@ export class RunRuntimeRepository {
     return rows[0];
   }
 
-  // Only the accepted branch's direct parent may supply canvas coordinates.
-  // Never reuse a stored prompt or search a different session by node title.
+  // Only the accepted branch's direct parent supplies the text coordinates.
+  // A repeat after a terminal non-admission may also reference its one draft.
+  // Never carry over a prompt, decision, receipt, grant or price.
   async parentCanvasScene(runId: string) {
-    const [row] = await this.db.$queryRaw<Array<{scene: unknown}>>`
-      SELECT finished.payload->'canvas_scene' AS scene
+    const [row] = await this.db.$queryRaw<
+      Array<{scene: unknown; requote: unknown}>
+    >`
+      SELECT finished.payload->'canvas_scene' AS scene, draft.requote
       FROM agent.service_runs current
       JOIN agent.service_sessions s ON s.id=current.session_id AND s.archived_at IS NULL
       JOIN agent.service_run_events anchor ON anchor.run_id=current.id AND anchor.event_type='run.accepted'
@@ -117,6 +120,32 @@ export class RunRuntimeRepository {
         AND previous.session_id=current.session_id AND previous.status='completed'
         AND previous.accepted_revision < current.accepted_revision
       JOIN agent.service_run_events finished ON finished.run_id=previous.id AND finished.event_type='run.completed'
+      LEFT JOIN LATERAL (
+        SELECT jsonb_build_object('staged', applied.payload, 'candidate', offer.payload->'candidate') AS requote
+        FROM agent.service_runs f
+        JOIN agent.service_run_events origin ON origin.run_id=f.id AND origin.event_type='run.accepted'
+          AND origin.payload->>'parent_run_id'=previous.id::text
+        JOIN agent.service_run_events applied ON applied.run_id=f.id AND applied.event_type='canvas.scene.applied'
+        JOIN agent.service_run_events offer ON offer.run_id=f.id AND offer.event_type='approval.required'
+          AND offer.seq>applied.seq
+        JOIN agent.service_run_events consent ON consent.run_id=f.id AND consent.event_type='approval.accepted'
+          AND consent.seq>offer.seq AND consent.payload->>'operation_id'=offer.payload->'candidate'->>'operation_id'
+        JOIN agent.service_run_events failure ON failure.run_id=f.id AND failure.event_type='run.failed'
+          AND failure.seq>consent.seq AND failure.payload->>'code'='operation_not_admitted'
+          AND failure.payload->>'decision_id'=consent.payload->>'decision_id'
+        WHERE f.session_id=current.session_id AND f.accepted_revision=current.accepted_revision-1
+          AND f.status='failed' AND f.error_code='operation_not_admitted'
+          AND f.retry_of_run_id IS NULL AND current.retry_of_run_id IS NULL
+          AND btrim(f.goal)=btrim(current.goal)
+          AND NOT (f.manifest ?| ARRAY['canvas_selection','canvas_references','creation_flow'])
+          AND coalesce(f.manifest->'skills','[]'::jsonb)='[]'::jsonb
+          AND coalesce(f.input->'media_pins','[]'::jsonb)='[]'::jsonb
+          AND coalesce(f.input->>'project_memory_version',f.manifest->>'project_memory_version')
+            IS NOT DISTINCT FROM coalesce(current.input->>'project_memory_version',current.manifest->>'project_memory_version')
+          AND coalesce(f.input->>'project_evidence_version',f.manifest->>'project_evidence_version')
+            IS NOT DISTINCT FROM coalesce(current.input->>'project_evidence_version',current.manifest->>'project_evidence_version')
+        LIMIT 1
+      ) draft ON true
       WHERE current.id=${runId}::uuid AND s.canvas_id IS NOT NULL
         AND coalesce(previous.input->>'project_memory_version',previous.manifest->>'project_memory_version')
           IS NOT DISTINCT FROM coalesce(current.input->>'project_memory_version',current.manifest->>'project_memory_version')
@@ -125,7 +154,7 @@ export class RunRuntimeRepository {
         AND NOT coalesce(finished.payload ? 'memory_updates',false)
       LIMIT 1
     `;
-    return row?.scene;
+    return row;
   }
 
   async conversationHistory(runId: string, includeCurrent = false) {

@@ -19,6 +19,19 @@ jest.doMock("@/components/conversations/use-conversation", () => ({
   useConversation,
 }));
 
+// Hold the event stream open for the lifetime of the panel. An immediate
+// response would simulate a disconnect and start the reconnect timer.
+jest.doMock("@/api/operations", () => ({
+  listProjectOperations: (_: unknown, options?: { signal?: AbortSignal }) => {
+    const signal = options?.signal;
+    if (!signal) return Promise.resolve({ items: [] });
+    return new Promise<void>((resolve) => {
+      if (signal.aborted) resolve();
+      else signal.addEventListener("abort", () => resolve(), { once: true });
+    });
+  },
+}));
+
 jest.doMock("@/components/conversations/project-memory-dialog", () => ({
   ProjectMemoryDialog: ({ onClose }: { onClose: () => void }) => (
     <button onClick={onClose}>关闭项目记忆</button>
@@ -753,6 +766,39 @@ it("对话完成后保持原有技能，不自动推荐或切换", () => {
 
 const { DramaWelcome } =
   require("@/app/short-drama/drama-welcome") as typeof import("@/app/short-drama/drama-welcome");
+
+it("直接输入创作需求时收起短剧快捷入口，保持技能和画布引用为空", () => {
+  const c = setup({ settings: { skills: [] } });
+  const panel = () => (
+    <ConversationWorkspace
+      {...props}
+      panel
+      studioContext={{}}
+      panelWelcome={(choose) => (
+        <DramaWelcome stage="assets" onChoose={choose} />
+      )}
+    />
+  );
+  const view = render(panel());
+  expect(screen.getByRole("button", { name: /从一个点子写剧本/ })).toBeTruthy();
+  const draft = emptyPromptDraft();
+  draft.document.content = [
+    {
+      type: "paragraph",
+      content: [{ type: "text", text: "帮我写一份人物小传。" }],
+    },
+  ];
+  const typed = setup({ draft, settings: { skills: [] } });
+  view.rerender(panel());
+  expect(screen.queryByRole("button", { name: /从一个点子写剧本/ })).toBeNull();
+  expect(screen.getByText("创作输入")).toBeTruthy();
+  for (const state of [c, typed]) {
+    expect(state.changeSettings).not.toHaveBeenCalled();
+    expect(state.changeDraft).not.toHaveBeenCalled();
+    expect(state.send).not.toHaveBeenCalled();
+  }
+  expect(draft.references).toEqual([]);
+});
 
 it("短剧快捷入口用已发布的包标识固定版本，不误选同名技能或自动发送", () => {
   const builtin = {

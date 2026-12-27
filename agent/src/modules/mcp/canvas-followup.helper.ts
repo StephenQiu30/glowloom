@@ -46,6 +46,44 @@ export function previousCanvasPin(input: unknown, canvasId: string) {
   };
 }
 
+const imageDraft = z.object({
+  staged: scene.extend({
+    change: scene.shape.change.extend({kind: z.literal('create')}),
+  }),
+  candidate: z.object({
+    canvas_id: z.uuid(),
+    node_id: z.uuid(),
+    canvas_revision: z.int().positive(),
+    operation_id: z.uuid(),
+  }),
+});
+
+// A signed but unadmitted draft is a coordinate, not an authorization.
+// Its only allowed predecessor is the source scene from the same branch.
+export function canvasRequote(
+  pin: NonNullable<ReturnType<typeof previousCanvasPin>>,
+  input: unknown,
+) {
+  const draft = imageDraft.safeParse(input).data;
+  if (!draft) throw new InputIssue('references', 'invalid');
+  const {staged, candidate} = draft;
+  const target = previousCanvasPin(staged, pin.canvas_id);
+  if (
+    !target ||
+    staged.revision !== Number(pin.revision) + 1 ||
+    staged.change.commit_seq !== Number(pin.commit_seq) + 1 ||
+    candidate.canvas_id !== pin.canvas_id ||
+    candidate.canvas_revision !== staged.revision ||
+    candidate.node_id !== staged.focus_node_id ||
+    candidate.node_id === pin.node_ids[0]
+  )
+    throw new InputIssue('references', 'invalid');
+  return {
+    pin: {...pin, revision: target.revision, commit_seq: target.commit_seq},
+    image: candidate.node_id,
+  };
+}
+
 // This only narrows an already authorized single-image request. Never
 // interpret the contents of a quotation as a follow-up or an instruction.
 export function canvasTextFollowup(goal: string) {
@@ -58,7 +96,12 @@ export function canvasTextFollowup(goal: string) {
     )
   )
     return;
+  const draft =
+    /(?:用|按|把|将|照|根据|沿用|依据)(?:刚才|刚刚|上[一轮个条段面]|前面|这|那)[^，。！？；,!?;]{0,12}(?:定妆稿|定妆设计稿|人物小传|角色小传|角色设定稿|角色设计稿|造型稿|场景设定稿)/u.test(
+      text,
+    );
   if (
+    !draft &&
     !/(?:刚才|刚刚|刚写|上[一个轮条段面]|前面|上文).{0,25}(?:原文|文字|文本|描述|文案|提示词|写的|那段|这段|内容|节点)|(?:用|按|把|将|照|根据)(?:这|那)(?:一)?段(?:话|文字|文本|原文|描述|文案|提示词)?/u.test(
       text,
     )
@@ -70,9 +113,10 @@ export function canvasTextFollowup(goal: string) {
     )
   )
     return 'context';
-  return /(?:原文|原样|原封不动|一字不改|逐字|不要改|不改动|保持不变|直接生图)/u.test(
-    text,
-  )
+  return draft ||
+    /(?:原文|原样|原封不动|一字不改|逐字|不要改|不改动|保持不变|直接生图)/u.test(
+      text,
+    )
     ? 'verbatim'
     : 'context';
 }

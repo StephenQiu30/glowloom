@@ -535,3 +535,118 @@ func TestMediaReleaseCrossProcessSendEvidence(t *testing.T) {
 	}
 	f.checkLedger(t)
 }
+
+// Exercise the released non-Ark path, including the authenticated Go -> Agent
+// envelope, one HTTP submission, storage, and acknowledgement of the original hold.
+func TestReleasedOpenAIImageCrossProcess(t *testing.T) {
+	dsn := os.Getenv("GLOWLOOM_TEST_TEXT_AGENT_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("requires isolated Agent, Redis and PostgreSQL")
+	}
+	const model = "gpt-image-2.5-flare"
+	ctx := t.Context()
+	f, m := publishOpenAIImage(t, model)
+	require.NoError(t, f.store.Grant(ctx, f.actor.ScopeID, "grant", 20))
+	project := entrypointProject(t, f.db, f.actor)
+	var output bytes.Buffer
+	require.NoError(t, png.Encode(&output, image.NewRGBA(image.Rect(0, 0, 1024, 1536))))
+	var submissions atomic.Int32
+	var trace atomic.Value
+	var unavailable atomic.Bool
+	local := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		submissions.Add(1)
+		assert.Equal(t, http.MethodPost, r.Method)
+		assert.Equal(t, "/v1/images/generations", r.URL.Path)
+		assert.Equal(t, "Bearer fixture-image", r.Header.Get("Authorization"))
+		trace.Store(r.Header.Get("X-Client-Request-Id"))
+		var payload map[string]any
+		assert.NoError(t, json.NewDecoder(r.Body).Decode(&payload))
+		assert.Equal(t, model, payload["model"])
+		assert.Equal(t, "1024x1536", payload["size"])
+		assert.Equal(t, "medium", payload["quality"])
+		assert.Equal(t, float64(1), payload["n"])
+		w.Header().Set("Content-Type", "application/json")
+		if unavailable.Load() {
+			w.Header().Set("X-Request-Id", "req_image_fixture_refused")
+			w.WriteHeader(http.StatusTooManyRequests)
+			_, _ = w.Write([]byte(`{"error":{"code":"insufficient_quota","message":"secret private upstream text"}}`))
+			return
+		}
+		w.Header().Set("X-Request-Id", "req_image_fixture")
+		_, _ = w.Write([]byte(`{"created":1700000000,"data":[{"b64_json":"` + base64.StdEncoding.EncodeToString(output.Bytes()) + `"}],"usage":{"input_tokens":19,"input_tokens_details":{"text_tokens":19,"image_tokens":0},"output_tokens":1173,"total_tokens":1192}}`))
+	}))
+	defer local.Close()
+	client := startReleaseAgent(ctx, t, dsn, local.URL)
+	defer func() { require.NoError(t, client.Close()) }()
+	objects := &durableBytes{t: t, db: f.db, routes: pgmedia.NewStorageRoutes(f.db), files: map[string][]byte{}}
+	runtime := &aigateway.Runtime{
+		DB: f.db, Objects: fixtureMediaStorage(t, f.db), AgentGateway: client,
+		Provider:        aigateway.NewAgentGatewayProvider(client, nil, provider.New(nil, nil).WithMediaGateway(client)).WithChannelKeys(f.catalog),
+		ResultDownloads: presetMediaDownload{image: output.Bytes()},
+		MediaArchive:    mediaapp.NewGeneratedOutputArchiver(objects.routes, objects, mediaflow.FFProber{}, mediaflow.FFRenderer{}),
+	}
+	creation := aigateway.Creation{Runtime: runtime, Authorize: f.auth}
+	input := operationhttp.QuoteItemRequest{ModelKey: m.Name, Capability: m.Capability, ExpectedModelVersion: m.VersionID(), Mode: "text2image", Prompt: "Portrait, local fixture", Params: json.RawMessage(`{"size":"1024x1536","quality":"medium"}`), OutputCount: 1}
+	quote, err := creation.Quote(ctx, f.actor, project, uuid.NewString(), input)
+	require.NoError(t, err)
+	require.True(t, quote.Confirmable)
+	id := quote.OperationID
+	_, err = creation.Confirm(ctx, f.actor, project, id, "confirm")
+	require.NoError(t, err)
+	for range 2 {
+		_, err = creation.Execute(ctx, taskruntime.Job{Kind: pg.ExecutionKind, BusinessID: id.String()})
+		require.NoError(t, err)
+	}
+	rec, err := f.store.Read(ctx, f.actor.ScopeID, id)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, submissions.Load(), rec.State)
+	require.NotNil(t, rec.Receipt)
+	require.Equal(t, id.String(), rec.Receipt.AgentDispatchID)
+	require.NotEmpty(t, rec.Receipt.AgentAttemptID)
+	require.Equal(t, rec.Receipt.AgentAttemptID, trace.Load())
+	handlers := map[string]taskruntime.Handler{}
+	runtime.RegisterWorker(handlers)
+	for _, kind := range []string{"ai.deliver", pg.SettlementKind, pg.SettlementKind} {
+		_, err = handlers[kind](ctx, taskruntime.Job{Kind: kind, BusinessID: id.String()})
+		require.NoError(t, err)
+	}
+	task, err := creation.Task(ctx, f.actor, project, id)
+	require.NoError(t, err)
+	require.Len(t, task.Outputs, 1)
+	require.Equal(t, "settled", task.BillingOutcome.ChargeState)
+	require.Equal(t, "settled", task.BillingOutcome.ProviderSettlementState)
+	final, err := f.store.Read(ctx, f.actor.ScopeID, id)
+	require.NoError(t, err)
+	require.Equal(t, "settled", final.State)
+	require.Positive(t, final.Charged)
+	require.Equal(t, final.Held, final.Charged+final.Released)
+	require.Zero(t, final.ExtraCharged)
+	require.EqualValues(t, 1, submissions.Load())
+	// An error response proves transport, not a payment outcome. Keep
+	// bounded diagnostics against the original attempt. No replay or charge.
+	unavailable.Store(true)
+	another, err := creation.Quote(ctx, f.actor, project, uuid.NewString(), input)
+	require.NoError(t, err)
+	require.NotEqual(t, id, another.OperationID)
+	_, err = creation.Confirm(ctx, f.actor, project, another.OperationID, "unavailable")
+	require.NoError(t, err)
+	for range 2 {
+		_, err = creation.Execute(ctx, taskruntime.Job{Kind: pg.ExecutionKind, BusinessID: another.OperationID.String()})
+		require.NoError(t, err)
+	}
+	waiting, err := f.store.Read(ctx, f.actor.ScopeID, another.OperationID)
+	require.NoError(t, err)
+	require.Equal(t, "unknown", waiting.State)
+	require.Zero(t, waiting.Charged)
+	require.Zero(t, waiting.Released)
+	require.EqualValues(t, 2, submissions.Load())
+	var attempt, reference, finish, settlement string
+	require.NoError(t, f.db.Raw(`SELECT a.id, a.provider_request_id, a.finish_reason, d.settlement_status
+	  FROM agent.gateway_attempts a JOIN agent.gateway_dispatches d ON d.id=a.dispatch_id
+	  WHERE d.id=? AND d.status='unknown' AND a.status='unknown' AND a.raw_usage IS NULL`, another.OperationID).Row().Scan(&attempt, &reference, &finish, &settlement))
+	require.Equal(t, attempt, trace.Load())
+	require.Equal(t, "req_image_fixture_refused", reference)
+	require.Equal(t, "http_429:insufficient_quota", finish)
+	require.Equal(t, "reconciliation_required", settlement)
+	f.checkLedger(t)
+}

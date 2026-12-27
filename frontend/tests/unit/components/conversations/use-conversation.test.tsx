@@ -594,6 +594,12 @@ it("does not reuse private session data after the owner changes", async () => {
   rerender({ ownerKey: "new/space" });
   expect(result.current.session).toBeNull();
   expect(result.current.runs).toEqual([]);
+  await waitFor(() => {
+    expect(result.current.modelCatalogLoading).toBe(false);
+    expect(result.current.skillsLoading).toBe(false);
+  });
+  expect(result.current.session).toBeNull();
+  expect(result.current.runs).toEqual([]);
 });
 it("keeps the original request and session when refreshing an unresolved send", async () => {
   calls.start.mockRejectedValueOnce(new RequestError("network_error"));
@@ -629,6 +635,64 @@ it("keeps the original request and session when refreshing an unresolved send", 
   expect(calls.create).toHaveBeenCalledTimes(1);
   expect(calls.start.mock.calls[1]![1].request_id).toBe(original);
 });
+it.each(["accepted", "missing", "switched"] as const)(
+  "checks a delayed receipt without resending the request (%s)",
+  async (outcome) => {
+    calls.start.mockRejectedValueOnce(new RequestError("network_error"));
+    calls.submission.mockRejectedValue(
+      new RequestError("submission_not_found", 404),
+    );
+    const admitted = mockFn();
+    const { result, rerender } = renderHook(
+      ({ ownerKey }) =>
+        useConversation({
+          ownerKey,
+          projectID: pid,
+          enabled: true,
+          initialDraft: draft(),
+          onAccepted: admitted,
+        }),
+      { initialProps: { ownerKey: "creator/space" } },
+    );
+    await waitFor(() => expect(result.current.canSend).toBe(true));
+    jest.useFakeTimers();
+    try {
+      await act(() => result.current.send());
+      const key = calls.start.mock.calls[0]![1].request_id;
+      expect(result.current.phase).toBe("unknown");
+      expect(result.current.draft).toEqual(draft());
+      if (outcome === "switched") rerender({ ownerKey: "other/space" });
+      if (outcome !== "missing") calls.submission.mockResolvedValue(receipt);
+      await act(() => jest.advanceTimersByTimeAsync(120_000));
+      const lookups = calls.submission.mock.calls;
+      expect(lookups.every(([q]) => q.requestId === key && q.sid === sid)).toBe(
+        true,
+      );
+      expect(calls.start).toHaveBeenCalledTimes(1);
+      expect(calls.create).toHaveBeenCalledTimes(1);
+      expect(admitted).toHaveBeenCalledTimes(outcome === "accepted" ? 1 : 0);
+      if (outcome === "accepted") {
+        expect(lookups).toHaveLength(2);
+        expect(result.current.phase).toBe("idle");
+        expect(result.current.canRetrySubmission).toBe(false);
+        expect(result.current.draft).toEqual(emptyPromptDraft());
+      } else if (outcome === "switched") {
+        expect(lookups).toHaveLength(1);
+        expect(result.current.sessionID).toBeNull();
+      } else {
+        expect(lookups.length).toBeGreaterThan(2);
+        expect(lookups.length).toBeLessThan(12);
+        expect(result.current.canRetrySubmission).toBe(true);
+        expect(result.current.draft).toEqual(draft());
+        const count = lookups.length;
+        await act(() => jest.advanceTimersByTimeAsync(120_000));
+        expect(calls.submission).toHaveBeenCalledTimes(count);
+      }
+    } finally {
+      jest.useRealTimers();
+    }
+  },
+);
 it("restores the latest conversation model without silently replacing an unavailable model", async () => {
   calls.models.mockResolvedValue({
     items: [{ ...model, key: "first" }, model],
@@ -2019,6 +2083,10 @@ it("画布规划模式跟随草稿，不覆盖其他画布或独立会话的手�
   });
   await waitFor(() => expect(restored.result.current.autoMode).toBe(true));
   restored.rerender({ canvasID: "studio-canvas", generationKind: "image" });
+  await waitFor(() => {
+    expect(restored.result.current.modelCatalogLoading).toBe(false);
+    expect(restored.result.current.skillsLoading).toBe(false);
+  });
   expect(restored.result.current.autoMode).toBe(false);
   expect(restored.result.current.settings.modelKey).toBe("chat-model");
 });

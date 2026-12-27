@@ -1,5 +1,6 @@
 import {positiveNumber} from '../tool-calling/quantity.helper.js';
 import {referenceResult} from '../tool-calling/reference-content.helper.js';
+import {imageFrame, matchesFrame} from './image-frame.helper.js';
 import {z} from 'zod';
 import {runIdentifier} from '../../infrastructure/identity/run-identifier.helper.js';
 import type {
@@ -322,10 +323,8 @@ export function bindSingleImage(
           )
             throw new Error('请使用已核对的画布来源。');
           const params = request.params;
-          if (
-            (ratio && (params.aspect_ratio ?? params.ratio) !== ratio) ||
-            ('aspect_ratio' in params && 'ratio' in params)
-          ) {
+          const supplied = imageFrame(params);
+          if (!matchesFrame(rule, supplied)) {
             throw new Error('画幅与本轮要求不符，请按已确认的画幅报价。');
           }
           active = true;

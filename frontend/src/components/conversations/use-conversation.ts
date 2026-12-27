@@ -1531,6 +1531,56 @@ export function useConversation({
         }));
     }
   }
+  // A timed-out POST can still commit after the first submission lookup.
+  // Poll only its receipt. Only an explicit retry may replay the frozen POST.
+  const recoverSubmission = useEffectEvent(async (command: PendingInput) => {
+    if (
+      !current() ||
+      pending.current !== command ||
+      command.identity !== identity ||
+      !command.sent ||
+      !command.sessionID ||
+      command.sessionID !== sid.current ||
+      state.phase !== "unknown" ||
+      !authorized
+    )
+      return false;
+    if (flight.current) return true;
+    flight.current = true;
+    try {
+      await submitPending(command, false);
+    } catch {
+      // A transient read failure must not discard the draft or trigger a send.
+    } finally {
+      if (activeIdentity.current === identity) flight.current = false;
+    }
+    return pending.current === command;
+  });
+  useEffect(() => {
+    const command = pending.current;
+    if (
+      !authorized ||
+      state.phase !== "unknown" ||
+      !command?.sent ||
+      !command.sessionID
+    )
+      return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const delays = [1000, 2000, 4000, 8000, 12000, 15000, 20000];
+    const schedule = (index: number) => {
+      const delay = delays[index];
+      if (delay === undefined || stopped) return;
+      timer = setTimeout(async () => {
+        if (!stopped && (await recoverSubmission(command))) schedule(index + 1);
+      }, delay);
+    };
+    schedule(0);
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [authorized, identity, state.phase, state.sessionID]);
   async function submitPending(command: PendingInput, allowReplay: boolean) {
     if (!current() || command.identity !== identity) return;
     if (!command.sessionID) {
@@ -1579,9 +1629,11 @@ export function useConversation({
           },
           { signal: signal.current ?? undefined },
         );
+        if (pending.current !== command || !current()) return;
         await accepted(command, receipt);
         return;
       } catch (error) {
+        if (pending.current !== command || !current()) return;
         if (!(error instanceof RequestError && error.status === 404))
           throw error;
         if (!allowReplay) {

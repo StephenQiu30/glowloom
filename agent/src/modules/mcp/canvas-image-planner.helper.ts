@@ -1,5 +1,11 @@
 import {z} from 'zod';
 import {executable, receipt} from './result-reference.helper.js';
+import {
+  frameField,
+  imageFrame,
+  matchesFrame,
+  pixelRatio,
+} from './image-frame.helper.js';
 import {resolveToolEffect} from '../tool-calling/tool-policy.service.js';
 import type {SingleImageLimit} from '../tool-calling/media-turn.policy.js';
 import {runIdentifier} from '../../infrastructure/identity/run-identifier.helper.js';
@@ -44,6 +50,11 @@ const args = z.strictObject({
   output_count: z.literal(1).optional(),
 });
 const selection = {capability: 'image.generate', mode: 'text2image'} as const;
+export const canvasImageDraft = args.pick({
+  model_key: true,
+  prompt: true,
+  params: true,
+});
 
 // Only adapt the root planner's view after the original lookup was recorded.
 // Never put release/credential IDs or source/approval fields in this form.
@@ -56,7 +67,7 @@ export function canvasImagePlanner(
     frame,
   }: {
     originalText?: string | undefined;
-    frame?: Pick<SingleImageLimit, 'ratio' | 'conflict'>;
+    frame?: Pick<SingleImageLimit, 'ratio' | 'orientation' | 'conflict'>;
   } = {},
 ) {
   const catalogName = Object.hasOwn(tools, 'glowloom_catalog_models')
@@ -94,7 +105,10 @@ export function canvasImagePlanner(
     const directory = catalog.parse(receipt(result));
     signal.throwIfAborted();
     known.clear();
-    const models = (directory.Models ?? []).flatMap(m => {
+    const models = (directory.Models ?? []).flatMap<{
+      model_key: string;
+      params: Record<string, unknown>;
+    }>(m => {
       if (
         !m.available ||
         m.Capability !== selection.capability ||
@@ -111,20 +125,30 @@ export function canvasImagePlanner(
         ]),
       );
       if (frame?.conflict) return [];
-      if (frame?.ratio) {
-        const field = Object.hasOwn(params, 'aspect_ratio')
-          ? 'aspect_ratio'
-          : 'ratio';
+      if (frame?.ratio || frame?.orientation) {
+        const field = frameField(params);
         const allowed = params[field];
-        if (!(
-          allowed === 'string' ||
-          (Array.isArray(allowed) && allowed.includes(frame.ratio))
-        ))
-          return [];
-        // An explicit choice is a single immutable value in the planner's
-        // view. The validator retains its enum and rejects substitutions.
-        known.set(m.Key, {...params, [field]: [frame.ratio]});
-        return [{model_key: m.Key, params: {...params, [field]: frame.ratio}}];
+        const choices = Array.isArray(allowed)
+          ? allowed.filter(v =>
+              matchesFrame(frame, field === 'size' ? pixelRatio(v) : v),
+            )
+          : allowed === 'string' && field !== 'size'
+            ? [
+                frame.ratio ??
+                  (frame.orientation === 'portrait' ? '9:16' : '16:9'),
+              ]
+            : [];
+        if (!choices.length) return [];
+        known.set(m.Key, {...params, [field]: choices});
+        return [
+          {
+            model_key: m.Key,
+            params: {
+              ...params,
+              [field]: choices.length === 1 ? choices[0]! : choices,
+            },
+          },
+        ];
       }
       known.set(m.Key, params);
       return [{model_key: m.Key, params}];
@@ -189,11 +213,13 @@ export function canvasImagePlanner(
             },
           );
         const params = known.get(request.model_key);
-        if (params && frame?.ratio) {
-          const field = Object.hasOwn(params, 'aspect_ratio')
-            ? 'aspect_ratio'
-            : 'ratio';
-          request.params[field] ??= frame.ratio;
+        if (params && (frame?.ratio || frame?.orientation)) {
+          const field = frameField(params);
+          const allowed = params[field];
+          if (Array.isArray(allowed) && allowed.length === 1)
+            request.params[field] ??= allowed[0]!;
+          if (!matchesFrame(frame, imageFrame(request.params)))
+            throw new Error('canvas_image_model_mismatch');
         }
         if (
           !params ||

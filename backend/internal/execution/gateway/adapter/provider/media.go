@@ -159,7 +159,12 @@ func (t *mediaTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 			req.Channel.BaseURL = rte.BaseURL
 			req.Channel.Protocol = "ark_" + strings.TrimSuffix(t.operation, ".generate")
 		}
-		if t.fence.clientRequestID != "" {
+		// Agent binds a published submission to its approved attempt before
+		// acquiring quota. This internal ID is independent of provider headers.
+		// Polls must retain their own lookup identity.
+		if t.dispatch != nil && t.taskID == "" {
+			req.RequestID = t.dispatch.AttemptID
+		} else if t.fence.clientRequestID != "" {
 			req.RequestID = t.fence.clientRequestID
 		}
 		if !t.useSDK(r) {

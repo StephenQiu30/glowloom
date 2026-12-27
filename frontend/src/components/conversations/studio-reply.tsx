@@ -1,7 +1,7 @@
 "use client";
 
 import { GenerativeUIRender } from "@assistant-ui/react";
-import { useState } from "react";
+import { createContext, useContext, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Slider } from "@/components/ui/slider";
@@ -9,12 +9,17 @@ import { Textarea } from "@/components/ui/textarea";
 import { MarkdownContent } from "@/components/canvas-editor/runtime/components/editor/markdown-content.tsx";
 import { studioParts, type StudioField, type StudioPart } from "./studio-ui";
 
+// One editor owns the draft for all cards in this thread. A local "applied"
+// flag would keep a card locked after the author cleared or sent its draft.
+export const StudioDraftText = createContext("");
+
 type ControlProps = {
   field: StudioField;
   value: string[];
+  disabled: boolean;
   change: (v: string[]) => void;
 };
-function Options({ field, value, change }: ControlProps) {
+function Options({ field, value, disabled, change }: ControlProps) {
   if (!("options" in field)) return null;
   const multiple = field.component === "Multi";
   const min = multiple ? (field.min ?? 1) : 1;
@@ -45,7 +50,9 @@ function Options({ field, value, change }: ControlProps) {
               variant={pressed ? "default" : "outline"}
               size="sm"
               aria-pressed={pressed}
-              disabled={multiple && !pressed && value.length >= max}
+              disabled={
+                disabled || (multiple && !pressed && value.length >= max)
+              }
               className="h-auto min-h-9 max-w-full rounded-xl px-3 py-2 text-left wrap-anywhere whitespace-normal"
               onClick={() =>
                 change(
@@ -65,6 +72,15 @@ function Options({ field, value, change }: ControlProps) {
     </div>
   );
 }
+// Earlier replies indicated optional details only in the visible field label.
+function optionalLabel(label: string) {
+  return /[（(](?:可选(?:输入)?|选填)[）)]$/u.test(label);
+}
+function optionalDetail(field: StudioField) {
+  return (
+    field.component === "Text" && (field.optional ?? optionalLabel(field.label))
+  );
+}
 const controls = {
   Heading: ({ field }: ControlProps) => (
     <h3 className="font-semibold">{field.label}</h3>
@@ -76,17 +92,23 @@ const controls = {
   ),
   Choice: Options,
   Multi: Options,
-  Text: ({ field, value, change }: ControlProps) => (
-    <Label className="grid grid-cols-1 gap-2 text-sm font-medium">
-      {field.label}
-      <Textarea
-        maxLength={500}
-        value={value[0] ?? ""}
-        onChange={(e) => change([e.target.value])}
-      />
-    </Label>
-  ),
-  Range: ({ field, value, change }: ControlProps) =>
+  Text: ({ field, value, change, disabled }: ControlProps) =>
+    field.component === "Text" ? (
+      <Label className="grid grid-cols-1 gap-2 text-sm font-medium">
+        <span>
+          {field.label}
+          {field.optional && !optionalLabel(field.label) && "（选填）"}
+        </span>
+        <Textarea
+          disabled={disabled}
+          maxLength={500}
+          placeholder={field.placeholder}
+          value={value[0] ?? ""}
+          onChange={(e) => change([e.target.value])}
+        />
+      </Label>
+    ) : null,
+  Range: ({ field, value, change, disabled }: ControlProps) =>
     field.component === "Range" ? (
       <div className="space-y-3 pb-2">
         <div className="flex justify-between gap-2 text-sm font-medium">
@@ -94,6 +116,7 @@ const controls = {
           <output className="tabular-nums">{value[0]}</output>
         </div>
         <Slider
+          disabled={disabled}
           min={field.min}
           max={field.max}
           aria-label={field.label}
@@ -107,12 +130,14 @@ type Apply = (text: string) => void;
 function Surface({
   part,
   apply,
+  live,
 }: {
   part: Exclude<StudioPart, string>;
   apply?: Apply;
+  live: boolean;
 }) {
   const [answers, setAnswers] = useState<Record<string, string[]>>({});
-  const [applied, setApplied] = useState("");
+  const draft = useContext(StudioDraftText);
 
   // A remembered answer in a hidden branch must not activate its children.
   const visible: StudioField[] = [];
@@ -136,6 +161,7 @@ function Surface({
       props: {
         field,
         value,
+        disabled: !apply && !live,
         change: (v: string[]) => setAnswers((old) => ({ ...old, [key]: v })),
       },
     };
@@ -147,16 +173,21 @@ function Surface({
     field.component === "Multi"
       ? value.length >= (field.min ?? 1) &&
         value.length <= (field.max ?? field.options.length)
-      : value.some((v) => v.trim()),
+      : optionalDetail(field) || value.some((v) => v.trim()),
   );
-  const lines = inputs.map(
-    ({ props }) =>
-      props.field.label.replace(/[？?：:]$/u, "") +
-      "：" +
-      props.value.map((v) => v.trim()).join("、"),
-  );
-  const heading = part.fields.find((f) => f.component === "Heading")?.label;
-  const response = [heading, ...lines].filter(Boolean).join("\n");
+  const lines = inputs
+    .filter(({ props }) => props.value.some((v) => v.trim()))
+    .map(
+      ({ props }) =>
+        props.field.label.replace(/[？?：:]$/u, "") +
+        "：" +
+        props.value.map((v) => v.trim()).join("、"),
+    );
+  // A model-authored heading may contradict the creator's next instruction.
+  // Only send answered fields to the editable draft.
+  const response = lines.join("\n");
+  const applied =
+    !!response && ("\n" + draft + "\n").includes("\n" + response + "\n");
   if (part.status === "invalid")
     return (
       <p role="status" className="text-sm text-muted-foreground">
@@ -173,17 +204,14 @@ function Surface({
         <span role="status" className="text-xs text-muted-foreground">
           正在生成…
         </span>
-      ) : lines.length > 0 && apply ? (
+      ) : inputs.length > 0 && apply ? (
         <Button
           type="button"
           className="justify-self-end rounded-full"
-          disabled={!complete || applied === response}
-          onClick={() => {
-            apply(response);
-            setApplied(response);
-          }}
+          disabled={!complete || !lines.length || applied}
+          onClick={() => apply(response)}
         >
-          {applied === response ? "已放入草稿" : "放入草稿"}
+          {applied ? "已放入草稿" : "放入草稿"}
         </Button>
       ) : null}
     </div>
@@ -204,7 +232,7 @@ export function StudioReply({
     typeof part === "string" ? (
       <MarkdownContent key={i} value={part} className={className} />
     ) : (
-      <Surface key={i} part={part} apply={apply} />
+      <Surface key={i} part={part} apply={apply} live={live} />
     ),
   );
 }

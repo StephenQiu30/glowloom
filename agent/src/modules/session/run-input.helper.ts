@@ -280,6 +280,11 @@ export async function prepareRunInput(
         referenceData(referenced);
   }
   const studio = domain?.studioContext;
+  // Host-bound results go through the scoped planner, not the public
+  // Markdown renderer. Don't ask a chat release for two opposing formats.
+  const studioPlan =
+    input.manifest.supports_pi_tools === false &&
+    (tools.linkCanvasText || tools.linkCanvasImage);
   const creativeChoice =
     !producing &&
     !characterSheet &&
@@ -295,6 +300,7 @@ export async function prepareRunInput(
   let directChoice = false;
   if (
     (input.manifest.studio_context || creativeChoice) &&
+    !studioPlan &&
     !domain &&
     !graph &&
     !field &&
@@ -330,14 +336,16 @@ export async function prepareRunInput(
       userGoal += [
         '',
         '当用户要求可交互界面，或下一步需要用户选择方案、比较方向、补充参数时，直接根据本轮内容设计交互卡。普通问答和明确要求纯文本、剧本或其他交付格式时不要附卡。',
-        '先用简短正文说明问题，再输出独立的 ```studio-ui 围栏（开头标记独占一行，末尾用独占一行的 ```）。其中每行是一个完整 JSON 对象，按展示顺序组合，每卡最多12行，不用数组包裹，不加额外属性。示意：',
+        '只用一两句话引入，把各个备选方案直接写在卡片中，正文不要再列一遍。只列用户要选的维度，按要求为每一项提供准确数量的独立选项，不把多个方案合并在一个选项里。不要额外要求补充。',
+        '输出独立的 ```studio-ui 围栏（开头标记独占一行，末尾用独占一行的 ```）。其中每行是一个完整 JSON 对象，按展示顺序组合，每卡最多12行，不用数组包裹，不加额外属性。示意：',
         '```studio-ui',
         '{"component":"Heading","label":"下一幕如何展开？"}',
         '{"component":"Choice","label":"视角","options":["追踪者","目击者"]}',
         '{"component":"Range","label":"镜头时长（秒）","min":1,"max":15}',
         '```',
         '除 Heading 外均可用 "when":{"label":"视角","equals":"目击者"} 联动。只引用前面 Choice 或 Multi 的实际标签和选项，当该项可见且已选时才显示。',
-        '按本轮内容决定标题、控件类型、顺序和选项，不照抄示意。Text 为自由输入，Note 为说明。每卡 label 唯一且最多80字。Range 的 min 和 max 为0至10000内递增整数。Choice 和 Multi 均给2至8个不同的短选项，严格遵守用户指定的选项个数。Multi 可用整数 min、max 约束勾选数量，例如选2至4项时写 "min":2,"max":4，不能超过选项数。正文与卡片要求须一致。所有可见输入项必填。',
+        '按本轮内容决定标题、控件类型、顺序和选项，不照抄示意。Note 为说明。每卡 label 唯一且最多80字。Range 的 min 和 max 为0至10000内递增整数。Choice 和 Multi 均给2至8个不同的短选项，严格遵守用户指定的选项个数。Multi 可用整数 min、max 约束勾选数量，例如选2至4项时写 "min":2,"max":4，不能超过选项数。正文与卡片要求须一致。',
+        '可见输入项默认必填。Text 为自由输入，仅 Text 可以使用 placeholder（不超过160字的纯文本示例）和 "optional":true（选填，不在 label 重复标注）。',
         '卡片仅收集创作偏好，用户发送后才算回答。不能作为授权、支付、审批或执行凭证，不收集秘密信息。无需在卡片里重复这些规则。',
       ].join('\n');
   }
@@ -366,10 +374,14 @@ export async function prepareRunInput(
       ? input.manifest.character_turnaround.length
       : characterSheet,
     tools.verbatimPrompt ? 'verbatim' : tools.linkCanvasImage,
+    input.manifest.supports_pi_tools === false,
   );
   if (tools.linkCanvasText) {
     userGoal +=
-      '\n\n直接调用一次 canvas_create_scene，传入 title 和 text。用户请你创作时，将要点扩写成符合所需篇幅的完整正文，保留指定细节，不添加冲突设定。视觉描述写清镜头能看到的动作、光线和材质。仅在用户明确给出要保存的原文时逐字保留原文和标点。标题不放入正文。不要输出表单，不报价，不生成媒体。';
+      (input.manifest.supports_pi_tools === false
+        ? '\n\n'
+        : '\n\n直接调用一次 canvas_create_scene，传入 title 和 text。') +
+      '用户请你创作时，将要点扩写成符合所需篇幅的完整正文，保留指定细节，不添加冲突设定。视觉描述写清镜头能看到的动作、光线和材质。仅在用户明确给出要保存的原文时逐字保留原文和标点。标题不放入正文。不要输出表单，不报价，不生成媒体。';
   } else if (tools.limit === 'canvas-draft') {
     userGoal += '\n\n本轮只处理指定的文字草稿。不得报价或发起媒体制作。';
   } else if (mediaPlanning && !directChoice) userGoal += '\n\n' + mediaPlanning;

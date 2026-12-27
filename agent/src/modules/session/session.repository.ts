@@ -84,15 +84,15 @@ async function enqueueApprovalDispatch(
   trx: Prisma.TransactionClient,
   task: ApprovalDispatch,
 ): Promise<void> {
-  await trx.recoveryBackoff.create({
-    data: {
-      kind: task.kind,
-      subjectId: task.subject_id,
-      rootRunId: task.root_run_id,
-      attempts: 0,
-      code: 'approval_dispatch',
-    },
-  });
+  // Give the initiating service the first claim after commit. Use the lease's
+  // database clock so a recovery worker on a different release cannot race
+  // a fresh handoff. If the initiator dies, recovery can still take over.
+  await trx.$executeRaw`
+    INSERT INTO agent.recovery_backoff
+      (kind, subject_id, root_run_id, attempts, code, next_attempt_at)
+    VALUES (${task.kind}, ${task.subject_id}::uuid, ${task.root_run_id}::uuid,
+            0, 'approval_dispatch', clock_timestamp() + interval '5 seconds')
+  `;
 }
 
 async function markDecisionApplied(
@@ -998,6 +998,7 @@ export class SessionStore {
   // Commit the lease before executing an approval step. Only its owner can settle it.
   async claimApprovalDispatch(
     task: ApprovalDispatch,
+    source: 'initiator' | 'recovery' = 'recovery',
   ): Promise<number | undefined> {
     const rows = await this.db.$queryRaw<Array<{attempts: number}>>`
       UPDATE agent.recovery_backoff
@@ -1008,7 +1009,7 @@ export class SessionStore {
         AND root_run_id = ${task.root_run_id}::uuid
         AND code = 'approval_dispatch'
         AND parked_at IS NULL
-        AND next_attempt_at <= clock_timestamp()
+        AND (next_attempt_at <= clock_timestamp() OR (attempts = 0 AND ${source === 'initiator'}))
       RETURNING attempts
     `;
     return rows[0]?.attempts;

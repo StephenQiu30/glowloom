@@ -49,7 +49,7 @@ func (f fixtureInputs) Prepare(ctx context.Context, actor identity.Principal, pr
 	if err := ctx.Err(); err != nil {
 		return app.AuthorizedConversationInput{}, app.ConversationModel{}, err
 	}
-	if actor.ID != f.scope.ActorID || actor.OrgID != f.scope.OrgID || actor.ScopeID != f.scope.ScopeID || project != f.scope.ProjectID || session == uuid.Nil || quote != nil || modelKey != "boundary-fixture" {
+	if actor.ID != f.scope.ActorID || actor.OrgID != f.scope.OrgID || actor.ScopeID != f.scope.ScopeID || project != f.scope.ProjectID || session == uuid.Nil || quote != nil || (modelKey != "boundary-fixture" && modelKey != "boundary-chat-only") {
 		return app.AuthorizedConversationInput{}, app.ConversationModel{}, domain.ErrInvalid
 	}
 	draft, err := prompt.DecodeDraft(raw)
@@ -57,7 +57,7 @@ func (f fixtureInputs) Prepare(ctx context.Context, actor identity.Principal, pr
 		return app.AuthorizedConversationInput{}, app.ConversationModel{}, err
 	}
 	input, err := prompt.NewConversationInput(draft)
-	return app.AuthorizedConversationInput{ConversationInput: input}, app.ConversationModel{ReleaseID: uuid.NewSHA1(project, []byte("boundary-release")), VersionID: uuid.NewSHA1(project, []byte("boundary-version")), ContextWindow: 8192, ReferenceImages: 12, SupportsPiTools: true}, err
+	return app.AuthorizedConversationInput{ConversationInput: input}, app.ConversationModel{ReleaseID: uuid.NewSHA1(project, []byte("boundary-release")), VersionID: uuid.NewSHA1(project, []byte("boundary-version")), ContextWindow: 8192, ReferenceImages: 12, SupportsPiTools: modelKey != "boundary-chat-only"}, err
 }
 func boundaryDraft(text string) map[string]any {
 	return map[string]any{"schemaVersion": 1, "document": map[string]any{"type": "doc", "content": []any{map[string]any{"type": "paragraph", "content": []any{map[string]any{"type": "text", "text": text}}}}}, "references": []any{}, "modelVersion": nil, "mode": nil, "params": map[string]any{}, "labelState": map[string]any{"highWater": map[string]any{"image": 0, "video": 0, "audio": 0, "subject": 0}, "allocations": map[string]any{}}}
@@ -694,7 +694,9 @@ func (env nodeEnvironment) start(t *testing.T, businessOrigin, runtimeToken, bus
 	})
 	origin := "http://" + addr
 	client := &http.Client{Timeout: time.Second}
-	deadline := time.Now().Add(15 * time.Second)
+	// Allow a cold production bundle to load on a busy host. This only
+	// bounds boot, not the command, lease or approval deadlines below.
+	deadline := time.Now().Add(75 * time.Second)
 	for time.Now().Before(deadline) {
 		select {
 		case err := <-done:

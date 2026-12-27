@@ -8,6 +8,34 @@ import { afterEach, expect, it, jest } from "@jest/globals";
 import { mockFn } from "../../../test-mocks";
 
 afterEach(cleanup);
+it.each([false, true])(
+  "回填选择后追加换行不会在正文上重新显示占位提示（自定义提示 %s）",
+  async (custom) => {
+    const onReady = jest.fn<(s: ComposerSession) => void>();
+    render(
+      <PromptEditor
+        contextKey="u/p/choices"
+        replicaId="choice-reply"
+        draft={emptyPromptDraft()}
+        onReady={onReady}
+        placeholder="输入想法"
+        placeholderContent={custom ? <button>选择技能</button> : undefined}
+      />,
+    );
+    await waitFor(() => expect(onReady).toHaveBeenCalledTimes(1));
+    const { editor } = onReady.mock.calls[0]![0];
+    const empty = () => editor.view.dom.getAttribute("data-editor-empty");
+    expect(empty()).toBe("true");
+    editor.commands.insertContent("随身物件：开盘磁带");
+    expect(empty()).toBe("false");
+    editor.commands.setHardBreak();
+    editor.commands.insertContent("请写一份定妆稿");
+    expect(editor.view.dom.querySelectorAll("p > br")).toHaveLength(1);
+    expect(empty()).toBe("false");
+    editor.commands.clearContent();
+    expect(empty()).toBe("true");
+  },
+);
 it("呈现属性更新保留同一编辑会话、正文与可访问名称", async () => {
   const onReady = jest.fn<(s: ComposerSession) => void>();
   const props = {

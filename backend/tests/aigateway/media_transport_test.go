@@ -710,6 +710,48 @@ func TestArkAttemptCorrelationSurvivesUnknownSubmit(t *testing.T) {
 	}
 }
 
+func TestReleasedImageBindsOriginalAttemptBeforeAgentDispatch(t *testing.T) {
+	for _, test := range []struct {
+		name     string
+		mismatch bool
+	}{{"matched", false}, {"other-attempt", true}} {
+		t.Run(test.name, func(t *testing.T) {
+			d := mediaDispatch(t, "openai", "image.generate", "text2image", "gpt-image-2")
+			d.Attempt, d.OrgID = uuid.New(), uuid.New()
+			d.Call.Model.Release = &domain.ModelRelease{ID: uuid.New(), ResponseModel: d.Route.UpstreamModel}
+			calls := 0
+			client := mediaClient(func(*http.Request) (*http.Response, error) {
+				t.Fatal("published images must go through Agent")
+				return nil, domain.ErrUnknown
+			}).WithMediaGateway(sdkMediaFunc(func(r *agentpb.GatewayMediaRequest) (*agentpb.GatewayMediaChunk, error) {
+				calls++
+				require.NotNil(t, r.Dispatch)
+				require.Equal(t, d.Call.ID.String(), r.Dispatch.RequestID)
+				require.Equal(t, d.Attempt.String(), r.Dispatch.AttemptID)
+				require.Equal(t, r.Dispatch.AttemptID, r.RequestID)
+				attempt := r.RequestID
+				if test.mismatch {
+					attempt = uuid.NewString()
+				}
+				return &agentpb.GatewayMediaChunk{
+					DispatchID: &r.Dispatch.RequestID, AttemptID: &attempt,
+					RequestID: "req_fixture", HTTPStatus: http.StatusOK,
+					Data: fmt.Appendf(nil, `{"data":[{"b64_json":%q}]}`, mediaPNG),
+				}, nil
+			}))
+			receipt, err := client.SendReleasedMedia(t.Context(), d, "fixture")
+			require.Equal(t, 1, calls)
+			if test.mismatch {
+				require.ErrorIs(t, err, domain.ErrUnknown)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, d.Call.ID.String(), receipt.AgentDispatchID)
+			require.Equal(t, d.Attempt.String(), receipt.AgentAttemptID)
+		})
+	}
+}
+
 func TestImageSDKDispatchDoesNotReplay(t *testing.T) {
 	for _, fail := range []bool{false, true} {
 		d := mediaDispatch(t, "openai", "image.generate", "text2image", "gpt-image-1")

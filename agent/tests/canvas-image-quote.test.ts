@@ -21,6 +21,14 @@ function setup(
   count = 0,
   reference?: {revision: number; text: string},
   truncated = false,
+  reoffer?:
+    | 'valid'
+    | 'occupied'
+    | 'foreign'
+    | 'ambiguous'
+    | 'partial'
+    | 'landscape'
+    | 'missing',
 ) {
   const canvasId = randomUUID(),
     nodeId = randomUUID(),
@@ -50,7 +58,7 @@ function setup(
     if (request) {
       expect(request).toMatchObject({
         canvas_id: canvasId,
-        include_edges: false,
+        include_edges: !!reoffer,
       });
       expect(context).toMatchObject({toolCallId: expect.any(String)});
     }
@@ -64,11 +72,36 @@ function setup(
       details: reference
         ? [{id: promptNodeId, node_type: 'text', text: reference.text}]
         : [],
-      nodes: Array.from({length: count}, (_, index) => ({
-        id: index ? randomUUID() : promptNodeId,
-        node_type: 'text',
-        text_preview: input.prompt,
-      })),
+      nodes: reoffer
+        ? [
+            {
+              id: nodeId,
+              node_type: reoffer === 'missing' ? 'text' : 'image',
+              width: reoffer === 'landscape' ? 448 : 252,
+              height: 448,
+              ...(reoffer === 'occupied' ? {ref_id: randomUUID()} : {}),
+            },
+          ]
+        : Array.from({length: count}, (_, index) => ({
+            id: index ? randomUUID() : promptNodeId,
+            node_type: 'text',
+            text_preview: input.prompt,
+          })),
+      ...(reoffer
+        ? {
+            edges: [
+              {
+                source_node_id:
+                  reoffer === 'foreign' ? randomUUID() : promptNodeId,
+                target_node_id: nodeId,
+              },
+              ...(reoffer === 'ambiguous'
+                ? [{source_node_id: randomUUID(), target_node_id: nodeId}]
+                : []),
+            ],
+            total_edges: ['ambiguous', 'partial'].includes(reoffer) ? 2 : 1,
+          }
+        : {}),
     };
   });
   const create = jest.fn(
@@ -139,6 +172,7 @@ function setup(
               canvasId,
               nodeId: promptNodeId,
               commitSeq: 32,
+              ...(reoffer ? {requoteNode: nodeId} : {}),
             }),
           }
         : {}),
@@ -171,6 +205,58 @@ function setup(
   };
 }
 
+it('only requests a new quote and approval for a re-inspected empty image', async () => {
+  const s = setup(0, {revision: 11, text: input.prompt}, false, 'valid');
+  await s.execute();
+  expect(s.log).toEqual(['budget', 'card', 'inspect', 'quote', 'propose']);
+  expect(s.quote.mock.calls[0]![0]).toMatchObject({
+    source: {node_id: s.target.nodeId, revision: 11},
+  });
+  expect(s.propose.mock.calls[0]![0]).toEqual({
+    operation_id: s.operationId,
+    expected_canvas_revision: 11,
+  });
+});
+it.each([
+  'occupied',
+  'foreign',
+  'ambiguous',
+  'partial',
+  'landscape',
+  'missing',
+  'truncated',
+  'rewritten',
+] as const)(
+  'refuses a %s image link without staging a second draft',
+  async issue => {
+    const s = setup(
+      0,
+      {revision: 11, text: input.prompt},
+      issue === 'truncated',
+      issue === 'truncated' || issue === 'rewritten' ? 'valid' : issue,
+    );
+    await expect(
+      s.execute(
+        issue === 'rewritten' ? {...input, prompt: 'new version'} : input,
+      ),
+    ).rejects.toThrow('canvas_context_changed');
+    expect(s.create).not.toHaveBeenCalled();
+    expect(s.quote).not.toHaveBeenCalled();
+    expect(s.propose).not.toHaveBeenCalled();
+  },
+);
+it('draws a pending image at the approved pixel aspect before generating it', async () => {
+  const s = setup();
+  await s.execute({...input, params: {size: '1024x1536', quality: 'medium'}});
+  expect(s.create.mock.calls[0]![0].nodes[1]).toMatchObject({
+    kind: 'image',
+    width: 299,
+    height: 448,
+  });
+  expect(s.quote.mock.calls[0]![0]).toMatchObject({
+    params: {size: '1024x1536', quality: 'medium'},
+  });
+});
 it('stages one correctly framed pair and proposes only its owner-verified original quote', async () => {
   const s = setup();
   await s.execute();

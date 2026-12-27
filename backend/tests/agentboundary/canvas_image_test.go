@@ -30,7 +30,7 @@ func TestProducerLinksCanvasBeforeImageApproval(t *testing.T) {
 	if os.Getenv("GLOWLOOM_TEST_CANVAS_SERVICE_DB_DSN") == "" {
 		t.Skip("requires independent Canvas")
 	}
-	for _, scenario := range []string{"approve", "reject", "revised", "reuse", "follow", "original", "changed"} {
+	for _, scenario := range []string{"approve", "reject", "revised", "reuse", "follow", "original", "changed", "studio", "requote"} {
 		t.Run(scenario, func(t *testing.T) { verifyLinkedImage(t, scenario) })
 	}
 }
@@ -47,7 +47,8 @@ func verifyLinkedImage(t *testing.T, scenario string) {
 	runtime := &aigateway.Runtime{DB: env.db, Provider: provider, Objects: objects}
 	var calls, notifications atomic.Int32
 	var textTurn atomic.Bool
-	verbatim := scenario == "original" || scenario == "changed"
+	studio := scenario == "studio" || scenario == "requote"
+	verbatim := scenario == "original" || scenario == "changed" || studio
 	textTurn.Store(scenario == "follow" || verbatim)
 	description := "末班车驶入雨夜的站台，一把红伞映在积水中。"
 	if scenario == "reuse" || verbatim {
@@ -60,6 +61,23 @@ func verifyLinkedImage(t *testing.T, scenario string) {
 			return domain.CallResult{}, err
 		}
 		n := calls.Add(1)
+		if studio {
+			// The model describes the work. It receives no callable functions
+			// and cannot select a destination, approve an order or rewrite the source.
+			if n != 1 || in.ModelKey != "boundary-chat-only" || len(in.Tools) != 0 {
+				return domain.CallResult{}, fmt.Errorf("unexpected chat-only dispatch on request %d", n)
+			}
+			output := description
+			if !textTurn.Load() {
+				data, err := json.Marshal(map[string]any{"model_key": model.Name, "params": map[string]string{"aspect_ratio": "9:16"}})
+				if err != nil {
+					return domain.CallResult{}, err
+				}
+				output = string(data)
+			}
+			msg, err := json.Marshal(map[string]any{"output": output, "usage": map[string]int{"input_tokens": 4, "output_tokens": 8}})
+			return domain.CallResult{Status: domain.CallStatusCompleted, Result: msg}, err
+		}
 		if textTurn.Load() && n == 1 {
 			for _, tool := range in.Tools {
 				if strings.Contains(tool.Name, "operation_") {
@@ -83,8 +101,15 @@ func verifyLinkedImage(t *testing.T, scenario string) {
 		}
 	})
 	runtime.CanvasInputs = lifecycle
-	client, runs, _ := openPublicApproval(t, env, actor, scope, boundary)
+	var child *os.Process
+	env.started = func(p *os.Process) { child = p }
+	client, base, stopRelay := servePublicApproval(t, env, actor, scope, boundary)
+	runs, session := newApprovalSession(t, client, base, scope)
 	manifest := map[string]any{"model_key": "boundary-fixture", "max_tokens": 256, "max_micros": 10}
+	if studio {
+		manifest["model_key"] = "boundary-chat-only"
+		manifest["studio_context"] = map[string]any{}
+	}
 	var reference uuid.UUID
 	var version int64
 	if textTurn.Load() {
@@ -92,6 +117,9 @@ func verifyLinkedImage(t *testing.T, scenario string) {
 		goal := "在画布新建一个文本节点，内容是“" + description + "”。先不要生图。"
 		if verbatim {
 			goal = "请在画布上新建一个文本节点，写一段雨夜的末班车场景。先不要生图。"
+		}
+		if studio {
+			goal = "雨夜车站选项\n道具：红伞\n就按这些选择写一份场景设定稿，先不出图。"
 		}
 		start := map[string]any{"request_id": uuid.NewString(), "expected_execution_revision": 0, "canvas_id": board, "input": boundaryDraft(goal), "budget_micros": 1_000_000, "manifest": manifest}
 		decode(t, requestJSON(t, client, "POST", runs, start, nil, 202), &first)
@@ -135,6 +163,9 @@ func verifyLinkedImage(t *testing.T, scenario string) {
 	body := map[string]any{"request_id": uuid.NewString(), "expected_execution_revision": version, "canvas_id": board, "input": boundaryDraft("根据刚才的雨夜车站画面，只生成一张竖图，9:16。"), "budget_micros": 1_000_000, "manifest": manifest}
 	if verbatim {
 		body["input"] = boundaryDraft("用刚才写的那段原文生成一张 9:16 的图片。")
+	}
+	if studio {
+		body["input"] = boundaryDraft("按刚才的场景设定稿，生成一张竖版图片。")
 	}
 	var accepted runtimeclient.AcceptedRun
 	decode(t, requestJSON(t, client, "POST", runs, body, nil, 202), &accepted)
@@ -192,7 +223,7 @@ func verifyLinkedImage(t *testing.T, scenario string) {
 	}
 	require.Empty(t, bindings())
 	decision := domain.DecisionInput{RequestID: uuid.New(), Action: "approve", ExpectedAuthorizationRevision: p.AuthorizationRevision, ProposalID: uuid.MustParse(p.ProposalId), CandidateHash: p.CandidateHash}
-	if scenario != "approve" {
+	if scenario != "approve" && !studio {
 		if scenario == "revised" {
 			before, err := lifecycle.ProductionState(t.Context(), env.db, actor, board)
 			require.NoError(t, err)
@@ -218,6 +249,54 @@ func verifyLinkedImage(t *testing.T, scenario string) {
 		require.Empty(t, bindings())
 		require.Zero(t, provider.Sends)
 		return
+	}
+	if scenario == "requote" {
+		// Close the quote between authorization and delivery, as in the
+		// expiry test. No order exists and the existing image draft is empty.
+		stopRelay()
+		requestJSON(t, client, "POST", path+"/commands", decision, nil, 200)
+		require.NoError(t, child.Kill())
+		require.NoError(t, gatewaypg.CloseQuotedCreation(t.Context(), env.db, binding.Operation))
+		client, base, _ = servePublicApproval(t, env, actor, scope, boundary)
+		runs = base + "/sessions/" + session.Id + "/runs"
+		failed := waitState(t, client, runs+"/"+accepted.RootRunId, "failed")
+		require.NotNil(t, failed.State.Failure)
+		require.Equal(t, "operation_not_admitted", (*failed.State.Failure)["code"])
+		var orders int64
+		require.NoError(t, env.db.Table("ai.request").Where("run_id=?", accepted.RootRunId).Count(&orders).Error)
+		require.Zero(t, orders)
+		require.Empty(t, bindings())
+		require.Zero(t, provider.Sends)
+		require.EqualValues(t, 1, calls.Swap(0))
+		// A new human request must get a new proposal for that exact graph.
+		body["request_id"] = uuid.NewString()
+		body["expected_execution_revision"] = failed.State.ExecutionRevision
+		decode(t, requestJSON(t, client, "POST", runs, body, nil, 202), &accepted)
+		path = runs + "/" + accepted.RootRunId
+		repeated := waitState(t, client, path, "waiting_approval")
+		next := repeated.State.Proposal
+		require.NotNil(t, next)
+		require.NotEqual(t, p.ProposalId, next.ProposalId)
+		require.NotEqual(t, p.CandidateHash, next.CandidateHash)
+		old := binding
+		raw, err = json.Marshal(next.Candidate)
+		require.NoError(t, err)
+		decode(t, raw, &binding)
+		require.NotEqual(t, old.Operation, binding.Operation)
+		require.Equal(t, old.Board, binding.Board)
+		require.Equal(t, old.Node, binding.Node)
+		require.Equal(t, old.Revision, binding.Revision)
+		requote, err := aigateway.LockPendingCreationQuote(t.Context(), env.db, actor, scope.ProjectID, uuid.MustParse(accepted.RootRunId), binding.Operation, "agent_creation")
+		require.NoError(t, err)
+		require.Equal(t, description, requote.Quote.FinalPrompt)
+		require.Equal(t, old.Node, requote.Source.NodeID)
+		require.NoError(t, canvasDB.Table("canvas.mcp_call_receipt").Where("run_id = ? AND document_id = ?", accepted.RootRunId, board).Count(&writes).Error)
+		require.Zero(t, writes)
+		require.EqualValues(t, 1, notifications.Load())
+		require.EqualValues(t, 1, calls.Load())
+		require.Empty(t, bindings())
+		require.Zero(t, provider.Sends)
+		decision = domain.DecisionInput{RequestID: uuid.New(), Action: "approve", ExpectedAuthorizationRevision: next.AuthorizationRevision, ProposalID: uuid.MustParse(next.ProposalId), CandidateHash: next.CandidateHash}
 	}
 	requestJSON(t, client, "POST", path+"/commands", decision, nil, 200)
 	waitState(t, client, path, "completed")

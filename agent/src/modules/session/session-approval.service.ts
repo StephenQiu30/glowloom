@@ -176,7 +176,7 @@ export class SessionApprovalService {
     await Promise.all(
       tasks.map(async task => {
         try {
-          await this.dispatchApproval(task, signal);
+          await this.dispatchApproval(task, 'recovery', signal);
         } catch (err) {
           this.options.logger.warn(
             {err, runId: task.root_run_id, kind: task.kind},
@@ -189,10 +189,14 @@ export class SessionApprovalService {
 
   private async dispatchApproval(
     task: ApprovalDispatch,
+    source: 'initiator' | 'recovery' = 'initiator',
     signal?: AbortSignal,
   ): Promise<void> {
     if (!this.options.approval) return;
-    const attempt = await this.options.store.claimApprovalDispatch(task);
+    const attempt = await this.options.store.claimApprovalDispatch(
+      task,
+      source,
+    );
     if (attempt === undefined) return;
     if (signal?.aborted) {
       await this.options.store.recordApprovalDispatch(task, attempt, false);

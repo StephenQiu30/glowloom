@@ -31,13 +31,14 @@ type Store struct {
 	brief           BriefValidator
 	costSource      CostProjection
 	walletAvailable func(*gorm.DB, domain.Admission) (int64, error)
+	localApprovals  chan uuid.UUID
 }
 
 var _ app.BusinessStore = (*Store)(nil)
 
 // NewStore injects the database and current access owner for Agent business facts.
 func NewStore(db *gorm.DB, access func(*gorm.DB) app.ControlAccess, now func() time.Time, cost CostProjection) *Store {
-	return &Store{db: db, access: access, now: now, costSource: cost}
+	return &Store{db: db, access: access, now: now, costSource: cost, localApprovals: make(chan uuid.UUID, 32)}
 }
 
 // WithWalletAvailability reads the Gateway balance without reserving it.

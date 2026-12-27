@@ -45,6 +45,8 @@ const http = {
           target.origin,
         ) &&
           target.pathname === '/v1/chat/completions') ||
+          (target.origin === 'https://api.openai.com' &&
+            target.pathname === '/v1/images/generations') ||
           (target.origin === 'https://ark.cn-beijing.volces.com' &&
             /^\/api\/v3\/(images\/generations|contents\/generations\/tasks(\/[a-z0-9-]+)?)$/.test(
               target.pathname,

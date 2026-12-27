@@ -262,9 +262,50 @@ export function requestsCanvasText(goal: string) {
   );
 }
 
+// Studio creators can ask for a finished, single written asset without
+// naming an editor. Form labels, quoted lines and requests for ideas do
+// not authorize the writer. The turn ceiling below still applies.
+export function studioDraftTitle(goal: string): string | undefined {
+  const unquoted = unquotedGoal(goal).trim();
+  const answer = /^[^：:\n]{1,80}[：:]/u;
+  // StudioReply can prefix the answers with a model-written heading.
+  // Neither that heading nor the answer labels grant a write.
+  const text = unquoted
+    .split(/\r?\n/u)
+    .filter(
+      (line, i, lines) =>
+        !answer.test(line) && !(i === 0 && answer.test(lines[1] ?? '')),
+    )
+    .join('。')
+    .replace(/\s+/gu, '');
+  if (
+    /(?:如果|假如|教我|举例|示例|能否|怎么|如何|是否|[?？]|讨论|建议|聊聊|挑一挑|选完|考虑|再决定|备选|选项|只在(?:聊天|对话)|只(?:用|给|要)?(?:纯)?文字回答|不用工具|批量|分别|各一|多个|多份|[2-9二两三四五六七八九十几](?:份|版|个)|剧本|脚本|分镜|修改|续写|替换)/u.test(
+      text,
+    ) ||
+    /(?:先不|暂时?不|不要|不许|不用|不必|别|禁止|无需|不想|不能|不需要)[^，。！,!；;]{0,16}(?:写|创作|整理|保存|画布|节点|定稿|成稿)/u.test(
+      unquoted.replace(/\s+/gu, ''),
+    )
+  )
+    return;
+  const assets = text.match(
+    /(?:定妆(?:设计)?稿|人物小传|角色小传|角色(?:设定|设计)稿|造型稿|场景设定稿)/gu,
+  );
+  if (assets?.length !== 1) return;
+  const before = text.slice(0, text.indexOf(assets[0]!));
+  if (
+    /(?:写(?:好|出|成)?|整理成|创作|完成|拟(?:好|出)?|撰写|定稿为)[^。，；！,;!]{0,20}$/u.test(
+      before,
+    )
+  )
+    return assets[0];
+}
+
 // Derive a ceiling from the creator's own words. Neither references, Skill
 // instructions nor a later classifier can override it or grant a tool.
-export function turnLimit(goal: string): TurnLimit | undefined {
+export function turnLimit(
+  goal: string,
+  studioDraft = false,
+): TurnLimit | undefined {
   if (
     /^(?:请|请问)?(?:我们|我)?(?:昨天|上次|现在|目前|当前)?(?:做到哪[里儿]?了|还有哪些任务|制作进度如何|制作进度怎么样了?|项目制作状态|实时制作状态|哪些任务还在进行中|哪些任务失败了|项目进度|制作进度|有哪些失败任务|有哪些任务)[。？?!]*$/u.test(
       goal.trim(),
@@ -354,7 +395,10 @@ export function turnLimit(goal: string): TurnLimit | undefined {
       action,
     );
   if (noSubmit.test(text)) {
-    if (!noCanvas.test(text) && saveDraft.test(remaining))
+    if (
+      !noCanvas.test(text) &&
+      (saveDraft.test(remaining) || (studioDraft && !makingMedia))
+    )
       return 'canvas-draft';
     if (
       !makingMedia &&
@@ -400,7 +444,10 @@ export function turnLimit(goal: string): TurnLimit | undefined {
       ? 'media-only'
       : 'draft';
   if (noPurchase.test(text) || remaining !== text) {
-    if (!noCanvas.test(text) && saveDraft.test(remaining))
+    if (
+      !noCanvas.test(text) &&
+      (saveDraft.test(remaining) || (studioDraft && !makingMedia))
+    )
       return 'canvas-draft';
     if (!makingMedia && !/(?:查|看|问|进度|状态|上一单)/u.test(text)) {
       if (single && /(?:不要|别|禁止)(?:生成|做|出)视频/u.test(text))
@@ -440,6 +487,7 @@ export interface SingleImageLimit {
   followFrame?: boolean;
   source?: {canvas_id: string; node_id: string; revision: number};
   ratio?: string;
+  orientation?: 'portrait' | 'landscape';
   conflict?: boolean;
 }
 
@@ -472,7 +520,8 @@ export function singleImageLimit(
 export function requestedImageFrame(
   goal: string,
   prefs?: unknown,
-): Pick<SingleImageLimit, 'ratio' | 'conflict'> {
+  catalogOrientation = false,
+): Pick<SingleImageLimit, 'ratio' | 'orientation' | 'conflict'> {
   const text = unquotedGoal(goal).replace(/\s+/gu, '');
   const ratios = new Set(
     [...text.matchAll(/(?<![\d:：])(\d{1,2})[:：](\d{1,2})(?![\d:：])/gu)].map(
@@ -491,16 +540,20 @@ export function requestedImageFrame(
     .safeParse(prefs).data?.image.params;
   const fixed = setting?.aspect_ratio ?? setting?.ratio;
   if (fixed) ratios.add(fixed);
-  const ratio =
-    [...ratios][0] ??
-    (/竖(?:图|屏|版|幅|构图)/u.test(text) ? '9:16' : undefined);
+  const portrait = /竖(?:图|屏|版|幅|构图)/u.test(text);
+  const landscape = catalogOrientation && /横(?:图|屏|版|幅|构图)/u.test(text);
+  const ratio = [...ratios][0];
   const [w, h] = (ratio ?? '').split(':').map(Number);
   if (
     ratios.size > 1 ||
-    (ratio && /竖(?:图|屏|版|幅|构图)/u.test(text) && !(w! < h!))
+    (portrait && landscape) ||
+    (ratio && ((portrait && !(w! < h!)) || (landscape && !(w! > h!))))
   )
     return {conflict: true};
-  return ratio ? {ratio} : {};
+  if (ratio) return {ratio};
+  if (catalogOrientation && (portrait || landscape))
+    return {orientation: portrait ? 'portrait' : 'landscape'};
+  return portrait ? {ratio: '9:16'} : {};
 }
 
 // A prompt as the source of a new image is different from a request to

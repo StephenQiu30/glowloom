@@ -974,6 +974,22 @@ it("keeps a previous batch visible without enabling a decision", () => {
       .hasAttribute("disabled"),
   ).toBe(true);
 });
+it("工作室确认后只说明已提交，任务卡接管实际交付状态", () => {
+  const c = controller();
+  const snap = c.runMap.old!.snapshot;
+  snap.state.status = "completed";
+  snap.events = [
+    {
+      event_type: "run.completed",
+      payload: { operation_id: quoteID, decision_id: "decision" },
+    },
+  ];
+  render(
+    <ConversationThread conversation={c} projectID="project" drama writable />,
+  );
+  expect(screen.queryByText("已完成")).toBeNull();
+  expect(screen.queryByRole("button", { name: "重新生成" })).toBeNull();
+});
 it.each(["workflow", "single receipt", "batch receipt", "ordinary"])(
   "keeps paid completion distinct from an ordinary retryable reply: %s",
   (source) => {
@@ -1498,7 +1514,8 @@ it("shows a known rolled-back approval without suggesting blind replay", () => {
     },
   };
   render(<ConversationThread conversation={c} projectID="project" writable />);
-  expect(screen.getByText(/本次清单未派单、未扣费/)).toBeTruthy();
+  expect(screen.getByText(/未派单，未扣除生成积分/)).toBeTruthy();
+  expect(screen.queryByText(/容量不足/)).toBeNull();
   expect(screen.queryByText("回复失败")).toBeNull();
   expect(screen.queryByRole("button", { name: "重新生成" })).toBeNull();
   expect(screen.queryByText("原任务提交结果待核对")).toBeNull();
@@ -1559,6 +1576,127 @@ it.each([false, true])(
       "线索：车票\\n地点：钟楼",
     );
     expect(screen.getByText("等待你的选择")).toBeTruthy();
+  },
+);
+
+it("restores the streamed choices when a model adds an optional detail with a placeholder", () => {
+  const c = controller(),
+    run = c.runMap.old!,
+    change = mockFn();
+  Object.assign(c, {
+    changeDraft: change,
+    draft: { document: { content: [] }, references: [] },
+  });
+  run.snapshot.state.status = "completed";
+  run.messages[0]!.content = [
+    "```studio-ui",
+    '{"component":"Heading","label":"先挑方向，暂不定稿"}',
+    '{"component":"Choice","label":"手里握什么","options":["捏皱的信","缆绳"]}',
+    '{"component":"Text","label":"补充一个细节（可选输入）","placeholder":"比如：手上的旧疤"}',
+    '{"component":"Text","label":"动作","optional":true}',
+    "```",
+  ].join("\n");
+  render(
+    <ConversationThread drama writable projectID="project" conversation={c} />,
+  );
+  const apply = screen.getByRole("button", { name: "放入草稿" });
+  expect(apply.hasAttribute("disabled")).toBe(true);
+  expect(screen.getByPlaceholderText("比如：手上的旧疤")).toBeTruthy();
+  fireEvent.click(screen.getByText("捏皱的信"));
+  expect(apply.hasAttribute("disabled")).toBe(false);
+  fireEvent.change(screen.getByLabelText(/动作/), {
+    target: { value: "  回头  " },
+  });
+  fireEvent.click(apply);
+  const draft = JSON.stringify(change.mock.calls);
+  expect(draft).toContain("手里握什么：捏皱的信\\n动作：回头");
+  expect(screen.getByText("先挑方向，暂不定稿")).toBeTruthy();
+  expect(draft).not.toMatch(/旧疤|补充一个细节|可选|暂不定稿/);
+});
+
+it("reuses choices from a previous completed reply as editable text without resending, replacing or approving", () => {
+  const c = controller();
+  const run = c.runMap.old!;
+  const change = mockFn();
+  const first = {
+    type: "paragraph",
+    content: [{ type: "text", text: "保留开头" }],
+  };
+  const refs = [{ id: "pinned" }];
+  const initial = { document: { content: [first] }, references: refs };
+  Object.assign(c, {
+    changeDraft: change,
+    activeRunID: "later",
+    draft: initial,
+  });
+  run.snapshot.state.status = "completed";
+  run.messages[0]!.content = [
+    "```studio-ui",
+    '{"component":"Heading","label":"确认图片"}',
+    '{"component":"Choice","label":"道具","options":["红伞","钥匙"]}',
+    '{"component":"Text","label":"细节","optional":true}',
+    "```",
+  ].join("\n");
+  const view = () => (
+    <ConversationThread drama writable projectID="project" conversation={c} />
+  );
+  const { rerender } = render(view());
+  const answer = screen.getByRole("button", { name: "红伞" });
+  fireEvent.click(answer);
+  expect(change).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "放入草稿" }));
+  const next = {
+    document: {
+      content: [
+        first,
+        {
+          type: "paragraph",
+          content: [{ type: "text", text: "道具：红伞" }],
+        },
+      ],
+    },
+    references: refs,
+  };
+  expect(change).toHaveBeenCalledWith(next);
+  Object.assign(c, { draft: next });
+  rerender(view());
+  const added = screen.getByRole("button", { name: "已放入草稿" });
+  expect(added.hasAttribute("disabled")).toBe(true);
+  fireEvent.click(added);
+  expect(change).toHaveBeenCalledTimes(1);
+  Object.assign(c, { draft: initial });
+  rerender(view());
+  expect(
+    screen.getByRole("button", { name: "放入草稿" }).hasAttribute("disabled"),
+  ).toBe(false);
+  expect(c.command).not.toHaveBeenCalled();
+  expect(c.retry).not.toHaveBeenCalled();
+});
+
+it.each(["locked", "busy", "incomplete", "failed", "readonly"])(
+  "does not offer an unusable or unsafe studio input in a %s thread",
+  (problem) => {
+    const c = controller();
+    const run = c.runMap.old!;
+    c.activeRunID = "later";
+    c.canStartSubmission = problem !== "busy";
+    run.snapshot.state.status = problem === "failed" ? "failed" : "completed";
+    run.snapshot.history_incomplete = problem === "incomplete";
+    run.messages[0]!.content =
+      '```studio-ui\n{"component":"Choice","label":"道具","options":["红伞","钥匙"]}\n```';
+    render(
+      <ConversationThread
+        drama
+        writable={problem !== "readonly"}
+        canEditDraft={problem !== "locked"}
+        projectID="project"
+        conversation={c}
+      />,
+    );
+    expect(screen.queryByText("放入草稿")).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "红伞" }).hasAttribute("disabled"),
+    ).toBe(true);
   },
 );
 

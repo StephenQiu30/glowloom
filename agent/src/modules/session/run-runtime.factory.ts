@@ -294,6 +294,7 @@ export class RunRuntimeFactory {
       mediaPreferences: input.manifest.media_preferences,
       ...(clarification ? {clarification} : {}),
       goal: authorGoal,
+      studio: !!input.manifest.studio_context,
       loadParentScene: () => store.runtime.parentCanvasScene(runId),
       input: input.input,
       canReviewImage:

@@ -12,6 +12,7 @@ import type {CanvasImageAgent} from '../delegation/canvas-image-agent.client.js'
 import {canvasRevision} from '../tool-calling/canvas-receipt.helper.js';
 import {canvasReadData} from '../tool-calling/canvas-read-projection.helper.js';
 import {executable, receipt} from './result-reference.helper.js';
+import {imageFrame} from './image-frame.helper.js';
 
 const singleImage = z.object({
   capability: z.literal('image.generate'),
@@ -39,6 +40,11 @@ const overview = z.object({
   revision: z.unknown(),
   commit_seq: z.unknown().optional(),
   truncated_list: z.boolean().optional(),
+  total_edges: z.int().nonnegative().optional(),
+  edges: z
+    .array(z.object({source_node_id: z.uuid(), target_node_id: z.uuid()}))
+    .max(200)
+    .optional(),
   details: z
     .array(z.object({id: z.uuid(), node_type: z.string(), text: z.string()}))
     .max(1)
@@ -49,6 +55,9 @@ const overview = z.object({
         id: z.uuid(),
         node_type: z.string(),
         text_preview: z.string().optional(),
+        ref_id: z.unknown().optional(),
+        width: z.number().optional(),
+        height: z.number().optional(),
       }),
     )
     .max(200),
@@ -84,6 +93,7 @@ export type CanvasTextReference = {
   revision: number;
   commitSeq: number;
   text: string;
+  requoteNode?: string;
 };
 
 // Called only after canvas_selection_read checked the exact pin and order.
@@ -160,7 +170,7 @@ async function stageImage(
       await inspect.execute(
         {
           canvas_id: canvasId,
-          include_edges: false,
+          include_edges: !!reference?.requoteNode,
           ...(reference ? {node_ids: [reference.nodeId]} : {}),
         },
         context,
@@ -185,6 +195,31 @@ async function stageImage(
     )
       throw new Error('canvas_context_changed');
     if (selected.text === prompt) existing = selected.id;
+    if (reference.requoteNode) {
+      // The earlier run's grant is closed. Inspect under the new grant and
+      // freeze a new price only for the same untouched, single-input image.
+      const image = board.nodes.filter(n => n.id === reference.requoteNode);
+      const edges = board.edges?.filter(
+        e => e.target_node_id === reference.requoteNode,
+      );
+      const frame = draftSize(params);
+      if (
+        !existing ||
+        prompt !== reference.text ||
+        board.truncated_list !== false ||
+        image.length !== 1 ||
+        image[0]?.node_type !== 'image' ||
+        image[0].ref_id !== undefined ||
+        (frame.width !== undefined &&
+          (frame.width !== image[0].width ||
+            frame.height !== image[0].height)) ||
+        board.total_edges !== board.edges?.length ||
+        edges?.length !== 1 ||
+        edges[0]?.source_node_id !== existing
+      )
+        throw new Error('canvas_context_changed');
+      return {canvas_id: canvasId, node_id: reference.requoteNode, revision};
+    }
   } else if (!board.truncated_list && Array.from(prompt).length <= 160) {
     const matches = board.nodes.filter(
       n => n.node_type === 'text' && n.text_preview === prompt,
@@ -273,7 +308,7 @@ async function stageImage(
 // Keep the same physical frame when the asset arrives. Unknown provider
 // formats retain Canvas's default box and never alter the quoted parameters.
 function draftSize(params: Record<string, unknown>) {
-  const value = params.aspect_ratio ?? params.ratio;
+  const value = imageFrame(params);
   if (typeof value !== 'string') return {};
   const match = /^([1-9]\d?):([1-9]\d?)$/.exec(value);
   if (!match) return {};
@@ -312,7 +347,7 @@ export function bindCanvasImageQuote(
         )
           return quote.execute(input, context);
         const request = imageRequest.parse(input);
-        const ratio = request.params.aspect_ratio ?? request.params.ratio;
+        const ratio = imageFrame(request.params);
         if (
           busy ||
           submitted ||

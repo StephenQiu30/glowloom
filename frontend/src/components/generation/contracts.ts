@@ -11,8 +11,8 @@ export const taskLabels: Record<string, string> = {
   ingesting: "正在保存结果",
   completed: "已完成",
   failed: "生成失败",
-  unknown: "结果更新中",
-  reconciling: "结果更新中",
+  unknown: "结果待核对",
+  reconciling: "正在核对结果",
   manual: "暂未返回结果",
   cancelling: "正在取消",
   cancelled: "已取消",
@@ -256,6 +256,16 @@ export function initialParams(fields: ParamField[]) {
 export function generationSettled(task?: Task) {
   const charge = task?.billing_outcome?.charge_state;
   return charge === "settled" || charge === "released";
+}
+
+// A read interrupted by a gateway restart can be checked once more. Never
+// treat denial, throttling, a malformed receipt or a cancelled scope as a disconnect.
+export function interruptedTaskRead(error: unknown) {
+  return (
+    error instanceof RequestError &&
+    ((error.status === 0 && error.code === "request_unconfirmed") ||
+      [502, 503, 504].includes(error.status))
+  );
 }
 
 export function flowError(e: unknown) {

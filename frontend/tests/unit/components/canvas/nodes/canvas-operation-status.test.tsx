@@ -8,6 +8,7 @@ import {
 } from "@testing-library/react";
 import { createAgent } from "@ui-sdk/react/agent";
 import { SWRConfig } from "swr";
+import { RequestError } from "@/lib/request";
 
 import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
 
@@ -47,6 +48,67 @@ beforeEach(() => {
   api.get.mockReset().mockResolvedValue(task("submitted"));
 });
 afterEach(cleanup);
+it("回执未知时保留原图位置，只显示待核对，不暗示正在生图或重新派发", async () => {
+  api.get.mockResolvedValue(task("unknown"));
+  const onCompleted = mockFn(),
+    onStopped = mockFn();
+  const { container } = open({ onCompleted, onStopped });
+  await screen.findByText("结果待核对");
+  expect(screen.getByRole("status").textContent).toContain("结果待核对");
+  expect(screen.queryByRole("progressbar")).toBeNull();
+  expect(container.querySelector('[data-slot="spinner"]')).toBeNull();
+  expect(onCompleted).not.toHaveBeenCalled();
+  expect(onStopped).not.toHaveBeenCalled();
+});
+it.each([0, 502, 403, 404, 429])(
+  "待核对时画布查单中断（%s），仅临时网络故障保留标记并补查一次",
+  async (status) => {
+    jest.useFakeTimers();
+    try {
+      const temporary = [0, 502].includes(status);
+      api.get
+        .mockResolvedValueOnce(task("unknown"))
+        .mockRejectedValue(new RequestError("request_unconfirmed", status));
+      const onCompleted = mockFn(),
+        onStopped = mockFn();
+      const { unmount } = open({ onCompleted, onStopped });
+      await act(() => jest.advanceTimersByTimeAsync(0));
+      expect(screen.getByText("结果待核对")).toBeTruthy();
+      await act(() => jest.advanceTimersByTimeAsync(5000));
+      expect(api.get).toHaveBeenCalledTimes(2);
+      expect(!!screen.queryByText("结果待核对")).toBe(temporary);
+      await act(() => jest.advanceTimersByTimeAsync(30000));
+      expect(api.get).toHaveBeenCalledTimes(temporary ? 3 : 2);
+      expect(api.get.mock.calls.at(-1)?.[0]).toEqual({
+        id: props.operationID,
+        project_id: props.projectID,
+      });
+      expect(onCompleted).not.toHaveBeenCalled();
+      expect(onStopped).not.toHaveBeenCalled();
+      unmount();
+    } finally {
+      jest.useRealTimers();
+    }
+  },
+);
+
+it("查单中断后移除画布节点，取消旧节点的延时补查", async () => {
+  jest.useFakeTimers();
+  try {
+    api.get
+      .mockResolvedValueOnce(task("unknown"))
+      .mockRejectedValueOnce(new RequestError("request_unconfirmed"));
+    const { unmount } = open();
+    await act(() => jest.advanceTimersByTimeAsync(0));
+    await act(() => jest.advanceTimersByTimeAsync(5000));
+    expect(screen.getByText("结果待核对")).toBeTruthy();
+    unmount();
+    await act(() => jest.advanceTimersByTimeAsync(30000));
+    expect(api.get).toHaveBeenCalledTimes(2);
+  } finally {
+    jest.useRealTimers();
+  }
+});
 it("区分已入队与执行中，保留原任务和可访问状态，不模拟名次、用时或进度", async () => {
   api.get.mockResolvedValue({ ...task("submitted"), queued: true });
   const { container } = open();

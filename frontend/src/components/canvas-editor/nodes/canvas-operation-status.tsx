@@ -8,6 +8,7 @@ import { GenerationPlaceholder } from "@/components/generation/generation-placeh
 import {
   activeTask,
   generationStatusLabel,
+  interruptedTaskRead,
   taskLabels,
   type Task,
 } from "@/components/generation/contracts";
@@ -76,6 +77,16 @@ function OperationStatus({
   });
   const completed = useRef(false);
   const task = query.data;
+  const interrupted =
+    task?.status === "unknown" && interruptedTaskRead(query.error);
+  const refresh = query.mutate;
+  // SWR pauses polling on error. Retry the scoped read once per interruption,
+  // keeping the confirmed order visible until a fresh status arrives.
+  useEffect(() => {
+    if (!interrupted) return;
+    const timer = setTimeout(() => void refresh(), 5000);
+    return () => clearTimeout(timer);
+  }, [interrupted, refresh]);
   // Drag previews are intentionally independent of React's persisted graph.
   // Only a ready result observes the reason for waiting, never pointer coordinates.
   const watching = task?.status === "completed" ? client : undefined;
@@ -238,16 +249,28 @@ function OperationStatus({
       </div>
     );
   }
+  const feedback = problem ? (
+    <FeedbackToast
+      message={problem}
+      action={{
+        label: deliveryError ? "重新载入" : "重新查询",
+        onClick: () => (deliveryError ? setDeliveryError("") : void refresh()),
+      }}
+    />
+  ) : null;
   if (
-    !problem &&
+    (!problem || interrupted) &&
     (!task || activeTask(task.status) || task.status === "completed")
   ) {
     const status = (
-      <GenerationPlaceholder
-        task={task ?? null}
-        waitingFor={waitingFor}
-        inline={overlay}
-      />
+      <>
+        <GenerationPlaceholder
+          task={task ?? null}
+          waitingFor={waitingFor}
+          inline={overlay}
+        />
+        {feedback}
+      </>
     );
     if (!overlay) return status;
     // The body keeps its editor / video and the task keeps one subscription,
@@ -258,18 +281,5 @@ function OperationStatus({
       <div className="absolute right-2 bottom-2 max-w-full">{status}</div>
     );
   }
-  return (
-    <>
-      {problem && (
-        <FeedbackToast
-          message={problem}
-          action={{
-            label: deliveryError ? "重新载入" : "重新查询",
-            onClick: () =>
-              deliveryError ? setDeliveryError("") : void query.mutate(),
-          }}
-        />
-      )}
-    </>
-  );
+  return feedback;
 }

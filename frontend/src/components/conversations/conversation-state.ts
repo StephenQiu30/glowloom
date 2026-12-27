@@ -403,7 +403,9 @@ export function canRegenerateConversationRun(run: API.RunSnapshot) {
       event_type === "run.completed" &&
       record(payload) &&
       nonBlank(payload.decision_id) &&
-      ((nonBlank(payload.operation_id) && nonBlank(payload.reservation_id)) ||
+      // An identified order may still be missing its billing receipt.
+      // Suppress a replay without treating the incomplete receipt as paid.
+      (nonBlank(payload.operation_id) ||
         (nonBlank(payload.batch_id) &&
           nonNegativeInteger(payload.confirmed_count) &&
           payload.confirmed_count > 0)),
