@@ -100,14 +100,12 @@ function issue(e: unknown) {
 function Filters({
   r,
   href,
-  showTrend,
-  showBreakdown,
+  taskTab,
   usage,
 }: {
   r?: Report;
   href: Href;
-  showTrend: boolean;
-  showBreakdown: boolean;
+  taskTab?: string;
   usage?: {
     search: string;
     kind: string;
@@ -116,6 +114,13 @@ function Filters({
 }) {
   const router = useRouter();
   const c = r?.criteria;
+  const metricLabel =
+    taskTab === "trend"
+      ? "趋势指标"
+      : taskTab === "groups"
+        ? "拆解指标"
+        : undefined;
+  const showWindow = taskTab === "delivery" || taskTab === "adoption";
   const advancedCount = [
     c?.organization,
     c?.scope,
@@ -125,8 +130,8 @@ function Filters({
     c?.modality,
     c?.space_type,
     c?.zone && c.zone !== "Asia/Shanghai",
-    c?.unit && c.unit !== "actor",
-    c?.window && c.window !== 7,
+    taskTab === "delivery" && c?.unit && c.unit !== "actor",
+    showWindow && c?.window && c.window !== 7,
   ].filter(Boolean).length;
   const initialSort = useSearchParams().get("sort");
   const [metric, setMetric] = useState(c?.metric || "failure");
@@ -183,7 +188,7 @@ function Filters({
               <NativeSelectOption value="weekday">相同星期</NativeSelectOption>
             </NativeSelect>
           )}
-          {showTrend && (
+          {taskTab === "trend" && (
             <NativeSelect
               aria-label="趋势粒度"
               title="趋势粒度"
@@ -194,35 +199,36 @@ function Filters({
               <NativeSelectOption value="week">按周</NativeSelectOption>
             </NativeSelect>
           )}
-          {showBreakdown && (
+          {metricLabel && (
+            <NativeSelect
+              aria-label={metricLabel}
+              title={metricLabel}
+              name="metric"
+              value={metric}
+              onChange={(event) => {
+                const nextMetric = event.currentTarget.value;
+                setMetric(nextMetric);
+                if (nextMetric !== "failure" && sort === "rate")
+                  setSort("delta");
+              }}
+            >
+              {[
+                "failure",
+                "tasks",
+                "creators",
+                "outputs",
+                "productive",
+                "delivered",
+                "adopted",
+              ].map((value) => (
+                <NativeSelectOption key={value} value={value}>
+                  {labels[value]}
+                </NativeSelectOption>
+              ))}
+            </NativeSelect>
+          )}
+          {taskTab === "groups" && (
             <>
-              <NativeSelect
-                aria-label="拆解指标"
-                title="拆解指标"
-                name="metric"
-                value={metric}
-                onChange={(event) => {
-                  const nextMetric = event.currentTarget.value;
-                  setMetric(nextMetric);
-                  if (nextMetric !== "failure" && sort === "rate")
-                    setSort("delta");
-                }}
-              >
-                {[
-                  "failure",
-                  "tasks",
-                  "creators",
-                  "outputs",
-                  "productive",
-                  "delivered",
-                  "adopted",
-                ].map((value) => (
-                  <NativeSelectOption key={value} value={value}>
-                    {labels[value]}
-                  </NativeSelectOption>
-                ))}
-              </NativeSelect>
-
               <NativeSelect
                 aria-label="拆解维度"
                 title="拆解维度"
@@ -263,19 +269,21 @@ function Filters({
             </>
           )}
 
-          <CollapsibleTrigger asChild>
-            <Button type="button" variant="outline">
-              <ListFilter data-icon="inline-start" />
-              更多筛选
-              {advancedCount > 0 && (
-                <Badge variant="secondary">{advancedCount}</Badge>
-              )}
-            </Button>
-          </CollapsibleTrigger>
-          <Button type="submit">筛选</Button>
+          <ButtonGroup aria-label="筛选操作">
+            <CollapsibleTrigger asChild>
+              <Button type="button" variant="outline">
+                <ListFilter data-icon="inline-start" />
+                更多筛选
+                {advancedCount > 0 && (
+                  <Badge variant="secondary">{advancedCount}</Badge>
+                )}
+              </Button>
+            </CollapsibleTrigger>
+            <Button type="submit">筛选</Button>
+          </ButtonGroup>
         </FieldGroup>
         <CollapsibleContent forceMount className="data-[state=closed]:hidden">
-          <FieldGroup className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+          <FieldGroup className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
             {(
               [
                 ["organization", "组织编号"],
@@ -324,28 +332,34 @@ function Filters({
                 ))}
               </NativeSelect>
             </Field>
-            <Field>
-              <FieldLabel htmlFor="data-unit">漏斗计数单位</FieldLabel>
-              <NativeSelect
-                id="data-unit"
-                name="unit"
-                defaultValue={c?.unit ?? "actor"}
-              >
-                <NativeSelectOption value="actor">按用户</NativeSelectOption>
-                <NativeSelectOption value="project">按项目</NativeSelectOption>
-              </NativeSelect>
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="data-window">观察窗（天）</FieldLabel>
-              <Input
-                id="data-window"
-                name="window"
-                type="number"
-                min="1"
-                max="30"
-                defaultValue={c?.window ?? 7}
-              />
-            </Field>
+            {taskTab === "delivery" && (
+              <Field>
+                <FieldLabel htmlFor="data-unit">漏斗计数单位</FieldLabel>
+                <NativeSelect
+                  id="data-unit"
+                  name="unit"
+                  defaultValue={c?.unit ?? "actor"}
+                >
+                  <NativeSelectOption value="actor">按用户</NativeSelectOption>
+                  <NativeSelectOption value="project">
+                    按项目
+                  </NativeSelectOption>
+                </NativeSelect>
+              </Field>
+            )}
+            {showWindow && (
+              <Field>
+                <FieldLabel htmlFor="data-window">观察窗（天）</FieldLabel>
+                <Input
+                  id="data-window"
+                  name="window"
+                  type="number"
+                  min="1"
+                  max="30"
+                  defaultValue={c?.window ?? 7}
+                />
+              </Field>
+            )}
           </FieldGroup>
         </CollapsibleContent>
       </Collapsible>
@@ -558,12 +572,7 @@ function BusinessReport({ admin }: { admin: boolean }) {
       usage={
         showingUsage ? { ...usageFilters, onApply: setUsageFilters } : undefined
       }
-      showTrend={activeView === "tasks" && taskTab === "trend" && !drill}
-      showBreakdown={
-        activeView === "tasks" &&
-        ["trend", "groups"].includes(taskTab) &&
-        !drill
-      }
+      taskTab={activeView === "tasks" && !drill ? taskTab : undefined}
     />
   );
   const reportToolbar =

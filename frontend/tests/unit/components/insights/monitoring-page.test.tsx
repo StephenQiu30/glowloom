@@ -179,8 +179,29 @@ it("任务页的筛选跟随当前页签，任务关键字和类型只发给用�
     button: 0,
   });
   expect(form.getByLabelText("趋势粒度")).toBeTruthy();
-  expect(form.getByLabelText("拆解维度")).toBeTruthy();
+  expect(form.getByLabelText("趋势指标")).toBeTruthy();
+  expect(form.queryByLabelText("拆解维度")).toBeNull();
+  expect(form.queryByLabelText("拆解排序")).toBeNull();
   expect(form.queryByLabelText("任务类型")).toBeNull();
+  fireEvent.mouseDown(screen.getByRole("tab", { name: "变化拆解" }), {
+    button: 0,
+  });
+  expect(form.getByLabelText("拆解维度")).toBeTruthy();
+  expect(form.getByLabelText("拆解排序")).toBeTruthy();
+  expect(form.getByLabelText("拆解指标")).toBeTruthy();
+  expect(form.queryByLabelText("趋势粒度")).toBeNull();
+  expect(form.queryByLabelText("漏斗计数单位")).toBeNull();
+  expect(form.queryByLabelText("观察窗（天）")).toBeNull();
+  fireEvent.mouseDown(screen.getByRole("tab", { name: "创作到交付" }), {
+    button: 0,
+  });
+  expect(form.getByLabelText("漏斗计数单位")).toBeTruthy();
+  expect(form.getByLabelText("观察窗（天）")).toBeTruthy();
+  fireEvent.mouseDown(screen.getByRole("tab", { name: "产物采用" }), {
+    button: 0,
+  });
+  expect(form.queryByLabelText("漏斗计数单位")).toBeNull();
+  expect(form.getByLabelText("观察窗（天）")).toBeTruthy();
   fireEvent.mouseDown(screen.getByRole("tab", { name: "创作产出" }), {
     button: 0,
   });
