@@ -1,0 +1,33 @@
+/* Only the outer slot changes the available canvas width. Keep the list at
+   its measured width so its rows do not reflow while opening or closing. */
+.panel {
+  width: var(--panel-width);
+  transition:
+    width var(--panel-duration) var(--ui-motion-ease-out),
+    opacity var(--panel-duration) var(--ui-motion-ease-out);
+}
+
+.panel > aside {
+  transition: transform var(--panel-duration) var(--ui-motion-ease-out);
+}
+
+.panel[data-closing] {
+  width: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.panel[data-closing] > aside {
+  transform: translateX(-12px);
+}
+
+@starting-style {
+  .panel {
+    width: 0;
+    opacity: 0;
+  }
+
+  .panel > aside {
+    transform: translateX(-12px);
+  }
+}

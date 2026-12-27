@@ -30,8 +30,8 @@
   transition: transform var(--ui-motion-duration-layout)
     var(--ui-motion-ease-cover);
 }
-@media (hover: hover) and (prefers-reduced-motion: no-preference) {
-  .grid .entry:hover .cover img {
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .grid .entry:is(:hover, :focus-visible) .cover img {
     transform: scale(var(--ui-motion-scale-cover));
   }
 }

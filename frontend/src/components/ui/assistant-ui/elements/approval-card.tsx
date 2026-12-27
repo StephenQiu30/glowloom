@@ -170,7 +170,7 @@ export function ApprovalCard({
                 onClick={onAllowOnce}
                 className={cn(
                   variant === "destructive"
-                    ? "bg-destructive text-background transition-[background-color,scale] duration-150 hover:bg-destructive/90 active:scale-[0.96] motion-reduce:transition-none dark:hover:bg-destructive/90"
+                    ? "bg-destructive text-background transition-[background-color,scale] duration-150 hover:bg-destructive/90 motion-safe:active:scale-[0.96] motion-reduce:transition-none dark:hover:bg-destructive/90"
                     : inkButton,
                   "flex h-8 items-center rounded-full px-3.5 text-xs font-medium whitespace-nowrap disabled:pointer-events-none disabled:opacity-50",
                 )}

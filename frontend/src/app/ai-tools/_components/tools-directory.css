@@ -70,8 +70,10 @@
   border-radius: inherit;
   background: var(--card);
   box-shadow: none;
+  transition: background-color var(--ui-motion-duration-fast)
+    var(--ui-motion-ease);
 }
-.tool-directory-card-action:hover .tool-directory-card {
+.tool-directory-card-action:is(:hover, :focus-visible) .tool-directory-card {
   background: var(--surface-2);
 }
 .tool-directory-cover[data-slot="card-content"] {
@@ -87,8 +89,9 @@
   transition: transform var(--ui-motion-duration-layout)
     var(--ui-motion-ease-cover);
 }
-@media (hover: hover) and (prefers-reduced-motion: no-preference) {
-  .tool-directory-card-action:hover .tool-directory-cover-inner {
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .tool-directory-card-action:is(:hover, :focus-visible)
+    .tool-directory-cover-inner {
     transform: scale(var(--ui-motion-scale-cover));
   }
 }

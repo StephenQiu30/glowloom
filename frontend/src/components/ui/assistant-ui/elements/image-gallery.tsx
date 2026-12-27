@@ -152,7 +152,7 @@ export function ImageGallery({
               onClick={(event) => open(imageIndex, event.currentTarget)}
               className={cn(
                 field,
-                "relative aspect-square w-full overflow-hidden rounded-xl transition-[transform,background-color] duration-150 outline-none hover:scale-[1.01] focus-visible:ring-1 focus-visible:ring-foreground/30 active:scale-[0.98] motion-reduce:transition-none",
+                "relative aspect-square w-full overflow-hidden rounded-xl transition-[scale,background-color] duration-150 outline-none focus-visible:ring-1 focus-visible:ring-foreground/30 motion-safe:hover:scale-[1.01] motion-safe:active:scale-[0.98] motion-reduce:transition-none",
               )}
             >
               {failed ? (

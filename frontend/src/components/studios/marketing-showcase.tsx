@@ -1,6 +1,6 @@
 import Image from "next/image";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowUpRight, Pause, Play } from "lucide-react";
 import { OverflowNavigation } from "@/components/layout/overflow-navigation";
 import { Button } from "@/components/ui/button";
@@ -15,27 +15,52 @@ const slides = [
 ];
 
 export function MarketingShowcase() {
+  const showcase = useRef<HTMLElement>(null);
   const [active, setActive] = useState(2);
-  const [paused, setPaused] = useState(false);
+  const [paused, setPaused] = useState<"manual" | "system" | null>(null);
   const [hovered, setHovered] = useState(false);
+  const [visible, setVisible] = useState(false);
   useEffect(() => {
     const motion = window.matchMedia?.("(prefers-reduced-motion: reduce)");
     if (!motion) return;
-    const syncMotion = () => setPaused(motion.matches);
+    const syncMotion = () =>
+      setPaused((reason) =>
+        reason === "manual" ? reason : motion.matches ? "system" : null,
+      );
     syncMotion();
     motion.addEventListener("change", syncMotion);
     return () => motion.removeEventListener("change", syncMotion);
   }, []);
   useEffect(() => {
-    if (paused || hovered) return;
+    const element = showcase.current;
+    if (!element) return;
+    let inView = typeof IntersectionObserver === "undefined";
+    const syncVisibility = () => setVisible(inView && !document.hidden);
+    const observer = inView
+      ? null
+      : new IntersectionObserver(([entry]) => {
+          inView = entry.isIntersecting;
+          syncVisibility();
+        });
+    observer?.observe(element);
+    document.addEventListener("visibilitychange", syncVisibility);
+    syncVisibility();
+    return () => {
+      observer?.disconnect();
+      document.removeEventListener("visibilitychange", syncVisibility);
+    };
+  }, []);
+  useEffect(() => {
+    if (paused || hovered || !visible) return;
     const timer = window.setInterval(
       () => setActive((index) => (index + 1) % slides.length),
       5000,
     );
     return () => window.clearInterval(timer);
-  }, [paused, hovered]);
+  }, [paused, hovered, visible]);
   return (
     <section
+      ref={showcase}
       aria-label="营销案例"
       className={styles.showcase}
       onPointerEnter={(event) => setHovered(event.pointerType === "mouse")}
@@ -45,7 +70,7 @@ export function MarketingShowcase() {
           event.target.matches(":focus-visible") &&
           event.target.hasAttribute("data-position")
         )
-          setPaused(true);
+          setPaused("manual");
       }}
     >
       {slides.map((src, index) => {
@@ -61,7 +86,7 @@ export function MarketingShowcase() {
             aria-pressed={position === 2}
             onClick={() => {
               setActive(index);
-              setPaused(true);
+              setPaused("manual");
             }}
           >
             <Image src={src} alt="" fill unoptimized className="object-cover" />
@@ -74,7 +99,7 @@ export function MarketingShowcase() {
         size="icon-sm"
         className={styles.play}
         aria-label={paused ? "播放轮播" : "暂停轮播"}
-        onClick={() => setPaused(!paused)}
+        onClick={() => setPaused(paused ? null : "manual")}
       >
         {paused ? <Play /> : <Pause />}
       </Button>

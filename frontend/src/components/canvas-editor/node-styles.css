@@ -2,3 +2,17 @@
 @import "./nodes/canvas-sticky-note.css";
 @import "./subject/subject-node.css";
 @import "./cinema-kit/cinema-kit.css";
+
+@media (prefers-reduced-motion: no-preference) {
+  .canvas-batch-result {
+    animation: canvas-batch-appear var(--ui-motion-duration-layout)
+      var(--ui-motion-ease-out) var(--batch-delay) backwards;
+  }
+}
+
+@keyframes canvas-batch-appear {
+  from {
+    opacity: 0.6;
+    transform: translateY(4px) scale(0.985);
+  }
+}

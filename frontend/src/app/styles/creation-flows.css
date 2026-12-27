@@ -424,15 +424,6 @@
     padding: 24px;
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    scroll-behavior: auto !important;
-    animation: none !important;
-    transition: none !important;
-  }
-}
 .asset-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -452,16 +443,6 @@
   background: var(--card);
   border: 1px solid var(--tool-card-border);
   margin-bottom: 8px;
-}
-.asset-cover img,
-.asset-cover video {
-  transform-origin: center;
-  transition: transform var(--ui-motion-duration-layout)
-    var(--ui-motion-ease-cover);
-}
-.asset-card:is(:hover, :focus-within) .asset-cover img,
-.asset-card:is(:hover, :focus-within) .asset-cover video {
-  transform: scale(var(--ui-motion-scale-cover));
 }
 .asset-card h2 {
   font-size: 14px;
@@ -619,16 +600,6 @@
   background: var(--card);
   border: 1px solid var(--tool-card-border);
   color: var(--muted-foreground);
-}
-.subject-card-image img,
-.subject-card-image video {
-  transform-origin: center;
-  transition: transform var(--ui-motion-duration-layout)
-    var(--ui-motion-ease-cover);
-}
-.subject-card:is(:hover, :focus-visible) .subject-card-image img,
-.subject-card:is(:hover, :focus-visible) .subject-card-image video {
-  transform: scale(var(--ui-motion-scale-cover));
 }
 .subject-skeleton {
   height: 254px;
@@ -1010,13 +981,6 @@
     padding-bottom: max(16px, env(safe-area-inset-bottom));
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .notification-panel[data-slot="sheet-content"] {
-    animation: none;
-    transition: none;
-  }
-}
-
 @media (max-width: 767px), (pointer: coarse) {
   .notification-surface
     button:not([role="checkbox"]):not([data-slot="switch"]) {

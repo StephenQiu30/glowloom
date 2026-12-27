@@ -60,7 +60,7 @@ export function PublicWork({ id }: { id: string }) {
     },
   );
   return (
-    <main className="mx-auto flex w-full max-w-5xl flex-col gap-6 p-6 sm:p-10">
+    <main className="public-page mx-auto flex w-full max-w-5xl flex-col gap-6 p-6 sm:p-10">
       <div>
         <Button asChild variant="ghost">
           <Link href="/assets">返回资产</Link>

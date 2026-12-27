@@ -82,7 +82,7 @@ export function ReferenceStack({
             card,
             "-rotate-[8deg] transition-transform duration-200",
             !entries.length &&
-              "border-0 bg-foreground/8 group-hover/reference:-translate-y-0.5 group-hover/reference:bg-foreground/10",
+              "border-0 bg-foreground/8 group-hover/reference:bg-foreground/10 motion-safe:group-hover/reference:-translate-y-0.5",
           )}
         >
           {entries[0]?.preview ??

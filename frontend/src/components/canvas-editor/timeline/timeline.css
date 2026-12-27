@@ -284,7 +284,8 @@
   gap: 8px;
   padding: 6px;
   border-radius: var(--radius-lg);
-  transition: background-color 120ms ease;
+  transition: background-color var(--ui-motion-duration-fast)
+    var(--ui-motion-ease);
 }
 .timeline-asset-row:hover,
 .timeline-asset-row:focus-within {
@@ -399,7 +400,7 @@
   opacity: 0;
   width: 80px;
   pointer-events: none;
-  transition: opacity 120ms;
+  transition: opacity var(--ui-motion-duration-fast) var(--ui-motion-ease);
 }
 .timeline-preview-volume-group:hover .timeline-preview-volume,
 .timeline-preview-volume-group:focus-within .timeline-preview-volume {

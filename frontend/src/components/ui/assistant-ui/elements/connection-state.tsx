@@ -42,7 +42,7 @@ export function ConnectionState({
           <button
             type="button"
             onClick={onRetry}
-            className="shrink-0 rounded-full px-2.5 py-1 text-xs font-medium text-foreground/70 transition-[background-color,color,scale] duration-150 hover:bg-foreground/[0.06] hover:text-foreground/95 active:scale-[0.96]"
+            className="shrink-0 rounded-full px-2.5 py-1 text-xs font-medium text-foreground/70 transition-[background-color,color,scale] duration-150 hover:bg-foreground/[0.06] hover:text-foreground/95 motion-safe:active:scale-[0.96]"
           >
             重新连接
           </button>

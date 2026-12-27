@@ -41,13 +41,14 @@ import {
   Video,
   X,
 } from "lucide-react";
-import { motion } from "motion/react";
+import styles from "./canvas-side-panel.module.css";
 import {
   useEffect,
   useMemo,
   useRef,
   useState,
   useSyncExternalStore,
+  type CSSProperties,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
   type Ref,
@@ -92,9 +93,6 @@ import { CanvasNodeType, type CanvasNodeData } from "../types/canvas.ts";
 import { ZipDownloadDialog } from "@/components/canvas/runtime/components/assets/transfer/zip-download-dialog";
 import { canvasZipSelection } from "../lib/canvas-zip-selection.ts";
 import { notifyError } from "@/components/canvas/runtime/components/feedback/error-notification";
-
-const PANEL_MOTION_SECONDS = CANVAS_SIDE_PANEL_MOTION_MS / 1000;
-const PANEL_EASE = [0.22, 1, 0.36, 1] as const;
 
 type PanelTab = "canvas" | "assets";
 
@@ -302,20 +300,19 @@ export function CanvasSidePanel({
   if (!panelMounted) return null;
 
   return (
-    <motion.div
-      className="relative z-40 flex h-full shrink-0"
-      initial={{ width: 0, opacity: 0 }}
-      animate={{ width: panelOpen ? width + 1 : 0, opacity: panelOpen ? 1 : 0 }}
-      transition={{
-        duration: resizing ? 0 : PANEL_MOTION_SECONDS,
-        ease: PANEL_EASE,
-      }}
-      style={{
-        overflow: "clip",
-        pointerEvents: panelClosing ? "none" : undefined,
-      }}
+    <div
+      className={`${styles.panel} relative z-40 flex h-full shrink-0 overflow-clip`}
+      data-closing={panelClosing || undefined}
+      style={
+        {
+          "--panel-width": `${width + 1}px`,
+          "--panel-duration": resizing
+            ? "0ms"
+            : `${CANVAS_SIDE_PANEL_MOTION_MS}ms`,
+        } as CSSProperties
+      }
     >
-      <motion.aside
+      <aside
         id={CANVAS_ASSET_PANEL_ID}
         aria-label="资产管理"
         inert={panelClosing}
@@ -332,12 +329,6 @@ export function CanvasSidePanel({
           restoreAssetTriggerFocus();
         }}
         className="relative flex h-full shrink-0 flex-col overflow-hidden border-r bg-background text-foreground"
-        initial={{ x: -48 }}
-        animate={{ x: panelClosing ? -28 : 0 }}
-        transition={{
-          duration: resizing ? 0 : PANEL_MOTION_SECONDS,
-          ease: PANEL_EASE,
-        }}
         style={{ width }}
         data-canvas-no-zoom
       >
@@ -365,8 +356,8 @@ export function CanvasSidePanel({
           }}
           aria-label={"调整左侧面板宽度"}
         />
-      </motion.aside>
-    </motion.div>
+      </aside>
+    </div>
   );
 }
 

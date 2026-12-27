@@ -25,7 +25,7 @@ export function EmptyStateGreeting({
     <h2
       data-slot="empty-state-greeting"
       className={cn(
-        "animate-in text-center text-2xl font-medium tracking-tight duration-500 fill-mode-both fade-in slide-in-from-bottom-1 motion-reduce:animate-none",
+        "animate-in text-center text-2xl font-medium tracking-tight duration-(--ui-motion-duration-layout) fill-mode-both fade-in slide-in-from-bottom-1 motion-reduce:animate-none",
         className,
       )}
       {...props}
@@ -56,10 +56,10 @@ export function EmptyStateSuggestion({
     <button
       type="button"
       data-slot="empty-state-suggestion"
-      style={{ animationDelay: `${120 + index * 70}ms`, ...style }}
+      style={{ animationDelay: `${Math.min(index, 4) * 30}ms`, ...style }}
       className={cn(
         paper,
-        "animate-in rounded-full px-4 py-2 text-[13px] transition-transform duration-500 fill-mode-both outline-none fade-in slide-in-from-bottom-2 hover:-translate-y-px focus-visible:ring-1 focus-visible:ring-foreground/20 active:scale-[0.96] motion-reduce:animate-none",
+        "animate-in rounded-full px-4 py-2 text-[13px] transition-transform duration-(--ui-motion-duration-layout) fill-mode-both outline-none fade-in slide-in-from-bottom-2 focus-visible:ring-1 focus-visible:ring-foreground/20 motion-safe:hover:-translate-y-px motion-safe:active:scale-[0.96] motion-reduce:animate-none",
         className,
       )}
       {...props}

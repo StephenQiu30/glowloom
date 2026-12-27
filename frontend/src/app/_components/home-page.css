@@ -21,12 +21,13 @@
 
 .creation-toggle[data-density="hero"],
 .creation-toggle[aria-hidden] {
+  --toggle-inset: calc(var(--spacing) / 2);
   width: min(100%, var(--home-toggle-width));
   height: var(--ui-control-size-large);
   margin: 0 auto var(--ui-control-size-default);
   border-radius: 9999px;
-  padding: calc(var(--spacing) / 2);
-  gap: calc(var(--spacing) / 2);
+  padding: var(--toggle-inset);
+  gap: var(--toggle-inset);
 }
 
 .creation-toggle[data-density="hero"] [data-slot="toggle-group-item"] {
@@ -37,11 +38,29 @@
 }
 
 .creation-toggle[data-density="hero"] {
+  position: relative;
+  isolation: isolate;
   border: 0;
   background: var(--home-switch-track);
 }
 
 .creation-toggle[data-density="hero"] [data-state="on"] {
+  background: transparent;
+  color: var(--home-switch-ink);
+}
+
+/* Both options stay in place while the highlight follows the selected mode. */
+.creation-toggle[data-density="hero"]::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+  inset-block: var(--toggle-inset);
+  left: var(--toggle-inset);
+  width: calc((100% - 3 * var(--toggle-inset)) / 2);
+  border-radius: inherit;
+  transition: transform var(--ui-motion-duration-layout)
+    var(--ui-motion-ease-out);
   background:
     radial-gradient(
       ellipse 44% 90% at 67% 50%,
@@ -54,7 +73,12 @@
       transparent 85%
     ),
     var(--home-switch-base);
-  color: var(--home-switch-ink);
+}
+.creation-hero[data-mode="canvas"] .creation-toggle::before {
+  transform: translateX(calc(100% + var(--toggle-inset)));
+}
+.creation-toggle[data-density="hero"]:has([data-state="on"]:disabled)::before {
+  opacity: 0.5;
 }
 
 .creation-hero .creation-stage {
@@ -75,6 +99,14 @@
   min-height: var(--home-composer-height);
   justify-content: space-between;
   padding: clamp(0.625rem, 2cqi, 1rem);
+}
+/* Reserve the reference stack's w-16 slot until the image editor is ready. */
+.creation-hero
+  [data-creation-type="image"]
+  .creation-ready-body
+  > .creation-reference-tools:empty {
+  display: block;
+  width: --spacing(16);
 }
 .creation-hero [data-creation-mode] {
   color: var(--brand-accent);
@@ -265,13 +297,22 @@
   }
 }
 
-@media (prefers-reduced-motion: no-preference) {
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
   .home-destination-grid img {
-    transition: transform 200ms ease-out;
+    transition: transform var(--ui-motion-duration-layout)
+      var(--ui-motion-ease-cover);
   }
 
   .home-destination-grid a:is(:hover, :focus-visible) img {
     transform: scale(1.035);
+  }
+
+  .home-feature .lucide-arrow-up-right {
+    transition: translate var(--ui-motion-duration-layout)
+      var(--ui-motion-ease-out);
+  }
+  .home-feature:is(:hover, :focus-visible) .lucide-arrow-up-right {
+    translate: 2px -2px;
   }
 }
 

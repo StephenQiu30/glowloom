@@ -42,6 +42,24 @@ export type NodeContentRendererProps = {
   groupChildCount: number;
 };
 
+/** Leave the first slot in the last row for the primary result. */
+export function batchResultStyle(
+  { width, height }: Pick<CanvasNodeData, "width" | "height">,
+  count: number,
+  index: number,
+) {
+  const columns = Math.max(1, Math.min(count, 4));
+  const lastRow = Math.ceil(count / columns) - 1;
+  const slot = index >= lastRow * columns ? index + 1 : index;
+  return {
+    width,
+    height,
+    left: (slot % columns) * (width + 18),
+    top: (Math.floor(slot / columns) - lastRow) * (height + 18),
+    "--batch-delay": `${Math.min(index, 4) * 24}ms`,
+  } satisfies React.CSSProperties & { "--batch-delay": string };
+}
+
 export function BatchFrame({
   batchCount,
   batchExpanded,
@@ -61,7 +79,7 @@ export function BatchFrame({
             (_, index) => (
               <div
                 key={index}
-                className="absolute rounded-[inherit] border shadow-card transition-all duration-300 group-hover/batch:translate-x-1"
+                className="absolute rounded-[inherit] border shadow-card transition-[opacity,translate] duration-(--ui-motion-duration-layout) motion-safe:group-hover/batch:translate-x-1"
                 style={{
                   inset: 0,
                   background: `linear-gradient(135deg, ${theme.node.panel}, ${theme.node.fill})`,

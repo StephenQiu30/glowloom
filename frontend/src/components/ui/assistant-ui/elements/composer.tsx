@@ -134,8 +134,10 @@ export function ComposerAttachmentChip({
         attachment.progress !== undefined && (
           <span
             aria-hidden
-            className="absolute inset-x-0 bottom-0 h-0.5 bg-primary/70 transition-[width] duration-300"
-            style={{ width: `${pct(attachment.progress ?? 0, 100)}%` }}
+            className="absolute inset-x-0 bottom-0 h-0.5 origin-left bg-primary/70 transition-transform duration-(--ui-motion-duration-layout) ease-out"
+            style={{
+              transform: `scaleX(${pct(attachment.progress, 100) / 100})`,
+            }}
           />
         )}
     </div>

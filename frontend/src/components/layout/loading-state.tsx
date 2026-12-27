@@ -122,7 +122,7 @@ function LoadingBody({ layout }: { layout: Exclude<LoadingLayout, "canvas"> }) {
               <Skeleton className="h-full flex-1 rounded-full bg-transparent" />
             </div>
             <div className="creation-stage">
-              <CreationComposerSkeleton className="max-md:min-h-[12.375rem]" />
+              <CreationComposerSkeleton />
             </div>
           </div>
           <div className="home-destinations">

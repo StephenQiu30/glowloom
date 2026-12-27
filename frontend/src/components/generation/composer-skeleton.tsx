@@ -1,4 +1,3 @@
-import { cn } from "cn";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   ComposerBar,
@@ -6,23 +5,14 @@ import {
 } from "@/components/ui/assistant-ui/elements/composer";
 
 /** Structured placeholder matching the hero composer footprint and internal rows. */
-export function CreationComposerSkeleton({
-  className,
-  label,
-}: {
-  className?: string;
-  label?: string;
-}) {
+export function CreationComposerSkeleton({ label }: { label?: string }) {
   return (
     <ComposerBar
       role={label ? "status" : undefined}
       aria-busy={label ? "true" : undefined}
       aria-label={label}
       aria-hidden={label ? undefined : true}
-      className={cn(
-        "min-h-(--home-composer-height) justify-between",
-        className,
-      )}
+      className="min-h-(--home-composer-height) justify-between"
     >
       <div
         aria-hidden="true"

@@ -5,7 +5,8 @@
 }
 
 .cover img {
-  transition: transform 240ms ease-out;
+  transition: transform var(--ui-motion-duration-layout)
+    var(--ui-motion-ease-cover);
 }
 
 .cover[data-agent-example] {
@@ -25,9 +26,9 @@
   align-self: center;
 }
 
-@media (hover: hover) and (prefers-reduced-motion: no-preference) {
-  .cover:has(button[aria-haspopup="dialog"]:hover) img {
-    transform: scale(1.025);
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .cover button[aria-haspopup="dialog"]:is(:hover, :focus-visible) img {
+    transform: scale(var(--ui-motion-scale-cover));
   }
 }
 
@@ -52,6 +53,12 @@
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 0.5rem;
+  transition: opacity var(--ui-motion-duration-standard)
+    var(--ui-motion-ease-out);
+
+  @starting-style {
+    opacity: 0.72;
+  }
 }
 
 .gallery {

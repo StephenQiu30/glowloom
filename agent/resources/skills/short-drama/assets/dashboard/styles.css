@@ -39,6 +39,23 @@ svg.i.fill { fill: currentColor; stroke: none; }
 
 /* ================================================== 2. generic components */
 
+:where(.crumb, .step-btn, .icon-btn, .btn, .tab, .seg button, .seg a, .search-trigger, .menu a) {
+  transition-property: color, background-color, border-color, opacity;
+  transition-duration: var(--zs-duration-fast);
+  transition-timing-function: var(--zs-ease);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .menu, .pal {
+    transition: opacity var(--zs-duration-fast) var(--zs-ease);
+    @starting-style { opacity: .8; }
+  }
+  :is(.icon-btn, .step-btn) > svg.i { transition: scale var(--zs-duration-fast) var(--zs-ease); }
+  @media (hover: hover) and (pointer: fine) {
+    :is(.icon-btn, .step-btn):enabled:is(:hover, :focus-visible) > svg.i { scale: 1.08; }
+  }
+  :is(.icon-btn, .step-btn):enabled:active > svg.i { scale: .94; }
+}
+
 /* top bar */
 .topbar {
   position: sticky; top: 0; z-index: 30; height: var(--zs-topbar-height);
@@ -67,7 +84,7 @@ svg.i.fill { fill: currentColor; stroke: none; }
   width: 34px; height: 34px; border-radius: var(--zs-radius-md); border: 1px solid var(--zs-line);
   background: var(--zs-surface); display: grid; place-items: center; color: var(--zs-ink-700); flex: none;
 }
-.icon-btn:hover { border-color: var(--zs-line-strong); color: var(--zs-ink-900); }
+.icon-btn:enabled:hover { border-color: var(--zs-line-strong); color: var(--zs-ink-900); }
 .icon-btn:disabled { opacity: .35; cursor: default; }
 
 /* menus */
@@ -406,7 +423,10 @@ a.shotref:hover { color: var(--zs-signal-ink); border-color: var(--zs-signal); }
 .sb.s5 { --c: var(--zs-ramp-5); color: var(--zs-ramp-ink-5); }
 .sb.s6 { --c: var(--zs-ramp-6); color: var(--zs-ramp-ink-6); }
 .sb.unsized { background: repeating-linear-gradient(45deg, var(--zs-surface-3) 0 4px, var(--zs-line-strong) 4px 5px); color: var(--zs-ink-700); }
-.sb:hover, .sb.sel { transform: translateY(-3px); filter: brightness(1.06); }
+.sb:hover, .sb.sel { filter: brightness(1.06); }
+@media (prefers-reduced-motion: no-preference) {
+  .sb:hover, .sb.sel { transform: translateY(-3px); }
+}
 .sb.sel { box-shadow: 0 0 0 2px var(--zs-bg), 0 0 0 4px var(--zs-accent); }
 .sb.dim { opacity: .25; }
 .sb .cl { position: absolute; left: 3px; right: 3px; top: 4px; height: 3px; border-radius: 2px; background: currentColor; opacity: .75; }

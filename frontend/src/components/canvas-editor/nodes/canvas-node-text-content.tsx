@@ -16,6 +16,7 @@ import { RichTextContent } from "../runtime/components/editor/rich-text/rich-tex
 import { documentText } from "../runtime/components/editor/lib/rich-text-document.ts";
 import {
   BatchFrame,
+  batchResultStyle,
   NODE_SELECTION_BLUE,
   type NodeContentRendererProps,
 } from "./canvas-node-batch-frame.tsx";
@@ -144,7 +145,7 @@ export function TextContent({
         <Button
           variant="outline"
           type="button"
-          className="absolute top-2.5 right-2.5 z-30 flex h-8 items-center justify-center gap-1.5 border px-3 backdrop-blur-md transition hover:scale-[1.02]"
+          className="absolute top-2.5 right-2.5 z-30 flex h-8 items-center justify-center gap-1.5 border px-3 backdrop-blur-md transition motion-safe:hover:scale-[1.02]"
           aria-label={batchExpanded ? "备选文本已展开" : "备选文本已收起"}
           onClick={(event) => {
             event.stopPropagation();
@@ -179,30 +180,15 @@ function ExpandedTextCard({
 }) {
   const theme = canvasThemes[useThemeStore((state) => state.theme)];
   const count = node.metadata?.texts?.length || 0;
-  const columns = Math.min(count, 4);
-  const rows = Math.ceil(count / columns);
-  const rootSlot = (rows - 1) * columns;
-  const slot = index >= rootSlot ? index + 1 : index;
-  const x = (slot % columns) * (node.width + 18);
-  const y = (Math.floor(slot / columns) - rows + 1) * (node.height + 18);
 
   return (
     <div
-      className="absolute z-20 overflow-hidden rounded-xl border shadow-[0_18px_50px_var(--canvas-shadow-soft)]"
-      style={
-        {
-          left: x,
-          top: y,
-          width: node.width,
-          height: node.height,
-          background: theme.node.panel,
-          borderColor: theme.node.stroke,
-          "--batch-from-x": `${-x}px`,
-          "--batch-from-y": `${-y}px`,
-          "--batch-from-rotate": `${4 + index * 2}deg`,
-          animation: `canvas-batch-child-in 320ms ${index * 35}ms cubic-bezier(.2,.85,.18,1) both`,
-        } as React.CSSProperties
-      }
+      className="canvas-batch-result absolute z-20 overflow-hidden rounded-xl border shadow-[0_18px_50px_var(--canvas-shadow-soft)]"
+      style={{
+        ...batchResultStyle(node, count, index),
+        background: theme.node.panel,
+        borderColor: theme.node.stroke,
+      }}
       onMouseDown={(event) => event.stopPropagation()}
       onPointerDown={(event) => event.stopPropagation()}
     >

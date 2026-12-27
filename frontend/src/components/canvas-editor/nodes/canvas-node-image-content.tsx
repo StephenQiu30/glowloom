@@ -32,6 +32,7 @@ import { canvasThemes } from "../runtime/lib/theme.ts";
 import type { CanvasNodeData, CanvasNodeImage } from "../types/canvas.ts";
 import {
   BatchFrame,
+  batchResultStyle,
   NODE_SELECTION_BLUE,
   type NodeContentRendererProps,
 } from "./canvas-node-batch-frame.tsx";
@@ -234,7 +235,7 @@ export function ImageContent({
         <Button
           variant="outline"
           type="button"
-          className="pointer-events-none absolute top-2.5 left-2.5 z-30 flex h-8 items-center gap-1 border px-2 opacity-0 backdrop-blur-md transition group-hover/node:pointer-events-auto group-hover/node:opacity-100 hover:scale-[1.02]"
+          className="pointer-events-none absolute top-2.5 left-2.5 z-30 flex h-8 items-center gap-1 border px-2 opacity-0 backdrop-blur-md transition group-hover/node:pointer-events-auto group-hover/node:opacity-100 motion-safe:hover:scale-[1.02]"
           title={"下载"}
           onClick={(event) => (
             event.stopPropagation(),
@@ -249,7 +250,7 @@ export function ImageContent({
         <Button
           variant="outline"
           type="button"
-          className="absolute top-2.5 right-2.5 z-30 flex h-8 items-center justify-center gap-1.5 border px-3 backdrop-blur-md transition hover:scale-[1.02]"
+          className="absolute top-2.5 right-2.5 z-30 flex h-8 items-center justify-center gap-1.5 border px-3 backdrop-blur-md transition motion-safe:hover:scale-[1.02]"
           aria-label={batchExpanded ? "图片组已展开" : "图片组已收起"}
           onClick={(event) => {
             event.stopPropagation();
@@ -302,14 +303,6 @@ function ExpandedImageCard({
   );
   const previewOnly = useCanvasPreviewOnly();
   const count = node.metadata?.images?.length || 0;
-  const columns = Math.min(count, 4);
-  const rows = Math.ceil(count / columns);
-  const rootSlot = (rows - 1) * columns;
-  const slot = index >= rootSlot ? index + 1 : index;
-  const column = slot % columns;
-  const row = Math.floor(slot / columns);
-  const x = column * (node.width + 18);
-  const y = (row - rows + 1) * (node.height + 18);
   const source = image.content
     ? pickImageSource({
         previewUrl: previewUrlFor(image.storageKey),
@@ -325,25 +318,16 @@ function ExpandedImageCard({
   return (
     <div
       className={cn(
-        "absolute z-20 overflow-hidden rounded-xl",
+        "canvas-batch-result absolute z-20 overflow-hidden rounded-xl",
         image.content
           ? ""
           : "border shadow-[0_18px_50px_var(--canvas-shadow-strong)]",
       )}
-      style={
-        {
-          left: x,
-          top: y,
-          width: node.width,
-          height: node.height,
-          background: "transparent",
-          borderColor: theme.node.stroke,
-          "--batch-from-x": `${-x}px`,
-          "--batch-from-y": `${-y}px`,
-          "--batch-from-rotate": `${4 + index * 2}deg`,
-          animation: `canvas-batch-child-in 320ms ${index * 35}ms cubic-bezier(.2,.85,.18,1) both`,
-        } as React.CSSProperties
-      }
+      style={{
+        ...batchResultStyle(node, count, index),
+        background: "transparent",
+        borderColor: theme.node.stroke,
+      }}
       onMouseDown={(event) => event.stopPropagation()}
       onPointerDown={(event) => event.stopPropagation()}
       onDoubleClick={(event) => {
@@ -371,7 +355,7 @@ function ExpandedImageCard({
           <Button
             variant="outline"
             type="button"
-            className="flex h-8 min-w-0 flex-1 items-center justify-center gap-1 border px-1.5 backdrop-blur-md transition hover:scale-[1.02]"
+            className="flex h-8 min-w-0 flex-1 items-center justify-center gap-1 border px-1.5 backdrop-blur-md transition motion-safe:hover:scale-[1.02]"
             title={"下载"}
             onClick={(event) => (event.stopPropagation(), onDownload())}
           >
@@ -381,7 +365,7 @@ function ExpandedImageCard({
           <Button
             variant="outline"
             type="button"
-            className="flex h-8 min-w-0 flex-1 items-center justify-center gap-1 border px-1.5 backdrop-blur-md transition hover:scale-[1.02]"
+            className="flex h-8 min-w-0 flex-1 items-center justify-center gap-1 border px-1.5 backdrop-blur-md transition motion-safe:hover:scale-[1.02]"
             title={"创建副本"}
             onClick={(event) => (event.stopPropagation(), onDuplicate())}
           >
@@ -391,7 +375,7 @@ function ExpandedImageCard({
           <Button
             variant="outline"
             type="button"
-            className="flex h-8 min-w-0 flex-1 items-center justify-center gap-1 border px-1.5 backdrop-blur-md transition hover:scale-[1.02]"
+            className="flex h-8 min-w-0 flex-1 items-center justify-center gap-1 border px-1.5 backdrop-blur-md transition motion-safe:hover:scale-[1.02]"
             title={"设为主图"}
             onClick={(event) => (event.stopPropagation(), onSetPrimary())}
           >
@@ -430,7 +414,7 @@ function BatchImageFailureActions({
       <Button
         variant="outline"
         type="button"
-        className="flex h-8 items-center gap-1.5 border px-2.5 transition hover:scale-[1.02]"
+        className="flex h-8 items-center gap-1.5 border px-2.5 transition motion-safe:hover:scale-[1.02]"
         onClick={(event) => (event.stopPropagation(), onRetry())}
       >
         <RefreshCw />
@@ -440,7 +424,7 @@ function BatchImageFailureActions({
         variant="destructive"
         size="icon-sm"
         type="button"
-        className="grid size-8 place-items-center border transition hover:scale-[1.02]"
+        className="grid size-8 place-items-center border transition motion-safe:hover:scale-[1.02]"
         onClick={(event) => (event.stopPropagation(), onDelete())}
         aria-label={"删除"}
         title={"删除"}

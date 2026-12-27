@@ -12,39 +12,48 @@
   aspect-ratio: 5;
 }
 .showcase .slide {
+  /* Express both offsets and widths as percentages of the rail. Keeping the
+     translation relative to the card avoids tweening pixels on resize. */
+  --slide-scale: calc(var(--slide-width) / var(--slide-base));
+  --slide-x: calc(var(--slide-offset) * 100% / var(--slide-base));
   position: absolute;
   top: 50%;
-  transform: translateY(-50%);
+  left: 50%;
+  width: calc(var(--slide-base) * 1%);
+  transform: translate(calc(-50% + var(--slide-x)), -50%)
+    scale(var(--slide-scale));
   aspect-ratio: 1.5;
   height: auto;
   overflow: hidden;
   padding: 0;
   border: 0;
-  border-radius: min(1.6cqi, 16px);
-  transition:
-    left 400ms ease,
-    width 400ms ease;
+  border-radius: calc(min(1.6cqi, 16px) / var(--slide-scale));
+  transition: transform var(--ui-motion-duration-emphasis)
+    var(--ui-motion-ease-standard);
+}
+.slide {
+  --slide-base: 30;
+  --slide-width: var(--slide-base);
+  --slide-offset: 0;
 }
 .slide[data-position="0"],
 .slide[data-position="4"] {
-  width: 20.4%;
-  left: 0;
+  --slide-width: 20.4;
+  --slide-offset: -39.8;
 }
 .slide[data-position="4"] {
-  left: 79.6%;
+  --slide-offset: 39.8;
 }
 .slide[data-position="1"],
 .slide[data-position="3"] {
-  width: 25.2%;
-  left: 13%;
+  --slide-width: 25.2;
+  --slide-offset: -24.4;
   z-index: 1;
 }
 .slide[data-position="3"] {
-  left: 61.8%;
+  --slide-offset: 24.4;
 }
 .slide[data-position="2"] {
-  width: 30%;
-  left: 35%;
   z-index: 2;
 }
 .showcase .play {
@@ -205,17 +214,16 @@
   .showcase {
     aspect-ratio: 3;
   }
-  .slide[data-position="2"] {
-    width: 50%;
-    left: 25%;
+  .slide {
+    --slide-width: 50;
   }
   .slide[data-position="1"],
   .slide[data-position="3"] {
-    width: 39%;
-    left: 6%;
+    --slide-width: 39;
+    --slide-offset: -24.5;
   }
   .slide[data-position="3"] {
-    left: 55%;
+    --slide-offset: 24.5;
   }
 }
 @media (prefers-reduced-motion: reduce) {

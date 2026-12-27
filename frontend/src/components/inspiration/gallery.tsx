@@ -204,12 +204,8 @@ function ReferenceGrid({ items }: { items: typeof homeWorks }) {
     <div className="inspiration-grid">
       {items.map((w, index) => (
         <InspirationPreview key={w.title} item={w}>
-          <Button
-            variant="ghost"
-            aria-label={w.title}
-            className="work-card group/work"
-          >
-            <span className="work-cover bg-muted motion-safe:[&_img]:transition-transform motion-safe:group-hover/work:[&_img]:scale-[1.025]">
+          <Button variant="ghost" aria-label={w.title} className="work-card">
+            <span className="work-cover bg-muted">
               <ReferenceCover
                 image={w.image}
                 loading={index === 0 ? "eager" : "lazy"}

@@ -1,0 +1,124 @@
+/* Keep the first frame readable and avoid transforming fixed or sticky children. */
+@media (prefers-reduced-motion: no-preference) {
+  @layer components {
+    :where(
+      .product-page:not(:has(> [data-loading-layout])),
+      .auth-security-content,
+      .auth-shell,
+      .public-page,
+      .public-policy,
+      [data-slot="tabs-content"]
+    ) {
+      transition: opacity var(--ui-motion-duration-standard)
+        var(--ui-motion-ease-out);
+
+      @starting-style {
+        opacity: 0.86;
+      }
+    }
+
+    :where([data-slot="empty-icon"], [data-slot="checkbox-indicator"])
+      > .lucide {
+      transition:
+        opacity var(--ui-motion-duration-fast) var(--ui-motion-ease),
+        scale var(--ui-motion-duration-standard) var(--ui-motion-ease-out);
+
+      @starting-style {
+        opacity: 0.5;
+        scale: 0.85;
+      }
+    }
+
+    /* Keep the hit area, focus ring and unread count in place. */
+    :where(
+      .primary-navigation a[data-icon-scale="navigation"],
+      [data-project-stage],
+      .notification-bell,
+      :is(button, a):is([data-size^="icon"], [data-size="toolbar-icon"])
+    ):not(:disabled, [aria-disabled="true"], [aria-busy="true"]) {
+      & > .lucide:not(.animate-spin, [role="status"]),
+      &.notification-bell > span > .lucide {
+        scale: var(--action-icon-scale, none);
+        transition: scale var(--ui-motion-duration-standard)
+          var(--ui-motion-ease-out);
+      }
+      @media (hover: hover) and (pointer: fine) {
+        &:is(:hover, :focus-visible) {
+          --action-icon-scale: 1.08;
+        }
+      }
+      &:active {
+        --action-icon-scale: 0.94;
+      }
+    }
+  }
+
+  /* Radix owns the presence animation, direction and transform origin. */
+  :where(
+    [data-slot="dialog-content"],
+    [data-slot="alert-dialog-content"],
+    [data-slot="sheet-content"],
+    [data-slot="sidebar"][data-mobile],
+    [data-slot="popover-content"],
+    [data-slot="dropdown-menu-content"],
+    [data-slot="dropdown-menu-sub-content"],
+    [data-slot="context-menu-content"],
+    [data-slot="context-menu-sub-content"],
+    [data-slot="select-content"],
+    [data-slot="hover-card-content"],
+    [data-slot="tooltip-content"]
+  ) {
+    &[data-state="open"],
+    &[data-state="delayed-open"] {
+      animation-timing-function: var(--ui-motion-ease-out);
+    }
+    &[data-state="closed"] {
+      animation-timing-function: ease-in;
+    }
+  }
+
+  [data-slot="select-trigger"] > .lucide-chevron-down {
+    transition: rotate var(--ui-motion-duration-standard)
+      var(--ui-motion-ease-out);
+  }
+  [data-slot="select-trigger"][aria-expanded="true"] > .lucide-chevron-down {
+    rotate: 180deg;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    /* Zoom cropped media only. Full-frame previews must keep every edge visible. */
+    :where(
+      button.asset-cover,
+      .work-card,
+      [data-size="asset-card"],
+      .profile-asset-grid > button
+    ):not(:disabled, [aria-disabled="true"]) {
+      & :is(img, video).object-cover {
+        transition: scale var(--ui-motion-duration-layout)
+          var(--ui-motion-ease-cover);
+      }
+      &:is(:hover, :focus-visible) :is(img, video).object-cover {
+        scale: var(--ui-motion-scale-cover);
+      }
+    }
+
+    a[data-slot="button"] > .lucide-arrow-right[data-icon="inline-end"] {
+      transition: translate var(--ui-motion-duration-standard)
+        var(--ui-motion-ease-out);
+    }
+    a[data-slot="button"]:is(:hover, :focus-visible)
+      > .lucide-arrow-right[data-icon="inline-end"] {
+      translate: 2px;
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation: none !important;
+    transition: none !important;
+  }
+}

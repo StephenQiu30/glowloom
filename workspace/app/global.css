@@ -74,3 +74,43 @@ html > body[data-scroll-locked] {
 .prose :not(pre) > code {
   overflow-wrap: anywhere;
 }
+
+@media (prefers-reduced-motion: no-preference) {
+  #nd-page > .prose {
+    transition: opacity 180ms ease-out;
+
+    @starting-style {
+      opacity: 0.9;
+    }
+  }
+
+  .docs-actions button > svg {
+    transition:
+      scale 150ms ease-out,
+      rotate 180ms ease-out;
+  }
+
+  .docs-actions [aria-expanded='true'] > .lucide-chevron-down {
+    rotate: 180deg;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .docs-actions button:enabled:is(:hover, :focus-visible) > .lucide-copy {
+      scale: 1.08;
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #fd-spacious-layout,
+  #fd-spacious-layout *,
+  [data-base-ui-portal] * {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+
+  #nd-page > nav a svg {
+    translate: none;
+  }
+}

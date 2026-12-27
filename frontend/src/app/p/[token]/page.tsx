@@ -29,7 +29,7 @@ export default async function Page({
     throw error;
   });
   return (
-    <main className="mx-auto flex min-h-svh w-full max-w-md flex-col justify-center gap-5 px-5 py-10">
+    <main className="public-page mx-auto flex min-h-svh w-full max-w-md flex-col justify-center gap-5 px-5 py-10">
       <Card aria-label="个人名片">
         <CardHeader className="justify-items-center gap-4 text-center">
           <Avatar className="size-18">
