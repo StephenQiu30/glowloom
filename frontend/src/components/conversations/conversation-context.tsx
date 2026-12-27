@@ -38,6 +38,8 @@ export interface DirectEditor {
 interface ConversationContextValue {
   ownerKey: string;
   listRevision: number;
+  rememberSceneHandoff: (scope: string, canvasID: string) => void;
+  consumeSceneHandoff: (scope: string, canvasID: string) => boolean;
   rememberEditor: (key: string, editor: DirectEditor) => void;
   readEditor: (key: string) => DirectEditor | undefined;
   changed: () => void;
@@ -63,6 +65,12 @@ export function ConversationProvider({ children }: { children: ReactNode }) {
     space = useSpace();
   const ownerKey = `${session?.actor.id ?? "guest"}/${space.selected?.id ?? "none"}`;
   const [revision, setRevision] = useState(0);
+  // One pending home-to-canvas navigation. A reload starts from the saved view.
+  const pendingScene = useRef<{
+    scope: string;
+    canvasID: string;
+    expires: number;
+  } | null>(null);
   const memory = useRef({
     owner: ownerKey,
     drafts: new Map<string, PromptDraft>(),
@@ -71,6 +79,7 @@ export function ConversationProvider({ children }: { children: ReactNode }) {
   });
   useEffect(() => {
     if (memory.current.owner === ownerKey) return;
+    pendingScene.current = null;
     const drafts = memory.current.owner.startsWith("guest/")
       ? new Map(
           [...memory.current.drafts].map(([key, draft]) => [
@@ -90,6 +99,26 @@ export function ConversationProvider({ children }: { children: ReactNode }) {
     () => ({
       ownerKey,
       listRevision: revision,
+      rememberSceneHandoff: (scope, canvasID) => {
+        if (memory.current.owner === ownerKey) {
+          pendingScene.current = {
+            scope,
+            canvasID,
+            expires: Date.now() + 60_000,
+          };
+        }
+      },
+      consumeSceneHandoff: (scope, canvasID) => {
+        const scene = pendingScene.current;
+        if (memory.current.owner !== ownerKey || !scene) return false;
+        if (scene.expires <= Date.now()) {
+          pendingScene.current = null;
+          return false;
+        }
+        if (scene.scope !== scope || scene.canvasID !== canvasID) return false;
+        pendingScene.current = null;
+        return true;
+      },
       changed: () => setRevision((n) => n + 1),
       rememberEditor: (key, editor) => {
         if (memory.current.owner === ownerKey)

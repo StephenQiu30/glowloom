@@ -316,28 +316,6 @@ function requireRun(value: API.RunSnapshot, sid: string) {
   return value;
 }
 
-const handoffKey = "glowloom.canvas.admission";
-function saveSceneHandoff(scope: string) {
-  try {
-    sessionStorage.setItem(
-      handoffKey,
-      JSON.stringify({ scope, expires: Date.now() + 60000 }),
-    );
-  } catch {
-    /* Without storage the canvas still opens at its saved viewport. */
-  }
-}
-function consumeSceneHandoff(scope: string) {
-  try {
-    const value = JSON.parse(sessionStorage.getItem(handoffKey) ?? "null");
-    if (value?.scope !== scope) return false;
-    sessionStorage.removeItem(handoffKey);
-    return value.expires > Date.now();
-  } catch {
-    return false;
-  }
-}
-
 export function useConversation({
   ownerKey,
   projectID,
@@ -372,6 +350,7 @@ export function useConversation({
   );
   const sceneCursor = useRef<{ scope: string; scene?: string } | null>(null);
   const memory = useConversationContext();
+  const consumeSceneHandoff = memory?.consumeSceneHandoff;
   // Other studios can also target a canvas. Only the canvas assistant owns
   // a live selection, including an empty array when nothing is selected.
   const canvasAssistant = !!canvasID && canvasContextIDs !== undefined;
@@ -646,7 +625,7 @@ export function useConversation({
       // one admission once without jumping to old work on a later reload.
       if (
         canvasID &&
-        consumeSceneHandoff(scope) &&
+        consumeSceneHandoff?.(scope, canvasID) &&
         scene?.canvasId === canvasID
       )
         showCanvasScene(scene);
@@ -655,7 +634,15 @@ export function useConversation({
     if (!scene || last.scene === key) return;
     sceneCursor.current = { scope, scene: key };
     showCanvasScene(scene);
-  }, [enabled, activeRun, state.denied, ownerKey, projectID, canvasID]);
+  }, [
+    enabled,
+    activeRun,
+    state.denied,
+    ownerKey,
+    projectID,
+    canvasID,
+    consumeSceneHandoff,
+  ]);
   const stopping =
     state.control?.current_decision?.root_run_id === state.activeRunID &&
     state.control.current_decision.action === "stop" &&
@@ -1507,9 +1494,9 @@ export function useConversation({
     }
     // The destination loads the new canvas history and run. Requests from
     // the outgoing composer would race its own cleanup during navigation.
-    const openingCanvas = createCanvas && command.body.canvas_id && onAccepted;
-    if (openingCanvas) saveSceneHandoff(scope);
-    if (!openingCanvas) memory?.changed();
+    const openingCanvas = createCanvas && onAccepted && command.body.canvas_id;
+    if (openingCanvas) memory?.rememberSceneHandoff(scope, openingCanvas);
+    else memory?.changed();
     const acceptedEvidence = command.body.manifest?.project_evidence;
     if (acceptedEvidence)
       setSelection((old) =>

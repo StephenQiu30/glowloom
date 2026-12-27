@@ -22,6 +22,8 @@ const calls = (() => ({
   changed: mockFn(),
   readSettings: mockFn(),
   saveSettings: mockFn(),
+  rememberSceneHandoff: mockFn(),
+  consumeSceneHandoff: mockFn(),
   messages: mockFn(),
   message: mockFn(),
 }))();
@@ -51,6 +53,8 @@ jest.doMock("@/components/conversations/conversation-context", () => ({
     readSettings: calls.readSettings,
     saveSettings: calls.saveSettings,
     changed: calls.changed,
+    rememberSceneHandoff: calls.rememberSceneHandoff,
+    consumeSceneHandoff: calls.consumeSceneHandoff,
   }),
 }));
 
@@ -2043,6 +2047,10 @@ it("新建画布沿用画布的自动规划和技能目录，绑定受理画布"
     manifest: { planning_mode: "auto", model_key: model.key, skills: [pin] },
   });
   expect(onAccepted).toHaveBeenCalledWith(sid, reviewCanvas);
+  expect(calls.rememberSceneHandoff).toHaveBeenCalledWith(
+    `actor/space/${pid}/${sid}/${rid}`,
+    reviewCanvas,
+  );
   expect(calls.run).not.toHaveBeenCalled();
   expect(calls.changed).not.toHaveBeenCalled();
   expect(settings.get(`skills/${pid}/${pid}/${sid}`)).toMatchObject({
@@ -2750,6 +2758,57 @@ it("applies ephemeral SSE streaming events without advancing Last-Event-ID and c
     expect.objectContaining({ headers: { "Last-Event-ID": "1:1" } }),
   );
   unmount();
+});
+
+it("only frames a completed first snapshot on arrival from the matching home submission", async () => {
+  const node = "00000000-0000-4000-8000-000000000101";
+  const focus = mockFn();
+  calls.read.mockResolvedValue({
+    id: sid,
+    project_id: pid,
+    canvas_id: reviewCanvas,
+    title: "海边",
+    execution_revision: 2,
+    run: {
+      ...snapshot,
+      events: [
+        {
+          event_type: "canvas.scene.applied",
+          payload: { canvas_id: reviewCanvas, created_node_ids: [node] },
+        },
+      ],
+    },
+  });
+  calls.consumeSceneHandoff.mockReturnValueOnce(true).mockReturnValue(false);
+  const open = () =>
+    renderHook(() =>
+      useConversation({
+        ownerKey: "actor/space",
+        projectID: pid,
+        canvasID: reviewCanvas,
+        sessionID: sid,
+        enabled: true,
+        onCanvasSceneApplied: focus,
+      }),
+    );
+  const first = open();
+  await waitFor(() => expect(focus).toHaveBeenCalledTimes(1));
+  expect(focus).toHaveBeenCalledWith(
+    expect.objectContaining({
+      canvasId: reviewCanvas,
+      focusNodeId: node,
+    }),
+  );
+  expect(calls.consumeSceneHandoff).toHaveBeenCalledWith(
+    `actor/space/${pid}/${sid}/${rid}`,
+    reviewCanvas,
+  );
+  first.unmount();
+  const restored = open();
+  await waitFor(() =>
+    expect(restored.result.current.runMap[rid]?.lastCanvasScene).toBeTruthy(),
+  );
+  expect(focus).toHaveBeenCalledTimes(1);
 });
 
 it("notifies onCanvasSceneApplied automatically when canvas.scene.applied arrives over SSE", async () => {

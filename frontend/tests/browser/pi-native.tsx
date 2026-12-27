@@ -1,7 +1,9 @@
 import { createRoot } from "react-dom/client";
-import { useState, type CSSProperties } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 import { ThemeProvider } from "next-themes";
 import { HomeCreation } from "@/app/_components/home-creation";
+import { ConversationProvider } from "@/components/conversations/conversation-context";
+import { CanvasFixturePush } from "./canvas-navigation";
 import { SessionContext } from "@/components/auth/session";
 import { SpaceContext } from "@/components/spaces/space-context";
 import { CanvasProviders } from "@/components/canvas/editor";
@@ -35,7 +37,6 @@ declare const __PI_BROWSER__: {
   actorID: string;
 };
 const { scopeID, projectID, actorID } = __PI_BROWSER__;
-const params = new URLSearchParams(location.search);
 const cookie = (key: string) =>
   document.cookie
     .split("; ")
@@ -134,7 +135,9 @@ function BrowserCanvas({ canvasID }: { canvasID: string }) {
             projectID={projectID}
             canvasID={canvasID}
             scopeID={scopeID}
-            initialSession={params.get("agent_session")!}
+            initialSession={new URLSearchParams(location.search).get(
+              "agent_session",
+            )!}
             canvasMentions={{
               canvasID,
               revision: client.contentRevision ?? "",
@@ -159,10 +162,38 @@ function BrowserCanvas({ canvasID }: { canvasID: string }) {
   );
 }
 
-const canvasID = params.get("canvas_id");
+function currentCanvasID() {
+  return new URLSearchParams(location.search).get("canvas_id");
+}
+
+function BrowserRoutes() {
+  const [canvasID, setCanvasID] = useState(currentCanvasID);
+  useEffect(() => {
+    const onPopState = () => setCanvasID(currentCanvasID());
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, []);
+  function push(url: string) {
+    if (!url.startsWith("/canvas?")) return location.assign(url);
+    history.pushState(null, "", url);
+    setCanvasID(currentCanvasID());
+  }
+  return (
+    <CanvasFixturePush value={push}>
+      {canvasID ? (
+        <BrowserCanvas key={canvasID} canvasID={canvasID} />
+      ) : (
+        <main className="home-page mx-auto max-w-5xl px-6 pt-12">
+          <HomeCreation />
+        </main>
+      )}
+    </CanvasFixturePush>
+  );
+}
+
 // The fixture provides SessionContext directly. Obtain the same server-backed
 // page lease as the normal session provider before testing the home editor.
-if (!canvasID)
+if (!currentCanvasID())
   await branchJournal.activateAccount(
     actorID,
     session.session_id,
@@ -183,13 +214,9 @@ createRoot(document.getElementById("root")!).render(
       >
         <TooltipProvider>
           <Toaster />
-          {canvasID ? (
-            <BrowserCanvas canvasID={canvasID} />
-          ) : (
-            <main className="home-page mx-auto max-w-5xl px-6 pt-12">
-              <HomeCreation />
-            </main>
-          )}
+          <ConversationProvider>
+            <BrowserRoutes />
+          </ConversationProvider>
         </TooltipProvider>
       </SpaceContext>
     </SessionContext>
