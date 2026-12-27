@@ -11,7 +11,13 @@ import { SWRConfig } from "swr";
 
 import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
 
-import { resetTestMocks, mockFn, mockedFunction } from "../../../test-mocks";
+import {
+  resetTestMocks,
+  mockFn,
+  mockedFunction,
+  restoreGlobals,
+  stubGlobal,
+} from "../../../test-mocks";
 
 const router = (() => ({ push: mockFn() }))();
 
@@ -97,6 +103,7 @@ it("定时编辑使用北京时间，长期有效和手动关闭独立提交", a
 });
 afterEach(() => {
   cleanup();
+  restoreGlobals();
   resetTestMocks();
 });
 
@@ -254,6 +261,7 @@ it("通知筛选就地应用日期范围，关闭浮层后不遮挡列表", asyn
     </SWRConfig>,
   );
   await screen.findByRole("button", { name: "编辑 维护通知" });
+  expect(screen.getByRole("combobox", { name: "状态" })).toBeTruthy();
   const trigger = screen.getByRole("button", { name: "筛选" });
   fireEvent.click(trigger);
   const filters = screen.getByRole("dialog", { name: "筛选" });
@@ -276,4 +284,42 @@ it("通知筛选就地应用日期范围，关闭浮层后不遮挡列表", asyn
       }),
     ),
   );
+});
+
+it("手机通知列表在筛选中选择状态，应用后能独立重置", async () => {
+  stubGlobal("matchMedia", () => ({
+    matches: true,
+    addEventListener: mockFn(),
+    removeEventListener: mockFn(),
+  }));
+  mockedFunction(api.listPlatformNotifications).mockResolvedValue({
+    items: [saved],
+  });
+  render(
+    <SWRConfig value={{ provider: () => new Map() }}>
+      <AnnouncementList />
+    </SWRConfig>,
+  );
+  await screen.findByRole("button", { name: "编辑 维护通知" });
+  expect(screen.queryByRole("combobox", { name: "状态" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "筛选" }));
+  const panel = within(screen.getByRole("dialog", { name: "筛选" }));
+  fireEvent.keyDown(panel.getByRole("combobox", { name: "状态" }), {
+    key: "ArrowDown",
+  });
+  fireEvent.click(await screen.findByRole("option", { name: "草稿" }));
+  expect(api.listPlatformNotifications).not.toHaveBeenCalledWith(
+    expect.objectContaining({ status: "draft" }),
+  );
+  fireEvent.click(panel.getByRole("button", { name: "应用筛选" }));
+  await waitFor(() =>
+    expect(api.listPlatformNotifications).toHaveBeenCalledWith(
+      expect.objectContaining({ status: "draft", cursor: undefined }),
+    ),
+  );
+  expect(screen.getByText("已应用 1 项条件")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "重置筛选" }));
+  expect(screen.queryByText("已应用 1 项条件")).toBeNull();
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.queryByRole("button", { name: "重置筛选" })).toBeNull();
 });

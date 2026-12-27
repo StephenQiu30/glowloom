@@ -439,11 +439,8 @@
 .product-header:has(> .product-header-toolbar > [data-table-filters]) {
   align-items: start;
 }
-.product-header-toolbar > [data-table-filters] {
+[data-table-filters] {
   padding-block: var(--product-toolbar-padding);
-  min-width: 0;
-  max-inline-size: 100%;
-  flex-wrap: nowrap;
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -503,11 +500,6 @@
     min-width: 0;
     align-items: center;
     gap: var(--product-toolbar-gap);
-  }
-  & > .product-page-filters > [data-table-filters] {
-    flex: 1 1 0%;
-    min-width: 0;
-    flex-wrap: nowrap;
   }
   & > .product-page-tools {
     max-inline-size: none;

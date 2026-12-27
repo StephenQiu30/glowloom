@@ -14,11 +14,17 @@ import { Search, Plus, Eye, Pencil, FunnelX } from "lucide-react";
 
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { ListPagination } from "@/components/layout/list-pagination";
-import { Input } from "@/components/ui/input";
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupButton,
+  InputGroupInput,
+} from "@/components/ui/input-group";
 import { useMemo, useRef, useState } from "react";
 import useSWR from "swr";
 import { listPlatformNotifications } from "@/api/notifications";
 import { useSession } from "@/components/auth/session";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { PageLayout } from "@/components/layout/page-layout";
 import { ContentState } from "@/components/layout/content-state";
 import { Button } from "@/components/ui/button";
@@ -54,13 +60,14 @@ const initialFilters = {
 
 export function AnnouncementList() {
   const { actor } = useSession();
+  const mobile = useIsMobile();
   const [query, setQuery] = useState("");
   const [keyword, setKeyword] = useState("");
   const [filters, setFilters] = useState(initialFilters);
   const [draft, setDraft] = useState(initialFilters);
   const appliedCount = Object.entries(filters).filter(
     ([key, value]) =>
-      key !== "status" &&
+      (mobile || key !== "status") &&
       value !== initialFilters[key as keyof typeof initialFilters],
   ).length;
   const [editing, setEditing] = useState<{
@@ -124,6 +131,21 @@ export function AnnouncementList() {
     }),
     [actor.id],
   );
+  const statusFilter = (
+    <NotificationSelect
+      label="状态"
+      value={mobile ? draft.status : filters.status}
+      options={announcementStates}
+      onChange={(status) => {
+        if (mobile) {
+          setDraft((value) => ({ ...value, status }));
+          return;
+        }
+        setFilters((value) => ({ ...value, status }));
+        setCursors([undefined]);
+      }}
+    />
+  );
   return (
     <PageLayout screen="platform/notifications" hideSearch>
       <div className="admin-page">
@@ -134,40 +156,39 @@ export function AnnouncementList() {
             <>
               <form
                 aria-label="通知筛选"
-                className="flex items-center gap-2"
+                className="flex min-w-0 items-center gap-2"
                 onSubmit={(event) => {
                   event.preventDefault();
                   setKeyword(query.trim());
                   setCursors([undefined]);
                 }}
               >
-                <Input
-                  className="w-44 sm:w-52"
-                  ref={searchInput}
-                  type="search"
-                  autoComplete="off"
-                  aria-label="搜索通知"
-                  placeholder="搜索通知标题"
-                  value={query}
-                  onChange={(event) => setQuery(event.target.value)}
-                />
-                <FieldGroup className="max-w-40 [&_[data-slot=field-label]]:sr-only">
-                  <NotificationSelect
-                    label="状态"
-                    value={filters.status}
-                    options={announcementStates}
-                    onChange={(status) => {
-                      setFilters((value) => ({ ...value, status }));
-                      setCursors([undefined]);
-                    }}
+                <InputGroup className="w-44 sm:w-52">
+                  <InputGroupInput
+                    ref={searchInput}
+                    type="search"
+                    autoComplete="off"
+                    aria-label="搜索通知"
+                    placeholder={mobile ? "搜索" : "搜索通知标题"}
+                    value={query}
+                    onChange={(event) => setQuery(event.target.value)}
                   />
-                </FieldGroup>
-                <IconAction
-                  type="submit"
-                  variant="outline"
-                  label="搜索通知标题"
-                  icon={Search}
-                />
+                  <InputGroupAddon align="inline-end">
+                    <InputGroupButton
+                      type="submit"
+                      size="icon-xs"
+                      aria-label="搜索通知标题"
+                      title="搜索通知标题"
+                    >
+                      <Search />
+                    </InputGroupButton>
+                  </InputGroupAddon>
+                </InputGroup>
+                {!mobile && (
+                  <FieldGroup className="w-28 shrink-0 [&_[data-slot=field-label]]:sr-only">
+                    {statusFilter}
+                  </FieldGroup>
+                )}
               </form>
               <ButtonGroup aria-label="筛选操作">
                 <FilterPopover
@@ -181,15 +202,15 @@ export function AnnouncementList() {
                       className="flex flex-col gap-3"
                       onSubmit={(event) => {
                         event.preventDefault();
-                        setFilters((current) => ({
-                          ...draft,
-                          status: current.status,
-                        }));
+                        setFilters(
+                          mobile ? draft : { ...draft, status: filters.status },
+                        );
                         setCursors([undefined]);
                         close();
                       }}
                     >
                       <FieldGroup className="grid gap-3 sm:grid-cols-2">
+                        {mobile && statusFilter}
                         <NotificationSelect
                           label="展示位置"
                           value={draft.placement}
