@@ -329,9 +329,13 @@ it("selects the exact enabled skill version without changing the draft or sendin
   expect(
     screen.getByRole("heading", { name: "你好，想创作什么？" }),
   ).toBeTruthy();
-  expect(screen.getAllByText("热门技能")).toHaveLength(1);
-  expect(screen.getAllByText("创作灵感")).toHaveLength(2);
-  expect(screen.getByText(featured.description)).toBeTruthy();
+  expect(
+    screen
+      .getByRole("button", { name: "试一试：系列套图生成" })
+      .getAttribute("aria-description"),
+  ).toBe("选用技能");
+  expect(screen.queryByText("创作灵感")).toBeNull();
+  expect(screen.queryByText(featured.description)).toBeNull();
   expect(screen.queryByRole("group", { name: "推荐技能" })).toBeNull();
   expect(screen.queryByText("停用技能")).toBeNull();
   expect(screen.queryByText("未绑定技能")).toBeNull();
@@ -456,7 +460,12 @@ it("首页 Agent 只显示当前项目可用的版本化技能，点击只选择
 it("shows the available starters without a project and fills a real prompt without selecting a skill or sending", () => {
   const c = setup();
   render(<ConversationWorkspace {...props} enabled={false} />);
-  expect(screen.getAllByText("创作灵感")).toHaveLength(3);
+  expect(screen.queryByText("创作灵感")).toBeNull();
+  expect(
+    screen
+      .getByRole("button", { name: "试一试：系列套图生成" })
+      .getAttribute("aria-description"),
+  ).toBe("填入示例提示词");
   expect(screen.queryByText("热门技能")).toBeNull();
   expect(screen.getByText("创作输入")).toBeTruthy();
   expect(screen.getAllByRole("button", { name: /试一试/ })).toHaveLength(3);

@@ -1,17 +1,24 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { ChevronRightIcon } from "lucide-react";
+import {
+  ChevronRightIcon,
+  CircleAlert,
+  LoaderCircle,
+  Sparkles,
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { cn } from "cn";
 import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
-import { collapsePanel } from "./surfaces";
+import { collapsePanel, ShimmerLabel } from "./surfaces";
 
 export type RunActivityStatus =
   | "running"
+  | "thinking"
   | "requires-action"
   | "complete"
   | "cancelled"
@@ -21,7 +28,6 @@ export type RunActivityStatus =
 export type RunActivityEntry = {
   id: string;
   kind: "commentary" | "tool";
-  label: string;
   content: ReactNode;
 };
 
@@ -29,11 +35,10 @@ export type RunActivityProps = {
   status: RunActivityStatus;
   statusLabel: string;
   announce?: boolean;
-  /** Formatted from the caller's persisted run timing. */
-  durationLabel?: ReactNode;
+  warning?: boolean;
   entries: readonly RunActivityEntry[];
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
   /** Pending decisions and recovery controls remain outside the disclosure. */
   attention?: ReactNode;
   /** Final-answer content remains outside the disclosure. */
@@ -45,7 +50,7 @@ export function RunActivity({
   status,
   statusLabel,
   announce = true,
-  durationLabel,
+  warning,
   entries,
   open,
   onOpenChange,
@@ -53,47 +58,58 @@ export function RunActivity({
   children,
   className,
 }: RunActivityProps) {
-  const latestActivity =
-    status === "running"
-      ? entries.findLast((entry) => entry.label.trim())?.label
-      : undefined;
-
-  // Each changing text is its own element's only child, so page translation
-  // (which swaps text nodes for <font>, leaving whitespace alone) never leaves
-  // React a detached node to remove or update.
-  const label = (withDuration: boolean) =>
-    withDuration && durationLabel != null ? (
-      <>
-        <span>{statusLabel}</span> <span>{durationLabel}</span>
-      </>
-    ) : (
-      <span>{statusLabel}</span>
-    );
-
+  const running = status === "running";
+  const thinking = status === "thinking" && !warning;
+  // The visible label is also the only live region. Keep the disclosure and
+  // its contents out of it, so opening a step never reads the entire list.
   const summary = (
-    <span className="text-start tabular-nums">{label(true)}</span>
+    <span className="inline-flex min-w-0 items-center gap-2">
+      {warning || status === "error" ? (
+        <CircleAlert aria-hidden className="size-4 shrink-0 text-destructive" />
+      ) : thinking ? (
+        <Sparkles aria-hidden className="size-4 shrink-0" />
+      ) : running ? (
+        <LoaderCircle
+          aria-hidden
+          className="size-4 shrink-0 animate-spin motion-reduce:animate-none"
+        />
+      ) : null}
+      <ShimmerLabel
+        active={thinking}
+        role={announce ? "status" : undefined}
+        aria-atomic={announce || undefined}
+        className="min-w-0 text-start leading-5 wrap-anywhere whitespace-normal tabular-nums"
+      >
+        {statusLabel}
+      </ShimmerLabel>
+    </span>
   );
 
   return (
     <div
       data-slot="run-activity"
       data-status={status}
-      className={cn("flex min-w-0 flex-col gap-3", className)}
+      className={cn("min-w-0 text-sm text-muted-foreground", className)}
     >
-      {entries.length > 0 ? (
+      {entries.length ? (
         <Collapsible open={open} onOpenChange={onOpenChange}>
-          <CollapsibleTrigger
-            aria-busy={status === "running"}
-            className="group/trigger flex max-w-full items-center gap-1.5 rounded-md py-1 text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
-          >
-            <ChevronRightIcon
-              aria-hidden="true"
-              className="size-3.5 shrink-0 transition-transform duration-200 group-data-panel-open/trigger:rotate-90 group-data-open/trigger:rotate-90 motion-reduce:transition-none"
-            />
-            {summary}
+          <CollapsibleTrigger asChild>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              aria-label={statusLabel}
+              className="group/activity h-auto min-h-8 max-w-full justify-start gap-1 px-1.5 py-1 text-sm font-normal pointer-coarse:min-h-11"
+            >
+              {summary}
+              <ChevronRightIcon
+                aria-hidden
+                className="size-3.5 shrink-0 transition-transform duration-150 group-aria-expanded/activity:rotate-90 motion-reduce:transition-none"
+              />
+            </Button>
           </CollapsibleTrigger>
-          <CollapsibleContent className={cn(collapsePanel, "peer")}>
-            <ol className="ms-1.5 flex min-w-0 flex-col gap-3 border-s border-border ps-3.5 pt-2 text-sm wrap-anywhere">
+          <CollapsibleContent className={collapsePanel}>
+            <ol className="ms-3.5 mt-2 mb-1 flex min-w-0 flex-col gap-2.5 border-s border-border ps-4 leading-relaxed wrap-anywhere">
               {entries.map((entry) => (
                 <li key={entry.id} data-activity-kind={entry.kind}>
                   {entry.content}
@@ -101,21 +117,9 @@ export function RunActivity({
               ))}
             </ol>
           </CollapsibleContent>
-          {!open && latestActivity && (
-            // The panel stays mounted during its exit animation.
-            <p className="ps-5 text-sm wrap-anywhere text-muted-foreground peer-[:not([hidden])]:hidden">
-              {latestActivity}
-            </p>
-          )}
         </Collapsible>
       ) : (
-        <p className="py-1 text-sm text-muted-foreground">{summary}</p>
-      )}
-      {/* Announce the settled duration without announcing streaming timer ticks. */}
-      {announce && (
-        <span role="status" aria-atomic="true" className="sr-only">
-          {label(status !== "running")}
-        </span>
+        <div className="flex min-h-7 items-center">{summary}</div>
       )}
       {attention}
       {children}

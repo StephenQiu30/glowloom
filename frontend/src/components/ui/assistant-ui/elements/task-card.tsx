@@ -71,6 +71,7 @@ export function TaskStateIcon({
 }
 
 export function TaskCard({
+  compact,
   label,
   meta,
   state,
@@ -86,6 +87,7 @@ export function TaskCard({
   ComponentProps<"div">,
   "children" | "label" | "state" | "result" | "open" | "onOpenChange"
 > & {
+  compact?: boolean;
   label: string;
   meta?: string | undefined;
   state: TaskCardState;
@@ -105,6 +107,35 @@ export function TaskCard({
     if (open === undefined) setUncontrolledOpen(next);
     onOpenChange?.(next);
   };
+
+  if (compact && !hasTranscript && !actions) {
+    return (
+      <div
+        data-slot="task-card"
+        data-state={state}
+        className={cn(
+          "grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-start gap-x-2",
+          className,
+        )}
+        {...props}
+      >
+        <TaskStateIcon state={state} className="mt-1" />
+        <div className="flex min-w-0 flex-wrap items-baseline gap-x-3">
+          <span className="text-foreground">{label}</span>
+          <span className="text-xs text-muted-foreground">{meta ?? state}</span>
+          {elapsed && <span className="text-xs tabular-nums">{elapsed}</span>}
+          {isRenderable(result) && (
+            <p
+              data-slot="task-card-result"
+              className="w-full text-[13px] leading-relaxed"
+            >
+              {result}
+            </p>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div

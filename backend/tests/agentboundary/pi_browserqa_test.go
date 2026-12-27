@@ -33,7 +33,6 @@ import (
 	prompthttp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/adapter/http"
 	promptapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/application"
 	workspacehttp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/adapter/http"
-	operationhttp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/adapter/http"
 	identityhttp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/http"
 	pgidentity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/postgres"
 	identityapp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
@@ -57,7 +56,7 @@ func TestPiNativeBrowser(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, uuid.Nil, container.CanvasID)
 	scope.ProjectID = container.ID
-	agentfixture.FundTextModel(t, env.db, scope, uuid.New())
+	_, model := agentfixture.FundTextModel(t, env.db, scope, uuid.New())
 	var calls atomic.Int32
 	var editedRevision atomic.Int64
 	committed, stopping := make(chan struct{}), make(chan struct{})
@@ -203,11 +202,13 @@ func TestPiNativeBrowser(t *testing.T) {
 	})
 	projects.WithCreationCanvasCheck(lifecycle.HasDocument)
 	_, base, _ := serveAgentAPI(t, env, scope, boundary, func(group *gin.RouterGroup) {
+		session.Register(group)
 		sockets.Register(t.Context(), group)
 		group.Use(session.RequireSession(), workspacehttp.RequireCreationScope(scopewire.ProvideRequestScopeAccess(owner)))
 	}, func(group *gin.RouterGroup) {
 		workspacehttp.RegisterIndependentCreation(group, projects.EnsureIndependentCreation)
-		operationhttp.NewSubmissionHandler(gatewaywire.Creation{Runtime: &gatewaywire.Runtime{DB: owner}}).Register(group)
+		creation := gatewaywire.Creation{Runtime: &gatewaywire.Runtime{DB: owner}}
+		creation.RegisterCreation(group)
 		prompthttp.NewDraftHandler(promptwire.ProvideDraftStore(owner, subjectwire.NewPromptSources), func(c *gin.Context) (promptapp.Actor, error) {
 			return promptwire.ActorFromPrincipal(identityhttp.Principal(c)), nil
 		}).Register(group)
@@ -233,7 +234,7 @@ func TestPiNativeBrowser(t *testing.T) {
 		identityhttp.NewSelfProfileHandler(identityapp.NewSelfProfile(pgidentity.NewSourceSelfProfileStore(owner), time.Now)).RegisterReadAndPreferences(group)
 	})
 	require.NoError(t, listener.Close())
-	command := exec.CommandContext(t.Context(), "node", "tests/browser/pi-native.mjs", strings.Split(base, "/api/")[0], scope.ProjectID.String(), scope.ActorID.String(), scope.ScopeID.String())
+	command := exec.CommandContext(t.Context(), "node", "tests/browser/pi-native.mjs", strings.Split(base, "/api/")[0], scope.ProjectID.String(), scope.ActorID.String(), scope.ScopeID.String(), model.ID.String())
 	command.Dir = "../../../frontend"
 	command.Env = append(os.Environ(), "NO_PROXY=127.0.0.1,localhost", "PI_BROWSER_URL="+origin, "PI_QA_ACCESS="+login.AccessToken, "PI_QA_CSRF="+login.CSRFToken, "PI_QA_SESSION="+actor.SessionID.String())
 	output, err := command.CombinedOutput()

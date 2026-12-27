@@ -152,8 +152,24 @@ function history() {
           state: { status: "completed" },
         },
         messages: [
-          { kind: "assistant", message_id: "m", content: "第一" },
-          { kind: "assistant", message_id: "m", content: "镜头" },
+          {
+            kind: "assistant",
+            message_id: "m",
+            part_index: 2,
+            content: "镜头",
+          },
+          {
+            kind: "reasoning",
+            message_id: "m",
+            part_index: 1,
+            content: "思考摘要",
+          },
+          {
+            kind: "assistant",
+            message_id: "m",
+            part_index: 0,
+            content: "第一",
+          },
         ],
         older: { before: "1:1", through: "3:0" },
       },
@@ -177,6 +193,8 @@ it("仅检索公开内容，跨消息分片命中，保留较早消息游标和�
       .map((r) => r.entry.id);
   expect(ids("")).toEqual(["agent", operation]);
   expect(ids("第一镜")).toEqual(["agent"]);
+  expect(ids("镜头第一")).toEqual([]);
+  expect(ids("思考摘要")).toEqual([]);
   expect(ids("图像提示词")).toEqual([operation]);
   expect(ids("私有")).toEqual([]);
   expect(find("私有").earlier).toEqual(["agent"]);

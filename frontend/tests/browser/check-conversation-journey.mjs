@@ -1,0 +1,173 @@
+// From frontend, run node tests/browser/check-conversation-journey.mjs.
+// Every API response, including the event stream, comes from the local fixture.
+import assert from "node:assert/strict";
+import { mkdtemp, rm } from "node:fs/promises";
+import path from "node:path";
+import { chromium } from "playwright";
+import { createServer } from "vite";
+
+const cacheDir = await mkdtemp(path.resolve("node_modules/.conversation-qa-"));
+let server;
+let browser;
+try {
+  server = await createServer({
+    configFile: "tests/browser/conversations.vite.config.ts",
+    cacheDir,
+    server: { host: "127.0.0.1", port: 0, strictPort: true },
+    logLevel: "error",
+  });
+  await server.listen();
+  // Compile the cold fixture before starting the browser navigation clock.
+  await server.transformRequest("/tests/browser/conversations.tsx");
+  await server.waitForRequestsIdle();
+  const { origin } = new URL(server.resolvedUrls.local[0]);
+  const fixture = origin + "/tests/browser/conversations.html";
+  browser = await chromium.launch({ channel: process.env.PI_BROWSER_CHANNEL });
+  const page = await browser.newPage({
+    viewport: { width: 1080, height: 844 },
+    locale: "zh-CN",
+    reducedMotion: "reduce",
+    serviceWorkers: "block",
+  });
+  const errors = [];
+  page.on("response", (response) => {
+    if (response.status() >= 400)
+      errors.push([response.status(), new URL(response.url()).pathname]);
+  });
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.route("**/*", (route) => {
+    const url = new URL(route.request().url());
+    if (url.origin === origin || ["data:", "blob:"].includes(url.protocol))
+      return route.continue();
+    errors.push("Unexpected request to " + url.origin);
+    return route.abort();
+  });
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  const field = (name) => page.getByRole("textbox", { name, exact: true });
+  const label = (text) => page.getByText(text, { exact: true });
+  // The field can already be visible while a quote resolves and Tiptap
+  // schedules the focus change for the next frame.
+  const expectFocus = (element) =>
+    element.and(page.locator(":focus")).waitFor({ timeout: 3000 });
+  const openStream = () =>
+    page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname.endsWith("/events") &&
+        response.status() === 200,
+    );
+  const send = async (text) => {
+    await field("对话创作输入").fill(text);
+    await button("预计消耗 2 积分").waitFor();
+    await Promise.all([openStream(), button("发送").click()]);
+  };
+  const assertFits = async () => {
+    assert.ok(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= window.innerWidth,
+      ),
+    );
+    const stop = button("停止");
+    const rect = await stop.boundingBox();
+    assert.ok(
+      rect &&
+        rect.x >= 0 &&
+        rect.x + rect.width <= page.viewportSize().width &&
+        rect.y + rect.height <= page.viewportSize().height,
+    );
+  };
+  await page.goto(fixture + "?journey&theme=dark");
+  await send("给一款琥珀色香水设计五秒的日落海边广告，用两个镜头。");
+  await button("思考").click();
+  await label("思考中").waitFor();
+  assert.equal(await label("思考中").count(), 1);
+  await button("工具").click();
+  await button("正在处理 2 项任务").click();
+  await label("查看参考素材").waitFor();
+  await label("查询可用模型").waitFor();
+  assert.equal(await label("思考中").count(), 0);
+  await button("计划").click();
+  await button("确认继续").waitFor();
+  assert.equal(await field("调整内容").count(), 0);
+  assert.equal(await button("执行过程").getAttribute("aria-expanded"), "true");
+  await button("确认继续").click();
+  await field("调整内容").waitFor();
+  for (const width of [320, 375, 481, 768]) {
+    await page.setViewportSize({ width, height: 790 });
+    await assertFits();
+  }
+  await field("调整内容").fill("先听到海浪声，瓶身留到第二镜再出现。");
+  await button("发送调整").click();
+  await label("调整本轮 · 已排队").waitFor();
+  await button("输出").click();
+  await label("调整本轮 · 已纳入").waitFor();
+  await label("让观众先听见潮声，再看见香水。").waitFor();
+  await button("完成").click();
+  await page.getByText(/夕阳刚好落在瓶盖边缘/).waitFor();
+  assert.equal(await label("让观众先听见潮声，再看见香水。").count(), 1);
+  await button("引用").click();
+  await button("移除引用").waitFor();
+  await expectFocus(field("对话创作输入"));
+  console.log(
+    "Verified thinking, tools, review, small screens, steering, streamed reply and quote.",
+  );
+
+  await send("换一个拍摄角度。");
+  await button("澄清").click();
+  await button("查看请求").click();
+  const answer = field("补充信息");
+  await expectFocus(answer);
+  await answer.fill("固定机位");
+  await answer.press("Control+Enter");
+  await field("调整内容").waitFor();
+  await button("工具").click();
+  await button("正在处理 2 项任务").waitFor();
+  await button("工具失败").click();
+  await button("回复完成 · 1 次工具调用失败").click();
+  await page.getByText(/查询可用模型 · 1 次未完成/).waitFor();
+  console.log(
+    "Verified clarification focus, keyboard submit and partial failure.",
+  );
+
+  await send("只调整第二镜的光线。");
+  await button("失败").click();
+  const retry = button("重新生成").last();
+  await label("回复失败").last().waitFor();
+  await Promise.all([openStream(), retry.click()]);
+  await button("思考").click();
+  await label("思考中").waitFor();
+  await button("完成").click();
+  await field("对话创作输入").waitFor();
+  assert.equal(await label("思考中").count(), 0);
+  assert.equal(await page.getByText(/夕阳刚好落在瓶盖边缘/).count(), 3);
+  console.log("Verified retry starts a fresh run.");
+
+  await page.setViewportSize({ width: 1068, height: 820 });
+  await page.goto(fixture + "?mixed");
+  await label("已委派专家").waitFor();
+  assert.equal(await button("已委派专家").count(), 0);
+  await button("重新编辑").waitFor();
+  await page.getByText("隔离图片模型", { exact: false }).first().waitFor();
+  await page
+    .locator('img[src*="amber-perfume"]')
+    .first()
+    .evaluate((image) => image.decode());
+  if (process.env.PI_SCREENSHOTS)
+    await page.screenshot({
+      path: path.join(process.env.PI_SCREENSHOTS, "mixed.jpg"),
+      type: "jpeg",
+      quality: 94,
+      animations: "disabled",
+    });
+  await button("重新编辑").click();
+  await page
+    .getByRole("textbox")
+    .filter({ hasText: "日落海边，琥珀色香水瓶映出海浪的碎金" })
+    .waitFor();
+  await button("预计消耗 1 积分").waitFor();
+  assert.deepEqual(errors, []);
+  console.log("Verified mixed history, image re-editing and credit estimates.");
+} finally {
+  await browser?.close();
+  await server?.close();
+  await rm(cacheDir, { recursive: true, force: true });
+}

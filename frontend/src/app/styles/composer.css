@@ -12,15 +12,20 @@
 .creation-panel > * {
   flex-shrink: 0;
 }
-/* The dock tracks the message stream. The three-card welcome stays compact. */
+/* Keep text, welcome cards and input aligned. Mixed media needs a wider rail. */
 [data-conversation-workspace],
 [data-generation-workspace] {
   --conversation-column: 63.25rem;
   --conversation-media-width: 31.5rem;
   --composer-desktop-control-size: var(--ui-control-size-standard);
 }
-[data-conversation-welcome] {
+[data-conversation-welcome],
+[data-conversation-reading] {
   --conversation-column: 50rem;
+}
+[data-conversation-workspace] [data-slot="message-scroller-viewport"] {
+  scrollbar-color: color-mix(in srgb, var(--foreground) 18%, transparent)
+    transparent;
 }
 :is([data-conversation-workspace], [data-generation-workspace])
   [data-slot="composer-bar"] {
@@ -39,7 +44,7 @@
   min-width: var(--ui-control-size-standard);
 }
 [data-conversation-workspace] [data-slot="chat-panel-user-message"] {
-  padding: 0.875rem 1rem;
+  padding: 0.625rem 0.9375rem;
   max-width: 90%;
   background-color: color-mix(in srgb, var(--foreground) 8%, transparent);
   font-size: 0.875rem;
@@ -57,6 +62,9 @@
   order: 1;
 }
 @media (min-width: 768px) {
+  [data-conversation-reading] [data-slot="message-scroller-viewport"] {
+    scrollbar-gutter: stable both-edges;
+  }
   [data-conversation-workspace] [data-slot="chat-panel-user-message"] {
     max-width: 80%;
   }
@@ -168,8 +176,40 @@
     max-height: min(30dvh, 15rem);
   }
 }
+@media (max-width: 767px) {
+  [data-conversation-workspace]
+    .conversation-composer
+    [data-slot="composer-toolbar"] {
+    gap: var(--spacing);
+  }
+  [data-conversation-workspace]
+    .conversation-composer
+    [data-model-picker-trigger] {
+    max-width: clamp(6rem, 100vw - 21rem, 14rem);
+  }
+  [data-conversation-side-tools] {
+    --toolbar-control-size: var(--ui-control-size-touch);
+    & button {
+      min-height: var(--ui-control-size-touch);
+      min-width: var(--ui-control-size-touch);
+    }
+  }
+  [data-conversation-workspace] [data-slot="message-scroller-viewport"] {
+    scrollbar-gutter: auto;
+  }
+}
+@media (max-width: 480px) {
+  [data-conversation-workspace]
+    [data-slot="composer-actions"]
+    [data-model-picker-trigger]:has(> :first-child:not(.truncate)) {
+    width: var(--ui-control-size-touch);
+    padding-inline: 0;
+    & > .truncate {
+      display: none;
+    }
+  }
+}
 @media (max-width: 375px) {
-  [data-conversation-workspace] [data-slot="composer-toolbar"],
   [data-slot="composer-toolbar"].creation-tools {
     gap: var(--spacing);
   }
@@ -190,6 +230,17 @@
     [data-slot="popover-trigger"]:has(> span)
     > svg[data-icon] {
     display: none;
+  }
+}
+@media (max-width: 359px) {
+  [data-conversation-workspace] .conversation-composer {
+    & [data-slot="composer-toolbar"],
+    & [data-slot="composer-actions"] {
+      gap: 0;
+    }
+    & [data-creation-mode="agent"] > [data-icon="inline-end"] {
+      display: none;
+    }
   }
 }
 [data-canvas-reference-layout] button[data-size="reference"] {

@@ -3,7 +3,7 @@ import path from "node:path";
 import { createServer } from "vite";
 import { chromium } from "playwright";
 
-const [, , origin, pid, actor, scope] = process.argv;
+const [, , origin, pid, actor, scope, modelVersion] = process.argv;
 Object.assign(process.env, {
   PI_BROWSER_ORIGIN: origin,
   PI_BROWSER_PROJECT: pid,
@@ -17,6 +17,8 @@ const vite = await createServer({
 let browser;
 try {
   await vite.listen();
+  await vite.transformRequest("/tests/browser/pi-native.tsx");
+  await vite.waitForRequestsIdle();
   browser = await chromium.launch({
     headless: true,
     channel: process.env.PI_BROWSER_CHANNEL,
@@ -91,7 +93,7 @@ try {
               credential_present: true,
               input_roles: ["prompt"],
               current_version: {
-                id: "11111111-1111-4111-8111-111111111119",
+                id: modelVersion,
                 limits: { roles: {} },
               },
               current_price: { id: "price" },
@@ -125,6 +127,10 @@ try {
       await node.screenshot(options);
     else await page.screenshot(options);
   };
+  const connectedCanvas = (target) =>
+    target.locator(
+      '[data-canvas-writable="true"][data-canvas-connection="connected"]',
+    );
   const button = (name) => page.getByRole("button", { name, exact: true });
   const enter = async (text) => {
     const input = page.getByRole("textbox", { name: "对话创作输入" });
@@ -160,14 +166,15 @@ try {
     await button("使用技能快捷入口").click();
     const skill = page.getByText("画布可视化编排", { exact: true });
     await skill.click();
+    assert.equal(await page.getByText(/文字恢复暂不可用/).count(), 0);
     await enter("为灯塔写四镜分镜，写入新画布。");
-    await page.waitForURL(/\/canvas\?.*agent_session=/);
+    // A matching navigation is followed by a stronger app-level check:
+    // the canvas must be connected and writable, including after a cold load.
+    await page.waitForURL(/\/canvas\?.*agent_session=/, {
+      waitUntil: "commit",
+    });
     assert.equal(new URL(page.url()).searchParams.get("agent_scope"), scope);
-    await page
-      .locator(
-        '[data-canvas-writable="true"][data-canvas-connection="connected"]',
-      )
-      .waitFor();
+    await connectedCanvas(page).waitFor();
     await page.getByRole("radio", { name: "追问", exact: true }).click();
     const follow = page.getByRole("textbox", { name: "追问内容" });
     await follow.fill("最后补一句旁白。");
@@ -193,10 +200,13 @@ try {
     const observer = await page.context().newPage();
     observer.setDefaultTimeout(10000);
     observer.on("pageerror", (e) => errors.push(e.message));
-    await observer.goto(page.url());
+    await observer.goto(page.url(), {
+      waitUntil: "domcontentloaded",
+      timeout: 30000,
+    });
     await observer.getByText("追问 · 已排队").first().waitFor();
-    await page.getByRole("radio", { name: "纠偏", exact: true }).click();
-    const steer = page.getByRole("textbox", { name: "纠偏内容" });
+    await page.getByRole("radio", { name: "调整本轮", exact: true }).click();
+    const steer = page.getByRole("textbox", { name: "调整内容" });
     await steer.fill("只写两镜夜景。");
     await capture("pi-queue");
     await Promise.all([waitForReceipt(), steer.press("Enter")]);
@@ -204,7 +214,7 @@ try {
     await visible("正在创建画布节点");
     assert.equal(await page.getByText("任务结果待确认").count(), 0);
     await capture("pi-tool");
-    const extra = observer.getByRole("textbox", { name: "纠偏内容" });
+    const extra = observer.getByRole("textbox", { name: "调整内容" });
     await extra.fill("保留这两张卡，先说明完成了哪两镜。");
     await Promise.all([waitForReceipt(observer), extra.press("Enter")]);
     await visible("最后一束光");
@@ -214,14 +224,16 @@ try {
       .first()
       .waitFor();
     await visible("灯塔划过夜色，海面泛起微光。");
-    const card = (p) =>
-      p
-        .locator("[data-node-type][data-node-id]")
-        .filter({ hasText: "灯塔划过夜色" })
-        .first();
-    await card(observer).dblclick({ position: { x: 65, y: 40 } });
+    // The second tab can paint its read-only snapshot before Yjs grants
+    // writes. Target the connected text card at its current zoom level.
+    await observer.bringToFront();
+    const card = connectedCanvas(observer)
+      .locator("[data-node-type][data-node-id]")
+      .filter({ hasText: "灯塔划过夜色" });
+    await card.dblclick();
     const edit = observer.getByRole("textbox", { name: "文本节点内容" });
     await edit.waitFor();
+    assert.ok(await edit.evaluate((el) => el === document.activeElement));
     await edit.press("End");
     await observer.keyboard.insertText("手动保留的潮声。");
     await observer.mouse.click(220, 130);
@@ -230,8 +242,8 @@ try {
       .waitFor();
     await visible("手动保留的潮声");
     await observer.close();
-    await visible("纠偏 · 已纳入");
-    assert.equal(await page.getByText("纠偏 · 已纳入").count(), 2);
+    await visible("调整本轮 · 已纳入");
+    assert.equal(await page.getByText("调整本轮 · 已纳入").count(), 2);
     await visible("追问 · 已纳入");
     const progress = await page.evaluate(() => window.piProgress);
     console.log("Tool activity", progress);
@@ -241,8 +253,8 @@ try {
     await visible("手动保留的潮声");
     const body = await page.locator("body").innerText();
     assert.ok(
-      body.includes("纠偏 · 已纳入") &&
-        body.indexOf("纠偏") < body.indexOf("追问") &&
+      body.includes("调整本轮 · 已纳入") &&
+        body.indexOf("调整本轮") < body.indexOf("追问") &&
         body.indexOf("追问") < body.indexOf("最后一束光"),
     );
     assert.equal(body.split("最后一束光").length, 2);
@@ -258,18 +270,46 @@ try {
       await page.locator("[data-node-type][data-node-id]").count(),
       2,
     );
+    // Reframe a historical receipt in the actual work area, excluding the
+    // conversation panel. Node text can be present behind the panel.
+    await button("在画布中查看").click();
+    await page.waitForFunction(() => {
+      const bounds = document
+        .querySelector(".canvas-editor-host")
+        ?.getBoundingClientRect();
+      const cards = document.querySelectorAll("[data-node-type][data-node-id]");
+      const panel = document
+        .querySelector("#canvas-conversation-panel")
+        ?.getBoundingClientRect();
+      return (
+        bounds &&
+        panel &&
+        bounds.right <= panel.left &&
+        cards.length === 2 &&
+        [...cards].every((card) => {
+          const rect = card.getBoundingClientRect();
+          return (
+            rect.width > 0 &&
+            rect.left >= bounds.left &&
+            rect.right <= bounds.right &&
+            rect.top >= bounds.top &&
+            rect.bottom <= bounds.bottom
+          );
+        })
+      );
+    });
     await capture("pi-canvas");
     await enter("停止验收，请先等一下。");
-    await page.getByRole("textbox", { name: "纠偏内容" }).waitFor();
+    await page.getByRole("textbox", { name: "调整内容" }).waitFor();
     await barrier("stop");
     await page.getByRole("radio", { name: "追问", exact: true }).click();
     await follow.fill("这条不能自动执行");
     await Promise.all([waitForReceipt(), button("排队追问").click()]);
     await visible("追问 · 已排队");
     await button("停止").click();
-    await visible("已取消");
+    await visible("已停止");
     await page.reload();
-    await visible("已取消");
+    await visible("已停止");
     assert.equal(await page.getByText("迟到的回复不应出现").count(), 0);
     await visible("未确认纳入");
     await button("放入草稿").click();

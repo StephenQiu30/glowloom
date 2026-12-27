@@ -101,8 +101,14 @@ it("only permits omission of the server's optional leaf, never sends a replaceme
   });
   respond.mockImplementation(ok);
   render(<RunInteractionCard {...props} />);
+  expect(await screen.findByText("已选 2 / 2 步")).toBeTruthy();
   fireEvent.click(await screen.findByRole("checkbox"));
+  expect(screen.getByText("已选 1 / 2 步")).toBeTruthy();
+  expect(respond).not.toHaveBeenCalled();
   expect(screen.queryByText("确认继续")).toBeNull();
+  fireEvent.click(screen.getByText("全选"));
+  expect(screen.getByText("已选 2 / 2 步")).toBeTruthy();
+  fireEvent.click(screen.getByRole("checkbox"));
   fireEvent.click(screen.getByText("按调整后的计划继续"));
   await screen.findByText("已调整计划");
   expect(respond.mock.calls[0]![1]).toEqual({
@@ -209,4 +215,42 @@ it("远程任务要求授权时只重新核对原任务，不征集凭证", asyn
     decision_id: expect.any(String),
     action: "approve",
   });
+});
+
+it("澄清支持明确的组合键，换行和输入法选词不会提交", async () => {
+  read.mockResolvedValue({ ...question, title: "需要补充信息" });
+  respond.mockImplementation(ok);
+  render(<RunInteractionCard {...props} />);
+  const input = await screen.findByRole("textbox");
+  expect(screen.getAllByText("需要补充信息")).toHaveLength(1);
+  fireEvent.change(input, { target: { value: "清晨的车站" } });
+  for (const options of [
+    {},
+    { metaKey: true, keyCode: 229 },
+    { ctrlKey: true, isComposing: true },
+    { ctrlKey: true, shiftKey: true },
+  ])
+    fireEvent.keyDown(input, { key: "Enter", ...options });
+  expect(respond).not.toHaveBeenCalled();
+  fireEvent.keyDown(input, { key: "Enter", metaKey: true });
+  await screen.findByText("已补充信息");
+  expect(respond).toHaveBeenCalledTimes(1);
+  expect(respond.mock.calls[0]?.[1]).toMatchObject({
+    action: "provide_input",
+    answer: "清晨的车站",
+  });
+});
+
+it("审批中的反馈框不接收澄清发送快捷键", async () => {
+  read.mockResolvedValue({
+    ...question,
+    kind: "action_approval",
+    allowed_actions: ["approve", "cancel", "reject_with_feedback"],
+  });
+  render(<RunInteractionCard {...props} />);
+  const field = await screen.findByRole("textbox");
+  fireEvent.change(field, { target: { value: "等一下" } });
+  fireEvent.keyDown(field, { key: "Enter", ctrlKey: true });
+  expect(respond).not.toHaveBeenCalled();
+  expect(screen.getByText("确认继续")).toHaveProperty("disabled", true);
 });

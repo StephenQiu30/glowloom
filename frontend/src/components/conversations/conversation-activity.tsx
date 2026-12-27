@@ -1,9 +1,13 @@
 "use client";
 
-import { toolActivity } from "./conversation-live";
 import { useState } from "react";
-import { Marker, MarkerContent } from "@/components/ui/marker";
-import { GenerationLoader } from "@/components/ui/assistant-ui/elements/loading-state";
+import {
+  interactionNotice,
+  toolActivity,
+  toolSummary,
+} from "./conversation-live";
+import type { ActivityPart } from "./conversation-turn";
+import { readableReply } from "./studio-ui";
 import {
   RunActivity,
   type RunActivityEntry,
@@ -26,7 +30,7 @@ export const runStatusLabels: Record<string, string> = {
   cancelled: "已取消",
   queued: "正在排队",
   accepted: "已受理",
-  running: "正在创作",
+  running: "处理中",
   waiting_approval: "等待确认方案",
   waiting_delivery: "等待制作产物",
   paused: "已暂停",
@@ -65,6 +69,7 @@ function activityStatus(status: string): RunActivityStatus {
   switch (status) {
     case "accepted":
     case "queued":
+    case "waiting_delivery":
     case "running":
       return "running";
     case "completed":
@@ -84,8 +89,56 @@ function activityStatus(status: string): RunActivityStatus {
   }
 }
 
-// Only public plan summaries and role labels belong in the disclosure.
-// Streaming reasoning, tool arguments and identifiers never become content.
+function activeToolLabel(
+  tool: ConversationStreamingState["activeTools"][number],
+) {
+  if (tool.stage === "checking") return "正在核对工具结果";
+  if (tool.stage === "delegating") return "正在交给专家处理";
+  const activity = toolActivity(tool.name);
+  return activity ? "正在" + activity : "正在执行工具";
+}
+
+function stepDuration(ms: number | undefined) {
+  if (ms === undefined) return;
+  if (ms < 1000) return "不到 1 秒";
+  return Math.round(ms / 100) / 10 + " 秒";
+}
+
+export function ConversationPending({
+  label,
+  announce = true,
+}: {
+  label: string;
+  announce?: boolean;
+}) {
+  return (
+    <RunActivity
+      announce={announce}
+      status="running"
+      statusLabel={label}
+      entries={[]}
+    />
+  );
+}
+
+type Props = {
+  state: API.AgentState;
+  status: string;
+  taskPlan?: ConversationTaskPlan;
+  streaming?: ConversationStreamingState;
+  waiting: boolean;
+  stopping: boolean;
+  hasReply: boolean;
+  episode: boolean;
+  announce?: boolean;
+  parts?: ActivityPart[];
+  previous?: boolean;
+  decisions?: string[];
+  hasAction?: boolean;
+};
+
+// Use one visible status for the active segment. Previous segments contain
+// only their own public actions. Plans belong to the current segment.
 export function ConversationActivity({
   state,
   status,
@@ -95,149 +148,226 @@ export function ConversationActivity({
   stopping,
   hasReply,
   episode,
-  tick,
   announce = true,
-  standalone = false,
-  completedTools,
-}: {
-  state: API.AgentState;
-  status: string;
-  taskPlan?: ConversationTaskPlan;
-  streaming?: ConversationStreamingState;
-  waiting: boolean;
-  stopping: boolean;
-  hasReply: boolean;
-  episode: boolean;
-  tick: number;
-  announce?: boolean;
-  standalone?: boolean;
-  completedTools?: string;
-}) {
+  parts = [],
+  previous = false,
+  decisions = [],
+  hasAction,
+}: Props) {
   const [open, setOpen] = useState(false);
-  const role = announce ? "status" : undefined;
-  if (stopping)
-    return <GenerationLoader role={role} label={status} tick={tick} />;
-  const phase = waiting ? "requires-action" : activityStatus(state.status);
-  const steps = taskPlan?.steps;
-  let title = status;
+  const phase = previous
+    ? "complete"
+    : stopping
+      ? "running"
+      : waiting
+        ? "requires-action"
+        : activityStatus(state.status);
+  const live = phase === "running" && !stopping;
+  const steps = !previous ? taskPlan?.steps : undefined;
+  const plan = !previous ? state.plan : undefined;
   const entries: RunActivityEntry[] = [];
+  const items = steps?.length ? steps : (plan ?? []);
+  const completed = items.filter((step) => step.status === "completed").length;
+  const count = items.length;
+  const approval = steps?.find((step) => step.status === "waiting_approval");
+  const current = items.find((step) => step.status === "running");
+  const failedSteps = items.filter((step) => step.status === "failed").length;
   if (steps?.length) {
-    const approval = steps.find((step) => step.status === "waiting_approval");
-    const current = steps.find((step) => step.status === "running");
-    if (!waiting && (phase === "running" || phase === "requires-action")) {
-      title = approval
-        ? `等待确认：${approval.title}`
-        : (current?.title ?? status);
-    }
-    const completed = steps.filter(
-      (step) => step.status === "completed",
-    ).length;
-    if (steps.length > 1) title += " · " + completed + "/" + steps.length;
     for (const step of steps) {
       const [cardState, label] = stepStates[step.status];
       entries.push({
-        id: step.step_id,
+        id: "step/" + step.step_id,
         kind: "tool",
-        label: "",
         content: (
           <TaskCard
+            compact
             state={cardState}
             label={step.title}
+            elapsed={stepDuration(step.duration_ms)}
             meta={[roleLabels[step.role], label].filter(Boolean).join(" · ")}
-            result={step.output_summary || undefined}
+            result={
+              step.output_summary && step.output_summary !== step.title
+                ? step.output_summary
+                : undefined
+            }
           />
         ),
       });
     }
   } else {
-    for (const item of state.plan ?? []) {
-      const label = runStatusLabels[item.status] ?? "正在同步状态";
+    for (const item of plan ?? []) {
       entries.push({
         id: "plan/" + item.id,
         kind: "tool",
-        label: item.title,
         content: (
-          <>
-            {item.title} <span className="text-muted-foreground">{label}</span>
-          </>
+          <div className="flex flex-wrap items-baseline gap-x-2">
+            <span className="text-foreground">{item.title}</span>
+            <span className="text-xs">
+              {runStatusLabels[item.status] ?? "同步中"}
+            </span>
+          </div>
         ),
       });
     }
   }
-  for (const item of state.delegations ?? []) {
-    const label = `${roleLabels[item.role] ?? "专业任务"} · ${runStatusLabels[item.status] ?? "正在同步状态"}`;
+  for (const item of previous ? [] : (state.delegations ?? [])) {
     entries.push({
       id: "delegate/" + item.task_id,
       kind: "tool",
-      label,
-      content: label,
+      content: [
+        roleLabels[item.role] ?? "专业任务",
+        runStatusLabels[item.status] ?? "同步中",
+      ].join(" · "),
     });
   }
-  if (completedTools) {
-    entries.push({
-      id: "completed-tools",
-      kind: "tool",
-      label: completedTools,
-      content: completedTools,
-    });
-  }
-  if (phase === "running" && streaming?.activeTools.length) {
-    for (const tool of streaming.activeTools) {
-      const activity = toolActivity(tool.name);
-      const label =
-        tool.stage === "checking"
-          ? "正在核对工具结果"
-          : tool.stage === "delegating"
-            ? "正在交给专家处理"
-            : activity
-              ? `正在${activity}`
-              : "正在执行工具";
-      entries.push({ id: tool.id, kind: "tool", label, content: label });
-    }
-    if (streaming.activeTools.length > 1)
-      title = `正在处理 ${streaming.activeTools.length} 项任务`;
-  }
-  if (!entries.length && phase === "running") {
-    if (streaming?.activeDelegations.length) {
-      for (const item of streaming.activeDelegations) {
-        const label = `正在处理${roleLabels[item.role] ?? "专业任务"}…`;
-        entries.push({ id: item.id, kind: "tool", label, content: label });
-      }
+  const acting = !previous && !stopping && hasAction;
+  // An approval can interrupt a tool without finishing it.
+  const tools = live || acting ? (streaming?.activeTools ?? []) : [];
+  const delegates = live || acting ? (streaming?.activeDelegations ?? []) : [];
+  const writing =
+    live &&
+    hasReply &&
+    state.status === "running" &&
+    !tools.length &&
+    !delegates.length &&
+    !current &&
+    !streaming?.reasoningActive;
+  // A single known operation is its own summary. Keep a distinct row only
+  // when the heading has to cover more than that operation.
+  const operations = parts.flatMap((part) =>
+    part.kind === "tools" ? part.operations : [],
+  );
+  const calls = operations.length;
+  const failed = operations.filter((op) => op.failed).length;
+  const singleTool =
+    (phase === "complete" || writing) &&
+    !acting &&
+    calls === 1 &&
+    !failed &&
+    !count &&
+    operations[0]?.label !== "工具调用"
+      ? operations[0]?.label
+      : undefined;
+  for (const part of parts) {
+    if (part.kind === "tools") {
+      if (singleTool) continue;
+      for (const [i, content] of toolSummary(part).entries())
+        entries.push({
+          id: "calls/" + part.id + "/" + i,
+          kind: "tool",
+          content,
+        });
     } else {
-      const label = streaming?.reasoningActive ? "正在创作…" : undefined;
-      if (hasReply && !label && state.status === "running") return null;
-      return (
-        <GenerationLoader
-          role={role}
-          tick={tick}
-          label={
-            label ??
-            (episode && state.status === "running" ? "正在制作分镜…" : status)
-          }
-        />
-      );
+      entries.push({
+        id: "note/" + part.id,
+        kind: "commentary",
+        content: (
+          <p className="whitespace-pre-wrap">{readableReply(part.text)}</p>
+        ),
+      });
     }
   }
-  if (!entries.length && standalone)
+  for (const item of tools) {
+    if (
+      live &&
+      !acting &&
+      !approval &&
+      tools.length === 1 &&
+      (!item.stage || item.stage === "executing")
+    )
+      continue;
+    entries.push({
+      id: "live/" + item.id,
+      kind: "tool",
+      content: toolActivity(item.name) ?? "工具调用",
+    });
+  }
+  for (const item of delegates) {
+    if (state.delegations?.some((d) => d.task_id === item.id)) continue;
+    entries.push({
+      id: "live-delegate/" + item.id,
+      kind: "tool",
+      content: (roleLabels[item.role] ?? "专业任务") + "处理中",
+    });
+  }
+
+  // A clarification alone adds nothing to a short answer. Keep explicit
+  // approvals and edits visible even when there is no public work to expand.
+  const hasWork = entries.length > 0 || !!singleTool;
+  const actions = hasWork
+    ? decisions
+    : decisions.filter((action) => action !== "provide_input");
+  if (!hasWork && phase === "complete" && actions.length)
     return (
-      <p
-        role={role}
-        className="flex min-h-9 items-center text-sm text-muted-foreground"
-      >
-        {title}
-      </p>
+      <RunActivity
+        announce={announce && !previous}
+        status="complete"
+        statusLabel={actions.map(interactionNotice).join(" · ")}
+        entries={[]}
+      />
     );
-  if (!entries.length)
-    return (
-      <Marker role={role}>
-        <MarkerContent>{title}</MarkerContent>
-      </Marker>
-    );
+  actions.forEach((action, index) =>
+    entries.push({
+      id: "decision/" + index,
+      kind: "commentary",
+      content: interactionNotice(action),
+    }),
+  );
+
+  let title = status;
+  const thinking =
+    live &&
+    !acting &&
+    !approval &&
+    !tools.length &&
+    !delegates.length &&
+    !current &&
+    !!streaming?.reasoningActive;
+  if (phase === "complete" || writing || acting) {
+    if (!singleTool && !entries.length) return null;
+    if (failed)
+      title =
+        (state.status === "completed" && hasReply ? "回复完成 · " : "") +
+        `${failed} 次工具调用失败`;
+    else if (failedSteps) title = `${failedSteps} 步未完成`;
+    else if (count)
+      title =
+        completed === count
+          ? `已完成 ${count} 步`
+          : `执行过程 · ${completed}/${count}`;
+    else if (singleTool) title = "已" + singleTool;
+    else if (calls) title = `${calls} 次工具调用`;
+    else title = "执行过程";
+  } else if (
+    !stopping &&
+    !waiting &&
+    approval &&
+    (live || phase === "requires-action")
+  ) {
+    title = "等待确认：" + approval.title;
+  } else if (live) {
+    if (tools.length > 1) title = `正在处理 ${tools.length} 项任务`;
+    else if (tools.length) title = activeToolLabel(tools[0]!);
+    else if (delegates.length)
+      title = (roleLabels[delegates[0]!.role] ?? "专业任务") + "处理中";
+    else if (current) title = current.title;
+    else if (thinking) title = "思考中";
+    else if (episode && state.status === "running") title = "正在制作分镜";
+  }
+  // The action card itself is the waiting state. Keep failures visible even
+  // when the user has never expanded the disclosure.
+  if (phase !== "complete" && !writing && !acting) {
+    if (!stopping && (live || phase === "requires-action") && count > 1)
+      title += ` · ${completed}/${count}`;
+    if (failed) title += ` · ${failed} 次工具调用失败`;
+    if (failedSteps) title += ` · ${failedSteps} 步未完成`;
+  }
   return (
     <RunActivity
-      announce={announce}
-      status={phase}
+      announce={!previous && announce}
+      status={writing ? "complete" : thinking ? "thinking" : phase}
       statusLabel={title}
+      warning={!!(failed || failedSteps)}
       entries={entries}
       open={open}
       onOpenChange={setOpen}

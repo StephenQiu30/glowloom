@@ -1,4 +1,9 @@
 import { readSceneSurface } from "./scene-surface";
+import {
+  latestAttempt,
+  toolActivity,
+  type ToolOperation,
+} from "./conversation-live";
 import { isProjectID } from "@/components/projects/project";
 import { modelAvailableForMode } from "@/components/generation/model-availability";
 import type { PromptDraft } from "@/components/generation/prompt-document";
@@ -598,9 +603,13 @@ export interface ConversationStreamingDelegation {
   role: string;
 }
 export interface ConversationStreamingState {
-  reasoning: string;
   reasoningActive: boolean;
-  messages: { id: string; blocks: string[] }[];
+  reasoningMessageId?: string;
+  messages: {
+    id: string;
+    blocks: string[];
+    tools?: ToolOperation[];
+  }[];
   activeTools: ConversationStreamingTool[];
   completedActivities?: string[];
   activeDelegations: ConversationStreamingDelegation[];
@@ -612,40 +621,45 @@ function rememberCompletion(base: ConversationStreamingState, id: string) {
     completedActivities: [...(base.completedActivities ?? []).slice(-255), id],
   };
 }
+
+function endReasoning(base: ConversationStreamingState, messageId: unknown) {
+  if (
+    !base.reasoningActive ||
+    (base.reasoningMessageId && base.reasoningMessageId !== messageId)
+  )
+    return base;
+  return { ...base, reasoningActive: false, reasoningMessageId: undefined };
+}
+
 export function applyStreamingEvent(
   current: ConversationStreamingState | undefined,
   eventName: string,
   data: Record<string, unknown>,
 ): ConversationStreamingState | undefined {
   const base: ConversationStreamingState = current ?? {
-    reasoning: "",
     reasoningActive: false,
     messages: [],
     activeTools: [],
     activeDelegations: [],
   };
   switch (eventName) {
-    case "assistant.reasoning.start": {
-      const prefix =
-        base.reasoning.length > 0 && !base.reasoning.endsWith("\n")
-          ? "\n\n"
-          : "";
+    // Only the root phase boundary drives the indicator. Neither a delegated
+    // draft nor the text of a reasoning delta is part of the transcript.
+    case "assistant.reasoning.start":
+      if (data.delegation_id) return base;
       return {
         ...base,
-        reasoning: prefix ? `${base.reasoning}${prefix}` : base.reasoning,
         reasoningActive: true,
+        reasoningMessageId: nonBlank(data.message_id)
+          ? data.message_id
+          : undefined,
       };
-    }
     case "assistant.reasoning.delta":
-      if (typeof data.delta !== "string" || !data.delta) return undefined;
-      return {
-        ...base,
-        reasoning: `${base.reasoning}${data.delta}`,
-        reasoningActive: true,
-      };
+      return base;
     case "assistant.reasoning.end":
-      return { ...base, reasoningActive: false };
+      return data.delegation_id ? base : endReasoning(base, data.message_id);
     case "assistant.text.delta": {
+      if (data.delegation_id) return base;
       const { message_id: id, content_index: index, offset, delta } = data;
       if (
         !nonBlank(id) ||
@@ -664,8 +678,8 @@ export function applyStreamingEvent(
       // gap into the answer. A reconnect gets the final committed message.
       if (prefix.length !== offset) return base;
       blocks[index] = prefix + delta;
-      messages[i < 0 ? messages.length : i] = { id, blocks };
-      return { ...base, messages };
+      messages[i < 0 ? messages.length : i] = { ...messages[i], id, blocks };
+      return { ...endReasoning(base, id), messages };
     }
     case "tool.started":
     case "tool.progress":
@@ -678,11 +692,40 @@ export function applyStreamingEvent(
         data.tool_call_id,
       ]);
       if (base.completedActivities?.includes(id)) return base;
+      // Keep the public tool result in its own message slot between the live
+      // start and the committed pi_turns snapshot. No arguments or body.
+      const next = data.delegation_id
+        ? base
+        : endReasoning(base, data.message_id);
       const activeTools = [...base.activeTools];
       const i = activeTools.findIndex((item) => item.id === id);
+      const messages = [...base.messages];
+      if (
+        !data.delegation_id &&
+        nonBlank(data.message_id) &&
+        (i >= 0 || nonBlank(data.tool_name))
+      ) {
+        const index = messages.findIndex((item) => item.id === data.message_id);
+        const message = messages[index] ?? { id: data.message_id, blocks: [] };
+        const tools = [...(message.tools ?? [])];
+        if (
+          eventName === "tool.completed" &&
+          typeof data.is_error === "boolean"
+        )
+          tools.push({
+            label:
+              toolActivity(data.tool_name ?? activeTools[i]?.name) ??
+              "工具调用",
+            failed: data.is_error,
+          });
+        messages[index < 0 ? messages.length : index] = {
+          ...message,
+          tools,
+        };
+      }
       if (eventName === "tool.completed") {
         if (i >= 0) activeTools.splice(i, 1);
-        return rememberCompletion({ ...base, activeTools }, id);
+        return rememberCompletion({ ...next, messages, activeTools }, id);
       }
       if (i < 0) {
         if (!nonBlank(data.tool_name)) return base;
@@ -701,7 +744,7 @@ export function applyStreamingEvent(
         if (item.stage === "checking" || item.stage === stage) return base;
         activeTools[position] = { ...item, stage };
       }
-      return { ...base, activeTools };
+      return { ...next, messages, activeTools };
     }
     case "delegation.started": {
       if (
@@ -1081,11 +1124,14 @@ export function mergeRun(
       }
     }
   }
+  // A summary is not a replacement for a live answer. Ignore older pages
+  // when deciding whether the current preview still belongs to this run.
+  const attempt =
+    fresh && current?.streaming ? latestAttempt(incoming) : undefined;
   const keepStreaming =
     !terminalStatuses.has(state.status) &&
-    !page.items.some(
-      (item) => item.kind === "assistant" || item.kind === "reasoning",
-    )
+    (!attempt || attempt === latestAttempt(current?.snapshot)) &&
+    (!fresh || !page.items.some((item) => item.kind === "assistant"))
       ? current?.streaming
       : undefined;
   return {

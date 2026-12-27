@@ -9,6 +9,7 @@ import { CanvasYjsLiveSession } from "@/components/canvas/yjs-live-session";
 import { useSync } from "@glowloom/canvas";
 import { CanvasMediaContext } from "@/components/canvas-editor/lib/canvas-media-context";
 import CanvasPage from "@/components/canvas-editor/editor/canvas-editor";
+import type { ConversationCanvasSceneSync } from "@/components/conversations/conversation-state";
 import { CanvasConversationPanel } from "@/components/canvas/assistant/canvas-conversation-panel";
 import {
   CANVAS_MIN_STAGE_WIDTH,
@@ -16,7 +17,12 @@ import {
 } from "@/components/canvas-editor/lib/canvas-work-area";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { Toaster } from "@/components/feedback/toaster";
-import { setCSRFToken, setCreationScope } from "@/lib/request";
+import {
+  getSessionGeneration,
+  setCSRFToken,
+  setCreationScope,
+} from "@/lib/request";
+import { branchJournal } from "@/components/generation/draft-save";
 import "@/app/globals.css";
 import "@/app/_components/home-page.css";
 import "@/components/canvas-editor/node-styles.css";
@@ -51,6 +57,7 @@ document.documentElement.classList.add("dark");
 // Use a separate real Y.Doc per tab. No test endpoint supplies a scene or a write.
 function BrowserCanvas({ canvasID }: { canvasID: string }) {
   const [width, setWidth] = useState(400);
+  const [scene, setScene] = useState<ConversationCanvasSceneSync>();
   const [open, setOpen] = useState(true);
   const [client] = useState(
     () =>
@@ -93,25 +100,32 @@ function BrowserCanvas({ canvasID }: { canvasID: string }) {
           }}
         >
           {view.document && (
-            <CanvasPage
-              documentIntegration={{
-                projectId: projectID,
-                initialState: view.document,
-                viewStateKey: canvasID,
-                toolbar: () => null,
-                mediaEnabled: false,
-                canNavigate: true,
-                frozen: !view.writable,
-                getDocumentEpoch: client.getDocumentEpoch,
-                getWriteBase: client.getWriteBase,
-                presenceSource: client,
-                admit: client.canAccept,
-                onChange: client.change,
-                textBinding: client.inputs.textBinding,
-                assistantOpen: open,
-                onOpenAssistant: () => setOpen(true),
-              }}
-            />
+            <div className="canvas-editor-host size-full">
+              <CanvasPage
+                documentIntegration={{
+                  projectId: projectID,
+                  initialState: view.document,
+                  initialNodeID: scene?.focusNodeId,
+                  createdNodeIDs: scene?.focusRequest
+                    ? undefined
+                    : scene?.createdNodeIds,
+                  focusRequest: scene?.focusRequest,
+                  viewStateKey: canvasID,
+                  toolbar: () => null,
+                  mediaEnabled: false,
+                  canNavigate: true,
+                  frozen: !view.writable,
+                  getDocumentEpoch: client.getDocumentEpoch,
+                  getWriteBase: client.getWriteBase,
+                  presenceSource: client,
+                  admit: client.canAccept,
+                  onChange: client.change,
+                  textBinding: client.inputs.textBinding,
+                  assistantOpen: open,
+                  onOpenAssistant: () => setOpen(true),
+                }}
+              />
+            </div>
           )}
           <CanvasConversationPanel
             actorID={actorID}
@@ -125,6 +139,10 @@ function BrowserCanvas({ canvasID }: { canvasID: string }) {
             width={width}
             onWidthChange={setWidth}
             onClose={() => setOpen(false)}
+            onCanvasSceneApplied={(receipt) => {
+              if (receipt.canvasId === canvasID && receipt.focusNodeId)
+                setScene(receipt);
+            }}
           />
         </CanvasMediaContext.Provider>
       </main>
@@ -133,6 +151,14 @@ function BrowserCanvas({ canvasID }: { canvasID: string }) {
 }
 
 const canvasID = params.get("canvas_id");
+// This fixture injects SessionContext. Activate draft recovery using the
+// current local session before the home composer accepts any input.
+if (!canvasID)
+  await branchJournal.activateAccount(
+    actorID,
+    session.session_id,
+    getSessionGeneration(),
+  );
 createRoot(document.getElementById("root")!).render(
   <ThemeProvider attribute="class" forcedTheme="dark">
     <SessionContext value={session}>

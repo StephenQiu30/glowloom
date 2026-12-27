@@ -37,6 +37,7 @@ function edge(event: string, extra: Record<string, unknown> = {}) {
   };
 }
 function sample() {
+  const focusDraft = mockFn();
   const run = {
     root_run_id: "r",
     session_id: "s",
@@ -65,6 +66,7 @@ function sample() {
   const ui = (enabled = true) => (
     <RunInputComposer
       enabled={enabled}
+      onRestore={focusDraft}
       conversation={controller}
       projectID="project"
     >
@@ -75,31 +77,44 @@ function sample() {
   return {
     run,
     controller,
+    focusDraft,
     refresh: (enabled = true) => rerender(ui(enabled)),
   };
 }
 const receipt = (_: unknown, input: API.RunInput) =>
   Promise.resolve({ ...input, run_id: "r", sequence: 7 });
 const editor = () =>
-  screen.getByRole("textbox", { name: "纠偏内容" }) as HTMLTextAreaElement;
+  screen.getByRole("textbox", { name: "调整内容" }) as HTMLTextAreaElement;
 const change = (value: string) =>
   fireEvent.change(editor(), { target: { value } });
 const send = () =>
-  fireEvent.click(screen.getByRole("button", { name: "发送纠偏" }));
+  fireEvent.click(screen.getByRole("button", { name: "发送调整" }));
+
+it("切换执行批次后，空的追问框默认回到调整本轮", () => {
+  const { run, refresh } = sample();
+  fireEvent.click(screen.getByText("追问"));
+  expect(screen.getByRole("textbox", { name: "追问内容" })).toBeTruthy();
+  run.events.push(edge("opened", { attempt: "next" }));
+  refresh();
+  expect(editor().value).toBe("");
+  expect(submit).not.toHaveBeenCalled();
+});
 
 it("只在当前执行实例明确接收输入时开放，切换实例和结束时保留草稿", () => {
-  const { controller, run, refresh } = sample();
+  const { controller, run, refresh, focusDraft } = sample();
   change("第二镜从远景开始");
   run.events?.push(edge("opened", { attempt: "next" }));
   refresh();
   expect(screen.queryByRole("textbox")).toBeNull();
   fireEvent.click(screen.getByText("继续编辑"));
   expect(editor().value).toEqual("第二镜从远景开始");
+  expect(document.activeElement).toBe(editor());
   run.events?.push(edge("closed", { attempt: "next" }));
   controller.active = false;
   refresh();
   expect(screen.getByText("普通输入")).toBeTruthy();
   fireEvent.click(screen.getByText("放入草稿"));
+  expect(focusDraft).toHaveBeenCalledTimes(1);
   expect(controller.changeDraft).toHaveBeenCalledWith({
     ...emptyPromptDraft(),
     document: {
@@ -150,6 +165,34 @@ it("中文输入法选词和换行不提交，单次回车只发一个有边界�
     },
     expect.anything(),
   );
+});
+
+it("空输入只提供停止，排队回执不抢回已移到其他操作的焦点", async () => {
+  let complete!: () => void;
+  submit.mockImplementation(
+    (route, input) =>
+      new Promise((resolve) => {
+        complete = () => resolve(receipt(route, input));
+      }),
+  );
+  sample();
+  expect(screen.queryByRole("button", { name: "发送调整" })).toBeNull();
+  fireEvent.click(screen.getByText("追问"));
+  const field = screen.getByRole("textbox", { name: "追问内容" });
+  fireEvent.change(field, { target: { value: "给一个备选结局" } });
+  const button = screen.getByRole("button", { name: "排队追问" });
+  button.focus();
+  fireEvent.click(button);
+  expect(submit.mock.calls[0]?.[1]).toMatchObject({
+    mode: "follow_up",
+    content: "给一个备选结局",
+  });
+  const stop = screen.getByRole("button", { name: "停止" });
+  stop.focus();
+  complete();
+  await waitFor(() => expect(editor().value).toBe(""));
+  expect(document.activeElement).toBe(stop);
+  expect(screen.queryByRole("button", { name: "发送调整" })).toBeNull();
 });
 
 it("请求回执丢失后原样重试沿用请求身份，编辑后不会被旧回执清空", async () => {
@@ -223,13 +266,22 @@ it("按模型采纳顺序回放相同内容的请求，保留成对工具进度�
   const rows = piTranscript(run);
   expect(rows.map((x) => x.id)).toEqual(["2", "m", "m1", "1"]);
   const tools = rows.find((x) => x.kind === "tools")!;
-  expect(toolSummary(tools)).toBe("工具调用 · 1 次未完成");
+  expect(toolSummary(tools)).toEqual(["工具调用 · 1 次未完成"]);
+  expect(rows.find((item) => item.id === "m1")?.kind).toBe("assistant");
   expect(JSON.stringify(rows)).not.toMatch(/arbitrary_tool_internal|最终正文/);
 });
 
 it("正文以消息和块为单位去重并拒绝断片，工具调用 ID 可跨消息复用，迟到的开始不能重开任务", () => {
   const text = { message_id: "a", content_index: 1, offset: 0, delta: "🌠" };
   let state = applyStreamingEvent(undefined, "assistant.text.delta", text);
+  expect(
+    applyStreamingEvent(state, "assistant.text.delta", {
+      ...text,
+      delegation_id: "delegate",
+      message_id: "draft",
+      delta: "内部草稿",
+    }),
+  ).toBe(state);
   for (const event of [
     text,
     { ...text, offset: 3 },

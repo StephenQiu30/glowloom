@@ -39,6 +39,7 @@ import {
   useConversationContext,
   type ConversationSettings,
 } from "./conversation-context";
+import { latestAttempt } from "./conversation-live";
 import {
   compareCursor,
   applyPlanStepUpdate,
@@ -1291,13 +1292,11 @@ export function useConversation({
         }
         if (event.id.startsWith("ephemeral:")) {
           if (terminalStatuses.has(run.snapshot.state.status)) return old;
-          const latest = run.snapshot.events?.findLast(
-            (e) => e.event_type === "run.input.opened",
-          );
+          const latest = latestAttempt(run.snapshot);
           if (
             latest &&
             "attempt" in data &&
-            data.attempt !== latest.payload.attempt &&
+            data.attempt !== latest &&
             !("delegation_id" in data)
           )
             return old;
@@ -1365,6 +1364,7 @@ export function useConversation({
           data as Record<string, unknown>,
         );
         if (nextStreaming) {
+          if (nextStreaming === run.streaming) return old;
           return {
             ...old,
             runs: {
@@ -1384,15 +1384,6 @@ export function useConversation({
         };
         if (parts.some((part) => part.kind === "assistant")) {
           delete nextRun.streaming;
-        } else if (
-          nextRun.streaming &&
-          parts.some((part) => part.kind === "reasoning")
-        ) {
-          nextRun.streaming = {
-            ...nextRun.streaming,
-            reasoning: "",
-            reasoningActive: false,
-          };
         }
         return {
           ...old,

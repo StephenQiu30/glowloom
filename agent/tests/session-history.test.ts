@@ -5,6 +5,7 @@ import {createServer} from 'node:http';
 import {retryAssertion} from './test-mocks.js';
 import {afterAll, beforeAll, describe, expect, it} from '@jest/globals';
 import {NestFactory} from '@nestjs/core';
+import {createModels} from '@earendil-works/pi-ai/models';
 import {
   FastifyAdapter,
   type NestFastifyApplication,
@@ -15,6 +16,7 @@ import {createAgentLogger} from '../src/infrastructure/observability/agent-logge
 import {PromptRegistry} from '../src/infrastructure/observability/prompt-registry.service.js';
 import {PipelineRegistry} from '../src/modules/orchestration/pipelines/pipeline-engine.service.js';
 import {createAgentTeam} from '../src/modules/pi/pi-team.service.js';
+import {PiHarnessPoolService} from '../src/modules/harness/pi-harness-pool.service.js';
 import {InMemoryEventBus} from '../src/modules/session/session-event-bus.service.js';
 import {SessionStore} from '../src/modules/session/session.repository.js';
 import {SessionService} from '../src/modules/session/session.service.js';
@@ -25,6 +27,7 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
 (dsn ? describe : describe.skip)('Owner-scoped conversation history', () => {
   let db: ReturnType<typeof createPrismaDatabaseBundle>;
   let service: SessionService;
+  let createService: () => SessionService;
   let app: NestFastifyApplication;
   let base: string;
   const modelInputs: string[] = [];
@@ -144,16 +147,18 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
       prompts: new PromptRegistry(undefined, logger),
       pipelines: new PipelineRegistry(),
     });
-    service = new SessionService({
-      store: new SessionStore(db.db),
-      agentTeam,
-      eventBus: new InMemoryEventBus(),
-      skills,
-      logger,
-      mcpConfig: config,
-      leaseMs: 30000,
-      recoveryPollMs: 5000,
-    });
+    createService = () =>
+      new SessionService({
+        store: new SessionStore(db.db),
+        agentTeam,
+        eventBus: new InMemoryEventBus(),
+        skills,
+        logger,
+        mcpConfig: config,
+        leaseMs: 30000,
+        recoveryPollMs: 5000,
+      });
+    service = createService();
     app = await NestFactory.create<NestFastifyApplication>(
       AppModule.register({
         service,
@@ -532,5 +537,69 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
     await expect(
       service.listMessages(owner, runId, 1, '1:2147483648'),
     ).rejects.toMatchObject({code: 'invalid_cursor'});
+  });
+
+  it('queues live input once for the run owner without opening a second session partition', async () => {
+    const receiver = createService();
+    const owner = identity();
+    const {id: sessionId} = await draft(owner);
+    const {id: runId} = await seedRun(sessionId, 1, 'running');
+    const scope = {...owner, sessionId, runId};
+    const leaseOwner = randomUUID();
+    const attempt = randomUUID();
+    await db.db.serviceSession.update({
+      where: {id: sessionId},
+      data: {executionRevision: 1n},
+    });
+    await db.db.serviceRun.update({
+      where: {id: runId},
+      data: {
+        leaseOwner,
+        leaseUntil: new Date(Date.now() + 60000),
+        events: {
+          create: {seq: 1n, eventType: 'run.input.opened', payload: {attempt}},
+        },
+      },
+    });
+    const pool = new PiHarnessPoolService();
+    const partitions: string[] = [];
+    pool.configure({
+      models: createModels(),
+      storageFactory: async key => {
+        partitions.push(key);
+        throw new Error('The receiver is not the running Pi owner');
+      },
+    });
+    receiver.attachPiHarnessPool(pool);
+    const received: number[] = [];
+    const unsubscribe = receiver.subscribeRunEvents(runId, event =>
+      received.push(event.seq),
+    );
+    try {
+      for (const mode of ['follow_up', 'steer'] as const) {
+        const input = {
+          attempt,
+          request_id: randomUUID(),
+          mode,
+          content: '保留近景',
+        };
+        const sequence = await receiver.submitRunInput(scope, input, false);
+        expect(await receiver.submitRunInput(scope, input, false)).toBe(
+          sequence,
+        );
+        expect(await receiver.submitRunInput(scope, input, true)).toBe(
+          sequence,
+        );
+      }
+      const inbox = new SessionStore(db.db).inputs;
+      const pending = await inbox.read(runId, leaseOwner, attempt, 0);
+      expect(pending.map(item => item.mode)).toEqual(['follow_up', 'steer']);
+      expect(received).toEqual(pending.map(item => item.seq));
+      expect(partitions).toEqual([]);
+    } finally {
+      unsubscribe();
+      await pool.onModuleDestroy();
+      await receiver.stopRecovery();
+    }
   });
 });

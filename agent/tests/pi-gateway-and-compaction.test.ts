@@ -164,6 +164,80 @@ function publicEvents() {
 }
 
 describe('Pi runtime completeness, gateway adapter, and context compaction', () => {
+  it('keeps the public thinking interval open until the next real boundary and isolates parallel attempts', () => {
+    const {onEvent, frames} = publicEvents();
+    const message = assistantMessage(piModelFromKey('test-model'));
+    const root = {
+      role: 'producer',
+      attempt: 'a',
+      messageId: 'm',
+      visible: true,
+    } as const;
+    const peer = {
+      ...root,
+      attempt: 'b',
+      delegationId: 'worker',
+      visible: false,
+    };
+    const think = {
+      type: 'message_update',
+      message,
+      assistantMessageEvent: {
+        type: 'thinking_delta',
+        contentIndex: 0,
+        delta: 'private reasoning',
+        partial: message,
+      },
+    } as const;
+    onEvent(think, root);
+    onEvent(think, root);
+    expect(frames.map(frame => frame.event)).toEqual([
+      'assistant.reasoning.start',
+      'assistant.reasoning.delta',
+    ]);
+    onEvent(think, peer);
+    onEvent({type: 'message_end', message}, peer);
+    expect(frames.at(-1)?.data.attempt).toBe('b');
+    const end = {
+      type: 'message_update',
+      message,
+      assistantMessageEvent: {
+        type: 'thinking_end',
+        contentIndex: 0,
+        content: 'private reasoning',
+        partial: message,
+      },
+    } as const;
+    onEvent(end, root);
+    onEvent({type: 'message_end', message}, root);
+    const again = {...root, messageId: 'm2'};
+    onEvent(think, again);
+    onEvent(
+      {
+        ...think,
+        assistantMessageEvent: {
+          ...think.assistantMessageEvent,
+          type: 'text_delta',
+          delta: 'public',
+        },
+      },
+      again,
+    );
+    expect(
+      frames
+        .filter(frame => frame.data.attempt === 'a')
+        .map(frame => frame.event),
+    ).toEqual([
+      'assistant.reasoning.start',
+      'assistant.reasoning.delta',
+      'assistant.reasoning.end',
+      'assistant.reasoning.start',
+      'assistant.reasoning.end',
+      'assistant.text.delta',
+    ]);
+    expect(JSON.stringify(frames)).not.toContain('private reasoning');
+  });
+
   it('projects native Pi chunks by content index and never returns private reasoning', async () => {
     let seen: ScopedPiStreamFactoryInput | undefined;
     const descriptor = piModelFromKey('test-model');
@@ -840,6 +914,58 @@ describe('Pi runtime completeness, gateway adapter, and context compaction', () 
     expect(result.turns?.[0]?.tools).toEqual([
       {id: 'tc-1', name: 'read_info', isError: false},
     ]);
+  });
+
+  it('keeps the first request and acknowledges identical submissions one at a time, in priority and FIFO order', async () => {
+    const seen: string[][] = [];
+    const receipts: string[][] = [];
+    const producer = createScopedPiProducer({
+      streamFactory: createStubStreamFactory(async transcript => {
+        seen.push(
+          transcript.messages
+            .filter(message => message.role === 'user')
+            .map(message => String(message.content)),
+        );
+        return {text: '回答' + seen.length};
+      }),
+      prompts,
+      workspace: undefined,
+      stageOnly: false,
+      experts: [],
+    });
+    const queue = [
+      {requestId: 'follow-1', mode: 'follow_up', content: '继续'},
+      {requestId: 'steer-1', mode: 'steer', content: '保留近景'},
+      {requestId: 'steer-2', mode: 'steer', content: '保留近景'},
+      {requestId: 'follow-2', mode: 'follow_up', content: '继续'},
+    ] as const;
+    const result = await producer.generate('继续', {
+      maxSteps: 6,
+      abortSignal: new AbortController().signal,
+      liveInputs: {
+        open: async () => {},
+        // The queue is populated as soon as the input window opens.
+        read: async (_attempt, after) =>
+          queue
+            .map((item, index) => ({...item, timestamp: index, seq: index + 1}))
+            .filter(item => item.seq > after),
+        included: async (_attempt, _messageId, ids) => {
+          receipts.push(ids);
+        },
+        close: async () => {},
+      },
+    });
+    const expected = ['继续', '保留近景', '保留近景', '继续', '继续'];
+    expect(seen).toEqual(
+      expected.map((_, index) => expected.slice(0, index + 1)),
+    );
+    expect(receipts).toEqual([
+      ['steer-1'],
+      ['steer-2'],
+      ['follow-1'],
+      ['follow-2'],
+    ]);
+    expect(result.turns?.map(turn => turn.inputIds)).toEqual([[], ...receipts]);
   });
 
   it('keeps the original request when an active run receives later user messages', () => {

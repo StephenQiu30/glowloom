@@ -2622,8 +2622,7 @@ it("applies ephemeral SSE streaming events without advancing Last-Event-ID and c
   });
 
   expect(result.current.runMap[rid]?.streaming).toEqual({
-    reasoning: "正在核对角色动机",
-    reasoningActive: true,
+    reasoningActive: false,
     messages: [{ id: "m1", blocks: ["第一场建议从雨夜切入。"] }],
     activeTools: [
       {

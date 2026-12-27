@@ -118,6 +118,8 @@ export GLOWLOOM_AGENT_TEST_DB_DSN="$agent/glowloom_boundary_test?sslmode=disable
 export GLOWLOOM_TEST_AGENT_SHOT_DB_DSN="$admin/glowloom_agent_shot_ci_test?sslmode=disable"
 export GLOWLOOM_TEST_AGENT_CANVAS_DB_DSN="$admin/glowloom_agent_canvas_test?sslmode=disable"
 export GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN="$agent/glowloom_agent_test?sslmode=disable"
+# Pi conformance and durable replay use per-test partitions in this isolated Agent database.
+export GLOWLOOM_TEST_PI_STORAGE_DB_DSN="$GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN"
 export GLOWLOOM_TEST_APPROVAL_DB_DSN="$agent/glowloom_approval_ci_test?sslmode=disable"
 export GLOWLOOM_TEST_TEXT_AGENT_DATABASE_URL="$agent/glowloom_ai_rebuild_test?sslmode=disable"
 export GLOWLOOM_TEST_AI_REBUILD_DSN="$admin/glowloom_ai_rebuild_test?sslmode=disable"
@@ -125,6 +127,7 @@ export GLOWLOOM_TEST_CANVAS_DB_DSN="$admin/glowloom_reference?sslmode=disable"
 export GLOWLOOM_TEST_CANVAS_SERVICE_DB_DSN="postgres://canvas_service_runtime:$PGPASSWORD@$PGHOST:$PGPORT/canvas_service_test?sslmode=disable&options=-c%20role%3Dglowloom_canvas"
 export GLOWLOOM_TEST_GATEWAY_REDIS_URL="redis://127.0.0.1:$redis_port/1"
 export GLOWLOOM_TEST_CANVAS_REDIS_URL="redis://127.0.0.1:$redis_port/0"
+export GLOWLOOM_TEST_WEB_REDIS_SOCKET="$temp/web-redis.sock"
 export GLOWLOOM_TEST_AGENT_ENTRYPOINT="$root/agent/dist/src/main.js" GLOWLOOM_TEST_AGENT_MCP_INTEROP=1
 export GLOWLOOM_TEST_RECEIPT_STORAGE_CONFIG="$temp/cos.json"
 cat > "$temp/cos.json" <<'JSON'
@@ -149,7 +152,8 @@ start_fixture() {
   return 1
 }
 start_fixture 19000 "$temp/cos"
-start_fixture "$redis_port" redis-server --bind 127.0.0.1 --port "$redis_port" --dir "$temp" --save '' --appendonly no
+start_fixture "$redis_port" redis-server --bind 127.0.0.1 --port "$redis_port" --dir "$temp" \
+  --unixsocket "$GLOWLOOM_TEST_WEB_REDIS_SOCKET" --unixsocketperm 700 --save '' --appendonly no
 
 pnpm --dir canvas run build
 pnpm --dir agent run build
@@ -172,6 +176,11 @@ run_go() {
   grep '^ok' "$temp/go.log"
   printf "Go cases passed %s\n" "$(grep -c '^--- PASS:' "$temp/go.log")"
 }
+# Opt in on a machine with the requested Playwright browser channel.
+if [[ -n "${PI_BROWSER_CHANNEL:-}" ]]; then
+  (cd ../frontend && node tests/browser/check-conversation-journey.mjs)
+  run_go -tags=browserqa ./tests/agentboundary -run '^TestPiNativeBrowser$'
+fi
 run_go ./tests/boundaries ./tests/agentbusiness ./tests/agent/... ./tests/agentboundary \
   ./internal/app/agent ./internal/app/aigateway ./tests/aigateway
 GLOWLOOM_TEST_CANVAS_AGENT_LOOP=1 run_go ./tests/canvas -run '^TestIndependentCanvasMCPCommitsAndNotifiesLiveEditor$'

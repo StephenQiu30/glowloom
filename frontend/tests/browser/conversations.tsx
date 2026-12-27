@@ -1,5 +1,5 @@
 /** Isolated UI/API fixture; no provider or production service connection. */
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useState } from "react";
 import { SpaceContext } from "../../src/components/spaces/space-context";
 import { ConversationProvider } from "../../src/components/conversations/conversation-context";
 import { ConversationSurface } from "./conversation-surfaces";
@@ -13,7 +13,9 @@ import "../../src/app/globals.css";
 setCSRFToken("fixture-only");
 setCreationScope("11111111-1111-4111-8111-111111111113");
 const params = new URLSearchParams(location.search);
+const journey = params.has("journey");
 const welcome = params.has("welcome");
+const mixed = params.has("mixed");
 if (params.get("theme") === "dark")
   document.documentElement.classList.add("dark");
 const draft = emptyPromptDraft();
@@ -37,7 +39,7 @@ for (let i = 1; i <= 2; i++) {
   draft.labelState.allocations[id] = { labelKind: "image", ordinal: i };
 }
 draft.labelState.highWater.image = 2;
-const MixedConversation = lazy(async () => {
+async function seedMixedHistory() {
   const seed = emptyPromptDraft();
   seed.document.content[0]!.content = [
     { type: "text", text: "为海边日落的香水广告想一个开场，先只给文字方案。" },
@@ -48,6 +50,9 @@ const MixedConversation = lazy(async () => {
     body: JSON.stringify({ draft: seed }),
   });
   if (!response.ok) throw new Error("无法准备隔离历史");
+}
+const Workbench = lazy(async () => {
+  if (mixed) await seedMixedHistory();
   const { ConversationPage } =
     await import("../../src/components/conversations/conversation-page");
   const space = {
@@ -71,14 +76,60 @@ const MixedConversation = lazy(async () => {
         }}
       >
         <ConversationProvider>
-          <main className="mx-auto h-dvh max-w-6xl px-3 pt-2 md:px-6">
-            <ConversationPage sessionID="11111111-1111-4111-8111-111111111115" />
+          <main className="mx-auto flex h-dvh max-w-6xl flex-col px-3 pt-2 md:px-6">
+            {journey && <JourneyControls />}
+            <div className="min-h-0 flex-1">
+              <ConversationPage
+                sessionID={
+                  mixed || params.has("history")
+                    ? "11111111-1111-4111-8111-111111111115"
+                    : undefined
+                }
+              />
+            </div>
           </main>
         </ConversationProvider>
       </SpaceContext.Provider>
     ),
   };
 });
+function JourneyControls() {
+  const [error, setError] = useState(false);
+  return (
+    <div
+      aria-label="隔离事件"
+      className="mb-3 flex shrink-0 flex-wrap items-center gap-2 text-xs text-muted-foreground"
+    >
+      <span>离线样例</span>
+      {Object.entries({
+        think: "思考",
+        tools: "工具",
+        question: "澄清",
+        review: "计划",
+        stream: "输出",
+        complete: "完成",
+        partial: "工具失败",
+        failed: "失败",
+      }).map(([phase, label]) => (
+        <button
+          key={phase}
+          className="rounded-md border px-2 py-1"
+          onClick={async () => {
+            const result = await fetch("/api/fixture/conversation-phase", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ phase }),
+            });
+            setError(!result.ok);
+          }}
+        >
+          {label}
+        </button>
+      ))}
+      {error && <span role="alert">请先发送新消息或处理当前请求</span>}
+    </div>
+  );
+}
 function AuditControls() {
   return (
     <div className="mb-4 flex flex-wrap gap-2" aria-label="隔离测试状态控制">
@@ -110,14 +161,14 @@ createRoot(document.getElementById("root")!, {
 }).render(
   <TooltipProvider>
     <Toaster />
-    {params.has("mixed") ? (
+    {mixed || journey ? (
       <Suspense fallback="载入隔离对话…">
-        <MixedConversation />
+        <Workbench />
       </Suspense>
     ) : params.has("surface") ? (
       <ConversationSurface />
     ) : (
-      <main className="mx-auto flex h-dvh max-w-6xl flex-col px-4 pt-20 pb-5">
+      <main className="mx-auto flex h-dvh max-w-6xl flex-col px-4 pt-4 pb-5">
         {!welcome && (
           <>
             <p className="mb-4 text-xs text-muted-foreground">

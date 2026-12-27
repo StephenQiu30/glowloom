@@ -7,7 +7,8 @@ import { Button } from "@/components/ui/button";
 import { ClipboardCheck, MessageSquareText } from "lucide-react";
 import { ApprovalCard } from "@/components/ui/assistant-ui/elements/approval-card";
 import { ErrorState } from "@/components/ui/assistant-ui/elements/error-state";
-import { GenerationLoader } from "@/components/ui/assistant-ui/elements/loading-state";
+import { interactionNotice } from "./conversation-live";
+import { ConversationPending } from "./conversation-activity";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Textarea } from "@/components/ui/textarea";
@@ -20,19 +21,6 @@ const requestLabels = {
   action_approval: "确认本次操作",
   checkpoint_handoff: "确认阶段结果",
 } satisfies Record<API.RunInteraction["kind"], string>;
-
-const notices: Record<API.InteractionAnswer["action"], string> = {
-  provide_input: "已补充信息",
-  edit: "已调整计划",
-  approve: "已确认继续",
-  reject_with_feedback: "已提交反馈",
-  cancel: "已取消后续操作",
-};
-export function interactionNotice(value: unknown) {
-  return typeof value === "string" && Object.hasOwn(notices, value)
-    ? notices[value as keyof typeof notices]
-    : "已回复";
-}
 
 type Props = {
   projectID: string;
@@ -191,7 +179,7 @@ export function RunInteractionCard({
         onRetry={refresh}
       />
     ) : (
-      <GenerationLoader label="正在读取请求…" tick={0} role="status" />
+      <ConversationPending label="正在读取请求" />
     );
   const recheck =
     item.kind === "checkpoint_handoff" &&
@@ -204,7 +192,6 @@ export function RunInteractionCard({
         state="done"
         title={item.title}
         icon={<ClipboardCheck className="size-4" />}
-        subtitle={requestLabels[item.kind]}
         statusLabel={interactionNotice(item.resolution_action)}
       />
     );
@@ -280,8 +267,11 @@ export function RunInteractionCard({
   return (
     <ApprovalCard
       state="request"
+      className="max-w-xl rounded-2xl"
       title={item.title}
-      subtitle={recheck ? "任务已暂停" : requestLabels[item.kind]}
+      subtitle={
+        recheck ? "任务已暂停" : input ? undefined : requestLabels[item.kind]
+      }
       icon={
         input ? (
           <MessageSquareText className="size-4" />
@@ -306,6 +296,26 @@ export function RunInteractionCard({
       denyLabel="退回修改"
       denyDisabled={locked || !answer || omitted.length > 0}
     >
+      {item.kind === "plan_review" &&
+        allows("edit") &&
+        item.steps.length > 0 && (
+          <div className="flex items-center gap-3 text-xs text-muted-foreground">
+            <span aria-live="polite">
+              已选 {item.steps.length - omitted.length} / {item.steps.length} 步
+            </span>
+            {omitted.length > 0 && (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                disabled={locked}
+                onClick={() => setOmitted([])}
+              >
+                全选
+              </Button>
+            )}
+          </div>
+        )}
       {item.steps.length > 0 && (
         <ol className="space-y-2 text-sm">
           {item.steps.map((step) => {
@@ -330,7 +340,7 @@ export function RunInteractionCard({
                 ) : (
                   step.title
                 )}
-                {node && (
+                {node && node.task.trim() !== step.title.trim() && (
                   <p className="text-xs whitespace-pre-wrap text-muted-foreground">
                     {node.task}
                   </p>
@@ -343,10 +353,27 @@ export function RunInteractionCard({
       {(input || allows("reject_with_feedback")) && (
         <Textarea
           aria-label={input ? "补充信息" : "修改意见"}
-          placeholder={input ? "输入补充信息" : "如需退回，请填写修改意见"}
+          aria-keyshortcuts={input ? "Control+Enter Meta+Enter" : undefined}
+          placeholder={input ? "输入你的回答" : "填写修改意见后退回"}
           value={text}
           disabled={locked}
           maxLength={2000}
+          onKeyDown={(event) => {
+            event.stopPropagation();
+            if (
+              !input ||
+              locked ||
+              !answer ||
+              event.key !== "Enter" ||
+              !(event.ctrlKey || event.metaKey) ||
+              event.shiftKey ||
+              event.nativeEvent.isComposing ||
+              event.nativeEvent.keyCode === 229
+            )
+              return;
+            event.preventDefault();
+            reply("provide_input");
+          }}
           onChange={(event) => setText(event.target.value)}
         />
       )}

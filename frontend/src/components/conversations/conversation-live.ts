@@ -1,5 +1,40 @@
 import type { ConversationStreamingState } from "./conversation-state";
 
+const notices: Record<API.InteractionAnswer["action"], string> = {
+  provide_input: "已补充信息",
+  edit: "已调整计划",
+  approve: "已确认继续",
+  reject_with_feedback: "已提交反馈",
+  cancel: "已取消后续操作",
+};
+export function interactionNotice(value: unknown) {
+  return typeof value === "string" && Object.hasOwn(notices, value)
+    ? notices[value as keyof typeof notices]
+    : "已回复";
+}
+
+export function pendingInteraction(run?: API.RunSnapshot) {
+  if (run?.state.status !== "running") return;
+  const last = run.events?.findLast(
+    (event) =>
+      event.event_type === "interaction.requested" ||
+      event.event_type === "interaction.resolved",
+  );
+  if (
+    last?.event_type === "interaction.requested" &&
+    typeof last.payload.interaction_id === "string"
+  )
+    return last.payload.interaction_id;
+}
+
+// An input window can close before the last reply is committed.
+export function latestAttempt(run?: API.RunSnapshot) {
+  const attempt = run?.events?.findLast(
+    (event) => event.event_type === "run.input.opened",
+  )?.payload.attempt;
+  return typeof attempt === "string" ? attempt : undefined;
+}
+
 // The active attempt comes from the run owner. Never infer it from the status
 // alone (workflows, approvals and read-only runs cannot consume plain text).
 export function inputAttempt(run?: API.RunSnapshot) {
@@ -49,7 +84,9 @@ export function toolActivity(name: unknown) {
   return activities.get(key);
 }
 
-type LiveItem =
+export type ToolOperation = { label: string; failed: boolean };
+
+export type LiveItem =
   | {
       kind: "user";
       id: string;
@@ -58,18 +95,24 @@ type LiveItem =
       state: "included" | "queued" | "unconfirmed";
     }
   | { kind: "assistant"; id: string; text: string }
-  | { kind: "tools"; id: string; operations: string[]; failed: number };
+  | { kind: "commentary"; id: string; text: string }
+  | { kind: "tools"; id: string; operations: ToolOperation[] };
 
 export function toolSummary(item: Extract<LiveItem, { kind: "tools" }>) {
-  const unique = [...new Set(item.operations)];
-  const activity = unique.length <= 3 ? unique.join("、") : "工具调用";
-  const count =
-    unique.length < item.operations.length
-      ? `（${item.operations.length} 次）`
-      : "";
-  return item.failed
-    ? `${activity}${count} · ${item.failed} 次未完成`
-    : `${activity}${count} · 已完成`;
+  // Keep the result with its own public label, even for parallel calls.
+  const counts = new Map<string, { done: number; failed: number }>();
+  for (const { label, failed } of item.operations) {
+    const group = counts.get(label) ?? { done: 0, failed: 0 };
+    if (failed) group.failed++;
+    else group.done++;
+    counts.set(label, group);
+  }
+  return Array.from(counts, ([label, { done, failed }]) => {
+    const results = [label];
+    if (done) results.push(done === 1 && !failed ? "已完成" : `${done} 次完成`);
+    if (failed) results.push(`${failed} 次未完成`);
+    return results.join(" · ");
+  });
 }
 // Display model order, not submission order. Only a server acknowledgement
 // tying this request to this attempt and message proves inclusion.
@@ -78,6 +121,12 @@ export function piTranscript(
   streaming?: ConversationStreamingState,
 ) {
   const rows: LiveItem[] = [];
+  function appendTools(id: string, operations: ToolOperation[]) {
+    if (!operations.length) return;
+    const previous = rows.at(-1);
+    if (previous?.kind === "tools") previous.operations.push(...operations);
+    else rows.push({ kind: "tools", id, operations: [...operations] });
+  }
   const queued = new Map<string, API.RunInput>();
   const included = new Map<string, string>();
   const events = run.events ?? [];
@@ -131,15 +180,31 @@ export function piTranscript(
   const transcript = events.findLast((e) => e.event_type === "run.completed")
     ?.payload.pi_turns;
   if (transcript?.version === 1 && Array.isArray(transcript.items)) {
-    for (const turn of transcript.items) {
+    const inputBoundaries = new Set(included.values());
+    for (const [index, turn] of transcript.items.entries()) {
       if (!turn || typeof turn.messageId !== "string") continue;
       before(turn.messageId);
+      // A tool preamble belongs to its tool. A complete answer before a
+      // follow-up is still an answer. The last reply comes from PublicMessage.
+      if (
+        turn !== transcript.items.at(-1) &&
+        typeof turn.text === "string" &&
+        turn.text.trim()
+      )
+        rows.push({
+          kind:
+            turn.stop === "stop" ||
+            turn.stop === "length" ||
+            (!turn.stop &&
+              !turn.tools?.length &&
+              inputBoundaries.has(transcript.items[index + 1]?.messageId))
+              ? "assistant"
+              : "commentary",
+          id: turn.messageId,
+          text: turn.text,
+        });
       if (Array.isArray(turn.tools) && turn.tools.length) {
-        const previous = rows.at(-1);
-        const summary: Extract<LiveItem, { kind: "tools" }> =
-          previous?.kind === "tools"
-            ? previous
-            : { kind: "tools", id: turn.messageId, operations: [], failed: 0 };
+        const operations: ToolOperation[] = [];
         for (const tool of turn.tools) {
           if (
             !tool ||
@@ -147,24 +212,25 @@ export function piTranscript(
             typeof tool.isError !== "boolean"
           )
             continue;
-          summary.operations.push(toolActivity(tool.name) ?? "工具调用");
-          if (tool.isError) summary.failed++;
+          operations.push({
+            label: toolActivity(tool.name) ?? "工具调用",
+            failed: tool.isError,
+          });
         }
-        if (previous !== summary && summary.operations.length)
-          rows.push(summary);
+        appendTools(turn.messageId, operations);
       }
-      if (
-        turn !== transcript.items.at(-1) &&
-        typeof turn.text === "string" &&
-        turn.text
-      )
-        rows.push({ kind: "assistant", id: turn.messageId, text: turn.text });
     }
   } else if (streaming) {
     for (const message of streaming.messages ?? []) {
       before(message.id);
       const text = message.blocks.join("");
-      if (text) rows.push({ kind: "assistant", id: message.id, text });
+      if (text)
+        rows.push({
+          kind: message.tools ? "commentary" : "assistant",
+          id: message.id,
+          text,
+        });
+      if (message.tools?.length) appendTools(message.id, message.tools);
     }
   }
   // Tool-only turns may have no streamed text. Put their accepted inputs

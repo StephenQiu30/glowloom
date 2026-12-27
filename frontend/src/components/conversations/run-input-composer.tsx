@@ -40,16 +40,21 @@ export function RunInputComposer({
   conversation: c,
   projectID,
   enabled,
+  onRestore,
   children,
 }: {
   conversation: ConversationController;
   projectID: string;
   enabled: boolean;
+  onRestore?: () => void;
   children: ReactNode;
 }) {
   const run = c.activeRunID ? c.runMap[c.activeRunID]?.snapshot : undefined;
   const attempt = enabled ? inputAttempt(run) : undefined;
-  const [mode, setMode] = useState<API.RunInput["mode"]>("steer");
+  const [selection, setSelection] =
+    useState<Pick<API.RunInput, "attempt" | "mode">>();
+  const mode =
+    selection && selection.attempt === attempt ? selection.mode : "steer";
   const [draft, setDraft] = useState({ attempt: "", text: "" });
   const [error, setError] = useState("");
   const [uncertain, setUncertain] = useState<API.RunInput>();
@@ -70,6 +75,7 @@ export function RunInputComposer({
   const last = useRef<API.RunInput | null>(null);
   const flight = useRef<AbortController | null>(null);
   const editor = useRef<HTMLTextAreaElement>(null);
+  const resumeEditing = useRef(false);
   useEffect(
     () => () => {
       flight.current?.abort();
@@ -79,10 +85,16 @@ export function RunInputComposer({
   const text = acknowledged ? "" : draft.text.trim();
   const tooLong = Array.from(text).length > 4000;
   const stale = !!text && attempt !== draft.attempt;
+  useEffect(() => {
+    if (!resumeEditing.current || stale || !editor.current) return;
+    resumeEditing.current = false;
+    if (document.activeElement === document.body) editor.current.focus();
+  }, [attempt, stale]);
   const disabled =
     !attempt || stale || !text || tooLong || c.stopping || sending;
-  async function send() {
+  async function send(trigger: HTMLElement) {
     if (!run || !attempt || disabled || flight.current) return;
+    const field = editor.current;
     const { isCurrent } = captureRequestContext();
     const rid = run.root_run_id;
     const prior = last.current;
@@ -115,7 +127,7 @@ export function RunInputComposer({
       )
         throw new Error("invalid_receipt");
       setDraft({ text: "", attempt: "" });
-      setMode("steer");
+      setSelection(undefined);
       last.current = null;
       // The receipt confirms queueing only. Refresh authoritative events if
       // the live connection went away while this request was in flight.
@@ -134,7 +146,15 @@ export function RunInputComposer({
       flight.current = null;
       if (!controller.signal.aborted) {
         setSending(false);
-        editor.current?.focus();
+        // A receipt can arrive after the reader has moved to the transcript
+        // or a prompt card. Only restore focus in the original editor.
+        const active = document.activeElement;
+        if (
+          field &&
+          field === editor.current &&
+          (active === trigger || active === document.body)
+        )
+          field.focus({ preventScroll: true });
       }
     }
   }
@@ -149,8 +169,8 @@ export function RunInputComposer({
     return (
       <>
         {(stale || sending) && (
-          <div className="mb-2 flex flex-wrap items-center gap-2 rounded-xl bg-muted p-2 text-sm">
-            <div className="min-w-0 flex-1">
+          <div className="mb-2 flex flex-wrap items-center gap-2 rounded-xl bg-muted px-3 py-2 text-sm max-sm:[&_button]:min-h-11 pointer-coarse:[&_button]:min-h-11">
+            <div className="min-w-0 flex-1 max-sm:basis-full">
               <span role="status" className="text-muted-foreground">
                 {sending
                   ? "正在核对回执"
@@ -169,7 +189,10 @@ export function RunInputComposer({
                   <Button
                     size="sm"
                     variant="outline"
-                    onClick={() => edit(attempt, text)}
+                    onClick={() => {
+                      resumeEditing.current = true;
+                      edit(attempt, text);
+                    }}
                   >
                     继续编辑
                   </Button>
@@ -181,6 +204,7 @@ export function RunInputComposer({
                     onClick={() => {
                       appendConversationDraft(c, text);
                       edit("", "");
+                      onRestore?.();
                     }}
                   >
                     放入草稿
@@ -204,14 +228,12 @@ export function RunInputComposer({
     >
       <Textarea
         ref={editor}
-        rows={2}
-        aria-label={mode === "steer" ? "纠偏内容" : "追问内容"}
+        rows={1}
+        aria-label={mode === "steer" ? "调整内容" : "追问内容"}
         placeholder={
-          mode === "steer"
-            ? "补充要求，在下一步调整方向"
-            : "当前任务结束后，接着问…"
+          mode === "steer" ? "补充要求，下一步生效" : "本轮结束后追问"
         }
-        className="max-h-40 min-h-16 resize-none border-none bg-transparent shadow-none focus-visible:ring-0 dark:bg-transparent"
+        className="max-h-40 min-h-11 resize-none border-none bg-transparent shadow-none focus-visible:ring-0 dark:bg-transparent"
         value={acknowledged ? "" : draft.text}
         readOnly={sending}
         onChange={(e) => edit(attempt, e.target.value)}
@@ -224,7 +246,7 @@ export function RunInputComposer({
             event.nativeEvent.keyCode !== 229
           ) {
             event.preventDefault();
-            void send();
+            void send(event.currentTarget);
           }
         }}
       />
@@ -237,40 +259,53 @@ export function RunInputComposer({
         <ToggleGroup
           type="single"
           aria-label="补充方式"
+          spacing={1}
           size="sm"
           value={mode}
           disabled={sending}
           onValueChange={(value) => {
             if (value === "steer" || value === "follow_up") {
               if (acknowledged) edit(attempt, "");
-              setMode(value);
+              setSelection({ attempt, mode: value });
               setError("");
               editor.current?.focus();
             }
           }}
         >
-          <ToggleGroupItem value="steer" aria-label="纠偏">
-            纠偏
+          <ToggleGroupItem
+            value="steer"
+            aria-label="调整本轮"
+            className="max-md:min-h-11 pointer-coarse:min-h-11"
+          >
+            调整本轮
           </ToggleGroupItem>
-          <ToggleGroupItem value="follow_up" aria-label="追问">
+          <ToggleGroupItem
+            value="follow_up"
+            aria-label="追问"
+            className="max-md:min-h-11 pointer-coarse:min-h-11"
+          >
             追问
           </ToggleGroupItem>
         </ToggleGroup>
         <ComposerActions className="ml-auto">
+          {(!!text || sending) && (
+            <ComposerSend
+              streaming={false}
+              idle={disabled}
+              disabled={disabled}
+              aria-label={mode === "steer" ? "发送调整" : "排队追问"}
+              aria-busy={sending}
+              title={mode === "steer" ? "发送调整" : "排队追问"}
+              onClick={(event) => void send(event.currentTarget)}
+            />
+          )}
           <ComposerSend
             streaming
             idle={false}
             disabled={c.stopping}
+            title="停止"
             aria-label={c.stopping ? "正在停止" : "停止"}
             onClick={() => void c.stop()}
-          />
-          <ComposerSend
-            streaming={false}
-            idle={disabled}
-            disabled={disabled}
-            aria-label={mode === "steer" ? "发送纠偏" : "排队追问"}
-            aria-busy={sending}
-            onClick={() => void send()}
           />
         </ComposerActions>
       </ComposerToolbar>

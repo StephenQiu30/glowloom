@@ -238,13 +238,15 @@ it("exposes a recovery gap while retaining progress for overlapping snapshots", 
   ).toBe("progress-cursor");
 });
 
-it("accumulates ephemeral streaming reasoning, text, tools, and delegation and clears on terminal snapshot", () => {
+it("keeps only the root thinking phase, public text, tools and delegation before the terminal snapshot", () => {
   let streaming = applyStreamingEvent(undefined, "assistant.reasoning.start", {
     role: "producer",
   });
   streaming = applyStreamingEvent(streaming, "assistant.reasoning.delta", {
     delta: "先检索角色设定",
   });
+  expect(streaming?.reasoningActive).toBe(true);
+  expect(JSON.stringify(streaming)).not.toContain("先检索角色设定");
   streaming = applyStreamingEvent(streaming, "tool.started", {
     tool_call_id: "tc-1",
     tool_name: "search_project_evidence",
@@ -255,8 +257,7 @@ it("accumulates ephemeral streaming reasoning, text, tools, and delegation and c
     role: "script",
   });
   expect(streaming).toEqual({
-    reasoning: "先检索角色设定",
-    reasoningActive: true,
+    reasoningActive: false,
     messages: [],
     activeTools: [
       {
@@ -286,7 +287,6 @@ it("accumulates ephemeral streaming reasoning, text, tools, and delegation and c
     delta: "已为你整理好第一场方案。",
   });
   expect(streaming).toEqual({
-    reasoning: "先检索角色设定",
     reasoningActive: false,
     messages: [{ id: "m1", blocks: ["已为你整理好第一场方案。"] }],
     completedActivities: [
@@ -346,4 +346,95 @@ it("keeps concurrent experts independent when events replay and finish out of or
     delegation_id: "b",
   });
   expect(state?.activeDelegations.map((x) => x.id)).toEqual(["a"]);
+});
+
+it("只有同一主消息的真实推理边界更新思考状态，子任务和过时的结束事件不覆盖新消息", () => {
+  let stream = applyStreamingEvent(undefined, "assistant.reasoning.start", {
+    message_id: "new",
+  });
+  const first = stream;
+  for (const [name, data] of [
+    ["assistant.reasoning.delta", { message_id: "new", delta: "私有内容" }],
+    ["assistant.reasoning.end", { message_id: "earlier" }],
+    ["assistant.reasoning.end", { message_id: "new", delegation_id: "worker" }],
+  ] as const) {
+    stream = applyStreamingEvent(stream, name, data);
+    expect(stream).toBe(first);
+    expect(stream?.reasoningActive).toBe(true);
+  }
+  stream = applyStreamingEvent(stream, "assistant.reasoning.end", {
+    message_id: "new",
+  });
+  expect(stream?.reasoningActive).toBe(false);
+  stream = applyStreamingEvent(stream, "assistant.reasoning.start", {
+    message_id: "child",
+    delegation_id: "d",
+  });
+  expect(stream?.reasoningActive).toBe(false);
+  expect(JSON.stringify(stream)).not.toContain("私有内容");
+});
+
+it("较早消息的工具回执不打断当前思考，当前消息的正文会结束思考", () => {
+  const started = applyStreamingEvent(undefined, "assistant.reasoning.start", {
+    message_id: "next",
+  });
+  const late = applyStreamingEvent(started, "tool.completed", {
+    message_id: "previous",
+    tool_name: "subject_list",
+    tool_call_id: "lookup",
+    is_error: false,
+  });
+  expect(late?.reasoningActive).toBe(true);
+  expect(late?.messages[0]?.tools).toEqual([
+    { label: "查找主体", failed: false },
+  ]);
+  const reply = applyStreamingEvent(late, "assistant.text.delta", {
+    message_id: "next",
+    content_index: 0,
+    offset: 0,
+    delta: "这是方案。",
+  });
+  expect(reply?.reasoningActive).toBe(false);
+});
+
+it("仅收到思考摘要的快照保留本轮可见回复，切换执行批次时清空预览", () => {
+  const snapshot = (attempt: string, sequence: string): API.RunSnapshot => ({
+    root_run_id: "run",
+    session_id: "sid",
+    submission_id: "sub",
+    goal: "",
+    manifest: {},
+    execution_available: true,
+    events: [{ event_type: "run.input.opened", payload: { attempt } }],
+    snapshot_cursor: sequence,
+    messages_page: { items: [], through: sequence },
+    state: { status: "running", execution_revision: 1 },
+  });
+  const streaming = applyStreamingEvent(undefined, "assistant.text.delta", {
+    message_id: "reply",
+    content_index: 0,
+    offset: 0,
+    delta: "已完成第一镜。",
+  });
+  const current = {
+    snapshot: snapshot("first", "1:0"),
+    messages: [],
+    streaming,
+  };
+  const update = snapshot("first", "2:0");
+  update.messages_page.items.push({
+    run_id: "run",
+    conversation_id: 1,
+    sequence: "2:0",
+    message_id: "summary",
+    part_index: 0,
+    kind: "reasoning",
+    content: "核对素材",
+  });
+  const merged = mergeRun(current, update);
+  expect(merged.streaming).toBe(streaming);
+  expect(mergeRun(merged, snapshot("earlier", "0:0")).streaming).toBe(
+    streaming,
+  );
+  expect(mergeRun(merged, snapshot("second", "3:0")).streaming).toBeUndefined();
 });

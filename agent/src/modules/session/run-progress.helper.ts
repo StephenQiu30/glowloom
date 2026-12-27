@@ -29,6 +29,9 @@ export function createRunProgress(
       .catch(() => undefined);
   };
   const reasoningProgress = new ReasoningProgress();
+  // A role label only needs publishing once. The actual reasoning phase can
+  // recur after every tool call, independently for each parallel attempt.
+  const thinking = new Set<string>();
   // The native event stays in memory. An explicit projection prevents
   // partial arguments, raw thinking, private expert text and images leaving Pi.
   const blocks = new Map<
@@ -43,6 +46,26 @@ export function createRunProgress(
       role,
       ...(delegationId ? {delegation_id: delegationId} : {}),
     };
+    const phaseKey = JSON.stringify([attempt, messageId, delegationId]);
+    if (
+      event.type === 'message_update' &&
+      event.assistantMessageEvent.type === 'thinking_delta'
+    ) {
+      if (!event.assistantMessageEvent.delta || thinking.has(phaseKey)) return;
+      thinking.add(phaseKey);
+      publishEphemeralEvent('assistant.reasoning.start', identity);
+      const delta = reasoningProgress.next(role);
+      if (delta)
+        publishEphemeralEvent('assistant.reasoning.delta', {
+          ...identity,
+          delta,
+        });
+      return;
+    }
+    // Text, tool work and message_end also close a phase on streams
+    // that omit thinking_end.
+    if (thinking.delete(phaseKey))
+      publishEphemeralEvent('assistant.reasoning.end', identity);
     if (
       event.type === 'tool_execution_start' ||
       event.type === 'tool_execution_update' ||
@@ -96,17 +119,6 @@ export function createRunProgress(
     };
     if (event.type === 'message_update') {
       const part = event.assistantMessageEvent;
-      if (part.type === 'thinking_delta' && part.delta) {
-        const delta = reasoningProgress.next(role);
-        if (delta) {
-          publishEphemeralEvent('assistant.reasoning.start', identity);
-          publishEphemeralEvent('assistant.reasoning.delta', {
-            ...identity,
-            delta,
-          });
-          publishEphemeralEvent('assistant.reasoning.end', identity);
-        }
-      }
       if (!visible || part.type !== 'text_delta') return;
       const block = blocks.get(attempt) ?? {
         filter: new InlineThinkingFilter(),

@@ -662,37 +662,9 @@ export class SessionService implements AgentApplication {
       input,
       replayOnly,
     );
-    if (!replayOnly) {
-      if (this.piHarnessPool?.isConfigured) {
-        const forward =
-          input.mode === 'steer'
-            ? this.piHarnessPool.steer(
-                scope.sessionId,
-                input.content,
-                input.request_id,
-              )
-            : this.piHarnessPool.followUp(
-                scope.sessionId,
-                input.content,
-                input.request_id,
-              );
-        await forward.catch(() => undefined);
-      } else if (this.piHarness?.isOpen) {
-        const forward =
-          input.mode === 'steer'
-            ? this.piHarness.steer(
-                scope.sessionId,
-                input.content,
-                input.request_id,
-              )
-            : this.piHarness.followUp(
-                scope.sessionId,
-                input.content,
-                input.request_id,
-              );
-        await forward.catch(() => undefined);
-      }
-    }
+    // Only the run lease owner drains this attempt's durable inbox at Pi
+    // generation boundaries. Forwarding by session ID opens a different
+    // partition on the receiving host, including for duplicate requests.
     if (result.event) await this.publishEvents([result.event]);
     return result.sequence;
   }

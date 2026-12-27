@@ -145,9 +145,9 @@ export async function runPiAgent(input: PiExecution) {
   let messageId = randomUUID();
   let liveCursor = 0;
   let liveOpened = false;
-  const liveRequestIdsByContent = new Map<string, string[]>();
-  const pendingLiveIds: string[] = [];
-  let projectedLiveIds: string[] = [];
+  const queuedInputs: PiLiveInput[] = [];
+  let pendingInput: PiLiveInput | undefined;
+  let projectedInputId: string | undefined;
   const turns: PiTurn[] = [];
 
   let receiptReply: string | undefined;
@@ -262,6 +262,7 @@ export async function runPiAgent(input: PiExecution) {
           } else if (
             event.type === 'text_delta' ||
             event.type === 'thinking_delta' ||
+            event.type === 'thinking_end' ||
             event.type === 'toolcall_delta'
           ) {
             emitObserve({
@@ -309,42 +310,38 @@ export async function runPiAgent(input: PiExecution) {
   const models = createModels();
   models.setProvider(provider);
 
-  const deferredFollowUps: PiLiveInput[] = [];
-  const pendingSteers = new Set<string>();
-  const drainLiveInputs = async () => {
+  // Pi can pick both a steer and a follow-up at a final boundary. Offer one
+  // input at a time, with same-mode FIFO, so an earlier follow-up never gets
+  // ahead of a correction submitted while tools are committing.
+  const placeLiveInput = async (final: boolean) => {
     const conversation = activeConversation.current;
-    if (!input.liveInputs || !conversation || signal.aborted) return;
-    const steering: PiLiveInput[] = [];
+    if (!input.liveInputs || !conversation || signal.aborted || pendingInput)
+      return;
     for (const item of await input.liveInputs.read(attempt, liveCursor)) {
       if (item.seq <= liveCursor) continue;
       liveCursor = item.seq;
-      if (item.mode === 'steer') {
-        pendingSteers.add(item.requestId);
-        steering.push(item);
-      } else {
-        deferredFollowUps.push(item);
-      }
+      queuedInputs.push(item);
     }
-    // Pi can combine queued inputs after a text-only turn. Wait for the
-    // steering receipt before allowing follow-ups into the next prompt.
-    const ready = pendingSteers.size ? steering : deferredFollowUps.splice(0);
-    for (const item of ready) {
-      const bucket = liveRequestIdsByContent.get(item.content) ?? [];
-      bucket.push(item.requestId);
-      liveRequestIdsByContent.set(item.content, bucket);
-      pendingLiveIds.push(item.requestId);
-      const sub = await conversation
-        .submit(
-          {
-            type: 'input',
-            content: item.content,
-            requestId: item.requestId,
-            whenBusy: item.mode === 'steer' ? 'steer' : 'followUp',
-          },
-          BACKGROUND_CONTEXT,
-        )
-        .catch(() => undefined);
-      if (sub) liveSubmissions.push(sub);
+    const steer = queuedInputs.findIndex(item => item.mode === 'steer');
+    if (steer < 0 && !final) return;
+    const [item] = queuedInputs.splice(steer < 0 ? 0 : steer, 1);
+    if (!item || signal.aborted) return;
+    const sub = await conversation
+      .submit(
+        {
+          type: 'input',
+          content: item.content,
+          requestId: item.requestId,
+          whenBusy: item.mode === 'steer' ? 'steer' : 'followUp',
+          // An input tied to this attempt cannot start a run after cancellation.
+          whenIdle: 'reject',
+        },
+        BACKGROUND_CONTEXT,
+      )
+      .catch(() => undefined);
+    if (sub) {
+      pendingInput = item;
+      liveSubmissions.push(sub);
     }
   };
 
@@ -483,23 +480,13 @@ export async function runPiAgent(input: PiExecution) {
             : (request.messages as Message[]);
 
           const projected = projectReferenceFrames(compacted);
-          if (pendingLiveIds.length > 0) {
-            const seen = new Set<string>();
-            for (const msg of projected) {
-              if (msg.role === 'user' && typeof msg.content === 'string') {
-                const ids = liveRequestIdsByContent.get(msg.content);
-                if (ids) {
-                  for (const id of ids) {
-                    if (pendingLiveIds.includes(id)) seen.add(id);
-                  }
-                }
-              }
-            }
-            projectedLiveIds = [...seen];
-          } else {
-            projectedLiveIds = [];
-          }
-
+          // A previous turn can have identical text. Acknowledge only the
+          // input placed for this request, and only if it survived projection.
+          const latestUser = projected.findLast(msg => msg.role === 'user');
+          projectedInputId =
+            pendingInput && latestUser?.content === pendingInput.content
+              ? pendingInput.requestId
+              : undefined;
           return {messages: projected};
         },
         afterResponse: async message => {
@@ -518,15 +505,11 @@ export async function runPiAgent(input: PiExecution) {
             message.stopReason === 'toolUse' ||
             message.stopReason === 'length'
           ) {
-            const turnInputIds = [...projectedLiveIds];
-            if (turnInputIds.length > 0 && input.liveInputs) {
+            const turnInputIds = projectedInputId ? [projectedInputId] : [];
+            if (turnInputIds.length && input.liveInputs) {
               await input.liveInputs.included(attempt, messageId, turnInputIds);
-              for (const id of turnInputIds) {
-                pendingSteers.delete(id);
-                const idx = pendingLiveIds.indexOf(id);
-                if (idx >= 0) pendingLiveIds.splice(idx, 1);
-              }
-              projectedLiveIds = [];
+              pendingInput = undefined;
+              projectedInputId = undefined;
             }
             const text = collectAssistantText([message]).trim();
             turns.push({
@@ -545,7 +528,14 @@ export async function runPiAgent(input: PiExecution) {
               toolResults: [],
             });
           }
-          await drainLiveInputs();
+          if (message.stopReason === 'stop' || message.stopReason === 'length')
+            await placeLiveInput(true);
+        },
+        // The whole tool round has settled, including a verified receipt
+        // which can itself finish the turn without a further model call.
+        afterTools: async () => {
+          if (!terminateRound && !fatalError)
+            await placeLiveInput(receiptReply !== undefined);
         },
       }),
       hook(ToolTask, {
@@ -681,7 +671,6 @@ export async function runPiAgent(input: PiExecution) {
               control: {...nextResult.control, terminate: true},
             };
           }
-          await drainLiveInputs();
           return nextResult;
         },
       }),
@@ -791,7 +780,6 @@ export async function runPiAgent(input: PiExecution) {
     if (input.liveInputs) {
       await input.liveInputs.open(attempt);
       liveOpened = true;
-      await drainLiveInputs();
     }
     emitObserve({type: 'agent_start'});
 

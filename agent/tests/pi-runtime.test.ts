@@ -267,6 +267,7 @@ describe('Pi creative runtime with a local HTTP provider', () => {
       | 'batch'
       | 'delegated'
       | 'unverified',
+    withQueue = false,
   ) {
     const canvas_id = '02104d0f-a3e2-4a52-9024-106aece108ee';
     const id = '0c707756-d541-4267-9891-2100cf308811';
@@ -349,6 +350,45 @@ describe('Pi creative runtime with a local HTTP provider', () => {
       abortSignal: controller.signal,
       currentCanvasId: canvas_id,
       requireCanvasScene: true,
+      ...(withQueue
+        ? {
+            liveInputs: {
+              open: async () => {},
+              read: async (_attempt: string, after: number) => {
+                const queued = [
+                  {
+                    seq: 1,
+                    requestId: 'later',
+                    mode: 'follow_up',
+                    content: '另补旁白',
+                  },
+                  {
+                    seq: 2,
+                    requestId: 'now',
+                    mode: 'steer',
+                    content: '先画两镜',
+                  },
+                  {
+                    seq: 3,
+                    requestId: 'during',
+                    mode: 'steer',
+                    content: '先说明两镜',
+                  },
+                ] as const;
+                const available = publish.mock.calls.length
+                  ? 3
+                  : requests.length
+                    ? 2
+                    : 0;
+                return queued
+                  .filter(item => after < item.seq && item.seq <= available)
+                  .map(item => ({...item, timestamp: item.seq}));
+              },
+              included: async () => {},
+              close: async () => {},
+            },
+          }
+        : {}),
       ...(mode === 'delegated'
         ? {
             delegation: {
@@ -374,6 +414,31 @@ describe('Pi creative runtime with a local HTTP provider', () => {
     const f = sceneRun('create');
     expect((await f.result).text).toBe('已在画布新增 1 个节点。');
     expect(f.requests).toHaveLength(2);
+    expect(f.write).toHaveBeenCalledTimes(1);
+    expect(f.publish).toHaveBeenCalledTimes(1);
+  });
+
+  it('applies steering during a verified write before a queued follow-up without repeating the write', async () => {
+    const f = sceneRun('create', true);
+    const result = await f.result;
+    const turns = f.requests.map(request =>
+      request.messages
+        .filter(item => item.role === 'user')
+        .slice(1)
+        .map(item => item.content),
+    );
+    expect(turns).toEqual([
+      [],
+      ['先画两镜'],
+      ['先画两镜', '先说明两镜'],
+      ['先画两镜', '先说明两镜', '另补旁白'],
+    ]);
+    expect(result.turns?.map(item => item.inputIds)).toEqual([
+      [],
+      ['now'],
+      ['during'],
+      ['later'],
+    ]);
     expect(f.write).toHaveBeenCalledTimes(1);
     expect(f.publish).toHaveBeenCalledTimes(1);
   });

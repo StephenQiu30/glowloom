@@ -53,7 +53,7 @@ export function ApprovalCard({
   state: ApprovalState;
   command?: string | undefined;
   title: string;
-  subtitle: string;
+  subtitle?: string;
   description?: string | undefined;
   details?: readonly { label: string; value: string }[] | undefined;
   variant?: "default" | "destructive" | undefined;
@@ -98,11 +98,13 @@ export function ApprovalCard({
         >
           {icon ?? <TerminalIcon className="size-4" />}
         </span>
-        <div className="flex flex-col">
-          <p id={titleId} className="text-[13.5px] font-medium">
+        <div className="flex min-w-0 flex-col wrap-anywhere">
+          <p id={titleId} className="text-sm font-medium">
             {title}
           </p>
-          <p className="text-xs text-muted-foreground">{subtitle}</p>
+          {subtitle && subtitle !== title && (
+            <p className="text-xs text-muted-foreground">{subtitle}</p>
+          )}
         </div>
       </div>
 

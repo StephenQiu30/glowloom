@@ -4,6 +4,7 @@ import {
   EmptyStateSuggestions,
   EmptyStateSuggestion,
 } from "@/components/ui/assistant-ui/elements/empty-state";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { Badge } from "@/components/ui/badge";
 import {
   ComposerBar,
@@ -544,6 +545,39 @@ export function ConversationComposer({
       onRemove={() => {}}
     />
   );
+  const mobile = useIsMobile();
+  const sideTools = mobile && standalone && !inlineReferences && !drama;
+  const mentionAction = actionsAtEnd && (
+    <ComposerToolbarButton
+      type="button"
+      variant="ghost"
+      size="icon"
+      aria-label={
+        c.canvasMentions
+          ? "引用画布节点、主体或素材"
+          : drama
+            ? "引用素材"
+            : "添加主体或素材引用"
+      }
+      disabled={!session}
+      onClick={mention}
+    >
+      <AtSign aria-hidden="true" />
+    </ComposerToolbarButton>
+  );
+  const usage = (
+    <ContextRing
+      events={
+        (c.activeRunID ? c.runMap?.[c.activeRunID] : c.runs?.at(-1))?.snapshot
+          .events
+      }
+    />
+  );
+  const estimate = showEstimate && (
+    <span title="仅估算本次文本输入与回复，工具调用另计">
+      <GenerationCredits preview={creditPreview} />
+    </span>
+  );
   return (
     <>
       {drama &&
@@ -732,50 +766,45 @@ export function ConversationComposer({
               placeholder={
                 c.methodFixed || textReference
                   ? "输入想法，或用 @ 引用素材"
-                  : panel && panel !== "canvas"
-                    ? "输入想法、剧本或参考，用 / 选技能，@ 引用素材"
-                    : compactEntry && !canvasComposer
-                      ? "输入想法、剧本或上传参考"
-                      : "输入想法、剧本或上传参考，支持 / 使用技能，@ 添加主体，和 Agent 一起创作"
+                  : !panel && compactEntry && !canvasComposer
+                    ? "输入想法、剧本或上传参考"
+                    : "输入想法，/ 选技能，@ 引用素材"
               }
               placeholderContent={
-                c.methodFixed ? (
+                sideTools ? (
+                  "输入想法或剧本"
+                ) : c.methodFixed ? (
                   "输入想法，或用 @ 引用素材"
+                ) : drama ? (
+                  "输入想法，@ 引用画布或素材"
                 ) : inlineReferences &&
                   compactEntry !== "landing" &&
                   !panel ? undefined : (
                   <>
-                    输入想法、剧本或上传参考，支持{" "}
-                    <PromptShortcutButton
-                      aria-label="使用技能快捷入口"
-                      onClick={openSkillShortcut}
-                    >
-                      {"/"}
-                    </PromptShortcutButton>{" "}
-                    使用技能，{" "}
-                    <PromptShortcutButton
-                      aria-label={
-                        c.canvasMentions
-                          ? "引用画布节点、主体或素材"
-                          : "添加主体快捷入口"
-                      }
-                      disabled={!session}
-                      onClick={mention}
-                    >
-                      {"@"}
-                    </PromptShortcutButton>{" "}
-                    {drama ? (
-                      "添加素材，和短剧 Agent 一起创作"
-                    ) : standalone ? (
-                      <>
-                        添加主体
-                        <span className="max-[376px]:hidden">
-                          ，和 Agent 一起创作
-                        </span>
-                      </>
-                    ) : (
-                      "添加主体，和 Agent 一起创作"
-                    )}
+                    输入想法{" "}
+                    <span className="inline-block whitespace-nowrap">
+                      <PromptShortcutButton
+                        aria-label="使用技能快捷入口"
+                        onClick={openSkillShortcut}
+                      >
+                        {"/"}
+                      </PromptShortcutButton>{" "}
+                      选技能
+                    </span>{" "}
+                    <span className="inline-block whitespace-nowrap">
+                      <PromptShortcutButton
+                        aria-label={
+                          c.canvasMentions
+                            ? "引用画布节点、主体或素材"
+                            : "添加主体快捷入口"
+                        }
+                        disabled={!session}
+                        onClick={mention}
+                      >
+                        {"@"}
+                      </PromptShortcutButton>{" "}
+                      {c.canvasMentions ? "引用节点或素材" : "引用素材"}
+                    </span>
                   </>
                 )
               }
@@ -828,6 +857,16 @@ export function ConversationComposer({
               }}
             />
           </div>
+          {sideTools && (
+            <div
+              className="flex shrink-0 flex-col items-end"
+              data-conversation-side-tools=""
+            >
+              {mentionAction}
+              {estimate}
+              {usage}
+            </div>
+          )}
         </div>
         <ComposerToolbar
           className={drama ? "flex-nowrap" : undefined}
@@ -971,24 +1010,7 @@ export function ConversationComposer({
               </Popover>
             )}
             {drama && preferences}
-            {actionsAtEnd && (
-              <ComposerToolbarButton
-                type="button"
-                variant="ghost"
-                size="icon"
-                aria-label={
-                  c.canvasMentions
-                    ? "引用画布节点、主体或素材"
-                    : drama
-                      ? "引用素材"
-                      : "添加主体或素材引用"
-                }
-                disabled={!session}
-                onClick={mention}
-              >
-                <AtSign aria-hidden="true" />
-              </ComposerToolbarButton>
-            )}
+            {!sideTools && mentionAction}
             {homeGeneration && projectControl}
             {homeEntry && actionsAtEnd && !drama && modelPicker}
           </div>
@@ -997,19 +1019,10 @@ export function ConversationComposer({
             aria-label="模型与发送"
             className="ml-auto max-w-full shrink-0"
           >
-            <ContextRing
-              events={
-                (c.activeRunID ? c.runMap?.[c.activeRunID] : c.runs?.at(-1))
-                  ?.snapshot.events
-              }
-            />
+            {!sideTools && usage}
             <span className="sr-only">对话模型</span>
             {!homeEntry && !drama && actionsAtEnd && modelPicker}
-            {showEstimate && (
-              <span title="仅估算本次文本输入与回复，工具调用另计">
-                <GenerationCredits preview={creditPreview} />
-              </span>
-            )}
+            {!sideTools && estimate}
             {needsRecovery && recoveryInNotice ? null : needsRecovery ? (
               <ComposerToolbarButton
                 aria-label={label}

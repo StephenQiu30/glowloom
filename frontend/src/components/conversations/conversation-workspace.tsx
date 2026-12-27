@@ -38,7 +38,6 @@ import type {
   DirectReferenceTarget,
 } from "./conversation-direct-composer";
 import { ConversationThread } from "./conversation-thread";
-import { ComposerSend } from "@/components/ui/assistant-ui/elements/composer";
 import { useCanvasOperationReceipt } from "./canvas-approval";
 import { useConversation, type ConversationOptions } from "./use-conversation";
 import dynamic from "next/dynamic";
@@ -64,7 +63,9 @@ import {
   EmptyStateSuggestions,
 } from "@/components/ui/assistant-ui/elements/empty-state";
 import { ConnectionState } from "@/components/ui/assistant-ui/elements/connection-state";
-import { GenerationLoader } from "@/components/ui/assistant-ui/elements/loading-state";
+import { ConversationPending } from "./conversation-activity";
+import { pendingInteraction } from "./conversation-live";
+import { ComposerSend } from "@/components/ui/assistant-ui/elements/composer";
 import { ProjectMemoryDialog } from "./project-memory-dialog";
 import { PersonalMemoryDialog } from "./personal-memory-dialog";
 import type { ReferenceBinding } from "@/components/generation/prompt-document";
@@ -222,24 +223,19 @@ export function ConversationWorkspace({
     c.denied ? undefined : c.session,
     currentRun,
   );
-  const waiting =
-    currentRun?.state.status === "running" &&
-    currentRun.events?.findLast(
-      (e) =>
-        e.event_type === "interaction.requested" ||
-        e.event_type === "interaction.resolved",
-    )?.event_type === "interaction.requested";
-  const approvalRef = useRef<HTMLDivElement>(null);
-  const reviewing =
-    currentRun?.state.status === "waiting_approval" &&
-    !!currentRun.state.proposal;
+  const actionRef = useRef<HTMLDivElement>(null);
+  const question = pendingInteraction(currentRun);
+  const waiting = Boolean(
+    question ||
+    (currentRun?.state.status === "waiting_approval" &&
+      currentRun.state.proposal),
+  );
   const running =
     currentRun?.state.status === "running" &&
     currentRun.execution_available &&
     c.connection === "connected";
   const unresolved = c.unresolved.some(
-    (id) =>
-      id !== currentRun?.root_run_id || !(waiting || running || reviewing),
+    (id) => id !== currentRun?.root_run_id || !(waiting || running),
   );
   const sceneDelivery = c.activeRunID
     ? c.runMap[c.activeRunID]?.snapshot.events?.findLast(
@@ -420,14 +416,7 @@ export function ConversationWorkspace({
   useEffect(() => {
     if (!scenePrompt.current) return;
     const sameRun = scenePrompt.current === c.activeRunID;
-    if (
-      sameRun &&
-      restorePromptAfterScene &&
-      c.active &&
-      !waiting &&
-      !reviewing
-    )
-      return;
+    if (sameRun && restorePromptAfterScene && c.active && !waiting) return;
     scenePrompt.current = null;
     if (
       sameRun &&
@@ -442,7 +431,6 @@ export function ConversationWorkspace({
     c.active,
     currentRun,
     waiting,
-    reviewing,
     restorePromptAfterScene,
     canEditDraft,
   ]);
@@ -621,8 +609,14 @@ export function ConversationWorkspace({
   );
   return (
     <div
-      data-conversation-workspace={(!embedded && !panel) || undefined}
+      data-conversation-workspace={standalone || undefined}
       data-conversation-welcome={welcome || undefined}
+      data-conversation-reading={
+        (standalone &&
+          !alternateComposer &&
+          !c.timeline?.some((entry) => entry.kind !== "agent")) ||
+        undefined
+      }
       className={cn(
         "flex min-h-0 min-w-0 flex-col",
         embedded ? hasMessages && "h-[min(80dvh,900px)]" : "flex-1",
@@ -689,17 +683,17 @@ export function ConversationWorkspace({
           </Button>
         </div>
       ) : null}
-      {options.studioContext &&
+      {(options.studioContext || standalone || panel) &&
       !hasMessages &&
       (c.phase === "submitting" || c.active) ? (
-        <GenerationLoader
-          className="flex-1 justify-center"
-          role="status"
-          tick={0}
-          label="正在发送…"
-        />
+        <div className="mx-auto flex w-full max-w-[var(--conversation-column,100%)] flex-1 items-start py-6">
+          <ConversationPending
+            label={c.phase === "submitting" ? "正在发送" : "正在读取对话"}
+          />
+        </div>
       ) : hasMessages ? (
         <ConversationThread
+          actionRef={actionRef}
           drama={!!options.studioContext}
           conversation={c}
           writable={authorized}
@@ -711,6 +705,7 @@ export function ConversationWorkspace({
           onAdoptText={onAdoptText}
           onReference={canReference ? referenceResult : undefined}
           standalone={standalone}
+          panelAttribution={panel === "canvas" && !!options.writable}
           canEditDraft={canEditDraft}
           onReuseDraft={reuseDraft}
           filter={filter}
@@ -721,8 +716,7 @@ export function ConversationWorkspace({
               ? onEditOperation
               : undefined
           }
-          approvalRef={approvalRef}
-          onQuoteSelected={() => composer.current?.focusPrompt()}
+          onFocusComposer={() => composer.current?.focusPrompt()}
           onOpenSource={readable ? openKnowledge : undefined}
           replyAction={authorized ? replyAction : undefined}
           displayInput={
@@ -792,12 +786,9 @@ export function ConversationWorkspace({
           }}
         />
       ) : c.historyLoading ? (
-        <GenerationLoader
-          className="flex-1 justify-center"
-          role="status"
-          tick={0}
-          label="正在读取对话…"
-        />
+        <div className="mx-auto flex w-full max-w-[var(--conversation-column,100%)] flex-1 items-start py-6">
+          <ConversationPending label="正在读取对话" />
+        </div>
       ) : !embedded ? (
         options.generationKind && skillSuggestions ? (
           <div className="flex flex-1 items-center justify-center">
@@ -926,10 +917,11 @@ export function ConversationWorkspace({
             <RunInputComposer
               key={identity}
               enabled={authorized && !waiting}
+              onRestore={() => composer.current?.focusPrompt()}
               conversation={c}
               projectID={options.projectID}
             >
-              {reviewing && authorized && hasMessages ? (
+              {waiting && authorized && hasMessages ? (
                 <div
                   role="group"
                   aria-label="本轮操作"
@@ -939,7 +931,7 @@ export function ConversationWorkspace({
                     variant="outline"
                     className="max-md:min-h-11 pointer-coarse:min-h-11"
                     onClick={() => {
-                      const card = approvalRef.current;
+                      const card = actionRef.current;
                       if (!card) return;
                       card.scrollIntoView({ block: "nearest" });
                       (
@@ -949,7 +941,7 @@ export function ConversationWorkspace({
                       ).focus({ preventScroll: true });
                     }}
                   >
-                    查看方案
+                    {question ? "查看请求" : "查看方案"}
                   </Button>
                   <ComposerSend
                     streaming
@@ -961,8 +953,8 @@ export function ConversationWorkspace({
                 </div>
               ) : (
                 <ConversationComposer
-                  recoveryInNotice={Boolean(panel && !retryHistory)}
                   drama={!!options.studioContext}
+                  recoveryInNotice={Boolean(panel && !retryHistory)}
                   key={identity}
                   ref={composer}
                   initialSkillsOpen={initialSkillsOpen}

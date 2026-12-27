@@ -1,6 +1,6 @@
 import type { ConversationFilter } from "./conversation-filter";
 import type { ConversationController } from "./use-conversation";
-import { piTranscript } from "./conversation-live";
+import { conversationTurn } from "./conversation-turn";
 import {
   evidenceHidden,
   terminalStatuses,
@@ -51,22 +51,16 @@ function dayLabel(date: Date, now: Date) {
 function visibleText(run: ConversationController["runMap"][string]) {
   const { snapshot } = run;
   if (evidenceHidden(snapshot)) return "";
-  const parts = new Map<string, string>();
-  for (const part of run.messages)
-    if (part.kind === "assistant")
-      parts.set(
-        part.message_id,
-        (parts.get(part.message_id) ?? "") + part.content,
-      );
-  const transcript = piTranscript(
-    snapshot,
-    terminalStatuses.has(snapshot.state.status) ? undefined : run.streaming,
-  );
-  return [
-    snapshot.input?.plain_text,
-    ...parts.values(),
-    ...transcript.map((row) => (row.kind === "tools" ? "" : row.text)),
-  ].join("\n");
+  // Search the same ordered public text the thread renders. Never match raw
+  // tool data or a preview superseded by a committed answer.
+  const text = [snapshot.input?.plain_text];
+  for (const row of conversationTurn(run).rows) {
+    if (row.kind === "activity") {
+      for (const part of row.parts)
+        if (part.kind === "commentary") text.push(part.text);
+    } else text.push(row.kind === "committed" ? row.message.text : row.text);
+  }
+  return text.join("\n");
 }
 
 export function conversationTimeline(

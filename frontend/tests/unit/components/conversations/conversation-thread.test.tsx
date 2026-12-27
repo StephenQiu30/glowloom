@@ -135,7 +135,7 @@ it("shows pending Stop separately from execution completion", () => {
   c.active = true;
   c.runMap.old!.snapshot.state.status = "running";
   render(<ConversationThread conversation={c} projectID="project" />);
-  expect(screen.getByText("正在停止，等待执行回执")).toBeTruthy();
+  expect(screen.getByText("正在停止")).toBeTruthy();
   expect(screen.queryByText("已停止")).toBeNull();
 });
 
@@ -165,6 +165,24 @@ it("读屏按对话回合编号，停止和重试导致的修订号跳跃不影�
   expect(screen.getByLabelText("第1轮回复")).toBeTruthy();
   expect(screen.getByLabelText("第2轮回复")).toBeTruthy();
   expect(screen.queryByLabelText("第5轮回复")).toBeNull();
+  const turns = screen.getAllByLabelText("用户消息");
+  expect(turns[0]?.closest('[data-scroll-anchor="true"]')).toBeNull();
+  expect(turns[1]?.closest('[data-scroll-anchor="true"]')).toBeTruthy();
+});
+
+it("在现有会话发送时提供可滚动的末尾状态，受理后移除，不重复展示草稿", () => {
+  const c = controller();
+  c.phase = "submitting";
+  const thread = () => (
+    <ConversationThread conversation={c} projectID="project" />
+  );
+  const { rerender } = render(thread());
+  const pending = screen.getByText("正在发送");
+  expect(pending.closest('[data-scroll-anchor="true"]')).toBeTruthy();
+  expect(screen.getAllByText("原来的回复")).toHaveLength(1);
+  c.phase = "idle";
+  rerender(thread());
+  expect(screen.queryByText("正在发送")).toBeNull();
 });
 
 it("anchors each user turn and keeps assistant actions with their reply", () => {
@@ -191,12 +209,12 @@ it.each([false, true])(
   "读取引用后仅在用户仍停留于原按钮时聚焦输入区，移开焦点 %s",
   (moved) => {
     const c = controller();
-    const onQuoteSelected = mockFn();
+    const onFocusComposer = mockFn();
     const thread = () => (
       <ConversationThread
         conversation={c}
         projectID="project"
-        onQuoteSelected={onQuoteSelected}
+        onFocusComposer={onFocusComposer}
       />
     );
     const view = render(thread());
@@ -204,7 +222,7 @@ it.each([false, true])(
     quote.focus();
     fireEvent.click(quote);
     expect(c.quoteMessage).toHaveBeenCalledWith("old", "message");
-    expect(onQuoteSelected).not.toHaveBeenCalled();
+    expect(onFocusComposer).not.toHaveBeenCalled();
     if (moved) screen.getByRole("button", { name: "复制回复" }).focus();
     c.quote = {
       identity: "session",
@@ -213,7 +231,7 @@ it.each([false, true])(
     };
     view.rerender(thread());
     view.rerender(thread());
-    expect(onQuoteSelected).toHaveBeenCalledTimes(moved ? 0 : 1);
+    expect(onFocusComposer).toHaveBeenCalledTimes(moved ? 0 : 1);
   },
 );
 
@@ -225,7 +243,7 @@ it("places the expandable public activity before the completed reply", () => {
     plan: [{ id: "step", title: "完成文案", status: "completed" }],
   } as typeof c.runMap.old.snapshot.state;
   render(<ConversationThread conversation={c} projectID="project" />);
-  const activity = screen.getByRole("button", { name: "已完成" });
+  const activity = screen.getByRole("button", { name: "已完成 1 步" });
   const reply = screen.getByText("原来的回复");
   expect(
     activity.compareDocumentPosition(reply) & Node.DOCUMENT_POSITION_FOLLOWING,
@@ -233,7 +251,21 @@ it("places the expandable public activity before the completed reply", () => {
   expect(screen.queryByText("完成文案")).toBeNull();
   fireEvent.click(activity);
   expect(screen.getByText("完成文案")).toBeTruthy();
-  expect(screen.getByText("以上内容由 AI 生成")).toBeTruthy();
+  expect(screen.getByText("AI 生成")).toBeTruthy();
+});
+
+it("画布面板已有统一的 AI 标识时，回复只保留操作", () => {
+  const c = controller();
+  c.runMap.old!.snapshot.state.status = "completed";
+  render(
+    <ConversationThread
+      conversation={c}
+      projectID="project"
+      panelAttribution
+    />,
+  );
+  expect(screen.queryByText("AI 生成")).toBeNull();
+  expect(screen.getByRole("button", { name: "复制回复" })).toBeTruthy();
 });
 
 it("折叠时区分回复完成和工具失败，展开后只显示公开动作", () => {
@@ -277,8 +309,75 @@ it("折叠时区分回复完成和工具失败，展开后只显示公开动作"
   expect(screen.queryByText(/查看画布列表/)).toBeNull();
   fireEvent.click(toggle);
   expect(screen.getByText("查看画布列表 · 1 次未完成")).toBeTruthy();
-  expect(screen.getByText(/查询可用模型、查找主体/)).toBeTruthy();
+  expect(screen.getByText("查询可用模型 · 已完成")).toBeTruthy();
+  expect(screen.getByText("查找主体 · 1 次未完成")).toBeTruthy();
   expect(screen.queryByText(/glowloom_/)).toBeNull();
+  expect(screen.getByText("原来的回复")).toBeTruthy();
+});
+
+it("补充回执并入已有的执行过程，纠偏和回复之间不插入空的折叠项", () => {
+  const c = controller();
+  const snapshot = c.runMap.old!.snapshot;
+  snapshot.state.status = "completed";
+  snapshot.events = [
+    {
+      event_type: "run.input.queued",
+      payload: {
+        attempt: "a",
+        request_id: "q",
+        content: "保留第二镜",
+        mode: "steer",
+      },
+    },
+    {
+      event_type: "interaction.resolved",
+      payload: { action: "provide_input" },
+    },
+    {
+      event_type: "run.input.included",
+      payload: { attempt: "a", message_id: "reply", request_ids: ["q"] },
+    },
+    {
+      event_type: "run.completed",
+      payload: {
+        pi_turns: {
+          version: 1,
+          items: [
+            {
+              messageId: "first",
+              stop: "toolUse",
+              tools: [
+                { name: "glowloom_media_reference_inspect", isError: false },
+              ],
+            },
+            { messageId: "reply", stop: "stop" },
+          ],
+        },
+      },
+    },
+  ];
+  const { container, rerender } = render(
+    <ConversationThread conversation={c} projectID="project" />,
+  );
+  expect(container.querySelectorAll('[data-slot="run-activity"]')).toHaveLength(
+    1,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "已查看参考素材" }));
+  expect(screen.getByText("已补充信息")).toBeTruthy();
+  expect(screen.getByText("保留第二镜")).toBeTruthy();
+  snapshot.events.splice(2, 0, {
+    event_type: "interaction.resolved",
+    payload: { action: "edit" },
+  });
+  rerender(<ConversationThread conversation={c} projectID="project" />);
+  expect(screen.getByText("已调整计划")).toBeTruthy();
+  expect(screen.getByText("已补充信息")).toBeTruthy();
+  expect(container.querySelectorAll('[data-slot="run-activity"]')).toHaveLength(
+    1,
+  );
+  snapshot.events = [snapshot.events[1]!];
+  rerender(<ConversationThread conversation={c} projectID="project" />);
+  expect(container.querySelector('[data-slot="run-activity"]')).toBeNull();
   expect(screen.getByText("原来的回复")).toBeTruthy();
 });
 
@@ -836,6 +935,48 @@ it.each([
     expect(screen.queryByRole("button", { name: "重新生成" })).toBeNull();
   },
 );
+it("具体失败原因在原位显示一次，短剧面板不叠加通用说明", () => {
+  const c = controller(),
+    run = c.runMap.old!;
+  run.messages = [];
+  run.snapshot.events = [
+    {
+      event_type: "run.failed",
+      payload: {
+        input_issue: { kind: "material", problem: "timeout" },
+        reason: "gateway_exception",
+      },
+    },
+  ];
+  const { container } = render(
+    <ConversationThread conversation={c} projectID="project" writable drama />,
+  );
+  expect(
+    screen.getAllByText("参考素材或引用消息读取超时，请稍后重试。"),
+  ).toHaveLength(1);
+  expect(container.textContent).not.toMatch(
+    /回复失败|没有收到可展示|gateway_exception/,
+  );
+  expect(screen.getByRole("button", { name: "重新生成" })).toBeTruthy();
+});
+
+it("没有正文和制作结果的完成回执不会留下空白回答", () => {
+  const c = controller(),
+    run = c.runMap.old!;
+  run.messages = [];
+  run.snapshot.state.status = "completed";
+  const thread = () => (
+    <ConversationThread conversation={c} projectID="project" writable />
+  );
+  const { rerender } = render(thread());
+  expect(screen.getByText("本轮没有可展示的回复")).toBeTruthy();
+  run.messages = [
+    { ...controller().runMap.old!.messages[0]!, kind: "operation" },
+  ];
+  rerender(thread());
+  expect(screen.queryByText("本轮没有可展示的回复")).toBeNull();
+});
+
 it("keeps an ordinary failed reply retryable without showing reconciliation", () => {
   const c = controller();
   c.runMap.old!.messages = [];
@@ -901,6 +1042,7 @@ it("整集任务在首场中断时仍显示具体原因，并可返回原集", (
   };
   render(<ConversationThread conversation={c} projectID="project" writable />);
   expect(screen.getByText("第一场分镜不完整")).toBeTruthy();
+  expect(screen.queryByText("回复失败")).toBeNull();
   expect(
     screen.getByRole("link", { name: "返回整集制作" }).getAttribute("href"),
   ).toBe("/short-drama/project?tab=episodes&episode=" + episode);
@@ -948,7 +1090,6 @@ it("shows live activity and the streaming reply without exposing reasoning or in
   };
   c.runMap.old!.messages = [];
   c.runMap.old!.streaming = {
-    reasoning: "正在比对人物小传与当前场次",
     reasoningActive: true,
     messages: [{ id: "m1", blocks: ["这里是正在生成的回复内容"] }],
     activeTools: [{ id: "tc-1", name: "search_project_evidence" }],
@@ -978,7 +1119,7 @@ it("回看其他任务时保留旧活动入口，但只播报当前活动", () =
   );
   const activity = () =>
     within(container.querySelector<HTMLElement>('[data-slot="run-activity"]')!);
-  expect(activity().getByRole("button", { name: "已完成" })).toBeTruthy();
+  expect(activity().getByRole("button", { name: "已完成 1 步" })).toBeTruthy();
   expect(activity().queryByRole("status")).toBeNull();
   rerender(
     <ConversationThread
@@ -986,7 +1127,7 @@ it("回看其他任务时保留旧活动入口，但只播报当前活动", () =
       projectID="project"
     />,
   );
-  expect(activity().getByRole("status").textContent).toBe("已完成");
+  expect(activity().getByRole("status").textContent).toBe("已完成 1 步");
 });
 
 it("展开公开计划时保留六种状态和并行顺序，不展示内部标识", () => {
@@ -1012,6 +1153,7 @@ it("展开公开计划时保留六种状态和并行顺序，不展示内部标�
     steps: statuses.map(([status], index) => ({
       step_id: "internal-key-" + index,
       title: "创作步骤 " + (index + 1),
+      duration_ms: index === 0 ? 2416 : undefined,
       kind: "text",
       role: "script",
       depends_on: [],
@@ -1027,6 +1169,7 @@ it("展开公开计划时保留六种状态和并行顺序，不展示内部标�
   fireEvent.click(expand);
   const cards = container.querySelectorAll('[data-slot="task-card"]');
   expect(cards).toHaveLength(statuses.length);
+  expect(screen.getByText("2.4 秒")).toBeTruthy();
   statuses.forEach(([, state, label], index) => {
     const card = cards[index]!;
     expect(card.getAttribute("data-state")).toBe(state);
@@ -1062,7 +1205,6 @@ it("uses the step status and public output summary in the short-drama thread", (
     ],
   };
   run.streaming = {
-    reasoning: "内部推理片段",
     reasoningActive: false,
     messages: [],
     activeTools: [],
@@ -1232,6 +1374,7 @@ it("shows a known rolled-back approval without suggesting blind replay", () => {
   };
   render(<ConversationThread conversation={c} projectID="project" writable />);
   expect(screen.getByText(/本次清单未派单、未扣费/)).toBeTruthy();
+  expect(screen.queryByText("回复失败")).toBeNull();
   expect(screen.queryByRole("button", { name: "重新生成" })).toBeNull();
   expect(screen.queryByText("原任务提交结果待核对")).toBeNull();
 });
@@ -1249,7 +1392,6 @@ it("preserves in-flight selections when the studio response commits and appends 
   run.snapshot.state.status = "running";
   run.messages = [];
   run.streaming = {
-    reasoning: "",
     reasoningActive: false,
     activeTools: [],
     activeDelegations: [],
@@ -1364,4 +1506,203 @@ it("enforces generated selection bounds and excludes a hidden branch and its des
   fireEvent.click(apply);
   expect(JSON.stringify(change.mock.calls)).toContain("场地：车厢");
   expect(JSON.stringify(change.mock.calls)).not.toMatch(/售票窗|距离|环境声/);
+});
+
+it("普通短答和复制只包含正文，同 ID 的工具和推理片段不会混进回答", async () => {
+  const c = controller();
+  const run = c.runMap.old!;
+  run.snapshot.state.status = "completed";
+  const first = run.messages[0]!;
+  run.messages = [
+    { ...first, part_index: 3, content: "固定机位。" },
+    { ...first, part_index: 1, kind: "reasoning", content: "私有片段" },
+    { ...first, part_index: 2, kind: "operation", content: "内部结果" },
+    { ...first, content: "第二镜用" },
+  ];
+  const { container } = render(
+    <ConversationThread conversation={c} projectID="project" standalone />,
+  );
+  expect(screen.getByText("第二镜用固定机位。")).toBeTruthy();
+  expect(container.textContent).not.toMatch(
+    /私有片段|内部结果|已完成|以上内容由/,
+  );
+  expect(container.querySelector('[data-slot="run-activity"]')).toBeNull();
+  expect(screen.getByRole("button", { name: "重新生成" })).toBeTruthy();
+  const clipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  const writeText = jest
+    .fn<Clipboard["writeText"]>()
+    .mockResolvedValue(undefined);
+  Object.defineProperty(navigator, "clipboard", {
+    configurable: true,
+    value: { writeText },
+  });
+  try {
+    fireEvent.click(screen.getByRole("button", { name: "复制回复" }));
+    expect(await screen.findByText("已复制回复")).toBeTruthy();
+    expect(writeText).toHaveBeenCalledWith("第二镜用固定机位。");
+  } finally {
+    if (clipboard) Object.defineProperty(navigator, "clipboard", clipboard);
+    else Reflect.deleteProperty(navigator, "clipboard");
+  }
+});
+
+it("流式工具和存档合并相邻同类调用，重绘不会改写事件数据", () => {
+  const c = controller(),
+    run = c.runMap.old!;
+  run.snapshot.state.status = "running";
+  run.messages = [];
+  const tools = [{ label: "查找主体", failed: false }];
+  run.streaming = {
+    reasoningActive: false,
+    activeTools: [],
+    activeDelegations: [],
+    messages: ["a", "b"].map((id) => ({ id, blocks: [], tools })),
+  };
+  const view = () => (
+    <ConversationThread conversation={c} projectID="project" standalone />
+  );
+  const { rerender } = render(view());
+  fireEvent.click(screen.getByRole("button", { name: /正在|处理中/ }));
+  expect(screen.getByText("查找主体 · 2 次完成")).toBeTruthy();
+  expect(tools).toHaveLength(1);
+  run.snapshot.state.status = "completed";
+  run.snapshot.events = [
+    {
+      event_type: "run.completed",
+      payload: {
+        pi_turns: {
+          version: 1,
+          items: ["a", "b"].map((messageId) => ({
+            messageId,
+            tools: [{ name: "subject_list", isError: false }],
+          })),
+        },
+      },
+    },
+  ];
+  rerender(view());
+  expect(screen.getByText("查找主体 · 2 次完成")).toBeTruthy();
+  expect(tools).toHaveLength(1);
+});
+
+it("执行摘要随公开事件原位变化，保留手动展开和键盘焦点，正文不重复播报", () => {
+  const c = controller(),
+    run = c.runMap.old!;
+  run.snapshot.state.status = "running";
+  run.messages = [];
+  run.streaming = {
+    reasoningActive: true,
+    activeTools: [],
+    activeDelegations: [],
+    messages: [],
+  };
+  const view = () => (
+    <ConversationThread conversation={c} projectID="project" standalone />
+  );
+  const { rerender, container } = render(view());
+  expect(screen.getByText("思考中")).toBeTruthy();
+  run.streaming.activeTools.push({ id: "key", name: "glowloom_canvas_list" });
+  rerender(view());
+  expect(screen.queryByRole("button", { name: "正在查看画布列表" })).toBeNull();
+  run.streaming.messages.push({
+    id: "call",
+    blocks: ["先查一下画布。"],
+    tools: [],
+  });
+  rerender(view());
+  const toggle = screen.getByRole("button", { name: "正在查看画布列表" });
+  expect(screen.getAllByText("正在查看画布列表")).toHaveLength(1);
+  expect(screen.queryByText("思考中")).toBeNull();
+  toggle.focus();
+  fireEvent.click(toggle);
+  run.snapshot.state.status = "completed";
+  run.snapshot.events = [
+    {
+      event_type: "run.completed",
+      payload: {
+        pi_turns: {
+          version: 1,
+          items: [
+            {
+              messageId: "call",
+              stop: "toolUse",
+              text: "先查一下画布。",
+              tools: [{ name: "glowloom_canvas_list", isError: false }],
+            },
+            { messageId: "message" },
+          ],
+        },
+      },
+    },
+  ];
+  run.messages = controller().runMap.old!.messages;
+  rerender(view());
+  expect(document.activeElement).toBe(toggle);
+  expect(toggle.getAttribute("aria-label")).toBe("已查看画布列表");
+  expect(screen.queryByText("查看画布列表 · 已完成")).toBeNull();
+  expect(toggle.getAttribute("aria-expanded")).toBe("true");
+  expect(screen.getByText("先查一下画布。")).toBeTruthy();
+  fireEvent.click(toggle);
+  expect(screen.queryByText("先查一下画布。")).toBeNull();
+  expect(container.textContent).not.toMatch(/glowloom_|正在查看|思考中/);
+  expect(screen.getAllByText("原来的回复")).toHaveLength(1);
+});
+
+it("纠偏之前的回答留在原位，工具说明收起，未确认追问位于正式答复之后", () => {
+  const c = controller(),
+    run = c.runMap.old!;
+  run.snapshot.state.status = "completed";
+  run.snapshot.events = [
+    {
+      event_type: "run.input.queued",
+      payload: {
+        attempt: "a",
+        request_id: "1",
+        mode: "steer",
+        content: "改为雨夜",
+      },
+    },
+    {
+      event_type: "run.input.queued",
+      payload: {
+        attempt: "a",
+        request_id: "2",
+        mode: "follow_up",
+        content: "再写结尾",
+      },
+    },
+    {
+      event_type: "run.input.included",
+      payload: { attempt: "a", request_ids: ["1"], message_id: "b" },
+    },
+    {
+      event_type: "run.completed",
+      payload: {
+        pi_turns: {
+          version: 1,
+          items: [
+            { messageId: "a", stop: "stop", text: "第一版是晴天。" },
+            {
+              messageId: "b",
+              stop: "toolUse",
+              text: "检索一下项目资料。",
+              tools: [{ name: "search_project_evidence", isError: false }],
+            },
+            { messageId: "message", text: "旧的预览" },
+          ],
+        },
+      },
+    },
+  ];
+  const { container } = render(
+    <ConversationThread conversation={c} projectID="project" writable />,
+  );
+  expect(container.textContent).toMatch(
+    /第一版是晴天。.*改为雨夜.*原来的回复.*再写结尾/,
+  );
+  expect(container.textContent).not.toMatch(
+    /检索一下项目资料|旧的预览|search_project_evidence/,
+  );
+  expect(screen.getByRole("button", { name: "放入草稿" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "已检索项目资料" })).toBeTruthy();
 });

@@ -6,16 +6,17 @@ import {
   type ConversationFilter,
 } from "./conversation-filter";
 import type { DirectReuse } from "./conversation-direct-composer";
-import { readCanvasAdmission, useCanvasQuoteReview } from "./canvas-approval";
-import { StudioReply } from "./studio-reply";
-import { readableReply } from "./studio-ui";
 import { WebSources } from "./web-sources";
-import { piTranscript, toolSummary } from "./conversation-live";
+import { ConversationReply } from "./conversation-reply";
+import { readCanvasAdmission, useCanvasQuoteReview } from "./canvas-approval";
+import { readableReply } from "./studio-ui";
+import { conversationTurn } from "./conversation-turn";
+import { pendingInteraction } from "./conversation-live";
 import { appendConversationDraft } from "./run-input-composer";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import Link from "next/link";
 import { isProjectID } from "@/components/projects/project";
-import { RunInteractionCard, interactionNotice } from "./run-interaction-card";
+import { RunInteractionCard } from "./run-interaction-card";
 import { SceneTimelineAction } from "./scene-timeline-action";
 import { TurnaroundCandidate, TurnaroundResults } from "./turnaround-candidate";
 import { AssetDraftAction } from "./asset-draft-action";
@@ -29,15 +30,8 @@ import {
   useRef,
   useState,
 } from "react";
-import {
-  DropdownMenu,
-  DropdownMenuTrigger,
-  DropdownMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuItem,
-} from "@/components/ui/dropdown-menu";
 import { SceneControls, continueSceneDraft } from "./scene-controls";
-import { Ellipsis, Copy, LayoutGrid, Quote, RefreshCw } from "lucide-react";
+import { LayoutGrid, RefreshCw } from "lucide-react";
 import {
   Card,
   CardContent,
@@ -48,8 +42,11 @@ import {
 import { Button } from "@/components/ui/button";
 import { ChatPanelUserMessage } from "@/components/ui/assistant-ui/elements/chat-panel";
 import { ErrorState } from "@/components/ui/assistant-ui/elements/error-state";
-import { GenerationLoader } from "@/components/ui/assistant-ui/elements/loading-state";
-import { ConversationActivity, runStatusLabels } from "./conversation-activity";
+import {
+  ConversationActivity,
+  ConversationPending,
+  runStatusLabels,
+} from "./conversation-activity";
 import { Marker, MarkerContent } from "@/components/ui/marker";
 import { Attachment, AttachmentMedia } from "@/components/ui/attachment";
 import {
@@ -100,10 +97,29 @@ import { readFlowNodes } from "./creation-flow";
 const evidenceChangedMessage =
   "之前使用的项目证据已变更或不可访问。请新建会话并选择当前来源。";
 
+// Recovery and cost outcomes must survive the compact view. Use only
+// user-facing explanations, never an upstream error code or exception.
+function failureNotice(code: unknown) {
+  switch (code) {
+    case "conversation_reference_unavailable":
+      return "历史参考当前不可访问。请核对权限，或新建对话。";
+    case "agent_budget_exceeded":
+      return "未提交生成，请核对报价后重试。";
+    case "operation_not_admitted":
+      return "当前生成服务容量不足，本次清单未派单、未扣费。请稍后重新报价。";
+    case "project_memory_changed":
+      return "项目约定已变更。请新建会话，按当前约定继续创作。";
+    case "project_evidence_changed":
+      return evidenceChangedMessage;
+  }
+}
+
 export function ConversationThread({
   conversation: c,
+  actionRef,
   drama = false,
   standalone = false,
+  panelAttribution = false,
   canEditDraft = true,
   onReuseDraft,
   filter = noFilter,
@@ -118,8 +134,7 @@ export function ConversationThread({
   onAdoptResult,
   onAdoptText,
   onReference,
-  approvalRef,
-  onQuoteSelected,
+  onFocusComposer,
   onOpenSource,
   replyAction,
   displayInput,
@@ -128,8 +143,10 @@ export function ConversationThread({
   useReplyLabel = "作为剧本草稿",
 }: {
   conversation: ConversationController;
+  actionRef?: React.Ref<HTMLDivElement>;
   drama?: boolean;
   standalone?: boolean;
+  panelAttribution?: boolean;
   canEditDraft?: boolean;
   onReuseDraft?: (draft: ConversationController["draft"]) => void;
   filter?: ConversationFilter;
@@ -139,8 +156,7 @@ export function ConversationThread({
   projectID: string;
   writable?: boolean;
   onUseReply?: (text: string) => void;
-  approvalRef?: React.Ref<HTMLDivElement>;
-  onQuoteSelected?: () => void;
+  onFocusComposer?: () => void;
   onOpenSource?: (source: ProjectSource) => void;
   onOpenEpisode?: (id: string) => void;
   onOpenCanvasScene?: (scene: ConversationCanvasSceneSync) => void;
@@ -161,7 +177,6 @@ export function ConversationThread({
   onOpenPersonalMemory?: () => void;
   useReplyLabel?: string;
 }) {
-  const [notice, setNotice] = useState("");
   const [prompts, setPrompts] = useState(
     () => new Map<string, string | null>(),
   );
@@ -173,6 +188,13 @@ export function ConversationThread({
   const { rows, earlier, pending, unavailable, protectedItems } =
     conversationTimeline(c, filter, prompts);
   const search = filterLabel(filter);
+  // Replacing a placeholder can leave the same number of DOM children.
+  // The scroller then locates the first unhandled anchor. Older turns must
+  // never pull the reader back when a new answer starts.
+  const anchor =
+    !search && c.phase !== "submitting"
+      ? rows.findLast((row) => row.visible)?.entry
+      : undefined;
   const [reading, setReading] = useState(false);
   async function readEarlier() {
     if (reading) return;
@@ -191,7 +213,7 @@ export function ConversationThread({
   } | null>(null);
   function insertDraft(text: string) {
     appendConversationDraft(c, text);
-    onQuoteSelected?.();
+    onFocusComposer?.();
   }
   function quoteReply(
     trigger: HTMLButtonElement,
@@ -201,7 +223,7 @@ export function ConversationThread({
     pendingQuote.current = { trigger, run, message };
     void c.quoteMessage(run, message);
   }
-  const focusQuote = useEffectEvent(() => onQuoteSelected?.());
+  const focusQuote = useEffectEvent(() => onFocusComposer?.());
   useEffect(() => {
     const pending = pendingQuote.current;
     if (!pending || !c.quote) return;
@@ -252,10 +274,10 @@ export function ConversationThread({
           <MessageScrollerContent
             className={
               drama
-                ? "mx-auto w-full gap-6 px-5 pt-4 pb-6"
+                ? "mx-auto w-full gap-4 px-5 pt-4 pb-6"
                 : standalone
-                  ? "mx-auto w-full max-w-[var(--conversation-column,100%)] gap-6 py-6 sm:gap-10"
-                  : "mx-auto w-full max-w-[var(--conversation-column,100%)] gap-6 pt-4 pb-8 sm:gap-8"
+                  ? "mx-auto w-full max-w-[var(--conversation-column,100%)] gap-4 py-6 sm:gap-5"
+                  : "mx-auto w-full max-w-[var(--conversation-column,100%)] gap-4 pt-4 pb-8"
             }
           >
             {c.hasOlderRuns && !search ? (
@@ -268,7 +290,7 @@ export function ConversationThread({
             {rows.map(({ entry, visible, heading, turn }) => {
               const dateHeading =
                 standalone && heading ? (
-                  <h3 className="mb-6 text-xl leading-8 font-normal sm:text-2xl">
+                  <h3 className="mb-5 text-sm leading-6 font-medium text-muted-foreground">
                     {heading}
                   </h3>
                 ) : null;
@@ -278,7 +300,7 @@ export function ConversationThread({
                   <MessageScrollerItem
                     key={"media/" + entry.id}
                     messageId={"media/" + entry.id}
-                    scrollAnchor={visible}
+                    scrollAnchor={entry === anchor}
                     className={visible ? "" : "hidden"}
                   >
                     {dateHeading}
@@ -323,10 +345,9 @@ export function ConversationThread({
                         onRetry={() => void c.loadRun(summary.root_run_id)}
                       />
                     ) : (
-                      <GenerationLoader
-                        role="status"
-                        label="正在读取对话…"
-                        tick={summary.accepted_revision}
+                      <ConversationPending
+                        label="正在读取对话"
+                        announce={summary.root_run_id === c.activeRunID}
                       />
                     )}
                   </MessageScrollerItem>
@@ -392,27 +413,30 @@ export function ConversationThread({
                   ? failedEvent.reason
                   : undefined;
               const episodeFailure =
-                state.status === "failed" && isProjectID(episode)
-                  ? s.events?.findLast((e) => e.event_type === "run.failed")
-                      ?.payload
+                failedEvent && isProjectID(episode)
+                  ? (failedEvent.code === "domain_contract_mismatch" ||
+                      failedEvent.code === "domain_dependency_unavailable") &&
+                    typeof failedEvent.reason === "string" &&
+                    /[\u3400-\u9fff]/.test(failedEvent.reason)
+                    ? failedEvent.reason
+                    : "整集分镜已中断，可返回工作室查看已完成的场次。"
+                  : undefined;
+              const failureCode =
+                state.failure?.code ??
+                ("error_code" in state ? state.error_code : undefined);
+              const failure =
+                state.status === "failed"
+                  ? (failureNotice(failureCode) ??
+                    issue?.description ??
+                    evidenceFailure ??
+                    episodeFailure)
                   : undefined;
               const previousFlow = readFlowNodes(s.manifest?.creation_flow);
               const skillLabels =
                 typeof domain?.title === "string"
                   ? [domain.title]
                   : runBuiltinSkillLabels(s.manifest, c.skills);
-              const interaction = s.events?.findLast(
-                (event) =>
-                  event.event_type === "interaction.requested" ||
-                  event.event_type === "interaction.resolved",
-              );
-              const questionID =
-                latest &&
-                state.status === "running" &&
-                interaction?.event_type === "interaction.requested" &&
-                typeof interaction.payload.interaction_id === "string"
-                  ? interaction.payload.interaction_id
-                  : null;
+              const questionID = latest ? pendingInteraction(s) : undefined;
               const unknownApproval = isApprovalOutcomeUnknown(state);
               const needsReconciliation =
                 state.status === "needs_reconciliation" ||
@@ -427,26 +451,20 @@ export function ConversationThread({
                 unknownApproval || needsReconciliation
                   ? "原任务提交结果待核对"
                   : latest && c.stopping
-                    ? "正在停止，等待执行回执"
+                    ? "正在停止"
                     : questionID
                       ? "等待回复"
                       : stopped
                         ? "已停止"
-                        : (runStatusLabels[state.status] ?? "正在同步状态");
-              const messages = [
-                ...new Map(
-                  run.messages
-                    .filter((p) => p.kind === "assistant")
-                    .map((p) => [p.message_id, p.message_id]),
-                ).keys(),
-              ].map((id) => ({
-                id,
-                text: run.messages
-                  .filter((p) => p.message_id === id && p.kind === "assistant")
-                  .sort((a, b) => a.part_index - b.part_index)
-                  .map((p) => p.content)
-                  .join(""),
-              }));
+                        : (failure ??
+                          runStatusLabels[state.status] ??
+                          "正在同步状态");
+              const {
+                messages,
+                rows: turnRows,
+                hasReply,
+                streaming,
+              } = conversationTurn(run);
               const completedPayload = s.events?.findLast(
                 (e) => e.event_type === "run.completed",
               )?.payload;
@@ -489,39 +507,41 @@ export function ConversationThread({
                       persistedScenePayload as Record<string, unknown>,
                     )
                   : undefined);
-              const streaming = !terminalStatuses.has(state.status)
-                ? run.streaming
-                : undefined;
-              const transcript = piTranscript(
-                s,
-                messages.length ? undefined : streaming,
+              const completed = state.status === "completed";
+              const noOutput =
+                completed &&
+                !hasReply &&
+                !run.messages.some((part) => part.kind === "operation") &&
+                !completedOperationIds.length &&
+                !state.production &&
+                !canvasScene &&
+                !episode &&
+                !memoryUpdates.length &&
+                !s.manifest?.character_turnaround;
+              const inlineRetry = completed && messages.length > 0;
+              const actionAvailable = Boolean(
+                questionID ||
+                (state.status === "waiting_approval" && state.proposal),
               );
-              // Keep later tool batches next to the follow-up that caused them.
-              const firstTools =
-                standalone && transcript[0]?.kind === "tools"
-                  ? transcript[0]
-                  : undefined;
-              const failedTools =
-                standalone && status === runStatusLabels.completed
-                  ? transcript.reduce(
-                      (count, item) =>
-                        count + (item.kind === "tools" ? item.failed : 0),
-                      0,
-                    )
-                  : 0;
               const retryAction =
                 !needsReconciliation &&
                 issue?.retry !== false &&
                 canRegenerateConversationRun(s) &&
                 s.input &&
                 !s.input.references_unavailable &&
-                state.failure?.code !== "conversation_reference_unavailable" &&
-                state.failure?.code !== "project_memory_changed" &&
-                state.failure?.code !== "project_evidence_changed" ? (
+                failureCode !== "conversation_reference_unavailable" &&
+                failureCode !== "project_memory_changed" &&
+                failureCode !== "project_evidence_changed" ? (
                   <Button
-                    variant="secondary"
-                    size="sm"
-                    className="pointer-coarse:min-h-11"
+                    variant={inlineRetry ? "ghost" : "secondary"}
+                    size={inlineRetry ? "icon-sm" : "sm"}
+                    aria-label="重新生成"
+                    title="重新生成"
+                    className={
+                      inlineRetry
+                        ? "max-md:size-11 pointer-coarse:size-11"
+                        : "pointer-coarse:min-h-11"
+                    }
                     disabled={
                       !writable ||
                       !c.canStartSubmission ||
@@ -529,21 +549,23 @@ export function ConversationThread({
                     }
                     onClick={() => void c.retry(s.root_run_id)}
                   >
-                    <RefreshCw data-icon="inline-start" />
-                    重新生成
+                    <RefreshCw
+                      data-icon={inlineRetry ? undefined : "inline-start"}
+                    />
+                    {!inlineRetry && "重新生成"}
                   </Button>
                 ) : null;
               return (
                 <Fragment key={s.root_run_id}>
                   <MessageScrollerItem
                     messageId={s.root_run_id}
-                    scrollAnchor
+                    scrollAnchor={entry === anchor}
                     className="flex flex-col"
                   >
                     {dateHeading}
                     <ChatPanelUserMessage
                       aria-label="用户消息"
-                      className="max-w-[90%] wrap-anywhere"
+                      className="max-w-[90%] text-sm leading-relaxed wrap-anywhere"
                     >
                       {previousFlow && c.creationFlow ? (
                         <Button
@@ -599,7 +621,8 @@ export function ConversationThread({
                               : "未记录输入文字")
                           : s.goal}
                       </p>
-                      {s.input?.references_unavailable ? (
+                      {s.input?.references_unavailable &&
+                      failureCode !== "conversation_reference_unavailable" ? (
                         <p className="mt-2 text-xs text-muted-foreground">
                           部分参考当前不可访问，原输入仍保留。
                         </p>
@@ -621,6 +644,7 @@ export function ConversationThread({
                   <MessageScrollerItem
                     messageId={`${s.root_run_id}/reply`}
                     aria-label={`${c.hasOlderRuns ? "已加载的" : ""}第${turn}轮回复`}
+                    className="mb-3 min-w-0"
                   >
                     <div
                       className={`flex min-w-0 flex-col text-sm wrap-break-word ${drama ? "gap-2" : "gap-3"}`}
@@ -635,59 +659,9 @@ export function ConversationThread({
                           加载本轮较早消息
                         </Button>
                       ) : null}
-                      <ConversationActivity
-                        standalone={standalone}
-                        completedTools={
-                          firstTools ? toolSummary(firstTools) : undefined
-                        }
-                        announce={latest}
-                        state={state}
-                        status={
-                          failedTools
-                            ? `回复完成 · ${failedTools} 次工具调用失败`
-                            : status
-                        }
-                        taskPlan={questionID ? undefined : taskPlan}
-                        streaming={questionID ? undefined : streaming}
-                        stopping={latest && c.stopping}
-                        waiting={
-                          Boolean(questionID) ||
-                          unknownApproval ||
-                          needsReconciliation
-                        }
-                        hasReply={Boolean(
-                          messages.length || streaming?.messages.length,
-                        )}
-                        episode={Boolean(drama && episode)}
-                        tick={s.events?.length ?? 0}
-                      />
                       {!evidenceFailure && <WebSources events={s.events} />}
-                      {drama &&
-                        state.status === "failed" &&
-                        !messages.length &&
-                        !episode &&
-                        !evidenceFailure &&
-                        !issue && (
-                          <p className="text-sm leading-6">
-                            {c.unresolved.length
-                              ? "这次请求还没有收到完整回执。请先查看状态，避免重复提交。"
-                              : "这次没有收到可展示的回答。可以修改问题后再发送。"}
-                          </p>
-                        )}
                       {isProjectID(episode) && (
                         <div className="flex flex-wrap items-center gap-2">
-                          {!issue && episodeFailure && (
-                            <p role="alert">
-                              {(episodeFailure.code ===
-                                "domain_contract_mismatch" ||
-                                episodeFailure.code ===
-                                  "domain_dependency_unavailable") &&
-                              typeof episodeFailure.reason === "string" &&
-                              /[\u3400-\u9fff]/.test(episodeFailure.reason)
-                                ? episodeFailure.reason
-                                : "本轮整集分镜已中断，可返回工作室核对已完成的场次。"}
-                            </p>
-                          )}
                           {sceneProgress &&
                             Number.isInteger(sceneProgress.scene) &&
                             Number.isInteger(sceneProgress.total) && (
@@ -754,25 +728,41 @@ export function ConversationThread({
                           ))}
                         </div>
                       )}
-                      {[
-                        ...transcript.slice(firstTools ? 1 : 0),
-                        ...messages.map((message, index) => ({
-                          kind: "reply" as const,
-                          message,
-                          index,
-                        })),
-                      ].map((item) => {
+                      {turnRows.map((item) => {
+                        if (item.kind === "activity")
+                          return (
+                            <ConversationActivity
+                              key={"activity/" + item.id}
+                              parts={item.parts}
+                              previous={!item.current}
+                              announce={latest}
+                              state={state}
+                              status={status}
+                              taskPlan={taskPlan}
+                              streaming={streaming}
+                              stopping={latest && c.stopping}
+                              waiting={
+                                Boolean(questionID) ||
+                                unknownApproval ||
+                                needsReconciliation
+                              }
+                              hasAction={actionAvailable}
+                              hasReply={hasReply}
+                              episode={Boolean(drama && episode)}
+                              decisions={item.decisions}
+                            />
+                          );
                         if (item.kind === "user")
                           return (
                             <ChatPanelUserMessage
-                              key={item.id}
+                              key={"input/" + item.id}
                               aria-label={
-                                item.mode === "steer" ? "纠偏消息" : "追问消息"
+                                item.mode === "steer" ? "调整本轮" : "追问消息"
                               }
-                              className="max-w-[90%] wrap-anywhere"
+                              className="max-w-[90%] text-sm leading-relaxed wrap-anywhere"
                             >
                               <span className="block text-xs text-muted-foreground">
-                                {item.mode === "steer" ? "纠偏" : "追问"} ·{" "}
+                                {item.mode === "steer" ? "调整本轮" : "追问"} ·{" "}
                                 {item.state === "included"
                                   ? "已纳入"
                                   : item.state === "queued"
@@ -786,170 +776,72 @@ export function ConversationThread({
                                   <Button
                                     size="sm"
                                     variant="ghost"
-                                    onClick={() =>
-                                      appendConversationDraft(c, item.text)
-                                    }
+                                    onClick={() => insertDraft(item.text)}
                                   >
                                     放入草稿
                                   </Button>
                                 )}
                             </ChatPanelUserMessage>
                           );
-                        if (item.kind === "tools")
+                        if (item.kind === "assistant")
                           return (
-                            <Marker key={item.id}>
-                              <MarkerContent>{toolSummary(item)}</MarkerContent>
-                            </Marker>
+                            <ConversationReply
+                              key={"reply-" + item.id}
+                              text={item.text}
+                              drama={drama}
+                              live={!!streaming}
+                            />
                           );
-                        const saved = item.kind === "reply";
-                        const message = saved ? item.message : item;
-                        const index = saved ? item.index : -1;
-                        const raw = message.text;
-                        const plain = drama ? readableReply(raw) : raw;
+                        const { message, index } = item;
+                        const last = index === messages.length - 1;
                         const allowDraft =
-                          saved &&
                           writable &&
                           latest &&
-                          state.status === "completed" &&
+                          completed &&
                           c.canStartSubmission &&
                           !s.history_incomplete &&
                           !completedPayload?.truncated;
                         return (
-                          <article
+                          <ConversationReply
                             key={"reply-" + message.id}
-                            className="group min-w-0"
-                            aria-live={
-                              !saved && streaming ? "polite" : undefined
+                            text={message.text}
+                            drama={drama}
+                            live={false}
+                            apply={
+                              drama && allowDraft ? insertDraft : undefined
                             }
-                          >
-                            {drama ? (
-                              <StudioReply
-                                text={raw}
-                                live={!saved && !!streaming}
-                                apply={allowDraft ? insertDraft : undefined}
-                                className="min-w-0 text-[15px] leading-6 wrap-anywhere [&_a]:text-primary [&_a]:underline [&_li]:my-1 [&_p]:my-2 [&_pre]:overflow-x-auto"
-                              />
-                            ) : (
-                              <MarkdownContent
-                                value={raw}
-                                className={
-                                  standalone
-                                    ? "min-w-0 text-sm leading-[1.375rem] wrap-anywhere"
-                                    : "min-w-0 text-[15px] leading-relaxed wrap-anywhere"
-                                }
-                              />
-                            )}
-                            {saved && (
-                              <>
-                                {completedPayload?.truncated === true &&
-                                  index === messages.length - 1 && (
-                                    <div className="mt-2 flex items-center gap-2 text-xs text-muted-foreground">
-                                      <span>
-                                        已达到本次输出上限，回复未完。
-                                      </span>
-                                      {writable && latest && !c.active && (
-                                        <Button
-                                          size="sm"
-                                          variant="outline"
-                                          onClick={() =>
-                                            appendConversationDraft(
-                                              c,
-                                              "从上次中断处继续。",
-                                            )
-                                          }
-                                        >
-                                          续写到草稿
-                                        </Button>
-                                      )}
-                                    </div>
-                                  )}
-                                {!drama &&
-                                index === messages.length - 1 &&
-                                terminalStatuses.has(state.status) ? (
-                                  <p className="mt-3 text-xs text-muted-foreground">
-                                    以上内容由 AI 生成
-                                  </p>
-                                ) : null}
-                                <footer className="mt-2 flex flex-wrap items-center gap-1">
-                                  {index === messages.length - 1 && retryAction}
-                                  {state.status === "completed" &&
-                                    replyAction?.(plain, s.input)}
-                                  <Button
-                                    variant="ghost"
-                                    size="icon-sm"
-                                    className="pointer-coarse:min-h-11"
-                                    aria-label="复制回复"
-                                    title="复制回复"
-                                    onClick={() => {
-                                      void navigator.clipboard
-                                        .writeText(plain)
-                                        .then(
-                                          () => setNotice("已复制回复"),
-                                          () =>
-                                            setNotice(
-                                              "复制未完成，请选择文字复制",
-                                            ),
-                                        );
-                                    }}
-                                  >
-                                    <Copy />
-                                  </Button>
-                                  <Button
-                                    title="引用"
-                                    aria-label="引用"
-                                    disabled={!canEditDraft}
-                                    className="max-md:size-11 pointer-coarse:size-11"
-                                    variant="ghost"
-                                    size="icon-sm"
-                                    onClick={(event) => {
-                                      quoteReply(
-                                        event.currentTarget,
-                                        s.root_run_id,
-                                        message.id,
-                                      );
-                                    }}
-                                  >
-                                    <Quote />
-                                  </Button>
-                                  {state.status === "completed" &&
-                                  plain.trim() &&
-                                  (onDraftProjectMemory || onUseReply) ? (
-                                    <DropdownMenu>
-                                      <DropdownMenuTrigger asChild>
-                                        <Button
-                                          variant="ghost"
-                                          size="icon-sm"
-                                          aria-label="更多回复操作"
-                                        >
-                                          <Ellipsis />
-                                        </Button>
-                                      </DropdownMenuTrigger>
-                                      <DropdownMenuContent align="start">
-                                        <DropdownMenuGroup>
-                                          {onUseReply && (
-                                            <DropdownMenuItem
-                                              onSelect={() => onUseReply(plain)}
-                                            >
-                                              {useReplyLabel}
-                                            </DropdownMenuItem>
-                                          )}
-                                          {onDraftProjectMemory && (
-                                            <DropdownMenuItem
-                                              onSelect={() =>
-                                                onDraftProjectMemory(plain)
-                                              }
-                                            >
-                                              草拟项目约定
-                                            </DropdownMenuItem>
-                                          )}
-                                        </DropdownMenuGroup>
-                                      </DropdownMenuContent>
-                                    </DropdownMenu>
-                                  ) : null}
-                                </footer>
-                              </>
-                            )}
-                          </article>
+                            actions={{
+                              onQuote: canEditDraft
+                                ? (button) =>
+                                    quoteReply(
+                                      button,
+                                      s.root_run_id,
+                                      message.id,
+                                    )
+                                : undefined,
+                              onUseReply: completed ? onUseReply : undefined,
+                              onDraftProjectMemory: completed
+                                ? onDraftProjectMemory
+                                : undefined,
+                              useReplyLabel,
+                              custom:
+                                completed && replyAction
+                                  ? (plain) => replyAction(plain, s.input)
+                                  : undefined,
+                              retry: last && retryAction,
+                              truncated:
+                                last && completedPayload?.truncated === true,
+                              onContinue:
+                                writable && latest && !c.active
+                                  ? () => insertDraft("从上次中断处继续。")
+                                  : undefined,
+                              showAttribution:
+                                !drama &&
+                                !panelAttribution &&
+                                last &&
+                                terminalStatuses.has(state.status),
+                            }}
+                          />
                         );
                       })}
                       <ConversationResults
@@ -1046,7 +938,7 @@ export function ConversationThread({
                                       node,
                                     ),
                                   );
-                                  onQuoteSelected?.();
+                                  onFocusComposer?.();
                                 }
                               : undefined
                           }
@@ -1077,50 +969,48 @@ export function ConversationThread({
                           </Card>
                         )
                       )}
-                      {questionID ? (
-                        <RunInteractionCard
-                          key={`${projectID}/${s.session_id}/${s.root_run_id}/${questionID}`}
-                          projectID={projectID}
-                          sessionID={s.session_id}
-                          runID={s.root_run_id}
-                          interactionID={questionID}
-                          flow={previousFlow}
-                          disabled={
-                            !writable || c.stopping || !s.execution_available
-                          }
-                          reload={c.loadRun}
-                        />
-                      ) : interaction?.event_type === "interaction.resolved" ? (
-                        <p
-                          role="status"
-                          className="text-sm text-muted-foreground"
-                        >
-                          {interactionNotice(interaction.payload.action)}
-                        </p>
-                      ) : null}
-                      {state.status === "waiting_approval" && state.proposal ? (
+                      {actionAvailable && (
                         <div
-                          ref={latest ? approvalRef : undefined}
+                          ref={latest ? actionRef : undefined}
                           tabIndex={-1}
                           className="min-w-0 scroll-my-4"
                         >
-                          <CreationApproval
-                            key={`${projectID}/${state.proposal.proposal_id}/${state.proposal.candidate_hash}`}
-                            canvasID={
-                              writable &&
-                              latest &&
-                              c.session?.id === s.session_id &&
-                              c.session.project_id === projectID
-                                ? c.session.canvas_id
-                                : undefined
-                            }
-                            proposal={state.proposal}
-                            projectID={projectID}
-                            disabled={!writable || !latest || c.stopping}
-                            command={c.command}
-                          />
+                          {questionID ? (
+                            <RunInteractionCard
+                              key={`${projectID}/${s.session_id}/${s.root_run_id}/${questionID}`}
+                              projectID={projectID}
+                              sessionID={s.session_id}
+                              runID={s.root_run_id}
+                              interactionID={questionID}
+                              flow={previousFlow}
+                              disabled={
+                                !writable ||
+                                c.stopping ||
+                                !s.execution_available
+                              }
+                              reload={c.loadRun}
+                            />
+                          ) : null}
+                          {state.status === "waiting_approval" &&
+                          state.proposal ? (
+                            <CreationApproval
+                              key={`${projectID}/${state.proposal.proposal_id}/${state.proposal.candidate_hash}`}
+                              proposal={state.proposal}
+                              canvasID={
+                                writable &&
+                                latest &&
+                                c.session?.id === s.session_id &&
+                                c.session.project_id === projectID
+                                  ? c.session.canvas_id
+                                  : undefined
+                              }
+                              projectID={projectID}
+                              disabled={!writable || !latest || c.stopping}
+                              command={c.command}
+                            />
+                          ) : null}
                         </div>
-                      ) : null}
+                      )}
                       {state.status === "paused" && latest ? (
                         <Button
                           variant="outline"
@@ -1134,12 +1024,10 @@ export function ConversationThread({
                       ) : null}
                       {unknownApproval ? (
                         <div className="space-y-2">
-                          <p className="text-sm text-muted-foreground">
-                            生成任务可能已提交，可刷新原任务或在任务列表中查看。
-                          </p>
                           <Button
                             variant="outline"
                             size="sm"
+                            aria-description="生成任务可能已提交，可刷新原任务或在任务列表中查看。"
                             onClick={() => void c.loadRun(s.root_run_id)}
                           >
                             刷新原任务
@@ -1161,54 +1049,20 @@ export function ConversationThread({
                           {drama ? "暂停并核对任务" : "暂停以核对原任务"}
                         </Button>
                       ) : null}
+                      {noOutput && (
+                        <p
+                          role={latest ? "status" : undefined}
+                          className="text-sm text-muted-foreground"
+                        >
+                          本轮没有可展示的回复
+                        </p>
+                      )}
                       {!messages.length && retryAction && (
                         <footer>{retryAction}</footer>
-                      )}
-                      {issue && (
-                        <p
-                          role="status"
-                          className="text-sm text-muted-foreground"
-                        >
-                          {issue.description}
-                        </p>
-                      )}
-                      {evidenceFailure && (
-                        <p
-                          role="status"
-                          className="text-sm text-muted-foreground"
-                        >
-                          {evidenceFailure}
-                        </p>
                       )}
                       {s.history_incomplete ? (
                         <p className="text-xs text-muted-foreground">
                           此旧记录可能缺少早期消息，当前仅显示保留的公开内容。
-                        </p>
-                      ) : null}
-                      {state.failure?.code ===
-                      "conversation_reference_unavailable" ? (
-                        <p className="text-sm text-muted-foreground">
-                          历史参考当前不可访问，创作已停止。请核对权限，或新建对话继续。
-                        </p>
-                      ) : null}
-                      {state.failure?.code === "agent_budget_exceeded" && (
-                        <p className="text-sm text-muted-foreground">
-                          未提交生成，请核对报价后重试。
-                        </p>
-                      )}
-                      {state.failure?.code === "operation_not_admitted" && (
-                        <p className="text-sm text-muted-foreground">
-                          当前生成服务容量不足，本次清单未派单、未扣费。请稍后重新报价。
-                        </p>
-                      )}
-                      {state.failure?.code === "project_memory_changed" ? (
-                        <p className="text-sm text-muted-foreground">
-                          项目约定已变更。请新建会话，按当前约定继续创作。
-                        </p>
-                      ) : null}
-                      {state.failure?.code === "project_evidence_changed" ? (
-                        <p className="text-sm text-muted-foreground">
-                          {evidenceChangedMessage}
                         </p>
                       ) : null}
                       {!s.execution_available ? (
@@ -1221,12 +1075,14 @@ export function ConversationThread({
                 </Fragment>
               );
             })}
+            {c.phase === "submitting" && (
+              <MessageScrollerItem messageId="pending-submission" scrollAnchor>
+                <ConversationPending label="正在发送" />
+              </MessageScrollerItem>
+            )}
           </MessageScrollerContent>
         </MessageScrollerViewport>
         <MessageScrollerButton className="pointer-coarse:size-11" />
-        <span role="status" className="sr-only">
-          {notice}
-        </span>
       </MessageScroller>
     </MessageScrollerProvider>
   );

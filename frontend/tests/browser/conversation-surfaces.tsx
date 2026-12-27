@@ -158,6 +158,7 @@ export function ConversationSurface() {
             state={{ status: "waiting_approval", execution_revision: 1 }}
             status="等待确认"
             waiting
+            hasAction
             taskPlan={{
               plan_id: "plan",
               version: 1,
@@ -173,7 +174,6 @@ export function ConversationSurface() {
             stopping={false}
             hasReply={false}
             episode={false}
-            tick={0}
           />
           <RunInteractionCard
             projectID={pid}

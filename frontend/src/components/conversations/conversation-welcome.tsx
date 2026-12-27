@@ -7,7 +7,6 @@ import {
   EmptyStateGreeting,
 } from "@/components/ui/assistant-ui/elements/empty-state";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import {
   Card,
   CardAction,
@@ -36,14 +35,14 @@ import styles from "./conversation-welcome.module.css";
 function ExampleCard({
   example,
   skillDescription,
-  category,
+  agent,
   selected,
   disabled,
   onApply,
 }: {
   example: ConversationExample;
   skillDescription?: string;
-  category?: string;
+  agent: boolean;
   selected?: boolean;
   disabled: boolean;
   onApply: () => void;
@@ -54,9 +53,13 @@ function ExampleCard({
     <Dialog>
       <Card
         size="sm"
-        className="relative h-full gap-0 overflow-visible pt-0 ring-0"
+        className={
+          agent
+            ? "relative h-full gap-0 overflow-visible py-0 ring-0"
+            : "relative h-full gap-0 overflow-visible pt-0 ring-0"
+        }
       >
-        <div className={styles.cover}>
+        <div className={styles.cover} data-agent-example={agent || undefined}>
           <DialogTrigger asChild>
             <Button
               type="button"
@@ -71,15 +74,10 @@ function ExampleCard({
           </DialogTrigger>
           <CardHeader className={styles.caption}>
             <div className="min-w-0">
-              {category && (
-                <Badge
-                  variant="secondary"
-                  className="mb-1 max-w-full rounded-md px-1.5 text-xs"
-                >
-                  {category}
-                </Badge>
-              )}
-              <CardTitle className="truncate text-sm leading-5">
+              <CardTitle
+                className="truncate text-sm leading-5"
+                title={example.name}
+              >
                 {example.name}
               </CardTitle>
             </div>
@@ -91,6 +89,13 @@ function ExampleCard({
                 size="sm"
                 disabled={disabled}
                 aria-pressed={selected}
+                aria-description={
+                  agent
+                    ? selected === undefined
+                      ? "填入示例提示词"
+                      : "选用技能"
+                    : undefined
+                }
                 aria-label={`${action}：${example.name}`}
                 onClick={onApply}
               >
@@ -102,11 +107,13 @@ function ExampleCard({
             </CardAction>
           </CardHeader>
         </div>
-        <CardContent className="pt-3 pb-1">
-          <CardDescription className="line-clamp-2 min-h-10 text-xs leading-5 wrap-anywhere">
-            {skillDescription || example.description}
-          </CardDescription>
-        </CardContent>
+        {!agent && (
+          <CardContent className="pt-3 pb-1">
+            <CardDescription className="line-clamp-2 min-h-10 text-xs leading-5 wrap-anywhere">
+              {skillDescription || example.description}
+            </CardDescription>
+          </CardContent>
+        )}
       </Card>
       <DialogContent
         className="max-h-[85dvh] overflow-y-auto sm:max-w-lg"
@@ -196,13 +203,7 @@ export function ConversationWelcome({
                     <li key={example.name} className="min-w-0">
                       <ExampleCard
                         example={example}
-                        category={
-                          mode === "agent"
-                            ? skill
-                              ? "热门技能"
-                              : "创作灵感"
-                            : undefined
-                        }
+                        agent={mode === "agent"}
                         skillDescription={skill?.description?.trim()}
                         selected={skill ? Boolean(chosen) : undefined}
                         disabled={disabled}

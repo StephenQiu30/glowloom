@@ -10,6 +10,7 @@ import { createReadStream, readFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { randomUUID, createHash } from "node:crypto";
 import react from "@vitejs/plugin-react";
+import { conversationJourney } from "./conversation-journey";
 const pid = "11111111-1111-4111-8111-111111111114",
   sid = "11111111-1111-4111-8111-111111111115";
 type Run = {
@@ -34,6 +35,7 @@ let revision = 0,
   stops = 0,
   control: Record<string, unknown> = {};
 const runs: Run[] = [];
+const journeys = new WeakMap<Run, ReturnType<typeof conversationJourney>>();
 let feedbackMode = "normal";
 const feedbackRequests: string[] = [];
 let feedbackReads = 0;
@@ -111,7 +113,8 @@ const quoted = new Map<
 let mixed: Run | undefined;
 let acceptedAt = "";
 async function handle(req: IncomingMessage, res: ServerResponse) {
-  const url = new URL(req.url!, "http://fixture"),
+  const origin = `http://127.0.0.1:${req.socket.localPort}`;
+  const url = new URL(req.url!, origin),
     route = url.pathname;
   let body: Record<string, unknown> = {};
   if (req.method === "POST" || req.method === "PUT") {
@@ -138,6 +141,17 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
       ...(sessionCanvasID ? { canvas_id: sessionCanvasID } : {}),
       ...(latest ? { run: latest } : {}),
     };
+  if (route === "/api/fixture/conversation-phase" && req.method === "POST") {
+    const accepted = latest && journeys.get(latest)?.step(String(body.phase));
+    return reply({ accepted: !!accepted }, accepted ? 200 : 409);
+  }
+  if (run && (route.endsWith("/inputs") || route.endsWith("/interaction"))) {
+    const journey = journeys.get(run);
+    const result = route.endsWith("/inputs")
+      ? journey?.input(body)
+      : journey?.interaction(req.method === "POST" ? body : undefined);
+    return reply(result ?? {}, result ? 200 : 409);
+  }
   if (route === "/api/creation-context")
     return reply({
       id: pid,
@@ -331,7 +345,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
         job_id: id,
         revision: job.revision,
         sha256: job.sha256,
-        url: `http://127.0.0.1:5198/api/fixture/export-bytes/${id}`,
+        url: `${origin}/api/fixture/export-bytes/${id}`,
         expires_at: new Date(Date.now() + 60000).toISOString(),
         ...(id === videoExport
           ? {
@@ -540,7 +554,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
       );
     return valid ? reply({}) : reply({ code: "reference_unavailable" }, 403);
   }
-  if (mixed && route === "/api/me/preferences")
+  if (route === "/api/me/preferences")
     return reply({ prompt_suffix: "", revision: "1", theme: "system" });
   // Only emulate draft persistence and a fresh quote. No confirmation or provider endpoint.
   if (mixed && route.startsWith(`/api/projects/${pid}/prompt-drafts`)) {
@@ -585,11 +599,17 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     }
     return reply({}, 404);
   }
-  if (mixed && route === `/api/projects/${pid}/prompt-submissions/current`) {
+  if (route === `/api/projects/${pid}/prompt-submissions/current`) {
     return reply(
       quoted.get(url.searchParams.get("draft_id") ?? "") ?? { epoch: 0 },
     );
   }
+  if (
+    req.method === "POST" &&
+    route === `/api/projects/${pid}/generation-estimate` &&
+    (body.draft as { mode?: string } | undefined)?.mode === "text_to_text"
+  )
+    return reply({ credits: "2", kind: "estimate" });
   if (mixed && route === `/api/projects/${pid}/generation-estimate`) {
     return reply({
       credits: "1",
@@ -721,7 +741,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     }
     if (req.method !== "POST")
       return reply({
-        ...(mixed && url.searchParams.get("include_operations") === "true"
+        ...(url.searchParams.get("include_operations") === "true"
           ? {
               timeline: runs.flatMap((r) => [
                 {
@@ -799,6 +819,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
       },
     };
     runs.push(next);
+    journeys.set(next, conversationJourney(next));
     control = { authorization_revision: 1 };
     return reply({
       root_run_id: rid,
@@ -851,6 +872,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
   }
   if (route.endsWith("/events")) {
     res.writeHead(200, { "Content-Type": "text/event-stream" });
+    if (run) journeys.get(run)?.watch(res);
     res.write(": fixture\n\n");
     return;
   }
@@ -884,8 +906,8 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
       },
       url:
         asset === mixedAsset
-          ? "http://127.0.0.1:5198/design/reference/amber-perfume.png"
-          : "http://127.0.0.1:5198/fixture-image.svg",
+          ? `${origin}/design/reference/amber-perfume.png`
+          : `${origin}/fixture-image.svg`,
       expires_at: new Date(Date.now() + 60000).toISOString(),
     });
   }
