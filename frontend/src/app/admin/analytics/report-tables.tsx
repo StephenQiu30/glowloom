@@ -1,4 +1,5 @@
 "use client";
+import { logHref } from "./log-href";
 import { PageActionToolbar } from "@/components/layout/page-toolbar";
 import { useState, type ReactNode } from "react";
 import Link from "next/link";
@@ -119,7 +120,7 @@ export function ReportTable({
   const data = rows.map((cells, id) => ({ id, cells }));
   const page = useListPage(data);
   return (
-    <div className="grid min-w-0 gap-3 [&_[data-slot=table]_a]:underline [&_[data-slot=table]_a]:underline-offset-[3px] [&_a]:wrap-anywhere [&_code]:wrap-anywhere">
+    <div className="grid min-w-0 gap-3 [&_a]:wrap-anywhere [&_code]:wrap-anywhere">
       <DataTable<(typeof data)[number]>
         label={label}
         data={paginated ? data : page.rows}
@@ -165,9 +166,7 @@ export function Overview({ r, href }: { r: Report; href: Href }) {
             <Card size="sm" className="h-full">
               <CardHeader>
                 <CardDescription>{labels[key]}</CardDescription>
-                <CardTitle className="font-semibold tabular-nums group-data-[size=sm]/card:text-2xl">
-                  {value}
-                </CardTitle>
+                <CardTitle>{value}</CardTitle>
               </CardHeader>
               <CardContent className="flex flex-wrap items-center gap-1.5 tabular-nums">
                 <span className="text-xs text-muted-foreground">
@@ -190,7 +189,7 @@ export function Overview({ r, href }: { r: Report; href: Href }) {
             <Link
               key={key}
               aria-label={labels[key] + "，查看明细"}
-              className="min-w-0 rounded-xl"
+              className="min-w-0"
               href={href({
                 metric: key,
                 period: "current",
@@ -788,19 +787,8 @@ export function Receipts({ r, href }: { r: Report; href: Href }) {
     if (statusFilter !== "all" && x.status !== statusFilter) return false;
     return true;
   });
-  const log = (x: API.DataCenterFact) => {
-    const at = new Date(x.at ?? "").getTime(),
-      now = Date.parse(r.server_time ?? ""),
-      min = now - 7 * 86400000;
-    if (!x.task || at < min || at > now) return null;
-    const q = new URLSearchParams({
-      lookup: x.task,
-      environment: r.environment ?? "",
-      from: new Date(Math.max(min + 1000, at - 600000)).toISOString(),
-      to: new Date(Math.min(now, at + 3600000)).toISOString(),
-    });
-    return "/admin/logs?" + q;
-  };
+  const log = (x: API.DataCenterFact) =>
+    logHref(x.task, x.at, r.server_time, r.environment);
   return (
     <Panel
       title="来源凭据"

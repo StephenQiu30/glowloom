@@ -504,11 +504,7 @@ export function MemberDirectory({
         }
       >
         {admin && (
-          <PageToolPanel
-            label="导出成员"
-            icon={Download}
-            inlineWithoutHeader={false}
-          >
+          <PageToolPanel label="导出成员" icon={Download}>
             <DirectoryTools
               key={`${team.id}:${JSON.stringify(filter)}`}
               teamID={team.id}

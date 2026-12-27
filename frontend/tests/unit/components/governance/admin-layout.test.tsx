@@ -38,7 +38,10 @@ it("关闭筛选保留草稿，提交后可恢复默认", () => {
   fireEvent.change(screen.getByLabelText("名称"), {
     target: { value: "  模型一  " },
   });
-  fireEvent.click(screen.getByRole("button", { name: "Close" }));
+  const panel = screen.getByRole("dialog", { name: "筛选条件" });
+  expect(panel.getAttribute("data-slot")).toBe("popover-content");
+  expect(document.querySelector('[data-slot="sheet-overlay"]')).toBeNull();
+  fireEvent.keyDown(panel, { key: "Escape" });
   fireEvent.click(trigger);
   expect(screen.getByLabelText("名称")).toHaveProperty("value", "  模型一  ");
   fireEvent.click(

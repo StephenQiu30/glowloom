@@ -8,7 +8,10 @@ import {
   type ReactNode,
 } from "react";
 import useSWR from "swr";
-import { useOptionalSession } from "@/components/auth/session";
+import {
+  useOptionalSession,
+  useOptionalSessionStatus,
+} from "@/components/auth/session";
 import {
   getNotificationSummary,
   getNotificationDisplay,
@@ -57,6 +60,8 @@ function NotificationSession({
   signedIn: boolean;
   children: ReactNode;
 }) {
+  // Restoring the session replaces the request context and cancels early reads.
+  const resolving = useOptionalSessionStatus()?.resolving;
   const [written, setWritten] = useState<NotificationSummary>();
   const [pending, setPending] = useState(false);
   const [readError, setReadError] = useState(false);
@@ -87,7 +92,7 @@ function NotificationSession({
     },
   );
   const display = useSWR(
-    ["notification-display", identity],
+    resolving ? null : ["notification-display", identity],
     async () => {
       const value = await (signedIn
         ? getNotificationDisplay()
@@ -162,6 +167,7 @@ function NotificationSession({
     void refresh().catch(() => {});
   });
   useEffect(() => {
+    if (resolving) return;
     // Scope cancellation also cancels these account-wide requests. Retry only
     // after the request layer has installed its next scope controller.
     let scopeTimer: ReturnType<typeof setTimeout>;
@@ -178,7 +184,7 @@ function NotificationSession({
       clearTimeout(scopeTimer);
       clearInterval(interval);
     };
-  }, []);
+  }, [resolving]);
   async function readAll() {
     if (
       flight.current ||

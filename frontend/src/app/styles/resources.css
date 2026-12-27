@@ -92,15 +92,6 @@
   }
 }
 
-@container card-header (width < 25rem) {
-  .personal-credit-activity [data-slot="card-action"] {
-    grid-column: 1 / -1;
-    grid-row: 2;
-    justify-self: start;
-    margin-block-start: var(--spacing);
-  }
-}
-
 /* Shared resource collection geometry, including selection and empty states. */
 .product-page .workspace-content-state.studio-projects-empty {
   flex: none;

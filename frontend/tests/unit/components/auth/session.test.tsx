@@ -67,6 +67,36 @@ function render(ui: ReactNode, options?: RenderOptions) {
 const router = { replace: mockFn() };
 const navigation = { pathname: "/" };
 
+it("首次 pageshow 不打断会话读取，从往返缓存恢复时重新确认身份", async () => {
+  mockedFunction(request).mockReturnValue(new Promise(() => {}));
+  render(
+    <SessionProvider>
+      <span />
+    </SessionProvider>,
+  );
+  const reads = () =>
+    mockedFunction(request).mock.calls.filter(
+      ([url]) => url === "/api/session",
+    );
+  await waitFor(() => expect(reads()).toHaveLength(1));
+  const signal = reads()[0][1]?.signal;
+  await act(async () => {
+    window.dispatchEvent(
+      new PageTransitionEvent("pageshow", { persisted: false }),
+    );
+  });
+  expect(signal?.aborted).toBe(false);
+  expect(reads()).toHaveLength(1);
+
+  await act(async () => {
+    window.dispatchEvent(
+      new PageTransitionEvent("pageshow", { persisted: true }),
+    );
+  });
+  await waitFor(() => expect(reads()).toHaveLength(2));
+  expect(signal?.aborted).toBe(true);
+});
+
 it("guest canvas redirect retains the full canvas location for login recovery", async () => {
   const destination =
     "/canvas?project_id=project&canvas_id=canvas&scope_id=scope";

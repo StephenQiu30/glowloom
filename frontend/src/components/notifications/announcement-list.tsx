@@ -10,14 +10,7 @@ import { isPlatformAdmin } from "@/components/auth/platform-role";
 import { SelectionToolbar } from "@/components/governance/admin-layout";
 import { usePageSelection } from "@/components/governance/use-page-selection";
 import { IconAction } from "@/components/ui/icon-action";
-import {
-  Search,
-  SlidersHorizontal,
-  Plus,
-  Eye,
-  Pencil,
-  FunnelX,
-} from "lucide-react";
+import { Search, Plus, Eye, Pencil, FunnelX } from "lucide-react";
 
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { ListPagination } from "@/components/layout/list-pagination";
@@ -30,14 +23,7 @@ import { PageLayout } from "@/components/layout/page-layout";
 import { ContentState } from "@/components/layout/content-state";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import {
-  Sheet,
-  SheetHeader,
-  SheetTitle,
-  SheetFooter,
-  SheetContent,
-} from "@/components/ui/sheet";
-
+import { FilterPopover } from "@/components/layout/filter-popover";
 import { FieldGroup } from "@/components/ui/field";
 import {
   NotificationSelect,
@@ -72,7 +58,11 @@ export function AnnouncementList() {
   const [keyword, setKeyword] = useState("");
   const [filters, setFilters] = useState(initialFilters);
   const [draft, setDraft] = useState(initialFilters);
-  const [filterOpen, setFilterOpen] = useState(false);
+  const appliedCount = Object.entries(filters).filter(
+    ([key, value]) =>
+      key !== "status" &&
+      value !== initialFilters[key as keyof typeof initialFilters],
+  ).length;
   const [editing, setEditing] = useState<{
     actorID: string;
     item?: Announcement;
@@ -180,22 +170,74 @@ export function AnnouncementList() {
                 />
               </form>
               <ButtonGroup aria-label="筛选操作">
-                <IconAction
+                <FilterPopover
                   label="筛选"
-                  variant="outline"
-                  icon={SlidersHorizontal}
-                  onClick={() => {
-                    setDraft(filters);
-                    setFilterOpen(true);
-                  }}
-                />
+                  className="sm:w-lg"
+                  count={appliedCount}
+                  onOpen={() => setDraft(filters)}
+                >
+                  {(close) => (
+                    <form
+                      className="flex flex-col gap-3"
+                      onSubmit={(event) => {
+                        event.preventDefault();
+                        setFilters((current) => ({
+                          ...draft,
+                          status: current.status,
+                        }));
+                        setCursors([undefined]);
+                        close();
+                      }}
+                    >
+                      <FieldGroup className="grid gap-3 sm:grid-cols-2">
+                        <NotificationSelect
+                          label="展示位置"
+                          value={draft.placement}
+                          onChange={(value) =>
+                            setDraft((current) => ({
+                              ...current,
+                              placement: value,
+                            }))
+                          }
+                          options={[["all", "全部位置"], ...positionOptions]}
+                        />
+                        <NotificationSelect
+                          label="接收范围"
+                          value={draft.audience}
+                          onChange={(value) =>
+                            setDraft((current) => ({
+                              ...current,
+                              audience: value,
+                            }))
+                          }
+                          options={[["all", "全部范围"], ...audienceOptions]}
+                        />
+                        <NotificationDateField
+                          label="生效开始日期"
+                          value={draft.from}
+                          onChange={(value) =>
+                            setDraft((current) => ({ ...current, from: value }))
+                          }
+                        />
+                        <NotificationDateField
+                          label="生效结束日期"
+                          value={draft.to}
+                          onChange={(value) =>
+                            setDraft((current) => ({ ...current, to: value }))
+                          }
+                        />
+                      </FieldGroup>
+
+                      <Button type="submit" className="self-end">
+                        应用筛选
+                      </Button>
+                    </form>
+                  )}
+                </FilterPopover>
                 {query ||
                 keyword ||
-                Object.entries(filters).some(
-                  ([key, value]) =>
-                    value !==
-                    initialFilters[key as keyof typeof initialFilters],
-                ) ? (
+                filters.status !== initialFilters.status ||
+                appliedCount > 0 ? (
                   <IconAction
                     label="重置筛选"
                     variant="outline"
@@ -346,62 +388,6 @@ export function AnnouncementList() {
               }}
             />
           )}
-        <Sheet open={filterOpen} onOpenChange={setFilterOpen}>
-          <SheetContent
-            className="notification-surface w-full overflow-y-auto data-[side=right]:w-full [&_[data-slot=sheet-close]]:size-11"
-            aria-describedby={undefined}
-          >
-            <SheetHeader>
-              <SheetTitle>筛选通知</SheetTitle>
-            </SheetHeader>
-            <FieldGroup className="px-4">
-              <NotificationSelect
-                label="展示位置"
-                value={draft.placement}
-                onChange={(value) =>
-                  setDraft((current) => ({ ...current, placement: value }))
-                }
-                options={[["all", "全部位置"], ...positionOptions]}
-              />
-              <NotificationSelect
-                label="接收范围"
-                value={draft.audience}
-                onChange={(value) =>
-                  setDraft((current) => ({ ...current, audience: value }))
-                }
-                options={[["all", "全部范围"], ...audienceOptions]}
-              />
-              <NotificationDateField
-                label="生效开始日期"
-                value={draft.from}
-                onChange={(value) =>
-                  setDraft((current) => ({ ...current, from: value }))
-                }
-              />
-              <NotificationDateField
-                label="生效结束日期"
-                value={draft.to}
-                onChange={(value) =>
-                  setDraft((current) => ({ ...current, to: value }))
-                }
-              />
-            </FieldGroup>
-            <SheetFooter>
-              <Button
-                onClick={() => {
-                  setFilters((current) => ({
-                    ...draft,
-                    status: current.status,
-                  }));
-                  setCursors([undefined]);
-                  setFilterOpen(false);
-                }}
-              >
-                应用筛选
-              </Button>
-            </SheetFooter>
-          </SheetContent>
-        </Sheet>
       </div>
     </PageLayout>
   );

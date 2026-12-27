@@ -363,10 +363,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       if (document.visibilityState === "hidden") clearTimeout(timer);
       else foreground();
     };
+    const pageShow = (event: PageTransitionEvent) => {
+      // Mount already started the session read. Only a cached page skips mount.
+      if (event.persisted) foreground();
+    };
     const offline = () => clearTimeout(timer);
     schedule();
     document.addEventListener("visibilitychange", visibility);
-    window.addEventListener("pageshow", foreground);
+    window.addEventListener("pageshow", pageShow);
     window.addEventListener("online", foreground);
     window.addEventListener("offline", offline);
     window.addEventListener("focus", foreground);
@@ -389,7 +393,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       active = false;
       clearTimeout(timer);
       document.removeEventListener("visibilitychange", visibility);
-      window.removeEventListener("pageshow", foreground);
+      window.removeEventListener("pageshow", pageShow);
       window.removeEventListener("online", foreground);
       window.removeEventListener("offline", offline);
       window.removeEventListener("focus", foreground);

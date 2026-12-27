@@ -135,7 +135,7 @@ it("仅向平台管理员提供管理入口", async () => {
     ["AI 网关", "/admin/models"],
     ["平台账务", "/admin/billing"],
     ["通知管理", "/admin/notifications"],
-    ["数据分析中心", "/admin/analytics"],
+    ["数据中心", "/admin/analytics"],
     ["Agent 治理", "/admin/agent-governance"],
     ["日志与诊断", "/admin/logs"],
   ]);

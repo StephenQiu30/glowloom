@@ -1303,6 +1303,12 @@ declare namespace API {
     pid: string;
   };
 
+  type ConsumptionCell = {
+    day?: string;
+    events?: number;
+    spent?: string;
+  };
+
   type ContainerConfig = {
     background?: "none" | "cyan" | "blue" | "purple" | "orange" | "yellow";
     kind?: "group" | "stack";
@@ -5775,6 +5781,28 @@ declare namespace API {
     version_no?: number;
   };
 
+  type MonitoringReport = {
+    actor_name?: string;
+    as_of?: string;
+    cells?: ConsumptionCell[];
+    dropped?: number;
+    environment?: string;
+    events?: UsageEvent[];
+    finance?: boolean;
+    first_sample?: string;
+    from?: string;
+    last_sample?: string;
+    more?: boolean;
+    peak_qps?: number;
+    previous?: UsageMetrics;
+    publication?: string;
+    queued?: number;
+    rows?: UsageMetrics[];
+    to?: string;
+    total?: UsageMetrics;
+    trend?: UsageMetrics[];
+  };
+
   type moveProjectToFolderParams = {
     /** 项目UUID */
     pid: string;
@@ -6062,6 +6090,14 @@ declare namespace API {
     current_org_id?: string;
     entries?: Summary[];
     next_cursor?: string;
+  };
+
+  type PageSignal = {
+    device: string;
+    id: string;
+    kind: string;
+    screen: string;
+    value?: number;
   };
 
   type Paragraph = {
@@ -7297,6 +7333,41 @@ declare namespace API {
   type readMediaExportLaunchParams = {
     /** Opaque short-lived export capability */
     token: string;
+  };
+
+  type readMonitoringParams = {
+    /** Grouping */
+    group?: string;
+    /** Fact family */
+    domain?: string;
+    /** Calendar days */
+    days?: number;
+    /** Last day in Shanghai */
+    to?: string;
+    /** Actor UUID */
+    actor?: string;
+    /** Payer UUID */
+    scope?: string;
+    /** Project UUID */
+    project?: string;
+    /** Request UUID */
+    request?: string;
+    /** Screen code */
+    screen?: string;
+    /** Device category */
+    device?: string;
+    /** Method and route template */
+    endpoint?: string;
+    /** Model name */
+    model?: string;
+    /** Shanghai calendar year for daily credit consumption */
+    year?: number;
+    /** Find a group */
+    search?: string;
+    /** Ranking metric */
+    sort?: string;
+    /** Zero based page */
+    page?: number;
   };
 
   type ReadNotificationInput = {
@@ -9871,6 +9942,80 @@ declare namespace API {
     /** provider_usage | missing | reconciliation | not_charged */
     source?: string;
     total_tokens?: number;
+  };
+
+  type UsageEvent = {
+    actor?: string;
+    at?: string;
+    attempts?: number;
+    elapsed?: number;
+    endpoint?: string;
+    id?: string;
+    kind?: string;
+    model?: string;
+    project?: string;
+    request?: string;
+    scope?: string;
+    screen?: string;
+    spent?: string;
+    state?: string;
+    status?: number;
+  };
+
+  type UsageMetrics = {
+    affected?: number;
+    attempts?: number;
+    cached_tokens?: number;
+    calls?: number;
+    client_errors?: number;
+    cls?: number;
+    cls_samples?: number;
+    completed?: number;
+    creators?: number;
+    error_p95?: number;
+    failed?: number;
+    http_success?: number;
+    images?: number;
+    inp?: number;
+    inp_samples?: number;
+    input_tokens?: number;
+    js_error_users?: number;
+    js_errors?: number;
+    key?: string;
+    last?: string;
+    lcp?: number;
+    lcp_samples?: number;
+    limited?: number;
+    model_p50?: number;
+    model_p95?: number;
+    model_p99?: number;
+    model_success?: number;
+    name?: string;
+    new_users?: number;
+    output_tokens?: number;
+    p50?: number;
+    p95?: number;
+    p99?: number;
+    payers?: number;
+    pending?: number;
+    requests?: number;
+    retries?: number;
+    samples?: number;
+    sent?: number;
+    server_errors?: number;
+    settlements?: number;
+    spent?: string;
+    success?: number;
+    success_p95?: number;
+    tasks?: number;
+    timeouts?: number;
+    ttft?: number;
+    unknown?: number;
+    unknown_actors?: number;
+    users?: number;
+    video_ms?: number;
+    views?: number;
+    visitors?: number;
   };
 
   type UserCommandReceipt = {

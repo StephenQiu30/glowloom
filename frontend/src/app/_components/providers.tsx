@@ -1,5 +1,6 @@
 "use client";
 
+import { PageActivity } from "./page-activity";
 import { WalletSubscription } from "@/components/billing/wallet-subscription";
 import { ConversationProvider } from "@/components/conversations/conversation-context";
 import { ApplicationLayout } from "@/components/layout/application-layout";
@@ -27,6 +28,7 @@ export function Providers({
       disableTransitionOnChange
     >
       <SessionProvider>
+        <PageActivity />
         <NotificationProvider>
           <SpaceProvider blockUntilReady={false}>
             <WalletSubscription />

@@ -243,3 +243,37 @@ it("通知移出筛选结果后将焦点还给搜索框", async () => {
   const search = screen.getByRole("searchbox", { name: "搜索通知" });
   await waitFor(() => expect(document.activeElement).toBe(search));
 });
+
+it("通知筛选就地应用日期范围，关闭浮层后不遮挡列表", async () => {
+  mockedFunction(api.listPlatformNotifications).mockResolvedValue({
+    items: [saved],
+  });
+  render(
+    <SWRConfig value={{ provider: () => new Map() }}>
+      <AnnouncementList />
+    </SWRConfig>,
+  );
+  await screen.findByRole("button", { name: "编辑 维护通知" });
+  const trigger = screen.getByRole("button", { name: "筛选" });
+  fireEvent.click(trigger);
+  const filters = screen.getByRole("dialog", { name: "筛选" });
+  expect(filters.getAttribute("data-slot")).toBe("popover-content");
+  fireEvent.change(within(filters).getByLabelText("生效开始日期"), {
+    target: { value: "2026-12-21" },
+  });
+  fireEvent.change(within(filters).getByLabelText("生效结束日期"), {
+    target: { value: "2026-12-27" },
+  });
+  fireEvent.click(within(filters).getByRole("button", { name: "应用筛选" }));
+  expect(trigger.getAttribute("aria-expanded")).toBe("false");
+  expect(screen.getByText("已应用 2 项条件")).toBeTruthy();
+  await waitFor(() =>
+    expect(api.listPlatformNotifications).toHaveBeenCalledWith(
+      expect.objectContaining({
+        from: "2026-12-20T16:00:00.000Z",
+        to: "2026-12-27T16:00:00.000Z",
+        cursor: undefined,
+      }),
+    ),
+  );
+});

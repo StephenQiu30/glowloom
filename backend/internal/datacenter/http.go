@@ -14,6 +14,7 @@ import (
 // Register mounts the data center on the authenticated API group.
 func (s Store) Register(g *gin.RouterGroup) {
 	g.GET("/platform/data-center", s.report)
+	g.GET("/platform/data-center/monitoring", s.monitoring)
 	g.GET("/platform/data-center/task-usage", s.platformTaskUsage)
 	g.GET("/teams/:id/task-usage", s.teamTaskUsage)
 	g.POST("/platform/data-center/views", s.save)

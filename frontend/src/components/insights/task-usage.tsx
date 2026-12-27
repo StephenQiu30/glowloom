@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useId, useMemo, useState, type FormEvent } from "react";
+import { useMemo, useState, type FormEvent } from "react";
 import { readPlatformTaskUsage, readTeamTaskUsage } from "@/api/dataCenter";
 import { RequestError } from "@/lib/request";
 import { useOptionalSession } from "@/components/auth/session";
@@ -11,19 +11,15 @@ import {
   type DataTableColumn,
 } from "@/components/layout/data-table";
 import { ListPagination } from "@/components/layout/list-pagination";
-import { PageActionToolbar } from "@/components/layout/page-toolbar";
-import { PageToolPanel } from "@/components/layout/page-tool-panel";
+import { ReportDateRange } from "./report-date-range";
 import { Button } from "@/components/ui/button";
 import type { ChartConfig } from "@/components/ui/chart";
-import { Field, FieldLabel } from "@/components/ui/field";
+import { FieldGroup } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+  NativeSelect,
+  NativeSelectOption,
+} from "@/components/ui/native-select";
 import { statusName } from "./contracts";
 import { useInsightRead } from "./use-insight-read";
 import "./insights.css";
@@ -86,35 +82,29 @@ export function TaskUsageFilterFields({
   search?: string;
   kind?: string;
 }) {
-  const id = useId();
   return (
     <>
-      <Field>
-        <FieldLabel htmlFor={`${id}-kind`}>任务类型</FieldLabel>
-        <Select name="kind" defaultValue={kind || "all"}>
-          <SelectTrigger id={`${id}-kind`} className="w-full">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">全部类型</SelectItem>
-            {categories.map((value) => (
-              <SelectItem value={value} key={value}>
-                {series[value].label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </Field>
-      <Field>
-        <FieldLabel htmlFor={`${id}-search`}>执行人、项目或画布</FieldLabel>
-        <Input
-          id={`${id}-search`}
-          name="search"
-          type="search"
-          defaultValue={search}
-          maxLength={100}
-        />
-      </Field>
+      <NativeSelect
+        name="kind"
+        aria-label="任务类型"
+        defaultValue={kind || "all"}
+      >
+        <NativeSelectOption value="all">全部类型</NativeSelectOption>
+        {categories.map((value) => (
+          <NativeSelectOption value={value} key={value}>
+            {series[value].label}
+          </NativeSelectOption>
+        ))}
+      </NativeSelect>
+      <Input
+        name="search"
+        type="search"
+        defaultValue={search}
+        maxLength={100}
+        aria-label="执行人、项目或画布"
+        placeholder="执行人、项目或画布"
+        className="w-48 max-w-full"
+      />
     </>
   );
 }
@@ -130,7 +120,6 @@ export function readTaskUsageFilters(data: FormData) {
 export function TaskUsage(selection: Selection) {
   const { teamID, platform } = selection;
   const session = useOptionalSession();
-  const id = useId();
   const [criteria, setCriteria] = useState({
     search: "",
     kind: "",
@@ -262,61 +251,19 @@ export function TaskUsage(selection: Selection) {
   return (
     <section className="grid min-w-0 grid-cols-1 gap-4" aria-label="任务用量">
       {teamID && (
-        <PageActionToolbar
-          label="任务用量操作"
-          local
-          filters={
-            <PageToolPanel
-              label="筛选任务"
-              active={Boolean(
-                criteria.search ||
-                criteria.kind ||
-                criteria.from ||
-                criteria.to,
-              )}
-              inlineWithoutHeader={false}
-            >
-              {(close) => (
-                <form
-                  className="grid gap-4"
-                  aria-label="筛选任务"
-                  onSubmit={(event) => {
-                    apply(event);
-                    close();
-                  }}
-                >
-                  <div className="insights-field-grid">
-                    <Field className="min-w-0">
-                      <FieldLabel htmlFor={`${id}-from`}>开始日期</FieldLabel>
-                      <Input
-                        id={`${id}-from`}
-                        type="date"
-                        name="from"
-                        defaultValue={criteria.from || report?.from}
-                      />
-                    </Field>
-                    <Field className="min-w-0">
-                      <FieldLabel htmlFor={`${id}-to`}>结束日期</FieldLabel>
-                      <Input
-                        id={`${id}-to`}
-                        type="date"
-                        name="to"
-                        defaultValue={criteria.to || report?.to}
-                      />
-                    </Field>
-                  </div>
-                  <TaskUsageFilterFields
-                    search={criteria.search}
-                    kind={criteria.kind}
-                  />
-                  <Button type="submit" className="justify-self-end">
-                    筛选
-                  </Button>
-                </form>
-              )}
-            </PageToolPanel>
-          }
-        />
+        <form aria-label="筛选任务" onSubmit={apply}>
+          <FieldGroup className="flex-row flex-wrap items-center gap-2">
+            <ReportDateRange
+              from={criteria.from || report?.from}
+              to={criteria.to || report?.to}
+            />
+            <TaskUsageFilterFields
+              search={criteria.search}
+              kind={criteria.kind}
+            />
+            <Button type="submit">筛选</Button>
+          </FieldGroup>
+        </form>
       )}
       {read.error || read.data?.description ? (
         <ContentState

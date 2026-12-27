@@ -3,6 +3,21 @@
 import { request } from "@/lib/request";
 import type { RequestOptions } from "@/lib/request";
 
+/** Record authenticated browser activity POST /api/analytics/activity */
+export async function recordPageSignal(
+  body: API.PageSignal,
+  options?: RequestOptions,
+) {
+  return request<any>("/api/analytics/activity", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    data: body,
+    ...(options || {}),
+  });
+}
+
 /** Read an authorized business analytics publication GET /api/platform/data-center */
 export async function readDataCenter(
   // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
@@ -33,6 +48,21 @@ export async function downloadDataCenterExport(
       ...(options || {}),
     },
   );
+}
+
+/** Analyze authenticated activity, model usage and effective settlements GET /api/platform/data-center/monitoring */
+export async function readMonitoring(
+  // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
+  params: API.readMonitoringParams,
+  options?: RequestOptions,
+) {
+  return request<API.MonitoringReport>("/api/platform/data-center/monitoring", {
+    method: "GET",
+    params: {
+      ...params,
+    },
+    ...(options || {}),
+  });
 }
 
 /** Read platform task usage GET /api/platform/data-center/task-usage */

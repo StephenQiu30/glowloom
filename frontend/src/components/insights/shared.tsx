@@ -54,7 +54,7 @@ export function Metric({
   hint?: string;
 }) {
   return (
-    <Card className="insights-metric ring-0">
+    <Card size="sm" className="ring-0">
       <CardHeader>
         <CardDescription>{label}</CardDescription>
       </CardHeader>
@@ -155,7 +155,7 @@ export function ReadState({
 }
 export function CopyValue({ label, value }: { label: string; value: string }) {
   return (
-    <div className="insights-definition">
+    <div className="flex items-start justify-between gap-3">
       <div className="min-w-0">
         <dt>{label}</dt>
         <dd className="insights-code select-all">{value || "—"}</dd>

@@ -77,7 +77,7 @@ export const screens = [
   },
   {
     id: "platform/analytics",
-    name: "数据分析中心",
+    name: "数据中心",
     group: "管理",
     adminSection: "analytics",
   },

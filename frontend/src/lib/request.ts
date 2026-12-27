@@ -1,3 +1,4 @@
+import { activityScreen } from "./activity-screen";
 import axios, {
   AxiosError,
   type AxiosAdapter,
@@ -95,6 +96,16 @@ export const httpClient = axios.create({
 });
 
 httpClient.interceptors.request.use((config) => {
+  if (
+    typeof window !== "undefined" &&
+    config.url?.startsWith("/api/") &&
+    !config.baseURL
+  ) {
+    config.headers.set(
+      "X-Glowloom-Screen",
+      activityScreen(window.location.pathname),
+    );
+  }
   if (config.data instanceof FormData) config.headers.delete("Content-Type");
   const method = config.method?.toUpperCase() ?? "GET";
   const snapshot = (

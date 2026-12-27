@@ -368,7 +368,7 @@ it("403 refresh closes audit private detail, and retry cannot reopen the old aut
   expect(screen.queryByText("private-reason")).toBeNull();
   expect(screen.queryByRole("dialog")).toBeNull();
 });
-it("keeps advanced fields in the filter sheet and exposes only an applied summary in the page", async () => {
+it("keeps advanced fields in the filter popover and exposes the applied count on the page", async () => {
   render(<Analytics management />);
   await screen.findByText("已受理任务");
   expect(screen.queryByLabelText("模型版本 UUID")).toBeNull();

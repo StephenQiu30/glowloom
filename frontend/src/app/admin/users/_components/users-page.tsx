@@ -553,11 +553,7 @@ function UserAdministration() {
             label="统计与导出"
           />
           {!forbidden && (
-            <PageToolPanel
-              icon={UserPlus}
-              label="账号邀请与平台授权"
-              inlineWithoutHeader={false}
-            >
+            <PageToolPanel icon={UserPlus} label="账号邀请与平台授权">
               <AccountGovernanceLists reload={retry} onAction={setAction} />
             </PageToolPanel>
           )}

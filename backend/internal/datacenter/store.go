@@ -22,6 +22,7 @@ import (
 
 // Store reads publications with live identity and scoped grants in one transaction.
 type Store struct {
+	Activity    *Collector
 	DB          *gorm.DB
 	Environment string
 	Clock       func() time.Time

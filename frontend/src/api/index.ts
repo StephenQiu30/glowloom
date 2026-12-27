@@ -4,6 +4,7 @@
 // API 唯一标识：
 import * as media from "./media";
 import * as aiGateway from "./aiGateway";
+import * as dataCenter from "./dataCenter";
 import * as analytics from "./analytics";
 import * as notifications from "./notifications";
 import * as identity from "./identity";
@@ -18,7 +19,6 @@ import * as mediaDepths from "./mediaDepths";
 import * as mediaExports from "./mediaExports";
 import * as models from "./models";
 import * as agentGovernance from "./agentGovernance";
-import * as dataCenter from "./dataCenter";
 import * as diagnostics from "./diagnostics";
 import * as logCenter from "./logCenter";
 import * as projectCopies from "./projectCopies";
@@ -37,6 +37,7 @@ import * as works from "./works";
 export default {
   media,
   aiGateway,
+  dataCenter,
   analytics,
   notifications,
   identity,
@@ -51,7 +52,6 @@ export default {
   mediaExports,
   models,
   agentGovernance,
-  dataCenter,
   diagnostics,
   logCenter,
   projectCopies,

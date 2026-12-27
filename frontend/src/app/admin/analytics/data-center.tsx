@@ -1,11 +1,10 @@
 "use client";
-import Link from "next/link";
 import {
   readTaskUsageFilters,
   TaskUsageFilterFields,
 } from "@/components/insights/task-usage";
 import { PageActionToolbar } from "@/components/layout/page-toolbar";
-import { PageToolPanel } from "@/components/layout/page-tool-panel";
+import { ReportDateRange } from "@/components/insights/report-date-range";
 import { useState } from "react";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Badge } from "@/components/ui/badge";
@@ -33,7 +32,7 @@ import {
   Link2,
   MoreHorizontal,
   RefreshCw,
-  SlidersHorizontal,
+  ListFilter,
 } from "lucide-react";
 import {
   readDataCenter,
@@ -42,11 +41,7 @@ import {
   downloadDataCenterExport,
 } from "@/api/dataCenter";
 import { useInsightRead } from "@/components/insights/use-insight-read";
-import {
-  Loading,
-  Panel,
-  useInsightIdentity,
-} from "@/components/insights/shared";
+import { Loading, useInsightIdentity } from "@/components/insights/shared";
 import { HeaderLinks } from "@/components/layout/header-navigation";
 import { PageLayout } from "@/components/layout/page-layout";
 import { Button } from "@/components/ui/button";
@@ -55,8 +50,6 @@ import { Input } from "@/components/ui/input";
 import { RequestError } from "@/lib/request";
 import {
   Overview,
-  Groups,
-  Trend,
   Growth,
   Receipts,
   labels,
@@ -65,7 +58,10 @@ import {
 } from "./report-tables";
 import { CreditsAnalyticsPanel } from "./credits-panel";
 import { ApiCallsAnalyticsPanel } from "./api-calls-panel";
-import { OutputMetrics, TasksAnalyticsPanel } from "./tasks-panel";
+import { TasksAnalyticsPanel } from "./tasks-panel";
+import { isPlatformAdmin } from "@/components/auth/platform-role";
+import { Monitoring } from "./monitoring";
+import { sections, type Section } from "./monitoring-config";
 import { useOptionalSession } from "@/components/auth/session";
 
 const paths: Record<string, string> = {
@@ -77,7 +73,7 @@ const paths: Record<string, string> = {
 const views: Record<string, string> = {
   overview: "全景概览",
   credits: "积分分析",
-  api: "接口调用",
+  api: "服务事件",
   tasks: "任务执行",
 };
 const keys =
@@ -104,14 +100,12 @@ function issue(e: unknown) {
 function Filters({
   r,
   href,
-  onApply,
   showTrend,
   showBreakdown,
   usage,
 }: {
   r?: Report;
   href: Href;
-  onApply: () => void;
   showTrend: boolean;
   showBreakdown: boolean;
   usage?: {
@@ -122,6 +116,18 @@ function Filters({
 }) {
   const router = useRouter();
   const c = r?.criteria;
+  const advancedCount = [
+    c?.organization,
+    c?.scope,
+    c?.project,
+    c?.model,
+    c?.origin,
+    c?.modality,
+    c?.space_type,
+    c?.zone && c.zone !== "Asia/Shanghai",
+    c?.unit && c.unit !== "actor",
+    c?.window && c.window !== 7,
+  ].filter(Boolean).length;
   const initialSort = useSearchParams().get("sort");
   const [metric, setMetric] = useState(c?.metric || "failure");
   const [sort, setSort] = useState(
@@ -131,7 +137,7 @@ function Filters({
   );
   return (
     <form
-      className="flex min-w-0 flex-col gap-2"
+      aria-label="数据筛选"
       onSubmit={(e) => {
         e.preventDefault();
         const values = new FormData(e.currentTarget);
@@ -158,164 +164,118 @@ function Filters({
             ref: undefined,
           }),
         );
-        onApply();
       }}
     >
-      <Collapsible>
-        <FieldGroup className="flex-row flex-wrap items-end gap-2">
-          <Field className="w-fit max-w-full">
-            <ButtonGroup aria-label="统计日期" className="max-w-full">
-              <Input
-                name="from"
-                type="date"
-                aria-label="起始日期"
-                defaultValue={c?.from}
-                className="w-36 min-w-0"
-              />
-              <Input
-                name="to"
-                type="date"
-                aria-label="截止日期"
-                defaultValue={c?.to}
-                className="w-36 min-w-0"
-              />
-            </ButtonGroup>
-          </Field>
-          {!usage && (
-            <Field className="w-auto max-w-full">
-              <FieldLabel className="sr-only" htmlFor="data-compare">
-                对照区间
-              </FieldLabel>
-              <NativeSelect
-                id="data-compare"
-                name="compare"
-                defaultValue={c?.compare ?? "previous"}
-              >
-                <NativeSelectOption value="previous">
-                  上一等长区间
-                </NativeSelectOption>
-                <NativeSelectOption value="weekday">
-                  相同星期
-                </NativeSelectOption>
-              </NativeSelect>
-            </Field>
-          )}
-          <ButtonGroup aria-label="筛选操作">
-            <CollapsibleTrigger asChild>
-              <IconAction
-                label="更多筛选"
-                icon={SlidersHorizontal}
-                variant="outline"
-              />
-            </CollapsibleTrigger>
-            <Button type="submit" className="max-md:h-11">
-              筛选
-            </Button>
-          </ButtonGroup>
-        </FieldGroup>
-        {usage && (
-          <FieldGroup className="mt-3 gap-3">
+      <Collapsible className="flex min-w-0 flex-col gap-3">
+        <FieldGroup className="flex-row flex-wrap items-center gap-2">
+          <ReportDateRange from={c?.from} to={c?.to} />
+          {usage ? (
             <TaskUsageFilterFields search={usage.search} kind={usage.kind} />
-          </FieldGroup>
-        )}
-        {(showTrend || showBreakdown) && (
-          <FieldGroup className="insights-field-grid mt-3">
-            {showTrend && (
-              <Field>
-                <FieldLabel htmlFor="data-interval">趋势粒度</FieldLabel>
-                <NativeSelect
-                  id="data-interval"
-                  name="interval"
-                  defaultValue={c?.interval ?? "day"}
-                >
-                  <NativeSelectOption value="day">按日</NativeSelectOption>
-                  <NativeSelectOption value="week">按周</NativeSelectOption>
-                </NativeSelect>
-              </Field>
-            )}
-            {showBreakdown && (
-              <>
-                <Field>
-                  <FieldLabel htmlFor="data-metric">拆解指标</FieldLabel>
-                  <NativeSelect
-                    id="data-metric"
-                    name="metric"
-                    value={metric}
-                    onChange={(event) => {
-                      const nextMetric = event.currentTarget.value;
-                      setMetric(nextMetric);
-                      if (nextMetric !== "failure" && sort === "rate")
-                        setSort("delta");
-                    }}
-                  >
-                    {[
-                      "failure",
-                      "tasks",
-                      "creators",
-                      "outputs",
-                      "productive",
-                      "delivered",
-                      "adopted",
-                    ].map((value) => (
-                      <NativeSelectOption key={value} value={value}>
-                        {labels[value]}
-                      </NativeSelectOption>
-                    ))}
-                  </NativeSelect>
-                </Field>
-                <Field>
-                  <FieldLabel htmlFor="data-dimension">拆解维度</FieldLabel>
-                  <NativeSelect
-                    id="data-dimension"
-                    name="dimension"
-                    defaultValue={c?.dimension ?? "model"}
-                  >
-                    {[
-                      "model",
-                      "organization",
-                      "space_type",
-                      "scope",
-                      "project",
-                      "actor",
-                      "origin",
-                      "modality",
-                    ].map((value) => (
-                      <NativeSelectOption key={value} value={value}>
-                        {labels[value]}
-                      </NativeSelectOption>
-                    ))}
-                  </NativeSelect>
-                </Field>
-                <Field>
-                  <FieldLabel htmlFor="data-sort">拆解排序</FieldLabel>
-                  <NativeSelect
-                    id="data-sort"
-                    name="sort"
-                    value={sort}
-                    onChange={(event) => setSort(event.currentTarget.value)}
-                  >
-                    <NativeSelectOption value="delta">
-                      数量变化
-                    </NativeSelectOption>
-                    <NativeSelectOption value="count">
-                      本期数量
-                    </NativeSelectOption>
-                    {metric === "failure" && (
-                      <NativeSelectOption value="rate">
-                        本期失败率
-                      </NativeSelectOption>
-                    )}
-                  </NativeSelect>
-                </Field>
-              </>
-            )}
-          </FieldGroup>
-        )}
-        <CollapsibleContent
-          forceMount
-          className="pt-3 data-[state=closed]:hidden"
-        >
-          <FieldGroup className="insights-field-grid">
+          ) : (
+            <NativeSelect
+              aria-label="对照区间"
+              name="compare"
+              defaultValue={c?.compare ?? "previous"}
+            >
+              <NativeSelectOption value="previous">
+                上一等长区间
+              </NativeSelectOption>
+              <NativeSelectOption value="weekday">相同星期</NativeSelectOption>
+            </NativeSelect>
+          )}
+          {showTrend && (
+            <NativeSelect
+              aria-label="趋势粒度"
+              title="趋势粒度"
+              name="interval"
+              defaultValue={c?.interval ?? "day"}
+            >
+              <NativeSelectOption value="day">按日</NativeSelectOption>
+              <NativeSelectOption value="week">按周</NativeSelectOption>
+            </NativeSelect>
+          )}
+          {showBreakdown && (
+            <>
+              <NativeSelect
+                aria-label="拆解指标"
+                title="拆解指标"
+                name="metric"
+                value={metric}
+                onChange={(event) => {
+                  const nextMetric = event.currentTarget.value;
+                  setMetric(nextMetric);
+                  if (nextMetric !== "failure" && sort === "rate")
+                    setSort("delta");
+                }}
+              >
+                {[
+                  "failure",
+                  "tasks",
+                  "creators",
+                  "outputs",
+                  "productive",
+                  "delivered",
+                  "adopted",
+                ].map((value) => (
+                  <NativeSelectOption key={value} value={value}>
+                    {labels[value]}
+                  </NativeSelectOption>
+                ))}
+              </NativeSelect>
+
+              <NativeSelect
+                aria-label="拆解维度"
+                title="拆解维度"
+                name="dimension"
+                defaultValue={c?.dimension ?? "model"}
+              >
+                {[
+                  "model",
+                  "organization",
+                  "space_type",
+                  "scope",
+                  "project",
+                  "actor",
+                  "origin",
+                  "modality",
+                ].map((value) => (
+                  <NativeSelectOption key={value} value={value}>
+                    {labels[value]}
+                  </NativeSelectOption>
+                ))}
+              </NativeSelect>
+
+              <NativeSelect
+                aria-label="拆解排序"
+                title="拆解排序"
+                name="sort"
+                value={sort}
+                onChange={(event) => setSort(event.currentTarget.value)}
+              >
+                <NativeSelectOption value="delta">数量变化</NativeSelectOption>
+                <NativeSelectOption value="count">本期数量</NativeSelectOption>
+                {metric === "failure" && (
+                  <NativeSelectOption value="rate">
+                    本期失败率
+                  </NativeSelectOption>
+                )}
+              </NativeSelect>
+            </>
+          )}
+
+          <CollapsibleTrigger asChild>
+            <Button type="button" variant="outline">
+              <ListFilter data-icon="inline-start" />
+              更多筛选
+              {advancedCount > 0 && (
+                <Badge variant="secondary">{advancedCount}</Badge>
+              )}
+            </Button>
+          </CollapsibleTrigger>
+          <Button type="submit">筛选</Button>
+        </FieldGroup>
+        <CollapsibleContent forceMount className="data-[state=closed]:hidden">
+          <FieldGroup className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
             {(
               [
                 ["organization", "组织编号"],
@@ -395,6 +355,24 @@ function Filters({
 
 export function DataCenter() {
   const params = useSearchParams();
+  const session = useOptionalSession();
+  const requested = params.get("view") ?? "users";
+  const section = Object.hasOwn(sections, requested)
+    ? (requested as Section)
+    : "users";
+  const admin = isPlatformAdmin(session?.actor.platform_role);
+  const business =
+    params.get("panel") === "business" ||
+    requested === "overview" ||
+    requested === "tasks" ||
+    params.has("ref") ||
+    params.has("drill") ||
+    keys.some((k) => params.has(k));
+  if (admin && !business) return <Monitoring key={section} section={section} />;
+  return <BusinessReport admin={admin} />;
+}
+function BusinessReport({ admin }: { admin: boolean }) {
+  const params = useSearchParams();
   const raw = params.toString();
   const requestedView = params.get("view") ?? "";
   const activeView = Object.hasOwn(views, requestedView)
@@ -448,6 +426,7 @@ export function DataCenter() {
   const href: Href = (changes, next = activeView) => {
     const base = new URLSearchParams(raw);
     base.delete("view");
+    if (admin) base.set("panel", "business");
     if (r) {
       const page = base.get("page");
       base.delete("ref");
@@ -572,66 +551,65 @@ export function DataCenter() {
     !r.suppressed &&
     !(drill && r.authority?.details);
   const reportFilters = !read.pending && !r?.suppressed && (
-    <PageToolPanel label="数据筛选">
-      {(close) => (
-        <Filters
-          key={JSON.stringify(r?.criteria)}
-          r={r}
-          href={href}
-          onApply={close}
-          usage={
-            showingUsage
-              ? { ...usageFilters, onApply: setUsageFilters }
-              : undefined
-          }
-          showTrend={
-            (activeView === "overview" || activeView === "tasks") &&
-            !drill &&
-            !showingUsage
-          }
-          showBreakdown={
-            !drill &&
-            !showingUsage &&
-            (activeView === "overview" || activeView === "tasks")
-          }
-        />
-      )}
-    </PageToolPanel>
+    <Filters
+      key={JSON.stringify(r?.criteria)}
+      r={r}
+      href={href}
+      usage={
+        showingUsage ? { ...usageFilters, onApply: setUsageFilters } : undefined
+      }
+      showTrend={activeView === "tasks" && taskTab === "trend" && !drill}
+      showBreakdown={
+        activeView === "tasks" &&
+        ["trend", "groups"].includes(taskTab) &&
+        !drill
+      }
+    />
   );
   const reportToolbar =
     needsDataCenterReport && !hasTaskTabRow ? (
-      <PageActionToolbar label="数据中心工具栏" filters={reportFilters}>
-        {actions}
-      </PageActionToolbar>
+      <PageActionToolbar label="数据中心工具栏">{actions}</PageActionToolbar>
     ) : null;
   return (
     <PageLayout screen="platform/analytics" hideSearch>
-      <div className="flex min-w-0 flex-col gap-4 [&_[data-slot=card]]:shadow-none">
+      <div className="flex min-w-0 flex-col gap-4">
         <HeaderLinks
-          label="数据分析中心视图"
+          label="数据中心视图"
           active={activeView}
-          links={Object.entries(views).map(([k, v]) => ({
-            id: k,
-            href: href(
-              k === activeView
-                ? {}
-                : {
-                    drill: undefined,
-                    page: undefined,
-                    record: undefined,
-                    lookup: undefined,
-                    day: undefined,
-                    group: undefined,
-                    metric: undefined,
-                    period: undefined,
+          links={[
+            ...(admin
+              ? [
+                  {
+                    id: "monitoring",
+                    label: "数据中心",
+                    href: "/admin/analytics",
                   },
-              k,
-            ),
-            label: v,
-          }))}
+                ]
+              : []),
+            ...Object.entries(views).map(([k, v]) => ({
+              id: k,
+              href: href(
+                k === activeView
+                  ? {}
+                  : {
+                      drill: undefined,
+                      page: undefined,
+                      record: undefined,
+                      lookup: undefined,
+                      day: undefined,
+                      group: undefined,
+                      metric: undefined,
+                      period: undefined,
+                    },
+                k,
+              ),
+              label: v,
+            })),
+          ]}
         />
         <h1 className="sr-only">{views[activeView]}</h1>
         {reportToolbar}
+        {reportToolbar && reportFilters}
         {activeView === "credits" ? (
           <CreditsAnalyticsPanel actorID={actorID} />
         ) : activeView === "api" ? (
@@ -685,30 +663,7 @@ export function DataCenter() {
               />
             ) : (
               <div className="grid min-w-0 gap-4">
-                {r.execution && (
-                  <Panel
-                    title="有效创作产出"
-                    actions={
-                      <Button asChild variant="ghost" size="sm">
-                        <Link href={href({}, "tasks")}>任务执行</Link>
-                      </Button>
-                    }
-                  >
-                    <OutputMetrics stats={r.execution} />
-                  </Panel>
-                )}
                 <Overview r={r} href={href} />
-                <ApiCallsAnalyticsPanel
-                  actorID={actorID}
-                  compact
-                  openApiHref={href({}, "api")}
-                />
-                {!r.suppressed && (
-                  <div className="insights-panels min-w-0">
-                    <Trend r={r} href={href} />
-                    <Groups r={r} href={href} />
-                  </div>
-                )}
                 {!r.suppressed && <Growth r={r} href={href} />}
               </div>
             )}

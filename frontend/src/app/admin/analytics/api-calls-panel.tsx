@@ -18,14 +18,14 @@ import {
   sources,
 } from "@/app/admin/logs/labels";
 import { Loading, Metric, Panel } from "@/components/insights/shared";
+import { Alert, AlertTitle } from "@/components/ui/alert";
 import { ContentState } from "@/components/layout/content-state";
-import { PageToolPanel } from "@/components/layout/page-tool-panel";
 import { PageActionToolbar, PageBar } from "@/components/layout/page-toolbar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ButtonGroup } from "@/components/ui/button-group";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
-import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { FieldGroup } from "@/components/ui/field";
 import {
   ChartContainer,
   ChartLegend,
@@ -257,7 +257,7 @@ function EndpointRanking({
       </EmptyHeader>
     </Empty>
   ) : (
-    <div className="grid min-w-0 gap-3 [&_[data-slot=table]_a]:underline [&_[data-slot=table]_a]:underline-offset-[3px] [&_a]:wrap-anywhere [&_code]:wrap-anywhere">
+    <div className="grid min-w-0 gap-3 [&_a]:wrap-anywhere [&_code]:wrap-anywhere">
       <DataTable
         label="接口调用排行"
         data={page.rows}
@@ -384,12 +384,11 @@ function RequestHistory({
   return (
     <div className="grid min-w-0 gap-3">
       {disabled && (
-        <p
-          role="status"
-          className="mb-3 rounded-lg border bg-muted/40 px-3 py-2 text-sm text-muted-foreground"
-        >
-          当前环境未开启持久化日志采集，不会新增流水；历史记录仍可查询。
-        </p>
+        <Alert role="status">
+          <AlertTitle>
+            当前环境未开启持久化日志采集，仍可查询历史记录。
+          </AlertTitle>
+        </Alert>
       )}
       {error ? (
         <ContentState
@@ -492,15 +491,7 @@ function RequestHistory({
   );
 }
 
-export function ApiCallsAnalyticsPanel({
-  actorID,
-  compact = false,
-  openApiHref,
-}: {
-  actorID: string;
-  compact?: boolean;
-  openApiHref?: string;
-}) {
+export function ApiCallsAnalyticsPanel({ actorID }: { actorID: string }) {
   const [windowKey, setWindowKey] = useState<WindowKey>("24h");
   const [service, setService] = useState("");
   const [outcome, setOutcome] = useState("");
@@ -536,93 +527,70 @@ export function ApiCallsAnalyticsPanel({
     { shouldRetryOnError: false },
   );
 
-  const toolbar = !compact ? (
+  const toolbar = (
     <PageActionToolbar
-      label="接口调用工具栏"
+      label="服务事件工具栏"
       filters={
-        <PageToolPanel
-          label="筛选条件"
-          active={Boolean(service || outcome || windowKey !== "24h")}
-        >
-          {(close) => (
-            <FieldGroup className="grid gap-4">
-              <Field>
-                <FieldLabel>统计时段</FieldLabel>
-                <ToggleGroup
-                  type="single"
-                  aria-label="接口统计时段"
-                  value={windowKey}
-                  onValueChange={(v) => {
-                    if (v && Object.hasOwn(windows, v)) {
-                      setWindowKey(v as WindowKey);
-                      close();
-                    }
-                  }}
-                >
-                  {Object.entries(windows).map(([k, item]) => (
-                    <ToggleGroupItem key={k} value={k}>
-                      {item.label}
-                    </ToggleGroupItem>
-                  ))}
-                </ToggleGroup>
-              </Field>
-              <Field>
-                <FieldLabel htmlFor="dc-api-service">服务范围</FieldLabel>
-                <NativeSelect
-                  id="dc-api-service"
-                  aria-label="按服务筛选"
-                  value={service}
-                  onChange={(e) => {
-                    setService(e.currentTarget.value);
-                    close();
-                  }}
-                >
-                  <NativeSelectOption value="">全部服务</NativeSelectOption>
-                  {Object.entries(sources)
-                    .filter(([k]) =>
-                      data?.role === "auditor" ? k === "audit" : k !== "audit",
-                    )
-                    .map(([k, label]) => (
-                      <NativeSelectOption key={k} value={k}>
-                        {label}
-                      </NativeSelectOption>
-                    ))}
-                </NativeSelect>
-              </Field>
-              <Field>
-                <FieldLabel htmlFor="dc-api-outcome">调用结果</FieldLabel>
-                <NativeSelect
-                  id="dc-api-outcome"
-                  aria-label="按结果筛选"
-                  value={outcome}
-                  onChange={(e) => {
-                    setOutcome(e.currentTarget.value);
-                    close();
-                  }}
-                >
-                  <NativeSelectOption value="">全部结果</NativeSelectOption>
-                  {Object.entries(outcomes).map(([k, label]) => (
-                    <NativeSelectOption key={k} value={k}>
-                      {label}
-                    </NativeSelectOption>
-                  ))}
-                </NativeSelect>
-              </Field>
-            </FieldGroup>
-          )}
-        </PageToolPanel>
+        <FieldGroup className="flex-row flex-wrap items-center gap-2">
+          <ToggleGroup
+            type="single"
+            aria-label="接口统计时段"
+            value={windowKey}
+            onValueChange={(v) => {
+              if (v && Object.hasOwn(windows, v)) {
+                setWindowKey(v as WindowKey);
+              }
+            }}
+          >
+            {Object.entries(windows).map(([k, item]) => (
+              <ToggleGroupItem key={k} value={k}>
+                {item.label}
+              </ToggleGroupItem>
+            ))}
+          </ToggleGroup>
+          <NativeSelect
+            id="dc-api-service"
+            aria-label="按服务筛选"
+            value={service}
+            onChange={(e) => setService(e.currentTarget.value)}
+          >
+            <NativeSelectOption value="">全部服务</NativeSelectOption>
+            {Object.entries(sources)
+              .filter(([k]) =>
+                data?.role === "auditor" ? k === "audit" : k !== "audit",
+              )
+              .map(([k, label]) => (
+                <NativeSelectOption key={k} value={k}>
+                  {label}
+                </NativeSelectOption>
+              ))}
+          </NativeSelect>
+          <NativeSelect
+            id="dc-api-outcome"
+            aria-label="按结果筛选"
+            value={outcome}
+            onChange={(e) => setOutcome(e.currentTarget.value)}
+          >
+            <NativeSelectOption value="">全部结果</NativeSelectOption>
+            {Object.entries(outcomes).map(([k, label]) => (
+              <NativeSelectOption key={k} value={k}>
+                {label}
+              </NativeSelectOption>
+            ))}
+          </NativeSelect>
+        </FieldGroup>
       }
     >
       <ButtonGroup aria-label="接口数据操作">
         <IconAction
-          label="刷新接口分析"
+          label="刷新服务事件"
           variant="outline"
           icon={RefreshCw}
           onClick={() => setRefreshTick((n) => n + 1)}
         />
       </ButtonGroup>
     </PageActionToolbar>
-  ) : null;
+  );
 
   if (isLoading && !data) {
     return (
@@ -633,8 +601,14 @@ export function ApiCallsAnalyticsPanel({
     );
   }
 
-  if (error) {
-    if (compact) return null;
+  if (
+    error ||
+    !data?.summary ||
+    !Array.isArray(data.timeline) ||
+    !Array.isArray(data.services) ||
+    !Array.isArray(data.endpoints) ||
+    !Array.isArray(data.status_codes)
+  ) {
     if (error instanceof RequestError && error.status === 403) {
       return (
         <>
@@ -652,7 +626,7 @@ export function ApiCallsAnalyticsPanel({
         {toolbar}
         <ContentState
           state="error"
-          title="接口调用分析暂不可用"
+          title="服务事件暂不可用"
           description="未能读取服务调用事件，请稍后重试。"
           actions={
             <Button
@@ -668,8 +642,6 @@ export function ApiCallsAnalyticsPanel({
     );
   }
 
-  if (!data) return toolbar;
-
   const {
     summary,
     timeline,
@@ -678,53 +650,6 @@ export function ApiCallsAnalyticsPanel({
     status_codes: statuses,
   } = data;
   const faultCount = summary.error_calls + summary.timeout_calls;
-
-  if (compact) {
-    return (
-      <Panel
-        title="近 24 小时接口调用"
-        actions={
-          openApiHref ? (
-            <Button asChild variant="ghost" size="sm">
-              <Link href={openApiHref}>
-                详情
-                <ArrowRight data-icon="inline-end" />
-              </Link>
-            </Button>
-          ) : null
-        }
-      >
-        <div className="grid gap-4">
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <Metric
-              label="总调用量"
-              value={summary.total_calls.toLocaleString("zh-CN")}
-              hint={`活跃服务 ${summary.active_services} 个`}
-            />
-            <Metric
-              label="调用成功率"
-              value={formatRate(summary.ok_calls, summary.total_calls)}
-              hint={`成功 ${summary.ok_calls.toLocaleString("zh-CN")} 次`}
-            />
-            <Metric
-              label="失败 / 超时"
-              value={faultCount.toLocaleString("zh-CN")}
-              hint={`失败 ${summary.error_calls} · 超时 ${summary.timeout_calls}`}
-            />
-            <Metric
-              label="P95 / 平均耗时"
-              value={formatMs(summary.p95_duration_ms)}
-              hint={`均耗时 ${formatMs(summary.avg_duration_ms)}`}
-            />
-          </div>
-          <CallTimelineChart
-            timeline={timeline}
-            intervalSeconds={data.interval_seconds}
-          />
-        </div>
-      </Panel>
-    );
-  }
 
   const serviceRows = services.slice(0, 10).map((s) => ({
     key: s.service,
@@ -749,12 +674,12 @@ export function ApiCallsAnalyticsPanel({
 
       <div className="grid min-w-0 gap-4 sm:grid-cols-2 lg:grid-cols-5">
         <Metric
-          label="总调用次数"
+          label="服务事件"
           value={summary.total_calls.toLocaleString("zh-CN")}
           hint={`${windows[windowKey].label} · ${summary.active_services} 个服务`}
         />
         <Metric
-          label="调用成功率"
+          label="正常事件占比"
           value={formatRate(summary.ok_calls, summary.total_calls)}
           hint={`正常 ${summary.ok_calls.toLocaleString("zh-CN")} 次`}
         />
@@ -776,7 +701,7 @@ export function ApiCallsAnalyticsPanel({
       </div>
 
       <div className="grid min-w-0 gap-4 xl:grid-cols-2">
-        <Panel title="调用量与异常时间趋势">
+        <Panel title="服务事件与异常趋势">
           <CallTimelineChart
             timeline={timeline}
             intervalSeconds={data.interval_seconds}
@@ -791,7 +716,7 @@ export function ApiCallsAnalyticsPanel({
       </div>
 
       <div className="grid min-w-0 gap-4 xl:grid-cols-2">
-        <Panel title="各服务调用分布">
+        <Panel title="各服务事件分布">
           <ReportBars
             horizontal
             config={statusSeries}

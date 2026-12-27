@@ -1,6 +1,7 @@
 package http
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"net"
@@ -591,6 +592,14 @@ func emailAuthProblem(c *gin.Context, err error) {
 		status, code = 409, "revision_conflict"
 	case errors.Is(err, domain.ErrInvalidEmail), errors.Is(err, domain.ErrInvalidProfile), errors.Is(err, domain.ErrWeakPassword), errors.Is(err, domain.ErrPasswordReused), errors.Is(err, application.ErrCurrentPassword):
 		status, code = 422, "invalid_request"
+	case c.Request.Method == http.MethodGet:
+		// Session and announcement reads can be canceled during navigation.
+		// Only the caller's cancellation distinguishes a disconnect from a dependency failure.
+		if c.Request.Context().Err() == context.Canceled {
+			c.AbortWithStatus(499)
+			return
+		}
+		httpapi.LogDependencyError(c, err)
 	}
 	httpapi.WriteProblem(c, status, code, nil)
 }

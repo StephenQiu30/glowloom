@@ -13,6 +13,7 @@ import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
 import { resetTestMocks, mockFn, mockedFunction } from "../../../test-mocks";
 
 const state = (() => ({
+  resolving: false,
   session: { actor: { id: "user-a" }, session_id: "session-a" } as {
     actor: { id: string };
     session_id: string;
@@ -21,6 +22,7 @@ const state = (() => ({
 
 jest.doMock("@/components/auth/session", () => ({
   useOptionalSession: () => state.session,
+  useOptionalSessionStatus: () => ({ resolving: state.resolving }),
 }));
 
 jest.doMock("@/api/notifications", () => ({
@@ -72,6 +74,7 @@ function tree() {
   );
 }
 beforeEach(() => {
+  state.resolving = false;
   state.session = { actor: { id: "user-a" }, session_id: "session-a" };
   mockedFunction(api.getNotificationSummary).mockResolvedValue(original);
   mockedFunction(api.getNotificationDisplay).mockResolvedValue({});
@@ -82,6 +85,41 @@ afterEach(() => {
   cleanup();
   jest.useRealTimers();
   resetTestMocks();
+});
+
+it("会话续期期间不抢发公共公告，身份恢复后只读取账号公告", async () => {
+  jest.useFakeTimers();
+  state.session = null;
+  state.resolving = true;
+  const { rerender } = render(tree());
+  act(() => setCreationScope("renewal-in-progress"));
+  await act(async () => jest.advanceTimersByTime(30000));
+  expect(api.getPublicAnnouncements).not.toHaveBeenCalled();
+  expect(api.getNotificationDisplay).not.toHaveBeenCalled();
+  state.session = { actor: { id: "user-a" }, session_id: "session-a" };
+  state.resolving = false;
+  rerender(tree());
+  await act(async () => jest.advanceTimersByTime(0));
+  expect(api.getNotificationDisplay).toHaveBeenCalledTimes(1);
+  expect(api.getNotificationSummary).toHaveBeenCalledTimes(1);
+  expect(api.getPublicAnnouncements).not.toHaveBeenCalled();
+});
+
+it("确认访客身份后才读取一次公共公告", async () => {
+  state.session = null;
+  state.resolving = true;
+  const { rerender } = render(tree());
+  expect(api.getPublicAnnouncements).not.toHaveBeenCalled();
+  state.resolving = false;
+  rerender(tree());
+  await waitFor(() =>
+    expect(api.getPublicAnnouncements).toHaveBeenCalledTimes(1),
+  );
+  expect(api.getPublicAnnouncements).toHaveBeenCalledWith({
+    sessionRecovery: "never",
+  });
+  expect(api.getNotificationDisplay).not.toHaveBeenCalled();
+  expect(api.getNotificationSummary).not.toHaveBeenCalled();
 });
 
 it("首次请求失败后，切换创作范围会自动恢复摘要和公告", async () => {

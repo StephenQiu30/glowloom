@@ -8,6 +8,7 @@ import {
   within,
 } from "@testing-library/react";
 import { SWRConfig } from "swr";
+import { creditCalendar } from "@/components/insights/credit-calendar";
 import { mockFn, mockedFunction, resetTestMocks } from "../../../test-mocks";
 
 jest.doMock("next/navigation", () => ({
@@ -37,7 +38,7 @@ jest.doMock("@/components/ai-service/credit-flow-chart", () => ({
 
 const { Adoption, Finance, Funnel, Growth } =
   require("@/app/admin/analytics/report-tables") as typeof import("@/app/admin/analytics/report-tables");
-const { CreditsAnalyticsPanel, buildPlatformCreditCalendar } =
+const { CreditsAnalyticsPanel, platformCreditActivity } =
   require("@/app/admin/analytics/credits-panel") as typeof import("@/app/admin/analytics/credits-panel");
 const { ApiCallsAnalyticsPanel } =
   require("@/app/admin/analytics/api-calls-panel") as typeof import("@/app/admin/analytics/api-calls-panel");
@@ -149,7 +150,7 @@ it("任务执行默认展示有效产出，Skill 使用单表查询，撤销财�
   };
   const toolbar = (
     <div role="group" aria-label="数据中心工具栏">
-      <button>数据筛选</button>
+      <button>刷新数据</button>
     </div>
   );
   const view = render(
@@ -210,7 +211,7 @@ it("任务执行默认展示有效产出，Skill 使用单表查询，撤销财�
 });
 
 it("积分分析工具正确计算全年充值与消耗日历网格", () => {
-  const calendar = buildPlatformCreditCalendar({
+  const report: API.CreditHeatmapReport = {
     finance: true,
     as_of: "2026-03-05T12:00:00Z",
     today: "2026-03-05",
@@ -244,15 +245,15 @@ it("积分分析工具正确计算全年充值与消耗日历网格", () => {
       },
     ],
     hourly_matrix: [],
-  });
+  };
+  const calendar = creditCalendar(platformCreditActivity(report, "spent"));
+  const recharged = creditCalendar(platformCreditActivity(report, "recharge"));
   expect(calendar.days.length).toBe(64);
   expect(calendar.peak).toBe(BigInt(100));
-  expect(calendar.days[59]?.purchasedUnits).toBe(
-    BigInt("900719925474099312345"),
-  );
+  expect(recharged.days[59]?.credits).toBe(BigInt("900719925474099312345"));
 });
 
-it("积分分析集中展示充值与消耗日历、流转分析和赠送单图表", async () => {
+it("积分专题按需展示收支日历、积分流转和赠送单", async () => {
   mockedFunction(request).mockImplementation(async (url) => {
     if (url === "/api/ai/admin/credits/orders")
       return { items: [], states: [{ state: "issued", count: 3 }], total: 3 };
@@ -292,14 +293,17 @@ it("积分分析集中展示充值与消耗日历、流转分析和赠送单图�
     </SWRConfig>,
   );
   await screen.findByText("全平台积分充值与消耗");
+  expect(screen.getByRole("combobox", { name: "选择统计年份" })).toBeTruthy();
+  expect(screen.getAllByRole("radio")).toHaveLength(3);
   expect(screen.queryByText("时段分布")).toBeNull();
   expect(screen.getByText("1,200")).toBeTruthy();
   expect(screen.getByText("500")).toBeTruthy();
   expect(
     screen.getByRole("group", { name: "全平台每日积分充值与消耗分布" }),
   ).toBeTruthy();
-  expect(screen.getByTestId("credit-flow-stub")).toBeTruthy();
-  expect(await screen.findByRole("img", { name: "赠送单状态图" })).toBeTruthy();
+  expect(screen.queryByTestId("credit-flow-stub")).toBeNull();
+  expect(screen.queryByRole("img", { name: "赠送单状态图" })).toBeNull();
+  expect(request).toHaveBeenCalledTimes(1);
 
   const { fireEvent } = await import("@testing-library/react");
   expect(screen.getByRole("tab", { name: "消耗" })).toBeTruthy();
@@ -312,12 +316,36 @@ it("积分分析集中展示充值与消耗日历、流转分析和赠送单图�
   expect(
     screen.getByRole("group", { name: "全平台每日积分充值与消耗分布" }),
   ).toBeTruthy();
+  expect(
+    screen.getByRole("button", { name: "空间范围，全部空间" }),
+  ).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "筛选条件" })).toBeNull();
   const rechargeTab = screen.getByRole("tab", { name: "充值" });
   fireEvent.mouseDown(rechargeTab);
   fireEvent.click(rechargeTab);
   expect(
     screen.getByRole("group", { name: "全平台每日积分充值与消耗分布" }),
   ).toBeTruthy();
+  fireEvent.mouseDown(screen.getByRole("tab", { name: "积分流转" }), {
+    button: 0,
+  });
+  expect(await screen.findByTestId("credit-flow-stub")).toBeTruthy();
+  expect(
+    screen.getByRole("button", { name: "空间范围，全部空间" }),
+  ).toBeTruthy();
+  expect(
+    screen.queryByRole("group", { name: "全平台每日积分充值与消耗分布" }),
+  ).toBeNull();
+  expect(request).toHaveBeenCalledTimes(1);
+  fireEvent.mouseDown(screen.getByRole("tab", { name: "赠送单" }), {
+    button: 0,
+  });
+  expect(await screen.findByRole("img", { name: "赠送单状态图" })).toBeTruthy();
+  expect(screen.queryByTestId("credit-flow-stub")).toBeNull();
+  expect(
+    screen.queryByRole("button", { name: "空间范围，全部空间" }),
+  ).toBeNull();
+  expect(request).toHaveBeenCalledTimes(2);
 });
 
 it("接口调用分析面板展示指标、排行榜并优雅处理无权限状态", async () => {
@@ -414,9 +442,12 @@ it("接口调用分析面板展示指标、排行榜并优雅处理无权限状�
       <ApiCallsAnalyticsPanel actorID="actor-1" />
     </SWRConfig>,
   );
-  await screen.findByText("调用量与异常时间趋势");
+  await screen.findByText("服务事件与异常趋势");
   expect(screen.getByText("120")).toBeTruthy();
   expect(screen.getByText("95.0%")).toBeTruthy();
+  expect(screen.getByLabelText("按服务筛选")).toHaveProperty("value", "");
+  expect(screen.getByLabelText("按结果筛选")).toHaveProperty("value", "");
+  expect(screen.queryByRole("button", { name: "筛选条件" })).toBeNull();
   const ranking = screen.getByRole("table", { name: "接口调用排行" });
   expect(within(ranking).getByText("GET /api/projects")).toBeTruthy();
   expect(screen.getByRole("heading", { name: "响应耗时趋势" })).toBeTruthy();
@@ -451,4 +482,15 @@ it("接口调用分析面板展示指标、排行榜并优雅处理无权限状�
   await waitFor(() =>
     expect(screen.getByText("缺少接口与服务监控授权")).toBeTruthy(),
   );
+});
+
+it("服务事件缺少汇总时只展示可重试的错误", async () => {
+  mockedFunction(request).mockResolvedValueOnce({ items: [] });
+  render(
+    <SWRConfig value={{ provider: () => new Map() }}>
+      <ApiCallsAnalyticsPanel actorID="actor-3" />
+    </SWRConfig>,
+  );
+  expect(await screen.findByText("服务事件暂不可用")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "重试" })).toBeTruthy();
 });

@@ -40,3 +40,4 @@
 \ir schema/34-product-briefs.sql
 \ir schema/35-scene-occurrences.sql
 \ir schema/36-text-releases.sql
+\ir schema/37-monitoring.sql

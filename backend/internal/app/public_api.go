@@ -169,7 +169,8 @@ func newBusinessRouter(logger *zap.Logger, ready ReadyCheck, tp trace.TracerProv
 	if err := router.SetTrustedProxies(nil); err != nil {
 		return nil, err
 	}
-	router.Use(httpapi.Middleware(cfg.PublicOrigin))
+	activity := datacenter.NewCollector(cfg.Env)
+	router.Use(activity.Capture(), httpapi.Middleware(cfg.PublicOrigin))
 	router.HandleMethodNotAllowed = true
 	router.NoRoute(func(c *gin.Context) { httpapi.WriteProblem(c, 404, "not_found", nil) })
 	router.NoMethod(func(c *gin.Context) { httpapi.WriteProblem(c, 405, "method_not_allowed", nil) })
@@ -237,7 +238,8 @@ func newBusinessRouter(logger *zap.Logger, ready ReadyCheck, tp trace.TracerProv
 	registerSelf(protected)
 	notifications.Register(protected)
 	insightswire.Register(protected, database, diagnostics, time.Now)
-	dataCenter := datacenter.Store{DB: analysisDatabase, Environment: cfg.Env, Clock: time.Now}
+	protected.POST("/analytics/activity", activity.Signal)
+	dataCenter := datacenter.Store{Activity: activity, DB: analysisDatabase, Environment: cfg.Env, Clock: time.Now}
 	dataCenter.Register(protected)
 	if len(lifetime) > 0 && lifetime[0] != nil {
 		go datacenter.Run(socketLifetime, analysisDatabase, logger)
@@ -432,6 +434,7 @@ func newBusinessRouter(logger *zap.Logger, ready ReadyCheck, tp trace.TracerProv
 	operationhttp.NewHistoryPublicationHandler(operationapp.NewHistoryPublisher(rebuiltHistory), operationapp.NewPublishedWorkQuery(rebuiltHistory, operationwire.PublicationMedia(subjectObjects.Routed))).Register(protected, api)
 	var diagnosticsWG sync.WaitGroup
 	if len(lifetime) > 0 {
+		diagnosticsWG.Go(func() { activity.Run(socketLifetime, analysisDatabase, logger) })
 		switch {
 		case stream != nil:
 			started = true
