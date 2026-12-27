@@ -271,6 +271,16 @@ try {
     await visible("追问 · 已纳入");
     const progress = await page.evaluate(() => window.piProgress);
     console.log("Tool activity", progress);
+    // Canvas skills are Tiptap decorations, so the paragraph can still be
+    // empty. Never draw the prompt shortcuts on top of a selected skill.
+    const prompt = page.locator('[data-slot="conversation-prompt"]').filter({
+      has: page.locator(".canvas-inline-skills"),
+    });
+    await prompt.getByText("画布可视化编排", { exact: true }).waitFor();
+    assert.equal(
+      await prompt.locator(".prompt-inline-hint").isVisible(),
+      false,
+    );
     await capture("pi-applied");
     await page.reload();
     await visible("最后一束光");

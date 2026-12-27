@@ -109,9 +109,18 @@ export function RunActivity({
             </Button>
           </CollapsibleTrigger>
           <CollapsibleContent className={collapsePanel}>
-            <ol className="ms-3.5 mt-2 mb-1 flex min-w-0 flex-col gap-2.5 border-s border-border ps-4 leading-relaxed wrap-anywhere">
+            <ol className="ms-3.5 mt-1.5 mb-2 flex min-w-0 flex-col leading-relaxed wrap-anywhere">
               {entries.map((entry) => (
-                <li key={entry.id} data-activity-kind={entry.kind}>
+                <li
+                  key={entry.id}
+                  data-activity-kind={entry.kind}
+                  className={cn(
+                    "relative min-w-0 ps-4 pb-2 last:pb-0",
+                    "before:absolute before:inset-y-0 before:start-0 before:border-s before:border-border first:before:top-2.5 last:before:bottom-auto last:before:h-2.5 only:before:hidden",
+                    "after:absolute after:start-0 after:top-2.5 after:size-1.5 after:-translate-x-1/2 after:-translate-y-1/2 after:rounded-full after:bg-muted-foreground/70 rtl:after:translate-x-1/2",
+                    entry.kind === "commentary" && "text-foreground/85",
+                  )}
+                >
                   {entry.content}
                 </li>
               ))}

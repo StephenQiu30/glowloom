@@ -23,6 +23,9 @@ const calls = (() => ({
   readSettings: mockFn(),
   saveSettings: mockFn(),
   rememberSceneHandoff: mockFn(),
+  rememberTurn: mockFn(),
+  readTurn: mockFn(),
+  forgetTurn: mockFn(),
   consumeSceneHandoff: mockFn(),
   messages: mockFn(),
   message: mockFn(),
@@ -54,6 +57,9 @@ jest.doMock("@/components/conversations/conversation-context", () => ({
     saveSettings: calls.saveSettings,
     changed: calls.changed,
     rememberSceneHandoff: calls.rememberSceneHandoff,
+    rememberTurn: calls.rememberTurn,
+    readTurn: calls.readTurn,
+    forgetTurn: calls.forgetTurn,
     consumeSceneHandoff: calls.consumeSceneHandoff,
   }),
 }));
@@ -1576,6 +1582,140 @@ it("unmount only closes the event subscription and never sends Stop", async () =
   unmount();
   expect(calls.command).not.toHaveBeenCalled();
 });
+it("先显示本次发送的正文，收据到达后保留至原任务快照接管", async () => {
+  let finish!: (run: typeof snapshot) => void;
+  calls.run.mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+  );
+  const { result } = renderHook(() =>
+    useConversation({
+      ownerKey: "actor/space",
+      projectID: pid,
+      enabled: true,
+      initialDraft: draft(),
+    }),
+  );
+  await waitFor(() => expect(result.current.canSend).toBe(true));
+  let sending!: Promise<void>;
+  act(() => {
+    sending = result.current.send();
+  });
+  expect(result.current.outgoing?.text).toBe("写一个故事");
+  expect(result.current.phase).toBe("submitting");
+  await waitFor(() => expect(calls.run).toHaveBeenCalledTimes(1));
+  expect(result.current.outgoing?.text).toBe("写一个故事");
+  expect(result.current.activeRunID).toBe(rid);
+  expect(result.current.phase).toBe("idle");
+  await act(async () => {
+    finish(snapshot);
+    await sending;
+  });
+  expect(result.current.outgoing).toBeUndefined();
+  expect(result.current.runs).toHaveLength(1);
+});
+it("受理前明确拒绝不留下消息，原文仍可修改", async () => {
+  calls.start.mockRejectedValue(new RequestError("denied", 403));
+  const { result } = renderHook(() =>
+    useConversation({
+      ownerKey: "actor/space",
+      projectID: pid,
+      enabled: true,
+      initialDraft: draft(),
+    }),
+  );
+  await waitFor(() => expect(result.current.canSend).toBe(true));
+  await act(async () => {
+    await result.current.send();
+  });
+  expect(result.current.outgoing).toBeUndefined();
+  expect(result.current.draft.document).toEqual(draft().document);
+  expect(calls.rememberTurn).not.toHaveBeenCalled();
+});
+it("受理后跳转没有完成时，当前页仅读取原任务，不再次提交", async () => {
+  const { result } = renderHook(() =>
+    useConversation({
+      ownerKey: "actor/space",
+      projectID: pid,
+      enabled: true,
+      initialDraft: draft(),
+      opensSession: true,
+      onAccepted: mockFn(),
+    }),
+  );
+  await waitFor(() => expect(result.current.canSend).toBe(true));
+  jest.useFakeTimers();
+  try {
+    await act(async () => {
+      await result.current.send();
+    });
+    expect(result.current.outgoing?.text).toBe("写一个故事");
+    expect(calls.run).not.toHaveBeenCalled();
+    await act(() => jest.advanceTimersByTimeAsync(1500));
+    expect(calls.run).toHaveBeenCalledTimes(1);
+    expect(result.current.outgoing).toBeUndefined();
+    expect(result.current.runs).toHaveLength(1);
+    expect(calls.start).toHaveBeenCalledTimes(1);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+it("新对话跳转只由目标页订阅，等待历史时已显示首条消息", async () => {
+  const navigate = mockFn();
+  const first = renderHook(() =>
+    useConversation({
+      ownerKey: "actor/space",
+      projectID: pid,
+      enabled: true,
+      initialDraft: draft(),
+      opensSession: true,
+      onAccepted: navigate,
+    }),
+  );
+  await waitFor(() => expect(first.result.current.canSend).toBe(true));
+  await act(async () => {
+    await first.result.current.send();
+  });
+  const turn = calls.rememberTurn.mock.calls[0]?.[0];
+  expect(turn).toMatchObject({
+    projectID: pid,
+    sessionID: sid,
+    runID: rid,
+    message: { text: "写一个故事" },
+  });
+  expect(calls.rememberTurn.mock.invocationCallOrder[0]).toBeLessThan(
+    navigate.mock.invocationCallOrder[0]!,
+  );
+  expect(calls.run).not.toHaveBeenCalled();
+  expect(calls.events).not.toHaveBeenCalled();
+  first.unmount();
+  calls.readTurn.mockReturnValue(turn);
+  let resume!: (data: unknown) => void;
+  calls.read.mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        resume = resolve;
+      }),
+  );
+  const { result } = renderHook(() =>
+    useConversation({
+      ownerKey: "actor/space",
+      projectID: pid,
+      enabled: true,
+      sessionID: sid,
+    }),
+  );
+  expect(result.current.outgoing).toEqual(turn.message);
+  expect(calls.forgetTurn).toHaveBeenCalledWith(turn);
+  expect(calls.events).toHaveBeenCalledTimes(1);
+  await act(async () => resume({ id: sid, project_id: pid, run: snapshot }));
+  await waitFor(() => expect(result.current.runs).toHaveLength(1));
+  expect(result.current.outgoing).toBeUndefined();
+  expect(calls.start).toHaveBeenCalledTimes(1);
+});
 it("hands the unsent draft to the accepted session before navigation", async () => {
   let admit!: (value: typeof receipt) => void;
   calls.start.mockImplementation(
@@ -1605,6 +1745,7 @@ it("hands the unsent draft to the accepted session before navigation", async () 
     { type: "text", text: "下一条尚未发送" },
   ];
   act(() => result.current.changeDraft(next));
+  expect(result.current.outgoing?.text).toBe("写一个故事");
   await act(async () => {
     admit(receipt);
     await sending;
@@ -1789,6 +1930,47 @@ it("refreshes registered studio methods in the same assistant and sends the focu
   expect(manifest.studio_context).toEqual({ episode_id: sid });
   expect(manifest.builtin_skills).toBeUndefined();
 });
+
+it.each(["已确认", "仍未确认", "查询失败"])(
+  "完成后核对结果时不提前解锁发送，核对%s后结束过渡",
+  async (outcome) => {
+    calls.read.mockResolvedValue({ id: sid, project_id: pid, run: snapshot });
+    let finish!: () => void;
+    calls.current
+      .mockResolvedValueOnce({ unresolved_run_ids: [rid] })
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve, reject) => {
+            finish = () =>
+              outcome === "查询失败"
+                ? reject(new RequestError("agent_unavailable", 503))
+                : resolve({
+                    unresolved_run_ids: outcome === "已确认" ? [] : [rid],
+                  });
+          }),
+      );
+    const { result } = renderHook(() =>
+      useConversation({
+        ownerKey: "actor/space",
+        projectID: pid,
+        sessionID: sid,
+        enabled: true,
+        initialDraft: draft(),
+      }),
+    );
+    await waitFor(() => expect(calls.current).toHaveBeenCalledTimes(2));
+    expect(result.current.verifyingCompletion).toBe(true);
+    expect(result.current.unresolved).toEqual([rid]);
+    expect(result.current.canSend).toBe(false);
+    await act(async () => finish());
+    expect(result.current.verifyingCompletion).toBe(false);
+    expect(result.current.unresolved).toEqual(
+      outcome === "已确认" ? [] : [rid],
+    );
+    expect(result.current.canSend).toBe(outcome === "已确认");
+    expect(calls.start).not.toHaveBeenCalled();
+  },
+);
 
 it("rechecks an unresolved run after its terminal snapshot while preserving other unresolved attempts", async () => {
   calls.read.mockResolvedValue({

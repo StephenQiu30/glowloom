@@ -108,6 +108,33 @@ it("工作室已在提示栏提供恢复操作时不在输入框重复显示", (
   fireEvent.click(screen.getByRole("button", { name: "重试发送" }));
   expect(value.send).toHaveBeenCalledTimes(1);
 });
+it("创作空间加载时不误报权限不足，确认拒绝后保留原因", () => {
+  const value = controller();
+  value.canSend = false;
+  value.sendReason = "需要当前创作空间的发送权限";
+  const choose = mockFn();
+  const composer = (preparing: boolean, projectID = "") => (
+    <ConversationComposer
+      conversation={value}
+      contextKey="new"
+      projectID={projectID}
+      authorized={false}
+      preparingScope={preparing}
+      onChooseProject={choose}
+    />
+  );
+  const view = render(composer(true));
+  expect(screen.queryByText(value.sendReason)).toBeNull();
+  expect(screen.getByText("正在读取创作空间")).toBeTruthy();
+  fireEvent.click(screen.getByText("模拟键盘提交"));
+  expect(choose).not.toHaveBeenCalled();
+  expect(value.send).not.toHaveBeenCalled();
+  view.rerender(composer(false));
+  expect(screen.queryByText(value.sendReason)).toBeNull();
+  view.rerender(composer(false, "project"));
+  expect(screen.getByText(value.sendReason)).toBeTruthy();
+});
+
 it("shows a blocking reason in a canvas draft without adding instructions to the empty composer", () => {
   const value = controller();
   value.canSend = false;

@@ -1,4 +1,5 @@
 import type {RunInput} from './run-input.types.js';
+import {canOmitDefaultSkills} from './run-input.helper.js';
 import {InputIssue} from '../context/input-observation.helper.js';
 import {ReviewPaused} from '../delegation/review-state.helper.js';
 import {ReviewAgentClient} from '../delegation/review-agent.client.js';
@@ -404,6 +405,7 @@ export class SessionService implements AgentApplication {
           const {domain, skills} = await resolveAdmissionSkills({
             registry: this.dynamicSkills,
             projectId: input.identity.projectId,
+            omitDefaultSkills: canOmitDefaultSkills(input),
             goal: input.goal,
             manifest: input.manifest,
             ...(graph || flow

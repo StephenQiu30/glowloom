@@ -310,6 +310,27 @@ it("在现有会话发送时提供可滚动的末尾状态，受理后移除，�
   expect(screen.queryByText("正在发送")).toBeNull();
 });
 
+it("发送中和已受理待同步使用同一条消息，不把新草稿当成已发送内容", () => {
+  const c = controller();
+  c.phase = "submitting";
+  c.outgoing = { text: "给灯塔写一行旁白", sentAt: Date.now() };
+  const thread = () => (
+    <ConversationThread conversation={c} projectID="project" />
+  );
+  const { rerender } = render(thread());
+  const prompt = screen.getByText("给灯塔写一行旁白");
+  expect(prompt.closest('[data-scroll-anchor="true"]')).toBeTruthy();
+  expect(screen.getAllByText("正在发送")).toHaveLength(1);
+  c.phase = "idle";
+  c.activeRunID = "new";
+  c.active = true;
+  rerender(thread());
+  expect(screen.queryByText("正在发送")).toBeNull();
+  expect(screen.getByText("给灯塔写一行旁白")).toBe(prompt);
+  expect(screen.getByText("已受理")).toBeTruthy();
+  expect(screen.getAllByText("原来的回复")).toHaveLength(1);
+});
+
 it("anchors each user turn and keeps assistant actions with their reply", () => {
   render(
     <ConversationThread conversation={controller()} projectID="project" />,
@@ -1699,6 +1720,65 @@ it.each(["locked", "busy", "incomplete", "failed", "readonly"])(
     ).toBe(true);
   },
 );
+
+it("回看创作卡，只标记紧邻下一轮中明确发送的选项", () => {
+  const c = controller();
+  const original = c.runMap.old!;
+  original.snapshot.state.status = "completed";
+  original.messages[0]!.content = [
+    "```studio-ui",
+    '{"component":"Choice","label":"线索？","options":["车票","红伞"]}',
+    '{"component":"Multi","label":"色彩","options":["红","绿","黄"],"when":{"label":"线索？","equals":"红伞"}}',
+    "```",
+  ].join("\n");
+  const next = structuredClone(original);
+  next.snapshot.root_run_id = "new";
+  next.snapshot.input!.plain_text =
+    "线索：红伞\n色彩：黄、红\n把它们写进第一镜。";
+  next.messages[0]!.content = "第一镜";
+  c.runMap.new = next;
+  c.activeRunID = "new";
+  c.summaries = [
+    ...c.summaries,
+    { ...c.summaries[0]!, root_run_id: "new", accepted_revision: 2 },
+  ];
+  const thread = () => (
+    <ConversationThread
+      conversation={c}
+      projectID="project"
+      writable
+      standalone
+    />
+  );
+  const view = render(thread());
+  const option = (name: string) => screen.getByRole("button", { name });
+  for (const label of ["红伞", "红", "黄"]) {
+    expect(option(label).getAttribute("aria-pressed")).toBe("true");
+    expect(option(label).hasAttribute("disabled")).toBe(true);
+  }
+  expect(option("绿").getAttribute("aria-pressed")).toBe("false");
+  expect(screen.queryByText("放入草稿")).toBeNull();
+
+  next.snapshot.input!.plain_text = "线索：红伞\n色彩：黄、红、黄";
+  view.rerender(thread());
+  expect(option("黄").getAttribute("aria-pressed")).toBe("false");
+  for (const text of [
+    "线索：红伞\n线索：车票",
+    "线索：红伞换车票",
+    "引用线索：红伞",
+    "",
+  ]) {
+    next.snapshot.input!.plain_text = text;
+    view.rerender(thread());
+    expect(option("红伞").getAttribute("aria-pressed")).toBe("false");
+    expect(option("车票").getAttribute("aria-pressed")).toBe("false");
+    expect(screen.queryByText("色彩")).toBeNull();
+  }
+  next.snapshot.input!.plain_text = "线索：红伞";
+  next.snapshot.history_incomplete = true;
+  view.rerender(thread());
+  expect(option("红伞").getAttribute("aria-pressed")).toBe("false");
+});
 
 it("uses model-defined branches and omits answers hidden after a choice changes", () => {
   const c = controller(),

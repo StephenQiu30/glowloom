@@ -58,7 +58,35 @@ try {
   const send = async (text) => {
     await field("对话创作输入").fill(text);
     await button("预计消耗 2 积分").waitFor();
-    await Promise.all([openStream(), button("发送").click()]);
+    // Hold the receipt. The author must see the message even on a slow
+    // connection, without having to wait for a run or a model event.
+    let release;
+    const held = new Promise((resolve) => {
+      release = resolve;
+    });
+    await page.route(
+      "**/runs",
+      async (route) => {
+        await held;
+        await route.fallback();
+      },
+      { times: 1 },
+    );
+    const echoed = page
+      .locator('[aria-label="用户消息"]')
+      .filter({ hasText: text });
+    const stream = openStream();
+    try {
+      await button("发送").click();
+      await echoed.waitFor();
+      await label("正在发送").waitFor();
+      assert.equal(await echoed.count(), 1);
+      assert.equal(await button("停止").count(), 0);
+    } finally {
+      release();
+    }
+    await stream;
+    assert.equal(await echoed.count(), 1);
   };
   const assertFits = async () => {
     assert.ok(
@@ -111,7 +139,24 @@ try {
     "Verified thinking, tools, review, small screens, steering, streamed reply and quote.",
   );
 
+  // Both turns fit on a desktop. Starting the second reply must not push
+  // the first one above the viewport by adding empty space below the reply.
+  await page.setViewportSize({ width: 1280, height: 1200 });
   await send("换一个拍摄角度。");
+  const thread = page.getByLabel("对话消息", { exact: true });
+  await thread.evaluate(
+    () =>
+      new Promise((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(resolve)),
+      ),
+  );
+  assert.ok(
+    await thread.evaluate(
+      (el) => el.scrollTop <= 1 && el.scrollHeight <= el.clientHeight + 1,
+    ),
+    "Short turns should stay together when there is room",
+  );
+  await page.setViewportSize({ width: 768, height: 790 });
   await button("澄清").click();
   await button("查看请求").click();
   const answer = field("补充信息");

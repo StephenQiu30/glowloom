@@ -162,6 +162,7 @@ export function ConversationReply({
   text,
   live,
   apply,
+  nextInput,
   actions,
   body,
   children,
@@ -169,6 +170,7 @@ export function ConversationReply({
   text: string;
   live: boolean;
   apply?: (value: string) => void;
+  nextInput?: string;
   actions?: Actions;
   body?: ReactNode;
   children?: ReactNode;
@@ -183,6 +185,7 @@ export function ConversationReply({
           live={live}
           className={className}
           apply={apply}
+          nextInput={nextInput}
         />
       )}
       {children}

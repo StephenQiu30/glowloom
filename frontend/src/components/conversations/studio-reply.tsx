@@ -7,7 +7,13 @@ import { Label } from "@/components/ui/label";
 import { Slider } from "@/components/ui/slider";
 import { Textarea } from "@/components/ui/textarea";
 import { MarkdownContent } from "@/components/canvas-editor/runtime/components/editor/markdown-content.tsx";
-import { studioParts, type StudioField, type StudioPart } from "./studio-ui";
+import {
+  answerPrefix,
+  studioParts,
+  submittedOptions,
+  type StudioField,
+  type StudioPart,
+} from "./studio-ui";
 
 // One editor owns the draft for all cards in this thread. A local "applied"
 // flag would keep a card locked after the author cleared or sent its draft.
@@ -131,12 +137,18 @@ function Surface({
   part,
   apply,
   live,
+  nextInput,
 }: {
   part: Exclude<StudioPart, string>;
   apply?: Apply;
   live: boolean;
+  nextInput?: string;
 }) {
-  const [answers, setAnswers] = useState<Record<string, string[]>>({});
+  const [edits, setEdits] = useState<Record<string, string[]>>({});
+  const answers =
+    nextInput !== undefined && !apply && !live
+      ? submittedOptions(part.fields, nextInput)
+      : edits;
   const draft = useContext(StudioDraftText);
 
   // A remembered answer in a hidden branch must not activate its children.
@@ -162,7 +174,7 @@ function Surface({
         field,
         value,
         disabled: !apply && !live,
-        change: (v: string[]) => setAnswers((old) => ({ ...old, [key]: v })),
+        change: (v: string[]) => setEdits((old) => ({ ...old, [key]: v })),
       },
     };
   });
@@ -179,9 +191,7 @@ function Surface({
     .filter(({ props }) => props.value.some((v) => v.trim()))
     .map(
       ({ props }) =>
-        props.field.label.replace(/[？?：:]$/u, "") +
-        "：" +
-        props.value.map((v) => v.trim()).join("、"),
+        answerPrefix(props.field) + props.value.map((v) => v.trim()).join("、"),
     );
   // A model-authored heading may contradict the creator's next instruction.
   // Only send answered fields to the editable draft.
@@ -221,18 +231,30 @@ export function StudioReply({
   text,
   live = false,
   apply,
+  nextInput,
   className,
 }: {
   text: string;
   live?: boolean;
   apply?: Apply;
+  nextInput?: string;
   className: string;
 }) {
-  return studioParts(text, live).map((part, i) =>
+  const parts = studioParts(text, live);
+  const singleForm =
+    !!nextInput &&
+    parts.filter((part) => typeof part !== "string").length === 1;
+  return parts.map((part, i) =>
     typeof part === "string" ? (
       <MarkdownContent key={i} value={part} className={className} />
     ) : (
-      <Surface key={i} part={part} apply={apply} live={live} />
+      <Surface
+        key={i}
+        part={part}
+        apply={apply}
+        live={live}
+        nextInput={singleForm ? nextInput : undefined}
+      />
     ),
   );
 }

@@ -1,6 +1,7 @@
 "use client";
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useMemo,
@@ -35,9 +36,19 @@ export interface DirectEditor {
   operationID: string;
   type: Exclude<CreationType, "agent">;
 }
+export type OutgoingMessage = { text: string; sentAt: number };
+type AcceptedTurn = {
+  projectID: string;
+  sessionID: string;
+  runID: string;
+  message: OutgoingMessage;
+};
 interface ConversationContextValue {
   ownerKey: string;
   listRevision: number;
+  rememberTurn: (turn: AcceptedTurn) => void;
+  readTurn: (projectID: string, sessionID: string) => AcceptedTurn | undefined;
+  forgetTurn: (turn: AcceptedTurn) => void;
   rememberSceneHandoff: (scope: string, canvasID: string) => void;
   consumeSceneHandoff: (scope: string, canvasID: string) => boolean;
   rememberEditor: (key: string, editor: DirectEditor) => void;
@@ -65,6 +76,23 @@ export function ConversationProvider({ children }: { children: ReactNode }) {
     space = useSpace();
   const ownerKey = `${session?.actor.id ?? "guest"}/${space.selected?.id ?? "none"}`;
   const [revision, setRevision] = useState(0);
+  // Bridge the route change after a first send. Keep only the creator's
+  // input, never an assistant answer, permission, or server-side snapshot.
+  const handoff = useRef<{
+    turn: AcceptedTurn;
+    expires: number;
+    timer: number;
+  } | null>(null);
+  const forgetTurn = useCallback((turn?: AcceptedTurn) => {
+    const pending = handoff.current;
+    if (!pending || (turn && pending.turn !== turn)) return;
+    window.clearTimeout(pending.timer);
+    handoff.current = null;
+  }, []);
+  useEffect(
+    () => () => forgetTurn(),
+    [ownerKey, session?.session_id, forgetTurn],
+  );
   // One pending home-to-canvas navigation. A reload starts from the saved view.
   const pendingScene = useRef<{
     scope: string;
@@ -99,6 +127,28 @@ export function ConversationProvider({ children }: { children: ReactNode }) {
     () => ({
       ownerKey,
       listRevision: revision,
+      rememberTurn: (turn) => {
+        if (memory.current.owner !== ownerKey) return;
+        forgetTurn();
+        handoff.current = {
+          turn,
+          expires: Date.now() + 30_000,
+          timer: window.setTimeout(() => forgetTurn(turn), 30_000),
+        };
+      },
+      readTurn: (projectID, sessionID) => {
+        const pending = handoff.current;
+        if (
+          memory.current.owner !== ownerKey ||
+          !pending ||
+          pending.expires <= Date.now()
+        )
+          return;
+        const { turn } = pending;
+        if (turn.projectID === projectID && turn.sessionID === sessionID)
+          return turn;
+      },
+      forgetTurn,
       rememberSceneHandoff: (scope, canvasID) => {
         if (memory.current.owner === ownerKey) {
           pendingScene.current = {
@@ -147,7 +197,7 @@ export function ConversationProvider({ children }: { children: ReactNode }) {
           memory.current.settings.set(key, structuredClone(settings));
       },
     }),
-    [ownerKey, revision],
+    [ownerKey, revision, forgetTurn],
   );
   return <Context value={value}>{children}</Context>;
 }

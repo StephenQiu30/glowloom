@@ -258,6 +258,64 @@ it("发送结果待确认时，即使错误文本被刷新清空也保留查询�
   expect(c.send).not.toHaveBeenCalled();
 });
 
+it("自动核对期间只隐藏本轮的瞬时提示，其他未决记录仍可查看", () => {
+  const common = {
+    sessionID: "existing",
+    summaries: [{ root_run_id: "r" }] as ConversationController["summaries"],
+    activeRunID: "r",
+    runMap: {
+      r: {
+        snapshot: {
+          root_run_id: "r",
+          session_id: "existing",
+          submission_id: "submission",
+          state: { status: "completed", execution_revision: 2 },
+          goal: "写一个故事",
+          manifest: {},
+          execution_available: true,
+          snapshot_cursor: "1:1",
+          events: [],
+          messages_page: { through: "1:1", items: [] },
+        },
+        messages: [],
+      },
+    } satisfies ConversationController["runMap"],
+    unresolved: ["r"],
+    verifyingCompletion: true,
+    refresh: mockFn(),
+  };
+  const workspace = () => (
+    <ConversationWorkspace {...props} sessionID="existing" panel />
+  );
+  setup(common);
+  const view = render(workspace());
+  expect(screen.queryByText("任务结果待确认")).toBeNull();
+  setup({ ...common, unresolved: ["r", "older"] });
+  view.rerender(workspace());
+  expect(screen.getByText("任务结果待确认")).toBeTruthy();
+  setup({ ...common, verifyingCompletion: false });
+  view.rerender(workspace());
+  fireEvent.click(screen.getByRole("button", { name: "查看状态" }));
+  expect(common.refresh).toHaveBeenCalledTimes(1);
+});
+
+it("首轮跳转已知任务但读取失败时，重试读取优先于持续等待", () => {
+  const retryHistory = mockFn();
+  const c = setup({
+    active: true,
+    activeRunID: "accepted",
+    runMap: {},
+    error: "服务暂时不可用，请稍后重试。",
+    retryHistory,
+    sessionID: "existing",
+  });
+  render(<ConversationWorkspace {...props} sessionID="existing" />);
+  expect(screen.queryByText("正在读取对话")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "重试" }));
+  expect(retryHistory).toHaveBeenCalledTimes(1);
+  expect(c.send).not.toHaveBeenCalled();
+});
+
 it("画布已有会话读取失败时，展示原会话的重试入口，不显示新会话技能或重复发送", () => {
   const retryHistory = mockFn();
   const c = setup({

@@ -388,7 +388,9 @@ function ScopedConversationPage({
         ownerKey={owner}
         projectID={selectedID}
         sessionID={sessionID}
+        opensSession={!sessionID}
         enabled={!!session && !!selectedID}
+        preparingScope={space.pending || scope.isLoading}
         writable={writable || !session}
         independent={!projectID}
         headerActions={typeControl}

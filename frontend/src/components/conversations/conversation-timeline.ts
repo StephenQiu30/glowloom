@@ -42,7 +42,7 @@ function orderedEntries(c: ConversationController): Entry[] {
   return entries;
 }
 
-function dayLabel(date: Date, now: Date) {
+export function dayLabel(date: Date, now: Date) {
   if (!Number.isFinite(date.getTime())) return "";
   const year =
     date.getFullYear() === now.getFullYear() ? "" : date.getFullYear() + "年";

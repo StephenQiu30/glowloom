@@ -3,11 +3,100 @@ import {randomUUID} from 'node:crypto';
 import {
   canvasClarification,
   canAnswerFromTurn,
+  canOmitDefaultSkills,
   prepareRunInput,
 } from '../src/modules/session/run-input.helper.js';
 import {observeInput} from '../src/modules/context/input-observation.helper.js';
 
 const id = randomUUID();
+it('only skips automatic skill pinning for unassisted writing from the current message', () => {
+  const goal = '为灯塔写两句开场旁白，只给正文。';
+  const turn = {goal, input: {plain_text: goal}, manifest: {}};
+  expect(canOmitDefaultSkills(turn)).toBe(true);
+  expect(canOmitDefaultSkills({...turn, manifest: {skills: []}})).toBe(true);
+  for (const manifest of [
+    {builtin_skills: []},
+    {skill_names: []},
+    {skills: [{}]},
+    {skills: null},
+    {domain_package: {}},
+    {studio_context: {}},
+    {creation_flow: {}},
+    {workflow: {}},
+    {requires_approval: true},
+    {canvas_references: {}},
+    {shot_production: {}},
+    {character_turnaround: {}},
+    {project_evidence: {}},
+  ]) {
+    expect(canOmitDefaultSkills({...turn, manifest})).toBe(false);
+  }
+  for (const input of [
+    {plain_text: '请按剧本做分镜。'},
+    {plain_text: '给我两个开场方向让我选。'},
+    {plain_text: '写一段故事，只发正文。先上网查证。'},
+    {plain_text: goal, media_pins: [{}]},
+    {plain_text: goal, quote: {}},
+  ])
+    expect(canOmitDefaultSkills({...turn, input})).toBe(false);
+});
+
+it('treats a short piece of copy as the deliverable without requiring a text-only suffix', () => {
+  for (const goal of [
+    '为远航的船写一句出航旁白，带上完整船名，不超过二十字。',
+    '请沿用刚才的船名，写一句它平安归港时的旁白，不超过二十字。',
+    '把上面的内容改写成两句对白。',
+    '帮我写 2 句开场白，最多 30 字。',
+  ]) {
+    const turn = {goal, input: {plain_text: goal}, manifest: {}};
+    expect(canAnswerFromTurn(goal, turn)).toBe(true);
+    expect(canOmitDefaultSkills(turn)).toBe(true);
+  }
+  for (const goal of [
+    '先查一下天气，再写一句出航旁白。',
+    '先打开最近的文件，写一句出航旁白。',
+    '请安排拍摄，写一句广告语。',
+    '写一句旁白，再配音。',
+    '写一句旁白，然后做一张海报。',
+    '给第 2 集写一句旁白。',
+    '帮我写一句对白，保存到画布。',
+    '请评价“写一句旁白”这个要求。',
+  ]) {
+    const turn = {goal, manifest: {}};
+    expect(canAnswerFromTurn(goal, turn)).toBe(false);
+    expect(canOmitDefaultSkills(turn)).toBe(false);
+  }
+});
+
+it('limits in-chat rewrites to explicit text replies and keeps external work on the tool path', () => {
+  for (const goal of [
+    '把这两句改成两条简短的镜头描述，先远景再近景。只给文字。',
+    '请将上一段旁白换成第一人称，只要正文。',
+    '这段话改为英文，只返回文本。',
+  ]) {
+    const turn = {goal, manifest: {}};
+    expect([goal, canAnswerFromTurn(goal, turn)]).toEqual([goal, true]);
+    expect(canOmitDefaultSkills(turn)).toBe(true);
+  }
+  for (const goal of [
+    '把这两句改成两条镜头描述。',
+    '把这两句改成分镜，只给文字。',
+    '将上一段改为配音，另附纯文字。',
+    '把这两句改成短片并导出，只给文字。',
+    '把这段改成视频，台词只给文字。',
+    '把这两句换成旁白，再同步到时间线，提示只给文字。',
+    '请把这段改成英文，然后申请审批，只给文字。',
+    '把上一段改成两条台词，参考项目设定，只给文字。',
+    '把这两句改成两条说明，更新画布，只给文字。',
+    '把这段话改成一段备注，发给团队，只给文字。',
+    '解释“把这段话改成英文，只给文字”这句话。',
+  ]) {
+    const turn = {goal, manifest: {}};
+    expect([goal, canAnswerFromTurn(goal, turn)]).toEqual([goal, false]);
+    expect(canOmitDefaultSkills(turn)).toBe(false);
+  }
+});
+
 it('omits tool definitions only for direct, self-contained writing turns', () => {
   const story = '请写一篇原创短篇故事，只发正文。';
   for (const goal of [

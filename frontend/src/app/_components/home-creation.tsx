@@ -416,6 +416,7 @@ function ScopedHomeCreation({ initialType }: { initialType: CreationType }) {
                     !!session && !!space && !independent && scope.isLoading
                   }
                   homeGeneration={mode === "generate"}
+                  opensSession={mode === "generate"}
                   onChooseProject={prepare}
                   onAccepted={(sid, canvasID) => {
                     if (mode === "canvas" && canvasID) {

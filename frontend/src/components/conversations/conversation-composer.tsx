@@ -37,9 +37,10 @@ import {
   PromptEditor,
   PromptShortcutButton,
 } from "@/components/generation/prompt-editor";
-import type {
-  PromptDocument,
-  ReferenceBinding,
+import {
+  emptyPromptDraft,
+  type PromptDocument,
+  type ReferenceBinding,
 } from "@/components/generation/prompt-document";
 import type { ComposerSession } from "@/components/generation/composer-session";
 import { canonical } from "@/components/generation/draft-save";
@@ -160,12 +161,22 @@ export function ConversationComposer({
     selectableSkills.find((skill) => skillOptionKey(skill) === highlight) ??
     selectableSkills[0];
   const [replicaID] = useState(() => crypto.randomUUID());
+  const echoed =
+    (standalone || panel || drama) &&
+    c.phase === "submitting" &&
+    !textReference &&
+    !c.draft.references.length &&
+    !!c.outgoing &&
+    c.outgoing.text === draftText(c.draft).trim();
   const { editorDraft, textReferences } = useMemo(() => {
     const textReferences: {
       paragraph: PromptDocument["content"][number];
       key: string;
       label: string;
     }[] = [];
+    // The controller keeps the submitted draft until admission. Only clear
+    // its visible editor copy, so a rejected request can restore it in place.
+    if (echoed) return { editorDraft: emptyPromptDraft(), textReferences };
     if (!textReference) return { editorDraft: c.draft, textReferences };
     const content = c.draft.document.content.filter((paragraph) => {
       const entry = paragraphTextReference(paragraph, textReference);
@@ -183,7 +194,7 @@ export function ConversationComposer({
       },
       textReferences,
     };
-  }, [c.draft, textReference]);
+  }, [c.draft, textReference, echoed]);
   const [initial] = useState(() => structuredClone(editorDraft));
   const last = useRef(canonical(initial));
   const hintID = useId();
@@ -1014,7 +1025,11 @@ export function ConversationComposer({
             showBlockedReason ? "mt-1 text-xs text-muted-foreground" : "sr-only"
           }
         >
-          {c.sendReason ?? "发送当前需求"}
+          {preparingScope
+            ? "正在读取创作空间"
+            : !authorized && !projectID && !c.denied
+              ? "进入创作空间后发送"
+              : (c.sendReason ?? "发送当前需求")}
         </p>
       </ComposerBar>
       {flowEditor === contextKey && c.creationFlow && authorized && (

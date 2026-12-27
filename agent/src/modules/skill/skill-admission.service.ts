@@ -26,6 +26,7 @@ export async function resolveAdmissionSkills(input: {
   goal: string;
   manifest: Record<string, unknown>;
   workflowSkills?: readonly string[];
+  omitDefaultSkills?: boolean;
   loadPrivate: () => Promise<PinnedSkill[]>;
 }): Promise<{skills: PinnedSkill[]; domain?: DomainSnapshot}> {
   const {registry, projectId, goal, manifest, workflowSkills, loadPrivate} =
@@ -188,6 +189,14 @@ export async function resolveAdmissionSkills(input: {
   const names =
     workflowSkills ??
     z.array(z.string()).max(32).optional().parse(manifest.skill_names);
+  if (
+    input.omitDefaultSkills &&
+    names === undefined &&
+    manifest.builtin_skills === undefined &&
+    (manifest.skills === undefined ||
+      (Array.isArray(manifest.skills) && manifest.skills.length === 0))
+  )
+    return {skills: []};
   const [all, privateSkills] = await Promise.all([discover(), loadPrivate()]);
   const explicitBuiltin = resolveBuiltinSkills(all, manifest.builtin_skills);
   if ('error' in explicitBuiltin) {

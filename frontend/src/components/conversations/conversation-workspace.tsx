@@ -237,7 +237,9 @@ export function ConversationWorkspace({
     currentRun.execution_available &&
     c.connection === "connected";
   const unresolved = c.unresolved.some(
-    (id) => id !== currentRun?.root_run_id || !(waiting || running),
+    (id) =>
+      id !== currentRun?.root_run_id ||
+      !(waiting || running || c.verifyingCompletion),
   );
   const sceneDelivery = c.activeRunID
     ? c.runMap[c.activeRunID]?.snapshot.events?.findLast(
@@ -263,7 +265,10 @@ export function ConversationWorkspace({
     return () => onLock?.(false);
   }, [c.phase, onLock]);
   const identity = `${options.ownerKey}/${options.projectID}/${options.sessionID ?? options.canvasID ?? "new"}`;
-  const hasMessages = c.summaries.length > 0 || !!c.timeline?.length;
+  const hasMessages =
+    c.summaries.length > 0 ||
+    !!c.timeline?.length ||
+    (!!c.outgoing && (!embedded || !!panel || !!options.studioContext));
   const retryHistory = !hasMessages ? c.retryHistory : undefined;
   const standalone = !embedded && !panel;
   const welcome = standalone && !options.sessionID && !hasMessages;
@@ -697,6 +702,7 @@ export function ConversationWorkspace({
       ) : null}
       {(options.studioContext || standalone || panel) &&
       !hasMessages &&
+      !retryHistory &&
       (c.phase === "submitting" || c.active) ? (
         <div className="mx-auto flex w-full max-w-[var(--conversation-column,100%)] flex-1 items-start py-6">
           <ConversationPending

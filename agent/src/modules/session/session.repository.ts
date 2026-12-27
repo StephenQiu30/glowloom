@@ -679,9 +679,23 @@ export class SessionStore {
             }
             promptRevisions = prompts;
             skillRevisions = skills.map(skill => skill.digest);
-            if (skills.length > 0) {
+            // A catalog can include megabytes of immutable resources. Check only
+            // its keys before serializing bundles. A concurrent admission may
+            // still insert the same digest, so keep the conflict guard.
+            const stored = new Set(
+              skills.length > 1
+                ? (
+                    await trx.skillRevision.findMany({
+                      where: {digest: {in: skillRevisions}},
+                      select: {digest: true},
+                    })
+                  ).map(row => row.digest)
+                : [],
+            );
+            const missing = skills.filter(skill => !stored.has(skill.digest));
+            if (missing.length > 0) {
               await trx.skillRevision.createMany({
-                data: skills.map(skill => ({
+                data: missing.map(skill => ({
                   digest: skill.digest,
                   bundle: skill as unknown as Prisma.InputJsonValue,
                 })),

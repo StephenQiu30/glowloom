@@ -22,6 +22,37 @@ describe('Zero-hardcoding Dynamic SkillModule & DeliveryModule', () => {
   const parser = new SkillParserService();
   const builtinDir = resourceDirectory(BUILTIN_SKILL_DIRECTORY);
 
+  it('skips only implicit discovery for direct writing and still validates explicit pins', async () => {
+    let reads = 0;
+    const request = {
+      registry: {
+        discover: async () => {
+          reads++;
+          return [];
+        },
+      },
+      projectId: 'project',
+      goal: '为灯塔写两句开场旁白，只给正文。',
+      manifest: {},
+      omitDefaultSkills: true,
+      loadPrivate: async () => [],
+    };
+    await expect(resolveAdmissionSkills(request)).resolves.toEqual({
+      skills: [],
+    });
+    expect(reads).toBe(0);
+    await expect(
+      resolveAdmissionSkills({...request, manifest: {skill_names: ['gone']}}),
+    ).rejects.toThrow('Unknown Skill');
+    await expect(
+      resolveAdmissionSkills({...request, manifest: {builtin_skills: [{}]}}),
+    ).rejects.toThrow('Invalid Skill selection');
+    await expect(
+      resolveAdmissionSkills({...request, workflowSkills: ['missing']}),
+    ).rejects.toThrow('Unknown Skill');
+    expect(reads).toBe(3);
+  });
+
   it('orders the five canvas modes from the catalog and admits exactly the pinned resources', async () => {
     const registry = new DynamicSkillRegistryService({
       localProvider: new FsSkillProvider([builtinDir], 'builtin', parser),

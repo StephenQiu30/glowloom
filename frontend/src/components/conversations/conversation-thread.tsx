@@ -1,5 +1,5 @@
 "use client";
-import { conversationTimeline } from "./conversation-timeline";
+import { conversationTimeline, dayLabel } from "./conversation-timeline";
 import { StudioDraftText } from "./studio-reply";
 import {
   noFilter,
@@ -199,8 +199,9 @@ export function ConversationThread({
   // Replacing a placeholder can leave the same number of DOM children.
   // The scroller then locates the first unhandled anchor. Older turns must
   // never pull the reader back when a new answer starts.
+  const outgoing = c.outgoing;
   const anchor =
-    !search && c.phase !== "submitting"
+    !search && !outgoing && c.phase !== "submitting"
       ? rows.findLast((row) => row.visible)?.entry
       : undefined;
   const [reading, setReading] = useState(false);
@@ -297,6 +298,9 @@ export function ConversationThread({
       <MessageScroller className="flex-1">
         <MessageScrollerViewport aria-label="对话消息" preserveScrollOnPrepend>
           <MessageScrollerContent
+            // Keep short exchanges together. The latest turn still anchors
+            // long replies, but cannot scroll earlier messages off an empty page.
+            spacerClassName={standalone ? "max-h-0" : undefined}
             className={
               drama
                 ? "mx-auto w-full gap-4 px-5 pt-4 pb-6"
@@ -312,7 +316,7 @@ export function ConversationThread({
                 </Button>
               </MessageScrollerItem>
             ) : null}
-            {rows.map(({ entry, visible, heading, turn }) => {
+            {rows.map(({ entry, visible, heading, turn }, rowIndex) => {
               const dateHeading =
                 standalone && heading ? (
                   <h3 className="mb-5 text-sm leading-6 font-medium text-muted-foreground">
@@ -541,6 +545,16 @@ export function ConversationThread({
                     )
                   : undefined);
               const completed = state.status === "completed";
+              const next = rows[rowIndex + 1];
+              const following =
+                completed &&
+                !latest &&
+                !s.history_incomplete &&
+                !completedPayload?.truncated &&
+                next?.visible &&
+                next.entry.kind === "agent"
+                  ? c.runMap[next.entry.id]?.snapshot
+                  : undefined;
               const methods = appliedSkills(s.events, c.skills ?? []);
               const screenplay =
                 !!c.canvasMentions &&
@@ -648,7 +662,7 @@ export function ConversationThread({
                     {dateHeading}
                     <ChatPanelUserMessage
                       aria-label="用户消息"
-                      className="max-w-[90%] text-sm leading-relaxed wrap-anywhere"
+                      className="max-w-[90%] animate-none text-sm leading-relaxed wrap-anywhere"
                     >
                       {previousFlow && c.creationFlow ? (
                         <Button
@@ -926,6 +940,14 @@ export function ConversationThread({
                             key={"reply-" + message.id}
                             text={message.text}
                             live={false}
+                            nextInput={
+                              last &&
+                              following &&
+                              !following.history_incomplete &&
+                              following.session_id === s.session_id
+                                ? following.input?.plain_text
+                                : undefined
+                            }
                             body={
                               last &&
                               boardReply &&
@@ -1248,10 +1270,42 @@ export function ConversationThread({
                 </Fragment>
               );
             })}
-            {c.phase === "submitting" && (
-              <MessageScrollerItem messageId="pending-submission" scrollAnchor>
-                <ConversationPending label="正在发送" />
-              </MessageScrollerItem>
+            {outgoing ? (
+              <>
+                <MessageScrollerItem
+                  messageId="pending-submission"
+                  scrollAnchor
+                  className="flex flex-col"
+                >
+                  {standalone && !rows.length && (
+                    <h3 className="mb-5 text-sm leading-6 font-medium text-muted-foreground">
+                      {dayLabel(new Date(outgoing.sentAt), new Date())}
+                    </h3>
+                  )}
+                  <ChatPanelUserMessage
+                    aria-label="用户消息"
+                    className="max-w-[90%] animate-none text-sm leading-relaxed wrap-anywhere"
+                  >
+                    <p className="line-clamp-6 break-words whitespace-pre-wrap">
+                      {displayInput?.(outgoing.text) ?? outgoing.text}
+                    </p>
+                  </ChatPanelUserMessage>
+                </MessageScrollerItem>
+                <MessageScrollerItem messageId="pending-reply">
+                  <ConversationPending
+                    label={c.phase === "submitting" ? "正在发送" : "已受理"}
+                  />
+                </MessageScrollerItem>
+              </>
+            ) : (
+              c.phase === "submitting" && (
+                <MessageScrollerItem
+                  messageId="pending-submission"
+                  scrollAnchor
+                >
+                  <ConversationPending label="正在发送" />
+                </MessageScrollerItem>
+              )
             )}
           </MessageScrollerContent>
         </MessageScrollerViewport>

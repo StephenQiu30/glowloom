@@ -24,6 +24,34 @@ function plainTextRequest(text: string) {
   );
 }
 
+const externalAction =
+  /配音|朗读|音频|录音|合成|制作|剪辑|插入|上传|发送|发给|导入|文档|文件|打开|下载|删除|同步|授权|审批/u;
+
+// A sentence count can specify the entire deliverable. Keep compound requests
+// on the tool path unless the trailing clauses only constrain the wording.
+function requestsShortCopy(task: string) {
+  if (externalAction.test(task)) return false;
+  const clauses = task.replace(/[。！!]$/u, '').split(/[，,]/u);
+  if (
+    /^(?:请)?(?:沿用|接着|根据|按照|用)(?:上面|上述|上文|前文|刚才)/u.test(
+      clauses[0] ?? '',
+    ) &&
+    clauses.length > 1 &&
+    !/写|创作/u.test(clauses[0] ?? '')
+  )
+    clauses.shift();
+  const writing =
+    /(?:写|创作)(?:成|为)?[一二两三四五六七八九十\d]+句[^，,。！？!?；;]{0,32}(?:旁白|台词|独白|对白|开场白|广告语|文案|诗句)$/u;
+  return (
+    writing.test(clauses.shift() ?? '') &&
+    clauses.every(clause =>
+      /^(?:(?:最多|不超|不超过|限)[一二两三四五六七八九十百零\d]+字|(?:必须|要|请)?(?:带上|保留|包含)[^。；;！!]{1,16})$/u.test(
+        clause,
+      ),
+    )
+  );
+}
+
 // Suppress tool definitions only when the creator's own request can be
 // satisfied from this conversation. Ambiguous work keeps the normal tools.
 export function requestsDirectWriting(goal: string) {
@@ -32,8 +60,17 @@ export function requestsDirectWriting(goal: string) {
     /(?:不必|不用|不要|无需|无须|不需要)(?:创建|新建|读取|访问|写入|使用|调用)(?:任何|新的?)?(?:节点|画布|项目|工具)(?:或(?:创建|新建|读取|访问|写入|使用|调用)(?:节点|画布|项目|工具))?/gu,
     '',
   );
+  // A bare “改成” can also request an edit to a stored object. Only accept
+  // an explicit reference to prose in this chat and a text-only reply.
+  const rewrite =
+    /^(?:请|帮我|再)*(?:把|将)?(?:这|上|前)[一二两三四五六七八九十几0-9]{0,3}(?:句|段|行)(?:话|文字|文案|旁白|台词)?(?:改|换)(?:成|为)/u.test(
+      task,
+    ) &&
+    plainTextRequest(task) &&
+    !externalAction.test(task) &&
+    !/视频|图像|图片|海报|短片|语音|音乐|时间线/u.test(task);
   if (
-    !/(?:写|创作|润色|翻译|改编)/u.test(task) ||
+    (!rewrite && !/(?:写|创作|润色|翻译|改编)/u.test(task)) ||
     /[@/?？]|项目|画布|节点|剧本|分镜|第.{1,5}集|原文|事实|依据|参考|引用|资料|附件|链接|素材|工作室|查|联网|上网|搜索|调研|从网上|最新|专家|委派|技能|助理|工具|选项|让我选|表单|交互|记住|偏好|保存|发布|导出|生成图|生成视频|上次的|mcp|skill|agent|web/iu.test(
       task,
     ) ||
@@ -44,6 +81,7 @@ export function requestsDirectWriting(goal: string) {
     return false;
   return (
     plainTextRequest(task) ||
+    requestsShortCopy(task) ||
     /^(?:请|帮我|给我|麻烦|直接|试着|再)*(?:写|创作|编写)(?:一|个|篇|段|首).{0,70}(?:故事|短篇|散文|诗|小说|独白|童话)[。！!]*$/u.test(
       task,
     )

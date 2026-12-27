@@ -39,6 +39,38 @@ it("hands off only the matching run and canvas once, before expiry", () => {
   expect(take("run", "canvas")).toBe(false);
 });
 
+it("首轮回显只交给一次匹配的会话，旧页面清理不会移除下一次发送", () => {
+  const clock = jest.spyOn(Date, "now").mockReturnValue(5000);
+  const { result, rerender } = open();
+  const turn = {
+    projectID: "p",
+    sessionID: "s",
+    runID: "r",
+    message: { text: "开场旁白", sentAt: 5000 },
+  };
+  const { rememberTurn, readTurn, forgetTurn } = result.current;
+  rememberTurn(turn);
+  expect(readTurn("other", "s")).toBeUndefined();
+  expect(readTurn("p", "other")).toBeUndefined();
+  expect(readTurn("p", "s")).toEqual(turn);
+  const next = { ...turn, sessionID: "s2" };
+  rememberTurn(next);
+  forgetTurn(turn);
+  expect(readTurn("p", "s2")).toEqual(next);
+  forgetTurn(next);
+  expect(readTurn("p", "s2")).toBeUndefined();
+  rememberTurn(turn);
+  clock.mockReturnValue(36000);
+  expect(readTurn("p", "s")).toBeUndefined();
+  rememberTurn(next);
+  owner.space = "elsewhere";
+  rerender();
+  expect(result.current.readTurn("p", "s2")).toBeUndefined();
+  owner.space = "personal";
+  rerender();
+  expect(result.current.readTurn("p", "s2")).toBeUndefined();
+});
+
 it.each(["actor", "space"] as const)(
   "clears a pending handoff on %s change or reload",
   (field) => {

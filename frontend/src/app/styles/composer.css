@@ -431,6 +431,17 @@
   max-width: min(100%, 16rem);
   margin-inline-end: 0.375rem;
 }
+/* Canvas chips are editor decorations. The document can still be empty. */
+.conversation-composer
+  [data-slot="conversation-prompt"]:has(
+    .canvas-inline-skills,
+    .canvas-conversation-selection
+  ) {
+  & .prompt-with-hint .prompt-inline-hint,
+  & .prompt-editor[data-editor-empty="true"]::before {
+    display: none;
+  }
+}
 [data-canvas-start] .reference-stack[data-reference-count="0"] > button {
   width: var(--toolbar-control-size);
   padding-inline: 0;

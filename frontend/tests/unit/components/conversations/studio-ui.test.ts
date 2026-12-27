@@ -2,12 +2,39 @@ import { expect, it } from "@jest/globals";
 import {
   studioParts,
   readableReply,
+  submittedOptions,
 } from "@/components/conversations/studio-ui";
 
 const start = "选一项\n```studio-ui\n";
 const heading = '{"component":"Heading","label":"第一幕"}';
 const choice = '{"component":"Choice","label":"线索","options":["车票","伞"]}';
 const end = "\n```";
+it("同名、分隔符歧义和不满足数量限制的多选都不回填", () => {
+  const field = {
+    component: "Multi" as const,
+    label: "线索？",
+    options: ["车票", "伞", "信"],
+    min: 2,
+    max: 2,
+  };
+  const answer = "线索：伞、车票";
+  expect(Object.values(submittedOptions([field], answer))).toEqual([
+    ["伞", "车票"],
+  ]);
+  expect(
+    submittedOptions([field, { ...field, label: "线索" }], answer),
+  ).toEqual({});
+  expect(
+    submittedOptions(
+      [{ ...field, options: [...field.options, "伞、车票"] }],
+      answer,
+    ),
+  ).toEqual({});
+  for (const value of ["伞", "车票、伞、信", "车票、钥匙", "伞、伞"]) {
+    expect(submittedOptions([field], "线索：" + value)).toEqual({});
+  }
+});
+
 it("does not reveal protocol text at any stream boundary and only accepts complete records", () => {
   const message = start + heading + "\n" + choice + end;
   for (let offset = 0; offset <= message.length; offset++) {

@@ -38,6 +38,7 @@ import {
 import {
   useConversationContext,
   type ConversationSettings,
+  type OutgoingMessage,
 } from "./conversation-context";
 import { latestAttempt } from "./conversation-live";
 import {
@@ -169,6 +170,8 @@ export interface ConversationOptions {
   goalContract?: API.GoalContract;
   onDraftChange?: (draft: PromptDraft) => void;
   onAccepted?: (sessionID: string, canvasID?: string) => void;
+  /** The destination will read the admitted run and open the event stream. */
+  opensSession?: boolean;
   onCanvasSceneApplied?: (scene: ConversationCanvasSceneSync) => void;
 }
 export type ConversationController = ReturnType<typeof useConversation>;
@@ -187,6 +190,7 @@ type ControlRequest = {
 };
 interface View {
   identity: string;
+  outgoing?: OutgoingMessage;
   session: API.SessionView | null;
   sessionID: string | null;
   failedHistory: string[];
@@ -210,11 +214,13 @@ interface View {
   canRetrySubmission: boolean;
   connection: "connected" | "recovering" | "offline";
   unresolved: string[];
+  checkedCompletion?: string;
   olderRuns?: string;
   denied: boolean;
 }
 interface PendingInput {
   identity: string;
+  outgoing?: OutgoingMessage;
   sessionKey: string;
   requestKey: string;
   sessionID?: string;
@@ -343,6 +349,7 @@ export function useConversation({
   goalContract,
   onDraftChange,
   onAccepted,
+  opensSession = false,
   onCanvasSceneApplied,
 }: ConversationOptions) {
   const showCanvasScene = useEffectEvent((scene: ConversationCanvasSceneSync) =>
@@ -350,6 +357,7 @@ export function useConversation({
   );
   const sceneCursor = useRef<{ scope: string; scene?: string } | null>(null);
   const memory = useConversationContext();
+  const navigateOnAdmission = opensSession && !!onAccepted && !sessionID;
   const consumeSceneHandoff = memory?.consumeSceneHandoff;
   // Other studios can also target a canvas. Only the canvas assistant owns
   // a live selection, including an empty array when nothing is selected.
@@ -372,7 +380,21 @@ export function useConversation({
   } | null>(null);
   const evidenceSource =
     selection?.identity === identity ? selection.source : null;
-  const [view, setView] = useState(() => initialView(identity, sessionID));
+  const [view, setView] = useState(() => {
+    const initial = initialView(identity, sessionID);
+    const turn =
+      enabled && sessionID && memory?.readTurn?.(projectID, sessionID);
+    if (turn) {
+      initial.activeRunID = turn.runID;
+      initial.outgoing = turn.message;
+    }
+    return initial;
+  });
+  useEffect(() => {
+    if (!enabled || !sessionID) return;
+    const turn = memory?.readTurn?.(projectID, sessionID);
+    if (turn) memory?.forgetTurn(turn);
+  }, [enabled, projectID, sessionID, memory]);
   const state =
     view.identity === identity ? view : initialView(identity, sessionID);
   const currentRunForRecovery = useEffectEvent(() => state.activeRunID);
@@ -798,32 +820,44 @@ export function useConversation({
     state.unresolved.includes(activeRun.snapshot.root_run_id)
       ? activeRun.snapshot.root_run_id
       : null;
+  // A terminal event can beat the business receipt. Keep the send lock,
+  // but don't ask the creator to resolve a normal in-flight status read.
+  const verifyingCompletion =
+    !!settledSubmission &&
+    state.checkedCompletion !== settledSubmission &&
+    activeRun?.snapshot.state.status === "completed" &&
+    state.historyStatus === "ready" &&
+    !state.denied;
   useEffect(() => {
     if (
       !enabled ||
       !projectID ||
       !state.sessionID ||
       !settledSubmission ||
+      state.historyStatus !== "ready" ||
       state.denied
     )
       return;
     const controller = new AbortController();
     const { isCurrent } = captureRequestContext();
+    const checked = (unresolved?: string[]) => {
+      if (controller.signal.aborted || !isCurrent()) return;
+      patch((old) =>
+        old.activeRunID === settledSubmission && !old.denied
+          ? {
+              ...old,
+              checkedCompletion: settledSubmission,
+              unresolved: unresolved ?? old.unresolved,
+            }
+          : old,
+      );
+    };
     void getCurrentAgentSubmission(
       { pid: projectID, sid: state.sessionID },
       { signal: controller.signal },
     ).then(
-      (submission) => {
-        if (!controller.signal.aborted && isCurrent())
-          patch((old) =>
-            old.activeRunID === settledSubmission && !old.denied
-              ? { ...old, unresolved: submission.unresolved_run_ids ?? [] }
-              : old,
-          );
-      },
-      () => {
-        /* Keep the last acknowledged blockers until the next status read. */
-      },
+      (submission) => checked(submission.unresolved_run_ids ?? []),
+      () => checked(),
     );
     return () => controller.abort();
   }, [
@@ -831,6 +865,7 @@ export function useConversation({
     projectID,
     state.sessionID,
     state.denied,
+    state.historyStatus,
     settledSubmission,
     patch,
   ]);
@@ -938,6 +973,10 @@ export function useConversation({
         };
         return {
           ...old,
+          outgoing:
+            old.phase !== "submitting" && old.activeRunID === run.root_run_id
+              ? undefined
+              : old.outgoing,
           runs: {
             ...old.runs,
             [run.root_run_id]: merged,
@@ -1050,6 +1089,7 @@ export function useConversation({
             historyStatus: "unavailable",
             error: message(error),
             denied: true,
+            outgoing: undefined,
             failedHistory: [],
             summaries: [],
             timeline: [],
@@ -1432,6 +1472,7 @@ export function useConversation({
     pendingRunID:
       enabled &&
       !createCanvas &&
+      !navigateOnAdmission &&
       !state.denied &&
       state.connection !== "offline"
         ? state.activeRunID
@@ -1496,7 +1537,16 @@ export function useConversation({
     // the outgoing composer would race its own cleanup during navigation.
     const openingCanvas = createCanvas && onAccepted && command.body.canvas_id;
     if (openingCanvas) memory?.rememberSceneHandoff(scope, openingCanvas);
-    else memory?.changed();
+    else {
+      if (navigateOnAdmission && command.outgoing)
+        memory?.rememberTurn({
+          projectID,
+          sessionID: receipt.session_id,
+          runID: receipt.root_run_id,
+          message: command.outgoing,
+        });
+      memory?.changed();
+    }
     const acceptedEvidence = command.body.manifest?.project_evidence;
     if (acceptedEvidence)
       setSelection((old) =>
@@ -1506,18 +1556,44 @@ export function useConversation({
           : old,
       );
     onAccepted?.(command.sessionID!, command.body.canvas_id);
-    if (openingCanvas) return;
+    if (openingCanvas || navigateOnAdmission) return;
+    await readAccepted(receipt.root_run_id);
+  }
+
+  async function readAccepted(runID: string) {
     try {
-      await loadRun(receipt.root_run_id);
+      await loadRun(runID);
     } catch {
       if (current())
-        patch((old) => ({
-          ...old,
-          error: "需求已受理，正在等待消息同步。请重试连接以读取原任务。",
-          connection: "offline",
-        }));
+        patch((old) =>
+          old.activeRunID === runID && !old.runs[runID] && !old.denied
+            ? {
+                ...old,
+                error: "已受理，暂时无法读取回复。",
+                connection: "offline",
+              }
+            : old,
+        );
     }
   }
+  // Navigation is asynchronous and can be interrupted. A page that is
+  // still mounted takes over the accepted run without replaying the POST.
+  const recoverNavigation = useEffectEvent(readAccepted);
+  const pendingNavigation =
+    navigateOnAdmission &&
+    state.phase === "idle" &&
+    !state.denied &&
+    !activeRun &&
+    !state.error &&
+    state.activeRunID;
+  useEffect(() => {
+    if (!pendingNavigation) return;
+    const timer = window.setTimeout(
+      () => void recoverNavigation(pendingNavigation),
+      1000,
+    );
+    return () => window.clearTimeout(timer);
+  }, [identity, pendingNavigation]);
   // A timed-out POST can still commit after the first submission lookup.
   // Poll only its receipt. Only an explicit retry may replay the frozen POST.
   const recoverSubmission = useEffectEvent(async (command: PendingInput) => {
@@ -1711,9 +1787,16 @@ export function useConversation({
       pending.current = command;
     }
     flight.current = true;
+    if (!command.body.retry_of_run_id) {
+      // Never echo an expanded model prompt, quoted material or tool context.
+      const text = draftText(command.draft).trim();
+      if (text) command.outgoing = { text, sentAt: Date.now() };
+    }
+    const outgoing = command.outgoing;
     patch((old) => ({
       ...old,
       phase: "submitting",
+      outgoing,
       canRetrySubmission: false,
       error: "",
     }));
@@ -1726,6 +1809,7 @@ export function useConversation({
         patch((old) => ({
           ...old,
           phase: "idle",
+          outgoing: undefined,
           error: message(error),
           ...(error instanceof RequestError &&
           error.code === "agent_authorization_blocked"
@@ -2340,6 +2424,13 @@ export function useConversation({
     stopping,
     control: state.control,
     phase: state.phase,
+    outgoing:
+      !state.denied &&
+      state.historyStatus !== "unavailable" &&
+      (state.phase === "submitting" ||
+        (state.phase === "idle" && active && !activeRun && !state.error))
+        ? state.outgoing
+        : undefined,
     canRetrySubmission: state.canRetrySubmission,
     historyLoading: state.historyStatus === "loading",
     retryHistory: historyUnavailable
@@ -2349,6 +2440,7 @@ export function useConversation({
     error: state.controlFeedback?.text ?? state.error,
     connection: state.connection,
     unresolved: state.unresolved,
+    verifyingCompletion,
     denied: state.denied,
     canStartSubmission,
     canvasMentions: activeCanvasMentions,

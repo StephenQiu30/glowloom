@@ -36,10 +36,7 @@ import type {StartRunInput} from './session.types.js';
 
 type TurnInput = Pick<StartRunInput, 'goal' | 'input' | 'manifest'>;
 
-export function canAnswerFromTurn(
-  authorGoal: string,
-  {input, manifest}: TurnInput,
-) {
+function usesOnlyConversation({input, manifest}: TurnInput) {
   return (
     !manifest.studio_context &&
     !manifest.canvas_reference_only &&
@@ -54,9 +51,42 @@ export function canAnswerFromTurn(
     // reference_images is model capacity. Only frozen pins are attachments.
     ![input?.media_pins, input?.storyboard_targets].some(
       value => Array.isArray(value) && value.length > 0,
-    ) &&
-    ((!manifest.canvas_references && requestsDirectWriting(authorGoal)) ||
+    )
+  );
+}
+
+export function canAnswerFromTurn(authorGoal: string, turn: TurnInput) {
+  return (
+    usesOnlyConversation(turn) &&
+    ((!turn.manifest.canvas_references && requestsDirectWriting(authorGoal)) ||
       requestsDirectChoice(authorGoal))
+  );
+}
+
+// Match the runtime's direct writing path before storing the default catalog.
+// A selection, workflow or request for input may need those pins on resume.
+export function canOmitDefaultSkills(turn: TurnInput) {
+  const {manifest, input, goal} = turn;
+  return (
+    usesOnlyConversation(turn) &&
+    !manifest.requires_approval &&
+    [
+      'skill_names',
+      'builtin_skills',
+      'domain_package',
+      'creation_flow',
+      'workflow',
+      'canvas_references',
+      'character_turnaround',
+      'shot_production',
+      'approval_operation_id',
+      'approval_batch_id',
+    ].every(key => manifest[key] === undefined) &&
+    (manifest.skills === undefined ||
+      (Array.isArray(manifest.skills) && manifest.skills.length === 0)) &&
+    requestsDirectWriting(
+      typeof input?.plain_text === 'string' ? input.plain_text : goal,
+    )
   );
 }
 

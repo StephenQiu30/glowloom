@@ -44,6 +44,41 @@ const field = z.discriminatedUnion("component", [
 export type StudioField = z.infer<typeof field>;
 export type StudioPart =
   string | { fields: StudioField[]; status: "loading" | "ready" | "invalid" };
+
+export function answerPrefix(field: StudioField) {
+  return field.label.replace(/[？?：:]$/u, "") + "：";
+}
+
+// A draft can be edited or discarded. Only replay unambiguous, complete
+// option lines that survived in the next submitted message.
+export function submittedOptions(fields: StudioField[], text: string) {
+  const answers: Record<string, string[]> = {};
+  const lines = text.split(/\r?\n/);
+  for (const field of fields) {
+    if (!("options" in field)) continue;
+    const prefix = answerPrefix(field);
+    if (
+      fields.some((other) => other !== field && answerPrefix(other) === prefix)
+    )
+      continue;
+    const matches = lines.filter((line) => line.startsWith(prefix));
+    if (matches.length !== 1) continue;
+    const raw = matches[0]!.slice(prefix.length);
+    const values = field.component === "Choice" ? [raw] : raw.split("、");
+    if (
+      field.component === "Multi" &&
+      (field.options.some((option) => option.includes("、")) ||
+        values.length < (field.min ?? 1) ||
+        values.length > (field.max ?? field.options.length) ||
+        new Set(values).size !== values.length)
+    )
+      continue;
+    if (values.every((v) => field.options.includes(v)))
+      answers[JSON.stringify(field)] = values;
+  }
+  return answers;
+}
+
 const marker = "```studio-ui";
 // One bounded JSON record per line. Never render unfinished model tokens as props.
 export function studioParts(text: string, live: boolean): StudioPart[] {
