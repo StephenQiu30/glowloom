@@ -147,6 +147,7 @@ export function bindToolDelivery<S extends DeliverySkill>(input: {
               has('canvas_patch_nodes')
                 ? '使用 canvas_patch_nodes 修改原节点。'
                 : '',
+              '面向创作者只说明作品、画布位置和下一步需要确认的事项，不播报创建节点、内部编号或工具调用。',
               '收到明确的参数校验错误后可修正参数。写入结果未知时不要重提。媒体节点须先通过 media_list 获取项目正式 media_asset_id。',
             ].join('')
           : input.canvasId && has('canvas_get')
@@ -171,9 +172,7 @@ export function bindToolDelivery<S extends DeliverySkill>(input: {
       if (!canReply || verified?.id !== id) return;
       canReply = false;
       if (singleSuccess)
-        return verified.createdCount
-          ? `已在画布新增 ${verified.createdCount} 个节点。`
-          : '已更新画布中的原节点。';
+        return verified.createdCount ? '已写入画布。' : '已在画布更新原稿。';
     },
     verify() {
       if (required && !verified) throw new Error('canvas_scene_unconfirmed');

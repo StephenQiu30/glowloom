@@ -342,6 +342,10 @@ export function ConversationComposer({
         : preparingScope || !hasInput || shortcutOnly;
   const canvasStart = compactEntry === "landing";
   const canvasComposer = panel === "canvas" || canvasStart;
+  // The editor schema is fixed on mount. Studio history can load before the
+  // canvas connects. Picking and sending references still require live data.
+  const supportsCanvasReferences =
+    drama || canvasComposer || !!c.canvasMentions;
   const homeEntry = homeGeneration && !standalone;
   const modelVersion = c.model?.current_version?.id ?? null;
   // The text estimator accepts resolved labels, never editor atoms or the
@@ -723,7 +727,7 @@ export function ConversationComposer({
           >
             <PromptEditor
               label="对话创作输入"
-              canvasNodeMentions={!!c.canvasMentions}
+              canvasNodeMentions={supportsCanvasReferences}
               contextKey={contextKey}
               replicaId={replicaID}
               draft={initial}

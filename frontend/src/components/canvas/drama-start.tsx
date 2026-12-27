@@ -23,7 +23,7 @@ const groups = [
     title: "创建角色",
     cover: "digital-human",
     actions: [
-      [Plus, "新建角色节点", "drama:character", ""],
+      [Plus, "空白角色", "drama:character", ""],
       [UserRound, "角色设定卡", "drama:character", "casting"],
       [LayoutPanelTop, "角色服化道", "drama:character", "wardrobe"],
       [ImageIcon, "参考图建角色", "drama:character", "reference"],
@@ -33,7 +33,7 @@ const groups = [
     title: "创建场景",
     cover: "image-outpaint",
     actions: [
-      [Plus, "新建场景节点", "drama:scene", ""],
+      [Plus, "空白场景", "drama:scene", ""],
       [LayoutPanelTop, "场景设定板", "drama:scene", "profile"],
       [Sun, "昼夜天气变体", "drama:scene", "weather"],
       [ImageIcon, "无人物空镜", "drama:scene", "empty"],
@@ -95,7 +95,7 @@ export function DramaStart({
   return (
     <div className="@container pointer-events-none absolute inset-x-0 top-16 bottom-20 z-10 flex items-center justify-center px-4">
       <section
-        aria-label="快速新建节点"
+        aria-label="短剧创作起点"
         className="pointer-events-auto relative max-h-full w-full max-w-186 overflow-auto overscroll-contain rounded-2xl"
       >
         <Button

@@ -648,5 +648,51 @@ func TestReleasedOpenAIImageCrossProcess(t *testing.T) {
 	require.Equal(t, "req_image_fixture_refused", reference)
 	require.Equal(t, "http_429:insufficient_quota", finish)
 	require.Equal(t, "reconciliation_required", settlement)
+	// Querying the original task must not re-submit, expose provider details,
+	// infer a refund, or treat a rate response as a transport failure.
+	for range 2 {
+		status, err := creation.Task(ctx, f.actor, project, another.OperationID)
+		require.NoError(t, err)
+		require.Equal(t, "unknown", string(status.Status))
+		require.True(t, status.BillingOutcome.ReconciliationRequired)
+		require.Equal(t, "charge_unknown", status.BillingOutcome.Reason)
+		require.NotNil(t, status.FailureCode)
+		require.Equal(t, "provider_insufficient_quota", *status.FailureCode)
+		raw, err := json.Marshal(status)
+		require.NoError(t, err)
+		require.NotContains(t, string(raw), "req_image_fixture_refused")
+		require.NotContains(t, string(raw), "secret private upstream text")
+	}
+	unsent, err := pg.AllAttemptsNotSent(ctx, f.db, another.OperationID)
+	require.NoError(t, err)
+	require.False(t, unsent)
+	unsent, err = pg.AllAttemptsNotSent(ctx, f.db, uuid.New())
+	require.NoError(t, err)
+	require.False(t, unsent)
+	lookup := pg.New(f.db, f.actor, f.auth)
+	missing, err := lookup.UnknownImageAttempt(ctx, another.OperationID)
+	require.NoError(t, err)
+	require.NotEqual(t, uuid.Nil, missing.Attempt)
+	for _, change := range []func(*agentpb.GatewayMediaDispatch){
+		func(b *agentpb.GatewayMediaDispatch) { b.Identity.ActorID = uuid.NewString() },
+		func(b *agentpb.GatewayMediaDispatch) { b.Identity.ScopeID = uuid.NewString() },
+		func(b *agentpb.GatewayMediaDispatch) { b.Identity.ProjectID = uuid.NewString() },
+		func(b *agentpb.GatewayMediaDispatch) { b.AttemptID = uuid.NewString() },
+		func(b *agentpb.GatewayMediaDispatch) { b.ModelReleaseID = uuid.NewString() },
+		func(b *agentpb.GatewayMediaDispatch) { b.RequestID = id.String() },
+	} {
+		binding := provider.MediaBinding(missing)
+		change(binding)
+		code, err := client.GetImageFailure(ctx, binding)
+		require.NoError(t, err)
+		require.Empty(t, code)
+	}
+	// An unavailable diagnostic leaves the original order and bill readable.
+	offline := aigateway.Creation{Runtime: &aigateway.Runtime{DB: f.db}, Authorize: f.auth}
+	original, err := offline.Task(ctx, f.actor, project, another.OperationID)
+	require.NoError(t, err)
+	require.Nil(t, original.FailureCode)
+	require.True(t, original.BillingOutcome.ReconciliationRequired)
+	require.EqualValues(t, 2, submissions.Load())
 	f.checkLedger(t)
 }

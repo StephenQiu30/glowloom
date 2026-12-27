@@ -21,6 +21,7 @@ import { settlementBlockMessage } from "@/components/billing/credit-block";
 import {
   BillingOutcomeView,
   billingFailureMessage,
+  generationNotSent,
 } from "@/components/billing/billing-outcome";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import { ContentState } from "@/components/layout/content-state";
@@ -28,6 +29,7 @@ import { ProjectMediaPreview } from "@/components/media/project-media";
 import { Alert, AlertAction, AlertDescription } from "@/components/ui/alert";
 import { GenerationLoader } from "@/components/ui/assistant-ui/elements/loading-state";
 import { ErrorState } from "@/components/ui/assistant-ui/elements/error-state";
+import { TaskCard } from "@/components/ui/assistant-ui/elements/task-card";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -63,6 +65,7 @@ import {
 import {
   generationImageSizeLabel,
   generationImageSizeRatio,
+  generationQualityLabel,
 } from "./generation-parameters";
 import { QuoteCostDetail } from "./quote-cost-detail";
 import { referenceRoleLabel } from "./reference-source";
@@ -109,6 +112,17 @@ type TaskDetailProps = {
   assetActions?: ReactNode;
   readOnly?: boolean;
 };
+function imageLimitLabel(code?: string | null) {
+  switch (code) {
+    case "provider_request_limited":
+      return "图片请求受限";
+    case "provider_insufficient_quota":
+      return "图片服务额度受限";
+    case "provider_rate_limited":
+      return "图片请求过于频繁";
+  }
+}
+
 export function TaskDetail(props: TaskDetailProps) {
   return <ScopedTaskDetail key={`${props.projectID}/${props.id}`} {...props} />;
 }
@@ -446,12 +460,22 @@ function ScopedTaskDetail({
     typeof task?.params?.duration_ms === "number"
       ? task.params.duration_ms / 1000
       : (task?.params?.duration_seconds ?? task?.params?.duration);
+  const imageRequest =
+    (presentation === "quote" || presentation === "conversation") &&
+    task?.capability === "image.generate";
+  const quality = task?.params?.quality;
+  const qualityLabel =
+    imageRequest && typeof quality === "string"
+      ? generationQualityLabel(quality)
+      : undefined;
+  const count = imageRequest ? task.output_count : undefined;
   const summary = [
     task?.model_name,
-    presentation === "quote" &&
-    task?.capability === "image.generate" &&
-    (task.output_count ?? 0) > 1
-      ? `最多 ${task.output_count} 张`
+    count === 1 ? "1 张" : count && count > 1 ? `最多 ${count} 张` : undefined,
+    qualityLabel && qualityLabel !== quality
+      ? qualityLabel === "中"
+        ? "中等画质"
+        : `${qualityLabel}画质`
       : undefined,
     typeof seconds === "number" && seconds > 0 ? `${seconds} 秒` : undefined,
     ratio,
@@ -459,6 +483,11 @@ function ScopedTaskDetail({
       ? task.params.resolution
       : generationImageSizeLabel(size),
   ].filter(Boolean);
+  const notSent =
+    task?.status === "cancelled" && generationNotSent(task.billing_outcome);
+  const taskStatus = notSent
+    ? "生成请求未发出，预占已释放"
+    : task && generationStatusLabel(task);
   const prompt = task?.inputs
     ?.filter((input) => input.role === "prompt" && input.text)
     .map((input) => input.text)
@@ -574,7 +603,9 @@ function ScopedTaskDetail({
           <p className="text-sm wrap-anywhere whitespace-pre-wrap">{prompt}</p>
         )}
         {summary.length > 0 && (
-          <p className="text-xs text-muted-foreground">{summary.join(" · ")}</p>
+          <p className="text-xs text-balance wrap-anywhere break-keep text-muted-foreground">
+            {summary.join(" · ")}
+          </p>
         )}
       </div>
     );
@@ -901,7 +932,7 @@ function ScopedTaskDetail({
       ["completed", "failed", "cancelled", "expired"].includes(task.status) &&
       (!generationSettled(task) ||
         task.billing_outcome?.reconciliation_required);
-    const status = task ? generationStatusLabel(task) : "正在读取结果";
+    const status = task ? taskStatus : "正在读取结果";
     const hasResult =
       outputs.length > 0 ||
       Boolean(task?.audio_subtitle) ||
@@ -909,9 +940,22 @@ function ScopedTaskDetail({
         (output) =>
           (!outputID || output.id === outputID) && usableTextOutput(output),
       );
+    const limit =
+      !error &&
+      !recoverable &&
+      !hasResult &&
+      task?.status === "unknown" &&
+      task.capability === "image.generate"
+        ? imageLimitLabel(task.failure_code)
+        : undefined;
+    const agentLimit =
+      presentation === "conversation" && task?.origin === "agent_creation"
+        ? limit
+        : undefined;
     const statusMessage =
       error ||
       (recoverable ? "结果可取回" : undefined) ||
+      (limit ? `${limit}。结果和费用待核对，请勿重复提交。` : undefined) ||
       (uncertain ? "结果待核对，请勿重复提交" : undefined) ||
       (billingPending ? "费用仍在核对，请查询原任务。" : undefined) ||
       (task?.failure_code
@@ -977,7 +1021,7 @@ function ScopedTaskDetail({
         )}
         {presentation === "conversation" &&
           (summary.length > 0 || taskName) && (
-            <p className="text-xs text-muted-foreground">
+            <p className="text-xs text-balance wrap-anywhere break-keep text-muted-foreground">
               {[presentation === "conversation" && taskName, ...summary]
                 .filter(Boolean)
                 .join(" · ")}
@@ -989,6 +1033,32 @@ function ScopedTaskDetail({
             detail={error}
             retrying={pending}
             onRetry={() => setRetry((value) => value + 1)}
+          />
+        ) : agentLimit ? (
+          <TaskCard
+            role="status"
+            state="waiting"
+            label={agentLimit}
+            meta="待核对"
+            actions={
+              <div className="flex flex-col gap-2">
+                <p className="text-[13px] text-muted-foreground">
+                  结果和费用尚未确认，请勿重复提交。
+                </p>
+                <div className="flex flex-wrap items-center justify-end gap-1">
+                  {feeAction}
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={pending}
+                    onClick={() => setRetry((value) => value + 1)}
+                  >
+                    重新查询
+                  </Button>
+                </div>
+              </div>
+            }
           />
         ) : statusMessage ? (
           <Alert variant={error ? "destructive" : "default"}>
@@ -1031,7 +1101,7 @@ function ScopedTaskDetail({
           )
         ) : null}
         {preview}
-        {!actionsBelowMedia && (editAction || feeAction) && (
+        {!agentLimit && !actionsBelowMedia && (editAction || feeAction) && (
           <div className="flex flex-wrap items-center gap-2">
             {editAction}
             {feeAction}
@@ -1041,12 +1111,12 @@ function ScopedTaskDetail({
     );
   }
   if (presentation === "inline") {
-    const phase = task ? generationStatusLabel(task) : "正在读取原任务";
+    const phase = task ? taskStatus : "正在读取原任务";
     const notice =
       error ||
       (task &&
       ["unknown", "manual", "failed", "cancelled"].includes(task.status)
-        ? generationStatusLabel(task)
+        ? taskStatus
         : "");
     const recoverable = task?.billing_outcome?.delivery_state === "recoverable";
     return (
@@ -1230,7 +1300,7 @@ function ScopedTaskDetail({
           <div className="flex items-center gap-3">
             <h3>
               {task
-                ? generationStatusLabel(task)
+                ? taskStatus
                 : presentation === "asset" && error
                   ? "生成记录"
                   : "读取任务…"}
@@ -1320,7 +1390,7 @@ function ScopedTaskDetail({
         {settlementBlockMessage(task?.billing_outcome?.reason) && (
           <p>{settlementBlockMessage(task?.billing_outcome?.reason)}</p>
         )}
-        {task?.status === "cancelled" && (
+        {task?.status === "cancelled" && !notSent && (
           <p>已记录取消。是否收费以账务事实为准，请先核对原任务。</p>
         )}
         {presentation === "default" && (pendingVisual ?? preview)}

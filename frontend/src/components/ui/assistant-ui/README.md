@@ -4,21 +4,23 @@
 
 ## 已接入的部分
 
-| 官方条目                                                  | 取用部分与适配                                                                                                                                                      |
-| --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Empty state、Connection state、Error state、Loading state | 标题、建议、断线恢复、明确失败重试、等待。对话消息不确定是否受理时沿用业务查询和重试。                                                                              |
-| Composer、Attachments                                     | 共用同一份 Composer 注册表源文件。外框、附件、工具栏、操作和发送按钮按需导入。Tiptap 负责草稿、中文输入法与引用。暂存的附件支持 pending，未上报进度时不展示百分比。 |
-| Chat panel                                                | 仅使用 ChatPanelUserMessage。历史分页、滚动锚点、多段回复、引文和交付卡仍由工作台负责。                                                                             |
-| Run activity、Task card                                   | 仅公告当前任务。步骤按服务端顺序和各自状态展示，保留中文状态和公开摘要。折叠控件复用已有的 shadcn Collapsible。                                                     |
-| Approval card                                             | 接入服务允许的单次批准与退回。保留指定反馈、编辑计划和取消入口。没有永久批准。                                                                                      |
-| Image gallery                                             | 使用 renderItem 将每张图的引用、下载等操作放回对应结果。打开灯箱不选中、不写入。                                                                                    |
-| Media player                                              | 同一份项目预览授权控制来源和续期。对话内的播放器由视口管理挂载与释放。                                                                                              |
+| 官方条目                                                  | 取用部分与适配                                                                                                                                                       |
+| --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Empty state、Connection state、Error state、Loading state | 标题、建议、断线恢复、明确失败重试、等待。对话消息不确定是否受理时沿用业务查询和重试。                                                                               |
+| Composer、Attachments                                     | 共用同一份 Composer 注册表源文件。外框、附件、工具栏、操作和发送按钮按需导入。Tiptap 负责草稿、中文输入法与引用。暂存的附件支持 pending，未上报进度时不展示百分比。  |
+| Chat panel                                                | 仅使用 ChatPanelUserMessage。历史分页、滚动锚点、多段回复、引文和交付卡仍由工作台负责。                                                                              |
+| Elicitation form、Option list                             | 2026-12-27 引入可编辑表单和受控选项列表。模型生成字段，GenerativeUIRender 渲染已校验的组件，条件分支与选项上限由对话模块管理。确认仅放入草稿，不自动发送或批准生图。 |
+| Artifact card                                             | 2026-12-27 引入作品卡。使用画布返回的标题与类型，定位和续写受实时版本、权限与可用动作限制。                                                                          |
+| Run activity、Task card                                   | 步骤按服务端顺序和状态展示，折叠复用 shadcn Collapsible。对话中已派发、受限且待核对的图片任务使用 waiting，提供原单查询和费用明细。                                  |
+| Approval card                                             | 单次批准与退回。生成前核对原稿、规格与额度。提交中锁定两种决定。保留反馈、编辑计划和取消入口。                                                                       |
+| Image gallery                                             | 使用 renderItem 将每张图的引用、下载等操作放回对应结果。打开灯箱不选中、不写入。                                                                                     |
+| Media player                                              | 同一份项目预览授权控制来源和续期。对话内的播放器由视口管理挂载与释放。                                                                                               |
 
 导入路径适配项目的 cn、Dialog 和 Collapsible。文案本地化，色彩采用 Neutral 语义令牌。仅保留以上使用的组合及直接依赖，未导入演示数据和独立对话运行时。上游没有项目字段的能力由业务目录组合，避免在本目录调用后端。
 
 ## 来源核对
 
-下表为下载时注册表 JSON 原始字节的 SHA-256，含 11 个组件注册项和 4 个辅助项。更新时先下载到临时目录，核对来源和上游文件差异，再复查上表的适配。可在前端目录运行 `pnpm test --maxWorkers=3`、`pnpm lint`、`pnpm typecheck` 与 `pnpm build`。场景入口见 [对话浏览器样例](../../../../tests/browser/conversations.tsx) 和[多媒体与画布样例](../../../../tests/browser/conversation-surfaces.tsx)。
+下表为下载时注册表 JSON 原始字节的 SHA-256。更新时先下载到临时目录，核对来源和上游文件差异，再复查上表的适配。可在前端目录运行 `pnpm test --maxWorkers=3`、`pnpm lint`、`pnpm typecheck` 与 `pnpm build`。场景入口见 [对话浏览器样例](../../../../tests/browser/conversations.tsx) 和[多媒体与画布样例](../../../../tests/browser/conversation-surfaces.tsx)。
 
 | 注册表文件                                                                             | SHA-256                                                            |
 | -------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
@@ -28,6 +30,9 @@
 | [elements-loading-state](https://r.assistant-ui.com/elements-loading-state.json)       | `d31bb94d265bc3c2684671aff14c2b5b72d713258bc46a4c7b4f78e5c567091d` |
 | [elements-composer](https://r.assistant-ui.com/elements-composer.json)                 | `9db237c18f919699e5f633233b89a8baadb5c7bb56abaa9ea2ccde7d97f0e989` |
 | [elements-chat-panel](https://r.assistant-ui.com/elements-chat-panel.json)             | `dccc5905e3b13b93628e7d7d47f686bcdc68a015a3fa7b40529f3a06cf3de287` |
+| [elements-elicitation-form](https://r.assistant-ui.com/elements-elicitation-form.json) | `490f6004d68d56bdd3cb5deec5b1dcaa8a6d0e8a55090a59dc8f31b22ea4b3d5` |
+| [elements-option-list](https://r.assistant-ui.com/elements-option-list.json)           | `a25bb85d435b5d1ce4bbb23fe804d4b793eb58d3c2e0f420ca4f3538f88f37bd` |
+| [elements-artifact-card](https://r.assistant-ui.com/elements-artifact-card.json)       | `9c8b67d1006f831fe35c8b0732c6336d2db0ddd91d95998c52ce36275ef4283b` |
 | [elements-run-activity](https://r.assistant-ui.com/elements-run-activity.json)         | `26c5b7306ec53c1411a556599c800652ef10f75a5c2d4b08057ec126629a65ea` |
 | [elements-task-card](https://r.assistant-ui.com/elements-task-card.json)               | `f0e94690680459de877a68aa6932446f69959c89bff1866e244d44e1863cd5cf` |
 | [elements-approval-card](https://r.assistant-ui.com/elements-approval-card.json)       | `f74ce8c1131c7b72d31be7b5958271f201c9e3ef4ea2ad230f1aaddcb81b0f45` |

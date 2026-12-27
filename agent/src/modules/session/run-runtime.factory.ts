@@ -801,7 +801,7 @@ export class RunRuntimeFactory {
       op,
       result.receiptId,
     );
-    const output = '已从原画布核实 ' + result.count + ' 个新增节点。';
+    const output = '原任务已写入画布，内容核对无误。';
     const done = {
       ...terminal,
       status: 'completed' as const,

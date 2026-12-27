@@ -336,6 +336,16 @@ func (c Creation) Execute(ctx context.Context, job taskruntime.Job) (time.Time, 
 	}
 	call, err := store.LoadQuote(ctx, row.ScopeID, id)
 	if err != nil {
+		// A rolled-back read says nothing about revocation. Let taskruntime
+		// retry authorization on this job. ClaimQueued still owns the only
+		// send permission and never reopens a previously consumed claim.
+		var conflict interface{ SQLState() string }
+		if errors.As(err, &conflict) {
+			switch conflict.SQLState() {
+			case "40P01", "40001", "55P03": // deadlock, serialization, lock unavailable
+				return time.Time{}, err
+			}
+		}
 		// Revoked sessions cannot buy a model. The durable ready claim is proof of no send.
 		trusted := pg.New(c.Runtime.DB, a, func(context.Context, *gorm.DB, identity.Principal, uuid.UUID, uuid.UUID, bool) error { return nil })
 		original, err := pg.ReadStoredQuoteContract(ctx, c.Runtime.DB, row.ScopeID, id)

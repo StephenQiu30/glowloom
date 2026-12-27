@@ -483,10 +483,29 @@
   ) {
   padding-inline: 0;
 }
-@container (width < 17rem) {
+/* Size to the actual composer beside the studio rail, including touch targets. */
+@container (width < 19.625rem) {
   .assistantContent
     :global([data-slot="composer-toolbar"] button[data-drama-tool] span) {
     display: none;
+  }
+}
+@container (width < 17.25rem) {
+  /* The shared compact composer adds a mobile gap, even inside a narrow panel. */
+  .assistantContent
+    :global(
+      .conversation-composer[data-compact-entry] [data-slot="composer-toolbar"]
+    ) {
+    gap: 0;
+    flex-wrap: wrap;
+  }
+  .assistantContent :global([data-slot="composer-actions"]) {
+    gap: 0;
+  }
+  /* Keep the five primary targets at full size. Only the usage meter shrinks. */
+  .assistantContent :global([data-context-usage]) {
+    width: clamp(1.5rem, 100cqi - 5 * var(--toolbar-control-size), 2rem);
+    height: var(--toolbar-control-size);
   }
 }
 .content:has(> [data-canvas-asset-library]) {

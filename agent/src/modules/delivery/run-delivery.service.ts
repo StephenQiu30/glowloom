@@ -260,7 +260,7 @@ export async function deliverReply(
     if (output.type === 'canvas-scene' && !tools.scene)
       throw new DomainError(
         'domain_dependency_unavailable',
-        '尚未核实画布新增节点，请先检查原任务的写入结果。',
+        '尚未确认内容已写入画布，请先检查原任务的写入结果。',
       );
     if (output.type === 'evidence-review') {
       try {
@@ -479,7 +479,7 @@ export async function deliverReply(
         )
           throw new DomainError(
             'domain_dependency_unavailable',
-            '尚未取得画布节点回执，可从原任务重试。',
+            '尚未收到画布写入回执，可从原任务重试。',
           );
         delivery = {...write, canvas_id: draftTarget.canvas_id};
         if (write.status === 'written' && !storyboard)

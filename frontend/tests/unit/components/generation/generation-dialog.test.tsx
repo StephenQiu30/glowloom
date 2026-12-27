@@ -1752,6 +1752,59 @@ it("对话里首图不可用时保留原始第二张的编号", async () => {
   expect(screen.queryByText("第 1 张")).toBeNull();
 });
 
+it.each([
+  ["provider_request_limited", "图片请求受限"],
+  ["provider_rate_limited", "图片请求过于频繁"],
+  ["provider_insufficient_quota", "图片服务额度受限"],
+])(
+  "Agent 的未决图片卡仅查询原任务，不推断扣费或重新派单 %s",
+  async (code, title) => {
+    api.get.mockResolvedValue({
+      id,
+      project_id: project.id,
+      status: "unknown",
+      origin: "agent_creation",
+      capability: "image.generate",
+      failure_code: code,
+      model_name: "openai/gpt-image-2",
+      output_count: 1,
+      params: { quality: "medium", size: "1024x1536" },
+      inputs: [],
+      outputs: [],
+      billing_outcome: {
+        charge_state: "unknown",
+        reconciliation_required: true,
+      },
+    });
+    render(
+      <TaskDetail id={id} projectID={project.id} presentation="conversation" />,
+    );
+    const label = await screen.findByText(title);
+    expect(
+      screen.getByText(
+        "openai/gpt-image-2 · 1 张 · 中等画质 · 2:3 · 1024 × 1536",
+      ),
+    ).toBeTruthy();
+    expect(
+      label.closest('[data-slot="task-card"]')?.getAttribute("data-state"),
+    ).toBe("waiting");
+    expect(screen.getByText(/费用尚未确认/)).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: "费用明细" })).toHaveLength(1);
+    expect(screen.queryByText(/已释放|已扣费|重试|未发出/)).toBeNull();
+    const reads = api.get.mock.calls.length;
+    fireEvent.click(screen.getByRole("button", { name: "重新查询" }));
+    await waitFor(() =>
+      expect(api.get.mock.calls.length).toBeGreaterThan(reads),
+    );
+    expect(api.get.mock.calls.at(-1)?.[0]).toEqual({
+      id,
+      project_id: project.id,
+    });
+    for (const action of [api.quote, api.confirm, api.recover])
+      expect(action).not.toHaveBeenCalled();
+  },
+);
+
 it("在对话里只核对原单，不重新报价、取回或发起生成", async () => {
   api.get.mockResolvedValue({
     id,

@@ -34,17 +34,13 @@ import {
   useEffectEvent,
   useRef,
   useState,
+  useTransition,
 } from "react";
 import { SceneControls, continueSceneDraft } from "./scene-controls";
 import { StoryboardReply } from "./storyboard-reply";
-import { LayoutGrid, RefreshCw } from "lucide-react";
-import {
-  Card,
-  CardContent,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { ClipboardCheck, LayoutGrid, RefreshCw } from "lucide-react";
+import { Card, CardContent } from "@/components/ui/card";
+import { ApprovalCard } from "@/components/ui/assistant-ui/elements/approval-card";
 import { Button } from "@/components/ui/button";
 import { ChatPanelUserMessage } from "@/components/ui/assistant-ui/elements/chat-panel";
 import { ErrorState } from "@/components/ui/assistant-ui/elements/error-state";
@@ -1148,8 +1144,7 @@ export function ConversationThread({
                                 className="flex items-center gap-2"
                               >
                                 <LayoutGrid aria-hidden />
-                                已自动同步 {canvasScene.createdCount}{" "}
-                                个节点到画布
+                                已同步到画布
                               </span>
                               {onOpenCanvasScene && (
                                 <Button
@@ -1200,7 +1195,14 @@ export function ConversationThread({
                                   : undefined
                               }
                               projectID={projectID}
-                              disabled={!writable || !latest || c.stopping}
+                              disabled={
+                                !writable ||
+                                !latest ||
+                                c.stopping ||
+                                (c.control?.current_decision?.root_run_id ===
+                                  s.root_run_id &&
+                                  c.control?.delivery_status === "pending")
+                              }
                               command={c.command}
                             />
                           ) : null}
@@ -1541,6 +1543,8 @@ function CreationApproval({
   command: ConversationController["command"];
 }) {
   const [quoteReady, setQuoteReady] = useState(false);
+  const [submitting, submit] = useTransition();
+  const locked = disabled || submitting;
   const delivery = readShotDeliveryProposal(proposal.candidate);
   const batch = readOperationBatch(proposal);
   const availability = useBatchAvailability(batch);
@@ -1566,11 +1570,32 @@ function CreationApproval({
     proposal,
   );
   return review.display(
-    <Card size="sm" role="group" aria-label="创作确认">
-      <CardHeader>
-        <CardTitle>{isBatch ? "请确认生成清单" : "请确认创作方案"}</CardTitle>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-3">
+    <ApprovalCard
+      className="max-w-none min-w-0"
+      state="request"
+      aria-busy={submitting}
+      icon={<ClipboardCheck className="size-4" />}
+      title={isBatch ? "请确认生成清单" : "请确认创作方案"}
+      allowOnceLabel={
+        batch
+          ? `确认全部 ${batch.items.length} 项`
+          : isProjectID(proposedOperation)
+            ? "确认生成"
+            : "批准方案"
+      }
+      allowOnceDisabled={
+        locked ||
+        !!review.notice ||
+        (needsQuote && (!single || !quoteReady)) ||
+        unreadableDelivery ||
+        (isBatch && (!batch || !availability.ready))
+      }
+      onAllowOnce={() => submit(() => command("approve"))}
+      denyLabel="驳回方案"
+      denyDisabled={locked}
+      onDeny={() => submit(() => command("reject"))}
+    >
+      <div className="flex min-w-0 flex-col gap-3">
         <GenerationReminder reasons={proposal.candidate.reminder_reasons} />
         {review.notice && (
           <Alert role="status">
@@ -1705,35 +1730,8 @@ function CreationApproval({
             </p>
           ))
         )}
-      </CardContent>
-      <CardFooter className="flex-wrap gap-2">
-        <Button
-          size="sm"
-          disabled={
-            disabled ||
-            !!review.notice ||
-            (needsQuote && (!single || !quoteReady)) ||
-            unreadableDelivery ||
-            (isBatch && (!batch || !availability.ready))
-          }
-          onClick={() => void command("approve")}
-        >
-          {batch
-            ? `确认全部 ${batch.items.length} 项`
-            : isProjectID(proposedOperation)
-              ? "确认生成"
-              : "批准方案"}
-        </Button>
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={disabled}
-          onClick={() => void command("reject")}
-        >
-          驳回方案
-        </Button>
-      </CardFooter>
-    </Card>,
+      </div>
+    </ApprovalCard>,
   );
 }
 

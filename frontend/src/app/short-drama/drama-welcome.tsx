@@ -1,15 +1,13 @@
 "use client";
 
-import { ArrowRight, Diamond } from "lucide-react";
+import { ArrowUpRight } from "lucide-react";
 import { BrandMark } from "@/components/brand/brand";
-import { Button } from "@/components/ui/button";
 import {
-  Empty,
-  EmptyHeader,
-  EmptyContent,
-  EmptyMedia,
-  EmptyTitle,
-} from "@/components/ui/empty";
+  EmptyState,
+  EmptyStateGreeting,
+  EmptyStateSuggestion,
+  EmptyStateSuggestions,
+} from "@/components/ui/assistant-ui/elements/empty-state";
 
 import type { PanelSkill } from "@/components/conversations/conversation-workspace";
 
@@ -123,42 +121,39 @@ export function DramaWelcome({
 }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain">
-      <Empty className="mt-auto min-h-max flex-none gap-4 border-0 px-3 pt-6 pb-5 md:px-3 md:py-5">
-        <EmptyHeader>
-          <EmptyMedia>
-            <BrandMark />
-          </EmptyMedia>
-          <EmptyTitle className="text-lg font-semibold">
-            <h2>和织光短剧助手聊聊</h2>
-          </EmptyTitle>
-        </EmptyHeader>
-        <EmptyContent
-          className="max-w-none gap-2"
+      <EmptyState className="mx-auto my-auto min-h-max shrink-0 items-stretch gap-5 px-3 py-6">
+        <div className="flex flex-col items-center gap-3">
+          <BrandMark />
+          <EmptyStateGreeting className="text-lg font-semibold tracking-normal">
+            和织光短剧助手聊聊
+          </EmptyStateGreeting>
+        </div>
+        <EmptyStateSuggestions
           role="group"
           aria-label="短剧助手快捷提问"
+          className="flex-col flex-nowrap gap-1"
         >
-          {choices[stage].map(([name, description, prompt, skill]) => (
-            <Button
-              variant="secondary"
+          {choices[stage].map(([name, description, prompt, skill], index) => (
+            <EmptyStateSuggestion
               key={name}
-              className="h-auto w-full items-center justify-start gap-2 rounded-xl px-3 py-3 text-left whitespace-normal"
+              index={index}
+              className="group flex w-full min-w-0 items-center gap-3 rounded-xl border-0 bg-transparent px-3 py-2.5 text-left transition-colors duration-200 hover:translate-y-0 hover:bg-accent focus-visible:ring-ring dark:bg-transparent dark:hover:bg-accent"
               onClick={() => onChoose(prompt, skill)}
             >
-              <Diamond className="mt-1.5 size-2.5 self-start text-muted-foreground" />
-              <span className="min-w-0 flex-1 text-sm leading-6">
-                {name}{" "}
-                <span className="text-xs leading-5 font-normal text-muted-foreground">
+              <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                <span className="text-sm font-medium">{name}</span>
+                <span className="text-xs leading-5 text-muted-foreground">
                   {description}
                 </span>
               </span>
-              <ArrowRight
-                data-icon="inline-end"
-                className="text-muted-foreground"
+              <ArrowUpRight
+                aria-hidden
+                className="size-4 shrink-0 text-muted-foreground group-hover:text-foreground"
               />
-            </Button>
+            </EmptyStateSuggestion>
           ))}
-        </EmptyContent>
-      </Empty>
+        </EmptyStateSuggestions>
+      </EmptyState>
     </div>
   );
 }

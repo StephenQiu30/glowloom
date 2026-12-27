@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
@@ -156,17 +157,105 @@ func TestEntrypointMediaWorkbenchQueueExecuteDeliverActualPNG(t *testing.T) {
 	}
 }
 
+func entrypointAgentGrant(t *testing.T, db *gorm.DB, a identity.Principal, p uuid.UUID) (uuid.UUID, uuid.UUID) {
+	t.Helper()
+	root, submission, grant := uuid.New(), uuid.New(), uuid.New()
+	scope, err := json.Marshal(agent.Scope{ActorID: a.ID, OrgID: a.OrgID, ScopeID: a.ScopeID, ProjectID: p})
+	require.NoError(t, err)
+	require.NoError(t, db.Exec(`INSERT INTO agent_business.run_authorization(root_run_id,session_id,submission_id,request_id,content_hash,scope,budget_micros,owner_epoch) VALUES(?,?,?,?,?,?::jsonb,2000000,1)`, root, uuid.New(), submission, uuid.New(), domain.Digest([]byte("entrypoint")), string(scope)).Error)
+	require.NoError(t, db.Exec(`INSERT INTO agent_business.execution_grant(grant_id,root_run_id,submission_id,owner_epoch,authorization_revision,expires_at) VALUES(?,?,?,1,1,clock_timestamp()+interval '1 hour')`, grant, root, submission).Error)
+	return root, grant
+}
+
+// An Agent tool holds the run lock when it checks the account. A worker
+// waiting for that run must leave the account available to the tool.
+func TestEntrypointAgentWorkerLocksRunBeforeAccount(t *testing.T) {
+	db, _, _, a := fixture(t)
+	p := entrypointProject(t, db, a)
+	a.SessionID = uuid.Nil
+	root, _ := entrypointAgentGrant(t, db, a, p)
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	proof, err := aigateway.AgentPermit(ctx, db, domain.Call{Run: root, Actor: a.ID, Scope: a.ScopeID, Project: p})
+	require.NoError(t, err)
+	owner := db.WithContext(ctx).Begin()
+	require.NoError(t, owner.Error)
+	defer owner.Rollback()
+	require.NoError(t, owner.Exec("SELECT 1 FROM agent_business.run_authorization WHERE root_run_id=? FOR UPDATE", root).Error)
+	pid := make(chan int, 1)
+	done := make(chan error, 1)
+	go func() {
+		done <- db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+			var id int
+			if err := tx.Raw("SELECT pg_backend_pid()").Row().Scan(&id); err != nil {
+				return err
+			}
+			pid <- id
+			return aigateway.AgentWorkerAuthority(proof)(ctx, tx, a, a.ScopeID, p, false)
+		})
+	}()
+	var worker int
+	select {
+	case worker = <-pid:
+	case err := <-done:
+		t.Fatalf("worker stopped before the check: %v", err)
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	require.Eventually(t, func() bool {
+		var blocked bool
+		return owner.Raw("SELECT pg_backend_pid() = ANY(pg_blocking_pids(?))", worker).Row().Scan(&blocked) == nil && blocked
+	}, 8*time.Second, 10*time.Millisecond)
+	err = owner.Exec(`SELECT 1 FROM identity."user" WHERE id=? FOR UPDATE NOWAIT`, a.ID).Error
+	require.NoError(t, owner.Rollback().Error)
+	require.NoError(t, <-done)
+	require.NoError(t, err, "the waiting worker must not hold the account lock")
+}
+
+func TestEntrypointWorkerReadConflictKeepsSingleReadyClaim(t *testing.T) {
+	for _, code := range []string{"40P01", "40001", "55P03"} {
+		t.Run(code, func(t *testing.T) {
+			db, _, m, a := fixture(t)
+			p := entrypointProject(t, db, a)
+			entrypointSession(t, db, a)
+			var sends atomic.Int64
+			r := &aigateway.Runtime{DB: db, Provider: providerFunc(func(context.Context, application.Dispatch, func(json.RawMessage) error) (domain.Receipt, error) {
+				sends.Add(1)
+				return domain.Receipt{}, domain.ErrUnknown
+			})}
+			c := aigateway.Creation{Runtime: r}
+			q, err := c.Quote(t.Context(), a, p, uuid.NewString(), entrypointTextInput(m))
+			require.NoError(t, err)
+			_, err = c.Confirm(t.Context(), a, p, q.OperationID, "confirm-once")
+			require.NoError(t, err)
+			job := taskruntime.Job{Kind: pg.ExecutionKind, BusinessID: q.OperationID.String()}
+			conflict := &pgconn.PgError{Code: code}
+			busy := c
+			busy.Authorize = func(context.Context, *gorm.DB, identity.Principal, uuid.UUID, uuid.UUID, bool) error { return conflict }
+			_, err = busy.Execute(t.Context(), job)
+			require.ErrorIs(t, err, conflict)
+			require.Zero(t, sends.Load())
+			var ready int64
+			require.NoError(t, db.Raw("SELECT count(*) FROM ai.attempt a JOIN ai.hold h ON h.request_id=a.request_id WHERE a.request_id=? AND a.state='ready' AND a.claimed_at IS NULL AND NOT h.closed", q.OperationID).Scan(&ready).Error)
+			require.EqualValues(t, 1, ready)
+			// Reauthorization can now consume the claim, but even an uncertain
+			// result must not let the same job dispatch twice.
+			for range 2 {
+				_, err = c.Execute(t.Context(), job)
+				require.NoError(t, err)
+			}
+			require.EqualValues(t, 1, sends.Load())
+		})
+	}
+}
+
 func TestEntrypointAgentReadyGrantRevocationReleasesWithoutSend(t *testing.T) {
-	for _, revoke := range []string{"barrier", "owner_epoch", "grant_expired"} {
+	for _, revoke := range []string{"barrier", "terminal", "owner_epoch", "authorization_revision", "wrong_audience", "grant_expired"} {
 		t.Run(revoke, func(t *testing.T) {
 			db, _, m, a := fixture(t)
 			p := entrypointProject(t, db, a)
 			a.SessionID = uuid.Nil
-			root, submission, grant := uuid.New(), uuid.New(), uuid.New()
-			scope, err := json.Marshal(agent.Scope{ActorID: a.ID, OrgID: a.OrgID, ScopeID: a.ScopeID, ProjectID: p})
-			require.NoError(t, err)
-			require.NoError(t, db.Exec(`INSERT INTO agent_business.run_authorization(root_run_id,session_id,submission_id,request_id,content_hash,scope,budget_micros,owner_epoch) VALUES(?,?,?,?,?,?::jsonb,2000000,1)`, root, uuid.New(), submission, uuid.New(), domain.Digest([]byte("entrypoint")), string(scope)).Error)
-			require.NoError(t, db.Exec(`INSERT INTO agent_business.execution_grant(grant_id,root_run_id,submission_id,owner_epoch,authorization_revision,expires_at) VALUES(?,?,?,1,1,clock_timestamp()+interval '1 hour')`, grant, root, submission).Error)
+			root, grant := entrypointAgentGrant(t, db, a, p)
 			var sends atomic.Int64
 			r := &aigateway.Runtime{DB: db, Provider: providerFunc(func(context.Context, application.Dispatch, func(json.RawMessage) error) (domain.Receipt, error) {
 				sends.Add(1)
@@ -188,8 +277,14 @@ func TestEntrypointAgentReadyGrantRevocationReleasesWithoutSend(t *testing.T) {
 			switch revoke {
 			case "barrier":
 				require.NoError(t, db.Exec("UPDATE agent_business.run_authorization SET barrier=true WHERE root_run_id=?", root).Error)
+			case "terminal":
+				require.NoError(t, db.Exec("UPDATE agent_business.run_authorization SET terminal=true WHERE root_run_id=?", root).Error)
 			case "owner_epoch":
 				require.NoError(t, db.Exec("UPDATE agent_business.run_authorization SET owner_epoch=owner_epoch+1 WHERE root_run_id=?", root).Error)
+			case "authorization_revision":
+				require.NoError(t, db.Exec("UPDATE agent_business.run_authorization SET authorization_revision=authorization_revision+1 WHERE root_run_id=?", root).Error)
+			case "wrong_audience":
+				require.NoError(t, db.Exec("UPDATE agent_business.execution_grant SET audience='canvas' WHERE grant_id=?", grant).Error)
 			default:
 				require.NoError(t, db.Exec("UPDATE agent_business.execution_grant SET expires_at=clock_timestamp()-interval '1 second' WHERE grant_id=?", grant).Error)
 			}
@@ -211,6 +306,11 @@ func TestEntrypointAgentReadyGrantRevocationReleasesWithoutSend(t *testing.T) {
 			require.Positive(t, actual.Released)
 			require.EqualValues(t, 1, actual.ReleaseEvents)
 			require.EqualValues(t, 1, actual.Attempts)
+			task, err := prepare.Task(t.Context(), a, p, q.OperationID)
+			require.NoError(t, err)
+			require.Equal(t, "cancelled", string(task.Status))
+			require.Equal(t, "not_sent", task.BillingOutcome.Reason)
+			require.Equal(t, "unrecoverable", task.BillingOutcome.DeliveryState)
 		})
 	}
 }

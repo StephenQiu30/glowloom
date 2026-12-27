@@ -244,7 +244,7 @@ describe('Pi creative runtime with a local HTTP provider', () => {
       runBudget: new RunLoopBudget(1, 2),
       tools: tools,
     });
-    expect(result.text).toBe('已更新画布中的原节点。');
+    expect(result.text).toBe('已在画布更新原稿。');
     expect(reqs).toHaveLength(1);
     const first = reqs[0]!.messages;
     const user = first.find(m => m.role === 'user')?.content;
@@ -412,7 +412,7 @@ describe('Pi creative runtime with a local HTTP provider', () => {
 
   it('ends after the verified create even when the model needed a prior read', async () => {
     const f = sceneRun('create');
-    expect((await f.result).text).toBe('已在画布新增 1 个节点。');
+    expect((await f.result).text).toBe('已写入画布。');
     expect(f.requests).toHaveLength(2);
     expect(f.write).toHaveBeenCalledTimes(1);
     expect(f.publish).toHaveBeenCalledTimes(1);
@@ -645,7 +645,7 @@ describe('Pi creative runtime with a local HTTP provider', () => {
         ).toContain(events[0]);
         expect(requests).toHaveLength(3);
         expect(edits).toEqual(events);
-        expect(next.text).toBe('已更新画布中的原节点。');
+        expect(next.text).toBe('已在画布更新原稿。');
       } finally {
         await client.disconnect();
       }

@@ -21,6 +21,21 @@ const deliveryLabels: Record<string, string> = {
   recoverable: "可继续取回原结果",
   unrecoverable: "原结果确认无法取回",
 };
+export function generationNotSent(outcome?: API.BillingOutcome) {
+  return (
+    outcome?.reason === "not_sent" &&
+    outcome.charge_state === "released" &&
+    outcome.delivery_state === "unrecoverable" &&
+    outcome.evidence_present === false &&
+    outcome.reconciliation_required === false &&
+    outcome.charged_micros === 0 &&
+    typeof outcome.reserved_micros === "number" &&
+    Number.isSafeInteger(outcome.reserved_micros) &&
+    outcome.reserved_micros >= 0 &&
+    outcome.released_micros === outcome.reserved_micros
+  );
+}
+
 export function BillingOutcomeView({
   outcome,
   onRecover,
@@ -46,8 +61,10 @@ export function BillingOutcomeView({
     >
       <p>
         {chargeLabel} ·{" "}
-        {deliveryLabels[outcome?.delivery_state ?? "pending"] ??
-          deliveryLabels.pending}
+        {generationNotSent(outcome)
+          ? "生成请求未发出"
+          : (deliveryLabels[outcome?.delivery_state ?? "pending"] ??
+            deliveryLabels.pending)}
       </p>
       <dl className="flex flex-wrap gap-x-4 gap-y-1">
         {outcome?.reserved_micros != null && (

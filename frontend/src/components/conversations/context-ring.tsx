@@ -30,6 +30,7 @@ export function ContextRing({ events }: { events?: API.CommittedEvent[] }) {
       <PopoverTrigger asChild>
         <Button
           type="button"
+          data-context-usage=""
           size="icon"
           variant="ghost"
           aria-label={label}

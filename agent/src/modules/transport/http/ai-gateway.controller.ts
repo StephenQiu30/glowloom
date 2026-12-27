@@ -34,7 +34,10 @@ import {
   gatewayTimeout,
 } from '../../gateway/gateway-candidates.adapter.js';
 import type {WireCandidateChannel} from '../../../infrastructure/go-business/business-http.client.js';
-import {ImageResponseError} from '../../gateway/image-gateway.service.js';
+import {
+  imageFailureHint,
+  ImageResponseError,
+} from '../../gateway/image-gateway.service.js';
 import {
   dispatchMedia,
   MediaNotSent,
@@ -530,6 +533,18 @@ export class AiGatewayHttpController {
       identity = mediaIdentity(body as GatewayMediaDispatch);
     } catch {
       throw new AgentError('invalid_request', 'INVALID_MEDIA_IDENTITY', 400);
+    }
+    const operation = z
+      .object({operation: z.literal('image.generate').optional()})
+      .safeParse(body);
+    if (!operation.success) {
+      throw new AgentError('invalid_request', 'INVALID_MEDIA_OPERATION', 400);
+    }
+    if (operation.data.operation === 'image.generate') {
+      const hint = imageFailureHint(
+        await this.dispatches.unknownImageReason(identity),
+      );
+      return {failure_code: hint ?? ''};
     }
     return {task_id: (await this.dispatches.acceptedVideoTask(identity)) ?? ''};
   }

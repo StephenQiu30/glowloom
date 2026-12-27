@@ -31,6 +31,38 @@ afterEach(() => {
 });
 
 it.each([
+  ["not_sent", "生成请求未发出，预占已释放"],
+  ["reservation_released", "已取消"],
+])("对话中的取消任务使用已核实的派单状态 %s", async (reason, label) => {
+  api.get.mockResolvedValueOnce({
+    id,
+    project_id: projectID,
+    status: "cancelled",
+    capability: "image.generate",
+    mode: "text2image",
+    params: { quality: "medium" },
+    output_count: 1,
+    outputs: [],
+    billing_outcome: {
+      reason,
+      charge_state: "released",
+      delivery_state: "unrecoverable",
+      reconciliation_required: false,
+      evidence_present: false,
+      charged_micros: 0,
+      reserved_micros: 4000000,
+      released_micros: 4000000,
+    },
+  });
+  render(
+    <TaskDetail id={id} projectID={projectID} presentation="conversation" />,
+  );
+  expect(await screen.findByText(label)).toBeTruthy();
+  expect(screen.getByText(/1 张 · 中等画质/)).toBeTruthy();
+  expect(screen.queryByText(/重复提交|费用仍在核对/)).toBeNull();
+});
+
+it.each([
   {
     kind: "video",
     mode: "text2video",

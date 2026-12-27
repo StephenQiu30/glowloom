@@ -152,8 +152,18 @@ func (s *Store) PendingDispatch(ctx context.Context, id uuid.UUID) (application.
 // MissingVideoTask returns only enough information for the recovery worker
 // to read the original Agent order. It never grants send rights or loads keys.
 func (s *Store) MissingVideoTask(ctx context.Context, id uuid.UUID) (application.Dispatch, error) {
+	return s.unresolvedMedia(ctx, id, "video.generate")
+}
+
+// UnknownImageAttempt identifies a single claimed image request with no
+// receipt. This binding is for a read only and carries no send permission.
+func (s *Store) UnknownImageAttempt(ctx context.Context, id uuid.UUID) (application.Dispatch, error) {
+	return s.unresolvedMedia(ctx, id, "image.generate")
+}
+
+func (s *Store) unresolvedMedia(ctx context.Context, id uuid.UUID, capability string) (application.Dispatch, error) {
 	var d application.Dispatch
-	var row struct {
+	var rows []struct {
 		ScopeID, ActorID, ProjectID, OrgID, Attempt uuid.UUID
 		Contract                                    platformdb.JSONB
 	}
@@ -162,13 +172,18 @@ func (s *Store) MissingVideoTask(ctx context.Context, id uuid.UUID) (application
 		Joins("JOIN ai.attempt a ON a.request_id = r.id AND a.release_id = r.release_id").
 		Joins("JOIN ai.quote_snapshot q ON q.request_id = r.id AND q.release_id = r.release_id").
 		Where("r.id = ? AND r.state = ? AND a.state = ? AND a.receipt IS NULL", id, "unknown", "unknown").
-		Where("r.contract->>'capability' = ?", "video.generate").
-		Where("NOT EXISTS (SELECT FROM ai.pending p WHERE p.request_id = r.id)").
-		Scan(&row)
-	if q.Error != nil || q.RowsAffected == 0 {
+		Where("r.contract->>'capability' = ?", capability).
+		Where("NOT EXISTS (SELECT FROM ai.pending p WHERE p.request_id = r.id)")
+	if capability == "image.generate" {
+		q = q.Where("a.claimed_at IS NOT NULL AND r.actor_id = ? AND r.scope_id = ?", s.actor.ID, s.actor.ScopeID)
+	}
+	q = q.Limit(2).Scan(&rows)
+	if q.Error != nil || len(rows) == 0 {
 		return d, q.Error
 	}
-	if q.RowsAffected != 1 || json.Unmarshal(row.Contract, &d.Call.Model) != nil || d.Call.Model.Release == nil || d.Call.Model.VideoMetering == nil {
+	row := rows[0]
+	if len(rows) != 1 || json.Unmarshal(row.Contract, &d.Call.Model) != nil || d.Call.Model.Release == nil ||
+		(capability == "video.generate" && d.Call.Model.VideoMetering == nil) {
 		return d, domain.ErrInvalid
 	}
 	d.Call.ID, d.Call.Scope, d.Call.Actor, d.Call.Project = id, row.ScopeID, row.ActorID, row.ProjectID

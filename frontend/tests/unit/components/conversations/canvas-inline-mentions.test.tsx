@@ -9,7 +9,10 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, expect, it } from "@jest/globals";
+import { afterEach, expect, it, jest } from "@jest/globals";
+import { ConversationComposer } from "@/components/conversations/conversation-composer";
+import { continueSceneDraft } from "@/components/conversations/scene-controls";
+import type { ConversationController } from "@/components/conversations/use-conversation";
 import {
   ComposerSession,
   composerEditorOptions,
@@ -37,6 +40,60 @@ afterEach(() => {
   cleanup();
   editor?.destroy();
 });
+it.each([true, false])(
+  "历史会话先于画布连接时，续写复用原编辑器并保留行内引用（短剧 %s）",
+  async (drama) => {
+    const send = jest.fn();
+    const controller = {
+      draft: emptyPromptDraft(),
+      phase: "idle",
+      canSend: false,
+      models: [],
+      skills: [],
+      settings: { skills: [] },
+      refreshSkillCatalog: jest.fn(),
+      changeDraft: jest.fn(),
+      changeSettings: jest.fn(),
+      clearQuote: jest.fn(),
+      send,
+    } as unknown as ConversationController;
+    const composer = () => (
+      <ConversationComposer
+        conversation={{ ...controller }}
+        contextKey="restored"
+        panel={drama ? true : "canvas"}
+        drama={drama}
+        projectID="project"
+        authorized
+        onChooseProject={() => {}}
+      />
+    );
+    const view = render(composer());
+    const input = await screen.findByRole("textbox", { name: "对话创作输入" });
+    expect(input.querySelector("[data-prompt-reference]")).toBeNull();
+    controller.canvasMentions = canvas;
+    view.rerender(composer());
+    controller.draft = continueSceneDraft(
+      controller.draft,
+      canvas.canvasID,
+      canvas.nodes[1]!,
+    );
+    view.rerender(composer());
+    await waitFor(() =>
+      expect(input.querySelector(".canvas-inline-mention")?.textContent).toBe(
+        "文本 1",
+      ),
+    );
+    expect(input.textContent).toContain("在这份稿件的末尾续写");
+    controller.canvasMentions = undefined;
+    view.rerender(composer());
+    expect(screen.getByRole("textbox", { name: "对话创作输入" })).toBe(input);
+    expect(input.querySelector(".canvas-inline-mention")).toBeTruthy();
+    expect(prepareCanvasMentions(controller.draft).error).toBeTruthy();
+    expect(send).not.toHaveBeenCalled();
+  },
+);
+
 function setup(
   ids: string[],
   selectedSkill = "",

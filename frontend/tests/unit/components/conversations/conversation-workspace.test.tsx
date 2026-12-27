@@ -825,6 +825,49 @@ it("对话完成后保持原有技能，不自动推荐或切换", () => {
 const { DramaWelcome } =
   require("@/app/short-drama/drama-welcome") as typeof import("@/app/short-drama/drama-welcome");
 
+it("短剧追问只在空闲的已有对话中填入需求，不指定技能、不发送", () => {
+  const history = {
+    summaries: [{ root_run_id: "run" }] as ConversationController["summaries"],
+    settings: { skills: [] },
+  };
+  const panel = (studio = true) => (
+    <ConversationWorkspace
+      {...props}
+      panel
+      studioContext={studio ? {} : undefined}
+    />
+  );
+  const prompts = () => screen.queryByRole("group", { name: "制作追问" });
+  setup({ settings: { skills: [] } });
+  const view = render(panel());
+  expect(prompts()).toBeNull();
+  const c = setup(history);
+  view.rerender(panel());
+  expect(
+    within(prompts()!)
+      .getAllByRole("button")
+      .map((b) => b.textContent),
+  ).toEqual(["资产拆解", "制作进度", "连戏审查", "诊断剧本"]);
+  fireEvent.click(screen.getByRole("button", { name: "诊断剧本" }));
+  const draft = mockedFunction(c.changeDraft).mock.calls[0]![0];
+  expect(draftText(draft)).toContain("剧本");
+  expect(draft.references).toEqual([]);
+  expect(c.send).not.toHaveBeenCalled();
+  expect(c.changeSettings).not.toHaveBeenCalled();
+  expect(composerHandle.focusPrompt).toHaveBeenCalled();
+  view.rerender(panel(false));
+  expect(prompts()).toBeNull();
+  for (const state of [
+    { draft },
+    { active: true },
+    { settings: { skills: [existing] } },
+  ]) {
+    setup({ ...history, ...state });
+    view.rerender(panel());
+    expect(prompts()).toBeNull();
+  }
+});
+
 it("直接输入创作需求时收起短剧快捷入口，保持技能和画布引用为空", () => {
   const c = setup({ settings: { skills: [] } });
   const panel = () => (
@@ -838,7 +881,12 @@ it("直接输入创作需求时收起短剧快捷入口，保持技能和画布�
     />
   );
   const view = render(panel());
-  expect(screen.getByRole("button", { name: /从一个点子写剧本/ })).toBeTruthy();
+  expect(
+    screen
+      .getByRole("button", { name: /从一个点子写剧本/ })
+      .closest('[data-slot="empty-state"]'),
+  ).toBeTruthy();
+  expect(screen.queryByRole("group", { name: "制作追问" })).toBeNull();
   const draft = emptyPromptDraft();
   draft.document.content = [
     {

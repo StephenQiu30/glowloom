@@ -7,6 +7,8 @@ import {
   type ComponentRenderProps,
 } from "@json-render/react";
 import type { Spec } from "@json-render/core";
+import { CanvasMentionIcon } from "../generation/canvas-mention-label";
+import { ArtifactCard } from "@/components/ui/assistant-ui/elements/artifact-card";
 import { Button } from "@/components/ui/button";
 import type { ConversationCanvasSceneSync } from "./conversation-state";
 import type {
@@ -33,28 +35,26 @@ const registry = {
     children,
     emit,
   }: ComponentRenderProps<{
-    label: string;
     notice: string;
     overview: boolean;
   }>) => (
-    <div className="grid min-w-0 gap-1">
-      <div className="flex items-center justify-between text-xs text-muted-foreground">
-        <span>{props.label}</span>
-        {props.overview && (
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            className="text-xs"
-            onClick={() => emit("view")}
-          >
-            在画布中查看
-          </Button>
-        )}
-      </div>
+    <div className="grid min-w-0 grid-cols-1 gap-2">
       {children}
+      {props.overview && (
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          className="justify-self-end text-xs"
+          onClick={() => emit("view")}
+        >
+          在画布中查看
+        </Button>
+      )}
       {props.notice && (
-        <span className="text-xs text-muted-foreground">{props.notice}</span>
+        <span role="status" className="text-xs text-muted-foreground">
+          {props.notice}
+        </span>
       )}
     </div>
   ),
@@ -64,12 +64,21 @@ const registry = {
   }: ComponentRenderProps<{ index: number; fallback: string }>) => {
     const node = useContext(Directory)[props.index];
     return (
-      <div className="flex min-w-0 flex-wrap items-center gap-1">
-        <span className="min-w-12 flex-1 truncate text-sm">
-          {node?.title || props.fallback}
-        </span>
-        {children}
-      </div>
+      <ArtifactCard
+        title={node?.title || props.fallback}
+        icon={
+          node?.textNode ? undefined : <CanvasMentionIcon kind={node?.kind} />
+        }
+        meta={
+          node?.textNode
+            ? "画布文稿"
+            : node?.kind === "图片"
+              ? "画布图片"
+              : "画布"
+        }
+      >
+        <div className="flex shrink-0 items-center">{children}</div>
+      </ArtifactCard>
     );
   },
   Action: ({
@@ -83,6 +92,7 @@ const registry = {
         type="button"
         variant="ghost"
         size="sm"
+        className="max-sm:min-h-11"
         aria-label={props.label + " " + node.title}
         onClick={() => emit("press")}
       >
@@ -110,7 +120,6 @@ export function SceneControls({
   const lookup = new Map(canvas.nodes.map((node) => [node.id, node]));
   const nodes = surface.items.map((item) => lookup.get(item.node_id));
   const keys = nodes.map((_, i) => "node" + i);
-  const label = `已${change.kind === "create" ? "新建" : "更新"} ${keys.length} 个节点`;
   // Filling an admitted image itself advances the document. This receipt
   // now serves as navigation only. It must never unlock stale actions.
   const submitted =
@@ -123,7 +132,7 @@ export function SceneControls({
     ready || submitted || (historical && canvas.synced)
       ? ""
       : canvas.synced
-        ? "画布已变更，请核对后重新引用节点"
+        ? "画布已变更，请核对后重新引用"
         : "正在同步画布…";
   const overview =
     !!focus &&
@@ -136,7 +145,7 @@ export function SceneControls({
     elements: {
       receipt: {
         type: "Receipt",
-        props: { label, notice, overview },
+        props: { notice, overview },
         children: keys,
         ...(overview ? { on: { view: { action: "overview" } } } : {}),
       },
@@ -152,7 +161,7 @@ export function SceneControls({
     const children: string[] = [];
     spec.elements[key] = {
       type: "Node",
-      props: { index, fallback: canvas.synced ? "节点不可用" : "正在读取…" },
+      props: { index, fallback: canvas.synced ? "内容不可用" : "正在读取…" },
       children,
     };
     if (!node) return;
@@ -238,7 +247,7 @@ export function continueSceneDraft(
             },
             {
               type: "text",
-              text: " 请原地续写这个文字节点，保留原文，不新增节点。",
+              text: " 请保留原文，在这份稿件的末尾续写。",
             },
           ],
         },

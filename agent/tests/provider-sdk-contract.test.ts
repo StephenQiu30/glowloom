@@ -4,7 +4,10 @@ import {
   streamPiProvider,
   toPiTranscriptContext,
 } from '../src/modules/gateway/pi-ai-model.adapter.js';
-import {runGatewayImage} from '../src/modules/gateway/image-gateway.service.js';
+import {
+  imageFailureHint,
+  runGatewayImage,
+} from '../src/modules/gateway/image-gateway.service.js';
 
 describe('pi-ai & direct media gateway contracts with stubbed transport', () => {
   it.each([
@@ -91,6 +94,25 @@ describe('pi-ai & direct media gateway contracts with stubbed transport', () => 
   );
 
   it.each([
+    ['http_429', 'provider_request_limited'],
+    ['http_429:rate_limit_exceeded', 'provider_rate_limited'],
+    ['http_429:insufficient_quota', 'provider_insufficient_quota'],
+    ['http_429:billing_hard_limit_reached', 'provider_insufficient_quota'],
+    ['http_429:private message', undefined],
+    ['http_200:invalid_receipt', undefined],
+    [undefined, undefined],
+  ])('never returns raw image errors for %s', (reason, code) => {
+    expect(imageFailureHint(reason)).toBe(code);
+  });
+
+  it.each([
+    [
+      429,
+      '{"error":{"code":null,"type":"rate_limit_exceeded","message":"secret"}}',
+      'req_123',
+      'http_429:rate_limit_exceeded',
+    ],
+    [429, '{"error":{"type":"secret"}}', 'req_123', 'http_429'],
     [
       429,
       '{"error":{"code":"insufficient_quota","message":"secret details"}}',

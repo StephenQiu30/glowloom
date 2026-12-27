@@ -9,6 +9,16 @@ import (
 	"gorm.io/gorm/clause"
 )
 
+// AllAttemptsNotSent requires explicit non-delivery for every attempt, including
+// fallback routes. Missing attempts or a provider receipt are not proof.
+func AllAttemptsNotSent(ctx context.Context, tx *gorm.DB, request uuid.UUID) (bool, error) {
+	var unsent bool
+	err := tx.WithContext(ctx).Table("ai.attempt").
+		Select("COALESCE(bool_and(state = ? AND receipt IS NULL), false)", "not_sent").
+		Where("request_id = ?", request).Scan(&unsent).Error
+	return unsent, err
+}
+
 // QuotesMatchRun verifies the immutable execution origin for every selected quote.
 func QuotesMatchRun(ctx context.Context, tx *gorm.DB, ids []uuid.UUID, run uuid.UUID, origin string) (bool, error) {
 	if len(ids) == 0 {

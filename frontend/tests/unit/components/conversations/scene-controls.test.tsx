@@ -53,6 +53,10 @@ it("dispatches only the chosen action and binds a versioned prompt reference", a
       resume={resume}
     />,
   );
+  expect(
+    screen.getByText("回信").closest('[data-slot="artifact-card"]'),
+  ).toBeTruthy();
+  expect(screen.queryByText(/个节点|创建节点/)).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "定位 回信" }));
   await waitFor(() =>
     expect(focus).toHaveBeenCalledWith(
@@ -63,6 +67,7 @@ it("dispatches only the chosen action and binds a versioned prompt reference", a
   fireEvent.click(screen.getByRole("button", { name: "续写 回信" }));
   await waitFor(() => expect(resume).toHaveBeenCalledWith(node));
   const draft = continueSceneDraft(emptyPromptDraft(), "c", node);
+  expect(JSON.stringify(draft)).not.toContain("节点");
   expect(prepareCanvasMentions(draft, canvas).pin?.node_ids).toEqual(["b"]);
   expect(
     prepareCanvasMentions(draft, {
@@ -86,6 +91,23 @@ it("dispatches the current layout's action even after an unsynced first frame or
   fireEvent.click(screen.getByRole("button", { name: "定位 回信" }));
   await waitFor(() => expect(mobile).toHaveBeenCalledTimes(1));
   expect(first).not.toHaveBeenCalled();
+});
+
+it("画布中的图片沿用素材目录的类型与图标，不提供文字续写", () => {
+  render(
+    <SceneControls
+      scene={scene}
+      canvas={{
+        ...canvas,
+        nodes: [{ ...node, kind: "图片", textNode: false, title: "姜岚定妆" }],
+      }}
+      focus={jest.fn()}
+      resume={jest.fn()}
+    />,
+  );
+  expect(screen.getByText("画布图片")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "定位 姜岚定妆" })).toBeTruthy();
+  expect(screen.queryByText("续写")).toBeNull();
 });
 
 it("keeps navigation for an admitted image without treating a later revision as fresh", () => {

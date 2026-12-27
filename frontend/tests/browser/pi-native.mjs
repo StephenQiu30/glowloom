@@ -107,7 +107,7 @@ try {
     window.piProgress = [];
     new MutationObserver(() => {
       const value = document.body?.innerText?.match(
-        /正在(?:核对画布|创建画布节点|更新原节点|执行工具|核对工具结果|交给专家处理)/,
+        /正在(?:核对画布|同步画布|更新画布|执行工具|核对工具结果|交给专家处理)/,
       )?.[0];
       if (value && window.piProgress.at(-1) !== value)
         window.piProgress.push(value);
@@ -235,7 +235,7 @@ try {
     await capture("pi-queue");
     await Promise.all([waitForReceipt(), steer.press("Enter")]);
     await barrier("commit");
-    await visible("正在创建画布节点");
+    await visible("正在同步画布");
     assert.equal(await page.getByText("任务结果待确认").count(), 0);
     await capture("pi-tool");
     const extra = observer.getByRole("textbox", { name: "调整内容" });
@@ -294,9 +294,9 @@ try {
     assert.equal(body.split("最后一束光").length, 2);
     assert.ok(body.includes("手动保留的潮声"));
     await enter("续写第二镜，在原节点上增加一句，不要新建节点。");
-    await visible(/已更新画布中的原节点|第二镜已续写/);
+    await visible(/已在画布更新原稿|第二镜已续写/);
     await page.reload();
-    await visible(/已更新画布中的原节点|第二镜已续写/);
+    await visible(/已在画布更新原稿|第二镜已续写/);
     await capture("pi-history");
     await visible("他点亮了回家的灯");
     await visible("手动保留的潮声");
@@ -359,7 +359,7 @@ try {
     assert.ok(
       routes.some((r) => r.route.endsWith("/events") && r.status === 200),
     );
-    assert.ok(progress.includes("正在创建画布节点"));
+    assert.ok(progress.includes("正在同步画布"));
     assert.deepEqual(
       routes.filter((r) => r.status >= 400),
       [],

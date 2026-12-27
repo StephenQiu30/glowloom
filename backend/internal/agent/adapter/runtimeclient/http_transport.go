@@ -676,6 +676,32 @@ func (h *httpGatewayTransport) getMediaTask(ctx context.Context, binding *contra
 	return out.TaskID, nil
 }
 
+func (h *httpGatewayTransport) getImageFailure(ctx context.Context, binding *contract.GatewayMediaDispatch) (string, error) {
+	body := mediaDispatchToJSON(binding)
+	body["operation"] = "image.generate"
+	resp, err := h.doJSON(ctx, http.MethodPost, "/internal/gateway/media/tasks/lookup", body)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return "", gwdomain.ErrUnavailable
+	}
+	var out struct {
+		Code string `json:"failure_code"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1024)).Decode(&out); err != nil {
+		return "", err
+	}
+	// Older Agents only return task_id. Never expose raw diagnostics.
+	switch out.Code {
+	case "provider_request_limited", "provider_rate_limited", "provider_insufficient_quota":
+		return out.Code, nil
+	default:
+		return "", nil
+	}
+}
+
 func (h *httpGatewayTransport) generateMedia(ctx context.Context, req *contract.GatewayMediaRequest) (*contract.GatewayMediaChunk, error) {
 	if req == nil || len(req.Payload) > 64<<20 {
 		return nil, application.ErrNotSent

@@ -29,7 +29,10 @@ interface MediaIdentity {
   modelKey: string;
 }
 
-function videoAttempt(input: MediaIdentity): Prisma.GatewayAttemptWhereInput {
+function mediaAttempt(
+  input: MediaIdentity,
+  kind: 'pending-video' | 'unknown-image',
+): Prisma.GatewayAttemptWhereInput {
   const {dispatchId, identity} = input;
   return {
     id: input.attemptId,
@@ -44,8 +47,14 @@ function videoAttempt(input: MediaIdentity): Prisma.GatewayAttemptWhereInput {
       orgId: identity.orgId,
       projectId: identity.projectId ?? null,
       modelKey: input.modelKey,
-      protocol: 'ark_video',
-      settlementStatus: 'pending',
+      ...(kind === 'pending-video'
+        ? {protocol: 'ark_video', settlementStatus: 'pending'}
+        : {
+            protocol: 'ark_image',
+            status: 'unknown',
+            settlementStatus: 'reconciliation_required',
+            finalAttemptId: input.attemptId,
+          }),
     },
   };
 }
@@ -205,10 +214,25 @@ export class GatewayDispatchRepository {
     });
   }
 
+  // A diagnostic never identifies a task that can be polled or resubmitted.
+  async unknownImageReason(input: MediaIdentity) {
+    const row = await this.db.gatewayAttempt.findFirst({
+      where: {
+        ...mediaAttempt(input, 'unknown-image'),
+        status: 'unknown',
+        errorCode: 'provider_result_unknown',
+        rawUsage: {equals: Prisma.DbNull},
+        normalizedUsage: {equals: Prisma.DbNull},
+      },
+      select: {finishReason: true},
+    });
+    return row?.finishReason;
+  }
+
   async acceptedVideoTask(input: MediaIdentity) {
     const row = await this.db.gatewayAttempt.findFirst({
       where: {
-        ...videoAttempt(input),
+        ...mediaAttempt(input, 'pending-video'),
         providerRequestId: {not: null},
         status: {in: ['dispatched', 'succeeded', 'failed']},
       },
@@ -223,7 +247,7 @@ export class GatewayDispatchRepository {
     const {candidate} = input;
     return this.db.gatewayAttempt.findFirstOrThrow({
       where: {
-        ...videoAttempt(input),
+        ...mediaAttempt(input, 'pending-video'),
         providerRequestId: input.taskId,
         channelId: candidate.channelId,
         providerId: candidate.providerId,

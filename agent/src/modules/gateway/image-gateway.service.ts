@@ -3,21 +3,35 @@ import type {GatewayMediaRequest} from './gateway.types.js';
 
 // Only fixed protocol categories may reach the attempt ledger. Never carry
 // through a provider's free-text error, response body, prompt or credentials.
+const imageFailureCode = z.enum([
+  'insufficient_quota',
+  'billing_hard_limit_reached',
+  'rate_limit_exceeded',
+  'invalid_api_key',
+  'model_not_found',
+  'insufficient_permissions',
+  'content_policy_violation',
+  'moderation_blocked',
+  'invalid_request_error',
+]);
 const imageFailure = z.object({
-  error: z.object({
-    code: z.enum([
-      'insufficient_quota',
-      'billing_hard_limit_reached',
-      'rate_limit_exceeded',
-      'invalid_api_key',
-      'model_not_found',
-      'insufficient_permissions',
-      'content_policy_violation',
-      'moderation_blocked',
-      'invalid_request_error',
-    ]),
-  }),
+  error: z.object({code: z.unknown().optional(), type: z.unknown().optional()}),
 });
+
+// This bounded hint can explain a pending task. It is never a receipt.
+export function imageFailureHint(reason: string | null | undefined) {
+  switch (reason) {
+    case 'http_429':
+      return 'provider_request_limited';
+    case 'http_429:rate_limit_exceeded':
+      return 'provider_rate_limited';
+    case 'http_429:insufficient_quota':
+    case 'http_429:billing_hard_limit_reached':
+      return 'provider_insufficient_quota';
+    default:
+      return undefined;
+  }
+}
 
 export class ImageResponseError extends Error {
   readonly requestId?: string;
@@ -25,8 +39,7 @@ export class ImageResponseError extends Error {
   constructor(
     readonly status: number,
     id: string | null,
-    category?:
-      z.infer<typeof imageFailure>['error']['code'] | 'invalid_receipt',
+    category?: z.infer<typeof imageFailureCode> | 'invalid_receipt',
   ) {
     super('Missing usable image receipt');
     this.reason = 'http_' + status + (category ? ':' + category : '');
@@ -38,8 +51,9 @@ async function failureCategory(response: Response) {
   if (!response.body) return;
   try {
     const bytes = await readReceipt(response.body, 16 << 10);
-    return imageFailure.safeParse(JSON.parse(bytes.toString('utf8'))).data
-      ?.error.code;
+    const detail = imageFailure.safeParse(JSON.parse(bytes.toString('utf8')))
+      .data?.error;
+    return imageFailureCode.safeParse(detail?.code ?? detail?.type).data;
   } catch {
     // Preserve status and request ID even on an interrupted/non-JSON reply.
     return;

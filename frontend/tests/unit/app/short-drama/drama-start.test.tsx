@@ -29,7 +29,7 @@ it("剪辑入口创建时间线，关闭起点后释放画布", () => {
   fireEvent.click(screen.getByRole("button", { name: "多轨剪辑器" }));
   expect(create).toHaveBeenCalledWith("timeline", "多轨剪辑器", "");
   fireEvent.click(screen.getByRole("button", { name: "关闭快速新建" }));
-  expect(screen.queryByRole("region", { name: "快速新建节点" })).toBeNull();
+  expect(screen.queryByRole("region", { name: "短剧创作起点" })).toBeNull();
 });
 
 it("角色设定卡随画布保存并恢复生成编辑器草稿", () => {

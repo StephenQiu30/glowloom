@@ -71,6 +71,15 @@ func (c *GatewayClient) GetMediaTask(ctx context.Context, binding *contract.Gate
 	return c.httpTransport.getMediaTask(ctx, binding)
 }
 
+// GetImageFailure reads a bounded diagnostic only. It cannot return a task
+// identifier, grant a send, or establish the financial outcome.
+func (c *GatewayClient) GetImageFailure(ctx context.Context, binding *contract.GatewayMediaDispatch) (string, error) {
+	if c == nil || c.httpTransport == nil || binding == nil {
+		return "", domain.ErrUnavailable
+	}
+	return c.httpTransport.getImageFailure(ctx, binding)
+}
+
 // GenerateMedia reassembles one native receipt over HTTP.
 func (c *GatewayClient) GenerateMedia(ctx context.Context, req *contract.GatewayMediaRequest) (*contract.GatewayMediaChunk, error) {
 	if c == nil || c.httpTransport == nil {

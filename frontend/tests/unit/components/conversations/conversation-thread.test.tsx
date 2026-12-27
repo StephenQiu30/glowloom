@@ -1,4 +1,5 @@
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -748,6 +749,42 @@ it("缺失原任务身份的生成提案不能退化成可批准的普通方案"
     screen.getByRole("button", { name: "批准方案" }).hasAttribute("disabled"),
   ).toBe(true);
 });
+it("确认卡展示冻结的张数和画质，等待回执时两种决策都不可重复提交", async () => {
+  const c = withQuote();
+  let resolve!: () => void;
+  const pending = new Promise<void>((done) => {
+    resolve = done;
+  });
+  c.command = jest.fn(() => pending);
+  getOperation.mockResolvedValueOnce({
+    ...originalQuote(),
+    model_name: "图片模型",
+    capability: "image.generate",
+    mode: "text2image",
+    output_count: 1,
+    params: { quality: "medium", size: "1024x1536" },
+    inputs: [{ role: "prompt", text: "雪中的车站", sequence: 0 }],
+  });
+  render(<ConversationThread conversation={c} projectID="project" writable />);
+  const card = screen.getByRole("group", { name: "请确认创作方案" });
+  expect(card.dataset.slot).toBe("approval-card");
+  expect(await within(card).findByText(/1 张 · 中等画质 · 2:3/)).toBeTruthy();
+  const approve = within(card).getByRole("button", { name: "确认生成" });
+  const reject = within(card).getByRole("button", { name: "驳回方案" });
+  fireEvent.click(approve);
+  expect(approve.hasAttribute("disabled")).toBe(true);
+  expect(reject.hasAttribute("disabled")).toBe(true);
+  fireEvent.click(reject);
+  fireEvent.click(approve);
+  expect(c.command).toHaveBeenCalledTimes(1);
+  expect(c.command).toHaveBeenCalledWith("approve");
+  await act(async () => {
+    resolve();
+    await pending;
+  });
+  expect(reject.hasAttribute("disabled")).toBe(false);
+});
+
 it("报价展示同一次请求的图片数量上限", async () => {
   const c = withQuote();
   getOperation.mockResolvedValueOnce({
@@ -756,11 +793,12 @@ it("报价展示同一次请求的图片数量上限", async () => {
     capability: "image.generate",
     mode: "text2image",
     output_count: 2,
-    params: {},
+    params: { quality: "private_quality" },
     inputs: [{ role: "prompt", text: "车站", sequence: 0 }],
   });
   render(<ConversationThread conversation={c} projectID="project" writable />);
   expect(await screen.findByText(/最多 2 张/)).toBeTruthy();
+  expect(screen.queryByText(/private_quality/)).toBeNull();
 });
 
 function batchProposal() {
@@ -1469,7 +1507,8 @@ it("displays automatic canvas sync summary from persisted run.completed and open
       onOpenCanvasScene={onOpenCanvasScene}
     />,
   );
-  expect(screen.getByText("已自动同步 4 个节点到画布")).toBeTruthy();
+  expect(screen.getByText("已同步到画布")).toBeTruthy();
+  expect(screen.queryByText(/个节点到画布/)).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "在画布中查看" }));
   expect(onOpenCanvasScene).toHaveBeenCalledWith({
     canvasId: "00000000-0000-4000-8000-000000000099",
@@ -1572,6 +1611,7 @@ it.each([false, true])(
     );
     const { rerender } = render(view());
     expect(screen.queryByText(/studio-ui|component/)).toBeNull();
+    expect(screen.getByText("请选一个线索").textContent).toBe("请选一个线索");
     fireEvent.click(screen.getByText("车票"));
     expect(change).not.toHaveBeenCalled();
     const text =
@@ -1585,7 +1625,10 @@ it.each([false, true])(
     ];
     run.snapshot.state.status = "completed";
     rerender(view());
-    expect(screen.getByText("车票").getAttribute("aria-pressed")).toBe("true");
+    const selected = screen.getByRole("button", { name: "车票" });
+    expect(selected.getAttribute("aria-pressed")).toBe("true");
+    expect(selected.closest('[data-slot="option-list"]')).toBeTruthy();
+    expect(selected.closest('[data-slot="elicitation-form"]')).toBeTruthy();
     const apply = screen.getByRole("button", { name: "放入草稿" });
     expect(apply.hasAttribute("disabled")).toBe(true);
     fireEvent.change(screen.getByLabelText("地点"), {

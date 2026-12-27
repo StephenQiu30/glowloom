@@ -13,6 +13,7 @@ import (
 	promptdomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/domain"
 	billingdomain "github.com/StephenQiu30/glowloom-server/backend/internal/execution/billing/domain"
 	pggateway "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/postgres"
+	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/provider"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
 	operation "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
 	operationdomain "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/domain"
@@ -130,8 +131,29 @@ func providerSettlement(record domain.Record) string {
 	}
 }
 
-// Task projects outputs and billing exclusively from the new request/hold/receipt.
+// Task adds a best-effort diagnostic for the requester only, after closing
+// the task transaction. A missing Agent must never hide the original bill.
 func (c Creation) Task(ctx context.Context, a identity.Principal, p, id uuid.UUID) (operation.TaskDetail, error) {
+	out, err := c.readTask(ctx, a, p, id)
+	if err != nil || !out.RequestedByMe || out.Status != "unknown" || out.Capability != "image.generate" ||
+		out.BillingOutcome.Reason != "charge_unknown" || c.Runtime.AgentGateway == nil {
+		return out, err
+	}
+	lookup, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	d, readErr := c.store(c.Runtime.DB, a).UnknownImageAttempt(lookup, id)
+	if readErr != nil || d.Attempt == uuid.Nil || d.Call.Project != p {
+		return out, nil
+	}
+	code, readErr := c.Runtime.AgentGateway.GetImageFailure(lookup, provider.MediaBinding(d))
+	if readErr == nil && code != "" {
+		out.FailureCode = &code
+	}
+	return out, nil
+}
+
+// readTask projects outputs and billing exclusively from the request/hold/receipt.
+func (c Creation) readTask(ctx context.Context, a identity.Principal, p, id uuid.UUID) (operation.TaskDetail, error) {
 	if c.Authorize == nil {
 		c.Authorize = ReadAuthority
 	}
@@ -292,6 +314,16 @@ func (c Creation) Task(ctx context.Context, a identity.Principal, p, id uuid.UUI
 			out.BillingOutcome.Reason = "reservation_released"
 			out.BillingOutcome.ReconciliationRequired = false
 			out.BillingOutcome.Regenerate = "confirm"
+			if record.Receipt == nil && record.Charged == 0 && record.Held == record.Released {
+				unsent, readErr := pggateway.AllAttemptsNotSent(ctx, tx, id)
+				if readErr != nil {
+					return readErr
+				}
+				if unsent {
+					out.BillingOutcome.Reason = "not_sent"
+					out.BillingOutcome.DeliveryState = "unrecoverable"
+				}
+			}
 			if call.Model.UsesVideoDeliveryMeter() && record.Receipt != nil && record.Receipt.DeliveryFailed {
 				out.Status = "failed"
 				out.BillingOutcome.DeliveryState = "unrecoverable"
@@ -461,7 +493,7 @@ func (c Creation) StoryboardCandidates(ctx context.Context, a identity.Principal
 func (c Creation) taskSummaries(ctx context.Context, a identity.Principal, projectID uuid.UUID, ids []uuid.UUID) ([]operation.TaskSummary, error) {
 	result := make([]operation.TaskSummary, 0, len(ids))
 	for _, id := range ids {
-		task, err := c.Task(ctx, a, projectID, id)
+		task, err := c.readTask(ctx, a, projectID, id)
 		if err != nil {
 			return result, err
 		}

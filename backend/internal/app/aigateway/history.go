@@ -46,7 +46,7 @@ func (h History) projectTask(ctx context.Context, tx *gorm.DB, a identity.Princi
 	c := h.Creation
 	c.Runtime = &runtime
 	c.Authorize = h.readAuthority
-	return c.Task(ctx, a, project, id)
+	return c.readTask(ctx, a, project, id)
 }
 
 // ListPersonalHistory retains stable keyset browsing over the rebuilt calls only.

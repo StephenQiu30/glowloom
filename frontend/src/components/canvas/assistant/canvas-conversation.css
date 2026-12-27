@@ -60,47 +60,6 @@
   }
 }
 
-/* Attached nodes and authored mentions share the text baseline. The
-   decoration before the caret never adds an extra row to the composer. */
-.canvas-conversation-panel .canvas-inline-mention {
-  display: inline-flex;
-  vertical-align: middle;
-  align-items: center;
-  max-width: min(100%, 16rem);
-  height: 1.5rem;
-  min-height: 0;
-  gap: 0.25rem;
-  margin-inline-end: 0.375rem;
-  padding: 0 0.125rem;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: color-mix(in srgb, var(--foreground) 70%, transparent);
-  font: inherit;
-  line-height: 1.5rem;
-  box-shadow: none;
-  user-select: none;
-}
-.canvas-conversation-panel
-  .canvas-inline-mention:is(
-    :hover,
-    [data-state="open"],
-    .ProseMirror-selectednode
-  ) {
-  background: color-mix(in srgb, var(--foreground) 7%, transparent);
-  color: var(--foreground);
-}
-.canvas-conversation-panel .canvas-inline-mention:focus-visible {
-  outline: 1px solid var(--ring);
-  outline-offset: 1px;
-}
-.canvas-conversation-panel .canvas-inline-mention[data-invalid] {
-  color: var(--destructive);
-}
-.canvas-conversation-panel .canvas-inline-mention svg {
-  width: 1rem;
-  height: 1rem;
-}
 [data-canvas-mention-menu][data-slot="popover-content"] {
   width: min(15rem, calc(100vw - 2rem));
   border-radius: 1rem;
